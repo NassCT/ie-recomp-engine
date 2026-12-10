@@ -268,7 +268,6 @@ Erase the savestate in slot %d? This cannot be undone. The game's own save is no
 Erase	消去
 Language	言語
 DS original	DS 本来
-Near 4K	ほぼ 4K
 Play in a window or on the whole screen (F11 switches during the game).	ウィンドウまたは全画面でプレイします（プレイ中は F11 で切り替え）。
 The top and bottom screens trade places (F4 during the game).	上画面と下画面の位置を入れ替えます（プレイ中は F4）。
 Where the small screen sits; the mouse also moves it (right button) and resizes it (wheel over it).	小画面の位置。マウスでも移動（右ボタン）とサイズ変更（上でホイール）ができます。
@@ -278,7 +277,7 @@ In Hybrid, the side of the window where the two small screens go.	ハイブリ�
 The window's size in multiples of the DS screens: ×2 is twice their size.	DS の画面の倍数で表したウィンドウの大きさ：×2 は2倍です。
 Pixel-perfect scaling	ピクセルパーフェクト拡大
 Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest.	整数倍だけで拡大し、すべてのピクセルを同じ大きさにします。残りは黒い帯になります。
-How detailed the 3D is: pick your screen's height for the sharpest picture. Above 720p it needs a processor with several cores.	3D の細かさ：画面の高さに合わせると最もくっきりします。720p を超えるとマルチコアのプロセッサーが必要です。
+How detailed the 3D is. DS original draws it at the DS's own size, 256 × 192 per screen; every other choice is that size times the small number. Above 1024 × 768 it needs a processor with several cores.	3D の細かさ。「DS 本来」は DS と同じ、画面ごとに 256 × 192 で描きます。ほかの選択肢はこの大きさを小さな数字の倍にします。1024 × 768 を超えるとマルチコアのプロセッサーが必要です。
 Screen filter	画面フィルター
 Not used while Upscaling (FSR 1) is on.	アップスケーリング（FSR 1）がオンの間は使われません。
 How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them slightly, Sharp keeps them crisp and even at any size, LCD adds the DS screen's grid.	画像の拡大方法：ピクセルはくっきりした四角いピクセル、ソフトは少しぼかし、シャープはどの大きさでもくっきり均一、LCD は DS 画面の格子を加えます。

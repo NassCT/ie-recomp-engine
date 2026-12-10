@@ -267,7 +267,6 @@ Erase the savestate in slot %d? This cannot be undone. The game's own save is no
 Erase	Effacer
 Language	Langue
 DS original	DS d’origine
-Near 4K	Presque 4K
 Play in a window or on the whole screen (F11 switches during the game).	Jouer dans une fenêtre ou sur tout l’écran (F11 bascule pendant la partie).
 The top and bottom screens trade places (F4 during the game).	Les écrans du haut et du bas échangent leur place (F4 pendant la partie).
 Where the small screen sits; the mouse also moves it (right button) and resizes it (wheel over it).	Où se place le petit écran ; la souris le déplace aussi (bouton droit) et le redimensionne (molette dessus).
@@ -277,7 +276,7 @@ In Hybrid, the side of the window where the two small screens go.	En Hybride, le
 The window's size in multiples of the DS screens: ×2 is twice their size.	La taille de la fenêtre en multiples des écrans de la DS : ×2 fait deux fois leur taille.
 Pixel-perfect scaling	Agrandissement au pixel près
 Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest.	N’agrandit que par multiples entiers pour que chaque pixel ait la même taille ; des bandes noires remplissent le reste.
-How detailed the 3D is: pick your screen's height for the sharpest picture. Above 720p it needs a processor with several cores.	Le niveau de détail de la 3D : choisis la hauteur de ton écran pour l’image la plus nette. Au-delà de 720p, il faut un processeur à plusieurs cœurs.
+How detailed the 3D is. DS original draws it at the DS's own size, 256 × 192 per screen; every other choice is that size times the small number. Above 1024 × 768 it needs a processor with several cores.	Le niveau de détail de la 3D. « DS d’origine » la dessine à la taille de la DS, 256 × 192 par écran ; les autres choix multiplient cette taille par le petit nombre. Au-delà de 1024 × 768, il faut un processeur à plusieurs cœurs.
 Screen filter	Filtre d’écran
 Not used while Upscaling (FSR 1) is on.	Inutilisé tant que la mise à l’échelle (FSR 1) est activée.
 How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them slightly, Sharp keeps them crisp and even at any size, LCD adds the DS screen's grid.	Comment l’image est agrandie : Pixels garde des pixels carrés et nets, Doux les adoucit un peu, Net les garde nets et réguliers à toute taille, LCD ajoute la grille de l’écran de la DS.

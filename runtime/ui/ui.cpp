@@ -448,19 +448,48 @@ float seg_width(const std::vector<std::string>& items) {
     for (const std::string& item : items) w += sk_width(item.c_str(), nullptr, SkSize::Sm);
     return w + U(4) * float(items.size() - 1);
 }
+// The rows a seg takes when it may be at most `max_w` wide: a choice that would pass the edge
+// goes to the next row (the 3D resolution's seven sizes on a narrow window).
+int seg_rows(const std::vector<std::string>& items, float max_w) {
+    int rows = 1;
+    float x = 0;
+    for (const std::string& item : items) {
+        const float w = sk_width(item.c_str(), nullptr, SkSize::Sm);
+        if (x > 0 && x + w > max_w) {
+            rows++;
+            x = 0;
+        }
+        x += w + U(4);
+    }
+    return rows;
+}
+// The size opt() gives a seg: its natural width, or, too wide for its line, the whole line
+// (opt then puts it under the text) and the rows it wraps to there.
+ImVec2 seg_box(const std::vector<std::string>& items) {
+    const float room = ImGui::GetContentRegionAvail().x - U(6);
+    const int rows = seg_rows(items, room);
+    return ImVec2(rows > 1 ? room : seg_width(items), U(30) * float(rows) + U(4) * float(rows - 1));
+}
+// Choices side by side, wrapped to the space left on the line (seg_rows).
 int seg(const char* id, const std::vector<std::string>& items, int chosen) {
     int pressed = -1;
     ImGui::PushID(id);
     const ImVec2 start = ImGui::GetCursorScreenPos();
-    float x = start.x;
+    const float max_w = ImGui::GetContentRegionAvail().x;
+    float x = start.x, y = start.y;
     for (size_t i = 0; i < items.size(); i++) {
-        ImGui::SetCursorScreenPos(ImVec2(x, start.y));
+        const float w = sk_width(items[i].c_str(), nullptr, SkSize::Sm);
+        if (x > start.x && x + w > start.x + max_w) {
+            x = start.x;
+            y += U(30) + U(4);
+        }
+        ImGui::SetCursorScreenPos(ImVec2(x, y));
         ImGui::PushID(int(i));
         if (sk(items[i].c_str(), nullptr, int(i) == chosen ? Tone::On : Tone::Glass, SkSize::Sm, 0, false, "##item")) {
             pressed = int(i);
         }
         ImGui::PopID();
-        x += sk_width(items[i].c_str(), nullptr, SkSize::Sm) + U(4);
+        x += w + U(4);
     }
     ImGui::PopID();
     return pressed;
@@ -831,7 +860,8 @@ int value_index(const char* section_name, const char* key, const std::vector<con
 // A row with a .seg over a setting's values; `labels` are what the buttons show.
 void choice_row(const char* name, const char* desc, const char* section_name, const char* key,
                 const std::vector<const char*>& values, const std::vector<std::string>& labels, bool disabled = false) {
-    opt(name, desc, seg_width(labels), U(30), [&] {
+    const ImVec2 box = seg_box(labels);
+    opt(name, desc, box.x, box.y, [&] {
         ImGui::BeginDisabled(disabled);
         const int pressed = seg(key, labels, disabled ? -1 : value_index(section_name, key, values));
         ImGui::EndDisabled();
@@ -1279,15 +1309,16 @@ const char* times(int n) {
     return n >= 1 && n <= 10 ? kTimes[n] : "";
 }
 
-// The 3D resolution's choices, named after the screen height they reach rather than as a
-// multiple: the 3D is drawn at a whole multiple of the DS's 192 lines per screen
-// (gpu3d_set_scale), so ×4 gives 768 lines (720p) and ×6 1152 (1080p). ×10, the most the
-// engine draws (1920 lines), is "Near 4K": a 2160-line screen would need ×12. The multiple
-// follows in small text (kSubLabel). The launcher shows the same names (src/lib/scale.ts).
+// The 3D resolution's choices, named by the size they draw each screen at: the 3D is drawn at
+// a whole multiple of the DS's 256 x 192 per screen (gpu3d_set_scale, 1 to 10), so x4 gives
+// 1024 x 768. The first is the DS's own size, named so; the multiple follows in small text
+// (kSubLabel). The launcher shows the same names (src/lib/scale.ts).
 std::vector<std::string> resolution_names() {
-    auto named = [](const char* name, int n) { return std::string(name) + kSubLabel + times(n); };
-    return {named(L("DS original"), 1), named("360p", 2), named("480p", 3), named("720p", 4),
-            named("1080p", 6), named("1440p", 8), named(L("Near 4K"), 10)};
+    auto named = [](const std::string& name, int n) { return name + kSubLabel + times(n); };
+    auto size = [](int n) { return std::to_string(256 * n) + " × " + std::to_string(192 * n); };
+    std::vector<std::string> out{named(L("DS original"), 1)};
+    for (int n : {2, 3, 4, 6, 8, 10}) out.push_back(named(size(n), n));
+    return out;
 }
 
 void display_page() {
@@ -1361,7 +1392,7 @@ void display_page() {
 
     section(L("PICTURE"));
     choice_row(L("3D resolution"),
-               L("How detailed the 3D is: pick your screen's height for the sharpest picture. Above 720p it needs a processor with several cores."),
+               L("How detailed the 3D is. DS original draws it at the DS's own size, 256 × 192 per screen; every other choice is that size times the small number. Above 1024 × 768 it needs a processor with several cores."),
                "video", "resolution_3d", {"1", "2", "3", "4", "6", "8", "10"}, resolution_names());
     // FSR 1 enlarges the screens itself: the filter is not used while it is on.
     const bool fsr = gpu && same(get("video", "upscaler"), "fsr1");
@@ -1608,7 +1639,8 @@ void mods_page() {
             }
             const std::string& hint = setting.hint.get();
             ImGui::PushID(setting.id.c_str());
-            opt(setting.label.get().c_str(), hint.c_str(), seg_width(labels), U(30), [&] {
+            const ImVec2 box = seg_box(labels);
+            opt(setting.label.get().c_str(), hint.c_str(), box.x, box.y, [&] {
                 const int pressed = seg("choice", labels, chosen);
                 if (pressed >= 0 && pressed != chosen) {
                     mod_setting_set(*g_session.config, mod->name, setting.id, setting.choices[size_t(pressed)].id);
