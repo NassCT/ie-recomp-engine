@@ -23,8 +23,9 @@ compiles the game on their PC.
 |---|---|---|
 | Inazuma Eleven 2 - Tempête de Feu (France) | `BEEF` | `233487cc3526194a40cc0f83e6b69b771c48eb31` |
 | Inazuma Eleven 2 - Tempête de Glace (France) | `BEBF` | `8d14f2c396c52502f3c1b2386fb9b94648f1bd22` |
+| Inazuma Eleven (France), in progress | `YEEF` | `7fd6dfbd3821b17e0f8dbbf0bcea151c659d2b52` |
 
-Only these unmodified dumps are accepted (`config/ie2fr/dumps.json`).
+Only these unmodified dumps are accepted (`config/ie2fr/dumps.json`, `config/ie1/dumps.json`).
 
 ## What the port adds
 
