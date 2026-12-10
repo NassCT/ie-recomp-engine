@@ -60,6 +60,9 @@ struct SettingsOptions {
     std::string active_renderer;
     // The active mods that have options (settings.json), for the Mods page.
     std::vector<ModSettings> mods;
+    // The mods the savestate slots go with ("A v1.0, B"): those that change the game's files;
+    // empty without any.
+    std::string state_mods;
 };
 
 // True while waiting for a key or gamepad input to bind; such events must then be passed

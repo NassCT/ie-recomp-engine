@@ -25,6 +25,8 @@ madrelingua; le correzioni sono benvenute.
 - **Tasti per posizione**: Comandi ha un interruttore per associare i tasti alla lettera stampata sopra invece che alla loro posizione sulla tastiera.
 
 ### Correzioni
+- **I salvataggi rapidi tornano con le loro mod**: ogni gruppo di mod che cambia i file del gioco ha i propri slot di salvataggio rapido, e ora tornano appena le stesse mod sono di nuovo attive, anche dopo un nuovo salvataggio nell'editor del launcher o una mod rimessa con un altro nome. Il menu di pausa indica a quali mod vanno gli slot.
+- **Personaggi nitidi con FSR 1, SMAA, FXAA e texture levigate**: i personaggi sulle mappe, i ritratti, i riquadri di testo e i menu che il gioco disegna in 3D mantengono i pixel nitidi; queste opzioni ora toccano solo il resto del 3D (terreno, edifici).
 - **Scorrimento fluido**: l'immagine non scatta e non si strappa più mentre scorre, soprattutto a schermo intero. La nuova opzione Sincronia verticale in Schermo (Auto di base) mostra ogni fotogramma al ritmo degli schermi a 60 Hz; il gioco va allora più veloce dello 0,3 %, cosa che non si sente né si vede.
 - **Brevi interruzioni del suono**: meno interruzioni rare e brevissime, come cuffie staccate per un istante: salvare nel gioco non blocca più un fotogramma, il suono ha un po' più di margine, e quando deve fermarsi (un fotogramma molto in ritardo, la pausa, il caricamento di un salvataggio rapido) sfuma invece di interrompersi.
 - **Interruzioni del suono**: caricare un salvataggio rapido o tornare indietro non aggiunge più ritardo al suono, e il registro annota ogni momento in cui il suono si interrompe, per scovare i crepitii rimasti (li causa una risoluzione 3D troppo alta per il processore).

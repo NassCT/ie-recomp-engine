@@ -95,7 +95,6 @@ struct Mod {
     std::vector<std::string> errors, warnings;
     std::string version;  // from mod.ini, for the log
     std::string description;  // from mod.ini, shown in the pause menu
-    uint64_t fingerprint = 0;
     bool hd = false;       // has an hd/ folder (HD fonts or textures)
     bool music = false;    // has a music/ folder
     std::string name;      // [mod] name from mod.ini, else the folder; keys its options
@@ -130,7 +129,12 @@ std::map<std::string, ModAsset> g_hd_textures;
 // in load order providing a name wins.
 std::map<std::string, ModAsset> g_music;
 
-uint64_t g_fingerprint = 0;
+// Fingerprint of what the mods change (mods_fingerprint), worked out in the background from
+// the start: reading every replaced file takes a moment and only savestates need it.
+std::shared_future<uint64_t> g_fingerprint;
+// The mods that change the game's files ("name v1.0"), in load order: the set a savestate
+// slot folder belongs to.
+std::vector<std::string> g_changing;
 std::deque<std::vector<uint8_t>> g_owned;  // buffers the ROM overrides point into (FAT, overlay table)
 
 // --- small helpers -------------------------------------------------------------------------
@@ -220,14 +224,7 @@ struct Scan {
     const std::vector<NitroOverlay>& overlays;
     bool verify;
     std::string& error;
-    uint64_t& hash;
 };
-
-void hash_entry(Scan& s, const ModPackage::Entry& e) {
-    s.hash = fnv(s.hash, e.path.data(), e.path.size());
-    s.hash = fnv(s.hash, &e.size, sizeof e.size);
-    s.hash = fnv(s.hash, &e.stamp, sizeof e.stamp);
-}
 
 // files/<path> or files/<path>.bps.
 void scan_file(Scan& s, const ModPackage::Entry& e, bool is_patch) {
@@ -262,7 +259,6 @@ void scan_file(Scan& s, const ModPackage::Entry& e, bool is_patch) {
             }
         }
         mod.files.push_back({nf.path, nf.id, uint32_t(target_size), nullptr, &e, patch, nf.start, nf.end - nf.start});
-        hash_entry(s, e);
         return;
     }
     if (e.size == 0 || e.size > kMaxFileSize) {
@@ -283,7 +279,6 @@ void scan_file(Scan& s, const ModPackage::Entry& e, bool is_patch) {
         return;
     }
     mod.files.push_back({nf.path, nf.id, uint32_t(e.size), in_place, &e, nullptr});
-    hash_entry(s, e);
 }
 
 // overlays/ovNNN.bin or overlays/ovNNN.bin.bps.
@@ -350,8 +345,6 @@ void scan_overlay(Scan& s, const ModPackage::Entry& e, bool is_patch) {
                              L(" (only the overlays' data can change)"));
         return;
     }
-    s.hash = fnv(s.hash, name.data(), name.size());
-    s.hash = fnv(s.hash, image.data(), image.size());
     mod.overlays.push_back({size_t(ov - s.overlays.begin()), id, std::move(image), ram_size});
 }
 
@@ -406,8 +399,7 @@ Mod scan_mod(const std::string& folder, const std::map<std::string, const NitroF
         }
     }
 
-    uint64_t hash = fnv(kFnvOffset, folder.data(), folder.size());
-    Scan scan{mod, pkg, by_path, overlays, verify, error, hash};
+    Scan scan{mod, pkg, by_path, overlays, verify, error};
     std::map<std::string, std::string> replaced_by;  // replaced target (lower case) -> entry path
     for (const ModPackage::Entry& e : pkg.entries()) {
         const std::string lpath = lower(e.path);
@@ -438,7 +430,6 @@ Mod scan_mod(const std::string& folder, const std::map<std::string, const NitroF
     if (mod.files.empty() && mod.overlays.empty() && !mod.hd && !mod.music && mod.errors.empty()) {
         mod.warnings.push_back(L("the mod changes nothing"));
     }
-    mod.fingerprint = hash;
     return mod;
 }
 
@@ -792,6 +783,56 @@ struct DeferredFile {
     }
 };
 
+// What a replaced file holds, whatever the folder of its mod is called and whenever it was
+// copied or written again (the launcher's editor rewrites its patches, a kit copies its mods):
+// the CRC-32 of its bytes, which a zip's directory already gives, or of its patch.
+uint64_t content_key(const ModFile& f, const ModPackage& package) {
+    uint32_t crc = 0;
+    if (f.patch) crc = crc32(f.patch->data(), f.patch->size());
+    else if (package.is_zip()) crc = f.entry->crc;
+    else if (f.data) crc = crc32(f.data, f.size);
+    return uint64_t(f.patch ? 1 : 0) << 63 | uint64_t(f.size) << 32 | crc;
+}
+
+// Starts working out mods_fingerprint: each replaced file and overlay with what it holds, so
+// the same game files give the same fingerprint, whatever the order of the list, the names of
+// the mods' folders or the dates of their files. Mods that only bring HD fonts, textures or
+// music do not count. Also notes the mods that change the game's files (g_changing).
+void start_fingerprint(const std::vector<Mod>& mods, const std::map<uint16_t, const ModFile*>& files,
+                       const std::map<size_t, const ModOverlay*>& overlays) {
+    std::vector<std::pair<const ModFile*, std::shared_ptr<ModPackage>>> winners;
+    for (const Mod& mod : mods) {
+        bool changes = false;
+        for (const ModFile& f : mod.files) {
+            const auto w = files.find(f.id);
+            if (w == files.end() || w->second != &f) continue;
+            winners.emplace_back(&f, mod.package);
+            changes = true;
+        }
+        for (const ModOverlay& o : mod.overlays) {
+            const auto w = overlays.find(o.index);
+            changes |= w != overlays.end() && w->second == &o;
+        }
+        if (changes) g_changing.push_back(mod.version.empty() ? mod.name : mod.name + " v" + mod.version);
+    }
+    std::sort(winners.begin(), winners.end(), [](const auto& a, const auto& b) { return a.first->id < b.first->id; });
+    std::vector<std::pair<size_t, const ModOverlay*>> images(overlays.begin(), overlays.end());
+    g_fingerprint = std::async(std::launch::async, [winners = std::move(winners), images = std::move(images)] {
+        uint64_t fingerprint = kFnvOffset;
+        for (const auto& [f, package] : winners) {
+            const uint64_t key = content_key(*f, *package);
+            fingerprint = fnv(fingerprint, &f->id, sizeof f->id);
+            fingerprint = fnv(fingerprint, &key, sizeof key);
+        }
+        for (const auto& [index, o] : images) {
+            const uint64_t at = index;
+            fingerprint = fnv(fingerprint, &at, sizeof at);
+            fingerprint = fnv(fingerprint, o->image.data(), o->image.size());
+        }
+        return fingerprint == 0 ? 1 : fingerprint;  // 0 means the game's own files
+    }).share();
+}
+
 // Returns the folders of the mods in use, in load order.
 std::vector<std::string> apply_mods() {
     const std::vector<std::string> enabled = enabled_list(host_config());
@@ -808,29 +849,6 @@ std::vector<std::string> apply_mods() {
     std::map<size_t, const ModOverlay*> overlays;
     resolve(mods, files, overlays);
 
-    // What the game reads, whatever the order of the list: each replaced file and overlay with
-    // the mod that provides it. Mods that only bring HD fonts or textures do not count, and a
-    // mod moved in the list changes nothing unless it changes who wins a file. 0: the game's own
-    // files, as without mods.
-    uint64_t fingerprint = 0;
-    if (!files.empty() || !overlays.empty()) {
-        std::map<const void*, uint64_t> owner;
-        for (const Mod& mod : mods) {
-            for (const ModFile& f : mod.files) owner[&f] = mod.fingerprint;
-            for (const ModOverlay& o : mod.overlays) owner[&o] = mod.fingerprint;
-        }
-        fingerprint = kFnvOffset;
-        for (const auto& [id, f] : files) {
-            const uint64_t from = owner[f];
-            fingerprint = fnv(fingerprint, &id, sizeof id);
-            fingerprint = fnv(fingerprint, &from, sizeof from);
-        }
-        for (const auto& [index, o] : overlays) {
-            const uint64_t from = owner[o], at = index;
-            fingerprint = fnv(fingerprint, &at, sizeof at);
-            fingerprint = fnv(fingerprint, &from, sizeof from);
-        }
-    }
     std::string summary;
     std::vector<std::string> in_use;
     for (const Mod& mod : mods) {
@@ -915,7 +933,7 @@ std::vector<std::string> apply_mods() {
     }
     rom_override(fat_offset, fat.data(), fat_size);
     rom_override(ovt_offset, ovt.data(), ovt_size);
-    g_fingerprint = fingerprint;
+    start_fingerprint(mods, files, overlays);
     NTR_LOG("[mods] %zu files and %zu overlays replaced\n", files.size(), overlays.size());
     return in_use;
 }
@@ -1006,7 +1024,9 @@ void saved_text_fix(uint32_t text, uint32_t copy, uint32_t size) {
                stored.size(), replacement.size());
 }
 
-uint64_t mods_fingerprint() { return g_fingerprint; }
+uint64_t mods_fingerprint() { return g_fingerprint.valid() ? g_fingerprint.get() : 0; }
+
+const std::vector<std::string>& mods_changing_files() { return g_changing; }
 
 // --check-mods: reports every folder and .zip of mods/ for the launcher, one tab-separated
 // line per mod and per problem:

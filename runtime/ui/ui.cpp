@@ -360,20 +360,38 @@ bool sk(const char* label, const char* icon_name, Tone tone, SkSize size, float 
     focus_ring(dl, lo, hi, kSkew);
 
     // Content: [icon] [label], centred or from the padding (2 px further when chosen).
-    const float content = natural - U(m.pad * 2);
+    // A label too long for the button (a long translation) first takes the padding (keeping
+    // clear of the slanted edges and the notch) and a tighter icon gap, then is drawn smaller,
+    // so it never runs over the edge.
+    float content = natural - U(m.pad * 2);
+    float font = m.font, gap = U(10);
+    const float edge = U(m.height) * kSkew / 2 + U(3);
+    const float room = width - 2 * edge - (tone == Tone::On ? U(5) : 0);
+    if (content > width - U(m.pad * 2) && label && *label) {
+        if (icon_name) {
+            content -= gap - U(6);
+            gap = U(6);
+        }
+        if (content > room) {
+            const float label_w = content - (icon_name ? U(16) + gap : 0);
+            const float fit = label_w > 0 ? (label_w - (content - room)) / label_w : 1;
+            font = m.font * std::max(0.7f, fit);
+            content -= label_w * (1 - font / m.font);
+        }
+    }
     float x = left ? lo.x + U(m.pad) + (tone == Tone::On ? U(2) : 0) : lo.x + (width - content) / 2;
     const float cy = (lo.y + hi.y) / 2;
     if (icon_name) {
         icon(dl, icon_name, ImVec2(x + U(8), cy), U(16), faded(main, alpha), cut);
-        x += U(16) + (label && *label ? U(10) : 0);
+        x += U(16) + (label && *label ? gap : 0);
     }
     if (label && *label) {
         const char* sub = std::strchr(label, kSubLabel);
         const std::string main = sub ? std::string(label, sub) : std::string(label);
-        const ImVec2 ts = text_size(g_fonts.label, m.font, main.c_str());
-        text_at(dl, g_fonts.label, m.font, ImVec2(x, cy - ts.y / 2), faded(ink, alpha), main.c_str());
+        const ImVec2 ts = text_size(g_fonts.label, font, main.c_str());
+        text_at(dl, g_fonts.label, font, ImVec2(x, cy - ts.y / 2), faded(ink, alpha), main.c_str());
         if (sub) {
-            const float small = m.font * 0.8f;
+            const float small = font * 0.8f;
             const ImVec2 ss = text_size(g_fonts.text, small, sub + 1);
             text_at(dl, g_fonts.text, small, ImVec2(x + ts.x + U(4), cy - ss.y / 2 + U(1)), faded(ink, alpha * 0.65f), sub + 1);
         }
@@ -1737,7 +1755,7 @@ int g_test_ask = 0;  // 1 load, 2 delete
 
 // A card per slot (its picture, where and when, Save and Load, and a bin to delete it). Saving
 // over a slot, loading one (the game since then is lost) and deleting one ask first.
-void states_page(const std::vector<StateSlot>& slots, PauseAction& action, int& slot) {
+void states_page(const std::vector<StateSlot>& slots, const std::string& state_mods, PauseAction& action, int& slot) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     const float width = ImGui::GetContentRegionAvail().x;
@@ -1844,6 +1862,15 @@ void states_page(const std::vector<StateSlot>& slots, PauseAction& action, int& 
                   load_keys + " " + L("loads (the yellow slot).");
     }
     note(remark.c_str());
+    // Each set of mods that changes the game's files has its own slots (savestate.cpp).
+    if (state_mods.empty()) {
+        note(L("These slots are the game's without mods. Mods that change the game's files have their own slots, which come back when the same mods are on again."));
+    } else {
+        const char* format = L("These slots go with the mods in use: %s. Other mods have their own slots; these come back when the same mods are on again.");
+        std::vector<char> text(std::strlen(format) + state_mods.size() + 1);
+        std::snprintf(text.data(), text.size(), format, state_mods.c_str());
+        note(text.data());
+    }
 
     if (ask_now == kReplace) ImGui::OpenPopup("##replace");
     if (ask_now == kLoad) ImGui::OpenPopup("##load");
@@ -1913,6 +1940,12 @@ PageHead page_head(const SettingsOptions& options) {
         case Page::States:
             h.title = L("Savestates");
             h.subtitle = L("Come back to this exact moment later");
+            if (!options.state_mods.empty()) {  // these slots belong to the mods in use
+                const char* format = L("Slots of the mods in use: %s");
+                std::vector<char> text(std::strlen(format) + options.state_mods.size() + 1);
+                std::snprintf(text.data(), text.size(), format, options.state_mods.c_str());
+                h.subtitle = text.data();
+            }
             break;
         case Page::Caller:
             h.title = options.extra_pages[g_panel.caller_page].name;
@@ -2378,7 +2411,7 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
                       ImGuiChildFlags_NavFlattened | ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::PopStyleVar();
     switch (g_panel.page) {
-        case Page::States: states_page(slots, action, slot); break;
+        case Page::States: states_page(slots, options.state_mods, action, slot); break;
         case Page::Caller: options.extra_pages[g_panel.caller_page].draw(); break;
         case Page::Display: display_page(); break;
         case Page::Sound: sound_page(); break;

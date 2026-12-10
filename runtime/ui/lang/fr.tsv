@@ -324,3 +324,6 @@ How the two DS screens share the window when Widescreen is off: Stacked as on th
 Vsync	Synchro verticale
 Shows each frame in step with the screen, so the picture neither judders nor tears while it scrolls. Auto turns it on for 60 Hz screens, where the game then follows the screen's pace.	Montre chaque image au rythme de l’écran : l’image ne saccade plus et ne se déchire plus quand elle défile. Auto l’active sur les écrans à 60 Hz, dont le jeu suit alors le rythme.
 On	Activé
+Slots of the mods in use: %s	Emplacements des mods actifs : %s
+These slots are the game's without mods. Mods that change the game's files have their own slots, which come back when the same mods are on again.	Ces emplacements sont ceux du jeu sans mods. Les mods qui changent les fichiers du jeu ont leurs propres emplacements, qui reviennent quand les mêmes mods sont de nouveau activés.
+These slots go with the mods in use: %s. Other mods have their own slots; these come back when the same mods are on again.	Ces emplacements vont avec les mods actifs : %s. D’autres mods ont leurs propres emplacements ; ceux-ci reviennent quand les mêmes mods sont de nouveau activés.

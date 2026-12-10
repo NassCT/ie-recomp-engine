@@ -249,6 +249,13 @@ void save_slot(int slot) {
         std::fwrite(place.data(), 1, place.size(), f);
         std::fclose(f);
     }
+    // The folder of a set of mods names them, for the launcher (one per line).
+    if (mods_fingerprint() != 0) {
+        if (FILE* f = open_file(slot_file(slot).parent_path() / "mods.txt", "wb")) {
+            for (const std::string& name : mods_changing_files()) std::fprintf(f, "%s\n", name.c_str());
+            std::fclose(f);
+        }
+    }
     session_savestate(true, slot);
 }
 

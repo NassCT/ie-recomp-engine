@@ -210,7 +210,12 @@ are ignored, with a warning. Errors and warnings show on the Mods page and in th
 (`[mods]` lines).
 
 **Savestates** keep which mods were in use: a slot saved with other mods (or with another version of one of the
-mod's files) does not open, because the game had already read the old files.
+mod's files) does not open, because the game had already read the old files. Each set of mods that changes the
+game's files has its own slots (`savestates/mods-<fingerprint>/`, with a `mods.txt` naming the mods), so they come
+back when the same mods are on again. The fingerprint follows what the game reads: each replaced file and overlay
+with the CRC-32 of its content, not the order of the list, the folder names or the file dates (a mod saved again
+with the same bytes, or put back under another name, keeps its slots). Mods that only bring HD fonts, textures or
+music use the slots of the game without mods. The pause menu names the mods the slots go with.
 
 ## Tools
 

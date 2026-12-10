@@ -123,6 +123,10 @@ Full-screen passes over the screens, without touching the rasterizer. They need 
 - [x] `[video] upscaler = off|fsr1`, in the launcher and the pause menu (Video → 3D upscaling); FXAA or SMAA may
   come first (they keep the mask in the alpha)
 - [x] `post_aa = smaa`
+- [x] 3D polygons drawn like 2D sprites (textured, the same w at every vertex, the texture straight with each texel
+  on 1 to 4 whole native pixels: characters on the field maps, portraits, text boxes and menus the game draws in
+  3D) stay out of the 3D mask of the enlarged picture (`gpu3d_hi_row_sprite`) and of `smooth_textures`: FSR 1,
+  FXAA and SMAA leave their pixel art sharp (roadmap 1.7.c-20, 1.7.c-21)
 - [x] Display page of the pause menu (the launcher no longer has it: each setting in one place): the 3D
   resolution, the scaling filter (dimmed while FSR 1 replaces it), the graphics API, anti-aliasing and 3D
   upscaling. Until 2026-12, the launcher's Video page hid some of them under "Advanced settings"

@@ -22,7 +22,9 @@
 //
 // The alpha byte of every presented pixel is the 3D mask: 0xFF where the 3D frame is the top
 // layer, 0 elsewhere. The host's post-processing passes only touch those pixels, so the HUD
-// and the text are left as they are.
+// and the text are left as they are. In the enlarged picture, 3D polygons drawn like 2D
+// sprites (characters on the field maps, menus and text boxes drawn in 3D) are left out of the
+// mask too, so they keep sharp pixels.
 #include <algorithm>
 #include <cstring>
 #include <vector>
@@ -940,6 +942,7 @@ void build_big_line(Engine& e, uint32_t y, int scale, int margin) {
     for (int sy = 0; sy < scale; sy++) {
         const uint16_t* color3d = gpu3d_hi_row_color(y * scale + sy);
         const uint8_t* alpha3d = gpu3d_hi_row_alpha(y * scale + sy);
+        const uint8_t* sprite3d = gpu3d_hi_row_sprite(y * scale + sy);
         int out = 0;
         for (int x = -margin; x < kWidth + margin; x++) {
             const BigPixel& p = x < 0 ? sides[0] : x >= kWidth ? sides[1] : line.px[x];
@@ -949,8 +952,10 @@ void build_big_line(Engine& e, uint32_t y, int scale, int margin) {
                 int layer[2] = {p.layer[0], p.layer[1]};
                 const int32_t src = out + scroll;
                 uint32_t alpha = 31;
+                bool sprite = false;
                 if (src >= 0 && src < width && alpha3d[src]) {
                     alpha = alpha3d[src];
+                    sprite = sprite3d && sprite3d[src];
                     if (bg0_allowed) {  // the 3D pixel takes its place in the order
                         const uint16_t c = color3d[src] & kRgb;
                         if (line.bg0_key < p.key[0]) {
@@ -965,7 +970,8 @@ void build_big_line(Engine& e, uint32_t y, int scale, int margin) {
                     }
                 }
                 colors[out] = apply_effects(line.fx, color, layer, p.window, true, alpha, p.obj_blend);
-                top3d[out] = layer[0] == 0;
+                // A 3D sprite (gpu3d.cpp, looks_like_sprite) counts as 2D for the host's passes.
+                top3d[out] = layer[0] == 0 && !sprite;
             }
         }
         if (line.with_text) {  // the HD letters over the 3D sub-row

@@ -124,6 +124,8 @@ void gpu3d_set_widescreen(int margin);
 int gpu3d_margin();
 const uint16_t* gpu3d_hi_row_color(uint32_t row);
 const uint8_t* gpu3d_hi_row_alpha(uint32_t row);
+// 1 where the top polygon is drawn like a 2D sprite (sharp pixel art); null when unknown.
+const uint8_t* gpu3d_hi_row_sprite(uint32_t row);
 
 // =====================================================================================
 // Host front end (SDL3, host.cpp)
@@ -226,8 +228,13 @@ void rom_override_lazy(uint32_t offset, uint32_t size, std::function<const uint8
 // mods_apply (ntr/runtime.h) layers the enabled mods ([mods] enabled in the settings, or
 // NTR_MODS) over the cartridge image. Problems are logged; a mod with any error is skipped
 // entirely.
-// A hash of the active mods and their files, part of the savestate identity (0 without mods).
+// A hash of the game files and overlays the active mods replace and of their contents, part
+// of the savestate identity; 0 when no mod changes the game's files. The same files give the
+// same value, whatever the order of the list or the dates of the files. Worked out in the
+// background: the first call may wait for it.
 uint64_t mods_fingerprint();
+// The active mods that change the game's files ("name v1.0"), in load order.
+const std::vector<std::string>& mods_changing_files();
 // Applies the player's mod options ([mod_settings] in the .ini): once the mods are loaded,
 // then after every change made in the pause menu (an HD text font switch is immediate).
 void mods_apply_settings(const Config& config);

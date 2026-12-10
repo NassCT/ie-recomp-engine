@@ -142,6 +142,7 @@ struct Polygon {
     const TextureLetters* letters = nullptr;  // its HD letters (text_hd.cpp), if any
     const Texel* hd_texels = nullptr;         // a mod's replacement picture, 2^hd_shift times larger
     int hd_shift = 0;
+    bool sprite = false;  // drawn like a 2D sprite (looks_like_sprite), in the padding of the layout
 };
 
 struct Light {
@@ -1169,9 +1170,11 @@ int g_margin_shown = 0;  // of the frame on screen
 struct Frame {
     std::vector<uint16_t> color;  // BGR555
     std::vector<uint8_t> alpha;   // 0-31
+    std::vector<uint8_t> sprite;  // 1 where the top polygon is drawn like a 2D sprite (not in savestates)
     void reset(size_t n) {
         color.assign(n, 0);
         alpha.assign(n, 0);
+        sprite.assign(n, 0);
     }
 };
 Frame g_back, g_front;    // render size
@@ -1692,7 +1695,9 @@ Texel sample_bilinear(const Polygon& p, float fs, float ft) {
 }
 
 inline Texel texture_at(const Polygon& p, float fs, float ft) {
-    if (g_smooth_textures && p.decoded) return sample_bilinear(p, fs, ft);
+    // A polygon drawn like a 2D sprite shows whole texels on whole native pixels: smoothing them
+    // would only blur its pixel art (the characters on the field maps, the menus drawn in 3D).
+    if (g_smooth_textures && p.decoded && !p.sprite) return sample_bilinear(p, fs, ft);
     return sample(p, fs, ft);
 }
 
@@ -1934,6 +1939,7 @@ void draw_fan_triangle(const Polygon& p, const PolySetup& ps, int k, int band, i
             }
             g_back.color[at] = color;
             g_back.alpha[at] = out.a;
+            g_back.sprite[at] = p.sprite;
             if (ps.update_depth) depth_px = depth;
             flags = (flags & ~kFog) | fog_flag;
         }
@@ -2101,6 +2107,42 @@ void fence_streaming_stores() {
 #endif
 }
 
+// A textured polygon drawn like a 2D sprite: parallel to the screen (the same w at every
+// vertex) and showing its texture straight, each texel on a whole number of native pixels (1 to
+// 4, mirrored or turned by a quarter turn). The game draws its characters on the field maps, its
+// menus and its text boxes that way. Above native resolution they stay pixel art: no texture
+// smoothing, and the host's anti-aliasing and FSR 1 leave them alone (gpu3d_hi_row_sprite).
+bool looks_like_sprite(const Polygon& p) {
+    if (tex_format(p.teximage) == 0 || p.count < 3 || p.hd_texels) return false;
+    const Vertex& a = p.vert[0];
+    for (int i = 1; i < p.count; i++) {
+        if (std::fabs(p.vert[i].w - a.w) > a.w * 1e-3f) return false;
+    }
+    // The fan triangle with the largest area gives the texture's slopes most precisely.
+    int best = 1;
+    float best_area = 0;
+    for (int k = 1; k + 1 < p.count; k++) {
+        const Vertex &b = p.vert[k], &c = p.vert[k + 1];
+        const float area = std::fabs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y));
+        if (area > best_area) best_area = area, best = k;
+    }
+    if (best_area < 4) return false;  // too small to tell
+    const Vertex &b = p.vert[best], &c = p.vert[best + 1];
+    const float x1 = b.x - a.x, y1 = b.y - a.y, x2 = c.x - a.x, y2 = c.y - a.y;
+    const float det = x1 * y2 - x2 * y1;
+    // Texels per native pixel along x and y.
+    const float du_dx = ((b.u - a.u) * y2 - (c.u - a.u) * y1) / det, du_dy = ((c.u - a.u) * x1 - (b.u - a.u) * x2) / det;
+    const float dv_dx = ((b.v - a.v) * y2 - (c.v - a.v) * y1) / det, dv_dy = ((c.v - a.v) * x1 - (b.v - a.v) * x2) / det;
+    float along = std::fabs(du_dx), across = std::fabs(dv_dy), cross = std::max(std::fabs(du_dy), std::fabs(dv_dx));
+    if (std::fabs(du_dx) < std::fabs(du_dy)) {  // a quarter turn: u follows y, v follows x
+        along = std::fabs(du_dy), across = std::fabs(dv_dx), cross = std::max(std::fabs(du_dx), std::fabs(dv_dy));
+    }
+    if (along < 0.2f || cross > along * 0.02f || std::fabs(along - across) > along * 0.02f) return false;
+    const float pixels = 1 / along;  // native pixels per texel
+    const float whole = std::round(pixels);
+    return whole >= 1 && whole <= 4 && std::fabs(pixels - whole) < 0.02f * pixels;
+}
+
 // Renders gx.frozen into g_back.
 void render_frame() {
     // Fast forward shows few frames: drawing them at native size keeps it fast.
@@ -2122,6 +2164,7 @@ void render_frame() {
     } else {
         for (Polygon& p : gx.frozen) p.decoded = nullptr, p.letters = nullptr, p.hd_texels = nullptr;
     }
+    for (Polygon& p : gx.frozen) p.sprite = looks_like_sprite(p);
     pool.run([&](int band) {
         const int bands = pool.bands();
         for (int y = band; y < g_height; y += bands) {  // each band clears its own rows
@@ -2130,6 +2173,7 @@ void render_frame() {
             fill_row(g_flags.data() + row, clear_flags);
             fill_row(g_back.color.data() + row, clear_color);
             fill_row(g_back.alpha.data() + row, clear_alpha);
+            std::fill_n(g_back.sprite.data() + row, g_width, uint8_t(0));
         }
         fence_streaming_stores();
         for (const Polygon& p : gx.frozen) draw_polygon(p, band, bands);
@@ -2326,6 +2370,11 @@ const uint16_t* gpu3d_hi_row_color(uint32_t row) {
 const uint8_t* gpu3d_hi_row_alpha(uint32_t row) {
     const Frame& f = g_tween_shown ? g_tween_frame : g_front;
     return f.alpha.data() + size_t(row) * (kScreenWidth + 2 * g_margin_shown) * g_scale_shown;
+}
+const uint8_t* gpu3d_hi_row_sprite(uint32_t row) {
+    const Frame& f = g_tween_shown ? g_tween_frame : g_front;
+    if (f.sprite.size() != f.color.size()) return nullptr;  // a frame loaded from a savestate
+    return f.sprite.data() + size_t(row) * (kScreenWidth + 2 * g_margin_shown) * g_scale_shown;
 }
 
 }  // namespace ntr

@@ -6,12 +6,17 @@ temporary folder (one replaces ROM_TIME.TXT with a text of ours, the other carri
 INAZUMA.INI, copied there by tools/mod.py unpack, so nothing of the game stays) and checks that:
 a state saved with A,B loads with B,A (the order changes nothing when no file is disputed); A
 alone has an empty slot; the game without mods uses savestates/ itself; going back to A,B finds
-the state again; a mod with only HD textures uses the slots of the game without mods. Skipped
+the state again; a mod with only HD textures uses the slots of the game without mods; the folder of a
+set names its mods (mods.txt). Roadmap 1.7.c-19: the slots follow what the files hold, not their
+dates nor the mods' folder names, so a file written again with the same bytes (the launcher's editor
+saving, a kit copying its mods) or a mod put back under another name finds its slots. Skipped
 without build/cmake-rel-ie2fr/game/ie2(.exe) and its ie2firestorm.pak.
 """
 import os
+import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -63,6 +68,17 @@ class SavestateModsTest(unittest.TestCase):
             self.assertIn("slot 1 loaded", self.run_game(data, "C", NTR_STATE_LOAD=10, NTR_EXIT_FRAME=30))
             self.assertIn("slot 1 loaded", self.run_game(data, "A,B", NTR_STATE_LOAD=10, NTR_EXIT_FRAME=30))
             self.assertEqual(len(list(states.glob("mods-*/ie2firestorm-slot1.state"))), 1)
+            self.assertEqual(modded[0].with_name("mods.txt").read_text().split("\n"), ["A v1.0", "B v1.0", ""])
+
+            # The same bytes written again later, and A put back under another folder name.
+            time.sleep(1.1)
+            ini_file = b / "files" / "data_iz" / "INAZUMA.INI"
+            ini_file.write_bytes(ini_file.read_bytes())
+            shutil.move(a, data / "mods" / "A-2")
+            self.assertIn("slot 1 loaded", self.run_game(data, "B,A-2", NTR_STATE_LOAD=10, NTR_EXIT_FRAME=30))
+            # Other bytes: another set.
+            (data / "mods" / "A-2" / "files" / "data_iz" / "ROM_TIME.TXT").write_text("2026/12/08 14:00\n")
+            self.assertNotIn("slot 1 loaded", self.run_game(data, "A-2,B", NTR_STATE_LOAD=10, NTR_EXIT_FRAME=30))
 
 
 if __name__ == "__main__":

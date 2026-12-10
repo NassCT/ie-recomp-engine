@@ -27,6 +27,8 @@ entries in each language file (fr.md…). tools/release_notes.py puts them in th
 - **Keys by their place**: Controls has a switch to bind keys by the letter printed on them instead of their place on the keyboard.
 
 ### Fixed
+- **Quick saves come back with their mods**: each set of mods that changes the game's files has its own quick save slots, and they now come back whenever the same mods are on again, even after the launcher's editor saves its mod again or a mod is put back under another name. The pause menu shows which mods the slots go with.
+- **Sharp characters with FSR 1, SMAA, FXAA and smoothed textures**: the characters on the maps, the portraits, the text boxes and the menus the game draws in 3D keep their sharp pixels; these options now only touch the rest of the 3D (ground, buildings).
 - **Smooth scrolling**: the picture no longer judders or tears while it scrolls, especially in full screen. A new Vsync setting in Display (Auto by default) shows each frame in step with 60 Hz screens; the game then runs 0.3 % faster, which nobody can hear or see.
 - **Short sound cuts**: fewer of the rare tiny cuts that sound as if the headphones were unplugged for an instant: saving in the game no longer stalls a frame, the sound has a little more margin, and when it must stop (a very late frame, the pause, loading a savestate) it fades out instead of cutting.
 - **Sound cuts**: loading a savestate or rewinding no longer adds delay to the sound, and the log now notes each moment the sound ran out, to help track the remaining crackles (a 3D resolution too high for the processor causes them).

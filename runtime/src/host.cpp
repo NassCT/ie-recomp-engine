@@ -2573,6 +2573,7 @@ bool open_menu(bool over_pause = false) {
         {L("Achievements"), "trophy", [] { ui::achievements_list(achievements(), g_video.renderer); }});
     opts.active_renderer = g_video.renderer_name;
     opts.mods = mods_settings();
+    for (const std::string& name : mods_changing_files()) opts.state_mods += (opts.state_mods.empty() ? "" : ", ") + name;
     // Saving or loading closes the menu; deleting a slot reads them again.
     auto read_slots = [] {
         std::vector<ui::StateSlot> out;
