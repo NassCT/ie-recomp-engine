@@ -1,23 +1,56 @@
-# IE Recomp engine: Inazuma Eleven 2 – Tempête de Feu and Tempête de Glace
+# IE Recomp engine: Inazuma Eleven 2 and Inazuma Eleven
 
-A native PC port of **Inazuma Eleven 2: Tempête de Feu** and **Tempête de Glace** (Nintendo DS, French cartridges) by **static
-recompilation**: the game's ARM code is translated to C++ and compiled for the PC, and the DS hardware it used
-(2D and 3D graphics, sound, touch screen, cartridge, ARM7) is reimplemented around it. No emulator.
+<p align="center">
+  <img src="docs/media/compare-field-ds.png" width="200" alt="Ehime's west street on the DS: the map on the top screen, the 3D town on the bottom one, at the DS's resolution">
+  <img src="docs/media/compare-field-recomp.webp" width="533" alt="The same moment in IE Recomp: a sharp 3D town filling a 16:9 window, the map in a corner">
+  <br><sub><b>Left:</b> the DS (×1, both screens as on the console). <b>Right:</b> the same frame in the port: 3D ×4, SMAA, HD text, the 16:9 wide layout with widescreen 3D.</sub>
+</p>
+
+A native PC port of **Inazuma Eleven 2** (Tempête de Feu / Firestorm and Tempête de Glace / Blizzard) and, in progress,
+**Inazuma Eleven** (Nintendo DS) by **static recompilation**: the game's ARM code is translated to C++ and compiled for
+the PC, and the DS hardware it used (2D and 3D graphics, sound, touch screen, cartridge, ARM7) is reimplemented around
+it. No emulator.
+
+**To play, get the launcher: [IE Recomp](https://github.com/NassCT/ie-recomp/releases/latest).** It downloads this
+engine's kit, checks your dump and compiles the game on your PC.
 
 > [!IMPORTANT]
 > **The game is not included.** The repository and the kit carry no game data and no game code: the launcher
 > prepares and compiles the game on the player's PC from a dump of **their own** cartridge. This is a non-profit
 > fan project with no affiliation to LEVEL-5 or Nintendo.
 
-The engine is written to take more than one game (`config/<game>`, `runtime/src/known_dumps_<game>.h`,
-`runtime/src/game_<game>.h`); it has Inazuma Eleven 2, French cartridges (`ie2fr`) and English ones (`ie2en`: Firestorm and Blizzard), whose two versions share one executable each: the content (Nelly or Silvia, version-only players, videos, ending pictures) comes from the player's cartridge. Inazuma Eleven 1 is in progress, one config per European cartridge: `ie1` (French, `YEEF`), `ie1en` (English, `YEEP`) and `ie1it` (Italian, `YEEI`); they are built from the same tree (`--game ie1en`) and the kit holds every game ([`DEVELOPMENT.md`](docs/development/DEVELOPMENT.md)).
+<p align="center">
+  <img src="docs/media/compare-match-ds.png" width="200" alt="A special move in a match against Epsilon on the DS">
+  <img src="docs/media/compare-match-recomp.webp" width="533" alt="The same special move in the port, sharp 3D in a 16:9 window">
+  <br><sub>A special move in a match (« Pluie de météores », French cartridge), DS and port, same frame.</sub>
+</p>
 
-## How to play
+## What the port adds
 
-The game is installed and launched by **IE Recomp**, the launcher of the
-[ie-recomp](https://github.com/NassCT/ie-recomp) repository. It downloads the kit made by `tools/release.py`
-(`ie-recomp-kit-<version>-<platform>.zip`: the recompiler and the runtime's sources), checks the player's dump and
-compiles the game on their PC.
+- 3D at 1× to 10× the DS resolution, smooth textures, anti-aliasing (FXAA, SMAA) and AMD FSR 1 with the GPU renderers.
+- Six screen layouts: stacked, side by side, single screen, hybrid, wide (16:9) and ultrawide (21:9) with a picture in
+  picture the mouse moves and resizes; an experimental widescreen 3D.
+- 5 savestates, rewind, fast-forward and auto-A.
+- Keyboard, mouse on the touch screen and controllers (a stylus cursor on the right stick, so a controller alone plays
+  the matches), all remappable; a pause menu in English, French, Italian or Japanese.
+- Local achievements per save, Discord Rich Presence, and a session log with an exact replay for bug reports (F8).
+- Mods as folders or `.zip` files, as BPS patches with no game data ([`MODS.md`](docs/modding/MODS.md)); the
+  `TexteHD` mod draws the game's letters again at the window's resolution.
+
+<p align="center">
+  <img src="docs/media/widescreen-21-9.webp" width="740" alt="Ehime in the 21:9 ultrawide layout: the 3D widened, the map in a corner">
+  <br><sub>Ultrawide 21:9 with widescreen 3D (experimental).</sub>
+</p>
+
+> [!NOTE]
+> **Limits.** The 3D rasterizer runs on the processor (up to 16 threads); its cost grows with the square of the scale
+> (about 4 ms a frame at ×1 and 11 ms at ×4 on the developer's PC), so ×6 and above need a strong CPU. SMAA, FXAA and
+> FSR 1 need the SDL_GPU renderer (Vulkan or Direct3D 12) and smooth the 3D only; smooth textures, interpolation, HD
+> text and HD textures need a scale above 1. Widescreen 3D widens only engine A's 3D: the 2D stays 4:3 in the middle,
+> the game culls what it thinks is off screen (characters pop in at the sides, scenery can stop short), screens with no
+> 3D stay 4:3 and matches were not checked closely. Details: [`GRAPHICS.md`](docs/graphics/GRAPHICS.md).
+
+## Accepted dumps
 
 | Game | Code | SHA-1 of the `.nds` |
 |---|---|---|
@@ -29,29 +62,18 @@ compiles the game on their PC.
 | Inazuma Eleven (Europe, English), in progress | `YEEP` | `d55169c0b93d26b4037379d3b81a61b5404945e5` |
 | Inazuma Eleven (Italy), in progress | `YEEI` | `c9208e3548a690bf74a481c4eaad61277fe862e5` |
 
-Only these unmodified dumps are accepted (`config/<game>/dumps.json`; each entry also gives the cartridge's `region`
-and `languages`). The European cartridges of IE2 hold English only; their game is `ie2en` (executable `ie2en`, files
-`ie2firestorm-en.*` and `ie2blizzard-en.*`, pause menu in English by default). Each European Inazuma Eleven 1 cartridge has a
-single language (its own). The Japanese cartridge (`YEEJ`) is not supported yet: it is another build of the game
-([`OVERLAYS-IE1.md`](docs/OVERLAYS-IE1.md), "The Japanese cartridge").
+Only these unmodified dumps are accepted (`config/<game>/dumps.json`, with each cartridge's `region` and `languages`).
+The French IE2 cartridges (`ie2fr`) are the tested ones; the European IE2 cartridges hold English only (`ie2en`, files
+`ie2firestorm-en.*` and `ie2blizzard-en.*`); each European IE1 cartridge has its own language (`ie1`, `ie1en`, `ie1it`).
+The Japanese *イナズマイレブン* (`YEEJ`) is not supported yet: it is another build of the game
+([`OVERLAYS-IE1.md`](docs/OVERLAYS-IE1.md), "The Japanese cartridge"). Each game's two versions share one executable:
+the content (Nelly or Silvia, version-only players, videos, ending pictures) comes from the player's cartridge.
 
 Other languages: [Italiano](docs/lang/README.it.md), [日本語](docs/lang/README.ja.md).
 
-## What the port adds
-
-- 3D at 1× to 10× the DS resolution, anti-aliasing (FXAA, SMAA) and AMD FSR 1 with the GPU renderers; six screen
-  layouts (stacked, side by side, single screen, hybrid, wide and ultrawide with a picture in picture the mouse moves
-  and resizes) and an experimental widescreen 3D (16:9 or 21:9).
-- 5 savestates, rewind, fast-forward and auto-A.
-- Keyboard, mouse on the touch screen and controllers (with a stylus cursor on the right stick, so a controller alone
-  plays the matches), all remappable; a pause menu in English, French, Italian or Japanese (the cartridge's language by
-  default, changed in its General page).
-- Local achievements per save (`config/ie2fr/achievements`).
-- Mods as folders or `.zip` files, as BPS patches with no game data ([`MODS.md`](docs/modding/MODS.md)); the
-  `TexteHD` mod draws the game's letters again at the window's resolution.
-- Discord Rich Presence, and a session log with an exact replay for bug reports (F8 marks the moment).
-
-## Controls
+<a id="controls"></a>
+<details>
+<summary><b>Controls</b></summary>
 
 Keys are bound by their place on the keyboard: on a French (AZERTY) keyboard they read as below, on a QWERTY
 keyboard the same places are W A S D, Q E and Z X C V.
@@ -70,7 +92,15 @@ Screenshot: F12.
 The controller's stylus cursor (stick, speed, acceleration) is in the pause menu's Controls page.
 Everything can be changed in `ie2firestorm.ini`, the launcher or the pause menu.
 
+</details>
+
 ## Building
+
+The engine takes more than one game (`config/<game>`, `runtime/src/known_dumps_<game>.h`, `runtime/src/game_<game>.h`);
+every game is built from the same tree (`--game ie1en`) and the kit holds them all.
+
+<details>
+<summary><b>Build steps</b></summary>
 
 Requirements: Python 3.12+, CMake 3.28+, a C++20 compiler and SDL3, plus the retail dump.
 
@@ -83,6 +113,8 @@ python3 -m unittest discover -s tools/tests -t tools   # tests (no ROM needed)
 
 Windows builds, the kit, static analysis and the environment variables used for testing:
 [`docs/development/DEVELOPMENT.md`](docs/development/DEVELOPMENT.md).
+
+</details>
 
 ## Documentation
 
@@ -120,8 +152,8 @@ Windows builds, the kit, static analysis and the environment variables used for 
 
 ## Legal notice
 
-The engine's licence has not been chosen yet. Third-party components keep their own licences (see above).
+The engine's code is under the [MIT License](LICENSE) (it started from matheus2x's MIT-licensed port, whose copyright line is kept). Third-party components keep their own licences (see above). The screenshots in `docs/media/` show LEVEL-5's game.
 
 *Inazuma Eleven* and its characters belong to LEVEL-5 Inc. You need a legitimate copy of the game to play. The
-generated `ie2firestorm.pak` and `ie2.exe` contain the game's data and code: they are for personal use only and must not
+generated `.pak` files and game executables (such as `ie2firestorm.pak` and `ie2.exe`) contain the game's data and code: they are for personal use only and must not
 be distributed.
