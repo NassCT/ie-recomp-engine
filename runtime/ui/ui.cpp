@@ -377,6 +377,9 @@ bool sk(const char* label, const char* icon_name, Tone tone, SkSize size, float 
             const float fit = label_w > 0 ? (label_w - (content - room)) / label_w : 1;
             font = m.font * std::max(0.7f, fit);
             content -= label_w * (1 - font / m.font);
+            // NTR_UI_AUDIT=1: name the labels that had to shrink, or still do not fit.
+            static const bool audit = std::getenv("NTR_UI_AUDIT") != nullptr;
+            if (audit) std::fprintf(stderr, "[ui-audit] %s: \"%s\" (%.0f%%)\n", content > room + 1 ? "overflow" : "shrunk", label, 100 * font / m.font);
         }
     }
     float x = left ? lo.x + U(m.pad) + (tone == Tone::On ? U(2) : 0) : lo.x + (width - content) / 2;
@@ -537,7 +540,9 @@ HeldSlider g_held;
 
 bool slider(const char* id, int& value, int lo_value, int hi_value, int step, const char* suffix) {
     const ImVec2 start = ImGui::GetCursorScreenPos();
-    const float value_w = U(44), gap = U(12);
+    // Room for the widest value ("100 %"), so the knob never runs into it.
+    const std::string widest = std::to_string(std::max(std::abs(lo_value), std::abs(hi_value))) + suffix;
+    const float value_w = std::max(U(44), text_size(g_fonts.heavy, 15, widest.c_str()).x), gap = U(14);
     const float bar_w = U(kSliderW) - value_w - gap;
     const ImGuiID item = ImGui::GetID(id);
     int shown = g_held.id == item ? g_held.value : value;
@@ -1556,7 +1561,7 @@ void controls_page() {
     const std::string device_desc = pad_name.empty() ? L("No controller connected")
                                                      : std::string(L("Controller detected: ")) + pad_name;
     const std::vector<std::string> devices = {L("Keyboard"), L("Controller")};
-    opt(L("Bindings of"), device_desc.c_str(), seg_width(devices), U(30), [&] {
+    opt(L("Device to set up"), device_desc.c_str(), seg_width(devices), U(30), [&] {
         const int pressed = seg("device", devices, g_panel.gamepad_view ? 1 : 0);
         if (pressed >= 0) {
             g_panel.gamepad_view = pressed == 1;
@@ -1815,7 +1820,11 @@ void states_page(const std::vector<StateSlot>& slots, const std::string& state_m
         dl->PopClipRect();
         // The buttons.
         ImGui::PushID(number);
-        const float bw = (card_w - U(24) - U(8)) / 2, by = hi.y - U(12) - U(30);
+        // The two buttons share the width by the length of their labels (between 40 and 60 %),
+        // so a long word ("Sauvegarder") keeps a readable size next to a short one.
+        const float pair = card_w - U(24) - U(8), by = hi.y - U(12) - U(30);
+        const float ws = sk_width(L("Save"), "save", SkSize::Sm), wl = sk_width(L("Load"), "refresh", SkSize::Sm);
+        const float bw = pair * std::clamp(ws / (ws + wl), 0.4f, 0.6f), lw = pair - bw;
         ImGui::SetCursorScreenPos(ImVec2(lo.x + U(14), by));
         if (sk(L("Save"), "save", chosen ? Tone::On : Tone::Glass, SkSize::Sm, bw)) {
             if (s.text.empty()) {
@@ -1828,7 +1837,7 @@ void states_page(const std::vector<StateSlot>& slots, const std::string& state_m
         }
         ImGui::SetCursorScreenPos(ImVec2(lo.x + U(14) + bw + U(8), by));
         ImGui::BeginDisabled(!s.loadable);
-        if (sk(L("Load"), "refresh", Tone::Glass, SkSize::Sm, bw)) {
+        if (sk(L("Load"), "refresh", Tone::Glass, SkSize::Sm, lw)) {
             asked = number;
             ask_now = kLoad;
         }
@@ -2348,10 +2357,15 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
         } else {
             const float half = (left_w - U(8) - U(8)) / 2;
             ImGui::SetCursorScreenPos(ImVec2(at.x + U(4), bottom - U(36)));
-            // The icon alone when the word does not fit (large text on a small window).
-            const bool fits = sk_width(restart, "refresh", SkSize::Md) <= half;
-            if (sk(fits ? restart : "", "refresh", Tone::Glass, SkSize::Md, half, false, "##restart")) ImGui::OpenPopup("##restart_q");
-            if (!fits && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", restart);
+            // The word without its icon when both do not fit (sk() then shrinks it if needed);
+            // the icon alone only when even the word cannot fit (large text on a small window).
+            const bool with_icon = sk_width(restart, "refresh", SkSize::Md) <= half;
+            const bool word = with_icon || sk_width(restart, nullptr, SkSize::Md) * 0.75f <= half;
+            if (sk(word ? restart : "", with_icon || !word ? "refresh" : nullptr, Tone::Glass, SkSize::Md, half, false,
+                   "##restart")) {
+                ImGui::OpenPopup("##restart_q");
+            }
+            if (!word && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", restart);
             ImGui::SetCursorScreenPos(ImVec2(at.x + U(4) + half + U(8), bottom - U(36)));
             if (sk(quit, nullptr, Tone::Red, SkSize::Md, half)) ImGui::OpenPopup("##quit_q");
         }

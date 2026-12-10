@@ -21,7 +21,8 @@ and likewise for the other three files.
 Japanese (the interface's ja catalogue, runtime/ui/lang/ja.tsv) comes from Noto Sans JP Regular
 (SIL OFL 1.1, runtime/ui/fonts/OFL-NotoSansJP.txt), merged into each of the four fonts by
 runtime/ui/ui.cpp. It is reduced to the kana, the Japanese punctuation, the full-width forms and
-the characters the catalogue uses (JAPANESE_RANGES and japanese_text()); after a change of ja.tsv:
+the characters the catalogue and the achievements use (JAPANESE_RANGES and japanese_text()); after
+a change of ja.tsv or of an achievements.json:
 
   python3 tools/embed_font.py --japanese path/to/NotoSansJP-Regular.ttf   # needs fontTools
   python3 tools/embed_font.py
@@ -64,12 +65,20 @@ def cpp_array(name: str, data: bytes) -> str:
 
 
 def japanese_text() -> str:
-    """The characters of the ja catalogue outside Latin (with 日本語, the menu's name of the language)."""
+    """The characters of the ja catalogue and the achievements outside Latin (with 日本語, the menu's name of the language)."""
     sys.path.insert(0, str(ROOT / "tools"))
     import ui_lang  # noqa: E402
     chars = set("日本語")
     for text in ui_lang.read_catalogue(ui_lang.catalogue_path("ja")).values():
         chars |= set(text)
+    # The achievements' Japanese names and descriptions, drawn with the same fonts.
+    import json  # noqa: E402
+    for path in sorted((ROOT / "config").glob("*/achievements/achievements.json")):
+        for item in json.loads(path.read_text(encoding="utf-8")).get("achievements", []):
+            for key in ("name", "description"):
+                value = item.get(key)
+                if isinstance(value, dict):
+                    chars |= set(value.get("ja", ""))
     return "".join(sorted(c for c in chars if ord(c) >= 0x2000))
 
 
