@@ -1,0 +1,191 @@
+"""Interactive driver for the recompiled game's bot mode (NTR_BOT_TO / NTR_BOT_FROM).
+
+Server:  python3 drive.py serve EXE WORKDIR SAV [extra env K=V ...]
+  Starts the game headless with NTR_BOT_EVERY=1; the game waits on the bot every frame, so it is
+  paused between commands. Commands come over a Unix socket WORKDIR/ctl, one per connection:
+    k KEYS HOLD WAIT      hold KEYS ('A', 'A+B', ...) HOLD frames then release for WAIT frames
+    t X Y HOLD WAIT       touch bottom screen at X,Y
+    drag X0 Y0 X1 Y1 N W  touch dragged over N frames, then WAIT
+    path N W X0 Y0 X1 Y1 ...  touch held on X0,Y0 for 3 frames, then dragged through every point,
+                          N frames per segment, then released for W frames (a stylus path in a match)
+    w N                   wait N frames with nothing held
+    shot NAME             BMP of both screens -> WORKDIR/shots/NAME.bmp (end of this frame)
+    r ADDR N              read memory (hex address)
+    poke ADDR HEX         write bytes to memory (hex address, hex bytes: "poke 20fa078 0a00")
+    ss N / sl N           save to / load from savestate slot N (1-6; files in NTR_DATA_DIR/savestates)
+    f                     current frame
+    bot N [idle] [ie1] [new] [star=N]  let ie2_match.Bot play N frames; "idle": menus only, the ball is never played;
+                          "ie1": Inazuma Eleven 1 (ie1_match.py reads IE1's memory), "new": a new match,
+                          "star=N": the striker is slot N (passes go to him, he shoots; default: anyone).
+                          Files in WORKDIR change it while it runs: "idle" (the same), "tech" (duels and the shot choice take a technique),
+                          "manual" (it stops on a shot, duel or defence choice and replies "stopped STATE frame N",
+                          so the driver picks the technique by hand; the same screen does not stop it again for 200 frames;
+                          words in the file, "shot duel defense", keep only those screens)
+    quit
+  Every frame's input is appended to WORKDIR/inputs.txt ("frame keys x y"), every command to
+  WORKDIR/commands.txt, so a session can be replayed: python3 drive.py replay EXE WORKDIR SAV CMDFILE.
+Client:  python3 drive.py c WORKDIR CMD...   (prints the reply)
+"""
+import os, socket, subprocess, sys, time
+
+
+class Game:
+    def __init__(self, exe, d, sav, extra):
+        os.makedirs(f"{d}/shots", exist_ok=True)
+        for p in ("to", "from"):
+            if os.path.exists(f"{d}/{p}"): os.remove(f"{d}/{p}")
+            os.mkfifo(f"{d}/{p}")
+        env = dict(os.environ, NTR_HEADLESS="1", NTR_FAST="1", NTR_MUTE="1", NTR_SAVE=sav, NTR_DATA_DIR=d,
+                   NTR_BOT_TO=f"{d}/to", NTR_BOT_FROM=f"{d}/from", NTR_BOT_EVERY="1", **extra)
+        self.log = open(f"{d}/log", "w")
+        self.p = subprocess.Popen([exe], cwd=os.path.dirname(os.path.abspath(exe)), env=env,
+                                  stdout=self.log, stderr=subprocess.STDOUT)
+        self.to = open(f"{d}/to"); self.fr = open(f"{d}/from", "w")
+        self.d = d; self.frame = 0
+        self.inp = open(f"{d}/inputs.txt", "a")
+        self.next()
+
+    def next(self):  # wait for "frame N"
+        line = self.to.readline()
+        if not line: raise EOFError("game exited")
+        self.frame = int(line.split()[1])
+
+    def send(self, s):
+        self.fr.write(s + "\n"); self.fr.flush()
+
+    def step(self, keys="-", x=-1, y=-1):
+        self.send(f"input {keys} {x} {y}")
+        self.inp.write(f"{self.frame} {keys} {x} {y}\n")
+        self.next()
+
+    def read(self, addr, n):
+        self.send(f"read {addr:x} {n}")
+        line = self.to.readline()
+        return bytes.fromhex(line[5:].strip())
+
+    def run(self, cmd):
+        a = cmd.split()
+        if not a: return ""
+        c = a[0]
+        if c == "k":
+            keys, hold, wait = a[1], int(a[2]), int(a[3]) if len(a) > 3 else 20
+            for _ in range(hold): self.step(keys)
+            for _ in range(wait): self.step()
+        elif c == "t":
+            x, y, hold, wait = int(a[1]), int(a[2]), int(a[3]) if len(a) > 3 else 4, int(a[4]) if len(a) > 4 else 20
+            for _ in range(hold): self.step("-", x, y)
+            for _ in range(wait): self.step()
+        elif c == "drag":
+            x0, y0, x1, y1, n, w = map(int, a[1:7])
+            for i in range(n + 1): self.step("-", x0 + (x1 - x0) * i // n, y0 + (y1 - y0) * i // n)
+            for _ in range(w): self.step()
+        elif c == "path":
+            n, w = int(a[1]), int(a[2])
+            pts = [(int(a[i]), int(a[i + 1])) for i in range(3, len(a) - 1, 2)]
+            for _ in range(3): self.step("-", *pts[0])
+            for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+                for i in range(1, n + 1): self.step("-", x0 + (x1 - x0) * i // n, y0 + (y1 - y0) * i // n)
+            for _ in range(w): self.step()
+        elif c == "w":
+            for _ in range(int(a[1])): self.step()
+        elif c == "shot":
+            self.send(f"shot {self.d}/shots/{a[1]}.bmp"); self.step()
+        elif c == "r":
+            return self.read(int(a[1], 16), int(a[2])).hex()
+        elif c == "poke":
+            int(a[1], 16); bytes.fromhex(a[2])  # reject malformed commands here, not in the game
+            self.send(f"poke {a[1]} {a[2]}")
+        elif c in ("ss", "sl"):  # ss N / sl N: save to / load from savestate slot N (1-6)
+            n = int(a[1])
+            if not 1 <= n <= 6: return "?"
+            self.send(f"state {'save' if c == 'ss' else 'load'} {n}"); self.step()
+        elif c == "f":
+            pass
+        elif c == "bot":  # bot N [idle]: let tools/bot/ie2_match.Bot play N frames (STAR picked by the bot);
+            import sys as _s  # "idle": it only answers the menus and never moves the ball (to lose a match)
+            _s.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import ie2_match
+            ie2_match.STAR = next((int(w[5:]) for w in a[2:] if w.startswith("star=")), None)  # "star=N": the striker's slot
+            ie2_match.IDLE = "idle" in a[2:]
+            if not hasattr(self, "bot"):
+                Bot = ie2_match.Bot
+                if "ie1" in a[2:]:  # Inazuma Eleven 1: the same bot on IE1's memory (ie1_match.py)
+                    import ie1_match
+                    Bot = ie1_match.install()
+                self.bot = Bot(open(f"{self.d}/botlog", "a"))
+            if "new" in a[2:]:  # a new match: IE1's layout learns the field again from the kick-off
+                import ie1_match
+                ie1_match.LAY.__init__()
+            g = self
+            class IO:
+                dir = g.d
+                def read(s2, addr, n): return g.read(addr, n)
+                def shot(s2, path): g.send(f"shot {path}")
+            io = IO()
+            self.bot.stop = None
+            for _ in range(int(a[1])):
+                keys, x, y = self.bot(io, self.frame)
+                self.step(keys, x, y)
+                if self.bot.stop: return f"stopped {self.bot.stop} frame {self.frame}"
+        elif c == "quit":
+            self.send("quit"); return "bye"
+        else:
+            return "?"
+        return f"frame {self.frame}"
+
+
+def listen(g):
+    """Serve commands for game g on the socket WORKDIR/ctl until "quit"."""
+    path = f"{g.d}/ctl"
+    if os.path.exists(path): os.remove(path)
+    s = socket.socket(socket.AF_UNIX); s.bind(path); s.listen(1)
+    cl = open(f"{g.d}/commands.txt", "a")
+    while True:
+        c, _ = s.accept()
+        cmd = c.recv(4096).decode().strip()
+        try:
+            out = "\n".join(g.run(x) for x in cmd.split(";"))
+        except Exception as e:
+            out = f"error {e!r}"
+        cl.write(cmd + "\n"); cl.flush()
+        try: c.sendall(out.encode())
+        except OSError: pass  # the client went away (killed while waiting): the game keeps being served
+        c.close()
+        if cmd == "quit": break
+
+
+def serve(exe, d, sav, extra):
+    listen(Game(exe, d, sav, extra))
+
+
+def client(d, cmd):
+    s = socket.socket(socket.AF_UNIX); s.connect(f"{d}/ctl")
+    s.sendall(cmd.encode()); s.shutdown(socket.SHUT_WR)
+    out = b""
+    while True:
+        b = s.recv(65536)
+        if not b: break
+        out += b
+    print(out.decode())
+
+
+def replay(exe, d, sav, cmdfile, extra):
+    g = Game(exe, d, sav, extra)
+    for line in open(cmdfile):
+        line = line.strip()
+        if not line or line.startswith("#"): continue
+        for x in line.split(";"):
+            if x.split()[0] == "quit": g.send("quit"); return
+            g.run(x)
+    print("replayed to frame", g.frame, flush=True)
+    return g
+
+
+if __name__ == "__main__":
+    m = sys.argv[1]
+    extra = lambda xs: dict(x.split("=", 1) for x in xs)
+    if m == "serve": serve(sys.argv[2], sys.argv[3], sys.argv[4], extra(sys.argv[5:]))
+    elif m == "c": client(sys.argv[2], " ".join(sys.argv[3:]))
+    elif m == "replay":
+        g = replay(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], extra(sys.argv[6:]))
+        if g: listen(g)  # keep serving from there

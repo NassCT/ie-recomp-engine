@@ -1,0 +1,33 @@
+{
+  "settings": [
+    {
+      "id": "hd_font",
+      "label": {
+        "en": "Text font (HD)",
+        "fr": "Police du texte (HD)"
+      },
+      "hint": {
+        "en": "Drawn at the high resolution, with the 3D resolution above 1×. The text stays in the same place.",
+        "fr": "Dessinée en haute résolution, avec la 3D au-dessus de 1×. Le texte reste au même endroit."
+      },
+      "default": "default",
+      "options": [
+        {
+          "id": "default",
+          "label": {
+            "en": "The game's letters",
+            "fr": "Les lettres du jeu"
+          }
+        },
+        {
+          "id": "atkinson-hyperlegible",
+          "label": "Atkinson Hyperlegible"
+        },
+        {
+          "id": "rubik",
+          "label": "Rubik"
+        }
+      ]
+    }
+  ]
+}

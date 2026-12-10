@@ -1,0 +1,395 @@
+# Development
+
+Details for whoever builds, tests or analyzes the game (Inazuma Eleven 2, `config/ie2fr`). The summary is in the
+[README](../../README.md); the mod format, in [`MODS.md`](../modding/MODS.md); IE2's text and data, in
+[`IE2-TEXT.md`](../modding/IE2-TEXT.md) and [`IE2-DATA.md`](../modding/IE2-DATA.md); the notes of the IE2 port, in
+[`docs/ie2/`](../ie2/README.md).
+
+Requirements: Python 3.12+, CMake 3.28+, a C++20 compiler (clang, GCC or MSVC/clang-cl) and SDL3.
+
+```sh
+# identifies the dump by SHA-1, extracts it to build/extract-ie2fr/<variant>/,
+# writes config/ie2fr/layout/<variant>.json and the game data package build/ie2fr.pak
+python3 tools/extract.py "path/to/your/dump.nds"
+
+# compares a modified dump with the retail one (code x data)
+python3 tools/compare_dumps.py retail.nds other.nds --json build/diff.json
+
+# tests (synthetic data, no ROM needed)
+python3 -m unittest discover -s tools/tests -t tools
+
+# all tests, the ones that play IE2 included (needs tools/build.py; ~15 min);
+# fails if a game test was skipped. -k <text> picks tests, --quick leaves the game ones out
+python3 tools/test_game.py
+```
+
+Dumps not in `dumps.json` are refused. For experiments, use `--allow-unknown`. Every tool takes `--game <game>`
+(or `NTR_GAME`) to work on another `config/<game>`; the default is `ie2fr`, the other game is `ie1` (Inazuma Eleven 1,
+see below). Each game has its own build folders, `build/<dir>-<game>`.
+
+## Branches
+
+| Branch | What it is |
+|---|---|
+| `main` | the public engine: the default branch, the releases (`.github/workflows/release.yml` publishes when `VERSION` changes) |
+| `dev` | the integration branch: every game (IE2 and IE1) in one tree; what the owner tests. Each push builds the kit with both games, kept as the `dev-kit-windows` artifact of the Build workflow (the launcher's `IE_RECOMP_DEV_KIT`) |
+| `ie2-dev`, `ie1-dev`, `ieN-dev`... | work branches, one per game or topic; merged into `dev` when stable (`git switch dev && git merge ie1-dev`) |
+
+`dev` goes to `main` when it is ready to be public. To test the latest integration:
+
+```sh
+git switch dev && git pull
+python3 tools/build.py                 # IE2 (build/cmake-rel-ie2fr)
+python3 tools/build.py --game ie1      # IE1 (build/cmake-rel-ie1)
+```
+
+The Build workflow runs on `main` and `dev` (and pull requests), the Tests workflow on every push.
+
+## Repository layout
+
+| Folder | Contents |
+|---|---|
+| `recompiler/` | `ntr-recomp` (C++20): dsd manifest → C++ (`cartridge` extracts the code modules from the dump and decrypts DS Protect, `image` program model, `decode` ARM/Thumb decoder, `translate` flow analysis and C++ emitter) |
+| `runtime/` | Runtime (C++20): memory, CPU, ARM interpreter, IRQ, timers, threads, PXI/ARM7 in HLE, VRAM, 2D, 3D, sound, SDL3 window |
+| `game/` | The game's executable (`ie2`, the `short_name` of `dumps.json`) and its Windows icon (`icon_<game>.ico`, `icon.rc`) |
+| `runtime/ui/` | `ntr-ui`: Dear ImGui screens used by the game (pause menu) |
+| `tools/` | Python tools (`ntr/` reads the ROM; `extract.py` extracts; `compare_dumps.py` compares dumps; `analyze.py` runs dsd/Ghidra; `mod.py` makes, checks and turns mods into patches; `ntr/bps.py` makes and applies BPS patches; `shaders.py` compiles the shaders of `runtime/shaders/` to SPIR-V and DXIL in `runtime/src/shaders_embedded.h`; `ie2_text.py` exports and applies IE2's text (formats in `ntr/text.py`, LZ10 in `ntr/lz10.py`); `ie2_data.py` does the same with the players, techniques, teams and items; `image.py` edits the text drawn on the menus' pictures (`ntr/image.py`, fonts in `ntr/font.py`, PNG in `ntr/png.py`); `hd_text.py` makes the HD text mod and `hd_textures.py` HD texture packs; `build.py` builds for development; `release.py` assembles the kit; `ghidra/` has the Ghidra scripts; `tests/` has the tests) |
+| `config/ie2fr/` | `dumps.json` (known dumps and the game's identity), `layout/<variant>.json` (addresses, overlays, hashes), `dsd/` (ds-decomp's functions, sections and relocations), `names.tsv` (identified names, with evidence), `hle.tsv` (functions replaced on the host), `code_blobs.tsv` (code dsd classifies as data), `dsprot.tsv` (the DS Protect functions), `charset.tsv` (the game's one-byte letters), `achievements/` and `mods/` (the mods that come with the game, such as `TexteHD`). No game data |
+| `docs/` | `development/` (this document), `modding/` (mods, IE2's text and data), `graphics/` (GPU roadmap) and `ie2/` (the notes of the IE2 port, in French) |
+| `.github/workflows/` | CI: the kit's build (`build.yml`), the tests (`tests.yml`) and the release (`release.yml`) |
+| `build/` | Local output (extraction, generated code). Ignored by git |
+
+## Static analysis
+
+Requires [ds-decomp](https://github.com/AetiasHax/ds-decomp) v0.12.1 and Ghidra 12.1.4 with JDK 21. The paths come
+from `DSD`, `GHIDRA_INSTALL_DIR` and `JAVA_HOME`; without these variables, the defaults are in `~/tools`.
+
+```sh
+python3 tools/analyze.py dsd retail.nds     # function map -> config/ie2fr/dsd (only accepts the retail dump)
+python3 tools/analyze.py names              # applies config/ie2fr/names.tsv to the symbols
+python3 tools/analyze.py ghidra             # headless project -> build/ghidra-ie2fr/ie2fr.gpr
+python3 tools/analyze.py decompile OS_Halt 0x02011d10
+python3 tools/analyze.py export ram itcm    # pseudo-C of whole blocks -> build/ghidra-ie2fr/export/
+```
+
+Contents of `build/extract-ie2fr/<variant>/`:
+
+| Path | Contents |
+|---|---|
+| `arm9.bin` | ARM9 decompressed (BLZ), base 0x02000000 |
+| `arm7.bin` | ARM7, base 0x02380000 |
+| `autoload/01ff8000.bin`, `autoload/027e0000.bin` | ITCM and DTCM |
+| `overlays/ovNNN.bin` | Decompressed overlays |
+| `files/` | NitroFS (`data_iz/…`, `dwc/…`) |
+
+## Recompile and run
+
+SDL3 comes from the system (on Arch, the `sdl3` package; on Debian/Ubuntu, `libsdl3-dev` when available).
+
+```sh
+python3 tools/extract.py retail.nds          # once: extraction + build/ie2fr.pak
+python3 tools/build.py                       # manifest -> ntr-recomp -> build/cmake-rel-ie2fr/game/ie2 (+ ie2firestorm.pak next to it)
+./build/cmake-rel-ie2fr/game/ie2             # no arguments: uses the ie2firestorm.pak in the executable's folder
+```
+
+The function map (`config/ie2fr/dsd`) is committed, so `analyze.py dsd` is only needed to make it again. The CMake
+target of the game is its file name (`cmake --build <dir> --target ie2`). The path of a package (`ie2firestorm.pak`) or of a `.nds`
+can also be given as an argument.
+
+**Savestates:** 5 slots, each in a file in `savestates/` in the game's folder (`ie2firestorm-slot1.state` to
+`ie2firestorm-slot5.state`, ~6 MB each). **F5** saves in the chosen slot, **F9** loads, **F6**/**F7** choose the slot; the
+pause menu has the **Savestates** page, with each slot's date. Loading does not touch the game's own save
+(`saves/ie2firestorm.sav` by default). A savestate also keeps the stacks of the recompiled code, so it only opens in the same
+`ie2.exe` that made it, and with the same mods: after an update (which recompiles the game) or a change of mods,
+the old slots show as "from another version of the game or with other mods".
+
+## Inazuma Eleven 1 (`ie1`, in progress)
+
+IE1 is built from the same tree as IE2 (`dev`, `main`); its own work happens on `ie1-dev`. Its overlay survey is
+[`OVERLAYS-IE1.md`](../OVERLAYS-IE1.md) (IE2's: [`OVERLAYS.md`](../OVERLAYS.md)).
+
+`config/ie1` is Inazuma Eleven 1, French cartridge (`YEEF`, SHA-1 `7fd6dfbd3821b17e0f8dbbf0bcea151c659d2b52`). It is
+the same Level-5 engine and NitroSDK 5.4 as IE2, with its own overlays (91) and DS Protect 1.28 in overlay 90:
+
+```sh
+python3 tools/extract.py --game ie1 "Inazuma Eleven (France).nds"   # build/ie1.pak
+python3 tools/build.py --game ie1                                     # build/cmake-rel-ie1/game/ie1 (+ ie1.pak)
+```
+
+How the config was made, so that another IE1 cartridge can be added the same way:
+
+| File | Made by |
+|---|---|
+| `dsd/` | `tools/analyze.py --game ie1 dsd <dump>` (ds-decomp finds the DS Protect functions itself) |
+| `names.tsv` | `tools/port_names.py --from ie2fr --to ie1` (394 of IE2's 395 names), then `tools/analyze.py --game ie1 names` |
+| `hle.tsv`, `charset.tsv` | IE2's, with IE1's name of the Mobiclip blob |
+| `code_blobs.tsv` | the two blobs of IE2 found again by their bytes (block copy routines; Mobiclip decoder in overlay 88) |
+| `dsprot.tsv` | the 44 functions with `dsprot=` in the overlay 90 symbols of `dsd/` |
+| `runtime/src/game_ie1.h` | IE2's addresses (`game_ie2fr.h`) followed to the same functions' literal pools in IE1 |
+
+What IE1 has of the engine's player features: the pause menu (all pages), savestates, music mods (checked
+on the title theme `TITLE` and the school's track `M01`: `[music] m01: music track` with `NTR_LOG_MUSIC=1`; IE1
+loads a track's sequence apart from its bank), the sound mixer at the DS rate, achievements
+(`config/ie1/achievements`, IE2's without "finish the story": IE1's mark of a finished save is not checked) and the
+Discord presence (intro video, title screen, story, with the save's chapter and team; `game_ie1.h`). Test:
+`test_ie1_features.py`. Not done for IE1 yet: the Discord places and match score, the session log's screen names,
+the save reader of the launcher (IE2's format) and the text tool (`ie2_text.py`). The other European cartridges (`YEEP`
+English, `YEEI` Italian) have the same code but for a few bytes (the language) and 0x560 bytes of data: each needs
+its own `dsd/` and addresses, or a `code_variants.tsv` like Tempête de Glace's.
+
+## Versions of the game (Tempête de Feu, Tempête de Glace)
+
+`config/ie2fr` plays both French versions of IE2 with the same executable: Tempête de Feu (`BEEF`, the canonical
+dump) and Tempête de Glace (`BEBF`). Each dump of `dumps.json` names its version (`game_code`, `stem`, `old_stem`,
+`title`, `subtitle`, `discord_game_image`); `tools/gen_known_dumps.py` writes them into `runtime/src/known_dumps_<game>.h`
+(`NTR_GAME_VERSIONS`). The game reads the code of the data package (offset 0x0C, as in the `.nds` header) before it
+opens its window, and plays that version: title of the window, Discord presence ("Inazuma Eleven 2 - Tempête de
+Glace"; its picture, `ie2blizzard.png` in the launcher's repository, is a copy of Tempête de Feu's for now), and
+the files below, named after the version's English name (Fire Storm, Blizzard).
+
+| | Tempête de Feu (Fire Storm) | Tempête de Glace (Blizzard) |
+|---|---|---|
+| data package | `ie2firestorm.pak` | `ie2blizzard.pak` |
+| settings | `ie2firestorm.ini` | `ie2blizzard.ini` |
+| game save | `saves/ie2firestorm.sav` | `saves/ie2blizzard.sav` |
+| savestates | `savestates/ie2firestorm-slotN.state` (and `mods-*/`) | `savestates/ie2blizzard-slotN.state` |
+| screenshots | `ie2firestorm-<date>.png` | `ie2blizzard-<date>.png` |
+| launcher: cartridge copy, pictures, safety copies | `cartridge/ie2firestorm.nds`, `art-ie2firestorm/`, `backups/ie2firestorm/` | `cartridge/ie2blizzard.nds`, `art-ie2blizzard/`, `backups/ie2blizzard/` |
+| names of older releases (`old_stem`) | `ie2.*`, `art/` | `ie2glace.*`, `art-ie2glace/` |
+
+The executable keeps its name (`ie2`, `ie2.exe`): it plays both versions, so it is named after neither
+(`short_name`, `NTR_FILE_STEM`). With no argument it opens the first package it finds, in that order; the launcher
+passes the package of the version chosen. A save keeps the game code at 0x14, so the launcher lists each version's
+saves apart.
+
+Older releases named the files `ie2.*` and `ie2glace.*`. The launcher renames them at startup (its
+`src-tauri/src/rename.rs`: never overwrites, never deletes, the chosen save follows its file). The game, which can
+be started without the launcher, renames nothing: it reads a file under its old name while the new one is missing
+(`version_file()` in `runtime/src/files.cpp`: the package, the settings, the version's default save, the savestate
+slots) and writes new files under the new name. The kit's `game.txt` lists the versions and their stems
+(`versions=BEEF:ie2firestorm,BEBF:ie2blizzard`): a launcher gives a game built from an older kit, which still reads
+`ie2.ini`, the new settings file with `NTR_CONFIG`. `test_ie2_blizzard.py` checks the old names.
+
+The two versions have the same code but for 18 BIOS call stubs that the linker placed elsewhere in the ARM9 secure
+area (0x02000000-0x02000800), and the 14 `blx` that call them (10 in the main program, 4 in overlay 14).
+`config/ie2fr/code_variants.tsv` lists both, and `ntr-recomp extract <cartridge> <dir> dsprot.tsv
+code_variants.tsv` copies each stub to Tempête de Feu's address and points the calls at it: a Tempête de Glace
+cartridge then gives the same modules, byte for byte, so the same generated code (checked: identical `gen/`). The
+other differences are 43 files, all videos and ending pictures (`movie/fr/*.mods`, `pic2d/ending/fr/`, `INAZUMA.INI`,
+`ROM_TIME.TXT`), which stay in each version's package. The text, the tables and the fonts are the same, so the mods
+made by the tools fit both (`game = BEEF, BEBF`). `tools/extract.py` writes a Tempête de Glace package to
+`build/ie2fr-glace.pak`, and `tools/build.py` places it next to the executable as `ie2blizzard.pak`;
+`test_ie2_blizzard.py` plays it (skipped without it).
+
+## Settings
+
+The first time, the game creates `ie2firestorm.ini` (`ie2blizzard.ini`) next to the executable, with the default values and comments. It is
+read when the game opens; delete it to go back to the defaults.
+The pause menu edits every setting and applies it at once, except the language and `discord_presence`, which
+the launcher sets (each setting has one place: the launcher no longer shows the others).
+
+| Section | Options |
+|---|---|
+| `[video]` | `layout` (`hybrid`, default: a 16:9 window by the monitor's height, both screens in a column and the bottom one enlarged; `stacked`: one above the other as on the DS; `side-by-side`; `single`: one screen only; `wide` and `ultrawide`: one screen large in a 16:9 or 21:9 window, the other small over it, dragged with the right mouse button and resized with the wheel; an older `wide_layout = true/false` is read as `hybrid`/`stacked`), `wide_side` (`left` or `right`: the side of the column in `hybrid`), `pip_spot` (`top-left` ... `bottom-right`, eight snap spots, or `custom` at `pip_x`, `pip_y` percent of the window), `pip_size` (10 to 60 % of the window's height), `swap_screens` (the two screens trade places; shortcut `swap_screens`, F4), `widescreen` (experimental, `wide`/`ultrawide` only: the 3D 340 or 448 pixels wide, see [`GRAPHICS.md`](../graphics/GRAPHICS.md)), `window_scale` (window size, only `stacked` and `side-by-side`), `resolution_3d` (1 to 10), `fullscreen`, `filter` (`nearest`, `linear`, `sharp` = crisp pixels without uneven sizes, or `lcd` = `sharp` with the DS screen grid), `api` (`auto` = SDL_GPU on the API SDL picks, Direct3D 12 or Vulkan, else SDL's default renderer, Direct3D 11 on Windows and OpenGL on Linux; `d3d11` (Windows only) and `opengl` = SDL's renderer on that API; `vulkan` and `d3d12` (Windows only) = SDL_GPU, in beta; if the chosen one does not open, it falls back to the default; applies when the game opens), `integer_scale` (enlarge only by integer multiples, only `stacked` and `side-by-side`), `post_aa` (`off`, `fxaa` or `smaa`: anti-aliasing of the 3D over the finished image, not with `d3d11` or `opengl`; the HUD and text stay out through the 3D mask), `upscaler` (`off` or `fsr1`: AMD FSR 1 enlarges the 3D to the window size, instead of the filter; not with `d3d11` or `opengl`), `smooth_textures` (bilinear filtering of the 3D textures, default `false`). The plans for GPU, AA and upscalers are in [`GRAPHICS.md`](../graphics/GRAPHICS.md); HD texture packs are mods ([`MODS.md`](../modding/MODS.md)) |
+| `[audio]` | `volume` (0 to 100); `interpolation`: `off` (default, the DS holds each channel sample), `linear` or `cubic` (smoother than the DS; `NTR_SOUND_INTERPOLATION` overrides it) |
+| `[game]` | `fast_forward_speed`: fast-forward speed, 2 to 10 (times normal; default 4); `rewind`, `rewind_seconds`; `save`: the file in `saves/` the game loads and writes (default `ie2.sav`; the launcher chooses it in "Play") |
+| `[ui]` | `language`: language of the game's pause menu, `fr` (IE2's default, `ui_language` in `dumps.json`) or `en`; the game's text does not change. The launcher sets it. `achievement_popups` (default `true`): a notice in the corner of the screen when an achievement is unlocked. `discord_presence` (default `true`; the launcher's Settings → About, which also governs the launcher's own presence): Discord Rich Presence (`runtime/src/discord.cpp`, local IPC with the Discord app, no SDK; only in player sessions; `NTR_DISCORD_APP_ID` changes the application ID). `button_icons` (`auto`, `xbox`, `playstation`, `nintendo` or `keyboard`): the button icons of the pause menu, the same setting as the launcher's Settings › Controls, which writes it |
+| `[mods]` | `enabled`: mods of `mods/` turned on (folder and `.zip` names), comma-separated; when two mods replace the same file, the later one wins (the launcher's Mods page takes care of this; see [`MODS.md`](../modding/MODS.md)) |
+| `[keyboard]` | one line per DS button (`A`, `B`, ..., `UP`, `DOWN`) and per shortcut (`fast_forward`, `fast_forward_toggle`, `turbo`, `turbo_toggle`, `screenshot`, `debug_dump`, `fullscreen`, `save_state`, `load_state`, `state_slot_prev`, `state_slot_next`, `menu`, `rewind`, `pause`, `swap_screens`), keys separated by commas, for example `SELECT = Left Shift, Right Shift, Backspace`. Empty turns it off. With `by_position = true` (the default) a key is an SDL scancode name, its place on a US QWERTY keyboard whatever the layout (`UP = W` is Z on AZERTY), and the pause menu and the launcher show the name the player's layout prints; with `false`, SDL key names of the layout (files from before 0.1.61: a file without `by_position` is moved over once, keys still at the old defaults taking the new ones and keys the player chose kept at their place). The launcher's Settings › Controls reads and writes this section too, in every version's file of the game. |
+| `[gamepad]` | the same, with buttons by position (`south`, `east`, `west`, `north`), `start`, `back`, `leftshoulder`, `dpup` etc., and axes with a direction (`lefty-` = analog stick up, `righttrigger`). By default, the left stick also moves the d-pad. |
+
+Invalid values show in the session log (`logs/sessions/`) with the line number, and the default is used instead.
+Without a window (`NTR_HEADLESS`), the file is only read if `NTR_CONFIG` points at it, so tests do not depend on
+the player's settings.
+
+## Achievements
+
+Local achievements, nothing online (`runtime/include/ntr/achievements.h`). The game checks the conditions in the
+game's own save: once on opening and again every time the game saves (when writes to the save stop for 30
+frames). Savestates and rewind do not touch the save, so they neither give nor take achievements. What was
+unlocked shows in a notice in the corner of the screen, on a pause menu page and on the launcher's Achievements
+page, which can also check an old or imported save ("Check this save").
+
+| File | Contents |
+|---|---|
+| `config/ie2fr/achievements/achievements.json` | the definitions (the kit carries them as `achievements/`; `tools/build.py` copies them next to the executable) |
+| `config/ie2fr/achievements/icons/*.png` | the icons (8 bits per channel PNG; 64×64) |
+| `saves/<save>.achievements.json` | per save: every achievement, `unlocked`, `unlocked_at` (ISO 8601 with time zone, the PC's real time) and `icon`. The launcher renames it together with the `.sav`. An unlocked achievement never goes back, even if it disappears from the definitions |
+
+A definition:
+
+```json
+{ "id": "chapter_02",
+  "name": {"en": "...", "fr": "..."},
+  "description": {"en": "...", "fr": "..."},
+  "icon": "icons/chapter_02.png", "hidden": false,
+  "condition": {"source": "save", "field": "chapter", "op": ">=", "value": 2} }
+```
+
+The condition is a test on the save (`"source": "save"`, the only source for now) or `{"all": [...]}` /
+`{"any": [...]}` of other conditions. Fields: `saved` (the save has a saved game), `chapter`, `level` (of the
+team), `members`, `play_hours`, `finished` (the story is complete) and `has_unit` (`value` = unit number in the
+roster), with `op` (`>=` if omitted,
+`>`, `==`, `!=`, `<=`, `<`) and `value`. A definition with an error is left out and shows in the log
+(`[achievements]`). `hidden: true` shows "???" until unlocked. The fields come from `ntr/savedata.h` (the save
+reader, the same as the Saves page); conditions on the live state (RAM) need a new source in `GameFacts`.
+
+IE2's list (23): first save; chapters 2 to 10 and the end of the story; team level 10, 25, 50, 75 and 99; 16,
+30, 50 and 100 members; 10, 50 and 100 hours played. Every icon is drawn by `tools/achievement_icons.py`
+(ImageMagick), which only makes the missing ones and overwrites existing ones with `--force`.
+
+## Diagnostic files
+
+Each time the game opens is a session, named by date and time (`2026-10-27_14-03-12`). The game writes, in the
+`logs/` folder next to the executable:
+
+| File | Contents |
+|---|---|
+| `logs/sessions/<session>.log` | everything that shows in the terminal, with the frame number and the time on each line, plus the files the game opens. `[session]` lines mark what the player did: game saves, savestates, pause menu, known screens (table in `runtime/src/cpu.cpp`). Crashes and hangs (no frame for 5 s) go into the log with the machine state, and each second with frames above 16.7 ms (FPS drops, stuttering sound) makes a `[perf]` line. |
+| `logs/replays/<session>.txt` + `.sav` | the whole session (buttons and touch per frame, the clock's start time and the save it started from). With them the session repeats exactly: `NTR_REPLAY=logs/replays/<session>.txt NTR_SAVE=<copy of the .sav>`. |
+| `logs/history.txt` | one line when each player session starts (version, mods, save) and another when it ends (duration, frames, reason, saves, savestates, FPS drops, hangs, last screen). A start without an end = the game was killed. Never deleted. |
+| `logs/launcher.log` | the launcher's log (the previous one in `launcher.old.log`). |
+
+The 20 most recent sessions are kept. Scripted or windowless runs (`NTR_INPUT`, `NTR_REPLAY`, `NTR_HEADLESS`) do not
+go into the history; with `NTR_LOG_FILE` the log goes to the given path and the `logs/` folder is not used at all.
+If something goes wrong, press **F8** at the moment (writes the state to the log and a screenshot), close the game
+and send these files.
+
+## Non-regression suite (pictures from in-game saves)
+
+`tools/regress.py` replays short scenes from in-game saves and compares them, pixel by pixel, with references
+recorded earlier on the same machine. A replay is deterministic (same build, same input, `NTR_RTC` fixed, no
+settings file, no mods: same frame, same picture), so any change in a picture or in main RAM is a change of
+behavior: a regression, or an intended change whose references must be recorded again.
+
+The cases are in `tools/regress_cases.json` (in git: a save name, `tools/bot/drive.py` commands played after a
+shared boot script that picks Continue, and the frames to compare). They cover the opening video and the title
+screen, walking and a dialogue in Ehime, the field menu, Kyoto's street and a street challenge, Osaka, and a story
+match (kick-off, a duel, a technique, half time with the clock moved to 39:30). The saves and the references are
+game data and stay out of git: saves in `build/checkpoints/` (`--saves`), references in `build/regress/ref/`
+(`--ref`, one folder per case with a PNG per frame and `ref.json`, the RAM hashes per 64 KiB block).
+
+```sh
+python3 tools/regress.py list                 # cases, and whether their save and references are here
+python3 tools/regress.py record               # (re)write the references with the current build
+python3 tools/regress.py check                # compare; exit status 1 if a case differs
+python3 tools/regress.py check -k match       # only the cases whose name contains "match"
+python3 tools/regress.py check --exe path/to/other/ie2 --tolerance 8 --max-pixels 50
+```
+
+A frame fails when more than `--max-pixels` pixels (default 0) have a channel that moved by more than
+`--tolerance` (default 0). For each failed frame, `build/regress/out/<case>/` gets the new picture and a diff
+picture (reference | new | differing pixels in red), plus the game log; RAM blocks that differ are listed
+(`--no-ram` compares the pictures only). The match cases are played by the match bot (`drive.py` `bot`), which
+decides from the screen and memory: after a change of picture it may play otherwise, and the check names the
+first frame whose input differs from the reference run (`inputs.txt` next to the references). Each case runs in
+its own process, two at once (`-j`); the whole suite takes about 6 minutes on a loaded 4-core machine. A small
+change of the 3D colors (the low bit of red cleared on textured polygons) made 10 of the 11 cases fail; the duel
+case, 2D only, passed. `test_ie2_regress.py` runs `check` as a test and is skipped when the saves or the
+references are absent. Record the references with a build known to be good, before the change to test; after an
+intended change of the picture, look at the diff pictures, then record again.
+
+## Windows (cross-compiling from WSL/Linux)
+
+Requires MinGW-w64 (`pacman -S mingw-w64-gcc` on Arch). `ntr-recomp` is still built and run on Linux; only the
+game is built for Windows. CMake downloads the official `SDL3-devel-*-mingw` package. The result is `ie2.exe`
+(static libstdc++) plus `SDL3.dll`, which must be in the same folder. `--dist` copies both and `ie2firestorm.pak`; the pack
+is only copied again when it changes.
+
+```sh
+python3 tools/build.py --windows                       # build/cmake-win-ie2fr/game/ie2.exe
+python3 tools/build.py --windows --dist /mnt/c/Games/ie2  # and copies to C:\Games\ie2
+```
+
+Opened from Explorer, `ie2.exe` hides the console window (everything goes to the session log in
+`logs/sessions/`); opened from a terminal, the output stays there, and `NTR_CONSOLE=1` keeps the console.
+
+## Release (the kit)
+
+The launcher is **IE Recomp** (the [ie-recomp](https://github.com/NassCT/ie-recomp) repository, Tauri): it
+downloads the kit, then prepares and compiles the game on the player's PC.
+
+```sh
+python3 tools/release.py                    # build/release/ie-recomp-kit-<VERSION>-windows.zip, sha256sums.txt
+python3 tools/release.py --platform linux   # the same for Linux (system compiler and SDL3)
+python3 tools/release.py --game ie2fr       # a kit of IE2 only
+```
+
+The kit holds every game of `--game` (default `ie2fr,ie1`, the main game first). Each game's own files (`game.txt`
+with its game, stem and versions, `manifest.tsv`, `dsprot.tsv`, `code_variants.tsv`, `icon.ico`, `achievements/`,
+`mods/`) are in `games/<game>/`; the main game's are also at the top of the kit, where launchers that know a single
+game per kit look for them. The top `game.txt` lists the versions of every game
+(`versions=BEEF:ie2firestorm,BEBF:ie2blizzard,YEEF:ie1`) and the games (`games=ie2fr,ie1`). The launcher (ie-recomp,
+`prepare.rs`, `Sdk::for_version`) builds the game of the version the player chose, with its own code modules
+(`modules/`, `modules-ie1/`) and build stamp; next to the executables, IE1's achievements are in `achievements-ie1/`,
+which the game reads before `achievements/` (`runtime/src/achievements.cpp`).
+
+`--kit` is still accepted and changes nothing: the kit is the only package. It needs no dump. Its single folder,
+`ie-recomp-kit/`, is the SDK itself (`SDL3.dll` on Windows, `achievements/` and `mods/` from `config/ie2fr/`,
+`licenses/` with the licences of the third-party components, and):
+- `ntr-recomp` (`ntr-recomp extract`, on the player's PC, takes the code out of the dump and decrypts the DS Protect
+  functions listed in `dsprot.tsv`; with `code_variants.tsv`, a Tempête de Glace cartridge gives the same code as
+  Tempête de Feu's, see "Versions of the game") and `dsd` v0.12.1 (for launchers up to ie2-launcher 0.1.29, and for games
+  without a `dsprot.tsv`);
+- `game.txt` (the game and its file stem) and the function manifest with `{modules}/...` paths
+  (`analyze.py manifest --template`);
+- the sources of the runtime, of `game/main.cpp`, of the pause menu (`runtime/ui`) and of Dear ImGui;
+- SDL3's headers and import library (Windows), or with `SDL3_DIR` its headers and shared library (Linux, macOS);
+- `toolchain.txt`, with llvm-mingw pinned by URL and SHA-256 (Windows).
+
+`ntr-recomp` is cross-built for Windows with the same llvm-mingw the launcher downloads
+(`cmake/toolchains/llvm-mingw-x86_64.cmake`), downloaded once to `build/tools/`. The CI
+(`.github/workflows/release.yml`) builds the Windows and Linux kits, checks them (`tools/check_package.py`) and
+publishes them with `sha256sums.txt` in the launcher's repository, with the notes of `release-notes/<lang>.md`.
+
+The game accepts `--check-mods` (what the folders in `mods/` would do).
+
+`tools/build.py --trace` makes a build with function tracing in `build/cmake-ie2fr`. On Ctrl+C, it prints the last 256
+functions called.
+
+Environment variables:
+
+- **Save:** `NTR_SAVE` (default: `saves/<[game] save>` in the executable's folder, `saves/ie2firestorm.sav` without the key;
+  a save that only exists in `saves/` of the current folder, where earlier versions wrote, is copied the first
+  time).
+- **Settings:** `NTR_CONFIG` (another file instead of `ie2firestorm.ini`). The variables below take priority over it.
+- **Mods:** `NTR_MODS=folder1,mod2.zip` turns these mods on instead of `[mods] enabled` (useful without a window,
+  when `ie2firestorm.ini` is not read).
+- **Window and pace:** `NTR_SCALE` (initial scale; default from `ie2firestorm.ini`, 2); `NTR_FAST` (no 60 Hz limit);
+  `NTR_HEADLESS` (no window and no limit).
+- **Graphics API:** `NTR_GPU_API=auto|d3d11|opengl|vulkan|d3d12` takes priority over `api` in `ie2firestorm.ini`. The log
+  says the API in use (`[host] renderer: ...`) and, if the chosen one does not open, why.
+- **3D resolution:** `NTR_3D_SCALE=1..10` (default: `resolution_3d` from `ie2firestorm.ini` with a window, 2; 1 without a
+  window). Only the 3D gets resolution, and the 2D layers are stretched. The game and the DS screen capture keep
+  seeing the native image. Captures (F12, F8, `NTR_SCREENSHOT_FRAMES`) come out at the size shown in the window;
+  F12's goes to `screenshots/` (next to the executable) as PNG, the others are BMP. In the 16:9 layout F12 also
+  writes `-ampliada` (the enlarged bottom screen) and `-completa` (the whole layout), in the layout's format
+  (384x216 times the scale, at least 1920x1080 for the whole one). The 3D uses up to 16 threads
+  (`NTR_3D_THREADS=1` turns that off), and the image is the same with any number.
+- **Audio:** `NTR_MUTE` (no audio device); `NTR_WAV=file.wav` records the sound output (also works without a
+  window).
+- **Clock:** the RTC uses the PC's local time; `NTR_RTC="2010-07-01 12:00:00"` starts from a fixed moment and
+  advances with emulated time (reproducible tests).
+- **Automatic tests:**
+  - `NTR_INPUT` scripts the input per frame, for example `300-310:TOUCH@128,96;900-905:A+START`;
+  - `NTR_SCREENSHOT_FRAMES` (comma-separated list) with `NTR_SCREENSHOT` (path; `%d` becomes the frame number)
+    saves frames as BMP;
+  - `NTR_EXIT_FRAME` quits after N frames;
+  - `NTR_WINDOW_SHOT=frame:path` saves the whole window at that frame as BMP, with what is drawn over the game
+    (the achievement notice, for example);
+  - `NTR_MENU_SHOT=frame:path` opens the pause menu at that frame, saves it as PNG a few frames later and quits; `NTR_UI_PAGE` (states, achievements, display, sound, controls, controls-gamepad, general, mods) picks the page and `NTR_UI_MOD` a mod's options
+  - `NTR_STATE_SAVE=N` / `NTR_STATE_LOAD=N` save to / load from savestate slot 1 at frame N;
+  - `NTR_REWIND=first-last` holds rewind over those frames (rewind is on even without a window);
+  - `NTR_FAST_FORWARD=first-last` holds fast forward over those frames (it only changes the pace of a window).
+- **Debugging:**
+  - `NTR_LOG_IRQ`, `NTR_LOG_THREAD`, `NTR_LOG_CARD`, `NTR_DUMP_SND` (each SND command and SND alarm, with `@` and the output sample it happens at, 32728 per second), `NTR_LOG_MUSIC` (each music track and sound bank the game plays, by name: the names of music mods), `NTR_LOG_TP`, `NTR_LOG_3D`
+    (polygons and GX commands every 60 buffer swaps);
+  - `NTR_PEEK=address:size` prints game memory every frame;
+  - `NTR_POKE=first-last:address=byte;...` (hex address and byte) writes that byte every frame of the range, to test a
+    hypothesis without recompiling;
+  - `NTR_PROFILE=start-end` (only in the `--trace` build) counts the functions called in those frames.
+  - `NTR_TRACE_AT=address` (hex, only in the `--trace` build) prints, the first time that guest function is entered,
+    the 256 functions entered before it, the registers and the top of the stack; with `NTR_TRACE_FROM=frame`, the first
+    time from that frame on. `NTR_TRACE_LOG=address,address,...` (same build) logs every entry of those functions
+    with the frame, the caller and r0-r3. A read from unmapped memory also prints
+    the function that made it (and, in the `--trace` build, the functions before it, once).

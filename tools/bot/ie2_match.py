@@ -1,0 +1,293 @@
+"""IE2 match bot: plays a story match like a player, by touch, without writing game memory.
+
+Usage: ie2_match.py EXE STATE SAV FRAMES WORKDIR
+Policy: it only acts on screens it recognises. On the field: pass only along a lane no opponent
+can cut (to Axel first, else to a free teammate nearer the goal); otherwise the ball holder runs
+the way, among 24, that gains ground towards the goal while staying away from the opponents;
+Axel shoots with his technique (Tornade de feu) near the goal. Duels take the left command. On the shot
+choice of the friendly matches ("Choisir un tir!", red Tir / Lob) it touches Tir (then OK under the power gauge),
+or with a file WORKDIR/tech the first shooting technique of the list that can be used.
+After a goal it touches "Retour au match"; at half time and full time "Continuer" / "Quitter" on the statistics,
+then A on the result board ("Victoire!").
+Penalties (in the match and the shoot-out): a tap in one of the goal's five cells.
+Set pieces: the field player nearest the ball is dragged to it ("Placez un joueur près du
+ballon") or away from it ("trop près du ballon"), then Continuer. Dialogues get A. Nothing else.
+Memory (US/EU French build of IE2): players 0x02269F00 + 0x40*slot (x, y in 1/4096 of a pixel),
+Raimon slots 0,3,4,6-13, opponents 16-26, Axel is slot 10 in the Tempête des Gémeaux match;
+ball 0x020C4940; camera 0x020C476C (screen = world - camera, bottom screen).
+"""
+import math, os, struct, sys
+from PIL import Image
+import harness
+
+# Slots 0-15: our team, 16-31: the opponents; empty slots are at (0, 0). Filled in by snap().
+R = []; G = []
+AXEL = 10  # the striker the story wants (Tempête des Gémeaux); STAR=None lets the bot pick
+STAR = AXEL
+IDLE = False  # True (or a file WORKDIR/idle): answer the menus only, never play the ball (a match to lose)
+GOAL = (308, 22)
+DEFEND = False  # True: when we do not have the ball, drag our nearest player onto it (ie1_match)
+SHOT_RANGE = 150  # distance to the goal line from which the striker shoots
+GREY_PANEL = False  # True: a panel of greyed techniques only (IE1's shot choice) is left by its middle button
+KEEPER_PLAYS = False  # True: our keeper (slot 0) with the ball passes like a field player (ie1_match)
+FIELD = (40, 576, 40, 700)  # where a run may lead (x0, x1, y0, y1); ie1_match sets its own
+
+
+def snap(io):
+    global GOAL
+    raw = io.read(0x2269F00, 32 * 0x40)
+    pos = {}
+    for i in range(32):
+        x, y = struct.unpack_from('<2i', raw, i * 0x40)
+        if x or y: pos[i] = (x / 4096, y / 4096)
+    R[:] = [i for i in pos if i < 16]; G[:] = [i for i in pos if i >= 16]
+    if R and G:  # attack the side the opponents' keeper (the one deepest in their half) stands on
+        up = sum(pos[i][1] for i in G) / len(G) < sum(pos[i][1] for i in R) / len(R)
+        GOAL = (308, 22) if up else (308, 698)
+    cam = struct.unpack('<2i', io.read(0x20C476C, 8))  # noqa
+    b = struct.unpack('<3i', io.read(0x20C4940, 12))
+    return pos, cam, (b[0] / 4096, b[1] / 4096, b[2] / 4096)
+
+
+def holder(pos, ball, r=12):
+    best = min(((math.hypot(x - ball[0], y - ball[1]), i) for i, (x, y) in pos.items()), default=None)
+    return best[1] if best and best[0] < r else None
+
+
+def scr(cam, x, y): return int(x - cam[0]), int(y - cam[1])
+def clamp(x, y): return max(8, min(247, int(x))), max(20, min(170, int(y)))
+def px(im, x, y): return im.getpixel((x, 192 + y))
+def white_span(im, y0, y1):
+    xs = [x for x in range(0, 256, 2) for y in range(y0, y1) if px(im, x, y) == (255, 255, 255)]
+    return (min(xs), max(xs)) if xs else None
+
+
+RED, LIST_ON = (214, 82, 99), (33, 57, 148)  # red command buttons; a technique of the list that can be used (grey: not)
+
+
+def is_red(c): return c[0] > 90 and c[1] < 40 and c[2] < 40  # the lightning of the technique button
+
+
+def short_label(im):
+    """The right red button reads "Lob" (the shot choice), not "Coup de poing" (our keeper's duel): its white
+    letters end before x 190."""
+    xs = [x for x in range(146, 254) for y in range(168, 186) if px(im, x, y) == (255, 255, 255)]
+    return bool(xs) and max(xs) < 190
+
+
+def screen_state(path):
+    """('duel'|'power'|'defense'|'next'|'stats'|'replay'|'result'|'shot'|'buttons'|'dialogue'|'play'|'kick'|'other', image) from the last capture."""
+    if not os.path.exists(path): return None, None
+    try: im = Image.open(path).convert('RGB')
+    except Exception: return None, None
+    if px(im, 5, 176) == px(im, 250, 176) == RED and short_label(im): return 'shot', im  # friendly: "Choisir un tir!", Tir / Lob
+    if px(im, 5, 176) == px(im, 210, 166) == RED and px(im, 250, 176) != RED: return 'power', im  # after Tir: a gauge, small OK
+    if px(im, 5, 176) == px(im, 250, 176) and px(im, 5, 176) in ((74, 107, 214), RED): return 'duel', im  # blue: field duel, red: our keeper
+    if px(im, 5, 176) == (33, 57, 148) and (px(im, 250, 176) == (33, 57, 148) or px(im, 4, 166) == px(im, 50, 166) == (33, 57, 148)):
+        return 'defense', im  # defensive technique choice: two buttons (Le mur...) or one on the left ("Bloquer le tir adverse!")
+    zone = [y for y in range(8, 190, 2) if px(im, 128, y) == (41, 66, 181) and px(im, 100, y) in ((41, 66, 181), (33, 49, 156))]
+    if len(zone) >= 4 and (min(zone) > 130 or max(zone) < 60): return 'zone', im  # penalty: "Choisir la zone où tirer!" / "à protéger!"
+    e = px(im, 20, 176)
+    if e == px(im, 236, 176) and e[0] > 200 and e[1] > 200: return 'next', im  # "Continuer" at half time and full time
+    # half time / full time statistics: dark green panel, orange "(B) Continuer" or "(B) Quitter" button
+    orange = any(q[0] > 200 and 90 < q[1] < 130 and q[2] < 30 for q in (px(im, x, 170) for x in range(104, 118)))
+    if e == px(im, 236, 176) and e[1] > e[0] + 20 and e[1] < 120 and orange: return 'stats', im
+    t = lambda x, y: im.getpixel((x, y))  # top screen: "Victoire!" / result board, points (brown) over motivation (blue)
+    if t(24, 48) == t(232, 48) and 80 < t(24, 48)[0] < 200 and t(24, 48)[0] > t(24, 48)[1] > t(24, 48)[2] \
+            and t(24, 104) == t(232, 104) == t(24, 120) and t(24, 104)[2] > t(24, 104)[0] + 60: return 'result', im
+    b = px(im, 180, 128)  # after a goal: "Revoir" (y 63) over "Retour au match" (y 128), two blue boxes whose shade pulses
+    if b == px(im, 180, 63) == px(im, 100, 118) == px(im, 100, 54) and b[2] > 100 and b[2] > b[0] + 40 and px(im, 180, 96) != b: return 'replay', im
+    r, g, _ = px(im, 128, 176)
+    if r > 100 and g < 30 and px(im, 5, 176) == (66, 66, 66): return 'shot', im  # technique button blinks
+    l, rr = px(im, 45, 184), px(im, 183, 184)
+    if l[2] > 150 and l[2] > l[0] + 60 and rr[0] > 170 and rr[1] < 150: return 'buttons', im  # Début / Continuer + Menu
+    if px(im, 128, 170) == (33, 49, 66) and px(im, 250, 150) == (33, 49, 66): return 'dialogue', im
+    if px(im, 241, 12) == (239, 74, 0) or sum(px(im, x, y) == (239, 74, 0) for x in range(230, 256) for y in range(2, 20)) >= 30:
+        return 'play', im  # hand icon of open play (its orange outline; it is drawn a few pixels apart in some matches)
+    n = sum(px(im, x, y) == (255, 255, 255) for x in range(0, 256, 2) for y in range(0, 14))
+    g = px(im, 20, 12)
+    w = white_span(im, 0, 14)
+    pt_bar = px(im, 60, 19) == (214, 255, 189) or px(im, 100, 20) == (214, 255, 189)  # a technique scene
+    if 40 < n < 200 and not pt_bar and w and abs(w[0] + w[1] - 256) < 24 and (g[1] > g[0] + 40 or (g[0] > 150 and g[1] > 90 and g[2] < 120)) and px(im, 128, 100) != (255, 255, 255):
+        return 'kick', im  # one centred line of text over the field (not a score header, a fade, a technique scene)  # "Toucher l'endroit où envoyer le ballon !"
+    return 'other', im
+
+
+def seg_dist(p, a, b):
+    ax, ay = a; bx, by = b; vx, vy = bx - ax, by - ay; L = vx * vx + vy * vy or 1
+    t = max(0, min(1, ((p[0] - ax) * vx + (p[1] - ay) * vy) / L))
+    return math.hypot(p[0] - ax - t * vx, p[1] - ay - t * vy)
+
+
+class Bot:
+    def __init__(self, log):
+        self.plan, self.log, self.last, self.frozen, self.wait = [], log, None, 0, 0
+
+    def say(self, s): self.log.write(s + "\n"); self.log.flush()
+
+    # plan items: ('s', x, y) screen point, ('w', x, y) world point (converted with the live camera),
+    # ('k', key) a key, None for nothing
+    def tap_s(self, x, y): self.plan += [('s', x, y)] * 3 + [None] * 4
+    def tap_w(self, x, y): self.plan += [('w', x, y)] * 3 + [None] * 4
+
+    def visible(self, cam, p):
+        x, y = scr(cam, *p); return 6 <= x <= 250 and 18 <= y <= 168
+
+    def lane_clear(self, pos, a, b, margin=26):
+        return all(seg_dist(pos[g], a, b) > margin for g in G) and min(math.hypot(pos[g][0] - b[0], pos[g][1] - b[1]) for g in G) > 30
+
+    def run_dir(self, pos, me, goal):
+        x, y = pos[me]; best = None
+        for k in range(24):
+            a = 2 * math.pi * k / 24; tx, ty = x + 55 * math.cos(a), y + 55 * math.sin(a)
+            if not (FIELD[0] <= tx <= FIELD[1] and FIELD[2] <= ty <= FIELD[3]): continue
+            score = math.hypot(goal[0] - x, goal[1] - y) - math.hypot(goal[0] - tx, goal[1] - ty)
+            for g in G:
+                d = seg_dist(pos[g], (x, y), (tx, ty))
+                if d < 50: score -= (50 - d) * 1.6
+            if best is None or score > best[0]: best = (score, tx, ty)
+        return best
+
+    def field(self, f, pos, cam, h, kick):
+        me = pos[h]; star = STAR if STAR in pos else None
+        gd = lambda p: abs(p[1] - GOAL[1])  # distance to the goal line we attack
+        pressed = min(math.hypot(pos[g][0] - me[0], pos[g][1] - me[1]) for g in G) < 40
+        # 1. a pass along a free lane: the star first, else a teammate nearer the goal
+        mates = ([star] if star is not None else []) + sorted((i for i in R if i not in (0, h, star)), key=lambda i: gd(pos[i]))
+        if h == star and not kick and not pressed:  # the star keeps the ball unless he is shut in
+            b = self.run_dir(pos, h, GOAL)
+            if b and b[0] > 0: mates = []
+        for m in mates:
+            if m == h: continue
+            if m != star and gd(pos[m]) > gd(me) - (0 if pressed else 30): continue
+            if (self.visible(cam, pos[m]) or m == star) and self.lane_clear(pos, me, pos[m]):
+                if self.visible(cam, pos[m]): self.tap_w(pos[m][0], pos[m][1] - 8)
+                else: self.tap_s(*clamp(*scr(cam, *pos[m])))  # off screen: the edge on his side
+                self.plan += [None] * 25
+                self.say(f"{f} pass {h}->{m}"); return
+        if kick:  # a kick must go somewhere: the free spot ahead, away from opponents
+            b = self.run_dir(pos, h, GOAL)
+            if b: self.tap_w(b[1], b[2]); self.plan += [None] * 25; self.say(f"{f} kick"); return
+        # 2. near the goal: shoot (the star only, when there is one)
+        if (h == star or star is None) and h != 0 and gd(me) < SHOT_RANGE:
+            gx, gy = clamp(*scr(cam, *GOAL)); self.tap_s(gx, gy); self.plan += [None] * 25
+            self.say(f"{f} shot"); return
+        # 3. run: drag a short path from the holder the best way
+        tgt = GOAL if star is None or h == star else (pos[star][0], pos[star][1] + (40 if GOAL[1] > 360 else -40))
+        b = self.run_dir(pos, h, tgt)
+        if not b: return
+        _, tx, ty = b
+        self.plan += [('h',)] * 3 + [('w', me[0] + (tx - me[0]) * k / 10, me[1] + (ty - me[1]) * k / 10) for k in range(1, 11)] + [None] * 18
+        self.say(f"{f} run {h} to {round(tx)},{round(ty)}")
+
+    def __call__(self, io, f):
+        pos, cam, ball = snap(io); h = holder(pos, ball)
+        cur = f"{io.dir}/cur.bmp"; u, im = screen_state(cur)
+        if f % 2 == 0: io.shot(cur)
+        if f % 100 == 0 and R: self.say(f"{f} {u} ball={tuple(round(v) for v in ball)} holder={h} goal={GOAL[1]}")
+        key = (round(ball[0]), round(ball[1]))
+        self.frozen = self.frozen + 1 if key == self.last else 0; self.last = key
+        if self.plan:
+            it = self.plan.pop(0)
+            if it is None: return "-", -1, -1
+            if it[0] == 'k': return it[1], -1, -1
+            if it[0] == 'c':  # after a technique: still on the list (too few TP, greyed)? back to the duel's commands
+                if im is not None and px(im, 2, 166) == (222, 222, 222) and px(im, 5, 176) != (74, 107, 214):
+                    self.notech = f + 400; self.tap_s(128, 176); self.plan += [None] * 30; self.say(f"{f} technique greyed, back")
+                return "-", -1, -1
+            if it[0] == 'p':  # the shot technique list is open (two a page): the first one that can be used
+                if im is not None and px(im, 5, 176) == LIST_ON: self.tap_s(40, 176); self.say(f"{f} technique, left")
+                elif im is not None and px(im, 250, 176) == LIST_ON: self.tap_s(200, 176); self.say(f"{f} technique, right")
+                elif im is not None and is_red(px(im, 128, 176)) and len(it) < 2:  # a red lightning: the next page
+                    self.tap_s(128, 176); self.plan += [None] * 30 + [('p', 2)]; self.say(f"{f} technique, next page")
+                    return "-", -1, -1
+                else: self.notech = f + 400; self.tap_s(128, 176); self.say(f"{f} no technique usable, back")
+                self.plan += [None] * 40 + [('c',)]; return "-", -1, -1
+            if it[0] == 'h': x, y = scr(cam, *pos[self.holder_at_plan]); return "-", x, y - 6
+            x, y = (it[1], it[2]) if it[0] == 's' else scr(cam, it[1], it[2])
+            return "-", *clamp(x, y)
+        if u in ('shot', 'duel', 'defense') and os.path.exists(f"{io.dir}/manual") and f > getattr(self, 'nostop', 0) \
+                and u in (open(f"{io.dir}/manual").read().split() or [u]):  # a file WORKDIR/manual (its words: the screens)
+            self.stop, self.nostop = u, f + 200  # hand the choice to the driver (drive.py stops)
+            self.say(f"{f} {u}, stopped for a manual choice"); return "-", -1, -1
+        if u == 'dialogue':
+            self.plan = [('k', 'A')] * 2 + [None] * 10; return "-", -1, -1
+        if u == 'duel':
+            if os.path.exists(f"{io.dir}/tech") and f > getattr(self, 'notech', 0):  # a file WORKDIR/tech: the first technique
+                self.tap_s(128, 176); self.plan += [None] * 30; self.tap_s(55, 176); self.plan += [None] * 40 + [('c',)]
+                self.say(f"{f} duel, technique"); return "-", -1, -1
+            self.tap_s(55, 176); self.plan += [None] * 20; self.say(f"{f} duel"); return "-", -1, -1
+        if u == 'defense':  # left idle, the game waits: take the first technique
+            self.tap_s(40, 176); self.plan += [None] * 40; self.say(f"{f} defensive technique"); return "-", -1, -1
+        if u == 'next':
+            self.tap_s(228, 176); self.plan += [None] * 60; self.say(f"{f} continue"); return "-", -1, -1
+        if u == 'stats':
+            self.tap_s(128, 170); self.plan += [None] * 60; self.say(f"{f} statistics, continue"); return "-", -1, -1
+        if u == 'result':  # after full time: A through the points, the experience and the team levels
+            self.plan = [('k', 'A')] * 2 + [None] * 60; self.say(f"{f} result"); return "-", -1, -1
+        if u == 'zone':  # a penalty, in the match or the shoot-out: one of the 5 cells of the goal (sides: 2 rows; the
+            ys = [y for y in range(8, 190, 2) if px(im, 128, y) == (41, 66, 181)]  # line between the rows takes no touch)
+            self.pk = getattr(self, 'pk', -1) + 1
+            dx, dy = ((0, 0), (-43, -8), (42, 8), (-43, 8), (42, -8))[self.pk % 5]
+            self.tap_s(128 + dx, (min(ys) + max(ys)) // 2 + dy); self.plan += [None] * 60
+            self.say(f"{f} penalty zone {dx:+d} {dy:+d}"); return "-", -1, -1
+        if u == 'replay':
+            self.tap_s(128, 128); self.plan += [None] * 60; self.say(f"{f} back to the match"); return "-", -1, -1
+        if u == 'shot' and px(im, 5, 176) == RED:  # friendly matches: Tir / technique / Lob, all usable
+            if os.path.exists(f"{io.dir}/tech") and f > getattr(self, 'notech', 0):  # with WORKDIR/tech: a technique
+                self.tap_s(128, 176); self.plan += [None] * 30 + [('p',)]; self.say(f"{f} shot choice, technique")
+            else:
+                self.tap_s(55, 176); self.plan += [None] * 20; self.say(f"{f} shot choice, Tir")
+            return "-", -1, -1
+        if u == 'power':  # "Définir la puissance du tir!" after Tir: the gauge as it is, OK (the game waits for it)
+            self.tap_s(224, 176); self.plan += [None] * 40; self.say(f"{f} shot power, OK"); return "-", -1, -1
+        if u == 'shot':  # the story's first match: Tir and Lob greyed, the technique button blinks
+            self.tap_s(128, 176); self.plan += [None] * 20; self.tap_s(40, 176); self.plan += [None] * 40
+            self.say(f"{f} technique shot"); return "-", -1, -1
+        if u == 'buttons':
+            l1 = white_span(im, 34, 48)
+            if l1:  # a field player must move: near the ball, or away when "trop près"
+                away = l1[1] - l1[0] > 120
+                bs = scr(cam, ball[0], ball[1])
+                ys = [(x, y) for x in range(0, 256, 2) for y in range(66, 165, 2) if px(im, x, y) == (214, 181, 16)]
+                if ys:
+                    n0 = min(ys, key=lambda q: (q[0] - bs[0]) ** 2 + (q[1] - bs[1]) ** 2)
+                    cl = [q for q in ys if abs(q[0] - n0[0]) < 10 and abs(q[1] - n0[1]) < 12]
+                    a = (sum(q[0] for q in cl) // len(cl), sum(q[1] for q in cl) // len(cl))
+                    if away:
+                        vx, vy = a[0] - bs[0], a[1] - bs[1]; n = math.hypot(vx, vy) or 1
+                        b = clamp(a[0] + vx / n * 50 + (-40 if bs[0] > 200 else 40 if bs[0] < 56 else 0), a[1] + vy / n * 50)
+                    else:
+                        b = clamp(bs[0], bs[1] - 6)
+                    self.plan += [('s', *a)] * 4 + [('s', int(a[0] + (b[0] - a[0]) * k / 15), int(a[1] + (b[1] - a[1]) * k / 15)) for k in range(16)] + [None] * 20
+                    self.say(f"{f} place {'away' if away else 'near'} {a}->{b}")
+            self.tap_s(72, 178); self.plan += [None] * 40; return "-", -1, -1
+        if u in ('play', 'kick') and R and G and h in R and (h != 0 or KEEPER_PLAYS) and not (u == 'play' and (IDLE or os.path.exists(f"{io.dir}/idle"))):  # idle still kicks off  # the slots fill in after Début
+            self.holder_at_plan = h
+            self.field(f, pos, cam, h, u == 'kick'); return "-", -1, -1
+        if DEFEND and u == 'play' and R and G and h not in R and not (IDLE or os.path.exists(f"{io.dir}/idle")):
+            self.defend(f, pos, cam, ball); return "-", -1, -1
+        if GREY_PANEL and u == 'other' and px(im, 5, 176) == px(im, 250, 176) == (74, 74, 74) and px(im, 128, 176) == (66, 66, 66):
+            self.notech = f + 400; self.tap_s(128, 176); self.plan += [None] * 30  # only techniques, all greyed (too few TP):
+            self.say(f"{f} techniques greyed, commands"); return "-", -1, -1        # the middle button brings Tir / Lob back
+        if u == 'other' and self.frozen > 120:
+            self.frozen = 0; self.plan = [('k', 'A')] * 2 + [None] * 10
+        return "-", -1, -1
+
+    def defend(self, f, pos, cam, ball):
+        """The opponents have the ball (or nobody): drag our field player nearest to it onto it."""
+        ours = [i for i in R if i != 0 and self.visible(cam, pos[i])]
+        if not ours or not self.visible(cam, ball[:2]): return
+        me = min(ours, key=lambda i: math.hypot(pos[i][0] - ball[0], pos[i][1] - ball[1]))
+        x, y = pos[me]
+        self.plan += [('s', *clamp(*scr(cam, x, y - 6)))] * 3 + \
+            [('w', x + (ball[0] - x) * k / 8, y - 6 + (ball[1] - y) * k / 8) for k in range(1, 9)] + [None] * 10
+        self.say(f"{f} defend {me} to the ball")
+
+
+if __name__ == "__main__":
+    exe, state, sav, frames, d = sys.argv[1:6]
+    if len(sys.argv) > 6: STAR = None if sys.argv[6] == "-" else int(sys.argv[6])
+    os.makedirs(d, exist_ok=True)
+    with open(f"{d}.botlog", "w") as log:
+        harness.run(exe, d, int(frames), Bot(log), state=state, sav=sav)

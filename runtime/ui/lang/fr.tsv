@@ -1,0 +1,287 @@
+# The interface's French (pause menu, first run): English<TAB>French.
+# Made by tools/ui_lang.py update, translated by hand; see the tool's help for the format.
+# Keep the %d, %s... of the English, in the same order. An empty French column = to translate.
+New game	Nouvelle partie
+Chapter %d	Chapitre %d
+Team level %d · %d players	Niveau d'équipe %d · %d joueurs
+Paused	En pause
+Could not save the screenshot	Impossible d'enregistrer la capture d'écran
+Screenshot: 	Capture d'écran : 
+Screenshots: 	Captures d'écran : 
+ (empty)	 (vide)
+ [<< rewinding]	 [<< retour en arrière]
+ [>> fast forward]	 [>> accéléré]
+ [A turbo]	 [A automatique]
+Achievements	Succès
+Press 	Appuyez sur 
+ to resume	 pour reprendre
+Choose the dump...	Choisir le dump...
+Quit	Quitter
+To play, choose the dump of your cartridge of 	Pour jouer, choisissez le dump de votre cartouche de 
+ (.nds file, code 	 (fichier .nds, code 
+It is only used now, to create the game data package (about 	Il ne sert que maintenant, pour créer le paquet de données du jeu (environ 
+ MB) in the game's folder. After that, the game no longer needs the dump.	 Mo) dans le dossier du jeu. Ensuite, le jeu n'a plus besoin du dump.
+Nintendo DS dump (*.nds)	Dump de Nintendo DS (*.nds)
+All files	Tous les fichiers
+First run	Premier lancement
+Choose the game's dump (.nds)	Choisissez le dump du jeu (.nds)
+in the window that opened.	dans la fenêtre qui vient de s'ouvrir.
+Could not open the file chooser (	Impossible d'ouvrir la fenêtre de choix de fichier (
+Drag the .nds file onto the game's executable.	Faites glisser le fichier .nds sur l'exécutable du jeu.
+Preparing the game data	Préparation des données du jeu
+(only the first time)	(seulement la première fois)
+Rewind: nothing more to go back	Retour en arrière : impossible de remonter plus loin
+an option without an id or choices	une option sans identifiant ou sans choix
+: a choice without an id	 : un choix sans identifiant
+not in mods/ (a folder or a .zip)	absent de mods/ (un dossier ou un .zip)
+the name cannot have a comma	le nom ne peut pas contenir de virgule
+the mod is for another game (	le mod est pour un autre jeu (
+ (options ignored)	 (options ignorées)
+ and 	 et 
+ replace the same file (keep only one)	 remplacent le même fichier (n'en gardez qu'un)
+ is not in the game (ignored)	 n'existe pas dans le jeu (ignoré)
+ is not a valid BPS patch	 n'est pas un patch BPS valide
+: the patch is for another version of that file	 : le patch est pour une autre version de ce fichier
+ is larger than 256 MiB	 dépasse 256 Mio
+ is empty	 est vide
+could not read 	impossible de lire 
+: the copy protection overlay cannot be replaced	 : l'overlay de protection contre la copie ne peut pas être remplacé
+: the game has no overlay 	 : le jeu n'a pas d'overlay 
+the patch is empty	le patch est vide
+ is much larger than the original (	 est bien plus grand que l'original (
+ bytes, the original has 	 octets, l'original en fait 
+ changes the game's code at 	 modifie le code du jeu à 
+ (only the overlays' data can change)	 (seules les données des overlays peuvent changer)
+the mod changes nothing	le mod ne change rien
+ is also in 	 est aussi dans 
+; this mod's wins	; ce mod l'emporte
+overlay 	overlay 
+could not open	impossible d'ouvrir
+not a valid BPS patch	patch BPS non valide
+the patch is damaged (CRC)	le patch est abîmé (CRC)
+the patch is for another version of that file (the original does not match)	le patch est pour une autre version de ce fichier (l'original ne correspond pas)
+the patch is damaged	le patch est abîmé
+could not read the folder (	impossible de lire le dossier (
+could not open the file	impossible d'ouvrir le fichier
+not a valid .zip	.zip non valide
+unsupported .zip format (zip64) or damaged file	format de .zip non pris en charge (zip64) ou fichier abîmé
+the .zip is damaged	le .zip est abîmé
+the .zip has a password (	le .zip a un mot de passe (
+the .zip is damaged (	le .zip est abîmé (
+ is damaged in the .zip	 est abîmé dans le .zip
+: unsupported .zip compression (use "Deflate" or none)	 : compression de .zip non prise en charge (utilisez « Deflate » ou aucune)
+ is damaged in the .zip (CRC)	 est abîmé dans le .zip (CRC)
+Error saving slot 	Erreur lors de la sauvegarde de l'emplacement 
+ saved	 sauvegardé
+ empty	 vide
+: damaged file	 : fichier abîmé
+: from another build of the game	 : d'une autre version du jeu
+ loaded	 chargé
+Damaged file	Fichier abîmé
+From another build of the game or with other mods	D'une autre version du jeu ou avec d'autres mods
+%Y-%m-%d %H:%M:%S	%d/%m/%Y %H:%M:%S
+Could not create 	Impossible de créer 
+. Put the game in a folder you can write to.	. Placez le jeu dans un dossier où l'on peut écrire.
+Could not write 	Impossible d'écrire 
+ (is the disk full?).	 (le disque est-il plein ?).
+This file is not a known dump of 	Ce fichier n'est pas un dump connu de 
+\nExpected: 	\nAttendu : 
+\n\nDump your cartridge without modifications.	\n\nFaites le dump de votre cartouche sans le modifier.
+This dump is a modified version (	Ce dump est une version modifiée (
+) that is not supported yet.\n\nUse the dump of the original cartridge, without modifications.	) qui n'est pas encore prise en charge.\n\nUtilisez le dump de la cartouche d'origine, sans modification.
+Could not read 	Impossible de lire 
+Off	Désactivé
+Keyboard	Clavier
+Controller	Manette
+Press a key	Appuyez sur une touche
+Cancel	Annuler
+SETTINGS	RÉGLAGES
+Controls	Commandes
+Small screens	Petits écrans
+Window size	Taille de la fenêtre
+Fullscreen	Plein écran
+3D resolution	Résolution 3D
+Smooth	Lissé
+In use: 	Utilisé : 
+Graphics API	API graphique
+3D upscaling	Agrandissement de la 3D
+Fast-forward speed	Vitesse d'accélération
+Rewind	Retour en arrière
+Restore	Rétablir
+Resume	Reprendre
+Go back to the title screen? Progress since the last save will be lost.	Revenir à l'écran titre ? La progression depuis la dernière sauvegarde sera perdue.
+Close the game? Progress since the last save will be lost.	Fermer le jeu ? La progression depuis la dernière sauvegarde sera perdue.
+Empty	Vide
+Save	Sauvegarder
+Load	Charger
+Replace	Remplacer
+No achievements found (achievements/achievements.json next to the game).	Aucun succès trouvé (achievements/achievements.json à côté du jeu).
+Start	Start
+A	A
+B	B
+X	X
+Y	Y
+L	L
+R	R
+Select	Select
+Up	Haut
+Down	Bas
+Left	Gauche
+Right	Droite
+Pause menu	Menu pause
+Fast-forward (hold)	Accélérer (maintenir)
+Fast-forward (toggle)	Accélérer (activer/désactiver)
+Auto-A (hold)	A automatique (maintenir)
+Auto-A (toggle)	A automatique (activer/désactiver)
+Screenshot	Capture d'écran
+Report a problem	Signaler un problème
+Save savestate	Sauvegarde rapide
+Load savestate	Chargement rapide
+Previous slot	Emplacement précédent
+Next slot	Emplacement suivant
+Rewind (hold)	Retour en arrière (maintenir)
+Pause	Pause
+could not read the mod (is the settings file in UTF-8?): 	impossible de lire le mod (le fichier de réglages est-il en UTF-8 ?) : 
+Smooth textures	Textures lissées
+Story finished	Histoire terminée
+Story mode	En mode histoire
+In a match	En match
+Title screen	Écran titre
+Watching a cutscene	Regarde une cinématique
+ or 	 ou 
+Enter	Entrée
+Esc	Échap
+Space	Espace
+Backspace	Retour arrière
+Left Shift	Maj gauche
+Right Shift	Maj droite
+Left Ctrl	Ctrl gauche
+Right Ctrl	Ctrl droit
+Delete	Suppr
+Insert	Inser
+Home	Début
+End	Fin
+Page Up	Page préc.
+Page Down	Page suiv.
+Caps Lock	Verr. maj
+Num 	Pavé num. 
+click	clic
+SCREENS	ÉCRANS
+Display mode	Mode d’affichage
+Window or full screen (F11 switches during the game)	Fenêtre ou plein écran (F11 bascule pendant le jeu)
+Window	Fenêtre
+Full screen	Plein écran
+Screen layout	Disposition des écrans
+Whole-number scaling	Agrandissement entier
+Only whole multiples, with black bands around	Seulement des multiples entiers, avec des bandes noires autour
+PICTURE	IMAGE
+Sharper 3D; above ×4, it needs a processor with several cores	3D plus nette ; au-delà de ×4, il faut un processeur à plusieurs cœurs
+Image scaling	Agrandissement de l’image
+How the picture is enlarged	Comment l’image est agrandie
+Sharp	Net
+Even pixels	Pixels réguliers
+DS screen	Écran DS
+Smoother 3D (60 fps)	3D plus fluide (60 i/s)
+The 3D at 60 frames per second instead of 30, one frame later. Only above ×1	La 3D à 60 images par seconde au lieu de 30, avec une image de retard. Seulement au-delà de ×1
+The pictures on the 3D are filtered instead of showing their pixels (the DS does not filter). Only above ×1	Les images posées sur la 3D sont lissées au lieu de montrer leurs pixels (la DS ne lisse pas). Seulement au-delà de ×1
+GRAPHICS CARD	CARTE GRAPHIQUE
+Taken into account when the game opens. Auto picks Direct3D 12 or Vulkan when the graphics card has them	Pris en compte à l’ouverture du jeu. Auto choisit Direct3D 12 ou Vulkan quand la carte graphique les a
+Needs Direct3D 12 or Vulkan: choose one in Graphics API, then start the game again	Demande Direct3D 12 ou Vulkan : choisis-en un dans API graphique, puis relance le jeu
+3D anti-aliasing	Anticrénelage de la 3D
+Smooths the jagged edges of the 3D; the HUD and the text stay as they are	Lisse les bords en escalier de la 3D ; l’interface et les textes ne changent pas
+AMD FSR 1: close to a much higher resolution at a low cost	AMD FSR 1 : proche d’une résolution bien plus haute, pour peu de calcul
+SOUND	SON
+0 % = no sound	0 % = pas de son
+Press a key…	Appuie sur une touche…
+DEVICE	APPAREIL
+No controller connected	Aucune manette branchée
+Controller detected: 	Manette détectée : 
+Bindings of	Commandes du
+DS BUTTONS	BOUTONS DE LA DS
+SHORTCUTS	RACCOURCIS
+Click an input to change it, + to add one. Right click, Delete or the controller's X removes the chosen one.	Clique sur une commande pour la changer, sur + pour en ajouter une. Le clic droit, Suppr ou le X de la manette retire celle choisie.
+PORT FEATURES	FONCTIONS DU PORTAGE
+Times the normal speed, while the fast-forward key is held or switched on	Fois la vitesse normale, tant que la touche d’avance rapide est maintenue ou activée
+Hold the rewind key to go back in time; uses a little processor and memory	Maintiens la touche de retour pour remonter le temps ; utilise un peu de processeur et de mémoire
+Rewind length	Durée du retour
+How far back you can go	Jusqu’où tu peux remonter
+INTERFACE	INTERFACE
+Achievement notifications	Notifications de succès
+A notice in the corner of the screen when you unlock an achievement	Un message dans le coin de l’écran quand tu débloques un succès
+OPTIONS	OPTIONS
+MODS IN USE	MODS UTILISÉS
+Options	Options
+%d options	%d options
+No mod in use has options. Mods are added and turned on in the launcher.	Aucun mod utilisé n’a d’options. Les mods s’ajoutent et s’activent dans le launcher.
+Nothing saved here yet	Rien d’enregistré ici pour l’instant
+A savestate keeps the game exactly as it is. It does not replace the game's own save.	Un savestate garde le jeu exactement tel qu’il est. Il ne remplace pas la sauvegarde du jeu.
+During the game: 	Pendant le jeu : 
+saves	enregistre
+loads (the yellow slot).	charge (l’emplacement en jaune).
+Replace the savestate in slot %d?	Remplacer le savestate de l’emplacement %d ?
+Savestates	Savestates
+Display	Affichage
+Sound	Son
+General	Général
+Come back to this exact moment later	Revenir plus tard à ce moment précis
+Everything applies right away	Tout s’applique tout de suite
+The game's volume	Le volume du jeu
+The DS buttons and the port's shortcuts	Les boutons de la DS et les raccourcis du portage
+Settings of the mods in use	Réglages des mods utilisés
+Press a button or move a stick	Appuie sur un bouton ou bouge un stick
+Choose	Choisir
+Change	Modifier
+Back	Retour
+Pages	Pages
+Could not write the settings file	Impossible d’écrire le fichier de réglages
+Saved automatically	Enregistré automatiquement
+GAME	PARTIE
+Restart	Redémarrer
+Quit the game	Quitter le jeu
+Back to mods	Retour aux mods
+Restore this page	Rétablir cette page
+Put this page's settings back to their defaults?	Remettre les réglages de cette page par défaut ?
+/ %d unlocked	/ %d débloqués
+Secret achievement	Succès secret
+Keep playing to find out.	Continue à jouer pour le découvrir.
+ACHIEVEMENT UNLOCKED	SUCCÈS DÉBLOQUÉ
+mod.ini is missing	le mod.ini manque
+1 option	1 option
+Sample smoothing	Lissage des échantillons
+Off: each sample is held, as on the DS. Linear and Cubic soften the hiss of instruments played high (the DS does not)	Désactivé : chaque échantillon est tenu, comme sur la DS. Linéaire et Cubique adoucissent le souffle des instruments joués aigus (la DS ne le fait pas)
+Off (DS)	Désactivé (DS)
+Linear	Linéaire
+Cubic	Cubique
+ is not a music/<track>.wav file (ignored)	 n'est pas un fichier music/<morceau>.wav (ignoré)
+ is outside files/, overlays/, hd/ and music/ (ignored)	 est en dehors de files/, overlays/, hd/ et music/ (ignoré)
+In multiples of the DS screens	En multiples des écrans de la DS
+Savestate %d	Savestate %d
+Port features and notifications	Fonctions du portage et notifications
+Not used while 3D upscaling (FSR 1) is on	Pas utilisé tant que l’agrandissement de la 3D (FSR 1) est activé
+Swap the screens	Inverser les écrans
+Small screen	Petit écran
+Where it goes. The mouse also moves it (right button) and resizes it (wheel over it)	Sa place. La souris le déplace aussi (bouton droit) et le redimensionne (molette dessus)
+Small screen size	Taille du petit écran
+Its height, in percent of the window's	Sa hauteur, en pourcentage de celle de la fenêtre
+Experimental: the 3D shows more on the sides; the 2D stays 4:3 in the middle, and things the game does not draw beside its view are missing	Expérimental : la 3D en montre plus sur les côtés ; la 2D reste en 4:3 au milieu, et ce que le jeu ne dessine pas à côté de sa vue manque
+Stacked: as on the DS. Hybrid: both screens in a column and the bottom one enlarged. Wide and Ultrawide (21:9): one screen large and the other small over it, movable with the mouse	Superposés : comme sur la DS. Hybride : les deux écrans en colonne et celui du bas agrandi. Large et Ultra-large (21:9) : un écran en grand et l'autre en petit par-dessus, déplaçable à la souris
+Stacked (DS)	Superposés (DS)
+Side by side	Côte à côte
+Single screen	Un seul écran
+Hybrid	Hybride
+Wide	Large
+Ultrawide	Ultra-large
+The two screens trade places: the top one large or enlarged, the bottom one first (F4 during the game)	Les deux écrans échangent leur place : celui du haut en grand ou agrandi, celui du bas en premier (F4 en jeu)
+Widescreen 3D	3D en écran large
+In hybrid layout, the side of the two small screens	En disposition hybride, le côté des deux petits écrans
+Cross	Croix
+Circle	Rond
+Square	Carré
+Triangle	Triangle
+D-pad 	Croix directionnelle 
+ was on 	 était sur 
+: removed there.	 : cette action ne l'a plus.
+: it gets 	 : elle reçoit 
+Button icons	Icônes des boutons
+The same choice as in the launcher's Settings	Le même choix que dans les Paramètres du launcher
+Auto	Auto

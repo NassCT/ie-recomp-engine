@@ -1,0 +1,66 @@
+cmake_minimum_required(VERSION 3.28)
+project(ie2-recomp LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# Savestates bring back stack frames saved by another run, and stack canaries are random per
+# run, so the stack protector has to stay off.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    add_compile_options(-fno-stack-protector)
+endif()
+
+# Single-configuration generators default to an optimised build with debug information.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
+
+# ---------------------------------------------------------------------------------------------
+# SDL3 (window, input, timing) for the game. An installed SDL3 is used
+# when there is one; a MinGW cross build otherwise downloads the official
+# SDL3-devel-<version>-mingw package (SDL3.dll then ships next to the executable).
+# ---------------------------------------------------------------------------------------------
+set(NTR_SDL3_VERSION 3.4.18)
+find_package(SDL3 CONFIG QUIET)
+if(NOT SDL3_FOUND)
+    if(MINGW)
+        include(FetchContent)
+        FetchContent_Declare(sdl3_mingw
+            URL https://github.com/libsdl-org/SDL/releases/download/release-${NTR_SDL3_VERSION}/SDL3-devel-${NTR_SDL3_VERSION}-mingw.tar.gz
+            DOWNLOAD_EXTRACT_TIMESTAMP ON)
+        FetchContent_MakeAvailable(sdl3_mingw)
+        find_package(SDL3 CONFIG REQUIRED
+            PATHS "${sdl3_mingw_SOURCE_DIR}/x86_64-w64-mingw32"
+            NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+    else()
+        find_package(SDL3 CONFIG REQUIRED)
+    endif()
+endif()
+
+# The code generator runs on the build machine: a cross build turns it off and uses a native one.
+option(NTR_BUILD_RECOMPILER "Build the ntr-recomp code generator" ON)
+if(NTR_BUILD_RECOMPILER)
+    add_subdirectory(recompiler)
+endif()
+
+add_subdirectory(runtime)
+
+# Windows icon of the game: game/icon_<NTR_GAME>.ico. tools/release.py ships the same file as
+# sdk/game/icon.ico.
+set(NTR_ICON "${CMAKE_SOURCE_DIR}/game/icon_${NTR_GAME}.ico")
+if(NOT EXISTS "${NTR_ICON}")
+    message(FATAL_ERROR "game/icon_${NTR_GAME}.ico missing: each game has its own icon")
+endif()
+file(WRITE "${CMAKE_BINARY_DIR}/icon.rc"
+    "// Made by CMakeLists.txt from game/icon.rc's model: the icon of NTR_GAME.\n"
+    "1 ICON \"${NTR_ICON}\"\n")
+
+# Where ntr-recomp writes the generated C++ (tools/analyze.py manifest,
+# docs/development/DEVELOPMENT.md). Without generated code there is no game target.
+set(NTR_GENERATED_DIR "${CMAKE_SOURCE_DIR}/build/recomp/gen" CACHE PATH "ntr-recomp output directory")
+if(NOT EXISTS "${NTR_GENERATED_DIR}/funcs.h")
+    message(STATUS "No generated code in ${NTR_GENERATED_DIR}; skipping the game target")
+else()
+    add_subdirectory(game)
+endif()

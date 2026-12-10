@@ -1,0 +1,48 @@
+{
+  "title": "Inazuma Eleven 2 - Tempete de Feu",
+  "short_name": "ie2",
+  "number": "2",
+  "subtitle": "Tempête de Feu",
+  "pak_mb": 250,
+  "ui_language": "fr",
+  "update_repo": "",
+  "discord": "true",
+  "discord_app_id": "1579259552942260304",
+  "discord_logo": "https://raw.githubusercontent.com/NassCT/ie-recomp/main/assets/discord/logo.png",
+  "discord_game_image": "https://raw.githubusercontent.com/NassCT/ie-recomp/main/assets/discord/ie2firestorm.png",
+  "discord_invite": "https://discord.gg/f9UvJyygQt",
+  "discord_download": "https://github.com/NassCT/ie-recomp/releases/latest",
+  "game_code": "BEEF",
+  "maker_code": "01",
+  "canonical": "retail",
+  "dumps": [
+    {
+      "variant": "retail",
+      "region": "EUR-FR",
+      "game_code": "BEEF",
+      "stem": "ie2firestorm",
+      "old_stem": "ie2",
+      "title": "Inazuma Eleven 2 - Tempete de Feu",
+      "subtitle": "Tempête de Feu",
+      "name": "Inazuma Eleven 2 - Tempete de Feu (F).nds",
+      "size": 268435456,
+      "sha1": "233487cc3526194a40cc0f83e6b69b771c48eb31",
+      "notes": "Dump of the owner's cartridge (header title INAZUMA11). The reference for the recompiler."
+    },
+    {
+      "variant": "glace",
+      "region": "EUR-FR",
+      "game_code": "BEBF",
+      "stem": "ie2blizzard",
+      "old_stem": "ie2glace",
+      "title": "Inazuma Eleven 2 - Tempete de Glace",
+      "subtitle": "Tempête de Glace",
+      "discord_game_image": "https://raw.githubusercontent.com/NassCT/ie-recomp/main/assets/discord/ie2blizzard.png",
+      "supported": true,
+      "name": "Inazuma Eleven 2 - Tempete de Glace (France).nds",
+      "size": 268435456,
+      "sha1": "8d14f2c396c52502f3c1b2386fb9b94648f1bd22",
+      "notes": "Tempête de Glace (Blizzard), the other version: the same code as Tempête de Feu once code_variants.tsv is applied, its own data (43 files differ, chosen by data_iz/INAZUMA.INI). Player files: ie2blizzard.pak, ie2blizzard.ini, saves/ie2blizzard.sav (ie2glace.* before). Discord picture: ie2blizzard.png, a copy of Tempête de Feu's until Blizzard has its own."
+    }
+  ]
+}

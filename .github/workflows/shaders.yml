@@ -1,0 +1,56 @@
+# Rebuilds runtime/src/shaders_embedded.h (the game window's post-processing shaders, compiled to
+# SPIR-V for Vulkan and DXIL for Direct3D 12) from runtime/shaders/ with Microsoft's dxc, then
+# commits it to the branch it ran on when it changed. Players never compile shaders: the header
+# is part of the engine's source and of the game kit.
+#
+# Runs when a shader, tools/shaders.py or this file changes on dev (the integration branch) or on
+# ie2-dev (where the shaders are worked on); by hand (Actions > Shaders > Run workflow) once this
+# file is also on the default branch (main).
+name: Shaders
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev, ie2-dev]
+    paths: ["runtime/shaders/**", "tools/shaders.py", ".github/workflows/shaders.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: shaders-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  header:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download dxc (DirectXShaderCompiler release for Linux)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p ~/tools/dxc && cd ~/tools/dxc
+          gh release download --repo microsoft/DirectXShaderCompiler --pattern 'linux_dxc_*.tar.gz'
+          tar -xzf linux_dxc_*.tar.gz
+          chmod +x bin/dxc
+          mv ~/tools/dxc ~/tools/dxc-release
+          ~/tools/dxc-release/bin/dxc --version
+
+      - name: Compile the shaders into the header
+        env:
+          DXC: /home/runner/tools/dxc-release/bin/dxc
+        run: python3 tools/shaders.py
+
+      - name: Commit the header if it changed
+        run: |
+          if git diff --quiet -- runtime/src/shaders_embedded.h; then
+            echo "The header is already up to date."
+            exit 0
+          fi
+          git config user.name "NassCT"
+          git config user.email "129311061+NassCT@users.noreply.github.com"
+          git add runtime/src/shaders_embedded.h
+          git commit -m "chore(shaders): rebuild shaders_embedded.h with dxc" -m "Made by the Shaders workflow from runtime/shaders/." -m "Roadmap: 6.4"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

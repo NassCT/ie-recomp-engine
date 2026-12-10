@@ -1,0 +1,4 @@
+# Code that the dsd function map classifies as data: ntr-recomp translates it as code (mode arm or thumb).
+# module	address	size	mode	name	evidence
+main	0x02009630	0x24c	arm	blob_main_02009630	block copy routines after MI_CpuCopy8 (stmfd sp!,{r4-r10,lr}; ldm/stm 32 bytes); called through a pointer from 0x020608b4; fills the gap up to func_0200987c (IE3 has the same gap at 0x02007d04, never called there)
+ov095	0x0217e4d4	0x659c	arm	blob_ov095_0217e4d4	Mobiclip decoder: starts with "b" then an offset table, called through a pointer; up to the next dsd data label (0x02184a70); same size and data labels after it as IE3's ov127 blob

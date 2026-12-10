@@ -1,0 +1,521 @@
+// Savestates (numbered slots in <data>/savestates/<stem>-slot<N>.state) and rewind.
+//
+// Saving the guest is not enough. Translated code runs the game's threads and tasks on
+// fibers, and their host stacks hold the guest call chains, so the fiber stacks are part
+// of the state (fiber.cpp) and come back at the same addresses on load. That is only
+// valid for the very same executable, loaded at the same place, with the same mods: the
+// file carries a fingerprint of all that and other builds refuse it.
+//
+// The work happens on the main fiber while every game fiber is parked. A request from
+// the host sets a flag; the running game fiber notices it in poll() and switches to the
+// main fiber (savestate_poll), which saves or loads and then resumes whichever game fiber
+// the (possibly loaded) state says was running. Between poll() and the switch no host
+// frame keeps a heap pointer, since heap addresses differ from one run to the next.
+//
+// Rewind keeps states in memory, captured every few frames. Only the newest is stored
+// whole; each older one is stored as the XOR against its successor with runs of equal
+// 8-byte words skipped, which makes unchanged memory almost free. Stepping back loads the
+// newest, then rebuilds and loads the older ones one by one.
+//
+// File layout (little endian): "IE3STATE", u32 version, u32 0, u64 build fingerprint,
+// u64 save time (Unix seconds), u64 payload size, u64 FNV-1a of the payload, payload.
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <ctime>
+#include <deque>
+#include <filesystem>
+#include <system_error>
+
+#include <ntr/registry.h>
+#include <ntr/runtime.h>
+
+#include "fiber.h"
+#include "runtime.h"
+
+namespace ntr {
+
+bool g_savestate_pending = false;
+std::string g_savestate_message;
+bool g_savestate_loaded = false;
+
+namespace {
+
+constexpr char kFileMagic[8] = {'I', 'E', '3', 'S', 'T', 'A', 'T', 'E'};
+constexpr uint32_t kFileVersion = 1;
+constexpr size_t kFileHeaderBytes = 48;
+// Header field offsets.
+constexpr size_t kHdrVersion = 8, kHdrBuild = 16, kHdrTime = 24, kHdrSize = 32, kHdrHash = 40;
+
+// What the main fiber has to do at the next hand-over.
+enum class Request { None, Save, Load, RewindCapture, RewindStep };
+Request g_request = Request::None;
+int g_request_slot = 1;
+
+Fiber* g_main_fiber = nullptr;
+Fiber* g_resume_fiber = nullptr;  // game fiber to switch back to
+
+// 64-bit FNV-1a.
+class Fnv1a {
+public:
+    void bytes(const void* data, size_t n) {
+        const uint8_t* p = static_cast<const uint8_t*>(data);
+        for (size_t i = 0; i < n; i++) value_ = (value_ ^ p[i]) * 0x100000001B3ull;
+    }
+    void u64(uint64_t v) { bytes(&v, sizeof v); }
+    uint64_t value() const { return value_; }
+
+private:
+    uint64_t value_ = 0xCBF29CE484222325ull;
+};
+
+uint64_t fnv1a(const std::vector<uint8_t>& data) {
+    Fnv1a h;
+    h.bytes(data.data(), data.size());
+    return h.value();
+}
+
+// Fingerprint of this build and process layout: compile time of this file, format
+// version, addresses of the code saved stacks return into, the recompiled function
+// tables, where fiber stacks live, the size of the CPU state and the active mods.
+uint64_t build_fingerprint() {
+    static const char kCompiled[] = __DATE__ " " __TIME__;
+    Fnv1a h;
+    h.bytes(kCompiled, sizeof kCompiled);
+    h.u64(kFileVersion);
+    h.u64(uintptr_t(&poll));
+    h.u64(uintptr_t(&savestate_poll));
+    h.u64(uintptr_t(&fiber_switch));
+    h.u64(uintptr_t(kRecompModules));
+    for (const ModuleEntry* m = kRecompModules; m != kRecompModules + kRecompModuleCount; ++m) {
+        h.u64(m->count);
+        if (m->count == 0) continue;
+        h.u64(uintptr_t(m->funcs[0].fn));
+        h.u64(uintptr_t(m->funcs[m->count - 1].fn));
+    }
+    h.u64(fiber_region());
+    h.u64(sizeof(Cpu));
+    h.u64(mods_fingerprint());  // modded files may already have been read by the game
+    return h.value();
+}
+
+// A slot's file. Reading, the name older releases gave it (ie2-slot1.state) is used while
+// only that one exists; writing always uses the version's stem.
+std::filesystem::path slot_file(int slot, bool reading = false) {
+    const std::string data_dir = host_data_path();
+    const std::string suffix = "-slot" + std::to_string(slot) + ".state";
+    std::filesystem::path dir = fs_path(data_dir.empty() ? "." : data_dir) / "savestates";
+    // Each set of mods that changes the game's files has its own slots, so turning mods on and
+    // off neither overwrites nor hides the states of another set: they come back with it.
+    if (const uint64_t mods = mods_fingerprint(); mods != 0) {
+        char sub[32];
+        std::snprintf(sub, sizeof sub, "mods-%016llx", (unsigned long long)mods);
+        dir /= sub;
+    }
+    if (reading) return fs_path(player_file(utf8_string(dir) + "/", suffix));
+    return dir / (std::string(file_stem()) + suffix);
+}
+
+void write_u64(uint8_t* at, uint64_t v) {
+    store32(at, uint32_t(v));
+    store32(at + 4, uint32_t(v >> 32));
+}
+
+uint64_t read_u64(const uint8_t* at) { return uint64_t(load32(at + 4)) << 32 | load32(at); }
+
+// The whole emulator state, module by module, in a fixed order. Fibers go first because
+// the later modules refer to them by index.
+void serialize_all(StateIo& io) {
+    fiber_state(io);
+    memory_state(io);
+    cpu_state(io);
+    timing_state(io);
+    irq_state(io);
+    thread_state(io);
+    task_state(io);
+    io_state(io);
+    pxi_state(io);
+    gpu2d_state(io);
+    gpu3d_state(io);
+    sound_state(io);
+    card_state(io);
+    rtc_state(io);
+    io.section("GAME");
+    int32_t resume = fiber_index(g_resume_fiber);
+    io.value(resume);
+    if (io.loading()) {
+        g_resume_fiber = fiber_at(resume);
+        if (g_resume_fiber == nullptr || resume < 0) io.fail("no fiber to resume");
+    }
+    io.section("END ");
+}
+
+std::vector<uint8_t> capture_payload(size_t reserve, bool& ok, std::string& error) {
+    std::vector<uint8_t> payload;
+    payload.reserve(reserve);
+    StateIo io(payload, false);
+    serialize_all(io);
+    ok = io.ok();
+    if (!ok) error = io.error();
+    return payload;
+}
+
+// Writes header and payload to a temporary file renamed over `path` once complete.
+bool write_state_file(const std::filesystem::path& path, const std::vector<uint8_t>& payload, std::string& error) {
+    uint8_t header[kFileHeaderBytes] = {};
+    std::memcpy(header, kFileMagic, sizeof kFileMagic);
+    store32(header + kHdrVersion, kFileVersion);
+    write_u64(header + kHdrBuild, build_fingerprint());
+    write_u64(header + kHdrTime, uint64_t(std::time(nullptr)));
+    write_u64(header + kHdrSize, payload.size());
+    write_u64(header + kHdrHash, fnv1a(payload));
+
+    std::error_code ec;
+    std::filesystem::create_directories(path.parent_path(), ec);
+    std::filesystem::path partial = path;
+    partial += ".tmp";
+    FILE* out = open_file(partial, "wb");
+    if (out == nullptr) {
+        error = "cannot create " + utf8_string(partial);
+        return false;
+    }
+    bool ok = std::fwrite(header, 1, sizeof header, out) == sizeof header &&
+              std::fwrite(payload.data(), 1, payload.size(), out) == payload.size();
+    ok = std::fclose(out) == 0 && ok;
+    if (ok) std::filesystem::rename(partial, path, ec);
+    if (ok && !ec) return true;
+    std::filesystem::remove(partial, ec);
+    error = "cannot write " + utf8_string(path);
+    return false;
+}
+
+enum class SlotStatus { Ok, Missing, Invalid, OtherBuild };
+
+// Checks a slot's file; reads the payload too when `payload` is given.
+SlotStatus read_state_file(int slot, uint64_t& saved_at, std::vector<uint8_t>* payload) {
+    FILE* in = open_file(slot_file(slot, true), "rb");
+    if (in == nullptr) return SlotStatus::Missing;
+    uint8_t header[kFileHeaderBytes] = {};
+    SlotStatus status = SlotStatus::Ok;
+    if (std::fread(header, 1, sizeof header, in) != sizeof header ||
+        std::memcmp(header, kFileMagic, sizeof kFileMagic) != 0) {
+        status = SlotStatus::Invalid;
+    } else if (load32(header + kHdrVersion) != kFileVersion || read_u64(header + kHdrBuild) != build_fingerprint()) {
+        status = SlotStatus::OtherBuild;
+    }
+    saved_at = read_u64(header + kHdrTime);
+    if (status == SlotStatus::Ok && payload != nullptr) {
+        payload->resize(size_t(read_u64(header + kHdrSize)));
+        const bool complete = std::fread(payload->data(), 1, payload->size(), in) == payload->size();
+        if (!complete || fnv1a(*payload) != read_u64(header + kHdrHash)) status = SlotStatus::Invalid;
+    }
+    std::fclose(in);
+    return status;
+}
+
+// Loads `payload` as the current state. If that fails partway, the state from before
+// the attempt is loaded back, so nothing is left half-replaced.
+bool apply_payload(std::vector<uint8_t>& payload, std::string& error) {
+    std::vector<uint8_t> before;
+    before.reserve(payload.size());
+    StateIo save_before(before, false);
+    serialize_all(save_before);
+    StateIo load(payload, true);
+    serialize_all(load);
+    if (load.ok()) return true;
+    error = load.error();
+    StateIo undo(before, true);
+    serialize_all(undo);
+    return false;
+}
+
+void save_slot(int slot) {
+    bool captured = false;
+    std::string error;
+    const std::vector<uint8_t> payload = capture_payload(size_t(8) << 20, captured, error);
+    if (!captured || !write_state_file(slot_file(slot), payload, error)) {
+        NTR_LOG("[state] slot %d not saved: %s\n", slot, error.c_str());
+        g_savestate_message = L("Error saving slot ") + std::to_string(slot);
+        return;
+    }
+    NTR_LOG("[state] slot %d saved (%zu KiB, cycle %llu)\n", slot, payload.size() >> 10,
+            (unsigned long long)now_cycles());
+    g_savestate_message = "Slot " + std::to_string(slot) + L(" saved");
+    // Its picture and place, for the pause menu's cards.
+    const std::string file = utf8_string(slot_file(slot));
+    host_write_top_screen(file + ".png", 384, 288);
+    if (FILE* f = open_file(fs_path(file + ".txt"), "wb")) {
+        const std::string place = discord_place();
+        std::fwrite(place.data(), 1, place.size(), f);
+        std::fclose(f);
+    }
+    session_savestate(true, slot);
+}
+
+void load_slot(int slot) {
+    const std::string label = "Slot " + std::to_string(slot);
+    uint64_t saved_at = 0;
+    std::vector<uint8_t> payload;
+    const SlotStatus status = read_state_file(slot, saved_at, &payload);
+    if (status == SlotStatus::Missing) {
+        g_savestate_message = label + L(" empty");
+        return;
+    }
+    if (status == SlotStatus::Invalid) {
+        NTR_LOG("[state] slot %d: damaged file\n", slot);
+        g_savestate_message = label + L(": damaged file");
+        return;
+    }
+    if (status == SlotStatus::OtherBuild) {
+        NTR_LOG("[state] slot %d was saved by another build of the game\n", slot);
+        g_savestate_message = label + L(": from another build of the game");
+        return;
+    }
+    std::string error;
+    if (!apply_payload(payload, error)) {
+        NTR_LOG("[state] slot %d cannot be loaded: %s\n", slot, error.c_str());
+        g_savestate_message = label + L(": damaged file");
+        return;
+    }
+    NTR_LOG("[state] slot %d loaded (cycle %llu)\n", slot, (unsigned long long)now_cycles());
+    g_savestate_message = label + L(" loaded");
+    session_savestate(false, slot);
+    rewind_clear();
+    g_savestate_loaded = true;
+}
+
+// --- rewind -----------------------------------------------------------------------------
+
+constexpr size_t kRewindBudget = size_t(256) << 20;  // bytes, all deltas together
+
+struct RewindBuffer {
+    bool enabled = false;
+    size_t capacity = 0;                    // most deltas kept
+    std::vector<uint8_t> newest;            // whole
+    bool newest_applied = false;            // a step already went back to `newest`
+    std::deque<std::vector<uint8_t>> older; // deltas, oldest at the front
+    size_t older_bytes = 0;
+    std::vector<uint8_t> spare;             // reused capture buffer
+    uint64_t capture_count = 0, capture_time_ns = 0;  // statistics for the log
+};
+RewindBuffer g_rw;
+
+// Little-endian 8-byte word at byte `offset`; bytes past the end read as zero.
+uint64_t load_word(const std::vector<uint8_t>& buf, size_t offset) {
+    uint64_t w = 0;
+    if (offset < buf.size()) std::memcpy(&w, buf.data() + offset, std::min<size_t>(8, buf.size() - offset));
+    return w;
+}
+
+// Delta turning `next` back into `prev`:
+//   u64 size of prev, then records (u32 equal words, u32 changed words, changed words as
+//   prev XOR next), covering ceil(prev size / 8) words. A missing tail compares as zeros.
+std::vector<uint8_t> xor_delta(const std::vector<uint8_t>& prev, const std::vector<uint8_t>& next) {
+    std::vector<uint8_t> out(8);
+    write_u64(out.data(), prev.size());
+    const size_t total = (prev.size() + 7) / 8;
+    auto differs = [&](size_t w) { return load_word(prev, w * 8) != load_word(next, w * 8); };
+    for (size_t w = 0; w < total;) {
+        const size_t equal_from = w;
+        while (w < total && !differs(w)) w++;
+        const size_t changed_from = w;
+        while (w < total && differs(w)) w++;
+        const size_t changed = w - changed_from;
+        const size_t record = out.size();
+        out.resize(record + 8 + changed * 8);
+        store32(out.data() + record, uint32_t(changed_from - equal_from));
+        store32(out.data() + record + 4, uint32_t(changed));
+        for (size_t k = 0; k < changed; k++) {
+            const uint64_t x = load_word(prev, (changed_from + k) * 8) ^ load_word(next, (changed_from + k) * 8);
+            std::memcpy(out.data() + record + 8 + k * 8, &x, 8);
+        }
+    }
+    out.shrink_to_fit();
+    return out;
+}
+
+std::vector<uint8_t> undo_delta(const std::vector<uint8_t>& delta, const std::vector<uint8_t>& next) {
+    const size_t size = size_t(read_u64(delta.data()));
+    std::vector<uint8_t> prev((size + 7) / 8 * 8);
+    for (size_t off = 0; off < prev.size(); off += 8) {
+        const uint64_t w = load_word(next, off);
+        std::memcpy(prev.data() + off, &w, 8);
+    }
+    size_t word = 0;
+    size_t at = 8;
+    while (at < delta.size()) {
+        word += load32(delta.data() + at);
+        const uint32_t changed = load32(delta.data() + at + 4);
+        at += 8;
+        for (uint32_t k = 0; k < changed; k++, word++, at += 8) {
+            uint64_t x, w;
+            std::memcpy(&x, delta.data() + at, 8);
+            std::memcpy(&w, prev.data() + word * 8, 8);
+            w ^= x;
+            std::memcpy(prev.data() + word * 8, &w, 8);
+        }
+    }
+    prev.resize(size);
+    return prev;
+}
+
+// Drops the oldest deltas beyond the count or memory limits.
+void rewind_shrink() {
+    while (!g_rw.older.empty() && (g_rw.older.size() > g_rw.capacity || g_rw.older_bytes > kRewindBudget)) {
+        g_rw.older_bytes -= g_rw.older.front().size();
+        g_rw.older.pop_front();
+    }
+}
+
+void rewind_take() {
+    const auto started = std::chrono::steady_clock::now();
+    std::vector<uint8_t>& current = g_rw.spare;
+    current.clear();
+    current.reserve(g_rw.newest.size() + (64u << 10));
+    StateIo io(current, false);
+    serialize_all(io);
+    if (!io.ok()) {
+        NTR_LOG("[rewind] state not captured: %s\n", io.error().c_str());
+        return;
+    }
+    if (!g_rw.newest.empty()) {
+        g_rw.older.push_back(xor_delta(g_rw.newest, current));
+        g_rw.older_bytes += g_rw.older.back().size();
+        rewind_shrink();
+    }
+    g_rw.newest.swap(current);  // the previous newest becomes the spare buffer
+    g_rw.newest_applied = false;
+    g_rw.capture_count++;
+    const auto elapsed = std::chrono::steady_clock::now() - started;
+    g_rw.capture_time_ns += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
+}
+
+void rewind_back() {
+    // Once the newest has been loaded, go one older; at the oldest, load it again.
+    if (g_rw.newest_applied && !g_rw.older.empty()) {
+        g_rw.newest = undo_delta(g_rw.older.back(), g_rw.newest);
+        g_rw.older_bytes -= g_rw.older.back().size();
+        g_rw.older.pop_back();
+    }
+    std::string error;
+    if (!apply_payload(g_rw.newest, error)) {
+        NTR_LOG("[rewind] state cannot be loaded: %s\n", error.c_str());
+        rewind_clear();
+        return;
+    }
+    g_rw.newest_applied = true;
+    g_savestate_loaded = true;
+}
+
+void post_request(Request r) {
+    g_request = r;
+    g_savestate_pending = true;
+}
+
+}  // namespace
+
+void rewind_configure(bool enabled, int seconds, int interval) {
+    g_rw.enabled = enabled;
+    g_rw.capacity = size_t(std::max(1, seconds * 60 / std::max(1, interval)));
+    if (!enabled) rewind_clear();
+    rewind_shrink();
+}
+
+void rewind_clear() {
+    g_rw.newest = {};
+    g_rw.newest_applied = false;
+    g_rw.older = {};
+    g_rw.older_bytes = 0;
+    g_rw.spare = {};
+}
+
+bool rewind_enabled() { return g_rw.enabled; }
+
+void rewind_request_capture() {
+    if (g_rw.enabled && g_request == Request::None) post_request(Request::RewindCapture);
+}
+
+bool rewind_request_step() {
+    if (!g_rw.enabled || g_rw.newest.empty()) return false;
+    // A step replaces a pending capture, never a save or load.
+    if (g_request == Request::None || g_request == Request::RewindCapture) post_request(Request::RewindStep);
+    return !g_rw.newest_applied || !g_rw.older.empty();
+}
+
+void rewind_log() {
+    if (g_rw.capture_count == 0) return;
+    NTR_LOG("[rewind] %zu states back (%zu KiB of deltas, the newest %zu KiB), %.2f ms per capture\n",
+            g_rw.older.size() + 1, g_rw.older_bytes >> 10, g_rw.newest.size() >> 10,
+            g_rw.capture_time_ns / 1e6 / double(g_rw.capture_count));
+}
+
+void savestate_request_save(int slot) {
+    g_request_slot = slot;
+    post_request(Request::Save);
+}
+
+void savestate_request_load(int slot) {
+    g_request_slot = slot;
+    post_request(Request::Load);
+}
+
+// The file next to slot's state with this suffix, "" when it does not exist.
+std::string slot_sidecar(int slot, const char* suffix) {
+    const std::string path = utf8_string(slot_file(slot, true)) + suffix;
+    std::error_code ec;
+    return std::filesystem::exists(fs_path(path), ec) ? path : "";
+}
+
+std::string savestate_thumbnail(int slot) { return slot_sidecar(slot, ".png"); }
+
+std::string savestate_place(int slot) {
+    const std::string path = slot_sidecar(slot, ".txt");
+    if (path.empty()) return "";
+    std::string text;
+    if (FILE* f = open_file(fs_path(path), "rb")) {
+        char buf[256];
+        const size_t n = std::fread(buf, 1, sizeof buf, f);
+        text.assign(buf, n);
+        std::fclose(f);
+    }
+    return text;
+}
+
+std::string savestate_describe(int slot) {
+    uint64_t saved_at = 0;
+    switch (read_state_file(slot, saved_at, nullptr)) {
+        case SlotStatus::Missing: return "";
+        case SlotStatus::Invalid: return L("Damaged file");
+        case SlotStatus::OtherBuild: return L("From another build of the game or with other mods");
+        case SlotStatus::Ok: break;
+    }
+    const std::time_t when = std::time_t(saved_at);
+    char text[64];
+    std::strftime(text, sizeof text, L("%Y-%m-%d %H:%M:%S"), std::localtime(&when));
+    return text;
+}
+
+void savestate_poll() {
+    g_resume_fiber = fiber_current();
+    fiber_switch(g_main_fiber);
+}
+
+void savestate_run(Fiber* game) {
+    g_main_fiber = fiber_current();
+    g_resume_fiber = game;
+    for (;;) {
+        fiber_switch(g_resume_fiber);
+        g_savestate_pending = false;
+        const Request request = g_request;
+        g_request = Request::None;
+        switch (request) {
+            case Request::Save: save_slot(g_request_slot); break;
+            case Request::Load: load_slot(g_request_slot); break;
+            case Request::RewindCapture: rewind_take(); break;
+            case Request::RewindStep: rewind_back(); break;
+            case Request::None: break;
+        }
+    }
+}
+
+}  // namespace ntr

@@ -1,0 +1,39 @@
+# The code of the game's other versions, made the canonical version's (BEEF, Tempête de Feu) by
+# "ntr-recomp extract <cartridge.nds> <dir> dsprot.tsv code_variants.tsv", so that every
+# supported cartridge gives the same modules, the same generated code and the same executable.
+# Tempête de Glace (BEBF) has the same code but for its BIOS call stubs in the ARM9's secure
+# area, at other addresses, and the 14 calls to them. Addresses only, no game data.
+#   <game code>  stub  <address>  <canonical address>  <size>  [name]
+#   <game code>  call  <module>   <address of the BL or BLX>
+BEBF	stub	0x020001BA	0x02000086	4	Halt
+BEBF	stub	0x02000744	0x02000102	4	Sqrt
+BEBF	stub	0x02000146	0x02000168	4	RLUnCompReadNormalWrite8bit
+BEBF	stub	0x020006E0	0x020001CC	4	IsDebugger
+BEBF	stub	0x020007AC	0x02000238	6	VBlankIntrWait
+BEBF	stub	0x0200007E	0x0200029A	4	LZ77UnCompReadByCallbackWrite16bit
+BEBF	stub	0x02000622	0x0200030E	4	GetCRC16
+BEBF	stub	0x0200022C	0x02000376	4	SoftReset
+BEBF	stub	0x020004B4	0x020003E8	6	Mod
+BEBF	stub	0x020003E2	0x0200043E	4	BitUnPack
+BEBF	stub	0x02000676	0x02000498	4	Div
+BEBF	stub	0x02000310	0x02000500	4	WaitByLoop
+BEBF	stub	0x020000E2	0x0200056C	4	CpuSet
+BEBF	stub	0x02000290	0x020005D4	4	LZ77UnCompReadNormalWrite8bit
+BEBF	stub	0x020005B0	0x0200064A	4	IntrWait
+BEBF	stub	0x02000536	0x020006AE	4	RLUnCompReadByCallbackWrite16bit
+BEBF	stub	0x02000386	0x0200071A	4	CpuFastSet
+BEBF	stub	0x0200044A	0x0200079A	4	HuffUnCompReadByCallback
+BEBF	call	main	0x020055A8
+BEBF	call	main	0x02005658
+BEBF	call	main	0x020065B4
+BEBF	call	main	0x02008440
+BEBF	call	main	0x0200F428
+BEBF	call	main	0x0201241C
+BEBF	call	main	0x02015320
+BEBF	call	main	0x0201550C
+BEBF	call	main	0x02015570
+BEBF	call	main	0x02015860
+BEBF	call	ov014	0x02110188
+BEBF	call	ov014	0x0211023C
+BEBF	call	ov014	0x021102C8
+BEBF	call	ov014	0x02110378

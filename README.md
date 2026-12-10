@@ -1,0 +1,113 @@
+# IE Recomp engine: Inazuma Eleven 2 – Tempête de Feu and Tempête de Glace
+
+A native PC port of **Inazuma Eleven 2: Tempête de Feu** and **Tempête de Glace** (Nintendo DS, French cartridges) by **static
+recompilation**: the game's ARM code is translated to C++ and compiled for the PC, and the DS hardware it used
+(2D and 3D graphics, sound, touch screen, cartridge, ARM7) is reimplemented around it. No emulator.
+
+> [!IMPORTANT]
+> **The game is not included.** The repository and the kit carry no game data and no game code: the launcher
+> prepares and compiles the game on the player's PC from a dump of **their own** cartridge. This is a non-profit
+> fan project with no affiliation to LEVEL-5 or Nintendo.
+
+The engine is written to take more than one game (`config/<game>`, `runtime/src/known_dumps_<game>.h`,
+`runtime/src/game_<game>.h`); it has Inazuma Eleven 2 (`ie2fr`), whose two versions share one executable: the content (Nelly or Silvia, version-only players, videos, ending pictures) comes from the player's cartridge. Inazuma Eleven 1 (`ie1`, French cartridge `YEEF`) is in progress: it is built from the same tree (`--game ie1`) and the kit holds both games ([`DEVELOPMENT.md`](docs/development/DEVELOPMENT.md)).
+
+## How to play
+
+The game is installed and launched by **IE Recomp**, the launcher of the
+[ie-recomp](https://github.com/NassCT/ie-recomp) repository. It downloads the kit made by `tools/release.py`
+(`ie-recomp-kit-<version>-<platform>.zip`: the recompiler and the runtime's sources), checks the player's dump and
+compiles the game on their PC.
+
+| Game | Code | SHA-1 of the `.nds` |
+|---|---|---|
+| Inazuma Eleven 2 - Tempête de Feu (France) | `BEEF` | `233487cc3526194a40cc0f83e6b69b771c48eb31` |
+| Inazuma Eleven 2 - Tempête de Glace (France) | `BEBF` | `8d14f2c396c52502f3c1b2386fb9b94648f1bd22` |
+
+Only these unmodified dumps are accepted (`config/ie2fr/dumps.json`).
+
+## What the port adds
+
+- 3D at 1× to 10× the DS resolution, anti-aliasing (FXAA, SMAA) and AMD FSR 1 with the GPU renderers; six screen
+  layouts (stacked, side by side, single screen, hybrid, wide and ultrawide with a picture in picture the mouse moves
+  and resizes) and an experimental widescreen 3D (16:9 or 21:9).
+- 5 savestates, rewind, fast-forward and auto-A.
+- Keyboard, mouse on the touch screen and controllers, all remappable; a pause menu in French or English.
+- Local achievements per save (`config/ie2fr/achievements`).
+- Mods as folders or `.zip` files, as BPS patches with no game data ([`MODS.md`](docs/modding/MODS.md)); the
+  `TexteHD` mod draws the game's letters again at the window's resolution.
+- Discord Rich Presence, and a session log with an exact replay for bug reports (F8 marks the moment).
+
+## Controls
+
+Keys are bound by their place on the keyboard: on a French (AZERTY) keyboard they read as below, on a QWERTY
+keyboard the same places are W A S D, Q E and Z X C V.
+
+| DS | Keyboard (AZERTY labels) | Controller |
+|---|---|---|
+| D-pad | Z Q S D or the arrow keys | D-pad or left stick |
+| A / B / X / Y | V / C / X / W | buttons by position, as on a Nintendo controller |
+| L / R | A / E | shoulders |
+| Start / Select | Enter / Shift or Backspace | Start / Back |
+| Touch screen | mouse on the bottom screen | — |
+
+Pause menu: Esc. Fast-forward: Tab (hold) or F2. Auto-A: F (hold) or F3. Savestates: F5 save, F9 load, F6 and F7
+pick the slot. Rewind: R (hold). Pause: P. Swap the screens: F4. Mark a problem in the log: F8. Fullscreen: F11.
+Screenshot: F12.
+Everything can be changed in `ie2firestorm.ini`, the launcher or the pause menu.
+
+## Building
+
+Requirements: Python 3.12+, CMake 3.28+, a C++20 compiler and SDL3, plus the retail dump.
+
+```sh
+python3 tools/extract.py retail.nds        # once: checks the dump, writes build/ie2fr.pak
+python3 tools/build.py                     # recompiles and builds build/cmake-rel-ie2fr/game/ie2
+./build/cmake-rel-ie2fr/game/ie2
+python3 -m unittest discover -s tools/tests -t tools   # tests (no ROM needed)
+```
+
+Windows builds, the kit, static analysis and the environment variables used for testing:
+[`docs/development/DEVELOPMENT.md`](docs/development/DEVELOPMENT.md).
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [Development](docs/development/DEVELOPMENT.md) | repository layout, building, the kit, static analysis, settings, logs and environment variables |
+| [Mods](docs/modding/MODS.md) | the mod format, BPS patches, HD text and textures, tools |
+| [IE2's text](docs/modding/IE2-TEXT.md), [data](docs/modding/IE2-DATA.md) and [save](docs/modding/IE2-SAVE.md) | translating the game, its players, techniques, teams and items as JSON, and the save file (`tools/ie2_save.py`) |
+| [Graphics](docs/graphics/GRAPHICS.md) | GPU renderers, anti-aliasing and upscalers |
+| [The IE2 port](docs/ie2/README.md) | technical report, build notes, the French interface (in French) |
+| [Changelog](CHANGELOG.md) | what changed (in French) |
+
+## Contributing
+
+- Never commit ROMs, dumps, extracted files, saves or pieces of the game's code (`.gitignore` blocks the common
+  cases). Mods go in as `.bps` patches.
+- Run the tests (`python3 -m unittest discover -s tools/tests -t tools`) before a pull request.
+- Branches: `main` is the public engine (releases); `dev` is the integration branch, with every game, that the
+  owner tests; the work branches (`ie2-dev`, `ie1-dev`, ...) are merged into `dev` when stable. Pull requests go
+  to `dev` ([`DEVELOPMENT.md`](docs/development/DEVELOPMENT.md#branches)).
+
+## Credits
+
+- [ds-decomp](https://github.com/AetiasHax/ds-decomp) (Aetias): the function map (`config/ie2fr/dsd`); `dsd`
+  still ships in the kit for older launchers (its DS Protect decryption: credit to taxicat1).
+- [SDL3](https://libsdl.org), [Dear ImGui](https://github.com/ocornut/imgui),
+  [llvm-mingw](https://github.com/mstorsjo/llvm-mingw), [SMAA](https://www.iryoku.com/smaa/),
+  [AMD FidelityFX FSR 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) and the fonts of the interface and
+  of `TexteHD` (SIL Open Font License). Their licences ship in the kit's `licenses/` or next to the files.
+- [Ghidra](https://github.com/NationalSecurityAgency/ghidra), for static analysis.
+- [FFCCEOT-Recomp](https://github.com/JonathanDC64/FFCCEOT-Recomp), a static recompilation of a DS game, and
+  [melonDS](https://github.com/melonDS-emu/melonDS) and [GBATEK](https://problemkaputt.de/gbatek.htm) for the
+  hardware.
+- Thanks to matheus2x, whose Inazuma Eleven 3 port was the starting point of this project.
+
+## Legal notice
+
+The engine's licence has not been chosen yet. Third-party components keep their own licences (see above).
+
+*Inazuma Eleven* and its characters belong to LEVEL-5 Inc. You need a legitimate copy of the game to play. The
+generated `ie2firestorm.pak` and `ie2.exe` contain the game's data and code: they are for personal use only and must not
+be distributed.

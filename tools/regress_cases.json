@@ -1,0 +1,189 @@
+{
+ "_comment": [
+  "Cases of tools/regress.py: in-game save (in build/checkpoints, not in git), drive.py commands played after the shared boot script, frames compared with the references (build/regress/ref).",
+  "Frame numbers count from the start of the game; the boot script reaches the loaded save at about frame 1200."
+ ],
+ "boot": [
+  "w 600;k START 6 200;k A 6 200;t 128 96 6 200;k A 6 200;k A 6 300"
+ ],
+ "cases": [
+  {
+   "name": "boot-video",
+   "what": "opening video, title screen, Continue and its loading menu",
+   "save": "story3-ehime-arrivee.sav",
+   "frames": [700, 760, 810, 1000, 1210]
+  },
+  {
+   "name": "ehime-walk",
+   "what": "Ehime west street: walking, 3D town and the map on the top screen",
+   "save": "story3-ehime-arrivee.sav",
+   "commands": [
+    "k LEFT 14 4;k UP 30 4;k A 6 90"
+   ],
+   "frames": [1500, 1700, 1800]
+  },
+  {
+   "name": "ehime-dialogue",
+   "what": "Ehime: talk with Scott (dialogue boxes, portraits)",
+   "save": "story3-ehime-arrivee.sav",
+   "commands": [
+    "k LEFT 14 4;k UP 30 4;k A 6 90",
+    "k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54"
+   ],
+   "frames": [1900, 2000, 2300, 2500, 2700]
+  },
+  {
+   "name": "menu",
+   "what": "field menu (X), team page, save list",
+   "save": "story3-ehime-arrivee.sav",
+   "commands": [
+    "w 100",
+    "k X 6 90",
+    "w 60",
+    "t 55 128 6 120",
+    "w 100",
+    "k B 6 100",
+    "k B 6 100",
+    "k X 6 90",
+    "t 128 90 6 120",
+    "w 100"
+   ],
+   "frames": [1700, 1900, 2050]
+  },
+  {
+   "name": "kyoto-street",
+   "what": "Kyoto main street",
+   "save": "story3-kyoto-xavier-recherche.sav",
+   "commands": [
+    "k RIGHT 90 5"
+   ],
+   "frames": [1500, 1700]
+  },
+  {
+   "name": "kyoto-challenge",
+   "what": "Kyoto: street challenge (transition, 4 against 4, victory screens)",
+   "save": "story3-kyoto-xavier-recherche.sav",
+   "commands": [
+    "k RIGHT 90 5;k DOWN 50 5;k RIGHT 30 5;k A 6 90",
+    "k LEFT 12 5;k UP 40 5;k A 6 90",
+    "k A 6 90",
+    "k RIGHT 20 5;k UP 420 10;k RIGHT 120 5;k UP+RIGHT 80 5;k RIGHT 250 30",
+    "k DOWN 28 5;k LEFT 30 5;k A 6 60",
+    "w 150",
+    "w 200",
+    "t 128 175 6 120;poke 20ca408 0100;poke 20e8895 0100;poke 20fa078 0100;poke 219e877 0100;poke 21ef86f 0100;w 300;k A 6 60;k A 6 60;k A 6 60;k A 6 60"
+   ],
+   "frames": [1900, 2100, 2500, 4100, 4300]
+  },
+  {
+   "name": "osaka-walk",
+   "what": "Osaka: streets and a change of area",
+   "save": "story3-sav52-osaka-trouvez-assistant.sav",
+   "commands": [
+    "k LEFT 10 4;k UP 200 10;k UP+RIGHT 150 10;k UP 100 4",
+    "w 300;k DOWN+RIGHT 30 4;k RIGHT 30 4;k LEFT 10 4;k UP 300 4",
+    "w 200;k RIGHT 40 4",
+    "w 200;k RIGHT 40 4"
+   ],
+   "frames": [1500, 1900, 2300, 3300]
+  },
+  {
+   "name": "match-kickoff",
+   "what": "match against Epsilon: talk, VS screen, formations, camera pan, kick-off",
+   "save": "story3-epsilon-match.sav",
+   "commands": [
+    "k UP 4 4;k A 6 90",
+    "k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54",
+    "k A 6 120",
+    "k LEFT 12 4;k UP 16 4;k RIGHT 4 4;k A 6 120",
+    "k A 6 60;k A 6 90",
+    "k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54",
+    "k A 6 60;k B 6 300",
+    "k A 6 90;t 32 65 6 60",
+    "k A 6 60;k RIGHT 6 40;k RIGHT 6 40",
+    "k RIGHT 6 40;k RIGHT 6 40;k RIGHT 6 40",
+    "k A 6 60",
+    "k B 6 300",
+    "poke 20ca408 0500;poke 20e8895 0500;poke 20fa078 0500;poke 21ef86f 0500",
+    "bot 1000",
+    "t 228 176 6 60;k A 6 30",
+    "bot 3000"
+   ],
+   "frames": [6700, 7150, 7600, 8050, 8500]
+  },
+  {
+   "name": "match-duel",
+   "what": "match against Epsilon: a duel (cards of both players)",
+   "save": "story3-epsilon-match.sav",
+   "commands": [
+    "k UP 4 4;k A 6 90",
+    "k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54",
+    "k A 6 120",
+    "k LEFT 12 4;k UP 16 4;k RIGHT 4 4;k A 6 120",
+    "k A 6 60;k A 6 90",
+    "k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54",
+    "k A 6 60;k B 6 300",
+    "k A 6 90;t 32 65 6 60",
+    "k A 6 60;k RIGHT 6 40;k RIGHT 6 40",
+    "k RIGHT 6 40;k RIGHT 6 40;k RIGHT 6 40",
+    "k A 6 60",
+    "k B 6 300",
+    "poke 20ca408 0500;poke 20e8895 0500;poke 20fa078 0500;poke 21ef86f 0500",
+    "bot 1000",
+    "t 228 176 6 60;k A 6 30",
+    "bot 3000"
+   ],
+   "frames": [8950, 9000]
+  },
+  {
+   "name": "match-technique",
+   "what": "match against Epsilon: the Meteor Shower technique (3D cut-in)",
+   "save": "story3-epsilon-match.sav",
+   "commands": [
+    "k UP 4 4;k A 6 90",
+    "k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54",
+    "k A 6 120",
+    "k LEFT 12 4;k UP 16 4;k RIGHT 4 4;k A 6 120",
+    "k A 6 60;k A 6 90",
+    "k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54",
+    "k A 6 60;k B 6 300",
+    "k A 6 90;t 32 65 6 60",
+    "k A 6 60;k RIGHT 6 40;k RIGHT 6 40",
+    "k RIGHT 6 40;k RIGHT 6 40;k RIGHT 6 40",
+    "k A 6 60",
+    "k B 6 300",
+    "poke 20ca408 0500;poke 20e8895 0500;poke 20fa078 0500;poke 21ef86f 0500",
+    "bot 1000",
+    "t 228 176 6 60;k A 6 30",
+    "bot 3000"
+   ],
+   "frames": [9100, 9200, 9300]
+  },
+  {
+   "name": "match-half-time",
+   "what": "match against Epsilon: clock set to 39:30, half time banner, talk, second half kick-off",
+   "save": "story3-epsilon-match.sav",
+   "commands": [
+    "k UP 4 4;k A 6 90",
+    "k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54",
+    "k A 6 120",
+    "k LEFT 12 4;k UP 16 4;k RIGHT 4 4;k A 6 120",
+    "k A 6 60;k A 6 90",
+    "k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54;k A 6 54",
+    "k A 6 60;k B 6 300",
+    "k A 6 90;t 32 65 6 60",
+    "k A 6 60;k RIGHT 6 40;k RIGHT 6 40",
+    "k RIGHT 6 40;k RIGHT 6 40;k RIGHT 6 40",
+    "k A 6 60",
+    "k B 6 300",
+    "poke 20ca408 0500;poke 20e8895 0500;poke 20fa078 0500;poke 21ef86f 0500",
+    "bot 1000",
+    "t 228 176 6 60;k A 6 30",
+    "bot 1700",
+    "poke 20ca380 bc150100;poke 20ca384 bc150100;poke 20e888c 8412;poke 219e86c 4209",
+    "bot 1500"
+   ],
+   "frames": [8500, 8650, 8800, 9100, 9200]
+  }
+ ]
+}

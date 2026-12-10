@@ -1,0 +1,38 @@
+func_ov085_02170500 kind:function(arm,size=0x20) addr:0x02170500
+func_ov085_02170520 kind:function(arm,size=0x138) addr:0x02170520
+func_ov085_02170658 kind:function(arm,size=0x3c) addr:0x02170658
+func_ov085_02170694 kind:function(arm,size=0x28) addr:0x02170694
+func_ov085_021706bc kind:function(arm,size=0x1e8) addr:0x021706bc
+func_ov085_021708a4 kind:function(arm,size=0x210) addr:0x021708a4
+func_ov085_02170ab4 kind:function(arm,size=0x100) addr:0x02170ab4
+func_ov085_02170bb4 kind:function(arm,size=0xf0) addr:0x02170bb4
+func_ov085_02170ca4 kind:function(arm,size=0x1ac) addr:0x02170ca4
+func_ov085_02170e50 kind:function(arm,size=0xd0) addr:0x02170e50
+func_ov085_02170f20 kind:function(arm,size=0x124) addr:0x02170f20
+func_ov085_02171044 kind:function(arm,size=0x68) addr:0x02171044
+func_ov085_021710ac kind:function(arm,size=0x88) addr:0x021710ac
+func_ov085_02171134 kind:function(arm,size=0x44) addr:0x02171134
+func_ov085_02171178 kind:function(arm,size=0x30) addr:0x02171178
+func_ov085_021711a8 kind:function(arm,size=0x14) addr:0x021711a8
+func_ov085_021711bc kind:function(arm,size=0x4) addr:0x021711bc
+data_ov085_021711c0 kind:data(any) addr:0x021711c0
+__sinit_ov085_02171210 kind:function(arm,size=0x54) addr:0x02171210
+.p__sinit_ov085_02171210 kind:data(word) addr:0x02171264
+data_ov085_02171280 kind:data(any) addr:0x02171280
+data_ov085_02171298 kind:data(any) addr:0x02171298
+data_ov085_021712a8 kind:data(any) addr:0x021712a8
+data_ov085_021712b8 kind:data(any) addr:0x021712b8
+data_ov085_021712c8 kind:data(any) addr:0x021712c8
+data_ov085_021712d8 kind:data(any) addr:0x021712d8
+data_ov085_021712e8 kind:data(any) addr:0x021712e8
+data_ov085_021712f8 kind:data(any) addr:0x021712f8
+data_ov085_02171308 kind:data(any) addr:0x02171308
+data_ov085_02171318 kind:data(any) addr:0x02171318
+data_ov085_02171330 kind:data(any) addr:0x02171330 ambiguous
+data_ov085_02171380 kind:data(any) addr:0x02171380 ambiguous
+data_ov085_0217139c kind:data(any) addr:0x0217139c
+data_ov085_021713a8 kind:data(any) addr:0x021713a8
+data_ov085_021713b4 kind:data(any) addr:0x021713b4
+data_ov085_021713c0 kind:data(any) addr:0x021713c0
+data_ov085_021713cc kind:data(any) addr:0x021713cc
+data_ov085_021713dc kind:data(any) addr:0x021713dc ambiguous

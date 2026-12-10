@@ -1,0 +1,29 @@
+# Tests: the Python suite (tools/tests) on every push and pull request, on Linux and Windows.
+# No game data on GitHub: the tests that need the built game or the player's package
+# (test_wrong_game, test_ie2_boot) are skipped there.
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install the ARM64 cross compiler and qemu (test_fiber.py, roadmap 2.7.e)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y g++-aarch64-linux-gnu qemu-user
+      - name: Run the test suite
+        run: python -m unittest discover -s tools/tests -t tools -v

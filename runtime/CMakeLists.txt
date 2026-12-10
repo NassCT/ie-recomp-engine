@@ -1,0 +1,91 @@
+# Files, settings, hashes, dumps and the game data package.
+add_library(ntr-common STATIC
+    src/achievements.cpp
+    src/config.cpp
+    src/files.cpp
+    src/hash.cpp
+    src/json.cpp
+    src/lang.cpp
+    src/mod_settings.cpp
+    src/nitro.cpp
+    src/package.cpp
+    src/savedata.cpp
+    src/setup.cpp
+)
+target_include_directories(ntr-common PUBLIC include)
+target_compile_options(ntr-common PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
+
+# Which game's dumps this build accepts (config/<game>, header from tools/gen_known_dumps.py).
+# Inazuma Eleven 2 (ie2fr) is the only game for now; another one brings its own config/<game>,
+# known_dumps_<game>.h and game_<game>.h.
+set(NTR_GAME "ie2fr" CACHE STRING "Game config: config/<game> and runtime/src/known_dumps_<game>.h")
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/known_dumps_${NTR_GAME}.h")
+    message(FATAL_ERROR "runtime/src/known_dumps_${NTR_GAME}.h missing: run python tools/gen_known_dumps.py --game ${NTR_GAME}")
+endif()
+# The engine's data addresses (game.h), written by hand per game.
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/game_${NTR_GAME}.h")
+    message(FATAL_ERROR "runtime/src/game_${NTR_GAME}.h missing (see runtime/src/game.h)")
+endif()
+target_compile_definitions(ntr-common PUBLIC "NTR_KNOWN_DUMPS_HEADER=\"known_dumps_${NTR_GAME}.h\""
+                                             "NTR_GAME_HEADER=\"game_${NTR_GAME}.h\"")
+
+# Dear ImGui (pinned release) and the screens of the game's pause menu.
+include(FetchContent)
+FetchContent_Declare(imgui
+    URL https://github.com/ocornut/imgui/archive/refs/tags/v1.92.9b.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP ON)
+FetchContent_MakeAvailable(imgui)
+set(NTR_IMGUI_DIR ${imgui_SOURCE_DIR} CACHE INTERNAL "Dear ImGui sources (tools/release.py copies them into the SDK)")
+add_library(ntr-ui STATIC
+    ui/ui.cpp
+    ${imgui_SOURCE_DIR}/imgui.cpp
+    ${imgui_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdlrenderer3.cpp
+)
+target_include_directories(ntr-ui PUBLIC include ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
+target_link_libraries(ntr-ui PUBLIC ntr-common SDL3::SDL3)
+
+add_library(ntr-runtime STATIC
+    src/achievements_game.cpp
+    src/arm7_card.cpp
+    src/arm7_input.cpp
+    src/arm7_nvram.cpp
+    src/arm7_pm.cpp
+    src/arm7_rtc.cpp
+    src/arm7_sound.cpp
+    src/arm7_wm.cpp
+    src/boot.cpp
+    src/cpu.cpp
+    src/dispatch.cpp
+    src/bios.cpp
+    src/diag.cpp
+    src/discord.cpp
+    src/fiber.cpp
+    src/gpu2d.cpp
+    src/gpu3d.cpp
+    src/hle.cpp
+    src/host.cpp
+    src/interp.cpp
+    src/io.cpp
+    src/irq.cpp
+    src/memory.cpp
+    src/mod_music.cpp
+    src/mods.cpp
+    src/pool.cpp
+    src/pxi.cpp
+    src/rom.cpp
+    src/savestate.cpp
+    src/task.cpp
+    src/text_hd.cpp
+    src/thread.cpp
+    src/timing.cpp
+    src/trace.cpp
+    src/vram.cpp
+)
+target_include_directories(ntr-runtime PUBLIC include)
+target_compile_options(ntr-runtime PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
+
+target_link_libraries(ntr-runtime PUBLIC ntr-common ntr-ui SDL3::SDL3)

@@ -1,0 +1,200 @@
+# Release: when the number in VERSION has no public release yet (a push that changes VERSION on
+# main; or a vX.Y.Z tag), builds the Windows and Linux kits of the new
+# launcher (IE Recomp, the ie-recomp repository; decision 0005): the SDK with no C++ launcher, with
+# every game of the engine (IE2 and IE1),
+# no game data and no game code (tools/release.py --kit), and publishes it with sha256sums.txt,
+# the two assets the launcher's updater looks for (ie-recomp, src-tauri/src/updates.rs), in the
+# PUBLIC launcher repository NassCT/ie-recomp with the tag game-vX.Y.Z (decision 0006). The
+# IE_RECOMP_PUBLISH_TOKEN secret (a token with "Contents: write" on that repository only) lets it publish
+# there; players need nothing. To publish: change VERSION and push. The release text comes from
+# release-notes/<lang>.md, in every language (tools/release_notes.py); when the version is already
+# public, only its text is brought up to date. Run by hand
+# (workflow_dispatch), it only uploads the kits as a workflow artifact and shows the notes.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SDL3_VERSION: 3.4.18
+  RELEASES: NassCT/ie-recomp
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+      build: ${{ steps.v.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is this version already public?
+        id: v
+        env:
+          AUTH: "Authorization: Bearer ${{ github.token }}"  # unauthenticated calls are rate-limited on shared runners
+        run: |
+          v=$(cat VERSION)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "v$v" != "$GITHUB_REF_NAME" ]; then
+            echo "VERSION says $v, the tag is $GITHUB_REF_NAME" >&2; exit 1
+          fi
+          code=$(curl -s -H "$AUTH" -o /dev/null -w '%{http_code}' "https://api.github.com/repos/$RELEASES/releases/tags/game-v$v")
+          if [ "$code" = 404 ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then publish=true; else publish=false; fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          if [ "$publish" = true ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then build=true; else build=false; fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "Version $v: public release game-v$v answers $code, publish=$publish" >> "$GITHUB_STEP_SUMMARY"
+
+  windows:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the whole history and tags, for the release notes
+
+      - name: Unit tests
+        run: python3 -m unittest discover -s tools/tests -t tools
+
+      - name: Build the kit
+        run: python3 tools/release.py --platform windows --game ie2fr,ie1 --kit
+
+      - name: Check the kit (no game data, no game code)
+        run: python3 tools/check_package.py build/release/ie-recomp-kit-*-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit-windows
+          path: build/release/ie-recomp-kit-*-windows.zip
+
+  linux:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build g++ libx11-dev libxext-dev libxcursor-dev libxi-dev \
+            libxrandr-dev libxss-dev libxfixes-dev libxtst-dev libwayland-dev libxkbcommon-dev \
+            wayland-protocols libegl-dev libgl-dev libasound2-dev libpulse-dev libdrm-dev libgbm-dev \
+            libudev-dev libdbus-1-dev
+      - name: Cache SDL3
+        id: sdl3
+        uses: actions/cache@v4
+        with:
+          path: ~/sdl3
+          key: sdl3-${{ env.SDL3_VERSION }}-ubuntu-24.04
+      - name: Build SDL3
+        if: steps.sdl3.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSLO https://github.com/libsdl-org/SDL/releases/download/release-$SDL3_VERSION/SDL3-$SDL3_VERSION.tar.gz
+          tar xzf SDL3-$SDL3_VERSION.tar.gz
+          cmake -S SDL3-$SDL3_VERSION -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX=$HOME/sdl3
+          cmake --build sdl-build
+          cmake --install sdl-build
+      - name: Build the kit (with SDL3 inside)
+        run: CMAKE_PREFIX_PATH=$HOME/sdl3 SDL3_DIR=$HOME/sdl3 python3 tools/release.py --platform linux --game ie2fr,ie1 --kit
+      - name: Check the kit (no game data, no game code)
+        run: python3 tools/check_package.py build/release/ie-recomp-kit-*-linux.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit-linux
+          path: build/release/ie-recomp-kit-*-linux.zip
+
+  macos:
+    # Apple silicon kit. Off until the repository variable MACOS_KIT is "true": a macOS runner
+    # counts ten times its minutes on a private repository (roadmap 2.7.c).
+    needs: check
+    if: needs.check.outputs.build == 'true' && vars.MACOS_KIT == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Ninja
+        run: brew install ninja
+      - name: Cache SDL3
+        id: sdl3
+        uses: actions/cache@v4
+        with:
+          path: ~/sdl3
+          key: sdl3-${{ env.SDL3_VERSION }}-macos-latest-arm64
+      - name: Build SDL3
+        if: steps.sdl3.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSLO https://github.com/libsdl-org/SDL/releases/download/release-$SDL3_VERSION/SDL3-$SDL3_VERSION.tar.gz
+          tar xzf SDL3-$SDL3_VERSION.tar.gz
+          cmake -S SDL3-$SDL3_VERSION -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+            -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX=$HOME/sdl3
+          cmake --build sdl-build
+          cmake --install sdl-build
+      - name: Build the kit (with SDL3 inside)
+        run: CMAKE_PREFIX_PATH=$HOME/sdl3 SDL3_DIR=$HOME/sdl3 python3 tools/release.py --platform macos --game ie2fr,ie1 --kit
+      - name: Check the kit (no game data, no game code)
+        run: python3 tools/check_package.py build/release/ie-recomp-kit-*-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit-macos
+          path: build/release/ie-recomp-kit-*-macos.zip
+
+  publish:
+    needs: [check, windows, linux, macos]
+    # The macOS kit is optional: skipped (MACOS_KIT off), the others are published without it.
+    if: >-
+      always() && needs.windows.result == 'success' && needs.linux.result == 'success' &&
+      (needs.macos.result == 'success' || needs.macos.result == 'skipped')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: kits
+          merge-multiple: true
+      - name: Checksums and release notes
+        run: |
+          cd kits && sha256sum ie-recomp-kit-* > sha256sums.txt && cat sha256sums.txt && cd ..
+          python3 tools/release_notes.py "$(cat VERSION)" > kits/notes.md && test -s kits/notes.md
+          cat kits/notes.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ie-recomp-kits
+          path: kits/
+      - name: Publish the release
+        if: needs.check.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.IE_RECOMP_PUBLISH_TOKEN }}
+          V: ${{ needs.check.outputs.version }}
+        run: |
+          # Two pushes close together: the other run may have just published this version.
+          if gh release view "game-v$V" --repo "$RELEASES" >/dev/null 2>&1; then echo "game-v$V is already public"; exit 0; fi
+          # --latest=false: "latest" stays the launcher, so its download link never changes.
+          gh release create "game-v$V" kits/ie-recomp-kit-* kits/sha256sums.txt \
+            --repo "$RELEASES" --title "Game v$V" --notes-file kits/notes.md --latest=false
+
+  # The version is already public: its text follows release-notes/ (a correction, a translation).
+  notes:
+    needs: check
+    if: needs.check.outputs.publish == 'false' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bring the release text up to date
+        env:
+          GH_TOKEN: ${{ secrets.IE_RECOMP_PUBLISH_TOKEN }}
+          V: ${{ needs.check.outputs.version }}
+        run: |
+          python3 tools/release_notes.py "$V" > notes.md && test -s notes.md
+          gh release view "game-v$V" --repo "$RELEASES" --json body -q .body > old.md
+          if [ "$(cat old.md)" = "$(cat notes.md)" ]; then echo "game-v$V: text unchanged"; exit 0; fi
+          gh release edit "game-v$V" --repo "$RELEASES" --notes-file notes.md

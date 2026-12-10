@@ -1,0 +1,2 @@
+// Windows icon of the game's executable (ie2.exe). The first icon is also SDL3's window icon.
+1 ICON "icon.ico"

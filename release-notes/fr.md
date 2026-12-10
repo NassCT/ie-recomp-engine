@@ -1,0 +1,129 @@
+# Notes de version du kit du jeu
+
+Traduction de en.md : mêmes versions, mêmes entrées.
+
+## 0.1.60
+
+### Ajouts
+- **Inazuma Eleven 1** : le kit fabrique aussi Inazuma Eleven 1 depuis votre cartouche française, avec ses propres sauvegardes, réglages, succès et présence Discord.
+- **Disposition des écrans** : un seul réglage « Disposition des écrans » dans Affichage : Superposés, Côte à côte, Un seul écran, Hybride, Large et Ultra-large, avec un petit second écran que vous pouvez déplacer et agrandir.
+- **3D en écran large (expérimental)** : en disposition Large et Ultra-large, la 3D peut remplir la largeur en plus au lieu d'afficher des bandes.
+- **Lissage des échantillons** : une nouvelle option du Son qui adoucit les instruments du jeu ; coupée par défaut pour garder le son de la DS.
+- **Mods de musique** : un mod peut remplacer un morceau joué par le jeu (cartes, matchs, menus) par son propre fichier son.
+
+### Changé
+- **Menu pause refait** : même style que le launcher, texte plus grand, et les réglages sans effet sont grisés.
+- **Chaque réglage à un seul endroit** : l'affichage, le son, l'avance rapide, le retour en arrière et les notifications des succès se règlent dans le menu pause ; la langue se choisit dans le launcher.
+
+### Corrigé
+- **Son** : plus de craquements, et le son ne se décale plus de l'image avec le temps ; le volume et la hauteur sont maintenant ceux de la DS.
+- **Menus sans fil** : Nintendo WFC ne reste plus sur un écran blanc, et la création d'un échange se laisse annuler.
+- **Contours du ballon et des personnages** : les contours tombent juste avec l'anticrénelage.
+- **Anticrénelage et FSR 1** : ils marchent maintenant quand l'API graphique est sur « Auto ».
+
+## 0.1.59
+
+### Ajouts
+- **Inazuma Eleven 2 Tempête de Glace** : le jeu lit maintenant la cartouche française de Tempête de Glace en plus de Tempête de Feu, avec ses propres sauvegardes, réglages et sauvegardes rapides.
+
+### Changé
+- **Invitez vos amis depuis Discord** : pendant que vous jouez, vos amis peuvent demander à rejoindre depuis votre profil et vous pouvez les inviter depuis une conversation. Le multijoueur lui-même viendra plus tard ; pour l'instant, cela ouvre leur launcher.
+- **Noms de fichiers d'après le nom anglais de chaque version** : les fichiers de Tempête de Feu s'appellent maintenant ie2firestorm, ceux de Tempête de Glace ie2blizzard. Les fichiers aux anciens noms sont toujours lus.
+
+### Corrigé
+- **Sauvegardes rapides et mods** : chaque ensemble de mods a maintenant ses propres emplacements de sauvegarde rapide. Activer ou désactiver des mods n'écrase plus et ne cache plus vos sauvegardes rapides, et elles reviennent quand les mêmes mods sont de nouveau activés.
+
+## 0.1.58
+
+### Modifié
+- **L'icône du jeu** : la fenêtre du jeu et son bouton dans la barre des tâches affichent maintenant l'icône de votre cartouche (celle que la DS montre dans son menu), lue dans la cartouche à chaque lancement.
+- **Journaux de session en anglais** : les journaux de chaque session de jeu (dossier logs) sont maintenant entièrement en anglais, et le fichier d'historique s'appelle history.txt.
+
+## 0.1.57
+
+### Modifié
+- **Les lettres du jeu par défaut** : le mod « TexteHD » garde maintenant les lettres du jeu, qui restent nettes à toutes les résolutions. Les polices Atkinson Hyperlegible et Rubik sont toujours là : choisissez-en une dans les options du mod (page Mods).
+
+## 0.1.56
+
+### Modifié
+- **3D plus fluide plus souvent** : avec « 3D plus fluide (60 i/s) », les images intermédiaires apparaissent maintenant aussi quand la caméra bouge et que des éléments du décor entrent dans le champ ou en sortent, dans les scènes comme en match. Avant, la 3D repassait à 30 images par seconde environ une fois sur huit.
+
+## 0.1.55
+
+### Modifié
+- **Packs de textures HD sans à-coups** : les images d’un pack de textures sont maintenant lues en arrière-plan, le jeu ne se fige plus un instant en entrant dans un nouveau lieu ; chaque image apparaît dès qu’elle est prête.
+
+## 0.1.54
+
+### Ajouté
+- **Textures lissées** : une nouvelle option (launcher : Réglages, Affichage ; menu pause : Affichage) filtre les images de la 3D au lieu de montrer leurs pixels, sans bord sombre autour des feuillages et des grillages. Coupée par défaut, comme sur DS ; seulement avec la résolution 3D au-dessus de ×1.
+
+## 0.1.53
+
+### Ajouté
+- **Packs de textures HD** : un mod peut maintenant remplacer les images des scènes 3D (le terrain, les joueurs, la ville) par des versions plus nettes, jusqu’à 16 fois plus grandes, visibles avec la résolution 3D au-dessus de ×1. Pour les moddeurs : voir « HD textures » dans le guide des mods.
+
+## 0.1.52
+
+### Modifié
+- **Moins gourmand pour le processeur** : les couches 2D des écrans s’assemblent plus vite, chaque image prend environ 30 % de temps en moins en résolution normale et en ×2, avec exactement la même image. Le jeu tourne mieux sur les PC modestes.
+
+## 0.1.51
+
+### Modifié
+- **La 3D en haute définition plus rapide** : les scènes 3D se dessinent environ un sixième plus vite quand la résolution 3D est augmentée, avec exactement la même image. Moins de ralentissements en ×3 et ×4.
+
+## 0.1.50
+
+### Modifié
+- **Les cinématiques sur Discord** : pendant une vidéo du jeu, ton profil Discord affiche « Regarde une cinématique ».
+
+## 0.1.49
+
+### Modifié
+- **La région sur Discord** : ton profil Discord affiche aussi la région où tu te trouves, avant le lieu (« Chapitre 1 · Tokyo · Cour du collège »), avec les noms du jeu : Tokyo, Nara, Hokkaïdo, Kyoto, Ehime, Osaka, Fukuoka, Okinawa, Mont Fuji.
+
+## 0.1.48
+
+### Corrigé
+- **Traînées bleues sur l’écran Formation** : le terrain de l’écran Formation (Menu, Formation, Match ou Défi) n’a plus de lignes bleues qui le traversent en diagonale.
+
+## 0.1.47
+
+### Modifié
+- **Le score du match sur Discord** : pendant un match, ton profil Discord affiche le score à côté de « En match » (« En match · 2 - 1 »), avec le nom des deux équipes quand le jeu connaît l’adversaire.
+
+## 0.1.46
+
+### Modifié
+- **Discord montre où tu es** : à côté de ton chapitre, ton profil Discord affiche le lieu où tu te trouves, avec le nom du jeu (« Chapitre 1 · Cour du collège »). Juste après un changement de lieu, tant que le jeu n’a pas affiché le nouveau nom, seul le chapitre est affiché.
+
+## 0.1.45
+
+### Modifié
+- **Discord montre ce que tu fais** : sous ton chapitre, ton profil Discord affiche maintenant « En mode histoire », « En match » ou « Écran titre ». Le niveau de ton équipe passe dans la bulle du logo.
+
+## 0.1.44
+
+### Ajouté
+- **Bouton « Rejoindre » sur Discord** : pendant que tu joues, tes amis voient un bouton « Rejoindre » sur ta présence Discord. Le multijoueur n’est pas encore là : pour l’instant, le bouton ouvre leur launcher et leur dit qu’il arrive bientôt.
+
+## 0.1.43
+
+### Modifié
+- **Discord affiche Inazuma Eleven Recomp** : ton profil Discord affiche « Joue à Inazuma Eleven Recomp » avec le logo du launcher et le badge du jeu, ton chapitre (ou « Histoire terminée ») et le niveau de ton équipe. Seulement avec l’application Discord ouverte sur ton PC ; tu peux le couper dans Paramètres, À propos, dans le launcher.
+
+## 0.1.42
+
+### Modifié
+- **Nouveau look pour le menu pause** : le menu du jeu ressemble maintenant au launcher : boutons penchés, mêmes couleurs bleu et orange, mêmes polices (Kanit pour les titres, Barlow pour le texte). Les cases à cocher des réglages deviennent des interrupteurs.
+
+## 0.1.41
+
+### Ajouté
+- **Le jeu, fabriqué sur ton PC** : le launcher transforme ta propre cartouche d’Inazuma Eleven 2 en jeu pour PC. Rien du jeu n’est téléchargé : seulement les outils qui le fabriquent.
+- **Texte HD bien net** : les lettres des dialogues, des menus et des noms de lieux peuvent être redessinées en haute résolution. Active le mod « TexteHD » dans la page Mods.
+- **3D plus fluide (au choix)** : la 3D peut tourner à 60 images par seconde au lieu de 30. Active-la dans Affichage, Réglages avancés (« Images intermédiaires ») ; elle est coupée par défaut.
+- **Noms des boutons de la manette** : la page Commandes affiche le nom de chaque bouton de ta manette (Xbox, PlayStation ou Nintendo).
+- **Réglages des mods dans ta langue** : les mods peuvent afficher leurs réglages en français, sinon en anglais.

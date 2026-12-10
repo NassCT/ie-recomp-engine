@@ -1,0 +1,132 @@
+# Game kit release notes
+
+What the launcher shows in "What's new" for each game kit, in the player's language. One section per
+version, newest first: `## X.Y.Z`, then `### Added`, `### Changed`, `### Fixed`. Each entry:
+`- **Short title**: one or two plain sentences on what changes for the player.` Same versions and
+entries in each language file (fr.md…). tools/release_notes.py puts them in the release.
+
+## 0.1.60
+
+### Added
+- **Inazuma Eleven 1**: the kit now also builds Inazuma Eleven 1 from your French cartridge, with its own saves, settings, achievements and Discord presence.
+- **Screen layouts**: one "Screen layout" setting in Display: Stacked, Side by side, Single screen, Hybrid, Wide and Ultrawide, with a small second screen you can move and resize.
+- **Widescreen 3D (experimental)**: in the Wide and Ultrawide layouts, the 3D can fill the extra width instead of showing bars.
+- **Sample smoothing**: a new Sound option that smooths the game's instruments; off by default to keep the DS sound.
+- **Music mods**: a mod can replace a track played by the game (maps, matches, menus) with its own sound file.
+
+### Changed
+- **Redesigned pause menu**: same look as the launcher, larger text, and settings that have no effect are greyed out.
+- **Each setting in one place**: display, sound, fast forward, rewind and achievement notifications are set in the pause menu; the language is chosen in the launcher.
+
+### Fixed
+- **Sound**: no more crackling, and the sound no longer drifts away from the picture over time; volume and pitch now match the DS.
+- **Wireless menus**: Nintendo WFC no longer stays on a white screen, and creating a trade can be cancelled.
+- **Ball and character outlines**: outlines now line up with anti-aliasing on.
+- **Anti-aliasing and FSR 1**: they now work when the graphics API is set to "Auto".
+
+## 0.1.59
+
+### Added
+- **Inazuma Eleven 2 Blizzard**: the game now plays the French Blizzard cartridge (Tempête de Glace) as well as Fire Storm, with its own saves, settings and quick saves.
+
+### Changed
+- **Invite your friends from Discord**: while you play, friends can « Ask to Join » from your profile and you can invite them from a chat. Multiplayer itself comes later; for now it opens their launcher.
+- **File names after each version's English name**: Fire Storm's files are now called ie2firestorm, Blizzard's ie2blizzard. Files under the old names are still read.
+
+### Fixed
+- **Quick saves and mods**: each set of mods now keeps its own quick-save slots. Turning mods on and off no longer overwrites or hides your quick saves, and they come back when the same mods are on again.
+
+## 0.1.58
+
+### Changed
+- **The game's own icon**: the game window and its taskbar button now show the icon of your cartridge (the one the DS shows in its menu), read from it at each launch.
+- **Session logs in English**: the logs of each game session (logs folder) are now fully in English, and the history file is called history.txt.
+
+## 0.1.57
+
+### Changed
+- **The game's own letters by default**: the "TexteHD" mod now keeps the game's letters, which already stay sharp at every resolution. The Atkinson Hyperlegible and Rubik fonts are still there: pick one in the mod's options (Mods page).
+
+## 0.1.56
+
+### Changed
+- **Smoother 3D more often**: with "Smoother 3D (60 fps)" on, the in-between frames now also appear when the camera moves and scenery comes into view or leaves it, in scenes and in matches. Before, the 3D fell back to 30 frames per second about one time in eight.
+
+## 0.1.55
+
+### Changed
+- **HD texture packs without stutter**: the pictures of a texture pack are now read in the background, so entering a new place no longer freezes the game for a moment; each picture appears as soon as it is ready.
+
+## 0.1.54
+
+### Added
+- **Smooth textures**: a new option (launcher: Settings, Display; pause menu: Video) filters the pictures on the 3D instead of showing their pixels, with no dark edges around leaves and fences. Off by default, as on a DS; only with the 3D resolution above ×1.
+
+## 0.1.53
+
+### Added
+- **HD texture packs**: a mod can now replace the pictures on the 3D scenes (the field, the players, the town) with sharper versions, up to 16 times larger, visible with the 3D resolution above ×1. Modders: see "HD textures" in the modding guide.
+
+## 0.1.52
+
+### Changed
+- **Lighter on the processor**: the 2D layers of the screens are put together faster, so each frame takes about 30 % less time at the normal resolution and at ×2, with exactly the same picture. The game runs better on modest PCs.
+
+## 0.1.51
+
+### Changed
+- **Faster 3D in high definition**: the 3D scenes are drawn about a sixth faster when the 3D resolution is raised, with exactly the same picture. Fewer slowdowns at ×3 and ×4.
+
+## 0.1.50
+
+### Changed
+- **Cutscenes on Discord**: while one of the game's videos plays, your Discord profile shows "Watching a cutscene".
+
+## 0.1.49
+
+### Changed
+- **The region on Discord**: your Discord profile also shows the region you are in, before the place ("Chapter 1 · Tokyo · Cour du collège"), with the game's names: Tokyo, Nara, Hokkaïdo, Kyoto, Ehime, Osaka, Fukuoka, Okinawa, Mont Fuji.
+
+## 0.1.48
+
+### Fixed
+- **Blue streaks on the Formation screen**: the pitch of the Formation screen (Menu, Formation, Match or Challenge) no longer has blue lines crossing it diagonally.
+
+## 0.1.47
+
+### Changed
+- **The match score on Discord**: during a match, your Discord profile shows the score next to "In a match" ("In a match · 2 - 1"), with both teams' names once the game knows the rival.
+
+## 0.1.46
+
+### Changed
+- **Discord shows where you are**: next to your chapter, your Discord profile shows the place you are in, as the game names it ("Chapter 1 · Cour du collège"). Right after you change places, until the game shows the new name, only the chapter is shown.
+
+## 0.1.45
+
+### Changed
+- **Discord shows what you are doing**: under your chapter, your Discord profile now shows "Story mode", "In a match" or "Title screen". Your team's level moves to the logo's tooltip.
+
+## 0.1.44
+
+### Added
+- **"Join" button on Discord**: while you play, your friends see a "Join" button on your Discord presence. Multiplayer is not there yet: for now, it opens their launcher and tells them it is coming soon.
+
+## 0.1.43
+
+### Changed
+- **Discord shows Inazuma Eleven Recomp**: your Discord profile shows "Playing Inazuma Eleven Recomp" with the launcher's logo and the game's badge, your chapter (or "Story finished") and your team's level. Only with the Discord app open on your PC; turn it off in the launcher's Settings, About.
+
+## 0.1.42
+
+### Changed
+- **A new look for the pause menu**: the in-game menu now matches the launcher: slanted buttons, the same blue and orange colours, and the same fonts (Kanit for titles, Barlow for text). Settings checkboxes are now switches.
+
+## 0.1.41
+
+### Added
+- **The game, built on your PC**: the launcher turns your own Inazuma Eleven 2 cartridge into a PC game. Nothing from the game is downloaded: only the tools that build it.
+- **Sharp HD text**: the letters of the dialogues, menus and place names can be redrawn in high resolution. Turn on the "TexteHD" mod in the Mods page.
+- **Smoother 3D (optional)**: the 3D can run at 60 frames per second instead of 30. Turn it on in Display, Advanced settings ("Interpolated frames"); it is off by default.
+- **Controller button names**: the Controls page shows the name of each button on your controller (Xbox, PlayStation or Nintendo).
+- **Mod settings in your language**: mods can show their settings in French, and fall back to English.

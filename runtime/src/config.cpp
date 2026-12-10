@@ -1,0 +1,624 @@
+// Player settings: an INI file next to the executable (NTR_CONFIG picks another one).
+//
+// "key = value" lines under [section] headers; lines starting with ; or # are comments.
+// Keys and sections are case-insensitive. The defaults are the text below, read before the
+// player's file, so keys missing from it (older versions, deleted by hand) keep their default.
+// The same text, with the comments in the game's interface language, is what gets written
+// on the first windowed run and what config_save() follows.
+#include <atomic>
+#include <cctype>
+#include <cstdio>
+#include <fstream>
+#include <map>
+#include <sstream>
+
+#include <ntr/common.h>
+#include <ntr/mod_settings.h>
+
+#include "known_dumps.h"  // NTR_UI_LANGUAGE and NTR_DISCORD_DEFAULT, this game's defaults
+
+namespace ntr {
+
+namespace {
+
+const char kDefaultConfig[] = R"(; Settings of the )" NTR_GAME_TITLE R"( port.
+; Created on the first run. Delete this file to go back to the defaults.
+; The NTR_SCALE, NTR_3D_SCALE and NTR_MUTE variables, when set, come first.
+
+[video]
+; Screen layout:
+;   hybrid: 16:9 window (sized from the monitor's height), both screens in a column on one
+;     side and the bottom one enlarged beside them;
+;   stacked: the two screens one above the other, as on the DS, black bars around;
+;   side-by-side: the two screens next to each other;
+;   single: one screen only (the bottom one, or the top one with swap_screens), any window;
+;   wide: one screen large in a 16:9 window and the other small over it (picture in picture);
+;   ultrawide: the same for 21:9 windows (the small screen fits beside the large one).
+; In wide and ultrawide, the mouse moves the small screen (right button, or left on the top
+; screen) and resizes it (wheel over it). Older files: wide_layout = true is read as hybrid,
+; false as stacked.
+layout = hybrid
+; In hybrid, the side of the two small screens: left, or right (the enlarged screen then on
+; the left).
+wide_side = left
+; In wide and ultrawide, where the small screen goes: top-left, top-center, top-right,
+; middle-left, middle-right, bottom-left, bottom-center, bottom-right, or custom (at pip_x,
+; pip_y: its top-left corner, in percent of the window's width and height).
+pip_spot = bottom-right
+pip_x = 70
+pip_y = 65
+; Height of the small screen, in percent of the window's height (10 to 60).
+pip_size = 30
+; Swap the two screens: the top one large (wide, ultrawide, single) or enlarged (hybrid), the
+; bottom one first (stacked, side-by-side). The "swap_screens" shortcut switches.
+swap_screens = false
+; Widescreen 3D in wide (16:9) and ultrawide (21:9): the 3D shows more on the left and the
+; right; the 2D (menus, texts) stays 4:3 in the middle. Experimental: things the game does
+; not draw beside its 4:3 view are missing from the sides.
+widescreen = false
+; Window size, in multiples of 256x384 (only with layout = stacked or side-by-side).
+window_scale = 2
+; Internal resolution of the 3D: 1 (the DS's) to 10. Above 4 it needs a processor with
+; several cores.
+resolution_3d = 2
+; In-between frames: the 3D at 60 frames/s instead of 30 (prototype; only with resolution_3d
+; above 1, one frame behind).
+interpolate_3d = false
+; Smoothed 3D textures (bilinear filter; the DS does not filter). Only with resolution_3d above 1.
+smooth_textures = false
+; Open in full screen (the "fullscreen" shortcut switches).
+fullscreen = false
+; Image scaling: nearest (sharp pixels), linear (smoothed), sharp (sharp pixels without uneven
+; sizes, for non-integer scales) or lcd (sharp with the DS screen's grid).
+filter = nearest
+; Anti-aliasing of the 3D, on the finished image: off, fxaa or smaa (smooth the jagged edges;
+; SMAA touches the rest of the image less; the HUD and the texts do not change). Not with
+; api = d3d11 or opengl.
+post_aa = off
+; 3D scaling by the graphics card up to the window size: off or fsr1 (AMD FSR 1: with the 3D at
+; 2x or 3x, close to a much higher resolution without the processor cost). Replaces the scaling
+; filter. Not with api = d3d11 or opengl.
+upscaler = off
+; Graphics API of the window: auto (Direct3D 12 or Vulkan through SDL_GPU, else Direct3D 11 on
+; Windows and OpenGL on Linux), d3d11 (Windows only), opengl, or, through SDL_GPU, vulkan and
+; d3d12 (Windows only).
+; If the chosen one does not open, the game uses the default. Read when the game opens.
+api = auto
+; Scale only by whole multiples, with black bars around (only with layout = stacked or side-by-side).
+integer_scale = false
+
+[audio]
+; Volume from 0 to 100 (0 = no sound).
+volume = 100
+; How each sound channel goes from one sample to the next: off (the DS: each sample is held,
+; the faithful sound), linear or cubic (smoother, softens the hiss of instruments played above
+; their recorded pitch; not what the DS does).
+interpolation = off
+
+[game]
+; Fast-forward speed: 2 to 10 (times the normal one). If the processor cannot keep up, it stays
+; at the most it can reach.
+fast_forward_speed = 4
+; Rewind: holding the "rewind" shortcut goes back in time. Keeps up to rewind_seconds seconds
+; (5 to 120) in memory; costs a little processor and up to about 256 MB of memory.
+rewind = true
+rewind_seconds = 30
+; The game's save: a file of the saves/ folder (the launcher picks it in Play).
+save = )" NTR_FILE_STEM R"(.sav
+
+; Mods of the mods/ folder that are on: folder and .zip names, separated by commas. When two
+; mods change the same file, the later one wins. The launcher's Mods tab keeps this list.
+[mods]
+enabled =
+
+; Language of the launcher and of the game's pause menu: en (English) or fr (French). The
+; launcher sets it. The game's own text does not change (translation mods do that).
+[ui]
+language = )" NTR_UI_LANGUAGE R"(
+; A notice in the corner of the screen when an achievement is unlocked (the list is in the
+; pause menu and in the launcher's Achievements tab).
+achievement_popups = true
+; Show on your Discord profile that you are playing, with the chapter and the team level of
+; the save (Rich Presence). Only with the Discord app open on this PC; nothing goes online.
+; The launcher turns it on and off in Settings -> About.
+discord_presence = )" NTR_DISCORD_DEFAULT R"(
+; Button icons of the pause menu: auto (from the controller connected, else the keyboard),
+; xbox, playstation, nintendo or keyboard. The same choice as the launcher's Settings ->
+; Controls, which writes it here.
+button_icons = auto
+
+; Keyboard: keys separated by commas; leave empty to turn off. With by_position = true, a key
+; is named after its place on a US (QWERTY) keyboard, whatever the layout: W A S D here are the
+; keys Z Q S D of a French (AZERTY) keyboard, and the pause menu and the launcher show them so.
+; Names: https://wiki.libsdl.org/SDL3/SDL_Scancode without "SDL_SCANCODE_" (A to Z, 0 to 9,
+; Return, Escape, Backspace, Tab, Space, Up, Left Shift, F1...). With by_position = false, the
+; names are the ones the layout prints (SDL key names), as in older files.
+; DS buttons: A B X Y L R START SELECT UP DOWN LEFT RIGHT.
+; Shortcuts: menu (pause, with the settings), fast_forward (hold) and fast_forward_toggle
+; (fast forward), turbo (hold) and turbo_toggle (automatic A), screenshot, debug_dump (state
+; in the session log, in logs), fullscreen, save_state and load_state (quick save in the chosen
+; slot) and state_slot_prev / state_slot_next (pick the slot, 1 to 6), rewind (hold: back in
+; time), pause (pauses and resumes, without a menu; twice quickly freezes the image without
+; darkening it), swap_screens (the two screens trade places). Screenshots go to the
+; screenshots folder, as PNG.
+[keyboard]
+by_position = true
+A = V
+B = C
+X = X
+Y = Z
+L = Q
+R = E
+START = Return
+SELECT = Left Shift, Right Shift, Backspace
+UP = W, Up
+DOWN = S, Down
+LEFT = A, Left
+RIGHT = D, Right
+menu = Escape
+fast_forward = Tab
+fast_forward_toggle = F2
+turbo = F
+turbo_toggle = F3
+screenshot = F12
+debug_dump = F8
+fullscreen = F11
+save_state = F5
+load_state = F9
+state_slot_prev = F6
+state_slot_next = F7
+rewind = R
+pause = P
+swap_screens = F4
+
+; Gamepad: the same buttons and shortcuts. Buttons by position: south, east, west, north
+; (DS A = east, as on a Nintendo controller); also back, start, guide, leftshoulder,
+; rightshoulder, leftstick, rightstick, dpup, dpdown, dpleft, dpright.
+; Axes: leftx, lefty, rightx, righty with + or - (lefty- = stick up), and lefttrigger,
+; righttrigger.
+[gamepad]
+A = east
+B = south
+X = north
+Y = west
+L = leftshoulder
+R = rightshoulder
+START = start
+SELECT = back
+UP = dpup, lefty-
+DOWN = dpdown, lefty+
+LEFT = dpleft, leftx-
+RIGHT = dpright, leftx+
+menu = guide
+fast_forward = righttrigger
+fast_forward_toggle =
+turbo = lefttrigger
+turbo_toggle =
+screenshot =
+debug_dump =
+fullscreen =
+save_state =
+load_state =
+state_slot_prev =
+state_slot_next =
+rewind =
+pause =
+swap_screens =
+
+; Mod options (Settings -> Mods), one per line: "<mod name> / <option> = <choice>".
+[mod_settings]
+)";
+
+// The same settings with French comments. Keys, values and order must match kDefaultConfig
+// (tools/tests/test_config_fr.py).
+const char kDefaultConfigFr[] = R"(; Réglages du port de )" NTR_GAME_TITLE R"(.
+; Créé au premier lancement. Supprimez ce fichier pour revenir aux réglages par défaut.
+; Les variables NTR_SCALE, NTR_3D_SCALE et NTR_MUTE, quand elles existent, passent avant.
+
+[video]
+; Disposition des écrans :
+;   hybrid : fenêtre 16:9 (taille d'après la hauteur de l'écran), les deux écrans en colonne
+;     d'un côté et celui du bas agrandi à côté ;
+;   stacked : les deux écrans l'un sur l'autre, comme sur la DS, bandes noires autour ;
+;   side-by-side : les deux écrans côte à côte ;
+;   single : un seul écran (celui du bas, ou celui du haut avec swap_screens), toute fenêtre ;
+;   wide : un écran en grand dans une fenêtre 16:9 et l'autre en petit par-dessus (incrustation) ;
+;   ultrawide : la même chose pour les fenêtres 21:9 (le petit écran tient à côté du grand).
+; En wide et ultrawide, la souris déplace le petit écran (bouton droit, ou gauche sur l'écran
+; du haut) et le redimensionne (molette dessus). Anciens fichiers : wide_layout = true est lu
+; comme hybrid, false comme stacked.
+layout = hybrid
+; En hybrid, le côté des deux petits écrans : left (gauche) ou right (droite, l'écran agrandi
+; à gauche).
+wide_side = left
+; En wide et ultrawide, place du petit écran : top-left, top-center, top-right, middle-left,
+; middle-right, bottom-left, bottom-center, bottom-right, ou custom (à pip_x, pip_y : son coin
+; en haut à gauche, en pourcentage de la largeur et de la hauteur de la fenêtre).
+pip_spot = bottom-right
+pip_x = 70
+pip_y = 65
+; Hauteur du petit écran, en pourcentage de la hauteur de la fenêtre (10 à 60).
+pip_size = 30
+; Inverser les deux écrans : celui du haut en grand (wide, ultrawide, single) ou agrandi
+; (hybrid), celui du bas en premier (stacked, side-by-side). Le raccourci "swap_screens" bascule.
+swap_screens = false
+; 3D en écran large en wide (16:9) et ultrawide (21:9) : la 3D en montre plus à gauche et à
+; droite ; la 2D (menus, textes) reste en 4:3 au milieu. Expérimental : ce que le jeu ne
+; dessine pas à côté de sa vue 4:3 manque sur les côtés.
+widescreen = false
+; Taille de la fenêtre, en multiples de 256x384 (seulement avec layout = stacked ou side-by-side).
+window_scale = 2
+; Résolution interne de la 3D : 1 (celle de la DS) à 10. Au-dessus de 4, il faut un processeur
+; à plusieurs cœurs.
+resolution_3d = 2
+; Images intermédiaires : la 3D à 60 images/s au lieu de 30 (prototype ; seulement avec
+; resolution_3d au-dessus de 1, avec une image de retard).
+interpolate_3d = false
+; Textures de la 3D lissées (filtre bilinéaire ; la DS ne filtre pas). Seulement avec
+; resolution_3d au-dessus de 1.
+smooth_textures = false
+; Ouvrir en plein écran (le raccourci "fullscreen" bascule).
+fullscreen = false
+; Agrandissement de l'image : nearest (pixels nets), linear (lissé), sharp (pixels nets sans
+; tailles inégales, pour les échelles non entières) ou lcd (sharp avec la grille de l'écran DS).
+filter = nearest
+; Anticrénelage de la 3D, sur l'image finie : off (désactivé), fxaa ou smaa (lissent les
+; escaliers ; le SMAA touche moins au reste de l'image ; le HUD et les textes ne changent pas).
+; Pas avec api = d3d11 ou opengl.
+post_aa = off
+; Agrandissement de la 3D par la carte graphique jusqu'à la taille de la fenêtre : off ou fsr1
+; (AMD FSR 1 : avec la 3D en 2x ou 3x, proche d'une résolution bien plus haute, sans le coût
+; pour le processeur). Remplace le filtre d'agrandissement. Pas avec api = d3d11 ou
+; opengl.
+upscaler = off
+; API graphique de la fenêtre : auto (Direct3D 12 ou Vulkan par SDL_GPU, sinon Direct3D 11
+; sous Windows et OpenGL sous Linux), d3d11 (Windows seulement), opengl, ou, par SDL_GPU,
+; vulkan et d3d12 (Windows seulement). Si celle choisie ne s'ouvre pas, le jeu prend celle par défaut.
+; Pris en compte à l'ouverture du jeu.
+api = auto
+; Agrandir seulement en multiples entiers, avec des bandes noires autour (seulement avec
+; layout = stacked ou side-by-side).
+integer_scale = false
+
+[audio]
+; Volume de 0 à 100 (0 = sans son).
+volume = 100
+; Passage d'un échantillon au suivant sur chaque canal : off (la DS : chaque échantillon est
+; tenu, le son fidèle), linear ou cubic (plus doux, adoucit le souffle des instruments joués
+; plus haut que leur enregistrement ; la DS ne le fait pas).
+interpolation = off
+
+[game]
+; Vitesse de l'avance rapide : 2 à 10 (fois la normale). Si le processeur ne suit pas, elle
+; reste au maximum qu'il peut atteindre.
+fast_forward_speed = 4
+; Retour en arrière : maintenir le raccourci "rewind" remonte le temps. Garde jusqu'à
+; rewind_seconds secondes (5 à 120) en mémoire ; coûte un peu de processeur et jusqu'à
+; 256 Mo de mémoire environ.
+rewind = true
+rewind_seconds = 30
+; La sauvegarde du jeu : un fichier du dossier saves/ (le launcher le choisit dans Jouer).
+save = )" NTR_FILE_STEM R"(.sav
+
+; Mods du dossier mods/ activés : les noms des dossiers et des .zip, séparés par des virgules.
+; Quand deux mods changent le même fichier, celui qui vient après l'emporte. L'onglet Mods du
+; launcher tient cette liste.
+[mods]
+enabled =
+
+; Langue du launcher et du menu pause du jeu : en (anglais) ou fr (français). Le launcher la
+; règle. Le texte du jeu ne change pas (pour cela, il y a les mods de traduction).
+[ui]
+language = )" NTR_UI_LANGUAGE R"(
+; Notification dans le coin de l'écran quand un succès est débloqué (la liste est dans le menu
+; pause et dans l'onglet Succès du launcher).
+achievement_popups = true
+; Afficher sur le profil Discord que vous jouez, avec le chapitre et le niveau de l'équipe de la
+; sauvegarde (Rich Presence). Seulement avec l'application Discord ouverte sur ce PC ; rien ne
+; part sur Internet. Le launcher l'active et la désactive dans Paramètres -> À propos.
+discord_presence = )" NTR_DISCORD_DEFAULT R"(
+; Icônes des boutons du menu pause : auto (d'après la manette branchée, sinon le clavier), xbox,
+; playstation, nintendo ou keyboard (clavier). Le même choix que dans Paramètres -> Commandes du
+; launcher, qui l'écrit ici.
+button_icons = auto
+
+; Clavier : touches séparées par des virgules ; laisser vide pour désactiver. Avec
+; by_position = true, une touche porte le nom de sa place sur un clavier américain (QWERTY),
+; quelle que soit la disposition : W A S D ici sont les touches Z Q S D d'un clavier français
+; (AZERTY), et le menu pause et le launcher les affichent ainsi. Noms :
+; https://wiki.libsdl.org/SDL3/SDL_Scancode sans le "SDL_SCANCODE_" (A à Z, 0 à 9, Return,
+; Escape, Backspace, Tab, Space, Up, Left Shift, F1...). Avec by_position = false, ce sont les
+; noms imprimés par la disposition (noms de touches de SDL), comme dans les anciens fichiers.
+; Boutons de la DS : A B X Y L R START SELECT UP DOWN LEFT RIGHT.
+; Raccourcis : menu (pause, avec les réglages), fast_forward (maintenir) et fast_forward_toggle
+; (avance rapide), turbo (maintenir) et turbo_toggle (A automatique), screenshot, debug_dump
+; (état dans le journal de la session, dans logs), fullscreen, save_state et load_state
+; (sauvegarde rapide dans l'emplacement choisi) et state_slot_prev / state_slot_next
+; (choisissent l'emplacement, de 1 à 6), rewind (maintenir : retour en arrière), pause (met en
+; pause et reprend, sans menu ; deux fois vite fige l'image sans l'assombrir), swap_screens
+; (les deux écrans échangent leur place). Les captures (screenshot) vont dans le dossier
+; screenshots, en PNG.
+[keyboard]
+by_position = true
+A = V
+B = C
+X = X
+Y = Z
+L = Q
+R = E
+START = Return
+SELECT = Left Shift, Right Shift, Backspace
+UP = W, Up
+DOWN = S, Down
+LEFT = A, Left
+RIGHT = D, Right
+menu = Escape
+fast_forward = Tab
+fast_forward_toggle = F2
+turbo = F
+turbo_toggle = F3
+screenshot = F12
+debug_dump = F8
+fullscreen = F11
+save_state = F5
+load_state = F9
+state_slot_prev = F6
+state_slot_next = F7
+rewind = R
+pause = P
+swap_screens = F4
+
+; Manette : les mêmes boutons et raccourcis. Boutons par leur position : south, east, west,
+; north (A de la DS = east, comme sur une manette Nintendo) ; aussi back, start, guide,
+; leftshoulder, rightshoulder, leftstick, rightstick, dpup, dpdown, dpleft, dpright.
+; Axes : leftx, lefty, rightx, righty avec + ou - (lefty- = stick vers le haut), et
+; lefttrigger, righttrigger.
+[gamepad]
+A = east
+B = south
+X = north
+Y = west
+L = leftshoulder
+R = rightshoulder
+START = start
+SELECT = back
+UP = dpup, lefty-
+DOWN = dpdown, lefty+
+LEFT = dpleft, leftx-
+RIGHT = dpright, leftx+
+menu = guide
+fast_forward = righttrigger
+fast_forward_toggle =
+turbo = lefttrigger
+turbo_toggle =
+screenshot =
+debug_dump =
+fullscreen =
+save_state =
+load_state =
+state_slot_prev =
+state_slot_next =
+rewind =
+pause =
+swap_screens =
+
+; Options des mods (Réglages → Mods), une par ligne : "<nom du mod> / <option> = <choix>".
+[mod_settings]
+)";
+
+// Written with the comments in the language of the game's interface.
+constexpr bool kFrenchComments = NTR_UI_LANGUAGE[0] == 'f' && NTR_UI_LANGUAGE[1] == 'r';
+constexpr const char* kDefaultText = kFrenchComments ? kDefaultConfigFr : kDefaultConfig;
+
+// A default text for the version being played: its title in the first line and its own save
+// file (ie2firestorm.sav, ie2blizzard.sav), so that the versions never share a save.
+std::string for_version(const char* text) {
+    std::string out = text;
+    const GameVersion& v = game_version();
+    auto replace = [&out](const std::string& from, const std::string& to) {
+        const size_t at = out.find(from);
+        if (at != std::string::npos) out.replace(at, from.size(), to);
+    };
+    replace(NTR_GAME_TITLE, v.title);
+    replace("save = " NTR_FILE_STEM ".sav", std::string("save = ") + v.stem + ".sav");
+    return out;
+}
+
+bool is_blank(char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; }
+
+std::string strip(const std::string& text) {
+    size_t first = 0, last = text.size();
+    while (first < last && is_blank(text[first])) ++first;
+    while (last > first && is_blank(text[last - 1])) --last;
+    return text.substr(first, last - first);
+}
+
+std::string to_lower(std::string text) {
+    for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return text;
+}
+
+bool is_comment(const std::string& line) { return line.empty() || line[0] == ';' || line[0] == '#'; }
+
+bool is_section(const std::string& line) { return !line.empty() && line.front() == '[' && line.back() == ']'; }
+
+std::string section_name(const std::string& line) { return to_lower(strip(line.substr(1, line.size() - 2))); }
+
+std::string entry_key(const std::string& section, const std::string& key) { return to_lower(section) + "." + to_lower(key); }
+
+// Reads INI lines into `out`. Entries from the player's file remember their line number;
+// the built-in defaults use 0.
+void read_ini(std::istream& in, bool from_file, Config& out) {
+    std::string raw, section;
+    for (int number = 1; std::getline(in, raw); ++number) {
+        const std::string line = strip(raw);
+        if (is_comment(line)) continue;
+        if (is_section(line)) {
+            section = section_name(line);
+            continue;
+        }
+        const size_t equals = line.find('=');
+        if (equals == std::string::npos) {
+            NTR_LOG("[config] %s:%d: expected \"key = value\"\n", out.path.c_str(), number);
+            continue;
+        }
+        Config::Entry& entry = out.entries[section + "." + to_lower(strip(line.substr(0, equals)))];
+        entry.value = strip(line.substr(equals + 1));
+        entry.line = from_file ? number : 0;
+    }
+}
+
+// The built-in defaults of the version being played (read once per version).
+const Config& defaults() {
+    static std::map<const GameVersion*, Config> built_in;
+    auto [it, added] = built_in.try_emplace(&game_version());
+    if (added) {
+        std::istringstream text(for_version(kDefaultConfig));
+        read_ini(text, false, it->second);
+    }
+    return it->second;
+}
+
+bool starts_with(const std::string& text, const char* prefix) { return text.rfind(prefix, 0) == 0; }
+
+bool write_whole(const std::string& path, const char* data, size_t size) {
+    FILE* file = open_file(fs_path(path), "wb");
+    if (!file) return false;
+    bool ok = std::fwrite(data, 1, size, file) == size;
+    return (std::fclose(file) == 0) && ok;
+}
+
+}  // namespace
+
+bool config_load(const std::string& path, Config& out) {
+    out = defaults();
+    out.path = path;
+    std::ifstream file(fs_path(path));
+    if (!file) return false;
+    read_ini(file, true, out);
+    // Files from before video.layout: wide_layout = true was the hybrid layout, false the
+    // stacked one.
+    const auto old = out.entries.find("video.wide_layout");
+    if (old != out.entries.end()) {
+        Config::Entry& layout = out.entries["video.layout"];
+        if (layout.line == 0) {
+            const std::string v = to_lower(old->second.value);
+            layout.value = v == "false" || v == "0" || v == "no" ? "stacked" : "hybrid";
+            layout.line = old->second.line;
+        }
+        out.entries.erase(old);
+    }
+    NTR_LOG("[config] settings from %s\n", path.c_str());
+    return true;
+}
+
+bool ini_parse(const std::string& text, const std::string& name, Config& out) {
+    out = Config();
+    out.path = name;
+    std::istringstream in(text);
+    read_ini(in, true, out);
+    return true;
+}
+
+bool ini_load(const std::string& path, Config& out) {
+    out = Config();
+    out.path = path;
+    std::ifstream file(fs_path(path));
+    if (!file) return false;
+    read_ini(file, true, out);
+    return true;
+}
+
+bool config_write_default(const std::string& path) {
+    FILE* file = open_file(fs_path(path), "wb");
+    if (!file) return false;
+    const std::string text = for_version(kDefaultText);
+    std::fwrite(text.data(), 1, text.size(), file);
+    std::fclose(file);
+    NTR_LOG("[config] wrote the default settings to %s\n", path.c_str());
+    return true;
+}
+
+const Config::Entry* Config::find(const std::string& section, const std::string& key) const {
+    auto it = entries.find(entry_key(section, key));
+    return it != entries.end() ? &it->second : nullptr;
+}
+
+std::string Config::get(const std::string& section, const std::string& key) const {
+    const Entry* entry = find(section, key);
+    return entry ? entry->value : std::string();
+}
+
+int Config::get_int(const std::string& section, const std::string& key, int min, int max) const {
+    const Entry* entry = find(section, key);
+    int value = 0;
+    const bool valid = entry && std::sscanf(entry->value.c_str(), "%d", &value) == 1 && value >= min && value <= max;
+    if (valid) return value;
+    if (!entry || entry->line == 0) return min;
+    warn(*entry, "\"" + entry->value + "\" is not a number from " + std::to_string(min) + " to " + std::to_string(max));
+    return defaults().get_int(section, key, min, max);
+}
+
+bool Config::get_bool(const std::string& section, const std::string& key) const {
+    const Entry* entry = find(section, key);
+    if (!entry) return false;
+    static const char* const kTrue[] = {"true", "1", "yes", "sim", "oui"};
+    static const char* const kFalse[] = {"false", "0", "no", "non"};
+    const std::string value = to_lower(entry->value);
+    for (const char* word : kTrue)
+        if (value == word) return true;
+    for (const char* word : kFalse)
+        if (value == word) return false;
+    warn(*entry, "\"" + entry->value + "\" is not true or false");
+    return false;
+}
+
+void Config::set(const std::string& section, const std::string& key, const std::string& value) {
+    Entry& entry = entries[entry_key(section, key)];
+    entry.value = value;
+    if (entry.line == 0) entry.line = -1;  // set by the launcher: no longer the default
+}
+
+std::string config_default(const std::string& section, const std::string& key) { return defaults().get(section, key); }
+
+void set_language(const Config& config) {
+    const Config::Entry* entry = config.find("ui", "language");
+    const std::string value = entry ? to_lower(entry->value) : std::string();
+    if (starts_with(value, "fr")) {
+        set_language(Language::French);
+    } else {
+        if (entry && !value.empty() && !starts_with(value, "en")) config.warn(*entry, "\"" + entry->value + "\" is not en or fr");
+        set_language(Language::English);
+    }
+}
+
+bool config_save(const std::string& path, const Config& config) {
+    // The default text with each setting replaced by the current value; comments stay.
+    std::istringstream defaults(for_version(kDefaultText));
+    std::string text, raw, section;
+    while (std::getline(defaults, raw)) {
+        const std::string line = strip(raw);
+        const size_t equals = line.find('=');
+        if (is_section(line)) {
+            section = section_name(line);
+        } else if (!is_comment(line) && equals != std::string::npos) {
+            const std::string key = strip(line.substr(0, equals));
+            const std::string value = config.get(section, key);
+            raw = key + " =" + (value.empty() ? std::string() : " " + value);
+        }
+        text += raw + "\n";
+    }
+    // Mod options have no defaults: appended under [mod_settings], the last section.
+    const std::string prefix = std::string(kModSettingsSection) + ".";
+    for (const auto& [key, entry] : config.entries) {
+        if (starts_with(key, prefix.c_str()) && !entry.value.empty())
+            text += key.substr(prefix.size()) + " = " + entry.value + "\n";
+    }
+    return write_whole(path, text.data(), text.size());
+}
+
+void Config::warn(const Entry& entry, const std::string& message) const {
+    NTR_LOG("[config] %s:%d: %s\n", entry.line ? path.c_str() : "defaults", entry.line, message.c_str());
+}
+
+}  // namespace ntr

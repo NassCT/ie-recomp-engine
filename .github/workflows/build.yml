@@ -1,0 +1,90 @@
+# Build: the kit (ntr-recomp and the SDK that the launcher, IE Recomp, downloads) with every game
+# of the engine, IE2 and IE1 (games/<game>/ in the kit), on each push to main (public) and dev
+# (the integration branch the owner tests), and on pull requests. The games themselves are not
+# built here: they need the player's dump (no game data on GitHub).
+#   windows: the kit, cross-compiled with llvm-mingw (python tools/release.py --game ie2fr,ie1)
+#   linux:   the native kit, with SDL3 inside (SDL3 built from source, cached)
+# Both run on Linux runners: Windows runners cost twice the minutes of a private repository.
+name: Build
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  SDL3_VERSION: 3.4.18
+
+jobs:
+  windows:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Cache the downloaded tools (llvm-mingw, dsd)
+        uses: actions/cache@v4
+        with:
+          path: build/tools
+          key: tools-${{ hashFiles('tools/release.py') }}
+      - name: Build the Windows kit
+        run: python3 tools/release.py --platform windows --game ie2fr,ie1 --kit
+      - name: Check the kit (no game data, no game code)
+        run: python3 tools/check_package.py build/release/ie-recomp-kit-*-windows.zip
+      - name: The kit holds IE2 and IE1
+        run: |
+          unzip -p build/release/ie-recomp-kit-*-windows.zip ie-recomp-kit/game.txt | tee /dev/stderr | grep -q '^games=ie2fr,ie1$'
+          unzip -l build/release/ie-recomp-kit-*-windows.zip | grep -q ' ie-recomp-kit/games/ie1/manifest.tsv$'
+      # The kit of every push (dev: the owner's dev-kit), to try with the launcher's IE_RECOMP_DEV_KIT.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dev-kit-windows
+          path: build/release/ie-recomp-kit-*-windows.zip
+          retention-days: 14
+
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install the build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build g++ libx11-dev libxext-dev libxcursor-dev libxi-dev \
+            libxrandr-dev libxss-dev libxfixes-dev libxtst-dev libwayland-dev libxkbcommon-dev \
+            wayland-protocols libegl-dev libgl-dev libasound2-dev libpulse-dev libdrm-dev libgbm-dev \
+            libudev-dev libdbus-1-dev
+      - name: Cache SDL3
+        id: sdl3
+        uses: actions/cache@v4
+        with:
+          path: ~/sdl3
+          key: sdl3-${{ env.SDL3_VERSION }}-ubuntu-24.04
+      - name: Build SDL3
+        if: steps.sdl3.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSLO https://github.com/libsdl-org/SDL/releases/download/release-$SDL3_VERSION/SDL3-$SDL3_VERSION.tar.gz
+          tar xzf SDL3-$SDL3_VERSION.tar.gz
+          cmake -S SDL3-$SDL3_VERSION -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX=$HOME/sdl3
+          cmake --build sdl-build
+          cmake --install sdl-build
+      - name: Cache the downloaded tools (dsd)
+        uses: actions/cache@v4
+        with:
+          path: build/tools
+          key: linux-tools-${{ hashFiles('tools/release.py') }}
+      - name: Build the Linux kit (with SDL3 inside)
+        run: CMAKE_PREFIX_PATH=$HOME/sdl3 SDL3_DIR=$HOME/sdl3 python3 tools/release.py --platform linux --game ie2fr,ie1 --kit
+      - name: Check the kit (no game data, no game code)
+        run: python3 tools/check_package.py build/release/ie-recomp-kit-*-linux.zip
+      - name: The kit holds SDL3
+        run: unzip -l build/release/ie-recomp-kit-*-linux.zip | grep -q ' ie-recomp-kit/sdl3/include/SDL3/SDL.h$'
