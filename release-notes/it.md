@@ -6,6 +6,7 @@ madrelingua; le correzioni sono benvenute.
 ## 0.1.60
 
 ### Novità
+- **Inazuma Eleven 2 in inglese**: ora sono supportate le cartucce europee, Firestorm e Blizzard, con salvataggi, impostazioni, obiettivi e presenza su Discord propri, e il menu di pausa in inglese.
 - **Inazuma Eleven 1**: il kit ora compila anche Inazuma Eleven 1 dalla tua cartuccia francese, inglese o italiana, con salvataggi, impostazioni, obiettivi e presenza su Discord propri.
 - **Menu in italiano e giapponese**: il menu di pausa ora esiste anche in italiano e in giapponese. Parte nella lingua della tua cartuccia e si cambia in Generale. Queste traduzioni sono nuove: le correzioni dei madrelingua sono benvenute.
 - **Disposizione degli schermi**: una sola impostazione «Disposizione degli schermi» in Schermo: Sovrapposti, Affiancati, Schermo singolo, Ibrida, Largo e Ultralargo, con un piccolo secondo schermo che puoi spostare e ridimensionare.

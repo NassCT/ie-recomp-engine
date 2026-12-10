@@ -1,0 +1,95 @@
+// Inazuma Eleven 2: Firestorm and Blizzard, European cartridges (BEEP, BEBP): engine data
+// addresses (see game.h). The same program as the French one (game_ie2fr.h): its code below
+// 0x020A0604 is at the same addresses; the static data after it moves by a few bytes (the
+// English strings), the bss and every overlay load 0x620 lower. Each address was found again in
+// the same literal pools as ie2fr's (same offset in the same module), or is in the bss.
+#pragma once
+
+// DS Protect lives in overlay 97 (config/ie2en/dsprot.tsv): mods may not replace it (mods.cpp).
+#define NTR_PROTECTED_OVERLAY 97u
+
+// Cooperative tasks (runtime/src/task.cpp), from the literal pool of Task_Exit (0x020A01F0):
+// current task index, then the saved sp of each task.
+#define NTR_TASK_CURRENT 0x020FC144u
+#define NTR_TASK_SP 0x020FC148u
+
+// Mobiclip decoder blob (config/ie2en/code_blobs.tsv, ov095), run in the interpreter (hle.cpp).
+#define NTR_MOBICLIP_BLOB 0x0217DEB4u
+
+// NitroSDK heap table OSi_HeapInfo[arena], from the literal pool of OS_AllocFromHeap
+// (0x02007284): the state dump reports the free memory of the main arena's heaps (diag.cpp).
+#define NTR_OS_HEAP_INFO 0x020BAC98u
+
+// HD text (text_hd.cpp): the font functions and objects of the engine. The font class has
+// its vtable at 0x020AE490 (made by func_020338bc), FONT12T's subclass at 0x020AE4B8
+// (func_02034fac); both draw like IE3's, see config/ie2en/names.tsv.
+#define NTR_FONT_GLYPH_INDEX 0x02025E70u   // Font_GlyphIndex(font+4, code)
+#define NTR_FONT_GLYPH_WIDTHS 0x02025EB8u  // Font_GlyphWidths(font+4, glyph)
+// From the literal pools of the functions after NNS_G2dCharCanvasDrawChar (0x02026E78,
+// 0x02026EF8, 0x02026EFC), at the same place as in IE3.
+#define NTR_CANVAS_VTABLE_BG 0x020A8348u
+#define NTR_CANVAS_VTABLE_OBJ 0x020A8354u
+#define NTR_OBJ_SHAPES 0x020A8360u
+// func_020405cc loads FONT8, RUBI8, FONT12 and FONT12T and keeps them at 0x020C3F4C + offset.
+#define NTR_FONT_TABLE 0x020C3F4Cu
+#define NTR_FONT_OFFSETS {0x4C, 0x74, 0x80, 0x84}
+// IE2's draw functions add the letter's left offset (CWDH) to x only when the byte at +0x21 of
+// the font object is 0 (func_020338bc sets it to 0).
+#define NTR_FONT_NO_LEFT 0x21
+// The menus of overlay 16 draw with NNS_G2dCharCanvasDrawChar from their own array of fonts
+// (*0x021597E0, 8 bytes each): known by their cell, as all of IE2's fonts share the glyph order.
+// Not met yet on the screens the tests reach. The red technique names with a white outline
+// (Joueurs, Techniques) go through no font function: pictures, for texture packs (3.6).
+#define NTR_FONT_BY_CELL 1
+
+// Overlays named in the session log when they load (dispatch.cpp): {overlay, name}.
+#define NTR_SCREEN_NAMES {24, "Extras"}  // Galerie (scene 36); 28 is the Contact Mode keyboard
+
+// Discord presence (discord.cpp): what the player is doing, from the overlay last loaded at the
+// start of the main overlay area (0x020FC820): 0 the story (walking, dialogues, scenes), 1 a
+// match, 3 the title screen and its menus, 4 the start. Measured on the French cartridge on 2026-12-06
+// (route of test_ie2_match1.py); the European one loads the same overlays.
+// The game never unloads them (only FS_LoadOverlay is followed), so the other areas, where an
+// overlay stays after its screen is gone (48, the city map), say nothing reliable.
+#define NTR_PRESENCE_AREA 0x020FC820u
+// {overlay, what it means}: discord.cpp's Activity (story, match, title screen).
+#define NTR_PRESENCE_SCREENS {0, Activity::Story}, {1, Activity::Match}, {3, Activity::Title}, {4, Activity::Title}
+// A video (Mobiclip) plays while overlay 95 is the one at this address; 94 takes its place
+// after it (the intro, the hospital, the Alius Academy, the director's shelter: same route).
+#define NTR_PRESENCE_MOVIE_AREA 0x02178120u
+#define NTR_PRESENCE_MOVIE_OVERLAY 95
+
+// The place on the Discord presence: the game writes the name of the place it shows (top
+// screen) at NTR_PLACE_NAME (40 bytes, the game's letters) with its
+// label "<map>_mn" at NTR_PLACE_LABEL, when its banner appears; the current map is at
+// NTR_PLACE_MAP ("mr02b03"). The name is the current place only while the label is the map's:
+// after a change of map, until the banner, it still names the place before. Measured on the
+// French cartridge on 2026-12-06; in the bss, 0x620 lower here.
+#define NTR_PLACE_MAP 0x020D3E98u
+#define NTR_PLACE_LABEL 0x020D39A8u
+#define NTR_PLACE_NAME 0x020D39E8u
+// The region of the map, from its group ("mr09" of "mr09b01"), with the game's English names
+// (logic/en/BinderData_AREA.dat); the groups from the maps' names in SCRIPTINFOMAP.TXT (mr18,
+// the caravan's trips, and mr00 have none).
+#define NTR_PLACE_REGIONS {"mr01", "Tokyo"}, {"mr02", "Tokyo"}, {"mr03", "Tokyo"}, {"mr07", "Tokyo"}, \
+    {"mr08", "Tokyo"}, {"mr99", "Tokyo"}, {"mr09", "Nara"}, {"mr10", "Hokkaido"}, {"mr11", "Kyoto"}, \
+    {"mr12", "Ehime"}, {"mr13", "Osaka"}, {"mr17", "Osaka"}, {"mr14", "Fukuoka"}, {"mr15", "Okinawa"}, \
+    {"mr16", "Mt. Fuji"}
+// The match: goals of the game's team (blue box), then the rival's (red box), one byte each;
+// the two teams, 64 bytes apiece, the name first (32 bytes, "???" for a rival not met yet).
+// Found on the French cartridge by writing into the memory in match 1 and watching the top
+// screen's score; 0x620 lower here (bss).
+// That is the display copy (match object 0x020E8100 + 0x11958): the game refills it from
+// the real goal counts, one byte per team at NTR_MATCH_GOALS_REAL, after every goal
+// (func 0x0206C1EC), and the result of the match is decided from the real ones.
+#define NTR_MATCH_GOALS 0x020F9A58u
+#define NTR_MATCH_GOALS_REAL 0x020C9DE8u
+#define NTR_MATCH_TEAMS 0x020E827Cu
+#define NTR_MATCH_TEAM_SIZE 0x40u
+#define NTR_MATCH_TEAM_NAME 32
+// The game's letters A1-DF (config/ie2en/charset.tsv, the same fonts as ie2fr's), in UTF-8; the others are ASCII.
+#define NTR_CHARSET_HIGH \
+    "Ù", "Ú", "Û", "Ü", "¿", "Í", "Ï", "Ð", "Ñ", "Ò", "Ó", "Ô", "Õ", "Ö", "Ø", "?", \
+    "à", "á", "â", "ã", "ä", "œ", "æ", "ç", "è", "é", "ê", "ë", "ì", "í", "î", "ï", \
+    "ð", "ñ", "ò", "ó", "ô", "õ", "ö", "„", "ù", "ú", "û", "ü", "ý", "€", "ÿ", "À", \
+    "Á", "Â", "Ã", "Ä", "Œ", "Æ", "Ç", "È", "É", "Ê", "Ë", "Ì", "Î", "Ý", "¡"

@@ -47,6 +47,9 @@ ROOT = Path(__file__).resolve().parent.parent
 #   old_stem    the stem older releases gave these files (ie2, ie2glace); empty: none. The game
 #               reads a file under it when the new name is missing, the launcher renames them
 #   title, subtitle, discord_game_image   as above, for this version
+#   ui_language the pause menu's language until the player picks one, for this version: the
+#               cartridge's language when the interface has it (the catalog's ui_language
+#               otherwise); the game picks it from the package it plays
 #   supported   the dump is played (default: it is the canonical one)
 # Every dump also says where its cartridge was sold and what it speaks, for the launcher's list
 # of games (not written into the header; check_dumps() checks them):
@@ -57,9 +60,9 @@ ROOT = Path(__file__).resolve().parent.parent
 #               "fr"), the one the game shows by default first
 REGIONS = ("EUR", "FRA", "DEU", "ESP", "ITA", "JPN", "USA", "KOR")
 # The keys of a dump that name its version (optional; the catalog's identity otherwise).
-VERSION_KEYS = ("game_code", "stem", "title", "subtitle", "discord_game_image")
+VERSION_KEYS = ("game_code", "stem", "title", "subtitle", "discord_game_image", "ui_language")
 # The fields of a version in NTR_GAME_VERSIONS, in the order of ntr::GameVersion.
-VERSION_FIELDS = VERSION_KEYS + ("old_stem",)
+VERSION_FIELDS = ("game_code", "stem", "title", "subtitle", "discord_game_image", "old_stem", "ui_language")
 IDENTITY_KEYS = ("short_name", "number", "subtitle", "pak_mb", "ui_language", "update_repo", "discord",
                  "discord_app_id", "discord_logo", "discord_game_image", "discord_invite", "discord_download")
 DEFAULT_IDENTITY = {"short_name": "", "number": "", "subtitle": "", "pak_mb": 0,
@@ -100,7 +103,8 @@ def versions_of(catalog: dict, title: str, identity: dict) -> list[dict]:
     canonical = next((d for d in catalog["dumps"] if d["variant"] == catalog.get("canonical")), {})
     own = {"game_code": catalog["game_code"], "stem": canonical.get("stem") or identity["short_name"],
            "title": title, "subtitle": identity["subtitle"],
-           "discord_game_image": identity["discord_game_image"], "old_stem": canonical.get("old_stem", "")}
+           "discord_game_image": identity["discord_game_image"], "old_stem": canonical.get("old_stem", ""),
+           "ui_language": canonical.get("ui_language") or identity["ui_language"]}
     found = {catalog["game_code"]: own}
     for d in catalog["dumps"]:
         code = d.get("game_code", catalog["game_code"])
@@ -165,7 +169,7 @@ def render_known_dumps(catalog: dict, title: str, identity: dict | None = None) 
         "",
         "// The versions of the game (one per game code, the canonical one first): the same code,",
         "// their own data and player files. Game code, file stem, title, subtitle, Discord badge,",
-        "// the stem of older releases (empty: none).",
+        "// the stem of older releases (empty: none), the pause menu's default language.",
         "#define NTR_GAME_VERSIONS \\",
         *versions,
         "",

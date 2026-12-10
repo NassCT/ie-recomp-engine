@@ -5,6 +5,7 @@ Traduction de en.md : mêmes versions, mêmes entrées.
 ## 0.1.60
 
 ### Ajouts
+- **Inazuma Eleven 2 en anglais** : les cartouches européennes, Firestorm et Blizzard, sont prises en charge, avec leurs propres sauvegardes, réglages, succès et présence Discord, et le menu pause en anglais.
 - **Inazuma Eleven 1** : le kit fabrique aussi Inazuma Eleven 1 depuis votre cartouche française, anglaise ou italienne, avec ses propres sauvegardes, réglages, succès et présence Discord.
 - **Menus en italien et en japonais** : le menu pause existe aussi en italien et en japonais. Il démarre dans la langue de votre cartouche et se change dans Général. Ces traductions sont nouvelles : les corrections de locuteurs natifs sont les bienvenues.
 - **Disposition des écrans** : un seul réglage « Disposition des écrans » dans Affichage : Superposés, Côte à côte, Un seul écran, Hybride, Large et Ultra-large, avec un petit second écran que vous pouvez déplacer et agrandir.
@@ -63,6 +64,7 @@ Traduction de en.md : mêmes versions, mêmes entrées.
 ## 0.1.54
 
 ### Ajouté
+- **Inazuma Eleven 2 en anglais** : les cartouches européennes, Firestorm et Blizzard, sont maintenant prises en charge, avec leurs propres sauvegardes, réglages, succès et présence Discord, et le menu pause en anglais.
 - **Textures lissées** : une nouvelle option (launcher : Réglages, Affichage ; menu pause : Affichage) filtre les images de la 3D au lieu de montrer leurs pixels, sans bord sombre autour des feuillages et des grillages. Coupée par défaut, comme sur DS ; seulement avec la résolution 3D au-dessus de ×1.
 
 ## 0.1.53

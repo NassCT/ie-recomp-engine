@@ -20,6 +20,7 @@
       "variant": "retail",
       "region": "FRA",
       "languages": ["fr"],
+      "ui_language": "fr",
       "game_code": "YEEF",
       "stem": "ie1",
       "title": "Inazuma Eleven",

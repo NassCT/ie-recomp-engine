@@ -10,7 +10,7 @@ recompilation**: the game's ARM code is translated to C++ and compiled for the P
 > fan project with no affiliation to LEVEL-5 or Nintendo.
 
 The engine is written to take more than one game (`config/<game>`, `runtime/src/known_dumps_<game>.h`,
-`runtime/src/game_<game>.h`); it has Inazuma Eleven 2 (`ie2fr`), whose two versions share one executable: the content (Nelly or Silvia, version-only players, videos, ending pictures) comes from the player's cartridge. Inazuma Eleven 1 is in progress, one config per European cartridge: `ie1` (French, `YEEF`), `ie1en` (English, `YEEP`) and `ie1it` (Italian, `YEEI`); they are built from the same tree (`--game ie1en`) and the kit holds every game ([`DEVELOPMENT.md`](docs/development/DEVELOPMENT.md)).
+`runtime/src/game_<game>.h`); it has Inazuma Eleven 2, French cartridges (`ie2fr`) and English ones (`ie2en`: Firestorm and Blizzard), whose two versions share one executable each: the content (Nelly or Silvia, version-only players, videos, ending pictures) comes from the player's cartridge. Inazuma Eleven 1 is in progress, one config per European cartridge: `ie1` (French, `YEEF`), `ie1en` (English, `YEEP`) and `ie1it` (Italian, `YEEI`); they are built from the same tree (`--game ie1en`) and the kit holds every game ([`DEVELOPMENT.md`](docs/development/DEVELOPMENT.md)).
 
 ## How to play
 
@@ -23,11 +23,15 @@ compiles the game on their PC.
 |---|---|---|
 | Inazuma Eleven 2 - Tempête de Feu (France) | `BEEF` | `233487cc3526194a40cc0f83e6b69b771c48eb31` |
 | Inazuma Eleven 2 - Tempête de Glace (France) | `BEBF` | `8d14f2c396c52502f3c1b2386fb9b94648f1bd22` |
+| Inazuma Eleven 2: Firestorm (Europe, English) | `BEEP` | `e4fc850fb5e574d5cce7b33ea333a4851eaea061` |
+| Inazuma Eleven 2: Blizzard (Europe, English) | `BEBP` | `18f2efd017f9e17779dbbb2c6834fd5e46b7459c` |
 | Inazuma Eleven (France), in progress | `YEEF` | `7fd6dfbd3821b17e0f8dbbf0bcea151c659d2b52` |
 | Inazuma Eleven (Europe, English), in progress | `YEEP` | `d55169c0b93d26b4037379d3b81a61b5404945e5` |
 | Inazuma Eleven (Italy), in progress | `YEEI` | `c9208e3548a690bf74a481c4eaad61277fe862e5` |
 
-Only these unmodified dumps are accepted (`config/<game>/dumps.json`). Each European Inazuma Eleven 1 cartridge has a
+Only these unmodified dumps are accepted (`config/<game>/dumps.json`; each entry also gives the cartridge's `region`
+and `languages`). The European cartridges of IE2 hold English only; their game is `ie2en` (executable `ie2en`, files
+`ie2firestorm-en.*` and `ie2blizzard-en.*`, pause menu in English by default). Each European Inazuma Eleven 1 cartridge has a
 single language (its own). The Japanese cartridge (`YEEJ`) is not supported yet: it is another build of the game
 ([`OVERLAYS-IE1.md`](docs/OVERLAYS-IE1.md), "The Japanese cartridge").
 

@@ -440,12 +440,16 @@ cursor_acceleration = true
 [mod_settings]
 )";
 
-// Written with the comments in the language of the game's interface.
-constexpr bool kFrenchComments = NTR_UI_LANGUAGE[0] == 'f' && NTR_UI_LANGUAGE[1] == 'r';
-constexpr const char* kDefaultText = kFrenchComments ? kDefaultConfigFr : kDefaultConfig;
+// Written with the comments in the language of the version's interface (its cartridge's
+// language, ui_language of dumps.json): French or English.
+bool french_comments() {
+    const char* language = game_version().ui_language;
+    return language[0] == 'f' && language[1] == 'r';
+}
 
-// A default text for the version being played: its title in the first line and its own save
-// file (ie2firestorm.sav, ie2blizzard.sav), so that the versions never share a save.
+// A default text for the version being played: its title in the first line, its own save
+// file (ie2firestorm.sav, ie2blizzard.sav), so that the versions never share a save, and its
+// interface language (English for the European cartridges).
 std::string for_version(const char* text) {
     std::string out = text;
     const GameVersion& v = game_version();
@@ -455,8 +459,11 @@ std::string for_version(const char* text) {
     };
     replace(NTR_GAME_TITLE, v.title);
     replace("save = " NTR_FILE_STEM ".sav", std::string("save = ") + v.stem + ".sav");
+    replace("language = " NTR_UI_LANGUAGE, std::string("language = ") + v.ui_language);
     return out;
 }
+
+const char* default_text() { return french_comments() ? kDefaultConfigFr : kDefaultConfig; }
 
 bool is_blank(char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; }
 
@@ -566,7 +573,7 @@ bool ini_load(const std::string& path, Config& out) {
 bool config_write_default(const std::string& path) {
     FILE* file = open_file(fs_path(path), "wb");
     if (!file) return false;
-    const std::string text = for_version(kDefaultText);
+    const std::string text = for_version(default_text());
     std::fwrite(text.data(), 1, text.size(), file);
     std::fclose(file);
     NTR_LOG("[config] wrote the default settings to %s\n", path.c_str());
@@ -634,7 +641,7 @@ void set_language(const Config& config) {
 
 bool config_save(const std::string& path, const Config& config) {
     // The default text with each setting replaced by the current value; comments stay.
-    std::istringstream defaults(for_version(kDefaultText));
+    std::istringstream defaults(for_version(default_text()));
     std::string text, raw, section;
     while (std::getline(defaults, raw)) {
         const std::string line = strip(raw);

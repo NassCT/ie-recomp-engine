@@ -1,7 +1,9 @@
 # IE2's save file
 
 What is known of the save of *Inazuma Eleven 2* (French cartridges, `BEEF` Tempête de Feu; `BEBF` Tempête de Glace
-is expected to be the same but no save of it was studied), for a save editor. Found by comparing saves of one
+is expected to be the same but no save of it was studied; the European cartridges, `BEEP` Firestorm and `BEBP`
+Blizzard in English, have the same layout: a save made on `BEEP` by the new game route of the tests has the same
+header, summary and fields, with English text), for a save editor. Found by comparing saves of one
 playthrough made by the project's bot at successive points of the story (84 saves from chapter 2 to chapter 8, some
 one match or one chest apart: matches won and lost, players joining, items found), with the game's tables
 ([`IE2-DATA.md`](IE2-DATA.md)) to recognise players, items and techniques. No save is in this repository.
@@ -56,7 +58,7 @@ An editor writes the data, then the CRC at 0x44, then the one at 0x40 (and the o
 |---|---|---|
 | 0x00 | 4 | CRC32 of 0x04-0x3F (confirmed) |
 | 0x04 | 16 | "INAZUMA2_12_EU" (IE1 has "INAZUMA_11..." with the same layout, per the engine) |
-| 0x14 | 4 | Game code, "BEEF" |
+| 0x14 | 4 | Game code: "BEEF", "BEBF" (French), "BEEP", "BEBP" (European); the magic at 0x04 is the same |
 | 0x18 | 4 | 04 0A 15 19 in every save (a version or a date?); copied at 0x48 |
 | 0x1C | 4 | 0x40: where the game's block starts (guessed) |
 | 0x20 | 4 | Constant (0x133E8D02) ? |

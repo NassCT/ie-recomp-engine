@@ -15,7 +15,7 @@ at 0x40 (CRC32 of 0x44-0xBF at 0x40, what the load screen shows), then the game'
   item.ID=N          how many of item ID (item.dat) the inventory holds, 0 to 99
   player.UID.xp=N    a player's experience (UID: unitno.dat); his level follows
   player.UID.level=N a player's level, 1 to 99; his experience becomes the level's first point
-The last two need --game (the player's own ie2fr.pak or .nds): a player's level is read from his
+The last two need --game (the player's own package, ie2fr.pak or ie2en.pak, or .nds): a player's level is read from his
 experience with his curve (unitbase.dat 0x40) in lvup_exp.dat. The summary's team level (0x55)
 is computed again like the game does. --game also adds names to `info`.
 
@@ -33,7 +33,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 SIZE = 0x10000
 MAGICS = (b"INAZUMA2_",)
-GAME_CODES = (b"BEEF", b"BEBF")  # Tempete de Feu, Tempete de Glace (only BEEF saves were studied)
+# Tempete de Feu, Tempete de Glace (French), Firestorm, Blizzard (European, English): the same layout,
+# the same magic INAZUMA2_12_EU (checked on BEEF and BEEP saves); only the game code at 0x14 differs.
+GAME_CODES = (b"BEEF", b"BEBF", b"BEEP", b"BEBP")
 
 HEADER_CRC, HEADER = 0x00, (0x04, 0x40)
 SUMMARY, SUMMARY_CRC, SUMMARY_RANGE = 0x40, 0x40, (0x44, 0xC0)

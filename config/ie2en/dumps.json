@@ -1,0 +1,50 @@
+{
+  "title": "Inazuma Eleven 2: Firestorm",
+  "short_name": "ie2en",
+  "number": "2",
+  "subtitle": "Firestorm",
+  "pak_mb": 250,
+  "ui_language": "en",
+  "update_repo": "",
+  "discord": "true",
+  "discord_app_id": "1579259552942260304",
+  "discord_logo": "https://raw.githubusercontent.com/NassCT/ie-recomp/main/assets/discord/logo.png",
+  "discord_game_image": "https://raw.githubusercontent.com/NassCT/ie-recomp/main/assets/discord/ie2firestorm.png",
+  "discord_invite": "https://discord.gg/f9UvJyygQt",
+  "discord_download": "https://github.com/NassCT/ie-recomp/releases/latest",
+  "game_code": "BEEP",
+  "maker_code": "01",
+  "canonical": "retail",
+  "dumps": [
+    {
+      "variant": "retail",
+      "region": "EUR",
+      "languages": ["en"],
+      "ui_language": "en",
+      "game_code": "BEEP",
+      "stem": "ie2firestorm-en",
+      "title": "Inazuma Eleven 2: Firestorm",
+      "subtitle": "Firestorm",
+      "name": "Inazuma Eleven 2 - Firestorm (Europe).nds",
+      "size": 268435456,
+      "sha1": "e4fc850fb5e574d5cce7b33ea333a4851eaea061",
+      "notes": "European cartridge, English only (header title INAZUMA11; data_iz/*/en). The same program as the French Tempête de Feu (BEEF) built for English: the reference for config/ie2en's function map."
+    },
+    {
+      "variant": "blizzard",
+      "region": "EUR",
+      "languages": ["en"],
+      "ui_language": "en",
+      "game_code": "BEBP",
+      "stem": "ie2blizzard-en",
+      "title": "Inazuma Eleven 2: Blizzard",
+      "subtitle": "Blizzard",
+      "discord_game_image": "https://raw.githubusercontent.com/NassCT/ie-recomp/main/assets/discord/ie2blizzard.png",
+      "supported": true,
+      "name": "Inazuma Eleven 2 - Blizzard (Europe).nds",
+      "size": 268435456,
+      "sha1": "18f2efd017f9e17779dbbb2c6834fd5e46b7459c",
+      "notes": "Blizzard, the other European version: the same code as Firestorm once code_variants.tsv is applied (BIOS call stubs of the secure area), its own data (43 files differ)."
+    }
+  ]
+}

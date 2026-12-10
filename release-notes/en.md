@@ -8,6 +8,7 @@ entries in each language file (fr.md…). tools/release_notes.py puts them in th
 ## 0.1.60
 
 ### Added
+- **Inazuma Eleven 2 in English**: the European cartridges, Firestorm and Blizzard, are now supported, with their own saves, settings, achievements and Discord presence, and the pause menu in English.
 - **Inazuma Eleven 1**: the kit now also builds Inazuma Eleven 1 from your French, English or Italian cartridge, with its own saves, settings, achievements and Discord presence.
 - **Italian and Japanese menus**: the pause menu now also comes in Italian and Japanese. It starts in your cartridge's language and can be changed in General. These translations are new: corrections from native speakers are welcome.
 - **Screen layouts**: one "Screen layout" setting in Display: Stacked, Side by side, Single screen, Hybrid, Wide and Ultrawide, with a small second screen you can move and resize.

@@ -9,6 +9,7 @@ for every version of the game: mod.ini says "game = BEEF, BEBF".
 from __future__ import annotations
 
 import json
+import re
 from functools import cache
 from pathlib import Path
 
@@ -43,3 +44,30 @@ def game_of_code(code: str) -> str | None:
         if code in game_codes(path.parent.name):
             return path.parent.name
     return None
+
+
+def game_of_rom(code: str) -> str:
+    """The config folder of a cartridge's game code (ie2en for BEEP), DEFAULT_GAME when unknown."""
+    return game_of_code(code) or DEFAULT_GAME
+
+
+def language(code: str) -> str:
+    """The language of the text on the cartridge with this game code: the first of its dump's
+    "languages" in dumps.json ("fr" for BEEF, "en" for BEEP); "fr" when the code is unknown.
+    IE2 keeps its text in folders named after it (data_iz/logic/fr, data_iz/logic/en)."""
+    game = game_of_code(code)
+    if game is None:
+        return "fr"
+    for dump in catalog(game)["dumps"]:
+        if dump.get("game_code", catalog(game)["game_code"]) == code and dump.get("languages"):
+            return dump["languages"][0]
+    return "fr"
+
+
+_LANGUAGE_FOLDER = re.compile(r"(?<=/)fr(?=/|$)")
+
+
+def localize(rel: str, lang: str) -> str:
+    """A path of the French cartridges' text ("data_iz/logic/fr/item.dat") in the folder of another
+    language ("data_iz/logic/en/item.dat"); paths without a "fr" folder are returned as they are."""
+    return rel if lang == "fr" else _LANGUAGE_FOLDER.sub(lang, rel)

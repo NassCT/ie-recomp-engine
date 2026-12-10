@@ -40,7 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hd_text  # noqa: E402  (the game's one-byte letters)
 import mod as modtool  # noqa: E402
 from ntr import bps  # noqa: E402
-from ntr.games import mod_games  # noqa: E402
+from ntr.games import game_of_rom, language, localize, mod_games  # noqa: E402
 
 LOGIC = "data_iz/logic/fr"
 UNIT_SIZE, STAT_SIZE, COMMAND_SIZE, TEAM_SIZE = 96, 80, 28, 320
@@ -522,9 +522,10 @@ def read(image: Path, base: Path | None):
     rom = modtool.load_image(image)
 
     def get(name: str, folder: str = LOGIC) -> bytes:
+        folder = localize(folder, language(rom.header.game_code))  # data_iz/logic/en on BEEP
         retail = modtool.original(rom, f"files/{folder}/{name}")
         if retail is None:
-            raise SystemExit(f"error: {folder}/{name} is not in {image} (IE2, French cartridge?)")
+            raise SystemExit(f"error: {folder}/{name} is not in {image} (IE2?)")
         if base:
             whole, patch = base / "files" / folder / name, base / "files" / folder / (name + modtool.PATCH)
             if whole.exists():
@@ -578,7 +579,7 @@ def cmd_apply(args) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     ini = args.out / "mod.ini"
     if not ini.exists():
-        ini.write_text(f"[mod]\nname = {args.out.name}\nversion = 1.0\ndescription = Players and techniques\ngame = {mod_games()}\n",
+        ini.write_text(f"[mod]\nname = {args.out.name}\nversion = 1.0\ndescription = Players and techniques\ngame = {mod_games(game_of_rom(rom.header.game_code))}\n",
                        encoding="utf-8")
     changed = []
     for name, data, folder in (("unitbase.dat", unit, LOGIC), ("unitstat.dat", stat, LOGIC), ("command.dat", cmd, LOGIC),
@@ -586,6 +587,7 @@ def cmd_apply(args) -> int:
                                ("shop.dat", shop, LOGIC), ("usearch.dat", usearch, LOGIC),
                                ("gamerule.dat", gamerule, LOGIC), ("HeadhuntData.dat", headhunt, COMMON),
                                ("ScoutData.dat", scout, COMMON)):
+        folder = localize(folder, language(rom.header.game_code))
         retail = modtool.original(rom, f"files/{folder}/{name}")
         dst = args.out / "files" / folder / name
         dst.with_name(name + modtool.PATCH).unlink(missing_ok=True)

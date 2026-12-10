@@ -254,7 +254,7 @@ class KnownDumpsTest(unittest.TestCase):
         text = render_known_dumps(cat, title='Say "hi" \\o/')
         self.assertIn(r'#define NTR_GAME_TITLE "Say \"hi\" \\o/"', text)
         self.assertIn('{"%s", "b", false, "TEST"}' % ("0" * 40), text)
-        self.assertIn('{"TEST", "", "Say \\"hi\\" \\\\o/", "", "", ""}', text)  # its only version
+        self.assertIn('{"TEST", "", "Say \\"hi\\" \\\\o/", "", "", "", "en"}', text)  # its only version
 
     def test_identity(self):
         from gen_known_dumps import identity_of
@@ -278,7 +278,7 @@ class KnownDumpsTest(unittest.TestCase):
         self.assertIn('#define NTR_FILE_STEM "ie2"', text)  # the executable keeps its name
         self.assertIn('{"BEEF", "ie2firestorm", "Inazuma Eleven 2 - Tempete de Feu", "Tempête de Feu", ', text)
         self.assertIn('{"BEBF", "ie2blizzard", "Inazuma Eleven 2 - Tempete de Glace", "Tempête de Glace", ', text)
-        self.assertRegex(text, r'"ie2blizzard", .*, "ie2glace"\}')
+        self.assertRegex(text, r'"ie2blizzard", .*, "ie2glace", "fr"\}')
         clash = {"game_code": "AAAA", "canonical": "a", "short_name": "x",
                  "dumps": [{"sha1": "0" * 40, "variant": "a"}, {"sha1": "1" * 40, "variant": "b", "game_code": "BBBB"}]}
         with self.assertRaises(ValueError):

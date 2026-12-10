@@ -64,7 +64,7 @@ jobs:
         run: python3 -m unittest discover -s tools/tests -t tools
 
       - name: Build the kit
-        run: python3 tools/release.py --platform windows --game ie2fr,ie1,ie1en,ie1it --kit
+        run: python3 tools/release.py --platform windows --game ie2fr,ie2en,ie1,ie1en,ie1it --kit
 
       - name: Check the kit (no game data, no game code)
         run: python3 tools/check_package.py build/release/ie-recomp-kit-*-windows.zip
@@ -103,7 +103,7 @@ jobs:
           cmake --build sdl-build
           cmake --install sdl-build
       - name: Build the kit (with SDL3 inside)
-        run: CMAKE_PREFIX_PATH=$HOME/sdl3 SDL3_DIR=$HOME/sdl3 python3 tools/release.py --platform linux --game ie2fr,ie1,ie1en,ie1it --kit
+        run: CMAKE_PREFIX_PATH=$HOME/sdl3 SDL3_DIR=$HOME/sdl3 python3 tools/release.py --platform linux --game ie2fr,ie2en,ie1,ie1en,ie1it --kit
       - name: Check the kit (no game data, no game code)
         run: python3 tools/check_package.py build/release/ie-recomp-kit-*-linux.zip
       - uses: actions/upload-artifact@v4
@@ -138,7 +138,7 @@ jobs:
           cmake --build sdl-build
           cmake --install sdl-build
       - name: Build the kit (with SDL3 inside)
-        run: CMAKE_PREFIX_PATH=$HOME/sdl3 SDL3_DIR=$HOME/sdl3 python3 tools/release.py --platform macos --game ie2fr,ie1,ie1en,ie1it --kit
+        run: CMAKE_PREFIX_PATH=$HOME/sdl3 SDL3_DIR=$HOME/sdl3 python3 tools/release.py --platform macos --game ie2fr,ie2en,ie1,ie1en,ie1it --kit
       - name: Check the kit (no game data, no game code)
         run: python3 tools/check_package.py build/release/ie-recomp-kit-*-macos.zip
       - uses: actions/upload-artifact@v4

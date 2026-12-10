@@ -16,8 +16,9 @@ Server:  python3 drive.py serve EXE WORKDIR SAV [extra env K=V ...]
     poke ADDR HEX         write bytes to memory (hex address, hex bytes: "poke 20fa078 0a00")
     ss N / sl N           save to / load from savestate slot N (1-6; files in NTR_DATA_DIR/savestates)
     f                     current frame
-    bot N [idle] [ie1] [new] [star=N]  let ie2_match.Bot play N frames; "idle": menus only, the ball is never played;
-                          "ie1": Inazuma Eleven 1 (ie1_match.py reads IE1's memory), "new": a new match,
+    bot N [idle] [ie1] [ie2en] [new] [star=N]  let ie2_match.Bot play N frames; "idle": menus only, the ball is never played;
+                          "ie1": Inazuma Eleven 1 (ie1_match.py reads IE1's memory), "ie2en": IE2's European cartridges,
+                          "new": a new match,
                           "star=N": the striker is slot N (passes go to him, he shoots; default: anyone).
                           Files in WORKDIR change it while it runs: "idle" (the same), "tech" (duels and the shot choice take a technique),
                           "manual" (it stops on a shot, duel or defence choice and replies "stopped STATE frame N",
@@ -115,6 +116,8 @@ class Game:
             ie2_match.IDLE = "idle" in a[2:]
             if not hasattr(self, "bot"):
                 Bot = ie2_match.Bot
+                if "ie2en" in a[2:]:  # the European cartridges of IE2 (BEEP, BEBP): their memory is 0x620 lower
+                    ie2_match.use_ie2en()
                 if "ie1" in a[2:]:  # Inazuma Eleven 1: the same bot on IE1's memory (ie1_match.py)
                     import ie1_match
                     Bot = ie1_match.install()

@@ -12,7 +12,7 @@ then A on the result board ("Victoire!").
 Penalties (in the match and the shoot-out): a tap in one of the goal's five cells.
 Set pieces: the field player nearest the ball is dragged to it ("Placez un joueur près du
 ballon") or away from it ("trop près du ballon"), then Continuer. Dialogues get A. Nothing else.
-Memory (US/EU French build of IE2): players 0x02269F00 + 0x40*slot (x, y in 1/4096 of a pixel),
+Memory (French cartridges of IE2; use_ie2en() for the English ones): players 0x02269F00 + 0x40*slot (x, y in 1/4096 of a pixel),
 Raimon slots 0,3,4,6-13, opponents 16-26, Axel is slot 10 in the Tempête des Gémeaux match;
 ball 0x020C4940; camera 0x020C476C (screen = world - camera, bottom screen).
 """
@@ -31,11 +31,32 @@ SHOT_RANGE = 150  # distance to the goal line from which the striker shoots
 GREY_PANEL = False  # True: a panel of greyed techniques only (IE1's shot choice) is left by its middle button
 KEEPER_PLAYS = False  # True: our keeper (slot 0) with the ball passes like a field player (ie1_match)
 FIELD = (40, 576, 40, 700)  # where a run may lead (x0, x1, y0, y1); ie1_match sets its own
+# The match's memory on the French cartridges (BEEF, BEBF); use_ie2en() moves it to the European ones'.
+PLAYERS, BALL, CAMERA = 0x02269F00, 0x020C4940, 0x020C476C
+# The European cartridges (BEEP, BEBP, config/ie2en) load the bss and the heap 0x620 lower.
+IE2EN_SHIFT = 0x620
+# A pointer to the players (main bss), read at every snap() when set: the heap is not laid out the same
+# on every cartridge (the European ones' players are at 0x02269CE0, 0x220 lower than the French ones').
+PLAYERS_PTR = None
+
+
+def use_ie2en():
+    """Read the European cartridges' memory (drive.py "bot N ie2en")."""
+    global PLAYERS, BALL, CAMERA, PLAYERS_PTR
+    PLAYERS, BALL, CAMERA = 0x02269CE0, 0x020C4940 - IE2EN_SHIFT, 0x020C476C - IE2EN_SHIFT
+    PLAYERS_PTR = 0x020E9378 - IE2EN_SHIFT  # 0x020E9378 on the French cartridges
+
+
+def players(io):
+    if PLAYERS_PTR:
+        p = struct.unpack('<I', io.read(PLAYERS_PTR, 4))[0]
+        if 0x02000000 <= p < 0x02400000 - 32 * 0x40: return p
+    return PLAYERS
 
 
 def snap(io):
     global GOAL
-    raw = io.read(0x2269F00, 32 * 0x40)
+    raw = io.read(players(io), 32 * 0x40)
     pos = {}
     for i in range(32):
         x, y = struct.unpack_from('<2i', raw, i * 0x40)
@@ -44,8 +65,8 @@ def snap(io):
     if R and G:  # attack the side the opponents' keeper (the one deepest in their half) stands on
         up = sum(pos[i][1] for i in G) / len(G) < sum(pos[i][1] for i in R) / len(R)
         GOAL = (308, 22) if up else (308, 698)
-    cam = struct.unpack('<2i', io.read(0x20C476C, 8))  # noqa
-    b = struct.unpack('<3i', io.read(0x20C4940, 12))
+    cam = struct.unpack('<2i', io.read(CAMERA, 8))  # noqa
+    b = struct.unpack('<3i', io.read(BALL, 12))
     return pos, cam, (b[0] / 4096, b[1] / 4096, b[2] / 4096)
 
 

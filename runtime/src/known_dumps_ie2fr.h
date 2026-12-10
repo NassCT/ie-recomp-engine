@@ -26,8 +26,8 @@
 
 // The versions of the game (one per game code, the canonical one first): the same code,
 // their own data and player files. Game code, file stem, title, subtitle, Discord badge,
-// the stem of older releases (empty: none).
+// the stem of older releases (empty: none), the pause menu's default language.
 #define NTR_GAME_VERSIONS \
-    {"BEEF", "ie2firestorm", "Inazuma Eleven 2 - Tempete de Feu", "Tempête de Feu", "https://raw.githubusercontent.com/NassCT/ie-recomp/main/assets/discord/ie2firestorm.png", "ie2"}, \
-    {"BEBF", "ie2blizzard", "Inazuma Eleven 2 - Tempete de Glace", "Tempête de Glace", "https://raw.githubusercontent.com/NassCT/ie-recomp/main/assets/discord/ie2blizzard.png", "ie2glace"}, \
+    {"BEEF", "ie2firestorm", "Inazuma Eleven 2 - Tempete de Feu", "Tempête de Feu", "https://raw.githubusercontent.com/NassCT/ie-recomp/main/assets/discord/ie2firestorm.png", "ie2", "fr"}, \
+    {"BEBF", "ie2blizzard", "Inazuma Eleven 2 - Tempete de Glace", "Tempête de Glace", "https://raw.githubusercontent.com/NassCT/ie-recomp/main/assets/discord/ie2blizzard.png", "ie2glace", "fr"}, \
 

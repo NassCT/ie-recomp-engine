@@ -28,7 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mod as modtool  # noqa: E402  (tools/mod.py)
 from ntr.font import Nftr  # noqa: E402
-from ntr.games import mod_games  # noqa: E402
+from ntr.games import catalog, mod_games  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 FONTS = ("FONT8", "FONT12", "FONT12T")  # RUBI8 (furigana) has two glyphs in IE2: nothing to draw
@@ -38,6 +38,15 @@ FONTS_DIR = ROOT / "config" / "ie2fr" / "mods" / "TexteHD" / "hd"
 TTF = [("atkinson-hyperlegible", "Atkinson Hyperlegible", FONTS_DIR / "AtkinsonHyperlegible-Regular.ttf",
         FONTS_DIR / "OFL-atkinson-hyperlegible.txt"),
        ("rubik", "Rubik", FONTS_DIR / "Rubik-Regular.ttf", FONTS_DIR / "OFL-rubik.txt")]
+
+
+# The mod's name and description, by the game's interface language.
+MOD_TEXT = {
+    "fr": ("Texte HD", "Les lettres du jeu redessinées en haute résolution (Atkinson Hyperlegible ou Rubik), "
+                       "à la même place. Visible avec la 3D au-dessus de 1×."),
+    "en": ("HD Text", "The game's letters drawn again at high resolution (Atkinson Hyperlegible or Rubik), "
+                      "in the same place. Visible with the 3D resolution above 1×."),
+}
 
 
 def charset(game: str) -> dict[int, str]:
@@ -97,14 +106,16 @@ def files(image: Path, game: str) -> dict[str, bytes]:
         "options": [{"id": "default", "label": {"en": "The game's letters", "fr": "Les lettres du jeu"}}]
                    + [{"id": fid, "label": title} for fid, title, _, _ in TTF]}]}
     out["settings.json"] = (json.dumps(settings, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    # In the language of the game's cartridges (dumps.json ui_language): French for ie2fr,
+    # English for the European ones (ie2en).
+    name, description = MOD_TEXT.get(catalog(game).get("ui_language", "en"), MOD_TEXT["en"])
     out["mod.ini"] = (
         "; Made by tools/hd_text.py: change it there.\n"
         "[mod]\n"
-        "name = Texte HD\n"
+        f"name = {name}\n"
         "version = 1.0\n"
         "author = ie2-recomp\n"
-        "description = Les lettres du jeu redessinées en haute résolution (Atkinson Hyperlegible ou Rubik), "
-        "à la même place. Visible avec la 3D au-dessus de 1×.\n"
+        f"description = {description}\n"
         f"game = {mod_games(game)}\n").encode("utf-8")
     return out
 

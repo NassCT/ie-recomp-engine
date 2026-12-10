@@ -5,7 +5,8 @@
   python3 tools/image.py check build/ie2fr.pak mods/MyLanguage my-language [--png build/images/check]
   python3 tools/image.py apply build/ie2fr.pak mods/MyLanguage my-language
 
-On IE2 (the French cartridges, BEEF and BEBF) the names are in small letters (.spf_, .spl, .spd) and the
+On IE2 (the French cartridges, BEEF and BEBF, and the European ones, BEEP and BEBP, whose
+pictures are under .../en/ instead of .../fr/) the names are in small letters (.spf_, .spl, .spd) and the
 text takes the game's letters and fonts (docs/modding/IE2-TEXT.md, "The menus").
 
 export writes each picture of the archives (pic2d .SPF_, pic3d .SPL/.SPD and the hashed .pkb packs,
@@ -171,7 +172,8 @@ def archives(game: Game) -> list[str]:
 
 
 def is_ie2(game: Game) -> bool:
-    return game.rom.header.game_code in game_codes("ie2fr")
+    """IE2, French (BEEF, BEBF) or European (BEEP, BEBP) cartridge."""
+    return game.rom.header.game_code in game_codes("ie2fr") + game_codes("ie2en")
 
 
 def open_game(image: Path, mod: Path) -> Game:

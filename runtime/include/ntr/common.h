@@ -171,6 +171,7 @@ struct GameVersion {
     const char* subtitle;       // "Tempête de Glace"
     const char* discord_image;  // the presence's badge (empty: none)
     const char* old_stem;       // the stem of older releases (ie2, ie2glace); empty: none
+    const char* ui_language;    // the pause menu's language until the player picks one ("en", "fr")
 };
 // The version being played: the first one until select_game_version() chooses another. The
 // player's files depend on it, so the game chooses it before reading them (game/main.cpp).

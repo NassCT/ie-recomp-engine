@@ -51,9 +51,9 @@ ROOT = Path(__file__).resolve().parent.parent
 # Overlays the game decrypts at run time (copy protection): their bytes in the ROM are not
 # what runs, so a mod can neither compare nor replace them (NTR_PROTECTED_OVERLAY of
 # game_<game>.h). GAMES gives each game code of config/<game>/dumps.json (every version: IE2
-# Tempête de Feu BEEF and Tempête de Glace BEBF, the same code) its config folder and protected
-# overlays.
-PROTECTED = {"ie2fr": frozenset({97})}
+# Tempête de Feu BEEF and Tempête de Glace BEBF, the same code; the European Firestorm BEEP and
+# Blizzard BEBP, ie2en) its config folder and protected overlays.
+PROTECTED = {"ie2fr": frozenset({97}), "ie2en": frozenset({97})}
 GAMES = {code: (game, PROTECTED[game]) for game in PROTECTED for code in game_codes(game)}
 DEFAULT_GAME_CODE = "BEEF"  # the canonical version (code ranges)
 PATCH = ".bps"
@@ -226,7 +226,7 @@ def cmd_new(args) -> int:
         sys.exit("error: the folder name cannot have commas")
     (folder / "files").mkdir(parents=True, exist_ok=True)
     (folder / "overlays").mkdir(exist_ok=True)
-    _write_ini(folder, args.name or folder.name, args.author or "", args.description or "")
+    _write_ini(folder, args.name or folder.name, args.author or "", args.description or "", mod_games(getattr(args, "game", None) or "ie2fr"))
     print(f"created {folder}: edit mod.ini, put files under files/ (same paths as in the game)")
     return 0
 
@@ -499,6 +499,9 @@ def _parser() -> argparse.ArgumentParser:
 
     sub = command("new", cmd_new, "create an empty mod folder with a mod.ini")
     sub.add_argument("dir", type=Path)
+    sub.add_argument("--game", default="ie2fr",
+                     help="config/<game> whose versions the mod is for: ie2fr (BEEF, BEBF, the default), "
+                          "ie2en (BEEP, BEBP)")
     ini_options(sub)
 
     sub = command("unpack", cmd_unpack, "extract the retail files (and overlays) to edit")

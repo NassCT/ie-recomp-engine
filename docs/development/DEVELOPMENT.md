@@ -27,9 +27,12 @@ Dumps not in `dumps.json` are refused. Each dump there has its SHA-1, its versio
 see "Versions of the game"), and where it comes from, for the launcher's list of games: `region`, the cartridge's
 market (`EUR` Europe, `FRA` France, `ITA` Italy, `JPN` Japan..., `REGIONS` in `tools/gen_known_dumps.py`), and
 `languages`, the languages of the game's text on it (ISO 639-1, the default one first: `["en"]`, `["fr"]`).
-`tools/gen_known_dumps.py` refuses a dump without them. For experiments, use `--allow-unknown`. Every tool takes `--game <game>`
-(or `NTR_GAME`) to work on another `config/<game>`; the default is `ie2fr`, the others are `ie1`, `ie1en` and `ie1it` (Inazuma
-Eleven 1, see below). Each game has its own build folders, `build/<dir>-<game>`.
+`tools/gen_known_dumps.py` refuses a dump without them. `ui_language` (per dump, else the game's) is the pause
+menu's language until the player picks one: the game takes it from the version of the package it plays (the settings
+file's `[ui] language` and its comments), so a cartridge's language reaches the interface without code per game. For
+experiments, use `--allow-unknown`. Every tool takes `--game <game>` (or `NTR_GAME`) to work on another `config/<game>`;
+the default is `ie2fr`, the others are `ie2en` (Inazuma Eleven 2, English cartridges), `ie1`, `ie1en` and `ie1it`
+(Inazuma Eleven 1, see below). Each game has its own build folders, `build/<dir>-<game>`.
 
 ## Branches
 
@@ -194,6 +197,57 @@ come from a subset of Noto Sans JP (`runtime/ui/fonts/NotoSansJP-Subset.ttf`, SI
 characters are in the subset: `tools/embed_font.py --japanese <NotoSansJP-Regular.ttf>` makes the subset again from
 the catalogue, then `tools/embed_font.py` writes `runtime/ui/fonts_embedded.h`. A language is added in `tools/ui_lang.py` (`LANGUAGES`),
 `ntr::Language` and `runtime/src/lang.cpp`.
+
+## Inazuma Eleven 2, European cartridges (`ie2en`)
+
+`config/ie2en` is Inazuma Eleven 2: Firestorm (`BEEP`, SHA-1 `e4fc850fb5e574d5cce7b33ea333a4851eaea061`, the
+canonical dump) and Blizzard (`BEBP`, `18f2efd017f9e17779dbbb2c6834fd5e46b7459c`). Each European cartridge holds one
+language, English (`data_iz/*/en/`; the French ones only `fr/`): the game has no language choice, and Germany, Spain
+and Italy had cartridges of their own. They hold the French program built for English: the code below 0x020A0604 is
+at the same addresses, a few functions after it and the static data move by some bytes (the English strings), and
+the bss and every overlay load 0x620 lower. It is a game of its own, so the French build does not change:
+
+```sh
+python3 tools/extract.py --game ie2en "Inazuma Eleven 2 - Firestorm (Europe).nds"   # build/ie2en.pak
+python3 tools/extract.py --game ie2en "Inazuma Eleven 2 - Blizzard (Europe).nds"    # build/ie2en-blizzard.pak
+python3 tools/build.py --game ie2en      # build/cmake-rel-ie2en/game/ie2en (+ ie2firestorm-en.pak, ie2blizzard-en.pak)
+```
+
+| | Firestorm (`BEEP`) | Blizzard (`BEBP`) |
+|---|---|---|
+| executable | `ie2en` (`ie2en.exe`) | the same |
+| data package, settings, save | `ie2firestorm-en.pak`, `ie2firestorm-en.ini`, `saves/ie2firestorm-en.sav` | `ie2blizzard-en.*` |
+| achievements next to the executable | `achievements-ie2en/` (or `achievements/`) | the same |
+| mods | `game = BEEP, BEBP` | the same |
+
+The pause menu and the settings file are in English by default (`ui_language` of `dumps.json`); the Discord presence
+names the regions in English (`logic/en/BinderData_AREA.dat`: Hokkaido, Mt. Fuji). The save has the layout of the
+French one, the same magic (`INAZUMA2_12_EU`) and its own game code at 0x14, so the achievements and
+`tools/ie2_save.py` read it as they read the French one. How the config was made, for another cartridge of the same
+program (a German, Spanish or Italian one would need only its `dumps.json` entry and, if its code moved, the same
+steps):
+
+| File | Made by |
+|---|---|
+| `dsd/` | `tools/analyze.py --game ie2en dsd <Firestorm dump>` |
+| `names.tsv` | `tools/port_names.py --from ie2fr --to ie2en` (all 395 names), then `tools/analyze.py --game ie2en names` |
+| `hle.tsv`, `charset.tsv` | ie2fr's (the fonts are the same files), with the Mobiclip blob's new name |
+| `code_blobs.tsv` | ie2fr's two blobs, found again by their bytes (the block copies at the same address; the Mobiclip decoder in overlay 95, 0x620 lower) |
+| `dsprot.tsv` | ie2fr's, overlay 97 0x620 lower (checked: `ntr-recomp extract` decrypts it as ds-decomp does) |
+| `code_variants.tsv` | Blizzard's BIOS stubs found by their bytes in its secure area, and the words of the ARM9 and overlays that differ from Firestorm's (10 calls in the main program, 4 in overlay 14, as Tempête de Glace's); both cartridges then give the same modules outside the secure area |
+| `runtime/src/game_ie2en.h` | ie2fr's addresses, each looked up in the literal pools at the same offset of the same module in the two dumps (or in the bss, 0x620 lower) |
+| `mods/TexteHD` | `tools/hd_text.py build/ie2en.pak --game ie2en --out config/ie2en/mods/TexteHD` (English name) |
+| `achievements/` | ie2fr's |
+
+The tools that read the game's text and tables (`ie2_text.py`, `ie2_data.py`, `ie2_save.py --game`, `image.py`,
+`ie2_music.py`) take either cartridge: they find the language folder from the cartridge's game code and the
+`languages` of its dump (`tools/ntr/games.py`), and write the mods for that game's versions. The match bot reads the
+European memory with `bot N ie2en` (`tools/bot/drive.py`): the ball and the camera are in the bss, 0x620 lower, but
+the heap is not laid out the same, so it finds the players through the pointer at 0x020E8D58 (0x020E9378 on the French
+cartridges). The first match was played that way, from the save on Mark's Street, to its end. The French timed routes
+of `test_ie2_hospital.py` and `test_ie2_match1.py` do not fit these cartridges (the talk with Andy is longer in
+English). `test_ie2en.py` checks the config and the bot's addresses, and plays the new game, a save and its reload,
+the Discord presence and Blizzard's title screen (skipped without the `ie2en` build).
 
 ## Versions of the game (Tempête de Feu, Tempête de Glace)
 
@@ -373,12 +427,12 @@ python3 tools/release.py --platform linux   # the same for Linux (system compile
 python3 tools/release.py --game ie2fr       # a kit of IE2 only
 ```
 
-The kit holds every game of `--game` (default `ie2fr,ie1,ie1en,ie1it`, the main game first). Each game's own files (`game.txt`
+The kit holds every game of `--game` (default `ie2fr,ie2en,ie1,ie1en,ie1it`, the main game first). Each game's own files (`game.txt`
 with its game, stem and versions, `manifest.tsv`, `dsprot.tsv`, `code_variants.tsv`, `icon.ico`, `achievements/`,
 `mods/`) are in `games/<game>/`; the main game's are also at the top of the kit, where launchers that know a single
 game per kit look for them. The top `game.txt` lists the versions of every game
-(`versions=BEEF:ie2firestorm,BEBF:ie2blizzard,YEEF:ie1,YEEP:ie1en,YEEI:ie1it`) and the games
-(`games=ie2fr,ie1,ie1en,ie1it`). The launcher (ie-recomp,
+(`versions=BEEF:ie2firestorm,BEBF:ie2blizzard,BEEP:ie2firestorm-en,BEBP:ie2blizzard-en,YEEF:ie1,YEEP:ie1en,YEEI:ie1it`) and the games
+(`games=ie2fr,ie2en,ie1,ie1en,ie1it`). The launcher (ie-recomp,
 `prepare.rs`, `Sdk::for_version`) builds the game of the version the player chose, with its own code modules
 (`modules/`, `modules-ie1/`) and build stamp; next to the executables, IE1's achievements are in `achievements-ie1/`,
 which the game reads before `achievements/` (`runtime/src/achievements.cpp`).

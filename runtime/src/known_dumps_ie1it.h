@@ -25,7 +25,7 @@
 
 // The versions of the game (one per game code, the canonical one first): the same code,
 // their own data and player files. Game code, file stem, title, subtitle, Discord badge,
-// the stem of older releases (empty: none).
+// the stem of older releases (empty: none), the pause menu's default language.
 #define NTR_GAME_VERSIONS \
-    {"YEEI", "ie1it", "Inazuma Eleven", "", "", ""}, \
+    {"YEEI", "ie1it", "Inazuma Eleven", "", "", "", "it"}, \
 

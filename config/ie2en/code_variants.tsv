@@ -1,0 +1,39 @@
+# The code of the game's other versions, made the canonical version's (BEEP, Firestorm) by
+# "ntr-recomp extract <cartridge.nds> <dir> dsprot.tsv code_variants.tsv", so that every
+# supported cartridge gives the same modules, the same generated code and the same executable.
+# Blizzard (BEBP) has the same code but for its BIOS call stubs in the ARM9's secure
+# area, at other addresses, and the 14 calls to them. Addresses only, no game data.
+#   <game code>  stub  <address>  <canonical address>  <size>  [name]
+#   <game code>  call  <module>   <address of the BL or BLX>
+BEBP	stub	0x020000D4	0x02000064	4	Halt
+BEBP	stub	0x02000262	0x020000D4	4	IsDebugger
+BEBP	stub	0x0200006A	0x0200013A	4	BitUnPack
+BEBP	stub	0x020005FE	0x020001B6	4	IntrWait
+BEBP	stub	0x02000528	0x0200022C	4	CpuFastSet
+BEBP	stub	0x020003C2	0x020002AC	4	RLUnCompReadNormalWrite8bit
+BEBP	stub	0x02000440	0x02000324	4	LZ77UnCompReadByCallbackWrite16bit
+BEBP	stub	0x020007B4	0x02000388	6	VBlankIntrWait
+BEBP	stub	0x02000208	0x020003D4	4	WaitByLoop
+BEBP	stub	0x02000352	0x02000442	4	CpuSet
+BEBP	stub	0x02000198	0x020004A0	6	Mod
+BEBP	stub	0x02000598	0x02000506	4	Div
+BEBP	stub	0x02000738	0x0200055C	4	GetCRC16
+BEBP	stub	0x0200012A	0x020005DA	4	Sqrt
+BEBP	stub	0x020006DA	0x0200063E	4	SoftReset
+BEBP	stub	0x020004A8	0x020006B2	4	RLUnCompReadByCallbackWrite16bit
+BEBP	stub	0x02000666	0x02000724	4	LZ77UnCompReadNormalWrite8bit
+BEBP	stub	0x020002D2	0x02000784	4	HuffUnCompReadByCallback
+BEBP	call	main	0x020055A8
+BEBP	call	main	0x02005658
+BEBP	call	main	0x020065B4
+BEBP	call	main	0x02008440
+BEBP	call	main	0x0200F428
+BEBP	call	main	0x0201241C
+BEBP	call	main	0x02015320
+BEBP	call	main	0x0201550C
+BEBP	call	main	0x02015570
+BEBP	call	main	0x02015860
+BEBP	call	ov014	0x0210FB68
+BEBP	call	ov014	0x0210FC1C
+BEBP	call	ov014	0x0210FCA8
+BEBP	call	ov014	0x0210FD58

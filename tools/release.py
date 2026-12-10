@@ -12,12 +12,13 @@ The launcher is IE Recomp (the ie-recomp repository): it downloads this kit, the
 compiles the game on the player's PC from their own dump. The kit is the only package; --kit is
 still accepted (the release workflow and older notes pass it) and changes nothing.
 
-The kit holds every game of --game (config/<game>, comma-separated, default ie2fr,ie1,ie1en,ie1it:
-IE2, then IE1 in French, English and Italian). Each game provides its manifest, its DS Protect
-list, its icon, its achievements (config/<game>/achievements) and its own mods
-(config/<game>/mods/<name>, installed with the game); the launcher compiles it with the runtime
-headers of that game (-DNTR_GAME=<game> in CMake). The first game is the kit's main game: its
-files are also at the top of the kit, where launchers that know a single game per kit look for them.
+The kit holds every game of --game (config/<game>, comma-separated, default
+ie2fr,ie2en,ie1,ie1en,ie1it: IE2 in French and English, then IE1 in French, English and Italian).
+Each game provides its manifest, its DS Protect list, its icon, its achievements
+(config/<game>/achievements) and its own mods (config/<game>/mods/<name>, installed with the
+game); the launcher compiles it with the runtime headers of that game (-DNTR_GAME=<game> in
+CMake). The first game is the kit's main game: its files are also at the top of the kit, where
+launchers that know a single game per kit look for them.
 
 Everything is written to build/release/:
   - ie-recomp-kit-<version>-<platform>.zip and sha256sums.txt, which the launcher's updater
@@ -32,8 +33,9 @@ Layout of the archive (a single top folder, read by the launcher as its sdk/):
                         game, versions=<code>:<stem>,... of every game of the kit (the player's
                         files: ie2firestorm.pak..., ie1.pak) and games=<config>,... (games/)
     games/<config>/     each game's own files: game.txt (its game, stem and versions),
-                        manifest.tsv, dsprot.tsv, code_variants.tsv, icon.ico, achievements/,
-                        mods/
+                        dumps.json (the known dumps: SHA-1, game code, region, languages,
+                        title), manifest.tsv, dsprot.tsv, code_variants.tsv, icon.ico,
+                        achievements/, mods/
     manifest.tsv        recompiler input with {modules}/ paths (analyze.py manifest --template)
     bin/                ntr-recomp, plus dsd (pinned release, SHA-256 checked) for older
                         launchers and for games without config/<game>/dsprot.tsv
@@ -78,7 +80,7 @@ TOOLS = ROOT / "build" / "tools"
 RELEASE_DIR = ROOT / "build" / "release"
 
 # Every game of the kit, the main one first (tools/release.py --game).
-DEFAULT_GAME = "ie2fr,ie1,ie1en,ie1it"
+DEFAULT_GAME = "ie2fr,ie2en,ie1,ie1en,ie1it"
 KIT_PACKAGE = "ie-recomp-kit"
 
 # llvm-mingw, one release for both hosts.
@@ -295,6 +297,9 @@ def stage_game(folder: Path, game: str, versions: list[str] | None = None):
     variants = ROOT / "config" / game / "code_variants.tsv"
     if variants.exists():
         shutil.copy2(variants, folder / "code_variants.tsv")
+    # The known dumps with their versions, regions and languages, for the launcher's list of games
+    # (no game data: checksums, codes and names).
+    shutil.copy2(ROOT / "config" / game / "dumps.json", folder / "dumps.json")
     # Always the game asked for: never the one in the environment.
     run([sys.executable, "-I", ROOT / "tools" / "analyze.py", "--game", game, "manifest", "--template", folder / "manifest.tsv"])
     stage_game_files(folder, game)

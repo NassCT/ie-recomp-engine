@@ -35,7 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ie2_data  # noqa: E402  (the game's letters)
 import mod as modtool  # noqa: E402
 from ntr import lz10  # noqa: E402
-from ntr.games import mod_games  # noqa: E402
+from ntr.games import game_of_rom, language, localize, mod_games  # noqa: E402
 from ntr.text import Font, STR_READ, STR_STEP, read_pack, str_strings, subtitle_file, subtitle_records, write_pack  # noqa: E402
 
 SCRIPT = "data_iz/script/fr"
@@ -132,14 +132,24 @@ class Game:
         self.image = image
         self.rom = modtool.load_image(image)
         self.base = base
+        # The paths below name the French cartridges' folders (data_iz/script/fr); a European
+        # cartridge (BEEP) has the same files in data_iz/script/en (config/<game>/dumps.json).
+        self.game = game_of_rom(self.rom.header.game_code)
+        self.lang = language(self.rom.header.game_code)
+
+    def local(self, rel: str) -> str:
+        """rel in this cartridge's language folder."""
+        return localize(rel, self.lang)
 
     def retail(self, rel: str) -> bytes:
+        rel = self.local(rel)
         data = modtool.original(self.rom, "files/" + rel)
         if data is None:
-            raise SystemExit(f"error: {rel} is not in the game (IE2, French cartridge?)")
+            raise SystemExit(f"error: {rel} is not in the game (IE2?)")
         return data
 
     def get(self, rel: str) -> bytes:
+        rel = self.local(rel)
         if self.base:
             whole, patch = self.base / "files" / rel, self.base / "files" / (rel + modtool.PATCH)
             if whole.exists():
@@ -154,7 +164,7 @@ class Game:
         return read_pack(get(f"{SCRIPT}/{name}.pkh"), get(f"{SCRIPT}/{name}.pkb"))
 
     def movies(self) -> list[str]:
-        return sorted(n.split("/")[-1][:-4] for n in modtool.file_ids(self.rom) if n.startswith(MOVIE + "/") and n.endswith(".dat"))
+        return sorted(n.split("/")[-1][:-4] for n in modtool.file_ids(self.rom) if n.startswith(self.local(MOVIE) + "/") and n.endswith(".dat"))
 
 
 def fixed_path(name: str) -> str:
@@ -318,15 +328,15 @@ def apply(game: Game, wanted: dict[str, str], out: Path, language: str = "") -> 
         pkh = game.retail(f"{SCRIPT}/{name}.pkh")
         if touched:
             h, body = write_pack(pkh, new)
-            modtool.write(out / "files" / SCRIPT / f"{name}.pkh", pkh, h, True)
-            modtool.write(out / "files" / SCRIPT / f"{name}.pkb", game.retail(f"{SCRIPT}/{name}.pkb"), body, True)
+            modtool.write(out / "files" / game.local(SCRIPT) / f"{name}.pkh", pkh, h, True)
+            modtool.write(out / "files" / game.local(SCRIPT) / f"{name}.pkb", game.retail(f"{SCRIPT}/{name}.pkb"), body, True)
     for movie, subs in by_movie.items():
         d = game.retail(f"{MOVIE}/{movie}.dat")
         recs = subtitle_records(d)
         keep = {n: b for n, b in subs.items() if n < len(recs) and d[recs[n][2]:].split(b"\0")[0] != b}
         if keep:
             changed += len(keep)
-            modtool.write(out / "files" / MOVIE / f"{movie}.dat", d, subtitle_file(d, keep), True)
+            modtool.write(out / "files" / game.local(MOVIE) / f"{movie}.dat", d, subtitle_file(d, keep), True)
     for table, strings in by_table.items():
         d = bytearray(game.retail(fixed_path(table)))
         rooms = dict(fixed_slots(table, bytes(d)))
@@ -336,7 +346,7 @@ def apply(game: Game, wanted: dict[str, str], out: Path, language: str = "") -> 
                 d[at:at + rooms[at]] = b + bytes(rooms[at] - len(b))
                 changed += 1
         if bytes(d) != before:
-            modtool.write(out / "files" / fixed_path(table), before, bytes(d), True)
+            modtool.write(out / "files" / game.local(fixed_path(table)), before, bytes(d), True)
     for name, lines in by_lines.items():
         rel = f"{LINE_FILES[name]}/{name}"
         before = game.retail(rel)
@@ -347,13 +357,13 @@ def apply(game: Game, wanted: dict[str, str], out: Path, language: str = "") -> 
                 changed += 1
         after = b"\r\n".join(rows)
         if after != before:
-            modtool.write(out / "files" / rel, before, after, True)
+            modtool.write(out / "files" / game.local(rel), before, after, True)
     if changed:
         out.mkdir(parents=True, exist_ok=True)
         ini = out / "mod.ini"
         if not ini.exists():
             # type and language: the launcher lists the translations in Settings, Language (one at a time)
-            ini.write_text(f"[mod]\nname = {out.name}\nversion = 1\nauthor = \ngame = {mod_games()}\n"
+            ini.write_text(f"[mod]\nname = {out.name}\nversion = 1\nauthor = \ngame = {mod_games(game.game)}\n"
                            "description = A translation of the game's text.\n"
                            + (f"type = translation\nlanguage = {language}\n" if language else ""), encoding="utf-8")
     return changed
