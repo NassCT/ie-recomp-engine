@@ -167,3 +167,47 @@ reason. Neither is taken as an engine bug.
 - 63 (penalty setup, match scene 71), 85 (penalty top, match scene 70), 67 (match scene 64) and
   77 (match scene 105) were not reached in our IE1 matches.
 - 5 needs the end of the story; 2 needs a save or wireless failure.
+
+## The other cartridges
+
+The table is the French cartridge's (`YEEF`, `config/ie1`). The English (`YEEP`, `config/ie1en`) and Italian
+(`YEEI`, `config/ie1it`) cartridges are the same build with the same 91 overlays and the same functions; only the
+addresses after the language function (0x0209d648, 4 bytes longer on `YEEP`) move:
+
+| | `YEEF` | `YEEP` | `YEEI` |
+|---|---|---|---|
+| Main ARM9, decompressed | 0xc2a38 | 0xc24d8 | 0xc2838 |
+| Data, BSS and overlay bases | - | −0x560 | −0x200 |
+| Main overlay area | 0x020FCD40 | 0x020FC7E0 | 0x020FCB40 |
+| Mobiclip decoder (overlay 88) | 0x0217A534 | 0x02179FD4 | 0x0217A334 |
+| Match players (bot) | 0x0225E860 | 0x0225E300 | 0x0225E660 |
+
+Overlay numbers, sizes and what loads them are the same. In the `dsd/` of `YEEI`, `ov059` has two more tiny functions and
+ds-decomp places four stubs of the secure area elsewhere; the game plays the same.
+
+## The Japanese cartridge (`YEEJ`, not supported)
+
+`Inazuma Eleven (Japan)` (`YEEJ`, maker `HF`, SHA-1 `e74f1ccb2e948dea1f094a89df6247ce4fd631da`) is an earlier build,
+not a translation of the European one: NitroSDK 4.2 (Europe: 5.4), a main ARM9 of 0xb8718 bytes, 68 overlays (Europe:
+91), the main overlay area at 0x020FE6C0, and no language folders (1,759 files). Nothing of the European configs
+carries over by address, and `tools/port_names.py` and `tools/port_addresses.py` need functions of the same sizes, so
+they find little. What a port needs, in order:
+
+1. **A function map.** `dsd init` stops: "Local function call from 0x020925e0 to 0x020a5b1c leads to no function";
+   0x020a5b1c is a hand-written routine in the main ARM9 that ds-decomp does not take for a function. Either fix or
+   work around this in ds-decomp (declare the function in `arm9/symbols.txt` and run `dsd init` again on that
+   config), or write `delinks`/`symbols` by hand for the main module. Then `tools/analyze.py --game ie1jp dsd`.
+2. **DS Protect.** Check whether the cartridge has it (the European ones: 1.28 in overlay 90) and list its functions
+   in `dsprot.tsv`.
+3. **Names and HLE.** `names.tsv` by matching IE2's and the European IE1's named functions on their code (not on
+   their sizes): the NitroSDK functions first (OS, FS, GX, SND, MI), which the HLE hooks of `hle.tsv` need; the
+   Mobiclip decoder and the block copy routines of `code_blobs.tsv` found again by their bytes.
+4. **Addresses.** Every address of `runtime/src/game_ie1.h` found by hand from the functions that use it (tasks,
+   heap, canvases, fonts, presence, movies), then `tools/bot/ie1_match.py` (players, ball, camera).
+5. **Text.** The game's text is Shift JIS: `charset.tsv` and the HD text mod need the Japanese font of the game;
+   the pause menu already has Japanese (`runtime/ui/lang/ja.tsv`).
+6. **Save.** The Japanese save header and layout are not those of `INAZUMA_11_EU`; the launcher's save reader and
+   `runtime/src/savedata.cpp` need them.
+
+Then the usual checks (title screen, new game, first match, save and load) and a `config/ie1jp` with `region`
+`JPN`, `languages` `["ja"]` and `ui_language` `ja`.

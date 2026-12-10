@@ -14,6 +14,12 @@ python3 tools/ie2_music.py list build/ie1.pak                       # the music 
 
 The mods it writes say `game = YEEF`. The JSON comes from your game: share the mod, not the JSON.
 
+The English (`YEEP`, `config/ie1en`) and Italian (`YEEI`, `config/ie1it`) cartridges have the same tables in
+their own language folder (`data_iz/logic/en/...`, `data_iz/logic/it/...`, one per cartridge) with the same records
+(2 400 players each), the names in their language. `ie1_data.py` finds the cartridge from the game code of the
+`.pak` or `.nds` (`build/ie1en.pak`), reads its folder, writes `"game": "ie1en"` in the JSON and `game = YEEP` in
+the mod; `apply` refuses a JSON of another cartridge. The paths below are the French cartridge's.
+
 ## The same tables
 
 | Table | IE1 (`data_iz/logic/...`) | Records | IE2 |

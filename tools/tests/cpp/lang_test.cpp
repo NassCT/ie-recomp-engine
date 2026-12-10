@@ -7,6 +7,8 @@
 #include <ntr/common.h>
 
 #include "ui_lang_fr.h"
+#include "ui_lang_it.h"
+#include "ui_lang_ja.h"
 
 namespace {
 
@@ -32,13 +34,28 @@ int main() {
     expect(same(L("not in the catalogue, ever"), "not in the catalogue, ever"), "English when missing");
     expect(translate_fr("") == nullptr || translate_fr("")[0] == '\0', "the empty text");
 
-    // Every entry of the catalogue is found (the binary search and the sort agree).
-    size_t found = 0, total = sizeof kUiFrench / sizeof kUiFrench[0];
-    for (const UiText& t : kUiFrench) found += same(translate_fr(t.en), t.fr);
+    set_language(Language::Italian);
+    expect(same(L("Resume"), "Riprendi"), "Italian from its catalogue");
+    set_language(Language::Japanese);
+    expect(same(L("Resume"), "再開"), "Japanese from its catalogue");
+    expect(same(english_of(L("Resume")), "Resume"), "the English of a translated text");
+    expect(same(L("not in the catalogue, ever"), "not in the catalogue, ever"), "English when missing (ja)");
+    set_language(Language::French);
+
+    // Every entry of each catalogue is found (the binary search and the sort agree).
+    size_t found = 0, total = 0;
+    for (const UiText& t : kUiFrench) found += same(translate(Language::French, t.en), t.tr), total++;
+    for (const UiText& t : kUiItalian) found += same(translate(Language::Italian, t.en), t.tr), total++;
+    for (const UiText& t : kUiJapanese) found += same(translate(Language::Japanese, t.en), t.tr), total++;
     expect(found == total, "every catalogue entry is found");
 
-    expect(same(language_code(Language::English), "en") && same(language_code(Language::French), "fr"),
+    expect(same(language_code(Language::English), "en") && same(language_code(Language::French), "fr") &&
+               same(language_code(Language::Italian), "it") && same(language_code(Language::Japanese), "ja"),
            "language codes");
+    Language parsed = Language::English;
+    expect(language_from_code("it-IT", parsed) && parsed == Language::Italian, "it-IT is Italian");
+    expect(language_from_code("ja", parsed) && parsed == Language::Japanese, "ja is Japanese");
+    expect(!language_from_code("de", parsed), "no German catalogue");
 
     expect(ascii_fold("Écran à côté, œuvre « ça » – fin…") == "Ecran a cote, oeuvre \" ca \" - fin...", "ascii_fold");
     expect(ascii_fold("plain ASCII") == "plain ASCII", "ascii_fold keeps ASCII");

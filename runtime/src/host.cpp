@@ -2769,7 +2769,8 @@ void paint_setup(const std::vector<const char*>& lines, double progress) {
     SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
     float y = 150;
     for (const char* text : lines) {
-        const std::string ascii = ascii_fold(text);
+        // Japanese has no Latin letters to fold to: its English then.
+        const std::string ascii = ascii_fold(language() == Language::Japanese ? english_of(text) : text);
         SDL_RenderDebugText(r, (kScreenWidth - 8.0f * float(ascii.size())) / 2, y, ascii.c_str());
         y += 14;
     }

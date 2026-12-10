@@ -1,4 +1,4 @@
-"""IE1 match bot: the IE2 match bot (ie2_match.py) on the memory of Inazuma Eleven 1 (FR, YEEF).
+"""IE1 match bot: the IE2 match bot (ie2_match.py) on the memory of Inazuma Eleven 1 (YEEF, YEEP, YEEI).
 
 It plays by touch and reads the game, without writing its memory. The policy is ie2_match's
 (passes along free lanes, runs away from the opponents, shots near the goal, duels, set pieces);
@@ -8,6 +8,10 @@ only what IE1 keeps elsewhere changes:
   (4 against 4) leave the other slots of an earlier 11-a-side match where they were. A slot counts
   once it has moved (or, before anyone has moved, when it is on the field of this match).
 - ball 0x020C4E80 (x, y, height), camera 0x020C4D98 (y first, then x; screen = world - camera).
+- these are the French cartridge's (YEEF) addresses; the English (YEEP) and Italian (YEEI) ones keep
+  the same memory 0x560 and 0x200 bytes lower (ADDRESSES; the ball and the camera by
+  tools/port_addresses.py, the players measured in the first match of each). The bot reads the
+  game code of the cartridge header the game keeps at 0x027FFE0C.
 - the goal we attack: the opponents' keeper (slot 16) stands in front of it at the kick-off.
 
 Usage: drive.py "bot N ie1 new star=SLOT" (see drive.py).
@@ -19,13 +23,28 @@ import ie2_match
 from ie2_match import R, G
 
 PLAYERS, BALL, CAMERA = 0x0225E860, 0x020C4E80, 0x020C4D98
+# players, ball, camera of each cartridge, by its game code
+ADDRESSES = {"YEEF": (PLAYERS, BALL, CAMERA),
+             "YEEP": (0x0225E300, 0x020C4920, 0x020C4838),
+             "YEEI": (0x0225E660, 0x020C4C80, 0x020C4B98)}
+GAME_CODE = 0x027FFE0C
+
+
+def use_cartridge(io):
+    """Point PLAYERS, BALL and CAMERA at the cartridge being played (its header's game code)."""
+    global PLAYERS, BALL, CAMERA
+    code = io.read(GAME_CODE, 4).decode("ascii", "replace")
+    PLAYERS, BALL, CAMERA = ADDRESSES.get(code, ADDRESSES["YEEF"])
+    return code
 
 
 class Layout:
     def __init__(self):
-        self.first, self.moved, self.goal = None, set(), None
+        self.first, self.moved, self.goal, self.code = None, set(), None, None
 
     def snap(self, io):
+        if self.code is None:
+            self.code = use_cartridge(io)
         raw = io.read(PLAYERS, 32 * 0x40)
         pos = {}
         for i in range(32):

@@ -312,3 +312,5 @@ Erase this savestate	Effacer ce savestate
 Load the savestate in slot %d? Where you are now in the game is lost unless you saved it.	Charger le savestate de l’emplacement %d ? Là où vous en êtes dans le jeu sera perdu si vous ne l’avez pas sauvegardé.
 Erase the savestate in slot %d? This cannot be undone. The game's own save is not touched.	Effacer le savestate de l’emplacement %d ? C’est définitif. La sauvegarde du jeu elle-même n’est pas touchée.
 Erase	Effacer
+Language	Langue
+The pause menu's language; the game's own text stays the cartridge's	La langue du menu pause ; le texte du jeu reste celui de la cartouche

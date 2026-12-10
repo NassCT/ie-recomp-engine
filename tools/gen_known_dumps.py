@@ -22,7 +22,8 @@ ROOT = Path(__file__).resolve().parent.parent
 #   number      the big digit after "Inazuma Eleven" on the launcher's logo
 #   subtitle    the line under the logo (UTF-8)
 #   pak_mb      the size of the game data package, rounded, for the first-run message
-#   ui_language the interface's language until the player picks one: en, pt or fr
+#   ui_language the interface's language until the player picks one: the cartridge's, en, fr, it or ja
+#               (the launcher also knows pt)
 #   update_repo the GitHub owner/name whose releases the launcher's Updates page offers;
 #               empty: the game has no public releases, and the page offers none
 #   discord     "true" or "false": Discord presence on by default (runtime/src/discord.cpp)
@@ -47,6 +48,14 @@ ROOT = Path(__file__).resolve().parent.parent
 #               reads a file under it when the new name is missing, the launcher renames them
 #   title, subtitle, discord_game_image   as above, for this version
 #   supported   the dump is played (default: it is the canonical one)
+# Every dump also says where its cartridge was sold and what it speaks, for the launcher's list
+# of games (not written into the header; check_dumps() checks them):
+#   region      the cartridge's market, one of REGIONS: "EUR" (Europe, the "P" game codes:
+#               BEEP), "FRA" (France, "F": BEEF), "ITA" (Italy, "I"), "JPN" (Japan, "J"),
+#               "USA" ("E")...
+#   languages   the languages of the game's text on that cartridge, ISO 639-1 codes ("en",
+#               "fr"), the one the game shows by default first
+REGIONS = ("EUR", "FRA", "DEU", "ESP", "ITA", "JPN", "USA", "KOR")
 # The keys of a dump that name its version (optional; the catalog's identity otherwise).
 VERSION_KEYS = ("game_code", "stem", "title", "subtitle", "discord_game_image")
 # The fields of a version in NTR_GAME_VERSIONS, in the order of ntr::GameVersion.
@@ -107,6 +116,16 @@ def versions_of(catalog: dict, title: str, identity: dict) -> list[dict]:
     return list(found.values())
 
 
+def check_dumps(catalog: dict) -> None:
+    """Raise ValueError when a dump lacks its region or languages (see REGIONS)."""
+    for d in catalog["dumps"]:
+        if d.get("region") not in REGIONS:
+            raise ValueError(f"dumps.json: {d['variant']}: region {d.get('region')!r} is not one of {REGIONS}")
+        langs = d.get("languages")
+        if not langs or not all(isinstance(x, str) and len(x) == 2 and x.islower() for x in langs):
+            raise ValueError(f"dumps.json: {d['variant']}: languages must be a list of ISO 639-1 codes")
+
+
 def render_known_dumps(catalog: dict, title: str, identity: dict | None = None) -> str:
     identity = identity or {k: catalog.get(k, DEFAULT_IDENTITY[k]) for k in IDENTITY_KEYS}
     rows = []
@@ -163,6 +182,7 @@ def main(argv: list[str]) -> int:
         print(f"error: {path} not found", file=sys.stderr)
         return 2
     catalog = json.loads(path.read_text(encoding="utf-8"))
+    check_dumps(catalog)
     out = header_path(args.game)
     out.write_text(render_known_dumps(catalog, title_of(args.game, catalog), identity_of(args.game, catalog)), encoding="utf-8", newline="\n")
     print(f"wrote {out}")

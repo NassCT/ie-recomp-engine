@@ -1,0 +1,317 @@
+# The interface's Italian (pause menu, first run): English<TAB>Italian.
+# Made by tools/ui_lang.py update, translated by hand; see the tool's help for the format.
+# Keep the %d, %s... of the English, in the same order. An empty Italian column = to translate.
+# A first translation that welcomes a native speaker's review.
+New game	Nuova partita
+Chapter %d	Capitolo %d
+Team level %d · %d players	Livello squadra %d · %d giocatori
+Paused	In pausa
+Could not save the screenshot	Impossibile salvare lo screenshot
+Screenshot: 	Screenshot: 
+Screenshots: 	Screenshot: 
+ (empty)	 (vuoto)
+ [<< rewinding]	 [<< riavvolgimento]
+ [>> fast forward]	 [>> avanti veloce]
+ [A turbo]	 [A automatico]
+Achievements	Obiettivi
+Press 	Premi 
+ to resume	 per riprendere
+Choose the dump...	Scegli il dump...
+Quit	Esci
+To play, choose the dump of your cartridge of 	Per giocare, scegli il dump della tua cartuccia di 
+ (.nds file, code 	 (file .nds, codice 
+It is only used now, to create the game data package (about 	Serve solo ora, per creare il pacchetto dati del gioco (circa 
+ MB) in the game's folder. After that, the game no longer needs the dump.	 MB) nella cartella del gioco. Dopo, il gioco non ha più bisogno del dump.
+Nintendo DS dump (*.nds)	Dump Nintendo DS (*.nds)
+All files	Tutti i file
+First run	Primo avvio
+Choose the game's dump (.nds)	Scegli il dump del gioco (.nds)
+in the window that opened.	nella finestra che si è aperta.
+Could not open the file chooser (	Impossibile aprire la finestra di scelta del file (
+Drag the .nds file onto the game's executable.	Trascina il file .nds sull'eseguibile del gioco.
+Preparing the game data	Preparazione dei dati del gioco
+(only the first time)	(solo la prima volta)
+Rewind: nothing more to go back	Riavvolgimento: impossibile tornare più indietro
+an option without an id or choices	un'opzione senza id o senza scelte
+: a choice without an id	: una scelta senza id
+not in mods/ (a folder or a .zip)	non è in mods/ (una cartella o un .zip)
+the name cannot have a comma	il nome non può contenere virgole
+the mod is for another game (	il mod è per un altro gioco (
+ (options ignored)	 (opzioni ignorate)
+ and 	 e 
+ replace the same file (keep only one)	 sostituiscono lo stesso file (tienine solo uno)
+ is not in the game (ignored)	 non è nel gioco (ignorato)
+ is not a valid BPS patch	 non è una patch BPS valida
+: the patch is for another version of that file	: la patch è per un'altra versione di quel file
+ is larger than 256 MiB	 supera 256 MiB
+ is empty	 è vuoto
+could not read 	impossibile leggere 
+: the copy protection overlay cannot be replaced	: l'overlay della protezione anticopia non può essere sostituito
+: the game has no overlay 	: il gioco non ha l'overlay 
+the patch is empty	la patch è vuota
+ is much larger than the original (	 è molto più grande dell'originale (
+ bytes, the original has 	 byte, l'originale ne ha 
+ changes the game's code at 	 modifica il codice del gioco a 
+ (only the overlays' data can change)	 (possono cambiare solo i dati degli overlay)
+the mod changes nothing	il mod non cambia nulla
+ is also in 	 è anche in 
+; this mod's wins	; vince questo mod
+overlay 	overlay 
+could not open	impossibile aprire
+not a valid BPS patch	patch BPS non valida
+the patch is damaged (CRC)	la patch è danneggiata (CRC)
+the patch is for another version of that file (the original does not match)	la patch è per un'altra versione di quel file (l'originale non corrisponde)
+the patch is damaged	la patch è danneggiata
+could not read the folder (	impossibile leggere la cartella (
+could not open the file	impossibile aprire il file
+not a valid .zip	.zip non valido
+unsupported .zip format (zip64) or damaged file	formato .zip non supportato (zip64) o file danneggiato
+the .zip is damaged	il .zip è danneggiato
+the .zip has a password (	il .zip ha una password (
+the .zip is damaged (	il .zip è danneggiato (
+ is damaged in the .zip	 è danneggiato nel .zip
+: unsupported .zip compression (use "Deflate" or none)	: compressione .zip non supportata (usa "Deflate" o nessuna)
+ is damaged in the .zip (CRC)	 è danneggiato nel .zip (CRC)
+Error saving slot 	Errore nel salvataggio dello slot 
+ saved	 salvato
+ empty	 vuoto
+: damaged file	: file danneggiato
+: from another build of the game	: da un'altra build del gioco
+ loaded	 caricato
+Damaged file	File danneggiato
+From another build of the game or with other mods	Da un'altra build del gioco o con altri mod
+%Y-%m-%d %H:%M:%S	%d/%m/%Y %H:%M:%S
+Could not create 	Impossibile creare 
+. Put the game in a folder you can write to.	. Metti il gioco in una cartella in cui si può scrivere.
+Could not write 	Impossibile scrivere 
+ (is the disk full?).	 (il disco è pieno?).
+This file is not a known dump of 	Questo file non è un dump conosciuto di 
+\nExpected: 	\nAtteso: 
+\n\nDump your cartridge without modifications.	\n\nFai il dump della tua cartuccia senza modifiche.
+This dump is a modified version (	Questo dump è una versione modificata (
+) that is not supported yet.\n\nUse the dump of the original cartridge, without modifications.	) non ancora supportata.\n\nUsa il dump della cartuccia originale, senza modifiche.
+Could not read 	Impossibile leggere 
+Off	Disattivato
+Keyboard	Tastiera
+Controller	Controller
+Press a key	Premi un tasto
+Cancel	Annulla
+SETTINGS	IMPOSTAZIONI
+Controls	Comandi
+Small screens	Schermi piccoli
+Window size	Dimensione finestra
+Fullscreen	Schermo intero
+3D resolution	Risoluzione 3D
+Smooth	Liscia
+In use: 	In uso: 
+Graphics API	API grafica
+3D upscaling	Ingrandimento 3D
+Fast-forward speed	Velocità avanti veloce
+Rewind	Riavvolgimento
+Restore	Ripristina
+Resume	Riprendi
+Go back to the title screen? Progress since the last save will be lost.	Tornare alla schermata del titolo? I progressi dall'ultimo salvataggio andranno persi.
+Close the game? Progress since the last save will be lost.	Chiudere il gioco? I progressi dall'ultimo salvataggio andranno persi.
+Empty	Vuoto
+Save	Salva
+Load	Carica
+Replace	Sostituisci
+No achievements found (achievements/achievements.json next to the game).	Nessun obiettivo trovato (achievements/achievements.json accanto al gioco).
+Start	Start
+A	A
+B	B
+X	X
+Y	Y
+L	L
+R	R
+Select	Select
+Up	Su
+Down	Giù
+Left	Sinistra
+Right	Destra
+Pause menu	Menu di pausa
+Fast-forward (hold)	Avanti veloce (tieni premuto)
+Fast-forward (toggle)	Avanti veloce (attiva/disattiva)
+Auto-A (hold)	A automatico (tieni premuto)
+Auto-A (toggle)	A automatico (attiva/disattiva)
+Screenshot	Screenshot
+Report a problem	Segnala un problema
+Save savestate	Salvataggio rapido
+Load savestate	Caricamento rapido
+Previous slot	Slot precedente
+Next slot	Slot successivo
+Rewind (hold)	Riavvolgimento (tieni premuto)
+Pause	Pausa
+could not read the mod (is the settings file in UTF-8?): 	impossibile leggere il mod (il file delle impostazioni è in UTF-8?): 
+Smooth textures	Texture lisce
+Story finished	Storia completata
+Story mode	In modalità storia
+In a match	In una partita
+Title screen	Schermata del titolo
+Watching a cutscene	Guarda un filmato
+ or 	 o 
+Enter	Invio
+Esc	Esc
+Space	Spazio
+Backspace	Backspace
+Left Shift	Maiusc sinistro
+Right Shift	Maiusc destro
+Left Ctrl	Ctrl sinistro
+Right Ctrl	Ctrl destro
+Delete	Canc
+Insert	Ins
+Home	Inizio
+End	Fine
+Page Up	Pag su
+Page Down	Pag giù
+Caps Lock	Bloc maiusc
+Num 	Tast. num. 
+click	clic
+SCREENS	SCHERMI
+Display mode	Modalità di visualizzazione
+Window or full screen (F11 switches during the game)	Finestra o schermo intero (F11 cambia durante il gioco)
+Window	Finestra
+Full screen	Schermo intero
+Screen layout	Disposizione degli schermi
+Whole-number scaling	Ingrandimento intero
+Only whole multiples, with black bands around	Solo multipli interi, con bande nere intorno
+PICTURE	IMMAGINE
+Sharper 3D; above ×4, it needs a processor with several cores	3D più nitido; oltre ×4 serve un processore con più core
+Image scaling	Ridimensionamento dell'immagine
+How the picture is enlarged	Come viene ingrandita l'immagine
+Sharp	Nitido
+Even pixels	Pixel regolari
+DS screen	Schermo DS
+Smoother 3D (60 fps)	3D più fluido (60 fps)
+The 3D at 60 frames per second instead of 30, one frame later. Only above ×1	Il 3D a 60 fotogrammi al secondo invece di 30, con un fotogramma di ritardo. Solo oltre ×1
+The pictures on the 3D are filtered instead of showing their pixels (the DS does not filter). Only above ×1	Le immagini sul 3D vengono filtrate invece di mostrare i loro pixel (il DS non le filtra). Solo oltre ×1
+GRAPHICS CARD	SCHEDA GRAFICA
+Taken into account when the game opens. Auto picks Direct3D 12 or Vulkan when the graphics card has them	Applicato all'apertura del gioco. Auto sceglie Direct3D 12 o Vulkan quando la scheda grafica li supporta
+Needs Direct3D 12 or Vulkan: choose one in Graphics API, then start the game again	Richiede Direct3D 12 o Vulkan: scegline uno in API grafica, poi riavvia il gioco
+3D anti-aliasing	Anti-aliasing 3D
+Smooths the jagged edges of the 3D; the HUD and the text stay as they are	Smussa i bordi seghettati del 3D; l'interfaccia e i testi restano come sono
+AMD FSR 1: close to a much higher resolution at a low cost	AMD FSR 1: vicino a una risoluzione molto più alta, con poco calcolo
+SOUND	AUDIO
+0 % = no sound	0 % = nessun suono
+Press a key…	Premi un tasto…
+DEVICE	DISPOSITIVO
+No controller connected	Nessun controller collegato
+Controller detected: 	Controller rilevato: 
+Bindings of	Comandi di
+DS BUTTONS	PULSANTI DEL DS
+SHORTCUTS	SCORCIATOIE
+Click an input to change it, + to add one. Right click, Delete or the controller's X removes the chosen one.	Clicca su un comando per cambiarlo, su + per aggiungerne uno. Il tasto destro, Canc o la X del controller rimuovono quello scelto.
+PORT FEATURES	FUNZIONI DEL PORT
+Times the normal speed, while the fast-forward key is held or switched on	Volte la velocità normale, mentre il tasto avanti veloce è tenuto premuto o attivo
+Hold the rewind key to go back in time; uses a little processor and memory	Tieni premuto il tasto di riavvolgimento per tornare indietro nel tempo; usa un po' di processore e memoria
+Rewind length	Durata del riavvolgimento
+How far back you can go	Fin dove puoi tornare indietro
+INTERFACE	INTERFACCIA
+Achievement notifications	Notifiche degli obiettivi
+A notice in the corner of the screen when you unlock an achievement	Un avviso nell'angolo dello schermo quando sblocchi un obiettivo
+OPTIONS	OPZIONI
+MODS IN USE	MOD IN USO
+Options	Opzioni
+%d options	%d opzioni
+No mod in use has options. Mods are added and turned on in the launcher.	Nessun mod in uso ha opzioni. I mod si aggiungono e si attivano nel launcher.
+Nothing saved here yet	Ancora niente salvato qui
+A savestate keeps the game exactly as it is. It does not replace the game's own save.	Uno savestate conserva il gioco esattamente com'è. Non sostituisce il salvataggio del gioco.
+During the game: 	Durante il gioco: 
+saves	salva
+loads (the yellow slot).	carica (lo slot in giallo).
+Replace the savestate in slot %d?	Sostituire lo savestate nello slot %d?
+Savestates	Savestate
+Display	Schermo
+Sound	Audio
+General	Generale
+Come back to this exact moment later	Torna più tardi a questo preciso momento
+Everything applies right away	Tutto si applica subito
+The game's volume	Il volume del gioco
+The DS buttons and the port's shortcuts	I pulsanti del DS e le scorciatoie del port
+Settings of the mods in use	Impostazioni dei mod in uso
+Press a button or move a stick	Premi un pulsante o muovi una levetta
+Choose	Scegli
+Change	Cambia
+Back	Indietro
+Pages	Pagine
+Could not write the settings file	Impossibile scrivere il file delle impostazioni
+Saved automatically	Salvato automaticamente
+GAME	PARTITA
+Restart	Riavvia
+Quit the game	Esci dal gioco
+Back to mods	Torna ai mod
+Restore this page	Ripristina questa pagina
+Put this page's settings back to their defaults?	Riportare le impostazioni di questa pagina ai valori predefiniti?
+/ %d unlocked	/ %d sbloccati
+Secret achievement	Obiettivo segreto
+Keep playing to find out.	Continua a giocare per scoprirlo.
+ACHIEVEMENT UNLOCKED	OBIETTIVO SBLOCCATO
+mod.ini is missing	manca mod.ini
+1 option	1 opzione
+Sample smoothing	Interpolazione dei campioni
+Off: each sample is held, as on the DS. Linear and Cubic soften the hiss of instruments played high (the DS does not)	Disattivato: ogni campione è mantenuto, come sul DS. Lineare e Cubica attenuano il fruscio degli strumenti suonati acuti (il DS non lo fa)
+Off (DS)	Disattivato (DS)
+Linear	Lineare
+Cubic	Cubica
+ is not a music/<track>.wav file (ignored)	 non è un file music/<brano>.wav (ignorato)
+ is outside files/, overlays/, hd/ and music/ (ignored)	 è fuori da files/, overlays/, hd/ e music/ (ignorato)
+In multiples of the DS screens	In multipli degli schermi del DS
+Savestate %d	Savestate %d
+Port features and notifications	Funzioni del port e notifiche
+Not used while 3D upscaling (FSR 1) is on	Non usato mentre l'ingrandimento 3D (FSR 1) è attivo
+Swap the screens	Scambia gli schermi
+Small screen	Schermo piccolo
+Where it goes. The mouse also moves it (right button) and resizes it (wheel over it)	Dove va. Anche il mouse lo sposta (tasto destro) e lo ridimensiona (rotellina sopra)
+Small screen size	Dimensione dello schermo piccolo
+Its height, in percent of the window's	La sua altezza, in percentuale di quella della finestra
+Experimental: the 3D shows more on the sides; the 2D stays 4:3 in the middle, and things the game does not draw beside its view are missing	Sperimentale: il 3D mostra di più ai lati; il 2D resta 4:3 al centro, e ciò che il gioco non disegna accanto alla sua vista manca
+Stacked: as on the DS. Hybrid: both screens in a column and the bottom one enlarged. Wide and Ultrawide (21:9): one screen large and the other small over it, movable with the mouse	Sovrapposti: come sul DS. Ibrida: i due schermi in colonna e quello in basso ingrandito. Largo e Ultralargo (21:9): uno schermo grande e l'altro piccolo sopra, spostabile con il mouse
+Stacked (DS)	Sovrapposti (DS)
+Side by side	Affiancati
+Single screen	Schermo singolo
+Hybrid	Ibrida
+Wide	Largo
+Ultrawide	Ultralargo
+The two screens trade places: the top one large or enlarged, the bottom one first (F4 during the game)	I due schermi si scambiano di posto: quello in alto grande o ingrandito, quello in basso per primo (F4 durante il gioco)
+Widescreen 3D	3D panoramico
+In hybrid layout, the side of the two small screens	Nella disposizione ibrida, il lato dei due schermi piccoli
+Cross	Croce
+Circle	Cerchio
+Square	Quadrato
+Triangle	Triangolo
+D-pad 	Croce direzionale 
+ was on 	 era su 
+: removed there.	: rimosso da lì.
+: it gets 	: riceve 
+Button icons	Icone dei pulsanti
+The same choice as in the launcher's Settings	La stessa scelta delle Impostazioni del launcher
+Auto	Auto
+Volume	Volume
+The sound is muted	L'audio è disattivato
+Mute	Disattiva audio
+No sound at all; the volume stays as it is	Nessun suono; il volume resta com'è
+Mute in the background	Disattiva audio in background
+No sound while another window is active (off by default)	Nessun suono mentre è attiva un'altra finestra (disattivato per impostazione predefinita)
+Keys by their place	Tasti per posizione
+On: a key keeps its place whatever the keyboard layout (W A S D are Z Q S D on AZERTY). Off: the letter printed on it	Attivato: un tasto mantiene il suo posto qualunque sia la disposizione della tastiera (W A S D sono Z Q S D su AZERTY). Disattivato: la lettera stampata sopra
+TOUCH SCREEN	TOUCH SCREEN
+Stylus cursor	Cursore dello stilo
+The stick that moves a cursor over the bottom screen, for playing without a mouse	La levetta che muove un cursore sullo schermo inferiore, per giocare senza mouse
+Right stick	Levetta destra
+Left stick	Levetta sinistra
+Cursor speed	Velocità del cursore
+How fast the cursor crosses the screen	Quanto velocemente il cursore attraversa lo schermo
+Cursor acceleration	Accelerazione del cursore
+Slower near the middle of the stick for aiming, faster when it stays pushed all the way	Più lento vicino al centro della levetta per mirare, più veloce quando resta spinta fino in fondo
+Touch: the stylus stays down at the cursor while held; moving the cursor meanwhile draws a line (passes, runs, shots in a match). Tap: a short touch at the cursor.	Tocca: lo stilo resta appoggiato sul cursore finché il pulsante è premuto; muovere il cursore nel frattempo traccia una linea (passaggi, corse, tiri in partita). Picchietta: un tocco breve sul cursore.
+Touch and Tap act at the controller's cursor; the mouse's left button is the stylus too.	Tocca e Picchietta agiscono sul cursore del controller; anche il tasto sinistro del mouse è lo stilo.
+Mods	Mod
+Touch (hold)	Tocca (tieni premuto)
+Tap	Picchietta
+Could not erase slot 	Impossibile cancellare lo slot 
+Erase this savestate	Cancella questo savestate
+Load the savestate in slot %d? Where you are now in the game is lost unless you saved it.	Caricare lo savestate dello slot %d? Il punto in cui sei ora nel gioco andrà perso se non l'hai salvato.
+Erase the savestate in slot %d? This cannot be undone. The game's own save is not touched.	Cancellare lo savestate dello slot %d? Non si può annullare. Il salvataggio del gioco non viene toccato.
+Erase	Cancella
+Language	Lingua
+The pause menu's language; the game's own text stays the cartridge's	La lingua del menu di pausa; il testo del gioco resta quello della cartuccia

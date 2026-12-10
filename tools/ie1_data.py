@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """IE1's players, techniques, teams, matches, items, shops and recruitment as JSON, and back into a mod.
 
-  python3 tools/ie1_data.py export build/ie1.pak data.json          # or the .nds (YEEF)
+  python3 tools/ie1_data.py export build/ie1.pak data.json          # or the .nds (YEEF, YEEP, YEEI)
   python3 tools/ie1_data.py apply build/ie1.pak data.json mods/MyBalance
   python3 tools/ie1_data.py apply build/ie1.pak data.json mods/MyBalance --mod mods/Other  # over a mod
 
@@ -10,13 +10,16 @@ unitbase.dat (96 bytes a player), unitstat.dat (80), unitno.dat, usearch.dat (56
 command.STR, cmd_cond.dat (12), team.pkb (320), gamerule.dat (72), item.dat (48), shop.dat (64) and its
 names (ShopName.dat), fmt.pkb (1 568), HeadhuntData.dat and ScoutData.dat; this tool reads and writes
 them with ie2_data's functions, and the JSON has the same keys. What differs (docs/modding/IE1-DATA.md):
-  games.dat   in data_iz/logic/fr/ (data_iz/logic/ in IE2)
+  games.dat   in data_iz/logic/<language>/ (data_iz/logic/ in IE2)
   music       games.dat 0x12 is one byte, the sequence P<n> of the match; 0x13 another, the sequence
               SR_<nnn> played with it (0: none), both given to the sound code by ov001 (0x020FD738, its
               "P%02d" and "SR_%03d" names at 0x02039EF8 and 0x02039F3C). IE2 has 0 there in every match,
               so its u16 is the same number.
-The mods it writes say "game = YEEF". The JSON is made from the player's own game: keep it to
-yourself, share the mod (patches).
+Every European cartridge works: the French (YEEF, config/ie1, tables in data_iz/logic/fr), the
+English (YEEP, config/ie1en, logic/en) and the Italian (YEEI, config/ie1it, logic/it) one; the tool
+picks the config by the game code of the image. The mods it write say "game = YEEF" (YEEP, YEEI): the
+tables hold names, so a mod is made for one cartridge. The JSON is made from the player's own game:
+keep it to yourself, share the mod (patches).
 """
 
 import argparse
@@ -30,12 +33,24 @@ import hd_text  # noqa: E402
 import ie2_data as d  # noqa: E402  (the tables, shared with IE2)
 import mod as modtool  # noqa: E402
 from ntr import bps  # noqa: E402
-from ntr.games import mod_games  # noqa: E402
+from ntr.games import catalog, game_codes, mod_games  # noqa: E402
 
-GAME = "ie1"
+GAME = "ie1"  # the cartridge's config, set by read() from the image's game code
 LOGIC, COMMON = d.LOGIC, d.COMMON
 SHOP_NAMES = "ShopName.dat"
-FOLDERS = {"games.dat": LOGIC}  # the tables not where IE2 has them
+GAMES = ("ie1", "ie1en", "ie1it")  # the IE1 cartridges' configs
+
+
+def select(code: str) -> str:
+    """Point GAME and LOGIC at the cartridge of this game code; its config name."""
+    global GAME, LOGIC
+    game = next((g for g in GAMES if code in game_codes(g)), None)
+    if game is None:
+        raise SystemExit(f"error: game code {code} is not an Inazuma Eleven 1 cartridge this tool knows ({', '.join(GAMES)})")
+    GAME = game
+    # The cartridge's one language (the French config's dumps.json older than "languages": fr).
+    LOGIC = f"data_iz/logic/{(catalog(game)['dumps'][0].get('languages') or ['fr'])[0]}"
+    return game
 
 
 def letters() -> tuple[dict[int, str], dict[str, int]]:
@@ -84,12 +99,13 @@ def read(image: Path, base: Path | None):
     rom = modtool.load_image(image)
     if not rom.header.game_code.startswith("YEE"):
         raise SystemExit(f"error: {image} is not Inazuma Eleven (game code {rom.header.game_code}; IE2: tools/ie2_data.py)")
+    select(rom.header.game_code)
 
-    def get(name: str, folder: str = LOGIC) -> bytes:
-        folder = FOLDERS.get(name, folder)
+    def get(name: str, folder: str | None = None) -> bytes:
+        folder = folder or LOGIC  # games.dat too: in the language's folder (IE2: data_iz/logic)
         retail = modtool.original(rom, f"files/{folder}/{name}")
         if retail is None:
-            raise SystemExit(f"error: {folder}/{name} is not in {image} (IE1, French cartridge?)")
+            raise SystemExit(f"error: {folder}/{name} is not in {image} ({GAME}: {rom.header.game_code})")
         if base:
             whole, patch = base / "files" / folder / name, base / "files" / folder / (name + modtool.PATCH)
             if whole.exists():
@@ -102,7 +118,7 @@ def read(image: Path, base: Path | None):
 
 def export(get) -> dict:
     unit, uids = get("unitbase.dat"), get("unitno.dat")
-    return {"game": "ie1",
+    return {"game": GAME,
             "players": d.players(unit, get("unitstat.dat"), uids, get("usearch.dat")),
             "techniques": d.techniques(get("command.dat"), get("command.STR")),
             "partner_lists": d.partner_lists(get("cmd_cond.dat"), unit, uids),
@@ -128,8 +144,8 @@ def cmd_export(args) -> int:
 def cmd_apply(args) -> int:
     get, rom = read(args.image, args.mod)
     doc = json.loads(args.json.read_text(encoding="utf-8"))
-    if doc.get("game", "ie1") != "ie1":
-        raise SystemExit(f"error: {args.json} is made from {doc['game']}, not IE1")
+    if doc.get("game", "ie1") != GAME:
+        raise SystemExit(f"error: {args.json} is made from {doc.get('game', 'ie1')}, not {GAME} (the image's cartridge)")
     unit, stat, cmd = bytearray(get("unitbase.dat")), bytearray(get("unitstat.dat")), bytearray(get("command.dat"))
     team, games = bytearray(get("team.pkb")), bytearray(get("games.dat"))
     item = bytearray(get("item.dat"))
@@ -172,7 +188,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     e = sub.add_parser("export", help="the game's tables (or a mod's) as JSON")
-    e.add_argument("image", type=Path, help="the game: ie1.pak or the .nds")
+    e.add_argument("image", type=Path, help="the game: ie1.pak (ie1en.pak, ie1it.pak) or the .nds")
     e.add_argument("out", type=Path)
     e.add_argument("--mod", type=Path, help="read the tables of this mod instead of the game's")
     a = sub.add_parser("apply", help="a mod (patches) from an edited JSON")

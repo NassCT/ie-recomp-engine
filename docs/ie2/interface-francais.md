@@ -10,6 +10,8 @@ Le launcher, le menu pause et les messages du premier lancement existent en troi
 
 ![Les réglages en français](images/launcher-fr-reglages.png)
 
+Le menu pause du jeu existe aussi en **italien** et en **japonais** (`runtime/ui/lang/it.tsv`, `ja.tsv`), les langues des cartouches d'Inazuma Eleven prises en charge : il démarre dans la langue de la cartouche (`ui_language` du dump) et se change dans sa page Général (« Langue »). Ces deux traductions attendent la relecture d'un locuteur natif. `ui_lang.py` traite toutes les langues, ou une seule avec `--lang it`.
+
 ## Comment ça marche
 
 Dans le code, chaque texte s'écrit `L("Play")`. Quand la langue est le français, `L` (dans `runtime/src/lang.cpp`) cherche la phrase anglaise dans le catalogue compilé `runtime/src/ui_lang_fr.h` et renvoie la traduction. Si la phrase n'y est pas, l'anglais s'affiche : il n'y a jamais de trou.

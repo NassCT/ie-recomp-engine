@@ -23,9 +23,13 @@ python3 -m unittest discover -s tools/tests -t tools
 python3 tools/test_game.py
 ```
 
-Dumps not in `dumps.json` are refused. For experiments, use `--allow-unknown`. Every tool takes `--game <game>`
-(or `NTR_GAME`) to work on another `config/<game>`; the default is `ie2fr`, the other game is `ie1` (Inazuma Eleven 1,
-see below). Each game has its own build folders, `build/<dir>-<game>`.
+Dumps not in `dumps.json` are refused. Each dump there has its SHA-1, its version (`game_code`, `stem`, `title`...,
+see "Versions of the game"), and where it comes from, for the launcher's list of games: `region`, the cartridge's
+market (`EUR` Europe, `FRA` France, `ITA` Italy, `JPN` Japan..., `REGIONS` in `tools/gen_known_dumps.py`), and
+`languages`, the languages of the game's text on it (ISO 639-1, the default one first: `["en"]`, `["fr"]`).
+`tools/gen_known_dumps.py` refuses a dump without them. For experiments, use `--allow-unknown`. Every tool takes `--game <game>`
+(or `NTR_GAME`) to work on another `config/<game>`; the default is `ie2fr`, the others are `ie1`, `ie1en` and `ie1it` (Inazuma
+Eleven 1, see below). Each game has its own build folders, `build/<dir>-<game>`.
 
 ## Branches
 
@@ -133,9 +137,63 @@ loads a track's sequence apart from its bank), the sound mixer at the DS rate, a
 (`config/ie1/achievements`, IE2's without "finish the story": IE1's mark of a finished save is not checked) and the
 Discord presence (intro video, title screen, story, with the save's chapter and team; `game_ie1.h`). Test:
 `test_ie1_features.py`. Not done for IE1 yet: the Discord places and match score, the session log's screen names,
-the save reader of the launcher (IE2's format) and the text tool (`ie2_text.py`). The other European cartridges (`YEEP`
-English, `YEEI` Italian) have the same code but for a few bytes (the language) and 0x560 bytes of data: each needs
-its own `dsd/` and addresses, or a `code_variants.tsv` like Tempête de Glace's.
+the save reader of the launcher (IE2's format) and the text tool (`ie2_text.py`).
+
+### The other European cartridges (`ie1en`, `ie1it`)
+
+| Config | Cartridge | SHA-1 | Region, languages | Menu |
+|---|---|---|---|---|
+| `ie1` | `YEEF`, France | `7fd6dfbd3821b17e0f8dbbf0bcea151c659d2b52` | `FRA`, `["fr"]` | `fr` |
+| `ie1en` | `YEEP`, Europe (English) | `d55169c0b93d26b4037379d3b81a61b5404945e5` | `EUR`, `["en"]` | `en` |
+| `ie1it` | `YEEI`, Italy | `c9208e3548a690bf74a481c4eaad61277fe862e5` | `ITA`, `["it"]` | `it` |
+
+Each European cartridge holds one language only (one `data_iz/.../<lang>` folder, no choice in the game). Their code
+is the same build but they cannot share a config (nor a `code_variants.tsv`): the main ARM9 differs in size (FR
+0xc2a38, EN 0xc24d8, IT 0xc2838 bytes decompressed), the language function at 0x0209d648 is 4 bytes longer on `YEEP`,
+and everything after it moves: the data, the BSS and the overlay bases by −0x560 (EN) and −0x200 (IT) from the
+French ones. Overlay code moves with them; 83 overlays differ by their pointers only, ARM7 is the same. A new
+cartridge of the same build (Germany, Spain) is mostly automatic:
+
+```sh
+python3 tools/analyze.py --game ie1de dsd <dump>                              # needs build/dsd-ie1de/extract
+python3 tools/port_names.py --from ie1 --to ie1de && python3 tools/analyze.py --game ie1de names
+python3 tools/port_addresses.py --from ie1 --to ie1de --header runtime/src/game_ie1.h  # game_ie1de.h
+```
+
+then `dumps.json` (its `short_name`, `region`, `languages`, `ui_language`), `dsprot.tsv` and the Mobiclip blob of
+`code_blobs.tsv` moved by the overlay delta (checked against the `dsd/` symbols), `hle.tsv` with the blob's name,
+`charset.tsv` and `achievements/` copied, `game/icon_<game>.ico`, `tools/gen_known_dumps.py --game <game>`, the
+cartridge's addresses in `tools/bot/ie1_match.py` (`ADDRESSES`, chosen from the game code in RAM at 0x027FFE0C) and
+its stem in `tools/check_package.py`. `tools/port_addresses.py` maps every function of one config to the other by
+the sequence of function sizes (`difflib`), then follows an address through the literal pools that load it; each
+address of the header gets votes, and the test `test_port_addresses.py` checks `game_ie1en.h` and `game_ie1it.h`
+against them. Save files have the same layout (`INAZUMA_11_EU` and the game code at 0x14). `tools/ie1_data.py`
+reads each cartridge's language folder (`--game ie1en`), and writes the cartridge's code in a mod's `game =`.
+
+Checked headless on `YEEP` (with `tools/bot/drive.py`): intro video, title screen, name keyboard, the opening and
+its video, the club room, the school grounds, the first match against the Rugby Club played by the bot to the
+result, an in-game save and a second launch that loads it. `YEEI` passes the same inputs (`test_ie1_regions.py`,
+which also draws the pause menu in Italian and Japanese).
+
+## Interface languages
+
+The pause menu and the engine's own text (notices, achievements, mod settings) come in English, French, Italian and
+Japanese: every language of a supported cartridge is a language of the engine. The code writes English, `L("Play")`;
+`runtime/src/lang.cpp` looks the text up in the catalogue of the current language (`runtime/ui/lang/<lang>.tsv`,
+compiled to `runtime/src/ui_lang_<lang>.h`) and shows English when a line is missing.
+
+```sh
+python3 tools/ui_lang.py update             # adds the code's new texts to every catalogue (empty translation)
+python3 tools/ui_lang.py gen                # writes runtime/src/ui_lang_<lang>.h
+python3 tools/ui_lang.py --lang ja check    # all translated? (without --lang: every language; a test)
+```
+
+The Italian and Japanese catalogues were not written by native speakers: a review is welcome. The Japanese glyphs
+come from a subset of Noto Sans JP (`runtime/ui/fonts/NotoSansJP-Subset.ttf`, SIL Open Font License,
+`licenses/noto-sans-jp.txt` in the kit), merged into the menu's fonts. After a change of `ja.tsv`, check that its
+characters are in the subset: `tools/embed_font.py --japanese <NotoSansJP-Regular.ttf>` makes the subset again from
+the catalogue, then `tools/embed_font.py` writes `runtime/ui/fonts_embedded.h`. A language is added in `tools/ui_lang.py` (`LANGUAGES`),
+`ntr::Language` and `runtime/src/lang.cpp`.
 
 ## Versions of the game (Tempête de Feu, Tempête de Glace)
 
@@ -193,7 +251,7 @@ the launcher sets (each setting has one place: the launcher no longer shows the 
 | `[video]` | `layout` (`hybrid`, default: a 16:9 window by the monitor's height, both screens in a column and the bottom one enlarged; `stacked`: one above the other as on the DS; `side-by-side`; `single`: one screen only; `wide` and `ultrawide`: one screen large in a 16:9 or 21:9 window, the other small over it, dragged with the right mouse button and resized with the wheel; an older `wide_layout = true/false` is read as `hybrid`/`stacked`), `wide_side` (`left` or `right`: the side of the column in `hybrid`), `pip_spot` (`top-left` ... `bottom-right`, eight snap spots, or `custom` at `pip_x`, `pip_y` percent of the window), `pip_size` (10 to 60 % of the window's height), `swap_screens` (the two screens trade places; shortcut `swap_screens`, F4), `widescreen` (experimental, `wide`/`ultrawide` only: the 3D 340 or 448 pixels wide, see [`GRAPHICS.md`](../graphics/GRAPHICS.md)), `window_scale` (window size, only `stacked` and `side-by-side`), `resolution_3d` (1 to 10), `fullscreen`, `filter` (`nearest`, `linear`, `sharp` = crisp pixels without uneven sizes, or `lcd` = `sharp` with the DS screen grid), `api` (`auto` = SDL_GPU on the API SDL picks, Direct3D 12 or Vulkan, else SDL's default renderer, Direct3D 11 on Windows and OpenGL on Linux; `d3d11` (Windows only) and `opengl` = SDL's renderer on that API; `vulkan` and `d3d12` (Windows only) = SDL_GPU, in beta; if the chosen one does not open, it falls back to the default; applies when the game opens), `integer_scale` (enlarge only by integer multiples, only `stacked` and `side-by-side`), `post_aa` (`off`, `fxaa` or `smaa`: anti-aliasing of the 3D over the finished image, not with `d3d11` or `opengl`; the HUD and text stay out through the 3D mask), `upscaler` (`off` or `fsr1`: AMD FSR 1 enlarges the 3D to the window size, instead of the filter; not with `d3d11` or `opengl`), `smooth_textures` (bilinear filtering of the 3D textures, default `false`). The plans for GPU, AA and upscalers are in [`GRAPHICS.md`](../graphics/GRAPHICS.md); HD texture packs are mods ([`MODS.md`](../modding/MODS.md)) |
 | `[audio]` | `volume` (0 to 100); `interpolation`: `off` (default, the DS holds each channel sample), `linear` or `cubic` (smoother than the DS; `NTR_SOUND_INTERPOLATION` overrides it) |
 | `[game]` | `fast_forward_speed`: fast-forward speed, 2 to 10 (times normal; default 4); `rewind`, `rewind_seconds`; `save`: the file in `saves/` the game loads and writes (default `ie2.sav`; the launcher chooses it in "Play") |
-| `[ui]` | `language`: language of the game's pause menu, `fr` (IE2's default, `ui_language` in `dumps.json`) or `en`; the game's text does not change. The launcher sets it. `achievement_popups` (default `true`): a notice in the corner of the screen when an achievement is unlocked. `discord_presence` (default `true`; the launcher's Settings → About, which also governs the launcher's own presence): Discord Rich Presence (`runtime/src/discord.cpp`, local IPC with the Discord app, no SDK; only in player sessions; `NTR_DISCORD_APP_ID` changes the application ID). `button_icons` (`auto`, `xbox`, `playstation`, `nintendo` or `keyboard`): the button icons of the pause menu, the same setting as the launcher's Settings › Controls, which writes it |
+| `[ui]` | `language`: language of the game's pause menu, `en`, `fr`, `it` or `ja` (the cartridge's by default: `ui_language` in `dumps.json`); the game's text does not change. The launcher sets it, and the menu's General page changes it. `achievement_popups` (default `true`): a notice in the corner of the screen when an achievement is unlocked. `discord_presence` (default `true`; the launcher's Settings → About, which also governs the launcher's own presence): Discord Rich Presence (`runtime/src/discord.cpp`, local IPC with the Discord app, no SDK; only in player sessions; `NTR_DISCORD_APP_ID` changes the application ID). `button_icons` (`auto`, `xbox`, `playstation`, `nintendo` or `keyboard`): the button icons of the pause menu, the same setting as the launcher's Settings › Controls, which writes it |
 | `[mods]` | `enabled`: mods of `mods/` turned on (folder and `.zip` names), comma-separated; when two mods replace the same file, the later one wins (the launcher's Mods page takes care of this; see [`MODS.md`](../modding/MODS.md)) |
 | `[keyboard]` | one line per DS button (`A`, `B`, ..., `UP`, `DOWN`) and per shortcut (`fast_forward`, `fast_forward_toggle`, `turbo`, `turbo_toggle`, `screenshot`, `debug_dump`, `fullscreen`, `save_state`, `load_state`, `state_slot_prev`, `state_slot_next`, `menu`, `rewind`, `pause`, `swap_screens`), keys separated by commas, for example `SELECT = Left Shift, Right Shift, Backspace`. Empty turns it off. With `by_position = true` (the default) a key is an SDL scancode name, its place on a US QWERTY keyboard whatever the layout (`UP = W` is Z on AZERTY), and the pause menu and the launcher show the name the player's layout prints; with `false`, SDL key names of the layout (files from before 0.1.61: a file without `by_position` is moved over once, keys still at the old defaults taking the new ones and keys the player chose kept at their place). The launcher's Settings › Controls reads and writes this section too, in every version's file of the game. |
 | `[gamepad]` | the same, with buttons by position (`south`, `east`, `west`, `north`), `start`, `back`, `leftshoulder`, `dpup` etc., and axes with a direction (`lefty-` = analog stick up, `righttrigger`). By default, the left stick also moves the d-pad. |
@@ -315,11 +373,12 @@ python3 tools/release.py --platform linux   # the same for Linux (system compile
 python3 tools/release.py --game ie2fr       # a kit of IE2 only
 ```
 
-The kit holds every game of `--game` (default `ie2fr,ie1`, the main game first). Each game's own files (`game.txt`
+The kit holds every game of `--game` (default `ie2fr,ie1,ie1en,ie1it`, the main game first). Each game's own files (`game.txt`
 with its game, stem and versions, `manifest.tsv`, `dsprot.tsv`, `code_variants.tsv`, `icon.ico`, `achievements/`,
 `mods/`) are in `games/<game>/`; the main game's are also at the top of the kit, where launchers that know a single
 game per kit look for them. The top `game.txt` lists the versions of every game
-(`versions=BEEF:ie2firestorm,BEBF:ie2blizzard,YEEF:ie1`) and the games (`games=ie2fr,ie1`). The launcher (ie-recomp,
+(`versions=BEEF:ie2firestorm,BEBF:ie2blizzard,YEEF:ie1,YEEP:ie1en,YEEI:ie1it`) and the games
+(`games=ie2fr,ie1,ie1en,ie1it`). The launcher (ie-recomp,
 `prepare.rs`, `Sdk::for_version`) builds the game of the version the player chose, with its own code modules
 (`modules/`, `modules-ie1/`) and build stamp; next to the executables, IE1's achievements are in `achievements-ie1/`,
 which the game reads before `achievements/` (`runtime/src/achievements.cpp`).

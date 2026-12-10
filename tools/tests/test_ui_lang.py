@@ -59,31 +59,37 @@ class CatalogueTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.report = ui_lang.check()
+        cls.reports = [ui_lang.check(lang=lang) for lang in ui_lang.LANGUAGES]
+        cls.report = cls.reports[0]
 
     def test_every_call_is_readable(self):
         self.assertEqual([f"{c.path.name}:{c.line}: {c.error}" for c in self.report.unreadable], [])
 
     def test_every_text_is_translated(self):
-        self.assertEqual(self.report.missing, [], "run python tools/ui_lang.py update, then translate fr.tsv")
+        for r in self.reports:
+            self.assertEqual(r.missing, [], f"run python tools/ui_lang.py update, then translate {r.lang}.tsv")
 
     def test_no_unused_text(self):
-        self.assertEqual(self.report.unused, [], "run python tools/ui_lang.py update --prune")
+        for r in self.reports:
+            self.assertEqual(r.unused, [], "run python tools/ui_lang.py update --prune")
 
     def test_formats_kept(self):
-        self.assertEqual(self.report.bad_format, [])
+        for r in self.reports:
+            self.assertEqual(r.bad_format, [], r.lang)
 
     def test_header_up_to_date(self):
-        self.assertFalse(self.report.header_stale, "run python tools/ui_lang.py gen")
+        for r in self.reports:
+            self.assertFalse(r.header_stale, f"run python tools/ui_lang.py gen ({r.lang})")
 
     def test_spaces_at_the_ends_kept(self):
         # The texts are pieces glued to names and numbers: their outer spaces matter. French
         # adds one before : ; ! ? (" : un choix" for ": a choice"), the only difference allowed.
-        for en, fr in ui_lang.read_catalogue().items():
-            with self.subTest(en=en):
-                french_space = en[:1] in ":;!?" and fr[:2] == " " + en[:1]
-                self.assertEqual(en[:1] == " " or french_space, fr[:1] == " ")
-                self.assertEqual(en[-1:] == " ", fr[-1:] == " ")
+        for lang in ui_lang.LANGUAGES:
+            for en, fr in ui_lang.read_catalogue(ui_lang.catalogue_path(lang)).items():
+                with self.subTest(lang=lang, en=en):
+                    french_space = lang == "fr" and en[:1] in ":;!?" and fr[:2] == " " + en[:1]
+                    self.assertEqual(en[:1] == " " or french_space, fr[:1] == " ")
+                    self.assertEqual(en[-1:] == " ", fr[-1:] == " ")
 
 
 def _compiler():

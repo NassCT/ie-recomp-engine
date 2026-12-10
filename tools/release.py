@@ -12,12 +12,12 @@ The launcher is IE Recomp (the ie-recomp repository): it downloads this kit, the
 compiles the game on the player's PC from their own dump. The kit is the only package; --kit is
 still accepted (the release workflow and older notes pass it) and changes nothing.
 
-The kit holds every game of --game (config/<game>, comma-separated, default ie2fr,ie1: IE2 and
-IE1). Each game provides its manifest, its DS Protect list, its icon, its achievements
-(config/<game>/achievements) and its own mods (config/<game>/mods/<name>, installed with the
-game); the launcher compiles it with the runtime headers of that game (-DNTR_GAME=<game> in
-CMake). The first game is the kit's main game: its files are also at the top of the kit, where
-launchers that know a single game per kit look for them.
+The kit holds every game of --game (config/<game>, comma-separated, default ie2fr,ie1,ie1en,ie1it:
+IE2, then IE1 in French, English and Italian). Each game provides its manifest, its DS Protect
+list, its icon, its achievements (config/<game>/achievements) and its own mods
+(config/<game>/mods/<name>, installed with the game); the launcher compiles it with the runtime
+headers of that game (-DNTR_GAME=<game> in CMake). The first game is the kit's main game: its
+files are also at the top of the kit, where launchers that know a single game per kit look for them.
 
 Everything is written to build/release/:
   - ie-recomp-kit-<version>-<platform>.zip and sha256sums.txt, which the launcher's updater
@@ -78,7 +78,7 @@ TOOLS = ROOT / "build" / "tools"
 RELEASE_DIR = ROOT / "build" / "release"
 
 # Every game of the kit, the main one first (tools/release.py --game).
-DEFAULT_GAME = "ie2fr,ie1"
+DEFAULT_GAME = "ie2fr,ie1,ie1en,ie1it"
 KIT_PACKAGE = "ie-recomp-kit"
 
 # llvm-mingw, one release for both hosts.
@@ -121,6 +121,7 @@ LICENSES = (
     (None, "imgui.txt"),
     ("runtime/ui/fonts/OFL-Kanit.txt", "kanit.txt"),
     ("runtime/ui/fonts/OFL-BarlowSemiCondensed.txt", "barlow-semi-condensed.txt"),
+    ("runtime/ui/fonts/OFL-NotoSansJP.txt", "noto-sans-jp.txt"),
     ("runtime/shaders/LICENSE-fidelityfx-fsr.txt", "fidelityfx-fsr.txt"),
     ("runtime/shaders/LICENSE-smaa.txt", "smaa.txt"),
 )

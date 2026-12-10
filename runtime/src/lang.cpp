@@ -1,24 +1,38 @@
-// The interface language (launcher and pause menu): English or French.
+// The interface language (launcher and pause menu): English, French, Italian or Japanese.
 //
-// The code writes every text in English: L("English"). For French, L looks the English text up in a catalogue (runtime/ui/lang/fr.tsv, turned into
-// ui_lang_fr.h by tools/ui_lang.py, sorted bytewise) and falls back to English when it is
-// missing. See docs/decisions/0003 in the project repository (ie-recomp-projet).
+// The code writes every text in English: L("English"). For another language, L looks the English
+// text up in that language's catalogue (runtime/ui/lang/<lang>.tsv, turned into ui_lang_<lang>.h
+// by tools/ui_lang.py, sorted bytewise) and falls back to English when it is missing. See
+// docs/decisions/0003 in the project repository (ie-recomp-projet).
 //
 // No other dependency than the C++ library: tools/tests/test_ui_lang.py compiles this file
 // alone with a small test program.
 #include <atomic>
 #include <cstring>
 #include <iterator>
+#include <span>
 
 #include <ntr/common.h>
 
 #include "ui_lang_fr.h"
+#include "ui_lang_it.h"
+#include "ui_lang_ja.h"
 
 namespace ntr {
 
 namespace {
 
 std::atomic<Language> g_language{Language::English};
+
+// The catalogue of a language; empty for English.
+std::span<const UiText> catalogue(Language language) {
+    switch (language) {
+        case Language::French: return kUiFrench;
+        case Language::Italian: return kUiItalian;
+        case Language::Japanese: return kUiJapanese;
+        default: return {};
+    }
+}
 
 }  // namespace
 
@@ -29,18 +43,40 @@ Language language() { return g_language; }
 const char* language_code(Language language) {
     switch (language) {
         case Language::French: return "fr";
+        case Language::Italian: return "it";
+        case Language::Japanese: return "ja";
         default: return "en";
     }
 }
 
-const char* translate_fr(const char* en) {
-    // Binary search: kUiFrench is sorted by its English text, compared as bytes (strcmp).
-    const UiText* lo = std::begin(kUiFrench);
-    size_t count = std::size(kUiFrench);
+const char* language_name(Language language) {
+    switch (language) {
+        case Language::French: return "Français";
+        case Language::Italian: return "Italiano";
+        case Language::Japanese: return "日本語";
+        default: return "English";
+    }
+}
+
+bool language_from_code(const std::string& code, Language& out) {
+    for (Language l : {Language::English, Language::French, Language::Italian, Language::Japanese}) {
+        if (code.rfind(language_code(l), 0) == 0) {
+            out = l;
+            return true;
+        }
+    }
+    return false;
+}
+
+const char* translate(Language language, const char* en) {
+    // Binary search: each catalogue is sorted by its English text, compared as bytes (strcmp).
+    const std::span<const UiText> table = catalogue(language);
+    const UiText* lo = table.data();
+    size_t count = table.size();
     while (count > 0) {
         size_t half = count / 2;
         int c = std::strcmp(lo[half].en, en);
-        if (c == 0) return lo[half].fr;
+        if (c == 0) return lo[half].tr;
         if (c < 0) {
             lo += half + 1;
             count -= half + 1;
@@ -51,10 +87,20 @@ const char* translate_fr(const char* en) {
     return nullptr;
 }
 
+const char* translate_fr(const char* en) { return translate(Language::French, en); }
+
 const char* L(const char* en) {
-    if (language() != Language::French) return en;
-    const char* fr = translate_fr(en);
-    return fr ? fr : en;
+    const Language now = language();
+    if (now == Language::English) return en;
+    const char* tr = translate(now, en);
+    return tr ? tr : en;
+}
+
+const char* english_of(const char* text) {
+    for (const UiText& t : catalogue(language())) {
+        if (t.tr == text || std::strcmp(t.tr, text) == 0) return t.en;
+    }
+    return text;
 }
 
 std::string ascii_fold(const std::string& text) {

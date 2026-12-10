@@ -26,7 +26,7 @@ def column_header(path: Path) -> str:
 # The keys every config/<game>/dumps.json has (tools/extract.py, tools/gen_known_dumps.py), and
 # the columns of the .tsv files (tools/analyze.py, tools/port_names.py, ntr-recomp).
 DUMPS_KEYS = {"game_code", "maker_code", "canonical", "dumps"}
-DUMP_KEYS = {"variant", "region", "name", "size", "sha1", "notes"}
+DUMP_KEYS = {"variant", "region", "languages", "name", "size", "sha1", "notes"}
 TSV_HEADERS = {"hle.tsv": "# name\thle_id\treason",
                "names.tsv": "# module\taddress\tname\tevidence",
                "code_blobs.tsv": "# module\taddress\tsize\tmode\tname\tevidence"}
@@ -46,6 +46,15 @@ class Ie2ConfigTest(unittest.TestCase):
             self.assertLessEqual(set(dump) - DUMP_KEYS, {"supported", *VERSION_FIELDS})
         codes = {d.get("game_code", ie2["game_code"]) for d in ie2["dumps"] if is_supported(ie2, d)}
         self.assertEqual(codes, {"BEEF", "BEBF"})
+
+    def test_every_dump_has_region_and_languages(self):
+        # The launcher shows each cartridge's region and languages (tools/gen_known_dumps.py).
+        from gen_known_dumps import check_dumps
+        for path in sorted((ROOT / "config").glob("*/dumps.json")):
+            with self.subTest(game=path.parent.name):
+                check_dumps(load(path))
+        for dump in load(IE2 / "dumps.json")["dumps"]:
+            self.assertEqual((dump["region"], dump["languages"]), ("FRA", ["fr"]))
 
     def test_no_update_repository_yet(self):
         # The launcher would otherwise offer the releases of that repository as updates (2.3.f-1).

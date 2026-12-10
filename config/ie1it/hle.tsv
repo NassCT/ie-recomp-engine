@@ -1,0 +1,52 @@
+# Functions whose recompiled body is replaced by a host implementation (runtime/src/hle.cpp).
+# name	hle_id	reason
+# IE2's list (config/ie2fr/hle.tsv): IE1 has the same engine, its names come from IE2's by
+# tools/port_names.py, then from the French cartridge's (config/ie1) to this one. The HD text hooks
+# use this cartridge's addresses in runtime/src/game_ie1it.h.
+_ll_mul	ll_mul	CodeWarrior runtime -> native 64-bit math
+_ll_sdiv	ll_sdiv	native; entry shares body with _ll_mod
+_ll_mod	ll_mod	native
+_ull_div	ull_div	native
+_ull_mod	ull_mod	native; entry jumps into _ll_sdiv body
+_s32_div_f	s32_div	native; q in r0, r in r1
+_u32_div_f	u32_div	native; q in r0, r in r1
+DC_FlushAll	nop	no data cache on the host
+DC_InvalidateRange	nop	no data cache on the host
+DC_StoreRange	nop	no data cache on the host
+DC_FlushRange	nop	no data cache on the host
+DC_WaitWriteBufferEmpty	nop	no write buffer on the host
+IC_InvalidateAll	nop	recompiled code never changes
+IC_InvalidateRange	nop	recompiled code never changes
+OS_Halt	os_halt	waits for the next interrupt on the host scheduler
+OS_SaveContext	os_save_context	thread switch on host fibers
+OS_LoadContext	os_load_context	thread switch on host fibers
+CARDi_ReadRomWithCPU	card_read_cpu	copies from the user's ROM image instead of driving the card bus
+CARDi_TryReadCardDma	card_no_dma	forces the CPU path above (returns 0)
+OS_InitContext	os_init_context	forgets the host fiber of a reused OSContext
+FS_OpenFileEx	fs_open_file	logs the path to the session log, then runs it
+FS_OpenFileFast	fs_open_file_fast	logs the file id to the session log, then runs it
+FS_StartOverlay	fs_start_overlay	marks the overlay active for indirect calls, then runs it
+OS_IrqHandler	os_irq_handler	IRQ dispatch + OS_IrqHandler_ThreadSwitch on host fibers (same ITCM literal pool as IE3)
+Task_RunAll	task_run_all	game coroutines on host fibers (addresses in runtime/src/game_ie2fr.h)
+Task_Yield	task_yield	back to the scheduler fiber
+Task_Exit	task_exit	ends the task's fiber
+blob_ov088_0217a334	mobiclip_decode	Mobiclip decoder blob (hand-written ARM, computed jumps, lr set ahead): runs in the interpreter (NTR_MOBICLIP_BLOB)
+Font_BlitTiled4	font_blit_tiled4	HD text: tags the letter's pixels (text_hd.cpp)
+Font_BlitLinear4	font_blit_linear4	HD text: tags the letter's pixels
+Font_BlitTiled8	font_blit_tiled8	HD text: tags the letter's pixels
+Font_BlitLinear8	font_blit_linear8	HD text: tags the letter's pixels
+NNS_G2dCharCanvasDrawChar	nns_draw_char	HD text: tags the letter's pixels (menus)
+Font2_BlitTiled4	font2_blit_tiled4	HD text: tags the letter's pixels (FONT12T)
+Font2_BlitLinear4	font2_blit_linear4	HD text: tags the letter's pixels (FONT12T)
+Font2_BlitTiled8	font2_blit_tiled8	HD text: tags the letter's pixels (FONT12T)
+Font2_BlitLinear8	font2_blit_linear8	HD text: tags the letter's pixels (FONT12T)
+MIi_CpuCopy16	tags_copy_sdk	HD text: the tags go with the copy
+MIi_CpuCopy32	tags_copy_sdk	HD text: the tags go with the copy
+MIi_CpuCopyFast	tags_copy_sdk	HD text: the tags go with the copy
+MI_CpuCopy8	tags_copy_sdk	HD text: the tags go with the copy
+memcpy	tags_copy_c	HD text: the tags go with the copy
+MIi_CpuClear16	tags_clear_sdk	HD text: a clear takes the tags away
+MIi_CpuClear32	tags_clear_sdk	HD text: a clear takes the tags away
+MIi_CpuClearFast	tags_clear_sdk	HD text: a clear takes the tags away
+MI_CpuFill8	tags_clear_c	HD text: a fill takes the tags away
+memset	tags_clear_c	HD text: a fill takes the tags away

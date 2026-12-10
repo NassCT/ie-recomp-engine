@@ -1,0 +1,35 @@
+{
+  "title": "Inazuma Eleven",
+  "short_name": "ie1it",
+  "number": "1",
+  "subtitle": "",
+  "pak_mb": 200,
+  "ui_language": "it",
+  "update_repo": "",
+  "discord": "true",
+  "discord_app_id": "1579259552942260304",
+  "discord_logo": "https://raw.githubusercontent.com/NassCT/ie-recomp/main/assets/discord/logo.png",
+  "discord_game_image": "",
+  "discord_invite": "https://discord.gg/f9UvJyygQt",
+  "discord_download": "https://github.com/NassCT/ie-recomp/releases/latest",
+  "game_code": "YEEI",
+  "maker_code": "01",
+  "canonical": "retail",
+  "dumps": [
+    {
+      "variant": "retail",
+      "region": "ITA",
+      "languages": [
+        "it"
+      ],
+      "game_code": "YEEI",
+      "stem": "ie1it",
+      "title": "Inazuma Eleven",
+      "subtitle": "",
+      "name": "Inazuma Eleven (Italy).nds",
+      "size": 268435456,
+      "sha1": "c9208e3548a690bf74a481c4eaad61277fe862e5",
+      "notes": "Dump of the owner's Italian cartridge (header title INAZUMA11, NitroSDK 5.4, DS Protect 1.28 in overlay 90): Italian text only. The same engine build as YEEF but for the language tables, its data and its addresses (ARM9 data and BSS 0x200 bytes lower)."
+    }
+  ]
+}

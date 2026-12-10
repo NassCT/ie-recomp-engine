@@ -1,0 +1,29 @@
+# Note di versione del kit del gioco
+
+Traduzione di en.md, dalla versione 0.1.60: stesse versioni, stesse voci. La traduzione attende la revisione di un
+madrelingua; le correzioni sono benvenute.
+
+## 0.1.60
+
+### Novità
+- **Inazuma Eleven 1**: il kit ora compila anche Inazuma Eleven 1 dalla tua cartuccia francese, inglese o italiana, con salvataggi, impostazioni, obiettivi e presenza su Discord propri.
+- **Menu in italiano e giapponese**: il menu di pausa ora esiste anche in italiano e in giapponese. Parte nella lingua della tua cartuccia e si cambia in Generale. Queste traduzioni sono nuove: le correzioni dei madrelingua sono benvenute.
+- **Disposizione degli schermi**: una sola impostazione «Disposizione degli schermi» in Schermo: Sovrapposti, Affiancati, Schermo singolo, Ibrida, Largo e Ultralargo, con un piccolo secondo schermo che puoi spostare e ridimensionare.
+- **3D in widescreen (sperimentale)**: nelle disposizioni Largo e Ultralargo, il 3D può riempire la larghezza in più invece di mostrare delle bande.
+- **Interpolazione dei campioni**: una nuova opzione dell'Audio che ammorbidisce gli strumenti del gioco; disattivata di default per mantenere il suono del DS.
+- **Mod musicali**: una mod può sostituire un brano del gioco (mappe, partite, menu) con un proprio file audio.
+- **Touch screen con il controller**: la levetta destra muove un cursore sullo schermo inferiore, un clic della levetta sinistra tiene premuto lo stilo (per tracciare passaggi e corse in partita) e un clic della levetta destra tocca; ora le partite si giocano con il solo controller (Steam Deck, Big Picture). Velocità e accelerazione sono in Comandi.
+- **Disattiva audio**: l'Audio può silenziare il gioco, o silenziarlo solo quando la sua finestra non è attiva (disattivato di default).
+- **Cancella un savestate**: il cestino sulla scheda di un savestate lo cancella, dopo una conferma.
+
+### Modifiche
+- **Menu di pausa rinnovato**: stesso stile del launcher, testo più grande, e le impostazioni senza effetto sono in grigio.
+- **Ogni impostazione in un solo posto**: schermo, audio, avanti veloce, riavvolgimento e notifiche degli obiettivi si regolano nel menu di pausa; la lingua si sceglie nel launcher o in Generale.
+- **Caricare un savestate chiede conferma**: come sovrascrivere uno slot, perché il punto in cui sei nel gioco va perso.
+- **Tasti per posizione**: Comandi ha un interruttore per associare i tasti alla lettera stampata sopra invece che alla loro posizione sulla tastiera.
+
+### Correzioni
+- **Audio**: niente più crepitii, e l'audio non si allontana più dall'immagine col tempo; volume e intonazione ora sono quelli del DS.
+- **Menu wireless**: Nintendo WFC non resta più su una schermata bianca, e la creazione di uno scambio si può annullare.
+- **Contorni della palla e dei personaggi**: ora i contorni sono allineati con l'anti-aliasing attivo.
+- **Anti-aliasing e FSR 1**: ora funzionano quando l'API grafica è su «Auto».

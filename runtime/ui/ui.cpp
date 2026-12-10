@@ -78,8 +78,9 @@ FontSet g_fonts;
 
 constexpr float kFontPixels = 18.0f;
 
-// The embedded fonts (fonts_embedded.h), the same files as the launcher's. A system font,
-// when one is found, is merged into each of them for the characters they do not have.
+// The embedded fonts (fonts_embedded.h), the same files as the launcher's, with the Japanese
+// one merged into each. A system font, when one is found, is merged too for the characters
+// they still do not have.
 void load_fonts(float scale) {
     ImGuiIO& io = ImGui::GetIO();
     ImFontConfig embedded;
@@ -91,6 +92,14 @@ void load_fonts(float scale) {
     g_fonts.bold = from_memory(kBoldFont, int(sizeof kBoldFont));
     g_fonts.heavy = from_memory(kTitleFont, int(sizeof kTitleFont));
     g_fonts.label = from_memory(kLabelFont, int(sizeof kLabelFont));
+    // Japanese (Noto Sans JP, reduced to the interface's texts) merged into each of them.
+    for (ImFont* target : {g_fonts.text, g_fonts.bold, g_fonts.heavy, g_fonts.label}) {
+        ImFontConfig merge = embedded;
+        merge.MergeMode = true;
+        merge.DstFont = target;
+        io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(kJapaneseFont), int(sizeof kJapaneseFont),
+                                       kFontPixels * scale, &merge);
+    }
 
     static const char* const kSystemFonts[] = {
         "C:/Windows/Fonts/segoeui.ttf",
@@ -1499,6 +1508,19 @@ void general_page() {
                    "rewind_seconds", {"10", "30", "60", "120"}, {"10 s", "30 s", "60 s", "120 s"});
     }
     section(L("INTERFACE"));
+    // The menu's language, by default the cartridge's (ui_language of dumps.json); every
+    // language is named in its own words.
+    const std::vector<const char*> codes = {"en", "fr", "it", "ja"};
+    std::vector<std::string> names;
+    for (Language l : {Language::English, Language::French, Language::Italian, Language::Japanese})
+        names.push_back(language_name(l));
+    choice_row(L("Language"), L("The pause menu's language; the game's own text stays the cartridge's"), "ui",
+               "language", codes, names);
+    static std::string applied;  // the value set_language last read
+    if (get("ui", "language") != applied) {
+        applied = get("ui", "language");
+        set_language(*g_session.config);
+    }
     toggle_row(L("Achievement notifications"),
                L("A notice in the corner of the screen when you unlock an achievement"),
                "ui", "achievement_popups");
@@ -1949,11 +1971,14 @@ void apply_test_page() {
 // The output pixels per logical unit, between begin_overlay_frame and end_overlay_frame.
 float g_overlay_scale = 1;
 
-// An ISO 8601 time ("2026-10-29T14:03:12-03:00") as "29/10/2026 14:03" in French, "2026-10-29 14:03" in English.
+// An ISO 8601 time ("2026-10-29T14:03:12-03:00") as "29/10/2026 14:03" in French and Italian,
+// "2026-10-29 14:03" in English, "2026/10/29 14:03" in Japanese.
 std::string short_date(const std::string& iso) {
     if (iso.size() < 16) return iso;
     const std::string time = iso.substr(11, 5);
     if (language() == Language::English) return iso.substr(0, 10) + " " + time;
+    if (language() == Language::Japanese)
+        return iso.substr(0, 4) + "/" + iso.substr(5, 2) + "/" + iso.substr(8, 2) + " " + time;
     return iso.substr(8, 2) + "/" + iso.substr(5, 2) + "/" + iso.substr(0, 4) + " " + time;
 }
 

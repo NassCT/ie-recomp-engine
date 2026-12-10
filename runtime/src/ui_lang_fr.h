@@ -2,12 +2,9 @@
 // Sorted by the English text, compared as bytes (lang.cpp searches it by halves).
 #pragma once
 
-namespace ntr {
+#include "ui_text.h"
 
-struct UiText {
-    const char* en;
-    const char* fr;
-};
+namespace ntr {
 
 inline constexpr UiText kUiFrench[] = {
     {"\n\nDump your cartridge without modifications.",
@@ -304,6 +301,8 @@ inline constexpr UiText kUiFrench[] = {
      "Touches par leur place"},
     {"L",
      "L"},
+    {"Language",
+     "Langue"},
     {"Left",
      "Gauche"},
     {"Left Ctrl",
@@ -526,6 +525,8 @@ inline constexpr UiText kUiFrench[] = {
      "Les boutons de la DS et les raccourcis du portage"},
     {"The game's volume",
      "Le volume du jeu"},
+    {"The pause menu's language; the game's own text stays the cartridge's",
+     "La langue du menu pause ; le texte du jeu reste celui de la cartouche"},
     {"The pictures on the 3D are filtered instead of showing their pixels (the DS does not filter). Only above ×1",
      "Les images posées sur la 3D sont lissées au lieu de montrer leurs pixels (la DS ne lisse pas). Seulement au-delà de ×1"},
     {"The same choice as in the launcher's Settings",

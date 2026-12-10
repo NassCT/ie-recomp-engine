@@ -8,7 +8,8 @@ entries in each language file (fr.md…). tools/release_notes.py puts them in th
 ## 0.1.60
 
 ### Added
-- **Inazuma Eleven 1**: the kit now also builds Inazuma Eleven 1 from your French cartridge, with its own saves, settings, achievements and Discord presence.
+- **Inazuma Eleven 1**: the kit now also builds Inazuma Eleven 1 from your French, English or Italian cartridge, with its own saves, settings, achievements and Discord presence.
+- **Italian and Japanese menus**: the pause menu now also comes in Italian and Japanese. It starts in your cartridge's language and can be changed in General. These translations are new: corrections from native speakers are welcome.
 - **Screen layouts**: one "Screen layout" setting in Display: Stacked, Side by side, Single screen, Hybrid, Wide and Ultrawide, with a small second screen you can move and resize.
 - **Widescreen 3D (experimental)**: in the Wide and Ultrawide layouts, the 3D can fill the extra width instead of showing bars.
 - **Sample smoothing**: a new Sound option that smooths the game's instruments; off by default to keep the DS sound.
@@ -19,7 +20,7 @@ entries in each language file (fr.md…). tools/release_notes.py puts them in th
 
 ### Changed
 - **Redesigned pause menu**: same look as the launcher, larger text, and settings that have no effect are greyed out.
-- **Each setting in one place**: display, sound, fast forward, rewind and achievement notifications are set in the pause menu; the language is chosen in the launcher.
+- **Each setting in one place**: display, sound, fast forward, rewind and achievement notifications are set in the pause menu; the language is chosen in the launcher or in General.
 - **Loading a savestate asks first**: Load now asks for a confirmation, as saving over a slot does, since where you are in the game is lost.
 - **Keys by their place**: Controls has a switch to bind keys by the letter printed on them instead of their place on the keyboard.
 

@@ -1,0 +1,4 @@
+# Code that the dsd function map classifies as data: ntr-recomp translates it as code (mode arm or thumb).
+# module	address	size	mode	name	evidence
+main	0x02009668	0x24c	arm	blob_main_02009668	same bytes as IE2's blob_main_02009630 (block copy routines), up to func_020098b4
+ov088	0x02179fd4	0x659c	arm	blob_ov088_02179fd4	Mobiclip decoder: same bytes as IE2's blob_ov095_0217e4d4, up to the next dsd data label (0x02180570)

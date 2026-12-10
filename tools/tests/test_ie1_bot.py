@@ -23,11 +23,13 @@ import ie2_match  # noqa: E402
 
 
 class Mem:
-    def __init__(self, players, ball, cam):
+    def __init__(self, players, ball, cam, code="YEEF"):
         self.dir = "/nonexistent"
-        self.players, self.ball, self.cam = players, ball, cam
+        self.players, self.ball, self.cam, self.code = players, ball, cam, code
 
     def read(self, addr, n):
+        if addr == ie1_match.GAME_CODE:
+            return self.code.encode()[:n]
         if addr == ie1_match.PLAYERS:
             raw = bytearray(32 * 0x40)
             for i, (x, y) in self.players.items():
@@ -54,6 +56,13 @@ class Ie1BotTest(unittest.TestCase):
     def tearDown(self):
         ie2_match.DEFEND = ie2_match.KEEPER_PLAYS = ie2_match.GREY_PANEL = False
         ie2_match.SHOT_RANGE, ie2_match.FIELD, ie2_match.GOAL = 150, (40, 576, 40, 700), (308, 22)
+
+    def test_each_cartridge_has_its_addresses(self):
+        for code, players in (("YEEP", 0x0225E300), ("YEEI", 0x0225E660), ("YEEF", 0x0225E860)):
+            ie1_match.LAY.__init__()
+            pos, cam, ball = ie2_match.snap(Mem(KICKOFF, (255, 224, 0), (127, 95), code))
+            self.assertEqual(ie1_match.PLAYERS, players, code)
+            self.assertEqual(round(ball[0]), 255)
 
     def test_kickoff_field_goal_and_camera(self):
         pos, cam, ball = ie2_match.snap(Mem(KICKOFF, (255, 224, 0), (127, 95)))

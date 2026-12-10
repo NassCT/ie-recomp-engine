@@ -94,20 +94,29 @@ bool config_save(const std::string& path, const Config& config);
 // The built-in default of a setting, for the version being played ("" if it has none).
 std::string config_default(const std::string& section, const std::string& key);
 
-// Interface language of the launcher and the in-game pause menu ([ui] language): English
-// or French (lang.cpp). The game's own text is unaffected.
-enum class Language { English, French };
+// Interface language of the launcher and the in-game pause menu ([ui] language): English,
+// French, Italian or Japanese (lang.cpp). The game's own text is unaffected.
+enum class Language { English, French, Italian, Japanese };
 void set_language(Language language);
 void set_language(const Config& config);  // reads [ui] language
 Language language();
-// The [ui] language value for a language: en or fr.
+// The [ui] language value for a language: en, fr, it or ja.
 const char* language_code(Language language);
-// Picks the string for the current language: L("Play"). French is looked up in a
-// catalogue indexed by the English text (runtime/ui/lang/fr.tsv, tools/ui_lang.py), falling
-// back to English.
+// The language's own name, for the menu that picks it: English, Français, Italiano, 日本語.
+const char* language_name(Language language);
+// The language of a [ui] language value (its start: "it", "it-IT"); false when none.
+bool language_from_code(const std::string& code, Language& out);
+// Picks the string for the current language: L("Play"). The other languages are looked up
+// in a catalogue indexed by the English text (runtime/ui/lang/<lang>.tsv, tools/ui_lang.py),
+// falling back to English.
 const char* L(const char* en);
+// A language's text for an English catalogue entry, nullptr if there is none.
+const char* translate(Language language, const char* en);
 // French for an English catalogue entry, nullptr if there is none.
 const char* translate_fr(const char* en);
+// The English of a text L() returned in the current language (itself when it has none): for
+// places that can only draw Latin letters (SDL's debug font).
+const char* english_of(const char* text);
 // Strips accents from UTF-8 text for SDL's ASCII-only debug font: "Écran" -> "Ecran".
 std::string ascii_fold(const std::string& text);
 

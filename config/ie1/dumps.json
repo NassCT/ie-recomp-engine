@@ -18,7 +18,8 @@
   "dumps": [
     {
       "variant": "retail",
-      "region": "EUR-FR",
+      "region": "FRA",
+      "languages": ["fr"],
       "game_code": "YEEF",
       "stem": "ie1",
       "title": "Inazuma Eleven",

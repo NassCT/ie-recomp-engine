@@ -5,7 +5,8 @@ Traduction de en.md : mêmes versions, mêmes entrées.
 ## 0.1.60
 
 ### Ajouts
-- **Inazuma Eleven 1** : le kit fabrique aussi Inazuma Eleven 1 depuis votre cartouche française, avec ses propres sauvegardes, réglages, succès et présence Discord.
+- **Inazuma Eleven 1** : le kit fabrique aussi Inazuma Eleven 1 depuis votre cartouche française, anglaise ou italienne, avec ses propres sauvegardes, réglages, succès et présence Discord.
+- **Menus en italien et en japonais** : le menu pause existe aussi en italien et en japonais. Il démarre dans la langue de votre cartouche et se change dans Général. Ces traductions sont nouvelles : les corrections de locuteurs natifs sont les bienvenues.
 - **Disposition des écrans** : un seul réglage « Disposition des écrans » dans Affichage : Superposés, Côte à côte, Un seul écran, Hybride, Large et Ultra-large, avec un petit second écran que vous pouvez déplacer et agrandir.
 - **3D en écran large (expérimental)** : en disposition Large et Ultra-large, la 3D peut remplir la largeur en plus au lieu d'afficher des bandes.
 - **Lissage des échantillons** : une nouvelle option du Son qui adoucit les instruments du jeu ; coupée par défaut pour garder le son de la DS.
@@ -16,7 +17,7 @@ Traduction de en.md : mêmes versions, mêmes entrées.
 
 ### Changé
 - **Menu pause refait** : même style que le launcher, texte plus grand, et les réglages sans effet sont grisés.
-- **Chaque réglage à un seul endroit** : l'affichage, le son, l'avance rapide, le retour en arrière et les notifications des succès se règlent dans le menu pause ; la langue se choisit dans le launcher.
+- **Chaque réglage à un seul endroit** : l'affichage, le son, l'avance rapide, le retour en arrière et les notifications des succès se règlent dans le menu pause ; la langue se choisit dans le launcher ou dans Général.
 - **Charger une sauvegarde rapide demande confirmation** : comme pour enregistrer par-dessus, puisque là où vous en êtes dans le jeu est perdu.
 - **Touches par leur place** : Commandes a un interrupteur pour lier les touches à la lettre imprimée dessus plutôt qu'à leur place sur le clavier.
 

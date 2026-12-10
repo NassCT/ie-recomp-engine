@@ -10,7 +10,7 @@ recompilation**: the game's ARM code is translated to C++ and compiled for the P
 > fan project with no affiliation to LEVEL-5 or Nintendo.
 
 The engine is written to take more than one game (`config/<game>`, `runtime/src/known_dumps_<game>.h`,
-`runtime/src/game_<game>.h`); it has Inazuma Eleven 2 (`ie2fr`), whose two versions share one executable: the content (Nelly or Silvia, version-only players, videos, ending pictures) comes from the player's cartridge. Inazuma Eleven 1 (`ie1`, French cartridge `YEEF`) is in progress: it is built from the same tree (`--game ie1`) and the kit holds both games ([`DEVELOPMENT.md`](docs/development/DEVELOPMENT.md)).
+`runtime/src/game_<game>.h`); it has Inazuma Eleven 2 (`ie2fr`), whose two versions share one executable: the content (Nelly or Silvia, version-only players, videos, ending pictures) comes from the player's cartridge. Inazuma Eleven 1 is in progress, one config per European cartridge: `ie1` (French, `YEEF`), `ie1en` (English, `YEEP`) and `ie1it` (Italian, `YEEI`); they are built from the same tree (`--game ie1en`) and the kit holds every game ([`DEVELOPMENT.md`](docs/development/DEVELOPMENT.md)).
 
 ## How to play
 
@@ -24,8 +24,14 @@ compiles the game on their PC.
 | Inazuma Eleven 2 - Tempête de Feu (France) | `BEEF` | `233487cc3526194a40cc0f83e6b69b771c48eb31` |
 | Inazuma Eleven 2 - Tempête de Glace (France) | `BEBF` | `8d14f2c396c52502f3c1b2386fb9b94648f1bd22` |
 | Inazuma Eleven (France), in progress | `YEEF` | `7fd6dfbd3821b17e0f8dbbf0bcea151c659d2b52` |
+| Inazuma Eleven (Europe, English), in progress | `YEEP` | `d55169c0b93d26b4037379d3b81a61b5404945e5` |
+| Inazuma Eleven (Italy), in progress | `YEEI` | `c9208e3548a690bf74a481c4eaad61277fe862e5` |
 
-Only these unmodified dumps are accepted (`config/ie2fr/dumps.json`, `config/ie1/dumps.json`).
+Only these unmodified dumps are accepted (`config/<game>/dumps.json`). Each European Inazuma Eleven 1 cartridge has a
+single language (its own). The Japanese cartridge (`YEEJ`) is not supported yet: it is another build of the game
+([`OVERLAYS-IE1.md`](docs/OVERLAYS-IE1.md), "The Japanese cartridge").
+
+Other languages: [Italiano](docs/lang/README.it.md), [日本語](docs/lang/README.ja.md).
 
 ## What the port adds
 
@@ -34,7 +40,8 @@ Only these unmodified dumps are accepted (`config/ie2fr/dumps.json`, `config/ie1
   and resizes) and an experimental widescreen 3D (16:9 or 21:9).
 - 5 savestates, rewind, fast-forward and auto-A.
 - Keyboard, mouse on the touch screen and controllers (with a stylus cursor on the right stick, so a controller alone
-  plays the matches), all remappable; a pause menu in French or English.
+  plays the matches), all remappable; a pause menu in English, French, Italian or Japanese (the cartridge's language by
+  default, changed in its General page).
 - Local achievements per save (`config/ie2fr/achievements`).
 - Mods as folders or `.zip` files, as BPS patches with no game data ([`MODS.md`](docs/modding/MODS.md)); the
   `TexteHD` mod draws the game's letters again at the window's resolution.

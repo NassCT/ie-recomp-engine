@@ -115,8 +115,9 @@ save = )" NTR_FILE_STEM R"(.sav
 [mods]
 enabled =
 
-; Language of the launcher and of the game's pause menu: en (English) or fr (French). The
-; launcher sets it. The game's own text does not change (translation mods do that).
+; Language of the launcher and of the game's pause menu: en (English), fr (French), it
+; (Italian) or ja (Japanese); the launcher or the pause menu's General page sets it. The game's
+; own text does not change (translation mods do that).
 [ui]
 language = )" NTR_UI_LANGUAGE R"(
 ; A notice in the corner of the screen when an achievement is unlocked (the list is in the
@@ -326,8 +327,9 @@ save = )" NTR_FILE_STEM R"(.sav
 [mods]
 enabled =
 
-; Langue du launcher et du menu pause du jeu : en (anglais) ou fr (français). Le launcher la
-; règle. Le texte du jeu ne change pas (pour cela, il y a les mods de traduction).
+; Langue du launcher et du menu pause du jeu : en (anglais), fr (français), it (italien) ou ja
+; (japonais) ; le launcher ou la page Général du menu pause la règle. Le texte du jeu ne change
+; pas (pour cela, il y a les mods de traduction).
 [ui]
 language = )" NTR_UI_LANGUAGE R"(
 ; Notification dans le coin de l'écran quand un succès est débloqué (la liste est dans le menu
@@ -616,12 +618,18 @@ std::string config_default(const std::string& section, const std::string& key) {
 void set_language(const Config& config) {
     const Config::Entry* entry = config.find("ui", "language");
     const std::string value = entry ? to_lower(entry->value) : std::string();
-    if (starts_with(value, "fr")) {
-        set_language(Language::French);
-    } else {
-        if (entry && !value.empty() && !starts_with(value, "en")) config.warn(*entry, "\"" + entry->value + "\" is not en or fr");
-        set_language(Language::English);
+    Language chosen = Language::English;
+    if (language_from_code(value, chosen)) {
+        set_language(chosen);
+        return;
     }
+    // Languages of the launcher with no catalogue in lang.cpp yet: English, with no warning. A
+    // catalogue (runtime/ui/lang/<code>.tsv, tools/ui_lang.py) makes one of them a Language.
+    static const char* const kEnglishFallback[] = {"de", "es", "pt", "nl", "ko"};
+    bool fallback = false;
+    for (const char* code : kEnglishFallback) fallback = fallback || starts_with(value, code);
+    if (entry && !value.empty() && !fallback) config.warn(*entry, "\"" + entry->value + "\" is not en, fr, it or ja");
+    set_language(Language::English);
 }
 
 bool config_save(const std::string& path, const Config& config) {

@@ -17,7 +17,18 @@ Barlow Semi Condensed Medium for text and its Bold, all under the SIL OFL 1.1
       --unicodes=U+0020-007E,U+00A0-024F,U+2000-206F,U+20AC,U+2122,U+2190-21FF,U+2212,U+25A0-25FF
 
 and likewise for the other three files.
+
+Japanese (the interface's ja catalogue, runtime/ui/lang/ja.tsv) comes from Noto Sans JP Regular
+(SIL OFL 1.1, runtime/ui/fonts/OFL-NotoSansJP.txt), merged into each of the four fonts by
+runtime/ui/ui.cpp. It is reduced to the kana, the Japanese punctuation, the full-width forms and
+the characters the catalogue uses (JAPANESE_RANGES and japanese_text()); after a change of ja.tsv:
+
+  python3 tools/embed_font.py --japanese path/to/NotoSansJP-Regular.ttf   # needs fontTools
+  python3 tools/embed_font.py
 """
+
+import argparse
+import sys
 
 from pathlib import Path
 
@@ -31,9 +42,14 @@ EMBEDDED = (
     ("kBoldFont", "BarlowSemiCondensed-Bold"),
     ("kTitleFont", "Kanit-BlackItalic"),
     ("kLabelFont", "Kanit-SemiBoldItalic"),
+    ("kJapaneseFont", "NotoSansJP-Subset"),
 )
+# Always kept in the Japanese font, whatever the catalogue uses: Japanese punctuation, hiragana,
+# katakana and the full-width forms.
+JAPANESE_RANGES = ((0x3000, 0x30FF), (0xFF00, 0xFFEF))
 BYTES_PER_LINE = 24
-HEADER = ("// Made by tools/embed_font.py from runtime/ui/fonts/ (Kanit, Barlow Semi Condensed; SIL OFL 1.1). "
+HEADER = ("// Made by tools/embed_font.py from runtime/ui/fonts/ (Kanit, Barlow Semi Condensed, Noto Sans JP; "
+          "SIL OFL 1.1). "
           "Do not edit.\n#pragma once\n\n")
 
 
@@ -47,7 +63,42 @@ def cpp_array(name: str, data: bytes) -> str:
     return f"inline const unsigned char {name}[{len(data)}] = {{\n" + body + "};\n"
 
 
+def japanese_text() -> str:
+    """The characters of the ja catalogue outside Latin (with 日本語, the menu's name of the language)."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import ui_lang  # noqa: E402
+    chars = set("日本語")
+    for text in ui_lang.read_catalogue(ui_lang.catalogue_path("ja")).values():
+        chars |= set(text)
+    return "".join(sorted(c for c in chars if ord(c) >= 0x2000))
+
+
+def subset_japanese(source: Path) -> Path:
+    """runtime/ui/fonts/NotoSansJP-Subset.ttf from the whole Noto Sans JP."""
+    from fontTools import subset  # noqa: E402  (only needed here)
+    unicodes = {ord(c) for c in japanese_text()}
+    for lo, hi in JAPANESE_RANGES:
+        unicodes |= set(range(lo, hi + 1))
+    options = subset.Options()
+    options.layout_features = ["kern", "palt", "vert"]
+    options.name_IDs = ["*"]
+    font = subset.load_font(str(source), options)
+    sub = subset.Subsetter(options)
+    sub.populate(unicodes=sorted(unicodes))
+    sub.subset(font)
+    out = FONTS / "NotoSansJP-Subset.ttf"
+    subset.save_font(font, str(out), options)
+    return out
+
+
 def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--japanese", type=Path, help="Noto Sans JP Regular: write NotoSansJP-Subset.ttf from it")
+    args = ap.parse_args()
+    if args.japanese:
+        out = subset_japanese(args.japanese)
+        print(f"{out.relative_to(ROOT)}: {out.stat().st_size // 1024} KB")
+        return
     sections = [HEADER]
     for name, font in EMBEDDED:
         sections.append(cpp_array(name, (FONTS / f"{font}.ttf").read_bytes()) + "\n")

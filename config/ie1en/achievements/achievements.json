@@ -1,0 +1,421 @@
+{
+  "version": 1,
+  "achievements": [
+    {
+      "id": "first_save",
+      "name": {
+        "fr": "Coup d'envoi",
+        "en": "Kickoff"
+      },
+      "description": {
+        "fr": "Sauvegardez la partie pour la première fois.",
+        "en": "Save the game for the first time."
+      },
+      "icon": "icons/first_save.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "saved"
+      }
+    },
+    {
+      "id": "chapter_02",
+      "name": {
+        "fr": "Chapitre 2",
+        "en": "Chapter 2"
+      },
+      "description": {
+        "fr": "Atteignez le chapitre 2 de l'histoire.",
+        "en": "Reach chapter 2 of the story."
+      },
+      "icon": "icons/chapter_02.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "chapter",
+        "op": ">=",
+        "value": 2
+      }
+    },
+    {
+      "id": "chapter_03",
+      "name": {
+        "fr": "Chapitre 3",
+        "en": "Chapter 3"
+      },
+      "description": {
+        "fr": "Atteignez le chapitre 3 de l'histoire.",
+        "en": "Reach chapter 3 of the story."
+      },
+      "icon": "icons/chapter_03.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "chapter",
+        "op": ">=",
+        "value": 3
+      }
+    },
+    {
+      "id": "chapter_04",
+      "name": {
+        "fr": "Chapitre 4",
+        "en": "Chapter 4"
+      },
+      "description": {
+        "fr": "Atteignez le chapitre 4 de l'histoire.",
+        "en": "Reach chapter 4 of the story."
+      },
+      "icon": "icons/chapter_04.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "chapter",
+        "op": ">=",
+        "value": 4
+      }
+    },
+    {
+      "id": "chapter_05",
+      "name": {
+        "fr": "Chapitre 5",
+        "en": "Chapter 5"
+      },
+      "description": {
+        "fr": "Atteignez le chapitre 5 de l'histoire.",
+        "en": "Reach chapter 5 of the story."
+      },
+      "icon": "icons/chapter_05.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "chapter",
+        "op": ">=",
+        "value": 5
+      }
+    },
+    {
+      "id": "chapter_06",
+      "name": {
+        "fr": "Chapitre 6",
+        "en": "Chapter 6"
+      },
+      "description": {
+        "fr": "Atteignez le chapitre 6 de l'histoire.",
+        "en": "Reach chapter 6 of the story."
+      },
+      "icon": "icons/chapter_06.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "chapter",
+        "op": ">=",
+        "value": 6
+      }
+    },
+    {
+      "id": "chapter_07",
+      "name": {
+        "fr": "Chapitre 7",
+        "en": "Chapter 7"
+      },
+      "description": {
+        "fr": "Atteignez le chapitre 7 de l'histoire.",
+        "en": "Reach chapter 7 of the story."
+      },
+      "icon": "icons/chapter_07.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "chapter",
+        "op": ">=",
+        "value": 7
+      }
+    },
+    {
+      "id": "chapter_08",
+      "name": {
+        "fr": "Chapitre 8",
+        "en": "Chapter 8"
+      },
+      "description": {
+        "fr": "Atteignez le chapitre 8 de l'histoire.",
+        "en": "Reach chapter 8 of the story."
+      },
+      "icon": "icons/chapter_08.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "chapter",
+        "op": ">=",
+        "value": 8
+      }
+    },
+    {
+      "id": "chapter_09",
+      "name": {
+        "fr": "Chapitre 9",
+        "en": "Chapter 9"
+      },
+      "description": {
+        "fr": "Atteignez le chapitre 9 de l'histoire.",
+        "en": "Reach chapter 9 of the story."
+      },
+      "icon": "icons/chapter_09.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "chapter",
+        "op": ">=",
+        "value": 9
+      }
+    },
+    {
+      "id": "chapter_10",
+      "name": {
+        "fr": "Chapitre 10",
+        "en": "Chapter 10"
+      },
+      "description": {
+        "fr": "Atteignez le chapitre 10 de l'histoire.",
+        "en": "Reach chapter 10 of the story."
+      },
+      "icon": "icons/chapter_10.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "chapter",
+        "op": ">=",
+        "value": 10
+      }
+    },
+    {
+      "id": "level_10",
+      "name": {
+        "fr": "Équipe niveau 10",
+        "en": "Team level 10"
+      },
+      "description": {
+        "fr": "Montez le niveau de l'équipe à 10.",
+        "en": "Raise the team's level to 10."
+      },
+      "icon": "icons/level_10.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "level",
+        "op": ">=",
+        "value": 10
+      }
+    },
+    {
+      "id": "level_25",
+      "name": {
+        "fr": "Équipe niveau 25",
+        "en": "Team level 25"
+      },
+      "description": {
+        "fr": "Montez le niveau de l'équipe à 25.",
+        "en": "Raise the team's level to 25."
+      },
+      "icon": "icons/level_25.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "level",
+        "op": ">=",
+        "value": 25
+      }
+    },
+    {
+      "id": "level_50",
+      "name": {
+        "fr": "Équipe niveau 50",
+        "en": "Team level 50"
+      },
+      "description": {
+        "fr": "Montez le niveau de l'équipe à 50.",
+        "en": "Raise the team's level to 50."
+      },
+      "icon": "icons/level_50.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "level",
+        "op": ">=",
+        "value": 50
+      }
+    },
+    {
+      "id": "level_75",
+      "name": {
+        "fr": "Équipe niveau 75",
+        "en": "Team level 75"
+      },
+      "description": {
+        "fr": "Montez le niveau de l'équipe à 75.",
+        "en": "Raise the team's level to 75."
+      },
+      "icon": "icons/level_75.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "level",
+        "op": ">=",
+        "value": 75
+      }
+    },
+    {
+      "id": "level_99",
+      "name": {
+        "fr": "Équipe niveau 99",
+        "en": "Team level 99"
+      },
+      "description": {
+        "fr": "Montez le niveau de l'équipe à 99.",
+        "en": "Raise the team's level to 99."
+      },
+      "icon": "icons/level_99.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "level",
+        "op": ">=",
+        "value": 99
+      }
+    },
+    {
+      "id": "members_16",
+      "name": {
+        "fr": "16 joueurs",
+        "en": "16 players"
+      },
+      "description": {
+        "fr": "Ayez 16 joueurs dans votre effectif.",
+        "en": "Have 16 players on your roster."
+      },
+      "icon": "icons/members_16.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "members",
+        "op": ">=",
+        "value": 16
+      }
+    },
+    {
+      "id": "members_30",
+      "name": {
+        "fr": "30 joueurs",
+        "en": "30 players"
+      },
+      "description": {
+        "fr": "Ayez 30 joueurs dans votre effectif.",
+        "en": "Have 30 players on your roster."
+      },
+      "icon": "icons/members_30.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "members",
+        "op": ">=",
+        "value": 30
+      }
+    },
+    {
+      "id": "members_50",
+      "name": {
+        "fr": "50 joueurs",
+        "en": "50 players"
+      },
+      "description": {
+        "fr": "Ayez 50 joueurs dans votre effectif.",
+        "en": "Have 50 players on your roster."
+      },
+      "icon": "icons/members_50.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "members",
+        "op": ">=",
+        "value": 50
+      }
+    },
+    {
+      "id": "members_100",
+      "name": {
+        "fr": "100 joueurs",
+        "en": "100 players"
+      },
+      "description": {
+        "fr": "Ayez 100 joueurs dans votre effectif.",
+        "en": "Have 100 players on your roster."
+      },
+      "icon": "icons/members_100.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "members",
+        "op": ">=",
+        "value": 100
+      }
+    },
+    {
+      "id": "play_10h",
+      "name": {
+        "fr": "10 heures de jeu",
+        "en": "10 hours played"
+      },
+      "description": {
+        "fr": "Jouez 10 heures (temps de jeu de la sauvegarde).",
+        "en": "Play for 10 hours (the save's play time)."
+      },
+      "icon": "icons/play_10h.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "play_hours",
+        "op": ">=",
+        "value": 10
+      }
+    },
+    {
+      "id": "play_50h",
+      "name": {
+        "fr": "50 heures de jeu",
+        "en": "50 hours played"
+      },
+      "description": {
+        "fr": "Jouez 50 heures (temps de jeu de la sauvegarde).",
+        "en": "Play for 50 hours (the save's play time)."
+      },
+      "icon": "icons/play_50h.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "play_hours",
+        "op": ">=",
+        "value": 50
+      }
+    },
+    {
+      "id": "play_100h",
+      "name": {
+        "fr": "100 heures de jeu",
+        "en": "100 hours played"
+      },
+      "description": {
+        "fr": "Jouez 100 heures (temps de jeu de la sauvegarde).",
+        "en": "Play for 100 hours (the save's play time)."
+      },
+      "icon": "icons/play_100h.png",
+      "hidden": false,
+      "condition": {
+        "source": "save",
+        "field": "play_hours",
+        "op": ">=",
+        "value": 100
+      }
+    }
+  ]
+}
