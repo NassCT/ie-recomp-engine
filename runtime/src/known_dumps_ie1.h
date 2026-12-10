@@ -15,7 +15,7 @@
 #define NTR_DISCORD_APP "1579259552942260304"
 #define NTR_DISCORD_LOGO "https://raw.githubusercontent.com/NassCT/ie-recomp/main/assets/discord/logo.png"
 // The presence's buttons (empty: none): the community server and the download page.
-#define NTR_DISCORD_INVITE "https://discord.gg/f9UvJyygQt"
+#define NTR_DISCORD_INVITE "https://discord.gg/wWQhqh8KJU"
 #define NTR_DISCORD_DOWNLOAD "https://github.com/NassCT/ie-recomp/releases/latest"
 #define NTR_DISCORD_GAME_IMAGE ""
 // The dumps a package is made from (supported) or that are recognised and refused, with
