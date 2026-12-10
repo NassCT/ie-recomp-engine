@@ -26,22 +26,26 @@ const char kDefaultConfig[] = R"(; Settings of the )" NTR_GAME_TITLE R"( port.
 ; The NTR_SCALE, NTR_3D_SCALE and NTR_MUTE variables, when set, come first.
 
 [video]
-; Screen layout:
+; Widescreen: off, 16:9 or 21:9. On, one screen is large in a 16:9 (or 21:9) window, the other
+; small over it (picture in picture), and the 3D is widened to the window: it shows more on
+; the left and the right, and the touch screen takes the stylus over its whole width. The 2D
+; (menus, texts) stays 4:3 in the middle. Experimental: things the game does not draw beside
+; its 4:3 view are missing from the sides. The mouse moves the small screen (right button, or
+; left on the top screen) and resizes it (wheel over it). Older files: layout = wide or
+; ultrawide is read as 16:9 or 21:9 (whatever their widescreen = true or false).
+widescreen = off
+; Screen layout, when widescreen is off:
 ;   hybrid: 16:9 window (sized from the monitor's height), both screens in a column on one
 ;     side and the bottom one enlarged beside them;
 ;   stacked: the two screens one above the other, as on the DS, black bars around;
 ;   side-by-side: the two screens next to each other;
-;   single: one screen only (the bottom one, or the top one with swap_screens), any window;
-;   wide: one screen large in a 16:9 window and the other small over it (picture in picture);
-;   ultrawide: the same for 21:9 windows (the small screen fits beside the large one).
-; In wide and ultrawide, the mouse moves the small screen (right button, or left on the top
-; screen) and resizes it (wheel over it). Older files: wide_layout = true is read as hybrid,
-; false as stacked.
+;   single: one screen only (the bottom one, or the top one with swap_screens), any window.
+; Older files: wide_layout = true is read as hybrid, false as stacked.
 layout = hybrid
 ; In hybrid, the side of the two small screens: left, or right (the enlarged screen then on
 ; the left).
 wide_side = left
-; In wide and ultrawide, where the small screen goes: top-left, top-center, top-right,
+; In widescreen, where the small screen goes: top-left, top-center, top-right,
 ; middle-left, middle-right, bottom-left, bottom-center, bottom-right, or custom (at pip_x,
 ; pip_y: its top-left corner, in percent of the window's width and height).
 pip_spot = bottom-right
@@ -49,13 +53,9 @@ pip_x = 70
 pip_y = 65
 ; Height of the small screen, in percent of the window's height (10 to 60).
 pip_size = 30
-; Swap the two screens: the top one large (wide, ultrawide, single) or enlarged (hybrid), the
+; Swap the two screens: the top one large (widescreen, single) or enlarged (hybrid), the
 ; bottom one first (stacked, side-by-side). The "swap_screens" shortcut switches.
 swap_screens = false
-; Widescreen 3D in wide (16:9) and ultrawide (21:9): the 3D shows more on the left and the
-; right; the 2D (menus, texts) stays 4:3 in the middle. Experimental: things the game does
-; not draw beside its 4:3 view are missing from the sides.
-widescreen = false
 ; Window size, in multiples of 256x384 (only with layout = stacked or side-by-side).
 window_scale = 2
 ; Internal resolution of the 3D: 1 (the DS's) to 10. Above 4 it needs a processor with
@@ -233,22 +233,27 @@ const char kDefaultConfigFr[] = R"(; Réglages du port de )" NTR_GAME_TITLE R"(.
 ; Les variables NTR_SCALE, NTR_3D_SCALE et NTR_MUTE, quand elles existent, passent avant.
 
 [video]
-; Disposition des écrans :
+; Écran large : off, 16:9 ou 21:9. Activé, un écran est en grand dans une fenêtre 16:9 (ou
+; 21:9), l'autre en petit par-dessus (incrustation), et la 3D est élargie à la fenêtre : elle
+; en montre plus à gauche et à droite, et l'écran tactile prend le stylet sur toute sa
+; largeur. La 2D (menus, textes) reste en 4:3 au milieu. Expérimental : ce que le jeu ne
+; dessine pas à côté de sa vue 4:3 manque sur les côtés. La souris déplace le petit écran
+; (bouton droit, ou gauche sur l'écran du haut) et le redimensionne (molette dessus). Anciens
+; fichiers : layout = wide ou ultrawide est lu comme 16:9 ou 21:9 (quel que soit leur
+; widescreen = true ou false).
+widescreen = off
+; Disposition des écrans, quand l'écran large est désactivé :
 ;   hybrid : fenêtre 16:9 (taille d'après la hauteur de l'écran), les deux écrans en colonne
 ;     d'un côté et celui du bas agrandi à côté ;
 ;   stacked : les deux écrans l'un sur l'autre, comme sur la DS, bandes noires autour ;
 ;   side-by-side : les deux écrans côte à côte ;
-;   single : un seul écran (celui du bas, ou celui du haut avec swap_screens), toute fenêtre ;
-;   wide : un écran en grand dans une fenêtre 16:9 et l'autre en petit par-dessus (incrustation) ;
-;   ultrawide : la même chose pour les fenêtres 21:9 (le petit écran tient à côté du grand).
-; En wide et ultrawide, la souris déplace le petit écran (bouton droit, ou gauche sur l'écran
-; du haut) et le redimensionne (molette dessus). Anciens fichiers : wide_layout = true est lu
-; comme hybrid, false comme stacked.
+;   single : un seul écran (celui du bas, ou celui du haut avec swap_screens), toute fenêtre.
+; Anciens fichiers : wide_layout = true est lu comme hybrid, false comme stacked.
 layout = hybrid
 ; En hybrid, le côté des deux petits écrans : left (gauche) ou right (droite, l'écran agrandi
 ; à gauche).
 wide_side = left
-; En wide et ultrawide, place du petit écran : top-left, top-center, top-right, middle-left,
+; En écran large, place du petit écran : top-left, top-center, top-right, middle-left,
 ; middle-right, bottom-left, bottom-center, bottom-right, ou custom (à pip_x, pip_y : son coin
 ; en haut à gauche, en pourcentage de la largeur et de la hauteur de la fenêtre).
 pip_spot = bottom-right
@@ -256,13 +261,9 @@ pip_x = 70
 pip_y = 65
 ; Hauteur du petit écran, en pourcentage de la hauteur de la fenêtre (10 à 60).
 pip_size = 30
-; Inverser les deux écrans : celui du haut en grand (wide, ultrawide, single) ou agrandi
+; Inverser les deux écrans : celui du haut en grand (écran large, single) ou agrandi
 ; (hybrid), celui du bas en premier (stacked, side-by-side). Le raccourci "swap_screens" bascule.
 swap_screens = false
-; 3D en écran large en wide (16:9) et ultrawide (21:9) : la 3D en montre plus à gauche et à
-; droite ; la 2D (menus, textes) reste en 4:3 au milieu. Expérimental : ce que le jeu ne
-; dessine pas à côté de sa vue 4:3 manque sur les côtés.
-widescreen = false
 ; Taille de la fenêtre, en multiples de 256x384 (seulement avec layout = stacked ou side-by-side).
 window_scale = 2
 ; Résolution interne de la 3D : 1 (celle de la DS) à 10. Au-dessus de 4, il faut un processeur
@@ -531,6 +532,30 @@ bool write_whole(const std::string& path, const char* data, size_t size) {
 
 }  // namespace
 
+// Files from before video.widescreen = off|16:9|21:9: the wide (16:9) and ultrawide (21:9)
+// layouts, with widescreen = true or false for their 3D. The layout now gives the window
+// both shapes at once: layout = wide or ultrawide becomes widescreen = 16:9 or 21:9 (and the
+// layout the default, hybrid); a true or false left over becomes 16:9 or 21:9 under those
+// layouts, off under the others (where it did nothing).
+namespace {
+
+void migrate_widescreen(Config& config) {
+    Config::Entry& layout = config.entries["video.layout"];
+    const std::string shape = to_lower(layout.value);
+    const char* wide = shape == "wide" ? "16:9" : shape == "ultrawide" ? "21:9" : nullptr;
+    Config::Entry& widescreen = config.entries["video.widescreen"];
+    const std::string v = to_lower(widescreen.value);
+    if (wide) {
+        layout.value = "hybrid";
+        if (v != "16:9" && v != "21:9") widescreen.value = wide;
+        if (widescreen.line == 0) widescreen.line = layout.line;
+    } else if (v == "true" || v == "false" || v == "1" || v == "0" || v == "yes" || v == "no") {
+        widescreen.value = "off";
+    }
+}
+
+}  // namespace
+
 bool config_load(const std::string& path, Config& out) {
     out = defaults();
     out.path = path;
@@ -549,6 +574,7 @@ bool config_load(const std::string& path, Config& out) {
         }
         out.entries.erase(old);
     }
+    migrate_widescreen(out);
     NTR_LOG("[config] settings from %s\n", path.c_str());
     return true;
 }

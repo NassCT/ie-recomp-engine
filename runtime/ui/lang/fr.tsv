@@ -235,9 +235,6 @@ Stacked (DS)	Superposés (DS)
 Side by side	Côte à côte
 Single screen	Un seul écran
 Hybrid	Hybride
-Wide	Large
-Ultrawide	Ultra-large
-Widescreen 3D	3D en écran large
 Cross	Croix
 Circle	Rond
 Square	Carré
@@ -272,11 +269,9 @@ Language	Langue
 DS original	DS d’origine
 Near 4K	Presque 4K
 Play in a window or on the whole screen (F11 switches during the game).	Jouer dans une fenêtre ou sur tout l’écran (F11 bascule pendant la partie).
-How the two DS screens share the window: Stacked as on the DS, Hybrid with the bottom screen large beside both small ones, Wide and Ultrawide (21:9) with a small screen over a large one.	Comment les deux écrans de la DS se partagent la fenêtre : Superposés comme sur la DS, Hybride avec l’écran du bas en grand à côté des deux petits, Large et Ultra-large (21:9) avec un petit écran par-dessus un grand.
 The top and bottom screens trade places (F4 during the game).	Les écrans du haut et du bas échangent leur place (F4 pendant la partie).
 Where the small screen sits; the mouse also moves it (right button) and resizes it (wheel over it).	Où se place le petit écran ; la souris le déplace aussi (bouton droit) et le redimensionne (molette dessus).
 Its height, as a share of the window's height.	Sa hauteur, en part de la hauteur de la fenêtre.
-Experimental: the 3D fills the wide window and shows more on the sides; menus and text stay 4:3, and some things may be missing at the edges.	Expérimental : la 3D remplit la fenêtre large et montre plus de chaque côté ; les menus et le texte restent en 4:3, et certains éléments peuvent manquer sur les bords.
 Side of the small screens	Côté des petits écrans
 In Hybrid, the side of the window where the two small screens go.	En Hybride, le côté de la fenêtre où vont les deux petits écrans.
 The window's size in multiples of the DS screens: ×2 is twice their size.	La taille de la fenêtre en multiples des écrans de la DS : ×2 fait deux fois leur taille.
@@ -324,3 +319,6 @@ Keeps the game exactly as it is in the chosen slot; the game's own save is not t
 Brings back the game kept in the chosen slot.	Ramène la partie gardée dans l’emplacement choisi.
 Freezes the game without opening the menu.	Fige le jeu sans ouvrir le menu.
 Writes a report of the game's state, to join to a bug report.	Écrit un rapport de l’état du jeu, à joindre à un signalement de bug.
+Widescreen	Écran large
+A 16:9 or 21:9 window with one screen large, the other small over it, and the 3D widened to fill it. Experimental: menus and text stay 4:3, and some things may be missing at the edges.	Une fenêtre 16:9 ou 21:9 avec un écran en grand, l’autre en petit par-dessus, et la 3D élargie pour la remplir. Expérimental : les menus et le texte restent en 4:3, et certains éléments peuvent manquer sur les bords.
+How the two DS screens share the window when Widescreen is off: Stacked as on the DS, Hybrid with the bottom screen large beside both small ones.	Comment les deux écrans de la DS se partagent la fenêtre quand l’écran large est désactivé : Superposés comme sur la DS, Hybride avec l’écran du bas en grand à côté des deux petits.

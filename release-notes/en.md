@@ -20,12 +20,14 @@ entries in each language file (fr.md…). tools/release_notes.py puts them in th
 - **Erase a savestate**: the bin on a savestate's card erases it, after a confirmation.
 
 ### Changed
+- **Widescreen in one setting**: Display now has a single "Widescreen" choice, Off, 16:9 or 21:9, which shapes the window and widens the 3D at once; it replaces the Wide and Ultrawide layouts and the "Widescreen 3D" option, and your current choice is kept.
 - **Redesigned pause menu**: same look as the launcher, larger text, and settings that have no effect are greyed out.
 - **Each setting in one place**: display, sound, fast forward, rewind and achievement notifications are set in the pause menu; the language is chosen in the launcher or in General.
 - **Loading a savestate asks first**: Load now asks for a confirmation, as saving over a slot does, since where you are in the game is lost.
 - **Keys by their place**: Controls has a switch to bind keys by the letter printed on them instead of their place on the keyboard.
 
 ### Fixed
+- **Touch screen in widescreen**: in 16:9 and 21:9 the mouse and the controller's stylus cursor now touch the bottom screen across its whole width, not only in the middle. The game itself stops at the edge of its original screen, so a touch on the sides acts on that edge, and the bag icon can be dragged up to it but not beyond.
 - **Sound**: no more crackling, and the sound no longer drifts away from the picture over time; volume and pitch now match the DS.
 - **Wireless menus**: Nintendo WFC no longer stays on a white screen, and creating a trade can be cancelled.
 - **Ball and character outlines**: outlines now line up with anti-aliasing on.

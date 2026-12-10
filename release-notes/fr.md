@@ -17,12 +17,14 @@ Traduction de en.md : mêmes versions, mêmes entrées.
 - **Effacer une sauvegarde rapide** : la corbeille sur la carte d'une sauvegarde rapide l'efface, après confirmation.
 
 ### Changé
+- **Écran large en un seul réglage** : Affichage a maintenant un seul choix « Écran large », Désactivé, 16:9 ou 21:9, qui donne sa forme à la fenêtre et élargit la 3D en même temps ; il remplace les dispositions Large et Ultra-large et l'option « 3D en écran large », et votre choix actuel est gardé.
 - **Menu pause refait** : même style que le launcher, texte plus grand, et les réglages sans effet sont grisés.
 - **Chaque réglage à un seul endroit** : l'affichage, le son, l'avance rapide, le retour en arrière et les notifications des succès se règlent dans le menu pause ; la langue se choisit dans le launcher ou dans Général.
 - **Charger une sauvegarde rapide demande confirmation** : comme pour enregistrer par-dessus, puisque là où vous en êtes dans le jeu est perdu.
 - **Touches par leur place** : Commandes a un interrupteur pour lier les touches à la lettre imprimée dessus plutôt qu'à leur place sur le clavier.
 
 ### Corrigé
+- **Écran tactile en écran large** : en 16:9 et 21:9, la souris et le curseur du stylet à la manette touchent maintenant l'écran du bas sur toute sa largeur, plus seulement au milieu. Le jeu, lui, s'arrête au bord de son écran d'origine : un toucher sur les côtés agit sur ce bord, et le sac se fait glisser jusqu'à lui mais pas au-delà.
 - **Son** : plus de craquements, et le son ne se décale plus de l'image avec le temps ; le volume et la hauteur sont maintenant ceux de la DS.
 - **Menus sans fil** : Nintendo WFC ne reste plus sur un écran blanc, et la création d'un échange se laisse annuler.
 - **Contours du ballon et des personnages** : les contours tombent juste avec l'anticrénelage.

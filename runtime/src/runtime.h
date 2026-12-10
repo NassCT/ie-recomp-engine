@@ -138,7 +138,7 @@ bool host_fast_forward();  // true while fast forward is on (the window then ski
 const Config& host_config();  // the .ini file over the defaults (defaults only when headless)
 uint16_t host_keyinput();  // REG_KEYINPUT value, active low
 uint16_t host_extkeys();   // ARM7 EXTKEYIN value (X, Y, pen, hinge), active low
-bool host_touch(int& x, int& y);  // bottom-screen pixel; true while the pen is down
+bool host_touch(int& x, int& y);  // bottom-screen pixel (0-255, 0-191); true while the pen is down
 void host_audio_push(const int16_t* frames, size_t count);  // interleaved stereo at kSoundHz
 
 // =====================================================================================

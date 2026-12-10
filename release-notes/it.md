@@ -18,12 +18,14 @@ madrelingua; le correzioni sono benvenute.
 - **Cancella un savestate**: il cestino sulla scheda di un savestate lo cancella, dopo una conferma.
 
 ### Modifiche
+- **Schermo panoramico in un'unica impostazione**: Schermo ha ora una sola scelta «Schermo panoramico», Disattivato, 16:9 o 21:9, che dà la forma alla finestra e allarga il 3D insieme; sostituisce le disposizioni Largo e Ultralargo e l'opzione «3D panoramico», e la scelta attuale viene mantenuta.
 - **Menu di pausa rinnovato**: stesso stile del launcher, testo più grande, e le impostazioni senza effetto sono in grigio.
 - **Ogni impostazione in un solo posto**: schermo, audio, avanti veloce, riavvolgimento e notifiche degli obiettivi si regolano nel menu di pausa; la lingua si sceglie nel launcher o in Generale.
 - **Caricare un savestate chiede conferma**: come sovrascrivere uno slot, perché il punto in cui sei nel gioco va perso.
 - **Tasti per posizione**: Comandi ha un interruttore per associare i tasti alla lettera stampata sopra invece che alla loro posizione sulla tastiera.
 
 ### Correzioni
+- **Schermo tattile in panoramico**: in 16:9 e 21:9 il mouse e il cursore dello stilo col controller toccano ora lo schermo inferiore su tutta la larghezza, non solo al centro. Il gioco però si ferma al bordo del suo schermo originale: un tocco sui lati agisce su quel bordo, e la borsa si trascina fino a esso ma non oltre.
 - **Audio**: niente più crepitii, e l'audio non si allontana più dall'immagine col tempo; volume e intonazione ora sono quelli del DS.
 - **Menu wireless**: Nintendo WFC non resta più su una schermata bianca, e la creazione di uno scambio si può annullare.
 - **Contorni della palla e dei personaggi**: ora i contorni sono allineati con l'anti-aliasing attivo.

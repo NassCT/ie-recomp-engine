@@ -159,9 +159,16 @@ every frame, with nothing saying which is which.
   `NTR_UPSCALER`
 - [ ] Out of scope: frame generation. The logic runs locked at 60 Hz and extra frames would only add latency.
 
-## Widescreen 3D (`video.widescreen`)
+## Widescreen (`video.widescreen`)
 
-Optional, off by default, only in the `wide` (16:9) and `ultrawide` (21:9) layouts.
+Experimental, off by default. One setting, `[video] widescreen = off | 16:9 | 21:9` ("Widescreen" in the pause
+menu's Display page), gives the window its shape and widens the 3D at once: one screen large in a 16:9 or 21:9
+window, the other small over it (picture in picture, moved with the mouse), and the 3D widened to the window.
+`layout` (hybrid, stacked, side-by-side, single) applies when it is off. Older files are read as the nearest new
+setting (`config.cpp`, `migrate_widescreen`): `layout = wide` or `ultrawide` becomes `16:9` or `21:9` whatever
+their `widescreen = true/false` (the layout then reads `hybrid`), and a `true` or `false` left under another
+layout becomes `off` (it did nothing there). The game's log says which one applies
+(`[host] widescreen: 21:9 (96 more 3D columns on each side)`).
 
 **How IE2 sets its projection.** Logged with a temporary hook on `MTX_LOAD_4x4` in projection mode (hokkaido
 street, walking): the field camera loads a perspective matrix every 3D frame (`m[0] = 8920`, `m[5] = 11892`, so
@@ -182,13 +189,40 @@ pixels take the layers of the line's edge pixel (without a sprite on top): a bac
 sideways, a picture over the 3D (a fade, a full-screen menu) too; lines without 3D repeat their edge pixel. A
 frame without 3D stays 4:3, drawn centred in the 16:9 area. HD text, effects and master brightness apply as usual.
 
+**Touch** (`host.cpp`, `point_in_screen`, `touch_reach`, `host_touch`): the whole picture of the bottom screen is
+the touch screen, widened columns included, for the mouse, the gamepad stylus (its cursor goes into them) and the
+scripts (`drive.py t -40 100`). The game itself only takes x from 0 to 255, so a touch beside the 4:3 part reaches it
+at the nearest point of the 4:3 border, on the same row. Checked in IE2's code:
+- the SDK's `TP_GetCalibratedPoint` (0x0200F1A0; IE1 0x0200F150) clamps the point to 0-255 × 0-191 anyway (and the
+  ARM7's sample is an ADC reading, clamped too);
+- given past that clamp (tried with a host hook), the field reads x unsigned: a point left of the 4:3 part
+  (-30 = 65 506) and one right of it (285) gave the same wrong move, neither towards the touch;
+- the bag icon of the exploration screen (the menu, top right of the bottom screen, which the stylus drags to any
+  place and the game remembers at 0x020D3B60 + 0x938) is placed by `ov000` 0x02105F6C: x - 16 read unsigned,
+  clamped to 1..224 (y to 1..160), then 0x0209E2D8 clamps it again when read, 0 meaning "not set" (224). It is
+  drawn by the 3D engine in orthographic projection, so a place past 224 would show in the widened columns, but
+  the game would have to be patched in three places, and the place is kept in the save. So the bag follows the
+  stylus up to the 4:3 border and stops there; before this, a touch beside the 4:3 part was not a touch at all,
+  so the stylus "let go" of the bag at the border.
+
 **Limits:**
 - The game does not draw what it culls as off screen: objects (characters, props) beyond its own 4:3 view are
-  missing from the sides, and parts of the scenery can stop short (a black corner in the 21:9 street).
+  missing from the sides, and parts of the scenery can stop short (a black corner in the 21:9 street). Looked at
+  for widening (IE2, Ehime street and the Epsilon match, 21:9): the field sends about 8 `BOX_TEST` a frame, and
+  answering them for the widened view (left and right planes moved out like the polygons') changed no pixel
+  there or in the match, so the culling is not done with the geometry tests. The game reads `CLIPMTX_RESULT`
+  through `G3X_GetClipMtx` (0x02002B54), about two matrices a frame, from NitroSystem's G3D code (0x0202A070,
+  billboards), and the rest of its culling (map blocks, characters) is its own code on its own copy of the 4:3
+  matrices. Widening that would mean finding and patching each of those tests per scene type (and IE1's), with
+  the 2D markers and touch picking that use the same matrices; not done. Scaling the clip matrix the game reads
+  back would move those markers, so it is not done either.
 - 2D drawn over the 3D near the screen edges (a dialogue box, a sprite) is cut at the 4:3 border or smeared
   sideways; the top screen's map (2D) stays 4:3.
 - Only the 3D of engine A is widened; the screen showing a display capture of the other one stays 4:3.
-- Matches were not checked closely: the HUD is 2D in the middle, and the players outside the 4:3 view are not drawn.
+- Matches: the field is widened, the HUD and the buttons (Début, Menu) stay 2D in the 4:3 middle, and the players
+  outside the 4:3 view are not drawn (the same culling).
+- The touch screen takes the stylus over its whole width, but the game sees a point beside the 4:3 part as one on
+  its border (above): the bag icon cannot go into the widened columns, and a tap there acts on the edge.
 
 ## Open decisions
 

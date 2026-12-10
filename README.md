@@ -3,7 +3,7 @@
 <p align="center">
   <img src="docs/media/compare-field-ds.png" width="200" alt="Ehime's west street on the DS: the map on the top screen, the 3D town on the bottom one, at the DS's resolution">
   <img src="docs/media/compare-field-recomp.webp" width="533" alt="The same moment in IE Recomp: a sharp 3D town filling a 16:9 window, the map in a corner">
-  <br><sub><b>Left:</b> the DS (×1, both screens as on the console). <b>Right:</b> the same frame in the port: 3D ×4, SMAA, HD text, the 16:9 wide layout with widescreen 3D.</sub>
+  <br><sub><b>Left:</b> the DS (×1, both screens as on the console). <b>Right:</b> the same frame in the port: 3D ×4, SMAA, HD text, widescreen 16:9.</sub>
 </p>
 
 A native PC port of **Inazuma Eleven 2** (Tempête de Feu / Firestorm and Tempête de Glace / Blizzard) and, in progress,
@@ -28,8 +28,8 @@ engine's kit, checks your dump and compiles the game on your PC.
 ## What the port adds
 
 - 3D at 1× to 10× the DS resolution, smooth textures, anti-aliasing (FXAA, SMAA) and AMD FSR 1 with the GPU renderers.
-- Six screen layouts: stacked, side by side, single screen, hybrid, wide (16:9) and ultrawide (21:9) with a picture in
-  picture the mouse moves and resizes; an experimental widescreen 3D.
+- Four screen layouts (stacked, side by side, single screen, hybrid) and an experimental widescreen setting (16:9 or
+  21:9) that widens the 3D and shows the other screen as a picture in picture the mouse moves and resizes.
 - 5 savestates, rewind, fast-forward and auto-A.
 - Keyboard, mouse on the touch screen and controllers (a stylus cursor on the right stick, so a controller alone plays
   the matches), all remappable; a pause menu in English, French, Italian or Japanese.
@@ -39,14 +39,14 @@ engine's kit, checks your dump and compiles the game on your PC.
 
 <p align="center">
   <img src="docs/media/widescreen-21-9.webp" width="740" alt="Ehime in the 21:9 ultrawide layout: the 3D widened, the map in a corner">
-  <br><sub>Ultrawide 21:9 with widescreen 3D (experimental).</sub>
+  <br><sub>Widescreen 21:9 (experimental).</sub>
 </p>
 
 > [!NOTE]
 > **Limits.** The 3D rasterizer runs on the processor (up to 16 threads); its cost grows with the square of the scale
 > (about 4 ms a frame at ×1 and 11 ms at ×4 on the developer's PC), so ×6 and above need a strong CPU. SMAA, FXAA and
 > FSR 1 need the SDL_GPU renderer (Vulkan or Direct3D 12) and smooth the 3D only; smooth textures, interpolation, HD
-> text and HD textures need a scale above 1. Widescreen 3D widens only engine A's 3D: the 2D stays 4:3 in the middle,
+> text and HD textures need a scale above 1. Widescreen widens only engine A's 3D: the 2D stays 4:3 in the middle,
 > the game culls what it thinks is off screen (characters pop in at the sides, scenery can stop short), screens with no
 > 3D stay 4:3 and matches were not checked closely. Details: [`GRAPHICS.md`](docs/graphics/GRAPHICS.md).
 

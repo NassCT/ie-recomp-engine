@@ -1292,9 +1292,10 @@ std::vector<std::string> resolution_names() {
 
 void display_page() {
     const std::string layout = get("video", "layout");
-    const bool hybrid = same(layout, "hybrid");
-    const bool pip = same(layout, "wide") || same(layout, "ultrawide");
-    const bool scaled = same(layout, "stacked") || same(layout, "side-by-side");
+    const std::string widescreen = get("video", "widescreen");
+    const bool pip = same(widescreen, "16:9") || same(widescreen, "21:9");
+    const bool hybrid = !pip && same(layout, "hybrid");
+    const bool scaled = !pip && (same(layout, "stacked") || same(layout, "side-by-side"));
     // The graphics APIs offered, and whether the one chosen draws through SDL_GPU (the shader
     // passes: anti-aliasing and FSR 1).
     std::vector<GraphicsApi> apis = {{"auto", "Auto", false}};
@@ -1318,10 +1319,15 @@ void display_page() {
     choice_row(L("Display mode"),
                L("Play in a window or on the whole screen (F11 switches during the game)."),
                "video", "fullscreen", {"false", "true"}, {L("Window"), L("Full screen")});
-    choice_row(L("Screen layout"),
-               L("How the two DS screens share the window: Stacked as on the DS, Hybrid with the bottom screen large beside both small ones, Wide and Ultrawide (21:9) with a small screen over a large one."),
-               "video", "layout", {"stacked", "side-by-side", "single", "hybrid", "wide", "ultrawide"},
-               {L("Stacked (DS)"), L("Side by side"), L("Single screen"), L("Hybrid"), L("Wide"), L("Ultrawide")});
+    choice_row(L("Widescreen"),
+               L("A 16:9 or 21:9 window with one screen large, the other small over it, and the 3D widened to fill it. Experimental: menus and text stay 4:3, and some things may be missing at the edges."),
+               "video", "widescreen", {"off", "16:9", "21:9"}, {L("Off"), "16:9", "21:9"});
+    if (!pip) {
+        choice_row(L("Screen layout"),
+                   L("How the two DS screens share the window when Widescreen is off: Stacked as on the DS, Hybrid with the bottom screen large beside both small ones."),
+                   "video", "layout", {"stacked", "side-by-side", "single", "hybrid"},
+                   {L("Stacked (DS)"), L("Side by side"), L("Single screen"), L("Hybrid")});
+    }
     toggle_row(L("Swap the screens"),
                L("The top and bottom screens trade places (F4 during the game)."),
                "video", "swap_screens");
@@ -1337,9 +1343,6 @@ void display_page() {
             int size = g_session.config->get_int("video", "pip_size", 10, 60);
             if (slider("##pip_size", size, 10, 60, 2, " %")) store("video", "pip_size", std::to_string(size));
         });
-        toggle_row(L("Widescreen 3D"),
-                   L("Experimental: the 3D fills the wide window and shows more on the sides; menus and text stay 4:3, and some things may be missing at the edges."),
-                   "video", "widescreen");
     } else if (hybrid) {
         choice_row(L("Side of the small screens"),
                    L("In Hybrid, the side of the window where the two small screens go."),

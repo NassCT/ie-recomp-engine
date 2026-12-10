@@ -2,7 +2,7 @@
 // mouse input, sound output, frame pacing at the DS refresh rate (59.8261 Hz), the pause and
 // the pause menu, screenshots, and the hooks the automated tests drive.
 //
-// Screen layouts (video.layout):
+// Screen layouts (video.layout, or video.widescreen):
 //   - hybrid (default): a 16:9 window sized from the monitor height. A column on one side
 //     (left unless video.wide_side = right) holds both screens stacked; the rest of the
 //     window shows the bottom screen enlarged.
@@ -10,16 +10,19 @@
 //   - side-by-side: the two screens next to each other.
 //   - single: only one screen (the bottom one; the top one with swap_screens), as large as
 //     the window allows.
-//   - wide and ultrawide: one screen as large as the window allows (16:9 and 21:9 windows)
-//     and the other one small over it (picture in picture), in a corner or wherever the
-//     player dragged it; on an ultrawide window it can sit in the black band beside the large
-//     one. The right mouse button drags it (the left one too when it shows the top screen),
+//   - widescreen = 16:9 or 21:9 (the wide and ultrawide layouts): one screen as large as the
+//     window allows (16:9 and 21:9 windows), its 3D widened to that shape
+//     (gpu3d_set_widescreen), and the other one small over it (picture in picture), in a
+//     corner or wherever the player dragged it; on an ultrawide window it can sit in the
+//     black band beside the large one. The right mouse button drags it (the left one too when it shows the top screen),
 //     the mouse wheel over it resizes it; let go near a corner or the middle of an edge, it
 //     snaps there. Saved in [video] pip_*.
-// The old video.wide_layout (true: hybrid, false: stacked) is read as layout (config.cpp).
-// video.swap_screens (or the swap_screens shortcut) swaps the two screens' places in
-// every layout. video.widescreen (wide and ultrawide only) renders the 3D 16:9 or 21:9
-// (gpu3d_set_widescreen).
+// The old video.wide_layout (true: hybrid, false: stacked) is read as layout, and the old
+// layout = wide / ultrawide (with widescreen = true or false) as widescreen = 16:9 / 21:9
+// (config.cpp). video.swap_screens (or the swap_screens shortcut) swaps the two screens'
+// places in every layout. In widescreen the whole picture of the bottom screen is the touch
+// screen: a touch in its widened columns reaches the game at the nearest point of the 4:3
+// edge (touch_reach, host_touch), as the game only takes x from 0 to 255.
 //
 // Bindings and settings live in the .ini file (config.cpp lists every default). Default
 // keys: arrows = D-pad, X = A, Z = B, S = X, A = Y, Q = L, W = R, Enter = Start,
@@ -750,7 +753,9 @@ void bot_exchange() {
                 if (names != "-") {
                     for_each_piece(names, '+', [](const std::string& n) { g_auto.bot_buttons |= ds_button(n); });
                 }
-                g_auto.bot_touch = x >= 0 && y >= 0;
+                // x may be below 0 or past 255 in the widescreen columns (touch_reach); the
+                // game gets the nearest point of the 4:3 edge (host_touch).
+                g_auto.bot_touch = y >= 0;
                 g_auto.bot_x = x;
                 g_auto.bot_y = y;
                 break;
@@ -806,6 +811,14 @@ uint16_t held_buttons() {
 
 bool pen_down() { return g_in.touching || g_auto.touch || g_stylus.pen; }
 
+// How far past the 4:3 edges of the bottom screen a touch can land: the widescreen columns of
+// its last picture (gpu3d_margin() while it shows widened 3D, 0 for a 4:3 picture). The
+// mouse and the gamepad stylus reach that far. The game only takes x from 0 to 255 (the SDK's
+// TP_GetCalibratedPoint clamps it, and IE2's own code reads it unsigned and checks it against
+// 255: the field, the bag icon), so host_touch gives it the nearest point of the 4:3 edge:
+// a touch beside the 4:3 part acts like one on its border, on the same row.
+int touch_reach() { return g_last.margin[1]; }
+
 // The gamepad stylus, once a frame: the stick moves the cursor, "touch" (held) or "touch_tap"
 // puts the stylus down at it. The cursor moves `speed` bottom-screen pixels a frame with the
 // stick all the way; with the acceleration, slower near the middle (finer aiming) and up to
@@ -836,12 +849,15 @@ void stylus_tick() {
             st.held_frames = d > 0.9f ? st.held_frames + 1 : 0;
             step *= 1 + std::min(1.5f, st.held_frames / 40.0f);
         }
-        st.x = std::clamp(st.x + ax / tilt * step, 0.0f, kScreenWidth - 0.01f);
+        st.x += ax / tilt * step;
         st.y = std::clamp(st.y + ay / tilt * step, 0.0f, kScreenHeight - 0.01f);
         moved = true;
     } else {
         st.held_frames = 0;
     }
+    // Into the widescreen columns while the bottom screen has them; back inside when it is 4:3.
+    const float reach = float(touch_reach());
+    st.x = std::clamp(st.x, -reach, kScreenWidth + reach - 0.01f);
     const bool was = st.pen;
     st.pen = (g_in.held & bit(kBindTouch)) || st.tap_left > 0;
     if (st.tap_left > 0) st.tap_left--;
@@ -1365,13 +1381,16 @@ bool screen_rect(int which, SDL_FRect& r, bool twice = false) {
     return true;
 }
 
-// A point of the drawing over a screen drawn in `r` as a pixel of that screen's 4:3 part.
+// A point of the drawing over a screen drawn in `r` as a pixel of that screen, counted from
+// the left edge of its 4:3 part: below 0 or past 255 over its widescreen columns, which take
+// touches too (the whole picture shown is the touch screen; see touch_reach).
 bool point_in_screen(const SDL_FRect& r, int which, float x, float y, int& tx, int& ty) {
     if (!inside(r, x, y)) return false;
-    const int width = kScreenWidth + 2 * g_video.margin[which];
-    tx = int((x - r.x) * width / r.w) - g_video.margin[which];
+    const int margin = g_video.margin[which];
+    const int width = kScreenWidth + 2 * margin;
+    tx = int(std::floor((x - r.x) * width / r.w)) - margin;
     ty = int((y - r.y) * kScreenHeight / r.h);
-    return tx >= 0 && tx < kScreenWidth && ty >= 0 && ty < kScreenHeight;
+    return tx >= -margin && tx < kScreenWidth + margin && ty >= 0 && ty < kScreenHeight;
 }
 
 // A window position as a bottom-screen pixel; false when it is not over the bottom screen
@@ -2091,16 +2110,26 @@ float percent_setting(const char* key, float lo, float hi) {
     return std::clamp(f, lo, hi) / 100;
 }
 
-// video.layout (config_load turns the wide_layout of older files into it).
+// video.widescreen (16:9 or 21:9: the overlay layout of that shape, with the 3D widened to
+// it), else video.layout. config_load turns the wide_layout of older files, and their wide
+// and ultrawide layouts, into these.
 Layout layout_setting(const Config& cfg) {
+    static std::string warned;  // read again on every settings change: told once per value
+    const Config::Entry* wide = cfg.find("video", "widescreen");
+    const std::string shape = cfg.get("video", "widescreen");
+    if (same_text(shape, "16:9")) return Layout::Wide;
+    if (same_text(shape, "21:9")) return Layout::Ultrawide;
+    if (wide && !same_text(shape, "off") && warned != shape) {
+        cfg.warn(*wide, "widescreen \"" + shape + "\" is not off, 16:9 or 21:9");
+        warned = shape;
+    }
     const Config::Entry* layout = cfg.find("video", "layout");
     const std::string v = cfg.get("video", "layout");
     for (int i = 0; i < int(std::size(kLayoutNames)); i++) {
         if (same_text(v, kLayoutNames[i])) return Layout(i);
     }
-    static std::string warned;  // read again on every settings change: told once per value
     if (layout && warned != v) {
-        cfg.warn(*layout, "layout \"" + v + "\" is not hybrid, stacked, side-by-side, single, wide or ultrawide");
+        cfg.warn(*layout, "layout \"" + v + "\" is not hybrid, stacked, side-by-side or single");
         warned = v;
     }
     return Layout::Hybrid;
@@ -2115,10 +2144,19 @@ void read_layout_settings() {
     g_video.free_shape = g_video.overlay || g_video.layout == Layout::Single;
     g_video.column_right = same_text(cfg.get("video", "wide_side"), "right");
     g_video.swap = cfg.get_bool("video", "swap_screens");
-    g_video.widescreen = !g_video.overlay || !cfg.get_bool("video", "widescreen") ? 0
-                         : g_video.layout == Layout::Ultrawide                   ? kUltrawideMargin
-                                                                                 : kWideMargin;
+    g_video.widescreen = !g_video.overlay                     ? 0
+                         : g_video.layout == Layout::Ultrawide ? kUltrawideMargin
+                                                               : kWideMargin;
     gpu3d_set_widescreen(g_video.widescreen);
+    static int logged = -1;  // read again on every settings change: logged when it changes
+    if (logged != g_video.widescreen) {
+        NTR_LOG("[host] widescreen: %s (%d more 3D columns on each side)\n",
+                g_video.widescreen == kUltrawideMargin ? "21:9"
+                : g_video.widescreen == kWideMargin    ? "16:9"
+                                                       : "off",
+                g_video.widescreen);
+        logged = g_video.widescreen;
+    }
     const std::string spot = cfg.get("video", "pip_spot");
     g_video.overlay_spot = kCustomSpot;
     for (int i = 0; i < int(std::size(kOverlaySpots)); i++) {
@@ -3149,9 +3187,10 @@ uint16_t host_extkeys() {
     return value;
 }
 
+// The point the game gets: inside the 256x192 screen (see touch_reach).
 bool host_touch(int& x, int& y) {
-    x = g_in.touch_x;
-    y = g_in.touch_y;
+    x = std::clamp(g_in.touch_x, 0, kScreenWidth - 1);
+    y = std::clamp(g_in.touch_y, 0, kScreenHeight - 1);
     return pen_down();
 }
 

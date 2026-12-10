@@ -236,9 +236,6 @@ Stacked (DS)	上下 (DS)
 Side by side	左右
 Single screen	1 画面
 Hybrid	ハイブリッド
-Wide	ワイド
-Ultrawide	ウルトラワイド
-Widescreen 3D	ワイドスクリーン 3D
 Cross	バツ
 Circle	マル
 Square	シカク
@@ -273,11 +270,9 @@ Language	言語
 DS original	DS 本来
 Near 4K	ほぼ 4K
 Play in a window or on the whole screen (F11 switches during the game).	ウィンドウまたは全画面でプレイします（プレイ中は F11 で切り替え）。
-How the two DS screens share the window: Stacked as on the DS, Hybrid with the bottom screen large beside both small ones, Wide and Ultrawide (21:9) with a small screen over a large one.	DS の2画面をウィンドウにどう並べるか：上下は DS と同じ、ハイブリッドは小さな2画面の横に下画面を大きく、ワイドとウルトラワイド（21:9）は大きな画面の上に小さな画面を重ねます。
 The top and bottom screens trade places (F4 during the game).	上画面と下画面の位置を入れ替えます（プレイ中は F4）。
 Where the small screen sits; the mouse also moves it (right button) and resizes it (wheel over it).	小画面の位置。マウスでも移動（右ボタン）とサイズ変更（上でホイール）ができます。
 Its height, as a share of the window's height.	ウィンドウの高さに対する小画面の高さ。
-Experimental: the 3D fills the wide window and shows more on the sides; menus and text stay 4:3, and some things may be missing at the edges.	実験的：3D がワイドなウィンドウいっぱいに広がり左右がより見えます。メニューと文字は 4:3 のままで、端に一部が欠けることがあります。
 Side of the small screens	小さい画面の位置
 In Hybrid, the side of the window where the two small screens go.	ハイブリッドで、小さな2画面を置くウィンドウの側。
 The window's size in multiples of the DS screens: ×2 is twice their size.	DS の画面の倍数で表したウィンドウの大きさ：×2 は2倍です。
@@ -325,3 +320,6 @@ Keeps the game exactly as it is in the chosen slot; the game's own save is not t
 Brings back the game kept in the chosen slot.	選んだスロットに残したゲームを呼び戻します。
 Freezes the game without opening the menu.	メニューを開かずにゲームを止めます。
 Writes a report of the game's state, to join to a bug report.	ゲームの状態のレポートを書き出します。不具合の報告に添えてください。
+Widescreen	ワイドスクリーン
+A 16:9 or 21:9 window with one screen large, the other small over it, and the 3D widened to fill it. Experimental: menus and text stay 4:3, and some things may be missing at the edges.	16:9 または 21:9 のウィンドウで、一方の画面を大きく、もう一方を小さく重ね、3D をウィンドウいっぱいに広げます。実験的：メニューと文字は 4:3 のままで、端に一部が欠けることがあります。
+How the two DS screens share the window when Widescreen is off: Stacked as on the DS, Hybrid with the bottom screen large beside both small ones.	ワイドスクリーンがオフのとき、DS の2画面をウィンドウにどう並べるか：上下は DS と同じ、ハイブリッドは小さな2画面の横に下画面を大きく。
