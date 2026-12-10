@@ -59,7 +59,7 @@ class PorterTest(unittest.TestCase):
 
 
 def defines(game: str) -> dict[str, str]:
-    text = (ROOT / "runtime" / "src" / f"game_{game}.h").read_text()
+    text = (ROOT / "runtime" / "src" / f"game_{game}.h").read_text(encoding="utf-8")
     return dict(re.findall(r"^#define (NTR_\w+) (.+?)(?:\s*//.*)?$", text, re.M))
 
 
@@ -89,16 +89,16 @@ class Ie1RegionConfigTest(unittest.TestCase):
             self.assertEqual((dump["region"], dump["languages"], dump["stem"]), (region, langs, game))
 
     def test_overlay_tables_moved_by_one_offset(self):
-        fr = json.loads((ROOT / "config" / "ie1" / "layout" / "retail.json").read_text())
+        fr = json.loads((ROOT / "config" / "ie1" / "layout" / "retail.json").read_text(encoding="utf-8"))
         for game, (*_, delta) in REGIONS.items():
-            ours = json.loads((ROOT / "config" / game / "layout" / "retail.json").read_text())
+            ours = json.loads((ROOT / "config" / game / "layout" / "retail.json").read_text(encoding="utf-8"))
             self.assertEqual(len(ours["overlays"]), len(fr["overlays"]))
             for a, b in zip(fr["overlays"], ours["overlays"]):
                 self.assertEqual(int(a["ram_address"], 16) - delta, int(b["ram_address"], 16), f"{game} ov{a['id']}")
 
     def test_dsprot_and_blobs_moved(self):
         def rows(game, name):
-            lines = (ROOT / "config" / game / name).read_text().splitlines()
+            lines = (ROOT / "config" / game / name).read_text(encoding="utf-8").splitlines()
             return [line.split("\t") for line in lines if line and not line.startswith(("#", "version"))]
         for game, (*_, delta) in REGIONS.items():
             for a, b in zip(rows("ie1", "dsprot.tsv"), rows(game, "dsprot.tsv"), strict=True):
@@ -107,7 +107,7 @@ class Ie1RegionConfigTest(unittest.TestCase):
             blobs = {r[0]: int(r[1], 16) for r in rows(game, "code_blobs.tsv")}
             self.assertEqual(blobs["ov088"], 0x0217A534 - delta)
             self.assertIn(f"blob_ov088_{blobs['ov088']:08x}\tmobiclip_decode",
-                          (ROOT / "config" / game / "hle.tsv").read_text())
+                          (ROOT / "config" / game / "hle.tsv").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

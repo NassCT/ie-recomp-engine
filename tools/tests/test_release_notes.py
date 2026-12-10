@@ -29,7 +29,7 @@ class ReleaseNotesTest(unittest.TestCase):
                 release_notes.release_text("0.1.0", Path(tmp))
 
     def test_current_version_has_notes(self):
-        version = (Path(release_notes.NOTES).parent / "VERSION").read_text().strip()
+        version = (Path(release_notes.NOTES).parent / "VERSION").read_text(encoding="utf-8").strip()
         self.assertIn("<!-- lang:fr -->", release_notes.release_text(version))
 
 

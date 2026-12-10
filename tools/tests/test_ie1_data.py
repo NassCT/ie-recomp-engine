@@ -93,7 +93,7 @@ class GameTest(unittest.TestCase):
                                                      "matches": [{"id": 1, "music": 7, "music_sr": 0}],
                                                      "items": [{"id": 1, "price": 5}]}))
             self.run_tool("apply", PAK, t / "edit.json", t / "mod")
-            self.assertIn("game = YEEF", (t / "mod" / "mod.ini").read_text())
+            self.assertIn("game = YEEF", (t / "mod" / "mod.ini").read_text(encoding="utf-8"))
             self.assertEqual(sorted(f.name for f in (t / "mod" / "files" / ie2_data.LOGIC).iterdir()),
                              ["games.dat.bps", "item.dat.bps", "unitbase.dat.bps", "unitstat.dat.bps"])
             self.run_tool("export", PAK, t / "e.json", "--mod", t / "mod")

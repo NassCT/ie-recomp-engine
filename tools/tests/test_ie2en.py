@@ -37,7 +37,7 @@ SHIFT = 0x620  # the bss and the overlays of the European cartridges load this m
 
 
 def header_defines(path: Path) -> dict[str, int]:
-    return {m[1]: int(m[2], 16) for m in re.finditer(r"#define (NTR_\w+) (0x[0-9A-Fa-f]+)u", path.read_text())}
+    return {m[1]: int(m[2], 16) for m in re.finditer(r"#define (NTR_\w+) (0x[0-9A-Fa-f]+)u", path.read_text(encoding="utf-8"))}
 
 
 class Ie2enConfigTest(unittest.TestCase):
@@ -61,7 +61,7 @@ class Ie2enConfigTest(unittest.TestCase):
         self.assertIn("game = BEEP, BEBP", (CONFIG / "mods" / "TexteHD" / "mod.ini").read_text(encoding="utf-8"))
 
     def test_code_variants(self):
-        rows = [line.split("\t") for line in (CONFIG / "code_variants.tsv").read_text().splitlines()
+        rows = [line.split("\t") for line in (CONFIG / "code_variants.tsv").read_text(encoding="utf-8").splitlines()
                 if line and not line.startswith("#")]
         self.assertEqual(sum(r[1] == "stub" for r in rows), 18)
         self.assertEqual(sum(r[1] == "call" for r in rows), 14)  # 10 in main, 4 in overlay 14, as BEBF's
@@ -69,7 +69,7 @@ class Ie2enConfigTest(unittest.TestCase):
 
     def test_same_names_as_ie2fr(self):
         def names(game):
-            return sorted(line.split("\t")[2] for line in (ROOT / "config" / game / "names.tsv").read_text().splitlines()
+            return sorted(line.split("\t")[2] for line in (ROOT / "config" / game / "names.tsv").read_text(encoding="utf-8").splitlines()
                           if line and not line.startswith("#"))
         self.assertEqual(names("ie2en"), names("ie2fr"))
 
@@ -87,7 +87,7 @@ class Ie2enConfigTest(unittest.TestCase):
 
     def test_dsprot_follows_overlay_97(self):
         def rows(game):
-            return [line.split("\t") for line in (ROOT / "config" / game / "dsprot.tsv").read_text().splitlines()
+            return [line.split("\t") for line in (ROOT / "config" / game / "dsprot.tsv").read_text(encoding="utf-8").splitlines()
                     if line.startswith("ov097")]
         self.assertEqual([int(r[1], 16) + SHIFT for r in rows("ie2en")], [int(r[1], 16) for r in rows("ie2fr")])
 
