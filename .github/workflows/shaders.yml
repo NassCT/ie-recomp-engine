@@ -21,8 +21,10 @@ concurrency:
   group: shaders-${{ github.ref }}
   cancel-in-progress: false
 
+# Automatic runs only on the public repository (free minutes); on the private one, start it by hand.
 jobs:
   header:
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

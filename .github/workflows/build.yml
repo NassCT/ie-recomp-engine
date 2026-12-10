@@ -8,6 +8,7 @@
 name: Build
 
 on:
+  workflow_dispatch:
   push:
     branches: [main, dev]
   pull_request:
@@ -18,8 +19,10 @@ permissions:
 env:
   SDL3_VERSION: 3.4.18
 
+# Automatic runs only on the public repository (free minutes); on the private one, start it by hand.
 jobs:
   windows:
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -50,6 +53,7 @@ jobs:
           retention-days: 14
 
   linux:
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

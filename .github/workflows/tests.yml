@@ -4,14 +4,17 @@
 name: Tests
 
 on:
+  workflow_dispatch:
   push:
   pull_request:
 
 permissions:
   contents: read
 
+# Automatic runs only on the public repository (free minutes); on the private one, start it by hand.
 jobs:
   python:
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     strategy:
       fail-fast: false
       matrix:
