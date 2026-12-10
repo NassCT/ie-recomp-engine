@@ -5,12 +5,19 @@ On the title screen of Inazuma Eleven 1: save to slot 1, a screenshot, touch "No
 (the name screen opens), load slot 1, a screenshot: the same image as the first one, and the
 slot's file is in NTR_DATA_DIR/savestates.
 
+Out of range slots ("ss 7": the engine has 6) reply with a clear error, without the game.
+
 Integration test: skipped without build/cmake-rel-ie1/game/ie1(.exe) and its ie1.pak. About ten
 seconds.
 """
 
+import contextlib
+import io
+import os
+import socket
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -38,6 +45,45 @@ class BotStateTest(unittest.TestCase):
             self.assertNotEqual(shots["saved"], shots["moved"], "the touch changed nothing")
             self.assertEqual(shots["saved"], shots["loaded"])
             self.assertTrue(list((Path(tmp) / "savestates").glob("*-slot1.state")))
+
+
+class SlotRangeTest(unittest.TestCase):
+    """No game: a Game whose pipe is never written to, so an out-of-range slot must not reach it."""
+
+    def game(self):
+        g = drive.Game.__new__(drive.Game)
+        g.frame = 0
+        g.send = lambda s: self.fail(f"sent to the game: {s}")
+        return g
+
+    def test_out_of_range_slots_say_so(self):
+        g = self.game()
+        for cmd in ("ss 7", "sl 7", "ss 0", "sl 9"):
+            out = g.run(cmd)
+            self.assertTrue(out.startswith("error: no savestate slot"), out)
+            self.assertIn("1-6", out)
+        self.assertIn("nothing saved", g.run("ss 7"))
+        self.assertIn("nothing loaded", g.run("sl 7"))
+
+    def test_client_reports_the_error_on_stderr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            g = self.game()
+            g.d = tmp
+            g.inp = io.StringIO()
+            os.makedirs(tmp, exist_ok=True)
+            srv = socket.socket(socket.AF_UNIX); srv.bind(f"{tmp}/ctl"); srv.listen(1)
+
+            def one():
+                c, _ = srv.accept()
+                c.sendall(g.run(c.recv(4096).decode().strip()).encode()); c.close()
+            t = threading.Thread(target=one); t.start()
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err), \
+                    self.assertRaises(SystemExit) as e:
+                drive.client(tmp, "ss 7")
+            t.join(); srv.close()
+            self.assertEqual(e.exception.code, 1)
+            self.assertIn("no savestate slot 7", err.getvalue())
 
 
 if __name__ == "__main__":

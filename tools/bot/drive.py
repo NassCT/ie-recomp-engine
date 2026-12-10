@@ -14,7 +14,8 @@ Server:  python3 drive.py serve EXE WORKDIR SAV [extra env K=V ...]
     shot NAME             BMP of both screens -> WORKDIR/shots/NAME.bmp (end of this frame)
     r ADDR N              read memory (hex address)
     poke ADDR HEX         write bytes to memory (hex address, hex bytes: "poke 20fa078 0a00")
-    ss N / sl N           save to / load from savestate slot N (1-6; files in NTR_DATA_DIR/savestates)
+    ss N / sl N           save to / load from savestate slot N (1-6; files in NTR_DATA_DIR/savestates;
+                          any other N replies "error: no savestate slot N ...")
     f                     current frame
     bot N [idle] [ie1] [ie2en] [new] [star=N]  let ie2_match.Bot play N frames; "idle": menus only, the ball is never played;
                           "ie1": Inazuma Eleven 1 (ie1_match.py reads IE1's memory), "ie2en": IE2's European cartridges,
@@ -27,9 +28,11 @@ Server:  python3 drive.py serve EXE WORKDIR SAV [extra env K=V ...]
     quit
   Every frame's input is appended to WORKDIR/inputs.txt ("frame keys x y"), every command to
   WORKDIR/commands.txt, so a session can be replayed: python3 drive.py replay EXE WORKDIR SAV CMDFILE.
-Client:  python3 drive.py c WORKDIR CMD...   (prints the reply)
+Client:  python3 drive.py c WORKDIR CMD...   (prints the reply; an "error" line also goes to stderr, status 1)
 """
 import os, socket, subprocess, sys, time
+
+STATE_SLOTS = 6  # the engine's savestate slots (kStateSlots in runtime/src/runtime.h)
 
 
 class Game:
@@ -104,7 +107,8 @@ class Game:
             self.send(f"poke {a[1]} {a[2]}")
         elif c in ("ss", "sl"):  # ss N / sl N: save to / load from savestate slot N (1-6)
             n = int(a[1])
-            if not 1 <= n <= 6: return "?"
+            if not 1 <= n <= STATE_SLOTS:  # the game would ignore it: say so instead of a bare "?"
+                return f"error: no savestate slot {n} (the engine has slots 1-{STATE_SLOTS}); nothing {'saved' if c == 'ss' else 'loaded'}"
             self.send(f"state {'save' if c == 'ss' else 'load'} {n}"); self.step()
         elif c == "f":
             pass
@@ -175,7 +179,12 @@ def client(d, cmd):
         b = s.recv(65536)
         if not b: break
         out += b
-    print(out.decode())
+    out = out.decode()
+    print(out)
+    errors = [x for x in out.splitlines() if x.startswith("error")]
+    if errors:  # also on stderr with a failing status, so a script that hides the reply still sees it
+        print("\n".join(errors), file=sys.stderr)
+        sys.exit(1)
 
 
 def replay(exe, d, sav, cmdfile, extra):

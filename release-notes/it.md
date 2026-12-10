@@ -3,16 +3,11 @@
 Traduzione di en.md, dalla versione 0.1.60: stesse versioni, stesse voci. La traduzione attende la revisione di un
 madrelingua; le correzioni sono benvenute.
 
-## 0.1.60
+## 0.1.61
 
 ### Novità
 - **Inazuma Eleven 2 in inglese**: ora sono supportate le cartucce europee, Firestorm e Blizzard, con salvataggi, impostazioni, obiettivi e presenza su Discord propri, e il menu di pausa in inglese.
-- **Inazuma Eleven 1**: il kit ora compila anche Inazuma Eleven 1 dalla tua cartuccia francese, inglese o italiana, con salvataggi, impostazioni, obiettivi e presenza su Discord propri.
 - **Menu in italiano e giapponese**: il menu di pausa ora esiste anche in italiano e in giapponese. Parte in inglese e si cambia nel launcher o in Generale. Queste traduzioni sono nuove: le correzioni dei madrelingua sono benvenute.
-- **Disposizione degli schermi**: una sola impostazione «Disposizione degli schermi» in Schermo: Sovrapposti, Affiancati, Schermo singolo, Ibrida, Largo e Ultralargo, con un piccolo secondo schermo che puoi spostare e ridimensionare.
-- **3D in widescreen (sperimentale)**: nelle disposizioni Largo e Ultralargo, il 3D può riempire la larghezza in più invece di mostrare delle bande.
-- **Interpolazione dei campioni**: una nuova opzione dell'Audio che ammorbidisce gli strumenti del gioco; disattivata di default per mantenere il suono del DS.
-- **Mod musicali**: una mod può sostituire un brano del gioco (mappe, partite, menu) con un proprio file audio.
 - **Touch screen con il controller**: la levetta destra muove un cursore sullo schermo inferiore, un clic della levetta sinistra tiene premuto lo stilo (per tracciare passaggi e corse in partita) e un clic della levetta destra tocca; ora le partite si giocano con il solo controller (Steam Deck, Big Picture). Velocità e accelerazione sono in Comandi.
 - **Disattiva audio**: l'Audio può silenziare il gioco, o silenziarlo solo quando la sua finestra non è attiva (disattivato di default).
 - **Cancella un savestate**: il cestino sulla scheda di un savestate lo cancella, dopo una conferma.
@@ -24,10 +19,9 @@ madrelingua; le correzioni sono benvenute.
 - **Icone dei tasti secondo ciò che usi**: con Auto, i menu mostrano i tasti della tastiera dopo la pressione di un tasto, e i pulsanti dell'ultimo controller usato (Xbox, PlayStation o Nintendo).
 - **Presenza su Discord sempre attiva**: non ha più un'impostazione; come prima, appare solo se l'app Discord è aperta.
 - **Schermo panoramico in un'unica impostazione**: Schermo ha ora una sola scelta «Schermo panoramico», Disattivato, 16:9 o 21:9, che dà la forma alla finestra e allarga il 3D insieme; sostituisce le disposizioni Largo e Ultralargo e l'opzione «3D panoramico», e la scelta attuale viene mantenuta.
-- **Menu di pausa rinnovato**: stesso stile del launcher, testo più grande, e le impostazioni senza effetto sono in grigio.
-- **Ogni impostazione in un solo posto**: schermo, audio, avanti veloce, riavvolgimento e notifiche degli obiettivi si regolano nel menu di pausa; la lingua si sceglie nel launcher o in Generale.
 - **Caricare un savestate chiede conferma**: come sovrascrivere uno slot, perché il punto in cui sei nel gioco va perso.
 - **Tasti per posizione**: Comandi ha un interruttore per associare i tasti alla lettera stampata sopra invece che alla loro posizione sulla tastiera.
+- **Riavvolgimento con il controller**: tenere premuto L2 riavvolge, tenere premuto R2 accelera ancora.
 
 ### Correzioni
 - **I salvataggi rapidi tornano con le loro mod**: ogni gruppo di mod che cambia i file del gioco ha i propri slot di salvataggio rapido, e ora tornano appena le stesse mod sono di nuovo attive, anche dopo un nuovo salvataggio nell'editor del launcher o una mod rimessa con un altro nome. Il menu di pausa indica a quali mod vanno gli slot.
@@ -36,7 +30,25 @@ madrelingua; le correzioni sono benvenute.
 - **Brevi interruzioni del suono**: meno interruzioni rare e brevissime, come cuffie staccate per un istante: salvare nel gioco non blocca più un fotogramma, il suono ha un po' più di margine, e quando deve fermarsi (un fotogramma molto in ritardo, la pausa, il caricamento di un salvataggio rapido) sfuma invece di interrompersi.
 - **Interruzioni del suono**: caricare un salvataggio rapido o tornare indietro non aggiunge più ritardo al suono, e il registro annota ogni momento in cui il suono si interrompe, per scovare i crepitii rimasti (li causa una risoluzione 3D troppo alta per il processore).
 - **Schermo tattile in panoramico**: in 16:9 e 21:9 il mouse e il cursore dello stilo col controller toccano ora lo schermo inferiore su tutta la larghezza, non solo al centro. Il gioco però si ferma al bordo del suo schermo originale: un tocco sui lati agisce su quel bordo, e la borsa si trascina fino a esso ma non oltre.
+- **Menu di pausa in quattro lingue**: «Riavvia» si vede di nuovo per intero, i pulsanti Salva e Carica si dividono la larghezza secondo il testo, le scritte non escono più dai bordi dei pulsanti e il cursore del volume non copre più «100 %».
+- **Obiettivi in italiano e giapponese**: nomi e descrizioni sono tradotti, e il carattere giapponese contiene tutti i loro caratteri.
+
+## 0.1.60
+
+### Novità
+- **Inazuma Eleven 1**: il kit ora compila anche Inazuma Eleven 1 dalla tua cartuccia francese, inglese o italiana, con salvataggi, impostazioni, obiettivi e presenza su Discord propri.
+- **Disposizione degli schermi**: una sola impostazione «Disposizione degli schermi» in Schermo: Sovrapposti, Affiancati, Schermo singolo, Ibrida, Largo e Ultralargo, con un piccolo secondo schermo che puoi spostare e ridimensionare.
+- **3D in widescreen (sperimentale)**: nelle disposizioni Largo e Ultralargo, il 3D può riempire la larghezza in più invece di mostrare delle bande.
+- **Interpolazione dei campioni**: una nuova opzione dell'Audio che ammorbidisce gli strumenti del gioco; disattivata di default per mantenere il suono del DS.
+- **Mod musicali**: una mod può sostituire un brano del gioco (mappe, partite, menu) con un proprio file audio.
+
+### Modifiche
+- **Menu di pausa rinnovato**: stesso stile del launcher, testo più grande, e le impostazioni senza effetto sono in grigio.
+- **Ogni impostazione in un solo posto**: schermo, audio, avanti veloce, riavvolgimento e notifiche degli obiettivi si regolano nel menu di pausa; la lingua si sceglie nel launcher o in Generale.
+
+### Correzioni
 - **Audio**: niente più crepitii, e l'audio non si allontana più dall'immagine col tempo; volume e intonazione ora sono quelli del DS.
 - **Menu wireless**: Nintendo WFC non resta più su una schermata bianca, e la creazione di uno scambio si può annullare.
 - **Contorni della palla e dei personaggi**: ora i contorni sono allineati con l'anti-aliasing attivo.
 - **Anti-aliasing e FSR 1**: ora funzionano quando l'API grafica è su «Auto».
+

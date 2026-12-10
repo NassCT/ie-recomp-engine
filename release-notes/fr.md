@@ -2,16 +2,11 @@
 
 Traduction de en.md : mêmes versions, mêmes entrées.
 
-## 0.1.60
+## 0.1.61
 
 ### Ajouts
 - **Inazuma Eleven 2 en anglais** : les cartouches européennes, Firestorm et Blizzard, sont prises en charge, avec leurs propres sauvegardes, réglages, succès et présence Discord, et le menu pause en anglais.
-- **Inazuma Eleven 1** : le kit fabrique aussi Inazuma Eleven 1 depuis votre cartouche française, anglaise ou italienne, avec ses propres sauvegardes, réglages, succès et présence Discord.
 - **Menus en italien et en japonais** : le menu pause existe aussi en italien et en japonais. Il démarre en anglais et se change dans le launcher ou dans Général. Ces traductions sont nouvelles : les corrections de locuteurs natifs sont les bienvenues.
-- **Disposition des écrans** : un seul réglage « Disposition des écrans » dans Affichage : Superposés, Côte à côte, Un seul écran, Hybride, Large et Ultra-large, avec un petit second écran que vous pouvez déplacer et agrandir.
-- **3D en écran large (expérimental)** : en disposition Large et Ultra-large, la 3D peut remplir la largeur en plus au lieu d'afficher des bandes.
-- **Lissage des échantillons** : une nouvelle option du Son qui adoucit les instruments du jeu ; coupée par défaut pour garder le son de la DS.
-- **Mods de musique** : un mod peut remplacer un morceau joué par le jeu (cartes, matchs, menus) par son propre fichier son.
 - **Écran tactile à la manette** : le stick droit déplace un curseur sur l'écran du bas, un clic du stick gauche maintient le stylet posé (pour tracer passes et courses en match) et un clic du stick droit touche ; les matchs se jouent maintenant avec une manette seule (Steam Deck, Big Picture). Vitesse et accélération dans Commandes.
 - **Couper le son** : la page Son coupe le son du jeu, ou seulement quand sa fenêtre n'est pas active (désactivé par défaut).
 - **Effacer une sauvegarde rapide** : la corbeille sur la carte d'une sauvegarde rapide l'efface, après confirmation.
@@ -23,10 +18,9 @@ Traduction de en.md : mêmes versions, mêmes entrées.
 - **Icônes des boutons selon ce que vous utilisez** : sur Auto, les menus montrent les touches du clavier après un appui sur une touche, et les boutons de la dernière manette utilisée (Xbox, PlayStation ou Nintendo).
 - **Présence Discord toujours active** : elle n'a plus de réglage ; comme avant, elle ne s'affiche que si l'application Discord est ouverte.
 - **Écran large en un seul réglage** : Affichage a maintenant un seul choix « Écran large », Désactivé, 16:9 ou 21:9, qui donne sa forme à la fenêtre et élargit la 3D en même temps ; il remplace les dispositions Large et Ultra-large et l'option « 3D en écran large », et votre choix actuel est gardé.
-- **Menu pause refait** : même style que le launcher, texte plus grand, et les réglages sans effet sont grisés.
-- **Chaque réglage à un seul endroit** : l'affichage, le son, l'avance rapide, le retour en arrière et les notifications des succès se règlent dans le menu pause ; la langue se choisit dans le launcher ou dans Général.
 - **Charger une sauvegarde rapide demande confirmation** : comme pour enregistrer par-dessus, puisque là où vous en êtes dans le jeu est perdu.
 - **Touches par leur place** : Commandes a un interrupteur pour lier les touches à la lettre imprimée dessus plutôt qu'à leur place sur le clavier.
+- **Retour en arrière à la manette** : maintenir L2 revient en arrière, maintenir R2 accélère toujours.
 
 ### Corrigé
 - **Les sauvegardes rapides reviennent avec leurs mods** : chaque ensemble de mods qui change les fichiers du jeu a ses propres emplacements de sauvegarde rapide, et ils reviennent maintenant dès que les mêmes mods sont réactivés, même après un nouvel enregistrement dans l'éditeur du launcher ou un mod remis sous un autre nom. Le menu pause indique à quels mods vont les emplacements.
@@ -35,6 +29,23 @@ Traduction de en.md : mêmes versions, mêmes entrées.
 - **Micro-coupures du son** : moins de ces rares coupures très courtes, comme un casque débranché un instant : sauvegarder dans le jeu ne bloque plus une image, le son a un peu plus de marge, et quand il doit s'arrêter (une image très en retard, la pause, le chargement d'une sauvegarde rapide) il s'éteint en fondu au lieu de se couper.
 - **Coupures du son** : charger une sauvegarde rapide ou revenir en arrière n'ajoute plus de retard au son, et le journal note chaque moment où le son s'interrompt, pour traquer les craquements restants (une résolution 3D trop haute pour le processeur en cause).
 - **Écran tactile en écran large** : en 16:9 et 21:9, la souris et le curseur du stylet à la manette touchent maintenant l'écran du bas sur toute sa largeur, plus seulement au milieu. Le jeu, lui, s'arrête au bord de son écran d'origine : un toucher sur les côtés agit sur ce bord, et le sac se fait glisser jusqu'à lui mais pas au-delà.
+- **Menu pause dans les quatre langues** : « Redémarrer » s'affiche de nouveau en entier, les boutons Sauvegarder et Charger se partagent la largeur selon leur texte, les textes ne débordent plus des bords des boutons, et le curseur du volume ne cache plus « 100 % ».
+- **Succès en italien et en japonais** : leurs noms et descriptions sont traduits, et la police japonaise contient tous leurs caractères.
+
+## 0.1.60
+
+### Ajouts
+- **Inazuma Eleven 1** : le kit fabrique aussi Inazuma Eleven 1 depuis votre cartouche française, anglaise ou italienne, avec ses propres sauvegardes, réglages, succès et présence Discord.
+- **Disposition des écrans** : un seul réglage « Disposition des écrans » dans Affichage : Superposés, Côte à côte, Un seul écran, Hybride, Large et Ultra-large, avec un petit second écran que vous pouvez déplacer et agrandir.
+- **3D en écran large (expérimental)** : en disposition Large et Ultra-large, la 3D peut remplir la largeur en plus au lieu d'afficher des bandes.
+- **Lissage des échantillons** : une nouvelle option du Son qui adoucit les instruments du jeu ; coupée par défaut pour garder le son de la DS.
+- **Mods de musique** : un mod peut remplacer un morceau joué par le jeu (cartes, matchs, menus) par son propre fichier son.
+
+### Changé
+- **Menu pause refait** : même style que le launcher, texte plus grand, et les réglages sans effet sont grisés.
+- **Chaque réglage à un seul endroit** : l'affichage, le son, l'avance rapide, le retour en arrière et les notifications des succès se règlent dans le menu pause ; la langue se choisit dans le launcher ou dans Général.
+
+### Corrigé
 - **Son** : plus de craquements, et le son ne se décale plus de l'image avec le temps ; le volume et la hauteur sont maintenant ceux de la DS.
 - **Menus sans fil** : Nintendo WFC ne reste plus sur un écran blanc, et la création d'un échange se laisse annuler.
 - **Contours du ballon et des personnages** : les contours tombent juste avec l'anticrénelage.

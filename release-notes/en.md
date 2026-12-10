@@ -5,16 +5,11 @@ version, newest first: `## X.Y.Z`, then `### Added`, `### Changed`, `### Fixed`.
 `- **Short title**: one or two plain sentences on what changes for the player.` Same versions and
 entries in each language file (fr.md…). tools/release_notes.py puts them in the release.
 
-## 0.1.60
+## 0.1.61
 
 ### Added
 - **Inazuma Eleven 2 in English**: the European cartridges, Firestorm and Blizzard, are now supported, with their own saves, settings, achievements and Discord presence, and the pause menu in English.
-- **Inazuma Eleven 1**: the kit now also builds Inazuma Eleven 1 from your French, English or Italian cartridge, with its own saves, settings, achievements and Discord presence.
 - **Italian and Japanese menus**: the pause menu now also comes in Italian and Japanese. It starts in English and can be changed in the launcher or in General. These translations are new: corrections from native speakers are welcome.
-- **Screen layouts**: one "Screen layout" setting in Display: Stacked, Side by side, Single screen, Hybrid, Wide and Ultrawide, with a small second screen you can move and resize.
-- **Widescreen 3D (experimental)**: in the Wide and Ultrawide layouts, the 3D can fill the extra width instead of showing bars.
-- **Sample smoothing**: a new Sound option that smooths the game's instruments; off by default to keep the DS sound.
-- **Music mods**: a mod can replace a track played by the game (maps, matches, menus) with its own sound file.
 - **Touch screen with a controller**: the right stick moves a cursor over the bottom screen, a left stick click holds the stylus down (to draw passes and runs in a match) and a right stick click taps; matches can now be played with a controller alone (Steam Deck, Big Picture). Speed and acceleration are in Controls.
 - **Mute**: Sound can now mute the game, or mute it only while its window is in the background (off by default).
 - **Erase a savestate**: the bin on a savestate's card erases it, after a confirmation.
@@ -26,10 +21,9 @@ entries in each language file (fr.md…). tools/release_notes.py puts them in th
 - **Button icons follow what you use**: with Auto, the menus show the keyboard's keys after a key press, and the buttons of the controller you used last (Xbox, PlayStation or Nintendo).
 - **Discord presence always on**: it no longer has a setting; as before, it only shows while the Discord app is open.
 - **Widescreen in one setting**: Display now has a single "Widescreen" choice, Off, 16:9 or 21:9, which shapes the window and widens the 3D at once; it replaces the Wide and Ultrawide layouts and the "Widescreen 3D" option, and your current choice is kept.
-- **Redesigned pause menu**: same look as the launcher, larger text, and settings that have no effect are greyed out.
-- **Each setting in one place**: display, sound, fast forward, rewind and achievement notifications are set in the pause menu; the language is chosen in the launcher or in General.
 - **Loading a savestate asks first**: Load now asks for a confirmation, as saving over a slot does, since where you are in the game is lost.
 - **Keys by their place**: Controls has a switch to bind keys by the letter printed on them instead of their place on the keyboard.
+- **Rewind on the controller**: holding L2 now rewinds, and holding R2 still fast-forwards.
 
 ### Fixed
 - **Quick saves come back with their mods**: each set of mods that changes the game's files has its own quick save slots, and they now come back whenever the same mods are on again, even after the launcher's editor saves its mod again or a mod is put back under another name. The pause menu shows which mods the slots go with.
@@ -38,6 +32,23 @@ entries in each language file (fr.md…). tools/release_notes.py puts them in th
 - **Short sound cuts**: fewer of the rare tiny cuts that sound as if the headphones were unplugged for an instant: saving in the game no longer stalls a frame, the sound has a little more margin, and when it must stop (a very late frame, the pause, loading a savestate) it fades out instead of cutting.
 - **Sound cuts**: loading a savestate or rewinding no longer adds delay to the sound, and the log now notes each moment the sound ran out, to help track the remaining crackles (a 3D resolution too high for the processor causes them).
 - **Touch screen in widescreen**: in 16:9 and 21:9 the mouse and the controller's stylus cursor now touch the bottom screen across its whole width, not only in the middle. The game itself stops at the edge of its original screen, so a touch on the sides acts on that edge, and the bag icon can be dragged up to it but not beyond.
+- **Pause menu in four languages**: « Restart » shows in full again, the Save and Load buttons share their width by their text, labels no longer spill over the button edges, and the volume slider no longer covers « 100 % ».
+- **Achievements in Italian and Japanese**: their names and descriptions are translated, and the Japanese font now has all their characters.
+
+## 0.1.60
+
+### Added
+- **Inazuma Eleven 1**: the kit now also builds Inazuma Eleven 1 from your French, English or Italian cartridge, with its own saves, settings, achievements and Discord presence.
+- **Screen layouts**: one "Screen layout" setting in Display: Stacked, Side by side, Single screen, Hybrid, Wide and Ultrawide, with a small second screen you can move and resize.
+- **Widescreen 3D (experimental)**: in the Wide and Ultrawide layouts, the 3D can fill the extra width instead of showing bars.
+- **Sample smoothing**: a new Sound option that smooths the game's instruments; off by default to keep the DS sound.
+- **Music mods**: a mod can replace a track played by the game (maps, matches, menus) with its own sound file.
+
+### Changed
+- **Redesigned pause menu**: same look as the launcher, larger text, and settings that have no effect are greyed out.
+- **Each setting in one place**: display, sound, fast forward, rewind and achievement notifications are set in the pause menu; the language is chosen in the launcher or in General.
+
+### Fixed
 - **Sound**: no more crackling, and the sound no longer drifts away from the picture over time; volume and pitch now match the DS.
 - **Wireless menus**: Nintendo WFC no longer stays on a white screen, and creating a trade can be cancelled.
 - **Ball and character outlines**: outlines now line up with anti-aliasing on.

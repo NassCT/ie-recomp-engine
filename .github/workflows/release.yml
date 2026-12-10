@@ -27,6 +27,9 @@ env:
 
 jobs:
   check:
+    # Releases are built and published by the public repository only (free minutes); on the
+    # private one, only when run by hand.
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.v.outputs.version }}

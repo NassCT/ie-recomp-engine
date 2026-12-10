@@ -6,7 +6,9 @@ only what IE1 keeps elsewhere changes:
 - players 0x0225E860 + 0x40*slot (x, y in 1/4096 of a pixel), Raimon slots 0-15, opponents 16-31.
   A slot keeps the position of the last match until a player stands there: the mini-matches
   (4 against 4) leave the other slots of an earlier 11-a-side match where they were. A slot counts
-  once it has moved (or, before anyone has moved, when it is on the field of this match).
+  once it has moved (or, before anyone has moved, when it is on the field of this match). Before
+  "Début" every slot may still hold the earlier match: when a keeper jumps to his place at the
+  kick-off, the field is learnt again from there.
 - ball 0x020C4E80 (x, y, height), camera 0x020C4D98 (y first, then x; screen = world - camera).
 - these are the French cartridge's (YEEF) addresses; the English (YEEP) and Italian (YEEI) ones keep
   the same memory 0x560 and 0x200 bytes lower (ADDRESSES; the ball and the camera by
@@ -28,6 +30,9 @@ ADDRESSES = {"YEEF": (PLAYERS, BALL, CAMERA),
              "YEEP": (0x0225E300, 0x020C4920, 0x020C4838),
              "YEEI": (0x0225E660, 0x020C4C80, 0x020C4B98)}
 GAME_CODE = 0x027FFE0C
+# Before "Début" the slots may still hold an earlier match; the kick-off then puts each keeper in his
+# goal at once. A keeper that moves farther than this between two frames starts the field again.
+KEEPER_JUMP = 40
 
 
 def use_cartridge(io):
@@ -40,7 +45,7 @@ def use_cartridge(io):
 
 class Layout:
     def __init__(self):
-        self.first, self.moved, self.goal, self.code = None, set(), None, None
+        self.first, self.moved, self.goal, self.code, self.prev = None, set(), None, None, {}
 
     def snap(self, io):
         if self.code is None:
@@ -50,6 +55,10 @@ class Layout:
         for i in range(32):
             x, y = struct.unpack_from('<2i', raw, i * 0x40)
             if x or y: pos[i] = (x / 4096, y / 4096)
+        prev, self.prev = self.prev, pos
+        if self.first is not None and any(i in pos and i in prev and math.hypot(pos[i][0] - prev[i][0], pos[i][1] - prev[i][1]) > KEEPER_JUMP
+                                          for i in (0, 16)):
+            self.first, self.moved, self.goal = None, set(), None  # a keeper jumped: the kick-off places the players now
         if self.first is None:
             self.first = dict(pos)
         for i, p in pos.items():

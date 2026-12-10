@@ -96,6 +96,10 @@ def short_label(im):
     return bool(xs) and max(xs) < 190
 
 
+def blue_button(c): return c[2] > 150 and c[2] > c[0] + 60
+def red_button(c): return c[0] > 170 and c[1] < 150
+
+
 def screen_state(path):
     """('duel'|'power'|'defense'|'next'|'stats'|'replay'|'result'|'shot'|'buttons'|'dialogue'|'play'|'kick'|'other', image) from the last capture."""
     if not os.path.exists(path): return None, None
@@ -120,8 +124,8 @@ def screen_state(path):
     if b == px(im, 180, 63) == px(im, 100, 118) == px(im, 100, 54) and b[2] > 100 and b[2] > b[0] + 40 and px(im, 180, 96) != b: return 'replay', im
     r, g, _ = px(im, 128, 176)
     if r > 100 and g < 30 and px(im, 5, 176) == (66, 66, 66): return 'shot', im  # technique button blinks
-    l, rr = px(im, 45, 184), px(im, 183, 184)
-    if l[2] > 150 and l[2] > l[0] + 60 and rr[0] > 170 and rr[1] < 150: return 'buttons', im  # Début / Continuer + Menu
+    if blue_button(px(im, 45, 184)) and any(red_button(px(im, x, 184)) for x in (183, 215)):
+        return 'buttons', im  # Début / Continuer + Menu, or Fuite + Début + Menu (IE1's random encounters)
     if px(im, 128, 170) == (33, 49, 66) and px(im, 250, 150) == (33, 49, 66): return 'dialogue', im
     if px(im, 241, 12) == (239, 74, 0) or sum(px(im, x, y) == (239, 74, 0) for x in range(230, 256) for y in range(2, 20)) >= 30:
         return 'play', im  # hand icon of open play (its orange outline; it is drawn a few pixels apart in some matches)
@@ -129,7 +133,9 @@ def screen_state(path):
     g = px(im, 20, 12)
     w = white_span(im, 0, 14)
     pt_bar = px(im, 60, 19) == (214, 255, 189) or px(im, 100, 20) == (214, 255, 189)  # a technique scene
-    if 40 < n < 200 and not pt_bar and w and abs(w[0] + w[1] - 256) < 24 and (g[1] > g[0] + 40 or (g[0] > 150 and g[1] > 90 and g[2] < 120)) and px(im, 128, 100) != (255, 255, 255):
+    floor = min(g) > 130 and max(g) < 240 and max(g) - min(g) < 40  # the grey floor of an indoor mini-match (IE1's computer room)
+    if 40 < n < 200 and not pt_bar and w and abs(w[0] + w[1] - 256) < 24 and (g[1] > g[0] + 40 or (g[0] > 150 and g[1] > 90 and g[2] < 120) or floor) \
+            and px(im, 128, 100) != (255, 255, 255):
         return 'kick', im  # one centred line of text over the field (not a score header, a fade, a technique scene)  # "Toucher l'endroit où envoyer le ballon !"
     return 'other', im
 
@@ -282,7 +288,11 @@ class Bot:
                         b = clamp(bs[0], bs[1] - 6)
                     self.plan += [('s', *a)] * 4 + [('s', int(a[0] + (b[0] - a[0]) * k / 15), int(a[1] + (b[1] - a[1]) * k / 15)) for k in range(16)] + [None] * 20
                     self.say(f"{f} place {'away' if away else 'near'} {a}->{b}")
-            self.tap_s(72, 178); self.plan += [None] * 40; return "-", -1, -1
+            if blue_button(px(im, 20, 184)) and not blue_button(px(im, 72, 184)) and blue_button(px(im, 128, 184)):  # Fuite, Début, Menu: Début is the middle one
+                self.tap_s(128, 178)
+            else:
+                self.tap_s(72, 178)
+            self.plan += [None] * 40; return "-", -1, -1
         if u in ('play', 'kick') and R and G and h in R and (h != 0 or KEEPER_PLAYS) and not (u == 'play' and (IDLE or os.path.exists(f"{io.dir}/idle"))):  # idle still kicks off  # the slots fill in after Début
             self.holder_at_plan = h
             self.field(f, pos, cam, h, u == 'kick'); return "-", -1, -1
