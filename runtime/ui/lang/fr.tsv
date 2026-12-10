@@ -97,14 +97,10 @@ Press a key	Appuyez sur une touche
 Cancel	Annuler
 SETTINGS	RÉGLAGES
 Controls	Commandes
-Small screens	Petits écrans
 Window size	Taille de la fenêtre
 Fullscreen	Plein écran
 3D resolution	Résolution 3D
-Smooth	Lissé
 In use: 	Utilisé : 
-Graphics API	API graphique
-3D upscaling	Agrandissement de la 3D
 Fast-forward speed	Vitesse d'accélération
 Rewind	Retour en arrière
 Restore	Rétablir
@@ -142,7 +138,6 @@ Next slot	Emplacement suivant
 Rewind (hold)	Retour en arrière (maintenir)
 Pause	Pause
 could not read the mod (is the settings file in UTF-8?): 	impossible de lire le mod (le fichier de réglages est-il en UTF-8 ?) : 
-Smooth textures	Textures lissées
 Story finished	Histoire terminée
 Story mode	En mode histoire
 In a match	En match
@@ -168,30 +163,13 @@ Num 	Pavé num.
 click	clic
 SCREENS	ÉCRANS
 Display mode	Mode d’affichage
-Window or full screen (F11 switches during the game)	Fenêtre ou plein écran (F11 bascule pendant le jeu)
 Window	Fenêtre
 Full screen	Plein écran
 Screen layout	Disposition des écrans
-Whole-number scaling	Agrandissement entier
-Only whole multiples, with black bands around	Seulement des multiples entiers, avec des bandes noires autour
 PICTURE	IMAGE
-Sharper 3D; above ×4, it needs a processor with several cores	3D plus nette ; au-delà de ×4, il faut un processeur à plusieurs cœurs
-Image scaling	Agrandissement de l’image
-How the picture is enlarged	Comment l’image est agrandie
 Sharp	Net
-Even pixels	Pixels réguliers
-DS screen	Écran DS
-Smoother 3D (60 fps)	3D plus fluide (60 i/s)
-The 3D at 60 frames per second instead of 30, one frame later. Only above ×1	La 3D à 60 images par seconde au lieu de 30, avec une image de retard. Seulement au-delà de ×1
-The pictures on the 3D are filtered instead of showing their pixels (the DS does not filter). Only above ×1	Les images posées sur la 3D sont lissées au lieu de montrer leurs pixels (la DS ne lisse pas). Seulement au-delà de ×1
 GRAPHICS CARD	CARTE GRAPHIQUE
-Taken into account when the game opens. Auto picks Direct3D 12 or Vulkan when the graphics card has them	Pris en compte à l’ouverture du jeu. Auto choisit Direct3D 12 ou Vulkan quand la carte graphique les a
-Needs Direct3D 12 or Vulkan: choose one in Graphics API, then start the game again	Demande Direct3D 12 ou Vulkan : choisis-en un dans API graphique, puis relance le jeu
-3D anti-aliasing	Anticrénelage de la 3D
-Smooths the jagged edges of the 3D; the HUD and the text stay as they are	Lisse les bords en escalier de la 3D ; l’interface et les textes ne changent pas
-AMD FSR 1: close to a much higher resolution at a low cost	AMD FSR 1 : proche d’une résolution bien plus haute, pour peu de calcul
 SOUND	SON
-0 % = no sound	0 % = pas de son
 Press a key…	Appuie sur une touche…
 DEVICE	APPAREIL
 No controller connected	Aucune manette branchée
@@ -201,13 +179,9 @@ DS BUTTONS	BOUTONS DE LA DS
 SHORTCUTS	RACCOURCIS
 Click an input to change it, + to add one. Right click, Delete or the controller's X removes the chosen one.	Clique sur une commande pour la changer, sur + pour en ajouter une. Le clic droit, Suppr ou le X de la manette retire celle choisie.
 PORT FEATURES	FONCTIONS DU PORTAGE
-Times the normal speed, while the fast-forward key is held or switched on	Fois la vitesse normale, tant que la touche d’avance rapide est maintenue ou activée
-Hold the rewind key to go back in time; uses a little processor and memory	Maintiens la touche de retour pour remonter le temps ; utilise un peu de processeur et de mémoire
 Rewind length	Durée du retour
-How far back you can go	Jusqu’où tu peux remonter
 INTERFACE	INTERFACE
 Achievement notifications	Notifications de succès
-A notice in the corner of the screen when you unlock an achievement	Un message dans le coin de l’écran quand tu débloques un succès
 OPTIONS	OPTIONS
 MODS IN USE	MODS UTILISÉS
 Options	Options
@@ -247,33 +221,23 @@ Keep playing to find out.	Continue à jouer pour le découvrir.
 ACHIEVEMENT UNLOCKED	SUCCÈS DÉBLOQUÉ
 mod.ini is missing	le mod.ini manque
 1 option	1 option
-Sample smoothing	Lissage des échantillons
-Off: each sample is held, as on the DS. Linear and Cubic soften the hiss of instruments played high (the DS does not)	Désactivé : chaque échantillon est tenu, comme sur la DS. Linéaire et Cubique adoucissent le souffle des instruments joués aigus (la DS ne le fait pas)
 Off (DS)	Désactivé (DS)
 Linear	Linéaire
 Cubic	Cubique
  is not a music/<track>.wav file (ignored)	 n'est pas un fichier music/<morceau>.wav (ignoré)
  is outside files/, overlays/, hd/ and music/ (ignored)	 est en dehors de files/, overlays/, hd/ et music/ (ignoré)
-In multiples of the DS screens	En multiples des écrans de la DS
 Savestate %d	Savestate %d
 Port features and notifications	Fonctions du portage et notifications
-Not used while 3D upscaling (FSR 1) is on	Pas utilisé tant que l’agrandissement de la 3D (FSR 1) est activé
 Swap the screens	Inverser les écrans
 Small screen	Petit écran
-Where it goes. The mouse also moves it (right button) and resizes it (wheel over it)	Sa place. La souris le déplace aussi (bouton droit) et le redimensionne (molette dessus)
 Small screen size	Taille du petit écran
-Its height, in percent of the window's	Sa hauteur, en pourcentage de celle de la fenêtre
-Experimental: the 3D shows more on the sides; the 2D stays 4:3 in the middle, and things the game does not draw beside its view are missing	Expérimental : la 3D en montre plus sur les côtés ; la 2D reste en 4:3 au milieu, et ce que le jeu ne dessine pas à côté de sa vue manque
-Stacked: as on the DS. Hybrid: both screens in a column and the bottom one enlarged. Wide and Ultrawide (21:9): one screen large and the other small over it, movable with the mouse	Superposés : comme sur la DS. Hybride : les deux écrans en colonne et celui du bas agrandi. Large et Ultra-large (21:9) : un écran en grand et l'autre en petit par-dessus, déplaçable à la souris
 Stacked (DS)	Superposés (DS)
 Side by side	Côte à côte
 Single screen	Un seul écran
 Hybrid	Hybride
 Wide	Large
 Ultrawide	Ultra-large
-The two screens trade places: the top one large or enlarged, the bottom one first (F4 during the game)	Les deux écrans échangent leur place : celui du haut en grand ou agrandi, celui du bas en premier (F4 en jeu)
 Widescreen 3D	3D en écran large
-In hybrid layout, the side of the two small screens	En disposition hybride, le côté des deux petits écrans
 Cross	Croix
 Circle	Rond
 Square	Carré
@@ -283,25 +247,17 @@ D-pad 	Croix directionnelle
 : removed there.	 : cette action ne l'a plus.
 : it gets 	 : elle reçoit 
 Button icons	Icônes des boutons
-The same choice as in the launcher's Settings	Le même choix que dans les Paramètres du launcher
 Auto	Auto
 Volume	Volume
-The sound is muted	Le son est coupé
 Mute	Couper le son
-No sound at all; the volume stays as it is	Plus aucun son ; le volume reste tel qu’il est
 Mute in the background	Couper le son quand la fenêtre n’est pas active
-No sound while another window is active (off by default)	Pas de son pendant qu’une autre fenêtre est active (désactivé par défaut)
 Keys by their place	Touches par leur place
-On: a key keeps its place whatever the keyboard layout (W A S D are Z Q S D on AZERTY). Off: the letter printed on it	Activé : une touche garde sa place quelle que soit la disposition du clavier (W A S D d’un QWERTY sont Z Q S D en AZERTY). Désactivé : la lettre imprimée dessus
 TOUCH SCREEN	ÉCRAN TACTILE
 Stylus cursor	Curseur du stylet
-The stick that moves a cursor over the bottom screen, for playing without a mouse	Le stick qui déplace un curseur sur l’écran du bas, pour jouer sans souris
 Right stick	Stick droit
 Left stick	Stick gauche
 Cursor speed	Vitesse du curseur
-How fast the cursor crosses the screen	La vitesse à laquelle le curseur traverse l’écran
 Cursor acceleration	Accélération du curseur
-Slower near the middle of the stick for aiming, faster when it stays pushed all the way	Plus lent près du centre du stick pour viser, plus rapide quand il reste poussé à fond
 Touch: the stylus stays down at the cursor while held; moving the cursor meanwhile draws a line (passes, runs, shots in a match). Tap: a short touch at the cursor.	Toucher : le stylet reste posé au curseur tant que le bouton est maintenu ; déplacer le curseur pendant ce temps trace un trait (passes, courses, tirs en match). Taper : une touche brève au curseur.
 Touch and Tap act at the controller's cursor; the mouse's left button is the stylus too.	Toucher et Taper agissent au curseur de la manette ; le bouton gauche de la souris est aussi le stylet.
 Mods	Mods
@@ -313,4 +269,58 @@ Load the savestate in slot %d? Where you are now in the game is lost unless you 
 Erase the savestate in slot %d? This cannot be undone. The game's own save is not touched.	Effacer le savestate de l’emplacement %d ? C’est définitif. La sauvegarde du jeu elle-même n’est pas touchée.
 Erase	Effacer
 Language	Langue
-The pause menu's language; the game's own text stays the cartridge's	La langue du menu pause ; le texte du jeu reste celui de la cartouche
+DS original	DS d’origine
+Near 4K	Presque 4K
+Play in a window or on the whole screen (F11 switches during the game).	Jouer dans une fenêtre ou sur tout l’écran (F11 bascule pendant la partie).
+How the two DS screens share the window: Stacked as on the DS, Hybrid with the bottom screen large beside both small ones, Wide and Ultrawide (21:9) with a small screen over a large one.	Comment les deux écrans de la DS se partagent la fenêtre : Superposés comme sur la DS, Hybride avec l’écran du bas en grand à côté des deux petits, Large et Ultra-large (21:9) avec un petit écran par-dessus un grand.
+The top and bottom screens trade places (F4 during the game).	Les écrans du haut et du bas échangent leur place (F4 pendant la partie).
+Where the small screen sits; the mouse also moves it (right button) and resizes it (wheel over it).	Où se place le petit écran ; la souris le déplace aussi (bouton droit) et le redimensionne (molette dessus).
+Its height, as a share of the window's height.	Sa hauteur, en part de la hauteur de la fenêtre.
+Experimental: the 3D fills the wide window and shows more on the sides; menus and text stay 4:3, and some things may be missing at the edges.	Expérimental : la 3D remplit la fenêtre large et montre plus de chaque côté ; les menus et le texte restent en 4:3, et certains éléments peuvent manquer sur les bords.
+Side of the small screens	Côté des petits écrans
+In Hybrid, the side of the window where the two small screens go.	En Hybride, le côté de la fenêtre où vont les deux petits écrans.
+The window's size in multiples of the DS screens: ×2 is twice their size.	La taille de la fenêtre en multiples des écrans de la DS : ×2 fait deux fois leur taille.
+Pixel-perfect scaling	Agrandissement au pixel près
+Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest.	N’agrandit que par multiples entiers pour que chaque pixel ait la même taille ; des bandes noires remplissent le reste.
+How detailed the 3D is: pick your screen's height for the sharpest picture. Above 720p it needs a processor with several cores.	Le niveau de détail de la 3D : choisis la hauteur de ton écran pour l’image la plus nette. Au-delà de 720p, il faut un processeur à plusieurs cœurs.
+Screen filter	Filtre d’écran
+Not used while Upscaling (FSR 1) is on.	Inutilisé tant que la mise à l’échelle (FSR 1) est activée.
+How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them slightly, Sharp keeps them crisp and even at any size, LCD adds the DS screen's grid.	Comment l’image est agrandie : Pixels garde des pixels carrés et nets, Doux les adoucit un peu, Net les garde nets et réguliers à toute taille, LCD ajoute la grille de l’écran de la DS.
+Pixels	Pixels
+Soft	Doux
+3D at 60 fps	3D à 60 i/s
+Adds in-between frames so the 3D moves at 60 frames per second instead of 30, one frame later. Needs a 3D resolution above DS original.	Ajoute des images intermédiaires pour que la 3D tourne à 60 images par seconde au lieu de 30, avec une image de retard. Il faut une résolution 3D au-dessus de DS d’origine.
+Texture smoothing	Lissage des textures
+Blends the pixels of the pictures on the 3D, which the DS did not do. Needs a 3D resolution above DS original.	Adoucit les pixels des images posées sur la 3D, ce que la DS ne faisait pas. Il faut une résolution 3D au-dessus de DS d’origine.
+How the game shows its picture through your graphics card; Auto picks Direct3D 12 or Vulkan when it can. Used when the game starts.	Comment le jeu affiche son image par ta carte graphique ; Auto choisit Direct3D 12 ou Vulkan quand c’est possible. Pris en compte au lancement du jeu.
+Renderer	Moteur de rendu
+Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.	Il faut Direct3D 12 ou Vulkan : choisis-en un dans Moteur de rendu, puis relance le jeu.
+Edge smoothing (anti-aliasing)	Lissage des contours (anticrénelage)
+Removes jagged edges. SMAA is sharper, FXAA is lighter on the GPU.	Supprime les bords en escalier. SMAA est plus net, FXAA est plus léger pour la carte graphique.
+Upscaling (FSR 1)	Mise à l’échelle (FSR 1)
+AMD FSR 1: upscales a lower resolution to your window; faster, slightly softer.	AMD FSR 1 : agrandit une résolution plus basse jusqu’à ta fenêtre ; plus rapide, un peu plus doux.
+The sound is muted.	Le son est coupé.
+The game's volume, from 0 (silent) to 100.	Le volume du jeu, de 0 (muet) à 100.
+No sound at all; the volume stays as it is.	Plus aucun son ; le volume reste tel quel.
+No sound while another window is active.	Pas de son quand une autre fenêtre est active.
+Sound smoothing	Lissage du son
+Off sounds like the DS; Linear and Cubic soften the hiss of high-pitched instruments, which the DS did not do.	Désactivé sonne comme la DS ; Linéaire et Cubique adoucissent le sifflement des instruments aigus, ce que la DS ne faisait pas.
+The buttons shown in the menus: the same choice as in the launcher's Settings.	Les boutons affichés dans les menus : le même choix que dans les Paramètres du launcher.
+On: a key keeps its place whatever the keyboard layout (W A S D are Z Q S D on AZERTY). Off: the letter printed on it.	Activé : une touche garde sa place quelle que soit la disposition du clavier (W A S D sont Z Q S D en AZERTY). Désactivé : la lettre écrite dessus.
+The stick that moves a cursor over the bottom screen, to play without a mouse.	Le stick qui déplace un curseur sur l’écran du bas, pour jouer sans souris.
+How fast the cursor crosses the screen.	La vitesse à laquelle le curseur traverse l’écran.
+Slower near the middle of the stick for aiming, faster when it stays pushed all the way.	Plus lent près du centre du stick pour viser, plus rapide quand il reste poussé à fond.
+How many times faster the game runs while fast-forward is held or switched on.	Combien de fois plus vite le jeu tourne quand l’accélération est maintenue ou activée.
+Hold the rewind key to go back a few seconds in time; uses a little processor and memory.	Maintiens la touche de retour en arrière pour remonter quelques secondes ; utilise un peu de processeur et de mémoire.
+How many seconds you can go back.	Combien de secondes on peut remonter.
+The pause menu's language; the game's own text stays in the cartridge's language.	La langue du menu pause ; le texte du jeu reste dans la langue de la cartouche.
+A notice in the corner of the screen when you unlock an achievement.	Une notification dans un coin de l’écran quand tu débloques un succès.
+Runs the game several times faster while held (the speed is on the General page).	Fait tourner le jeu plusieurs fois plus vite tant qu’on maintient (la vitesse est dans la page Général).
+Switches fast-forward on or off.	Active ou désactive l’accélération.
+Presses A over and over while held, to go through dialogue quickly.	Appuie sur A en boucle tant qu’on maintient, pour faire défiler les dialogues vite.
+Switches Auto-A on or off.	Active ou désactive le A automatique.
+Goes back in time while held, a few seconds at most.	Remonte le temps tant qu’on maintient, quelques secondes au plus.
+Keeps the game exactly as it is in the chosen slot; the game's own save is not touched.	Garde la partie exactement comme elle est dans l’emplacement choisi ; la sauvegarde du jeu n’est pas touchée.
+Brings back the game kept in the chosen slot.	Ramène la partie gardée dans l’emplacement choisi.
+Freezes the game without opening the menu.	Fige le jeu sans ouvrir le menu.
+Writes a report of the game's state, to join to a bug report.	Écrit un rapport de l’état du jeu, à joindre à un signalement de bug.

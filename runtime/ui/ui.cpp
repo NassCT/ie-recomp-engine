@@ -295,10 +295,22 @@ SkMetrics metrics(SkSize size) {
 enum class Tone { Glass, On, Red };
 
 // The natural width of a .sk, in screen pixels: its padding, icon and label.
+// A label may carry a small note after kSubLabel ("1080p" kSubLabel "×6"): the note is drawn
+// smaller and fainter beside the label (the 3D resolution's multiple).
+constexpr char kSubLabel = '\x1f';
+
+// The label's width, its note included.
+float label_width(const char* label, float font) {
+    const char* sub = std::strchr(label, kSubLabel);
+    if (!sub) return text_size(g_fonts.label, font, label).x;
+    const std::string main(label, sub);
+    return text_size(g_fonts.label, font, main.c_str()).x + U(4) + text_size(g_fonts.text, font * 0.8f, sub + 1).x;
+}
+
 float sk_width(const char* label, const char* icon_name, SkSize size) {
     const SkMetrics m = metrics(size);
     float w = U(m.pad * 2);
-    if (label && *label) w += text_size(g_fonts.label, m.font, label).x;
+    if (label && *label) w += label_width(label, m.font);
     if (icon_name) w += U(16) + (label && *label ? U(10) : 0);
     return w;
 }
@@ -356,8 +368,15 @@ bool sk(const char* label, const char* icon_name, Tone tone, SkSize size, float 
         x += U(16) + (label && *label ? U(10) : 0);
     }
     if (label && *label) {
-        const ImVec2 ts = text_size(g_fonts.label, m.font, label);
-        text_at(dl, g_fonts.label, m.font, ImVec2(x, cy - ts.y / 2), faded(ink, alpha), label);
+        const char* sub = std::strchr(label, kSubLabel);
+        const std::string main = sub ? std::string(label, sub) : std::string(label);
+        const ImVec2 ts = text_size(g_fonts.label, m.font, main.c_str());
+        text_at(dl, g_fonts.label, m.font, ImVec2(x, cy - ts.y / 2), faded(ink, alpha), main.c_str());
+        if (sub) {
+            const float small = m.font * 0.8f;
+            const ImVec2 ss = text_size(g_fonts.text, small, sub + 1);
+            text_at(dl, g_fonts.text, small, ImVec2(x + ts.x + U(4), cy - ss.y / 2 + U(1)), faded(ink, alpha * 0.65f), sub + 1);
+        }
     }
     return pressed && !disabled;
 }
@@ -1115,6 +1134,27 @@ const Action kPortShortcuts[] = {  // ui_lang: en=2
     {"debug_dump", "Report a problem"},
 };
 // The gamepad stylus (host.cpp): the stylus down at the cursor while held, and a short touch.
+// What the port's own shortcuts do, one sentence each under their name (the launcher's
+// Settings > Controls says the same, settings.binder.help).
+const Action kShortcutHelp[] = {  // ui_lang: en=2
+    {"fast_forward", "Runs the game several times faster while held (the speed is on the General page)."},
+    {"fast_forward_toggle", "Switches fast-forward on or off."},
+    {"turbo", "Presses A over and over while held, to go through dialogue quickly."},
+    {"turbo_toggle", "Switches Auto-A on or off."},
+    {"rewind", "Goes back in time while held, a few seconds at most."},
+    {"save_state", "Keeps the game exactly as it is in the chosen slot; the game's own save is not touched."},
+    {"load_state", "Brings back the game kept in the chosen slot."},
+    {"pause", "Freezes the game without opening the menu."},
+    {"debug_dump", "Writes a report of the game's state, to join to a bug report."},
+};
+
+const char* shortcut_help(const char* key) {
+    for (const Action& h : kShortcutHelp) {
+        if (std::strcmp(h.key, key) == 0) return h.name();
+    }
+    return nullptr;
+}
+
 const Action kStylusActions[] = {  // ui_lang: en=2
     {"touch", "Touch (hold)"},
     {"touch_tap", "Tap"},
@@ -1239,6 +1279,17 @@ const char* times(int n) {
     return n >= 1 && n <= 10 ? kTimes[n] : "";
 }
 
+// The 3D resolution's choices, named after the screen height they reach rather than as a
+// multiple: the 3D is drawn at a whole multiple of the DS's 192 lines per screen
+// (gpu3d_set_scale), so ×4 gives 768 lines (720p) and ×6 1152 (1080p). ×10, the most the
+// engine draws (1920 lines), is "Near 4K": a 2160-line screen would need ×12. The multiple
+// follows in small text (kSubLabel). The launcher shows the same names (src/lib/scale.ts).
+std::vector<std::string> resolution_names() {
+    auto named = [](const char* name, int n) { return std::string(name) + kSubLabel + times(n); };
+    return {named(L("DS original"), 1), named("360p", 2), named("480p", 3), named("720p", 4),
+            named("1080p", 6), named("1440p", 8), named(L("Near 4K"), 10)};
+}
+
 void display_page() {
     const std::string layout = get("video", "layout");
     const bool hybrid = same(layout, "hybrid");
@@ -1265,72 +1316,74 @@ void display_page() {
     const bool gpu = apis[size_t(chosen)].sdl_gpu || (chosen == 0 && on_gpu);
     section(L("SCREENS"), true);
     choice_row(L("Display mode"),
-               L("Window or full screen (F11 switches during the game)"),
+               L("Play in a window or on the whole screen (F11 switches during the game)."),
                "video", "fullscreen", {"false", "true"}, {L("Window"), L("Full screen")});
     choice_row(L("Screen layout"),
-               L("Stacked: as on the DS. Hybrid: both screens in a column and the bottom one enlarged. Wide and Ultrawide (21:9): one screen large and the other small over it, movable with the mouse"),
+               L("How the two DS screens share the window: Stacked as on the DS, Hybrid with the bottom screen large beside both small ones, Wide and Ultrawide (21:9) with a small screen over a large one."),
                "video", "layout", {"stacked", "side-by-side", "single", "hybrid", "wide", "ultrawide"},
                {L("Stacked (DS)"), L("Side by side"), L("Single screen"), L("Hybrid"), L("Wide"), L("Ultrawide")});
     toggle_row(L("Swap the screens"),
-               L("The two screens trade places: the top one large or enlarged, the bottom one first (F4 during the game)"),
+               L("The top and bottom screens trade places (F4 during the game)."),
                "video", "swap_screens");
     if (pip) {
         // The eight snap spots, as arrows; "custom" (dragged with the mouse) selects none.
         choice_row(L("Small screen"),
-                   L("Where it goes. The mouse also moves it (right button) and resizes it (wheel over it)"),
+                   L("Where the small screen sits; the mouse also moves it (right button) and resizes it (wheel over it)."),
                    "video", "pip_spot",
                    {"top-left", "top-center", "top-right", "middle-left", "middle-right", "bottom-left",
                     "bottom-center", "bottom-right"},
                    {"↖", "↑", "↗", "←", "→", "↙", "↓", "↘"});
-        opt(L("Small screen size"), L("Its height, in percent of the window's"), U(kSliderW), U(20), [] {
+        opt(L("Small screen size"), L("Its height, as a share of the window's height."), U(kSliderW), U(20), [] {
             int size = g_session.config->get_int("video", "pip_size", 10, 60);
             if (slider("##pip_size", size, 10, 60, 2, " %")) store("video", "pip_size", std::to_string(size));
         });
         toggle_row(L("Widescreen 3D"),
-                   L("Experimental: the 3D shows more on the sides; the 2D stays 4:3 in the middle, and things the game does not draw beside its view are missing"),
+                   L("Experimental: the 3D fills the wide window and shows more on the sides; menus and text stay 4:3, and some things may be missing at the edges."),
                    "video", "widescreen");
     } else if (hybrid) {
-        choice_row(L("Small screens"),
-                   L("In hybrid layout, the side of the two small screens"),
+        choice_row(L("Side of the small screens"),
+                   L("In Hybrid, the side of the window where the two small screens go."),
                    "video", "wide_side", {"left", "right"}, {L("Left"), L("Right")});
     } else if (scaled) {
         choice_row(L("Window size"),
-                   L("In multiples of the DS screens"), "video",
+                   L("The window's size in multiples of the DS screens: ×2 is twice their size."), "video",
                    "window_scale", {"1", "2", "3", "4"}, {times(1), times(2), times(3), times(4)});
-        toggle_row(L("Whole-number scaling"),
-                   L("Only whole multiples, with black bands around"), "video",
+        toggle_row(L("Pixel-perfect scaling"),
+                   L("Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest."), "video",
                    "integer_scale");
     }
 
     section(L("PICTURE"));
     choice_row(L("3D resolution"),
-               L("Sharper 3D; above ×4, it needs a processor with several cores"),
-               "video", "resolution_3d", {"1", "2", "3", "4", "6", "8"}, {times(1), times(2), times(3), times(4), times(6), times(8)});
+               L("How detailed the 3D is: pick your screen's height for the sharpest picture. Above 720p it needs a processor with several cores."),
+               "video", "resolution_3d", {"1", "2", "3", "4", "6", "8", "10"}, resolution_names());
     // FSR 1 enlarges the screens itself: the filter is not used while it is on.
     const bool fsr = gpu && same(get("video", "upscaler"), "fsr1");
-    choice_row(L("Image scaling"), fsr ? L("Not used while 3D upscaling (FSR 1) is on") : L("How the picture is enlarged"), "video",
-               "filter", {"nearest", "linear", "sharp", "lcd"},
-               {L("Sharp"), L("Smooth"), L("Even pixels"), L("DS screen")}, fsr);
+    choice_row(L("Screen filter"),
+               fsr ? L("Not used while Upscaling (FSR 1) is on.")
+                   : L("How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them slightly, Sharp keeps them crisp and even at any size, LCD adds the DS screen's grid."),
+               "video", "filter", {"nearest", "linear", "sharp", "lcd"},
+               {L("Pixels"), L("Soft"), L("Sharp"), "LCD"}, fsr);
     // Both work on the enlarged 3D: at ×1 (the DS's own) they do nothing.
     const bool ds_3d = g_session.config->get_int("video", "resolution_3d", 1, 10) <= 1;
-    toggle_row(L("Smoother 3D (60 fps)"),
-               L("The 3D at 60 frames per second instead of 30, one frame later. Only above ×1"),
+    toggle_row(L("3D at 60 fps"),
+               L("Adds in-between frames so the 3D moves at 60 frames per second instead of 30, one frame later. Needs a 3D resolution above DS original."),
                "video", "interpolate_3d", ds_3d);
-    toggle_row(L("Smooth textures"),
-               L("The pictures on the 3D are filtered instead of showing their pixels (the DS does not filter). Only above ×1"),
+    toggle_row(L("Texture smoothing"),
+               L("Blends the pixels of the pictures on the 3D, which the DS did not do. Needs a 3D resolution above DS original."),
                "video", "smooth_textures", ds_3d);
 
     section(L("GRAPHICS CARD"));
-    std::string api_desc = L("Taken into account when the game opens. Auto picks Direct3D 12 or Vulkan when the graphics card has them");
-    if (!active.empty()) api_desc += std::string(". ") + L("In use: ") + active;
-    choice_row(L("Graphics API"), api_desc.c_str(), "video", "api", values, labels);
-    const char* needs = L("Needs Direct3D 12 or Vulkan: choose one in Graphics API, then start the game again");
-    choice_row(L("3D anti-aliasing"),
-               gpu ? L("Smooths the jagged edges of the 3D; the HUD and the text stay as they are")
+    std::string api_desc = L("How the game shows its picture through your graphics card; Auto picks Direct3D 12 or Vulkan when it can. Used when the game starts.");
+    if (!active.empty()) api_desc += std::string(" ") + L("In use: ") + active;
+    choice_row(L("Renderer"), api_desc.c_str(), "video", "api", values, labels);
+    const char* needs = L("Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.");
+    choice_row(L("Edge smoothing (anti-aliasing)"),
+               gpu ? L("Removes jagged edges. SMAA is sharper, FXAA is lighter on the GPU.")
                    : needs,
                "video", "post_aa", {"off", "fxaa", "smaa"}, {L("Off"), "FXAA", "SMAA"}, !gpu);
-    choice_row(L("3D upscaling"),
-               gpu ? L("AMD FSR 1: close to a much higher resolution at a low cost")
+    choice_row(L("Upscaling (FSR 1)"),
+               gpu ? L("AMD FSR 1: upscales a lower resolution to your window; faster, slightly softer.")
                    : needs,
                "video", "upscaler", {"off", "fsr1"}, {L("Off"), "FSR 1"}, !gpu);
 }
@@ -1340,17 +1393,17 @@ void display_page() {
 void sound_page() {
     section(L("SOUND"), true);
     const bool muted = get_bool("audio", "mute");
-    opt(L("Volume"), muted ? L("The sound is muted") : L("0 % = no sound"), U(kSliderW), U(20), [&] {
+    opt(L("Volume"), muted ? L("The sound is muted.") : L("The game's volume, from 0 (silent) to 100."), U(kSliderW), U(20), [&] {
         ImGui::BeginDisabled(muted);
         int volume = g_session.config->get_int("audio", "volume", 0, 100);
         if (slider("##volume", volume, 0, 100, 5, " %")) store("audio", "volume", std::to_string(volume));
         ImGui::EndDisabled();
     }, muted);
-    toggle_row(L("Mute"), L("No sound at all; the volume stays as it is"), "audio", "mute");
+    toggle_row(L("Mute"), L("No sound at all; the volume stays as it is."), "audio", "mute");
     toggle_row(L("Mute in the background"),
-               L("No sound while another window is active (off by default)"), "audio", "mute_unfocused", muted);
-    choice_row(L("Sample smoothing"),
-               L("Off: each sample is held, as on the DS. Linear and Cubic soften the hiss of instruments played high (the DS does not)"),
+               L("No sound while another window is active."), "audio", "mute_unfocused", muted);
+    choice_row(L("Sound smoothing"),
+               L("Off sounds like the DS; Linear and Cubic soften the hiss of high-pitched instruments, which the DS did not do."),
                "audio", "interpolation", {"off", "linear", "cubic"}, {L("Off (DS)"), L("Linear"), L("Cubic")});
 }
 
@@ -1432,7 +1485,7 @@ float binding_chips(const Action& action, bool gamepad, Family family, bool draw
 void bindings_rows(const Action* actions, size_t count, bool gamepad, Family family) {
     for (size_t i = 0; i < count; i++) {
         const float w = binding_chips(actions[i], gamepad, family, false);
-        opt(actions[i].name(), nullptr, w, U(30), [&] { binding_chips(actions[i], gamepad, family, true); });
+        opt(actions[i].name(), shortcut_help(actions[i].key), w, U(30), [&] { binding_chips(actions[i], gamepad, family, true); });
     }
 }
 
@@ -1442,7 +1495,7 @@ void controls_page() {
     if (!g_panel.view_chosen) g_panel.gamepad_view = pad_connected() && !same(get("ui", "button_icons"), "keyboard");
     const Family family = family_of(type);
     section(L("DEVICE"), true);
-    choice_row(L("Button icons"), L("The same choice as in the launcher's Settings"), "ui",
+    choice_row(L("Button icons"), L("The buttons shown in the menus: the same choice as in the launcher's Settings."), "ui",
                "button_icons", {kIconChoices[0], kIconChoices[1], kIconChoices[2], kIconChoices[3], kIconChoices[4]},
                {L("Auto"), "Xbox", "PlayStation", "Nintendo", L("Keyboard")});
     const std::string device_desc = pad_name.empty() ? L("No controller connected")
@@ -1459,7 +1512,7 @@ void controls_page() {
     if (!g_pending.notice.empty()) note(g_pending.notice.c_str());
     if (!g_panel.gamepad_view) {
         opt(L("Keys by their place"),
-            L("On: a key keeps its place whatever the keyboard layout (W A S D are Z Q S D on AZERTY). Off: the letter printed on it"),
+            L("On: a key keeps its place whatever the keyboard layout (W A S D are Z Q S D on AZERTY). Off: the letter printed on it."),
             U(kToggleW), U(kToggleH), [] {
                 bool on = keys_by_position();
                 if (toggle("by_position", on)) set_keys_by_position(on);
@@ -1470,17 +1523,17 @@ void controls_page() {
     section(L("TOUCH SCREEN"));
     if (g_panel.gamepad_view) {
         choice_row(L("Stylus cursor"),
-                   L("The stick that moves a cursor over the bottom screen, for playing without a mouse"),
+                   L("The stick that moves a cursor over the bottom screen, to play without a mouse."),
                    "gamepad", "cursor_stick", {"right", "left", "off"}, {L("Right stick"), L("Left stick"), L("Off")});
         const bool off = same(get("gamepad", "cursor_stick"), "off");
-        opt(L("Cursor speed"), L("How fast the cursor crosses the screen"), U(kSliderW), U(20), [&] {
+        opt(L("Cursor speed"), L("How fast the cursor crosses the screen."), U(kSliderW), U(20), [&] {
             ImGui::BeginDisabled(off);
             int speed = g_session.config->get_int("gamepad", "cursor_speed", 1, 10);
             if (slider("##cursor_speed", speed, 1, 10, 1, "")) store("gamepad", "cursor_speed", std::to_string(speed));
             ImGui::EndDisabled();
         }, off);
         toggle_row(L("Cursor acceleration"),
-                   L("Slower near the middle of the stick for aiming, faster when it stays pushed all the way"),
+                   L("Slower near the middle of the stick for aiming, faster when it stays pushed all the way."),
                    "gamepad", "cursor_acceleration", off);
     }
     bindings_rows(kStylusActions, std::size(kStylusActions), g_panel.gamepad_view, family);
@@ -1497,14 +1550,14 @@ void controls_page() {
 void general_page() {
     section(L("PORT FEATURES"), true);
     choice_row(L("Fast-forward speed"),
-               L("Times the normal speed, while the fast-forward key is held or switched on"),
+               L("How many times faster the game runs while fast-forward is held or switched on."),
                "game", "fast_forward_speed", {"2", "3", "4", "6", "8", "10"},
                {times(2), times(3), times(4), times(6), times(8), times(10)});
     toggle_row(L("Rewind"),
-               L("Hold the rewind key to go back in time; uses a little processor and memory"),
+               L("Hold the rewind key to go back a few seconds in time; uses a little processor and memory."),
                "game", "rewind");
     if (get_bool("game", "rewind")) {
-        choice_row(L("Rewind length"), L("How far back you can go"), "game",
+        choice_row(L("Rewind length"), L("How many seconds you can go back."), "game",
                    "rewind_seconds", {"10", "30", "60", "120"}, {"10 s", "30 s", "60 s", "120 s"});
     }
     section(L("INTERFACE"));
@@ -1514,7 +1567,7 @@ void general_page() {
     std::vector<std::string> names;
     for (Language l : {Language::English, Language::French, Language::Italian, Language::Japanese})
         names.push_back(language_name(l));
-    choice_row(L("Language"), L("The pause menu's language; the game's own text stays the cartridge's"), "ui",
+    choice_row(L("Language"), L("The pause menu's language; the game's own text stays in the cartridge's language."), "ui",
                "language", codes, names);
     static std::string applied;  // the value set_language last read
     if (get("ui", "language") != applied) {
@@ -1522,7 +1575,7 @@ void general_page() {
         set_language(*g_session.config);
     }
     toggle_row(L("Achievement notifications"),
-               L("A notice in the corner of the screen when you unlock an achievement"),
+               L("A notice in the corner of the screen when you unlock an achievement."),
                "ui", "achievement_popups");
     // Discord is the launcher's (Settings, About): it also governs the launcher's own presence.
 }
