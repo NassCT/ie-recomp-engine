@@ -609,7 +609,7 @@ std::string discord_place() {
     return place.empty() ? match_now(activity_now()) : place;
 }
 
-void discord_init(bool enabled) {
+void discord_init() {
     const char* override_id = std::getenv("NTR_DISCORD_APP_ID");
     const std::string app_id = override_id && *override_id ? override_id : kAppId;
     if (app_id.empty()) {
@@ -619,13 +619,8 @@ void discord_init(bool enabled) {
     g_shared = new Shared;
     g_shared->app_id = app_id;
     g_shared->started = int64_t(std::time(nullptr));
-    g_shared->wanted.enabled = enabled;
+    g_shared->wanted.enabled = true;
     std::thread([shared = g_shared] { PresenceClient(*shared).run(); }).detach();
-}
-
-void discord_enable(bool enabled) {
-    if (!g_shared || g_shared->wanted.enabled == enabled) return;
-    update([&](Wanted& w) { w.enabled = enabled; });
 }
 
 void discord_save_changed(const SaveSummary& save) {

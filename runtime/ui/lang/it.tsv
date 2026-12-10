@@ -270,7 +270,6 @@ Language	Lingua
 DS original	DS originale
 Play in a window or on the whole screen (F11 switches during the game).	Gioca in una finestra o a schermo intero (F11 cambia durante la partita).
 The top and bottom screens trade places (F4 during the game).	Lo schermo superiore e quello inferiore si scambiano di posto (F4 durante la partita).
-Where the small screen sits; the mouse also moves it (right button) and resizes it (wheel over it).	Dove si trova lo schermo piccolo; il mouse lo sposta anche (tasto destro) e lo ridimensiona (rotella sopra).
 Its height, as a share of the window's height.	La sua altezza, in proporzione all’altezza della finestra.
 Side of the small screens	Lato degli schermi piccoli
 In Hybrid, the side of the window where the two small screens go.	In Ibrida, il lato della finestra dove vanno i due schermi piccoli.
@@ -320,7 +319,6 @@ Brings back the game kept in the chosen slot.	Riporta la partita conservata nell
 Freezes the game without opening the menu.	Ferma il gioco senza aprire il menu.
 Writes a report of the game's state, to join to a bug report.	Scrive un rapporto sullo stato del gioco, da allegare a una segnalazione di bug.
 Widescreen	Schermo panoramico
-A 16:9 or 21:9 window with one screen large, the other small over it, and the 3D widened to fill it. Experimental: menus and text stay 4:3, and some things may be missing at the edges.	Una finestra 16:9 o 21:9 con uno schermo grande, l’altro piccolo sopra, e il 3D allargato per riempirla. Sperimentale: menu e testo restano in 4:3, e alcune cose possono mancare ai bordi.
 How the two DS screens share the window when Widescreen is off: Stacked as on the DS, Hybrid with the bottom screen large beside both small ones.	Come i due schermi del DS si dividono la finestra quando lo schermo panoramico è disattivato: Sovrapposti come sul DS, Ibrida con lo schermo inferiore grande accanto ai due piccoli.
 Vsync	Sincronia verticale
 Shows each frame in step with the screen, so the picture neither judders nor tears while it scrolls. Auto turns it on for 60 Hz screens, where the game then follows the screen's pace.	Mostra ogni fotogramma al ritmo dello schermo, così l’immagine non scatta né si strappa mentre scorre. Auto la attiva sugli schermi a 60 Hz, di cui il gioco segue allora il ritmo.
@@ -328,3 +326,6 @@ On	Attivato
 Slots of the mods in use: %s	Slot delle mod attive: %s
 These slots are the game's without mods. Mods that change the game's files have their own slots, which come back when the same mods are on again.	Questi slot sono quelli del gioco senza mod. Le mod che cambiano i file del gioco hanno i propri slot, che tornano quando le stesse mod sono di nuovo attive.
 These slots go with the mods in use: %s. Other mods have their own slots; these come back when the same mods are on again.	Questi slot vanno con le mod attive: %s. Altre mod hanno i propri slot; questi tornano quando le stesse mod sono di nuovo attive.
+One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:9, 21:9 or Off from your screen's shape.	Uno schermo grande, l’altro piccolo sopra, e il 3D allargato alla forma dello schermo (sperimentale: i menu restano in 4:3); Auto sceglie 16:9, 21:9 o Disattivato in base alla forma del tuo schermo.
+Where the small screen sits over the large one.	Dove si trova lo schermo piccolo sopra quello grande.
+With the mouse: drag the small screen with the right button to place it, turn the wheel over it to resize it, and double-click it with the right button to put it back at its default place and size.	Con il mouse: trascina lo schermo piccolo con il tasto destro per spostarlo, gira la rotella sopra di esso per ridimensionarlo e fai doppio clic con il tasto destro per riportarlo alla posizione e alla dimensione iniziali.

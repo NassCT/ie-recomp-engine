@@ -8,7 +8,7 @@ madrelingua; le correzioni sono benvenute.
 ### Novità
 - **Inazuma Eleven 2 in inglese**: ora sono supportate le cartucce europee, Firestorm e Blizzard, con salvataggi, impostazioni, obiettivi e presenza su Discord propri, e il menu di pausa in inglese.
 - **Inazuma Eleven 1**: il kit ora compila anche Inazuma Eleven 1 dalla tua cartuccia francese, inglese o italiana, con salvataggi, impostazioni, obiettivi e presenza su Discord propri.
-- **Menu in italiano e giapponese**: il menu di pausa ora esiste anche in italiano e in giapponese. Parte nella lingua della tua cartuccia e si cambia in Generale. Queste traduzioni sono nuove: le correzioni dei madrelingua sono benvenute.
+- **Menu in italiano e giapponese**: il menu di pausa ora esiste anche in italiano e in giapponese. Parte in inglese e si cambia nel launcher o in Generale. Queste traduzioni sono nuove: le correzioni dei madrelingua sono benvenute.
 - **Disposizione degli schermi**: una sola impostazione «Disposizione degli schermi» in Schermo: Sovrapposti, Affiancati, Schermo singolo, Ibrida, Largo e Ultralargo, con un piccolo secondo schermo che puoi spostare e ridimensionare.
 - **3D in widescreen (sperimentale)**: nelle disposizioni Largo e Ultralargo, il 3D può riempire la larghezza in più invece di mostrare delle bande.
 - **Interpolazione dei campioni**: una nuova opzione dell'Audio che ammorbidisce gli strumenti del gioco; disattivata di default per mantenere il suono del DS.
@@ -18,6 +18,11 @@ madrelingua; le correzioni sono benvenute.
 - **Cancella un savestate**: il cestino sulla scheda di un savestate lo cancella, dopo una conferma.
 
 ### Modifiche
+- **Nuove impostazioni predefinite**: una nuova installazione parte a schermo intero, con lo schermo panoramico su Auto, il volume a 35 e i menu in inglese. Le impostazioni che hai già cambiato restano.
+- **Schermo panoramico su Auto**: una nuova prima scelta, Auto, sceglie 16:9, 21:9 o Disattivato in base alla forma del tuo schermo, e sceglie di nuovo quando la finestra passa su un altro schermo.
+- **Schermo piccolo rimesso a posto**: un doppio clic sullo schermo piccolo con il tasto destro del mouse lo riporta alla posizione e alla dimensione abituali; una nota in giallo sotto le sue impostazioni spiega il mouse.
+- **Icone dei tasti secondo ciò che usi**: con Auto, i menu mostrano i tasti della tastiera dopo la pressione di un tasto, e i pulsanti dell'ultimo controller usato (Xbox, PlayStation o Nintendo).
+- **Presenza su Discord sempre attiva**: non ha più un'impostazione; come prima, appare solo se l'app Discord è aperta.
 - **Schermo panoramico in un'unica impostazione**: Schermo ha ora una sola scelta «Schermo panoramico», Disattivato, 16:9 o 21:9, che dà la forma alla finestra e allarga il 3D insieme; sostituisce le disposizioni Largo e Ultralargo e l'opzione «3D panoramico», e la scelta attuale viene mantenuta.
 - **Menu di pausa rinnovato**: stesso stile del launcher, testo più grande, e le impostazioni senza effetto sono in grigio.
 - **Ogni impostazione in un solo posto**: schermo, audio, avanti veloce, riavvolgimento e notifiche degli obiettivi si regolano nel menu di pausa; la lingua si sceglie nel launcher o in Generale.

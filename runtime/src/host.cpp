@@ -16,7 +16,9 @@
 //     corner or wherever the player dragged it; on an ultrawide window it can sit in the
 //     black band beside the large one. The right mouse button drags it (the left one too when it shows the top screen),
 //     the mouse wheel over it resizes it; let go near a corner or the middle of an edge, it
-//     snaps there. Saved in [video] pip_*.
+//     snaps there; a double click (with a button that drags it) puts it back at its default
+//     place and size. Saved in [video] pip_*. widescreen = auto picks 16:9, 21:9 or off from
+//     the display's shape (auto_widescreen).
 // The old video.wide_layout (true: hybrid, false: stacked) is read as layout, and the old
 // layout = wide / ultrawide (with widescreen = true or false) as widescreen = 16:9 / 21:9
 // (config.cpp). video.swap_screens (or the swap_screens shortcut) swaps the two screens'
@@ -83,6 +85,7 @@
 //   NTR_VIRTUAL_PAD       a virtual gamepad for tests (see plug_virtual_pad)
 //   NTR_GPU_API           overrides video.api
 //   NTR_DISPLAY_HZ        the display's refresh rate, for video.vsync (SDL's offscreen driver has none)
+//   NTR_DISPLAY_SIZE      the display's size (e.g. 2560x1080), for video.widescreen = auto
 //   NTR_PACING_LOG        logs the frame pacing and the audio queue every second
 //   NTR_STALL             "first-last/every:ms": a frame of the range in `every` takes `ms`
 //                         longer (a hiccup, to test the audio queue)
@@ -1562,6 +1565,20 @@ void save_overlay_settings() {
         NTR_LOG("[host] cannot write %s\n", g_app.config_path.c_str());
 }
 
+// The small screen back at its default place and size (the built-in pip_* settings), saved.
+void reset_overlay() {
+    const std::string spot = config_default("video", "pip_spot");
+    g_video.overlay_spot = kCustomSpot;
+    for (int i = 0; i < int(std::size(kOverlaySpots)); i++) {
+        if (same_text(spot, kOverlaySpots[i].name)) g_video.overlay_spot = i;
+    }
+    g_video.overlay_x = std::clamp(std::strtof(config_default("video", "pip_x").c_str(), nullptr), 0.0f, 100.0f) / 100;
+    g_video.overlay_y = std::clamp(std::strtof(config_default("video", "pip_y").c_str(), nullptr), 0.0f, 100.0f) / 100;
+    g_video.overlay_size = std::clamp(std::strtof(config_default("video", "pip_size").c_str(), nullptr), 10.0f, 60.0f) / 100;
+    save_overlay_settings();
+    NTR_LOG("[host] small screen back at its default place and size\n");
+}
+
 // Overlay layout: the mouse moving and resizing the small screen. Returns true when the event
 // was used for that (it is then not a touch).
 bool overlay_mouse(const SDL_Event& ev) {
@@ -1579,6 +1596,12 @@ bool overlay_mouse(const SDL_Event& ev) {
             const bool grab = ev.button.button == SDL_BUTTON_RIGHT ||
                               (ev.button.button == SDL_BUTTON_LEFT && overlay_main() == 1);
             if (!grab) return false;
+            // A double click puts it back at its default place and size.
+            if (ev.button.clicks >= 2) {
+                reset_overlay();
+                g_in.dragging_small = false;
+                return true;
+            }
             g_in.dragging_small = true;
             g_in.grab_x = x - small.x;
             g_in.grab_y = y - small.y;
@@ -1627,11 +1650,13 @@ bool overlay_mouse(const SDL_Event& ev) {
 // Event loop and pacing
 // ===========================================================================================
 
-void apply_vsync();  // below, with the settings
+void apply_vsync();      // below, with the settings
+void display_changed();  // the same
 
 void handle_events() {
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
+        ui::track_input_device(ev);  // button icons = auto: the device used last
         switch (ev.type) {
             case SDL_EVENT_QUIT:
                 quit("closed the window");
@@ -1659,7 +1684,8 @@ void handle_events() {
                 break;
             case SDL_EVENT_WINDOW_DISPLAY_CHANGED:  // another refresh rate, perhaps
             case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
-                apply_vsync();
+            case SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED:
+                display_changed();
                 break;
             case SDL_EVENT_GAMEPAD_ADDED:
             case SDL_EVENT_GAMEPAD_REMOVED:
@@ -2296,17 +2322,45 @@ float percent_setting(const char* key, float lo, float hi) {
     return std::clamp(f, lo, hi) / 100;
 }
 
+// video.widescreen = auto: the shape that suits the display the window is on (the primary
+// one before the window exists), from its width over its height: 2.05 or wider (21:9, 32:9)
+// gives 21:9; from 1.5 (16:9, 16:10, 3:2: the 16:9 picture with thin bands) gives 16:9;
+// narrower (4:3, 5:4) gives off, the two DS screens. The display, not the window, so that
+// resizing a window never changes the layout under the mouse; picked again when the window
+// moves to another display or a display changes mode (handle_events). Without a display
+// (headless runs, the tests): off. NTR_DISPLAY_SIZE (e.g. 2560x1080) stands in for the
+// display's size (tests: SDL's offscreen driver has a 1024x768 display).
+const char* auto_widescreen() {
+    if (!SDL_WasInit(SDL_INIT_VIDEO)) return "off";
+    const SDL_DisplayID display = g_video.window ? SDL_GetDisplayForWindow(g_video.window) : SDL_GetPrimaryDisplay();
+    int w = 0, h = 0;
+    const char* env = std::getenv("NTR_DISPLAY_SIZE");
+    if (!env || std::sscanf(env, "%dx%d", &w, &h) != 2) {
+        if (const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(display)) {
+            w = mode->w;
+            h = mode->h;
+        } else if (SDL_Rect bounds; SDL_GetDisplayBounds(display, &bounds)) {
+            w = bounds.w;
+            h = bounds.h;
+        }
+    }
+    if (w <= 0 || h <= 0) return "off";
+    const double ratio = double(w) / h;
+    return ratio >= 2.05 ? "21:9" : ratio >= 1.5 ? "16:9" : "off";
+}
+
 // video.widescreen (16:9 or 21:9: the overlay layout of that shape, with the 3D widened to
-// it), else video.layout. config_load turns the wide_layout of older files, and their wide
-// and ultrawide layouts, into these.
+// it; auto: one of them or off, auto_widescreen), else video.layout. config_load turns the
+// wide_layout of older files, and their wide and ultrawide layouts, into these.
 Layout layout_setting(const Config& cfg) {
     static std::string warned;  // read again on every settings change: told once per value
     const Config::Entry* wide = cfg.find("video", "widescreen");
-    const std::string shape = cfg.get("video", "widescreen");
+    std::string shape = cfg.get("video", "widescreen");
+    if (same_text(shape, "auto")) shape = auto_widescreen();
     if (same_text(shape, "16:9")) return Layout::Wide;
     if (same_text(shape, "21:9")) return Layout::Ultrawide;
     if (wide && !same_text(shape, "off") && warned != shape) {
-        cfg.warn(*wide, "widescreen \"" + shape + "\" is not off, 16:9 or 21:9");
+        cfg.warn(*wide, "widescreen \"" + shape + "\" is not auto, off, 16:9 or 21:9");
         warned = shape;
     }
     const Config::Entry* layout = cfg.find("video", "layout");
@@ -2445,6 +2499,21 @@ void apply_vsync() {
     restart_pacing();
 }
 
+// The window went to another display, or a display changed mode: the refresh rate (vsync)
+// and, with widescreen = auto, the shape picked may differ. A window (not full screen) takes
+// the new layout's size, as when the setting is changed in the menu.
+void display_changed() {
+    const Layout was = g_video.layout;
+    if (same_text(g_app.config.get("video", "widescreen"), "auto")) apply_video_settings();
+    if (g_video.layout != was && !(SDL_GetWindowFlags(g_video.window) & SDL_WINDOW_FULLSCREEN)) {
+        int w, h;
+        initial_window_size(g_app.env_scale ? int(env_number("NTR_SCALE")) : g_video.window_scale_applied, w, h);
+        SDL_SetWindowSize(g_video.window, w, h);
+        SDL_SetWindowPosition(g_video.window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+    }
+    apply_vsync();
+}
+
 // Called by the pause menu after each change: every setting takes effect right away.
 // Fullscreen and the window size are only touched when their own setting changed, so F11 and
 // a window resized by hand are kept otherwise.
@@ -2478,7 +2547,6 @@ void settings_changed() {
     gpu3d_set_interpolate(cfg.get_bool("video", "interpolate_3d"));
     gpu3d_set_smooth_textures(cfg.get_bool("video", "smooth_textures"));
     read_bindings();
-    discord_enable(cfg.get_bool("ui", "discord_presence"));
 }
 
 // The first run made the package of another version than the one assumed until then (the
@@ -2589,6 +2657,9 @@ bool open_menu(bool over_pause = false) {
     opts.extra_pages.push_back(
         {L("Achievements"), "trophy", [] { ui::achievements_list(achievements(), g_video.renderer); }});
     opts.active_renderer = g_video.renderer_name;
+    opts.widescreen_shape = [] {
+        return std::string(g_video.layout == Layout::Ultrawide ? "21:9" : g_video.layout == Layout::Wide ? "16:9" : "off");
+    };
     opts.mods = mods_settings();
     for (const std::string& name : mods_changing_files()) opts.state_mods += (opts.state_mods.empty() ? "" : ", ") + name;
     // Saving or loading closes the menu; deleting a slot reads them again.
@@ -2614,6 +2685,7 @@ bool open_menu(bool over_pause = false) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_EVENT_QUIT) quit("closed the window");
+            ui::track_input_device(ev);
             if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED) gamepad_hotplug(ev);
             track_focus(ev);
             track_audio_device(ev);
@@ -2733,6 +2805,7 @@ void run_pause() {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_EVENT_QUIT) quit("closed the window");
+            ui::track_input_device(ev);
             if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED) gamepad_hotplug(ev);
             track_focus(ev);
             track_audio_device(ev);
@@ -3267,7 +3340,7 @@ bool host_init() {
     const Config& cfg = g_app.config;
     set_language(cfg);  // language of the menu and on-screen messages
     // NTR_DISCORD_TEST enables presence in scripted runs too (against a fake Discord).
-    if (player || std::getenv("NTR_DISCORD_TEST")) discord_init(cfg.get_bool("ui", "discord_presence") || !player);
+    if (player || std::getenv("NTR_DISCORD_TEST")) discord_init();
     int scale_3d = int(env_number("NTR_3D_SCALE"));
     if (scale_3d <= 0) scale_3d = headless && !config_env ? 1 : cfg.get_int("video", "resolution_3d", 1, kMax3dScale);
     gpu3d_set_scale(scale_3d);

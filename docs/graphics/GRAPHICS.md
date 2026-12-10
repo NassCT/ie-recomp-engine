@@ -199,8 +199,10 @@ every frame, with nothing saying which is which.
 
 ## Widescreen (`video.widescreen`)
 
-Experimental, off by default. One setting, `[video] widescreen = off | 16:9 | 21:9` ("Widescreen" in the pause
-menu's Display page), gives the window its shape and widens the 3D at once: one screen large in a 16:9 or 21:9
+Experimental, `auto` by default (since 2026-12-10). One setting, `[video] widescreen = auto | 16:9 | 21:9 | off`
+("Widescreen" in the pause menu's Display page; `auto` picks `21:9` on a display at least 2.05 times as wide as
+it is high, `16:9` from 1.5 times (16:9, 16:10, 3:2), `off` below (4:3, 5:4), again when the window changes
+display or a display changes mode: `host.cpp`, `auto_widescreen`), gives the window its shape and widens the 3D at once: one screen large in a 16:9 or 21:9
 window, the other small over it (picture in picture, moved with the mouse), and the 3D widened to the window.
 `layout` (hybrid, stacked, side-by-side, single) applies when it is off. Older files are read as the nearest new
 setting (`config.cpp`, `migrate_widescreen`): `layout = wide` or `ultrawide` becomes `16:9` or `21:9` whatever

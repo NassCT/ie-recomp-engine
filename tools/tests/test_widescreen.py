@@ -1,10 +1,12 @@
 """Widescreen: one setting for the layout and the 3D, and the touch screen over its whole width.
 
-[video] widescreen = off | 16:9 | 21:9 (runtime/src/config.cpp, host.cpp read_layout_settings)
+[video] widescreen = auto | 16:9 | 21:9 | off (runtime/src/config.cpp, host.cpp read_layout_settings)
 gives the window its shape and widens the 3D at once; it replaced the wide and ultrawide layouts
 and their widescreen = true / false. Older files are read as the nearest new setting
 (migrate_widescreen): layout = wide or ultrawide becomes 16:9 or 21:9 whatever their
-widescreen, a true or false under another layout becomes off.
+widescreen, a true or false under another layout becomes off. auto, the default since
+2026-12-10, picks from the display's shape (host.cpp auto_widescreen): 21:9 from a width 2.05
+times the height, 16:9 from 1.5 times, off below; off without a display (headless runs).
 
 Touch (host.cpp touch_reach, host_touch): in widescreen the whole picture of the bottom screen
 takes the stylus (mouse, gamepad stylus, scripts), but the game only takes x from 0 to 255: the
@@ -54,15 +56,15 @@ class WidescreenSettingTest(unittest.TestCase):
     def test_defaults(self):
         for lang in ("en", "fr"):
             video = defaults(lang).split("[video]")[1].split("\n[")[0]
-            self.assertIn("\nwidescreen = off\n", video, lang)
+            self.assertIn("\nwidescreen = auto\n", video, lang)
             self.assertNotIn("widescreen = false", video, lang)
             self.assertIn("\nlayout = hybrid\n", video, lang)
-            layout_doc = video.split("layout = hybrid")[0].split("widescreen = off")[1]
+            layout_doc = video.split("layout = hybrid")[0].split("widescreen = auto")[1]
             self.assertNotRegex(layout_doc, r";\s+(wide|ultrawide)\s*:", lang)
 
     def test_pause_menu(self):
         ui = (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8")
-        self.assertIn('"video", "widescreen", {"off", "16:9", "21:9"}', ui)
+        self.assertIn('"video", "widescreen", {"auto", "16:9", "21:9", "off"}', ui)
         self.assertIn('"video", "layout", {"stacked", "side-by-side", "single", "hybrid"}', ui)
         self.assertNotIn('toggle_row(L("Widescreen 3D")', ui)
 
@@ -82,7 +84,8 @@ def run_settings(ini: str) -> str:
 @unittest.skipUnless(EXE.exists() and (GAME / "ie2firestorm.pak").exists(), f"{EXE} or its ie2firestorm.pak missing")
 class Ie2WidescreenSettingTest(unittest.TestCase):
     CASES = [
-        ("", "off"),
+        ("", "off"),  # auto, headless: no display
+        ("[video]\nwidescreen = auto\n", "off"),
         ("[video]\nwidescreen = 16:9\n", "16:9"),
         ("[video]\nwidescreen = 21:9\nlayout = stacked\n", "21:9"),
         ("[video]\nwidescreen = off\nlayout = single\n", "off"),
@@ -100,7 +103,24 @@ class Ie2WidescreenSettingTest(unittest.TestCase):
                 found = re.findall(r"\[host\] widescreen: (\S+)", log)
                 self.assertTrue(found, log[-2000:])
                 self.assertEqual(found[-1], shape)
-                self.assertNotIn("is not off, 16:9 or 21:9", log)
+                self.assertNotIn("is not auto, off, 16:9 or 21:9", log)
+
+    def test_auto_follows_the_display(self):
+        """In a window (SDL's offscreen driver), auto picks from the display's shape (NTR_DISPLAY_SIZE)."""
+        for size, shape in (("1920x1080", "16:9"), ("1280x800", "16:9"), ("2560x1080", "21:9"),
+                            ("3440x1440", "21:9"), ("1024x768", "off"), ("1280x1024", "off")):
+            with self.subTest(size=size):
+                with tempfile.TemporaryDirectory() as tmp:
+                    cfg = Path(tmp) / "test.ini"
+                    cfg.write_text("[video]\nfullscreen = false\n", encoding="utf-8")
+                    env = dict(os.environ, SDL_VIDEO_DRIVER="offscreen", NTR_DISPLAY_SIZE=size, NTR_FAST="1",
+                               NTR_MUTE="1", NTR_EXIT_FRAME="3", NTR_CONFIG=str(cfg), NTR_DATA_DIR=tmp,
+                               NTR_SAVE=str(Path(tmp) / "test.sav"), NTR_LOG_FILE="")
+                    env.pop("NTR_HEADLESS", None)
+                    out = subprocess.run([str(EXE)], cwd=GAME, env=env, capture_output=True, text=True, timeout=120)
+                found = re.findall(r"\[host\] widescreen: (\S+)", out.stdout + out.stderr)
+                self.assertTrue(found, (out.stdout + out.stderr)[-2000:])
+                self.assertEqual(found[-1], shape)
 
 
 def start(tmp: str, sav: str, ini: str) -> "drive.Game":

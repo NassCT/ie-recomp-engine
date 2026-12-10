@@ -15,7 +15,8 @@
 #include <ntr/common.h>
 #include <ntr/mod_settings.h>
 
-#include "known_dumps.h"  // NTR_UI_LANGUAGE and NTR_DISCORD_DEFAULT, this game's defaults
+#include "known_dumps.h"  // NTR_GAME_TITLE and NTR_FILE_STEM
+
 
 namespace ntr {
 
@@ -26,15 +27,19 @@ const char kDefaultConfig[] = R"(; Settings of the )" NTR_GAME_TITLE R"( port.
 ; The NTR_SCALE, NTR_3D_SCALE and NTR_MUTE variables, when set, come first.
 
 [video]
-; Widescreen: off, 16:9 or 21:9. On, one screen is large in a 16:9 (or 21:9) window, the other
+; Widescreen: auto, 16:9, 21:9 or off. auto picks from the shape of the display the window is
+; on (its width over its height): 2.05 or wider (21:9) gives 21:9, 1.5 to 2.05 (16:9, 16:10,
+; 3:2) gives 16:9, narrower (4:3, 5:4) gives off; picked again when the window moves to
+; another display or the display's mode changes. On, one screen is large in a 16:9 (or 21:9) window, the other
 ; small over it (picture in picture), and the 3D is widened to the window: it shows more on
 ; the left and the right, and the touch screen takes the stylus over its whole width. The 2D
 ; (menus, texts) stays 4:3 in the middle. Experimental: things the game does not draw beside
 ; its 4:3 view are missing from the sides. The mouse moves the small screen (right button, or
-; left on the top screen) and resizes it (wheel over it). Older files: layout = wide or
+; left on the top screen) and resizes it (wheel over it); a double click on it puts it back
+; at its default place and size. Older files: layout = wide or
 ; ultrawide is read as 16:9 or 21:9 (whatever their widescreen = true or false).
-widescreen = off
-; Screen layout, when widescreen is off:
+widescreen = auto
+; Screen layout, when widescreen is off (or auto picks off):
 ;   hybrid: 16:9 window (sized from the monitor's height), both screens in a column on one
 ;     side and the bottom one enlarged beside them;
 ;   stacked: the two screens one above the other, as on the DS, black bars around;
@@ -67,7 +72,7 @@ interpolate_3d = false
 ; Smoothed 3D textures (bilinear filter; the DS does not filter). Only with resolution_3d above 1.
 smooth_textures = false
 ; Open in full screen (the "fullscreen" shortcut switches).
-fullscreen = false
+fullscreen = true
 ; Image scaling: nearest (sharp pixels), linear (smoothed), sharp (sharp pixels without uneven
 ; sizes, for non-integer scales) or lcd (sharp with the DS screen's grid).
 filter = nearest
@@ -96,7 +101,7 @@ vsync = auto
 
 [audio]
 ; Volume from 0 to 100 (0 = no sound).
-volume = 100
+volume = 35
 ; No sound at all (the volume stays as it is).
 mute = false
 ; No sound while the game's window is in the background (another window has the focus).
@@ -123,20 +128,19 @@ save = )" NTR_FILE_STEM R"(.sav
 enabled =
 
 ; Language of the launcher and of the game's pause menu: en (English), fr (French), it
-; (Italian) or ja (Japanese); the launcher or the pause menu's General page sets it. The game's
-; own text does not change (translation mods do that).
+; (Italian) or ja (Japanese), English by default; the launcher or the pause menu's General page
+; sets it. The game's own text does not change (translation mods do that).
 [ui]
-language = )" NTR_UI_LANGUAGE R"(
+language = en
 ; A notice in the corner of the screen when an achievement is unlocked (the list is in the
 ; pause menu and in the launcher's Achievements tab).
 achievement_popups = true
-; Show on your Discord profile that you are playing, with the chapter and the team level of
-; the save (Rich Presence). Only with the Discord app open on this PC; nothing goes online.
-; The launcher turns it on and off in Settings -> About.
-discord_presence = )" NTR_DISCORD_DEFAULT R"(
-; Button icons of the pause menu: auto (from the controller connected, else the keyboard),
-; xbox, playstation, nintendo or keyboard. The same choice as the launcher's Settings ->
-; Controls, which writes it here.
+; Button icons of the pause menu: auto (those of the device used last: the keyboard, or the
+; controller pressed last, Xbox, PlayStation or Nintendo), xbox, playstation, nintendo or
+; keyboard. The same choice as the launcher's Settings -> Controls, which writes it here.
+; Discord Rich Presence (your profile shows that you are playing, with the chapter and the
+; team level) is always on: it only works with the Discord app open on this PC, nothing goes
+; online. Older files' discord_presence is no longer read.
 button_icons = auto
 
 ; Keyboard: keys separated by commas; leave empty to turn off. With by_position = true, a key
@@ -240,16 +244,19 @@ const char kDefaultConfigFr[] = R"(; Réglages du port de )" NTR_GAME_TITLE R"(.
 ; Les variables NTR_SCALE, NTR_3D_SCALE et NTR_MUTE, quand elles existent, passent avant.
 
 [video]
-; Écran large : off, 16:9 ou 21:9. Activé, un écran est en grand dans une fenêtre 16:9 (ou
+; Écran large : auto, 16:9, 21:9 ou off. auto choisit d'après la forme de l'écran où est la
+; fenêtre (sa largeur divisée par sa hauteur) : 2,05 ou plus large (21:9) donne 21:9, de 1,5
+; à 2,05 (16:9, 16:10, 3:2) donne 16:9, plus étroit (4:3, 5:4) donne off ; choisi à nouveau
+; quand la fenêtre passe sur un autre écran ou que l'écran change de mode. Activé, un écran est en grand dans une fenêtre 16:9 (ou
 ; 21:9), l'autre en petit par-dessus (incrustation), et la 3D est élargie à la fenêtre : elle
 ; en montre plus à gauche et à droite, et l'écran tactile prend le stylet sur toute sa
 ; largeur. La 2D (menus, textes) reste en 4:3 au milieu. Expérimental : ce que le jeu ne
 ; dessine pas à côté de sa vue 4:3 manque sur les côtés. La souris déplace le petit écran
-; (bouton droit, ou gauche sur l'écran du haut) et le redimensionne (molette dessus). Anciens
-; fichiers : layout = wide ou ultrawide est lu comme 16:9 ou 21:9 (quel que soit leur
+; (bouton droit, ou gauche sur l'écran du haut) et le redimensionne (molette dessus) ; un
+; double-clic dessus le remet à sa place et à sa taille de base. Anciens fichiers : layout = wide ou ultrawide est lu comme 16:9 ou 21:9 (quel que soit leur
 ; widescreen = true ou false).
-widescreen = off
-; Disposition des écrans, quand l'écran large est désactivé :
+widescreen = auto
+; Disposition des écrans, quand l'écran large est désactivé (ou qu'auto choisit off) :
 ;   hybrid : fenêtre 16:9 (taille d'après la hauteur de l'écran), les deux écrans en colonne
 ;     d'un côté et celui du bas agrandi à côté ;
 ;   stacked : les deux écrans l'un sur l'autre, comme sur la DS, bandes noires autour ;
@@ -283,7 +290,7 @@ interpolate_3d = false
 ; resolution_3d au-dessus de 1.
 smooth_textures = false
 ; Ouvrir en plein écran (le raccourci "fullscreen" bascule).
-fullscreen = false
+fullscreen = true
 ; Agrandissement de l'image : nearest (pixels nets), linear (lissé), sharp (pixels nets sans
 ; tailles inégales, pour les échelles non entières) ou lcd (sharp avec la grille de l'écran DS).
 filter = nearest
@@ -314,7 +321,7 @@ vsync = auto
 
 [audio]
 ; Volume de 0 à 100 (0 = sans son).
-volume = 100
+volume = 35
 ; Couper le son (le volume reste tel qu'il est).
 mute = false
 ; Couper le son quand la fenêtre du jeu est en arrière-plan (une autre fenêtre est active).
@@ -343,20 +350,19 @@ save = )" NTR_FILE_STEM R"(.sav
 enabled =
 
 ; Langue du launcher et du menu pause du jeu : en (anglais), fr (français), it (italien) ou ja
-; (japonais) ; le launcher ou la page Général du menu pause la règle. Le texte du jeu ne change
-; pas (pour cela, il y a les mods de traduction).
+; (japonais), anglais par défaut ; le launcher ou la page Général du menu pause la règle. Le
+; texte du jeu ne change pas (pour cela, il y a les mods de traduction).
 [ui]
-language = )" NTR_UI_LANGUAGE R"(
+language = en
 ; Notification dans le coin de l'écran quand un succès est débloqué (la liste est dans le menu
 ; pause et dans l'onglet Succès du launcher).
 achievement_popups = true
-; Afficher sur le profil Discord que vous jouez, avec le chapitre et le niveau de l'équipe de la
-; sauvegarde (Rich Presence). Seulement avec l'application Discord ouverte sur ce PC ; rien ne
-; part sur Internet. Le launcher l'active et la désactive dans Paramètres -> À propos.
-discord_presence = )" NTR_DISCORD_DEFAULT R"(
-; Icônes des boutons du menu pause : auto (d'après la manette branchée, sinon le clavier), xbox,
-; playstation, nintendo ou keyboard (clavier). Le même choix que dans Paramètres -> Commandes du
-; launcher, qui l'écrit ici.
+; Icônes des boutons du menu pause : auto (celles de l'appareil utilisé en dernier : le clavier,
+; ou la dernière manette appuyée, Xbox, PlayStation ou Nintendo), xbox, playstation, nintendo
+; ou keyboard (clavier). Le même choix que dans Paramètres -> Commandes du launcher, qui l'écrit
+; ici. La présence Discord (votre profil montre que vous jouez, avec le chapitre et le niveau
+; de l'équipe) est toujours active : elle ne marche qu'avec l'application Discord ouverte sur
+; ce PC, rien ne part sur Internet. Le discord_presence des anciens fichiers n'est plus lu.
 button_icons = auto
 
 ; Clavier : touches séparées par des virgules ; laisser vide pour désactiver. Avec
@@ -463,8 +469,8 @@ bool french_comments() {
 }
 
 // A default text for the version being played: its title in the first line, its own save
-// file (ie2firestorm.sav, ie2blizzard.sav), so that the versions never share a save, and its
-// interface language (English for the European cartridges).
+// file (ie2firestorm.sav, ie2blizzard.sav), so that the versions never share a save. The
+// interface language is English by default for every version (the owner's choice, 2026-12-10).
 std::string for_version(const char* text) {
     std::string out = text;
     const GameVersion& v = game_version();
@@ -474,7 +480,6 @@ std::string for_version(const char* text) {
     };
     replace(NTR_GAME_TITLE, v.title);
     replace("save = " NTR_FILE_STEM ".sav", std::string("save = ") + v.stem + ".sav");
-    replace("language = " NTR_UI_LANGUAGE, std::string("language = ") + v.ui_language);
     return out;
 }
 

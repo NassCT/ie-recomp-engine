@@ -69,9 +69,11 @@ class Ie2DiscordTest(unittest.TestCase):
         tmp = Path(cls.tmp.name)
         cls.discord = FakeDiscord(tmp / "discord-ipc-0")
         cls.discord.start()
+        # The presence speaks the interface's language, English by default: French here.
+        (tmp / "test.ini").write_text("[ui]\nlanguage = fr\n", encoding="utf-8")
         env = dict(os.environ, NTR_HEADLESS="1", NTR_FAST="1", NTR_MUTE="1", NTR_EXIT_FRAME=str(EXIT_FRAME),
                    NTR_INPUT=route(), NTR_SAVE=str(tmp / "test.sav"), NTR_DISCORD_TEST="1",
-                   XDG_RUNTIME_DIR=str(tmp))
+                   XDG_RUNTIME_DIR=str(tmp), NTR_CONFIG=str(tmp / "test.ini"))
         run = subprocess.run([str(EXE)], capture_output=True, text=True, encoding="utf-8",
                              errors="replace", env=env, timeout=900, cwd=GAME)
         cls.code, cls.out = run.returncode, run.stdout + run.stderr

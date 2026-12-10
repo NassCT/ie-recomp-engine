@@ -7,7 +7,7 @@ Traduction de en.md : mêmes versions, mêmes entrées.
 ### Ajouts
 - **Inazuma Eleven 2 en anglais** : les cartouches européennes, Firestorm et Blizzard, sont prises en charge, avec leurs propres sauvegardes, réglages, succès et présence Discord, et le menu pause en anglais.
 - **Inazuma Eleven 1** : le kit fabrique aussi Inazuma Eleven 1 depuis votre cartouche française, anglaise ou italienne, avec ses propres sauvegardes, réglages, succès et présence Discord.
-- **Menus en italien et en japonais** : le menu pause existe aussi en italien et en japonais. Il démarre dans la langue de votre cartouche et se change dans Général. Ces traductions sont nouvelles : les corrections de locuteurs natifs sont les bienvenues.
+- **Menus en italien et en japonais** : le menu pause existe aussi en italien et en japonais. Il démarre en anglais et se change dans le launcher ou dans Général. Ces traductions sont nouvelles : les corrections de locuteurs natifs sont les bienvenues.
 - **Disposition des écrans** : un seul réglage « Disposition des écrans » dans Affichage : Superposés, Côte à côte, Un seul écran, Hybride, Large et Ultra-large, avec un petit second écran que vous pouvez déplacer et agrandir.
 - **3D en écran large (expérimental)** : en disposition Large et Ultra-large, la 3D peut remplir la largeur en plus au lieu d'afficher des bandes.
 - **Lissage des échantillons** : une nouvelle option du Son qui adoucit les instruments du jeu ; coupée par défaut pour garder le son de la DS.
@@ -17,6 +17,11 @@ Traduction de en.md : mêmes versions, mêmes entrées.
 - **Effacer une sauvegarde rapide** : la corbeille sur la carte d'une sauvegarde rapide l'efface, après confirmation.
 
 ### Changé
+- **Nouveaux réglages par défaut** : une nouvelle installation démarre en plein écran, avec l'écran large sur Auto, le volume à 35 et les menus en anglais. Les réglages que vous avez déjà changés sont gardés.
+- **Écran large sur Auto** : un nouveau premier choix, Auto, prend 16:9, 21:9 ou Désactivé d'après la forme de votre écran, et choisit à nouveau quand la fenêtre passe sur un autre écran.
+- **Petit écran remis en place** : un double-clic sur le petit écran avec le bouton droit de la souris le remet à sa place et à sa taille habituelles ; un message en jaune sous ses réglages explique la souris.
+- **Icônes des boutons selon ce que vous utilisez** : sur Auto, les menus montrent les touches du clavier après un appui sur une touche, et les boutons de la dernière manette utilisée (Xbox, PlayStation ou Nintendo).
+- **Présence Discord toujours active** : elle n'a plus de réglage ; comme avant, elle ne s'affiche que si l'application Discord est ouverte.
 - **Écran large en un seul réglage** : Affichage a maintenant un seul choix « Écran large », Désactivé, 16:9 ou 21:9, qui donne sa forme à la fenêtre et élargit la 3D en même temps ; il remplace les dispositions Large et Ultra-large et l'option « 3D en écran large », et votre choix actuel est gardé.
 - **Menu pause refait** : même style que le launcher, texte plus grand, et les réglages sans effet sont grisés.
 - **Chaque réglage à un seul endroit** : l'affichage, le son, l'avance rapide, le retour en arrière et les notifications des succès se règlent dans le menu pause ; la langue se choisit dans le launcher ou dans Général.

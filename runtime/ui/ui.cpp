@@ -734,6 +734,18 @@ void note(const char* text) {
     ImGui::Dummy(ImVec2(1, 0));
 }
 
+// A remark that must be seen (how to use a setting): yellow, a little larger than note().
+void tip(const char* text) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 at = ImGui::GetCursorScreenPos();
+    at.y += U(8);
+    const float wrap = ImGui::GetContentRegionAvail().x;
+    const ImVec2 ts = text_size(g_fonts.label, 13.5f, text, wrap);
+    text_at(dl, g_fonts.label, 13.5f, at, kYellow, text, wrap);
+    ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + ts.y + U(8)));
+    ImGui::Dummy(ImVec2(1, 0));
+}
+
 // A setting (.opt): its name and description on the left, its control on the right (under them
 // on a narrow panel), and a faint line below. `control` draws a control of cw x ch screen
 // pixels from the cursor.
@@ -974,21 +986,15 @@ std::string saved_button_name(int button) {
     return name ? name : "";
 }
 
-// The first gamepad connected: its type and name (UNKNOWN and "" without one).
-SDL_GamepadType connected_pad(std::string* name = nullptr) {
-    int count = 0;
-    SDL_JoystickID* pads = SDL_GetGamepads(&count);
-    SDL_GamepadType type = SDL_GAMEPAD_TYPE_UNKNOWN;
-    if (count > 0) {
-        type = SDL_GetGamepadTypeForID(pads[0]);
-        if (name) {
-            const char* n = SDL_GetGamepadNameForID(pads[0]);
-            *name = n ? n : "";
-        }
-    }
-    SDL_free(pads);
-    return type;
-}
+// The device used last (track_input_device): the keyboard, or a gamepad. Before any input,
+// the first gamepad connected, else the keyboard.
+struct LastDevice {
+    bool known = false;
+    bool gamepad = false;
+    SDL_JoystickID pad = 0;
+};
+LastDevice g_last_device;
+
 bool pad_connected() {
     int count = 0;
     SDL_JoystickID* pads = SDL_GetGamepads(&count);
@@ -996,13 +1002,42 @@ bool pad_connected() {
     return count > 0;
 }
 
-// The hints show a gamepad's buttons: with one connected (auto), or the family chosen in
+// The gamepad the icons follow: the one used last while it is connected, else the first one
+// connected; 0 without any.
+SDL_JoystickID followed_pad() {
+    int count = 0;
+    SDL_JoystickID* pads = SDL_GetGamepads(&count);
+    SDL_JoystickID id = count > 0 ? pads[0] : 0;
+    for (int i = 0; i < count; i++) {
+        if (g_last_device.gamepad && pads[i] == g_last_device.pad) id = pads[i];
+    }
+    SDL_free(pads);
+    return id;
+}
+
+// The gamepad the icons follow: its type and name (UNKNOWN and "" without one).
+SDL_GamepadType connected_pad(std::string* name = nullptr) {
+    const SDL_JoystickID id = followed_pad();
+    if (name) {
+        const char* n = id ? SDL_GetGamepadNameForID(id) : nullptr;
+        *name = n ? n : "";
+    }
+    return id ? SDL_GetGamepadTypeForID(id) : SDL_GAMEPAD_TYPE_UNKNOWN;
+}
+
+// Auto: whether the device used last is a gamepad (before any input: whether one is connected).
+bool gamepad_used_last() {
+    if (!g_last_device.known) return pad_connected();
+    return g_last_device.gamepad && followed_pad() == g_last_device.pad;
+}
+
+// The hints show a gamepad's buttons: when one was used last (auto), or the family chosen in
 // button_icons; never with "keyboard".
 bool pad_hints() {
     const std::string icons = g_session.config ? get("ui", "button_icons") : std::string();
     if (same(icons, "keyboard")) return false;
     if (same(icons, "xbox") || same(icons, "playstation") || same(icons, "nintendo")) return true;
-    return pad_connected();
+    return gamepad_used_last();
 }
 
 Family family_of(SDL_GamepadType type) {
@@ -1346,7 +1381,10 @@ std::vector<std::string> resolution_names() {
 
 void display_page() {
     const std::string layout = get("video", "layout");
-    const std::string widescreen = get("video", "widescreen");
+    // Auto: the shape it picked for this display (host.cpp auto_widescreen).
+    const bool auto_wide = same(get("video", "widescreen"), "auto");
+    const std::string widescreen = auto_wide && g_session.options.widescreen_shape ? g_session.options.widescreen_shape()
+                                                                                  : get("video", "widescreen");
     const bool pip = same(widescreen, "16:9") || same(widescreen, "21:9");
     const bool hybrid = !pip && same(layout, "hybrid");
     const bool scaled = !pip && (same(layout, "stacked") || same(layout, "side-by-side"));
@@ -1376,9 +1414,10 @@ void display_page() {
     choice_row(L("Vsync"),
                L("Shows each frame in step with the screen, so the picture neither judders nor tears while it scrolls. Auto turns it on for 60 Hz screens, where the game then follows the screen's pace."),
                "video", "vsync", {"auto", "on", "off"}, {L("Auto"), L("On"), L("Off")});
-    choice_row(L("Widescreen"),
-               L("A 16:9 or 21:9 window with one screen large, the other small over it, and the 3D widened to fill it. Experimental: menus and text stay 4:3, and some things may be missing at the edges."),
-               "video", "widescreen", {"off", "16:9", "21:9"}, {L("Off"), "16:9", "21:9"});
+    std::string wide_desc = L("One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:9, 21:9 or Off from your screen's shape.");
+    if (auto_wide) wide_desc += std::string(" ") + L("In use: ") + (pip ? widescreen : std::string(L("Off")));
+    choice_row(L("Widescreen"), wide_desc.c_str(), "video", "widescreen", {"auto", "16:9", "21:9", "off"},
+               {L("Auto"), "16:9", "21:9", L("Off")});
     if (!pip) {
         choice_row(L("Screen layout"),
                    L("How the two DS screens share the window when Widescreen is off: Stacked as on the DS, Hybrid with the bottom screen large beside both small ones."),
@@ -1391,7 +1430,7 @@ void display_page() {
     if (pip) {
         // The eight snap spots, as arrows; "custom" (dragged with the mouse) selects none.
         choice_row(L("Small screen"),
-                   L("Where the small screen sits; the mouse also moves it (right button) and resizes it (wheel over it)."),
+                   L("Where the small screen sits over the large one."),
                    "video", "pip_spot",
                    {"top-left", "top-center", "top-right", "middle-left", "middle-right", "bottom-left",
                     "bottom-center", "bottom-right"},
@@ -1400,6 +1439,7 @@ void display_page() {
             int size = g_session.config->get_int("video", "pip_size", 10, 60);
             if (slider("##pip_size", size, 10, 60, 2, " %")) store("video", "pip_size", std::to_string(size));
         });
+        tip(L("With the mouse: drag the small screen with the right button to place it, turn the wheel over it to resize it, and double-click it with the right button to put it back at its default place and size."));
     } else if (hybrid) {
         choice_row(L("Side of the small screens"),
                    L("In Hybrid, the side of the window where the two small screens go."),
@@ -1552,7 +1592,7 @@ void bindings_rows(const Action* actions, size_t count, bool gamepad, Family fam
 void controls_page() {
     std::string pad_name;
     const SDL_GamepadType type = connected_pad(&pad_name);
-    if (!g_panel.view_chosen) g_panel.gamepad_view = pad_connected() && !same(get("ui", "button_icons"), "keyboard");
+    if (!g_panel.view_chosen) g_panel.gamepad_view = gamepad_used_last() && !same(get("ui", "button_icons"), "keyboard");
     const Family family = family_of(type);
     section(L("DEVICE"), true);
     choice_row(L("Button icons"), L("The buttons shown in the menus: the same choice as in the launcher's Settings."), "ui",
@@ -1637,7 +1677,7 @@ void general_page() {
     toggle_row(L("Achievement notifications"),
                L("A notice in the corner of the screen when you unlock an achievement."),
                "ui", "achievement_popups");
-    // Discord is the launcher's (Settings, About): it also governs the launcher's own presence.
+    // No Discord setting: the presence is always on (the owner's choice, 2026-12-10).
 }
 
 // --- Mods ------------------------------------------------------------------------------------
@@ -2159,6 +2199,41 @@ void shutdown() {
 }
 
 void process_event(const SDL_Event& ev) { ImGui_ImplSDL3_ProcessEvent(&ev); }
+
+void track_input_device(const SDL_Event& ev) {
+    constexpr int kPushed = 16000;  // of 32767: a stick or trigger used, not resting or drifting
+    switch (ev.type) {
+        case SDL_EVENT_KEY_DOWN:
+            g_last_device = {true, false, 0};
+            break;
+        case SDL_EVENT_GAMEPAD_ADDED:
+            g_last_device = {true, true, ev.gdevice.which};
+            break;
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            g_last_device = {true, true, ev.gbutton.which};
+            break;
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+            if (std::abs(int(ev.gaxis.value)) > kPushed) g_last_device = {true, true, ev.gaxis.which};
+            break;
+        case SDL_EVENT_GAMEPAD_REMOVED:
+            // Unplugged: another gamepad if one is left (followed_pad), else the keyboard.
+            if (g_last_device.gamepad && g_last_device.pad == ev.gdevice.which) {
+                g_last_device = {true, false, 0};
+                int count = 0;
+                SDL_JoystickID* pads = SDL_GetGamepads(&count);
+                for (int i = 0; i < count; i++) {
+                    if (pads[i] != ev.gdevice.which) {
+                        g_last_device = {true, true, pads[i]};
+                        break;
+                    }
+                }
+                SDL_free(pads);
+            }
+            break;
+        default:
+            break;
+    }
+}
 
 void begin_frame() {
     ImGui_ImplSDLRenderer3_NewFrame();

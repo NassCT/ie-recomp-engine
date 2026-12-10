@@ -58,6 +58,9 @@ struct SettingsOptions {
     std::vector<Page> extra_pages;
     // Graphics API in use by the game window, displayed with video.api.
     std::string active_renderer;
+    // The widescreen shape in use ("16:9", "21:9" or "off"): what video.widescreen = auto
+    // picked for this display. Asked again after each change.
+    std::function<std::string()> widescreen_shape;
     // The active mods that have options (settings.json), for the Mods page.
     std::vector<ModSettings> mods;
     // The mods the savestate slots go with ("A v1.0, B"): those that change the game's files;
@@ -69,6 +72,11 @@ struct SettingsOptions {
 // to capture_event instead of being handled normally.
 bool capturing();
 void capture_event(const SDL_Event& ev);
+
+// Button icons = auto follows the device used last: every input event of the game and of the
+// menu goes through here (a key press: the keyboard; a gamepad button, a trigger or a stick
+// pushed well past its middle, or a gamepad plugged in: that gamepad).
+void track_input_device(const SDL_Event& ev);
 
 // A savestate slot as the pause menu shows it.
 struct StateSlot {

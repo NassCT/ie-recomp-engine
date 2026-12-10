@@ -6,7 +6,9 @@ top one large) and the small bottom screen in the top-left corner at 40 % of the
 height. A left click on the "5" key of the small screen must touch it exactly like NTR_INPUT
 does without a window. Then the right button drags the small screen to the bottom-right
 corner, where it snaps, and the mouse wheel over it makes it bigger: both are written to the
-settings file. Needs Xvfb and xdotool (Linux), or is skipped; about 70 seconds.
+settings file. Another run: a double click (right button) on the small screen puts it back at
+its default place and size (bottom-right, 30 %), also written to the settings file. Needs Xvfb
+and xdotool (Linux), or is skipped; about two minutes.
 """
 import tempfile
 import unittest
@@ -92,6 +94,28 @@ class Ie2PictureInPictureTest(unittest.TestCase):
 
     def test_the_wheel_resizes_and_is_saved(self):
         self.assertEqual(self.setting("pip_size"), str(int(SIZE * 100) + 2))
+
+
+
+def double_click_small(window):
+    """Two quick right clicks in the small screen, at the top left."""
+    return ["mousemove", "--window", window, str(PAD + 40), str(PAD + 40), "sleep", "0.2",
+            "click", "--repeat", "2", "--delay", "80", "3"]
+
+
+@unittest.skipUnless(EXE.exists() and (GAME / "ie2firestorm.pak").exists(), f"{EXE} or its ie2firestorm.pak missing")
+@unittest.skipUnless(WINDOW_TOOLS, "needs Linux, Xvfb and xdotool")
+class Ie2SmallScreenResetTest(unittest.TestCase):
+    def test_a_double_click_puts_it_back(self):
+        with tempfile.TemporaryDirectory() as name:
+            tmp = Path(name)
+            code, done, _ = play_in_window(tmp, ROUTE, [(CLICK, double_click_small)], SETTINGS)
+            ini = (tmp / "window.ini").read_text(encoding="utf-8")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(done), 1, "the game never reached the keyboard")
+        values = dict(line.split("=", 1) for line in ini.splitlines() if "=" in line and not line.startswith(";"))
+        values = {k.strip(): v.strip() for k, v in values.items()}
+        self.assertEqual((values.get("pip_spot"), values.get("pip_size")), ("bottom-right", "30"))
 
 
 if __name__ == "__main__":

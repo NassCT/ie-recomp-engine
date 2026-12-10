@@ -315,10 +315,10 @@ const Achievement* achievements_take_unlocked();
 // Discord Rich Presence (discord.cpp)
 // =====================================================================================
 
-// Only for player sessions; `enabled` is [ui] discord_presence. Permanently off in builds
-// without an application id (unless NTR_DISCORD_APP_ID provides one).
-void discord_init(bool enabled);
-void discord_enable(bool enabled);                // the setting was changed
+// Only for player sessions, always on (no setting since 2026-12-10: [ui] discord_presence of
+// older files is not read); it does nothing while the Discord app is not running. Permanently
+// off in builds without an application id (unless NTR_DISCORD_APP_ID provides one).
+void discord_init();
 void discord_save_changed(const SaveSummary& save);  // at boot and after every save
 void discord_overlay_loaded();                    // the player's activity may have changed
 void discord_frame(uint64_t frame);               // every frame: the location may have changed

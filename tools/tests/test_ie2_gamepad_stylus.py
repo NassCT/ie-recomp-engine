@@ -79,7 +79,7 @@ class Ie2GamepadStylusTest(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         tmp = Path(cls.tmp.name)
         ini = tmp / "window.ini"
-        ini.write_text("[video]\nlayout = stacked\nwindow_scale = 2\nfilter = nearest\n[game]\nfast_forward_speed = 10\n"
+        ini.write_text("[video]\nlayout = stacked\nwindow_scale = 2\nfilter = nearest\nfullscreen = false\nwidescreen = off\n[game]\nfast_forward_speed = 10\n"
                        "[gamepad]\ncursor_speed = 1\ncursor_acceleration = false\n", encoding="utf-8")
         display = ":%d" % (90 + os.getpid() % 100)
         xvfb = subprocess.Popen(["Xvfb", display, "-screen", "0", "1024x1024x24"],

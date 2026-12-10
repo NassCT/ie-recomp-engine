@@ -63,7 +63,8 @@ def play_in_window(tmp: Path, route: str, actions: list, settings: str = "", ext
     variables for the game; log: a list that gets the game's output lines.
     Returns (exit code, the frames the actions were run at, the window's picture at SHOT or None)."""
     ini = tmp / "window.ini"
-    ini.write_text("[video]\nwide_layout = false\nwindow_scale = 2\nfilter = nearest\n" + settings, encoding="utf-8")
+    ini.write_text("[video]\nwide_layout = false\nwindow_scale = 2\nfilter = nearest\nfullscreen = false\nwidescreen = off\n"
+                   + settings, encoding="utf-8")
     display = ":%d" % (90 + os.getpid() % 100)
     xvfb = subprocess.Popen(["Xvfb", display, "-screen", "0", "1024x1024x24"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

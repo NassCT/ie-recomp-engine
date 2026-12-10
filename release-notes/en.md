@@ -10,7 +10,7 @@ entries in each language file (fr.md…). tools/release_notes.py puts them in th
 ### Added
 - **Inazuma Eleven 2 in English**: the European cartridges, Firestorm and Blizzard, are now supported, with their own saves, settings, achievements and Discord presence, and the pause menu in English.
 - **Inazuma Eleven 1**: the kit now also builds Inazuma Eleven 1 from your French, English or Italian cartridge, with its own saves, settings, achievements and Discord presence.
-- **Italian and Japanese menus**: the pause menu now also comes in Italian and Japanese. It starts in your cartridge's language and can be changed in General. These translations are new: corrections from native speakers are welcome.
+- **Italian and Japanese menus**: the pause menu now also comes in Italian and Japanese. It starts in English and can be changed in the launcher or in General. These translations are new: corrections from native speakers are welcome.
 - **Screen layouts**: one "Screen layout" setting in Display: Stacked, Side by side, Single screen, Hybrid, Wide and Ultrawide, with a small second screen you can move and resize.
 - **Widescreen 3D (experimental)**: in the Wide and Ultrawide layouts, the 3D can fill the extra width instead of showing bars.
 - **Sample smoothing**: a new Sound option that smooths the game's instruments; off by default to keep the DS sound.
@@ -20,6 +20,11 @@ entries in each language file (fr.md…). tools/release_notes.py puts them in th
 - **Erase a savestate**: the bin on a savestate's card erases it, after a confirmation.
 
 ### Changed
+- **New default settings**: a new install starts in full screen, with Widescreen on Auto, the volume at 35 and the menus in English. Settings you already changed are kept.
+- **Widescreen on Auto**: a new first choice, Auto, picks 16:9, 21:9 or Off from the shape of your screen, and picks again when the window moves to another screen.
+- **Small screen back in place**: a double click on the small screen with the right mouse button puts it back at its usual place and size; a yellow note under its settings explains the mouse.
+- **Button icons follow what you use**: with Auto, the menus show the keyboard's keys after a key press, and the buttons of the controller you used last (Xbox, PlayStation or Nintendo).
+- **Discord presence always on**: it no longer has a setting; as before, it only shows while the Discord app is open.
 - **Widescreen in one setting**: Display now has a single "Widescreen" choice, Off, 16:9 or 21:9, which shapes the window and widens the 3D at once; it replaces the Wide and Ultrawide layouts and the "Widescreen 3D" option, and your current choice is kept.
 - **Redesigned pause menu**: same look as the launcher, larger text, and settings that have no effect are greyed out.
 - **Each setting in one place**: display, sound, fast forward, rewind and achievement notifications are set in the pause menu; the language is chosen in the launcher or in General.

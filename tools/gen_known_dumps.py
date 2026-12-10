@@ -26,7 +26,8 @@ ROOT = Path(__file__).resolve().parent.parent
 #               (the launcher also knows pt)
 #   update_repo the GitHub owner/name whose releases the launcher's Updates page offers;
 #               empty: the game has no public releases, and the page offers none
-#   discord     "true" or "false": Discord presence on by default (runtime/src/discord.cpp)
+#   discord     "true" or "false": kept as NTR_DISCORD_DEFAULT, no longer read by the runtime
+#               (the presence is always on since 2026-12-10; runtime/src/discord.cpp)
 #   discord_app_id the Discord application whose name follows "Playing" on the profile and
 #               whose icon is the picture; empty: no presence in this build
 #   discord_logo   the presence's big picture (an https URL or an asset key of the application);
