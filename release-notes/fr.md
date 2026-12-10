@@ -24,6 +24,8 @@ Traduction de en.md : mêmes versions, mêmes entrées.
 - **Touches par leur place** : Commandes a un interrupteur pour lier les touches à la lettre imprimée dessus plutôt qu'à leur place sur le clavier.
 
 ### Corrigé
+- **Défilement fluide** : l'image ne saccade plus et ne se déchire plus en défilant, surtout en plein écran. Un nouveau réglage Synchro verticale dans Affichage (Auto par défaut) montre chaque image au rythme des écrans à 60 Hz ; le jeu tourne alors 0,3 % plus vite, ce qui ne s'entend ni ne se voit.
+- **Coupures du son** : charger une sauvegarde rapide ou revenir en arrière n'ajoute plus de retard au son, et le journal note chaque moment où le son s'interrompt, pour traquer les craquements restants (une résolution 3D trop haute pour le processeur en cause).
 - **Écran tactile en écran large** : en 16:9 et 21:9, la souris et le curseur du stylet à la manette touchent maintenant l'écran du bas sur toute sa largeur, plus seulement au milieu. Le jeu, lui, s'arrête au bord de son écran d'origine : un toucher sur les côtés agit sur ce bord, et le sac se fait glisser jusqu'à lui mais pas au-delà.
 - **Son** : plus de craquements, et le son ne se décale plus de l'image avec le temps ; le volume et la hauteur sont maintenant ceux de la DS.
 - **Menus sans fil** : Nintendo WFC ne reste plus sur un écran blanc, et la création d'un échange se laisse annuler.

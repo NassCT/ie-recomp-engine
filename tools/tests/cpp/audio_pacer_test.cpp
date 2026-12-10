@@ -33,10 +33,12 @@ struct Result {
 
 // `seconds` of play; the device clock is (1 + drift) times the true rate and takes blocks of
 // `block` samples. `late(frame)` gives how late each frame is (seconds); `ff(frame)` is true
-// while fast forward is held (frames then come ff_speed times faster).
+// while fast forward is held (frames then come ff_speed times faster). `speed`: the frames
+// come that much faster than a DS's (the game locked to a 60 Hz display: 1.0029).
 template <class Late, class Ff>
-Result simulate(double seconds, double drift, int block, Late late, Ff ff, double measure = 10) {
+Result simulate(double seconds, double drift, int block, Late late, Ff ff, double measure = 10, double speed = 1) {
     AudioPacer pacer(int(kRate * 0.05), 1.0);
+    pacer.set_speed(speed);
     Result r;
     double queue = 0, device_time = 0, ratio = 1, t = 0, sum = 0;
     int measured = 0;
@@ -45,7 +47,7 @@ Result simulate(double seconds, double drift, int block, Late late, Ff ff, doubl
 
     for (int frame = 0; t < seconds; frame++) {
         const bool fast = ff(frame);
-        t += fast ? kFrame / 4 : kFrame;
+        t += (fast ? kFrame / 4 : kFrame) / speed;
         const double now = t + late(frame);
         // the device plays up to `now`, a block at a time
         const double block_time = block / (kRate * (1 + drift));
@@ -65,7 +67,7 @@ Result simulate(double seconds, double drift, int block, Late late, Ff ff, doubl
         const AudioPacer::Decision d = pacer.next(int(queue), count, fast, starved);
         starved = false;
         ratio = d.ratio;
-        r.max_adjust = std::max(r.max_adjust, std::fabs(d.ratio - 1));
+        r.max_adjust = std::max(r.max_adjust, std::fabs(d.ratio / speed - 1));
         if (!d.push) {
             r.drops++;
             continue;
@@ -156,6 +158,42 @@ void test_busy_machine() {
     expect(r.drops == 0, "busy machine: nothing dropped");
 }
 
+// Locked to a 60 Hz display (frame_pacer.h), the frames come 0.29 % faster than a DS's:
+// with set_speed the device follows, so the queue keeps its target and the correction keeps
+// its whole range for the device's own drift.
+void test_locked_speed() {
+    const int target = int(kRate * 0.05);
+    const double speed = 60.0 / (33513982.0 / (263.0 * 2130));
+    for (double drift : {-0.003, 0.0, 0.003}) {
+        Result r = simulate(600, drift, 512, jitter, never, 10, speed);
+        char what[160];
+        std::snprintf(what, sizeof what, "60 Hz pace, drift %+.1f %%: no drop, no silence, no starving", drift * 100);
+        expect(r.drops == 0 && r.pads <= 1 && r.starved == 0, what);
+        std::snprintf(what, sizeof what, "60 Hz pace, drift %+.1f %%: queue near the target (avg %.0f)", drift * 100,
+                      r.queue_avg);
+        expect(std::fabs(r.queue_avg - target - 256) < target * 0.6, what);
+        expect(r.max_adjust <= 0.005 + 1e-9, "60 Hz pace: correction within 0.5 % of the pace");
+    }
+}
+
+// A gap made on purpose (a savestate loaded, a rewind let go: restart()) refills the queue
+// like a starved device, but only a real hiccup raises the target.
+void test_restart() {
+    const int target = int(kRate * 0.05);
+    AudioPacer pacer(target, 1.0);
+    for (int i = 0; i < 100; i++) pacer.next(target, 547, false, false);
+    pacer.restart();
+    AudioPacer::Decision d = pacer.next(0, 547, false, true);
+    expect(d.push && d.fade_in && d.silence == target - 547, "restart: refilled with silence up to the target, faded in");
+    expect(pacer.target() == target, "restart: the target does not grow");
+    d = pacer.next(0, 547, false, true);
+    expect(pacer.target() == target + 547, "a real hiccup after it still raises the target");
+    pacer.restart();
+    d = pacer.next(0, 547, true, false);
+    d = pacer.next(target, 547, false, false);
+    expect(d.silence == 0, "fast forward refills by itself: no silence after it");
+}
+
 void test_fade() {
     std::vector<int16_t> f(200 * 2, 1000);
     ntr::audio_fade(f.data(), 200, true, true, 64);
@@ -171,6 +209,8 @@ int main() {
     test_stall();
     test_catch_up();
     test_busy_machine();
+    test_locked_speed();
+    test_restart();
     test_fade();
     if (g_failures == 0) std::printf("ok\n");
     return g_failures == 0 ? 0 : 1;

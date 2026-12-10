@@ -7,7 +7,10 @@ minutes: no dropped frame, no silence and no starved device, the queue stays nea
 (50 ms) and the playback rate moves by 0.5 % at most. Also fast forward (the queue stays at the
 target, and so does the latency after it), a 200 ms stall (one refill with silence) and late
 frames caught up (nothing dropped). The old code dropped a frame each time the queue passed
-167 ms, so latency crept up to that and then clicked. A few seconds; needs a C++20 compiler.
+167 ms, so latency crept up to that and then clicked. Also the game locked to a 60 Hz display
+(frames 0.29 % faster, AudioPacer::set_speed: nothing changes) and a gap made on purpose (a
+savestate loaded, a rewind let go: restart() refills without raising the target, roadmap 1.7.c).
+A few seconds; needs a C++20 compiler.
 """
 import os
 import shutil

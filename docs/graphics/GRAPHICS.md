@@ -52,8 +52,42 @@ phases. This replaced the `Presenter` interface and `imgui_impl_sdlgpu3`, which 
 - [x] **Done when:** window captures come out the same with the default renderer and with SDL_GPU. On Windows,
   with `nearest` and with `lcd`, D3D11, SDL_GPU/D3D12 and SDL_GPU/Vulkan gave pixel-identical images. WSL2 has no
   Vulkan driver and the fallback to OpenGL worked
+- [x] `[video] vsync = auto|on|off` (1.7.c-16, the picture judders or tears while it scrolls, mostly in
+  borderless full screen). See "Presentation and pacing" below
 - [ ] Metal: only if there is ever a macOS build
 - [ ] Decide whether `auto` should prefer SDL_GPU, after more players test `vulkan` and `d3d12`
+
+### Presentation and pacing (1.7.c-16)
+
+Until 0.1.60 every API presented without vsync, and the game kept the DS's 59.8261 frames/s on its own clock
+(`wait_frame`). Read in SDL 3.4.18's sources, what vsync 0 then does:
+
+| API | vsync 0 | vsync 1 (or n) |
+|---|---|---|
+| `d3d11` (SDL's renderer) | `Present(0, DXGI_PRESENT_ALLOW_TEARING)` when the swap chain allows tearing and is not exclusive full screen, else `DXGI_PRESENT_DO_NOT_WAIT` (a frame is dropped when the queue is full); flip-sequential, 2 buffers, frame latency 1 | `Present(n, 0)`, n = 1 to 4 |
+| `opengl` | `SDL_GL_SetSwapInterval(0)` | swap interval n |
+| SDL_GPU (`auto`, `vulkan`, `d3d12`) | mailbox, else immediate (tearing), else FIFO; one frame in flight | FIFO; only 1 (no 2 to 4) |
+
+Full screen is SDL's borderless desktop full screen (`SDL_SetWindowFullscreen` with no mode set): Windows lets
+such a window flip on its own (independent flip), so `ALLOW_TEARING` and immediate really tear there, while a
+window is composed by DWM and does not. With 59.83 frames/s on a 60 Hz display, the refresh that shows a new frame
+slides by 0.29 % of a frame each frame: a tear line crawling over the picture (D3D11, immediate), or, through the
+compositor or mailbox, a frame shown twice every 4.6 s and, while a frame is ready close to a refresh, the jitter of
+the frames' work making refreshes alternately repeat and skip frames. `tools/tests/cpp/frame_pacer_test.cpp`
+simulates it: frames of 3 to 12 ms of work, two minutes, about 650 repeated refreshes and 630 dropped frames.
+
+`[video] vsync = auto` (default) locks the game to a display within 0.5 % of n × 59.83 Hz: vsync every n refreshes,
+the present's wait for the display paces the game (`FramePacer`, `runtime/src/frame_pacer.h`), at 60 Hz 0.29 %
+faster than a DS, and the audio pacer's rate follows (`AudioPacer::set_speed`). In the same simulation: no repeated
+or dropped frame, with the display reporting its rate exactly or 0.1 % off. A frame that misses a refresh makes the
+next one run without being shown (the game and its sound keep their time); a present that does not wait (a hidden
+window) leaves the pacing to the pacer's clock, 0.3 % faster than the display. 120 Hz locks with `d3d11` and
+`opengl` only (2 refreshes per frame); 75 or 144 Hz keep the DS clock (`on`: with vsync, a frame shown twice now and
+then, no tearing). The pause menu and the pause screen stop sleeping 16 ms after a present that waited.
+
+Not checked on a real display yet (this was written without a GPU): that each API's present waits as modelled
+(the pacer counts a present of 0.5 ms or more ending near its deadline as a wait), and the `[pacing]` line
+(`NTR_PACING_LOG`) on Windows in full screen.
 
 ## Phase 1 — Post-processing over the software image
 

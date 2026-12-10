@@ -82,6 +82,8 @@
 //   NTR_UI_SCROLL         with NTR_MENU_SHOT: the page scrolled that far down (percent)
 //   NTR_VIRTUAL_PAD       a virtual gamepad for tests (see plug_virtual_pad)
 //   NTR_GPU_API           overrides video.api
+//   NTR_DISPLAY_HZ        the display's refresh rate, for video.vsync (SDL's offscreen driver has none)
+//   NTR_PACING_LOG        logs the frame pacing and the audio queue every second
 //   NTR_DATA_DIR / NTR_SHOTS_DIR   data and screenshot folders (set by the launcher)
 #define SDL_MAIN_HANDLED  // we own main(); SDL_SetMainReady() is called in host_init
 #include <SDL3/SDL.h>
@@ -109,6 +111,7 @@
 #include <ntr/ui.h>
 
 #include "audio_pacer.h"
+#include "frame_pacer.h"
 #include "known_dumps.h"
 #include "pxi.h"
 #include "runtime.h"
@@ -261,16 +264,20 @@ struct App {
     std::vector<std::string> command_line;  // for restarting from the menu
     bool env_scale = false;                 // NTR_SCALE overrides video.window_scale
     bool env_scale_3d = false;              // NTR_3D_SCALE overrides video.resolution_3d
+    bool pacing_log = false;                // NTR_PACING_LOG: frame pacing and audio queue, every second
 };
 
 // Frame counter and pacing.
 struct Clock {
     uint64_t frame = 0;
-    uint64_t deadline = 0;
     uint64_t fps_since = 0, fps_count = 0;
     // Windowed: frames whose work took longer than one DS frame, over the last second.
     uint64_t work_since = 0, late_worst_ns = 0, late_worst_frame = 0;
     uint32_t late_count = 0;
+    FramePacer pacer;           // kDsFrameNs, or the display's pace with vsync (frame_pacer.h)
+    bool skip_present = false;  // locked to the display, catching up: this frame is not shown
+    uint64_t present_wait = 0;  // how long this frame's present took (0: not shown)
+    uint32_t shown = 0, skipped = 0;  // frames presented and caught up without it, this second
     // Headless: frame times over the whole run, reported at exit (benchmarks).
     uint64_t bench_prev = 0, bench_ns = 0, bench_frames = 0, bench_worst_ns = 0, bench_worst_frame = 0,
              bench_slow = 0;
@@ -298,6 +305,11 @@ struct Video {
     bool fullscreen_applied = false;
     int window_scale_applied = 0;
     bool ui_started = false;
+    // video.vsync (apply_vsync): the interval given to SDL_SetRenderVSync (0 = off), the
+    // display's refresh rate, and whether the game runs locked to it.
+    int vsync = 0;
+    double refresh_hz = 0;
+    bool locked = false;
 
     // video.filter. Sharp and LCD first enlarge each screen by an integer factor into a
     // texture of their own, one per place a screen is drawn, then draw that linearly.
@@ -421,6 +433,10 @@ struct Sound {
     // About 50 ms of queue (3 frames); the device is opened at kSoundRate, a whole number of Hz.
     AudioPacer pacer{int(kSoundHz * 0.05), kSoundHz / kSoundRate};
     std::atomic<bool> starved{false};  // set by the audio thread when the stream ran short
+    // Over the last second, for the log: times the device ran short, smallest queue (samples).
+    uint32_t starves = 0;
+    int queue_min = 1 << 30;
+    bool gap = false;  // emptied on purpose (restart_audio_queue) until the next frame's sound
     FILE* wav = nullptr;
     uint32_t wav_frames = 0;
 };
@@ -940,6 +956,14 @@ void start_audio() {
         },
         nullptr);
     SDL_ResumeAudioStreamDevice(g_sound.stream);
+}
+
+// The queue was emptied on purpose (a savestate loaded, a rewind): the device running out of
+// it is no hiccup (AudioPacer::restart).
+void restart_audio_queue() {
+    g_sound.pacer.restart();
+    g_sound.starved = false;
+    g_sound.gap = true;
 }
 
 void audio_pause() {
@@ -1491,6 +1515,8 @@ bool overlay_mouse(const SDL_Event& ev) {
 // Event loop and pacing
 // ===========================================================================================
 
+void apply_vsync();  // below, with the settings
+
 void handle_events() {
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
@@ -1513,6 +1539,10 @@ void handle_events() {
                 break;
             case SDL_EVENT_WINDOW_FOCUS_GAINED:
                 track_focus(ev);
+                break;
+            case SDL_EVENT_WINDOW_DISPLAY_CHANGED:  // another refresh rate, perhaps
+            case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
+                apply_vsync();
                 break;
             case SDL_EVENT_GAMEPAD_ADDED:
             case SDL_EVENT_GAMEPAD_REMOVED:
@@ -1552,24 +1582,28 @@ void handle_events() {
     }
 }
 
-// Waits for the next frame's slot, updates the title once a second and reports late frames.
+// Waits for the next frame's slot (FramePacer: the DS rate, or the display's with vsync),
+// updates the title once a second and reports late frames and sound that ran out.
 void wait_frame() {
     const uint64_t now = SDL_GetTicksNS();
     const bool ff = fast_forward();
-    if (g_clock.work_since && g_app.throttle && !ff && now - g_clock.work_since > kDsFrameNs) {
-        const uint64_t took = now - g_clock.work_since;
+    // The frame's own work: without the present's wait for the display (vsync).
+    const uint64_t waited = std::exchange(g_clock.present_wait, 0);
+    const uint64_t took = now - g_clock.work_since - std::min(waited, now - g_clock.work_since);
+    if (g_clock.work_since && g_app.throttle && !ff && took > g_clock.pacer.period()) {
         g_clock.late_count++;
         if (took > g_clock.late_worst_ns) {
             g_clock.late_worst_ns = took;
             g_clock.late_worst_frame = g_clock.frame;
         }
     }
+    g_clock.skip_present = false;
     if (g_app.throttle) {
-        g_clock.deadline += ff ? kDsFrameNs / g_in.ff_speed : kDsFrameNs;
-        if (g_clock.deadline > now) SDL_DelayPrecise(g_clock.deadline - now);
-        else if (now - g_clock.deadline > 4 * kDsFrameNs) g_clock.deadline = now;  // far behind: start over
+        const FramePacer::Step step = g_clock.pacer.next(now, ff, g_in.ff_speed, waited);
+        g_clock.skip_present = step.skip_present;
+        if (step.sleep_ns) SDL_DelayPrecise(step.sleep_ns);
     } else {
-        g_clock.deadline = now;
+        g_clock.pacer.restart(now);
     }
     g_clock.fps_count++;
     if (now - g_clock.fps_since >= kSecondNs) {
@@ -1584,18 +1618,50 @@ void wait_frame() {
         g_clock.fps_count = 0;
         // A late frame starves the audio queue (a click); the log tells where it happened.
         if (g_clock.late_count) {
-            NTR_LOG("[perf] %u frames took longer than 16.7 ms in the last second (worst %.1f ms, frame %llu)\n",
-                    g_clock.late_count, g_clock.late_worst_ns / 1e6, (unsigned long long)g_clock.late_worst_frame);
+            NTR_LOG("[perf] %u frames took longer than %.1f ms in the last second (worst %.1f ms, frame %llu)\n",
+                    g_clock.late_count, g_clock.pacer.period() / 1e6, g_clock.late_worst_ns / 1e6,
+                    (unsigned long long)g_clock.late_worst_frame);
             session_slow_second();
             g_clock.late_count = 0;
             g_clock.late_worst_ns = 0;
         }
+        if (g_sound.starves) {
+            NTR_LOG("[audio] the sound ran out %u times in the last second (queue target %.0f ms)\n", g_sound.starves,
+                    g_sound.pacer.target() * 1e3 / kSoundHz);
+        }
+        if (g_app.pacing_log) {
+            NTR_LOG("[pacing] %.2f fps, %u shown, %u caught up, audio queue min %.1f ms, target %.1f ms\n", fps,
+                    g_clock.shown, g_clock.skipped,
+                    g_sound.queue_min == 1 << 30 ? 0.0 : g_sound.queue_min * 1e3 / kSoundHz,
+                    g_sound.pacer.target() * 1e3 / kSoundHz);
+        }
+        g_sound.starves = 0;
+        g_sound.queue_min = 1 << 30;
+        g_clock.shown = g_clock.skipped = 0;
     }
     g_clock.work_since = SDL_GetTicksNS();
 }
 
+// After each picture of the pause, the menu and the setup screen: about 60 a second. With
+// vsync the present already waited for the display (a further 16 ms would halve the rate);
+// the floor only holds when it did not (a hidden window).
+void idle_wait() {
+    static uint64_t last = 0;
+    if (!g_video.vsync) {
+        SDL_Delay(16);
+    } else {
+        const uint64_t floor = 12000000, since = SDL_GetTicksNS() - last;
+        if (since < floor) SDL_DelayPrecise(floor - since);
+    }
+    last = SDL_GetTicksNS();
+}
+
 // Restarts pacing from now (after a pause, the menu or a savestate load).
-void restart_pacing() { g_clock.deadline = g_clock.work_since = SDL_GetTicksNS(); }
+void restart_pacing() {
+    g_clock.work_since = SDL_GetTicksNS();
+    g_clock.pacer.restart(g_clock.work_since);
+    g_clock.skip_present = false;
+}
 
 // ===========================================================================================
 // Drawing: filters and shader passes
@@ -2212,6 +2278,53 @@ void setup_rewind() {
     rewind_configure(on, cfg.get_int("game", "rewind_seconds", 5, 120), kRewindEvery);
 }
 
+// video.vsync: auto (default) locks the game to the display when its refresh rate is close to
+// a whole multiple of the DS's (60 Hz, 59.94, 120...; frame_pacer.h): each frame is shown with
+// vsync and the display sets the pace; other displays keep the DS clock without vsync, as
+// before. on: the same, and vsync on the other displays as well (no tearing, a frame now and
+// then shown twice). off: never vsync, the DS clock (the picture may judder or tear while it
+// scrolls). Called at start, after the settings change, and when the window changes display
+// or the display its mode. Without throttling (NTR_FAST) there is no vsync.
+// NTR_DISPLAY_HZ stands in for the display's refresh rate (tests: SDL's offscreen and dummy
+// video drivers report none).
+void apply_vsync() {
+    if (!g_video.renderer) return;
+    const std::string mode = g_app.config.get("video", "vsync");
+    const bool off = same_text(mode, "off") || !g_app.throttle;
+    const bool always = same_text(mode, "on");
+    double hz = 0;
+    if (const char* env = std::getenv("NTR_DISPLAY_HZ")) {
+        hz = std::atof(env);
+    } else if (const SDL_DisplayMode* dm = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(g_video.window))) {
+        hz = dm->refresh_rate_numerator > 0 && dm->refresh_rate_denominator > 0
+                 ? double(dm->refresh_rate_numerator) / dm->refresh_rate_denominator
+                 : double(dm->refresh_rate);
+    }
+    int interval = off ? 0 : lock_interval(hz, 4);
+    // SDL's GPU renderer only presents on every refresh (1): no lock at 120 Hz there.
+    if (interval > 0 && !SDL_SetRenderVSync(g_video.renderer, interval)) interval = 0;
+    int vsync = interval;
+    if (!interval) vsync = always && SDL_SetRenderVSync(g_video.renderer, 1) ? 1 : 0;
+    if (!vsync) SDL_SetRenderVSync(g_video.renderer, 0);
+    const bool locked = interval > 0;
+    const uint64_t period = locked ? uint64_t(interval * 1e9 / hz) : kDsFrameNs;
+    g_sound.pacer.set_speed(locked ? hz / interval / kDsFrameHz : 1.0);
+    if (vsync != g_video.vsync || locked != g_video.locked || std::fabs(hz - g_video.refresh_hz) > 0.01 ||
+        period != g_clock.pacer.period()) {
+        if (locked)
+            NTR_LOG("[host] vsync: locked to the display (%.3f Hz, %d refresh%s per frame: %.3f frames/s)\n", hz,
+                    interval, interval > 1 ? "es" : "", hz / interval);
+        else
+            NTR_LOG("[host] vsync %s (display %.3f Hz, video.vsync = %s): DS clock, %.4f frames/s\n",
+                    vsync ? "on" : "off", hz, mode.c_str(), kDsFrameHz);
+    }
+    g_video.vsync = vsync;
+    g_video.refresh_hz = hz;
+    g_video.locked = locked;
+    g_clock.pacer.configure(period, locked);
+    restart_pacing();
+}
+
 // Called by the pause menu after each change: every setting takes effect right away.
 // Fullscreen and the window size are only touched when their own setting changed, so F11 and
 // a window resized by hand are kept otherwise.
@@ -2229,6 +2342,7 @@ void settings_changed() {
         SDL_SetWindowFullscreen(g_video.window, fullscreen);
         g_video.fullscreen_applied = fullscreen;
     }
+    apply_vsync();
     const int scale = cfg.get_int("video", "window_scale", 1, 16);
     const bool layout_changed = g_video.layout != was;
     const bool scaled = g_video.layout == Layout::Stacked || g_video.layout == Layout::SideBySide;
@@ -2429,7 +2543,7 @@ bool open_menu(bool over_pause = false) {
             default:
                 break;
         }
-        SDL_Delay(16);
+        idle_wait();
     }
     apply_video_settings();
     forget_held_keys();
@@ -2533,7 +2647,7 @@ void run_pause() {
         ui::end_frame(g_video.renderer);
         draw_toast();
         SDL_RenderPresent(g_video.renderer);
-        SDL_Delay(16);
+        idle_wait();
     }
     apply_video_settings();
     audio_resume();
@@ -2644,6 +2758,7 @@ void read_test_environment() {
     parse_span(std::getenv("NTR_REWIND"), g_auto.rewind_from, g_auto.rewind_to);
     parse_span(std::getenv("NTR_FAST_FORWARD"), g_auto.ff_from, g_auto.ff_to);
     g_app.throttle = !std::getenv("NTR_FAST");
+    g_app.pacing_log = std::getenv("NTR_PACING_LOG") != nullptr;
     if (const char* s = std::getenv("NTR_INPUT")) add_input_spans(s);
     if (const char* to = std::getenv("NTR_BOT_TO")) {
         g_auto.bot_out = std::fopen(to, "w");
@@ -2678,6 +2793,7 @@ void after_savestate() {
         // The game jumped elsewhere: queued sound would play over it, and the recording can no
         // longer be replayed from boot.
         if (g_sound.stream) SDL_ClearAudioStream(g_sound.stream);
+        restart_audio_queue();
         restart_pacing();
         if (!g_app.headless && !g_in.rewinding)
             NTR_LOG("[host] savestate loaded at frame %llu\n", (unsigned long long)g_clock.frame);
@@ -2698,6 +2814,7 @@ void rewind_tick() {
         if (g_in.rewinding) {
             NTR_LOG("[rewind] released at frame %llu\n", (unsigned long long)g_clock.frame);
             session_event("rewind released");
+            restart_audio_queue();  // nothing was queued while rewinding
         }
         g_in.rewinding = false;
         g_in.rewind_at_end = false;
@@ -2831,7 +2948,7 @@ void setup_wait(const std::atomic<bool>& done, const std::vector<const char*>& l
             if (ev.type == SDL_EVENT_QUIT) abandon_setup();
         }
         paint_setup(lines, progress ? progress->load() : -1);
-        SDL_Delay(16);
+        idle_wait();
     }
 }
 
@@ -3050,6 +3167,7 @@ bool host_init() {
     }
     NTR_LOG("[host] renderer: %s\n", g_video.renderer_name.c_str());
     check_choice("filter", {"nearest", "linear", "sharp", "lcd"}, "is not nearest, linear, sharp or lcd");
+    check_choice("vsync", {"auto", "on", "off"}, "is not auto, on or off");
     check_choice("post_aa", {"off", "fxaa", "smaa"}, "is not off, fxaa or smaa");
     check_choice("upscaler", {"off", "fsr1"}, "is not off or fsr1");
     apply_video_settings();
@@ -3062,7 +3180,9 @@ bool host_init() {
     setup_rewind();
     start_audio();
     apply_interpolation();
-    g_clock.deadline = g_clock.fps_since = SDL_GetTicksNS();
+    apply_vsync();
+    g_clock.fps_since = SDL_GetTicksNS();
+    restart_pacing();
     return true;
 }
 
@@ -3135,8 +3255,10 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
         record_frame_input();
         return;
     }
-    // Fast forward shows only every ff_speed-th frame (about 60 pictures per second).
-    if (fast_forward() && g_clock.frame % uint64_t(g_in.ff_speed) != 0) {
+    // Fast forward shows only every ff_speed-th frame (about 60 pictures per second); locked to
+    // the display, a frame after a missed refresh is not shown either (catching up).
+    if ((fast_forward() && g_clock.frame % uint64_t(g_in.ff_speed) != 0) || g_clock.skip_present) {
+        if (g_clock.skip_present) g_clock.skipped++;
         end_windowed_frame();
         return;
     }
@@ -3149,7 +3271,10 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     draw_achievement_banner();
     if (g_clock.frame == g_auto.window_bmp_frame) save_window_bmp();
     if (g_auto.menu_shot_frame && g_clock.frame == g_auto.menu_shot_frame) g_in.want_menu = true;
+    const uint64_t before = SDL_GetTicksNS();
     SDL_RenderPresent(g_video.renderer);
+    g_clock.present_wait = SDL_GetTicksNS() - before;
+    g_clock.shown++;
     end_windowed_frame();
 }
 
@@ -3160,8 +3285,11 @@ void host_audio_push(const int16_t* frames, size_t count) {
     }
     if (!g_sound.stream || g_in.rewinding || count == 0) return;
     const int queued = SDL_GetAudioStreamQueued(g_sound.stream) / 4;
-    const AudioPacer::Decision d =
-        g_sound.pacer.next(queued, int(count), fast_forward(), g_sound.starved.exchange(false));
+    const bool starved = g_sound.starved.exchange(false);
+    if (starved && !std::exchange(g_sound.gap, false)) g_sound.starves++;
+    g_sound.gap = false;
+    g_sound.queue_min = std::min(g_sound.queue_min, queued);
+    const AudioPacer::Decision d = g_sound.pacer.next(queued, int(count), fast_forward(), starved);
     SDL_SetAudioStreamFrequencyRatio(g_sound.stream, float(d.ratio));
     if (!d.push) return;
     if (d.silence > 0) {

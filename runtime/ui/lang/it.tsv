@@ -323,3 +323,6 @@ Writes a report of the game's state, to join to a bug report.	Scrive un rapporto
 Widescreen	Schermo panoramico
 A 16:9 or 21:9 window with one screen large, the other small over it, and the 3D widened to fill it. Experimental: menus and text stay 4:3, and some things may be missing at the edges.	Una finestra 16:9 o 21:9 con uno schermo grande, l’altro piccolo sopra, e il 3D allargato per riempirla. Sperimentale: menu e testo restano in 4:3, e alcune cose possono mancare ai bordi.
 How the two DS screens share the window when Widescreen is off: Stacked as on the DS, Hybrid with the bottom screen large beside both small ones.	Come i due schermi del DS si dividono la finestra quando lo schermo panoramico è disattivato: Sovrapposti come sul DS, Ibrida con lo schermo inferiore grande accanto ai due piccoli.
+Vsync	Sincronia verticale
+Shows each frame in step with the screen, so the picture neither judders nor tears while it scrolls. Auto turns it on for 60 Hz screens, where the game then follows the screen's pace.	Mostra ogni fotogramma al ritmo dello schermo, così l’immagine non scatta né si strappa mentre scorre. Auto la attiva sugli schermi a 60 Hz, di cui il gioco segue allora il ritmo.
+On	Attivato

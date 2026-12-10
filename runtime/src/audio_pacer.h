@@ -14,7 +14,11 @@
 //   - a queue far above the target (the game ran far ahead) drops whole frames; the sound
 //     after them fades in;
 //   - fast forward keeps only the frames that fit in the target (one in 2 to 10), each faded
-//     in and out, so the sound follows the picture and the latency is the same after it.
+//     in and out, so the sound follows the picture and the latency is the same after it;
+//   - a gap made on purpose (a savestate loaded, a rewind let go: restart()) is refilled like
+//     a starved device, without raising the target: only real hiccups make it grow;
+//   - set_speed: the frames come faster than a DS's (the game locked to a 60 Hz display,
+//     frame_pacer.h); the device's rate follows, so the correction keeps its whole range.
 // Pure logic, without SDL: tested alone by tools/tests/cpp/audio_pacer_test.cpp.
 #pragma once
 
@@ -41,25 +45,30 @@ public:
     // `starved`: the device asked for more than the stream had since the last frame.
     Decision next(int queued, int count, bool fast_forward, bool starved) {
         Decision d;
-        d.ratio = base_ratio_;
+        const double base = base_ratio_ * speed_;
+        d.ratio = base;
         if (fast_forward) {
             d.push = queued < target_;
             d.fade_in = d.fade_out = true;
             smoothed_ = -1;
             dropped_ = !d.push;
+            restart_ = false;  // fast forward refills the queue itself
             return d;
         }
         if (queued > target_ * 3) {  // far ahead: drop the frame
             d.push = false;
             dropped_ = true;
-            d.ratio = base_ratio_ * (1 + kMaxAdjust);
+            d.ratio = base * (1 + kMaxAdjust);
             return d;
         }
         d.fade_in = dropped_;
         dropped_ = false;
-        if (starved) {  // more margin, and start again from the target, with silence
-            target_ = std::min(target_ + count, min_target_ * 4);
-            calm_frames_ = 0;
+        if (starved || restart_) {  // start again from the target, with silence
+            if (!restart_) {  // a real hiccup: more margin
+                target_ = std::min(target_ + count, min_target_ * 4);
+                calm_frames_ = 0;
+            }
+            restart_ = false;
             d.silence = std::max(0, target_ - count - queued);
             d.fade_in = true;
             smoothed_ = -1;
@@ -74,9 +83,16 @@ public:
         // queue comes back to the target instead of staying off by the difference
         const double error = (smoothed_ - target_) / target_;
         integral_ = std::clamp(integral_ + error * kIntegral, -kMaxAdjust, kMaxAdjust);
-        d.ratio = base_ratio_ * (1 + std::clamp(error * kGain + integral_, -kMaxAdjust, kMaxAdjust));
+        d.ratio = base * (1 + std::clamp(error * kGain + integral_, -kMaxAdjust, kMaxAdjust));
         return d;
     }
+
+    // The sound was cut on purpose (the stream cleared, or nothing pushed for a while): the
+    // next frame refills the queue up to the target, faded in, and the target does not grow.
+    void restart() { restart_ = true; }
+
+    // Emulated frames per second over the DS's (1 unless the game is locked to the display).
+    void set_speed(double speed) { speed_ = speed; }
 
     int target() const { return target_; }
 
@@ -91,9 +107,11 @@ private:
     int target_;
     int calm_frames_ = 0;
     double base_ratio_;
+    double speed_ = 1;
     double smoothed_ = -1;
     double integral_ = 0;
     bool dropped_ = false;
+    bool restart_ = false;
 };
 
 // Ramps the first (fade_in) or last (fade_out) `len` stereo samples of `frames` from or to 0.

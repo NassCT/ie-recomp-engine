@@ -323,3 +323,6 @@ Writes a report of the game's state, to join to a bug report.	ゲームの状態
 Widescreen	ワイドスクリーン
 A 16:9 or 21:9 window with one screen large, the other small over it, and the 3D widened to fill it. Experimental: menus and text stay 4:3, and some things may be missing at the edges.	16:9 または 21:9 のウィンドウで、一方の画面を大きく、もう一方を小さく重ね、3D をウィンドウいっぱいに広げます。実験的：メニューと文字は 4:3 のままで、端に一部が欠けることがあります。
 How the two DS screens share the window when Widescreen is off: Stacked as on the DS, Hybrid with the bottom screen large beside both small ones.	ワイドスクリーンがオフのとき、DS の2画面をウィンドウにどう並べるか：上下は DS と同じ、ハイブリッドは小さな2画面の横に下画面を大きく。
+Vsync	垂直同期
+Shows each frame in step with the screen, so the picture neither judders nor tears while it scrolls. Auto turns it on for 60 Hz screens, where the game then follows the screen's pace.	各フレームを画面のリフレッシュに合わせて表示し、スクロール時のカクつきや画面の裂け目を防ぎます。「自動」では 60 Hz の画面で有効になり、ゲームは画面の速度に合わせて動きます。
+On	オン

@@ -86,6 +86,13 @@ upscaler = off
 api = auto
 ; Scale only by whole multiples, with black bars around (only with layout = stacked or side-by-side).
 integer_scale = false
+; Vsync: auto, on or off. auto: on a display at about 60 Hz (or 120), each frame is shown in
+; step with the screen and the game follows the screen's pace (0.3 % faster than a DS, nobody
+; hears it): no judder and no tearing when the picture scrolls; on other displays (75, 144 Hz),
+; as off. on: also on those displays (no tearing; a frame now and then is shown twice). off:
+; the game keeps the DS's own pace, 59.83 frames/s (the picture may judder or tear while it
+; scrolls, mostly in full screen).
+vsync = auto
 
 [audio]
 ; Volume from 0 to 100 (0 = no sound).
@@ -297,6 +304,13 @@ api = auto
 ; Agrandir seulement en multiples entiers, avec des bandes noires autour (seulement avec
 ; layout = stacked ou side-by-side).
 integer_scale = false
+; Synchronisation verticale : auto, on ou off. auto : sur un écran à environ 60 Hz (ou 120),
+; chaque image est montrée au rythme de l'écran et le jeu suit ce rythme (0,3 % plus vite
+; qu'une DS, inaudible) : ni saccades ni déchirures quand l'image défile ; sur les autres
+; écrans (75, 144 Hz), comme off. on : aussi sur ces écrans (pas de déchirure ; de temps en
+; temps une image montrée deux fois). off : le jeu garde le rythme propre de la DS,
+; 59,83 images/s (l'image peut saccader ou se déchirer en défilant, surtout en plein écran).
+vsync = auto
 
 [audio]
 ; Volume de 0 à 100 (0 = sans son).

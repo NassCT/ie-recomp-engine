@@ -1319,6 +1319,9 @@ void display_page() {
     choice_row(L("Display mode"),
                L("Play in a window or on the whole screen (F11 switches during the game)."),
                "video", "fullscreen", {"false", "true"}, {L("Window"), L("Full screen")});
+    choice_row(L("Vsync"),
+               L("Shows each frame in step with the screen, so the picture neither judders nor tears while it scrolls. Auto turns it on for 60 Hz screens, where the game then follows the screen's pace."),
+               "video", "vsync", {"auto", "on", "off"}, {L("Auto"), L("On"), L("Off")});
     choice_row(L("Widescreen"),
                L("A 16:9 or 21:9 window with one screen large, the other small over it, and the 3D widened to fill it. Experimental: menus and text stay 4:3, and some things may be missing at the edges."),
                "video", "widescreen", {"off", "16:9", "21:9"}, {L("Off"), "16:9", "21:9"});

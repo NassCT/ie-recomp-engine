@@ -27,6 +27,8 @@ entries in each language file (fr.md…). tools/release_notes.py puts them in th
 - **Keys by their place**: Controls has a switch to bind keys by the letter printed on them instead of their place on the keyboard.
 
 ### Fixed
+- **Smooth scrolling**: the picture no longer judders or tears while it scrolls, especially in full screen. A new Vsync setting in Display (Auto by default) shows each frame in step with 60 Hz screens; the game then runs 0.3 % faster, which nobody can hear or see.
+- **Sound cuts**: loading a savestate or rewinding no longer adds delay to the sound, and the log now notes each moment the sound ran out, to help track the remaining crackles (a 3D resolution too high for the processor causes them).
 - **Touch screen in widescreen**: in 16:9 and 21:9 the mouse and the controller's stylus cursor now touch the bottom screen across its whole width, not only in the middle. The game itself stops at the edge of its original screen, so a touch on the sides acts on that edge, and the bag icon can be dragged up to it but not beyond.
 - **Sound**: no more crackling, and the sound no longer drifts away from the picture over time; volume and pitch now match the DS.
 - **Wireless menus**: Nintendo WFC no longer stays on a white screen, and creating a trade can be cancelled.

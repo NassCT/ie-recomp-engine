@@ -322,3 +322,6 @@ Writes a report of the game's state, to join to a bug report.	Écrit un rapport 
 Widescreen	Écran large
 A 16:9 or 21:9 window with one screen large, the other small over it, and the 3D widened to fill it. Experimental: menus and text stay 4:3, and some things may be missing at the edges.	Une fenêtre 16:9 ou 21:9 avec un écran en grand, l’autre en petit par-dessus, et la 3D élargie pour la remplir. Expérimental : les menus et le texte restent en 4:3, et certains éléments peuvent manquer sur les bords.
 How the two DS screens share the window when Widescreen is off: Stacked as on the DS, Hybrid with the bottom screen large beside both small ones.	Comment les deux écrans de la DS se partagent la fenêtre quand l’écran large est désactivé : Superposés comme sur la DS, Hybride avec l’écran du bas en grand à côté des deux petits.
+Vsync	Synchro verticale
+Shows each frame in step with the screen, so the picture neither judders nor tears while it scrolls. Auto turns it on for 60 Hz screens, where the game then follows the screen's pace.	Montre chaque image au rythme de l’écran : l’image ne saccade plus et ne se déchire plus quand elle défile. Auto l’active sur les écrans à 60 Hz, dont le jeu suit alors le rythme.
+On	Activé
