@@ -1155,6 +1155,22 @@ void migrate_keyboard() {
         NTR_LOG("[host] cannot write %s\n", g_app.config_path.c_str());
 }
 
+// Engine 0.1.61: the controller's left trigger (L2) moved from turbo (A held) to rewind. A file
+// that still has the old pair (turbo = lefttrigger, no rewind button) gets the new one; any other
+// choice of the player is kept.
+void migrate_gamepad() {
+    Config& cfg = g_app.config;
+    const Config::Entry* turbo = cfg.find("gamepad", "turbo");
+    const Config::Entry* rewind = cfg.find("gamepad", "rewind");
+    if (!turbo || turbo->line == 0 || SDL_strcasecmp(turbo->value.c_str(), "lefttrigger") != 0) return;
+    if (rewind && rewind->line != 0 && !rewind->value.empty()) return;
+    cfg.set("gamepad", "turbo", "");
+    cfg.set("gamepad", "rewind", "lefttrigger");
+    NTR_LOG("[config] controller: left trigger moved from turbo to rewind\n");
+    if (!g_app.config_path.empty() && !config_save(g_app.config_path, cfg))
+        NTR_LOG("[host] cannot write %s\n", g_app.config_path.c_str());
+}
+
 void read_bindings() {
     const Config& cfg = g_app.config;
     g_in.keys.clear();
@@ -2474,6 +2490,7 @@ void switch_version(const std::string& game_code) {
         if (!config_load(g_app.config_path, g_app.config)) config_write_default(g_app.config_path);
         set_language(g_app.config);
         migrate_keyboard();
+        migrate_gamepad();
         settings_changed();
     }
     SDL_SetWindowTitle(g_video.window, window_title().c_str());
@@ -3291,6 +3308,7 @@ bool host_init() {
     g_video.fullscreen_applied = fullscreen;
     g_video.window_scale_applied = scale;
     migrate_keyboard();
+    migrate_gamepad();
     read_bindings();
     if (const char* pad = std::getenv("NTR_VIRTUAL_PAD")) plug_virtual_pad(pad);
     g_app.headless = false;
