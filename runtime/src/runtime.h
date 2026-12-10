@@ -457,6 +457,9 @@ void host_write_top_screen(const std::string& path, int width, int height);
 std::string discord_place();
 void savestate_request_save(int slot);  // slot 1..kStateSlots
 void savestate_request_load(int slot);
+// Deletes a slot's state with its picture and place (the pause menu). False when a file
+// could not be removed.
+bool savestate_delete(int slot);
 // A slot's contents for the menu: "" when empty, otherwise the date and time of the save
 // (or the reason it cannot be loaded).
 std::string savestate_describe(int slot);

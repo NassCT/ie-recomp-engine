@@ -32,7 +32,8 @@ Only these unmodified dumps are accepted (`config/ie2fr/dumps.json`).
   layouts (stacked, side by side, single screen, hybrid, wide and ultrawide with a picture in picture the mouse moves
   and resizes) and an experimental widescreen 3D (16:9 or 21:9).
 - 5 savestates, rewind, fast-forward and auto-A.
-- Keyboard, mouse on the touch screen and controllers, all remappable; a pause menu in French or English.
+- Keyboard, mouse on the touch screen and controllers (with a stylus cursor on the right stick, so a controller alone
+  plays the matches), all remappable; a pause menu in French or English.
 - Local achievements per save (`config/ie2fr/achievements`).
 - Mods as folders or `.zip` files, as BPS patches with no game data ([`MODS.md`](docs/modding/MODS.md)); the
   `TexteHD` mod draws the game's letters again at the window's resolution.
@@ -49,11 +50,12 @@ keyboard the same places are W A S D, Q E and Z X C V.
 | A / B / X / Y | V / C / X / W | buttons by position, as on a Nintendo controller |
 | L / R | A / E | shoulders |
 | Start / Select | Enter / Shift or Backspace | Start / Back |
-| Touch screen | mouse on the bottom screen | — |
+| Touch screen | mouse on the bottom screen | right stick moves a cursor; left stick click holds the stylus down (drag), right stick click taps |
 
 Pause menu: Esc. Fast-forward: Tab (hold) or F2. Auto-A: F (hold) or F3. Savestates: F5 save, F9 load, F6 and F7
 pick the slot. Rewind: R (hold). Pause: P. Swap the screens: F4. Mark a problem in the log: F8. Fullscreen: F11.
 Screenshot: F12.
+The controller's stylus cursor (stick, speed, acceleration) is in the pause menu's Controls page.
 Everything can be changed in `ie2firestorm.ini`, the launcher or the pause menu.
 
 ## Building

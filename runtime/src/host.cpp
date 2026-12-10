@@ -29,6 +29,13 @@
 // a quick double P freezes the picture untouched until another double P). The left mouse
 // button is the stylus on the bottom screen.
 //
+// Gamepad stylus, for players without a mouse (Steam Deck, Big Picture): the right stick
+// ([gamepad] cursor_stick) moves a cursor drawn over the bottom screen in every layout; the
+// "touch" action (default: left stick click) holds the stylus down at the cursor, so moving
+// the cursor meanwhile drags it, and "touch_tap" (default: right stick click) taps there. The
+// cursor's speed and acceleration are [gamepad] cursor_speed and cursor_acceleration. It
+// shows while used and fades after a few seconds.
+//
 // Shortcuts meant for testing: fast forward while Tab is held (F2 toggles it), auto A while
 // C is held (F3 toggles it; A is pressed and released every few frames to skip text). On a
 // gamepad the right trigger is fast forward and the left trigger auto A. The window title
@@ -69,6 +76,7 @@
 //   NTR_WINDOW_SHOT       "frame:path": the whole window (overlays included) as a BMP
 //   NTR_MENU_SHOT         "frame:path": opens the pause menu at that frame, saves it as a
 //                         PNG a few frames later and quits (NTR_UI_PAGE picks the page)
+//   NTR_UI_SCROLL         with NTR_MENU_SHOT: the page scrolled that far down (percent)
 //   NTR_VIRTUAL_PAD       a virtual gamepad for tests (see plug_virtual_pad)
 //   NTR_GPU_API           overrides video.api
 //   NTR_DATA_DIR / NTR_SHOTS_DIR   data and screenshot folders (set by the launcher)
@@ -166,6 +174,8 @@ enum Bind : int {
     kBindRewind,
     kBindPause,
     kBindSwapScreens,
+    kBindTouch,     // the gamepad stylus touches the bottom screen at its cursor while held
+    kBindTouchTap,  // a short touch at the cursor
     kBindCount
 };
 constexpr uint32_t kDsButtonBits = 0xFFF;
@@ -174,7 +184,8 @@ constexpr uint32_t kDsButtonBits = 0xFFF;
 const char* const kBindNames[kBindCount] = {
     "A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L", "X", "Y",
     "fast_forward", "fast_forward_toggle", "turbo", "turbo_toggle", "screenshot", "debug_dump", "fullscreen",
-    "save_state", "load_state", "state_slot_prev", "state_slot_next", "menu", "rewind", "pause", "swap_screens"};
+    "save_state", "load_state", "state_slot_prev", "state_slot_next", "menu", "rewind", "pause", "swap_screens",
+    "touch", "touch_tap"};
 
 constexpr uint32_t bit(int b) { return 1u << b; }
 
@@ -204,10 +215,13 @@ struct InputSpan {
     int x, y;
 };
 
-// One NTR_VIRTUAL_PAD entry: an SDL gamepad button held from `from` to `to`.
+// One NTR_VIRTUAL_PAD entry: an SDL gamepad button held from `from` to `to`, or an axis
+// pushed to `value` (-32768..32767) then.
 struct VirtualPress {
     uint64_t from, to;
     int button;
+    int axis = SDL_GAMEPAD_AXIS_INVALID;
+    int value = 0;
 };
 
 // One NTR_POKE entry.
@@ -346,6 +360,19 @@ struct Controls {
     bool want_pause = false;
     bool want_screenshot = false;
     int slot = 1;  // savestate slot the shortcuts use
+    bool focused = true;  // the window has the keyboard focus ([audio] mute_unfocused)
+};
+
+// The gamepad stylus: a cursor on the bottom screen moved by a stick.
+struct PadStylus {
+    float x = kScreenWidth / 2.0f, y = kScreenHeight / 2.0f;  // bottom-screen pixels
+    int stick = 1;               // [gamepad] cursor_stick: 0 off, 1 right, 2 left
+    float speed = 4;             // [gamepad] cursor_speed, 1-10: pixels per frame at full tilt
+    bool accelerate = true;      // [gamepad] cursor_acceleration
+    int held_frames = 0;         // frames the stick has been pushed far, for the acceleration
+    int tap_left = 0;            // frames left of a touch_tap
+    bool pen = false;            // the stylus is down this frame
+    uint64_t seen_until = 0;     // the cursor shows until this time (SDL ticks, ns)
 };
 
 // Everything the tests drive through the environment.
@@ -399,6 +426,7 @@ App g_app;
 Clock g_clock;
 Video g_video;
 Controls g_in;
+PadStylus g_stylus;
 Automation g_auto;
 LastFrame g_last;
 Sound g_sound;
@@ -595,7 +623,9 @@ void read_recording(const char* path) {
 }
 
 // NTR_VIRTUAL_PAD = "[type,]first-last:button;...". SDL creates a virtual gamepad when the
-// window opens; its buttons (SDL names or south/east/west/north) are held on those frames.
+// window opens; its buttons (SDL names or south/east/west/north) are held on those frames. An
+// axis is pushed with its name, a sign and an optional percentage of its travel: "rightx+"
+// (all the way right), "righty-50" (half way up), "righttrigger+".
 // It goes through the same path as a real pad (hot-plug event, [gamepad] bindings), so
 // tests can cover gamepads without one. type: xbox360, xboxone, ps3, ps4, ps5, switchpro...
 // (as SDL_GetGamepadTypeFromString reads them); standard when absent.
@@ -611,6 +641,24 @@ void plug_virtual_pad(const char* spec) {
         char name[64] = {};
         int button = SDL_GAMEPAD_BUTTON_INVALID;
         if (std::sscanf(piece.c_str(), "%llu-%llu:%63s", &from, &to, name) == 3) button = gamepad_button(name);
+        if (button == SDL_GAMEPAD_BUTTON_INVALID && name[0]) {
+            std::string axis = name;
+            const size_t sign = axis.find_first_of("+-");
+            int percent = 100;
+            if (sign != std::string::npos && sign + 1 < axis.size()) percent = std::clamp(std::atoi(axis.c_str() + sign + 1), 0, 100);
+            const bool minus = sign != std::string::npos && axis[sign] == '-';
+            if (sign != std::string::npos) axis.erase(sign);
+            const int which = SDL_GetGamepadAxisFromString(axis.c_str());
+            if (which != SDL_GAMEPAD_AXIS_INVALID && sign != std::string::npos) {
+                const bool trigger = which == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || which == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+                // A virtual trigger's raw axis goes from -32768 (released) to 32767.
+                const int value = trigger ? -32768 + 65535 * percent / 100
+                                  : minus ? -32768 * percent / 100
+                                          : 32767 * percent / 100;
+                g_auto.virtual_presses.push_back({from, to, SDL_GAMEPAD_BUTTON_INVALID, which, value});
+                return;
+            }
+        }
         if (button == SDL_GAMEPAD_BUTTON_INVALID) {
             NTR_LOG("[host] NTR_VIRTUAL_PAD: cannot parse \"%s\"\n", piece.c_str());
             return;
@@ -624,8 +672,15 @@ void plug_virtual_pad(const char* spec) {
 void drive_virtual_pad() {
     if (!g_auto.virtual_pad) return;
     bool down[SDL_GAMEPAD_BUTTON_COUNT] = {};
-    for (const VirtualPress& p : g_auto.virtual_presses) down[p.button] |= in_span(g_clock.frame, p.from, p.to);
+    int axes[SDL_GAMEPAD_AXIS_COUNT] = {};
+    axes[SDL_GAMEPAD_AXIS_LEFT_TRIGGER] = axes[SDL_GAMEPAD_AXIS_RIGHT_TRIGGER] = -32768;  // released
+    for (const VirtualPress& p : g_auto.virtual_presses) {
+        if (!in_span(g_clock.frame, p.from, p.to)) continue;
+        if (p.axis != SDL_GAMEPAD_AXIS_INVALID) axes[p.axis] = p.value;
+        else down[p.button] = true;
+    }
     for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++) SDL_SetJoystickVirtualButton(g_auto.virtual_pad, b, down[b]);
+    for (int a = 0; a < SDL_GAMEPAD_AXIS_COUNT; a++) SDL_SetJoystickVirtualAxis(g_auto.virtual_pad, a, Sint16(axes[a]));
 }
 
 // The scripted buttons and touch of the current frame (the last touching span wins).
@@ -749,7 +804,55 @@ uint16_t held_buttons() {
     return g_in.buttons | g_auto.buttons | turbo;
 }
 
-bool pen_down() { return g_in.touching || g_auto.touch; }
+bool pen_down() { return g_in.touching || g_auto.touch || g_stylus.pen; }
+
+// The gamepad stylus, once a frame: the stick moves the cursor, "touch" (held) or "touch_tap"
+// puts the stylus down at it. The cursor moves `speed` bottom-screen pixels a frame with the
+// stick all the way; with the acceleration, slower near the middle (finer aiming) and up to
+// 2.5 times faster after being held all the way for a while.
+void stylus_tick() {
+    PadStylus& st = g_stylus;
+    float ax = 0, ay = 0;
+    if (st.stick != 0) {
+        const SDL_GamepadAxis gx = st.stick == 2 ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX;
+        const SDL_GamepadAxis gy = st.stick == 2 ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY;
+        for (SDL_Gamepad* pad : g_in.gamepads) {  // the pad pushed the furthest
+            const float px = std::clamp(SDL_GetGamepadAxis(pad, gx) / 32767.0f, -1.0f, 1.0f);
+            const float py = std::clamp(SDL_GetGamepadAxis(pad, gy) / 32767.0f, -1.0f, 1.0f);
+            if (px * px + py * py > ax * ax + ay * ay) {
+                ax = px;
+                ay = py;
+            }
+        }
+    }
+    constexpr float kDeadZone = 0.2f;
+    const float tilt = std::sqrt(ax * ax + ay * ay);
+    const uint64_t now = SDL_GetTicksNS();
+    bool moved = false;
+    if (tilt > kDeadZone) {
+        const float d = std::min(1.0f, (tilt - kDeadZone) / (1 - kDeadZone));
+        float step = st.speed * (st.accelerate ? d * d : d);
+        if (st.accelerate) {
+            st.held_frames = d > 0.9f ? st.held_frames + 1 : 0;
+            step *= 1 + std::min(1.5f, st.held_frames / 40.0f);
+        }
+        st.x = std::clamp(st.x + ax / tilt * step, 0.0f, kScreenWidth - 0.01f);
+        st.y = std::clamp(st.y + ay / tilt * step, 0.0f, kScreenHeight - 0.01f);
+        moved = true;
+    } else {
+        st.held_frames = 0;
+    }
+    const bool was = st.pen;
+    st.pen = (g_in.held & bit(kBindTouch)) || st.tap_left > 0;
+    if (st.tap_left > 0) st.tap_left--;
+    if (moved || st.pen) st.seen_until = now + 3 * kSecondNs;
+    if (st.pen && !g_in.touching && !g_auto.touch) {
+        g_in.touch_x = int(st.x);
+        g_in.touch_y = int(st.y);
+        if (!was) NTR_LOG("[host] gamepad touch at %d,%d (frame %llu)\n", g_in.touch_x, g_in.touch_y,
+                          (unsigned long long)g_clock.frame);
+    }
+}
 
 // The input the game gets until the next frame, for the session recording.
 void record_frame_input() { replay_record(g_clock.frame, held_buttons(), pen_down(), g_in.touch_x, g_in.touch_y); }
@@ -777,7 +880,20 @@ void quit(const char* reason) {
     std::exit(0);
 }
 
-float volume_gain() { return g_app.config.get_int("audio", "volume", 0, 100) / 100.0f; }
+// The sound's gain: [audio] volume, 0 while muted ([audio] mute), or while the window is in
+// the background with [audio] mute_unfocused.
+float volume_gain() {
+    const Config& cfg = g_app.config;
+    if (cfg.get_bool("audio", "mute") || (!g_in.focused && cfg.get_bool("audio", "mute_unfocused"))) return 0;
+    return cfg.get_int("audio", "volume", 0, 100) / 100.0f;
+}
+
+// The window gained or lost the focus: [audio] mute_unfocused follows it.
+void track_focus(const SDL_Event& ev) {
+    if (ev.type != SDL_EVENT_WINDOW_FOCUS_LOST && ev.type != SDL_EVENT_WINDOW_FOCUS_GAINED) return;
+    g_in.focused = ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED;
+    if (g_sound.stream) SDL_SetAudioStreamGain(g_sound.stream, volume_gain());
+}
 
 // [audio] interpolation: off (the DS), linear or cubic; NTR_SOUND_INTERPOLATION overrides it
 // (tests run headless, on the default settings).
@@ -907,6 +1023,10 @@ void read_bindings() {
     const Config& cfg = g_app.config;
     g_in.keys.clear();
     g_in.pad.clear();
+    const std::string stick = cfg.get("gamepad", "cursor_stick");
+    g_stylus.stick = same_text(stick, "off") ? 0 : same_text(stick, "left") ? 2 : 1;
+    g_stylus.speed = float(cfg.get_int("gamepad", "cursor_speed", 1, 10));
+    g_stylus.accelerate = cfg.get_bool("gamepad", "cursor_acceleration");
     const bool by_position = cfg.get_bool("keyboard", "by_position");
     for (int b = 0; b < kBindCount; b++) {
         if (const Config::Entry* entry = cfg.find("keyboard", kBindNames[b])) {
@@ -1103,6 +1223,7 @@ void refresh_input() {
     if (just(kBindMenu)) g_in.want_menu = true;
     if (just(kBindPause)) g_in.want_pause = true;
     if (just(kBindSwapScreens)) swap_screens();
+    if (just(kBindTouchTap)) g_stylus.tap_left = 6;  // long enough for every touch the game reads
 }
 
 // A non-repeat key press or a gamepad button press bound to `b` (used while paused and in
@@ -1369,6 +1490,10 @@ void handle_events() {
             case SDL_EVENT_WINDOW_FOCUS_LOST:  // key releases would go to the other window
                 g_in.down.clear();
                 refresh_input();
+                track_focus(ev);
+                break;
+            case SDL_EVENT_WINDOW_FOCUS_GAINED:
+                track_focus(ev);
                 break;
             case SDL_EVENT_GAMEPAD_ADDED:
             case SDL_EVENT_GAMEPAD_REMOVED:
@@ -1818,8 +1943,51 @@ void upload_screens(const uint32_t* top, int top_scale, int top_margin, const ui
 }
 
 // ===========================================================================================
-// Overlays: toasts, achievement popups
+// Overlays: the gamepad stylus's cursor, toasts, achievement popups
 // ===========================================================================================
+
+// A ring (or a disc, with inner = 0) of the drawing's units, filled with one colour.
+void fill_ring(float cx, float cy, float outer, float inner, SDL_FColor color) {
+    constexpr int kSides = 24;
+    SDL_Vertex v[kSides * 2];
+    int index[kSides * 6];
+    for (int i = 0; i < kSides; i++) {
+        const float a = float(i) * 6.2831853f / kSides;
+        const float c = std::cos(a), s = std::sin(a);
+        v[i * 2] = {{cx + c * outer, cy + s * outer}, color, {0, 0}};
+        v[i * 2 + 1] = {{cx + c * inner, cy + s * inner}, color, {0, 0}};
+        const int j = (i + 1) % kSides;
+        const int quad[6] = {i * 2, i * 2 + 1, j * 2, j * 2, i * 2 + 1, j * 2 + 1};
+        std::copy(quad, quad + 6, index + i * 6);
+    }
+    SDL_RenderGeometry(g_video.renderer, nullptr, v, kSides * 2, index, kSides * 6);
+}
+
+// The gamepad stylus's cursor, over the bottom screen wherever the layout draws it (both
+// copies in the hybrid layout, the small screen of wide and ultrawide): a white ring with a
+// dark edge, filled in yellow while the stylus is down. Fades out a few seconds after its last
+// use; never drawn while the mouse touches.
+void draw_stylus_cursor() {
+    const uint64_t now = SDL_GetTicksNS();
+    if (g_stylus.stick == 0 && !g_stylus.pen) return;
+    if (now >= g_stylus.seen_until || g_in.touching) return;
+    const float left = float(g_stylus.seen_until - now) / kSecondNs;  // 3 .. 0
+    const float alpha = std::min(1.0f, left / 0.5f);
+    SDL_SetRenderDrawBlendMode(g_video.renderer, SDL_BLENDMODE_BLEND);
+    for (int twice = 0; twice < 2; twice++) {
+        SDL_FRect r;
+        if (!screen_rect(1, r, twice == 1)) continue;
+        const int width = kScreenWidth + 2 * g_video.margin[1];
+        const float k = r.h / kScreenHeight;  // drawing units per bottom-screen pixel
+        const float x = r.x + (g_stylus.x + 0.5f + g_video.margin[1]) * r.w / width;
+        const float y = r.y + (g_stylus.y + 0.5f) * k;
+        const float size = std::max(6.0f * k, 7.0f);
+        fill_ring(x, y, size + k, size * 0.45f - k * 0.5f, {0.04f, 0.08f, 0.2f, 0.85f * alpha});
+        fill_ring(x, y, size, size * 0.45f, {1, 1, 1, alpha});
+        if (g_stylus.pen) fill_ring(x, y, size * 0.45f, 0, {1, 0.83f, 0.3f, alpha});
+        else fill_ring(x, y, std::max(k * 0.8f, 1.0f), 0, {1, 1, 1, alpha});
+    }
+}
 
 // Dear ImGui, started the first time the menu, the pause or a popup needs it.
 void ensure_ui() {
@@ -2148,18 +2316,22 @@ bool open_menu(bool over_pause = false) {
         {L("Achievements"), "trophy", [] { ui::achievements_list(achievements(), g_video.renderer); }});
     opts.active_renderer = g_video.renderer_name;
     opts.mods = mods_settings();
-    // The slots cannot change while the menu is open (saving or loading closes it).
-    std::vector<ui::StateSlot> slots;
-    for (int s = 1; s <= kStateSlots; s++) {
-        ui::StateSlot slot;
-        slot.text = savestate_describe(s);
-        slot.loadable = !slot.text.empty() && std::isdigit(uint8_t(slot.text[0]));
-        if (slot.loadable) {
-            slot.thumbnail = savestate_thumbnail(s);
-            slot.place = savestate_place(s);
+    // Saving or loading closes the menu; deleting a slot reads them again.
+    auto read_slots = [] {
+        std::vector<ui::StateSlot> out;
+        for (int s = 1; s <= kStateSlots; s++) {
+            ui::StateSlot slot;
+            slot.text = savestate_describe(s);
+            slot.loadable = !slot.text.empty() && std::isdigit(uint8_t(slot.text[0]));
+            if (slot.loadable) {
+                slot.thumbnail = savestate_thumbnail(s);
+                slot.place = savestate_place(s);
+            }
+            out.push_back(std::move(slot));
         }
-        slots.push_back(std::move(slot));
-    }
+        return out;
+    };
+    std::vector<ui::StateSlot> slots = read_slots();
     int menu_frames = 0;  // for NTR_MENU_SHOT
     bool savestate_chosen = false;
     bool open = true;
@@ -2168,6 +2340,7 @@ bool open_menu(bool over_pause = false) {
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_EVENT_QUIT) quit("closed the window");
             if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED) gamepad_hotplug(ev);
+            track_focus(ev);
             const bool bindable = ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
                                   ev.type == SDL_EVENT_GAMEPAD_AXIS_MOTION;
             if (ui::capturing() && bindable) {
@@ -2203,6 +2376,11 @@ bool open_menu(bool over_pause = false) {
                 if (act == ui::PauseAction::SaveState) savestate_request_save(slot);
                 else savestate_request_load(slot);
                 open = false;
+                break;
+            case ui::PauseAction::DeleteState:
+                if (!savestate_delete(slot)) toast(L("Could not erase slot ") + std::to_string(slot));
+                session_event("savestate slot %d deleted", slot);
+                slots = read_slots();
                 break;
             case ui::PauseAction::Restart:
                 relaunch();
@@ -2280,6 +2458,7 @@ void run_pause() {
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_EVENT_QUIT) quit("closed the window");
             if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED) gamepad_hotplug(ev);
+            track_focus(ev);
             if (event_is(ev, kBindPause)) {
                 const uint64_t now = SDL_GetTicksNS();
                 if (!frozen && now - began < kDoubleTapNs) {
@@ -2888,6 +3067,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     play_spans();
     bot_exchange();
     drive_virtual_pad();
+    stylus_tick();
     discord_frame(g_clock.frame);
     apply_pokes();
     log_peek();
@@ -2925,6 +3105,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     SDL_SetRenderDrawColor(g_video.renderer, 0, 0, 0, 255);
     SDL_RenderClear(g_video.renderer);
     draw_layout(0, 0, 1);
+    draw_stylus_cursor();
     draw_toast();
     draw_achievement_banner();
     if (g_clock.frame == g_auto.window_bmp_frame) save_window_bmp();

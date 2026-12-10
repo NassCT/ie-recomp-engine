@@ -459,6 +459,28 @@ void savestate_request_load(int slot) {
     post_request(Request::Load);
 }
 
+bool savestate_delete(int slot) {
+    bool ok = true;
+    // The file read is the older name while only that one exists: both go.
+    for (int pass = 0; pass < 4; pass++) {
+        const std::filesystem::path file = slot_file(slot, true);
+        std::error_code ec;
+        if (!std::filesystem::exists(file, ec)) break;
+        for (const char* suffix : {"", ".png", ".txt"}) {
+            const std::filesystem::path path = fs_path(utf8_string(file) + suffix);
+            std::error_code rm;
+            std::filesystem::remove(path, rm);
+            if (rm) {
+                NTR_LOG("[state] cannot delete %s: %s\n", utf8_string(path).c_str(), rm.message().c_str());
+                ok = false;
+            }
+        }
+        if (!ok) break;
+    }
+    if (ok) NTR_LOG("[state] slot %d deleted\n", slot);
+    return ok;
+}
+
 // The file next to slot's state with this suffix, "" when it does not exist.
 std::string slot_sidecar(int slot, const char* suffix) {
     const std::string path = utf8_string(slot_file(slot, true)) + suffix;

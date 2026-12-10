@@ -90,6 +90,10 @@ integer_scale = false
 [audio]
 ; Volume from 0 to 100 (0 = no sound).
 volume = 100
+; No sound at all (the volume stays as it is).
+mute = false
+; No sound while the game's window is in the background (another window has the focus).
+mute_unfocused = false
 ; How each sound channel goes from one sample to the next: off (the DS: each sample is held,
 ; the faithful sound), linear or cubic (smoother, softens the hiss of instruments played above
 ; their recorded pitch; not what the DS does).
@@ -139,8 +143,9 @@ button_icons = auto
 ; in the session log, in logs), fullscreen, save_state and load_state (quick save in the chosen
 ; slot) and state_slot_prev / state_slot_next (pick the slot, 1 to 6), rewind (hold: back in
 ; time), pause (pauses and resumes, without a menu; twice quickly freezes the image without
-; darkening it), swap_screens (the two screens trade places). Screenshots go to the
-; screenshots folder, as PNG.
+; darkening it), swap_screens (the two screens trade places), touch (hold: the stylus touches the
+; bottom screen at the gamepad's cursor) and touch_tap (a short touch there). Screenshots go to
+; the screenshots folder, as PNG.
 [keyboard]
 by_position = true
 A = V
@@ -170,12 +175,18 @@ state_slot_next = F7
 rewind = R
 pause = P
 swap_screens = F4
+touch =
+touch_tap =
 
 ; Gamepad: the same buttons and shortcuts. Buttons by position: south, east, west, north
 ; (DS A = east, as on a Nintendo controller); also back, start, guide, leftshoulder,
 ; rightshoulder, leftstick, rightstick, dpup, dpdown, dpleft, dpright.
 ; Axes: leftx, lefty, rightx, righty with + or - (lefty- = stick up), and lefttrigger,
 ; righttrigger.
+; Stylus: cursor_stick (right, left or off) moves a cursor over the bottom screen; touch (hold)
+; puts the stylus down at the cursor (moving it meanwhile drags), touch_tap taps there.
+; cursor_speed: 1 to 10; cursor_acceleration: slower near the middle of the stick, faster when
+; it stays pushed all the way.
 [gamepad]
 A = east
 B = south
@@ -204,6 +215,11 @@ state_slot_next =
 rewind =
 pause =
 swap_screens =
+touch = leftstick
+touch_tap = rightstick
+cursor_stick = right
+cursor_speed = 4
+cursor_acceleration = true
 
 ; Mod options (Settings -> Mods), one per line: "<mod name> / <option> = <choice>".
 [mod_settings]
@@ -283,6 +299,10 @@ integer_scale = false
 [audio]
 ; Volume de 0 à 100 (0 = sans son).
 volume = 100
+; Couper le son (le volume reste tel qu'il est).
+mute = false
+; Couper le son quand la fenêtre du jeu est en arrière-plan (une autre fenêtre est active).
+mute_unfocused = false
 ; Passage d'un échantillon au suivant sur chaque canal : off (la DS : chaque échantillon est
 ; tenu, le son fidèle), linear ou cubic (plus doux, adoucit le souffle des instruments joués
 ; plus haut que leur enregistrement ; la DS ne le fait pas).
@@ -336,8 +356,9 @@ button_icons = auto
 ; (sauvegarde rapide dans l'emplacement choisi) et state_slot_prev / state_slot_next
 ; (choisissent l'emplacement, de 1 à 6), rewind (maintenir : retour en arrière), pause (met en
 ; pause et reprend, sans menu ; deux fois vite fige l'image sans l'assombrir), swap_screens
-; (les deux écrans échangent leur place). Les captures (screenshot) vont dans le dossier
-; screenshots, en PNG.
+; (les deux écrans échangent leur place), touch (maintenir : le stylet touche l'écran du bas au
+; curseur de la manette) et touch_tap (une touche brève à cet endroit). Les captures
+; (screenshot) vont dans le dossier screenshots, en PNG.
 [keyboard]
 by_position = true
 A = V
@@ -367,12 +388,18 @@ state_slot_next = F7
 rewind = R
 pause = P
 swap_screens = F4
+touch =
+touch_tap =
 
 ; Manette : les mêmes boutons et raccourcis. Boutons par leur position : south, east, west,
 ; north (A de la DS = east, comme sur une manette Nintendo) ; aussi back, start, guide,
 ; leftshoulder, rightshoulder, leftstick, rightstick, dpup, dpdown, dpleft, dpright.
 ; Axes : leftx, lefty, rightx, righty avec + ou - (lefty- = stick vers le haut), et
 ; lefttrigger, righttrigger.
+; Stylet : cursor_stick (right, left ou off) déplace un curseur sur l'écran du bas ; touch
+; (maintenir) pose le stylet au curseur (le déplacer pendant ce temps fait glisser), touch_tap
+; touche brièvement à cet endroit. cursor_speed : 1 à 10 ; cursor_acceleration : plus lent près
+; du centre du stick, plus rapide quand il reste poussé à fond.
 [gamepad]
 A = east
 B = south
@@ -401,6 +428,11 @@ state_slot_next =
 rewind =
 pause =
 swap_screens =
+touch = leftstick
+touch_tap = rightstick
+cursor_stick = right
+cursor_speed = 4
+cursor_acceleration = true
 
 ; Options des mods (Réglages → Mods), une par ligne : "<nom du mod> / <option> = <choix>".
 [mod_settings]

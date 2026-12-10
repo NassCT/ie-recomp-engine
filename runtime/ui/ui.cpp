@@ -829,6 +829,11 @@ void toggle_row(const char* name, const char* desc, const char* section_name, co
 // layout prints on them (older files).
 bool keys_by_position() { return g_session.config && get_bool("keyboard", "by_position"); }
 
+// Switches keyboard.by_position and renames every key of [keyboard] so that each action keeps
+// the same keys: by place, a key is saved under the name of its place on a US keyboard ("W");
+// otherwise under the name the layout in use prints on it ("Z" on AZERTY).
+void set_keys_by_position(bool on);
+
 // A key as SDL names it in the .ini ("Return", "Right Shift"), as the player knows it: a key
 // named by its place shows the name of the key at that place in the layout in use (W is Z on
 // an AZERTY keyboard).
@@ -1100,6 +1105,11 @@ const Action kPortShortcuts[] = {  // ui_lang: en=2
     {"swap_screens", "Swap the screens"},
     {"debug_dump", "Report a problem"},
 };
+// The gamepad stylus (host.cpp): the stylus down at the cursor while held, and a short touch.
+const Action kStylusActions[] = {  // ui_lang: en=2
+    {"touch", "Touch (hold)"},
+    {"touch_tap", "Tap"},
+};
 
 // The binding waiting for an input. The input arrives as an event, between frames.
 struct PendingBinding {
@@ -1152,6 +1162,7 @@ void finish_binding(const std::string& input) {
     };
     take_from(kDsButtons, std::size(kDsButtons));
     take_from(kPortShortcuts, std::size(kPortShortcuts));
+    take_from(kStylusActions, std::size(kStylusActions));
     // The same input only once.
     std::vector<std::string> unique;
     for (const std::string& item : items) {
@@ -1160,6 +1171,34 @@ void finish_binding(const std::string& input) {
         if (!seen) unique.push_back(item);
     }
     store(section_name, g_pending.key.c_str(), join_items(unique));
+}
+
+void set_keys_by_position(bool on) {
+    if (!g_session.config || on == keys_by_position()) return;
+    auto rename = [on](const Action* actions, size_t count) {
+        for (size_t a = 0; a < count; a++) {
+            std::vector<std::string> items = list_items(get("keyboard", actions[a].key));
+            for (std::string& item : items) {
+                if (on) {  // printed name -> place
+                    const SDL_Keycode key = SDL_GetKeyFromName(item.c_str());
+                    SDL_Scancode place = key != SDLK_UNKNOWN ? SDL_GetScancodeFromKey(key, nullptr) : SDL_SCANCODE_UNKNOWN;
+                    if (place == SDL_SCANCODE_UNKNOWN) place = SDL_GetScancodeFromName(item.c_str());
+                    if (place != SDL_SCANCODE_UNKNOWN) item = SDL_GetScancodeName(place);
+                } else {  // place -> printed name
+                    const SDL_Scancode place = SDL_GetScancodeFromName(item.c_str());
+                    const char* printed = place != SDL_SCANCODE_UNKNOWN
+                                              ? SDL_GetKeyName(SDL_GetKeyFromScancode(place, SDL_KMOD_NONE, false))
+                                              : "";
+                    if (printed && *printed) item = printed;
+                }
+            }
+            g_session.config->set("keyboard", actions[a].key, join_items(items));
+        }
+    };
+    rename(kDsButtons, std::size(kDsButtons));
+    rename(kPortShortcuts, std::size(kPortShortcuts));
+    rename(kStylusActions, std::size(kStylusActions));
+    store("keyboard", "by_position", on ? "true" : "false");
 }
 
 // ===========================================================================================
@@ -1291,10 +1330,16 @@ void display_page() {
 
 void sound_page() {
     section(L("SOUND"), true);
-    opt("Volume", L("0 % = no sound"), U(kSliderW), U(20), [] {
+    const bool muted = get_bool("audio", "mute");
+    opt(L("Volume"), muted ? L("The sound is muted") : L("0 % = no sound"), U(kSliderW), U(20), [&] {
+        ImGui::BeginDisabled(muted);
         int volume = g_session.config->get_int("audio", "volume", 0, 100);
         if (slider("##volume", volume, 0, 100, 5, " %")) store("audio", "volume", std::to_string(volume));
-    });
+        ImGui::EndDisabled();
+    }, muted);
+    toggle_row(L("Mute"), L("No sound at all; the volume stays as it is"), "audio", "mute");
+    toggle_row(L("Mute in the background"),
+               L("No sound while another window is active (off by default)"), "audio", "mute_unfocused", muted);
     choice_row(L("Sample smoothing"),
                L("Off: each sample is held, as on the DS. Linear and Cubic soften the hiss of instruments played high (the DS does not)"),
                "audio", "interpolation", {"off", "linear", "cubic"}, {L("Off (DS)"), L("Linear"), L("Cubic")});
@@ -1403,8 +1448,36 @@ void controls_page() {
         }
     });
     if (!g_pending.notice.empty()) note(g_pending.notice.c_str());
+    if (!g_panel.gamepad_view) {
+        opt(L("Keys by their place"),
+            L("On: a key keeps its place whatever the keyboard layout (W A S D are Z Q S D on AZERTY). Off: the letter printed on it"),
+            U(kToggleW), U(kToggleH), [] {
+                bool on = keys_by_position();
+                if (toggle("by_position", on)) set_keys_by_position(on);
+            });
+    }
     section(L("DS BUTTONS"));
     bindings_rows(kDsButtons, std::size(kDsButtons), g_panel.gamepad_view, family);
+    section(L("TOUCH SCREEN"));
+    if (g_panel.gamepad_view) {
+        choice_row(L("Stylus cursor"),
+                   L("The stick that moves a cursor over the bottom screen, for playing without a mouse"),
+                   "gamepad", "cursor_stick", {"right", "left", "off"}, {L("Right stick"), L("Left stick"), L("Off")});
+        const bool off = same(get("gamepad", "cursor_stick"), "off");
+        opt(L("Cursor speed"), L("How fast the cursor crosses the screen"), U(kSliderW), U(20), [&] {
+            ImGui::BeginDisabled(off);
+            int speed = g_session.config->get_int("gamepad", "cursor_speed", 1, 10);
+            if (slider("##cursor_speed", speed, 1, 10, 1, "")) store("gamepad", "cursor_speed", std::to_string(speed));
+            ImGui::EndDisabled();
+        }, off);
+        toggle_row(L("Cursor acceleration"),
+                   L("Slower near the middle of the stick for aiming, faster when it stays pushed all the way"),
+                   "gamepad", "cursor_acceleration", off);
+    }
+    bindings_rows(kStylusActions, std::size(kStylusActions), g_panel.gamepad_view, family);
+    note(g_panel.gamepad_view
+             ? L("Touch: the stylus stays down at the cursor while held; moving the cursor meanwhile draws a line (passes, runs, shots in a match). Tap: a short touch at the cursor.")
+             : L("Touch and Tap act at the controller's cursor; the mouse's left button is the stylus too."));
     section(L("SHORTCUTS"));
     bindings_rows(kPortShortcuts, std::size(kPortShortcuts), g_panel.gamepad_view, family);
     note(L("Click an input to change it, + to add one. Right click, Delete or the controller's X removes the chosen one."));
@@ -1545,7 +1618,12 @@ std::string bound_keys(const char* key) {
     return out;
 }
 
-// A card per slot (its picture, where and when, Save and Load). Saving over a slot asks first.
+// For tests (NTR_UI_PAGE=states-load / states-delete): the confirmation of loading or
+// deleting the first slot with a state is open.
+int g_test_ask = 0;  // 1 load, 2 delete
+
+// A card per slot (its picture, where and when, Save and Load, and a bin to delete it). Saving
+// over a slot, loading one (the game since then is lost) and deleting one ask first.
 void states_page(const std::vector<StateSlot>& slots, PauseAction& action, int& slot) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 origin = ImGui::GetCursorScreenPos();
@@ -1553,8 +1631,18 @@ void states_page(const std::vector<StateSlot>& slots, PauseAction& action, int& 
     const int columns = width < U(520) ? 2 : 3;
     const float gap = U(14), card_w = (width - gap * float(columns - 1)) / float(columns);
     const float thumb_h = std::floor(card_w * 0.5f), card_h = thumb_h + U(52) + U(44);
-    static int asked = 0;  // the slot whose replacement is being confirmed
-    bool ask_now = false;
+    static int asked = 0;  // the slot whose replacement, loading or deletion is being confirmed
+    enum Ask { kNone, kReplace, kLoad, kDelete };
+    Ask ask_now = kNone;
+    if (g_test_ask) {
+        for (size_t i = 0; i < slots.size() && !ask_now; i++) {
+            if (!slots[i].text.empty()) {
+                asked = int(i) + 1;
+                ask_now = g_test_ask == 1 ? kLoad : kDelete;
+            }
+        }
+        g_test_ask = 0;
+    }
     for (size_t i = 0; i < slots.size(); i++) {
         const StateSlot& s = slots[i];
         const int number = int(i) + 1;
@@ -1604,16 +1692,32 @@ void states_page(const std::vector<StateSlot>& slots, PauseAction& action, int& 
                 slot = number;
             } else {
                 asked = number;
-                ask_now = true;
+                ask_now = kReplace;
             }
         }
         ImGui::SetCursorScreenPos(ImVec2(lo.x + U(14) + bw + U(8), by));
         ImGui::BeginDisabled(!s.loadable);
         if (sk(L("Load"), "refresh", Tone::Glass, SkSize::Sm, bw)) {
-            action = PauseAction::LoadState;
-            slot = number;
+            asked = number;
+            ask_now = kLoad;
         }
         ImGui::EndDisabled();
+        // The bin, in the picture's top-right corner, on a slot that holds something.
+        if (!s.text.empty()) {
+            const float side = U(26);
+            const ImVec2 b_lo(hi.x - U(8) - side, lo.y + U(8)), b_hi(hi.x - U(8), lo.y + U(8) + side);
+            ImGui::SetCursorScreenPos(b_lo);
+            if (ImGui::InvisibleButton("##delete", ImVec2(side, side))) {
+                asked = number;
+                ask_now = kDelete;
+            }
+            const bool hovered = ImGui::IsItemHovered() || ImGui::IsItemFocused();
+            dl->AddRectFilled(b_lo, b_hi, hovered ? rgba(200, 50, 60, 0.9f) : rgba(6, 16, 44, 0.85f), U(3));
+            dl->AddRect(b_lo, b_hi, hovered ? rgba(255, 140, 150, 0.8f) : rgba(120, 190, 255, 0.3f), U(3), 0, U(1));
+            icon(dl, "trash", ImVec2((b_lo.x + b_hi.x) / 2, (b_lo.y + b_hi.y) / 2), U(15), IM_COL32_WHITE,
+                 hovered ? rgba(200, 50, 60) : rgba(6, 16, 44));
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", L("Erase this savestate"));
+        }
         ImGui::PopID();
         dl->AddRect(lo, hi, chosen ? rgba(255, 211, 77, 0.6f) : rgba(120, 190, 255, 0.22f), 0, 0, U(1));
     }
@@ -1628,11 +1732,23 @@ void states_page(const std::vector<StateSlot>& slots, PauseAction& action, int& 
     }
     note(remark.c_str());
 
-    if (ask_now) ImGui::OpenPopup("##replace");
-    char question[160];
+    if (ask_now == kReplace) ImGui::OpenPopup("##replace");
+    if (ask_now == kLoad) ImGui::OpenPopup("##load");
+    if (ask_now == kDelete) ImGui::OpenPopup("##delete");
+    char question[200];
     std::snprintf(question, sizeof question, L("Replace the savestate in slot %d?"), asked);
     if (ask_dialog("##replace", L("Replace"), question, L("Replace"), false)) {
         action = PauseAction::SaveState;
+        slot = asked;
+    }
+    std::snprintf(question, sizeof question, L("Load the savestate in slot %d? Where you are now in the game is lost unless you saved it."), asked);
+    if (ask_dialog("##load", L("Load"), question, L("Load"), true)) {
+        action = PauseAction::LoadState;
+        slot = asked;
+    }
+    std::snprintf(question, sizeof question, L("Erase the savestate in slot %d? This cannot be undone. The game's own save is not touched."), asked);
+    if (ask_dialog("##delete", L("Erase"), question, L("Erase"), true)) {
+        action = PauseAction::DeleteState;
         slot = asked;
     }
 }
@@ -1659,7 +1775,7 @@ std::vector<NavEntry> nav_entries(const SettingsOptions& options, size_t& settin
     entries.push_back({Page::Sound, 0, L("Sound"), "speaker"});
     entries.push_back({Page::Controls, 0, L("Controls"), "pad"});
     entries.push_back({Page::General, 0, L("General"), "sliders"});
-    entries.push_back({Page::Mods, 0, "Mods", "mods"});
+    entries.push_back({Page::Mods, 0, L("Mods"), "mods"});
     return entries;
 }
 
@@ -1714,7 +1830,7 @@ PageHead page_head(const SettingsOptions& options) {
                 h.title = mod->name;
                 h.subtitle = mod->version.empty() ? "" : "v" + mod->version;
             } else {
-                h.title = "Mods";
+                h.title = L("Mods");
                 h.subtitle = L("Settings of the mods in use");
             }
             break;
@@ -1807,7 +1923,7 @@ void footer(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float side) {
     }
 }
 
-// For tests, read once: NTR_UI_PAGE=states|achievements|display|sound|controls|controls-gamepad|
+// For tests, read once (NTR_UI_SCROLL scrolls the page, see pause_menu): NTR_UI_PAGE=states|states-load|states-delete|achievements|display|sound|controls|controls-gamepad|
 // general|mods (with NTR_UI_MOD, that mod's options).
 void apply_test_page() {
     static bool applied = false;
@@ -1815,6 +1931,8 @@ void apply_test_page() {
     applied = true;
     const char* env = std::getenv("NTR_UI_PAGE");
     const std::string page = env ? env : "";
+    if (page == "states-load") g_test_ask = 1;
+    if (page == "states-delete") g_test_ask = 2;
     if (page == "achievements") g_panel.page = Page::Caller;
     if (page == "display") g_panel.page = Page::Display;
     if (page == "sound") g_panel.page = Page::Sound;
@@ -2153,6 +2271,8 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
         case Page::Mods: mods_page(); break;
     }
     ImGui::Dummy(ImVec2(1, U(16)));
+    // For tests: NTR_UI_SCROLL=<percent> keeps the page scrolled that far down.
+    if (const char* scroll = std::getenv("NTR_UI_SCROLL")) ImGui::SetScrollY(ImGui::GetScrollMaxY() * float(std::atoi(scroll)) / 100);
     ImGui::EndChild();
 
     footer(dl, ImVec2(origin.x, origin.y + size.y - foot_h), ImVec2(origin.x + size.x, origin.y + size.y),

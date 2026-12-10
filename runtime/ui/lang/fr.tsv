@@ -285,3 +285,30 @@ D-pad 	Croix directionnelle
 Button icons	Icônes des boutons
 The same choice as in the launcher's Settings	Le même choix que dans les Paramètres du launcher
 Auto	Auto
+Volume	Volume
+The sound is muted	Le son est coupé
+Mute	Couper le son
+No sound at all; the volume stays as it is	Plus aucun son ; le volume reste tel qu’il est
+Mute in the background	Couper le son quand la fenêtre n’est pas active
+No sound while another window is active (off by default)	Pas de son pendant qu’une autre fenêtre est active (désactivé par défaut)
+Keys by their place	Touches par leur place
+On: a key keeps its place whatever the keyboard layout (W A S D are Z Q S D on AZERTY). Off: the letter printed on it	Activé : une touche garde sa place quelle que soit la disposition du clavier (W A S D d’un QWERTY sont Z Q S D en AZERTY). Désactivé : la lettre imprimée dessus
+TOUCH SCREEN	ÉCRAN TACTILE
+Stylus cursor	Curseur du stylet
+The stick that moves a cursor over the bottom screen, for playing without a mouse	Le stick qui déplace un curseur sur l’écran du bas, pour jouer sans souris
+Right stick	Stick droit
+Left stick	Stick gauche
+Cursor speed	Vitesse du curseur
+How fast the cursor crosses the screen	La vitesse à laquelle le curseur traverse l’écran
+Cursor acceleration	Accélération du curseur
+Slower near the middle of the stick for aiming, faster when it stays pushed all the way	Plus lent près du centre du stick pour viser, plus rapide quand il reste poussé à fond
+Touch: the stylus stays down at the cursor while held; moving the cursor meanwhile draws a line (passes, runs, shots in a match). Tap: a short touch at the cursor.	Toucher : le stylet reste posé au curseur tant que le bouton est maintenu ; déplacer le curseur pendant ce temps trace un trait (passes, courses, tirs en match). Taper : une touche brève au curseur.
+Touch and Tap act at the controller's cursor; the mouse's left button is the stylus too.	Toucher et Taper agissent au curseur de la manette ; le bouton gauche de la souris est aussi le stylet.
+Mods	Mods
+Touch (hold)	Toucher (maintenir)
+Tap	Taper
+Could not erase slot 	Impossible d’effacer l’emplacement 
+Erase this savestate	Effacer ce savestate
+Load the savestate in slot %d? Where you are now in the game is lost unless you saved it.	Charger le savestate de l’emplacement %d ? Là où vous en êtes dans le jeu sera perdu si vous ne l’avez pas sauvegardé.
+Erase the savestate in slot %d? This cannot be undone. The game's own save is not touched.	Effacer le savestate de l’emplacement %d ? C’est définitif. La sauvegarde du jeu elle-même n’est pas touchée.
+Erase	Effacer

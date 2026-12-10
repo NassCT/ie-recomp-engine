@@ -75,9 +75,9 @@ struct StateSlot {
     std::string place;      // where it was saved, "" when unknown
 };
 
-enum class PauseAction { None, Resume, Restart, Quit, SaveState, LoadState };
+enum class PauseAction { None, Resume, Restart, Quit, SaveState, LoadState, DeleteState };
 // One frame of the in-game pause menu, settings included, filling the window over the
-// dimmed game. For SaveState and LoadState, `slot` receives the chosen slot (1 is the first).
+// dimmed game. For SaveState, LoadState and DeleteState, `slot` receives the chosen slot (1 is the first).
 PauseAction pause_menu(Config& config, const std::string& path, const SettingsOptions& options,
                        const std::vector<StateSlot>& slots, int& slot);
 

@@ -10,10 +10,15 @@ Traduction de en.md : mêmes versions, mêmes entrées.
 - **3D en écran large (expérimental)** : en disposition Large et Ultra-large, la 3D peut remplir la largeur en plus au lieu d'afficher des bandes.
 - **Lissage des échantillons** : une nouvelle option du Son qui adoucit les instruments du jeu ; coupée par défaut pour garder le son de la DS.
 - **Mods de musique** : un mod peut remplacer un morceau joué par le jeu (cartes, matchs, menus) par son propre fichier son.
+- **Écran tactile à la manette** : le stick droit déplace un curseur sur l'écran du bas, un clic du stick gauche maintient le stylet posé (pour tracer passes et courses en match) et un clic du stick droit touche ; les matchs se jouent maintenant avec une manette seule (Steam Deck, Big Picture). Vitesse et accélération dans Commandes.
+- **Couper le son** : la page Son coupe le son du jeu, ou seulement quand sa fenêtre n'est pas active (désactivé par défaut).
+- **Effacer une sauvegarde rapide** : la corbeille sur la carte d'une sauvegarde rapide l'efface, après confirmation.
 
 ### Changé
 - **Menu pause refait** : même style que le launcher, texte plus grand, et les réglages sans effet sont grisés.
 - **Chaque réglage à un seul endroit** : l'affichage, le son, l'avance rapide, le retour en arrière et les notifications des succès se règlent dans le menu pause ; la langue se choisit dans le launcher.
+- **Charger une sauvegarde rapide demande confirmation** : comme pour enregistrer par-dessus, puisque là où vous en êtes dans le jeu est perdu.
+- **Touches par leur place** : Commandes a un interrupteur pour lier les touches à la lettre imprimée dessus plutôt qu'à leur place sur le clavier.
 
 ### Corrigé
 - **Son** : plus de craquements, et le son ne se décale plus de l'image avec le temps ; le volume et la hauteur sont maintenant ceux de la DS.

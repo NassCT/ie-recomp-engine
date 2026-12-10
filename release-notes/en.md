@@ -13,10 +13,15 @@ entries in each language file (fr.md…). tools/release_notes.py puts them in th
 - **Widescreen 3D (experimental)**: in the Wide and Ultrawide layouts, the 3D can fill the extra width instead of showing bars.
 - **Sample smoothing**: a new Sound option that smooths the game's instruments; off by default to keep the DS sound.
 - **Music mods**: a mod can replace a track played by the game (maps, matches, menus) with its own sound file.
+- **Touch screen with a controller**: the right stick moves a cursor over the bottom screen, a left stick click holds the stylus down (to draw passes and runs in a match) and a right stick click taps; matches can now be played with a controller alone (Steam Deck, Big Picture). Speed and acceleration are in Controls.
+- **Mute**: Sound can now mute the game, or mute it only while its window is in the background (off by default).
+- **Erase a savestate**: the bin on a savestate's card erases it, after a confirmation.
 
 ### Changed
 - **Redesigned pause menu**: same look as the launcher, larger text, and settings that have no effect are greyed out.
 - **Each setting in one place**: display, sound, fast forward, rewind and achievement notifications are set in the pause menu; the language is chosen in the launcher.
+- **Loading a savestate asks first**: Load now asks for a confirmation, as saving over a slot does, since where you are in the game is lost.
+- **Keys by their place**: Controls has a switch to bind keys by the letter printed on them instead of their place on the keyboard.
 
 ### Fixed
 - **Sound**: no more crackling, and the sound no longer drifts away from the picture over time; volume and pitch now match the DS.
