@@ -26,6 +26,7 @@ madrelingua; le correzioni sono benvenute.
 
 ### Correzioni
 - **Scorrimento fluido**: l'immagine non scatta e non si strappa più mentre scorre, soprattutto a schermo intero. La nuova opzione Sincronia verticale in Schermo (Auto di base) mostra ogni fotogramma al ritmo degli schermi a 60 Hz; il gioco va allora più veloce dello 0,3 %, cosa che non si sente né si vede.
+- **Brevi interruzioni del suono**: meno interruzioni rare e brevissime, come cuffie staccate per un istante: salvare nel gioco non blocca più un fotogramma, il suono ha un po' più di margine, e quando deve fermarsi (un fotogramma molto in ritardo, la pausa, il caricamento di un salvataggio rapido) sfuma invece di interrompersi.
 - **Interruzioni del suono**: caricare un salvataggio rapido o tornare indietro non aggiunge più ritardo al suono, e il registro annota ogni momento in cui il suono si interrompe, per scovare i crepitii rimasti (li causa una risoluzione 3D troppo alta per il processore).
 - **Schermo tattile in panoramico**: in 16:9 e 21:9 il mouse e il cursore dello stilo col controller toccano ora lo schermo inferiore su tutta la larghezza, non solo al centro. Il gioco però si ferma al bordo del suo schermo originale: un tocco sui lati agisce su quel bordo, e la borsa si trascina fino a esso ma non oltre.
 - **Audio**: niente più crepitii, e l'audio non si allontana più dall'immagine col tempo; volume e intonazione ora sono quelli del DS.

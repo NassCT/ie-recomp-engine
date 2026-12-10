@@ -1,13 +1,21 @@
 // High-level ARM7 card service on PXI tag 11: the cartridge's backup memory (the game's
 // save), kept in a 64 KiB buffer mirrored to a file.
 //
+// The game saves in many small writes (IE2: about 130 page programs in one frame); the file
+// is written once per frame that had writes (card_frame), on a thread of its own: writing
+// and renaming the whole file for each page took 100 ms of one frame here, more on Windows,
+// and the sound ran out meanwhile. card_flush waits for the file at exit.
+//
 // NitroSDK protocol: request 0 announces that the next word is the address of the shared
 // CARDiCommandArg block (0x60 bytes). Every other word is a request id. Its arguments
 // sit in the block (+0x0C source, +0x10 destination, +0x14 length); the result goes to
 // +0x00 and the request is acknowledged on tag 11 with the error bit set.
+#include <condition_variable>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 #include <ntr/runtime.h>
@@ -54,33 +62,100 @@ fs::path g_backup_file;
 uint8_t& backup_at(uint32_t offset) { return g_backup[offset % kBackupSize]; }
 
 // Copies the backup to a fresh .bak before the first write of the session.
-void keep_previous_save() {
+void keep_previous_save(const fs::path& file) {
     static bool done = false;
     if (done) return;
     done = true;
     std::error_code ec;
-    if (!fs::exists(g_backup_file, ec)) return;
-    fs::path copy = g_backup_file;
+    if (!fs::exists(file, ec)) return;
+    fs::path copy = file;
     copy += ".bak";
-    fs::copy_file(g_backup_file, copy, fs::copy_options::overwrite_existing, ec);
+    fs::copy_file(file, copy, fs::copy_options::overwrite_existing, ec);
     if (ec) NTR_LOG("[card] could not keep %s: %s\n", utf8_string(copy).c_str(), ec.message().c_str());
 }
 
 // Writes the whole backup (raw, as on the chip) to its file. The data goes to a
 // temporary file first and is renamed over the old one, so a crash leaves either save
 // intact.
-void write_backup_file() {
-    if (g_backup_file.empty()) return;
+void write_backup_file(const fs::path& file, const std::vector<uint8_t>& data) {
+    std::error_code ec;
     // A bare name such as NTR_SAVE=test.sav has no parent to create.
-    if (g_backup_file.has_parent_path()) fs::create_directories(g_backup_file.parent_path());
-    keep_previous_save();
-    fs::path tmp = g_backup_file;
+    if (file.has_parent_path()) fs::create_directories(file.parent_path(), ec);
+    keep_previous_save(file);
+    fs::path tmp = file;
     tmp += ".tmp";
+    bool ok;
     {
         std::ofstream out(tmp, std::ios::binary);
-        out.write(reinterpret_cast<const char*>(g_backup.data()), g_backup.size());
+        out.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+        ok = bool(out.flush());
     }
-    fs::rename(tmp, g_backup_file);
+    if (ok) fs::rename(tmp, file, ec);
+    if (!ok || ec) {
+        NTR_LOG("[card] could not write %s: %s\n", utf8_string(file).c_str(),
+                ok ? ec.message().c_str() : "write failed");
+    }
+}
+
+// The thread that writes the save file: the newest backup waits in `pending` (an older one
+// not written yet is replaced). Never freed: the detached thread may outlive static destructors.
+struct SaveWriter {
+    std::mutex lock;
+    std::condition_variable changed;
+    std::vector<uint8_t> pending;
+    fs::path file;
+    bool has_pending = false;
+    bool writing = false;
+    bool started = false;
+
+    void run() {
+        std::unique_lock guard(lock);
+        for (;;) {
+            changed.wait(guard, [this] { return has_pending; });
+            std::vector<uint8_t> data;
+            data.swap(pending);
+            const fs::path to = file;
+            has_pending = false;
+            writing = true;
+            guard.unlock();
+            write_backup_file(to, data);
+            guard.lock();
+            writing = false;
+            changed.notify_all();
+        }
+    }
+
+    void submit(const fs::path& to, const std::vector<uint8_t>& data) {
+        std::lock_guard guard(lock);
+        pending = data;
+        file = to;
+        has_pending = true;
+        if (!started) {
+            started = true;
+            std::thread([this] { run(); }).detach();
+        }
+        changed.notify_all();
+    }
+
+    void wait() {
+        std::unique_lock guard(lock);
+        changed.wait(guard, [this] { return !has_pending && !writing; });
+    }
+};
+
+SaveWriter& save_writer() {
+    static SaveWriter* writer = new SaveWriter;
+    return *writer;
+}
+
+bool g_backup_dirty = false;  // written by the game since the last card_frame
+
+// A write of the backup: the file follows at the end of the frame.
+void write_backup_file() {
+    if (g_backup_file.empty()) return;
+    static const bool at_exit = std::atexit(card_flush) == 0;  // any exit waits for the file
+    (void)at_exit;
+    g_backup_dirty = true;
 }
 
 uint32_t run_request(uint32_t req) {
@@ -206,5 +281,16 @@ void arm7_card_init(const std::string& save_path) {
 }
 
 const std::vector<uint8_t>& card_save_data() { return g_backup; }
+
+void card_frame() {
+    if (!g_backup_dirty) return;
+    g_backup_dirty = false;
+    save_writer().submit(g_backup_file, g_backup);
+}
+
+void card_flush() {
+    card_frame();
+    save_writer().wait();
+}
 
 }  // namespace ntr

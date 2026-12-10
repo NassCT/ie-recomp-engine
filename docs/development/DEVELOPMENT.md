@@ -471,8 +471,13 @@ Environment variables:
 - **Window and pace:** `NTR_SCALE` (initial scale; default from `ie2firestorm.ini`, 2); `NTR_FAST` (no 60 Hz limit,
   no vsync); `NTR_HEADLESS` (no window and no limit); `NTR_DISPLAY_HZ` (the display's refresh rate for `[video] vsync`,
   for SDL's offscreen video driver, which reports none); `NTR_PACING_LOG` (a `[pacing]` line every second: frames
-  shown and caught up, the smallest audio queue and its target). Without it the log still has a `[perf]` line for
-  each second with late frames and an `[audio]` line for each second where the sound ran out.
+  shown and caught up, the smallest audio queue and its target, the underruns of that second and since the start with
+  the sound missing in them, the gaps refilled on purpose (pause, savestate, rewind), the frames dropped and the audio
+  device events). Without it the log still has a `[perf]` line for each second with late frames, an `[audio]` line
+  for each second where the sound ran out, the audio device (`[host] audio:` driver, device, rate, block size), each
+  audio device plugged in, out or changed (`[audio] device ...`: on Windows a cut there comes from the system, not
+  the game) and, at exit, the session's underruns. `NTR_STALL=first-last/every:ms` makes one frame in `every` of the
+  range `ms` longer (a hiccup, to test the audio queue: `NTR_STALL=600-3600/300:60`).
 - **Graphics API:** `NTR_GPU_API=auto|d3d11|opengl|vulkan|d3d12` takes priority over `api` in `ie2firestorm.ini`. The log
   says the API in use (`[host] renderer: ...`) and, if the chosen one does not open, why.
 - **3D resolution:** `NTR_3D_SCALE=1..10` (default: `resolution_3d` from `ie2firestorm.ini` with a window, 2; 1 without a

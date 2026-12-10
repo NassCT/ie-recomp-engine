@@ -23,8 +23,12 @@ void expect(bool ok, const char* what) {
     }
 }
 
+constexpr int kTarget = int(kRate / 15);  // the queue host.cpp starts with: 67 ms
+
 struct Result {
     int drops = 0, pads = 0;
+    int underruns = 0;        // the pacer's count of real hiccups
+    int final_target = 0;
     double starved = 0;       // samples the device wanted and did not get, after the first second
     double queue_min = 1e9, queue_max = 0, queue_avg = 0;  // over the last `measure` seconds
     double max_adjust = 0;    // largest |ratio - 1|
@@ -35,15 +39,19 @@ struct Result {
 // `block` samples. `late(frame)` gives how late each frame is (seconds); `ff(frame)` is true
 // while fast forward is held (frames then come ff_speed times faster). `speed`: the frames
 // come that much faster than a DS's (the game locked to a 60 Hz display: 1.0029).
+// `min_target`: what host.cpp's fit_audio_device asks for this device (0: nothing more).
 template <class Late, class Ff>
-Result simulate(double seconds, double drift, int block, Late late, Ff ff, double measure = 10, double speed = 1) {
-    AudioPacer pacer(int(kRate * 0.05), 1.0);
+Result simulate(double seconds, double drift, int block, Late late, Ff ff, double measure = 10, double speed = 1,
+                int min_target = 0) {
+    AudioPacer pacer(kTarget, 1.0);
     pacer.set_speed(speed);
+    if (min_target) pacer.set_min_target(min_target);
+    pacer.restart();  // the device starts before the first frame: no hiccup (start_audio)
     Result r;
     double queue = 0, device_time = 0, ratio = 1, t = 0, sum = 0;
     int measured = 0;
     double carry = 0;
-    bool starved = false;
+    double missing = 0;
 
     for (int frame = 0; t < seconds; frame++) {
         const bool fast = ff(frame);
@@ -55,7 +63,7 @@ Result simulate(double seconds, double drift, int block, Late late, Ff ff, doubl
             device_time += block_time;
             const double want = block * ratio;
             if (queue < want - 64) {
-                starved = true;
+                missing += want - queue;
                 if (device_time > 1) r.starved += want - queue;
                 if (device_time > seconds - measure) r.late_starves++;
             }
@@ -64,8 +72,8 @@ Result simulate(double seconds, double drift, int block, Late late, Ff ff, doubl
         carry += kRate * kFrame;
         const int count = int(carry);
         carry -= count;
-        const AudioPacer::Decision d = pacer.next(int(queue), count, fast, starved);
-        starved = false;
+        const AudioPacer::Decision d = pacer.next(int(queue), count, fast, int(missing));
+        missing = 0;
         ratio = d.ratio;
         r.max_adjust = std::max(r.max_adjust, std::fabs(d.ratio / speed - 1));
         if (!d.push) {
@@ -82,6 +90,8 @@ Result simulate(double seconds, double drift, int block, Late late, Ff ff, doubl
         }
     }
     r.queue_avg = measured ? sum / measured : 0;
+    r.underruns = int(pacer.stats().underruns);
+    r.final_target = pacer.target();
     return r;
 }
 
@@ -96,7 +106,7 @@ double jitter(int frame) {
 }
 
 void test_drift() {
-    const int target = int(kRate * 0.05);
+    const int target = kTarget;
     for (double drift : {-0.003, -0.001, 0.0, 0.001, 0.003}) {
         for (int block : {256, 512, 1024}) {
             Result r = simulate(600, drift, block, jitter, never);
@@ -116,7 +126,7 @@ void test_drift() {
 // Fast forward for 10 s (frames 4 times faster): the queue stays bounded, and after it the
 // queue is back at the target.
 void test_fast_forward() {
-    const int target = int(kRate * 0.05);
+    const int target = kTarget;
     auto ff = [](int frame) { return frame >= 600 && frame < 3000; };
     Result during = simulate(600 * kFrame + 2400 * kFrame / 4 - 0.1, 0.0, 1024, on_time, ff, 9);
     expect(during.queue_max < target + 1200, "fast forward: the queue stays at the target");
@@ -145,7 +155,7 @@ void test_catch_up() {
 // A busy machine: one frame in 20 comes 40 ms late. The device runs out at first, then the
 // target has grown enough and it no longer does, with the latency still bounded.
 void test_busy_machine() {
-    const int target = int(kRate * 0.05);
+    const int target = kTarget;
     auto late = [](int frame) {
         unsigned x = unsigned(frame) * 2246822519u;
         x ^= x >> 15;
@@ -162,7 +172,7 @@ void test_busy_machine() {
 // with set_speed the device follows, so the queue keeps its target and the correction keeps
 // its whole range for the device's own drift.
 void test_locked_speed() {
-    const int target = int(kRate * 0.05);
+    const int target = kTarget;
     const double speed = 60.0 / (33513982.0 / (263.0 * 2130));
     for (double drift : {-0.003, 0.0, 0.003}) {
         Result r = simulate(600, drift, 512, jitter, never, 10, speed);
@@ -179,19 +189,85 @@ void test_locked_speed() {
 // A gap made on purpose (a savestate loaded, a rewind let go: restart()) refills the queue
 // like a starved device, but only a real hiccup raises the target.
 void test_restart() {
-    const int target = int(kRate * 0.05);
+    const int target = kTarget;
     AudioPacer pacer(target, 1.0);
-    for (int i = 0; i < 100; i++) pacer.next(target, 547, false, false);
+    for (int i = 0; i < 100; i++) pacer.next(target, 547, false, 0);
     pacer.restart();
-    AudioPacer::Decision d = pacer.next(0, 547, false, true);
+    AudioPacer::Decision d = pacer.next(0, 547, false, 1000);
     expect(d.push && d.fade_in && d.silence == target - 547, "restart: refilled with silence up to the target, faded in");
     expect(pacer.target() == target, "restart: the target does not grow");
-    d = pacer.next(0, 547, false, true);
-    expect(pacer.target() == target + 547, "a real hiccup after it still raises the target");
+    expect(pacer.stats().underruns == 0 && pacer.stats().refills == 1, "restart: counted as a refill, not an underrun");
+    d = pacer.next(0, 547, false, 300);
+    expect(pacer.target() == target + 2 * 547,
+           "a real hiccup after it still raises the target (by two frames at least)");
+    expect(pacer.stats().underruns == 1, "the hiccup is counted");
+    d = pacer.next(0, 547, false, 2000);
+    expect(pacer.target() == target + 2 * 547 + 2000 + 547, "a longer one raises it by what was missing and a frame");
     pacer.restart();
-    d = pacer.next(0, 547, true, false);
-    d = pacer.next(target, 547, false, false);
+    d = pacer.next(0, 547, true, 0);
+    d = pacer.next(target, 547, false, 0);
     expect(d.silence == 0, "fast forward refills by itself: no silence after it");
+}
+
+// A rare hiccup on a machine that is otherwise fine: one frame 40 or 60 ms late every 20 s (a
+// save written, a busy disk, a present that waited three refreshes). 40 ms no longer runs the
+// device dry (the old 50 ms queue did once); 60 ms does at most twice, as the target then
+// grows by what was missing and a frame (a frame at a time: 3 cuts in these 10 minutes).
+void test_rare_hiccup() {
+    auto late40 = [](int frame) { return frame > 600 && frame % 1200 == 0 ? 0.04 : jitter(frame); };
+    auto late60 = [](int frame) { return frame > 600 && frame % 1200 == 0 ? 0.06 : jitter(frame); };
+    Result r40 = simulate(600, 0.001, 480, late40, never, 590);
+    Result r60 = simulate(600, 0.001, 480, late60, never, 590);
+    char what[160];
+    std::snprintf(what, sizeof what, "40 ms hiccups: the device never runs out (%d underruns)", r40.underruns);
+    expect(r40.underruns == 0, what);
+    std::snprintf(what, sizeof what, "60 ms hiccups: the device runs out twice at most (%d underruns)", r60.underruns);
+    expect(r60.underruns <= 2, what);
+    Result tail = simulate(600, 0.001, 480, late60, never, 480);
+    expect(tail.late_starves == 0, "60 ms hiccups: none in the last 8 minutes");
+    expect(r60.final_target <= kTarget * 3, "60 ms hiccups: latency bounded (200 ms)");
+}
+
+// A device that takes its sound in large blocks (40 ms, as some Bluetooth headsets on Windows):
+// host.cpp asks for two blocks and a frame. Over 40 minutes the device never runs out, and the
+// target never comes down to where it would (the decay every 5 minutes stops at the margin
+// that is used).
+void test_large_blocks() {
+    const int block = int(kRate * 0.04);
+    Result fitted = simulate(2400, 0.002, block, jitter, never, 2390, 1, 2 * block + 547);
+    char what[160];
+    std::snprintf(what, sizeof what, "40 ms blocks, fitted target: never runs out (%d underruns)", fitted.underruns);
+    expect(fitted.underruns == 0 && fitted.starved == 0, what);
+    // Without the fit, the device runs out at first; the target grows and stays there: no cut
+    // comes back every 5 minutes when it would come down.
+    Result unfitted = simulate(2400, 0.002, block, jitter, never, 2000);
+    std::snprintf(what, sizeof what, "40 ms blocks, no fit: few underruns at first (%d), none in the last 33 min (%d)",
+                  unfitted.underruns, unfitted.late_starves);
+    expect(unfitted.underruns <= 3 && unfitted.late_starves == 0, what);
+}
+
+// Where the device runs out, the sound goes on from the last samples and fades to 0 (no step).
+void test_tail() {
+    ntr::AudioHistory h;
+    std::vector<int16_t> frame(547 * 2);
+    for (int i = 0; i < 547; i++) {
+        frame[i * 2] = int16_t(10000 * std::sin(i * 0.05));
+        frame[i * 2 + 1] = int16_t(-frame[i * 2]);
+    }
+    h.push(frame.data(), 547);
+    int16_t last[128 * 2], tail[128 * 2];
+    h.copy(128, 128, last);
+    expect(last[127 * 2] == frame[546 * 2] && last[0] == frame[419 * 2], "history: the newest samples, oldest first");
+    ntr::audio_tail(last, 128, tail, 128);
+    expect(tail[0] == last[127 * 2] && tail[1] == last[127 * 2 + 1], "tail: starts where the sound stopped");
+    expect(std::abs(tail[127 * 2]) <= 100 && std::abs(tail[126 * 2] - tail[127 * 2]) < 400,
+           "tail: fades to 0 smoothly");
+    int16_t old[4 * 2];
+    h.copy(600, 4, old);
+    expect(old[0] == 0 && old[2 * 3] == 0, "history: samples never pushed read as silence");
+    for (int i = 0; i < 40; i++) h.push(frame.data(), 547);  // more than the ring holds
+    h.copy(547, 1, old);
+    expect(old[0] == frame[0], "history: wraps around");
 }
 
 void test_fade() {
@@ -211,6 +287,9 @@ int main() {
     test_busy_machine();
     test_locked_speed();
     test_restart();
+    test_rare_hiccup();
+    test_large_blocks();
+    test_tail();
     test_fade();
     if (g_failures == 0) std::printf("ok\n");
     return g_failures == 0 ? 0 : 1;

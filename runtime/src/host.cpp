@@ -84,6 +84,8 @@
 //   NTR_GPU_API           overrides video.api
 //   NTR_DISPLAY_HZ        the display's refresh rate, for video.vsync (SDL's offscreen driver has none)
 //   NTR_PACING_LOG        logs the frame pacing and the audio queue every second
+//   NTR_STALL             "first-last/every:ms": a frame of the range in `every` takes `ms`
+//                         longer (a hiccup, to test the audio queue)
 //   NTR_DATA_DIR / NTR_SHOTS_DIR   data and screenshot folders (set by the launcher)
 #define SDL_MAIN_HANDLED  // we own main(); SDL_SetMainReady() is called in host_init
 #include <SDL3/SDL.h>
@@ -399,6 +401,7 @@ struct Automation {
     std::string bmp_pattern = NTR_FILE_STEM "-%d.bmp";
     uint64_t dump_bmp_frame = 0;  // F8: the BMP of the next frame
     uint64_t exit_frame = 0;
+    uint64_t stall_from = 0, stall_to = 0, stall_every = 1, stall_ms = 0;  // NTR_STALL
     uint64_t window_bmp_frame = 0;
     std::string window_bmp_path;
     uint64_t menu_shot_frame = 0;
@@ -430,13 +433,20 @@ struct LastFrame {
 
 struct Sound {
     SDL_AudioStream* stream = nullptr;
-    // About 50 ms of queue (3 frames); the device is opened at kSoundRate, a whole number of Hz.
-    AudioPacer pacer{int(kSoundHz * 0.05), kSoundHz / kSoundRate};
-    std::atomic<bool> starved{false};  // set by the audio thread when the stream ran short
+    // About 67 ms of queue (4 frames); the device is opened at kSoundRate, a whole number of Hz.
+    AudioPacer pacer{int(kSoundHz / 15), kSoundHz / kSoundRate};
+    // Stereo samples the device asked for and the stream did not have, since the last frame
+    // (added up by the audio thread in the stream's get callback).
+    std::atomic<int> missing{0};
+    // What was pushed last (under the stream's lock), for the fade where the sound stops.
+    AudioHistory history;
+    bool tail_played = false;  // since the last push: the sound already ends in a fade
     // Over the last second, for the log: times the device ran short, smallest queue (samples).
     uint32_t starves = 0;
     int queue_min = 1 << 30;
     bool gap = false;  // emptied on purpose (restart_audio_queue) until the next frame's sound
+    uint32_t device_events = 0;  // audio devices added, removed or changed since the start
+    std::set<SDL_AudioDeviceID> known;  // playback devices there when the game opened its own
     FILE* wav = nullptr;
     uint32_t wav_frames = 0;
 };
@@ -904,8 +914,15 @@ void quit(const char* reason) {
         wav_header(g_sound.wav, g_sound.wav_frames);
         std::fclose(g_sound.wav);
     }
+    if (g_sound.stream) {
+        const AudioPacer::Stats& a = g_sound.pacer.stats();
+        NTR_LOG("[audio] %u underruns (%.0f ms missing), %u frames dropped, %u device events; queue target %.0f ms\n",
+                a.underruns, a.missing * 1e3 / kSoundHz, a.dropped, g_sound.device_events,
+                g_sound.pacer.target() * 1e3 / kSoundHz);
+    }
     replay_finish(g_clock.frame);
     achievements_flush();
+    card_flush();
     NTR_LOG("[host] exit at frame %llu\n", (unsigned long long)g_clock.frame);
     session_end(reason);
     if (!g_app.headless) SDL_Quit();
@@ -937,6 +954,77 @@ void apply_interpolation() {
                                                        : kInterpolationOff);
 }
 
+void restart_audio_queue();  // below
+
+// The device ran out of sound (a late frame, the pause, a rewind): instead of a hard cut, the
+// sound goes on from the last samples for 4 ms, mirrored, fading to 0. Once per stop; called
+// with the stream's lock held.
+void play_audio_tail(SDL_AudioStream* stream) {
+    if (g_sound.tail_played) return;
+    g_sound.tail_played = true;
+    constexpr int kTail = 128, kLast = 128;
+    int16_t last[kLast * 2], tail[kTail * 2];
+    g_sound.history.copy(kLast, kLast, last);
+    audio_tail(last, kLast, tail, kTail);
+    SDL_PutAudioStreamData(stream, tail, int(sizeof tail));
+}
+
+// The sound queued and not played yet goes, ending in a 5 ms fade instead of a cut (a savestate
+// loaded, the pause). The queue's samples are the newest of the history: the fade takes the
+// next ones the device would have played. Sound that already ends in a fade is left to end.
+void fade_out_audio_queue() {
+    if (!g_sound.stream) return;
+    SDL_LockAudioStream(g_sound.stream);
+    if (!g_sound.tail_played) {
+        const int queued = std::min(SDL_GetAudioStreamQueued(g_sound.stream) / 4, AudioHistory::kSize);
+        SDL_ClearAudioStream(g_sound.stream);
+        const int len = std::min(queued, 164);
+        if (len > 0) {
+            std::vector<int16_t> fade(size_t(len) * 2);
+            g_sound.history.copy(queued, len, fade.data());
+            audio_fade(fade.data(), len, false, true, len);
+            SDL_PutAudioStreamData(g_sound.stream, fade.data(), len * 4);
+        }
+        g_sound.tail_played = true;
+    }
+    SDL_UnlockAudioStream(g_sound.stream);
+}
+
+// The device's own format and block size, for the log and the smallest queue: the device
+// takes a whole block at a time, so the queue must hold two of them and a frame.
+void fit_audio_device() {
+    SDL_AudioSpec spec{};
+    int frames = 0;
+    const SDL_AudioDeviceID dev = SDL_GetAudioStreamDevice(g_sound.stream);
+    if (!dev || !SDL_GetAudioDeviceFormat(dev, &spec, &frames) || spec.freq <= 0) return;
+    const char* name = SDL_GetAudioDeviceName(dev);
+    NTR_LOG("[host] audio: %s, %s, %d Hz, %d channels, blocks of %d samples (%.1f ms)\n", SDL_GetCurrentAudioDriver(),
+            name ? name : "?", spec.freq, spec.channels, frames, frames * 1e3 / spec.freq);
+    const double block = frames * kSoundHz / spec.freq;
+    g_sound.pacer.set_min_target(int(2 * block + kSoundHz / kDsFrameHz));
+}
+
+// SDL's audio device events: a device plugged in or out, or the default one changing format
+// (on Windows, another default device: SDL moves the sound to it by itself, with a gap the
+// game cannot avoid). Logged, so a cut in a player's log can be told from one of ours.
+void track_audio_device(const SDL_Event& ev) {
+    if (ev.type != SDL_EVENT_AUDIO_DEVICE_ADDED && ev.type != SDL_EVENT_AUDIO_DEVICE_REMOVED &&
+        ev.type != SDL_EVENT_AUDIO_DEVICE_FORMAT_CHANGED)
+        return;
+    if (ev.adevice.recording) return;
+    const bool ours = g_sound.stream && ev.adevice.which == SDL_GetAudioStreamDevice(g_sound.stream);
+    // The devices there at the start are announced as added too: those are no change.
+    if (ev.type == SDL_EVENT_AUDIO_DEVICE_ADDED && !g_sound.known.insert(ev.adevice.which).second) return;
+    g_sound.device_events++;
+    const char* name = SDL_GetAudioDeviceName(ev.adevice.which);
+    NTR_LOG("[audio] device %s: %s%s at frame %llu\n",
+            ev.type == SDL_EVENT_AUDIO_DEVICE_ADDED     ? "added"
+            : ev.type == SDL_EVENT_AUDIO_DEVICE_REMOVED ? "removed"
+                                                        : "format changed",
+            name ? name : "?", ours ? " (the game's)" : "", (unsigned long long)g_clock.frame);
+    if (ours && ev.type == SDL_EVENT_AUDIO_DEVICE_FORMAT_CHANGED) fit_audio_device();
+}
+
 void start_audio() {
     if (std::getenv("NTR_MUTE")) return;
     if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {
@@ -949,30 +1037,38 @@ void start_audio() {
     }
     SDL_SetAudioStreamGain(g_sound.stream, volume_gain());
     // The device asked for more than the stream had (SDL may ask a few bytes ahead: not that).
+    // The audio thread holds the stream's lock here.
     SDL_SetAudioStreamGetCallback(
         g_sound.stream,
-        [](void*, SDL_AudioStream*, int additional, int) {
-            if (additional >= 256) g_sound.starved = true;
+        [](void*, SDL_AudioStream* stream, int additional, int) {
+            if (additional < 256) return;
+            if (g_sound.missing < (1 << 28)) g_sound.missing += additional / 4;  // the pause: no overflow
+            play_audio_tail(stream);
         },
         nullptr);
+    fit_audio_device();
+    restart_audio_queue();  // the device starts before the first frame's sound: no hiccup
     SDL_ResumeAudioStreamDevice(g_sound.stream);
+    int count = 0;
+    if (SDL_AudioDeviceID* devices = SDL_GetAudioPlaybackDevices(&count)) {
+        g_sound.known.insert(devices, devices + count);
+        SDL_free(devices);
+    }
 }
 
 // The queue was emptied on purpose (a savestate loaded, a rewind): the device running out of
 // it is no hiccup (AudioPacer::restart).
 void restart_audio_queue() {
     g_sound.pacer.restart();
-    g_sound.starved = false;
+    g_sound.missing = 0;
     g_sound.gap = true;
 }
 
-void audio_pause() {
-    if (g_sound.stream) SDL_PauseAudioStreamDevice(g_sound.stream);
-}
+// The pause and the menu: the sound fades out in 5 ms (pausing the device cut it at once, with
+// a click) and the device plays silence until the game goes on, where it fades in.
+void audio_pause() { fade_out_audio_queue(); }
 
-void audio_resume() {
-    if (g_sound.stream) SDL_ResumeAudioStreamDevice(g_sound.stream);
-}
+void audio_resume() { restart_audio_queue(); }
 
 // ===========================================================================================
 // Bindings and shortcuts
@@ -1540,6 +1636,11 @@ void handle_events() {
             case SDL_EVENT_WINDOW_FOCUS_GAINED:
                 track_focus(ev);
                 break;
+            case SDL_EVENT_AUDIO_DEVICE_ADDED:
+            case SDL_EVENT_AUDIO_DEVICE_REMOVED:
+            case SDL_EVENT_AUDIO_DEVICE_FORMAT_CHANGED:
+                track_audio_device(ev);
+                break;
             case SDL_EVENT_WINDOW_DISPLAY_CHANGED:  // another refresh rate, perhaps
             case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
                 apply_vsync();
@@ -1630,10 +1731,13 @@ void wait_frame() {
                     g_sound.pacer.target() * 1e3 / kSoundHz);
         }
         if (g_app.pacing_log) {
-            NTR_LOG("[pacing] %.2f fps, %u shown, %u caught up, audio queue min %.1f ms, target %.1f ms\n", fps,
-                    g_clock.shown, g_clock.skipped,
+            const AudioPacer::Stats& a = g_sound.pacer.stats();
+            NTR_LOG("[pacing] %.2f fps, %u shown, %u caught up, audio queue min %.1f ms, target %.1f ms, "
+                    "underruns %u (total %u, %.0f ms missing), refills %u, dropped %u, device events %u\n",
+                    fps, g_clock.shown, g_clock.skipped,
                     g_sound.queue_min == 1 << 30 ? 0.0 : g_sound.queue_min * 1e3 / kSoundHz,
-                    g_sound.pacer.target() * 1e3 / kSoundHz);
+                    g_sound.pacer.target() * 1e3 / kSoundHz, g_sound.starves, a.underruns, a.missing * 1e3 / kSoundHz,
+                    a.refills, a.dropped, g_sound.device_events);
         }
         g_sound.starves = 0;
         g_sound.queue_min = 1 << 30;
@@ -2397,6 +2501,7 @@ void relaunch() {
     NTR_LOG("[host] restarting the game\n");
     replay_finish(g_clock.frame);
     achievements_flush();
+    card_flush();
     session_end("restarted from the menu");
     log_close();
     const SDL_PropertiesID props = SDL_CreateProperties();
@@ -2493,6 +2598,7 @@ bool open_menu(bool over_pause = false) {
             if (ev.type == SDL_EVENT_QUIT) quit("closed the window");
             if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED) gamepad_hotplug(ev);
             track_focus(ev);
+            track_audio_device(ev);
             const bool bindable = ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
                                   ev.type == SDL_EVENT_GAMEPAD_AXIS_MOTION;
             if (ui::capturing() && bindable) {
@@ -2611,6 +2717,7 @@ void run_pause() {
             if (ev.type == SDL_EVENT_QUIT) quit("closed the window");
             if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED) gamepad_hotplug(ev);
             track_focus(ev);
+            track_audio_device(ev);
             if (event_is(ev, kBindPause)) {
                 const uint64_t now = SDL_GetTicksNS();
                 if (!frozen && now - began < kDoubleTapNs) {
@@ -2759,6 +2866,15 @@ void read_test_environment() {
     parse_span(std::getenv("NTR_FAST_FORWARD"), g_auto.ff_from, g_auto.ff_to);
     g_app.throttle = !std::getenv("NTR_FAST");
     g_app.pacing_log = std::getenv("NTR_PACING_LOG") != nullptr;
+    if (const char* s = std::getenv("NTR_STALL")) {
+        unsigned long long from = 0, to = 0, every = 1, ms = 0;
+        if (std::sscanf(s, "%llu-%llu/%llu:%llu", &from, &to, &every, &ms) == 4 && every > 0) {
+            g_auto.stall_from = from;
+            g_auto.stall_to = to;
+            g_auto.stall_every = every;
+            g_auto.stall_ms = ms;
+        }
+    }
     if (const char* s = std::getenv("NTR_INPUT")) add_input_spans(s);
     if (const char* to = std::getenv("NTR_BOT_TO")) {
         g_auto.bot_out = std::fopen(to, "w");
@@ -2792,7 +2908,7 @@ void after_savestate() {
         g_savestate_loaded = false;
         // The game jumped elsewhere: queued sound would play over it, and the recording can no
         // longer be replayed from boot.
-        if (g_sound.stream) SDL_ClearAudioStream(g_sound.stream);
+        fade_out_audio_queue();
         restart_audio_queue();
         restart_pacing();
         if (!g_app.headless && !g_in.rewinding)
@@ -3219,6 +3335,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     after_savestate();
     rewind_tick();
     achievements_frame();
+    card_frame();
     if (g_clock.frame == g_auto.save_frame) savestate_request_save(1);
     if (g_clock.frame == g_auto.load_frame) savestate_request_load(1);
     diag_frame(g_clock.frame);
@@ -3255,6 +3372,10 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
         record_frame_input();
         return;
     }
+    if (g_auto.stall_ms && in_span(g_clock.frame, g_auto.stall_from, g_auto.stall_to) &&
+        (g_clock.frame - g_auto.stall_from) % g_auto.stall_every == 0) {
+        SDL_Delay(uint32_t(g_auto.stall_ms));  // NTR_STALL: a hiccup, as a busy machine has
+    }
     // Fast forward shows only every ff_speed-th frame (about 60 pictures per second); locked to
     // the display, a frame after a missed refresh is not shown either (catching up).
     if ((fast_forward() && g_clock.frame % uint64_t(g_in.ff_speed) != 0) || g_clock.skip_present) {
@@ -3284,25 +3405,32 @@ void host_audio_push(const int16_t* frames, size_t count) {
         g_sound.wav_frames += uint32_t(count);
     }
     if (!g_sound.stream || g_in.rewinding || count == 0) return;
+    SDL_LockAudioStream(g_sound.stream);  // the audio thread's callback reads the history
     const int queued = SDL_GetAudioStreamQueued(g_sound.stream) / 4;
-    const bool starved = g_sound.starved.exchange(false);
-    if (starved && !std::exchange(g_sound.gap, false)) g_sound.starves++;
+    const int missing = g_sound.missing.exchange(0);
+    if (missing > 0 && !std::exchange(g_sound.gap, false)) g_sound.starves++;
     g_sound.gap = false;
     g_sound.queue_min = std::min(g_sound.queue_min, queued);
-    const AudioPacer::Decision d = g_sound.pacer.next(queued, int(count), fast_forward(), starved);
+    const AudioPacer::Decision d = g_sound.pacer.next(queued, int(count), fast_forward(), missing);
     SDL_SetAudioStreamFrequencyRatio(g_sound.stream, float(d.ratio));
-    if (!d.push) return;
-    if (d.silence > 0) {
-        const std::vector<int16_t> silence(size_t(d.silence) * 2);
-        SDL_PutAudioStreamData(g_sound.stream, silence.data(), int(silence.size() * 2));
+    if (d.push) {
+        if (d.silence > 0) {
+            const std::vector<int16_t> silence(size_t(d.silence) * 2);
+            SDL_PutAudioStreamData(g_sound.stream, silence.data(), int(silence.size() * 2));
+            g_sound.history.push(silence.data(), d.silence);
+        }
+        if (d.fade_in || d.fade_out) {
+            std::vector<int16_t> faded(frames, frames + count * 2);
+            audio_fade(faded.data(), int(count), d.fade_in, d.fade_out);
+            SDL_PutAudioStreamData(g_sound.stream, faded.data(), int(count * 4));
+            g_sound.history.push(faded.data(), int(count));
+        } else {
+            SDL_PutAudioStreamData(g_sound.stream, frames, int(count * 4));
+            g_sound.history.push(frames, int(count));
+        }
+        g_sound.tail_played = false;
     }
-    if (d.fade_in || d.fade_out) {
-        std::vector<int16_t> faded(frames, frames + count * 2);
-        audio_fade(faded.data(), int(count), d.fade_in, d.fade_out);
-        SDL_PutAudioStreamData(g_sound.stream, faded.data(), int(count * 4));
-    } else {
-        SDL_PutAudioStreamData(g_sound.stream, frames, int(count * 4));
-    }
+    SDL_UnlockAudioStream(g_sound.stream);
 }
 
 uint16_t host_keyinput() { return uint16_t(~held_buttons() & 0x3FF); }

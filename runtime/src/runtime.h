@@ -435,6 +435,8 @@ void gpu2d_state(StateIo& io);
 void gpu3d_state(StateIo& io);
 void sound_state(StateIo& io);
 void card_state(StateIo& io);
+void card_frame();  // every frame: the save file follows the game's writes (on another thread)
+void card_flush();  // at exit: the save file written and done
 const std::vector<uint8_t>& card_save_data();  // backup memory as the game last wrote it
 void rtc_state(StateIo& io);
 

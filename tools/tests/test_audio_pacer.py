@@ -10,6 +10,11 @@ frames caught up (nothing dropped). The old code dropped a frame each time the q
 167 ms, so latency crept up to that and then clicked. Also the game locked to a 60 Hz display
 (frames 0.29 % faster, AudioPacer::set_speed: nothing changes) and a gap made on purpose (a
 savestate loaded, a rewind let go: restart() refills without raising the target, roadmap 1.7.c).
+Short cuts heard on Windows (1.7.c): a frame 40 ms late no longer runs the device dry (the
+queue starts at 67 ms), one 60 ms late does at most twice in ten minutes (the target grows by
+what was missing and a frame: a frame at a time took three cuts), a device that takes 40 ms
+blocks never runs out with the target fitted to it, and where the sound stops it fades out
+from its last samples (audio_tail, AudioHistory) instead of a hard cut.
 A few seconds; needs a C++20 compiler.
 """
 import os
