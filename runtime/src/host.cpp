@@ -127,6 +127,7 @@
 
 #include "audio_pacer.h"
 #include "frame_pacer.h"
+#include "res_auto.h"
 #include "known_dumps.h"
 #include "pxi.h"
 #include "runtime.h"
@@ -285,6 +286,10 @@ struct App {
     bool env_scale = false;                 // NTR_SCALE overrides video.window_scale
     bool env_scale_3d = false;              // NTR_3D_SCALE overrides video.resolution_3d
     bool pacing_log = false;                // NTR_PACING_LOG: frame pacing and audio queue, every second
+    // video.resolution_3d = auto: the 3D resolution follows what the processor keeps at full
+    // speed (res_auto.h), measured on the frames shown in the window.
+    bool res_auto = false;
+    AutoResolution res;
     // Android: the app is in the background (nothing is drawn); the suspend state is being
     // saved (events are not read meanwhile: SDL would stop the game there until it comes back).
     bool background = false;
@@ -2060,6 +2065,48 @@ void handle_events() {
     }
 }
 
+// video.resolution_3d: a scale (1 to kMax3dScale) or "auto" (0).
+int configured_3d_scale(const Config& cfg) {
+    std::string value = cfg.get("video", "resolution_3d");
+    for (char& c : value) c = char(std::tolower(uint8_t(c)));
+    if (value == "auto") return 0;
+    return cfg.get_int("video", "resolution_3d", 1, kMax3dScale);
+}
+
+// Applies video.resolution_3d (unless NTR_3D_SCALE is set). Auto starts from the scale in use
+// when it is chosen (the default's, ×2, at startup), on the menu's steps.
+void apply_3d_scale(const Config& cfg, int startup_scale = 0) {
+    const int configured = configured_3d_scale(cfg);
+    const bool was_auto = g_app.res_auto;
+    g_app.res_auto = configured == 0;
+    if (!g_app.res_auto) {
+        gpu3d_set_scale(configured);
+        return;
+    }
+    if (!was_auto) {
+        g_app.res.configure(SDL_GetTicksNS(), startup_scale ? startup_scale : std::max(1, gpu3d_scale()));
+        NTR_LOG("[video] 3D resolution: auto, from x%d\n", g_app.res.scale());
+    }
+    gpu3d_set_scale(g_app.res.scale());
+}
+
+// The automatic 3D resolution: each frame shown in the window, at full speed (not fast forward
+// nor rewinding), gives its work and the part of it drawn at the 3D resolution.
+void auto_resolution_frame(uint64_t now, uint64_t took, bool ff) {
+    bool drew_3d = false;
+    const uint64_t scaled = gpu_take_scaled_work(drew_3d);
+    if (!g_app.res_auto || !g_app.throttle || ff || g_in.rewinding || g_clock.skip_present || g_app.background ||
+        !g_clock.work_since)
+        return;
+    const int was = g_app.res.scale();
+    if (!g_app.res.frame(now, took, scaled, drew_3d, gpu3d_scale(), g_clock.pacer.period())) return;
+    NTR_LOG("[video] 3D resolution (auto): x%d -> x%d (a frame's work %.1f ms, %.1f ms of it at the 3D "
+            "resolution, frame %.1f ms)\n",
+            was, g_app.res.scale(), g_app.res.work_ns() / 1e6, g_app.res.scaled_ns() / 1e6,
+            g_clock.pacer.period() / 1e6);
+    gpu3d_set_scale(g_app.res.scale());
+}
+
 // Waits for the next frame's slot (FramePacer: the DS rate, or the display's with vsync),
 // updates the title once a second and reports late frames and sound that ran out.
 void wait_frame() {
@@ -2075,6 +2122,7 @@ void wait_frame() {
             g_clock.late_worst_frame = g_clock.frame;
         }
     }
+    auto_resolution_frame(now, took, ff);
     g_clock.skip_present = false;
     if (g_app.throttle) {
         const FramePacer::Step step = g_clock.pacer.next(now, ff, g_in.ff_speed, waited);
@@ -2142,6 +2190,7 @@ void restart_pacing() {
     g_clock.work_since = SDL_GetTicksNS();
     g_clock.pacer.restart(g_clock.work_since);
     g_clock.skip_present = false;
+    if (g_app.res_auto) g_app.res.restart(g_clock.work_since);
 }
 
 // ===========================================================================================
@@ -2902,7 +2951,7 @@ void settings_changed() {
         SDL_SetWindowPosition(g_video.window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     }
     if (!g_app.env_scale) g_video.window_scale_applied = scale;
-    if (!g_app.env_scale_3d) gpu3d_set_scale(cfg.get_int("video", "resolution_3d", 1, kMax3dScale));
+    if (!g_app.env_scale_3d) apply_3d_scale(cfg);
     gpu3d_set_interpolate(cfg.get_bool("video", "interpolate_3d"));
     gpu3d_set_smooth_textures(cfg.get_bool("video", "smooth_textures"));
     read_bindings();
@@ -3019,6 +3068,7 @@ bool open_menu(bool over_pause = false) {
     opts.widescreen_shape = [] {
         return std::string(g_video.layout == Layout::Ultrawide ? "21:9" : g_video.layout == Layout::Wide ? "16:9" : "off");
     };
+    opts.auto_3d_scale = [] { return g_app.res_auto ? g_app.res.scale() : 0; };
     opts.mods = mods_settings();
     for (const std::string& name : mods_changing_files()) opts.state_mods += (opts.state_mods.empty() ? "" : ", ") + name;
     // Saving or loading closes the menu; deleting a slot reads them again.
@@ -3743,9 +3793,14 @@ bool host_init() {
     set_language(cfg);  // language of the menu and on-screen messages
     // NTR_DISCORD_TEST enables presence in scripted runs too (against a fake Discord).
     if (player || std::getenv("NTR_DISCORD_TEST")) discord_init();
-    int scale_3d = int(env_number("NTR_3D_SCALE"));
-    if (scale_3d <= 0) scale_3d = headless && !config_env ? 1 : cfg.get_int("video", "resolution_3d", 1, kMax3dScale);
-    gpu3d_set_scale(scale_3d);
+    const int env_3d = int(env_number("NTR_3D_SCALE"));
+    if (env_3d > 0) {
+        gpu3d_set_scale(env_3d);
+    } else if (headless && !config_env) {
+        gpu3d_set_scale(1);
+    } else {
+        apply_3d_scale(cfg, AutoResolution::kStartScale);  // auto measures only in a window
+    }
     gpu3d_set_interpolate(cfg.get_bool("video", "interpolate_3d"));
     gpu3d_set_smooth_textures(cfg.get_bool("video", "smooth_textures"));
     g_in.ff_speed = cfg.get_int("game", "fast_forward_speed", 2, 10);
@@ -3927,7 +3982,11 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     draw_toast();
     draw_achievement_banner();
     if (g_clock.frame == g_auto.window_bmp_frame) save_window_bmp();
-    if (g_auto.menu_shot_frame && g_clock.frame == g_auto.menu_shot_frame) g_in.want_menu = true;
+    // From the first frame shown at or after it (a frame caught up unseen would miss it).
+    if (g_auto.menu_shot_frame && g_clock.frame >= g_auto.menu_shot_frame) {
+        g_in.want_menu = true;
+        g_auto.menu_shot_frame = 0;
+    }
     const uint64_t before = SDL_GetTicksNS();
     SDL_RenderPresent(g_video.renderer);
     g_clock.present_wait = SDL_GetTicksNS() - before;

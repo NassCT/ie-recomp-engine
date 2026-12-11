@@ -1381,10 +1381,12 @@ const char* times(int n) {
 // a whole multiple of the DS's 256 x 192 per screen (gpu3d_set_scale, 1 to 10), so x4 gives
 // 1024 x 768. The first is the DS's own size, named so; the multiple follows in small text
 // (kSubLabel). The launcher shows the same names (src/lib/scale.ts).
-std::vector<std::string> resolution_names() {
+// Auto first, with the scale it has chosen in small when it is the one in use.
+std::vector<std::string> resolution_names(int auto_scale) {
     auto named = [](const std::string& name, int n) { return name + kSubLabel + times(n); };
     auto size = [](int n) { return std::to_string(256 * n) + " × " + std::to_string(192 * n); };
-    std::vector<std::string> out{named(L("DS original"), 1)};
+    std::vector<std::string> out{auto_scale > 0 ? named(L("Auto"), auto_scale) : std::string(L("Auto")),
+                                 named(L("DS original"), 1)};
     for (int n : {2, 3, 4, 6, 8, 10}) out.push_back(named(size(n), n));
     return out;
 }
@@ -1509,9 +1511,10 @@ void display_page() {
 #endif
 
     section(L("PICTURE"));
+    const int auto_3d = g_session.options.auto_3d_scale ? g_session.options.auto_3d_scale() : 0;
     choice_row(L("3D resolution"),
-               L("How detailed the 3D is. DS original draws it at the DS's own size, 256 × 192 per screen; every other choice is that size times the small number. Above 1024 × 768 it needs a processor with several cores."),
-               "video", "resolution_3d", {"1", "2", "3", "4", "6", "8", "10"}, resolution_names());
+               L("How detailed the 3D is. DS original draws it at the DS's own size, 256 × 192 per screen; every other choice is that size times the small number. Auto picks, while you play, the highest one your processor keeps at full speed (up to ×8). Above 1024 × 768 it needs a processor with several cores."),
+               "video", "resolution_3d", {"auto", "1", "2", "3", "4", "6", "8", "10"}, resolution_names(auto_3d));
     // FSR 1 enlarges the screens itself: the filter is not used while it is on.
     const bool fsr = gpu && same(get("video", "upscaler"), "fsr1");
     choice_row(L("Screen filter"),
@@ -1520,7 +1523,7 @@ void display_page() {
                "video", "filter", {"nearest", "linear", "sharp", "lcd"},
                {L("Pixels"), L("Soft"), L("Sharp"), "LCD"}, fsr);
     // Both work on the enlarged 3D: at ×1 (the DS's own) they do nothing.
-    const bool ds_3d = g_session.config->get_int("video", "resolution_3d", 1, 10) <= 1;
+    const bool ds_3d = !same(get("video", "resolution_3d"), "auto") && g_session.config->get_int("video", "resolution_3d", 1, 10) <= 1;
     toggle_row(L("3D at 60 fps"),
                L("Adds in-between frames so the 3D moves at 60 frames per second instead of 30, one frame later. Needs a 3D resolution above DS original."),
                "video", "interpolate_3d", ds_3d);

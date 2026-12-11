@@ -115,6 +115,11 @@ void gpu3d_set_scale(int scale);
 void gpu3d_set_interpolate(bool on);  // video.interpolate_3d (overridden by NTR_INTERPOLATE)
 void gpu3d_set_smooth_textures(bool on);  // video.smooth_textures (overridden by NTR_SMOOTH_TEXTURES)
 int gpu3d_scale();
+// The time spent drawing at the 3D resolution (the 3D, the enlarged pictures) since the last
+// take, and whether the 3D was drawn: the automatic 3D resolution (res_auto.h) predicts the
+// cost of other sizes from it.
+void gpu_add_scaled_work(uint64_t ns, bool drew_3d);
+uint64_t gpu_take_scaled_work(bool& drew_3d);
 // Widescreen (video.widescreen): `margin` more native columns on each side of the 3D frame
 // (kWideMargin: 340x192, about 16:9; kUltrawideMargin: 448x192, 21:9); the hi-res rows are
 // then (256 + 2 * margin) * scale pixels wide. gpu3d_margin() is the margin of the frame on

@@ -100,14 +100,46 @@ full frame after about 2000 light ones is the same picture, enlarged, as without
 host's queue) has no silent gap nor jump over 30 s of walking and 30 s of match: the skips heard at ×1 come from
 the host's queue (late frames, the silence refill above), not from the mixer or the music streams.
 
+## Automatic 3D resolution
+
+`[video] resolution_3d = auto` (« Auto », first in the menu's list; the owner's choice of 2026-12-11: an option,
+the default stays ×2) picks, while the game runs, the highest 3D resolution the processor keeps at full speed,
+from ×1 to ×8. The pause menu shows the scale it chose in small (« Auto ×3 »), and the log says each change
+(`[video] 3D resolution (auto): x2 -> x3 (a frame's work ... ms, ... ms of it at the 3D resolution ...)`).
+
+- **What is measured** (`host.cpp`, `auto_resolution_frame`): for each frame shown in the window at full speed
+  (not fast forward, rewind, a light frame or the background), its work without the present's wait for the
+  display (as the pacer measures it), and the part of it spent drawing at the 3D resolution: `render_frame`
+  and `render_tween` (`gpu3d.cpp`) and the enlarged pictures (`build_big_line` in `gpu_vblank`), added up by
+  `gpu_add_scaled_work`. Only that part grows with the square of the scale.
+- **How it decides** (`runtime/src/res_auto.h`, pure logic): averages over windows of half a second (at least 8
+  frames) give W (the work) and S (its scaled part); the work at another scale n from the current one c is
+  predicted as (W − S) + S × n² / c².
+  - Down, fast: two windows in a row above 90 % of a frame (1 s), or one above 150 %: the highest scale
+    predicted under 70 % of a frame, at least one step lower; within 10 s of a step up (a trial that failed),
+    back to the scale before. The scale left is not tried again for 30 s, then 60 s, 120 s... up to 8 min.
+  - Up, slow: the next scale predicted under 70 % of a frame during 10 windows (5 s) that drew 3D, at least
+    10 s after the last change, and not blocked: one step up.
+  - Windows with little 3D (under a quarter of their frames: menus, 2D screens) do not count towards going up.
+    The half second after a change or a restart of the pacing (pause menu, savestate) is left out, as are
+    frames still shown at the old scale.
+  - The steps are the menu's: ×1, ×2, ×3, ×4, ×6, ×8 (×10 is only chosen by hand). Auto starts at ×2 (or, when
+    chosen in the pause menu, at the scale in use).
+- **Light frames** stay the safety net between two decisions (a sudden heavy scene costs at most a second of
+  light frames before the scale goes down).
+- **Without a window** (`NTR_HEADLESS`, the tests, `regress.py`) nothing is measured: `auto` stays at ×2.
+  `NTR_3D_SCALE` still overrides it.
+- **Tests**: `tools/tests/cpp/res_auto_test.cpp` (`test_res_auto.py`) simulates processors whose frames cost
+  rest + cost × scale²: a good PC (×4 at 56 % of a frame, ×6 at 104 %) climbs to ×4 in two steps (about 20 s)
+  and stays there for ten minutes; a slow one (×2 at 96 %) drops to ×1 in 1.5 s; never below ×1 nor above ×8;
+  a heavy scene (the 3D three times dearer for 20 s) steps down at once and back after, over budget 0.3 % of
+  the time; a wrong prediction (a cost not reported) tries the higher scale ever more rarely: 11 changes in
+  ten minutes; screens without 3D never raise it. `test_ie2_res_auto.py`: the game in a window (SDL's
+  `offscreen` driver) with every frame slowed by `NTR_STALL` goes from ×2 to ×1 within a few seconds, and a
+  settings file with `auto` is read without a warning.
+
 ## What is left
 
-- **Automatic 3D resolution** (proposed, not done; it would change a default, so it is the owner's call). The
-  pacer already measures the work of the shown frames (`FramePacer::shown_work_ns`). An `Auto` choice, first in
-  the list, could render at the highest scale whose measured work stays under about 70 % of a frame (lower one
-  step after a second over budget, try one higher after 10 s well under it), with the chosen scale as the
-  maximum. Light frames stay as the safety net for sudden heavy scenes. The default ×2 can stay: it costs about
-  twice ×1 and stays under a frame on a modest 4-core PC; `Auto` could become the default once players confirm it.
 - **Rendering off the game's thread**: the enlarged 3D frame only feeds the window, so it could be drawn on its
   own thread while the game runs the next frame (one frame of latency), with the native copy drawn at ×1 for the
   game. The workers are already busy with the bands, so this gains the game thread's share, not a multiple.
@@ -169,7 +201,7 @@ the shown frames are overloaded on average and the game is more than half a fram
 alone never makes them (an isolated late frame is caught up as before). An even pattern while overloaded
 (always the same 1 in N) is left as a possible next step if judder is still seen once in-between frames give way.
 
-Advice for that PC: `resolution_3d = 2` (or Auto once it exists), `interpolate_3d` off, the power profile
+Advice for that PC: `resolution_3d = 2` (or `auto`, which picks it itself), `interpolate_3d` off, the power profile
 Performance on mains power; then compare `shown frame work` in the `[pacing]` lines.
 
 ## Measuring

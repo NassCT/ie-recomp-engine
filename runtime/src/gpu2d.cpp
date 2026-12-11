@@ -27,6 +27,7 @@
 // mask too, so they keep sharp pixels.
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <vector>
 
@@ -1128,9 +1129,14 @@ void gpu_vblank() {
         if (e.big.size() != pixels) e.big.assign(pixels, 0);
         BandPool& pool = band_pool();
         const int bands = pool.bands();
+        const auto since = std::chrono::steady_clock::now();
         pool.run([&](int band) {
             for (int y = band; y < kHeight; y += bands) build_big_line(e, y, scale, margin);
         });
+        gpu_add_scaled_work(
+            uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - since)
+                         .count()),
+            false);
     }
     reload_ref_points();
     // POWCNT1 bit 15 set: engine A on the top screen.

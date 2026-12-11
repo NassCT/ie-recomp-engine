@@ -61,6 +61,8 @@ struct SettingsOptions {
     // The widescreen shape in use ("16:9", "21:9" or "off"): what video.widescreen = auto
     // picked for this display. Asked again after each change.
     std::function<std::string()> widescreen_shape;
+    // The 3D resolution video.resolution_3d = auto has chosen (its scale), or 0 when not auto.
+    std::function<int()> auto_3d_scale;
     // The active mods that have options (settings.json), for the Mods page.
     std::vector<ModSettings> mods;
     // The mods the savestate slots go with ("A v1.0, B"): those that change the game's files;

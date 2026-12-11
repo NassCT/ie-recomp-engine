@@ -68,7 +68,8 @@ pip_size = 30
 swap_screens = false
 ; Window size, in multiples of 256x384 (only with layout = stacked or side-by-side).
 window_scale = 2
-; Internal resolution of the 3D: 1 (the DS's) to 10. Above 4 it needs a processor with
+; Internal resolution of the 3D: 1 (the DS's) to 10, or auto (the highest one the processor
+; keeps at full speed, up to 8, chosen while playing). Above 4 it needs a processor with
 ; several cores.
 resolution_3d = 2
 ; In-between frames: the 3D at 60 frames/s instead of 30 (prototype; only with resolution_3d
@@ -304,8 +305,9 @@ pip_size = 30
 swap_screens = false
 ; Taille de la fenêtre, en multiples de 256x384 (seulement avec layout = stacked ou side-by-side).
 window_scale = 2
-; Résolution interne de la 3D : 1 (celle de la DS) à 10. Au-dessus de 4, il faut un processeur
-; à plusieurs cœurs.
+; Résolution interne de la 3D : 1 (celle de la DS) à 10, ou auto (la plus haute que le
+; processeur tient à pleine vitesse, jusqu'à 8, choisie pendant la partie). Au-dessus de 4, il
+; faut un processeur à plusieurs cœurs.
 resolution_3d = 2
 ; Images intermédiaires : la 3D à 60 images/s au lieu de 30 (prototype ; seulement avec
 ; resolution_3d au-dessus de 1, avec une image de retard).

@@ -668,7 +668,9 @@ void cmd_swap_buffers(uint32_t arg) {
     gx.vertex_total = 0;
     if (tween_enabled() && !tween_replaying()) {
         build_tween(arg);
+        const uint64_t since = SDL_GetTicksNS();
         render_tween();
+        gpu_add_scaled_work(SDL_GetTicksNS() - since, false);
     }
 }
 
@@ -2454,6 +2456,21 @@ int gpu3d_widescreen() { return g_margin_wanted; }
 
 int gpu3d_scale() { return g_scale_shown; }
 
+namespace {
+uint64_t g_scaled_work_ns = 0;
+bool g_drew_3d = false;
+}  // namespace
+
+void gpu_add_scaled_work(uint64_t ns, bool drew_3d) {
+    g_scaled_work_ns += ns;
+    g_drew_3d |= drew_3d;
+}
+
+uint64_t gpu_take_scaled_work(bool& drew_3d) {
+    drew_3d = std::exchange(g_drew_3d, false);
+    return std::exchange(g_scaled_work_ns, 0);
+}
+
 void gpu3d_init() {
     if (g_depth.empty()) {
         fit_buffers();
@@ -2471,7 +2488,9 @@ void redraw_light_front() {
     if (!g_light_front || host_light_frame() || host_fast_forward()) return;
     g_light_front = false;
     std::swap(gx.frozen, g_light_list);  // gx.frozen is empty between a render and the next swap
+    const uint64_t since = SDL_GetTicksNS();
     render_frame();
+    gpu_add_scaled_work(SDL_GetTicksNS() - since, true);
     std::swap(gx.frozen, g_light_list);
     g_light_list.clear();
     std::swap(g_front, g_back);
@@ -2483,7 +2502,9 @@ void gpu3d_frame_start() {
     g_tween_shown = false;
     if (!gx.render_due) return redraw_light_front();
     gx.render_due = false;
+    const uint64_t since = SDL_GetTicksNS();
     render_frame();
+    gpu_add_scaled_work(SDL_GetTicksNS() - since, true);
     // Drawn at native size for a light frame while a larger 3D is wanted: kept for the next frame.
     g_light_front = g_scale < g_scale_wanted && host_light_frame() && !host_fast_forward();
     if (g_light_front) std::swap(g_light_list, gx.frozen);
