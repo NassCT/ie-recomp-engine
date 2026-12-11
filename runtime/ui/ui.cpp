@@ -212,7 +212,17 @@ void fill(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t, ImU32 left, ImU32 right
     }
 }
 
+// The edge of a slanted shape. A stroke about one pixel wide breaks up on the slanted sides:
+// each row puts the line either on one pixel or across two at half strength, so with the
+// launcher's faint edge colours every third row nearly vanishes and the edge looks dashed.
+// Thin strokes are drawn two pixels wide instead, faded to keep the same amount of ink (at
+// least one pixel's worth, as ImGui gives to thinner lines): every row then shows the same.
 void outline(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t, ImU32 col, float thickness, float cy = -1, float r = 0) {
+    const float px = std::max(1.0f, ImGui::GetIO().DisplayFramebufferScale.x);  // output pixels per unit
+    if (thickness * px < 2) {
+        col = faded(col, std::max(1.0f, thickness * px) / 2);
+        thickness = 2 / px;
+    }
     slanted_path(dl, lo, hi, t, cy, r, ImDrawFlags_RoundCornersAll);
     dl->PathStroke(col, ImDrawFlags_Closed, thickness);
 }

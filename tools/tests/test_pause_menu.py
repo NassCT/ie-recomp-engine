@@ -12,6 +12,7 @@ SDL's offscreen video driver (Xvfb and xdotool for the second part). About ten s
 """
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -91,6 +92,52 @@ class PauseMenuConfirmTest(unittest.TestCase):
         self.assertTrue(any("[state] slot 1 deleted" in line for line in log), "".join(log[-20:]))
         self.assertFalse([p.name for p in states.glob("*slot1*")])
         self.assertFalse(any(re.search(r"slot 1 loaded", line) for line in log))
+
+
+def edge_evenness(png: Path) -> float:
+    """Along the slanted left edge of Restart (bottom left of the menu), the brightest pixel of
+    each row above the background: the weakest row over the strongest (1 = even; a 1 px stroke
+    that breaks up into dashes on slanted sides gives about 0.55)."""
+    from PIL import Image
+    im = Image.open(png).convert("RGB")
+    w, h = im.size
+    x0, x1, y0, y1 = int(w * 0.08), int(w * 0.18), int(h * 0.80), int(h * 0.88)
+    g = lambda x, y: im.getpixel((x, y))[1]
+    bg = sorted(g(x, y0 + 2) for x in range(x0, x1))[(x1 - x0) // 2]
+    lit = [y for y in range(y0, y1) if max(g(x, y) for x in range(x0, x1)) - bg > 8]
+    runs = [[lit[0]]]
+    for y in lit[1:]:
+        runs[-1].append(y) if y == runs[-1][-1] + 1 else runs.append([y])
+    button = max(runs, key=len)
+    mid = button[len(button) // 2]
+    edge = next(x for x in range(x0, x1) if g(x, mid) - bg > 8)
+    peaks = []
+    for y in button[len(button) // 5:-len(button) // 5]:
+        ex = int(edge + (mid - y) * 0.3249)  # kSkew
+        peaks.append(max(g(x, y) for x in range(ex - 2, ex + 3)) - bg)
+    return min(peaks) / max(peaks)
+
+
+@unittest.skipUnless(EXE.exists() and (GAME / "ie2firestorm.pak").exists(), f"{EXE} or its ie2firestorm.pak missing")
+@unittest.skipUnless(shutil.which("xvfb-run"), "needs xvfb-run (SDL's offscreen screen is only 1024x768)")
+class PauseMenuOutlineTest(unittest.TestCase):
+    """The thin edges of the slanted buttons stay continuous in small windows (they looked
+    dashed: a 1 px stroke falls on one pixel or across two at half strength, row by row)."""
+
+    def test_slanted_edges_are_even(self):
+        from importlib.util import find_spec
+        if find_spec("PIL") is None:
+            self.skipTest("needs Pillow")
+        for size in ("1366x768", "1920x1080"):
+            with tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "menu.png"
+                env = dict(os.environ, NTR_FAST="1", NTR_MUTE="1", NTR_DATA_DIR=tmp, NTR_CONFIG=str(Path(tmp) / "test.ini"),
+                           NTR_UI_PAGE="general", NTR_WINDOW_SIZE=size, NTR_MENU_SHOT=f"120:{out}")
+                (Path(tmp) / "test.ini").write_text("[video]\nfullscreen = false\n")
+                subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 2000x1200x24", str(EXE)], capture_output=True, env=env,
+                               timeout=300, cwd=GAME)
+                self.assertTrue(out.exists(), f"{size}: no picture")
+                self.assertGreater(edge_evenness(out), 0.8, size)
 
 
 if __name__ == "__main__":
