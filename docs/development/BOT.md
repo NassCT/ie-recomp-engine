@@ -90,6 +90,10 @@ python3 tools/bot/drive.py c ~/bot-work bot 20000 new   # let the bot play a new
 python3 tools/bot/drive.py c ~/bot-work quit
 ```
 
+To play another version than the one the executable was built for (Tempête de Glace, Blizzard), give its
+package: `python3 tools/bot/drive.py serve build/cmake-rel-ie2fr/game/ie2 ~/bot-work ~/bot-work/start.sav
+PAK=build/cmake-rel-ie2fr/game/ie2blizzard.pak`.
+
 For IE1, add `ie1` to `bot` (`bot 20000 ie1 new`); for the European IE2, `ie2en`. Every command (`t` touch, `drag`,
 `path`, `w` wait, `r`/`poke` memory, `ss`/`sl` savestates, the files `tech`, `manual`, `idle` that change how the bot
 plays) is described at the top of `tools/bot/drive.py`. `NTR_WINDOW=1` after the save path opens the game's window

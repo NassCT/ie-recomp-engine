@@ -188,5 +188,29 @@ class RestartTest(unittest.TestCase):
             g.inp.close()
 
 
+    def test_relative_exe_and_package(self):
+        # BOT.md starts the game as build/cmake-rel-ie2fr/game/ie2, a path relative to the
+        # checkout, while the game runs in its own folder; PAK=<file> is its first argument
+        logs = FAKE_GAME.replace('gen = int(', 'print("argv", sys.argv[1:], flush=True)\ngen = int(')
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "game" / "fake-game"
+            exe.parent.mkdir()
+            exe.write_text(logs.replace("PYTHON", sys.executable))
+            exe.chmod(0o755)
+            work = Path(tmp) / "w"
+            work.mkdir()
+            pak = Path(tmp) / "other.pak"
+            g = drive.Game(os.path.relpath(exe), str(work), f"{work}/t.sav",
+                           {"PAK": os.path.relpath(pak), "FAKE_RESTARTS": "0"})
+            try:
+                self.assertEqual(g.run("w 2"), "frame 2")
+            finally:
+                g.run("quit")
+                g.p.wait(timeout=10)
+                g.log.close()
+                g.inp.close()
+            self.assertIn(f"argv ['{pak}']", (work / "log").read_text())
+
+
 if __name__ == "__main__":
     unittest.main()

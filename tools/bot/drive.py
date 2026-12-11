@@ -4,7 +4,8 @@ Server:  python3 drive.py serve EXE WORKDIR SAV [extra env K=V ...]
   Starts the game headless with NTR_BOT_EVERY=1; the game waits on the bot every frame, so it is
   paused between commands. NTR_WINDOW=1 among the extra variables opens the game's window instead
   (on DISPLAY, e.g. an Xvfb): with NTR_VIRTUAL_PAD, a gamepad's input (the gamepad stylus) then
-  reaches the game alongside the bot's, on the frames that variable names. Commands come over a Unix socket WORKDIR/ctl, one per connection:
+  reaches the game alongside the bot's, on the frames that variable names. PAK=<file> plays another
+  data package than the one beside EXE (another version: PAK=build/cmake-rel-ie2fr/game/ie2blizzard.pak). Commands come over a Unix socket WORKDIR/ctl, one per connection:
     k KEYS HOLD WAIT      hold KEYS ('A', 'A+B', ...) HOLD frames then release for WAIT frames
     t X Y HOLD WAIT       touch bottom screen at X,Y
     drag X0 Y0 X1 Y1 N W  touch dragged over N frames, then WAIT
@@ -49,12 +50,16 @@ class Game:
             os.mkfifo(f"{d}/{p}")
         extra = dict(extra)
         window = extra.pop("NTR_WINDOW", "") == "1"
+        # PAK=<file>: the game data package to play (another version, e.g. ie2blizzard.pak), the
+        # game's first argument; the default is the one beside the executable
+        pak = extra.pop("PAK", "")
+        exe = os.path.abspath(exe)  # the game is started in its own folder: a relative path would miss it
         env = dict(os.environ, NTR_HEADLESS="1", NTR_FAST="1", NTR_MUTE="1", NTR_SAVE=sav, NTR_DATA_DIR=d,
                    NTR_BOT_TO=f"{d}/to", NTR_BOT_FROM=f"{d}/from", NTR_BOT_EVERY="1", **extra)
         if window:
             env.pop("NTR_HEADLESS")
         self.log = open(f"{d}/log", "w")
-        self.p = subprocess.Popen([exe], cwd=os.path.dirname(os.path.abspath(exe)), env=env,
+        self.p = subprocess.Popen([exe] + ([os.path.abspath(pak)] if pak else []), cwd=os.path.dirname(exe), env=env,
                                   stdout=self.log, stderr=subprocess.STDOUT)
         self.to = open(f"{d}/to"); self.fr = open(f"{d}/from", "w")
         self.d = d; self.frame = 0
