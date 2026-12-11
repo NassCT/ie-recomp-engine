@@ -34,6 +34,9 @@ if(ANDROID)
     set_target_properties(${NTR_GAME_TARGET} PROPERTIES OUTPUT_NAME main)
     target_link_libraries(${NTR_GAME_TARGET} PRIVATE ntr-runtime game-generated android log)
     target_link_options(${NTR_GAME_TARGET} PRIVATE -Wl,-z,max-page-size=16384)
+    # Without its symbols the library is about 10 times smaller (278 MB -> 27 MB for IE2), which
+    # the APK on the player's phone takes as is; a debug build keeps them.
+    target_link_options(${NTR_GAME_TARGET} PRIVATE $<$<CONFIG:Release,MinSizeRel>:-Wl,--strip-all>)
     return()
 endif()
 
