@@ -132,11 +132,13 @@ save = )" NTR_FILE_STEM R"(.sav
 
 ; Touch controls of the phone layout (video.layout = phone): auto (shown on a touch screen
 ; while no gamepad is connected), on or off; how opaque they are (10 to 100 %) and their size
-; (50 to 200 %, 100 = a tenth of the screen's short side per unit).
+; (50 to 200 %, 100 = a tenth of the screen's short side per unit); autohide: they fade out
+; after that many seconds without a touch and come back at the next one (0 to 60, 0 = never).
 [touch]
 controls = auto
 opacity = 60
 size = 100
+autohide = 5
 
 ; Mods of the mods/ folder that are on: folder and .zip names, separated by commas. When two
 ; mods change the same file, the later one wins. The launcher's Mods tab keeps this list.
@@ -249,7 +251,7 @@ cursor_stick = right
 cursor_speed = 4
 cursor_acceleration = true
 
-; Mod options (Settings -> Mods), one per line: "<mod name> / <option> = <choice>".
+; Mod options (Settings -> Mods), one per line: "<mod folder> / <option> = <choice>".
 [mod_settings]
 )";
 
@@ -370,11 +372,14 @@ save = )" NTR_FILE_STEM R"(.sav
 
 ; Commandes tactiles de la disposition phone (video.layout = phone) : auto (affichées sur un
 ; écran tactile tant qu'aucune manette n'est branchée), on ou off ; leur opacité (10 à 100 %)
-; et leur taille (50 à 200 %, 100 = un dixième du petit côté de l'écran par unité).
+; et leur taille (50 à 200 %, 100 = un dixième du petit côté de l'écran par unité) ; autohide :
+; elles s'effacent après ce nombre de secondes sans toucher l'écran et reviennent au toucher
+; suivant (0 à 60, 0 = jamais).
 [touch]
 controls = auto
 opacity = 60
 size = 100
+autohide = 5
 
 ; Mods du dossier mods/ activés : les noms des dossiers et des .zip, séparés par des virgules.
 ; Quand deux mods changent le même fichier, celui qui vient après l'emporte. L'onglet Mods du
@@ -490,7 +495,7 @@ cursor_stick = right
 cursor_speed = 4
 cursor_acceleration = true
 
-; Options des mods (Réglages → Mods), une par ligne : "<nom du mod> / <option> = <choix>".
+; Options des mods (Réglages → Mods), une par ligne : "<dossier du mod> / <option> = <choix>".
 [mod_settings]
 )";
 

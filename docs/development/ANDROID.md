@@ -94,10 +94,19 @@ second run, the image elsewhere, and shows the same pictures 300 and 600 frames 
 - **Lying flat**: side by side for a controller; with the touch controls, stacked in the middle
   with the controls beside them, so they never cover the bottom screen. `[video] phone_screens`
   (`auto`, `stacked`, `side-by-side`) and the button with two squares change it.
-- **Touch controls** (`[touch] controls = auto | on | off`, `opacity`, `size`): cross, A B X Y,
-  L R, START SELECT, the menu (three bars) and fast forward. Auto shows them while no controller
-  is connected. Several fingers at once; a finger on the bottom screen is the stylus.
-- The pause menu's Display page shows these settings on Android instead of the PC's window rows.
+- **Touch controls** (`[touch] controls = auto | on | off`, `opacity`, `size`, `autohide`):
+  cross, A B X Y, L R, START SELECT, the menu (three bars), the layout (two squares), fast
+  forward and the eye. Auto shows them while no controller is connected. Several fingers at
+  once; a finger on the bottom screen is the stylus.
+  - Fast forward is a switch: one tap turns it on (the button stays lit), the next turns it off.
+  - `autohide` (seconds, 0 to 60, default 5, 0 = never): the controls fade out after that long
+    without a touch and come back at the next touch anywhere. That touch only brings them back,
+    except on the bottom screen, where it is the stylus as always. A finger held on a control
+    keeps them shown.
+  - The eye hides them by hand (in a match, say): only a small faint handle stays at its place,
+    and a tap on it brings them back.
+- The pause menu's Display page shows these settings on Android instead of the PC's window rows
+  (touch controls, opacity, size and "Hide after", each with its help sentence).
 
 `NTR_WINDOW_SIZE=405x900` opens a window of that size on the PC to look at it:
 
@@ -106,9 +115,11 @@ printf '[video]\nlayout = phone\n[touch]\ncontrols = on\n' > /tmp/phone.ini
 NTR_CONFIG=/tmp/phone.ini NTR_WINDOW_SIZE=405x900 build/cmake-rel-ie2fr/game/ie2
 ```
 
-Tests: `tools/tests/test_android.py` (layouts and fingers, `tools/tests/cpp/touch_pad_test.cpp`;
-APK alignment of `tools/android.py`), `tools/tests/test_ie2_android.py` (savestates across a moved
-image, the phone layout drawn).
+Tests: `tools/tests/test_android.py` (layouts and fingers, hiding by hand, the face buttons'
+diamond and the autohide timing, `tools/tests/cpp/touch_pad_test.cpp`; APK alignment of
+`tools/android.py`), `tools/tests/test_ie2_android.py` (savestates across a moved image, the phone
+layout drawn, fast forward left on after a tap, A's letter centred, faded out by `autohide`, only
+the handle when hidden by hand).
 
 ## Not done yet
 

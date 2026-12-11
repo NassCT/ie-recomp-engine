@@ -1,6 +1,7 @@
 // Checks runtime/src/touch_pad.h: the phone layout on portrait and landscape screens, the
 // controls inside the window and apart from each other, and the fingers (D-pad directions,
-// face buttons followed by a sliding finger, the stylus). Prints "ok".
+// face buttons followed by a sliding finger, the stylus), hiding them by hand, the face buttons'
+// diamond and touch.autohide's timing. Prints "ok".
 #include <cstdio>
 #include <cstdlib>
 
@@ -135,6 +136,50 @@ int main() {
         const Button* menu = pad.find(kMenu);
         pad.down(4, menu->cx, menu->cy);
         check(pad.take_menu_presses() == 1 && pad.take_menu_presses() == 0, "menu pressed once");
+        pad.up(4);
+        // Hidden by hand: only the handle (the eye's place) is a control; it shows them again.
+        const Button* hide = pad.find(kHide);
+        check(pad.down(5, a->cx, a->cy) && pad.holding(), "A held before hiding");
+        check(pad.down(6, hide->cx, hide->cy) && pad.hidden(), "the eye hides the controls");
+        check(pad.ds_bits() == 0, "hiding lets go of A");
+        pad.up(5);
+        pad.up(6);
+        check(!pad.holding(), "nothing held");
+        check(!pad.down(7, a->cx, a->cy) && !pad.down(7, dpad->cx + u, dpad->cy), "hidden: A and the D-pad are no controls");
+        check(pad.down(8, hide->cx, hide->cy) && !pad.hidden(), "the handle shows them again");
+        pad.up(8);
+        check(pad.down(9, a->cx, a->cy) && pad.ds_bits() == kBitA, "shown again: A works");
+        pad.up(9);
+    }
+    // The face buttons: a diamond centred on the D-pad's level, the same distance each way.
+    for (const bool portrait : {true, false}) {
+        const float w = portrait ? 720 : 1600, h = portrait ? 1600 : 720;
+        Pad pad;
+        pad.place(phone_layout(w, h, Arrangement::Auto, true), w, h, 1);
+        const Button *a = pad.find(kA), *b = pad.find(kB), *x = pad.find(kX), *y = pad.find(kY), *d = pad.find(kDpad);
+        const float cx = (a->cx + y->cx) / 2, cy = (x->cy + b->cy) / 2;
+        check(std::fabs(b->cx - cx) < 0.01f && std::fabs(x->cx - cx) < 0.01f, "face buttons: X and B in the middle column");
+        check(std::fabs(a->cy - cy) < 0.01f && std::fabs(y->cy - cy) < 0.01f, "face buttons: Y and A in the middle row");
+        check(std::fabs((a->cx - cx) - (cy - x->cy)) < 0.01f, "face buttons: a square diamond");
+        check(std::fabs(cy - d->cy) < 0.01f, "face buttons level with the D-pad");
+        check(pad.find(kHide) && pad.find(kFastForward), "the eye and fast forward placed");
+    }
+    // touch.autohide: shown for `delay` seconds after a touch, then faded out over kFade.
+    {
+        AutoHide hide;
+        check(hide.alpha(100) == 1, "autohide off: shown");
+        check(hide.alpha(1e6) == 1, "autohide off: always shown");
+        hide.set_delay(5);
+        hide.touched(10);
+        check(hide.alpha(14.9) == 1 && !hide.gone(14.9), "shown 5 s after a touch");
+        const float half = hide.alpha(15 + AutoHide::kFade / 2);
+        check(half > 0.4f && half < 0.6f, "fading out");
+        check(hide.gone(15 + AutoHide::kFade + 0.01), "gone after the fade");
+        hide.touched(30);
+        check(hide.alpha(30) == 1 && !hide.gone(31), "a touch brings them back");
+        AutoHide fresh;
+        fresh.set_delay(2);
+        check(fresh.alpha(500) == 1 && fresh.gone(503), "the clock starts at the first look");
     }
     if (g_failures) return 1;
     std::printf("ok\n");

@@ -97,3 +97,20 @@
     "à", "á", "â", "ã", "ä", "œ", "æ", "ç", "è", "é", "ê", "ë", "ì", "í", "î", "ï", \
     "ð", "ñ", "ò", "ó", "ô", "õ", "ö", "„", "ù", "ú", "û", "ü", "ý", "€", "ÿ", "À", \
     "Á", "Â", "Ã", "Ä", "Œ", "Æ", "Ç", "È", "É", "Ê", "Ë", "Ì", "Î", "Ý", "¡"
+
+// Widescreen touch and the bag icon (wide_touch.cpp), as in game_ie2fr.h: the same code in main
+// (func_0203f1dc, Bag_SetPlace func_0209e2c8, Bag_GetPlace func_0209e2d8); the touch point in the
+// bss and the code of overlays 0 (FieldMenu_OnTouch, Sprite_SetShown) 0x620 lower here. Checked
+// on the BEEP cartridge on 2026-12-11: same bytes at the shifted addresses, the literals of
+// func_0203f1dc point at 0x020C3EC0, the call at 0x021059B8 still reaches Bag_SetPlace.
+#define NTR_WIDE_TOUCH_DATA 0x020C3EC0u
+#define NTR_WIDE_TOUCH_OVERLAY 0u
+#define NTR_WIDE_TOUCH_OVERLAY_AT 0x021059BCu
+#define NTR_WIDE_BAG_OVERLAY 0u
+#define NTR_WIDE_BAG_DRAG_RET 0x021059BCu
+#define NTR_WIDE_BAG_ICON_X 0x104u
+#define NTR_WIDE_BAG_PLACE 0x938u
+#define NTR_WIDE_BAG_MAX_X 224
+#define NTR_WIDE_BAG_RIGHT 30
+#define NTR_WIDE_BAG_SPRITE 0xFAu
+#define NTR_WIDE_BAG_SET_SHOWN 0x02100520u

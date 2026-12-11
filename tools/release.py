@@ -353,6 +353,21 @@ def stage_game_files(top: Path, game: str):
         shutil.copytree(ini_path.parent, top / "mods" / ini_path.parent.name)
 
 
+def builtin_mod_owners(games: list[str]) -> dict[str, str]:
+    """The id (folder name) of each game's bundled mods, with its game. The launcher copies the
+    mods of every game of the kit into the player's single mods/ folder (shared by every
+    version), so two games may not bring a mod of the same id: SystemExit then."""
+    owners: dict[str, str] = {}
+    for game in games:
+        for ini_path in sorted((ROOT / "config" / game / "mods").glob("*/mod.ini")):
+            mod = ini_path.parent.name
+            if mod.lower() in owners:
+                sys.exit(f"error: config/{game}/mods/{mod} has the id of a mod of {owners[mod.lower()]}: "
+                         "the mods of a kit share one folder, give it another name")
+            owners[mod.lower()] = game
+    return owners
+
+
 def stage_licenses(top: Path, imgui: Path, sdl: Path | None):
     """licenses/: the licences of the third-party components shipped."""
     folder = top / "licenses"
@@ -475,6 +490,7 @@ def main() -> int:
         stage_kit_sdl3(sdk, platform)
     # Each game in games/<game>/; the main one also at the top, with the versions of every
     # game (a launcher that knows games/ builds each game from its own folder).
+    builtin_mod_owners(games)
     every = [v for g in games for v in game_versions(g)[1]]
     stage_game(sdk, game, every)
     with open(sdk / "game.txt", "a") as f:

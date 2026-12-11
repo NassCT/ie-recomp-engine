@@ -84,7 +84,10 @@
 //   NTR_LIGHT_FRAMES      "first-last": those frames are light, as when the window catches up
 //   NTR_WINDOW_SHOT       "frame:path": the whole window (overlays included) as a BMP
 //   NTR_TOUCH_HOLD        touch controls held by fingers that never lift, for pictures of
-//                         the pressed look: "a,r,start,ff,up-right" (place_touch_controls)
+//                         the pressed look: "a,r,start,ff,up-right" (place_touch_controls);
+//                         "hide" hides them by hand (only the handle stays); "ff-tap" taps
+//                         (lifted ten frames later)
+//   NTR_TOUCH_CLOCK       "frames": touch.autohide counts frames (60 a second), not time
 //   NTR_MENU_SHOT         "frame:path": opens the pause menu at that frame, saves it as a
 //                         PNG a few frames later and quits (NTR_UI_PAGE picks the page)
 //   NTR_UI_SCROLL         with NTR_MENU_SHOT: the page scrolled that far down (percent)
@@ -482,6 +485,7 @@ struct TouchControls {
     float opacity = 0.6f;       // touch.opacity
     float size = 1;             // touch.size
     bool touchscreen = false;   // a finger was seen, or the system has a touch screen
+    touch::AutoHide autohide;   // touch.autohide (seconds, 0 = never)
 };
 
 App g_app;
@@ -1727,26 +1731,61 @@ void place_touch_controls() {
                   {"up-right", touch::kDpad, 0.45f, -0.45f}};
     std::string list = hold;
     uint64_t id = 0xF1F0000;
+    static bool hid = false;
+    static std::map<uint64_t, uint64_t> taps;  // "-tap" fingers: the frame they were put down
+    bool changed = false;
     for (size_t at = 0; at <= list.size();) {
         const size_t end = std::min(list.find(',', at), list.size());
-        const std::string name = list.substr(at, end - at);
+        std::string name = list.substr(at, end - at);
         at = end + 1;
         id++;
+        if (name == "hide" && !hid) {
+            hid = true;
+            g_touch.pad.set_hidden(true);
+        }
+        // "ff-tap": a tap, lifted ten frames later (fast forward stays on: a switch).
+        const bool tap = name.size() > 4 && name.compare(name.size() - 4, 4, "-tap") == 0;
+        if (tap) {
+            name.resize(name.size() - 4);
+            auto t = taps.find(id);
+            if (t != taps.end()) {
+                if (g_touch.pad.has(id) && g_clock.frame >= t->second + 10) {
+                    g_touch.pad.up(id);
+                    changed = true;
+                }
+                continue;
+            }
+            taps[id] = g_clock.frame;
+        }
         for (const auto& n : kNames) {
             if (name != n.name) continue;
             if (const touch::Button* b = g_touch.pad.find(n.control)) {
-                g_touch.pad.up(id);
-                g_touch.pad.down(id, b->cx + n.dx * b->rx, b->cy + n.dy * b->rx);
+                // Pressed once (fast forward is a switch), then moved with the controls.
+                if (g_touch.pad.has(id)) {
+                    g_touch.pad.move(id, b->cx + n.dx * b->rx, b->cy + n.dy * b->rx);
+                } else {
+                    g_touch.pad.down(id, b->cx + n.dx * b->rx, b->cy + n.dy * b->rx);
+                    changed = true;
+                }
             }
         }
     }
+    if (changed) refresh_input();
 }
 
+// Fast forward is a switch, like its toggle key (F2): the same latch, on at one tap and off at
+// the next.
 uint32_t touch_held() {
     if (!touch_controls_shown()) return 0;
     uint32_t bits = g_touch.pad.ds_bits();  // the DS buttons have the same bits as Bind
-    if (g_touch.pad.held(touch::kFastForward)) bits |= bit(kBindFastForward);
+    if (g_touch.pad.held(touch::kFastForward)) bits |= bit(kBindFastForwardToggle);
     return bits;
+}
+
+// The clock of touch.autohide, in seconds (NTR_TOUCH_CLOCK=frames: the frames, for tests).
+double touch_now() {
+    static const bool frames = same_text(std::getenv("NTR_TOUCH_CLOCK") ? std::getenv("NTR_TOUCH_CLOCK") : "", "frames");
+    return frames ? double(g_clock.frame) / 60.0 : double(SDL_GetTicks()) / 1000.0;
 }
 
 void read_layout_settings();  // below, with the settings
@@ -1783,8 +1822,13 @@ void touch_event(const SDL_Event& ev) {
     if (shown) place_touch_controls();
     int tx, ty;
     switch (ev.type) {
-        case SDL_EVENT_FINGER_DOWN:
-            if (shown && g_touch.pad.down(id, x, y)) break;
+        case SDL_EVENT_FINGER_DOWN: {
+            // Faded out (touch.autohide): this touch only brings them back (or is the stylus);
+            // hidden by hand, the handle is still a control.
+            const double now = touch_now();
+            const bool gone = shown && !g_touch.pad.hidden() && g_touch.autohide.gone(now);
+            g_touch.autohide.touched(now);
+            if (shown && !gone && g_touch.pad.down(id, x, y)) break;
             // One stylus: a second finger on the screen does nothing.
             if (!g_touch.pad.has_stylus() && window_to_touch(wx, wy, tx, ty)) {
                 g_touch.pad.stylus(id, x, y);
@@ -1793,6 +1837,7 @@ void touch_event(const SDL_Event& ev) {
                 g_in.touch_y = ty;
             }
             break;
+        }
         case SDL_EVENT_FINGER_MOTION:
             g_touch.pad.move(id, x, y);
             if (g_touch.pad.is_stylus(id) && window_to_touch(wx, wy, tx, ty)) {
@@ -1811,14 +1856,21 @@ void touch_event(const SDL_Event& ev) {
 void ensure_ui();  // below, with the overlays
 
 // The touch controls, drawn by the pause menu's library in the launcher's style (ui.h
-// touch_controls), over the picture in an overlay frame.
+// touch_controls), over the picture in an overlay frame. Faded out by touch.autohide (not
+// while a finger holds one); hidden by hand, only the handle that brings them back.
 void draw_touch_controls() {
     if (!touch_controls_shown()) return;
     place_touch_controls();
+    const double now = touch_now();
+    if (g_touch.pad.holding()) g_touch.autohide.touched(now);
+    const bool hidden = g_touch.pad.hidden();
+    const float alpha = hidden ? 1.0f : g_touch.autohide.alpha(now);
+    if (alpha <= 0) return;
     ensure_ui();
     const uint32_t ds = g_touch.pad.ds_bits();
     std::vector<ui::TouchButton> buttons;
     for (const touch::Button& b : g_touch.pad.buttons()) {
+        if (hidden && b.control != touch::kHide) continue;
         ui::TouchButton t;
         t.cx = b.cx;
         t.cy = b.cy;
@@ -1844,12 +1896,16 @@ void draw_touch_controls() {
             case touch::kSelect: t.kind = ui::TouchKind::Small; break;
             case touch::kMenu: t.kind = ui::TouchKind::Menu; break;
             case touch::kLayout: t.kind = ui::TouchKind::Layout; break;
-            default: t.kind = ui::TouchKind::FastForward; break;
+            case touch::kHide: t.kind = hidden ? ui::TouchKind::Show : ui::TouchKind::Hide; break;
+            default:  // fast forward: lit while on (a switch)
+                t.kind = ui::TouchKind::FastForward;
+                t.held = t.held || g_in.ff_latched;
+                break;
         }
         buttons.push_back(t);
     }
     ui::begin_overlay_frame(g_video.renderer);
-    ui::touch_controls(buttons, g_touch.pad.unit(), g_touch.opacity, !phone_layout_now().stacked);
+    ui::touch_controls(buttons, g_touch.pad.unit(), g_touch.opacity * alpha, !phone_layout_now().stacked);
     ui::end_overlay_frame(g_video.renderer);
 }
 
@@ -1888,6 +1944,7 @@ void enter_foreground() {
     savestate_delete(kSuspendSlot);
     audio_resume();
     restart_pacing();
+    g_touch.autohide.touched(touch_now());  // the touch controls show again
 }
 
 // The Android back button: the pause menu (it closes it too).
@@ -2683,6 +2740,7 @@ void read_layout_settings() {
     g_touch.mode = cfg.get("touch", "controls");
     g_touch.opacity = cfg.get_int("touch", "opacity", 10, 100) / 100.0f;
     g_touch.size = cfg.get_int("touch", "size", 50, 200) / 100.0f;
+    g_touch.autohide.set_delay(cfg.get_int("touch", "autohide", 0, 60));
     g_video.column_right = same_text(cfg.get("video", "wide_side"), "right");
     g_video.swap = cfg.get_bool("video", "swap_screens");
     g_video.widescreen = !g_video.overlay                     ? 0
@@ -3593,6 +3651,11 @@ void host_request_reset(uint32_t parameter) {
 }
 
 const Config& host_config() { return g_app.config; }
+
+void host_config_edit(bool (*edit)(Config& config)) {
+    if (edit(g_app.config) && !g_app.config_path.empty() && !config_save(g_app.config_path, g_app.config))
+        NTR_LOG("[config] could not write %s\n", g_app.config_path.c_str());
+}
 
 void host_set_command_line(const std::vector<std::string>& args) { g_app.command_line = args; }
 

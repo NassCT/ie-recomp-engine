@@ -107,7 +107,8 @@ void achievement_popup(const Achievement& achievement, SDL_Renderer* renderer, c
 
 // One control of the virtual gamepad (runtime/src/touch_pad.h), in output pixels of an overlay
 // frame: its centre and half sizes (the radius for the round ones).
-enum class TouchKind { Dpad, Face, Shoulder, Small, Menu, Layout, FastForward };
+// Hide: the button that hides them by hand; Show: the small handle left at its place then.
+enum class TouchKind { Dpad, Face, Shoulder, Small, Menu, Layout, FastForward, Hide, Show };
 struct TouchButton {
     TouchKind kind = TouchKind::Face;
     float cx = 0, cy = 0, rx = 0, ry = 0;
@@ -119,8 +120,8 @@ struct TouchButton {
 constexpr uint32_t kTouchRight = 1, kTouchLeft = 2, kTouchUp = 4, kTouchDown = 8;
 // Draws the controls in the launcher's style over the game picture, between
 // begin_overlay_frame and end_overlay_frame. `unit` is the controls' unit (a tenth of the short
-// side times touch.size), `opacity` touch.opacity (0.1 to 1); `to_stacked` picks the layout
-// button's icon (the arrangement it switches to).
+// side times touch.size), `opacity` touch.opacity (0.1 to 1, times the fading of touch.autohide);
+// `to_stacked` picks the layout button's icon (the arrangement it switches to).
 void touch_controls(const std::vector<TouchButton>& buttons, float unit, float opacity, bool to_stacked);
 
 // --- tests ---------------------------------------------------------------------------------

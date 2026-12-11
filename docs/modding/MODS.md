@@ -150,8 +150,10 @@ of patched files cost about 0.1 s more at start.
 in the game's pause menu (the Esc key), Settings → **Mods**: the list of the mods that have options and, when one is
 opened, its submenu, with a dropdown per option (the launcher's Mods page says they are there). The submenu only
 works with the mod on. The choice goes to `ie2firestorm.ini`, under
-`[mod_settings]`, by the mod's name (`name` in `mod.ini`), so it also holds for the mod's new versions (and a mod
-renamed starts again from its defaults):
+`[mod_settings]`, by the mod's id (its folder in `mods/`, without `.zip`), so it also holds for the mod's new
+versions and a new `name`. Versions before 0.1.32 stored it by the `name` in `mod.ini`: the game still reads such a
+choice, under the current `name` or one listed in `former_names = Old name | Older name` in `mod.ini`, and moves it
+under the id:
 
 ```json
 {"settings": [{
@@ -166,7 +168,7 @@ renamed starts again from its defaults):
 
 ```ini
 [mod_settings]
-My translation / hd_font = my-font
+my-translation / hd_font = my-font
 ```
 
 A label or hint is a text (any language) or `{"en": ..., "fr": ..., "it": ..., "ja": ...}` (the interface's language,
@@ -351,7 +353,7 @@ and European cartridges; none yet for Inazuma Eleven):
 
 | Mod | What it is |
 |---|---|
-| `TexteHD`: « Texte HD (police au choix) », « HD text (choose a font) » | the game's text drawn again at the window's resolution with a font picked in its options, Atkinson Hyperlegible or Rubik (**HD text** above; SIL Open Font License, licences in `hd/`). Its default, « The game's letters », replaces nothing: on, with that default, the text is the DS's. Made by `tools/hd_text.py` (`--text-only` writes its `mod.ini` and `settings.json` again without the game); the folder name `TexteHD` is its id, kept |
+| `TexteHD` (French IE2): « Texte HD (police au choix) »; `TexteHD-en` (European IE2): « HD text (choose a font) » | the game's text drawn again at the window's resolution with a font picked in its options, Atkinson Hyperlegible or Rubik (**HD text** above; SIL Open Font License, licences in `hd/`). Its default, « The game's letters », replaces nothing: on, with that default, the text is the DS's. Made by `tools/hd_text.py` (`--text-only` writes its `mod.ini` and `settings.json` again without the game); the folder name (`TexteHD`, `TexteHD-en`) is its id, kept, and differs from game to game because the launcher puts the mods of every game in one `mods/` folder |
 
 ## Planned kinds of mod
 

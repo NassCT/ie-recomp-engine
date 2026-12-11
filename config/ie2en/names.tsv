@@ -366,6 +366,9 @@ main	0x02032910	NNS_FndInsertListObject	port ie2fr: same function sizes as there
 main	0x02032974	NNS_FndRemoveListObject	port ie2fr: same function sizes as there, 3 neighbours on each side
 main	0x020329d4	NNS_FndGetNextListObject	port ie2fr: same function sizes as there, 3 neighbours on each side
 main	0x020329ec	NNS_FndGetPrevListObject	port ie2fr: same function sizes as there, 3 neighbours on each side
+main	0x0203f1dc	Input_PollTouch	calls TP_RequestSamplingAsync and TP_WaitRawResult into a ring of 3 TPData (0x020C3F00), then copies the last good one to 0x020C3EC0 for the touch listeners (BEEP: checked by hand on 2026-12-11)
+main	0x0209e2c8	Bag_SetPlace	stores x, y (halfwords) at r0 + 0x938, 0x93A; called by the drag of the bag icon (ov000 0x021059B8) (BEEP: checked by hand on 2026-12-11)
+main	0x0209e2d8	Bag_GetPlace	reads the place stored by Bag_SetPlace into *r1, *r2, x clamped to 1..224 (0 or less: 224), y to 1..160 (BEEP: checked by hand on 2026-12-11)
 main	0x020339d0	Font_BlitLinear4	port ie2fr: same function sizes as there, 3 neighbours on each side
 main	0x02033b60	Font_BlitLinear8	port ie2fr: same function sizes as there, 3 neighbours on each side
 main	0x0203431c	Font_BlitTiled4	port ie2fr: same function sizes as there, 3 neighbours on each side
@@ -375,6 +378,7 @@ main	0x02035210	Font2_BlitTiled8	port ie2fr: same function sizes as there, 3 nei
 main	0x020353a4	Font2_BlitLinear4	port ie2fr: same function sizes as there, 3 neighbours on each side
 main	0x02035584	Font2_BlitLinear8	port ie2fr: same function sizes as there, 3 neighbours on each side
 main	0x020405cc	Fonts_Load	port ie2fr: same function sizes as there, 3 neighbours on each side
+ov000	0x021057b8	FieldMenu_OnTouch	the field menu's touch handler (r0: the menu, r1: the touch point), called every frame on the field; drags the bag icon (calls Bag_SetPlace at 0x021059B8) (BEEP: checked by hand on 2026-12-11)
 main	0x020a01cc	Task_ClearEntries	port ie2fr: same function sizes as there, 3 neighbours on each side
 main	0x020a01f0	Task_Exit	port ie2fr: same function sizes as there, 3 neighbours on each side
 main	0x020a022c	Task_SwitchToScheduler	port ie2fr: same function sizes as there, 3 neighbours on each side

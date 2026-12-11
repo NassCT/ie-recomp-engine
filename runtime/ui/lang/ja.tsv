@@ -344,4 +344,6 @@ Opacity	見えやすさ
 How visible the touch controls are.	タッチ操作の見えやすさです。
 Size	大きさ
 The size of the touch controls.	タッチ操作の大きさです。
+Hide after	自動で隠す
+The touch controls fade out after this many seconds without a touch and come back at the next touch; 0 keeps them shown. The button with the eye hides them by hand.	画面に触れないままこの秒数がたつとタッチ操作が消え、次に触れると戻ります。0 なら常に表示します。目のボタンで手動で隠せます。
 Touch the bottom screen to use it as the stylus. The button with three bars opens the menu; Back does too.	下画面に触れるとタッチペンとして使えます。メニューのボタンか「戻る」でメニューを開きます。

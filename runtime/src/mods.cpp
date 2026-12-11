@@ -97,7 +97,8 @@ struct Mod {
     std::string description;  // from mod.ini, shown in the pause menu
     bool hd = false;       // has an hd/ folder (HD fonts or textures)
     bool music = false;    // has a music/ folder
-    std::string name;      // [mod] name from mod.ini, else the folder; keys its options
+    std::string name;      // [mod] name from mod.ini, else the folder
+    ModKey key;            // keys its options: the folder, then the names they had before
     std::vector<ModSetting> settings;  // from settings.json
 };
 
@@ -110,6 +111,7 @@ struct HdSet {
 // What stays known about each mod in use, in load order.
 struct ActiveMod {
     std::string name, version, description;
+    ModKey key;
     std::vector<ModSetting> settings;
     std::vector<HdSet> hd;
 };
@@ -390,6 +392,7 @@ Mod scan_mod(const std::string& folder, const std::map<std::string, const NitroF
     mod.description = ini.get("mod", "description");
     const std::string ini_name = ini.get("mod", "name");
     mod.name = ini_name.empty() ? folder : ini_name;
+    mod.key = mod_key(folder, ini_name, ini.get("mod", "former_names"));
 
     // settings.json
     if (const ModPackage::Entry* e = pkg.find(kModSettingsFile); e && pkg.read(*e, bytes, error)) {
@@ -841,7 +844,7 @@ std::vector<std::string> apply_mods() {
     session_info("mods", summary.empty() ? "none" : summary);
     for (const Mod& mod : mods) {
         if (!mod.errors.empty()) continue;
-        g_active_mods.push_back({mod.name, mod.version, mod.description, mod.settings, load_hd_fonts(mod)});
+        g_active_mods.push_back({mod.name, mod.version, mod.description, mod.key, mod.settings, load_hd_fonts(mod)});
         if (const size_t added = register_hd_textures(mod)) {
             NTR_LOG("[mods] %s: %zu HD textures\n", mod.folder.c_str(), added);
         }
@@ -849,6 +852,12 @@ std::vector<std::string> apply_mods() {
             NTR_LOG("[mods] %s: %zu music tracks\n", mod.folder.c_str(), added);
         }
     }
+    // Choices stored by older versions under the mod's name move under its id.
+    host_config_edit([](Config& config) {
+        bool changed = false;
+        for (const ActiveMod& mod : g_active_mods) changed = mod_settings_migrate(config, mod.key, mod.settings) || changed;
+        return changed;
+    });
     mods_apply_settings(host_config());
     if (files.empty() && overlays.empty()) return in_use;
 
@@ -953,7 +962,7 @@ void mods_apply_settings(const Config& config) {
         const HdSet* chosen = &mod.hd.front();
         for (const ModSetting& setting : mod.settings) {
             if (setting.id != "hd_font") continue;
-            const std::string choice = mod_setting_get(config, mod.name, setting);
+            const std::string choice = mod_setting_get(config, mod.key, setting);
             chosen = nullptr;
             for (const HdSet& set : mod.hd) {
                 if (set.id == choice) chosen = &set;
@@ -996,7 +1005,7 @@ bool mods_music(const std::string& name, std::vector<uint8_t>& wav) {
 std::vector<ModSettings> mods_settings() {
     std::vector<ModSettings> result;
     for (const ActiveMod& mod : g_active_mods) {
-        if (!mod.settings.empty()) result.push_back({mod.name, mod.version, mod.description, true, mod.settings});
+        if (!mod.settings.empty()) result.push_back({mod.name, mod.key, mod.version, mod.description, true, mod.settings});
     }
     return result;
 }

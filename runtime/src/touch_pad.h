@@ -19,6 +19,12 @@
 // on a control holds it until it is lifted; the D-pad follows the finger's direction (eight
 // ways) and the face buttons follow it from one to the next. A finger anywhere else on the
 // bottom screen is the stylus.
+//
+// Fast forward is a switch (on at one tap, off at the next). The button with the eye hides the
+// controls by hand: only a small handle stays, at its place, to bring them back. With
+// touch.autohide, they fade out after that many seconds without a touch and come back at the
+// next touch anywhere (AutoHide); that touch only brings them back, unless it lands on the
+// bottom screen, where it is the stylus as always.
 #pragma once
 
 #include <algorithm>
@@ -113,7 +119,8 @@ enum Control : int {
     kSelect,
     kMenu,
     kLayout,       // stacked <-> side by side
-    kFastForward,  // held
+    kFastForward,  // a switch: on at one tap, off at the next (host.cpp)
+    kHide,         // hides the controls by hand; the small handle left at its place shows them
     kControlCount
 };
 
@@ -156,9 +163,10 @@ public:
             const float cx = a.x + a.w / 2;
             add(kSelect, Shape::Pill, cx - 1.25f * u, side_row, 1.0f * u, 0.34f * u, "SELECT");
             add(kStart, Shape::Pill, cx + 1.25f * u, side_row, 1.0f * u, 0.34f * u, "START");
-            add(kLayout, Shape::Circle, cx - 1.15f * u, top_row, 0.45f * u, 0.45f * u, "");
-            add(kMenu, Shape::Circle, cx, top_row, 0.45f * u, 0.45f * u, "");
-            add(kFastForward, Shape::Circle, cx + 1.15f * u, top_row, 0.45f * u, 0.45f * u, ">>");
+            add(kHide, Shape::Circle, cx - 1.725f * u, top_row, 0.45f * u, 0.45f * u, "");
+            add(kLayout, Shape::Circle, cx - 0.575f * u, top_row, 0.45f * u, 0.45f * u, "");
+            add(kMenu, Shape::Circle, cx + 0.575f * u, top_row, 0.45f * u, 0.45f * u, "");
+            add(kFastForward, Shape::Circle, cx + 1.725f * u, top_row, 0.45f * u, 0.45f * u, ">>");
         } else {
             // Over the screens (landscape, or a portrait screen without room): everything in
             // two columns at the sides, the D-pad and the face buttons low, for the thumbs.
@@ -167,7 +175,8 @@ public:
             side_row = top_row + 1.45f * u;
             add(kMenu, Shape::Circle, cxl - 0.75f * u, side_row, 0.45f * u, 0.45f * u, "");
             add(kLayout, Shape::Circle, cxl + 0.75f * u, side_row, 0.45f * u, 0.45f * u, "");
-            add(kFastForward, Shape::Circle, cxr, side_row, 0.45f * u, 0.45f * u, ">>");
+            add(kFastForward, Shape::Circle, cxr - 0.75f * u, side_row, 0.45f * u, 0.45f * u, ">>");
+            add(kHide, Shape::Circle, cxr + 0.75f * u, side_row, 0.45f * u, 0.45f * u, "");
             const float pills = std::min(side_row + 1.3f * u, cy_main - 2.55f * u);
             add(kSelect, Shape::Pill, cxl, std::max(pills, side_row + 0.9f * u), 0.95f * u, 0.32f * u, "SELECT");
             add(kStart, Shape::Pill, cxr, std::max(pills, side_row + 0.9f * u), 0.95f * u, 0.32f * u, "START");
@@ -210,13 +219,30 @@ public:
 
     // Fingers. `down` returns true when the finger took a control (else it may be the stylus:
     // the caller then calls stylus()).
+    // Hidden by hand, only the handle (kHide) is a control.
     bool down(uint64_t id, float x, float y) {
         const int c = hit(x, y);
-        if (c < 0) return false;
+        if (c < 0 || (hidden_ && c != kHide)) return false;
         fingers_[id] = Finger{c, x, y};
         if (c == kLayout) layout_presses_++;
         if (c == kMenu) menu_presses_++;
+        if (c == kHide) set_hidden(!hidden_);
         return true;
+    }
+    // Hidden by hand: what the other fingers held is let go (the stylus stays).
+    void set_hidden(bool hidden) {
+        hidden_ = hidden;
+        if (!hidden) return;
+        for (auto it = fingers_.begin(); it != fingers_.end();) {
+            if (it->second.control >= 0 && it->second.control != kHide) it = fingers_.erase(it);
+            else ++it;
+        }
+    }
+    bool hidden() const { return hidden_; }
+    bool has(uint64_t id) const { return fingers_.count(id) != 0; }
+    // A finger holds a control (not the stylus): the controls stay shown meanwhile.
+    bool holding() const {
+        return std::any_of(fingers_.begin(), fingers_.end(), [](const auto& f) { return f.second.control >= 0; });
     }
     void stylus(uint64_t id, float x, float y) { fingers_[id] = Finger{-1, x, y}; }
     // A finger moved: a face button follows it to another face button.
@@ -296,6 +322,31 @@ private:
     std::map<uint64_t, Finger> fingers_;
     float unit_ = 1;
     int menu_presses_ = 0, layout_presses_ = 0;
+    bool hidden_ = false;
+};
+
+// touch.autohide: the controls fade out `delay` seconds after the last touch (over kFade
+// seconds) and come back at the next one. 0: always shown. Times in seconds, from any clock.
+class AutoHide {
+public:
+    static constexpr double kFade = 0.4;
+    void set_delay(double seconds) { delay_ = std::max(0.0, seconds); }
+    double delay() const { return delay_; }
+    void touched(double now) { last_ = now; }
+    // 1 shown, 0 gone, in between while fading. The clock starts at the first call.
+    float alpha(double now) {
+        if (last_ < 0) last_ = now;
+        if (delay_ <= 0) return 1;
+        const double idle = now - last_ - delay_;
+        if (idle <= 0) return 1;
+        return float(std::max(0.0, 1.0 - idle / kFade));
+    }
+    // Gone: the next touch only brings them back.
+    bool gone(double now) { return alpha(now) <= 0; }
+
+private:
+    double delay_ = 0;
+    double last_ = -1;
 };
 
 }  // namespace ntr::touch

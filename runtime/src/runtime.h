@@ -146,6 +146,8 @@ bool host_fast_forward();  // true while fast forward is on (the window then ski
 // native size and the enlarged pictures are not built, so the game keeps its speed.
 bool host_light_frame();
 const Config& host_config();  // the .ini file over the defaults (defaults only when headless)
+// Lets `edit` change the settings and saves them to the .ini file when it returns true.
+void host_config_edit(bool (*edit)(Config& config));
 uint16_t host_keyinput();  // REG_KEYINPUT value, active low
 uint16_t host_extkeys();   // ARM7 EXTKEYIN value (X, Y, pen, hinge), active low
 bool host_touch(int& x, int& y);  // bottom-screen pixel (0-255, 0-191); true while the pen is down

@@ -344,4 +344,6 @@ Opacity	Opacità
 How visible the touch controls are.	Quanto sono visibili i comandi touch.
 Size	Dimensione
 The size of the touch controls.	La dimensione dei comandi touch.
+Hide after	Nascondi dopo
+The touch controls fade out after this many seconds without a touch and come back at the next touch; 0 keeps them shown. The button with the eye hides them by hand.	I comandi touch svaniscono dopo questo numero di secondi senza toccare lo schermo e tornano al tocco successivo; 0 li lascia visibili. Il pulsante con l'occhio li nasconde a mano.
 Touch the bottom screen to use it as the stylus. The button with three bars opens the menu; Back does too.	Tocca lo schermo inferiore per usarlo come lo stilo. Il pulsante con tre barre apre il menu, come il tasto Indietro.

@@ -1440,6 +1440,12 @@ void display_page() {
         int value = g_session.config->get_int("touch", "size", 50, 200);
         if (slider("##touch_size", value, 50, 200, 5, " %")) store("touch", "size", std::to_string(value));
     });
+    opt(L("Hide after"),
+        L("The touch controls fade out after this many seconds without a touch and come back at the next touch; 0 keeps them shown. The button with the eye hides them by hand."),
+        U(kSliderW), U(20), [] {
+            int value = g_session.config->get_int("touch", "autohide", 0, 60);
+            if (slider("##touch_autohide", value, 0, 60, 1, " s")) store("touch", "autohide", std::to_string(value));
+        });
     tip(L("Touch the bottom screen to use it as the stylus. The button with three bars opens the menu; Back does too."));
     if (false) {
 #endif
@@ -1734,7 +1740,7 @@ void mods_page() {
         for (const ModSetting& setting : mod->settings) {
             std::vector<std::string> labels;
             int chosen = -1;
-            const std::string current = mod_setting_get(*g_session.config, mod->name, setting);
+            const std::string current = mod_setting_get(*g_session.config, mod->key, setting);
             for (size_t i = 0; i < setting.choices.size(); i++) {
                 labels.push_back(setting.choices[i].label.get());
                 if (setting.choices[i].id == current) chosen = int(i);
@@ -1745,7 +1751,7 @@ void mods_page() {
             opt(setting.label.get().c_str(), hint.c_str(), box.x, box.y, [&] {
                 const int pressed = seg("choice", labels, chosen);
                 if (pressed >= 0 && pressed != chosen) {
-                    mod_setting_set(*g_session.config, mod->name, setting.id, setting.choices[size_t(pressed)].id);
+                    mod_setting_set(*g_session.config, mod->key, setting.id, setting.choices[size_t(pressed)].id);
                     commit();
                 }
             });
@@ -2772,17 +2778,38 @@ void touch_slab(ImDrawList* dl, const TouchInk& k, ImVec2 c, float rx, float ry,
     }
 }
 
-// Text centred on c, `px` pixels high (the font's line), the italic fonts nudged to look centred.
+// The box of the ink of `text` (ASCII) drawn at (0, 0) with `font` at `px` pixels: from the
+// glyphs' own boxes, not from the line (Kanit's line has more room above the capitals than
+// below them, and an italic letter's advance is not where its ink is).
+ImVec4 text_ink(ImFont* font, float px, const char* text) {
+    ImFontBaked* baked = font->GetFontBaked(px);
+    const float scale = px / baked->Size;
+    float x = 0, x0 = FLT_MAX, y0 = FLT_MAX, x1 = -FLT_MAX, y1 = -FLT_MAX;
+    for (const char* p = text; *p; p++) {
+        const ImFontGlyph* g = baked->FindGlyph(ImWchar(static_cast<unsigned char>(*p)));
+        if (!g) continue;
+        if (g->Visible) {
+            x0 = std::min(x0, x + g->X0 * scale);
+            x1 = std::max(x1, x + g->X1 * scale);
+            y0 = std::min(y0, g->Y0 * scale);
+            y1 = std::max(y1, g->Y1 * scale);
+        }
+        x += g->AdvanceX * scale;
+    }
+    if (x0 > x1) return ImVec4(0, 0, 0, 0);
+    return ImVec4(x0, y0, x1, y1);
+}
+
+// Text whose ink is centred on c, `px` pixels high (the font's line).
 void touch_text(ImDrawList* dl, ImFont* font, float px, ImVec2 c, ImU32 col, const char* text) {
-    const ImVec2 ts = font->CalcTextSizeA(px, FLT_MAX, 0, text);
-    const bool italic = font == g_fonts.heavy || font == g_fonts.label;
-    // Kanit's line has more room above the capitals than below them.
-    const ImVec2 at(std::round(c.x - ts.x / 2 + (italic ? px * 0.02f : 0)), std::round(c.y - ts.y / 2 + (italic ? px * 0.035f : 0)));
+    const ImVec4 ink = text_ink(font, px, text);
+    // AddText snaps the position to whole pixels: so does this.
+    const ImVec2 at(std::floor(c.x - (ink.x + ink.z) / 2 + 0.5f), std::floor(c.y - (ink.y + ink.w) / 2 + 0.5f));
     dl->AddText(font, px, at, col, text);
 }
 
-// The D-pad: a rounded cross of glass on a faint round plate, an arrow on each arm; the arms
-// held light up in the launcher's blue.
+// The D-pad: a rounded cross of glass on a faint round plate, an arrow on each arm; an arm
+// held looks pushed in and its arrow lights up (two arms for a diagonal).
 void touch_dpad(ImDrawList* dl, const TouchInk& k, const TouchButton& b) {
     const ImVec2 c(b.cx, b.cy);
     const float len = b.rx * 0.94f, half = b.rx * 0.33f, round = half * 0.35f;
@@ -2811,50 +2838,85 @@ void touch_dpad(ImDrawList* dl, const TouchInk& k, const TouchButton& b) {
     dl->PathFillConcave(k.col(rgba(0, 0, 0), 0.35f));
     cross(0, 0);
     fill_path(dl, k.col(kGlassTop, 0.85f), k.col(kGlassBottom, 0.85f), c.y - len, c.y + len, false);
-    // The arms held, lit from the middle to their end.
+    // The arms held look pushed in, as if the cross tilted under the thumb: the arm darker,
+    // deepest at its end, with a shadow inside its end and a light edge where it leaves the
+    // middle; the arm across from it a little raised (lighter). Only the arrow lights up.
     const struct {
-        uint32_t bit;
+        uint32_t bit, opposite;
         float dx, dy;
-    } arms[] = {{kTouchUp, 0, -1}, {kTouchDown, 0, 1}, {kTouchLeft, -1, 0}, {kTouchRight, 1, 0}};
+    } arms[] = {{kTouchUp, kTouchDown, 0, -1}, {kTouchDown, kTouchUp, 0, 1}, {kTouchLeft, kTouchRight, -1, 0}, {kTouchRight, kTouchLeft, 1, 0}};
     const float inset = k.edge * 1.5f;
-    for (const auto& arm : arms) {
-        if (!(b.ways & arm.bit)) continue;
-        const float near = half - inset, far = len - inset;  // the middle square stays unlit
-        ImVec2 lo, hi;
-        if (arm.dx != 0) {
-            lo = ImVec2(arm.dx > 0 ? c.x + near : c.x - far, c.y - half + inset);
-            hi = ImVec2(arm.dx > 0 ? c.x + far : c.x - near, c.y + half - inset);
+    const float near = half - inset, far = len - inset;  // the middle square stays as it is
+    auto arm_box = [&](float dx, float dy, float from, float to, ImVec2& lo, ImVec2& hi) {
+        if (dx != 0) {
+            lo = ImVec2(dx > 0 ? c.x + from : c.x - to, c.y - half + inset);
+            hi = ImVec2(dx > 0 ? c.x + to : c.x - from, c.y + half - inset);
         } else {
-            lo = ImVec2(c.x - half + inset, arm.dy > 0 ? c.y + near : c.y - far);
-            hi = ImVec2(c.x + half - inset, arm.dy > 0 ? c.y + far : c.y - near);
+            lo = ImVec2(c.x - half + inset, dy > 0 ? c.y + from : c.y - to);
+            hi = ImVec2(c.x + half - inset, dy > 0 ? c.y + to : c.y - from);
         }
-        const int first = dl->VtxBuffer.Size;
-        const ImDrawFlags ends = arm.dx > 0   ? ImDrawFlags_RoundCornersRight
-                                 : arm.dx < 0 ? ImDrawFlags_RoundCornersLeft
-                                 : arm.dy > 0 ? ImDrawFlags_RoundCornersBottom
-                                              : ImDrawFlags_RoundCornersTop;
-        dl->AddRectFilled(lo, hi, k.col(kOnRight, 0.95f), round * 0.7f, ends);
-        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size, c, ImVec2(c.x + arm.dx * far, c.y + arm.dy * far),
-                                                      k.col(kOnLeft, 0.95f), k.col(kCyan, 0.95f));
+    };
+    auto ends = [](float dx, float dy) {
+        return dx > 0 ? ImDrawFlags_RoundCornersRight : dx < 0 ? ImDrawFlags_RoundCornersLeft
+               : dy > 0 ? ImDrawFlags_RoundCornersBottom : ImDrawFlags_RoundCornersTop;
+    };
+    for (const auto& arm : arms) {
+        ImVec2 lo, hi;
+        if (b.ways & arm.bit) {
+            arm_box(arm.dx, arm.dy, near, far, lo, hi);
+            dl->AddRectFilled(lo, hi, k.col(rgba(0, 0, 0), 0.4f), round * 0.7f, ends(arm.dx, arm.dy));
+            const float t = std::max(k.edge * 1.6f, half * 0.12f);
+            if (arm.dx != 0) {  // lit from above: the sunken arm's upper side in shadow
+                dl->AddRectFilled(lo, ImVec2(hi.x, lo.y + t), k.col(rgba(0, 0, 0), 0.3f));
+            }
+            arm_box(arm.dx, arm.dy, near + (far - near) * 0.45f, far, lo, hi);  // deeper at the end
+            dl->AddRectFilled(lo, hi, k.col(rgba(0, 0, 0), 0.25f), round * 0.7f, ends(arm.dx, arm.dy));
+            // The shadow inside the end, the light edge by the middle.
+            arm_box(arm.dx, arm.dy, far - t, far, lo, hi);
+            dl->AddRectFilled(lo, hi, k.col(rgba(0, 0, 0), 0.35f), round * 0.7f, ends(arm.dx, arm.dy));
+            arm_box(arm.dx, arm.dy, near, near + k.edge, lo, hi);
+            dl->AddRectFilled(lo, hi, k.col(IM_COL32_WHITE, 0.16f));
+        } else if ((b.ways & arm.opposite) && !(b.ways & (arm.dx != 0 ? kTouchUp | kTouchDown : kTouchLeft | kTouchRight))) {
+            arm_box(arm.dx, arm.dy, near, far, lo, hi);
+            dl->AddRectFilled(lo, hi, k.col(IM_COL32_WHITE, 0.06f), round * 0.7f, ends(arm.dx, arm.dy));
+        }
     }
     cross(0, k.edge / 2);
-    dl->PathStroke(k.col(b.ways ? kOnEdge : kGlassEdge, 0.6f), ImDrawFlags_Closed, k.edge);
-    // A shallow dimple in the middle, an arrow on each arm.
+    dl->PathStroke(k.col(kGlassEdge, 0.6f), ImDrawFlags_Closed, k.edge);
+    // A shallow dimple in the middle, an arrow on each arm; a held arm's arrow, pushed in with
+    // its arm, lights up in the launcher's cyan with a soft glow.
     dl->AddCircleFilled(c, half * 0.55f, k.col(rgba(0, 0, 0), 0.22f), 32);
     dl->AddCircle(c, half * 0.55f, k.col(IM_COL32_WHITE, 0.08f), 32, k.edge * 0.8f);
     const float tip = len * 0.82f, base = len * 0.56f, wing = half * 0.42f;
     for (const auto& arm : arms) {
         const bool lit = (b.ways & arm.bit) != 0;
-        const ImU32 ink = k.col(lit ? IM_COL32_WHITE : kSkInk, lit ? 1.0f : 0.8f);
-        const ImVec2 t(c.x + arm.dx * tip, c.y + arm.dy * tip);
-        const ImVec2 m(c.x + arm.dx * base, c.y + arm.dy * base);
+        const float push = lit ? k.u * 0.035f : 0;  // the arm went down and out a little
+        const ImVec2 t(c.x + arm.dx * (tip + push), c.y + arm.dy * (tip + push) + push * 0.5f);
+        const ImVec2 m(c.x + arm.dx * (base + push), c.y + arm.dy * (base + push) + push * 0.5f);
         const ImVec2 w(arm.dy * wing, arm.dx * wing);  // across the arm
+        if (lit) {
+            const ImVec2 mid((t.x + m.x) / 2, (t.y + m.y) / 2);
+            for (int i = 0; i < 5; i++) dl->AddCircleFilled(mid, wing * (2.1f - 0.25f * float(i)), k.col(kCyan, 0.05f), 32);
+        }
+        const ImU32 ink = lit ? k.col(mix(kCyan, IM_COL32_WHITE, 0.35f)) : k.col(kSkInk, 0.8f);
         dl->AddTriangleFilled(t, ImVec2(m.x + w.x, m.y + w.y), ImVec2(m.x - w.x, m.y - w.y), ink);
     }
 }
 
+// An eye (the button that hides the controls, crossed out; the handle that shows them, open).
+void touch_eye(ImDrawList* dl, ImVec2 c, float s, ImU32 ink, float line, bool crossed) {
+    const float w = s * 1.05f, h = s * 0.62f;
+    dl->PathClear();
+    dl->PathLineTo(ImVec2(c.x - w, c.y));
+    dl->PathBezierQuadraticCurveTo(ImVec2(c.x, c.y - h * 1.6f), ImVec2(c.x + w, c.y), 12);
+    dl->PathBezierQuadraticCurveTo(ImVec2(c.x, c.y + h * 1.6f), ImVec2(c.x - w, c.y), 12);
+    dl->PathStroke(ink, ImDrawFlags_Closed, line);
+    dl->AddCircleFilled(c, s * 0.3f, ink, 20);
+    if (crossed) dl->AddLine(ImVec2(c.x - w * 0.85f, c.y + s * 0.85f), ImVec2(c.x + w * 0.85f, c.y - s * 0.85f), ink, line * 1.2f);
+}
+
 // The small round buttons' icons: the pause menu (three slanted bars), the other arrangement
-// of the screens, fast forward (two arrows).
+// of the screens, fast forward (two arrows), hide (an eye crossed out) and the handle (an eye).
 void touch_icon(ImDrawList* dl, const TouchInk& k, const TouchButton& b, bool to_stacked) {
     const ImVec2 c(b.cx, b.cy);
     const float s = b.rx * 0.42f;
@@ -2883,6 +2945,10 @@ void touch_icon(ImDrawList* dl, const TouchInk& k, const TouchButton& b, bool to
                 const float x = c.x - s * 0.95f + float(i) * s * 0.95f;
                 dl->AddTriangleFilled(ImVec2(x, c.y - s * 0.72f), ImVec2(x + s * 0.95f, c.y), ImVec2(x, c.y + s * 0.72f), ink);
             }
+            break;
+        case TouchKind::Hide:
+        case TouchKind::Show:
+            touch_eye(dl, c, s, ink, std::max(k.edge, s * 0.16f), b.kind == TouchKind::Hide);
             break;
         default:
             break;
@@ -2936,8 +3002,19 @@ void touch_controls(const std::vector<TouchButton>& buttons, float unit, float o
                 touch_slab(dl, k, c, b.rx, b.ry, b.held);
                 touch_text(dl, g_fonts.label, b.ry * 1.2f, c, k.col(b.held ? IM_COL32_WHITE : kSkInk), b.label);
                 break;
+            case TouchKind::Show: {
+                // Discreet: smaller and fainter than the buttons, alone where the eye was.
+                TouchInk faint = k;
+                faint.a = k.a * (b.held ? 0.9f : 0.55f);
+                TouchButton handle = b;
+                handle.rx = b.rx * 0.8f;
+                touch_disc(dl, faint, c, handle.rx, b.held ? kOnEdge : kGlassEdge, b.held, kOnRight, kOnLeft);
+                touch_icon(dl, faint, handle, to_stacked);
+                break;
+            }
             case TouchKind::Menu:
             case TouchKind::Layout:
+            case TouchKind::Hide:
             case TouchKind::FastForward: {
                 const bool ff = b.kind == TouchKind::FastForward;
                 touch_disc(dl, k, c, b.rx, b.held ? (ff ? kYellow : kOnEdge) : kGlassEdge, b.held, ff ? kOrange : kOnRight,

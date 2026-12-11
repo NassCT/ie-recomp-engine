@@ -58,7 +58,7 @@ class Ie2enConfigTest(unittest.TestCase):
         self.assertEqual(localize("data_iz/logic/fr/item.dat", "en"), "data_iz/logic/en/item.dat")
         self.assertEqual(localize("data_iz/font/FONT12.NFTR", "en"), "data_iz/font/FONT12.NFTR")
         self.assertEqual(mod_games("ie2en"), "BEEP, BEBP")
-        self.assertIn("game = BEEP, BEBP", (CONFIG / "mods" / "TexteHD" / "mod.ini").read_text(encoding="utf-8"))
+        self.assertIn("game = BEEP, BEBP", (CONFIG / "mods" / "TexteHD-en" / "mod.ini").read_text(encoding="utf-8"))
 
     def test_code_variants(self):
         rows = [line.split("\t") for line in (CONFIG / "code_variants.tsv").read_text(encoding="utf-8").splitlines()
@@ -72,6 +72,13 @@ class Ie2enConfigTest(unittest.TestCase):
             return sorted(line.split("\t")[2] for line in (ROOT / "config" / game / "names.tsv").read_text(encoding="utf-8").splitlines()
                           if line and not line.startswith("#"))
         self.assertEqual(names("ie2en"), names("ie2fr"))
+
+    def test_same_host_functions_as_ie2fr(self):
+        # Every function ie2fr replaces on the host (widescreen touch and bag included) is replaced here too.
+        def hle(game):
+            return sorted(line.split("\t")[1] for line in (ROOT / "config" / game / "hle.tsv").read_text(encoding="utf-8").splitlines()
+                          if line and not line.startswith("#"))
+        self.assertEqual(hle("ie2en"), hle("ie2fr"))
 
     def test_addresses_follow_ie2fr(self):
         fr, en = header_defines(ROOT / "runtime/src/game_ie2fr.h"), header_defines(ROOT / "runtime/src/game_ie2en.h")

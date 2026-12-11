@@ -99,5 +99,13 @@ class MacosKitTest(unittest.TestCase):
             self.assertEqual(len(digest), 64)
 
 
+class BuiltinModsTest(unittest.TestCase):
+    def test_every_game_has_its_own_mod_ids(self):
+        # The launcher copies the mods of every game of the kit into one mods/ folder.
+        owners = release.builtin_mod_owners(["ie2fr", "ie2en", "ie1", "ie1en", "ie1it"])
+        self.assertEqual(owners.get("textehd"), "ie2fr")
+        self.assertEqual(owners.get("textehd-en"), "ie2en")
+
+
 if __name__ == "__main__":
     unittest.main()

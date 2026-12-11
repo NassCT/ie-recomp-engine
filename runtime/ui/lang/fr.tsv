@@ -343,4 +343,6 @@ Opacity	Opacité
 How visible the touch controls are.	La visibilité des commandes tactiles.
 Size	Taille
 The size of the touch controls.	La taille des commandes tactiles.
+Hide after	Masquer après
+The touch controls fade out after this many seconds without a touch and come back at the next touch; 0 keeps them shown. The button with the eye hides them by hand.	Les commandes tactiles s'effacent après ce nombre de secondes sans toucher l'écran et reviennent au toucher suivant ; 0 les garde affichées. Le bouton à l'œil les cache à la main.
 Touch the bottom screen to use it as the stylus. The button with three bars opens the menu; Back does too.	Touchez l'écran du bas pour vous en servir comme du stylet. Le bouton aux trois barres ouvre le menu, la touche Retour aussi.
