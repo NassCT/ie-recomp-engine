@@ -238,12 +238,16 @@ x from 0 to 255: the SDK's `TP_GetCalibratedPoint` (0x0200F1A0; IE1 0x0200F150) 
 sample is an ADC reading, clamped too), so `host_touch` gives the ARM7 the nearest point of the 4:3 border. For
 IE2 (FR and Glace), hooks of `config/ie2fr/hle.tsv` hand the wide x to the code that can take it:
 - `Input_PollTouch` (0x0203F1DC) fills a ring of three TPData and copies the last good one to 0x020C44E0, which it
-  hands to the touch listeners of the screens. After it, while overlay 0 (the story: the field) is loaded and the
-  bottom screen shows widened 3D, that copy holds the wide x as a signed halfword (-96 to 351 at 21:9). The game
-  takes its point a frame late: a border point (0 or 255) right after the stylus was beyond that border gets the
-  last wide x. The field reads it signed (`ldrsh`), so Mark walks towards a point in the side columns, and the
-  hit test of the bag icon takes it too. Matches (overlay 1) and the 2D menus keep the 4:3 point: their code was
-  not checked for x outside 0-255.
+  hands to the touch listeners of the screens. That copy keeps the 4:3 point; while overlay 0 (the story: the
+  field) is loaded and the bottom screen shows widened 3D, the hook keeps the wide x on the host (-96 to 351 at
+  21:9). The game takes its point a frame late: a border point (0 or 255) right after the stylus was beyond that
+  border gets the last wide x. The field menu's handler (`FieldMenu_OnTouch`, r1 = 0x020C44E0) gets the wide x, as
+  a signed halfword, only for a touch that began on the bag icon (its hit test and its drag read it signed); for
+  that call only, the 4:3 point coming back for the listeners after it. The same handler walks Mark towards the
+  stylus and reads x as 8 bits there: given the wide x, a drag from the middle of the screen into the side columns
+  turned him around (-4 read as 252, 262 as 6; fixed 2026-12-11). With the 4:3 border point, a touch in the side
+  columns walks him towards that side, as on a DS. Matches (overlay 1) and the 2D menus keep the 4:3 point: their
+  code was not checked for x outside 0-255.
 - The bag icon (the menu, top right of the exploration screen, dragged anywhere; its place kept at 0x020D3B60 +
   0x938 and in the save at 0x5600): the drag (`FieldMenu_OnTouch`, `ov000` 0x02105DD8, at 0x02105F6C) clamps
   x - 16 to 1..224 (y to 1..160), keeps it in the icon's sprite (menu + 0xFA, x at + 0xA = menu + 0x104) and

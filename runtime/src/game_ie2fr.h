@@ -98,8 +98,9 @@
 // the point (TPData: x, y, touch, validity, halfwords) to NTR_WIDE_TOUCH_DATA, which it hands to
 // the touch listeners of the screens (func_0203f348).
 #define NTR_WIDE_TOUCH_DATA 0x020C44E0u
-// The wide x goes to the listeners only while overlay 0 (the story: the field) is loaded, an
-// address of its code (the bag's drag) telling it.
+// The wide x is taken only while overlay 0 (the story: the field) is loaded, an address of its
+// code (the bag's drag) telling it, and given only to a touch that began on the bag icon (the
+// field's walk reads x as 8 bits).
 #define NTR_WIDE_TOUCH_OVERLAY 0u
 #define NTR_WIDE_TOUCH_OVERLAY_AT 0x02105FDCu
 // The bag icon of the exploration screen (wide_touch.cpp): the drag (ov000 FieldMenu_OnTouch)

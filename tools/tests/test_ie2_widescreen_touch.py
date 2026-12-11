@@ -1,15 +1,16 @@
 """Widescreen touch in IE2's field (roadmap 1.7.c-15, wide_touch.cpp).
 
 With widescreen on, the game hooks of config/ie2fr/hle.tsv hand the stylus's wide x to the
-field: the bag icon dragged into the right widened columns stays there (up to x 254, the DS
-stopping at 224), and a touch in the left widened columns reaches the field as a point left of
-the 4:3 part. The game's place of the bag (0x020D3B60 + 0x938, kept in the save) stays 224, so
+bag icon: dragged into the right widened columns, it stays there (up to x 254, the DS stopping
+at 224). Any other touch keeps the nearest point of the 4:3 edge: the field's walk reads x as
+8 bits, so a drag from the middle of the screen into the widened columns, given the wide x,
+turned Mark around (-4 read as 252); he now keeps walking the same way. The game's place of the bag (0x020D3B60 + 0x938, kept in the save) stays 224, so
 the save is one a DS writes. With widescreen off, the same drag stops at 224, as on a DS, and a
 bag left in the widened columns (a savestate made at 21:9) comes back to 224. Played with
 tools/bot/drive.py from the in-game save of the regress suite
 (build/checkpoints/story3-ehime-arrivee.sav, Ehime west street).
 Integration test: skipped without build/cmake-rel-ie2fr/game/ie2(.exe), its ie2firestorm.pak or
-the save. Four runs of about two minutes each.
+the save. Six runs of about two minutes each.
 """
 import os
 import shutil
@@ -27,6 +28,7 @@ EXE = GAME / ("ie2.exe" if os.name == "nt" else "ie2")
 SAVE = ROOT / "build" / "checkpoints" / "story3-ehime-arrivee.sav"
 BOOT = "w 600;k START 6 200;k A 6 200;t 128 96 6 200;k A 6 200;k A 6 300"  # regress_cases.json
 BAG_PLACE = 0x020D3B60 + 0x938
+MARK_X = 0x020BF45C  # Mark's x on the field (signed word, grows to the right)
 
 
 def run(tmp: str, widescreen: str, commands: str) -> tuple[int, str]:
@@ -46,6 +48,30 @@ def run(tmp: str, widescreen: str, commands: str) -> tuple[int, str]:
         g.send("quit")
         g.p.wait(timeout=60)
     return place, (Path(tmp) / "log").read_text(encoding="utf-8", errors="replace")
+
+
+def walk(widescreen: str, to_x: int) -> list[int]:
+    """Mark's x while the stylus, put down in the middle of the screen, is dragged to to_x
+    (beyond the 4:3 part) and held there: one reading every 10 frames."""
+    with tempfile.TemporaryDirectory() as tmp:
+        ini = Path(tmp) / "settings.ini"
+        ini.write_text(f"[video]\nwidescreen = {widescreen}\n", encoding="utf-8")
+        sav = Path(tmp) / "game.sav"
+        shutil.copyfile(SAVE, sav)
+        env = {"NTR_MODS": "", "NTR_RTC": "2026-01-01 12:00:00", "NTR_CONFIG": str(ini)}
+        g = drive.Game(str(EXE), tmp, str(sav), env)
+        xs = []
+        try:
+            for c in BOOT.split(";"):
+                g.run(c)
+            for i in range(81):  # 40 frames of drag, then 40 held beyond the edge
+                g.step("-", 128 + (to_x - 128) * min(i, 40) // 40, 120)
+                if i % 10 == 0:
+                    xs.append(int.from_bytes(g.read(MARK_X, 4), "little", signed=True))
+        finally:
+            g.send("quit")
+            g.p.wait(timeout=60)
+        return xs
 
 
 def play(widescreen: str) -> tuple[int, str]:
@@ -71,6 +97,15 @@ class WidescreenTouchTest(unittest.TestCase):
             place, log = run(tmp, "off", "w 300;sl 1;w 30;drag 237 20 150 60 20 40;w 30")
         self.assertIn("[wide] bag back at 224 (no widescreen)", log)
         self.assertEqual(place, 133, "the bag shown at 224 was not dragged back into the picture")
+
+    def test_a_drag_beyond_the_edge_keeps_its_way(self):
+        # The touch drag of the field (Mark walks towards the stylus): from the middle of the
+        # screen to the left widened columns and to the right ones, at 21:9.
+        for to_x, sign in ((-80, -1), (336, 1)):
+            with self.subTest(to_x=to_x):
+                xs = walk("21:9", to_x)
+                steps = [sign * (b - a) for a, b in zip(xs[2:], xs[3:])]  # once he has started
+                self.assertTrue(all(s > 0 for s in steps), f"Mark turned around: x {xs}")
 
     def test_off_keeps_the_ds_limits(self):
         place, log = play("off")
