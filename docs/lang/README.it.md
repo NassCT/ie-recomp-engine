@@ -28,15 +28,15 @@ Il gioco si installa e si avvia con **IE Recomp**, il launcher del repository
 [ie-recomp](https://github.com/NassCT/ie-recomp). Scarica il kit, controlla il dump del giocatore e compila il gioco
 sul suo PC.
 
-| Gioco | Codice | SHA-1 del `.nds` |
-|---|---|---|
-| Inazuma Eleven 2 - Tempête de Feu (Francia) | `BEEF` | `233487cc3526194a40cc0f83e6b69b771c48eb31` |
-| Inazuma Eleven 2 - Tempête de Glace (Francia) | `BEBF` | `8d14f2c396c52502f3c1b2386fb9b94648f1bd22` |
-| Inazuma Eleven 2: Firestorm (Europa, inglese) | `BEEP` | `e4fc850fb5e574d5cce7b33ea333a4851eaea061` |
-| Inazuma Eleven 2: Blizzard (Europa, inglese) | `BEBP` | `18f2efd017f9e17779dbbb2c6834fd5e46b7459c` |
-| Inazuma Eleven (Francia), in corso | `YEEF` | `7fd6dfbd3821b17e0f8dbbf0bcea151c659d2b52` |
-| Inazuma Eleven (Europa, inglese), in corso | `YEEP` | `d55169c0b93d26b4037379d3b81a61b5404945e5` |
-| Inazuma Eleven (Italia), in corso | `YEEI` | `c9208e3548a690bf74a481c4eaad61277fe862e5` |
+| Gioco | Codice | Avanzamento | SHA-1 del `.nds` |
+|---|---|---|---|
+| Inazuma Eleven 2 - Tempête de Feu (Francia) | `BEEF` | 100 % (storia + post-gioco) | `233487cc3526194a40cc0f83e6b69b771c48eb31` |
+| Inazuma Eleven 2 - Tempête de Glace (Francia) | `BEBF` | 100 % (storia + post-gioco) | `8d14f2c396c52502f3c1b2386fb9b94648f1bd22` |
+| Inazuma Eleven 2: Firestorm (Europa, inglese) | `BEEP` | ~10 % testato | `e4fc850fb5e574d5cce7b33ea333a4851eaea061` |
+| Inazuma Eleven 2: Blizzard (Europa, inglese) | `BEBP` | ~10 % testato | `18f2efd017f9e17779dbbb2c6834fd5e46b7459c` |
+| Inazuma Eleven (Francia) | `YEEF` | 100 % (storia + post-gioco) | `7fd6dfbd3821b17e0f8dbbf0bcea151c659d2b52` |
+| Inazuma Eleven (Europa, inglese) | `YEEP` | ~5 % testato | `d55169c0b93d26b4037379d3b81a61b5404945e5` |
+| Inazuma Eleven (Italia) | `YEEI` | ~5 % testato | `c9208e3548a690bf74a481c4eaad61277fe862e5` |
 
 Sono accettati solo questi dump non modificati. Le cartucce europee di Inazuma Eleven 2 contengono solo l’inglese. Ogni cartuccia europea di Inazuma Eleven contiene una sola lingua, la
 propria: la cartuccia italiana gioca in italiano. La cartuccia giapponese (`YEEJ`) non è ancora supportata.

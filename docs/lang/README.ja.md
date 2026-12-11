@@ -28,15 +28,15 @@ DS のハードウェア（2D・3D グラフィックス、サウンド、タッ
 ゲームのインストールと起動は、[ie-recomp](https://github.com/NassCT/ie-recomp) リポジトリのランチャー
 **IE Recomp** で行います。キットをダウンロードし、プレイヤーのダンプを確認して、PC 上でゲームをコンパイルします。
 
-| ゲーム | コード | `.nds` の SHA-1 |
-|---|---|---|
-| Inazuma Eleven 2 - Tempête de Feu（フランス） | `BEEF` | `233487cc3526194a40cc0f83e6b69b771c48eb31` |
-| Inazuma Eleven 2 - Tempête de Glace（フランス） | `BEBF` | `8d14f2c396c52502f3c1b2386fb9b94648f1bd22` |
-| Inazuma Eleven 2: Firestorm（ヨーロッパ・英語） | `BEEP` | `e4fc850fb5e574d5cce7b33ea333a4851eaea061` |
-| Inazuma Eleven 2: Blizzard（ヨーロッパ・英語） | `BEBP` | `18f2efd017f9e17779dbbb2c6834fd5e46b7459c` |
-| Inazuma Eleven（フランス）、開発中 | `YEEF` | `7fd6dfbd3821b17e0f8dbbf0bcea151c659d2b52` |
-| Inazuma Eleven（ヨーロッパ・英語）、開発中 | `YEEP` | `d55169c0b93d26b4037379d3b81a61b5404945e5` |
-| Inazuma Eleven（イタリア）、開発中 | `YEEI` | `c9208e3548a690bf74a481c4eaad61277fe862e5` |
+| ゲーム | コード | 進み具合 | `.nds` の SHA-1 |
+|---|---|---|---|
+| Inazuma Eleven 2 - Tempête de Feu（フランス） | `BEEF` | 100 % (ストーリー＋クリア後) | `233487cc3526194a40cc0f83e6b69b771c48eb31` |
+| Inazuma Eleven 2 - Tempête de Glace（フランス） | `BEBF` | 100 % (ストーリー＋クリア後) | `8d14f2c396c52502f3c1b2386fb9b94648f1bd22` |
+| Inazuma Eleven 2: Firestorm（ヨーロッパ・英語） | `BEEP` | 約 10 % テスト済み | `e4fc850fb5e574d5cce7b33ea333a4851eaea061` |
+| Inazuma Eleven 2: Blizzard（ヨーロッパ・英語） | `BEBP` | 約 10 % テスト済み | `18f2efd017f9e17779dbbb2c6834fd5e46b7459c` |
+| Inazuma Eleven（フランス） | `YEEF` | 100 % (ストーリー＋クリア後) | `7fd6dfbd3821b17e0f8dbbf0bcea151c659d2b52` |
+| Inazuma Eleven（ヨーロッパ・英語） | `YEEP` | 約 5 % テスト済み | `d55169c0b93d26b4037379d3b81a61b5404945e5` |
+| Inazuma Eleven（イタリア） | `YEEI` | 約 5 % テスト済み | `c9208e3548a690bf74a481c4eaad61277fe862e5` |
 
 対応しているのは、改変されていないこれらのダンプだけです。イナズマイレブン2 のヨーロッパ版カートリッジは英語のみです。**日本版カートリッジ（`YEEJ`）にはまだ対応していません。**
 ヨーロッパ版とは別のビルドのため、関数の対応表とアドレスを一から作る必要があります（計画は

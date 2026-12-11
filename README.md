@@ -52,18 +52,19 @@ engine's kit, checks your dump and compiles the game on your PC.
 
 ## Accepted dumps
 
-| Game | Code | SHA-1 of the `.nds` |
-|---|---|---|
-| Inazuma Eleven 2 - Tempête de Feu (France) | `BEEF` | `233487cc3526194a40cc0f83e6b69b771c48eb31` |
-| Inazuma Eleven 2 - Tempête de Glace (France) | `BEBF` | `8d14f2c396c52502f3c1b2386fb9b94648f1bd22` |
-| Inazuma Eleven 2: Firestorm (Europe, English) | `BEEP` | `e4fc850fb5e574d5cce7b33ea333a4851eaea061` |
-| Inazuma Eleven 2: Blizzard (Europe, English) | `BEBP` | `18f2efd017f9e17779dbbb2c6834fd5e46b7459c` |
-| Inazuma Eleven (France), in progress | `YEEF` | `7fd6dfbd3821b17e0f8dbbf0bcea151c659d2b52` |
-| Inazuma Eleven (Europe, English), in progress | `YEEP` | `d55169c0b93d26b4037379d3b81a61b5404945e5` |
-| Inazuma Eleven (Italy), in progress | `YEEI` | `c9208e3548a690bf74a481c4eaad61277fe862e5` |
+| Game | Code | Progress | SHA-1 of the `.nds` |
+|---|---|---|---|
+| Inazuma Eleven 2 - Tempête de Feu (France) | `BEEF` | 100 % (story + post-game) | `233487cc3526194a40cc0f83e6b69b771c48eb31` |
+| Inazuma Eleven 2 - Tempête de Glace (France) | `BEBF` | 100 % (story + post-game) | `8d14f2c396c52502f3c1b2386fb9b94648f1bd22` |
+| Inazuma Eleven 2: Firestorm (Europe, English) | `BEEP` | ~10 % tested | `e4fc850fb5e574d5cce7b33ea333a4851eaea061` |
+| Inazuma Eleven 2: Blizzard (Europe, English) | `BEBP` | ~10 % tested | `18f2efd017f9e17779dbbb2c6834fd5e46b7459c` |
+| Inazuma Eleven (France) | `YEEF` | 100 % (story + post-game) | `7fd6dfbd3821b17e0f8dbbf0bcea151c659d2b52` |
+| Inazuma Eleven (Europe, English) | `YEEP` | ~5 % tested | `d55169c0b93d26b4037379d3b81a61b5404945e5` |
+| Inazuma Eleven (Italy) | `YEEI` | ~5 % tested | `c9208e3548a690bf74a481c4eaad61277fe862e5` |
 
 Only these unmodified dumps are accepted (`config/<game>/dumps.json`, with each cartridge's `region` and `languages`).
-The French IE2 cartridges (`ie2fr`) are the tested ones; the European IE2 cartridges hold English only (`ie2en`, files
+*Progress*: how much of the game has been played on that cartridge; « tested » versions run the same program as a 100 % one.
+The French IE2 cartridges (`ie2fr`) are the most tested ones; the European IE2 cartridges hold English only (`ie2en`, files
 `ie2firestorm-en.*` and `ie2blizzard-en.*`); each European IE1 cartridge has its own language (`ie1`, `ie1en`, `ie1it`).
 The Japanese *イナズマイレブン* (`YEEJ`) is not supported yet: it is another build of the game
 ([`OVERLAYS-IE1.md`](docs/OVERLAYS-IE1.md), "The Japanese cartridge"). Each game's two versions share one executable:
