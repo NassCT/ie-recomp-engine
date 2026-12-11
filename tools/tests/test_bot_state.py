@@ -118,6 +118,7 @@ while True:
 '''
 
 
+@unittest.skipUnless(hasattr(os, "mkfifo"), "the bot talks to the game through named pipes (Unix only)")
 class RestartTest(unittest.TestCase):
     def test_commands_stay_in_step_after_the_game_restarts(self):
         with tempfile.TemporaryDirectory() as tmp:
