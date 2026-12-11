@@ -2300,7 +2300,12 @@ void begin_overlay_frame(SDL_Renderer* renderer) {
     // ImGui works in output pixels over the game's picture; end_overlay_frame's render scale
     // of 1 / g_overlay_scale cancels the logical presentation's.
     ImGuiIO& io = ImGui::GetIO();
-    if (logical_w > 0) io.DisplaySize = ImVec2(shown.w, shown.h);
+    if (logical_w > 0) {
+        io.DisplaySize = ImVec2(shown.w, shown.h);
+    } else {  // drawn in output pixels (the overlay, single and phone layouts)
+        int out_w = 0, out_h = 0;
+        if (SDL_GetCurrentRenderOutputSize(renderer, &out_w, &out_h) && out_w > 0) io.DisplaySize = ImVec2(float(out_w), float(out_h));
+    }
     io.DisplayFramebufferScale = ImVec2(1, 1);
     ImGui::NewFrame();
 }
@@ -2687,6 +2692,261 @@ void achievement_popup(const Achievement& achievement, SDL_Renderer* renderer, c
     text_at(dl, g_fonts.label, 15, ImVec2(text_x, text_y + t1.y), faded(IM_COL32_WHITE, shown), name.c_str());
     dl->PopClipRect();
     g_u = saved_u;
+}
+
+// ===========================================================================================
+// Touch controls (phone layout)
+// ===========================================================================================
+
+// Drawn like the pause menu's Controls page and the launcher's glyphs (Glyph.tsx): navy glass
+// bodies with a light blue edge, A B X Y in their colours, the shoulders and Start / Select
+// slanted like the launcher's .sk, the held ones lit (blue, or the button's colour). Every
+// shape has a soft shadow so it reads over any picture; touch.opacity fades the whole.
+namespace {
+
+struct TouchInk {
+    float a = 1;     // touch.opacity
+    float u = 1;     // the controls' unit
+    float edge = 1;  // width of the light edge
+    ImU32 col(ImU32 c, float k = 1) const { return faded(c, a * k); }
+};
+
+constexpr ImU32 kGlassTop = rgba(26, 46, 98), kGlassBottom = rgba(6, 14, 40);
+constexpr ImU32 kGlassEdge = rgba(150, 205, 255);
+// The launcher's face button colours (kXboxColours) by letter: A green, B red, X blue, Y yellow.
+constexpr ImU32 kFaceColours[] = {rgba(95, 211, 95), rgba(255, 90, 90), rgba(79, 163, 255), rgba(255, 204, 51)};
+
+ImU32 mix(ImU32 x, ImU32 y, float t) {
+    const ImVec4 a = ImGui::ColorConvertU32ToFloat4(x), b = ImGui::ColorConvertU32ToFloat4(y);
+    return ImGui::ColorConvertFloat4ToU32(ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t,
+                                                 a.w + (b.w - a.w) * t));
+}
+
+// Fills the draw list's current path, shading from `top` to `bottom` (vertically).
+void fill_path(ImDrawList* dl, ImU32 top, ImU32 bottom, float y0, float y1, bool convex = true) {
+    const int first = dl->VtxBuffer.Size;
+    if (convex) dl->PathFillConvex(top);
+    else dl->PathFillConcave(top);
+    if (bottom != top) {
+        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size, ImVec2(0, y0), ImVec2(0, y1), top, bottom);
+    }
+}
+
+// A round body: shadow, glass (or `lit`) and its edge.
+void touch_disc(ImDrawList* dl, const TouchInk& k, ImVec2 c, float r, ImU32 edge, bool held, ImU32 lit_top = 0,
+                ImU32 lit_bottom = 0, ImU32 tint = 0) {
+    const int segments = std::clamp(int(r / 1.5f), 24, 96);
+    dl->AddCircleFilled(ImVec2(c.x, c.y + k.u * 0.06f), r + k.u * 0.02f, k.col(rgba(0, 0, 0), 0.35f), segments);
+    dl->PathClear();
+    dl->PathArcTo(c, r, 0, 2 * IM_PI, segments);
+    if (held) fill_path(dl, k.col(lit_top, 0.95f), k.col(lit_bottom, 0.95f), c.y - r, c.y + r);
+    else fill_path(dl, k.col(tint ? mix(kGlassTop, tint, 0.22f) : kGlassTop, 0.82f), k.col(kGlassBottom, 0.82f), c.y - r, c.y + r);
+    // A faint highlight on the upper half, as on the launcher's glass.
+    dl->PathClear();
+    dl->PathArcTo(c, r - k.edge * 1.5f, IM_PI * 1.15f, IM_PI * 1.85f, segments / 2);
+    dl->PathStroke(k.col(IM_COL32_WHITE, held ? 0.35f : 0.16f), 0, k.edge);
+    dl->AddCircle(c, r - k.edge / 2, k.col(edge, held ? 0.95f : 0.6f), segments, k.edge);
+}
+
+// A slanted body (the launcher's .sk): shadow, glass or the blue of a chosen one, its edge.
+void touch_slab(ImDrawList* dl, const TouchInk& k, ImVec2 c, float rx, float ry, bool held) {
+    const ImVec2 lo(c.x - rx, c.y - ry), hi(c.x + rx, c.y + ry);
+    const float r = ry * 0.45f;
+    fill(dl, ImVec2(lo.x, lo.y + k.u * 0.06f), ImVec2(hi.x, hi.y + k.u * 0.06f), kSkew, k.col(rgba(0, 0, 0), 0.35f),
+         k.col(rgba(0, 0, 0), 0.35f), -1, r);
+    slanted_path(dl, lo, hi, kSkew, -1, r, ImDrawFlags_RoundCornersAll);
+    const int first = dl->VtxBuffer.Size;
+    if (held) {
+        dl->PathFillConvex(k.col(kOnLeft, 0.95f));
+        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size, lo, ImVec2(hi.x, lo.y), k.col(kOnLeft, 0.95f),
+                                                      k.col(kOnRight, 0.95f));
+    } else {
+        fill_path(dl, k.col(kGlassTop, 0.82f), k.col(kGlassBottom, 0.82f), lo.y, hi.y);
+    }
+    outline(dl, ImVec2(lo.x + k.edge / 2, lo.y + k.edge / 2), ImVec2(hi.x - k.edge / 2, hi.y - k.edge / 2), kSkew,
+            k.col(held ? kOnEdge : kGlassEdge, held ? 0.95f : 0.6f), k.edge, -1, r);
+    if (held) {  // the yellow notch of a chosen .sk, on its lower left
+        const float w = rx * 0.45f, h = std::max(k.edge * 1.6f, ry * 0.16f);
+        fill(dl, ImVec2(lo.x + ry * 0.55f, hi.y - h - k.edge), ImVec2(lo.x + ry * 0.55f + w, hi.y - k.edge), kSkew,
+             k.col(kYellow), k.col(kYellow), hi.y - ry);
+    }
+}
+
+// Text centred on c, `px` pixels high (the font's line), the italic fonts nudged to look centred.
+void touch_text(ImDrawList* dl, ImFont* font, float px, ImVec2 c, ImU32 col, const char* text) {
+    const ImVec2 ts = font->CalcTextSizeA(px, FLT_MAX, 0, text);
+    const bool italic = font == g_fonts.heavy || font == g_fonts.label;
+    // Kanit's line has more room above the capitals than below them.
+    const ImVec2 at(std::round(c.x - ts.x / 2 + (italic ? px * 0.02f : 0)), std::round(c.y - ts.y / 2 + (italic ? px * 0.035f : 0)));
+    dl->AddText(font, px, at, col, text);
+}
+
+// The D-pad: a rounded cross of glass on a faint round plate, an arrow on each arm; the arms
+// held light up in the launcher's blue.
+void touch_dpad(ImDrawList* dl, const TouchInk& k, const TouchButton& b) {
+    const ImVec2 c(b.cx, b.cy);
+    const float len = b.rx * 0.94f, half = b.rx * 0.33f, round = half * 0.35f;
+    dl->AddCircleFilled(c, b.rx * 1.06f, k.col(rgba(6, 16, 44), 0.32f), 64);
+    dl->AddCircle(c, b.rx * 1.06f, k.col(kGlassEdge, 0.14f), 64, k.edge);
+    // The outline of the cross, clockwise from the top arm's left corner, its outer corners rounded.
+    auto cross = [&](float dy, float shrink) {
+        dl->PathClear();
+        const float L = len - shrink, H = half - shrink, R = std::max(0.0f, round - shrink * 0.5f);
+        auto p = [&](float x, float y) { return ImVec2(c.x + x, c.y + y + dy); };
+        auto corner = [&](float x, float y, float a0) { dl->PathArcTo(p(x, y), R, a0, a0 + IM_PI / 2, 6); };
+        corner(-H + R, -L + R, IM_PI);          // top arm
+        corner(H - R, -L + R, IM_PI * 1.5f);
+        dl->PathLineTo(p(H, -H));
+        corner(L - R, -H + R, IM_PI * 1.5f);    // right arm
+        corner(L - R, H - R, 0);
+        dl->PathLineTo(p(H, H));
+        corner(H - R, L - R, 0);                // bottom arm
+        corner(-H + R, L - R, IM_PI * 0.5f);
+        dl->PathLineTo(p(-H, H));
+        corner(-L + R, H - R, IM_PI * 0.5f);    // left arm
+        corner(-L + R, -H + R, IM_PI);
+        dl->PathLineTo(p(-H, -H));
+    };
+    cross(k.u * 0.06f, -k.u * 0.02f);
+    dl->PathFillConcave(k.col(rgba(0, 0, 0), 0.35f));
+    cross(0, 0);
+    fill_path(dl, k.col(kGlassTop, 0.85f), k.col(kGlassBottom, 0.85f), c.y - len, c.y + len, false);
+    // The arms held, lit from the middle to their end.
+    const struct {
+        uint32_t bit;
+        float dx, dy;
+    } arms[] = {{kTouchUp, 0, -1}, {kTouchDown, 0, 1}, {kTouchLeft, -1, 0}, {kTouchRight, 1, 0}};
+    const float inset = k.edge * 1.5f;
+    for (const auto& arm : arms) {
+        if (!(b.ways & arm.bit)) continue;
+        const float near = half - inset, far = len - inset;  // the middle square stays unlit
+        ImVec2 lo, hi;
+        if (arm.dx != 0) {
+            lo = ImVec2(arm.dx > 0 ? c.x + near : c.x - far, c.y - half + inset);
+            hi = ImVec2(arm.dx > 0 ? c.x + far : c.x - near, c.y + half - inset);
+        } else {
+            lo = ImVec2(c.x - half + inset, arm.dy > 0 ? c.y + near : c.y - far);
+            hi = ImVec2(c.x + half - inset, arm.dy > 0 ? c.y + far : c.y - near);
+        }
+        const int first = dl->VtxBuffer.Size;
+        const ImDrawFlags ends = arm.dx > 0   ? ImDrawFlags_RoundCornersRight
+                                 : arm.dx < 0 ? ImDrawFlags_RoundCornersLeft
+                                 : arm.dy > 0 ? ImDrawFlags_RoundCornersBottom
+                                              : ImDrawFlags_RoundCornersTop;
+        dl->AddRectFilled(lo, hi, k.col(kOnRight, 0.95f), round * 0.7f, ends);
+        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size, c, ImVec2(c.x + arm.dx * far, c.y + arm.dy * far),
+                                                      k.col(kOnLeft, 0.95f), k.col(kCyan, 0.95f));
+    }
+    cross(0, k.edge / 2);
+    dl->PathStroke(k.col(b.ways ? kOnEdge : kGlassEdge, 0.6f), ImDrawFlags_Closed, k.edge);
+    // A shallow dimple in the middle, an arrow on each arm.
+    dl->AddCircleFilled(c, half * 0.55f, k.col(rgba(0, 0, 0), 0.22f), 32);
+    dl->AddCircle(c, half * 0.55f, k.col(IM_COL32_WHITE, 0.08f), 32, k.edge * 0.8f);
+    const float tip = len * 0.82f, base = len * 0.56f, wing = half * 0.42f;
+    for (const auto& arm : arms) {
+        const bool lit = (b.ways & arm.bit) != 0;
+        const ImU32 ink = k.col(lit ? IM_COL32_WHITE : kSkInk, lit ? 1.0f : 0.8f);
+        const ImVec2 t(c.x + arm.dx * tip, c.y + arm.dy * tip);
+        const ImVec2 m(c.x + arm.dx * base, c.y + arm.dy * base);
+        const ImVec2 w(arm.dy * wing, arm.dx * wing);  // across the arm
+        dl->AddTriangleFilled(t, ImVec2(m.x + w.x, m.y + w.y), ImVec2(m.x - w.x, m.y - w.y), ink);
+    }
+}
+
+// The small round buttons' icons: the pause menu (three slanted bars), the other arrangement
+// of the screens, fast forward (two arrows).
+void touch_icon(ImDrawList* dl, const TouchInk& k, const TouchButton& b, bool to_stacked) {
+    const ImVec2 c(b.cx, b.cy);
+    const float s = b.rx * 0.42f;
+    const ImU32 ink = k.col(b.held ? IM_COL32_WHITE : kSkInk, 0.95f);
+    switch (b.kind) {
+        case TouchKind::Menu:
+            for (int i = -1; i <= 1; i++) {
+                const float y = c.y + float(i) * s * 0.62f, h = std::max(k.edge * 1.3f, s * 0.2f);
+                fill(dl, ImVec2(c.x - s, y - h / 2), ImVec2(c.x + s, y + h / 2), kIconSkew, ink, ink, -1, h / 2);
+            }
+            break;
+        case TouchKind::Layout: {
+            // Two screens, stacked or side by side: the arrangement the button switches to.
+            const float w = s * (to_stacked ? 1.15f : 0.9f), h = w * 0.75f, gap = s * 0.18f;
+            for (int i = 0; i < 2; i++) {
+                const float sign = i == 0 ? -1.0f : 1.0f;
+                const ImVec2 mid = to_stacked ? ImVec2(c.x, c.y + sign * (h / 2 + gap / 2)) : ImVec2(c.x + sign * (w / 2 + gap / 2), c.y);
+                const ImVec2 lo(mid.x - w / 2, mid.y - h / 2), hi(mid.x + w / 2, mid.y + h / 2);
+                dl->AddRectFilled(lo, hi, faded(ink, 0.25f), s * 0.08f);
+                dl->AddRect(lo, hi, ink, s * 0.08f, 0, std::max(k.edge, s * 0.12f));
+            }
+            break;
+        }
+        case TouchKind::FastForward:
+            for (int i = 0; i < 2; i++) {
+                const float x = c.x - s * 0.95f + float(i) * s * 0.95f;
+                dl->AddTriangleFilled(ImVec2(x, c.y - s * 0.72f), ImVec2(x + s * 0.95f, c.y), ImVec2(x, c.y + s * 0.72f), ink);
+            }
+            break;
+        default:
+            break;
+    }
+}
+
+}  // namespace
+
+void touch_controls(const std::vector<TouchButton>& buttons, float unit, float opacity, bool to_stacked) {
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    TouchInk k;
+    k.a = std::clamp(opacity, 0.05f, 1.0f);
+    k.u = std::max(unit, 1.0f);
+    k.edge = std::max(1.5f, k.u * 0.03f);
+    // The face buttons share a faint round plate, like the D-pad's.
+    float fx = 0, fy = 0, fr = 0;
+    int faces = 0;
+    for (const TouchButton& b : buttons) {
+        if (b.kind != TouchKind::Face) continue;
+        fx += b.cx;
+        fy += b.cy;
+        faces++;
+    }
+    if (faces) {
+        fx /= float(faces);
+        fy /= float(faces);
+        for (const TouchButton& b : buttons) {
+            if (b.kind == TouchKind::Face) fr = std::max(fr, std::hypot(b.cx - fx, b.cy - fy) + b.rx);
+        }
+        fr += k.u * 0.14f;
+        dl->AddCircleFilled(ImVec2(fx, fy), fr, k.col(rgba(6, 16, 44), 0.32f), 64);
+        dl->AddCircle(ImVec2(fx, fy), fr, k.col(kGlassEdge, 0.14f), 64, k.edge);
+    }
+    for (const TouchButton& b : buttons) {
+        const ImVec2 c(b.cx, b.cy);
+        switch (b.kind) {
+            case TouchKind::Dpad: touch_dpad(dl, k, b); break;
+            case TouchKind::Face: {
+                const ImU32 colour = kFaceColours[std::clamp(b.face, 0, 3)];
+                const float r = b.held ? b.rx * 0.95f : b.rx;
+                touch_disc(dl, k, c, r, b.held ? mix(colour, IM_COL32_WHITE, 0.4f) : mix(colour, kGlassEdge, 0.35f), b.held,
+                           mix(colour, IM_COL32_WHITE, 0.15f), mix(colour, rgba(0, 0, 0), 0.35f), colour);
+                touch_text(dl, g_fonts.heavy, r * 1.25f, c, k.col(b.held ? IM_COL32_WHITE : colour), b.label);
+                break;
+            }
+            case TouchKind::Shoulder:
+                touch_slab(dl, k, c, b.rx, b.ry, b.held);
+                touch_text(dl, g_fonts.heavy, b.ry * 1.35f, c, k.col(b.held ? IM_COL32_WHITE : kInk), b.label);
+                break;
+            case TouchKind::Small:
+                touch_slab(dl, k, c, b.rx, b.ry, b.held);
+                touch_text(dl, g_fonts.label, b.ry * 1.2f, c, k.col(b.held ? IM_COL32_WHITE : kSkInk), b.label);
+                break;
+            case TouchKind::Menu:
+            case TouchKind::Layout:
+            case TouchKind::FastForward: {
+                const bool ff = b.kind == TouchKind::FastForward;
+                touch_disc(dl, k, c, b.rx, b.held ? (ff ? kYellow : kOnEdge) : kGlassEdge, b.held, ff ? kOrange : kOnRight,
+                           ff ? rgba(200, 80, 10) : kOnLeft);
+                touch_icon(dl, k, b, to_stacked);
+                break;
+            }
+        }
+    }
 }
 
 // ===========================================================================================

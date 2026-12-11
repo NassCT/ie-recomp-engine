@@ -6,7 +6,8 @@ test runs a position-independent build (build/cmake-pie-ie2fr, -DNTR_PIE=ON: the
 randomisation plays Android's part): one run saves at frame 900 and takes pictures 300 and 600
 frames later, a second run (the image elsewhere) loads at frame 10 and must show the same
 pictures 300 and 600 frames after it. Then, under Xvfb, the phone layout (layout = phone, touch
-controls on) in a 405 x 900 window: the screens at the top, the controls drawn below them.
+controls on) in a 405 x 900 window: the screens at the top, the controls drawn below them in the
+launcher's colours.
 
 Integration test: skipped without build/cmake-pie-ie2fr/game/ie2 and ie2firestorm.pak next to it.
 """
@@ -88,6 +89,10 @@ class Ie2AndroidTest(unittest.TestCase):
                 return tuple(rows[y][x * 3: x * 3 + 3])
             controls = [pixel(x, y) for y in range(650, 880, 10) for x in range(20, 390, 10)]
             self.assertTrue(any(min(p) > 40 for p in controls), "no touch control drawn")
+            # Drawn in the launcher's style: A in green and B in red on the right (BMP rows are BGR).
+            right = [pixel(x, y) for y in range(650, 880, 2) for x in range(210, 400, 2)]
+            self.assertTrue(any(g > r + 40 and g > b + 40 for b, g, r in right), "no green A")
+            self.assertTrue(any(r > g + 60 and r > b + 40 for b, g, r in right), "no red B")
 
 
 if __name__ == "__main__":

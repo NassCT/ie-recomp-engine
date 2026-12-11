@@ -82,6 +82,8 @@
 //                         even without a window)
 //   NTR_FAST_FORWARD      "first-last": fast forward held over those frames
 //   NTR_WINDOW_SHOT       "frame:path": the whole window (overlays included) as a BMP
+//   NTR_TOUCH_HOLD        touch controls held by fingers that never lift, for pictures of
+//                         the pressed look: "a,r,start,ff,up-right" (place_touch_controls)
 //   NTR_MENU_SHOT         "frame:path": opens the pause menu at that frame, saves it as a
 //                         PNG a few frames later and quits (NTR_UI_PAGE picks the page)
 //   NTR_UI_SCROLL         with NTR_MENU_SHOT: the page scrolled that far down (percent)
@@ -1708,6 +1710,34 @@ void place_touch_controls() {
     int w, h;
     logical_size(w, h);
     g_touch.pad.place(phone_layout_now(), float(w), float(h), g_touch.size);
+    // NTR_TOUCH_HOLD: a finger on each named control (a D-pad direction for the D-pad).
+    static const char* hold = std::getenv("NTR_TOUCH_HOLD");
+    if (!hold || !*hold) return;
+    static const struct {
+        const char* name;
+        touch::Control control;
+        float dx, dy;  // where on the D-pad, in its radius
+    } kNames[] = {{"a", touch::kA, 0, 0},           {"b", touch::kB, 0, 0},           {"x", touch::kX, 0, 0},
+                  {"y", touch::kY, 0, 0},           {"l", touch::kL, 0, 0},           {"r", touch::kR, 0, 0},
+                  {"start", touch::kStart, 0, 0},   {"select", touch::kSelect, 0, 0},
+                  {"ff", touch::kFastForward, 0, 0}, {"up", touch::kDpad, 0, -0.6f},
+                  {"down", touch::kDpad, 0, 0.6f},  {"left", touch::kDpad, -0.6f, 0},  {"right", touch::kDpad, 0.6f, 0},
+                  {"up-right", touch::kDpad, 0.45f, -0.45f}};
+    std::string list = hold;
+    uint64_t id = 0xF1F0000;
+    for (size_t at = 0; at <= list.size();) {
+        const size_t end = std::min(list.find(',', at), list.size());
+        const std::string name = list.substr(at, end - at);
+        at = end + 1;
+        id++;
+        for (const auto& n : kNames) {
+            if (name != n.name) continue;
+            if (const touch::Button* b = g_touch.pad.find(n.control)) {
+                g_touch.pad.up(id);
+                g_touch.pad.down(id, b->cx + n.dx * b->rx, b->cy + n.dy * b->rx);
+            }
+        }
+    }
 }
 
 uint32_t touch_held() {
@@ -1718,7 +1748,6 @@ uint32_t touch_held() {
 }
 
 void read_layout_settings();  // below, with the settings
-void fill_ring(float cx, float cy, float outer, float inner, SDL_FColor color);  // below, with the overlays
 void restart_pacing();  // below
 
 // The menu button opens the pause menu; the layout button switches between stacked and side
@@ -1777,100 +1806,49 @@ void touch_event(const SDL_Event& ev) {
     refresh_input();
 }
 
-// A rounded bar (a pill) of the drawing's units.
-void fill_pill(float cx, float cy, float rx, float ry, SDL_FColor color) {
-    const float r = std::min(rx, ry);
-    const SDL_FRect middle = {cx - rx + r, cy - ry, 2 * (rx - r), 2 * ry};
-    SDL_SetRenderDrawColorFloat(g_video.renderer, color.r, color.g, color.b, color.a);
-    SDL_RenderFillRect(g_video.renderer, &middle);
-    fill_ring(cx - rx + r, cy, r, 0, color);
-    fill_ring(cx + rx - r, cy, r, 0, color);
-}
+void ensure_ui();  // below, with the overlays
 
-// A label in SDL's 8x8 debug font, centred, `zoom` times larger.
-void draw_label(const char* text, float cx, float cy, float zoom, float alpha) {
-    if (!*text) return;
-    SDL_Renderer* r = g_video.renderer;
-    SDL_SetRenderScale(r, zoom, zoom);
-    SDL_SetRenderDrawColorFloat(r, 1, 1, 1, alpha);
-    const float w = 8.0f * float(std::strlen(text));
-    SDL_RenderDebugText(r, cx / zoom - w / 2, cy / zoom - 4, text);
-    SDL_SetRenderScale(r, 1, 1);
-}
-
-// The touch controls, translucent: a dark body with a light edge, lit while pressed.
+// The touch controls, drawn by the pause menu's library in the launcher's style (ui.h
+// touch_controls), over the picture in an overlay frame.
 void draw_touch_controls() {
     if (!touch_controls_shown()) return;
     place_touch_controls();
-    SDL_Renderer* r = g_video.renderer;
-    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-    const float a = g_touch.opacity;
-    const float u = g_touch.pad.unit();
-    const float edge = std::max(1.5f, u * 0.035f);
-    const float zoom = std::max(1.0f, std::round(u / 30));
+    ensure_ui();
+    const uint32_t ds = g_touch.pad.ds_bits();
+    std::vector<ui::TouchButton> buttons;
     for (const touch::Button& b : g_touch.pad.buttons()) {
-        const bool on = g_touch.pad.held(b.control);
-        const SDL_FColor rim = {1, 1, 1, 0.55f * a};
-        const SDL_FColor body = on ? SDL_FColor{0.95f, 0.78f, 0.25f, 0.75f * a} : SDL_FColor{0.05f, 0.07f, 0.12f, 0.55f * a};
-        switch (b.shape) {
-            case touch::Shape::Circle:
-                fill_ring(b.cx, b.cy, b.rx, 0, rim);
-                fill_ring(b.cx, b.cy, b.rx - edge, 0, body);
-                break;
-            case touch::Shape::Pill:
-                fill_pill(b.cx, b.cy, b.rx, b.ry, rim);
-                fill_pill(b.cx, b.cy, b.rx - edge, b.ry - edge, body);
-                break;
-            case touch::Shape::Cross: {
-                const float arm = b.rx * 0.36f;  // half the width of an arm
-                for (const float grow : {0.0f, -edge}) {
-                    const SDL_FColor c = grow == 0 ? rim : body;
-                    SDL_SetRenderDrawColorFloat(r, c.r, c.g, c.b, c.a);
-                    const SDL_FRect across = {b.cx - b.rx - grow, b.cy - arm - grow, 2 * (b.rx + grow), 2 * (arm + grow)};
-                    const SDL_FRect down = {b.cx - arm - grow, b.cy - b.rx - grow, 2 * (arm + grow), 2 * (b.rx + grow)};
-                    SDL_RenderFillRect(r, &across);
-                    SDL_RenderFillRect(r, &down);
-                }
-                // The direction held lights up.
-                const uint32_t ways = on ? g_touch.pad.ds_bits() : 0;
-                const float d = b.rx * 0.62f;
-                const struct { uint32_t bit; float dx, dy; } dirs[] = {
-                    {touch::kBitRight, d, 0}, {touch::kBitLeft, -d, 0}, {touch::kBitUp, 0, -d}, {touch::kBitDown, 0, d}};
-                for (const auto& dir : dirs) {
-                    const bool lit = (ways & dir.bit) != 0;
-                    fill_ring(b.cx + dir.dx, b.cy + dir.dy, arm * 0.45f, 0,
-                              lit ? SDL_FColor{0.95f, 0.78f, 0.25f, 0.9f * a} : SDL_FColor{1, 1, 1, 0.35f * a});
+        ui::TouchButton t;
+        t.cx = b.cx;
+        t.cy = b.cy;
+        t.rx = b.rx;
+        t.ry = b.ry;
+        t.label = b.label;
+        t.held = g_touch.pad.held(b.control);
+        switch (b.control) {
+            case touch::kDpad:
+                t.kind = ui::TouchKind::Dpad;
+                if (t.held) {
+                    t.ways = (ds & touch::kBitRight ? ui::kTouchRight : 0) | (ds & touch::kBitLeft ? ui::kTouchLeft : 0) |
+                             (ds & touch::kBitUp ? ui::kTouchUp : 0) | (ds & touch::kBitDown ? ui::kTouchDown : 0);
                 }
                 break;
-            }
+            case touch::kA: t.kind = ui::TouchKind::Face; t.face = 0; break;
+            case touch::kB: t.kind = ui::TouchKind::Face; t.face = 1; break;
+            case touch::kX: t.kind = ui::TouchKind::Face; t.face = 2; break;
+            case touch::kY: t.kind = ui::TouchKind::Face; t.face = 3; break;
+            case touch::kL:
+            case touch::kR: t.kind = ui::TouchKind::Shoulder; break;
+            case touch::kStart:
+            case touch::kSelect: t.kind = ui::TouchKind::Small; break;
+            case touch::kMenu: t.kind = ui::TouchKind::Menu; break;
+            case touch::kLayout: t.kind = ui::TouchKind::Layout; break;
+            default: t.kind = ui::TouchKind::FastForward; break;
         }
-        // Icons: three bars (menu), the other arrangement of the screens (layout).
-        const SDL_FColor ink = {1, 1, 1, 0.9f * a};
-        SDL_SetRenderDrawColorFloat(r, ink.r, ink.g, ink.b, ink.a);
-        if (b.control == touch::kMenu) {
-            for (int k = -1; k <= 1; k++) {
-                const SDL_FRect bar = {b.cx - b.rx * 0.45f, b.cy + k * b.rx * 0.3f - edge, b.rx * 0.9f, 2 * edge};
-                SDL_RenderFillRect(r, &bar);
-            }
-        } else if (b.control == touch::kLayout) {
-            const bool to_stacked = !phone_layout_now().stacked;
-            const float s = b.rx * 0.32f;
-            SDL_FRect one = {b.cx - s * 1.1f, b.cy - s * 0.8f, s, s * 0.75f};
-            SDL_FRect two = one;
-            if (to_stacked) {
-                one = {b.cx - s * 0.5f, b.cy - s * 0.85f, s, s * 0.75f};
-                two = {one.x, b.cy + s * 0.1f, s, s * 0.75f};
-            } else {
-                one = {b.cx - s * 1.1f, b.cy - s * 0.38f, s, s * 0.75f};
-                two = {b.cx + s * 0.1f, one.y, s, s * 0.75f};
-            }
-            SDL_RenderFillRect(r, &one);
-            SDL_RenderFillRect(r, &two);
-        } else {
-            draw_label(b.label, b.cx, b.cy, b.shape == touch::Shape::Pill && std::strlen(b.label) > 1 ? std::max(1.0f, zoom - 1) : zoom,
-                       0.9f * a);
-        }
+        buttons.push_back(t);
     }
+    ui::begin_overlay_frame(g_video.renderer);
+    ui::touch_controls(buttons, g_touch.pad.unit(), g_touch.opacity, !phone_layout_now().stacked);
+    ui::end_overlay_frame(g_video.renderer);
 }
 
 // ===========================================================================================

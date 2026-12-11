@@ -2,7 +2,8 @@
 // virtual gamepad drawn over or below them, with the fingers that press it.
 //
 // Header-only and free of SDL, so the geometry and the finger tracking are tested on any PC
-// (tools/tests/cpp/touch_pad_test.cpp). host.cpp draws the controls and feeds the fingers.
+// (tools/tests/cpp/touch_pad_test.cpp). host.cpp feeds the fingers; ui.cpp (touch_controls) draws
+// the controls in the launcher's style.
 //
 // The phone layout (video.layout = phone, the default on Android) follows the shape of the
 // screen, or the player's choice (video.phone_screens):
@@ -166,11 +167,10 @@ public:
             side_row = top_row + 1.45f * u;
             add(kMenu, Shape::Circle, cxl - 0.75f * u, side_row, 0.45f * u, 0.45f * u, "");
             add(kLayout, Shape::Circle, cxl + 0.75f * u, side_row, 0.45f * u, 0.45f * u, "");
-            add(kFastForward, Shape::Circle, cxr - 0.75f * u, side_row, 0.45f * u, 0.45f * u, ">>");
+            add(kFastForward, Shape::Circle, cxr, side_row, 0.45f * u, 0.45f * u, ">>");
             const float pills = std::min(side_row + 1.3f * u, cy_main - 2.55f * u);
             add(kSelect, Shape::Pill, cxl, std::max(pills, side_row + 0.9f * u), 0.95f * u, 0.32f * u, "SELECT");
-            add(kStart, Shape::Pill, cxr + 0.0f * u, std::max(pills, side_row + 0.9f * u), 0.95f * u, 0.32f * u,
-                "START");
+            add(kStart, Shape::Pill, cxr, std::max(pills, side_row + 0.9f * u), 0.95f * u, 0.32f * u, "START");
         }
         const float lx = layout.controls_below ? a.x + 1.5f * u : cxl;
         const float rx = layout.controls_below ? a.right() - 1.5f * u : cxr;

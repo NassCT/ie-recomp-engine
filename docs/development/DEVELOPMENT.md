@@ -3,7 +3,7 @@
 Details for whoever builds, tests or analyzes the game (Inazuma Eleven 2, `config/ie2fr`). The summary is in the
 [README](../../README.md); the mod format, in [`MODS.md`](../modding/MODS.md); IE2's text and data, in
 [`IE2-TEXT.md`](../modding/IE2-TEXT.md) and [`IE2-DATA.md`](../modding/IE2-DATA.md); the notes of the IE2 port, in
-[`docs/ie2/`](../ie2/README.md).
+[`docs/ie2/`](../ie2/README.md). Running the match bot on your own PC (Fedora, Ubuntu, WSL): [`BOT.md`](BOT.md).
 
 Requirements: Python 3.12+, CMake 3.28+, a C++20 compiler (clang, GCC or MSVC/clang-cl) and SDL3.
 
@@ -546,6 +546,7 @@ Environment variables:
   - `NTR_EXIT_FRAME` quits after N frames;
   - `NTR_WINDOW_SHOT=frame:path` saves the whole window at that frame as BMP, with what is drawn over the game
     (the achievement notice, for example);
+  - `NTR_TOUCH_HOLD=a,r,start,ff,up-right` holds those touch controls (phone layout) with fingers that never lift, to picture their pressed look;
   - `NTR_MENU_SHOT=frame:path` opens the pause menu at that frame, saves it as PNG a few frames later and quits; `NTR_UI_PAGE` (states, achievements, display, sound, controls, controls-gamepad, general, mods) picks the page and `NTR_UI_MOD` a mod's options
   - `NTR_STATE_SAVE=N` / `NTR_STATE_LOAD=N` save to / load from savestate slot 1 at frame N;
   - `NTR_REWIND=first-last` holds rewind over those frames (rewind is on even without a window);

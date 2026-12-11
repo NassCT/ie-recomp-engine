@@ -1,0 +1,104 @@
+# Running the match bot on your own PC
+
+The bot (`tools/bot/`) plays the recompiled game by itself: it reads the game's memory, taps the touch screen and
+presses buttons, frame by frame. It is how the story of IE2 and IE1 was played to the end credits. This page sets it
+up on a developer's PC from scratch.
+
+It needs Unix named pipes (`os.mkfifo`) and a Unix socket, so it runs on **Linux** (any distribution), **macOS** or
+**WSL** on Windows; not in Windows' own Python. Nothing of the game is in the repository: you use your own cartridge
+dump, and everything made from it stays in `build/` and in your work folder.
+
+## 1. Tools
+
+Fedora (41 or later):
+
+```sh
+sudo dnf install git python3 cmake ninja-build gcc-c++ SDL3-devel
+```
+
+Debian / Ubuntu (25.04 or later; WSL included):
+
+```sh
+sudo apt install git python3 cmake ninja-build g++ libsdl3-dev
+```
+
+Ubuntu 24.04 has no `libsdl3-dev`: build SDL3 once from source
+(`git clone -b release-3.4.18 https://github.com/libsdl-org/SDL && cmake -S SDL -B SDL/build -G Ninja &&
+sudo cmake --build SDL/build --target install`), with the development packages SDL's README lists for X11/Wayland
+and audio.
+
+Python 3.12 or later and CMake 3.28 or later are needed (`python3 --version`, `cmake --version`).
+
+**ds-decomp** (`dsd` 0.12.1) decrypts the code of the cartridge. Download the pinned binary into `~/tools` (the
+default path, or set `DSD` to where you put it):
+
+```sh
+mkdir -p ~/tools/ds-decomp-0.12.1/bin
+curl -L -o ~/tools/ds-decomp-0.12.1/bin/dsd \
+  https://github.com/AetiasHax/ds-decomp/releases/download/v0.12.1/dsd-linux-x86_64
+echo "256edde804dd8e5d7bc4c0e4187f85244ee4cd1f42bb427502e01fda6af43ceb  $HOME/tools/ds-decomp-0.12.1/bin/dsd" | sha256sum -c
+chmod +x ~/tools/ds-decomp-0.12.1/bin/dsd
+```
+
+## 2. The engine and your cartridge
+
+```sh
+git clone -b dev https://github.com/NassCT/ie-recomp-engine.git
+cd ie-recomp-engine
+```
+
+Put your dump outside the repository (for example `~/roms/`). In WSL, a Windows folder is under `/mnt/c/...`, but
+build in the Linux file system (`~/`): it is much faster than `/mnt/c`.
+
+## 3. Build the game
+
+IE2 (French Firestorm, `ie2fr`; the European cartridges are `--game ie2en`):
+
+```sh
+~/tools/ds-decomp-0.12.1/bin/dsd rom extract -r ~/roms/ie2.nds -o build/dsd-ie2fr/extract
+python3 tools/extract.py ~/roms/ie2.nds            # build/ie2fr.pak and the layout
+python3 tools/build.py                             # build/cmake-rel-ie2fr/game/ie2
+```
+
+IE1 (French, `ie1`; English `ie1en`, Italian `ie1it`):
+
+```sh
+~/tools/ds-decomp-0.12.1/bin/dsd rom extract -r ~/roms/ie1.nds -o build/dsd-ie1/extract
+python3 tools/extract.py --game ie1 ~/roms/ie1.nds
+python3 tools/build.py --game ie1                  # build/cmake-rel-ie1/game/ie1
+```
+
+The first build takes a few minutes (the recompiled game is large); later builds only redo what changed. Check it
+starts: `./build/cmake-rel-ie2fr/game/ie2`.
+
+## 4. Run the bot
+
+The bot needs a save that is already in the game (a `.sav`), copied into a work folder of its own: the bot writes
+to it. Never use a save you care about without a copy.
+
+```sh
+mkdir -p ~/bot-work && cp ~/saves/my-save.sav ~/bot-work/start.sav
+# terminal 1: the game, headless, paused between commands
+python3 tools/bot/drive.py serve build/cmake-rel-ie2fr/game/ie2 ~/bot-work ~/bot-work/start.sav
+```
+
+```sh
+# terminal 2: commands, one per call
+python3 tools/bot/drive.py c ~/bot-work k A 4 30       # press A for 4 frames, then wait 30
+python3 tools/bot/drive.py c ~/bot-work shot here       # both screens -> ~/bot-work/shots/here.bmp
+python3 tools/bot/drive.py c ~/bot-work bot 20000 new   # let the bot play a new match for 20000 frames
+python3 tools/bot/drive.py c ~/bot-work quit
+```
+
+For IE1, add `ie1` to `bot` (`bot 20000 ie1 new`); for the European IE2, `ie2en`. Every command (`t` touch, `drag`,
+`path`, `w` wait, `r`/`poke` memory, `ss`/`sl` savestates, the files `tech`, `manual`, `idle` that change how the bot
+plays) is described at the top of `tools/bot/drive.py`. `NTR_WINDOW=1` after the save path opens the game's window
+to watch it (on WSL, WSLg shows it).
+
+A session is recorded in `~/bot-work/commands.txt` and `inputs.txt`; replay it with
+`python3 tools/bot/drive.py replay <exe> ~/bot-work <sav> ~/bot-work/commands.txt`.
+
+## Rules for story matches
+
+When the bot plays a story match: try 1 is played by the bot as is; try 2 with a fix; only then may the score be
+forced, with a small margin, and the journal of the project repository says so.

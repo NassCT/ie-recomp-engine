@@ -103,6 +103,26 @@ void achievements_list(const Achievements& achievements, SDL_Renderer* renderer)
 // from 0 (hidden) to 1 (fully visible).
 void achievement_popup(const Achievement& achievement, SDL_Renderer* renderer, const std::string& icon_path, float shown);
 
+// --- touch controls (phone layout) ---------------------------------------------------------
+
+// One control of the virtual gamepad (runtime/src/touch_pad.h), in output pixels of an overlay
+// frame: its centre and half sizes (the radius for the round ones).
+enum class TouchKind { Dpad, Face, Shoulder, Small, Menu, Layout, FastForward };
+struct TouchButton {
+    TouchKind kind = TouchKind::Face;
+    float cx = 0, cy = 0, rx = 0, ry = 0;
+    const char* label = "";
+    bool held = false;
+    int face = 0;       // Face: 0 A, 1 B, 2 X, 3 Y (their colours)
+    uint32_t ways = 0;  // Dpad: the directions held, kTouchRight | kTouchLeft | kTouchUp | kTouchDown
+};
+constexpr uint32_t kTouchRight = 1, kTouchLeft = 2, kTouchUp = 4, kTouchDown = 8;
+// Draws the controls in the launcher's style over the game picture, between
+// begin_overlay_frame and end_overlay_frame. `unit` is the controls' unit (a tenth of the short
+// side times touch.size), `opacity` touch.opacity (0.1 to 1); `to_stacked` picks the layout
+// button's icon (the arrangement it switches to).
+void touch_controls(const std::vector<TouchButton>& buttons, float unit, float opacity, bool to_stacked);
+
 // --- tests ---------------------------------------------------------------------------------
 
 // Creates an SDL virtual gamepad (NTR_VIRTUAL_PAD) that reports itself as `type`: xbox360,
