@@ -99,12 +99,30 @@ int main() {
         expect(r.first_at_s > 0 && r.first_at_s < 40, "good PC: x4 within 40 s");
         expect(r.highest == 4, "good PC: never tries x6");
     }
-    // A slow PC: ×2 costs 16 ms (96 %): down to ×1 within a second and a half, never back.
+    // A slow PC: ×2 costs 16 ms (96 %): down to ×1 once ×2 has been over budget for 4 s after
+    // the first 5 s (left out), never back.
     {
         const Result r = simulate(600, [](double) { return fixed(6, 2.5); }, 1);
         std::printf("slow PC: x%d, %d changes, x1 after %.1f s\n", r.final_scale, r.changes, r.first_at_s);
         expect(r.final_scale == 1 && r.changes == 1, "slow PC: one step down to x1");
-        expect(r.first_at_s > 0 && r.first_at_s < 1.6, "slow PC: within 1.6 s");
+        expect(r.first_at_s > 8.5 && r.first_at_s < 10, "slow PC: after 5 s + 4 s over budget");
+    }
+    // The start: the game loads and its first scene is heavy (35 ms a frame for 4 s): ignored.
+    // Then scene loads (the work outside the 3D at 11 ms, then 22 ms, for 1 s each) at x4: no
+    // change; a longer one (2.5 s, the owner's x4 -> x1): one step down only, never below x2.
+    {
+        auto machine = [](double t) {
+            if (t < 4) return fixed(35, 0.4);
+            if ((t >= 60 && t < 61) || (t >= 90 && t < 91)) return fixed(t < 70 ? 11 : 22, 0.4);
+            if (t >= 120 && t < 122.5) return fixed(11, 0.4);
+            return fixed(3, 0.4);
+        };
+        const Result r = simulate(130, machine, 4);
+        std::printf("start and loads: x%d, %d changes (%d down), lowest x%d\n", r.final_scale, r.changes, r.downs,
+                    r.lowest);
+        expect(r.lowest >= 2, "start and loads: never below x2");
+        expect(r.downs == 1, "start and loads: short loads ignored, the long one one step down");
+        expect(r.final_scale == 3, "start and loads: x3 after the long load (x4 blocked for 30 s)");
     }
     // Very slow: even ×1 is over budget; Auto never goes below ×1.
     {
@@ -169,11 +187,13 @@ int main() {
             changed |= res.frame(now, 40000000, 30000000, true, 2, kFrameNs);
         }
         expect(!changed, "frames right after restart() are ignored");
-        for (int i = 0; i < 40 && !changed; i++) {
+        int frames = 0;
+        for (; frames < 600 && !changed; frames++) {
             now += kFrameNs;
             changed |= res.frame(now, 40000000, 30000000, true, 2, kFrameNs);
         }
-        expect(changed && res.scale() == 1, "then a slow window steps down at once");
+        expect(changed && res.scale() == 1, "then x2 too slow for 4 s steps down to x1");
+        expect(frames > 230 && frames < 260, "x2 to x1 after 8 windows over budget (4 s)");
     }
     // Started from another scale (the player was at ×6): kept on the steps, down to what fits.
     {

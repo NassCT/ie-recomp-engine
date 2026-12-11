@@ -196,7 +196,27 @@ void slanted(ImVec2 lo, ImVec2 hi, float t, ImVec2 q[4], float cy = -1) {
 void slanted_path(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t, float cy, float r, ImDrawFlags corners) {
     if (cy < 0) cy = (lo.y + hi.y) / 2;
     dl->PathClear();
-    dl->PathRect(lo, hi, std::min(r, std::min(hi.x - lo.x, hi.y - lo.y) / 2), corners);
+    r = std::min(r, std::min(hi.x - lo.x, hi.y - lo.y) / 2);
+    if (r < 0.5f || !(corners & ImDrawFlags_RoundCornersAll)) {
+        dl->PathRect(lo, hi, 0, ImDrawFlags_RoundCornersNone);
+    } else {
+        // Each rounded corner in 8 steps: ImGui's own arcs have 2 or 3 at these radii, and once
+        // slanted, the sharp corner's few steps turned so much that a stroke along them thinned
+        // at the bend (a "micro-gap" in the yellow focus outline, owner's test of 0.1.32).
+        const ImVec2 c[4] = {{lo.x, lo.y}, {hi.x, lo.y}, {hi.x, hi.y}, {lo.x, hi.y}};
+        const ImDrawFlags round[4] = {ImDrawFlags_RoundCornersTopLeft, ImDrawFlags_RoundCornersTopRight,
+                                      ImDrawFlags_RoundCornersBottomRight, ImDrawFlags_RoundCornersBottomLeft};
+        const float sx[4] = {1, -1, -1, 1}, sy[4] = {1, 1, -1, -1};
+        for (int k = 0; k < 4; k++) {
+            if (!(corners & round[k])) {
+                dl->PathLineTo(c[k]);
+                continue;
+            }
+            const ImVec2 center(c[k].x + sx[k] * r, c[k].y + sy[k] * r);
+            const float a0 = IM_PI * (1.0f + 0.5f * float(k));  // top left: from the left side, clockwise
+            dl->PathArcTo(center, r, a0, a0 + IM_PI / 2, 8);
+        }
+    }
     for (ImVec2& p : dl->_Path) p = slant(p.x, p.y, cy, t);
 }
 
@@ -263,7 +283,12 @@ constexpr ImGuiButtonFlags kNavButton = ImGuiButtonFlags_EnableNav;
 
 bool nav_focused() { return ImGui::IsItemFocused() && GImGui->NavCursorVisible; }
 void focus_ring(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t) {
-    if (nav_focused()) outline(dl, ImVec2(lo.x - U(3), lo.y - U(3)), ImVec2(hi.x + U(3), hi.y + U(3)), t, kYellow, U(2), -1, U(5));
+    if (!nav_focused()) return;
+    // A whole number of output pixels (at least 2): a fractional width left the slanted sides and
+    // the bends unevenly covered, some rows fainter than others.
+    const float px = std::max(1.0f, ImGui::GetIO().DisplayFramebufferScale.x);
+    const float width = std::max(2.0f, std::round(U(2) * px)) / px;
+    outline(dl, ImVec2(lo.x - U(3), lo.y - U(3)), ImVec2(hi.x + U(3), hi.y + U(3)), t, kYellow, width, -1, U(5));
 }
 
 bool item_disabled() { return (GImGui->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0; }
@@ -1893,7 +1918,9 @@ void states_page(const std::vector<StateSlot>& slots, const std::string& state_m
         const int col = int(i) % columns, row = int(i) / columns;
         const ImVec2 lo(origin.x + float(col) * (card_w + gap), origin.y + float(row) * (card_h + gap));
         const ImVec2 hi(lo.x + card_w, lo.y + card_h);
-        dl->AddRectFilled(lo, hi, rgba(6, 16, 44, 0.72f));
+        // Slightly rounded corners (owner, 2026-12-11), the frame of the chosen card included.
+        const float round = U(3.5f);
+        dl->AddRectFilled(lo, hi, rgba(6, 16, 44, 0.72f), round);
         // The picture, cropped to the card ("cover").
         const ImVec2 t_lo(lo.x, lo.y), t_hi(hi.x, lo.y + thumb_h);
         SDL_Texture* picture = s.thumbnail.empty() ? nullptr : fresh_texture(s.thumbnail);
@@ -1902,9 +1929,13 @@ void states_page(const std::vector<StateSlot>& slots, const std::string& state_m
             SDL_GetTextureSize(picture, &tw, &th);
             const float shown = ((t_hi.x - t_lo.x) / (t_hi.y - t_lo.y)) / (tw / th);  // fraction of the height
             const float v0 = (1 - std::min(1.0f, shown)) / 2;
-            dl->AddImage(as_texture_ref(picture), t_lo, t_hi, ImVec2(0, v0), ImVec2(1, 1 - v0));
+            dl->AddImageRounded(as_texture_ref(picture), t_lo, t_hi, ImVec2(0, v0), ImVec2(1, 1 - v0), IM_COL32_WHITE, round,
+                                ImDrawFlags_RoundCornersTop);
         } else {
-            dl->AddRectFilledMultiColor(t_lo, t_hi, rgba(27, 47, 94), rgba(13, 24, 56), rgba(13, 24, 56), rgba(27, 47, 94));
+            const int first = dl->VtxBuffer.Size;
+            dl->AddRectFilled(t_lo, t_hi, rgba(27, 47, 94), round, ImDrawFlags_RoundCornersTop);
+            ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size, t_lo, ImVec2(t_hi.x, t_lo.y), rgba(27, 47, 94),
+                                                          rgba(13, 24, 56));
             icon(dl, "save", ImVec2((t_lo.x + t_hi.x) / 2, (t_lo.y + t_hi.y) / 2), U(28), rgba(90, 111, 154, 0.6f), rgba(20, 34, 72));
         }
         dl->AddRectFilledMultiColor(ImVec2(t_lo.x, t_hi.y - U(26)), t_hi, rgba(6, 16, 44, 0), rgba(6, 16, 44, 0),
@@ -1966,7 +1997,7 @@ void states_page(const std::vector<StateSlot>& slots, const std::string& state_m
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", L("Erase this savestate"));
         }
         ImGui::PopID();
-        dl->AddRect(lo, hi, chosen ? rgba(255, 211, 77, 0.6f) : rgba(120, 190, 255, 0.22f), 0, 0, U(1));
+        dl->AddRect(lo, hi, chosen ? rgba(255, 211, 77, 0.6f) : rgba(120, 190, 255, 0.22f), round, 0, U(1));
     }
     const int rows = (int(slots.size()) + columns - 1) / columns;
     ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + float(rows) * (card_h + gap) - gap));
@@ -2440,14 +2471,21 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
     // Up and down stay in the column that has the navigation's focus: ImGui scores rows by
     // height first, so from the page they jumped to the nearest page name on the left (and
     // back). The other column is left out of this frame's move; left and right go across.
+    // Right from the left column always enters the page, on its first item: ImGui only takes an
+    // item inside the cone of the move, so from a page name far below or above the page's items
+    // (a short page, a scrolled one) right found nothing, and the focus stayed on the left.
     ImGuiContext& g = *GImGui;
     bool lock_left = false, lock_page = false;
-    if (g.NavMoveScoringItems && (g.NavMoveDir == ImGuiDir_Up || g.NavMoveDir == ImGuiDir_Down) && g.NavWindow &&
-        !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
+    if (g.NavMoveScoringItems && g.NavWindow && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
         const ImRect& r = g.NavWindow->NavRectRel[ImGuiNavLayer_Main];
         const bool left = g.NavWindow->Pos.x + (r.Min.x + r.Max.x) / 2 < area_lo.x + left_w + gap / 2;
-        lock_left = !left;
-        lock_page = left;
+        if (g.NavMoveDir == ImGuiDir_Up || g.NavMoveDir == ImGuiDir_Down) {
+            lock_left = !left;
+            lock_page = left;
+        } else if (g.NavMoveDir == ImGuiDir_Right && left && g.NavId != 0) {
+            ImGui::NavMoveRequestCancel();
+            g_panel.focus_page = true;  // taken below, when the page starts (this frame)
+        }
     }
 
     // --- the left column -------------------------------------------------------------------
@@ -2595,6 +2633,7 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
     if (g_panel.focus_page) {  // after LB / RB: the first item of the new page
         g_panel.focus_page = false;
         ImGui::SetKeyboardFocusHere();
+        ImGui::SetNavCursorVisible(true);  // the focus API leaves the yellow cursor hidden otherwise
     }
     ImGui::PushItemFlag(ImGuiItemFlags_NoNav, lock_page);
     switch (g_panel.page) {

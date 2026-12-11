@@ -93,6 +93,8 @@
 //   NTR_MENU_SHOT_AFTER   with NTR_MENU_SHOT: that many frames of the menu later (8)
 //   NTR_UI_SCROLL         with NTR_MENU_SHOT: the page scrolled that far down (percent)
 //   NTR_VIRTUAL_PAD       a virtual gamepad for tests (see plug_virtual_pad)
+//   NTR_RESTART_EXIT_CODE given by the launcher: Restart (pause menu) exits with this code
+//                         and the launcher starts the game again (otherwise: a new process)
 //   NTR_GPU_API           overrides video.api
 //   NTR_DISPLAY_HZ        the display's refresh rate, for video.vsync (SDL's offscreen driver has none)
 //   NTR_DISPLAY_SIZE      the display's size (e.g. 2560x1080), for video.widescreen = auto
@@ -3003,6 +3005,13 @@ void relaunch() {
     card_flush();
     session_end("restarted from the menu");
     log_close();
+    // Started by the launcher (or a catalog through it): it starts the game again itself when
+    // the game exits with the code it gave, so it keeps following one game (its music stays
+    // off, the same log goes on). A process started here was a stranger to it.
+    if (const char* code = std::getenv("NTR_RESTART_EXIT_CODE"); code && std::atoi(code) > 0) {
+        SDL_Quit();
+        std::exit(std::atoi(code));
+    }
     const SDL_PropertiesID props = SDL_CreateProperties();
     SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, argv.data());
     SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);

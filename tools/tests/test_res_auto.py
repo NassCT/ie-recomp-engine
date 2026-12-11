@@ -2,8 +2,9 @@
 
 tools/tests/cpp/res_auto_test.cpp simulates processors whose frames cost rest + cost * scale²
 (the 3D and the enlarged pictures grow with the square of the scale) and checks the choices:
-a good PC climbs to x4 in two steps and stays there ten minutes; a slow one drops to x1 within
-1.6 s; never below x1 nor above x8 (or the maximum given); a heavy scene steps down at once and
+a good PC climbs to x4 in two steps and stays there ten minutes; a slow one drops to x1 once x2
+has been over budget for 4 s after the first 5 s; a heavy start and short scene loads change nothing,
+a longer load one step, never below x2; never below x1 nor above x8 (or the maximum given); a heavy scene steps down at once and
 back up after; a wrong prediction (a cost that is not reported) tries the higher scale ever more
 rarely (at most 12 changes in ten minutes); screens without 3D never raise it; frames shown at
 another scale and the half second after a restart are left out. Under a second; needs a C++20

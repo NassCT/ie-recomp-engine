@@ -115,11 +115,17 @@ from ×1 to ×8. The pause menu shows the scale it chose in small (« Auto ×3 �
 - **How it decides** (`runtime/src/res_auto.h`, pure logic): averages over windows of half a second (at least 8
   frames) give W (the work) and S (its scaled part); the work at another scale n from the current one c is
   predicted as (W − S) + S × n² / c².
-  - Down, fast: two windows in a row above 90 % of a frame (1 s), or one above 150 %: the highest scale
-    predicted under 70 % of a frame, at least one step lower; within 10 s of a step up (a trial that failed),
-    back to the scale before. The scale left is not tried again for 30 s, then 60 s, 120 s... up to 8 min.
+  - Down: three windows in a row above 90 % of a frame (1.5 s; a scene load or another short spike is left
+    alone): the highest scale predicted under 70 % of a frame, at least one step lower, but not below ×2; when
+    the work outside the 3D alone is above 60 % of a frame, one step only (a lower scale would not help);
+    within 10 s of a step up (a trial that failed), back to the scale before. ×2 gives way to ×1 only after
+    8 windows in a row over budget (4 s). The scale left is not tried again for 30 s, then 60 s, 120 s... up
+    to 8 min.
   - Up, slow: the next scale predicted under 70 % of a frame during 10 windows (5 s) that drew 3D, at least
-    10 s after the last change, and not blocked: one step up.
+    10 s after the last change, and not blocked: one step up. A scale that already failed must be predicted
+    under 60 % (its prediction was too low once).
+  - The first 5 s after the start (the game loading, the first scene) are left out. (Owner's test of 0.1.32:
+    a scene load took ×4 to ×1, and ×4, tried again from ×3 at a predicted 65 %, fell back 2 s later.)
   - Windows with little 3D (under a quarter of their frames: menus, 2D screens) do not count towards going up.
     The half second after a change or a restart of the pacing (pause menu, savestate) is left out, as are
     frames still shown at the old scale.
@@ -131,7 +137,7 @@ from ×1 to ×8. The pause menu shows the scale it chose in small (« Auto ×3 �
   `NTR_3D_SCALE` still overrides it.
 - **Tests**: `tools/tests/cpp/res_auto_test.cpp` (`test_res_auto.py`) simulates processors whose frames cost
   rest + cost × scale²: a good PC (×4 at 56 % of a frame, ×6 at 104 %) climbs to ×4 in two steps (about 20 s)
-  and stays there for ten minutes; a slow one (×2 at 96 %) drops to ×1 in 1.5 s; never below ×1 nor above ×8;
+  and stays there for ten minutes; a slow one (×2 at 96 %) drops to ×1 after 5 s + 4 s; the start and short scene loads change nothing, a longer load takes ×4 one step down; never below ×1 nor above ×8;
   a heavy scene (the 3D three times dearer for 20 s) steps down at once and back after, over budget 0.3 % of
   the time; a wrong prediction (a cost not reported) tries the higher scale ever more rarely: 11 changes in
   ten minutes; screens without 3D never raise it. `test_ie2_res_auto.py`: the game in a window (SDL's

@@ -7,12 +7,18 @@
 // frame's work (without the present's wait for the display) and the part of it spent drawing
 // at the 3D resolution. Every half second (a window), the controller averages them, W and S,
 // and predicts the work at another scale n from the current one c: (W - S) + S * n² / c².
-//   - Down, fast: two windows in a row (1 s) above 90 % of a frame, or one above 150 %: the
-//     highest scale predicted under 70 % of a frame (at least one step lower). The scale left
-//     is then not tried again for 30 s, twice as long after each new failure (at most 8 min).
-//     Within 10 s of a step up (a trial that failed), back to the scale before it.
+//   - Down: three windows in a row (1.5 s) above 90 % of a frame, however far above: the highest scale predicted under 70 % of a frame (at least one step lower), but
+//     not below x2. A scene load or another short spike (a few windows) is left alone. When the
+//     work outside the 3D alone nearly fills the budget, a lower scale would not help much:
+//     one step down only. x2 gives way to x1 only after 8 windows in a row (4 s) over budget.
+//     The scale left is then not tried again for 30 s, twice as long after each new failure (at
+//     most 8 min). Within 10 s of a step up (a trial that failed), back to the scale before it.
 //   - Up, slow: the next scale predicted under 70 % of a frame in 10 windows that drew 3D
-//     (5 s), at least 10 s after the last change, and not blocked: one step up.
+//     (5 s), at least 10 s after the last change, and not blocked: one step up. A scale that
+//     already failed must be predicted under 60 % (its prediction was too low once).
+// The first 5 seconds after the start (the game loading, the first scene) are left out.
+// (Owner's test of 0.1.32: a scene load dropped x4 to x1, and x4 was tried again from x3 with
+// a prediction of 65 % and fell back 2 s later.)
 // Windows with little 3D (menus, 2D screens) do not count towards going up: their cost says
 // nothing about a 3D scene. After a change, and when the pacing starts over (pause, menu,
 // savestate), the samples of the first half second are left out (new buffers, the old size's
@@ -37,8 +43,12 @@ public:
     static constexpr uint64_t kSettleNs = kSecond / 2;
     static constexpr int kTargetPermille = 700;    // the predicted work aimed at, per thousand of a frame
     static constexpr int kOverPermille = 900;      // a window above this is over budget
-    static constexpr int kFarOverPermille = 1500;  // one window above this: down at once
-    static constexpr int kOverWindows = 2;         // windows in a row over budget: down
+    static constexpr int kOverWindows = 3;         // windows in a row over budget: down
+    static constexpr int kFloorWindows = 8;        // ...from x2 to x1
+    static constexpr int kFloorIndex = 1;          // x2: the lowest a spike can take it to
+    static constexpr int kRetryPermille = 600;     // the next scale, when it already failed
+    static constexpr int kRestPermille = 600;      // the work outside the 3D above this: one step
+    static constexpr uint64_t kStartSettleNs = 5 * kSecond;  // after the start: not judged
     static constexpr int kUpWindows = 10;          // windows with 3D under target at the next scale: up
     static constexpr uint64_t kCooldownNs = 10 * kSecond;  // since the last change, before going up
     static constexpr uint64_t kBlockNs = 30 * kSecond;     // a scale left for being too slow...
@@ -56,6 +66,7 @@ public:
         went_up_ = false;
         changed_at_ = now;
         restart(now);
+        settle_until_ = now + kStartSettleNs;
     }
 
     // The pacing starts over (pause, menu, savestate): the window too, after settling.
@@ -99,14 +110,18 @@ private:
         clear_window(now);
         const double target = period * kTargetPermille / 1000;
         over_ = last_work_ > period * kOverPermille / 1000 ? over_ + 1 : 0;
-        if (index_ > 0 && (over_ >= kOverWindows || last_work_ > period * kFarOverPermille / 1000)) {
-            int to = 0;
-            for (int i = index_ - 1; i > 0; i--) {
+        const bool down = index_ > kFloorIndex ? over_ >= kOverWindows : index_ > 0 && over_ >= kFloorWindows;
+        if (down) {
+            const int floor = index_ > kFloorIndex ? kFloorIndex : 0;
+            int to = floor;
+            for (int i = index_ - 1; i > floor; i--) {
                 if (predicted(kSteps[size_t(i)]) <= target) {
                     to = i;
                     break;
                 }
             }
+            // The work outside the 3D (a load, the game itself) fills the budget: one step only.
+            if (last_work_ - last_scaled_ > period * kRestPermille / 1000) to = std::max(to, index_ - 1);
             // Just after a step up, the scale left was a trial that failed: back to the one before.
             if (went_up_ && now - changed_at_ < kCooldownNs) to = std::max(to, index_ - 1);
             blocked_until_[size_t(index_)] = now + block_ns_[size_t(index_)];
@@ -117,7 +132,8 @@ private:
         const int up = index_ + 1;
         if (up >= int(kSteps.size()) || kSteps[size_t(up)] > max_) return false;
         if (!drew_3d) return false;  // says nothing about a 3D scene: neither for nor against
-        if (predicted(kSteps[size_t(up)]) > target) {
+        const bool failed = blocked_until_[size_t(up)] != 0;  // it was too slow once
+        if (predicted(kSteps[size_t(up)]) > (failed ? period * kRetryPermille / 1000 : target)) {
             under_ = 0;
             return false;
         }

@@ -120,9 +120,9 @@ class PauseMenuGamepadTest(unittest.TestCase):
         return ini.read_text()
 
     def test_playstation_pad(self):
-        # Sound page; right: from Resume to "Restore this page"; down: the volume; right, right,
-        # left: 40; down: Mute; Cross: on; Circle: back to the game.
-        text = self.play("sound", "ps5,300-300:guide;m20-20:dpright;m30-30:dpdown;m40-40:dpright;m50-50:dpright;"
+        # Sound page; right: from Resume into the page, on its first item (the volume); right,
+        # right, left: 40; down: Mute; Cross: on; Circle: back to the game.
+        text = self.play("sound", "ps5,300-300:guide;m20-20:dpright;m40-40:dpright;m50-50:dpright;"
                                   "m60-60:dpleft;m70-70:dpdown;m80-80:south;m100-100:east")
         self.assertRegex(text, r"(?m)^volume = 40$")
         self.assertRegex(text, r"(?m)^mute = true$")
@@ -133,6 +133,39 @@ class PauseMenuGamepadTest(unittest.TestCase):
                                     "m50-50:south;m70-70:east")
         self.assertRegex(text, r"(?m)^volume = 40$")
         self.assertRegex(text, r"(?m)^mute = true$")
+
+    def test_back_to_the_page_from_the_tabs(self):
+        # Owner's test of 0.1.32: once back in the page names with left, right often did not go
+        # into the page again (ImGui only takes items inside the move's cone, and the page's
+        # items were far above or below the page name). Sound page: into the page (the volume),
+        # down to Mute, left: back to the page names, down twice (another name, far from the
+        # page's items); right: into the page again, on the volume; right: 40; Circle.
+        text = self.play("sound", "ps5,300-300:guide;m20-20:dpright;m30-30:dpdown;m40-40:dpleft;m50-50:dpdown;"
+                                  "m60-60:dpdown;m70-70:dpright;m80-80:dpright;m100-100:east")
+        self.assertRegex(text, r"(?m)^volume = 40$")
+        self.assertNotRegex(text, r"(?m)^mute = true$")
+
+
+@unittest.skipUnless(EXE.exists() and (GAME / "ie2firestorm.pak").exists(), f"{EXE} or its ie2firestorm.pak missing")
+class PauseMenuRestartTest(unittest.TestCase):
+    """Restart, started by the launcher (owner's Linux test of 0.1.32): the game used to start
+    itself again as a new process the launcher did not know (its music came back, no game log).
+    With NTR_RESTART_EXIT_CODE it exits with that code instead, and the launcher starts it again
+    (launcher: process.rs, Game::follow). Down 8 times from Resume: Restart; Cross opens its
+    question, right goes to its confirmation, Cross confirms."""
+
+    def test_restart_exits_with_the_launchers_code(self):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (tmp / "test.ini").write_text("[audio]\nvolume = 35\n")
+        pad = "ps5,300-300:guide;" + ";".join(f"m{10 * i}-{10 * i}:dpdown" for i in range(1, 9))
+        pad += ";m130-130:south;m150-150:dpright;m170-170:south"
+        env = dict(os.environ, SDL_VIDEO_DRIVER="offscreen", NTR_FAST="1", NTR_MUTE="1", NTR_DATA_DIR=str(tmp),
+                   NTR_CONFIG=str(tmp / "test.ini"), NTR_EXIT_FRAME="900", NTR_VIRTUAL_PAD=pad,
+                   NTR_RESTART_EXIT_CODE="75", NTR_LOG_FILE=str(tmp / "log.txt"))
+        run = subprocess.run([str(EXE)], capture_output=True, env=env, timeout=300, cwd=GAME)
+        log = (tmp / "log.txt").read_text(errors="replace")
+        self.assertIn("restarted from the menu", log, log[-2000:])
+        self.assertEqual(run.returncode, 75, log[-2000:])
 
 
 def edge_evenness(png: Path) -> float:
