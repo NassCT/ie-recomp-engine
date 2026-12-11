@@ -47,6 +47,10 @@ struct Run {
     bool fast_forward = false;
     double work_min_ms = 3, work_max_ms = 12;  // each frame's work, at random in between
     double light_ms = 0;  // a frame that is not shown takes this long (0: as any other)
+    // interpolate_3d: a shown frame also draws an in-between frame of this many ms, unless the
+    // load pauses them (extra_frames_paused, as gpu3d.cpp's tween_paused) when `pause_extra`.
+    double extra_ms = 0;
+    bool pause_extra = true;
 };
 
 struct Result {
@@ -55,6 +59,7 @@ struct Result {
     uint64_t repeats = 0, drops = 0;
     double fps = 0;
     int most_skipped_in_row = 0;
+    uint64_t extra = 0;  // in-between frames drawn
 };
 
 uint32_t g_seed = 12345;
@@ -76,6 +81,7 @@ Result simulate(const Run& run) {
     pacer.restart(0);
     bool skip = false;
     int in_row = 0;  // frames not shown in a row
+    bool extra_paused = false;
     // fifo: refresh (index) at which the previous frame shows; mailbox: newest frame per refresh
     double previous_shown_at = -1;
     int64_t last_refresh = -1;  // mailbox: refresh index of the last presented frame
@@ -86,6 +92,10 @@ Result simulate(const Run& run) {
         double work = (run.work_min_ms + (run.work_max_ms - run.work_min_ms) * random01()) * 1e6;
         if (run.hitch_every && frame % run.hitch_every == 0) work = run.hitch_ms * 1e6;
         if (skip && run.light_ms > 0) work = run.light_ms * 1e6;  // host_light_frame
+        if (run.extra_ms > 0 && !skip) {
+            extra_paused = run.pause_extra && ntr::extra_frames_paused(extra_paused, pacer.shown_work_ns() / double(pacer.period()));
+            if (!extra_paused) work += run.extra_ms * 1e6, r.extra++;
+        }
         t += work;
         const bool ff_hidden = run.fast_forward && frame % 4 != 0;
         double waited = 0;
@@ -259,6 +269,30 @@ int main() {
             expect(r.shown >= uint64_t(r.frames / (FramePacer::kMaxSkips + 1)), "overloaded: a frame in 4 is shown");
         }
     }
+    // The in-between frames of interpolate_3d doubling the 3D work: shown frames of 12 ms plus
+    // 12 ms for the in-between frame. Without pausing them the pacer is overloaded and shows a
+    // frame in 3 or 4; paused while overloaded, the game shows most frames again.
+    {
+        Run run;
+        run.work_min_ms = 11, run.work_max_ms = 13;
+        run.light_ms = 4;
+        run.extra_ms = 12;
+        run.seconds = 30;
+        run.pause_extra = false;
+        const Result always = simulate(run);
+        report("locked, shown 12 ms + in-between 12 ms", always);
+        run.pause_extra = true;
+        const Result paused = simulate(run);
+        report("locked, the same, in-between paused", paused);
+        expect(near(paused.fps, 60.0, 0.003), "in-between paused: the game keeps its speed");
+        expect(paused.shown > always.shown * 3 / 2, "in-between paused when overloaded: more frames shown");
+        // A light load keeps them: shown frames of 5 ms plus 5 ms are well under a frame.
+        run.work_min_ms = 4, run.work_max_ms = 6, run.extra_ms = 5;
+        const Result light = simulate(run);
+        expect(light.skipped == 0 && light.extra >= light.shown * 9 / 10, "in-between frames kept when there is time");
+    }
+    expect(!ntr::extra_frames_paused(false, 0.85) && ntr::extra_frames_paused(false, 0.95), "in-between: paused above 90 %");
+    expect(ntr::extra_frames_paused(true, 0.7) && !ntr::extra_frames_paused(true, 0.5), "in-between: resumed under 60 %");
     // Too heavy even so (80 ms per shown frame): the game slows down, but no faster than
     // before, and still shows a frame in 4.
     {

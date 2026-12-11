@@ -18,7 +18,10 @@ from pathlib import Path
 from .test_ie2_newgame import EXE, GAME, TITLE_FRAME, read_bmp
 
 LIGHT = (1000, TITLE_FRAME - 10)
-SHOTS = (TITLE_FRAME - 20, TITLE_FRAME)
+# The two frames right after the light ones: the game draws its 3D at 30 frames/s, so one of them
+# draws no new 3D frame and shows the one the last light frame drew at native size.
+AFTER = (LIGHT[1] + 1, LIGHT[1] + 2)
+SHOTS = (TITLE_FRAME - 20, *AFTER, TITLE_FRAME)
 
 
 @unittest.skipUnless(EXE.exists() and (GAME / "ie2firestorm.pak").exists(), f"{EXE} or its ie2firestorm.pak missing")
@@ -56,8 +59,15 @@ class Ie2LightFramesTest(unittest.TestCase):
         self.assertGreater(plain[0], 256, "the title screen has no enlarged 3D: nothing to compare")
         self.assertEqual(light[0], 256, "a light frame's picture is at native size")
 
+    def test_shown_right_after_light_frames(self):
+        # Shown without a new 3D frame, the last light frame's 3D is drawn again enlarged: the
+        # picture no longer blinks between native and enlarged 3D (it "trembled").
+        for frame in AFTER:
+            plain, light = self.runs["plain"][2][frame], self.runs["light"][2][frame]
+            self.assertEqual(plain[:2], light[:2], f"frame {frame}: enlarged as without light frames")
+
     def test_same_game_after(self):
-        plain, light = self.runs["plain"][2][SHOTS[1]], self.runs["light"][2][SHOTS[1]]
+        plain, light = self.runs["plain"][2][SHOTS[-1]], self.runs["light"][2][SHOTS[-1]]
         self.assertEqual(plain[:2], light[:2], "the full frame after light ones is enlarged as before")
         self.assertTrue(plain[2] == light[2], "light frames changed what the game does")
 

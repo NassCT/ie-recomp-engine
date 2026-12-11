@@ -145,6 +145,9 @@ bool host_fast_forward();  // true while fast forward is on (the window then ski
 // True for a frame the window will not show (catching up, frame_pacer.h): the 3D renders at
 // native size and the enlarged pictures are not built, so the game keeps its speed.
 bool host_light_frame();
+// The work of the frames the window shows, as a share of a frame's time (averaged over about 16
+// frames; frame_pacer.h); 0 when unknown (headless, fast forward, before the first frames).
+double host_frame_load();
 const Config& host_config();  // the .ini file over the defaults (defaults only when headless)
 // Lets `edit` change the settings and saves them to the .ini file when it returns true.
 void host_config_edit(bool (*edit)(Config& config));

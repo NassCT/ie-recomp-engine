@@ -2109,9 +2109,9 @@ void wait_frame() {
         }
         if (g_app.pacing_log) {
             const AudioPacer::Stats& a = g_sound.pacer.stats();
-            NTR_LOG("[pacing] %.2f fps, %u shown, %u caught up, audio queue min %.1f ms, target %.1f ms, "
-                    "underruns %u (total %u, %.0f ms missing), refills %u, dropped %u, device events %u\n",
-                    fps, g_clock.shown, g_clock.skipped,
+            NTR_LOG("[pacing] %.2f fps, %u shown, %u caught up, shown frame work %.1f ms, audio queue min %.1f ms, "
+                    "target %.1f ms, underruns %u (total %u, %.0f ms missing), refills %u, dropped %u, device events %u\n",
+                    fps, g_clock.shown, g_clock.skipped, std::max(0.0, g_clock.pacer.shown_work_ns()) / 1e6,
                     g_sound.queue_min == 1 << 30 ? 0.0 : g_sound.queue_min * 1e3 / kSoundHz,
                     g_sound.pacer.target() * 1e3 / kSoundHz, g_sound.starves, a.underruns, a.missing * 1e3 / kSoundHz,
                     a.refills, a.dropped, g_sound.device_events);
@@ -3636,6 +3636,11 @@ bool host_light_frame() {
     // g_clock.frame counts the frames presented: the one being emulated is the next.
     const bool forced = g_auto.light_to && in_span(g_clock.frame + 1, g_auto.light_from, g_auto.light_to);
     return (g_clock.skip_present || forced) && !g_in.want_screenshot;
+}
+
+double host_frame_load() {
+    if (!g_app.throttle || fast_forward() || !g_clock.pacer.period()) return 0;
+    return std::max(0.0, g_clock.pacer.shown_work_ns()) / double(g_clock.pacer.period());
 }
 
 namespace {

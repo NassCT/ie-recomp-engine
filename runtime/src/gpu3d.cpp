@@ -53,6 +53,7 @@
 #include <emmintrin.h>
 #endif
 
+#include "frame_pacer.h"
 #include "pool.h"
 #include "runtime.h"
 
@@ -826,6 +827,9 @@ struct Tween {
     bool list_ready = false;
     std::vector<uint32_t> blended;  // the in-between frame's commands
     uint64_t made = 0, skipped = 0, partial = 0;  // partial: made with objects that came or went
+    uint64_t paused = 0;    // not made: the machine is too slow for them (tween_paused)
+    bool slow = false;      // tween_paused: paused until the shown frames are cheap again
+    unsigned slow_logs = 0;
 };
 Tween g_tween;
 
@@ -1044,13 +1048,37 @@ bool blend_segments(const std::vector<uint32_t>& old, const std::vector<uint32_t
     return balanced() && paired_words * 2 >= cur.size();
 }
 
+// Overloaded, the in-between frames go first. They draw a second full-size 3D frame every
+// two frames (interpolate_3d doubles the 3D work at 3D x4), and when the shown frames take most
+// of a frame's time the pacer keeps the game at speed by skipping pictures (light frames,
+// frame_pacer.h): an in-between frame then costs as much as a real one, is often never shown
+// (the next frame is light, at native size), and leaves fewer real pictures. Paused above 90 %
+// of a frame, as the pacer's overload, until the shown frames are under 60 % (no back and forth);
+// also on a light frame or in fast forward, whose 3D is native and shows no in-between frame.
+bool tween_paused() {
+    Tween& tw = g_tween;
+    const double load = host_frame_load();
+    const bool was = tw.slow;
+    tw.slow = extra_frames_paused(was, load);
+    if (tw.slow != was && tw.slow_logs < 10) {
+        tw.slow_logs++;
+        NTR_LOG(tw.slow ? "[3d] frames in between paused: the shown frames take %.0f %% of a frame\n"
+                        : "[3d] frames in between resumed: the shown frames take %.0f %% of a frame\n",
+                load * 100);
+    }
+    return tw.slow || host_light_frame() || host_fast_forward();
+}
+
 // Called at SWAP_BUFFERS (after the real list is frozen): builds the in-between list when the
 // last two 3D frames line up, then rolls the logs over.
 void build_tween(uint32_t swap_arg) {
     Tween& tw = g_tween;
     tw.list_ready = false;
     bool usable = false;
-    if (tw.has_prev) {
+    const bool paused = tween_paused();
+    if (paused) {
+        tw.paused++;
+    } else if (tw.has_prev) {
         int64_t step = 0;
         tw.blended.clear();
         usable = tw.prev_log.size() == tw.log.size() &&
@@ -1083,12 +1111,14 @@ void build_tween(uint32_t swap_arg) {
         gx = std::move(real);
         tw.list_ready = true;
         tw.made++;
-    } else {
+    } else if (!paused) {
         tw.skipped++;
     }
-    if ((tw.made + tw.skipped) % 600 == 1) {
-        NTR_LOG("[3d] frames in between: %llu made (%llu with objects that came or went), %llu skipped (another scene, a camera cut)\n",
-                (unsigned long long)tw.made, (unsigned long long)tw.partial, (unsigned long long)tw.skipped);
+    if ((tw.made + tw.skipped + tw.paused) % 600 == 1) {
+        NTR_LOG("[3d] frames in between: %llu made (%llu with objects that came or went), %llu skipped (another scene, a camera cut), "
+                "%llu paused (too slow)\n",
+                (unsigned long long)tw.made, (unsigned long long)tw.partial, (unsigned long long)tw.skipped,
+                (unsigned long long)tw.paused);
     }
     std::swap(tw.prev_log, tw.log);
     tw.log.clear();  // keeps its capacity
@@ -1184,6 +1214,12 @@ int g_tween_scale = 0;    // of g_tween_frame
 int g_tween_margin = 0;
 Frame g_native;           // g_front sampled at 256x192, for the 2D engine and display capture
 Frame g_spare;            // the other size, while light frames alternate with enlarged ones
+// A light frame drew the 3D at native size (render_frame): its list is kept, so that the next
+// frame, if shown without a new 3D frame (the game draws its 3D at 30 frames/s), draws it again
+// enlarged (redraw_light_front) instead of showing the native picture, which made the 3D blink
+// between sharp and coarse (the picture "trembled") whenever the pacer skipped pictures.
+std::vector<Polygon> g_light_list;
+bool g_light_front = false;
 
 // Per-pixel attributes, kept in separate planes: above native size the buffers exceed the
 // caches and the clear and post-processing passes are memory-bound. Those passes only scan the
@@ -2359,6 +2395,10 @@ void gpu3d_state(StateIo& io) {
     }
 
     sync_all(io, g_scale_shown, g_front.color, g_front.alpha, g_native.color, g_native.alpha);
+    if (io.loading()) {
+        g_light_front = false;
+        g_light_list.clear();
+    }
     int scale = g_scale;
     io.value(scale);
     if (!io.loading() || !io.ok()) return;
@@ -2382,6 +2422,7 @@ void gpu3d_state(StateIo& io) {
 
 void gpu3d_set_interpolate(bool on) {
     if (on == g_tween_setting) return;
+    NTR_LOG("[3d] frames in between (interpolate_3d): %s\n", on ? "on" : "off");
     g_tween_setting = on;
     tween_restart();  // resumes from the next 3D frame
 }
@@ -2393,6 +2434,8 @@ void gpu3d_set_smooth_textures(bool on) {
 
 void gpu3d_set_scale(int scale) {
     const int wanted = std::clamp(scale, 1, kMax3dScale);
+    // In the log, so that a pacing log tells which resolution each second had.
+    if (wanted != g_scale_wanted) NTR_LOG("[3d] resolution: x%d\n", wanted);
     if (wanted != g_scale_wanted) {  // the spare buffers may be of the old size: freed
         g_spare = Frame{};
         g_spare_depth = {};
@@ -2422,11 +2465,28 @@ void gpu3d_init() {
     mat4_identity(gx.texm);
 }
 
+// A frame that is shown without a new 3D frame, after a light frame drew the last one at native
+// size: that list is drawn again, enlarged (g_light_list). The game already read the native copy.
+void redraw_light_front() {
+    if (!g_light_front || host_light_frame() || host_fast_forward()) return;
+    g_light_front = false;
+    std::swap(gx.frozen, g_light_list);  // gx.frozen is empty between a render and the next swap
+    render_frame();
+    std::swap(gx.frozen, g_light_list);
+    g_light_list.clear();
+    std::swap(g_front, g_back);
+    g_scale_shown = g_scale;
+    g_margin_shown = g_margin;
+}
+
 void gpu3d_frame_start() {
     g_tween_shown = false;
-    if (!gx.render_due) return;
+    if (!gx.render_due) return redraw_light_front();
     gx.render_due = false;
     render_frame();
+    // Drawn at native size for a light frame while a larger 3D is wanted: kept for the next frame.
+    g_light_front = g_scale < g_scale_wanted && host_light_frame() && !host_fast_forward();
+    if (g_light_front) std::swap(g_light_list, gx.frozen);
     gx.frozen.clear();
     std::swap(g_front, g_back);  // the next render clears and redraws the whole back buffer
     g_scale_shown = g_scale;

@@ -118,6 +118,60 @@ the host's queue (late frames, the silence refill above), not from the mixer or 
 - **A measurement on real PCs** (1.8.b): `NTR_PACING_LOG=1` gives, per second, the frames, the pictures shown
   (`shown`), the frames caught up unseen (`caught up`) and the underruns.
 
+## The owner's Linux test (2026-12-11)
+
+Fedora 45 KDE Wayland, i7-12800HX limited to 45/65 W (power profile Balanced) and thermally throttled
+(`package_throttle_count` 241), RTX 3080 Ti Laptop, 1080p 60 Hz; kit 0.1.61 with the light frames; final settings
+`resolution_3d = 4`, `interpolate_3d = true`, `post_aa = smaa`, Vulkan, `rewind = true`, vsync auto (locked to
+60.002 Hz). 3 min 34 s from a new game, `NTR_PACING_LOG=1`: the game kept about 60 frames/s, but on average only 29
+pictures/s were shown ("caught up" 27/s), with 109 underruns, getting worse over the session: 55-59 shown in the first
+15 s, 47 then 33 from 15:32:04, 16-25 after 15:32:44.
+
+What the log says:
+
+- **It follows the settings and the scenes, not the time.** The steps line up with the visits to the pause menu
+  (15:32:01, 15:32:43), and the session log shows settings changed there: `interpolate_3d` turned on at 15:33:04
+  (the first `[3d] frames in between` line) and SMAA at 15:33:20 (`[host] post_aa: smaa`). The 3D resolution was
+  not logged, so a change from ×2 to ×4 in the menu cannot be told apart from a drift; it is now logged
+  (`[3d] resolution: xN`, `[3d] frames in between (interpolate_3d): on/off`). Late in the session (15:34:31) a
+  lighter scene still showed 42 to 48 pictures/s: nothing of ours had grown.
+- **Nothing in the engine grows with play time** at a fixed setting: the rewind buffer is bounded (`capacity`
+  and 256 MiB of deltas, the oldest dropped in O(1)), its capture cost per frame is constant, the 3D buffers
+  of both sizes are kept (no reallocation), the in-between logs keep their capacity. Measured here,
+  headless, 3D ×4 with in-between frames and rewind (30 s) on, from boot through the opening and title screen:
+  28 800 frames (8 min of game) in 4 min, each block of 1200 frames taking 8 to 13 s from the first to the last,
+  with no trend (the container's load is noisy).
+- **Shown pictures cost about 40-45 ms at the end** (18 shown + 42 light frames of a few ms per second): the
+  pacer was at its floor (3 frames in 4 unseen, 15 pictures/s). With `interpolate_3d` the 3D work doubles: each
+  real 3D frame (30/s) gets an in-between frame drawn at full size too. The throttled CPU at 45 W makes the
+  same 3D slower than on mains power and a cool machine; that adds to it but does not explain the steps.
+
+What changed:
+
+1. **In-between frames give way under load** (`tween_paused`, `extra_frames_paused` in `frame_pacer.h`): when the
+   shown frames take more than 90 % of a frame (the pacer's overload), no in-between frame is made until they
+   are under 60 %; nor on a light frame or in fast forward (their 3D is native and an in-between frame was never
+   shown there). Before, an in-between frame cost a full ×4 render and was often thrown away because the next
+   frame was light. Pacer simulation: shown frames of 12 ms plus 12 ms of in-between frame, 36 pictures/s before,
+   60 after (`frame_pacer_test.cpp`). The `[3d] frames in between` line counts the paused ones.
+2. **No more trembling picture after light frames** (owner, Windows and Linux, from ×2): the game draws its 3D
+   at 30 frames/s, so a frame that is shown without a new 3D frame shows the one drawn by the previous frame. When
+   that one was light, it had been drawn at native size, and the picture blinked between coarse and sharp 3D every
+   few frames. The light frame now keeps its polygon list, and a shown frame without new 3D draws it again
+   enlarged (`redraw_light_front`); `test_ie2_light_frames.py` checks the two frames right after light ones.
+3. The `[pacing]` line gives the shown frames' average work (`shown frame work`, ms): above 15 ms on a 60 Hz
+   display, the 3D resolution (or the in-between frames, SMAA) is too much for the machine at that moment.
+
+Judder (uneven picture intervals): the pacing log counts pictures per second, not their intervals, so it cannot
+show it directly. With the pacer at its floor, pictures come 1 to 4 refreshes apart, which no pattern can make
+smooth; the coarse/sharp blink above was the visible "trembling" and is fixed. Light frames are only made when
+the shown frames are overloaded on average and the game is more than half a frame behind, so a small miss
+alone never makes them (an isolated late frame is caught up as before). An even pattern while overloaded
+(always the same 1 in N) is left as a possible next step if judder is still seen once in-between frames give way.
+
+Advice for that PC: `resolution_3d = 2` (or Auto once it exists), `interpolate_3d` off, the power profile
+Performance on mains power; then compare `shown frame work` in the `[pacing]` lines.
+
 ## Measuring
 
 Headless: load a savestate (`NTR_STATE_LOAD=2`, made with the same executable by `NTR_STATE_SAVE`), then

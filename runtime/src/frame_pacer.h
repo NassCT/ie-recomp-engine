@@ -53,6 +53,11 @@ inline int lock_interval(double refresh_hz, int max_interval) {
     return std::fabs(refresh_hz / (n * kDsFrameHz) - 1) <= kLockTolerance ? n : 0;
 }
 
+// The in-between frames of interpolate_3d (gpu3d.cpp, tween_paused) are paused while the shown
+// frames' work (`load`, a share of a frame) is above the pacer's overload (90 %), and resume
+// under 60 %, so that pausing them, which lowers the load, does not turn them back on at once.
+inline bool extra_frames_paused(bool paused, double load) { return paused ? load >= 0.6 : load > 0.9; }
+
 class FramePacer {
 public:
     // `period_ns`: one emulated frame; `locked`: the presents wait for the display, which then
