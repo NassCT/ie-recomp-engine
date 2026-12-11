@@ -1113,11 +1113,13 @@ void gpu_vblank() {
     g_capture_on = false;
     // Built now, while the 3D frame these lines showed is still the current one.
     const int scale = gpu3d_scale();
+    // A frame the window will not show (catching up) builds no enlarged picture.
+    const bool light = host_light_frame();
     int margins[2] = {};
     for (int i = 0; i < 2; i++) {
         Engine& e = g_engines[i];
         const int margin = e.big_frame ? frame_margin(e) : 0;
-        if ((scale == 1 && margin == 0) || !e.big_frame) {
+        if ((scale == 1 && margin == 0) || !e.big_frame || light) {
             e.big_frame = false;
             continue;
         }

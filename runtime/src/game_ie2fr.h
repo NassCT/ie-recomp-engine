@@ -102,7 +102,7 @@
 // address of its code (the bag's drag) telling it.
 #define NTR_WIDE_TOUCH_OVERLAY 0u
 #define NTR_WIDE_TOUCH_OVERLAY_AT 0x02105FDCu
-// The bag icon of the exploration screen (wide_touch.cpp): the drag (ov000 func_ov000_02105dd8)
+// The bag icon of the exploration screen (wide_touch.cpp): the drag (ov000 FieldMenu_OnTouch)
 // calls Bag_SetPlace (func_0209e2c8) from NTR_WIDE_BAG_DRAG_RET with the icon's x clamped to
 // 1..NTR_WIDE_BAG_MAX_X, and keeps it at menu + NTR_WIDE_BAG_ICON_X; Bag_GetPlace
 // (func_0209e2d8) reads the place at base (0x020D3B60) + NTR_WIDE_BAG_PLACE.
@@ -111,4 +111,9 @@
 #define NTR_WIDE_BAG_ICON_X 0x104u
 #define NTR_WIDE_BAG_PLACE 0x938u
 #define NTR_WIDE_BAG_MAX_X 224
-#define NTR_WIDE_BAG_RIGHT 25
+// The dropped icon's sprite is drawn up to x 254 and hidden from 255 (seen at 16:9 and 21:9).
+#define NTR_WIDE_BAG_RIGHT 30
+// The icon's sprite: menu + NTR_WIDE_BAG_SPRITE (x at + 0xA, shown flag at + 8); Sprite_SetShown
+// (ov000 func_ov000_02100b40: r0 the sprite, r1 shown) makes it again from x, y when shown.
+#define NTR_WIDE_BAG_SPRITE 0xFAu
+#define NTR_WIDE_BAG_SET_SHOWN 0x02100B40u

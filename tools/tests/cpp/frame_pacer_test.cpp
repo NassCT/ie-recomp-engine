@@ -46,6 +46,7 @@ struct Run {
     double hitch_ms = 30;
     bool fast_forward = false;
     double work_min_ms = 3, work_max_ms = 12;  // each frame's work, at random in between
+    double light_ms = 0;  // a frame that is not shown takes this long (0: as any other)
 };
 
 struct Result {
@@ -53,6 +54,7 @@ struct Result {
     uint64_t shown = 0, skipped = 0;
     uint64_t repeats = 0, drops = 0;
     double fps = 0;
+    int most_skipped_in_row = 0;
 };
 
 uint32_t g_seed = 12345;
@@ -73,6 +75,7 @@ Result simulate(const Run& run) {
     double t = 0;
     pacer.restart(0);
     bool skip = false;
+    int in_row = 0;  // frames not shown in a row
     // fifo: refresh (index) at which the previous frame shows; mailbox: newest frame per refresh
     double previous_shown_at = -1;
     int64_t last_refresh = -1;  // mailbox: refresh index of the last presented frame
@@ -82,13 +85,16 @@ Result simulate(const Run& run) {
         r.frames++;
         double work = (run.work_min_ms + (run.work_max_ms - run.work_min_ms) * random01()) * 1e6;
         if (run.hitch_every && frame % run.hitch_every == 0) work = run.hitch_ms * 1e6;
+        if (skip && run.light_ms > 0) work = run.light_ms * 1e6;  // host_light_frame
         t += work;
         const bool ff_hidden = run.fast_forward && frame % 4 != 0;
         double waited = 0;
         if (skip || ff_hidden) {
             if (skip) r.skipped++;
+            if (skip && ++in_row > r.most_skipped_in_row) r.most_skipped_in_row = in_row;
         } else {
             r.shown++;
+            in_row = 0;
             if (run.present == Present::Fifo) {
                 const int n = locked ? run.interval : 1;
                 double at = first_refresh_from(t);
@@ -145,6 +151,17 @@ int main() {
     expect(lock_interval(50.0, 4) == 0, "50 Hz does not lock");
     expect(lock_interval(59.0, 4) == 0, "59 Hz (1.4 % off) does not lock");
     expect(lock_interval(0.0, 4) == 0, "an unknown rate does not lock");
+
+    // How many frames the game is behind, for the sound (host_audio_push): the frames that the
+    // next ones catch up at once.
+    {
+        FramePacer p;
+        p.configure(kDsFrameNs, false);
+        p.restart(0);
+        expect(p.frames_behind(kDsFrameNs) == 0, "behind: on time");
+        expect(p.frames_behind(kDsFrameNs * 7 / 2) == 2, "behind: 2.5 frames late is 2 frames to catch up");
+        expect(p.frames_behind(kDsFrameNs * 8) == 0, "behind: far behind starts over, nothing caught up");
+    }
 
     // Before: the DS clock, no vsync, on a 60 Hz display: a frame repeated about every 4.6 s,
     // and more where the jitter of the frames' work meets the refreshes (the judder).
@@ -222,6 +239,50 @@ int main() {
         report("locked, hidden window, a 30 ms frame every 7", r);
         expect(near(r.fps, 60.0, 0.004), "hidden: late frames are caught up");
     }
+    // Overloaded: every shown frame takes 30 ms (3D at a resolution too high for the
+    // processor) and one that is not shown 5 ms (host_light_frame). Up to 3 frames in a row
+    // catch up unseen, so the game and its sound keep their speed; the picture loses frames.
+    for (bool locked : {false, true}) {
+        for (double heavy : {20.0, 30.0, 45.0}) {
+            Run run;
+            if (!locked) run.reported_hz = 0, run.present = Present::Mailbox;
+            run.work_min_ms = heavy, run.work_max_ms = heavy + 2;
+            run.light_ms = 5;
+            run.seconds = 30;
+            const Result r = simulate(run);
+            char name[64];
+            std::snprintf(name, sizeof name, "%s, shown frames of %.0f ms, others 5", locked ? "locked" : "DS clock",
+                          heavy);
+            report(name, r);
+            expect(near(r.fps, locked ? 60.0 : ntr::kDsFrameHz, 0.003), "overloaded: the game keeps its speed");
+            expect(r.most_skipped_in_row <= FramePacer::kMaxSkips, "overloaded: at most 3 frames in a row unseen");
+            expect(r.shown >= uint64_t(r.frames / (FramePacer::kMaxSkips + 1)), "overloaded: a frame in 4 is shown");
+        }
+    }
+    // Too heavy even so (80 ms per shown frame): the game slows down, but no faster than
+    // before, and still shows a frame in 4.
+    {
+        Run run;
+        run.reported_hz = 0, run.present = Present::Mailbox;
+        run.work_min_ms = 80, run.work_max_ms = 82;
+        run.light_ms = 5;
+        run.seconds = 30;
+        const Result r = simulate(run);
+        report("DS clock, shown frames of 80 ms, others 5", r);
+        expect(r.fps > 1000.0 / 82, "far too heavy: faster than showing every frame");
+        expect(r.most_skipped_in_row <= FramePacer::kMaxSkips, "far too heavy: at most 3 frames in a row unseen");
+    }
+    // Light work with a 30 ms frame now and then is not overload: nothing more is skipped.
+    {
+        Run run;
+        run.reported_hz = 0, run.present = Present::Mailbox;
+        run.hitch_every = 10;
+        run.light_ms = 5;
+        const Result r = simulate(run);
+        report("DS clock, a 30 ms frame every 10", r);
+        expect(r.skipped == 0, "DS clock: hitches alone are not overload");
+    }
+
     // A present that takes long without waiting for the display: no runaway.
     {
         Run run;

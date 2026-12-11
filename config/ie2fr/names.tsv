@@ -398,3 +398,4 @@ main	0x020353a4	Font2_BlitLinear4	vtable+0x14 of the FONT12T class (0x020AE4B8)
 main	0x02035210	Font2_BlitTiled8	vtable+0x18 of the FONT12T class (0x020AE4B8)
 main	0x02035584	Font2_BlitLinear8	vtable+0x1C of the FONT12T class (0x020AE4B8)
 main	0x020405cc	Fonts_Load	loads /data_iz/font/FONT8, RUBI8, FONT12, FONT12T.NFTR and keeps the font objects at 0x020C456C +0x4C/+0x74/+0x80/+0x84
+ov000	0x02105dd8	FieldMenu_OnTouch	the field menu's touch handler (r0: the menu, r1: the touch point), called every frame on the field; drags the bag icon (calls Bag_SetPlace at 0x02105FD8)

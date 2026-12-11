@@ -58,25 +58,61 @@ void hle_wide_touch_poll(Cpu& c, GuestFn orig) { orig(c); }
 // The bag icon (the field menu) of the exploration screen. While the stylus drags it, the game
 // places it at the touch's x - 16, clamped to 1..224 (y to 1..160), keeps that in the icon
 // (NTR_WIDE_BAG_ICON_X) and stores it with Bag_SetPlace (base + 0x938, 0 meaning "not set");
-// Bag_GetPlace clamps it again when the screen opens. In widescreen both let it go further
-// right, into the widened columns (bag_clamp). A real DS reading a place past 224 from the
-// save puts the bag back at its default place (224).
+// Bag_GetPlace clamps it again (1..224, 224 when not set) when the screen opens. In widescreen
+// the icon goes further right, into the widened columns (bag_clamp), but the game's place, which
+// the save keeps, never leaves the DS's range: it gets 224 and the wide x stays on the host
+// (g_bag_wide, for the session), so the save stays the one a DS writes. Widescreen turned off,
+// the icon comes back to 224 (hle_wide_bag_fit).
 namespace {
 
-// Only as far as the game still draws the icon once it is dropped: its 3D sprite is hidden
-// further out (seen at 21:9: drawn at x 249, gone at 309 and at -39, while the icon being
-// dragged shows everywhere). The game's own test was not found, so the right side gains
-// NTR_WIDE_BAG_RIGHT columns and the left side none.
+// Only as far as the game still draws the icon once it is dropped: its sprite is drawn up to
+// x 254 and hidden from 255 (the icon being dragged shows everywhere), so the right side gains
+// NTR_WIDE_BAG_RIGHT columns (254 - 224) and the left side none (gone at -39).
 int bag_clamp(int x, int margin) {
     return std::clamp(x, 1, NTR_WIDE_BAG_MAX_X + std::min(margin, NTR_WIDE_BAG_RIGHT));
 }
 
+int g_bag_wide = 0;  // the icon's x beyond 224 last chosen in widescreen, 0 when none
+
+// The dropped icon moved to x: its sprite (menu + NTR_WIDE_BAG_SPRITE, x at + 0xA) is only
+// made again from its place when the game shows it (Sprite_SetShown: hidden, then shown again,
+// as when a talk hides the menu).
+void bag_move(Cpu& c, uint32_t menu, int x) {
+    wr16(menu + NTR_WIDE_BAG_ICON_X, uint16_t(int16_t(x)));
+    const uint32_t sprite = menu + NTR_WIDE_BAG_SPRITE;
+    if (rd8(sprite + 8) == 0) return;  // hidden: made at its new place when shown again
+    const Cpu saved = c;
+    for (uint32_t shown : {0u, 1u}) {
+        c.r[0] = sprite;
+        c.r[1] = shown;
+        call_address(c, NTR_WIDE_BAG_SET_SHOWN);
+    }
+    const int32_t budget = c.budget;
+    c = saved;  // the handler goes on with its own registers
+    c.budget = budget;
+}
+
 }  // namespace
+
+// The field menu's touch handler (FieldMenu_OnTouch, r0: the menu), called every frame the
+// field is shown: an icon beyond 224 comes back to 224 once widescreen is off (turned off in
+// the pause menu, or a savestate made in widescreen loaded without it): it would otherwise stay
+// out of the 4:3 picture, where the stylus cannot reach it. Widescreen on again, the wide x
+// comes back the next time the screen opens (Bag_GetPlace).
+void hle_wide_bag_fit(Cpu& c, GuestFn orig) {
+    const int x = int16_t(rd16(c.r[0] + NTR_WIDE_BAG_ICON_X));
+    if (gpu3d_widescreen() == 0 && x > NTR_WIDE_BAG_MAX_X && x <= NTR_WIDE_BAG_MAX_X + NTR_WIDE_BAG_RIGHT) {
+        bag_move(c, c.r[0], NTR_WIDE_BAG_MAX_X);
+        if (wide_log()) NTR_LOG("[wide] bag back at %d (no widescreen)\n", NTR_WIDE_BAG_MAX_X);
+    }
+    orig(c);
+}
 
 void hle_wide_bag_set(Cpu& c, GuestFn orig) {
     // Called from the drag (r9: the touch point, r10: the menu object); r1 = x, r2 = y.
     const int margin = host_touch_reach();
-    if (margin > 0 && c.r[14] == NTR_WIDE_BAG_DRAG_RET && overlay_active_at(NTR_WIDE_BAG_OVERLAY, c.r[14])) {
+    const bool drag = c.r[14] == NTR_WIDE_BAG_DRAG_RET && overlay_active_at(NTR_WIDE_BAG_OVERLAY, c.r[14]);
+    if (margin > 0 && drag) {
         // The menu's copy of the point is a 4:3 one again on the frame the stylus is lifted
         // (near the border, x 254 or so): an icon already beyond the border stays there.
         const int want = int16_t(rd16(c.r[9])) - 16;
@@ -86,20 +122,35 @@ void hle_wide_bag_set(Cpu& c, GuestFn orig) {
         const int x = bag_clamp(lifted_beyond ? prev : want, margin);
         prev = x;
         wr16(c.r[10] + NTR_WIDE_BAG_ICON_X, uint16_t(int16_t(x)));
-        c.r[1] = uint32_t(x);
-        if (wide_log()) NTR_LOG("[wide] bag at %d\n", x);
+        g_bag_wide = x > NTR_WIDE_BAG_MAX_X ? x : 0;
+        // The game's place (and so the save) keeps the DS's range: 224 for any wide x.
+        c.r[1] = uint32_t(std::min(x, NTR_WIDE_BAG_MAX_X));
+        if (wide_log()) NTR_LOG("[wide] bag at %d (place %d)\n", x, int(c.r[1]));
+    } else if (drag || int(c.r[1]) != NTR_WIDE_BAG_MAX_X) {
+        g_bag_wide = 0;  // placed again without widescreen, or elsewhere by the game
     }
     orig(c);
 }
 
 void hle_wide_bag_get(Cpu& c, GuestFn orig) {
     const uint32_t base = c.r[0], out_x = c.r[1];
+    // A place past 224 (saves made with the first widescreen bag, which kept the wide x there)
+    // is brought back to the DS's range, its x kept as the wide one.
+    const int stored = int16_t(rd16(base + NTR_WIDE_BAG_PLACE));
+    if (stored > NTR_WIDE_BAG_MAX_X) {
+        g_bag_wide = std::min(stored, NTR_WIDE_BAG_MAX_X + NTR_WIDE_BAG_RIGHT);
+        wr16(base + NTR_WIDE_BAG_PLACE, uint16_t(NTR_WIDE_BAG_MAX_X));
+    }
     orig(c);
     const int margin = gpu3d_widescreen();
     const int x = int16_t(rd16(base + NTR_WIDE_BAG_PLACE));
-    if (margin > 0 && x > NTR_WIDE_BAG_MAX_X) wr16(out_x, uint16_t(int16_t(bag_clamp(x, margin))));
+    if (margin > 0 && g_bag_wide > NTR_WIDE_BAG_MAX_X && x == NTR_WIDE_BAG_MAX_X) {
+        const int wide = bag_clamp(g_bag_wide, margin);
+        wr16(out_x, uint16_t(int16_t(wide)));
+    }
 }
 #else
+void hle_wide_bag_fit(Cpu& c, GuestFn orig) { orig(c); }
 void hle_wide_bag_set(Cpu& c, GuestFn orig) { orig(c); }
 void hle_wide_bag_get(Cpu& c, GuestFn orig) { orig(c); }
 #endif

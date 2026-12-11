@@ -53,3 +53,4 @@ memset	tags_clear_c	HD text: a fill takes the tags away
 Input_PollTouch	wide_touch_poll	widescreen: the wide x of the stylus for the touch listeners (wide_touch.cpp)
 Bag_SetPlace	wide_bag_set	widescreen: the bag icon goes into the widened columns (wide_touch.cpp)
 Bag_GetPlace	wide_bag_get	widescreen: the bag icon's place in the widened columns kept
+FieldMenu_OnTouch	wide_bag_fit	widescreen: the bag icon back in the 4:3 picture once widescreen is off (wide_touch.cpp)

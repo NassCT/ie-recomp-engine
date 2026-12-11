@@ -551,6 +551,8 @@ Environment variables:
   - `NTR_STATE_SAVE=N` / `NTR_STATE_LOAD=N` save to / load from savestate slot 1 at frame N;
   - `NTR_REWIND=first-last` holds rewind over those frames (rewind is on even without a window);
   - `NTR_FAST_FORWARD=first-last` holds fast forward over those frames (it only changes the pace of a window).
+  - `NTR_LIGHT_FRAMES=first-last` makes those frames light, as a window catching up does when the 3D resolution is
+    too high for the processor: 3D at native size, no enlarged picture (see `docs/graphics/PERFORMANCE.md`).
 - **Debugging:**
   - `NTR_LOG_IRQ`, `NTR_LOG_THREAD`, `NTR_LOG_CARD`, `NTR_DUMP_SND` (each SND command and SND alarm, with `@` and the output sample it happens at, 32728 per second), `NTR_LOG_MUSIC` (each music track and sound bank the game plays, by name: the names of music mods), `NTR_LOG_TP`, `NTR_LOG_3D`
     (polygons and GX commands every 60 buffer swaps);

@@ -142,6 +142,9 @@ std::string android_files_dir();     // the app's folder for the player's files,
 std::string android_package_path();  // the installed APK
 #endif
 bool host_fast_forward();  // true while fast forward is on (the window then skips frames)
+// True for a frame the window will not show (catching up, frame_pacer.h): the 3D renders at
+// native size and the enlarged pictures are not built, so the game keeps its speed.
+bool host_light_frame();
 const Config& host_config();  // the .ini file over the defaults (defaults only when headless)
 uint16_t host_keyinput();  // REG_KEYINPUT value, active low
 uint16_t host_extkeys();   // ARM7 EXTKEYIN value (X, Y, pen, hinge), active low

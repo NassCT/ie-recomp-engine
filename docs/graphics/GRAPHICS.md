@@ -29,7 +29,8 @@ ship.
   filter, ImGui through `imgui_impl_sdlrenderer3`
 
 Today's limits: above 4× the 3D asks for a strong processor; 5-bit colour per channel (RGB555); uploading and
-composing large frames costs memory bandwidth.
+composing large frames costs memory bandwidth. Measurements, and what the window does when a frame takes too long:
+[PERFORMANCE.md](PERFORMANCE.md).
 
 ## Phase 0 — Presentation on the GPU (SDL_GPU)
 
@@ -244,13 +245,26 @@ IE2 (FR and Glace), hooks of `config/ie2fr/hle.tsv` hand the wide x to the code 
   hit test of the bag icon takes it too. Matches (overlay 1) and the 2D menus keep the 4:3 point: their code was
   not checked for x outside 0-255.
 - The bag icon (the menu, top right of the exploration screen, dragged anywhere; its place kept at 0x020D3B60 +
-  0x938 and in the save): the drag (`ov000` 0x02105F6C) clamps x - 16 to 1..224 (y to 1..160), keeps it at
-  menu + 0x104 and calls `Bag_SetPlace` (0x0209E2C8); `Bag_GetPlace` (0x0209E2D8) clamps it again when the screen
-  opens (0 or less: 224). Hooked on both, the place goes up to 224 + 25 = 249 in widescreen. The icon being dragged
-  is drawn anywhere in the widened columns, but once dropped the game hides its 3D sprite further out (seen at
-  21:9: shown at 249, gone at 309 and at -39); the test that hides it was not found (it is not the OAM, a BOX_TEST
-  or a clip-matrix read: widening those changed nothing), so the place stops at 249 and the left side gains
-  nothing. A real DS reading a place past 224 from the save puts the bag back at 224.
+  0x938 and in the save at 0x5600): the drag (`FieldMenu_OnTouch`, `ov000` 0x02105DD8, at 0x02105F6C) clamps
+  x - 16 to 1..224 (y to 1..160), keeps it in the icon's sprite (menu + 0xFA, x at + 0xA = menu + 0x104) and
+  calls `Bag_SetPlace` (0x0209E2C8); `Bag_GetPlace` (0x0209E2D8) clamps it again when the screen opens (0 or less:
+  224). In widescreen the icon goes up to x 254: the dropped icon's sprite is drawn up to 254 and hidden from 255
+  (16:9 and 21:9; also gone at -39), the icon being dragged showing anywhere. That is the limit at the top right
+  too (y reaches 1 there): the game draws no dropped icon further right, so the rest of the widened columns stay
+  empty. The test that hides it was not found (not the OAM, a BOX_TEST or a clip-matrix read). The game's place
+  never leaves the DS's range: `Bag_SetPlace` gets 224 for any wide x, which the engine keeps for the session, so
+  the save is one a DS writes; `Bag_GetPlace` gives the wide x back when the screen opens in widescreen. A place
+  past 224 in a save made with the first version of this hook (up to 249) is brought back to 224 when read, its x
+  kept as the wide one. With widescreen off (turned off in the pause menu, or a savestate made in widescreen), the
+  field menu's handler (called every frame) puts an icon past 224 back at 224 and has the game draw it again
+  (`ov000` 0x02100B40, the sprite hidden then shown, as when a talk hides the menu); without that it stayed out of
+  the 4:3 picture, where the stylus could not reach it. Widescreen on again, the wide x comes back when the screen
+  opens.
+- With widescreen off the hooks pass no x outside 0-255: the touch poll and the drag only act while the bottom
+  picture has widened columns. A click or tap outside the drawn bottom screen (black bars, empty window area, the
+  gap beside the small screen) is not a touch in any layout (`window_to_touch`; checked with xdotool in the
+  hybrid, stacked, single, side-by-side, 16:9 and 21:9 layouts). A press inside the picture dragged out of it
+  keeps its last point until it is lifted.
 - `NTR_WIDE_LOG=1` logs each wide point and bag place (`[wide]`).
 
 **Limits:**
@@ -278,7 +292,7 @@ IE2 (FR and Glace), hooks of `config/ie2fr/hle.tsv` hand the wide x to the code 
 - Matches: the field is widened, the HUD and the buttons (Début, Menu) stay 2D in the 4:3 middle, and the players
   outside the 4:3 view are not drawn (the same culling).
 - Outside IE2's field (matches, menus, IE1, IE2's European cartridges), the game sees a touch beside the 4:3 part
-  as one on its border (above). The bag icon goes only 25 columns into the right widened columns (above).
+  as one on its border (above). The bag icon goes only 30 columns into the right widened columns (above).
 
 ## Open decisions
 

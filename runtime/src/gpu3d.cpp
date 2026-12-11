@@ -1183,6 +1183,7 @@ bool g_tween_shown = false;
 int g_tween_scale = 0;    // of g_tween_frame
 int g_tween_margin = 0;
 Frame g_native;           // g_front sampled at 256x192, for the 2D engine and display capture
+Frame g_spare;            // the other size, while light frames alternate with enlarged ones
 
 // Per-pixel attributes, kept in separate planes: above native size the buffers exceed the
 // caches and the clear and post-processing passes are memory-bound. Those passes only scan the
@@ -1204,17 +1205,36 @@ std::vector<uint32_t> g_depth;
 std::vector<uint16_t> g_flags;
 std::vector<Coverage> g_coverage;
 std::vector<uint8_t> g_translucent_id;  // only read where kTranslucent is set
+// The planes of the other size (fit_buffers).
+std::vector<uint32_t> g_spare_depth;
+std::vector<uint16_t> g_spare_flags;
+std::vector<Coverage> g_spare_coverage;
+std::vector<uint8_t> g_spare_translucent_id;
+
+bool frame_has_size(const Frame& f, size_t n) { return f.color.size() == n && f.alpha.size() == n && f.sprite.size() == n; }
 
 // The front frame keeps its size until the next swap, so a scale change never blanks it. After
 // a swap the back frame may have another size (the two trade places).
+// Light frames (host_light_frame) and fast forward render at native size between enlarged
+// frames: the buffers of the other size are kept aside and swapped back in, instead of being
+// allocated and cleared again (at 3D resolution 10, about 100 MB each time).
 void fit_buffers() {
     g_width = (kScreenWidth + 2 * g_margin) * g_scale;
     g_height = kScreenHeight * g_scale;
     const size_t n = size_t(g_width) * g_height;
     // All three: a frame loaded from a savestate has no sprite flags (a 3D frame saved at the same
     // size would otherwise keep the native-size flags of a fresh start, and drawing overran them).
-    if (g_back.color.size() != n || g_back.alpha.size() != n || g_back.sprite.size() != n) g_back.reset(n);
+    if (!frame_has_size(g_back, n)) {
+        std::swap(g_back, g_spare);
+        if (!frame_has_size(g_back, n)) g_back.reset(n);
+    }
     if (g_depth.size() != n) {
+        std::swap(g_depth, g_spare_depth);
+        std::swap(g_flags, g_spare_flags);
+        std::swap(g_coverage, g_spare_coverage);
+        std::swap(g_translucent_id, g_spare_translucent_id);
+    }
+    if (g_depth.size() != n || g_flags.size() != n || g_coverage.size() != n || g_translucent_id.size() != n) {
         g_depth.assign(n, 0);
         g_flags.assign(n, 0);
         g_coverage.assign(n, Coverage{});
@@ -2204,8 +2224,9 @@ bool looks_like_sprite(const Polygon& p) {
 
 // Renders gx.frozen into g_back.
 void render_frame() {
-    // Fast forward shows few frames: drawing them at native size keeps it fast.
-    g_scale = host_fast_forward() ? 1 : g_scale_wanted;
+    // Fast forward shows few frames, and a light frame none: drawing them at native size keeps
+    // the game at its speed (the game reads the same native picture at any size).
+    g_scale = host_fast_forward() || host_light_frame() ? 1 : g_scale_wanted;
     g_margin = g_margin_wanted;
     fit_buffers();
     const uint32_t clear = reg32(0x350);
@@ -2370,7 +2391,17 @@ void gpu3d_set_smooth_textures(bool on) {
     g_smooth_textures = forced && forced[0] ? forced[0] == '1' : on;
 }
 
-void gpu3d_set_scale(int scale) { g_scale_wanted = std::clamp(scale, 1, kMax3dScale); }
+void gpu3d_set_scale(int scale) {
+    const int wanted = std::clamp(scale, 1, kMax3dScale);
+    if (wanted != g_scale_wanted) {  // the spare buffers may be of the old size: freed
+        g_spare = Frame{};
+        g_spare_depth = {};
+        g_spare_flags = {};
+        g_spare_coverage = {};
+        g_spare_translucent_id = {};
+    }
+    g_scale_wanted = wanted;
+}
 
 void gpu3d_set_widescreen(int margin) { g_margin_wanted = std::clamp(margin, 0, kUltrawideMargin); }
 

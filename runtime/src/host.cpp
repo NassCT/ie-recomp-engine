@@ -81,6 +81,7 @@
 //   NTR_REWIND            "first-last": rewind held over those frames (rewind is enabled
 //                         even without a window)
 //   NTR_FAST_FORWARD      "first-last": fast forward held over those frames
+//   NTR_LIGHT_FRAMES      "first-last": those frames are light, as when the window catches up
 //   NTR_WINDOW_SHOT       "frame:path": the whole window (overlays included) as a BMP
 //   NTR_TOUCH_HOLD        touch controls held by fingers that never lift, for pictures of
 //                         the pressed look: "a,r,start,ff,up-right" (place_touch_controls)
@@ -431,6 +432,7 @@ struct Automation {
     uint64_t save_frame = 0, load_frame = 0;
     uint64_t rewind_from = 0, rewind_to = 0;
     uint64_t ff_from = 0, ff_to = 0;
+    uint64_t light_from = 0, light_to = 0;  // NTR_LIGHT_FRAMES
     uint32_t peek_addr = 0, peek_len = 0;
     std::vector<Poke> pokes;
     SDL_Joystick* virtual_pad = nullptr;
@@ -3276,6 +3278,7 @@ void read_test_environment() {
     g_auto.load_frame = env_number("NTR_STATE_LOAD");
     parse_span(std::getenv("NTR_REWIND"), g_auto.rewind_from, g_auto.rewind_to);
     parse_span(std::getenv("NTR_FAST_FORWARD"), g_auto.ff_from, g_auto.ff_to);
+    parse_span(std::getenv("NTR_LIGHT_FRAMES"), g_auto.light_from, g_auto.light_to);
     g_app.throttle = !std::getenv("NTR_FAST");
     g_app.pacing_log = std::getenv("NTR_PACING_LOG") != nullptr;
     if (const char* s = std::getenv("NTR_STALL")) {
@@ -3570,6 +3573,12 @@ void host_write_top_screen(const std::string& path, int width, int height) { wri
 // ===========================================================================================
 
 bool host_fast_forward() { return fast_forward(); }
+// A screenshot asked for is taken from a frame that is drawn in full.
+bool host_light_frame() {
+    // g_clock.frame counts the frames presented: the one being emulated is the next.
+    const bool forced = g_auto.light_to && in_span(g_clock.frame + 1, g_auto.light_from, g_auto.light_to);
+    return (g_clock.skip_present || forced) && !g_in.want_screenshot;
+}
 
 namespace {
 bool g_reset_requested = false;
@@ -3773,8 +3782,20 @@ void host_data_error(const std::string& path) {
                                           L("Delete this file and start the game again to make it again from your dump, or reinstall the game from the launcher."));
 }
 
+// The picture handed to host_present, for the pause menu and screenshots (g_last).
+void remember_last(const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom, int bottom_scale,
+                   int bottom_margin) {
+    g_last.pixels[0] = top;
+    g_last.pixels[1] = bottom;
+    g_last.scale[0] = top_scale;
+    g_last.scale[1] = bottom_scale;
+    g_last.margin[0] = top_margin;
+    g_last.margin[1] = bottom_margin;
+}
+
 void host_present(const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom, int bottom_scale,
                   int bottom_margin) {
+    const bool light = host_light_frame();  // of this frame (before it is counted)
     g_clock.frame++;
     after_savestate();
     rewind_tick();
@@ -3798,12 +3819,9 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     log_peek();
     const int margins[2] = {top_margin, bottom_margin};
     write_captures(top, top_scale, bottom, bottom_scale, margins);
-    g_last.pixels[0] = top;
-    g_last.pixels[1] = bottom;
-    g_last.scale[0] = top_scale;
-    g_last.scale[1] = bottom_scale;
-    g_last.margin[0] = top_margin;
-    g_last.margin[1] = bottom_margin;
+    // A light frame has no enlarged pictures: the pause menu keeps the last full one behind it
+    // (an enlarged picture keeps its contents until the next full frame builds it again).
+    if (!light) remember_last(top, top_scale, top_margin, bottom, bottom_scale, bottom_margin);
     if (g_in.want_screenshot) {
         g_in.want_screenshot = false;
         take_screenshot();
@@ -3861,7 +3879,11 @@ void host_audio_push(const int16_t* frames, size_t count) {
     if (missing > 0 && !std::exchange(g_sound.gap, false)) g_sound.starves++;
     g_sound.gap = false;
     g_sound.queue_min = std::min(g_sound.queue_min, queued);
-    const AudioPacer::Decision d = g_sound.pacer.next(queued, int(count), fast_forward(), missing);
+    // A late frame is caught up by the frames after it, which run at once: their sound refills
+    // the queue, so no silence is queued for it (AudioPacer::next).
+    const int behind = g_app.throttle ? g_clock.pacer.frames_behind(SDL_GetTicksNS()) : 0;
+    const AudioPacer::Decision d =
+        g_sound.pacer.next(queued, int(count), fast_forward(), missing, behind * int(count));
     SDL_SetAudioStreamFrequencyRatio(g_sound.stream, float(d.ratio));
     if (d.push) {
         if (d.silence > 0) {

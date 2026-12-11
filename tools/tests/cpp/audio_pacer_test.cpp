@@ -33,6 +33,7 @@ struct Result {
     double queue_min = 1e9, queue_max = 0, queue_avg = 0;  // over the last `measure` seconds
     double max_adjust = 0;    // largest |ratio - 1|
     int late_starves = 0;     // times the device ran out during the last `measure` seconds
+    double silence = 0;       // samples of silence queued after a hiccup, after the first second
 };
 
 // `seconds` of play; the device clock is (1 + drift) times the true rate and takes blocks of
@@ -72,7 +73,11 @@ Result simulate(double seconds, double drift, int block, Late late, Ff ff, doubl
         carry += kRate * kFrame;
         const int count = int(carry);
         carry -= count;
-        const AudioPacer::Decision d = pacer.next(int(queue), count, fast, int(missing));
+        // A frame up to 4 frames late is caught up at once by the frames after it (frame_pacer.h);
+        // host.cpp tells the pacer how many come (later than that, the pacing starts over).
+        const double lateness = late(frame);
+        const int coming = lateness <= 4 * kFrame ? int(lateness / kFrame) * count : 0;
+        const AudioPacer::Decision d = pacer.next(int(queue), count, fast, int(missing), coming);
         missing = 0;
         ratio = d.ratio;
         r.max_adjust = std::max(r.max_adjust, std::fabs(d.ratio / speed - 1));
@@ -81,6 +86,7 @@ Result simulate(double seconds, double drift, int block, Late late, Ff ff, doubl
             continue;
         }
         if (d.silence > 0) r.pads++;
+        if (device_time > 1) r.silence += d.silence;
         queue += d.silence + count;
         if (t > seconds - measure) {
             r.queue_min = std::min(r.queue_min, queue);
@@ -162,7 +168,7 @@ void test_busy_machine() {
         return x % 20 == 0 ? 0.04 : jitter(frame);
     };
     Result r = simulate(300, 0.0, 512, late, never, 120);
-    expect(r.pads > 1, "busy machine: runs out at first");
+    expect(r.underruns > 0, "busy machine: runs out at first");
     expect(r.late_starves == 0, "busy machine: no longer runs out once the target grew");
     expect(r.queue_max < target * 4 + 1200, "busy machine: latency bounded");
     expect(r.drops == 0, "busy machine: nothing dropped");
@@ -247,6 +253,21 @@ void test_large_blocks() {
 }
 
 // Where the device runs out, the sound goes on from the last samples and fades to 0 (no step).
+// A frame 40 or 60 ms late, caught up at once by the frames after it: the device may run out
+// for a moment, but the queue is not also refilled with silence that the frames being caught up
+// bring anyway (before, a 5 ms underrun was followed by about 50 ms of silence: a skip).
+void test_hiccup_gap() {
+    for (double ms : {50.0, 60.0}) {
+        auto late = [ms](int frame) { return frame % 1200 == 600 ? ms / 1000 : 0.0; };
+        Result r = simulate(600, 0.0, 512, late, never, 590);
+        char what[160];
+        std::snprintf(what, sizeof what, "%.0f ms hiccups: %.1f ms of silence queued after them in all (%d underruns)",
+                      ms, r.silence * 1e3 / kRate, r.underruns);
+        expect(r.silence < kRate * 0.005, what);
+        expect(r.queue_max < kTarget * 3, "hiccups: the queue never grows to twice the target");
+    }
+}
+
 void test_tail() {
     ntr::AudioHistory h;
     std::vector<int16_t> frame(547 * 2);
@@ -289,6 +310,7 @@ int main() {
     test_restart();
     test_rare_hiccup();
     test_large_blocks();
+    test_hiccup_gap();
     test_tail();
     test_fade();
     if (g_failures == 0) std::printf("ok\n");

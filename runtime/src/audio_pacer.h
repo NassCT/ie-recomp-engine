@@ -8,9 +8,11 @@
 //     or the game's catch-up after a late frame, no longer piles up latency, and a fast one no
 //     longer drains the queue): no dropped or repeated sound, a pitch change nobody hears;
 //   - when the device ran out of sound (a frame much too late; SDL tells it through the stream's
-//     get callback, with how much was missing), the queue is refilled with silence up to the
-//     target at once, instead of running dry again at every frame, and the sound after it fades
-//     in instead of clicking. Where the sound stopped, the callback has already played a short
+//     get callback, with how much was missing), the sound after it fades in instead of clicking,
+//     and the queue is refilled with silence only for what the frames the game is about to
+//     catch up will not bring, up to half the smallest target (the silence adds to the gap:
+//     refilling up to the target turned a 5 ms underrun into a 55 ms skip); the rate
+//     correction brings it up to the target. Where the sound stopped, the callback has already played a short
 //     fade-out (audio_tail) instead of a hard cut. The target grows by what was missing (at
 //     least a frame) and a frame more, up to 200 ms, so that one hiccup is enough to cover the
 //     next like it (a frame at a time took 3 or 4 cuts).
@@ -58,8 +60,10 @@ public:
 
     // One frame of `count` stereo samples is ready; `queued` are still waiting in the stream;
     // `missing`: the stereo samples the device asked for and the stream did not have since the
-    // last frame (0: it never ran out).
-    Decision next(int queued, int count, bool fast_forward, int missing) {
+    // last frame (0: it never ran out); `coming`: the stereo samples of the frames the game is
+    // about to run at once to catch up after a late frame (frame_pacer.h), which refill the
+    // queue by themselves.
+    Decision next(int queued, int count, bool fast_forward, int missing, int coming = 0) {
         const bool starved = missing > 0;
         Decision d;
         const double base = base_ratio_ * speed_;
@@ -82,6 +86,7 @@ public:
         d.fade_in = dropped_;
         dropped_ = false;
         if (starved || restart_) {  // start again from the target, with silence
+            const bool on_purpose = restart_;  // a savestate, a rewind: no catch-up follows
             if (!restart_) {  // a real hiccup: enough margin for the same one again, and a frame
                 target_ = std::min(target_ + std::max(count, missing) + count, std::max(max_target_, min_target_));
                 stats_.underruns++;
@@ -92,7 +97,13 @@ public:
             calm_frames_ = 0;
             calm_min_ = 1 << 30;
             restart_ = false;
-            d.silence = std::max(0, target_ - count - queued);
+            // A gap made on purpose is refilled up to the target. After a real hiccup the silence
+            // adds to the gap the device already played (a 5 ms underrun followed by 50 ms of
+            // silence was a skip of 55 ms): only up to half the smallest target, counting the
+            // frames being caught up; the rate correction brings the queue up to the (grown)
+            // target over the next seconds.
+            d.silence = on_purpose ? std::max(0, target_ - count - queued)
+                                   : std::max(0, min_target_ / 2 - count - queued - coming);
             d.fade_in = true;
             smoothed_ = -1;
             integral_ = std::min(integral_, 0.0);  // never keep draining faster after running out
