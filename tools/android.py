@@ -191,6 +191,11 @@ def template(game: str) -> Path:
     libs = ROOT / "android" / "app" / "libs"
     libs.mkdir(parents=True, exist_ok=True)
     shutil.copy2(sdl_aar(), libs / f"SDL3-{SDL3_VERSION}.aar")
+    # SDL's archive keeps libSDL3.so under prefab/, which Gradle does not package: put it in
+    # jniLibs/ so it lands in lib/<abi>/ of the APK.
+    jni = ROOT / "android" / "app" / "src" / "main" / "jniLibs" / ABI
+    jni.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(sdl_prefix() / "lib" / ABI / "libSDL3.so", jni / "libSDL3.so")
     write_icons(game)
     gradle = os.environ.get("GRADLE") or shutil.which("gradle")
     if not gradle:
