@@ -69,6 +69,7 @@ class SlotRangeTest(unittest.TestCase):
         self.assertIn("nothing saved", g.run("ss 7"))
         self.assertIn("nothing loaded", g.run("sl 7"))
 
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX"), "the bot's control socket is a Unix socket")
     def test_client_reports_the_error_on_stderr(self):
         with tempfile.TemporaryDirectory() as tmp:
             g = self.game()
