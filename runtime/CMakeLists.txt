@@ -1,6 +1,7 @@
 # Files, settings, hashes, dumps and the game data package.
 add_library(ntr-common STATIC
     src/achievements.cpp
+    src/bundle.cpp
     src/config.cpp
     src/files.cpp
     src/hash.cpp
@@ -50,6 +51,7 @@ target_link_libraries(ntr-ui PUBLIC ntr-common SDL3::SDL3)
 
 add_library(ntr-runtime STATIC
     src/achievements_game.cpp
+    src/android.cpp
     src/arm7_card.cpp
     src/arm7_input.cpp
     src/arm7_nvram.cpp

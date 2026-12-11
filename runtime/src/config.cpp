@@ -44,9 +44,14 @@ widescreen = auto
 ;     side and the bottom one enlarged beside them;
 ;   stacked: the two screens one above the other, as on the DS, black bars around;
 ;   side-by-side: the two screens next to each other;
-;   single: one screen only (the bottom one, or the top one with swap_screens), any window.
+;   single: one screen only (the bottom one, or the top one with swap_screens), any window;
+;   phone: for touch screens (the default on Android), the screens as phone_screens says with
+;     the touch controls of [touch]; widescreen does not apply.
 ; Older files: wide_layout = true is read as hybrid, false as stacked.
 layout = hybrid
+; In the phone layout: auto (stacked when the screen is upright, side by side when it is
+; held sideways), stacked or side-by-side. The layout button of the touch controls switches.
+phone_screens = auto
 ; In hybrid, the side of the two small screens: left, or right (the enlarged screen then on
 ; the left).
 wide_side = left
@@ -119,8 +124,19 @@ fast_forward_speed = 4
 ; (5 to 120) in memory; costs a little processor and up to about 256 MB of memory.
 rewind = true
 rewind_seconds = 30
+; Android: when the app goes to the background, a savestate of the moment is taken, and the
+; next launch goes on from it if the system closed the app meanwhile.
+suspend_state = true
 ; The game's save: a file of the saves/ folder (the launcher picks it in Play).
 save = )" NTR_FILE_STEM R"(.sav
+
+; Touch controls of the phone layout (video.layout = phone): auto (shown on a touch screen
+; while no gamepad is connected), on or off; how opaque they are (10 to 100 %) and their size
+; (50 to 200 %, 100 = a tenth of the screen's short side per unit).
+[touch]
+controls = auto
+opacity = 60
+size = 100
 
 ; Mods of the mods/ folder that are on: folder and .zip names, separated by commas. When two
 ; mods change the same file, the later one wins. The launcher's Mods tab keeps this list.
@@ -261,9 +277,15 @@ widescreen = auto
 ;     d'un côté et celui du bas agrandi à côté ;
 ;   stacked : les deux écrans l'un sur l'autre, comme sur la DS, bandes noires autour ;
 ;   side-by-side : les deux écrans côte à côte ;
-;   single : un seul écran (celui du bas, ou celui du haut avec swap_screens), toute fenêtre.
+;   single : un seul écran (celui du bas, ou celui du haut avec swap_screens), toute fenêtre ;
+;   phone : pour les écrans tactiles (par défaut sur Android), les écrans comme le dit
+;     phone_screens, avec les commandes tactiles de [touch] ; l'écran large ne s'applique pas.
 ; Anciens fichiers : wide_layout = true est lu comme hybrid, false comme stacked.
 layout = hybrid
+; Dans la disposition phone : auto (l'un sur l'autre quand l'écran est droit, côte à côte
+; quand il est tenu en largeur), stacked ou side-by-side. Le bouton de disposition des
+; commandes tactiles bascule.
+phone_screens = auto
 ; En hybrid, le côté des deux petits écrans : left (gauche) ou right (droite, l'écran agrandi
 ; à gauche).
 wide_side = left
@@ -340,8 +362,19 @@ fast_forward_speed = 4
 ; 256 Mo de mémoire environ.
 rewind = true
 rewind_seconds = 30
+; Android : quand l'appli passe en arrière-plan, une sauvegarde rapide du moment est faite, et
+; le lancement suivant reprend à partir d'elle si le système a fermé l'appli entre-temps.
+suspend_state = true
 ; La sauvegarde du jeu : un fichier du dossier saves/ (le launcher le choisit dans Jouer).
 save = )" NTR_FILE_STEM R"(.sav
+
+; Commandes tactiles de la disposition phone (video.layout = phone) : auto (affichées sur un
+; écran tactile tant qu'aucune manette n'est branchée), on ou off ; leur opacité (10 à 100 %)
+; et leur taille (50 à 200 %, 100 = un dixième du petit côté de l'écran par unité).
+[touch]
+controls = auto
+opacity = 60
+size = 100
 
 ; Mods du dossier mods/ activés : les noms des dossiers et des .zip, séparés par des virgules.
 ; Quand deux mods changent le même fichier, celui qui vient après l'emporte. L'onglet Mods du
@@ -480,6 +513,12 @@ std::string for_version(const char* text) {
     };
     replace(NTR_GAME_TITLE, v.title);
     replace("save = " NTR_FILE_STEM ".sav", std::string("save = ") + v.stem + ".sav");
+#ifdef __ANDROID__
+    // Phones (roadmap 2.7.e): the phone layout, and the 3D at the DS's own size, which keeps
+    // 60 frames/s and the battery on every phone (the menu offers more).
+    replace("\nlayout = hybrid\n", "\nlayout = phone\n");
+    replace("\nresolution_3d = 2\n", "\nresolution_3d = 1\n");
+#endif
     return out;
 }
 
@@ -512,6 +551,8 @@ std::string entry_key(const std::string& section, const std::string& key) { retu
 void read_ini(std::istream& in, bool from_file, Config& out) {
     std::string raw, section;
     for (int number = 1; std::getline(in, raw); ++number) {
+        // A UTF-8 byte order mark (Notepad, some editors) would hide the first section's name.
+        if (number == 1 && raw.rfind("\xEF\xBB\xBF", 0) == 0) raw.erase(0, 3);
         const std::string line = strip(raw);
         if (is_comment(line)) continue;
         if (is_section(line)) {

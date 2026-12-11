@@ -26,12 +26,15 @@ Server:  python3 drive.py serve EXE WORKDIR SAV [extra env K=V ...]
                           so the driver picks the technique by hand; the same screen does not stop it again for 200 frames;
                           words in the file, "shot duel defense", keep only those screens)
     quit
+  When the game restarts itself (a system reset, e.g. "Continue" after a lost match), the new process
+  takes over the same pipes and the session carries on with it (Game.after_restart).
   Every frame's input is appended to WORKDIR/inputs.txt ("frame keys x y"), every command to
   WORKDIR/commands.txt, so a session can be replayed: python3 drive.py replay EXE WORKDIR SAV CMDFILE.
 Client:  python3 drive.py c WORKDIR CMD...   (prints the reply; an "error" line also goes to stderr, status 1)
 """
 import os, socket, subprocess, sys, time
 
+RESTART_LINE = "[host] restarting the game"  # host.cpp relaunch(): a new process takes over the pipes
 STATE_SLOTS = 6  # the engine's savestate slots (kStateSlots in runtime/src/runtime.h)
 
 
@@ -57,8 +60,44 @@ class Game:
 
     def next(self):  # wait for "frame N"
         line = self.to.readline()
-        if not line: raise EOFError("game exited")
+        if not line: line = self.after_restart()
         self.frame = int(line.split()[1])
+
+    def restarts(self):
+        """How many times the game restarted itself so far (its log, the game's stdout)."""
+        try:
+            with open(f"{self.d}/log", errors="replace") as f: return f.read().count(RESTART_LINE)
+        except OSError: return 0
+
+    def after_restart(self, timeout=60, grace=30):
+        """The pipe from the game closed. When the game restarted itself (a system reset after
+        a lost match or after the credits, "Restart the game" in the pause menu: host.cpp
+        relaunch), the new process opens the same pipes and sends its first "frame N": wait for
+        that line, so the next exchange is with the new game and the replies stay in step.
+        Otherwise the game exited.
+        The first game is ours and its stdout is our log: once it has ended without logging
+        "restarting the game", it exited (it closes the pipes before its last log lines are
+        flushed, so wait for its end). A restarted game is started in the background by the
+        game itself and its stdout is not our log: when it closes the pipe, a new game has up
+        to GRACE seconds to answer."""
+        self.log.flush()
+        start = time.monotonic()
+        first = not getattr(self, "restarted", False)
+        end = start + grace
+        while True:
+            line = self.to.readline()  # no writer yet: returns "" at once
+            if line:
+                self.restarted = True
+                return line
+            if first:
+                if self.restarts():
+                    end = start + timeout
+                elif self.p.poll() is not None and not self.restarts():
+                    raise EOFError("game exited")
+            if time.monotonic() > end:
+                raise EOFError("game exited" if not first or not self.restarts()
+                               else "game exited (restarted, but the new game never answered)")
+            time.sleep(0.05)
 
     def send(self, s):
         self.fr.write(s + "\n"); self.fr.flush()

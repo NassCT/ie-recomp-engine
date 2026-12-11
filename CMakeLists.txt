@@ -19,7 +19,9 @@ endif()
 # ---------------------------------------------------------------------------------------------
 # SDL3 (window, input, timing) for the game. An installed SDL3 is used
 # when there is one; a MinGW cross build otherwise downloads the official
-# SDL3-devel-<version>-mingw package (SDL3.dll then ships next to the executable).
+# SDL3-devel-<version>-mingw package (SDL3.dll then ships next to the executable). Android takes
+# the SDL3 of SDL's Android archive (SDL3-<version>.aar, unpacked as a prefix by
+# tools/android.py), named by SDL3_DIR.
 # ---------------------------------------------------------------------------------------------
 set(NTR_SDL3_VERSION 3.4.18)
 find_package(SDL3 CONFIG QUIET)
@@ -33,6 +35,8 @@ if(NOT SDL3_FOUND)
         find_package(SDL3 CONFIG REQUIRED
             PATHS "${sdl3_mingw_SOURCE_DIR}/x86_64-w64-mingw32"
             NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+    elseif(ANDROID)
+        message(FATAL_ERROR "SDL3 for Android not found: use tools/android.py, or -DSDL3_DIR=<prefix>/lib/cmake/SDL3")
     else()
         find_package(SDL3 CONFIG REQUIRED)
     endif()

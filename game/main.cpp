@@ -14,6 +14,10 @@
 // game asks for the player's cartridge (or takes the .nds given on the command line, as when
 // it is dropped on the executable) and makes the package of its version next to the
 // executable. When that package exists, a .nds on the command line runs directly.
+//
+// On Android this is libmain.so: SDL's SDLActivity calls main (renamed SDL_main by
+// SDL_main.h), and the package comes inside the app, unpacked into the app's own folder on the
+// first launch (host_unpack_bundle).
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -27,6 +31,10 @@
 #endif
 
 #include <ntr/runtime.h>
+
+#ifdef __ANDROID__
+#include <SDL3/SDL_main.h>  // main() becomes SDL_main, which SDLActivity calls
+#endif
 
 namespace {
 
@@ -111,6 +119,7 @@ int main(int argc, char** argv) {
     }
 
     ntr::host_set_command_line(args);
+    ntr::host_unpack_bundle();  // Android: the package and achievements that come in the app
     std::string data = args.size() == 2 ? args[1] : existing_pak();
     choose_version(data);
     // The window opens first: the first run uses it to ask for the cartridge.
@@ -134,6 +143,7 @@ int main(int argc, char** argv) {
     }
     if (!ntr::rom_load(data)) {
         ntr::log_printf("error: cannot read %s\n", data.c_str());
+        ntr::host_data_error(data);
         return 1;
     }
     ntr::host_set_cartridge_icon();

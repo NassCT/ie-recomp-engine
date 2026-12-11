@@ -4,8 +4,12 @@
 // records the resulting stack pointer in its Fiber; switching back pops them. All fiber
 // stacks are carved out of one region reserved at a fixed virtual address, which lets a
 // savestate (savestate.cpp) store the live part of each stack and later write it back to the
-// very same addresses, in this process or in another run of the same executable (the game
-// executable is linked at a fixed base, without ASLR). The OS thread's original stack serves
+// very same addresses, in this process or in another run of the same executable. The game's
+// executable is linked at a fixed base on PCs; where it cannot be (Android loads the game as a
+// library), a savestate records where the
+// game's image was, and loading it in another run moves every word of the saved stacks that
+// pointed into the old image by the distance the image moved (relocate_into_image): return
+// addresses, and pointers to the game's globals. The OS thread's original stack serves
 // as the main fiber and is never part of a savestate; the game itself always runs on fibers
 // from the region.
 //
@@ -13,6 +17,7 @@
 // fiber, as SwitchToFiber does, because exception dispatch validates frames against them.
 #include "fiber.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 
@@ -20,6 +25,10 @@
 #include <windows.h>
 #else
 #include <sys/mman.h>
+#if defined(__linux__)
+#include <dlfcn.h>
+#include <link.h>
+#endif
 #ifndef MAP_FIXED_NOREPLACE
 // macOS has no such flag: the address is then a hint, honoured whenever it is free.
 #define MAP_FIXED_NOREPLACE 0
@@ -408,12 +417,72 @@ Fiber* fiber_at(int index) {
 
 uintptr_t fiber_region() { return reinterpret_cast<uintptr_t>(g_stacks_base); }
 
+namespace {
+
+// Where the game's image (the executable, or libmain.so on Android) is loaded: the address of
+// its first byte and the size of all its segments. A size of 0 where it cannot move between
+// runs (an executable linked at a fixed address, Windows) or is not looked up (macOS).
+struct ImageRange {
+    uintptr_t base = 0, size = 0;
+};
+
+ImageRange image_range() {
+    static const ImageRange range = [] {
+        ImageRange r;
+#if defined(__linux__)
+        Dl_info info{};
+        if (dladdr(reinterpret_cast<void*>(&fiber_region), &info) && info.dli_fbase) {
+            r.base = reinterpret_cast<uintptr_t>(info.dli_fbase);
+            // A position-independent image's load bias is where it starts; a fixed-address
+            // executable has a bias of 0 and matches nothing here.
+            dl_iterate_phdr(
+                [](dl_phdr_info* i, size_t, void* data) {
+                    auto* want = static_cast<ImageRange*>(data);
+                    if (i->dlpi_addr != want->base) return 0;
+                    uintptr_t end = 0;
+                    for (int k = 0; k < i->dlpi_phnum; k++) {
+                        const auto& ph = i->dlpi_phdr[k];
+                        if (ph.p_type == PT_LOAD) end = std::max<uintptr_t>(end, ph.p_vaddr + ph.p_memsz);
+                    }
+                    want->size = end;
+                    return 1;
+                },
+                &r);
+        }
+#endif
+        return r;
+    }();
+    return range;
+}
+
+}  // namespace
+
+uintptr_t fiber_image_base() { return image_range().base; }
+
+uint64_t relocate_into_image(uint64_t value, uintptr_t old_base, uintptr_t size) {
+    if (value < old_base || value - old_base >= size) return value;
+    return value - old_base + image_range().base;
+}
+
 // Section "FIBR": for each slot a used byte and, for the used ones, the entry, the argument
 // and the stack pointer (64 bits each), followed by the stack from that pointer to its top.
 // Savestates are taken from the main fiber, so every pooled fiber is suspended here.
 void fiber_state(StateIo& io) {
     io.section("FIBR");
     const bool loading = io.loading();
+    // Where the image was: words of the stacks that pointed into it move with it.
+    uint64_t image_base = image_range().base, image_size = image_range().size;
+    io.value(image_base);
+    io.value(image_size);
+    const bool moved = loading && image_size != 0 && image_base != image_range().base;
+    if (moved) {
+        if (image_size != image_range().size) {
+            io.fail("saved by another build of the game");
+            return;
+        }
+        NTR_LOG("[fiber] the game's image moved by %+lld bytes since the savestate: its pointers follow\n",
+                (long long)(image_range().base - image_base));
+    }
     for (Fiber& fiber : g_pool) {
         uint8_t in_use = fiber.used ? 1 : 0;
         io.value(in_use);
@@ -435,12 +504,22 @@ void fiber_state(StateIo& io) {
                 return;
             }
             fiber.used = true;
+            if (moved) entry = relocate_into_image(entry, image_base, image_size);
             fiber.entry = reinterpret_cast<void (*)(void*)>(uintptr_t(entry));
             fiber.arg = reinterpret_cast<void*>(uintptr_t(arg));
             fiber.sp = reinterpret_cast<void*>(uintptr_t(sp));
         }
         uint8_t* live = static_cast<uint8_t*>(fiber.sp);
         io.bytes(live, size_t(stack_end(fiber) - live));
+        if (moved) {
+            // Return addresses and saved registers are 8-byte aligned on the stack.
+            for (uint8_t* at = live; at + 8 <= stack_end(fiber); at += 8) {
+                uint64_t word;
+                std::memcpy(&word, at, 8);
+                const uint64_t moved_word = relocate_into_image(word, image_base, image_size);
+                if (moved_word != word) std::memcpy(at, &moved_word, 8);
+            }
+        }
     }
 }
 

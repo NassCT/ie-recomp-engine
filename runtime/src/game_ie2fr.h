@@ -35,7 +35,8 @@
 // The menus of overlay 16 draw with NNS_G2dCharCanvasDrawChar from their own array of fonts
 // (*0x02159E00, 8 bytes each): known by their cell, as all of IE2's fonts share the glyph order.
 // Not met yet on the screens the tests reach. The red technique names with a white outline
-// (Joueurs, Techniques) go through no font function: pictures, for texture packs (3.6).
+// (Joueurs, Techniques) go through no font function: pictures, for texture packs (3.6). The
+// names over a match's 3D cut-in are pictures too (mbv_c.pkb), drawn again by text_hd.cpp.
 #define NTR_FONT_BY_CELL 1
 
 // Overlays named in the session log when they load (dispatch.cpp): {overlay, name}.
@@ -83,6 +84,10 @@
 #define NTR_MATCH_TEAM_SIZE 0x40u
 #define NTR_MATCH_TEAM_NAME 32
 // The game's letters A1-DF (config/ie2fr/charset.tsv), in UTF-8; the others are ASCII.
+// Technique names over a match's 3D cut-in: pictures data_iz/pic3d/script/<lang>/mbv_c.pkb, entry
+// mbv_c<n>.pac_ for the technique record n of data_iz/logic/<lang>/command.dat (28 bytes, name
+// index in command.STR at 0x14). text_hd.cpp draws them again with the HD font (1.7.c-22).
+#define NTR_TECHNIQUE_NAMES 1
 #define NTR_CHARSET_HIGH \
     "Ù", "Ú", "Û", "Ü", "¿", "Í", "Ï", "Ð", "Ñ", "Ò", "Ó", "Ô", "Õ", "Ö", "Ø", "?", \
     "à", "á", "â", "ã", "ä", "œ", "æ", "ç", "è", "é", "ê", "ë", "ì", "í", "î", "ï", \

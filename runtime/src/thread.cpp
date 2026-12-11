@@ -52,7 +52,10 @@ struct SavedContext {
 // Keyed by the guest address of the OSContext.
 std::unordered_map<uint32_t, SavedContext> g_contexts;
 
-bool thread_logging() { return std::getenv("NTR_LOG_THREAD") != nullptr; }
+bool thread_logging() {
+    static const bool logging = std::getenv("NTR_LOG_THREAD") != nullptr;  // asked at every thread switch
+    return logging;
+}
 
 void load_registers(Cpu& c, const Cpu& snapshot) {
     cpsr_write(c, cpsr_read(snapshot), 0xFFFFFFFF);

@@ -211,7 +211,8 @@ void on_card_word(uint32_t word, bool) {
         return;
     }
     const uint32_t result = run_request(word);
-    if (std::getenv("NTR_LOG_CARD")) {
+    static const bool log_card = std::getenv("NTR_LOG_CARD") != nullptr;
+    if (log_card) {
         NTR_LOG("[card] request %u src %08X dst %08X len %X -> %u\n", word, rd32(g_arg_block + kArgSrc),
                 rd32(g_arg_block + kArgDst), rd32(g_arg_block + kArgLen), result);
     }

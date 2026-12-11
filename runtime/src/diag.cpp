@@ -263,6 +263,10 @@ void flush_input(uint64_t end_frame) {
 // --- crashes and stalls ------------------------------------------------------------------
 
 void report_fatal(const char* what) {
+    // Once: writing the report can itself crash (a damaged heap aborts in malloc), and the lock
+    // below is recursive, so a second report would run inside the first and could hang there.
+    static std::atomic<bool> reporting{false};
+    if (reporting.exchange(true)) return;
     // The process may be in any state: give up if the lock is taken. The lock is never
     // released: the process exits right after.
     if (!g_lock.try_lock()) return;

@@ -1,0 +1,7 @@
+# Made by tools/android.py: SDL's archive, the icons from game/icon_<game>.ico, Gradle's output.
+/app/libs/
+/app/src/main/res/mipmap-*dpi/
+/.gradle/
+/build/
+/app/build/
+/local.properties

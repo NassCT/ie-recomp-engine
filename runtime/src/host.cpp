@@ -10,6 +10,9 @@
 //   - side-by-side: the two screens next to each other.
 //   - single: only one screen (the bottom one; the top one with swap_screens), as large as
 //     the window allows.
+//   - phone (the default on Android): for touch screens, both screens stacked at the top in
+//     portrait or side by side in landscape (video.phone_screens), with the touch controls
+//     (touch_pad.h) below them or over them; drawn in window pixels like the overlay layouts.
 //   - widescreen = 16:9 or 21:9 (the wide and ultrawide layouts): one screen as large as the
 //     window allows (16:9 and 21:9 windows), its 3D widened to that shape
 //     (gpu3d_set_widescreen), and the other one small over it (picture in picture), in a
@@ -90,6 +93,7 @@
 //   NTR_STALL             "first-last/every:ms": a frame of the range in `every` takes `ms`
 //                         longer (a hiccup, to test the audio queue)
 //   NTR_DATA_DIR / NTR_SHOTS_DIR   data and screenshot folders (set by the launcher)
+//   NTR_WINDOW_SIZE       the window's first size, e.g. 405x900 (tests of the phone layout)
 #define SDL_MAIN_HANDLED  // we own main(); SDL_SetMainReady() is called in host_init
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -121,6 +125,7 @@
 #include "pxi.h"
 #include "runtime.h"
 #include "shaders_embedded.h"
+#include "touch_pad.h"
 
 namespace ntr {
 
@@ -156,9 +161,13 @@ constexpr OverlaySpot kOverlaySpots[] = {
 };
 constexpr int kCustomSpot = -1;  // video.pip_spot = custom: video.pip_x / _y
 
-enum class Layout { Hybrid, Stacked, SideBySide, Single, Wide, Ultrawide };
+enum class Layout { Hybrid, Stacked, SideBySide, Single, Wide, Ultrawide, Phone };
 // video.layout values, in Layout's order.
-constexpr const char* kLayoutNames[] = {"hybrid", "stacked", "side-by-side", "single", "wide", "ultrawide"};
+constexpr const char* kLayoutNames[] = {"hybrid", "stacked", "side-by-side", "single", "wide", "ultrawide", "phone"};
+
+// The savestate slot written when the app goes to the background (Android) and loaded on the
+// next launch if the system closed the app meanwhile; the player's slots are 1..kStateSlots.
+constexpr int kSuspendSlot = 0;
 
 // The wide layout, in logical units: 16:9. The column with both screens takes a third of
 // the width; the enlarged bottom screen fills the remaining two thirds at full height (no
@@ -270,6 +279,12 @@ struct App {
     bool env_scale = false;                 // NTR_SCALE overrides video.window_scale
     bool env_scale_3d = false;              // NTR_3D_SCALE overrides video.resolution_3d
     bool pacing_log = false;                // NTR_PACING_LOG: frame pacing and audio queue, every second
+    // Android: the app is in the background (nothing is drawn); the suspend state is being
+    // saved (events are not read meanwhile: SDL would stop the game there until it comes back).
+    bool background = false;
+    bool suspend_saving = false;
+    int suspend_frames = 0;
+    uint64_t resume_frame = 0;  // the suspend state is loaded at this frame (0: none)
 };
 
 // Frame counter and pacing.
@@ -300,7 +315,9 @@ struct Video {
     bool column_right = false;    // video.wide_side = right
     Layout layout = Layout::Hybrid;  // video.layout
     bool overlay = false;         // wide or ultrawide: picture in picture
-    bool free_shape = false;      // overlay or single: drawn in window pixels, any window shape
+    bool phone = false;           // the phone layout (touch_pad.h)
+    touch::Arrangement phone_screens = touch::Arrangement::Auto;  // video.phone_screens
+    bool free_shape = false;      // overlay, single or phone: drawn in window pixels, any window shape
     bool swap = false;            // video.swap_screens
     int widescreen = 0;           // video.widescreen: the 3D margin asked for (overlay layouts only)
     int overlay_spot = 7;         // index in kOverlaySpots, or kCustomSpot
@@ -454,7 +471,17 @@ struct Sound {
     uint32_t wav_frames = 0;
 };
 
+// The touch controls of the phone layout ([touch] in the settings).
+struct TouchControls {
+    touch::Pad pad;
+    std::string mode = "auto";  // touch.controls: auto (a touch screen and no gamepad), on, off
+    float opacity = 0.6f;       // touch.opacity
+    float size = 1;             // touch.size
+    bool touchscreen = false;   // a finger was seen, or the system has a touch screen
+};
+
 App g_app;
+TouchControls g_touch;
 Clock g_clock;
 Video g_video;
 Controls g_in;
@@ -1342,8 +1369,11 @@ bool pad_bind_active(SDL_Gamepad* pad, const PadBind& b) {
     return SDL_GetGamepadAxis(pad, SDL_GamepadAxis(b.axis)) * b.dir > 16000;
 }
 
-// Rebuilds the held state from the keys down and the gamepads, then runs the shortcuts whose
-// input has just been pressed.
+uint32_t touch_held();      // the touch controls' buttons, as Bind bits (below, with the layout)
+void touch_buttons_pressed();  // their menu and layout buttons
+
+// Rebuilds the held state from the keys down, the gamepads and the touch controls, then runs
+// the shortcuts whose input has just been pressed.
 void refresh_input() {
     g_in.from_keys = 0;
     for (const KeyBind& b : g_in.keys) {
@@ -1355,7 +1385,7 @@ void refresh_input() {
             if (pad_bind_active(pad, b)) g_in.from_pads |= bit(b.bind);
         }
     }
-    const uint32_t held = g_in.from_keys | g_in.from_pads;
+    const uint32_t held = g_in.from_keys | g_in.from_pads | touch_held();
     const uint32_t pressed = held & ~g_in.held;
     g_in.held = held;
     g_in.buttons = uint16_t(held & kDsButtonBits);
@@ -1379,6 +1409,7 @@ void refresh_input() {
     if (just(kBindPause)) g_in.want_pause = true;
     if (just(kBindSwapScreens)) swap_screens();
     if (just(kBindTouchTap)) g_stylus.tap_left = 6;  // long enough for every touch the game reads
+    touch_buttons_pressed();
 }
 
 // A non-repeat key press or a gamepad button press bound to `b` (used while paused and in
@@ -1486,9 +1517,31 @@ SDL_FRect overlay_small_at(int spot, float w, float h) {
 
 SDL_FRect overlay_small_rect(float w, float h) { return overlay_small_at(g_video.overlay_spot, w, h); }
 
+// The touch controls show in the phone layout with touch.controls = on, or auto while there is
+// a touch screen and no gamepad.
+bool touch_controls_shown() {
+    if (!g_video.phone || same_text(g_touch.mode, "off")) return false;
+    if (same_text(g_touch.mode, "on")) return true;
+    return g_touch.touchscreen && g_in.gamepads.empty();
+}
+
+// The phone layout for the window's size now (it turns with the device).
+touch::PhoneLayout phone_layout_now() {
+    int w, h;
+    logical_size(w, h);
+    return touch::phone_layout(float(w), float(h), g_video.phone_screens, touch_controls_shown());
+}
+
 // The rectangle (in the drawing's units) where each screen is drawn, for touch mapping;
 // `twice` is the second copy of the bottom screen in the wide layout. False when it is not.
 bool screen_rect(int which, SDL_FRect& r, bool twice = false) {
+    if (g_video.phone) {
+        if (twice) return false;
+        const touch::PhoneLayout l = phone_layout_now();
+        const touch::Rect& t = ((which == 0) != g_video.swap) ? l.first : l.second;
+        r = {t.x, t.y, t.w, t.h};
+        return true;
+    }
     if (g_video.free_shape) {
         int w, h;
         logical_size(w, h);
@@ -1647,6 +1700,222 @@ bool overlay_mouse(const SDL_Event& ev) {
 }
 
 // ===========================================================================================
+// Touch controls (phone layout)
+// ===========================================================================================
+
+// Places the controls for the window as it is now (it may have turned).
+void place_touch_controls() {
+    int w, h;
+    logical_size(w, h);
+    g_touch.pad.place(phone_layout_now(), float(w), float(h), g_touch.size);
+}
+
+uint32_t touch_held() {
+    if (!touch_controls_shown()) return 0;
+    uint32_t bits = g_touch.pad.ds_bits();  // the DS buttons have the same bits as Bind
+    if (g_touch.pad.held(touch::kFastForward)) bits |= bit(kBindFastForward);
+    return bits;
+}
+
+void read_layout_settings();  // below, with the settings
+void fill_ring(float cx, float cy, float outer, float inner, SDL_FColor color);  // below, with the overlays
+void restart_pacing();  // below
+
+// The menu button opens the pause menu; the layout button switches between stacked and side
+// by side (saved as video.phone_screens).
+void touch_buttons_pressed() {
+    if (g_touch.pad.take_menu_presses()) g_in.want_menu = true;
+    if (g_touch.pad.take_layout_presses()) {
+        const bool stacked = phone_layout_now().stacked;
+        g_app.config.set("video", "phone_screens", stacked ? "side-by-side" : "stacked");
+        if (!g_app.config_path.empty()) config_save(g_app.config_path, g_app.config);
+        read_layout_settings();
+        g_touch.pad.clear();  // the controls move: what the fingers held goes
+        g_in.touching = false;
+        NTR_LOG("[host] phone layout: %s\n", stacked ? "side by side" : "stacked");
+    }
+}
+
+// A finger on the window. In the phone layout fingers are read directly (several at once: the
+// controls and the stylus); elsewhere SDL turns the first one into the mouse, the stylus.
+void touch_event(const SDL_Event& ev) {
+    g_touch.touchscreen = true;
+    if (!g_video.phone) return;
+    int ww = 0, wh = 0;
+    SDL_GetWindowSize(g_video.window, &ww, &wh);
+    int w, h;
+    logical_size(w, h);
+    const float x = ev.tfinger.x * float(w), y = ev.tfinger.y * float(h);  // drawing pixels
+    const float wx = ev.tfinger.x * float(ww), wy = ev.tfinger.y * float(wh);  // window coordinates
+    const uint64_t id = ev.tfinger.fingerID;
+    const bool shown = touch_controls_shown();
+    if (shown) place_touch_controls();
+    int tx, ty;
+    switch (ev.type) {
+        case SDL_EVENT_FINGER_DOWN:
+            if (shown && g_touch.pad.down(id, x, y)) break;
+            // One stylus: a second finger on the screen does nothing.
+            if (!g_touch.pad.has_stylus() && window_to_touch(wx, wy, tx, ty)) {
+                g_touch.pad.stylus(id, x, y);
+                g_in.touching = true;
+                g_in.touch_x = tx;
+                g_in.touch_y = ty;
+            }
+            break;
+        case SDL_EVENT_FINGER_MOTION:
+            g_touch.pad.move(id, x, y);
+            if (g_touch.pad.is_stylus(id) && window_to_touch(wx, wy, tx, ty)) {
+                g_in.touch_x = tx;
+                g_in.touch_y = ty;
+            }
+            break;
+        default:  // up, cancelled
+            if (g_touch.pad.is_stylus(id)) g_in.touching = false;
+            g_touch.pad.up(id);
+            break;
+    }
+    refresh_input();
+}
+
+// A rounded bar (a pill) of the drawing's units.
+void fill_pill(float cx, float cy, float rx, float ry, SDL_FColor color) {
+    const float r = std::min(rx, ry);
+    const SDL_FRect middle = {cx - rx + r, cy - ry, 2 * (rx - r), 2 * ry};
+    SDL_SetRenderDrawColorFloat(g_video.renderer, color.r, color.g, color.b, color.a);
+    SDL_RenderFillRect(g_video.renderer, &middle);
+    fill_ring(cx - rx + r, cy, r, 0, color);
+    fill_ring(cx + rx - r, cy, r, 0, color);
+}
+
+// A label in SDL's 8x8 debug font, centred, `zoom` times larger.
+void draw_label(const char* text, float cx, float cy, float zoom, float alpha) {
+    if (!*text) return;
+    SDL_Renderer* r = g_video.renderer;
+    SDL_SetRenderScale(r, zoom, zoom);
+    SDL_SetRenderDrawColorFloat(r, 1, 1, 1, alpha);
+    const float w = 8.0f * float(std::strlen(text));
+    SDL_RenderDebugText(r, cx / zoom - w / 2, cy / zoom - 4, text);
+    SDL_SetRenderScale(r, 1, 1);
+}
+
+// The touch controls, translucent: a dark body with a light edge, lit while pressed.
+void draw_touch_controls() {
+    if (!touch_controls_shown()) return;
+    place_touch_controls();
+    SDL_Renderer* r = g_video.renderer;
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    const float a = g_touch.opacity;
+    const float u = g_touch.pad.unit();
+    const float edge = std::max(1.5f, u * 0.035f);
+    const float zoom = std::max(1.0f, std::round(u / 30));
+    for (const touch::Button& b : g_touch.pad.buttons()) {
+        const bool on = g_touch.pad.held(b.control);
+        const SDL_FColor rim = {1, 1, 1, 0.55f * a};
+        const SDL_FColor body = on ? SDL_FColor{0.95f, 0.78f, 0.25f, 0.75f * a} : SDL_FColor{0.05f, 0.07f, 0.12f, 0.55f * a};
+        switch (b.shape) {
+            case touch::Shape::Circle:
+                fill_ring(b.cx, b.cy, b.rx, 0, rim);
+                fill_ring(b.cx, b.cy, b.rx - edge, 0, body);
+                break;
+            case touch::Shape::Pill:
+                fill_pill(b.cx, b.cy, b.rx, b.ry, rim);
+                fill_pill(b.cx, b.cy, b.rx - edge, b.ry - edge, body);
+                break;
+            case touch::Shape::Cross: {
+                const float arm = b.rx * 0.36f;  // half the width of an arm
+                for (const float grow : {0.0f, -edge}) {
+                    const SDL_FColor c = grow == 0 ? rim : body;
+                    SDL_SetRenderDrawColorFloat(r, c.r, c.g, c.b, c.a);
+                    const SDL_FRect across = {b.cx - b.rx - grow, b.cy - arm - grow, 2 * (b.rx + grow), 2 * (arm + grow)};
+                    const SDL_FRect down = {b.cx - arm - grow, b.cy - b.rx - grow, 2 * (arm + grow), 2 * (b.rx + grow)};
+                    SDL_RenderFillRect(r, &across);
+                    SDL_RenderFillRect(r, &down);
+                }
+                // The direction held lights up.
+                const uint32_t ways = on ? g_touch.pad.ds_bits() : 0;
+                const float d = b.rx * 0.62f;
+                const struct { uint32_t bit; float dx, dy; } dirs[] = {
+                    {touch::kBitRight, d, 0}, {touch::kBitLeft, -d, 0}, {touch::kBitUp, 0, -d}, {touch::kBitDown, 0, d}};
+                for (const auto& dir : dirs) {
+                    const bool lit = (ways & dir.bit) != 0;
+                    fill_ring(b.cx + dir.dx, b.cy + dir.dy, arm * 0.45f, 0,
+                              lit ? SDL_FColor{0.95f, 0.78f, 0.25f, 0.9f * a} : SDL_FColor{1, 1, 1, 0.35f * a});
+                }
+                break;
+            }
+        }
+        // Icons: three bars (menu), the other arrangement of the screens (layout).
+        const SDL_FColor ink = {1, 1, 1, 0.9f * a};
+        SDL_SetRenderDrawColorFloat(r, ink.r, ink.g, ink.b, ink.a);
+        if (b.control == touch::kMenu) {
+            for (int k = -1; k <= 1; k++) {
+                const SDL_FRect bar = {b.cx - b.rx * 0.45f, b.cy + k * b.rx * 0.3f - edge, b.rx * 0.9f, 2 * edge};
+                SDL_RenderFillRect(r, &bar);
+            }
+        } else if (b.control == touch::kLayout) {
+            const bool to_stacked = !phone_layout_now().stacked;
+            const float s = b.rx * 0.32f;
+            SDL_FRect one = {b.cx - s * 1.1f, b.cy - s * 0.8f, s, s * 0.75f};
+            SDL_FRect two = one;
+            if (to_stacked) {
+                one = {b.cx - s * 0.5f, b.cy - s * 0.85f, s, s * 0.75f};
+                two = {one.x, b.cy + s * 0.1f, s, s * 0.75f};
+            } else {
+                one = {b.cx - s * 1.1f, b.cy - s * 0.38f, s, s * 0.75f};
+                two = {b.cx + s * 0.1f, one.y, s, s * 0.75f};
+            }
+            SDL_RenderFillRect(r, &one);
+            SDL_RenderFillRect(r, &two);
+        } else {
+            draw_label(b.label, b.cx, b.cy, b.shape == touch::Shape::Pill && std::strlen(b.label) > 1 ? std::max(1.0f, zoom - 1) : zoom,
+                       0.9f * a);
+        }
+    }
+}
+
+// ===========================================================================================
+// Android: the app goes to the background and comes back
+// ===========================================================================================
+
+// The app leaves the screen: the save and the achievements are written, and a savestate of
+// the moment (kSuspendSlot) is taken, so that a launch after the system closed the app goes on
+// from there. Nothing is drawn until it comes back.
+void enter_background() {
+    if (g_app.background) return;
+    g_app.background = true;
+    NTR_LOG("[host] in the background at frame %llu\n", (unsigned long long)g_clock.frame);
+    session_event("app in the background");
+    achievements_flush();
+    card_flush();
+    audio_pause();
+    g_in.down.clear();
+    g_touch.pad.clear();
+    g_in.touching = false;
+    refresh_input();
+    if (g_app.config.get_bool("game", "suspend_state")) {
+        savestate_request_save(kSuspendSlot);
+        g_app.suspend_saving = true;
+        g_app.suspend_frames = 0;
+    }
+}
+
+// Back on the screen without having been closed: the suspend state is not needed any more.
+void enter_foreground() {
+    if (!g_app.background) return;
+    g_app.background = false;
+    NTR_LOG("[host] back in the foreground at frame %llu\n", (unsigned long long)g_clock.frame);
+    session_event("app in the foreground");
+    savestate_delete(kSuspendSlot);
+    audio_resume();
+    restart_pacing();
+}
+
+// The Android back button: the pause menu (it closes it too).
+bool is_back_button(const SDL_Event& ev) {
+    return ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat && ev.key.scancode == SDL_SCANCODE_AC_BACK;
+}
+
+// ===========================================================================================
 // Event loop and pacing
 // ===========================================================================================
 
@@ -1654,6 +1923,12 @@ void apply_vsync();      // below, with the settings
 void display_changed();  // the same
 
 void handle_events() {
+    // Going to the background: no event is read until the suspend state is saved (the next
+    // read stops the game there until the app comes back), at most half a second.
+    if (g_app.suspend_saving) {
+        if (g_savestate_pending && ++g_app.suspend_frames < 30) return;
+        g_app.suspend_saving = false;
+    }
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
         ui::track_input_device(ev);  // button icons = auto: the device used last
@@ -1661,7 +1936,27 @@ void handle_events() {
             case SDL_EVENT_QUIT:
                 quit("closed the window");
                 break;
+            case SDL_EVENT_WILL_ENTER_BACKGROUND:
+                enter_background();
+                break;
+            case SDL_EVENT_DID_ENTER_BACKGROUND:
+                if (g_app.suspend_saving) return;  // read no further for now (see above)
+                break;
+            case SDL_EVENT_DID_ENTER_FOREGROUND:
+                enter_foreground();
+                break;
+            case SDL_EVENT_TERMINATING:
+                achievements_flush();
+                card_flush();
+                break;
+            case SDL_EVENT_FINGER_DOWN:
+            case SDL_EVENT_FINGER_MOTION:
+            case SDL_EVENT_FINGER_UP:
+            case SDL_EVENT_FINGER_CANCELED:
+                touch_event(ev);
+                break;
             case SDL_EVENT_KEY_DOWN:
+                if (is_back_button(ev)) g_in.want_menu = true;
                 g_in.down.insert(ev.key.scancode);
                 refresh_input();
                 break;
@@ -1698,11 +1993,13 @@ void handle_events() {
                 refresh_input();
                 break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
+                if (g_video.phone && ev.button.which == SDL_TOUCH_MOUSEID) break;  // read as fingers
                 if (overlay_mouse(ev)) break;
                 if (ev.button.button == SDL_BUTTON_LEFT)
                     g_in.touching = window_to_touch(ev.button.x, ev.button.y, g_in.touch_x, g_in.touch_y);
                 break;
             case SDL_EVENT_MOUSE_BUTTON_UP:
+                if (g_video.phone && ev.button.which == SDL_TOUCH_MOUSEID) break;
                 if (overlay_mouse(ev)) break;
                 if (ev.button.button == SDL_BUTTON_LEFT) g_in.touching = false;
                 break;
@@ -1710,6 +2007,7 @@ void handle_events() {
                 overlay_mouse(ev);
                 break;
             case SDL_EVENT_MOUSE_MOTION:
+                if (g_video.phone && ev.motion.which == SDL_TOUCH_MOUSEID) break;
                 if (overlay_mouse(ev)) break;
                 if (g_in.touching) {
                     int tx, ty;
@@ -2134,6 +2432,12 @@ void draw_layout(float ox, float oy, float k) {
         draw_one(slot, which, {ox + r.x * k, oy + r.y * k, r.w * k, r.h * k});
     };
     SDL_FRect r;
+    if (g_video.phone) {
+        for (int which = 0; which < 2; which++) {
+            if (screen_rect(which, r)) place(which, which, r);
+        }
+        return;
+    }
     if (g_video.free_shape) {
         const int big = overlay_main(), small = 1 - big;
         if (screen_rect(big, r)) place(big, big, r);
@@ -2282,6 +2586,13 @@ void draw_achievement_banner() {
 // usable height (capped at 95% of its width); ultrawide: 21:9 the same way. Stacked and side
 // by side: `scale` times 256x384 or 512x192.
 void initial_window_size(int scale, int& w, int& h) {
+    if (const char* env = std::getenv("NTR_WINDOW_SIZE"); env && std::sscanf(env, "%dx%d", &w, &h) == 2 && w > 0 && h > 0)
+        return;
+    if (g_video.layout == Layout::Phone) {  // a 20:9 phone held upright (on a PC: tests)
+        w = 405;
+        h = 900;
+        return;
+    }
     if (g_video.layout == Layout::Stacked || g_video.layout == Layout::SideBySide) {
         const bool side = g_video.layout == Layout::SideBySide;
         w = kScreenWidth * (side ? 2 : 1) * scale;
@@ -2354,6 +2665,8 @@ const char* auto_widescreen() {
 // wide_layout of older files, and their wide and ultrawide layouts, into these.
 Layout layout_setting(const Config& cfg) {
     static std::string warned;  // read again on every settings change: told once per value
+    // The phone layout has no widescreen: it is chosen whatever video.widescreen says.
+    if (same_text(cfg.get("video", "layout"), "phone")) return Layout::Phone;
     const Config::Entry* wide = cfg.find("video", "widescreen");
     std::string shape = cfg.get("video", "widescreen");
     if (same_text(shape, "auto")) shape = auto_widescreen();
@@ -2369,7 +2682,7 @@ Layout layout_setting(const Config& cfg) {
         if (same_text(v, kLayoutNames[i])) return Layout(i);
     }
     if (layout && warned != v) {
-        cfg.warn(*layout, "layout \"" + v + "\" is not hybrid, stacked, side-by-side or single");
+        cfg.warn(*layout, "layout \"" + v + "\" is not hybrid, stacked, side-by-side, single or phone");
         warned = v;
     }
     return Layout::Hybrid;
@@ -2381,7 +2694,15 @@ void read_layout_settings() {
     g_video.layout = layout_setting(cfg);
     g_video.wide = g_video.layout == Layout::Hybrid;
     g_video.overlay = g_video.layout == Layout::Wide || g_video.layout == Layout::Ultrawide;
-    g_video.free_shape = g_video.overlay || g_video.layout == Layout::Single;
+    g_video.phone = g_video.layout == Layout::Phone;
+    g_video.free_shape = g_video.overlay || g_video.layout == Layout::Single || g_video.phone;
+    const std::string screens = cfg.get("video", "phone_screens");
+    g_video.phone_screens = same_text(screens, "stacked")        ? touch::Arrangement::Stacked
+                            : same_text(screens, "side-by-side") ? touch::Arrangement::SideBySide
+                                                                 : touch::Arrangement::Auto;
+    g_touch.mode = cfg.get("touch", "controls");
+    g_touch.opacity = cfg.get_int("touch", "opacity", 10, 100) / 100.0f;
+    g_touch.size = cfg.get_int("touch", "size", 50, 200) / 100.0f;
     g_video.column_right = same_text(cfg.get("video", "wide_side"), "right");
     g_video.swap = cfg.get_bool("video", "swap_screens");
     g_video.widescreen = !g_video.overlay                     ? 0
@@ -2691,9 +3012,16 @@ bool open_menu(bool over_pause = false) {
             track_audio_device(ev);
             const bool bindable = ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
                                   ev.type == SDL_EVENT_GAMEPAD_AXIS_MOTION;
+            if (ev.type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
+                // The game runs again for the suspend state (handle_events stops reading).
+                enter_background();
+                savestate_chosen = true;
+                open = false;
+                break;
+            }
             if (ui::capturing() && bindable) {
                 ui::capture_event(ev);  // the menu is waiting for a new binding
-            } else if (event_is(ev, kBindMenu)) {
+            } else if (event_is(ev, kBindMenu) || is_back_button(ev)) {
                 open = false;
             } else {
                 ui::process_event(ev);
@@ -2809,6 +3137,11 @@ void run_pause() {
             if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED) gamepad_hotplug(ev);
             track_focus(ev);
             track_audio_device(ev);
+            if (ev.type == SDL_EVENT_WILL_ENTER_BACKGROUND) {  // the game runs for the suspend state
+                enter_background();
+                paused = false;
+                break;
+            }
             if (event_is(ev, kBindPause)) {
                 const uint64_t now = SDL_GetTicksNS();
                 if (!frozen && now - began < kDoubleTapNs) {
@@ -2886,6 +3219,16 @@ bool api_is(const std::string& api, const char* name) { return same_text(api, na
 // vulkan / d3d12 = SDL's GPU renderer on that API. If the requested one does not start
 // (missing driver, old GPU), SDL's default is used.
 SDL_Renderer* make_renderer(SDL_Window* window, const std::string& api) {
+#ifdef __ANDROID__
+    // Phones: auto is OpenGL ES (SDL's default there), which every Android GPU runs well;
+    // Vulkan stays a choice (video.api = vulkan) for the shader passes.
+    if (api.empty() || api_is(api, "auto") || api_is(api, "opengl")) {
+        if (SDL_Renderer* r = SDL_CreateRenderer(window, nullptr)) {
+            g_video.renderer_name = SDL_GetRendererName(r);
+            return r;
+        }
+    }
+#endif
     if (api.empty() || api_is(api, "auto")) {
         if (SDL_Renderer* r = SDL_CreateGPURenderer(nullptr, window)) {
             g_video.renderer_name = std::string("SDL_GPU (") + SDL_GetGPUDeviceDriver(SDL_GetGPURendererDevice(r)) + ")";
@@ -3291,8 +3634,12 @@ void host_set_cartridge_icon() {
 }
 
 std::string host_base_path() {
+#ifdef __ANDROID__
+    return android_files_dir();  // the app's own folder: its package is read-only
+#else
     const char* base = SDL_GetBasePath();
     return base ? base : "";
+#endif
 }
 
 std::string host_data_path() {
@@ -3353,13 +3700,23 @@ bool host_init() {
 
     // The window.
     SDL_SetMainReady();
+#ifdef __ANDROID__
+    // Any way the phone is held (the phone layout follows); the back button reaches the game
+    // (the pause menu) instead of closing the app.
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight Portrait");
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         NTR_LOG("[host] SDL_Init failed: %s\n", SDL_GetError());
         return false;
     }
     int scale = int(env_number("NTR_SCALE"));
     if (scale <= 0) scale = cfg.get_int("video", "window_scale", 1, 16);
+#ifdef __ANDROID__
+    const bool fullscreen = true;  // an app has the whole screen
+#else
     const bool fullscreen = cfg.get_bool("video", "fullscreen");
+#endif
     read_layout_settings();
     int win_w, win_h;
     initial_window_size(scale, win_w, win_h);
@@ -3384,6 +3741,17 @@ bool host_init() {
     migrate_gamepad();
     read_bindings();
     if (const char* pad = std::getenv("NTR_VIRTUAL_PAD")) plug_virtual_pad(pad);
+    int touch_devices = 0;
+    if (SDL_TouchID* ids = SDL_GetTouchDevices(&touch_devices)) SDL_free(ids);
+    g_touch.touchscreen = touch_devices > 0;
+    // The app was closed in the background last time: on from there (game.suspend_state).
+    if (cfg.get_bool("game", "suspend_state") && !scripted) {
+        const std::string saved = savestate_describe(kSuspendSlot);
+        if (!saved.empty() && std::isdigit(uint8_t(saved[0]))) {
+            g_app.resume_frame = 2;
+            NTR_LOG("[host] resuming from the state saved in the background (%s)\n", saved.c_str());
+        }
+    }
     g_app.headless = false;
     setup_rewind();
     start_audio();
@@ -3421,6 +3789,12 @@ bool host_first_run(const std::string& nds_path, const std::string& dir, std::st
     }
 }
 
+void host_data_error(const std::string& path) {
+    if (g_app.headless || !g_video.window) return;
+    setup_alert(SDL_MESSAGEBOX_ERROR, L("The game data cannot be read:") + std::string("\n") + path + "\n\n" +
+                                          L("Delete this file and start the game again to make it again from your dump, or reinstall the game from the launcher."));
+}
+
 void host_present(const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom, int bottom_scale,
                   int bottom_margin) {
     g_clock.frame++;
@@ -3430,6 +3804,11 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     card_frame();
     if (g_clock.frame == g_auto.save_frame) savestate_request_save(1);
     if (g_clock.frame == g_auto.load_frame) savestate_request_load(1);
+    if (g_app.resume_frame && g_clock.frame == g_app.resume_frame) {
+        // The app was closed in the background: on from where it was (the state is used once).
+        savestate_request_load(kSuspendSlot);
+        g_app.resume_frame = 0;
+    }
     diag_frame(g_clock.frame);
     trace_frame(g_clock.frame);
     play_spans();
@@ -3470,7 +3849,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     }
     // Fast forward shows only every ff_speed-th frame (about 60 pictures per second); locked to
     // the display, a frame after a missed refresh is not shown either (catching up).
-    if ((fast_forward() && g_clock.frame % uint64_t(g_in.ff_speed) != 0) || g_clock.skip_present) {
+    if ((fast_forward() && g_clock.frame % uint64_t(g_in.ff_speed) != 0) || g_clock.skip_present || g_app.background) {
         if (g_clock.skip_present) g_clock.skipped++;
         end_windowed_frame();
         return;
@@ -3479,6 +3858,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     SDL_SetRenderDrawColor(g_video.renderer, 0, 0, 0, 255);
     SDL_RenderClear(g_video.renderer);
     draw_layout(0, 0, 1);
+    draw_touch_controls();
     draw_stylus_cursor();
     draw_toast();
     draw_achievement_banner();

@@ -25,16 +25,31 @@ if(NTR_TRACE)
     target_compile_definitions(game-generated PRIVATE NTR_TRACE)
 endif()
 
+if(ANDROID)
+    # Android (roadmap 2.7.e, docs/development/ANDROID.md): the game is libmain.so, which SDL's
+    # SDLActivity loads after libSDL3.so and calls SDL_main in. Android loads it anywhere, so a
+    # savestate moves its pointers into the image on load (runtime/src/fiber.cpp). Pages of
+    # 16 KiB, as Android 15 devices may use.
+    add_library(${NTR_GAME_TARGET} SHARED main.cpp)
+    set_target_properties(${NTR_GAME_TARGET} PROPERTIES OUTPUT_NAME main)
+    target_link_libraries(${NTR_GAME_TARGET} PRIVATE ntr-runtime game-generated android log)
+    target_link_options(${NTR_GAME_TARGET} PRIVATE -Wl,-z,max-page-size=16384)
+    return()
+endif()
+
 add_executable(${NTR_GAME_TARGET} main.cpp)
 target_link_libraries(${NTR_GAME_TARGET} PRIVATE ntr-runtime game-generated)
 
 # A savestate restores the fiber stacks in place, including return addresses into this
 # executable (runtime/src/savestate.cpp), so the image must load at the same address on every
-# run: no ASLR. The launcher (IE Recomp) links the game the same way.
+# run: no ASLR. The launcher (IE Recomp) links the game the same way. NTR_PIE builds it
+# position-independent anyway, as on Android, to test how savestates follow the image there
+# (tools/tests/test_ie2_android.py).
+option(NTR_PIE "Link the game position-independent (tests of the Android savestates)" OFF)
 if(MINGW)
     # GNU ld accepts --large-address-aware only for 32-bit images; 64-bit ones have it already.
     target_link_options(${NTR_GAME_TARGET} PRIVATE -Wl,--disable-dynamicbase $<$<CXX_COMPILER_ID:Clang>:-Wl,--large-address-aware>)
-elseif(UNIX AND NOT APPLE)
+elseif(UNIX AND NOT APPLE AND NOT NTR_PIE)
     target_link_options(${NTR_GAME_TARGET} PRIVATE -no-pie)
 endif()
 

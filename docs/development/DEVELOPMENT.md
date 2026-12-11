@@ -416,6 +416,16 @@ python3 tools/build.py --windows --dist /mnt/c/Games/ie2  # and copies to C:\Gam
 Opened from Explorer, `ie2.exe` hides the console window (everything goes to the session log in
 `logs/sessions/`); opened from a terminal, the output stays there, and `NTR_CONSOLE=1` keeps the console.
 
+## Android (preview)
+
+The Android app (roadmap 2.7.e) is made on the player's PC by the launcher, from their own
+cartridge: the kit's Android add-on (`python3 tools/release.py --platform android`, after
+`python3 tools/android.py template`) brings the app without the game, SDL3 for Android and the
+pinned NDK to download once the player has accepted its licence. `tools/android.py` builds and
+packages it by hand. Everything about it (files on the phone, savestates with a library that
+moves, the phone layout and the touch controls, `NTR_WINDOW_SIZE`, `-DNTR_PIE=ON`) is in
+[ANDROID.md](ANDROID.md).
+
 ## Release (the kit)
 
 The launcher is **IE Recomp** (the [ie-recomp](https://github.com/NassCT/ie-recomp) repository, Tauri): it
@@ -424,6 +434,7 @@ downloads the kit, then prepares and compiles the game on the player's PC.
 ```sh
 python3 tools/release.py                    # build/release/ie-recomp-kit-<VERSION>-windows.zip, sha256sums.txt
 python3 tools/release.py --platform linux   # the same for Linux (system compiler and SDL3)
+python3 tools/release.py --platform macos   # macOS, universal (arm64 + x86_64, macOS 11+), on a Mac
 python3 tools/release.py --game ie2fr       # a kit of IE2 only
 ```
 
@@ -452,8 +463,44 @@ which the game reads before `achievements/` (`runtime/src/achievements.cpp`).
 
 `ntr-recomp` is cross-built for Windows with the same llvm-mingw the launcher downloads
 (`cmake/toolchains/llvm-mingw-x86_64.cmake`), downloaded once to `build/tools/`. The CI
-(`.github/workflows/release.yml`) builds the Windows and Linux kits, checks them (`tools/check_package.py`) and
+(`.github/workflows/release.yml`) builds the Windows and Linux kits (and the macOS one with `MACOS_KIT`), checks them (`tools/check_package.py`) and
 publishes them with `sha256sums.txt` in the launcher's repository, with the notes of `release-notes/<lang>.md`.
+
+### macOS (roadmap 2.7.c, not published yet)
+
+The macOS kit (`ie-recomp-kit-<VERSION>-macos.zip`) is **universal**: `ntr-recomp` is built with
+`CMAKE_OSX_ARCHITECTURES=arm64;x86_64` and `CMAKE_OSX_DEPLOYMENT_TARGET=11.0`, `dsd` is the two pinned
+ds-decomp releases (`dsd-macos-arm64`, `dsd-macos-x86_64`) joined by `lipo` (arm64 only when `lipo` is missing,
+off a Mac), and SDL3 comes universal from `SDL3_DIR` (`libSDL3.0.dylib`). The player's Mac compiles the game for
+itself with Apple's `c++` from the Command Line Tools (the launcher, `prepare.rs`); the game finds SDL3 next to it
+(`-rpath @executable_path`). It is linked without `-no-pie` (Apple silicon only runs position-independent programs):
+a savestate there lasts as long as the game runs.
+
+The `macos` job of `release.yml` builds it on `macos-latest`, checks it, checks that its programs and SDL3 hold
+both architectures, and compiles the runtime, the pause menu, Dear ImGui and `game/main.cpp` from the kit with
+Apple's compiler for arm64 and x86_64, as the launcher does (the game's own code only exists on the player's Mac).
+It only runs when the repository variable `MACOS_KIT` is `true`: set it on the **public** repository, which builds
+the releases and where macOS runners are free; the publish job then adds the kit to the `game-vX.Y.Z` release.
+
+What differs on macOS in the runtime:
+- **Fibers** (`runtime/src/fiber.cpp`): Mach-O symbol names (`_ntr_fiber_swap`), no `.type`/`.size`; the stack
+  address is a hint (no `MAP_FIXED_NOREPLACE`).
+- **Discord** (`runtime/src/discord.cpp`): the socket is looked for in every candidate folder (`TMPDIR`, macOS's
+  per-user folder, even when `XDG_RUNTIME_DIR` is set) and marked `SO_NOSIGPIPE` (macOS has no `MSG_NOSIGNAL`), so a
+  closed Discord never stops the game.
+- **Graphics**: `api = auto` takes SDL_GPU on **Metal**. The kit embeds SPIR-V and DXIL shaders only, so the shader
+  passes (anti-aliasing, FSR 1) stay off there and the pause menu shows them greyed out (`ui.cpp`); `vulkan` works only
+  with MoltenVK installed, otherwise the game falls back to SDL's default renderer (Metal). Metal shaders (MSL) are
+  for later.
+- Controllers, sound and the window come from SDL3, as on the other systems.
+
+What only a Mac can check: the kit job itself (the first run may need fixes), the game's window, sound and
+controllers, the Metal renderer, Discord's presence.
+
+To check the runtime against libc++ (the C++ library of Apple's compiler) on Linux:
+`clang++ -std=c++20 -stdlib=libc++ -fsyntax-only -Iruntime/include -Iruntime/src -Iruntime/ui -I<imgui>
+-I<imgui>/backends -DNTR_KNOWN_DUMPS_HEADER='"known_dumps_ie2fr.h"' -DNTR_GAME_HEADER='"game_ie2fr.h"' <file>.cpp`
+(package `libc++-18-dev`).
 
 The game accepts `--check-mods` (what the folders in `mods/` would do).
 

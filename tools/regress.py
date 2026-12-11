@@ -186,6 +186,24 @@ class Capture(drive.Game):
             raise Done
 
 
+def add_mods(data: Path, mods: dict, env: dict) -> None:
+    """Copies the case's mods of config/ie2fr/mods into the data folder and turns them on, each
+    option of {"Mod": {"option": "choice"}} as the player would have chosen it."""
+    if not mods:
+        return
+    for name, options in mods.items():
+        dest = data / "mods" / name
+        shutil.copytree(ROOT / "config" / "ie2fr" / "mods" / name, dest)
+        if options:
+            path = dest / "settings.json"
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            for setting in doc["settings"]:
+                if setting["id"] in options:
+                    setting["default"] = options[setting["id"]]
+            path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    env["NTR_MODS"] = ",".join(mods)
+
+
 def run_case(case: dict, exe: Path, saves: Path, ram: bool, timeout: float) -> dict:
     """Plays a case: {"pics": {frame: (w, h, rgb)}, "ram": {frame: RAM block hashes}, "log", "inputs"}."""
     frames = sorted(case["frames"])
@@ -196,6 +214,7 @@ def run_case(case: dict, exe: Path, saves: Path, ram: bool, timeout: float) -> d
         sav = d / "game.sav"
         shutil.copyfile(saves / case["save"], sav)  # the game may write to it
         env = dict(BASE_ENV, **case.get("env", {}))
+        add_mods(d, case.get("mods", {}), env)
         g = Capture(str(exe), str(d), str(sav), env)
         g.setup(frames, d / "shots", ram)
         watchdog = threading.Timer(timeout, g.p.kill)  # a game that hangs ends the case
@@ -247,7 +266,11 @@ def load_cases(path: Path) -> dict:
 def expand(cfg: dict) -> list[dict]:
     """Cases with the shared boot script put in front of their commands."""
     boot = cfg.get("boot", [])
-    return [dict(c, commands=(boot if c.get("boot", True) else []) + c.get("commands", [])) for c in cfg["cases"]]
+    named = {c["name"]: c for c in cfg["cases"]}
+    # "like": another case's save and commands, played with this case's own frames, env and mods.
+    cases = [dict({k: v for k, v in named[c["like"]].items() if k not in ("env", "mods")}, **c) if "like" in c else c
+             for c in cfg["cases"]]
+    return [dict(c, commands=(boot if c.get("boot", True) else []) + c.get("commands", [])) for c in cases]
 
 
 def record(case, args) -> tuple[str, str]:

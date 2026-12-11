@@ -88,6 +88,10 @@
 #define NTR_MATCH_TEAM_SIZE 0x40u
 #define NTR_MATCH_TEAM_NAME 32
 // The game's letters A1-DF (config/ie2en/charset.tsv, the same fonts as ie2fr's), in UTF-8; the others are ASCII.
+// Technique names over a match's 3D cut-in: pictures data_iz/pic3d/script/<lang>/mbv_c.pkb, entry
+// mbv_c<n>.pac_ for the technique record n of data_iz/logic/<lang>/command.dat (28 bytes, name
+// index in command.STR at 0x14). text_hd.cpp draws them again with the HD font (1.7.c-22).
+#define NTR_TECHNIQUE_NAMES 1
 #define NTR_CHARSET_HIGH \
     "Ù", "Ú", "Û", "Ü", "¿", "Í", "Ï", "Ð", "Ñ", "Ò", "Ó", "Ô", "Õ", "Ö", "Ø", "?", \
     "à", "á", "â", "ã", "ä", "œ", "æ", "ç", "è", "é", "ê", "ë", "ì", "í", "î", "ï", \

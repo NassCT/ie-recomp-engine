@@ -328,3 +328,19 @@ These slots go with the mods in use: %s. Other mods have their own slots; these 
 One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:9, 21:9 or Off from your screen's shape.	Un écran en grand, l’autre en petit par-dessus, et la 3D élargie à la forme de l’écran (expérimental : les menus restent en 4:3) ; Auto choisit 16:9, 21:9 ou Désactivé d’après la forme de votre écran.
 Where the small screen sits over the large one.	Où se place le petit écran sur le grand.
 With the mouse: drag the small screen with the right button to place it, turn the wheel over it to resize it, and double-click it with the right button to put it back at its default place and size.	À la souris : faites glisser le petit écran avec le bouton droit pour le placer, tournez la molette dessus pour changer sa taille, et double-cliquez dessus avec le bouton droit pour le remettre à sa place et à sa taille de base.
+The game data cannot be read:	Impossible de lire les données du jeu :
+Delete this file and start the game again to make it again from your dump, or reinstall the game from the launcher.	Supprimez ce fichier et relancez le jeu pour les refaire depuis votre dump, ou réinstallez le jeu depuis le launcher.
+Back where you left off	Reprise là où vous en étiez
+Phone fits both DS screens on the phone with the touch controls; the others are the PC layouts.	Téléphone place les deux écrans de la DS sur le téléphone avec les commandes tactiles ; les autres sont les dispositions du PC.
+Phone	Téléphone
+Screen arrangement	Placement des écrans
+Auto puts the screens one above the other, and side by side when the phone lies flat without the touch controls (a controller is connected). The button with two squares switches during the game.	Auto met les écrans l'un au-dessus de l'autre, et côte à côte quand le téléphone est couché sans les commandes tactiles (une manette est branchée). Le bouton aux deux carrés change de placement pendant le jeu.
+The top and bottom screens trade places.	Les écrans du haut et du bas échangent leur place.
+TOUCH CONTROLS	COMMANDES TACTILES
+Touch controls	Commandes tactiles
+The buttons drawn on the screen. Auto shows them while no controller is connected.	Les boutons dessinés à l'écran. Auto les montre tant qu'aucune manette n'est branchée.
+Opacity	Opacité
+How visible the touch controls are.	La visibilité des commandes tactiles.
+Size	Taille
+The size of the touch controls.	La taille des commandes tactiles.
+Touch the bottom screen to use it as the stylus. The button with three bars opens the menu; Back does too.	Touchez l'écran du bas pour vous en servir comme du stylet. Le bouton aux trois barres ouvre le menu, la touche Retour aussi.

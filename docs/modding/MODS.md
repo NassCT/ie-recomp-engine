@@ -146,6 +146,13 @@ spacing; a letter the TrueType font does not have (kana, kanji) stays as the gam
 both screens, in BGs and sprites (2D) and in the textures of the 3D menus. The last mod of the list that draws a
 font of the game wins. The font goes with the mod: use one under a free licence (OFL) and put the licence in `hd/`.
 
+The names of the special moves shown over the 3D cut-in of a match (« Pluie de météores ») are not text: the game
+shows a picture per technique, `data_iz/pic3d/script/<lang>/mbv_c.pkb` (entry `mbv_c<n>.pac_`, n the technique's
+record in `data_iz/logic/<lang>/command.dat`). With an HD font, the port recognises these pictures in the 3D textures
+by their texels and draws each again from the technique's name in `command.STR` (as a mod leaves it), with the
+font's `FONT12`, the outline color and thickness and the fill colors of the game's picture, in the same box. A
+name with a character the font lacks stays the game's picture; a texture pack's picture of the same texture wins.
+
 **HD textures.** With the 3D resolution above 1×, a mod can draw the textures of the 3D (the field, the
 players, the 3D menus) with larger pictures. The engine names each texture by its size and a hash of its
 pixels, `<w>x<h>_<16 hex digits>`, the same wherever the game puts it in VRAM. To get the names, play with

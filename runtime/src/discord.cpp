@@ -12,6 +12,7 @@
 // 1 FRAME (commands such as SET_ACTIVITY and their replies), 2 CLOSE, 3 PING, 4 PONG.
 // Discord accepts at most 5 SET_ACTIVITY per 20 s, so updates are spaced by kSendGapNs and
 // only the latest state is sent. The presence disappears when the connection closes.
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
@@ -19,6 +20,7 @@
 #include <ctime>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 #include <ntr/json.h>
 #include <ntr/savedata.h>
@@ -38,6 +40,11 @@
 #else
 #include <poll.h>
 #include <sys/socket.h>
+// macOS has no MSG_NOSIGNAL: the socket is marked SO_NOSIGPIPE instead (IpcChannel::open), so a
+// closed Discord never kills the game with SIGPIPE.
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
 #include <sys/un.h>
 #include <unistd.h>
 #endif
@@ -125,33 +132,40 @@ public:
     ~IpcChannel() { close(); }
 
     bool open() {
-        // Discord's socket lives in the runtime directory; Flatpak and Snap builds use a
-        // subdirectory of it.
-        std::string root;
+        // Discord's socket lives in the runtime directory (XDG_RUNTIME_DIR on Linux, the
+        // per-user TMPDIR on macOS); Flatpak and Snap builds use a subdirectory of it. Every
+        // candidate is tried: a Mac may have XDG_RUNTIME_DIR set by a shell tool.
+        std::vector<std::string> roots;
         for (const char* var : {"XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"}) {
             const char* value = std::getenv(var);
-            if (value && *value) {
-                root = value;
-                break;
-            }
+            if (!value || !*value) continue;
+            std::string root = value;
+            while (root.size() > 1 && root.back() == '/') root.pop_back();
+            if (std::find(roots.begin(), roots.end(), root) == roots.end()) roots.push_back(root);
         }
-        if (root.empty()) root = "/tmp";
+        if (std::find(roots.begin(), roots.end(), "/tmp") == roots.end()) roots.push_back("/tmp");
         static const char* const kSubdirs[] = {"", "app/com.discordapp.Discord/", "snap.discord/",
                                                ".flatpak/com.discordapp.Discord/xdg-run/"};
-        for (const char* sub : kSubdirs) {
-            for (int n = 0; n < 10; ++n) {
-                const std::string path = root + "/" + sub + "discord-ipc-" + std::to_string(n);
-                sockaddr_un addr{};
-                addr.sun_family = AF_UNIX;
-                if (path.size() >= sizeof addr.sun_path) continue;
-                std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
-                const int fd = socket(AF_UNIX, SOCK_STREAM, 0);
-                if (fd < 0) return false;
-                if (::connect(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof addr) == 0) {
-                    fd_ = fd;
-                    return true;
+        for (const std::string& root : roots) {
+            for (const char* sub : kSubdirs) {
+                for (int n = 0; n < 10; ++n) {
+                    const std::string path = root + "/" + sub + "discord-ipc-" + std::to_string(n);
+                    sockaddr_un addr{};
+                    addr.sun_family = AF_UNIX;
+                    if (path.size() >= sizeof addr.sun_path) continue;
+                    std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
+                    const int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+                    if (fd < 0) return false;
+                    if (::connect(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof addr) == 0) {
+#ifdef SO_NOSIGPIPE
+                        const int one = 1;
+                        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#endif
+                        fd_ = fd;
+                        return true;
+                    }
+                    ::close(fd);
                 }
-                ::close(fd);
             }
         }
         return false;

@@ -26,6 +26,7 @@
 // sprites (characters on the field maps, menus and text boxes drawn in 3D) are left out of the
 // mask too, so they keep sharp pixels.
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <vector>
 
@@ -190,7 +191,12 @@ bool g_capture_on = false;
 // The tag of the letter pixel stored at `src`, if the engine still shows that letter there:
 // where the glyph has ink the color index must be the ink's, where it has none it must not
 // be the fill's. 0 otherwise.
+// Whether the lines drawn now look up letters (text_hd_drawing or the debug view), set at each
+// line: without an HD font no letter can be drawn again, and the lookups cost a few percent.
+std::atomic<bool> g_find_letters{false};
+
 uint32_t letter_tag(const uint8_t* src, int high_nibble, uint32_t index) {
+    if (!g_find_letters.load(std::memory_order_relaxed)) return 0;
     uint32_t tag = text_tag(src, high_nibble);
     if (!tag) return 0;
     const TextGlyph& glyph = *text_glyph(tag);
@@ -858,7 +864,7 @@ void note_line(Engine& e, const Regs& r, uint32_t y, const Scanline& s, const bo
     if (e.big_lines.size() != size_t(kHeight)) e.big_lines.resize(kHeight);
     BigLine& line = e.big_lines[y];
     line.with_3d = layered && s.bg0_3d && shown[0];
-    line.with_text = layered && note_letters(r, s, shown, line);
+    line.with_text = layered && g_find_letters.load(std::memory_order_relaxed) && note_letters(r, s, shown, line);
     line.bright = r.h(kMasterBright);
     if (line.with_text) e.big_frame = true;
     if (!line.with_3d) return;
@@ -1043,6 +1049,7 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
         const bool bg0_3d = engine_a && (dispcnt & 8);
         s.bg0_3d = bg0_3d;
         std::memset(s.letter, 0, sizeof s.letter);
+        g_find_letters.store(text_hd_drawing() || text_hd_debug(), std::memory_order_relaxed);
         for (int bg = 0; bg < 4; bg++) {
             std::memset(s.bg[bg], 0, sizeof s.bg[bg]);
             const BgType type = bg_type(dispcnt, bg);

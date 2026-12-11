@@ -1,4 +1,5 @@
-"""tools/release.py: which llvm-mingw builds the Windows kit, by host (roadmap 2.3.c)."""
+"""tools/release.py: which llvm-mingw builds the Windows kit, by host (roadmap 2.3.c), and the
+universal macOS kit (roadmap 2.7.c)."""
 import os
 import sys
 import tempfile
@@ -57,6 +58,45 @@ class LlvmMingwHostTest(unittest.TestCase):
         self.assertEqual(release.generator_options("nt"), ["-G", "Ninja"])
         os.environ["CMAKE_GENERATOR"] = "Ninja Multi-Config"
         self.assertEqual(release.generator_options("nt"), [])
+
+
+class MacosKitTest(unittest.TestCase):
+    """The macOS kit is universal: dsd joined by lipo on a Mac, arm64 alone elsewhere."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        self.arm64 = self.dir / "dsd-macos-arm64"
+        self.x86_64 = self.dir / "dsd-macos-x86_64"
+        self.arm64.write_bytes(b"arm64")
+        self.x86_64.write_bytes(b"x86_64")
+        self.fetched = {release.DSD_BINARIES["macos"][0]: self.arm64, release.DSD_BINARIES["macos-x86_64"][0]: self.x86_64}
+
+    def fetch(self, url, digest):
+        return self.fetched[url]
+
+    def test_lipo_joins_both(self):
+        target = self.dir / "dsd"
+        with mock.patch.object(release, "fetch", side_effect=self.fetch), \
+                mock.patch.object(release.shutil, "which", return_value="/usr/bin/lipo"), \
+                mock.patch.object(release, "run") as run:
+            release.macos_dsd(target)
+        run.assert_called_once_with(["lipo", "-create", self.arm64, self.x86_64, "-output", target])
+
+    def test_without_lipo_arm64_only(self):
+        target = self.dir / "dsd"
+        with mock.patch.object(release, "fetch", side_effect=self.fetch), \
+                mock.patch.object(release.shutil, "which", return_value=None):
+            release.macos_dsd(target)
+        self.assertEqual(target.read_bytes(), b"arm64")
+
+    def test_both_architectures_pinned(self):
+        self.assertEqual(release.MACOS_ARCHITECTURES, "arm64;x86_64")
+        for key in ("macos", "macos-x86_64"):
+            url, digest = release.DSD_BINARIES[key]
+            self.assertIn(release._DSD_TAG, url)
+            self.assertEqual(len(digest), 64)
 
 
 if __name__ == "__main__":

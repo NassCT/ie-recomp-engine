@@ -136,6 +136,10 @@ const uint8_t* gpu3d_hi_row_sprite(uint32_t row);
 // native size; margin is gpu3d_margin() for a widescreen 3D picture, else 0.
 void host_present(const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom, int bottom_scale,
                   int bottom_margin);
+#ifdef __ANDROID__
+std::string android_files_dir();     // the app's folder for the player's files, with a trailing '/'
+std::string android_package_path();  // the installed APK
+#endif
 bool host_fast_forward();  // true while fast forward is on (the window then skips frames)
 const Config& host_config();  // the .ini file over the defaults (defaults only when headless)
 uint16_t host_keyinput();  // REG_KEYINPUT value, active low
@@ -288,6 +292,9 @@ const TextGlyph* text_glyph(uint32_t tag);
 int text_glyph_value(const TextGlyph& g, uint32_t tag);  // bitmap value at that pixel (0 = no ink)
 void text_tags_copy(uint32_t dst, uint32_t src, uint32_t size);  // guest addresses
 void text_tags_clear(uint32_t dst, uint32_t size);
+// Whether any game font has an HD font now: without one no tag can change a pixel, and the
+// renderers skip looking them up (most players: the mod's default is the game's own letters).
+bool text_hd_drawing();
 bool text_hd_debug();  // NTR_HD_TEXT_DEBUG: tagged pixels highlighted at native size
 // Value of the HD letter at (fx, fy) in [0, 1) within the pixel tagged `tag` (0 none, 1 fill,
 // 2/3 outline), or -1 when the mod fonts have no HD letter for it (the game's letter is used).
@@ -298,6 +305,24 @@ int text_hd_value(uint32_t tag, float fx, float fy);
 int text_hd_load(const std::string& font, std::vector<uint8_t> ttf, std::vector<uint32_t> codepoints);
 // Selects the HD font used for one of the game's fonts from now on (-1 = none: the game's own letters).
 void text_hd_use(const std::string& font, int handle);
+// Technique names (roadmap 1.7.c-22). The name shown big in a technique's 3D cut-in is no
+// letter of a font but a picture, one per technique (data_iz/pic3d/script/<language>/mbv_c.pkb,
+// entry mbv_c<n> for technique n of command.dat). text_hd_names_load reads them all once
+// mods are applied, with each technique's name (command.STR); the 3D engine then recognises
+// such a picture in VRAM by its bytes and draws the name again with the HD font of FONT12.
+void text_hd_names_load();  // at startup, after mods_apply (reads the cartridge)
+// Nonzero while an HD font is in use for FONT12 and names were found: changes with the font.
+uint32_t text_hd_names_font();
+// Whether a name picture has that many bytes of texels (a cheap test before text_hd_name_key).
+bool text_hd_name_size(size_t size);
+// The name shown by a 4 bpp texture (its bytes as in VRAM), or 0 when it is not a name picture.
+uint64_t text_hd_name_key(const uint8_t* bytes, size_t size);
+// The name `key` drawn again in a picture 2^shift times larger than the game's (w x h texels,
+// RGBA with 5 bits per channel, 4 bytes each): the same colors, outline and place. False when
+// the HD font lacks one of its letters (the game's picture is kept then).
+bool text_hd_name_picture(uint64_t key, const uint8_t* texels, int w, int h, int shift, std::vector<uint8_t>& out);
+// LZ10 (LZ77 type 0x10) data of `size` bytes at `offset` in `in`, decompressed into `out` (mods.cpp).
+bool lz10_decompress(const std::vector<uint8_t>& in, size_t offset, size_t size, std::vector<uint8_t>& out);
 
 // =====================================================================================
 // Achievements (achievements_game.cpp)

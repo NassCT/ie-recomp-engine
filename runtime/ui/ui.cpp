@@ -1396,7 +1396,11 @@ void display_page() {
     apis.push_back({"d3d12", "Direct3D 12", true});
 #endif
     apis.push_back({"vulkan", "Vulkan", true});
+#ifdef __ANDROID__
+    apis.push_back({"opengl", "OpenGL ES", false});
+#else
     apis.push_back({"opengl", "OpenGL", false});
+#endif
     std::vector<const char*> values;
     std::vector<std::string> labels;
     for (const GraphicsApi& a : apis) {
@@ -1405,9 +1409,40 @@ void display_page() {
     }
     const std::string& active = g_session.options.active_renderer;
     const int chosen = std::max(0, value_index("video", "api", values));
-    const bool on_gpu = active.rfind("SDL_GPU", 0) == 0;
+    // SDL_GPU on Metal (macOS, api = auto) has no shader passes: the kit embeds SPIR-V and DXIL
+    // only (host.cpp, shader_code), so anti-aliasing and FSR stay off there.
+    const bool on_gpu = active.rfind("SDL_GPU", 0) == 0 && active.find("metal") == std::string::npos;
     const bool gpu = apis[size_t(chosen)].sdl_gpu || (chosen == 0 && on_gpu);
     section(L("SCREENS"), true);
+#ifdef __ANDROID__
+    // A phone: always full screen, no mouse for the small screen of Widescreen. Phone puts both
+    // screens on it with the touch controls (host.cpp, touch_pad.h).
+    choice_row(L("Screen layout"),
+               L("Phone fits both DS screens on the phone with the touch controls; the others are the PC layouts."),
+               "video", "layout", {"phone", "stacked", "side-by-side", "single"},
+               {L("Phone"), L("Stacked (DS)"), L("Side by side"), L("Single screen")});
+    if (same(layout, "phone")) {
+        choice_row(L("Screen arrangement"),
+                   L("Auto puts the screens one above the other, and side by side when the phone lies flat without the touch controls (a controller is connected). The button with two squares switches during the game."),
+                   "video", "phone_screens", {"auto", "stacked", "side-by-side"},
+                   {L("Auto"), L("Stacked (DS)"), L("Side by side")});
+    }
+    toggle_row(L("Swap the screens"), L("The top and bottom screens trade places."), "video", "swap_screens");
+    section(L("TOUCH CONTROLS"));
+    choice_row(L("Touch controls"),
+               L("The buttons drawn on the screen. Auto shows them while no controller is connected."),
+               "touch", "controls", {"auto", "on", "off"}, {L("Auto"), L("On"), L("Off")});
+    opt(L("Opacity"), L("How visible the touch controls are."), U(kSliderW), U(20), [] {
+        int value = g_session.config->get_int("touch", "opacity", 10, 100);
+        if (slider("##touch_opacity", value, 10, 100, 5, " %")) store("touch", "opacity", std::to_string(value));
+    });
+    opt(L("Size"), L("The size of the touch controls."), U(kSliderW), U(20), [] {
+        int value = g_session.config->get_int("touch", "size", 50, 200);
+        if (slider("##touch_size", value, 50, 200, 5, " %")) store("touch", "size", std::to_string(value));
+    });
+    tip(L("Touch the bottom screen to use it as the stylus. The button with three bars opens the menu; Back does too."));
+    if (false) {
+#endif
     choice_row(L("Display mode"),
                L("Play in a window or on the whole screen (F11 switches during the game)."),
                "video", "fullscreen", {"false", "true"}, {L("Window"), L("Full screen")});
@@ -1452,6 +1487,10 @@ void display_page() {
                    L("Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest."), "video",
                    "integer_scale");
     }
+
+#ifdef __ANDROID__
+    }
+#endif
 
     section(L("PICTURE"));
     choice_row(L("3D resolution"),

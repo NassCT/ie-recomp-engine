@@ -329,3 +329,19 @@ These slots go with the mods in use: %s. Other mods have their own slots; these 
 One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:9, 21:9 or Off from your screen's shape.	一方の画面を大きく、もう一方を小さく重ね、3D を画面の形に広げます（実験的：メニューは 4:3 のまま）。自動は画面の形から 16:9、21:9、オフを選びます。
 Where the small screen sits over the large one.	大画面の上で小画面を置く位置。
 With the mouse: drag the small screen with the right button to place it, turn the wheel over it to resize it, and double-click it with the right button to put it back at its default place and size.	マウス操作：右ボタンで小画面をドラッグして移動、上でホイールを回してサイズ変更、右ボタンでダブルクリックすると元の位置とサイズに戻ります。
+The game data cannot be read:	ゲームデータを読み込めません:
+Delete this file and start the game again to make it again from your dump, or reinstall the game from the launcher.	このファイルを削除してゲームを再起動すると、ダンプから作り直されます。またはランチャーからゲームを再インストールしてください。
+Back where you left off	前回の続きから再開しました
+Phone fits both DS screens on the phone with the touch controls; the others are the PC layouts.	「スマホ」は DS の 2 画面とタッチ操作をスマホの画面に並べます。ほかは PC 用の配置です。
+Phone	スマホ
+Screen arrangement	画面の並べ方
+Auto puts the screens one above the other, and side by side when the phone lies flat without the touch controls (a controller is connected). The button with two squares switches during the game.	自動：画面を上下に並べます。スマホを横にしてタッチ操作がないとき（コントローラーがつながっているとき）は左右に並べます。ゲーム中は四角が 2 つのボタンで切り替えられます。
+The top and bottom screens trade places.	上画面と下画面を入れ替えます。
+TOUCH CONTROLS	タッチ操作
+Touch controls	タッチ操作
+The buttons drawn on the screen. Auto shows them while no controller is connected.	画面に表示されるボタンです。自動：コントローラーがつながっていない間だけ表示します。
+Opacity	見えやすさ
+How visible the touch controls are.	タッチ操作の見えやすさです。
+Size	大きさ
+The size of the touch controls.	タッチ操作の大きさです。
+Touch the bottom screen to use it as the stylus. The button with three bars opens the menu; Back does too.	下画面に触れるとタッチペンとして使えます。メニューのボタンか「戻る」でメニューを開きます。

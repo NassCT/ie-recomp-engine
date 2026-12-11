@@ -3,8 +3,9 @@
 // Saving the guest is not enough. Translated code runs the game's threads and tasks on
 // fibers, and their host stacks hold the guest call chains, so the fiber stacks are part
 // of the state (fiber.cpp) and come back at the same addresses on load. That is only
-// valid for the very same executable, loaded at the same place, with the same mods: the
-// file carries a fingerprint of all that and other builds refuse it.
+// valid for the very same executable, with the same mods: the file carries a fingerprint of
+// all that and other builds refuse it. Where the executable loads elsewhere at each run
+// (Android), the stacks' pointers into it are moved on load (fiber_state).
 //
 // The work happens on the main fiber while every game fiber is parked. A request from
 // the host sets a flag; the running game fiber notices it in poll() and switches to the
@@ -42,7 +43,7 @@ bool g_savestate_loaded = false;
 namespace {
 
 constexpr char kFileMagic[8] = {'I', 'E', '3', 'S', 'T', 'A', 'T', 'E'};
-constexpr uint32_t kFileVersion = 1;
+constexpr uint32_t kFileVersion = 2;  // 2: the image's place in the fiber section
 constexpr size_t kFileHeaderBytes = 48;
 // Header field offsets.
 constexpr size_t kHdrVersion = 8, kHdrBuild = 16, kHdrTime = 24, kHdrSize = 32, kHdrHash = 40;
@@ -76,22 +77,25 @@ uint64_t fnv1a(const std::vector<uint8_t>& data) {
 }
 
 // Fingerprint of this build and process layout: compile time of this file, format
-// version, addresses of the code saved stacks return into, the recompiled function
+// version, offsets of the code saved stacks return into, the recompiled function
 // tables, where fiber stacks live, the size of the CPU state and the active mods.
 uint64_t build_fingerprint() {
     static const char kCompiled[] = __DATE__ " " __TIME__;
     Fnv1a h;
     h.bytes(kCompiled, sizeof kCompiled);
     h.u64(kFileVersion);
-    h.u64(uintptr_t(&poll));
-    h.u64(uintptr_t(&savestate_poll));
-    h.u64(uintptr_t(&fiber_switch));
-    h.u64(uintptr_t(kRecompModules));
+    // Code and tables by their offset in the game's image, which may be loaded elsewhere in
+    // another run (fiber_state moves the saved pointers).
+    const uintptr_t image = fiber_image_base();
+    h.u64(uintptr_t(&poll) - image);
+    h.u64(uintptr_t(&savestate_poll) - image);
+    h.u64(uintptr_t(&fiber_switch) - image);
+    h.u64(uintptr_t(kRecompModules) - image);
     for (const ModuleEntry* m = kRecompModules; m != kRecompModules + kRecompModuleCount; ++m) {
         h.u64(m->count);
         if (m->count == 0) continue;
-        h.u64(uintptr_t(m->funcs[0].fn));
-        h.u64(uintptr_t(m->funcs[m->count - 1].fn));
+        h.u64(uintptr_t(m->funcs[0].fn) - image);
+        h.u64(uintptr_t(m->funcs[m->count - 1].fn) - image);
     }
     h.u64(fiber_region());
     h.u64(sizeof(Cpu));
@@ -240,7 +244,8 @@ void save_slot(int slot) {
     }
     NTR_LOG("[state] slot %d saved (%zu KiB, cycle %llu)\n", slot, payload.size() >> 10,
             (unsigned long long)now_cycles());
-    g_savestate_message = "Slot " + std::to_string(slot) + L(" saved");
+    // Slot 0 is the state the app takes when it goes to the background (Android): no message.
+    g_savestate_message = slot == 0 ? std::string() : "Slot " + std::to_string(slot) + L(" saved");
     // Its picture and place, for the pause menu's cards.
     const std::string file = utf8_string(slot_file(slot));
     host_write_top_screen(file + ".png", 384, 288);
@@ -264,6 +269,11 @@ void load_slot(int slot) {
     uint64_t saved_at = 0;
     std::vector<uint8_t> payload;
     const SlotStatus status = read_state_file(slot, saved_at, &payload);
+    if (slot == 0 && status != SlotStatus::Ok) {  // the background state of another build: dropped
+        NTR_LOG("[state] the state saved in the background is not usable: the game starts afresh\n");
+        savestate_delete(0);
+        return;
+    }
     if (status == SlotStatus::Missing) {
         g_savestate_message = label + L(" empty");
         return;
@@ -286,6 +296,10 @@ void load_slot(int slot) {
     }
     NTR_LOG("[state] slot %d loaded (cycle %llu)\n", slot, (unsigned long long)now_cycles());
     g_savestate_message = label + L(" loaded");
+    if (slot == 0) {  // the background state: used once
+        g_savestate_message = L("Back where you left off");
+        savestate_delete(0);
+    }
     session_savestate(false, slot);
     rewind_clear();
     g_savestate_loaded = true;

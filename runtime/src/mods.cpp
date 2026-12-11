@@ -515,34 +515,6 @@ struct SavedTexts {
 };
 std::shared_future<std::shared_ptr<const SavedTexts>> g_saved_texts;
 
-// LZ10 (LZ77 type 0x10) data of `size` bytes at `offset` in `in`, decompressed into `out`.
-bool lz10_decompress(const std::vector<uint8_t>& in, size_t offset, size_t size, std::vector<uint8_t>& out) {
-    out.clear();
-    if (size < 4 || offset + size > in.size() || in[offset] != 0x10) return false;
-    const uint8_t* src = in.data() + offset;
-    const size_t total = load32(src) >> 8;
-    size_t pos = 4;
-    out.reserve(total);
-    while (out.size() < total) {
-        if (pos >= size) return false;
-        uint8_t flags = src[pos++];
-        for (int bit = 0; bit < 8 && out.size() < total; ++bit, flags <<= 1) {
-            if ((flags & 0x80) == 0) {
-                if (pos >= size) return false;
-                out.push_back(src[pos++]);
-                continue;
-            }
-            if (pos + 2 > size) return false;
-            const size_t length = (src[pos] >> 4) + 3;
-            const size_t distance = ((src[pos] & 0xF) << 8 | src[pos + 1]) + 1;
-            pos += 2;
-            if (distance > out.size()) return false;
-            for (size_t k = 0; k < length && out.size() < total; ++k) out.push_back(out[out.size() - distance]);
-        }
-    }
-    return true;
-}
-
 // Opcodes whose record 3 is an objective ("さあ　これが最終決戦だ！" belongs to a 0x201A).
 constexpr uint16_t kObjectiveOps[] = {0x2019, 0x201A, 0x201C, 0x201D, 0x2024};
 
@@ -940,7 +912,37 @@ std::vector<std::string> apply_mods() {
 
 }  // namespace
 
-void mods_apply() { saved_texts_start(apply_mods()); }
+bool lz10_decompress(const std::vector<uint8_t>& in, size_t offset, size_t size, std::vector<uint8_t>& out) {
+    out.clear();
+    if (size < 4 || offset + size > in.size() || in[offset] != 0x10) return false;
+    const uint8_t* src = in.data() + offset;
+    const size_t total = load32(src) >> 8;
+    size_t pos = 4;
+    out.reserve(total);
+    while (out.size() < total) {
+        if (pos >= size) return false;
+        uint8_t flags = src[pos++];
+        for (int bit = 0; bit < 8 && out.size() < total; ++bit, flags <<= 1) {
+            if ((flags & 0x80) == 0) {
+                if (pos >= size) return false;
+                out.push_back(src[pos++]);
+                continue;
+            }
+            if (pos + 2 > size) return false;
+            const size_t length = (src[pos] >> 4) + 3;
+            const size_t distance = ((src[pos] & 0xF) << 8 | src[pos + 1]) + 1;
+            pos += 2;
+            if (distance > out.size()) return false;
+            for (size_t k = 0; k < length && out.size() < total; ++k) out.push_back(out[out.size() - distance]);
+        }
+    }
+    return true;
+}
+
+void mods_apply() {
+    saved_texts_start(apply_mods());
+    text_hd_names_load();  // the technique names, as the mods leave them
+}
 
 void mods_apply_settings(const Config& config) {
     // For each game font, the last mod in use that has it in the set the player picked wins

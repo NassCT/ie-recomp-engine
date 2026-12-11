@@ -329,3 +329,19 @@ These slots go with the mods in use: %s. Other mods have their own slots; these 
 One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:9, 21:9 or Off from your screen's shape.	Uno schermo grande, l’altro piccolo sopra, e il 3D allargato alla forma dello schermo (sperimentale: i menu restano in 4:3); Auto sceglie 16:9, 21:9 o Disattivato in base alla forma del tuo schermo.
 Where the small screen sits over the large one.	Dove si trova lo schermo piccolo sopra quello grande.
 With the mouse: drag the small screen with the right button to place it, turn the wheel over it to resize it, and double-click it with the right button to put it back at its default place and size.	Con il mouse: trascina lo schermo piccolo con il tasto destro per spostarlo, gira la rotella sopra di esso per ridimensionarlo e fai doppio clic con il tasto destro per riportarlo alla posizione e alla dimensione iniziali.
+The game data cannot be read:	Impossibile leggere i dati del gioco:
+Delete this file and start the game again to make it again from your dump, or reinstall the game from the launcher.	Elimina questo file e riavvia il gioco per ricrearli dal tuo dump, oppure reinstalla il gioco dal launcher.
+Back where you left off	Ripresa da dove eri rimasto
+Phone fits both DS screens on the phone with the touch controls; the others are the PC layouts.	Telefono mette i due schermi del DS sul telefono con i comandi touch; gli altri sono le disposizioni del PC.
+Phone	Telefono
+Screen arrangement	Disposizione degli schermi
+Auto puts the screens one above the other, and side by side when the phone lies flat without the touch controls (a controller is connected). The button with two squares switches during the game.	Auto mette gli schermi uno sopra l'altro, e affiancati quando il telefono è in orizzontale senza i comandi touch (è collegato un controller). Il pulsante con due quadrati li cambia durante il gioco.
+The top and bottom screens trade places.	Lo schermo superiore e quello inferiore si scambiano di posto.
+TOUCH CONTROLS	COMANDI TOUCH
+Touch controls	Comandi touch
+The buttons drawn on the screen. Auto shows them while no controller is connected.	I pulsanti disegnati sullo schermo. Auto li mostra finché non è collegato nessun controller.
+Opacity	Opacità
+How visible the touch controls are.	Quanto sono visibili i comandi touch.
+Size	Dimensione
+The size of the touch controls.	La dimensione dei comandi touch.
+Touch the bottom screen to use it as the stylus. The button with three bars opens the menu; Back does too.	Tocca lo schermo inferiore per usarlo come lo stilo. Il pulsante con tre barre apre il menu, come il tasto Indietro.

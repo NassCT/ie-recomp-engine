@@ -35,6 +35,11 @@
 #include <cstring>
 #include <deque>
 #include <memory>
+#include <string>
+#include <unordered_map>
+
+#include <ntr/nitro.h>
+#include <ntr/package.h>
 
 #include "game.h"
 #include "runtime.h"
@@ -428,6 +433,131 @@ int font_slot(const std::string& name) {
     return 0;
 }
 
+
+// --- technique names -----------------------------------------------------------------------
+// The name of a technique, shown big in its 3D cut-in ("Pluie de météores"), is a picture of
+// the game's (data_iz/pic3d/script/<language>/mbv_c.pkb: entry "mbv_c<n>.pac_", named by the
+// CRC-32 of that name, is technique n of command.dat; LZ10, 3 sections: the 4 bpp texels, the
+// palette, then its size), loaded into a texture as it is. The pictures are matched by their
+// bytes, and each is drawn again from the technique's name (command.STR) with the HD font of
+// FONT12, fitted to the box of the game's letters with the game's colors: a fill (one color per
+// row, for the pictures in gradient) inside an outline of the picture's width.
+
+constexpr uint64_t kNameFnvBasis = 0xCBF29CE484222325ull, kNameFnvPrime = 0x100000001B3ull;
+std::unordered_map<uint64_t, std::u32string> g_names;  // by name_key; read-only once loaded
+std::vector<size_t> g_name_sizes;                       // the sizes of their texels, in bytes
+
+uint64_t name_key(const uint8_t* bytes, size_t size) {
+    uint64_t hash = kNameFnvBasis;
+    for (size_t i = 0; i < size; ++i) hash = (hash ^ bytes[i]) * kNameFnvPrime;
+    hash = (hash ^ size) * kNameFnvPrime;
+    return hash ? hash : 1;
+}
+
+#if defined(NTR_CHARSET_HIGH) && defined(NTR_TECHNIQUE_NAMES)
+// A file of the cartridge as the game reads it (mods included: the FAT is the patched one).
+std::vector<uint8_t> game_file(const NitroFile& f) {
+    const uint32_t fat = rom_read32(0x48) + uint32_t(f.id) * 8;
+    const uint32_t start = rom_read32(fat), end = rom_read32(fat + 4);
+    std::vector<uint8_t> out;
+    if (end <= start || end - start > (64u << 20)) return out;
+    out.resize(end - start);
+    rom_read(start, out.data(), uint32_t(out.size()));
+    return out;
+}
+
+// One character of a name in the game's encoding at `at`: its length in bytes (0 at the end or
+// on a character this does not know: the name is then left as the game's picture).
+size_t name_char(const uint8_t* at, size_t left, char32_t& out) {
+    static const char* const kHigh[] = {NTR_CHARSET_HIGH};
+    const uint8_t b = at[0];
+    if (b >= 0x20 && b < 0x7F) {
+        out = b;
+        return 1;
+    }
+    if (b >= 0xA1 && b <= 0xDF) {  // the game's own letters, in UTF-8
+        const auto* u = reinterpret_cast<const uint8_t*>(kHigh[b - 0xA1]);
+        if (u[0] < 0x80) out = u[0];
+        else if ((u[0] & 0xE0) == 0xC0) out = char32_t(u[0] & 0x1F) << 6 | (u[1] & 0x3F);
+        else out = char32_t(u[0] & 0x0F) << 12 | char32_t(u[1] & 0x3F) << 6 | (u[2] & 0x3F);
+        return out == '?' ? 0 : 1;
+    }
+    if (left < 2) return 0;
+    // Shift-JIS full-width forms of ASCII (fan translations write some names with them), and °.
+    const uint16_t sj = uint16_t(b << 8 | at[1]);
+    static constexpr struct { uint16_t code; char32_t ascii; } kPunctuation[] = {
+        {0x8140, ' '}, {0x8143, ','}, {0x8144, '.'}, {0x8146, ':'}, {0x8147, ';'}, {0x8148, '?'}, {0x8149, '!'},
+        {0x815E, '/'}, {0x8166, '\''}, {0x8168, '"'}, {0x8169, '('}, {0x816A, ')'}, {0x817B, '+'}, {0x817C, '-'},
+        {0x8181, '='}, {0x818B, U'\u00B0'}, {0x8195, '&'}, {0x8196, '*'}};  // and the degree sign of n°
+    if (sj >= 0x824F && sj <= 0x8258) out = char32_t('0' + sj - 0x824F);
+    else if (sj >= 0x8260 && sj <= 0x8279) out = char32_t('A' + sj - 0x8260);
+    else if (sj >= 0x8281 && sj <= 0x829A) out = char32_t('a' + sj - 0x8281);
+    else {
+        out = 0;
+        for (const auto& p : kPunctuation) {
+            if (p.code == sj) out = p.ascii;
+        }
+        if (!out) return 0;
+    }
+    return 2;
+}
+
+// Name `index` of a .STR table (32-byte grid, at most 128 bytes read, like the game).
+std::u32string str_name(const std::vector<uint8_t>& table, size_t index) {
+    std::u32string out;
+    const size_t start = index * 32;
+    if (start >= table.size()) return out;
+    const size_t end = std::min(table.size(), start + 128);
+    for (size_t at = start; at < end && table[at];) {
+        char32_t c;
+        const size_t used = name_char(&table[at], end - at, c);
+        if (!used) return {};
+        out.push_back(c);
+        at += used;
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+#endif
+
+// --- drawing a name again
+
+struct Rgb5 {
+    uint8_t r, g, b;
+    uint32_t packed() const { return uint32_t(r) | uint32_t(g) << 5 | uint32_t(b) << 10; }
+    static Rgb5 unpack(uint32_t v) { return {uint8_t(v & 31), uint8_t(v >> 5 & 31), uint8_t(v >> 10 & 31)}; }
+};
+
+uint32_t most_frequent(const std::unordered_map<uint32_t, int>& counts, uint32_t fallback) {
+    int best = 0;
+    for (const auto& [color, n] : counts) {
+        if (n > best || (n == best && color < fallback)) best = n, fallback = color;
+    }
+    return fallback;
+}
+
+// Distance (in pixels) from each pixel to the nearest pixel of `inside`, 0 inside: two passes
+// of a 3x3 chamfer (1 and sqrt 2), close enough to round for outlines a few pixels wide.
+std::vector<float> distance_out(const std::vector<uint8_t>& inside, int w, int h) {
+    constexpr float kFar = 1e9f, kDiagonal = 1.41421356f;
+    std::vector<float> d(inside.size());
+    for (size_t i = 0; i < inside.size(); ++i) d[i] = inside[i] ? 0.0f : kFar;
+    auto at = [&](int x, int y) -> float { return x < 0 || y < 0 || x >= w || y >= h ? kFar : d[size_t(y) * w + x]; };
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            float& v = d[size_t(y) * w + x];
+            v = std::min({v, at(x - 1, y) + 1, at(x, y - 1) + 1, at(x - 1, y - 1) + kDiagonal, at(x + 1, y - 1) + kDiagonal});
+        }
+    }
+    for (int y = h - 1; y >= 0; --y) {
+        for (int x = w - 1; x >= 0; --x) {
+            float& v = d[size_t(y) * w + x];
+            v = std::min({v, at(x + 1, y) + 1, at(x, y + 1) + 1, at(x + 1, y + 1) + kDiagonal, at(x - 1, y + 1) + kDiagonal});
+        }
+    }
+    return d;
+}
+
 }  // namespace
 
 // --- public interface ----------------------------------------------------------------------
@@ -536,6 +666,14 @@ void text_hd_use(const std::string& font, int handle) {
         const TextGlyph& g = g_drawn[id];
         if (int(g.font) == slot && g.cglp) prepare(g, g.cglp);
     }
+}
+
+bool text_hd_drawing() {
+    if (!on()) return false;
+    for (int slot = 1; slot < kFontSlots; ++slot) {
+        if (g_font_for[slot].load(std::memory_order_relaxed)) return true;
+    }
+    return false;
 }
 
 bool text_hd_debug() {
@@ -650,6 +788,207 @@ void hle_tags_clear_c(Cpu& c, GuestFn orig) {
     const uint32_t dst = c.r[0], size = c.r[2];
     orig(c);
     text_tags_clear(dst, size);
+}
+
+void text_hd_names_load() {
+#if defined(NTR_CHARSET_HIGH) && defined(NTR_TECHNIQUE_NAMES)  // the games whose files this knows
+    if (g_fonts.empty() || !on()) return;  // no HD font in the mods in use
+    static bool loaded = false;
+    if (loaded) return;
+    loaded = true;
+    std::unordered_map<uint32_t, uint32_t> technique_of;  // CRC-32 of "mbv_c<n>.pac_" -> n
+    for (uint32_t n = 0; n < 1000; ++n) {
+        char entry[24];
+        std::snprintf(entry, sizeof entry, "mbv_c%03u.pac_", n);
+        technique_of[crc32(reinterpret_cast<const uint8_t*>(entry), std::strlen(entry))] = n;
+    }
+    const std::vector<NitroFile> files = nitro_files(rom_image());
+    auto find = [&](const std::string& path) -> const NitroFile* {
+        for (const NitroFile& f : files) {
+            if (f.path == path) return &f;
+        }
+        return nullptr;
+    };
+    const std::string prefix = "data_iz/pic3d/script/", suffix = "/mbv_c.pkh";
+    size_t found = 0, kept = 0;
+    std::vector<uint8_t> pac;
+    for (const NitroFile& index_file : files) {
+        const std::string& path = index_file.path;
+        if (path.size() <= prefix.size() + suffix.size() || path.compare(0, prefix.size(), prefix) != 0 ||
+            path.compare(path.size() - suffix.size(), suffix.size(), suffix) != 0) {
+            continue;
+        }
+        const std::string language = path.substr(prefix.size(), path.size() - prefix.size() - suffix.size());
+        const NitroFile* body_file = find(prefix + language + "/mbv_c.pkb");
+        const NitroFile* commands_file = find("data_iz/logic/" + language + "/command.dat");
+        const NitroFile* names_file = find("data_iz/logic/" + language + "/command.STR");
+        if (!body_file || !commands_file || !names_file) continue;
+        const std::vector<uint8_t> pkh = game_file(index_file), pkb = game_file(*body_file);
+        const std::vector<uint8_t> commands = game_file(*commands_file), strings = game_file(*names_file);
+        constexpr size_t kCommandSize = 28, kNameIndex = 0x14;
+        for (size_t at = 0; at + 16 <= pkh.size(); at += 16) {
+            const auto technique = technique_of.find(load32(&pkh[at]));
+            if (technique == technique_of.end()) continue;
+            const size_t record = size_t(technique->second) * kCommandSize;
+            if (record + kCommandSize > commands.size()) continue;
+            if (!lz10_decompress(pkb, load32(&pkh[at + 4]), load32(&pkh[at + 8]), pac) || pac.size() < 0x20 ||
+                load32(&pac[0]) < 1) {
+                continue;
+            }
+            const uint32_t offset = load32(&pac[4]), size = load32(&pac[8]);
+            if (offset > pac.size() || size > pac.size() - offset || size == 0) continue;
+            ++found;
+            std::u32string name = str_name(strings, commands[record + kNameIndex] | commands[record + kNameIndex + 1] << 8);
+            if (name.empty()) continue;
+            g_names[name_key(&pac[offset], size)] = std::move(name);
+            if (std::find(g_name_sizes.begin(), g_name_sizes.end(), size) == g_name_sizes.end()) g_name_sizes.push_back(size);
+            ++kept;
+        }
+    }
+    if (found) NTR_LOG("[hd] technique names: %zu pictures, %zu drawn again in HD\n", found, kept);
+#endif
+}
+
+uint32_t text_hd_names_font() {
+    if (g_names.empty() || !on()) return 0;
+    const HdFont* font = g_font_for[int(TextFont::Font12)].load(std::memory_order_acquire);
+    if (!font) return 0;
+    for (size_t i = 0; i < g_fonts.size(); ++i) {
+        if (&g_fonts[i] == font) return uint32_t(i + 1);
+    }
+    return 0;
+}
+
+bool text_hd_name_size(size_t size) {
+    return std::find(g_name_sizes.begin(), g_name_sizes.end(), size) != g_name_sizes.end();
+}
+
+uint64_t text_hd_name_key(const uint8_t* bytes, size_t size) {
+    if (g_names.empty()) return 0;
+    const uint64_t key = name_key(bytes, size);
+    return g_names.count(key) ? key : 0;
+}
+
+bool text_hd_name_picture(uint64_t key, const uint8_t* texels, int w, int h, int shift, std::vector<uint8_t>& out) {
+    const auto name = g_names.find(key);
+    const HdFont* font = g_font_for[int(TextFont::Font12)].load(std::memory_order_acquire);
+    if (name == g_names.end() || !font || !font->ok || w <= 0 || h <= 0 || shift < 0 || shift > 4) return false;
+    const stbtt_fontinfo& info = font->info;
+    const std::u32string& text = name->second;
+    for (char32_t c : text) {
+        if (c != ' ' && !stbtt_FindGlyphIndex(&info, int(c))) return false;
+    }
+
+    // The game's picture: the box of its letters, the outline's color and width, the fill.
+    auto alpha = [&](int x, int y) { return x >= 0 && y >= 0 && x < w && y < h ? texels[(size_t(y) * w + x) * 4 + 3] : 0; };
+    auto color = [&](int x, int y) {
+        const uint8_t* t = &texels[(size_t(y) * w + x) * 4];
+        return Rgb5{t[0], t[1], t[2]}.packed();
+    };
+    int bx0 = w, by0 = h, bx1 = -1, by1 = -1;
+    std::unordered_map<uint32_t, int> edge_colors;
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            if (!alpha(x, y)) continue;
+            bx0 = std::min(bx0, x), bx1 = std::max(bx1, x), by0 = std::min(by0, y), by1 = std::max(by1, y);
+            if (!alpha(x - 1, y) || !alpha(x + 1, y) || !alpha(x, y - 1) || !alpha(x, y + 1)) edge_colors[color(x, y)]++;
+        }
+    }
+    if (bx1 < 0) return false;
+    const uint32_t outline = most_frequent(edge_colors, 0);
+    std::vector<int> runs;  // outline pixels met from the left edge of each row of ink
+    std::vector<uint32_t> row_fill(size_t(h), 0);
+    std::unordered_map<uint32_t, int> all_fill;
+    for (int y = by0; y <= by1; ++y) {
+        std::unordered_map<uint32_t, int> fill;
+        for (int x = bx0; x <= bx1; ++x) {
+            if (!alpha(x, y)) continue;
+            if (!alpha(x - 1, y)) {
+                int run = 0;
+                while (alpha(x + run, y) && color(x + run, y) == outline) ++run;
+                if (run && alpha(x + run, y)) runs.push_back(run);  // not a row of outline only
+            }
+            if (color(x, y) != outline) fill[color(x, y)]++, all_fill[color(x, y)]++;
+        }
+        row_fill[size_t(y)] = fill.empty() ? ~0u : most_frequent(fill, 0);
+    }
+    if (all_fill.empty()) return false;
+    const uint32_t fill_default = most_frequent(all_fill, 0);
+    std::sort(runs.begin(), runs.end());
+    const int thickness = std::clamp(runs.empty() ? 1 : runs[runs.size() / 2], 1, 3);
+
+    // The name laid out in font units (y up): its ink box.
+    float ux0 = 1e9f, ux1 = -1e9f, uy0 = 1e9f, uy1 = -1e9f, pen = 0;
+    std::vector<float> pens;
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (i) pen += float(stbtt_GetCodepointKernAdvance(&info, int(text[i - 1]), int(text[i])));
+        pens.push_back(pen);
+        int advance, bearing, x0, y0, x1, y1;
+        stbtt_GetCodepointHMetrics(&info, int(text[i]), &advance, &bearing);
+        if (text[i] != ' ' && stbtt_GetCodepointBox(&info, int(text[i]), &x0, &y0, &x1, &y1)) {
+            ux0 = std::min(ux0, pen + float(x0)), ux1 = std::max(ux1, pen + float(x1));
+            uy0 = std::min(uy0, float(y0)), uy1 = std::max(uy1, float(y1));
+        }
+        pen += float(advance);
+    }
+    if (ux1 <= ux0 || uy1 <= uy0) return false;
+
+    // Fitted into the game's box less its outline, a little bolder than the font (the game's
+    // letters are heavy); squeezed when wider, left-aligned like the game's when narrower.
+    const int zoom = 1 << shift;
+    const float bold = 0.7f * float(zoom), radius = float(thickness * zoom);
+    const float left = float((bx0 + thickness) * zoom) + bold, right = float((bx1 + 1 - thickness) * zoom) - bold;
+    const float top = float((by0 + thickness) * zoom) + bold, bottom = float((by1 + 1 - thickness) * zoom) - bold;
+    if (right - left < 1 || bottom - top < 1) return false;
+    const float sy = (bottom - top) / (uy1 - uy0);
+    const float sx = std::min(sy, (right - left) / (ux1 - ux0));
+    const int W = w * zoom, H = h * zoom;
+    std::vector<uint8_t> ink(size_t(W) * H, 0);
+    std::vector<uint8_t> glyph;
+    const float baseline = top + uy1 * sy;
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == ' ') continue;
+        const float gx = left + (pens[i] - ux0) * sx;
+        const float fx = gx - std::floor(gx), fy = baseline - std::floor(baseline);
+        int x0, y0, x1, y1;
+        stbtt_GetCodepointBitmapBoxSubpixel(&info, int(text[i]), sx, sy, fx, fy, &x0, &y0, &x1, &y1);
+        const int gw = x1 - x0, gh = y1 - y0;
+        if (gw <= 0 || gh <= 0) continue;
+        glyph.assign(size_t(gw) * gh, 0);
+        stbtt_MakeCodepointBitmapSubpixel(&info, glyph.data(), gw, gh, gw, sx, sy, fx, fy, int(text[i]));
+        const int ox = int(std::floor(gx)) + x0, oy = int(std::floor(baseline)) + y0;
+        for (int y = 0; y < gh; ++y) {
+            if (oy + y < 0 || oy + y >= H) continue;
+            for (int x = 0; x < gw; ++x) {
+                if (ox + x < 0 || ox + x >= W) continue;
+                uint8_t& v = ink[size_t(oy + y) * W + ox + x];
+                v = std::max(v, glyph[size_t(y) * gw + x]);
+            }
+        }
+    }
+    std::vector<uint8_t> inside(ink.size());
+    for (size_t i = 0; i < ink.size(); ++i) inside[i] = ink[i] >= 128;
+    const std::vector<float> d = distance_out(inside, W, H);
+
+    const Rgb5 edge = Rgb5::unpack(outline);
+    out.assign(size_t(W) * H * 4, 0);
+    for (int y = 0; y < H; ++y) {
+        const int row = std::clamp(y / zoom, by0, by1);
+        const uint32_t row_color = row_fill[size_t(row)] == ~0u ? fill_default : row_fill[size_t(row)];
+        const Rgb5 face = Rgb5::unpack(row_color);
+        for (int x = 0; x < W; ++x) {
+            const float dist = d[size_t(y) * W + x];
+            const float a_outline = std::clamp(bold + radius + 0.5f - dist, 0.0f, 1.0f);
+            if (a_outline <= 0) continue;
+            const float a_face = std::clamp(bold + 0.5f - dist, 0.0f, 1.0f);
+            uint8_t* px = &out[(size_t(y) * W + x) * 4];
+            px[0] = uint8_t(std::lround(edge.r + (face.r - edge.r) * a_face));
+            px[1] = uint8_t(std::lround(edge.g + (face.g - edge.g) * a_face));
+            px[2] = uint8_t(std::lround(edge.b + (face.b - edge.b) * a_face));
+            px[3] = uint8_t(std::lround(31 * a_outline));
+        }
+    }
+    return true;
 }
 
 }  // namespace ntr

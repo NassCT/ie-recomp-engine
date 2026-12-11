@@ -1,5 +1,6 @@
 # Release: when the number in VERSION has no public release yet (a push that changes VERSION on
-# main; or a vX.Y.Z tag), builds the Windows and Linux kits of the new
+# main; or a vX.Y.Z tag), builds the Windows and Linux kits (and the macOS one when the variable
+# MACOS_KIT is "true", and, with ANDROID_KIT, the Android add-on) of the new
 # launcher (IE Recomp, the ie-recomp repository; decision 0005): the SDK with no C++ launcher, with
 # every game of the engine (IE2 and IE1),
 # no game data and no game code (tools/release.py --kit), and publishes it with sha256sums.txt,
@@ -115,13 +116,20 @@ jobs:
           path: build/release/ie-recomp-kit-*-linux.zip
 
   macos:
-    # Apple silicon kit. Off until the repository variable MACOS_KIT is "true": a macOS runner
-    # counts ten times its minutes on a private repository (roadmap 2.7.c).
+    # The macOS kit, universal (Apple silicon and Intel, macOS 11 or later; roadmap 2.7.c). Off
+    # until the repository variable MACOS_KIT is "true". Releases are built by the public
+    # repository only, where macOS runners cost nothing; on a private repository they would count
+    # ten times their minutes.
     needs: check
     if: needs.check.outputs.build == 'true' && vars.MACOS_KIT == 'true'
     runs-on: macos-latest
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Install Ninja
         run: brew install ninja
       - name: Cache SDL3
@@ -129,14 +137,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/sdl3
-          key: sdl3-${{ env.SDL3_VERSION }}-macos-latest-arm64
-      - name: Build SDL3
+          key: sdl3-${{ env.SDL3_VERSION }}-macos-universal-11.0
+      - name: Build SDL3 (universal)
         if: steps.sdl3.outputs.cache-hit != 'true'
         run: |
           curl -fsSLO https://github.com/libsdl-org/SDL/releases/download/release-$SDL3_VERSION/SDL3-$SDL3_VERSION.tar.gz
           tar xzf SDL3-$SDL3_VERSION.tar.gz
           cmake -S SDL3-$SDL3_VERSION -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+            "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
             -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX=$HOME/sdl3
           cmake --build sdl-build
           cmake --install sdl-build
@@ -144,14 +152,69 @@ jobs:
         run: CMAKE_PREFIX_PATH=$HOME/sdl3 SDL3_DIR=$HOME/sdl3 python3 tools/release.py --platform macos --game ie2fr,ie2en,ie1,ie1en,ie1it --kit
       - name: Check the kit (no game data, no game code)
         run: python3 tools/check_package.py build/release/ie-recomp-kit-*-macos.zip
+      # What the launcher does on a Mac (ie-recomp, src-tauri/src/prepare.rs), without the game's
+      # own code (it only exists on the player's Mac): the kit's programs and SDL3 hold both
+      # architectures, and the runtime, the pause menu, Dear ImGui and main.cpp compile with
+      # Apple's compiler for each of them, with the kit's headers.
+      - name: The kit works on both architectures
+        run: |
+          mkdir kit-check && cd kit-check && unzip -q ../build/release/ie-recomp-kit-*-macos.zip && cd ie-recomp-kit
+          for f in bin/ntr-recomp bin/dsd sdl3/lib/libSDL3.0.dylib; do
+            lipo "$f" -verify_arch arm64 x86_64 || { echo "$f is not universal: $(lipo -archs "$f")"; exit 1; }
+          done
+          # The programs start (126/127: they cannot be run at all).
+          for p in bin/ntr-recomp bin/dsd; do
+            set +e; "$p" --help >/dev/null 2>&1; code=$?; set -e
+            if [ "$code" -ge 126 ]; then echo "$p does not start ($code)"; exit 1; fi
+          done
+          cat > ../compile.sh <<'SH'
+          arch=$1; f=$2
+          exec c++ -arch "$arch" -std=c++20 -fno-stack-protector -O1 -DNDEBUG -Iinclude -Iimgui -Isdl3/include \
+            '-DNTR_KNOWN_DUMPS_HEADER="known_dumps_ie2fr.h"' '-DNTR_GAME_HEADER="game_ie2fr.h"' \
+            -c "$f" -o "obj-$arch/$(echo "$f" | tr / _).o"
+          SH
+          for arch in arm64 x86_64; do
+            mkdir -p "obj-$arch"
+            ls runtime/*.cpp ui/*.cpp imgui/*.cpp game/main.cpp | xargs -P "$(sysctl -n hw.ncpu)" -n 1 sh ../compile.sh "$arch"
+            echo "$arch: $(ls "obj-$arch" | wc -l) objects compiled" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: kit-macos
           path: build/release/ie-recomp-kit-*-macos.zip
 
+  # The Android add-on (roadmap 2.7.e), with which the launcher makes the Android app: only when
+  # the repository variable ANDROID_KIT is "true". Optional: the release goes out without it if
+  # it fails.
+  android:
+    needs: check
+    if: needs.check.outputs.build == 'true' && vars.ANDROID_KIT == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Runtime APK and the add-on
+        run: |
+          python3 tools/android.py template
+          python3 tools/release.py --platform android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit-android
+          path: build/release/ie-recomp-kit-*-android.zip
+
   publish:
-    needs: [check, windows, linux, macos]
+    needs: [check, windows, linux, macos, android]
     # The macOS kit is optional: skipped (MACOS_KIT off), the others are published without it.
+    # So is the Android add-on (published when it was built).
     if: >-
       always() && needs.windows.result == 'success' && needs.linux.result == 'success' &&
       (needs.macos.result == 'success' || needs.macos.result == 'skipped')

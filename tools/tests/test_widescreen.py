@@ -94,6 +94,8 @@ class Ie2WidescreenSettingTest(unittest.TestCase):
         ("[video]\nlayout = ultrawide\nwidescreen = false\n", "21:9"),
         ("[video]\nlayout = wide\n", "16:9"),
         ("[video]\nlayout = hybrid\nwidescreen = true\n", "off"),
+        # Saved by Notepad with a UTF-8 byte order mark: the first section still counts.
+        ("\ufeff[video]\nwidescreen = 21:9\n", "21:9"),
     ]
 
     def test_each_file(self):

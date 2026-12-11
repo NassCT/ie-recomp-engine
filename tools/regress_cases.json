@@ -160,6 +160,14 @@
    "frames": [9100, 9200, 9300]
   },
   {
+   "name": "match-technique-hd",
+   "what": "the same technique at 3D resolution 2 with HD text: its name drawn again with the HD font (1.7.c-22)",
+   "like": "match-technique",
+   "env": {"NTR_3D_SCALE": "2"},
+   "mods": {"TexteHD": {"hd_font": "atkinson-hyperlegible"}},
+   "frames": [9200]
+  },
+  {
    "name": "match-half-time",
    "what": "match against Epsilon: clock set to 39:30, half time banner, talk, second half kick-off",
    "save": "story3-epsilon-match.sav",

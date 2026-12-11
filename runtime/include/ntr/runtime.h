@@ -23,8 +23,14 @@ int mods_check(const std::string& pak_path);
 // logs/ folder of the data directory (host_data_path, diag.cpp).
 
 // Folder of the running executable, ending with a separator. It holds the game's own files:
-// the .pak, the achievement definitions, sdk/.
+// the .pak, the achievement definitions, sdk/. On Android: the app's own folder
+// (Android/data/<app>/files/), the same as host_data_path().
 std::string host_base_path();
+
+// Android: unpacks the game's files that come inside the app (its data package and
+// achievements, assets/game/ of the APK) into host_base_path(), on the first launch and after
+// the app was rebuilt with other files. Does nothing elsewhere.
+void host_unpack_bundle();
 
 // Folder of the player's data, ending with a separator: the settings (.ini), saves/,
 // savestates/, mods/ and logs/. The launcher passes it in NTR_DATA_DIR (%APPDATA%\IE Recomp
@@ -50,6 +56,9 @@ void host_set_cartridge_icon();
 // far, it becomes the one played and its settings are read. Returns false without a window,
 // when the player cancels, or when the dump given in `nds_path` is unusable.
 bool host_first_run(const std::string& nds_path, const std::string& dir, std::string& pak_path);
+// With a window, tells the player that the game data `path` cannot be read (a damaged or wrong
+// package) and how to make it again, before the game quits; nothing without a window.
+void host_data_error(const std::string& path);
 
 // Starts the cartridge the way the DS firmware does and runs the game; never returns.
 [[noreturn]] void boot();

@@ -1,0 +1,20 @@
+// The Android app's runtime (roadmap 2.7.e, docs/development/ANDROID.md): SDL3's Java side and
+// the manifest, without the game. tools/android.py builds it into build/android/runtime.apk;
+// the launcher (or tools/android.py package) then adds libmain.so, compiled from the player's
+// own cartridge, and the game's data, and signs it with a key made on the player's PC.
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "ie-recomp-android"
+include ":app"

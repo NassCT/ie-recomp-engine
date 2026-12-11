@@ -43,6 +43,9 @@ bool rom_load(const std::string& path) {
     char game_code[5] = {0, 0, 0, 0, 0};
     rom_read(0x0C, game_code, 4);
     if (select_game_version(game_code)) return true;
+    for (char& c : game_code) {
+        if (c && (c < 0x20 || c > 0x7E)) c = '?';  // a damaged or foreign file: no header
+    }
     std::string versions;
     size_t count = 0;
     const GameVersion* all = game_versions(count);

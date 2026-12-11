@@ -54,7 +54,8 @@ phases. This replaced the `Presenter` interface and `imgui_impl_sdlgpu3`, which 
   Vulkan driver and the fallback to OpenGL worked
 - [x] `[video] vsync = auto|on|off` (1.7.c-16, the picture judders or tears while it scrolls, mostly in
   borderless full screen). See "Presentation and pacing" below
-- [ ] Metal: only if there is ever a macOS build
+- [ ] Metal: on macOS (roadmap 2.7.c) `auto` already takes SDL_GPU on Metal; the shader passes (anti-aliasing,
+  FSR 1) need MSL versions of the shaders and stay off there until then
 - [ ] Decide whether `auto` should prefer SDL_GPU, after more players test `vulkan` and `d3d12`
 
 ### Presentation and pacing (1.7.c-16)

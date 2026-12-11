@@ -7,6 +7,10 @@ slot's file is in NTR_DATA_DIR/savestates.
 
 Out of range slots ("ss 7": the engine has 6) reply with a clear error, without the game.
 
+When the game restarts itself (a lost match resets the system; host.cpp relaunch() starts a new
+process on the same pipes), drive.py carries on with the new process and its replies stay in
+step: a fake game (a Python script speaking the bot protocol) restarts once, without the game.
+
 Integration test: skipped without build/cmake-rel-ie1/game/ie1(.exe) and its ie1.pak. About ten
 seconds.
 """
@@ -84,6 +88,102 @@ class SlotRangeTest(unittest.TestCase):
             t.join(); srv.close()
             self.assertEqual(e.exception.code, 1)
             self.assertIn("no savestate slot 7", err.getvalue())
+
+
+FAKE_GAME = r'''#!PYTHON
+# The bot protocol of host.cpp, enough for drive.Game: "frame N", reads answered with the
+# generation, "input" ends a frame. Generations below FAKE_RESTARTS (1) restart after 3 frames
+# like relaunch().
+import os, subprocess, sys
+gen = int(os.environ.get("FAKE_GEN", "0"))
+out = open(os.environ["NTR_BOT_TO"], "w"); inp = open(os.environ["NTR_BOT_FROM"])
+frame = 0
+while True:
+    if gen < int(os.environ.get("FAKE_RESTARTS", "1")) and frame == 3:
+        print("[host] restarting the game", flush=True)
+        # like SDL_CreateProcess in the background: the new game's stdout is not the log
+        subprocess.Popen([sys.executable, __file__], env=dict(os.environ, FAKE_GEN=str(gen + 1)),
+                         stdout=subprocess.DEVNULL, start_new_session=True)
+        sys.exit(0)
+    out.write(f"frame {gen * 1000 + frame}\n"); out.flush()
+    for line in inp:
+        if line.startswith("read"):
+            out.write(f"data {gen:02x}\n"); out.flush()
+        elif line.startswith("quit"):
+            sys.exit(0)
+        elif line.startswith("input"):
+            break
+    frame += 1
+'''
+
+
+class RestartTest(unittest.TestCase):
+    def test_commands_stay_in_step_after_the_game_restarts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "fake-game"
+            exe.write_text(FAKE_GAME.replace("PYTHON", sys.executable))
+            exe.chmod(0o755)
+            work = Path(tmp) / "w"
+            work.mkdir()
+            g = drive.Game(str(exe), str(work), f"{work}/t.sav", {})
+            try:
+                self.assertEqual(g.run("r 0 1"), "00")
+                self.assertEqual(g.run("w 5"), "frame 1002")  # 3 frames, restart, 2 more frames
+                self.assertEqual(g.run("r 0 1"), "01")  # the new game answers, not one line late
+                self.assertEqual(g.run("w 1"), "frame 1003")
+            finally:
+                g.run("quit")
+                g.log.close()
+                g.inp.close()
+
+    def test_the_restart_line_may_reach_the_log_after_the_pipe_closes(self):
+        # host.cpp closes the bot pipes in session_end(), before its stdout (the log) is flushed
+        late = FAKE_GAME.replace('''        print("[host] restarting the game", flush=True)''',
+                                 '''        out.close(); import time; time.sleep(0.5)
+        print("[host] restarting the game", flush=True)''')
+        self.assertNotEqual(late, FAKE_GAME)
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "fake-game"
+            exe.write_text(late.replace("PYTHON", sys.executable))
+            exe.chmod(0o755)
+            work = Path(tmp) / "w"
+            work.mkdir()
+            g = drive.Game(str(exe), str(work), f"{work}/t.sav", {})
+            try:
+                self.assertEqual(g.run("w 5"), "frame 1002")
+                self.assertEqual(g.run("r 0 1"), "01")
+            finally:
+                g.run("quit")
+                g.log.close()
+                g.inp.close()
+
+    def test_a_restarted_game_can_restart_again(self):
+        # the second restart is not in our log: the restarted game's stdout is not ours
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "fake-game"
+            exe.write_text(FAKE_GAME.replace("PYTHON", sys.executable))
+            exe.chmod(0o755)
+            work = Path(tmp) / "w"
+            work.mkdir()
+            g = drive.Game(str(exe), str(work), f"{work}/t.sav", {"FAKE_RESTARTS": "2"})
+            try:
+                self.assertEqual(g.run("w 8"), "frame 2002")  # 1, 2, 1000-1002, 2000-2002
+                self.assertEqual(g.run("r 0 1"), "02")
+            finally:
+                g.run("quit")
+                g.log.close()
+                g.inp.close()
+
+    def test_a_game_that_exits_is_still_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "fake-game"
+            exe.write_text(FAKE_GAME.replace("PYTHON", sys.executable).replace('print("[host] restarting the game", flush=True)', 'sys.exit(0)'))
+            exe.chmod(0o755)
+            g = drive.Game(str(exe), tmp, f"{tmp}/t.sav", {})
+            with self.assertRaises(EOFError):
+                g.run("w 5")
+            g.log.close()
+            g.inp.close()
 
 
 if __name__ == "__main__":

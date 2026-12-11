@@ -27,6 +27,13 @@ constexpr size_t kFiberStackSize = 1u << 20;  // 1 MiB, the size of every fiber 
 int fiber_index(const Fiber* f);  // -1 for null, -2 for the main fiber
 Fiber* fiber_at(int index);       // inverse of fiber_index; null for a slot not in use
 uintptr_t fiber_region();         // base address of the stacks (part of a savestate's identity)
+// Where the game's image starts in this run (0 where it is not looked up). A savestate names
+// code by its offset from there, and fiber_state moves the saved stacks' pointers into the
+// image when it was loaded elsewhere (Android: position-independent).
+uintptr_t fiber_image_base();
+// `value` moved from an image that started at old_base (size bytes) to this run's image; other
+// values unchanged.
+uint64_t relocate_into_image(uint64_t value, uintptr_t old_base, uintptr_t size);
 void fiber_state(StateIo& io);
 
 }  // namespace ntr

@@ -1211,7 +1211,9 @@ void fit_buffers() {
     g_width = (kScreenWidth + 2 * g_margin) * g_scale;
     g_height = kScreenHeight * g_scale;
     const size_t n = size_t(g_width) * g_height;
-    if (g_back.color.size() != n) g_back.reset(n);
+    // All three: a frame loaded from a savestate has no sprite flags (a 3D frame saved at the same
+    // size would otherwise keep the native-size flags of a fresh start, and drawing overran them).
+    if (g_back.color.size() != n || g_back.alpha.size() != n || g_back.sprite.size() != n) g_back.reset(n);
     if (g_depth.size() != n) {
         g_depth.assign(n, 0);
         g_flags.assign(n, 0);
@@ -1373,7 +1375,7 @@ GPU3D_INLINE Texel sample(const Polygon& p, float fs, float ft) {
 // Finds the HD letters of a decoded texture; false when it has none.
 bool find_letters(uint32_t teximage, const Texel* texels, TextureLetters& out) {
     const uint32_t format = tex_format(teximage);
-    if (format != 3 && format != 4) return false;
+    if ((format != 3 && format != 4) || !text_hd_drawing()) return false;  // no HD letter without an HD font
     const bool nibbles = format == 3;
     const int32_t w = tex_width(teximage), h = tex_height(teximage);
     const uint32_t base = (teximage & 0xFFFF) << 3;
@@ -1574,6 +1576,12 @@ private:
     std::deque<std::function<void()>> queue_;
 };
 
+// The thread that loads the mods' pictures and draws the technique names again.
+JobThread& picture_loader() {
+    static JobThread& loader = *new JobThread;
+    return loader;
+}
+
 // The mod's picture for a texture, once loaded; nullptr until then and when there is none.
 const HdPicture* hd_picture(uint64_t hash, int32_t w, int32_t h, const std::string& name) {
     auto [it, inserted] = g_hd_pictures.try_emplace(hash);
@@ -1590,12 +1598,57 @@ const HdPicture* hd_picture(uint64_t hash, int32_t w, int32_t h, const std::stri
             load_hd_picture(*pic, w, h, name);
             pic->ready.store(true, std::memory_order_release);
         } else {
-            static JobThread& loader = *new JobThread;
-            loader.post([pic, w, h, name] {
+            picture_loader().post([pic, w, h, name] {
                 load_hd_picture(*pic, w, h, name);
                 pic->ready.store(true, std::memory_order_release);
             });
         }
+    }
+    const HdPicture* pic = it->second.get();
+    return pic->ready.load(std::memory_order_acquire) && pic->shift >= 0 ? pic : nullptr;
+}
+
+// Technique names (text_hd.cpp, roadmap 1.7.c-22): a 4 bpp texture whose bytes are one of the
+// game's name pictures is drawn again with the HD font, 2^shift times larger (the first power of
+// two that reaches the 3D resolution, at most 8), on the loader thread; the game's picture is
+// shown until then. By name, HD font and size.
+auto& g_name_pictures = *new std::unordered_map<uint64_t, std::unique_ptr<HdPicture>>;
+
+const HdPicture* name_picture(uint32_t teximage, const Texel* texels, uint32_t font) {
+    const int32_t w = tex_width(teximage), h = tex_height(teximage);
+    const size_t size = size_t(w) * h / 2;
+    if (!text_hd_name_size(size)) return nullptr;
+    std::vector<uint8_t> bytes(size);
+    const uint32_t base = (teximage & 0xFFFF) << 3;
+    for (size_t i = 0; i < size; i++) {
+        const uint8_t* byte = g_texture_vram->ptr(base + uint32_t(i));
+        bytes[i] = byte ? *byte : 0;
+    }
+    const uint64_t name = text_hd_name_key(bytes.data(), size);
+    if (!name) return nullptr;
+    int shift = 0;
+    while ((1 << shift) < g_scale && shift < 3) shift++;
+    const uint64_t key = name ^ uint64_t(font) << 40 ^ uint64_t(shift) << 60;
+    auto [it, inserted] = g_name_pictures.try_emplace(key);
+    if (inserted) {
+        it->second = std::make_unique<HdPicture>();
+        HdPicture* pic = it->second.get();
+        std::vector<uint8_t> game(size_t(w) * h * 4);
+        for (size_t i = 0; i < size_t(w) * h; i++) {
+            game[i * 4] = texels[i].r, game[i * 4 + 1] = texels[i].g, game[i * 4 + 2] = texels[i].b;
+            game[i * 4 + 3] = texels[i].a;
+        }
+        picture_loader().post([pic, name, game = std::move(game), w, h, shift] {
+            std::vector<uint8_t> drawn;
+            if (text_hd_name_picture(name, game.data(), w, h, shift, drawn)) {
+                pic->texels.resize(drawn.size() / 4);
+                for (size_t i = 0; i < pic->texels.size(); i++) {
+                    pic->texels[i] = {drawn[i * 4], drawn[i * 4 + 1], drawn[i * 4 + 2], drawn[i * 4 + 3]};
+                }
+                pic->shift = shift;
+            }
+            pic->ready.store(true, std::memory_order_release);
+        });
     }
     const HdPicture* pic = it->second.get();
     return pic->ready.load(std::memory_order_acquire) && pic->shift >= 0 ? pic : nullptr;
@@ -1653,6 +1706,12 @@ void prepare_textures(std::vector<Polygon>& list, BandPool& pool) {
             if (dump && g_dumped.insert(job.hash).second) dump_texture(job.out, w, h, name);
             if (!packs) continue;
             if (const HdPicture* pic = hd_picture(job.hash, w, h, name)) pictures[job.key] = pic;
+        }
+    }
+    if (const uint32_t font = text_hd_names_font()) {
+        for (const Job& job : jobs) {
+            if (tex_format(job.teximage) != 3 || pictures.count(job.key)) continue;
+            if (const HdPicture* pic = name_picture(job.teximage, job.out, font)) pictures[job.key] = pic;
         }
     }
     for (Polygon& p : list) {
@@ -2296,6 +2355,7 @@ void gpu3d_state(StateIo& io) {
     if (g_margin_shown < 0) return io.fail("bad 3D frame sizes");
     g_scale = scale;
     g_margin = g_margin_shown;
+    g_front.sprite.assign(g_front.color.size(), 0);  // not saved: no polygon is taken for a sprite
     fit_buffers();
 }
 
