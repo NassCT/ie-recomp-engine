@@ -2376,6 +2376,8 @@ void gpu3d_set_widescreen(int margin) { g_margin_wanted = std::clamp(margin, 0, 
 
 int gpu3d_margin() { return g_margin_shown; }
 
+int gpu3d_widescreen() { return g_margin_wanted; }
+
 int gpu3d_scale() { return g_scale_shown; }
 
 void gpu3d_init() {

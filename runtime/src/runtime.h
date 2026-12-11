@@ -122,6 +122,7 @@ int gpu3d_scale();
 constexpr int kWideMargin = 42, kUltrawideMargin = 96;
 void gpu3d_set_widescreen(int margin);
 int gpu3d_margin();
+int gpu3d_widescreen();  // the margin asked for (video.widescreen), whatever the frame shows
 const uint16_t* gpu3d_hi_row_color(uint32_t row);
 const uint8_t* gpu3d_hi_row_alpha(uint32_t row);
 // 1 where the top polygon is drawn like a 2D sprite (sharp pixel art); null when unknown.
@@ -145,6 +146,11 @@ const Config& host_config();  // the .ini file over the defaults (defaults only 
 uint16_t host_keyinput();  // REG_KEYINPUT value, active low
 uint16_t host_extkeys();   // ARM7 EXTKEYIN value (X, Y, pen, hinge), active low
 bool host_touch(int& x, int& y);  // bottom-screen pixel (0-255, 0-191); true while the pen is down
+// The same point without the 4:3 clamp on x: below 0 or past 255 when the stylus is in the
+// widescreen columns of the bottom screen (host.cpp, touch_reach); for the game hooks of
+// wide_touch.cpp, which give it to the code that can take it.
+bool host_touch_wide(int& x, int& y);
+int host_touch_reach();  // how far past 0-255 that x goes: the bottom screen's widescreen columns
 void host_audio_push(const int16_t* frames, size_t count);  // interleaved stereo at kSoundHz
 
 // =====================================================================================

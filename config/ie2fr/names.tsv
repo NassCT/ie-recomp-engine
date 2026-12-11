@@ -368,6 +368,9 @@ main	0x02032910	NNS_FndInsertListObject	port boej: same function sizes as there,
 main	0x02032974	NNS_FndRemoveListObject	port boej: same function sizes as there, 3 neighbours on each side
 main	0x020329d4	NNS_FndGetNextListObject	port boej: same function sizes as there, 3 neighbours on each side
 main	0x020329ec	NNS_FndGetPrevListObject	port boej: same function sizes as there, 3 neighbours on each side
+main	0x0203f1dc	Input_PollTouch	calls TP_RequestSamplingAsync and TP_WaitRawResult into a ring of 3 TPData (0x020C4520), then copies the last good one to 0x020C44E0 for the touch listeners
+main	0x0209e2c8	Bag_SetPlace	stores x, y (halfwords) at r0 + 0x938, 0x93A; called by the drag of the bag icon (ov000 0x02105FD8)
+main	0x0209e2d8	Bag_GetPlace	reads the place stored by Bag_SetPlace into *r1, *r2, x clamped to 1..224 (0 or less: 224), y to 1..160
 main	0x020a01cc	Task_ClearEntries	port boej: same function sizes as there, 3 neighbours on each side
 main	0x020a01f0	Task_Exit	port boej: same function sizes as there, 3 neighbours on each side
 main	0x020a022c	Task_SwitchToScheduler	port boej: same function sizes as there, 3 neighbours on each side

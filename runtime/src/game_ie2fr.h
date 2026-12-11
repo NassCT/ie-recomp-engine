@@ -93,3 +93,22 @@
     "à", "á", "â", "ã", "ä", "œ", "æ", "ç", "è", "é", "ê", "ë", "ì", "í", "î", "ï", \
     "ð", "ñ", "ò", "ó", "ô", "õ", "ö", "„", "ù", "ú", "û", "ü", "ý", "€", "ÿ", "À", \
     "Á", "Â", "Ã", "Ä", "Œ", "Æ", "Ç", "È", "É", "Ê", "Ë", "Ì", "Î", "Ý", "¡"
+
+// Widescreen touch (wide_touch.cpp): func_0203f1dc polls the touch screen each frame and copies
+// the point (TPData: x, y, touch, validity, halfwords) to NTR_WIDE_TOUCH_DATA, which it hands to
+// the touch listeners of the screens (func_0203f348).
+#define NTR_WIDE_TOUCH_DATA 0x020C44E0u
+// The wide x goes to the listeners only while overlay 0 (the story: the field) is loaded, an
+// address of its code (the bag's drag) telling it.
+#define NTR_WIDE_TOUCH_OVERLAY 0u
+#define NTR_WIDE_TOUCH_OVERLAY_AT 0x02105FDCu
+// The bag icon of the exploration screen (wide_touch.cpp): the drag (ov000 func_ov000_02105dd8)
+// calls Bag_SetPlace (func_0209e2c8) from NTR_WIDE_BAG_DRAG_RET with the icon's x clamped to
+// 1..NTR_WIDE_BAG_MAX_X, and keeps it at menu + NTR_WIDE_BAG_ICON_X; Bag_GetPlace
+// (func_0209e2d8) reads the place at base (0x020D3B60) + NTR_WIDE_BAG_PLACE.
+#define NTR_WIDE_BAG_OVERLAY 0u
+#define NTR_WIDE_BAG_DRAG_RET 0x02105FDCu
+#define NTR_WIDE_BAG_ICON_X 0x104u
+#define NTR_WIDE_BAG_PLACE 0x938u
+#define NTR_WIDE_BAG_MAX_X 224
+#define NTR_WIDE_BAG_RIGHT 25

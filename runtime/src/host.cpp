@@ -3922,4 +3922,13 @@ bool host_touch(int& x, int& y) {
     return pen_down();
 }
 
+bool host_touch_wide(int& x, int& y) {
+    const int reach = touch_reach();
+    x = std::clamp(g_in.touch_x, -reach, kScreenWidth - 1 + reach);
+    y = std::clamp(g_in.touch_y, 0, kScreenHeight - 1);
+    return pen_down();
+}
+
+int host_touch_reach() { return touch_reach(); }
+
 }  // namespace ntr

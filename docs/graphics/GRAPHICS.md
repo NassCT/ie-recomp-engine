@@ -230,21 +230,28 @@ pixels take the layers of the line's edge pixel (without a sprite on top): a bac
 sideways, a picture over the 3D (a fade, a full-screen menu) too; lines without 3D repeat their edge pixel. A
 frame without 3D stays 4:3, drawn centred in the 16:9 area. HD text, effects and master brightness apply as usual.
 
-**Touch** (`host.cpp`, `point_in_screen`, `touch_reach`, `host_touch`): the whole picture of the bottom screen is
-the touch screen, widened columns included, for the mouse, the gamepad stylus (its cursor goes into them) and the
-scripts (`drive.py t -40 100`). The game itself only takes x from 0 to 255, so a touch beside the 4:3 part reaches it
-at the nearest point of the 4:3 border, on the same row. Checked in IE2's code:
-- the SDK's `TP_GetCalibratedPoint` (0x0200F1A0; IE1 0x0200F150) clamps the point to 0-255 × 0-191 anyway (and the
-  ARM7's sample is an ADC reading, clamped too);
-- given past that clamp (tried with a host hook), the field reads x unsigned: a point left of the 4:3 part
-  (-30 = 65 506) and one right of it (285) gave the same wrong move, neither towards the touch;
-- the bag icon of the exploration screen (the menu, top right of the bottom screen, which the stylus drags to any
-  place and the game remembers at 0x020D3B60 + 0x938) is placed by `ov000` 0x02105F6C: x - 16 read unsigned,
-  clamped to 1..224 (y to 1..160), then 0x0209E2D8 clamps it again when read, 0 meaning "not set" (224). It is
-  drawn by the 3D engine in orthographic projection, so a place past 224 would show in the widened columns, but
-  the game would have to be patched in three places, and the place is kept in the save. So the bag follows the
-  stylus up to the 4:3 border and stops there; before this, a touch beside the 4:3 part was not a touch at all,
-  so the stylus "let go" of the bag at the border.
+**Touch** (`host.cpp`, `point_in_screen`, `touch_reach`, `host_touch`, `host_touch_wide`; game hooks in
+`wide_touch.cpp`): the whole picture of the bottom screen is the touch screen, widened columns included, for the
+mouse, the gamepad stylus (its cursor goes into them) and the scripts (`drive.py t -40 100`). The DS only gives
+x from 0 to 255: the SDK's `TP_GetCalibratedPoint` (0x0200F1A0; IE1 0x0200F150) clamps the point (and the ARM7's
+sample is an ADC reading, clamped too), so `host_touch` gives the ARM7 the nearest point of the 4:3 border. For
+IE2 (FR and Glace), hooks of `config/ie2fr/hle.tsv` hand the wide x to the code that can take it:
+- `Input_PollTouch` (0x0203F1DC) fills a ring of three TPData and copies the last good one to 0x020C44E0, which it
+  hands to the touch listeners of the screens. After it, while overlay 0 (the story: the field) is loaded and the
+  bottom screen shows widened 3D, that copy holds the wide x as a signed halfword (-96 to 351 at 21:9). The game
+  takes its point a frame late: a border point (0 or 255) right after the stylus was beyond that border gets the
+  last wide x. The field reads it signed (`ldrsh`), so Mark walks towards a point in the side columns, and the
+  hit test of the bag icon takes it too. Matches (overlay 1) and the 2D menus keep the 4:3 point: their code was
+  not checked for x outside 0-255.
+- The bag icon (the menu, top right of the exploration screen, dragged anywhere; its place kept at 0x020D3B60 +
+  0x938 and in the save): the drag (`ov000` 0x02105F6C) clamps x - 16 to 1..224 (y to 1..160), keeps it at
+  menu + 0x104 and calls `Bag_SetPlace` (0x0209E2C8); `Bag_GetPlace` (0x0209E2D8) clamps it again when the screen
+  opens (0 or less: 224). Hooked on both, the place goes up to 224 + 25 = 249 in widescreen. The icon being dragged
+  is drawn anywhere in the widened columns, but once dropped the game hides its 3D sprite further out (seen at
+  21:9: shown at 249, gone at 309 and at -39); the test that hides it was not found (it is not the OAM, a BOX_TEST
+  or a clip-matrix read: widening those changed nothing), so the place stops at 249 and the left side gains
+  nothing. A real DS reading a place past 224 from the save puts the bag back at 224.
+- `NTR_WIDE_LOG=1` logs each wide point and bag place (`[wide]`).
 
 **Limits:**
 - The game does not draw what it culls as off screen: objects (characters, props) beyond its own 4:3 view are
@@ -257,13 +264,21 @@ at the nearest point of the 4:3 border, on the same row. Checked in IE2's code:
   matrices. Widening that would mean finding and patching each of those tests per scene type (and IE1's), with
   the 2D markers and touch picking that use the same matrices; not done. Scaling the clip matrix the game reads
   back would move those markers, so it is not done either.
+  Looked at again (2026-12-11): the field camera keeps its perspective at camera + 0x5DC * 0x12C (sin and cos of
+  the field of view, aspect 0x1555 = 4/3, near, far; set by `ov015` 0x0213EDB8) and `ov015` 0x0213EDEC computes the
+  projection from it into NitroSystem's G3D state (0x020BF340, camera matrix 0x020BF384). Giving that function a
+  wider aspect makes the game send a squeezed 4:3 picture, so the renderer would have to stretch it back and the
+  game's own screen positions (markers, touch picking) would be off: not done. The clip matrices the field reads
+  back (about 20 a frame) are orthographic ones of its 3D sprites; widening their x on read and answering
+  `BOX_TEST` for the widened view (`full_width` viewport) changed nothing in the Ehime street, so the late objects
+  are not culled by those either. The test is still to be found in the game's own code.
 - 2D drawn over the 3D near the screen edges (a dialogue box, a sprite) is cut at the 4:3 border or smeared
   sideways; the top screen's map (2D) stays 4:3.
 - Only the 3D of engine A is widened; the screen showing a display capture of the other one stays 4:3.
 - Matches: the field is widened, the HUD and the buttons (Début, Menu) stay 2D in the 4:3 middle, and the players
   outside the 4:3 view are not drawn (the same culling).
-- The touch screen takes the stylus over its whole width, but the game sees a point beside the 4:3 part as one on
-  its border (above): the bag icon cannot go into the widened columns, and a tap there acts on the edge.
+- Outside IE2's field (matches, menus, IE1, IE2's European cartridges), the game sees a touch beside the 4:3 part
+  as one on its border (above). The bag icon goes only 25 columns into the right widened columns (above).
 
 ## Open decisions
 

@@ -69,6 +69,7 @@ add_library(ntr-runtime STATIC
     src/gpu2d.cpp
     src/gpu3d.cpp
     src/hle.cpp
+    src/wide_touch.cpp
     src/host.cpp
     src/interp.cpp
     src/io.cpp
