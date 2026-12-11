@@ -2,11 +2,11 @@
 
 #include <bit>
 #include <deque>
-#include <format>
 #include <map>
 #include <vector>
 
 #include "decode.h"
+#include "text_format.h"
 
 namespace xlat {
 
@@ -21,10 +21,10 @@ const char* condition(uint8_t cond) {
     return kText[cond];
 }
 
-std::string label(uint32_t addr) { return std::format("L_{:08x}", addr); }
+std::string label(uint32_t addr) { return fmt("L_{:08x}", addr); }
 
-std::string r(const Reg& g) { return g.n == 15 && g.pcv ? hex(g.pcv) : std::format("c.r[{}]", g.n); }
-std::string r(uint32_t n) { return std::format("c.r[{}]", n); }
+std::string r(const Reg& g) { return g.n == 15 && g.pcv ? hex(g.pcv) : fmt("c.r[{}]", g.n); }
+std::string r(uint32_t n) { return fmt("c.r[{}]", n); }
 
 bool logical(uint8_t op) { return op == AND || op == EOR || op == TST || op == TEQ || op >= ORR; }
 bool compare(uint8_t op) { return op >= TST && op <= CMN; }
@@ -304,7 +304,7 @@ void Routine2Cpp::explore() {
 std::string Routine2Cpp::unhandled(uint32_t addr, const std::string& why) {
     tally_.unhandled++;
     tally_.unhandled_kinds[why]++;
-    return std::format("unhandled(c, {}, \"{}\");", hex(addr), why);
+    return fmt("unhandled(c, {}, \"{}\");", hex(addr), why);
 }
 
 std::string Routine2Cpp::callee_symbol(uint32_t target, bool thumb) {
@@ -317,24 +317,24 @@ std::string Routine2Cpp::callee_symbol(uint32_t target, bool thumb) {
 std::string Routine2Cpp::go(uint32_t target, bool thumb) {
     if (local(target) && steps_.count(target)) {
         // A backward branch closes a loop: let the runtime advance time.
-        if (target <= here_) return std::format("{{ if (--c.budget < 0) poll(c); goto {}; }}", label(target));
-        return std::format("goto {};", label(target));
+        if (target <= here_) return fmt("{{ if (--c.budget < 0) poll(c); goto {}; }}", label(target));
+        return fmt("goto {};", label(target));
     }
     std::string sym = callee_symbol(target, thumb);
-    if (!sym.empty()) return std::format("{{ {}(c); return; }}", sym);
-    return std::format("{{ call_indirect(c, {}); return; }}", hex(target | (thumb ? 1u : 0u)));
+    if (!sym.empty()) return fmt("{{ {}(c); return; }}", sym);
+    return fmt("{{ call_indirect(c, {}); return; }}", hex(target | (thumb ? 1u : 0u)));
 }
 
 std::string Routine2Cpp::call(uint32_t target, bool thumb, uint32_t ret) {
     std::string sym = callee_symbol(target, thumb);
-    if (!sym.empty()) return std::format("{{ c.r[14] = {}; {}(c); }}", hex(ret), sym);
-    return std::format("{{ c.r[14] = {}; call_indirect(c, {}); }}", hex(ret), hex(target | (thumb ? 1u : 0u)));
+    if (!sym.empty()) return fmt("{{ c.r[14] = {}; {}(c); }}", hex(ret), sym);
+    return fmt("{{ c.r[14] = {}; call_indirect(c, {}); }}", hex(ret), hex(target | (thumb ? 1u : 0u)));
 }
 
 std::string Routine2Cpp::emit_switch(uint32_t addr, uint32_t index) const {
-    std::string s = std::format("{{ switch (c.r[{}]) {{", index);
+    std::string s = fmt("{{ switch (c.r[{}]) {{", index);
     const auto& cases = switches_.at(addr);
-    for (size_t k = 0; k < cases.size(); k++) s += std::format(" case {}: goto {};", k, label(cases[k]));
+    for (size_t k = 0; k < cases.size(); k++) s += fmt(" case {}: goto {};", k, label(cases[k]));
     return s + " default: break; } }";
 }
 
@@ -343,29 +343,29 @@ std::string Routine2Cpp::emit_switch(uint32_t addr, uint32_t index) const {
 std::string Routine2Cpp::emit_operand(const Operand& o, bool want_carry, std::string& carry) const {
     carry.clear();
     if (o.is_imm) {
-        if (want_carry && o.imm_rotated) carry = std::format("{}u", o.imm >> 31);
+        if (want_carry && o.imm_rotated) carry = fmt("{}u", o.imm >> 31);
         return hex(o.imm);
     }
     std::string v = r(o.rm);
     if (o.by_reg) {
         static constexpr const char* kFn[4] = {"lsl_reg", "lsr_reg", "asr_reg", "ror_reg"};
-        return want_carry ? std::format("{}_c(c, {}, {})", kFn[o.shift], v, r(o.rs))
-                          : std::format("{}({}, {})", kFn[o.shift], v, r(o.rs));
+        return want_carry ? fmt("{}_c(c, {}, {})", kFn[o.shift], v, r(o.rs))
+                          : fmt("{}({}, {})", kFn[o.shift], v, r(o.rs));
     }
     uint32_t n = o.amount;
     switch (o.shift) {
         case 0:
-            if (want_carry && n) carry = std::format("(({} >> {}) & 1)", v, 32 - n);
-            return n ? std::format("({} << {})", v, n) : v;
+            if (want_carry && n) carry = fmt("(({} >> {}) & 1)", v, 32 - n);
+            return n ? fmt("({} << {})", v, n) : v;
         case 1:
-            if (want_carry) carry = n ? std::format("(({} >> {}) & 1)", v, n - 1) : std::format("({} >> 31)", v);
-            return n ? std::format("({} >> {})", v, n) : "0u";
+            if (want_carry) carry = n ? fmt("(({} >> {}) & 1)", v, n - 1) : fmt("({} >> 31)", v);
+            return n ? fmt("({} >> {})", v, n) : "0u";
         case 2:
-            if (want_carry) carry = n ? std::format("(({} >> {}) & 1)", v, n - 1) : std::format("({} >> 31)", v);
-            return std::format("uint32_t(int32_t({}) >> {})", v, n ? n : 31);
+            if (want_carry) carry = n ? fmt("(({} >> {}) & 1)", v, n - 1) : fmt("({} >> 31)", v);
+            return fmt("uint32_t(int32_t({}) >> {})", v, n ? n : 31);
         default:
-            if (want_carry) carry = n ? std::format("(({} >> {}) & 1)", v, n - 1) : std::format("({} & 1)", v);
-            return n ? std::format("ror32({}, {})", v, n) : std::format("((c.c << 31) | ({} >> 1))", v);
+            if (want_carry) carry = n ? fmt("(({} >> {}) & 1)", v, n - 1) : fmt("({} & 1)", v);
+            return n ? fmt("ror32({}, {})", v, n) : fmt("((c.c << 31) | ({} >> 1))", v);
     }
 }
 
@@ -381,7 +381,7 @@ std::string Routine2Cpp::emit_alu(const Insn& i) {
     if (!i.thumb && rd == 15 && !test) {
         if (switches_.count(i.addr)) return emit_switch(i.addr, i.raw & 0xF);
         if (!i.s && op == MOV && (i.raw & 0x02000FFF) == 0x0000000E) return "return;";  // mov pc, lr
-        if (manual_call(i.addr)) return std::format("{{ call_indirect(c, c.r[{}]); }}", i.raw & 0xF);
+        if (manual_call(i.addr)) return fmt("{{ call_indirect(c, c.r[{}]); }}", i.raw & 0xF);
     }
     if (!i.thumb && i.rn.n == 15 && i.operand.is_imm && !i.s && (op == ADD || op == SUB) && rd != 15) {
         uint32_t v = op == ADD ? i.rn.pcv + i.operand.imm : i.rn.pcv - i.operand.imm;
@@ -397,12 +397,12 @@ std::string Routine2Cpp::emit_alu(const Insn& i) {
     switch (op) {
         case AND: case TST: res = a + " & b"; break;
         case EOR: case TEQ: res = a + " ^ b"; break;
-        case SUB: case CMP: res = flags ? std::format("sub_flags(c, {}, b)", a) : a + " - b"; break;
-        case RSB: res = flags ? std::format("sub_flags(c, b, {})", a) : "b - " + a; break;
-        case ADD: case CMN: res = flags ? std::format("add_flags(c, {}, b)", a) : a + " + b"; break;
-        case ADC: res = flags ? std::format("add_flags(c, {}, b, c.c)", a) : a + " + b + c.c"; break;
-        case SBC: res = flags ? std::format("sub_flags(c, {}, b, c.c)", a) : a + " - b - (c.c ^ 1)"; break;
-        case RSC: res = flags ? std::format("sub_flags(c, b, {}, c.c)", a) : "b - " + a + " - (c.c ^ 1)"; break;
+        case SUB: case CMP: res = flags ? fmt("sub_flags(c, {}, b)", a) : a + " - b"; break;
+        case RSB: res = flags ? fmt("sub_flags(c, b, {})", a) : "b - " + a; break;
+        case ADD: case CMN: res = flags ? fmt("add_flags(c, {}, b)", a) : a + " + b"; break;
+        case ADC: res = flags ? fmt("add_flags(c, {}, b, c.c)", a) : a + " + b + c.c"; break;
+        case SBC: res = flags ? fmt("sub_flags(c, {}, b, c.c)", a) : a + " - b - (c.c ^ 1)"; break;
+        case RSC: res = flags ? fmt("sub_flags(c, b, {}, c.c)", a) : "b - " + a + " - (c.c ^ 1)"; break;
         case ORR: res = a + " | b"; break;
         case MOV: res = "b"; break;
         case BIC: res = a + " & ~b"; break;
@@ -416,7 +416,7 @@ std::string Routine2Cpp::emit_alu(const Insn& i) {
         if (!carry.empty()) o += " c.c = cout;";
     }
     if (test) o += " (void)res;";
-    else if (rd != 15) o += std::format(" c.r[{}] = res;", rd);
+    else if (rd != 15) o += fmt(" c.r[{}] = res;", rd);
     else if (i.s) o += " c.r[15] = res; exception_return(c); return;";
     else o += " " + jump("res & ~3u");
     return o + " }";
@@ -429,20 +429,20 @@ std::string Routine2Cpp::emit_load(const Insn& i) {
         auto v = mod_.word(at);
         if (v && (at & 3) == 0) {
             if (i.rd.n == 15) return go(*v & ~1u, *v & 1);
-            return std::format("c.r[{}] = {};", i.rd.n, hex(*v));
+            return fmt("c.r[{}] = {};", i.rd.n, hex(*v));
         }
     }
     if (!i.thumb && i.rn.n == 15 && i.rd.n == 15 && switches_.count(i.addr)) return emit_switch(i.addr, i.raw & 0xF);
     char sign = i.up ? '+' : '-';
-    std::string o = std::format("{{ uint32_t base = {}; uint32_t off = {};", r(i.rn), emit_offset(i.operand));
-    o += i.pre ? std::format(" uint32_t a = base {} off;", sign) : " uint32_t a = base;";
+    std::string o = fmt("{{ uint32_t base = {}; uint32_t off = {};", r(i.rn), emit_offset(i.operand));
+    o += i.pre ? fmt(" uint32_t a = base {} off;", sign) : " uint32_t a = base;";
     std::string wb;
     if ((i.writeback || !i.pre) && i.rn.n != 15) {
-        wb = i.pre ? std::format(" c.r[{}] = a;", i.rn.n) : std::format(" c.r[{}] = base {} off;", i.rn.n, sign);
+        wb = i.pre ? fmt(" c.r[{}] = a;", i.rn.n) : fmt(" c.r[{}] = base {} off;", i.rn.n, sign);
     }
     if (i.width == 8) {
         return o + " uint32_t v0 = rd32(a), v1 = rd32(a + 4);" + wb +
-               std::format(" c.r[{}] = v0; c.r[{}] = v1; }}", i.rd.n, i.rd.n + 1);
+               fmt(" c.r[{}] = v0; c.r[{}] = v1; }}", i.rd.n, i.rd.n + 1);
     }
     std::string value;
     if (i.width == 4) value = i.rotate ? "ldr32(a)" : "rd32(a)";
@@ -450,20 +450,20 @@ std::string Routine2Cpp::emit_load(const Insn& i) {
     else value = i.sign ? "uint32_t(int32_t(int8_t(rd8(a))))" : "rd8(a)";
     o += " uint32_t v = " + value + ";" + wb;
     if (i.rd.n == 15) o += (i.rn.n == 13 && !i.pre && i.up) ? " return;" : " " + jump("v");
-    else o += std::format(" c.r[{}] = v;", i.rd.n);
+    else o += fmt(" c.r[{}] = v;", i.rd.n);
     return o + " }";
 }
 
 std::string Routine2Cpp::emit_store(const Insn& i) {
     char sign = i.up ? '+' : '-';
-    std::string o = std::format("{{ uint32_t base = {}; uint32_t off = {};", r(i.rn), emit_offset(i.operand));
-    o += i.pre ? std::format(" uint32_t a = base {} off;", sign) : " uint32_t a = base;";
-    if (i.width == 8) o += std::format(" wr32(a, c.r[{}]); wr32(a + 4, c.r[{}]);", i.rd.n, i.rd.n + 1);
-    else if (i.width == 4) o += std::format(" wr32(a, {});", r(i.data));
-    else if (i.width == 2) o += std::format(" wr16(a, uint16_t({}));", r(i.data));
-    else o += std::format(" wr8(a, uint8_t({}));", r(i.data));
+    std::string o = fmt("{{ uint32_t base = {}; uint32_t off = {};", r(i.rn), emit_offset(i.operand));
+    o += i.pre ? fmt(" uint32_t a = base {} off;", sign) : " uint32_t a = base;";
+    if (i.width == 8) o += fmt(" wr32(a, c.r[{}]); wr32(a + 4, c.r[{}]);", i.rd.n, i.rd.n + 1);
+    else if (i.width == 4) o += fmt(" wr32(a, {});", r(i.data));
+    else if (i.width == 2) o += fmt(" wr16(a, uint16_t({}));", r(i.data));
+    else o += fmt(" wr8(a, uint8_t({}));", r(i.data));
     if ((i.writeback || !i.pre) && i.rn.n != 15) {
-        o += i.pre ? std::format(" c.r[{}] = a;", i.rn.n) : std::format(" c.r[{}] = base {} off;", i.rn.n, sign);
+        o += i.pre ? fmt(" c.r[{}] = a;", i.rn.n) : fmt(" c.r[{}] = base {} off;", i.rn.n, sign);
     }
     return o + " }";
 }
@@ -471,21 +471,21 @@ std::string Routine2Cpp::emit_store(const Insn& i) {
 std::string Routine2Cpp::emit_multi(const Insn& i) {
     uint32_t count = uint32_t(std::popcount(i.list));
     std::string first = i.up ? (i.pre ? "base + 4" : "base")
-                             : std::format("base - {}", i.pre ? 4 * count : 4 * count - 4);
-    std::string wb = i.writeback ? std::format(" c.r[{}] = base {} {};", i.rn.n, i.up ? '+' : '-', 4 * count) : "";
-    std::string o = std::format("{{ uint32_t base = c.r[{}]; uint32_t a = {};", i.rn.n, first);
+                             : fmt("base - {}", i.pre ? 4 * count : 4 * count - 4);
+    std::string wb = i.writeback ? fmt(" c.r[{}] = base {} {};", i.rn.n, i.up ? '+' : '-', 4 * count) : "";
+    std::string o = fmt("{{ uint32_t base = c.r[{}]; uint32_t a = {};", i.rn.n, first);
     if (i.kind == Kind::StoreMulti) {
         for (uint32_t k = 0; k < 16; k++) {
             if (!(i.list >> k & 1)) continue;
             Reg g{uint8_t(k), k == 15 ? i.data.pcv : 0};
-            o += std::format(" wr32(a, {}); a += 4;", r(g));
+            o += fmt(" wr32(a, {}); a += 4;", r(g));
         }
         return o + wb + " }";
     }
     o += wb;
     for (uint32_t k = 0; k < 16; k++) {
         if (!(i.list >> k & 1)) continue;
-        o += k == 15 ? " uint32_t pc = rd32(a); a += 4;" : std::format(" c.r[{}] = rd32(a); a += 4;", k);
+        o += k == 15 ? " uint32_t pc = rd32(a); a += 4;" : fmt(" c.r[{}] = rd32(a); a += 4;", k);
     }
     if (i.list & 0x8000) {
         if (i.user) o += " c.r[15] = pc; exception_return(c); return;";
@@ -497,21 +497,21 @@ std::string Routine2Cpp::emit_multi(const Insn& i) {
 
 std::string Routine2Cpp::emit_dsp(const Insn& i) const {
     auto half = [](uint32_t n, bool top) {
-        return top ? std::format("int32_t(int16_t(c.r[{}] >> 16))", n) : std::format("int32_t(int16_t(c.r[{}]))", n);
+        return top ? fmt("int32_t(int16_t(c.r[{}] >> 16))", n) : fmt("int32_t(int16_t(c.r[{}]))", n);
     };
     std::string x = half(i.rm.n, i.op & 1), y = half(i.rs.n, i.op & 2);
     uint32_t d = i.rd.n, n = i.rn.n, m = i.rm.n;
     switch (i.kind) {
         case Kind::SmlaXY:
-            return std::format("{{ int64_t s = int64_t({} * {}) + int32_t(c.r[{}]); if (s != int32_t(s)) c.q = 1; c.r[{}] = uint32_t(s); }}", x, y, n, d);
+            return fmt("{{ int64_t s = int64_t({} * {}) + int32_t(c.r[{}]); if (s != int32_t(s)) c.q = 1; c.r[{}] = uint32_t(s); }}", x, y, n, d);
         case Kind::SmulwY:
-            return std::format("c.r[{}] = uint32_t(int32_t((int64_t(int32_t(c.r[{}])) * {}) >> 16));", d, m, y);
+            return fmt("c.r[{}] = uint32_t(int32_t((int64_t(int32_t(c.r[{}])) * {}) >> 16));", d, m, y);
         case Kind::SmlawY:
-            return std::format("{{ int64_t s = ((int64_t(int32_t(c.r[{}])) * {}) >> 16) + int32_t(c.r[{}]); if (s != int32_t(s)) c.q = 1; c.r[{}] = uint32_t(s); }}", m, y, n, d);
+            return fmt("{{ int64_t s = ((int64_t(int32_t(c.r[{}])) * {}) >> 16) + int32_t(c.r[{}]); if (s != int32_t(s)) c.q = 1; c.r[{}] = uint32_t(s); }}", m, y, n, d);
         case Kind::SmlalXY:
-            return std::format("{{ uint64_t acc = ((uint64_t(c.r[{0}]) << 32) | c.r[{1}]) + uint64_t(int64_t({2} * {3})); c.r[{1}] = uint32_t(acc); c.r[{0}] = uint32_t(acc >> 32); }}", d, n, x, y);
+            return fmt("{{ uint64_t acc = ((uint64_t(c.r[{0}]) << 32) | c.r[{1}]) + uint64_t(int64_t({2} * {3})); c.r[{1}] = uint32_t(acc); c.r[{0}] = uint32_t(acc >> 32); }}", d, n, x, y);
         default:
-            return std::format("c.r[{}] = uint32_t({} * {});", d, x, y);
+            return fmt("c.r[{}] = uint32_t({} * {});", d, x, y);
     }
 }
 
@@ -520,25 +520,25 @@ std::string Routine2Cpp::emit(const Insn& i) {
         case Kind::Alu:
             return emit_alu(i);
         case Kind::Mul: {
-            std::string acc = i.accumulate ? std::format(" + c.r[{}]", i.rn.n) : "";
-            return std::format("{{ uint32_t res = c.r[{}] * c.r[{}]{}; c.r[{}] = res;{} }}", i.rm.n, i.rs.n, acc, i.rd.n,
+            std::string acc = i.accumulate ? fmt(" + c.r[{}]", i.rn.n) : "";
+            return fmt("{{ uint32_t res = c.r[{}] * c.r[{}]{}; c.r[{}] = res;{} }}", i.rm.n, i.rs.n, acc, i.rd.n,
                                i.s ? " set_nz(c, res);" : "");
         }
         case Kind::MulLong: {
-            std::string prod = i.sign ? std::format("uint64_t(int64_t(int32_t(c.r[{}])) * int32_t(c.r[{}]))", i.rm.n, i.rs.n)
-                                      : std::format("uint64_t(c.r[{}]) * c.r[{}]", i.rm.n, i.rs.n);
-            std::string acc = i.accumulate ? std::format(" + ((uint64_t(c.r[{}]) << 32) | c.r[{}])", i.rd.n, i.rn.n) : "";
-            return std::format("{{ uint64_t p = {}{}; c.r[{}] = uint32_t(p); c.r[{}] = uint32_t(p >> 32);{} }}", prod, acc,
+            std::string prod = i.sign ? fmt("uint64_t(int64_t(int32_t(c.r[{}])) * int32_t(c.r[{}]))", i.rm.n, i.rs.n)
+                                      : fmt("uint64_t(c.r[{}]) * c.r[{}]", i.rm.n, i.rs.n);
+            std::string acc = i.accumulate ? fmt(" + ((uint64_t(c.r[{}]) << 32) | c.r[{}])", i.rd.n, i.rn.n) : "";
+            return fmt("{{ uint64_t p = {}{}; c.r[{}] = uint32_t(p); c.r[{}] = uint32_t(p >> 32);{} }}", prod, acc,
                                i.rn.n, i.rd.n, i.s ? " c.n = uint32_t(p >> 63); c.z = p == 0;" : "");
         }
         case Kind::SmlaXY: case Kind::SmulwY: case Kind::SmlawY: case Kind::SmlalXY: case Kind::SmulXY:
             return emit_dsp(i);
         case Kind::Clz:
-            return std::format("c.r[{}] = clz32(c.r[{}]);", i.rd.n, i.rm.n);
+            return fmt("c.r[{}] = clz32(c.r[{}]);", i.rd.n, i.rm.n);
         case Kind::Sat: {
             std::string m = r(i.rm.n), n = r(i.rn.n);
-            std::string second = i.op & 2 ? std::format("qadd(c, {}, {})", n, n) : n;
-            return std::format("c.r[{}] = {}(c, {}, {});", i.rd.n, i.op & 1 ? "qsub" : "qadd", m, second);
+            std::string second = i.op & 2 ? fmt("qadd(c, {}, {})", n, n) : n;
+            return fmt("c.r[{}] = {}(c, {}, {});", i.rd.n, i.op & 1 ? "qsub" : "qadd", m, second);
         }
         case Kind::Load:
             return emit_load(i);
@@ -549,45 +549,45 @@ std::string Routine2Cpp::emit(const Insn& i) {
             return emit_multi(i);
         case Kind::ThumbPop: {
             uint32_t count = uint32_t(std::popcount(i.list)) + 1;
-            std::string o = std::format("{{ uint32_t a = c.r[13]; c.r[13] = a + {};", 4 * count);
+            std::string o = fmt("{{ uint32_t a = c.r[13]; c.r[13] = a + {};", 4 * count);
             for (uint32_t k = 0; k < 8; k++) {
-                if (i.list >> k & 1) o += std::format(" c.r[{}] = rd32(a); a += 4;", k);
+                if (i.list >> k & 1) o += fmt(" c.r[{}] = rd32(a); a += 4;", k);
             }
             return o + " return; }";
         }
         case Kind::Swap:
             return i.width == 1
-                ? std::format("{{ uint32_t a = c.r[{}]; uint32_t v = rd8(a); wr8(a, uint8_t(c.r[{}])); c.r[{}] = v; }}", i.rn.n, i.rm.n, i.rd.n)
-                : std::format("{{ uint32_t a = c.r[{}]; uint32_t v = ldr32(a); wr32(a, c.r[{}]); c.r[{}] = v; }}", i.rn.n, i.rm.n, i.rd.n);
+                ? fmt("{{ uint32_t a = c.r[{}]; uint32_t v = rd8(a); wr8(a, uint8_t(c.r[{}])); c.r[{}] = v; }}", i.rn.n, i.rm.n, i.rd.n)
+                : fmt("{{ uint32_t a = c.r[{}]; uint32_t v = ldr32(a); wr32(a, c.r[{}]); c.r[{}] = v; }}", i.rn.n, i.rm.n, i.rd.n);
         case Kind::Branch:
             return i.link ? call(i.target, i.to_thumb, i.ret) : go(i.target, i.to_thumb);
         case Kind::BranchReg:
-            if (i.link) return std::format("{{ uint32_t t = {}; c.r[14] = {}; call_indirect(c, t); }}", r(i.rm), hex(i.ret));
-            if (!i.thumb && manual_call(i.addr)) return std::format("{{ call_indirect(c, c.r[{}]); }}", i.rm.n);
+            if (i.link) return fmt("{{ uint32_t t = {}; c.r[14] = {}; call_indirect(c, t); }}", r(i.rm), hex(i.ret));
+            if (!i.thumb && manual_call(i.addr)) return fmt("{{ call_indirect(c, c.r[{}]); }}", i.rm.n);
             if (i.rm.n == 14) return i.thumb ? "return;" : "{ return; }";
             return "{ " + jump(r(i.rm)) + " }";
         case Kind::ThumbPcWrite: {
             if (i.absolute && i.rm.n == 14) return "return;";
-            std::string t = i.absolute ? r(i.rm) : std::format("{} + {}", hex(i.addr + 4), r(i.rm));
-            return std::format("{{ uint32_t t = {}; {} }}", t, jump("t | 1u"));
+            std::string t = i.absolute ? r(i.rm) : fmt("{} + {}", hex(i.addr + 4), r(i.rm));
+            return fmt("{{ uint32_t t = {}; {} }}", t, jump("t | 1u"));
         }
         case Kind::Literal:
-            return std::format("c.r[{}] = {};", i.rd.n, hex(i.value));
+            return fmt("c.r[{}] = {};", i.rd.n, hex(i.value));
         case Kind::LoadAbs: {
             auto v = mod_.word(i.value);
-            return v ? std::format("c.r[{}] = {};", i.rd.n, hex(*v)) : std::format("c.r[{}] = rd32({});", i.rd.n, hex(i.value));
+            return v ? fmt("c.r[{}] = {};", i.rd.n, hex(*v)) : fmt("c.r[{}] = rd32({});", i.rd.n, hex(i.value));
         }
         case Kind::Mrs:
-            return std::format("c.r[{}] = {}(c);", i.rd.n, i.spsr ? "spsr_read" : "cpsr_read");
+            return fmt("c.r[{}] = {}(c);", i.rd.n, i.spsr ? "spsr_read" : "cpsr_read");
         case Kind::Msr:
-            return std::format("{}(c, {}, {});", i.spsr ? "spsr_write" : "cpsr_write",
+            return fmt("{}(c, {}, {});", i.spsr ? "spsr_write" : "cpsr_write",
                                i.operand.is_imm ? hex(i.operand.imm) : r(i.operand.rm.n), hex(i.value));
         case Kind::Swi:
-            return std::format("swi(c, {});", i.value);
+            return fmt("swi(c, {});", i.value);
         case Kind::Mcr:
-            return std::format("mcr(c, {}, {}, {}, {}, {}, {});", i.cp, i.op1, r(i.data), i.crn, i.crm, i.op2);
+            return fmt("mcr(c, {}, {}, {}, {}, {}, {});", i.cp, i.op1, r(i.data), i.crn, i.crm, i.op2);
         case Kind::Mrc:
-            return std::format("c.r[{}] = mrc(c, {}, {}, {}, {}, {});", i.rd.n, i.cp, i.op1, i.crn, i.crm, i.op2);
+            return fmt("c.r[{}] = mrc(c, {}, {}, {}, {}, {});", i.rd.n, i.cp, i.op1, i.crn, i.crm, i.op2);
         case Kind::Pld:
             return "/* pld */";
         case Kind::Undefined:
@@ -599,14 +599,14 @@ std::string Routine2Cpp::emit(const Insn& i) {
 std::string Routine2Cpp::run() {
     tally_.functions++;
     std::string sym = symbol(mod_, rt_);
-    std::string out = std::format("// {} ({})\n", rt_.name, rt_.thumb ? "thumb" : "arm");
+    std::string out = fmt("// {} ({})\n", rt_.name, rt_.thumb ? "thumb" : "arm");
     if (!rt_.hook.empty()) {
         // The hook gets the translated original, so it can wrap it rather than replace it.
         tally_.hooks.insert(rt_.hook);
-        out += std::format("void {0}(ntr::Cpu& c) {{\n    ntr::hle_{1}(c, &orig_{0});\n}}\n\n", sym, rt_.hook);
+        out += fmt("void {0}(ntr::Cpu& c) {{\n    ntr::hle_{1}(c, &orig_{0});\n}}\n\n", sym, rt_.hook);
         sym = "orig_" + sym;
     }
-    out += std::format("void {}(ntr::Cpu& c) {{\n    using namespace ntr;\n    NTR_ENTER({});\n", sym, hex(rt_.addr));
+    out += fmt("void {}(ntr::Cpu& c) {{\n    using namespace ntr;\n    NTR_ENTER({});\n", sym, hex(rt_.addr));
     if (rt_.end <= rt_.addr) return out + "    " + unhandled(rt_.addr, "entry outside any function") + "\n}\n\n";
 
     explore();
@@ -617,14 +617,14 @@ std::string Routine2Cpp::run() {
         if (labels_.count(addr)) out += label(addr) + ":;\n";
         const Insn& i = step.insn;
         std::string code = emit(i);
-        if (i.cond != 14) code = std::format("if ({}) {}", condition(i.cond), code);
-        out += rt_.thumb ? std::format("    /* {:08x}: {:04x} */ ", addr, i.raw & 0xFFFF)
-                         : std::format("    /* {:08x}: {:08x} */ ", addr, i.raw);
+        if (i.cond != 14) code = fmt("if ({}) {}", condition(i.cond), code);
+        out += rt_.thumb ? fmt("    /* {:08x}: {:04x} */ ", addr, i.raw & 0xFFFF)
+                         : fmt("    /* {:08x}: {:08x} */ ", addr, i.raw);
         out += code + "\n";
         uint32_t next = addr + i.size;
         auto after = std::next(it);
         if (step.falls && (after == steps_.end() || after->first != next)) {
-            if (const Routine* n = mod_.routine_at(next)) out += std::format("    {}(c); return;\n", symbol(mod_, *n));
+            if (const Routine* n = mod_.routine_at(next)) out += fmt("    {}(c); return;\n", symbol(mod_, *n));
             else out += "    " + unhandled(next, "fell off function end") + "\n";
         }
     }
