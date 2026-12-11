@@ -14,7 +14,8 @@ only what IE1 keeps elsewhere changes:
   the same memory 0x560 and 0x200 bytes lower (ADDRESSES; the ball and the camera by
   tools/port_addresses.py, the players measured in the first match of each). The bot reads the
   game code of the cartridge header the game keeps at 0x027FFE0C.
-- the goal we attack: the opponents' keeper (slot 16) stands in front of it at the kick-off.
+- the goal we attack: the opponents' keeper (the opponent deepest from ours; slot 16 in most matches) stands in
+  front of it at the kick-off, once both keepers stand in their goals.
 
 Usage: drive.py "bot N ie1 new star=SLOT" (see drive.py).
 Options read from the environment: IE1_SHOT, the distance to the goal line from which a mini-match
@@ -30,9 +31,19 @@ ADDRESSES = {"YEEF": (PLAYERS, BALL, CAMERA),
              "YEEP": (0x0225E300, 0x020C4920, 0x020C4838),
              "YEEI": (0x0225E660, 0x020C4C80, 0x020C4B98)}
 GAME_CODE = 0x027FFE0C
+# "Sortez votre stylet !" (ie2_match.STYLUS) on the French cartridge: the match's scene manager, the class of the
+# stylus screen (ov066) and ov066's code. The other cartridges keep the same memory lower, as the players and the
+# ball (their delta; not measured there).
+STYLUS = (0x02197960, 0x021691C8, 0x021662C0, 0x02169000)
+# The play screen of a match (ie2_match.PLAY: the set pieces) on the French cartridge: the scene manager and the class
+# (ov001's .data). Moved like STYLUS on the other cartridges.
+PLAY = (0x02197960, 0x02129AF4)
 # Before "Début" the slots may still hold an earlier match; the kick-off then puts each keeper in his
 # goal at once. A keeper that moves farther than this between two frames starts the field again.
 KEEPER_JUMP = 40
+# ... once both stand in their goals: after a goal the replay and the walk back move them on the way (a keeper
+# halfway up the field would give a goal in the middle of it). Mini-match keepers stand 300 apart, 11-a-side ones 680.
+KEEPERS_APART = 250
 
 
 def use_cartridge(io):
@@ -40,7 +51,17 @@ def use_cartridge(io):
     global PLAYERS, BALL, CAMERA
     code = io.read(GAME_CODE, 4).decode("ascii", "replace")
     PLAYERS, BALL, CAMERA = ADDRESSES.get(code, ADDRESSES["YEEF"])
+    shift = ADDRESSES["YEEF"][1] - BALL
+    ie2_match.STYLUS = tuple(a - shift for a in STYLUS)
+    ie2_match.PLAY = tuple(a - shift for a in PLAY)
     return code
+
+
+def their_keeper(pos):
+    """The opponents' keeper: the opponent farthest up or down the field from ours (slot 16 in most matches, not
+    in all: Shuriken's is slot 26)."""
+    if 0 not in pos: return None
+    return max((i for i in pos if i >= 16), key=lambda i: abs(pos[i][1] - pos[0][1]), default=None)
 
 
 class Layout:
@@ -59,13 +80,14 @@ class Layout:
         if self.first is not None and any(i in pos and i in prev and math.hypot(pos[i][0] - prev[i][0], pos[i][1] - prev[i][1]) > KEEPER_JUMP
                                           for i in (0, 16)):
             self.first, self.moved, self.goal = None, set(), None  # a keeper jumped: the kick-off places the players now
-        if self.first is None:
-            self.first = dict(pos)
+        apart = lambda p: 0 in p and their_keeper(p) is not None and abs(p[0][1] - p[their_keeper(p)][1]) > KEEPERS_APART
+        if self.first is None or (self.goal is None and not apart(self.first) and apart(pos)):
+            self.first, self.moved = dict(pos), set()  # (the keepers have reached their goals: learn from here)
         for i, p in pos.items():
             q = self.first.get(i)
             if q is None or math.hypot(p[0] - q[0], p[1] - q[1]) > 2: self.moved.add(i)
-        if 0 in self.first and 16 in self.first and self.goal is None:  # the two keepers frame the field
-            k0, k1 = self.first[0], self.first[16]
+        if self.goal is None and apart(self.first):  # the two keepers frame the field
+            k0, k1 = self.first[0], self.first[their_keeper(self.first)]
             self.top, self.bottom = min(k0[1], k1[1]) - 20, max(k0[1], k1[1]) + 20
             self.cx = (k0[0] + k1[0]) / 2
             self.goal = (k1[0], k1[1] - 14) if k1[1] < k0[1] else (k1[0], k1[1] + 14)
@@ -91,6 +113,8 @@ LAY = Layout()
 def install():
     """Point ie2_match at IE1's memory; returns the Bot class to use. LAY.__init__() before a new match."""
     ie2_match.snap = LAY.snap
+    ie2_match.STYLUS = STYLUS  # the cartridge's own once snap() has read its code
+    ie2_match.PLAY = PLAY
     ie2_match.DEFEND = True
     ie2_match.KEEPER_PLAYS = True
     ie2_match.GREY_PANEL = True

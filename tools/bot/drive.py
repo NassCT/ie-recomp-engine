@@ -24,7 +24,10 @@ Server:  python3 drive.py serve EXE WORKDIR SAV [extra env K=V ...]
                           Files in WORKDIR change it while it runs: "idle" (the same), "tech" (duels and the shot choice take a technique),
                           "manual" (it stops on a shot, duel or defence choice and replies "stopped STATE frame N",
                           so the driver picks the technique by hand; the same screen does not stop it again for 200 frames;
-                          words in the file, "shot duel defense", keep only those screens)
+                          words in the file, "shot duel defense", keep only those screens; "kick" also stops
+                          on a set piece's wait for the kick target, only when the file names it)
+                          The stylus screens are read from memory: "Sortez votre stylet !" gets a touch in the middle,
+                          and a set piece (kick-off, corner, free kick) a touch on a teammate ahead (ie2_match.PLAY).
     quit
   When the game restarts itself (a system reset, e.g. "Continue" after a lost match), the new process
   takes over the same pipes and the session carries on with it (Game.after_restart).

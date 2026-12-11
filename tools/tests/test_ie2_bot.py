@@ -10,6 +10,7 @@ and defence choices and leaves them to the driver, for the screens the file name
 """
 import io
 import os
+import struct
 import sys
 import tempfile
 import unittest
@@ -180,6 +181,38 @@ class ShotChoiceTest(unittest.TestCase):
         self.assertEqual(self.play(True, (grey, grey)), [(128, 170), (128, 170)])  # none: back to the choice
         self.assertEqual(self.play(True, (grey, grey), (blue, grey)), [(128, 170), (128, 170), (40, 170)])  # page 2
         self.assertEqual(self.play(True, (grey, grey), (grey, grey)), [(128, 170), (128, 170), (128, 170)])
+
+
+class BlockIO(FakeIO):
+    """Zeros, but for some blocks of memory (address: bytes)."""
+    def __init__(self, d, blocks): super().__init__(d); self.blocks = blocks
+
+    def read(self, addr, n):
+        for a, b in self.blocks.items():
+            if a <= addr and addr + n <= a + len(b): return b[addr - a:addr - a + n]
+        return bytes(n)
+
+
+class StylusTest(unittest.TestCase):
+    """IE2's "Sortez votre stylet !" (ov071) read from memory: an object after the scene manager whose first words
+    are its class and the manager; the class's first method lies in ov071's code while that overlay is loaded."""
+    def blocks(self, first_method):
+        mgr, cls, lo, hi = ie2_match.STYLUS
+        heap = bytearray(ie2_match.SCENE_SCAN)
+        struct.pack_into('<2I', heap, 0x3EE0, cls, mgr)
+        return {mgr: bytes(heap), cls: struct.pack('<I', first_method)}
+
+    def touches(self, first_method):
+        with tempfile.TemporaryDirectory() as d:
+            bot = ie2_match.Bot(io.StringIO())
+            bot(BlockIO(d, self.blocks(first_method)), 1000)
+            return [p for p in bot.plan if p]
+
+    def test_touch_in_the_middle(self):
+        self.assertEqual(self.touches(0x0216C1C4)[0], ('s', 128, 96))
+
+    def test_another_overlay_loaded(self):
+        self.assertEqual(self.touches(0x02160000), [])
 
 
 if __name__ == "__main__":

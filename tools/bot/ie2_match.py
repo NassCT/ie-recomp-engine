@@ -11,7 +11,12 @@ After a goal it touches "Retour au match"; at half time and full time "Continuer
 then A on the result board ("Victoire!").
 Penalties (in the match and the shoot-out): a tap in one of the goal's five cells.
 Set pieces: the field player nearest the ball is dragged to it ("Placez un joueur près du
-ballon") or away from it ("trop près du ballon"), then Continuer. Dialogues get A. Nothing else.
+ballon") or away from it ("trop près du ballon"), then Continuer. The kick itself ("Toucher l'endroit
+où envoyer le ballon !": kick-off, corner, free kick) is read from memory (PLAY): the kicker sends the ball
+to a teammate ahead (the star first) along a free lane, else to the teammate nearest the goal.
+"Sortez votre stylet !" before a match is read from memory too (STYLUS): a touch in the middle.
+A line of text over the field outside play (the names shown before a set piece) gets a touch.
+Dialogues get A. Nothing else.
 Memory (French cartridges of IE2; use_ie2en() for the English ones): players 0x02269F00 + 0x40*slot (x, y in 1/4096 of a pixel),
 Raimon slots 0,3,4,6-13, opponents 16-26, Axel is slot 10 in the Tempête des Gémeaux match;
 ball 0x020C4940; camera 0x020C476C (screen = world - camera, bottom screen).
@@ -40,11 +45,72 @@ IE2EN_SHIFT = 0x620
 PLAYERS_PTR = None
 
 
+# "Sortez votre stylet !": before some matches (IE2's story, IE1's friendly matches) the game shows this picture
+# and waits for a touch. It is match scene 63, the screen of an overlay of its own (IE2: 71, IE1: 66; the match's
+# table {scene, 0, flag, overlay} in ov001). Each screen is an object in the heap whose first word is its class
+# (a table of methods in its overlay's .data) and whose second word is the scene manager. Many overlays share the
+# bottom screen's area, so a class address alone could be another overlay's: the class's first method must also
+# lie in the stylus overlay's code, i.e. that overlay is the one loaded. STYLUS = (scene manager, class, start and
+# end of the overlay's .text). The object is looked for in the SCENE_SCAN bytes after the manager; it stays there
+# (and the bot keeps touching the screen now and then) until the match intro replaces it.
+STYLUS = (0x0219B920, 0x0216C3A8, 0x02169240, 0x0216C1C8)  # IE2, French cartridges: ov071
+SCENE_SCAN = 0x8000
+# Set pieces ("Toucher l'endroit où envoyer le ballon !": the kick-off, corners, free kicks): the match's play screen
+# is the scene manager's current object (manager + 0x80) and its class is in ov001's .data. Its word +8 is the
+# match state (4: the ball is in play or about to be; 0 before the kick-off, 0xb duels, 0x3c the names shown before
+# a set piece...), its byte +0x20 is 1 once the play has started. While the game waits for the kick target, the state
+# is 4 and nothing moves: no player, not the ball (in open play somebody always moves). The bot counts the frames
+# without a move (SET_PIECE_STILL) while the state says play. PLAY = (scene manager, class of the play screen).
+PLAY = (0x0219B920, 0x0212A908)  # IE2, French cartridges
+SET_PIECE_STILL = 8
+
+
 def use_ie2en():
     """Read the European cartridges' memory (drive.py "bot N ie2en")."""
-    global PLAYERS, BALL, CAMERA, PLAYERS_PTR
+    global PLAYERS, BALL, CAMERA, PLAYERS_PTR, STYLUS, PLAY
     PLAYERS, BALL, CAMERA = 0x02269CE0, 0x020C4940 - IE2EN_SHIFT, 0x020C476C - IE2EN_SHIFT
     PLAYERS_PTR = 0x020E9378 - IE2EN_SHIFT  # 0x020E9378 on the French cartridges
+    STYLUS = tuple(a - IE2EN_SHIFT for a in STYLUS)  # not measured on these cartridges: the shift of the rest
+    PLAY = tuple(a - IE2EN_SHIFT for a in PLAY)  # idem
+
+
+class SceneWatch:
+    """Is the stylus screen (STYLUS) up? Read from memory: the heap after the scene manager is scanned at most
+    every RESCAN frames; in between, only the object found last is read again."""
+    RESCAN = 30
+
+    def __init__(self):
+        self.at, self.scanned = None, -10 ** 9
+
+    def loaded(self, io):
+        """The stylus overlay is the one in its area: its class's first method is in its code."""
+        _, cls, lo, hi = STYLUS
+        return lo <= struct.unpack('<I', io.read(cls, 4))[0] < hi
+
+    def stylus(self, io, f):
+        if STYLUS is None: return False
+        mgr, cls = STYLUS[:2]
+        if self.at is not None:
+            if struct.unpack('<2I', io.read(self.at, 8)) == (cls, mgr) and self.loaded(io): return True
+            self.at = None
+        if f - self.scanned < self.RESCAN: return False
+        self.scanned = f
+        words = struct.unpack(f'<{SCENE_SCAN // 4}I', io.read(mgr, SCENE_SCAN))
+        at = next((i for i in range(len(words) - 1) if words[i] == cls and words[i + 1] == mgr), None)
+        if at is None or not self.loaded(io): return False
+        self.at = mgr + 4 * at
+        return True
+
+
+def play_state(io):
+    """(state, started) of the match's play screen (PLAY), or None when it is not the current screen."""
+    if PLAY is None: return None
+    mgr, cls = PLAY
+    obj = struct.unpack('<I', io.read(mgr + 0x80, 4))[0]
+    if not 0x02000000 <= obj < 0x02400000 - 0x24: return None
+    head = io.read(obj, 0x24)
+    if struct.unpack_from('<2I', head) != (cls, mgr): return None
+    return struct.unpack_from('<I', head, 8)[0], head[0x20]
 
 
 def players(io):
@@ -149,6 +215,7 @@ def seg_dist(p, a, b):
 class Bot:
     def __init__(self, log):
         self.plan, self.log, self.last, self.frozen, self.wait = [], log, None, 0, 0
+        self.scenes = SceneWatch()
 
     def say(self, s): self.log.write(s + "\n"); self.log.flush()
 
@@ -214,6 +281,7 @@ class Bot:
         if f % 100 == 0 and R: self.say(f"{f} {u} ball={tuple(round(v) for v in ball)} holder={h} goal={GOAL[1]}")
         key = (round(ball[0]), round(ball[1]))
         self.frozen = self.frozen + 1 if key == self.last else 0; self.last = key
+        u = self.read_set_piece(io, f, pos, ball, u)
         if self.plan:
             it = self.plan.pop(0)
             if it is None: return "-", -1, -1
@@ -230,15 +298,23 @@ class Bot:
                     return "-", -1, -1
                 else: self.notech = f + 400; self.tap_s(128, 176); self.say(f"{f} no technique usable, back")
                 self.plan += [None] * 40 + [('c',)]; return "-", -1, -1
-            if it[0] == 'h': x, y = scr(cam, *pos[self.holder_at_plan]); return "-", x, y - 6
+            if it[0] == 'h':
+                if self.holder_at_plan not in pos: self.plan = []; return "-", -1, -1  # no longer on the field read
+                x, y = scr(cam, *pos[self.holder_at_plan]); return "-", x, y - 6
             x, y = (it[1], it[2]) if it[0] == 's' else scr(cam, it[1], it[2])
             return "-", *clamp(x, y)
-        if u in ('shot', 'duel', 'defense') and os.path.exists(f"{io.dir}/manual") and f > getattr(self, 'nostop', 0) \
-                and u in (open(f"{io.dir}/manual").read().split() or [u]):  # a file WORKDIR/manual (its words: the screens)
-            self.stop, self.nostop = u, f + 200  # hand the choice to the driver (drive.py stops)
-            self.say(f"{f} {u}, stopped for a manual choice"); return "-", -1, -1
+        m = 'kick' if u == 'set piece' else u
+        if m in ('shot', 'duel', 'defense', 'kick') and os.path.exists(f"{io.dir}/manual") and f > getattr(self, 'nostop', 0) \
+                and m in (open(f"{io.dir}/manual").read().split() or [m] if m != 'kick' else open(f"{io.dir}/manual").read().split()):  # a file WORKDIR/manual (its words: the screens; "kick" only when named)
+            self.stop, self.nostop = m, f + 200  # hand the choice to the driver (drive.py stops)
+            self.say(f"{f} {m}, stopped for a manual choice"); return "-", -1, -1
         if u == 'dialogue':
             self.plan = [('k', 'A')] * 2 + [None] * 10; return "-", -1, -1
+        if self.scenes.stylus(io, f):  # "Sortez votre stylet !" (read from memory): a touch in the middle
+            if f >= getattr(self, 'next_stylus', 0):
+                self.next_stylus = f + 90
+                self.tap_s(128, 96); self.say(f"{f} stylus prompt, touch")
+            return "-", -1, -1
         if u == 'duel':
             if os.path.exists(f"{io.dir}/tech") and f > getattr(self, 'notech', 0):  # a file WORKDIR/tech: the first technique
                 self.tap_s(128, 176); self.plan += [None] * 30; self.tap_s(55, 176); self.plan += [None] * 40 + [('c',)]
@@ -293,6 +369,12 @@ class Bot:
             else:
                 self.tap_s(72, 178)
             self.plan += [None] * 40; return "-", -1, -1
+        if u == 'set piece' and R and G:
+            self.set_piece(f, pos, cam, ball); return "-", -1, -1
+        if u == 'touch':  # a line of text over the field outside play (the names before the kick-off...): a touch goes on
+            if f >= getattr(self, 'next_touch', 0):
+                self.next_touch = f + 60; self.tap_s(128, 96); self.say(f"{f} text over the field, touch")
+            return "-", -1, -1
         if u in ('play', 'kick') and R and G and h in R and (h != 0 or KEEPER_PLAYS) and not (u == 'play' and (IDLE or os.path.exists(f"{io.dir}/idle"))):  # idle still kicks off  # the slots fill in after Début
             self.holder_at_plan = h
             self.field(f, pos, cam, h, u == 'kick'); return "-", -1, -1
@@ -304,6 +386,43 @@ class Bot:
         if u == 'other' and self.frozen > 120:
             self.frozen = 0; self.plan = [('k', 'A')] * 2 + [None] * 10
         return "-", -1, -1
+
+    def read_set_piece(self, io, f, pos, ball, u):
+        """The screen as memory tells it: 'set piece' while the game waits for the kick target (PLAY state 4, play
+        started, nothing moved for SET_PIECE_STILL frames); a picture taken for one ('kick') outside play is 'touch'.
+        Pictures alone decide until the play screen has been found once (another cartridge, another match screen)."""
+        st = play_state(io)
+        if st is not None: self.play_seen = True
+        if not getattr(self, 'play_seen', False): return u
+        key = (tuple(sorted(pos.items())), ball)
+        self.still = getattr(self, 'still', 0) + 1 if key == getattr(self, 'still_key', None) else 0
+        self.still_key = key
+        if st is not None and st[0] == 4 and st[1] == 1 and self.still >= 2:  # (the game moves things every other frame)
+            return 'set piece' if self.still >= SET_PIECE_STILL else 'wait'
+        if u == 'kick': return 'touch' if st is None or st[0] != 4 else 'play'
+        return u
+
+    def set_piece(self, f, pos, cam, ball):
+        """The kick of a set piece: to a teammate in front of the goal (the star first), along a free lane if one is."""
+        if self.plan: return
+        ours = [i for i in R if i != 0]
+        if not ours: return
+        k = min(R, key=lambda i: math.hypot(pos[i][0] - ball[0], pos[i][1] - ball[1]))  # the kicker
+        if math.hypot(pos[k][0] - ball[0], pos[k][1] - ball[1]) > 40: return  # theirs to take
+        gd = lambda p: abs(p[1] - GOAL[1])
+        mates = [i for i in ours if i != k and math.hypot(pos[i][0] - pos[k][0], pos[i][1] - pos[k][1]) > 40]
+        star = STAR if STAR in mates else None
+        free = [i for i in mates if self.lane_clear(pos, pos[k], pos[i])]
+        order = ([star] if star in free else []) + sorted(free, key=lambda i: gd(pos[i])) + sorted(mates, key=lambda i: gd(pos[i]))
+        self.set_tries = getattr(self, 'set_tries', 0) + 1 if getattr(self, 'set_at', None) == ball[:2] else 0
+        self.set_at = ball[:2]
+        if order:
+            m = order[self.set_tries % len(order)]  # the game took no kick from the last touch: the next one
+            x, y = scr(cam, pos[m][0], pos[m][1] - 8)
+            self.say(f"{f} set piece {k}->{m}")
+        else:
+            x, y = scr(cam, *GOAL); self.say(f"{f} set piece {k}->goal")
+        self.tap_s(*clamp(x, y)); self.plan += [None] * 30
 
     def defend(self, f, pos, cam, ball):
         """The opponents have the ball (or nobody): drag our field player nearest to it onto it."""

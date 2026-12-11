@@ -17,6 +17,13 @@ table in [`OVERLAYS.md`](OVERLAYS.md).
   and lane 1 for the top screen. The layout is +0x08/+0x0C op per lane (1 push, 2 pop, 0 set), +0x18/+0x1C depth
   per lane, and entry(d, lane) = S + 0x20 + d*24 + lane*12 with the target scene at +8.
   Scene ids come from the scripts. There are no constants in the code for them.
+  Each screen is an object in the heap: word 0 its class (a table of methods in its overlay's .data),
+  word 1 the manager; manager +0x80 points to the current bottom-screen object. In a match it is the
+  play screen (class 0x02129AF4, ov001): +8 the match state (0 before the kick-off and during the
+  placement, 4 play, 0xb duels, 0x3c the names shown before a set piece), +0x20 a byte set once the
+  play has started. A set piece waiting for its kick target ("Toucher l'endroit où envoyer le
+  ballon !") is state 4 with nothing moving. Match scene 63 is "Sortez votre stylet !" (overlay 66,
+  class 0x021691C8). The match bot reads both (`tools/bot/ie1_match.py`, `STYLUS` and `PLAY`).
 - Tables of `{scene, 0, flag, overlay}` records map a scene to its overlays. ov000 has one for the
   field, ov001 for the match and ov003 for the title and multiplayer menus. Most menus have a
   bottom overlay (lane 0) and a top one (lane 1). Without its own top overlay a menu uses 79
