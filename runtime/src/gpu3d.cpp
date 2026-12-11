@@ -1902,6 +1902,7 @@ uint32_t depth_of(const Polygon& p, float z, float w) {
 struct PolySetup {
     uint32_t attr, alpha, mode, id, disp3d, alpha_ref;
     bool wireframe, alpha_test, blending, antialias, depth_equal, update_depth, shadow_mask;
+    bool shared_edges;  // anti-aliased opaque polygon: also draws over the far half of its edge pixels
     float scale;
 };
 
@@ -1921,9 +1922,13 @@ PolySetup setup_polygon(const Polygon& p) {
     s.depth_equal = p.attr & (1u << 14);
     s.update_depth = !p.translucent || (p.attr & (1u << 11));
     s.shadow_mask = s.mode == 3 && s.id == 0;
+    s.shared_edges = s.antialias && !p.translucent && !s.wireframe && s.mode != 3;
     s.scale = float(g_scale);
     return s;
 }
+
+// How far apart two polygons' depths may be for them to share an edge (as for DEPTH_TEST_EQUAL).
+constexpr uint32_t kSharedEdgeDepth = 0x200;
 
 // Draws fan triangle (0, k, k + 1) of the polygon, rows y with y % bands == band only.
 void draw_fan_triangle(const Polygon& p, const PolySetup& ps, int k, int band, int bands) {
@@ -1950,10 +1955,21 @@ void draw_fan_triangle(const Polygon& p, const PolySetup& ps, int k, int band, i
         const float len = std::hypot(ex[i], ey[i]);
         to_pixels[i] = len > 0 ? std::fabs(area) / len : 0;
     }
-    const int x0 = std::max(0, int(std::floor(std::min({sx[0], sx[1], sx[2]}))));
-    const int x1 = std::min(g_width - 1, int(std::ceil(std::max({sx[0], sx[1], sx[2]}))));
-    const int y0 = std::max(0, int(std::floor(std::min({sy[0], sy[1], sy[2]}))));
-    const int y1 = std::min(g_height - 1, int(std::ceil(std::max({sy[0], sy[1], sy[2]}))));
+    // Anti-aliasing blends a partly covered pixel with what lay under it when it was drawn. Where
+    // two polygons of a surface share an edge, the pixel centre gives each edge pixel to one of
+    // them only, so the first one's edge pixels kept the clear color under them and the seam
+    // showed the 2D layers below as a thin dark line (IE2, the ground around the river pitch:
+    // dotted at 1x, continuous lines at 2x and 4x). So the polygon also draws the pixels whose
+    // centres lie within half a native pixel outside its outline (shared_edge below), over
+    // another opaque polygon at the same depth only, with the rest of the coverage: the edge
+    // pixel ends up a mix of the two polygons, as the coverage says.
+    const float reach = ps.shared_edges ? 0.5f * ps.scale : 0.0f;  // in pixels, outside the outline
+    float limit[3];  // smallest barycentric weight drawn: below 0 by reach on outline edges
+    for (int i = 0; i < 3; i++) limit[i] = outline[i] && to_pixels[i] > 0 ? -reach / to_pixels[i] : 0.0f;
+    const int x0 = std::max(0, int(std::floor(std::min({sx[0], sx[1], sx[2]}) - reach)));
+    const int x1 = std::min(g_width - 1, int(std::ceil(std::max({sx[0], sx[1], sx[2]}) + reach)));
+    const int y0 = std::max(0, int(std::floor(std::min({sy[0], sy[1], sy[2]}) - reach)));
+    const int y1 = std::min(g_height - 1, int(std::ceil(std::max({sy[0], sy[1], sy[2]}) + reach)));
     // Attributes divided by w, for perspective-correct interpolation.
     float inv_w[3], rgb_w[3][3], u_w[3], v_w[3];
     for (int i = 0; i < 3; i++) {
@@ -1973,7 +1989,8 @@ void draw_fan_triangle(const Polygon& p, const PolySetup& ps, int k, int band, i
         for (int i = 0; i < 3; i++) {
             // The edge function, k - d * px, must have the sign of the area.
             const double d = double(ey[i]) * orient;
-            const double kk = (double(ex[i]) * (py - oy[i]) + double(ey[i]) * ox[i]) * orient;
+            const double kk = (double(ex[i]) * (py - oy[i]) + double(ey[i]) * ox[i]) * orient -
+                              double(limit[i]) * std::fabs(area);
             if (d > 0) hi = std::min(hi, kk / d);
             else if (d < 0) lo = std::max(lo, kk / d);
             else if (kk < 0) lo = hi + 1;
@@ -1990,11 +2007,12 @@ void draw_fan_triangle(const Polygon& p, const PolySetup& ps, int k, int band, i
             const float px = x + 0.5f;
             float b[3];
             b[0] = (row_part[0] - ey[0] * (px - ox[0])) / area;
-            if (b[0] < 0) continue;
+            if (b[0] < limit[0]) continue;
             b[1] = (row_part[1] - ey[1] * (px - ox[1])) / area;
-            if (b[1] < 0) continue;
+            if (b[1] < limit[1]) continue;
             b[2] = (row_part[2] - ey[2] * (px - ox[2])) / area;
-            if (b[2] < 0) continue;
+            if (b[2] < limit[2]) continue;
+            const bool shared_edge = b[0] < 0 || b[1] < 0 || b[2] < 0;  // centre outside the outline
             float edge_dist = 1e9f;  // to the closest outline edge
             for (int i = 0; i < 3; i++) {
                 if (outline[i]) edge_dist = std::min(edge_dist, b[i] * to_pixels[i]);
@@ -2011,10 +2029,11 @@ void draw_fan_triangle(const Polygon& p, const PolySetup& ps, int k, int band, i
             // screen, where the background showed through the pitch in streaks).
             const float z = v[0]->z + b[1] * (v[1]->z - v[0]->z) + b[2] * (v[2]->z - v[0]->z);
             const float iw = inv_w[0] + b[1] * (inv_w[1] - inv_w[0]) + b[2] * (inv_w[2] - inv_w[0]);
-            const float w = 1.0f / iw;
+            float w = 1.0f / iw;
             const uint32_t depth = depth_of(p, z, w);
-            const bool passes = ps.depth_equal ? (depth >= depth_px ? depth - depth_px : depth_px - depth) <= 0x200
-                                               : depth < depth_px;
+            const uint32_t depth_gap = depth >= depth_px ? depth - depth_px : depth_px - depth;
+            if (shared_edge && (!(flags & kOpaque) || (flags & kTranslucent) || depth_gap > kSharedEdgeDepth)) continue;
+            const bool passes = shared_edge || (ps.depth_equal ? depth_gap <= 0x200 : depth < depth_px);
             if (ps.shadow_mask) {  // shadow volume: marks where it fails the depth test
                 if (!passes) flags |= kShadowMask;
                 continue;
@@ -2025,12 +2044,20 @@ void draw_fan_triangle(const Polygon& p, const PolySetup& ps, int k, int band, i
                 flags &= ~kShadowMask;
             }
 
+            if (shared_edge) {
+                // Colors and texels from the closest point of the outline: past it, the texture
+                // coordinates leave the polygon's part of the texture.
+                for (float& bi : b) bi = std::max(bi, 0.0f);
+                const float sum = b[0] + b[1] + b[2];
+                for (float& bi : b) bi /= sum;
+                w = 1.0f / (b[0] * inv_w[0] + b[1] * inv_w[1] + b[2] * inv_w[2]);
+            }
             float col[3];
             for (int c = 0; c < 3; c++) col[c] = (b[0] * rgb_w[0][c] + b[1] * rgb_w[1][c] + b[2] * rgb_w[2][c]) * w;
             const float s = (b[0] * u_w[0] + b[1] * u_w[1] + b[2] * u_w[2]) * w;
             const float t = (b[0] * v_w[0] + b[1] * v_w[1] + b[2] * v_w[2]) * w;
             Texel out = shade(p, col, s, t, ps.alpha, ps.disp3d);
-            if (out.a == 0) continue;
+            if (out.a == 0 || (shared_edge && out.a < 31)) continue;
             if (ps.alpha_test && out.a <= ps.alpha_ref) continue;
             uint16_t color = pack555(out);
             if (out.a < 31) {
@@ -2045,8 +2072,8 @@ void draw_fan_triangle(const Polygon& p, const PolySetup& ps, int k, int band, i
                 g_translucent_id[at] = uint8_t(ps.id);
             } else {
                 // Pixel centres within half a pixel of an outline edge are partly covered: 0.5
-                // on the edge, 1 half a pixel inside.
-                const float cover = ps.antialias ? std::min(1.0f, 0.5f + edge_dist / ps.scale) : 1.0f;
+                // on the edge, 1 half a pixel inside, 0 half a pixel outside (shared edges).
+                const float cover = ps.antialias ? std::clamp(0.5f + edge_dist / ps.scale, 0.0f, 1.0f) : 1.0f;
                 const uint8_t amount = uint8_t(cover * 31 + 0.5f);
                 flags = (flags & ~(kTranslucent | kAntialias)) | kOpaque | (amount < 31 ? kAntialias : 0);
                 g_coverage[at] = {g_back.color[at], g_back.alpha[at], amount};
@@ -2057,7 +2084,7 @@ void draw_fan_triangle(const Polygon& p, const PolySetup& ps, int k, int band, i
             g_back.color[at] = color;
             g_back.alpha[at] = out.a;
             g_back.sprite[at] = p.sprite;
-            if (ps.update_depth) depth_px = depth;
+            if (ps.update_depth && !shared_edge) depth_px = depth;
             flags = (flags & ~kFog) | fog_flag;
         }
     }

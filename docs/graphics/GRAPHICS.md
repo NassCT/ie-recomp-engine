@@ -21,7 +21,11 @@ ship.
   drawn at the start of the next frame, as on the hardware
 - [x] Banded rasterizer, up to 16 threads (`BandPool`, `NTR_3D_THREADS`), the same image with any number
 - [x] Z/W-buffer, the seven texture formats (cache in `decode_textures`), modulate/decal/toon/highlight/shadow,
-  translucency, alpha test, polygon ID, edge marking, fog and the DS's AA
+  translucency, alpha test, polygon ID, edge marking, fog and the DS's AA. The AA blends a partly covered edge
+  pixel with what lay under it; an anti-aliased opaque polygon also draws the pixels just outside its outline (up
+  to half a native pixel) over another opaque polygon at the same depth, so the seam two polygons share is a mix
+  of both and never shows the layers below (thin dark lines along the ground's triangles otherwise, worst at 2×
+  and up; `test_ie2_ground_seams.py`)
 - [x] Internal resolution from 1× to 10× (`resolution_3d`, `NTR_3D_SCALE`, `kMax3dScale`); the game reads
   `g_native` and the window uses the large frame (`gpu3d_hi_row_color/alpha`)
 - [x] 2D + 3D composition on the CPU (`runtime/src/gpu2d.cpp`), 2D layers stretched
