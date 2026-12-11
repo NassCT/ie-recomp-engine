@@ -4,19 +4,25 @@
       "id": "hd_font",
       "label": {
         "en": "Text font (HD)",
-        "fr": "Police du texte (HD)"
+        "fr": "Police du texte (HD)",
+        "it": "Carattere del testo (HD)",
+        "ja": "テキストのフォント（HD）"
       },
       "hint": {
-        "en": "Drawn at the high resolution, with the 3D resolution above 1×. The text stays in the same place.",
-        "fr": "Dessinée en haute résolution, avec la 3D au-dessus de 1×. Le texte reste au même endroit."
+        "en": "« The game's letters » keeps the DS's text as it is. A font draws the text again at high resolution, with the 3D resolution above 1×, in the same place.",
+        "fr": "« Les lettres du jeu » garde le texte de la DS tel quel. Une police redessine le texte en haute résolution, avec la 3D au-dessus de 1×, à la même place.",
+        "it": "«Le lettere del gioco» lascia il testo del DS com’è. Un carattere ridisegna il testo ad alta risoluzione, con la 3D sopra 1×, allo stesso posto.",
+        "ja": "「ゲームの文字」は DS の文字をそのまま使います。フォントを選ぶと、3D 解像度が 1× より上のとき、同じ位置に高解像度で描き直します。"
       },
       "default": "default",
       "options": [
         {
           "id": "default",
           "label": {
-            "en": "The game's letters",
-            "fr": "Les lettres du jeu"
+            "en": "The game's letters (unchanged)",
+            "fr": "Les lettres du jeu (inchangées)",
+            "it": "Le lettere del gioco (invariate)",
+            "ja": "ゲームの文字（そのまま）"
           }
         },
         {

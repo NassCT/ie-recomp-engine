@@ -6,7 +6,7 @@
   <br><sub><b>Left:</b> the DS (×1, both screens as on the console). <b>Right:</b> the same frame in the port: 3D ×4, SMAA, HD text, widescreen 16:9.</sub>
 </p>
 
-A native PC port of **Inazuma Eleven 2** (Tempête de Feu / Firestorm and Tempête de Glace / Blizzard) and, in progress,
+A native PC port of **Inazuma Eleven 2** (Tempête de Feu / Firestorm and Tempête de Glace / Blizzard) and
 **Inazuma Eleven** (Nintendo DS) by **static recompilation**: the game's ARM code is translated to C++ and compiled for
 the PC, and the DS hardware it used (2D and 3D graphics, sound, touch screen, cartridge, ARM7) is reimplemented around
 it. No emulator.
@@ -35,7 +35,8 @@ engine's kit, checks your dump and compiles the game on your PC.
   the matches), all remappable; a pause menu in English, French, Italian or Japanese.
 - Local achievements per save, Discord Rich Presence, and a session log with an exact replay for bug reports (F8).
 - Mods as folders or `.zip` files, as BPS patches with no game data ([`MODS.md`](docs/modding/MODS.md)); the
-  `TexteHD` mod draws the game's letters again at the window's resolution.
+  `TexteHD` mod (« HD text (choose a font) ») draws the game's text again at the window's resolution with a font
+  picked in its options; by default it replaces nothing.
 
 <p align="center">
   <img src="docs/media/widescreen-21-9.webp" width="740" alt="Ehime in the 21:9 ultrawide layout: the 3D widened, the map in a corner">

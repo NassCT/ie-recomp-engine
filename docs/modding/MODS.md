@@ -5,6 +5,53 @@ just put it there: the launcher shows that folder's mods on the **Mods** page, w
 and ordered. The game reads the mod's files instead of the original ones, straight from the folder or from inside
 the `.zip` (without extracting it); `ie2firestorm.pak` is never changed.
 
+## Your first mod in 5 minutes
+
+A tiny mod that needs no game file: it plays a tone of your own in place of the title screen's music. It shows
+the whole path: a folder, its `mod.ini`, a `.zip`, the launcher, a check, and how to take it away.
+
+1. **The folder.** Make a folder `my-first-mod` with this `mod.ini` in it:
+
+   ```ini
+   [mod]
+   name = My first mod
+   version = 1.0
+   author = Your name
+   description = A tone in place of the title screen's music.
+   game = BEEF, BEBF
+   ```
+
+   `game` is the code of your cartridge (README's table): `BEEF, BEBF` for the French *Inazuma Eleven 2*,
+   `BEEP, BEBP` for the European one, `YEEF`, `YEEP` or `YEEI` for *Inazuma Eleven*. The launcher refuses a mod
+   made for another game.
+
+2. **The music.** Put a WAV file of your own at `my-first-mod/music/TITLE.wav` (the title theme's stream is
+   `TITLE`; see **Music** below). Any WAV works; to make one, this writes 10 seconds of a soft 440 Hz tone:
+
+   ```sh
+   mkdir -p my-first-mod/music
+   python3 -c "import math,struct,wave;w=wave.open('my-first-mod/music/TITLE.wav','wb');w.setnchannels(1);w.setsampwidth(2);w.setframerate(32768);w.writeframes(b''.join(struct.pack('<h',int(4000*math.sin(2*math.pi*440*i/32768))) for i in range(327680)));w.close()"
+   ```
+
+3. **The `.zip`.** Zip the folder: on Windows, right-click it, **Send to › Compressed (zipped) folder**; on Linux
+   or macOS, `zip -r my-first-mod.zip my-first-mod`. `mod.ini` may sit at the root of the zip or in its single
+   folder.
+
+4. **Install it.** In the launcher's **Mods** page, drag `my-first-mod.zip` onto the window, or click
+   **Install a mod** (or the « Drop a mod here or click to install it » box) and pick it. A new mod is installed
+   turned off: click it, then the **Disabled** button, which becomes **Enabled**.
+
+5. **Check it.** Start the game: the title screen plays your tone. If not, the mod's page in the launcher shows
+   its errors, and the game's session log (Settings › Folders › Logs, then `sessions/`) has `[mods]` lines:
+   `[mods] my-first-mod.zip v1.0: 0 files, 0 overlays`, then `[mods] my-first-mod.zip: 1 music tracks`.
+
+6. **Take it away.** Turn it off (the same button), or **Uninstall** it: it goes to the Mods page's
+   « Uninstalled » list (`mods/.deleted/`), from where it can be put back.
+
+The same steps hold for every kind of mod below: only what goes in the folder changes (`files/` for the game's
+files, `hd/` for HD text and textures, `music/` for music). A mod that replaces the game's files carries game data:
+share it as patches (**Patches** below, `tools/mod.py patch`).
+
 ## What a mod can change
 
 | Can | How |
@@ -100,15 +147,16 @@ The patches are applied when the game opens, in the background, like the compres
 of patched files cost about 0.1 s more at start.
 
 **Mod options.** A `settings.json` next to `mod.ini` lists what the player can choose in the mod. The options show
-in Settings → **Mods** (in the launcher and in the pause menu, the Esc key): the list of the mods that have options
-and, when one is opened, its submenu, with a dropdown per option; in the launcher's Mods tab, the "Settings" button on
-the mod's row goes straight to the submenu. The submenu and the button only work with the mod on. The choice goes to `ie2firestorm.ini`, under
-`[mod_settings]`, by the mod's name (`name` in `mod.ini`), so it also holds for the mod's new versions:
+in the game's pause menu (the Esc key), Settings → **Mods**: the list of the mods that have options and, when one is
+opened, its submenu, with a dropdown per option (the launcher's Mods page says they are there). The submenu only
+works with the mod on. The choice goes to `ie2firestorm.ini`, under
+`[mod_settings]`, by the mod's name (`name` in `mod.ini`), so it also holds for the mod's new versions (and a mod
+renamed starts again from its defaults):
 
 ```json
 {"settings": [{
   "id": "hd_font",
-  "label": {"en": "Text font (HD)", "fr": "Police du texte (HD)"},
+  "label": {"en": "Text font (HD)", "fr": "Police du texte (HD)", "it": "Carattere del testo (HD)"},
   "hint": {"en": "...", "fr": "..."},
   "default": "default",
   "options": [{"id": "default", "label": {"en": "Default", "fr": "Par défaut"}},
@@ -121,8 +169,10 @@ the mod's row goes straight to the submenu. The submenu and the button only work
 My translation / hd_font = my-font
 ```
 
-A label or hint is a text (any language) or `{"en": ..., "fr": ...}` (English is shown when French is missing). What an option does is up to the port; there is
-one today: `hd_font`, the font of the HD text (below), with `default` for the game's own letters.
+A label or hint is a text (any language) or `{"en": ..., "fr": ..., "it": ..., "ja": ...}` (the interface's language,
+else English). `mod.ini`'s `name` and `description` have one language only. What an option does is up to the port;
+there is one today: `hd_font`, the font of the HD text (below), with `default` for the game's own letters, left
+exactly as the game draws them (no HD font is used).
 
 **HD text.** With the 3D resolution above 1×, the port can draw the game's letters again at the high resolution with
 a TrueType font of the mod. `hd/fonts.json` lists the fonts the mod offers, each with the file for each font of the
@@ -138,8 +188,8 @@ glyphs of the font the mod gives the game (0: none):
 }
 ```
 
-The `hd_font` option of `settings.json` picks one of them by id (`default`: none); without the option, the first one
-is used. In the pause menu the change applies at once. The `TexteHD` mod that comes with IE2 (`config/ie2fr/mods/TexteHD`)
+The `hd_font` option of `settings.json` picks one of them by id (`default`: none, the game's own pixels stay);
+without the option, the first one is used. In the pause menu the change applies at once. The `TexteHD` mod that comes with IE2 (`config/ie2fr/mods/TexteHD`)
 is made by `tools/hd_text.py`, from the game's fonts. Each HD letter is fitted into the letter of the game's
 font, to the height and center of its ink (narrowed when wider), so the text stays in the same place with the same
 spacing; a letter the TrueType font does not have (kana, kanji) stays as the game draws it. It covers the text on
@@ -229,8 +279,10 @@ music use the slots of the game without mods. The pause menu names the mods the 
 ### Launcher (Mods page)
 
 The launcher, IE Recomp (the [ie-recomp](https://github.com/NassCT/ie-recomp) repository), lists the mods of the
-`mods/` folder, adds them (a `.zip` or a folder, also by dragging it onto the window), turns them on and off, orders
-them and removes them. The mods that come with the game (below) can be turned off, not removed.
+`mods/` folder, adds them (« Install a mod »: a `.zip` or a folder, also by dragging it onto the window; a new mod
+starts turned off), turns them on and off, orders them and uninstalls them (set aside in `mods/.deleted/`, put back
+from « Uninstalled »). The mods that come with the game (below) can be turned off, not uninstalled. Example:
+**Your first mod in 5 minutes**, at the top.
 
 The game itself does the check with `ie2 --check-mods` (one line per mod and per problem).
 
@@ -291,12 +343,15 @@ your own PC.
 ## Mods that come with the game
 
 `config/<game>/mods/` holds the mods the project maintains for the game, one per folder, with no game data.
-`tools/release.py` puts them in the kit (`mods/`); the launcher installs them with the game and they can be turned
-off, not removed. For IE2:
+`tools/release.py` puts them in the kit (`mods/`). The launcher copies them again into the player's `mods/` at every
+start and before every game (the kit's copy replaces what is there: a folder changed or deleted by hand comes back), turns each on the
+first time it sees it (`builtin_mods_seen` in the launcher's settings), and leaves it as the player set it after
+that: turned off, it stays off. They can be turned off, not uninstalled (« Comes with the game »). For IE2 (French
+and European cartridges; none yet for Inazuma Eleven):
 
 | Mod | What it is |
 |---|---|
-| `TexteHD` | the game's letters drawn again at the window's resolution (**HD text** above), with Atkinson Hyperlegible or Rubik (SIL Open Font License, licences in `hd/`); made by `tools/hd_text.py` |
+| `TexteHD`: « Texte HD (police au choix) », « HD text (choose a font) » | the game's text drawn again at the window's resolution with a font picked in its options, Atkinson Hyperlegible or Rubik (**HD text** above; SIL Open Font License, licences in `hd/`). Its default, « The game's letters », replaces nothing: on, with that default, the text is the DS's. Made by `tools/hd_text.py` (`--text-only` writes its `mod.ini` and `settings.json` again without the game); the folder name `TexteHD` is its id, kept |
 
 ## Planned kinds of mod
 

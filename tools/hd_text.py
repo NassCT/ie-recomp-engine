@@ -3,6 +3,7 @@
 
   python3 tools/hd_text.py build/ie2fr.pak            # writes config/ie2fr/mods/TexteHD
   python3 tools/hd_text.py retail.nds --out <folder>
+  python3 tools/hd_text.py --text-only --game ie2en    # only mod.ini and settings.json again
 
 The HD text engine (runtime/src/text_hd.cpp) draws each letter of the game's fonts with a
 TrueType font of a mod, fitted into the game's letter (docs/modding/MODS.md, "HD text"). The mod
@@ -14,8 +15,18 @@ their plain form, kana kept: a letter the TrueType font does not have stays as t
 
 The mod holds no game data: its fonts.json is a list of Unicode characters, its fonts are under
 the SIL Open Font License (Atkinson Hyperlegible, Rubik), with their licences. tools/release.py
-puts it in the package as mods/TexteHD (the player turns it on in the launcher's Mods page and
-picks the font there or in the pause menu).
+puts it in the package as mods/TexteHD (the launcher turns it on the first time it sees it; the
+player picks the font in the pause menu's Mods page).
+
+What the mod does by default: nothing visible. Its "hd_font" option starts on "default", « the
+game's letters », which loads no TrueType font (runtime/src/mods.cpp, mods_apply_settings): the
+text stays exactly as the DS draws it, pixels included. Only a font picked in the options
+(Atkinson Hyperlegible or Rubik) redraws the text, with that font's letters (owner's choice: the
+game's font is not replaced by default). The name and description say so.
+
+The folder name, TexteHD, is the mod's id (launcher: enabled list, "comes with the game";
+regress.py cases): keep it. The [mod] name is the key of the player's choices in <stem>.ini
+("<name> / hd_font"): renaming it brings the option back to its default.
 """
 
 import argparse
@@ -40,12 +51,42 @@ TTF = [("atkinson-hyperlegible", "Atkinson Hyperlegible", FONTS_DIR / "AtkinsonH
        ("rubik", "Rubik", FONTS_DIR / "Rubik-Regular.ttf", FONTS_DIR / "OFL-rubik.txt")]
 
 
-# The mod's name and description, by the game's interface language.
+# The mod's name and description, by the game's interface language. mod.ini has one name and
+# one description (no per-language keys in the runtime or the launcher): they are written in the
+# language of the game's cartridges. Italian and Japanese are ready for the cartridges to come.
 MOD_TEXT = {
-    "fr": ("Texte HD", "Les lettres du jeu redessinées en haute résolution (Atkinson Hyperlegible ou Rubik), "
-                       "à la même place. Visible avec la 3D au-dessus de 1×."),
-    "en": ("HD Text", "The game's letters drawn again at high resolution (Atkinson Hyperlegible or Rubik), "
-                      "in the same place. Visible with the 3D resolution above 1×."),
+    "fr": ("Texte HD (police au choix)",
+           "Redessine le texte du jeu en haute résolution, à la même place, avec la police choisie dans "
+           "les options du mod (Atkinson Hyperlegible ou Rubik). Par défaut, « Les lettres du jeu » : "
+           "rien n'est remplacé, le texte reste celui de la DS. Visible avec la 3D au-dessus de 1×."),
+    "en": ("HD text (choose a font)",
+           "Draws the game's text again at high resolution, in the same place, with the font chosen in "
+           "the mod's options (Atkinson Hyperlegible or Rubik). By default, « The game's letters »: "
+           "nothing is replaced, the text stays the DS's. Visible with the 3D resolution above 1×."),
+    "it": ("Testo HD (carattere a scelta)",
+           "Ridisegna il testo del gioco ad alta risoluzione, allo stesso posto, con il carattere scelto "
+           "nelle opzioni della mod (Atkinson Hyperlegible o Rubik). Di base, «Le lettere del gioco»: "
+           "non si sostituisce niente, il testo resta quello del DS. Visibile con la 3D sopra 1×."),
+    "ja": ("HD テキスト（フォントを選択）",
+           "MOD のオプションで選んだフォント（Atkinson Hyperlegible または Rubik）で、ゲームの文字を"
+           "同じ位置に高解像度で描き直します。標準は「ゲームの文字」で、何も置き換えず、DS のままの"
+           "文字です。3D 解像度が 1× より上のときに見えます。"),
+}
+
+# The mod's option, in every language of the interface.
+SETTINGS_TEXT = {
+    "label": {"en": "Text font (HD)", "fr": "Police du texte (HD)", "it": "Carattere del testo (HD)",
+              "ja": "テキストのフォント（HD）"},
+    "hint": {"en": "« The game's letters » keeps the DS's text as it is. A font draws the text again at high "
+                   "resolution, with the 3D resolution above 1×, in the same place.",
+             "fr": "« Les lettres du jeu » garde le texte de la DS tel quel. Une police redessine le texte en "
+                   "haute résolution, avec la 3D au-dessus de 1×, à la même place.",
+             "it": "«Le lettere del gioco» lascia il testo del DS com’è. Un carattere ridisegna il testo ad "
+                   "alta risoluzione, con la 3D sopra 1×, allo stesso posto.",
+             "ja": "「ゲームの文字」は DS の文字をそのまま使います。フォントを選ぶと、3D 解像度が 1× より上の"
+                   "とき、同じ位置に高解像度で描き直します。"},
+    "default": {"en": "The game's letters (unchanged)", "fr": "Les lettres du jeu (inchangées)",
+                "it": "Le lettere del gioco (invariate)", "ja": "ゲームの文字（そのまま）"},
 }
 
 
@@ -97,13 +138,20 @@ def files(image: Path, game: str) -> dict[str, bytes]:
         out[f"hd/{ttf.name}"] = ttf.read_bytes()
         out[f"hd/OFL-{fid}.txt"] = licence.read_bytes()
     out["hd/fonts.json"] = (json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    out.update(text_files(game))
+    return out
+
+
+def text_files(game: str) -> dict[str, bytes]:
+    """mod.ini and settings.json: they hold no game data, so they can be written again without
+    the game (--text-only)."""
+    out: dict[str, bytes] = {}
     settings = {"settings": [{
         "id": "hd_font",
-        "label": {"en": "Text font (HD)", "fr": "Police du texte (HD)"},
-        "hint": {"en": "Drawn at the high resolution, with the 3D resolution above 1×. The text stays in the same place.",
-                 "fr": "Dessinée en haute résolution, avec la 3D au-dessus de 1×. Le texte reste au même endroit."},
+        "label": SETTINGS_TEXT["label"],
+        "hint": SETTINGS_TEXT["hint"],
         "default": "default",  # the game's letters stay until the player picks a font (owner's choice)
-        "options": [{"id": "default", "label": {"en": "The game's letters", "fr": "Les lettres du jeu"}}]
+        "options": [{"id": "default", "label": SETTINGS_TEXT["default"]}]
                    + [{"id": fid, "label": title} for fid, title, _, _ in TTF]}]}
     out["settings.json"] = (json.dumps(settings, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     # In the language of the game's cartridges (dumps.json ui_language): French for ie2fr,
@@ -113,7 +161,7 @@ def files(image: Path, game: str) -> dict[str, bytes]:
         "; Made by tools/hd_text.py: change it there.\n"
         "[mod]\n"
         f"name = {name}\n"
-        "version = 1.0\n"
+        "version = 1.1\n"
         "author = ie2-recomp\n"
         f"description = {description}\n"
         f"game = {mod_games(game)}\n").encode("utf-8")
@@ -122,13 +170,22 @@ def files(image: Path, game: str) -> dict[str, bytes]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("image", type=Path, help="the game data package (ie2firestorm.pak, build/ie2fr.pak) or the dump")
+    ap.add_argument("image", type=Path, nargs="?", help="the game data package (ie2firestorm.pak, build/ie2fr.pak) or the dump")
     ap.add_argument("--game", default="ie2fr")
     ap.add_argument("--out", type=Path, help="the mod's folder (default config/<game>/mods/TexteHD)")
+    ap.add_argument("--text-only", action="store_true",
+                    help="write only mod.ini and settings.json into the existing mod (no game needed)")
     args = ap.parse_args()
     out = args.out or ROOT / "config" / args.game / "mods" / "TexteHD"
-    made = files(args.image, args.game)
-    shutil.rmtree(out, ignore_errors=True)
+    if args.text_only:
+        if not (out / "hd" / "fonts.json").is_file():
+            sys.exit(f"error: {out} has no hd/fonts.json: make the mod from the game first")
+        made = text_files(args.game)
+    elif args.image is None:
+        sys.exit("error: give the game data package or the dump (or --text-only)")
+    else:
+        made = files(args.image, args.game)
+        shutil.rmtree(out, ignore_errors=True)
     for rel, data in made.items():
         (out / rel).parent.mkdir(parents=True, exist_ok=True)
         (out / rel).write_bytes(data)
