@@ -10,7 +10,8 @@ confirms (the default button), and the slot is loaded, or erased with its pictur
 Then the whole menu with a gamepad (SDL's virtual gamepad, NTR_VIRTUAL_PAD with presses counted
 in frames of the menu): the D-pad moves, left/right change a value, A/Cross confirms, B/Circle
 closes, RB goes to the next page with the focus on its first item; a PlayStation and an Xbox pad.
-Last, the outline of Restart and Quit is whole in small windows, its bottom edge included.
+Last, the outline of Restart and Quit is whole in small windows, its bottom edge included, and the
+yellow focus outline keeps its width where its slanted side meets its bottom (bottom left).
 Integration test: skipped without build/cmake-rel-ie2fr/game/ie2(.exe), its ie2firestorm.pak or
 SDL's offscreen video driver (Xvfb and xdotool for the second part). About ten seconds a page.
 """
@@ -216,6 +217,40 @@ def bottom_edge(png: Path) -> float:
     return (max(med[-3:]) - mid) / max(1, max(med[:3]) - mid)
 
 
+def focus_bend(png: Path) -> float:
+    """The yellow focus outline around Savestates (left column): per row, its left side's ink
+    (yellow coverage summed over 12 px from its leftmost lit pixel). Returned: the weakest row of
+    the bottom-left bend, from the side's middle down to the bottom edge, over the straight side's
+    median (1 = as wide; about 0.1 when the column's clip rect cut the corner off, 0.1.32)."""
+    from PIL import Image
+    im = Image.open(png).convert("RGB")
+    w, h = im.size
+    px = im.load()
+    x0, x1, y0, y1 = int(w * 0.05), int(w * 0.30), int(h * 0.27), int(h * 0.40)
+
+    def cov(x, y):
+        r, g, b = px[x, y]
+        return max(0.0, min(r, g) - b - 40) / 160.0  # the yellow: about 1; the dark blue: 0
+
+    rows = {y: [cov(x, y) for x in range(x0, x1)] for y in range(y0, y1)}
+    lit = [y for y in rows if max(rows[y]) > 0.5]
+    runs = [[lit[0]]]
+    for y in lit[1:]:
+        runs[-1].append(y) if y == runs[-1][-1] + 1 else runs.append([y])
+    ring = max(runs, key=len)  # the outline, not the GAME label above it
+
+    def left(y):
+        r = rows[y]
+        i = next(i for i, c in enumerate(r) if c > 0.05)
+        return sum(r[i:i + 12])
+
+    width = {y: left(y) for y in ring}
+    side = sorted(width[y] for y in ring[len(ring) // 4:len(ring) // 2])
+    ref = side[len(side) // 2]
+    bend = [y for y in ring[len(ring) // 2:] if width[y] < 3 * ref]
+    return min(width[y] for y in bend) / ref
+
+
 @unittest.skipUnless(EXE.exists() and (GAME / "ie2firestorm.pak").exists(), f"{EXE} or its ie2firestorm.pak missing")
 @unittest.skipUnless(shutil.which("xvfb-run"), "needs xvfb-run (SDL's offscreen screen is only 1024x768)")
 class PauseMenuOutlineTest(unittest.TestCase):
@@ -248,6 +283,26 @@ class PauseMenuOutlineTest(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 out = self.shot(size, tmp)
                 self.assertGreater(edge_evenness(out), 0.8, size)
+
+@unittest.skipUnless(EXE.exists() and (GAME / "ie2firestorm.pak").exists(), f"{EXE} or its ie2firestorm.pak missing")
+class PauseMenuFocusOutlineTest(unittest.TestCase):
+    """The yellow focus outline (gamepad: down from Resume, on Savestates) keeps its width at its
+    bottom-left bend: the slant moves that corner past the left column's edge, whose clip rect
+    cut it (« bitten » corner, owner's test of 0.1.32), and the stroke is a ring of even width."""
+
+    def test_bottom_left_bend_is_whole(self):
+        from importlib.util import find_spec
+        if find_spec("PIL") is None:
+            self.skipTest("needs Pillow")
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "menu.png"
+            (Path(tmp) / "test.ini").write_text("[video]\nfullscreen = false\n")
+            env = dict(os.environ, SDL_VIDEO_DRIVER="offscreen", NTR_FAST="1", NTR_MUTE="1", NTR_DATA_DIR=tmp,
+                       NTR_CONFIG=str(Path(tmp) / "test.ini"), NTR_UI_PAGE="general", NTR_MENU_SHOT=f"120:{out}",
+                       NTR_MENU_SHOT_AFTER="40", NTR_VIRTUAL_PAD="ps5,m10-10:dpdown")
+            subprocess.run([str(EXE)], capture_output=True, env=env, timeout=300, cwd=GAME)
+            self.assertTrue(out.exists(), "no picture")
+            self.assertGreater(focus_bend(out), 0.6)
 
 
 if __name__ == "__main__":

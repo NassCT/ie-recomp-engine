@@ -232,6 +232,78 @@ void fill(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t, ImU32 left, ImU32 right
     }
 }
 
+// Strokes the draw list's current path, a closed convex shape, as a filled ring of the same
+// width everywhere, then clears the path. PathStroke thinned at the acute bottom-left bend of
+// the slanted shapes (the yellow focus outline looked "bitten" there, owner's test of 0.1.32):
+// a whole-pixel width takes ImGui's textured lines, whose texture is stretched across each
+// segment's two triangles, and a segment that bends a lot is no rectangle. Here each point is
+// moved along its exact miter (the corner of the two neighbouring edges' offset lines), so the
+// ring's inner and outer edges are at half the width from the path on every side and bend, and
+// the edge fringes (one output pixel of fade, as ImGui's antialiasing) are built the same way.
+void stroke_ring(ImDrawList* dl, ImU32 col, float thickness) {
+    ImVector<ImVec2>& path = dl->_Path;
+    std::vector<ImVec2> p;
+    p.reserve(size_t(path.Size));
+    for (const ImVec2& q : path) {
+        if (p.empty() || std::fabs(q.x - p.back().x) + std::fabs(q.y - p.back().y) > 1e-3f) p.push_back(q);
+    }
+    while (p.size() > 1 && std::fabs(p[0].x - p.back().x) + std::fabs(p[0].y - p.back().y) <= 1e-3f) p.pop_back();
+    dl->PathClear();
+    const int n = int(p.size());
+    if (n < 3 || (col & IM_COL32_A_MASK) == 0) return;
+    float area = 0;
+    for (int i = 0; i < n; i++) {
+        const ImVec2& a = p[i];
+        const ImVec2& b = p[(i + 1) % n];
+        area += a.x * b.y - b.x * a.y;
+    }
+    const float side = area > 0 ? 1.0f : -1.0f;
+    // The outward unit normal of each edge i (from point i to point i + 1).
+    std::vector<ImVec2> normal(static_cast<size_t>(n));
+    for (int i = 0; i < n; i++) {
+        const ImVec2 d(p[(i + 1) % n].x - p[i].x, p[(i + 1) % n].y - p[i].y);
+        const float len = std::max(1e-6f, std::sqrt(d.x * d.x + d.y * d.y));
+        normal[size_t(i)] = ImVec2(side * d.y / len, -side * d.x / len);
+    }
+    // The miter of each point: moved by m * w, it is at the distance w from both its edges' lines.
+    std::vector<ImVec2> miter(static_cast<size_t>(n));
+    for (int i = 0; i < n; i++) {
+        const ImVec2& a = normal[size_t((i + n - 1) % n)];
+        const ImVec2& b = normal[size_t(i)];
+        const float k = 1.0f / std::max(0.1f, 1.0f + a.x * b.x + a.y * b.y);
+        miter[size_t(i)] = ImVec2((a.x + b.x) * k, (a.y + b.y) * k);
+    }
+    const bool aa = (dl->Flags & ImDrawListFlags_AntiAliasedLines) != 0;
+    const float fringe = aa ? dl->_FringeScale : 0.0f;
+    const float half = thickness / 2;
+    const float core = std::max(0.0f, half - fringe / 2);
+    // Four rings of points, from the outside in: fade, solid, solid, fade (two without antialiasing).
+    const float offset[4] = {half + fringe / 2, core, -core, -half - fringe / 2};
+    const int first = aa ? 0 : 1, rings = aa ? 4 : 2;
+    const ImU32 clear = col & ~IM_COL32_A_MASK;
+    const ImVec2 uv = dl->_Data->TexUvWhitePixel;
+    dl->PrimReserve(n * (rings - 1) * 6, n * rings);
+    const unsigned int base = dl->_VtxCurrentIdx;
+    for (int i = 0; i < n; i++) {
+        const unsigned int here = base + unsigned(i * rings), next = base + unsigned(((i + 1) % n) * rings);
+        for (int r = 0; r + 1 < rings; r++) {
+            dl->PrimWriteIdx(ImDrawIdx(here + unsigned(r)));
+            dl->PrimWriteIdx(ImDrawIdx(next + unsigned(r)));
+            dl->PrimWriteIdx(ImDrawIdx(next + unsigned(r + 1)));
+            dl->PrimWriteIdx(ImDrawIdx(here + unsigned(r)));
+            dl->PrimWriteIdx(ImDrawIdx(next + unsigned(r + 1)));
+            dl->PrimWriteIdx(ImDrawIdx(here + unsigned(r + 1)));
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        for (int r = first; r < first + rings; r++) {
+            const float w = offset[r];
+            const ImVec2 at(p[size_t(i)].x + miter[size_t(i)].x * w, p[size_t(i)].y + miter[size_t(i)].y * w);
+            dl->PrimWriteVtx(at, uv, (r == 0 || r == 3) ? clear : col);
+        }
+    }
+}
+
 // The edge of a slanted shape. A stroke about one pixel wide breaks up on the slanted sides:
 // each row puts the line either on one pixel or across two at half strength, so with the
 // launcher's faint edge colours every third row nearly vanishes and the edge looks dashed.
@@ -244,7 +316,7 @@ void outline(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t, ImU32 col, float thi
         thickness = 2 / px;
     }
     slanted_path(dl, lo, hi, t, cy, r, ImDrawFlags_RoundCornersAll);
-    dl->PathStroke(col, ImDrawFlags_Closed, thickness);
+    stroke_ring(dl, col, thickness);
 }
 
 // A soft shadow under a shape, as the launcher's box-shadow draws it: the shape moved down by
@@ -288,7 +360,15 @@ void focus_ring(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t) {
     // the bends unevenly covered, some rows fainter than others.
     const float px = std::max(1.0f, ImGui::GetIO().DisplayFramebufferScale.x);
     const float width = std::max(2.0f, std::round(U(2) * px)) / px;
+    // The slant moves the outline's bottom-left corner left of the item, past the left edge of
+    // the column it is in, whose clip rect cut it off: the outline looked "bitten" where the slanted
+    // side meets the bottom (owner's test of 0.1.32). The clip rect is widened by that overhang,
+    // sideways only, so a page scrolled under its header still hides the outline there.
+    const float reach = U(3) + ((hi.y - lo.y) / 2 + U(3)) * std::fabs(t) + width + 1;
+    const ImVec4 clip = dl->_ClipRectStack.back();
+    dl->PushClipRect(ImVec2(clip.x - reach, clip.y), ImVec2(clip.z + reach, clip.w), false);
     outline(dl, ImVec2(lo.x - U(3), lo.y - U(3)), ImVec2(hi.x + U(3), hi.y + U(3)), t, kYellow, width, -1, U(5));
+    dl->PopClipRect();
 }
 
 bool item_disabled() { return (GImGui->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0; }
