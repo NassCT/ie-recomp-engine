@@ -256,6 +256,11 @@ void glow(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t, ImU32 col, float blur, 
 }
 
 // The yellow cursor of keyboard and gamepad navigation, around the item just added.
+// The widgets are invisible buttons drawn over: since ImGui 1.91 an InvisibleButton is left out of
+// keyboard and gamepad navigation unless asked, which made the pause menu unusable with a
+// gamepad (the D-pad moved nothing, A and B did nothing on the page).
+constexpr ImGuiButtonFlags kNavButton = ImGuiButtonFlags_EnableNav;
+
 bool nav_focused() { return ImGui::IsItemFocused() && GImGui->NavCursorVisible; }
 void focus_ring(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t) {
     if (nav_focused()) outline(dl, ImVec2(lo.x - U(3), lo.y - U(3)), ImVec2(hi.x + U(3), hi.y + U(3)), t, kYellow, U(2), -1, U(5));
@@ -338,7 +343,7 @@ bool sk(const char* label, const char* icon_name, Tone tone, SkSize size, float 
     const float height = U(m.height);
     const ImVec2 lo = ImGui::GetCursorScreenPos(), hi(lo.x + width, lo.y + height);
     const bool disabled = item_disabled();
-    const bool pressed = ImGui::InvisibleButton(id ? id : label, ImVec2(width, height));
+    const bool pressed = ImGui::InvisibleButton(id ? id : label, ImVec2(width, height), kNavButton);
     const bool hovered = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float alpha = disabled ? 0.45f : 1;
@@ -417,7 +422,7 @@ bool sk(const char* label, const char* icon_name, Tone tone, SkSize size, float 
 bool act(const char* label, float width, float height_css = 52) {
     const float height = U(height_css);
     const ImVec2 lo = ImGui::GetCursorScreenPos(), hi(lo.x + width, lo.y + height);
-    const bool pressed = ImGui::InvisibleButton(label, ImVec2(width, height));
+    const bool pressed = ImGui::InvisibleButton(label, ImVec2(width, height), kNavButton);
     const bool hovered = ImGui::IsItemHovered();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float cy = (lo.y + hi.y) / 2;
@@ -454,7 +459,7 @@ constexpr float kToggleW = 48, kToggleH = 24;
 bool toggle(const char* id, bool& on) {
     const ImVec2 lo = ImGui::GetCursorScreenPos(), hi(lo.x + U(kToggleW), lo.y + U(kToggleH));
     const bool disabled = item_disabled();
-    const bool pressed = ImGui::InvisibleButton(id, ImVec2(U(kToggleW), U(kToggleH))) && !disabled;
+    const bool pressed = ImGui::InvisibleButton(id, ImVec2(U(kToggleW), U(kToggleH)), kNavButton) && !disabled;
     if (pressed) on = !on;
     const bool hovered = ImGui::IsItemHovered();
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -556,7 +561,7 @@ bool slider(const char* id, int& value, int lo_value, int hi_value, int step, co
     const float bar_w = U(kSliderW) - value_w - gap;
     const ImGuiID item = ImGui::GetID(id);
     int shown = g_held.id == item ? g_held.value : value;
-    ImGui::InvisibleButton(id, ImVec2(bar_w, U(20)));
+    ImGui::InvisibleButton(id, ImVec2(bar_w, U(20)), kNavButton);
     bool commit = false;
     if (ImGui::IsItemActive() && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
         const float f = (ImGui::GetIO().MousePos.x - start.x) / bar_w;
@@ -567,6 +572,9 @@ bool slider(const char* id, int& value, int lo_value, int hi_value, int step, co
         commit = shown != value;
     }
     if (ImGui::IsItemFocused()) {
+        // Left and right change the value: the navigation must not also leave the slider.
+        const ImGuiDir dir = GImGui->NavMoveDir;
+        if (GImGui->NavMoveSubmitted && (dir == ImGuiDir_Left || dir == ImGuiDir_Right)) ImGui::NavMoveRequestCancel();
         const bool left = ImGui::IsKeyPressed(ImGuiKey_LeftArrow) || ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft);
         const bool right = ImGui::IsKeyPressed(ImGuiKey_RightArrow) || ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight);
         if (left || right) {
@@ -1360,6 +1368,7 @@ struct PanelState {
     std::string mod;            // the mod whose options the Mods page shows ("": the list)
     bool gamepad_view = false;  // the Controls page lists the gamepad bindings, else the keyboard's
     bool view_chosen = false;   // gamepad_view was picked by the player (else: a gamepad is connected)
+    bool focus_page = false;    // LB / RB changed the page: the navigation goes to its first item
 };
 PanelState g_panel;
 
@@ -1585,7 +1594,7 @@ float binding_chips(const Action& action, bool gamepad, Family family, bool draw
         int result = 0;
         if (draw) {
             ImGui::SetCursorScreenPos(ImVec2(x, start.y));
-            const bool pressed = ImGui::InvisibleButton(id, ImVec2(w, h), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+            const bool pressed = ImGui::InvisibleButton(id, ImVec2(w, h), kNavButton | ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
             const bool hovered = ImGui::IsItemHovered();
             const ImVec2 lo(x, start.y), hi(x + w, start.y + h);
             const ImU32 bg = yellow ? rgba(255, 211, 77, 0.1f) : faint ? rgba(255, 255, 255, 0.03f) : rgba(6, 16, 44, 0.72f);
@@ -1945,7 +1954,7 @@ void states_page(const std::vector<StateSlot>& slots, const std::string& state_m
             const float side = U(26);
             const ImVec2 b_lo(hi.x - U(8) - side, lo.y + U(8)), b_hi(hi.x - U(8), lo.y + U(8) + side);
             ImGui::SetCursorScreenPos(b_lo);
-            if (ImGui::InvisibleButton("##delete", ImVec2(side, side))) {
+            if (ImGui::InvisibleButton("##delete", ImVec2(side, side), kNavButton)) {
                 asked = number;
                 ask_now = kDelete;
             }
@@ -2428,10 +2437,27 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
     size_t settings_start = 0;
     const std::vector<NavEntry> entries = nav_entries(options, settings_start);
 
+    // Up and down stay in the column that has the navigation's focus: ImGui scores rows by
+    // height first, so from the page they jumped to the nearest page name on the left (and
+    // back). The other column is left out of this frame's move; left and right go across.
+    ImGuiContext& g = *GImGui;
+    bool lock_left = false, lock_page = false;
+    if (g.NavMoveScoringItems && (g.NavMoveDir == ImGuiDir_Up || g.NavMoveDir == ImGuiDir_Down) && g.NavWindow &&
+        !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
+        const ImRect& r = g.NavWindow->NavRectRel[ImGuiNavLayer_Main];
+        const bool left = g.NavWindow->Pos.x + (r.Min.x + r.Max.x) / 2 < area_lo.x + left_w + gap / 2;
+        lock_left = !left;
+        lock_page = left;
+    }
+
     // --- the left column -------------------------------------------------------------------
     ImGui::SetCursorScreenPos(area_lo);
-    ImGui::BeginChild("nav", ImVec2(left_w + U(24), area_hi.y - area_lo.y), ImGuiChildFlags_NavFlattened,
+    // Taller than the column by a few pixels: Restart and Quit end on its bottom, and their
+    // outline (centred on the edge) and the navigation cursor go past it, which the child's
+    // clipping cut off at some window sizes.
+    ImGui::BeginChild("nav", ImVec2(left_w + U(24), area_hi.y - area_lo.y + std::ceil(U(8))), ImGuiChildFlags_NavFlattened,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, lock_left);
     {
         ImDrawList* nl = ImGui::GetWindowDrawList();
         ImVec2 at = ImGui::GetCursorScreenPos();
@@ -2507,6 +2533,7 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
             ImGui::SetCursorScreenPos(ImVec2(at.x + U(4) + half + U(8), bottom - U(36)));
             if (sk(quit, nullptr, Tone::Red, SkSize::Md, half)) ImGui::OpenPopup("##quit_q");
         }
+        ImGui::PopItemFlag();
         if (ask_dialog("##restart_q", restart,
                        L("Go back to the title screen? Progress since the last save will be lost."),
                        restart, true)) {
@@ -2544,7 +2571,10 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
         head_h = ts.y + U(10);
         if (has_tool) {
             ImGui::SetCursorScreenPos(ImVec2(page_lo.x + page_w - tw - U(6), page_lo.y + U(4)));
-            if (sk(tool, tool_icon, Tone::Glass, SkSize::Sm, 0, false, "##tool")) {
+            ImGui::PushItemFlag(ImGuiItemFlags_NoNav, lock_page);
+            const bool tool_pressed = sk(tool, tool_icon, Tone::Glass, SkSize::Sm, 0, false, "##tool");
+            ImGui::PopItemFlag();
+            if (tool_pressed) {
                 if (in_mod) g_panel.mod.clear();
                 else ImGui::OpenPopup("##restore_q");
             }
@@ -2562,6 +2592,11 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
     ImGui::BeginChild("page", ImVec2(panel_hi.x - panel_lo.x, panel_hi.y - panel_lo.y - U(3)),
                       ImGuiChildFlags_NavFlattened | ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::PopStyleVar();
+    if (g_panel.focus_page) {  // after LB / RB: the first item of the new page
+        g_panel.focus_page = false;
+        ImGui::SetKeyboardFocusHere();
+    }
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, lock_page);
     switch (g_panel.page) {
         case Page::States: states_page(slots, options.state_mods, action, slot); break;
         case Page::Caller: options.extra_pages[g_panel.caller_page].draw(); break;
@@ -2571,6 +2606,7 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
         case Page::General: general_page(); break;
         case Page::Mods: mods_page(); break;
     }
+    ImGui::PopItemFlag();
     ImGui::Dummy(ImVec2(1, U(16)));
     // For tests: NTR_UI_SCROLL=<percent> keeps the page scrolled that far down.
     if (const char* scroll = std::getenv("NTR_UI_SCROLL")) ImGui::SetScrollY(ImGui::GetScrollMaxY() * float(std::atoi(scroll)) / 100);
@@ -2586,8 +2622,10 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
             if (is_current(entries[i])) current = int(i);
         }
         const int n = int(entries.size());
-        if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false)) go_to(entries[size_t((current + n - 1) % n)]);
-        if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)) go_to(entries[size_t((current + 1) % n)]);
+        const bool prev = ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false), next = ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false);
+        if (prev) go_to(entries[size_t((current + n - 1) % n)]);
+        if (next) go_to(entries[size_t((current + 1) % n)]);
+        if (prev || next) g_panel.focus_page = true;
         if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
             if (g_panel.page == Page::Mods && shown_mod()) g_panel.mod.clear();
             else action = PauseAction::Resume;

@@ -90,6 +90,7 @@
 //   NTR_TOUCH_CLOCK       "frames": touch.autohide counts frames (60 a second), not time
 //   NTR_MENU_SHOT         "frame:path": opens the pause menu at that frame, saves it as a
 //                         PNG a few frames later and quits (NTR_UI_PAGE picks the page)
+//   NTR_MENU_SHOT_AFTER   with NTR_MENU_SHOT: that many frames of the menu later (8)
 //   NTR_UI_SCROLL         with NTR_MENU_SHOT: the page scrolled that far down (percent)
 //   NTR_VIRTUAL_PAD       a virtual gamepad for tests (see plug_virtual_pad)
 //   NTR_GPU_API           overrides video.api
@@ -249,6 +250,7 @@ struct VirtualPress {
     int button;
     int axis = SDL_GAMEPAD_AXIS_INVALID;
     int value = 0;
+    bool menu = false;  // counted in frames of the pause menu ("m" before the range)
 };
 
 // One NTR_POKE entry.
@@ -444,6 +446,7 @@ struct Automation {
     uint32_t peek_addr = 0, peek_len = 0;
     std::vector<Poke> pokes;
     SDL_Joystick* virtual_pad = nullptr;
+    uint64_t menu_frame = 0;  // frames drawn since the pause menu opened (0: closed)
     std::vector<VirtualPress> virtual_presses;
     // Bot pipes.
     FILE* bot_out = nullptr;
@@ -700,7 +703,8 @@ void read_recording(const char* path) {
 // (all the way right), "righty-50" (half way up), "righttrigger+".
 // It goes through the same path as a real pad (hot-plug event, [gamepad] bindings), so
 // tests can cover gamepads without one. type: xbox360, xboxone, ps3, ps4, ps5, switchpro...
-// (as SDL_GetGamepadTypeFromString reads them); standard when absent.
+// (as SDL_GetGamepadTypeFromString reads them); standard when absent. A range written
+// "m5-6" counts frames of the pause menu (from 1 when it opens) instead of the game's.
 void plug_virtual_pad(const char* spec) {
     std::string list = spec, type;
     const size_t comma = list.find(',');
@@ -712,7 +716,8 @@ void plug_virtual_pad(const char* spec) {
         unsigned long long from = 0, to = 0;
         char name[64] = {};
         int button = SDL_GAMEPAD_BUTTON_INVALID;
-        if (std::sscanf(piece.c_str(), "%llu-%llu:%63s", &from, &to, name) == 3) button = gamepad_button(name);
+        const bool menu = !piece.empty() && piece[0] == 'm';
+        if (std::sscanf(piece.c_str() + (menu ? 1 : 0), "%llu-%llu:%63s", &from, &to, name) == 3) button = gamepad_button(name);
         if (button == SDL_GAMEPAD_BUTTON_INVALID && name[0]) {
             std::string axis = name;
             const size_t sign = axis.find_first_of("+-");
@@ -727,7 +732,7 @@ void plug_virtual_pad(const char* spec) {
                 const int value = trigger ? -32768 + 65535 * percent / 100
                                   : minus ? -32768 * percent / 100
                                           : 32767 * percent / 100;
-                g_auto.virtual_presses.push_back({from, to, SDL_GAMEPAD_BUTTON_INVALID, which, value});
+                g_auto.virtual_presses.push_back({from, to, SDL_GAMEPAD_BUTTON_INVALID, which, value, menu});
                 return;
             }
         }
@@ -735,7 +740,7 @@ void plug_virtual_pad(const char* spec) {
             NTR_LOG("[host] NTR_VIRTUAL_PAD: cannot parse \"%s\"\n", piece.c_str());
             return;
         }
-        g_auto.virtual_presses.push_back({from, to, button});
+        g_auto.virtual_presses.push_back({from, to, button, SDL_GAMEPAD_AXIS_INVALID, 0, menu});
     });
     g_auto.virtual_pad = ui::attach_virtual_gamepad(type);
     if (!g_auto.virtual_pad) NTR_LOG("[host] NTR_VIRTUAL_PAD: %s\n", SDL_GetError());
@@ -747,7 +752,8 @@ void drive_virtual_pad() {
     int axes[SDL_GAMEPAD_AXIS_COUNT] = {};
     axes[SDL_GAMEPAD_AXIS_LEFT_TRIGGER] = axes[SDL_GAMEPAD_AXIS_RIGHT_TRIGGER] = -32768;  // released
     for (const VirtualPress& p : g_auto.virtual_presses) {
-        if (!in_span(g_clock.frame, p.from, p.to)) continue;
+        if (p.menu != (g_auto.menu_frame > 0)) continue;
+        if (!in_span(p.menu ? g_auto.menu_frame : g_clock.frame, p.from, p.to)) continue;
         if (p.axis != SDL_GAMEPAD_AXIS_INVALID) axes[p.axis] = p.value;
         else down[p.button] = true;
     }
@@ -3000,6 +3006,10 @@ void relaunch() {
     const SDL_PropertiesID props = SDL_CreateProperties();
     SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, argv.data());
     SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
+    // A background process gets no output by default: the new game writes where this one did
+    // (the launcher's game log), instead of nowhere.
+    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_INHERITED);
+    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_INHERITED);
     SDL_Process* child = SDL_CreateProcessWithProperties(props);
     SDL_DestroyProperties(props);
     if (!child) {
@@ -3091,6 +3101,8 @@ bool open_menu(bool over_pause = false) {
     bool savestate_chosen = false;
     bool open = true;
     while (open) {
+        g_auto.menu_frame++;
+        drive_virtual_pad();
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_EVENT_QUIT) quit("closed the window");
@@ -3121,7 +3133,8 @@ bool open_menu(bool over_pause = false) {
         int slot = g_in.slot;
         const ui::PauseAction act = ui::pause_menu(g_app.config, g_app.config_path, opts, slots, slot);
         ui::end_frame(g_video.renderer);
-        if (!g_auto.menu_shot_path.empty() && ++menu_frames == 8) {
+        static const int shot_after = std::getenv("NTR_MENU_SHOT_AFTER") ? std::max(1, int(env_number("NTR_MENU_SHOT_AFTER"))) : 8;
+        if (!g_auto.menu_shot_path.empty() && ++menu_frames == shot_after) {
             if (SDL_Surface* s = SDL_RenderReadPixels(g_video.renderer, nullptr)) {
                 if (!SDL_SavePNG(s, g_auto.menu_shot_path.c_str())) NTR_LOG("[host] cannot write %s\n", g_auto.menu_shot_path.c_str());
                 SDL_DestroySurface(s);
@@ -3157,6 +3170,8 @@ bool open_menu(bool over_pause = false) {
         }
         idle_wait();
     }
+    g_auto.menu_frame = 0;
+    drive_virtual_pad();  // the menu's presses are released
     apply_video_settings();
     forget_held_keys();
     if (over_pause && !savestate_chosen) {

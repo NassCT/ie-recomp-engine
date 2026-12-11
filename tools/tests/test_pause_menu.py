@@ -7,6 +7,10 @@ section of the gamepad's controls). Checked: each page is written, differs from 
 the window is not left empty.
 Then, in a window on Xvfb, with xdotool's keys: Esc opens the menu on the confirmation, Enter
 confirms (the default button), and the slot is loaded, or erased with its picture.
+Then the whole menu with a gamepad (SDL's virtual gamepad, NTR_VIRTUAL_PAD with presses counted
+in frames of the menu): the D-pad moves, left/right change a value, A/Cross confirms, B/Circle
+closes, RB goes to the next page with the focus on its first item; a PlayStation and an Xbox pad.
+Last, the outline of Restart and Quit is whole in small windows, its bottom edge included.
 Integration test: skipped without build/cmake-rel-ie2fr/game/ie2(.exe), its ie2firestorm.pak or
 SDL's offscreen video driver (Xvfb and xdotool for the second part). About ten seconds a page.
 """
@@ -94,6 +98,43 @@ class PauseMenuConfirmTest(unittest.TestCase):
         self.assertFalse(any(re.search(r"slot 1 loaded", line) for line in log))
 
 
+@unittest.skipUnless(EXE.exists() and (GAME / "ie2firestorm.pak").exists(), f"{EXE} or its ie2firestorm.pak missing")
+class PauseMenuGamepadTest(unittest.TestCase):
+    """The pause menu with a gamepad only (owner's Linux test: with a DualSense, LB / RB changed
+    the page but the D-pad, Cross and Circle did nothing on it). The guide button opens the menu
+    (the default [gamepad] menu binding); the settings it changes are read back from the file.
+    Each press lasts one frame of the menu: held longer, ImGui's key repeat could add a step."""
+
+    def play(self, page: str, pad: str) -> str:
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        ini = tmp / "test.ini"
+        ini.write_text("[audio]\nvolume = 35\n")
+        env = dict(os.environ, SDL_VIDEO_DRIVER="offscreen", NTR_FAST="1", NTR_MUTE="1", NTR_DATA_DIR=str(tmp),
+                   NTR_CONFIG=str(ini), NTR_UI_PAGE=page, NTR_EXIT_FRAME="500", NTR_VIRTUAL_PAD=pad,
+                   NTR_LOG_FILE=str(tmp / "log.txt"))
+        run = subprocess.run([str(EXE)], capture_output=True, env=env, timeout=300, cwd=GAME)
+        log = (tmp / "log.txt").read_text(errors="replace")
+        self.assertEqual(run.returncode, 0, log[-2000:])
+        self.assertIn("pause menu opened", log)
+        self.assertIn("game resumed", log)  # B / Circle closed it
+        return ini.read_text()
+
+    def test_playstation_pad(self):
+        # Sound page; right: from Resume to "Restore this page"; down: the volume; right, right,
+        # left: 40; down: Mute; Cross: on; Circle: back to the game.
+        text = self.play("sound", "ps5,300-300:guide;m20-20:dpright;m30-30:dpdown;m40-40:dpright;m50-50:dpright;"
+                                  "m60-60:dpleft;m70-70:dpdown;m80-80:south;m100-100:east")
+        self.assertRegex(text, r"(?m)^volume = 40$")
+        self.assertRegex(text, r"(?m)^mute = true$")
+
+    def test_xbox_pad_and_next_page(self):
+        # Display page; RB: the Sound page, focus on the volume; right: 40; down: Mute; A: on; B.
+        text = self.play("display", "xboxone,300-300:guide;m20-20:rightshoulder;m30-30:dpright;m40-40:dpdown;"
+                                    "m50-50:south;m70-70:east")
+        self.assertRegex(text, r"(?m)^volume = 40$")
+        self.assertRegex(text, r"(?m)^mute = true$")
+
+
 def edge_evenness(png: Path) -> float:
     """Along the slanted left edge of Restart (bottom left of the menu), the brightest pixel of
     each row above the background: the weakest row over the strongest (1 = even; a 1 px stroke
@@ -118,11 +159,53 @@ def edge_evenness(png: Path) -> float:
     return min(peaks) / max(peaks)
 
 
+def bottom_edge(png: Path) -> float:
+    """The Quit button (the red one, bottom left): how strong its outline's bottom edge is,
+    against its top edge (1 = the same; 0 = cut off, as the left column's clipping did in
+    windows such as 1280x720). Per row, the median green of its red pixels (the text left out)."""
+    from PIL import Image
+    im = Image.open(png).convert("RGB")
+    w, h = im.size
+    px = im.load()
+    rows = {}
+    for y in range(int(h * 0.6), h):
+        for x in range(int(w * 0.45)):
+            r, g, b = px[x, y]
+            if r > 70 and r > g + 40 and r > b + 30:
+                rows.setdefault(y, []).append(g)
+    ys = sorted(rows)
+    runs = [[ys[0]]]
+    for y in ys[1:]:
+        runs[-1].append(y) if y == runs[-1][-1] + 1 else runs.append([y])
+    button = max(runs, key=len)
+    med = [sorted(rows[y])[len(rows[y]) // 2] for y in button]
+    mid = sorted(med)[len(med) // 2]
+    return (max(med[-3:]) - mid) / max(1, max(med[:3]) - mid)
+
+
 @unittest.skipUnless(EXE.exists() and (GAME / "ie2firestorm.pak").exists(), f"{EXE} or its ie2firestorm.pak missing")
 @unittest.skipUnless(shutil.which("xvfb-run"), "needs xvfb-run (SDL's offscreen screen is only 1024x768)")
 class PauseMenuOutlineTest(unittest.TestCase):
     """The thin edges of the slanted buttons stay continuous in small windows (they looked
     dashed: a 1 px stroke falls on one pixel or across two at half strength, row by row)."""
+
+    def shot(self, size: str, tmp: str) -> Path:
+        out = Path(tmp) / "menu.png"
+        env = dict(os.environ, NTR_FAST="1", NTR_MUTE="1", NTR_DATA_DIR=tmp, NTR_CONFIG=str(Path(tmp) / "test.ini"),
+                   NTR_UI_PAGE="general", NTR_WINDOW_SIZE=size, NTR_MENU_SHOT=f"120:{out}")
+        (Path(tmp) / "test.ini").write_text("[video]\nfullscreen = false\n")
+        subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 2000x1200x24", str(EXE)], capture_output=True, env=env,
+                       timeout=300, cwd=GAME)
+        self.assertTrue(out.exists(), f"{size}: no picture")
+        return out
+
+    def test_bottom_edge_is_whole(self):
+        from importlib.util import find_spec
+        if find_spec("PIL") is None:
+            self.skipTest("needs Pillow")
+        for size in ("1280x720", "1152x648", "1000x600"):
+            with tempfile.TemporaryDirectory() as tmp:
+                self.assertGreater(bottom_edge(self.shot(size, tmp)), 0.7, size)
 
     def test_slanted_edges_are_even(self):
         from importlib.util import find_spec
@@ -130,13 +213,7 @@ class PauseMenuOutlineTest(unittest.TestCase):
             self.skipTest("needs Pillow")
         for size in ("1366x768", "1920x1080"):
             with tempfile.TemporaryDirectory() as tmp:
-                out = Path(tmp) / "menu.png"
-                env = dict(os.environ, NTR_FAST="1", NTR_MUTE="1", NTR_DATA_DIR=tmp, NTR_CONFIG=str(Path(tmp) / "test.ini"),
-                           NTR_UI_PAGE="general", NTR_WINDOW_SIZE=size, NTR_MENU_SHOT=f"120:{out}")
-                (Path(tmp) / "test.ini").write_text("[video]\nfullscreen = false\n")
-                subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 2000x1200x24", str(EXE)], capture_output=True, env=env,
-                               timeout=300, cwd=GAME)
-                self.assertTrue(out.exists(), f"{size}: no picture")
+                out = self.shot(size, tmp)
                 self.assertGreater(edge_evenness(out), 0.8, size)
 
 

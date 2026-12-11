@@ -547,7 +547,8 @@ Environment variables:
   - `NTR_WINDOW_SHOT=frame:path` saves the whole window at that frame as BMP, with what is drawn over the game
     (the achievement notice, for example);
   - `NTR_TOUCH_HOLD=a,r,start,ff,up-right` holds those touch controls (phone layout) with fingers that never lift, to picture their pressed look; `hide` hides them by hand (only the handle stays), a name ending in `-tap` (`ff-tap`) is lifted ten frames later; `NTR_TOUCH_CLOCK=frames` counts `[touch] autohide` in frames (60 a second) instead of time;
-  - `NTR_MENU_SHOT=frame:path` opens the pause menu at that frame, saves it as PNG a few frames later and quits; `NTR_UI_PAGE` (states, achievements, display, sound, controls, controls-gamepad, general, mods) picks the page and `NTR_UI_MOD` a mod's options
+  - `NTR_MENU_SHOT=frame:path` opens the pause menu at that frame, saves it as PNG a few frames later and quits; `NTR_UI_PAGE` (states, achievements, display, sound, controls, controls-gamepad, general, mods) picks the page and `NTR_UI_MOD` a mod's options; `NTR_MENU_SHOT_AFTER=n` saves the n-th frame of the menu instead of the 8th
+  - `NTR_VIRTUAL_PAD=[type,]first-last:button;...` plugs an SDL virtual gamepad (type `ps5`, `xboxone`...); a range written `m20-20` counts frames of the pause menu, so tests can drive the menu with a gamepad
   - `NTR_STATE_SAVE=N` / `NTR_STATE_LOAD=N` save to / load from savestate slot 1 at frame N;
   - `NTR_REWIND=first-last` holds rewind over those frames (rewind is on even without a window);
   - `NTR_FAST_FORWARD=first-last` holds fast forward over those frames (it only changes the pace of a window).
