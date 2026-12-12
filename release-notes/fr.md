@@ -2,6 +2,29 @@
 
 Traduction de en.md : mêmes versions, mêmes entrées.
 
+## 0.1.62
+
+### Ajouts
+- **Résolution 3D automatique** : un nouveau choix « Auto » monte ou baisse la résolution 3D selon ce que ton PC tient sans ralentir. ×2 reste le réglage par défaut.
+- **Noms des techniques en HD** : avec une police HD choisie dans le mod « Texte HD », le nom affiché au-dessus d'une technique en match est net lui aussi.
+- **macOS et Linux testés** : le kit est testé sur un Mac à puce Apple et sous Linux (Fedora).
+
+### Changé
+- **Un mod de texte HD plus clair** : son nom dit ce qu'il fait, et le jeu travaille moins quand aucune police HD n'est choisie.
+- **Les cartes des sauvegardes rapides** du menu pause ont des coins légèrement arrondis.
+
+### Corrigé
+- **Menu pause à la manette** : la croix parcourt les réglages, L/R changent de page, et aller à droite depuis la liste des pages entre toujours dans la page.
+- **Ralentissements en haute résolution 3D** : le jeu garde sa vitesse et le son ne coupe plus quand le PC ne suit pas.
+- **3D qui tremblait ou passait de nette à pixelisée** après un moment chargé.
+- **Les images intermédiaires** se mettent en pause d'elles-mêmes quand le PC ne suit pas.
+- **Fines lignes sombres au sol** le long des bords du terrain 3D en haute résolution.
+- **Petits sauts dans le son** après une image en retard.
+- **Écran large** : le stylet agit dans les bandes de côté, marcher au stylet ne fait plus demi-tour passé le bord, et les cartouches européennes ont aussi le tactile et le sac élargis.
+- **Les contours** des boutons du menu pause ne sont plus en pointillés ni coupés.
+- **Redémarrer depuis le menu pause** fonctionne quand le jeu est lancé par le launcher.
+- **Plantage au chargement d'une sauvegarde rapide en 3D ×2 ou plus**, blocage après un plantage, données du jeu illisibles qui fermaient le jeu sans rien dire, et fichiers de réglages enregistrés par le Bloc-notes.
+
 ## 0.1.61
 
 ### Ajouts

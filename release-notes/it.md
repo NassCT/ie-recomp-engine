@@ -3,6 +3,29 @@
 Traduzione di en.md, dalla versione 0.1.60: stesse versioni, stesse voci. La traduzione attende la revisione di un
 madrelingua; le correzioni sono benvenute.
 
+## 0.1.62
+
+### Novità
+- **Risoluzione 3D automatica**: una nuova scelta « Auto » alza o abbassa la risoluzione 3D in base a ciò che il tuo PC regge senza rallentare. ×2 resta l'impostazione predefinita.
+- **Nomi delle tecniche in HD**: con un carattere HD scelto nella mod « Testo HD », anche il nome sopra una tecnica in partita è nitido.
+- **macOS e Linux testati**: il kit è testato su un Mac con chip Apple e su Linux (Fedora).
+
+### Modifiche
+- **Una mod del testo HD più chiara**: il nome dice cosa fa, e il gioco lavora meno quando non è scelto nessun carattere HD.
+- **Le schede dei salvataggi rapidi** nel menu di pausa hanno angoli leggermente arrotondati.
+
+### Correzioni
+- **Menu di pausa con il controller**: la croce scorre le impostazioni, L/R cambiano pagina, e andare a destra dalla lista delle pagine entra sempre nella pagina.
+- **Rallentamenti ad alta risoluzione 3D**: il gioco mantiene la sua velocità e il suono non si interrompe più quando il PC non regge.
+- **3D che tremava o passava da nitida a sgranata** dopo un momento pesante.
+- **I fotogrammi intermedi** si mettono in pausa da soli quando il PC non regge.
+- **Sottili linee scure sul terreno** lungo i bordi del campo 3D ad alta risoluzione.
+- **Piccoli salti nel suono** dopo un fotogramma in ritardo.
+- **Schermo largo**: lo stilo funziona nelle bande laterali, camminare con lo stilo non torna più indietro oltre il bordo, e anche le cartucce europee hanno il touch e la borsa allargati.
+- **I contorni** dei pulsanti del menu di pausa non sono più tratteggiati né tagliati.
+- **Riavvia dal menu di pausa** funziona quando il gioco è avviato dal launcher.
+- **Crash caricando un salvataggio rapido in 3D ×2 o più**, blocco dopo un crash, dati di gioco illeggibili che chiudevano il gioco senza avviso, e file di impostazioni salvati dal Blocco note.
+
 ## 0.1.61
 
 ### Novità

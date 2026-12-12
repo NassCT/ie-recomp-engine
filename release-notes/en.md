@@ -5,6 +5,29 @@ version, newest first: `## X.Y.Z`, then `### Added`, `### Changed`, `### Fixed`.
 `- **Short title**: one or two plain sentences on what changes for the player.` Same versions and
 entries in each language file (fr.md…). tools/release_notes.py puts them in the release.
 
+## 0.1.62
+
+### Added
+- **Automatic 3D resolution**: a new « Auto » choice raises or lowers the 3D resolution to what your PC can keep smooth. ×2 stays the default.
+- **Technique names in HD**: with an HD font chosen in the « HD text » mod, the name shown above a technique in a match is sharp too.
+- **macOS and Linux tested**: the kit is tested on a Mac with Apple silicon and on Linux (Fedora).
+
+### Changed
+- **A clearer HD text mod**: its name says what it does, and the game does less work when no HD font is chosen.
+- **Savestate cards** in the pause menu have slightly rounded corners.
+
+### Fixed
+- **Pause menu with a gamepad**: the D-pad moves through the settings, L/R change page, and going right from the page list always enters the page.
+- **Slowdowns at a high 3D resolution**: the game keeps its speed and the sound no longer cuts out when the PC cannot keep up.
+- **3D that shook or flickered** between sharp and blocky after a busy moment.
+- **In-between frames** pause by themselves when the PC cannot keep up.
+- **Thin dark lines on the ground** along the edges of the 3D floor at a high resolution.
+- **Small skips in the sound** after a late frame.
+- **Widescreen**: the stylus works in the side bands, walking with the stylus no longer turns back past the edge, and the European cartridges get the wide touch screen and bag too.
+- **Outlines** of the pause menu buttons no longer look dashed or cut.
+- **Restart from the pause menu** works when the game was started by the launcher.
+- **Crash when loading a quick save at 3D ×2 or more**, a hang after a crash, unreadable game data closing the game silently, and settings files saved by Notepad.
+
 ## 0.1.61
 
 ### Added
