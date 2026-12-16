@@ -1,4 +1,5 @@
-// The interface language (launcher and pause menu): English, French, Italian or Japanese.
+// The interface language (launcher and pause menu): English, French, Italian, Japanese or Brazilian
+// Portuguese.
 //
 // The code writes every text in English: L("English"). For another language, L looks the English
 // text up in that language's catalogue (runtime/ui/lang/<lang>.tsv, turned into ui_lang_<lang>.h
@@ -17,6 +18,7 @@
 #include "ui_lang_fr.h"
 #include "ui_lang_it.h"
 #include "ui_lang_ja.h"
+#include "ui_lang_pt.h"
 
 namespace ntr {
 
@@ -30,6 +32,7 @@ std::span<const UiText> catalogue(Language language) {
         case Language::French: return kUiFrench;
         case Language::Italian: return kUiItalian;
         case Language::Japanese: return kUiJapanese;
+        case Language::Portuguese: return kUiPortuguese;
         default: return {};
     }
 }
@@ -45,6 +48,7 @@ const char* language_code(Language language) {
         case Language::French: return "fr";
         case Language::Italian: return "it";
         case Language::Japanese: return "ja";
+        case Language::Portuguese: return "pt";
         default: return "en";
     }
 }
@@ -54,12 +58,14 @@ const char* language_name(Language language) {
         case Language::French: return "Français";
         case Language::Italian: return "Italiano";
         case Language::Japanese: return "日本語";
+        case Language::Portuguese: return "Português (Brasil)";
         default: return "English";
     }
 }
 
 bool language_from_code(const std::string& code, Language& out) {
-    for (Language l : {Language::English, Language::French, Language::Italian, Language::Japanese}) {
+    for (Language l : {Language::English, Language::French, Language::Italian, Language::Japanese,
+                       Language::Portuguese}) {
         if (code.rfind(language_code(l), 0) == 0) {
             out = l;
             return true;

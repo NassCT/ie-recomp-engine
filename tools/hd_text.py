@@ -92,7 +92,7 @@ MOD_TEXT = {
 # The mod's option, in every language of the interface.
 SETTINGS_TEXT = {
     "label": {"en": "Text font (HD)", "fr": "Police du texte (HD)", "it": "Carattere del testo (HD)",
-              "ja": "テキストのフォント（HD）"},
+              "ja": "テキストのフォント（HD）", "pt": "Fonte do texto (HD)"},
     "hint": {"en": "« The game's letters » keeps the DS's text as it is. A font draws the text again at high "
                    "resolution, with the 3D resolution above 1×, in the same place.",
              "fr": "« Les lettres du jeu » garde le texte de la DS tel quel. Une police redessine le texte en "
@@ -100,9 +100,12 @@ SETTINGS_TEXT = {
              "it": "«Le lettere del gioco» lascia il testo del DS com’è. Un carattere ridisegna il testo ad "
                    "alta risoluzione, con la 3D sopra 1×, allo stesso posto.",
              "ja": "「ゲームの文字」は DS の文字をそのまま使います。フォントを選ぶと、3D 解像度が 1× より上の"
-                   "とき、同じ位置に高解像度で描き直します。"},
+                   "とき、同じ位置に高解像度で描き直します。",
+             "pt": "“As letras do jogo” mantém o texto do DS como está. Uma fonte desenha o texto de novo em "
+                   "alta resolução, com a resolução 3D acima de 1×, no mesmo lugar."},
     "default": {"en": "The game's letters (unchanged)", "fr": "Les lettres du jeu (inchangées)",
-                "it": "Le lettere del gioco (invariate)", "ja": "ゲームの文字（そのまま）"},
+                "it": "Le lettere del gioco (invariate)", "ja": "ゲームの文字（そのまま）",
+                "pt": "As letras do jogo (sem mudança)"},
 }
 
 

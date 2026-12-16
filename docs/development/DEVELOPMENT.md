@@ -180,8 +180,9 @@ which also draws the pause menu in Italian and Japanese).
 
 ## Interface languages
 
-The pause menu and the engine's own text (notices, achievements, mod settings) come in English, French, Italian and
-Japanese: every language of a supported cartridge is a language of the engine. The code writes English, `L("Play")`;
+The pause menu and the engine's own text (notices, achievements, mod settings) come in English, French, Italian,
+Japanese and Brazilian Portuguese: every language of a supported cartridge is a language of the engine, and
+Portuguese goes with the translation mods. The code writes English, `L("Play")`;
 `runtime/src/lang.cpp` looks the text up in the catalogue of the current language (`runtime/ui/lang/<lang>.tsv`,
 compiled to `runtime/src/ui_lang_<lang>.h`) and shows English when a line is missing.
 

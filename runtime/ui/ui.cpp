@@ -1835,9 +1835,10 @@ void general_page() {
     section(L("INTERFACE"));
     // The menu's language, by default the cartridge's (ui_language of dumps.json); every
     // language is named in its own words.
-    const std::vector<const char*> codes = {"en", "fr", "it", "ja"};
+    const std::vector<const char*> codes = {"en", "fr", "it", "ja", "pt"};
     std::vector<std::string> names;
-    for (Language l : {Language::English, Language::French, Language::Italian, Language::Japanese})
+    for (Language l : {Language::English, Language::French, Language::Italian, Language::Japanese,
+                       Language::Portuguese})
         names.push_back(language_name(l));
     choice_row(L("Language"), L("The pause menu's language; the game's own text stays in the cartridge's language."), "ui",
                "language", codes, names);
@@ -2322,7 +2323,7 @@ void apply_test_page() {
 // The output pixels per logical unit, between begin_overlay_frame and end_overlay_frame.
 float g_overlay_scale = 1;
 
-// An ISO 8601 time ("2026-10-29T14:03:12-03:00") as "29/10/2026 14:03" in French and Italian,
+// An ISO 8601 time ("2026-10-29T14:03:12-03:00") as "29/10/2026 14:03" in French, Italian and Portuguese,
 // "2026-10-29 14:03" in English, "2026/10/29 14:03" in Japanese.
 std::string short_date(const std::string& iso) {
     if (iso.size() < 16) return iso;
