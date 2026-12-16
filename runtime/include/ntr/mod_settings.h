@@ -24,7 +24,7 @@
 namespace ntr {
 
 struct ModText {
-    std::string en, fr, it, ja;
+    std::string en, fr, it, ja, pt;
     const std::string& get() const;  // current language (ntr::language()), else English, else whatever is set
 };
 

@@ -44,7 +44,8 @@ GameFacts game_facts(const SaveSummary& save);
 struct Achievement {
     std::string id;
     // The name and the description in each language of the interface (empty: English's).
-    std::string name_en, name_fr, name_it, name_ja, description_en, description_fr, description_it, description_ja;
+    std::string name_en, name_fr, name_it, name_ja, name_pt;
+    std::string description_en, description_fr, description_it, description_ja, description_pt;
     std::string icon;     // path under achievements/
     bool hidden = false;  // shown as "???" while locked
     Json condition;

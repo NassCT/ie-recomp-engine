@@ -32,7 +32,7 @@ engine's kit, checks your dump and compiles the game on your PC.
   21:9) that widens the 3D and shows the other screen as a picture in picture the mouse moves and resizes.
 - 5 savestates, rewind, fast-forward and auto-A.
 - Keyboard, mouse on the touch screen and controllers (a stylus cursor on the right stick, so a controller alone plays
-  the matches), all remappable; a pause menu in English, French, Italian or Japanese.
+  the matches), all remappable; a pause menu in English, French, Italian, Japanese or Brazilian Portuguese.
 - Local achievements per save, Discord Rich Presence, and a session log with an exact replay for bug reports (F8).
 - Mods as folders or `.zip` files, as BPS patches with no game data ([`MODS.md`](docs/modding/MODS.md)); the
   `TexteHD` mod (« HD text (choose a font) ») draws the game's text again at the window's resolution with a font

@@ -7,13 +7,15 @@
         "fr": "Coup d'envoi",
         "en": "Kickoff",
         "it": "Calcio d'inizio",
-        "ja": "キックオフ"
+        "ja": "キックオフ",
+        "pt": "Pontapé inicial"
       },
       "description": {
         "fr": "Sauvegardez la partie pour la première fois.",
         "en": "Save the game for the first time.",
         "it": "Salva la partita per la prima volta.",
-        "ja": "はじめてゲームをセーブする。"
+        "ja": "はじめてゲームをセーブする。",
+        "pt": "Salve o jogo pela primeira vez."
       },
       "icon": "icons/first_save.png",
       "hidden": false,
@@ -28,13 +30,15 @@
         "fr": "Chapitre 2",
         "en": "Chapter 2",
         "it": "Capitolo 2",
-        "ja": "第2章"
+        "ja": "第2章",
+        "pt": "Capítulo 2"
       },
       "description": {
         "fr": "Atteignez le chapitre 2 de l'histoire.",
         "en": "Reach chapter 2 of the story.",
         "it": "Raggiungi il capitolo 2 della storia.",
-        "ja": "ストーリーの第2章に到達する。"
+        "ja": "ストーリーの第2章に到達する。",
+        "pt": "Chegue ao capítulo 2 da história."
       },
       "icon": "icons/chapter_02.png",
       "hidden": false,
@@ -51,13 +55,15 @@
         "fr": "Chapitre 3",
         "en": "Chapter 3",
         "it": "Capitolo 3",
-        "ja": "第3章"
+        "ja": "第3章",
+        "pt": "Capítulo 3"
       },
       "description": {
         "fr": "Atteignez le chapitre 3 de l'histoire.",
         "en": "Reach chapter 3 of the story.",
         "it": "Raggiungi il capitolo 3 della storia.",
-        "ja": "ストーリーの第3章に到達する。"
+        "ja": "ストーリーの第3章に到達する。",
+        "pt": "Chegue ao capítulo 3 da história."
       },
       "icon": "icons/chapter_03.png",
       "hidden": false,
@@ -74,13 +80,15 @@
         "fr": "Chapitre 4",
         "en": "Chapter 4",
         "it": "Capitolo 4",
-        "ja": "第4章"
+        "ja": "第4章",
+        "pt": "Capítulo 4"
       },
       "description": {
         "fr": "Atteignez le chapitre 4 de l'histoire.",
         "en": "Reach chapter 4 of the story.",
         "it": "Raggiungi il capitolo 4 della storia.",
-        "ja": "ストーリーの第4章に到達する。"
+        "ja": "ストーリーの第4章に到達する。",
+        "pt": "Chegue ao capítulo 4 da história."
       },
       "icon": "icons/chapter_04.png",
       "hidden": false,
@@ -97,13 +105,15 @@
         "fr": "Chapitre 5",
         "en": "Chapter 5",
         "it": "Capitolo 5",
-        "ja": "第5章"
+        "ja": "第5章",
+        "pt": "Capítulo 5"
       },
       "description": {
         "fr": "Atteignez le chapitre 5 de l'histoire.",
         "en": "Reach chapter 5 of the story.",
         "it": "Raggiungi il capitolo 5 della storia.",
-        "ja": "ストーリーの第5章に到達する。"
+        "ja": "ストーリーの第5章に到達する。",
+        "pt": "Chegue ao capítulo 5 da história."
       },
       "icon": "icons/chapter_05.png",
       "hidden": false,
@@ -120,13 +130,15 @@
         "fr": "Chapitre 6",
         "en": "Chapter 6",
         "it": "Capitolo 6",
-        "ja": "第6章"
+        "ja": "第6章",
+        "pt": "Capítulo 6"
       },
       "description": {
         "fr": "Atteignez le chapitre 6 de l'histoire.",
         "en": "Reach chapter 6 of the story.",
         "it": "Raggiungi il capitolo 6 della storia.",
-        "ja": "ストーリーの第6章に到達する。"
+        "ja": "ストーリーの第6章に到達する。",
+        "pt": "Chegue ao capítulo 6 da história."
       },
       "icon": "icons/chapter_06.png",
       "hidden": false,
@@ -143,13 +155,15 @@
         "fr": "Chapitre 7",
         "en": "Chapter 7",
         "it": "Capitolo 7",
-        "ja": "第7章"
+        "ja": "第7章",
+        "pt": "Capítulo 7"
       },
       "description": {
         "fr": "Atteignez le chapitre 7 de l'histoire.",
         "en": "Reach chapter 7 of the story.",
         "it": "Raggiungi il capitolo 7 della storia.",
-        "ja": "ストーリーの第7章に到達する。"
+        "ja": "ストーリーの第7章に到達する。",
+        "pt": "Chegue ao capítulo 7 da história."
       },
       "icon": "icons/chapter_07.png",
       "hidden": false,
@@ -166,13 +180,15 @@
         "fr": "Chapitre 8",
         "en": "Chapter 8",
         "it": "Capitolo 8",
-        "ja": "第8章"
+        "ja": "第8章",
+        "pt": "Capítulo 8"
       },
       "description": {
         "fr": "Atteignez le chapitre 8 de l'histoire.",
         "en": "Reach chapter 8 of the story.",
         "it": "Raggiungi il capitolo 8 della storia.",
-        "ja": "ストーリーの第8章に到達する。"
+        "ja": "ストーリーの第8章に到達する。",
+        "pt": "Chegue ao capítulo 8 da história."
       },
       "icon": "icons/chapter_08.png",
       "hidden": false,
@@ -189,13 +205,15 @@
         "fr": "Chapitre 9",
         "en": "Chapter 9",
         "it": "Capitolo 9",
-        "ja": "第9章"
+        "ja": "第9章",
+        "pt": "Capítulo 9"
       },
       "description": {
         "fr": "Atteignez le chapitre 9 de l'histoire.",
         "en": "Reach chapter 9 of the story.",
         "it": "Raggiungi il capitolo 9 della storia.",
-        "ja": "ストーリーの第9章に到達する。"
+        "ja": "ストーリーの第9章に到達する。",
+        "pt": "Chegue ao capítulo 9 da história."
       },
       "icon": "icons/chapter_09.png",
       "hidden": false,
@@ -212,13 +230,15 @@
         "fr": "Chapitre 10",
         "en": "Chapter 10",
         "it": "Capitolo 10",
-        "ja": "第10章"
+        "ja": "第10章",
+        "pt": "Capítulo 10"
       },
       "description": {
         "fr": "Atteignez le chapitre 10 de l'histoire.",
         "en": "Reach chapter 10 of the story.",
         "it": "Raggiungi il capitolo 10 della storia.",
-        "ja": "ストーリーの第10章に到達する。"
+        "ja": "ストーリーの第10章に到達する。",
+        "pt": "Chegue ao capítulo 10 da história."
       },
       "icon": "icons/chapter_10.png",
       "hidden": false,
@@ -235,13 +255,15 @@
         "fr": "Tempête de Feu",
         "en": "Fire Storm",
         "it": "Tempesta di Fuoco",
-        "ja": "ファイア"
+        "ja": "ファイア",
+        "pt": "Tempestade de Fogo"
       },
       "description": {
         "fr": "Terminez l'histoire (l'éclair apparaît à côté du chapitre).",
         "en": "Finish the story (the lightning bolt shows next to the chapter).",
         "it": "Completa la storia (il fulmine appare accanto al capitolo).",
-        "ja": "ストーリーをクリアする（章の横にイナズママークが表示される）。"
+        "ja": "ストーリーをクリアする（章の横にイナズママークが表示される）。",
+        "pt": "Conclua a história (o raio aparece ao lado do capítulo)."
       },
       "icon": "icons/story_finished.png",
       "hidden": true,
@@ -256,13 +278,15 @@
         "fr": "Équipe niveau 10",
         "en": "Team level 10",
         "it": "Squadra al livello 10",
-        "ja": "チームレベル10"
+        "ja": "チームレベル10",
+        "pt": "Nível do time 10"
       },
       "description": {
         "fr": "Montez le niveau de l'équipe à 10.",
         "en": "Raise the team's level to 10.",
         "it": "Porta la squadra al livello 10.",
-        "ja": "チームのレベルを10まで上げる。"
+        "ja": "チームのレベルを10まで上げる。",
+        "pt": "Leve o time ao nível 10."
       },
       "icon": "icons/level_10.png",
       "hidden": false,
@@ -279,13 +303,15 @@
         "fr": "Équipe niveau 25",
         "en": "Team level 25",
         "it": "Squadra al livello 25",
-        "ja": "チームレベル25"
+        "ja": "チームレベル25",
+        "pt": "Nível do time 25"
       },
       "description": {
         "fr": "Montez le niveau de l'équipe à 25.",
         "en": "Raise the team's level to 25.",
         "it": "Porta la squadra al livello 25.",
-        "ja": "チームのレベルを25まで上げる。"
+        "ja": "チームのレベルを25まで上げる。",
+        "pt": "Leve o time ao nível 25."
       },
       "icon": "icons/level_25.png",
       "hidden": false,
@@ -302,13 +328,15 @@
         "fr": "Équipe niveau 50",
         "en": "Team level 50",
         "it": "Squadra al livello 50",
-        "ja": "チームレベル50"
+        "ja": "チームレベル50",
+        "pt": "Nível do time 50"
       },
       "description": {
         "fr": "Montez le niveau de l'équipe à 50.",
         "en": "Raise the team's level to 50.",
         "it": "Porta la squadra al livello 50.",
-        "ja": "チームのレベルを50まで上げる。"
+        "ja": "チームのレベルを50まで上げる。",
+        "pt": "Leve o time ao nível 50."
       },
       "icon": "icons/level_50.png",
       "hidden": false,
@@ -325,13 +353,15 @@
         "fr": "Équipe niveau 75",
         "en": "Team level 75",
         "it": "Squadra al livello 75",
-        "ja": "チームレベル75"
+        "ja": "チームレベル75",
+        "pt": "Nível do time 75"
       },
       "description": {
         "fr": "Montez le niveau de l'équipe à 75.",
         "en": "Raise the team's level to 75.",
         "it": "Porta la squadra al livello 75.",
-        "ja": "チームのレベルを75まで上げる。"
+        "ja": "チームのレベルを75まで上げる。",
+        "pt": "Leve o time ao nível 75."
       },
       "icon": "icons/level_75.png",
       "hidden": false,
@@ -348,13 +378,15 @@
         "fr": "Équipe niveau 99",
         "en": "Team level 99",
         "it": "Squadra al livello 99",
-        "ja": "チームレベル99"
+        "ja": "チームレベル99",
+        "pt": "Nível do time 99"
       },
       "description": {
         "fr": "Montez le niveau de l'équipe à 99.",
         "en": "Raise the team's level to 99.",
         "it": "Porta la squadra al livello 99.",
-        "ja": "チームのレベルを99まで上げる。"
+        "ja": "チームのレベルを99まで上げる。",
+        "pt": "Leve o time ao nível 99."
       },
       "icon": "icons/level_99.png",
       "hidden": false,
@@ -371,13 +403,15 @@
         "fr": "16 joueurs",
         "en": "16 players",
         "it": "16 giocatori",
-        "ja": "選手16人"
+        "ja": "選手16人",
+        "pt": "16 jogadores"
       },
       "description": {
         "fr": "Ayez 16 joueurs dans votre effectif.",
         "en": "Have 16 players on your roster.",
         "it": "Avere 16 giocatori in squadra.",
-        "ja": "チームの選手を16人そろえる。"
+        "ja": "チームの選手を16人そろえる。",
+        "pt": "Tenha 16 jogadores no elenco."
       },
       "icon": "icons/members_16.png",
       "hidden": false,
@@ -394,13 +428,15 @@
         "fr": "30 joueurs",
         "en": "30 players",
         "it": "30 giocatori",
-        "ja": "選手30人"
+        "ja": "選手30人",
+        "pt": "30 jogadores"
       },
       "description": {
         "fr": "Ayez 30 joueurs dans votre effectif.",
         "en": "Have 30 players on your roster.",
         "it": "Avere 30 giocatori in squadra.",
-        "ja": "チームの選手を30人そろえる。"
+        "ja": "チームの選手を30人そろえる。",
+        "pt": "Tenha 30 jogadores no elenco."
       },
       "icon": "icons/members_30.png",
       "hidden": false,
@@ -417,13 +453,15 @@
         "fr": "50 joueurs",
         "en": "50 players",
         "it": "50 giocatori",
-        "ja": "選手50人"
+        "ja": "選手50人",
+        "pt": "50 jogadores"
       },
       "description": {
         "fr": "Ayez 50 joueurs dans votre effectif.",
         "en": "Have 50 players on your roster.",
         "it": "Avere 50 giocatori in squadra.",
-        "ja": "チームの選手を50人そろえる。"
+        "ja": "チームの選手を50人そろえる。",
+        "pt": "Tenha 50 jogadores no elenco."
       },
       "icon": "icons/members_50.png",
       "hidden": false,
@@ -440,13 +478,15 @@
         "fr": "100 joueurs",
         "en": "100 players",
         "it": "100 giocatori",
-        "ja": "選手100人"
+        "ja": "選手100人",
+        "pt": "100 jogadores"
       },
       "description": {
         "fr": "Ayez 100 joueurs dans votre effectif.",
         "en": "Have 100 players on your roster.",
         "it": "Avere 100 giocatori in squadra.",
-        "ja": "チームの選手を100人そろえる。"
+        "ja": "チームの選手を100人そろえる。",
+        "pt": "Tenha 100 jogadores no elenco."
       },
       "icon": "icons/members_100.png",
       "hidden": false,
@@ -463,13 +503,15 @@
         "fr": "10 heures de jeu",
         "en": "10 hours played",
         "it": "10 ore di gioco",
-        "ja": "プレイ時間10時間"
+        "ja": "プレイ時間10時間",
+        "pt": "10 horas de jogo"
       },
       "description": {
         "fr": "Jouez 10 heures (temps de jeu de la sauvegarde).",
         "en": "Play for 10 hours (the save's play time).",
         "it": "Gioca per 10 ore (il tempo di gioco del salvataggio).",
-        "ja": "10時間プレイする（セーブデータのプレイ時間）。"
+        "ja": "10時間プレイする（セーブデータのプレイ時間）。",
+        "pt": "Jogue por 10 horas (o tempo de jogo do save)."
       },
       "icon": "icons/play_10h.png",
       "hidden": false,
@@ -486,13 +528,15 @@
         "fr": "50 heures de jeu",
         "en": "50 hours played",
         "it": "50 ore di gioco",
-        "ja": "プレイ時間50時間"
+        "ja": "プレイ時間50時間",
+        "pt": "50 horas de jogo"
       },
       "description": {
         "fr": "Jouez 50 heures (temps de jeu de la sauvegarde).",
         "en": "Play for 50 hours (the save's play time).",
         "it": "Gioca per 50 ore (il tempo di gioco del salvataggio).",
-        "ja": "50時間プレイする（セーブデータのプレイ時間）。"
+        "ja": "50時間プレイする（セーブデータのプレイ時間）。",
+        "pt": "Jogue por 50 horas (o tempo de jogo do save)."
       },
       "icon": "icons/play_50h.png",
       "hidden": false,
@@ -509,13 +553,15 @@
         "fr": "100 heures de jeu",
         "en": "100 hours played",
         "it": "100 ore di gioco",
-        "ja": "プレイ時間100時間"
+        "ja": "プレイ時間100時間",
+        "pt": "100 horas de jogo"
       },
       "description": {
         "fr": "Jouez 100 heures (temps de jeu de la sauvegarde).",
         "en": "Play for 100 hours (the save's play time).",
         "it": "Gioca per 100 ore (il tempo di gioco del salvataggio).",
-        "ja": "100時間プレイする（セーブデータのプレイ時間）。"
+        "ja": "100時間プレイする（セーブデータのプレイ時間）。",
+        "pt": "Jogue por 100 horas (o tempo de jogo do save)."
       },
       "icon": "icons/play_100h.png",
       "hidden": false,

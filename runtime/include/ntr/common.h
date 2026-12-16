@@ -95,14 +95,15 @@ bool config_save(const std::string& path, const Config& config);
 std::string config_default(const std::string& section, const std::string& key);
 
 // Interface language of the launcher and the in-game pause menu ([ui] language): English,
-// French, Italian or Japanese (lang.cpp). The game's own text is unaffected.
-enum class Language { English, French, Italian, Japanese };
+// French, Italian, Japanese or Brazilian Portuguese (lang.cpp). The game's own text is unaffected.
+enum class Language { English, French, Italian, Japanese, Portuguese };
 void set_language(Language language);
 void set_language(const Config& config);  // reads [ui] language
 Language language();
-// The [ui] language value for a language: en, fr, it or ja.
+// The [ui] language value for a language: en, fr, it, ja or pt.
 const char* language_code(Language language);
-// The language's own name, for the menu that picks it: English, Français, Italiano, 日本語.
+// The language's own name, for the menu that picks it: English, Français, Italiano, 日本語,
+// Português (Brasil).
 const char* language_name(Language language);
 // The language of a [ui] language value (its start: "it", "it-IT"); false when none.
 bool language_from_code(const std::string& code, Language& out);

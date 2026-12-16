@@ -9,6 +9,7 @@
 #include "ui_lang_fr.h"
 #include "ui_lang_it.h"
 #include "ui_lang_ja.h"
+#include "ui_lang_pt.h"
 
 namespace {
 
@@ -40,6 +41,8 @@ int main() {
     expect(same(L("Resume"), "再開"), "Japanese from its catalogue");
     expect(same(english_of(L("Resume")), "Resume"), "the English of a translated text");
     expect(same(L("not in the catalogue, ever"), "not in the catalogue, ever"), "English when missing (ja)");
+    set_language(Language::Portuguese);
+    expect(same(L("Resume"), "Continuar"), "Portuguese from its catalogue");
     set_language(Language::French);
 
     // Every entry of each catalogue is found (the binary search and the sort agree).
@@ -47,14 +50,17 @@ int main() {
     for (const UiText& t : kUiFrench) found += same(translate(Language::French, t.en), t.tr), total++;
     for (const UiText& t : kUiItalian) found += same(translate(Language::Italian, t.en), t.tr), total++;
     for (const UiText& t : kUiJapanese) found += same(translate(Language::Japanese, t.en), t.tr), total++;
+    for (const UiText& t : kUiPortuguese) found += same(translate(Language::Portuguese, t.en), t.tr), total++;
     expect(found == total, "every catalogue entry is found");
 
     expect(same(language_code(Language::English), "en") && same(language_code(Language::French), "fr") &&
-               same(language_code(Language::Italian), "it") && same(language_code(Language::Japanese), "ja"),
+               same(language_code(Language::Italian), "it") && same(language_code(Language::Japanese), "ja") &&
+               same(language_code(Language::Portuguese), "pt"),
            "language codes");
     Language parsed = Language::English;
     expect(language_from_code("it-IT", parsed) && parsed == Language::Italian, "it-IT is Italian");
     expect(language_from_code("ja", parsed) && parsed == Language::Japanese, "ja is Japanese");
+    expect(language_from_code("pt-br", parsed) && parsed == Language::Portuguese, "pt-br is Portuguese");
     expect(!language_from_code("de", parsed), "no German catalogue");
 
     expect(ascii_fold("Écran à côté, œuvre « ça » – fin…") == "Ecran a cote, oeuvre \" ca \" - fin...", "ascii_fold");
