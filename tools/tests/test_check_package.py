@@ -6,11 +6,18 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from check_package import problems  # noqa: E402
+from check_package import _zip_entry_names, problems, problems_in  # noqa: E402
 
 GOOD = ["ie-recomp-kit/version.txt", "ie-recomp-kit/bin/ntr-recomp.exe", "ie-recomp-kit/bin/dsd.exe",
         "ie-recomp-kit/SDL3.dll", "ie-recomp-kit/runtime/host.cpp", "ie-recomp-kit/achievements/icon.png",
         "ie-recomp-kit/games/ie1/achievements/icons/a.png", "ie-recomp-kit/games/ie1/manifest.tsv"]
+
+
+def _write_raw_entries(z: zipfile.ZipFile, names) -> None:
+    for name in names:
+        zi = zipfile.ZipInfo("x")
+        zi.filename = name
+        z.writestr(zi, b"x")
 
 
 class CheckPackageTest(unittest.TestCase):
@@ -18,8 +25,7 @@ class CheckPackageTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "p.zip"
             with zipfile.ZipFile(path, "w") as z:
-                for name in names:
-                    z.writestr(name, b"x")
+                _write_raw_entries(z, names)
             return problems(str(path))
 
     def test_good_package(self):
@@ -43,6 +49,22 @@ class CheckPackageTest(unittest.TestCase):
         for tool in ("ntr-recomp", "dsd"):
             with self.subTest(tool):
                 self.assertTrue(self.check([n for n in GOOD if tool not in n]))
+
+    def test_windows_normalized_orig_filename_refused(self):
+        """Backslash paths sanitized by Windows ZipInfo.__init__ are still refused via orig_filename."""
+        class _FakeZip:
+            def __init__(self, infos):
+                self._infos = infos
+
+            def infolist(self):
+                return self._infos
+
+        infos = [zipfile.ZipInfo(name) for name in GOOD]
+        evil = zipfile.ZipInfo("ie-recomp-kit/sub/evil.txt")
+        evil.orig_filename = "ie-recomp-kit/sub\\evil.txt"
+        infos.append(evil)
+        errs = problems_in(_zip_entry_names(_FakeZip(infos)))
+        self.assertTrue(any("unsafe path" in err for err in errs), errs)
 
 
 GOOD_ANDROID_OUTER = [
@@ -69,16 +91,10 @@ class AndroidCheckPackageTest(unittest.TestCase):
             tmp_path = Path(tmp)
             apk_path = tmp_path / "runtime.apk"
             with zipfile.ZipFile(apk_path, "w") as apk:
-                for name in apk_entries:
-                    zi = zipfile.ZipInfo("x")
-                    zi.filename = name
-                    apk.writestr(zi, b"x")
+                _write_raw_entries(apk, apk_entries)
             kit_path = tmp_path / "ie-recomp-kit-0.1.62-android.zip"
             with zipfile.ZipFile(kit_path, "w") as kit:
-                for name in outer:
-                    zi = zipfile.ZipInfo("x")
-                    zi.filename = name
-                    kit.writestr(zi, b"x")
+                _write_raw_entries(kit, outer)
                 if include_apk:
                     kit.writestr("ie-recomp-kit/android/runtime.apk", apk_path.read_bytes())
             return problems(str(kit_path), android=True)
@@ -108,12 +124,15 @@ class AndroidCheckPackageTest(unittest.TestCase):
                 self.assertTrue(self.check_android(GOOD_ANDROID_OUTER, [n for n in GOOD_RUNTIME_APK if n != needed]))
 
     def test_unsafe_paths_refused(self):
-        for bad in ("ie-recomp-kit/../escape.txt", "/abs/path.txt", "ie-recomp-kit/sub\\evil.txt"):
+        for bad in ("ie-recomp-kit/../escape.txt", "/abs/path.txt",
+                    "ie-recomp-kit/sub\\evil.txt", "ie-recomp-kit/sub\x00evil.txt"):
             with self.subTest(outer=bad):
-                self.assertTrue(self.check_android(GOOD_ANDROID_OUTER + [bad]))
-        for bad in ("../escape.txt", "/abs/lib.so", "assets\\evil.bin"):
+                errs = self.check_android(GOOD_ANDROID_OUTER + [bad])
+                self.assertTrue(any("unsafe path" in err for err in errs), errs)
+        for bad in ("../escape.txt", "/abs/lib.so", "assets\\evil.txt", "assets\\evil.bin", "assets/ok.txt\x00.nds"):
             with self.subTest(apk=bad):
-                self.assertTrue(self.check_android(GOOD_ANDROID_OUTER, GOOD_RUNTIME_APK + [bad]))
+                errs = self.check_android(GOOD_ANDROID_OUTER, GOOD_RUNTIME_APK + [bad])
+                self.assertTrue(any("unsafe path" in err for err in errs), errs)
 
 
 if __name__ == "__main__":

@@ -117,8 +117,11 @@ class RuntimeSafetyCppTest(unittest.TestCase):
             for source_path, res in zip(sources, results):
                 self.assertEqual(res.returncode, 0, f"compile {source_path.name} ({label}) failed:\n{res.stderr}")
 
+            link_libs = ["-pthread"]
+            if os.name != "nt":
+                link_libs.append("-ldl")
             link = subprocess.run(
-                [compiler, *extra_flags, *map(str, objs), "-pthread", "-ldl", "-o", str(exe)],
+                [compiler, *extra_flags, *map(str, objs), *link_libs, "-o", str(exe)],
                 capture_output=True, text=True,
             )
             self.assertEqual(link.returncode, 0, f"link ({label}) failed:\n{link.stderr}")

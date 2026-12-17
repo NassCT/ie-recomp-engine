@@ -104,9 +104,27 @@ def problems_in_apk(apk_name: str, names: list[str]) -> list[str]:
     return out
 
 
+def _zip_entry_names(z: zipfile.ZipFile) -> list[str]:
+    """Collects ZIP entry names without losing raw unsafe paths on Windows.
+
+    Python's ZipInfo.__init__ replaces os.sep ('\\' on Windows) with '/' and truncates at
+    NUL bytes in ZipInfo.filename while keeping the untouched archive header name in
+    ZipInfo.orig_filename. Inspecting both keeps unsafe-path checks consistent across OSes.
+    """
+    names: list[str] = []
+    for info in z.infolist():
+        raw = getattr(info, "orig_filename", info.filename)
+        raw_is_safe_dir = raw.endswith("/") and not _is_unsafe_zip_path(raw[:-1])
+        if not raw_is_safe_dir:
+            names.append(raw)
+        if info.filename != raw and not (info.filename.endswith("/") and not _is_unsafe_zip_path(info.filename[:-1])):
+            names.append(info.filename)
+    return names
+
+
 def problems(path: str, *, android: bool = False) -> list[str]:
     with zipfile.ZipFile(path) as z:
-        names = [n for n in z.namelist() if not n.endswith("/")]
+        names = _zip_entry_names(z)
         if not android:
             return problems_in(names)
         posix_path = PurePosixPath(path.replace("\\", "/"))
@@ -117,11 +135,14 @@ def problems(path: str, *, android: bool = False) -> list[str]:
         for needed in ANDROID_REQUIRED:
             if needed not in rel_map:
                 out.append(f"{needed} missing")
-        for name in names:
-            if PurePosixPath(name).suffix.lower() == ".apk":
-                with z.open(name) as raw, zipfile.ZipFile(raw) as apk:
-                    inner = [n for n in apk.namelist() if not n.endswith("/")]
-                out.extend(problems_in_apk(name, inner))
+        for info in z.infolist():
+            raw = getattr(info, "orig_filename", info.filename)
+            if raw.endswith("/") and not _is_unsafe_zip_path(raw[:-1]):
+                continue
+            if not _is_unsafe_zip_path(raw) and PurePosixPath(info.filename).suffix.lower() == ".apk":
+                with z.open(info) as raw_apk, zipfile.ZipFile(raw_apk) as apk:
+                    inner = _zip_entry_names(apk)
+                out.extend(problems_in_apk(raw, inner))
         return out
 
 
