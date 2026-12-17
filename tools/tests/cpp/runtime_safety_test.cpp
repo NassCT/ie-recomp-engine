@@ -410,6 +410,7 @@ bool ipc_write_frame(int fd, uint32_t op, const std::string& json) {
 #endif
 
 void test_discord_utf8_privacy_and_pause(const fs::path& ipc_dir) {
+    (void)ipc_dir;
     // UTF-8 boundary clipping on 1, 2, 3, and 4 byte codepoints plus invalid lead bytes.
     expect(discord_clip_utf8("abcdef", 4) == "abcd", "discord: ASCII clip");
     expect(discord_clip_utf8("abc", 10) == "abc", "discord: short string unchanged");

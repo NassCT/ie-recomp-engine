@@ -101,7 +101,17 @@ void write_cstr(std::vector<uint8_t>& ram, uint32_t addr, const char* s) {
 #endif
 
 #ifndef NTR_TEST_ASAN
-void* operator new(std::size_t size) {
+#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__has_cpp_attribute) && __has_cpp_attribute(gnu::noipa)
+#define NTR_TEST_NOINLINE [[gnu::noinline, gnu::noipa]]
+#else
+#define NTR_TEST_NOINLINE [[gnu::noinline]]
+#endif
+#else
+#define NTR_TEST_NOINLINE
+#endif
+
+NTR_TEST_NOINLINE void* operator new(std::size_t size) {
     if (g_count_allocs.load(std::memory_order_relaxed)) {
         g_alloc_count.fetch_add(1, std::memory_order_relaxed);
     }
@@ -110,11 +120,11 @@ void* operator new(std::size_t size) {
     return p;
 }
 
-void operator delete(void* p) noexcept {
+NTR_TEST_NOINLINE void operator delete(void* p) noexcept {
     std::free(p);
 }
 
-void operator delete(void* p, std::size_t) noexcept {
+NTR_TEST_NOINLINE void operator delete(void* p, std::size_t) noexcept {
     std::free(p);
 }
 #endif

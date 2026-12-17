@@ -70,11 +70,15 @@ class AndroidCheckPackageTest(unittest.TestCase):
             apk_path = tmp_path / "runtime.apk"
             with zipfile.ZipFile(apk_path, "w") as apk:
                 for name in apk_entries:
-                    apk.writestr(name, b"x")
+                    zi = zipfile.ZipInfo("x")
+                    zi.filename = name
+                    apk.writestr(zi, b"x")
             kit_path = tmp_path / "ie-recomp-kit-0.1.62-android.zip"
             with zipfile.ZipFile(kit_path, "w") as kit:
                 for name in outer:
-                    kit.writestr(name, b"x")
+                    zi = zipfile.ZipInfo("x")
+                    zi.filename = name
+                    kit.writestr(zi, b"x")
                 if include_apk:
                     kit.writestr("ie-recomp-kit/android/runtime.apk", apk_path.read_bytes())
             return problems(str(kit_path), android=True)

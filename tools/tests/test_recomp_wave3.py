@@ -771,7 +771,8 @@ int main(int argc, char** argv) {
     std::vector<uint8_t> good_blz = {0x00, 0x80, 'A', 'A', 'A', 0x10, 14, 0, 0, 8, 0, 0, 0, 0};
     const std::string utf8_name = "Temp\xC3\xAAte_\xC3\xA9\xC3\xA0\xC3\xBC.nds";
     fs::path rom_u8 = dir / fs::path(std::u8string_view(reinterpret_cast<const char8_t*>(utf8_name.data()), utf8_name.size()));
-    fs::path out_u8 = dir / fs::path(std::u8string_view(reinterpret_cast<const char8_t*>("out_\xC3\xA9"), 5));
+    const std::string out_u8_name = "out_\xC3\xA9";
+    fs::path out_u8 = dir / fs::path(std::u8string_view(reinterpret_cast<const char8_t*>(out_u8_name.data()), out_u8_name.size()));
     write_bin(rom_u8, make_rom(good_blz, (1u << 24) | static_cast<uint32_t>(good_blz.size())));
     xlat::extract_cartridge(rom_u8, out_u8, {});
     {
