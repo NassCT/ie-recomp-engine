@@ -166,6 +166,50 @@ class CheckTest(ModTest):
         self.assertEqual(mod.original(rom, "files/DATA/two.bin"), b"second file")
 
 
+class Arm9Test(ModTest):
+    def setUp(self):
+        super().setUp()
+        self.folder = self.root / "arm9"
+        mod.cmd_new(ns(dir=self.folder))
+        self.original = self.rom().arm9_decompressed()
+        patcher = mock.patch.object(mod, "_SECURE_AREA", 16)  # the synthetic program is tiny
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def changed(self, at: int) -> bytes:
+        data = bytearray(self.original)
+        data[at] ^= 0xFF
+        return bytes(data)
+
+    def test_a_whole_arm9_is_refused(self):
+        (self.folder / "arm9.bin").write_bytes(self.changed(-1))
+        self.assertEqual(mod.check(self.folder, self.rom()), ([mod.WHOLE_ARM9], []))
+        with self.assertRaises(ValueError):
+            mod.pack(self.folder, self.root / "arm9.zip")
+        self.assertFalse((self.root / "arm9.zip").exists())
+
+    def test_data_change_as_a_patch_and_back(self):
+        (self.folder / "arm9.bin").write_bytes(self.changed(-1))
+        mod.cmd_patch(ns(dir=self.folder, image=self.retail))
+        self.assertIn("arm9.bin.bps", self.files_in(self.folder))
+        self.assertNotIn("arm9.bin", self.files_in(self.folder))
+        self.assertEqual(mod.check(self.folder, self.rom()), ([], []))
+        mod.pack(self.folder, self.root / "arm9.zip")
+        mod.cmd_expand(ns(dir=self.folder, image=self.retail, out=self.root / "whole"))
+        self.assertEqual((self.root / "whole" / "arm9.bin").read_bytes(), self.changed(-1))
+
+    def test_code_change_and_other_size_are_refused(self):
+        (self.folder / "arm9.bin").write_bytes(self.changed(4))
+        mod.cmd_patch(ns(dir=self.folder, image=self.retail))
+        errors, _ = mod.check(self.folder, self.rom())
+        self.assertEqual(len(errors), 1)
+        self.assertIn("changes code", errors[0])
+        (self.folder / "arm9.bin").write_bytes(self.original + b"\0")
+        mod.cmd_patch(ns(dir=self.folder, image=self.retail))
+        errors, _ = mod.check(self.folder, self.rom())
+        self.assertEqual(errors, ["arm9.bin.bps is not the size of the original"])
+
+
 class CodeChangeTest(unittest.TestCase):
     def setUp(self):
         self.ov = Overlay(id=3, ram_address=0x02200000, ram_size=16, bss_size=0, sinit_start=0, sinit_end=0,

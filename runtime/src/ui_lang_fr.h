@@ -59,6 +59,8 @@ inline constexpr UiText kUiFrench[] = {
      " n'existe pas dans le jeu (ignoré)"},
     {" is outside files/, overlays/, hd/ and music/ (ignored)",
      " est en dehors de files/, overlays/, hd/ et music/ (ignoré)"},
+    {" is the game's own program, which a mod cannot contain: ship arm9.bin.bps",
+     " est le programme du jeu, qu'un mod ne peut pas contenir : fournissez arm9.bin.bps"},
     {" loaded",
      " chargé"},
     {" or ",
