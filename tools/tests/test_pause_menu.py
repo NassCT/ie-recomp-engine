@@ -352,5 +352,28 @@ class PauseMenuNavCppTest(unittest.TestCase):
             self.assertIn("ok", run.stdout)
 
 
+class DsControlsDiagramTest(unittest.TestCase):
+    """Pure geometry tests for the Nintendo DS controls diagram (runtime/ui/ds_diagram.h):
+    all 12 DS buttons covered, zero hotspot/badge/shell overlaps, orthogonal leader lines
+    clearing both screens, and automatic hiding on narrow windows and Android."""
+
+    def test_ds_diagram_geometry(self):
+        root = Path(__file__).resolve().parents[2]
+        compiler = next((c for c in ("c++", "g++", "clang++") if shutil.which(c)), None)
+        if not compiler:
+            self.skipTest("no C++ compiler")
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / ("ds_diagram_test.exe" if os.name == "nt" else "ds_diagram_test")
+            cmd = [compiler, "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror",
+                   "-I", str(root / "runtime" / "ui"),
+                   str(root / "tools" / "tests" / "cpp" / "ds_diagram_test.cpp"),
+                   "-o", str(exe)]
+            res = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok", run.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

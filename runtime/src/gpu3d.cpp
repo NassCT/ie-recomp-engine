@@ -215,6 +215,7 @@ struct GxState {
     // NTR_LOG_3D counters.
     uint32_t n_vertices = 0, n_culled = 0, n_clipped = 0, n_swaps = 0;
     uint32_t n_box_tests = 0, n_box_wide_kept = 0;
+    uint32_t n_sprite_culls = 0, n_sprite_wide_kept = 0;
     uint32_t n_by_command[256] = {};
 
     // Test results.
@@ -694,6 +695,9 @@ void cmd_swap_buffers(uint32_t arg) {
         if (gx.n_box_tests) {
             NTR_LOG("[3d] box tests: %u (%u kept by widescreen)\n", gx.n_box_tests, gx.n_box_wide_kept);
         }
+        if (gx.n_sprite_culls) {
+            NTR_LOG("[3d] sprite culls: %u (%u kept by widescreen)\n", gx.n_sprite_culls, gx.n_sprite_wide_kept);
+        }
         NTR_LOG("[3d] commands:");
         for (uint32_t id = 0; id < 256; id++) {
             if (gx.n_by_command[id]) NTR_LOG(" %02X:%u", id, gx.n_by_command[id]);
@@ -702,6 +706,7 @@ void cmd_swap_buffers(uint32_t arg) {
     }
     gx.n_vertices = gx.n_culled = gx.n_clipped = 0;
     gx.n_box_tests = gx.n_box_wide_kept = 0;
+    gx.n_sprite_culls = gx.n_sprite_wide_kept = 0;
     std::fill(std::begin(gx.n_by_command), std::end(gx.n_by_command), 0u);
     sort_into(gx.building, arg & 1, gx.frozen);
     g_building_margin = g_margin_wanted;
@@ -3211,6 +3216,21 @@ void gpu3d_set_widescreen(int margin) {
 int gpu3d_margin() { return g_margin_shown; }
 
 int gpu3d_widescreen() { return g_margin_wanted; }
+
+int gpu3d_wide_perspective_margin() {
+    const int margin = gx.building.empty() ? g_margin_wanted : g_building_margin;
+    if (!widescreen_viewport(margin, gx.vp_x1, gx.vp_x2)) return 0;
+    // Column 3 of gx.proj (after MTX_LOAD_4x4 proj and optional MTX_MULT_4x3 cam) is (0, 0, 0, 1)
+    // for orthographic views and has at least one non-zero entry in rows 0..2 for any perspective
+    // camera orientation.
+    const bool perspective = gx.proj[3] != 0 || gx.proj[7] != 0 || gx.proj[11] != 0;
+    return perspective ? margin : 0;
+}
+
+void gpu3d_note_sprite_cull(bool wide_kept) {
+    gx.n_sprite_culls++;
+    if (wide_kept) gx.n_sprite_wide_kept++;
+}
 
 int gpu3d_scale() { return g_scale_shown; }
 

@@ -15,7 +15,8 @@ import port_addresses
 from port_addresses import Func, Module
 
 ROOT = Path(__file__).resolve().parents[2]
-REGIONS = {"ie1en": ("YEEP", "EUR", ["en"], 0x560), "ie1it": ("YEEI", "ITA", ["it"], 0x200)}
+REGIONS = {"ie1en": ("YEEP", "EUR", ["en"], 0x560), "ie1it": ("YEEI", "ITA", ["it"], 0x200),
+           "ie1es": ("YEES", "ESP", ["es"], 0x120)}
 
 
 def porter(src: dict[str, Module], dst: dict[str, Module]) -> port_addresses.Porter:

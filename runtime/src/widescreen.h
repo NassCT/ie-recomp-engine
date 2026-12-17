@@ -3,15 +3,14 @@
 // host.cpp and wide_touch.cpp, and tested standalone by tools/tests/test_widescreen.py.
 //
 // Remaining game-code-side limits (require per-game ROM verification and hooks):
-// - CPU-side frustum/visibility culling inside game ARM code that reads the game's own 4:3
-//   camera/projection copy rather than using GX BOX_TEST (e.g., IE2 field map blocks and
-//   characters, documented in docs/graphics/GRAPHICS.md). POS_TEST (0x71) and CLIPMTX_RESULT
-//   (0x04000640) intentionally remain 4:3 so 2D markers, billboards and touch picking stay
-//   aligned.
-// - Dropped bag icon visibility past x 254 (and left of x 1) on IE2's field: the game's own
-//   ARM sprite check hides the dropped icon from x 255 onward.
-// - Wide-touch game hooks beyond IE2's story overlay (IE1, matches, 2D menus): without ROM-
-//   verified hooks, side-margin touches safely clamp to the nearest 4:3 border pixel.
+// - POS_TEST (0x71) and CLIPMTX_RESULT (0x04000640) intentionally remain 4:3 so 2D markers,
+//   billboards and touch picking stay aligned. 3D character/NPC sprite culling
+//   (Sprite3D_IsOnScreen) is widened per game via hle_wide_sprite_cull (wide_touch.cpp) on
+//   full-width perspective viewports across IE1 and IE2.
+// - Dropped bag icon visibility past x 254 (and left of x 1) on IE1/IE2's field: the game's
+//   own ARM sprite check hides the dropped icon from x 255 onward.
+// - Wide-touch game hooks beyond IE1/IE2 EU's story overlay (IE1 JP, matches, 2D menus):
+//   without ROM-verified hooks, side-margin touches safely clamp to the nearest 4:3 border pixel.
 #pragma once
 
 #include <algorithm>
@@ -30,9 +29,10 @@ inline bool widescreen_viewport(int margin, int vp_x1, int vp_x2) {
 }
 
 // Numerator of the widened X clip reach over kWideBaseWidth (256):
-//   4:3  (margin 0)  -> 256 / 256 = 1.0
-//   16:9 (margin 42) -> 340 / 256 = 1.328125
-//   21:9 (margin 96) -> 448 / 256 = 1.75
+//   4:3   (margin 0)  -> 256 / 256 = 1.0
+//   16:10 (margin 26) -> 308 / 256 = 1.203125
+//   16:9  (margin 42) -> 340 / 256 = 1.328125
+//   21:9  (margin 96) -> 448 / 256 = 1.75
 inline int widescreen_x_reach_num(int margin, int vp_x1, int vp_x2) {
     return widescreen_viewport(margin, vp_x1, vp_x2) ? kWideBaseWidth + 2 * margin : kWideBaseWidth;
 }
@@ -64,6 +64,15 @@ inline bool widescreen_box_in_frustum(const int32_t corner[8][4], int margin, in
         }
     }
     return true;
+}
+
+// 3D sprite/character visibility bounds (Sprite3D_IsOnScreen in IE1/IE2, wide_touch.cpp):
+// Original DS keeps sprites whose projected screen coordinates lie in [-16, 272) x [-32, 224).
+// In widescreen on a full-width perspective viewport, X widens symmetrically by `margin` native
+// columns on each side while Y keeps exact DS bounds.
+inline bool wide_sprite_on_screen(int sx, int sy, int margin) {
+    const int m = std::max(0, margin);
+    return sx >= -16 - m && sx < kWideBaseWidth + 16 + m && sy >= -32 && sy < kWideBaseHeight + 32;
 }
 
 // Maps drawing coordinates (x, y) over a screen rectangle (rx, ry, rw, rh) showing

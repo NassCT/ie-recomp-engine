@@ -172,8 +172,9 @@ def archives(game: Game) -> list[str]:
 
 
 def is_ie2(game: Game) -> bool:
-    """IE2, French (BEEF, BEBF) or European (BEEP, BEBP) cartridge."""
-    return game.rom.header.game_code in game_codes("ie2fr") + game_codes("ie2en")
+    """IE2, French (BEEF, BEBF), English (BEEP, BEBP), Italian (BEEI, BEBI) or Spanish (BEES, BEBS)."""
+    return game.rom.header.game_code in (game_codes("ie2fr") + game_codes("ie2en")
+                                         + game_codes("ie2it") + game_codes("ie2es"))
 
 
 def open_game(image: Path, mod: Path) -> Game:

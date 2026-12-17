@@ -138,6 +138,8 @@ uint64_t gpu_take_scaled_work(bool& drew_3d);
 void gpu3d_set_widescreen(int margin);
 int gpu3d_margin();
 int gpu3d_widescreen();  // the margin asked for (video.widescreen), whatever the frame shows
+int gpu3d_wide_perspective_margin();  // active widescreen margin for full-width perspective 3D, else 0
+void gpu3d_note_sprite_cull(bool wide_kept);  // NTR_LOG_3D stats for Sprite3D_IsOnScreen widening
 const uint16_t* gpu3d_hi_row_color(uint32_t row);
 const uint8_t* gpu3d_hi_row_alpha(uint32_t row);
 // 1 where the top polygon is drawn like a 2D sprite (sharp pixel art); null when unknown.

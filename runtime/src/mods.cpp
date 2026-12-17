@@ -66,8 +66,13 @@ constexpr uint64_t kMaxFileSize = 0x10000000;  // 256 MiB
 constexpr uint64_t kFnvOffset = 0xCBF29CE484222325ull;
 // The DS Protect overlay (NTR_PROTECTED_OVERLAY, game_<game>.h) is stored encrypted and
 // decrypted by the game at run time, so its original bytes cannot be compared (the recompiled
-// code was made from the decrypted ones). Mods may not replace it.
+// code was made from the decrypted ones). Mods may not replace it. Builds without DS Protect
+// leave NTR_PROTECTED_OVERLAY undefined (~0u never matches any overlay id).
+#ifdef NTR_PROTECTED_OVERLAY
 constexpr unsigned kProtectedOverlay = NTR_PROTECTED_OVERLAY;
+#else
+constexpr unsigned kProtectedOverlay = ~0u;
+#endif
 
 // A NitroFS file replaced by a mod.
 struct ModFile {

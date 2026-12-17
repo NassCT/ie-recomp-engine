@@ -33,12 +33,12 @@ import hd_text  # noqa: E402
 import ie2_data as d  # noqa: E402  (the tables, shared with IE2)
 import mod as modtool  # noqa: E402
 from ntr import bps  # noqa: E402
-from ntr.games import catalog, game_codes, mod_games  # noqa: E402
+from ntr.games import catalog, game_codes, language, localize, mod_games  # noqa: E402
 
 GAME = "ie1"  # the cartridge's config, set by read() from the image's game code
 LOGIC, COMMON = d.LOGIC, d.COMMON
 SHOP_NAMES = "ShopName.dat"
-GAMES = ("ie1", "ie1en", "ie1it")  # the IE1 cartridges' configs
+GAMES = ("ie1", "ie1en", "ie1it", "ie1es")  # the IE1 cartridges' configs
 
 
 def select(code: str) -> str:
@@ -48,8 +48,8 @@ def select(code: str) -> str:
     if game is None:
         raise SystemExit(f"error: game code {code} is not an Inazuma Eleven 1 cartridge this tool knows ({', '.join(GAMES)})")
     GAME = game
-    # The cartridge's one language (the French config's dumps.json older than "languages": fr).
-    LOGIC = f"data_iz/logic/{(catalog(game)['dumps'][0].get('languages') or ['fr'])[0]}"
+    # The cartridge's one language (Spanish uses data_iz/logic/sp via localize).
+    LOGIC = localize("data_iz/logic/fr", language(code))
     return game
 
 

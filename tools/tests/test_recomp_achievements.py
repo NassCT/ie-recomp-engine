@@ -364,6 +364,48 @@ class AchievementsGameIntegrationTest(unittest.TestCase):
             self.assertIn("chapter_04", unlocked)
             self.assertIn("story_finished", unlocked)
 
+    @unittest.skipIf(os.name == "nt", "Unix socket integration test runs on POSIX")
+    def test_regional_stems_map_to_canonical_game_ids(self):
+        cases = (
+            ("ie2firestorm-it", "ie2it", "ie-recomp--ie2firestorm"),
+            ("ie2blizzard-it", "ie2it", "ie-recomp--ie2blizzard"),
+            ("ie2firestorm-es", "ie2es", "ie-recomp--ie2firestorm"),
+            ("ie2blizzard-es", "ie2es", "ie-recomp--ie2blizzard"),
+            ("ie1es", "ie1es", "ie-recomp--ie1"),
+            ("ie1jp", "ie1jp", "ie-recomp--ie1"),
+        )
+        for stem, cfg, expected_id in cases:
+            with self.subTest(stem=stem), tempfile.TemporaryDirectory() as work:
+                work_path = Path(work)
+                base = work_path / "base"
+                shutil.copytree(ROOT / "config" / cfg / "achievements", base / "achievements")
+                saves = work_path / "saves"
+                saves.mkdir()
+                save_file = saves / f"{stem}.sav"
+                session = str(work_path / "rl.sock")
+                srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                srv.bind(session)
+                srv.listen(1)
+                self.addCleanup(srv.close)
+                got = []
+
+                def serve():
+                    conn, _ = srv.accept()
+                    with conn, conn.makefile("rwb") as f:
+                        for raw in f:
+                            got.append(json.loads(raw))
+
+                t = threading.Thread(target=serve, daemon=True)
+                t.start()
+                env = dict(os.environ, RL_SESSION=session)
+                env.pop("RL_ACH_TEST", None)
+                run = subprocess.run([str(self.exe), str(base), str(save_file), stem],
+                                     env=env, capture_output=True, text=True, timeout=30)
+                t.join(5)
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                self.assertTrue(got and got[0]["t"] == "hello", got)
+                self.assertEqual(got[0]["game"], expected_id)
+
 
 if __name__ == "__main__":
     unittest.main()

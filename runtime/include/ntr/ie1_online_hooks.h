@@ -41,21 +41,23 @@ uint64_t steady_clock_ms() noexcept;
 
 // --- Cartridge scope validation --------------------------------------------------
 
-// Resolves European IE1 game codes ("YEEF", "YEEP", "YEEI") or build IDs ("ie1", "ie1en",
-// "ie1it") to a Cartridge enum. Returns false for IE2 ("BEEF", "BEBF", "BEEP", "BEBP",
-// "ie2fr", "ie2en"), Japanese IE1 ("YEEJ", "ie1jp"), or any unknown identifier.
+// Resolves European IE1 game codes ("YEEF", "YEEP", "YEEI", "YEES") or build IDs ("ie1", "ie1en",
+// "ie1it", "ie1es") to a Cartridge enum. Returns false for IE2 ("BEEF", "BEBF", "BEEP", "BEBP",
+// "BEEI", "BEBI", "BEES", "BEBS", "ie2fr", "ie2en", "ie2it", "ie2es"), Japanese IE1 ("YEEJ",
+// "ie1jp"), or any unknown identifier.
 bool is_ie1_online_cartridge(std::string_view game_code_or_id, Cartridge& out) noexcept;
 
 // --- Version-aware IE1 ARM9 RAM address table ------------------------------------
 
 // Verified BSS/overlay addresses come from docs/modding/IE1-SAVE.md, runtime/src/game_ie1*.h,
-// live RAM probing on YEEF, and cross-ROM ARM9/ov000 disassembly across YEEF/YEEP/YEEI:
+// live RAM probing on YEEF, and cross-ROM ARM9/ov000 disassembly across YEEF/YEEP/YEEI/YEES:
 //   - YEEF (ie1,   French):  BSS shift  0x000
 //   - YEEP (ie1en, English): BSS shift -0x560
 //   - YEEI (ie1it, Italian): BSS shift -0x200
+//   - YEES (ie1es, Spanish): BSS shift -0x120
 //
 // Struct offsets inside CharacterManager, FieldEntity, EventScriptManager, and SceneManager are
-// byte-identical across all three European cartridges (YEEF, YEEP, YEEI).
+// byte-identical across all four European cartridges (YEEF, YEEP, YEEI, YEES).
 inline constexpr uint32_t kIe1CharMgrPartyHandlesOffset = 0x18u;
 inline constexpr uint32_t kIe1CharMgrPartyCountOffset = 0x28u;
 inline constexpr uint32_t kIe1CharMgrEntitiesOffset = 0x30u;

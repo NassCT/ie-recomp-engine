@@ -6,13 +6,17 @@
         "en": "Text font (HD)",
         "fr": "Police du texte (HD)",
         "it": "Carattere del testo (HD)",
-        "ja": "テキストのフォント（HD）"
+        "ja": "テキストのフォント（HD）",
+        "es": "Fuente del texto (HD)",
+        "de": "Textschriftart (HD)"
       },
       "hint": {
         "en": "\"The game's letters\" keeps the DS's text as it is. A font draws the text again at high resolution, with the 3D resolution above ×1, in the same place.",
         "fr": "« Les lettres du jeu » garde le texte de la DS tel quel. Une police redessine le texte en haute résolution, avec la 3D au-dessus de ×1, à la même place.",
         "it": "«Le lettere del gioco» lascia il testo del DS com’è. Un carattere ridisegna il testo ad alta risoluzione, con il 3D sopra ×1, allo stesso posto.",
-        "ja": "「ゲームの文字」は DS の文字をそのまま使います。フォントを選ぶと、3D 解像度が ×1 より上のとき、同じ位置に高解像度で描き直します。"
+        "ja": "「ゲームの文字」は DS の文字をそのまま使います。フォントを選ぶと、3D 解像度が ×1 より上のとき、同じ位置に高解像度で描き直します。",
+        "es": "«Las letras del juego» deja el texto de la DS tal cual. Una fuente redibuja el texto en alta resolución, con la resolución 3D por encima de ×1, en el mismo sitio.",
+        "de": "„Die Buchstaben des Spiels“ behält den DS-Text unverändert bei. Eine Schriftart zeichnet den Text ab 3D-Auflösung über ×1 an derselben Stelle in hoher Auflösung neu."
       },
       "default": "default",
       "options": [
@@ -22,7 +26,9 @@
             "en": "The game's letters (unchanged)",
             "fr": "Les lettres du jeu (inchangées)",
             "it": "Le lettere del gioco (invariate)",
-            "ja": "ゲームの文字（そのまま）"
+            "ja": "ゲームの文字（そのまま）",
+            "es": "Las letras del juego (sin cambios)",
+            "de": "Die Buchstaben des Spiels (unverändert)"
           }
         },
         {

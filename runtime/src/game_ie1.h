@@ -71,3 +71,7 @@
 // (ov000 0x02100898: r0 the sprite, r1 shown) rebuilds it from x, y when shown.
 #define NTR_WIDE_BAG_SPRITE 0xFAu
 #define NTR_WIDE_BAG_SET_SHOWN 0x02100898u
+
+// Widescreen 3D sprite/character culling (wide_touch.cpp): NNS_G3dWorldPosToScrPos called
+// by Sprite3D_IsOnScreen (0x02095c74) to project 3D sprites into screen coordinates.
+#define NTR_WIDE_WORLD_TO_SCR 0x0202BAFCu

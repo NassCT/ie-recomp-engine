@@ -33,9 +33,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 SIZE = 0x10000
 MAGICS = (b"INAZUMA2_",)
-# Tempete de Feu, Tempete de Glace (French), Firestorm, Blizzard (European, English): the same layout,
-# the same magic INAZUMA2_12_EU (checked on BEEF and BEEP saves); only the game code at 0x14 differs.
-GAME_CODES = (b"BEEF", b"BEBF", b"BEEP", b"BEBP")
+# European IE2 cartridges (FR BEEF/BEBF, EN BEEP/BEBP, IT BEEI/BEBI, ES BEES/BEBS): the same layout,
+# the same magic INAZUMA2_12_EU; only the game code at 0x14 differs.
+GAME_CODES = (b"BEEF", b"BEBF", b"BEEP", b"BEBP", b"BEEI", b"BEBI", b"BEES", b"BEBS")
 
 HEADER_CRC, HEADER = 0x00, (0x04, 0x40)
 SUMMARY, SUMMARY_CRC, SUMMARY_RANGE = 0x40, 0x40, (0x44, 0xC0)

@@ -109,6 +109,24 @@ void hle_u32_div(Cpu& c, GuestFn) {
 
 void hle_os_halt(Cpu& c, GuestFn) { wait_for_interrupt(c); }
 
+#ifdef NTR_CARDI_COMMON
+// NitroSDK 4.2 CARDi_ReadRomWithCPU(CARDRomStat* p): src, dst and len live in cardi_common
+// (+0x1C, +0x20, +0x24) instead of registers.
+void hle_card_read_cpu(Cpu&, GuestFn) {
+    static const bool trace = std::getenv("NTR_LOG_CARD") != nullptr;
+    const uint32_t common = NTR_CARDI_COMMON;
+    const uint32_t src = rd32(common + 0x1C), dst = rd32(common + 0x20), len = rd32(common + 0x24);
+    if (trace) NTR_LOG("[card] rom read %08X -> %08X, %u bytes\n", src, dst, len);
+    if (len > 0) {
+        std::vector<uint8_t> data(len);
+        rom_read(src, data.data(), len);
+        guest_copy_in(dst, data.data(), len);
+        wr32(common + 0x1C, src + len);
+        wr32(common + 0x20, dst + len);
+        wr32(common + 0x24, 0);
+    }
+}
+#else
 // CPU read of the cartridge ROM: (unused, dst, src, len), returns len.
 void hle_card_read_cpu(Cpu& c, GuestFn) {
     static const bool trace = std::getenv("NTR_LOG_CARD") != nullptr;
@@ -119,6 +137,7 @@ void hle_card_read_cpu(Cpu& c, GuestFn) {
     guest_copy_in(dst, data.data(), len);
     c.r[0] = len;
 }
+#endif
 
 // No DMA channel: the game falls back to CPU reads.
 void hle_card_no_dma(Cpu& c, GuestFn) { c.r[0] = 0; }

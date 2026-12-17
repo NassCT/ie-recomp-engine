@@ -455,6 +455,8 @@ void test_protocol_codec_all_variants() {
            "proto: cartridge YEEP");
     expect(parse_cartridge("YEEI", cart) && cart == Cartridge::Ie1It && std::string(cartridge_language(cart)) == "it",
            "proto: cartridge YEEI");
+    expect(parse_cartridge("YEES", cart) && cart == Cartridge::Ie1Es && std::string(cartridge_language(cart)) == "es",
+           "proto: cartridge YEES");
     expect(!parse_cartridge("YEEJ", cart) && !parse_cartridge("BEEF", cart), "proto: reject YEEJ/BEEF");
 
     expect(valid_position(12, 10.5f, 0.0f, -42.25f), "proto: valid position");

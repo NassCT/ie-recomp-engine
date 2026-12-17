@@ -65,3 +65,7 @@
 #define NTR_WIDE_BAG_RIGHT 30
 #define NTR_WIDE_BAG_SPRITE 0xFAu
 #define NTR_WIDE_BAG_SET_SHOWN 0x02100698u
+
+// Widescreen 3D sprite/character culling (wide_touch.cpp): NNS_G3dWorldPosToScrPos called
+// by Sprite3D_IsOnScreen (0x02095c74) to project 3D sprites into screen coordinates.
+#define NTR_WIDE_WORLD_TO_SCR 0x0202BAFCu

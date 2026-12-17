@@ -99,16 +99,16 @@ std::string config_default(const std::string& section, const std::string& key);
 void config_set_mobile_defaults(bool phone_layout, bool suspend_state);
 
 // Interface language of the launcher and the in-game pause menu ([ui] language): English,
-// French, Italian or Japanese (lang.cpp). The game's own text is unaffected.
-enum class Language { English, French, Italian, Japanese };
+// French, Italian, Japanese, Spanish or German (lang.cpp). The game's own text is unaffected.
+enum class Language { English, French, Italian, Japanese, Spanish, German };
 void set_language(Language language);
 void set_language(const Config& config);  // reads [ui] language
 Language language();
-// The [ui] language value for a language: en, fr, it or ja.
+// The [ui] language value for a language: en, fr, it, ja, es or de.
 const char* language_code(Language language);
-// The language's own name, for the menu that picks it: English, Français, Italiano, 日本語.
+// The language's own name, for the menu that picks it: English, Français, Italiano, 日本語, Español, Deutsch.
 const char* language_name(Language language);
-// The language of a [ui] language value (its start: "it", "it-IT"); false when none.
+// The language of a [ui] language value (its start: "it", "it-IT", "es-ES", "de-DE"); false when none.
 bool language_from_code(const std::string& code, Language& out);
 // Picks the string for the current language: L("Play"). The other languages are looked up
 // in a catalogue indexed by the English text (runtime/ui/lang/<lang>.tsv, tools/ui_lang.py),

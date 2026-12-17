@@ -26,6 +26,7 @@
 #include <ntr/achievements.h>
 #include <ntr/ui.h>
 
+#include "ds_diagram.h"
 #include "fonts_embedded.h"
 #include "icons_embedded.h"
 
@@ -351,8 +352,7 @@ void glow(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t, ImU32 col, float blur, 
 constexpr ImGuiButtonFlags kNavButton = ImGuiButtonFlags_EnableNav;
 
 bool nav_focused() { return ImGui::IsItemFocused() && GImGui->NavCursorVisible; }
-void focus_ring(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t) {
-    if (!nav_focused()) return;
+void draw_focus_ring(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t) {
     // A whole number of output pixels (at least 2): a fractional width left the slanted sides and
     // the bends unevenly covered, some rows fainter than others.
     const float px = std::max(1.0f, ImGui::GetIO().DisplayFramebufferScale.x);
@@ -366,6 +366,10 @@ void focus_ring(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t) {
     dl->PushClipRect(ImVec2(clip.x - reach, clip.y), ImVec2(clip.z + reach, clip.w), false);
     outline(dl, ImVec2(lo.x - U(3), lo.y - U(3)), ImVec2(hi.x + U(3), hi.y + U(3)), t, kYellow, width, -1, U(5));
     dl->PopClipRect();
+}
+void focus_ring(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t) {
+    if (!nav_focused()) return;
+    draw_focus_ring(dl, lo, hi, t);
 }
 
 bool item_disabled() { return (GImGui->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0; }
@@ -1471,6 +1475,7 @@ struct PanelState {
     bool gamepad_view = false;  // the Controls page lists the gamepad bindings, else the keyboard's
     bool view_chosen = false;   // gamepad_view was picked by the player (else: a gamepad is connected)
     bool focus_page = false;    // right from the left column, or LB / RB: focus the page's first item
+    std::string ds_chosen = "A";  // DS button highlighted in the Controls diagram
 };
 PanelState g_panel;
 
@@ -1531,9 +1536,9 @@ void display_page(PauseAction& action) {
         labels.push_back(a.label);
     }
     const std::string& active = g_session.options.active_renderer;
-    // SDL_GPU on Metal (macOS, api = auto) has no shader passes: the kit embeds SPIR-V and DXIL
-    // only (host.cpp, shader_code), so anti-aliasing and FSR stay off there.
-    const bool on_gpu = active.rfind("SDL_GPU", 0) == 0 && active.find("metal") == std::string::npos;
+    // SDL_GPU covers Vulkan (SPIR-V), Direct3D 12 (DXIL) and Metal (MSL); anti-aliasing and FSR 1
+    // run on all three once SDL_GPU is active this session (host.cpp, shader_code).
+    const bool on_gpu = active.rfind("SDL_GPU", 0) == 0;
     section(L("SCREENS"), true);
 #ifdef __ANDROID__
     // A phone: always full screen, no mouse for the small screen of Widescreen. Phone puts both
@@ -1809,7 +1814,12 @@ float binding_chips(const Action& action, bool gamepad, Family family, bool draw
             }
         });
         ImGui::PopID();
-        if (r == 1) g_pending = {true, gamepad, action.key, int(i), ""};
+        if (r == 1) {
+            g_pending = {true, gamepad, action.key, int(i), ""};
+            for (const Action& ds : kDsButtons) {
+                if (same(action.key, ds.key)) g_panel.ds_chosen = ds.key;
+            }
+        }
         if (r == 2) {
             std::vector<std::string> rest = items;
             rest.erase(rest.begin() + long(i));
@@ -1826,9 +1836,663 @@ float binding_chips(const Action& action, bool gamepad, Family family, bool draw
             text_at(dl, add_font, add_size, ImVec2(cx, cy - ts.y / 2), adding ? kYellow : kMute, add_text);
         }) == 1) {
         g_pending = {true, gamepad, action.key, -1, ""};
+        for (const Action& ds : kDsButtons) {
+            if (same(action.key, ds.key)) g_panel.ds_chosen = ds.key;
+        }
     }
     ImGui::PopID();
     return x - start.x - U(8);
+}
+
+const Action* find_action(const char* key) {
+    for (const Action& a : kDsButtons) {
+        if (same(key, a.key)) return &a;
+    }
+    for (const Action& a : kStylusActions) {
+        if (same(key, a.key)) return &a;
+    }
+    for (const Action& a : kPortShortcuts) {
+        if (same(key, a.key)) return &a;
+    }
+    return nullptr;
+}
+
+// Measures or draws centred multi-line text inside `max_w` (handles Latin word wrap and CJK).
+float draw_centered_wrapped(ImDrawList* dl, ImFont* font, float px, float cx, float y, float max_w, ImU32 col,
+                            const char* text, bool measure_only = false) {
+    max_w = std::max(U(40), max_w);
+    const char* end = text + std::strlen(text);
+    const char* cur = text;
+    const float line_h = px * 1.22f;
+    float total_h = 0.0f;
+    while (cur < end) {
+        while (cur < end && (*cur == ' ' || *cur == '\t')) cur++;
+        if (cur >= end) break;
+        const char* nl = std::strchr(cur, '\n');
+        const char* seg_end = nl ? nl : end;
+        const char* brk = font->CalcWordWrapPosition(px, cur, seg_end, max_w);
+        if (brk <= cur) {
+            brk = cur + 1;
+            while (brk < seg_end && (static_cast<unsigned char>(*brk) & 0xC0) == 0x80) brk++;
+        }
+        const char* trim = brk;
+        while (trim > cur && (trim[-1] == ' ' || trim[-1] == '\t')) trim--;
+        if (!measure_only && trim > cur) {
+            const ImVec2 sz = font->CalcTextSizeA(px, FLT_MAX, 0.0f, cur, trim);
+            dl->AddText(font, px, ImVec2(std::floor(cx - sz.x * 0.5f + 0.5f), std::floor(y + total_h + 0.5f)), col, cur, trim);
+        }
+        total_h += line_h;
+        cur = brk;
+        if (cur < end && *cur == '\n') cur++;
+    }
+    return total_h;
+}
+
+void rect_vgrad(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float r, ImU32 top_col, ImU32 bot_col,
+                ImDrawFlags flags = ImDrawFlags_RoundCornersAll) {
+    const int v0 = dl->VtxBuffer.Size;
+    dl->AddRectFilled(lo, hi, top_col, r, flags);
+    if (bot_col != top_col) {
+        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, lo, ImVec2(lo.x, hi.y), top_col, bot_col);
+    }
+}
+
+void rect_dgrad(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float r, ImU32 tl_col, ImU32 br_col,
+                ImDrawFlags flags = ImDrawFlags_RoundCornersAll) {
+    const int v0 = dl->VtxBuffer.Size;
+    dl->AddRectFilled(lo, hi, tl_col, r, flags);
+    if (br_col != tl_col) {
+        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, lo, hi, tl_col, br_col);
+    }
+}
+
+void circle_vgrad(ImDrawList* dl, ImVec2 c, float r, ImU32 top_col, ImU32 bot_col, int segs = 32) {
+    const int v0 = dl->VtxBuffer.Size;
+    dl->AddCircleFilled(c, r, top_col, segs);
+    if (bot_col != top_col) {
+        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, ImVec2(c.x, c.y - r), ImVec2(c.x, c.y + r),
+                                                      top_col, bot_col);
+    }
+}
+
+void centered_glyph_text(ImDrawList* dl, ImFont* font, float px, ImVec2 c, ImU32 col, const char* text) {
+    ImFontBaked* baked = font->GetFontBaked(px);
+    const float scale = px / baked->Size;
+    float x = 0.0f, x0 = FLT_MAX, y0 = FLT_MAX, x1 = -FLT_MAX, y1 = -FLT_MAX;
+    for (const char* p = text; *p; p++) {
+        const ImFontGlyph* g = baked->FindGlyph(ImWchar(static_cast<unsigned char>(*p)));
+        if (!g) continue;
+        if (g->Visible) {
+            x0 = std::min(x0, x + g->X0 * scale);
+            x1 = std::max(x1, x + g->X1 * scale);
+            y0 = std::min(y0, g->Y0 * scale);
+            y1 = std::max(y1, g->Y1 * scale);
+        }
+        x += g->AdvanceX * scale;
+    }
+    if (x0 > x1) return;
+    const ImVec2 at(std::floor(c.x - (x0 + x1) * 0.5f + 0.5f), std::floor(c.y - (y0 + y1) * 0.5f + 0.5f));
+    dl->AddText(font, px, at, col, text);
+}
+
+// Visual Nintendo DS clamshell controls binder (mirrors the launcher's Binder.tsx + ds.svg).
+// Shown above the DS buttons list on desktop windows wide enough to keep every callout badge
+// crisp and non-overlapping; hidden automatically on narrow stacked windows and Android.
+void ds_controls_diagram(bool gamepad, Family family) {
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    const float avail_w = ImGui::GetContentRegionAvail().x;
+#ifdef __ANDROID__
+    constexpr bool kIsAndroid = true;
+#else
+    constexpr bool kIsAndroid = false;
+#endif
+    const ds_diagram::Layout lay = ds_diagram::compute_layout(avail_w, g_u, origin.x, origin.y + U(6), kIsAndroid);
+    if (!lay.visible) return;
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float sc = lay.scale;
+    auto pt = [&](float vx, float vy) {
+        const ds_diagram::Pt p = lay.map(vx, vy);
+        return ImVec2(p.x, p.y);
+    };
+    auto to_lo = [](const ds_diagram::Rect& r) { return ImVec2(r.x0, r.y0); };
+    auto to_hi = [](const ds_diagram::Rect& r) { return ImVec2(r.x1, r.y1); };
+    auto s = [&](float v) { return v * sc; };
+
+    // --- 1. Interactive hit regions (pass 1: resolve hover / nav focus / clicks with zero lag) ---
+    std::array<bool, ds_diagram::kButtonCount> ctrl_hover{};
+    std::array<bool, ds_diagram::kButtonCount> ctrl_nav_focus{};
+    std::array<bool, ds_diagram::kButtonCount> ctrl_wait{};
+    int hovered_idx = -1;
+
+    ImGui::PushID("ds_diagram");
+    // Mouse-only hotspots on the console shell (left out of gamepad/keyboard nav so D-pad walks
+    // cleanly through the 12 callout badges in column order, matching Binder.tsx).
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+    for (int i = 0; i < ds_diagram::kButtonCount; i++) {
+        const ds_diagram::ControlLayout& c = lay.controls[size_t(i)];
+        ImGui::PushID(i);
+        ImGui::SetCursorScreenPos(to_lo(c.hotspot));
+        const bool clicked = ImGui::InvisibleButton("##hot", ImVec2(c.hotspot.width(), c.hotspot.height()));
+        if (ImGui::IsItemHovered()) {
+            ctrl_hover[size_t(i)] = true;
+            hovered_idx = i;
+        }
+        if (clicked) {
+            g_panel.ds_chosen = c.key;
+            const auto items = list_items(get(binding_section(gamepad), c.key));
+            g_pending = {true, gamepad, c.key, items.empty() ? -1 : 0, ""};
+        }
+        ImGui::PopID();
+    }
+    ImGui::PopItemFlag();
+
+    // Navigable callout badges in column order: left top-to-bottom (L..RIGHT), right top-to-bottom (R..SELECT).
+    for (int i = 0; i < ds_diagram::kButtonCount; i++) {
+        const ds_diagram::ControlLayout& c = lay.controls[size_t(i)];
+        ImGui::PushID(100 + i);
+        ImGui::SetCursorScreenPos(to_lo(c.badge));
+        const bool clicked = ImGui::InvisibleButton("##badge", ImVec2(c.badge.width(), c.badge.height()), kNavButton);
+        if (ImGui::IsItemHovered()) {
+            ctrl_hover[size_t(i)] = true;
+            hovered_idx = i;
+        }
+        if (ImGui::IsItemFocused()) {
+            g_panel.ds_chosen = c.key;
+            if (GImGui->NavCursorVisible) ctrl_nav_focus[size_t(i)] = true;
+        }
+        if (clicked) {
+            g_panel.ds_chosen = c.key;
+            const auto items = list_items(get(binding_section(gamepad), c.key));
+            g_pending = {true, gamepad, c.key, items.empty() ? -1 : 0, ""};
+        }
+        ImGui::PopID();
+    }
+
+    for (int i = 0; i < ds_diagram::kButtonCount; i++) {
+        const ds_diagram::ControlLayout& c = lay.controls[size_t(i)];
+        ctrl_wait[size_t(i)] = g_pending.active && g_pending.gamepad == gamepad && same(g_pending.key, c.key);
+    }
+    const bool waiting_now = g_pending.active && g_pending.gamepad == gamepad;
+    const float pulse = 0.72f + 0.28f * std::sin(float(ImGui::GetTime()) * 5.5f);
+
+    // --- 2. Vector Nintendo DS clamshell body ---
+    auto draw_shell_shadow = [&](const ds_diagram::Rect& r) {
+        for (int k = 4; k >= 1; k--) {
+            const float pad = s(float(k) * 3.0f);
+            dl->AddRectFilled(ImVec2(r.x0 - pad, r.y0 + s(7) - pad * 0.4f),
+                              ImVec2(r.x1 + pad, r.y1 + s(11) + pad * 0.7f),
+                              rgba(0, 0, 0, 0.11f), s(34) + pad);
+        }
+    };
+    draw_shell_shadow(lay.lid);
+    draw_shell_shadow(lay.lower);
+
+    // Shoulder buttons peeking behind the lower half's upper edge.
+    auto draw_shoulder = [&](float vx0, float vx1, bool left_side) {
+        const ImVec2 lo = pt(vx0, 314.0f), hi = pt(vx1, 338.0f);
+        rect_vgrad(dl, lo, hi, s(14.0f), rgba(74, 92, 134), rgba(22, 34, 62), ImDrawFlags_RoundCornersTop);
+        dl->AddRect(lo, hi, rgba(0, 0, 0, 0.55f), s(14.0f), ImDrawFlags_RoundCornersTop, std::max(1.0f, s(1.2f)));
+        const ImVec2 hl_a = pt(left_side ? vx0 + 12.0f : vx0 + 10.0f, 318.0f);
+        const ImVec2 hl_b = pt(left_side ? vx1 - 10.0f : vx1 - 12.0f, 318.0f);
+        dl->AddLine(hl_a, hl_b, rgba(255, 255, 255, 0.24f), std::max(1.0f, s(1.4f)));
+    };
+    draw_shoulder(270.0f, 378.0f, true);
+    draw_shoulder(682.0f, 790.0f, false);
+
+    // Upper lid: midnight navy gradient, upper specular gloss, and subtle cyan-blue rim.
+    {
+        const ImVec2 lo = to_lo(lay.lid), hi = to_hi(lay.lid);
+        rect_vgrad(dl, lo, hi, s(34.0f), rgba(32, 52, 96), rgba(14, 27, 58));
+        dl->PushClipRect(lo, ImVec2(hi.x, lo.y + s(96.0f)), true);
+        rect_vgrad(dl, ImVec2(lo.x + s(1), lo.y + s(1)), ImVec2(hi.x - s(1), lo.y + s(96.0f)), s(33.0f),
+                   rgba(255, 255, 255, 0.11f), rgba(255, 255, 255, 0.0f), ImDrawFlags_RoundCornersTop);
+        dl->PopClipRect();
+        const int rim_v0 = dl->VtxBuffer.Size;
+        dl->AddRect(lo, hi, rgba(159, 211, 255, 0.52f), s(34.0f), 0, std::max(1.2f, s(1.6f)));
+        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, rim_v0, dl->VtxBuffer.Size, lo, hi,
+                                                      rgba(159, 211, 255, 0.55f), rgba(42, 107, 255, 0.45f));
+    }
+
+    // Speaker dot clusters flanking the top screen.
+    auto draw_speaker = [&](float base_x) {
+        const float dx3[3] = {0.0f, 12.0f, 24.0f};
+        const float dx2[2] = {6.0f, 18.0f};
+        for (float dx : dx3) {
+            dl->AddCircleFilled(pt(base_x + dx, 146.0f), std::max(1.2f, s(2.7f)), rgba(6, 11, 24, 0.92f), 12);
+            dl->AddCircleFilled(pt(base_x + dx, 168.0f), std::max(1.2f, s(2.7f)), rgba(6, 11, 24, 0.92f), 12);
+        }
+        for (float dx : dx2) {
+            dl->AddCircleFilled(pt(base_x + dx, 157.0f), std::max(1.2f, s(2.7f)), rgba(6, 11, 24, 0.92f), 12);
+        }
+    };
+    draw_speaker(ds_diagram::kConsoleDx + 88.0f);
+    draw_speaker(ds_diagram::kConsoleDx + 488.0f);
+
+    // Lower half: matching midnight navy shell + specular rim.
+    {
+        const ImVec2 lo = to_lo(lay.lower), hi = to_hi(lay.lower);
+        rect_vgrad(dl, lo, hi, s(34.0f), rgba(26, 45, 86), rgba(11, 21, 46));
+        dl->PushClipRect(lo, ImVec2(hi.x, lo.y + s(72.0f)), true);
+        rect_vgrad(dl, ImVec2(lo.x + s(1), lo.y + s(1)), ImVec2(hi.x - s(1), lo.y + s(72.0f)), s(33.0f),
+                   rgba(255, 255, 255, 0.08f), rgba(255, 255, 255, 0.0f), ImDrawFlags_RoundCornersTop);
+        dl->PopClipRect();
+        const int rim_v0 = dl->VtxBuffer.Size;
+        dl->AddRect(lo, hi, rgba(159, 211, 255, 0.50f), s(34.0f), 0, std::max(1.2f, s(1.6f)));
+        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, rim_v0, dl->VtxBuffer.Size, lo, hi,
+                                                      rgba(159, 211, 255, 0.50f), rgba(42, 107, 255, 0.45f));
+    }
+
+    // Screen bezel + glowing screen background helper.
+    auto draw_screen_panel = [&](const ds_diagram::Rect& bezel, const ds_diagram::Rect& scr, bool top_screen, bool gold) {
+        const ImVec2 blo = to_lo(bezel), bhi = to_hi(bezel);
+        dl->AddRectFilled(blo, bhi, rgba(7, 11, 22), s(12.0f));
+        dl->AddRect(blo, bhi, rgba(0, 0, 0, 0.65f), s(12.0f), 0, std::max(1.0f, s(1.2f)));
+        dl->AddRect(ImVec2(blo.x + 1, blo.y + 1), ImVec2(bhi.x - 1, bhi.y - 1), rgba(255, 255, 255, 0.08f), s(11.0f), 0, 1.0f);
+
+        const ImVec2 slo = to_lo(scr), shi = to_hi(scr);
+        const ImU32 scr_tl = gold ? rgba(46, 36, 14) : rgba(11, 34, 87);
+        const ImU32 scr_br = gold ? rgba(20, 16, 8) : rgba(5, 16, 46);
+        rect_dgrad(dl, slo, shi, s(2.0f), scr_tl, scr_br);
+
+        dl->PushClipRect(slo, shi, true);
+        // Subtle diagonal lines and soft central glow (matching ds.svg).
+        const float sw = scr.width(), sh = scr.height();
+        const float step = std::max(10.0f, s(16.0f));
+        for (float x = slo.x - sh * 0.53f; x < shi.x; x += step) {
+            dl->AddLine(ImVec2(x + sh * 0.53f, slo.y), ImVec2(x, shi.y), rgba(255, 255, 255, 0.035f), std::max(1.0f, s(1.5f)));
+        }
+        const ImVec2 sc_mid((slo.x + shi.x) * 0.5f, slo.y + sh * 0.44f);
+        const ImU32 glow_col = gold ? kYellow : kCyan;
+        for (int g = 3; g >= 1; g--) {
+            dl->AddCircleFilled(sc_mid, sw * (0.18f * float(g)), faded(glow_col, 0.032f * float(4 - g)), 32);
+        }
+        if (top_screen) {
+            const ImVec2 bar[4] = {slo, ImVec2(slo.x + sw * 0.60f, slo.y),
+                                   ImVec2(slo.x + sw * 0.55f, slo.y + std::max(2.5f, s(5.0f))),
+                                   ImVec2(slo.x, slo.y + std::max(2.5f, s(5.0f)))};
+            dl->AddConvexPolyFilled(bar, 4, faded(kCyan, 0.65f));
+        } else {
+            const float bh = std::max(2.5f, s(5.0f));
+            const ImVec2 bar[4] = {ImVec2(shi.x - sw * 0.45f, shi.y - bh), ImVec2(shi.x, shi.y - bh),
+                                   shi, ImVec2(shi.x - sw * 0.50f, shi.y)};
+            dl->AddConvexPolyFilled(bar, 4, faded(gold ? kYellow : kBlue, gold ? 0.85f : 0.65f));
+        }
+        dl->PopClipRect();
+        dl->AddRect(slo, shi, gold ? faded(kYellow, 0.85f * pulse) : rgba(58, 208, 255, 0.22f), s(2.0f), 0,
+                    gold ? std::max(1.5f, s(2.0f)) : 1.0f);
+    };
+    draw_screen_panel(lay.top_bezel, lay.top_screen, true, false);
+    draw_screen_panel(lay.bottom_bezel, lay.bottom_screen, false, waiting_now);
+
+    // Central hinge bar with metallic cylindrical shading, microphone pinhole, and green power LED.
+    {
+        const ImVec2 hlo = to_lo(lay.hinge), hhi = to_hi(lay.hinge);
+        const float hmid_y = hlo.y + (hhi.y - hlo.y) * 0.45f;
+        dl->AddRectFilled(hlo, hhi, rgba(16, 22, 40), s(16.0f));
+        dl->PushClipRect(hlo, ImVec2(hhi.x, hmid_y), true);
+        rect_vgrad(dl, hlo, ImVec2(hhi.x, hmid_y + s(2)), s(16.0f), rgba(11, 16, 32), rgba(74, 88, 126), ImDrawFlags_RoundCornersTop);
+        dl->PopClipRect();
+        dl->PushClipRect(ImVec2(hlo.x, hmid_y), hhi, true);
+        rect_vgrad(dl, ImVec2(hlo.x, hmid_y - s(2)), hhi, s(16.0f), rgba(74, 88, 126), rgba(10, 15, 28), ImDrawFlags_RoundCornersBottom);
+        dl->PopClipRect();
+        // Hinge barrel seams.
+        for (float sx_v : {398.0f, 662.0f}) {
+            const float sx = pt(sx_v, 300.0f).x;
+            dl->AddLine(ImVec2(sx, hlo.y + s(2)), ImVec2(sx, hhi.y - s(2)), rgba(0, 0, 0, 0.45f), std::max(1.0f, s(1.3f)));
+            dl->AddLine(ImVec2(sx + std::max(1.0f, s(1.4f)), hlo.y + s(3)),
+                        ImVec2(sx + std::max(1.0f, s(1.4f)), hhi.y - s(3)), rgba(255, 255, 255, 0.08f), 1.0f);
+        }
+        dl->AddRect(hlo, hhi, rgba(0, 0, 0, 0.55f), s(16.0f), 0, std::max(1.0f, s(1.2f)));
+
+        // Microphone pinhole (centre).
+        dl->AddCircleFilled(pt(ds_diagram::kConsoleDx + 300.0f, 320.0f), std::max(1.4f, s(2.4f)), rgba(5, 8, 15), 12);
+
+        // Glowing green power LED on the right side of the hinge.
+        const ImVec2 led = pt(ds_diagram::kConsoleDx + 420.0f, 320.0f);
+        dl->AddCircleFilled(led, std::max(4.0f, s(10.0f)), rgba(56, 232, 130, 0.11f), 20);
+        dl->AddCircleFilled(led, std::max(2.6f, s(5.8f)), rgba(56, 232, 130, 0.28f), 16);
+        dl->AddCircleFilled(led, std::max(1.8f, s(3.1f)), rgba(68, 240, 140), 16);
+        dl->AddCircleFilled(led, std::max(0.8f, s(1.2f)), rgba(220, 255, 234, 0.9f), 12);
+
+        // Subtle secondary amber indicator next to it.
+        dl->AddCircleFilled(pt(ds_diagram::kConsoleDx + 436.0f, 320.0f), std::max(1.6f, s(2.6f)), rgba(255, 130, 34, 0.45f), 12);
+    }
+
+    // D-pad (left of bottom screen).
+    {
+        const ImVec2 dc = pt(326.0f, 430.0f);
+        circle_vgrad(dl, dc, s(54.0f), rgba(8, 13, 26, 0.65f), rgba(30, 40, 70, 0.48f), 40);
+        auto cross_path = [&](float dy) {
+            dl->PathClear();
+            const float L = s(40.0f), H = s(14.0f), R = s(4.5f);
+            auto p = [&](float x, float y) { return ImVec2(dc.x + x, dc.y + y + dy); };
+            auto arc = [&](float x, float y, float a0) { dl->PathArcTo(p(x, y), R, a0, a0 + IM_PI * 0.5f, 5); };
+            arc(-H + R, -L + R, IM_PI);
+            arc(H - R, -L + R, IM_PI * 1.5f);
+            dl->PathLineTo(p(H, -H));
+            arc(L - R, -H + R, IM_PI * 1.5f);
+            arc(L - R, H - R, 0.0f);
+            dl->PathLineTo(p(H, H));
+            arc(H - R, L - R, 0.0f);
+            arc(-H + R, L - R, IM_PI * 0.5f);
+            dl->PathLineTo(p(-H, H));
+            arc(-L + R, H - R, IM_PI * 0.5f);
+            arc(-L + R, -H + R, IM_PI);
+            dl->PathLineTo(p(-H, -H));
+        };
+        cross_path(s(2.4f));
+        dl->PathFillConcave(rgba(7, 11, 22, 0.85f));
+        cross_path(0.0f);
+        const int v0 = dl->VtxBuffer.Size;
+        dl->PathFillConcave(rgba(58, 72, 108));
+        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, ImVec2(dc.x, dc.y - s(40)),
+                                                      ImVec2(dc.x, dc.y + s(40)), rgba(58, 72, 108), rgba(21, 28, 48));
+        cross_path(0.0f);
+        dl->PathStroke(rgba(255, 255, 255, 0.14f), ImDrawFlags_Closed, std::max(1.0f, s(1.1f)));
+        dl->AddCircleFilled(dc, s(7.0f), rgba(0, 0, 0, 0.28f), 20);
+
+        // Directional triangles on each arm (indices 1=UP, 2=LEFT, 3=DOWN, 4=RIGHT in kSpots).
+        auto arm_col = [&](int idx) {
+            if (ctrl_wait[size_t(idx)]) return kYellow;
+            if (ctrl_hover[size_t(idx)] || same(g_panel.ds_chosen, lay.controls[size_t(idx)].key)) return kCyan;
+            return rgba(143, 163, 203, 0.65f);
+        };
+        dl->AddTriangleFilled(pt(326, 396), pt(331, 403), pt(321, 403), arm_col(1));  // UP
+        dl->AddTriangleFilled(pt(292, 430), pt(299, 425), pt(299, 435), arm_col(2));  // LEFT
+        dl->AddTriangleFilled(pt(326, 464), pt(331, 457), pt(321, 457), arm_col(3));  // DOWN
+        dl->AddTriangleFilled(pt(360, 430), pt(353, 425), pt(353, 435), arm_col(4));  // RIGHT
+    }
+
+    // Face buttons X, A, B, Y (indices 6, 7, 8, 9 in kSpots).
+    {
+        const ImVec2 fc = pt(734.0f, 430.0f);
+        circle_vgrad(dl, fc, s(58.0f), rgba(8, 13, 26, 0.55f), rgba(30, 40, 70, 0.42f), 40);
+        const struct {
+            int idx;
+            const char* ch;
+        } faces[4] = {{6, "X"}, {7, "A"}, {8, "B"}, {9, "Y"}};
+        const float letter_px = std::max(8.5f, s(15.0f));
+        for (const auto& f : faces) {
+            const ds_diagram::ControlLayout& c = lay.controls[size_t(f.idx)];
+            const ImVec2 center(c.hotspot.cx(), c.hotspot.cy());
+            const float r = s(16.0f);
+            dl->AddCircleFilled(ImVec2(center.x, center.y + s(2.0f)), r, rgba(8, 12, 24), 28);
+            circle_vgrad(dl, center, r, rgba(60, 74, 110), rgba(21, 28, 48), 28);
+            dl->AddCircle(center, r, rgba(255, 255, 255, 0.16f), 28, std::max(1.0f, s(1.1f)));
+            const ImU32 ink = ctrl_wait[size_t(f.idx)]
+                                  ? kYellow
+                                  : (ctrl_hover[size_t(f.idx)] || same(g_panel.ds_chosen, c.key)) ? IM_COL32_WHITE
+                                                                                                 : rgba(154, 174, 212);
+            centered_glyph_text(dl, g_fonts.bold, letter_px, center, ink, f.ch);
+        }
+    }
+
+    // START & SELECT pills (indices 10, 11 in kSpots) + crisp hardware labels.
+    {
+        const float micro_px = std::max(7.5f, s(9.5f));
+        const struct {
+            int idx;
+            float y;
+            const char* label;
+        } sys[2] = {{10, 520.0f, "START"}, {11, 552.0f, "SELECT"}};
+        for (const auto& b : sys) {
+            const ImVec2 plo = pt(736.0f, b.y - 6.0f), phi = pt(762.0f, b.y + 6.0f);
+            dl->AddRectFilled(ImVec2(plo.x, plo.y + s(1.6f)), ImVec2(phi.x, phi.y + s(1.6f)), rgba(8, 12, 24), s(6.0f));
+            rect_vgrad(dl, plo, phi, s(6.0f), rgba(60, 74, 110), rgba(21, 28, 48));
+            dl->AddRect(plo, phi, rgba(255, 255, 255, 0.16f), s(6.0f), 0, std::max(1.0f, s(1.1f)));
+            const ImVec2 ts = g_fonts.bold->CalcTextSizeA(micro_px, FLT_MAX, 0.0f, b.label);
+            const ImVec2 anchor = pt(728.0f, b.y);
+            const ImU32 ink = ctrl_wait[size_t(b.idx)]
+                                  ? kYellow
+                                  : (ctrl_hover[size_t(b.idx)] || same(g_panel.ds_chosen, lay.controls[size_t(b.idx)].key))
+                                        ? kInk
+                                        : rgba(124, 144, 184, 0.85f);
+            dl->AddText(g_fonts.bold, micro_px, ImVec2(std::floor(anchor.x - ts.x), std::floor(anchor.y - ts.y * 0.5f)), ink, b.label);
+        }
+    }
+
+    // Bottom-left subtle accent LED and bottom-right stylus slot.
+    dl->AddCircleFilled(pt(326.0f, 558.0f), std::max(1.6f, s(2.8f)), faded(kCyan, 0.58f), 14);
+    dl->AddRectFilled(pt(752.0f, 606.0f), pt(778.0f, 611.0f), rgba(5, 8, 15, 0.72f), s(2.5f));
+
+    // --- 3. Leader lines (idle pass first, highlighted pass on top) ---
+    auto is_lit = [&](int i) {
+        return ctrl_wait[size_t(i)] || ctrl_hover[size_t(i)] || same(g_panel.ds_chosen, lay.controls[size_t(i)].key);
+    };
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < ds_diagram::kButtonCount; i++) {
+            const bool lit = is_lit(i);
+            if ((pass == 0) == lit) continue;
+            const ds_diagram::ControlLayout& c = lay.controls[size_t(i)];
+            ImVec2 pts[4];
+            for (int k = 0; k < c.line_count; k++) pts[k] = ImVec2(c.line[size_t(k)].x, c.line[size_t(k)].y);
+            if (!lit) {
+                dl->AddPolyline(pts, c.line_count, rgba(120, 190, 255, 0.30f), ImDrawFlags_None, std::max(1.1f, s(1.3f)));
+            } else {
+                const bool wait = ctrl_wait[size_t(i)];
+                const ImU32 col = wait ? kYellow : kCyan;
+                const float alpha = wait ? pulse : (ctrl_hover[size_t(i)] ? 1.0f : 0.88f);
+                dl->AddPolyline(pts, c.line_count, faded(col, 0.24f * alpha), ImDrawFlags_None, std::max(3.6f, s(4.8f)));
+                dl->AddPolyline(pts, c.line_count, faded(col, alpha), ImDrawFlags_None, std::max(1.6f, s(2.0f)));
+                dl->AddCircleFilled(pts[0], std::max(2.0f, s(2.6f)), faded(col, alpha), 12);
+                dl->AddCircleFilled(pts[c.line_count - 1], std::max(2.0f, s(2.6f)), faded(col, alpha), 12);
+            }
+        }
+    }
+
+    // --- 4. Console button hotspot highlights ---
+    for (int i = 0; i < ds_diagram::kButtonCount; i++) {
+        if (!is_lit(i)) continue;
+        const ds_diagram::ControlLayout& c = lay.controls[size_t(i)];
+        const bool wait = ctrl_wait[size_t(i)];
+        const bool hov = ctrl_hover[size_t(i)];
+        const ImU32 col = wait ? kYellow : kCyan;
+        const float strength = wait ? pulse : (hov ? 1.0f : 0.85f);
+        const ImVec2 hlo = to_lo(c.hotspot), hhi = to_hi(c.hotspot);
+        if (c.circular) {
+            const ImVec2 center(c.hotspot.cx(), c.hotspot.cy());
+            const float r = c.hotspot.width() * 0.5f;
+            dl->AddCircleFilled(center, r + s(4.5f), faded(col, 0.14f * strength), 32);
+            dl->AddCircleFilled(center, r, faded(col, (hov || wait ? 0.24f : 0.16f) * strength), 32);
+            dl->AddCircle(center, r, faded(col, strength), 32, std::max(1.6f, s(2.1f)));
+        } else {
+            const float r = c.hotspot_radius;
+            dl->AddRectFilled(ImVec2(hlo.x - s(3.5f), hlo.y - s(3.5f)), ImVec2(hhi.x + s(3.5f), hhi.y + s(3.5f)),
+                              faded(col, 0.14f * strength), r + s(3.0f));
+            dl->AddRectFilled(hlo, hhi, faded(col, (hov || wait ? 0.24f : 0.16f) * strength), r);
+            dl->AddRect(hlo, hhi, faded(col, strength), r, 0, std::max(1.6f, s(2.1f)));
+        }
+    }
+
+    // --- 5. Clickable slanted callout badges (left & right columns) ---
+    for (int i = 0; i < ds_diagram::kButtonCount; i++) {
+        const ds_diagram::ControlLayout& c = lay.controls[size_t(i)];
+        const bool wait = ctrl_wait[size_t(i)];
+        const bool hov = ctrl_hover[size_t(i)];
+        const bool chosen = same(g_panel.ds_chosen, c.key);
+        const ImVec2 blo = to_lo(c.badge), bhi = to_hi(c.badge);
+        const float bh = c.badge.height(), cy = c.badge.cy();
+
+        if (wait) {
+            glow(dl, blo, bhi, kSkew, rgba(255, 211, 77, 0.34f * pulse), U(10), 0, U(3));
+        } else if (hov || chosen) {
+            glow(dl, blo, bhi, kSkew, rgba(58, 208, 255, hov ? 0.30f : 0.20f), U(9), 0, U(3));
+        }
+        const ImU32 top_bg = wait   ? rgba(74, 58, 12, 0.95f)
+                             : hov  ? rgba(32, 60, 120, 0.96f)
+                             : chosen ? rgba(26, 48, 98, 0.94f)
+                                    : rgba(18, 34, 74, 0.90f);
+        const ImU32 bot_bg = wait   ? rgba(32, 24, 6, 0.95f)
+                             : hov  ? rgba(14, 28, 60, 0.96f)
+                             : chosen ? rgba(10, 18, 44, 0.94f)
+                                    : rgba(8, 16, 40, 0.90f);
+        slanted_path(dl, blo, bhi, kSkew, cy, U(3), ImDrawFlags_RoundCornersAll);
+        const int bv0 = dl->VtxBuffer.Size;
+        dl->PathFillConvex(top_bg);
+        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, bv0, dl->VtxBuffer.Size, ImVec2(blo.x, blo.y), ImVec2(blo.x, bhi.y),
+                                                      top_bg, bot_bg);
+
+        const ImU32 edge = wait ? kYellow : (hov || chosen) ? kCyan : rgba(120, 190, 255, 0.32f);
+        outline(dl, blo, bhi, kSkew, edge, (wait || hov || chosen) ? U(1.4f) : U(1.0f), cy, U(3));
+        if (ctrl_nav_focus[size_t(i)]) draw_focus_ring(dl, blo, bhi, kSkew);
+
+        // Badge interior: DS button name (yellow) + primary bound keycap / controller glyph.
+        const Action* act = find_action(c.key);
+        const char* label = act ? act->name() : c.key;
+        const std::vector<std::string> items = list_items(get(binding_section(gamepad), c.key));
+        const bool has_input = !items.empty();
+        const InputView view = has_input ? input_view(items[0], gamepad, family) : InputView{};
+
+        const float pad_x = bh * 0.36f * kSkew + std::max(6.0f, s(11.0f));
+        const float in_x0 = blo.x + pad_x, in_x1 = bhi.x - pad_x;
+        const float in_w = std::max(24.0f, in_x1 - in_x0);
+        const float gap = std::max(5.0f, s(9.0f));
+
+        const float saved_u = g_u;
+        float view_u = std::min(saved_u, bh / 27.5f);
+        float name_px = std::clamp(s(23.0f), 14.0f, bh * 0.74f);
+
+        auto measure_input = [&](float vu) {
+            g_u = vu;
+            if (wait) return text_size(g_fonts.heavy, 12.0f, "…").x;
+            if (!has_input) return text_size(g_fonts.label, 12.0f, "—").x;
+            return view_width(view);
+        };
+        float input_w = measure_input(view_u);
+        ImVec2 name_sz = g_fonts.heavy->CalcTextSizeA(name_px, FLT_MAX, 0.0f, label);
+        if (name_sz.x + gap + input_w > in_w) {
+            const float shrink = std::max(0.72f, (in_w - gap - input_w) / std::max(1.0f, name_sz.x));
+            name_px *= shrink;
+            name_sz = g_fonts.heavy->CalcTextSizeA(name_px, FLT_MAX, 0.0f, label);
+        }
+        if (name_sz.x + gap + input_w > in_w && has_input && !wait) {
+            const float fit_u = std::max(0.72f, (in_w - gap - name_sz.x) / std::max(1.0f, input_w));
+            view_u *= fit_u;
+            input_w = measure_input(view_u);
+        }
+
+        const float clip_inset = bh * 0.22f * kSkew;
+        dl->PushClipRect(ImVec2(blo.x + clip_inset, blo.y), ImVec2(bhi.x - clip_inset, bhi.y), true);
+        const ImU32 name_col = wait ? rgba(255, 238, 150) : kYellow;
+        const float name_x = c.side == ds_diagram::Side::Left ? (in_x1 - name_sz.x) : in_x0;
+        const float input_x = c.side == ds_diagram::Side::Left ? in_x0 : (in_x1 - input_w);
+        dl->AddText(g_fonts.heavy, name_px, ImVec2(std::floor(name_x + 0.5f), std::floor(cy - name_sz.y * 0.5f + 0.5f)), name_col,
+                    label);
+        g_u = view_u;
+        if (wait) {
+            const ImVec2 es = text_size(g_fonts.heavy, 12.0f, "…");
+            text_at(dl, g_fonts.heavy, 12.0f, ImVec2(input_x, cy - es.y * 0.5f), kYellow, "…");
+        } else if (!has_input) {
+            const ImVec2 ns = text_size(g_fonts.label, 12.0f, "—");
+            text_at(dl, g_fonts.label, 12.0f, ImVec2(input_x, cy - ns.y * 0.5f), kMute, "—");
+        } else {
+            draw_view(dl, input_x, cy, view, family, kSkInk);
+        }
+        g_u = saved_u;
+        dl->PopClipRect();
+    }
+
+    // --- 6. Top DS screen: active device + layout note ---
+    {
+        const ImVec2 slo = to_lo(lay.top_screen), shi = to_hi(lay.top_screen);
+        const float sw = lay.top_screen.width(), sh = lay.top_screen.height();
+        const float cx = (slo.x + shi.x) * 0.5f;
+        const float wrap_w = std::max(U(40), sw - s(16.0f));
+        const char* dev_title = gamepad ? L("Controller") : L("Keyboard");
+        const char* dev_note = gamepad
+                                   ? L("Buttons by their place: A is the right one, whatever the controller.")
+                                   : keys_by_position()
+                                         ? L("Keys by their place: the names are those of your keyboard.")
+                                         : L("Keys by the letter printed on your keyboard.");
+        float title_px = std::max(17.5f, s(29.0f));
+        ImVec2 tsz = g_fonts.heavy->CalcTextSizeA(title_px, FLT_MAX, 0.0f, dev_title);
+        if (tsz.x > wrap_w) {
+            title_px *= wrap_w / tsz.x;
+            tsz = g_fonts.heavy->CalcTextSizeA(title_px, FLT_MAX, 0.0f, dev_title);
+        }
+        const float note_px = std::max(10.0f, s(13.0f));
+        const float note_h = draw_centered_wrapped(dl, g_fonts.text, note_px, cx, 0.0f, wrap_w, kInk, dev_note, true);
+        const float gap_y = s(6.0f);
+        const float y0 = slo.y + (sh - (tsz.y + gap_y + note_h)) * 0.5f;
+
+        dl->PushClipRect(slo, shi, true);
+        const ImVec2 tpos(std::floor(cx - tsz.x * 0.5f + 0.5f), std::floor(y0 + 0.5f));
+        dl->AddText(g_fonts.heavy, title_px, ImVec2(tpos.x, tpos.y + std::max(1.0f, s(1.5f))), faded(kCyan, 0.35f), dev_title);
+        dl->AddText(g_fonts.heavy, title_px, tpos, IM_COL32_WHITE, dev_title);
+        draw_centered_wrapped(dl, g_fonts.text, note_px, cx, y0 + tsz.y + gap_y, wrap_w, rgba(214, 232, 255, 0.86f), dev_note);
+        dl->PopClipRect();
+    }
+
+    // --- 7. Bottom DS screen: waiting prompt + Cancel button, swap notice, or hovered/selected hint ---
+    {
+        const ImVec2 slo = to_lo(lay.bottom_screen), shi = to_hi(lay.bottom_screen);
+        const float sw = lay.bottom_screen.width(), sh = lay.bottom_screen.height();
+        const float cx = (slo.x + shi.x) * 0.5f;
+        const float wrap_w = std::max(U(40), sw - s(16.0f));
+        const float note_px = std::max(10.0f, s(13.0f));
+
+        dl->PushClipRect(slo, shi, true);
+        if (waiting_now) {
+            const Action* active_act = find_action(g_pending.key.c_str());
+            const char* active_name = active_act ? active_act->name() : g_pending.key.c_str();
+            const char* prompt = gamepad ? L("Press a button or move a stick") : L("Press a key…");
+            const char* cancel = L("Cancel");
+
+            float title_px = std::max(17.5f, s(29.0f));
+            ImVec2 tsz = g_fonts.heavy->CalcTextSizeA(title_px, FLT_MAX, 0.0f, active_name);
+            if (tsz.x > wrap_w) {
+                title_px *= wrap_w / tsz.x;
+                tsz = g_fonts.heavy->CalcTextSizeA(title_px, FLT_MAX, 0.0f, active_name);
+            }
+            const float prompt_h = draw_centered_wrapped(dl, g_fonts.text, note_px, cx, 0.0f, wrap_w, IM_COL32_WHITE, prompt, true);
+            const float btn_w = std::min(sk_width(cancel, nullptr, SkSize::Sm), wrap_w);
+            const float btn_h = U(metrics(SkSize::Sm).height);
+            const float g1 = s(5.0f), g2 = s(8.0f);
+            const float total_h = tsz.y + g1 + prompt_h + g2 + btn_h;
+            const float y0 = slo.y + std::max(s(8.0f), (sh - total_h) * 0.5f);
+
+            const ImVec2 tpos(std::floor(cx - tsz.x * 0.5f + 0.5f), std::floor(y0 + 0.5f));
+            dl->AddText(g_fonts.heavy, title_px, ImVec2(tpos.x, tpos.y + std::max(1.0f, s(1.5f))), faded(kYellow, 0.35f),
+                        active_name);
+            dl->AddText(g_fonts.heavy, title_px, tpos, kYellow, active_name);
+            draw_centered_wrapped(dl, g_fonts.text, note_px, cx, y0 + tsz.y + g1, wrap_w, faded(IM_COL32_WHITE, pulse), prompt);
+            ImGui::SetCursorScreenPos(ImVec2(std::floor(cx - btn_w * 0.5f), std::floor(y0 + tsz.y + g1 + prompt_h + g2)));
+            ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+            if (sk(cancel, nullptr, Tone::Glass, SkSize::Sm, btn_w, false, "##ds_cancel")) g_pending.active = false;
+            ImGui::PopItemFlag();
+        } else if (!g_pending.notice.empty() && hovered_idx < 0) {
+            const float nh = draw_centered_wrapped(dl, g_fonts.text, note_px, cx, 0.0f, wrap_w, kYellow, g_pending.notice.c_str(), true);
+            draw_centered_wrapped(dl, g_fonts.text, note_px, cx, slo.y + (sh - nh) * 0.5f, wrap_w, kYellow, g_pending.notice.c_str());
+        } else {
+            const char* focus_key = hovered_idx >= 0 ? lay.controls[size_t(hovered_idx)].key : g_panel.ds_chosen.c_str();
+            const Action* focus_act = find_action(focus_key);
+            const char* focus_name = focus_act ? focus_act->name() : focus_key;
+            const char* hint = L("Choose a button on the DS, then press the key or button to bind.");
+
+            float title_px = std::max(17.0f, s(27.0f));
+            ImVec2 tsz = g_fonts.heavy->CalcTextSizeA(title_px, FLT_MAX, 0.0f, focus_name);
+            if (tsz.x > wrap_w) {
+                title_px *= wrap_w / tsz.x;
+                tsz = g_fonts.heavy->CalcTextSizeA(title_px, FLT_MAX, 0.0f, focus_name);
+            }
+            const float hint_h = draw_centered_wrapped(dl, g_fonts.text, note_px, cx, 0.0f, wrap_w, kInk, hint, true);
+            const float gap_y = s(6.0f);
+            const float y0 = slo.y + (sh - (tsz.y + gap_y + hint_h)) * 0.5f;
+            const ImU32 title_col = hovered_idx >= 0 ? kCyan : kInk;
+            dl->AddText(g_fonts.heavy, title_px, ImVec2(std::floor(cx - tsz.x * 0.5f + 0.5f), std::floor(y0 + 0.5f)), title_col,
+                        focus_name);
+            draw_centered_wrapped(dl, g_fonts.text, note_px, cx, y0 + tsz.y + gap_y, wrap_w, rgba(214, 232, 255, 0.82f), hint);
+        }
+        dl->PopClipRect();
+    }
+    ImGui::PopID();
+
+    // Subtle divider separating the interactive DS diagram from the full bindings rows below.
+    const float end_y = lay.stage.y1 + U(10);
+    dl->AddLine(ImVec2(origin.x, end_y - U(2)), ImVec2(origin.x + avail_w, end_y - U(2)), kLine, 1.0f);
+    ImGui::SetCursorScreenPos(ImVec2(origin.x, end_y));
+    ImGui::Dummy(ImVec2(avail_w, 0));
 }
 
 void bindings_rows(const Action* actions, size_t count, bool gamepad, Family family) {
@@ -1868,6 +2532,7 @@ void controls_page() {
             });
     }
     section(L("DS BUTTONS"));
+    ds_controls_diagram(g_panel.gamepad_view, family);
     bindings_rows(kDsButtons, std::size(kDsButtons), g_panel.gamepad_view, family);
     section(L("TOUCH SCREEN"));
     if (g_panel.gamepad_view) {
@@ -1912,9 +2577,10 @@ void general_page() {
     section(L("INTERFACE"));
     // The menu's language, by default the cartridge's (ui_language of dumps.json); every
     // language is named in its own words.
-    const std::vector<const char*> codes = {"en", "fr", "it", "ja"};
+    const std::vector<const char*> codes = {"en", "fr", "it", "ja", "es", "de"};
     std::vector<std::string> names;
-    for (Language l : {Language::English, Language::French, Language::Italian, Language::Japanese})
+    for (Language l : {Language::English, Language::French, Language::Italian, Language::Japanese, Language::Spanish,
+                       Language::German})
         names.push_back(language_name(l));
     choice_row(L("Language"), L("The pause menu's language; the game's own text stays in the cartridge's language."), "ui",
                "language", codes, names);
@@ -2402,14 +3068,17 @@ void apply_test_page() {
 // The output pixels per logical unit, between begin_overlay_frame and end_overlay_frame.
 float g_overlay_scale = 1;
 
-// An ISO 8601 time ("2026-10-29T14:03:12-03:00") as "29/10/2026 14:03" in French and Italian,
-// "2026-10-29 14:03" in English, "2026/10/29 14:03" in Japanese.
+// An ISO 8601 time ("2026-10-29T14:03:12-03:00") as "29/10/2026 14:03" in French, Italian
+// and Spanish, "29.10.2026 14:03" in German, "2026-10-29 14:03" in English, "2026/10/29 14:03"
+// in Japanese.
 std::string short_date(const std::string& iso) {
     if (iso.size() < 16) return iso;
     const std::string time = iso.substr(11, 5);
     if (language() == Language::English) return iso.substr(0, 10) + " " + time;
     if (language() == Language::Japanese)
         return iso.substr(0, 4) + "/" + iso.substr(5, 2) + "/" + iso.substr(8, 2) + " " + time;
+    if (language() == Language::German)
+        return iso.substr(8, 2) + "." + iso.substr(5, 2) + "." + iso.substr(0, 4) + " " + time;
     return iso.substr(8, 2) + "/" + iso.substr(5, 2) + "/" + iso.substr(0, 4) + " " + time;
 }
 

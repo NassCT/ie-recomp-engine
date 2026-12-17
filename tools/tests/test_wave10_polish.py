@@ -299,7 +299,8 @@ class ShadersCheckTest(unittest.TestCase):
                 "\ninline const unsigned char kBogusSpirv[20] = {\n"
                 "    3,2,35,7,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,\n"
                 "};\n"
-                "inline constexpr EmbeddedShader kBogusShader = {kBogusSpirv, sizeof kBogusSpirv, nullptr, 0};\n"
+                "inline constexpr EmbeddedShader kBogusShader = "
+                "{kBogusSpirv, sizeof kBogusSpirv, nullptr, 0, nullptr, 0};\n"
             )
             header.write_text(text + orphan, encoding="utf-8")
             errs, _ = shaders.check_embedded(header=header, sources=sources, check_compilers=False)
@@ -322,6 +323,14 @@ class ShadersCheckTest(unittest.TestCase):
             errs, _ = shaders.check_embedded(header=header, sources=sources, check_compilers=False)
             self.assertTrue(any("invalid DXBC magic" in e for e in errs), errs)
 
+            # Corrupt MSL byte with a NUL terminator.
+            m_msl = re.search(r"(inline const unsigned char kRcasMsl\[\d+\] = \{\n    )(\d+)", orig)
+            self.assertIsNotNone(m_msl)
+            bad_msl = orig[: m_msl.start(2)] + "0" + orig[m_msl.end(2) :]
+            header.write_text(bad_msl, encoding="utf-8")
+            errs, _ = shaders.check_embedded(header=header, sources=sources, check_compilers=False)
+            self.assertTrue(any("kRcasMsl" in e and "NUL" in e for e in errs), errs)
+
             # Declared vs parsed byte length mismatch.
             bad_len = re.sub(r"kRcasSpirv\[(\d+)\]", lambda m: f"kRcasSpirv[{int(m.group(1)) + 4}]", orig, count=1)
             header.write_text(bad_len, encoding="utf-8")
@@ -338,14 +347,14 @@ class ShadersCheckTest(unittest.TestCase):
             self.assertTrue(any("kSmaaSearchTex: embedded bytes do not match" in e for e in errs), errs)
 
     def test_compiler_bytecode_verification_path(self) -> None:
-        """When glslc/dxc are available, check_embedded verifies compiled bytecodes against header."""
+        """When glslc/dxc/spirv-cross are available, check_embedded verifies outputs against header."""
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             header, sources = self._copy_fixture(tmp_path)
             arrays, _, _, parse_errs = shaders.parse_embedded_header(header.read_text(encoding="utf-8"))
             self.assertEqual(parse_errs, [])
 
-            # Fake compiler that writes exact embedded bytes -> check must pass.
+            # Fake compilers that write exact embedded bytes -> check must pass.
             def fake_spv(src: Path, out: Path, _dxc: str | None) -> None:
                 name = shaders.ident(src.name[: -len(shaders.SUFFIX)])
                 out.write_bytes(arrays[f"k{name}Spirv"])
@@ -354,15 +363,20 @@ class ShadersCheckTest(unittest.TestCase):
                 name = shaders.ident(src.name[: -len(shaders.SUFFIX)])
                 out.write_bytes(arrays[f"k{name}Dxil"])
 
+            def fake_msl(spv: Path, out: Path, _sc: str) -> None:
+                out.write_bytes(arrays[f"k{spv.stem}Msl"])
+
             with (
                 mock.patch.object(shaders, "find_dxc", return_value="/fake/dxc"),
+                mock.patch.object(shaders, "find_spirv_cross", return_value="/fake/spirv-cross"),
                 mock.patch.object(shaders.shutil, "which", return_value=None),
                 mock.patch.object(shaders, "compile_spirv", side_effect=fake_spv),
                 mock.patch.object(shaders, "compile_dxil", side_effect=fake_dxil),
+                mock.patch.object(shaders, "compile_msl", side_effect=fake_msl),
             ):
                 errs, summary = shaders.check_embedded(header=header, sources=sources, check_compilers=True)
                 self.assertEqual(errs, [])
-                self.assertEqual(summary["compilers"], ["dxc(spirv)", "dxc(dxil)"])
+                self.assertEqual(summary["compilers"], ["dxc(spirv)", "dxc(dxil)", "spirv-cross(msl)"])
 
             # Stale DXIL bytecode -> check must fail with clear out-of-sync error.
             def stale_dxil(src: Path, out: Path, _dxc: str) -> None:
@@ -374,12 +388,29 @@ class ShadersCheckTest(unittest.TestCase):
 
             with (
                 mock.patch.object(shaders, "find_dxc", return_value="/fake/dxc"),
+                mock.patch.object(shaders, "find_spirv_cross", return_value=None),
                 mock.patch.object(shaders.shutil, "which", return_value=None),
                 mock.patch.object(shaders, "compile_spirv", side_effect=fake_spv),
                 mock.patch.object(shaders, "compile_dxil", side_effect=stale_dxil),
             ):
                 errs, _ = shaders.check_embedded(header=header, sources=sources, check_compilers=True)
                 self.assertTrue(any("kRcasDxil is out of sync" in e for e in errs), errs)
+
+            # Stale MSL source -> check must fail with clear out-of-sync error.
+            def stale_msl(spv: Path, out: Path, _sc: str) -> None:
+                data = arrays[f"k{spv.stem}Msl"]
+                if spv.stem == "SmaaWeights":
+                    data = data + b"\n"
+                out.write_bytes(data)
+
+            with (
+                mock.patch.object(shaders, "find_dxc", return_value=None),
+                mock.patch.object(shaders, "find_spirv_cross", return_value="/fake/spirv-cross"),
+                mock.patch.object(shaders.shutil, "which", return_value=None),
+                mock.patch.object(shaders, "compile_msl", side_effect=stale_msl),
+            ):
+                errs, _ = shaders.check_embedded(header=header, sources=sources, check_compilers=True)
+                self.assertTrue(any("kSmaaWeightsMsl is out of sync" in e for e in errs), errs)
 
 
 if __name__ == "__main__":

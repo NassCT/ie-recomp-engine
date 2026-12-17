@@ -42,10 +42,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 SIZE = 0x10000
 MAGIC_PREFIX = b"INAZUMA_11"
 MAGIC_EU = b"INAZUMA_11_EU"
-# Verified European IE1 cartridges: French (YEEF), English (YEEP), Italian (YEEI).
-# All three share identical save serialization/deserialization code and offsets.
+# Verified European IE1 cartridges: French (YEEF), English (YEEP), Italian (YEEI), Spanish (YEES).
+# All four share identical save serialization/deserialization code and offsets.
 # Japanese (YEEJ) has a different layout and is strictly refused.
-GAME_CODES = (b"YEEF", b"YEEP", b"YEEI")
+GAME_CODES = (b"YEEF", b"YEEP", b"YEEI", b"YEES")
 
 HEADER_CRC, HEADER = 0x00, (0x04, 0x40)
 SUMMARY, SUMMARY_CRC, SUMMARY_RANGE = 0x40, 0x40, (0x44, 0xC0)

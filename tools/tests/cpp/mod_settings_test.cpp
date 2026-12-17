@@ -131,6 +131,23 @@ int main() {
                    R"({"settings":[{"id":"ok","label":"X","options":[{"id":"a\rb","label":"Bad"}]}]})", bad, err),
                "choice id with CR rejected");
     }
+    {  // Spanish and German localized labels and hints.
+        std::vector<ModSetting> loc;
+        std::string err;
+        expect(mod_settings_parse(
+                   R"json({"settings":[{"id":"hd_font","label":{"en":"Text font (HD)","es":"Fuente del texto (HD)","de":"Textschriftart (HD)"},"hint":{"en":"Hint","es":"Ayuda","de":"Hinweis"},"default":"default","options":[{"id":"default","label":{"en":"Default","es":"Predeterminado","de":"Standard"}}]}]})json",
+                   loc, err) && loc.size() == 1,
+               "localized settings parsed");
+        set_language(Language::Spanish);
+        expect(loc[0].label.get() == "Fuente del texto (HD)", "Spanish mod label");
+        expect(loc[0].hint.get() == "Ayuda", "Spanish mod hint");
+        expect(loc[0].choices[0].label.get() == "Predeterminado", "Spanish option label");
+        set_language(Language::German);
+        expect(loc[0].label.get() == "Textschriftart (HD)", "German mod label");
+        expect(loc[0].hint.get() == "Hinweis", "German mod hint");
+        expect(loc[0].choices[0].label.get() == "Standard", "German option label");
+        set_language(Language::English);
+    }
     if (g_failures == 0) std::printf("ok\n");
     return g_failures == 0 ? 0 : 1;
 }

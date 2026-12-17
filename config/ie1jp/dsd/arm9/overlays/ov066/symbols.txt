@@ -1,0 +1,38 @@
+func_ov066_0215f5c0 kind:function(arm,size=0x20) addr:0x0215f5c0
+func_ov066_0215f5e0 kind:function(arm,size=0x150) addr:0x0215f5e0
+func_ov066_0215f730 kind:function(arm,size=0x3c) addr:0x0215f730
+func_ov066_0215f76c kind:function(arm,size=0x28) addr:0x0215f76c
+func_ov066_0215f794 kind:function(arm,size=0x24c) addr:0x0215f794
+func_ov066_0215f9e0 kind:function(arm,size=0x244) addr:0x0215f9e0
+func_ov066_0215fc24 kind:function(arm,size=0x100) addr:0x0215fc24
+func_ov066_0215fd24 kind:function(arm,size=0xf0) addr:0x0215fd24
+func_ov066_0215fe14 kind:function(arm,size=0x1f0) addr:0x0215fe14
+func_ov066_02160004 kind:function(arm,size=0xcc) addr:0x02160004
+func_ov066_021600d0 kind:function(arm,size=0x11c) addr:0x021600d0
+func_ov066_021601ec kind:function(arm,size=0x64) addr:0x021601ec
+func_ov066_02160250 kind:function(arm,size=0x88) addr:0x02160250
+func_ov066_021602d8 kind:function(arm,size=0x44) addr:0x021602d8
+func_ov066_0216031c kind:function(arm,size=0x30) addr:0x0216031c
+func_ov066_0216034c kind:function(arm,size=0x14) addr:0x0216034c
+func_ov066_02160360 kind:function(arm,size=0x4) addr:0x02160360
+data_ov066_02160364 kind:data(any) addr:0x02160364
+data_ov066_0216037c kind:data(any) addr:0x0216037c ambiguous
+__sinit_ov066_021603b4 kind:function(arm,size=0x58) addr:0x021603b4
+.p__sinit_ov066_021603b4 kind:data(word) addr:0x0216040c
+data_ov066_02160420 kind:data(any) addr:0x02160420
+data_ov066_02160438 kind:data(any) addr:0x02160438
+data_ov066_02160448 kind:data(any) addr:0x02160448
+data_ov066_02160458 kind:data(any) addr:0x02160458
+data_ov066_02160468 kind:data(any) addr:0x02160468
+data_ov066_02160478 kind:data(any) addr:0x02160478
+data_ov066_02160488 kind:data(any) addr:0x02160488
+data_ov066_02160498 kind:data(any) addr:0x02160498
+data_ov066_021604a8 kind:data(any) addr:0x021604a8
+data_ov066_021604b8 kind:data(any) addr:0x021604b8
+data_ov066_021604d0 kind:data(any) addr:0x021604d0 ambiguous
+data_ov066_02160528 kind:data(any) addr:0x02160528 ambiguous
+data_ov066_0216053c kind:data(any) addr:0x0216053c
+data_ov066_02160548 kind:data(any) addr:0x02160548
+data_ov066_02160554 kind:data(any) addr:0x02160554
+data_ov066_02160560 kind:data(any) addr:0x02160560
+data_ov066_0216056c kind:data(any) addr:0x0216056c

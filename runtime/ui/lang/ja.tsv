@@ -368,3 +368,7 @@ Apply ×%d	×%d を反映
 Run again	もう一度実行
 Run benchmark	ベンチマークを実行
 Measures 3D resolutions from ×1 to ×4 over about a minute during gameplay and recommends the highest smooth setting for your PC.	ゲーム中に 3D 解像度を ×1 から ×4 まで約 60 秒テストし、この PC でなめらかに動く最も高い設定をおすすめします。
+Buttons by their place: A is the right one, whatever the controller.	ボタンは位置で割り当てます。どのコントローラーでも右がAです。
+Keys by their place: the names are those of your keyboard.	キーは位置で割り当てます。表示名はお使いのキーボードのものです。
+Keys by the letter printed on your keyboard.	キーに印字された文字で割り当てます。
+Choose a button on the DS, then press the key or button to bind.	DSのボタンを選んで、割り当てるキーまたはボタンを押してください。

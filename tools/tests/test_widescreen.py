@@ -100,34 +100,70 @@ def _compiler() -> str | None:
     return None
 
 
+def _supports_asan_ubsan(compiler: str) -> bool:
+    if os.name == "nt":
+        return False
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "probe.cpp"
+        exe = Path(tmp) / "probe"
+        src.write_text("int main() { return 0; }\n", encoding="utf-8")
+        build = subprocess.run(
+            [compiler, "-std=c++20", "-fsanitize=address,undefined", str(src), "-o", str(exe)],
+            capture_output=True, text=True)
+        if build.returncode != 0:
+            return False
+        run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
+        return run.returncode == 0
+
+
 @unittest.skipUnless(_compiler(), "no C++ compiler")
 class WidescreenEngineCppTest(unittest.TestCase):
-    def test_box_test_clipping_and_touch(self):
+    def _run_suite(self, extra_flags: list[str], label: str) -> None:
         src = ROOT / "runtime" / "src"
         with tempfile.TemporaryDirectory() as tmp:
             mock_inc = Path(tmp) / "mock"
             (mock_inc / "SDL3").mkdir(parents=True)
             (mock_inc / "SDL3" / "SDL.h").write_text(MOCK_SDL3_H, encoding="utf-8")
             for hdr in ("game_ie2fr.h", "game_ie1.h"):
-                with self.subTest(header=hdr):
+                with self.subTest(header=hdr, mode=label):
                     stem = Path(hdr).stem
-                    exe = Path(tmp) / (f"widescreen_test_{stem}.exe" if os.name == "nt" else f"widescreen_test_{stem}")
+                    exe = Path(tmp) / (
+                        f"widescreen_test_{stem}_{label}.exe" if os.name == "nt" else f"widescreen_test_{stem}_{label}"
+                    )
                     build = subprocess.run(
-                        [_compiler(), "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror",
+                        [_compiler(), "-std=c++20", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
+                         *extra_flags,
                          f'-DNTR_GAME_HEADER="{hdr}"',
                          "-I", mock_inc, "-I", ROOT / "runtime" / "include", "-I", src,
                          src / "gpu3d.cpp", src / "wide_touch.cpp", src / "pool.cpp",
                          ROOT / "tools" / "tests" / "cpp" / "widescreen_test.cpp", "-pthread", "-o", exe],
                         capture_output=True, text=True)
                     self.assertEqual(build.returncode, 0, build.stderr)
-                    run = subprocess.run([exe], capture_output=True, text=True, timeout=60)
+                    env = dict(os.environ)
+                    if any("fsanitize" in f for f in extra_flags):
+                        env["ASAN_OPTIONS"] = "detect_leaks=0:halt_on_error=1:abort_on_error=1"
+                        env["UBSAN_OPTIONS"] = "print_stacktrace=1:halt_on_error=1"
+                    run = subprocess.run([exe], env=env, capture_output=True, text=True, timeout=60)
                     self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
                     self.assertIn("ok", run.stdout)
+
+    def test_box_test_clipping_and_touch(self):
+        self._run_suite([], "std")
+
+    def test_box_test_clipping_and_touch_asan_ubsan(self):
+        compiler = _compiler()
+        assert compiler is not None
+        if not _supports_asan_ubsan(compiler):
+            if os.environ.get("NTR_REQUIRE_ASAN") == "1":
+                self.fail("ASan/UBSan runtime required (NTR_REQUIRE_ASAN=1) but unavailable")
+            self.skipTest("ASan/UBSan runtime unavailable on this toolchain")
+        self._run_suite(["-fsanitize=address,undefined", "-fno-omit-frame-pointer"], "asan_ubsan")
 
     def test_wide_touch_compiles_for_all_game_headers(self):
         src = ROOT / "runtime" / "src"
         with tempfile.TemporaryDirectory() as tmp:
-            for hdr in ("game_ie2fr.h", "game_ie2en.h", "game_ie1.h", "game_ie1en.h", "game_ie1it.h"):
+            for hdr in ("game_ie2fr.h", "game_ie2en.h", "game_ie2it.h", "game_ie2es.h",
+                        "game_ie1.h", "game_ie1en.h", "game_ie1it.h", "game_ie1es.h", "game_ie1jp.h"):
                 with self.subTest(header=hdr):
                     obj = Path(tmp) / f"{hdr}.o"
                     build = subprocess.run(
@@ -140,15 +176,27 @@ class WidescreenEngineCppTest(unittest.TestCase):
 
 
 class Ie1WidescreenConfigTest(unittest.TestCase):
-    """Widescreen touch and bag hooks on IE1 Europe (ie1 YEEF, ie1en YEEP, ie1it YEEI)."""
+    """Widescreen touch, bag, and 3D sprite culling hooks across IE1 and IE2."""
 
     HOOKS = {
         "Input_PollTouch": "wide_touch_poll",
         "Bag_SetPlace": "wide_bag_set",
         "Bag_GetPlace": "wide_bag_get",
         "FieldMenu_OnTouch": "wide_bag_fit",
+        "Sprite3D_IsOnScreen": "wide_sprite_cull",
     }
-    IE1_SHIFTS = {"ie1": 0x0, "ie1en": 0x560, "ie1it": 0x200}
+    IE1_SHIFTS = {"ie1": 0x0, "ie1en": 0x560, "ie1it": 0x200, "ie1es": 0x120}
+    ALL_SPRITE_CULL = {
+        "ie1": (0x02095C74, 0x0202BAFC),
+        "ie1en": (0x02095C74, 0x0202BAFC),
+        "ie1it": (0x02095C74, 0x0202BAFC),
+        "ie1es": (0x02095C74, 0x0202BAFC),
+        "ie1jp": (0x0207EEE8, 0x0208CE60),
+        "ie2fr": (0x0209855C, 0x0202BC70),
+        "ie2en": (0x0209855C, 0x0202BC70),
+        "ie2it": (0x0209855C, 0x0202BC70),
+        "ie2es": (0x0209855C, 0x0202BC70),
+    }
 
     @staticmethod
     def _tsv_rows(path: Path) -> list[list[str]]:
@@ -176,6 +224,7 @@ class Ie1WidescreenConfigTest(unittest.TestCase):
                     "Bag_SetPlace": ("main", 0x0209B438),
                     "Bag_GetPlace": ("main", 0x0209B448),
                     "FieldMenu_OnTouch": ("ov000", 0x021058EC - shift),
+                    "Sprite3D_IsOnScreen": ("main", 0x02095C74),
                 }
                 for fn, (mod, addr) in expected_names.items():
                     self.assertEqual(names.get(fn), (mod, addr), f"{game} names.tsv {fn}")
@@ -186,7 +235,20 @@ class Ie1WidescreenConfigTest(unittest.TestCase):
                 self.assertIn("Input_PollTouch kind:function(arm,size=0x16c) addr:0x0203f0dc", sym_main)
                 self.assertIn("Bag_SetPlace kind:function(arm,size=0x10) addr:0x0209b438", sym_main)
                 self.assertIn("Bag_GetPlace kind:function(arm,size=0x58) addr:0x0209b448", sym_main)
+                self.assertIn("Sprite3D_IsOnScreen kind:function(arm,size=0xa0) addr:0x02095c74", sym_main)
                 self.assertIn(f"FieldMenu_OnTouch kind:function(arm,size=0x3d0) addr:{0x021058EC - shift:#010x}", sym_ov0)
+
+    def test_all_nine_games_have_wide_sprite_cull_hook(self):
+        for game, (cull_addr, wts_addr) in self.ALL_SPRITE_CULL.items():
+            with self.subTest(game=game):
+                hle = {r[0]: r[1] for r in self._tsv_rows(ROOT / "config" / game / "hle.tsv")}
+                self.assertEqual(hle.get("Sprite3D_IsOnScreen"), "wide_sprite_cull")
+                names = {r[2]: (r[0], int(r[1], 16)) for r in self._tsv_rows(ROOT / "config" / game / "names.tsv")}
+                self.assertEqual(names.get("Sprite3D_IsOnScreen"), ("main", cull_addr))
+                sym_main = (ROOT / "config" / game / "dsd" / "arm9" / "symbols.txt").read_text(encoding="utf-8")
+                self.assertIn(f"Sprite3D_IsOnScreen kind:function(arm,size=0xa0) addr:{cull_addr:#010x}", sym_main)
+                macros = self._header_macros(game)
+                self.assertEqual(macros.get("NTR_WIDE_WORLD_TO_SCR"), wts_addr)
 
     def test_game_headers_have_aligned_wide_macros(self):
         for game, shift in self.IE1_SHIFTS.items():
@@ -206,12 +268,14 @@ class Ie1WidescreenConfigTest(unittest.TestCase):
                     "NTR_WIDE_BAG_RIGHT": 30,
                     "NTR_WIDE_BAG_SPRITE": 0xFA,
                     "NTR_WIDE_BAG_SET_SHOWN": 0x02100898 - shift,
+                    "NTR_WIDE_WORLD_TO_SCR": 0x0202BAFC,
                 })
-        for game in ("ie2fr", "ie2en"):
+        for game in ("ie2fr", "ie2en", "ie2it", "ie2es"):
             with self.subTest(game=game):
                 m = self._header_macros(game)
                 self.assertEqual(m.get("NTR_WIDE_BAG_DRAG_TOUCH_REG"), 9)
                 self.assertEqual(m.get("NTR_WIDE_BAG_DRAG_MENU_REG"), 10)
+                self.assertEqual(m.get("NTR_WIDE_WORLD_TO_SCR"), 0x0202BC70)
 
 
 @unittest.skipUnless(_compiler(), "no C++ compiler")

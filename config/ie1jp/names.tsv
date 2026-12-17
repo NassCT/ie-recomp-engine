@@ -1,0 +1,163 @@
+# Function names for Inazuma Eleven (YEEJ, Japanese, 2008, NitroSDK 4.2).
+# module	address	name	evidence
+main	0x02000ab0	init_cp15	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02000c98	main	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02000d18	OS_IrqDummy	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02000d1c	OSi_IrqCallback	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02000db4	OSi_IrqDma1	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02000dc4	OSi_IrqDma2	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02000df4	OSi_IrqTimer1	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02000e04	OSi_IrqTimer2	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02000e14	OSi_IrqTimer3	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02000e24	OS_InitIrqTable	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02000e3c	OS_SetIrqFunction	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02000ec4	OS_GetIrqFunction	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02000f50	OSi_EnterDmaCallback	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02000fe0	OS_SetIrqMask	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200100c	OS_EnableIrqMask	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200106c	OS_ResetRequestIrqMask	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02001098	OS_SetIrqStackChecker	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02001198	OSi_LockByWord	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02001278	OSi_DoTryLockByWord	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x020012e4	OS_LockCartridge	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02001330	OSi_AllocateCartridgeBus	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02001348	OSi_FreeCartridgeBus	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02001360	OS_LockCard	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200137c	OS_UnlockCard	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02001398	OSi_AllocateCardBus	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x020013c8	OS_ReadOwnerOfLockWord	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02001480	OS_SPrintf	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x020014a8	OS_VSPrintf	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x020014c0	OS_SNPrintf	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x020014e8	OS_VSNPrintf	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x020014f4	OSi_GetUnusedThreadId	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200150c	OSi_InsertLinkToQueue	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02001584	OSi_RemoveLinkFromQueue	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x020015b8	OSi_RemoveSpecifiedLinkFromQueue	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200160c	OSi_RemoveMutexLinkFromQueue	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02001c98	OS_IsThreadTerminated	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02001d64	OS_WakeupThreadDirect	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x020020a8	OS_InitContext	verified against YEEJ ARM9 (NitroSDK 4.2 context init)
+main	0x0200212c	OS_SaveContext	verified against YEEJ ARM9 (NitroSDK 4.2 context save)
+main	0x02002178	OS_LoadContext	verified against YEEJ ARM9 (NitroSDK 4.2 context load)
+main	0x0200267c	DC_FlushAll	verified against YEEJ ARM9 (matches ie1es 1.00)
+main	0x020026b0	DC_InvalidateRange	verified against YEEJ ARM9 (matches ie1es 1.00)
+main	0x020026cc	DC_StoreRange	verified against YEEJ ARM9 (matches ie1es 1.00)
+main	0x020026e8	DC_FlushRange	verified against YEEJ ARM9 (matches ie1es 1.00)
+main	0x0200270c	DC_WaitWriteBufferEmpty	verified against YEEJ ARM9 (matches ie1es 1.00)
+main	0x02002718	IC_InvalidateAll	verified against YEEJ ARM9 (matches ie1es 1.00)
+main	0x02002724	IC_InvalidateRange	verified against YEEJ ARM9 (matches ie1es 1.00)
+main	0x02002acc	OS_SetArenaHi	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02002ae0	OS_SetArenaLo	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02002af4	OS_AllocFromArenaLo	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02002b60	DLAddFront	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02002b7c	DLExtract	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02002ba4	DLInsert	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02002c4c	OS_AllocFromHeap	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02002d54	OS_FreeToHeap	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02002dbc	OS_SetCurrentHeap	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02002dec	OS_InitAlloc	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02003290	OS_IsTickAvailable	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x020032a0	OSi_CountUpTick	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x020033a8	OS_GetTickLo	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x020033b8	OSi_SetTimer	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x020038ec	OS_EnableInterrupts	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02003900	OS_DisableInterrupts	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02003914	OS_RestoreInterrupts	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200392c	OS_DisableInterrupts_IrqAndFiq	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02003940	OS_RestoreInterrupts_IrqAndFiq	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02003958	OS_GetCpsrIrq	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02003964	OS_GetProcMode	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02003970	OSi_SpinWait	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02003d4c	OS_Halt	verified against YEEJ ARM9 (mcr p15 c7 c0 4)
+main	0x02005748	G3_MultMtx33	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02007238	MIi_CpuClear16	verified against YEEJ ARM9 (16-bit strh clear loop)
+main	0x02007260	MIi_CpuCopy16	verified against YEEJ ARM9 (16-bit ldrh/strh copy loop)
+main	0x02007294	MIi_CpuClear32	verified against YEEJ ARM9 (32-bit stmia clear loop)
+main	0x020072b0	MIi_CpuCopy32	verified against YEEJ ARM9 (32-bit ldmia/stmia copy loop)
+main	0x02007300	MIi_CpuClearFast	verified against YEEJ ARM9 (32-byte block clear)
+main	0x0200735c	MIi_CpuCopyFast	verified against YEEJ ARM9 (32-byte block copy)
+main	0x0200743c	MI_CpuFill8	verified against YEEJ ARM9 (8-bit fill)
+main	0x020074f8	MI_CpuCopy8	verified against YEEJ ARM9 (8-bit copy)
+main	0x02007a10	MTX_Identity43_	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02008d3c	FX_Div	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02008d90	FX_GetDivResultFx64c	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02008dec	FX_InvAsync	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02008e1c	FX_GetSqrtResult	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02009dbc	RTCi_WaitBusy	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02009de4	RTCi_ReadRawDateAsync	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02009df4	RTCi_ReadRawTimeAsync	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a008	SND_StopSeq	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a0bc	SND_SetTrackAllocatableChannel	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a0e4	SND_StartTimer	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a10c	SND_StopTimer	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a170	SND_SetupCapture	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a1b0	SND_SetupAlarm	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a1f0	SND_LockChannel	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a210	SND_UnlockChannel	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a230	SND_SetChannelTimer	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a250	SND_SetChannelVolume	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a278	SND_SetChannelPan	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a298	SND_SetupChannelPcm	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a2e4	SND_SetupChannelPsg	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a30c	SND_SetupChannelNoise	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a340	SND_InvalidateBankData	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a360	SND_InvalidateWaveData	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a380	SND_SetOutputSelector	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a3a8	SNDi_SetPlayerParam	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a3d0	SNDi_SetTrackParam	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a3f8	SNDi_PushCommandImpl	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a43c	SND_Init	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a474	SNDi_LockMutex	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a488	SNDi_UnlockMutex	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a8fc	SND_WaitForCommandProc	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a968	SND_GetCurrentCommandTag	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a994	SND_IsFinishedCommandTag	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200a9e4	SND_CountFreeCommand	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200aa20	SND_CountReservedCommand	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200aa5c	SND_CountWaitingCommand	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200aa78	SNDi_PxiFifoCallback	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200cb74	FS_OpenFileFast	verified against YEEJ ARM9 (opens FSFile from FSFileID)
+main	0x0200cbe4	FS_OpenFile	verified against YEEJ ARM9 (calls FS_ConvertPathToFileID + FS_OpenFileFast)
+main	0x0200d444	FS_StartOverlay	verified against YEEJ ARM9 (decompresses, clears BSS, runs sinit BLX loop)
+main	0x0200d538	FS_EndOverlay	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200d68c	FS_UnloadOverlay	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0200e40c	CARDi_TryReadCardDma	verified against YEEJ ARM9 (NitroSDK 4.2 DMA attempt called by CARDi_ReadRom)
+main	0x0200e598	CARDi_ReadRomWithCPU	verified against YEEJ ARM9 (NitroSDK 4.2 REG_ROMCTRL/REG_ROMDATA CPU reader)
+main	0x0200ef14	CTRDGi_SendtoPxi	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0201a5ec	NNS_FndInitList	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0201a604	NNSi_FndSetFirstListObject	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0201a630	NNS_FndAppendListObject	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0201a684	NNS_FndPrependListObject	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0201a6d4	NNS_FndInsertListObject	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0201a738	NNS_FndRemoveListObject	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0201a798	NNS_FndGetNextListObject	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0201a7b0	NNS_FndGetPrevListObject	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0201b1c8	Font_GlyphIndex	verified against YEEJ ARM9 (matches ie1es 1.00)
+main	0x0201b210	Font_GlyphWidths	verified against YEEJ ARM9 (follows Font_GlyphIndex)
+main	0x0201c0cc	NNS_G2dCharCanvasDrawChar	verified against YEEJ ARM9 (precedes canvas vtables 0x02098f2c/38/44)
+main	0x020300a4	_ll_mod	verified against YEEJ ARM9 (matches ie1es 1.00)
+main	0x020300b4	_ll_sdiv	verified against YEEJ ARM9 (matches ie1es 1.00)
+main	0x02030264	_ull_div	verified against YEEJ ARM9 (matches ie1es 1.00)
+main	0x02030270	_ull_mod	verified against YEEJ ARM9 (matches ie1es 1.00)
+main	0x020302ac	_ll_mul	verified against YEEJ ARM9 (matches ie1es 1.00)
+main	0x020302cc	_s32_div_f	verified against YEEJ ARM9 (matches ie1es 1.00)
+main	0x020304d8	_u32_div_f	verified against YEEJ ARM9 (matches ie1es 1.00)
+main	0x02031078	wcstombs	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x020310f0	memcpy	verified against YEEJ ARM9 (matches ie1es)
+main	0x02031110	memmove	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0203115c	memset	verified against YEEJ ARM9 (calls __fill_mem)
+main	0x02031170	memchr	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x020384a0	Fonts_Load	verified from FONT8/RUBI8/FONT12/FONT12T string refs
+main	0x020393c8	Input_PollTouch	verified from main loop 0x02039920 and TPData ring 0x020fb600
+main	0x0204d354	Font_BlitLinear4	verified from Font vtable 0x020b69a4 +0x14
+main	0x0204d4e8	Font_BlitLinear8	verified from Font vtable 0x020b69a4 +0x1c
+main	0x0204dc20	Font_BlitTiled4	verified from Font vtable 0x020b69a4 +0x10
+main	0x0204ddd4	Font_BlitTiled8	verified from Font vtable 0x020b69a4 +0x18
+main	0x02091278	Font2_BlitTiled4	verified from Font2 vtable 0x020b8078 +0x10
+main	0x02091484	Font2_BlitTiled8	verified from Font2 vtable 0x020b8078 +0x18
+main	0x02091610	Font2_BlitLinear4	verified from Font2 vtable 0x020b8078 +0x14
+main	0x020917e8	Font2_BlitLinear8	verified from Font2 vtable 0x020b8078 +0x1c
+itcm	0x01ff8000	OS_IrqHandler	verified against YEEJ ITCM (NitroSDK 4.2 IRQ dispatcher)
+itcm	0x01ff8068	OS_IrqHandler_ThreadSwitch	verified against YEEJ ITCM (NitroSDK 4.2 thread switch)
+main	0x0207eee8	Sprite3D_IsOnScreen	3D character/billboard culling: calls NNS_G3dWorldPosToScrPos (0x0208ce60) and checks sx in [-16, 272), sy in [-32, 224)

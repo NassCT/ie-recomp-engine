@@ -37,9 +37,14 @@ std::deque<size_t> g_to_announce;  // indices into g_book.list(), oldest first
 std::string recomp_game_id() {
     if (const char* env = std::getenv("NTR_RECOMP_GAME_ID"); env && *env) return env;
     const std::string stem = file_stem();
-    if (stem == "ie2firestorm" || stem == "ie2firestorm-en") return "ie-recomp--ie2firestorm";
-    if (stem == "ie2blizzard" || stem == "ie2blizzard-en") return "ie-recomp--ie2blizzard";
-    if (stem == "ie1" || stem == "ie1en" || stem == "ie1it") return "ie-recomp--ie1";
+    if (stem == "ie2firestorm" || stem == "ie2firestorm-en" || stem == "ie2firestorm-it" ||
+        stem == "ie2firestorm-es")
+        return "ie-recomp--ie2firestorm";
+    if (stem == "ie2blizzard" || stem == "ie2blizzard-en" || stem == "ie2blizzard-it" ||
+        stem == "ie2blizzard-es")
+        return "ie-recomp--ie2blizzard";
+    if (stem == "ie1" || stem == "ie1en" || stem == "ie1it" || stem == "ie1es" || stem == "ie1jp")
+        return "ie-recomp--ie1";
     return "ie-recomp--" + stem;
 }
 

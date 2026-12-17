@@ -43,7 +43,7 @@ TILES = (
         "slug": "ie2firestorm",
         "game_id": "ie-recomp--ie2firestorm",
         "source_config": "ie2fr",
-        "configs": ("ie2fr", "ie2en"),
+        "configs": ("ie2fr", "ie2en", "ie2it", "ie2es"),
         "title_overrides": {},
         "icons": {
             "first_save": "flag:orange",
@@ -59,7 +59,7 @@ TILES = (
         "slug": "ie2blizzard",
         "game_id": "ie-recomp--ie2blizzard",
         "source_config": "ie2fr",
-        "configs": ("ie2fr", "ie2en"),
+        "configs": ("ie2fr", "ie2en", "ie2it", "ie2es"),
         "title_overrides": {"story_finished": "Blizzard"},
         "icons": {
             "first_save": "flag:blue",
@@ -75,7 +75,7 @@ TILES = (
         "slug": "ie1",
         "game_id": "ie-recomp--ie1",
         "source_config": "ie1",
-        "configs": ("ie1", "ie1en", "ie1it"),
+        "configs": ("ie1", "ie1en", "ie1it", "ie1es", "ie1jp"),
         "title_overrides": {},
         "icons": {
             "first_save": "flag:orange",

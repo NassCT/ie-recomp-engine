@@ -144,12 +144,16 @@ SaveSummary read_save_data(const uint8_t* data, size_t size) {
         return summary;
     }
 
-    // Inazuma Eleven 1 ("INAZUMA_11_EU") keeps IE2's layout: the same CRC-checked summary block
-    // (play time, chapter, level, members, name) and the team name at 0x74 (checked on a YEEF save).
+    // Inazuma Eleven 1 ("INAZUMA_11_EU" and Japanese "INAZUMA_ELEVEN\0") keeps IE2's layout:
+    // the same CRC-checked summary block (play time, chapter, level, members, name) and the
+    // team/area name at 0x74 (checked on YEEF and YEEJ saves). The Japanese magic is compared
+    // with its terminating zero so "INAZUMA_ELEVEN3" still falls through to the IE3 reader.
     static const char kIe2Magic[] = "INAZUMA2_";
     static const char kIe1Magic[] = "INAZUMA_11";
+    static const char kIe1JpMagic[] = "INAZUMA_ELEVEN";
     if (std::memcmp(data + 4, kIe2Magic, sizeof kIe2Magic - 1) == 0 ||
-        std::memcmp(data + 4, kIe1Magic, sizeof kIe1Magic - 1) == 0)
+        std::memcmp(data + 4, kIe1Magic, sizeof kIe1Magic - 1) == 0 ||
+        std::memcmp(data + 4, kIe1JpMagic, sizeof kIe1JpMagic) == 0)
         return read_ie2_save(data);
 
     // Inazuma Eleven 3: two encrypted copies; keep the newest one that decrypts.

@@ -1,0 +1,374 @@
+# The interface's German (pause menu, first run): English<TAB>German.
+# Made by tools/ui_lang.py update, translated by hand; see the tool's help for the format.
+# Keep the %d, %s... of the English, in the same order. An empty German column = to translate.
+# A first translation that welcomes a native speaker's review.
+New game	Neues Spiel
+Chapter %d	Kapitel %d
+Team level %d · %d players	Team-Level %d · %d Spieler
+Paused	Pausiert
+Could not save the screenshot	Screenshot konnte nicht gespeichert werden
+Screenshot: 	Screenshot: 
+Screenshots: 	Screenshots: 
+ (empty)	 (leer)
+ [<< rewinding]	 [<< Zurückspulen]
+ [>> fast forward]	 [>> Vorspulen]
+ [A turbo]	 [Auto-A]
+Achievements	Erfolge
+Press 	Drücke 
+ to resume	 zum Fortsetzen
+Choose the dump...	Dump auswählen...
+Quit	Beenden
+To play, choose the dump of your cartridge of 	Wähle zum Spielen den Dump deines Moduls von 
+ (.nds file, code 	 (.nds-Datei, Code 
+It is only used now, to create the game data package (about 	Er wird nur jetzt benötigt, um das Spieldatenpaket (ca. 
+ MB) in the game's folder. After that, the game no longer needs the dump.	 MB) im Spielordner zu erstellen. Danach braucht das Spiel den Dump nicht mehr.
+Nintendo DS dump (*.nds)	Nintendo-DS-Dump (*.nds)
+All files	Alle Dateien
+First run	Erster Start
+Choose the game's dump (.nds)	Wähle den Spiel-Dump (.nds)
+in the window that opened.	im geöffneten Fenster aus.
+Could not open the file chooser (	Dateiauswahl konnte nicht geöffnet werden (
+Drag the .nds file onto the game's executable.	Ziehe die .nds-Datei auf die ausführbare Datei des Spiels.
+Preparing the game data	Spieldaten werden vorbereitet
+(only the first time)	(nur beim ersten Mal)
+Rewind: nothing more to go back	Zurückspulen: Weiter zurück geht es nicht
+an option without an id or choices	eine Option ohne Kennung oder Auswahlmöglichkeiten
+: a choice without an id	: eine Auswahl ohne Kennung
+not in mods/ (a folder or a .zip)	nicht in mods/ (ein Ordner oder eine .zip-Datei)
+the name cannot have a comma	der Name darf kein Komma enthalten
+the mod is for another game (	die Mod ist für ein anderes Spiel (
+ (options ignored)	 (Optionen ignoriert)
+ and 	 und 
+ replace the same file (keep only one)	 ersetzen dieselbe Datei (behalte nur eine)
+ is not in the game (ignored)	 existiert im Spiel nicht (ignoriert)
+ is not a valid BPS patch	 ist kein gültiger BPS-Patch
+: the patch is for another version of that file	: der Patch ist für eine andere Version dieser Datei
+ is larger than 256 MiB	 ist größer als 256 MiB
+ is empty	 ist leer
+could not read 	konnte nicht gelesen werden: 
+: the copy protection overlay cannot be replaced	: das Kopierschutz-Overlay kann nicht ersetzt werden
+: the game has no overlay 	: das Spiel hat kein Overlay 
+the patch is empty	der Patch ist leer
+ is much larger than the original (	 ist viel größer als das Original (
+ bytes, the original has 	 Bytes, das Original hat 
+ changes the game's code at 	 ändert den Spielcode bei 
+ (only the overlays' data can change)	 (nur die Daten der Overlays dürfen sich ändern)
+the mod changes nothing	die Mod ändert nichts
+ is also in 	 ist auch in 
+; this mod's wins	; diese Mod hat Vorrang
+overlay 	Overlay 
+could not open	konnte nicht geöffnet werden
+not a valid BPS patch	kein gültiger BPS-Patch
+the patch is damaged (CRC)	der Patch ist beschädigt (CRC)
+the patch is for another version of that file (the original does not match)	der Patch ist für eine andere Version dieser Datei (das Original stimmt nicht überein)
+the patch is damaged	der Patch ist beschädigt
+could not read the folder (	Ordner konnte nicht gelesen werden (
+could not open the file	Datei konnte nicht geöffnet werden
+not a valid .zip	keine gültige .zip-Datei
+unsupported .zip format (zip64) or damaged file	nicht unterstütztes .zip-Format (zip64) oder beschädigte Datei
+the .zip is damaged	die .zip-Datei ist beschädigt
+the .zip has a password (	die .zip-Datei ist passwortgeschützt (
+the .zip is damaged (	die .zip-Datei ist beschädigt (
+ is damaged in the .zip	 ist in der .zip-Datei beschädigt
+: unsupported .zip compression (use "Deflate" or none)	: nicht unterstützte .zip-Komprimierung (verwende „Deflate“ oder keine)
+ is damaged in the .zip (CRC)	 ist in der .zip-Datei beschädigt (CRC)
+Error saving slot 	Fehler beim Speichern von Platz 
+ saved	 gespeichert
+ empty	 leer
+: damaged file	: beschädigte Datei
+: from another build of the game	: aus einer anderen Version des Spiels
+ loaded	 geladen
+Damaged file	Beschädigte Datei
+From another build of the game or with other mods	Aus einer anderen Version des Spiels oder mit anderen Mods
+%Y-%m-%d %H:%M:%S	%d.%m.%Y %H:%M:%S
+Could not create 	Konnte nicht erstellt werden: 
+. Put the game in a folder you can write to.	. Lege das Spiel in einen Ordner mit Schreibrechten.
+Could not write 	Konnte nicht geschrieben werden: 
+ (is the disk full?).	 (ist der Speicher voll?).
+This file is not a known dump of 	Diese Datei ist kein bekannter Dump von 
+\nExpected: 	\nErwartet: 
+\n\nDump your cartridge without modifications.	\n\nErstelle den Dump deines Moduls ohne Änderungen.
+This dump is a modified version (	Dieser Dump ist eine veränderte Version (
+) that is not supported yet.\n\nUse the dump of the original cartridge, without modifications.	), die noch nicht unterstützt wird.\n\nVerwende den Dump des Originalmoduls ohne Änderungen.
+Could not read 	Konnte nicht gelesen werden: 
+Off	Aus
+Keyboard	Tastatur
+Controller	Controller
+Press a key	Taste drücken
+Cancel	Abbrechen
+SETTINGS	EINSTELLUNGEN
+Controls	Steuerung
+Window size	Fenstergröße
+Fullscreen	Vollbild
+3D resolution	3D-Auflösung
+In use: 	Aktiv: 
+Fast-forward speed	Vorspul-Geschwindigkeit
+Rewind	Zurückspulen
+Restore	Zurücksetzen
+Resume	Fortsetzen
+Go back to the title screen? Progress since the last save will be lost.	Zurück zum Titelbildschirm? Der Fortschritt seit dem letzten Spielstand geht verloren.
+Close the game? Progress since the last save will be lost.	Spiel schließen? Der Fortschritt seit dem letzten Spielstand geht verloren.
+Empty	Leer
+Save	Speichern
+Load	Laden
+Replace	Ersetzen
+No achievements found (achievements/achievements.json next to the game).	Keine Erfolge gefunden (achievements/achievements.json neben dem Spiel).
+Start	Start
+A	A
+B	B
+X	X
+Y	Y
+L	L
+R	R
+Select	Select
+Up	Oben
+Down	Unten
+Left	Links
+Right	Rechts
+Pause menu	Pausenmenü
+Fast-forward (hold)	Vorspulen (gedrückt halten)
+Fast-forward (toggle)	Vorspulen (umschalten)
+Auto-A (hold)	Auto-A (gedrückt halten)
+Auto-A (toggle)	Auto-A (umschalten)
+Screenshot	Screenshot
+Report a problem	Problem melden
+Save savestate	Schnellspeicherung anlegen
+Load savestate	Schnellspeicherung laden
+Previous slot	Vorheriger Platz
+Next slot	Nächster Platz
+Rewind (hold)	Zurückspulen (gedrückt halten)
+Pause	Pause
+could not read the mod (is the settings file in UTF-8?): 	Mod konnte nicht gelesen werden (ist die Einstellungsdatei in UTF-8?): 
+Story finished	Story abgeschlossen
+Story mode	Im Story-Modus
+In a match	In einem Spiel
+Title screen	Titelbildschirm
+Watching a cutscene	Schaut eine Zwischensequenz
+ or 	 oder 
+Enter	Eingabe
+Esc	Esc
+Space	Leertaste
+Backspace	Rücktaste
+Left Shift	Linke Umschalttaste
+Right Shift	Rechte Umschalttaste
+Left Ctrl	Linke Strg
+Right Ctrl	Rechte Strg
+Delete	Entf
+Insert	Einfg
+Home	Pos1
+End	Ende
+Page Up	Bild hoch
+Page Down	Bild runter
+Caps Lock	Feststelltaste
+Num 	Num 
+click	Klick
+SCREENS	BILDSCHIRME
+Display mode	Anzeigemodus
+Window	Fenster
+Full screen	Vollbild
+Screen layout	Bildschirmanordnung
+PICTURE	BILD
+Sharp	Scharf
+GRAPHICS CARD	GRAFIKKARTE
+SOUND	TON
+Press a key…	Taste drücken…
+DEVICE	GERÄT
+No controller connected	Kein Controller verbunden
+Controller detected: 	Controller erkannt: 
+Device to set up	Gerät zum Einrichten
+DS BUTTONS	DS-TASTEN
+SHORTCUTS	KURZBEFEHLE
+Click an input to change it, + to add one. Right click, Delete or the controller's X removes the chosen one.	Klicke auf eine Eingabe zum Ändern, auf + zum Hinzufügen. Rechtsklick, Entf oder X auf dem Controller entfernt die ausgewählte Eingabe.
+PORT FEATURES	PORT-FUNKTIONEN
+Rewind length	Dauer des Zurückspulens
+INTERFACE	OBERFLÄCHE
+Achievement notifications	Erfolgsbenachrichtigungen
+OPTIONS	OPTIONEN
+MODS IN USE	AKTIVE MODS
+Options	Optionen
+%d options	%d Optionen
+No mod in use has options. Mods are added and turned on in the launcher.	Keine aktive Mod hat Optionen. Mods werden im Launcher hinzugefügt und aktiviert.
+Nothing saved here yet	Hier ist noch nichts gespeichert
+A savestate keeps the game exactly as it is. It does not replace the game's own save.	Eine Schnellspeicherung hält das Spiel genau im aktuellen Zustand fest. Sie ersetzt nicht den eigenen Spielstand des Spiels.
+During the game: 	Während des Spiels: 
+saves	speichert
+loads (the yellow slot).	lädt (den gelben Platz).
+Replace the savestate in slot %d?	Schnellspeicherung auf Platz %d ersetzen?
+Savestates	Schnellspeicherungen
+Display	Anzeige
+Sound	Ton
+General	Allgemein
+Come back to this exact moment later	Später genau zu diesem Moment zurückkehren
+Everything applies right away	Alles wird sofort übernommen
+The game's volume	Die Lautstärke des Spiels
+The DS buttons and the port's shortcuts	Die DS-Tasten und Kurzbefehle des Ports
+Settings of the mods in use	Einstellungen der aktiven Mods
+Press a button or move a stick	Taste drücken oder Stick bewegen
+Choose	Auswählen
+Change	Ändern
+Back	Zurück
+Pages	Seiten
+Could not write the settings file	Einstellungsdatei konnte nicht geschrieben werden
+Saved automatically	Automatisch gespeichert
+GAME	SPIEL
+Restart	Neu starten
+Quit the game	Spiel beenden
+Back to mods	Zurück zu den Mods
+Restore this page	Diese Seite zurücksetzen
+Put this page's settings back to their defaults?	Einstellungen dieser Seite auf die Standardwerte zurücksetzen?
+/ %d unlocked	/ %d freigeschaltet
+Secret achievement	Geheimer Erfolg
+Keep playing to find out.	Spiele weiter, um es herauszufinden.
+ACHIEVEMENT UNLOCKED	ERFOLG FREIGESCHALTET
+mod.ini is missing	mod.ini fehlt
+1 option	1 Option
+Off (DS)	Aus (DS)
+Linear	Linear
+Cubic	Kubisch
+ is not a music/<track>.wav file (ignored)	 ist keine music/<Titel>.wav-Datei (ignoriert)
+ is outside files/, overlays/, hd/ and music/ (ignored)	 liegt außerhalb von files/, overlays/, hd/ und music/ (ignoriert)
+Savestate %d	Schnellspeicherung %d
+Port features and notifications	Port-Funktionen und Benachrichtigungen
+Swap the screens	Bildschirme tauschen
+Small screen	Bild-in-Bild
+Small screen size	Bild-in-Bild-Größe
+Stacked (DS)	Übereinander (DS)
+Side by side	Nebeneinander
+Single screen	Einzelbildschirm
+Hybrid	Hybrid
+Cross	Kreuz
+Circle	Kreis
+Square	Viereck
+Triangle	Dreieck
+D-pad 	Steuerkreuz 
+ was on 	 war belegt mit 
+: removed there.	: dort entfernt.
+: it gets 	: erhält 
+Button icons	Tastensymbole
+Auto	Auto
+Volume	Lautstärke
+Mute	Stummschalten
+Mute in the background	Im Hintergrund stummschalten
+Keys by their place	Tasten nach Position
+TOUCH SCREEN	TOUCHSCREEN
+Stylus cursor	Touchpen-Zeiger
+Right stick	Rechter Stick
+Left stick	Linker Stick
+Cursor speed	Zeigergeschwindigkeit
+Cursor acceleration	Zeigerbeschleunigung
+Touch: the stylus stays down at the cursor while held; moving the cursor meanwhile draws a line (passes, runs, shots in a match). Tap: a short touch at the cursor.	Berühren: Der Touchpen bleibt am Zeiger gedrückt, solange die Taste gehalten wird; Bewegungen zeichnen eine Linie (Pässe, Läufe, Schüsse im Spiel). Tippen: eine kurze Berührung am Zeiger.
+Touch and Tap act at the controller's cursor; the mouse's left button is the stylus too.	Berühren und Tippen wirken am Controller-Zeiger; die linke Maustaste dient ebenfalls als Touchpen.
+Mods	Mods
+Touch (hold)	Berühren (gedrückt halten)
+Tap	Tippen
+Could not erase slot 	Platz konnte nicht gelöscht werden: 
+Erase this savestate	Diese Schnellspeicherung löschen
+Load the savestate in slot %d? Where you are now in the game is lost unless you saved it.	Schnellspeicherung auf Platz %d laden? Dein aktueller Stand geht verloren, wenn du ihn nicht gespeichert hast.
+Erase the savestate in slot %d? This cannot be undone. The game's own save is not touched.	Schnellspeicherung auf Platz %d löschen? Dies kann nicht rückgängig gemacht werden. Der eigene Spielstand des Spiels bleibt unberührt.
+Erase	Löschen
+Language	Sprache
+DS original	Original-DS
+Play in a window or on the whole screen (F11 switches during the game).	Im Fenster oder im Vollbild spielen (F11 wechselt während des Spiels).
+The top and bottom screens trade places (F4 during the game).	Oberer und unterer Bildschirm tauschen die Plätze (F4 während des Spiels).
+Its height, as a share of the window's height.	Seine Höhe als Anteil an der Fensterhöhe.
+Side of the small screens	Seite der kleinen Bildschirme
+In Hybrid, the side of the window where the two small screens go.	Im Hybrid-Modus die Seite des Fensters für die beiden kleinen Bildschirme.
+The window's size in multiples of the DS screens: ×2 is twice their size.	Die Fenstergröße als Vielfaches der DS-Bildschirme: ×2 ist die doppelte Größe.
+Pixel-perfect scaling	Pixelgenaue Skalierung
+Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest.	Vergrößert nur in ganzen Vielfachen, sodass alle Pixel gleich groß sind; schwarze Ränder füllen den Rest.
+How detailed the 3D is. DS original draws it at the DS's own size, 256 × 192 per screen; every other choice is that size times the small number. Auto picks, while you play, the highest one your processor keeps at full speed (up to ×8). Above 1024 × 768 it needs a processor with several cores.	Wie detailreich das 3D ist. „Original-DS“ zeichnet es in der DS-Größe (256 × 192 pro Bildschirm); jede andere Stufe multipliziert diese Größe mit der kleinen Zahl. „Auto“ wählt beim Spielen die höchste Stufe, die dein Prozessor mit voller Geschwindigkeit hält (bis ×8). Über 1024 × 768 wird ein Mehrkernprozessor benötigt.
+Screen filter	Bildschirmfilter
+Not used while Upscaling (FSR 1) is on.	Wird nicht verwendet, solange Hochskalierung (FSR 1) aktiv ist.
+How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them slightly, Sharp keeps them crisp and even at any size, LCD adds the DS screen's grid.	Wie das Bild vergrößert wird: Pixel behält scharfe quadratische Pixel, Weich glättet sie leicht, Scharf hält sie in jeder Größe klar und gleichmäßig, LCD fügt das DS-Bildschirmgitter hinzu.
+Pixels	Pixel
+Soft	Weich
+3D at 60 fps	3D mit 60 fps
+Adds in-between frames so the 3D moves at 60 frames per second instead of 30, one frame later. Needs a 3D resolution above DS original.	Fügt Zwischenbilder ein, damit 3D mit 60 statt 30 Bildern pro Sekunde läuft, um ein Bild verzögert. Erfordert eine 3D-Auflösung über Original-DS.
+Texture smoothing	Texturfilterung
+Blends the pixels of the pictures on the 3D, which the DS did not do. Needs a 3D resolution above DS original.	Glättet die Pixel der Texturen auf dem 3D, was der DS nicht tat. Erfordert eine 3D-Auflösung über Original-DS.
+How the game shows its picture through your graphics card; Auto picks Direct3D 12 or Vulkan when it can. Used when the game starts.	Wie das Spiel sein Bild über deine Grafikkarte ausgibt; Auto wählt wenn möglich Direct3D 12 oder Vulkan. Wird beim Spielstart übernommen.
+Renderer	Renderer
+Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.	Erfordert Direct3D 12 oder Vulkan: Wähle einen Eintrag unter Renderer und starte das Spiel neu.
+Edge smoothing (anti-aliasing)	Kantenglättung (Anti-Aliasing)
+Removes jagged edges. SMAA is sharper, FXAA is lighter on the GPU.	Entfernt gezackte Kanten. SMAA ist schärfer, FXAA schont die Grafikkarte stärker.
+Upscaling (FSR 1)	Hochskalierung (FSR 1)
+AMD FSR 1: upscales a lower resolution to your window; faster, slightly softer.	AMD FSR 1: Skaliert eine niedrigere Auflösung auf dein Fenster hoch; schneller, etwas weicher.
+The sound is muted.	Der Ton ist stummgeschaltet.
+The game's volume, from 0 (silent) to 100.	Die Lautstärke des Spiels von 0 (stumm) bis 100.
+No sound at all; the volume stays as it is.	Kein Ton; die eingestellte Lautstärke bleibt erhalten.
+No sound while another window is active.	Kein Ton, solange ein anderes Fenster aktiv ist.
+Sound smoothing	Tonglättung
+Off sounds like the DS; Linear and Cubic soften the hiss of high-pitched instruments, which the DS did not do.	Aus klingt wie der DS; Linear und Kubisch mildern das Rauschen hoher Instrumente, was der DS nicht tat.
+The buttons shown in the menus: the same choice as in the launcher's Settings.	Die in den Menüs angezeigten Tasten: dieselbe Auswahl wie in den Einstellungen des Launchers.
+On: a key keeps its place whatever the keyboard layout (W A S D are Z Q S D on AZERTY). Off: the letter printed on it.	Ein: Eine Taste behält ihre Position unabhängig vom Tastaturlayout (W A S D sind Z Q S D auf AZERTY). Aus: der aufgedruckte Buchstabe.
+The stick that moves a cursor over the bottom screen, to play without a mouse.	Der Stick, der einen Zeiger über den unteren Bildschirm bewegt, zum Spielen ohne Maus.
+How fast the cursor crosses the screen.	Wie schnell der Zeiger über den Bildschirm gleitet.
+Slower near the middle of the stick for aiming, faster when it stays pushed all the way.	Langsamer nahe der Mitte zum Zielen, schneller bei vollem Ausschlag.
+How many times faster the game runs while fast-forward is held or switched on.	Um welches Vielfache das Spiel schneller läuft, wenn Vorspulen gehalten oder eingeschaltet ist.
+Hold the rewind key to go back a few seconds in time; uses a little processor and memory.	Halte die Taste zum Zurückspulen gedrückt, um einige Sekunden zurückzuspringen; braucht etwas Prozessor- und Speicherleistung.
+How many seconds you can go back.	Wie viele Sekunden du zurückspulen kannst.
+The pause menu's language; the game's own text stays in the cartridge's language.	Die Sprache des Pausenmenüs; der Text des Spiels bleibt in der Sprache des Moduls.
+A notice in the corner of the screen when you unlock an achievement.	Ein Hinweis in der Bildschirmecke, wenn du einen Erfolg freischaltest.
+Runs the game several times faster while held (the speed is on the General page).	Lässt das Spiel beim Halten mehrfach schneller laufen (die Geschwindigkeit steht unter Allgemein).
+Switches fast-forward on or off.	Schaltet Vorspulen ein oder aus.
+Presses A over and over while held, to go through dialogue quickly.	Drückt beim Halten wiederholt A, um Dialoge schnell durchzugehen.
+Switches Auto-A on or off.	Schaltet Auto-A ein oder aus.
+Goes back in time while held, a few seconds at most.	Spult beim Halten zurück, höchstens einige Sekunden.
+Keeps the game exactly as it is in the chosen slot; the game's own save is not touched.	Hält das Spiel genau im aktuellen Zustand auf dem gewählten Platz fest; der Spielstand des Spiels bleibt unberührt.
+Brings back the game kept in the chosen slot.	Lädt den gespeicherten Zustand vom gewählten Platz.
+Freezes the game without opening the menu.	Friert das Spiel ein, ohne das Menü zu öffnen.
+Writes a report of the game's state, to join to a bug report.	Schreibt einen Zustandsbericht des Spiels zum Anhängen an einen Fehlerbericht.
+Widescreen	Breitbild
+How the two DS screens share the window when Widescreen is off: Stacked as on the DS, Hybrid with the bottom screen large beside both small ones.	Wie die beiden DS-Bildschirme das Fenster teilen, wenn Breitbild aus ist: Übereinander wie auf dem DS, Hybrid mit großem unterem Bildschirm neben beiden kleinen.
+Vsync	VSync
+Shows each frame in step with the screen, so the picture neither judders nor tears while it scrolls. Auto turns it on for 60 Hz screens, where the game then follows the screen's pace.	Zeigt jedes Bild im Takt des Bildschirms, sodass beim Scrollen nichts ruckelt oder reißt. Auto schaltet es bei 60-Hz-Bildschirmen ein, sodass das Spiel deren Takt folgt.
+On	Ein
+Slots of the mods in use: %s	Plätze der aktiven Mods: %s
+These slots are the game's without mods. Mods that change the game's files have their own slots, which come back when the same mods are on again.	Diese Plätze gehören zum Spiel ohne Mods. Mods, die Spieldateien ändern, haben eigene Plätze, die wiederkehren, sobald dieselben Mods wieder aktiv sind.
+These slots go with the mods in use: %s. Other mods have their own slots; these come back when the same mods are on again.	Diese Plätze gehören zu den aktiven Mods: %s. Andere Mods haben eigene Plätze; diese kehren wieder, sobald dieselben Mods wieder aktiv sind.
+One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:10, 16:9, 21:9 or Off from your screen's shape.	Ein Bildschirm groß mit dem anderen klein darüber und das 3D an das Bildschirmformat angepasst (experimentell: Menüs bleiben in 4:3); Auto wählt je nach Bildschirm 16:10, 16:9, 21:9 oder Aus.
+Where the small screen sits over the large one.	Wo das Bild-in-Bild über dem großen Bildschirm liegt.
+With the mouse: drag the small screen with the right button to place it, turn the wheel over it to resize it, and double-click it with the right button to put it back at its default place and size.	Mit der Maus: Ziehe das Bild-in-Bild mit der rechten Taste an die gewünschte Stelle, drehe das Mausrad darüber für die Größe und mache einen Rechts-Doppelklick zum Zurücksetzen auf Standardposition und -größe.
+The game data cannot be read:	Die Spieldaten können nicht gelesen werden:
+Delete this file and start the game again to make it again from your dump, or reinstall the game from the launcher.	Lösche diese Datei und starte das Spiel neu, um sie erneut aus deinem Dump zu erstellen, oder installiere das Spiel über den Launcher neu.
+Back where you left off	Zurück an deiner letzten Stelle
+Phone fits both DS screens on the phone with the touch controls; the others are the PC layouts.	Smartphone passt beide DS-Bildschirme samt Touch-Steuerung auf das Telefon an; die übrigen sind PC-Anordnungen.
+Phone	Smartphone
+Screen arrangement	Bildschirmausrichtung
+Auto puts the screens one above the other, and side by side when the phone lies flat without the touch controls (a controller is connected). The button with two squares switches during the game.	Auto ordnet die Bildschirme übereinander an und nebeneinander, wenn das Telefon quer ohne Touch-Steuerung liegt (Controller verbunden). Die Taste mit zwei Quadraten wechselt im Spiel.
+The top and bottom screens trade places.	Oberer und unterer Bildschirm tauschen die Plätze.
+TOUCH CONTROLS	TOUCH-STEUERUNG
+Touch controls	Touch-Steuerung
+The buttons drawn on the screen. Auto shows them while no controller is connected.	Die auf dem Bildschirm angezeigten Tasten. Auto zeigt sie, solange kein Controller verbunden ist.
+Opacity	Deckkraft
+How visible the touch controls are.	Wie sichtbar die Touch-Steuerung ist.
+Size	Größe
+The size of the touch controls.	Die Größe der Touch-Steuerung.
+Hide after	Ausblenden nach
+The touch controls fade out after this many seconds without a touch and come back at the next touch; 0 keeps them shown. The button with the eye hides them by hand.	Die Touch-Steuerung blendet nach dieser Anzahl Sekunden ohne Berührung aus und erscheint bei der nächsten Berührung wieder; 0 hält sie sichtbar. Die Augen-Taste blendet sie manuell aus.
+Touch the bottom screen to use it as the stylus. The button with three bars opens the menu; Back does too.	Berühre den unteren Bildschirm, um ihn als Touchpen zu nutzen. Die Taste mit drei Balken öffnet das Menü; Zurück ebenfalls.
+Frame rate	Bildrate
+How many pictures per second the window shows. 30 fps shows every second frame while the game, its sound and its controls keep running at full speed: useful with frame generation tools (such as Lossless Scaling) to double 30 to 60 fps.	Wie viele Bilder pro Sekunde das Fenster zeigt. 30 fps zeigt jedes zweite Bild, während Spiel, Ton und Steuerung mit voller Geschwindigkeit weiterlaufen: nützlich für Frame-Generation-Tools (wie Lossless Scaling), um 30 auf 60 fps zu verdoppeln.
+60 fps	60 fps
+30 fps	30 fps
+Not used while Frame rate is set to 30 fps.	Wird nicht verwendet, solange Bildrate auf 30 fps steht.
+Bottom screen	Unterer Bildschirm
+Top screen	Oberer Bildschirm
+Second window	Zweites Fenster
+Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	Öffnet den unteren Bildschirm in einem eigenen Fenster, das du auf einen anderen Monitor ziehen kannst; beim Schließen kehrt es zu einem Fenster zurück.
+: expected overlays/ovNNN.bin (ignored)	: erwartet wurde overlays/ovNNN.bin (ignoriert)
+ [benchmark]	 [Benchmark]
+Measuring ×%d (%d/%d): warming up (%d%%). Resume the game to continue.	Messe ×%d (%d/%d): Aufwärmen (%d%%). Setze das Spiel fort, um weiterzumachen.
+Measuring ×%d (%d/%d): %d%%. Resume the game to continue.	Messe ×%d (%d/%d): %d%%. Setze das Spiel fort, um weiterzumachen.
+Stop	Stopp
+Performance benchmark	Leistungsbenchmark
+Recommended 3D resolution: ×%d (no 3D frames observed: run during a 3D scene for full accuracy).	Empfohlene 3D-Auflösung: ×%d (keine 3D-Bilder erkannt: für volle Genauigkeit während einer 3D-Szene ausführen).
+Recommended 3D resolution: ×%d (average %.1f ms, p95 %.1f ms).	Empfohlene 3D-Auflösung: ×%d (Durchschnitt %.1f ms, p95 %.1f ms).
+Apply ×%d	×%d anwenden
+Run again	Erneut ausführen
+Run benchmark	Benchmark starten
+Measures 3D resolutions from ×1 to ×4 over about a minute during gameplay and recommends the highest smooth setting for your PC.	Misst die 3D-Auflösungen von ×1 bis ×4 etwa eine Minute lang im Spiel und empfiehlt die höchste flüssige Stufe für deinen PC.
+Buttons by their place: A is the right one, whatever the controller.	Tasten nach Position: A ist immer rechts, unabhängig vom Controller.
+Keys by their place: the names are those of your keyboard.	Tasten nach Position: Die Namen entsprechen deiner Tastatur.
+Keys by the letter printed on your keyboard.	Tasten nach dem auf deiner Tastatur aufgedruckten Buchstaben.
+Choose a button on the DS, then press the key or button to bind.	Wähle eine Taste auf dem DS und drücke dann die Taste oder den Button zum Belegen.

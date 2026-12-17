@@ -1,0 +1,2 @@
+# DS Protect encrypted functions (none: YEEJ / NitroSDK 4.2 ships without DS Protect).
+# Kept as an empty table so release packaging and extraction tools work uniformly across games.

@@ -53,7 +53,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # game_<game>.h). GAMES gives each game code of config/<game>/dumps.json (every version: IE2
 # Tempête de Feu BEEF and Tempête de Glace BEBF, the same code; the European Firestorm BEEP and
 # Blizzard BEBP, ie2en) its config folder and protected overlays.
-PROTECTED = {"ie2fr": frozenset({97}), "ie2en": frozenset({97})}
+PROTECTED = {"ie2fr": frozenset({97}), "ie2en": frozenset({97}), "ie2it": frozenset({97}), "ie2es": frozenset({97})}
 GAMES = {code: (game, PROTECTED[game]) for game in PROTECTED for code in game_codes(game)}
 DEFAULT_GAME_CODE = "BEEF"  # the canonical version (code ranges)
 PATCH = ".bps"

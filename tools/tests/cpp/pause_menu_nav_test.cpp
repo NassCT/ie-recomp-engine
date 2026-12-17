@@ -66,7 +66,7 @@ struct Harness {
         ms.id = "mode";
         ms.label.en = "Mode";
         ms.fallback = "a";
-        ms.choices = {{"a", {"Alpha", "", "", ""}}, {"b", {"Beta", "", "", ""}}};
+        ms.choices = {{"a", {"Alpha", "", "", "", "", ""}}, {"b", {"Beta", "", "", "", "", ""}}};
         mod.settings.push_back(ms);
         opts.mods.push_back(mod);
     }
@@ -207,6 +207,29 @@ int main(int argc, char** argv) {
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);  // Quit (same row in left sidebar)
     check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::Resume,
           "Right from Restart moves to Quit in sidebar so B resumes");
+
+    // 9. Controls page (with Nintendo DS visual diagram): LB x2 from Mods -> Controls;
+    //    Down from Button icons -> Device -> DS diagram callout badge; A starts capture,
+    //    Escape cancels, Left reaches Controls tab from left-column badge, B resumes.
+    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // General
+    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Controls (focus on Button icons -> Auto)
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // Device to set up
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // DS diagram callout badge (L or R)
+    h.tap(SDL_GAMEPAD_BUTTON_SOUTH);          // start binding capture on focused DS button
+    check(ntr::ui::capturing(), "A on DS diagram callout badge enters binding capture");
+    {
+        SDL_Event esc{};
+        esc.type = SDL_EVENT_KEY_DOWN;
+        esc.key.scancode = SDL_SCANCODE_ESCAPE;
+        ntr::ui::capture_event(esc);
+    }
+    h.settle(2);
+    check(!ntr::ui::capturing(), "Escape cancels binding capture started from DS diagram");
+    // Step Left twice (in case focus was on right-column R -> L -> Controls sidebar tab).
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+    check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::Resume,
+          "Left from DS diagram left-column badge returns cleanly to Controls sidebar tab");
 
     h.shutdown();
     if (g_failed) return 1;

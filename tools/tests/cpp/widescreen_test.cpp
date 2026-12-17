@@ -69,6 +69,13 @@ int g_test_touch_x = 0, g_test_touch_y = 0;
 int g_test_touch_reach = 0;
 bool g_test_overlay_active = true;
 std::vector<std::pair<uint32_t, uint32_t>> g_sprite_calls;
+struct WorldToScrStub {
+    int calls = 0;
+    int32_t ret = -1;
+    int32_t sx = 0, sy = 0;
+    uint32_t last_wx = 0, last_wy = 0, last_wz = 0;
+    uint32_t last_sp = 0;
+} g_wts_stub;
 
 bool host_touch_wide(int& x, int& y) {
     widescreen_clamp_touch_wide(g_test_touch_x, g_test_touch_y, g_test_touch_reach, x, y);
@@ -79,6 +86,19 @@ int host_touch_reach() { return g_test_touch_reach; }
 bool overlay_active_at(uint32_t overlay_id, uint32_t) { return g_test_overlay_active && overlay_id == 0; }
 void call_address(Cpu& c, uint32_t target) {
     if (target == NTR_WIDE_BAG_SET_SHOWN) g_sprite_calls.push_back({c.r[0], c.r[1]});
+#ifdef NTR_WIDE_WORLD_TO_SCR
+    if (target == NTR_WIDE_WORLD_TO_SCR) {
+        g_wts_stub.calls++;
+        g_wts_stub.last_sp = c.r[13];
+        g_wts_stub.last_wx = rd32(c.r[0] + 0u);
+        g_wts_stub.last_wy = rd32(c.r[0] + 4u);
+        g_wts_stub.last_wz = rd32(c.r[0] + 8u);
+        wr32(c.r[1], uint32_t(g_wts_stub.sx));
+        wr32(c.r[2], uint32_t(g_wts_stub.sy));
+        c.r[0] = uint32_t(g_wts_stub.ret);
+        c.budget -= 7;
+    }
+#endif
 }
 
 // Forward declarations of the HLE hooks defined in wide_touch.cpp.
@@ -86,6 +106,7 @@ void hle_wide_touch_poll(Cpu& c, GuestFn orig);
 void hle_wide_bag_fit(Cpu& c, GuestFn orig);
 void hle_wide_bag_set(Cpu& c, GuestFn orig);
 void hle_wide_bag_get(Cpu& c, GuestFn orig);
+void hle_wide_sprite_cull(Cpu& c, GuestFn orig);
 
 }  // namespace ntr
 
@@ -185,13 +206,40 @@ void test_gx_box_test_widescreen() {
     load_identity_camera();
 
     // 1. Identity camera (w = 1.0): exact NDC boundaries.
-    // 4:3 reach = 1.0; 16:9 reach = 340/256 = 1.328125; 21:9 reach = 448/256 = 1.75.
+    // 4:3 reach = 1.0; 16:10 reach = 308/256 = 1.203125; 16:9 reach = 340/256 = 1.328125;
+    // 21:9 reach = 448/256 = 1.75.
 
-    // Inside 4:3: [-0.2, 0.2] -> visible in 4:3, 16:9, 21:9.
-    for (int m : {0, kWideMargin, kUltrawideMargin}) {
+    // Inside 4:3: [-0.2, 0.2] -> visible in 4:3, 16:10, 16:9, 21:9.
+    for (int m : {0, kWide1610Margin, kWideMargin, kUltrawideMargin}) {
         gpu3d_set_widescreen(m);
         expect(run_box_test(fx16(-0.2), fx16(-0.2), fx16(0.0), fx16(0.4), fx16(0.4), fx16(0.2)),
                "BOX_TEST center box visible in every aspect");
+    }
+
+    // Just outside 4:3 (inside 16:10 1.203125, 16:9, and 21:9): x in [1.05, 1.15] and [-1.15, -1.05].
+    for (double x0 : {1.05, -1.15}) {
+        gpu3d_set_widescreen(0);
+        expect(!run_box_test(fx16(x0), fx16(-0.2), fx16(0.0), fx16(0.10), fx16(0.4), fx16(0.2)),
+               "BOX_TEST 16:10 margin box rejected in 4:3");
+        gpu3d_set_widescreen(kWide1610Margin);
+        expect(run_box_test(fx16(x0), fx16(-0.2), fx16(0.0), fx16(0.10), fx16(0.4), fx16(0.2)),
+               "BOX_TEST 16:10 margin box accepted in 16:10");
+        gpu3d_set_widescreen(kWideMargin);
+        expect(run_box_test(fx16(x0), fx16(-0.2), fx16(0.0), fx16(0.10), fx16(0.4), fx16(0.2)),
+               "BOX_TEST 16:10 margin box accepted in 16:9");
+        gpu3d_set_widescreen(kUltrawideMargin);
+        expect(run_box_test(fx16(x0), fx16(-0.2), fx16(0.0), fx16(0.10), fx16(0.4), fx16(0.2)),
+               "BOX_TEST 16:10 margin box accepted in 21:9");
+    }
+
+    // Outside 16:10 (1.203125) but inside 16:9 (1.328125): x in [1.24, 1.30] and [-1.30, -1.24].
+    for (double x0 : {1.24, -1.30}) {
+        gpu3d_set_widescreen(kWide1610Margin);
+        expect(!run_box_test(fx16(x0), fx16(-0.2), fx16(0.0), fx16(0.06), fx16(0.4), fx16(0.2)),
+               "BOX_TEST 16:9-only margin box rejected in 16:10");
+        gpu3d_set_widescreen(kWideMargin);
+        expect(run_box_test(fx16(x0), fx16(-0.2), fx16(0.0), fx16(0.06), fx16(0.4), fx16(0.2)),
+               "BOX_TEST 16:9-only margin box accepted in 16:9");
     }
 
     // Just outside 4:3 right edge: x in [1.10, 1.25] (inside 16:9 1.328125 and 21:9 1.75).
@@ -221,6 +269,9 @@ void test_gx_box_test_widescreen() {
         gpu3d_set_widescreen(0);
         expect(!run_box_test(fx16(x0), fx16(-0.2), fx16(0.0), fx16(0.20), fx16(0.4), fx16(0.2)),
                "BOX_TEST 21:9-only box rejected in 4:3");
+        gpu3d_set_widescreen(kWide1610Margin);
+        expect(!run_box_test(fx16(x0), fx16(-0.2), fx16(0.0), fx16(0.20), fx16(0.4), fx16(0.2)),
+               "BOX_TEST 21:9-only box rejected in 16:10");
         gpu3d_set_widescreen(kWideMargin);
         expect(!run_box_test(fx16(x0), fx16(-0.2), fx16(0.0), fx16(0.20), fx16(0.4), fx16(0.2)),
                "BOX_TEST 21:9-only box rejected in 16:9");
@@ -231,7 +282,7 @@ void test_gx_box_test_widescreen() {
 
     // Outside 21:9 (1.75): x in [1.85, 2.00] and [-2.00, -1.85] -> rejected in all modes.
     for (double x0 : {1.85, -2.00}) {
-        for (int m : {0, kWideMargin, kUltrawideMargin}) {
+        for (int m : {0, kWide1610Margin, kWideMargin, kUltrawideMargin}) {
             gpu3d_set_widescreen(m);
             expect(!run_box_test(fx16(x0), fx16(-0.2), fx16(0.0), fx16(0.15), fx16(0.4), fx16(0.2)),
                    "BOX_TEST box beyond 21:9 rejected in every mode");
@@ -664,6 +715,155 @@ void test_wide_touch_hooks() {
     expect(g_sprite_calls.size() == 2, "widescreen off refreshes bag sprite");
 }
 
+void test_wide_sprite_cull() {
+    map_main_ram();
+    gpu3d_init();
+    gpu3d_set_scale(1);
+    gx_viewport(0, 0, 255, 191);
+    std::memset(memory().io.data(), 0, memory().io.size());
+    memory().io[0x354] = 0xFF;
+    memory().io[0x355] = 0x7F;
+
+    // 1. 16:10 (margin 26, reach 308/256 = 1.203125) clipping and rendering into side margins.
+    load_identity_camera();
+    gpu3d_set_widescreen(kWide1610Margin);
+    emit_ndc_triangle(-1.18, -0.5, -1.04, -0.5, -1.11, 0.5);
+    emit_ndc_triangle(1.04, -0.5, 1.18, -0.5, 1.11, 0.5);
+    expect((gpu3d_read(0x04000604, 0) & 0xFFFFu) == 2u, "16:10 side-margin triangles survive clipping");
+    gx_cmd(0x50, 0);
+    gpu3d_frame_start();
+    expect(gpu3d_margin() == kWide1610Margin, "rendered frame reports 16:10 margin");
+    const uint8_t* alpha_1610 = gpu3d_hi_row_alpha(96);
+    bool hit_l1610 = false, hit_r1610 = false;
+    for (int x = 0; x < kWide1610Margin; x++) {
+        if (alpha_1610[x] == 31) hit_l1610 = true;
+    }
+    for (int x = kWide1610Margin + kScreenWidth; x < kScreenWidth + 2 * kWide1610Margin; x++) {
+        if (alpha_1610[x] == 31) hit_r1610 = true;
+    }
+    expect(hit_l1610 && hit_r1610, "16:10 triangles render into both 26-px side margins");
+
+    // 2. Pure wide_sprite_on_screen bounds: [-16 - m, 272 + m) x [-32, 224).
+    expect(wide_sprite_on_screen(-16, 0, 0), "4:3 sprite min x=-16 accepted");
+    expect(!wide_sprite_on_screen(-17, 0, 0), "4:3 sprite x=-17 rejected");
+    expect(wide_sprite_on_screen(271, 0, 0), "4:3 sprite max x=271 accepted");
+    expect(!wide_sprite_on_screen(272, 0, 0), "4:3 sprite x=272 rejected");
+    expect(wide_sprite_on_screen(-16 - kWide1610Margin, 90, kWide1610Margin), "16:10 left boundary accepted");
+    expect(!wide_sprite_on_screen(-17 - kWide1610Margin, 90, kWide1610Margin), "16:10 past left boundary rejected");
+    expect(wide_sprite_on_screen(271 + kWide1610Margin, 90, kWide1610Margin), "16:10 right boundary accepted");
+    expect(!wide_sprite_on_screen(272 + kWide1610Margin, 90, kWide1610Margin), "16:10 past right boundary rejected");
+    expect(wide_sprite_on_screen(-16 - kUltrawideMargin, 90, kUltrawideMargin), "21:9 left boundary accepted");
+    expect(wide_sprite_on_screen(271 + kUltrawideMargin, 90, kUltrawideMargin), "21:9 right boundary accepted");
+    expect(!wide_sprite_on_screen(128, -33, kUltrawideMargin), "21:9 Y above -32 still rejected");
+    expect(!wide_sprite_on_screen(128, 224, kUltrawideMargin), "21:9 Y at 224 still rejected");
+
+    // 3. gpu3d_wide_perspective_margin() distinguishes perspective vs orthographic, sub-viewport,
+    //    and rotated camera orientations (e.g. camera looking along X where proj[11] == 0, proj[3] != 0).
+    load_identity_camera();  // orthographic: column 3 = (0, 0, 0, 4096)
+    gpu3d_set_widescreen(kUltrawideMargin);
+    expect(gpu3d_wide_perspective_margin() == 0, "orthographic identity matrix does not widen sprite culling");
+
+    load_perspective_camera();  // standard perspective: proj[11] = -4096
+    expect(gpu3d_wide_perspective_margin() == kUltrawideMargin, "perspective camera returns active 21:9 margin");
+    gpu3d_set_widescreen(0);
+    expect(gpu3d_wide_perspective_margin() == 0, "4:3 mode returns margin 0 even with perspective camera");
+    gpu3d_set_widescreen(kUltrawideMargin);
+    gx_viewport(16, 16, 200, 175);
+    expect(gpu3d_wide_perspective_margin() == 0, "sub-viewport returns margin 0 even with perspective camera");
+    gx_viewport(0, 0, 255, 191);
+
+    // Multiply a 90-degree yaw camera onto proj (so proj[11] becomes 0 and proj[3] becomes -4096).
+    static constexpr int32_t kYaw90Cam[12] = {
+        0, 0, 4096,     //
+        0, 4096, 0,     //
+        -4096, 0, 0,    //
+        0, 0, 0,        //
+    };
+    gx_cmd(0x10, 0);  // MTX_MODE = PROJECTION
+    for (int i = 0; i < 12; i++) gpu3d_write(0x04000400u + 0x19u * 4u, uint32_t(kYaw90Cam[i]));
+    expect(gpu3d_wide_perspective_margin() == kUltrawideMargin,
+           "90-degree rotated perspective camera (proj[11]==0, proj[3]!=0) stays recognized as perspective");
+
+    // 4. End-to-end hle_wide_sprite_cull() hook tests.
+    constexpr uint32_t kObj = 0x02124000u;
+    constexpr uint32_t kPart = 0x02124100u;
+    constexpr uint32_t kStack = 0x02125000u;  // 8-byte aligned guest stack
+    wr32(kObj + 0x0Cu, 0x00010000u);
+    wr32(kObj + 0x10u, 0x00020000u);
+    wr32(kObj + 0x14u, 0x00030000u);
+    wr32(kPart + 0x28u, 0x00000100u);
+    wr32(kPart + 0x2Cu, 0x00000200u);
+    wr32(kPart + 0x30u, 0x00000300u);
+
+    static int s_orig_calls = 0;
+    GuestFn fake_orig = [](Cpu& cpu) {
+        s_orig_calls++;
+        cpu.r[0] = 0x55u;
+    };
+
+    auto run_hook = [&](int margin, bool perspective, int32_t wts_ret, int32_t sx, int32_t sy) -> uint32_t {
+        if (perspective) load_perspective_camera();
+        else load_identity_camera();
+        gpu3d_set_widescreen(margin);
+        g_wts_stub = {};
+        g_wts_stub.ret = wts_ret;
+        g_wts_stub.sx = sx;
+        g_wts_stub.sy = sy;
+        Cpu c{};
+        c.r[0] = 0x02123000u;
+        c.r[1] = kObj;
+        c.r[2] = kPart;
+        c.r[4] = 0x11112222u;
+        c.r[9] = 0x33334444u;
+        c.r[13] = kStack;
+        c.r[14] = 0x02096008u;
+        c.budget = 100;
+        hle_wide_sprite_cull(c, fake_orig);
+        expect(c.r[4] == 0x11112222u && c.r[9] == 0x33334444u && c.r[13] == kStack && c.r[14] == 0x02096008u,
+               "hle_wide_sprite_cull preserves callee-saved registers, SP, and LR");
+        if (margin > 0 && perspective) {
+            expect(c.budget == 93, "hle_wide_sprite_cull propagates guest budget across NNS_G3dWorldPosToScrPos");
+            expect(g_wts_stub.calls == 1, "hle_wide_sprite_cull invokes NTR_WIDE_WORLD_TO_SCR once");
+            expect((g_wts_stub.last_sp & 7u) == 0u, "hle_wide_sprite_cull keeps guest SP 8-byte aligned");
+            expect(g_wts_stub.last_wx == 0x00010100u && g_wts_stub.last_wy == 0x00020200u &&
+                       g_wts_stub.last_wz == 0x00030300u,
+                   "hle_wide_sprite_cull passes obj->pos + part->offset to NNS_G3dWorldPosToScrPos");
+        }
+        return c.r[0];
+    };
+
+    // 4:3 and orthographic delegate straight to orig(c).
+    s_orig_calls = 0;
+    expect(run_hook(0, true, -1, 290, 90) == 0x55u && s_orig_calls == 1,
+           "hle_wide_sprite_cull delegates to orig in 4:3");
+    expect(run_hook(kUltrawideMargin, false, -1, 290, 90) == 0x55u && s_orig_calls == 2,
+           "hle_wide_sprite_cull delegates to orig on orthographic projection");
+
+    // Perspective side NPC at sx = 285 (outside 4:3 272, inside 16:10 298).
+    expect(run_hook(kWide1610Margin, true, -1, 285, 90) == 1u, "side NPC sx=285 visible in 16:10");
+    expect(run_hook(kWideMargin, true, -1, 285, 90) == 1u, "side NPC sx=285 visible in 16:9");
+    expect(run_hook(kUltrawideMargin, true, -1, 285, 90) == 1u, "side NPC sx=285 visible in 21:9");
+
+    // Perspective side NPC at sx = 305 (outside 16:10 298, inside 16:9 314).
+    expect(run_hook(kWide1610Margin, true, -1, 305, 90) == 0u, "16:9-only NPC sx=305 culled in 16:10");
+    expect(run_hook(kWideMargin, true, -1, 305, 90) == 1u, "16:9-only NPC sx=305 visible in 16:9");
+
+    // Perspective ultrawide NPC at sx = -90 and sx = 340 (outside 16:9 [-58, 314), inside 21:9 [-112, 368)).
+    expect(run_hook(kWideMargin, true, -1, -90, 90) == 0u, "21:9-only left NPC sx=-90 culled in 16:9");
+    expect(run_hook(kUltrawideMargin, true, -1, -90, 90) == 1u, "21:9-only left NPC sx=-90 visible in 21:9");
+    expect(run_hook(kWideMargin, true, -1, 340, 90) == 0u, "21:9-only right NPC sx=340 culled in 16:9");
+    expect(run_hook(kUltrawideMargin, true, -1, 340, 90) == 1u, "21:9-only right NPC sx=340 visible in 21:9");
+
+    // Far off-screen X or out-of-bounds Y stays culled even in 21:9.
+    expect(run_hook(kUltrawideMargin, true, -1, 380, 90) == 0u, "far right NPC sx=380 culled in 21:9");
+    expect(run_hook(kUltrawideMargin, true, -1, -120, 90) == 0u, "far left NPC sx=-120 culled in 21:9");
+    expect(run_hook(kUltrawideMargin, true, -1, 300, -40) == 0u, "NPC above Y bounds culled in 21:9");
+    expect(run_hook(kUltrawideMargin, true, -1, 300, 230) == 0u, "NPC below Y bounds culled in 21:9");
+
+    // When NNS_G3dWorldPosToScrPos returns 0 (inside 4:3 screen), always visible.
+    expect(run_hook(kUltrawideMargin, true, 0, 128, 96) == 1u, "in_43==0 sprite always visible in 21:9");
+}
+
 }  // namespace
 
 int main() {
@@ -672,6 +872,7 @@ int main() {
     test_wide_touch_tracker();
     test_touch_mapping_and_clamping();
     test_wide_touch_hooks();
+    test_wide_sprite_cull();
     if (g_failures) return 1;
     std::printf("ok\n");
     return 0;

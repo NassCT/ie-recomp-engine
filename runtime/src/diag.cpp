@@ -776,11 +776,15 @@ void debug_dump(const char* reason) {
             h(0x1008), h(0x100A), h(0x100C), h(0x100E));
     NTR_LOG("[dump] active overlays: %s\n", overlay_active_list().c_str());
 
-    // NitroSDK OSThreadInfo, pointed to from 0x01FF81AC: +4 the running thread, +8 the head
-    // of the thread list (next link at +0x68). A thread's state is the u16 at +0x64:
+    // NitroSDK OSThreadInfo, pointed to from NTR_ITCM_THREAD_INFO_POOL: +4 the running thread,
+    // +8 the head of the thread list (next link at +0x68). A thread's state is the u16 at +0x64:
     // 0 waiting, 1 ready, anything else terminated.
-    if (const uint32_t thread_info = rd32(0x01FF81AC)) {
-        NTR_LOG("[dump] game task %u, current thread %08X\n", rd32(NTR_TASK_CURRENT), rd32(thread_info + 4));
+#ifndef NTR_ITCM_THREAD_INFO_POOL
+#define NTR_ITCM_THREAD_INFO_POOL 0x01FF81ACu
+#endif
+    if (const uint32_t thread_info = rd32(NTR_ITCM_THREAD_INFO_POOL)) {
+        const uint32_t task_id = NTR_TASK_CURRENT != 0u ? rd32(NTR_TASK_CURRENT) : 0u;
+        NTR_LOG("[dump] game task %u, current thread %08X\n", task_id, rd32(thread_info + 4));
         std::string list;
         uint32_t t = rd32(thread_info + 8);
         for (int count = 0; t != 0 && count < 32; ++count, t = rd32(t + 0x68)) {

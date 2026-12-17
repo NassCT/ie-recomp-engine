@@ -65,9 +65,13 @@ def language(code: str) -> str:
 
 
 _LANGUAGE_FOLDER = re.compile(r"(?<=/)fr(?=/|$)")
+# NitroFS folder name when it differs from the ISO 639-1 code (Spanish cartridges use data_iz/*/sp).
+_DATA_FOLDERS = {"es": "sp"}
 
 
 def localize(rel: str, lang: str) -> str:
     """A path of the French cartridges' text ("data_iz/logic/fr/item.dat") in the folder of another
-    language ("data_iz/logic/en/item.dat"); paths without a "fr" folder are returned as they are."""
-    return rel if lang == "fr" else _LANGUAGE_FOLDER.sub(lang, rel)
+    language ("data_iz/logic/en/item.dat", "data_iz/logic/sp/item.dat" for es); paths without a
+    "fr" folder are returned as they are."""
+    folder = _DATA_FOLDERS.get(lang, lang)
+    return rel if folder == "fr" else _LANGUAGE_FOLDER.sub(folder, rel)

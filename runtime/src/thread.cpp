@@ -12,7 +12,18 @@
 #include <unordered_map>
 
 #include "fiber.h"
+#include "game.h"
 #include "runtime.h"
+
+#ifndef NTR_ITCM_IRQ_TABLE_POOL
+#define NTR_ITCM_IRQ_TABLE_POOL 0x01FF8050u
+#endif
+#ifndef NTR_ITCM_IRQ_QUEUE_POOL
+#define NTR_ITCM_IRQ_QUEUE_POOL 0x01FF81A8u
+#endif
+#ifndef NTR_ITCM_THREAD_INFO_POOL
+#define NTR_ITCM_THREAD_INFO_POOL 0x01FF81ACu
+#endif
 
 namespace ntr {
 
@@ -71,7 +82,7 @@ bool try_rd32(uint32_t addr, uint32_t& out) {
 bool collect_live_os_threads(uint32_t (&live)[kMaxThreadWalk + 1], size_t& count) {
     count = 0;
     uint32_t info = 0;
-    if (!try_rd32(0x01FF81ACu, info) || info == 0 || info > ~uint32_t(0) - kInfoList) return false;
+    if (!try_rd32(NTR_ITCM_THREAD_INFO_POOL, info) || info == 0 || info > ~uint32_t(0) - kInfoList) return false;
     uint32_t head = 0, current = 0;
     if (!try_rd32(info + kInfoList, head) || !try_rd32(info + kInfoCurrent, current)) return false;
     if (head == 0 && current == 0) return false;
@@ -89,7 +100,7 @@ bool collect_live_os_threads(uint32_t (&live)[kMaxThreadWalk + 1], size_t& count
 
 bool is_in_os_thread_info(uint32_t ctx) {
     uint32_t info = 0;
-    if (!try_rd32(0x01FF81ACu, info) || info == 0 || info > ~uint32_t(0) - kInfoList) return false;
+    if (!try_rd32(NTR_ITCM_THREAD_INFO_POOL, info) || info == 0 || info > ~uint32_t(0) - kInfoList) return false;
     uint32_t current = 0;
     if (try_rd32(info + kInfoCurrent, current) && current == ctx) return true;
     uint32_t t = 0;
@@ -204,9 +215,9 @@ void fresh_thread_main(void* arg) {
 }
 
 // Guest pointers the original IRQ handler loads from its literal pool.
-uint32_t os_irq_table() { return rd32(0x01FF8050); }          // OS_IRQTable (DTCM)
-uint32_t os_irq_sleep_queue() { return rd32(0x01FF81A8); }    // OS_WaitIrq sleepers
-uint32_t os_thread_info() { return rd32(0x01FF81AC); }        // OSThreadInfo
+uint32_t os_irq_table() { return rd32(NTR_ITCM_IRQ_TABLE_POOL); }          // OS_IRQTable (DTCM)
+uint32_t os_irq_sleep_queue() { return rd32(NTR_ITCM_IRQ_QUEUE_POOL); }    // OS_WaitIrq sleepers
+uint32_t os_thread_info() { return rd32(NTR_ITCM_THREAD_INFO_POOL); }      // OSThreadInfo
 
 // Makes every OS_WaitIrq sleeper ready; returns true if there was any.
 bool wake_irq_sleepers(uint32_t queue) {

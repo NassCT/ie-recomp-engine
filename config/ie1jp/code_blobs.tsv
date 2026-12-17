@@ -1,0 +1,8 @@
+# Code that the dsd function map classifies as data: ntr-recomp translates it as code (mode arm or thumb).
+# module	address	size	mode	name	evidence
+main	0x0209f580	0x659c	arm	blob_main_0209f580	Mobiclip decoder embedded in main .rodata (byte-identical to EU IE1 ov088 blob_ov088_0217a534)
+main	0x020a5b1c	0xe4	arm	blob_main_020a5b1c	Mobiclip deblocking wrapper called via BL 0x020a5b1c from 0x020925e0 (matches EU ov088 func_ov088_02175cd8)
+main	0x020a5c4c	0x138	arm	blob_main_020a5c4c	Mobiclip deblocking helper 1 called via BL 0x020a5c4c from 0x020a5b74 (matches EU ov088 func_ov088_02175e08)
+main	0x020a5d84	0xf4	arm	blob_main_020a5d84	Mobiclip deblocking helper 2 called via BLNE 0x020a5d84 from 0x020a5b84 (matches EU ov088 0x02175f40)
+main	0x020a5e78	0x108	arm	blob_main_020a5e78	Mobiclip deblocking helper 3 called via BL 0x020a5e78 from 0x020a5bb4/0x020a5be4 (matches EU ov088 func_ov088_02176034)
+main	0x020a5f80	0xd8	arm	blob_main_020a5f80	Mobiclip deblocking helper 4 called via BLNE 0x020a5f80 from 0x020a5bc4/0x020a5bf4 (ends at 0x020a6054 LDMFD pc)

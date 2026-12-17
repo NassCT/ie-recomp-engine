@@ -1,0 +1,50 @@
+{
+  "title": "Inazuma Eleven 2: Tormenta de Fuego",
+  "short_name": "ie2es",
+  "number": "2",
+  "subtitle": "Tormenta de Fuego",
+  "pak_mb": 250,
+  "ui_language": "es",
+  "update_repo": "",
+  "discord": "true",
+  "discord_app_id": "1579259552942260304",
+  "discord_logo": "https://raw.githubusercontent.com/NassCT/ie-recomp/main/assets/discord/logo.png",
+  "discord_game_image": "https://raw.githubusercontent.com/NassCT/ie-recomp/main/assets/discord/ie2firestorm.png",
+  "discord_invite": "https://discord.gg/wWQhqh8KJU",
+  "discord_download": "https://github.com/NassCT/ie-recomp/releases/latest",
+  "game_code": "BEES",
+  "maker_code": "01",
+  "canonical": "retail",
+  "dumps": [
+    {
+      "variant": "retail",
+      "region": "ESP",
+      "languages": ["es"],
+      "ui_language": "es",
+      "game_code": "BEES",
+      "stem": "ie2firestorm-es",
+      "title": "Inazuma Eleven 2: Tormenta de Fuego",
+      "subtitle": "Tormenta de Fuego",
+      "name": "Inazuma Eleven 2 - Tormenta de Fuego (Spain).nds",
+      "size": 268435456,
+      "sha1": "d5332d94137e5378a548f7bb3a7b8431f353743a",
+      "notes": "Spanish cartridge, Spanish only (header title INAZUMA11; data_iz/*/sp). The same program as the French Tempête de Feu (BEEF) built for Spanish (BSS and overlays 0x1e0 bytes lower): the reference for config/ie2es's function map."
+    },
+    {
+      "variant": "blizzard",
+      "region": "ESP",
+      "languages": ["es"],
+      "ui_language": "es",
+      "game_code": "BEBS",
+      "stem": "ie2blizzard-es",
+      "title": "Inazuma Eleven 2: Ventisca Eterna",
+      "subtitle": "Ventisca Eterna",
+      "discord_game_image": "https://raw.githubusercontent.com/NassCT/ie-recomp/main/assets/discord/ie2blizzard.png",
+      "supported": true,
+      "name": "Inazuma Eleven 2 - Ventisca Eterna (Spain).nds",
+      "size": 268435456,
+      "sha1": "2d261051432e60f74fb7fa0da747ff4f70816c88",
+      "notes": "Ventisca Eterna, the other Spanish version: the same code as Tormenta de Fuego once code_variants.tsv is applied (BIOS call stubs of the secure area), its own data (43 files differ)."
+    }
+  ]
+}

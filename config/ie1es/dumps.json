@@ -1,0 +1,35 @@
+{
+  "title": "Inazuma Eleven",
+  "short_name": "ie1es",
+  "number": "1",
+  "subtitle": "",
+  "pak_mb": 200,
+  "ui_language": "es",
+  "update_repo": "",
+  "discord": "true",
+  "discord_app_id": "1579259552942260304",
+  "discord_logo": "https://raw.githubusercontent.com/NassCT/ie-recomp/main/assets/discord/logo.png",
+  "discord_game_image": "",
+  "discord_invite": "https://discord.gg/wWQhqh8KJU",
+  "discord_download": "https://github.com/NassCT/ie-recomp/releases/latest",
+  "game_code": "YEES",
+  "maker_code": "01",
+  "canonical": "retail",
+  "dumps": [
+    {
+      "variant": "retail",
+      "region": "ESP",
+      "languages": [
+        "es"
+      ],
+      "game_code": "YEES",
+      "stem": "ie1es",
+      "title": "Inazuma Eleven",
+      "subtitle": "",
+      "name": "Inazuma Eleven (Spain).nds",
+      "size": 268435456,
+      "sha1": "bd19705d83b1ccaf512ee873ff6ff574d8e211de",
+      "notes": "Spanish cartridge (header title INAZUMA11, NitroSDK 5.4, DS Protect 1.28 in overlay 90; data_iz/*/sp): Spanish text only. The same engine build as YEEF but for the language tables, its data and its addresses (ARM9 BSS and overlays 0x120 bytes lower)."
+    }
+  ]
+}

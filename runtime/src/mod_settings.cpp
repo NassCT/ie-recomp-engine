@@ -9,7 +9,7 @@ namespace ntr {
 
 namespace {
 
-// A label or hint: one string for every language, or an object with "en", "fr", "it" and "ja".
+// A label or hint: one string for every language, or an object with "en", "fr", "it", "ja", "es" and "de".
 ModText read_text(const Json& node) {
     ModText text;
     if (node.is_object()) {
@@ -17,9 +17,11 @@ ModText read_text(const Json& node) {
         text.fr = node.get("fr").as_string();
         text.it = node.get("it").as_string();
         text.ja = node.get("ja").as_string();
+        text.es = node.get("es").as_string();
+        text.de = node.get("de").as_string();
     } else if (node.is_string()) {
         const std::string& same = node.as_string();
-        text.en = text.fr = text.it = text.ja = same;
+        text.en = text.fr = text.it = text.ja = text.es = text.de = same;
     }
     return text;
 }
@@ -71,12 +73,18 @@ const std::string& ModText::get() const {
     case Language::Japanese:
         preferred = &ja;
         break;
+    case Language::Spanish:
+        preferred = &es;
+        break;
+    case Language::German:
+        preferred = &de;
+        break;
     default:
         break;
     }
     if (!preferred->empty()) return *preferred;
     if (!en.empty()) return en;
-    for (const std::string* any : {&fr, &it, &ja}) {
+    for (const std::string* any : {&fr, &it, &ja, &es, &de}) {
         if (!any->empty()) return *any;
     }
     return fr;

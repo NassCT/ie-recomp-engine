@@ -1021,6 +1021,7 @@ const char* cartridge_code(Cartridge cartridge) noexcept {
         case Cartridge::Ie1Fr: return "YEEF";
         case Cartridge::Ie1En: return "YEEP";
         case Cartridge::Ie1It: return "YEEI";
+        case Cartridge::Ie1Es: return "YEES";
     }
     return "YEEF";
 }
@@ -1030,6 +1031,7 @@ const char* cartridge_language(Cartridge cartridge) noexcept {
         case Cartridge::Ie1Fr: return "fr";
         case Cartridge::Ie1En: return "en";
         case Cartridge::Ie1It: return "it";
+        case Cartridge::Ie1Es: return "es";
     }
     return "fr";
 }
@@ -1045,6 +1047,10 @@ bool parse_cartridge(std::string_view code, Cartridge& out) noexcept {
     }
     if (code == "YEEI") {
         out = Cartridge::Ie1It;
+        return true;
+    }
+    if (code == "YEES") {
+        out = Cartridge::Ie1Es;
         return true;
     }
     return false;

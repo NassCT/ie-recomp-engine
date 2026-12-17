@@ -1,0 +1,41 @@
+# DS Protect: functions that the cartridge stores encrypted and the game decrypts itself.
+# ntr-recomp extract decrypts them so the recompiler sees the real code.
+# Columns: overlay, address, size in bytes, encryption (keyed or unkeyed), seed key.
+# Found with ds-decomp's DS Protect analysis (dsd init, enable_dsprot) on the Spanish dump: the
+# French list (config/ie2fr/dsprot.tsv), 0x1e0 bytes lower, with the same sizes and keys.
+version	2.03
+ov097	0x02178560	0x110	keyed	0xfa8fd0ea
+ov097	0x0217867c	0x110	keyed	0xfa8fd0ea
+ov097	0x02178798	0x110	keyed	0xfa8fd0ea
+ov097	0x021788b4	0x110	keyed	0xfa8fd0ea
+ov097	0x021789d0	0x70	unkeyed
+ov097	0x02178a58	0x70	unkeyed
+ov097	0x02178ae0	0x70	unkeyed
+ov097	0x02178b68	0x70	unkeyed
+ov097	0x02178c24	0x3c	unkeyed
+ov097	0x02178c60	0x84	unkeyed
+ov097	0x02178cec	0x58	unkeyed
+ov097	0x02178d44	0x144	unkeyed
+ov097	0x02178e8c	0x1ac	unkeyed
+ov097	0x02179040	0x74	unkeyed
+ov097	0x021790b8	0x74	unkeyed
+ov097	0x0217917c	0x184	keyed	0xfa8fd0ea
+ov097	0x0217931c	0x184	keyed	0xfa8fd0ea
+ov097	0x021794bc	0x184	keyed	0xfa8fd0ea
+ov097	0x0217965c	0x184	keyed	0xfa8fd0ea
+ov097	0x021797fc	0x70	unkeyed
+ov097	0x02179884	0x70	unkeyed
+ov097	0x0217990c	0x70	unkeyed
+ov097	0x02179994	0x70	unkeyed
+ov097	0x02179b44	0xbc	unkeyed
+ov097	0x02179c08	0xd4	unkeyed
+ov097	0x02179ce8	0x68	unkeyed
+ov097	0x02179d84	0xbc	keyed	0xfa8fd0ea
+ov097	0x02179e44	0xe0	keyed	0xfa8fd0ea
+ov097	0x02179f28	0x90	unkeyed
+ov097	0x02179fbc	0x540	keyed	0xfa8fd0ea
+ov097	0x0217a508	0x540	keyed	0xfa8fd0ea
+ov097	0x0217aa54	0x70	unkeyed
+ov097	0x0217aadc	0x70	unkeyed
+ov097	0x0217ab64	0x70	unkeyed
+ov097	0x0217abec	0x70	unkeyed

@@ -1,0 +1,36 @@
+func_ov064_0215f5c0 kind:function(arm,size=0x20) addr:0x0215f5c0
+func_ov064_0215f5e0 kind:function(arm,size=0x124) addr:0x0215f5e0
+func_ov064_0215f704 kind:function(arm,size=0xc0) addr:0x0215f704
+func_ov064_0215f7c4 kind:function(arm,size=0x38) addr:0x0215f7c4
+func_ov064_0215f7fc kind:function(arm,size=0x2c) addr:0x0215f7fc
+func_ov064_0215f828 kind:function(arm,size=0x30) addr:0x0215f828
+func_ov064_0215f858 kind:function(arm,size=0x400) addr:0x0215f858
+func_ov064_0215fc58 kind:function(arm,size=0x164) addr:0x0215fc58
+func_ov064_0215fdbc kind:function(arm,size=0xb4) addr:0x0215fdbc
+func_ov064_0215fe70 kind:function(arm,size=0xfc) addr:0x0215fe70
+func_ov064_0215ff6c kind:function(arm,size=0x13c) addr:0x0215ff6c
+func_ov064_021600a8 kind:function(arm,size=0xa8) addr:0x021600a8
+func_ov064_02160150 kind:function(arm,size=0x78) addr:0x02160150
+func_ov064_021601c8 kind:function(arm,size=0x74) addr:0x021601c8
+func_ov064_0216023c kind:function(arm,size=0x2c) addr:0x0216023c
+func_ov064_02160268 kind:function(arm,size=0x14) addr:0x02160268
+func_ov064_0216027c kind:function(arm,size=0x4) addr:0x0216027c
+data_ov064_02160280 kind:data(any) addr:0x02160280
+__sinit_ov064_021602d8 kind:function(arm,size=0x58) addr:0x021602d8
+.p__sinit_ov064_021602d8 kind:data(word) addr:0x02160330
+data_ov064_02160340 kind:data(any) addr:0x02160340
+data_ov064_02160358 kind:data(any) addr:0x02160358
+data_ov064_02160368 kind:data(any) addr:0x02160368
+data_ov064_02160378 kind:data(any) addr:0x02160378
+data_ov064_0216037c kind:data(any) addr:0x0216037c ambiguous
+data_ov064_02160388 kind:data(any) addr:0x02160388
+data_ov064_02160398 kind:data(any) addr:0x02160398
+data_ov064_021603a8 kind:data(any) addr:0x021603a8
+data_ov064_021603b8 kind:data(any) addr:0x021603b8
+data_ov064_021603c8 kind:data(any) addr:0x021603c8
+data_ov064_021603d8 kind:data(any) addr:0x021603d8
+data_ov064_021603e8 kind:data(any) addr:0x021603e8
+data_ov064_02160400 kind:data(any) addr:0x02160400 ambiguous
+data_ov064_0216046c kind:data(any) addr:0x0216046c
+data_ov064_0216047c kind:data(any) addr:0x0216047c
+data_ov064_02160494 kind:data(any) addr:0x02160494

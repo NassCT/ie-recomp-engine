@@ -1,0 +1,39 @@
+# The code of the game's other versions, made the canonical version's (BEEI, Tempesta di Fuoco)
+# by "ntr-recomp extract <cartridge.nds> <dir> dsprot.tsv code_variants.tsv", so that every
+# supported cartridge gives the same modules, the same generated code and the same executable.
+# Bufera di Neve (BEBI) has the same code but for its BIOS call stubs in the ARM9's secure
+# area, at other addresses, and the 14 calls to them. Addresses only, no game data.
+#   <game code>  stub  <address>  <canonical address>  <size>  [name]
+#   <game code>  call  <module>   <address of the BL or BLX>
+BEBI	stub	0x0200078A	0x02000072	4	Halt
+BEBI	stub	0x0200051A	0x02000556	4	Sqrt
+BEBI	stub	0x02000458	0x020000E4	4	RLUnCompReadNormalWrite8bit
+BEBI	stub	0x02000066	0x020002EE	4	IsDebugger
+BEBI	stub	0x0200064E	0x020003BC	6	VBlankIntrWait
+BEBI	stub	0x020006C8	0x02000482	4	LZ77UnCompReadByCallbackWrite16bit
+BEBI	stub	0x02000312	0x0200064C	4	GetCRC16
+BEBI	stub	0x0200072E	0x02000158	4	SoftReset
+BEBI	stub	0x020004CC	0x020004F4	6	Mod
+BEBI	stub	0x020003D4	0x02000794	4	BitUnPack
+BEBI	stub	0x020002A2	0x020006B6	4	Div
+BEBI	stub	0x020001A8	0x02000284	4	WaitByLoop
+BEBI	stub	0x02000572	0x020001BC	4	CpuSet
+BEBI	stub	0x02000378	0x020005D0	4	LZ77UnCompReadNormalWrite8bit
+BEBI	stub	0x0200013E	0x02000358	4	IntrWait
+BEBI	stub	0x02000208	0x02000718	4	RLUnCompReadByCallbackWrite16bit
+BEBI	stub	0x020005E8	0x0200022A	4	CpuFastSet
+BEBI	stub	0x020000CE	0x02000414	4	HuffUnCompReadByCallback
+BEBI	call	main	0x020055A8
+BEBI	call	main	0x02005658
+BEBI	call	main	0x020065B4
+BEBI	call	main	0x02008440
+BEBI	call	main	0x0200F428
+BEBI	call	main	0x0201241C
+BEBI	call	main	0x02015320
+BEBI	call	main	0x0201550C
+BEBI	call	main	0x02015570
+BEBI	call	main	0x02015860
+BEBI	call	ov014	0x0210FDC8
+BEBI	call	ov014	0x0210FE7C
+BEBI	call	ov014	0x0210FF08
+BEBI	call	ov014	0x0210FFB8

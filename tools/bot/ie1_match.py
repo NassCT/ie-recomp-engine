@@ -29,7 +29,8 @@ PLAYERS, BALL, CAMERA = 0x0225E860, 0x020C4E80, 0x020C4D98
 # players, ball, camera of each cartridge, by its game code
 ADDRESSES = {"YEEF": (PLAYERS, BALL, CAMERA),
              "YEEP": (0x0225E300, 0x020C4920, 0x020C4838),
-             "YEEI": (0x0225E660, 0x020C4C80, 0x020C4B98)}
+             "YEEI": (0x0225E660, 0x020C4C80, 0x020C4B98),
+             "YEES": (0x0225E740, 0x020C4D60, 0x020C4C78)}
 GAME_CODE = 0x027FFE0C
 # "Sortez votre stylet !" (ie2_match.STYLUS) on the French cartridge: the match's scene manager, the class of the
 # stylus screen (ov066) and ov066's code. The other cartridges keep the same memory lower, as the players and the

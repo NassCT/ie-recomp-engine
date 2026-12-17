@@ -396,3 +396,4 @@ main	0x0203f0dc	Input_PollTouch	calls TP_RequestSamplingAsync and TP_WaitRawResu
 main	0x0209b438	Bag_SetPlace	stores x, y (halfwords) at r0 + 0x938, 0x93A; called by the drag of the bag icon (ov000 0x02105584) (YEEP: checked byte-for-byte)
 main	0x0209b448	Bag_GetPlace	reads the place stored by Bag_SetPlace into *r1, *r2, x clamped to 1..224 (0 or less: 224), y to 1..160 (YEEP: checked byte-for-byte)
 ov000	0x0210538c	FieldMenu_OnTouch	the field menu's touch handler (r0: the menu in r9, r1: the touch point in r8), called every frame on the field; drags the bag icon (calls Bag_SetPlace at 0x02105584) (YEEP: checked byte-for-byte)
+main	0x02095c74	Sprite3D_IsOnScreen	3D character/billboard culling: calls NNS_G3dWorldPosToScrPos (0x0202bafc) and checks sx in [-16, 272), sy in [-32, 224)

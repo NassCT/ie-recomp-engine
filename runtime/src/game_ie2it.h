@@ -1,0 +1,97 @@
+// Inazuma Eleven 2: Tempesta di Fuoco and Bufera di Neve, Italian cartridges (BEEI, BEBI):
+// engine data addresses (see game.h). The same program as the French one (game_ie2fr.h): its
+// code below 0x020A0604 is at the same addresses; the BSS and every overlay load 0x3C0 lower.
+// Each address was found again in the same literal pools as ie2fr's (same offset in the same
+// module), or is in the BSS.
+#pragma once
+
+// DS Protect lives in overlay 97 (config/ie2it/dsprot.tsv): mods may not replace it (mods.cpp).
+#define NTR_PROTECTED_OVERLAY 97u
+
+// Cooperative tasks (runtime/src/task.cpp), from the literal pool of Task_Exit (0x020A01F0):
+// current task index, then the saved sp of each task.
+#define NTR_TASK_CURRENT 0x020FC3A4u
+#define NTR_TASK_SP 0x020FC3A8u
+
+// Mobiclip decoder blob (config/ie2it/code_blobs.tsv, ov095), run in the interpreter (hle.cpp).
+#define NTR_MOBICLIP_BLOB 0x0217E114u
+
+// NitroSDK heap table OSi_HeapInfo[arena], from the literal pool of OS_AllocFromHeap
+// (0x02007284): the state dump reports the free memory of the main arena's heaps (diag.cpp).
+#define NTR_OS_HEAP_INFO 0x020BAEF8u
+
+// HD text (text_hd.cpp): the font functions and objects of the engine, same code as ie2fr.
+#define NTR_FONT_GLYPH_INDEX 0x02025E70u   // Font_GlyphIndex(font+4, code)
+#define NTR_FONT_GLYPH_WIDTHS 0x02025EB8u  // Font_GlyphWidths(font+4, glyph)
+// From the literal pools of the functions after NNS_G2dCharCanvasDrawChar (0x02026E78,
+// 0x02026EF8, 0x02026EFC), at the same place as in ie2fr.
+#define NTR_CANVAS_VTABLE_BG 0x020A8344u
+#define NTR_CANVAS_VTABLE_OBJ 0x020A8350u
+#define NTR_OBJ_SHAPES 0x020A835Cu
+// func_020405cc loads FONT8, RUBI8, FONT12 and FONT12T and keeps them at 0x020C41AC + offset.
+#define NTR_FONT_TABLE 0x020C41ACu
+#define NTR_FONT_OFFSETS {0x4C, 0x74, 0x80, 0x84}
+// IE2's draw functions add the letter's left offset (CWDH) to x only when the byte at +0x21 of
+// the font object is 0 (func_020338bc sets it to 0).
+#define NTR_FONT_NO_LEFT 0x21
+#define NTR_FONT_BY_CELL 1
+
+// Overlays named in the session log when they load (dispatch.cpp): {overlay, name}.
+#define NTR_SCREEN_NAMES {24, "Extras"}
+
+// Discord presence (discord.cpp): what the player is doing, from the overlay last loaded at the
+// start of the main overlay area (0x020FCA80): 0 the story, 1 a match, 3 the title screen and
+// its menus, 4 the start.
+#define NTR_PRESENCE_AREA 0x020FCA80u
+#define NTR_PRESENCE_SCREENS {0, Activity::Story}, {1, Activity::Match}, {3, Activity::Title}, {4, Activity::Title}
+// A video (Mobiclip) plays while overlay 95 is the one at this address; 94 takes its place after it.
+#define NTR_PRESENCE_MOVIE_AREA 0x02178380u
+#define NTR_PRESENCE_MOVIE_OVERLAY 95
+
+// The place on the Discord presence (BSS, 0x3C0 lower than ie2fr; FieldPlace base 0x020D37A0).
+#define NTR_PLACE_MAP 0x020D40F8u
+#define NTR_PLACE_LABEL 0x020D3C08u
+#define NTR_PLACE_NAME 0x020D3C48u
+// The region of the map, from its group ("mr09" of "mr09b01"), with the game's Italian names
+// (data_iz/logic/it/BinderData_AREA.dat).
+#define NTR_PLACE_REGIONS {"mr01", "Tokyo"}, {"mr02", "Tokyo"}, {"mr03", "Tokyo"}, {"mr07", "Tokyo"}, \
+    {"mr08", "Tokyo"}, {"mr99", "Tokyo"}, {"mr09", "Nara"}, {"mr10", "Hokkaido"}, {"mr11", "Kyoto"}, \
+    {"mr12", "Ehime"}, {"mr13", "Osaka"}, {"mr17", "Osaka"}, {"mr14", "Fukuoka"}, {"mr15", "Okinawa"}, \
+    {"mr16", "Monte Fuji"}
+
+// The match: goals and team names (BSS, 0x3C0 lower than ie2fr; match object 0x020E8360 + 0x11958).
+#define NTR_MATCH_GOALS 0x020F9CB8u
+#define NTR_MATCH_GOALS_REAL 0x020CA048u
+#define NTR_MATCH_TEAMS 0x020E84DCu
+#define NTR_MATCH_TEAM_SIZE 0x40u
+#define NTR_MATCH_TEAM_NAME 32
+// The game's letters A1-DF (config/ie2it/charset.tsv, the same fonts as ie2fr's), in UTF-8;
+// technique names over a match's 3D cut-in read data_iz/pic3d/script/it/mbv_c.pkb + logic/it/command.*.
+#define NTR_TECHNIQUE_NAMES 1
+#define NTR_CHARSET_HIGH \
+    "Ù", "Ú", "Û", "Ü", "¿", "Í", "Ï", "Ð", "Ñ", "Ò", "Ó", "Ô", "Õ", "Ö", "Ø", "?", \
+    "à", "á", "â", "ã", "ä", "œ", "æ", "ç", "è", "é", "ê", "ë", "ì", "í", "î", "ï", \
+    "ð", "ñ", "ò", "ó", "ô", "õ", "ö", "„", "ù", "ú", "û", "ü", "ý", "€", "ÿ", "À", \
+    "Á", "Â", "Ã", "Ä", "Œ", "Æ", "Ç", "È", "É", "Ê", "Ë", "Ì", "Î", "Ý", "¡"
+
+// Widescreen touch and the bag icon (wide_touch.cpp), as in game_ie2fr.h: the same code in main
+// (Input_PollTouch 0x0203F1DC, Bag_SetPlace 0x0209E2C8, Bag_GetPlace 0x0209E2D8); the touch
+// point in BSS and overlay 0 (FieldMenu_OnTouch 0x02105A18, Sprite_SetShown 0x02100780) sit
+// 0x3C0 lower here.
+#define NTR_WIDE_TOUCH_DATA 0x020C4120u
+#define NTR_WIDE_TOUCH_OVERLAY 0u
+#define NTR_WIDE_TOUCH_OVERLAY_AT 0x02105C1Cu
+#define NTR_WIDE_BAG_OVERLAY 0u
+#define NTR_WIDE_BAG_DRAG_RET 0x02105C1Cu
+#define NTR_WIDE_BAG_DRAG_TOUCH_REG 9
+#define NTR_WIDE_BAG_DRAG_MENU_REG 10
+#define NTR_WIDE_BAG_ICON_X 0x104u
+#define NTR_WIDE_BAG_PLACE 0x938u
+#define NTR_WIDE_BAG_MAX_X 224
+#define NTR_WIDE_BAG_RIGHT 30
+#define NTR_WIDE_BAG_SPRITE 0xFAu
+#define NTR_WIDE_BAG_SET_SHOWN 0x02100780u
+
+// Widescreen 3D sprite/character culling (wide_touch.cpp): NNS_G3dWorldPosToScrPos called
+// by Sprite3D_IsOnScreen (0x0209855c) to project 3D sprites into screen coordinates.
+#define NTR_WIDE_WORLD_TO_SCR 0x0202BC70u

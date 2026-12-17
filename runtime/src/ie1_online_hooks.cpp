@@ -42,6 +42,7 @@ constexpr uint32_t kYeefSceneMgrPtrAddr = 0x020C4B30u;
 
 constexpr int32_t kYeepBssShift = -0x560;
 constexpr int32_t kYeeiBssShift = -0x200;
+constexpr int32_t kYeesBssShift = -0x120;
 
 constexpr bool is_valid_arm9_aligned_ptr(uint32_t ptr) noexcept {
     return ptr >= kArm9MainRamBase && ptr < kArm9MainRamEnd && (ptr & 3u) == 0u;
@@ -277,6 +278,10 @@ bool is_ie1_online_cartridge(std::string_view game_code_or_id, Cartridge& out) n
         out = Cartridge::Ie1It;
         return true;
     }
+    if (game_code_or_id == "YEES" || game_code_or_id == "ie1es") {
+        out = Cartridge::Ie1Es;
+        return true;
+    }
     return false;
 }
 
@@ -293,6 +298,9 @@ Ie1OverworldAddresses ie1_overworld_addresses(Cartridge cartridge) noexcept {
             break;
         case Cartridge::Ie1It:
             shift = kYeeiBssShift;
+            break;
+        case Cartridge::Ie1Es:
+            shift = kYeesBssShift;
             break;
     }
 

@@ -1,7 +1,7 @@
 # Rebuilds runtime/src/shaders_embedded.h (the game window's post-processing shaders, compiled to
-# SPIR-V for Vulkan and DXIL for Direct3D 12) from runtime/shaders/ with Microsoft's dxc, then
-# commits it to the branch it ran on when it changed. Players never compile shaders: the header
-# is part of the engine's source and of the game kit.
+# SPIR-V for Vulkan, DXIL for Direct3D 12, and MSL 2.3 for Metal) from runtime/shaders/ with
+# Microsoft's dxc and spirv-cross, then commits it to the branch it ran on when it changed.
+# Players never compile shaders: the header is part of the engine's source and of the game kit.
 #
 # Runs when a shader, tools/shaders.py or this file changes on dev (the integration branch), or by
 # hand (Actions > Shaders > Run workflow) once this file is also on the default branch (main).
@@ -34,6 +34,12 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4  # keeps credentials for the git push step below
+
+      - name: Install spirv-cross (SPIR-V to Metal MSL 2.3)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends spirv-cross
+          which spirv-cross
 
       - name: Download and verify dxc (DirectXShaderCompiler release for Linux)
         env:

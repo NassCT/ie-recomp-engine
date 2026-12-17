@@ -1,0 +1,50 @@
+{
+  "title": "Inazuma Eleven 2: Tempesta di Fuoco",
+  "short_name": "ie2it",
+  "number": "2",
+  "subtitle": "Tempesta di Fuoco",
+  "pak_mb": 250,
+  "ui_language": "it",
+  "update_repo": "",
+  "discord": "true",
+  "discord_app_id": "1579259552942260304",
+  "discord_logo": "https://raw.githubusercontent.com/NassCT/ie-recomp/main/assets/discord/logo.png",
+  "discord_game_image": "https://raw.githubusercontent.com/NassCT/ie-recomp/main/assets/discord/ie2firestorm.png",
+  "discord_invite": "https://discord.gg/wWQhqh8KJU",
+  "discord_download": "https://github.com/NassCT/ie-recomp/releases/latest",
+  "game_code": "BEEI",
+  "maker_code": "01",
+  "canonical": "retail",
+  "dumps": [
+    {
+      "variant": "retail",
+      "region": "ITA",
+      "languages": ["it"],
+      "ui_language": "it",
+      "game_code": "BEEI",
+      "stem": "ie2firestorm-it",
+      "title": "Inazuma Eleven 2: Tempesta di Fuoco",
+      "subtitle": "Tempesta di Fuoco",
+      "name": "Inazuma Eleven 2 - Tempesta di Fuoco (Italy).nds",
+      "size": 268435456,
+      "sha1": "c2c7469648bca819ba73a56f341d14806baf0bc5",
+      "notes": "Italian cartridge, Italian only (header title INAZUMA11; data_iz/*/it). The same program as the French Tempête de Feu (BEEF) built for Italian (BSS and overlays 0x3c0 bytes lower): the reference for config/ie2it's function map."
+    },
+    {
+      "variant": "blizzard",
+      "region": "ITA",
+      "languages": ["it"],
+      "ui_language": "it",
+      "game_code": "BEBI",
+      "stem": "ie2blizzard-it",
+      "title": "Inazuma Eleven 2: Bufera di Neve",
+      "subtitle": "Bufera di Neve",
+      "discord_game_image": "https://raw.githubusercontent.com/NassCT/ie-recomp/main/assets/discord/ie2blizzard.png",
+      "supported": true,
+      "name": "Inazuma Eleven 2 - Bufera di Neve (Italy).nds",
+      "size": 268435456,
+      "sha1": "2a5a4673e45f674a2d69881c27f0e4507be774ac",
+      "notes": "Bufera di Neve, the other Italian version: the same code as Tempesta di Fuoco once code_variants.tsv is applied (BIOS call stubs of the secure area), its own data (43 files differ)."
+    }
+  ]
+}

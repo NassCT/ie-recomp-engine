@@ -380,6 +380,24 @@ void test_dsm03_crc_touch_and_mod_settings() {
     expect(summary.valid && !summary.unknown && !summary.empty && summary.chapter == 5 && summary.level == 42,
            "DS-M03 savedata read_save_data validates shared crc32_bytes");
 
+    // Verify Japanese IE1 ("INAZUMA_ELEVEN\0" + "YEEJ") uses the same summary block and does not match IE3.
+    std::vector<uint8_t> ie1jp_save(kSaveDataSize, 0x00);
+    std::memcpy(ie1jp_save.data() + 4, "INAZUMA_ELEVEN", 15);
+    std::memcpy(ie1jp_save.data() + 0x14, "YEEJ", 4);
+    uint8_t* jp_block = ie1jp_save.data() + 0x40;
+    jp_block[0x14] = 1;  // chapter 1
+    jp_block[0x15] = 3;  // level 3
+    jp_block[0x17] = 2;  // 2 members
+    store32(jp_block, crc32_bytes(jp_block + 4, 0x80 - 4));
+    const SaveSummary jp_summary = read_save_data(ie1jp_save.data(), ie1jp_save.size());
+    expect(jp_summary.valid && !jp_summary.unknown && !jp_summary.empty && jp_summary.chapter == 1 &&
+               jp_summary.level == 3 && jp_summary.members == 2,
+           "savedata read_save_data reads Japanese IE1 (YEEJ) summary block");
+    // Changing the NUL after INAZUMA_ELEVEN to '3' must take the IE3 path (empty here), not the IE1/IE2 path.
+    ie1jp_save[4 + 14] = '3';
+    const SaveSummary ie3_header = read_save_data(ie1jp_save.data(), ie1jp_save.size());
+    expect(ie3_header.valid && ie3_header.empty, "savedata INAZUMA_ELEVEN3 stays on IE3 path");
+
     // touch_pad.h edge guards on w <= 0 or h <= 0 (no NaN/Inf from room / bh division).
     for (auto [w, h] : std::initializer_list<std::pair<float, float>>{{0.0f, 0.0f}, {0.0f, 800.0f}, {400.0f, 0.0f}, {-100.0f, 800.0f}}) {
         const touch::PhoneLayout pl = touch::phone_layout(w, h, touch::Arrangement::Auto, true);

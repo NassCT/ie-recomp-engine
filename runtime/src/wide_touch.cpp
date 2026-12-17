@@ -223,6 +223,49 @@ void hle_wide_bag_set(Cpu& c, GuestFn orig) { orig(c); }
 void hle_wide_bag_get(Cpu& c, GuestFn orig) { orig(c); }
 #endif
 
+#ifdef NTR_WIDE_WORLD_TO_SCR
+// 3D sprite/character visibility check (Sprite3D_IsOnScreen in IE1/IE2): projects
+// obj->pos (+0x0C..+0x14) + part->offset (+0x28..+0x30) via NNS_G3dWorldPosToScrPos and
+// checks [-16, 272) x [-32, 224). On a full-width perspective viewport in widescreen, X widens
+// symmetrically by the active margin so 3D NPCs and billboards stay visible in the side columns
+// instead of popping out at the 4:3 edge. 4:3, sub-viewports and orthographic views delegate
+// directly to the original guest function.
+void hle_wide_sprite_cull(Cpu& c, GuestFn orig) {
+    const int margin = gpu3d_wide_perspective_margin();
+    if (margin <= 0) {
+        orig(c);
+        return;
+    }
+    const uint32_t obj = c.r[1];
+    const uint32_t part = c.r[2];
+    const uint32_t wx = rd32(obj + 0x0Cu) + rd32(part + 0x28u);
+    const uint32_t wy = rd32(obj + 0x10u) + rd32(part + 0x2Cu);
+    const uint32_t wz = rd32(obj + 0x14u) + rd32(part + 0x30u);
+    const uint32_t sp = c.r[13] - 0x18u;  // 8-byte aligned scratch frame: sy(+0), sx(+4), VecFx32(+8)
+    wr32(sp + 0x08u, wx);
+    wr32(sp + 0x0Cu, wy);
+    wr32(sp + 0x10u, wz);
+    const Cpu saved = c;
+    c.r[13] = sp;
+    c.r[0] = sp + 0x08u;
+    c.r[1] = sp + 0x04u;
+    c.r[2] = sp + 0x00u;
+    call_address(c, NTR_WIDE_WORLD_TO_SCR);
+    const int32_t in_43 = int32_t(c.r[0]);
+    const int32_t sx = int32_t(rd32(sp + 0x04u));
+    const int32_t sy = int32_t(rd32(sp + 0x00u));
+    const int32_t budget = c.budget;
+    c = saved;
+    c.budget = budget;
+    const bool visible_43 = (in_43 == 0) || wide_sprite_on_screen(sx, sy, 0);
+    const bool visible = visible_43 || wide_sprite_on_screen(sx, sy, margin);
+    gpu3d_note_sprite_cull(visible && !visible_43);
+    c.r[0] = visible ? 1u : 0u;
+}
+#else
+void hle_wide_sprite_cull(Cpu& c, GuestFn orig) { orig(c); }
+#endif
+
 void wide_touch_reset() {
 #ifdef NTR_WIDE_TOUCH_DATA
     g_touch_wide = 0;

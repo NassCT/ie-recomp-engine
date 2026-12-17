@@ -145,8 +145,8 @@ int main() {
         m = re.search(r"void display_page\([^)]*\) \{(.*?)\n\}", self.ui, re.S)
         self.assertIsNotNone(m)
         body = m.group(1)
-        self.assertIn('const bool on_gpu = active.rfind("SDL_GPU", 0) == 0 && active.find("metal") == std::string::npos;',
-                      body)
+        self.assertIn('const bool on_gpu = active.rfind("SDL_GPU", 0) == 0;', body)
+        self.assertNotIn('active.find("metal")', body)
         self.assertIn('const bool fsr = on_gpu && same(get("video", "upscaler"), "fsr1");', body)
         self.assertIn('"video", "post_aa", {"off", "fxaa", "smaa"}, {L("Off"), "FXAA", "SMAA"}, !on_gpu);', body)
         self.assertIn('"video", "upscaler", {"off", "fsr1"}, {L("Off"), "FSR 1"}, !on_gpu);', body)

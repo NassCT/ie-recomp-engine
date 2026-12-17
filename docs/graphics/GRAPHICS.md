@@ -73,8 +73,9 @@ phases. This replaced the `Presenter` interface and `imgui_impl_sdlgpu3`, which 
   apply in phone layout
 - [x] `auto` prefers SDL_GPU (Direct3D 12 / Vulkan / Metal) and falls back cleanly to SDL's default renderer when
   unavailable
-- [ ] Metal: on macOS (roadmap 2.7.c) `auto` already takes SDL_GPU on Metal; the shader passes (anti-aliasing,
-  FSR 1) need MSL versions of the shaders and stay off there until then
+- [x] Metal: on macOS (roadmap 2.7.c), `api = auto` takes SDL_GPU on Metal and loads the embedded MSL 2.3 fragment
+  shaders (`runtime/src/shaders_embedded.h`, generated with `spirv-cross --msl --msl-version 20300 --msl-decoration-binding`,
+  entrypoint `main0`), unlocking FXAA, SMAA and AMD FSR 1 in the pause menu (`runtime/ui/ui.cpp`)
 
 ### Presentation and pacing (1.7.c-16)
 
@@ -137,10 +138,12 @@ Full-screen passes over the screens, without touching the rasterizer. They need 
   rounds the blocks (an oil-painting look on faces). It improves the geometry edges
 - [ ] Sharpening (CAS) alone
 - [x] Own shaders through SDL_Renderer's `SDL_GPURenderState` over SDL_GPU, in HLSL, kept precompiled in
-  `runtime/src/shaders_embedded.h` (`tools/shaders.py`; verified without writing by `tools/shaders.py --check` in CI),
-  so the player's PC needs no shader compiler. SPIR-V by glslc or dxc, DXIL by dxc (`~/tools/dxc-*/bin/dxc`; pinned
-  release and SHA-256 in `.github/workflows/shaders.yml`). The fragment shader inputs are `TEXCOORD0` (colour) and
-  `TEXCOORD1` (uv), as in SDL's vertex shader
+  `runtime/src/shaders_embedded.h` (`tools/shaders.py`; `--update-msl` regenerates MSL while keeping SPIR-V/DXIL
+  intact; verified without writing by `tools/shaders.py --check` in CI), so the player's PC needs no shader compiler.
+  SPIR-V by glslc or dxc, DXIL by dxc (`~/tools/dxc-*/bin/dxc`; pinned release and SHA-256 in
+  `.github/workflows/shaders.yml`), and MSL 2.3 by `spirv-cross --msl --msl-version 20300 --msl-decoration-binding`
+  (entrypoint `main0`). The fragment shader inputs are `TEXCOORD0` (colour, `[[user(locn0)]]`) and `TEXCOORD1`
+  (uv, `[[user(locn1)]]`), as in SDL's vertex shader
 - [x] `[video] post_aa = off|fxaa|smaa`, in the launcher and the pause menu (Video → Anti-aliasing). With `d3d11` or
   `opengl` (or `auto` without SDL_GPU), the log says the pass stayed off
 - [x] `[video] upscaler = off|fsr1`, in the launcher and the pause menu (Video → 3D upscaling); FXAA or SMAA may
@@ -154,9 +157,9 @@ Full-screen passes over the screens, without touching the rasterizer. They need 
   resolution, the scaling filter (dimmed while FSR 1 replaces it), the graphics API, anti-aliasing and 3D
   upscaling. Until 2026-12, the launcher's Video page hid some of them under "Advanced settings"
   (`[ui] video_advanced`, gone). Under the anti-aliasing and upscaling dropdowns, a short
-  note on the option chosen. Anti-aliasing and FSR 1 can only be chosen with `auto`, `vulkan` or `d3d12`; choosing
-  `d3d11` or `opengl` turns them off. Until 0.1.60, `auto` was SDL's default renderer, so the two stayed off
-  without a word for players who never touched the API (1.7.c-11)
+  note on the option chosen. Anti-aliasing and FSR 1 can be chosen on any `SDL_GPU` backend (`auto` on D3D12, Vulkan
+  or Metal, plus explicit `vulkan` and `d3d12`); choosing `d3d11` or `opengl` turns them off. Until 0.1.60, `auto`
+  was SDL's default renderer, so the two stayed off without a word for players who never touched the API (1.7.c-11)
 
 ## Phase 2 — 3D rasterizer on the GPU
 
@@ -267,7 +270,7 @@ stays 4:3, drawn centred in the widescreen area. HD text, effects and master bri
 mouse, the gamepad stylus (its cursor goes into them) and the scripts (`drive.py t -40 100`). The DS only gives
 x from 0 to 255: the SDK's `TP_GetCalibratedPoint` (0x0200F1A0; IE1 0x0200F150) clamps the point (and the ARM7's
 sample is an ADC reading, clamped too), so `host_touch` gives the ARM7 the nearest point of the 4:3 border. For
-IE2 (`ie2fr`, `ie2en`) and IE1 (`ie1`, `ie1en`, `ie1it`), hooks in `config/<game>/hle.tsv` hand the wide x to the
+IE2 (`ie2fr`, `ie2en`, `ie2it`, `ie2es`) and IE1 EU (`ie1`, `ie1en`, `ie1it`, `ie1es`), hooks in `config/<game>/hle.tsv` hand the wide x to the
 code that can take it (IE1 uses the same engine layout, with `r8`/`r9` for touch/menu in `FieldMenu_OnTouch` vs
 `r9`/`r10` in IE2):
 - `Input_PollTouch` (0x0203F1DC) fills a ring of three TPData and copies the last good one to 0x020C44E0, which it
@@ -309,21 +312,31 @@ code that can take it (IE1 uses the same engine layout, with `r8`/`r9` for touch
   without shifting by one column.
 - `NTR_WIDE_LOG=1` logs each wide point and bag place (`[wide]`).
 
+**3D character/NPC sprite culling (`Sprite3D_IsOnScreen` → `wide_sprite_cull`):** across all nine IE1 and IE2
+cartridges (`ie1`/`ie1en`/`ie1it`/`ie1es` `0x02095C74`, `ie1jp` `0x0207EEE8`, `ie2fr`/`ie2en`/`ie2it`/`ie2es`
+`0x0209855C`), the engine's 3D sprite draw loop calls `Sprite3D_IsOnScreen`, which projects each 3D character or
+billboard through `NNS_G3dWorldPosToScrPos` (`NTR_WIDE_WORLD_TO_SCR`) and rejects it outside `[-16, 272) × [-32, 224)`.
+`hle_wide_sprite_cull` (`runtime/src/wide_touch.cpp`, `wide_sprite_on_screen` in `widescreen.h`) widens the X check
+symmetrically to `[-16 - margin, 272 + margin)` whenever `gpu3d_wide_perspective_margin() > 0` (full-width viewport
+with a perspective projection in `gx.proj`, independent of camera yaw/pitch/roll). 4:3 mode, orthographic views and
+sub-viewports delegate straight to the original guest code, and `NNS_G3dWorldPosToScrPos` itself stays 4:3 so 2D
+overhead markers and speech bubbles never shift. `NTR_LOG_3D=1` reports both `box tests` and `sprite culls` kept by
+widescreen.
+
 **Limits (game-code-side, requiring per-game ROM verification):**
-- GX `BOX_TEST`-based culling now uses the widened frustum (`gpu3d.cpp`, `widescreen.h`), so any model/prop/chunk
-  tested through GX `BOX_TEST` in the widened side margins is kept. However, game ARM code that culls objects on the
-  CPU against its own copy of the 4:3 camera matrices (outside `BOX_TEST`) still drops objects beyond its 4:3 view
-  (for example, some IE2 field map blocks, characters and match players). Looked at in IE2 (Ehime street and the
-  Epsilon match, 21:9): the field camera keeps its perspective at camera + 0x5DC * 0x12C (aspect `0x1555` = 4/3, set
-  by `ov015` 0x0213EDB8; projection built by `ov015` 0x0213EDEC into NitroSystem's G3D state `0x020BF340`). Widening
-  that aspect directly squeezes the projection and shifts 2D markers / touch picking, so fixing CPU-side field and
-  match culling requires locating the exact ARM visibility checks per game/overlay with a ROM.
+- GX `BOX_TEST`-based culling (`gpu3d.cpp`, `widescreen.h`) and 3D character/billboard culling (`Sprite3D_IsOnScreen`,
+  `wide_touch.cpp`) now use the widened frustum across 16:10, 16:9 and 21:9, so 3D models/props tested via `BOX_TEST`
+  and 3D NPCs/characters in the widened side margins stay visible instead of popping out at the 4:3 border. Any
+  remaining scene-specific CPU culling in game ARM code outside `BOX_TEST` and `Sprite3D_IsOnScreen` (for example,
+  map chunks culled against a private 4:3 copy of the camera matrices in an overlay) would still require per-overlay
+  hooks. Widening the game's own camera aspect (`0x1555` = 4/3) directly is intentionally avoided because it squeezes
+  the projection and shifts 2D markers / touch picking.
 - 2D drawn over the 3D (dialogue boxes, HUD, sprites) stays 4:3 in the middle; the top screen's map (2D) stays 4:3.
 - Only the 3D of engine A is widened; the screen showing a display capture of the other one stays 4:3.
-- Outside the story field (`ie2fr`, `ie2en`, `ie1`, `ie1en` and `ie1it` overlay 0: matches and 2D menus), the game
-  sees a touch beside the 4:3 part as one on its border (above). On the field, the dropped bag icon reaches 30
-  columns into the right side (up to x 254); extending it further right or into the left margin requires locating the
-  ARM visibility test that hides the dropped sprite at x >= 255 and x <= -39.
+- Outside the story field (`ie2fr`, `ie2en`, `ie2it`, `ie2es`, `ie1`, `ie1en`, `ie1it`, `ie1es` overlay 0: `ie1jp`,
+  matches and 2D menus), the game sees a touch beside the 4:3 part as one on its border (above). On the field, the
+  dropped bag icon reaches 30 columns into the right side (up to x 254); extending it further right or into the left
+  margin requires locating the ARM visibility test that hides the dropped sprite at x >= 255 and x <= -39.
 
 ## Open decisions
 

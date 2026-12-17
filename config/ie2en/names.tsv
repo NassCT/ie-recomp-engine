@@ -397,3 +397,4 @@ itcm	0x01ff81e4	OSi_DoBoot	port ie2fr: same function sizes as there, 3 neighbour
 itcm	0x01ff82b4	OSi_CpuClear32	port ie2fr: same function sizes as there, 3 neighbours on each side
 itcm	0x01ff82c8	OSi_ReloadRomData	port ie2fr: same function sizes as there, 3 neighbours on each side
 itcm	0x01ff845c	MIi_DmaSetParameters	port ie2fr: same function sizes as there, 3 neighbours on each side
+main	0x0209855c	Sprite3D_IsOnScreen	3D character/billboard culling: calls NNS_G3dWorldPosToScrPos (0x0202bc70) and checks sx in [-16, 272), sy in [-32, 224)

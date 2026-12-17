@@ -27,7 +27,8 @@ def _compiler():
 
 class BuiltInModTest(unittest.TestCase):
     def test_hd_text_former_names(self):
-        for game, folder in (("ie2fr", "TexteHD"), ("ie2en", "TexteHD-en")):
+        for game, folder in (("ie2fr", "TexteHD"), ("ie2en", "TexteHD-en"),
+                             ("ie2it", "TexteHD-it"), ("ie2es", "TexteHD-es")):
             ini = configparser.ConfigParser(interpolation=None)
             ini.read(ROOT / "config" / game / "mods" / folder / "mod.ini", encoding="utf-8")
             former = [n.strip() for n in ini["mod"]["former_names"].split("|")]

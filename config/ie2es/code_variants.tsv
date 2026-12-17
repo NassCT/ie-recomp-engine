@@ -1,0 +1,39 @@
+# The code of the game's other versions, made the canonical version's (BEES, Tormenta de Fuego)
+# by "ntr-recomp extract <cartridge.nds> <dir> dsprot.tsv code_variants.tsv", so that every
+# supported cartridge gives the same modules, the same generated code and the same executable.
+# Ventisca Eterna (BEBS) has the same code but for its BIOS call stubs in the ARM9's secure
+# area, at other addresses, and the 14 calls to them. Addresses only, no game data.
+#   <game code>  stub  <address>  <canonical address>  <size>  [name]
+#   <game code>  call  <module>   <address of the BL or BLX>
+BEBS	stub	0x0200035E	0x020006C6	4	Halt
+BEBS	stub	0x0200006C	0x0200050C	4	Sqrt
+BEBS	stub	0x02000190	0x02000728	4	RLUnCompReadNormalWrite8bit
+BEBS	stub	0x0200028A	0x02000294	4	IsDebugger
+BEBS	stub	0x020002FE	0x0200022E	6	VBlankIntrWait
+BEBS	stub	0x02000438	0x0200057C	4	LZ77UnCompReadByCallbackWrite16bit
+BEBS	stub	0x020000CA	0x0200079C	4	GetCRC16
+BEBS	stub	0x02000786	0x020000E4	4	SoftReset
+BEBS	stub	0x0200055E	0x020004AE	6	Mod
+BEBS	stub	0x02000650	0x02000308	4	BitUnPack
+BEBS	stub	0x0200048C	0x02000362	4	Div
+BEBS	stub	0x02000134	0x02000436	4	WaitByLoop
+BEBS	stub	0x020004F6	0x020001C2	4	CpuSet
+BEBS	stub	0x0200072C	0x020003BE	4	LZ77UnCompReadNormalWrite8bit
+BEBS	stub	0x020003D4	0x0200007A	4	IntrWait
+BEBS	stub	0x020005D0	0x0200066E	4	RLUnCompReadByCallbackWrite16bit
+BEBS	stub	0x0200020E	0x02000608	4	CpuFastSet
+BEBS	stub	0x020006BC	0x02000148	4	HuffUnCompReadByCallback
+BEBS	call	main	0x020055A8
+BEBS	call	main	0x02005658
+BEBS	call	main	0x020065B4
+BEBS	call	main	0x02008440
+BEBS	call	main	0x0200F428
+BEBS	call	main	0x0201241C
+BEBS	call	main	0x02015320
+BEBS	call	main	0x0201550C
+BEBS	call	main	0x02015570
+BEBS	call	main	0x02015860
+BEBS	call	ov014	0x0210FFA8
+BEBS	call	ov014	0x0211005C
+BEBS	call	ov014	0x021100E8
+BEBS	call	ov014	0x02110198

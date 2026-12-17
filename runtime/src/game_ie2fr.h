@@ -120,3 +120,7 @@
 // (ov000 func_ov000_02100b40: r0 the sprite, r1 shown) makes it again from x, y when shown.
 #define NTR_WIDE_BAG_SPRITE 0xFAu
 #define NTR_WIDE_BAG_SET_SHOWN 0x02100B40u
+
+// Widescreen 3D sprite/character culling (wide_touch.cpp): NNS_G3dWorldPosToScrPos called
+// by Sprite3D_IsOnScreen (0x0209855c) to project 3D sprites into screen coordinates.
+#define NTR_WIDE_WORLD_TO_SCR 0x0202BC70u

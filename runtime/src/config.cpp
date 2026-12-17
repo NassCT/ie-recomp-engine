@@ -163,8 +163,8 @@ autohide = 5
 enabled =
 
 ; Language of the launcher and of the game's pause menu: en (English), fr (French), it
-; (Italian) or ja (Japanese), English by default; the launcher or the pause menu's General page
-; sets it. The game's own text does not change (translation mods do that).
+; (Italian), ja (Japanese), es (Spanish) or de (German), English by default; the launcher or the
+; pause menu's General page sets it. The game's own text does not change (translation mods do that).
 [ui]
 language = en
 ; A notice in the corner of the screen when an achievement is unlocked (the list is in the
@@ -419,9 +419,9 @@ autohide = 5
 [mods]
 enabled =
 
-; Langue du launcher et du menu pause du jeu : en (anglais), fr (français), it (italien) ou ja
-; (japonais), anglais par défaut ; le launcher ou la page Général du menu pause la règle. Le
-; texte du jeu ne change pas (pour cela, il y a les mods de traduction).
+; Langue du launcher et du menu pause du jeu : en (anglais), fr (français), it (italien), ja
+; (japonais), es (espagnol) ou de (allemand), anglais par défaut ; le launcher ou la page Général
+; du menu pause la règle. Le texte du jeu ne change pas (pour cela, il y a les mods de traduction).
 [ui]
 language = en
 ; Notification dans le coin de l'écran quand un succès est débloqué (la liste est dans le menu
@@ -814,10 +814,11 @@ void set_language(const Config& config) {
     }
     // Languages of the launcher with no catalogue in lang.cpp yet: English, with no warning. A
     // catalogue (runtime/ui/lang/<code>.tsv, tools/ui_lang.py) makes one of them a Language.
-    static const char* const kEnglishFallback[] = {"de", "es", "pt", "nl", "ko"};
+    static const char* const kEnglishFallback[] = {"pt", "nl", "ko"};
     bool fallback = false;
     for (const char* code : kEnglishFallback) fallback = fallback || starts_with(value, code);
-    if (entry && !value.empty() && !fallback) config.warn(*entry, "\"" + entry->value + "\" is not en, fr, it or ja");
+    if (entry && !value.empty() && !fallback)
+        config.warn(*entry, "\"" + entry->value + "\" is not en, fr, it, ja, es or de");
     set_language(Language::English);
 }
 

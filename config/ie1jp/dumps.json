@@ -1,0 +1,36 @@
+{
+  "title": "イナズマイレブン",
+  "short_name": "ie1jp",
+  "number": "1",
+  "subtitle": "",
+  "pak_mb": 125,
+  "ui_language": "ja",
+  "update_repo": "",
+  "discord": "true",
+  "discord_app_id": "1579259552942260304",
+  "discord_logo": "https://raw.githubusercontent.com/NassCT/ie-recomp/main/assets/discord/logo.png",
+  "discord_game_image": "",
+  "discord_invite": "https://discord.gg/wWQhqh8KJU",
+  "discord_download": "https://github.com/NassCT/ie-recomp/releases/latest",
+  "game_code": "YEEJ",
+  "maker_code": "HF",
+  "canonical": "retail",
+  "dumps": [
+    {
+      "variant": "retail",
+      "region": "JPN",
+      "languages": [
+        "ja"
+      ],
+      "ui_language": "ja",
+      "game_code": "YEEJ",
+      "stem": "ie1jp",
+      "title": "イナズマイレブン",
+      "subtitle": "",
+      "name": "Inazuma Eleven (Japan).nds",
+      "size": 134217728,
+      "sha1": "e74f1ccb2e948dea1f094a89df6247ce4fd631da",
+      "notes": "Japanese retail cartridge (2008, header title INAZUMA11, maker code HF, NitroSDK 4.2, 68 overlays, no DS Protect, Shift-JIS text, Mobiclip decoder embedded in main ARM9)."
+    }
+  ]
+}

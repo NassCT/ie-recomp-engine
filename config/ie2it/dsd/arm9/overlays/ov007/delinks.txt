@@ -1,0 +1,2 @@
+    .ctor       start:0x020fca80 end:0x020fca80 kind:rodata align:4
+    .bss        start:0x020fcaa0 end:0x020fcaa0 kind:bss align:32

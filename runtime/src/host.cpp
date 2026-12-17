@@ -151,6 +151,7 @@
 #include "runtime.h"
 #include "second_window.h"
 #include "shaders_embedded.h"
+#include "shader_select.h"
 #include "touch_pad.h"
 #include "widescreen.h"
 
@@ -2632,29 +2633,33 @@ void remember_extra(ShaderPass& pass, const SDL_GPUTextureSamplerBinding* extra,
     pass.extra_size[1] = h;
 }
 
-// Picks the shader bytecode the GPU device accepts; false when this build has none.
+// Picks the shader bytecode and entrypoint the GPU device accepts; false when this build has none.
 bool shader_code(SDL_GPUDevice* device, const EmbeddedShader& code, SDL_GPUShaderCreateInfo& info) {
     const SDL_GPUShaderFormat accepted = SDL_GetGPUShaderFormats(device);
-    if ((accepted & SDL_GPU_SHADERFORMAT_SPIRV) && code.spirv_size) {
-        info.code = code.spirv;
-        info.code_size = code.spirv_size;
-        info.format = SDL_GPU_SHADERFORMAT_SPIRV;
-        return true;
+    SelectedShader picked;
+    if (!select_embedded_shader((accepted & SDL_GPU_SHADERFORMAT_SPIRV) != 0,
+                                (accepted & SDL_GPU_SHADERFORMAT_DXIL) != 0,
+                                (accepted & SDL_GPU_SHADERFORMAT_MSL) != 0, code, picked)) {
+        return false;
     }
-    if ((accepted & SDL_GPU_SHADERFORMAT_DXIL) && code.dxil_size) {
-        info.code = code.dxil;
-        info.code_size = code.dxil_size;
-        info.format = SDL_GPU_SHADERFORMAT_DXIL;
-        return true;
+    info.code = picked.code;
+    info.code_size = picked.code_size;
+    info.entrypoint = picked.entrypoint;
+    switch (picked.format) {
+        case ShaderBackendFormat::Spirv: info.format = SDL_GPU_SHADERFORMAT_SPIRV; break;
+        case ShaderBackendFormat::Dxil: info.format = SDL_GPU_SHADERFORMAT_DXIL; break;
+        case ShaderBackendFormat::Msl: info.format = SDL_GPU_SHADERFORMAT_MSL; break;
+        case ShaderBackendFormat::None: return false;
     }
-    return false;
+    return true;
 }
 
 // The render state of a pass, ready to draw with. `extra` are the textures it samples besides
 // the one drawn (t1 and up); w x h is the size of the first, so that a texture recreated at
-// the same address still rebuilds the state. Shaders need SDL's GPU renderer (api = vulkan
-// or d3d12); otherwise, or when the shader fails to build, the pass stays off and the log
-// says why once. Null when the pass cannot run.
+// the same address still rebuilds the state. Shaders need SDL's GPU renderer (api = auto,
+// vulkan or d3d12; on macOS, auto runs on Metal with embedded MSL 2.3 shaders); otherwise, or
+// when the shader fails to build, the pass stays off and the log says why once. Null when the
+// pass cannot run.
 SDL_GPURenderState* ready_pass(ShaderPass& pass, const SDL_GPUTextureSamplerBinding* extra = nullptr, int w = 0,
                                int h = 0) {
     const int extras = pass.samplers - 1;
@@ -2689,7 +2694,6 @@ SDL_GPURenderState* ready_pass(ShaderPass& pass, const SDL_GPUTextureSamplerBind
                 g_video.renderer_name.c_str());
         return nullptr;
     }
-    info.entrypoint = "main";
     info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
     info.num_samplers = Uint32(pass.samplers);
     info.num_uniform_buffers = 1;

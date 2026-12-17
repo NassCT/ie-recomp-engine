@@ -51,6 +51,7 @@ enum class Cartridge : uint8_t {
     Ie1Fr,  // "YEEF"
     Ie1En,  // "YEEP"
     Ie1It,  // "YEEI"
+    Ie1Es,  // "YEES"
 };
 
 const char* cartridge_code(Cartridge cartridge) noexcept;

@@ -1,4 +1,4 @@
-// The interface language (launcher and pause menu): English, French, Italian or Japanese.
+// The interface language (launcher and pause menu): English, French, Italian, Japanese, Spanish or German.
 //
 // The code writes every text in English: L("English"). For another language, L looks the English
 // text up in that language's catalogue (runtime/ui/lang/<lang>.tsv, turned into ui_lang_<lang>.h
@@ -15,6 +15,8 @@
 
 #include <ntr/common.h>
 
+#include "ui_lang_de.h"
+#include "ui_lang_es.h"
 #include "ui_lang_fr.h"
 #include "ui_lang_it.h"
 #include "ui_lang_ja.h"
@@ -31,6 +33,8 @@ std::span<const UiText> catalogue(Language language) {
         case Language::French: return kUiFrench;
         case Language::Italian: return kUiItalian;
         case Language::Japanese: return kUiJapanese;
+        case Language::Spanish: return kUiSpanish;
+        case Language::German: return kUiGerman;
         default: return {};
     }
 }
@@ -46,6 +50,8 @@ const char* language_code(Language language) {
         case Language::French: return "fr";
         case Language::Italian: return "it";
         case Language::Japanese: return "ja";
+        case Language::Spanish: return "es";
+        case Language::German: return "de";
         default: return "en";
     }
 }
@@ -55,6 +61,8 @@ const char* language_name(Language language) {
         case Language::French: return "Français";
         case Language::Italian: return "Italiano";
         case Language::Japanese: return "日本語";
+        case Language::Spanish: return "Español";
+        case Language::German: return "Deutsch";
         default: return "English";
     }
 }
@@ -64,7 +72,8 @@ bool language_from_code(const std::string& code, Language& out) {
     if (code.size() > 2 && code[2] != '-' && code[2] != '_' && code[2] != '.' && code[2] != '@') return false;
     const char a = char(std::tolower(static_cast<unsigned char>(code[0])));
     const char b = char(std::tolower(static_cast<unsigned char>(code[1])));
-    for (Language l : {Language::English, Language::French, Language::Italian, Language::Japanese}) {
+    for (Language l : {Language::English, Language::French, Language::Italian, Language::Japanese, Language::Spanish,
+                       Language::German}) {
         const char* tag = language_code(l);
         if (a == tag[0] && b == tag[1]) {
             out = l;
@@ -110,8 +119,8 @@ const char* english_of(const char* text) {
 }
 
 std::string ascii_fold(const std::string& text) {
-    // Two-byte UTF-8 letters of Latin-1 (U+00C0..U+00FF), then the typographic marks French
-    // uses; anything else outside ASCII becomes '?'.
+    // Two-byte UTF-8 letters of Latin-1 (U+00C0..U+00FF), then the typographic marks French,
+    // Spanish and German use; anything else outside ASCII becomes '?'.
     static const char kLatin1[] =
         "AAAAAAACEEEEIIII"  // U+00C0 ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏ (Æ -> A)
         "DNOOOOOxOUUUUYTs"  // U+00D0 ÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞß
@@ -137,9 +146,10 @@ std::string ascii_fold(const std::string& text) {
         }
         if (!ok) n = 1;
         if (ok && cp >= 0xC0 && cp <= 0xFF) out += kLatin1[cp - 0xC0];
+        else if (ok && cp == 0xA1) out += '!';
         else if (ok && (cp == 0x152 || cp == 0x153)) out += cp == 0x152 ? "OE" : "oe";
         else if (ok && (cp == 0x2018 || cp == 0x2019)) out += '\'';
-        else if (ok && (cp == 0x201C || cp == 0x201D || cp == 0xAB || cp == 0xBB)) out += '"';
+        else if (ok && (cp == 0x201C || cp == 0x201D || cp == 0x201E || cp == 0xAB || cp == 0xBB)) out += '"';
         else if (ok && (cp == 0x2013 || cp == 0x2014)) out += '-';
         else if (ok && cp == 0x2026) out += "...";
         else if (ok && (cp == 0xA0 || cp == 0x202F)) out += ' ';

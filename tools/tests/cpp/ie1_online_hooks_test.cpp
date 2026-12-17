@@ -317,9 +317,12 @@ void test_cartridge_scope_enforcement() {
     expect(is_ie1_online_cartridge("ie1en", c) && c == Cartridge::Ie1En, "scope: ie1en -> Ie1En");
     expect(is_ie1_online_cartridge("YEEI", c) && c == Cartridge::Ie1It, "scope: YEEI -> Ie1It");
     expect(is_ie1_online_cartridge("ie1it", c) && c == Cartridge::Ie1It, "scope: ie1it -> Ie1It");
+    expect(is_ie1_online_cartridge("YEES", c) && c == Cartridge::Ie1Es, "scope: YEES -> Ie1Es");
+    expect(is_ie1_online_cartridge("ie1es", c) && c == Cartridge::Ie1Es, "scope: ie1es -> Ie1Es");
 
     const char* rejected[] = {
-        "BEEF", "BEBF", "BEEP", "BEBP", "ie2fr", "ie2en", "ie2",
+        "BEEF", "BEBF", "BEEP", "BEBP", "BEEI", "BEBI", "BEES", "BEBS",
+        "ie2fr", "ie2en", "ie2it", "ie2es", "ie2",
         "YEEJ", "ie1jp", "", "yeef", "IE1", "YEEF ", "unknown",
     };
     for (const char* id : rejected) {
@@ -349,16 +352,19 @@ void test_version_aware_addresses_and_ram_reader() {
     const Ie1OverworldAddresses fr = ie1_overworld_addresses(Cartridge::Ie1Fr);
     const Ie1OverworldAddresses en = ie1_overworld_addresses(Cartridge::Ie1En);
     const Ie1OverworldAddresses it = ie1_overworld_addresses(Cartridge::Ie1It);
+    const Ie1OverworldAddresses es = ie1_overworld_addresses(Cartridge::Ie1Es);
 
     // Verified overlay areas (runtime/src/game_ie1*.h)
-    expect(fr.bss_shift == 0 && en.bss_shift == -0x560 && it.bss_shift == -0x200,
-           "addrs: verified BSS shifts for YEEF/YEEP/YEEI");
+    expect(fr.bss_shift == 0 && en.bss_shift == -0x560 && it.bss_shift == -0x200 && es.bss_shift == -0x120,
+           "addrs: verified BSS shifts for YEEF/YEEP/YEEI/YEES");
     expect(fr.presence_overlay_area == 0x020FCD40u && fr.movie_overlay_area == 0x021747A0u,
            "addrs: YEEF overlay areas");
     expect(en.presence_overlay_area == 0x020FC7E0u && en.movie_overlay_area == 0x02174240u,
            "addrs: YEEP overlay areas (-0x560)");
     expect(it.presence_overlay_area == 0x020FCB40u && it.movie_overlay_area == 0x021745A0u,
            "addrs: YEEI overlay areas (-0x200)");
+    expect(es.presence_overlay_area == 0x020FCC20u && es.movie_overlay_area == 0x02174680u,
+           "addrs: YEES overlay areas (-0x120)");
 
     // Verified save-mirror BSS addresses (docs/modding/IE1-SAVE.md)
     expect(fr.save_ram_base == 0x020CACECu && fr.player_name_addr == 0x020CB0ECu &&
@@ -370,6 +376,9 @@ void test_version_aware_addresses_and_ram_reader() {
     expect(it.save_ram_base == 0x020CAAECu && it.player_name_addr == 0x020CAEECu &&
                it.area_id_addr == 0x020CAF18u && it.chapter_addr == 0x020CAF36u,
            "addrs: YEEI save-mirror BSS addresses");
+    expect(es.save_ram_base == 0x020CABCCu && es.player_name_addr == 0x020CAFCCu &&
+               es.area_id_addr == 0x020CAFF8u && es.chapter_addr == 0x020CB016u,
+           "addrs: YEES save-mirror BSS addresses");
 
     // Live-verified overworld BSS addresses & pointer roots (docs/online/IE1-HOOKS.md).
     expect(fr.place_map_str_addr == 0x020D4808u && fr.char_mgr_ptr_addr == 0x020C4C2Cu &&
@@ -384,9 +393,13 @@ void test_version_aware_addresses_and_ram_reader() {
                it.event_running_addr == 0x020E073Cu && it.event_state_addr == 0x020E0750u &&
                it.scene_mgr_ptr_addr == 0x020C4930u && it.field_hud_scene_id == 0x83u,
            "addrs: YEEI live-verified overworld BSS addresses (-0x200)");
+    expect(es.place_map_str_addr == 0x020D46E8u && es.char_mgr_ptr_addr == 0x020C4B0Cu &&
+               es.event_running_addr == 0x020E081Cu && es.event_state_addr == 0x020E0830u &&
+               es.scene_mgr_ptr_addr == 0x020C4A10u && es.field_hud_scene_id == 0x83u,
+           "addrs: YEES live-verified overworld BSS addresses (-0x120)");
 
     // Optional flat-address overrides remain 0 by default (live entity uses char_mgr_ptr_addr).
-    for (const Ie1OverworldAddresses& a : {fr, en, it}) {
+    for (const Ie1OverworldAddresses& a : {fr, en, it, es}) {
         expect(a.has_coord_addresses() && !a.has_direct_coord_addresses() &&
                    a.player_pos_x_addr == 0 && a.player_pos_y_addr == 0 && a.player_pos_z_addr == 0 &&
                    a.player_facing_addr == 0 && a.player_anim_addr == 0 && a.player_busy_addr == 0,
@@ -483,8 +496,8 @@ void test_version_aware_addresses_and_ram_reader() {
                "resolve: locates leader handle in non-zero entity slot");
     }
 
-    // Test full verified overworld RAM reads across ALL 3 European cartridges (YEEF, YEEP, YEEI).
-    for (Cartridge cart : {Cartridge::Ie1Fr, Cartridge::Ie1En, Cartridge::Ie1It}) {
+    // Test full verified overworld RAM reads across ALL 4 European cartridges (YEEF, YEEP, YEEI, YEES).
+    for (Cartridge cart : {Cartridge::Ie1Fr, Cartridge::Ie1En, Cartridge::Ie1It, Cartridge::Ie1Es}) {
         std::fill(ram_buf.begin(), ram_buf.end(), 0);
         const Ie1OverworldAddresses a = ie1_overworld_addresses(cart);
         write_u8(ram_buf, a.area_id_addr, 37u);

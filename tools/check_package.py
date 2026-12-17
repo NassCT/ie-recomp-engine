@@ -20,15 +20,16 @@ FORBIDDEN_SUFFIXES = {".nds", ".srl", ".3ds", ".cci", ".cia", ".sav", ".dsv", ".
                       ".bin", ".sdat", ".mods", ".bmp", ".png", ".jpg", ".wav", ".iemod"}
 APK_FORBIDDEN_SUFFIXES = FORBIDDEN_SUFFIXES - {".png", ".bmp", ".jpg"}
 # Code made from the game: the recompiler's output, the game built from it, Android game modules.
-# ie2 for IE2 (NTR_FILE_STEM, roadmap 2.1.b), ie2en for its English cartridges, ie1, ie1en and
-# ie1it for IE1's French, English and Italian cartridges; boej, the name older builds used.
-GAME_STEMS = ("boej", "ie2", "ie2en", "ie1", "ie1en", "ie1it")
+# ie2/ie2en/ie2it/ie2es for IE2's French, English, Italian and Spanish cartridges, ie1/ie1en/ie1it/ie1es/ie1jp
+# for IE1's; boej, the name older builds used.
+GAME_STEMS = ("boej", "ie2", "ie2en", "ie2it", "ie2es", "ie1", "ie1en", "ie1it", "ie1es", "ie1jp")
 FORBIDDEN_NAMES = (
     {"funcs.h", "libmain.so", "module.json"}
     | {stem + ext for stem in GAME_STEMS for ext in ("", ".exe", ".pdb")}
     | {f"lib{stem}.so" for stem in GAME_STEMS}
 )
-FORBIDDEN_PARTS = {"gen", "extract", "dsd-ie2fr", "dsd-ie2en", "dsd-ie1", "dsd-ie1en", "dsd-ie1it", "savestates"}
+FORBIDDEN_PARTS = {"gen", "extract", "dsd-ie2fr", "dsd-ie2en", "dsd-ie2it", "dsd-ie2es",
+                   "dsd-ie1", "dsd-ie1en", "dsd-ie1it", "dsd-ie1es", "dsd-ie1jp", "savestates"}
 # Pictures the project ships itself: the window icon and the achievements' icons.
 ALLOWED_PICTURES = ("achievements/",)
 ANDROID_REQUIRED = (

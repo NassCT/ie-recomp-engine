@@ -97,7 +97,7 @@ TOOLS = ROOT / "build" / "tools"
 RELEASE_DIR = ROOT / "build" / "release"
 
 # Every game of the kit, the main one first (tools/release.py --game).
-DEFAULT_GAME = "ie2fr,ie2en,ie1,ie1en,ie1it"
+DEFAULT_GAME = "ie2fr,ie2en,ie2it,ie2es,ie1,ie1en,ie1it,ie1es,ie1jp"
 KIT_PACKAGE = "ie-recomp-kit"
 
 # llvm-mingw, one release for both hosts.
