@@ -16,6 +16,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -157,6 +158,49 @@ class ModulePackagingTest(unittest.TestCase):
                     self.assertEqual(manifest["languages"], ["fr"])
                     verified = android.verify_module(out, expected_engine_version=ver, expected_abi=android.ABI)
                     self.assertEqual(verified["module_id"], expected_id)
+
+    def test_pack_and_verify_all_nine_ds_games(self):
+        android = _android()
+        ver = android.engine_version()
+        all_variants = (
+            ("ie1", b"YEEF", "ie1", "lib/arm64-v8a/libie1.so", "FRA", ["fr"]),
+            ("ie1en", b"YEEP", "ie1en", "lib/arm64-v8a/libie1en.so", "EUR", ["en"]),
+            ("ie1it", b"YEEI", "ie1it", "lib/arm64-v8a/libie1it.so", "ITA", ["it"]),
+            ("ie1es", b"YEES", "ie1es", "lib/arm64-v8a/libie1es.so", "ESP", ["es"]),
+            ("ie1jp", b"YEEJ", "ie1jp", "lib/arm64-v8a/libie1jp.so", "JPN", ["ja"]),
+            ("ie2fr", b"BEEF", "ie2firestorm", "lib/arm64-v8a/libie2.so", "FRA", ["fr"]),
+            ("ie2fr", b"BEBF", "ie2blizzard", "lib/arm64-v8a/libie2.so", "FRA", ["fr"]),
+            ("ie2en", b"BEEP", "ie2firestorm-en", "lib/arm64-v8a/libie2en.so", "EUR", ["en"]),
+            ("ie2en", b"BEBP", "ie2blizzard-en", "lib/arm64-v8a/libie2en.so", "EUR", ["en"]),
+            ("ie2it", b"BEEI", "ie2firestorm-it", "lib/arm64-v8a/libie2it.so", "ITA", ["it"]),
+            ("ie2it", b"BEBI", "ie2blizzard-it", "lib/arm64-v8a/libie2it.so", "ITA", ["it"]),
+            ("ie2es", b"BEES", "ie2firestorm-es", "lib/arm64-v8a/libie2es.so", "ESP", ["es"]),
+            ("ie2es", b"BEBS", "ie2blizzard-es", "lib/arm64-v8a/libie2es.so", "ESP", ["es"]),
+        )
+        seen_games = set()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            for game, code, expected_id, expected_lib, expected_region, expected_langs in all_variants:
+                with self.subTest(game=game, code=code.decode()):
+                    if game not in seen_games:
+                        png = android.icon_png(game, 256)
+                        self.assertTrue(png.startswith(b"\x89PNG"), f"missing PNG icon for {game}")
+                        seen_games.add(game)
+                    lib = tmp / f"{expected_id}.so"
+                    lib.write_bytes(b"\x7fELF" + os.urandom(1024))
+                    pak = _fake_pak(tmp / f"{expected_id}.pak", code)
+                    out = tmp / f"{expected_id}.iemod"
+                    manifest = android.pack_module(game, lib, out, pak)
+                    self.assertEqual(manifest["module_id"], expected_id)
+                    self.assertEqual(manifest["game_id"], game)
+                    self.assertEqual(manifest["game_code"], code.decode())
+                    self.assertEqual(manifest["library"], expected_lib)
+                    self.assertEqual(manifest["region"], expected_region)
+                    self.assertEqual(manifest["languages"], expected_langs)
+                    self.assertTrue(manifest["title"])
+                    verified = android.verify_module(out, expected_engine_version=ver, expected_abi=android.ABI)
+                    self.assertEqual(verified["module_id"], expected_id)
+        self.assertEqual(len(seen_games), 9)
 
     def test_verify_module_rejects_tampering_and_standalone(self):
         android = _android()
@@ -867,6 +911,252 @@ public class SDLActivity extends Activity {
                  *[str(p) for p in stub_paths], *[str(p) for p in all_java]],
                 capture_output=True, text=True)
             self.assertEqual(comp_all.returncode, 0, comp_all.stderr)
+
+    def test_java_all_nine_ds_games_roundtrip(self):
+        """Verifies Java ModuleManifest, ModuleStore and GameLaunchConfig install and launch all
+        9 DS game IDs (13 cartridge variants, including Japanese UTF-8 and accented EU titles)."""
+        android = _android()
+        ver = android.engine_version()
+        java_root = ROOT / "android" / "app" / "src" / "main" / "java" / "io" / "github" / "nassct" / "ierecomp"
+        core_sources = [
+            java_root / "ModuleManifest.java",
+            java_root / "GameLaunchConfig.java",
+            java_root / "ModuleStore.java",
+        ]
+        all_variants = (
+            ("ie1", b"YEEF", "ie1", "FRA · FR"),
+            ("ie1en", b"YEEP", "ie1en", "EUR · EN"),
+            ("ie1it", b"YEEI", "ie1it", "ITA · IT"),
+            ("ie1es", b"YEES", "ie1es", "ESP · ES"),
+            ("ie1jp", b"YEEJ", "ie1jp", "JPN · JA"),
+            ("ie2fr", b"BEEF", "ie2firestorm", "FRA · FR"),
+            ("ie2fr", b"BEBF", "ie2blizzard", "FRA · FR"),
+            ("ie2en", b"BEEP", "ie2firestorm-en", "EUR · EN"),
+            ("ie2en", b"BEBP", "ie2blizzard-en", "EUR · EN"),
+            ("ie2it", b"BEEI", "ie2firestorm-it", "ITA · IT"),
+            ("ie2it", b"BEBI", "ie2blizzard-it", "ITA · IT"),
+            ("ie2es", b"BEES", "ie2firestorm-es", "ESP · ES"),
+            ("ie2es", b"BEBS", "ie2blizzard-es", "ESP · ES"),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            classes = tmp / "classes"
+            classes.mkdir()
+            driver = tmp / "AllNineGamesTest.java"
+            driver.write_text("""
+package io.github.nassct.ierecomp;
+import java.io.File;
+import java.io.FileInputStream;
+import java.util.List;
+public final class AllNineGamesTest {
+    public static void main(String[] args) throws Exception {
+        File work = new File(args[0]);
+        String ver = args[1];
+        ModuleStore store = new ModuleStore(new File(work, "files"), ver, "arm64-v8a");
+        int count = (args.length - 2) / 3;
+        for (int i = 0; i < count; i++) {
+            File bundle = new File(args[2 + i * 3]);
+            String expectedId = args[3 + i * 3];
+            String expectedRegLang = args[4 + i * 3];
+            ModuleStore.InstalledModule mod;
+            try (FileInputStream in = new FileInputStream(bundle)) {
+                mod = store.installFromZip(in, false);
+            }
+            if (!expectedId.equals(mod.manifest.moduleId)) {
+                throw new AssertionError("module_id mismatch: " + mod.manifest.moduleId + " != " + expectedId);
+            }
+            if (!expectedRegLang.equals(mod.manifest.formatRegionAndLanguages())) {
+                throw new AssertionError("region/lang mismatch for " + expectedId + ": "
+                        + mod.manifest.formatRegionAndLanguages() + " != " + expectedRegLang);
+            }
+            ModuleManifest roundtrip = ModuleManifest.parse(mod.manifest.toJson());
+            roundtrip.validate(ver, "arm64-v8a");
+            if (!mod.manifest.title.equals(roundtrip.title)) {
+                throw new AssertionError("UTF-8 title lost on round-trip for " + expectedId);
+            }
+            GameLaunchConfig cfg = store.prepareLaunch(expectedId);
+            File ini = new File(cfg.dataDir, expectedId + ".ini");
+            if (!ini.isFile()) {
+                throw new AssertionError("default ini absent for " + expectedId);
+            }
+        }
+        List<ModuleStore.InstalledModule> list = store.listInstalled();
+        if (list.size() != count) {
+            throw new AssertionError("expected " + count + " installed modules, got " + list.size());
+        }
+        for (ModuleStore.InstalledModule m : list) {
+            if (!m.compatible) {
+                throw new AssertionError("incompatible module: " + m.manifest.moduleId + ": " + m.compatibilityMessage);
+            }
+        }
+        System.out.println("ok " + list.size());
+    }
+}
+""", encoding="utf-8")
+            comp = subprocess.run(
+                ["javac", "--release", "8", "-encoding", "UTF-8", "-Xlint:all", "-d", str(classes),
+                 *[str(p) for p in core_sources], str(driver)],
+                capture_output=True, text=True)
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+
+            java_args = [str(tmp / "work"), ver]
+            for game, code, expected_id, expected_reg_lang in all_variants:
+                lib = tmp / f"{expected_id}.so"
+                lib.write_bytes(b"\x7fELF" + os.urandom(512))
+                pak = _fake_pak(tmp / f"{expected_id}.pak", code)
+                out = tmp / f"{expected_id}.iemod"
+                android.pack_module(game, lib, out, pak, include_achievements=False)
+                java_args.extend([str(out), expected_id, expected_reg_lang])
+
+            run = subprocess.run(
+                ["java", "-Dfile.encoding=UTF-8", "-cp", str(classes),
+                 "io.github.nassct.ierecomp.AllNineGamesTest", *java_args],
+                capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok 13", run.stdout)
+
+
+class AndroidStringResourcesTest(unittest.TestCase):
+    """Validates all 6 Android host app string resource files (en, fr, it, ja, es, de):
+    valid XML, 100% key parity, exact printf specifier parity, Android apostrophe/quote escaping,
+    reference coverage against Java/Manifest, language sanity checks and zero forbidden mentions."""
+
+    RES_DIR = ROOT / "android" / "app" / "src" / "main" / "res"
+    LOCALES = {
+        "en": "values",
+        "fr": "values-fr",
+        "it": "values-it",
+        "ja": "values-ja",
+        "es": "values-es",
+        "de": "values-de",
+    }
+    PRINTF_RE = re.compile(r"%(?:[0-9]+\$)?[-#+ 0,(]*[0-9]*(?:\.[0-9]+)?[a-zA-Z%]")
+
+    @classmethod
+    def _parse_strings(cls, path: Path) -> tuple[list[str], dict[str, str]]:
+        tree = ET.parse(path)
+        root = tree.getroot()
+        if root.tag != "resources":
+            raise AssertionError(f"{path}: expected <resources> root, got <{root.tag}>")
+        order: list[str] = []
+        strings: dict[str, str] = {}
+        for child in root:
+            if child.tag != "string":
+                raise AssertionError(f"{path}: unexpected tag <{child.tag}>")
+            name = child.get("name")
+            if not name:
+                raise AssertionError(f"{path}: <string> missing name attribute")
+            if name in strings:
+                raise AssertionError(f"{path}: duplicate string key '{name}'")
+            if len(child) > 0:
+                raise AssertionError(f"{path}: unexpected nested elements in <string name='{name}'>")
+            text = child.text or ""
+            if not text.strip():
+                raise AssertionError(f"{path}: empty string for '{name}'")
+            order.append(name)
+            strings[name] = text
+        return order, strings
+
+    @classmethod
+    def _format_specifiers(cls, text: str) -> list[str]:
+        return [m for m in cls.PRINTF_RE.findall(text) if m != "%%"]
+
+    @staticmethod
+    def _unescaped_quotes(text: str) -> list[str]:
+        """Checks Android XML string escaping rules: outside double-quoted literals, apostrophes
+        (') and double quotes (\") must be escaped with a preceding odd number of backslashes."""
+        stripped = text.strip()
+        if len(stripped) >= 2 and stripped[0] == '"' and stripped[-1] == '"':
+            inner = stripped[1:-1]
+            # Inside outer double quotes, only unescaped internal double quotes are invalid.
+            bad = []
+            for idx, ch in enumerate(inner):
+                if ch == '"':
+                    slashes = 0
+                    j = idx - 1
+                    while j >= 0 and inner[j] == "\\":
+                        slashes += 1
+                        j -= 1
+                    if slashes % 2 == 0:
+                        bad.append(f'unescaped " at offset {idx}')
+            return bad
+        bad = []
+        for idx, ch in enumerate(text):
+            if ch in ("'", '"'):
+                slashes = 0
+                j = idx - 1
+                while j >= 0 and text[j] == "\\":
+                    slashes += 1
+                    j -= 1
+                if slashes % 2 == 0:
+                    bad.append(f"unescaped {ch} at offset {idx}")
+        return bad
+
+    def test_six_language_xml_parity_escaping_and_specifiers(self):
+        base_path = self.RES_DIR / self.LOCALES["en"] / "strings.xml"
+        self.assertTrue(base_path.is_file(), f"missing {base_path}")
+        base_order, base_strings = self._parse_strings(base_path)
+        self.assertGreaterEqual(len(base_order), 14)
+
+        # Every R.string.* used in Java or @string/* in AndroidManifest.xml must exist in base strings.xml.
+        java_dir = ROOT / "android" / "app" / "src" / "main" / "java"
+        used_keys: set[str] = set()
+        for java_file in java_dir.rglob("*.java"):
+            used_keys.update(re.findall(r"\bR\.string\.([a-zA-Z0-9_]+)\b", java_file.read_text(encoding="utf-8")))
+        manifest_text = (ROOT / "android" / "app" / "src" / "main" / "AndroidManifest.xml").read_text(encoding="utf-8")
+        used_keys.update(re.findall(r"@string/([a-zA-Z0-9_]+)", manifest_text))
+        self.assertTrue(used_keys, "expected Android code/manifest to reference @string / R.string keys")
+        self.assertEqual(used_keys, set(base_strings), "R.string/@string keys must match values/strings.xml exactly")
+
+        # Load forbidden-mention regex dynamically from commit-msg hook if installed.
+        forbidden_re = None
+        hook_path = ROOT / ".git" / "hooks" / "commit-msg"
+        if hook_path.is_file():
+            m = re.search(r"grep -qiE '([^']+)'", hook_path.read_text(encoding="utf-8"))
+            if m:
+                terms = [t for t in m.group(1).split("|") if t not in ("cursor", "generated by")]
+                forbidden_re = re.compile(r"\b(?:" + "|".join(terms) + r")\b", re.IGNORECASE)
+
+        for lang, folder in self.LOCALES.items():
+            path = self.RES_DIR / folder / "strings.xml"
+            with self.subTest(lang=lang, path=str(path.relative_to(ROOT))):
+                self.assertTrue(path.is_file(), f"missing {path}")
+                raw = path.read_text(encoding="utf-8")
+                self.assertTrue(raw.startswith('<?xml version="1.0" encoding="utf-8"?>'), "UTF-8 XML declaration")
+                if forbidden_re is not None:
+                    self.assertIsNone(forbidden_re.search(raw), f"forbidden mention found in {path}")
+                order, strings = self._parse_strings(path)
+                self.assertEqual(order, base_order, f"{lang}: keys/order must match values/strings.xml")
+                for key, base_val in base_strings.items():
+                    val = strings[key]
+                    self.assertEqual(
+                        self._format_specifiers(val),
+                        self._format_specifiers(base_val),
+                        f"{lang}/{key}: printf format specifier mismatch ({val!r} vs {base_val!r})",
+                    )
+                    self.assertEqual(
+                        self._unescaped_quotes(val), [], f"{lang}/{key}: invalid Android quote/apostrophe escaping"
+                    )
+                    self.assertEqual(
+                        "\\n" in val, "\\n" in base_val, f"{lang}/{key}: newline structure mismatch"
+                    )
+                    if lang != "en" and key != "app_name":
+                        self.assertNotEqual(val, base_val, f"{lang}/{key}: string left untranslated")
+
+                if lang == "es":
+                    self.assertIn("¿", strings["trust_signer_title"])
+                    self.assertIn("?", strings["trust_signer_title"])
+                    self.assertIn("¿", strings["trust_signer_message"])
+                elif lang == "ja":
+                    self.assertIn("？", strings["trust_signer_title"])
+                    self.assertIn("：", strings["module_installed"])
+                    self.assertIn("カートリッジ", strings["no_modules_installed"])
+                elif lang == "de":
+                    self.assertIn("Spielstände", strings["module_removed"])
+                    self.assertIn("Spielebibliothek", strings["launcher_subtitle"])
+                elif lang == "it":
+                    self.assertIn("cartuccia", strings["no_modules_installed"])
+                    self.assertIn("salvataggi", strings["module_removed"])
 
 
 if __name__ == "__main__":

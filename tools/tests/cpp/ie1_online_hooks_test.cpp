@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <new>
 #include <string>
@@ -239,6 +240,7 @@ void test_solo_dormancy_zero_allocs() {
     set_env_var("NTR_ONLINE_TICKET", nullptr);
     set_env_var("NTR_ONLINE_CHARACTER_ID", nullptr);
     set_env_var("NTR_ONLINE_CHANNEL_ID", nullptr);
+    set_env_var("NTR_ONLINE_RECONNECT_MATCH_ID", nullptr);
 
     size_t logs_before = 0;
     {
@@ -267,12 +269,32 @@ void test_solo_dormancy_zero_allocs() {
         expect(r2.messages_processed == 0 && !r2.move_sent, "solo: tick() is a strict no-op");
 
         const OnlineHudState hud = ctrl.hud_state(2000);
-        expect(!hud.visible && hud.state == OnlineState::Dormant &&
+        expect(!hud.visible && hud.state == OnlineState::Dormant && !hud.in_match &&
                    hud.status_line.empty() && hud.notice_line.empty(),
                "solo: hud_state is invisible and empty");
 
         expect(!ctrl.send_ping(1), "solo: send_ping returns false");
         expect(!ctrl.switch_channel(1), "solo: switch_channel returns false");
+        expect(!ctrl.join_matchmaking(MatchMode::Friendly), "solo: join_matchmaking returns false");
+        expect(!ctrl.leave_matchmaking(), "solo: leave_matchmaking returns false");
+        expect(!ctrl.challenge_player("c2"), "solo: challenge_player returns false");
+        expect(!ctrl.respond_match_challenge("ch1", true), "solo: respond_match_challenge returns false");
+        expect(!ctrl.send_match_frame(60, 0x01, 100, 100, MatchActionKind::Input,
+                                      &ram_view, kArm9MainRamBase, 16),
+               "solo: send_match_frame returns false");
+        expect(!ctrl.send_match_goal(60, MatchSide::Home), "solo: send_match_goal returns false");
+        expect(!ctrl.send_match_phase(60, MatchPhase::FirstHalf), "solo: send_match_phase returns false");
+        expect(!ctrl.spectate_match("m1"), "solo: spectate_match returns false");
+        expect(!ctrl.leave_spectate(), "solo: leave_spectate returns false");
+        expect(!ctrl.reconnect_match("m1"), "solo: reconnect_match returns false");
+        expect(!ctrl.submit_match_result(1, 0, false), "solo: submit_match_result returns false");
+        const RealtimeMatchState ms = ctrl.match_state();
+        expect(!ms.active && ms.local_role == MatchLocalRole::None, "solo: match_state inactive");
+        expect(!ctrl.pending_match_challenge().has_value(), "solo: no pending match challenge");
+        RelayedMatchFrame rel_frame;
+        expect(!ctrl.poll_relayed_match_frame(rel_frame), "solo: poll_relayed_match_frame returns false");
+        std::vector<RelayedMatchFrame> rel_batch;
+        expect(ctrl.drain_relayed_match_frames(rel_batch) == 0, "solo: drain_relayed_match_frames returns 0");
         ctrl.stop();
     }
 
@@ -729,6 +751,13 @@ void test_hud_sanitization() {
 
     expect(sanitize_hud_text("abcdef", 3) == "abc", "hud_sanitize: small cap (<4) truncates cleanly");
     expect(sanitize_hud_text("abcdef", 0).empty(), "hud_sanitize: zero cap returns empty");
+
+    // German low-9 quote, umlauts, eszett, and Spanish characters fold cleanly to ASCII.
+    expect(sanitize_hud_text("\xE2\x80\x9E""Fu\xC3\x9F""ball \xC3\xA4\xC3\xB6\xC3\xBC \xC3\x9C""bung\xE2\x80\x9C", 64) ==
+               "\"Fussball aou Ubung\"",
+           "hud_sanitize: folds German quotes, umlauts, and eszett");
+    expect(sanitize_hud_text("\xC2\xA1""Espa\xC3\xB1""a! \xC2\xBF""Listo?", 64) == "!Espana! ?Listo?",
+           "hud_sanitize: folds Spanish punctuation and enye");
 }
 
 void test_session_controller_mock_wss_and_hud() {
@@ -863,6 +892,511 @@ void test_session_controller_mock_wss_and_hud() {
 
         ctrl.stop();
     }
+}
+
+struct MockHooksPvpState {
+    std::mutex mu;
+    std::vector<ClientMessage> received;
+    uint64_t server_seq = 0;
+    uint64_t last_ack_seq = 0;
+    uint64_t rng_seed = 0x55AA112233447788ULL;
+    std::string match_id = "hooks-pvp-53";
+    MatchPhase phase = MatchPhase::Warmup;
+    uint8_t score_home = 0;
+    uint8_t score_away = 0;
+    uint32_t tick = 0;
+    bool drop_on_seq_2 = true;
+    bool dropped_once = false;
+    bool reconnect_seen = false;
+    bool replayed_seq_2_seen = false;
+    bool spectate_left_seen = false;
+};
+
+class MockHooksPvpTransport final : public OnlineTransport {
+public:
+    MockHooksPvpTransport(std::shared_ptr<MockHooksPvpState> srv, bool send_challenge)
+        : srv_(std::move(srv)), send_challenge_(send_challenge) {}
+
+    bool connect(const ParsedServerUrl&, uint32_t) override {
+        connected_.store(true, std::memory_order_release);
+        return true;
+    }
+
+    void close() override { connected_.store(false, std::memory_order_release); }
+    bool is_connected() const override { return connected_.load(std::memory_order_acquire); }
+
+    void inject_server_message(const ServerMessage& msg) {
+        std::lock_guard<std::mutex> lk(io_mu_);
+        queue_server_msg_locked(msg);
+    }
+
+    TransportIoResult read_nonblocking(uint8_t* buf, size_t cap, size_t& out_bytes) override {
+        out_bytes = 0;
+        if (!is_connected()) return TransportIoResult::Closed;
+        std::lock_guard<std::mutex> lk(io_mu_);
+        if (s2c_off_ >= s2c_.size()) {
+            if (close_when_drained_) {
+                connected_.store(false, std::memory_order_release);
+                return TransportIoResult::Closed;
+            }
+            return TransportIoResult::WouldBlock;
+        }
+        const size_t n = std::min(cap, s2c_.size() - s2c_off_);
+        std::memcpy(buf, s2c_.data() + s2c_off_, n);
+        s2c_off_ += n;
+        out_bytes = n;
+        return TransportIoResult::Ok;
+    }
+
+    TransportIoResult write_nonblocking(const uint8_t* buf, size_t len, size_t& out_bytes) override {
+        out_bytes = 0;
+        if (!is_connected()) return TransportIoResult::Disconnected;
+        std::lock_guard<std::mutex> lk(io_mu_);
+        out_bytes = len;
+        if (!handshake_done_) {
+            c2s_hdr_.append(reinterpret_cast<const char*>(buf), len);
+            const size_t sep = c2s_hdr_.find("\r\n\r\n");
+            if (sep == std::string::npos) return TransportIoResult::Ok;
+            const std::string key_prefix = "Sec-WebSocket-Key: ";
+            const size_t kpos = c2s_hdr_.find(key_prefix);
+            if (kpos == std::string::npos) return TransportIoResult::Disconnected;
+            const size_t kend = c2s_hdr_.find("\r\n", kpos);
+            const std::string key =
+                c2s_hdr_.substr(kpos + key_prefix.size(), kend - (kpos + key_prefix.size()));
+            const std::string resp =
+                "HTTP/1.1 101 Switching Protocols\r\n"
+                "Upgrade: websocket\r\n"
+                "Connection: Upgrade\r\n"
+                "Sec-WebSocket-Accept: " + ws_compute_accept_key(key) + "\r\n\r\n";
+            s2c_.insert(s2c_.end(), resp.begin(), resp.end());
+            handshake_done_ = true;
+            const size_t body_off = sep + 4;
+            if (body_off < c2s_hdr_.size()) {
+                c2s_decoder_.append(reinterpret_cast<const uint8_t*>(c2s_hdr_.data() + body_off),
+                                    c2s_hdr_.size() - body_off);
+            }
+        } else {
+            c2s_decoder_.append(buf, len);
+        }
+
+        while (true) {
+            WsFrame f;
+            if (c2s_decoder_.next_frame(f) != WsDecodeStatus::FrameReady) break;
+            if (f.opcode == WsOpcode::Close) {
+                connected_.store(false, std::memory_order_release);
+                break;
+            }
+            if (f.opcode != WsOpcode::Text) continue;
+            const std::string_view text(reinterpret_cast<const char*>(f.payload.data()), f.payload.size());
+            ClientMessage cli;
+            if (decode_client_message(text, cli)) {
+                handle_client_msg_locked(cli);
+            }
+        }
+        return TransportIoResult::Ok;
+    }
+
+    bool poll_ready(uint32_t timeout_ms, bool) override {
+        {
+            std::lock_guard<std::mutex> lk(io_mu_);
+            if (s2c_off_ < s2c_.size() || close_when_drained_) return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(std::min<uint32_t>(timeout_ms, 5)));
+        return false;
+    }
+
+private:
+    MatchSessionSnapshot make_snapshot_locked() const {
+        MatchSessionSnapshot s;
+        s.match_id = srv_->match_id;
+        s.rng_seed = srv_->rng_seed;
+        s.mode = MatchMode::Ranked;
+        s.rated = true;
+        s.home_character_id = "char-home";
+        s.home_name = "Mark";
+        s.home_cartridge = Cartridge::Ie1Fr;
+        s.away_character_id = "char-away";
+        s.away_name = "Axel";
+        s.away_cartridge = Cartridge::Ie1En;
+        s.phase = srv_->phase;
+        s.score_home = srv_->score_home;
+        s.score_away = srv_->score_away;
+        s.tick = srv_->tick;
+        s.home_connected = true;
+        s.away_connected = true;
+        s.started_at_ms = 1797474000000LL;
+        return s;
+    }
+
+    void queue_server_msg_locked(const ServerMessage& msg) {
+        std::string json;
+        if (encode_server_message(msg, json)) {
+            ws_encode_frame(WsOpcode::Text,
+                            reinterpret_cast<const uint8_t*>(json.data()),
+                            json.size(),
+                            false,
+                            nullptr,
+                            s2c_);
+        }
+    }
+
+    void handle_client_msg_locked(const ClientMessage& cli) {
+        std::lock_guard<std::mutex> slk(srv_->mu);
+        srv_->received.push_back(cli);
+
+        if (std::holds_alternative<ClientHello>(cli)) {
+            queue_server_msg_locked(
+                ServerWelcome{"char-home", "Mark", Cartridge::Ie1Fr, 1, 1, 2, 200, false});
+            if (send_challenge_) {
+                queue_server_msg_locked(
+                    ServerMatchChallenged{"ch-hooks-1", "char-away", "Axel", Cartridge::Ie1En});
+            }
+            return;
+        }
+        if (const auto* resp = std::get_if<ClientMatchChallengeRespond>(&cli)) {
+            if (resp->accept) {
+                queue_server_msg_locked(
+                    ServerMatchSessionStarted{make_snapshot_locked(), MatchSide::Home});
+            } else {
+                queue_server_msg_locked(ServerMatchChallengeDeclined{resp->challenge_id, "char-home"});
+            }
+            return;
+        }
+        if (const auto* mf = std::get_if<ClientMatchFrame>(&cli)) {
+            if (srv_->drop_on_seq_2 && !srv_->dropped_once && mf->frame.seq == 2) {
+                srv_->dropped_once = true;
+                close_when_drained_ = true;
+                return;
+            }
+            if (srv_->dropped_once && mf->frame.seq == 2) {
+                srv_->replayed_seq_2_seen = true;
+            }
+            srv_->last_ack_seq = std::max(srv_->last_ack_seq, mf->frame.seq);
+            srv_->tick = std::max(srv_->tick, mf->frame.tick);
+            ++srv_->server_seq;
+            queue_server_msg_locked(
+                ServerMatchFrameAck{mf->frame.match_id, mf->frame.seq, srv_->server_seq, mf->frame.tick});
+            if (mf->frame.tick == 60) {
+                ++srv_->server_seq;
+                MatchFrame opp{mf->frame.match_id, 1, 60, 0x0008u, 110, 70,
+                               MatchActionKind::Input, mf->frame.state_hash};
+                queue_server_msg_locked(ServerMatchFrameRelayed{
+                    mf->frame.match_id, "char-away", MatchSide::Away, srv_->server_seq, opp});
+            }
+            return;
+        }
+        if (const auto* g = std::get_if<ClientMatchGoalEvent>(&cli)) {
+            if (g->scorer_side == MatchSide::Home) {
+                ++srv_->score_home;
+            } else {
+                ++srv_->score_away;
+            }
+            queue_server_msg_locked(ServerMatchScoreUpdated{
+                g->match_id, g->tick, srv_->score_home, srv_->score_away, g->scorer_side});
+            return;
+        }
+        if (const auto* ph = std::get_if<ClientMatchPhaseEvent>(&cli)) {
+            srv_->phase = ph->next_phase;
+            queue_server_msg_locked(ServerMatchPhaseChanged{ph->match_id, ph->tick, ph->next_phase});
+            if (ph->next_phase == MatchPhase::Finished) {
+                queue_server_msg_locked(
+                    ServerMatchCompleted{ph->match_id, MatchStatus::Completed, 16, 1016});
+            }
+            return;
+        }
+        if (const auto* rc = std::get_if<ClientMatchReconnect>(&cli)) {
+            if (rc->match_id == srv_->match_id) {
+                srv_->reconnect_seen = true;
+                queue_server_msg_locked(
+                    ServerMatchReconnected{make_snapshot_locked(), MatchSide::Home, srv_->last_ack_seq});
+            }
+            return;
+        }
+        if (const auto* sp = std::get_if<ClientMatchSpectate>(&cli)) {
+            MatchSessionSnapshot snap = make_snapshot_locked();
+            snap.match_id = sp->match_id;
+            snap.phase = MatchPhase::SecondHalf;
+            snap.score_home = 2;
+            snap.score_away = 1;
+            queue_server_msg_locked(ServerMatchSpectateStarted{snap});
+            ++srv_->server_seq;
+            queue_server_msg_locked(ServerMatchFrameRelayed{
+                sp->match_id, "char-away", MatchSide::Away, srv_->server_seq,
+                MatchFrame{sp->match_id, 1, 20, 0x04u, 80, 60, MatchActionKind::Input, std::nullopt}});
+            return;
+        }
+        if (const auto* lsp = std::get_if<ClientMatchLeaveSpectate>(&cli)) {
+            srv_->spectate_left_seen = true;
+            queue_server_msg_locked(ServerMatchSpectateEnded{lsp->match_id, "left_spectate"});
+            return;
+        }
+    }
+
+    std::shared_ptr<MockHooksPvpState> srv_;
+    bool send_challenge_ = false;
+    std::atomic<bool> connected_{false};
+    std::mutex io_mu_;
+    bool handshake_done_ = false;
+    bool close_when_drained_ = false;
+    std::string c2s_hdr_;
+    WsFrameDecoder c2s_decoder_{kMaxWsFrameBytes, false};
+    std::vector<uint8_t> s2c_;
+    size_t s2c_off_ = 0;
+};
+
+void test_realtime_pvp_hooks_and_ram_checkpoint() {
+    // 1. Bounds-checked compute_ie1_ram_match_hash().
+    std::vector<uint8_t> ram_buf(kArm9MainRamSize, 0);
+    constexpr uint32_t kSliceAddr = kArm9MainRamBase + 0x100u;
+    for (size_t i = 0; i < 32; ++i) {
+        ram_buf[0x100u + i] = static_cast<uint8_t>(0xA0u + i);
+    }
+    const Arm9RamView ram_view{ram_buf.data(), ram_buf.size(), 0, -1};
+    const Arm9RamView null_view{};
+
+    uint64_t h1 = 0, h2 = 0, h_meta = 0;
+    expect(compute_ie1_ram_match_hash(ram_view, kSliceAddr, 32, 0x55AA112233447788ULL, 60,
+                                      MatchPhase::FirstHalf, 0, 0, h1),
+           "pvp_hooks: valid ARM9 RAM checkpoint hash succeeds");
+    const uint64_t expected_h1 = compute_match_state_hash(
+        0x55AA112233447788ULL, 60, MatchPhase::FirstHalf, 0, 0, ram_buf.data() + 0x100u, 32);
+    expect(h1 == expected_h1, "pvp_hooks: ARM9 RAM checkpoint hash matches core FNV-1a");
+
+    // 1-bit flip sensitivity.
+    ram_buf[0x100u + 7] ^= 0x01u;
+    expect(compute_ie1_ram_match_hash(ram_view, kSliceAddr, 32, 0x55AA112233447788ULL, 60,
+                                      MatchPhase::FirstHalf, 0, 0, h2) && h2 != h1,
+           "pvp_hooks: 1-bit RAM change alters checkpoint digest");
+    ram_buf[0x100u + 7] ^= 0x01u;
+
+    // Zero-len metadata-only succeeds even with null RAM view.
+    expect(compute_ie1_ram_match_hash(null_view, 0, 0, 99, 60, MatchPhase::FirstHalf, 1, 2, h_meta) &&
+               h_meta == compute_match_state_hash(99, 60, MatchPhase::FirstHalf, 1, 2, nullptr, 0),
+           "pvp_hooks: zero-len metadata-only hash succeeds");
+
+    // OOB / invalid ranges cleanly rejected.
+    uint64_t h_bad = 0;
+    expect(!compute_ie1_ram_match_hash(ram_view, kArm9MainRamBase - 1u, 16, 1, 60,
+                                       MatchPhase::FirstHalf, 0, 0, h_bad),
+           "pvp_hooks: rejects addr below ARM9 RAM base");
+    expect(!compute_ie1_ram_match_hash(ram_view, kArm9MainRamEnd - 4u, 16, 1, 60,
+                                       MatchPhase::FirstHalf, 0, 0, h_bad),
+           "pvp_hooks: rejects range straddling ARM9 RAM end");
+    expect(!compute_ie1_ram_match_hash(null_view, kSliceAddr, 16, 1, 60,
+                                       MatchPhase::FirstHalf, 0, 0, h_bad),
+           "pvp_hooks: rejects null RAM view when len > 0");
+
+    // 2. Full OnlineSessionController PvP lifecycle with overworld suppression & reconnect replay.
+    auto srv = std::make_shared<MockHooksPvpState>();
+    MockHooksPvpTransport* raw_tr = nullptr;
+    std::mutex tr_mu;
+
+    float fake_x = 1.0f;
+    uint32_t fake_map = 10;
+
+    auto make_bridge_opts = [&](bool send_challenge) {
+        OnlineBridgeOptions bo;
+        bo.keepalive_interval_ms = 0;
+        bo.transport_factory = [&, send_challenge](const ParsedServerUrl&) {
+            auto t = std::make_unique<MockHooksPvpTransport>(srv, send_challenge);
+            std::lock_guard<std::mutex> lk(tr_mu);
+            raw_tr = t.get();
+            return t;
+        };
+        return bo;
+    };
+
+    OnlineSessionOptions opts;
+    opts.notice_ttl_ms = 5000;
+    opts.bridge_options = make_bridge_opts(true);
+    opts.overworld_reader = [&](Ie1OverworldSnapshot& out) {
+        out.in_overworld = true;
+        out.map_id = fake_map;
+        out.x = fake_x;
+        out.has_coordinates = true;
+        return true;
+    };
+
+    OnlineSessionController ctrl;
+    OnlineConfig cfg;
+    cfg.server_url = "wss://online.example.org/v1/online/ws";
+    cfg.ticket = "iet_NEVER_LEAK_MOCK_SECRET_PVP";
+
+    expect(ctrl.start("YEEF", cfg, opts), "pvp_hooks: start succeeds");
+
+    uint64_t sim_ms = 1000;
+    auto wait_tick = [&](auto pred, int timeout_ms = 3000) -> bool {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+        while (std::chrono::steady_clock::now() < deadline) {
+            ctrl.tick(ram_view, sim_ms);
+            if (pred()) return true;
+            sim_ms += 10;
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        ctrl.tick(ram_view, sim_ms);
+        return pred();
+    };
+
+    expect(wait_tick([&]() {
+               return ctrl.is_welcomed() && ctrl.pending_match_challenge().has_value();
+           }),
+           "pvp_hooks: welcomed and received challenge");
+    expect(ctrl.hud_state(sim_ms).notice_line == "Challenge from Axel",
+           "pvp_hooks: HUD shows incoming challenge notice");
+
+    // Verify all 6 language channel tags (en, fr, it, es, de, ja).
+    const char* langs[] = {"en", "fr", "it", "es", "de", "ja"};
+    const char* tags[] = {"[EN]", "[FR]", "[IT]", "[ES]", "[DE]", "[JA]"};
+    for (size_t i = 0; i < 6; ++i) {
+        ServerChatMessage cm;
+        cm.id = "lang-" + std::to_string(i);
+        cm.channel = ChatChannelLanguage{langs[i]};
+        cm.from_character_id = "char-away";
+        cm.from_name = "Axel";
+        cm.text = "Hi";
+        ctrl.apply_server_message(cm, sim_ms);
+        expect(ctrl.hud_state(sim_ms).notice_line == std::string(tags[i]) + " Axel: Hi",
+               "pvp_hooks: language chat tag matches for all 6 languages");
+    }
+
+    // Accept challenge -> match live -> overworld ClientMove suppressed!
+    expect(ctrl.respond_match_challenge("ch-hooks-1", true), "pvp_hooks: accept challenge");
+    expect(wait_tick([&]() { return ctrl.match_state().is_participant(); }),
+           "pvp_hooks: MatchSessionStarted applied");
+    {
+        const OnlineHudState h = ctrl.hud_state(sim_ms);
+        expect(h.in_match && !h.match_spectating && h.status_line == "PvP 0-0 | warmup",
+               "pvp_hooks: HUD switched to PvP scoreboard");
+    }
+
+    sim_ms += 500;
+    fake_x = 99.0f;
+    fake_map = 25;
+    const OnlineTickReport suppressed_rep = ctrl.tick(ram_view, sim_ms);
+    expect(!suppressed_rep.move_sent, "pvp_hooks: overworld ClientMove suppressed during active PvP match");
+
+    // Advance phase to FirstHalf.
+    expect(ctrl.send_match_phase(10, MatchPhase::FirstHalf), "pvp_hooks: Warmup -> FirstHalf");
+    expect(wait_tick([&]() { return ctrl.match_state().phase == MatchPhase::FirstHalf; }),
+           "pvp_hooks: phase reached FirstHalf");
+
+    // OOB RAM pointer rejected without consuming local_seq!
+    expect(!ctrl.send_match_frame(60, 0x000F, 999, 888, MatchActionKind::Hissatsu,
+                                  &ram_view, kArm9MainRamEnd - 4u, 32),
+           "pvp_hooks: OOB RAM checkpoint rejected");
+    expect(ctrl.match_state().local_seq == 0, "pvp_hooks: rejected frame did not advance local_seq");
+
+    // Valid tick 60 frame with RAM slice -> clamped stylus (255, 191) + exact FNV-1a checkpoint hash.
+    expect(ctrl.send_match_frame(60, 0x000F, 999, 888, MatchActionKind::Hissatsu,
+                                 &ram_view, kSliceAddr, 32),
+           "pvp_hooks: valid tick 60 RAM checkpoint frame sent");
+    expect(wait_tick([&]() {
+               const auto ms = ctrl.match_state();
+               return ms.last_ack_seq == 1 && ms.relayed_frames_received == 1;
+           }),
+           "pvp_hooks: ack seq 1 and opponent relayed frame received");
+
+    RelayedMatchFrame opp_frame;
+    expect(ctrl.poll_relayed_match_frame(opp_frame) && opp_frame.side == MatchSide::Away &&
+               opp_frame.frame.state_hash.has_value() && *opp_frame.frame.state_hash == expected_h1,
+           "pvp_hooks: polled opponent relayed frame carrying matching state_hash");
+
+    // Send seq 2 -> mock drops socket -> reconnect_session() auto-resumes & replays unacked seq 2!
+    expect(ctrl.send_match_frame(61, 0x0002, 50, 40), "pvp_hooks: send seq 2 before drop");
+    expect(wait_tick([&]() { return ctrl.state() == OnlineState::Disconnected; }),
+           "pvp_hooks: observed transport disconnect");
+    expect(!ctrl.send_match_frame(62, 0x0003, 50, 40),
+           "pvp_hooks: send_match_frame refused while transport disconnected");
+
+    OnlineConfig recon_cfg = cfg;
+    recon_cfg.ticket = "iet_NEVER_LEAK_MOCK_SECRET_PVP";
+    expect(ctrl.reconnect_session(recon_cfg, make_bridge_opts(false)),
+           "pvp_hooks: reconnect_session succeeded");
+    expect(wait_tick([&]() {
+               std::lock_guard<std::mutex> lk(srv->mu);
+               return srv->reconnect_seen && srv->replayed_seq_2_seen &&
+                      ctrl.match_state().last_ack_seq == 2;
+           }),
+           "pvp_hooks: reconnect_session sent MatchReconnect and replayed unacked seq 2");
+
+    // Goal + OPP DC + Desync Warning + Opponent Reconnect + Finish!
+    expect(ctrl.send_match_goal(120, MatchSide::Home), "pvp_hooks: send goal");
+    expect(wait_tick([&]() { return ctrl.match_state().score_home == 1; }),
+           "pvp_hooks: score updated to 1-0");
+    expect(ctrl.hud_state(sim_ms).notice_line == "GOAL! 1-0", "pvp_hooks: goal HUD toast");
+
+    {
+        std::lock_guard<std::mutex> lk(tr_mu);
+        if (raw_tr) {
+            raw_tr->inject_server_message(
+                ServerMatchPlayerDisconnected{srv->match_id, "char-away", MatchSide::Away, 30});
+            raw_tr->inject_server_message(
+                ServerMatchDesyncWarning{srv->match_id, 180, 1, 3, false});
+        }
+    }
+    expect(wait_tick([&]() {
+               const auto ms = ctrl.match_state();
+               return ms.opponent_disconnected && ms.desync_warning_count == 1;
+           }),
+           "pvp_hooks: opponent disconnect and desync warning applied");
+    {
+        const OnlineHudState h = ctrl.hud_state(sim_ms);
+        expect(h.match_opponent_disconnected && h.match_desync_warnings == 1 &&
+                   h.status_line == "PvP 1-0 | first_half | OPP DC" &&
+                   h.notice_line == "Sync check mismatch (1/3)",
+               "pvp_hooks: OPP DC badge and desync notice rendered");
+    }
+
+    {
+        std::lock_guard<std::mutex> lk(tr_mu);
+        if (raw_tr) {
+            raw_tr->inject_server_message(
+                ServerMatchPlayerReconnected{srv->match_id, "char-away", MatchSide::Away});
+        }
+    }
+    expect(wait_tick([&]() { return !ctrl.match_state().opponent_disconnected; }),
+           "pvp_hooks: opponent reconnected cleared OPP DC");
+
+    expect(ctrl.send_match_phase(180, MatchPhase::HalfTime), "pvp_hooks: FirstHalf -> HalfTime");
+    expect(wait_tick([&]() { return ctrl.match_state().phase == MatchPhase::HalfTime; }),
+           "pvp_hooks: phase HalfTime");
+    expect(ctrl.send_match_phase(181, MatchPhase::SecondHalf), "pvp_hooks: HalfTime -> SecondHalf");
+    expect(wait_tick([&]() { return ctrl.match_state().phase == MatchPhase::SecondHalf; }),
+           "pvp_hooks: phase SecondHalf");
+    expect(ctrl.send_match_phase(300, MatchPhase::Finished), "pvp_hooks: SecondHalf -> Finished");
+    expect(wait_tick([&]() {
+               const auto ms = ctrl.match_state();
+               return ms.completed && !ms.active && ms.elo_delta == 16;
+           }),
+           "pvp_hooks: match completed");
+    expect(ctrl.hud_state(sim_ms).notice_line == "Match completed (Elo +16)",
+           "pvp_hooks: completion notice rendered");
+
+    // Overworld ClientMove resumes immediately after match ends!
+    sim_ms += 500;
+    fake_x = 123.0f;
+    const OnlineTickReport resumed_rep = ctrl.tick(ram_view, sim_ms);
+    expect(resumed_rep.move_sent, "pvp_hooks: overworld ClientMove resumes after match completion");
+
+    // Spectator mode -> Spec HUD -> read-only guard -> leave spectate.
+    expect(ctrl.spectate_match("hooks-spec-7"), "pvp_hooks: spectate_match sent");
+    expect(wait_tick([&]() {
+               const auto ms = ctrl.match_state();
+               return ms.is_spectator() && ms.relayed_frames_received >= 1;
+           }),
+           "pvp_hooks: entered spectator mode and received relayed frame");
+    {
+        const OnlineHudState h = ctrl.hud_state(sim_ms);
+        expect(h.in_match && h.match_spectating && h.status_line == "Spec 2-1 | second_half",
+               "pvp_hooks: Spec HUD badge rendered");
+    }
+    expect(!ctrl.send_match_frame(21, 1, 10, 10), "pvp_hooks: spectator cannot send MatchFrame");
+    expect(ctrl.leave_spectate(), "pvp_hooks: leave_spectate sent");
+    expect(wait_tick([&]() { return !ctrl.match_state().active; }),
+           "pvp_hooks: spectator exited cleanly");
+    expect(!ctrl.hud_state(sim_ms).in_match, "pvp_hooks: HUD back to overworld after spectate");
+
+    ctrl.stop();
 }
 
 void verify_log_hygiene(std::string_view secret_ticket) {
@@ -1071,8 +1605,10 @@ int main(int argc, char** argv) {
     test_move_throttle();
     test_hud_sanitization();
     test_session_controller_mock_wss_and_hud();
+    test_realtime_pvp_hooks_and_ram_checkpoint();
     verify_log_hygiene("iet_NEVER_LEAK_MOCK_SECRET_1");
     verify_log_hygiene("iet_NEVER_LEAK_MOCK_SECRET_2");
+    verify_log_hygiene("iet_NEVER_LEAK_MOCK_SECRET_PVP");
     verify_log_hygiene("iet_NEVER_LEAK_SCOPE_REJECTED_SECRET");
 
     if (g_failures == 0) {

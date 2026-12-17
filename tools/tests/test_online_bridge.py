@@ -1,4 +1,4 @@
-"""Unit, log-hygiene, and live loopback WebSocket integration tests for IE1 online bridge (roadmap 5.2).
+"""Unit, ASan/UBSan, log-hygiene, and live loopback WebSocket integration tests for IE1 online bridge (roadmap 5.2 & 5.3).
 
 Compiles runtime/src/online_bridge.cpp with tools/tests/cpp/online_bridge_test.cpp (C++20, -Werror)
 and verifies:
@@ -7,12 +7,17 @@ and verifies:
      localhost.evil.* rejected).
   3. Clean-room SHA-1, Base64, CSPRNG, RFC 6455 handshake vector, client masking, fragmentation,
      and 64 KiB max frame cap.
-  4. Exact JSON codec round-trips for all 20 ClientMessage and 22 ServerMessage variants matching
-     ie-recomp-server/crates/ie-protocol v1.
+  4. Exact JSON codec round-trips and golden wire parity for all 28 ClientMessage and 35
+     ServerMessage variants (including 6 chat languages and 5.3 real-time PvP match frames)
+     matching ie-recomp-server/crates/ie-protocol v1.
   5. RemotePlayerTracker linear interpolation, teleport snap, stale eviction, and player cap.
-  6. Static and runtime RecompLauncher log hygiene (no forbidden trigger words or ticket leaks).
-  7. Live loopback RFC 6455 integration test against a real Python WebSocket server speaking
-     ie-protocol v1 JSON frames.
+  6. MatchSessionClient deterministic FNV-1a 60-tick checkpoints, DS 256x192 stylus clamping,
+     bounded relay ring buffer, desync warning tracking, spectator mode, and reconnect replay.
+  7. Static and runtime RecompLauncher log hygiene (no forbidden trigger words or ticket leaks).
+  8. Live loopback RFC 6455 integration test (overworld + real-time PvP match) against a real
+     Python WebSocket server speaking ie-protocol v1 JSON frames.
+  9. Full C++ unit suite under AddressSanitizer + UndefinedBehaviorSanitizer (enforced when
+     NTR_REQUIRE_ASAN=1).
 """
 import base64
 import hashlib
@@ -37,6 +42,24 @@ def _compiler() -> str | None:
         if shutil.which(name):
             return name
     return None
+
+
+def _supports_asan_ubsan(compiler: str) -> bool:
+    if os.name == "nt":
+        return False
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "probe.cpp"
+        exe = Path(tmp) / "probe"
+        src.write_text("int main() { return 0; }\n", encoding="utf-8")
+        build = subprocess.run(
+            [compiler, "-std=c++20", "-fsanitize=address,undefined", str(src), "-o", str(exe)],
+            capture_output=True,
+            text=True,
+        )
+        if build.returncode != 0:
+            return False
+        run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
+        return run.returncode == 0
 
 
 def _recv_exact(conn: socket.socket, n: int) -> bytes:
@@ -108,6 +131,10 @@ class _LoopbackIeProtocolServer:
             "move": False,
             "chat": False,
             "ping": False,
+            "match_challenge": False,
+            "match_frame": False,
+            "match_goal": False,
+            "match_phase": False,
             "close": False,
         }
         self.error: str | None = None
@@ -266,6 +293,108 @@ class _LoopbackIeProtocolServer:
                                 "seq": msg["seq"],
                                 "server_time_ms": 1765850001000,
                             })
+                        elif mtype == "match_challenge":
+                            if msg.get("target_character_id") != "char-peer-2":
+                                raise AssertionError(f"unexpected match_challenge: {msg}")
+                            self.events["match_challenge"] = True
+                            _ws_send_json(conn, {
+                                "type": "match_session_started",
+                                "session": {
+                                    "match_id": "match-live-loopback",
+                                    "rng_seed": 123456789012345,
+                                    "mode": "friendly",
+                                    "rated": False,
+                                    "home_character_id": "char-live-1",
+                                    "home_name": "Mark",
+                                    "home_cartridge": "YEEF",
+                                    "away_character_id": "char-peer-2",
+                                    "away_name": "Axel",
+                                    "away_cartridge": "YEEP",
+                                    "phase": "second_half",
+                                    "score_home": 0,
+                                    "score_away": 0,
+                                    "tick": 0,
+                                    "spectator_count": 0,
+                                    "home_connected": True,
+                                    "away_connected": True,
+                                    "started_at_ms": 1765850002000,
+                                },
+                                "your_side": "home",
+                            })
+                        elif mtype == "match_frame":
+                            if (
+                                msg.get("match_id") != "match-live-loopback"
+                                or msg.get("seq") != 1
+                                or msg.get("tick") != 60
+                                or msg.get("input_bits") != 0x001F
+                                or msg.get("stylus_x") != 255
+                                or msg.get("stylus_y") != 191
+                                or msg.get("action_kind") != "hissatsu"
+                                or not isinstance(msg.get("state_hash"), int)
+                            ):
+                                raise AssertionError(f"unexpected match_frame: {msg}")
+                            self.events["match_frame"] = True
+                            _ws_send_json(conn, {
+                                "type": "match_frame_ack",
+                                "match_id": "match-live-loopback",
+                                "seq": 1,
+                                "server_seq": 1,
+                                "tick": 60,
+                            })
+                            _ws_send_json(conn, {
+                                "type": "match_frame_relayed",
+                                "match_id": "match-live-loopback",
+                                "from_character_id": "char-peer-2",
+                                "side": "away",
+                                "server_seq": 2,
+                                "frame": {
+                                    "match_id": "match-live-loopback",
+                                    "seq": 1,
+                                    "tick": 60,
+                                    "input_bits": 1,
+                                    "stylus_x": 100,
+                                    "stylus_y": 80,
+                                    "action_kind": "input",
+                                    "state_hash": msg["state_hash"],
+                                },
+                            })
+                        elif mtype == "match_goal_event":
+                            if (
+                                msg.get("match_id") != "match-live-loopback"
+                                or msg.get("tick") != 120
+                                or msg.get("scorer_side") != "home"
+                            ):
+                                raise AssertionError(f"unexpected match_goal_event: {msg}")
+                            self.events["match_goal"] = True
+                            _ws_send_json(conn, {
+                                "type": "match_score_updated",
+                                "match_id": "match-live-loopback",
+                                "tick": 120,
+                                "score_home": 1,
+                                "score_away": 0,
+                                "scorer_side": "home",
+                            })
+                        elif mtype == "match_phase_event":
+                            if (
+                                msg.get("match_id") != "match-live-loopback"
+                                or msg.get("tick") != 180
+                                or msg.get("next_phase") != "finished"
+                            ):
+                                raise AssertionError(f"unexpected match_phase_event: {msg}")
+                            self.events["match_phase"] = True
+                            _ws_send_json(conn, {
+                                "type": "match_phase_changed",
+                                "match_id": "match-live-loopback",
+                                "tick": 180,
+                                "phase": "finished",
+                            })
+                            _ws_send_json(conn, {
+                                "type": "match_completed",
+                                "match_id": "match-live-loopback",
+                                "status": "completed",
+                                "elo_delta": 16,
+                                "new_elo": 1016,
+                            })
                         else:
                             raise AssertionError(f"unexpected client message: {msg}")
                     else:
@@ -278,13 +407,8 @@ class OnlineBridgeTest(unittest.TestCase):
     _tmpdir: tempfile.TemporaryDirectory | None = None
     _exe: Path | None = None
 
-    @classmethod
-    def setUpClass(cls) -> None:
-        compiler = _compiler()
-        if not compiler:
-            return
-        cls._tmpdir = tempfile.TemporaryDirectory()
-        cls._exe = Path(cls._tmpdir.name) / ("online_bridge_test.exe" if os.name == "nt" else "online_bridge_test")
+    @staticmethod
+    def _compile(compiler: str, out_exe: Path, extra_flags: list[str] | None = None) -> None:
         cmd = [
             compiler,
             "-std=c++20",
@@ -292,6 +416,7 @@ class OnlineBridgeTest(unittest.TestCase):
             "-Wall",
             "-Wextra",
             "-Werror",
+            *(extra_flags or []),
             "-DNTR_ENGINE_VERSION=\"0.1.62-test\"",
             "-I", str(ROOT / "runtime" / "include"),
             str(ROOT / "runtime" / "src" / "online_bridge.cpp"),
@@ -301,33 +426,34 @@ class OnlineBridgeTest(unittest.TestCase):
             cmd.extend(["-lws2_32", "-lbcrypt"])
         else:
             cmd.append("-pthread")
-        cmd.extend(["-o", str(cls._exe)])
+        cmd.extend(["-o", str(out_exe)])
         build = subprocess.run(cmd, capture_output=True, text=True)
         if build.returncode != 0:
             raise RuntimeError(f"Failed to compile online_bridge_test:\n{build.stderr}")
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        compiler = _compiler()
+        if not compiler:
+            return
+        cls._tmpdir = tempfile.TemporaryDirectory()
+        cls._exe = Path(cls._tmpdir.name) / ("online_bridge_test.exe" if os.name == "nt" else "online_bridge_test")
+        cls._compile(compiler, cls._exe)
 
     @classmethod
     def tearDownClass(cls) -> None:
         if cls._tmpdir is not None:
             cls._tmpdir.cleanup()
 
-    @unittest.skipUnless(_compiler(), "no C++ compiler")
-    def test_cpp_unit_suite(self) -> None:
-        assert self._exe is not None
-        run = subprocess.run([str(self._exe)], capture_output=True, text=True, timeout=60)
-        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        self.assertIn("ok", run.stdout)
-
-    @unittest.skipUnless(_compiler(), "no C++ compiler")
-    def test_live_loopback_websocket_integration(self) -> None:
-        assert self._exe is not None
+    def _run_live(self, exe: Path, env: dict[str, str] | None = None) -> None:
         secret_ticket = "iet_live_test_ticket_98765"
         server = _LoopbackIeProtocolServer(secret_ticket)
         server.start()
         try:
             url = f"ws://127.0.0.1:{server.port}/v1/online/ws"
             run = subprocess.run(
-                [str(self._exe), "--live", url, secret_ticket],
+                [str(exe), "--live", url, secret_ticket],
+                env=env,
                 capture_output=True,
                 text=True,
                 timeout=30,
@@ -340,6 +466,37 @@ class OnlineBridgeTest(unittest.TestCase):
         self.assertIsNone(server.error, f"loopback server error: {server.error}")
         for step, done in server.events.items():
             self.assertTrue(done, f"loopback server did not observe step: {step}")
+
+    @unittest.skipUnless(_compiler(), "no C++ compiler")
+    def test_cpp_unit_suite(self) -> None:
+        assert self._exe is not None
+        run = subprocess.run([str(self._exe)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("ok", run.stdout)
+
+    @unittest.skipUnless(_compiler(), "no C++ compiler")
+    def test_live_loopback_websocket_integration(self) -> None:
+        assert self._exe is not None
+        self._run_live(self._exe)
+
+    @unittest.skipUnless(_compiler(), "no C++ compiler")
+    def test_cpp_suite_asan_ubsan(self) -> None:
+        compiler = _compiler()
+        assert compiler is not None
+        if not _supports_asan_ubsan(compiler):
+            if os.environ.get("NTR_REQUIRE_ASAN") == "1":
+                self.fail("ASan/UBSan runtime required (NTR_REQUIRE_ASAN=1) but unavailable")
+            self.skipTest("ASan/UBSan runtime unavailable on this toolchain")
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "online_bridge_test_asan"
+            self._compile(compiler, exe, ["-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"])
+            env = dict(os.environ)
+            env["ASAN_OPTIONS"] = "detect_leaks=0:halt_on_error=1:abort_on_error=1"
+            env["UBSAN_OPTIONS"] = "print_stacktrace=1:halt_on_error=1"
+            run = subprocess.run([str(exe)], env=env, capture_output=True, text=True, timeout=90)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok", run.stdout)
+            self._run_live(exe, env=env)
 
     def test_log_hygiene_static_scan(self) -> None:
         src = (ROOT / "runtime" / "src" / "online_bridge.cpp").read_text(encoding="utf-8")

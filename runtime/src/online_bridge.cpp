@@ -563,6 +563,28 @@ bool req_match_status(const JsonVal& obj, std::string_view key, MatchStatus& out
     return v && v->kind == JsonVal::Kind::String && parse_match_status(v->str, out);
 }
 
+bool req_match_phase(const JsonVal& obj, std::string_view key, MatchPhase& out) noexcept {
+    const JsonVal* v = obj.find(key);
+    return v && v->kind == JsonVal::Kind::String && parse_match_phase(v->str, out);
+}
+
+bool req_match_side(const JsonVal& obj, std::string_view key, MatchSide& out) noexcept {
+    const JsonVal* v = obj.find(key);
+    return v && v->kind == JsonVal::Kind::String && parse_match_side(v->str, out);
+}
+
+bool opt_match_action_kind(const JsonVal& obj,
+                           std::string_view key,
+                           MatchActionKind default_val,
+                           MatchActionKind& out) noexcept {
+    const JsonVal* v = obj.find(key);
+    if (!v) {
+        out = default_val;
+        return true;
+    }
+    return v->kind == JsonVal::Kind::String && parse_match_action_kind(v->str, out);
+}
+
 // Compact JSON writer that validates UTF-8 and finite floats strictly.
 class JsonWriter {
 public:
@@ -922,6 +944,127 @@ bool decode_match_opponent(const JsonVal& obj, MatchOpponent& o) {
            req_i32(obj, "elo", o.elo);
 }
 
+void write_match_frame_fields(JsonWriter& w, const MatchFrame& f, bool leading_comma) {
+    if (leading_comma) w.comma();
+    w.key("match_id");
+    w.write_string(f.match_id);
+    w.comma();
+    w.key("seq");
+    w.write_u64(f.seq);
+    w.comma();
+    w.key("tick");
+    w.write_u64(f.tick);
+    w.comma();
+    w.key("input_bits");
+    w.write_u64(f.input_bits);
+    w.comma();
+    w.key("stylus_x");
+    w.write_u64(f.stylus_x);
+    w.comma();
+    w.key("stylus_y");
+    w.write_u64(f.stylus_y);
+    w.comma();
+    w.key("action_kind");
+    w.write_string(match_action_kind_str(f.action_kind));
+    if (f.state_hash.has_value()) {
+        w.comma();
+        w.key("state_hash");
+        w.write_u64(*f.state_hash);
+    }
+}
+
+bool decode_match_frame_fields(const JsonVal& obj, MatchFrame& f) {
+    return obj.kind == JsonVal::Kind::Object &&
+           req_string(obj, "match_id", f.match_id) &&
+           req_uint(obj, "seq", f.seq) &&
+           req_uint(obj, "tick", f.tick) &&
+           req_uint(obj, "input_bits", f.input_bits) &&
+           req_uint(obj, "stylus_x", f.stylus_x) &&
+           req_uint(obj, "stylus_y", f.stylus_y) &&
+           opt_match_action_kind(obj, "action_kind", MatchActionKind::Input, f.action_kind) &&
+           opt_nullable_uint(obj, "state_hash", f.state_hash);
+}
+
+void write_match_session_snapshot(JsonWriter& w, const MatchSessionSnapshot& s) {
+    w.begin_obj();
+    w.key("match_id");
+    w.write_string(s.match_id);
+    w.comma();
+    w.key("rng_seed");
+    w.write_u64(s.rng_seed);
+    w.comma();
+    w.key("mode");
+    w.write_string(match_mode_str(s.mode));
+    w.comma();
+    w.key("rated");
+    w.write_bool(s.rated);
+    w.comma();
+    w.key("home_character_id");
+    w.write_string(s.home_character_id);
+    w.comma();
+    w.key("home_name");
+    w.write_string(s.home_name);
+    w.comma();
+    w.key("home_cartridge");
+    w.write_string(cartridge_code(s.home_cartridge));
+    w.comma();
+    w.key("away_character_id");
+    w.write_string(s.away_character_id);
+    w.comma();
+    w.key("away_name");
+    w.write_string(s.away_name);
+    w.comma();
+    w.key("away_cartridge");
+    w.write_string(cartridge_code(s.away_cartridge));
+    w.comma();
+    w.key("phase");
+    w.write_string(match_phase_str(s.phase));
+    w.comma();
+    w.key("score_home");
+    w.write_u64(s.score_home);
+    w.comma();
+    w.key("score_away");
+    w.write_u64(s.score_away);
+    w.comma();
+    w.key("tick");
+    w.write_u64(s.tick);
+    w.comma();
+    w.key("spectator_count");
+    w.write_u64(s.spectator_count);
+    w.comma();
+    w.key("home_connected");
+    w.write_bool(s.home_connected);
+    w.comma();
+    w.key("away_connected");
+    w.write_bool(s.away_connected);
+    w.comma();
+    w.key("started_at_ms");
+    w.write_i64(s.started_at_ms);
+    w.end_obj();
+}
+
+bool decode_match_session_snapshot(const JsonVal& obj, MatchSessionSnapshot& s) {
+    return obj.kind == JsonVal::Kind::Object &&
+           req_string(obj, "match_id", s.match_id) &&
+           req_uint(obj, "rng_seed", s.rng_seed) &&
+           req_match_mode(obj, "mode", s.mode) &&
+           req_bool(obj, "rated", s.rated) &&
+           req_string(obj, "home_character_id", s.home_character_id) &&
+           req_string(obj, "home_name", s.home_name) &&
+           req_cartridge(obj, "home_cartridge", s.home_cartridge) &&
+           req_string(obj, "away_character_id", s.away_character_id) &&
+           req_string(obj, "away_name", s.away_name) &&
+           req_cartridge(obj, "away_cartridge", s.away_cartridge) &&
+           req_match_phase(obj, "phase", s.phase) &&
+           req_uint(obj, "score_home", s.score_home) &&
+           req_uint(obj, "score_away", s.score_away) &&
+           req_uint(obj, "tick", s.tick) &&
+           req_uint(obj, "spectator_count", s.spectator_count) &&
+           req_bool(obj, "home_connected", s.home_connected) &&
+           req_bool(obj, "away_connected", s.away_connected) &&
+           req_i64(obj, "started_at_ms", s.started_at_ms);
+}
+
 bool decode_string_array(const JsonVal& obj, std::string_view key, std::vector<std::string>& out) {
     const JsonVal* v = obj.find(key);
     if (!v || v->kind != JsonVal::Kind::Array) return false;
@@ -1071,6 +1214,11 @@ bool chat_channel_restricted_under_16(const ChatChannel& channel) noexcept {
            std::holds_alternative<ChatChannelPrivate>(channel);
 }
 
+bool is_supported_chat_language(std::string_view lang) noexcept {
+    return lang == "en" || lang == "fr" || lang == "it" ||
+           lang == "es" || lang == "de" || lang == "ja";
+}
+
 const char* room_kind_str(RoomKind kind) noexcept {
     switch (kind) {
         case RoomKind::FriendlyMatch: return "friendly_match";
@@ -1149,6 +1297,186 @@ bool parse_match_status(std::string_view s, MatchStatus& out) noexcept {
         return true;
     }
     return false;
+}
+
+const char* match_phase_str(MatchPhase phase) noexcept {
+    switch (phase) {
+        case MatchPhase::Warmup: return "warmup";
+        case MatchPhase::FirstHalf: return "first_half";
+        case MatchPhase::HalfTime: return "half_time";
+        case MatchPhase::SecondHalf: return "second_half";
+        case MatchPhase::ExtraTime: return "extra_time";
+        case MatchPhase::Penalties: return "penalties";
+        case MatchPhase::Finished: return "finished";
+    }
+    return "warmup";
+}
+
+bool parse_match_phase(std::string_view s, MatchPhase& out) noexcept {
+    if (s == "warmup") {
+        out = MatchPhase::Warmup;
+        return true;
+    }
+    if (s == "first_half") {
+        out = MatchPhase::FirstHalf;
+        return true;
+    }
+    if (s == "half_time") {
+        out = MatchPhase::HalfTime;
+        return true;
+    }
+    if (s == "second_half") {
+        out = MatchPhase::SecondHalf;
+        return true;
+    }
+    if (s == "extra_time") {
+        out = MatchPhase::ExtraTime;
+        return true;
+    }
+    if (s == "penalties") {
+        out = MatchPhase::Penalties;
+        return true;
+    }
+    if (s == "finished") {
+        out = MatchPhase::Finished;
+        return true;
+    }
+    return false;
+}
+
+bool valid_match_phase_transition(MatchPhase current,
+                                  MatchPhase next,
+                                  uint8_t score_home,
+                                  uint8_t score_away) noexcept {
+    switch (current) {
+        case MatchPhase::Warmup:
+            return next == MatchPhase::FirstHalf;
+        case MatchPhase::FirstHalf:
+            return next == MatchPhase::HalfTime;
+        case MatchPhase::HalfTime:
+            return next == MatchPhase::SecondHalf;
+        case MatchPhase::SecondHalf:
+            if (next == MatchPhase::ExtraTime) return score_home == score_away;
+            return next == MatchPhase::Finished;
+        case MatchPhase::ExtraTime:
+            if (next == MatchPhase::Penalties) return score_home == score_away;
+            return next == MatchPhase::Finished;
+        case MatchPhase::Penalties:
+            return next == MatchPhase::Finished;
+        case MatchPhase::Finished:
+            return false;
+    }
+    return false;
+}
+
+const char* match_side_str(MatchSide side) noexcept {
+    switch (side) {
+        case MatchSide::Home: return "home";
+        case MatchSide::Away: return "away";
+    }
+    return "home";
+}
+
+bool parse_match_side(std::string_view s, MatchSide& out) noexcept {
+    if (s == "home") {
+        out = MatchSide::Home;
+        return true;
+    }
+    if (s == "away") {
+        out = MatchSide::Away;
+        return true;
+    }
+    return false;
+}
+
+const char* match_action_kind_str(MatchActionKind kind) noexcept {
+    switch (kind) {
+        case MatchActionKind::Input: return "input";
+        case MatchActionKind::Hissatsu: return "hissatsu";
+        case MatchActionKind::Tactics: return "tactics";
+        case MatchActionKind::Substitution: return "substitution";
+        case MatchActionKind::Timeout: return "timeout";
+    }
+    return "input";
+}
+
+bool parse_match_action_kind(std::string_view s, MatchActionKind& out) noexcept {
+    if (s == "input") {
+        out = MatchActionKind::Input;
+        return true;
+    }
+    if (s == "hissatsu") {
+        out = MatchActionKind::Hissatsu;
+        return true;
+    }
+    if (s == "tactics") {
+        out = MatchActionKind::Tactics;
+        return true;
+    }
+    if (s == "substitution") {
+        out = MatchActionKind::Substitution;
+        return true;
+    }
+    if (s == "timeout") {
+        out = MatchActionKind::Timeout;
+        return true;
+    }
+    return false;
+}
+
+bool valid_match_stylus(uint16_t x, uint16_t y) noexcept {
+    return x <= kDsScreenWidth && y <= kDsScreenHeight;
+}
+
+void clamp_match_stylus(uint16_t& x, uint16_t& y) noexcept {
+    if (x > kMaxMatchStylusX) x = kMaxMatchStylusX;
+    if (y > kMaxMatchStylusY) y = kMaxMatchStylusY;
+}
+
+uint64_t compute_match_state_hash(uint64_t rng_seed,
+                                  uint32_t tick,
+                                  MatchPhase phase,
+                                  uint8_t score_home,
+                                  uint8_t score_away,
+                                  const uint8_t* ram_snapshot,
+                                  size_t ram_snapshot_len) noexcept {
+    constexpr uint64_t kFnvOffsetBasis = 0xCBF29CE484222325ULL;
+    constexpr uint64_t kFnvPrime = 0x100000001B3ULL;
+
+    uint64_t h = kFnvOffsetBasis;
+    auto mix_byte = [&](uint8_t b) noexcept {
+        h ^= static_cast<uint64_t>(b);
+        h *= kFnvPrime;
+    };
+    auto mix_u32 = [&](uint32_t v) noexcept {
+        mix_byte(static_cast<uint8_t>(v & 0xFFu));
+        mix_byte(static_cast<uint8_t>((v >> 8) & 0xFFu));
+        mix_byte(static_cast<uint8_t>((v >> 16) & 0xFFu));
+        mix_byte(static_cast<uint8_t>((v >> 24) & 0xFFu));
+    };
+    auto mix_u64 = [&](uint64_t v) noexcept {
+        for (unsigned shift = 0; shift < 64; shift += 8) {
+            mix_byte(static_cast<uint8_t>((v >> shift) & 0xFFu));
+        }
+    };
+
+    // Domain tag ("IE1M") separates match state checkpoints from unrelated FNV hashes.
+    mix_byte('I');
+    mix_byte('E');
+    mix_byte('1');
+    mix_byte('M');
+    mix_u64(rng_seed);
+    mix_u32(tick);
+    mix_byte(static_cast<uint8_t>(phase));
+    mix_byte(score_home);
+    mix_byte(score_away);
+
+    const size_t effective_len = (ram_snapshot != nullptr) ? ram_snapshot_len : 0u;
+    mix_u64(static_cast<uint64_t>(effective_len));
+    for (size_t i = 0; i < effective_len; ++i) {
+        mix_byte(ram_snapshot[i]);
+    }
+    return h;
 }
 
 bool valid_trade_items(const std::vector<TradeItem>& items) noexcept {
@@ -1302,6 +1630,67 @@ bool encode_client_message(const ClientMessage& msg, std::string& out_json) {
             } else if constexpr (std::is_same_v<T, ClientLeaveMatchmaking>) {
                 w.key("type");
                 w.write_string("leave_matchmaking");
+            } else if constexpr (std::is_same_v<T, ClientMatchChallenge>) {
+                w.key("type");
+                w.write_string("match_challenge");
+                w.comma();
+                w.key("target_character_id");
+                w.write_string(m.target_character_id);
+            } else if constexpr (std::is_same_v<T, ClientMatchChallengeRespond>) {
+                w.key("type");
+                w.write_string("match_challenge_respond");
+                w.comma();
+                w.key("challenge_id");
+                w.write_string(m.challenge_id);
+                w.comma();
+                w.key("accept");
+                w.write_bool(m.accept);
+            } else if constexpr (std::is_same_v<T, ClientMatchFrame>) {
+                w.key("type");
+                w.write_string("match_frame");
+                write_match_frame_fields(w, m.frame, true);
+            } else if constexpr (std::is_same_v<T, ClientMatchGoalEvent>) {
+                w.key("type");
+                w.write_string("match_goal_event");
+                w.comma();
+                w.key("match_id");
+                w.write_string(m.match_id);
+                w.comma();
+                w.key("tick");
+                w.write_u64(m.tick);
+                w.comma();
+                w.key("scorer_side");
+                w.write_string(match_side_str(m.scorer_side));
+            } else if constexpr (std::is_same_v<T, ClientMatchPhaseEvent>) {
+                w.key("type");
+                w.write_string("match_phase_event");
+                w.comma();
+                w.key("match_id");
+                w.write_string(m.match_id);
+                w.comma();
+                w.key("tick");
+                w.write_u64(m.tick);
+                w.comma();
+                w.key("next_phase");
+                w.write_string(match_phase_str(m.next_phase));
+            } else if constexpr (std::is_same_v<T, ClientMatchSpectate>) {
+                w.key("type");
+                w.write_string("match_spectate");
+                w.comma();
+                w.key("match_id");
+                w.write_string(m.match_id);
+            } else if constexpr (std::is_same_v<T, ClientMatchLeaveSpectate>) {
+                w.key("type");
+                w.write_string("match_leave_spectate");
+                w.comma();
+                w.key("match_id");
+                w.write_string(m.match_id);
+            } else if constexpr (std::is_same_v<T, ClientMatchReconnect>) {
+                w.key("type");
+                w.write_string("match_reconnect");
+                w.comma();
+                w.key("match_id");
+                w.write_string(m.match_id);
             } else if constexpr (std::is_same_v<T, ClientSubmitMatchResult>) {
                 w.key("type");
                 w.write_string("submit_match_result");
@@ -1453,6 +1842,65 @@ bool decode_client_message(std::string_view json, ClientMessage& out_msg) {
     }
     if (type == "leave_matchmaking") {
         out_msg = ClientLeaveMatchmaking{};
+        return true;
+    }
+    if (type == "match_challenge") {
+        ClientMatchChallenge m;
+        if (!req_string(root, "target_character_id", m.target_character_id)) return false;
+        out_msg = std::move(m);
+        return true;
+    }
+    if (type == "match_challenge_respond") {
+        ClientMatchChallengeRespond m;
+        if (!req_string(root, "challenge_id", m.challenge_id) ||
+            !req_bool(root, "accept", m.accept)) {
+            return false;
+        }
+        out_msg = std::move(m);
+        return true;
+    }
+    if (type == "match_frame") {
+        ClientMatchFrame m;
+        if (!decode_match_frame_fields(root, m.frame)) return false;
+        out_msg = std::move(m);
+        return true;
+    }
+    if (type == "match_goal_event") {
+        ClientMatchGoalEvent m;
+        if (!req_string(root, "match_id", m.match_id) ||
+            !req_uint(root, "tick", m.tick) ||
+            !req_match_side(root, "scorer_side", m.scorer_side)) {
+            return false;
+        }
+        out_msg = std::move(m);
+        return true;
+    }
+    if (type == "match_phase_event") {
+        ClientMatchPhaseEvent m;
+        if (!req_string(root, "match_id", m.match_id) ||
+            !req_uint(root, "tick", m.tick) ||
+            !req_match_phase(root, "next_phase", m.next_phase)) {
+            return false;
+        }
+        out_msg = std::move(m);
+        return true;
+    }
+    if (type == "match_spectate") {
+        ClientMatchSpectate m;
+        if (!req_string(root, "match_id", m.match_id)) return false;
+        out_msg = std::move(m);
+        return true;
+    }
+    if (type == "match_leave_spectate") {
+        ClientMatchLeaveSpectate m;
+        if (!req_string(root, "match_id", m.match_id)) return false;
+        out_msg = std::move(m);
+        return true;
+    }
+    if (type == "match_reconnect") {
+        ClientMatchReconnect m;
+        if (!req_string(root, "match_id", m.match_id)) return false;
+        out_msg = std::move(m);
         return true;
     }
     if (type == "submit_match_result") {
@@ -1711,6 +2159,176 @@ bool encode_server_message(const ServerMessage& msg, std::string& out_json) {
                 w.comma();
                 w.key("mode");
                 w.write_string(match_mode_str(m.mode));
+            } else if constexpr (std::is_same_v<T, ServerMatchChallenged>) {
+                w.key("type");
+                w.write_string("match_challenged");
+                w.comma();
+                w.key("challenge_id");
+                w.write_string(m.challenge_id);
+                w.comma();
+                w.key("from_character_id");
+                w.write_string(m.from_character_id);
+                w.comma();
+                w.key("from_name");
+                w.write_string(m.from_name);
+                w.comma();
+                w.key("from_cartridge");
+                w.write_string(cartridge_code(m.from_cartridge));
+            } else if constexpr (std::is_same_v<T, ServerMatchChallengeDeclined>) {
+                w.key("type");
+                w.write_string("match_challenge_declined");
+                w.comma();
+                w.key("challenge_id");
+                w.write_string(m.challenge_id);
+                w.comma();
+                w.key("by_character_id");
+                w.write_string(m.by_character_id);
+            } else if constexpr (std::is_same_v<T, ServerMatchSessionStarted>) {
+                w.key("type");
+                w.write_string("match_session_started");
+                w.comma();
+                w.key("session");
+                write_match_session_snapshot(w, m.session);
+                w.comma();
+                w.key("your_side");
+                w.write_string(match_side_str(m.your_side));
+            } else if constexpr (std::is_same_v<T, ServerMatchFrameAck>) {
+                w.key("type");
+                w.write_string("match_frame_ack");
+                w.comma();
+                w.key("match_id");
+                w.write_string(m.match_id);
+                w.comma();
+                w.key("seq");
+                w.write_u64(m.seq);
+                w.comma();
+                w.key("server_seq");
+                w.write_u64(m.server_seq);
+                w.comma();
+                w.key("tick");
+                w.write_u64(m.tick);
+            } else if constexpr (std::is_same_v<T, ServerMatchFrameRelayed>) {
+                w.key("type");
+                w.write_string("match_frame_relayed");
+                w.comma();
+                w.key("match_id");
+                w.write_string(m.match_id);
+                w.comma();
+                w.key("from_character_id");
+                w.write_string(m.from_character_id);
+                w.comma();
+                w.key("side");
+                w.write_string(match_side_str(m.side));
+                w.comma();
+                w.key("server_seq");
+                w.write_u64(m.server_seq);
+                w.comma();
+                w.key("frame");
+                w.begin_obj();
+                write_match_frame_fields(w, m.frame, false);
+                w.end_obj();
+            } else if constexpr (std::is_same_v<T, ServerMatchScoreUpdated>) {
+                w.key("type");
+                w.write_string("match_score_updated");
+                w.comma();
+                w.key("match_id");
+                w.write_string(m.match_id);
+                w.comma();
+                w.key("tick");
+                w.write_u64(m.tick);
+                w.comma();
+                w.key("score_home");
+                w.write_u64(m.score_home);
+                w.comma();
+                w.key("score_away");
+                w.write_u64(m.score_away);
+                w.comma();
+                w.key("scorer_side");
+                w.write_string(match_side_str(m.scorer_side));
+            } else if constexpr (std::is_same_v<T, ServerMatchPhaseChanged>) {
+                w.key("type");
+                w.write_string("match_phase_changed");
+                w.comma();
+                w.key("match_id");
+                w.write_string(m.match_id);
+                w.comma();
+                w.key("tick");
+                w.write_u64(m.tick);
+                w.comma();
+                w.key("phase");
+                w.write_string(match_phase_str(m.phase));
+            } else if constexpr (std::is_same_v<T, ServerMatchDesyncWarning>) {
+                w.key("type");
+                w.write_string("match_desync_warning");
+                w.comma();
+                w.key("match_id");
+                w.write_string(m.match_id);
+                w.comma();
+                w.key("tick");
+                w.write_u64(m.tick);
+                w.comma();
+                w.key("mismatch_count");
+                w.write_u64(m.mismatch_count);
+                w.comma();
+                w.key("max_mismatches");
+                w.write_u64(m.max_mismatches);
+                w.comma();
+                w.key("aborted");
+                w.write_bool(m.aborted);
+            } else if constexpr (std::is_same_v<T, ServerMatchSpectateStarted>) {
+                w.key("type");
+                w.write_string("match_spectate_started");
+                w.comma();
+                w.key("session");
+                write_match_session_snapshot(w, m.session);
+            } else if constexpr (std::is_same_v<T, ServerMatchSpectateEnded>) {
+                w.key("type");
+                w.write_string("match_spectate_ended");
+                w.comma();
+                w.key("match_id");
+                w.write_string(m.match_id);
+                w.comma();
+                w.key("reason");
+                w.write_string(m.reason);
+            } else if constexpr (std::is_same_v<T, ServerMatchPlayerDisconnected>) {
+                w.key("type");
+                w.write_string("match_player_disconnected");
+                w.comma();
+                w.key("match_id");
+                w.write_string(m.match_id);
+                w.comma();
+                w.key("character_id");
+                w.write_string(m.character_id);
+                w.comma();
+                w.key("side");
+                w.write_string(match_side_str(m.side));
+                w.comma();
+                w.key("grace_secs");
+                w.write_u64(m.grace_secs);
+            } else if constexpr (std::is_same_v<T, ServerMatchPlayerReconnected>) {
+                w.key("type");
+                w.write_string("match_player_reconnected");
+                w.comma();
+                w.key("match_id");
+                w.write_string(m.match_id);
+                w.comma();
+                w.key("character_id");
+                w.write_string(m.character_id);
+                w.comma();
+                w.key("side");
+                w.write_string(match_side_str(m.side));
+            } else if constexpr (std::is_same_v<T, ServerMatchReconnected>) {
+                w.key("type");
+                w.write_string("match_reconnected");
+                w.comma();
+                w.key("session");
+                write_match_session_snapshot(w, m.session);
+                w.comma();
+                w.key("your_side");
+                w.write_string(match_side_str(m.your_side));
+                w.comma();
+                w.key("last_ack_seq");
+                w.write_u64(m.last_ack_seq);
             } else if constexpr (std::is_same_v<T, ServerMatchCompleted>) {
                 w.key("type");
                 w.write_string("match_completed");
@@ -1986,6 +2604,144 @@ bool decode_server_message(std::string_view json, ServerMessage& out_msg) {
         out_msg = std::move(m);
         return true;
     }
+    if (type == "match_challenged") {
+        ServerMatchChallenged m;
+        if (!req_string(root, "challenge_id", m.challenge_id) ||
+            !req_string(root, "from_character_id", m.from_character_id) ||
+            !req_string(root, "from_name", m.from_name) ||
+            !req_cartridge(root, "from_cartridge", m.from_cartridge)) {
+            return false;
+        }
+        out_msg = std::move(m);
+        return true;
+    }
+    if (type == "match_challenge_declined") {
+        ServerMatchChallengeDeclined m;
+        if (!req_string(root, "challenge_id", m.challenge_id) ||
+            !req_string(root, "by_character_id", m.by_character_id)) {
+            return false;
+        }
+        out_msg = std::move(m);
+        return true;
+    }
+    if (type == "match_session_started") {
+        ServerMatchSessionStarted m;
+        const JsonVal* sess = root.find("session");
+        if (!sess || !decode_match_session_snapshot(*sess, m.session) ||
+            !req_match_side(root, "your_side", m.your_side)) {
+            return false;
+        }
+        out_msg = std::move(m);
+        return true;
+    }
+    if (type == "match_frame_ack") {
+        ServerMatchFrameAck m;
+        if (!req_string(root, "match_id", m.match_id) ||
+            !req_uint(root, "seq", m.seq) ||
+            !req_uint(root, "server_seq", m.server_seq) ||
+            !req_uint(root, "tick", m.tick)) {
+            return false;
+        }
+        out_msg = std::move(m);
+        return true;
+    }
+    if (type == "match_frame_relayed") {
+        ServerMatchFrameRelayed m;
+        const JsonVal* fr = root.find("frame");
+        if (!req_string(root, "match_id", m.match_id) ||
+            !req_string(root, "from_character_id", m.from_character_id) ||
+            !req_match_side(root, "side", m.side) ||
+            !req_uint(root, "server_seq", m.server_seq) ||
+            !fr || !decode_match_frame_fields(*fr, m.frame)) {
+            return false;
+        }
+        out_msg = std::move(m);
+        return true;
+    }
+    if (type == "match_score_updated") {
+        ServerMatchScoreUpdated m;
+        if (!req_string(root, "match_id", m.match_id) ||
+            !req_uint(root, "tick", m.tick) ||
+            !req_uint(root, "score_home", m.score_home) ||
+            !req_uint(root, "score_away", m.score_away) ||
+            !req_match_side(root, "scorer_side", m.scorer_side)) {
+            return false;
+        }
+        out_msg = std::move(m);
+        return true;
+    }
+    if (type == "match_phase_changed") {
+        ServerMatchPhaseChanged m;
+        if (!req_string(root, "match_id", m.match_id) ||
+            !req_uint(root, "tick", m.tick) ||
+            !req_match_phase(root, "phase", m.phase)) {
+            return false;
+        }
+        out_msg = std::move(m);
+        return true;
+    }
+    if (type == "match_desync_warning") {
+        ServerMatchDesyncWarning m;
+        if (!req_string(root, "match_id", m.match_id) ||
+            !req_uint(root, "tick", m.tick) ||
+            !req_uint(root, "mismatch_count", m.mismatch_count) ||
+            !req_uint(root, "max_mismatches", m.max_mismatches) ||
+            !req_bool(root, "aborted", m.aborted)) {
+            return false;
+        }
+        out_msg = std::move(m);
+        return true;
+    }
+    if (type == "match_spectate_started") {
+        ServerMatchSpectateStarted m;
+        const JsonVal* sess = root.find("session");
+        if (!sess || !decode_match_session_snapshot(*sess, m.session)) {
+            return false;
+        }
+        out_msg = std::move(m);
+        return true;
+    }
+    if (type == "match_spectate_ended") {
+        ServerMatchSpectateEnded m;
+        if (!req_string(root, "match_id", m.match_id) ||
+            !req_string(root, "reason", m.reason)) {
+            return false;
+        }
+        out_msg = std::move(m);
+        return true;
+    }
+    if (type == "match_player_disconnected") {
+        ServerMatchPlayerDisconnected m;
+        if (!req_string(root, "match_id", m.match_id) ||
+            !req_string(root, "character_id", m.character_id) ||
+            !req_match_side(root, "side", m.side) ||
+            !req_uint(root, "grace_secs", m.grace_secs)) {
+            return false;
+        }
+        out_msg = std::move(m);
+        return true;
+    }
+    if (type == "match_player_reconnected") {
+        ServerMatchPlayerReconnected m;
+        if (!req_string(root, "match_id", m.match_id) ||
+            !req_string(root, "character_id", m.character_id) ||
+            !req_match_side(root, "side", m.side)) {
+            return false;
+        }
+        out_msg = std::move(m);
+        return true;
+    }
+    if (type == "match_reconnected") {
+        ServerMatchReconnected m;
+        const JsonVal* sess = root.find("session");
+        if (!sess || !decode_match_session_snapshot(*sess, m.session) ||
+            !req_match_side(root, "your_side", m.your_side) ||
+            !req_uint(root, "last_ack_seq", m.last_ack_seq)) {
+            return false;
+        }
+        out_msg = std::move(m);
+        return true;
+    }
     if (type == "match_completed") {
         ServerMatchCompleted m;
         if (!req_string(root, "match_id", m.match_id) ||
@@ -2111,6 +2867,7 @@ bool load_online_config_from_env(OnlineConfig& out) {
     out.ticket.assign(ticket_sv);
     out.character_id.clear();
     out.channel_id = 0;
+    out.reconnect_match_id.clear();
 
     if (const char* raw_char = std::getenv("NTR_ONLINE_CHARACTER_ID"); raw_char && *raw_char) {
         const std::string_view char_sv = trim_ascii_ws(raw_char);
@@ -2124,6 +2881,12 @@ bool load_online_config_from_env(OnlineConfig& out) {
         const auto res = std::from_chars(ch_sv.data(), ch_sv.data() + ch_sv.size(), parsed_ch);
         if (res.ec == std::errc{} && res.ptr == ch_sv.data() + ch_sv.size()) {
             out.channel_id = parsed_ch;
+        }
+    }
+    if (const char* raw_mid = std::getenv("NTR_ONLINE_RECONNECT_MATCH_ID"); raw_mid && *raw_mid) {
+        const std::string_view mid_sv = trim_ascii_ws(raw_mid);
+        if (!mid_sv.empty() && mid_sv.size() <= 128 && is_printable_ascii(mid_sv)) {
+            out.reconnect_match_id.assign(mid_sv);
         }
     }
     return true;
@@ -3204,6 +3967,450 @@ const RemotePlayerState* RemotePlayerTracker::find(std::string_view character_id
     return nullptr;
 }
 
+// --- Real-time PvP match session client state machine (Roadmap 5.3) --------------
+
+MatchSessionClient::MatchSessionClient(size_t relay_ring_capacity,
+                                       size_t pending_history_capacity) noexcept
+    : relay_cap_(relay_ring_capacity > 0 ? relay_ring_capacity : 1),
+      pending_cap_(pending_history_capacity > 0 ? pending_history_capacity : 1) {}
+
+void MatchSessionClient::clear_rings_locked() noexcept {
+    relay_head_ = 0;
+    relay_count_ = 0;
+    relay_ring_.clear();
+    relay_ring_.shrink_to_fit();
+    unacked_frames_.clear();
+    unacked_frames_.shrink_to_fit();
+}
+
+void MatchSessionClient::reset() noexcept {
+    std::lock_guard<std::mutex> lk(mu_);
+    state_ = RealtimeMatchState{};
+    last_relayed_server_seq_ = {0, 0};
+    last_relayed_frame_seq_ = {0, 0};
+    clear_rings_locked();
+    pending_challenges_.clear();
+    pending_challenges_.shrink_to_fit();
+}
+
+void MatchSessionClient::apply_snapshot_locked(const MatchSessionSnapshot& snap, MatchLocalRole role) {
+    state_.active = (snap.phase != MatchPhase::Finished);
+    state_.completed = false;
+    state_.reconnect_pending = false;
+    state_.match_id = snap.match_id;
+    state_.rng_seed = snap.rng_seed;
+    state_.mode = snap.mode;
+    state_.rated = snap.rated;
+    state_.local_role = role;
+    state_.home_character_id = snap.home_character_id;
+    state_.home_name = snap.home_name;
+    state_.home_cartridge = snap.home_cartridge;
+    state_.away_character_id = snap.away_character_id;
+    state_.away_name = snap.away_name;
+    state_.away_cartridge = snap.away_cartridge;
+    state_.phase = snap.phase;
+    state_.score_home = snap.score_home;
+    state_.score_away = snap.score_away;
+    state_.tick = snap.tick;
+    state_.spectator_count = snap.spectator_count;
+    state_.started_at_ms = snap.started_at_ms;
+    state_.home_connected = snap.home_connected;
+    state_.away_connected = snap.away_connected;
+    if (role == MatchLocalRole::Home) {
+        state_.opponent_disconnected = !snap.away_connected;
+    } else if (role == MatchLocalRole::Away) {
+        state_.opponent_disconnected = !snap.home_connected;
+    } else {
+        state_.opponent_disconnected = false;
+    }
+    if (!state_.opponent_disconnected) {
+        state_.opponent_disconnect_grace_secs = 0;
+    }
+}
+
+void MatchSessionClient::prune_acked_locked(uint64_t ack_seq) {
+    if (unacked_frames_.empty()) return;
+    auto it = std::remove_if(unacked_frames_.begin(), unacked_frames_.end(), [&](const MatchFrame& f) {
+        return f.seq <= ack_seq || f.match_id != state_.match_id;
+    });
+    unacked_frames_.erase(it, unacked_frames_.end());
+}
+
+void MatchSessionClient::record_unacked_locked(const MatchFrame& frame) {
+    if (pending_cap_ == 0 || frame.seq == 0) return;
+    for (const MatchFrame& existing : unacked_frames_) {
+        if (existing.seq == frame.seq && existing.match_id == frame.match_id) {
+            return;
+        }
+    }
+    if (unacked_frames_.size() >= pending_cap_) {
+        unacked_frames_.erase(unacked_frames_.begin());
+    }
+    unacked_frames_.push_back(frame);
+}
+
+bool MatchSessionClient::push_relayed_locked(RelayedMatchFrame frame) {
+    if (relay_cap_ == 0) return false;
+    if (relay_ring_.size() < relay_cap_) {
+        relay_ring_.resize(relay_cap_);
+    }
+    if (relay_count_ == relay_cap_) {
+        relay_ring_[relay_head_] = std::move(frame);
+        relay_head_ = (relay_head_ + 1) % relay_cap_;
+        return false;  // oldest frame evicted
+    }
+    const size_t tail = (relay_head_ + relay_count_) % relay_cap_;
+    relay_ring_[tail] = std::move(frame);
+    ++relay_count_;
+    return true;
+}
+
+bool MatchSessionClient::apply_server_message(const ServerMessage& msg) {
+    std::lock_guard<std::mutex> lk(mu_);
+
+    if (const auto* ch = std::get_if<ServerMatchChallenged>(&msg)) {
+        if (ch->challenge_id.empty()) return true;
+        auto it = std::find_if(pending_challenges_.begin(), pending_challenges_.end(),
+                               [&](const PendingMatchChallenge& p) { return p.challenge_id == ch->challenge_id; });
+        PendingMatchChallenge entry{ch->challenge_id, ch->from_character_id, ch->from_name, ch->from_cartridge};
+        if (it != pending_challenges_.end()) {
+            *it = std::move(entry);
+        } else {
+            if (pending_challenges_.size() >= kMaxPendingMatchChallenges) {
+                pending_challenges_.erase(pending_challenges_.begin());
+            }
+            pending_challenges_.push_back(std::move(entry));
+        }
+        return true;
+    }
+
+    if (const auto* dec = std::get_if<ServerMatchChallengeDeclined>(&msg)) {
+        auto it = std::remove_if(pending_challenges_.begin(), pending_challenges_.end(),
+                                 [&](const PendingMatchChallenge& p) { return p.challenge_id == dec->challenge_id; });
+        pending_challenges_.erase(it, pending_challenges_.end());
+        return true;
+    }
+
+    if (const auto* started = std::get_if<ServerMatchSessionStarted>(&msg)) {
+        state_ = RealtimeMatchState{};
+        last_relayed_server_seq_ = {0, 0};
+        last_relayed_frame_seq_ = {0, 0};
+        clear_rings_locked();
+        pending_challenges_.clear();
+        const MatchLocalRole role =
+            (started->your_side == MatchSide::Home) ? MatchLocalRole::Home : MatchLocalRole::Away;
+        apply_snapshot_locked(started->session, role);
+        state_.last_local_tick = started->session.tick;
+        return true;
+    }
+
+    if (const auto* spec = std::get_if<ServerMatchSpectateStarted>(&msg)) {
+        state_ = RealtimeMatchState{};
+        last_relayed_server_seq_ = {0, 0};
+        last_relayed_frame_seq_ = {0, 0};
+        clear_rings_locked();
+        apply_snapshot_locked(spec->session, MatchLocalRole::Spectator);
+        return true;
+    }
+
+    if (const auto* spec_end = std::get_if<ServerMatchSpectateEnded>(&msg)) {
+        if (state_.active && state_.local_role == MatchLocalRole::Spectator &&
+            state_.match_id == spec_end->match_id) {
+            state_.active = false;
+            state_.local_role = MatchLocalRole::None;
+            state_.spectate_end_reason = spec_end->reason;
+            clear_rings_locked();
+        }
+        return true;
+    }
+
+    if (const auto* ack = std::get_if<ServerMatchFrameAck>(&msg)) {
+        if (!state_.active || state_.match_id != ack->match_id) return true;
+        if (ack->seq > state_.last_ack_seq) state_.last_ack_seq = ack->seq;
+        if (ack->seq > state_.local_seq) state_.local_seq = ack->seq;
+        if (ack->server_seq > state_.last_server_seq) state_.last_server_seq = ack->server_seq;
+        if (ack->tick <= kMaxMatchTicks && ack->tick > state_.tick) state_.tick = ack->tick;
+        prune_acked_locked(state_.last_ack_seq);
+        return true;
+    }
+
+    if (const auto* rel = std::get_if<ServerMatchFrameRelayed>(&msg)) {
+        if (!state_.active || state_.match_id != rel->match_id) return true;
+        const size_t side_idx = (rel->side == MatchSide::Home) ? 0u : 1u;
+        if (rel->server_seq == 0 ||
+            rel->server_seq <= last_relayed_server_seq_[side_idx] ||
+            rel->frame.match_id != rel->match_id ||
+            rel->frame.seq == 0 ||
+            rel->frame.seq <= last_relayed_frame_seq_[side_idx] ||
+            rel->frame.tick > kMaxMatchTicks ||
+            !valid_match_stylus(rel->frame.stylus_x, rel->frame.stylus_y)) {
+            ++state_.relayed_frames_rejected;
+            return true;
+        }
+        last_relayed_server_seq_[side_idx] = rel->server_seq;
+        last_relayed_frame_seq_[side_idx] = rel->frame.seq;
+        if (rel->server_seq > state_.last_server_seq) state_.last_server_seq = rel->server_seq;
+        if (rel->frame.tick > state_.tick) state_.tick = rel->frame.tick;
+
+        RelayedMatchFrame entry;
+        entry.from_character_id = rel->from_character_id;
+        entry.side = rel->side;
+        entry.server_seq = rel->server_seq;
+        entry.frame = rel->frame;
+        if (!push_relayed_locked(std::move(entry))) {
+            ++state_.relayed_frames_dropped;
+        }
+        ++state_.relayed_frames_received;
+        return true;
+    }
+
+    if (const auto* score = std::get_if<ServerMatchScoreUpdated>(&msg)) {
+        if (!state_.active || state_.match_id != score->match_id) return true;
+        if (score->score_home > kMaxMatchScore || score->score_away > kMaxMatchScore ||
+            score->tick > kMaxMatchTicks) {
+            return true;
+        }
+        state_.score_home = score->score_home;
+        state_.score_away = score->score_away;
+        if (score->tick > state_.tick) state_.tick = score->tick;
+        return true;
+    }
+
+    if (const auto* ph = std::get_if<ServerMatchPhaseChanged>(&msg)) {
+        if (!state_.active || state_.match_id != ph->match_id) return true;
+        if (ph->tick > kMaxMatchTicks) return true;
+        state_.phase = ph->phase;
+        if (ph->tick > state_.tick) state_.tick = ph->tick;
+        return true;
+    }
+
+    if (const auto* warn = std::get_if<ServerMatchDesyncWarning>(&msg)) {
+        if (!state_.active || state_.match_id != warn->match_id) return true;
+        state_.desync_warning_count = warn->mismatch_count;
+        state_.max_desync_mismatches = warn->max_mismatches;
+        state_.last_desync_tick = warn->tick;
+        state_.desync_aborted = warn->aborted;
+        if (warn->aborted) {
+            state_.phase = MatchPhase::Finished;
+        }
+        return true;
+    }
+
+    if (const auto* dc = std::get_if<ServerMatchPlayerDisconnected>(&msg)) {
+        if (!state_.active || state_.match_id != dc->match_id) return true;
+        if (dc->side == MatchSide::Home) {
+            state_.home_connected = false;
+        } else {
+            state_.away_connected = false;
+        }
+        if (state_.is_participant() && state_.local_side() != dc->side) {
+            state_.opponent_disconnected = true;
+            state_.opponent_disconnect_grace_secs = dc->grace_secs;
+        }
+        return true;
+    }
+
+    if (const auto* rc = std::get_if<ServerMatchPlayerReconnected>(&msg)) {
+        if (!state_.active || state_.match_id != rc->match_id) return true;
+        if (rc->side == MatchSide::Home) {
+            state_.home_connected = true;
+        } else {
+            state_.away_connected = true;
+        }
+        if (state_.is_participant() && state_.local_side() != rc->side) {
+            state_.opponent_disconnected = false;
+            state_.opponent_disconnect_grace_secs = 0;
+        }
+        return true;
+    }
+
+    if (const auto* recon = std::get_if<ServerMatchReconnected>(&msg)) {
+        const bool same_match = (state_.match_id == recon->session.match_id);
+        if (!same_match) {
+            state_ = RealtimeMatchState{};
+            last_relayed_server_seq_ = {0, 0};
+            last_relayed_frame_seq_ = {0, 0};
+            clear_rings_locked();
+        }
+        const MatchLocalRole role =
+            (recon->your_side == MatchSide::Home) ? MatchLocalRole::Home : MatchLocalRole::Away;
+        apply_snapshot_locked(recon->session, role);
+        if (recon->last_ack_seq > state_.last_ack_seq) state_.last_ack_seq = recon->last_ack_seq;
+        if (recon->last_ack_seq > state_.local_seq) state_.local_seq = recon->last_ack_seq;
+        if (recon->session.tick > state_.last_local_tick) state_.last_local_tick = recon->session.tick;
+        prune_acked_locked(state_.last_ack_seq);
+        return true;
+    }
+
+    if (const auto* done = std::get_if<ServerMatchCompleted>(&msg)) {
+        if (state_.match_id == done->match_id) {
+            state_.active = false;
+            state_.completed = true;
+            state_.reconnect_pending = false;
+            state_.phase = MatchPhase::Finished;
+            state_.final_status = done->status;
+            state_.elo_delta = done->elo_delta;
+            state_.new_elo = done->new_elo;
+            unacked_frames_.clear();
+        }
+        return true;
+    }
+
+    return false;
+}
+
+bool MatchSessionClient::build_local_frame(uint32_t tick,
+                                           uint32_t input_bits,
+                                           uint16_t stylus_x,
+                                           uint16_t stylus_y,
+                                           MatchActionKind action_kind,
+                                           const uint8_t* ram_snapshot,
+                                           size_t ram_snapshot_len,
+                                           std::optional<uint64_t> state_hash_override,
+                                           MatchFrame& out_frame) {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (!state_.is_participant() || state_.phase == MatchPhase::Finished) return false;
+    if (tick > kMaxMatchTicks || tick < state_.last_local_tick) return false;
+
+    clamp_match_stylus(stylus_x, stylus_y);
+
+    ++state_.local_seq;
+    state_.last_local_tick = tick;
+    if (tick > state_.tick) state_.tick = tick;
+
+    MatchFrame f;
+    f.match_id = state_.match_id;
+    f.seq = state_.local_seq;
+    f.tick = tick;
+    f.input_bits = input_bits;
+    f.stylus_x = stylus_x;
+    f.stylus_y = stylus_y;
+    f.action_kind = action_kind;
+
+    if (state_hash_override.has_value()) {
+        f.state_hash = state_hash_override;
+    } else if (is_match_checkpoint_tick(tick)) {
+        f.state_hash = compute_match_state_hash(state_.rng_seed,
+                                                tick,
+                                                state_.phase,
+                                                state_.score_home,
+                                                state_.score_away,
+                                                ram_snapshot,
+                                                ram_snapshot_len);
+    }
+
+    record_unacked_locked(f);
+    out_frame = std::move(f);
+    return true;
+}
+
+void MatchSessionClient::record_sent_frame(const MatchFrame& frame) {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (!state_.is_participant() || frame.match_id != state_.match_id || frame.seq == 0) return;
+    if (frame.seq > state_.local_seq) state_.local_seq = frame.seq;
+    if (frame.tick <= kMaxMatchTicks) {
+        if (frame.tick > state_.last_local_tick) state_.last_local_tick = frame.tick;
+        if (frame.tick > state_.tick) state_.tick = frame.tick;
+    }
+    if (frame.seq > state_.last_ack_seq) {
+        record_unacked_locked(frame);
+    }
+}
+
+void MatchSessionClient::mark_transport_disconnected() noexcept {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (state_.is_participant() && !state_.completed && state_.phase != MatchPhase::Finished) {
+        state_.reconnect_pending = true;
+    }
+}
+
+std::string MatchSessionClient::pending_reconnect_match_id() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (state_.reconnect_pending && !state_.match_id.empty()) {
+        return state_.match_id;
+    }
+    return {};
+}
+
+size_t MatchSessionClient::collect_replay_frames(std::vector<MatchFrame>& out) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    size_t added = 0;
+    for (const MatchFrame& f : unacked_frames_) {
+        if (f.match_id == state_.match_id && f.seq > state_.last_ack_seq) {
+            out.push_back(f);
+            ++added;
+        }
+    }
+    return added;
+}
+
+bool MatchSessionClient::has_active_match() const noexcept {
+    std::lock_guard<std::mutex> lk(mu_);
+    return state_.active;
+}
+
+bool MatchSessionClient::is_participant() const noexcept {
+    std::lock_guard<std::mutex> lk(mu_);
+    return state_.is_participant();
+}
+
+bool MatchSessionClient::is_spectator() const noexcept {
+    std::lock_guard<std::mutex> lk(mu_);
+    return state_.is_spectator();
+}
+
+RealtimeMatchState MatchSessionClient::state() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return state_;
+}
+
+size_t MatchSessionClient::relayed_queue_size() const noexcept {
+    std::lock_guard<std::mutex> lk(mu_);
+    return relay_count_;
+}
+
+size_t MatchSessionClient::unacked_frame_count() const noexcept {
+    std::lock_guard<std::mutex> lk(mu_);
+    return unacked_frames_.size();
+}
+
+bool MatchSessionClient::poll_relayed_frame(RelayedMatchFrame& out) {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (relay_count_ == 0 || relay_ring_.empty()) return false;
+    out = std::move(relay_ring_[relay_head_]);
+    relay_head_ = (relay_head_ + 1) % relay_cap_;
+    --relay_count_;
+    return true;
+}
+
+size_t MatchSessionClient::drain_relayed_frames(std::vector<RelayedMatchFrame>& out, size_t max_count) {
+    if (max_count == 0) return 0;
+    std::lock_guard<std::mutex> lk(mu_);
+    size_t n = 0;
+    while (n < max_count && relay_count_ > 0 && !relay_ring_.empty()) {
+        out.push_back(std::move(relay_ring_[relay_head_]));
+        relay_head_ = (relay_head_ + 1) % relay_cap_;
+        --relay_count_;
+        ++n;
+    }
+    return n;
+}
+
+std::optional<PendingMatchChallenge> MatchSessionClient::latest_challenge() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (pending_challenges_.empty()) return std::nullopt;
+    return pending_challenges_.back();
+}
+
+bool MatchSessionClient::dismiss_challenge(std::string_view challenge_id) {
+    std::lock_guard<std::mutex> lk(mu_);
+    const size_t before = pending_challenges_.size();
+    auto it = std::remove_if(pending_challenges_.begin(), pending_challenges_.end(),
+                             [&](const PendingMatchChallenge& p) { return p.challenge_id == challenge_id; });
+    pending_challenges_.erase(it, pending_challenges_.end());
+    return pending_challenges_.size() != before;
+}
+
 // --- Non-blocking OnlineBridge ---------------------------------------------------
 
 struct OnlineBridge::Impl {
@@ -3224,6 +4431,8 @@ struct OnlineBridge::Impl {
     std::mutex transport_mu;
     OnlineTransport* active_transport = nullptr;
 
+    std::unique_ptr<MatchSessionClient> match_client;
+
     std::atomic<uint64_t> messages_sent{0};
     std::atomic<uint64_t> messages_received{0};
     std::atomic<uint64_t> bytes_sent{0};
@@ -3233,7 +4442,11 @@ struct OnlineBridge::Impl {
     std::atomic<uint64_t> decode_rejected{0};
     std::atomic<int64_t> last_rtt_ms{-1};
 
-    explicit Impl(std::atomic<OnlineState>& st) noexcept : state(st) {}
+    explicit Impl(std::atomic<OnlineState>& st,
+                  std::unique_ptr<MatchSessionClient> existing_match = nullptr)
+        : state(st),
+          match_client(existing_match ? std::move(existing_match)
+                                      : std::make_unique<MatchSessionClient>()) {}
 
     ~Impl() {
         config.clear_secret();
@@ -3245,6 +4458,9 @@ struct OnlineBridge::Impl {
     }
 
     bool enqueue_send(ClientMessage msg) {
+        if (const auto* mf = std::get_if<ClientMatchFrame>(&msg); mf && match_client) {
+            match_client->record_sent_frame(mf->frame);
+        }
         {
             std::lock_guard<std::mutex> lk(send_mu);
             if (send_queue.size() >= kSendQueueCapacity) {
@@ -3352,6 +4568,7 @@ struct OnlineBridge::Impl {
             transport = std::make_unique<PlainSocketTransport>();
         }
         if (!transport) {
+            if (match_client) match_client->mark_transport_disconnected();
             state.store(OnlineState::Disconnected, std::memory_order_release);
             return;
         }
@@ -3359,6 +4576,7 @@ struct OnlineBridge::Impl {
         NTR_LOG("[online] connecting to %s:%u%s\n", url.host.c_str(), unsigned(url.port), url.path.c_str());
         if (!transport->connect(url, options.connect_timeout_ms)) {
             NTR_LOG("[online] transport connect timed out or refused\n");
+            if (match_client) match_client->mark_transport_disconnected();
             state.store(OnlineState::Disconnected, std::memory_order_release);
             return;
         }
@@ -3380,6 +4598,7 @@ struct OnlineBridge::Impl {
         if (!perform_handshake(*transport, decoder)) {
             NTR_LOG("[online] websocket handshake rejected\n");
             detach_transport();
+            if (match_client) match_client->mark_transport_disconnected();
             state.store(OnlineState::Disconnected, std::memory_order_release);
             return;
         }
@@ -3423,6 +4642,7 @@ struct OnlineBridge::Impl {
             config.clear_secret();
             if (!queued) {
                 detach_transport();
+                if (match_client) match_client->mark_transport_disconnected();
                 state.store(OnlineState::Disconnected, std::memory_order_release);
                 return;
             }
@@ -3571,6 +4791,15 @@ struct OnlineBridge::Impl {
                     if (config.channel_id != 0 && config.channel_id != w->channel_id) {
                         queue_client_msg(ClientSwitchChannel{config.channel_id});
                     }
+                    std::string resume_match_id = config.reconnect_match_id;
+                    if (resume_match_id.empty() && match_client) {
+                        resume_match_id = match_client->pending_reconnect_match_id();
+                    }
+                    if (!resume_match_id.empty()) {
+                        if (queue_client_msg(ClientMatchReconnect{resume_match_id})) {
+                            NTR_LOG("[online] requesting match session resume\n");
+                        }
+                    }
                 } else if (const auto* q = std::get_if<ServerQueued>(&decoded)) {
                     state.store(OnlineState::Queued, std::memory_order_release);
                     NTR_LOG("[online] queued at position %zu/%zu (wait ~%llu s)\n",
@@ -3587,6 +4816,23 @@ struct OnlineBridge::Impl {
                     }
                 } else if (std::holds_alternative<ServerError>(decoded)) {
                     NTR_LOG("[online] gateway rejected request\n");
+                }
+
+                if (match_client) {
+                    match_client->apply_server_message(decoded);
+                    if (std::holds_alternative<ServerMatchReconnected>(decoded)) {
+                        std::vector<MatchFrame> replay;
+                        const size_t n = match_client->collect_replay_frames(replay);
+                        if (n > 0) {
+                            NTR_LOG("[online] replaying %zu unacknowledged match frames\n", n);
+                            for (const MatchFrame& f : replay) {
+                                queue_client_msg(ClientMatchFrame{f});
+                            }
+                        }
+                    } else if (const auto* warn = std::get_if<ServerMatchDesyncWarning>(&decoded)) {
+                        NTR_LOG("[online] match sync mismatch (%u/%u)\n",
+                                unsigned(warn->mismatch_count), unsigned(warn->max_mismatches));
+                    }
                 }
 
                 push_recv(std::move(decoded));
@@ -3606,9 +4852,9 @@ struct OnlineBridge::Impl {
                 std::lock_guard<std::mutex> lk(send_mu);
                 return !send_queue.empty();
             }();
-            if (!read_any && (!have_more_send || write_blocked)) {
-                const bool want_write = (tx_off < tx_buf.size()) || have_more_send;
-                transport->poll_ready(25, want_write);
+            const bool have_tx_pending = (tx_off < tx_buf.size()) || have_more_send;
+            if (!read_any && (!have_tx_pending || write_blocked)) {
+                transport->poll_ready(25, have_tx_pending);
             }
         }
 
@@ -3623,6 +4869,7 @@ struct OnlineBridge::Impl {
         }
 
         detach_transport();
+        if (match_client) match_client->mark_transport_disconnected();
         state.store(OnlineState::Disconnected, std::memory_order_release);
         NTR_LOG("[online] transport disconnected\n");
     }
@@ -3682,6 +4929,51 @@ bool OnlineBridge::start(OnlineConfig config, OnlineBridgeOptions options) {
     return true;
 }
 
+bool OnlineBridge::reconnect(OnlineConfig config, OnlineBridgeOptions options) {
+    ParsedServerUrl parsed;
+    if (!parse_and_validate_server_url(config.server_url, parsed)) {
+        config.clear_secret();
+        NTR_LOG("[online] invalid server url rejected\n");
+        return false;
+    }
+    if (!is_valid_ticket(config.ticket)) {
+        config.clear_secret();
+        NTR_LOG("[online] invalid session credentials rejected\n");
+        return false;
+    }
+    if (parsed.use_tls && !options.transport_factory) {
+        config.clear_secret();
+        NTR_LOG("[online] tls transport backend unavailable for wss endpoint\n");
+        return false;
+    }
+
+    std::unique_ptr<MatchSessionClient> preserved_match;
+    if (impl_) {
+        impl_->stop_requested.store(true, std::memory_order_release);
+        impl_->wake_io();
+        if (impl_->io_thread.joinable()) impl_->io_thread.join();
+        preserved_match = std::move(impl_->match_client);
+        impl_.reset();
+    }
+
+    if (preserved_match) {
+        preserved_match->mark_transport_disconnected();
+        if (config.reconnect_match_id.empty()) {
+            config.reconnect_match_id = preserved_match->pending_reconnect_match_id();
+        }
+    }
+
+    auto impl = std::make_unique<Impl>(state_, std::move(preserved_match));
+    impl->config = std::move(config);
+    impl->url = std::move(parsed);
+    impl->options = std::move(options);
+
+    state_.store(OnlineState::Connecting, std::memory_order_release);
+    impl_ = std::move(impl);
+    impl_->io_thread = std::thread([ptr = impl_.get()]() { ptr->io_main(); });
+    return true;
+}
+
 void OnlineBridge::stop() {
     if (!impl_) {
         state_.store(OnlineState::Dormant, std::memory_order_release);
@@ -3713,11 +5005,118 @@ bool OnlineBridge::send_move(uint32_t map_id,
 
 bool OnlineBridge::send_chat(ChatChannel channel, std::string text) {
     if (text.empty() || !is_valid_utf8(text)) return false;
+    if (const auto* lang = std::get_if<ChatChannelLanguage>(&channel); lang && lang->lang.empty()) {
+        return false;
+    }
     return send(ClientChat{std::move(channel), std::move(text)});
 }
 
 bool OnlineBridge::send_ping(uint64_t seq) {
     return send(ClientPing{seq});
+}
+
+bool OnlineBridge::send_join_matchmaking(MatchMode mode) {
+    if (!impl_ || !is_active()) return false;
+    return send(ClientJoinMatchmaking{mode});
+}
+
+bool OnlineBridge::send_leave_matchmaking() {
+    if (!impl_ || !is_active()) return false;
+    return send(ClientLeaveMatchmaking{});
+}
+
+bool OnlineBridge::send_match_challenge(std::string target_character_id) {
+    if (!impl_ || !is_active()) return false;
+    if (target_character_id.empty() || !is_valid_utf8(target_character_id)) return false;
+    return send(ClientMatchChallenge{std::move(target_character_id)});
+}
+
+bool OnlineBridge::send_match_challenge_respond(std::string challenge_id, bool accept) {
+    if (!impl_ || !is_active()) return false;
+    if (challenge_id.empty() || !is_valid_utf8(challenge_id)) return false;
+    if (impl_->match_client) {
+        impl_->match_client->dismiss_challenge(challenge_id);
+    }
+    return send(ClientMatchChallengeRespond{std::move(challenge_id), accept});
+}
+
+bool OnlineBridge::send_match_frame(uint32_t tick,
+                                    uint32_t input_bits,
+                                    uint16_t stylus_x,
+                                    uint16_t stylus_y,
+                                    MatchActionKind action_kind,
+                                    const uint8_t* ram_snapshot,
+                                    size_t ram_snapshot_len,
+                                    std::optional<uint64_t> state_hash_override) {
+    const OnlineState st = state();
+    if (!impl_ || st == OnlineState::Dormant || st == OnlineState::Disconnected || !impl_->match_client) {
+        return false;
+    }
+    MatchFrame frame;
+    if (!impl_->match_client->build_local_frame(tick,
+                                                input_bits,
+                                                stylus_x,
+                                                stylus_y,
+                                                action_kind,
+                                                ram_snapshot,
+                                                ram_snapshot_len,
+                                                state_hash_override,
+                                                frame)) {
+        return false;
+    }
+    return impl_->enqueue_send(ClientMatchFrame{std::move(frame)});
+}
+
+bool OnlineBridge::send_match_goal_event(uint32_t tick, MatchSide scorer_side) {
+    if (!impl_ || !is_active() || !impl_->match_client) return false;
+    const RealtimeMatchState st = impl_->match_client->state();
+    if (!st.is_participant() || st.phase == MatchPhase::Finished || tick > kMaxMatchTicks) return false;
+    const uint8_t cur_score = (scorer_side == MatchSide::Home) ? st.score_home : st.score_away;
+    if (cur_score >= kMaxMatchScore) return false;
+    return send(ClientMatchGoalEvent{st.match_id, tick, scorer_side});
+}
+
+bool OnlineBridge::send_match_phase_event(uint32_t tick, MatchPhase next_phase) {
+    if (!impl_ || !is_active() || !impl_->match_client) return false;
+    const RealtimeMatchState st = impl_->match_client->state();
+    if (!st.is_participant() || st.phase == MatchPhase::Finished || tick > kMaxMatchTicks) return false;
+    if (!valid_match_phase_transition(st.phase, next_phase, st.score_home, st.score_away)) return false;
+    return send(ClientMatchPhaseEvent{st.match_id, tick, next_phase});
+}
+
+bool OnlineBridge::send_match_spectate(std::string match_id) {
+    if (!impl_ || !is_active()) return false;
+    if (match_id.empty() || !is_valid_utf8(match_id)) return false;
+    if (impl_->match_client && impl_->match_client->is_participant()) return false;
+    return send(ClientMatchSpectate{std::move(match_id)});
+}
+
+bool OnlineBridge::send_match_leave_spectate() {
+    if (!impl_ || !is_active() || !impl_->match_client) return false;
+    const RealtimeMatchState st = impl_->match_client->state();
+    if (!st.is_spectator() || st.match_id.empty()) return false;
+    return send(ClientMatchLeaveSpectate{st.match_id});
+}
+
+bool OnlineBridge::send_match_reconnect(std::string match_id) {
+    if (!impl_ || !is_active()) return false;
+    if (match_id.empty() && impl_->match_client) {
+        match_id = impl_->match_client->pending_reconnect_match_id();
+        if (match_id.empty()) {
+            const RealtimeMatchState st = impl_->match_client->state();
+            if (st.is_participant()) match_id = st.match_id;
+        }
+    }
+    if (match_id.empty() || !is_valid_utf8(match_id)) return false;
+    return send(ClientMatchReconnect{std::move(match_id)});
+}
+
+bool OnlineBridge::send_submit_match_result(uint8_t my_score, uint8_t opponent_score, bool forfeited) {
+    if (!impl_ || !is_active() || !impl_->match_client) return false;
+    if (my_score > kMaxMatchScore || opponent_score > kMaxMatchScore) return false;
+    const RealtimeMatchState st = impl_->match_client->state();
+    if (!st.is_participant() || st.match_id.empty()) return false;
+    return send(ClientSubmitMatchResult{st.match_id, my_score, opponent_score, forfeited});
 }
 
 bool OnlineBridge::poll_message(ServerMessage& out) {
@@ -3739,6 +5138,26 @@ size_t OnlineBridge::drain_messages(std::vector<ServerMessage>& out, size_t max_
         ++n;
     }
     return n;
+}
+
+RealtimeMatchState OnlineBridge::match_state() const {
+    if (!impl_ || !impl_->match_client) return RealtimeMatchState{};
+    return impl_->match_client->state();
+}
+
+std::optional<PendingMatchChallenge> OnlineBridge::pending_match_challenge() const {
+    if (!impl_ || !impl_->match_client) return std::nullopt;
+    return impl_->match_client->latest_challenge();
+}
+
+bool OnlineBridge::poll_relayed_match_frame(RelayedMatchFrame& out) {
+    if (!impl_ || !impl_->match_client) return false;
+    return impl_->match_client->poll_relayed_frame(out);
+}
+
+size_t OnlineBridge::drain_relayed_match_frames(std::vector<RelayedMatchFrame>& out, size_t max_count) {
+    if (!impl_ || !impl_->match_client || max_count == 0) return 0;
+    return impl_->match_client->drain_relayed_frames(out, max_count);
 }
 
 OnlineStats OnlineBridge::stats() const noexcept {

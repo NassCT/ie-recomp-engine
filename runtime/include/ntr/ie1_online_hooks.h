@@ -230,6 +230,19 @@ private:
 // Latin accents, collapses whitespace, and caps length to max_chars (with "..." ellipsis).
 std::string sanitize_hud_text(std::string_view input, size_t max_chars = kMaxHudNoticeChars);
 
+// Bounds-checked ARM9 main RAM checkpoint hash helper for real-time PvP anti-desync.
+// When ram_len == 0, hashes match metadata only and returns true. When ram_len > 0,
+// validates [ram_addr, ram_addr + ram_len) strictly inside ARM9 main RAM before hashing.
+bool compute_ie1_ram_match_hash(const Arm9RamView& ram,
+                                uint32_t ram_addr,
+                                size_t ram_len,
+                                uint64_t rng_seed,
+                                uint32_t tick,
+                                MatchPhase phase,
+                                uint8_t score_home,
+                                uint8_t score_away,
+                                uint64_t& out_hash) noexcept;
+
 struct OnlineHudState {
     bool visible = false;               // Strictly false in Solo / Dormant mode
     OnlineState state = OnlineState::Dormant;
@@ -242,6 +255,13 @@ struct OnlineHudState {
     size_t queue_len = 0;
     uint64_t estimated_wait_secs = 0;
     int64_t rtt_ms = -1;
+    bool in_match = false;
+    bool match_spectating = false;
+    bool match_opponent_disconnected = false;
+    MatchPhase match_phase = MatchPhase::Warmup;
+    uint8_t match_score_home = 0;
+    uint8_t match_score_away = 0;
+    uint8_t match_desync_warnings = 0;
     std::string status_line;            // Printable ASCII badge text
     std::string notice_line;            // Printable ASCII chat/server toast (empty if expired)
 };
@@ -288,6 +308,10 @@ public:
                OnlineConfig config,
                OnlineSessionOptions options = {});
 
+    // Reconnects the WebSocket transport using a fresh ticket while preserving active
+    // real-time PvP match state and unacknowledged frames for seamless MatchReconnect.
+    bool reconnect_session(OnlineConfig config, OnlineBridgeOptions bridge_options = {});
+
     // Cleanly disconnects OnlineBridge, resets session state, and returns to Dormant.
     // Safe and zero-cost to call repeatedly or in Solo mode.
     void stop();
@@ -315,6 +339,33 @@ public:
     bool send_chat(ChatChannel channel, std::string text);
     bool send_ping(uint64_t seq);
     bool switch_channel(uint16_t channel_id);
+
+    // Real-time PvP match helpers (Roadmap 5.3; strict no-op returning false in Solo mode).
+    bool join_matchmaking(MatchMode mode);
+    bool leave_matchmaking();
+    bool challenge_player(std::string target_character_id);
+    bool respond_match_challenge(std::string challenge_id, bool accept);
+    bool send_match_frame(uint32_t tick,
+                          uint32_t input_bits,
+                          uint16_t stylus_x,
+                          uint16_t stylus_y,
+                          MatchActionKind action_kind = MatchActionKind::Input,
+                          const Arm9RamView* ram = nullptr,
+                          uint32_t ram_addr = 0,
+                          size_t ram_len = 0,
+                          std::optional<uint64_t> state_hash_override = std::nullopt);
+    bool send_match_goal(uint32_t tick, MatchSide scorer_side);
+    bool send_match_phase(uint32_t tick, MatchPhase next_phase);
+    bool spectate_match(std::string match_id);
+    bool leave_spectate();
+    bool reconnect_match(std::string match_id = {});
+    bool submit_match_result(uint8_t my_score, uint8_t opponent_score, bool forfeited = false);
+
+    RealtimeMatchState match_state() const;
+    std::optional<PendingMatchChallenge> pending_match_challenge() const;
+    bool poll_relayed_match_frame(RelayedMatchFrame& out);
+    size_t drain_relayed_match_frames(std::vector<RelayedMatchFrame>& out, size_t max_count = 64);
+    const MatchSessionClient& match_client() const noexcept { return match_client_; }
 
     Cartridge cartridge() const noexcept { return cartridge_; }
     bool chat_restricted_by_age() const noexcept { return chat_restricted_by_age_; }
@@ -344,6 +395,7 @@ private:
     OnlineBridge bridge_;
     RemotePlayerTracker tracker_;
     MoveThrottle throttle_;
+    MatchSessionClient match_client_;
     Ie1OverworldSnapshot last_snapshot_;
 
     std::string local_character_id_;

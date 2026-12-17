@@ -49,3 +49,10 @@
 // Widescreen 3D sprite/character culling (wide_touch.cpp): NNS_G3dWorldPosToScrPos called
 // by Sprite3D_IsOnScreen (0x0207eee8) to project 3D sprites into screen coordinates.
 #define NTR_WIDE_WORLD_TO_SCR 0x0208CE60u
+
+// Widescreen touch & bag (wide_touch.cpp): intentionally left undefined on YEEJ.
+// Verified in ARM9/ov000 disassembly: Input_PollTouch (0x020393C8) writes TPData to 0x020FB620,
+// but the 2008 Japanese release lacks EU IE1's draggable bag icon (backported from IE2):
+// FieldMenu_Init (ov000 0x021048FC) places button 0x18 at fixed (224, 0) with no Bag_GetPlace,
+// and FieldMenu_OnTouch (ov000 0x02105DC4) only handles tap (event == 2) with no drag branch
+// or Bag_SetPlace. Keeping NTR_WIDE_TOUCH_* / NTR_WIDE_BAG_* undefined avoids field regressions.

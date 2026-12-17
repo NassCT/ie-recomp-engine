@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">IE Recomp</string>
+    <string name="launcher_subtitle">ゲームライブラリ</string>
+    <string name="import_module">ゲームモジュールをインポート（.iemod / .zip）</string>
+    <string name="no_modules_installed">ゲームモジュールがまだインストールされていません。\nお持ちのカートリッジからPCで.iemodモジュールを作成し、ここにインポートしてください。</string>
+    <string name="play_game">プレイ</string>
+    <string name="remove_module">削除</string>
+    <string name="incompatible_module">エンジン%1$s向けにPCでこのモジュールを再作成してください</string>
+    <string name="installing_module">モジュールを検証してインストールしています…</string>
+    <string name="module_installed">モジュールをインストールしました：%1$s</string>
+    <string name="module_removed">モジュールを削除しました（セーブデータは保持）：%1$s</string>
+    <string name="trust_signer_title">新しいPC署名鍵を信頼しますか？</string>
+    <string name="trust_signer_message">このモジュールは新しい鍵で署名されています：\n%1$s\n\nこのPC鍵を信頼してモジュールをインストールしますか？</string>
+    <string name="trust_action">信頼してインストール</string>
+    <string name="cancel_action">キャンセル</string>
+</resources>

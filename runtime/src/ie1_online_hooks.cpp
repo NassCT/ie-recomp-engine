@@ -194,7 +194,8 @@ const char* fold_unicode_to_ascii(uint32_t cp) noexcept {
         case 0x00ABu:
         case 0x00BBu:
         case 0x201Cu:
-        case 0x201Du: return "\"";
+        case 0x201Du:
+        case 0x201Eu: return "\"";
         case 0x00B7u: return "-";
         case 0x00BFu: return "?";
         case 0x00C0u: case 0x00C1u: case 0x00C2u: case 0x00C3u: case 0x00C4u: case 0x00C5u: return "A";
@@ -756,6 +757,30 @@ std::string sanitize_hud_text(std::string_view input, size_t max_chars) {
     return out;
 }
 
+// --- Bounds-checked RAM match checkpoint hash ------------------------------------
+
+bool compute_ie1_ram_match_hash(const Arm9RamView& ram,
+                                uint32_t ram_addr,
+                                size_t ram_len,
+                                uint64_t rng_seed,
+                                uint32_t tick,
+                                MatchPhase phase,
+                                uint8_t score_home,
+                                uint8_t score_away,
+                                uint64_t& out_hash) noexcept {
+    if (ram_len == 0) {
+        out_hash = compute_match_state_hash(rng_seed, tick, phase, score_home, score_away, nullptr, 0);
+        return true;
+    }
+    size_t off = 0;
+    if (!ram_offset_checked(ram, ram_addr, ram_len, off)) {
+        return false;
+    }
+    out_hash = compute_match_state_hash(rng_seed, tick, phase, score_home, score_away,
+                                        ram.main_ram + off, ram_len);
+    return true;
+}
+
 // --- OnlineSessionController -----------------------------------------------------
 
 OnlineSessionController::OnlineSessionController() noexcept = default;
@@ -771,6 +796,7 @@ void OnlineSessionController::reset_session_state() noexcept {
     overworld_reader_ = nullptr;
     tracker_.clear();
     throttle_.reset();
+    match_client_.reset();
     last_snapshot_ = Ie1OverworldSnapshot{};
     local_character_id_.clear();
     local_name_.clear();
@@ -861,6 +887,24 @@ bool OnlineSessionController::start(std::string_view game_code_or_id,
     return true;
 }
 
+bool OnlineSessionController::reconnect_session(OnlineConfig config,
+                                                OnlineBridgeOptions bridge_options) {
+    if (!active_) {
+        config.clear_secret();
+        return false;
+    }
+    match_client_.mark_transport_disconnected();
+    if (config.reconnect_match_id.empty()) {
+        config.reconnect_match_id = match_client_.pending_reconnect_match_id();
+    }
+    if (!bridge_.reconnect(std::move(config), std::move(bridge_options))) {
+        return false;
+    }
+    welcomed_ = false;
+    NTR_LOG("[online] IE1 session reconnecting\n");
+    return true;
+}
+
 void OnlineSessionController::stop() {
     if (!active_ && !bridge_.is_active()) {
         return;
@@ -887,7 +931,7 @@ OnlineTickReport OnlineSessionController::tick(const Arm9RamView& ram, uint64_t 
 
     report.players_evicted = tracker_.tick(now_ms);
 
-    if (bridge_.state() == OnlineState::Connected && welcomed_) {
+    if (bridge_.state() == OnlineState::Connected && welcomed_ && !match_client_.has_active_match()) {
         Ie1OverworldSnapshot snap;
         bool got_snap = false;
         if (overworld_reader_) {
@@ -983,6 +1027,65 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
         return;
     }
 
+    if (match_client_.apply_server_message(msg)) {
+        if (const auto* ch = std::get_if<ServerMatchChallenged>(&msg)) {
+            set_notice("Challenge from " + ch->from_name, now_ms);
+        } else if (std::holds_alternative<ServerMatchChallengeDeclined>(msg)) {
+            set_notice("Match challenge declined", now_ms);
+        } else if (const auto* started = std::get_if<ServerMatchSessionStarted>(&msg)) {
+            set_notice("Match live: " + started->session.home_name + " vs " + started->session.away_name,
+                       now_ms);
+        } else if (const auto* score = std::get_if<ServerMatchScoreUpdated>(&msg)) {
+            set_notice("GOAL! " + std::to_string(score->score_home) + "-" +
+                           std::to_string(score->score_away),
+                       now_ms);
+        } else if (const auto* ph = std::get_if<ServerMatchPhaseChanged>(&msg)) {
+            set_notice(std::string("Match phase: ") + match_phase_str(ph->phase), now_ms);
+        } else if (const auto* warn = std::get_if<ServerMatchDesyncWarning>(&msg)) {
+            if (warn->aborted) {
+                set_notice("Match aborted: sync mismatch", now_ms);
+            } else {
+                set_notice("Sync check mismatch (" + std::to_string(warn->mismatch_count) + "/" +
+                               std::to_string(warn->max_mismatches) + ")",
+                           now_ms);
+            }
+        } else if (const auto* spec = std::get_if<ServerMatchSpectateStarted>(&msg)) {
+            set_notice("Spectating " + spec->session.home_name + " vs " + spec->session.away_name,
+                       now_ms);
+        } else if (const auto* spec_end = std::get_if<ServerMatchSpectateEnded>(&msg)) {
+            if (spec_end->reason.empty()) {
+                set_notice("Spectate ended", now_ms);
+            } else {
+                set_notice("Spectate ended: " + spec_end->reason, now_ms);
+            }
+        } else if (const auto* dc = std::get_if<ServerMatchPlayerDisconnected>(&msg)) {
+            set_notice("Player disconnected (" + std::to_string(dc->grace_secs) + "s grace)", now_ms);
+        } else if (std::holds_alternative<ServerMatchPlayerReconnected>(msg)) {
+            set_notice("Player reconnected", now_ms);
+        } else if (const auto* recon = std::get_if<ServerMatchReconnected>(&msg)) {
+            if (active_ && bridge_.state() == OnlineState::Connected) {
+                std::vector<MatchFrame> replay;
+                const size_t n = match_client_.collect_replay_frames(replay);
+                if (n > 0) {
+                    NTR_LOG("[online] replaying %zu unacknowledged match frames\n", n);
+                    for (const MatchFrame& f : replay) {
+                        bridge_.send(ClientMatchFrame{f});
+                    }
+                }
+            }
+            set_notice("Match resumed (" + std::to_string(recon->session.score_home) + "-" +
+                           std::to_string(recon->session.score_away) + ")",
+                       now_ms);
+        } else if (const auto* done = std::get_if<ServerMatchCompleted>(&msg)) {
+            std::string line = std::string("Match ") + match_status_str(done->status) + " (Elo ";
+            if (done->elo_delta >= 0) line.push_back('+');
+            line += std::to_string(done->elo_delta);
+            line.push_back(')');
+            set_notice(std::move(line), now_ms);
+        }
+        return;
+    }
+
     if (const auto* invite = std::get_if<ServerPartyInvited>(&msg)) {
         set_notice("Party invite from " + invite->from_name, now_ms);
         return;
@@ -1039,6 +1142,15 @@ OnlineHudState OnlineSessionController::hud_state(uint64_t now_ms) const {
     hud.estimated_wait_secs = estimated_wait_secs_;
     hud.rtt_ms = bridge_.stats().last_rtt_ms;
 
+    const RealtimeMatchState ms = match_client_.state();
+    hud.in_match = ms.active;
+    hud.match_spectating = ms.is_spectator();
+    hud.match_opponent_disconnected = ms.opponent_disconnected;
+    hud.match_phase = ms.phase;
+    hud.match_score_home = ms.score_home;
+    hud.match_score_away = ms.score_away;
+    hud.match_desync_warnings = ms.desync_warning_count;
+
     char buf[128] = {};
     switch (st) {
         case OnlineState::Connecting:
@@ -1057,7 +1169,29 @@ OnlineHudState OnlineSessionController::hud_state(uint64_t now_ms) const {
             }
             break;
         case OnlineState::Connected:
-            if (hud.rtt_ms >= 0) {
+            if (ms.active) {
+                const char* prefix = ms.is_spectator() ? "Spec" : "PvP";
+                if (ms.opponent_disconnected) {
+                    std::snprintf(buf, sizeof(buf), "%s %u-%u | %s | OPP DC",
+                                  prefix,
+                                  static_cast<unsigned>(ms.score_home),
+                                  static_cast<unsigned>(ms.score_away),
+                                  match_phase_str(ms.phase));
+                } else if (hud.rtt_ms >= 0) {
+                    std::snprintf(buf, sizeof(buf), "%s %u-%u | %s | %lldms",
+                                  prefix,
+                                  static_cast<unsigned>(ms.score_home),
+                                  static_cast<unsigned>(ms.score_away),
+                                  match_phase_str(ms.phase),
+                                  static_cast<long long>(hud.rtt_ms));
+                } else {
+                    std::snprintf(buf, sizeof(buf), "%s %u-%u | %s",
+                                  prefix,
+                                  static_cast<unsigned>(ms.score_home),
+                                  static_cast<unsigned>(ms.score_away),
+                                  match_phase_str(ms.phase));
+                }
+            } else if (hud.rtt_ms >= 0) {
                 std::snprintf(buf, sizeof(buf), "Online Ch %u | %zu nearby | %lldms",
                               static_cast<unsigned>(current_channel_id_),
                               hud.visible_players,
@@ -1099,6 +1233,139 @@ bool OnlineSessionController::send_ping(uint64_t seq) {
 bool OnlineSessionController::switch_channel(uint16_t channel_id) {
     if (!active_ || channel_id == 0) return false;
     return bridge_.send(ClientSwitchChannel{channel_id});
+}
+
+bool OnlineSessionController::join_matchmaking(MatchMode mode) {
+    if (!active_) return false;
+    return bridge_.send_join_matchmaking(mode);
+}
+
+bool OnlineSessionController::leave_matchmaking() {
+    if (!active_) return false;
+    return bridge_.send_leave_matchmaking();
+}
+
+bool OnlineSessionController::challenge_player(std::string target_character_id) {
+    if (!active_) return false;
+    return bridge_.send_match_challenge(std::move(target_character_id));
+}
+
+bool OnlineSessionController::respond_match_challenge(std::string challenge_id, bool accept) {
+    if (!active_) return false;
+    match_client_.dismiss_challenge(challenge_id);
+    return bridge_.send_match_challenge_respond(std::move(challenge_id), accept);
+}
+
+bool OnlineSessionController::send_match_frame(uint32_t tick,
+                                               uint32_t input_bits,
+                                               uint16_t stylus_x,
+                                               uint16_t stylus_y,
+                                               MatchActionKind action_kind,
+                                               const Arm9RamView* ram,
+                                               uint32_t ram_addr,
+                                               size_t ram_len,
+                                               std::optional<uint64_t> state_hash_override) {
+    if (!active_ || bridge_.state() == OnlineState::Dormant ||
+        bridge_.state() == OnlineState::Disconnected) {
+        return false;
+    }
+    const uint8_t* snap_ptr = nullptr;
+    size_t snap_len = 0;
+    if (ram != nullptr && ram_len > 0) {
+        size_t off = 0;
+        if (!ram_offset_checked(*ram, ram_addr, ram_len, off)) {
+            return false;
+        }
+        snap_ptr = ram->main_ram + off;
+        snap_len = ram_len;
+    }
+    MatchFrame frame;
+    if (!match_client_.build_local_frame(tick,
+                                         input_bits,
+                                         stylus_x,
+                                         stylus_y,
+                                         action_kind,
+                                         snap_ptr,
+                                         snap_len,
+                                         state_hash_override,
+                                         frame)) {
+        return false;
+    }
+    return bridge_.send(ClientMatchFrame{std::move(frame)});
+}
+
+bool OnlineSessionController::send_match_goal(uint32_t tick, MatchSide scorer_side) {
+    if (!active_) return false;
+    const RealtimeMatchState st = match_client_.state();
+    if (!st.is_participant() || st.phase == MatchPhase::Finished || tick > kMaxMatchTicks) return false;
+    const uint8_t cur_score = (scorer_side == MatchSide::Home) ? st.score_home : st.score_away;
+    if (cur_score >= kMaxMatchScore) return false;
+    return bridge_.send(ClientMatchGoalEvent{st.match_id, tick, scorer_side});
+}
+
+bool OnlineSessionController::send_match_phase(uint32_t tick, MatchPhase next_phase) {
+    if (!active_) return false;
+    const RealtimeMatchState st = match_client_.state();
+    if (!st.is_participant() || st.phase == MatchPhase::Finished || tick > kMaxMatchTicks) return false;
+    if (!valid_match_phase_transition(st.phase, next_phase, st.score_home, st.score_away)) return false;
+    return bridge_.send(ClientMatchPhaseEvent{st.match_id, tick, next_phase});
+}
+
+bool OnlineSessionController::spectate_match(std::string match_id) {
+    if (!active_) return false;
+    if (match_client_.is_participant()) return false;
+    return bridge_.send_match_spectate(std::move(match_id));
+}
+
+bool OnlineSessionController::leave_spectate() {
+    if (!active_) return false;
+    const RealtimeMatchState st = match_client_.state();
+    if (!st.is_spectator() || st.match_id.empty()) return false;
+    return bridge_.send(ClientMatchLeaveSpectate{st.match_id});
+}
+
+bool OnlineSessionController::reconnect_match(std::string match_id) {
+    if (!active_) return false;
+    if (match_id.empty()) {
+        match_id = match_client_.pending_reconnect_match_id();
+        if (match_id.empty()) {
+            const RealtimeMatchState st = match_client_.state();
+            if (st.is_participant()) match_id = st.match_id;
+        }
+    }
+    if (match_id.empty() || !is_valid_utf8(match_id)) return false;
+    return bridge_.send(ClientMatchReconnect{std::move(match_id)});
+}
+
+bool OnlineSessionController::submit_match_result(uint8_t my_score,
+                                                  uint8_t opponent_score,
+                                                  bool forfeited) {
+    if (!active_) return false;
+    if (my_score > kMaxMatchScore || opponent_score > kMaxMatchScore) return false;
+    const RealtimeMatchState st = match_client_.state();
+    if (!st.is_participant() || st.match_id.empty()) return false;
+    return bridge_.send(ClientSubmitMatchResult{st.match_id, my_score, opponent_score, forfeited});
+}
+
+RealtimeMatchState OnlineSessionController::match_state() const {
+    if (!active_) return RealtimeMatchState{};
+    return match_client_.state();
+}
+
+std::optional<PendingMatchChallenge> OnlineSessionController::pending_match_challenge() const {
+    if (!active_) return std::nullopt;
+    return match_client_.latest_challenge();
+}
+
+bool OnlineSessionController::poll_relayed_match_frame(RelayedMatchFrame& out) {
+    if (!active_) return false;
+    return match_client_.poll_relayed_frame(out);
+}
+
+size_t OnlineSessionController::drain_relayed_match_frames(std::vector<RelayedMatchFrame>& out,
+                                                           size_t max_count) {
+    if (!active_ || max_count == 0) return 0;
+    return match_client_.drain_relayed_frames(out, max_count);
 }
 
 }  // namespace ntr::online

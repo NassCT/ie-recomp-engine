@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -35,8 +36,17 @@ inline constexpr size_t kMaxPartyMembers = 4;
 inline constexpr size_t kMaxTradeItems = 8;
 inline constexpr uint16_t kMaxTradeItemQty = 99;
 inline constexpr uint8_t kMaxMatchScore = 99;
+inline constexpr size_t kMaxMatchSpectators = 16;
+inline constexpr uint64_t kDefaultMatchReconnectGraceSecs = 30;
+inline constexpr uint32_t kMatchCheckpointIntervalTicks = 60;
+inline constexpr uint8_t kMatchMaxDesyncMismatches = 3;
+inline constexpr uint16_t kDsScreenWidth = 256;
+inline constexpr uint16_t kDsScreenHeight = 192;
+inline constexpr uint16_t kMaxMatchStylusX = kDsScreenWidth - 1;   // 255 (strict DS pixel bound)
+inline constexpr uint16_t kMaxMatchStylusY = kDsScreenHeight - 1;  // 191 (strict DS pixel bound)
+inline constexpr uint32_t kMaxMatchTicks = 1000000;
 
-// Client transport and queue safety bounds.
+// Client transport, queue, and real-time match safety bounds.
 inline constexpr size_t kMaxWsFrameBytes = 64 * 1024;
 inline constexpr size_t kServerMaxWsFrameBytes = 16 * 1024;
 inline constexpr size_t kSendQueueCapacity = 128;
@@ -44,6 +54,9 @@ inline constexpr size_t kRecvQueueCapacity = 256;
 inline constexpr size_t kDefaultMaxTrackedPlayers = 64;
 inline constexpr uint64_t kDefaultStalePlayerTimeoutMs = 10000;
 inline constexpr uint64_t kDefaultInterpWindowMs = 100;
+inline constexpr size_t kMatchRelayRingCapacity = 256;
+inline constexpr size_t kMatchPendingFrameHistoryCapacity = 128;
+inline constexpr size_t kMaxPendingMatchChallenges = 8;
 
 // --- Shared wire enums and data types --------------------------------------------
 
@@ -114,6 +127,8 @@ using ChatChannel = std::variant<
     ChatChannelClub>;
 
 bool chat_channel_restricted_under_16(const ChatChannel& channel) noexcept;
+// Validates known project language channel codes ("en", "fr", "it", "es", "de", "ja").
+bool is_supported_chat_language(std::string_view lang) noexcept;
 
 enum class RoomKind : uint8_t {
     FriendlyMatch,  // "friendly_match"
@@ -142,6 +157,97 @@ enum class MatchStatus : uint8_t {
 
 const char* match_status_str(MatchStatus status) noexcept;
 bool parse_match_status(std::string_view s, MatchStatus& out) noexcept;
+
+enum class MatchPhase : uint8_t {
+    Warmup,      // "warmup"
+    FirstHalf,   // "first_half"
+    HalfTime,    // "half_time"
+    SecondHalf,  // "second_half"
+    ExtraTime,   // "extra_time"
+    Penalties,   // "penalties"
+    Finished,    // "finished"
+};
+
+const char* match_phase_str(MatchPhase phase) noexcept;
+bool parse_match_phase(std::string_view s, MatchPhase& out) noexcept;
+bool valid_match_phase_transition(MatchPhase current,
+                                  MatchPhase next,
+                                  uint8_t score_home,
+                                  uint8_t score_away) noexcept;
+
+enum class MatchSide : uint8_t {
+    Home,  // "home"
+    Away,  // "away"
+};
+
+const char* match_side_str(MatchSide side) noexcept;
+bool parse_match_side(std::string_view s, MatchSide& out) noexcept;
+constexpr MatchSide match_side_other(MatchSide side) noexcept {
+    return (side == MatchSide::Home) ? MatchSide::Away : MatchSide::Home;
+}
+
+enum class MatchActionKind : uint8_t {
+    Input,         // "input"
+    Hissatsu,      // "hissatsu"
+    Tactics,       // "tactics"
+    Substitution,  // "substitution"
+    Timeout,       // "timeout"
+};
+
+const char* match_action_kind_str(MatchActionKind kind) noexcept;
+bool parse_match_action_kind(std::string_view s, MatchActionKind& out) noexcept;
+
+bool valid_match_stylus(uint16_t x, uint16_t y) noexcept;
+void clamp_match_stylus(uint16_t& x, uint16_t& y) noexcept;
+constexpr bool is_match_checkpoint_tick(uint32_t tick) noexcept {
+    return tick > 0 && (tick % kMatchCheckpointIntervalTicks) == 0;
+}
+
+struct MatchFrame {
+    std::string match_id;
+    uint64_t seq = 0;
+    uint32_t tick = 0;
+    uint32_t input_bits = 0;
+    uint16_t stylus_x = 0;
+    uint16_t stylus_y = 0;
+    MatchActionKind action_kind = MatchActionKind::Input;
+    std::optional<uint64_t> state_hash;
+
+    bool operator==(const MatchFrame&) const = default;
+};
+
+struct MatchSessionSnapshot {
+    std::string match_id;
+    uint64_t rng_seed = 0;
+    MatchMode mode = MatchMode::Friendly;
+    bool rated = false;
+    std::string home_character_id;
+    std::string home_name;
+    Cartridge home_cartridge = Cartridge::Ie1Fr;
+    std::string away_character_id;
+    std::string away_name;
+    Cartridge away_cartridge = Cartridge::Ie1Fr;
+    MatchPhase phase = MatchPhase::Warmup;
+    uint8_t score_home = 0;
+    uint8_t score_away = 0;
+    uint32_t tick = 0;
+    size_t spectator_count = 0;
+    bool home_connected = true;
+    bool away_connected = true;
+    int64_t started_at_ms = 0;
+
+    bool operator==(const MatchSessionSnapshot&) const = default;
+};
+
+// Deterministic endian-independent 64-bit FNV-1a anti-desync checkpoint hash over
+// match seed, simulation tick, phase, authoritative score, and optional RAM snapshot.
+uint64_t compute_match_state_hash(uint64_t rng_seed,
+                                  uint32_t tick,
+                                  MatchPhase phase,
+                                  uint8_t score_home,
+                                  uint8_t score_away,
+                                  const uint8_t* ram_snapshot = nullptr,
+                                  size_t ram_snapshot_len = 0) noexcept;
 
 struct MatchOpponent {
     std::string character_id;
@@ -246,6 +352,51 @@ struct ClientLeaveMatchmaking {
     bool operator==(const ClientLeaveMatchmaking&) const = default;
 };
 
+struct ClientMatchChallenge {
+    std::string target_character_id;
+    bool operator==(const ClientMatchChallenge&) const = default;
+};
+
+struct ClientMatchChallengeRespond {
+    std::string challenge_id;
+    bool accept = false;
+    bool operator==(const ClientMatchChallengeRespond&) const = default;
+};
+
+struct ClientMatchFrame {
+    MatchFrame frame;
+    bool operator==(const ClientMatchFrame&) const = default;
+};
+
+struct ClientMatchGoalEvent {
+    std::string match_id;
+    uint32_t tick = 0;
+    MatchSide scorer_side = MatchSide::Home;
+    bool operator==(const ClientMatchGoalEvent&) const = default;
+};
+
+struct ClientMatchPhaseEvent {
+    std::string match_id;
+    uint32_t tick = 0;
+    MatchPhase next_phase = MatchPhase::FirstHalf;
+    bool operator==(const ClientMatchPhaseEvent&) const = default;
+};
+
+struct ClientMatchSpectate {
+    std::string match_id;
+    bool operator==(const ClientMatchSpectate&) const = default;
+};
+
+struct ClientMatchLeaveSpectate {
+    std::string match_id;
+    bool operator==(const ClientMatchLeaveSpectate&) const = default;
+};
+
+struct ClientMatchReconnect {
+    std::string match_id;
+    bool operator==(const ClientMatchReconnect&) const = default;
+};
+
 struct ClientSubmitMatchResult {
     std::string match_id;
     uint8_t my_score = 0;
@@ -304,6 +455,14 @@ using ClientMessage = std::variant<
     ClientRoomRelay,
     ClientJoinMatchmaking,
     ClientLeaveMatchmaking,
+    ClientMatchChallenge,
+    ClientMatchChallengeRespond,
+    ClientMatchFrame,
+    ClientMatchGoalEvent,
+    ClientMatchPhaseEvent,
+    ClientMatchSpectate,
+    ClientMatchLeaveSpectate,
+    ClientMatchReconnect,
     ClientSubmitMatchResult,
     ClientTradeSetOffer,
     ClientTradeSetReady,
@@ -413,6 +572,101 @@ struct ServerMatchFound {
     bool operator==(const ServerMatchFound&) const = default;
 };
 
+struct ServerMatchChallenged {
+    std::string challenge_id;
+    std::string from_character_id;
+    std::string from_name;
+    Cartridge from_cartridge = Cartridge::Ie1Fr;
+    bool operator==(const ServerMatchChallenged&) const = default;
+};
+
+struct ServerMatchChallengeDeclined {
+    std::string challenge_id;
+    std::string by_character_id;
+    bool operator==(const ServerMatchChallengeDeclined&) const = default;
+};
+
+struct ServerMatchSessionStarted {
+    MatchSessionSnapshot session;
+    MatchSide your_side = MatchSide::Home;
+    bool operator==(const ServerMatchSessionStarted&) const = default;
+};
+
+struct ServerMatchFrameAck {
+    std::string match_id;
+    uint64_t seq = 0;
+    uint64_t server_seq = 0;
+    uint32_t tick = 0;
+    bool operator==(const ServerMatchFrameAck&) const = default;
+};
+
+struct ServerMatchFrameRelayed {
+    std::string match_id;
+    std::string from_character_id;
+    MatchSide side = MatchSide::Home;
+    uint64_t server_seq = 0;
+    MatchFrame frame;
+    bool operator==(const ServerMatchFrameRelayed&) const = default;
+};
+
+struct ServerMatchScoreUpdated {
+    std::string match_id;
+    uint32_t tick = 0;
+    uint8_t score_home = 0;
+    uint8_t score_away = 0;
+    MatchSide scorer_side = MatchSide::Home;
+    bool operator==(const ServerMatchScoreUpdated&) const = default;
+};
+
+struct ServerMatchPhaseChanged {
+    std::string match_id;
+    uint32_t tick = 0;
+    MatchPhase phase = MatchPhase::Warmup;
+    bool operator==(const ServerMatchPhaseChanged&) const = default;
+};
+
+struct ServerMatchDesyncWarning {
+    std::string match_id;
+    uint32_t tick = 0;
+    uint8_t mismatch_count = 0;
+    uint8_t max_mismatches = kMatchMaxDesyncMismatches;
+    bool aborted = false;
+    bool operator==(const ServerMatchDesyncWarning&) const = default;
+};
+
+struct ServerMatchSpectateStarted {
+    MatchSessionSnapshot session;
+    bool operator==(const ServerMatchSpectateStarted&) const = default;
+};
+
+struct ServerMatchSpectateEnded {
+    std::string match_id;
+    std::string reason;
+    bool operator==(const ServerMatchSpectateEnded&) const = default;
+};
+
+struct ServerMatchPlayerDisconnected {
+    std::string match_id;
+    std::string character_id;
+    MatchSide side = MatchSide::Home;
+    uint64_t grace_secs = kDefaultMatchReconnectGraceSecs;
+    bool operator==(const ServerMatchPlayerDisconnected&) const = default;
+};
+
+struct ServerMatchPlayerReconnected {
+    std::string match_id;
+    std::string character_id;
+    MatchSide side = MatchSide::Home;
+    bool operator==(const ServerMatchPlayerReconnected&) const = default;
+};
+
+struct ServerMatchReconnected {
+    MatchSessionSnapshot session;
+    MatchSide your_side = MatchSide::Home;
+    uint64_t last_ack_seq = 0;
+    bool operator==(const ServerMatchReconnected&) const = default;
+};
+
 struct ServerMatchCompleted {
     std::string match_id;
     MatchStatus status = MatchStatus::Active;
@@ -488,6 +742,19 @@ using ServerMessage = std::variant<
     ServerRoomRelayed,
     ServerMatchmakingQueued,
     ServerMatchFound,
+    ServerMatchChallenged,
+    ServerMatchChallengeDeclined,
+    ServerMatchSessionStarted,
+    ServerMatchFrameAck,
+    ServerMatchFrameRelayed,
+    ServerMatchScoreUpdated,
+    ServerMatchPhaseChanged,
+    ServerMatchDesyncWarning,
+    ServerMatchSpectateStarted,
+    ServerMatchSpectateEnded,
+    ServerMatchPlayerDisconnected,
+    ServerMatchPlayerReconnected,
+    ServerMatchReconnected,
     ServerMatchCompleted,
     ServerTradeStateUpdated,
     ServerTradeCompleted,
@@ -509,11 +776,12 @@ bool decode_server_message(std::string_view json, ServerMessage& out_msg);
 // --- Configuration & URL security validation -------------------------------------
 
 struct OnlineConfig {
-    std::string server_url;      // NTR_ONLINE_SERVER
-    std::string ticket;          // NTR_ONLINE_TICKET (one-time token; never logged)
-    std::string character_id;    // Optional NTR_ONLINE_CHARACTER_ID
-    uint16_t channel_id = 0;     // Optional NTR_ONLINE_CHANNEL_ID (0 = server default)
-    std::string engine_version;  // Optional override (defaults to NTR_ENGINE_VERSION)
+    std::string server_url;          // NTR_ONLINE_SERVER
+    std::string ticket;              // NTR_ONLINE_TICKET (one-time token; never logged)
+    std::string character_id;        // Optional NTR_ONLINE_CHARACTER_ID
+    uint16_t channel_id = 0;         // Optional NTR_ONLINE_CHANNEL_ID (0 = server default)
+    std::string engine_version;      // Optional override (defaults to NTR_ENGINE_VERSION)
+    std::string reconnect_match_id;  // Optional NTR_ONLINE_RECONNECT_MATCH_ID (auto MatchReconnect on Welcome)
 
     // Zeroes ticket bytes before release.
     void clear_secret() noexcept;
@@ -720,6 +988,178 @@ private:
     std::vector<RemotePlayerState> players_;
 };
 
+// --- Real-time PvP match session client state machine (Roadmap 5.3) --------------
+
+enum class MatchLocalRole : uint8_t {
+    None,
+    Home,
+    Away,
+    Spectator,
+};
+
+struct PendingMatchChallenge {
+    std::string challenge_id;
+    std::string from_character_id;
+    std::string from_name;
+    Cartridge from_cartridge = Cartridge::Ie1Fr;
+
+    bool operator==(const PendingMatchChallenge&) const = default;
+};
+
+struct RelayedMatchFrame {
+    std::string from_character_id;
+    MatchSide side = MatchSide::Home;
+    uint64_t server_seq = 0;
+    MatchFrame frame;
+
+    bool operator==(const RelayedMatchFrame&) const = default;
+};
+
+struct RealtimeMatchState {
+    bool active = false;
+    bool completed = false;
+    bool reconnect_pending = false;
+
+    std::string match_id;
+    uint64_t rng_seed = 0;
+    MatchMode mode = MatchMode::Friendly;
+    bool rated = false;
+    MatchLocalRole local_role = MatchLocalRole::None;
+
+    std::string home_character_id;
+    std::string home_name;
+    Cartridge home_cartridge = Cartridge::Ie1Fr;
+    std::string away_character_id;
+    std::string away_name;
+    Cartridge away_cartridge = Cartridge::Ie1Fr;
+
+    MatchPhase phase = MatchPhase::Warmup;
+    uint8_t score_home = 0;
+    uint8_t score_away = 0;
+    uint32_t tick = 0;
+    size_t spectator_count = 0;
+    int64_t started_at_ms = 0;
+
+    bool home_connected = true;
+    bool away_connected = true;
+    bool opponent_disconnected = false;
+    uint64_t opponent_disconnect_grace_secs = 0;
+
+    uint64_t local_seq = 0;
+    uint64_t last_ack_seq = 0;
+    uint64_t last_server_seq = 0;
+    uint32_t last_local_tick = 0;
+
+    uint8_t desync_warning_count = 0;
+    uint8_t max_desync_mismatches = kMatchMaxDesyncMismatches;
+    uint32_t last_desync_tick = 0;
+    bool desync_aborted = false;
+
+    MatchStatus final_status = MatchStatus::Active;
+    int32_t elo_delta = 0;
+    int32_t new_elo = 0;
+    std::string spectate_end_reason;
+
+    uint64_t relayed_frames_received = 0;
+    uint64_t relayed_frames_dropped = 0;
+    uint64_t relayed_frames_rejected = 0;
+
+    bool is_participant() const noexcept {
+        return active && (local_role == MatchLocalRole::Home || local_role == MatchLocalRole::Away);
+    }
+    bool is_spectator() const noexcept {
+        return active && local_role == MatchLocalRole::Spectator;
+    }
+    std::optional<MatchSide> local_side() const noexcept {
+        if (local_role == MatchLocalRole::Home) return MatchSide::Home;
+        if (local_role == MatchLocalRole::Away) return MatchSide::Away;
+        return std::nullopt;
+    }
+};
+
+// Thread-safe, bounded-memory, SDL-free client state machine for real-time IE1 PvP
+// matches. Default construction performs zero heap allocations (strict Solo dormancy).
+class MatchSessionClient {
+public:
+    explicit MatchSessionClient(size_t relay_ring_capacity = kMatchRelayRingCapacity,
+                                size_t pending_history_capacity = kMatchPendingFrameHistoryCapacity) noexcept;
+
+    MatchSessionClient(const MatchSessionClient&) = delete;
+    MatchSessionClient& operator=(const MatchSessionClient&) = delete;
+
+    void reset() noexcept;
+
+    // Applies an authoritative ServerMessage to the match state machine and bounded ring.
+    // Returns true if the message belonged to the match protocol and was handled.
+    bool apply_server_message(const ServerMessage& msg);
+
+    // Builds the next monotonic outbound MatchFrame for an active participant match:
+    // enforces monotonic seq, non-decreasing tick <= kMaxMatchTicks, strict DS stylus
+    // clamping to [0..255] x [0..191], automatic FNV-1a state_hash at 60-tick checkpoints,
+    // and bounded unacknowledged frame retention for seamless MatchReconnect replay.
+    bool build_local_frame(uint32_t tick,
+                           uint32_t input_bits,
+                           uint16_t stylus_x,
+                           uint16_t stylus_y,
+                           MatchActionKind action_kind,
+                           const uint8_t* ram_snapshot,
+                           size_t ram_snapshot_len,
+                           std::optional<uint64_t> state_hash_override,
+                           MatchFrame& out_frame);
+
+    // Synchronizes an externally built ClientMatchFrame into local sequence / unack history.
+    void record_sent_frame(const MatchFrame& frame);
+
+    // Marks transport drop during an active participant match so reconnect can trigger MatchReconnect.
+    void mark_transport_disconnected() noexcept;
+
+    // Returns match_id when a participant match awaits MatchReconnect after a transport drop.
+    std::string pending_reconnect_match_id() const;
+
+    // Collects all retained unacknowledged frames (seq > last_ack_seq) in ascending seq order.
+    size_t collect_replay_frames(std::vector<MatchFrame>& out) const;
+
+    // Queries & bounded ring drain.
+    bool has_active_match() const noexcept;
+    bool is_participant() const noexcept;
+    bool is_spectator() const noexcept;
+    RealtimeMatchState state() const;
+    size_t relayed_queue_size() const noexcept;
+    size_t unacked_frame_count() const noexcept;
+    bool poll_relayed_frame(RelayedMatchFrame& out);
+    size_t drain_relayed_frames(std::vector<RelayedMatchFrame>& out, size_t max_count = 64);
+
+    // Bounded incoming direct friendly match challenges.
+    std::optional<PendingMatchChallenge> latest_challenge() const;
+    bool dismiss_challenge(std::string_view challenge_id);
+
+private:
+    void apply_snapshot_locked(const MatchSessionSnapshot& snap, MatchLocalRole role);
+    void prune_acked_locked(uint64_t ack_seq);
+    void record_unacked_locked(const MatchFrame& frame);
+    bool push_relayed_locked(RelayedMatchFrame frame);
+    void clear_rings_locked() noexcept;
+
+    mutable std::mutex mu_;
+    size_t relay_cap_ = kMatchRelayRingCapacity;
+    size_t pending_cap_ = kMatchPendingFrameHistoryCapacity;
+
+    RealtimeMatchState state_;
+    // Per-side (Home=0, Away=1) high-water marks: each participant's WS task emits strictly
+    // monotonic server_seq and frame.seq, while Home and Away may interleave for spectators.
+    std::array<uint64_t, 2> last_relayed_server_seq_{0, 0};
+    std::array<uint64_t, 2> last_relayed_frame_seq_{0, 0};
+
+    // Fixed-capacity ring backed by std::vector (0 heap allocs until first active match).
+    std::vector<RelayedMatchFrame> relay_ring_;
+    size_t relay_head_ = 0;
+    size_t relay_count_ = 0;
+
+    // Bounded ascending-seq history of unacknowledged local MatchFrames for replay on reconnect.
+    std::vector<MatchFrame> unacked_frames_;
+    std::vector<PendingMatchChallenge> pending_challenges_;
+};
+
 // --- Non-blocking OnlineBridge ---------------------------------------------------
 
 enum class OnlineState : uint8_t {
@@ -767,6 +1207,11 @@ public:
     // before allocating state or spawning the background I/O thread.
     bool start(OnlineConfig config, OnlineBridgeOptions options = {});
 
+    // Reconnects using a fresh one-time ticket while preserving active real-time match
+    // state and unacknowledged frames, automatically sending MatchReconnect on Welcome
+    // and replaying unacknowledged frames upon MatchReconnected.
+    bool reconnect(OnlineConfig config, OnlineBridgeOptions options = {});
+
     // Sends a clean WebSocket Close frame (if connected), stops and joins the
     // I/O thread, wipes ticket bytes, and returns to Dormant state.
     void stop();
@@ -783,9 +1228,35 @@ public:
     bool send_chat(ChatChannel channel, std::string text);
     bool send_ping(uint64_t seq);
 
+    // Real-time PvP match outbound helpers (Roadmap 5.3; dormant no-op returning false in Solo).
+    bool send_join_matchmaking(MatchMode mode);
+    bool send_leave_matchmaking();
+    bool send_match_challenge(std::string target_character_id);
+    bool send_match_challenge_respond(std::string challenge_id, bool accept);
+    bool send_match_frame(uint32_t tick,
+                          uint32_t input_bits,
+                          uint16_t stylus_x,
+                          uint16_t stylus_y,
+                          MatchActionKind action_kind = MatchActionKind::Input,
+                          const uint8_t* ram_snapshot = nullptr,
+                          size_t ram_snapshot_len = 0,
+                          std::optional<uint64_t> state_hash_override = std::nullopt);
+    bool send_match_goal_event(uint32_t tick, MatchSide scorer_side);
+    bool send_match_phase_event(uint32_t tick, MatchPhase next_phase);
+    bool send_match_spectate(std::string match_id);
+    bool send_match_leave_spectate();
+    bool send_match_reconnect(std::string match_id = {});
+    bool send_submit_match_result(uint8_t my_score, uint8_t opponent_score, bool forfeited = false);
+
     // Non-blocking inbound dequeue (bounded at kRecvQueueCapacity).
     bool poll_message(ServerMessage& out);
     size_t drain_messages(std::vector<ServerMessage>& out, size_t max_count = 64);
+
+    // Thread-safe real-time match state & bounded relayed frame ring accessors.
+    RealtimeMatchState match_state() const;
+    std::optional<PendingMatchChallenge> pending_match_challenge() const;
+    bool poll_relayed_match_frame(RelayedMatchFrame& out);
+    size_t drain_relayed_match_frames(std::vector<RelayedMatchFrame>& out, size_t max_count = 64);
 
     OnlineStats stats() const noexcept;
 

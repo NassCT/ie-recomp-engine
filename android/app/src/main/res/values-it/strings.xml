@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">IE Recomp</string>
+    <string name="launcher_subtitle">Libreria giochi</string>
+    <string name="import_module">Importa modulo di gioco (.iemod / .zip)</string>
+    <string name="no_modules_installed">Nessun modulo di gioco ancora installato.\nCrea un modulo .iemod sul tuo PC dalla tua cartuccia, poi importalo qui.</string>
+    <string name="play_game">Gioca</string>
+    <string name="remove_module">Rimuovi</string>
+    <string name="incompatible_module">Ricrea questo modulo sul tuo PC per il motore %1$s</string>
+    <string name="installing_module">Verifica e installazione del modulo…</string>
+    <string name="module_installed">Modulo installato: %1$s</string>
+    <string name="module_removed">Modulo rimosso (salvataggi conservati): %1$s</string>
+    <string name="trust_signer_title">Fidarsi della nuova chiave di firma del PC?</string>
+    <string name="trust_signer_message">Questo modulo è stato firmato da una nuova chiave:\n%1$s\n\nVuoi fidarti di questa chiave PC e installare il modulo?</string>
+    <string name="trust_action">Fidati e installa</string>
+    <string name="cancel_action">Annulla</string>
+</resources>

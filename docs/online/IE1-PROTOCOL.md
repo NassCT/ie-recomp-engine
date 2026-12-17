@@ -1,21 +1,24 @@
 # IE1 Online Client Protocol & Bridge (`ie-protocol` v1)
 
-Roadmap `5.2` (Decisions `0007` and `0012`).
+Roadmap `5.2` & `5.3` (Decisions `0007` and `0012`).
 
 This document describes the engine-side IE1 online client foundation in
-[`runtime/include/ntr/online_bridge.h`](../../runtime/include/ntr/online_bridge.h) and
-[`runtime/src/online_bridge.cpp`](../../runtime/src/online_bridge.cpp), aligned 1:1 with
+[`runtime/include/ntr/online_bridge.h`](../../runtime/include/ntr/online_bridge.h),
+[`runtime/src/online_bridge.cpp`](../../runtime/src/online_bridge.cpp),
+[`runtime/include/ntr/ie1_online_hooks.h`](../../runtime/include/ntr/ie1_online_hooks.h), and
+[`runtime/src/ie1_online_hooks.cpp`](../../runtime/src/ie1_online_hooks.cpp), aligned 1:1 with
 `ie-recomp-server/crates/ie-protocol` (`PROTOCOL_VERSION = 1`).
 
-Only numeric IDs, coordinates, and player-chosen text travel on the wire — never game code,
-ROM assets, or copyrighted tables.
+Only numeric IDs, coordinates, lockstep inputs, and player-chosen text travel on the wire — never
+game code, ROM assets, or copyrighted tables.
 
 ## 1. Strict Solo Isolation
 
 Online multiplayer is opt-in per launch and completely dormant in Solo mode:
 
-- Default-constructed `ntr::online::OnlineBridge` stays in `OnlineState::Dormant` with
-  **zero heap allocations, zero background threads, and zero open sockets**.
+- Default-constructed `ntr::online::OnlineBridge`, `MatchSessionClient`, and
+  `OnlineSessionController` stay in `OnlineState::Dormant` with **zero heap allocations, zero
+  background threads, and zero open sockets**.
 - Activation requires BOTH environment variables to be explicitly provided by the launcher
   (or an explicit `OnlineBridge::start(config)` call):
   - `NTR_ONLINE_SERVER`: Gateway WebSocket URL.
@@ -24,6 +27,8 @@ Online multiplayer is opt-in per launch and completely dormant in Solo mode:
   - `NTR_ONLINE_CHARACTER_ID` *(optional)*: Character hint (server `welcome` is authoritative).
   - `NTR_ONLINE_CHANNEL_ID` *(optional)*: Preferred initial channel ID (`1..65535`; `0` keeps
     the server-assigned channel).
+  - `NTR_ONLINE_RECONNECT_MATCH_ID` *(optional)*: Active match UUID to resume automatically via
+    `match_reconnect` immediately after `welcome`.
 - **URL policy (`parse_and_validate_server_url`)**:
   - Remote connections **MUST** use `wss://`.
   - Plaintext `ws://` is accepted **exclusively** for exact loopback hosts (`127.0.0.1`,
@@ -78,8 +83,9 @@ European IE1 cartridges share the online world (Japanese `YEEJ` is excluded):
 | `Cartridge::Ie1Fr` | `"YEEF"` | `"fr"` |
 | `Cartridge::Ie1En` | `"YEEP"` | `"en"` |
 | `Cartridge::Ie1It` | `"YEEI"` | `"it"` |
+| `Cartridge::Ie1Es` | `"YEES"` | `"es"` |
 
-### 3.2 `ClientMessage` (Client -> Gateway)
+### 3.2 `ClientMessage` (Client -> Gateway, 28 variants)
 
 | `"type"` | Fields | Notes |
 |---|---|---|
@@ -94,7 +100,15 @@ European IE1 cartridges share the online world (Japanese `YEEJ` is excluded):
 | `"room_relay"` | `payload_b64` (`<= 6144` chars) | Opaque lockstep / wireless relay packet |
 | `"join_matchmaking"` | `mode` (`friendly`\|`ranked`) | Enter matchmaking queue |
 | `"leave_matchmaking"` | *(none)* | Leave matchmaking queue |
-| `"submit_match_result"` | `match_id`, `my_score` (`<= 99`), `opponent_score` (`<= 99`), `forfeited` (`bool`, default `false`) | Dual-report server adjudication |
+| `"match_challenge"` | `target_character_id` | Direct friendly PvP challenge (unrated) |
+| `"match_challenge_respond"` | `challenge_id`, `accept` (`bool`) | Accept or decline direct PvP challenge |
+| `"match_frame"` | Flattened `MatchFrame`: `match_id`, `seq` (`u64 >= 1`), `tick` (`u32 <= 1000000`), `input_bits` (`u32`), `stylus_x` (`0..255`), `stylus_y` (`0..191`), `action_kind` (`input`\|`hissatsu`\|`tactics`\|`substitution`\|`pause_request`, default `input`), `state_hash` *(optional `u64`, omitted when absent)* | Lockstep PvP frame (capped at 75 Hz server-side); `state_hash` attached every 60 ticks |
+| `"match_goal_event"` | `match_id`, `tick` (`u32`), `scorer_side` (`home`\|`away`) | Report scored goal for server authority |
+| `"match_phase_event"` | `match_id`, `tick` (`u32`), `next_phase` (`warmup`\|`first_half`\|`half_time`\|`second_half`\|`extra_time`\|`penalties`\|`finished`) | Advance match phase (sending `finished` closes the live session) |
+| `"match_spectate"` | `match_id` | Join active PvP match as read-only spectator (max 16/match) |
+| `"match_leave_spectate"` | `match_id` | Leave spectator mode |
+| `"match_reconnect"` | `match_id` | Rejoin active match within 30 s grace window |
+| `"submit_match_result"` | `match_id`, `my_score` (`<= 99`), `opponent_score` (`<= 99`), `forfeited` (`bool`, default `false`) | Dual-report server adjudication or live forfeit |
 | `"trade_set_offer"` | `items` (`<= 8` entries of `{kind, item_id, qty 1..99}`) | Resets both players' ready/confirmed flags |
 | `"trade_set_ready"` | `ready` (`bool`) | Phase 1 lock-in |
 | `"trade_confirm"` | *(none)* | Phase 2 final confirmation at matching revision |
@@ -107,14 +121,14 @@ European IE1 cartridges share the online world (Japanese `YEEJ` is excluded):
 ### 3.3 `ChatChannel` (`"kind"` tag)
 
 - `{"kind":"local","map_id":<u32>}`
-- `{"kind":"language","lang":"fr"|"en"|"it"}`
+- `{"kind":"language","lang":"en"|"fr"|"it"|"es"|"de"|"ja"}`
 - `{"kind":"global"}` *(restricted under 16)*
 - `{"kind":"private","to_character_id":"<uuid>"}` *(restricted under 16)*
 - `{"kind":"room","room_id":"<uuid>"}`
 - `{"kind":"party","party_id":"<uuid>"}`
 - `{"kind":"club","club_id":"<uuid>"}`
 
-### 3.4 `ServerMessage` (Gateway -> Client)
+### 3.4 `ServerMessage` (Gateway -> Client, 35 variants)
 
 | `"type"` | Fields | Notes |
 |---|---|---|
@@ -131,7 +145,20 @@ European IE1 cartridges share the online world (Japanese `YEEJ` is excluded):
 | `"room_relayed"` | `from_character_id`, `payload_b64` | Relayed peer payload |
 | `"matchmaking_queued"` | `mode`, `queue_size` | Queued for match |
 | `"match_found"` | `match_id`, `room_code`, `opponent` (`{character_id, name, cartridge, elo}`), `mode` | Opponent paired |
-| `"match_completed"` | `match_id`, `status` (`active`\|`completed`\|`disputed`\|`cancelled`), `elo_delta`, `new_elo` | Adjudication outcome |
+| `"match_challenged"` | `challenge_id`, `from_character_id`, `from_name`, `from_cartridge` | Incoming direct friendly PvP challenge |
+| `"match_challenge_declined"` | `challenge_id`, `by_character_id` | Direct challenge declined or cancelled |
+| `"match_session_started"` | `session` (`MatchSessionSnapshot` with `rng_seed`), `your_side` (`home`\|`away`) | Authoritative real-time PvP session start |
+| `"match_frame_ack"` | `match_id`, `seq`, `server_seq`, `tick` | Server acknowledgment pruning local replay history |
+| `"match_frame_relayed"` | `match_id`, `from_character_id`, `side`, `server_seq`, `frame` (nested `MatchFrame`) | Opponent/spectator relayed lockstep input frame |
+| `"match_score_updated"` | `match_id`, `tick`, `score_home`, `score_away`, `scorer_side` | Authoritative score broadcast |
+| `"match_phase_changed"` | `match_id`, `tick`, `phase` | Authoritative match phase transition |
+| `"match_desync_warning"` | `match_id`, `tick`, `mismatch_count`, `max_mismatches`, `aborted` | Anti-desync checkpoint mismatch alert (aborts at 3) |
+| `"match_spectate_started"` | `session` (`MatchSessionSnapshot`) | Spectator mode attached (read-only) |
+| `"match_spectate_ended"` | `match_id`, `reason` | Spectator mode closed |
+| `"match_player_disconnected"` | `match_id`, `character_id`, `side`, `grace_secs` | Opponent disconnected (30 s reconnect grace) |
+| `"match_player_reconnected"` | `match_id`, `character_id`, `side` | Opponent rejoined within grace window |
+| `"match_reconnected"` | `session`, `your_side`, `last_ack_seq` | Local reconnect confirmed; triggers replay of frames `seq > last_ack_seq` |
+| `"match_completed"` | `match_id`, `status` (`active`\|`completed`\|`disputed`\|`cancelled`), `elo_delta`, `new_elo` | Adjudication outcome and Elo update |
 | `"trade_state_updated"` | `room_id`, `revision` (`u64`), `participants` (`{character_id, items, ready, confirmed}[]`) | Escrow state update |
 | `"trade_completed"` | `trade_id`, `received` (`TradeItem[]`) | Atomic escrow commit |
 | `"trade_cancelled"` | `room_id`, `reason` | Escrow cancelled |
@@ -155,7 +182,33 @@ European IE1 cartridges share the online world (Japanese `YEEJ` is excluded):
 - **Stale eviction**: Entities without updates for `kDefaultStalePlayerTimeoutMs` (10 s) are
   evicted during `tick(now_ms)`.
 
-## 5. Log Hygiene
+## 5. Real-Time PvP Match Session & Anti-Desync (`MatchSessionClient`)
+
+`MatchSessionClient` (embedded in `OnlineBridge` and `OnlineSessionController`, SDL-free and
+thread-safe) manages deterministic lockstep match state with strictly bounded memory:
+
+- **Zero-allocation default**: All internal queues (`relay_ring_`, `unacked_frames_`,
+  `pending_challenges_`) are backed by `std::vector` with fixed upper bounds
+  (`kMatchRelayRingCapacity = 256`, `kMatchPendingFrameHistoryCapacity = 128`,
+  `kMaxPendingMatchChallenges = 8`) so Solo mode allocates 0 bytes and active matches never grow
+  unboundedly.
+- **Stylus clamping**: Outbound frames clamp `(stylus_x, stylus_y)` strictly to Nintendo DS
+  touch bounds (`0..255`, `0..191`) before serialization.
+- **Deterministic 60-tick checkpoint hashing**: Every `kMatchCheckpointIntervalTicks` (`60`) ticks,
+  `compute_match_state_hash()` computes an endian-independent 64-bit FNV-1a digest over
+  `(rng_seed, tick, phase, score_home, score_away, ram_len, ram_bytes)` (with bounds-checked
+  ARM9 RAM reading via `compute_ie1_ram_match_hash()`). The server compares both sides' hashes
+  and emits `match_desync_warning`, aborting the match at `kMatchMaxDesyncMismatches` (`3`).
+- **Seamless reconnect & frame replay**: Calling `OnlineBridge::reconnect()` or
+  `OnlineSessionController::reconnect_session()` preserves active match state across transport
+  drops, sends `match_reconnect` automatically upon `welcome`, and replays strictly unacknowledged
+  local frames (`seq > last_ack_seq`) once `match_reconnected` arrives.
+- **Read-only spectator mode & overworld isolation**: Spectators receive relayed frames from both
+  sides while all outbound match mutations are rejected client- and server-side. While a match
+  or spectate session is active, `OnlineSessionController` suppresses overworld `move` packets
+  and renders a sanitized `PvP` / `Spec` scoreboard HUD badge (`OPP DC` on opponent disconnect).
+
+## 6. Log Hygiene
 
 Per the RecompLauncher troubleshooting scanner rule, all `[online]` log lines avoid the
 trigger words `missing`, `not found`, `error`, and `failed` (using `rejected`, `unavailable`,

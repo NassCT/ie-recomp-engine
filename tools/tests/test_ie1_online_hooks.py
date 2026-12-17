@@ -1,20 +1,23 @@
-"""Unit, log-hygiene, host wiring, and live loopback integration tests for IE1 online hooks (roadmap 5.2).
+"""Unit, ASan/UBSan, log-hygiene, host wiring, and live loopback integration tests for IE1 online hooks (roadmap 5.2 & 5.3).
 
 Compiles runtime/src/online_bridge.cpp + runtime/src/ie1_online_hooks.cpp with
 tools/tests/cpp/ie1_online_hooks_test.cpp (C++20, -Wall -Wextra -Werror) and verifies:
   1. Strict Solo dormancy (zero heap allocations, zero threads, zero sockets, zero HUD, zero logs).
-  2. European IE1 cartridge scope (YEEF/YEEP/YEEI accepted; IE2 and YEEJ rejected cleanly).
-  3. Version-aware verified ARM9 RAM address table (YEEF/YEEP -0x560/YEEI -0x200), live-verified
-     CharacterManager/FieldEntity/EventScriptManager/SceneManager pointer chains, bounds checks,
-     and cross-region map_code_to_id determinism.
+  2. European IE1 cartridge scope (YEEF/YEEP/YEEI/YEES accepted; IE2 and YEEJ rejected cleanly).
+  3. Version-aware verified ARM9 RAM address table (YEEF/YEEP -0x560/YEEI -0x200/YEES -0x120),
+     live-verified CharacterManager/FieldEntity/EventScriptManager/SceneManager pointer chains,
+     bounds checks, and cross-region map_code_to_id determinism.
   4. MoveThrottle 10 Hz rate cap, deadband suppression, dir/anim/busy updates, and immediate flush
      on map transition.
-  5. sanitize_hud_text ANSI/OSC/Bidi/control stripping, Latin accent folding, and length cap.
-  6. OnlineSessionController Queued/Connected HUD states, under-16 chat guard, notice TTL expiry,
-     and RemotePlayerTracker interpolation.
+  5. sanitize_hud_text ANSI/OSC/Bidi/control stripping, Latin/German/Spanish folding, and length cap.
+  6. OnlineSessionController Queued/Connected/PvP/Spec HUD states, under-16 chat guard, 6-language
+     chat tags, notice TTL expiry, RemotePlayerTracker interpolation, bounds-checked ARM9 RAM
+     60-tick checkpoint hashing, overworld move suppression during active PvP, and reconnect replay.
   7. Live loopback RFC 6455 WebSocket integration test verifying exact move throttling, deadband,
      map transition flush, cutscene suppression, sanitized chat toast, RTT badge, and clean Close.
-  8. Static RecompLauncher log hygiene and host.cpp Solo-dormant wiring guards.
+  8. Full C++ unit + live suite under AddressSanitizer + UndefinedBehaviorSanitizer (enforced when
+     NTR_REQUIRE_ASAN=1).
+  9. Static RecompLauncher log hygiene and host.cpp Solo-dormant wiring guards.
 """
 import base64
 import hashlib
@@ -42,6 +45,24 @@ def _compiler() -> str | None:
         if shutil.which(name):
             return name
     return None
+
+
+def _supports_asan_ubsan(compiler: str) -> bool:
+    if os.name == "nt":
+        return False
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "probe.cpp"
+        exe = Path(tmp) / "probe"
+        src.write_text("int main() { return 0; }\n", encoding="utf-8")
+        build = subprocess.run(
+            [compiler, "-std=c++20", "-fsanitize=address,undefined", str(src), "-o", str(exe)],
+            capture_output=True,
+            text=True,
+        )
+        if build.returncode != 0:
+            return False
+        run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
+        return run.returncode == 0
 
 
 def _recv_exact(conn: socket.socket, n: int) -> bytes:
@@ -284,15 +305,8 @@ class Ie1OnlineHooksTest(unittest.TestCase):
     _tmpdir: tempfile.TemporaryDirectory | None = None
     _exe: Path | None = None
 
-    @classmethod
-    def setUpClass(cls) -> None:
-        compiler = _compiler()
-        if not compiler:
-            return
-        cls._tmpdir = tempfile.TemporaryDirectory()
-        cls._exe = Path(cls._tmpdir.name) / (
-            "ie1_online_hooks_test.exe" if os.name == "nt" else "ie1_online_hooks_test"
-        )
+    @staticmethod
+    def _compile(compiler: str, out_exe: Path, extra_flags: list[str] | None = None) -> None:
         cmd = [
             compiler,
             "-std=c++20",
@@ -300,6 +314,7 @@ class Ie1OnlineHooksTest(unittest.TestCase):
             "-Wall",
             "-Wextra",
             "-Werror",
+            *(extra_flags or []),
             "-DNTR_ENGINE_VERSION=\"0.1.62-test\"",
             "-I", str(ROOT / "runtime" / "include"),
             str(ROOT / "runtime" / "src" / "online_bridge.cpp"),
@@ -310,33 +325,36 @@ class Ie1OnlineHooksTest(unittest.TestCase):
             cmd.extend(["-lws2_32", "-lbcrypt"])
         else:
             cmd.append("-pthread")
-        cmd.extend(["-o", str(cls._exe)])
+        cmd.extend(["-o", str(out_exe)])
         build = subprocess.run(cmd, capture_output=True, text=True)
         if build.returncode != 0:
             raise RuntimeError(f"Failed to compile ie1_online_hooks_test:\n{build.stderr}")
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        compiler = _compiler()
+        if not compiler:
+            return
+        cls._tmpdir = tempfile.TemporaryDirectory()
+        cls._exe = Path(cls._tmpdir.name) / (
+            "ie1_online_hooks_test.exe" if os.name == "nt" else "ie1_online_hooks_test"
+        )
+        cls._compile(compiler, cls._exe)
 
     @classmethod
     def tearDownClass(cls) -> None:
         if cls._tmpdir is not None:
             cls._tmpdir.cleanup()
 
-    @unittest.skipUnless(_compiler(), "no C++ compiler")
-    def test_cpp_unit_suite(self) -> None:
-        assert self._exe is not None
-        run = subprocess.run([str(self._exe)], capture_output=True, text=True, timeout=60)
-        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        self.assertIn("ok", run.stdout)
-
-    @unittest.skipUnless(_compiler(), "no C++ compiler")
-    def test_live_loopback_session_integration(self) -> None:
-        assert self._exe is not None
+    def _run_live(self, exe: Path, env: dict[str, str] | None = None) -> None:
         secret_ticket = "iet_live_hooks_ticket_54321"
         server = _LoopbackSessionServer(secret_ticket)
         server.start()
         try:
             url = f"ws://127.0.0.1:{server.port}/v1/online/ws"
             run = subprocess.run(
-                [str(self._exe), "--live", url, secret_ticket],
+                [str(exe), "--live", url, secret_ticket],
+                env=env,
                 capture_output=True,
                 text=True,
                 timeout=30,
@@ -368,6 +386,37 @@ class Ie1OnlineHooksTest(unittest.TestCase):
         self.assertEqual(server.moves[2]["map_id"], MAP_ID_MR01I11)
         self.assertAlmostEqual(server.moves[2]["x"], 2.0, places=3)
         self.assertTrue(server.moves[2]["busy"])
+
+    @unittest.skipUnless(_compiler(), "no C++ compiler")
+    def test_cpp_unit_suite(self) -> None:
+        assert self._exe is not None
+        run = subprocess.run([str(self._exe)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("ok", run.stdout)
+
+    @unittest.skipUnless(_compiler(), "no C++ compiler")
+    def test_live_loopback_session_integration(self) -> None:
+        assert self._exe is not None
+        self._run_live(self._exe)
+
+    @unittest.skipUnless(_compiler(), "no C++ compiler")
+    def test_cpp_suite_asan_ubsan(self) -> None:
+        compiler = _compiler()
+        assert compiler is not None
+        if not _supports_asan_ubsan(compiler):
+            if os.environ.get("NTR_REQUIRE_ASAN") == "1":
+                self.fail("ASan/UBSan runtime required (NTR_REQUIRE_ASAN=1) but unavailable")
+            self.skipTest("ASan/UBSan runtime unavailable on this toolchain")
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "ie1_online_hooks_test_asan"
+            self._compile(compiler, exe, ["-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"])
+            env = dict(os.environ)
+            env["ASAN_OPTIONS"] = "detect_leaks=0:halt_on_error=1:abort_on_error=1"
+            env["UBSAN_OPTIONS"] = "print_stacktrace=1:halt_on_error=1"
+            run = subprocess.run([str(exe)], env=env, capture_output=True, text=True, timeout=90)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok", run.stdout)
+            self._run_live(exe, env=env)
 
     def test_log_hygiene_static_scan(self) -> None:
         src = (ROOT / "runtime" / "src" / "ie1_online_hooks.cpp").read_text(encoding="utf-8")

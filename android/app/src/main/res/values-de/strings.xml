@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">IE Recomp</string>
+    <string name="launcher_subtitle">Spielebibliothek</string>
+    <string name="import_module">Spielmodul importieren (.iemod / .zip)</string>
+    <string name="no_modules_installed">Noch keine Spielmodule installiert.\nErstelle auf deinem PC ein .iemod-Modul aus deinem eigenen DS-Modul und importiere es hier.</string>
+    <string name="play_game">Spielen</string>
+    <string name="remove_module">Entfernen</string>
+    <string name="incompatible_module">Erstelle dieses Modul auf deinem PC für Engine %1$s neu</string>
+    <string name="installing_module">Modul wird geprüft und installiert…</string>
+    <string name="module_installed">Modul installiert: %1$s</string>
+    <string name="module_removed">Modul entfernt (Spielstände bleiben erhalten): %1$s</string>
+    <string name="trust_signer_title">Neuem PC-Signaturschlüssel vertrauen?</string>
+    <string name="trust_signer_message">Dieses Modul wurde mit einem neuen Schlüssel signiert:\n%1$s\n\nDiesem PC-Schlüssel vertrauen und das Modul installieren?</string>
+    <string name="trust_action">Vertrauen und installieren</string>
+    <string name="cancel_action">Abbrechen</string>
+</resources>
