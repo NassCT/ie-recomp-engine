@@ -58,6 +58,7 @@ share it as patches (**Patches** below, `tools/mod.py patch`).
 |---|---|
 | Any NitroFS file (`data_iz/...`): text, fonts, images, models, sounds, videos, tables | `files/<path in the game>`, the whole file; its size may change |
 | Overlay data (text and tables kept inside the code, like the menus) | `overlays/ovNNN.bin`, the overlay as it sits in RAM (decompressed) |
+| The main program's data (the text of the main menu, the status screen, the messages) | `arm9.bin.bps`, a patch over the main program decompressed; same size as the original, and only its data may change. Only as a patch: a whole `arm9.bin` is the game's own program, and the game and `tools/mod.py check` refuse a mod that contains one (`tools/mod.py patch` turns it into `arm9.bin.bps`). With several, the last mod wins. Versions without this feature ignore the file |
 | The 3D textures, at a higher resolution | `hd/textures/<name>.png`: see **HD textures** below |
 | The music: tracks of the game's sequencer (maps, matches, menus) and streams (title theme, jingles) | `music/<track>.wav`: see **Music** below |
 | The same, only the difference | `files/<path>.bps` or `overlays/ovNNN.bin.bps`: a BPS patch over the original file (see **Patches** below) |
@@ -82,6 +83,7 @@ mods/
     overlays/
       ov022.bin                          the whole overlay 22, decompressed
       ov023.bin.bps                      patch over the decompressed overlay 23
+    arm9.bin.bps                         patch over the decompressed main program (data only)
     hd/
       fonts.json                         HD text: the TrueType fonts the mod offers
       MyFont.ttf                         the font (under a free licence)

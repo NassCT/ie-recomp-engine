@@ -8,6 +8,10 @@
 //   files/<path>         replaces the NitroFS file <path> (data_iz/...)
 //   overlays/ovNNN.bin   replaces overlay NNN, given as loaded in RAM (decompressed); only
 //                        bytes outside the recompiled code may differ from the original
+//   arm9.bin.bps         a BPS patch over the main program (decompressed) that replaces its
+//                        data (its menus' and messages' text); the same size as the original,
+//                        only bytes outside the recompiled code may differ. Only as a patch: a
+//                        whole arm9.bin is the game's own program, and a mod with one is refused
 //   <either>.bps         a BPS patch over the original file (ntr/package.h), so a mod can ship
 //                        its changes without the game's data
 //   hd/fonts.json        TrueType fonts used to draw the game's letters above native
@@ -98,6 +102,7 @@ struct Mod {
     std::shared_ptr<ModPackage> package;
     std::vector<ModFile> files;
     std::vector<ModOverlay> overlays;
+    std::vector<uint8_t> arm9;  // the main program with its data replaced; empty: the game's
     std::vector<std::string> errors, warnings;
     std::string version;  // from mod.ini, for the log
     std::string description;  // from mod.ini, shown in the pause menu
@@ -399,6 +404,72 @@ void scan_overlay(Scan& s, const ModPackage::Entry& e, bool is_patch) {
     mod.overlays.push_back({size_t(ov - s.overlays.begin()), id, std::move(image), ram_size});
 }
 
+// The main program decompressed, the autoload blocks behind it (what tools/ntr/rom.py's
+// arm9_decompressed gives). `packed_end_at` is the place in it of compressed_static_end, the
+// module parameter that tells the game's start code what to decompress. Empty on error.
+std::vector<uint8_t> arm9_image(size_t& packed_end_at) {
+    const RomImage& rom = rom_image();
+    const uint32_t ram = rom.read32(0x28);
+    std::vector<uint8_t> image = rom.bytes(rom.read32(0x20), rom.read32(0x2C));
+    // NitroSDK's module parameters end with compressed_static_end, the SDK version and the two
+    // words of the NitroCode marker.
+    constexpr uint8_t kNitroCode[8] = {0x21, 0x06, 0xC0, 0xDE, 0xDE, 0xC0, 0x06, 0x21};
+    const auto marker = std::search(image.begin(), image.end(), std::begin(kNitroCode), std::end(kNitroCode));
+    if (marker == image.end() || marker - image.begin() < 8) return {};
+    const size_t field = packed_end_at = size_t(marker - image.begin()) - 8;
+    const uint32_t packed_end = load32(&image[field]);
+    if (packed_end == 0) return image;
+    if (packed_end < ram || packed_end - ram > image.size()) return {};
+    const std::vector<uint8_t> rest(image.begin() + (packed_end - ram), image.end());
+    image.resize(packed_end - ram);
+    if (!blz_decompress(image) || field + 4 > image.size()) return {};
+    image.insert(image.end(), rest.begin(), rest.end());
+    return image;
+}
+
+// arm9.bin.bps. A whole arm9.bin is refused: it is the game's own program.
+void scan_arm9(Scan& s, const ModPackage::Entry& e, bool is_patch) {
+    Mod& mod = s.mod;
+    if (!is_patch) {
+        mod.errors.push_back(e.path + L(" is the game's own program, which a mod cannot contain: ship arm9.bin.bps"));
+        return;
+    }
+    const ModuleEntry* module = recompiled_module("main");
+    size_t packed_end_at = 0;
+    const std::vector<uint8_t> original = arm9_image(packed_end_at);
+    std::vector<uint8_t> image;
+    if (!s.pkg.read(e, image, s.error) || image.empty() || original.empty() || !module) {
+        mod.errors.push_back(s.error.empty() ? L("could not read ") + e.path : s.error);
+        return;
+    }
+    const std::vector<uint8_t> patch = std::move(image);
+    if (!bps_apply(patch, original.data(), original.size(), image, s.error) || image.empty()) {
+        mod.errors.push_back(e.path + ": " + (s.error.empty() ? std::string(L("the patch is empty")) : s.error));
+        return;
+    }
+    if (image.size() != original.size()) {
+        mod.errors.push_back(e.path + L(": the patch is for another version of that file"));
+        return;
+    }
+    // The secure area, the start code and the recompiled functions stay the game's.
+    uint32_t changed_at = 0;
+    const auto check = [&](uint32_t begin, uint32_t end) {
+        for (uint32_t i = begin; i < end && i < original.size() && !changed_at; ++i) {
+            if (image[i] != original[i]) changed_at = module->base + i;
+        }
+    };
+    check(0, 0x1000);
+    for (uint32_t r = 0; r < module->code_count && !changed_at; ++r) {
+        check(module->code[2 * r] - module->base, module->code[2 * r + 1] - module->base);
+    }
+    if (changed_at) {
+        mod.errors.push_back(e.path + L(" changes the game's code at ") + hex32(changed_at));
+        return;
+    }
+    store32(&image[packed_end_at], 0);  // already decompressed
+    mod.arm9 = std::move(image);
+}
+
 // Reads a mod; problems are collected in its errors and warnings. With `verify` (the
 // --check-mods report), every zipped file is inflated and every patch applied now; otherwise
 // that happens when the game reads them.
@@ -473,6 +544,8 @@ Mod scan_mod(const std::string& folder, const std::map<std::string, const NitroF
             scan_file(scan, e, is_patch);
         } else if (starts_with(lpath, "overlays/")) {
             scan_overlay(scan, e, is_patch);
+        } else if (target == "arm9.bin") {
+            scan_arm9(scan, e, is_patch);
         } else if (starts_with(lpath, "hd/")) {
             mod.hd = true;  // fonts are loaded by load_hd_fonts, textures by apply_mods
         } else if (starts_with(lpath, "music/")) {
@@ -485,7 +558,7 @@ Mod scan_mod(const std::string& folder, const std::map<std::string, const NitroF
         }
         // Files beside mod.ini (readme, pictures) are not for the game.
     }
-    if (mod.files.empty() && mod.overlays.empty() && !mod.hd && !mod.music && mod.errors.empty()) {
+    if (mod.files.empty() && mod.overlays.empty() && mod.arm9.empty() && !mod.hd && !mod.music && mod.errors.empty()) {
         mod.warnings.push_back(L("the mod changes nothing"));
     }
     return mod;
@@ -859,10 +932,10 @@ uint64_t content_key(const ModFile& f, const ModPackage& package) {
 // the mods' folders or the dates of their files. Mods that only bring HD fonts, textures or
 // music do not count. Also notes the mods that change the game's files (g_changing).
 void start_fingerprint(const std::deque<Mod>& mods, const std::map<uint16_t, const ModFile*>& files,
-                       const std::map<size_t, const ModOverlay*>& overlays) {
+                       const std::map<size_t, const ModOverlay*>& overlays, const Mod* arm9) {
     std::vector<std::pair<const ModFile*, std::shared_ptr<ModPackage>>> winners;
     for (const Mod& mod : mods) {
-        bool changes = false;
+        bool changes = &mod == arm9;
         for (const ModFile& f : mod.files) {
             const auto w = files.find(f.id);
             if (w == files.end() || w->second != &f) continue;
@@ -886,7 +959,7 @@ void start_fingerprint(const std::deque<Mod>& mods, const std::map<uint16_t, con
         std::lock_guard lock(workers.mutex);
         prev = std::move(workers.fingerprint_thread);
         workers.fingerprint_thread = std::thread(
-            [winners = std::move(winners), images = std::move(images), promise, &stop = workers.stop] {
+            [winners = std::move(winners), images = std::move(images), arm9, promise, &stop = workers.stop] {
                 uint64_t fingerprint = kFnvOffset;
                 for (const auto& [f, package] : winners) {
                     if (stop.load(std::memory_order_acquire)) {
@@ -906,6 +979,7 @@ void start_fingerprint(const std::deque<Mod>& mods, const std::map<uint16_t, con
                     fingerprint = fnv(fingerprint, &at, sizeof at);
                     fingerprint = fnv(fingerprint, o->image.data(), o->image.size());
                 }
+                if (arm9) fingerprint = fnv(fingerprint, arm9->arm9.data(), arm9->arm9.size());
                 promise->set_value(fingerprint == 0 ? 1 : fingerprint);  // 0 means the game's own files
             });
     }
@@ -967,7 +1041,12 @@ AppliedMods apply_mods() {
         return changed;
     });
     mods_apply_settings(host_config());
-    if (files.empty() && overlays.empty()) return applied;
+    // The last mod in use with an arm9.bin.bps wins.
+    const Mod* arm9 = nullptr;
+    for (const Mod& mod : g_mods) {
+        if (mod.errors.empty() && !mod.arm9.empty()) arm9 = &mod;
+    }
+    if (files.empty() && overlays.empty() && !arm9) return applied;
 
     for (const auto& [id, f] : files) {
         (void)id;
@@ -1040,9 +1119,18 @@ AppliedMods apply_mods() {
         store32(entry + 8, o->ram_size);
         store32(entry + 28, 0);  // stored uncompressed
     }
+    if (arm9 && next_offset + arm9->arm9.size() <= 0xFFFFFFFFull) {
+        // The start of the header (boot.cpp), pointing at the mod's main program.
+        std::vector<uint8_t>& header = g_owned.emplace_back(rom.bytes(0, 0x30));
+        store32(&header[0x20], uint32_t(next_offset));
+        store32(&header[0x2C], uint32_t(arm9->arm9.size()));
+        rom_override(0, header.data(), uint32_t(header.size()));
+        rom_override(uint32_t(next_offset), arm9->arm9.data(), uint32_t(arm9->arm9.size()));
+        NTR_LOG("[mods] the main program's data comes from %s\n", arm9->folder.c_str());
+    }
     rom_override(fat_offset, fat.data(), fat_size);
     rom_override(ovt_offset, ovt.data(), ovt_size);
-    start_fingerprint(g_mods, files, overlays);
+    start_fingerprint(g_mods, files, overlays, arm9);
     NTR_LOG("[mods] %zu files and %zu overlays replaced\n", files.size(), overlays.size());
     return applied;
 }

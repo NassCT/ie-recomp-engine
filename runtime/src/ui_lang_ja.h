@@ -59,6 +59,8 @@ inline constexpr UiText kUiJapanese[] = {
      " はゲームにありません (無視)"},
     {" is outside files/, overlays/, hd/ and music/ (ignored)",
      " は files/、overlays/、hd/、music/ の外にあります (無視)"},
+    {" is the game's own program, which a mod cannot contain: ship arm9.bin.bps",
+     " はゲーム本体のプログラムなので、MODには含められません。arm9.bin.bps を使ってください"},
     {" loaded",
      " ロードしました"},
     {" or ",
