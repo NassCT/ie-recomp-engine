@@ -32,20 +32,39 @@
 #define NTR_FONT_BY_CELL 1
 
 // Discord presence (discord.cpp): the overlay loaded in the main area (0x020FCD40 in IE1, the
-// start of overlays 0 to 5 in config/ie1/dsd) says what the player does. Checked headless:
-// overlay 0 is the story (a save continued on the school grounds), 3 the title screen
-// (test_ie1_boot.py), 88 the intro video's Mobiclip decoder (its own area, 0x021747A0). The
-// match's overlay is not measured yet.
+// start of overlays 0 to 14 in config/ie1/dsd) says what the player does. Verified live on YEEF:
+// overlay 0 is the story (walking, dialogues, scenes), 1 a match or 4v4 battle, 3 the title
+// screen, 4 the startup screen, 88 the Mobiclip video decoder (its own area, 0x021747A0).
 #define NTR_PRESENCE_AREA 0x020FCD40u
-#define NTR_PRESENCE_SCREENS {0, Activity::Story}, {3, Activity::Title}
+#define NTR_PRESENCE_SCREENS {0, Activity::Story}, {1, Activity::Match}, {3, Activity::Title}, {4, Activity::Title}
 #define NTR_PRESENCE_MOVIE_AREA 0x021747A0u
 #define NTR_PRESENCE_MOVIE_OVERLAY 88
 
-// No screen names for the session log (NTR_SCREEN_NAMES), no Discord places or match score
-// yet: IE1's overlays and data are other ones than IE2's and have not been measured
-// (discord.cpp then shows the chapter and team of the save).
-// NTR_CHARSET_HIGH (the letters of discord.cpp's place and team names) comes with them; the
-// letters themselves are IE2's (config/ie1/charset.tsv).
+// The place on the Discord presence: FieldPlace (0x020D4280) + 0x588 holds the current map ID
+// ("mr01b04", "mr01i11", "mr01b51"); PlaceBannerBase (0x020D46E4) holds the top-screen banner's
+// "<map>_mn" label at +4 (0x020D46E8) and localized place name at +0x44 (0x020D4728). Verified
+// live on YEEF across Raimon clubroom, grounds, and town transitions. IE1 takes place around
+// Inazuma Town (mr01..mr06) without Japan-wide regions, so NTR_PLACE_REGIONS is omitted.
+#define NTR_PLACE_MAP 0x020D4808u
+#define NTR_PLACE_LABEL 0x020D46E8u
+#define NTR_PLACE_NAME 0x020D4728u
+
+// The match: display goals (ours, theirs, one byte each) at MatchObj (0x020E8E00) + 0x1188C,
+// copied from the authoritative counts at NTR_MATCH_GOALS_REAL (0x020CAC40 + 0x86, read by
+// func_020841c8) by func_0206b3fc. The two teams sit at MatchObj + 0x17C (func_0206a964:
+// r0 + 0x17C + (team << 6)), 64 bytes apiece, NUL-terminated name first (32 bytes). Verified
+// live on YEEF in match overlay 1.
+#define NTR_MATCH_GOALS 0x020FA68Cu
+#define NTR_MATCH_GOALS_REAL 0x020CACC6u
+#define NTR_MATCH_TEAMS 0x020E8F7Cu
+#define NTR_MATCH_TEAM_SIZE 0x40u
+#define NTR_MATCH_TEAM_NAME 32
+// The game's single-byte letters A1-DF (config/ie1/charset.tsv, identical to IE2), in UTF-8.
+#define NTR_CHARSET_HIGH \
+    "Ù", "Ú", "Û", "Ü", "¿", "Í", "Ï", "Ð", "Ñ", "Ò", "Ó", "Ô", "Õ", "Ö", "Ø", "?", \
+    "à", "á", "â", "ã", "ä", "œ", "æ", "ç", "è", "é", "ê", "ë", "ì", "í", "î", "ï", \
+    "ð", "ñ", "ò", "ó", "ô", "õ", "ö", "„", "ù", "ú", "û", "ü", "ý", "€", "ÿ", "À", \
+    "Á", "Â", "Ã", "Ä", "Œ", "Æ", "Ç", "È", "É", "Ê", "Ë", "Ì", "Î", "Ý", "¡"
 
 // Widescreen touch (wide_touch.cpp): Input_PollTouch (0x0203F0DC) polls the touch screen each
 // frame into a ring of 3 TPData (0x020C4B60) and copies the last good one to NTR_WIDE_TOUCH_DATA,

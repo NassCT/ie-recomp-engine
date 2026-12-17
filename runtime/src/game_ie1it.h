@@ -34,19 +34,33 @@
 #define NTR_FONT_BY_CELL 1
 
 // Discord presence (discord.cpp): the overlay loaded in the main area (the start of
-// overlays 0 to 5 in config/ie1it/dsd) says what the player does: the same overlays as the
-// French cartridge's, 0 the story, 3 the title screen, 88 the intro video's Mobiclip decoder (its
-// own area; checked headless by test_ie1_regions.py). The match's overlay is not measured yet.
+// overlays 0 to 14 in config/ie1it/dsd) says what the player does: the same overlays as the
+// French cartridge's, 0 the story, 1 a match, 3 the title screen, 4 the startup screen, 88 the
+// Mobiclip video decoder (its own area; checked headless by test_ie1_regions.py).
 #define NTR_PRESENCE_AREA 0x020FCB40u
-#define NTR_PRESENCE_SCREENS {0, Activity::Story}, {3, Activity::Title}
+#define NTR_PRESENCE_SCREENS {0, Activity::Story}, {1, Activity::Match}, {3, Activity::Title}, {4, Activity::Title}
 #define NTR_PRESENCE_MOVIE_AREA 0x021745A0u
 #define NTR_PRESENCE_MOVIE_OVERLAY 88
 
-// No screen names for the session log (NTR_SCREEN_NAMES), no Discord places or match score
-// yet: IE1's overlays and data are other ones than IE2's and have not been measured
-// (discord.cpp then shows the chapter and team of the save).
-// NTR_CHARSET_HIGH (the letters of discord.cpp's place and team names) comes with them; the
-// letters themselves are IE2's (config/ie1it/charset.tsv).
+// The place on the Discord presence (BSS, 0x200 lower than game_ie1.h; FieldPlace 0x020D4080,
+// PlaceBannerBase 0x020D44E4 verified unanimously by tools/port_addresses.py).
+#define NTR_PLACE_MAP 0x020D4608u
+#define NTR_PLACE_LABEL 0x020D44E8u
+#define NTR_PLACE_NAME 0x020D4528u
+
+// The match: goals and team names (BSS, 0x200 lower than game_ie1.h; MatchObj 0x020E8C00 and
+// NTR_MATCH_GOALS_REAL 0x020CAAC6 verified unanimously by tools/port_addresses.py).
+#define NTR_MATCH_GOALS 0x020FA48Cu
+#define NTR_MATCH_GOALS_REAL 0x020CAAC6u
+#define NTR_MATCH_TEAMS 0x020E8D7Cu
+#define NTR_MATCH_TEAM_SIZE 0x40u
+#define NTR_MATCH_TEAM_NAME 32
+// The game's single-byte letters A1-DF (config/ie1it/charset.tsv, identical to ie1), in UTF-8.
+#define NTR_CHARSET_HIGH \
+    "Ù", "Ú", "Û", "Ü", "¿", "Í", "Ï", "Ð", "Ñ", "Ò", "Ó", "Ô", "Õ", "Ö", "Ø", "?", \
+    "à", "á", "â", "ã", "ä", "œ", "æ", "ç", "è", "é", "ê", "ë", "ì", "í", "î", "ï", \
+    "ð", "ñ", "ò", "ó", "ô", "õ", "ö", "„", "ù", "ú", "û", "ü", "ý", "€", "ÿ", "À", \
+    "Á", "Â", "Ã", "Ä", "Œ", "Æ", "Ç", "È", "É", "Ê", "Ë", "Ì", "Î", "Ý", "¡"
 
 // Widescreen touch and the bag icon (wide_touch.cpp), as in game_ie1.h: the same code in main
 // (Input_PollTouch 0x0203F0DC, Bag_SetPlace 0x0209B438, Bag_GetPlace 0x0209B448); the touch

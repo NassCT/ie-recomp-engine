@@ -42,9 +42,22 @@
 #define NTR_FONT_BY_CELL 1
 
 // Discord presence (discord.cpp): the overlay loaded in the main area (0x020FE6C0, start of
-// overlays 0..14 in config/ie1jp/dsd). Verified on live boot: 0 story, 3 title, 4 movie.
+// overlays 0..14 in config/ie1jp/dsd). Verified on live boot & disassembly: 0 story, 1 match,
+// 3 title, 4 movie.
 #define NTR_PRESENCE_AREA 0x020FE6C0u
-#define NTR_PRESENCE_SCREENS {0, Activity::Story}, {3, Activity::Title}, {4, Activity::Movie}
+#define NTR_PRESENCE_SCREENS {0, Activity::Story}, {1, Activity::Match}, {3, Activity::Title}, {4, Activity::Movie}
+
+// The match: display goals (ours, theirs, one byte each) at MatchObj (0x020DB6F0) + 0x150BC,
+// copied from the authoritative counts at NTR_MATCH_GOALS_REAL (0x020C99A0 + 0x26, read by
+// func_0204b448) by func_0206171c. The two teams sit at MatchObj + 0x164 (func_02060de4:
+// r0 + 0x164 + (team << 6)), 64 bytes apiece. Pure Shift-JIS build: NTR_CHARSET_HIGH and
+// NTR_PLACE_* remain undefined (FieldPlace 0x020D015C, map string 0x020D03D4), so Discord
+// reports live match scores ("0 - 0") cleanly without mojibake.
+#define NTR_MATCH_GOALS 0x020F07ACu
+#define NTR_MATCH_GOALS_REAL 0x020C99C6u
+#define NTR_MATCH_TEAMS 0x020DB854u
+#define NTR_MATCH_TEAM_SIZE 0x40u
+#define NTR_MATCH_TEAM_NAME 32
 
 // Widescreen 3D sprite/character culling (wide_touch.cpp): NNS_G3dWorldPosToScrPos called
 // by Sprite3D_IsOnScreen (0x0207eee8) to project 3D sprites into screen coordinates.

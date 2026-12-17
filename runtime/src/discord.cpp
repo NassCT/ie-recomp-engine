@@ -254,7 +254,7 @@ Activity activity_now() {
     return Activity::Unknown;
 }
 
-#if defined(NTR_PLACE_MAP) || defined(NTR_CHARSET_HIGH)
+#if defined(NTR_PLACE_MAP) || defined(NTR_MATCH_GOALS) || defined(NTR_CHARSET_HIGH)
 // Raw bytes of a NUL-terminated guest string, at most `limit` bytes.
 std::string guest_string(uint32_t addr, size_t limit) {
     std::string bytes;
@@ -265,21 +265,23 @@ std::string guest_string(uint32_t addr, size_t limit) {
     }
     return bytes;
 }
-#endif
 
-#ifdef NTR_CHARSET_HIGH
 // A guest string in the game's single-byte charset, converted to UTF-8: printable ASCII and
-// the accented letters 0xA1-0xDF (game_<game>.h). Anything else (Shift-JIS, control codes)
-// means it is not a name: returns "".
+// (when NTR_CHARSET_HIGH is defined) the accented letters 0xA1-0xDF (game_<game>.h). Anything
+// else (Shift-JIS, control codes) means it is not a single-byte name: returns "".
 std::string guest_text(uint32_t addr, size_t limit) {
+#ifdef NTR_CHARSET_HIGH
     static const char* const kHigh[] = {NTR_CHARSET_HIGH};
+#endif
     std::string utf8;
     for (char c : guest_string(addr, limit)) {
         const uint8_t b = uint8_t(c);
         if (b >= 0x20 && b < 0x7F) {
             utf8.push_back(c);
+#ifdef NTR_CHARSET_HIGH
         } else if (b >= 0xA1 && b <= 0xDF) {
             utf8 += kHigh[b - 0xA1];
+#endif
         } else {
             return "";
         }
