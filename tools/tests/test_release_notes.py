@@ -32,6 +32,21 @@ class ReleaseNotesTest(unittest.TestCase):
         version = (Path(release_notes.NOTES).parent / "VERSION").read_text(encoding="utf-8").strip()
         self.assertIn("<!-- lang:fr -->", release_notes.release_text(version))
 
+    def test_committed_notes_parity(self):
+        self.assertEqual(release_notes.check_notes(), [])
+
+    def test_check_catches_bullet_mismatch_and_duplicates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write(tmp, "en", "## 0.2.0\n- **One**: a.\n\n## 0.1.0\n- **Zero**: b.\n")
+            self.write(tmp, "fr", "## 0.2.0\n- **Un**: a.\n- **Doublon**: x.\n\n## 0.1.0\n- **Zero**: b.\n")
+            found = release_notes.check_notes(Path(tmp), version="0.2.0")
+            self.assertTrue(any("0.2.0" in p and "2 entries" in p for p in found), found)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write(tmp, "en", "## 0.1.0\n- **One**: a.\n\n## 0.1.0\n- **Two**: b.\n")
+            found = release_notes.check_notes(Path(tmp), version="0.1.0")
+            self.assertTrue(any("duplicate" in p for p in found), found)
+
 
 if __name__ == "__main__":
     unittest.main()

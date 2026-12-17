@@ -1,16 +1,16 @@
 # L'interface en français
 
-Le launcher, le menu pause et les messages du premier lancement existent en trois langues : anglais, portugais du Brésil (le projet de base) et **français**. Le choix et sa raison sont dans la [décision 0003](https://github.com/NassCT/ie-recomp-projet/blob/main/docs/decisions/0003-interface-en-francais.md).
+Le launcher, le menu pause et les messages du moteur existent en quatre langues : anglais (`en`), **français** (`fr`), italien (`it`) et japonais (`ja`). Le choix et sa raison sont dans la [décision 0003](https://github.com/NassCT/ie-recomp-projet/blob/main/docs/decisions/0003-interface-en-francais.md).
 
-- Le français est la langue par défaut d'IE2 (`"ui_language": "fr"` dans `config/ie2fr/dumps.json`).
-- Le joueur la change dans le launcher (en bas à droite, « Language / Idioma / Langue ») ou dans le menu pause (Réglages > Launcher). C'est `[ui] language = en | pt | fr` dans le fichier de réglages.
-- Le texte du jeu lui-même (dialogues, menus du jeu) n'est pas concerné : il est déjà en français dans la cartouche.
+- Depuis le 2026-12-10, l'**anglais (`en`)** est la langue par défaut du menu pause pour toutes les versions (`[ui] language = en | fr | it | ja`). Le champ `"ui_language"` dans `config/<jeu>/dumps.json` choisit seulement la langue des commentaires écrits dans le fichier `.ini` (`fr` ou `en`).
+- Le joueur change la langue dans le launcher (Paramètres › Général) ou dans le menu pause (page Général › « Langue »).
+- Le texte du jeu lui-même (dialogues, menus du jeu) n'est pas concerné : il vient directement de la cartouche (les mods de traduction le modifient à part).
 
 ![Le launcher en français](images/launcher-fr-accueil.png)
 
 ![Les réglages en français](images/launcher-fr-reglages.png)
 
-Le menu pause du jeu existe aussi en **italien** et en **japonais** (`runtime/ui/lang/it.tsv`, `ja.tsv`), les langues des cartouches d'Inazuma Eleven prises en charge : il démarre dans la langue de la cartouche (`ui_language` du dump) et se change dans sa page Général (« Langue »). Ces deux traductions attendent la relecture d'un locuteur natif. `ui_lang.py` traite toutes les langues, ou une seule avec `--lang it`.
+Les catalogues **italien** et **japonais** (`runtime/ui/lang/it.tsv`, `ja.tsv`) couvrent les autres langues de cartouches prises en charge et attendent la relecture d'un locuteur natif. `ui_lang.py` traite toutes les langues, ou une seule avec `--lang it`. La présentation du moteur en français se trouve dans [`README.fr.md`](../../README.fr.md).
 
 ## Comment ça marche
 
@@ -24,11 +24,11 @@ Le catalogue est rédigé dans `runtime/ui/lang/fr.tsv` : une ligne par texte, l
 python3 tools/ui_lang.py update   # ajoute à fr.tsv les nouveaux textes du code (colonne française vide)
 # ... traduire les lignes vides de runtime/ui/lang/fr.tsv ...
 python3 tools/ui_lang.py gen      # régénère runtime/src/ui_lang_fr.h
-python3 tools/ui_lang.py check    # tout est-il traduit ? (c'est aussi un test)
+python3 tools/ui_lang.py check    # tout est-il traduit ? (vérifié automatiquement dans le CI tests.yml)
 ```
 
-Règles de traduction :
-- **Vouvoiement** (« Choisissez le dump »), comme les jeux Nintendo en français.
+Règles de traduction (voir aussi le [glossaire i18n du projet](https://github.com/NassCT/ie-recomp-projet/blob/main/docs/glossaire-i18n.md)) :
+- **Registre** : tutoiement uniforme pour les nouvelles chaînes et les révisions du menu pause, du launcher et des guides joueur (ne pas mélanger « tu » et « vous » sur un même écran ; les chaînes historiques de `fr.tsv` sont harmonisées au fil des mises à jour).
 - Garder les `%d`, `%s`, `%zu`… de l'anglais, dans le même ordre. Le test le vérifie, parce qu'une erreur peut faire planter le jeu.
 - Beaucoup de textes sont des **morceaux** collés à un nom ou à un nombre (`"Could not read "` + chemin). Garder les espaces au début et à la fin. Seule différence permise : l'espace français avant `:` `;` `!` `?` (`" : un choix"` pour `": a choice"`).
 - Un tableau dont les textes passent par `L()` au moment de l'exécution (par exemple les noms des boutons) porte le repère `// ui_lang: en=2` : l'outil y lit le 2ᵉ texte de chaque ligne.
@@ -36,5 +36,5 @@ Règles de traduction :
 
 ## Ce qui n'est pas encore traduit
 
-- Les textes qui ne passent pas par `L()` : les noms et descriptions des succès, les réglages des mods (`mod.ini`), les commentaires du fichier de réglages créé au premier lancement (en portugais), et quelques textes fixes (« Volume », « Launcher », « Mods », qui s'écrivent pareil).
+- Les textes qui ne passent pas par `L()` : certains réglages de mods tiers sans traduction dans `settings.json`, les journaux techniques (`NTR_LOG`, volontairement en anglais) et quelques textes identiques en français et en anglais (« Volume », « Launcher », « Mods »). Les commentaires du fichier `.ini` créé au premier lancement sont en français pour les cartouches françaises et en anglais pour les autres.
 - L'écran du premier lancement utilise la police de secours de SDL, qui ne connaît que l'ASCII : les accents y sont retirés (`ascii_fold`). Les boîtes de dialogue, elles, gardent les accents.

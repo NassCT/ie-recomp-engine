@@ -1,5 +1,7 @@
 # IE Recomp engine: Inazuma Eleven 2 and Inazuma Eleven
 
+**English** · [Français](README.fr.md) · [Italiano](docs/lang/README.it.md) · [日本語](docs/lang/README.ja.md)
+
 <p align="center">
   <img src="docs/media/compare-field-ds.png" width="200" alt="Ehime's west street on the DS: the map on the top screen, the 3D town on the bottom one, at the DS's resolution">
   <img src="docs/media/compare-field-recomp.webp" width="533" alt="The same moment in IE Recomp: a sharp 3D town filling a 16:9 window, the map in a corner">
@@ -22,20 +24,19 @@ engine's kit, checks your dump and compiles the game on your PC.
 <p align="center">
   <img src="docs/media/compare-match-ds.png" width="200" alt="A special move in a match against Epsilon on the DS">
   <img src="docs/media/compare-match-recomp.webp" width="533" alt="The same special move in the port, sharp 3D in a 16:9 window">
-  <br><sub>A special move in a match (« Pluie de météores », French cartridge), DS and port, same frame.</sub>
+  <br><sub>A special move in a match ("Pluie de météores", French cartridge), DS and port, same frame.</sub>
 </p>
 
 ## What the port adds
 
-- 3D at 1× to 10× the DS resolution, smooth textures, anti-aliasing (FXAA, SMAA) and AMD FSR 1 with the GPU renderers.
-- Four screen layouts (stacked, side by side, single screen, hybrid) and an experimental widescreen setting (16:9 or
-  21:9) that widens the 3D and shows the other screen as a picture in picture the mouse moves and resizes.
-- 5 savestates, rewind, fast-forward and auto-A.
+- 3D at 1× to 10× the DS resolution (or Auto, default ×2) with a built-in performance benchmark (`--benchmark` or pause menu), smooth textures, anti-aliasing (FXAA, SMAA) and AMD FSR 1 with the GPU renderers; optional 30 fps display cap (at full 60 Hz game speed) for frame generation tools.
+- Four screen layouts (stacked, side by side, single screen, hybrid), an optional second independent window for the bottom screen, and a single widescreen setting (Auto by default, 16:10, 16:9, 21:9 or Off) that widens the 3D and shows the other screen as a picture in picture the mouse moves and resizes.
+- 6 savestates, rewind, fast-forward and auto-A.
 - Keyboard, mouse on the touch screen and controllers (a stylus cursor on the right stick, so a controller alone plays
-  the matches), all remappable; a pause menu in English, French, Italian or Japanese.
-- Local achievements per save, Discord Rich Presence, and a session log with an exact replay for bug reports (F8).
+  the matches), all remappable; a pause menu in English (default), French, Italian or Japanese.
+- Local achievements per save (with RecompLauncher achievements bridge), Discord Rich Presence (always on), and a session log with an exact replay for bug reports (F8).
 - Mods as folders or `.zip` files, as BPS patches with no game data ([`MODS.md`](docs/modding/MODS.md)); the
-  `TexteHD` mod (« HD text (choose a font) ») draws the game's text again at the window's resolution with a font
+  `TexteHD` (`TexteHD-en` on European IE2) mod ("HD text (choose a font)") draws the game's text again at the window's resolution with a font
   picked in its options; by default it replaces nothing.
 
 <p align="center">
@@ -44,11 +45,11 @@ engine's kit, checks your dump and compiles the game on your PC.
 </p>
 
 > [!NOTE]
-> **Limits.** The 3D rasterizer runs on the processor (up to 16 threads); its cost grows with the square of the scale
+> **Limits.** The 3D rasterizer runs on the processor in 16-row horizontal strips (1 to 4 threads automatically, up to 16 with `NTR_3D_THREADS`); its cost grows with the square of the scale
 > (about 4 ms a frame at ×1 and 11 ms at ×4 on the developer's PC), so ×6 and above need a strong CPU. SMAA, FXAA and
 > FSR 1 need the SDL_GPU renderer (Vulkan or Direct3D 12) and smooth the 3D only; smooth textures, interpolation, HD
-> text and HD textures need a scale above 1. Widescreen widens only engine A's 3D: the 2D stays 4:3 in the middle,
-> the game culls what it thinks is off screen (characters pop in at the sides, scenery can stop short), screens with no
+> text and HD textures need a scale above 1. Widescreen widens engine A's 3D and GX `BOX_TEST` culling: the 2D stays 4:3 in the middle,
+> objects culled directly in ARM code outside `BOX_TEST` can still pop in at the sides, screens with no
 > 3D stay 4:3 and matches were not checked closely. Details: [`GRAPHICS.md`](docs/graphics/GRAPHICS.md).
 
 ## Accepted dumps
@@ -64,14 +65,14 @@ engine's kit, checks your dump and compiles the game on your PC.
 | Inazuma Eleven (Italy) | `YEEI` | ~5 % tested | `c9208e3548a690bf74a481c4eaad61277fe862e5` |
 
 Only these unmodified dumps are accepted (`config/<game>/dumps.json`, with each cartridge's `region` and `languages`).
-*Progress*: how much of the game has been played on that cartridge; « tested » versions run the same program as a 100 % one.
+*Progress*: how much of the game has been played on that cartridge; "tested" versions run the same program as a 100 % one.
 The French IE2 cartridges (`ie2fr`) are the most tested ones; the European IE2 cartridges hold English only (`ie2en`, files
 `ie2firestorm-en.*` and `ie2blizzard-en.*`); each European IE1 cartridge has its own language (`ie1`, `ie1en`, `ie1it`).
 The Japanese *イナズマイレブン* (`YEEJ`) is not supported yet: it is another build of the game
 ([`OVERLAYS-IE1.md`](docs/OVERLAYS-IE1.md), "The Japanese cartridge"). Each game's two versions share one executable:
 the content (Nelly or Silvia, version-only players, videos, ending pictures) comes from the player's cartridge.
 
-Other languages: [Italiano](docs/lang/README.it.md), [日本語](docs/lang/README.ja.md).
+Other languages: [Français](README.fr.md), [Italiano](docs/lang/README.it.md), [日本語](docs/lang/README.ja.md).
 
 <a id="controls"></a>
 <details>
@@ -104,7 +105,7 @@ every game is built from the same tree (`--game ie1en`) and the kit holds them a
 <details>
 <summary><b>Build steps</b></summary>
 
-Requirements: Python 3.12+, CMake 3.28+, a C++20 compiler and SDL3, plus the retail dump.
+Requirements: Python 3.12+, CMake 3.28+, Ninja, a C++20 compiler (GCC or Clang; MinGW-w64 / llvm-mingw on Windows) and SDL3, plus the retail dump.
 
 ```sh
 python3 tools/extract.py retail.nds        # once: checks the dump, writes build/ie2fr.pak
@@ -123,9 +124,11 @@ Windows builds, the kit, static analysis and the environment variables used for 
 | Document | Contents |
 |---|---|
 | [Development](docs/development/DEVELOPMENT.md) | repository layout, building, the kit, static analysis, settings, logs and environment variables |
+| [Android](docs/development/ANDROID.md) | single Android host app (`io.github.nassct.ierecomp`), `.iemod` game modules, phone layout and touch controls |
+| [Match bot](docs/development/BOT.md) | setting up and running the headless match bot |
 | [Mods](docs/modding/MODS.md) | the mod format, BPS patches, HD text and textures, tools |
-| [IE2's text](docs/modding/IE2-TEXT.md), [data](docs/modding/IE2-DATA.md) and [save](docs/modding/IE2-SAVE.md) | translating the game, its players, techniques, teams and items as JSON, and the save file (`tools/ie2_save.py`) |
-| [Graphics](docs/graphics/GRAPHICS.md) | GPU renderers, anti-aliasing and upscalers |
+| [IE2's text](docs/modding/IE2-TEXT.md), [data](docs/modding/IE2-DATA.md) and [save](docs/modding/IE2-SAVE.md); [IE1's data](docs/modding/IE1-DATA.md) and [save](docs/modding/IE1-SAVE.md) | translating the game, exporting players, techniques, teams and items as JSON, and reading/editing save files |
+| [Graphics](docs/graphics/GRAPHICS.md) & [Performance](docs/graphics/PERFORMANCE.md) | GPU renderers, anti-aliasing, upscalers, widescreen, frame pacing and automatic 3D resolution |
 | [The IE2 port](docs/ie2/README.md) | technical report, build notes, the French interface (in French) |
 | [Changelog](CHANGELOG.md) | what changed (in French) |
 
@@ -135,7 +138,7 @@ Windows builds, the kit, static analysis and the environment variables used for 
   cases). Mods go in as `.bps` patches.
 - Run the tests (`python3 -m unittest discover -s tools/tests -t tools`) before a pull request.
 - Branches: `main` is the public engine (releases); `dev` is the integration branch, with every game, that the
-  owner tests; the work branches (`ie2-dev`, `ie1-dev`, ...) are merged into `dev` when stable. Pull requests go
+  owner tests; topic branches are merged into `dev` when stable. Pull requests go
   to `dev` ([`DEVELOPMENT.md`](docs/development/DEVELOPMENT.md#branches)).
 
 ## Credits

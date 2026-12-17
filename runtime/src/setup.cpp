@@ -41,6 +41,7 @@ struct Span {
 // header and secure area, both binaries, the file system tables, the overlay tables,
 // the banner and every FAT entry.
 std::vector<Span> readable_spans(const uint8_t* rom, uint64_t rom_size) {
+    if (rom_size < 0x200) return {};
     std::vector<std::pair<uint64_t, uint64_t>> found;
     found.emplace_back(0, 0x4000);
     // ARM9 and ARM7 store (offset, ..., size) at +0 / +0x0C; FNT, FAT, OVT9 and OVT7 at +0 / +4.
@@ -135,7 +136,7 @@ bool write_pak(const uint8_t* rom, uint64_t rom_size, const std::string& sha1, c
             ok = std::fwrite(rom + at, 1, n, out) == n;
             at += n;
             done += n;
-            progress(start + (1 - start) * double(done) / double(data_bytes));
+            if (progress && data_bytes != 0) progress(start + (1 - start) * double(done) / double(data_bytes));
         }
         const uint64_t length = span.end - span.begin;
         const size_t pad = size_t(page_align(length) - length);
@@ -149,6 +150,18 @@ bool write_pak(const uint8_t* rom, uint64_t rom_size, const std::string& sha1, c
     std::filesystem::remove(partial, ec);
     error = L("Could not write ") + path + L(" (is the disk full?).");
     return false;
+}
+
+std::string sha1_buffer(const uint8_t* data, uint64_t size, const std::function<void(double)>& progress) {
+    Sha1 hash;
+    uint64_t at = 0;
+    while (at < size) {
+        const size_t n = size_t(std::min<uint64_t>(size - at, kChunkBytes));
+        hash.update(data + at, n);
+        at += n;
+        if (progress && size != 0) progress(double(at) / double(size));
+    }
+    return hash.hex();
 }
 
 }  // namespace
@@ -196,16 +209,9 @@ std::string sha1_file(const std::string& path, const std::function<void(double)>
     uint64_t size = 0;
     const uint8_t* data = map_file(path, size);
     if (data == nullptr) return "";
-    Sha1 hash;
-    uint64_t at = 0;
-    while (at < size) {
-        const size_t n = size_t(std::min<uint64_t>(size - at, kChunkBytes));
-        hash.update(data + at, n);
-        at += n;
-        progress(double(at) / double(size));
-    }
+    const std::string digest = sha1_buffer(data, size, progress);
     unmap_file(data, size);
-    return hash.hex();
+    return digest;
 }
 
 std::string dump_problem(const std::string& sha1) {
@@ -246,7 +252,9 @@ bool pak_create(const std::string& nds_path, const std::string& dir, std::string
     // Hashing reads the whole dump and the package copies most of it: each is counted
     // as half of the progress bar.
     constexpr double kHashPart = 0.5;
-    const std::string sha1 = sha1_file(nds_path, [&](double p) { progress(kHashPart * p); });
+    const std::string sha1 = sha1_buffer(rom, size, [&](double p) {
+        if (progress) progress(kHashPart * p);
+    });
     const KnownDump* dump = find_dump(sha1);
     NTR_LOG("[setup] SHA-1 %s: %s\n", sha1.c_str(), dump ? dump->variant : "unknown dump");
     error = dump_problem(sha1);

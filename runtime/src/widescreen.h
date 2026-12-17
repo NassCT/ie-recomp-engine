@@ -1,0 +1,344 @@
+// Widescreen geometry, display-aspect selection, 2D/3D side-column composition, and touch
+// helpers (video.widescreen: 16:10, 16:9, 21:9 or off): shared between gpu3d.cpp, gpu2d.cpp,
+// host.cpp and wide_touch.cpp, and tested standalone by tools/tests/test_widescreen.py.
+//
+// Remaining game-code-side limits (require per-game ROM verification and hooks):
+// - CPU-side frustum/visibility culling inside game ARM code that reads the game's own 4:3
+//   camera/projection copy rather than using GX BOX_TEST (e.g., IE2 field map blocks and
+//   characters, documented in docs/graphics/GRAPHICS.md). POS_TEST (0x71) and CLIPMTX_RESULT
+//   (0x04000640) intentionally remain 4:3 so 2D markers, billboards and touch picking stay
+//   aligned.
+// - Dropped bag icon visibility past x 254 (and left of x 1) on IE2's field: the game's own
+//   ARM sprite check hides the dropped icon from x 255 onward.
+// - Wide-touch game hooks beyond IE2's story overlay (IE1, matches, 2D menus): without ROM-
+//   verified hooks, side-margin touches safely clamp to the nearest 4:3 border pixel.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+namespace ntr {
+
+constexpr int kWideBaseWidth = 256;
+constexpr int kWideBaseHeight = 192;
+
+// True when widescreen is enabled and the 3D viewport spans the full DS screen width.
+// Sub-viewports (for example, 3D preview boxes inside 2D menus) keep exact 4:3 bounds.
+inline bool widescreen_viewport(int margin, int vp_x1, int vp_x2) {
+    return margin > 0 && vp_x1 == 0 && vp_x2 == kWideBaseWidth - 1;
+}
+
+// Numerator of the widened X clip reach over kWideBaseWidth (256):
+//   4:3  (margin 0)  -> 256 / 256 = 1.0
+//   16:9 (margin 42) -> 340 / 256 = 1.328125
+//   21:9 (margin 96) -> 448 / 256 = 1.75
+inline int widescreen_x_reach_num(int margin, int vp_x1, int vp_x2) {
+    return widescreen_viewport(margin, vp_x1, vp_x2) ? kWideBaseWidth + 2 * margin : kWideBaseWidth;
+}
+
+inline double widescreen_x_reach(int margin, int vp_x1, int vp_x2) {
+    return double(widescreen_x_reach_num(margin, vp_x1, vp_x2)) / double(kWideBaseWidth);
+}
+
+// GX BOX_TEST (0x70) frustum check for eight clip-space corners (x, y, z, w in 20.12).
+// A box is visible unless all eight corners lie outside the same clip plane.
+// When widescreen is active on a full-width viewport, left and right X planes widen by
+// (256 + 2 * margin) / 256 in exact int64 arithmetic so objects in the widened side margins
+// pass BOX_TEST instead of being discarded, while Y and Z planes stay strictly [-w, +w].
+inline bool widescreen_box_in_frustum(const int32_t corner[8][4], int margin, int vp_x1, int vp_x2) {
+    const int64_t x_num = widescreen_x_reach_num(margin, vp_x1, vp_x2);
+    const int64_t x_den = kWideBaseWidth;
+    for (int axis = 0; axis < 3; axis++) {
+        const int64_t num = axis == 0 ? x_num : 1;
+        const int64_t den = axis == 0 ? x_den : 1;
+        for (int side = -1; side <= 1; side += 2) {
+            bool any_inside = false;
+            for (int i = 0; i < 8; i++) {
+                if (side * int64_t(corner[i][axis]) * den <= int64_t(corner[i][3]) * num) {
+                    any_inside = true;
+                    break;
+                }
+            }
+            if (!any_inside) return false;
+        }
+    }
+    return true;
+}
+
+// Maps drawing coordinates (x, y) over a screen rectangle (rx, ry, rw, rh) showing
+// (256 + 2 * margin) x 192 native pixels into bottom-screen pixel coordinates counted from the
+// left edge of the 4:3 part: [-margin, 255 + margin] x [0, 191].
+// When `clamp_outside` is false (initial press), points outside the rectangle return false.
+// When `clamp_outside` is true (active drag), points outside clamp cleanly to the nearest edge.
+inline bool widescreen_map_touch(float rx, float ry, float rw, float rh, int margin, float x, float y,
+                                 bool clamp_outside, int& tx, int& ty) {
+    if (rw <= 0.0f || rh <= 0.0f) return false;
+    const int m = std::max(0, margin);
+    if (!clamp_outside && (x < rx || x >= rx + rw || y < ry || y >= ry + rh)) return false;
+    const int width = kWideBaseWidth + 2 * m;
+    const int raw_x = int(std::floor(double(x - rx) * double(width) / double(rw))) - m;
+    const int raw_y = int(std::floor(double(y - ry) * double(kWideBaseHeight) / double(rh)));
+    tx = std::clamp(raw_x, -m, kWideBaseWidth + m - 1);
+    ty = std::clamp(raw_y, 0, kWideBaseHeight - 1);
+    return true;
+}
+
+// Converts a continuous stylus cursor coordinate to its native pixel index using floor so
+// negative coordinates in the left widescreen margin map uniformly (unlike int truncation,
+// which collapses (-1, 0) onto column 0 and shifts every left-margin column right by 1).
+inline int widescreen_stylus_pixel(float coord, int min_v, int max_v) {
+    return std::clamp(int(std::floor(coord)), min_v, max_v);
+}
+
+// Clamps a host touch coordinate into the DS 4:3 range [0, 255] x [0, 191] for ARM7/NitroSDK.
+inline void widescreen_clamp_touch_4_3(int x, int y, int& out_x, int& out_y) {
+    out_x = std::clamp(x, 0, kWideBaseWidth - 1);
+    out_y = std::clamp(y, 0, kWideBaseHeight - 1);
+}
+
+// Clamps a host touch coordinate into the widened range [-reach, 255 + reach] x [0, 191].
+inline void widescreen_clamp_touch_wide(int x, int y, int reach, int& out_x, int& out_y) {
+    const int r = std::max(0, reach);
+    out_x = std::clamp(x, -r, kWideBaseWidth - 1 + r);
+    out_y = std::clamp(y, 0, kWideBaseHeight - 1);
+}
+
+// Tracks the wide touch x across the 1-frame ARM7->ARM9 TPData ring lag in wide_touch.cpp.
+// Also matches right-edge ADC calibration rounding: pixel 255 calibrates to 254 on the default
+// DS user settings (boot.cpp), so both 254 and 255 represent the right 4:3 border.
+struct WideTouchTracker {
+    static constexpr int kMaxLagFrames = 2;
+    int last_wide_x = 0;
+    int lag_left = 0;
+
+    void reset() {
+        last_wide_x = 0;
+        lag_left = 0;
+    }
+
+    int update(bool active, bool game_down, int game_x, bool host_down, int host_x) {
+        if (!active) {
+            reset();
+            return 0;
+        }
+        if (host_down && (host_x < 0 || host_x > kWideBaseWidth - 1)) {
+            last_wide_x = host_x;
+            lag_left = kMaxLagFrames;
+            return game_down ? host_x : 0;
+        }
+        if (!game_down) {
+            reset();
+            return 0;
+        }
+        const bool left_edge = last_wide_x < 0 && game_x <= 1;
+        const bool right_edge = last_wide_x > kWideBaseWidth - 1 && game_x >= kWideBaseWidth - 2;
+        if (lag_left > 0 && (left_edge || right_edge)) {
+            lag_left--;
+            return last_wide_x;
+        }
+        reset();
+        return 0;
+    }
+};
+
+// Maximum allowed x of the field bag icon for a given widescreen margin.
+inline int wide_bag_max_x(int margin, int base_max, int extra_right) {
+    return base_max + std::min(std::max(0, margin), std::max(0, extra_right));
+}
+
+inline int wide_bag_clamp(int x, int margin, int base_max, int extra_right) {
+    return std::clamp(x, 1, wide_bag_max_x(margin, base_max, extra_right));
+}
+
+// Resolves the bag icon's x during a drag or release in widescreen.
+// On the lift frame, the menu's copy of TPData drops back to the 4:3 right border (248..255):
+// preserve prev_wide_x only when lifted so dragging the bag back left through x 248..255
+// moves smoothly without freezing at the right limit.
+inline int wide_bag_resolve_x(int want_x, int prev_wide_x, bool lifted, int margin, int base_max, int extra_right) {
+    const int touch_x = want_x + 16;
+    const bool lifted_beyond =
+        lifted && prev_wide_x > base_max && touch_x >= kWideBaseWidth - 8 && touch_x <= kWideBaseWidth - 1;
+    return wide_bag_clamp(lifted_beyond ? prev_wide_x : want_x, margin, base_max, extra_right);
+}
+
+// Extra native columns added on each side of the 256x192 DS frame:
+//   - 16:10: 26 -> 308x192 (aspect 1.604, multiple of 4 for 16-byte aligned rows from 4x up)
+//   - 16:9:  42 -> 340x192 (aspect 1.771)
+//   - 21:9:  96 -> 448x192 (aspect 2.333)
+constexpr int kWide1610Margin = 26;
+constexpr int kWideMargin = 42;
+constexpr int kUltrawideMargin = 96;
+
+// video.widescreen = auto: picks the widescreen shape from the display's aspect ratio (width
+// over height).
+//   - >= 2.05 (21:9, 32:9)       -> "21:9"
+//   - >= 1.68 and < 2.05 (16:9)  -> "16:9"
+//   - >= 1.50 and < 1.68 (16:10, 3:2; e.g. Steam Deck, Legion Go) -> "16:10"
+//   - <  1.50 (4:3, 5:4) or invalid size -> "off"
+inline const char* auto_widescreen_for_size(int w, int h) {
+    if (w <= 0 || h <= 0) return "off";
+    const double ratio = double(w) / double(h);
+    if (ratio >= 2.05) return "21:9";
+    if (ratio >= 1.68) return "16:9";
+    if (ratio >= 1.50) return "16:10";
+    return "off";
+}
+
+// --- 2D/3D widescreen side-column helpers (gpu2d.cpp) --------------------------------------
+
+// Layer numbers shared with gpu2d.cpp (BG0-BG3 are 0-3).
+constexpr uint8_t kSideSprites = 4;
+constexpr uint8_t kSideBackdrop = 5;
+constexpr uint8_t kBackdropKey = 0xFF;
+constexpr int kMinLetterboxRows = 4;
+
+// One native pixel of a line that shows 3D: the two highest layers other than BG0, each
+// with its drawing order key (priority * 6 for the sprites, priority * 6 + 1 + n for BGn,
+// kBackdropKey for the backdrop), so the 3D frame can be slotted in between later.
+// Kept in savestates inside BigLine as raw bytes: the layout must not change.
+struct BigPixel {
+    uint16_t color[2];
+    uint8_t layer[2];
+    uint8_t key[2];
+    uint8_t window;     // layers and effects the windows allow here
+    uint8_t obj_blend;  // as Scanline::obj_blend
+};
+static_assert(sizeof(BigPixel) == 10, "BigPixel is stored in savestates");
+
+// The line's backdrop color, taken from any pixel that recorded it, else `fallback`.
+template <class Line>
+inline uint16_t line_backdrop(const Line& line, int width, uint16_t fallback) {
+    for (int x = 0; x < width; x++) {
+        if (line.px[x].layer[1] == kSideBackdrop) return line.px[x].color[1];
+        if (line.px[x].layer[0] == kSideBackdrop) return line.px[x].color[0];
+    }
+    return fallback;
+}
+
+// An edge pixel of a line as the widescreen columns past that edge use it:
+// - Sprites are always dropped (from both slots) so they are never smeared across the sides.
+// - 2D backgrounds in front of 3D (key < bg0_key, such as a dialogue box border, shadow or
+//   HUD touching x=0 or x=255) are dropped too unless `keep_overlay` is true (a full-screen
+//   uniform 2D fade or top/bottom black letterbox bar): otherwise their edge pixel extends
+//   sideways over the widened 3D and creates a stray border/seam beside the 4:3 box.
+// - 2D backgrounds behind 3D (key > bg0_key, e.g. a sky) and the backdrop carry on sideways.
+// Vacated slots fall back to the line's backdrop color.
+inline BigPixel side_pixel(const BigPixel& edge, uint8_t bg0_key, uint16_t backdrop, bool keep_overlay) {
+    BigPixel p = edge;
+    p.obj_blend = 0;
+    auto keep = [&](int i) {
+        if (p.layer[i] == kSideSprites) return false;
+        if (p.layer[i] == kSideBackdrop) return true;
+        return keep_overlay || p.key[i] > bg0_key;
+    };
+    int kept = 0;
+    for (int i = 0; i < 2; i++) {
+        if (!keep(i)) continue;
+        if (kept != i) {
+            p.color[kept] = p.color[i];
+            p.layer[kept] = p.layer[i];
+            p.key[kept] = p.key[i];
+        }
+        kept++;
+    }
+    for (int i = kept; i < 2; i++) {
+        p.color[i] = backdrop;
+        p.layer[i] = kSideBackdrop;
+        p.key[i] = kBackdropKey;
+    }
+    return p;
+}
+
+// True when every pixel on a 3D line has the same 2D background layer on top, in front of 3D,
+// with the same color and window flags.
+template <class Line>
+inline bool uniform_overlay_line(const Line& line, int width, uint8_t& layer, uint16_t& color) {
+    if (!line.with_3d) return false;
+    const BigPixel& first = line.px[0];
+    if (first.layer[0] == kSideSprites || first.layer[0] == kSideBackdrop || first.key[0] >= line.bg0_key) {
+        return false;
+    }
+    for (int x = 1; x < width; x++) {
+        const BigPixel& p = line.px[x];
+        if (p.layer[0] != first.layer[0] || p.key[0] != first.key[0] || p.color[0] != first.color[0] ||
+            p.window != first.window) {
+            return false;
+        }
+    }
+    layer = first.layer[0];
+    color = first.color[0];
+    return true;
+}
+
+// Decides per scanline whether a 2D background layer drawn in front of 3D should carry into
+// the widescreen side columns:
+//   1. A full-screen uniform 2D fade/curtain (every 3D line of the frame shares the same
+//      uniform layer and color).
+//   2. Top or bottom black cutscene letterbox bars (at least kMinLetterboxRows contiguous
+//      uniform black lines anchored to y = 0 or y = height - 1).
+// Anything else (dialogue boxes, borders, non-black padding rows, HUDs, menus) stays strictly
+// inside the 4:3 region so the widened 3D shows cleanly beside it.
+template <class Line>
+inline void compute_keep_overlay(const Line* lines, int height, int width, bool* keep_overlay) {
+    constexpr int kMaxLines = 256;
+    bool uniform[kMaxLines] = {};
+    uint8_t u_layer[kMaxLines] = {};
+    uint16_t u_color[kMaxLines] = {};
+    bool any_3d = false;
+    bool all_same_uniform = true;
+    uint8_t frame_layer = 0;
+    uint16_t frame_color = 0;
+    const int n = height < kMaxLines ? height : kMaxLines;
+    for (int y = 0; y < height; y++) keep_overlay[y] = false;
+    for (int y = 0; y < n; y++) {
+        if (!lines[y].with_3d) continue;
+        uniform[y] = uniform_overlay_line(lines[y], width, u_layer[y], u_color[y]);
+        if (!uniform[y]) {
+            all_same_uniform = false;
+        } else if (!any_3d) {
+            frame_layer = u_layer[y];
+            frame_color = u_color[y];
+        } else if (u_layer[y] != frame_layer || u_color[y] != frame_color) {
+            all_same_uniform = false;
+        }
+        any_3d = true;
+    }
+    if (any_3d && all_same_uniform) {
+        for (int y = 0; y < n; y++) {
+            if (lines[y].with_3d) keep_overlay[y] = true;
+        }
+        return;
+    }
+    // Top black letterbox bar anchored at y = 0.
+    if (n >= kMinLetterboxRows && uniform[0] && u_color[0] == 0) {
+        int end = 1;
+        while (end < n && uniform[end] && u_color[end] == 0 && u_layer[end] == u_layer[0]) end++;
+        if (end >= kMinLetterboxRows) {
+            for (int y = 0; y < end; y++) keep_overlay[y] = true;
+        }
+    }
+    // Bottom black letterbox bar anchored at y = n - 1.
+    if (n >= kMinLetterboxRows && uniform[n - 1] && u_color[n - 1] == 0) {
+        int start = n - 2;
+        while (start >= 0 && uniform[start] && u_color[start] == 0 && u_layer[start] == u_layer[n - 1]) start--;
+        start++;
+        if (n - start >= kMinLetterboxRows) {
+            for (int y = start; y < n; y++) keep_overlay[y] = true;
+        }
+    }
+}
+
+// For a scanline without 3D inside a widescreen frame: carry a uniform color (e.g. a solid
+// black bar or fade) across the side columns; leave non-uniform 2D lines with black margins
+// instead of smearing their edge pixel across the sides.
+inline uint32_t non_3d_side_pixel(const uint32_t* src, int width) {
+    if (width <= 0) return 0u;
+    const uint32_t first = src[0];
+    for (int x = 1; x < width; x++) {
+        if (src[x] != first) return 0u;
+    }
+    return first;
+}
+
+}  // namespace ntr

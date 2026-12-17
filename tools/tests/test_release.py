@@ -107,5 +107,38 @@ class BuiltinModsTest(unittest.TestCase):
         self.assertEqual(owners.get("textehd-en"), "ie2en")
 
 
+class StageLicensesTest(unittest.TestCase):
+    def test_root_license_is_staged_into_kit_licenses(self):
+        self.assertIn(("LICENSE", "ie-recomp-engine.txt"), release.LICENSES)
+        for src, _name in release.LICENSES:
+            if src is not None:
+                self.assertTrue((release.ROOT / src).is_file(), f"Missing licence file {src}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            top = tmp_path / "ie-recomp-kit"
+            top.mkdir()
+            imgui = tmp_path / "imgui"
+            imgui.mkdir()
+            (imgui / "LICENSE.txt").write_text("Dear ImGui MIT", encoding="utf-8")
+            sdl_parent = tmp_path / "sdl3_mingw-src"
+            sdl = sdl_parent / "x86_64-w64-mingw32"
+            sdl.mkdir(parents=True)
+            (sdl_parent / "LICENSE.txt").write_text("SDL3 zlib", encoding="utf-8")
+            dsd_lic = tmp_path / "dsd-LICENSE"
+            dsd_lic.write_text("ds-decomp MIT", encoding="utf-8")
+
+            with mock.patch.object(release, "fetch", return_value=dsd_lic):
+                release.stage_licenses(top, imgui, sdl)
+
+            licenses_dir = top / "licenses"
+            root_lic = (release.ROOT / "LICENSE").read_text(encoding="utf-8")
+            self.assertEqual((licenses_dir / "ie-recomp-engine.txt").read_text(encoding="utf-8"), root_lic)
+            for _src, name in release.LICENSES:
+                self.assertTrue((licenses_dir / name).is_file(), f"Missing staged licence {name}")
+            self.assertTrue((licenses_dir / "dsd.txt").is_file())
+            self.assertTrue((licenses_dir / "SDL3.txt").is_file())
+
+
 if __name__ == "__main__":
     unittest.main()

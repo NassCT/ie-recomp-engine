@@ -87,19 +87,6 @@ bool decrypt_copy(uint8_t* buf, uint32_t length) {
     return true;
 }
 
-// Standard reflected CRC-32 (polynomial 0xEDB88320), bitwise.
-uint32_t crc32(const uint8_t* data, size_t length) {
-    uint32_t crc = ~0u;
-    for (size_t i = 0; i < length; i++) {
-        crc ^= data[i];
-        for (int bit = 0; bit < 8; bit++) {
-            const uint32_t mask = 0u - (crc & 1u);
-            crc = (crc >> 1) ^ (0xEDB88320u & mask);
-        }
-    }
-    return ~crc;
-}
-
 bool all_bytes_are(const uint8_t* begin, const uint8_t* end, uint8_t value) {
     return std::all_of(begin, end, [value](uint8_t b) { return b == value; });
 }
@@ -110,7 +97,7 @@ SaveSummary read_ie2_save(const uint8_t* data) {
     summary.valid = true;
     const uint8_t* block = data + kIe2SummaryBlock;
     if (all_bytes_are(block, block + kIe2SummaryBlockSize, 0xFF)) return summary;  // nothing saved yet
-    if (load32(block) != crc32(block + 4, kIe2SummaryBlockSize - 4)) {
+    if (load32(block) != crc32_bytes(block + 4, kIe2SummaryBlockSize - 4)) {
         summary.unknown = true;
         return summary;
     }

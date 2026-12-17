@@ -70,11 +70,15 @@ public:
     explicit ArmInterpreter(Cpu& cpu) : cpu_(cpu) {}
 
     void run(uint32_t entry) {
-        const uint32_t stop_at = cpu_.r[14] & ~1u;
+        const uint32_t stop_lr = cpu_.r[14];
+        stop_at_ = stop_lr & ~1u;
+        stop_thumb_ = (stop_lr & 1u) != 0;
+        done_ = false;
         pc_ = entry & ~3u;
-        while (pc_ != stop_at) {
+        while (!done_ && pc_ != stop_at_) {
             next_pc_ = pc_ + 4;
             execute(rd32(pc_));
+            if (!done_ && next_pc_ != stop_at_ && next_pc_ <= pc_ && --cpu_.budget < 0) poll(cpu_);
             pc_ = next_pc_;
         }
     }
@@ -83,6 +87,9 @@ private:
     Cpu& cpu_;
     uint32_t pc_ = 0;       // address of the current instruction
     uint32_t next_pc_ = 0;  // address of the next one
+    uint32_t stop_at_ = 0;  // caller return address (bit 0 stripped)
+    bool stop_thumb_ = false;
+    bool done_ = false;
 
     [[noreturn]] void fail(const char* what) { unhandled(cpu_, pc_, what); }
 
@@ -90,11 +97,18 @@ private:
     // the instruction also shifts by a register or stores r15).
     uint32_t operand(uint32_t n, uint32_t pc_ahead = 8) const { return n == 15 ? pc_ + pc_ahead : cpu_.r[n]; }
 
-    // Register write; writing r15 jumps. With `interworking`, bit 0 of the address would
-    // select Thumb, which this interpreter does not run.
+    // Register write; writing r15 jumps. With `interworking`, bit 0 of the address selects
+    // Thumb, which this interpreter does not run (except returning directly to a Thumb caller).
     void write_reg(uint32_t n, uint32_t value, bool interworking = false) {
         if (n == 15) {
-            if (interworking && (value & 1)) fail("interpreter: switch to Thumb");
+            if (interworking && (value & 1)) {
+                if (stop_thumb_ && (value & ~1u) == stop_at_) {
+                    done_ = true;
+                    next_pc_ = stop_at_;
+                    return;
+                }
+                fail("interpreter: switch to Thumb");
+            }
             next_pc_ = value & ~3u;
         } else {
             cpu_.r[n] = value;
@@ -119,7 +133,8 @@ private:
                 if ((op & 0x0F900000) == 0x01000000) return execute_misc(op);
                 return execute_alu(op);
             case 1:
-                if ((op & 0x0FB00000) == 0x03200000) return execute_psr(op);  // MSR immediate
+                if ((op & 0x0FB0F000) == 0x0320F000) return execute_psr(op);  // MSR immediate
+                if ((op & 0x0F900000) == 0x03000000) fail("interpreter: undefined instruction");
                 return execute_alu(op);
             case 2:
                 return execute_load_store(op);
@@ -151,20 +166,24 @@ private:
         fail("interpreter: unconditional instruction");
     }
 
-    // Opcodes 8-B without S: BX/BLX, CLZ, saturating arithmetic, DSP multiplies, MRS/MSR.
+    // Opcodes 8-B without S: BX/BLX, CLZ, saturating arithmetic, DSP multiplies, MRS/MSR, BKPT.
     void execute_misc(uint32_t op) {
         if ((op & 0x0FFFFFD0) == 0x012FFF10) {  // BX / BLX register
-            const uint32_t target = cpu_.r[bits(op, 0, 4)];
+            const uint32_t target = operand(bits(op, 0, 4));
             if (flag(op, 5)) cpu_.r[14] = pc_ + 4;
             write_reg(15, target, true);
         } else if ((op & 0x0FFF0FF0) == 0x016F0F10) {
             cpu_.r[bits(op, 12, 4)] = clz32(cpu_.r[bits(op, 0, 4)]);
-        } else if ((op & 0x0F9000F0) == 0x01000050) {
+        } else if ((op & 0x0F900FF0) == 0x01000050) {
             execute_saturating(op);
         } else if ((op & 0x0F900090) == 0x01000080) {
             execute_dsp_multiply(op);
-        } else {
+        } else if ((op & 0x0FBF0FFF) == 0x010F0000 || (op & 0x0FB0FFF0) == 0x0120F000) {
             execute_psr(op);
+        } else if ((op & 0x0FF000F0) == 0x01200070) {
+            fail("interpreter: BKPT");
+        } else {
+            fail("interpreter: undefined misc instruction");
         }
     }
 
@@ -367,6 +386,7 @@ private:
         const uint32_t address = pre ? indexed : base;
         const bool update_base = !pre || writeback;
         const uint32_t kind = bits(op, 5, 2);
+        if (kind == 0) fail("interpreter: undefined extra load/store");
 
         if (flag(op, 20)) {
             uint32_t value;
@@ -377,6 +397,12 @@ private:
             write_reg(rd, value);
             return;
         }
+        if (kind == 1) {  // STRH
+            wr16(address, uint16_t(operand(rd, 12)));
+            if (update_base) cpu_.r[rn] = indexed;
+            return;
+        }
+        if ((rd & 1) || rd >= 14) fail("interpreter: invalid doubleword register");
         if (kind == 2) {  // LDRD (encoded with L clear)
             const uint32_t low = rd32(address);
             const uint32_t high = rd32(address + 4);
@@ -385,12 +411,9 @@ private:
             cpu_.r[rd + 1] = high;
             return;
         }
-        if (kind == 1) {  // STRH
-            wr16(address, uint16_t(cpu_.r[rd]));
-        } else {  // STRD
-            wr32(address, cpu_.r[rd]);
-            wr32(address + 4, cpu_.r[rd + 1]);
-        }
+        // STRD (kind == 3)
+        wr32(address, cpu_.r[rd]);
+        wr32(address + 4, cpu_.r[rd + 1]);
         if (update_base) cpu_.r[rn] = indexed;
     }
 

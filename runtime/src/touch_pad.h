@@ -67,6 +67,7 @@ inline bool use_stacked(Arrangement a, float w, float h, bool controls) {
 // The phone layout of a w x h window. `controls`: the virtual gamepad is shown.
 inline PhoneLayout phone_layout(float w, float h, Arrangement arrangement, bool controls) {
     PhoneLayout out;
+    if (w <= 0.0f || h <= 0.0f) return out;
     out.portrait = h >= w;
     out.stacked = use_stacked(arrangement, w, h, controls);
     const float aspect = out.stacked ? 256.0f / 384.0f : 512.0f / 192.0f;  // both screens together
@@ -78,11 +79,11 @@ inline PhoneLayout phone_layout(float w, float h, Arrangement arrangement, bool 
     // In portrait the controls want 0.72 times the width below the screens: the screens leave
     // it when that costs them at most 30 % of their size; otherwise the controls go over them.
     bool below = false;
-    if (out.portrait && controls) {
+    if (out.portrait && controls && bh > 0.0f) {
         const float room = h - std::round(w * 0.72f);
         if (bh <= room) {
             below = true;
-        } else if (room / bh >= 0.7f) {
+        } else if (room > 0.0f && room / bh >= 0.7f) {
             bh = room;
             bw = bh * aspect;
             below = true;
@@ -149,7 +150,11 @@ public:
     // Places the controls for this layout; `size` is touch.size / 100 (0.6 to 1.6).
     void place(const PhoneLayout& layout, float w, float h, float size) {
         buttons_.clear();
-        const float u = std::round(std::min(w, h) / 10.0f * std::clamp(size, 0.5f, 2.0f));
+        if (w <= 0.0f || h <= 0.0f) {
+            unit_ = 1.0f;
+            return;
+        }
+        const float u = std::max(1.0f, std::round(std::min(w, h) / 10.0f * std::clamp(size, 0.5f, 2.0f)));
         unit_ = u;
         const Rect& a = layout.controls;
         float cy_main, top_row, side_row;

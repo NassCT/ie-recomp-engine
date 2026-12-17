@@ -8,8 +8,8 @@ entries in each language file (fr.md…). tools/release_notes.py puts them in th
 ## 0.1.62
 
 ### Added
-- **Automatic 3D resolution**: a new « Auto » choice raises or lowers the 3D resolution to what your PC can keep smooth. ×2 stays the default.
-- **Technique names in HD**: with an HD font chosen in the « HD text » mod, the name shown above a technique in a match is sharp too.
+- **Automatic 3D resolution**: a new "Auto" choice raises or lowers the 3D resolution to what your PC can keep smooth. ×2 stays the default.
+- **Technique names in HD**: with an HD font chosen in the "HD text" mod, the name shown above a technique in a match is sharp too.
 - **macOS and Linux tested**: the kit is tested on a Mac with Apple silicon and on Linux (Fedora).
 
 ### Changed
@@ -55,7 +55,7 @@ entries in each language file (fr.md…). tools/release_notes.py puts them in th
 - **Short sound cuts**: fewer of the rare tiny cuts that sound as if the headphones were unplugged for an instant: saving in the game no longer stalls a frame, the sound has a little more margin, and when it must stop (a very late frame, the pause, loading a savestate) it fades out instead of cutting.
 - **Sound cuts**: loading a savestate or rewinding no longer adds delay to the sound, and the log now notes each moment the sound ran out, to help track the remaining crackles (a 3D resolution too high for the processor causes them).
 - **Touch screen in widescreen**: in 16:9 and 21:9 the mouse and the controller's stylus cursor now touch the bottom screen across its whole width, not only in the middle. The game itself stops at the edge of its original screen, so a touch on the sides acts on that edge, and the bag icon can be dragged up to it but not beyond.
-- **Pause menu in four languages**: « Restart » shows in full again, the Save and Load buttons share their width by their text, labels no longer spill over the button edges, and the volume slider no longer covers « 100 % ».
+- **Pause menu in four languages**: "Restart" shows in full again, the Save and Load buttons share their width by their text, labels no longer spill over the button edges, and the volume slider no longer covers "100 %".
 - **Achievements in Italian and Japanese**: their names and descriptions are translated, and the Japanese font now has all their characters.
 
 ## 0.1.60
@@ -80,11 +80,11 @@ entries in each language file (fr.md…). tools/release_notes.py puts them in th
 ## 0.1.59
 
 ### Added
-- **Inazuma Eleven 2 Blizzard**: the game now plays the French Blizzard cartridge (Tempête de Glace) as well as Fire Storm, with its own saves, settings and quick saves.
+- **Inazuma Eleven 2 Blizzard**: the game now plays the French Blizzard cartridge (Tempête de Glace) as well as Firestorm, with its own saves, settings and quick saves.
 
 ### Changed
-- **Invite your friends from Discord**: while you play, friends can « Ask to Join » from your profile and you can invite them from a chat. Multiplayer itself comes later; for now it opens their launcher.
-- **File names after each version's English name**: Fire Storm's files are now called ie2firestorm, Blizzard's ie2blizzard. Files under the old names are still read.
+- **Invite your friends from Discord**: while you play, friends can "Ask to Join" from your profile and you can invite them from a chat. Multiplayer itself comes later; for now it opens their launcher.
+- **File names after each version's English name**: Firestorm's files are now called ie2firestorm, Blizzard's ie2blizzard. Files under the old names are still read.
 
 ### Fixed
 - **Quick saves and mods**: each set of mods now keeps its own quick-save slots. Turning mods on and off no longer overwrites or hides your quick saves, and they come back when the same mods are on again.

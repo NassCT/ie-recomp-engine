@@ -8,7 +8,7 @@ Testé le 2026-12-05 sous Windows 11 x64, avec CMake 4.4.4, Ninja 1.13.2, LLVM-M
 
 ## Build natif : ça marche
 
-Le recompilateur **ne se configure pas seul** (`cmake -S recompiler` échoue, parce que `recompiler/CMakeLists.txt` n'a pas de `cmake_minimum_required` : c'est un sous-projet). Il faut configurer depuis la racine, comme le fait `tools/build.py` :
+À la date de cette note, le recompilateur ne se configurait pas seul (`cmake -S recompiler` échouait car `recompiler/CMakeLists.txt` n'avait pas encore de `cmake_minimum_required` autonome — corrigé depuis, voir [`DEVELOPMENT.md`](../development/DEVELOPMENT.md)). Pour compiler le moteur complet, il faut configurer depuis la racine avec Ninja et Clang/LLVM-MinGW, comme le fait `tools/build.py` :
 
 ```powershell
 cmake -G Ninja -S . -B build/cmake-rel -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Release

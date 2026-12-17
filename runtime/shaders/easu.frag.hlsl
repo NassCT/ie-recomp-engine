@@ -30,8 +30,8 @@ struct FragIn {
 
 // Texel at integer coordinates, clamped to the picture's border.
 float3 fetch(int2 at) {
-    int2 last = int2(src_extent.xy);
-    return source_tex.Load(int3(clamp(at, int2(0, 0), last - 1), 0)).rgb;
+    int2 last = max(int2(src_extent.xy) - 1, int2(0, 0));
+    return source_tex.Load(int3(clamp(at, int2(0, 0), last), 0)).rgb;
 }
 
 // EASU's cheap luminance estimate: r/2 + g + b/2.
@@ -100,7 +100,9 @@ float3 sharp_bilinear(float2 uv) {
 float4 main(FragIn input) : SV_Target {
     float2 out_pos = input.uv * dst_extent.xy;  // centre of this output pixel
     float2 src_pos = out_pos * src_extent.xy * dst_extent.zw;
-    if (source_tex.Load(int3(int2(src_pos), 0)).a < 0.5) {
+    int2 src_last = max(int2(src_extent.xy) - 1, int2(0, 0));
+    int2 src_at = clamp(int2(src_pos), int2(0, 0), src_last);
+    if (source_tex.Load(int3(src_at, 0)).a < 0.5) {
         return float4(sharp_bilinear(input.uv), 0.0);
     }
 
@@ -175,5 +177,5 @@ float4 main(FragIn input) : SV_Target {
     // Deringing: the result stays within the range of the 2x2 texels around the point.
     float3 floor_rgb = min(min(p11, p21), min(p12, p22));
     float3 ceil_rgb = max(max(p11, p21), max(p12, p22));
-    return float4(clamp(k.rgb / k.total, floor_rgb, ceil_rgb), 1.0);
+    return float4(clamp(k.rgb / max(k.total, 1e-5), floor_rgb, ceil_rgb), 1.0);
 }

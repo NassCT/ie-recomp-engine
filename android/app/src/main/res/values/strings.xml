@@ -1,4 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">IE Recomp</string>
+    <string name="launcher_subtitle">Game library</string>
+    <string name="import_module">Import game module (.iemod / .zip)</string>
+    <string name="no_modules_installed">No game modules installed yet.\nBuild a .iemod module on your PC from your own cartridge, then import it here.</string>
+    <string name="play_game">Play</string>
+    <string name="remove_module">Remove</string>
+    <string name="incompatible_module">Rebuild this module on your PC for engine %1$s</string>
+    <string name="installing_module">Validating and installing module…</string>
+    <string name="module_installed">Module installed: %1$s</string>
+    <string name="module_removed">Module removed (saves kept): %1$s</string>
+    <string name="trust_signer_title">Trust new PC signing key?</string>
+    <string name="trust_signer_message">This module was signed by a new key:\n%1$s\n\nTrust this PC key and install the module?</string>
+    <string name="trust_action">Trust and install</string>
+    <string name="cancel_action">Cancel</string>
 </resources>

@@ -43,9 +43,11 @@ chmod +x ~/tools/ds-decomp-0.12.1/bin/dsd
 ## 2. The engine and your cartridge
 
 ```sh
-git clone -b dev https://github.com/NassCT/ie-recomp-engine.git
+git clone -b main https://github.com/NassCT/ie-recomp-engine.git
 cd ie-recomp-engine
 ```
+
+(`main` is the branch of the public engine repository; the `dev` integration branch lives on the private development repository.)
 
 Put your dump outside the repository (for example `~/roms/`). In WSL, a Windows folder is under `/mnt/c/...`, but
 build in the Linux file system (`~/`): it is much faster than `/mnt/c`.

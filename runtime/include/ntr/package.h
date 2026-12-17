@@ -25,6 +25,7 @@ public:
         uint64_t offset = 0, packed = 0;
         uint16_t method = 0;  // zip: 0 = stored, 8 = deflated
         uint32_t crc = 0;
+        bool is_symlink = false;  // zip unix mode 0120000 or filesystem symlink
     };
 
     ModPackage() = default;
@@ -62,8 +63,9 @@ bool bps_sizes(const std::vector<uint8_t>& patch, uint64_t& source_size, uint64_
 bool bps_apply(const std::vector<uint8_t>& patch, const uint8_t* source, size_t source_size,
                std::vector<uint8_t>& out, std::string& error);
 
-// Decodes a raw DEFLATE stream (RFC 1951), appending to `out`. Returns false on corrupt data.
-bool inflate(const uint8_t* data, size_t size, std::vector<uint8_t>& out);
+// Decodes a raw DEFLATE stream (RFC 1951), appending up to `max_size` bytes to `out`.
+// Returns false on corrupt data or if output would exceed `max_size`.
+bool inflate(const uint8_t* data, size_t size, std::vector<uint8_t>& out, size_t max_size = size_t(512) << 20);
 uint32_t crc32(const uint8_t* data, size_t size);
 
 }  // namespace ntr

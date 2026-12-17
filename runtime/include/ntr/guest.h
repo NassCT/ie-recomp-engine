@@ -5,7 +5,9 @@
 // flags and memory only through this header, so the runtime can change everything else.
 #pragma once
 
+#include <bit>
 #include <cstdint>
+#include <cstring>
 
 namespace ntr {
 
@@ -39,45 +41,52 @@ void slow_write16(uint32_t addr, uint16_t value);
 void slow_write8(uint32_t addr, uint8_t value);
 
 namespace detail {
-template <typename T>
-inline T* page_ptr(uint8_t* const* pages, uint32_t addr) {
+inline uint8_t* page_ptr(uint8_t* const* pages, uint32_t addr) {
     uint8_t* page = pages[addr >> 12];
-    return page ? reinterpret_cast<T*>(page + (addr & 0xFFFu)) : nullptr;
+    return page ? page + (addr & 0xFFFu) : nullptr;
 }
 }  // namespace detail
 
 // Halfword and word accesses ignore the low address bits, as the ARM9 bus does.
 inline uint32_t rd32(uint32_t addr) {
     addr &= ~3u;
-    if (auto* p = detail::page_ptr<uint32_t>(g_read_pages, addr)) return *p;
+    if (uint8_t* p = detail::page_ptr(g_read_pages, addr)) {
+        uint32_t value;
+        std::memcpy(&value, p, sizeof value);
+        return value;
+    }
     return slow_read32(addr);
 }
 
 inline uint16_t rd16(uint32_t addr) {
     addr &= ~1u;
-    if (auto* p = detail::page_ptr<uint16_t>(g_read_pages, addr)) return *p;
+    if (uint8_t* p = detail::page_ptr(g_read_pages, addr)) {
+        uint16_t value;
+        std::memcpy(&value, p, sizeof value);
+        return value;
+    }
     return slow_read16(addr);
 }
 
 inline uint8_t rd8(uint32_t addr) {
-    if (auto* p = detail::page_ptr<uint8_t>(g_read_pages, addr)) return *p;
+    if (uint8_t* p = detail::page_ptr(g_read_pages, addr)) return *p;
     return slow_read8(addr);
 }
 
 inline void wr32(uint32_t addr, uint32_t value) {
     addr &= ~3u;
-    if (auto* p = detail::page_ptr<uint32_t>(g_write_pages, addr)) *p = value;
+    if (uint8_t* p = detail::page_ptr(g_write_pages, addr)) std::memcpy(p, &value, sizeof value);
     else slow_write32(addr, value);
 }
 
 inline void wr16(uint32_t addr, uint16_t value) {
     addr &= ~1u;
-    if (auto* p = detail::page_ptr<uint16_t>(g_write_pages, addr)) *p = value;
+    if (uint8_t* p = detail::page_ptr(g_write_pages, addr)) std::memcpy(p, &value, sizeof value);
     else slow_write16(addr, value);
 }
 
 inline void wr8(uint32_t addr, uint8_t value) {
-    if (auto* p = detail::page_ptr<uint8_t>(g_write_pages, addr)) *p = value;
+    if (uint8_t* p = detail::page_ptr(g_write_pages, addr)) *p = value;
     else slow_write8(addr, value);
 }
 
@@ -166,19 +175,7 @@ inline uint32_t saturate(Cpu& c, int64_t x) {
 inline uint32_t qadd(Cpu& c, uint32_t a, uint32_t b) { return saturate(c, int64_t(int32_t(a)) + int32_t(b)); }
 inline uint32_t qsub(Cpu& c, uint32_t a, uint32_t b) { return saturate(c, int64_t(int32_t(a)) - int32_t(b)); }
 
-inline uint32_t clz32(uint32_t v) {
-    uint32_t n = 0;
-    if (!v) return 32;
-#if defined(__GNUC__) || defined(__clang__)
-    n = uint32_t(__builtin_clz(v));
-#else
-    while (!(v & 0x80000000u)) {
-        v <<= 1;
-        n++;
-    }
-#endif
-    return n;
-}
+inline uint32_t clz32(uint32_t v) { return uint32_t(std::countl_zero(v)); }
 
 // --- system (implemented by the runtime) ----------------------------------------
 

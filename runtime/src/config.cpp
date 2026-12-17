@@ -7,10 +7,13 @@
 // on the first windowed run and what config_save() follows.
 #include <atomic>
 #include <cctype>
+#include <charconv>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <system_error>
 
 #include <ntr/common.h>
 #include <ntr/mod_settings.h>
@@ -27,17 +30,18 @@ const char kDefaultConfig[] = R"(; Settings of the )" NTR_GAME_TITLE R"( port.
 ; The NTR_SCALE, NTR_3D_SCALE and NTR_MUTE variables, when set, come first.
 
 [video]
-; Widescreen: auto, 16:9, 21:9 or off. auto picks from the shape of the display the window is
-; on (its width over its height): 2.05 or wider (21:9) gives 21:9, 1.5 to 2.05 (16:9, 16:10,
-; 3:2) gives 16:9, narrower (4:3, 5:4) gives off; picked again when the window moves to
-; another display or the display's mode changes. On, one screen is large in a 16:9 (or 21:9) window, the other
-; small over it (picture in picture), and the 3D is widened to the window: it shows more on
-; the left and the right, and the touch screen takes the stylus over its whole width. The 2D
-; (menus, texts) stays 4:3 in the middle. Experimental: things the game does not draw beside
-; its 4:3 view are missing from the sides. The mouse moves the small screen (right button, or
-; left on the top screen) and resizes it (wheel over it); a double click on it puts it back
-; at its default place and size. Older files: layout = wide or
-; ultrawide is read as 16:9 or 21:9 (whatever their widescreen = true or false).
+; Widescreen: auto, 16:10, 16:9, 21:9 or off. auto picks from the shape of the display the
+; window is on (its width over its height): 2.05 or wider (21:9) gives 21:9, 1.68 to 2.05
+; (16:9) gives 16:9, 1.50 to 1.68 (16:10, 3:2) gives 16:10, narrower (4:3, 5:4) gives off;
+; picked again when the window moves to another display or the display's mode changes. On,
+; one screen is large in a 16:10, 16:9 or 21:9 window, the other small over it (picture in
+; picture), and the 3D is widened to the window: it shows more on the left and the right, and
+; the touch screen takes the stylus over its whole width. The 2D (menus, texts) stays 4:3 in
+; the middle. Experimental: things the game does not draw beside its 4:3 view are missing
+; from the sides. The mouse moves the small screen (right button, or left on the top screen)
+; and resizes it (wheel over it); a double click on it puts it back at its default place and
+; size. Older files: layout = wide or ultrawide is read as 16:9 or 21:9 (whatever their
+; widescreen = true or false).
 widescreen = auto
 ; Screen layout, when widescreen is off (or auto picks off):
 ;   hybrid: 16:9 window (sized from the monitor's height), both screens in a column on one
@@ -64,8 +68,14 @@ pip_y = 65
 ; Height of the small screen, in percent of the window's height (10 to 60).
 pip_size = 30
 ; Swap the two screens: the top one large (widescreen, single) or enlarged (hybrid), the
-; bottom one first (stacked, side-by-side). The "swap_screens" shortcut switches.
+; bottom one first (stacked, side-by-side), or the bottom one in the main window and the
+; top one in the second window (second_window). The "swap_screens" shortcut switches.
 swap_screens = false
+; Open the bottom screen (or the top one with swap_screens) in a second independent window,
+; so it can be moved onto another monitor. The main window shows the other screen full size
+; (and widescreen when widescreen is on, with no small overlay over it). Closing the second
+; window turns this off and goes back to a single window. Does not apply in the phone layout.
+second_window = false
 ; Window size, in multiples of 256x384 (only with layout = stacked or side-by-side).
 window_scale = 2
 ; Internal resolution of the 3D: 1 (the DS's) to 10, or auto (the highest one the processor
@@ -95,7 +105,8 @@ upscaler = off
 ; d3d12 (Windows only).
 ; If the chosen one does not open, the game uses the default. Read when the game opens.
 api = auto
-; Scale only by whole multiples, with black bars around (only with layout = stacked or side-by-side).
+; Scale only by whole multiples, with black bars around (with layout = stacked, side-by-side,
+; or second_window).
 integer_scale = false
 ; Vsync: auto, on or off. auto: on a display at about 60 Hz (or 120), each frame is shown in
 ; step with the screen and the game follows the screen's pace (0.3 % faster than a DS, nobody
@@ -104,6 +115,11 @@ integer_scale = false
 ; the game keeps the DS's own pace, 59.83 frames/s (the picture may judder or tear while it
 ; scrolls, mostly in full screen).
 vsync = auto
+; Presentation frame rate cap: 60 (default, every DS frame) or 30 (every second frame, paced
+; cleanly at 30 frames/s while the game, its sound and its controls keep running at full 60 Hz
+; DS speed). Useful with frame generation tools (such as Lossless Scaling) to double 30 to
+; 60 fps without slowing down gameplay; disables interpolate_3d while active.
+fps_cap = 60
 
 [audio]
 ; Volume from 0 to 100 (0 = no sound).
@@ -263,17 +279,18 @@ const char kDefaultConfigFr[] = R"(; Réglages du port de )" NTR_GAME_TITLE R"(.
 ; Les variables NTR_SCALE, NTR_3D_SCALE et NTR_MUTE, quand elles existent, passent avant.
 
 [video]
-; Écran large : auto, 16:9, 21:9 ou off. auto choisit d'après la forme de l'écran où est la
-; fenêtre (sa largeur divisée par sa hauteur) : 2,05 ou plus large (21:9) donne 21:9, de 1,5
-; à 2,05 (16:9, 16:10, 3:2) donne 16:9, plus étroit (4:3, 5:4) donne off ; choisi à nouveau
-; quand la fenêtre passe sur un autre écran ou que l'écran change de mode. Activé, un écran est en grand dans une fenêtre 16:9 (ou
-; 21:9), l'autre en petit par-dessus (incrustation), et la 3D est élargie à la fenêtre : elle
-; en montre plus à gauche et à droite, et l'écran tactile prend le stylet sur toute sa
-; largeur. La 2D (menus, textes) reste en 4:3 au milieu. Expérimental : ce que le jeu ne
-; dessine pas à côté de sa vue 4:3 manque sur les côtés. La souris déplace le petit écran
-; (bouton droit, ou gauche sur l'écran du haut) et le redimensionne (molette dessus) ; un
-; double-clic dessus le remet à sa place et à sa taille de base. Anciens fichiers : layout = wide ou ultrawide est lu comme 16:9 ou 21:9 (quel que soit leur
-; widescreen = true ou false).
+; Écran large : auto, 16:10, 16:9, 21:9 ou off. auto choisit d'après la forme de l'écran où
+; est la fenêtre (sa largeur divisée par sa hauteur) : 2,05 ou plus large (21:9) donne 21:9,
+; de 1,68 à 2,05 (16:9) donne 16:9, de 1,50 à 1,68 (16:10, 3:2) donne 16:10, plus étroit
+; (4:3, 5:4) donne off ; choisi à nouveau quand la fenêtre passe sur un autre écran ou que
+; l'écran change de mode. Activé, un écran est en grand dans une fenêtre 16:10, 16:9 ou 21:9,
+; l'autre en petit par-dessus (incrustation), et la 3D est élargie à la fenêtre : elle en
+; montre plus à gauche et à droite, et l'écran tactile prend le stylet sur toute sa largeur.
+; La 2D (menus, textes) reste en 4:3 au milieu. Expérimental : ce que le jeu ne dessine pas
+; à côté de sa vue 4:3 manque sur les côtés. La souris déplace le petit écran (bouton droit,
+; ou gauche sur l'écran du haut) et le redimensionne (molette dessus) ; un double-clic dessus
+; le remet à sa place et à sa taille de base. Anciens fichiers : layout = wide ou ultrawide
+; est lu comme 16:9 ou 21:9 (quel que soit leur widescreen = true ou false).
 widescreen = auto
 ; Disposition des écrans, quand l'écran large est désactivé (ou qu'auto choisit off) :
 ;   hybrid : fenêtre 16:9 (taille d'après la hauteur de l'écran), les deux écrans en colonne
@@ -301,8 +318,15 @@ pip_y = 65
 ; Hauteur du petit écran, en pourcentage de la hauteur de la fenêtre (10 à 60).
 pip_size = 30
 ; Inverser les deux écrans : celui du haut en grand (écran large, single) ou agrandi
-; (hybrid), celui du bas en premier (stacked, side-by-side). Le raccourci "swap_screens" bascule.
+; (hybrid), celui du bas en premier (stacked, side-by-side), ou celui du bas dans la fenêtre
+; principale et celui du haut dans la deuxième fenêtre (second_window). Le raccourci
+; "swap_screens" bascule.
 swap_screens = false
+; Ouvre l'écran du bas (ou celui du haut avec swap_screens) dans une deuxième fenêtre
+; indépendante, à poser sur un autre moniteur. La fenêtre principale montre l'autre écran en
+; grand (et en écran large s'il est activé, sans petit écran par-dessus). Fermer la deuxième
+; fenêtre revient à une seule fenêtre. Ne s'applique pas dans la disposition phone.
+second_window = false
 ; Taille de la fenêtre, en multiples de 256x384 (seulement avec layout = stacked ou side-by-side).
 window_scale = 2
 ; Résolution interne de la 3D : 1 (celle de la DS) à 10, ou auto (la plus haute que le
@@ -334,8 +358,8 @@ upscaler = off
 ; vulkan et d3d12 (Windows seulement). Si celle choisie ne s'ouvre pas, le jeu prend celle par défaut.
 ; Pris en compte à l'ouverture du jeu.
 api = auto
-; Agrandir seulement en multiples entiers, avec des bandes noires autour (seulement avec
-; layout = stacked ou side-by-side).
+; Agrandir seulement en multiples entiers, avec des bandes noires autour (avec
+; layout = stacked, side-by-side ou second_window).
 integer_scale = false
 ; Synchronisation verticale : auto, on ou off. auto : sur un écran à environ 60 Hz (ou 120),
 ; chaque image est montrée au rythme de l'écran et le jeu suit ce rythme (0,3 % plus vite
@@ -344,6 +368,12 @@ integer_scale = false
 ; temps une image montrée deux fois). off : le jeu garde le rythme propre de la DS,
 ; 59,83 images/s (l'image peut saccader ou se déchirer en défilant, surtout en plein écran).
 vsync = auto
+; Limite d'images affichées par seconde : 60 (par défaut, chaque image de la DS) ou 30 (une
+; image sur deux, au rythme régulier de 30 images/s tandis que le jeu, le son et les commandes
+; restent à la vitesse complète de 60 Hz de la DS). Utile avec les outils de génération d'images
+; (comme Lossless Scaling) pour doubler de 30 à 60 i/s sans ralentir le jeu ; désactive
+; interpolate_3d tant qu'elle est active.
+fps_cap = 60
 
 [audio]
 ; Volume de 0 à 100 (0 = sans son).
@@ -508,6 +538,14 @@ bool french_comments() {
     return language[0] == 'f' && language[1] == 'r';
 }
 
+bool g_mobile_phone_layout =
+#ifdef __ANDROID__
+    true;
+#else
+    false;
+#endif
+bool g_mobile_suspend_state = true;
+
 // A default text for the version being played: its title in the first line, its own save
 // file (ie2firestorm.sav, ie2blizzard.sav), so that the versions never share a save. The
 // interface language is English by default for every version (the owner's choice, 2026-12-10).
@@ -520,12 +558,15 @@ std::string for_version(const char* text) {
     };
     replace(NTR_GAME_TITLE, v.title);
     replace("save = " NTR_FILE_STEM ".sav", std::string("save = ") + v.stem + ".sav");
-#ifdef __ANDROID__
-    // Phones (roadmap 2.7.e): the phone layout, and the 3D at the DS's own size, which keeps
-    // 60 frames/s and the battery on every phone (the menu offers more).
-    replace("\nlayout = hybrid\n", "\nlayout = phone\n");
-    replace("\nresolution_3d = 2\n", "\nresolution_3d = 1\n");
-#endif
+    if (g_mobile_phone_layout) {
+        // Phones (roadmap 2.7.e, decision 0010): the phone layout, and the 3D at the DS's own
+        // size, which keeps 60 frames/s and the battery on every phone (the menu offers more).
+        replace("\nlayout = hybrid\n", "\nlayout = phone\n");
+        replace("\nresolution_3d = 2\n", "\nresolution_3d = 1\n");
+    }
+    if (!g_mobile_suspend_state) {
+        replace("\nsuspend_state = true\n", "\nsuspend_state = false\n");
+    }
     return out;
 }
 
@@ -590,11 +631,43 @@ const Config& defaults() {
 
 bool starts_with(const std::string& text, const char* prefix) { return text.rfind(prefix, 0) == 0; }
 
+bool parse_int_strict(const std::string& raw, int& out) {
+    const std::string text = strip(raw);
+    if (text.empty()) return false;
+    const char* begin = text.data();
+    const char* const end = begin + text.size();
+    if (*begin == '+') {
+        ++begin;
+        if (begin == end || *begin == '-' || *begin == '+') return false;
+    }
+    int value = 0;
+    const auto [ptr, ec] = std::from_chars(begin, end, value, 10);
+    if (ec != std::errc() || ptr != end) return false;
+    out = value;
+    return true;
+}
+
 bool write_whole(const std::string& path, const char* data, size_t size) {
-    FILE* file = open_file(fs_path(path), "wb");
+    if (path.empty()) return false;
+    const std::filesystem::path target = fs_path(path);
+    std::filesystem::path tmp = target;
+    tmp += ".tmp";
+    FILE* file = open_file(tmp, "wb");
     if (!file) return false;
-    bool ok = std::fwrite(data, 1, size, file) == size;
-    return (std::fclose(file) == 0) && ok;
+    bool ok = (size == 0 || std::fwrite(data, 1, size, file) == size);
+    if (ok) ok = std::fflush(file) == 0;
+    ok = (std::fclose(file) == 0) && ok;
+    std::error_code ec;
+    if (ok) {
+        std::filesystem::rename(tmp, target, ec);
+        ok = !ec;
+    }
+    if (!ok) {
+        std::error_code rm_ec;
+        std::filesystem::remove(tmp, rm_ec);
+        return false;
+    }
+    return true;
 }
 
 }  // namespace
@@ -614,7 +687,7 @@ void migrate_widescreen(Config& config) {
     const std::string v = to_lower(widescreen.value);
     if (wide) {
         layout.value = "hybrid";
-        if (v != "16:9" && v != "21:9") widescreen.value = wide;
+        if (v != "16:10" && v != "16:9" && v != "21:9") widescreen.value = wide;
         if (widescreen.line == 0) widescreen.line = layout.line;
     } else if (v == "true" || v == "false" || v == "1" || v == "0" || v == "yes" || v == "no") {
         widescreen.value = "off";
@@ -664,11 +737,26 @@ bool ini_load(const std::string& path, Config& out) {
 }
 
 bool config_write_default(const std::string& path) {
-    FILE* file = open_file(fs_path(path), "wb");
+    if (path.empty()) return false;
+    const std::filesystem::path target = fs_path(path);
+    std::filesystem::path tmp = target;
+    tmp += ".tmp";
+    FILE* file = open_file(tmp, "wb");
     if (!file) return false;
     const std::string text = for_version(default_text());
     std::fwrite(text.data(), 1, text.size(), file);
-    std::fclose(file);
+    bool ok = std::ferror(file) == 0 && std::fflush(file) == 0;
+    ok = (std::fclose(file) == 0) && ok;
+    std::error_code ec;
+    if (ok) {
+        std::filesystem::rename(tmp, target, ec);
+        ok = !ec;
+    }
+    if (!ok) {
+        std::error_code rm_ec;
+        std::filesystem::remove(tmp, rm_ec);
+        return false;
+    }
     NTR_LOG("[config] wrote the default settings to %s\n", path.c_str());
     return true;
 }
@@ -686,7 +774,7 @@ std::string Config::get(const std::string& section, const std::string& key) cons
 int Config::get_int(const std::string& section, const std::string& key, int min, int max) const {
     const Entry* entry = find(section, key);
     int value = 0;
-    const bool valid = entry && std::sscanf(entry->value.c_str(), "%d", &value) == 1 && value >= min && value <= max;
+    const bool valid = entry && parse_int_strict(entry->value, value) && value >= min && value <= max;
     if (valid) return value;
     if (!entry || entry->line == 0) return min;
     warn(*entry, "\"" + entry->value + "\" is not a number from " + std::to_string(min) + " to " + std::to_string(max));
@@ -703,8 +791,9 @@ bool Config::get_bool(const std::string& section, const std::string& key) const 
         if (value == word) return true;
     for (const char* word : kFalse)
         if (value == word) return false;
+    if (entry->line == 0) return false;
     warn(*entry, "\"" + entry->value + "\" is not true or false");
-    return false;
+    return defaults().get_bool(section, key);
 }
 
 void Config::set(const std::string& section, const std::string& key, const std::string& value) {
@@ -759,6 +848,11 @@ bool config_save(const std::string& path, const Config& config) {
 
 void Config::warn(const Entry& entry, const std::string& message) const {
     NTR_LOG("[config] %s:%d: %s\n", entry.line ? path.c_str() : "defaults", entry.line, message.c_str());
+}
+
+void config_set_mobile_defaults(bool phone_layout, bool suspend_state) {
+    g_mobile_phone_layout = phone_layout;
+    g_mobile_suspend_state = suspend_state;
 }
 
 }  // namespace ntr

@@ -74,8 +74,8 @@ constexpr uint8_t kCodeLengthOrder[19] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 
 
 class DeflateDecoder {
 public:
-    DeflateDecoder(const uint8_t* data, size_t size, std::vector<uint8_t>& sink)
-        : src_(data), src_size_(size), sink_(sink) {}
+    DeflateDecoder(const uint8_t* data, size_t size, std::vector<uint8_t>& sink, size_t max_size)
+        : src_(data), src_size_(size), sink_(sink), start_size_(sink.size()), max_size_(max_size) {}
 
     void decode_all() {
         for (;;) {
@@ -121,11 +121,12 @@ private:
     void copy_stored_block() {
         bit_acc_ = 0;  // the rest of the current byte is padding
         bit_count_ = 0;
-        if (src_pos_ + 4 > src_size_) throw BadStream{};
+        if (src_size_ - src_pos_ < 4) throw BadStream{};
         const uint32_t length = le16(src_ + src_pos_);
         const uint32_t complement = le16(src_ + src_pos_ + 2);
         src_pos_ += 4;
-        if ((length ^ complement) != 0xFFFF || src_pos_ + length > src_size_) throw BadStream{};
+        if ((length ^ complement) != 0xFFFF || length > src_size_ - src_pos_) throw BadStream{};
+        if (length > max_size_ - (sink_.size() - start_size_)) throw BadStream{};
         sink_.insert(sink_.end(), src_ + src_pos_, src_ + src_pos_ + length);
         src_pos_ += length;
     }
@@ -134,6 +135,7 @@ private:
         for (;;) {
             uint32_t symbol = read_symbol(literals);
             if (symbol < 256) {
+                if (sink_.size() - start_size_ >= max_size_) throw BadStream{};
                 sink_.push_back(uint8_t(symbol));
                 continue;
             }
@@ -144,7 +146,8 @@ private:
             const uint32_t dsym = read_symbol(distances);
             if (dsym >= 30) throw BadStream{};
             const size_t distance = kDistanceBase[dsym] + take(kDistanceBits[dsym]);
-            if (distance > sink_.size()) throw BadStream{};
+            const size_t produced = sink_.size() - start_size_;
+            if (distance > produced || length > max_size_ - produced) throw BadStream{};
             // The match may overlap the bytes it produces: copy one byte at a time.
             size_t from = sink_.size() - distance;
             for (size_t k = 0; k < length; k++) sink_.push_back(sink_[from++]);
@@ -221,24 +224,14 @@ private:
     uint32_t bit_acc_ = 0;
     int bit_count_ = 0;
     std::vector<uint8_t>& sink_;
+    size_t start_size_;
+    size_t max_size_;
 };
-
-constexpr std::array<uint32_t, 256> make_crc_table() {
-    std::array<uint32_t, 256> table{};
-    for (uint32_t n = 0; n < 256; n++) {
-        uint32_t value = n;
-        for (int k = 0; k < 8; k++) value = (value >> 1) ^ ((value & 1) ? 0xEDB88320u : 0u);
-        table[n] = value;
-    }
-    return table;
-}
-
-constexpr std::array<uint32_t, 256> kCrcTable = make_crc_table();
 
 }  // namespace
 
-bool inflate(const uint8_t* data, size_t size, std::vector<uint8_t>& out) {
-    DeflateDecoder decoder(data, size, out);
+bool inflate(const uint8_t* data, size_t size, std::vector<uint8_t>& out, size_t max_size) {
+    DeflateDecoder decoder(data, size, out, max_size);
     try {
         decoder.decode_all();
     } catch (const BadStream&) {
@@ -247,11 +240,7 @@ bool inflate(const uint8_t* data, size_t size, std::vector<uint8_t>& out) {
     return true;
 }
 
-uint32_t crc32(const uint8_t* data, size_t size) {
-    uint32_t crc = ~0u;
-    for (size_t k = 0; k < size; k++) crc = (crc >> 8) ^ kCrcTable[(crc ^ data[k]) & 0xFFu];
-    return ~crc;
-}
+uint32_t crc32(const uint8_t* data, size_t size) { return crc32_bytes(data, size); }
 
 // ---------------------------------------------------------------------------------------
 // BPS: "BPS1", varint source size, target size, metadata size, metadata, actions, then
@@ -434,13 +423,15 @@ bool ModPackage::open(const std::string& path, std::string& error) {
     const fs::recursive_directory_iterator done;
     while (!ec && walk != done) {
         const fs::directory_entry& item = *walk;
-        if (item.is_regular_file(ec)) {
+        const bool sym = item.is_symlink(ec);
+        if (sym || item.is_regular_file(ec)) {
             const std::u8string relative = item.path().lexically_relative(root).generic_u8string();
             Entry e;
             e.path = std::string(relative.begin(), relative.end());
-            e.size = item.file_size(ec);
-            e.stamp = uint64_t(item.last_write_time(ec).time_since_epoch().count());
+            e.size = sym ? 0 : item.file_size(ec);
+            e.stamp = sym ? 0 : uint64_t(item.last_write_time(ec).time_since_epoch().count());
             e.file = utf8_string(item.path());
+            e.is_symlink = sym;
             entries_.push_back(std::move(e));
         }
         walk.increment(ec);
@@ -464,8 +455,9 @@ bool ModPackage::open_zip(const std::string& path, std::string& error) {
     const uint8_t* end_record = nullptr;
     const uint64_t farthest = std::min<uint64_t>(zip_size_, kZipEndSize + 0xFFFF);
     for (uint64_t from_end = kZipEndSize; from_end <= farthest; from_end++) {
-        if (load32(zip_ + zip_size_ - from_end) == kZipEndRecord) {
-            end_record = zip_ + zip_size_ - from_end;
+        const uint8_t* candidate = zip_ + zip_size_ - from_end;
+        if (load32(candidate) == kZipEndRecord && kZipEndSize + le16(candidate + 20) == from_end) {
+            end_record = candidate;
             break;
         }
     }
@@ -490,14 +482,17 @@ bool ModPackage::open_zip(const std::string& path, std::string& error) {
     uint64_t at = directory_offset;  // offset of the next central directory header
     const uint64_t directory_end = uint64_t(directory_offset) + directory_size;
     for (uint32_t index = 0; index < entry_count; index++) {
-        if (at + kZipCentralSize > directory_end || load32(zip_ + at) != kZipCentralHeader) {
+        if (kZipCentralSize > directory_end - at || load32(zip_ + at) != kZipCentralHeader) {
             error = L("the .zip is damaged");
             return false;
         }
         const uint8_t* header = zip_ + at;
         const uint16_t flags = le16(header + 8);
         const uint16_t name_size = le16(header + 28);
-        if (at + kZipCentralSize + name_size > directory_end) {
+        const uint16_t extra_size = le16(header + 30);
+        const uint16_t comment_size = le16(header + 32);
+        const uint64_t record_size = kZipCentralSize + uint64_t(name_size) + extra_size + comment_size;
+        if (record_size > directory_end - at) {
             error = L("the .zip is damaged");
             return false;
         }
@@ -508,8 +503,10 @@ bool ModPackage::open_zip(const std::string& path, std::string& error) {
         e.stamp = e.crc;
         e.packed = load32(header + 20);
         e.size = load32(header + 24);
+        const uint32_t ext_attr = load32(header + 38);
+        e.is_symlink = (((ext_attr >> 16) & 0xF000u) == 0xA000u);
         const uint64_t local = load32(header + 42);
-        at += kZipCentralSize + name_size + le16(header + 30) + le16(header + 32);
+        at += record_size;
 
         std::replace(e.path.begin(), e.path.end(), '\\', '/');
         if (e.path.empty() || e.path.back() == '/') continue;  // folder entry
@@ -517,16 +514,22 @@ bool ModPackage::open_zip(const std::string& path, std::string& error) {
             error = L("the .zip has a password (") + e.path + ")";
             return false;
         }
-        if (local + kZipLocalSize > zip_size_ || load32(zip_ + local) != kZipLocalHeader) return damaged(e.path);
-        e.offset = local + kZipLocalSize + le16(zip_ + local + 26) + le16(zip_ + local + 28);
-        if (e.offset + e.packed > zip_size_) return damaged(e.path);
+        if (local > zip_size_ || kZipLocalSize > zip_size_ - local || load32(zip_ + local) != kZipLocalHeader)
+            return damaged(e.path);
+        const uint64_t local_header_len = kZipLocalSize + uint64_t(le16(zip_ + local + 26)) + le16(zip_ + local + 28);
+        if (local_header_len > zip_size_ - local) return damaged(e.path);
+        e.offset = local + local_header_len;
+        if (e.offset > zip_size_ || e.packed > zip_size_ - e.offset) return damaged(e.path);
+        if (e.method == 0 && e.packed != e.size) return damaged(e.path);
         files.push_back(std::move(e));
     }
 
-    // The mod's root: the top of the zip when mod.ini is there, otherwise the one folder
-    // all files are in (if there is one).
-    const bool ini_at_top =
-        std::any_of(files.begin(), files.end(), [](const Entry& e) { return to_lower(e.path) == "mod.ini"; });
+    // The mod's root: the top of the zip when mod.ini or module.json is there, otherwise the
+    // one folder all files are in (if there is one).
+    const bool ini_at_top = std::any_of(files.begin(), files.end(), [](const Entry& e) {
+        const std::string lower = to_lower(e.path);
+        return lower == "mod.ini" || lower == "module.json";
+    });
     const std::string root = ini_at_top ? std::string() : common_top_folder(files);
     for (Entry& e : files) {
         if (e.path.compare(0, root.size(), root) != 0) continue;
@@ -537,7 +540,11 @@ bool ModPackage::open_zip(const std::string& path, std::string& error) {
 }
 
 const uint8_t* ModPackage::direct(const Entry& e) const {
-    if (zip_) return e.method == 0 ? zip_ + e.offset : nullptr;
+    if (zip_) {
+        if (e.method != 0 || e.packed != e.size || e.offset > zip_size_ || e.packed > zip_size_ - e.offset)
+            return nullptr;
+        return zip_ + e.offset;
+    }
     uint64_t mapped_size = 0;
     const uint8_t* bytes = map_file(e.file, mapped_size);
     if (!bytes) return nullptr;
@@ -559,14 +566,27 @@ bool ModPackage::read(const Entry& e, std::vector<uint8_t>& out, std::string& er
         return ok;
     }
 
+    if (e.offset > zip_size_ || e.packed > zip_size_ - e.offset) {
+        error = e.path + L(" is damaged in the .zip");
+        return false;
+    }
     const uint8_t* stored = zip_ + e.offset;
+    constexpr uint64_t kMaxInflateSize = uint64_t(512) << 20;
     switch (e.method) {
         case 0:
+            if (e.packed != e.size) {
+                error = e.path + L(" is damaged in the .zip");
+                return false;
+            }
             out.assign(stored, stored + e.packed);
             break;
         case 8:
-            out.reserve(e.size);
-            if (!inflate(stored, e.packed, out)) {
+            if (e.size > kMaxInflateSize) {
+                error = e.path + L(" is damaged in the .zip");
+                return false;
+            }
+            out.reserve(size_t(std::min<uint64_t>(e.size, uint64_t(16) << 20)));
+            if (!inflate(stored, size_t(e.packed), out, size_t(e.size))) {
                 error = e.path + L(" is damaged in the .zip");
                 return false;
             }

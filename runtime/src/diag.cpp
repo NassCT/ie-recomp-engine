@@ -25,18 +25,27 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
+#include <condition_variable>
 #include <csignal>
 #include <cstdarg>
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
-#include <fstream>
 #include <mutex>
 #include <thread>
 
 #ifdef _WIN32
+#include <io.h>
 #include <windows.h>
+#else
+#include <signal.h>
+#include <unistd.h>
+#endif
+
+#if __has_include(<SDL3/SDL_stdinc.h>)
+#include <SDL3/SDL_stdinc.h>
 #endif
 
 #include <ntr/runtime.h>
@@ -52,8 +61,9 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr size_t kKeptSessions = 20;
-constexpr uint64_t kStallMs = 5000;        // watchdog threshold
-constexpr uint64_t kSaveBurstFrames = 60;  // backup writes closer than this are one save
+constexpr uint64_t kStallMs = 5000;            // watchdog threshold
+constexpr uint64_t kSaveBurstFrames = 60;      // backup writes closer than this are one save
+constexpr uint64_t kDefaultLogFileLimit = 16u << 20;  // 16 MiB safety ceiling per session log
 
 // --- shared state ------------------------------------------------------------------------
 
@@ -65,6 +75,9 @@ struct LogFile {
     FILE* file = nullptr;
     bool resolved = false;  // the path was decided (or the file disabled)
     bool at_line_start = true;
+    bool capped = false;    // size ceiling reached; further file output is paused
+    uint64_t bytes_written = 0;
+    uint64_t max_bytes = kDefaultLogFileLimit;
     std::time_t stamp_second = -1;
     char stamp[16] = "";  // "HH:MM:SS" of stamp_second
 };
@@ -72,6 +85,11 @@ LogFile g_logf;
 
 std::atomic<uint64_t> g_frame{0};
 std::atomic<uint64_t> g_last_frame_ms{0};  // 0 until the first frame
+std::atomic<int> g_log_fd{-1};             // raw log fd for async-signal-safe crash output
+
+// Async-signal-safe termination request set by SIGINT / SIGTERM handlers.
+volatile std::sig_atomic_t g_term_requested = 0;
+volatile std::sig_atomic_t g_term_signal = 0;
 
 fs::path g_logs_root;      // logs/, resolved on first use
 std::string g_session_id;  // the session's base file name, decided once
@@ -116,10 +134,19 @@ uint64_t steady_ms() {
     return uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(t).count());
 }
 
+bool to_local_time(std::time_t when, std::tm& out) {
+#ifdef _WIN32
+    return localtime_s(&out, &when) == 0;
+#else
+    return localtime_r(&when, &out) != nullptr;
+#endif
+}
+
 std::string local_time(const char* format) {
-    std::time_t now = std::time(nullptr);
-    char text[32];
-    std::strftime(text, sizeof text, format, std::localtime(&now));
+    const std::time_t now = std::time(nullptr);
+    std::tm tm{};
+    char text[32] = "";
+    if (!to_local_time(now, tm) || std::strftime(text, sizeof text, format, &tm) == 0) return "0000-00-00_00-00-00";
     return text;
 }
 
@@ -167,40 +194,119 @@ void prune_old_sessions() {
     for (const fs::path& path : doomed) fs::remove(path, ec);
 }
 
+// Reads an environment variable in UTF-8 (distinguishing unset from empty).
+bool env_utf8(const char* name, std::string& out) {
+#if __has_include(<SDL3/SDL_stdinc.h>)
+    if (const char* v = SDL_getenv(name)) {
+        out = v;
+        return true;
+    }
+    return false;
+#elif defined(_WIN32)
+    const std::wstring wname(name, name + std::strlen(name));
+    SetLastError(0);
+    const DWORD needed = GetEnvironmentVariableW(wname.c_str(), nullptr, 0);
+    if (needed == 0) {
+        if (GetLastError() == ERROR_ENVVAR_NOT_FOUND) return false;
+        out.clear();
+        return true;
+    }
+    std::wstring wide(needed, L'\0');
+    const DWORD len = GetEnvironmentVariableW(wname.c_str(), wide.data(), needed);
+    const int bytes = WideCharToMultiByte(CP_UTF8, 0, wide.data(), int(len), nullptr, 0, nullptr, nullptr);
+    out.assign(bytes > 0 ? size_t(bytes) : 0, '\0');
+    if (bytes > 0) WideCharToMultiByte(CP_UTF8, 0, wide.data(), int(len), out.data(), bytes, nullptr, nullptr);
+    return true;
+#else
+    if (const char* v = std::getenv(name)) {
+        out = v;
+        return true;
+    }
+    return false;
+#endif
+}
+
 // The log file, opened on first use (null when disabled or unwritable).
 FILE* log_stream() {
     if (g_logf.resolved) return g_logf.file;
     g_logf.resolved = true;
-    if (const char* custom = std::getenv("NTR_LOG_FILE")) {
-        if (*custom) g_logf.file = open_file(fs::path(custom), "w");
+    if (const char* limit = std::getenv("NTR_LOG_MAX_BYTES");
+        limit && std::isdigit(static_cast<unsigned char>(limit[0]))) {
+        char* end = nullptr;
+        errno = 0;
+        const unsigned long long parsed = std::strtoull(limit, &end, 10);
+        if (errno == 0 && end != limit && *end == '\0' && parsed > 0) g_logf.max_bytes = uint64_t(parsed);
+    }
+    std::string custom;
+    if (env_utf8("NTR_LOG_FILE", custom)) {
+        if (!custom.empty()) g_logf.file = open_file(fs_path(custom), "w");
+        if (g_logf.file) {
+#ifdef _WIN32
+            g_log_fd.store(_fileno(g_logf.file), std::memory_order_release);
+#else
+            g_log_fd.store(fileno(g_logf.file), std::memory_order_release);
+#endif
+        }
         return g_logf.file;
     }
     std::error_code ec;
     fs::create_directories(logs_root() / "sessions", ec);
     g_logf.file = open_file(session_file("sessions", session_id(), ".log"), "w");
+    if (g_logf.file) {
+#ifdef _WIN32
+        g_log_fd.store(_fileno(g_logf.file), std::memory_order_release);
+#else
+        g_log_fd.store(fileno(g_logf.file), std::memory_order_release);
+#endif
+    }
     prune_old_sessions();
     return g_logf.file;
 }
 
 // Wall-clock "HH:MM:SS", reformatted only when the second changes.
 const char* stamp_now() {
-    std::time_t now = std::time(nullptr);
+    const std::time_t now = std::time(nullptr);
     if (now != g_logf.stamp_second) {
         g_logf.stamp_second = now;
-        std::strftime(g_logf.stamp, sizeof g_logf.stamp, "%H:%M:%S", std::localtime(&now));
+        std::tm tm{};
+        if (!to_local_time(now, tm) || std::strftime(g_logf.stamp, sizeof g_logf.stamp, "%H:%M:%S", &tm) == 0) {
+            std::snprintf(g_logf.stamp, sizeof g_logf.stamp, "00:00:00");
+        }
     }
     return g_logf.stamp;
 }
 
-// Appends text to the log file, prefixing each new line with the frame and the time.
-void append_to_file(const char* text) {
-    FILE* f = log_stream();
-    if (!f) return;
+// Writes text to the log file, prefixing each new line with the frame and the time.
+void write_to_file(FILE* f, const char* text) {
     for (; *text; ++text) {
-        if (g_logf.at_line_start) std::fprintf(f, "%7llu %s| ", (unsigned long long)g_frame.load(), stamp_now());
-        std::fputc(*text, f);
+        if (g_logf.at_line_start) {
+            const int n = std::fprintf(f, "%7llu %s| ", (unsigned long long)g_frame.load(), stamp_now());
+            if (n > 0) g_logf.bytes_written += uint64_t(n);
+        }
+        if (std::fputc(*text, f) != EOF) g_logf.bytes_written++;
         g_logf.at_line_start = *text == '\n';
     }
+}
+
+// Appends text to the log file until the per-session size limit is reached.
+void append_to_file(const char* text) {
+    FILE* f = log_stream();
+    if (!f || g_logf.capped) return;
+    if (g_logf.max_bytes > 0 && g_logf.bytes_written >= g_logf.max_bytes) {
+        g_logf.capped = true;
+        if (!g_logf.at_line_start) {
+            if (std::fputc('\n', f) != EOF) g_logf.bytes_written++;
+            g_logf.at_line_start = true;
+        }
+        char notice[128];
+        std::snprintf(notice, sizeof notice,
+                      "[log] session log file limit (%llu bytes) reached; further file output paused\n",
+                      (unsigned long long)g_logf.max_bytes);
+        write_to_file(f, notice);
+        std::fflush(f);
+        return;
+    }
+    write_to_file(f, text);
     std::fflush(f);
 }
 
@@ -224,9 +330,12 @@ void append_history(const std::string& text) {
 // "v<version>" from sdk/version.txt beside the executable (release builds), else "dev".
 std::string build_version() {
     std::string base = host_base_path();
-    std::ifstream in(fs_path(base.empty() ? "." : base) / "sdk" / "version.txt");
+    FILE* in = open_file(fs_path(base.empty() ? "." : base) / "sdk" / "version.txt", "r");
+    if (!in) return "dev";
+    char buf[128] = {};
     std::string line;
-    std::getline(in, line);
+    if (std::fgets(buf, sizeof buf, in)) line = buf;
+    std::fclose(in);
     while (!line.empty() && std::isspace(uint8_t(line.back()))) line.pop_back();
     if (line.empty()) return "dev";
     return "v" + line;
@@ -260,67 +369,190 @@ void flush_input(uint64_t end_frame) {
     std::fflush(r.out);
 }
 
-// --- crashes and stalls ------------------------------------------------------------------
+// --- crashes, termination signals, and stalls --------------------------------------------
 
-void report_fatal(const char* what) {
-    // Once: writing the report can itself crash (a damaged heap aborts in malloc), and the lock
-    // below is recursive, so a second report would run inside the first and could hang there.
-    static std::atomic<bool> reporting{false};
-    if (reporting.exchange(true)) return;
-    // The process may be in any state: give up if the lock is taken. The lock is never
-    // released: the process exits right after.
-    if (!g_lock.try_lock()) return;
-    char line[160];
-    std::snprintf(line, sizeof line, "\n[fatal] %s at frame %llu; the game stopped\n", what,
-                  (unsigned long long)g_frame.load());
-    std::fputs(line, stderr);
-    append_to_file(line);
-    debug_dump("fatal");
-    flush_input(g_frame.load() + 1);  // the input up to and including the crash frame
-    session_end((std::string("crash: ") + what).c_str());
+void write_raw_fd(int fd, const char* data, size_t len) {
+    size_t off = 0;
+    while (off < len) {
+#ifdef _WIN32
+        const int written = _write(fd, data + off, unsigned(len - off));
+        if (written <= 0) break;
+        off += size_t(written);
+#else
+        const ssize_t written = ::write(fd, data + off, len - off);
+        if (written < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (written == 0) break;
+        off += size_t(written);
+#endif
+    }
+}
+
+void append_cstr(char* buf, size_t cap, size_t& pos, const char* text) {
+    if (!text) return;
+    while (*text && pos + 1 < cap) buf[pos++] = *text++;
+    buf[pos] = '\0';
+}
+
+void append_u64(char* buf, size_t cap, size_t& pos, uint64_t value) {
+    char digits[24];
+    size_t n = 0;
+    do {
+        digits[n++] = char('0' + (value % 10));
+        value /= 10;
+    } while (value != 0 && n < sizeof digits);
+    while (n > 0 && pos + 1 < cap) buf[pos++] = digits[--n];
+    buf[pos] = '\0';
+}
+
+#ifdef _WIN32
+void append_hex(char* buf, size_t cap, size_t& pos, uint64_t value, int min_digits) {
+    static const char kHex[] = "0123456789ABCDEF";
+    char digits[16];
+    int n = 0;
+    do {
+        digits[n++] = kHex[value & 0xFu];
+        value >>= 4;
+    } while ((value != 0 || n < min_digits) && n < 16);
+    while (n > 0 && pos + 1 < cap) buf[pos++] = digits[--n];
+    buf[pos] = '\0';
+}
+#endif
+
+// Strictly async-signal-safe crash notice: no locks, no heap allocations, no stdio.
+void report_fatal_async_safe(const char* what) {
+    static volatile std::sig_atomic_t reporting = 0;
+    if (reporting) return;
+    reporting = 1;
+    char line[192];
+    size_t pos = 0;
+    line[0] = '\0';
+    append_cstr(line, sizeof line, pos, "\n[fatal] ");
+    append_cstr(line, sizeof line, pos, what);
+    append_cstr(line, sizeof line, pos, " at frame ");
+    append_u64(line, sizeof line, pos, g_frame.load(std::memory_order_relaxed));
+    append_cstr(line, sizeof line, pos, "; the game stopped\n");
+#ifdef _WIN32
+    write_raw_fd(2, line, pos);
+#else
+    write_raw_fd(STDERR_FILENO, line, pos);
+#endif
+    const int fd = g_log_fd.load(std::memory_order_relaxed);
+    if (fd >= 0) write_raw_fd(fd, line, pos);
 }
 
 const char* signal_label(int sig) {
     switch (sig) {
         case SIGSEGV: return "invalid memory access (SIGSEGV)";
         case SIGILL: return "illegal instruction (SIGILL)";
-        case SIGFPE: return "arithmetic error (SIGFPE)";
+        case SIGFPE: return "arithmetic fault (SIGFPE)";
         default: return "abort (SIGABRT)";
     }
 }
 
 void fatal_signal(int sig) {
-    report_fatal(signal_label(sig));
+    report_fatal_async_safe(signal_label(sig));
+#ifdef _WIN32
     std::_Exit(128 + sig);
+#else
+    _exit(128 + sig);
+#endif
+}
+
+void termination_signal(int sig) {
+    g_term_signal = sig;
+    g_term_requested = 1;
+}
+
+void install_signal(int sig, void (*handler)(int), bool reset_on_hit) {
+#ifdef _WIN32
+    (void)reset_on_hit;
+    std::signal(sig, handler);
+#else
+    struct sigaction sa{};
+    sa.sa_handler = handler;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = reset_on_hit ? SA_RESETHAND : 0;
+    sigaction(sig, &sa, nullptr);
+#endif
 }
 
 #ifdef _WIN32
 LONG WINAPI fatal_exception(EXCEPTION_POINTERS* info) {
     char what[96];
-    std::snprintf(what, sizeof what, "exception %08lX at host address %p", info->ExceptionRecord->ExceptionCode,
-                  info->ExceptionRecord->ExceptionAddress);
-    report_fatal(what);
+    size_t pos = 0;
+    what[0] = '\0';
+    append_cstr(what, sizeof what, pos, "exception ");
+    append_hex(what, sizeof what, pos, info->ExceptionRecord->ExceptionCode, 8);
+    append_cstr(what, sizeof what, pos, " at host address 0x");
+    append_hex(what, sizeof what, pos, reinterpret_cast<uintptr_t>(info->ExceptionRecord->ExceptionAddress), 1);
+    report_fatal_async_safe(what);
     return EXCEPTION_EXECUTE_HANDLER;
 }
 #endif
 
-void watchdog_loop() {
-    bool stalled_before = false;
-    for (;;) {
-        std::this_thread::sleep_for(std::chrono::seconds(1));
-        const uint64_t last = g_last_frame_ms.load();
-        if (last == 0) continue;  // no frame yet
-        const bool stalled = steady_ms() - last > kStallMs;
-        if (stalled && !stalled_before) {
-            NTR_LOG("[watchdog] no frame for 5 s after frame %llu: the game may be stuck\n",
-                    (unsigned long long)g_frame.load());
-            debug_dump("watchdog");
-            g_rec.hangs++;
-        } else if (!stalled && stalled_before) {
-            NTR_LOG("[watchdog] frames are coming again\n");
-        }
-        stalled_before = stalled;
+// Joinable stall watchdog: wakes immediately on shutdown via condition variable so it never
+// outlives static destructors at process exit.
+struct Watchdog {
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool stop = false;
+    std::thread worker;
+
+    ~Watchdog() { shutdown(); }
+
+    void start() {
+        std::lock_guard lock(mutex);
+        if (worker.joinable()) return;
+        stop = false;
+        worker = std::thread([this] { run(); });
     }
+
+    void shutdown() {
+        std::thread to_join;
+        {
+            std::lock_guard lock(mutex);
+            stop = true;
+            if (worker.joinable() && worker.get_id() != std::this_thread::get_id()) {
+                to_join = std::move(worker);
+            }
+        }
+        cv.notify_all();
+        if (to_join.joinable()) to_join.join();
+    }
+
+    void run() {
+        bool stalled_before = false;
+        std::unique_lock lock(mutex);
+        while (!stop) {
+            if (cv.wait_for(lock, std::chrono::seconds(1), [this] { return stop; })) break;
+            lock.unlock();
+            const uint64_t last = g_last_frame_ms.load(std::memory_order_acquire);
+            if (last != 0) {
+                const bool stalled = steady_ms() - last > kStallMs;
+                if (stalled && !stalled_before) {
+                    NTR_LOG("[watchdog] no frame for 5 s after frame %llu: the game may be stuck\n",
+                            (unsigned long long)g_frame.load(std::memory_order_acquire));
+                    debug_dump("watchdog");
+                    {
+                        std::lock_guard rec_guard(g_lock);
+                        g_rec.hangs++;
+                    }
+                } else if (!stalled && stalled_before) {
+                    NTR_LOG("[watchdog] frames are coming again\n");
+                }
+                stalled_before = stalled;
+            }
+            lock.lock();
+        }
+    }
+};
+
+Watchdog& watchdog() {
+    static Watchdog wd;
+    return wd;
 }
 
 // printf-style appending into a fixed buffer; output past its end is dropped.
@@ -355,23 +587,47 @@ void log_detail(const char* fmt, ...) {
 }
 
 void log_close() {
+    diag_shutdown();
     std::lock_guard guard(g_lock);
+    g_log_fd.store(-1, std::memory_order_release);
     if (g_logf.file) std::fclose(g_logf.file);
     g_logf.file = nullptr;
     g_logf.resolved = true;  // anything logged afterwards goes to the terminal only
 }
 
+void diag_install_termination_handlers() {
+    install_signal(SIGINT, termination_signal, false);
+    install_signal(SIGTERM, termination_signal, false);
+}
+
+void diag_request_termination(int sig) {
+    g_term_signal = sig;
+    g_term_requested = 1;
+}
+
+bool diag_termination_requested() { return g_term_requested != 0; }
+
+int diag_termination_signal() { return int(g_term_signal); }
+
+void diag_clear_termination() {
+    g_term_requested = 0;
+    g_term_signal = 0;
+}
+
 void diag_init(bool windowed) {
-    for (int sig : {SIGSEGV, SIGILL, SIGFPE, SIGABRT}) std::signal(sig, fatal_signal);
+    for (int sig : {SIGSEGV, SIGILL, SIGFPE, SIGABRT}) install_signal(sig, fatal_signal, true);
+    diag_install_termination_handlers();
 #ifdef _WIN32
     SetUnhandledExceptionFilter(fatal_exception);
 #endif
-    if (windowed) std::thread(watchdog_loop).detach();
+    if (windowed) watchdog().start();
 }
 
+void diag_shutdown() { watchdog().shutdown(); }
+
 void diag_frame(uint64_t frame) {
-    g_frame = frame;
-    g_last_frame_ms = steady_ms();
+    g_frame.store(frame, std::memory_order_release);
+    g_last_frame_ms.store(steady_ms(), std::memory_order_release);
     // By the first frame the save and the mods are known: the start line can be written.
     if (g_rec.tracked && !g_rec.started) write_start_line();
 }
@@ -471,8 +727,10 @@ void replay_initial_save(const std::vector<uint8_t>& data, bool existed) {
     std::fprintf(r.out, "# save %s\n", what.c_str());
     std::fflush(r.out);
     if (!existed) return;
-    std::ofstream copy(session_file("replays", session_id(), ".sav"), std::ios::binary);
-    copy.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+    if (FILE* copy = open_file(session_file("replays", session_id(), ".sav"), "wb")) {
+        if (!data.empty()) std::fwrite(data.data(), 1, data.size(), copy);
+        std::fclose(copy);
+    }
 }
 
 void replay_record(uint64_t frame, uint16_t keys, bool touch, int x, int y) {

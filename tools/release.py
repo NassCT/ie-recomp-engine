@@ -53,7 +53,7 @@ Layout of the archive (a single top folder, read by the launcher as its sdk/):
                         links the game against them; on macOS with Apple's compiler from the
                         Command Line Tools)
     toolchain.txt       the llvm-mingw archive the launcher downloads (Windows)
-    SDL3.dll (Windows), achievements/, mods/, licenses/ (third-party components)
+    SDL3.dll (Windows), achievements/, mods/, licenses/ (engine and third-party components)
 
 The Android add-on, ie-recomp-kit-<version>-android.zip (roadmap 2.7.e, docs/development/ANDROID.md),
 goes with the PC kit: with it the launcher makes the Android app on the player's PC. It holds no
@@ -67,7 +67,7 @@ game code and no game data either:
                             licence: revision, dir, api, then <host>=<url> <size> <sha1>
     android/ndk-license.txt the licence the player reads and accepts in the launcher (taken
                             from Android's repository, repository2-3.xml)
-    licenses/SDL3.txt
+    licenses/ie-recomp-engine.txt, licenses/SDL3.txt
 
 The manifest is derived from config/<game> (function boundaries and names), so no dump is
 required. Downloaded tools are cached in build/tools. Environment overrides: LLVM_MINGW, an
@@ -141,9 +141,10 @@ SDK_SOURCES = (
 )
 IMGUI_SOURCES = ("imgui.cpp", "imgui_draw.cpp", "imgui_tables.cpp", "imgui_widgets.cpp", "*.h")
 IMGUI_BACKENDS = ("imgui_impl_sdl3.*", "imgui_impl_sdlrenderer3.*")
-# Third-party licences copied to licenses/: (file below ROOT, or None for Dear ImGui's; name in
-# licenses/). dsd's and SDL3's are added by stage_licenses.
+# Project and third-party licences copied to licenses/: (file below ROOT, or None for Dear ImGui's;
+# name in licenses/). dsd's and SDL3's are added by stage_licenses.
 LICENSES = (
+    ("LICENSE", "ie-recomp-engine.txt"),
     (None, "imgui.txt"),
     ("runtime/ui/fonts/OFL-Kanit.txt", "kanit.txt"),
     ("runtime/ui/fonts/OFL-BarlowSemiCondensed.txt", "barlow-semi-condensed.txt"),
@@ -369,7 +370,7 @@ def builtin_mod_owners(games: list[str]) -> dict[str, str]:
 
 
 def stage_licenses(top: Path, imgui: Path, sdl: Path | None):
-    """licenses/: the licences of the third-party components shipped."""
+    """licenses/: the project licence and the licences of the third-party components shipped."""
     folder = top / "licenses"
     folder.mkdir()
     for src, name in LICENSES:
@@ -436,6 +437,7 @@ def android_addon(version: str) -> int:
         text = ndk_license(response.read(), android.NDK_LICENSE_ID)
     (folder / "ndk-license.txt").write_text(text, encoding="utf-8")
     (top / "licenses").mkdir()
+    shutil.copy2(ROOT / "LICENSE", top / "licenses" / "ie-recomp-engine.txt")
     shutil.copy2(android.OUT / "SDL3-LICENSE.txt", top / "licenses" / "SDL3.txt")
 
     archive = RELEASE_DIR / f"{KIT_PACKAGE}-{version}-android.zip"

@@ -68,8 +68,8 @@ struct Operand {
 struct Insn {
     Kind kind = Kind::Undefined;
     uint32_t addr = 0;
-    uint32_t raw = 0;          // ARM word or Thumb halfword(s)
-    uint8_t size = 4;          // bytes
+    uint32_t raw = 0;          // ARM word, Thumb halfword, or Thumb BL/BLX pair (first | second << 16)
+    uint8_t size = 4;          // instruction width in bytes (4 for ARM and Thumb BL/BLX, 2 for other Thumb)
     bool thumb = false;
     uint8_t cond = 14;         // 14: always
 
@@ -104,7 +104,8 @@ struct Insn {
 };
 
 Insn decode_arm(uint32_t addr, uint32_t raw);
-// `next` is the following halfword (second half of BL/BLX).
-Insn decode_thumb(uint32_t addr, uint16_t raw, uint16_t next);
+// `next` is the following halfword (second half of a contiguous 4-byte Thumb BL/BLX pair).
+// When `has_next` is false (end of routine/module), a BL/BLX prefix decodes as Undefined.
+Insn decode_thumb(uint32_t addr, uint16_t raw, uint16_t next, bool has_next = true);
 
 }  // namespace xlat

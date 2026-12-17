@@ -315,6 +315,8 @@ bool Achievements::save_state(std::string& error) const {
 
     // Whole file to a temporary name, then renamed over the old one.
     const fs::path path = fs_path(state_path(save_path_));
+    std::error_code ec;
+    if (path.has_parent_path()) fs::create_directories(path.parent_path(), ec);
     fs::path temp = path;
     temp += ".tmp";
     FILE* file = open_file(temp, "wb");
@@ -324,7 +326,7 @@ bool Achievements::save_state(std::string& error) const {
     }
     bool ok = std::fwrite(text.data(), 1, text.size(), file) == text.size();
     ok = (std::fclose(file) == 0) && ok;
-    std::error_code ec;
+    ec.clear();
     if (ok) fs::rename(temp, path, ec);
     if (ok && !ec) return true;
     error = "cannot write " + utf8_string(path) + (ec ? ": " + ec.message() : "");

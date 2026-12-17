@@ -29,6 +29,7 @@
 // is therefore compared with the original over the ranges the recompiler used
 // (ModuleEntry::code), and any difference there rejects the mod.
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -131,6 +132,9 @@ std::map<std::string, ModAsset> g_hd_textures;
 // in load order providing a name wins.
 std::map<std::string, ModAsset> g_music;
 
+// Kept for the whole run at namespace scope so background workers (joined in ~ModsWorkers,
+// constructed lazily during runtime) are always joined before g_mods is destroyed.
+std::deque<Mod> g_mods;
 // Fingerprint of what the mods change (mods_fingerprint), worked out in the background from
 // the start: reading every replaced file takes a moment and only savestates need it.
 std::shared_future<uint64_t> g_fingerprint;
@@ -138,6 +142,46 @@ std::shared_future<uint64_t> g_fingerprint;
 // slot folder belongs to.
 std::vector<std::string> g_changing;
 std::deque<std::vector<uint8_t>> g_owned;  // buffers the ROM overrides point into (FAT, overlay table)
+
+// Owns all joinable background threads spawned by mods.cpp and joins them cleanly on shutdown
+// (and automatically before namespace-scope statics such as g_mods and RomImage are destroyed).
+struct ModsWorkers {
+    std::mutex mutex;
+    std::atomic<bool> stop{false};
+    std::thread deferred_thread;
+    std::thread fingerprint_thread;
+    std::thread saved_texts_thread;
+    bool saved_texts_started = false;
+
+    ~ModsWorkers() { shutdown(); }
+
+    void shutdown() {
+        stop.store(true, std::memory_order_release);
+        std::thread t_deferred;
+        std::thread t_fingerprint;
+        std::thread t_saved;
+        {
+            std::lock_guard lock(mutex);
+            if (deferred_thread.joinable() && deferred_thread.get_id() != std::this_thread::get_id()) {
+                t_deferred = std::move(deferred_thread);
+            }
+            if (fingerprint_thread.joinable() && fingerprint_thread.get_id() != std::this_thread::get_id()) {
+                t_fingerprint = std::move(fingerprint_thread);
+            }
+            if (saved_texts_thread.joinable() && saved_texts_thread.get_id() != std::this_thread::get_id()) {
+                t_saved = std::move(saved_texts_thread);
+            }
+        }
+        if (t_deferred.joinable()) t_deferred.join();
+        if (t_fingerprint.joinable()) t_fingerprint.join();
+        if (t_saved.joinable()) t_saved.join();
+    }
+};
+
+ModsWorkers& mods_workers() {
+    static ModsWorkers workers;
+    return workers;
+}
 
 // --- small helpers -------------------------------------------------------------------------
 
@@ -291,7 +335,7 @@ void scan_overlay(Scan& s, const ModPackage::Entry& e, bool is_patch) {
     char canonical[32] = {};
     if (std::sscanf(lower(name).c_str(), "ov%u", &id) == 1) std::snprintf(canonical, sizeof canonical, "ov%03u.bin", id);
     if (lower(name) != canonical) {
-        mod.warnings.push_back(e.path + ": esperado overlays/ovNNN.bin (ignorado)");
+        mod.warnings.push_back(e.path + L(": expected overlays/ovNNN.bin (ignored)"));
         return;
     }
     const auto ov = std::find_if(s.overlays.begin(), s.overlays.end(), [&](const NitroOverlay& o) { return o.id == id; });
@@ -358,6 +402,12 @@ Mod scan_mod(const std::string& folder, const std::map<std::string, const NitroF
     Mod mod;
     mod.folder = folder;
     mod.package = std::make_shared<ModPackage>();
+    const bool plain_name = !folder.empty() && folder != "." && folder != ".." &&
+                            folder.find_first_of("/\\:") == std::string::npos;
+    if (!plain_name) {
+        mod.errors.push_back(L("not in mods/ (a folder or a .zip)"));
+        return mod;
+    }
     std::error_code ec;
     const fs::path location = fs_path(mods_dir() + folder);
     const bool is_folder = fs::is_directory(location, ec);
@@ -473,7 +523,8 @@ std::vector<std::string> enabled_list(const Config& config) {
 
 // Decides which mod provides each file and overlay (the later mod wins) and warns the mod
 // that overrides an earlier one.
-void resolve(std::vector<Mod>& mods, std::map<uint16_t, const ModFile*>& files,
+template <typename ModContainer>
+void resolve(ModContainer& mods, std::map<uint16_t, const ModFile*>& files,
              std::map<size_t, const ModOverlay*>& overlays) {
     std::map<uint16_t, std::string> file_owner;
     std::map<size_t, std::string> overlay_owner;
@@ -518,6 +569,7 @@ struct SavedTexts {
 };
 std::shared_future<std::shared_ptr<const SavedTexts>> g_saved_texts;
 
+#ifdef NTR_IE3_JP_TEXT_HOOKS
 // Opcodes whose record 3 is an objective ("さあ　これが最終決戦だ！" belongs to a 0x201A).
 constexpr uint16_t kObjectiveOps[] = {0x2019, 0x201A, 0x201C, 0x201D, 0x2024};
 
@@ -527,11 +579,13 @@ uint16_t le16(const std::vector<uint8_t>& d, size_t at) { return uint16_t(d[at] 
 // (record 3 of opcode 0x4037; record 2 is the map), the label (record 2 of 0x402F) and the
 // objective (record 3 of the kObjectiveOps). Script code: [u16 id][u16 size][u16 opcode]...;
 // records: [u16 id][u8 index][u8 size][text, NUL] (tools/ntr/text.py).
-std::map<uint64_t, std::string> saved_strings(const std::vector<uint8_t>& pkh, const std::vector<uint8_t>& pkb) {
+std::map<uint64_t, std::string> saved_strings(const std::vector<uint8_t>& pkh, const std::vector<uint8_t>& pkb,
+                                              const std::atomic<bool>& stop) {
     std::map<uint64_t, std::string> texts;
     if (pkh.size() < 0x30 || std::memcmp(pkh.data(), "PackNum", 7) != 0) return texts;
     std::vector<uint8_t> script;
     for (size_t entry = 0x30; entry + 12 <= pkh.size(); entry += 12) {
+        if (stop.load(std::memory_order_acquire)) return texts;
         const uint32_t key = load32(&pkh[entry]);
         const uint32_t offset = load32(&pkh[entry + 4]);
         const uint32_t size = load32(&pkh[entry + 8]);
@@ -585,7 +639,8 @@ bool mod_file_bytes(const ModPackage& pkg, const NitroFile& nf, std::vector<uint
     return bps_apply(patch, original.data(), original.size(), out, error);
 }
 
-std::shared_ptr<const SavedTexts> build_saved_texts(const std::vector<std::string>& in_use) {
+std::shared_ptr<const SavedTexts> build_saved_texts(const std::vector<std::string>& in_use,
+                                                    const std::atomic<bool>& stop) {
     auto result = std::make_shared<SavedTexts>();
     const std::vector<NitroFile> files = nitro_files(rom_image());
     auto find_file = [&](const char* path) -> const NitroFile* {
@@ -606,6 +661,7 @@ std::shared_ptr<const SavedTexts> build_saved_texts(const std::vector<std::strin
     std::map<std::string, Scripts> by_mod;  // every mod in mods/ that changes the scripts
     std::error_code ec;
     for (const auto& entry : fs::directory_iterator(fs_path(mods_dir()), ec)) {
+        if (stop.load(std::memory_order_acquire)) return result;
         const std::string name = utf8_string(entry.path().filename());
         if (name[0] == '.') continue;
         if (!(entry.is_directory(ec) || (entry.is_regular_file(ec) && is_zip_name(name)))) continue;
@@ -617,8 +673,9 @@ std::shared_ptr<const SavedTexts> build_saved_texts(const std::vector<std::strin
         const bool has_events = mod_file_bytes(pkg, *events_file, scripts.pkb);
         if (has_index || has_events) by_mod[name] = std::move(scripts);
     }
+    if (stop.load(std::memory_order_acquire)) return result;
     auto strings_of = [&](const Scripts& v) {
-        return saved_strings(v.pkh.empty() ? original.pkh : v.pkh, v.pkb.empty() ? original.pkb : v.pkb);
+        return saved_strings(v.pkh.empty() ? original.pkh : v.pkh, v.pkb.empty() ? original.pkb : v.pkb, stop);
     };
     // The scripts in use: file by file, the last enabled mod that has it, as in mods_apply.
     Scripts current;
@@ -629,9 +686,13 @@ std::shared_ptr<const SavedTexts> build_saved_texts(const std::vector<std::strin
         if (!it->second.pkb.empty()) current.pkb = it->second.pkb;
     }
     const std::map<uint64_t, std::string> now = strings_of(current);
+    if (stop.load(std::memory_order_acquire)) return result;
     for (const auto& item : now) result->in_use.insert(item.second);
     std::vector<std::map<uint64_t, std::string>> versions{strings_of(original)};
-    for (const auto& item : by_mod) versions.push_back(strings_of(item.second));
+    for (const auto& item : by_mod) {
+        if (stop.load(std::memory_order_acquire)) return result;
+        versions.push_back(strings_of(item.second));
+    }
     for (const auto& version : versions) {
         for (const auto& [key, text] : version) {
             const auto current_text = now.find(key);
@@ -640,19 +701,38 @@ std::shared_ptr<const SavedTexts> build_saved_texts(const std::vector<std::strin
     }
     return result;
 }
+#endif  // NTR_IE3_JP_TEXT_HOOKS
 
-void saved_texts_start(std::vector<std::string> in_use) {
-    auto build = [in_use = std::move(in_use)]() -> std::shared_ptr<const SavedTexts> {
-        try {
-            auto texts = build_saved_texts(in_use);
-            NTR_LOG("[mods] texts kept in saves: %zu of other versions known\n", texts->replace.size());
-            return texts;
-        } catch (const std::exception& e) {  // an invalid file name in mods/
-            NTR_LOG("[mods] texts kept in saves: %s\n", e.what());
-            return std::make_shared<SavedTexts>();
-        }
-    };
-    g_saved_texts = std::async(std::launch::async, std::move(build)).share();
+void saved_texts_start(std::vector<std::string> in_use, bool overrides_text) {
+    if (!mods_saved_texts_should_start(overrides_text)) {
+        (void)in_use;
+        return;
+    }
+#ifdef NTR_IE3_JP_TEXT_HOOKS
+    ModsWorkers& workers = mods_workers();
+    workers.stop.store(false, std::memory_order_release);
+    auto promise = std::make_shared<std::promise<std::shared_ptr<const SavedTexts>>>();
+    g_saved_texts = promise->get_future().share();
+    std::thread prev;
+    {
+        std::lock_guard lock(workers.mutex);
+        workers.saved_texts_started = true;
+        prev = std::move(workers.saved_texts_thread);
+        workers.saved_texts_thread = std::thread([in_use = std::move(in_use), promise, &stop = workers.stop]() {
+            try {
+                auto texts = build_saved_texts(in_use, stop);
+                if (!stop.load(std::memory_order_acquire)) {
+                    NTR_LOG("[mods] texts kept in saves: %zu of other versions known\n", texts->replace.size());
+                }
+                promise->set_value(std::move(texts));
+            } catch (const std::exception& e) {  // an invalid file name in mods/
+                NTR_LOG("[mods] texts kept in saves: %s\n", e.what());
+                promise->set_value(std::make_shared<SavedTexts>());
+            }
+        });
+    }
+    if (prev.joinable()) prev.join();
+#endif
 }
 
 // --- applying the mods ---------------------------------------------------------------------
@@ -773,7 +853,7 @@ uint64_t content_key(const ModFile& f, const ModPackage& package) {
 // the same game files give the same fingerprint, whatever the order of the list, the names of
 // the mods' folders or the dates of their files. Mods that only bring HD fonts, textures or
 // music do not count. Also notes the mods that change the game's files (g_changing).
-void start_fingerprint(const std::vector<Mod>& mods, const std::map<uint16_t, const ModFile*>& files,
+void start_fingerprint(const std::deque<Mod>& mods, const std::map<uint16_t, const ModFile*>& files,
                        const std::map<size_t, const ModOverlay*>& overlays) {
     std::vector<std::pair<const ModFile*, std::shared_ptr<ModPackage>>> winners;
     for (const Mod& mod : mods) {
@@ -792,24 +872,49 @@ void start_fingerprint(const std::vector<Mod>& mods, const std::map<uint16_t, co
     }
     std::sort(winners.begin(), winners.end(), [](const auto& a, const auto& b) { return a.first->id < b.first->id; });
     std::vector<std::pair<size_t, const ModOverlay*>> images(overlays.begin(), overlays.end());
-    g_fingerprint = std::async(std::launch::async, [winners = std::move(winners), images = std::move(images)] {
-        uint64_t fingerprint = kFnvOffset;
-        for (const auto& [f, package] : winners) {
-            const uint64_t key = content_key(*f, *package);
-            fingerprint = fnv(fingerprint, &f->id, sizeof f->id);
-            fingerprint = fnv(fingerprint, &key, sizeof key);
-        }
-        for (const auto& [index, o] : images) {
-            const uint64_t at = index;
-            fingerprint = fnv(fingerprint, &at, sizeof at);
-            fingerprint = fnv(fingerprint, o->image.data(), o->image.size());
-        }
-        return fingerprint == 0 ? 1 : fingerprint;  // 0 means the game's own files
-    }).share();
+    ModsWorkers& workers = mods_workers();
+    workers.stop.store(false, std::memory_order_release);
+    auto promise = std::make_shared<std::promise<uint64_t>>();
+    g_fingerprint = promise->get_future().share();
+    std::thread prev;
+    {
+        std::lock_guard lock(workers.mutex);
+        prev = std::move(workers.fingerprint_thread);
+        workers.fingerprint_thread = std::thread(
+            [winners = std::move(winners), images = std::move(images), promise, &stop = workers.stop] {
+                uint64_t fingerprint = kFnvOffset;
+                for (const auto& [f, package] : winners) {
+                    if (stop.load(std::memory_order_acquire)) {
+                        promise->set_value(0);
+                        return;
+                    }
+                    const uint64_t key = content_key(*f, *package);
+                    fingerprint = fnv(fingerprint, &f->id, sizeof f->id);
+                    fingerprint = fnv(fingerprint, &key, sizeof key);
+                }
+                for (const auto& [index, o] : images) {
+                    if (stop.load(std::memory_order_acquire)) {
+                        promise->set_value(0);
+                        return;
+                    }
+                    const uint64_t at = index;
+                    fingerprint = fnv(fingerprint, &at, sizeof at);
+                    fingerprint = fnv(fingerprint, o->image.data(), o->image.size());
+                }
+                promise->set_value(fingerprint == 0 ? 1 : fingerprint);  // 0 means the game's own files
+            });
+    }
+    if (prev.joinable()) prev.join();
 }
 
-// Returns the folders of the mods in use, in load order.
-std::vector<std::string> apply_mods() {
+struct AppliedMods {
+    std::vector<std::string> in_use;
+    bool overrides_text = false;
+};
+
+// Returns the folders of the mods in use (in load order) and whether any active mod replaces
+// the event script files used by saved_text_fix().
+AppliedMods apply_mods() {
     const std::vector<std::string> enabled = enabled_list(host_config());
     if (enabled.empty()) return {};
     GameTables game = read_game();
@@ -817,16 +922,14 @@ std::vector<std::string> apply_mods() {
         NTR_LOG("[mods] the file table of the game could not be read; mods are off\n");
         return {};
     }
-    // Kept for the whole run: the game reads the mods' files (mapped, or built on demand).
-    static std::vector<Mod> mods;
-    for (const std::string& folder : enabled) mods.push_back(scan(folder, game.by_path, game.overlays, false));
+    for (const std::string& folder : enabled) g_mods.push_back(scan(folder, game.by_path, game.overlays, false));
     std::map<uint16_t, const ModFile*> files;
     std::map<size_t, const ModOverlay*> overlays;
-    resolve(mods, files, overlays);
+    resolve(g_mods, files, overlays);
 
     std::string summary;
-    std::vector<std::string> in_use;
-    for (const Mod& mod : mods) {
+    AppliedMods applied;
+    for (const Mod& mod : g_mods) {
         for (const std::string& w : mod.warnings) NTR_LOG("[mods] %s: %s\n", mod.folder.c_str(), w.c_str());
         for (const std::string& e : mod.errors) NTR_LOG("[mods] %s: error: %s\n", mod.folder.c_str(), e.c_str());
         if (!mod.errors.empty()) {
@@ -836,13 +939,13 @@ std::vector<std::string> apply_mods() {
         const bool versioned = !mod.version.empty();
         NTR_LOG("[mods] %s%s%s: %zu files, %zu overlays\n", mod.folder.c_str(), versioned ? " v" : "",
                 mod.version.c_str(), mod.files.size(), mod.overlays.size());
-        in_use.push_back(mod.folder);
+        applied.in_use.push_back(mod.folder);
         if (!summary.empty()) summary += ", ";
         summary += mod.folder;
         if (versioned) summary += " v" + mod.version;
     }
     session_info("mods", summary.empty() ? "none" : summary);
-    for (const Mod& mod : mods) {
+    for (const Mod& mod : g_mods) {
         if (!mod.errors.empty()) continue;
         g_active_mods.push_back({mod.name, mod.version, mod.description, mod.key, mod.settings, load_hd_fonts(mod)});
         if (const size_t added = register_hd_textures(mod)) {
@@ -859,7 +962,16 @@ std::vector<std::string> apply_mods() {
         return changed;
     });
     mods_apply_settings(host_config());
-    if (files.empty() && overlays.empty()) return in_use;
+    if (files.empty() && overlays.empty()) return applied;
+
+    for (const auto& [id, f] : files) {
+        (void)id;
+        const std::string lpath = lower(f->path);
+        if (lpath == kEventIndex || lpath == kEvents) {
+            applied.overrides_text = true;
+            break;
+        }
+    }
 
     // Copies of the FAT and of the overlay table, patched to point at the mods' data.
     const RomImage& rom = rom_image();
@@ -881,7 +993,7 @@ std::vector<std::string> apply_mods() {
         return true;
     };
     std::vector<std::shared_ptr<DeferredFile>> deferred;
-    for (const Mod& mod : mods) {
+    for (const Mod& mod : g_mods) {
         for (const ModFile& f : mod.files) {
             const auto winner = files.find(f.id);
             if (winner == files.end() || winner->second != &f) continue;  // mod off, or overridden later
@@ -898,10 +1010,21 @@ std::vector<std::string> apply_mods() {
         }
     }
     if (!deferred.empty()) {
-        // Build them all in the background from the start.
-        std::thread([deferred] {
-            for (const auto& d : deferred) d->get();
-        }).detach();
+        // Build them all in the background on a joinable worker thread.
+        ModsWorkers& workers = mods_workers();
+        workers.stop.store(false, std::memory_order_release);
+        std::thread prev;
+        {
+            std::lock_guard lock(workers.mutex);
+            prev = std::move(workers.deferred_thread);
+            workers.deferred_thread = std::thread([deferred = std::move(deferred), &stop = workers.stop] {
+                for (const auto& d : deferred) {
+                    if (stop.load(std::memory_order_acquire)) break;
+                    d->get();
+                }
+            });
+        }
+        if (prev.joinable()) prev.join();
     }
     for (const auto& [index, o] : overlays) {
         const NitroOverlay& ov = game.overlays[index];
@@ -914,9 +1037,9 @@ std::vector<std::string> apply_mods() {
     }
     rom_override(fat_offset, fat.data(), fat_size);
     rom_override(ovt_offset, ovt.data(), ovt_size);
-    start_fingerprint(mods, files, overlays);
+    start_fingerprint(g_mods, files, overlays);
     NTR_LOG("[mods] %zu files and %zu overlays replaced\n", files.size(), overlays.size());
-    return in_use;
+    return applied;
 }
 
 }  // namespace
@@ -949,8 +1072,26 @@ bool lz10_decompress(const std::vector<uint8_t>& in, size_t offset, size_t size,
 }
 
 void mods_apply() {
-    saved_texts_start(apply_mods());
+    const AppliedMods applied = apply_mods();
+    saved_texts_start(applied.in_use, applied.overrides_text);
     text_hd_names_load();  // the technique names, as the mods leave them
+}
+
+void mods_shutdown() { mods_workers().shutdown(); }
+
+bool mods_saved_texts_should_start(bool overrides_text) {
+#ifdef NTR_IE3_JP_TEXT_HOOKS
+    return overrides_text;
+#else
+    (void)overrides_text;
+    return false;
+#endif
+}
+
+bool mods_saved_texts_started() {
+    ModsWorkers& workers = mods_workers();
+    std::lock_guard lock(workers.mutex);
+    return workers.saved_texts_started;
 }
 
 void mods_apply_settings(const Config& config) {
@@ -1047,7 +1188,7 @@ const std::vector<std::string>& mods_changing_files() { return g_changing; }
 int mods_check(const std::string& pak_path) {
     log_disable_file();
     Config config;
-    const char* config_env = std::getenv("NTR_CONFIG");
+    const char* config_env = SDL_getenv("NTR_CONFIG");
     config_load(config_env ? config_env : player_file(host_data_path(), ".ini"), config);
     set_language(config);  // the launcher displays these messages
     if (!rom_load(pak_path)) {

@@ -72,14 +72,6 @@ std::array<uint32_t, kMaxPackets> g_packets{};
 uint32_t g_received = 0;  // bitmap of the packet indices of the command being received
 bool g_receiving = false;
 
-uint16_t crc16(const uint8_t* data, size_t size, uint16_t crc) {
-    for (size_t i = 0; i < size; i++) {
-        crc ^= data[i];
-        for (int bit = 0; bit < 8; bit++) crc = (crc & 1) ? (crc >> 1) ^ 0xA001 : crc >> 1;
-    }
-    return crc;
-}
-
 void build_image() {
     g_flash.assign(kFlashSize, 0xFF);
     const uint16_t field = uint16_t(kUserSettingsAt / 8);
@@ -90,7 +82,7 @@ void build_image() {
         for (uint32_t i = 0; i < kUserSettingsSize; i++) settings[i] = rd8(kUserSettingsRam + i);
         settings[0x70] = uint8_t(copy);  // update counter: the second copy is the newer one
         settings[0x71] = 0;
-        const uint16_t crc = crc16(settings, kUserSettingsSize, 0xFFFF);
+        const uint16_t crc = crc16_update(0xFFFF, settings, kUserSettingsSize);
         settings[kUserSettingsCrcAt] = uint8_t(crc);
         settings[kUserSettingsCrcAt + 1] = uint8_t(crc >> 8);
     }
@@ -173,7 +165,12 @@ void on_nvram_word(uint32_t data, bool err) {
         if (g_flash.empty()) build_image();
         result = run_command(opcode, count);
     }
-    if (result != kResultSuccess) NTR_LOG("[nvram] command %02X failed (%u)\n", opcode, result);
+    if (result != kResultSuccess) {
+        static LogCap cap;
+        if (cap.allow("[nvram]", "rejected command")) {
+            NTR_LOG("[nvram] command %02X rejected (status %u)\n", opcode, result);
+        }
+    }
     pxi_reply(kNvramTag, kReplyBit | (opcode & 0x7F) << 8 | result);
 }
 

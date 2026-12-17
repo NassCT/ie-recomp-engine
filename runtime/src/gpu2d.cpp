@@ -26,6 +26,7 @@
 // sprites (characters on the field maps, menus and text boxes drawn in 3D) are left out of the
 // mask too, so they keep sharp pixels.
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -58,6 +59,7 @@ constexpr uint32_t kPowCnt1 = 0x304;
 
 // Layer numbers of the composition: BG0-BG3 are 0-3.
 constexpr int kSprites = 4, kBackdrop = 5;
+static_assert(kSprites == kSideSprites && kBackdrop == kSideBackdrop);
 
 // A drawn pixel of a layer buffer: BGR555 with this bit set. 0 means nothing there.
 constexpr uint16_t kDrawn = 0x8000;
@@ -79,17 +81,7 @@ struct Effects {
     uint32_t eva, evb, evy;
 };
 
-// One native pixel of a line that shows 3D: the two highest layers other than BG0, each
-// with its drawing order key (priority * 6 for the sprites, priority * 6 + 1 + n for BGn,
-// kBackdropKey for the backdrop), so the 3D frame can be slotted in between later.
-struct BigPixel {
-    uint16_t color[2];
-    uint8_t layer[2];
-    uint8_t key[2];
-    uint8_t window;      // layers and effects the windows allow here
-    uint8_t obj_blend;   // as Scanline::obj_blend
-};
-constexpr uint8_t kBackdropKey = 0xFF;
+// BigPixel and kBackdropKey live in widescreen.h (shared with widescreen_test.cpp).
 
 // A pixel whose top layer is a letter with an HD version: its tag, and the color each value
 // of the HD glyph takes there (0: under the letter, 1: fill, 2 and 3: outline).
@@ -132,6 +124,10 @@ struct Engine {
     std::vector<uint32_t> big;               // the enlarged picture
     std::vector<BigLine> big_lines;          // one per line, while the 3D scale is above 1
     bool big_frame = false;                  // some line of this frame needs the enlarged picture
+    // Per-line left/right widescreen window masks evaluated without s.obj_window (not saved in
+    // savestates; reset on load so BigLine layout remains unchanged).
+    uint8_t side_window[kHeight][2] = {};
+    bool side_window_valid[kHeight] = {};
 
     bool is_a() const { return io_base == 0; }
 };
@@ -176,7 +172,8 @@ struct Scanline {
     uint8_t window[kWidth];          // layers (bits 0-4) and effects (bit 5) enabled
     uint16_t composed[kWidth];       // before master brightness
     uint8_t alpha3d[kWidth];         // BG0 in 3D mode: 0-31
-    bool top3d[kWidth];              // the 3D frame is the top layer
+    bool sprite3d[kWidth];           // BG0 in 3D mode: pixel belongs to a 2D-like 3D sprite
+    bool top3d[kWidth];              // the 3D frame is the top layer (excluding 3D sprites)
     bool bg0_3d;
     // HD text: for BG0-3 and the sprites (4), the checked tag of the letter pixel under each
     // pixel, with its ink value (also where the layer itself is transparent).
@@ -443,22 +440,25 @@ void draw_affine_bg(const Engine& e, const Regs& r, int bg, BgType type, uint16_
 void draw_3d_bg(const Regs& r, uint32_t line, Scanline& s) {
     const uint16_t* color = gpu3d_line_color(line);
     const uint8_t* alpha = gpu3d_line_alpha(line);
+    const uint8_t* sprite = gpu3d_line_sprite(line);
     const int32_t scroll = int32_t(uint32_t(r.h(kBgHofs)) << 23) >> 23;
     for (int x = 0; x < kWidth; x++) {
         const int32_t src = x + scroll;
         s.alpha3d[x] = 31;
+        s.sprite3d[x] = false;
         if (src < 0 || src >= kWidth || !alpha[src]) continue;
         s.bg[0][x] = color[src] | kDrawn;
         s.alpha3d[x] = alpha[src];
+        s.sprite3d[x] = sprite && sprite[src];
     }
 }
 
 // --- sprites --------------------------------------------------------------------------
 
 // Byte offset of texel (tx, ty) of a bitmap sprite.
-uint32_t bitmap_sprite_texel(uint32_t dispcnt, uint32_t tile, int32_t w, int32_t tx, int32_t ty) {
-    if (dispcnt & 0x40)  // 1D: tiles of 128 or 256 bytes
-        return tile * (128u << ((dispcnt >> 22) & 1)) + (ty * w + tx) * 2;
+uint32_t bitmap_sprite_texel(bool engine_a, uint32_t dispcnt, uint32_t tile, int32_t w, int32_t tx, int32_t ty) {
+    if (dispcnt & 0x40)  // 1D: tiles of 128 or 256 bytes (engine B always uses 128: bit 22 is unused)
+        return tile * (128u << (engine_a ? ((dispcnt >> 22) & 1) : 0)) + (ty * w + tx) * 2;
     if (dispcnt & 0x20)  // 2D, 256 pixels wide
         return (tile & 0x1Fu) * 0x10 + (tile & 0x3E0u) * 0x80 + ty * 512 + tx * 2;
     return (tile & 0x0Fu) * 0x10 + (tile & 0x3F0u) * 0x80 + ty * 256 + tx * 2;  // 2D, 128 wide
@@ -542,7 +542,7 @@ void draw_sprites(const Engine& e, const Regs& r, uint32_t line, Scanline& s) {
 
             uint16_t color;
             if (kind == 3) {
-                color = vram.read16(bitmap_sprite_texel(dispcnt, tile, w, tx, ty));
+                color = vram.read16(bitmap_sprite_texel(e.is_a(), dispcnt, tile, w, tx, ty));
                 if (!(color & 0x8000)) continue;
             } else {
                 const uint8_t* src = vram.ptr(tiled_sprite_texel(one_d, shift, c256, tile, w, tx, ty));
@@ -603,6 +603,19 @@ void compute_windows(const Regs& r, uint32_t dispcnt, uint32_t line, Scanline& s
         for (int x = 0; x < kWidth; x++)
             if (inside(x, hb)) s.window[x] = set;
     }
+}
+
+// Window mask for widescreen side columns next to `edge_x` (0 or 255): excludes sprite windows
+// (s.obj_window) so a sprite window touching the 4:3 border never smears across the widened sides.
+uint8_t edge_side_window(const Regs& r, uint32_t dispcnt, uint32_t line, int edge_x) {
+    if (!(dispcnt & 0xE000)) return 0x3F;
+    const uint16_t win_in = r.h(kWinIn), win_out = r.h(kWinOut);
+    uint8_t win = uint8_t(win_out & 0x3F);
+    for (int w = 1; w >= 0; w--) {
+        if (!(dispcnt & (0x2000u << w)) || !inside(line, r.h(kWinV + 2 * w))) continue;
+        if (inside(uint32_t(edge_x), r.h(kWinH + 2 * w))) win = uint8_t((win_in >> (8 * w)) & 0x3F);
+    }
+    return win;
 }
 
 // --- composition ----------------------------------------------------------------------
@@ -727,7 +740,7 @@ void compose_line(const Engine& e, const Regs& r, Scanline& s, const bool* shown
         uint8_t key[2];
         top_two(s, order, backdrop, x, color, layer, key);
         s.composed[x] = apply_effects(fx, color, layer, s.window[x], s.bg0_3d, s.alpha3d[x], s.obj_blend[x]);
-        s.top3d[x] = s.bg0_3d && layer[0] == 0;
+        s.top3d[x] = s.bg0_3d && layer[0] == 0 && !s.sprite3d[x];
     }
     if (text_hd_debug()) {  // tagged pixels: red with ink value 1, green with 2/3, tinted without ink
         for (int x = 0; x < kWidth; x++) {
@@ -783,18 +796,31 @@ void capture(uint32_t line, const uint16_t* source_a) {
 
 // --- output ---------------------------------------------------------------------------
 
+// Precomputed BGR555 -> 0x00RRGGBB lookup table (128 KiB in .rodata, zero startup init).
+constexpr std::array<uint32_t, 32768> make_bgr555_to_argb_lut() {
+    std::array<uint32_t, 32768> lut{};
+    for (uint32_t c = 0; c < 32768; ++c) {
+        const uint32_t r = c & 31u;
+        const uint32_t g = (c >> 5) & 31u;
+        const uint32_t b = (c >> 10) & 31u;
+        lut[c] = ((r << 3 | r >> 2) << 16) | ((g << 3 | g >> 2) << 8) | (b << 3 | b >> 2);
+    }
+    return lut;
+}
+constexpr std::array<uint32_t, 32768> kBgr555ToArgb = make_bgr555_to_argb_lut();
+static_assert(kBgr555ToArgb[0x0000] == 0x000000u && kBgr555ToArgb[0x7FFF] == 0xFFFFFFu &&
+              kBgr555ToArgb[0x001F] == 0xFF0000u && kBgr555ToArgb[0x03E0] == 0x00FF00u &&
+              kBgr555ToArgb[0x7C00] == 0x0000FFu);
+
 inline uint32_t expand(uint16_t c, bool top3d) {
-    uint32_t r = c & 31, g = (c >> 5) & 31, b = (c >> 10) & 31;
-    r = r << 3 | r >> 2;
-    g = g << 3 | g >> 2;
-    b = b << 3 | b >> 2;
-    return (top3d ? 0xFF000000u : 0u) | r << 16 | g << 8 | b;
+    return (top3d ? 0xFF000000u : 0u) | kBgr555ToArgb[c & 0x7FFFu];
 }
 
 // Master brightness, then 32-bit pixels with the 3D mask in the alpha byte.
 void emit(uint16_t bright, const uint16_t* colors, const bool* top3d, int count, uint32_t* dst) {
     const uint32_t k = std::min<uint32_t>(bright & 31u, 16);
-    switch (bright >> 14) {
+    const uint32_t mode = k ? (bright >> 14) : 0u;
+    switch (mode) {
         case 1:
             for (int i = 0; i < count; i++) dst[i] = expand(lighten(colors[i] & kRgb, k), top3d[i]);
             break;
@@ -868,8 +894,15 @@ void note_line(Engine& e, const Regs& r, uint32_t y, const Scanline& s, const bo
     line.with_text = layered && g_find_letters.load(std::memory_order_relaxed) && note_letters(r, s, shown, line);
     line.bright = r.h(kMasterBright);
     if (line.with_text) e.big_frame = true;
-    if (!line.with_3d) return;
+    if (!line.with_3d) {
+        e.side_window_valid[y] = false;
+        return;
+    }
     e.big_frame = true;
+    const uint32_t dispcnt = r.w(kDispCnt);
+    e.side_window[y][0] = edge_side_window(r, dispcnt, y, 0);
+    e.side_window[y][1] = edge_side_window(r, dispcnt, y, kWidth - 1);
+    e.side_window_valid[y] = true;
     uint8_t prio[4];
     read_bg_priorities(r, prio);
     line.bg0_shown = shown[0];
@@ -907,35 +940,24 @@ void draw_big_letters(const BigLine& line, int scale, uint32_t* rows, int width)
     }
 }
 
-// An edge pixel of a line as the widescreen columns past that edge use it: the same layers
-// (a background under the 3D carries on sideways, as does a 2D picture over it), without a
-// sprite on top (it would be smeared over the whole column).
-BigPixel side_pixel(const BigPixel& edge) {
-    BigPixel p = edge;
-    if (p.layer[0] == kSprites) {
-        p.color[0] = p.color[1];
-        p.layer[0] = p.layer[1];
-        p.key[0] = p.key[1];
-        p.layer[1] = kBackdrop;
-        p.key[1] = kBackdropKey;
-    }
-    p.obj_blend = 0;
-    return p;
-}
-
 // The `scale` rows of native line y in the enlarged picture. `margin` widescreen columns
-// (native) come on each side of the 256 of the line (see gpu3d_set_widescreen).
-void build_big_line(Engine& e, uint32_t y, int scale, int margin) {
+// (native) come on each side of the 256 of the line (see gpu3d_set_widescreen). `keep_overlay`
+// is true only for full-screen uniform 2D fades or top/bottom black letterbox bars
+// (widescreen.h, compute_keep_overlay); other 2D layers in front of 3D stay 4:3.
+void build_big_line(Engine& e, uint32_t y, int scale, int margin, bool keep_overlay) {
     const int width = (kWidth + 2 * margin) * scale;
     const int left = margin * scale;  // first column of the 4:3 part
     uint32_t* rows = e.big.data() + size_t(y) * scale * width;
     const BigLine& line = e.big_lines[y];
 
-    if (!line.with_3d) {  // the native line, enlarged (its edge pixels carried sideways)
+    if (!line.with_3d) {  // the native line, enlarged
         const uint32_t* src = e.screen + y * kWidth;
-        std::fill_n(rows, left, src[0]);
+        if (left > 0) {
+            const uint32_t side = non_3d_side_pixel(src, kWidth);
+            std::fill_n(rows, left, side);
+            std::fill_n(rows + left + kWidth * scale, left, side);
+        }
         for (int x = 0; x < kWidth; x++) std::fill_n(rows + left + x * scale, scale, src[x]);
-        std::fill_n(rows + left + kWidth * scale, left, src[kWidth - 1]);
         for (int sy = 1; sy < scale; sy++) std::memcpy(rows + size_t(sy) * width, rows, size_t(width) * sizeof *rows);
         if (line.with_text) draw_big_letters(line, scale, rows + left, width);
         return;
@@ -945,7 +967,16 @@ void build_big_line(Engine& e, uint32_t y, int scale, int margin) {
     constexpr int kMaxWidth = (kWidth + 2 * kUltrawideMargin) * kMax3dScale;
     uint16_t colors[kMaxWidth];
     bool top3d[kMaxWidth];
-    const BigPixel sides[2] = {side_pixel(line.px[0]), side_pixel(line.px[kWidth - 1])};
+    BigPixel sides[2] = {};
+    if (margin > 0) {
+        const uint16_t backdrop = line_backdrop(line, kWidth, palette_at(e.pal_base) & kRgb);
+        sides[0] = side_pixel(line.px[0], line.bg0_key, backdrop, keep_overlay);
+        sides[1] = side_pixel(line.px[kWidth - 1], line.bg0_key, backdrop, keep_overlay);
+        if (e.side_window_valid[y]) {
+            sides[0].window = e.side_window[y][0];
+            sides[1].window = e.side_window[y][1];
+        }
+    }
     for (int sy = 0; sy < scale; sy++) {
         const uint16_t* color3d = gpu3d_hi_row_color(y * scale + sy);
         const uint8_t* alpha3d = gpu3d_hi_row_alpha(y * scale + sy);
@@ -954,6 +985,16 @@ void build_big_line(Engine& e, uint32_t y, int scale, int margin) {
         for (int x = -margin; x < kWidth + margin; x++) {
             const BigPixel& p = x < 0 ? sides[0] : x >= kWidth ? sides[1] : line.px[x];
             const bool bg0_allowed = line.bg0_shown && (p.window & 1);
+            if (!bg0_allowed || line.bg0_key >= p.key[1]) {
+                const uint16_t color[2] = {p.color[0], p.color[1]};
+                const int layer[2] = {p.layer[0], p.layer[1]};
+                const uint16_t base = apply_effects(line.fx, color, layer, p.window, true, 31, p.obj_blend);
+                std::fill_n(colors + out, scale, base);
+                std::fill_n(top3d + out, scale, false);
+                out += scale;
+                continue;
+            }
+            const bool bg0_top = line.bg0_key < p.key[0];
             for (int sx = 0; sx < scale; sx++, out++) {
                 uint16_t color[2] = {p.color[0], p.color[1]};
                 int layer[2] = {p.layer[0], p.layer[1]};
@@ -963,17 +1004,15 @@ void build_big_line(Engine& e, uint32_t y, int scale, int margin) {
                 if (src >= 0 && src < width && alpha3d[src]) {
                     alpha = alpha3d[src];
                     sprite = sprite3d && sprite3d[src];
-                    if (bg0_allowed) {  // the 3D pixel takes its place in the order
-                        const uint16_t c = color3d[src] & kRgb;
-                        if (line.bg0_key < p.key[0]) {
-                            color[1] = color[0];
-                            layer[1] = layer[0];
-                            color[0] = c;
-                            layer[0] = 0;
-                        } else if (line.bg0_key < p.key[1]) {
-                            color[1] = c;
-                            layer[1] = 0;
-                        }
+                    const uint16_t c = color3d[src] & kRgb;
+                    if (bg0_top) {
+                        color[1] = color[0];
+                        layer[1] = layer[0];
+                        color[0] = c;
+                        layer[0] = 0;
+                    } else {
+                        color[1] = c;
+                        layer[1] = 0;
                     }
                 }
                 colors[out] = apply_effects(line.fx, color, layer, p.window, true, alpha, p.obj_blend);
@@ -1102,7 +1141,15 @@ void reload_ref_points() {
 
 }  // namespace
 
-void gpu_init() { reload_ref_points(); }
+void gpu_init() {
+    for (Engine& e : g_engines) {
+        e.big_frame = false;
+        std::vector<uint32_t>{}.swap(e.big);
+        std::vector<BigLine>{}.swap(e.big_lines);
+        std::memset(e.side_window_valid, 0, sizeof e.side_window_valid);
+    }
+    reload_ref_points();
+}
 
 void gpu_render_line(uint32_t line) {
     if (line == 0) g_capture_on = load32(memory().io.data() + kDispCapCnt) & 0x80000000;
@@ -1120,18 +1167,29 @@ void gpu_vblank() {
     for (int i = 0; i < 2; i++) {
         Engine& e = g_engines[i];
         const int margin = e.big_frame ? frame_margin(e) : 0;
-        if ((scale == 1 && margin == 0) || !e.big_frame || light) {
+        if ((scale == 1 && margin == 0) || !e.big_frame || e.big_lines.size() != size_t(kHeight) || light) {
             e.big_frame = false;
             continue;
         }
         margins[i] = margin;
         const size_t pixels = size_t(kWidth + 2 * margin) * kHeight * scale * scale;
-        if (e.big.size() != pixels) e.big.assign(pixels, 0);
+        if (e.big.size() != pixels || (e.big.capacity() > pixels && !host_fast_forward())) {
+            if (e.big.capacity() > pixels && !host_fast_forward()) {
+                std::vector<uint32_t>(pixels, 0).swap(e.big);
+            } else {
+                if (e.big.capacity() < pixels) e.big.reserve(pixels);
+                e.big.resize(pixels);
+            }
+        }
+        bool keep_overlay[kHeight] = {};
+        if (margin > 0) compute_keep_overlay(e.big_lines.data(), kHeight, kWidth, keep_overlay);
         BandPool& pool = band_pool();
         const int bands = pool.bands();
         const auto since = std::chrono::steady_clock::now();
-        pool.run([&](int band) {
-            for (int y = band; y < kHeight; y += bands) build_big_line(e, y, scale, margin);
+        pool.run(bands, [&](int band) {
+            const int y_start = (band * kHeight) / bands;
+            const int y_end = ((band + 1) * kHeight) / bands;
+            for (int y = y_start; y < y_end; y++) build_big_line(e, y, scale, margin, keep_overlay[y]);
         });
         gpu_add_scaled_work(
             uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - since)
@@ -1147,7 +1205,15 @@ void gpu_vblank() {
     const Engine& top = g_engines[top_i];
     const Engine& bottom = g_engines[bottom_i];
     host_present(pixels(top), factor(top), margins[top_i], pixels(bottom), factor(bottom), margins[bottom_i]);
-    for (Engine& e : g_engines) e.big_frame = false;
+    for (int i = 0; i < 2; i++) {
+        Engine& e = g_engines[i];
+        // Release enlarged buffers once native 4:3 presentation is active (not on transient light frames).
+        if (scale == 1 && margins[i] == 0 && !light && !e.big_frame) {
+            if (!e.big.empty()) std::vector<uint32_t>{}.swap(e.big);
+            if (!e.big_lines.empty()) std::vector<BigLine>{}.swap(e.big_lines);
+        }
+        e.big_frame = false;
+    }
 }
 
 // The lines drawn so far in this frame, and what the enlarged picture needs of them.
@@ -1160,9 +1226,15 @@ void gpu2d_state(StateIo& io) {
         io.value(e.big_frame);
         if (e.big_frame) io.vector(e.big_lines);
         // Letter tags are not saved (text_hd.cpp): after a load these lines keep the native
-        // letters until the game draws them again.
+        // letters until the game draws them again. Clear stale lines if the saved frame was native
+        // or had an incomplete big_lines table.
         if (io.loading()) {
+            if (!e.big_frame || e.big_lines.size() != size_t(kHeight)) {
+                e.big_frame = false;
+                e.big_lines.clear();
+            }
             for (BigLine& line : e.big_lines) line.with_text = false;
+            std::memset(e.side_window_valid, 0, sizeof e.side_window_valid);
         }
     }
     io.value(g_capture_on);
@@ -1173,6 +1245,14 @@ void gpu_io_written(uint32_t addr) {
     const uint32_t off = addr & 0xFFF;
     if (off < 0x28 || off >= 0x40 || (off & 0xF) < 8) return;
     load_ref_point(g_engines[(addr >> 12) & 1], int((off - 0x28) / 0x10), off & 4);
+}
+
+size_t gpu2d_big_capacity_bytes() {
+    size_t total = 0;
+    for (const Engine& e : g_engines) {
+        total += e.big.capacity() * sizeof(uint32_t) + e.big_lines.capacity() * sizeof(BigLine);
+    }
+    return total;
 }
 
 }  // namespace ntr

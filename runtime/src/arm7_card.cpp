@@ -11,9 +11,9 @@
 // sit in the block (+0x0C source, +0x10 destination, +0x14 length); the result goes to
 // +0x00 and the request is acknowledged on tag 11 with the error bit set.
 #include <condition_variable>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -84,16 +84,19 @@ void write_backup_file(const fs::path& file, const std::vector<uint8_t>& data) {
     keep_previous_save(file);
     fs::path tmp = file;
     tmp += ".tmp";
-    bool ok;
-    {
-        std::ofstream out(tmp, std::ios::binary);
-        out.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
-        ok = bool(out.flush());
+    bool ok = false;
+    if (FILE* out = open_file(tmp, "wb")) {
+        const size_t wrote = data.empty() ? 0 : std::fwrite(data.data(), 1, data.size(), out);
+        const bool flushed = std::fflush(out) == 0;
+        const bool closed = std::fclose(out) == 0;
+        ok = wrote == data.size() && flushed && closed;
     }
     if (ok) fs::rename(tmp, file, ec);
     if (!ok || ec) {
         NTR_LOG("[card] could not write %s: %s\n", utf8_string(file).c_str(),
-                ok ? ec.message().c_str() : "write failed");
+                ok ? ec.message().c_str() : "incomplete write");
+        std::error_code rm_ec;
+        fs::remove(tmp, rm_ec);
     }
 }
 
@@ -192,9 +195,11 @@ uint32_t run_request(uint32_t req) {
             write_backup_file();
             return kResultOk;
         case kReqReadId:  // not answered by this driver
-        default:
-            NTR_LOG("[card] unsupported request %u\n", req);
+        default: {
+            static LogCap cap;
+            if (cap.allow("[card]", "unsupported request")) NTR_LOG("[card] unsupported request %u\n", req);
             return kResultUnsupported;
+        }
     }
 }
 
@@ -238,12 +243,19 @@ fs::path default_backup_file() {
     const fs::path saves = fs_path(data_dir.empty() ? "." : data_dir) / "saves";
     fs::path file = saves / fs_path(name);
     if (name == std::string(file_stem()) + ".sav") file = fs_path(player_file(utf8_string(saves) + "/", ".sav"));
-    const fs::path legacy = fs::path("saves") / "boej.sav";
+    const fs::path legacy = fs_path("saves") / "boej.sav";
     std::error_code ec;
     if (name == "boej.sav" && !fs::exists(file, ec) && fs::exists(legacy, ec)) {
         fs::create_directories(file.parent_path(), ec);
-        fs::copy_file(legacy, file, ec);
-        NTR_LOG("[card] copied the save from %s\n", utf8_string(fs::absolute(legacy, ec)).c_str());
+        std::error_code copy_ec;
+        if (fs::copy_file(legacy, file, copy_ec) && !copy_ec) {
+            std::error_code abs_ec;
+            const fs::path abs = fs::absolute(legacy, abs_ec);
+            NTR_LOG("[card] copied the save from %s\n", utf8_string(abs_ec ? legacy : abs).c_str());
+        } else {
+            NTR_LOG("[card] could not copy the save from %s: %s\n", utf8_string(legacy).c_str(),
+                    copy_ec.message().c_str());
+        }
     }
     return file;
 }
@@ -261,21 +273,30 @@ void card_state(StateIo& io) {
 void arm7_card_init(const std::string& save_path) {
     g_backup_file = save_path.empty() ? default_backup_file() : fs_path(save_path);
     const std::string shown = utf8_string(g_backup_file);
-    std::ifstream file(g_backup_file, std::ios::binary);
+    FILE* file = open_file(g_backup_file, "rb");
+    bool loaded = false;
     if (file) {
-        file.read(reinterpret_cast<char*>(g_backup.data()), g_backup.size());
-        NTR_LOG("[card] loaded save %s\n", shown.c_str());
-        // The session line names the save relative to the data directory when it is inside.
-        std::error_code ec;
-        fs::path rel = fs::relative(g_backup_file, fs_path(host_data_path()), ec);
-        const bool inside = !ec && !rel.empty() && rel.begin()->string() != "..";
-        session_info("save", inside ? utf8_string(rel) : shown);
+        std::vector<uint8_t> buf(kBackupSize, 0xFF);
+        const size_t got = std::fread(buf.data(), 1, buf.size(), file);
+        std::fclose(file);
+        if (got == kBackupSize) {
+            g_backup = std::move(buf);
+            loaded = true;
+            NTR_LOG("[card] loaded save %s\n", shown.c_str());
+            // The session line names the save relative to the data directory when it is inside.
+            std::error_code ec;
+            fs::path rel = fs::relative(g_backup_file, fs_path(host_data_path()), ec);
+            const bool inside = !ec && !rel.empty() && utf8_string(*rel.begin()) != "..";
+            session_info("save", inside ? utf8_string(rel) : shown);
+        } else {
+            g_backup.assign(kBackupSize, 0xFF);
+            NTR_LOG("[card] save %s is truncated (%zu of %u bytes): new game\n", shown.c_str(), got, kBackupSize);
+            session_info("save", "new game");
+        }
     } else {
         NTR_LOG("[card] no save at %s: new game\n", shown.c_str());
         session_info("save", "new game");
     }
-    // A save shorter than the chip leaves the stream failed: it counts as no save here.
-    const bool loaded = bool(file);
     replay_initial_save(g_backup, loaded);
     achievements_init(utf8_string(g_backup_file));
     pxi_register_service(kCardTag, on_card_word);

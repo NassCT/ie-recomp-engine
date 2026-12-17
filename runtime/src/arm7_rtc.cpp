@@ -12,9 +12,11 @@
 // The clock's origin is the host local time at boot, or NTR_RTC="YYYY-MM-DD HH:MM:SS", or
 // the origin stored in a session recording. From there it follows emulated time only, so
 // a run is fully determined by its origin and its input.
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <limits>
 #include <string>
 
 #include "pxi.h"
@@ -47,16 +49,29 @@ uint32_t to_bcd(int value) {
     return uint32_t(tens << 4 | units);
 }
 
+bool to_local_time(std::time_t when, std::tm& out) {
+#ifdef _WIN32
+    return localtime_s(&out, &when) == 0;
+#else
+    return localtime_r(&when, &out) != nullptr;
+#endif
+}
+
 // Reads "YYYY-MM-DD HH:MM:SS" into `result` (left untouched on failure).
 bool parse_origin(const std::string& text, std::tm& result) {
     std::tm parsed{};
     const int fields = std::sscanf(text.c_str(), "%d-%d-%d %d:%d:%d", &parsed.tm_year, &parsed.tm_mon,
                                    &parsed.tm_mday, &parsed.tm_hour, &parsed.tm_min, &parsed.tm_sec);
     if (fields != 6) return false;
+    if (parsed.tm_year < 1900 || parsed.tm_year > 9999 || parsed.tm_mon < 1 || parsed.tm_mon > 12 ||
+        parsed.tm_mday < 1 || parsed.tm_mday > 31 || parsed.tm_hour < 0 || parsed.tm_hour > 23 ||
+        parsed.tm_min < 0 || parsed.tm_min > 59 || parsed.tm_sec < 0 || parsed.tm_sec > 60) {
+        return false;
+    }
     parsed.tm_year -= 1900;
     parsed.tm_mon -= 1;
     parsed.tm_isdst = -1;
-    std::mktime(&parsed);  // fills in the weekday and normalizes the fields
+    if (std::mktime(&parsed) == std::time_t(-1)) return false;
     result = parsed;
     return true;
 }
@@ -64,8 +79,11 @@ bool parse_origin(const std::string& text, std::tm& result) {
 // Origin plus the whole seconds of emulated time elapsed so far.
 std::tm clock_now() {
     std::tm now = g_origin.when;
-    now.tm_sec += int(now_cycles() / kArm9CyclesPerSecond);
-    std::mktime(&now);  // carries the seconds into the other fields
+    const uint64_t elapsed = now_cycles() / kArm9CyclesPerSecond;
+    const int max_add = std::numeric_limits<int>::max() - std::max(0, now.tm_sec);
+    now.tm_sec += elapsed > uint64_t(max_add) ? max_add : int(elapsed);
+    now.tm_isdst = -1;
+    if (std::mktime(&now) == std::time_t(-1)) return g_origin.when;
     return now;
 }
 
@@ -95,7 +113,10 @@ void on_rtc_command(uint32_t data, bool) {
     } else if (command == kCmdTime) {
         store_reading(false, true);
     } else {
-        NTR_LOG("[rtc] command %02X acknowledged without effect\n", command);
+        static LogCap cap;
+        if (cap.allow("[rtc]", "unhandled command")) {
+            NTR_LOG("[rtc] command %02X acknowledged without effect\n", command);
+        }
     }
     pxi_reply(kPxiTagRtc, command << 8);
 }
@@ -129,10 +150,16 @@ void arm7_rtc_init() {
     }
     if (!parsed) {
         const std::time_t host_now = std::time(nullptr);
-        g_origin.when = *std::localtime(&host_now);
+        if (!to_local_time(host_now, g_origin.when)) {
+            g_origin.when = {};
+            g_origin.when.tm_year = 100;  // 2000-01-01 00:00:00
+            g_origin.when.tm_mday = 1;
+            g_origin.when.tm_wday = 6;
+            g_origin.when.tm_isdst = -1;
+        }
     }
 
-    char formatted[32];
+    char formatted[32] = "";
     std::strftime(formatted, sizeof formatted, "%Y-%m-%d %H:%M:%S", &g_origin.when);
     g_origin.text = formatted;
     NTR_LOG("[rtc] clock starts at %s\n", formatted);

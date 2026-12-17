@@ -35,6 +35,7 @@
 #include <cstring>
 #include <deque>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 
@@ -267,8 +268,17 @@ struct HdFont {
     bool fitted = false;
     float scale = 0;  // TrueType units to native pixels
     std::unique_ptr<std::atomic<HdGlyph*>[]> glyphs{new std::atomic<HdGlyph*>[0x10000]()};
+
+    HdFont() = default;
+    HdFont(const HdFont&) = delete;
+    HdFont& operator=(const HdFont&) = delete;
+    ~HdFont() {
+        if (!glyphs) return;
+        for (size_t i = 0; i < 0x10000; ++i) delete glyphs[i].load(std::memory_order_relaxed);
+    }
 };
 
+std::mutex g_fonts_mutex;                           // guards g_fonts growth and font-handle lookup
 std::deque<HdFont> g_fonts;                         // every font loaded from the mods in use
 std::atomic<HdFont*> g_font_for[kFontSlots] = {};  // the HD font used for each game font
 const char* const kFontNames[kFontSlots] = {"", "FONT8", "RUBI8", "FONT12", "FONT12T"};
@@ -643,6 +653,7 @@ int text_hd_value(uint32_t tag, float fx, float fy) {
 
 int text_hd_load(const std::string& font, std::vector<uint8_t> ttf, std::vector<uint32_t> codepoints) {
     if (font_slot(font) == 0) return -1;
+    std::lock_guard<std::mutex> lock(g_fonts_mutex);
     HdFont& f = g_fonts.emplace_back();
     f.ttf = std::move(ttf);
     f.codepoints = std::move(codepoints);
@@ -658,9 +669,15 @@ int text_hd_load(const std::string& font, std::vector<uint8_t> ttf, std::vector<
 void text_hd_use(const std::string& font, int handle) {
     const int slot = font_slot(font);
     if (slot == 0) return;
-    HdFont* chosen = handle >= 0 && size_t(handle) < g_fonts.size() ? &g_fonts[size_t(handle)] : nullptr;
+    HdFont* chosen = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_fonts_mutex);
+        if (handle >= 0 && size_t(handle) < g_fonts.size()) chosen = &g_fonts[size_t(handle)];
+    }
     HdFont* previous = g_font_for[slot].exchange(chosen, std::memory_order_acq_rel);
-    if (previous == chosen || !chosen) return;
+    if (previous == chosen) return;
+    gpu3d_invalidate_textures();
+    if (!chosen) return;
     // Letters already drawn (possibly on screen now) get their HD version in the new font.
     for (uint32_t id = 1; id < kGlyphSlots; ++id) {
         const TextGlyph& g = g_drawn[id];
@@ -853,6 +870,7 @@ uint32_t text_hd_names_font() {
     if (g_names.empty() || !on()) return 0;
     const HdFont* font = g_font_for[int(TextFont::Font12)].load(std::memory_order_acquire);
     if (!font) return 0;
+    std::lock_guard<std::mutex> lock(g_fonts_mutex);
     for (size_t i = 0; i < g_fonts.size(); ++i) {
         if (&g_fonts[i] == font) return uint32_t(i + 1);
     }
@@ -869,9 +887,15 @@ uint64_t text_hd_name_key(const uint8_t* bytes, size_t size) {
     return g_names.count(key) ? key : 0;
 }
 
-bool text_hd_name_picture(uint64_t key, const uint8_t* texels, int w, int h, int shift, std::vector<uint8_t>& out) {
+bool text_hd_name_picture(uint64_t key, uint32_t font_id, const uint8_t* texels, int w, int h, int shift,
+                          std::vector<uint8_t>& out) {
     const auto name = g_names.find(key);
-    const HdFont* font = g_font_for[int(TextFont::Font12)].load(std::memory_order_acquire);
+    const HdFont* font = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_fonts_mutex);
+        if (font_id > 0 && size_t(font_id - 1) < g_fonts.size()) font = &g_fonts[size_t(font_id - 1)];
+    }
+    if (!font) font = g_font_for[int(TextFont::Font12)].load(std::memory_order_acquire);
     if (name == g_names.end() || !font || !font->ok || w <= 0 || h <= 0 || shift < 0 || shift > 4) return false;
     const stbtt_fontinfo& info = font->info;
     const std::u32string& text = name->second;

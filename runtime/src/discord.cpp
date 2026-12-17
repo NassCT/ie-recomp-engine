@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -38,6 +39,7 @@
 #endif
 #include <windows.h>
 #else
+#include <cerrno>
 #include <poll.h>
 #include <sys/socket.h>
 // macOS has no MSG_NOSIGNAL: the socket is marked SO_NOSIGPIPE instead (IpcChannel::open), so a
@@ -45,6 +47,7 @@
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
 #endif
+#include <sys/time.h>
 #include <sys/un.h>
 #include <unistd.h>
 #endif
@@ -86,7 +89,7 @@ class IpcChannel {
 public:
     ~IpcChannel() { close(); }
 
-    bool open() {
+    bool open(const std::vector<std::string>&) {
         for (int n = 0; n < 10; ++n) {
             wchar_t name[32];
             swprintf(name, 32, L"\\\\.\\pipe\\discord-ipc-%d", n);
@@ -131,19 +134,7 @@ class IpcChannel {
 public:
     ~IpcChannel() { close(); }
 
-    bool open() {
-        // Discord's socket lives in the runtime directory (XDG_RUNTIME_DIR on Linux, the
-        // per-user TMPDIR on macOS); Flatpak and Snap builds use a subdirectory of it. Every
-        // candidate is tried: a Mac may have XDG_RUNTIME_DIR set by a shell tool.
-        std::vector<std::string> roots;
-        for (const char* var : {"XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"}) {
-            const char* value = std::getenv(var);
-            if (!value || !*value) continue;
-            std::string root = value;
-            while (root.size() > 1 && root.back() == '/') root.pop_back();
-            if (std::find(roots.begin(), roots.end(), root) == roots.end()) roots.push_back(root);
-        }
-        if (std::find(roots.begin(), roots.end(), "/tmp") == roots.end()) roots.push_back("/tmp");
+    bool open(const std::vector<std::string>& roots) {
         static const char* const kSubdirs[] = {"", "app/com.discordapp.Discord/", "snap.discord/",
                                                ".flatpak/com.discordapp.Discord/xdg-run/"};
         for (const std::string& root : roots) {
@@ -156,11 +147,18 @@ public:
                     std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
                     const int fd = socket(AF_UNIX, SOCK_STREAM, 0);
                     if (fd < 0) return false;
-                    if (::connect(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof addr) == 0) {
+                    int rc;
+                    do {
+                        rc = ::connect(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof addr);
+                    } while (rc < 0 && errno == EINTR);
+                    if (rc == 0) {
 #ifdef SO_NOSIGPIPE
                         const int one = 1;
                         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
+                        const timeval timeout{2, 0};
+                        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
+                        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
                         fd_ = fd;
                         return true;
                     }
@@ -179,7 +177,11 @@ public:
         auto* p = static_cast<const uint8_t*>(data);
         while (size > 0) {
             const ssize_t sent = send(fd_, p, size, MSG_NOSIGNAL);
-            if (sent <= 0) return false;
+            if (sent < 0) {
+                if (errno == EINTR) continue;
+                return false;
+            }
+            if (sent == 0) return false;
             p += sent;
             size -= size_t(sent);
         }
@@ -189,7 +191,11 @@ public:
         auto* p = static_cast<uint8_t*>(data);
         while (size > 0) {
             const ssize_t got = recv(fd_, p, size, 0);
-            if (got <= 0) return false;
+            if (got < 0) {
+                if (errno == EINTR) continue;
+                return false;
+            }
+            if (got == 0) return false;
             p += got;
             size -= size_t(got);
         }
@@ -198,7 +204,10 @@ public:
     // True when a read would not block: data is waiting, or the socket broke (`broken`).
     bool readable(bool& broken) {
         pollfd entry{fd_, POLLIN, 0};
-        const int ready = poll(&entry, 1, 0);
+        int ready;
+        do {
+            ready = poll(&entry, 1, 0);
+        } while (ready < 0 && errno == EINTR);
         broken = ready < 0 || (entry.revents & (POLLERR | POLLNVAL));
         return broken || (ready > 0 && (entry.revents & (POLLIN | POLLHUP)));
     }
@@ -343,16 +352,39 @@ const char* activity_label(Activity activity) {
 // Discord fields are built in 128-byte buffers: at most 127 bytes are kept.
 constexpr size_t kFieldMax = 127;
 
-std::string clip(std::string text) {
-    if (text.size() > kFieldMax) text.resize(kFieldMax);
+std::string clip_utf8(std::string text, size_t max_bytes) {
+    if (text.size() <= max_bytes) return text;
+    size_t len = 0;
+    while (len < max_bytes) {
+        const uint8_t b = uint8_t(text[len]);
+        size_t step = 1;
+        if ((b & 0x80) == 0) step = 1;
+        else if (b >= 0xC2 && b <= 0xDF) step = 2;
+        else if (b >= 0xE0 && b <= 0xEF) step = 3;
+        else if (b >= 0xF0 && b <= 0xF4) step = 4;
+        else break;
+        if (len + step > max_bytes) break;
+        bool valid = true;
+        for (size_t k = 1; k < step; ++k) {
+            if ((uint8_t(text[len + k]) & 0xC0) != 0x80) {
+                valid = false;
+                break;
+            }
+        }
+        if (!valid) break;
+        len += step;
+    }
+    text.resize(len);
     return text;
 }
 
+std::string clip(std::string text) { return clip_utf8(std::move(text), kFieldMax); }
+
 template <typename... Args>
 std::string format(const char* fmt, Args... args) {
-    char buffer[kFieldMax + 1];
+    char buffer[256];
     std::snprintf(buffer, sizeof buffer, fmt, args...);
-    return buffer;
+    return clip(buffer);
 }
 
 // Appends " · <extra>" when the result still fits in a field.
@@ -364,17 +396,34 @@ void append_part(std::string& field, const std::string& extra) {
 
 // --- the client thread ---------------------------------------------------------------------
 
-// Shared between the game and the client thread. Allocated once and never freed: the
-// detached thread may outlive static destructors.
+// Snapshot Discord's candidate socket roots on the main thread before spawning the worker so
+// the background thread never calls getenv().
+std::vector<std::string> collect_ipc_roots() {
+    std::vector<std::string> roots;
+#ifndef _WIN32
+    for (const char* var : {"XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"}) {
+        const char* value = std::getenv(var);
+        if (!value || !*value) continue;
+        std::string root = value;
+        while (root.size() > 1 && root.back() == '/') root.pop_back();
+        if (std::find(roots.begin(), roots.end(), root) == roots.end()) roots.push_back(root);
+    }
+    if (std::find(roots.begin(), roots.end(), "/tmp") == roots.end()) roots.push_back("/tmp");
+#endif
+    return roots;
+}
+
+// Shared between the game and the joinable client thread.
 struct Shared {
     std::mutex mutex;
     std::condition_variable wake;
     Wanted wanted;
     uint64_t version = 0;  // incremented on every change of `wanted`
+    bool stop = false;
     std::string app_id;
     int64_t started = 0;  // unix time of the game start ("elapsed" in the presence)
+    std::vector<std::string> ipc_roots;
 };
-Shared* g_shared = nullptr;
 
 class PresenceClient {
 public:
@@ -383,17 +432,41 @@ public:
     void run() {
         constexpr uint64_t kNothingSent = ~0ull;
         uint64_t sent_version = kNothingSent;
+        uint64_t seen_version = kNothingSent;
         bool active = false;
+        bool first = true;
         int64_t next_attempt = 0;
-        int64_t last_sent = -kSendGapNs;
+        int64_t last_sent = now_ns() - kSendGapNs;
         for (;;) {
             Wanted wanted;
             uint64_t version;
             {
                 std::unique_lock lock(shared_.mutex);
-                shared_.wake.wait_for(lock, std::chrono::seconds(1));
+                if (shared_.stop) break;
+                if (!first) {
+                    if (!active || refused_) {
+                        shared_.wake.wait(lock, [&] { return shared_.stop || shared_.version != seen_version; });
+                    } else if (!channel_.is_open()) {
+                        const int64_t wait_ns = next_attempt - now_ns();
+                        if (wait_ns > 0) {
+                            shared_.wake.wait_for(lock, std::chrono::nanoseconds(wait_ns),
+                                                  [&] { return shared_.stop || !shared_.wanted.enabled; });
+                        }
+                    } else {
+                        int64_t wait_ns = std::chrono::nanoseconds(std::chrono::seconds(1)).count();
+                        if (seen_version != sent_version) {
+                            wait_ns = std::min(wait_ns, std::max<int64_t>(0, last_sent + kSendGapNs - now_ns()));
+                        }
+                        if (wait_ns > 0) {
+                            shared_.wake.wait_for(lock, std::chrono::nanoseconds(wait_ns),
+                                                  [&] { return shared_.stop || shared_.version != seen_version; });
+                        }
+                    }
+                }
+                if (shared_.stop) break;
+                first = false;
                 wanted = shared_.wanted;
-                version = shared_.version;
+                version = seen_version = shared_.version;
             }
             if (!wanted.enabled) {
                 if (channel_.is_open()) {
@@ -412,18 +485,25 @@ public:
                 if (!connect()) continue;
                 sent_version = kNothingSent;
             }
+            if (stop_requested()) break;
             if (!handle_incoming()) {
+                if (stop_requested()) break;
                 drop("Discord closed the connection");
+                next_attempt = now_ns() + kRetryNs;
                 continue;
             }
             if (version == sent_version || now - last_sent < kSendGapNs) continue;
+            if (stop_requested()) break;
             if (!send(kFrame, set_activity(wanted))) {
+                if (stop_requested()) break;
                 drop("cannot write to Discord");
+                next_attempt = now_ns() + kRetryNs;
                 continue;
             }
             sent_version = version;
             last_sent = now;
         }
+        channel_.close();
     }
 
 private:
@@ -477,9 +557,14 @@ private:
         }
     }
 
+    bool stop_requested() const {
+        std::lock_guard lock(shared_.mutex);
+        return shared_.stop;
+    }
+
     // Opens the channel and performs the handshake. Silent when Discord is not running.
     bool connect() {
-        if (!channel_.open()) return false;
+        if (stop_requested() || !channel_.open(shared_.ipc_roots)) return false;
         Json handshake = Json::object();
         handshake.set("v", 1);
         handshake.set("client_id", shared_.app_id);
@@ -491,15 +576,18 @@ private:
         while (now_ns() < deadline) {
             bool broken = false;
             if (!channel_.readable(broken)) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                std::unique_lock lock(shared_.mutex);
+                if (shared_.wake.wait_for(lock, std::chrono::milliseconds(50), [&] { return shared_.stop; })) {
+                    channel_.close();
+                    return false;
+                }
                 continue;
             }
             uint32_t op;
             Json payload;
             if (broken || !receive(op, payload)) break;
             if (op == kFrame && payload.get("evt").as_string() == "READY") {
-                const Json& user = payload.get("data").get("user");
-                NTR_LOG("[discord] connected (%s)\n", user.get("username").as_string().c_str());
+                NTR_LOG("[discord] connected\n");
                 return true;
             }
             if (op == kClose) {
@@ -541,7 +629,7 @@ private:
         std::string state = clip(activity_label(w.activity));
         append_part(state, w.match);
         if (state.empty()) state = team;
-        if (w.paused) state = clip(L("Paused"));
+        if (w.paused > 0) state = clip(L("Paused"));
 
         Json activity = Json::object();
         activity.set("details", details);
@@ -604,16 +692,90 @@ private:
     bool refused_ = false;  // the handshake was rejected: stay off
 };
 
+// Concise English status line for Recomp Achievements rich presence (independent of UI
+// language and active even when Discord itself is not running).
+std::string presence_summary(const Wanted& w) {
+    if (w.activity == Activity::Title) return "Title screen";
+    if (w.activity == Activity::Movie) return "Watching a cutscene";
+    if (w.activity == Activity::Match) {
+        std::string line = "In a match";
+        append_part(line, w.match);
+        return line;
+    }
+    const SaveSummary& save = w.save;
+    const bool new_game = !w.have_save || !save.valid || save.empty || save.unknown;
+    std::string line = new_game ? "New game"
+                     : save.finished ? "Story finished"
+                                     : format("Chapter %d", save.chapter);
+    append_part(line, w.place);
+    return line;
+}
+
+// Owns the joinable Discord IPC thread and joins it cleanly before static destructors run.
+struct DiscordRuntime {
+    std::mutex lifecycle;
+    std::shared_ptr<Shared> shared;
+    std::thread worker;
+
+    ~DiscordRuntime() { shutdown(); }
+
+    void start(const std::string& app_id, std::vector<std::string> ipc_roots) {
+        std::lock_guard lock(lifecycle);
+        if (worker.joinable()) return;
+        auto state = std::make_shared<Shared>();
+        state->app_id = app_id;
+        state->started = int64_t(std::time(nullptr));
+        state->wanted.enabled = true;
+        state->ipc_roots = std::move(ipc_roots);
+        shared = state;
+        worker = std::thread([state] { PresenceClient(*state).run(); });
+    }
+
+    void shutdown() {
+        std::shared_ptr<Shared> state;
+        std::thread to_join;
+        {
+            std::lock_guard lock(lifecycle);
+            state = std::move(shared);
+            if (worker.joinable() && worker.get_id() != std::this_thread::get_id()) {
+                to_join = std::move(worker);
+            }
+        }
+        if (state) {
+            {
+                std::lock_guard lock(state->mutex);
+                state->stop = true;
+            }
+            state->wake.notify_all();
+        }
+        if (to_join.joinable()) to_join.join();
+    }
+
+    std::shared_ptr<Shared> current() {
+        std::lock_guard lock(lifecycle);
+        return shared;
+    }
+};
+
+DiscordRuntime& discord_runtime() {
+    static DiscordRuntime runtime;
+    return runtime;
+}
+
 // Applies a change to the wanted presence and wakes the client thread.
 template <typename Change>
 void update(Change&& change) {
-    if (!g_shared) return;
+    const std::shared_ptr<Shared> state = discord_runtime().current();
+    if (!state) return;
+    std::string summary;
     {
-        std::lock_guard lock(g_shared->mutex);
-        change(g_shared->wanted);
-        g_shared->version++;
+        std::lock_guard lock(state->mutex);
+        change(state->wanted);
+        state->version++;
+        summary = presence_summary(state->wanted);
     }
-    g_shared->wake.notify_one();
+    state->wake.notify_one();
+    achievements_presence(summary);
 }
 
 }  // namespace
@@ -630,12 +792,10 @@ void discord_init() {
         NTR_LOG("[discord] off: no application id in this build\n");
         return;
     }
-    g_shared = new Shared;
-    g_shared->app_id = app_id;
-    g_shared->started = int64_t(std::time(nullptr));
-    g_shared->wanted.enabled = true;
-    std::thread([shared = g_shared] { PresenceClient(*shared).run(); }).detach();
+    discord_runtime().start(app_id, collect_ipc_roots());
 }
+
+void discord_shutdown() { discord_runtime().shutdown(); }
 
 void discord_save_changed(const SaveSummary& save) {
     update([&](Wanted& w) {
@@ -645,24 +805,27 @@ void discord_save_changed(const SaveSummary& save) {
 }
 
 void discord_overlay_loaded() {
-    if (!g_shared) return;
+    const std::shared_ptr<Shared> state = discord_runtime().current();
+    if (!state) return;
     const Activity activity = activity_now();
     {
-        std::lock_guard lock(g_shared->mutex);
-        if (g_shared->wanted.activity == activity) return;
+        std::lock_guard lock(state->mutex);
+        if (state->wanted.activity == activity) return;
     }
     update([&](Wanted& w) { w.activity = activity; });
 }
 
 void discord_frame(uint64_t frame) {
-    if (!g_shared || frame % 30 != 0) return;  // twice a second is enough
+    if (frame % 30 != 0) return;  // twice a second is enough
+    const std::shared_ptr<Shared> state = discord_runtime().current();
+    if (!state) return;
     // Polled rather than only on overlay loads: loading a savestate loads no overlay.
     const Activity activity = activity_now();
     const std::string place = place_now();
     const std::string match = match_now(activity);
     {
-        std::lock_guard lock(g_shared->mutex);
-        const Wanted& w = g_shared->wanted;
+        std::lock_guard lock(state->mutex);
+        const Wanted& w = state->wanted;
         if (w.activity == activity && w.place == place && w.match == match) return;
     }
     update([&](Wanted& w) {
@@ -673,7 +836,11 @@ void discord_frame(uint64_t frame) {
 }
 
 void discord_paused(bool paused) {
-    update([&](Wanted& w) { w.paused += paused ? 1 : -1; });
+    update([&](Wanted& w) { w.paused = std::max(0, w.paused + (paused ? 1 : -1)); });
+}
+
+std::string discord_clip_utf8(std::string text, size_t max_bytes) {
+    return clip_utf8(std::move(text), max_bytes);
 }
 
 }  // namespace ntr

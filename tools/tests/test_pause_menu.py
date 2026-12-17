@@ -122,16 +122,17 @@ class PauseMenuGamepadTest(unittest.TestCase):
 
     def test_playstation_pad(self):
         # Sound page; right: from Resume into the page, on its first item (the volume); right,
-        # right, left: 40; down: Mute; Cross: on; Circle: back to the game.
+        # right, left: 40; down: Mute; Cross: on; Circle: back to the Sound tab; Circle: resume.
         text = self.play("sound", "ps5,300-300:guide;m20-20:dpright;m40-40:dpright;m50-50:dpright;"
-                                  "m60-60:dpleft;m70-70:dpdown;m80-80:south;m100-100:east")
+                                  "m60-60:dpleft;m70-70:dpdown;m80-80:south;m100-100:east;m115-115:east")
         self.assertRegex(text, r"(?m)^volume = 40$")
         self.assertRegex(text, r"(?m)^mute = true$")
 
     def test_xbox_pad_and_next_page(self):
-        # Display page; RB: the Sound page, focus on the volume; right: 40; down: Mute; A: on; B.
+        # Display page; RB: the Sound page, focus on the volume; right: 40; down: Mute; A: on;
+        # B: back to the Sound tab; B: back to the game.
         text = self.play("display", "xboxone,300-300:guide;m20-20:rightshoulder;m30-30:dpright;m40-40:dpdown;"
-                                    "m50-50:south;m70-70:east")
+                                    "m50-50:south;m70-70:east;m85-85:east")
         self.assertRegex(text, r"(?m)^volume = 40$")
         self.assertRegex(text, r"(?m)^mute = true$")
 
@@ -139,12 +140,20 @@ class PauseMenuGamepadTest(unittest.TestCase):
         # Owner's test of 0.1.32: once back in the page names with left, right often did not go
         # into the page again (ImGui only takes items inside the move's cone, and the page's
         # items were far above or below the page name). Sound page: into the page (the volume),
-        # down to Mute, left: back to the page names, down twice (another name, far from the
-        # page's items); right: into the page again, on the volume; right: 40; Circle.
+        # down to Mute, left: back to the Sound tab, down twice (another name, far from the
+        # page's items); right: into the page again, on the volume; right: 40; Circle -> tab;
+        # Circle -> resume.
         text = self.play("sound", "ps5,300-300:guide;m20-20:dpright;m30-30:dpdown;m40-40:dpleft;m50-50:dpdown;"
-                                  "m60-60:dpdown;m70-70:dpright;m80-80:dpright;m100-100:east")
+                                  "m60-60:dpdown;m70-70:dpright;m80-80:dpright;m100-100:east;m115-115:east")
         self.assertRegex(text, r"(?m)^volume = 40$")
         self.assertNotRegex(text, r"(?m)^mute = true$")
+
+    def test_back_button_returns_to_tabs_before_resuming(self):
+        # 0.1.33: pressing B / Circle inside a page returns focus to the active sidebar tab
+        # instead of closing the menu; from the sidebar tab, Right enters again and B resumes.
+        text = self.play("sound", "ps5,300-300:guide;m20-20:dpright;m35-35:east;m50-50:dpright;"
+                                  "m65-65:dpright;m80-80:east;m95-95:east")
+        self.assertRegex(text, r"(?m)^volume = 40$")
 
 
 @unittest.skipUnless(EXE.exists() and (GAME / "ie2firestorm.pak").exists(), f"{EXE} or its ie2firestorm.pak missing")
@@ -303,6 +312,44 @@ class PauseMenuFocusOutlineTest(unittest.TestCase):
             subprocess.run([str(EXE)], capture_output=True, env=env, timeout=300, cwd=GAME)
             self.assertTrue(out.exists(), "no picture")
             self.assertGreater(focus_bend(out), 0.6)
+
+
+class PauseMenuNavCppTest(unittest.TestCase):
+    """Offscreen SDL3 + Dear ImGui test of ui::pause_menu() gamepad navigation (roadmap 2.5.b):
+    B / Circle returns from a page to the active sidebar tab (and resumes from the sidebar),
+    Left reliably exits a page when no same-row item sits to the left, empty pages fall back
+    to their tab, and confirmation popups consume B without closing the menu."""
+
+    def test_gamepad_navigation_in_ui(self):
+        root = Path(__file__).resolve().parents[2]
+        compiler = next((c for c in ("c++", "g++", "clang++") if shutil.which(c)), None)
+        if not compiler:
+            self.skipTest("no C++ compiler")
+        # Locate a built libntr-ui.a + libntr-common.a and SDL3 headers/libs if present.
+        build = next((d for d in sorted((root / "build").glob("cmake-*"))
+                      if (d / "runtime" / "libntr-ui.a").exists() and (d / "runtime" / "libntr-common.a").exists()),
+                     None) if (root / "build").exists() else None
+        if not build:
+            self.skipTest("no built libntr-ui.a under build/cmake-*")
+        sdl_prefix = next((p for p in (Path.home() / ".local" / "sdl3", Path.home() / "sdl3", Path("/usr/local"), Path("/usr"))
+                           if (p / "include" / "SDL3" / "SDL.h").exists()), None)
+        if not sdl_prefix:
+            self.skipTest("SDL3 headers not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / ("pause_menu_nav_test.exe" if os.name == "nt" else "pause_menu_nav_test")
+            lib_dir = sdl_prefix / "lib"
+            cmd = [compiler, "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror",
+                   "-I", str(root / "runtime" / "include"), "-I", str(sdl_prefix / "include"),
+                   str(root / "tools" / "tests" / "cpp" / "pause_menu_nav_test.cpp"),
+                   str(build / "runtime" / "libntr-ui.a"), str(build / "runtime" / "libntr-common.a"),
+                   "-L", str(lib_dir), f"-Wl,-rpath,{lib_dir}", "-lSDL3", "-o", str(exe)]
+            res = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            run = subprocess.run([str(exe), str(Path(tmp) / "test.ini")],
+                                 env=dict(os.environ, SDL_VIDEO_DRIVER="offscreen"),
+                                 capture_output=True, text=True, timeout=180)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok", run.stdout)
 
 
 if __name__ == "__main__":

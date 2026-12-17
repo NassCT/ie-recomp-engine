@@ -55,6 +55,7 @@ void cpsr_write(Cpu& c, uint32_t value, uint32_t mask) {
     c.q = bit(27);
     c.irq_off = bit(7);
     c.fiq_off = bit(6);
+    c.thumb = bit(5);
     const uint32_t mode = v & 0x1F;
     if (mode == c.mode) return;
     // Switch banks: park sp, lr and SPSR of the old mode, bring in those of the new one.
@@ -77,7 +78,8 @@ void exception_return(Cpu& c) { cpsr_write(c, c.spsr, 0xFFFFFFFFu); }
 
 void mcr(Cpu&, uint32_t cp, uint32_t, uint32_t value, uint32_t crn, uint32_t crm, uint32_t op2) {
     if (cp != 15) {
-        NTR_LOG("[cpu] mcr to coprocessor %u ignored\n", cp);
+        static LogCap cap;
+        if (cap.allow("[cpu]", "coprocessor mcr")) NTR_LOG("[cpu] mcr to coprocessor %u ignored\n", cp);
         return;
     }
     if (crn == 7 && crm == 0 && op2 == 4) return;  // wait for interrupt: nothing to do on the host

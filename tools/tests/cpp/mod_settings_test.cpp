@@ -118,6 +118,19 @@ int main() {
         mod_setting_set(config, plain, "hd_font", "rubik");
         expect(mod_setting_get(config, plain, font) == "rubik", "plain mod round trip");
     }
+    {  // Option ids and choice ids with CR or LF are rejected (INI injection guard).
+        std::vector<ModSetting> bad;
+        std::string err;
+        expect(!mod_settings_parse(
+                   R"({"settings":[{"id":"a\rb","label":"X","options":[{"id":"ok","label":"OK"}]}]})", bad, err),
+               "option id with CR rejected");
+        expect(!mod_settings_parse(
+                   R"({"settings":[{"id":"ok","label":"X","options":[{"id":"a\nb","label":"Bad"}]}]})", bad, err),
+               "choice id with LF rejected");
+        expect(!mod_settings_parse(
+                   R"({"settings":[{"id":"ok","label":"X","options":[{"id":"a\rb","label":"Bad"}]}]})", bad, err),
+               "choice id with CR rejected");
+    }
     if (g_failures == 0) std::printf("ok\n");
     return g_failures == 0 ? 0 : 1;
 }

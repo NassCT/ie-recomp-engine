@@ -28,6 +28,10 @@
 #if defined(__linux__)
 #include <dlfcn.h>
 #include <link.h>
+#elif defined(__APPLE__)
+#include <dlfcn.h>
+#include <mach-o/dyld.h>
+#include <mach-o/loader.h>
 #endif
 #ifndef MAP_FIXED_NOREPLACE
 // macOS has no such flag: the address is then a hint, honoured whenever it is free.
@@ -251,13 +255,19 @@ constexpr uintptr_t kPreferredBase = 0x200000000000ull;
 #ifdef _WIN32
 constexpr size_t kInitFrameSize = 232;
 constexpr size_t kInitFiberSlot = 216;
+constexpr size_t kMinFrameSize = kInitFrameSize + 8;  // saved registers + return address
+constexpr uintptr_t kSpAlign = 8;
 #elif defined(__aarch64__)
 constexpr size_t kInitFrameSize = 176;
 constexpr size_t kInitFiberSlot = 0;
 constexpr size_t kInitLinkSlot = 88;  // x30
+constexpr size_t kMinFrameSize = kInitFrameSize;
+constexpr uintptr_t kSpAlign = 16;
 #else
 constexpr size_t kInitFrameSize = 56;
 constexpr size_t kInitFiberSlot = 40;
+constexpr size_t kMinFrameSize = kInitFrameSize + 8;  // saved registers + return address
+constexpr uintptr_t kSpAlign = 8;
 #endif
 
 Fiber g_thread_fiber;  // the OS thread's own stack
@@ -421,7 +431,7 @@ namespace {
 
 // Where the game's image (the executable, or libmain.so on Android) is loaded: the address of
 // its first byte and the size of all its segments. A size of 0 where it cannot move between
-// runs (an executable linked at a fixed address, Windows) or is not looked up (macOS).
+// runs (an executable linked at a fixed address, Windows).
 struct ImageRange {
     uintptr_t base = 0, size = 0;
 };
@@ -449,6 +459,42 @@ ImageRange image_range() {
                 },
                 &r);
         }
+#elif defined(__APPLE__)
+        Dl_info info{};
+        if (dladdr(reinterpret_cast<void*>(&fiber_region), &info) && info.dli_fbase) {
+            const uint32_t count = _dyld_image_count();
+            for (uint32_t idx = 0; idx < count; ++idx) {
+                const mach_header* hdr = _dyld_get_image_header(idx);
+                if (reinterpret_cast<const void*>(hdr) != info.dli_fbase) continue;
+                if (hdr->magic != MH_MAGIC_64) break;
+                const intptr_t slide = _dyld_get_image_vmaddr_slide(idx);
+                const auto* hdr64 = reinterpret_cast<const mach_header_64*>(hdr);
+                const uint8_t* cmd_ptr = reinterpret_cast<const uint8_t*>(hdr64 + 1);
+                uintptr_t min_addr = ~uintptr_t(0);
+                uintptr_t max_addr = 0;
+                for (uint32_t c = 0; c < hdr64->ncmds; ++c) {
+                    const auto* lc = reinterpret_cast<const load_command*>(cmd_ptr);
+                    if (lc->cmdsize < sizeof(load_command)) break;
+                    if (lc->cmd == LC_SEGMENT_64 && lc->cmdsize >= sizeof(segment_command_64)) {
+                        const auto* seg = reinterpret_cast<const segment_command_64*>(cmd_ptr);
+                        if (std::strcmp(seg->segname, "__PAGEZERO") != 0 && seg->vmsize > 0) {
+                            const uintptr_t seg_start = uintptr_t(seg->vmaddr) + uintptr_t(slide);
+                            const uintptr_t seg_end = seg_start + uintptr_t(seg->vmsize);
+                            if (seg_end > seg_start) {
+                                min_addr = std::min(min_addr, seg_start);
+                                max_addr = std::max(max_addr, seg_end);
+                            }
+                        }
+                    }
+                    cmd_ptr += lc->cmdsize;
+                }
+                if (max_addr > min_addr) {
+                    r.base = min_addr;
+                    r.size = max_addr - min_addr;
+                }
+                break;
+            }
+        }
 #endif
         return r;
     }();
@@ -469,11 +515,13 @@ uint64_t relocate_into_image(uint64_t value, uintptr_t old_base, uintptr_t size)
 // Savestates are taken from the main fiber, so every pooled fiber is suspended here.
 void fiber_state(StateIo& io) {
     io.section("FIBR");
+    if (!io.ok()) return;
     const bool loading = io.loading();
     // Where the image was: words of the stacks that pointed into it move with it.
     uint64_t image_base = image_range().base, image_size = image_range().size;
     io.value(image_base);
     io.value(image_size);
+    if (!io.ok()) return;
     const bool moved = loading && image_size != 0 && image_base != image_range().base;
     if (moved) {
         if (image_size != image_range().size) {
@@ -486,7 +534,14 @@ void fiber_state(StateIo& io) {
     for (Fiber& fiber : g_pool) {
         uint8_t in_use = fiber.used ? 1 : 0;
         io.value(in_use);
-        if (loading) fiber.used = false;
+        if (!io.ok()) return;
+        if (loading) {
+            fiber.used = false;
+            if (in_use > 1) {
+                io.fail("corrupt fiber flag");
+                return;
+            }
+        }
         if (in_use == 0) continue;
 
         uint64_t entry = reinterpret_cast<uintptr_t>(fiber.entry);
@@ -495,14 +550,20 @@ void fiber_state(StateIo& io) {
         io.value(entry);
         io.value(arg);
         io.value(sp);
+        if (!io.ok()) return;
         if (loading) {
-            ensure_committed(fiber);
-            const bool inside = sp >= reinterpret_cast<uintptr_t>(fiber.stack) &&
-                                sp < reinterpret_cast<uintptr_t>(stack_end(fiber));
+            if (fiber.stack == nullptr) {
+                io.fail("fiber stack region uninitialized");
+                return;
+            }
+            const uintptr_t lo = reinterpret_cast<uintptr_t>(fiber.stack);
+            const uintptr_t hi = reinterpret_cast<uintptr_t>(stack_end(fiber));
+            const bool inside = (sp & (kSpAlign - 1)) == 0 && sp >= lo && sp <= hi - kMinFrameSize;
             if (!inside) {
                 io.fail("fiber stack pointer outside its stack");
                 return;
             }
+            ensure_committed(fiber);
             fiber.used = true;
             if (moved) entry = relocate_into_image(entry, image_base, image_size);
             fiber.entry = reinterpret_cast<void (*)(void*)>(uintptr_t(entry));
@@ -511,6 +572,10 @@ void fiber_state(StateIo& io) {
         }
         uint8_t* live = static_cast<uint8_t*>(fiber.sp);
         io.bytes(live, size_t(stack_end(fiber) - live));
+        if (!io.ok()) {
+            if (loading) fiber.used = false;
+            return;
+        }
         if (moved) {
             // Return addresses and saved registers are 8-byte aligned on the stack.
             for (uint8_t* at = live; at + 8 <= stack_end(fiber); at += 8) {

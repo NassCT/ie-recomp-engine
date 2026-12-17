@@ -1,5 +1,7 @@
 # IE Recomp engine：イナズマイレブン2・イナズマイレブン
 
+[English](../../README.md) · [Français](../../README.fr.md) · [Italiano](README.it.md) · **日本語**
+
 > [!NOTE]
 > 英語の [README](../../README.md) の翻訳です（内容は英語版が正です）。日本語訳（このページとポーズメニュー）は
 > ネイティブスピーカーによる確認を待っています。修正を歓迎します（`docs/lang/README.ja.md`、
@@ -12,8 +14,8 @@ DS のハードウェア（2D・3D グラフィックス、サウンド、タッ
 
 <p align="center">
   <img src="../media/compare-field-ds.png" width="200" alt="DS の愛媛・西通り、DS の解像度で">
-  <img src="../media/compare-field-recomp.webp" width="533" alt="移植版の同じ瞬間: 16:9 のウィンドウにくっきりした 3D">
-  <br><sub><b>左:</b> DS（×1）。<b>右:</b> 移植版の同じフレーム: 3D ×4、SMAA、HD テキスト、16:9 のワイド配置とワイドスクリーン 3D。</sub>
+  <img src="../media/compare-field-recomp.webp" width="533" alt="移植版の同じ瞬間：16:9 のウィンドウにくっきりした 3D">
+  <br><sub><b>左：</b>DS（×1）。<b>右：</b>移植版の同じフレーム：3D ×4、SMAA、HD テキスト、ワイドスクリーン 16:9。</sub>
 </p>
 
 **遊ぶには、ランチャー [IE Recomp](https://github.com/NassCT/ie-recomp/releases/latest) をダウンロードしてください。**
@@ -30,11 +32,11 @@ DS のハードウェア（2D・3D グラフィックス、サウンド、タッ
 
 | ゲーム | コード | 進み具合 | `.nds` の SHA-1 |
 |---|---|---|---|
-| Inazuma Eleven 2 - Tempête de Feu（フランス） | `BEEF` | 100 % (ストーリー＋クリア後) | `233487cc3526194a40cc0f83e6b69b771c48eb31` |
-| Inazuma Eleven 2 - Tempête de Glace（フランス） | `BEBF` | 100 % (ストーリー＋クリア後) | `8d14f2c396c52502f3c1b2386fb9b94648f1bd22` |
+| Inazuma Eleven 2 - Tempête de Feu（フランス） | `BEEF` | 100 %（ストーリー＋クリア後） | `233487cc3526194a40cc0f83e6b69b771c48eb31` |
+| Inazuma Eleven 2 - Tempête de Glace（フランス） | `BEBF` | 100 %（ストーリー＋クリア後） | `8d14f2c396c52502f3c1b2386fb9b94648f1bd22` |
 | Inazuma Eleven 2: Firestorm（ヨーロッパ・英語） | `BEEP` | 約 10 % テスト済み | `e4fc850fb5e574d5cce7b33ea333a4851eaea061` |
 | Inazuma Eleven 2: Blizzard（ヨーロッパ・英語） | `BEBP` | 約 10 % テスト済み | `18f2efd017f9e17779dbbb2c6834fd5e46b7459c` |
-| Inazuma Eleven（フランス） | `YEEF` | 100 % (ストーリー＋クリア後) | `7fd6dfbd3821b17e0f8dbbf0bcea151c659d2b52` |
+| Inazuma Eleven（フランス） | `YEEF` | 100 %（ストーリー＋クリア後） | `7fd6dfbd3821b17e0f8dbbf0bcea151c659d2b52` |
 | Inazuma Eleven（ヨーロッパ・英語） | `YEEP` | 約 5 % テスト済み | `d55169c0b93d26b4037379d3b81a61b5404945e5` |
 | Inazuma Eleven（イタリア） | `YEEI` | 約 5 % テスト済み | `c9208e3548a690bf74a481c4eaad61277fe862e5` |
 
@@ -44,18 +46,18 @@ DS のハードウェア（2D・3D グラフィックス、サウンド、タッ
 
 ## 移植版で追加される機能
 
-- DS の 1〜10 倍の解像度の 3D、アンチエイリアス（FXAA、SMAA）、AMD FSR 1、16:9 のワイドや 21:9 のウルトラワイドを含む 6 種類の画面配置、実験的なワイドスクリーン 3D。
-- セーブステート 5 つ、巻き戻し、早送り、オート A。
+- DS の ×1〜×10 倍の 3D 解像度（または「自動」、既定は ×2）、テクスチャ補間、アンチエイリアシング（FXAA、SMAA）、AMD FSR 1。フレーム生成ツール向けの 30 fps 表示上限（ゲーム速度は 60 Hz のまま）にも対応。
+- 4 種類の画面レイアウト（上下、左右、1 画面、ハイブリッド）、下画面を別の独立ウィンドウで開くオプション、実験的な「ワイドスクリーン」設定（自動が既定、16:10、16:9、21:9、オフ）。
+- クイックセーブ 6 枠、巻き戻し、早送り、A連打。
 - キーボード、タッチスクリーン上のマウス、コントローラー（すべて割り当て変更可能）。
-- 日本語・英語・フランス語・イタリア語のポーズメニュー。カートリッジの言語で始まり、「一般」ページで変更できます。
-- セーブごとの実績、MOD、Discord のステータス表示。
+- 英語・フランス語・イタリア語・日本語のポーズメニュー。既定では英語で始まり、ランチャーまたは「一般」ページで変更できます。
+- セーブごとの実績、MOD、Discord のステータス表示（常時有効）。
 
 > [!NOTE]
 > **制限。** 3D はプロセッサーが描き、負荷は倍率の2乗で増えます。×6 以上は高性能な CPU が必要です。SMAA、FXAA、FSR 1 には
-> Vulkan か Direct3D 12 が必要です。ワイドスクリーン 3D は実験的です。広がるのは 3D だけで、2D は 4:3 のまま、ゲームが 4:3 の
-> 視野の外に描かないもの（キャラクター、背景の一部）は左右に表示されません。詳しくは（英語）[`GRAPHICS.md`](../graphics/GRAPHICS.md)。
+> Vulkan か Direct3D 12 が必要です。ワイドスクリーンは実験的です。エンジン A の 3D と GX の `BOX_TEST` カリングを広げますが、2D は 4:3 のままで、ゲームの ARM コード側で 4:3 の視野外として除外されるオブジェクトは左右に表示されないことがあります。詳しくは（英語）[`GRAPHICS.md`](../graphics/GRAPHICS.md)。
 
 ## 操作
 
-ポーズメニュー：Esc。早送り：Tab（長押し）または F2。セーブステート：F5 で保存、F9 で読み込み。巻き戻し：R（長押し）。
-全画面：F11。すべての操作は英語の [README](../../README.md#controls) とポーズメニューの「操作」ページにあります。
+ポーズメニュー：Esc。早送り：Tab（長押し）または F2。クイックセーブ：F5 で保存、F9 で読み込み。巻き戻し：R（長押し）。
+フルスクリーン：F11。すべての操作は英語の [README](../../README.md#controls) とポーズメニューの「操作」ページにあります。

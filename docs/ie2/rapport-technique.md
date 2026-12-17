@@ -73,7 +73,7 @@ Les captures et les logs sont dans `build/cmake-rel-ie2fr/game/` (`shots/`, `boo
 
 ## Causes probables (entrée de la phase 2b)
 
-On sait seulement que l'ARM9 d'IE2 tourne, ne plante pas, et attend avant d'avoir activé les interruptions, sans jamais en recevoir ni changer de thread. Les pistes, de la plus probable à la moins probable, chacune reliée à l'inventaire ([`docs/ie2/inventaire-boej.md`](inventaire-boej.md), section « Spécifique au moteur IE3 ») :
+On sait seulement que l'ARM9 d'IE2 tourne, ne plante pas, et attend avant d'avoir activé les interruptions, sans jamais en recevoir ni changer de thread. Les pistes, de la plus probable à la moins probable, chacune reliée à l'inventaire (`docs/ie2/inventaire-boej.md`, archivé après le retrait d'IE3 DS, section « Spécifique au moteur IE3 ») :
 
 1. **La poignée de main ARM9 ↔ ARM7 au démarrage (PXI/IPCSYNC).** Au démarrage, le NitroSDK attend que l'ARM7 réponde, et l'ARM7 est ici réimplémenté en HLE pour IE3. IE2 est en **NitroSDK 5.5** ; si le protocole ou l'ordre attendu diffère de ce que fait le HLE d'IE3, l'ARM9 attend indéfiniment. `IE` contient justement le bit de réception IPC. *Piste à vérifier en premier.* Cela touche `runtime/src/pxi.cpp`, `boot.cpp`, et les services ARM7 (`arm7_*.cpp`).
 2. **Des hooks HLE manquants.** `config/ie2fr/hle.tsv` est vide, alors qu'IE3 en a 53. Certains remplacent des fonctions du NitroSDK ou du runtime CodeWarrior qui, recompilées telles quelles, pourraient attendre du matériel que le runtime n'émule pas (des boucles sur des registres, par exemple). Pour les retrouver dans IE2 : comparer les octets des fonctions nommées d'IE3 avec la carte d'IE2.

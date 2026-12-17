@@ -54,8 +54,19 @@ int main() {
            "language codes");
     Language parsed = Language::English;
     expect(language_from_code("it-IT", parsed) && parsed == Language::Italian, "it-IT is Italian");
+    expect(language_from_code("IT", parsed) && parsed == Language::Italian, "IT is case-insensitive Italian");
     expect(language_from_code("ja", parsed) && parsed == Language::Japanese, "ja is Japanese");
+    expect(language_from_code("JA", parsed) && parsed == Language::Japanese, "JA is case-insensitive Japanese");
+    expect(language_from_code("ja_JP", parsed) && parsed == Language::Japanese, "ja_JP is Japanese");
+    expect(language_from_code("FR", parsed) && parsed == Language::French, "FR is case-insensitive French");
+    expect(language_from_code("fr-FR", parsed) && parsed == Language::French, "fr-FR is French");
+    expect(language_from_code("eN", parsed) && parsed == Language::English, "eN is case-insensitive English");
+    expect(language_from_code("En_US.UTF-8", parsed) && parsed == Language::English, "En_US.UTF-8 is English");
     expect(!language_from_code("de", parsed), "no German catalogue");
+    expect(!language_from_code("english", parsed), "word without separator is rejected");
+    expect(!language_from_code("french", parsed), "french without separator is rejected");
+    expect(!language_from_code("itx", parsed), "3-letter code is rejected");
+    expect(!language_from_code("f", parsed) && !language_from_code("", parsed), "short/empty codes rejected");
 
     expect(ascii_fold("Écran à côté, œuvre « ça » – fin…") == "Ecran a cote, oeuvre \" ca \" - fin...", "ascii_fold");
     expect(ascii_fold("plain ASCII") == "plain ASCII", "ascii_fold keeps ASCII");

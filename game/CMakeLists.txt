@@ -26,16 +26,25 @@ if(NTR_TRACE)
 endif()
 
 if(ANDROID)
-    # Android (roadmap 2.7.e, docs/development/ANDROID.md): the game is libmain.so, which SDL's
-    # SDLActivity loads after libSDL3.so and calls SDL_main in. Android loads it anywhere, so a
-    # savestate moves its pointers into the image on load (runtime/src/fiber.cpp). Pages of
-    # 16 KiB, as Android 15 devices may use.
+    # Android (roadmap 2.7.e, decision 0010, docs/development/ANDROID.md): by default each game is
+    # built as a host-loaded dynamic module (libie1.so, libie2.so, ...) loaded exclusively by the
+    # single IE Recomp host app via dlopen/dlsym (ntr_module_describe / ntr_module_run). Setting
+    # NTR_ANDROID_MODULE=OFF keeps the transitional standalone libmain.so build. Android loads the
+    # library at a random address, so savestates relocate pointers into the image (fiber.cpp).
+    # Pages of 16 KiB, as Android 15 devices may use.
+    option(NTR_ANDROID_MODULE "Build Android target as a host-loaded game module (lib<stem>.so, decision 0010)" ON)
     add_library(${NTR_GAME_TARGET} SHARED main.cpp)
-    set_target_properties(${NTR_GAME_TARGET} PROPERTIES OUTPUT_NAME main)
+    if(NTR_ANDROID_MODULE)
+        set_target_properties(${NTR_GAME_TARGET} PROPERTIES OUTPUT_NAME ${NTR_FILE_STEM})
+        target_compile_definitions(${NTR_GAME_TARGET} PRIVATE NTR_ANDROID_MODULE=1)
+        target_link_options(${NTR_GAME_TARGET} PRIVATE -Wl,-soname,lib${NTR_FILE_STEM}.so)
+    else()
+        set_target_properties(${NTR_GAME_TARGET} PROPERTIES OUTPUT_NAME main)
+    endif()
     target_link_libraries(${NTR_GAME_TARGET} PRIVATE ntr-runtime game-generated android log)
     target_link_options(${NTR_GAME_TARGET} PRIVATE -Wl,-z,max-page-size=16384)
     # Without its symbols the library is about 10 times smaller (278 MB -> 27 MB for IE2), which
-    # the APK on the player's phone takes as is; a debug build keeps them.
+    # the module bundle on the player's phone takes as is; a debug build keeps them.
     target_link_options(${NTR_GAME_TARGET} PRIVATE $<$<CONFIG:Release,MinSizeRel>:-Wl,--strip-all>)
     return()
 endif()

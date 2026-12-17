@@ -8,7 +8,9 @@
 #include <deque>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <map>
+#include <memory>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -17,6 +19,8 @@
 #include <ntr/common.h>
 #include <ntr/guest.h>
 #include <ntr/mod_settings.h>
+
+#include "widescreen.h"
 
 namespace ntr {
 
@@ -44,6 +48,7 @@ struct Memory {
 
 Memory& memory();
 void memory_init();
+void memory_log_summary();  // total/suppressed unmapped accesses at exit, if capped
 
 // Bulk copies between host buffers and guest addresses (used by the HLE routines).
 void guest_copy_in(uint32_t dst, const void* src, uint32_t size);
@@ -67,7 +72,9 @@ enum class VramArea { ABg, BBg, AObj, BObj, Texture, TexPalette, ABgExtPal, BBgE
 
 struct VramView {
     uint8_t* granule[32] = {};
-    uint32_t size = 0;  // span of the area in bytes; offsets past it wrap around
+    uint32_t size = 0;              // span of the area in bytes; offsets past it wrap around
+    uint64_t generation = 0;        // bumped when mappings/contents change (0 = untracked test stub)
+    uint64_t granule_gen[32] = {};  // per-16 KiB slot generation (0 = fall back to area generation)
 
     uint8_t* ptr(uint32_t off) const {
         if (off >= size) off %= size;  // kept out of the common path: this runs for every texel
@@ -85,7 +92,8 @@ struct VramView {
 };
 
 const VramView& vram_view(VramArea area);
-void vram_remap();  // after any VRAMCNT write: rebuilds the views and the CPU-side pages
+void vram_remap();                    // after any VRAMCNT write: rebuilds the views and the CPU-side pages
+void vram_mark_dirty(VramArea area);  // bumps generation for `area` and all its granules
 uint8_t* vram_lcdc_bank(int bank);  // banks 0-3 (A-D) for display mode 2; null unless the bank is in LCDC mode
 
 // =====================================================================================
@@ -99,6 +107,7 @@ void gpu_init();
 void gpu_render_line(uint32_t line);  // the LCD is about to draw this visible line
 void gpu_vblank();                    // VBlank begins: the frame is presented
 void gpu_io_written(uint32_t addr);   // a write to an affine reference point reloads its latch
+size_t gpu2d_big_capacity_bytes();    // current RAM capacity of 2D enlarged frame buffers
 
 void gpu3d_init();
 void gpu3d_write(uint32_t addr, uint32_t value);     // geometry FIFO and command ports
@@ -108,6 +117,7 @@ void gpu3d_frame_start();                            // renders what SWAP_BUFFER
 void gpu3d_irq_check();                              // the GXSTAT FIFO interrupt
 const uint16_t* gpu3d_line_color(uint32_t line);     // BGR555 at native resolution
 const uint8_t* gpu3d_line_alpha(uint32_t line);      // 0-31, where 0 means no 3D pixel
+const uint8_t* gpu3d_line_sprite(uint32_t line);     // 1 where the top native 3D pixel is a 2D-like sprite; null when unknown
 // The 3D engine can render above native resolution (scale 1 = native). The hi-res rows
 // below are 256 * scale pixels wide, and there are 192 * scale of them.
 constexpr int kMax3dScale = 10;
@@ -121,10 +131,10 @@ int gpu3d_scale();
 void gpu_add_scaled_work(uint64_t ns, bool drew_3d);
 uint64_t gpu_take_scaled_work(bool& drew_3d);
 // Widescreen (video.widescreen): `margin` more native columns on each side of the 3D frame
-// (kWideMargin: 340x192, about 16:9; kUltrawideMargin: 448x192, 21:9); the hi-res rows are
-// then (256 + 2 * margin) * scale pixels wide. gpu3d_margin() is the margin of the frame on
+// (kWide1610Margin: 308x192, about 16:10; kWideMargin: 340x192, about 16:9;
+// kUltrawideMargin: 448x192, 21:9; widescreen.h); the hi-res rows are then
+// (256 + 2 * margin) * scale pixels wide. gpu3d_margin() is the margin of the frame on
 // screen (0 when not widescreen).
-constexpr int kWideMargin = 42, kUltrawideMargin = 96;
 void gpu3d_set_widescreen(int margin);
 int gpu3d_margin();
 int gpu3d_widescreen();  // the margin asked for (video.widescreen), whatever the frame shows
@@ -132,12 +142,42 @@ const uint16_t* gpu3d_hi_row_color(uint32_t row);
 const uint8_t* gpu3d_hi_row_alpha(uint32_t row);
 // 1 where the top polygon is drawn like a 2D sprite (sharp pixel art); null when unknown.
 const uint8_t* gpu3d_hi_row_sprite(uint32_t row);
+// 24-bit depth buffer row of the last rendered 3D frame (for unit verification).
+const uint32_t* gpu3d_depth_row(uint32_t row);
+// Thread override for scanline-band 3D rasterization (0 = auto / NTR_3D_THREADS, 1 = single-thread).
+void gpu3d_set_threads(int threads);
+int gpu3d_active_threads();
+// Decoded 3D texture cache invalidation, bounds, and diagnostics (R-31, R-32).
+struct Gpu3dTexCacheStats {
+    uint64_t hits = 0;
+    uint64_t misses = 0;
+    uint64_t evictions = 0;
+    size_t entries = 0;
+    size_t bytes = 0;
+    size_t max_bytes = 0;
+};
+void gpu3d_invalidate_textures();
+Gpu3dTexCacheStats gpu3d_tex_cache_stats();
+void gpu3d_tex_cache_set_limit(size_t max_bytes, size_t max_entries);  // 0 restores defaults
+size_t gpu3d_buffer_capacity_bytes();  // current RAM capacity of 3D render/depth/tween buffers
+// In-between 3D frame interpolation diagnostics (R-27).
+struct Gpu3dTweenStats {
+    uint64_t made = 0;
+    uint64_t rendered = 0;
+    uint64_t skipped = 0;
+    uint64_t paused = 0;
+    size_t log_words = 0;
+    size_t frame_bytes = 0;
+    bool shown = false;
+};
+Gpu3dTweenStats gpu3d_tween_stats();
 
 // =====================================================================================
 // Host front end (SDL3, host.cpp)
 // =====================================================================================
 
-// The two physical screens, top and bottom, in XRGB8888. Each is (256 + 2 * margin) * scale
+// The two physical screens, top and bottom, in ARGB8888 (alpha is the 3D post-process mask:
+// 0xFF for 3D scene pixels, 0x00 for 2D layers and 3D sprites). Each is (256 + 2 * margin) * scale
 // by 192 * scale pixels: the screen showing 3D comes at the 3D resolution, the other at
 // native size; margin is gpu3d_margin() for a widescreen 3D picture, else 0.
 void host_present(const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom, int bottom_scale,
@@ -146,6 +186,9 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
 std::string android_files_dir();     // the app's folder for the player's files, with a trailing '/'
 std::string android_package_path();  // the installed APK
 #endif
+std::string android_intent_extra(const char* name);  // Android: getIntent().getStringExtra(name); "" elsewhere
+void android_set_module_mode(bool enabled);
+bool android_is_module_mode();
 bool host_fast_forward();  // true while fast forward is on (the window then skips frames)
 // True for a frame the window will not show (catching up, frame_pacer.h): the 3D renders at
 // native size and the enlarged pictures are not built, so the game keeps its speed.
@@ -164,6 +207,7 @@ bool host_touch(int& x, int& y);  // bottom-screen pixel (0-255, 0-191); true wh
 // wide_touch.cpp, which give it to the code that can take it.
 bool host_touch_wide(int& x, int& y);
 int host_touch_reach();  // how far past 0-255 that x goes: the bottom screen's widescreen columns
+void wide_touch_reset(); // clears transient widescreen touch / bag drag state on savestate load
 void host_audio_push(const int16_t* frames, size_t count);  // interleaved stereo at kSoundHz
 
 // =====================================================================================
@@ -195,6 +239,10 @@ struct MusicTrack {
 };
 // Reads a PCM (8, 16, 24 or 32 bits) or 32-bit float WAV, mono or stereo, at any rate.
 bool music_decode_wav(const std::vector<uint8_t>& wav, MusicTrack& track, std::string& error);
+// Decodes music/<name>.wav on a single joinable background worker; music_loader_shutdown joins it.
+using MusicTrackFuture = std::shared_future<std::shared_ptr<const MusicTrack>>;
+MusicTrackFuture music_load_track_async(const std::string& name);
+void music_loader_shutdown();
 
 // =====================================================================================
 // Time and interrupts
@@ -280,6 +328,9 @@ bool mods_music(const std::string& name, std::vector<uint8_t>& wav);  // safe fr
 // same field in the save's second copy), by the string the current scripts use. `size` is
 // the field's size.
 void saved_text_fix(uint32_t text, uint32_t copy, uint32_t size);
+void mods_shutdown();
+bool mods_saved_texts_should_start(bool overrides_text);
+bool mods_saved_texts_started();
 
 void trace_install();
 void trace_frame(uint64_t frame);  // NTR_PROFILE window accounting
@@ -336,10 +387,11 @@ uint32_t text_hd_names_font();
 bool text_hd_name_size(size_t size);
 // The name shown by a 4 bpp texture (its bytes as in VRAM), or 0 when it is not a name picture.
 uint64_t text_hd_name_key(const uint8_t* bytes, size_t size);
-// The name `key` drawn again in a picture 2^shift times larger than the game's (w x h texels,
-// RGBA with 5 bits per channel, 4 bytes each): the same colors, outline and place. False when
-// the HD font lacks one of its letters (the game's picture is kept then).
-bool text_hd_name_picture(uint64_t key, const uint8_t* texels, int w, int h, int shift, std::vector<uint8_t>& out);
+// The name `key` drawn again with `font` (a nonzero handle from text_hd_names_font) in a picture
+// 2^shift times larger than the game's (w x h texels, RGBA with 5 bits per channel, 4 bytes each):
+// the same colors, outline and place. False when the HD font lacks one of its letters.
+bool text_hd_name_picture(uint64_t key, uint32_t font, const uint8_t* texels, int w, int h, int shift,
+                          std::vector<uint8_t>& out);
 // LZ10 (LZ77 type 0x10) data of `size` bytes at `offset` in `in`, decompressed into `out` (mods.cpp).
 bool lz10_decompress(const std::vector<uint8_t>& in, size_t offset, size_t size, std::vector<uint8_t>& out);
 
@@ -350,7 +402,11 @@ bool lz10_decompress(const std::vector<uint8_t>& in, size_t offset, size_t size,
 void achievements_init(const std::string& save_path);  // loads the save's achievements and checks them once
 void achievements_game_saved();  // a backup memory write; checked once the writes settle
 void achievements_frame();       // every frame, with or without a window
-void achievements_flush();       // at exit: a save still pending a check is checked now
+void achievements_flush();       // flushes pending save checks and queued Recomp Achievements events
+void achievements_shutdown();    // at exit: flushes and closes the Recomp Achievements channel
+void achievements_casual(const char* reason);        // marks unlocks Casual for this session (save_state, debug)
+void achievements_presence(const std::string& text);  // rich presence line for RecompLauncher profiles
+bool achievements_quiet_toasts();                    // true when RecompLauncher draws its own unlock toast
 const Achievements& achievements();
 // The next newly unlocked achievement to announce since the previous call; nullptr if none.
 const Achievement* achievements_take_unlocked();
@@ -367,6 +423,7 @@ void discord_save_changed(const SaveSummary& save);  // at boot and after every 
 void discord_overlay_loaded();                    // the player's activity may have changed
 void discord_frame(uint64_t frame);               // every frame: the location may have changed
 void discord_paused(bool paused);                 // pause and pause menu; calls nest
+void discord_shutdown();                          // at exit: signals and joins the IPC thread
 
 // =====================================================================================
 // Logging
@@ -376,11 +433,36 @@ void discord_paused(bool paused);                 // pause and pause menu; calls
 void log_detail(const char* fmt, ...) NTR_PRINTF_FORMAT;
 void log_disable_file();  // terminal only (<stem> --check-mods is not a play session)
 
+// Bounds repetitive runtime notices: returns true for the first `limit` hits, emits one
+// suppression line on hit `limit + 1`, and stays quiet afterwards while keeping counts.
+struct LogCap {
+    uint64_t limit = 32;
+    uint64_t total = 0;
+    uint64_t suppressed = 0;
+
+    bool allow(const char* prefix, const char* what) {
+        ++total;
+        if (total <= limit) return true;
+        ++suppressed;
+        if (suppressed == 1) {
+            NTR_LOG("%s %s log limit (%llu) reached; further notices suppressed\n",
+                    prefix, what, (unsigned long long)limit);
+        }
+        return false;
+    }
+};
+
 // =====================================================================================
 // Diagnostics (diag.cpp)
 // =====================================================================================
 
 void diag_init(bool windowed);  // crash handlers, plus the stall watchdog when windowed
+void diag_shutdown();           // stops and joins the watchdog thread
+void diag_install_termination_handlers();  // async-signal-safe SIGINT/SIGTERM flag handlers
+void diag_request_termination(int sig);    // async-signal-safe: records a termination signal
+bool diag_termination_requested();         // true once SIGINT or SIGTERM was received
+int diag_termination_signal();             // last termination signal number (0 if none)
+void diag_clear_termination();             // clears the termination flag (for tests)
 void diag_frame(uint64_t frame);  // every presented frame
 void debug_dump(const char* reason);  // display/IRQ registers, overlays and threads, to the log
 std::string overlay_active_list();
@@ -425,7 +507,7 @@ public:
     }
 
     void bytes(void* p, size_t n) {
-        if (!ok()) return;
+        if (!ok() || n == 0) return;
         if (!loading_) {
             const uint8_t* b = static_cast<const uint8_t*>(p);
             data_.insert(data_.end(), b, b + n);

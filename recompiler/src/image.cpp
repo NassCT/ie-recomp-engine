@@ -13,7 +13,9 @@ namespace xlat {
 namespace {
 
 // Manifest paths are UTF-8; on Windows a narrow std::string path would use the ANSI code page.
-std::filesystem::path from_utf8(const std::string& s) { return std::u8string(s.begin(), s.end()); }
+std::filesystem::path from_utf8(const std::string& s) {
+    return std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t*>(s.data()), s.size()));
+}
 
 std::vector<std::string> fields(const std::string& line) {
     std::vector<std::string> out(1);
@@ -24,12 +26,26 @@ std::vector<std::string> fields(const std::string& line) {
     return out;
 }
 
-uint32_t number(const std::string& s) { return uint32_t(std::stoul(s, nullptr, 0)); }
+uint32_t number(const std::string& s) {
+    if (s.empty() || s[0] == '-' || s[0] == '+') throw std::runtime_error("invalid unsigned number: " + s);
+    size_t pos = 0;
+    unsigned long long v = std::stoull(s, &pos, 0);
+    if (pos != s.size() || v > 0xFFFFFFFFull) throw std::runtime_error("number out of uint32 range: " + s);
+    return uint32_t(v);
+}
+
+bool parse_mode(const std::string& s, const std::string& line) {
+    if (s == "thumb") return true;
+    if (s == "arm") return false;
+    throw std::runtime_error("bad routine mode in manifest line: " + line);
+}
 
 std::vector<uint8_t> slurp(const std::string& path) {
     std::ifstream in(from_utf8(path), std::ios::binary);
     if (!in) throw std::runtime_error("cannot open " + path);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    std::vector<uint8_t> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (in.bad()) throw std::runtime_error("cannot read " + path);
+    return data;
 }
 
 }  // namespace
@@ -65,14 +81,51 @@ std::optional<uint16_t> Module::half(uint32_t addr) const {
     return uint16_t(p[0] | p[1] << 8);
 }
 
+std::optional<uint8_t> Module::byte(uint32_t addr) const {
+    if (!holds(addr, 1)) return std::nullopt;
+    touch(addr, 1);
+    return bytes[addr - base];
+}
+
+std::optional<uint32_t> Module::peek_word(uint32_t addr) const {
+    if (!holds(addr, 4)) return std::nullopt;
+    const uint8_t* p = &bytes[addr - base];
+    return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
+}
+
+std::optional<uint16_t> Module::peek_half(uint32_t addr) const {
+    if (!holds(addr, 2)) return std::nullopt;
+    const uint8_t* p = &bytes[addr - base];
+    return uint16_t(p[0] | p[1] << 8);
+}
+
 const Routine* Module::routine_at(uint32_t addr) const {
     auto it = std::lower_bound(routines.begin(), routines.end(), addr,
                                [](const Routine& r, uint32_t a) { return r.addr < a; });
     return it != routines.end() && it->addr == addr ? &*it : nullptr;
 }
 
+bool Module::is_mutable(uint32_t addr, uint32_t n) const {
+    if (n == 0) return false;
+    const uint64_t lo = addr;
+    const uint64_t hi = uint64_t(addr) + n;
+    for (const Section& s : sections) {
+        if (s.kind != "data" && s.kind != "bss") continue;
+        if (s.end <= s.start) continue;
+        if (lo < s.end && hi > s.start) return true;
+    }
+    return false;
+}
+
 void Module::sort_routines() {
-    std::sort(routines.begin(), routines.end(), [](const Routine& a, const Routine& b) { return a.addr < b.addr; });
+    std::stable_sort(routines.begin(), routines.end(), [](const Routine& a, const Routine& b) {
+        if (a.addr != b.addr) return a.addr < b.addr;
+        if (a.inner != b.inner) return !a.inner && b.inner;
+        if (a.end != b.end) return a.end > b.end;
+        if (a.thumb != b.thumb) return !a.thumb && b.thumb;
+        if (a.name != b.name) return a.name < b.name;
+        return a.hook < b.hook;
+    });
 }
 
 bool Module::add_inner_entry(uint32_t addr, bool thumb) {
@@ -126,33 +179,45 @@ Image Image::load(const std::string& manifest) {
         auto f = fields(line);
         const std::string& kind = f[0];
         if (kind == "module" && f.size() >= 4) {
+            if (f[1].empty() || f[3].empty()) throw std::runtime_error("bad module line: " + line);
             Module m;
             m.name = f[1];
             m.base = number(f[2]);
             m.bytes = slurp(f[3]);
             img.modules.push_back(std::move(m));
         } else if (kind == "section" && f.size() >= 4) {
-            current();  // sections only describe the module; the translator does not need them
+            Section s;
+            s.start = number(f[1]);
+            s.end = number(f[2]);
+            if (s.end < s.start) throw std::runtime_error("inverted section range: " + line);
+            s.kind = f[3];
+            current().sections.push_back(std::move(s));
         } else if (kind == "func" && f.size() >= 5) {
             Routine r;
             r.addr = number(f[1]);
-            r.end = r.addr + number(f[2]);
-            r.thumb = f[3] == "thumb";
+            const uint32_t size = number(f[2]);
+            if (uint64_t(r.addr) + size > 0x100000000ull) throw std::runtime_error("func range overflow: " + line);
+            r.end = r.addr + size;
+            r.thumb = parse_mode(f[3], line);
+            if (f[4].empty()) throw std::runtime_error("empty func name: " + line);
             r.name = f[4];
             current().routines.push_back(r);
         } else if (kind == "entry" && f.size() >= 4) {
             Routine r;
             r.addr = number(f[1]);
-            r.thumb = f[2] == "thumb";
+            r.thumb = parse_mode(f[2], line);
+            if (f[3].empty()) throw std::runtime_error("empty entry name: " + line);
             r.name = f[3];
             r.inner = true;
             current().routines.push_back(r);
         } else if (kind == "hle" && f.size() >= 3) {
+            if (f[1].empty() || f[2].empty()) throw std::runtime_error("bad hle line: " + line);
             hooks[f[1]] = f[2];
         } else {
             throw std::runtime_error("bad manifest line: " + line);
         }
     }
+    if (in.bad()) throw std::runtime_error("cannot read " + manifest);
     std::set<std::string> hooked;
     for (Module& m : img.modules) {
         m.sort_routines();

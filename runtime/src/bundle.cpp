@@ -57,7 +57,7 @@ std::string read_text(const fs::path& path) {
 bool unpack_one(const ModPackage& apk, const ModPackage::Entry& e, const fs::path& to,
                 const std::function<void(uint64_t)>& done, std::string& error) {
     std::error_code ec;
-    fs::create_directories(to.parent_path(), ec);
+    if (!to.parent_path().empty()) fs::create_directories(to.parent_path(), ec);
     fs::path partial = to;
     partial += ".tmp";
     FILE* out = open_file(partial, "wb");
@@ -96,6 +96,65 @@ bool unpack_one(const ModPackage& apk, const ModPackage::Entry& e, const fs::pat
     return ok;
 }
 
+bool resolve_bundle_target(const fs::path& root, const std::string& rel, fs::path& target);
+
+}  // namespace
+
+// Checks that a path relative to assets/game/ cannot escape the target folder: rejects
+// empty paths, NUL bytes, leading/trailing slashes, backslashes, drive prefixes (':'),
+// empty or "."/".." path components, and any rooted normalized path.
+bool is_safe_bundle_relative(const std::string& rel) {
+    if (rel.empty() || rel.front() == '/' || rel.back() == '/') return false;
+    for (char c : rel) {
+        if (c == '\0' || c == '\\' || c == ':') return false;
+    }
+    size_t start = 0;
+    while (start <= rel.size()) {
+        const size_t slash = rel.find('/', start);
+        const size_t end = slash == std::string::npos ? rel.size() : slash;
+        if (end == start) return false;  // empty segment ("a//b")
+        const std::string seg = rel.substr(start, end - start);
+        if (seg == "." || seg == "..") return false;
+        if (slash == std::string::npos) break;
+        start = slash + 1;
+    }
+    const fs::path p = fs_path(rel);
+    if (!p.is_relative() || p.has_root_path() || p.has_root_name() || p.has_root_directory()) return false;
+    const fs::path norm = p.lexically_normal();
+    if (norm.empty() || !norm.is_relative() || norm.has_root_path() || norm.has_root_name() ||
+        norm.has_root_directory()) {
+        return false;
+    }
+    for (const fs::path& part : norm) {
+        if (part.empty() || part == "." || part == "..") return false;
+    }
+    return true;
+}
+
+namespace {
+
+bool resolve_bundle_target(const fs::path& root, const std::string& rel, fs::path& target) {
+    if (!is_safe_bundle_relative(rel)) return false;
+    std::error_code ec;
+    fs::path norm_root = fs::absolute(root, ec).lexically_normal();
+    if (ec || norm_root.empty()) return false;
+    while (!norm_root.empty() && norm_root.filename().empty() && norm_root != norm_root.root_path()) {
+        norm_root = norm_root.parent_path();
+    }
+    const fs::path norm_target = (norm_root / fs_path(rel)).lexically_normal();
+    auto r_it = norm_root.begin();
+    auto t_it = norm_target.begin();
+    for (; r_it != norm_root.end(); ++r_it, ++t_it) {
+        if (t_it == norm_target.end() || *r_it != *t_it) return false;
+    }
+    if (t_it == norm_target.end()) return false;
+    for (; t_it != norm_target.end(); ++t_it) {
+        if (t_it->empty() || *t_it == "." || *t_it == "..") return false;
+    }
+    target = (root / fs_path(rel)).lexically_normal();
+    return true;
+}
+
 }  // namespace
 
 BundleResult unpack_bundle(const std::string& apk_path, const std::string& dir,
@@ -106,6 +165,17 @@ BundleResult unpack_bundle(const std::string& apk_path, const std::string& dir,
     const std::vector<const ModPackage::Entry*> files = bundled(apk, stamp);
     if (files.empty()) return BundleResult::Nothing;
     const fs::path root = fs_path(dir.empty() ? "." : dir);
+    std::vector<std::pair<const ModPackage::Entry*, fs::path>> targets;
+    targets.reserve(files.size());
+    for (const auto* e : files) {
+        const std::string relative = e->path.substr(sizeof kPrefix - 1);
+        fs::path target;
+        if (!resolve_bundle_target(root, relative, target)) {
+            error = "unsafe path in bundle: " + e->path;
+            return BundleResult::Failed;
+        }
+        targets.emplace_back(e, std::move(target));
+    }
     if (read_text(root / kStampFile) == stamp) return BundleResult::UpToDate;
 
     uint64_t total = 0, written = 0;
@@ -118,10 +188,8 @@ BundleResult unpack_bundle(const std::string& apk_path, const std::string& dir,
             (unsigned long long)(total >> 20), utf8_string(root).c_str());
     std::error_code ec;
     fs::remove(root / kStampFile, ec);  // half unpacked: done again next time
-    for (const auto* e : files) {
-        const std::string relative = e->path.substr(sizeof kPrefix - 1);
-        if (relative.find("..") != std::string::npos) continue;  // never outside the folder
-        if (!unpack_one(apk, *e, root / fs_path(relative), done, error)) return BundleResult::Failed;
+    for (const auto& [e, target] : targets) {
+        if (!unpack_one(apk, *e, target, done, error)) return BundleResult::Failed;
     }
     if (FILE* f = open_file(root / kStampFile, "wb")) {
         std::fwrite(stamp.data(), 1, stamp.size(), f);

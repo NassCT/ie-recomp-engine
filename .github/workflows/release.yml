@@ -19,11 +19,11 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 env:
   SDL3_VERSION: 3.4.18
+  SDL3_SHA256: 9c75cf16330322c217dedd2e0609f1124f1b54b8633e763467b4684d0f4334a3
   RELEASES: NassCT/ie-recomp
 
 jobs:
@@ -32,12 +32,17 @@ jobs:
     # private one, only when run by hand.
     if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
     outputs:
       version: ${{ steps.v.outputs.version }}
       publish: ${{ steps.v.outputs.publish }}
       build: ${{ steps.v.outputs.build }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Is this version already public?
         id: v
         env:
@@ -59,12 +64,27 @@ jobs:
     needs: check
     if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0  # the whole history and tags, for the release notes
+          persist-credentials: false
+
+      - name: Build native ntr-recomp for unit tests
+        run: |
+          mkdir -p build/ci/recompiler
+          g++ -std=c++20 -O2 -Wall -Wextra \
+            recompiler/src/main.cpp recompiler/src/cartridge.cpp \
+            recompiler/src/image.cpp recompiler/src/decode.cpp \
+            recompiler/src/translate.cpp \
+            -o build/ci/recompiler/ntr-recomp
 
       - name: Unit tests
+        env:
+          NTR_RECOMP: ${{ github.workspace }}/build/ci/recompiler/ntr-recomp
         run: python3 -m unittest discover -s tools/tests -t tools
 
       - name: Build the kit
@@ -82,8 +102,13 @@ jobs:
     needs: check
     if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install the build dependencies
         run: |
           sudo apt-get update
@@ -101,6 +126,7 @@ jobs:
         if: steps.sdl3.outputs.cache-hit != 'true'
         run: |
           curl -fsSLO https://github.com/libsdl-org/SDL/releases/download/release-$SDL3_VERSION/SDL3-$SDL3_VERSION.tar.gz
+          echo "$SDL3_SHA256  SDL3-$SDL3_VERSION.tar.gz" | sha256sum -c -
           tar xzf SDL3-$SDL3_VERSION.tar.gz
           cmake -S SDL3-$SDL3_VERSION -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX=$HOME/sdl3
@@ -123,10 +149,15 @@ jobs:
     needs: check
     if: needs.check.outputs.build == 'true' && vars.MACOS_KIT == 'true'
     runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -142,6 +173,7 @@ jobs:
         if: steps.sdl3.outputs.cache-hit != 'true'
         run: |
           curl -fsSLO https://github.com/libsdl-org/SDL/releases/download/release-$SDL3_VERSION/SDL3-$SDL3_VERSION.tar.gz
+          echo "$SDL3_SHA256  SDL3-$SDL3_VERSION.tar.gz" | shasum -a 256 -c -
           tar xzf SDL3-$SDL3_VERSION.tar.gz
           cmake -S SDL3-$SDL3_VERSION -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
@@ -190,8 +222,13 @@ jobs:
     needs: check
     if: needs.check.outputs.build == 'true' && vars.ANDROID_KIT == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -199,13 +236,15 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1  # v4.4.4
         with:
           gradle-version: "8.11.1"
       - name: Runtime APK and the add-on
         run: |
           python3 tools/android.py template
           python3 tools/release.py --platform android
+      - name: Check the runtime APK and add-on (no game data, no game code)
+        run: python3 tools/check_package.py --android build/android/runtime.apk build/release/ie-recomp-kit-*-android.zip
       - uses: actions/upload-artifact@v4
         with:
           name: kit-android
@@ -216,13 +255,19 @@ jobs:
     # The macOS kit is optional: skipped (MACOS_KIT off), the others are published without it.
     # So is the Android add-on (published when it was built).
     if: >-
-      always() && needs.windows.result == 'success' && needs.linux.result == 'success' &&
-      (needs.macos.result == 'success' || needs.macos.result == 'skipped')
+      !cancelled() && needs.check.result == 'success' &&
+      needs.windows.result == 'success' && needs.linux.result == 'success' &&
+      (needs.macos.result == 'success' || needs.macos.result == 'skipped') &&
+      needs.android.result != 'cancelled'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           path: kits
@@ -253,8 +298,13 @@ jobs:
     needs: check
     if: needs.check.outputs.publish == 'false' && github.event_name == 'push'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Bring the release text up to date
         env:
           GH_TOKEN: ${{ secrets.IE_RECOMP_PUBLISH_TOKEN }}

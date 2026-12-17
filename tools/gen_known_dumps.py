@@ -1,6 +1,8 @@
-"""Write runtime/src/known_dumps_<game>.h from config/<game>/dumps.json.
+"""Write or check runtime/src/known_dumps_<game>.h from config/<game>/dumps.json.
 
-  python tools/gen_known_dumps.py --game ie2fr
+  python3 tools/gen_known_dumps.py --game ie2fr
+  python3 tools/gen_known_dumps.py --check
+  python3 tools/gen_known_dumps.py --check --game ie2fr
 
 The header is committed: the launcher compiles the runtime on the player's PC without
 Python, from the sources in runtime/src (tools/release.py copies them). CMake picks the
@@ -73,8 +75,12 @@ DEFAULT_IDENTITY = {"short_name": "", "number": "", "subtitle": "", "pak_mb": 0,
                     "discord_invite": "", "discord_download": ""}
 
 
-def header_path(game: str) -> Path:
-    return ROOT / "runtime" / "src" / f"known_dumps_{game}.h"
+def header_path(game: str, root: Path = ROOT) -> Path:
+    return root / "runtime" / "src" / f"known_dumps_{game}.h"
+
+
+def discover_games(root: Path = ROOT) -> list[str]:
+    return sorted(p.parent.name for p in (root / "config").glob("*/dumps.json"))
 
 
 def title_of(game: str, catalog: dict) -> str:
@@ -178,18 +184,70 @@ def render_known_dumps(catalog: dict, title: str, identity: dict | None = None) 
     ])
 
 
-def main(argv: list[str]) -> int:
+def check_game(game: str, root: Path = ROOT) -> str | None:
+    """Return an error string if runtime/src/known_dumps_<game>.h is out of sync with dumps.json."""
+    path = root / "config" / game / "dumps.json"
+    if not path.is_file():
+        return f"{path}: file not found"
+    try:
+        catalog = json.loads(path.read_text(encoding="utf-8"))
+        check_dumps(catalog)
+        expected = render_known_dumps(catalog, title_of(game, catalog), identity_of(game, catalog))
+    except (OSError, ValueError, KeyError) as exc:
+        return f"{path}: {exc}"
+    out = header_path(game, root)
+    if not out.is_file():
+        return f"{out}: missing header (run python3 tools/gen_known_dumps.py --game {game})"
+    actual = out.read_text(encoding="utf-8")
+    if actual != expected:
+        return f"{out}: out of date with {path} (run python3 tools/gen_known_dumps.py --game {game})"
+    return None
+
+
+def check_all(root: Path = ROOT, game: str | None = None) -> tuple[list[str], int]:
+    """Check one game (when given) or every config/*/dumps.json and orphan known_dumps_*.h headers."""
+    games = [game] if game else discover_games(root)
+    errors: list[str] = []
+    if not games:
+        return ["no config/*/dumps.json found"], 0
+    for g in games:
+        err = check_game(g, root)
+        if err:
+            errors.append(err)
+    if game is None:
+        known = set(games)
+        for hdr in sorted((root / "runtime" / "src").glob("known_dumps_*.h")):
+            stem = hdr.stem.removeprefix("known_dumps_")
+            if stem not in known:
+                errors.append(f"{hdr}: no matching config/{stem}/dumps.json")
+    return errors, len(games)
+
+
+def main(argv: list[str], root: Path = ROOT) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--game", required=True, help="config/<game>")
+    ap.add_argument("--game", help="config/<game> (required unless --check is given)")
+    ap.add_argument("--check", action="store_true",
+                    help="verify generated known_dumps_<game>.h headers match dumps.json without writing")
     args = ap.parse_args(argv)
-    path = ROOT / "config" / args.game / "dumps.json"
+    if args.check:
+        errors, checked = check_all(root=root, game=args.game)
+        if errors:
+            for err in errors:
+                print(f"error: {err}", file=sys.stderr)
+            return 1
+        print(f"ok: {checked} known_dumps header(s) up to date")
+        return 0
+    if not args.game:
+        ap.error("--game is required unless --check is given")
+    path = root / "config" / args.game / "dumps.json"
     if not path.is_file():
         print(f"error: {path} not found", file=sys.stderr)
         return 2
     catalog = json.loads(path.read_text(encoding="utf-8"))
     check_dumps(catalog)
-    out = header_path(args.game)
-    out.write_text(render_known_dumps(catalog, title_of(args.game, catalog), identity_of(args.game, catalog)), encoding="utf-8", newline="\n")
+    out = header_path(args.game, root)
+    out.write_text(render_known_dumps(catalog, title_of(args.game, catalog), identity_of(args.game, catalog)),
+                   encoding="utf-8", newline="\n")
     print(f"wrote {out}")
     return 0
 

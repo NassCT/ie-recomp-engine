@@ -2,6 +2,7 @@
 // handful whose reads or writes do something are special-cased here. The 2D and 3D
 // engines take their settings straight from the register file (gpu2d.cpp, gpu3d.cpp);
 // the sound registers are not emulated and simply hold what was written.
+#include <algorithm>
 #include <cmath>
 #include <deque>
 #include <unordered_set>
@@ -45,9 +46,23 @@ uint64_t reg64(uint32_t addr) { return uint64_t(reg(addr + 4)) << 32 | reg(addr)
 
 // Addresses outside the register file are reported the first time only: the SDK polls
 // the DSi-only SCFG register (0x04004000, which reads 0 on a DS) very often.
+// Cap the total distinct addresses too so a runaway loop across 0x04xxxxxx stays bounded.
+constexpr size_t kMaxUnmodeledLogged = 32;
+
 bool report_unmodeled(uint32_t key) {
     static std::unordered_set<uint32_t> reported;
-    return reported.insert(key).second;
+    static bool capped = false;
+    if (reported.count(key)) return false;
+    if (reported.size() >= kMaxUnmodeledLogged) {
+        if (!capped) {
+            capped = true;
+            NTR_LOG("[io] unmodeled register log limit (%zu) reached; further notices suppressed\n",
+                    kMaxUnmodeledLogged);
+        }
+        return false;
+    }
+    reported.insert(key);
+    return true;
 }
 
 // --- game card bus ----------------------------------------------------------------------
@@ -185,9 +200,9 @@ void sqrt_compute() {
     const uint32_t cnt = reg(REG_SQRTCNT);
     const uint64_t x = (cnt & 1) ? reg64(REG_SQRT_PARAM) : uint64_t(reg(REG_SQRT_PARAM));
     // Integer square root: the double estimate, then corrected to floor(sqrt(x)).
-    uint64_t y = uint64_t(std::sqrt(double(x)));
+    uint64_t y = std::min<uint64_t>(uint64_t(std::sqrt(double(x))), 0xFFFFFFFFULL);
     while (y * y > x) y--;
-    while ((y + 1) * (y + 1) <= x) y++;
+    while (y < 0xFFFFFFFFULL && (y + 1) * (y + 1) <= x) y++;
     set_reg(REG_SQRTCNT, cnt & ~0x8000u);
     set_reg(REG_SQRT_RESULT, uint32_t(y));
 }

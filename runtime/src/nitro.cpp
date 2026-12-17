@@ -61,19 +61,24 @@ bool RomImage::parse_pak() {
     }
     rom_size_ = load64(hdr + kPakRomSizeAt);
     const uint32_t count = load32(hdr + kPakCountAt);
-    if (kPakHeaderSize + uint64_t(count) * kPakRangeSize > file_size_) return false;
+    if (uint64_t(count) * kPakRangeSize > file_size_ - kPakHeaderSize) return false;
 
+    ranges_.reserve(count);
     const uint8_t* entry = hdr + kPakHeaderSize;
     for (uint32_t n = 0; n < count; n++, entry += kPakRangeSize) {
         Range r;
         r.rom_offset = load64(entry);
         r.size = load64(entry + 8);
         r.file_offset = load64(entry + 16);
-        if (r.file_offset + r.size > file_size_) return false;
+        if (r.file_offset > file_size_ || r.size > file_size_ - r.file_offset ||
+            r.size > UINT64_MAX - r.rom_offset) return false;
         ranges_.push_back(r);
     }
     std::sort(ranges_.begin(), ranges_.end(),
               [](const Range& lhs, const Range& rhs) { return lhs.rom_offset < rhs.rom_offset; });
+    for (size_t i = 1; i < ranges_.size(); ++i) {
+        if (ranges_[i].rom_offset < ranges_[i - 1].rom_offset + ranges_[i - 1].size) return false;
+    }
 
     static const char kHex[] = "0123456789abcdef";
     char dump_sha1[41];
@@ -106,6 +111,7 @@ bool RomImage::open(const std::string& path) {
 }
 
 void RomImage::read(uint32_t offset, void* dst, uint32_t size) const {
+    if (size == 0) return;
     auto* out = static_cast<uint8_t*>(dst);
     std::memset(out, 0xFF, size);
     const uint64_t want_lo = offset;
@@ -183,8 +189,15 @@ private:
 }  // namespace
 
 std::vector<NitroFile> nitro_files(const RomImage& rom) {
-    const std::vector<uint8_t> fnt = rom.bytes(rom.read32(kHdrFntOffset), rom.read32(kHdrFntSize));
-    const std::vector<uint8_t> fat = rom.bytes(rom.read32(kHdrFatOffset), rom.read32(kHdrFatSize));
+    constexpr uint32_t kMaxTableSize = 32u << 20;
+    const uint32_t fnt_off = rom.read32(kHdrFntOffset), fnt_size = rom.read32(kHdrFntSize);
+    const uint32_t fat_off = rom.read32(kHdrFatOffset), fat_size = rom.read32(kHdrFatSize);
+    if (fnt_size > kMaxTableSize || fat_size > kMaxTableSize ||
+        uint64_t(fnt_off) + fnt_size > rom.size() || uint64_t(fat_off) + fat_size > rom.size()) {
+        return {};
+    }
+    const std::vector<uint8_t> fnt = rom.bytes(fnt_off, fnt_size);
+    const std::vector<uint8_t> fat = rom.bytes(fat_off, fat_size);
     std::vector<NitroFile> files;
     if (!FntWalker(fnt, fat, files).walk(kRootDir, "", 0)) files.clear();
     return files;
@@ -193,7 +206,10 @@ std::vector<NitroFile> nitro_files(const RomImage& rom) {
 // --- overlays ---------------------------------------------------------------------------
 
 std::vector<NitroOverlay> nitro_overlays(const RomImage& rom) {
-    const std::vector<uint8_t> table = rom.bytes(rom.read32(kHdrOvt9Offset), rom.read32(kHdrOvt9Size));
+    constexpr uint32_t kMaxTableSize = 32u << 20;
+    const uint32_t ovt_off = rom.read32(kHdrOvt9Offset), ovt_size = rom.read32(kHdrOvt9Size);
+    if (ovt_size > kMaxTableSize || uint64_t(ovt_off) + ovt_size > rom.size()) return {};
+    const std::vector<uint8_t> table = rom.bytes(ovt_off, ovt_size);
     std::vector<NitroOverlay> list;
     const size_t count = table.size() / kOverlayEntrySize;
     list.reserve(count);
@@ -214,10 +230,13 @@ std::vector<NitroOverlay> nitro_overlays(const RomImage& rom) {
 }
 
 std::vector<uint8_t> nitro_overlay_image(const RomImage& rom, const NitroOverlay& ov) {
-    const uint32_t fat_entry = rom.read32(kHdrFatOffset) + ov.file_id * 8;
+    const uint32_t fat_off = rom.read32(kHdrFatOffset), fat_size = rom.read32(kHdrFatSize);
+    if (uint64_t(ov.file_id) * 8 + 8 > fat_size) return {};
+    const uint32_t fat_entry = fat_off + ov.file_id * 8;
     const uint32_t start = rom.read32(fat_entry);
     const uint32_t end = rom.read32(fat_entry + 4);
-    if (start > end) return {};
+    constexpr uint32_t kMaxOverlaySize = 16u << 20;
+    if (start > end || end - start > kMaxOverlaySize || end > rom.size()) return {};
     std::vector<uint8_t> image = rom.bytes(start, end - start);
     if (!ov.compressed()) return image;
     // The file may carry padding after the compressed data; drop it.
@@ -238,7 +257,9 @@ bool blz_decompress(std::vector<uint8_t>& data) {
     const uint32_t growth = load32(&data[packed_len - 4]);
     const size_t footer_len = span_info >> 24;
     const size_t span_len = span_info & 0xFFFFFF;
-    if (span_len > packed_len || footer_len > span_len) return false;
+    constexpr uint32_t kMaxBlzGrowth = 16u << 20;
+    if (span_len > packed_len || footer_len > span_len || growth > kMaxBlzGrowth ||
+        packed_len > SIZE_MAX - growth) return false;
 
     data.resize(packed_len + growth);
     const size_t total = data.size();

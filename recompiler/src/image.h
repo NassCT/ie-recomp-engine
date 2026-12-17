@@ -26,21 +26,34 @@ struct Routine {
     std::string hook;        // HLE hook id, or empty
 };
 
+struct Section {
+    uint32_t start = 0;
+    uint32_t end = 0;
+    std::string kind;
+};
+
 class Module {
 public:
     std::string name;
     uint32_t base = 0;
     std::vector<uint8_t> bytes;
+    std::vector<Section> sections;
     std::vector<Routine> routines;  // kept sorted by address
 
     bool overlay() const { return name.size() > 2 && name.compare(0, 2, "ov") == 0; }
     bool holds(uint32_t addr, uint32_t n = 1) const {
         return addr >= base && addr - base <= bytes.size() && bytes.size() - (addr - base) >= n;
     }
+    // True if [addr, addr + n) overlaps any mutable section ("data" or "bss").
+    bool is_mutable(uint32_t addr, uint32_t n = 4) const;
 
     // Reads record the bytes the generated code is made from (see code_spans).
     std::optional<uint32_t> word(uint32_t addr) const;
     std::optional<uint16_t> half(uint32_t addr) const;
+    std::optional<uint8_t> byte(uint32_t addr) const;
+    // Non-recording reads for speculative analysis checks (do not expand code_spans).
+    std::optional<uint32_t> peek_word(uint32_t addr) const;
+    std::optional<uint16_t> peek_half(uint32_t addr) const;
 
     const Routine* routine_at(uint32_t addr) const;
     // Adds an inner entry at `addr` if some routine body encloses it. False when the

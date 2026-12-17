@@ -1,8 +1,11 @@
 // JSON reading and writing for the project's own files (see ntr/json.h).
+#include <charconv>
+#include <clocale>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include <ntr/json.h>
 
@@ -162,12 +165,16 @@ private:
                 case 'u': {
                     uint32_t cp = 0;
                     if (!parse_hex4(cp)) return false;
-                    // A high surrogate followed by another \u escape forms one code point;
-                    // the second unit is taken as is.
-                    if (cp >= 0xD800 && cp <= 0xDBFF && accept("\\u")) {
+                    // Surrogate pairs must consist of a high surrogate (D800..DBFF) followed
+                    // by a low surrogate (DC00..DFFF); unpaired surrogates are rejected.
+                    if (cp >= 0xD800 && cp <= 0xDBFF) {
+                        if (!accept("\\u")) return error("unpaired high surrogate");
                         uint32_t low = 0;
                         if (!parse_hex4(low)) return false;
+                        if (low < 0xDC00 || low > 0xDFFF) return error("bad surrogate pair");
                         cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+                    } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
+                        return error("unpaired low surrogate");
                     }
                     append_utf8(text, cp);
                     break;
@@ -178,13 +185,45 @@ private:
         return error("unterminated string");
     }
 
-    // Numbers go through strtod, so its extensions are accepted as well.
+    // RFC 8259 number grammar, parsed independently of the active C locale.
     bool parse_number(Json& result) {
-        const char* first = src_.c_str() + pos_;
+        size_t p = pos_;
+        if (p < src_.size() && src_[p] == '-') p++;
+        if (p >= src_.size() || src_[p] < '0' || src_[p] > '9') return error("bad number");
+        if (src_[p] == '0') {
+            p++;
+        } else {
+            while (p < src_.size() && src_[p] >= '0' && src_[p] <= '9') p++;
+        }
+        size_t dot = std::string::npos;
+        if (p < src_.size() && src_[p] == '.') {
+            dot = p - pos_;
+            p++;
+            if (p >= src_.size() || src_[p] < '0' || src_[p] > '9') return error("bad number");
+            while (p < src_.size() && src_[p] >= '0' && src_[p] <= '9') p++;
+        }
+        if (p < src_.size() && (src_[p] == 'e' || src_[p] == 'E')) {
+            p++;
+            if (p < src_.size() && (src_[p] == '+' || src_[p] == '-')) p++;
+            if (p >= src_.size() || src_[p] < '0' || src_[p] > '9') return error("bad number");
+            while (p < src_.size() && src_[p] >= '0' && src_[p] <= '9') p++;
+        }
+        double number = 0.0;
+#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L
+        const auto res = std::from_chars(src_.data() + pos_, src_.data() + p, number);
+        if (res.ec != std::errc{} || res.ptr != src_.data() + p || !std::isfinite(number)) return error("bad number");
+#else
+        std::string token(src_, pos_, p - pos_);
+        if (dot != std::string::npos) {
+            const char* dp = std::localeconv()->decimal_point;
+            if (dp && dp[0] && (dp[0] != '.' || dp[1] != '\0')) token.replace(dot, 1, dp);
+        }
         char* last = nullptr;
-        const double number = std::strtod(first, &last);
-        if (last == first) return error("bad number");
-        pos_ += size_t(last - first);
+        number = std::strtod(token.c_str(), &last);
+        if (last != token.c_str() + token.size() || !std::isfinite(number)) return error("bad number");
+#endif
+        (void)dot;
+        pos_ = p;
         result = Json(number);
         return true;
     }
@@ -280,15 +319,32 @@ private:
 // --- writer -----------------------------------------------------------------------------
 
 void emit_number(double n, std::string& dst) {
-    char buf[32];
     if (!std::isfinite(n)) {
-        std::snprintf(buf, sizeof buf, "null");
-    } else if (n == std::floor(n) && std::fabs(n) < 1e15) {
-        std::snprintf(buf, sizeof buf, "%.0f", n);  // whole numbers without an exponent
-    } else {
-        std::snprintf(buf, sizeof buf, "%.17g", n);  // enough digits to read back exactly
+        dst += "null";
+        return;
     }
-    dst += buf;
+    char buf[64];
+    if (n == std::floor(n) && std::fabs(n) < 1e15) {
+        const int64_t whole = (n == 0.0) ? 0 : int64_t(n);
+        const auto res = std::to_chars(buf, buf + sizeof buf, whole);
+        dst.append(buf, size_t(res.ptr - buf));
+        return;
+    }
+#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L
+    const auto res = std::to_chars(buf, buf + sizeof buf, n);
+    if (res.ec == std::errc{}) {
+        dst.append(buf, size_t(res.ptr - buf));
+        return;
+    }
+#endif
+    std::snprintf(buf, sizeof buf, "%.17g", n);  // enough digits to read back exactly
+    std::string out(buf);
+    const char* dp = std::localeconv()->decimal_point;
+    if (dp && dp[0] && (dp[0] != '.' || dp[1] != '\0')) {
+        const size_t at = out.find(dp);
+        if (at != std::string::npos) out.replace(at, std::strlen(dp), ".");
+    }
+    dst += out;
 }
 
 void emit_string(const std::string& text, std::string& dst) {
@@ -365,6 +421,39 @@ void emit(const Json& node, std::string& dst, int level) {
     }
 }
 
+void emit_compact(const Json& node, std::string& dst) {
+    switch (node.type()) {
+        case Json::Type::Null: dst += "null"; return;
+        case Json::Type::Bool: dst += node.as_bool() ? "true" : "false"; return;
+        case Json::Type::Number: emit_number(node.as_number(), dst); return;
+        case Json::Type::String: emit_string(node.as_string(), dst); return;
+        case Json::Type::Array: {
+            dst.push_back('[');
+            bool first = true;
+            for (const Json& element : node.items()) {
+                if (!first) dst.push_back(',');
+                first = false;
+                emit_compact(element, dst);
+            }
+            dst.push_back(']');
+            return;
+        }
+        case Json::Type::Object: {
+            dst.push_back('{');
+            bool first = true;
+            for (const auto& [name, member] : node.members()) {
+                if (!first) dst.push_back(',');
+                first = false;
+                emit_string(name, dst);
+                dst.push_back(':');
+                emit_compact(member, dst);
+            }
+            dst.push_back('}');
+            return;
+        }
+    }
+}
+
 }  // namespace
 
 bool json_parse(const std::string& text, Json& out, std::string& error) {
@@ -376,6 +465,12 @@ std::string json_write(const Json& value) {
     std::string text;
     emit(value, text, 0);
     text.push_back('\n');
+    return text;
+}
+
+std::string json_write_compact(const Json& value) {
+    std::string text;
+    emit_compact(value, text);
     return text;
 }
 

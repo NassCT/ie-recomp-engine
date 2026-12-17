@@ -8,6 +8,7 @@
 // No other dependency than the C++ library: tools/tests/test_ui_lang.py compiles this file
 // alone with a small test program.
 #include <atomic>
+#include <cctype>
 #include <cstring>
 #include <iterator>
 #include <span>
@@ -59,8 +60,13 @@ const char* language_name(Language language) {
 }
 
 bool language_from_code(const std::string& code, Language& out) {
+    if (code.size() < 2) return false;
+    if (code.size() > 2 && code[2] != '-' && code[2] != '_' && code[2] != '.' && code[2] != '@') return false;
+    const char a = char(std::tolower(static_cast<unsigned char>(code[0])));
+    const char b = char(std::tolower(static_cast<unsigned char>(code[1])));
     for (Language l : {Language::English, Language::French, Language::Italian, Language::Japanese}) {
-        if (code.rfind(language_code(l), 0) == 0) {
+        const char* tag = language_code(l);
+        if (a == tag[0] && b == tag[1]) {
             out = l;
             return true;
         }

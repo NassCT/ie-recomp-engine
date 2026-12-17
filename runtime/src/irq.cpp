@@ -49,7 +49,8 @@ void check_interrupts(Cpu& c) {
     if (g_handler_active) return;
     if (!irq_pending(c)) return;
     g_handler_active = true;
-    if (std::getenv("NTR_LOG_IRQ")) log_dispatch();
+    static const bool log_irq = std::getenv("NTR_LOG_IRQ") != nullptr;
+    if (log_irq) log_dispatch();
 
     const Cpu before = c;
     const uint32_t old_cpsr = cpsr_read(c);

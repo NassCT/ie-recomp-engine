@@ -4,6 +4,13 @@
 #include <deque>
 #include <map>
 
+#if __has_include(<SDL3/SDL_stdinc.h>)
+#include <SDL3/SDL_stdinc.h>
+#define NTR_PXI_GETENV(name) SDL_getenv(name)
+#else
+#define NTR_PXI_GETENV(name) std::getenv(name)
+#endif
+
 #include "runtime.h"
 
 namespace ntr {
@@ -43,7 +50,7 @@ std::deque<uint32_t> g_to_arm9;            // words queued by the ARM7 side
 std::map<uint32_t, PxiService> g_handlers;  // ARM7 services by tag
 uint32_t g_ready_mask = 0;                 // mirrored into kArm7ReadyTagsAddr
 
-const char* tag_name(uint32_t tag) { return kTagNames[tag] ? kTagNames[tag] : "?"; }
+const char* tag_name(uint32_t tag) { return tag < 32 && kTagNames[tag] ? kTagNames[tag] : "?"; }
 
 }  // namespace
 
@@ -71,7 +78,10 @@ void pxi_send_word(uint32_t word) {
     const uint32_t payload = word >> kDataShift;
     const auto handler = g_handlers.find(tag);
     if (handler == g_handlers.end()) {
-        NTR_LOG("[pxi] ARM9 -> %s: %08X (no service)\n", tag_name(tag), payload);
+        static LogCap cap;
+        if (cap.allow("[pxi]", "unhandled message")) {
+            NTR_LOG("[pxi] ARM9 -> %s: %08X (no service)\n", tag_name(tag), payload);
+        }
         return;
     }
     handler->second(payload, (word & kErrBit) != 0);
@@ -91,6 +101,7 @@ void pxi_reply(uint32_t tag, uint32_t data, bool err) {
 }
 
 void pxi_register_service(uint32_t tag, PxiService service) {
+    if (tag >= 32) return;
     g_handlers[tag] = std::move(service);
     g_ready_mask |= 1u << tag;
     wr32(kArm7ReadyTagsAddr, g_ready_mask);
@@ -111,17 +122,25 @@ void pxi_state(StateIo& io) {
 
 void arm7_boot() {
     // ARM7 services that are stubs: they only log what the ARM9 sends.
-    static constexpr uint32_t kLoggedTags[] = {6, 7, 11, 13, 14, 17};
+    static constexpr uint32_t kLoggedTags[] = {13, 14, 17};
     for (const uint32_t tag : kLoggedTags) {
         pxi_register_service(tag, [tag](uint32_t data, bool err) {
-            NTR_LOG("[pxi] ARM9 -> %s: %08X%s\n", kTagNames[tag], data, err ? " (err)" : "");
+            static LogCap cap;
+            if (cap.allow("[pxi]", "stub message")) {
+                NTR_LOG("[pxi] ARM9 -> %s: %08X%s\n", kTagNames[tag], data, err ? " (flag)" : "");
+            }
         });
     }
     // OS: the only command is OS_ResetSystem's (0x10 in bits 8-14). The ARM9 then waits in
     // ITCM for the ARM7 to restart the console; the host restarts the game instead.
     pxi_register_service(kOsTag, [](uint32_t data, bool err) {
         if (((data >> 8) & 0x7F) == kOsCommandReset) host_request_reset(rd32(kResetParameterAddr));
-        else NTR_LOG("[pxi] ARM9 -> OS: %08X%s\n", data, err ? " (err)" : "");
+        else {
+            static LogCap cap;
+            if (cap.allow("[pxi]", "OS command")) {
+                NTR_LOG("[pxi] ARM9 -> OS: %08X%s\n", data, err ? " (flag)" : "");
+            }
+        }
     });
     arm7_nvram_init();
     arm7_pm_init();
@@ -129,7 +148,7 @@ void arm7_boot() {
     arm7_rtc_init();
     arm7_sound_init();
     arm7_input_init();
-    const char* save_path = std::getenv("NTR_SAVE");
+    const char* save_path = NTR_PXI_GETENV("NTR_SAVE");
     arm7_card_init(save_path != nullptr ? save_path : "");
 }
 

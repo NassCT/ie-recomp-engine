@@ -33,11 +33,15 @@ std::string piece(T v, std::string_view spec) {
         return std::string(1, v);
     } else {
         // Optional '0' fill, width, then 'd' (or nothing), 'x' or 'X'.
+        constexpr size_t kMaxWidth = 1024;
         bool zero = false;
         size_t width = 0;
         size_t k = 0;
         if (k < spec.size() && spec[k] == '0') { zero = true; k++; }
-        while (k < spec.size() && spec[k] >= '0' && spec[k] <= '9') width = width * 10 + size_t(spec[k++] - '0');
+        while (k < spec.size() && spec[k] >= '0' && spec[k] <= '9') {
+            width = width * 10 + size_t(spec[k++] - '0');
+            if (width > kMaxWidth) throw std::logic_error("text_format: width too large");
+        }
         int base = 10;
         bool upper = false;
         if (k < spec.size()) {
@@ -57,13 +61,18 @@ std::string piece(T v, std::string_view spec) {
             u = static_cast<unsigned long long>(v);
         }
         const char* digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
-        std::string d;
-        do { d.insert(d.begin(), digits[u % unsigned(base)]); u /= unsigned(base); } while (u);
+        char buf[32];
+        size_t pos = sizeof(buf);
+        do {
+            buf[--pos] = digits[u % unsigned(base)];
+            u /= unsigned(base);
+        } while (u);
+        std::string_view d(buf + pos, sizeof(buf) - pos);
         std::string sign = negative ? "-" : "";
         size_t len = sign.size() + d.size();
-        if (len >= width) return sign + d;
-        if (zero) return sign + std::string(width - len, '0') + d;
-        return std::string(width - len, ' ') + sign + d;  // right-aligned, as std::format does
+        if (len >= width) return sign + std::string(d);
+        if (zero) return sign + std::string(width - len, '0') + std::string(d);
+        return std::string(width - len, ' ') + sign + std::string(d);  // right-aligned, as std::format does
     }
 }
 
@@ -89,8 +98,15 @@ std::string fmt(std::string_view f, const A&... args) {
         std::string_view id = field.substr(0, colon);
         std::string_view spec = colon == std::string_view::npos ? std::string_view() : field.substr(colon + 1);
         size_t index = 0;
-        if (id.empty()) index = next++;
-        else for (char c : id) index = index * 10 + size_t(c - '0');
+        if (id.empty()) {
+            index = next++;
+        } else {
+            for (char c : id) {
+                if (c < '0' || c > '9') throw std::logic_error("text_format: invalid argument index");
+                if (index > sizeof...(A)) throw std::logic_error("text_format: argument index out of range");
+                index = index * 10 + size_t(c - '0');
+            }
+        }
         if (index >= sizeof...(A)) throw std::logic_error("text_format: missing argument");
         size_t k = 0;
         ((k++ == index ? (out += text_format_detail::piece(args, spec), 0) : 0), ...);

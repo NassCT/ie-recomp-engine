@@ -9,18 +9,22 @@
 
 #include "game.h"
 #include "runtime.h"
+#include "widescreen.h"
 
 namespace ntr {
 
 namespace {
 
+#if defined(NTR_WIDE_TOUCH_DATA) || defined(NTR_WIDE_BAG_PLACE)
 bool wide_log() {
     static const bool on = std::getenv("NTR_WIDE_LOG") != nullptr;
     return on;
 }
+#endif
 
 #ifdef NTR_WIDE_TOUCH_DATA
 int g_touch_wide = 0;  // the wide x of this frame's point (hle_wide_touch_poll), 0 for a 4:3 one
+WideTouchTracker g_touch_tracker;
 #endif
 
 }  // namespace
@@ -33,28 +37,17 @@ int g_touch_wide = 0;  // the wide x of this frame's point (hle_wide_touch_poll)
 // read as 252), so the wide x is only kept here, for the bag icon (wide_touch_lend).
 void hle_wide_touch_poll(Cpu& c, GuestFn orig) {
     orig(c);
-    // The game's point can lag the stylus by a frame (it takes the last good sample): a point
-    // on the 4:3 border, at the side where the stylus last was beyond it, gets that x.
-    static int last = 0;  // the last wide x given, 0 when none
     g_touch_wide = 0;
     // Only in the story overlay (the field, where the 3D is widened): matches and menus keep
     // the 4:3 point.
-    if (rd16(NTR_WIDE_TOUCH_DATA + 4) == 0 || host_touch_reach() == 0 ||
-        !overlay_active_at(NTR_WIDE_TOUCH_OVERLAY, NTR_WIDE_TOUCH_OVERLAY_AT)) {
-        last = 0;
-        return;
-    }
-    int x = 0, y = 0;
-    if (host_touch_wide(x, y) && (x < 0 || x > 255)) {
-        last = x;
-    } else {
-        const int game_x = rd16(NTR_WIDE_TOUCH_DATA);
-        if (!((last < 0 && game_x == 0) || (last > 255 && game_x == 255))) {
-            last = 0;
-            return;
-        }
-        x = last;
-    }
+    const bool active =
+        host_touch_reach() > 0 && overlay_active_at(NTR_WIDE_TOUCH_OVERLAY, NTR_WIDE_TOUCH_OVERLAY_AT);
+    const bool game_down = rd16(NTR_WIDE_TOUCH_DATA + 4) != 0;
+    const int game_x = int(rd16(NTR_WIDE_TOUCH_DATA));
+    int hx = 0, hy = 0;
+    const bool host_down = host_touch_wide(hx, hy);
+    const int x = g_touch_tracker.update(active, game_down, game_x, host_down, hx);
+    if (x == 0) return;
     g_touch_wide = x;
     if (wide_log()) NTR_LOG("[wide] touch %d\n", x);
 }
@@ -77,13 +70,15 @@ namespace {
 // Only as far as the game still draws the icon once it is dropped: its sprite is drawn up to
 // x 254 and hidden from 255 (the icon being dragged shows everywhere), so the right side gains
 // NTR_WIDE_BAG_RIGHT columns (254 - 224) and the left side none (gone at -39).
-int bag_clamp(int x, int margin) {
-    return std::clamp(x, 1, NTR_WIDE_BAG_MAX_X + std::min(margin, NTR_WIDE_BAG_RIGHT));
-}
+int bag_clamp(int x, int margin) { return wide_bag_clamp(x, margin, NTR_WIDE_BAG_MAX_X, NTR_WIDE_BAG_RIGHT); }
 
 constexpr int kBagIconSize = 32;  // the icon's sprite, x and y from menu + NTR_WIDE_BAG_ICON_X
 
 int g_bag_wide = 0;  // the icon's x beyond 224 last chosen in widescreen, 0 when none
+#ifdef NTR_WIDE_TOUCH_DATA
+bool g_bag_touch_down = false;
+bool g_bag_touch_on = false;
+#endif
 
 // The dropped icon moved to x: its sprite (menu + NTR_WIDE_BAG_SPRITE, x at + 0xA) is only
 // made again from its place when the game shows it (Sprite_SetShown: hidden, then shown again,
@@ -112,24 +107,23 @@ void bag_move(Cpu& c, uint32_t menu, int x) {
 // the nearest point of the 4:3 edge, as host_touch gives it, and walks the same way as on a DS.
 void wide_touch_lend(Cpu& c, GuestFn orig) {
 #ifdef NTR_WIDE_TOUCH_DATA
-    static bool down = false, on_bag = false;
     const uint32_t menu = c.r[0], point = c.r[1];
     if (point != NTR_WIDE_TOUCH_DATA) {
         orig(c);
         return;
     }
     if (rd16(point + 4) == 0) {
-        down = on_bag = false;
-    } else if (!down) {
-        down = true;
+        g_bag_touch_down = g_bag_touch_on = false;
+    } else if (!g_bag_touch_down) {
+        g_bag_touch_down = true;
         const int x = g_touch_wide != 0 ? g_touch_wide : int16_t(rd16(point));
         const int y = int16_t(rd16(point + 2));
         const int icon_x = int16_t(rd16(menu + NTR_WIDE_BAG_ICON_X));
         const int icon_y = int16_t(rd16(menu + NTR_WIDE_BAG_ICON_X + 2));
-        on_bag = x >= icon_x && x < icon_x + kBagIconSize && y >= icon_y && y < icon_y + kBagIconSize;
-        if (wide_log() && on_bag && host_touch_reach() > 0) NTR_LOG("[wide] bag taken at %d\n", x);
+        g_bag_touch_on = x >= icon_x && x < icon_x + kBagIconSize && y >= icon_y && y < icon_y + kBagIconSize;
+        if (wide_log() && g_bag_touch_on && host_touch_reach() > 0) NTR_LOG("[wide] bag taken at %d\n", x);
     }
-    if (!on_bag || g_touch_wide == 0) {
+    if (!g_bag_touch_on || g_touch_wide == 0) {
         orig(c);
         return;
     }
@@ -152,27 +146,50 @@ void wide_touch_lend(Cpu& c, GuestFn orig) {
 // wide x only for the bag icon (wide_touch_lend).
 void hle_wide_bag_fit(Cpu& c, GuestFn orig) {
     const int x = int16_t(rd16(c.r[0] + NTR_WIDE_BAG_ICON_X));
-    if (gpu3d_widescreen() == 0 && x > NTR_WIDE_BAG_MAX_X && x <= NTR_WIDE_BAG_MAX_X + NTR_WIDE_BAG_RIGHT) {
-        bag_move(c, c.r[0], NTR_WIDE_BAG_MAX_X);
-        if (wide_log()) NTR_LOG("[wide] bag back at %d (no widescreen)\n", NTR_WIDE_BAG_MAX_X);
+    const int margin = gpu3d_widescreen();
+    const int max_x = wide_bag_max_x(margin, NTR_WIDE_BAG_MAX_X, NTR_WIDE_BAG_RIGHT);
+    if (x > max_x && x <= NTR_WIDE_BAG_MAX_X + NTR_WIDE_BAG_RIGHT) {
+        bag_move(c, c.r[0], max_x);
+        if (wide_log()) {
+            if (margin == 0) NTR_LOG("[wide] bag back at %d (no widescreen)\n", max_x);
+            else NTR_LOG("[wide] bag fit to %d (margin %d)\n", max_x, margin);
+        }
+    } else if (margin > 0 && x > NTR_WIDE_BAG_MAX_X && x <= max_x && g_bag_wide == 0) {
+        // Restore host wide position after loading a savestate made with the bag in the side margin.
+        g_bag_wide = x;
     }
     wide_touch_lend(c, orig);
 }
 
+// Register indices live in FieldMenu_OnTouch when it calls Bag_SetPlace:
+// touch point (TPData*) and field menu object (IE2: r9 / r10; IE1: r8 / r9).
+#ifndef NTR_WIDE_BAG_DRAG_TOUCH_REG
+#define NTR_WIDE_BAG_DRAG_TOUCH_REG 9
+#endif
+#ifndef NTR_WIDE_BAG_DRAG_MENU_REG
+#define NTR_WIDE_BAG_DRAG_MENU_REG 10
+#endif
+
 void hle_wide_bag_set(Cpu& c, GuestFn orig) {
-    // Called from the drag (r9: the touch point, r10: the menu object); r1 = x, r2 = y.
+    // Called from the drag (touch point in NTR_WIDE_BAG_DRAG_TOUCH_REG, menu object in
+    // NTR_WIDE_BAG_DRAG_MENU_REG); r1 = x, r2 = y.
     const int margin = host_touch_reach();
     const bool drag = c.r[14] == NTR_WIDE_BAG_DRAG_RET && overlay_active_at(NTR_WIDE_BAG_OVERLAY, c.r[14]);
     if (margin > 0 && drag) {
         // The menu's copy of the point is a 4:3 one again on the frame the stylus is lifted
-        // (near the border, x 254 or so): an icon already beyond the border stays there.
-        const int want = int16_t(rd16(c.r[9])) - 16;
-        static int prev = NTR_WIDE_BAG_MAX_X;  // the game has already written its own clamp there
-        const int touch_x = want + 16;
-        const bool lifted_beyond = prev > NTR_WIDE_BAG_MAX_X && touch_x >= 248 && touch_x <= 255;
-        const int x = bag_clamp(lifted_beyond ? prev : want, margin);
-        prev = x;
-        wr16(c.r[10] + NTR_WIDE_BAG_ICON_X, uint16_t(int16_t(x)));
+        // (near the border, x 254 or so): an icon already beyond the border stays there, while
+        // actively dragging back left through 248..255 moves smoothly pixel by pixel.
+        const int want = int16_t(rd16(c.r[NTR_WIDE_BAG_DRAG_TOUCH_REG])) - 16;
+        int hx = 0, hy = 0;
+        const bool host_down = host_touch_wide(hx, hy);
+#ifdef NTR_WIDE_TOUCH_DATA
+        const bool game_down = rd16(NTR_WIDE_TOUCH_DATA + 4) != 0;
+#else
+        const bool game_down = host_down;
+#endif
+        const bool lifted = !host_down || !game_down;
+        const int x = wide_bag_resolve_x(want, g_bag_wide, lifted, margin, NTR_WIDE_BAG_MAX_X, NTR_WIDE_BAG_RIGHT);
+        wr16(c.r[NTR_WIDE_BAG_DRAG_MENU_REG] + NTR_WIDE_BAG_ICON_X, uint16_t(int16_t(x)));
         g_bag_wide = x > NTR_WIDE_BAG_MAX_X ? x : 0;
         // The game's place (and so the save) keeps the DS's range: 224 for any wide x.
         c.r[1] = uint32_t(std::min(x, NTR_WIDE_BAG_MAX_X));
@@ -205,5 +222,19 @@ void hle_wide_bag_fit(Cpu& c, GuestFn orig) { orig(c); }
 void hle_wide_bag_set(Cpu& c, GuestFn orig) { orig(c); }
 void hle_wide_bag_get(Cpu& c, GuestFn orig) { orig(c); }
 #endif
+
+void wide_touch_reset() {
+#ifdef NTR_WIDE_TOUCH_DATA
+    g_touch_wide = 0;
+    g_touch_tracker.reset();
+#endif
+#ifdef NTR_WIDE_BAG_PLACE
+    g_bag_wide = 0;
+#ifdef NTR_WIDE_TOUCH_DATA
+    g_bag_touch_down = false;
+    g_bag_touch_on = false;
+#endif
+#endif
+}
 
 }  // namespace ntr

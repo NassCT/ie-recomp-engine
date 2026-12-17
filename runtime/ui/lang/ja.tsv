@@ -326,7 +326,7 @@ On	オン
 Slots of the mods in use: %s	使用中のMODのスロット：%s
 These slots are the game's without mods. Mods that change the game's files have their own slots, which come back when the same mods are on again.	これはMODなしのゲームのスロットです。ゲームのファイルを変えるMODには専用のスロットがあり、同じMODを再び有効にすると戻ってきます。
 These slots go with the mods in use: %s. Other mods have their own slots; these come back when the same mods are on again.	このスロットは使用中のMOD（%s）と結びついています。他のMODには専用のスロットがあり、同じMODを再び有効にするとこのスロットが戻ってきます。
-One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:9, 21:9 or Off from your screen's shape.	一方の画面を大きく、もう一方を小さく重ね、3D を画面の形に広げます（実験的：メニューは 4:3 のまま）。自動は画面の形から 16:9、21:9、オフを選びます。
+One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:10, 16:9, 21:9 or Off from your screen's shape.	一方の画面を大きく、もう一方を小さく重ね、3D を画面の形に広げます（実験的：メニューは 4:3 のまま）。自動は画面の形から 16:10、16:9、21:9、オフを選びます。
 Where the small screen sits over the large one.	大画面の上で小画面を置く位置。
 With the mouse: drag the small screen with the right button to place it, turn the wheel over it to resize it, and double-click it with the right button to put it back at its default place and size.	マウス操作：右ボタンで小画面をドラッグして移動、上でホイールを回してサイズ変更、右ボタンでダブルクリックすると元の位置とサイズに戻ります。
 The game data cannot be read:	ゲームデータを読み込めません:
@@ -347,3 +347,24 @@ The size of the touch controls.	タッチ操作の大きさです。
 Hide after	自動で隠す
 The touch controls fade out after this many seconds without a touch and come back at the next touch; 0 keeps them shown. The button with the eye hides them by hand.	画面に触れないままこの秒数がたつとタッチ操作が消え、次に触れると戻ります。0 なら常に表示します。目のボタンで手動で隠せます。
 Touch the bottom screen to use it as the stylus. The button with three bars opens the menu; Back does too.	下画面に触れるとタッチペンとして使えます。メニューのボタンか「戻る」でメニューを開きます。
+Frame rate	フレームレート
+How many pictures per second the window shows. 30 fps shows every second frame while the game, its sound and its controls keep running at full speed: useful with frame generation tools (such as Lossless Scaling) to double 30 to 60 fps.	ウィンドウが毎秒表示するフレーム数。30 fps は 1 フレームおきに表示し、ゲーム、音、操作は全速のまま動きます。Lossless Scaling などのツールで 30 から 60 fps へ倍にするときに使えます。
+60 fps	60 fps
+30 fps	30 fps
+Not used while Frame rate is set to 30 fps.	フレームレートが 30 fps の間は使われません。
+Bottom screen	下画面
+Top screen	上画面
+Second window	別ウィンドウ
+Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	下画面を別ウィンドウで開き、ほかのモニターへ移動できます。とじると1つのウィンドウに戻ります。
+: expected overlays/ovNNN.bin (ignored)	: overlays/ovNNN.bin が必要です (無視)
+ [benchmark]	 [ベンチマーク]
+Measuring ×%d (%d/%d): warming up (%d%%). Resume the game to continue.	×%d をテスト中 (%d/%d): 準備中 (%d%%)。ゲームに戻ると続行します。
+Measuring ×%d (%d/%d): %d%%. Resume the game to continue.	×%d をテスト中 (%d/%d): %d%%。ゲームに戻ると続行します。
+Stop	停止
+Performance benchmark	パフォーマンスベンチマーク
+Recommended 3D resolution: ×%d (no 3D frames observed: run during a 3D scene for full accuracy).	おすすめの 3D 解像度: ×%d (3D の画面がありませんでした。3D の画面でもう一度実行してください)。
+Recommended 3D resolution: ×%d (average %.1f ms, p95 %.1f ms).	おすすめの 3D 解像度: ×%d (1 フレーム %.1f ms、p95 %.1f ms)。
+Apply ×%d	×%d を反映
+Run again	もう一度実行
+Run benchmark	ベンチマークを実行
+Measures 3D resolutions from ×1 to ×4 over about a minute during gameplay and recommends the highest smooth setting for your PC.	ゲーム中に 3D 解像度を ×1 から ×4 まで約 60 秒テストし、この PC でなめらかに動く最も高い設定をおすすめします。

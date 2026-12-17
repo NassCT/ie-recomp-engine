@@ -15,9 +15,10 @@
 // it is dropped on the executable) and makes the package of its version next to the
 // executable. When that package exists, a .nds on the command line runs directly.
 //
-// On Android this is libmain.so: SDL's SDLActivity calls main (renamed SDL_main by
-// SDL_main.h), and the package comes inside the app, unpacked into the app's own folder on the
-// first launch (host_unpack_bundle).
+// On Android (roadmap 2.7.e, decision 0010), each game is compiled as a dynamic module
+// (libie1.so, libie2.so, ...) exporting ntr_module_describe() and ntr_module_run() and loaded
+// exclusively by the single IE Recomp host app (io.github.nassct.ierecomp). Transitional legacy
+// builds without NTR_ANDROID_MODULE keep SDL_main for compatibility.
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -30,17 +31,17 @@
 #include <shellapi.h>
 #endif
 
+#include <ntr/module_abi.h>
+#include <ntr/module_loader.h>
 #include <ntr/runtime.h>
 
-#ifdef __ANDROID__
-#include <SDL3/SDL_main.h>  // main() becomes SDL_main, which SDLActivity calls
+#if defined(__ANDROID__) && !defined(NTR_ANDROID_MODULE)
+#include <SDL3/SDL_main.h>  // Legacy transitional fallback: main() becomes SDL_main
 #endif
 
 namespace {
 
 namespace fs = std::filesystem;
-
-fs::path as_path(const std::string& utf8) { return fs::path(std::u8string(utf8.begin(), utf8.end())); }
 
 // The command line in UTF-8. Windows hands argv over in the ANSI code page, which cannot hold
 // every file name, so it is read again as UTF-16 there.
@@ -60,24 +61,27 @@ std::vector<std::string> utf8_arguments(int argc, char** argv) {
     LocalFree(wide);
     return out;
 #else
+    if (argc <= 0 || !argv) return {};
     return std::vector<std::string>(argv, argv + argc);
 #endif
 }
 
 bool is_cartridge(const std::string& path) {
-    std::string extension = as_path(path).extension().string();
+    std::string extension = ntr::utf8_string(ntr::fs_path(path).extension());
     for (char& c : extension) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return extension == ".nds";
 }
 
-// The package of a version next to the executable, else in the current folder (under its old
-// name too, ie2.pak, until the launcher renames it); "" if neither exists.
+// The package of a version next to the executable (or inside game/ of a module folder), else in
+// the current folder (under its old name too, ie2.pak, until the launcher renames it).
 std::string existing_pak(const ntr::GameVersion& version) {
-    const std::string places[] = {ntr::version_file(version, ntr::host_base_path(), ".pak"),
+    const std::string base = ntr::host_base_path();
+    const std::string places[] = {ntr::version_file(version, base, ".pak"),
+                                  ntr::version_file(version, base + "game/", ".pak"),
                                   ntr::version_file(version, "", ".pak")};
     for (const std::string& place : places) {
         std::error_code ec;
-        if (fs::is_regular_file(as_path(place), ec)) return place;
+        if (fs::is_regular_file(ntr::fs_path(place), ec)) return place;
     }
     return {};
 }
@@ -97,30 +101,34 @@ void choose_version(const std::string& data) {
     if (!data.empty()) ntr::select_game_version(ntr::peek_game_code(data));
 }
 
-}  // namespace
-
-int main(int argc, char** argv) {
-#ifdef _WIN32
-    // A console that belongs to this process alone was opened by Explorer: hide it (the log
-    // also goes to logs/). A console shared with a terminal stays. NTR_CONSOLE keeps it always.
-    DWORD owners[2];
-    if (GetConsoleProcessList(owners, 2) == 1 && !std::getenv("NTR_CONSOLE")) FreeConsole();
-#endif
-    const std::vector<std::string> args = utf8_arguments(argc, argv);
-    if (args.size() >= 2 && args.size() <= 3 && args[1] == "--check-mods") {
-        std::string pak = args.size() == 3 ? args[2] : existing_pak();
-        if (pak.empty()) pak = ntr::host_base_path() + ntr::file_stem() + ".pak";
-        choose_version(pak);
-        return ntr::mods_check(pak);
-    }
-    if (args.size() > 2) {
-        std::fprintf(stderr, "usage: %s [%s.pak | rom.nds]\n", ntr::exe_stem(), ntr::exe_stem());
-        return 2;
+int run_game_main(const std::vector<std::string>& args, const std::string& explicit_pak,
+                  const std::string& explicit_game_code, bool module_mode) {
+    std::string positional_data;
+    if (!module_mode) {
+        if (args.size() >= 2 && args.size() <= 3 && args[1] == "--check-mods") {
+            std::string pak = args.size() == 3 ? args[2] : existing_pak();
+            if (pak.empty()) pak = ntr::host_base_path() + ntr::file_stem() + ".pak";
+            choose_version(pak);
+            return ntr::mods_check(pak);
+        }
+        for (size_t i = 1; i < args.size(); ++i) {
+            if (args[i] == "--benchmark") continue;
+            if (!positional_data.empty()) {
+                std::fprintf(stderr, "usage: %s [--benchmark] [%s.pak | rom.nds]\n", ntr::exe_stem(), ntr::exe_stem());
+                return 2;
+            }
+            positional_data = args[i];
+        }
     }
 
     ntr::host_set_command_line(args);
-    ntr::host_unpack_bundle();  // Android: the package and achievements that come in the app
-    std::string data = args.size() == 2 ? args[1] : existing_pak();
+    if (!module_mode) {
+        ntr::host_unpack_bundle();  // Legacy Android APK fallback: unpack assets/game/
+    }
+    if (!explicit_game_code.empty()) {
+        ntr::select_game_version(explicit_game_code);
+    }
+    std::string data = !explicit_pak.empty() ? explicit_pak : (!positional_data.empty() ? positional_data : existing_pak());
     choose_version(data);
     // The window opens first: the first run uses it to ask for the cartridge.
     if (!ntr::host_init()) {
@@ -150,3 +158,78 @@ int main(int argc, char** argv) {
     ntr::mods_apply();
     ntr::boot();
 }
+
+}  // namespace
+
+extern "C" {
+
+NTR_MODULE_EXPORT const NtrModuleInfo* ntr_module_describe(void) {
+    static const std::string kGameCodes = [] {
+        std::string out;
+        size_t count = 0;
+        const ntr::GameVersion* versions = ntr::game_versions(count);
+        for (size_t i = 0; i < count; ++i) {
+            if (!out.empty()) out += ',';
+            out += versions[i].game_code;
+        }
+        return out;
+    }();
+#ifdef NTR_GAME_ID
+    static const char* const kGameId = NTR_GAME_ID;
+#else
+    static const char* const kGameId = ntr::exe_stem();
+#endif
+    static const NtrModuleInfo kInfo = {
+        NTR_MODULE_MAGIC,
+        uint32_t(sizeof(NtrModuleInfo)),
+        NTR_MODULE_ABI_VERSION,
+        NTR_MODULE_FLAG_HOST_ONLY,
+        NTR_ENGINE_VERSION,
+        NTR_SDL3_VERSION,
+        kGameId,
+        ntr::exe_stem(),
+        ntr::game_version().title,
+        kGameCodes.c_str(),
+    };
+    return &kInfo;
+}
+
+NTR_MODULE_EXPORT int ntr_module_run(const NtrHostContext* host) {
+    if (!host) return 10;
+    std::string err;
+    if (!ntr::validate_host_context(*host, NTR_HOST_APP_ID, NTR_ENGINE_VERSION, err)) {
+        if (host->struct_size >= sizeof(NtrHostContext) && host->on_log) host->on_log(err.c_str(), host->user_data);
+        return 11;
+    }
+    const bool preserve_suspend = (host->flags & NTR_HOST_FLAG_SUSPEND_STATE) != 0;
+    const bool preserve_phone_layout = (host->flags & NTR_HOST_FLAG_PHONE_LAYOUT) != 0;
+    ntr::host_set_module_mode(true, preserve_suspend, preserve_phone_layout);
+    ntr::host_set_paths(host->module_dir, host->data_dir);
+
+    std::vector<std::string> args;
+    if (host->argc > 0 && host->argv) {
+        args.reserve(size_t(host->argc));
+        for (int i = 0; i < host->argc; ++i) {
+            if (host->argv[i]) args.emplace_back(host->argv[i]);
+        }
+    }
+    if (args.empty()) args.push_back(ntr::exe_stem());
+    const std::string pak = host->pak_path ? host->pak_path : "";
+    const std::string code = host->game_code ? host->game_code : "";
+    return run_game_main(args, pak, code, true);
+}
+
+}  // extern "C"
+
+#if !(defined(__ANDROID__) && defined(NTR_ANDROID_MODULE))
+int main(int argc, char** argv) {
+#ifdef _WIN32
+    // A console that belongs to this process alone was opened by Explorer: hide it (the log
+    // also goes to logs/). A console shared with a terminal stays. NTR_CONSOLE keeps it always.
+    DWORD owners[2];
+    if (GetConsoleProcessList(owners, 2) == 1 && !std::getenv("NTR_CONSOLE")) FreeConsole();
+#endif
+    const std::vector<std::string> args = utf8_arguments(argc, argv);
+    return run_game_main(args, "", "", false);
+}
+#endif

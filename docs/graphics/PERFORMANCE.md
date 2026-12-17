@@ -9,10 +9,13 @@ was measured, what changed, and what is left (roadmap 1.8.b, 1.7.c-17).
   D3D11, OpenGL) only presents the finished picture and runs the optional AA/FSR passes. Nothing of the 3D moves
   to the GPU at ×4 or ×10.
 - The rasterizer runs **on the game's thread**: `gpu3d_frame_start` (line 0 of each frame) calls `render_frame`,
-  which splits the frame into bands over the `BandPool` (one band per hardware thread, the game's thread doing
-  band 0) and waits for all of them. Then `gpu_vblank` builds the enlarged 2D+3D picture (`build_big_line`, also
-  on the pool), and `host_present` uploads it (`SDL_UpdateTexture`) and presents it. The game does not run while
-  this happens.
+  which builds triangles once (`TriSetup` with pre-filtered `y_top`/`y_bottom`), bins them into disjoint **16-row
+  horizontal strips** (`kStripRows = 16`, L2-resident across clear and rasterization) at `scale >= 2`, and dispatches
+  strips dynamically through an atomic counter on the reusable `BandPool` (`NTR_3D_THREADS`: `0`/unset = auto 1..4
+  cores, `1` = single-threaded, explicit up to 16; active from 16 polygons upward, with zero-polygon frames skipping
+  post-processing and pool dispatch; the game thread executes band 0 alongside workers) and waits for completion.
+  Then `gpu_vblank` builds the enlarged 2D+3D picture (`build_big_line`, also parallelized on the pool), and
+  `host_present` uploads it (`SDL_UpdateTexture`) and presents it. The game does not run while this happens.
 - The work grows with the square of the scale: ×10 at 16:9 is 3400 × 1920 pixels (6.5 million, 100 times ×1),
   with five planes cleared and written per pixel (depth, flags, colour, alpha, sprite) plus the 32-bit picture.
 - The game makes its sound one frame at a time (`sound_vblank` → `host_audio_push`, 547 samples). When frames
@@ -143,6 +146,41 @@ from ×1 to ×8. The pause menu shows the scale it chose in small (« Auto ×3 �
   ten minutes; screens without 3D never raise it. `test_ie2_res_auto.py`: the game in a window (SDL's
   `offscreen` driver) with every frame slowed by `NTR_STALL` goes from ×2 to ×1 within a few seconds, and a
   settings file with `auto` is read without a warning.
+
+## Built-in performance benchmark
+
+The built-in benchmark (`runtime/include/ntr/benchmark.h`, `runtime/src/benchmark.cpp`, roadmap 1.8.b) sweeps
+3D resolutions live over a real gameplay scene and recommends the highest smooth `[video] resolution_3d`
+setting for the host PC.
+
+- **How to run**:
+  - **Pause menu**: open **Display -> Performance benchmark** and select **Run benchmark**. The menu closes
+    and the game runs through ×1 -> ×2 -> ×3 -> ×4 with a lightweight corner indicator (`Benchmark: xN (i/n) P%`).
+    Opening Display mid-run offers **Stop** (which cancels and restores the original 3D resolution). When all
+    phases complete, the original resolution is restored and the Display page reopens with the measured result
+    and an **Apply ×N** button.
+  - **Command line / environment**: launch with `--benchmark` or `NTR_BENCHMARK=1` (works both windowed and
+    headless). When launched via `--benchmark` or `NTR_BENCHMARK=1`, the process restores the original scale,
+    writes the `[bench]` summary (and optional JSON), and exits cleanly on completion.
+- **Configuration**:
+  - `NTR_BENCHMARK_SCALES`: comma-separated scales to measure, clamped to `1..8` (default `1,2,3,4`; e.g. `1,2,3,4,6`).
+  - `NTR_BENCHMARK_WARMUP`: warmup frames discarded per scale after switching resolution (default `30`, ~0.5 s).
+  - `NTR_BENCHMARK_FRAMES`: measured frames per scale (default `900`, ~15 s per scale -> ~62 s total for 4 scales).
+  - `NTR_BENCHMARK_OUT`: optional file path for a structured JSON report (parent traversal `..`, directories,
+    control characters and symlink targets are rejected).
+- **Metrics and recommendation thresholds**:
+  - Target DS frame budget: `16.714 ms` (59.83 Hz).
+  - Per scale, `BenchmarkScaleStats` records `mean_ms`, `p50_ms`, `p95_ms`, `p99_ms`, `max_ms`, `mean_3d_ms`,
+    `observed_3d_frames`, and `over_budget_pct` (share of frames exceeding `16.714 ms`).
+  - A scale is marked **sustainable** when `p95_ms <= 15.0 ms` (90 % budget), `mean_ms <= 13.37 ms`
+    (80 % budget), and `over_budget_pct <= 5.0 %`.
+  - `recommended_scale` picks the highest sustainable scale (minimum `1`). If a phase observed zero 3D frames
+    (e.g. a 2D menu screen), its contribution stays capped at the conservative default `×2`.
+  - Log output (`[bench]` lines) is strictly kept clear of troubleshoot trigger words (`missing`, `not found`,
+    `error`, `failed`).
+- **Tests**: `tools/tests/cpp/benchmark_test.cpp` (`tools/tests/test_benchmark.py`) covers fast/mid/slow PC
+  profiles, zero-3D menu runs, warmup exclusion, percentile math, mid-run cancellation restoring original scale,
+  JSON escaping and safe path checks, env/CLI parsing, and log-hygiene assertions.
 
 ## What is left
 

@@ -44,5 +44,19 @@ class FramePacerTest(unittest.TestCase):
             self.assertIn("ok", run.stdout)
 
 
+class FpsCapSettingTest(unittest.TestCase):
+    def test_defaults(self):
+        text = (ROOT / "runtime" / "src" / "config.cpp").read_text(encoding="utf-8")
+        en, fr = text.split("kDefaultConfigFr", 1)
+        for lang, body in (("en", en), ("fr", fr)):
+            video = body.split("[video]")[1].split("\n[")[0]
+            self.assertIn("\nfps_cap = 60\n", video, lang)
+
+    def test_pause_menu(self):
+        ui = (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8")
+        self.assertIn('"video", "fps_cap", {"60", "30"}', ui)
+        self.assertIn("ds_3d || cap_30", ui)
+
+
 if __name__ == "__main__":
     unittest.main()

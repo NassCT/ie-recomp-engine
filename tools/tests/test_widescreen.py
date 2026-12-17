@@ -1,12 +1,12 @@
 """Widescreen: one setting for the layout and the 3D, and the touch screen over its whole width.
 
-[video] widescreen = auto | 16:9 | 21:9 | off (runtime/src/config.cpp, host.cpp read_layout_settings)
-gives the window its shape and widens the 3D at once; it replaced the wide and ultrawide layouts
-and their widescreen = true / false. Older files are read as the nearest new setting
-(migrate_widescreen): layout = wide or ultrawide becomes 16:9 or 21:9 whatever their
-widescreen, a true or false under another layout becomes off. auto, the default since
-2026-12-10, picks from the display's shape (host.cpp auto_widescreen): 21:9 from a width 2.05
-times the height, 16:9 from 1.5 times, off below; off without a display (headless runs).
+[video] widescreen = auto | 16:10 | 16:9 | 21:9 | off (runtime/src/config.cpp, host.cpp
+read_layout_settings) gives the window its shape and widens the 3D at once; it replaced the
+wide and ultrawide layouts and their widescreen = true / false. Older files are read as the
+nearest new setting (migrate_widescreen): layout = wide or ultrawide becomes 16:9 or 21:9
+whatever their widescreen, a true or false under another layout becomes off. auto, the default
+since 2026-12-10, picks from the display's shape (widescreen.h auto_widescreen_for_size):
+21:9 from 2.05, 16:9 from 1.68, 16:10 from 1.50, off below; off without a display (headless).
 
 Touch (host.cpp touch_reach, host_touch): in widescreen the whole picture of the bottom screen
 takes the stylus (mouse, gamepad stylus, scripts), but the game only takes x from 0 to 255: the
@@ -16,13 +16,20 @@ the game's touch data (IE2: 0x020C44E0, x, y, touch, validity) shows x = 0 for a
 of the 4:3 part and the right edge for one right of it (before this, a point left of it read
 as 65 500-odd and the bag icon jumped to the right edge).
 
-Checked without the game: the defaults in both languages and the pause menu's choices. With
-the game (skipped without build/cmake-rel-ie2fr/game/ie2(.exe) and its ie2firestorm.pak): the
-setting each kind of file gives (a few frames each), and touches far left and right on the
-title screen (about ten seconds). With the bot's save build/checkpoints/story3-ehime-arrivee.sav
-(game data, not in git; skipped without it): the Ehime street in 16:9, the bag icon dragged
-from its corner into the left widescreen columns stops at the left border (x = 1, where the
-game clamps it) instead of jumping to the right one (about forty seconds).
+Checked without the game: the defaults in both languages, the pause menu's choices, and the
+standalone C++ tests (tools/tests/cpp/widescreen_test.cpp compiled against gpu3d.cpp,
+wide_touch.cpp, pool.cpp and widescreen.h): widened GX BOX_TEST (0x70) and polygon clipping
+across 4:3, 16:9 and 21:9 (sub-viewports, POS_TEST and CLIPMTX_RESULT untouched), widescreen
+polygon headroom with DS-clamped RAM_COUNT, per-frame/savestate margin preservation, widened
+touch coordinate mapping/drag clamping, gamepad stylus floor in negative left margins, and
+wide_touch hooks (1-frame lag, ADC right-edge rounding 254/255, smooth drag back left,
+narrowed margin fit). With the game (skipped without build/cmake-rel-ie2fr/game/ie2(.exe)
+and its ie2firestorm.pak): the setting each kind of file gives (a few frames each), and
+touches far left and right on the title screen (about ten seconds). With the bot's save
+build/checkpoints/story3-ehime-arrivee.sav (game data, not in git; skipped without it): the
+Ehime street in 16:9, the bag icon dragged from its corner into the left widescreen columns
+stops at the left border (x = 1, where the game clamps it) instead of jumping to the right one
+(about forty seconds).
 """
 
 import os
@@ -64,10 +71,162 @@ class WidescreenSettingTest(unittest.TestCase):
 
     def test_pause_menu(self):
         ui = (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8")
-        self.assertIn('"video", "widescreen", {"auto", "16:9", "21:9", "off"}', ui)
+        self.assertIn('"video", "widescreen", {"auto", "16:10", "16:9", "21:9", "off"}', ui)
         self.assertIn('"video", "layout", {"stacked", "side-by-side", "single", "hybrid"}', ui)
         self.assertNotIn('toggle_row(L("Widescreen 3D")', ui)
 
+
+MOCK_SDL3_H = """#pragma once
+#include <cstddef>
+#include <cstdint>
+struct SDL_Surface { int w, h, pitch; void* pixels; };
+struct SDL_IOStream {};
+constexpr uint32_t SDL_PIXELFORMAT_RGBA32 = 1;
+inline uint64_t SDL_GetTicksNS() { return 0; }
+inline SDL_Surface* SDL_CreateSurface(int, int, uint32_t) { return nullptr; }
+inline bool SDL_SavePNG(SDL_Surface*, const char*) { return false; }
+inline void SDL_DestroySurface(SDL_Surface*) {}
+inline SDL_IOStream* SDL_IOFromConstMem(const void*, size_t) { return nullptr; }
+inline SDL_Surface* SDL_LoadPNG_IO(SDL_IOStream*, bool) { return nullptr; }
+inline SDL_Surface* SDL_ConvertSurface(SDL_Surface*, uint32_t) { return nullptr; }
+inline const char* SDL_GetError() { return ""; }
+"""
+
+
+def _compiler() -> str | None:
+    for name in ("c++", "g++", "clang++"):
+        if shutil.which(name):
+            return name
+    return None
+
+
+@unittest.skipUnless(_compiler(), "no C++ compiler")
+class WidescreenEngineCppTest(unittest.TestCase):
+    def test_box_test_clipping_and_touch(self):
+        src = ROOT / "runtime" / "src"
+        with tempfile.TemporaryDirectory() as tmp:
+            mock_inc = Path(tmp) / "mock"
+            (mock_inc / "SDL3").mkdir(parents=True)
+            (mock_inc / "SDL3" / "SDL.h").write_text(MOCK_SDL3_H, encoding="utf-8")
+            for hdr in ("game_ie2fr.h", "game_ie1.h"):
+                with self.subTest(header=hdr):
+                    stem = Path(hdr).stem
+                    exe = Path(tmp) / (f"widescreen_test_{stem}.exe" if os.name == "nt" else f"widescreen_test_{stem}")
+                    build = subprocess.run(
+                        [_compiler(), "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror",
+                         f'-DNTR_GAME_HEADER="{hdr}"',
+                         "-I", mock_inc, "-I", ROOT / "runtime" / "include", "-I", src,
+                         src / "gpu3d.cpp", src / "wide_touch.cpp", src / "pool.cpp",
+                         ROOT / "tools" / "tests" / "cpp" / "widescreen_test.cpp", "-pthread", "-o", exe],
+                        capture_output=True, text=True)
+                    self.assertEqual(build.returncode, 0, build.stderr)
+                    run = subprocess.run([exe], capture_output=True, text=True, timeout=60)
+                    self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                    self.assertIn("ok", run.stdout)
+
+    def test_wide_touch_compiles_for_all_game_headers(self):
+        src = ROOT / "runtime" / "src"
+        with tempfile.TemporaryDirectory() as tmp:
+            for hdr in ("game_ie2fr.h", "game_ie2en.h", "game_ie1.h", "game_ie1en.h", "game_ie1it.h"):
+                with self.subTest(header=hdr):
+                    obj = Path(tmp) / f"{hdr}.o"
+                    build = subprocess.run(
+                        [_compiler(), "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror",
+                         f'-DNTR_GAME_HEADER="{hdr}"',
+                         "-I", ROOT / "runtime" / "include", "-I", src,
+                         "-c", src / "wide_touch.cpp", "-o", obj],
+                        capture_output=True, text=True)
+                    self.assertEqual(build.returncode, 0, build.stderr)
+
+
+class Ie1WidescreenConfigTest(unittest.TestCase):
+    """Widescreen touch and bag hooks on IE1 Europe (ie1 YEEF, ie1en YEEP, ie1it YEEI)."""
+
+    HOOKS = {
+        "Input_PollTouch": "wide_touch_poll",
+        "Bag_SetPlace": "wide_bag_set",
+        "Bag_GetPlace": "wide_bag_get",
+        "FieldMenu_OnTouch": "wide_bag_fit",
+    }
+    IE1_SHIFTS = {"ie1": 0x0, "ie1en": 0x560, "ie1it": 0x200}
+
+    @staticmethod
+    def _tsv_rows(path: Path) -> list[list[str]]:
+        return [line.split("\t") for line in path.read_text(encoding="utf-8").splitlines()
+                if line.strip() and not line.startswith("#")]
+
+    @staticmethod
+    def _header_macros(game: str) -> dict[str, int]:
+        text = (ROOT / "runtime" / "src" / f"game_{game}.h").read_text(encoding="utf-8")
+        out: dict[str, int] = {}
+        for m in re.finditer(r"^#define (NTR_WIDE_\w+)\s+(0x[0-9A-Fa-f]+|\d+)u?\b", text, re.M):
+            out[m.group(1)] = int(m.group(2), 0)
+        return out
+
+    def test_ie1_variants_have_matching_widescreen_hooks_and_symbols(self):
+        for game, shift in self.IE1_SHIFTS.items():
+            with self.subTest(game=game):
+                hle = {r[0]: r[1] for r in self._tsv_rows(ROOT / "config" / game / "hle.tsv")}
+                for fn, hle_id in self.HOOKS.items():
+                    self.assertEqual(hle.get(fn), hle_id)
+
+                names = {r[2]: (r[0], int(r[1], 16)) for r in self._tsv_rows(ROOT / "config" / game / "names.tsv")}
+                expected_names = {
+                    "Input_PollTouch": ("main", 0x0203F0DC),
+                    "Bag_SetPlace": ("main", 0x0209B438),
+                    "Bag_GetPlace": ("main", 0x0209B448),
+                    "FieldMenu_OnTouch": ("ov000", 0x021058EC - shift),
+                }
+                for fn, (mod, addr) in expected_names.items():
+                    self.assertEqual(names.get(fn), (mod, addr), f"{game} names.tsv {fn}")
+
+                sym_main = (ROOT / "config" / game / "dsd" / "arm9" / "symbols.txt").read_text(encoding="utf-8")
+                sym_ov0 = (ROOT / "config" / game / "dsd" / "arm9" / "overlays" / "ov000" / "symbols.txt").read_text(
+                    encoding="utf-8")
+                self.assertIn("Input_PollTouch kind:function(arm,size=0x16c) addr:0x0203f0dc", sym_main)
+                self.assertIn("Bag_SetPlace kind:function(arm,size=0x10) addr:0x0209b438", sym_main)
+                self.assertIn("Bag_GetPlace kind:function(arm,size=0x58) addr:0x0209b448", sym_main)
+                self.assertIn(f"FieldMenu_OnTouch kind:function(arm,size=0x3d0) addr:{0x021058EC - shift:#010x}", sym_ov0)
+
+    def test_game_headers_have_aligned_wide_macros(self):
+        for game, shift in self.IE1_SHIFTS.items():
+            with self.subTest(game=game):
+                m = self._header_macros(game)
+                self.assertEqual(m, {
+                    "NTR_WIDE_TOUCH_DATA": 0x020C4B20 - shift,
+                    "NTR_WIDE_TOUCH_OVERLAY": 0,
+                    "NTR_WIDE_TOUCH_OVERLAY_AT": 0x02105AE8 - shift,
+                    "NTR_WIDE_BAG_OVERLAY": 0,
+                    "NTR_WIDE_BAG_DRAG_RET": 0x02105AE8 - shift,
+                    "NTR_WIDE_BAG_DRAG_TOUCH_REG": 8,
+                    "NTR_WIDE_BAG_DRAG_MENU_REG": 9,
+                    "NTR_WIDE_BAG_ICON_X": 0x104,
+                    "NTR_WIDE_BAG_PLACE": 0x938,
+                    "NTR_WIDE_BAG_MAX_X": 224,
+                    "NTR_WIDE_BAG_RIGHT": 30,
+                    "NTR_WIDE_BAG_SPRITE": 0xFA,
+                    "NTR_WIDE_BAG_SET_SHOWN": 0x02100898 - shift,
+                })
+        for game in ("ie2fr", "ie2en"):
+            with self.subTest(game=game):
+                m = self._header_macros(game)
+                self.assertEqual(m.get("NTR_WIDE_BAG_DRAG_TOUCH_REG"), 9)
+                self.assertEqual(m.get("NTR_WIDE_BAG_DRAG_MENU_REG"), 10)
+
+
+@unittest.skipUnless(_compiler(), "no C++ compiler")
+class WidescreenCppTest(unittest.TestCase):
+    def test_widescreen_helpers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / ("widescreen_1610_test.exe" if os.name == "nt" else "widescreen_1610_test")
+            build = subprocess.run(
+                [_compiler(), "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", "-I", ROOT / "runtime" / "src",
+                 ROOT / "tools" / "tests" / "cpp" / "widescreen_1610_test.cpp", "-o", exe],
+                capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            run = subprocess.run([exe], capture_output=True, text=True, timeout=120)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok", run.stdout)
 
 def run_settings(ini: str) -> str:
     """The game's log for a few frames with this settings file."""
@@ -86,6 +245,7 @@ class Ie2WidescreenSettingTest(unittest.TestCase):
     CASES = [
         ("", "off"),  # auto, headless: no display
         ("[video]\nwidescreen = auto\n", "off"),
+        ("[video]\nwidescreen = 16:10\n", "16:10"),
         ("[video]\nwidescreen = 16:9\n", "16:9"),
         ("[video]\nwidescreen = 21:9\nlayout = stacked\n", "21:9"),
         ("[video]\nwidescreen = off\nlayout = single\n", "off"),
@@ -105,12 +265,12 @@ class Ie2WidescreenSettingTest(unittest.TestCase):
                 found = re.findall(r"\[host\] widescreen: (\S+)", log)
                 self.assertTrue(found, log[-2000:])
                 self.assertEqual(found[-1], shape)
-                self.assertNotIn("is not auto, off, 16:9 or 21:9", log)
+                self.assertNotIn("is not auto, off, 16:10, 16:9 or 21:9", log)
 
     def test_auto_follows_the_display(self):
         """In a window (SDL's offscreen driver), auto picks from the display's shape (NTR_DISPLAY_SIZE)."""
-        for size, shape in (("1920x1080", "16:9"), ("1280x800", "16:9"), ("2560x1080", "21:9"),
-                            ("3440x1440", "21:9"), ("1024x768", "off"), ("1280x1024", "off")):
+        for size, shape in (("1920x1080", "16:9"), ("1280x800", "16:10"), ("2560x1600", "16:10"),
+                            ("2560x1080", "21:9"), ("3440x1440", "21:9"), ("1024x768", "off"), ("1280x1024", "off")):
             with self.subTest(size=size):
                 with tempfile.TemporaryDirectory() as tmp:
                     cfg = Path(tmp) / "test.ini"

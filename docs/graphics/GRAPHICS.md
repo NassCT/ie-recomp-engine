@@ -19,7 +19,10 @@ ship.
 
 - [x] Software 3D (`runtime/src/gpu3d.cpp`): the geometry engine builds the polygon list; on `SWAP_BUFFERS` it is
   drawn at the start of the next frame, as on the hardware
-- [x] Banded rasterizer, up to 16 threads (`BandPool`, `NTR_3D_THREADS`), the same image with any number
+- [x] Multi-core 16-row horizontal strip rasterizer (`kStripRows = 16`, per-strip triangle binning and L2-resident
+  strips) over a reusable `BandPool` (`NTR_3D_THREADS`: `0`/unset = auto clamped to 1..4 cores, `1` = single-threaded,
+  explicit `2..16` up to 16 threads; active for `scale >= 2` with ≥16 polygons), bit-for-bit identical across any
+  thread count
 - [x] Z/W-buffer, the seven texture formats (cache in `decode_textures`), modulate/decal/toon/highlight/shadow,
   translucency, alpha test, polygon ID, edge marking, fog and the DS's AA. The AA blends a partly covered edge
   pixel with what lay under it; an anti-aliased opaque polygon also draws the pixels just outside its outline (up
@@ -59,9 +62,19 @@ phases. This replaced the `Presenter` interface and `imgui_impl_sdlgpu3`, which 
   Vulkan driver and the fallback to OpenGL worked
 - [x] `[video] vsync = auto|on|off` (1.7.c-16, the picture judders or tears while it scrolls, mostly in
   borderless full screen). See "Presentation and pacing" below
+- [x] `[video] fps_cap = 60|30` (2.5.b): presents every second frame at a steady 30 fps while keeping game logic,
+  sound and controls at full 60 Hz DS speed (intended for frame-generation tools; skips display of non-shown frames
+  via light frames and disables `interpolate_3d` while active)
+- [x] `[video] second_window = false|true` (2.5.c): opens the bottom screen (or top with `swap_screens`) in a second
+  independent SDL3 window with `nearest`/`linear`/`sharp`/`lcd` filters and `integer_scale`, keeping vsync on the main
+  window only
+- [x] `[video] layout = phone` and `[video] phone_screens = auto|stacked|side-by-side` (2.7.e): mobile touch layout
+  (`runtime/src/touch_pad.h`, [`ANDROID.md`](../development/ANDROID.md)); `widescreen` and `second_window` do not
+  apply in phone layout
+- [x] `auto` prefers SDL_GPU (Direct3D 12 / Vulkan / Metal) and falls back cleanly to SDL's default renderer when
+  unavailable
 - [ ] Metal: on macOS (roadmap 2.7.c) `auto` already takes SDL_GPU on Metal; the shader passes (anti-aliasing,
   FSR 1) need MSL versions of the shaders and stay off there until then
-- [ ] Decide whether `auto` should prefer SDL_GPU, after more players test `vulkan` and `d3d12`
 
 ### Presentation and pacing (1.7.c-16)
 
@@ -88,8 +101,11 @@ faster than a DS, and the audio pacer's rate follows (`AudioPacer::set_speed`). 
 or dropped frame, with the display reporting its rate exactly or 0.1 % off. A frame that misses a refresh makes the
 next one run without being shown (the game and its sound keep their time); a present that does not wait (a hidden
 window) leaves the pacing to the pacer's clock, 0.3 % faster than the display. 120 Hz locks with `d3d11` and
-`opengl` only (2 refreshes per frame); 75 or 144 Hz keep the DS clock (`on`: with vsync, a frame shown twice now and
-then, no tearing). The pause menu and the pause screen stop sleeping 16 ms after a present that waited.
+`opengl` directly (swap interval 2); on `SDL_GPU` (whose FIFO swap chain only supports interval 1), refresh multiples
+such as 120, 180 and 240 Hz (and `fps_cap = 30`) lock without tearing via pre-present cadence pacing (`plan_vsync` /
+`cadence_sync` in `runtime/src/frame_pacer.h`). Non-multiple rates such as 75 or 144 Hz keep the DS clock (`on`: with
+vsync, a frame shown twice now and then, no tearing). The pause menu and the pause screen stop sleeping 16 ms after a
+present that waited.
 
 Not checked on a real display yet (this was written without a GPU): that each API's present waits as modelled
 (the pacer counts a present of 0.5 ms or more ending near its deadline as a wait), and the `[pacing]` line
@@ -121,8 +137,9 @@ Full-screen passes over the screens, without touching the rasterizer. They need 
   rounds the blocks (an oil-painting look on faces). It improves the geometry edges
 - [ ] Sharpening (CAS) alone
 - [x] Own shaders through SDL_Renderer's `SDL_GPURenderState` over SDL_GPU, in HLSL, kept precompiled in
-  `runtime/src/shaders_embedded.h` (`tools/shaders.py`), so the player's PC needs no shader compiler. SPIR-V by
-  glslc, DXIL by dxc (`~/tools/dxc-*/bin/dxc`). The fragment shader inputs are `TEXCOORD0` (colour) and
+  `runtime/src/shaders_embedded.h` (`tools/shaders.py`; verified without writing by `tools/shaders.py --check` in CI),
+  so the player's PC needs no shader compiler. SPIR-V by glslc or dxc, DXIL by dxc (`~/tools/dxc-*/bin/dxc`; pinned
+  release and SHA-256 in `.github/workflows/shaders.yml`). The fragment shader inputs are `TEXCOORD0` (colour) and
   `TEXCOORD1` (uv), as in SDL's vertex shader
 - [x] `[video] post_aa = off|fxaa|smaa`, in the launcher and the pause menu (Video → Anti-aliasing). With `d3d11` or
   `opengl` (or `auto` without SDL_GPU), the log says the pass stayed off
@@ -205,10 +222,10 @@ every frame, with nothing saying which is which.
 
 ## Widescreen (`video.widescreen`)
 
-Experimental, `auto` by default (since 2026-12-10). One setting, `[video] widescreen = auto | 16:9 | 21:9 | off`
+Experimental, `auto` by default (since 2026-12-10). One setting, `[video] widescreen = auto | 16:10 | 16:9 | 21:9 | off`
 ("Widescreen" in the pause menu's Display page; `auto` picks `21:9` on a display at least 2.05 times as wide as
-it is high, `16:9` from 1.5 times (16:9, 16:10, 3:2), `off` below (4:3, 5:4), again when the window changes
-display or a display changes mode: `host.cpp`, `auto_widescreen`), gives the window its shape and widens the 3D at once: one screen large in a 16:9 or 21:9
+it is high, `16:9` from 1.68 times, `16:10` from 1.50 times (16:10, 3:2), `off` below (4:3, 5:4), again when the window changes
+display or a display changes mode: `host.cpp`, `auto_widescreen`), gives the window its shape and widens the 3D at once: one screen large in a 16:10, 16:9 or 21:9
 window, the other small over it (picture in picture, moved with the mouse), and the 3D widened to the window.
 `layout` (hybrid, stacked, side-by-side, single) applies when it is off. Older files are read as the nearest new
 setting (`config.cpp`, `migrate_widescreen`): `layout = wide` or `ultrawide` becomes `16:9` or `21:9` whatever
@@ -224,34 +241,48 @@ the camera); the 2D drawn with the 3D engine uses an orthographic projection (`4
 one place per scene, so patching the game's matrices would mean hooking that code, and the game also reads the
 results back (`CLIPMTX_RESULT`, position and box tests: culling, picking, 2D markers over the 3D).
 
-**What the renderer does instead** (`gpu3d.cpp`, `gpu3d_set_widescreen`): the frame gets 42 (16:9, 340×192) or
-96 (21:9, 448×192) more native columns on each side. For a viewport as wide as the screen, polygons are clipped
-against left and right planes moved out by the same ratio, and placed shifted by the margin. The 4:3 picture
-does not change by a pixel: perspective scenes show more on the sides, orthographic 2D stays centred. The game's
-matrices, its tests and the 256×192 `g_native` (2D engine, display capture) are untouched.
+**What the renderer does instead** (`gpu3d.cpp`, `widescreen.h`, `gpu3d_set_widescreen`): the frame gets 26 (16:10,
+308×192), 42 (16:9, 340×192) or 96 (21:9, 448×192) more native columns on each side. For a viewport as wide as the
+screen (`0..255`), both polygon clipping (in double precision to avoid 32-bit clip subtraction overflow) and GX
+`BOX_TEST` (`0x70`, in exact 64-bit integer arithmetic) move their left and right clip planes out by `(256 + 2 *
+margin) / 256`, and polygons are shifted by the margin. Each submitted polygon list carries its own margin through
+`SWAP_BUFFERS`, in-between frames, light-frame redraws and savestates so toggling widescreen never shifts an
+in-flight frame. The internal geometry list gets 2× headroom while widescreen is active (`4096` polygons / `12288`
+vertices) so extra side-margin objects do not hit the 4:3 ceiling, while `RAM_COUNT` readback stays clamped to DS
+limits (`2048` / `6144`). The 4:3 picture does not change by a pixel: perspective scenes show more on the sides,
+orthographic 2D stays centred, and sub-viewports keep exact 4:3 bounds. `POS_TEST` (`0x71`), `CLIPMTX_RESULT`
+(`0x04000640`), the game's matrices and the 256×192 `g_native` (2D engine, display capture) stay 4:3 so 2D markers,
+billboards and touch picking stay aligned.
 
-**2D** (`gpu2d.cpp`): engine A's enlarged picture is built that much wider on frames that show 3D. The margin
-pixels take the layers of the line's edge pixel (without a sprite on top): a background under the 3D carries on
-sideways, a picture over the 3D (a fade, a full-screen menu) too; lines without 3D repeat their edge pixel. A
-frame without 3D stays 4:3, drawn centred in the 16:9 area. HD text, effects and master brightness apply as usual.
+**2D** (`gpu2d.cpp`, `widescreen.h`): engine A's enlarged picture is built that much wider on frames that show 3D.
+In the widened margin columns, `side_pixel` keeps 2D backgrounds behind the 3D (such as a sky) and the backdrop,
+and drops sprites as well as 2D layers drawn in front of the 3D (dialogue boxes, HUD frames, borders touching the
+4:3 edge) so their border pixels are never smeared sideways over the widened 3D. Full-screen uniform 2D fades and
+top/bottom black letterbox bars still carry across the full width (`compute_keep_overlay`). Non-3D scanlines inside
+a widescreen frame only repeat uniform lines and leave non-uniform 2D lines with black margins. A frame without 3D
+stays 4:3, drawn centred in the widescreen area. HD text, effects and master brightness apply as usual.
 
 **Touch** (`host.cpp`, `point_in_screen`, `touch_reach`, `host_touch`, `host_touch_wide`; game hooks in
 `wide_touch.cpp`): the whole picture of the bottom screen is the touch screen, widened columns included, for the
 mouse, the gamepad stylus (its cursor goes into them) and the scripts (`drive.py t -40 100`). The DS only gives
 x from 0 to 255: the SDK's `TP_GetCalibratedPoint` (0x0200F1A0; IE1 0x0200F150) clamps the point (and the ARM7's
 sample is an ADC reading, clamped too), so `host_touch` gives the ARM7 the nearest point of the 4:3 border. For
-IE2 (FR and Glace), hooks of `config/ie2fr/hle.tsv` hand the wide x to the code that can take it:
+IE2 (`ie2fr`, `ie2en`) and IE1 (`ie1`, `ie1en`, `ie1it`), hooks in `config/<game>/hle.tsv` hand the wide x to the
+code that can take it (IE1 uses the same engine layout, with `r8`/`r9` for touch/menu in `FieldMenu_OnTouch` vs
+`r9`/`r10` in IE2):
 - `Input_PollTouch` (0x0203F1DC) fills a ring of three TPData and copies the last good one to 0x020C44E0, which it
   hands to the touch listeners of the screens. That copy keeps the 4:3 point; while overlay 0 (the story: the
   field) is loaded and the bottom screen shows widened 3D, the hook keeps the wide x on the host (-96 to 351 at
-  21:9). The game takes its point a frame late: a border point (0 or 255) right after the stylus was beyond that
-  border gets the last wide x. The field menu's handler (`FieldMenu_OnTouch`, r1 = 0x020C44E0) gets the wide x, as
-  a signed halfword, only for a touch that began on the bag icon (its hit test and its drag read it signed); for
-  that call only, the 4:3 point coming back for the listeners after it. The same handler walks Mark towards the
-  stylus and reads x as 8 bits there: given the wide x, a drag from the middle of the screen into the side columns
-  turned him around (-4 read as 252, 262 as 6; fixed 2026-12-11). With the 4:3 border point, a touch in the side
-  columns walks him towards that side, as on a DS. Matches (overlay 1) and the 2D menus keep the 4:3 point: their
-  code was not checked for x outside 0-255.
+  21:9) through `WideTouchTracker` (`widescreen.h`). Because the game's ring buffer lags the stylus by a frame and
+  the default DS calibration rounds pixel 255 to 254, the tracker records wide presses even before `TPData.touch`
+  rises and matches both `0..1` (left) and `254..255` (right) for up to 2 lag frames so quick taps and releases in
+  the side margins never drop their wide x. The field menu's handler (`FieldMenu_OnTouch`, r1 = 0x020C44E0) gets the
+  wide x, as a signed halfword, only for a touch that began on the bag icon (its hit test and its drag read it
+  signed); for that call only, the 4:3 point coming back for the listeners after it. The same handler walks Mark
+  towards the stylus and reads x as 8 bits there: given the wide x, a drag from the middle of the screen into the
+  side columns turned him around (-4 read as 252, 262 as 6; fixed 2026-12-11). With the 4:3 border point, a touch in
+  the side columns walks him towards that side, as on a DS. Matches (overlay 1) and the 2D menus keep the 4:3 point:
+  their code was not checked for x outside 0-255.
 - The bag icon (the menu, top right of the exploration screen, dragged anywhere; its place kept at 0x020D3B60 +
   0x938 and in the save at 0x5600): the drag (`FieldMenu_OnTouch`, `ov000` 0x02105DD8, at 0x02105F6C) clamps
   x - 16 to 1..224 (y to 1..160), keeps it in the icon's sprite (menu + 0xFA, x at + 0xA = menu + 0x104) and
@@ -263,44 +294,36 @@ IE2 (FR and Glace), hooks of `config/ie2fr/hle.tsv` hand the wide x to the code 
   never leaves the DS's range: `Bag_SetPlace` gets 224 for any wide x, which the engine keeps for the session, so
   the save is one a DS writes; `Bag_GetPlace` gives the wide x back when the screen opens in widescreen. A place
   past 224 in a save made with the first version of this hook (up to 249) is brought back to 224 when read, its x
-  kept as the wide one. With widescreen off (turned off in the pause menu, or a savestate made in widescreen), the
-  field menu's handler (called every frame) puts an icon past 224 back at 224 and has the game draw it again
-  (`ov000` 0x02100B40, the sprite hidden then shown, as when a talk hides the menu); without that it stayed out of
-  the 4:3 picture, where the stylus could not reach it. Widescreen on again, the wide x comes back when the screen
-  opens.
+  kept as the wide one. Preserving the wide x on release only triggers when lifted (not while actively dragging left
+  through x 248..255), so pulling the bag back into the 4:3 area moves smoothly pixel by pixel. When widescreen is
+  turned off or narrowed (or a savestate made in a wider mode is loaded), `FieldMenu_OnTouch` brings an icon past
+  the current limit back inside bounds and has the game draw its sprite again (`ov000` 0x02100B40); loading a
+  savestate in widescreen also restores the host wide x from the icon's position.
 - With widescreen off the hooks pass no x outside 0-255: the touch poll and the drag only act while the bottom
   picture has widened columns. A click or tap outside the drawn bottom screen (black bars, empty window area, the
   gap beside the small screen) is not a touch in any layout (`window_to_touch`; checked with xdotool in the
-  hybrid, stacked, single, side-by-side, 16:9 and 21:9 layouts). A press inside the picture dragged out of it
-  keeps its last point until it is lifted.
+  hybrid, stacked, single, side-by-side, 16:9 and 21:9 layouts). Once a press starts inside the bottom screen, an
+  active drag clamps cleanly to the edges of that bottom-screen rectangle (`window_to_touch_drag`), so dragging to
+  the far margin or across the picture-in-picture top screen never stalls in the interior. The gamepad stylus uses
+  `std::floor` (`widescreen_stylus_pixel`) so negative coordinates in the left widescreen margin map uniformly
+  without shifting by one column.
 - `NTR_WIDE_LOG=1` logs each wide point and bag place (`[wide]`).
 
-**Limits:**
-- The game does not draw what it culls as off screen: objects (characters, props) beyond its own 4:3 view are
-  missing from the sides, and parts of the scenery can stop short (a black corner in the 21:9 street). Looked at
-  for widening (IE2, Ehime street and the Epsilon match, 21:9): the field sends about 8 `BOX_TEST` a frame, and
-  answering them for the widened view (left and right planes moved out like the polygons') changed no pixel
-  there or in the match, so the culling is not done with the geometry tests. The game reads `CLIPMTX_RESULT`
-  through `G3X_GetClipMtx` (0x02002B54), about two matrices a frame, from NitroSystem's G3D code (0x0202A070,
-  billboards), and the rest of its culling (map blocks, characters) is its own code on its own copy of the 4:3
-  matrices. Widening that would mean finding and patching each of those tests per scene type (and IE1's), with
-  the 2D markers and touch picking that use the same matrices; not done. Scaling the clip matrix the game reads
-  back would move those markers, so it is not done either.
-  Looked at again (2026-12-11): the field camera keeps its perspective at camera + 0x5DC * 0x12C (sin and cos of
-  the field of view, aspect 0x1555 = 4/3, near, far; set by `ov015` 0x0213EDB8) and `ov015` 0x0213EDEC computes the
-  projection from it into NitroSystem's G3D state (0x020BF340, camera matrix 0x020BF384). Giving that function a
-  wider aspect makes the game send a squeezed 4:3 picture, so the renderer would have to stretch it back and the
-  game's own screen positions (markers, touch picking) would be off: not done. The clip matrices the field reads
-  back (about 20 a frame) are orthographic ones of its 3D sprites; widening their x on read and answering
-  `BOX_TEST` for the widened view (`full_width` viewport) changed nothing in the Ehime street, so the late objects
-  are not culled by those either. The test is still to be found in the game's own code.
-- 2D drawn over the 3D near the screen edges (a dialogue box, a sprite) is cut at the 4:3 border or smeared
-  sideways; the top screen's map (2D) stays 4:3.
+**Limits (game-code-side, requiring per-game ROM verification):**
+- GX `BOX_TEST`-based culling now uses the widened frustum (`gpu3d.cpp`, `widescreen.h`), so any model/prop/chunk
+  tested through GX `BOX_TEST` in the widened side margins is kept. However, game ARM code that culls objects on the
+  CPU against its own copy of the 4:3 camera matrices (outside `BOX_TEST`) still drops objects beyond its 4:3 view
+  (for example, some IE2 field map blocks, characters and match players). Looked at in IE2 (Ehime street and the
+  Epsilon match, 21:9): the field camera keeps its perspective at camera + 0x5DC * 0x12C (aspect `0x1555` = 4/3, set
+  by `ov015` 0x0213EDB8; projection built by `ov015` 0x0213EDEC into NitroSystem's G3D state `0x020BF340`). Widening
+  that aspect directly squeezes the projection and shifts 2D markers / touch picking, so fixing CPU-side field and
+  match culling requires locating the exact ARM visibility checks per game/overlay with a ROM.
+- 2D drawn over the 3D (dialogue boxes, HUD, sprites) stays 4:3 in the middle; the top screen's map (2D) stays 4:3.
 - Only the 3D of engine A is widened; the screen showing a display capture of the other one stays 4:3.
-- Matches: the field is widened, the HUD and the buttons (Début, Menu) stay 2D in the 4:3 middle, and the players
-  outside the 4:3 view are not drawn (the same culling).
-- Outside IE2's field (matches, menus, IE1, IE2's European cartridges), the game sees a touch beside the 4:3 part
-  as one on its border (above). The bag icon goes only 30 columns into the right widened columns (above).
+- Outside the story field (`ie2fr`, `ie2en`, `ie1`, `ie1en` and `ie1it` overlay 0: matches and 2D menus), the game
+  sees a touch beside the 4:3 part as one on its border (above). On the field, the dropped bag icon reaches 30
+  columns into the right side (up to x 254); extending it further right or into the left margin requires locating the
+  ARM visibility test that hides the dropped sprite at x >= 255 and x <= -39.
 
 ## Open decisions
 

@@ -83,7 +83,8 @@ void rom_read(uint32_t offset, void* dst, uint32_t size) {
         const uint64_t from = std::max<uint64_t>(first, patch->begin);
         const uint64_t to = std::min<uint64_t>(last, patch->end());
         if (from >= to) continue;
-        if (patch->bytes == nullptr) patch->bytes = patch->produce();
+        if (patch->bytes == nullptr && patch->produce) patch->bytes = patch->produce();
+        if (patch->bytes == nullptr) continue;
         std::memcpy(static_cast<uint8_t*>(dst) + (from - first), patch->bytes + (from - patch->begin), to - from);
     }
 }

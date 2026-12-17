@@ -13,14 +13,22 @@
 //                           mapped at its address (-1 for the main program) and the address,
 //                           so overlays sharing addresses stay apart (tools/coverage.py)
 //
-// SIGINT and SIGTERM print the history and the registers, then exit with status 4.
+// SIGINT and SIGTERM set an async-signal-safe termination flag (diag.cpp) so the main loop
+// can flush saves and shut down cleanly without calling non-signal-safe routines in a handler.
 #include <algorithm>
-#include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+
+#if __has_include(<SDL3/SDL_stdinc.h>)
+#include <SDL3/SDL_stdinc.h>
+#define NTR_TRACE_GETENV(name) SDL_getenv(name)
+#else
+#define NTR_TRACE_GETENV(name) std::getenv(name)
+#endif
 
 #include "runtime.h"
 
@@ -105,29 +113,23 @@ void print_call_counts() {
 
 // --- NTR_COVERAGE -------------------------------------------------------------------------
 
-const char* g_coverage_file = nullptr;
+std::string g_coverage_file;
 std::unordered_set<uint64_t> g_seen;  // (overlay + 1) << 32 | address
 
 uint64_t coverage_key(uint32_t addr) { return uint64_t(overlay_at(addr) + 1) << 32 | addr; }
 
 void save_coverage() {
-    FILE* out = std::fopen(g_coverage_file, "w");
+    if (g_coverage_file.empty()) return;
+    FILE* out = open_file(fs_path(g_coverage_file), "w");
     if (!out) return;
     std::vector<uint64_t> sorted(g_seen.begin(), g_seen.end());
     std::sort(sorted.begin(), sorted.end());
     for (const uint64_t key : sorted) std::fprintf(out, "%d %08X\n", int(key >> 32) - 1, uint32_t(key));
     std::fclose(out);
-    NTR_LOG("[coverage] %zu functions written to %s\n", sorted.size(), g_coverage_file);
+    NTR_LOG("[coverage] %zu functions written to %s\n", sorted.size(), g_coverage_file.c_str());
 }
 
-// --- signals ------------------------------------------------------------------------------
-
-void on_interrupt_signal(int) {
-    NTR_LOG("\n[trace] %llu function entries; most recent last:\n", (unsigned long long)g_entries);
-    print_history_lines();
-    print_registers();
-    std::_Exit(4);
-}
+bool g_dumped_on_termination = false;
 
 }  // namespace
 
@@ -139,7 +141,7 @@ void trace_enter(uint32_t addr) {
     if (!g_watched.empty() && past_start && std::find(g_watched.begin(), g_watched.end(), addr) != g_watched.end())
         report_watched(addr);
     if (g_counting) ++g_calls[addr];
-    if (g_coverage_file) g_seen.insert(coverage_key(addr));
+    if (!g_coverage_file.empty()) g_seen.insert(coverage_key(addr));
 }
 
 void trace_dump_ring() {
@@ -154,19 +156,24 @@ uint32_t trace_last() {
 
 void trace_frame(uint64_t frame) {
     g_current_frame = frame;
+    if (diag_termination_requested() && !g_dumped_on_termination && g_entries > 0) {
+        g_dumped_on_termination = true;
+        NTR_LOG("\n[trace] %llu function entries; most recent last:\n", (unsigned long long)g_entries);
+        print_history_lines();
+        print_registers();
+    }
     if (g_window_end == 0) return;
     g_counting = frame >= g_window_begin && frame < g_window_end;
     if (frame == g_window_end) print_call_counts();
 }
 
 void trace_install() {
-    std::signal(SIGINT, on_interrupt_signal);
-    std::signal(SIGTERM, on_interrupt_signal);
+    diag_install_termination_handlers();
     if (const char* v = std::getenv("NTR_TRACE_AT")) g_break_addr = uint32_t(std::strtoul(v, nullptr, 16));
     if (const char* v = std::getenv("NTR_TRACE_FROM")) g_quiet_until = std::strtoull(v, nullptr, 10);
     if (const char* v = std::getenv("NTR_TRACE_LOG")) parse_watch_list(v);
     if (const char* v = std::getenv("NTR_PROFILE")) std::sscanf(v, "%llu-%llu", &g_window_begin, &g_window_end);
-    const char* coverage = std::getenv("NTR_COVERAGE");
+    const char* coverage = NTR_TRACE_GETENV("NTR_COVERAGE");
     if (coverage && *coverage) {
         g_coverage_file = coverage;
         std::atexit(save_coverage);

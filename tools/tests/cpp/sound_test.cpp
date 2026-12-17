@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <map>
 #include <thread>
 #include <vector>
@@ -285,6 +286,31 @@ void test_adpcm_loop() {
     expect(first, "ADPCM decoding");
     expect(loops, "ADPCM loop restarts from the state saved at the loop start");
     reset();
+
+    // DS-2: ADPCM loop with loop_start == 0 (0 words) restarts cleanly from the header state
+    // at sample 0 without underflowing adpcm_decoded or reading out of bounds.
+    const uint32_t addr0 = kRam + 0x22000;
+    wr32(addr0, uint32_t(uint16_t(int16_t(500))) | 15u << 16);
+    for (int i = 0; i < 16; i++) wr8(addr0 + 4 + i, uint8_t(0x3A ^ (i * 17)));
+    std::vector<int> ref0;
+    pcm = 500;
+    index = 15;
+    for (int k = 0; k < 32; k++) {
+        const int code = (rd8(addr0 + 4 + k / 2) >> ((k & 1) * 4)) & 15;
+        int diff = kAdpcmTable[index] / 8;
+        if (code & 1) diff += kAdpcmTable[index] / 4;
+        if (code & 2) diff += kAdpcmTable[index] / 2;
+        if (code & 4) diff += kAdpcmTable[index];
+        pcm = (code & 8) ? std::max(pcm - diff, -0x7FFF) : std::min(pcm + diff, 0x7FFF);
+        index = std::clamp(index + kIndexTable[code & 7], 0, 88);
+        ref0.push_back(pcm);
+    }
+    send({setup_pcm(0, 2, addr0, 1, 0, 4, 127, 0, 0x200, 0), start(1)});
+    std::vector<int16_t> out0 = run(11 + 32 * 3);
+    bool loop0_ok = true;
+    for (int k = 0; k < 32 * 3; k++) loop0_ok &= out0[(11 + k) * 2] == ref0[size_t(k % 32)];
+    expect(loop0_ok, "ADPCM loop_start == 0 restarts from header state without OOB");
+    reset();
 }
 
 // The SND alarm fires every period, in OS ticks of 64 bus cycles.
@@ -429,6 +455,39 @@ void test_music_decode() {
     expect(music_decode_wav(make_wav(1, 8, 32000, dc), t, error), "an 8-bit WAV is read");
     expect(std::abs(t.frames[1000 * 2] - 8192) <= 300, "8-bit: level");
     expect(!music_decode_wav(std::vector<uint8_t>(100, 0), t, error) && !error.empty(), "not a WAV: an error");
+
+    // DS-6: 1-frame WAV downsampled from 192 kHz produces 0 output samples -> rejected cleanly.
+    expect(!music_decode_wav(make_wav(1, 16, 192000, {0.5}, 0, 0), t, error), "0 resampled frames rejected safely");
+
+    // DS-6: extreme float samples (+1e20, -1e20, NaN) clamp cleanly instead of UB in lround.
+    // Spaced > 32 samples apart so the 16-tap resampler kernel does not mix the +1e20/-1e20 impulses into the NaN slot.
+    {
+        std::vector<double> hot(220, 0.0);
+        hot[30] = 1e20;
+        hot[100] = -1e20;
+        hot[170] = std::numeric_limits<double>::quiet_NaN();
+        std::vector<uint8_t> wav = make_wav(1, 32, 32728, hot, -1, -1, true);
+        expect(music_decode_wav(wav, t, error), "extreme float WAV decodes safely");
+        expect(t.frames[30 * 2] == 32767 && t.frames[100 * 2] == -32768 && t.frames[170 * 2] == 0,
+               "extreme floats clamp to +32767 / -32768 / 0");
+    }
+
+    // DS-6: chunk with size == 0xFFFFFFFF must not wrap around or loop forever.
+    {
+        std::vector<uint8_t> bad_chunk = make_wav(1, 16, 32728, {0.1, 0.2});
+        // Append a bogus trailing chunk with size 0xFFFFFFFF.
+        const char tag[4] = {'J', 'U', 'N', 'K'};
+        bad_chunk.insert(bad_chunk.end(), tag, tag + 4);
+        for (int k = 0; k < 4; k++) bad_chunk.push_back(0xFF);
+        expect(music_decode_wav(bad_chunk, t, error), "trailing chunk with size 0xFFFFFFFF terminates cleanly");
+    }
+
+    // DS-6: smpl chunk with loop_last == 0xFFFFFFFF clamps safely without size_t wrap.
+    {
+        std::vector<uint8_t> wav = make_wav(1, 16, 32728, std::vector<double>(100, 0.25), 10, 0xFFFFFFFFu);
+        expect(music_decode_wav(wav, t, error) && t.loop_end == t.frames.size() / 2 && t.loop_start < t.loop_end,
+               "smpl loop_last == 0xFFFFFFFF clamps safely");
+    }
 }
 
 // A sequence and its wave bank, as the game loads a track of sound.pkb in main RAM: "smdl"
@@ -554,6 +613,28 @@ void test_stream_replace() {
     play();
     out = run(200);
     expect(out[100 * 2] == 0x400, "the next stream is the game's");
+    send({stop(0x300)});
+
+    // DS-10: a stream that starts at volume 0 (fade-in) stays silent at 0 and scales smoothly
+    // as the game raises and lowers its volume.
+    sound_stream_opened("J01", true);
+    send({setup_pcm(8, 1, ring, 1, 0, 256, 0, 0, 0x200, 0), setup_pcm(9, 1, ring + 0x400, 1, 0, 256, 0, 0, 0x200, 127),
+          start(0x300)});
+    // Wait for background decode while channel volume is still 0: output must remain silent.
+    for (int tries = 0; tries < 20; tries++) {
+        out = run(64);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    expect(out[out.size() - 2] == 0 && out.back() == 0, "stream fade-in: silent while volume is 0");
+    send({{20, 0x300, 64, 0, 0}});  // raise to half volume
+    out = run_until_heard(256, 3000);
+    expect(!out.empty(), "stream fade-in: scales to half volume (3000) at volume 64");
+    send({{20, 0x300, 127, 0, 0}});  // raise to full volume
+    out = run(64);
+    expect(out[out.size() - 2] == 6000 && out.back() == -6000, "stream fade-in: reaches full volume (6000) at 127");
+    send({{20, 0x300, 0, 0, 0}});  // fade back down to 0
+    out = run(64);
+    expect(out[out.size() - 2] == 0 && out.back() == 0, "stream fade-in: fades back down to 0");
     reset();
 }
 

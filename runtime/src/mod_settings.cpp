@@ -38,9 +38,9 @@ std::string lower(std::string text) {
 }
 
 std::string trim(const std::string& text) {
-    const size_t first = text.find_first_not_of(" \t");
+    const size_t first = text.find_first_not_of(" \t\r\n");
     if (first == std::string::npos) return {};
-    return text.substr(first, text.find_last_not_of(" \t") - first + 1);
+    return text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
 }
 
 // The former names of a mod that are not its id (keys ignore case, as in Config).
@@ -53,7 +53,8 @@ std::vector<std::string> other_names(const ModKey& mod) {
 }
 
 // Option ids end up in an INI key, so they may not hold characters with a meaning there.
-bool usable_option_id(const std::string& id) { return !id.empty() && id.find_first_of("/=[]\n") == std::string::npos; }
+bool usable_option_id(const std::string& id) { return !id.empty() && id.find_first_of("/=[]\r\n") == std::string::npos; }
+bool usable_choice_id(const std::string& id) { return !id.empty() && id.find_first_of("\r\n") == std::string::npos; }
 
 }  // namespace
 
@@ -104,7 +105,7 @@ bool mod_settings_parse(const std::string& text, std::vector<ModSetting>& out, s
         }
         bool default_listed = false;
         for (const ModSetting::Choice& choice : setting.choices) {
-            if (choice.id.empty()) {
+            if (!usable_choice_id(choice.id)) {
                 error = setting.id + L(": a choice without an id");
                 return false;
             }

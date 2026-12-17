@@ -1,0 +1,365 @@
+// IE1 online overworld state reader, throttled movement publisher, and session controller
+// (Roadmap 5.2, Decisions 0007 and 0012).
+//
+// Strictly dormant in Solo mode: when NTR_ONLINE_SERVER or NTR_ONLINE_TICKET is unset or empty,
+// OnlineSessionController performs zero heap allocations, starts zero threads, opens zero
+// sockets, reads zero guest RAM, and draws zero HUD overlays.
+//
+// Scoped strictly to European Inazuma Eleven 1 cartridges (YEEF French, YEEP English, YEEI
+// Italian). IE2 cartridges and Japanese IE1 (YEEJ) are refused cleanly.
+//
+// Pure C++20 logic with no SDL or ImGui dependencies: wired into runtime/src/host.cpp and
+// tested standalone by tools/tests/cpp/ie1_online_hooks_test.cpp.
+#pragma once
+
+#include <ntr/online_bridge.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ntr::online {
+
+// --- Overworld hook constants ----------------------------------------------------
+
+inline constexpr uint32_t kArm9MainRamBase = 0x02000000u;
+inline constexpr uint32_t kArm9MainRamSize = 4u << 20;  // 4 MiB main RAM
+inline constexpr uint32_t kArm9MainRamEnd = kArm9MainRamBase + kArm9MainRamSize;
+
+inline constexpr uint64_t kMoveMinIntervalMs = 100;  // 10 Hz max steady-state move rate
+inline constexpr float kMovePosDeadband = 0.05f;     // World-unit jitter deadband
+inline constexpr size_t kMaxHudNoticeChars = 72;     // Single-line SDL debug text cap
+inline constexpr uint64_t kDefaultNoticeTtlMs = 5000;
+inline constexpr size_t kDefaultMaxMessagesPerTick = 64;
+
+// Monotonic wall-clock time in milliseconds (std::chrono::steady_clock).
+uint64_t steady_clock_ms() noexcept;
+
+// --- Cartridge scope validation --------------------------------------------------
+
+// Resolves European IE1 game codes ("YEEF", "YEEP", "YEEI") or build IDs ("ie1", "ie1en",
+// "ie1it") to a Cartridge enum. Returns false for IE2 ("BEEF", "BEBF", "BEEP", "BEBP",
+// "ie2fr", "ie2en"), Japanese IE1 ("YEEJ", "ie1jp"), or any unknown identifier.
+bool is_ie1_online_cartridge(std::string_view game_code_or_id, Cartridge& out) noexcept;
+
+// --- Version-aware IE1 ARM9 RAM address table ------------------------------------
+
+// Verified BSS/overlay addresses come from docs/modding/IE1-SAVE.md, runtime/src/game_ie1*.h,
+// live RAM probing on YEEF, and cross-ROM ARM9/ov000 disassembly across YEEF/YEEP/YEEI:
+//   - YEEF (ie1,   French):  BSS shift  0x000
+//   - YEEP (ie1en, English): BSS shift -0x560
+//   - YEEI (ie1it, Italian): BSS shift -0x200
+//
+// Struct offsets inside CharacterManager, FieldEntity, EventScriptManager, and SceneManager are
+// byte-identical across all three European cartridges (YEEF, YEEP, YEEI).
+inline constexpr uint32_t kIe1CharMgrPartyHandlesOffset = 0x18u;
+inline constexpr uint32_t kIe1CharMgrPartyCountOffset = 0x28u;
+inline constexpr uint32_t kIe1CharMgrEntitiesOffset = 0x30u;
+inline constexpr uint32_t kIe1CharEntityStride = 0xD4u;
+inline constexpr uint32_t kIe1CharMgrMaxSlots = 24u;
+
+inline constexpr uint32_t kIe1EntityHandleOffset = 0x5Cu;
+inline constexpr uint32_t kIe1EntityAnimIdOffset = 0x60u;
+inline constexpr uint32_t kIe1EntityFacingOffset = 0x64u;
+inline constexpr uint32_t kIe1EntityYawOffset = 0x6Au;
+inline constexpr uint32_t kIe1EntityPosXOffset = 0x84u;
+inline constexpr uint32_t kIe1EntityPosYOffset = 0x88u;
+inline constexpr uint32_t kIe1EntityPosZOffset = 0x8Cu;
+inline constexpr uint32_t kIe1EntitySpeedOffset = 0xA0u;
+
+inline constexpr uint32_t kIe1AnimIdIdle = 0xC350u;
+inline constexpr uint32_t kIe1AnimIdMove = 0xC351u;
+inline constexpr int32_t kIe1RunSpeedThreshold = 0x180;  // walk = 0x140, run = 0x1E0 (fx32)
+
+inline constexpr uint32_t kIe1SceneMgrDepth0Offset = 0x18u;
+inline constexpr uint32_t kIe1SceneMgrDepth1Offset = 0x1Cu;
+inline constexpr uint32_t kIe1SceneMgrSubSceneIdOffset = 0x30u;
+inline constexpr uint32_t kIe1FieldHudSceneId = 0x83u;
+
+struct Ie1OverworldAddresses {
+    Cartridge cartridge = Cartridge::Ie1Fr;
+    int32_t bss_shift = 0;
+
+    // Verified overlay slots (runtime/src/game_ie1*.h).
+    uint32_t presence_overlay_area = 0;  // Main overlay area (0 = story/overworld, 3 = title)
+    uint32_t movie_overlay_area = 0;     // Cutscene Mobiclip overlay area (88 = movie)
+    int story_overlay_id = 0;
+    int title_overlay_id = 3;
+    int movie_overlay_id = 88;
+
+    // Verified save-mirror BSS addresses (docs/modding/IE1-SAVE.md, save 0xC0 -> RAM base).
+    uint32_t save_ram_base = 0;     // Save offset 0x0C0 (inventory start)
+    uint32_t player_name_addr = 0;  // Save offset 0x4C0 (Shift-JIS, 16 bytes)
+    uint32_t area_id_addr = 0;      // Save offset 0x4EC (u8 area ID)
+    uint32_t chapter_addr = 0;      // Save offset 0x50A (u8 story chapter)
+
+    // Live-verified overworld BSS addresses & pointer roots (docs/online/IE1-HOOKS.md).
+    uint32_t place_map_str_addr = 0;  // FieldPlace + 0x588: ASCII map ID e.g. "mr01b04" (16 bytes)
+    uint32_t char_mgr_ptr_addr = 0;   // Static pointer -> heap CharacterManager* (player pos/dir/anim)
+    uint32_t event_running_addr = 0;  // EventScriptManager + 0x6A64 (u32, non-zero with state)
+    uint32_t event_state_addr = 0;    // EventScriptManager + 0x6A78 (u32, non-zero with running)
+    uint32_t scene_mgr_ptr_addr = 0;  // g_app + 0x30: static pointer -> heap SceneManager* (menus)
+    uint32_t field_hud_scene_id = kIe1FieldHudSceneId;
+
+    // Optional flat-address overrides (0 by default; when set, override the pointer chain).
+    uint32_t player_pos_x_addr = 0;   // Signed 32-bit fixed-point (20.12 fx32) X coordinate
+    uint32_t player_pos_y_addr = 0;   // Signed 32-bit fixed-point (20.12 fx32) Y coordinate
+    uint32_t player_pos_z_addr = 0;   // Signed 32-bit fixed-point (20.12 fx32) Z coordinate
+    uint32_t player_facing_addr = 0;  // u8 facing direction (0..7)
+    uint32_t player_anim_addr = 0;    // u8 animation state (0=idle, 1=walk, 2=run)
+    uint32_t player_busy_addr = 0;    // u8 busy/menu/dialogue flag (non-zero = busy)
+    float coord_scale = 1.0f / 4096.0f;
+
+    bool has_direct_coord_addresses() const noexcept {
+        return player_pos_x_addr != 0 && player_pos_y_addr != 0 && player_pos_z_addr != 0;
+    }
+
+    bool has_coord_addresses() const noexcept {
+        return char_mgr_ptr_addr != 0 || has_direct_coord_addresses();
+    }
+};
+
+// Returns the verified address table for a supported European IE1 cartridge.
+Ie1OverworldAddresses ie1_overworld_addresses(Cartridge cartridge) noexcept;
+
+// --- Bounds-checked ARM9 main RAM view -------------------------------------------
+
+struct Arm9RamView {
+    const uint8_t* main_ram = nullptr;
+    size_t main_ram_size = 0;
+    int active_main_overlay = -1;
+    int active_movie_overlay = -1;
+};
+
+bool ram_read_u8(const Arm9RamView& ram, uint32_t addr, uint8_t& out) noexcept;
+bool ram_read_u16(const Arm9RamView& ram, uint32_t addr, uint16_t& out) noexcept;
+bool ram_read_u32(const Arm9RamView& ram, uint32_t addr, uint32_t& out) noexcept;
+bool ram_read_i32(const Arm9RamView& ram, uint32_t addr, int32_t& out) noexcept;
+bool ram_read_ascii(const Arm9RamView& ram, uint32_t addr, size_t max_len, std::string& out);
+
+// Resolves the live player (party slot 0) FieldEntity ARM9 address from CharacterManager* using
+// the game's own lookup (party_count > 0, leader_handle = *(mgr+0x18), matching *(slot+0x5C)
+// across 24 slots at mgr + 0x30 with stride 0xD4). Performs full ARM9 bounds and alignment checks.
+bool resolve_ie1_player_entity(const Arm9RamView& ram,
+                               uint32_t char_mgr_ptr_addr,
+                               uint32_t& out_entity_addr) noexcept;
+
+// --- Overworld state snapshot & reader -------------------------------------------
+
+struct Ie1OverworldSnapshot {
+    bool in_overworld = false;     // True when actively exploring the overworld
+    bool has_coordinates = false;  // True when x/y/z came from verified/configured coordinates
+    uint32_t map_id = 0;           // Protocol map ID in 1..kMaxMapId (0 = unknown/inactive)
+    uint8_t area_id = 0;           // Verified IE1 RAM area byte (save offset 0x4EC)
+    uint8_t chapter = 0;           // Verified IE1 RAM chapter byte (save offset 0x50A)
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+    uint8_t dir = 0;               // 8-way compass: 0=N, 1=NE, 2=E, 3=SE, 4=S, 5=SW, 6=W, 7=NW
+    uint16_t yaw_raw = 0;          // 16-bit yaw (0x0000=E, 0x4000=S, 0x8000=W, 0xC000=N)
+    uint8_t anim = 0;              // 0=idle, 1=walk, 2=run
+    bool busy = false;             // True during events, cutscenes, dialogues, menus, subscreens
+    std::string map_code;          // Verified ASCII map string e.g. "mr01b04"
+};
+
+// Maps an optional ASCII map code (e.g. "mr01b04") or fallback u8 area ID into a stable
+// protocol map_id in [0, kMaxMapId], identical across YEEF/YEEP/YEEI cartridges.
+uint32_t map_code_to_id(std::string_view map_code, uint8_t fallback_area_id) noexcept;
+
+// Reads the current IE1 overworld state safely through bounds-checked ARM9 RAM reads.
+// Returns true iff out.in_overworld is true.
+bool read_ie1_overworld_from_ram(const Arm9RamView& ram,
+                                 const Ie1OverworldAddresses& addrs,
+                                 Ie1OverworldSnapshot& out);
+
+// Optional override callback for supplying overworld snapshots (unit tests, integration
+// tests, or live runtime hooks once coordinate pointers are probed).
+using Ie1OverworldReader = std::function<bool(Ie1OverworldSnapshot& out)>;
+
+// --- Throttled movement publisher ------------------------------------------------
+
+struct MoveThrottleConfig {
+    uint64_t min_interval_ms = kMoveMinIntervalMs;  // 100 ms -> 10 Hz cap
+    float pos_deadband = kMovePosDeadband;          // Minimum movement delta in world units
+};
+
+class MoveThrottle {
+public:
+    explicit MoveThrottle(MoveThrottleConfig config = {}) noexcept;
+
+    void reset() noexcept;
+
+    // Returns true when `snapshot` should trigger a ClientMove packet at `now_ms`:
+    //   - First valid overworld snapshot since reset, OR
+    //   - map_id changed (flushes immediately, bypassing min_interval_ms), OR
+    //   - Elapsed time >= min_interval_ms AND position moved beyond pos_deadband or
+    //     dir/anim/busy changed.
+    bool should_publish(const Ie1OverworldSnapshot& snapshot, uint64_t now_ms) const noexcept;
+    void mark_published(const Ie1OverworldSnapshot& snapshot, uint64_t now_ms) noexcept;
+
+    const MoveThrottleConfig& config() const noexcept { return config_; }
+    bool has_published() const noexcept { return has_last_; }
+    uint32_t last_map_id() const noexcept { return last_map_id_; }
+    uint64_t last_sent_ms() const noexcept { return last_sent_ms_; }
+    uint64_t published_count() const noexcept { return published_count_; }
+
+private:
+    MoveThrottleConfig config_;
+    bool has_last_ = false;
+    uint32_t last_map_id_ = 0;
+    float last_x_ = 0.0f;
+    float last_y_ = 0.0f;
+    float last_z_ = 0.0f;
+    uint8_t last_dir_ = 0;
+    uint8_t last_anim_ = 0;
+    bool last_busy_ = false;
+    uint64_t last_sent_ms_ = 0;
+    uint64_t published_count_ = 0;
+};
+
+// --- Sanitized HUD state ---------------------------------------------------------
+
+// Converts untrusted UTF-8 server/chat text into single-line printable 7-bit ASCII safe for
+// SDL_RenderDebugText: strips ANSI escape sequences and control characters, folds common
+// Latin accents, collapses whitespace, and caps length to max_chars (with "..." ellipsis).
+std::string sanitize_hud_text(std::string_view input, size_t max_chars = kMaxHudNoticeChars);
+
+struct OnlineHudState {
+    bool visible = false;               // Strictly false in Solo / Dormant mode
+    OnlineState state = OnlineState::Dormant;
+    uint16_t channel_id = 0;
+    uint32_t map_id = 0;
+    size_t visible_players = 0;
+    size_t online_players = 0;
+    size_t max_players = 0;
+    size_t queue_position = 0;
+    size_t queue_len = 0;
+    uint64_t estimated_wait_secs = 0;
+    int64_t rtt_ms = -1;
+    std::string status_line;            // Printable ASCII badge text
+    std::string notice_line;            // Printable ASCII chat/server toast (empty if expired)
+};
+
+// --- OnlineSessionController -----------------------------------------------------
+
+struct OnlineSessionOptions {
+    OnlineBridgeOptions bridge_options;
+    MoveThrottleConfig throttle;
+    std::optional<Ie1OverworldAddresses> addresses_override;
+    Ie1OverworldReader overworld_reader;
+    size_t max_tracked_players = kDefaultMaxTrackedPlayers;
+    uint64_t stale_player_timeout_ms = kDefaultStalePlayerTimeoutMs;
+    uint64_t interp_window_ms = kDefaultInterpWindowMs;
+    uint64_t notice_ttl_ms = kDefaultNoticeTtlMs;
+    size_t max_messages_per_tick = kDefaultMaxMessagesPerTick;
+};
+
+struct OnlineTickReport {
+    size_t messages_processed = 0;
+    size_t players_evicted = 0;
+    bool move_sent = false;
+    bool map_changed = false;
+};
+
+class OnlineSessionController {
+public:
+    // Strictly dormant when default-constructed: zero heap allocations, zero threads, zero
+    // sockets, zero RAM polling.
+    OnlineSessionController() noexcept;
+    ~OnlineSessionController();
+
+    OnlineSessionController(const OnlineSessionController&) = delete;
+    OnlineSessionController& operator=(const OnlineSessionController&) = delete;
+
+    // Checks NTR_ONLINE_SERVER + NTR_ONLINE_TICKET first. Returns false immediately with zero
+    // allocations and zero logs when unset (Solo mode). When set, enforces European IE1
+    // cartridge scope before starting OnlineBridge.
+    bool start_from_env(std::string_view game_code_or_id, OnlineSessionOptions options = {});
+
+    // Explicit start with caller-supplied OnlineConfig (for tests or programmatic launch).
+    // Enforces European IE1 cartridge scope and zeroes credentials on rejection.
+    bool start(std::string_view game_code_or_id,
+               OnlineConfig config,
+               OnlineSessionOptions options = {});
+
+    // Cleanly disconnects OnlineBridge, resets session state, and returns to Dormant.
+    // Safe and zero-cost to call repeatedly or in Solo mode.
+    void stop();
+
+    // Lock-free / single-branch activity check safe to call every game frame.
+    bool is_active() const noexcept { return active_; }
+    OnlineState state() const noexcept {
+        return active_ ? bridge_.state() : OnlineState::Dormant;
+    }
+    bool is_welcomed() const noexcept { return welcomed_; }
+
+    // Per-frame pump: drains bounded inbound messages, updates RemotePlayerTracker + HUD state,
+    // reads IE1 overworld state, and publishes throttled ClientMove frames when connected.
+    // Immediate no-op in Solo mode.
+    OnlineTickReport tick(const Arm9RamView& ram, uint64_t now_ms);
+    OnlineTickReport tick(uint64_t now_ms);
+
+    // Applies a single decoded ServerMessage directly (also exposed for deterministic unit tests).
+    void apply_server_message(const ServerMessage& msg, uint64_t now_ms);
+
+    // Builds the current sanitized HUD snapshot. Strictly returns visible=false in Solo mode.
+    OnlineHudState hud_state(uint64_t now_ms) const;
+
+    // Convenience outbound helpers (no-op returning false when inactive).
+    bool send_chat(ChatChannel channel, std::string text);
+    bool send_ping(uint64_t seq);
+    bool switch_channel(uint16_t channel_id);
+
+    Cartridge cartridge() const noexcept { return cartridge_; }
+    bool chat_restricted_by_age() const noexcept { return chat_restricted_by_age_; }
+    const Ie1OverworldAddresses& addresses() const noexcept { return addresses_; }
+    const RemotePlayerTracker& tracker() const noexcept { return tracker_; }
+    const MoveThrottle& throttle() const noexcept { return throttle_; }
+    const Ie1OverworldSnapshot& last_snapshot() const noexcept { return last_snapshot_; }
+    uint16_t channel_id() const noexcept { return current_channel_id_; }
+    uint32_t map_id() const noexcept { return current_map_id_; }
+    size_t queue_position() const noexcept { return queue_position_; }
+    size_t queue_len() const noexcept { return queue_len_; }
+    uint64_t estimated_wait_secs() const noexcept { return estimated_wait_secs_; }
+    OnlineStats bridge_stats() const noexcept { return bridge_.stats(); }
+
+private:
+    void set_notice(std::string text, uint64_t now_ms);
+    void reset_session_state() noexcept;
+
+    bool active_ = false;
+    bool welcomed_ = false;
+    bool chat_restricted_by_age_ = false;
+
+    Cartridge cartridge_ = Cartridge::Ie1Fr;
+    Ie1OverworldAddresses addresses_;
+    Ie1OverworldReader overworld_reader_;
+
+    OnlineBridge bridge_;
+    RemotePlayerTracker tracker_;
+    MoveThrottle throttle_;
+    Ie1OverworldSnapshot last_snapshot_;
+
+    std::string local_character_id_;
+    std::string local_name_;
+    uint32_t current_map_id_ = 0;
+    uint16_t current_channel_id_ = 0;
+    size_t online_players_ = 0;
+    size_t max_players_ = 0;
+    size_t queue_position_ = 0;
+    size_t queue_len_ = 0;
+    uint64_t estimated_wait_secs_ = 0;
+
+    uint64_t notice_ttl_ms_ = kDefaultNoticeTtlMs;
+    size_t max_messages_per_tick_ = kDefaultMaxMessagesPerTick;
+    std::string notice_text_;
+    uint64_t notice_expires_ms_ = 0;
+
+    std::vector<ServerMessage> scratch_msgs_;
+};
+
+}  // namespace ntr::online

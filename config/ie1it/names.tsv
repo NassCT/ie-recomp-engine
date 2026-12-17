@@ -392,3 +392,7 @@ itcm	0x01ff81e4	OSi_DoBoot	port ie1: same function sizes as there, 3 neighbours 
 itcm	0x01ff82b4	OSi_CpuClear32	port ie1: same function sizes as there, 3 neighbours on each side
 itcm	0x01ff82c8	OSi_ReloadRomData	port ie1: same function sizes as there, 3 neighbours on each side
 itcm	0x01ff845c	MIi_DmaSetParameters	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x0203f0dc	Input_PollTouch	calls TP_RequestSamplingAsync and TP_WaitRawResult into a ring of 3 TPData (0x020C4960), then copies the last good one to 0x020C4920 for the touch listeners (YEEI: checked byte-for-byte)
+main	0x0209b438	Bag_SetPlace	stores x, y (halfwords) at r0 + 0x938, 0x93A; called by the drag of the bag icon (ov000 0x021058E4) (YEEI: checked byte-for-byte)
+main	0x0209b448	Bag_GetPlace	reads the place stored by Bag_SetPlace into *r1, *r2, x clamped to 1..224 (0 or less: 224), y to 1..160 (YEEI: checked byte-for-byte)
+ov000	0x021056ec	FieldMenu_OnTouch	the field menu's touch handler (r0: the menu in r9, r1: the touch point in r8), called every frame on the field; drags the bag icon (calls Bag_SetPlace at 0x021058E4) (YEEI: checked byte-for-byte)

@@ -110,7 +110,6 @@ Traduction de en.md : mêmes versions, mêmes entrées.
 ## 0.1.54
 
 ### Ajouté
-- **Inazuma Eleven 2 en anglais** : les cartouches européennes, Firestorm et Blizzard, sont maintenant prises en charge, avec leurs propres sauvegardes, réglages, succès et présence Discord, et le menu pause en anglais.
 - **Textures lissées** : une nouvelle option (launcher : Réglages, Affichage ; menu pause : Affichage) filtre les images de la 3D au lieu de montrer leurs pixels, sans bord sombre autour des feuillages et des grillages. Coupée par défaut, comme sur DS ; seulement avec la résolution 3D au-dessus de ×1.
 
 ## 0.1.53

@@ -296,6 +296,33 @@ void test_fade() {
     ntr::audio_fade(f.data(), 200, true, true, 64);
     expect(f[0] == 0 && f[1] == 0 && f[2 * 32] == 500 && f[2 * 100] == 1000 && f[2 * 199] == 0,
            "fade in and out");
+
+    // DS-4: a single-sided fade uses up to `count` samples (not halved to count / 2).
+    std::vector<int16_t> fin(64 * 2, 1000);
+    ntr::audio_fade(fin.data(), 64, true, false, 64);
+    expect(fin[0] == 0 && fin[2 * 32] == 500 && fin[2 * 63] == 984,
+           "single-sided fade_in uses full len up to count");
+
+    std::vector<int16_t> fout(64 * 2, 1000);
+    ntr::audio_fade(fout.data(), 64, false, true, 64);
+    expect(fout[0] == 984 && fout[2 * 31] == 500 && fout[2 * 63] == 0,
+           "single-sided fade_out uses full len up to count");
+
+    // Degenerate bounds: must not crash or divide by zero.
+    std::vector<int16_t> tiny(2, 1000);
+    ntr::audio_fade(tiny.data(), 1, true, true, 64);
+    ntr::audio_fade(tiny.data(), 0, true, true, 64);
+    ntr::audio_fade(tiny.data(), 1, true, false, 0);
+    expect(tiny[0] == 1000, "degenerate audio_fade bounds are safe");
+}
+
+// DS-5: exiting fast-forward after a pushed (faded-out) frame must fade in the next normal frame.
+void test_fast_forward_exit() {
+    AudioPacer pacer(kTarget, 1.0);
+    const AudioPacer::Decision ff = pacer.next(0, 547, true, 0);
+    expect(ff.push && ff.fade_out, "fast-forward frame pushed and faded out");
+    const AudioPacer::Decision normal = pacer.next(547, 547, false, 0);
+    expect(normal.push && normal.fade_in, "first normal frame after pushed FF frame fades in");
 }
 
 }  // namespace
@@ -313,6 +340,7 @@ int main() {
     test_hiccup_gap();
     test_tail();
     test_fade();
+    test_fast_forward_exit();
     if (g_failures == 0) std::printf("ok\n");
     return g_failures == 0 ? 0 : 1;
 }

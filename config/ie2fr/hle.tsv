@@ -2,7 +2,7 @@
 # name	hle_id	reason
 # The names were ported from IE3's config by tools/port_names.py (same NitroSDK and CodeWarrior code).
 # IE3's text and furigana hooks are left out: they fixed IE3's translation. The HD text hooks
-# are kept, with IE2's addresses in runtime/src/game_ie2fr.h (feuille de route 3.5).
+# are kept, with IE2's addresses in runtime/src/game_ie2fr.h (roadmap 3.5).
 _ll_mul	ll_mul	CodeWarrior runtime -> native 64-bit math
 _ll_sdiv	ll_sdiv	native; entry shares body with _ll_mod
 _ll_mod	ll_mod	native

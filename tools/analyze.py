@@ -92,7 +92,7 @@ def cmd_dsd(args):
     if found != DSD_VERSION:
         sys.exit(f"error: dsd {found} found, this pipeline is pinned to {DSD_VERSION}")
 
-    catalog = json.loads((CONFIG / "dumps.json").read_text())
+    catalog = json.loads((CONFIG / "dumps.json").read_text(encoding="utf-8"))
     retail = next(d for d in catalog["dumps"] if d["variant"] == catalog["canonical"])
     with open(args.rom, "rb") as f:
         sha1 = hashlib.file_digest(f, "sha1").hexdigest()
@@ -133,7 +133,7 @@ def load_names() -> dict[str, dict[int, str]]:
     path = CONFIG / "names.tsv"
     by_module: dict[str, dict[int, str]] = {}
     first_use: dict[str, str] = {}
-    for number, line in enumerate(path.read_text().splitlines(), 1):
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip() or line.startswith("#"):
             continue
         module, address, name, *_ = line.split("\t")
@@ -153,10 +153,12 @@ def cmd_names(args):
     applied = 0
     for module, table in load_names().items():
         path = symbols_file(module)
-        lines = path.read_text().splitlines()
+        lines = path.read_text(encoding="utf-8").splitlines()
         named = set()
         for index, line in enumerate(lines):
             fields = line.split(" ")
+            if len(fields) < 2:
+                continue
             address = symbol_address(fields)
             # Labels are the extra entry points inside a function (e.g. _ll_sdiv).
             if address in table and fields[1].startswith(("kind:function", "kind:label")):
@@ -166,7 +168,7 @@ def cmd_names(args):
         missing = sorted(set(table) - named)
         if missing:
             sys.exit(f"error: {module}: no dsd function or label at " + ", ".join(f"{a:#010x}" for a in missing))
-        path.write_text("\n".join(lines) + "\n")
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         applied += len(named)
         print(f"{module}: {len(named)} names")
     print(f"applied {applied} names; rebuild with 'tools/analyze.py ghidra'")
@@ -175,34 +177,61 @@ def cmd_names(args):
 def read_sections(path: Path) -> list[tuple[int, int, str]]:
     """(start, end, kind) of every section line of a dsd delinks.txt."""
     sections = []
-    for line in path.read_text().splitlines():
+    for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
         fields = dict(f.split(":", 1) for f in line.split()[1:] if ":" in f)
         if "start" in fields and "end" in fields and "kind" in fields:
-            sections.append((int(fields["start"], 16), int(fields["end"], 16), fields["kind"]))
+            start, end = int(fields["start"], 16), int(fields["end"], 16)
+            if end < start:
+                sys.exit(f"error: {path}:{lineno}: inverted section range {start:#x}..{end:#x}")
+            sections.append((start, end, fields["kind"]))
     return sections
 
 
 # ---- manifest ----------------------------------------------------------------------------
 
+def _parse_mode(mode: str, where: str) -> str:
+    if mode not in ("arm", "thumb"):
+        sys.exit(f"error: {where}: invalid routine mode '{mode}' (expected 'arm' or 'thumb')")
+    return mode
+
+
 def module_rows(name: str, base: str, data, symbols: Path) -> list[str]:
     rows = [f"module\t{name}\t{base}\t{data}"]
     rows += [f"section\t{start:#010x}\t{end:#010x}\t{kind}" for start, end, kind in
              read_sections(symbols.parent / "delinks.txt")]
-    for line in symbols.read_text().splitlines():
-        fields = line.split(" ")
-        kind, address = fields[1], fields[-1][len("addr:"):]
-        if kind.startswith("kind:function("):
+    for lineno, line in enumerate(symbols.read_text(encoding="utf-8").splitlines(), 1):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        fields = stripped.split()
+        if len(fields) < 3:
+            continue
+        kind = fields[1]
+        addr_field = next((f[len("addr:"):] for f in fields[2:] if f.startswith("addr:")), None)
+        if addr_field is None:
+            sys.exit(f"error: {symbols}:{lineno}: missing addr field")
+        where = f"{symbols}:{lineno}"
+        if kind.startswith("kind:function(") and kind.endswith(")"):
             params = kind[len("kind:function("):-1].split(",")
-            size = next(p[len("size="):] for p in params if p.startswith("size="))
-            rows.append(f"func\t{address}\t{size}\t{params[0]}\t{fields[0]}")
-        elif kind.startswith("kind:label("):
-            rows.append(f"entry\t{address}\t{kind[len('kind:label('):-1]}\t{fields[0]}")
+            mode = _parse_mode(params[0], where)
+            size = next((p[len("size="):] for p in params if p.startswith("size=")), None)
+            if size is None:
+                sys.exit(f"error: {where}: function missing size parameter")
+            int(addr_field, 16)
+            int(size, 0)
+            rows.append(f"func\t{addr_field}\t{size}\t{mode}\t{fields[0]}")
+        elif kind.startswith("kind:label(") and kind.endswith(")"):
+            mode = _parse_mode(kind[len("kind:label("):-1].split(",")[0], where)
+            int(addr_field, 16)
+            rows.append(f"entry\t{addr_field}\t{mode}\t{fields[0]}")
     return rows
 
 
 def config_rows(file: str) -> list[list[str]]:
     """The tab-separated rows of config/<game>/<file>, without comments and blank lines."""
-    text = (CONFIG / file).read_text()
+    text = (CONFIG / file).read_text(encoding="utf-8")
     return [line.split("\t") for line in text.splitlines() if line.strip() and not line.startswith("#")]
 
 
@@ -212,8 +241,9 @@ def cmd_manifest(args):
     With --template, the modules are named {modules}/arm9/arm9.bin, ... (what the kit's
     extraction writes on the player's PC) and no game file is read.
     """
-    arm9 = json.loads((CONFIG / "layout" / "retail.json").read_text())["arm9"]
-    overlays = json.loads((CONFIG / "layout" / "retail.json").read_text())["overlays"]
+    layout = json.loads((CONFIG / "layout" / "retail.json").read_text(encoding="utf-8"))
+    arm9 = layout["arm9"]
+    overlays = layout["overlays"]
     autoloads = (("itcm", arm9["autoloads"][0]), ("dtcm", arm9["autoloads"][1]))
     out = work_dir("recomp")
     out.mkdir(parents=True, exist_ok=True)
@@ -234,14 +264,24 @@ def cmd_manifest(args):
 
     modules = [("main", arm9["ram_address"], data["main"])]
     modules += [(name, block["ram_address"], data[name]) for name, block in autoloads]
+    known_overlays = {f"ov{ov['id']:03d}" for ov in overlays}
     only = set(args.overlays or ())
+    unknown = sorted(only - known_overlays)
+    if unknown:
+        sys.exit("error: unknown overlay(s): " + ", ".join(unknown))
     for ov in overlays:
         name = f"ov{ov['id']:03d}"
         if not only or name in only:
             modules.append((name, ov["ram_address"], f"{overlay_dir}/{name}.bin"))
 
     blobs: dict[str, list[str]] = {}
-    for module, address, size, mode, name, *_ in config_rows("code_blobs.tsv"):
+    for row in config_rows("code_blobs.tsv"):
+        if len(row) < 5:
+            sys.exit(f"error: code_blobs.tsv: expected at least 5 columns, got {len(row)}")
+        module, address, size, mode, name, *_ = row
+        _parse_mode(mode, f"code_blobs.tsv ({name})")
+        if int(size, 0) <= 0:
+            sys.exit(f"error: code_blobs.tsv ({name}): non-positive blob size {size}")
         blobs.setdefault(module, []).append(f"func\t{int(address, 16):#010x}\t{size}\t{mode}\t{name}")
 
     rows = []
@@ -250,7 +290,7 @@ def cmd_manifest(args):
         rows += blobs.get(name, [])
     rows += [f"hle\t{name}\t{hle_id}" for name, hle_id, *_ in config_rows("hle.tsv")]
     manifest = args.template or out / "manifest.tsv"
-    manifest.write_text("\n".join(rows) + "\n")
+    manifest.write_text("\n".join(rows) + "\n", encoding="utf-8")
     print(f"manifest: {manifest} ({len(modules)} modules)")
 
 
@@ -269,7 +309,7 @@ def ghidra_env() -> tuple[Path, dict]:
 
 def cmd_ghidra(args):
     ghidra, env = ghidra_env()
-    layout = json.loads((CONFIG / "layout" / "retail.json").read_text())
+    layout = json.loads((CONFIG / "layout" / "retail.json").read_text(encoding="utf-8"))
     arm9 = layout["arm9"]
     extract = work_dir("extract") / "retail"
     dsd_arm9 = CONFIG / "dsd" / "arm9"
@@ -295,7 +335,7 @@ def cmd_ghidra(args):
         rows.append(f"overlay\t{name}\t{ov['ram_address']}\t{overlays / (name + '.bin')}\t"
                     f"{dsd_arm9 / 'overlays' / name / 'symbols.txt'}")
     manifest = out / "manifest.tsv"
-    manifest.write_text("\n".join(rows) + "\n")
+    manifest.write_text("\n".join(rows) + "\n", encoding="utf-8")
 
     run([ghidra / "support" / "analyzeHeadless", out, GAME,
          "-import", static, "-overwrite",
@@ -328,7 +368,7 @@ def run_post_script(script: str, *script_args) -> None:
 def run_query_script(script: str, result_name: str, targets: list[str]):
     result = work_dir("ghidra") / result_name
     run_post_script(script, result, *targets)
-    print(result.read_text())
+    print(result.read_text(encoding="utf-8"))
 
 
 def cmd_decompile(args):

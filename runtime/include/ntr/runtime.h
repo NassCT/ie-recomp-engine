@@ -42,6 +42,15 @@ std::string host_data_path();
 // by the launcher), otherwise screenshots/ inside the data directory.
 std::string host_shots_path();
 
+// Overrides host_base_path() (module assets: .pak, achievements/) and host_data_path()
+// (player settings, saves/, savestates/, mods/, logs/) when launched as a dynamic game module
+// by the single host app (decision 0010).
+void host_set_paths(const std::string& base_dir, const std::string& data_dir);
+
+// Marks this run as hosted inside the single Android app's dynamic module loader, preserving
+// mobile defaults (suspend_state and phone touch layout) and disabling legacy APK asset unpack.
+void host_set_module_mode(bool enabled, bool preserve_suspend_state, bool preserve_phone_layout);
+
 // Records the command line (UTF-8, argv[0] first) so the pause menu can restart the game.
 void host_set_command_line(const std::vector<std::string>& args);
 

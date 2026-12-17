@@ -1,35 +1,72 @@
-# Android (roadmap 2.7.e, preview)
+# Android (roadmap 2.7.e, decision 0010)
 
-The game runs on Android phones and tablets (Android 7.0 or later, 64-bit ARM). No game code
-and no game data are ever distributed: the app is made **on the player's PC** from their own
-cartridge, exactly like the PC game (study `docs/etudes/2026-12-06-android.md` of
-ie-recomp-projet, option A), then copied by the player to their phone.
+IE Recomp on Android is a **single signed host application** (`io.github.nassct.ierecomp`) that
+bundles the mobile launcher UI, SDL3, and a game-free native module loader
+(`libie_recomp_host.so`) — with **no game code and no game data**.
 
-## How the app is made
+Each game (IE1, IE2 Tempête de Feu / Glace, IE2 EU, ...) is compiled **on the player's PC**
+from their own cartridge into a private **game module** (`.iemod` archive) containing its
+shared library (`libie1.so`, `libie2.so`, ...), its data package, achievements and a verified
+`module.json` manifest. The player imports modules into the single host app (via Android's
+Storage Access Framework; Wi-Fi QR transfer follows in the launcher), which stores them inside
+its private directory, marks every `.so` read-only (Android 14+ safer dynamic code loading) and
+loads them dynamically inside an isolated, non-exported `:game` process.
 
-| Part | Where it comes from |
+Standalone per-game launcher intents are never exported: game modules declare
+`NTR_MODULE_FLAG_HOST_ONLY` / `host_only: true` and refuse to run outside
+`io.github.nassct.ierecomp`.
+
+## Architecture (decision 0010)
+
+| Part | Role |
 |---|---|
-| `runtime.apk`: SDL3's Java side (`SDLActivity`), `libSDL3.so`, the manifest, the icon; no game | built by Gradle from `android/` on the release runner (`tools/android.py template`), shipped in the kit's Android add-on |
-| `lib/arm64-v8a/libmain.so`: the runtime and the game's generated C++ | compiled on the player's PC with Android's NDK (the launcher downloads it once the player has accepted its licence) |
-| `assets/game/<stem>.pak`, `assets/game/achievements/` | the player's own data package, made from their cartridge |
-| the signature (APK Signature Scheme v2, ECDSA P-256) | a key made on the player's PC and kept there, never in a repository |
+| Host app (`android/`, `io.github.nassct.ierecomp`) | Single exported `LauncherActivity` (game library picker, `.iemod` / `.zip` / `.so` module installer, trust-on-first-use PC key pinning) + non-exported `GameActivity` (`android:process=":game"`, extends `SDLActivity`). Holds `libSDL3.so` and `libie_recomp_host.so`, never any game code or data. |
+| Native host loader (`android/host/host_loader.cpp` -> `libie_recomp_host.so`) | Invoked by `GameActivity` (`ntr_android_host_main`). Re-validates `module.json`, path containment, read-only permissions and SHA-256, `dlopen()`s the game's `.so`, checks ABI v1 + engine version + `NTR_MODULE_FLAG_HOST_ONLY`, and calls `ntr_module_run(&host_ctx)`. |
+| C Module ABI (`runtime/include/ntr/module_abi.h`) | Pure C contract (`NTR_MODULE_ABI_VERSION = 1`, `NTR_MODULE_MAGIC = 0x4D52544E`) exporting `ntr_module_describe()` and `ntr_module_run(const NtrHostContext*)`. |
+| C++ Module loader (`runtime/include/ntr/module_loader.h`, `runtime/src/module_loader.cpp`) | Portable `module.json` parser/validator, `.iemod`/`.zip` installer, SHA-256 verifier, read-only permission enforcer and RAII `DynamicGameModule` (`dlopen`/`dlsym`). Unit-tested directly on Linux x86_64. |
+| Game module (`lib/arm64-v8a/lib<stem>.so` + `module.json` + `game/<stem>.pak` + `game/achievements/`) | Compiled on the player's PC with the Android NDK (`-DNTR_ANDROID_MODULE=ON`, default on Android) and packaged as `<stem>.iemod`. |
+| Transitional fallback APK (`tools/android.py package`, `-DNTR_ANDROID_MODULE=OFF`) | Kept during transition per decision 0010 item 4; packages `libmain.so` and `assets/game/` into a locally signed APK. |
 
-The launcher (IE Recomp, `src-tauri/src/android.rs` and `apk.rs`) does all of it for players:
-Settings › Android. `tools/android.py` is the developers' way:
+## Developer commands (`tools/android.py`)
 
 ```sh
-python3 tools/android.py sdl                    # SDL's Android archive -> build/android/sdl3/ (a prefix)
-python3 tools/android.py template               # build/android/runtime.apk (Android SDK + Gradle)
-python3 tools/android.py build --game ie2fr     # libmain.so with the NDK in ANDROID_NDK_HOME
-python3 tools/android.py package --game ie2fr   # aligned APK, signed with apksigner and a key of
-                                                # build/android/ (made with keytool)
+python3 tools/android.py sdl                    # SDL's Android archive -> build/android/sdl3/
+python3 tools/android.py host                   # libie_recomp_host.so (game-free host loader, NDK)
+python3 tools/android.py template               # build/android/runtime.apk (single host app, SDK + Gradle)
+python3 tools/android.py build --game ie2fr     # libie2.so game module with ANDROID_NDK_HOME
+python3 tools/android.py module --game ie2fr    # build/android/ie2firestorm.iemod (verified manifest + SHA-256)
 ```
 
-The SDK and the NDK are not installed by the tool: their licence is accepted by whoever installs
-them. The `Android` workflow (`.github/workflows/android.yml`, public repository only) builds the
-runtime APK, compiles the runtime with the runner's NDK and makes the add-on as an artifact; the
-release adds the add-on (`ie-recomp-kit-<version>-android.zip`, `tools/release.py --platform
-android`) when the repository variable `ANDROID_KIT` is `true`.
+For the transitional fallback APK:
+
+```sh
+python3 tools/android.py build --game ie2fr --legacy-apk
+python3 tools/android.py package --game ie2fr
+```
+
+Nothing here accepts a licence: the Android SDK and NDK must already be installed by whoever
+uses them (the licence is theirs to accept). The `Android` workflow
+(`.github/workflows/android.yml`, public repository only) builds the host APK, compiles the
+runtime and `ie-recomp-host` for arm64 with the runner's NDK, and stages the Android add-on
+(`ie-recomp-kit-<version>-android.zip`, `tools/release.py --platform android`) when `ANDROID_KIT`
+is `true`. `tools/check_package.py --android` verifies both the standalone `build/android/runtime.apk`
+and the Android add-on archive (including its nested `runtime.apk`, refusing any `assets/game/`,
+`.iemod`, `module.json`, `libie*.so` other than `libie_recomp_host.so`, or `libmain.so`) in both
+`android.yml` and `release.yml`.
+
+## Module bundle format (`.iemod`)
+
+A `.iemod` file is a standard ZIP archive with:
+
+- `module.json`: `format_version` (`1`), `abi_version` (`1`), `host_only` (`true`),
+  `engine_version` (must match the host app's `VERSION`), `sdl_version`, `abi` (`arm64-v8a`),
+  `module_id` (`ie1`, `ie2firestorm`, `ie2blizzard`, ...), `game_id`, `game_code`, `region`,
+  `languages`, `title`, optional `subtitle`, `library` (`lib/arm64-v8a/lib<stem>.so`),
+  `library_sha256`, `pak` (`game/<stem>.pak`), `pak_sha256`, optional `achievements`, and
+  optional `signer_fingerprint` / `signature` (player PC signing key fingerprint, pinned on
+  first import).
+- `lib/arm64-v8a/lib<stem>.so` (stored uncompressed).
+- `game/<stem>.pak` (stored uncompressed) and `game/achievements/...`.
 
 ## The add-on
 
@@ -44,36 +81,34 @@ ie-recomp-kit/
   licenses/SDL3.txt
 ```
 
-The NDK is pinned (r29, sizes and SHA-1 from Android's repository). The launcher compiles with
-`clang++ --target=aarch64-linux-android24 -fPIC -fno-stack-protector`, the generated code at
-`-O1`, the rest at `-O2`, and links `-shared -lSDL3 -landroid -llog -static-libstdc++
--Wl,-z,max-page-size=16384` (16 KiB pages, as Android 15 devices may use).
+The NDK is pinned (r29, sizes and SHA-1 from Android's repository). Game modules compile with
+`clang++ --target=aarch64-linux-android24 -fPIC -fno-stack-protector -DNTR_ANDROID_MODULE=1`,
+the generated code at `-O1`, the rest at `-O2`, and link `-shared -lSDL3 -landroid -llog
+-static-libstdc++ -Wl,-soname,lib<stem>.so -Wl,-z,max-page-size=16384` (16 KiB pages, as
+Android 15 devices may use).
 
 ## On the phone
 
-- **Files**: `host_base_path()` is the app's folder on the shared storage,
-  `Android/data/io.github.nassct.ierecomp/files/` (a PC sees it over USB, so saves can be copied
-  in and out), or the internal one when the shared storage is not writable. The settings file,
-  `saves/`, `savestates/` and `mods/` live there as on a PC.
-- **The data package**: the APK carries it under `assets/game/`; on the first launch (and after
-  an update that changes it) `host_unpack_bundle` (`runtime/src/android.cpp`, `bundle.cpp`) copies
-  it to the app's folder, where the game reads it as on a PC. A stamp (`.bundle`) skips the copy
-  when nothing changed.
+- **Private storage layout**: inside `Context.getFilesDir()`, `modules/<module_id>/` stores the
+  unpacked module (with `lib<stem>.so` marked read-only) and `data/<module_id>/` stores the
+  player's settings (`.ini`), `saves/`, `savestates/`, `mods/` and `logs/`. Updating or
+  removing a module keeps `data/<module_id>/` intact so player saves are preserved.
 - **Renderer**: Auto takes SDL's default (OpenGL ES 2); Vulkan can be chosen in the menu.
 - **Sound**: SDL's audio (AAudio, or OpenSL ES on older phones).
-- **Settings**: the first settings file of a phone uses `layout = phone` and `resolution_3d = 1`
-  (`config.cpp`, `for_version`); the rest are the PC's defaults (decided by the owner on
-  2026-12-10). Full screen always.
+- **Settings**: `GameLaunchConfig` and `config_set_mobile_defaults` preserve `layout = phone`,
+  `phone_screens = auto`, `resolution_3d = 1`, `[touch] controls = auto` and `[game] suspend_state = true`
+  without overwriting an existing player `.ini`. Full screen always (`widescreen` and `second_window`
+  do not apply in the phone layout).
 - **Background**: when the app goes to the background (home button, a call), the game pauses its
   sound, flushes the save card and the achievements and takes a savestate in slot 0 (`[game]
   suspend_state`, on by default). If Android closes the app while it is away, the next launch
-  starts again from that state (« Back where you left off ») and deletes it; a state of another
+  starts again from that state ("Back where you left off") and deletes it; a state of another
   build is dropped. Back from the background, the state is deleted and the game goes on.
 - **Back button**: opens and closes the pause menu.
 
 ### Savestates and a moving library
 
-Android loads `libmain.so` at a different address on every launch, and a savestate holds the
+Android loads `lib<stem>.so` at a different address on every launch, and a savestate holds the
 fiber stacks, full of return addresses into the game's code. `runtime/src/fiber.cpp` therefore
 records where the game's image was (`fiber_image_base`, and the image's size from
 `dl_iterate_phdr`) and, when a state is loaded into an image that moved, adds the distance to
@@ -115,17 +150,20 @@ printf '[video]\nlayout = phone\n[touch]\ncontrols = on\n' > /tmp/phone.ini
 NTR_CONFIG=/tmp/phone.ini NTR_WINDOW_SIZE=405x900 build/cmake-rel-ie2fr/game/ie2
 ```
 
-Tests: `tools/tests/test_android.py` (layouts and fingers, hiding by hand, the face buttons'
-diamond and the autohide timing, `tools/tests/cpp/touch_pad_test.cpp`; APK alignment of
-`tools/android.py`), `tools/tests/test_ie2_android.py` (savestates across a moved image, the phone
-layout drawn, fast forward left on after a tap, A's letter centred, faded out by `autohide`, only
-the handle when hidden by hand).
+## Automated tests (runnable on Linux without an Android SDK)
+
+- `tools/tests/test_android.py`:
+  - `TouchPadTest` (`tools/tests/cpp/touch_pad_test.cpp`): phone layouts, finger routing, manual hide, face button diamond and autohide timing.
+  - `ModuleAbiLoaderCppTest` (`tools/tests/cpp/module_loader_test.cpp`): compiles real Linux x86_64 test modules (`libie1.so`, `libie2.so`, negative ABI/magic/engine/standalone/missing-symbol modules) and `libie_recomp_host.so`, installs `.iemod` bundles, verifies read-only permissions, SHA-256, `dlopen`/`dlsym`, `ntr_module_describe` / `ntr_module_run` and mobile config defaults.
+  - `ModulePackagingTest`: `.iemod` packaging and verification for IE1, IE2 Firestorm and IE2 Blizzard.
+  - `AndroidManifestAndGradleTest`: enforces single exported `LauncherActivity`, non-exported `:game` `GameActivity` with zero intent-filters, and Gradle/ABI pin agreement.
+  - `AndroidJavaBridgeTest` (`tools/tests/java/AndroidModuleHostTest.java`): runs pure Java 8 JVM tests on `ModuleManifest`, `GameLaunchConfig` and `ModuleStore` against Python-packed `.iemod` bundles, and compile-verifies `LauncherActivity`, `GameActivity` and `ModuleBridge` with `javac --release 8`.
+  - `ApkPackingTest`: legacy transition APK alignment and version stem checks.
+- `tools/tests/test_ie2_android.py`: savestates across a moved image (`-DNTR_PIE=ON`), phone layout rendering and touch controls.
 
 ## Not done yet
 
-- Never run on a real phone: the first test is the owner's (see the journal).
-- One app id (`io.github.nassct.ierecomp`) for every game and version: one version per phone.
-- The first launch copies the data package (about 260 MB) with no picture on screen yet.
-- No storage-access dialog to import a save from elsewhere: saves are copied over USB into
-  `Android/data/io.github.nassct.ierecomp/files/saves/`.
-- Mods: copied the same way into `mods/`; nothing in the app to install them.
+- Real device test of the single host APK (`LauncherActivity` -> `.iemod` import -> `:game` `GameActivity` -> `libie_recomp_host.so` -> `libie2.so`) with Android SDK / NDK installed by the owner.
+- PC launcher (Tauri 2) UI & Rust export of `.iemod` bundles and local Wi-Fi QR transfer.
+- Full Tauri 2 mobile launcher WebView UI (replaces the minimal native `LauncherActivity` picker once ready) and SAF save/mod import-export.
+- Project signing key for releasing the single signed host APK via GitHub `releases/latest` and Obtainium.

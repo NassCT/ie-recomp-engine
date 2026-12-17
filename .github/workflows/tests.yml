@@ -8,8 +8,7 @@ on:
   push:
   pull_request:
 
-permissions:
-  contents: read
+permissions: {}
 
 # Automatic runs only on the public repository (free minutes); on the private one, start it by hand.
 jobs:
@@ -20,13 +19,52 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
       - name: Install the ARM64 cross compiler and qemu (test_fiber.py, roadmap 2.7.e)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y g++-aarch64-linux-gnu qemu-user
+      - name: Check known_dumps headers match dumps.json
+        run: python tools/gen_known_dumps.py --check
+      - name: Check embedded shaders match runtime/shaders/
+        run: python tools/shaders.py --check
+      - name: Check UI translation catalogues
+        run: python tools/ui_lang.py check
+      - name: Check release notes parity
+        run: python tools/release_notes.py --check
+      - name: Build ntr-recomp (for test_recomp_semantics and test_recomp_switch)
+        run: |
+          cmake -S recompiler -B build/ci/recompiler -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/ci/recompiler --config Release --target ntr-recomp
       - name: Run the test suite
         run: python -m unittest discover -s tools/tests -t tools -v
+
+  asan-ubsan:
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Check known_dumps headers match dumps.json
+        run: python3 tools/gen_known_dumps.py --check
+      - name: Run C++ security and runtime safety suites under ASan/UBSan
+        env:
+          NTR_REQUIRE_ASAN: "1"
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: PYTHONPATH=tools python3 -m unittest tests.test_runtime_safety tests.test_shutdown_signals tests.test_cpp_units -v

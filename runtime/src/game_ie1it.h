@@ -47,3 +47,21 @@
 // (discord.cpp then shows the chapter and team of the save).
 // NTR_CHARSET_HIGH (the letters of discord.cpp's place and team names) comes with them; the
 // letters themselves are IE2's (config/ie1it/charset.tsv).
+
+// Widescreen touch and the bag icon (wide_touch.cpp), as in game_ie1.h: the same code in main
+// (Input_PollTouch 0x0203F0DC, Bag_SetPlace 0x0209B438, Bag_GetPlace 0x0209B448); the touch
+// point in BSS and overlay 0 (FieldMenu_OnTouch 0x021056EC, Sprite_SetShown 0x02100698) sit
+// 0x200 lower here. Checked byte-for-byte on YEEI.
+#define NTR_WIDE_TOUCH_DATA 0x020C4920u
+#define NTR_WIDE_TOUCH_OVERLAY 0u
+#define NTR_WIDE_TOUCH_OVERLAY_AT 0x021058E8u
+#define NTR_WIDE_BAG_OVERLAY 0u
+#define NTR_WIDE_BAG_DRAG_RET 0x021058E8u
+#define NTR_WIDE_BAG_DRAG_TOUCH_REG 8
+#define NTR_WIDE_BAG_DRAG_MENU_REG 9
+#define NTR_WIDE_BAG_ICON_X 0x104u
+#define NTR_WIDE_BAG_PLACE 0x938u
+#define NTR_WIDE_BAG_MAX_X 224
+#define NTR_WIDE_BAG_RIGHT 30
+#define NTR_WIDE_BAG_SPRITE 0xFAu
+#define NTR_WIDE_BAG_SET_SHOWN 0x02100698u

@@ -51,6 +51,7 @@ constexpr uint32_t kPageBytes = 0x1000;
 
 VramView g_area_views[size_t(VramArea::Count)];
 bool g_bank_in_lcdc[kBankCount];
+uint64_t g_vram_gen = 1;  // monotonic counter; > 0 for every area initialized by vram_remap()
 
 uint8_t* bank_memory(int bank) { return memory().vram.data() + kBankInfo[bank].base; }
 
@@ -141,10 +142,23 @@ void map_cpu_page(uint32_t addr, uint8_t* host) {
 
 const VramView& vram_view(VramArea area) { return g_area_views[size_t(area)]; }
 
+void vram_mark_dirty(VramArea area) {
+    VramView& view = g_area_views[size_t(area)];
+    const uint64_t next = ++g_vram_gen;
+    view.generation = next;
+    for (uint32_t s = 0; s < kGranulesPerArea; s++) view.granule_gen[s] = next;
+}
+
 uint8_t* vram_lcdc_bank(int bank) { return g_bank_in_lcdc[bank] ? bank_memory(bank) : nullptr; }
 
 void vram_remap() {
+    uint8_t* prev_granules[size_t(VramArea::Count)][kGranulesPerArea];
+    uint64_t prev_gen[size_t(VramArea::Count)];
+    uint64_t prev_granule_gen[size_t(VramArea::Count)][kGranulesPerArea];
     for (size_t a = 0; a < size_t(VramArea::Count); a++) {
+        std::memcpy(prev_granules[a], g_area_views[a].granule, sizeof prev_granules[a]);
+        prev_gen[a] = g_area_views[a].generation;
+        std::memcpy(prev_granule_gen[a], g_area_views[a].granule_gen, sizeof prev_granule_gen[a]);
         VramView fresh;
         fresh.size = kAreaBytes[a];
         g_area_views[a] = fresh;
@@ -153,6 +167,23 @@ void vram_remap() {
         g_bank_in_lcdc[bank] = false;
         const uint8_t cnt = memory().io[kBankInfo[bank].cnt_reg];
         if (cnt & 0x80) configure_bank(bank, cnt);
+    }
+    // Banks in Texture/TexPalette are not CPU-writable; a game must switch them out via VRAMCNT
+    // (e.g. to LCDC) before writing and switch them back afterwards, changing granule[s].
+    for (size_t a = 0; a < size_t(VramArea::Count); a++) {
+        VramView& view = g_area_views[a];
+        const bool first = (prev_gen[a] == 0);
+        uint64_t area_gen = first ? ++g_vram_gen : prev_gen[a];
+        bool changed = first;
+        for (uint32_t s = 0; s < kGranulesPerArea; s++) {
+            if (first || view.granule[s] != prev_granules[a][s]) {
+                view.granule_gen[s] = ++g_vram_gen;
+                changed = true;
+            } else {
+                view.granule_gen[s] = prev_granule_gen[a][s];
+            }
+        }
+        view.generation = changed ? g_vram_gen : area_gen;
     }
 
     // CPU pages 0x06000000-0x067FFFFF: four 2 MiB windows (A BG, B BG, A OBJ, B OBJ),

@@ -23,13 +23,18 @@ endif()
 # the SDL3 of SDL's Android archive (SDL3-<version>.aar, unpacked as a prefix by
 # tools/android.py), named by SDL3_DIR.
 # ---------------------------------------------------------------------------------------------
+file(READ "${CMAKE_SOURCE_DIR}/VERSION" NTR_ENGINE_VERSION)
+string(STRIP "${NTR_ENGINE_VERSION}" NTR_ENGINE_VERSION)
+
 set(NTR_SDL3_VERSION 3.4.18)
+set(NTR_SDL3_MINGW_SHA256 049b9dd711e3fb3f8d84feb998dfec54a75e17cf539c4a80ff4d058d839771cf)
 find_package(SDL3 CONFIG QUIET)
 if(NOT SDL3_FOUND)
     if(MINGW)
         include(FetchContent)
         FetchContent_Declare(sdl3_mingw
             URL https://github.com/libsdl-org/SDL/releases/download/release-${NTR_SDL3_VERSION}/SDL3-devel-${NTR_SDL3_VERSION}-mingw.tar.gz
+            URL_HASH SHA256=${NTR_SDL3_MINGW_SHA256}
             DOWNLOAD_EXTRACT_TIMESTAMP ON)
         FetchContent_MakeAvailable(sdl3_mingw)
         find_package(SDL3 CONFIG REQUIRED
@@ -49,6 +54,12 @@ if(NTR_BUILD_RECOMPILER)
 endif()
 
 add_subdirectory(runtime)
+
+# Single host app's dynamic game module loader (libie_recomp_host.so, decision 0010): no game code.
+option(NTR_BUILD_ANDROID_HOST "Build the game-free host dynamic module loader (libie_recomp_host.so)" ON)
+if(NTR_BUILD_ANDROID_HOST)
+    add_subdirectory(android/host)
+endif()
 
 # Windows icon of the game: game/icon_<NTR_GAME>.ico. tools/release.py ships the same file as
 # sdk/game/icon.ico.

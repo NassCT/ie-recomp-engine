@@ -22,6 +22,7 @@ inline uint32_t read_be32(const uint8_t* src) {
 // between calls. `count` tracks the total number of bytes seen.
 template <typename Process>
 void absorb(uint8_t* pending, size_t& filled, uint64_t& count, const uint8_t* data, size_t len, Process process) {
+    if (len == 0) return;
     count += len;
     if (filled != 0) {
         const size_t room = kBlockBytes - filled;
@@ -39,7 +40,7 @@ void absorb(uint8_t* pending, size_t& filled, uint64_t& count, const uint8_t* da
         data += kBlockBytes;
         len -= kBlockBytes;
     }
-    std::memcpy(pending, data, len);
+    if (len != 0) std::memcpy(pending, data, len);
     filled = len;
 }
 
@@ -159,7 +160,18 @@ void Sha256::compress(const uint8_t* p) {
 std::string sha256_file(const std::string& path) {
     uint64_t size = 0;
     const uint8_t* mapped = map_file(path, size);
-    if (mapped == nullptr) return "";
+    if (mapped == nullptr) {
+        std::error_code ec;
+        const std::filesystem::path p = fs_path(path);
+        if (std::filesystem::is_regular_file(p, ec) && !ec && std::filesystem::file_size(p, ec) == 0 && !ec) {
+            if (FILE* f = open_file(p, "rb")) {
+                std::fclose(f);
+                Sha256 hasher;
+                return hasher.hex();
+            }
+        }
+        return "";
+    }
     Sha256 hasher;
     hasher.update(mapped, size_t(size));
     unmap_file(mapped, size);

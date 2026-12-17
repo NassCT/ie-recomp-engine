@@ -26,6 +26,7 @@ void return64(Cpu& c, uint64_t value) {
     c.r[1] = uint32_t(value >> 32);
 }
 
+#ifdef NTR_IE3_JP_TEXT_HOOKS
 // Copies a guest structure of `size` bytes.
 std::vector<uint8_t> load_bytes(uint32_t address, uint32_t size) {
     std::vector<uint8_t> bytes(size);
@@ -39,6 +40,11 @@ void store_bytes(uint32_t address, const std::vector<uint8_t>& bytes) {
 
 // True when `ret` is the return address of the instruction `call` in overlay `overlay`,
 // that is, when the hooked function was called from that particular place.
+bool called_from(const Cpu& c, uint32_t overlay, uint32_t ret, uint32_t call) {
+    return c.r[14] == ret && overlay_active_at(overlay, ret) && rd32(ret - 4) == call;
+}
+#endif
+
 // True when two ASCII names differ at most by case.
 bool same_name(const std::string& a, const std::string& b) {
     if (a.size() != b.size()) return false;
@@ -46,10 +52,6 @@ bool same_name(const std::string& a, const std::string& b) {
         if (std::tolower(static_cast<unsigned char>(a[k])) != std::tolower(static_cast<unsigned char>(b[k]))) return false;
     }
     return true;
-}
-
-bool called_from(const Cpu& c, uint32_t overlay, uint32_t ret, uint32_t call) {
-    return c.r[14] == ret && overlay_active_at(overlay, ret) && rd32(ret - 4) == call;
 }
 
 }  // namespace
@@ -159,14 +161,14 @@ void hle_fs_open_file(Cpu& c, GuestFn orig) {
         if (name[k] == '\0') break;
     }
     orig(c);
-    log_detail("[fs] open %s%s\n", name, c.r[0] ? "" : " (failed)");
+    log_detail("[fs] open %s%s\n", name, c.r[0] ? "" : " (absent)");
     if (c.r[0]) stream_opened(name);
 }
 
 void hle_fs_open_file_fast(Cpu& c, GuestFn orig) {
     const uint32_t file_id = c.r[2];
     orig(c);
-    log_detail("[fs] open file id %u%s\n", file_id, c.r[0] ? "" : " (failed)");
+    log_detail("[fs] open file id %u%s\n", file_id, c.r[0] ? "" : " (absent)");
 }
 
 // The translated code of every overlay is always present; this tells the dispatcher which
@@ -177,8 +179,9 @@ void hle_fs_start_overlay(Cpu& c, GuestFn orig) {
     orig(c);
 }
 
+#ifdef NTR_IE3_JP_TEXT_HOOKS
 // ---------------------------------------------------------------------------------------
-// Text drawing (Font_DrawString)
+// Text drawing (Font_DrawString) — IE3-JP specific addresses (unused on IE1/IE2)
 
 namespace {
 
@@ -493,6 +496,7 @@ void hle_name_list(Cpu& c, GuestFn orig) {
     std::stable_sort(entries.begin(), entries.end(), name_before);
     for (uint32_t k = 0; k < count; k++) store_bytes(list_entry_address(list, k), entries[k]);
 }
+#endif  // NTR_IE3_JP_TEXT_HOOKS
 
 // ---------------------------------------------------------------------------------------
 // Video

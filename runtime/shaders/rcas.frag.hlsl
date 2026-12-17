@@ -30,11 +30,13 @@ static const float kMaxLobe = 0.25 - 1.0 / 16.0;
 
 // Texel at integer coordinates, clamped to the picture's border.
 float3 fetch(int2 at) {
-    return source_tex.Load(int3(clamp(at, int2(0, 0), int2(extent.xy) - 1), 0)).rgb;
+    int2 last = max(int2(extent.xy) - 1, int2(0, 0));
+    return source_tex.Load(int3(clamp(at, int2(0, 0), last), 0)).rgb;
 }
 
 float4 main(FragIn input) : SV_Target {
-    int2 at = int2(input.uv * extent.xy);
+    int2 last = max(int2(extent.xy) - 1, int2(0, 0));
+    int2 at = clamp(int2(input.uv * extent.xy), int2(0, 0), last);
     float4 here = source_tex.Load(int3(at, 0));
     if (here.a < 0.5) {
         return float4(here.rgb, 1.0);
@@ -54,8 +56,9 @@ float4 main(FragIn input) : SV_Target {
 
     // Largest negative lobe for which the result stays within [0, 1] on every channel:
     // one bound keeps the darkest value above 0, the other the brightest below 1.
-    float3 to_black = min(ring_min, c) / (4.0 * max(ring_max, c));
-    float3 to_white = (1.0 - max(ring_max, c)) / (4.0 * min(ring_min, c) - 4.0);
+    // Clamp denominators away from zero so pure black/white neighborhoods never produce 0/0 NaN.
+    float3 to_black = min(ring_min, c) / max(4.0 * max(ring_max, c), 1e-5);
+    float3 to_white = (1.0 - max(ring_max, c)) / min(4.0 * min(ring_min, c) - 4.0, -1e-5);
     float3 per_channel = max(-to_black, to_white);
     float lobe = max(-kMaxLobe, min(max(per_channel.r, max(per_channel.g, per_channel.b)), 0.0)) * tuning.x;
 

@@ -64,19 +64,39 @@ def cpp_array(name: str, data: bytes) -> str:
     return f"inline const unsigned char {name}[{len(data)}] = {{\n" + body + "};\n"
 
 
-def japanese_text() -> str:
-    """The characters of the ja catalogue and the achievements outside Latin (with 日本語, the menu's name of the language)."""
+def mod_settings_paths(root: Path = ROOT) -> list[Path]:
+    """All mod settings.json files under mods/ and config/*/mods/."""
+    found = set((root / "mods").glob("*/settings.json")) | set((root / "config").glob("*/mods/*/settings.json"))
+    return sorted(found)
+
+
+def japanese_text(root: Path = ROOT) -> str:
+    """The characters of the ja catalogue, achievements and mod settings outside Latin (with 日本語)."""
     sys.path.insert(0, str(ROOT / "tools"))
     import ui_lang  # noqa: E402
     chars = set("日本語")
-    for text in ui_lang.read_catalogue(ui_lang.catalogue_path("ja")).values():
-        chars |= set(text)
+    ja_cat = root / "runtime" / "ui" / "lang" / "ja.tsv"
+    if ja_cat.is_file():
+        for text in ui_lang.read_catalogue(ja_cat).values():
+            chars |= set(text)
     # The achievements' Japanese names and descriptions, drawn with the same fonts.
     import json  # noqa: E402
-    for path in sorted((ROOT / "config").glob("*/achievements/achievements.json")):
+    for path in sorted((root / "config").glob("*/achievements/achievements.json")):
         for item in json.loads(path.read_text(encoding="utf-8")).get("achievements", []):
             for key in ("name", "description"):
                 value = item.get(key)
+                if isinstance(value, dict):
+                    chars |= set(value.get("ja", ""))
+    # Mod settings (labels, hints and option labels) in mods/*/settings.json and
+    # config/*/mods/*/settings.json, also drawn in the pause menu.
+    for path in mod_settings_paths(root):
+        for setting in json.loads(path.read_text(encoding="utf-8")).get("settings", []):
+            for key in ("label", "hint"):
+                value = setting.get(key)
+                if isinstance(value, dict):
+                    chars |= set(value.get("ja", ""))
+            for option in setting.get("options", []):
+                value = option.get("label")
                 if isinstance(value, dict):
                     chars |= set(value.get("ja", ""))
     return "".join(sorted(c for c in chars if ord(c) >= 0x2000))

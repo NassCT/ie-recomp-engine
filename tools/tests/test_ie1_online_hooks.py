@@ -1,0 +1,411 @@
+"""Unit, log-hygiene, host wiring, and live loopback integration tests for IE1 online hooks (roadmap 5.2).
+
+Compiles runtime/src/online_bridge.cpp + runtime/src/ie1_online_hooks.cpp with
+tools/tests/cpp/ie1_online_hooks_test.cpp (C++20, -Wall -Wextra -Werror) and verifies:
+  1. Strict Solo dormancy (zero heap allocations, zero threads, zero sockets, zero HUD, zero logs).
+  2. European IE1 cartridge scope (YEEF/YEEP/YEEI accepted; IE2 and YEEJ rejected cleanly).
+  3. Version-aware verified ARM9 RAM address table (YEEF/YEEP -0x560/YEEI -0x200), live-verified
+     CharacterManager/FieldEntity/EventScriptManager/SceneManager pointer chains, bounds checks,
+     and cross-region map_code_to_id determinism.
+  4. MoveThrottle 10 Hz rate cap, deadband suppression, dir/anim/busy updates, and immediate flush
+     on map transition.
+  5. sanitize_hud_text ANSI/OSC/Bidi/control stripping, Latin accent folding, and length cap.
+  6. OnlineSessionController Queued/Connected HUD states, under-16 chat guard, notice TTL expiry,
+     and RemotePlayerTracker interpolation.
+  7. Live loopback RFC 6455 WebSocket integration test verifying exact move throttling, deadband,
+     map transition flush, cutscene suppression, sanitized chat toast, RTT badge, and clean Close.
+  8. Static RecompLauncher log hygiene and host.cpp Solo-dormant wiring guards.
+"""
+import base64
+import hashlib
+import json
+import os
+import re
+import shutil
+import socket
+import struct
+import subprocess
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+# Deterministic FNV-1a map IDs from map_code_to_id() for live-verified IE1 maps:
+MAP_ID_MR01B04 = 3621  # Raimon outdoor clubroom area ("mr01b04")
+MAP_ID_MR01I11 = 787   # Raimon clubroom interior ("mr01i11")
+
+
+def _compiler() -> str | None:
+    for name in ("c++", "g++", "clang++"):
+        if shutil.which(name):
+            return name
+    return None
+
+
+def _recv_exact(conn: socket.socket, n: int) -> bytes:
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = conn.recv(n - len(buf))
+        if not chunk:
+            raise EOFError("unexpected EOF on loopback socket")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def _ws_read_client_frame(conn: socket.socket) -> tuple[int, bytes]:
+    hdr = _recv_exact(conn, 2)
+    b0, b1 = hdr[0], hdr[1]
+    fin = (b0 & 0x80) != 0
+    opcode = b0 & 0x0F
+    masked = (b1 & 0x80) != 0
+    if not fin:
+        raise AssertionError("expected FIN=1 on client frame")
+    if not masked:
+        raise AssertionError("RFC 6455 violation: client frame MUST be masked")
+    length = b1 & 0x7F
+    if length == 126:
+        length = struct.unpack("!H", _recv_exact(conn, 2))[0]
+    elif length == 127:
+        length = struct.unpack("!Q", _recv_exact(conn, 8))[0]
+    mask_key = _recv_exact(conn, 4)
+    raw = _recv_exact(conn, length)
+    payload = bytes(raw[i] ^ mask_key[i & 3] for i in range(length))
+    return opcode, payload
+
+
+def _ws_send_server_frame(conn: socket.socket, opcode: int, payload: bytes) -> None:
+    out = bytearray()
+    out.append(0x80 | (opcode & 0x0F))
+    n = len(payload)
+    if n <= 125:
+        out.append(n)
+    elif n <= 65535:
+        out.append(126)
+        out.extend(struct.pack("!H", n))
+    else:
+        out.append(127)
+        out.extend(struct.pack("!Q", n))
+    out.extend(payload)
+    conn.sendall(out)
+
+
+def _ws_send_json(conn: socket.socket, obj: dict) -> None:
+    _ws_send_server_frame(conn, 0x1, json.dumps(obj, separators=(",", ":")).encode("utf-8"))
+
+
+class _LoopbackSessionServer:
+    """RFC 6455 loopback server verifying OnlineSessionController overworld hook behavior."""
+
+    def __init__(self, expected_ticket: str) -> None:
+        self.expected_ticket = expected_ticket
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(1)
+        self.sock.settimeout(10.0)
+        self.port = self.sock.getsockname()[1]
+        self.moves: list[dict] = []
+        self.events: dict[str, bool] = {
+            "handshake": False,
+            "hello": False,
+            "chat": False,
+            "ping": False,
+            "close": False,
+        }
+        self.error: str | None = None
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def join(self, timeout: float = 10.0) -> None:
+        self._thread.join(timeout=timeout)
+        self.sock.close()
+
+    def _run(self) -> None:
+        try:
+            conn, _ = self.sock.accept()
+            with conn:
+                conn.settimeout(8.0)
+                raw_req = bytearray()
+                while b"\r\n\r\n" not in raw_req:
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        raise EOFError("closed during handshake")
+                    raw_req.extend(chunk)
+                    if len(raw_req) > 8192:
+                        raise AssertionError("oversized HTTP request")
+
+                req_text = raw_req.split(b"\r\n\r\n", 1)[0].decode("ascii")
+                lines = req_text.split("\r\n")
+                if not lines[0].startswith("GET /v1/online/ws HTTP/1.1"):
+                    raise AssertionError(f"unexpected request line: {lines[0]}")
+                headers = {}
+                for line in lines[1:]:
+                    k, v = line.split(":", 1)
+                    headers[k.strip().lower()] = v.strip()
+                client_key = headers["sec-websocket-key"]
+                accept = base64.b64encode(
+                    hashlib.sha1((client_key + WS_GUID).encode("ascii")).digest()
+                ).decode("ascii")
+                resp = (
+                    "HTTP/1.1 101 Switching Protocols\r\n"
+                    "Upgrade: websocket\r\n"
+                    "Connection: Upgrade\r\n"
+                    f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
+                ).encode("ascii")
+                conn.sendall(resp)
+                self.events["handshake"] = True
+
+                # Expect ClientHello first.
+                op, payload = _ws_read_client_frame(conn)
+                if op != 0x1:
+                    raise AssertionError(f"expected Text frame for Hello, got {op}")
+                hello = json.loads(payload.decode("utf-8"))
+                if hello.get("type") != "hello" or hello.get("ticket") != self.expected_ticket:
+                    raise AssertionError(f"unexpected hello: {hello}")
+                self.events["hello"] = True
+
+                # Send Welcome + mr01b04 PresenceSnapshot.
+                _ws_send_json(conn, {
+                    "type": "welcome",
+                    "character_id": "char-live-1",
+                    "name": "Mark",
+                    "cartridge": "YEEF",
+                    "map_id": MAP_ID_MR01B04,
+                    "channel_id": 1,
+                    "online_players": 2,
+                    "max_players": 200,
+                    "chat_restricted_by_age": False,
+                })
+                _ws_send_json(conn, {
+                    "type": "presence_snapshot",
+                    "map_id": MAP_ID_MR01B04,
+                    "channel_id": 1,
+                    "players": [{
+                        "character_id": "char-peer-2",
+                        "name": "Axel",
+                        "cartridge": "YEEP",
+                        "map_id": MAP_ID_MR01B04,
+                        "channel_id": 1,
+                        "x": 5.0,
+                        "y": 0.0,
+                        "z": 2.0,
+                        "dir": 1,
+                        "anim": 0,
+                        "busy": False,
+                    }],
+                })
+
+                while True:
+                    op, payload = _ws_read_client_frame(conn)
+                    if op == 0x8:
+                        if len(payload) >= 2:
+                            code = struct.unpack("!H", payload[:2])[0]
+                            if code != 1000:
+                                raise AssertionError(f"expected close code 1000, got {code}")
+                        self.events["close"] = True
+                        break
+                    if op == 0xA:
+                        continue
+                    if op != 0x1:
+                        raise AssertionError(f"unexpected opcode {op}")
+
+                    msg = json.loads(payload.decode("utf-8"))
+                    mtype = msg.get("type")
+                    if mtype == "move":
+                        self.moves.append(msg)
+                        if len(self.moves) == 2:
+                            # Reply to move #2 with remote peer movement update.
+                            _ws_send_json(conn, {
+                                "type": "player_moved",
+                                "character_id": "char-peer-2",
+                                "name": "Axel",
+                                "cartridge": "YEEP",
+                                "map_id": MAP_ID_MR01B04,
+                                "channel_id": 1,
+                                "x": 15.0,
+                                "y": 0.0,
+                                "z": 2.0,
+                                "dir": 3,
+                                "anim": 1,
+                                "busy": False,
+                            })
+                        elif msg.get("map_id") == MAP_ID_MR01I11:
+                            # Reply to clubroom transition with mr01i11 PresenceSnapshot (YEEI peer).
+                            _ws_send_json(conn, {
+                                "type": "presence_snapshot",
+                                "map_id": MAP_ID_MR01I11,
+                                "channel_id": 1,
+                                "players": [{
+                                    "character_id": "char-peer-3",
+                                    "name": "Jude",
+                                    "cartridge": "YEEI",
+                                    "map_id": MAP_ID_MR01I11,
+                                    "channel_id": 1,
+                                    "x": 8.0,
+                                    "y": 0.0,
+                                    "z": 1.0,
+                                    "dir": 0,
+                                    "anim": 0,
+                                    "busy": False,
+                                }],
+                            })
+                    elif mtype == "chat":
+                        self.events["chat"] = True
+                        # Reply with ANSI escapes + French accents to test HUD sanitization live.
+                        _ws_send_json(conn, {
+                            "type": "chat_message",
+                            "id": "msg-1",
+                            "channel": msg["channel"],
+                            "from_character_id": "char-live-1",
+                            "from_name": "Mark",
+                            "text": "\x1b[33mSalut Équipe!\x1b[0m",
+                            "sent_at_ms": 1765850000123,
+                        })
+                    elif mtype == "ping":
+                        if msg.get("seq") != 42:
+                            raise AssertionError(f"unexpected ping seq: {msg}")
+                        self.events["ping"] = True
+                        _ws_send_json(conn, {
+                            "type": "pong",
+                            "seq": 42,
+                            "server_time_ms": 1765850000456,
+                        })
+                    else:
+                        raise AssertionError(f"unexpected client message: {msg}")
+        except Exception as exc:
+            self.error = f"{type(exc).__name__}: {exc}"
+
+
+class Ie1OnlineHooksTest(unittest.TestCase):
+    _tmpdir: tempfile.TemporaryDirectory | None = None
+    _exe: Path | None = None
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        compiler = _compiler()
+        if not compiler:
+            return
+        cls._tmpdir = tempfile.TemporaryDirectory()
+        cls._exe = Path(cls._tmpdir.name) / (
+            "ie1_online_hooks_test.exe" if os.name == "nt" else "ie1_online_hooks_test"
+        )
+        cmd = [
+            compiler,
+            "-std=c++20",
+            "-O1",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-DNTR_ENGINE_VERSION=\"0.1.62-test\"",
+            "-I", str(ROOT / "runtime" / "include"),
+            str(ROOT / "runtime" / "src" / "online_bridge.cpp"),
+            str(ROOT / "runtime" / "src" / "ie1_online_hooks.cpp"),
+            str(ROOT / "tools" / "tests" / "cpp" / "ie1_online_hooks_test.cpp"),
+        ]
+        if os.name == "nt":
+            cmd.extend(["-lws2_32", "-lbcrypt"])
+        else:
+            cmd.append("-pthread")
+        cmd.extend(["-o", str(cls._exe)])
+        build = subprocess.run(cmd, capture_output=True, text=True)
+        if build.returncode != 0:
+            raise RuntimeError(f"Failed to compile ie1_online_hooks_test:\n{build.stderr}")
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        if cls._tmpdir is not None:
+            cls._tmpdir.cleanup()
+
+    @unittest.skipUnless(_compiler(), "no C++ compiler")
+    def test_cpp_unit_suite(self) -> None:
+        assert self._exe is not None
+        run = subprocess.run([str(self._exe)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("ok", run.stdout)
+
+    @unittest.skipUnless(_compiler(), "no C++ compiler")
+    def test_live_loopback_session_integration(self) -> None:
+        assert self._exe is not None
+        secret_ticket = "iet_live_hooks_ticket_54321"
+        server = _LoopbackSessionServer(secret_ticket)
+        server.start()
+        try:
+            url = f"ws://127.0.0.1:{server.port}/v1/online/ws"
+            run = subprocess.run(
+                [str(self._exe), "--live", url, secret_ticket],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("live ok", run.stdout)
+        finally:
+            server.join(timeout=10.0)
+
+        self.assertIsNone(server.error, f"loopback server error: {server.error}")
+        for step, done in server.events.items():
+            self.assertTrue(done, f"loopback server did not observe step: {step}")
+
+        # Exactly 3 moves expected on the wire (from real default YEEF pointer-chain addresses):
+        #   #1 initial mr01b04 (10.0, 0.0, 4.0), dir=2 (E), anim=1 (walk), busy=False
+        #   #2 real move on mr01b04 (12.5, 0.0, -3.25), dir=4 (S), anim=2 (run) [jitter & 40 ms burst suppressed]
+        #   #3 immediate mr01i11 clubroom transition (2.0, 0.0, 1.0), busy=True [cutscene mr01b51 suppressed]
+        self.assertEqual(len(server.moves), 3, f"expected 3 throttled moves, got {server.moves}")
+        self.assertEqual(server.moves[0]["map_id"], MAP_ID_MR01B04)
+        self.assertAlmostEqual(server.moves[0]["x"], 10.0, places=3)
+        self.assertEqual(server.moves[0]["dir"], 2)
+        self.assertEqual(server.moves[0]["anim"], 1)
+        self.assertFalse(server.moves[0]["busy"])
+        self.assertEqual(server.moves[1]["map_id"], MAP_ID_MR01B04)
+        self.assertAlmostEqual(server.moves[1]["x"], 12.5, places=3)
+        self.assertAlmostEqual(server.moves[1]["z"], -3.25, places=3)
+        self.assertEqual(server.moves[1]["dir"], 4)
+        self.assertEqual(server.moves[1]["anim"], 2)
+        self.assertEqual(server.moves[2]["map_id"], MAP_ID_MR01I11)
+        self.assertAlmostEqual(server.moves[2]["x"], 2.0, places=3)
+        self.assertTrue(server.moves[2]["busy"])
+
+    def test_log_hygiene_static_scan(self) -> None:
+        src = (ROOT / "runtime" / "src" / "ie1_online_hooks.cpp").read_text(encoding="utf-8")
+        log_calls = re.findall(r"NTR_LOG\s*\(([^;]*?)\)\s*;", src, flags=re.DOTALL)
+        self.assertGreater(len(log_calls), 0, "expected NTR_LOG calls in ie1_online_hooks.cpp")
+        forbidden = ("missing", "not found", "error", "failed")
+        for call in log_calls:
+            low = call.lower()
+            for word in forbidden:
+                self.assertNotIn(
+                    word, low, f"forbidden RecompLauncher trigger word {word!r} in NTR_LOG({call})"
+                )
+            self.assertNotIn("ticket", low, f"secret ticket must never appear in NTR_LOG({call})")
+
+    def test_host_solo_wiring_static_guards(self) -> None:
+        host_src = (ROOT / "runtime" / "src" / "host.cpp").read_text(encoding="utf-8")
+        self.assertIn("#include <ntr/ie1_online_hooks.h>", host_src)
+        self.assertIn("online::OnlineSessionController g_online;", host_src)
+        self.assertIn("start_online_if_enabled();", host_src)
+        self.assertIn("tick_online();", host_src)
+        self.assertIn("draw_online_hud();", host_src)
+        self.assertIn("g_online.stop();", host_src)
+        # Verify strict single-branch Solo dormancy guard in both tick_online and draw_online_hud.
+        tick_fn = re.search(r"void tick_online\(\)\s*\{([^}]+)\}", host_src)
+        self.assertIsNotNone(tick_fn, "tick_online() helper must exist in host.cpp")
+        assert tick_fn is not None
+        self.assertTrue(
+            tick_fn.group(1).lstrip().startswith("if (!g_online.is_active()) return;"),
+            "tick_online() must immediately return when g_online is inactive",
+        )
+        hud_fn = re.search(r"void draw_online_hud\(\)\s*\{(.*?)SDL_SetRenderScale", host_src, flags=re.DOTALL)
+        self.assertIsNotNone(hud_fn, "draw_online_hud() helper must exist in host.cpp")
+        assert hud_fn is not None
+        self.assertTrue(
+            hud_fn.group(1).lstrip().startswith("if (!g_online.is_active()) return;"),
+            "draw_online_hud() must immediately return when g_online is inactive",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

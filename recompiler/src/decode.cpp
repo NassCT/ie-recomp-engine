@@ -59,7 +59,7 @@ Insn arm_misc_and_alu(Insn i, uint32_t addr, uint32_t raw) {
     uint32_t r16 = bits(raw, 19, 16), r12 = bits(raw, 15, 12), r8 = bits(raw, 11, 8), r0 = bits(raw, 3, 0);
     if ((raw & 0x0FFFFFF0) == 0x012FFF10 || (raw & 0x0FFFFFF0) == 0x012FFF30) {
         i.kind = Kind::BranchReg;
-        i.rm = reg(r0);
+        i.rm = reg(r0, addr + 8);
         i.link = bit(raw, 5);
         i.ret = addr + 4;
         return i;
@@ -82,6 +82,7 @@ Insn arm_misc_and_alu(Insn i, uint32_t addr, uint32_t raw) {
         static constexpr Kind kDsp[4] = {Kind::SmlaXY, Kind::SmlawY, Kind::SmlalXY, Kind::SmulXY};
         i.kind = kDsp[bits(raw, 22, 21)];
         if (i.kind == Kind::SmlawY && bit(raw, 5)) i.kind = Kind::SmulwY;
+        if ((i.kind == Kind::SmulwY || i.kind == Kind::SmulXY) && r12 != 0) return undefined(i, "arm dsp mul sbz");
         i.rd = reg(r16);
         i.rn = reg(r12);
         i.rs = reg(r8);
@@ -91,12 +92,13 @@ Insn arm_misc_and_alu(Insn i, uint32_t addr, uint32_t raw) {
     }
     if ((raw & 0x0FC000F0) == 0x00000090 || (raw & 0x0F8000F0) == 0x00800090) {
         i.kind = bit(raw, 23) ? Kind::MulLong : Kind::Mul;
+        i.accumulate = bit(raw, 21);
+        if (i.kind == Kind::Mul && !i.accumulate && r12 != 0) return undefined(i, "arm mul sbz");
         i.rd = reg(r16);
         i.rn = reg(r12);
         i.rs = reg(r8);
         i.rm = reg(r0);
         i.s = bit(raw, 20);
-        i.accumulate = bit(raw, 21);
         i.sign = bit(raw, 22);
         return i;
     }
@@ -113,18 +115,21 @@ Insn arm_misc_and_alu(Insn i, uint32_t addr, uint32_t raw) {
         uint32_t sh = bits(raw, 6, 5);
         bool load = bit(raw, 20);
         if (sh == 0) return undefined(i, "arm halfword transfer encoding");
+        if (!bit(raw, 22) && r8 != 0) return undefined(i, "arm halfword transfer sbz");
+        if (!bit(raw, 24) && bit(raw, 21)) return undefined(i, "arm halfword transfer post-index writeback");
         i.pre = bit(raw, 24);
         i.up = bit(raw, 23);
         i.writeback = bit(raw, 21);
         i.rn = reg(r16, addr + 8);
         i.rd = reg(r12);
         i.data = reg(r12, addr + 12);
-        i.operand = bit(raw, 22) ? immediate(bits(raw, 11, 8) << 4 | r0) : plain(reg(r0, addr + 8));
+        i.operand = bit(raw, 22) ? immediate(r8 << 4 | r0) : plain(reg(r0, addr + 8));
         if (load) {
             i.kind = Kind::Load;
             i.width = sh == 1 ? 2 : sh == 2 ? 1 : 2;
             i.sign = sh != 1;
         } else {
+            if (sh >= 2 && ((r12 & 1) || r12 >= 14)) return undefined(i, "arm doubleword transfer with odd/r14");
             i.kind = sh == 2 ? Kind::Load : Kind::Store;  // LDRD sits in the store space
             i.width = sh == 1 ? 2 : 8;
         }
@@ -145,9 +150,15 @@ Insn arm_misc_and_alu(Insn i, uint32_t addr, uint32_t raw) {
         i.operand = bit(raw, 25) ? immediate(std::rotr(bits(raw, 7, 0), int(bits(raw, 11, 8) * 2))) : plain(reg(r0));
         return i;
     }
+    if ((raw & 0x0FF000F0) == 0x01200070) return undefined(i, "arm bkpt");
+    uint32_t op = bits(raw, 24, 21);
+    bool s = bit(raw, 20);
+    if (!s && op >= TST && op <= CMN) return undefined(i, "arm misc undefined");
+    if ((op == MOV || op == MVN) && r16 != 0) return undefined(i, "arm mov/mvn sbz");
+    if (op >= TST && op <= CMN && r12 != 0) return undefined(i, "arm compare sbz");
     i.kind = Kind::Alu;
-    i.op = uint8_t(bits(raw, 24, 21));
-    i.s = bit(raw, 20);
+    i.op = uint8_t(op);
+    i.s = s;
     i.rd = reg(r12);
     i.operand = arm_shifter(addr, raw);
     i.rn = reg(r16, (!bit(raw, 25) && bit(raw, 4)) ? addr + 12 : addr + 8);
@@ -172,7 +183,7 @@ Insn decode_arm(uint32_t addr, uint32_t raw) {
             i.ret = addr + 4;
             return i;
         }
-        if ((raw & 0x0D70F000) == 0x0550F000) {
+        if ((raw & 0x0D70F000) == 0x0550F000 && !(bit(raw, 25) && bit(raw, 4))) {
             i.kind = Kind::Pld;
             return i;
         }
@@ -239,7 +250,6 @@ Insn decode_arm(uint32_t addr, uint32_t raw) {
             i.crm = uint8_t(bits(raw, 3, 0));
             i.op2 = uint8_t(bits(raw, 7, 5));
             if (bit(raw, 20)) {
-                if (rd == 15) return undefined(i, "arm mrc to pc");
                 i.kind = Kind::Mrc;
                 i.rd = reg(rd);
             } else {
@@ -281,7 +291,7 @@ Insn transfer(Insn i, bool load, uint8_t width, bool sign, uint32_t rd, uint32_t
 
 }  // namespace
 
-Insn decode_thumb(uint32_t addr, uint16_t raw, uint16_t next) {
+Insn decode_thumb(uint32_t addr, uint16_t raw, uint16_t next, bool has_next) {
     Insn i;
     i.addr = addr;
     i.raw = raw;
@@ -351,8 +361,10 @@ Insn decode_thumb(uint32_t addr, uint16_t raw, uint16_t next) {
                     case 1:
                         return alu(i, CMP, true, 0, reg(hd, pc), plain(m));
                     default:
+                        if (lo0 != 0) return undefined(i, "thumb bx/blx sbz");
+                        if (bit(raw, 7) && hm == 15) return undefined(i, "thumb blx pc");
                         i.kind = Kind::BranchReg;
-                        i.rm = m;
+                        i.rm = hm == 15 ? reg(15, pc & ~3u) : m;
                         i.link = bit(raw, 7);
                         i.ret = (addr + 2) | 1;
                         return i;
@@ -392,6 +404,7 @@ Insn decode_thumb(uint32_t addr, uint16_t raw, uint16_t next) {
             if ((raw & 0xF600) == 0xB400) {  // push / pop
                 bool pop = bit(raw, 11), extra = bit(raw, 8);
                 i.list = uint16_t(raw & 0xFF);
+                if (!i.list && !extra) return undefined(i, "thumb push/pop with empty list");
                 i.rn = reg(13);
                 i.writeback = true;
                 if (pop && extra) {
@@ -438,18 +451,21 @@ Insn decode_thumb(uint32_t addr, uint16_t raw, uint16_t next) {
                 i.to_thumb = true;
                 return i;
             }
-            if ((raw & 0xF800) == 0xF000 && (next & 0xE800) == 0xE800) {  // bl / blx pair
+            if ((raw & 0xF800) == 0xF000) {  // bl / blx prefix
+                if (!has_next || (next & 0xE800) != 0xE800) return undefined(i, "thumb isolated bl/blx prefix");
+                const bool to_thumb = (next & 0xF800) != 0xE800;
+                if (!to_thumb && (next & 1u) != 0) return undefined(i, "thumb blx odd target");
                 i.size = 4;
                 i.raw = uint32_t(raw) | uint32_t(next) << 16;
                 i.kind = Kind::Branch;
                 i.link = true;
                 i.ret = (addr + 4) | 1;
                 i.target = pc + uint32_t(signed_field(bits(raw, 10, 0), 11) << 12) + bits(next, 10, 0) * 2;
-                i.to_thumb = (next & 0xF800) != 0xE800;
+                i.to_thumb = to_thumb;
                 if (!i.to_thumb) i.target &= ~3u;
                 return i;
             }
-            return undefined(i, "thumb bl/blx half");
+            return undefined(i, "thumb isolated bl/blx suffix");
     }
 }
 

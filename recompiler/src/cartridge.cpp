@@ -41,25 +41,48 @@ std::string hex(uint32_t v) {
     return b;
 }
 
+std::string path_utf8(const fs::path& p) {
+    auto u8 = p.u8string();
+    return std::string(u8.begin(), u8.end());
+}
+
+uint32_t parse_u32(const std::string& text, const std::string& ctx) {
+    if (text.empty() || text[0] == '-' || text[0] == '+') fail(ctx);
+    try {
+        size_t pos = 0;
+        unsigned long long v = std::stoull(text, &pos, 0);
+        if (pos != text.size() || v > 0xFFFFFFFFull) fail(ctx);
+        return static_cast<uint32_t>(v);
+    } catch (const std::exception&) {
+        fail(ctx);
+    }
+}
+
 Bytes read_file(const fs::path& p) {
     std::ifstream in(p, std::ios::binary);
-    if (!in) fail("cannot read " + p.string());
-    return Bytes(std::istreambuf_iterator<char>(in), {});
+    if (!in) fail("cannot read " + path_utf8(p));
+    Bytes data(std::istreambuf_iterator<char>(in), {});
+    if (in.bad()) fail("cannot read " + path_utf8(p));
+    return data;
 }
 
 void write_file(const fs::path& p, const uint8_t* data, size_t size) {
-    fs::create_directories(p.parent_path());
+    if (!p.parent_path().empty()) fs::create_directories(p.parent_path());
     std::ofstream out(p, std::ios::binary);
+    if (!out) fail("cannot write " + path_utf8(p));
     out.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(size));
-    if (!out) fail("cannot write " + p.string());
+    out.flush();
+    out.close();
+    if (!out) fail("cannot write " + path_utf8(p));
 }
 
 uint32_t get32(const Bytes& b, size_t at) {
-    if (at + 4 > b.size()) fail("read past the end at " + hex(static_cast<uint32_t>(at)));
+    if (at > b.size() || b.size() - at < 4) fail("read past the end at " + hex(static_cast<uint32_t>(at)));
     return b[at] | b[at + 1] << 8 | b[at + 2] << 16 | static_cast<uint32_t>(b[at + 3]) << 24;
 }
 
 void put32(Bytes& b, size_t at, uint32_t v) {
+    if (at > b.size() || b.size() - at < 4) fail("write past the end at " + hex(static_cast<uint32_t>(at)));
     for (int i = 0; i < 4; i++) b[at + i] = static_cast<uint8_t>(v >> (8 * i));
 }
 
@@ -71,13 +94,16 @@ Bytes slice(const Bytes& b, size_t at, size_t size) {
 // BLZ: footer u32[-8] = compressed length (bits 0-23) and footer length (bits 24-31),
 // u32[-4] = how much the data grows. Tokens are read from the end towards the start;
 // each flag byte describes 8 tokens, high bit first: 0 = one literal byte, 1 = a
-// big-endian pair (length - 3) << 12 | (distance - 3) copying already written bytes.
+// 16-bit pair (out[src] | out[src + 1] << 8) = ((length - 3) << 12) | (distance - 3)
+// copying already written bytes.
 Bytes blz_decompress(const Bytes& in) {
+    constexpr size_t kMaxBlzOut = 32u * 1024u * 1024u;
     size_t n = in.size();
     if (n < 8) fail("BLZ data too short");
     uint32_t info = get32(in, n - 8), extra = get32(in, n - 4);
     size_t footer = info >> 24, enc = info & 0xFFFFFF;
-    if (enc > n || footer > enc) fail("bad BLZ footer");
+    if (footer < 8 || enc > n || footer > enc) fail("bad BLZ footer");
+    if (extra > kMaxBlzOut || n > kMaxBlzOut - extra) fail("BLZ output size exceeds limit");
     Bytes out(in);
     out.resize(n + extra);
     size_t src = n - footer, dst = out.size(), limit = n - enc;
@@ -87,7 +113,7 @@ Bytes blz_decompress(const Bytes& in) {
             if (flags & 0x80) {
                 if (src < limit + 2) fail("truncated BLZ pair");
                 src -= 2;
-                uint32_t pair = out[src] | out[src + 1] << 8;
+                uint32_t pair = out[src] | (static_cast<uint32_t>(out[src + 1]) << 8);
                 size_t len = (pair >> 12) + 3, dist = (pair & 0xFFF) + 3;
                 if (dst < len || dst - len < src || dst - 1 + dist >= out.size()) fail("bad BLZ pair");
                 for (size_t i = 0; i < len; i++, dst--) out[dst - 1] = out[dst - 1 + dist];
@@ -97,6 +123,7 @@ Bytes blz_decompress(const Bytes& in) {
             }
         }
     }
+    if (dst < limit) fail("BLZ output underflowed compressed region");
     return out;
 }
 
@@ -249,39 +276,47 @@ DsProt load_dsprot(const fs::path& path) {
     DsProt d;
     if (path.empty()) return d;
     std::ifstream in(path);
-    if (!in) fail("cannot read " + path.string());
+    const std::string p_utf8 = path_utf8(path);
+    if (!in) fail("cannot read " + p_utf8);
     std::string line;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.empty() || line[0] == '#') continue;
         std::istringstream f(line);
         std::string a, b, c, kind, key;
-        f >> a >> b;
+        if (!(f >> a >> b)) fail("bad line in " + p_utf8 + ": " + line);
         if (a == "version") {
+            d.version = nullptr;
             for (const auto& v : kDsProtVersions)
                 if (b == v.name) d.version = &v;
             if (!d.version) fail("unsupported DS Protect version " + b);
             continue;
         }
-        f >> c >> kind >> key;
-        ProtectedFunction p{a, static_cast<uint32_t>(std::stoul(b, nullptr, 0)),
-                            static_cast<uint32_t>(std::stoul(c, nullptr, 0)), kind == "keyed", 0};
-        if (kind != "keyed" && kind != "unkeyed") fail("bad line in " + path.string() + ": " + line);
-        if (p.keyed) p.key = static_cast<uint32_t>(std::stoul(key, nullptr, 0));
-        if (p.size % 4 || p.address % 4) fail("misaligned function in " + path.string() + ": " + line);
+        if (!(f >> c >> kind)) fail("bad line in " + p_utf8 + ": " + line);
+        const std::string bad = "bad line in " + p_utf8 + ": " + line;
+        ProtectedFunction p{a, parse_u32(b, bad), parse_u32(c, bad), kind == "keyed", 0};
+        if (kind != "keyed" && kind != "unkeyed") fail(bad);
+        if (p.keyed) {
+            if (!(f >> key)) fail(bad);
+            p.key = parse_u32(key, bad);
+        }
+        if (p.size == 0 || p.size % 4 || p.address % 4) fail("misaligned function in " + p_utf8 + ": " + line);
         d.functions.push_back(p);
     }
-    if (!d.functions.empty() && !d.version) fail(path.string() + " has no version line");
+    if (in.bad()) fail("cannot read " + p_utf8);
+    if (!d.functions.empty() && !d.version) fail(p_utf8 + " has no version line");
     return d;
 }
 
 void apply_dsprot(const DsProt& d, const std::string& module, uint32_t base, Bytes& code) {
     for (const auto& p : d.functions) {
         if (p.overlay != module) continue;
-        if (p.address < base || p.address - base + p.size > code.size())
+        if (!d.version) fail("DS Protect version not set");
+        if (p.address < base) fail("DS Protect function " + hex(p.address) + " is outside " + module);
+        const size_t at = static_cast<size_t>(p.address - base);
+        if (at > code.size() || static_cast<size_t>(p.size) > code.size() - at)
             fail("DS Protect function " + hex(p.address) + " is outside " + module);
         std::vector<uint32_t> w(p.size / 4);
-        size_t at = p.address - base;
         for (size_t k = 0; k < w.size(); k++) w[k] = get32(code, at + 4 * k);
         if (p.keyed)
             decrypt_keyed(*d.version, w.data(), w.size(), p.key, p.size);
@@ -318,38 +353,41 @@ Variants load_variants(const fs::path& path, const std::string& game_code) {
     Variants v;
     if (path.empty()) return v;
     std::ifstream in(path);
-    if (!in) fail("cannot read " + path.string());
+    const std::string p_utf8 = path_utf8(path);
+    if (!in) fail("cannot read " + p_utf8);
     std::string line;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.empty() || line[0] == '#') continue;
         std::istringstream f(line);
         std::string code, kind, a, b, c;
-        f >> code >> kind >> a >> b >> c;
-        auto number = [&](const std::string& text) {
-            try {
-                return static_cast<uint32_t>(std::stoul(text, nullptr, 0));
-            } catch (const std::exception&) {
-                fail("bad line in " + path.string() + ": " + line);
-            }
-        };
+        const std::string bad = "bad line in " + p_utf8 + ": " + line;
+        if (!(f >> code >> kind >> a >> b)) fail(bad);
         if (kind == "stub") {
-            if (code == game_code) v.stubs.push_back({number(a), number(b), number(c)});
+            if (!(f >> c)) fail(bad);
+            if (code == game_code) v.stubs.push_back({parse_u32(a, bad), parse_u32(b, bad), parse_u32(c, bad)});
         } else if (kind == "call") {
-            if (code == game_code) v.calls.push_back({a, number(b)});
+            if (code == game_code) v.calls.push_back({a, parse_u32(b, bad)});
         } else {
-            fail("bad line in " + path.string() + ": " + line);
+            fail(bad);
         }
     }
+    if (in.bad()) fail("cannot read " + p_utf8);
     return v;
 }
 
 void copy_stubs(const Variants& v, uint32_t base, Bytes& code) {
     const Bytes before = code;
     for (const Stub& s : v.stubs) {
-        if (s.from < base || s.to < base || s.from - base + s.size > code.size() || s.to - base + s.size > code.size())
+        if (s.from < base || s.to < base) fail("stub " + hex(s.from) + " is outside the ARM9");
+        const size_t from_off = static_cast<size_t>(s.from - base);
+        const size_t to_off = static_cast<size_t>(s.to - base);
+        if (from_off > code.size() || static_cast<size_t>(s.size) > code.size() - from_off ||
+            to_off > code.size() || static_cast<size_t>(s.size) > code.size() - to_off) {
             fail("stub " + hex(s.from) + " is outside the ARM9");
-        std::copy_n(before.begin() + (s.from - base), s.size, code.begin() + (s.to - base));
+        }
+        std::copy_n(before.begin() + static_cast<std::ptrdiff_t>(from_off), s.size,
+                    code.begin() + static_cast<std::ptrdiff_t>(to_off));
     }
 }
 
@@ -357,9 +395,9 @@ void copy_stubs(const Variants& v, uint32_t base, Bytes& code) {
 void retarget_calls(const Variants& v, const std::string& module, uint32_t base, Bytes& code) {
     for (const CallSite& c : v.calls) {
         if (c.module != module) continue;
-        if (c.address < base || c.address % 4 || c.address - base + 4 > code.size())
-            fail("call " + hex(c.address) + " is outside " + module);
-        const size_t at = c.address - base;
+        if (c.address < base || c.address % 4) fail("call " + hex(c.address) + " is outside " + module);
+        const size_t at = static_cast<size_t>(c.address - base);
+        if (at > code.size() || code.size() - at < 4) fail("call " + hex(c.address) + " is outside " + module);
         const uint32_t word = get32(code, at);
         if ((word >> 25 & 7) != 5 || ((word >> 28) != 0xF && !(word >> 24 & 1)))
             fail("no BL or BLX at " + hex(c.address) + " in " + module);
@@ -370,10 +408,15 @@ void retarget_calls(const Variants& v, const std::string& module, uint32_t base,
         for (const Stub& s : v.stubs)
             if (s.from == target) stub = &s;
         if (!stub) fail("the call at " + hex(c.address) + " in " + module + " reaches no listed stub");
-        const uint32_t distance = stub->to - (c.address + 8);
-        if (!blx && distance % 4) fail("BL at " + hex(c.address) + " cannot reach " + hex(stub->to));
-        uint32_t moved = (word & (blx ? 0xFE000000 : 0xFF000000)) | (distance >> 2 & 0xFFFFFF);
-        if (blx) moved |= (distance >> 1 & 1) << 24;
+        const int64_t delta = static_cast<int64_t>(stub->to) - static_cast<int64_t>(static_cast<uint64_t>(c.address) + 8u);
+        if (!blx && (delta & 3) != 0) fail("BL at " + hex(c.address) + " cannot reach " + hex(stub->to));
+        if (blx && (delta & 1) != 0) fail("BLX at " + hex(c.address) + " cannot reach " + hex(stub->to));
+        const int64_t max_delta = (1LL << 25) - (blx ? 2 : 4);
+        if (delta < -(1LL << 25) || delta > max_delta)
+            fail("BL/BLX at " + hex(c.address) + " out of range for " + hex(stub->to));
+        const uint32_t distance = static_cast<uint32_t>(delta);
+        uint32_t moved = (word & (blx ? 0xFE000000u : 0xFF000000u)) | ((distance >> 2) & 0xFFFFFFu);
+        if (blx) moved |= ((distance >> 1) & 1u) << 24;
         put32(code, at, moved);
     }
 }
@@ -383,7 +426,7 @@ void retarget_calls(const Variants& v, const std::string& module, uint32_t base,
 void extract_cartridge(const fs::path& rom_path, const fs::path& out, const fs::path& dsprot_path,
                        const fs::path& variants_path) {
     const Bytes rom = read_file(rom_path);
-    if (rom.size() < 0x200) fail(rom_path.string() + " is too small for a DS cartridge");
+    if (rom.size() < 0x200) fail(path_utf8(rom_path) + " is too small for a DS cartridge");
     DsProt dsprot = load_dsprot(dsprot_path);
     const Variants variants = load_variants(variants_path, std::string(rom.begin() + 0x0C, rom.begin() + 0x10));
 
@@ -402,18 +445,24 @@ void extract_cartridge(const fs::path& rom_path, const fs::path& out, const fs::
     const uint32_t list = get32(arm9, params), list_end = get32(arm9, params + 4);
     const uint32_t autoload = get32(arm9, params + 8), compressed_end = get32(arm9, params + 0x14);
     if (compressed_end) {
-        size_t split = compressed_end - arm9_ram;
+        if (compressed_end < arm9_ram) fail("bad compressed end in the ARM9");
+        size_t split = static_cast<size_t>(compressed_end - arm9_ram);
         if (split > arm9.size()) fail("bad compressed end in the ARM9");
         Bytes head = blz_decompress(Bytes(arm9.begin(), arm9.begin() + static_cast<std::ptrdiff_t>(split)));
         head.insert(head.end(), arm9.begin() + static_cast<std::ptrdiff_t>(split), arm9.end());
         arm9 = std::move(head);
         put32(arm9, params + 0x14, 0);
     }
-    if (autoload < arm9_ram || autoload - arm9_ram > arm9.size()) fail("bad autoload start in the ARM9");
-    size_t pos = autoload - arm9_ram;
+    if (autoload < arm9_ram || static_cast<size_t>(autoload - arm9_ram) > arm9.size())
+        fail("bad autoload start in the ARM9");
+    if (list < arm9_ram || list_end < list || static_cast<size_t>(list_end - arm9_ram) > arm9.size())
+        fail("bad autoload list in the ARM9");
+    size_t pos = static_cast<size_t>(autoload - arm9_ram);
     int other = 0;
-    for (uint32_t e = list; e + 12 <= list_end; e += 12) {
-        uint32_t ram = get32(arm9, e - arm9_ram), size = get32(arm9, e - arm9_ram + 4);
+    const size_t list_off = static_cast<size_t>(list - arm9_ram);
+    const size_t list_end_off = static_cast<size_t>(list_end - arm9_ram);
+    for (size_t off = list_off; off + 12 <= list_end_off; off += 12) {
+        uint32_t ram = get32(arm9, off), size = get32(arm9, off + 4);
         Bytes block = slice(arm9, pos, size);
         pos += size;
         std::string name = ram < 0x02000000 ? "itcm" : ram >= 0x02700000 && ram < 0x02800000 ? "dtcm"
@@ -422,20 +471,28 @@ void extract_cartridge(const fs::path& rom_path, const fs::path& out, const fs::
     }
     copy_stubs(variants, arm9_ram, arm9);
     retarget_calls(variants, "main", arm9_ram, arm9);
-    write_file(out / "arm9" / "arm9.bin", arm9.data(), autoload - arm9_ram);
+    write_file(out / "arm9" / "arm9.bin", arm9.data(), static_cast<size_t>(autoload - arm9_ram));
 
     // Overlays
     const uint32_t fat = get32(rom, 0x48), fat_size = get32(rom, 0x4C);
     const uint32_t ovt = get32(rom, 0x50), ovt_size = get32(rom, 0x54);
-    for (uint32_t e = 0; e + 32 <= ovt_size; e += 32) {
-        uint32_t id = get32(rom, ovt + e), ram = get32(rom, ovt + e + 4), file = get32(rom, ovt + e + 0x18);
-        uint32_t packed = get32(rom, ovt + e + 0x1C);
-        if ((file + 1) * 8 > fat_size) fail("overlay " + std::to_string(id) + " has no file");
-        uint32_t start = get32(rom, fat + file * 8), end = get32(rom, fat + file * 8 + 4);
+    if (ovt_size > 0) {
+        if (ovt > rom.size() || ovt_size > rom.size() - ovt) fail("overlay table is outside the image");
+        if (fat > rom.size() || fat_size > rom.size() - fat) fail("file allocation table is outside the image");
+    }
+    for (size_t e = 0; e + 32 <= static_cast<size_t>(ovt_size); e += 32) {
+        const size_t entry = static_cast<size_t>(ovt) + e;
+        uint32_t id = get32(rom, entry), ram = get32(rom, entry + 4), file = get32(rom, entry + 0x18);
+        uint32_t packed = get32(rom, entry + 0x1C);
+        if (static_cast<uint64_t>(file) * 8u + 8u > static_cast<uint64_t>(fat_size))
+            fail("overlay " + std::to_string(id) + " has no file");
+        const size_t fat_entry = static_cast<size_t>(fat) + static_cast<size_t>(file) * 8u;
+        uint32_t start = get32(rom, fat_entry), end = get32(rom, fat_entry + 4);
         if (end < start) fail("overlay " + std::to_string(id) + " has a bad file entry");
-        Bytes code = slice(rom, start, end - start);
+        Bytes code = slice(rom, start, static_cast<size_t>(end - start));
         if (packed >> 24 & 1) {
             uint32_t csize = packed & 0xFFFFFF;
+            if (csize > code.size()) fail("overlay " + std::to_string(id) + " compressed size exceeds file");
             if (csize && csize < code.size()) code.resize(csize);
             code = blz_decompress(code);
         }

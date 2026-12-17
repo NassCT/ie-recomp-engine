@@ -8,29 +8,40 @@
 # Each kit is uploaded as an artifact (dev-kit-windows, dev-kit-linux, dev-kit-macos), for the
 # owner's tests with the launcher's IE_RECOMP_DEV_KIT before a release. Windows and Linux run on
 # Linux runners: Windows runners cost twice the minutes of a private repository. The macOS job
-# runs on every automatic run of the public repository (macOS runners are free there); the
-# MACOS_KIT variable only decides whether release.yml publishes a macOS kit.
+# stays off unless the repository variable MACOS_KIT is "true" and, on manual workflow_dispatch,
+# the explicit "macos" input is enabled (default false) so manual runs on the private repository
+# never spin up 10x-cost macOS runners by accident.
 name: Build
 
 on:
   workflow_dispatch:
+    inputs:
+      macos:
+        description: "Also build the macOS universal kit (requires MACOS_KIT=true; 10x minutes on private repo)"
+        type: boolean
+        default: false
   push:
     branches: [main, dev]
   pull_request:
 
-permissions:
-  contents: read
+permissions: {}
 
 env:
   SDL3_VERSION: 3.4.18
+  SDL3_SHA256: 9c75cf16330322c217dedd2e0609f1124f1b54b8633e763467b4684d0f4334a3
 
 # Automatic runs only on the public repository (free minutes); on the private one, start it by hand.
 jobs:
   windows:
     if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -60,8 +71,13 @@ jobs:
   linux:
     if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -82,6 +98,7 @@ jobs:
         if: steps.sdl3.outputs.cache-hit != 'true'
         run: |
           curl -fsSLO https://github.com/libsdl-org/SDL/releases/download/release-$SDL3_VERSION/SDL3-$SDL3_VERSION.tar.gz
+          echo "$SDL3_SHA256  SDL3-$SDL3_VERSION.tar.gz" | sha256sum -c -
           tar xzf SDL3-$SDL3_VERSION.tar.gz
           cmake -S SDL3-$SDL3_VERSION -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX=$HOME/sdl3
@@ -105,14 +122,23 @@ jobs:
           retention-days: 14
 
   macos:
-    # The same universal kit as release.yml builds (roadmap 2.7.c). On the private repository it
-    # would count ten times its minutes: only by hand there.
-    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
+    # The same universal kit as release.yml builds (roadmap 2.7.c). Requires MACOS_KIT == 'true',
+    # and on workflow_dispatch also requires the explicit macos input (default false) so manual
+    # dispatches on the private repository never accidentally start 10x-cost macOS runners.
+    if: >-
+      ${{ vars.MACOS_KIT == 'true' &&
+          ((!github.event.repository.private && github.event_name != 'workflow_dispatch') ||
+           (github.event_name == 'workflow_dispatch' && inputs.macos == true)) }}
     runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -128,6 +154,7 @@ jobs:
         if: steps.sdl3.outputs.cache-hit != 'true'
         run: |
           curl -fsSLO https://github.com/libsdl-org/SDL/releases/download/release-$SDL3_VERSION/SDL3-$SDL3_VERSION.tar.gz
+          echo "$SDL3_SHA256  SDL3-$SDL3_VERSION.tar.gz" | shasum -a 256 -c -
           tar xzf SDL3-$SDL3_VERSION.tar.gz
           cmake -S SDL3-$SDL3_VERSION -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \

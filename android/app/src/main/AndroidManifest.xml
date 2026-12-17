@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The game's app: SDL's own SDLActivity, which loads libSDL3.so then libmain.so (the game,
-     added on the player's PC) and runs it. Any orientation: the phone layout follows it. -->
+<!-- Single IE Recomp host app (roadmap 2.7.e, decision 0010):
+     - LauncherActivity is the ONLY exported MAIN/LAUNCHER activity (game library picker and
+       .iemod module importer). Standalone per-game launcher intents are never exported.
+     - GameActivity extends SDLActivity in an isolated :game process and is strictly non-exported
+       so game modules (libie1.so, libie2.so, ...) can only be launched by this host app. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     android:installLocation="auto">
 
@@ -13,6 +16,8 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <!-- Gamepads with rumble. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Local loopback channel (127.0.0.1) for Recomp Achievements; nothing leaves the device. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:label="@string/app_name"
@@ -21,18 +26,15 @@
         android:hasFragileUserData="true"
         android:appCategory="game"
         android:isGame="true"
-        android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
         android:hardwareAccelerated="true">
 
+        <!-- Single entry point: game library picker and .iemod/.zip module installer. -->
         <activity
-            android:name="org.libsdl.app.SDLActivity"
+            android:name=".LauncherActivity"
             android:label="@string/app_name"
-            android:alwaysRetainTaskState="true"
-            android:launchMode="singleInstance"
-            android:screenOrientation="fullUser"
+            android:launchMode="singleTask"
             android:resizeableActivity="true"
-            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
-            android:preferMinimalPostProcessing="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -40,5 +42,19 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Isolated game runtime host: never exported, runs in its own :game process. -->
+        <activity
+            android:name=".GameActivity"
+            android:label="@string/app_name"
+            android:process=":game"
+            android:alwaysRetainTaskState="true"
+            android:launchMode="singleInstance"
+            android:screenOrientation="fullUser"
+            android:resizeableActivity="true"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:preferMinimalPostProcessing="true"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+            android:exported="false" />
     </application>
 </manifest>

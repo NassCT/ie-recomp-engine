@@ -72,7 +72,9 @@ public:
             d.push = queued < target_;
             d.fade_in = d.fade_out = true;
             smoothed_ = -1;
-            dropped_ = !d.push;
+            // Every fast-forward frame either drops or fades out to 0, so the first normal frame
+            // after fast-forward must fade in to avoid a click.
+            dropped_ = true;
             restart_ = false;  // fast forward refills the queue itself
             return d;
         }
@@ -217,16 +219,19 @@ inline void audio_tail(const int16_t* last, int n, int16_t* out, int len) {
 
 // Ramps the first (fade_in) or last (fade_out) `len` stereo samples of `frames` from or to 0.
 inline void audio_fade(int16_t* frames, int count, bool fade_in, bool fade_out, int len = 64) {
-    len = std::min(len, count / 2);
+    if (count <= 0 || len <= 0 || (!fade_in && !fade_out)) return;
+    const int limit = (fade_in && fade_out) ? count / 2 : count;
+    len = std::min(len, limit);
+    if (len <= 0) return;
     for (int i = 0; i < len; i++) {
         if (fade_in) {  // gain i / len
-            frames[i * 2] = int16_t(frames[i * 2] * i / len);
-            frames[i * 2 + 1] = int16_t(frames[i * 2 + 1] * i / len);
+            frames[i * 2] = int16_t(int64_t(frames[i * 2]) * i / len);
+            frames[i * 2 + 1] = int16_t(int64_t(frames[i * 2 + 1]) * i / len);
         }
         if (fade_out) {
             const int j = count - 1 - i;
-            frames[j * 2] = int16_t(frames[j * 2] * i / len);
-            frames[j * 2 + 1] = int16_t(frames[j * 2 + 1] * i / len);
+            frames[j * 2] = int16_t(int64_t(frames[j * 2]) * i / len);
+            frames[j * 2 + 1] = int16_t(int64_t(frames[j * 2 + 1]) * i / len);
         }
     }
 }

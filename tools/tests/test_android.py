@@ -1,27 +1,32 @@
-"""The Android app (roadmap 2.7.e, docs/development/ANDROID.md).
+"""The Android host app and dynamic game modules (roadmap 2.7.e, decision 0010, docs/development/ANDROID.md).
 
-- tools/tests/cpp/touch_pad_test.cpp: where the phone layout puts the two screens and the touch
-  controls (runtime/src/touch_pad.h) on a portrait phone, a 16:9 one, a tablet and in landscape,
-  that no control overlaps another or a screen when they go below, and the fingers (stylus on
-  the bottom screen, the cross's eight directions, buttons let go when the finger leaves).
-- tools/android.py: the APK it assembles keeps every stored entry aligned as Android wants
-  (native libraries on 16 KiB, the rest on 4 bytes), drops an old signature and replaces
-  entries of the same name; the game's files go under assets/game/ with the version's stem.
-- runtime/src/bundle.cpp is checked on the PC build (it only reads a zip).
-
-Under a few seconds; the C++ part needs a C++20 compiler.
+- tools/tests/cpp/touch_pad_test.cpp: phone layout and touch controls (runtime/src/touch_pad.h).
+- tools/tests/cpp/module_loader_test.cpp: C/C++ dynamic module ABI (ntr/module_abi.h),
+  module.json manifest validation, .iemod/.zip installer, read-only .so enforcement, dlopen/dlsym
+  loading of compiled libie1.so / libie2.so test modules, and libie_recomp_host.so end-to-end
+  execution on Linux x86_64.
+- tools/android.py: Decision 0010 .iemod module packaging/verification and legacy APK alignment.
+- android/app/src/main/AndroidManifest.xml & build.gradle: single exported LauncherActivity,
+  non-exported :game GameActivity, zero per-game launcher intents, version/ABI pin agreement.
+- android/app/src/main/java/io/github/nassct/ierecomp/*.java: JVM unit tests of ModuleManifest,
+  GameLaunchConfig and ModuleStore + javac --release 8 compile verification of LauncherActivity,
+  GameActivity and ModuleBridge without touching any Android SDK.
 """
+import hashlib
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
 
 
 def _compiler() -> str | None:
@@ -31,11 +36,24 @@ def _compiler() -> str | None:
     return None
 
 
+def _sanitizer_flags() -> list[str]:
+    if os.environ.get("NTR_REQUIRE_ASAN") == "1" and os.name == "posix":
+        return ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-g"]
+    return []
+
+
 def _android():
     spec = importlib.util.spec_from_file_location("android_tool", ROOT / "tools" / "android.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _fake_pak(path: Path, game_code: bytes, extra: bytes = b"dummy-pak-data") -> Path:
+    header = bytearray(64)
+    header[0x0C:0x10] = game_code
+    path.write_bytes(bytes(header) + extra)
+    return path
 
 
 @unittest.skipUnless(_compiler(), "no C++ compiler")
@@ -44,7 +62,8 @@ class TouchPadTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / ("touch_pad_test.exe" if os.name == "nt" else "touch_pad_test")
             build = subprocess.run(
-                [_compiler(), "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", "-I", ROOT / "runtime" / "src",
+                [_compiler(), "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", *_sanitizer_flags(),
+                 "-I", ROOT / "runtime" / "src",
                  ROOT / "tools" / "tests" / "cpp" / "touch_pad_test.cpp", "-o", exe],
                 capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
@@ -92,10 +111,7 @@ class ApkPackingTest(unittest.TestCase):
     def test_version_stem(self):
         android = _android()
         with tempfile.TemporaryDirectory() as tmp:
-            pak = Path(tmp) / "x.pak"
-            header = bytearray(64)
-            header[0x0C:0x10] = b"BEEF"  # the French Firestorm's game code
-            pak.write_bytes(bytes(header))
+            pak = _fake_pak(Path(tmp) / "x.pak", b"BEEF")
             self.assertEqual(android.version_stem("ie2fr", pak), "ie2firestorm")
 
     def test_pins(self):
@@ -109,6 +125,748 @@ class ApkPackingTest(unittest.TestCase):
         # The app's minimum Android (gradle) and the NDK target agree.
         gradle = (ROOT / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
         self.assertIn(f"minSdk {android.API_LEVEL}", gradle)
+
+
+class ModulePackagingTest(unittest.TestCase):
+    """Decision 0010 .iemod module manifest and archive packaging/verification."""
+
+    def test_pack_and_verify_ie1_and_ie2_modules(self):
+        android = _android()
+        ver = android.engine_version()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            for game, code, expected_id, expected_lib in (
+                ("ie1", b"YEEF", "ie1", "lib/arm64-v8a/libie1.so"),
+                ("ie2fr", b"BEEF", "ie2firestorm", "lib/arm64-v8a/libie2.so"),
+                ("ie2fr", b"BEBF", "ie2blizzard", "lib/arm64-v8a/libie2.so"),
+            ):
+                with self.subTest(expected_id):
+                    lib = tmp / f"{expected_id}.so"
+                    lib.write_bytes(b"\x7fELF" + os.urandom(4096))
+                    pak = _fake_pak(tmp / f"{expected_id}.pak", code)
+                    out = tmp / f"{expected_id}.iemod"
+                    manifest = android.pack_module(game, lib, out, pak)
+                    self.assertEqual(manifest["format_version"], android.MODULE_FORMAT_VERSION)
+                    self.assertEqual(manifest["abi_version"], android.MODULE_ABI_VERSION)
+                    self.assertTrue(manifest["host_only"])
+                    self.assertEqual(manifest["engine_version"], ver)
+                    self.assertEqual(manifest["module_id"], expected_id)
+                    self.assertEqual(manifest["library"], expected_lib)
+                    self.assertEqual(manifest["game_code"], code.decode())
+                    self.assertEqual(manifest["region"], "FRA")
+                    self.assertEqual(manifest["languages"], ["fr"])
+                    verified = android.verify_module(out, expected_engine_version=ver, expected_abi=android.ABI)
+                    self.assertEqual(verified["module_id"], expected_id)
+
+    def test_verify_module_rejects_tampering_and_standalone(self):
+        android = _android()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            lib = tmp / "libie2.so"
+            lib.write_bytes(b"\x7fELF" + b"payload")
+            pak = _fake_pak(tmp / "ie2firestorm.pak", b"BEEF")
+            good = tmp / "good.iemod"
+            manifest = android.pack_module("ie2fr", lib, good, pak)
+
+            # Tampered library fails SHA-256 verification.
+            tampered = tmp / "tampered.iemod"
+            with zipfile.ZipFile(tampered, "w") as zf:
+                zf.writestr("module.json", json.dumps(manifest))
+                zf.writestr(manifest["library"], b"\x7fELFtampered")
+                zf.writestr(manifest["pak"], pak.read_bytes())
+            with self.assertRaises(ValueError):
+                android.verify_module(tampered)
+
+            # host_only=False is rejected (Decision 0010).
+            standalone = tmp / "standalone.iemod"
+            bad_manifest = dict(manifest, host_only=False)
+            with zipfile.ZipFile(standalone, "w") as zf:
+                zf.writestr("module.json", json.dumps(bad_manifest))
+                zf.writestr(manifest["library"], lib.read_bytes())
+                zf.writestr(manifest["pak"], pak.read_bytes())
+            with self.assertRaises(ValueError):
+                android.verify_module(standalone)
+
+            # Zip Slip traversal is rejected.
+            traversal = tmp / "traversal.iemod"
+            with zipfile.ZipFile(traversal, "w") as zf:
+                zf.writestr("module.json", json.dumps(manifest))
+                zf.writestr("../escape.txt", b"nope")
+                zf.writestr(manifest["library"], lib.read_bytes())
+            with self.assertRaises(ValueError):
+                android.verify_module(traversal)
+
+            # ZIP symlink entry is rejected.
+            symlink_bundle = tmp / "symlink.iemod"
+            with zipfile.ZipFile(symlink_bundle, "w") as zf:
+                zf.writestr("module.json", json.dumps(manifest))
+                zi = zipfile.ZipInfo("game/link")
+                zi.external_attr = (0o120777 << 16)
+                zf.writestr(zi, b"/etc/passwd")
+                zf.writestr(manifest["library"], lib.read_bytes())
+                zf.writestr(manifest["pak"], pak.read_bytes())
+            with self.assertRaises(ValueError):
+                android.verify_module(symlink_bundle)
+
+            # Duplicate ZIP entries are rejected.
+            dup_bundle = tmp / "dup.iemod"
+            with zipfile.ZipFile(dup_bundle, "w") as zf:
+                zf.writestr("module.json", json.dumps(manifest))
+                zf.writestr("module.json", json.dumps(manifest))
+                zf.writestr(manifest["library"], lib.read_bytes())
+                zf.writestr(manifest["pak"], pak.read_bytes())
+            with self.assertRaises(ValueError):
+                android.verify_module(dup_bundle)
+
+            # Non-ELF .so library is rejected even if SHA-256 matches.
+            non_elf = tmp / "non_elf.iemod"
+            fake_bytes = b"not-an-elf-binary"
+            non_elf_manifest = dict(manifest, library_sha256=hashlib.sha256(fake_bytes).hexdigest())
+            with zipfile.ZipFile(non_elf, "w") as zf:
+                zf.writestr("module.json", json.dumps(non_elf_manifest))
+                zf.writestr(manifest["library"], fake_bytes)
+                zf.writestr(manifest["pak"], pak.read_bytes())
+            with self.assertRaises(ValueError):
+                android.verify_module(non_elf)
+
+
+class AndroidManifestAndGradleTest(unittest.TestCase):
+    """Enforces Decision 0010 manifest & Gradle invariants without touching any Android SDK."""
+
+    def test_single_launcher_and_unexported_game_activity(self):
+        manifest_path = ROOT / "android" / "app" / "src" / "main" / "AndroidManifest.xml"
+        root = ET.parse(manifest_path).getroot()
+        app = root.find("application")
+        self.assertIsNotNone(app)
+        activities = app.findall("activity")
+        self.assertEqual(len(activities), 2, "Expected exactly LauncherActivity and GameActivity")
+
+        launcher_activities = []
+        game_activities = []
+        for act in activities:
+            name = act.get(ANDROID_NS + "name")
+            exported = act.get(ANDROID_NS + "exported")
+            filters = act.findall("intent-filter")
+            has_launcher = any(
+                cat.get(ANDROID_NS + "name") in ("android.intent.category.LAUNCHER",
+                                                 "android.intent.category.LEANBACK_LAUNCHER")
+                for flt in filters for cat in flt.findall("category")
+            )
+            if name == ".LauncherActivity":
+                self.assertEqual(exported, "true")
+                self.assertTrue(has_launcher)
+                launcher_activities.append(act)
+            elif name == ".GameActivity":
+                self.assertEqual(exported, "false", "GameActivity must NEVER be exported (Decision 0010)")
+                self.assertEqual(act.get(ANDROID_NS + "process"), ":game")
+                self.assertEqual(filters, [], "GameActivity must NOT declare any intent-filter")
+                self.assertFalse(has_launcher)
+                game_activities.append(act)
+            else:
+                self.fail(f"Unexpected activity in AndroidManifest.xml: {name}")
+
+        self.assertEqual(len(launcher_activities), 1)
+        self.assertEqual(len(game_activities), 1)
+
+    def test_gradle_files_consistent_and_balanced(self):
+        android = _android()
+        for rel in ("android/build.gradle", "android/settings.gradle", "android/app/build.gradle"):
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertEqual(text.count("{"), text.count("}"), f"Unbalanced braces in {rel}")
+            self.assertEqual(text.count("("), text.count(")"), f"Unbalanced parentheses in {rel}")
+        app_gradle = (ROOT / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
+        self.assertIn(f'applicationId "{android.HOST_APP_ID}"', app_gradle)
+        self.assertIn(f"def moduleAbiVersion = {android.MODULE_ABI_VERSION}", app_gradle)
+        self.assertIn('buildConfigField "String", "ENGINE_VERSION"', app_gradle)
+        self.assertIn('buildConfigField "int", "MODULE_ABI_VERSION"', app_gradle)
+
+
+@unittest.skipUnless(os.name == "posix" and _compiler(), "POSIX C++20 compiler required for dlopen/dlsym tests")
+class ModuleAbiLoaderCppTest(unittest.TestCase):
+    """Builds real shared libraries (libie1.so, libie2.so, bad ABI/magic/engine/standalone .so,
+    libie_recomp_host.so) and runs tools/tests/cpp/module_loader_test.cpp on Linux x86_64."""
+
+    def _compile_shared(self, cxx: str, src_path: Path, out_so: Path, engine_ver: str):
+        cmd = [
+            cxx, "-std=c++20", "-shared", "-fPIC", "-Wall", "-Wextra", "-Werror", *_sanitizer_flags(),
+            f'-DNTR_ENGINE_VERSION="{engine_ver}"',
+            "-I", str(ROOT / "runtime" / "include"),
+            str(src_path), "-o", str(out_so),
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, f"failed building {out_so.name}:\n{res.stderr}")
+
+    def test_dynamic_module_abi_and_loader_on_linux(self):
+        cxx = _compiler()
+        android = _android()
+        ver = android.engine_version()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            libs = tmp / "libs"
+            libs.mkdir()
+
+            # Build real test game modules (libie1.so, libie2.so) and negative-case shared libs.
+            sources = {
+                "libie1.so": f"""
+#include <ntr/module_abi.h>
+#include <cstring>
+extern "C" {{
+NTR_MODULE_EXPORT const NtrModuleInfo* ntr_module_describe(void) {{
+    static const NtrModuleInfo kInfo = {{
+        NTR_MODULE_MAGIC, uint32_t(sizeof(NtrModuleInfo)), NTR_MODULE_ABI_VERSION,
+        NTR_MODULE_FLAG_HOST_ONLY, NTR_ENGINE_VERSION, "3.4.18",
+        "ie1", "ie1", "Inazuma Eleven", "YEEF"
+    }};
+    return &kInfo;
+}}
+NTR_MODULE_EXPORT int ntr_module_run(const NtrHostContext* host) {{
+    if (!host || !host->host_app_id || std::strcmp(host->host_app_id, NTR_HOST_APP_ID) != 0) return -10;
+    if (host->on_log) host->on_log("running ie1 inside host", host->user_data);
+    return 11;
+}}
+}}
+""",
+                "libie2.so": f"""
+#include <ntr/module_abi.h>
+#include <cstdio>
+#include <cstring>
+extern "C" {{
+NTR_MODULE_EXPORT const NtrModuleInfo* ntr_module_describe(void) {{
+    static const NtrModuleInfo kInfo = {{
+        NTR_MODULE_MAGIC, uint32_t(sizeof(NtrModuleInfo)), NTR_MODULE_ABI_VERSION,
+        NTR_MODULE_FLAG_HOST_ONLY, NTR_ENGINE_VERSION, "3.4.18",
+        "ie2fr", "ie2", "Inazuma Eleven 2 - Tempete de Feu", "BEEF,BEBF"
+    }};
+    return &kInfo;
+}}
+NTR_MODULE_EXPORT int ntr_module_run(const NtrHostContext* host) {{
+    if (!host || !host->host_app_id || std::strcmp(host->host_app_id, NTR_HOST_APP_ID) != 0) return -10;
+    if (!host->module_dir || !host->data_dir || !host->pak_path || !host->game_code) return -11;
+    const int susp = (host->flags & NTR_HOST_FLAG_SUSPEND_STATE) ? 1 : 0;
+    const int phone = (host->flags & NTR_HOST_FLAG_PHONE_LAYOUT) ? 1 : 0;
+    char buf[256];
+    std::snprintf(buf, sizeof buf, "ie2 code=%s suspend=%d phone=%d", host->game_code, susp, phone);
+    if (host->on_log) host->on_log(buf, host->user_data);
+    return (susp == 1 && phone == 1 && std::strcmp(host->game_code, "BEEF") == 0) ? 42 : -12;
+}}
+}}
+""",
+                "libbad_abi.so": """
+#include <ntr/module_abi.h>
+extern "C" {
+NTR_MODULE_EXPORT const NtrModuleInfo* ntr_module_describe(void) {
+    static const NtrModuleInfo kInfo = {
+        NTR_MODULE_MAGIC, uint32_t(sizeof(NtrModuleInfo)), 999u,
+        NTR_MODULE_FLAG_HOST_ONLY, NTR_ENGINE_VERSION, "3.4.18",
+        "ie2fr", "ie2", "Bad ABI", "BEEF"
+    };
+    return &kInfo;
+}
+NTR_MODULE_EXPORT int ntr_module_run(const NtrHostContext*) { return 0; }
+}
+""",
+                "libbad_magic.so": """
+#include <ntr/module_abi.h>
+extern "C" {
+NTR_MODULE_EXPORT const NtrModuleInfo* ntr_module_describe(void) {
+    static const NtrModuleInfo kInfo = {
+        0xDEADBEEFu, uint32_t(sizeof(NtrModuleInfo)), NTR_MODULE_ABI_VERSION,
+        NTR_MODULE_FLAG_HOST_ONLY, NTR_ENGINE_VERSION, "3.4.18",
+        "ie2fr", "ie2", "Bad Magic", "BEEF"
+    };
+    return &kInfo;
+}
+NTR_MODULE_EXPORT int ntr_module_run(const NtrHostContext*) { return 0; }
+}
+""",
+                "libbad_engine.so": """
+#include <ntr/module_abi.h>
+extern "C" {
+NTR_MODULE_EXPORT const NtrModuleInfo* ntr_module_describe(void) {
+    static const NtrModuleInfo kInfo = {
+        NTR_MODULE_MAGIC, uint32_t(sizeof(NtrModuleInfo)), NTR_MODULE_ABI_VERSION,
+        NTR_MODULE_FLAG_HOST_ONLY, "0.0.1", "3.4.18",
+        "ie2fr", "ie2", "Old Engine", "BEEF"
+    };
+    return &kInfo;
+}
+NTR_MODULE_EXPORT int ntr_module_run(const NtrHostContext*) { return 0; }
+}
+""",
+                "libstandalone.so": """
+#include <ntr/module_abi.h>
+extern "C" {
+NTR_MODULE_EXPORT const NtrModuleInfo* ntr_module_describe(void) {
+    static const NtrModuleInfo kInfo = {
+        NTR_MODULE_MAGIC, uint32_t(sizeof(NtrModuleInfo)), NTR_MODULE_ABI_VERSION,
+        NTR_MODULE_FLAG_NONE, NTR_ENGINE_VERSION, "3.4.18",
+        "ie2fr", "ie2", "Not Host Only", "BEEF"
+    };
+    return &kInfo;
+}
+NTR_MODULE_EXPORT int ntr_module_run(const NtrHostContext*) { return 0; }
+}
+""",
+                "libno_symbols.so": "extern \"C\" int unrelated_symbol(void) { return 1; }\n",
+            }
+            for name, code in sources.items():
+                src_file = tmp / f"{name}.cpp"
+                src_file.write_text(code, encoding="utf-8")
+                self._compile_shared(cxx, src_file, libs / name, ver)
+
+            # Compile ntr-common sources once (-fPIC) and link into both host_so and test_exe.
+            src = ROOT / "runtime" / "src"
+            common_srcs = [
+                src / "module_loader.cpp",
+                src / "json.cpp",
+                src / "hash.cpp",
+                src / "package.cpp",
+                src / "files.cpp",
+                src / "lang.cpp",
+                src / "setup.cpp",
+            ]
+            common_objs = []
+            for sfile in common_srcs:
+                obj = tmp / f"{sfile.stem}.o"
+                c_res = subprocess.run(
+                    [cxx, "-std=c++20", "-fPIC", "-Wall", "-Wextra", "-Werror", *_sanitizer_flags(),
+                     f'-DNTR_ENGINE_VERSION="{ver}"',
+                     "-I", str(ROOT / "runtime" / "include"), "-I", str(src),
+                     "-c", str(sfile), "-o", str(obj)],
+                    capture_output=True, text=True)
+                self.assertEqual(c_res.returncode, 0, c_res.stderr)
+                common_objs.append(str(obj))
+
+            host_so = libs / "libie_recomp_host.so"
+            host_build = subprocess.run(
+                [cxx, "-std=c++20", "-shared", "-fPIC", "-Wall", "-Wextra", "-Werror", *_sanitizer_flags(),
+                 f'-DNTR_ENGINE_VERSION="{ver}"',
+                 "-I", str(ROOT / "runtime" / "include"), "-I", str(src),
+                 str(ROOT / "android" / "host" / "host_loader.cpp"),
+                 *common_objs, "-ldl", "-o", str(host_so)],
+                capture_output=True, text=True)
+            self.assertEqual(host_build.returncode, 0, host_build.stderr)
+
+            # Package real .iemod bundles using tools/android.py.
+            signer_fp = hashlib.sha256(b"player-pc-signing-cert").hexdigest()
+            ie1_bundle = tmp / "ie1.iemod"
+            android.pack_module("ie1", libs / "libie1.so", ie1_bundle, abi="x86_64", include_achievements=False)
+
+            ie2_pak = _fake_pak(tmp / "ie2firestorm.pak", b"BEEF")
+            ie2_bundle = tmp / "ie2firestorm.iemod"
+            ie2_manifest = android.pack_module(
+                "ie2fr", libs / "libie2.so", ie2_bundle, ie2_pak, abi="x86_64",
+                signer_fingerprint=signer_fp, include_achievements=False)
+
+            traversal_bundle = tmp / "traversal.iemod"
+            with zipfile.ZipFile(traversal_bundle, "w") as zf:
+                zf.writestr("module.json", json.dumps(ie2_manifest))
+                zf.writestr("../escape.txt", b"evil")
+                zf.write(libs / "libie2.so", ie2_manifest["library"])
+
+            bad_sha_bundle = tmp / "bad_sha.iemod"
+            with zipfile.ZipFile(bad_sha_bundle, "w") as zf:
+                zf.writestr("module.json", json.dumps(ie2_manifest))
+                zf.writestr(ie2_manifest["library"], b"\x7fELFcorrupt")
+                zf.write(ie2_pak, ie2_manifest["pak"])
+
+            symlink_bundle = tmp / "symlink.iemod"
+            with zipfile.ZipFile(symlink_bundle, "w") as zf:
+                zf.writestr("module.json", json.dumps(ie2_manifest))
+                zi = zipfile.ZipInfo("game/link")
+                zi.external_attr = (0o120777 << 16)
+                zf.writestr(zi, b"/etc/passwd")
+                zf.write(libs / "libie2.so", ie2_manifest["library"])
+                zf.write(ie2_pak, ie2_manifest["pak"])
+
+            dup_bundle = tmp / "dup.iemod"
+            with zipfile.ZipFile(dup_bundle, "w") as zf:
+                zf.writestr("module.json", json.dumps(ie2_manifest))
+                zf.writestr("module.json", json.dumps(ie2_manifest))
+                zf.write(libs / "libie2.so", ie2_manifest["library"])
+                zf.write(ie2_pak, ie2_manifest["pak"])
+
+            non_elf_bundle = tmp / "non_elf.iemod"
+            fake_so = b"not-an-elf-shared-object"
+            non_elf_manifest = dict(ie2_manifest, library_sha256=hashlib.sha256(fake_so).hexdigest())
+            with zipfile.ZipFile(non_elf_bundle, "w") as zf:
+                zf.writestr("module.json", json.dumps(non_elf_manifest))
+                zf.writestr(ie2_manifest["library"], fake_so)
+                zf.write(ie2_pak, ie2_manifest["pak"])
+
+            # Compile and run module_loader_test.
+            test_exe = tmp / "module_loader_test"
+            build = subprocess.run(
+                [cxx, "-std=c++20", "-Wall", "-Wextra", "-Werror", *_sanitizer_flags(),
+                 f'-DNTR_ENGINE_VERSION="{ver}"',
+                 "-I", str(ROOT / "runtime" / "include"), "-I", str(src),
+                 str(ROOT / "tools" / "tests" / "cpp" / "module_loader_test.cpp"),
+                 str(src / "config.cpp"),
+                 *common_objs, "-ldl", "-o", str(test_exe)],
+                capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+
+            run_env = dict(os.environ)
+            if _sanitizer_flags():
+                run_env.setdefault("ASAN_OPTIONS", "detect_leaks=0:halt_on_error=1:abort_on_error=1")
+                run_env.setdefault("UBSAN_OPTIONS", "print_stacktrace=1:halt_on_error=1")
+            run = subprocess.run(
+                [str(test_exe), str(tmp / "work"), str(libs), ver, str(ie1_bundle), str(ie2_bundle),
+                 str(traversal_bundle), str(bad_sha_bundle), str(symlink_bundle), str(dup_bundle),
+                 str(non_elf_bundle), signer_fp, str(host_so)],
+                env=run_env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok", run.stdout)
+
+
+@unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK (javac/java) required")
+class AndroidJavaBridgeTest(unittest.TestCase):
+    """Runs JVM unit tests on the Android host app's ModuleManifest, GameLaunchConfig and
+    ModuleStore, and compile-verifies LauncherActivity, GameActivity and ModuleBridge with
+    javac --release 8 against minimal test stubs (no Android SDK needed)."""
+
+    def test_java_module_store_and_compile_check(self):
+        android = _android()
+        ver = android.engine_version()
+        java_root = ROOT / "android" / "app" / "src" / "main" / "java" / "io" / "github" / "nassct" / "ierecomp"
+        core_sources = [
+            java_root / "ModuleManifest.java",
+            java_root / "GameLaunchConfig.java",
+            java_root / "ModuleStore.java",
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            classes = tmp / "classes"
+            classes.mkdir()
+
+            # 1. Compile pure Java 8 core classes + AndroidModuleHostTest.
+            comp = subprocess.run(
+                ["javac", "--release", "8", "-Xlint:all", "-d", str(classes),
+                 *[str(p) for p in core_sources],
+                 str(ROOT / "tools" / "tests" / "java" / "AndroidModuleHostTest.java")],
+                capture_output=True, text=True)
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+
+            # 2. Build real .iemod bundles with tools/android.py for JVM test consumption.
+            signer_fp = hashlib.sha256(b"player-pc-key").hexdigest()
+            ie1_so = tmp / "libie1.so"
+            ie1_so.write_bytes(b"\x7fELF" + os.urandom(2048))
+            ie1_pak = _fake_pak(tmp / "ie1.pak", b"YEEF")
+            ie1_bundle = tmp / "ie1.iemod"
+            android.pack_module("ie1", ie1_so, ie1_bundle, ie1_pak, include_achievements=False)
+
+            ie2_so = tmp / "libie2.so"
+            ie2_so.write_bytes(b"\x7fELF" + os.urandom(2048))
+            ie2_pak = _fake_pak(tmp / "ie2firestorm.pak", b"BEEF")
+            ie2_bundle = tmp / "ie2firestorm.iemod"
+            ie2_manifest = android.pack_module(
+                "ie2fr", ie2_so, ie2_bundle, ie2_pak, signer_fingerprint=signer_fp, include_achievements=False)
+
+            traversal = tmp / "traversal.iemod"
+            with zipfile.ZipFile(traversal, "w") as zf:
+                zf.writestr("module.json", json.dumps(ie2_manifest))
+                zf.writestr("../evil.so", b"nope")
+                zf.write(ie2_so, ie2_manifest["library"])
+
+            bad_sha = tmp / "bad_sha.iemod"
+            with zipfile.ZipFile(bad_sha, "w") as zf:
+                zf.writestr("module.json", json.dumps(ie2_manifest))
+                zf.writestr(ie2_manifest["library"], b"\x7fELFbad")
+                zf.write(ie2_pak, ie2_manifest["pak"])
+
+            dup_zip = tmp / "dup_jvm.iemod"
+            with zipfile.ZipFile(dup_zip, "w") as zf:
+                zf.writestr("module.json", json.dumps(ie2_manifest))
+                zf.writestr("module.json", json.dumps(ie2_manifest))
+                zf.write(ie2_so, ie2_manifest["library"])
+                zf.write(ie2_pak, ie2_manifest["pak"])
+
+            non_elf_zip = tmp / "non_elf_jvm.iemod"
+            fake_bytes = b"plain-text-not-elf"
+            non_elf_manifest = dict(ie2_manifest, library_sha256=hashlib.sha256(fake_bytes).hexdigest())
+            with zipfile.ZipFile(non_elf_zip, "w") as zf:
+                zf.writestr("module.json", json.dumps(non_elf_manifest))
+                zf.writestr(ie2_manifest["library"], fake_bytes)
+                zf.write(ie2_pak, ie2_manifest["pak"])
+
+            too_many_zip = tmp / "too_many_jvm.iemod"
+            with zipfile.ZipFile(too_many_zip, "w") as zf:
+                zf.writestr("module.json", json.dumps(ie2_manifest))
+                for idx in range(1030):
+                    zf.writestr(f"pad/f{idx}.txt", b"x")
+
+            # Direct .so + module.json + .pak folder for installFromSharedLibrary().
+            direct_dir = tmp / "direct_so"
+            direct_dir.mkdir()
+            bliz_so = direct_dir / "libie2.so"
+            bliz_so.write_bytes(b"\x7fELF" + os.urandom(1024))
+            bliz_pak = _fake_pak(direct_dir / "ie2blizzard.pak", b"BEBF")
+            bliz_manifest = android.build_module_manifest("ie2fr", bliz_so, bliz_pak)
+            (direct_dir / "module.json").write_text(json.dumps(bliz_manifest, indent=2), encoding="utf-8")
+
+            run = subprocess.run(
+                ["java", "-cp", str(classes), "io.github.nassct.ierecomp.AndroidModuleHostTest",
+                 str(tmp / "jvm_work"), ver, str(ie1_bundle), str(ie2_bundle),
+                 str(traversal), str(bad_sha), str(dup_zip), str(non_elf_zip), str(too_many_zip), str(direct_dir)],
+                capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok", run.stdout)
+
+            # 3. Compile-verify LauncherActivity, GameActivity and ModuleBridge against minimal
+            # Android/SDL3 stubs (proves zero syntax/type errors without installing Android SDK).
+            stubs = tmp / "stubs"
+            stub_files = {
+                "io/github/nassct/ierecomp/BuildConfig.java": f"""
+package io.github.nassct.ierecomp;
+public final class BuildConfig {{
+    public static final String HOST_APP_ID = "{android.HOST_APP_ID}";
+    public static final String ENGINE_VERSION = "{ver}";
+    public static final String SDL3_VERSION = "{android.SDL3_VERSION}";
+    public static final int MODULE_ABI_VERSION = {android.MODULE_ABI_VERSION};
+    public static final String TARGET_CPU_ABI = "{android.ABI}";
+}}
+""",
+                "io/github/nassct/ierecomp/R.java": """
+package io.github.nassct.ierecomp;
+public final class R {
+    public static final class string {
+        public static final int app_name = 1;
+        public static final int launcher_subtitle = 2;
+        public static final int import_module = 3;
+        public static final int no_modules_installed = 4;
+        public static final int play_game = 5;
+        public static final int remove_module = 6;
+        public static final int incompatible_module = 7;
+        public static final int installing_module = 8;
+        public static final int module_installed = 9;
+        public static final int module_removed = 10;
+        public static final int trust_signer_title = 11;
+        public static final int trust_signer_message = 12;
+        public static final int trust_action = 13;
+        public static final int cancel_action = 14;
+    }
+}
+""",
+                "android/os/Bundle.java": "package android.os; public class Bundle {}",
+                "android/net/Uri.java": "package android.net; public class Uri {}",
+                "android/content/ContentResolver.java": """
+package android.content;
+import android.net.Uri;
+import java.io.InputStream;
+import java.io.FileNotFoundException;
+public class ContentResolver {
+    public InputStream openInputStream(Uri uri) throws FileNotFoundException { return null; }
+}
+""",
+                "android/content/pm/ApplicationInfo.java": """
+package android.content.pm;
+public class ApplicationInfo { public String nativeLibraryDir = ""; }
+""",
+                "android/content/res/Resources.java": """
+package android.content.res;
+import android.util.DisplayMetrics;
+public class Resources { public DisplayMetrics getDisplayMetrics() { return new DisplayMetrics(); } }
+""",
+                "android/util/DisplayMetrics.java": "package android.util; public class DisplayMetrics { public float density = 1f; }",
+                "android/util/Log.java": """
+package android.util;
+public final class Log {
+    public static int i(String tag, String msg) { return 0; }
+    public static int e(String tag, String msg) { return 0; }
+}
+""",
+                "android/content/Context.java": """
+package android.content;
+import android.content.pm.ApplicationInfo;
+import android.content.res.Resources;
+import java.io.File;
+public class Context {
+    public File getFilesDir() { return new File("."); }
+    public ApplicationInfo getApplicationInfo() { return new ApplicationInfo(); }
+    public ContentResolver getContentResolver() { return new ContentResolver(); }
+    public Resources getResources() { return new Resources(); }
+    public String getString(int id) { return ""; }
+    public String getString(int id, Object... args) { return ""; }
+}
+""",
+                "android/content/Intent.java": """
+package android.content;
+import android.net.Uri;
+public class Intent {
+    public static final String ACTION_OPEN_DOCUMENT = "android.intent.action.OPEN_DOCUMENT";
+    public static final String CATEGORY_OPENABLE = "android.intent.category.OPENABLE";
+    public Intent(String action) {}
+    public Intent(Context ctx, Class<?> cls) {}
+    public Intent addCategory(String c) { return this; }
+    public Intent setType(String t) { return this; }
+    public Intent putExtra(String k, String v) { return this; }
+    public Intent putExtra(String k, boolean v) { return this; }
+    public Intent putExtra(String k, int v) { return this; }
+    public String getStringExtra(String k) { return null; }
+    public boolean getBooleanExtra(String k, boolean d) { return d; }
+    public int getIntExtra(String k, int d) { return d; }
+    public Uri getData() { return null; }
+}
+""",
+                "android/content/DialogInterface.java": """
+package android.content;
+public interface DialogInterface {
+    interface OnClickListener { void onClick(DialogInterface dialog, int which); }
+}
+""",
+                "android/graphics/Color.java": """
+package android.graphics;
+public class Color {
+    public static final int WHITE = -1;
+    public static int parseColor(String s) { return 0; }
+}
+""",
+                "android/view/Gravity.java": "package android.view; public class Gravity { public static final int START = 0; }",
+                "android/view/View.java": """
+package android.view;
+import android.content.Context;
+public class View {
+    public static final int VISIBLE = 0;
+    public static final int GONE = 8;
+    public interface OnClickListener { void onClick(View v); }
+    public View(Context c) {}
+    public void setPadding(int l, int t, int r, int b) {}
+    public void setBackgroundColor(int c) {}
+    public void setVisibility(int v) {}
+    public void setMinimumHeight(int h) {}
+    public void setEnabled(boolean e) {}
+    public void setOnClickListener(OnClickListener l) {}
+    public void setLayoutParams(ViewGroup.LayoutParams p) {}
+}
+""",
+                "android/view/ViewGroup.java": """
+package android.view;
+import android.content.Context;
+public class ViewGroup extends View {
+    public static class LayoutParams {
+        public static final int MATCH_PARENT = -1;
+        public static final int WRAP_CONTENT = -2;
+        public LayoutParams(int w, int h) {}
+    }
+    public static class MarginLayoutParams extends LayoutParams {
+        public MarginLayoutParams(int w, int h) { super(w, h); }
+        public void setMargins(int l, int t, int r, int b) {}
+    }
+    public ViewGroup(Context c) { super(c); }
+    public void addView(View v) {}
+    public void removeAllViews() {}
+}
+""",
+                "android/widget/LinearLayout.java": """
+package android.widget;
+import android.content.Context;
+import android.view.ViewGroup;
+public class LinearLayout extends ViewGroup {
+    public static final int HORIZONTAL = 0;
+    public static final int VERTICAL = 1;
+    public static class LayoutParams extends ViewGroup.MarginLayoutParams {
+        public LayoutParams(int w, int h) { super(w, h); }
+        public LayoutParams(int w, int h, float weight) { super(w, h); }
+    }
+    public LinearLayout(Context c) { super(c); }
+    public void setOrientation(int o) {}
+    public void setGravity(int g) {}
+}
+""",
+                "android/widget/ScrollView.java": """
+package android.widget;
+import android.content.Context;
+import android.view.ViewGroup;
+public class ScrollView extends ViewGroup { public ScrollView(Context c) { super(c); } }
+""",
+                "android/widget/TextView.java": """
+package android.widget;
+import android.content.Context;
+import android.view.View;
+public class TextView extends View {
+    public TextView(Context c) { super(c); }
+    public void setText(CharSequence s) {}
+    public void setText(int resId) {}
+    public void setTextColor(int c) {}
+    public void setTextSize(float s) {}
+}
+""",
+                "android/widget/Button.java": """
+package android.widget;
+import android.content.Context;
+public class Button extends TextView { public Button(Context c) { super(c); } }
+""",
+                "android/widget/Toast.java": """
+package android.widget;
+import android.content.Context;
+public class Toast {
+    public static final int LENGTH_SHORT = 0;
+    public static final int LENGTH_LONG = 1;
+    public static Toast makeText(Context c, CharSequence s, int d) { return new Toast(); }
+    public void show() {}
+}
+""",
+                "android/app/AlertDialog.java": """
+package android.app;
+import android.content.Context;
+import android.content.DialogInterface;
+public class AlertDialog {
+    public static class Builder {
+        public Builder(Context c) {}
+        public Builder setTitle(int id) { return this; }
+        public Builder setMessage(CharSequence m) { return this; }
+        public Builder setPositiveButton(int id, DialogInterface.OnClickListener l) { return this; }
+        public Builder setNegativeButton(int id, DialogInterface.OnClickListener l) { return this; }
+        public AlertDialog show() { return new AlertDialog(); }
+    }
+}
+""",
+                "android/app/Activity.java": """
+package android.app;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Bundle;
+import android.view.View;
+public class Activity extends Context {
+    public static final int RESULT_OK = -1;
+    protected void onCreate(Bundle savedInstanceState) {}
+    protected void onResume() {}
+    protected void onDestroy() {}
+    protected void onActivityResult(int req, int res, Intent data) {}
+    public void setContentView(View v) {}
+    public Intent getIntent() { return null; }
+    public void startActivity(Intent i) {}
+    public void startActivityForResult(Intent i, int req) {}
+    public void runOnUiThread(Runnable r) { r.run(); }
+    public void finish() {}
+}
+""",
+                "org/libsdl/app/SDLActivity.java": """
+package org.libsdl.app;
+import android.app.Activity;
+public class SDLActivity extends Activity {
+    protected String[] getLibraries() { return new String[]{"SDL3"}; }
+    protected String getMainSharedObject() { return "libmain.so"; }
+    protected String getMainFunction() { return "SDL_main"; }
+    protected String[] getArguments() { return new String[0]; }
+}
+""",
+            }
+            stub_paths = []
+            for rel, code in stub_files.items():
+                p = stubs / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(code, encoding="utf-8")
+                stub_paths.append(p)
+
+            android_classes = tmp / "android_classes"
+            android_classes.mkdir()
+            all_java = sorted(java_root.glob("*.java"))
+            comp_all = subprocess.run(
+                ["javac", "--release", "8", "-d", str(android_classes),
+                 *[str(p) for p in stub_paths], *[str(p) for p in all_java]],
+                capture_output=True, text=True)
+            self.assertEqual(comp_all.returncode, 0, comp_all.stderr)
 
 
 if __name__ == "__main__":

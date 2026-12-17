@@ -46,3 +46,28 @@
 // (discord.cpp then shows the chapter and team of the save).
 // NTR_CHARSET_HIGH (the letters of discord.cpp's place and team names) comes with them; the
 // letters themselves are IE2's (config/ie1/charset.tsv).
+
+// Widescreen touch (wide_touch.cpp): Input_PollTouch (0x0203F0DC) polls the touch screen each
+// frame into a ring of 3 TPData (0x020C4B60) and copies the last good one to NTR_WIDE_TOUCH_DATA,
+// which func_0203f248 hands to the screen touch listeners.
+#define NTR_WIDE_TOUCH_DATA 0x020C4B20u
+// The wide x is taken only while overlay 0 (the story: the field) is loaded, and lent only to a
+// touch that began on the bag icon (the field's walk stores x as 8 bits in ov000 0x02110F34).
+#define NTR_WIDE_TOUCH_OVERLAY 0u
+#define NTR_WIDE_TOUCH_OVERLAY_AT 0x02105AE8u
+// The bag icon of the exploration screen (wide_touch.cpp): FieldMenu_OnTouch (ov000 0x021058EC,
+// menu in r9, touch point in r8) calls Bag_SetPlace (0x0209B438) from NTR_WIDE_BAG_DRAG_RET with
+// x clamped to 1..NTR_WIDE_BAG_MAX_X, keeping it at menu + NTR_WIDE_BAG_ICON_X; Bag_GetPlace
+// (0x0209B448) reads base (0x020D4280) + NTR_WIDE_BAG_PLACE.
+#define NTR_WIDE_BAG_OVERLAY 0u
+#define NTR_WIDE_BAG_DRAG_RET 0x02105AE8u
+#define NTR_WIDE_BAG_DRAG_TOUCH_REG 8
+#define NTR_WIDE_BAG_DRAG_MENU_REG 9
+#define NTR_WIDE_BAG_ICON_X 0x104u
+#define NTR_WIDE_BAG_PLACE 0x938u
+#define NTR_WIDE_BAG_MAX_X 224
+#define NTR_WIDE_BAG_RIGHT 30
+// The icon's sprite: menu + NTR_WIDE_BAG_SPRITE (x at + 0xA, shown flag at + 8); Sprite_SetShown
+// (ov000 0x02100898: r0 the sprite, r1 shown) rebuilds it from x, y when shown.
+#define NTR_WIDE_BAG_SPRITE 0xFAu
+#define NTR_WIDE_BAG_SET_SHOWN 0x02100898u

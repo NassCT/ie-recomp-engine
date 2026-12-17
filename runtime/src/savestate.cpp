@@ -45,8 +45,17 @@ namespace {
 constexpr char kFileMagic[8] = {'I', 'E', '3', 'S', 'T', 'A', 'T', 'E'};
 constexpr uint32_t kFileVersion = 2;  // 2: the image's place in the fiber section
 constexpr size_t kFileHeaderBytes = 48;
+constexpr uint64_t kMaxStatePayload = uint64_t(64) << 20;  // 64 MiB
 // Header field offsets.
 constexpr size_t kHdrVersion = 8, kHdrBuild = 16, kHdrTime = 24, kHdrSize = 32, kHdrHash = 40;
+
+bool to_local_time(std::time_t when, std::tm& out) {
+#ifdef _WIN32
+    return localtime_s(&out, &when) == 0;
+#else
+    return localtime_r(&when, &out) != nullptr;
+#endif
+}
 
 // What the main fiber has to do at the next hand-over.
 enum class Request { None, Save, Load, RewindCapture, RewindStep };
@@ -148,6 +157,7 @@ void serialize_all(StateIo& io) {
     int32_t resume = fiber_index(g_resume_fiber);
     io.value(resume);
     if (io.loading()) {
+        wide_touch_reset();
         g_resume_fiber = fiber_at(resume);
         if (g_resume_fiber == nullptr || resume < 0) io.fail("no fiber to resume");
     }
@@ -197,7 +207,8 @@ enum class SlotStatus { Ok, Missing, Invalid, OtherBuild };
 
 // Checks a slot's file; reads the payload too when `payload` is given.
 SlotStatus read_state_file(int slot, uint64_t& saved_at, std::vector<uint8_t>* payload) {
-    FILE* in = open_file(slot_file(slot, true), "rb");
+    const std::filesystem::path path = slot_file(slot, true);
+    FILE* in = open_file(path, "rb");
     if (in == nullptr) return SlotStatus::Missing;
     uint8_t header[kFileHeaderBytes] = {};
     SlotStatus status = SlotStatus::Ok;
@@ -209,9 +220,17 @@ SlotStatus read_state_file(int slot, uint64_t& saved_at, std::vector<uint8_t>* p
     }
     saved_at = read_u64(header + kHdrTime);
     if (status == SlotStatus::Ok && payload != nullptr) {
-        payload->resize(size_t(read_u64(header + kHdrSize)));
-        const bool complete = std::fread(payload->data(), 1, payload->size(), in) == payload->size();
-        if (!complete || fnv1a(*payload) != read_u64(header + kHdrHash)) status = SlotStatus::Invalid;
+        std::error_code ec;
+        const uint64_t file_size = std::filesystem::file_size(path, ec);
+        const uint64_t wanted = read_u64(header + kHdrSize);
+        if (ec || file_size < kFileHeaderBytes || wanted > kMaxStatePayload ||
+            wanted != file_size - kFileHeaderBytes) {
+            status = SlotStatus::Invalid;
+        } else {
+            payload->resize(size_t(wanted));
+            const bool complete = std::fread(payload->data(), 1, payload->size(), in) == payload->size();
+            if (!complete || fnv1a(*payload) != read_u64(header + kHdrHash)) status = SlotStatus::Invalid;
+        }
     }
     std::fclose(in);
     return status;
@@ -301,6 +320,7 @@ void load_slot(int slot) {
         savestate_delete(0);
     }
     session_savestate(false, slot);
+    if (slot != 0) achievements_casual("save_state");
     rewind_clear();
     g_savestate_loaded = true;
 }
@@ -426,6 +446,7 @@ void rewind_back() {
     }
     g_rw.newest_applied = true;
     g_savestate_loaded = true;
+    achievements_casual("save_state");
 }
 
 void post_request(Request r) {
@@ -533,8 +554,11 @@ std::string savestate_describe(int slot) {
         case SlotStatus::Ok: break;
     }
     const std::time_t when = std::time_t(saved_at);
-    char text[64];
-    std::strftime(text, sizeof text, L("%Y-%m-%d %H:%M:%S"), std::localtime(&when));
+    std::tm tm{};
+    char text[64] = "";
+    if (!to_local_time(when, tm) || std::strftime(text, sizeof text, L("%Y-%m-%d %H:%M:%S"), &tm) == 0) {
+        return L("Damaged file");
+    }
     return text;
 }
 

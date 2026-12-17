@@ -46,12 +46,9 @@ void rl_decompress(uint32_t src, uint32_t dst) {
     }
 }
 
-// CRC-16, reflected polynomial 0xA001.
+// CRC-16, reflected polynomial 0xA001 (shared with arm7_nvram.cpp via common.h).
 uint16_t crc16(uint16_t crc, uint32_t addr, uint32_t size) {
-    for (uint32_t i = 0; i < size; i++) {
-        crc = uint16_t(crc ^ rd8(addr + i));
-        for (int b = 0; b < 8; b++) crc = uint16_t((crc >> 1) ^ (crc & 1 ? 0xA001 : 0));
-    }
+    for (uint32_t i = 0; i < size; i++) crc = crc16_step(crc, rd8(addr + i));
     return crc;
 }
 

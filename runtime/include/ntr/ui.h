@@ -22,17 +22,6 @@ struct Achievement;
 
 namespace ntr::ui {
 
-// Colours taken from the game's save slot art (pic2d/menu/MMSlot.SPF_) and its logo, as
-// ImU32 values (0xAABBGGRR): the slot's blue, the lightning yellow and the logo's magenta.
-constexpr uint32_t kBackground = 0xFF1F0E0B;     // #0B0E1F
-constexpr uint32_t kPrimary = 0xFFE67331;        // #3173E6, main body of the slot
-constexpr uint32_t kPrimaryHover = 0xFFF0884A;   // #4A88F0
-constexpr uint32_t kPrimaryActive = 0xFFAC4A10;  // #104AAC, the slot's dark blue
-constexpr uint32_t kHighlight = 0xFF1FD2FF;      // #FFD21F
-constexpr uint32_t kMagenta = 0xFFF03CD6;        // #D63CF0
-constexpr uint32_t kSuccess = 0xFF7ADB5B;        // #5BDB7A
-constexpr uint32_t kError = 0xFF3C5AFF;          // #FF5A3C
-
 // Sets up the ImGui context, style and the embedded fonts (Kanit, Barlow) for a window, scaled by `scale`.
 void init(SDL_Window* window, SDL_Renderer* renderer, float scale);
 ImFont* bold_font();  // used for titles; the regular weight is the default font
@@ -58,11 +47,30 @@ struct SettingsOptions {
     std::vector<Page> extra_pages;
     // Graphics API in use by the game window, displayed with video.api.
     std::string active_renderer;
-    // The widescreen shape in use ("16:9", "21:9" or "off"): what video.widescreen = auto
+    // The widescreen shape in use ("16:10", "16:9", "21:9" or "off"): what video.widescreen = auto
     // picked for this display. Asked again after each change.
     std::function<std::string()> widescreen_shape;
     // The 3D resolution video.resolution_3d = auto has chosen (its scale), or 0 when not auto.
     std::function<int()> auto_3d_scale;
+    // Built-in performance benchmark (Display page, roadmap 1.8.b).
+    struct BenchmarkUi {
+        bool available = false;
+        bool running = false;
+        bool in_warmup = false;
+        bool completed = false;
+        bool limited_3d = false;
+        int current_scale = 0;
+        int phase_index = 0;
+        int total_phases = 0;
+        float progress = 0.0f;
+        int recommended_scale = 0;
+        double recommended_mean_ms = 0.0;
+        double recommended_p95_ms = 0.0;
+    };
+    std::function<BenchmarkUi()> benchmark_status;
+    std::function<void()> benchmark_start;
+    std::function<void()> benchmark_stop;
+    std::function<void(int)> benchmark_applied;
     // The active mods that have options (settings.json), for the Mods page.
     std::vector<ModSettings> mods;
     // The mods the savestate slots go with ("A v1.0, B"): those that change the game's files;
@@ -96,8 +104,6 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
 
 // --- achievements (ntr/achievements.h) ----------------------------------------------------
 
-// Loads a PNG as a texture for `renderer`, cached after the first call; nullptr if unreadable.
-SDL_Texture* png_texture(SDL_Renderer* renderer, const std::string& path);
 // Lists every achievement with its icon, name, description and unlock time, unlocked ones
 // first: the pause menu's Achievements page.
 void achievements_list(const Achievements& achievements, SDL_Renderer* renderer);

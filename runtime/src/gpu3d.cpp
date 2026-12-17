@@ -22,11 +22,13 @@
 // picture of engine A reads the large frame (gpu3d_hi_row_*).
 //
 // Widescreen (gpu3d_set_widescreen, video.widescreen): the frame gets more native columns on
-// each side (340x192 for 16:9, 448x192 for 21:9). Polygons are clipped against wider left and
-// right planes instead of the DS's, so whatever the game sends beyond the edges of its 4:3
-// view shows in those columns; the 4:3 picture itself does not move or change. The game's
-// matrices, tests and the native copy are left alone, so it keeps seeing a 4:3 screen (it
-// does not draw what it culls itself as off screen: that is missing from the sides).
+// each side (308x192 for 16:10, 340x192 for 16:9, 448x192 for 21:9). On a full-width viewport
+// (0..255), both polygon clipping and GX BOX_TEST (0x70) widen their left and right clip planes
+// by the same factor ((256 + 2 * margin) / 256), so objects culled via BOX_TEST and polygons
+// sent beyond the 4:3 edges show in those columns; the 4:3 picture itself does not move or
+// change. POS_TEST, CLIPMTX_RESULT, the game's matrices and the 256x192 native copy stay 4:3
+// so 2D markers, billboards and touch picking stay aligned (CPU-side culling performed directly
+// in game ARM code outside BOX_TEST still requires per-game analysis).
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -39,6 +41,7 @@
 #include <deque>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -56,6 +59,7 @@
 #include "frame_pacer.h"
 #include "pool.h"
 #include "runtime.h"
+#include "widescreen.h"
 
 #if defined(__GNUC__)
 #define GPU3D_INLINE [[gnu::always_inline]] inline
@@ -210,6 +214,7 @@ struct GxState {
 
     // NTR_LOG_3D counters.
     uint32_t n_vertices = 0, n_culled = 0, n_clipped = 0, n_swaps = 0;
+    uint32_t n_box_tests = 0, n_box_wide_kept = 0;
     uint32_t n_by_command[256] = {};
 
     // Test results.
@@ -438,6 +443,11 @@ void light_vertex() {
 
 constexpr size_t kMaxPolygons = 2048;
 constexpr uint32_t kMaxVertices = 6144;
+// Widescreen (up to 448/256 = 1.75x width) can keep extra objects in the side margins. Give
+// the internal list 2x headroom while widescreen is active; RAM_COUNT readback stays clamped
+// to DS hardware limits so guest code checking list sizes never overflows its bitfields.
+constexpr size_t kMaxPolygonsWide = kMaxPolygons * 2;
+constexpr uint32_t kMaxVerticesWide = kMaxVertices * 2;
 
 bool is_translucent(uint32_t attr, uint32_t teximage) {
     const uint32_t alpha = (attr >> 16) & 31;
@@ -448,23 +458,38 @@ bool is_translucent(uint32_t attr, uint32_t teximage) {
 }
 
 // One clipping step: keeps the part of the polygon where side * clip[axis] <= reach * w.
-int clip_to_plane(const Vertex* in, int n, Vertex* out, int axis, int side, float reach) {
+int clip_to_plane(const Vertex* in, int n, Vertex* out, int axis, int side, double reach) {
     int kept = 0;
-    for (int i = 0; i < n; i++) {
+    const int64_t s = side;
+    constexpr int64_t kClipMin = std::numeric_limits<int32_t>::min();
+    constexpr int64_t kClipMax = std::numeric_limits<int32_t>::max();
+    for (int i = 0; i < n && kept < 10; i++) {
         const Vertex& cur = in[i];
         const Vertex& next = in[(i + 1) % n];
-        float d_cur = reach * float(cur.clip[3]) - side * float(cur.clip[axis]);
-        float d_next = reach * float(next.clip[3]) - side * float(next.clip[axis]);
+        // Widen clip coordinates to int64_t so -side * INT32_MIN and (c1 - c0) never overflow signed int32_t.
+        const int64_t cur_w = cur.clip[3], cur_a = cur.clip[axis];
+        const int64_t next_w = next.clip[3], next_a = next.clip[axis];
+        const double d_cur =
+            reach == 1.0 ? double(cur_w - s * cur_a) : reach * double(cur_w) - double(s * cur_a);
+        const double d_next =
+            reach == 1.0 ? double(next_w - s * next_a) : reach * double(next_w) - double(s * next_a);
         if (d_cur >= 0) out[kept++] = cur;
         if ((d_cur >= 0) != (d_next >= 0) && kept < 10) {
-            float t = d_cur / (d_cur - d_next);
+            const double denom = d_cur - d_next;
+            const double t = denom != 0.0 ? std::clamp(d_cur / denom, 0.0, 1.0) : 0.0;
+            const float tf = float(t);
             Vertex& v = out[kept++];
-            for (int k = 0; k < 4; k++) v.clip[k] = int32_t(cur.clip[k] + (next.clip[k] - cur.clip[k]) * t);
-            for (int k = 0; k < 3; k++) v.rgb[k] = cur.rgb[k] + (next.rgb[k] - cur.rgb[k]) * t;
-            v.u = cur.u + (next.u - cur.u) * t;
-            v.v = cur.v + (next.v - cur.v) * t;
+            for (int k = 0; k < 4; k++) {
+                const int64_t c0 = cur.clip[k];
+                const int64_t c1 = next.clip[k];
+                const double interp = double(c0) + double(c1 - c0) * t;
+                const double clamped = std::clamp(interp, double(kClipMin), double(kClipMax));
+                v.clip[k] = int32_t(std::clamp<int64_t>(int64_t(clamped), kClipMin, kClipMax));
+            }
+            for (int k = 0; k < 3; k++) v.rgb[k] = cur.rgb[k] + (next.rgb[k] - cur.rgb[k]) * tf;
+            v.u = cur.u + (next.u - cur.u) * tf;
+            v.v = cur.v + (next.v - cur.v) * tf;
         }
-        if (kept >= 10) break;
     }
     return kept;
 }
@@ -480,10 +505,16 @@ bool faces_front(const Vertex* v) {
     return dot <= 0;
 }
 
-int g_margin_wanted = 0;  // gpu3d_set_widescreen
+int g_margin_wanted = 0;    // gpu3d_set_widescreen
+int g_building_margin = 0;  // margin baked into the polygons currently in gx.building
+int g_frozen_margin = 0;    // margin baked into gx.frozen
+int g_light_margin = 0;     // margin baked into g_light_list
 
 void emit_polygon(const Vertex* verts, int n) {
-    if (gx.building.size() >= kMaxPolygons) return;
+    if (gx.building.empty()) g_building_margin = g_margin_wanted;
+    const int margin = g_building_margin;
+    const size_t max_polys = margin > 0 ? kMaxPolygonsWide : kMaxPolygons;
+    if (gx.building.size() >= max_polys) return;
     const uint32_t attr = gx.attr;
     const bool front = faces_front(verts);
     if (!(attr & (front ? 0x80u : 0x40u))) {  // bit 7: draw front faces, bit 6: back faces
@@ -503,12 +534,10 @@ void emit_polygon(const Vertex* verts, int n) {
     int count = std::min(n, 10);
     std::copy(verts, verts + count, buf[0]);
     // Widescreen: a viewport as wide as the screen reaches into the extra columns too.
-    const int margin = g_margin_wanted;
-    const bool full_width = gx.vp_x1 == 0 && gx.vp_x2 == kScreenWidth - 1;
-    const float x_reach = margin && full_width ? float(kScreenWidth + 2 * margin) / kScreenWidth : 1.0f;
+    const double x_reach = widescreen_x_reach(margin, gx.vp_x1, gx.vp_x2);
     int cur = 0;
     for (const auto& plane : kPlanes) {
-        count = clip_to_plane(buf[cur], count, buf[cur ^ 1], plane[0], plane[1], plane[0] == 0 ? x_reach : 1.0f);
+        count = clip_to_plane(buf[cur], count, buf[cur ^ 1], plane[0], plane[1], plane[0] == 0 ? x_reach : 1.0);
         cur ^= 1;
         if (count < 3) {
             gx.n_clipped++;
@@ -550,7 +579,9 @@ void texcoord_from_position(const int32_t* p) {
 }
 
 void push_vertex() {
-    if (!gx.in_list || gx.vertex_total >= kMaxVertices) return;
+    const int active_margin = gx.building.empty() ? g_margin_wanted : g_building_margin;
+    const uint32_t max_verts = active_margin > 0 ? kMaxVerticesWide : kMaxVertices;
+    if (!gx.in_list || gx.vertex_total >= max_verts) return;
     gx.n_vertices++;
     texcoord_from_position(gx.position);
     const int32_t in[4] = {gx.position[0], gx.position[1], gx.position[2], 0x1000};
@@ -592,6 +623,9 @@ void push_vertex() {
 }
 
 // BOX_TEST: the box is visible unless all eight corners are beyond the same plane.
+// In widescreen on a full-width viewport, the left and right X planes widen by the same ratio
+// as polygon clipping ((256 + 2 * margin) / 256) so GX BOX_TEST-based culling keeps objects in
+// the widened side margins; Y, Z, 4:3 mode and sub-viewports keep exact DS planes.
 void cmd_box_test(const uint32_t* args) {
     const int32_t origin[3] = {field16(args[0], 0), field16(args[0], 1), field16(args[1], 0)};
     const int32_t size[3] = {field16(args[1], 1), field16(args[2], 0), field16(args[2], 1)};
@@ -603,13 +637,12 @@ void cmd_box_test(const uint32_t* args) {
         p[3] = 0x1000;
         mat4_apply(p, m, corner[i]);
     }
-    bool visible = true;
-    for (int axis = 0; axis < 3; axis++) {
-        for (int side = -1; side <= 1; side += 2) {
-            bool any_inside = false;
-            for (const auto& c : corner) any_inside |= side * int64_t(c[axis]) <= c[3];
-            if (!any_inside) visible = false;
-        }
+    const int margin = gx.building.empty() ? g_margin_wanted : g_building_margin;
+    const bool visible = widescreen_box_in_frustum(corner, margin, gx.vp_x1, gx.vp_x2);
+    gx.n_box_tests++;
+    if (visible && widescreen_viewport(margin, gx.vp_x1, gx.vp_x2) &&
+        !widescreen_box_in_frustum(corner, 0, gx.vp_x1, gx.vp_x2)) {
+        gx.n_box_wide_kept++;
     }
     gx.box_visible = visible;
 }
@@ -619,7 +652,7 @@ void cmd_box_test(const uint32_t* args) {
 // ============================================================================================
 
 void execute(uint32_t id, const uint32_t* args);
-void build_tween(uint32_t swap_arg);
+bool build_tween(uint32_t swap_arg);
 void render_tween();
 
 // The order the hardware draws in: opaque polygons first, then translucent ones, each group by
@@ -651,11 +684,16 @@ bool tween_replaying();
 
 void cmd_swap_buffers(uint32_t arg) {
     gx.render_due = true;
+    if (gx.building.empty()) g_building_margin = g_margin_wanted;
+    g_frozen_margin = g_building_margin;
     for (Polygon& p : gx.building) p.w_depth = arg & 2;
     static const bool log = std::getenv("NTR_LOG_3D");
     if (log && gx.n_swaps++ % 60 == 0) {
         NTR_LOG("[3d] swap: %zu polygons drawn, %u vertices, %u culled, %u clipped away; DISP3DCNT %04X\n",
                 gx.building.size(), gx.n_vertices, gx.n_culled, gx.n_clipped, reg16(0x60));
+        if (gx.n_box_tests) {
+            NTR_LOG("[3d] box tests: %u (%u kept by widescreen)\n", gx.n_box_tests, gx.n_box_wide_kept);
+        }
         NTR_LOG("[3d] commands:");
         for (uint32_t id = 0; id < 256; id++) {
             if (gx.n_by_command[id]) NTR_LOG(" %02X:%u", id, gx.n_by_command[id]);
@@ -663,14 +701,17 @@ void cmd_swap_buffers(uint32_t arg) {
         NTR_LOG("\n");
     }
     gx.n_vertices = gx.n_culled = gx.n_clipped = 0;
+    gx.n_box_tests = gx.n_box_wide_kept = 0;
     std::fill(std::begin(gx.n_by_command), std::end(gx.n_by_command), 0u);
     sort_into(gx.building, arg & 1, gx.frozen);
+    g_building_margin = g_margin_wanted;
     gx.vertex_total = 0;
     if (tween_enabled() && !tween_replaying()) {
-        build_tween(arg);
-        const uint64_t since = SDL_GetTicksNS();
-        render_tween();
-        gpu_add_scaled_work(SDL_GetTicksNS() - since, false);
+        if (build_tween(arg)) {
+            const uint64_t since = SDL_GetTicksNS();
+            render_tween();
+            gpu_add_scaled_work(SDL_GetTicksNS() - since, false);
+        }
     }
 }
 
@@ -818,6 +859,16 @@ void execute(uint32_t id, const uint32_t* args) {
 // Only the host's large picture (scale > 1) shows it: the native copy read by the 2D engine
 // and display capture is always the game's own.
 
+// A frame's commands split at each MTX_PUSH and after each MTX_POP. The game draws every object
+// between a push and the pop that restores the stack, objects nesting inside objects, and skips
+// the ones out of view: when the camera moves, objects appear and disappear from one 3D frame to
+// the next while the rest stays the same.
+struct Segment {
+    size_t start, len;
+    uint64_t shape;  // FNV-1a hash of the command ids, parameters left out
+    int depth;       // the change the segment makes to the matrix stack depth
+};
+
 struct Tween {
     // Commands of this 3D frame and of the previous one: each id followed by its
     // arg_count(id) parameters.
@@ -826,18 +877,26 @@ struct Tween {
     bool has_prev = false;
     bool replaying = false;
     std::vector<Polygon> list;  // the sorted list of the in-between frame
+    int list_margin = 0;        // margin baked into `list`
     bool list_ready = false;
     std::vector<uint32_t> blended;  // the in-between frame's commands
-    uint64_t made = 0, skipped = 0, partial = 0;  // partial: made with objects that came or went
+    // Persistent scratch buffers for blend_segments() (reused across frames; freed on release).
+    std::vector<Segment> seg_old, seg_cur;
+    std::unordered_map<uint64_t, int> seg_balance;
+    std::vector<uint8_t> seg_pairable;
+    std::vector<uint16_t> lcs;
+    uint64_t made = 0, rendered = 0, skipped = 0, partial = 0;  // partial: made with objects that came or went
     uint64_t paused = 0;    // not made: the machine is too slow for them (tween_paused)
     bool slow = false;      // tween_paused: paused until the shown frames are cheap again
     unsigned slow_logs = 0;
 };
 Tween g_tween;
 
+int g_scale_wanted = 1;        // gpu3d_set_scale
 bool g_tween_setting = false;  // video.interpolate_3d
 
 bool tween_enabled() {
+    if (g_scale_wanted <= 1) return false;  // in-between frames are only shown above native scale
     static const char* forced = std::getenv("NTR_INTERPOLATE");
     if (forced && forced[0]) return forced[0] == '1';
     return g_tween_setting;
@@ -951,16 +1010,6 @@ bool blend_commands(const std::vector<uint32_t>& old, size_t o, const std::vecto
     return true;
 }
 
-// A frame's commands split at each MTX_PUSH and after each MTX_POP. The game draws every object
-// between a push and the pop that restores the stack, objects nesting inside objects, and skips
-// the ones out of view: when the camera moves, objects appear and disappear from one 3D frame to
-// the next while the rest stays the same.
-struct Segment {
-    size_t start, len;
-    uint64_t shape;  // FNV-1a hash of the command ids, parameters left out
-    int depth;       // the change the segment makes to the matrix stack depth
-};
-
 constexpr uint64_t kFnvBasis = 0xCBF29CE484222325ull, kFnvPrime = 0x100000001B3ull;
 
 bool split_segments(const std::vector<uint32_t>& cmds, std::vector<Segment>& out) {
@@ -997,7 +1046,8 @@ bool split_segments(const std::vector<uint32_t>& cmds, std::vector<Segment>& out
 // or when less than half of the new frame is paired (another scene).
 bool blend_segments(const std::vector<uint32_t>& old, const std::vector<uint32_t>& cur, std::vector<uint32_t>& out,
                     int64_t& step) {
-    std::vector<Segment> so, sc;
+    std::vector<Segment>& so = g_tween.seg_old;
+    std::vector<Segment>& sc = g_tween.seg_cur;
     if (!split_segments(old, so) || !split_segments(cur, sc)) return false;
     const size_t n = so.size(), m = sc.size();
     if (n == 0 || m == 0 || n * m > (size_t(1) << 22) || std::max(n, m) > 65000) return false;
@@ -1005,19 +1055,26 @@ bool blend_segments(const std::vector<uint32_t>& old, const std::vector<uint32_t
     // A segment occurring a different number of times in the two frames (an object drawn one
     // more time each frame, like a trail) cannot be told from its copies: it is never paired.
     auto key = [](const Segment& s) { return s.shape ^ (uint64_t(s.len) << 40); };
-    std::unordered_map<uint64_t, int> balance;  // occurrences in old minus in cur
+    std::unordered_map<uint64_t, int>& balance = g_tween.seg_balance;  // occurrences in old minus in cur
+    balance.clear();
     for (const Segment& s : so) balance[key(s)]++;
     for (const Segment& s : sc) balance[key(s)]--;
-    std::vector<uint8_t> pairable(n);
+    std::vector<uint8_t>& pairable = g_tween.seg_pairable;
+    pairable.resize(n);
     for (size_t i = 0; i < n; i++) pairable[i] = balance[key(so[i])] == 0;
     auto pairs = [&](size_t i, size_t j) { return pairable[i] && so[i].shape == sc[j].shape && so[i].len == sc[j].len; };
 
-    // lcs[i][j]: the longest common subsequence of so[i..] and sc[j..].
+    // lcs[i][j]: the longest common subsequence of so[i..] and sc[j..]. Reuse persistent buffer
+    // and zero only the bottom row and right sentinel column read before write.
     const size_t cols = m + 1;
-    std::vector<uint16_t> lcs((n + 1) * cols, 0);
+    const size_t need = (n + 1) * cols;
+    std::vector<uint16_t>& lcs = g_tween.lcs;
+    if (lcs.size() < need) lcs.resize(need);
+    std::fill_n(&lcs[n * cols], cols, uint16_t(0));
     for (size_t i = n; i-- > 0;) {
         uint16_t* row = &lcs[i * cols];
         const uint16_t* below = row + cols;
+        row[m] = 0;
         for (size_t j = m; j-- > 0;) {
             row[j] = pairs(i, j) ? uint16_t(below[j + 1] + 1) : std::max(below[j], row[j + 1]);
         }
@@ -1073,7 +1130,7 @@ bool tween_paused() {
 
 // Called at SWAP_BUFFERS (after the real list is frozen): builds the in-between list when the
 // last two 3D frames line up, then rolls the logs over.
-void build_tween(uint32_t swap_arg) {
+bool build_tween(uint32_t swap_arg) {
     Tween& tw = g_tween;
     tw.list_ready = false;
     bool usable = false;
@@ -1095,7 +1152,10 @@ void build_tween(uint32_t swap_arg) {
     if (usable) {
         // Replay on a copy of the previous frame's starting state, then put the real state back.
         GxState real = std::move(gx);
+        const int real_building_margin = g_building_margin;
+        const int real_frozen_margin = g_frozen_margin;
         gx = tw.prev_start;
+        g_building_margin = g_margin_wanted;
         tw.replaying = true;
         uint32_t args[32];
         for (size_t i = 0; i < tw.blended.size();) {
@@ -1109,8 +1169,11 @@ void build_tween(uint32_t swap_arg) {
         uint32_t swap_args[32] = {swap_arg};
         execute(0x50, swap_args);  // freezes and sorts the list like the game's swap
         tw.list = std::move(gx.frozen);
+        tw.list_margin = g_frozen_margin;
         tw.replaying = false;
         gx = std::move(real);
+        g_building_margin = real_building_margin;
+        g_frozen_margin = real_frozen_margin;
         tw.list_ready = true;
         tw.made++;
     } else if (!paused) {
@@ -1130,6 +1193,7 @@ void build_tween(uint32_t swap_arg) {
     tw.log_start = gx;
     gx.frozen = std::move(frozen);
     tw.has_prev = true;
+    return tw.list_ready;
 }
 
 // ============================================================================================
@@ -1192,21 +1256,32 @@ void port_push(uint32_t id, uint32_t word) {
 // Render targets
 // ============================================================================================
 
-int g_scale_wanted = 1;  // gpu3d_set_scale
 int g_scale = 1;         // of the frame being rendered (native while fast-forwarding)
 int g_scale_shown = 1;   // of the frame on screen
 int g_width = kScreenWidth, g_height = kScreenHeight;  // render size: native size times g_scale
 int g_margin = 0;        // widescreen columns on each side of the frame being rendered (native)
 int g_margin_shown = 0;  // of the frame on screen
 
+template <class T>
+void assign_fit(std::vector<T>& v, size_t n, const T& val, bool allow_shrink) {
+    if (allow_shrink && v.capacity() > n) {
+        std::vector<T>(n, val).swap(v);
+    } else {
+        v.assign(n, val);
+    }
+}
+
 struct Frame {
     std::vector<uint16_t> color;  // BGR555
     std::vector<uint8_t> alpha;   // 0-31
     std::vector<uint8_t> sprite;  // 1 where the top polygon is drawn like a 2D sprite (not in savestates)
-    void reset(size_t n) {
-        color.assign(n, 0);
-        alpha.assign(n, 0);
-        sprite.assign(n, 0);
+    void reset(size_t n, bool allow_shrink = false) {
+        assign_fit(color, n, uint16_t(0), allow_shrink);
+        assign_fit(alpha, n, uint8_t(0), allow_shrink);
+        assign_fit(sprite, n, uint8_t(0), allow_shrink);
+    }
+    size_t capacity_bytes() const {
+        return color.capacity() * sizeof(uint16_t) + alpha.capacity() + sprite.capacity();
     }
 };
 Frame g_back, g_front;    // render size
@@ -1255,28 +1330,39 @@ bool frame_has_size(const Frame& f, size_t n) { return f.color.size() == n && f.
 // a swap the back frame may have another size (the two trade places).
 // Light frames (host_light_frame) and fast forward render at native size between enlarged
 // frames: the buffers of the other size are kept aside and swapped back in, instead of being
-// allocated and cleared again (at 3D resolution 10, about 100 MB each time).
+// allocated and cleared again (at 3D resolution 10, about 100 MB each time). When rendering at
+// the requested resolution/margin, excess capacity from a previously higher setting is released.
 void fit_buffers() {
     g_width = (kScreenWidth + 2 * g_margin) * g_scale;
     g_height = kScreenHeight * g_scale;
     const size_t n = size_t(g_width) * g_height;
+    const bool allow_shrink = (g_scale == g_scale_wanted && g_margin == g_margin_wanted);
     // All three: a frame loaded from a savestate has no sprite flags (a 3D frame saved at the same
     // size would otherwise keep the native-size flags of a fresh start, and drawing overran them).
     if (!frame_has_size(g_back, n)) {
-        std::swap(g_back, g_spare);
-        if (!frame_has_size(g_back, n)) g_back.reset(n);
+        if (!allow_shrink || frame_has_size(g_spare, n)) std::swap(g_back, g_spare);
+        if (!frame_has_size(g_back, n)) g_back.reset(n, allow_shrink);
+    } else if (allow_shrink && (g_back.color.capacity() > n || g_back.alpha.capacity() > n || g_back.sprite.capacity() > n)) {
+        g_back.reset(n, true);
     }
     if (g_depth.size() != n) {
-        std::swap(g_depth, g_spare_depth);
-        std::swap(g_flags, g_spare_flags);
-        std::swap(g_coverage, g_spare_coverage);
-        std::swap(g_translucent_id, g_spare_translucent_id);
+        if (!allow_shrink || g_spare_depth.size() == n) {
+            std::swap(g_depth, g_spare_depth);
+            std::swap(g_flags, g_spare_flags);
+            std::swap(g_coverage, g_spare_coverage);
+            std::swap(g_translucent_id, g_spare_translucent_id);
+        }
     }
-    if (g_depth.size() != n || g_flags.size() != n || g_coverage.size() != n || g_translucent_id.size() != n) {
-        g_depth.assign(n, 0);
-        g_flags.assign(n, 0);
-        g_coverage.assign(n, Coverage{});
-        g_translucent_id.assign(n, 0);
+    const bool depth_mismatch = g_depth.size() != n || g_flags.size() != n || g_coverage.size() != n ||
+                                g_translucent_id.size() != n;
+    const bool depth_oversized =
+        allow_shrink && (g_depth.capacity() > n || g_flags.capacity() > n || g_coverage.capacity() > n ||
+                         g_translucent_id.capacity() > n);
+    if (depth_mismatch || depth_oversized) {
+        assign_fit(g_depth, n, uint32_t(0), allow_shrink);
+        assign_fit(g_flags, n, uint16_t(0), allow_shrink);
+        assign_fit(g_coverage, n, Coverage{}, allow_shrink);
+        assign_fit(g_translucent_id, n, uint8_t(0), allow_shrink);
     }
     if (g_native.color.empty()) g_native.reset(size_t(kScreenWidth) * kScreenHeight);
 }
@@ -1489,15 +1575,126 @@ bool find_letters(uint32_t teximage, const Texel* texels, TextureLetters& out) {
     return true;
 }
 
-// Texture cache: above native resolution every texel is sampled many times, so each texture
-// the frame uses is decoded once, in parallel, before any polygon is drawn. Entries are keyed by
-// what decides the texels (not the wrap and flip bits).
+// Texture cache (R-31, R-32): above native resolution every texel is sampled many times, so
+// each texture is decoded once, in parallel, and cached across frames keyed by
+// (tex_param, pal_base) plus the monotonic VRAM granule generations of its texel and palette
+// ranges. Unchanged VRAM/palette granules skip re-decoding and re-hashing completely; bounded
+// by a memory and entry cap with stale-generation purge followed by LRU eviction.
 constexpr int kTextureCacheScale = 2;
-std::unordered_map<uint64_t, std::vector<Texel>> g_decoded;
-std::unordered_map<uint64_t, TextureLetters> g_letters;  // the textures of this frame with HD letters
+constexpr size_t kDefaultTexCacheMaxBytes = 16u << 20;  // 16 MiB
+constexpr size_t kDefaultTexCacheMaxEntries = 1024;
+constexpr size_t kHdPictureMaxBytes = 128u << 20;       // 128 MiB
+constexpr size_t kHdPictureMaxEntries = 1024;
+constexpr size_t kNamePictureMaxBytes = 32u << 20;      // 32 MiB
+constexpr size_t kNamePictureMaxEntries = 64;
+
+struct DecodedTexEntry {
+    uint32_t teximage = 0;
+    uint32_t palette = 0;
+    uint64_t tex_gen = 0;
+    uint64_t pal_gen = 0;
+    uint64_t hash = 0;
+    bool has_hash = false;
+    bool has_letters = false;
+    bool name_checked = false;
+    uint64_t name_key = 0;
+    uint64_t last_used = 0;
+    size_t bytes = 0;
+    std::vector<Texel> texels;
+    TextureLetters letters;
+};
+
+std::unordered_map<uint64_t, DecodedTexEntry> g_tex_cache;
+uint64_t g_tex_cache_frame = 0;
+size_t g_tex_cache_bytes = 0;
+size_t g_tex_cache_max_bytes = kDefaultTexCacheMaxBytes;
+size_t g_tex_cache_max_entries = kDefaultTexCacheMaxEntries;
+uint64_t g_tex_cache_hits = 0;
+uint64_t g_tex_cache_misses = 0;
+uint64_t g_tex_cache_evictions = 0;
+bool g_tex_cache_hd_drawing = false;
 
 uint64_t texture_key(const Polygon& p) {
     return uint64_t(p.teximage & 0x3FF0FFFF) << 32 | (tex_format(p.teximage) == 7 ? 0 : p.palette);
+}
+
+// Maximum monotonic generation across all 16 KiB granules of `view` touched by [offset, offset + bytes).
+// Because every VRAM remap touching a granule assigns a strictly larger counter, max() never
+// collides and is guaranteed to increase whenever any byte in the range may have changed.
+// Returns 0 when `view` does not track generations (standalone test stub without vram.cpp).
+uint64_t range_max_generation(const VramView& view, uint32_t offset, uint32_t bytes) {
+    if (view.generation == 0 || view.size == 0 || bytes == 0) return 0;
+    if (bytes >= view.size) return view.generation;
+    const uint32_t num_granules = std::min<uint32_t>(32u, (view.size + 0x3FFFu) >> 14);
+    uint32_t pos = offset % view.size;
+    uint32_t remaining = bytes;
+    uint64_t max_gen = 0;
+    while (remaining > 0) {
+        const uint32_t slot = pos >> 14;
+        const uint64_t g = (slot < num_granules && view.granule_gen[slot]) ? view.granule_gen[slot] : view.generation;
+        if (g > max_gen) max_gen = g;
+        const uint32_t to_slot_end = 0x4000u - (pos & 0x3FFFu);
+        const uint32_t step = std::min(remaining, std::min(to_slot_end, view.size - pos));
+        pos += step;
+        if (pos >= view.size) pos = 0;
+        remaining -= step;
+    }
+    return max_gen;
+}
+
+bool texture_generations(uint32_t teximage, uint32_t palette, uint64_t& tex_gen, uint64_t& pal_gen) {
+    const uint32_t fmt = tex_format(teximage);
+    const uint32_t pixels = uint32_t(tex_width(teximage)) * uint32_t(tex_height(teximage));
+    const uint32_t base = (teximage & 0xFFFFu) << 3;
+    uint32_t tex_bytes = 0;
+    uint32_t pal_off = 0, pal_bytes = 0;
+    switch (fmt) {
+        case 1: tex_bytes = pixels; pal_off = palette << 4; pal_bytes = 64; break;          // A3I5
+        case 2: tex_bytes = pixels / 4; pal_off = palette << 3; pal_bytes = 8; break;       // 4-color
+        case 3: tex_bytes = pixels / 2; pal_off = palette << 4; pal_bytes = 32; break;      // 16-color
+        case 4: tex_bytes = pixels; pal_off = palette << 4; pal_bytes = 512; break;         // 256-color
+        case 5: tex_bytes = pixels / 4; break;                                              // 4x4 compressed
+        case 6: tex_bytes = pixels; pal_off = palette << 4; pal_bytes = 16; break;          // A5I3
+        case 7: tex_bytes = pixels * 2; break;                                              // direct color
+        default: tex_gen = pal_gen = 0; return false;
+    }
+    tex_gen = range_max_generation(*g_texture_vram, base, tex_bytes);
+    if (tex_gen == 0) {
+        pal_gen = 0;
+        return false;
+    }
+    if (fmt == 5) {
+        // 4x4 compressed textures also read palette-index words from Texture slot 1 (0x20000..0x3FFFF)
+        // and index anywhere in TexPalette via (info & 0x3FFF) * 4.
+        const uint64_t slot1_gen = range_max_generation(*g_texture_vram, 0x20000u, 0x20000u);
+        if (slot1_gen == 0 || g_palette_vram->generation == 0) {
+            tex_gen = pal_gen = 0;
+            return false;
+        }
+        if (slot1_gen > tex_gen) tex_gen = slot1_gen;
+        pal_gen = g_palette_vram->generation;
+        return true;
+    }
+    if (fmt == 7) {
+        pal_gen = 0;  // direct color does not read TexPalette
+        return true;
+    }
+    pal_gen = range_max_generation(*g_palette_vram, pal_off, pal_bytes);
+    if (pal_gen == 0) {
+        tex_gen = 0;
+        return false;
+    }
+    return true;
+}
+
+size_t entry_bytes(const DecodedTexEntry& e) {
+    return e.texels.capacity() * sizeof(Texel) + e.letters.tags.capacity() * sizeof(uint32_t) +
+           e.letters.subst.capacity() * sizeof(Texel);
+}
+
+void clear_tex_cache() {
+    g_tex_cache.clear();
+    g_tex_cache_bytes = 0;
 }
 
 // HD texture packs. A texture is named after its size and a hash of its decoded texels, so the
@@ -1511,11 +1708,38 @@ uint64_t texture_key(const Polygon& p) {
 struct HdPicture {
     std::atomic<bool> ready{false};  // set by the loader once shift and texels are final
     int shift = -1;                  // -1: no picture (none, or rejected)
+    uint64_t last_used = 0;          // frame stamp for LRU eviction
     std::vector<Texel> texels;
+    size_t bytes() const { return texels.capacity() * sizeof(Texel); }
 };
 // Never destroyed: the loader thread may still be working when the program exits.
-auto& g_hd_pictures = *new std::unordered_map<uint64_t, std::unique_ptr<HdPicture>>;  // by hash
+// Entries use shared_ptr so LRU eviction never invalidates an in-flight loader job.
+auto& g_hd_pictures = *new std::unordered_map<uint64_t, std::shared_ptr<HdPicture>>;  // by hash
 std::unordered_set<uint64_t> g_dumped;
+
+void evict_hd_map(std::unordered_map<uint64_t, std::shared_ptr<HdPicture>>& cache, size_t max_bytes,
+                  size_t max_entries, uint64_t current_frame) {
+    size_t total_bytes = 0;
+    for (const auto& [k, pic] : cache) {
+        if (pic->ready.load(std::memory_order_acquire)) total_bytes += pic->bytes();
+    }
+    if (total_bytes <= max_bytes && cache.size() <= max_entries) return;
+    std::vector<std::pair<uint64_t, uint64_t>> victims;  // (last_used, key)
+    victims.reserve(cache.size());
+    for (const auto& [k, pic] : cache) {
+        if (pic->last_used < current_frame && pic->ready.load(std::memory_order_acquire)) {
+            victims.push_back({pic->last_used, k});
+        }
+    }
+    std::sort(victims.begin(), victims.end());
+    for (const auto& [stamp, k] : victims) {
+        if (total_bytes <= max_bytes && cache.size() <= max_entries) break;
+        auto it = cache.find(k);
+        if (it == cache.end()) continue;
+        total_bytes -= std::min(total_bytes, it->second->bytes());
+        cache.erase(it);
+    }
+}
 
 uint64_t texture_hash(const Texel* texels, int32_t w, int32_t h) {
     uint64_t hash = kFnvBasis;
@@ -1644,8 +1868,8 @@ JobThread& picture_loader() {
 const HdPicture* hd_picture(uint64_t hash, int32_t w, int32_t h, const std::string& name) {
     auto [it, inserted] = g_hd_pictures.try_emplace(hash);
     if (inserted) {
-        it->second = std::make_unique<HdPicture>();
-        HdPicture* pic = it->second.get();
+        it->second = std::make_shared<HdPicture>();
+        std::shared_ptr<HdPicture> pic = it->second;
         static const bool sync = [] {
             const char* e = std::getenv("NTR_HD_TEXTURES_SYNC");
             return e && e[0] == '1';
@@ -1662,7 +1886,8 @@ const HdPicture* hd_picture(uint64_t hash, int32_t w, int32_t h, const std::stri
             });
         }
     }
-    const HdPicture* pic = it->second.get();
+    HdPicture* pic = it->second.get();
+    pic->last_used = g_tex_cache_frame;
     return pic->ready.load(std::memory_order_acquire) && pic->shift >= 0 ? pic : nullptr;
 }
 
@@ -1670,35 +1895,49 @@ const HdPicture* hd_picture(uint64_t hash, int32_t w, int32_t h, const std::stri
 // game's name pictures is drawn again with the HD font, 2^shift times larger (the first power of
 // two that reaches the 3D resolution, at most 8), on the loader thread; the game's picture is
 // shown until then. By name, HD font and size.
-auto& g_name_pictures = *new std::unordered_map<uint64_t, std::unique_ptr<HdPicture>>;
+auto& g_name_pictures = *new std::unordered_map<uint64_t, std::shared_ptr<HdPicture>>;
 
-const HdPicture* name_picture(uint32_t teximage, const Texel* texels, uint32_t font) {
-    const int32_t w = tex_width(teximage), h = tex_height(teximage);
-    const size_t size = size_t(w) * h / 2;
-    if (!text_hd_name_size(size)) return nullptr;
-    std::vector<uint8_t> bytes(size);
-    const uint32_t base = (teximage & 0xFFFF) << 3;
-    for (size_t i = 0; i < size; i++) {
-        const uint8_t* byte = g_texture_vram->ptr(base + uint32_t(i));
-        bytes[i] = byte ? *byte : 0;
+void clear_ready_name_pictures() {
+    for (auto it = g_name_pictures.begin(); it != g_name_pictures.end();) {
+        if (it->second->ready.load(std::memory_order_acquire)) it = g_name_pictures.erase(it);
+        else ++it;
     }
-    const uint64_t name = text_hd_name_key(bytes.data(), size);
+}
+
+const HdPicture* name_picture(DecodedTexEntry& entry, uint32_t font) {
+    const int32_t w = tex_width(entry.teximage), h = tex_height(entry.teximage);
+    if (!entry.name_checked) {
+        entry.name_checked = true;
+        entry.name_key = 0;
+        const size_t size = size_t(w) * h / 2;
+        if (text_hd_name_size(size)) {
+            std::vector<uint8_t> bytes(size);
+            const uint32_t base = (entry.teximage & 0xFFFF) << 3;
+            for (size_t i = 0; i < size; i++) {
+                const uint8_t* byte = g_texture_vram->ptr(base + uint32_t(i));
+                bytes[i] = byte ? *byte : 0;
+            }
+            entry.name_key = text_hd_name_key(bytes.data(), size);
+        }
+    }
+    const uint64_t name = entry.name_key;
     if (!name) return nullptr;
     int shift = 0;
     while ((1 << shift) < g_scale && shift < 3) shift++;
     const uint64_t key = name ^ uint64_t(font) << 40 ^ uint64_t(shift) << 60;
     auto [it, inserted] = g_name_pictures.try_emplace(key);
     if (inserted) {
-        it->second = std::make_unique<HdPicture>();
-        HdPicture* pic = it->second.get();
+        it->second = std::make_shared<HdPicture>();
+        std::shared_ptr<HdPicture> pic = it->second;
+        const Texel* texels = entry.texels.data();
         std::vector<uint8_t> game(size_t(w) * h * 4);
         for (size_t i = 0; i < size_t(w) * h; i++) {
             game[i * 4] = texels[i].r, game[i * 4 + 1] = texels[i].g, game[i * 4 + 2] = texels[i].b;
             game[i * 4 + 3] = texels[i].a;
         }
-        picture_loader().post([pic, name, game = std::move(game), w, h, shift] {
+        picture_loader().post([pic, name, font, game = std::move(game), w, h, shift] {
             std::vector<uint8_t> drawn;
-            if (text_hd_name_picture(name, game.data(), w, h, shift, drawn)) {
+            if (text_hd_name_picture(name, font, game.data(), w, h, shift, drawn)) {
                 pic->texels.resize(drawn.size() / 4);
                 for (size_t i = 0; i < pic->texels.size(); i++) {
                     pic->texels[i] = {drawn[i * 4], drawn[i * 4 + 1], drawn[i * 4 + 2], drawn[i * 4 + 3]};
@@ -1708,81 +1947,170 @@ const HdPicture* name_picture(uint32_t teximage, const Texel* texels, uint32_t f
             pic->ready.store(true, std::memory_order_release);
         });
     }
-    const HdPicture* pic = it->second.get();
+    HdPicture* pic = it->second.get();
+    pic->last_used = g_tex_cache_frame;
     return pic->ready.load(std::memory_order_acquire) && pic->shift >= 0 ? pic : nullptr;
 }
 
-// Decodes every texture of the list into the cache and attaches the decoded texels, the HD
-// letters and the mods' pictures to the polygons.
-void prepare_textures(std::vector<Polygon>& list, BandPool& pool) {
+void evict_tex_cache() {
+    if (g_tex_cache_bytes <= g_tex_cache_max_bytes && g_tex_cache.size() <= g_tex_cache_max_entries) return;
+    // Pass 1: purge entries not used this frame whose VRAM/palette generations have gone stale.
+    for (auto it = g_tex_cache.begin(); it != g_tex_cache.end();) {
+        const DecodedTexEntry& e = it->second;
+        if (e.last_used < g_tex_cache_frame) {
+            uint64_t cur_tex_gen = 0, cur_pal_gen = 0;
+            const bool tracked = texture_generations(e.teximage, e.palette, cur_tex_gen, cur_pal_gen);
+            if (!tracked || e.tex_gen != cur_tex_gen || e.pal_gen != cur_pal_gen) {
+                g_tex_cache_bytes -= std::min(g_tex_cache_bytes, e.bytes);
+                g_tex_cache_evictions++;
+                it = g_tex_cache.erase(it);
+                continue;
+            }
+        }
+        ++it;
+    }
+    if (g_tex_cache_bytes <= g_tex_cache_max_bytes && g_tex_cache.size() <= g_tex_cache_max_entries) return;
+    // Pass 2: LRU eviction among entries not pinned by the current frame.
+    std::vector<std::pair<uint64_t, uint64_t>> victims;  // (last_used, key)
+    victims.reserve(g_tex_cache.size());
+    for (const auto& [key, e] : g_tex_cache) {
+        if (e.last_used < g_tex_cache_frame) victims.push_back({e.last_used, key});
+    }
+    std::sort(victims.begin(), victims.end());
+    for (const auto& [stamp, key] : victims) {
+        if (g_tex_cache_bytes <= g_tex_cache_max_bytes && g_tex_cache.size() <= g_tex_cache_max_entries) break;
+        auto it = g_tex_cache.find(key);
+        if (it == g_tex_cache.end()) continue;
+        g_tex_cache_bytes -= std::min(g_tex_cache_bytes, it->second.bytes);
+        g_tex_cache_evictions++;
+        g_tex_cache.erase(it);
+    }
+}
+
+// Decodes every uncached or dirty texture of the list into the cache and attaches the decoded
+// texels, the HD letters and the mods' pictures to the polygons.
+void prepare_textures(std::vector<Polygon>& list, BandPool& pool, int max_bands) {
+    ++g_tex_cache_frame;
+    const bool hd_drawing = text_hd_drawing();
+    if (hd_drawing != g_tex_cache_hd_drawing) {
+        g_tex_cache_hd_drawing = hd_drawing;
+        clear_tex_cache();
+    }
+    const bool dump = dump_folder() != nullptr, packs = mods_have_hd_textures();
+
     struct Job {
-        uint32_t teximage, palette;
-        Texel* out;
-        TextureLetters* letters;
-        uint64_t key, hash;
+        DecodedTexEntry* entry;
+        bool hash_only;
     };
     std::vector<Job> jobs;
-    std::unordered_map<uint64_t, std::vector<Texel>> decoded;
-    std::unordered_map<uint64_t, TextureLetters> letters;
+    std::vector<std::pair<uint64_t, DecodedTexEntry*>> frame_entries;
     for (Polygon& p : list) {
         p.decoded = nullptr;
         p.letters = nullptr;
         p.hd_texels = nullptr;
         if (tex_format(p.teximage) == 0) continue;
         const uint64_t key = texture_key(p);
-        auto it = decoded.find(key);
-        if (it == decoded.end()) {
-            std::vector<Texel> texels;
-            if (auto last = g_decoded.find(key); last != g_decoded.end()) texels = std::move(last->second);  // reuse
-            texels.resize(size_t(tex_width(p.teximage)) * tex_height(p.teximage));
-            it = decoded.emplace(key, std::move(texels)).first;
-            jobs.push_back({p.teximage, p.palette, it->second.data(), &letters[key], key, 0});
+        auto it = g_tex_cache.find(key);
+        if (it != g_tex_cache.end() && it->second.last_used == g_tex_cache_frame) {
+            p.decoded = it->second.texels.data();
+            continue;
         }
-        p.decoded = it->second.data();
+        uint64_t cur_tex_gen = 0, cur_pal_gen = 0;
+        const bool tracked = texture_generations(p.teximage, p.palette, cur_tex_gen, cur_pal_gen);
+        if (it != g_tex_cache.end() && tracked && it->second.tex_gen == cur_tex_gen && it->second.pal_gen == cur_pal_gen) {
+            DecodedTexEntry& entry = it->second;
+            entry.last_used = g_tex_cache_frame;
+            g_tex_cache_hits++;
+            if ((dump || packs) && !entry.has_hash) jobs.push_back({&entry, true});
+            frame_entries.push_back({key, &entry});
+            p.decoded = entry.texels.data();
+            continue;
+        }
+        g_tex_cache_misses++;
+        DecodedTexEntry& entry =
+            (it != g_tex_cache.end()) ? it->second : g_tex_cache.emplace(key, DecodedTexEntry{}).first->second;
+        g_tex_cache_bytes -= std::min(g_tex_cache_bytes, entry.bytes);
+        entry.bytes = 0;
+        entry.teximage = p.teximage;
+        entry.palette = p.palette;
+        entry.tex_gen = tracked ? cur_tex_gen : 0;
+        entry.pal_gen = tracked ? cur_pal_gen : 0;
+        entry.has_hash = false;
+        entry.has_letters = false;
+        entry.name_checked = false;
+        entry.name_key = 0;
+        entry.last_used = g_tex_cache_frame;
+        entry.texels.resize(size_t(tex_width(p.teximage)) * tex_height(p.teximage));
+        entry.letters = TextureLetters{};
+        jobs.push_back({&entry, false});
+        frame_entries.push_back({key, &entry});
+        p.decoded = entry.texels.data();
     }
-    g_decoded = std::move(decoded);
 
-    const bool dump = dump_folder() != nullptr, packs = mods_have_hd_textures();
-    pool.run([&](int band) {
-        for (size_t i = size_t(band); i < jobs.size(); i += size_t(pool.bands())) {
-            Job& job = jobs[i];
-            const int32_t w = tex_width(job.teximage), h = tex_height(job.teximage);
-            Texel* out = job.out;
-            for (int32_t t = 0; t < h; t++) {
-                for (int32_t s = 0; s < w; s++) *out++ = read_texel(job.teximage, job.palette, s, t);
+    if (!jobs.empty()) {
+        const int tex_bands = std::min<int>(max_bands, int(jobs.size()));
+        pool.run(tex_bands, [&](int band) {
+            for (size_t i = size_t(band); i < jobs.size(); i += size_t(tex_bands)) {
+                DecodedTexEntry& entry = *jobs[i].entry;
+                const int32_t w = tex_width(entry.teximage), h = tex_height(entry.teximage);
+                if (!jobs[i].hash_only) {
+                    Texel* out = entry.texels.data();
+                    for (int32_t t = 0; t < h; t++) {
+                        for (int32_t s = 0; s < w; s++) *out++ = read_texel(entry.teximage, entry.palette, s, t);
+                    }
+                    entry.has_letters = find_letters(entry.teximage, entry.texels.data(), entry.letters);
+                    if (!entry.has_letters) entry.letters = TextureLetters{};
+                }
+                if (dump || packs) {
+                    entry.hash = texture_hash(entry.texels.data(), w, h);
+                    entry.has_hash = true;
+                }
             }
-            if (!find_letters(job.teximage, job.out, *job.letters)) *job.letters = TextureLetters{};
-            if (dump || packs) job.hash = texture_hash(job.out, w, h);
+        });
+        for (const Job& job : jobs) {
+            if (job.hash_only) continue;
+            job.entry->bytes = entry_bytes(*job.entry);
+            g_tex_cache_bytes += job.entry->bytes;
         }
-    });
+    }
 
     std::unordered_map<uint64_t, const HdPicture*> pictures;  // by key
     if (dump || packs) {
-        for (const Job& job : jobs) {
-            const int32_t w = tex_width(job.teximage), h = tex_height(job.teximage);
-            const std::string name = texture_name(job.hash, w, h);
-            if (dump && g_dumped.insert(job.hash).second) dump_texture(job.out, w, h, name);
+        for (const auto& [key, entry] : frame_entries) {
+            const int32_t w = tex_width(entry->teximage), h = tex_height(entry->teximage);
+            const std::string name = texture_name(entry->hash, w, h);
+            if (dump && g_dumped.insert(entry->hash).second) dump_texture(entry->texels.data(), w, h, name);
             if (!packs) continue;
-            if (const HdPicture* pic = hd_picture(job.hash, w, h, name)) pictures[job.key] = pic;
+            if (const HdPicture* pic = hd_picture(entry->hash, w, h, name)) pictures[key] = pic;
         }
     }
     if (const uint32_t font = text_hd_names_font()) {
-        for (const Job& job : jobs) {
-            if (tex_format(job.teximage) != 3 || pictures.count(job.key)) continue;
-            if (const HdPicture* pic = name_picture(job.teximage, job.out, font)) pictures[job.key] = pic;
+        for (const auto& [key, entry] : frame_entries) {
+            if (tex_format(entry->teximage) != 3 || pictures.count(key)) continue;
+            if (const HdPicture* pic = name_picture(*entry, font)) pictures[key] = pic;
         }
     }
-    for (Polygon& p : list) {
-        if (tex_format(p.teximage) == 0) continue;
-        const uint64_t key = texture_key(p);
-        if (auto pic = pictures.find(key); pic != pictures.end()) {
-            p.hd_texels = pic->second->texels.data();
-            p.hd_shift = pic->second->shift;
-            continue;  // a mod's picture brings its own letters
+    if (!pictures.empty() || hd_drawing) {
+        for (Polygon& p : list) {
+            if (tex_format(p.teximage) == 0) continue;
+            const uint64_t key = texture_key(p);
+            if (auto pic = pictures.find(key); pic != pictures.end()) {
+                p.hd_texels = pic->second->texels.data();
+                p.hd_shift = pic->second->shift;
+                continue;  // a mod's picture brings its own letters
+            }
+            if (hd_drawing) {
+                if (auto it = g_tex_cache.find(key); it != g_tex_cache.end() && it->second.has_letters) {
+                    p.letters = &it->second.letters;
+                }
+            }
         }
-        if (auto it = letters.find(key); it != letters.end() && !it->second.tags.empty()) p.letters = &it->second;
     }
-    g_letters = std::move(letters);
+    evict_tex_cache();
+    if (packs) evict_hd_map(g_hd_pictures, kHdPictureMaxBytes, kHdPictureMaxEntries, g_tex_cache_frame);
+    if (!g_name_pictures.empty()) {
+        evict_hd_map(g_name_pictures, kNamePictureMaxBytes, kNamePictureMaxEntries, g_tex_cache_frame);
+    }
 }
 
 // video.smooth_textures: bilinear texture filtering (the DS has none), only with the texture
@@ -1792,19 +2120,56 @@ void prepare_textures(std::vector<Polygon>& list, BandPool& pool) {
 bool g_smooth_textures = false;
 
 Texel sample_bilinear(const Polygon& p, float fs, float ft) {
-    const Texel nearest = sample(p, fs, ft);
-    if (nearest.a == 0) return nearest;
-    const float zoom = p.hd_texels ? float(1 << p.hd_shift) : 1.0f;
-    const float u = fs * zoom - 0.5f, v = ft * zoom - 0.5f;
-    const float u0 = std::floor(u), v0 = std::floor(v), fx = u - u0, fy = v - v0;
-    float sum_r = 0, sum_g = 0, sum_b = 0, total = 0;
-    for (int j = 0; j < 2; j++) {
-        for (int i = 0; i < 2; i++) {
-            const Texel t = sample(p, (u0 + i + 0.5f) / zoom, (v0 + j + 0.5f) / zoom);
-            if (t.a == 0) continue;
-            const float weight = (i ? fx : 1 - fx) * (j ? fy : 1 - fy);
-            sum_r += t.r * weight, sum_g += t.g * weight, sum_b += t.b * weight, total += weight;
+    if (p.letters) {
+        const Texel nearest = sample(p, fs, ft);
+        if (nearest.a == 0) return nearest;
+        const float zoom = p.hd_texels ? float(1 << p.hd_shift) : 1.0f;
+        const float u = fs * zoom - 0.5f, v = ft * zoom - 0.5f;
+        const float u0 = std::floor(u), v0 = std::floor(v), fx = u - u0, fy = v - v0;
+        float sum_r = 0, sum_g = 0, sum_b = 0, total = 0;
+        for (int j = 0; j < 2; j++) {
+            for (int i = 0; i < 2; i++) {
+                const Texel t = sample(p, (u0 + i + 0.5f) / zoom, (v0 + j + 0.5f) / zoom);
+                if (t.a == 0) continue;
+                const float weight = (i ? fx : 1 - fx) * (j ? fy : 1 - fy);
+                sum_r += t.r * weight, sum_g += t.g * weight, sum_b += t.b * weight, total += weight;
+            }
         }
+        if (total <= 0) return nearest;
+        const float inv = 1.0f / total;
+        return {uint8_t(sum_r * inv + 0.5f), uint8_t(sum_g * inv + 0.5f), uint8_t(sum_b * inv + 0.5f), nearest.a};
+    }
+    const uint32_t tex = p.teximage;
+    const int shift = p.hd_texels ? p.hd_shift : 0;
+    const int32_t w = tex_width(tex) << shift, h = tex_height(tex) << shift;
+    const Texel* texels = p.hd_texels ? p.hd_texels : p.decoded;
+    const bool repeat_s = tex & (1u << 16), repeat_t = tex & (1u << 17);
+    const bool flip_s = tex & (1u << 18), flip_t = tex & (1u << 19);
+    const float zoom = float(1 << shift);
+    const float uz = fs * zoom, vz = ft * zoom;
+    bool dummy = false;
+    const int32_t ns = wrap_coord(floor_to_int(uz), w, repeat_s, flip_s, dummy);
+    const int32_t nt = wrap_coord(floor_to_int(vz), h, repeat_t, flip_t, dummy);
+    const Texel nearest = texels[size_t(nt) * w + ns];
+    if (nearest.a == 0) return nearest;
+    const float u = uz - 0.5f, v = vz - 0.5f;
+    const int32_t iu0 = floor_to_int(u), iv0 = floor_to_int(v);
+    const float fx = u - float(iu0), fy = v - float(iv0);
+    const int32_t s0 = wrap_coord(iu0, w, repeat_s, flip_s, dummy);
+    const int32_t s1 = wrap_coord(iu0 + 1, w, repeat_s, flip_s, dummy);
+    const int32_t t0 = wrap_coord(iv0, h, repeat_t, flip_t, dummy);
+    const int32_t t1 = wrap_coord(iv0 + 1, h, repeat_t, flip_t, dummy);
+    const Texel* row0 = texels + size_t(t0) * w;
+    const Texel* row1 = texels + size_t(t1) * w;
+    const Texel q[4] = {row0[s0], row0[s1], row1[s0], row1[s1]};
+    const float weights[4] = {(1.0f - fx) * (1.0f - fy), fx * (1.0f - fy), (1.0f - fx) * fy, fx * fy};
+    float sum_r = 0, sum_g = 0, sum_b = 0, total = 0;
+    for (int k = 0; k < 4; k++) {
+        if (q[k].a == 0) continue;
+        sum_r += q[k].r * weights[k];
+        sum_g += q[k].g * weights[k];
+        sum_b += q[k].b * weights[k];
+        total += weights[k];
     }
     if (total <= 0) return nearest;
     const float inv = 1.0f / total;
@@ -1843,27 +2208,22 @@ inline uint8_t modulate5(uint32_t a, uint32_t b) {
 }
 
 // The pixel color and alpha (5 bits each) from the vertex color and the texture.
-Texel shade(const Polygon& p, const float* vcol, float s, float t, uint32_t poly_alpha, uint32_t disp3d) {
-    const uint32_t mode = (p.attr >> 4) & 3;
-    uint32_t vr = uint32_t(vcol[0]), vg = uint32_t(vcol[1]), vb = uint32_t(vcol[2]);
-    const bool textured = tex_format(p.teximage) != 0 && (disp3d & 1);
+GPU3D_INLINE Texel shade_texel(uint32_t mode, bool textured, uint32_t vr, uint32_t vg, uint32_t vb, const Texel& tx,
+                               uint32_t poly_alpha, uint32_t disp3d) {
     if (mode == 2) {  // toon or highlight: the red component indexes the toon table
         const uint16_t toon = g_toon_table[std::min(vr, 31u)];
-        const uint32_t tc[3] = {toon & 31u, (toon >> 5) & 31u, (toon >> 10) & 31u};
+        const uint32_t tc0 = toon & 31u, tc1 = (toon >> 5) & 31u, tc2 = (toon >> 10) & 31u;
         if (disp3d & 2) {  // highlight: gray shade modulated, then the table color added
-            const Texel tx = textured ? texture_at(p, s, t) : Texel{31, 31, 31, 31};
-            const uint32_t tex_rgb[3] = {tx.r, tx.g, tx.b};
             const uint8_t shade5 = uint8_t(vr);
-            uint8_t rgb[3];
-            for (int i = 0; i < 3; i++) rgb[i] = uint8_t(std::min(31u, (modulate6(tex_rgb[i], shade5) + widen6(tc[i])) >> 1));
-            return {rgb[0], rgb[1], rgb[2], uint8_t(modulate6(tx.a, poly_alpha) >> 1)};
+            const uint8_t r = uint8_t(std::min(31u, (modulate6(tx.r, shade5) + widen6(tc0)) >> 1));
+            const uint8_t g = uint8_t(std::min(31u, (modulate6(tx.g, shade5) + widen6(tc1)) >> 1));
+            const uint8_t b = uint8_t(std::min(31u, (modulate6(tx.b, shade5) + widen6(tc2)) >> 1));
+            return {r, g, b, uint8_t(modulate6(tx.a, poly_alpha) >> 1)};
         }
-        vr = tc[0];
-        vg = tc[1];
-        vb = tc[2];
+        if (!textured) return {uint8_t(tc0), uint8_t(tc1), uint8_t(tc2), uint8_t(poly_alpha)};
+        return {modulate5(tx.r, tc0), modulate5(tx.g, tc1), modulate5(tx.b, tc2), modulate5(tx.a, poly_alpha)};
     }
     if (!textured) return {uint8_t(vr), uint8_t(vg), uint8_t(vb), uint8_t(poly_alpha)};
-    const Texel tx = texture_at(p, s, t);
     if (mode == 1) {  // decal
         if (tx.a == 0) return {uint8_t(vr), uint8_t(vg), uint8_t(vb), uint8_t(poly_alpha)};
         if (tx.a == 31) return {tx.r, tx.g, tx.b, uint8_t(poly_alpha)};
@@ -1887,10 +2247,10 @@ uint16_t alpha_blend(uint16_t src, uint16_t dst, uint32_t a) {
     return out;
 }
 
-// 24-bit depth buffer value.
-uint32_t depth_of(const Polygon& p, float z, float w) {
-    if (p.w_depth) return uint32_t(std::clamp(w, 0.0f, float(0xFFFFFF)));
-    float d = (z * 0x4000 + 0x3FFF) * 0x200;
+// 24-bit depth buffer value (W-buffer or Z-buffer).
+GPU3D_INLINE uint32_t depth_of_w(float w) { return uint32_t(std::clamp(w, 0.0f, float(0xFFFFFF))); }
+GPU3D_INLINE uint32_t depth_of_z(float z) {
+    const float d = (z * 0x4000 + 0x3FFF) * 0x200;
     return uint32_t(std::clamp(d, 0.0f, float(0xFFFFFF)));
 }
 
@@ -1906,7 +2266,7 @@ struct PolySetup {
     float scale;
 };
 
-PolySetup setup_polygon(const Polygon& p) {
+PolySetup setup_polygon(const Polygon& p, uint32_t disp3d, uint32_t alpha_ref) {
     PolySetup s;
     s.attr = p.attr;
     s.alpha = (p.attr >> 16) & 31;
@@ -1914,9 +2274,9 @@ PolySetup setup_polygon(const Polygon& p) {
     if (s.wireframe) s.alpha = 31;
     s.mode = (p.attr >> 4) & 3;
     s.id = (p.attr >> 24) & 63;
-    s.disp3d = reg16(0x60);
+    s.disp3d = disp3d;
     s.alpha_test = s.disp3d & 4;
-    s.alpha_ref = reg16(0x340) & 31;
+    s.alpha_ref = alpha_ref;
     s.blending = s.disp3d & 8;
     s.antialias = s.disp3d & 0x10;
     s.depth_equal = p.attr & (1u << 14);
@@ -1930,110 +2290,254 @@ PolySetup setup_polygon(const Polygon& p) {
 // How far apart two polygons' depths may be for them to share an edge (as for DEPTH_TEST_EQUAL).
 constexpr uint32_t kSharedEdgeDepth = 0x200;
 
-// Draws fan triangle (0, k, k + 1) of the polygon, rows y with y % bands == band only.
-void draw_fan_triangle(const Polygon& p, const PolySetup& ps, int k, int band, int bands) {
-    const Vertex* v[3] = {&p.vert[0], &p.vert[k], &p.vert[k + 1]};
-    float sx[3], sy[3];
-    for (int i = 0; i < 3; i++) {
-        sx[i] = v[i]->x * ps.scale;
-        sy[i] = v[i]->y * ps.scale;
-    }
-    // Edge i lies opposite vertex i. Only the polygon's own sides count as its outline, not the
-    // diagonals between fan triangles.
-    const bool outline[3] = {true, k + 2 == p.count, k == 1};
-    const float area = (sx[1] - sx[0]) * (sy[2] - sy[0]) - (sx[2] - sx[0]) * (sy[1] - sy[0]);
-    if (std::fabs(area) < 1e-6f) return;
-    // Edge i runs from vertex (i + 1) % 3 (its origin o) along (ex, ey).
+// Precomputed fan-triangle setup, built once per frame before horizontal scanline bands run in
+// parallel: avoids duplicating setup across bands, culls empty triangles up front, and replaces
+// per-pixel area divisions with inv_area multiplies while keeping identical results at any thread count.
+struct TriSetup {
+    const Polygon* poly;
+    PolySetup ps;
     float ex[3], ey[3], ox[3], oy[3];
-    float to_pixels[3];  // barycentric weight -> distance to the edge, in pixels
-    for (int i = 0; i < 3; i++) {
-        const int from = (i + 1) % 3, to = (i + 2) % 3;
-        ex[i] = sx[to] - sx[from];
-        ey[i] = sy[to] - sy[from];
-        ox[i] = sx[from];
-        oy[i] = sy[from];
-        const float len = std::hypot(ex[i], ey[i]);
-        to_pixels[i] = len > 0 ? std::fabs(area) / len : 0;
-    }
-    // Anti-aliasing blends a partly covered pixel with what lay under it when it was drawn. Where
-    // two polygons of a surface share an edge, the pixel centre gives each edge pixel to one of
-    // them only, so the first one's edge pixels kept the clear color under them and the seam
-    // showed the 2D layers below as a thin dark line (IE2, the ground around the river pitch:
-    // dotted at 1x, continuous lines at 2x and 4x). So the polygon also draws the pixels whose
-    // centres lie within half a native pixel outside its outline (shared_edge below), over
-    // another opaque polygon at the same depth only, with the rest of the coverage: the edge
-    // pixel ends up a mix of the two polygons, as the coverage says.
-    const float reach = ps.shared_edges ? 0.5f * ps.scale : 0.0f;  // in pixels, outside the outline
-    float limit[3];  // smallest barycentric weight drawn: below 0 by reach on outline edges
-    for (int i = 0; i < 3; i++) limit[i] = outline[i] && to_pixels[i] > 0 ? -reach / to_pixels[i] : 0.0f;
-    const int x0 = std::max(0, int(std::floor(std::min({sx[0], sx[1], sx[2]}) - reach)));
-    const int x1 = std::min(g_width - 1, int(std::ceil(std::max({sx[0], sx[1], sx[2]}) + reach)));
-    const int y0 = std::max(0, int(std::floor(std::min({sy[0], sy[1], sy[2]}) - reach)));
-    const int y1 = std::min(g_height - 1, int(std::ceil(std::max({sy[0], sy[1], sy[2]}) + reach)));
-    // Attributes divided by w, for perspective-correct interpolation.
-    float inv_w[3], rgb_w[3][3], u_w[3], v_w[3];
-    for (int i = 0; i < 3; i++) {
-        inv_w[i] = 1.0f / v[i]->w;
-        for (int c = 0; c < 3; c++) rgb_w[i][c] = v[i]->rgb[c] * inv_w[i];
-        u_w[i] = v[i]->u * inv_w[i];
-        v_w[i] = v[i]->v * inv_w[i];
-    }
-    const int orient = area > 0 ? 1 : -1;
-    const uint32_t fog_flag = (ps.attr >> 15) & 1 ? kFog : 0;
+    float to_pixels[3];
+    float limit[3];
+    float inv_area, abs_area;
+    int x0, x1, y0, y1;
+    int orient;
+    uint32_t fog_flag;
+    uint32_t equal_tol;
+    float z0, dz1, dz2;
+    float inv_w[3], diw1, diw2;
+    float rgb_w[3][3];
+    float u_w[3], v_w[3];
+    bool outline[3];
+    bool textured;
+};
 
-    for (int y = y0 + ((band - y0 % bands) % bands + bands) % bands; y <= y1; y += bands) {
+std::vector<TriSetup> g_tris;
+std::vector<uint32_t> g_strip_counts;
+std::vector<uint32_t> g_strip_offsets;
+std::vector<uint32_t> g_strip_tris;
+int g_threads_override = 0;  // gpu3d_set_threads: 0 = auto / NTR_3D_THREADS, >= 1 = explicit count
+int g_last_active_bands = 1;
+
+void build_triangles(const std::vector<Polygon>& list, uint32_t disp3d, uint32_t alpha_ref) {
+    g_tris.clear();
+    if (list.empty()) return;
+    g_tris.reserve(list.size() * 2);
+    for (const Polygon& p : list) {
+        if (p.count < 3) continue;
+        const PolySetup ps = setup_polygon(p, disp3d, alpha_ref);
+        const float reach = ps.shared_edges ? 0.5f * ps.scale : 0.0f;
+        // Filter polygons completely outside [0, g_height - 1] before per-triangle setup.
+        const int poly_y0 = int(std::floor(p.y_top * ps.scale - reach));
+        const int poly_y1 = int(std::ceil(p.y_bottom * ps.scale + reach));
+        if (poly_y1 < 0 || poly_y0 >= g_height) continue;
+        const uint32_t fog_flag = (ps.attr >> 15) & 1 ? kFog : 0;
+        const uint32_t equal_tol = p.w_depth ? 0xFFu : 0x200u;
+        const bool textured = tex_format(p.teximage) != 0 && (disp3d & 1u) != 0;
+        for (int k = 1; k + 1 < p.count; k++) {
+            const Vertex* v[3] = {&p.vert[0], &p.vert[k], &p.vert[k + 1]};
+            float sx[3], sy[3];
+            for (int i = 0; i < 3; i++) {
+                sx[i] = v[i]->x * ps.scale;
+                sy[i] = v[i]->y * ps.scale;
+            }
+            const float area = (sx[1] - sx[0]) * (sy[2] - sy[0]) - (sx[2] - sx[0]) * (sy[1] - sy[0]);
+            const float abs_area = std::fabs(area);
+            if (abs_area < 1e-6f) continue;
+            const int x0 = std::max(0, int(std::floor(std::min({sx[0], sx[1], sx[2]}) - reach)));
+            const int x1 = std::min(g_width - 1, int(std::ceil(std::max({sx[0], sx[1], sx[2]}) + reach)));
+            const int y0 = std::max(0, int(std::floor(std::min({sy[0], sy[1], sy[2]}) - reach)));
+            const int y1 = std::min(g_height - 1, int(std::ceil(std::max({sy[0], sy[1], sy[2]}) + reach)));
+            if (x0 > x1 || y0 > y1) continue;
+
+            TriSetup& tri = g_tris.emplace_back();
+            tri.poly = &p;
+            tri.ps = ps;
+            // Edge i lies opposite vertex i. Only the polygon's own sides count as its outline, not the
+            // diagonals between fan triangles.
+            tri.outline[0] = true;
+            tri.outline[1] = (k + 2 == p.count);
+            tri.outline[2] = (k == 1);
+            tri.textured = textured;
+            tri.inv_area = 1.0f / area;
+            tri.abs_area = abs_area;
+            tri.x0 = x0;
+            tri.x1 = x1;
+            tri.y0 = y0;
+            tri.y1 = y1;
+            tri.orient = area > 0 ? 1 : -1;
+            tri.fog_flag = fog_flag;
+            tri.equal_tol = equal_tol;
+            for (int i = 0; i < 3; i++) {
+                const int from = (i + 1) % 3, to = (i + 2) % 3;
+                tri.ex[i] = sx[to] - sx[from];
+                tri.ey[i] = sy[to] - sy[from];
+                tri.ox[i] = sx[from];
+                tri.oy[i] = sy[from];
+                const float len = std::hypot(tri.ex[i], tri.ey[i]);
+                tri.to_pixels[i] = len > 0 ? abs_area / len : 0;
+                tri.limit[i] = tri.outline[i] && tri.to_pixels[i] > 0 ? -reach / tri.to_pixels[i] : 0.0f;
+            }
+            for (int i = 0; i < 3; i++) {
+                tri.inv_w[i] = 1.0f / v[i]->w;
+                for (int c = 0; c < 3; c++) tri.rgb_w[i][c] = v[i]->rgb[c] * tri.inv_w[i];
+                tri.u_w[i] = v[i]->u * tri.inv_w[i];
+                tri.v_w[i] = v[i]->v * tri.inv_w[i];
+            }
+            tri.z0 = v[0]->z;
+            tri.dz1 = v[1]->z - v[0]->z;
+            tri.dz2 = v[2]->z - v[0]->z;
+            tri.diw1 = tri.inv_w[1] - tri.inv_w[0];
+            tri.diw2 = tri.inv_w[2] - tri.inv_w[0];
+        }
+    }
+}
+
+// Bins triangle indices into disjoint horizontal strips in exact submission order so each strip
+// only visits triangles overlapping [y_start, y_end) without scanning the entire triangle list.
+void bin_triangles_to_strips(int strip_rows, int num_strips) {
+    g_strip_counts.assign(size_t(num_strips), 0u);
+    for (const TriSetup& tri : g_tris) {
+        const int s0 = tri.y0 / strip_rows;
+        const int s1 = tri.y1 / strip_rows;
+        for (int s = s0; s <= s1; s++) g_strip_counts[size_t(s)]++;
+    }
+    g_strip_offsets.resize(size_t(num_strips) + 1);
+    uint32_t total = 0;
+    for (int s = 0; s < num_strips; s++) {
+        g_strip_offsets[size_t(s)] = total;
+        total += g_strip_counts[size_t(s)];
+    }
+    g_strip_offsets[size_t(num_strips)] = total;
+    g_strip_tris.resize(total);
+    for (int s = 0; s < num_strips; s++) g_strip_counts[size_t(s)] = g_strip_offsets[size_t(s)];
+    for (uint32_t i = 0; i < uint32_t(g_tris.size()); i++) {
+        const int s0 = g_tris[i].y0 / strip_rows;
+        const int s1 = g_tris[i].y1 / strip_rows;
+        for (int s = s0; s <= s1; s++) g_strip_tris[g_strip_counts[size_t(s)]++] = i;
+    }
+}
+
+// Rasterizes one precomputed fan triangle exclusively within the horizontal band [y_start, y_end).
+// Every pixel write targets rows in [y_start, y_end), so bands never share rows or need atomics.
+void rasterize_triangle_band(const TriSetup& tri, int y_start, int y_end) {
+    const Polygon& p = *tri.poly;
+    const PolySetup ps = tri.ps;
+    const int ya = std::max(tri.y0, y_start);
+    const int yb = std::min(tri.y1, y_end - 1);
+    const int width = g_width;
+
+    // Local copies keep hot geometry/texture fields in registers across uint8_t framebuffer stores.
+    const float ex0 = tri.ex[0], ex1 = tri.ex[1], ex2 = tri.ex[2];
+    const float ey0 = tri.ey[0], ey1 = tri.ey[1], ey2 = tri.ey[2];
+    const float ox0 = tri.ox[0], ox1 = tri.ox[1], ox2 = tri.ox[2];
+    const float oy0 = tri.oy[0], oy1 = tri.oy[1], oy2 = tri.oy[2];
+    const float lim0 = tri.limit[0], lim1 = tri.limit[1], lim2 = tri.limit[2];
+    const float tp0 = tri.to_pixels[0], tp1 = tri.to_pixels[1], tp2 = tri.to_pixels[2];
+    const bool ol0 = tri.outline[0], ol1 = tri.outline[1], ol2 = tri.outline[2];
+    const float inv_area = tri.inv_area;
+    const double abs_area = double(tri.abs_area);
+    const int orient = tri.orient;
+    const int tri_x0 = tri.x0, tri_x1 = tri.x1;
+    const uint32_t fog_flag = tri.fog_flag;
+    const uint32_t equal_tol = tri.equal_tol;
+    const float z0 = tri.z0, dz1 = tri.dz1, dz2 = tri.dz2;
+    const float inv_w0 = tri.inv_w[0], inv_w1 = tri.inv_w[1], inv_w2 = tri.inv_w[2];
+    const float diw1 = tri.diw1, diw2 = tri.diw2;
+    const float rw00 = tri.rgb_w[0][0], rw10 = tri.rgb_w[1][0], rw20 = tri.rgb_w[2][0];
+    const float rw01 = tri.rgb_w[0][1], rw11 = tri.rgb_w[1][1], rw21 = tri.rgb_w[2][1];
+    const float rw02 = tri.rgb_w[0][2], rw12 = tri.rgb_w[1][2], rw22 = tri.rgb_w[2][2];
+    const float uw0 = tri.u_w[0], uw1 = tri.u_w[1], uw2 = tri.u_w[2];
+    const float vw0 = tri.v_w[0], vw1 = tri.v_w[1], vw2 = tri.v_w[2];
+    const bool w_depth = p.w_depth;
+    const bool textured = tri.textured;
+    const uint8_t poly_sprite = p.sprite ? 1 : 0;
+    const float half_scale = 0.5f * ps.scale;
+
+    const uint32_t tex = p.teximage;
+    const uint32_t tex_w_shift = ((tex >> 20) & 7u) + 3u;
+    const int32_t tex_w = 1 << tex_w_shift, tex_h = tex_height(tex);
+    const int32_t tex_w_mask = tex_w - 1, tex_h_mask = tex_h - 1;
+    const bool repeat_s = (tex & (1u << 16)) != 0, repeat_t = (tex & (1u << 17)) != 0;
+    const bool flip_s = (tex & (1u << 18)) != 0, flip_t = (tex & (1u << 19)) != 0;
+    const Texel* const decoded = p.decoded;
+    const bool fast_nearest = textured && decoded && !p.hd_texels && !p.letters && !(g_smooth_textures && !p.sprite);
+    const bool fast_repeat = fast_nearest && repeat_s && repeat_t && !flip_s && !flip_t;
+
+    uint32_t* const depth_base = g_depth.data();
+    uint16_t* const flags_base = g_flags.data();
+    uint16_t* const color_base = g_back.color.data();
+    uint8_t* const alpha_base = g_back.alpha.data();
+    uint8_t* const sprite_base = g_back.sprite.data();
+    Coverage* const cov_base = g_coverage.data();
+    uint8_t* const tid_base = g_translucent_id.data();
+
+    for (int y = ya; y <= yb; y++) {
         const float py = y + 0.5f;
         // The span of pixel centres inside all three edges, one pixel wider on each side; the
         // exact test below still decides each pixel.
-        double lo = x0, hi = x1 + 1;
+        double lo = tri_x0, hi = tri_x1 + 1;
         for (int i = 0; i < 3; i++) {
             // The edge function, k - d * px, must have the sign of the area.
-            const double d = double(ey[i]) * orient;
-            const double kk = (double(ex[i]) * (py - oy[i]) + double(ey[i]) * ox[i]) * orient -
-                              double(limit[i]) * std::fabs(area);
+            const double d = double(tri.ey[i]) * orient;
+            const double kk = (double(tri.ex[i]) * (py - tri.oy[i]) + double(tri.ey[i]) * tri.ox[i]) * orient -
+                              double(tri.limit[i]) * abs_area;
             if (d > 0) hi = std::min(hi, kk / d);
             else if (d < 0) lo = std::max(lo, kk / d);
             else if (kk < 0) lo = hi + 1;
         }
         if (lo > hi + 1) continue;
-        const int xa = std::max(x0, int(std::floor(lo - 0.5)) - 1);
-        const int xb = std::min(x1, int(std::ceil(hi - 0.5)) + 1);
+        const int xa = std::max(tri_x0, int(std::floor(lo - 0.5)) - 1);
+        const int xb = std::min(tri_x1, int(std::ceil(hi - 0.5)) + 1);
         // Edge function e_i(px) = ex_i * (py - oy_i) - ey_i * (px - ox_i); its row part:
-        float row_part[3];
-        for (int i = 0; i < 3; i++) row_part[i] = ex[i] * (py - oy[i]);
-        const size_t row_at = size_t(y) * g_width;
+        const float row_part0 = ex0 * (py - oy0);
+        const float row_part1 = ex1 * (py - oy1);
+        const float row_part2 = ex2 * (py - oy2);
+        const size_t row_at = size_t(y) * size_t(width);
+        uint32_t* const depth_row = depth_base + row_at;
+        uint16_t* const flags_row = flags_base + row_at;
+        uint16_t* const color_row = color_base + row_at;
+        uint8_t* const alpha_row = alpha_base + row_at;
+        uint8_t* const sprite_row = sprite_base + row_at;
+        Coverage* const cov_row = cov_base + row_at;
+        uint8_t* const tid_row = tid_base + row_at;
 
         for (int x = xa; x <= xb; x++) {
             const float px = x + 0.5f;
-            float b[3];
-            b[0] = (row_part[0] - ey[0] * (px - ox[0])) / area;
-            if (b[0] < limit[0]) continue;
-            b[1] = (row_part[1] - ey[1] * (px - ox[1])) / area;
-            if (b[1] < limit[1]) continue;
-            b[2] = (row_part[2] - ey[2] * (px - ox[2])) / area;
-            if (b[2] < limit[2]) continue;
-            const bool shared_edge = b[0] < 0 || b[1] < 0 || b[2] < 0;  // centre outside the outline
-            float edge_dist = 1e9f;  // to the closest outline edge
-            for (int i = 0; i < 3; i++) {
-                if (outline[i]) edge_dist = std::min(edge_dist, b[i] * to_pixels[i]);
-            }
-            if (ps.wireframe && edge_dist >= ps.scale) continue;
+            const float b0 = (row_part0 - ey0 * (px - ox0)) * inv_area;
+            if (b0 < lim0) continue;
+            const float b1 = (row_part1 - ey1 * (px - ox1)) * inv_area;
+            if (b1 < lim1) continue;
+            const float b2 = (row_part2 - ey2 * (px - ox2)) * inv_area;
+            if (b2 < lim2) continue;
+            const bool shared_edge = ps.shared_edges && (b0 < 0 || b1 < 0 || b2 < 0);  // centre outside the outline
 
-            const size_t at = row_at + size_t(x);
-            uint32_t& depth_px = g_depth[at];
-            uint16_t& flags = g_flags[at];
+            auto calc_edge_dist = [&] {
+                float d = ol0 ? b0 * tp0 : 1e9f;
+                if (ol1) d = std::min(d, b1 * tp1);
+                if (ol2) d = std::min(d, b2 * tp2);
+                return d;
+            };
+            if (ps.wireframe && calc_edge_dist() >= ps.scale) continue;
+
+            uint32_t& depth_px = depth_row[x];
+            uint16_t& flags = flags_row[x];
             // Depth relative to the first vertex, so a flat polygon gets exactly its depth
-            // whatever the rounding of b. The hardware interpolates in integers and two
-            // coplanar polygons tie everywhere; a plain weighted sum would put one in front of
-            // the other by a unit here and there along each diagonal (seen on IE2's formation
-            // screen, where the background showed through the pitch in streaks).
-            const float z = v[0]->z + b[1] * (v[1]->z - v[0]->z) + b[2] * (v[2]->z - v[0]->z);
-            const float iw = inv_w[0] + b[1] * (inv_w[1] - inv_w[0]) + b[2] * (inv_w[2] - inv_w[0]);
-            float w = 1.0f / iw;
-            const uint32_t depth = depth_of(p, z, w);
+            // whatever the rounding of b. In Z-buffer mode, defer the 1/w division until the
+            // pixel passes depth, shadow, and translucent-ID tests.
+            float w = 0.0f;
+            uint32_t depth;
+            if (w_depth) {
+                const float iw = inv_w0 + b1 * diw1 + b2 * diw2;
+                w = 1.0f / iw;
+                depth = depth_of_w(w);
+            } else {
+                const float z = z0 + b1 * dz1 + b2 * dz2;
+                depth = depth_of_z(z);
+            }
             const uint32_t depth_gap = depth >= depth_px ? depth - depth_px : depth_px - depth;
             if (shared_edge && (!(flags & kOpaque) || (flags & kTranslucent) || depth_gap > kSharedEdgeDepth)) continue;
-            const bool passes = shared_edge || (ps.depth_equal ? depth_gap <= 0x200 : depth < depth_px);
+            const bool passes = shared_edge || (ps.depth_equal ? depth_gap <= equal_tol : depth < depth_px);
             if (ps.shadow_mask) {  // shadow volume: marks where it fails the depth test
                 if (!passes) flags |= kShadowMask;
                 continue;
@@ -2043,58 +2547,95 @@ void draw_fan_triangle(const Polygon& p, const PolySetup& ps, int k, int band, i
                 if (!(flags & kShadowMask) || (flags & kIdMask) == ps.id) continue;
                 flags &= ~kShadowMask;
             }
+            // A translucent polygon (alpha < 31 always yields out.a < 31) never draws twice over its own ID.
+            if (ps.alpha < 31 && (flags & kTranslucent) && tid_row[x] == ps.id) continue;
 
+            float sb0 = b0, sb1 = b1, sb2 = b2;
             if (shared_edge) {
                 // Colors and texels from the closest point of the outline: past it, the texture
                 // coordinates leave the polygon's part of the texture.
-                for (float& bi : b) bi = std::max(bi, 0.0f);
-                const float sum = b[0] + b[1] + b[2];
-                for (float& bi : b) bi /= sum;
-                w = 1.0f / (b[0] * inv_w[0] + b[1] * inv_w[1] + b[2] * inv_w[2]);
+                sb0 = std::max(sb0, 0.0f);
+                sb1 = std::max(sb1, 0.0f);
+                sb2 = std::max(sb2, 0.0f);
+                const float sum = sb0 + sb1 + sb2;
+                if (sum > 0.0f) {
+                    const float inv_sum = 1.0f / sum;
+                    sb0 *= inv_sum;
+                    sb1 *= inv_sum;
+                    sb2 *= inv_sum;
+                    w = 1.0f / (sb0 * inv_w0 + sb1 * inv_w1 + sb2 * inv_w2);
+                } else if (!w_depth) {
+                    w = 1.0f / (inv_w0 + b1 * diw1 + b2 * diw2);
+                }
+            } else if (!w_depth) {
+                w = 1.0f / (inv_w0 + b1 * diw1 + b2 * diw2);
             }
-            float col[3];
-            for (int c = 0; c < 3; c++) col[c] = (b[0] * rgb_w[0][c] + b[1] * rgb_w[1][c] + b[2] * rgb_w[2][c]) * w;
-            const float s = (b[0] * u_w[0] + b[1] * u_w[1] + b[2] * u_w[2]) * w;
-            const float t = (b[0] * v_w[0] + b[1] * v_w[1] + b[2] * v_w[2]) * w;
-            Texel out = shade(p, col, s, t, ps.alpha, ps.disp3d);
+            Texel tx{31, 31, 31, 31};
+            if (textured) {
+                const float s = (sb0 * uw0 + sb1 * uw1 + sb2 * uw2) * w;
+                const float t = (sb0 * vw0 + sb1 * vw1 + sb2 * vw2) * w;
+                if (fast_repeat) {
+                    const int32_t ts = floor_to_int(s) & tex_w_mask;
+                    const int32_t tt = floor_to_int(t) & tex_h_mask;
+                    tx = decoded[(size_t(tt) << tex_w_shift) | size_t(ts)];
+                } else if (fast_nearest) {
+                    bool dummy_s = false, dummy_t = false;
+                    const int32_t ts = wrap_coord(floor_to_int(s), tex_w, repeat_s, flip_s, dummy_s);
+                    const int32_t tt = wrap_coord(floor_to_int(t), tex_h, repeat_t, flip_t, dummy_t);
+                    tx = decoded[(size_t(tt) << tex_w_shift) | size_t(ts)];
+                } else {
+                    tx = texture_at(p, s, t);
+                }
+            }
+            Texel out;
+            if (textured && ps.mode == 1 && tx.a == 31) {
+                out = {tx.r, tx.g, tx.b, uint8_t(ps.alpha)};
+            } else {
+                const uint32_t vr = uint32_t((sb0 * rw00 + sb1 * rw10 + sb2 * rw20) * w);
+                uint32_t vg = 0, vb = 0;
+                if (ps.mode != 2) {
+                    vg = uint32_t((sb0 * rw01 + sb1 * rw11 + sb2 * rw21) * w);
+                    vb = uint32_t((sb0 * rw02 + sb1 * rw12 + sb2 * rw22) * w);
+                }
+                out = shade_texel(ps.mode, textured, vr, vg, vb, tx, ps.alpha, ps.disp3d);
+            }
             if (out.a == 0 || (shared_edge && out.a < 31)) continue;
             if (ps.alpha_test && out.a <= ps.alpha_ref) continue;
             uint16_t color = pack555(out);
             if (out.a < 31) {
                 // A translucent polygon never draws twice over its own ID.
-                if ((flags & kTranslucent) && g_translucent_id[at] == ps.id) continue;
-                const uint8_t under_a = g_back.alpha[at];
+                if ((flags & kTranslucent) && tid_row[x] == ps.id) continue;
+                const uint8_t under_a = alpha_row[x];
                 if (ps.blending && under_a > 0) {
-                    color = alpha_blend(color, g_back.color[at], out.a);
+                    color = alpha_blend(color, color_row[x], out.a);
                     out.a = uint8_t(std::max<uint32_t>(out.a, under_a));
                 }
-                flags = (flags | kTranslucent) & ~kAntialias;  // fully covered
-                g_translucent_id[at] = uint8_t(ps.id);
+                flags = uint16_t((flags | kTranslucent) & ~kAntialias);  // fully covered
+                tid_row[x] = uint8_t(ps.id);
             } else {
                 // Pixel centres within half a pixel of an outline edge are partly covered: 0.5
                 // on the edge, 1 half a pixel inside, 0 half a pixel outside (shared edges).
-                const float cover = ps.antialias ? std::clamp(0.5f + edge_dist / ps.scale, 0.0f, 1.0f) : 1.0f;
-                const uint8_t amount = uint8_t(cover * 31 + 0.5f);
-                flags = (flags & ~(kTranslucent | kAntialias)) | kOpaque | (amount < 31 ? kAntialias : 0);
-                g_coverage[at] = {g_back.color[at], g_back.alpha[at], amount};
+                uint8_t amount = 31;
+                if (ps.antialias) {
+                    const float ed = calc_edge_dist();
+                    if (ed < half_scale) {
+                        const float cover = std::clamp(0.5f + ed / ps.scale, 0.0f, 1.0f);
+                        amount = uint8_t(cover * 31 + 0.5f);
+                    }
+                    cov_row[x] = {color_row[x], alpha_row[x], amount};
+                }
                 // Edge marking and shadows compare opaque IDs only: a translucent polygon
                 // leaves the one underneath in place.
-                flags = (flags & ~kIdMask) | ps.id;
+                flags = uint16_t(((flags & ~(kTranslucent | kAntialias | kIdMask)) | kOpaque | ps.id) |
+                                 (amount < 31 ? kAntialias : 0));
             }
-            g_back.color[at] = color;
-            g_back.alpha[at] = out.a;
-            g_back.sprite[at] = p.sprite;
+            color_row[x] = color;
+            alpha_row[x] = out.a;
+            sprite_row[x] = poly_sprite;
             if (ps.update_depth && !shared_edge) depth_px = depth;
-            flags = (flags & ~kFog) | fog_flag;
+            flags = uint16_t((flags & ~kFog) | fog_flag);
         }
     }
-}
-
-// Draws the polygon's rows y with y % bands == band. The bands render in parallel, each drawing
-// every polygon in list order, so the picture does not depend on their number.
-void draw_polygon(const Polygon& p, int band, int bands) {
-    const PolySetup ps = setup_polygon(p);
-    for (int k = 1; k + 1 < p.count; k++) draw_fan_triangle(p, ps, k, band, bands);
 }
 
 // ============================================================================================
@@ -2103,7 +2644,6 @@ void draw_polygon(const Polygon& p, int band, int bands) {
 // Each pass changes only the pixel it looks at, reading the attribute planes, so rows are
 // independent once every polygon is drawn.
 
-constexpr int kNeighbors[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 constexpr uint32_t kEdgeCoverage = 16;  // edge pixels with anti-aliasing: 17/32 edge color
 
 // Opaque pixels next to a different ID that lies farther away take the ID's edge color. The
@@ -2112,54 +2652,78 @@ constexpr uint32_t kEdgeCoverage = 16;  // edge pixels with anti-aliasing: 17/32
 // also gives edge pixels a coverage of about half (GBATEK: "making the edges of Edge-Marked
 // polygons translucent (with alpha=16 or so?)"): the edge is mixed 17/32 with what lies under
 // the opaque pixel, and the anti-aliasing pass then leaves the pixel alone.
-void edge_mark_row(int y, bool antialias) {
-    for (int x = 0; x < g_width; x++) {
-        const size_t at = size_t(y) * g_width + x;
-        const uint16_t f = g_flags[at];
+void edge_mark_row(int y, bool antialias, const uint16_t edge_colors[8]) {
+    const int width = g_width, height = g_height, scale = g_scale;
+    const uint16_t* const flags_base = g_flags.data();
+    const uint32_t* const depth_base = g_depth.data();
+    const size_t row = size_t(y) * size_t(width);
+    const uint16_t* const flags_row = flags_base + row;
+    const uint32_t* const depth_row = depth_base + row;
+    const uint16_t* const flags_dn = (y + scale < height) ? flags_base + size_t(y + scale) * size_t(width) : nullptr;
+    const uint32_t* const depth_dn = flags_dn ? depth_base + size_t(y + scale) * size_t(width) : nullptr;
+    const uint16_t* const flags_up = (y - scale >= 0) ? flags_base + size_t(y - scale) * size_t(width) : nullptr;
+    const uint32_t* const depth_up = flags_up ? depth_base + size_t(y - scale) * size_t(width) : nullptr;
+    uint16_t* const color_row = g_back.color.data() + row;
+    uint8_t* const alpha_row = g_back.alpha.data() + row;
+    Coverage* const cov_row = g_coverage.data() + row;
+
+    for (int x = 0; x < width; x++) {
+        const uint16_t f = flags_row[x];
         if (!(f & kOpaque)) continue;
-        // Neighbors one native pixel away: the outline is as thick as on hardware.
-        for (const auto& d : kNeighbors) {
-            const int nx = x + d[0] * g_scale, ny = y + d[1] * g_scale;
-            if (nx < 0 || ny < 0 || nx >= g_width || ny >= g_height) continue;
-            const size_t q = size_t(ny) * g_width + nx;
-            if ((g_flags[q] & kIdMask) != (f & kIdMask) && g_depth[at] < g_depth[q]) {
-                const uint16_t edge = reg16(0x330 + ((f & kIdMask) >> 3) * 2) & 0x7FFF;
-                if (!antialias) {
-                    g_back.color[at] = edge;
-                    break;
-                }
-                Coverage& c = g_coverage[at];
-                if (c.under_alpha > 0) g_back.color[at] = alpha_blend(edge, c.under_color, kEdgeCoverage);
-                else g_back.color[at] = edge;
-                g_back.alpha[at] = uint8_t((g_back.alpha[at] * (kEdgeCoverage + 1) + c.under_alpha * (31 - kEdgeCoverage)) / 32);
-                c.amount = 31;  // the anti-aliasing pass keeps this pixel as it is
-                c.under_alpha = 31;
-                break;
-            }
+        const uint16_t id = f & kIdMask;
+        // Neighbors one native pixel away: check ID mismatch first so interior pixels skip depth loads.
+        bool mark = false;
+        if (x + scale < width && (flags_row[x + scale] & kIdMask) != id && depth_row[x] < depth_row[x + scale]) {
+            mark = true;
+        } else if (x >= scale && (flags_row[x - scale] & kIdMask) != id && depth_row[x] < depth_row[x - scale]) {
+            mark = true;
+        } else if (flags_dn && (flags_dn[x] & kIdMask) != id && depth_row[x] < depth_dn[x]) {
+            mark = true;
+        } else if (flags_up && (flags_up[x] & kIdMask) != id && depth_row[x] < depth_up[x]) {
+            mark = true;
         }
+        if (!mark) continue;
+        const uint16_t edge = edge_colors[id >> 3];
+        if (!antialias) {
+            color_row[x] = edge;
+            continue;
+        }
+        Coverage& c = cov_row[x];
+        if (c.under_alpha > 0) color_row[x] = alpha_blend(edge, c.under_color, kEdgeCoverage);
+        else color_row[x] = edge;
+        alpha_row[x] = uint8_t((alpha_row[x] * (kEdgeCoverage + 1) + c.under_alpha * (31 - kEdgeCoverage)) / 32);
+        c.amount = 31;  // the anti-aliasing pass keeps this pixel as it is
+        c.under_alpha = 31;
     }
 }
 
 // Partly covered pixels are blended with what lies under them, on silhouettes only (where the
 // polygon meets something other than its own model), so shared sides inside a model stay solid.
 void antialias_row(int y) {
-    for (int x = 0; x < g_width; x++) {
-        const size_t at = size_t(y) * g_width + x;
-        const uint16_t f = g_flags[at];
+    const int width = g_width, height = g_height;
+    const uint16_t* const flags_base = g_flags.data();
+    const size_t row = size_t(y) * size_t(width);
+    const uint16_t* const flags_row = flags_base + row;
+    const uint16_t* const flags_dn = (y + 1 < height) ? flags_row + size_t(width) : nullptr;
+    const uint16_t* const flags_up = (y > 0) ? flags_row - size_t(width) : nullptr;
+    uint16_t* const color_row = g_back.color.data() + row;
+    uint8_t* const alpha_row = g_back.alpha.data() + row;
+    const Coverage* const cov_row = g_coverage.data() + row;
+
+    for (int x = 0; x < width; x++) {
+        const uint16_t f = flags_row[x];
         if (!(f & kAntialias)) continue;
-        bool silhouette = false;
-        for (const auto& d : kNeighbors) {
-            const int nx = x + d[0], ny = y + d[1];
-            if (nx < 0 || ny < 0 || nx >= g_width || ny >= g_height) continue;
-            const uint16_t q = g_flags[size_t(ny) * g_width + nx];
-            if ((q & kIdMask) != (f & kIdMask) || !(q & kOpaque)) silhouette = true;
-        }
+        const uint16_t id = f & kIdMask;
+        auto diff_or_bg = [id](uint16_t q) { return (q & kIdMask) != id || !(q & kOpaque); };
+        const bool silhouette = (x + 1 < width && diff_or_bg(flags_row[x + 1])) ||
+                                (x > 0 && diff_or_bg(flags_row[x - 1])) || (flags_dn && diff_or_bg(flags_dn[x])) ||
+                                (flags_up && diff_or_bg(flags_up[x]));
         if (!silhouette) continue;
-        const Coverage& c = g_coverage[at];
+        const Coverage& c = cov_row[x];
         if (c.under_alpha == 0) {
-            g_back.alpha[at] = c.amount;  // the 2D layers below show through
+            alpha_row[x] = c.amount;  // the 2D layers below show through
         } else {
-            g_back.color[at] = alpha_blend(g_back.color[at], c.under_color, c.amount);
+            color_row[x] = alpha_blend(color_row[x], c.under_color, c.amount);
         }
     }
 }
@@ -2171,7 +2735,7 @@ struct FogParams {
 };
 
 // Fog density (0-128) at a 24-bit depth.
-uint32_t fog_density(const FogParams& fp, uint32_t depth) {
+GPU3D_INLINE uint32_t fog_density(const FogParams& fp, uint32_t depth) {
     const uint32_t d = depth >> 9;
     uint32_t density;
     if (d < fp.offset) {
@@ -2190,32 +2754,47 @@ uint32_t fog_density(const FogParams& fp, uint32_t depth) {
 }
 
 void fog_row(int y, const FogParams& fp) {
-    const size_t end = size_t(y + 1) * g_width;
-    for (size_t at = size_t(y) * g_width; at < end; at++) {
-        if (!(g_flags[at] & kFog)) continue;
-        const uint32_t density = fog_density(fp, g_depth[at]);
-        if (!fp.alpha_only) {
-            const uint16_t c = g_back.color[at];
-            uint16_t out = 0;
-            for (int shift = 0; shift < 15; shift += 5) {
-                const uint32_t pc = (c >> shift) & 31, fc = (fp.color >> shift) & 31;
-                out |= uint16_t(((fc * density + pc * (128 - density)) >> 7) << shift);
-            }
-            g_back.color[at] = out;
+    const int width = g_width;
+    const size_t row = size_t(y) * size_t(width);
+    const uint16_t* const flags_row = g_flags.data() + row;
+    const uint32_t* const depth_row = g_depth.data() + row;
+    uint16_t* const color_row = g_back.color.data() + row;
+    uint8_t* const alpha_row = g_back.alpha.data() + row;
+    const uint32_t fr = fp.color & 31u, fg = (fp.color >> 5) & 31u, fb = (fp.color >> 10) & 31u;
+    const uint16_t full_fog = uint16_t(fp.color & 0x7FFFu);
+    for (int x = 0; x < width; x++) {
+        if (!(flags_row[x] & kFog)) continue;
+        const uint32_t density = fog_density(fp, depth_row[x]);
+        if (density == 0) continue;
+        if (density == 128) {
+            if (!fp.alpha_only) color_row[x] = full_fog;
+            alpha_row[x] = uint8_t(fp.alpha);
+            continue;
         }
-        g_back.alpha[at] = uint8_t((fp.alpha * density + g_back.alpha[at] * (128 - density)) >> 7);
+        const uint32_t inv = 128u - density;
+        if (!fp.alpha_only) {
+            const uint16_t c = color_row[x];
+            const uint32_t r = (fr * density + (c & 31u) * inv) >> 7;
+            const uint32_t g = (fg * density + ((c >> 5) & 31u) * inv) >> 7;
+            const uint32_t b = (fb * density + ((c >> 10) & 31u) * inv) >> 7;
+            color_row[x] = uint16_t(r | (g << 5) | (b << 10));
+        }
+        alpha_row[x] = uint8_t((fp.alpha * density + alpha_row[x] * inv) >> 7);
     }
 }
 
-void post_process(int band, int bands) {
-    const uint32_t disp3d = reg16(0x60);
+void post_process_band(int y_start, int y_end, uint32_t disp3d) {
+    uint16_t edge_colors[8];
+    if (disp3d & 0x20u) {
+        for (int i = 0; i < 8; i++) edge_colors[i] = reg16(0x330u + uint32_t(i) * 2u) & 0x7FFFu;
+    }
     const uint32_t fog_reg = reg32(0x358);
     const FogParams fog{fog_reg, (fog_reg >> 16) & 31, reg16(0x35C) & 0x7FFFu, (disp3d >> 8) & 15, (disp3d & 0x40) != 0,
                         memory().io.data() + 0x360};
-    for (int y = band; y < g_height; y += bands) {
-        if (disp3d & 0x20) edge_mark_row(y, (disp3d & 0x10) != 0);
-        if (disp3d & 0x10) antialias_row(y);
-        if (disp3d & 0x80) fog_row(y, fog);
+    for (int y = y_start; y < y_end; y++) {
+        if (disp3d & 0x20u) edge_mark_row(y, (disp3d & 0x10u) != 0, edge_colors);
+        if (disp3d & 0x10u) antialias_row(y);
+        if (disp3d & 0x80u) fog_row(y, fog);
     }
 }
 
@@ -2227,21 +2806,35 @@ void post_process(int band, int bands) {
 // line it writes, which would bring these lines in from memory only to overwrite them.
 constexpr int kStreamingClearScale = 4;
 
+// Clears `count` contiguous elements with SSE2 non-temporal stores at high scales, handling
+// unaligned head and tail elements so 16:10 (308) and 16:9 (340) rows at every scale >= 4
+// (including odd scales and 8-bit planes such as g_back.sprite) use streaming stores.
 template <class T>
-void fill_row(T* row, T value) {
+void fill_span_streaming(T* dst, size_t count, T value) {
+    static_assert(sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4);
 #if defined(__SSE2__)
-    // A row is (256 or 340) * scale elements: at scale 4 and above, a multiple of 16 bytes.
-    if (g_scale >= kStreamingClearScale && (uintptr_t(row) & 15) == 0 && size_t(g_width) * sizeof(T) % 16 == 0) {
-        alignas(16) T pattern[16 / sizeof(T)];
-        std::fill(std::begin(pattern), std::end(pattern), value);
-        const __m128i v = _mm_load_si128(reinterpret_cast<const __m128i*>(pattern));
-        auto* out = reinterpret_cast<__m128i*>(row);
-        const size_t chunks = size_t(g_width) * sizeof(T) / 16;
-        for (size_t i = 0; i < chunks; i++) _mm_stream_si128(out + i, v);
-        return;
+    const size_t total_bytes = count * sizeof(T);
+    if (g_scale >= kStreamingClearScale && total_bytes >= 32) {
+        const size_t misalign = size_t(uintptr_t(dst) & 15u);
+        const size_t head_bytes = misalign ? (16u - misalign) : 0u;
+        if ((head_bytes % sizeof(T)) == 0) {
+            const size_t head = head_bytes / sizeof(T);
+            for (size_t i = 0; i < head; i++) dst[i] = value;
+            constexpr size_t kElemsPerVec = 16u / sizeof(T);
+            const size_t rem = count - head;
+            const size_t chunks = rem / kElemsPerVec;
+            alignas(16) T pattern[kElemsPerVec];
+            for (size_t i = 0; i < kElemsPerVec; i++) pattern[i] = value;
+            const __m128i v = _mm_load_si128(reinterpret_cast<const __m128i*>(pattern));
+            auto* out = reinterpret_cast<__m128i*>(dst + head);
+            for (size_t i = 0; i < chunks; i++) _mm_stream_si128(out + i, v);
+            const size_t done = head + chunks * kElemsPerVec;
+            for (size_t i = done; i < count; i++) dst[i] = value;
+            return;
+        }
     }
 #endif
-    std::fill_n(row, g_width, value);
+    std::fill_n(dst, count, value);
 }
 
 // Non-temporal stores are weakly ordered: fence them before other threads read the rows.
@@ -2287,12 +2880,14 @@ bool looks_like_sprite(const Polygon& p) {
     return whole >= 1 && whole <= 4 && std::fabs(pixels - whole) < 0.02f * pixels;
 }
 
-// Renders gx.frozen into g_back.
-void render_frame() {
+// Renders gx.frozen into g_back using the widescreen margin baked into its polygons.
+// High-resolution scenes (scale >= 2 with >= 16 polygons) split the framebuffer into disjoint
+// contiguous horizontal scanline bands [y_start, y_end) executed in parallel by BandPool.
+void render_frame(int margin) {
     // Fast forward shows few frames, and a light frame none: drawing them at native size keeps
     // the game at its speed (the game reads the same native picture at any size).
     g_scale = host_fast_forward() || host_light_frame() ? 1 : g_scale_wanted;
-    g_margin = g_margin_wanted;
+    g_margin = margin;
     fit_buffers();
     const uint32_t clear = reg32(0x350);
     const uint32_t clear_depth15 = reg16(0x354) & 0x7FFF;
@@ -2300,45 +2895,130 @@ void render_frame() {
     const uint16_t clear_flags = uint16_t((clear >> 24) & 63) | (clear & 0x8000 ? kFog : 0);
     const uint16_t clear_color = uint16_t(clear & 0x7FFF);
     const uint8_t clear_alpha = uint8_t((clear >> 16) & 31);
+    const uint32_t disp3d = reg16(0x60);
+    const uint32_t alpha_ref = reg16(0x340) & 31;
     g_texture_vram = &vram_view(VramArea::Texture);
     g_palette_vram = &vram_view(VramArea::TexPalette);
     for (int i = 0; i < 32; i++) g_toon_table[i] = reg16(0x380 + i * 2);
+
+    constexpr size_t kMinMtPolygons = 16;
+    constexpr int kStripRows = 16;
     BandPool& pool = band_pool();
-    if (g_scale >= kTextureCacheScale) {
-        prepare_textures(gx.frozen, pool);
+    if (g_threads_override > pool.bands()) pool.ensure_bands(g_threads_override);
+    const int max_bands = g_threads_override > 0 ? std::min(g_threads_override, pool.bands()) : pool.bands();
+
+    if (gx.frozen.empty()) {
+        g_tris.clear();
     } else {
-        for (Polygon& p : gx.frozen) p.decoded = nullptr, p.letters = nullptr, p.hd_texels = nullptr;
-    }
-    for (Polygon& p : gx.frozen) p.sprite = looks_like_sprite(p);
-    pool.run([&](int band) {
-        const int bands = pool.bands();
-        for (int y = band; y < g_height; y += bands) {  // each band clears its own rows
-            const size_t row = size_t(y) * g_width;
-            fill_row(g_depth.data() + row, clear_depth);
-            fill_row(g_flags.data() + row, clear_flags);
-            fill_row(g_back.color.data() + row, clear_color);
-            fill_row(g_back.alpha.data() + row, clear_alpha);
-            std::fill_n(g_back.sprite.data() + row, g_width, uint8_t(0));
+        if (g_scale >= kTextureCacheScale) {
+            prepare_textures(gx.frozen, pool, max_bands);
+        } else {
+            for (Polygon& p : gx.frozen) p.decoded = nullptr, p.letters = nullptr, p.hd_texels = nullptr;
         }
+        for (Polygon& p : gx.frozen) p.sprite = looks_like_sprite(p);
+        build_triangles(gx.frozen, disp3d, alpha_ref);
+    }
+
+    const int active_bands =
+        (g_scale >= 2 && gx.frozen.size() >= kMinMtPolygons && !g_tris.empty() && max_bands > 1) ? max_bands : 1;
+    g_last_active_bands = active_bands;
+
+    // Partition [0, g_height) into disjoint contiguous horizontal strips [y_start, y_end).
+    // Each strip fits in L2 cache and is claimed atomically by one thread, balancing uneven
+    // screen density (e.g. light sky vs heavy center action) with zero shared rows.
+    const int strip_rows = g_scale >= 2 ? kStripRows : g_height;
+    const int num_strips = (g_height + strip_rows - 1) / strip_rows;
+    if (g_tris.empty()) {
+        const size_t total = size_t(g_width) * size_t(g_height);
+        fill_span_streaming(g_depth.data(), total, clear_depth);
+        fill_span_streaming(g_flags.data(), total, clear_flags);
+        fill_span_streaming(g_back.color.data(), total, clear_color);
+        fill_span_streaming(g_back.alpha.data(), total, clear_alpha);
+        fill_span_streaming(g_back.sprite.data(), total, uint8_t(0));
         fence_streaming_stores();
-        for (const Polygon& p : gx.frozen) draw_polygon(p, band, bands);
-    });
-    // Edge marking and anti-aliasing read the neighboring rows: every band must be done first.
-    pool.run([&](int band) { post_process(band, pool.bands()); });
+    } else {
+        const bool use_bins = num_strips > 1;
+        if (use_bins) bin_triangles_to_strips(strip_rows, num_strips);
+        auto run_strip = [&](int strip) {
+            const int y_start = strip * strip_rows;
+            const int y_end = std::min(y_start + strip_rows, g_height);
+            const size_t first = size_t(y_start) * size_t(g_width);
+            const size_t count = size_t(y_end - y_start) * size_t(g_width);
+            // Keep the L2-resident strip cached so immediate triangle rasterization hits L1/L2.
+            std::fill_n(g_depth.data() + first, count, clear_depth);
+            std::fill_n(g_flags.data() + first, count, clear_flags);
+            std::fill_n(g_back.color.data() + first, count, clear_color);
+            std::memset(g_back.alpha.data() + first, clear_alpha, count);
+            std::memset(g_back.sprite.data() + first, 0, count);
+            if (use_bins) {
+                const uint32_t begin = g_strip_offsets[size_t(strip)];
+                const uint32_t end = g_strip_offsets[size_t(strip) + 1];
+                for (uint32_t idx = begin; idx < end; idx++) {
+                    rasterize_triangle_band(g_tris[g_strip_tris[idx]], y_start, y_end);
+                }
+            } else {
+                for (const TriSetup& tri : g_tris) {
+                    rasterize_triangle_band(tri, y_start, y_end);
+                }
+            }
+        };
+        if (active_bands == 1) {
+            for (int strip = 0; strip < num_strips; strip++) run_strip(strip);
+        } else {
+            std::atomic<int> next_strip{0};
+            pool.run(active_bands, [&](int) {
+                for (;;) {
+                    const int strip = next_strip.fetch_add(1, std::memory_order_relaxed);
+                    if (strip >= num_strips) break;
+                    run_strip(strip);
+                }
+            });
+        }
+    }
+    // Barrier complete: edge marking and anti-aliasing read immutable neighbor rows while writing
+    // exclusively within their own scanline strip [y_start, y_end). Skip passes with no work.
+    uint32_t post_disp3d = disp3d;
+    if (g_tris.empty()) {
+        post_disp3d &= ~0x30u;  // no opaque/AA polygons exist
+        if (!(clear_flags & kFog)) post_disp3d &= ~0x80u;
+    }
+    if (post_disp3d & 0xB0u) {
+        const int post_bands = (g_scale >= 2 && max_bands > 1) ? max_bands : 1;
+        if (post_bands == 1) {
+            post_process_band(0, g_height, post_disp3d);
+        } else {
+            std::atomic<int> next_post{0};
+            pool.run(post_bands, [&](int) {
+                for (;;) {
+                    const int strip = next_post.fetch_add(1, std::memory_order_relaxed);
+                    if (strip >= num_strips) break;
+                    const int y_start = strip * strip_rows;
+                    const int y_end = std::min(y_start + strip_rows, g_height);
+                    post_process_band(y_start, y_end, post_disp3d);
+                }
+            });
+        }
+    }
 }
 
 // Renders the in-between frame right at the swap rather than at the next frame start along with
 // the real one: the frame the swap falls in renders nothing else, so the two renders land on
 // different frames.
 void render_tween() {
-    if (!g_tween.list_ready) return;
+    // Never rasterize an in-between frame when its result cannot be consumed (native x1 scale,
+    // light catch-up frame, or fast forward).
+    if (!g_tween.list_ready || g_scale_wanted <= 1 || host_fast_forward() || host_light_frame()) {
+        g_tween.list_ready = false;
+        return;
+    }
     std::vector<Polygon> real = std::move(gx.frozen);  // rendered at the next frame start
     gx.frozen = std::move(g_tween.list);
-    render_frame();
+    render_frame(g_tween.list_margin);
     gx.frozen = std::move(real);
     std::swap(g_tween_frame, g_back);
     g_tween_scale = g_scale;
     g_tween_margin = g_margin;
+    g_tween.rendered++;
 }
 
 // Savestate helpers: plain values and vectors of plain values, in order.
@@ -2389,7 +3069,11 @@ uint32_t gpu3d_read(uint32_t addr, uint32_t stored) {
         if (gx.stack_error) v |= 0x8000;
         return v | 0x06000000;  // FIFO empty and below half full, geometry engine idle
     }
-    if (addr == 0x04000604) return uint32_t(gx.building.size()) | gx.vertex_total << 16;  // RAM_COUNT
+    if (addr == 0x04000604) {  // RAM_COUNT (clamped to DS hardware bitfield ceilings)
+        const uint32_t polys = uint32_t(std::min<size_t>(gx.building.size(), kMaxPolygons));
+        const uint32_t verts = std::min<uint32_t>(gx.vertex_total, kMaxVertices);
+        return polys | (verts << 16);
+    }
     if (addr >= 0x04000620 && addr < 0x04000630) return uint32_t(gx.pos_out[(addr - 0x04000620) >> 2]);
     if (addr >= 0x04000630 && addr < 0x04000638) {  // VEC_RESULT, 16 bits each
         const uint32_t i = (addr - 0x04000630) >> 1;
@@ -2408,7 +3092,10 @@ uint32_t gpu3d_read(uint32_t addr, uint32_t stored) {
 // SWAP_BUFFERS and the next frame start, the list waiting to be drawn. The depth and attribute
 // buffers are cleared before every render and the texture cache is rebuilt, so neither is.
 void gpu3d_state(StateIo& io) {
-    if (io.loading()) tween_restart();  // in-between frames resume from the next 3D frame
+    if (io.loading()) {
+        tween_restart();  // in-between frames resume from the next 3D frame
+        clear_tex_cache();
+    }
     io.section("GPU3");
     sync_all(io, gx.matrix_mode, gx.proj, gx.model, gx.dir, gx.texm, gx.proj_slot, gx.model_stack, gx.dir_stack,
              gx.tex_slot, gx.proj_sp, gx.model_sp, gx.tex_sp, gx.stack_error, gx.clip, gx.clip_stale);
@@ -2439,14 +3126,46 @@ void gpu3d_state(StateIo& io) {
     const bool scales_ok = scale >= 1 && scale <= kMax3dScale && g_scale_shown >= 1 && g_scale_shown <= kMax3dScale;
     if (!scales_ok || !has_size(g_native, 1, 0)) return io.fail("bad 3D frame sizes");
     g_margin_shown = -1;
-    for (int margin : {0, kWideMargin, kUltrawideMargin}) {
+    for (int margin : {0, kWide1610Margin, kWideMargin, kUltrawideMargin}) {
         if (has_size(g_front, g_scale_shown, margin)) g_margin_shown = margin;
     }
     if (g_margin_shown < 0) return io.fail("bad 3D frame sizes");
     g_scale = scale;
     g_margin = g_margin_shown;
+    g_building_margin = g_margin_shown;
+    g_frozen_margin = g_margin_shown;
+    g_light_margin = g_margin_shown;
     g_front.sprite.assign(g_front.color.size(), 0);  // not saved: no polygon is taken for a sprite
+    g_native.sprite.assign(g_native.color.size(), 0);
     fit_buffers();
+}
+
+void release_spare_buffers() {
+    g_spare = Frame{};
+    std::vector<uint32_t>{}.swap(g_spare_depth);
+    std::vector<uint16_t>{}.swap(g_spare_flags);
+    std::vector<Coverage>{}.swap(g_spare_coverage);
+    std::vector<uint8_t>{}.swap(g_spare_translucent_id);
+}
+
+void release_tween_frame() {
+    g_tween_frame = Frame{};
+    g_tween_shown = false;
+    g_tween_scale = 0;
+    g_tween_margin = 0;
+}
+
+void release_tween_buffers() {
+    release_tween_frame();
+    std::vector<Polygon>{}.swap(g_tween.list);
+    std::vector<uint32_t>{}.swap(g_tween.blended);
+    std::vector<uint32_t>{}.swap(g_tween.log);
+    std::vector<uint32_t>{}.swap(g_tween.prev_log);
+    std::vector<Segment>{}.swap(g_tween.seg_old);
+    std::vector<Segment>{}.swap(g_tween.seg_cur);
+    std::unordered_map<uint64_t, int>{}.swap(g_tween.seg_balance);
+    std::vector<uint8_t>{}.swap(g_tween.seg_pairable);
+    std::vector<uint16_t>{}.swap(g_tween.lcs);
 }
 
 void gpu3d_set_interpolate(bool on) {
@@ -2454,6 +3173,7 @@ void gpu3d_set_interpolate(bool on) {
     NTR_LOG("[3d] frames in between (interpolate_3d): %s\n", on ? "on" : "off");
     g_tween_setting = on;
     tween_restart();  // resumes from the next 3D frame
+    if (!on) release_tween_buffers();
 }
 
 void gpu3d_set_smooth_textures(bool on) {
@@ -2464,18 +3184,29 @@ void gpu3d_set_smooth_textures(bool on) {
 void gpu3d_set_scale(int scale) {
     const int wanted = std::clamp(scale, 1, kMax3dScale);
     // In the log, so that a pacing log tells which resolution each second had.
-    if (wanted != g_scale_wanted) NTR_LOG("[3d] resolution: x%d\n", wanted);
-    if (wanted != g_scale_wanted) {  // the spare buffers may be of the old size: freed
-        g_spare = Frame{};
-        g_spare_depth = {};
-        g_spare_flags = {};
-        g_spare_coverage = {};
-        g_spare_translucent_id = {};
+    if (wanted != g_scale_wanted) {
+        NTR_LOG("[3d] resolution: x%d\n", wanted);
+        // The spare buffers may be of the old size: freed.
+        release_spare_buffers();
+        if (wanted < g_scale_wanted && g_tween_scale > wanted) release_tween_frame();
+        if (wanted == 1 || g_scale_wanted == 1) tween_restart();
+        if (wanted == 1) {
+            clear_tex_cache();
+            clear_ready_name_pictures();
+            release_tween_buffers();
+        }
     }
     g_scale_wanted = wanted;
 }
 
-void gpu3d_set_widescreen(int margin) { g_margin_wanted = std::clamp(margin, 0, kUltrawideMargin); }
+void gpu3d_set_widescreen(int margin) {
+    const int wanted = std::clamp(margin, 0, kUltrawideMargin);
+    if (wanted != g_margin_wanted) {
+        release_spare_buffers();
+        if (wanted < g_margin_wanted && g_tween_margin > wanted) release_tween_frame();
+        g_margin_wanted = wanted;
+    }
+}
 
 int gpu3d_margin() { return g_margin_shown; }
 
@@ -2499,6 +3230,18 @@ uint64_t gpu_take_scaled_work(bool& drew_3d) {
 }
 
 void gpu3d_init() {
+    g_building_margin = g_margin_wanted;
+    g_frozen_margin = g_margin_wanted;
+    g_light_margin = g_margin_wanted;
+    clear_tex_cache();
+    g_tex_cache_hits = 0;
+    g_tex_cache_misses = 0;
+    g_tex_cache_evictions = 0;
+    tween_restart();
+    g_tween.made = g_tween.rendered = g_tween.skipped = g_tween.partial = g_tween.paused = 0;
+    g_tween.slow = false;
+    g_tween.slow_logs = 0;
+    g_tween_shown = false;
     if (g_depth.empty()) {
         fit_buffers();
         g_front = g_back;
@@ -2516,7 +3259,7 @@ void redraw_light_front() {
     g_light_front = false;
     std::swap(gx.frozen, g_light_list);  // gx.frozen is empty between a render and the next swap
     const uint64_t since = SDL_GetTicksNS();
-    render_frame();
+    render_frame(g_light_margin);
     gpu_add_scaled_work(SDL_GetTicksNS() - since, true);
     std::swap(gx.frozen, g_light_list);
     g_light_list.clear();
@@ -2530,11 +3273,14 @@ void gpu3d_frame_start() {
     if (!gx.render_due) return redraw_light_front();
     gx.render_due = false;
     const uint64_t since = SDL_GetTicksNS();
-    render_frame();
+    render_frame(g_frozen_margin);
     gpu_add_scaled_work(SDL_GetTicksNS() - since, true);
     // Drawn at native size for a light frame while a larger 3D is wanted: kept for the next frame.
     g_light_front = g_scale < g_scale_wanted && host_light_frame() && !host_fast_forward();
-    if (g_light_front) std::swap(g_light_list, gx.frozen);
+    if (g_light_front) {
+        std::swap(g_light_list, gx.frozen);
+        g_light_margin = g_frozen_margin;
+    }
     gx.frozen.clear();
     std::swap(g_front, g_back);  // the next render clears and redraws the whole back buffer
     g_scale_shown = g_scale;
@@ -2544,13 +3290,17 @@ void gpu3d_frame_start() {
                     g_scale_shown > 1;
     g_tween.list_ready = false;
     // The native copy: one sample per native pixel, at its centre (of the 4:3 part).
+    if (g_native.sprite.size() != g_native.color.size()) g_native.sprite.assign(g_native.color.size(), 0);
+    const bool has_sprite = g_front.sprite.size() == g_front.color.size();
     const int half = g_scale / 2;
     for (int y = 0; y < kScreenHeight; y++) {
         const size_t src_row = size_t(y * g_scale + half) * g_width + size_t(g_margin) * g_scale + half;
         for (int x = 0; x < kScreenWidth; x++) {
             const size_t from = src_row + size_t(x) * g_scale;
-            g_native.color[y * kScreenWidth + x] = g_front.color[from];
-            g_native.alpha[y * kScreenWidth + x] = g_front.alpha[from];
+            const size_t dst = size_t(y) * kScreenWidth + x;
+            g_native.color[dst] = g_front.color[from];
+            g_native.alpha[dst] = g_front.alpha[from];
+            g_native.sprite[dst] = has_sprite ? g_front.sprite[from] : 0;
         }
     }
 }
@@ -2563,6 +3313,10 @@ void gpu3d_irq_check() {
 
 const uint16_t* gpu3d_line_color(uint32_t line) { return g_native.color.data() + line * kScreenWidth; }
 const uint8_t* gpu3d_line_alpha(uint32_t line) { return g_native.alpha.data() + line * kScreenWidth; }
+const uint8_t* gpu3d_line_sprite(uint32_t line) {
+    if (g_native.sprite.size() != g_native.color.size()) return nullptr;
+    return g_native.sprite.data() + line * kScreenWidth;
+}
 
 const uint16_t* gpu3d_hi_row_color(uint32_t row) {
     const Frame& f = g_tween_shown ? g_tween_frame : g_front;
@@ -2576,6 +3330,50 @@ const uint8_t* gpu3d_hi_row_sprite(uint32_t row) {
     const Frame& f = g_tween_shown ? g_tween_frame : g_front;
     if (f.sprite.size() != f.color.size()) return nullptr;  // a frame loaded from a savestate
     return f.sprite.data() + size_t(row) * (kScreenWidth + 2 * g_margin_shown) * g_scale_shown;
+}
+
+const uint32_t* gpu3d_depth_row(uint32_t row) {
+    if (g_depth.size() != size_t(g_width) * g_height || row >= uint32_t(g_height)) return nullptr;
+    return g_depth.data() + size_t(row) * g_width;
+}
+
+void gpu3d_set_threads(int threads) { g_threads_override = threads > 0 ? std::clamp(threads, 1, 16) : 0; }
+
+int gpu3d_active_threads() { return g_last_active_bands; }
+
+void gpu3d_invalidate_textures() {
+    clear_tex_cache();
+    clear_ready_name_pictures();
+}
+
+Gpu3dTexCacheStats gpu3d_tex_cache_stats() {
+    return {g_tex_cache_hits, g_tex_cache_misses, g_tex_cache_evictions,
+            g_tex_cache.size(), g_tex_cache_bytes, g_tex_cache_max_bytes};
+}
+
+void gpu3d_tex_cache_set_limit(size_t max_bytes, size_t max_entries) {
+    g_tex_cache_max_bytes = max_bytes ? max_bytes : kDefaultTexCacheMaxBytes;
+    g_tex_cache_max_entries = max_entries ? max_entries : kDefaultTexCacheMaxEntries;
+}
+
+size_t gpu3d_buffer_capacity_bytes() {
+    return g_back.capacity_bytes() + g_front.capacity_bytes() + g_spare.capacity_bytes() +
+           g_tween_frame.capacity_bytes() +
+           g_depth.capacity() * sizeof(uint32_t) + g_flags.capacity() * sizeof(uint16_t) +
+           g_coverage.capacity() * sizeof(Coverage) + g_translucent_id.capacity() +
+           g_spare_depth.capacity() * sizeof(uint32_t) + g_spare_flags.capacity() * sizeof(uint16_t) +
+           g_spare_coverage.capacity() * sizeof(Coverage) + g_spare_translucent_id.capacity() +
+           g_tween.lcs.capacity() * sizeof(uint16_t);
+}
+
+Gpu3dTweenStats gpu3d_tween_stats() {
+    return {g_tween.made,
+            g_tween.rendered,
+            g_tween.skipped,
+            g_tween.paused,
+            g_tween.log.size() + g_tween.prev_log.size(),
+            g_tween_frame.capacity_bytes(),
+            g_tween_shown};
 }
 
 }  // namespace ntr

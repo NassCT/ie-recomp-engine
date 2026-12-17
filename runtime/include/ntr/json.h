@@ -58,5 +58,7 @@ private:
 bool json_parse(const std::string& text, Json& out, std::string& error);
 // Serializes with two-space indentation, UTF-8 left untouched, and a trailing newline.
 std::string json_write(const Json& value);
+// Serializes on one line with no extra whitespace or trailing newline (line-framed IPC).
+std::string json_write_compact(const Json& value);
 
 }  // namespace ntr

@@ -13,29 +13,33 @@
 //   - phone (the default on Android): for touch screens, both screens stacked at the top in
 //     portrait or side by side in landscape (video.phone_screens), with the touch controls
 //     (touch_pad.h) below them or over them; drawn in window pixels like the overlay layouts.
-//   - widescreen = 16:9 or 21:9 (the wide and ultrawide layouts): one screen as large as the
-//     window allows (16:9 and 21:9 windows), its 3D widened to that shape
+//   - widescreen = 16:10, 16:9 or 21:9 (overlay layouts): one screen as large as the
+//     window allows (16:10, 16:9 and 21:9 windows), its 3D widened to that shape
 //     (gpu3d_set_widescreen), and the other one small over it (picture in picture), in a
 //     corner or wherever the player dragged it; on an ultrawide window it can sit in the
 //     black band beside the large one. The right mouse button drags it (the left one too when it shows the top screen),
 //     the mouse wheel over it resizes it; let go near a corner or the middle of an edge, it
 //     snaps there; a double click (with a button that drags it) puts it back at its default
-//     place and size. Saved in [video] pip_*. widescreen = auto picks 16:9, 21:9 or off from
-//     the display's shape (auto_widescreen).
+//     place and size. Saved in [video] pip_*. widescreen = auto picks 16:10, 16:9, 21:9 or
+//     off from the display's shape (auto_widescreen).
 // The old video.wide_layout (true: hybrid, false: stacked) is read as layout, and the old
 // layout = wide / ultrawide (with widescreen = true or false) as widescreen = 16:9 / 21:9
 // (config.cpp). video.swap_screens (or the swap_screens shortcut) swaps the two screens'
-// places in every layout. In widescreen the whole picture of the bottom screen is the touch
-// screen: a touch in its widened columns reaches the game at the nearest point of the 4:3
-// edge (touch_reach, host_touch), as the game only takes x from 0 to 255.
+// places in every layout. video.second_window opens the bottom screen (or the top one with
+// swap_screens) in a second independent resizable window (for a second monitor) while the
+// main window shows the other screen full size (and widescreen when widescreen is on, with
+// no small overlay over it). In widescreen the whole picture of the bottom screen is the
+// touch screen: a touch in its widened columns reaches the game at the nearest point of the
+// 4:3 edge (touch_reach, host_touch), as the game only takes x from 0 to 255.
 //
 // Bindings and settings live in the .ini file (config.cpp lists every default). Default
-// keys: arrows = D-pad, X = A, Z = B, S = X, A = Y, Q = L, W = R, Enter = Start,
-// Right Shift or Backspace = Select. Shortcuts: F12 saves a PNG of the screens into
-// screenshots/ (shown by the launcher's gallery), F8 writes a state dump to the log and a
-// BMP of the next frame, F11 toggles fullscreen, P pauses (the picture dims until P again;
-// a quick double P freezes the picture untouched until another double P). The left mouse
-// button is the stylus on the bottom screen.
+// keys (by_position = true, US QWERTY places): W A S D or arrows = D-pad, V = A, C = B,
+// X = X, Z = Y, Q = L, E = R, Enter = Start, Left Shift / Right Shift / Backspace = Select.
+// Shortcuts: Escape opens the pause menu, F4 swaps the screens, F12 saves a PNG of the
+// screens into screenshots/ (shown by the launcher's gallery), F8 writes a state dump to
+// the log and a BMP of the next frame, F11 toggles fullscreen, P pauses (the picture dims
+// until P again; a quick double P freezes the picture untouched until another double P).
+// The left mouse button is the stylus on the bottom screen.
 //
 // Gamepad stylus, for players without a mouse (Steam Deck, Big Picture): the right stick
 // ([gamepad] cursor_stick) moves a cursor drawn over the bottom screen in every layout; the
@@ -44,10 +48,10 @@
 // cursor's speed and acceleration are [gamepad] cursor_speed and cursor_acceleration. It
 // shows while used and fades after a few seconds.
 //
-// Shortcuts meant for testing: fast forward while Tab is held (F2 toggles it), auto A while
-// C is held (F3 toggles it; A is pressed and released every few frames to skip text). On a
-// gamepad the right trigger is fast forward and the left trigger auto A. The window title
-// lists the ones active.
+// Speed and repeat shortcuts: fast forward while Tab is held (F2 toggles it), auto A while
+// F is held (F3 toggles it; A is pressed and released every few frames to skip text). On a
+// gamepad the right trigger is fast forward and the left trigger is rewind (auto A is
+// unbound by default). The window title lists the ones active.
 //
 // Savestates (savestate.cpp): F5 saves into the current slot, F9 loads it, F6/F7 pick the
 // slot (1-6); the pause menu also has a page for them. Holding R rewinds: one state is kept
@@ -99,10 +103,17 @@
 //   NTR_DISPLAY_HZ        the display's refresh rate, for video.vsync (SDL's offscreen driver has none)
 //   NTR_DISPLAY_SIZE      the display's size (e.g. 2560x1080), for video.widescreen = auto
 //   NTR_PACING_LOG        logs the frame pacing and the audio queue every second
+//   NTR_BENCHMARK         run the built-in performance benchmark (also --benchmark CLI flag)
+//   NTR_BENCHMARK_SCALES  comma-separated 3D scales to test, clamped 1..8 (default 1,2,3,4)
+//   NTR_BENCHMARK_WARMUP  warmup frames per scale (default 30)
+//   NTR_BENCHMARK_FRAMES  measured frames per scale (default 900)
+//   NTR_BENCHMARK_OUT     optional path to write the JSON benchmark report
 //   NTR_STALL             "first-last/every:ms": a frame of the range in `every` takes `ms`
 //                         longer (a hiccup, to test the audio queue)
 //   NTR_DATA_DIR / NTR_SHOTS_DIR   data and screenshot folders (set by the launcher)
 //   NTR_WINDOW_SIZE       the window's first size, e.g. 405x900 (tests of the phone layout)
+//   NTR_SECOND_WINDOW_SIZE  initial size of the second window, e.g. 512x384 (tests)
+//   NTR_SECOND_WINDOW_SHOT  "frame:path": the second window as rendered, as a BMP
 #define SDL_MAIN_HANDLED  // we own main(); SDL_SetMainReady() is called in host_init
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -118,6 +129,7 @@
 #include <filesystem>
 #include <initializer_list>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -125,17 +137,22 @@
 #include <vector>
 
 #include <imgui.h>
+#include <ntr/benchmark.h>
+#include <ntr/ie1_online_hooks.h>
 #include <ntr/runtime.h>
 #include <ntr/ui.h>
 
 #include "audio_pacer.h"
 #include "frame_pacer.h"
+#include "host_helpers.h"
 #include "res_auto.h"
 #include "known_dumps.h"
 #include "pxi.h"
 #include "runtime.h"
+#include "second_window.h"
 #include "shaders_embedded.h"
 #include "touch_pad.h"
+#include "widescreen.h"
 
 namespace ntr {
 
@@ -148,8 +165,6 @@ namespace {
 // Title of the window and of message boxes: the version played (config/<game>/dumps.json).
 std::string window_title() { return std::string(game_version().title) + " (recomp)"; }
 
-// One DS frame: 263 lines of 355 dots, 6 cycles per dot at 33.513982 MHz.
-constexpr uint64_t kDsFrameNs = 1000000000ull * 263 * 2130 / 33513982;
 constexpr uint64_t kSecondNs = 1000000000ull;
 
 // A rewind state is taken every kRewindEvery frames. A step back loads the previous state
@@ -171,8 +186,8 @@ constexpr OverlaySpot kOverlaySpots[] = {
 };
 constexpr int kCustomSpot = -1;  // video.pip_spot = custom: video.pip_x / _y
 
-enum class Layout { Hybrid, Stacked, SideBySide, Single, Wide, Ultrawide, Phone };
-// video.layout values, in Layout's order.
+enum class Layout { Hybrid, Stacked, SideBySide, Single, Wide, Ultrawide, Phone, Wide1610 };
+// video.layout values, in Layout's order (Wide1610 comes only from video.widescreen = 16:10).
 constexpr const char* kLayoutNames[] = {"hybrid", "stacked", "side-by-side", "single", "wide", "ultrawide", "phone"};
 
 // The savestate slot written when the app goes to the background (Android) and loaded on the
@@ -294,12 +309,19 @@ struct App {
     // speed (res_auto.h), measured on the frames shown in the window.
     bool res_auto = false;
     AutoResolution res;
+    // Built-in performance benchmark (benchmark.h, roadmap 1.8.b).
+    BenchmarkRunner benchmark;
+    bool bench_cli_mode = false;      // started via --benchmark or NTR_BENCHMARK
+    bool bench_from_menu = false;     // started interactively from the Display pause menu
+    int bench_orig_config_scale = 2;  // configured_3d_scale() at start (0 = auto)
+    int bench_skip_frames = 0;        // frames skipped after pacing restart / menu resume
     // Android: the app is in the background (nothing is drawn); the suspend state is being
     // saved (events are not read meanwhile: SDL would stop the game there until it comes back).
     bool background = false;
     bool suspend_saving = false;
     int suspend_frames = 0;
     uint64_t resume_frame = 0;  // the suspend state is loaded at this frame (0: none)
+    IniSaveDebounce overlay_save_debounce;  // coalesces PiP wheel resize .ini writes (DS-M02)
 };
 
 // Frame counter and pacing.
@@ -311,6 +333,8 @@ struct Clock {
     uint32_t late_count = 0;
     FramePacer pacer;           // kDsFrameNs, or the display's pace with vsync (frame_pacer.h)
     bool skip_present = false;  // locked to the display, catching up: this frame is not shown
+    bool cap_present = false;   // video.fps_cap = 30: this frame is not shown (simulation keeps 60 Hz)
+    uint64_t last_cap_work = 0; // CPU work (ns) of the last capped frame, for AutoResolution
     uint64_t present_wait = 0;  // how long this frame's present took (0: not shown)
     uint32_t shown = 0, skipped = 0;  // frames presented and caught up without it, this second
     // Headless: frame times over the whole run, reported at exit (benchmarks).
@@ -325,16 +349,19 @@ struct Video {
     std::string renderer_name;  // shown in the log and in the pause menu
     SDL_Texture* screen[2] = {};  // top, bottom
     int screen_scale[2] = {};
+    int screen_tex_w[2] = {}, screen_tex_h[2] = {};
     int logical[3] = {0, 0, -1};  // width, height, mode last passed to SDL
     bool wide = true;             // video.wide_layout
     bool column_right = false;    // video.wide_side = right
     Layout layout = Layout::Hybrid;  // video.layout
-    bool overlay = false;         // wide or ultrawide: picture in picture
+    bool overlay = false;         // wide or ultrawide: picture in picture (off with second_window)
+    bool second_window = false;   // video.second_window: bottom screen in a second window
+    bool integer_scale = false;   // video.integer_scale
     bool phone = false;           // the phone layout (touch_pad.h)
     touch::Arrangement phone_screens = touch::Arrangement::Auto;  // video.phone_screens
-    bool free_shape = false;      // overlay, single or phone: drawn in window pixels, any window shape
+    bool free_shape = false;      // overlay, single, phone or second_window: drawn in window pixels
     bool swap = false;            // video.swap_screens
-    int widescreen = 0;           // video.widescreen: the 3D margin asked for (overlay layouts only)
+    int widescreen = 0;           // video.widescreen: the 3D margin asked for (wide/ultrawide)
     int overlay_spot = 7;         // index in kOverlaySpots, or kCustomSpot
     float overlay_x = 0.7f, overlay_y = 0.65f;  // custom spot: top-left corner, fraction of the window
     float overlay_size = 0.3f;    // small screen height, fraction of the window height
@@ -342,11 +369,17 @@ struct Video {
     bool fullscreen_applied = false;
     int window_scale_applied = 0;
     bool ui_started = false;
-    // video.vsync (apply_vsync): the interval given to SDL_SetRenderVSync (0 = off), the
-    // display's refresh rate, and whether the game runs locked to it.
+    bool has_cartridge_icon = false;  // set once host_set_cartridge_icon() ran
+    // video.vsync / video.fps_cap (apply_vsync): the interval given to SDL_SetRenderVSync
+    // (0 = off), the presentation cap (60 or 30), the display's refresh rate, and whether the
+    // game runs locked to it.
     int vsync = 0;
+    int fps_cap = 60;
+    int menu_depth = 0;  // > 0 inside pause / pause menu: keeps hardware vsync at 1 for 60 fps UI
     double refresh_hz = 0;
     bool locked = false;
+    bool cadence_sync = false;
+    int sync_interval = 0;
 
     // video.filter. Sharp and LCD first enlarge each screen by an integer factor into a
     // texture of their own, one per place a screen is drawn, then draw that linearly.
@@ -390,6 +423,22 @@ struct Video {
     uint64_t banner_since = 0;
 };
 
+// The optional second independent window ([video] second_window, roadmap 2.5.c), displaying
+// the bottom screen (or the top one with video.swap_screens) so it can sit on another monitor.
+struct SecondWindow {
+    SDL_Window* window = nullptr;
+    SDL_WindowID id = 0;
+    SDL_Renderer* renderer = nullptr;
+    SDL_Texture* tex = nullptr;
+    int tex_w = 0, tex_h = 0;
+    int tex_scale = 0;
+    int tex_margin = -1;
+    int tex_screen = -1;
+    SDL_Texture* integer_up = nullptr;
+    uint64_t integer_up_frame = 0;
+    SDL_Texture* lcd_mask = nullptr;
+};
+
 // Player input and the front-end modes it drives.
 struct Controls {
     std::vector<KeyBind> keys;
@@ -399,9 +448,11 @@ struct Controls {
     uint32_t from_keys = 0, from_pads = 0, held = 0;  // bits by Bind
     uint16_t buttons = 0;                              // DS buttons held (12 bits)
     bool touching = false;
-    int touch_x = 0, touch_y = 0;  // also set by scripted input
-    bool dragging_small = false;   // overlay layout: the small screen follows the mouse
-    float grab_x = 0, grab_y = 0;  // where it was grabbed, from its top-left corner
+    SDL_WindowID touch_window = 0;  // window where the current mouse touch started
+    bool touch_twice = false;       // hybrid layout: active drag started on the enlarged bottom screen
+    int touch_x = 0, touch_y = 0;   // also set by scripted input
+    bool dragging_small = false;    // overlay layout: the small screen follows the mouse
+    float grab_x = 0, grab_y = 0;   // where it was grabbed, from its top-left corner
     bool ff_held = false, ff_latched = false;
     bool turbo_held = false, turbo_latched = false;
     int ff_speed = 4;  // game.fast_forward_speed
@@ -411,8 +462,9 @@ struct Controls {
     bool want_menu = false;
     bool want_pause = false;
     bool want_screenshot = false;
-    int slot = 1;  // savestate slot the shortcuts use
-    bool focused = true;  // the window has the keyboard focus ([audio] mute_unfocused)
+    bool in_menu = false;  // pause menu is open: keep focus on the main window
+    int slot = 1;          // savestate slot the shortcuts use
+    second_win::FocusState focus;  // primary and second window focus ([audio] mute_unfocused)
 };
 
 // The gamepad stylus: a cursor on the bottom screen moved by a stick.
@@ -439,6 +491,8 @@ struct Automation {
     uint64_t stall_from = 0, stall_to = 0, stall_every = 1, stall_ms = 0;  // NTR_STALL
     uint64_t window_bmp_frame = 0;
     std::string window_bmp_path;
+    uint64_t second_window_bmp_frame = 0;
+    std::string second_window_bmp_path;
     uint64_t menu_shot_frame = 0;
     std::string menu_shot_path;
     uint64_t save_frame = 0, load_frame = 0;
@@ -486,6 +540,9 @@ struct Sound {
     std::set<SDL_AudioDeviceID> known;  // playback devices there when the game opened its own
     FILE* wav = nullptr;
     uint32_t wav_frames = 0;
+    // Pre-sized reusable buffers so SDL_LockAudioStream paths never heap-allocate.
+    std::vector<int16_t> silence_buf;
+    std::vector<int16_t> fade_buf;
 };
 
 // The touch controls of the phone layout ([touch] in the settings).
@@ -502,11 +559,13 @@ App g_app;
 TouchControls g_touch;
 Clock g_clock;
 Video g_video;
+SecondWindow g_sub;
 Controls g_in;
 PadStylus g_stylus;
 Automation g_auto;
 LastFrame g_last;
 Sound g_sound;
+online::OnlineSessionController g_online;  // Strictly dormant in Solo mode
 
 // ===========================================================================================
 // Small helpers
@@ -681,7 +740,7 @@ void add_input_spans(const std::string& text) {
 
 // A session recording: one NTR_INPUT entry per line, "# rtc <start>" giving the clock.
 void read_recording(const char* path) {
-    FILE* f = std::fopen(path, "r");
+    FILE* f = open_file(fs_path(path), "r");
     if (!f) {
         NTR_LOG("[host] cannot read the recording %s\n", path);
         return;
@@ -940,8 +999,9 @@ void stylus_tick() {
     if (st.tap_left > 0) st.tap_left--;
     if (moved || st.pen) st.seen_until = now + 3 * kSecondNs;
     if (st.pen && !g_in.touching && !g_auto.touch) {
-        g_in.touch_x = int(st.x);
-        g_in.touch_y = int(st.y);
+        const int max_reach = touch_reach();
+        g_in.touch_x = widescreen_stylus_pixel(st.x, -max_reach, kScreenWidth - 1 + max_reach);
+        g_in.touch_y = widescreen_stylus_pixel(st.y, 0, kScreenHeight - 1);
         if (!was) NTR_LOG("[host] gamepad touch at %d,%d (frame %llu)\n", g_in.touch_x, g_in.touch_y,
                           (unsigned long long)g_clock.frame);
     }
@@ -954,7 +1014,27 @@ void record_frame_input() { replay_record(g_clock.frame, held_buttons(), pen_dow
 // Exit, audio
 // ===========================================================================================
 
+void close_second_window();  // below, with the second window
+void second_window_title_update();
+void dismiss_second_window();
+void flush_overlay_save();  // below, flushes pending debounced PiP .ini write
+void shutdown_sdl();  // below, tears down audio, UI, GPU passes, textures, renderers and windows
+
+// Joins all runtime background workers in reverse dependency order before SDL teardown or exit:
+// music_loader reads from mods, and all workers may write through diag logging.
+void shutdown_runtime_workers() {
+    music_loader_shutdown();
+    mods_shutdown();
+    discord_shutdown();
+    diag_shutdown();
+}
+
 void quit(const char* reason) {
+    flush_overlay_save();
+    if (g_app.benchmark.running()) {
+        const int orig_scale = g_app.benchmark.cancel();
+        NTR_LOG("[bench] performance benchmark stopped early; original 3D resolution restored (x%d)\n", orig_scale);
+    }
     if (g_app.headless && g_clock.bench_frames) {
         NTR_LOG("[perf] %llu frames: %.2f ms on average, worst %.1f ms (frame %llu), %llu longer than 16.7 ms\n",
                 (unsigned long long)g_clock.bench_frames, g_clock.bench_ns / 1e6 / g_clock.bench_frames,
@@ -967,32 +1047,46 @@ void quit(const char* reason) {
     }
     if (g_sound.stream) {
         const AudioPacer::Stats& a = g_sound.pacer.stats();
-        NTR_LOG("[audio] %u underruns (%.0f ms missing), %u frames dropped, %u device events; queue target %.0f ms\n",
+        NTR_LOG("[audio] %u underruns (%.0f ms of silence), %u frames dropped, %u device events; queue target %.0f ms\n",
                 a.underruns, a.missing * 1e3 / kSoundHz, a.dropped, g_sound.device_events,
                 g_sound.pacer.target() * 1e3 / kSoundHz);
     }
     replay_finish(g_clock.frame);
-    achievements_flush();
+    g_online.stop();
+    achievements_shutdown();
     card_flush();
+    memory_log_summary();
     NTR_LOG("[host] exit at frame %llu\n", (unsigned long long)g_clock.frame);
     session_end(reason);
-    if (!g_app.headless) SDL_Quit();
+    shutdown_runtime_workers();
+    if (!g_app.headless) shutdown_sdl();
     std::exit(0);
 }
 
-// The sound's gain: [audio] volume, 0 while muted ([audio] mute), or while the window is in
-// the background with [audio] mute_unfocused.
+// The sound's gain: [audio] volume, 0 while muted ([audio] mute), or while neither game window
+// has focus with [audio] mute_unfocused.
 float volume_gain() {
     const Config& cfg = g_app.config;
-    if (cfg.get_bool("audio", "mute") || (!g_in.focused && cfg.get_bool("audio", "mute_unfocused"))) return 0;
+    if (cfg.get_bool("audio", "mute") || (!g_in.focus.any() && cfg.get_bool("audio", "mute_unfocused"))) return 0;
     return cfg.get_int("audio", "volume", 0, 100) / 100.0f;
 }
 
-// The window gained or lost the focus: [audio] mute_unfocused follows it.
+void update_focus_audio() {
+    if (g_sound.stream) SDL_SetAudioStreamGain(g_sound.stream, volume_gain());
+}
+
+// Either game window gained or lost the focus: [audio] mute_unfocused follows both windows.
 void track_focus(const SDL_Event& ev) {
     if (ev.type != SDL_EVENT_WINDOW_FOCUS_LOST && ev.type != SDL_EVENT_WINDOW_FOCUS_GAINED) return;
-    g_in.focused = ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED;
-    if (g_sound.stream) SDL_SetAudioStreamGain(g_sound.stream, volume_gain());
+    const bool gained = ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED;
+    if (g_video.window && ev.window.windowID == SDL_GetWindowID(g_video.window)) {
+        g_in.focus.set_primary(gained);
+    } else if (g_sub.window && ev.window.windowID == g_sub.id) {
+        g_in.focus.set_secondary(gained);
+    } else {
+        return;
+    }
+    update_focus_audio();
 }
 
 // [audio] interpolation: off (the DS), linear or cubic; NTR_SOUND_INTERPOLATION overrides it
@@ -1027,14 +1121,15 @@ void fade_out_audio_queue() {
     if (!g_sound.stream) return;
     SDL_LockAudioStream(g_sound.stream);
     if (!g_sound.tail_played) {
+        constexpr int kMaxFade = 164;
         const int queued = std::min(SDL_GetAudioStreamQueued(g_sound.stream) / 4, AudioHistory::kSize);
         SDL_ClearAudioStream(g_sound.stream);
-        const int len = std::min(queued, 164);
+        const int len = std::min(queued, kMaxFade);
         if (len > 0) {
-            std::vector<int16_t> fade(size_t(len) * 2);
-            g_sound.history.copy(queued, len, fade.data());
-            audio_fade(fade.data(), len, false, true, len);
-            SDL_PutAudioStreamData(g_sound.stream, fade.data(), len * 4);
+            int16_t fade[kMaxFade * 2];
+            g_sound.history.copy(queued, len, fade);
+            audio_fade(fade, len, false, true, len);
+            SDL_PutAudioStreamData(g_sound.stream, fade, len * 4);
         }
         g_sound.tail_played = true;
     }
@@ -1086,6 +1181,9 @@ void start_audio() {
         NTR_LOG("[host] no audio: %s\n", SDL_GetError());
         return;
     }
+    constexpr size_t kPreallocFrames = 4096;
+    g_sound.silence_buf.assign(kPreallocFrames * 2, 0);
+    g_sound.fade_buf.resize(kPreallocFrames * 2);
     SDL_SetAudioStreamGain(g_sound.stream, volume_gain());
     // The device asked for more than the stream had (SDL may ask a few bytes ahead: not that).
     // The audio thread holds the stream's lock here.
@@ -1261,8 +1359,9 @@ void read_bindings() {
 }
 
 void flip_fullscreen() {
-    const bool on = SDL_GetWindowFlags(g_video.window) & SDL_WINDOW_FULLSCREEN;
-    SDL_SetWindowFullscreen(g_video.window, !on);
+    SDL_Window* target = (g_sub.window && g_in.focus.secondary && !g_in.focus.primary) ? g_sub.window : g_video.window;
+    const bool on = SDL_GetWindowFlags(target) & SDL_WINDOW_FULLSCREEN;
+    SDL_SetWindowFullscreen(target, !on);
 }
 
 void toast(const std::string& text) {
@@ -1270,12 +1369,25 @@ void toast(const std::string& text) {
     g_video.toast_end = SDL_GetTicksNS() + 2500000000ull;
 }
 
-// The swap_screens shortcut: the two screens trade places (video.swap_screens, saved).
+void finish_overlay_drag();       // below, commits an in-flight PiP drag without saving yet
+void invalidate_screen_caches();  // below, with filters and shader passes
+
+// The swap_screens shortcut: the two screens trade places (video.swap_screens, saved),
+// preserving the PiP geometry (committing any in-flight drag before toggling).
 void swap_screens() {
+    finish_overlay_drag();
     g_video.swap = !g_video.swap;
     g_app.config.set("video", "swap_screens", g_video.swap ? "true" : "false");
+    g_app.overlay_save_debounce.clear();
     if (!g_app.config_path.empty() && !config_save(g_app.config_path, g_app.config))
         NTR_LOG("[host] cannot write %s\n", g_app.config_path.c_str());
+    invalidate_screen_caches();
+    second_window_title_update();
+    if (g_in.touching) {  // bottom screen moved to another place or window
+        g_in.touching = false;
+        g_in.touch_window = 0;
+        g_in.touch_twice = false;
+    }
 }
 
 // One screen of the last picture scaled (nearest neighbour, any aspect) into `area`; with
@@ -1294,7 +1406,7 @@ void paint_screen(SDL_Surface* dst, int which, const SDL_Rect& area, bool crop =
     }
 }
 
-// Width of a screen of the last picture in native pixels (256, or 340 when widescreen).
+// Width of a screen of the last picture in native pixels (256, or 308/340/448 when widescreen).
 int last_width(int which) { return kScreenWidth + 2 * g_last.margin[which]; }
 
 void write_top_screen(const std::string& path, int width, int height) {
@@ -1491,7 +1603,7 @@ SDL_FRect big_screen_rect() { return {g_video.column_right ? 0 : kColumnW, 0, kW
 
 bool inside(const SDL_FRect& r, float x, float y) { return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; }
 
-// Width over height of a screen texture: 4:3, or about 16:9 with the widescreen columns.
+// Width over height of a screen texture: 4:3, or about 16:10 / 16:9 / 21:9 with the widescreen columns.
 float screen_aspect(int which) { return float(kScreenWidth + 2 * g_video.margin[which]) / kScreenHeight; }
 
 // The largest rectangle of that aspect in `box`, centered.
@@ -1504,11 +1616,11 @@ SDL_FRect fit_rect(const SDL_FRect& box, float aspect) {
     return {box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h};
 }
 
-// Wide, ultrawide and single layouts: which screen is large (0 top, 1 bottom). The bottom one
+// Wide (16:10, 16:9), ultrawide and single layouts: which screen is large (0 top, 1 bottom). The bottom one
 // unless swapped: it has the 3D while walking around (the top one has the map).
 int overlay_main() { return g_video.swap ? 0 : 1; }
 
-// Overlay layout, in window pixels: the large screen's area (16:9 while widescreen is on, so
+// Overlay layout, in window pixels: the large screen's area (16:10, 16:9 or 21:9 while widescreen is on, so
 // it does not jump when a picture comes without 3D; that one is drawn centered in it).
 SDL_FRect overlay_main_area(float w, float h) {
     return fit_rect({0, 0, w, h}, float(kScreenWidth + 2 * g_video.widescreen) / kScreenHeight);
@@ -1563,6 +1675,15 @@ bool screen_rect(int which, SDL_FRect& r, bool twice = false) {
         r = {t.x, t.y, t.w, t.h};
         return true;
     }
+    if (g_video.second_window) {
+        if (twice || which != second_win::primary_screen(g_video.swap)) return false;
+        int w, h;
+        logical_size(w, h);
+        const second_win::Rect fit =
+            second_win::fit_screen(float(w), float(h), g_video.margin[which], g_video.integer_scale, g_video.widescreen);
+        r = {fit.x, fit.y, fit.w, fit.h};
+        return true;
+    }
     if (g_video.free_shape) {
         int w, h;
         logical_size(w, h);
@@ -1594,22 +1715,27 @@ bool screen_rect(int which, SDL_FRect& r, bool twice = false) {
     return true;
 }
 
+// Where the second window draws its screen (in output pixels of g_sub.renderer).
+SDL_FRect second_window_screen_rect(int which) {
+    int ow = 0, oh = 0;
+    SDL_GetCurrentRenderOutputSize(g_sub.renderer, &ow, &oh);
+    const second_win::Rect fit =
+        second_win::fit_screen(float(ow), float(oh), g_video.margin[which], g_video.integer_scale);
+    return {fit.x, fit.y, fit.w, fit.h};
+}
+
 // A point of the drawing over a screen drawn in `r` as a pixel of that screen, counted from
 // the left edge of its 4:3 part: below 0 or past 255 over its widescreen columns, which take
 // touches too (the whole picture shown is the touch screen; see touch_reach).
-bool point_in_screen(const SDL_FRect& r, int which, float x, float y, int& tx, int& ty) {
-    if (!inside(r, x, y)) return false;
-    const int margin = g_video.margin[which];
-    const int width = kScreenWidth + 2 * margin;
-    tx = int(std::floor((x - r.x) * width / r.w)) - margin;
-    ty = int((y - r.y) * kScreenHeight / r.h);
-    return tx >= -margin && tx < kScreenWidth + margin && ty >= 0 && ty < kScreenHeight;
+bool point_in_screen(const SDL_FRect& r, int which, float x, float y, int& tx, int& ty, bool clamp_outside = false) {
+    return widescreen_map_touch(r.x, r.y, r.w, r.h, g_video.margin[which], x, y, clamp_outside, tx, ty);
 }
 
-// A window position as a bottom-screen pixel; false when it is not over the bottom screen
+// A main-window position as a bottom-screen pixel; false when it is not over the bottom screen
 // (either copy of it in the wide layout). The small screen of the overlay layout comes
-// first: it is drawn over the large one.
-bool window_to_touch(float wx, float wy, int& tx, int& ty) {
+// first: it is drawn over the large one. When `started_twice` is given, records whether the
+// enlarged second copy (hybrid layout) received the press.
+bool window_to_touch(float wx, float wy, int& tx, int& ty, bool* started_twice = nullptr) {
     float x, y;
     if (!SDL_RenderCoordinatesFromWindow(g_video.renderer, wx, wy, &x, &y)) return false;
     SDL_FRect r;
@@ -1617,15 +1743,55 @@ bool window_to_touch(float wx, float wy, int& tx, int& ty) {
         int w, h;
         logical_size(w, h);
         const SDL_FRect small = overlay_small_rect(float(w), float(h));
-        if (inside(small, x, y)) return overlay_main() == 0 && point_in_screen(small, 1, x, y, tx, ty);
+        if (inside(small, x, y)) {
+            if (started_twice) *started_twice = false;
+            return overlay_main() == 0 && point_in_screen(small, 1, x, y, tx, ty);
+        }
     }
-    if (screen_rect(1, r, true) && point_in_screen(r, 1, x, y, tx, ty)) return true;
+    if (screen_rect(1, r, true) && point_in_screen(r, 1, x, y, tx, ty)) {
+        if (started_twice) *started_twice = true;
+        return true;
+    }
+    if (started_twice) *started_twice = false;
     return screen_rect(1, r) && point_in_screen(r, 1, x, y, tx, ty);
 }
 
-// Stores the overlay settings the mouse changed and writes the settings file (when there is
-// one: not in the tests without NTR_CONFIG).
-void save_overlay_settings() {
+// A second-window position as a bottom-screen pixel (false when swapped: it shows the top screen).
+bool second_window_to_touch(float wx, float wy, int& tx, int& ty, bool clamp_outside = false) {
+    if (!g_sub.renderer || second_win::secondary_screen(g_video.swap) != 1) return false;
+    float x = 0, y = 0;
+    if (!SDL_RenderCoordinatesFromWindow(g_sub.renderer, wx, wy, &x, &y)) return false;
+    return point_in_screen(second_window_screen_rect(1), 1, x, y, tx, ty, clamp_outside);
+}
+
+bool window_to_touch_for(SDL_WindowID wid, float wx, float wy, int& tx, int& ty, bool* started_twice = nullptr) {
+    if (g_sub.window && wid == g_sub.id) {
+        if (started_twice) *started_twice = false;
+        return second_window_to_touch(wx, wy, tx, ty);
+    }
+    if (g_video.window && wid == SDL_GetWindowID(g_video.window)) return window_to_touch(wx, wy, tx, ty, started_twice);
+    return false;
+}
+
+// Updates an active drag that started on the bottom screen: clamps cleanly to the nearest
+// edge of the originating bottom-screen rectangle if the cursor leaves it (letterbox bars,
+// window border, or the top-screen picture-in-picture overlay) instead of stalling inside.
+bool window_to_touch_drag(float wx, float wy, bool twice, int& tx, int& ty) {
+    float x, y;
+    if (!SDL_RenderCoordinatesFromWindow(g_video.renderer, wx, wy, &x, &y)) return false;
+    SDL_FRect r;
+    if (!screen_rect(1, r, twice) && !screen_rect(1, r, false)) return false;
+    return point_in_screen(r, 1, x, y, tx, ty, true);
+}
+
+bool window_to_touch_drag_for(SDL_WindowID wid, float wx, float wy, bool twice, int& tx, int& ty) {
+    if (g_sub.window && wid == g_sub.id) return second_window_to_touch(wx, wy, tx, ty, true);
+    if (g_video.window && wid == SDL_GetWindowID(g_video.window)) return window_to_touch_drag(wx, wy, twice, tx, ty);
+    return false;
+}
+
+// Copies the current PiP geometry into g_app.config without writing disk yet.
+void store_overlay_settings() {
     Config& cfg = g_app.config;
     char text[32];
     cfg.set("video", "pip_spot",
@@ -1635,8 +1801,47 @@ void save_overlay_settings() {
     std::snprintf(text, sizeof text, "%.1f", g_video.overlay_y * 100);
     cfg.set("video", "pip_y", text);
     cfg.set("video", "pip_size", std::to_string(int(std::lround(g_video.overlay_size * 100))));
-    if (!g_app.config_path.empty() && !config_save(g_app.config_path, cfg))
+}
+
+// Finishes an in-flight PiP drag cleanly (e.g. before swap_screens) so the dragged position
+// stays clamped and mirrored in g_app.config instead of snapping back on later layout reloads.
+void finish_overlay_drag() {
+    if (!g_in.dragging_small) return;
+    g_in.dragging_small = false;
+    if (!g_video.overlay || !g_video.renderer) return;
+    int iw = 0, ih = 0;
+    logical_size(iw, ih);
+    const float w = float(iw), h = float(ih);
+    if (g_video.overlay_spot == kCustomSpot && w > 0.0f && h > 0.0f) {
+        const SDL_FRect small = overlay_small_rect(w, h);
+        g_video.overlay_x = std::clamp(small.x / w, 0.0f, 1.0f);
+        g_video.overlay_y = std::clamp(small.y / h, 0.0f, 1.0f);
+    }
+    store_overlay_settings();
+}
+
+// Stores the overlay settings the mouse changed and writes the settings file immediately
+// (when there is one: not in the tests without NTR_CONFIG).
+void save_overlay_settings() {
+    g_app.overlay_save_debounce.clear();
+    store_overlay_settings();
+    if (!g_app.config_path.empty() && !config_save(g_app.config_path, g_app.config))
         NTR_LOG("[host] cannot write %s\n", g_app.config_path.c_str());
+}
+
+// Updates PiP geometry in memory immediately and schedules a deferred atomic .ini write
+// after ~400 ms of inactivity so scroll-wheel resizing does not rewrite disk on every notch.
+void schedule_overlay_save() {
+    store_overlay_settings();
+    g_app.overlay_save_debounce.mark_dirty(SDL_GetTicksNS());
+}
+
+void flush_overlay_save() {
+    if (g_app.overlay_save_debounce.consume_pending()) save_overlay_settings();
+}
+
+void flush_overlay_save_if_due() {
+    if (g_app.overlay_save_debounce.consume_if_due(SDL_GetTicksNS())) save_overlay_settings();
 }
 
 // The small screen back at its default place and size (the built-in pip_* settings), saved.
@@ -1712,7 +1917,7 @@ bool overlay_mouse(const SDL_Event& ev) {
             SDL_RenderCoordinatesFromWindow(g_video.renderer, ev.wheel.mouse_x, ev.wheel.mouse_y, &x, &y);
             if (!inside(small, x, y) || ev.wheel.y == 0) return false;
             g_video.overlay_size = std::clamp(g_video.overlay_size + (ev.wheel.y > 0 ? 0.02f : -0.02f), 0.1f, 0.6f);
-            save_overlay_settings();
+            schedule_overlay_save();
             return true;
         }
         default:
@@ -1811,6 +2016,7 @@ void touch_buttons_pressed() {
     if (g_touch.pad.take_layout_presses()) {
         const bool stacked = phone_layout_now().stacked;
         g_app.config.set("video", "phone_screens", stacked ? "side-by-side" : "stacked");
+        g_app.overlay_save_debounce.clear();
         if (!g_app.config_path.empty()) config_save(g_app.config_path, g_app.config);
         read_layout_settings();
         g_touch.pad.clear();  // the controls move: what the fingers held goes
@@ -1853,7 +2059,7 @@ void touch_event(const SDL_Event& ev) {
         }
         case SDL_EVENT_FINGER_MOTION:
             g_touch.pad.move(id, x, y);
-            if (g_touch.pad.is_stylus(id) && window_to_touch(wx, wy, tx, ty)) {
+            if (g_touch.pad.is_stylus(id) && window_to_touch_drag(wx, wy, false, tx, ty)) {
                 g_in.touch_x = tx;
                 g_in.touch_y = ty;
             }
@@ -1868,20 +2074,17 @@ void touch_event(const SDL_Event& ev) {
 
 void ensure_ui();  // below, with the overlays
 
-// The touch controls, drawn by the pause menu's library in the launcher's style (ui.h
-// touch_controls), over the picture in an overlay frame. Faded out by touch.autohide (not
-// while a finger holds one); hidden by hand, only the handle that brings them back.
-void draw_touch_controls() {
-    if (!touch_controls_shown()) return;
+// Collects the touch controls to draw into `out`; returns false when hidden/faded out.
+bool gather_touch_controls(std::vector<ui::TouchButton>& buttons, float& opacity_out, bool& to_stacked_out) {
+    if (!touch_controls_shown()) return false;
     place_touch_controls();
     const double now = touch_now();
     if (g_touch.pad.holding()) g_touch.autohide.touched(now);
     const bool hidden = g_touch.pad.hidden();
     const float alpha = hidden ? 1.0f : g_touch.autohide.alpha(now);
-    if (alpha <= 0) return;
-    ensure_ui();
+    if (alpha <= 0) return false;
     const uint32_t ds = g_touch.pad.ds_bits();
-    std::vector<ui::TouchButton> buttons;
+    buttons.clear();
     for (const touch::Button& b : g_touch.pad.buttons()) {
         if (hidden && b.control != touch::kHide) continue;
         ui::TouchButton t;
@@ -1917,9 +2120,9 @@ void draw_touch_controls() {
         }
         buttons.push_back(t);
     }
-    ui::begin_overlay_frame(g_video.renderer);
-    ui::touch_controls(buttons, g_touch.pad.unit(), g_touch.opacity * alpha, !phone_layout_now().stacked);
-    ui::end_overlay_frame(g_video.renderer);
+    opacity_out = g_touch.opacity * alpha;
+    to_stacked_out = !phone_layout_now().stacked;
+    return true;
 }
 
 // ===========================================================================================
@@ -1934,12 +2137,14 @@ void enter_background() {
     g_app.background = true;
     NTR_LOG("[host] in the background at frame %llu\n", (unsigned long long)g_clock.frame);
     session_event("app in the background");
+    flush_overlay_save();
     achievements_flush();
     card_flush();
     audio_pause();
     g_in.down.clear();
     g_touch.pad.clear();
     g_in.touching = false;
+    g_in.touch_window = 0;
     refresh_input();
     if (g_app.config.get_bool("game", "suspend_state")) {
         savestate_request_save(kSuspendSlot);
@@ -1979,12 +2184,21 @@ void handle_events() {
         if (g_savestate_pending && ++g_app.suspend_frames < 30) return;
         g_app.suspend_saving = false;
     }
+    if (diag_termination_requested()) quit("terminated by signal");
+    bool focus_lost = false;
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
         ui::track_input_device(ev);  // button icons = auto: the device used last
         switch (ev.type) {
             case SDL_EVENT_QUIT:
                 quit("closed the window");
+                break;
+            case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+                if (g_sub.window && ev.window.windowID == g_sub.id) {
+                    dismiss_second_window();
+                } else if (g_video.window && ev.window.windowID == SDL_GetWindowID(g_video.window)) {
+                    quit("closed the window");
+                }
                 break;
             case SDL_EVENT_WILL_ENTER_BACKGROUND:
                 enter_background();
@@ -1996,8 +2210,10 @@ void handle_events() {
                 enter_foreground();
                 break;
             case SDL_EVENT_TERMINATING:
-                achievements_flush();
+                g_online.stop();
+                achievements_shutdown();
                 card_flush();
+                shutdown_runtime_workers();
                 break;
             case SDL_EVENT_FINGER_DOWN:
             case SDL_EVENT_FINGER_MOTION:
@@ -2014,10 +2230,17 @@ void handle_events() {
                 g_in.down.erase(ev.key.scancode);
                 refresh_input();
                 break;
-            case SDL_EVENT_WINDOW_FOCUS_LOST:  // key releases would go to the other window
-                g_in.down.clear();
-                refresh_input();
+            case SDL_EVENT_WINDOW_FOCUS_LOST:
                 track_focus(ev);
+                if (g_in.touch_window == ev.window.windowID) {
+                    g_in.touching = false;
+                    g_in.touch_window = 0;
+                }
+                if (g_video.window && ev.window.windowID == SDL_GetWindowID(g_video.window)) {
+                    g_in.dragging_small = false;
+                    if (g_in.touch_window == 0) g_in.touching = false;
+                }
+                focus_lost = true;
                 break;
             case SDL_EVENT_WINDOW_FOCUS_GAINED:
                 track_focus(ev);
@@ -2027,7 +2250,9 @@ void handle_events() {
             case SDL_EVENT_AUDIO_DEVICE_FORMAT_CHANGED:
                 track_audio_device(ev);
                 break;
-            case SDL_EVENT_WINDOW_DISPLAY_CHANGED:  // another refresh rate, perhaps
+            case SDL_EVENT_WINDOW_DISPLAY_CHANGED:  // another refresh rate, perhaps (main window only)
+                if (!g_video.window || ev.window.windowID == SDL_GetWindowID(g_video.window)) display_changed();
+                break;
             case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
             case SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED:
                 display_changed();
@@ -2044,24 +2269,31 @@ void handle_events() {
                 break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
                 if (g_video.phone && ev.button.which == SDL_TOUCH_MOUSEID) break;  // read as fingers
-                if (overlay_mouse(ev)) break;
-                if (ev.button.button == SDL_BUTTON_LEFT)
-                    g_in.touching = window_to_touch(ev.button.x, ev.button.y, g_in.touch_x, g_in.touch_y);
+                if (g_video.window && ev.button.windowID == SDL_GetWindowID(g_video.window) && overlay_mouse(ev)) break;
+                if (ev.button.button == SDL_BUTTON_LEFT) {
+                    g_in.touching = window_to_touch_for(ev.button.windowID, ev.button.x, ev.button.y, g_in.touch_x,
+                                                        g_in.touch_y, &g_in.touch_twice);
+                    g_in.touch_window = g_in.touching ? ev.button.windowID : 0;
+                }
                 break;
             case SDL_EVENT_MOUSE_BUTTON_UP:
                 if (g_video.phone && ev.button.which == SDL_TOUCH_MOUSEID) break;
-                if (overlay_mouse(ev)) break;
-                if (ev.button.button == SDL_BUTTON_LEFT) g_in.touching = false;
+                if (g_in.dragging_small && overlay_mouse(ev)) break;
+                if (ev.button.button == SDL_BUTTON_LEFT) {
+                    g_in.touching = false;
+                    g_in.touch_window = 0;
+                }
                 break;
             case SDL_EVENT_MOUSE_WHEEL:
-                overlay_mouse(ev);
+                if (g_video.window && ev.wheel.windowID == SDL_GetWindowID(g_video.window)) overlay_mouse(ev);
                 break;
             case SDL_EVENT_MOUSE_MOTION:
                 if (g_video.phone && ev.motion.which == SDL_TOUCH_MOUSEID) break;
-                if (overlay_mouse(ev)) break;
-                if (g_in.touching) {
+                if (g_in.dragging_small && overlay_mouse(ev)) break;
+                if (g_in.touching && ev.motion.windowID == g_in.touch_window) {
                     int tx, ty;
-                    if (window_to_touch(ev.motion.x, ev.motion.y, tx, ty)) {
+                    if (window_to_touch_drag_for(ev.motion.windowID, ev.motion.x, ev.motion.y, g_in.touch_twice, tx,
+                                                 ty)) {
                         g_in.touch_x = tx;
                         g_in.touch_y = ty;
                     }
@@ -2070,6 +2302,14 @@ void handle_events() {
             default:
                 break;
         }
+    }
+    if (focus_lost && !g_in.focus.any()) {  // key releases would go to another application
+        g_in.down.clear();
+        g_touch.pad.clear();
+        g_in.touching = false;
+        g_in.touch_window = 0;
+        g_in.dragging_small = false;
+        refresh_input();
     }
 }
 
@@ -2099,20 +2339,121 @@ void apply_3d_scale(const Config& cfg, int startup_scale = 0) {
 }
 
 // The automatic 3D resolution: each frame shown in the window, at full speed (not fast forward
-// nor rewinding), gives its work and the part of it drawn at the 3D resolution.
-void auto_resolution_frame(uint64_t now, uint64_t took, bool ff) {
-    bool drew_3d = false;
-    const uint64_t scaled = gpu_take_scaled_work(drew_3d);
-    if (!g_app.res_auto || !g_app.throttle || ff || g_in.rewinding || g_clock.skip_present || g_app.background ||
-        !g_clock.work_since)
+// nor rewinding), gives its work and the part of it drawn at the 3D resolution. With fps_cap = 30
+// it judges the whole presentation cycle (one shown frame plus the capped light frame).
+void auto_resolution_frame(uint64_t now, uint64_t took, uint64_t scaled, bool drew_3d, bool ff) {
+    if (g_clock.cap_present && g_clock.work_since) g_clock.last_cap_work = took;
+    if (!g_app.res_auto || !g_app.throttle || ff || g_in.rewinding || g_clock.skip_present || g_clock.cap_present ||
+        g_app.background || !g_clock.work_since)
         return;
+    const int div = g_clock.pacer.present_div();
+    const uint64_t cycle_work = took + (div > 1 ? g_clock.last_cap_work * uint64_t(div - 1) : 0);
+    const uint64_t budget = g_clock.pacer.cycle_period();
     const int was = g_app.res.scale();
-    if (!g_app.res.frame(now, took, scaled, drew_3d, gpu3d_scale(), g_clock.pacer.period())) return;
+    if (!g_app.res.frame(now, cycle_work, scaled, drew_3d, gpu3d_scale(), budget)) return;
     NTR_LOG("[video] 3D resolution (auto): x%d -> x%d (a frame's work %.1f ms, %.1f ms of it at the 3D "
             "resolution, frame %.1f ms)\n",
             was, g_app.res.scale(), g_app.res.work_ns() / 1e6, g_app.res.scaled_ns() / 1e6,
-            g_clock.pacer.period() / 1e6);
+            budget / 1e6);
     gpu3d_set_scale(g_app.res.scale());
+}
+
+void log_benchmark_lines(const std::string& summary) {
+    size_t pos = 0;
+    while (pos < summary.size()) {
+        size_t nl = summary.find('\n', pos);
+        if (nl == std::string::npos) nl = summary.size();
+        if (nl > pos) {
+            const std::string line = summary.substr(pos, nl - pos);
+            NTR_LOG("%s\n", line.c_str());
+        }
+        pos = nl + 1;
+    }
+}
+
+void restore_benchmark_scale(int scale, bool was_auto) {
+    const int safe = std::clamp(scale, 1, kMax3dScale);
+    if (g_app.env_scale_3d) {
+        gpu3d_set_scale(safe);
+        return;
+    }
+    if (was_auto) {
+        g_app.res_auto = true;
+        g_app.res.configure(SDL_GetTicksNS(), safe);
+        gpu3d_set_scale(g_app.res.scale());
+    } else {
+        g_app.res_auto = false;
+        gpu3d_set_scale(safe);
+    }
+}
+
+void start_benchmark(const BenchmarkConfig& cfg, bool cli_mode, bool from_menu) {
+    const bool was_auto = g_app.res_auto;
+    const int orig_scale = std::max(1, gpu3d_scale());
+    g_app.bench_cli_mode = cli_mode;
+    g_app.bench_from_menu = from_menu;
+    g_app.bench_orig_config_scale = configured_3d_scale(g_app.config);
+    g_app.bench_skip_frames = from_menu ? 1 : 0;
+    const int first_scale = g_app.benchmark.start(cfg, orig_scale, was_auto);
+    g_app.benchmark.set_metadata(g_app.headless ? std::string("headless") : g_video.renderer_name, screen_now());
+    gpu3d_set_scale(first_scale);
+    NTR_LOG("[bench] performance benchmark started (%zu scales, %u warmup + %u measured frames per scale)\n",
+            g_app.benchmark.config().scales.size(), g_app.benchmark.config().warmup_frames,
+            g_app.benchmark.config().measure_frames);
+}
+
+void stop_benchmark() {
+    if (!g_app.benchmark.running()) return;
+    const bool was_auto = g_app.benchmark.original_was_auto();
+    const int orig_scale = g_app.benchmark.cancel();
+    restore_benchmark_scale(orig_scale, was_auto);
+    g_app.bench_from_menu = false;
+    NTR_LOG("[bench] performance benchmark stopped early; original 3D resolution restored (x%d)\n", orig_scale);
+}
+
+void finish_benchmark(const BenchmarkStep& step) {
+    restore_benchmark_scale(step.next_scale, g_app.benchmark.original_was_auto());
+    g_app.benchmark.set_metadata(g_app.headless ? std::string("headless") : g_video.renderer_name, screen_now());
+    const BenchmarkReport& report = g_app.benchmark.report();
+    log_benchmark_lines(report.format_log_summary());
+    const std::string& out_path = g_app.benchmark.config().output_json_path;
+    if (!out_path.empty()) {
+        if (write_benchmark_report_json(out_path, report)) {
+            NTR_LOG("[bench] report written to %s\n", out_path.c_str());
+        } else {
+            NTR_LOG("[bench] skipped report output for path '%s'\n", out_path.c_str());
+        }
+    }
+    if (g_app.bench_from_menu) {
+        g_app.bench_from_menu = false;
+        toast("Benchmark complete: recommended x" + std::to_string(report.recommended_scale));
+        g_in.want_menu = true;
+    } else if (g_app.bench_cli_mode) {
+        quit("benchmark complete");
+    }
+}
+
+void benchmark_frame(uint64_t took_ns, uint64_t scaled_ns, bool drew_3d, bool skip_sample) {
+    if (!g_app.benchmark.running()) return;
+    if (g_app.bench_skip_frames > 0) {
+        g_app.bench_skip_frames--;
+        return;
+    }
+    if (skip_sample) return;
+    const BenchmarkStep step =
+        g_app.benchmark.record_frame(took_ns / 1e6, scaled_ns / 1e6, drew_3d, gpu3d_scale());
+    if (step.phase_finished && !step.completed) {
+        NTR_LOG("[bench] phase x%d finished: mean %.2f ms, p95 %.2f ms, over budget %.1f%% -> %s; switching to x%d\n",
+                step.finished_phase.scale, step.finished_phase.mean_ms, step.finished_phase.p95_ms,
+                step.finished_phase.over_budget_pct,
+                step.finished_phase.sustainable ? "sustainable" : "over budget",
+                step.next_scale);
+    }
+    if (step.completed) {
+        finish_benchmark(step);
+    } else if (step.scale_changed) {
+        gpu3d_set_scale(step.next_scale);
+    }
 }
 
 // Waits for the next frame's slot (FramePacer: the DS rate, or the display's with vsync),
@@ -2120,21 +2461,33 @@ void auto_resolution_frame(uint64_t now, uint64_t took, bool ff) {
 void wait_frame() {
     const uint64_t now = SDL_GetTicksNS();
     const bool ff = fast_forward();
-    // The frame's own work: without the present's wait for the display (vsync).
-    const uint64_t waited = std::exchange(g_clock.present_wait, 0);
+    // The frame's own work: subtract present duration only when vsync actually blocked presentation.
+    const uint64_t raw_waited = std::exchange(g_clock.present_wait, 0);
+    const uint64_t waited = g_video.vsync ? raw_waited : 0;
     const uint64_t took = now - g_clock.work_since - std::min(waited, now - g_clock.work_since);
-    if (g_clock.work_since && g_app.throttle && !ff && took > g_clock.pacer.period()) {
+    if (g_clock.work_since && g_app.throttle && !ff && took > g_clock.pacer.cycle_period()) {
         g_clock.late_count++;
         if (took > g_clock.late_worst_ns) {
             g_clock.late_worst_ns = took;
             g_clock.late_worst_frame = g_clock.frame;
         }
     }
-    auto_resolution_frame(now, took, ff);
+    bool drew_3d = false;
+    const uint64_t scaled = gpu_take_scaled_work(drew_3d);
+    if (g_app.benchmark.running()) {
+        const bool skip = ff || g_in.rewinding || g_clock.skip_present || g_clock.cap_present ||
+                          g_app.background || !g_clock.work_since;
+        benchmark_frame(took, scaled, drew_3d, skip);
+    } else {
+        auto_resolution_frame(now, took, scaled, drew_3d, ff);
+    }
     g_clock.skip_present = false;
+    g_clock.cap_present = false;
     if (g_app.throttle) {
         const FramePacer::Step step = g_clock.pacer.next(now, ff, g_in.ff_speed, waited);
-        g_clock.skip_present = step.skip_present;
+        // Keep full frames during benchmark so every tested scale measures real full-resolution cost.
+        g_clock.skip_present = step.skip_present && !g_app.benchmark.running();
+        g_clock.cap_present = step.cap_present;
         if (step.sleep_ns) SDL_DelayPrecise(step.sleep_ns);
     } else {
         g_clock.pacer.restart(now);
@@ -2142,18 +2495,22 @@ void wait_frame() {
     g_clock.fps_count++;
     if (now - g_clock.fps_since >= kSecondNs) {
         const double fps = g_clock.fps_count * 1e9 / double(now - g_clock.fps_since);
-        char title[192];
-        std::snprintf(title, sizeof title, "%s - %.1f fps%s%s%s", window_title().c_str(), fps,
+        const double title_fps = g_clock.pacer.present_div() > 1 && !ff
+                                     ? g_clock.shown * 1e9 / double(now - g_clock.fps_since)
+                                     : fps;
+        char title[224];
+        std::snprintf(title, sizeof title, "%s - %.1f fps%s%s%s%s", window_title().c_str(), title_fps,
                       g_in.rewinding ? L(" [<< rewinding]") : "",
                       fast_forward() ? L(" [>> fast forward]") : "",
-                      auto_a() ? L(" [A turbo]") : "");
+                      auto_a() ? L(" [A turbo]") : "",
+                      g_app.benchmark.running() ? L(" [benchmark]") : "");
         SDL_SetWindowTitle(g_video.window, title);
         g_clock.fps_since = now;
         g_clock.fps_count = 0;
         // A late frame starves the audio queue (a click); the log tells where it happened.
         if (g_clock.late_count) {
             NTR_LOG("[perf] %u frames took longer than %.1f ms in the last second (worst %.1f ms, frame %llu)\n",
-                    g_clock.late_count, g_clock.pacer.period() / 1e6, g_clock.late_worst_ns / 1e6,
+                    g_clock.late_count, g_clock.pacer.cycle_period() / 1e6, g_clock.late_worst_ns / 1e6,
                     (unsigned long long)g_clock.late_worst_frame);
             session_slow_second();
             g_clock.late_count = 0;
@@ -2166,7 +2523,7 @@ void wait_frame() {
         if (g_app.pacing_log) {
             const AudioPacer::Stats& a = g_sound.pacer.stats();
             NTR_LOG("[pacing] %.2f fps, %u shown, %u caught up, shown frame work %.1f ms, audio queue min %.1f ms, "
-                    "target %.1f ms, underruns %u (total %u, %.0f ms missing), refills %u, dropped %u, device events %u\n",
+                    "target %.1f ms, underruns %u (total %u, %.0f ms of silence), refills %u, dropped %u, device events %u\n",
                     fps, g_clock.shown, g_clock.skipped, std::max(0.0, g_clock.pacer.shown_work_ns()) / 1e6,
                     g_sound.queue_min == 1 << 30 ? 0.0 : g_sound.queue_min * 1e3 / kSoundHz,
                     g_sound.pacer.target() * 1e3 / kSoundHz, g_sound.starves, a.underruns, a.missing * 1e3 / kSoundHz,
@@ -2197,8 +2554,12 @@ void idle_wait() {
 void restart_pacing() {
     g_clock.work_since = SDL_GetTicksNS();
     g_clock.pacer.restart(g_clock.work_since);
+    g_clock.present_wait = 0;
     g_clock.skip_present = false;
+    g_clock.cap_present = false;
+    g_clock.last_cap_work = 0;
     if (g_app.res_auto) g_app.res.restart(g_clock.work_since);
+    if (g_app.benchmark.running()) g_app.bench_skip_frames = std::max(g_app.bench_skip_frames, 1);
 }
 
 // ===========================================================================================
@@ -2218,25 +2579,45 @@ float output_scale() {
     return area.w / lw;
 }
 
-// The LCD filter's mask, multiplied over a screen: a 4x4 tile per DS pixel, darker on its
-// right and bottom edges.
-void overlay_lcd_mask(const SDL_FRect& dst) {
+// The LCD filter's mask, multiplied over a screen: a 4x4 tile per native DS pixel, darker on
+// its right and bottom edges. Uses independent X/Y wrap coordinates (lcd_grid_spec, R-10) so
+// non-square layouts (hybrid's 768x648 and 1536x1296 screens) and widescreen margins stay locked
+// to exact DS texel boundaries without moire. Parameterized by renderer for the second window.
+void overlay_lcd_mask_in(SDL_Renderer* r, SDL_Texture*& mask, const SDL_FRect& dst, int margin) {
     constexpr int kCell = 4;
-    if (!g_video.lcd_mask) {
+    const LcdGridSpec grid = lcd_grid_spec(dst.w, dst.h, margin);
+    if (!grid.valid) return;
+    if (!mask) {
         uint32_t texels[kCell * kCell];
         for (int i = 0; i < kCell * kCell; i++) {
             const bool edge = i % kCell == kCell - 1 || i / kCell == kCell - 1;
             const uint32_t v = edge ? 0xB0 : 0xFF;
             texels[i] = 0xFF000000u | v << 16 | v << 8 | v;
         }
-        g_video.lcd_mask =
-            SDL_CreateTexture(g_video.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, kCell, kCell);
-        if (!g_video.lcd_mask) return;
-        SDL_UpdateTexture(g_video.lcd_mask, nullptr, texels, kCell * 4);
-        SDL_SetTextureBlendMode(g_video.lcd_mask, SDL_BLENDMODE_MOD);
-        SDL_SetTextureScaleMode(g_video.lcd_mask, SDL_SCALEMODE_LINEAR);
+        mask = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, kCell, kCell);
+        if (!mask) return;
+        SDL_UpdateTexture(mask, nullptr, texels, kCell * 4);
+        SDL_SetTextureBlendMode(mask, SDL_BLENDMODE_MOD);
+        SDL_SetTextureScaleMode(mask, SDL_SCALEMODE_LINEAR);
     }
-    SDL_RenderTextureTiled(g_video.renderer, g_video.lcd_mask, nullptr, dst.h / kScreenHeight / kCell, &dst);
+    const SDL_FColor white = {1.0f, 1.0f, 1.0f, 1.0f};
+    const SDL_Vertex verts[4] = {
+        {{dst.x, dst.y}, white, {0.0f, 0.0f}},
+        {{dst.x + dst.w, dst.y}, white, {grid.u_max, 0.0f}},
+        {{dst.x + dst.w, dst.y + dst.h}, white, {grid.u_max, grid.v_max}},
+        {{dst.x, dst.y + dst.h}, white, {0.0f, grid.v_max}},
+    };
+    static constexpr int kIndices[6] = {0, 1, 2, 0, 2, 3};
+    SDL_TextureAddressMode prev_u = SDL_TEXTURE_ADDRESS_AUTO, prev_v = SDL_TEXTURE_ADDRESS_AUTO;
+    SDL_GetRenderTextureAddressMode(r, &prev_u, &prev_v);
+    SDL_SetRenderTextureAddressMode(r, SDL_TEXTURE_ADDRESS_WRAP, SDL_TEXTURE_ADDRESS_WRAP);
+    const bool drawn = SDL_RenderGeometry(r, mask, verts, 4, kIndices, 6);
+    SDL_SetRenderTextureAddressMode(r, prev_u, prev_v);
+    if (!drawn) SDL_RenderTextureTiled(r, mask, nullptr, grid.pitch_y / kCell, &dst);
+}
+
+void overlay_lcd_mask(const SDL_FRect& dst, int which) {
+    overlay_lcd_mask_in(g_video.renderer, g_video.lcd_mask, dst, g_video.margin[which]);
 }
 
 // Only the linear filter filters the screen textures themselves; sharp and LCD enlarge them
@@ -2329,8 +2710,46 @@ SDL_GPURenderState* ready_pass(ShaderPass& pass, const SDL_GPUTextureSamplerBind
     return pass.state;
 }
 
-// Makes sure `tex` is a w x h render target; true when it had to be (re)created.
+int renderer_max_texture_size(SDL_Renderer* r) {
+    if (!r) return 4096;
+    const int max_tex =
+        int(SDL_GetNumberProperty(SDL_GetRendererProperties(r), SDL_PROP_RENDERER_MAX_TEXTURE_SIZE_NUMBER, 8192));
+    return std::max(max_tex, 256);
+}
+
+void invalidate_screen_caches() {
+    std::fill(std::begin(g_video.integer_up_frame), std::end(g_video.integer_up_frame), 0);
+    std::fill(std::begin(g_video.easu_frame), std::end(g_video.easu_frame), 0);
+    std::fill(std::begin(g_video.rcas_frame), std::end(g_video.rcas_frame), 0);
+    std::fill(std::begin(g_video.post_frame), std::end(g_video.post_frame), 0);
+    std::fill(std::begin(g_video.smaa_edges_frame), std::end(g_video.smaa_edges_frame), 0);
+    std::fill(std::begin(g_video.smaa_weights_frame), std::end(g_video.smaa_weights_frame), 0);
+    g_sub.integer_up_frame = 0;
+}
+
+void destroy_shader_pass(SDL_GPUDevice* device, ShaderPass& pass) {
+    if (pass.state) {
+        SDL_DestroyGPURenderState(pass.state);
+        pass.state = nullptr;
+    }
+    if (pass.shader && device) {
+        SDL_ReleaseGPUShader(device, pass.shader);
+        pass.shader = nullptr;
+    }
+    std::fill(std::begin(pass.extra), std::end(pass.extra), SDL_GPUTextureSamplerBinding{});
+    pass.extra_size[0] = pass.extra_size[1] = 0;
+}
+
+// Makes sure `tex` is a w x h render target; true when it had to be (re)created or cleared.
 bool ensure_target(SDL_Texture*& tex, int w, int h, SDL_BlendMode blend) {
+    const int max_tex = renderer_max_texture_size(g_video.renderer);
+    if (!g_video.renderer || w <= 0 || h <= 0 || w > max_tex || h > max_tex) {
+        if (tex) {
+            SDL_DestroyTexture(tex);
+            tex = nullptr;
+        }
+        return true;
+    }
     float cur_w = 0, cur_h = 0;
     if (tex) SDL_GetTextureSize(tex, &cur_w, &cur_h);
     if (tex && int(cur_w) == w && int(cur_h) == h) return false;
@@ -2346,11 +2765,13 @@ bool ensure_target(SDL_Texture*& tex, int w, int h, SDL_BlendMode blend) {
 // False when the target cannot be created.
 bool apply_pass(ShaderPass& pass, SDL_Texture* src, SDL_Texture*& dst, int w, int h, uint64_t& done_frame,
                 const float* uniforms, size_t uniform_bytes, bool clear_first = false) {
+    if (!src || !pass.state || w <= 0 || h <= 0) return false;
     if (ensure_target(dst, w, h, SDL_BLENDMODE_NONE)) {
         if (!dst) return false;
         done_frame = 0;
     }
-    if (done_frame == g_clock.frame) return true;
+    if (!dst) return false;
+    if (done_frame != 0 && done_frame == g_clock.frame) return true;
     SDL_Renderer* r = g_video.renderer;
     SDL_SetGPURenderStateFragmentUniforms(pass.state, 0, uniforms, Uint32(uniform_bytes));
     SDL_Texture* old_target = SDL_GetRenderTarget(r);
@@ -2378,6 +2799,7 @@ SDL_GPUTexture* gpu_handle(SDL_Texture* tex) {
 
 // An RGBA texture from a table with 1 or 2 bytes per texel.
 SDL_Texture* table_texture(const unsigned char* data, int w, int h, int channels) {
+    if (!g_video.renderer || !data || w <= 0 || h <= 0 || channels <= 0 || channels > 4) return nullptr;
     std::vector<uint8_t> rgba(size_t(w) * h * 4, 0);
     for (size_t i = 0; i < size_t(w) * h; i++) std::memcpy(&rgba[i * 4], data + i * channels, size_t(channels));
     SDL_Texture* t = SDL_CreateTexture(g_video.renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w, h);
@@ -2407,7 +2829,13 @@ bool smaa_tables() {
     if (!ok) {
         NTR_LOG("[host] post_aa: smaa's lookup textures did not start: %s; off\n", SDL_GetError());
         if (g_video.smaa_area_tex) SDL_DestroyTexture(g_video.smaa_area_tex);
+        if (g_video.smaa_search_tex) SDL_DestroyTexture(g_video.smaa_search_tex);
+        if (g_video.sampler_linear) SDL_ReleaseGPUSampler(device, g_video.sampler_linear);
+        if (g_video.sampler_point) SDL_ReleaseGPUSampler(device, g_video.sampler_point);
         g_video.smaa_area_tex = nullptr;
+        g_video.smaa_search_tex = nullptr;
+        g_video.sampler_linear = nullptr;
+        g_video.sampler_point = nullptr;
         return false;
     }
     g_video.smaa_tables_broken = false;
@@ -2440,12 +2868,13 @@ SDL_Texture* screen_source(int which) {
     if (g_video.post_aa == PostAa::Fxaa && !ready_pass(g_video.fxaa)) return raw;
     float w = 0, h = 0;
     SDL_GetTextureSize(raw, &w, &h);
+    if (w <= 0.0f || h <= 0.0f) return raw;
     const float metrics[4] = {1 / w, 1 / h, w, h};
     const bool ok = g_video.post_aa == PostAa::Smaa
                         ? smaa(which, raw, int(w), int(h), metrics, sizeof metrics)
                         : apply_pass(g_video.fxaa, raw, g_video.post[which], int(w), int(h), g_video.post_frame[which],
                                      metrics, sizeof metrics);
-    if (!ok) return raw;
+    if (!ok || !g_video.post[which]) return raw;
     SDL_SetTextureScaleMode(g_video.post[which], screen_sampling());
     return g_video.post[which];
 }
@@ -2457,11 +2886,14 @@ SDL_Texture* screen_source(int which) {
 bool draw_fsr1(int place, int which, const SDL_FRect& dst) {
     if (!ready_pass(g_video.easu) || !ready_pass(g_video.rcas)) return false;
     SDL_Texture* src = screen_source(which);
+    if (!src || dst.w <= 0.0f || dst.h <= 0.0f) return false;
     float sw = 0, sh = 0;
     SDL_GetTextureSize(src, &sw, &sh);
+    if (sw <= 0.0f || sh <= 0.0f) return false;
     const float px = output_scale();
     const int ow = int(std::lround(dst.w * px)), oh = int(std::lround(dst.h * px));
-    if (ow <= int(sw) || oh <= int(sh)) return false;
+    const int max_tex = renderer_max_texture_size(g_video.renderer);
+    if (ow <= 0 || oh <= 0 || ow <= int(sw) || oh <= int(sh) || ow > max_tex || oh > max_tex) return false;
     const float easu_args[8] = {sw, sh, 1 / sw, 1 / sh, float(ow), float(oh), 1.0f / ow, 1.0f / oh};
     const float rcas_args[8] = {float(ow), float(oh), 1.0f / ow, 1.0f / oh, kRcasSharpness, 0, 0, 0};
     if (!apply_pass(g_video.easu, src, g_video.easu_out[place], ow, oh, g_video.easu_frame[place], easu_args,
@@ -2481,28 +2913,37 @@ bool draw_fsr1(int place, int which, const SDL_FRect& dst) {
 void draw_integer_scaled(int place, int which, const SDL_FRect& dst) {
     SDL_Renderer* r = g_video.renderer;
     SDL_Texture* src = screen_source(which);
+    if (!src || dst.w <= 0.0f || dst.h <= 0.0f) return;
     float sw = 0, sh = 0;
     SDL_GetTextureSize(src, &sw, &sh);
+    if (sw <= 0.0f || sh <= 0.0f) return;
+    const int isw = std::max(1, int(sw)), ish = std::max(1, int(sh));
     const float px = output_scale();
-    const int max_tex =
-        int(SDL_GetNumberProperty(SDL_GetRendererProperties(r), SDL_PROP_RENDERER_MAX_TEXTURE_SIZE_NUMBER, 8192));
+    const int max_tex = renderer_max_texture_size(r);
     int factor = int(std::ceil(std::max(dst.w * px / sw, dst.h * px / sh)));
-    factor = std::clamp(factor, 1, std::max(1, max_tex / int(sw)));  // width is the larger side
+    factor = std::clamp(factor, 1, std::max(1, std::min(max_tex / isw, max_tex / ish)));
+    const int tw = isw * factor, th = ish * factor;
+    if (tw <= 0 || th <= 0 || tw > max_tex || th > max_tex) {
+        SDL_RenderTexture(r, src, nullptr, &dst);
+        if (g_video.filter == Filter::Lcd) overlay_lcd_mask(dst, which);
+        return;
+    }
     SDL_Texture*& big = g_video.integer_up[place];
     float bw = 0, bh = 0;
     if (big) SDL_GetTextureSize(big, &bw, &bh);
-    if (!big || bw != sw * factor || bh != sh * factor) {
+    if (!big || int(bw) != tw || int(bh) != th) {
         if (big) SDL_DestroyTexture(big);
-        big = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, int(sw) * factor, int(sh) * factor);
+        big = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, tw, th);
         if (!big) {
             SDL_RenderTexture(r, src, nullptr, &dst);
+            if (g_video.filter == Filter::Lcd) overlay_lcd_mask(dst, which);
             return;
         }
         SDL_SetTextureBlendMode(big, SDL_BLENDMODE_NONE);
         SDL_SetTextureScaleMode(big, SDL_SCALEMODE_LINEAR);
         g_video.integer_up_frame[place] = 0;
     }
-    if (g_video.integer_up_frame[place] != g_clock.frame) {  // once per emulated frame
+    if (g_video.integer_up_frame[place] == 0 || g_video.integer_up_frame[place] != g_clock.frame) {
         SDL_Texture* old_target = SDL_GetRenderTarget(r);
         SDL_SetRenderTarget(r, big);
         SDL_RenderTexture(r, src, nullptr, nullptr);
@@ -2510,44 +2951,108 @@ void draw_integer_scaled(int place, int which, const SDL_FRect& dst) {
         g_video.integer_up_frame[place] = g_clock.frame;
     }
     SDL_RenderTexture(r, big, nullptr, &dst);
-    if (g_video.filter == Filter::Lcd) overlay_lcd_mask(dst);
+    if (g_video.filter == Filter::Lcd) overlay_lcd_mask(dst, which);
 }
 
 // One screen into `dst` with the configured upscaler or filter.
 void draw_one(int place, int which, const SDL_FRect& dst) {
     if (g_video.upscaler == Upscaler::Fsr1 && draw_fsr1(place, which, dst)) return;
     if (g_video.filter == Filter::Sharp || g_video.filter == Filter::Lcd) draw_integer_scaled(place, which, dst);
-    else SDL_RenderTexture(g_video.renderer, screen_source(which), nullptr, &dst);
+    else if (SDL_Texture* src = screen_source(which)) SDL_RenderTexture(g_video.renderer, src, nullptr, &dst);
 }
 
-// Draws the layout with its logical origin at (ox, oy), scaled by k.
-void draw_layout(float ox, float oy, float k) {
-    auto place = [&](int slot, int which, const SDL_FRect& r) {
-        draw_one(slot, which, {ox + r.x * k, oy + r.y * k, r.w * k, r.h * k});
-    };
+void draw_stylus_cursor_in(SDL_Renderer* renderer, const SDL_FRect& r);  // below, with overlays
+void upload_second_screen(int which, const uint32_t* pixels, int scale, int margin);
+
+// Draws the layout with its logical origin at (ox, oy), scaled by k. When `with_stylus` is
+// true, draws the gamepad stylus cursor over the active bottom screen in exact z-order (under
+// a top-screen PiP so the PiP cleanly occludes the cursor, and clipped to the bottom screen).
+void draw_layout(float ox, float oy, float k, bool with_stylus = false) {
+    auto scaled = [&](const SDL_FRect& r) -> SDL_FRect { return {ox + r.x * k, oy + r.y * k, r.w * k, r.h * k}; };
+    auto place = [&](int slot, int which, const SDL_FRect& r) { draw_one(slot, which, scaled(r)); };
     SDL_FRect r;
     if (g_video.phone) {
         for (int which = 0; which < 2; which++) {
-            if (screen_rect(which, r)) place(which, which, r);
+            if (screen_rect(which, r)) {
+                place(which, which, r);
+                if (with_stylus && which == 1) draw_stylus_cursor_in(g_video.renderer, scaled(r));
+            }
+        }
+        return;
+    }
+    if (g_video.second_window) {
+        const int main_screen = second_win::primary_screen(g_video.swap);
+        if (screen_rect(main_screen, r)) {
+            place(main_screen, main_screen, r);
+            if (with_stylus && main_screen == 1) draw_stylus_cursor_in(g_video.renderer, scaled(r));
         }
         return;
     }
     if (g_video.free_shape) {
         const int big = overlay_main(), small = 1 - big;
-        if (screen_rect(big, r)) place(big, big, r);
+        if (screen_rect(big, r)) {
+            place(big, big, r);
+            if (with_stylus && big == 1) draw_stylus_cursor_in(g_video.renderer, scaled(r));
+        }
         if (screen_rect(small, r)) {  // a thin dark frame sets it apart from the large one
             const float edge = std::max(1.0f, std::round(r.h / 160)) * k;
             const SDL_FRect frame = {ox + r.x * k - edge, oy + r.y * k - edge, r.w * k + 2 * edge, r.h * k + 2 * edge};
             SDL_SetRenderDrawColor(g_video.renderer, 24, 24, 28, 255);
             SDL_RenderFillRect(g_video.renderer, &frame);
             place(small, small, r);
+            if (with_stylus && small == 1) draw_stylus_cursor_in(g_video.renderer, scaled(r));
         }
         return;
     }
     for (int which = 0; which < 2; which++) {
-        if (screen_rect(which, r)) place(which, which, r);
-        if (screen_rect(which, r, true)) place(2, which, r);
+        if (screen_rect(which, r)) {
+            place(which, which, r);
+            if (with_stylus && which == 1) draw_stylus_cursor_in(g_video.renderer, scaled(r));
+        }
+        if (screen_rect(which, r, true)) {
+            place(2, which, r);
+            if (with_stylus && which == 1) draw_stylus_cursor_in(g_video.renderer, scaled(r));
+        }
     }
+}
+
+// Uploads an ARGB8888 screen buffer into `tex`, keeping alpha for post-processing shaders
+// (with SDL_BLENDMODE_NONE so direct draws ignore alpha) and capping to the GPU texture limit.
+bool upload_screen_texture(SDL_Renderer* r, SDL_Texture*& tex, int& cur_w, int& cur_h, const uint32_t* pixels,
+                           int src_w, int src_h) {
+    if (!r || !pixels || src_w <= 0 || src_h <= 0) return false;
+    const int max_tex = renderer_max_texture_size(r);
+    int dst_w = src_w, dst_h = src_h;
+    if (dst_w > max_tex || dst_h > max_tex) {
+        const int div = std::max(2, std::max((dst_w + max_tex - 1) / max_tex, (dst_h + max_tex - 1) / max_tex));
+        dst_w = std::max(1, src_w / div);
+        dst_h = std::max(1, src_h / div);
+    }
+    if (!tex || cur_w != dst_w || cur_h != dst_h) {
+        if (tex) SDL_DestroyTexture(tex);
+        tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, dst_w, dst_h);
+        if (!tex) {
+            cur_w = cur_h = 0;
+            return false;
+        }
+        SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_NONE);
+        SDL_SetTextureScaleMode(tex, screen_sampling());
+        cur_w = dst_w;
+        cur_h = dst_h;
+    }
+    if (dst_w == src_w && dst_h == src_h) {
+        SDL_UpdateTexture(tex, nullptr, pixels, src_w * 4);
+    } else {
+        static std::vector<uint32_t> down;
+        down.resize(size_t(dst_w) * dst_h);
+        for (int y = 0; y < dst_h; y++) {
+            const uint32_t* srow = pixels + size_t(y * src_h / dst_h) * src_w;
+            uint32_t* drow = down.data() + size_t(y) * dst_w;
+            for (int x = 0; x < dst_w; x++) drow[x] = srow[x * src_w / dst_w];
+        }
+        SDL_UpdateTexture(tex, nullptr, down.data(), dst_w * 4);
+    }
+    return true;
 }
 
 // Uploads the frame's pictures into the screen textures, recreating one whose size changed.
@@ -2557,17 +3062,18 @@ void upload_screens(const uint32_t* top, int top_scale, int top_margin, const ui
     const int scales[2] = {top_scale, bottom_scale};
     const int margins[2] = {top_margin, bottom_margin};
     for (int i = 0; i < 2; i++) {
-        SDL_Texture*& tex = g_video.screen[i];
+        if (scales[i] <= 0 || !pixels[i]) continue;
         const int width = (kScreenWidth + 2 * margins[i]) * scales[i];
-        if (g_video.screen_scale[i] != scales[i] || g_video.margin[i] != margins[i]) {
-            if (tex) SDL_DestroyTexture(tex);
-            tex = SDL_CreateTexture(g_video.renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, width,
-                                    kScreenHeight * scales[i]);
-            SDL_SetTextureScaleMode(tex, screen_sampling());
+        const int height = kScreenHeight * scales[i];
+        if (upload_screen_texture(g_video.renderer, g_video.screen[i], g_video.screen_tex_w[i],
+                                  g_video.screen_tex_h[i], pixels[i], width, height)) {
             g_video.screen_scale[i] = scales[i];
             g_video.margin[i] = margins[i];
         }
-        SDL_UpdateTexture(tex, nullptr, pixels[i], width * 4);
+    }
+    if (g_sub.renderer) {
+        const int sub = second_win::secondary_screen(g_video.swap);
+        upload_second_screen(sub, pixels[sub], scales[sub], margins[sub]);
     }
 }
 
@@ -2576,7 +3082,7 @@ void upload_screens(const uint32_t* top, int top_scale, int top_margin, const ui
 // ===========================================================================================
 
 // A ring (or a disc, with inner = 0) of the drawing's units, filled with one colour.
-void fill_ring(float cx, float cy, float outer, float inner, SDL_FColor color) {
+void fill_ring_in(SDL_Renderer* r, float cx, float cy, float outer, float inner, SDL_FColor color) {
     constexpr int kSides = 24;
     SDL_Vertex v[kSides * 2];
     int index[kSides * 6];
@@ -2589,33 +3095,274 @@ void fill_ring(float cx, float cy, float outer, float inner, SDL_FColor color) {
         const int quad[6] = {i * 2, i * 2 + 1, j * 2, j * 2, i * 2 + 1, j * 2 + 1};
         std::copy(quad, quad + 6, index + i * 6);
     }
-    SDL_RenderGeometry(g_video.renderer, nullptr, v, kSides * 2, index, kSides * 6);
+    SDL_RenderGeometry(r, nullptr, v, kSides * 2, index, kSides * 6);
 }
 
-// The gamepad stylus's cursor, over the bottom screen wherever the layout draws it (both
-// copies in the hybrid layout, the small screen of wide and ultrawide): a white ring with a
-// dark edge, filled in yellow while the stylus is down. Fades out a few seconds after its last
-// use; never drawn while the mouse touches.
-void draw_stylus_cursor() {
+// Draws the gamepad stylus cursor clipped strictly inside `r` (the active touch screen
+// rectangle on `renderer`): a white ring with a dark edge, filled in yellow while the stylus
+// is down. Fades out a few seconds after its last use; never drawn while the mouse touches.
+void draw_stylus_cursor_in(SDL_Renderer* renderer, const SDL_FRect& r) {
+    if (!renderer || r.w <= 0.0f || r.h <= 0.0f) return;
     const uint64_t now = SDL_GetTicksNS();
     if (g_stylus.stick == 0 && !g_stylus.pen) return;
     if (now >= g_stylus.seen_until || g_in.touching) return;
+    const int width = kScreenWidth + 2 * g_video.margin[1];
+    const float k = r.h / kScreenHeight;  // drawing units per bottom-screen pixel
+    const float x = r.x + (g_stylus.x + 0.5f + g_video.margin[1]) * r.w / width;
+    const float y = r.y + (g_stylus.y + 0.5f) * k;
+    if (!inside(r, x, y)) return;
+    if (renderer == g_video.renderer && g_video.overlay && overlay_main() == 1) {
+        int lw = 0, lh = 0;
+        logical_size(lw, lh);
+        if (inside(overlay_small_rect(float(lw), float(lh)), x, y)) return;
+    }
     const float left = float(g_stylus.seen_until - now) / kSecondNs;  // 3 .. 0
     const float alpha = std::min(1.0f, left / 0.5f);
-    SDL_SetRenderDrawBlendMode(g_video.renderer, SDL_BLENDMODE_BLEND);
-    for (int twice = 0; twice < 2; twice++) {
-        SDL_FRect r;
-        if (!screen_rect(1, r, twice == 1)) continue;
-        const int width = kScreenWidth + 2 * g_video.margin[1];
-        const float k = r.h / kScreenHeight;  // drawing units per bottom-screen pixel
-        const float x = r.x + (g_stylus.x + 0.5f + g_video.margin[1]) * r.w / width;
-        const float y = r.y + (g_stylus.y + 0.5f) * k;
-        const float size = std::max(6.0f * k, 7.0f);
-        fill_ring(x, y, size + k, size * 0.45f - k * 0.5f, {0.04f, 0.08f, 0.2f, 0.85f * alpha});
-        fill_ring(x, y, size, size * 0.45f, {1, 1, 1, alpha});
-        if (g_stylus.pen) fill_ring(x, y, size * 0.45f, 0, {1, 0.83f, 0.3f, alpha});
-        else fill_ring(x, y, std::max(k * 0.8f, 1.0f), 0, {1, 1, 1, alpha});
+    SDL_BlendMode prev_blend = SDL_BLENDMODE_NONE;
+    SDL_GetRenderDrawBlendMode(renderer, &prev_blend);
+    const bool had_clip = SDL_RenderClipEnabled(renderer);
+    SDL_Rect prev_clip = {};
+    if (had_clip) SDL_GetRenderClipRect(renderer, &prev_clip);
+    const int cx0 = int(std::floor(r.x));
+    const int cy0 = int(std::floor(r.y));
+    const SDL_Rect clip = {cx0, cy0, std::max(0, int(std::ceil(r.x + r.w)) - cx0),
+                           std::max(0, int(std::ceil(r.y + r.h)) - cy0)};
+    SDL_SetRenderClipRect(renderer, &clip);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    const float size = std::max(6.0f * k, 7.0f);
+    fill_ring_in(renderer, x, y, size + k, size * 0.45f - k * 0.5f, {0.04f, 0.08f, 0.2f, 0.85f * alpha});
+    fill_ring_in(renderer, x, y, size, size * 0.45f, {1, 1, 1, alpha});
+    if (g_stylus.pen) fill_ring_in(renderer, x, y, size * 0.45f, 0, {1, 0.83f, 0.3f, alpha});
+    else fill_ring_in(renderer, x, y, std::max(k * 0.8f, 1.0f), 0, {1, 1, 1, alpha});
+    SDL_SetRenderClipRect(renderer, had_clip ? &prev_clip : nullptr);
+    SDL_SetRenderDrawBlendMode(renderer, prev_blend);
+}
+
+// ===========================================================================================
+// Second independent window ([video] second_window, roadmap 2.5.c)
+// ===========================================================================================
+
+void apply_cartridge_icon(SDL_Window* window);  // below, with host_set_cartridge_icon
+void apply_video_settings();                    // below, with the settings
+void initial_window_size(int scale, int& w, int& h);
+
+void second_window_title_update() {
+    if (!g_sub.window) return;
+    const std::string title = std::string(game_version().title) + " - " +
+                              (second_win::secondary_screen(g_video.swap) == 1 ? L("Bottom screen") : L("Top screen"));
+    SDL_SetWindowTitle(g_sub.window, title.c_str());
+}
+
+// Picks another monitor when there is more than one, so the second window opens straight on it.
+SDL_DisplayID second_window_display() {
+    const SDL_DisplayID main_display = g_video.window ? SDL_GetDisplayForWindow(g_video.window) : SDL_GetPrimaryDisplay();
+    int count = 0;
+    if (SDL_DisplayID* displays = SDL_GetDisplays(&count)) {
+        SDL_DisplayID other = 0;
+        for (int i = 0; i < count; i++) {
+            if (displays[i] != main_display) {
+                other = displays[i];
+                break;
+            }
+        }
+        SDL_free(displays);
+        if (other) return other;
     }
+    return main_display;
+}
+
+// Creates a renderer for the second window: shares the main SDL_GPUDevice when using SDL_GPU,
+// otherwise matches the main renderer's driver. Vsync is kept off so the second window never
+// double-waits on a second monitor's vblank (the main window paces the game).
+SDL_Renderer* make_second_renderer(SDL_Window* window) {
+    SDL_Renderer* r = nullptr;
+    if (SDL_GPUDevice* dev = SDL_GetGPURendererDevice(g_video.renderer)) r = SDL_CreateGPURenderer(dev, window);
+    if (!r) {
+        const char* name = g_video.renderer ? SDL_GetRendererName(g_video.renderer) : nullptr;
+        if (name && SDL_strcasecmp(name, "gpu") != 0) r = SDL_CreateRenderer(window, name);
+    }
+    if (!r) r = SDL_CreateRenderer(window, nullptr);
+    if (r) SDL_SetRenderVSync(r, 0);
+    return r;
+}
+
+void upload_second_screen(int which, const uint32_t* pixels, int scale, int margin) {
+    if (!g_sub.renderer || !pixels || scale <= 0) return;
+    const int width = (kScreenWidth + 2 * margin) * scale;
+    const int height = kScreenHeight * scale;
+    if (!upload_screen_texture(g_sub.renderer, g_sub.tex, g_sub.tex_w, g_sub.tex_h, pixels, width, height)) return;
+    g_sub.tex_scale = scale;
+    g_sub.tex_margin = margin;
+    g_sub.tex_screen = which;
+    g_sub.integer_up_frame = 0;  // new frame uploaded: refresh sharp/LCD upscaled cache
+}
+
+bool open_second_window() {
+    if (g_sub.window) return true;
+    if (!g_video.window || !g_video.renderer) return false;
+    const SDL_DisplayID main_display = SDL_GetDisplayForWindow(g_video.window);
+    const SDL_DisplayID target_display = second_window_display();
+    SDL_Rect usable = {0, 0, 1280, 800};
+    SDL_GetDisplayUsableBounds(target_display, &usable);
+    int w = 0, h = 0;
+    if (const char* env = std::getenv("NTR_SECOND_WINDOW_SIZE");
+        !env || std::sscanf(env, "%dx%d", &w, &h) != 2 || w <= 0 || h <= 0) {
+        int scale = g_app.env_scale ? int(env_number("NTR_SCALE")) : g_app.config.get_int("video", "window_scale", 1, 16);
+        if (scale <= 0) scale = 2;
+        second_win::initial_size(scale, usable.w, usable.h, w, h);
+    }
+    const std::string title = std::string(game_version().title) + " - " +
+                              (second_win::secondary_screen(g_video.swap) == 1 ? L("Bottom screen") : L("Top screen"));
+    g_sub.window = SDL_CreateWindow(title.c_str(), w, h, SDL_WINDOW_RESIZABLE);
+    if (!g_sub.window) {
+        NTR_LOG("[host] cannot open the second window: %s\n", SDL_GetError());
+        return false;
+    }
+    if (target_display != main_display) {
+        SDL_SetWindowPosition(g_sub.window, int(SDL_WINDOWPOS_CENTERED_DISPLAY(target_display)),
+                              int(SDL_WINDOWPOS_CENTERED_DISPLAY(target_display)));
+    } else if (!(SDL_GetWindowFlags(g_video.window) & SDL_WINDOW_FULLSCREEN)) {
+        int mx = 0, my = 0, mw = 0, mh = 0;
+        if (SDL_GetWindowPosition(g_video.window, &mx, &my) && SDL_GetWindowSize(g_video.window, &mw, &mh)) {
+            if (mx + mw + 16 + w <= usable.x + usable.w) SDL_SetWindowPosition(g_sub.window, mx + mw + 16, my);
+            else if (mx - w - 16 >= usable.x) SDL_SetWindowPosition(g_sub.window, mx - w - 16, my);
+        }
+    }
+    g_sub.renderer = make_second_renderer(g_sub.window);
+    if (!g_sub.renderer) {
+        NTR_LOG("[host] cannot open the second window: %s\n", SDL_GetError());
+        SDL_DestroyWindow(g_sub.window);
+        g_sub = SecondWindow{};
+        return false;
+    }
+    g_sub.id = SDL_GetWindowID(g_sub.window);
+    g_in.focus.set_secondary_open(true);
+    if (g_video.has_cartridge_icon) apply_cartridge_icon(g_sub.window);
+    const int which = second_win::secondary_screen(g_video.swap);
+    if (g_last.pixels[which]) {
+        upload_second_screen(which, g_last.pixels[which], g_last.scale[which], g_last.margin[which]);
+    }
+    if (g_in.in_menu) SDL_RaiseWindow(g_video.window);  // keep focus on the pause menu
+    NTR_LOG("[host] second window opened (%dx%d)\n", w, h);
+    return true;
+}
+
+void close_second_window() {
+    if (!g_sub.window && !g_sub.renderer) return;
+    const bool sub_focused = g_in.focus.secondary;
+    if (g_in.touch_window == g_sub.id) {
+        g_in.touching = false;
+        g_in.touch_window = 0;
+    }
+    if (g_sub.lcd_mask) SDL_DestroyTexture(g_sub.lcd_mask);
+    if (g_sub.integer_up) SDL_DestroyTexture(g_sub.integer_up);
+    if (g_sub.tex) SDL_DestroyTexture(g_sub.tex);
+    if (g_sub.renderer) SDL_DestroyRenderer(g_sub.renderer);
+    if (g_sub.window) SDL_DestroyWindow(g_sub.window);
+    g_sub = SecondWindow{};
+    g_in.focus.set_secondary_open(false);
+    if (sub_focused && g_video.window) {
+        SDL_RaiseWindow(g_video.window);
+        if (SDL_GetWindowFlags(g_video.window) & SDL_WINDOW_INPUT_FOCUS) g_in.focus.set_primary(true);
+    }
+    update_focus_audio();
+}
+
+// Player clicked the second window's close button: fall back to a single window and save it.
+void dismiss_second_window() {
+    if (!g_sub.window) return;
+    close_second_window();
+    g_app.config.set("video", "second_window", "false");
+    g_app.overlay_save_debounce.clear();
+    if (!g_app.config_path.empty() && !config_save(g_app.config_path, g_app.config))
+        NTR_LOG("[host] cannot write %s\n", g_app.config_path.c_str());
+    const Layout was = g_video.layout;
+    const bool was_second = g_video.second_window;
+    apply_video_settings();
+    if ((was_second != g_video.second_window || g_video.layout != was) && !g_video.widescreen &&
+        !(SDL_GetWindowFlags(g_video.window) & SDL_WINDOW_FULLSCREEN)) {
+        int w, h;
+        initial_window_size(g_app.env_scale ? int(env_number("NTR_SCALE")) : g_video.window_scale_applied, w, h);
+        SDL_SetWindowSize(g_video.window, w, h);
+        SDL_SetWindowPosition(g_video.window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+    }
+    NTR_LOG("[host] second window closed; back to a single window\n");
+}
+
+void draw_second_window(bool dimmed) {
+    if (!g_sub.renderer) return;
+    SDL_Renderer* r = g_sub.renderer;
+    const int which = second_win::secondary_screen(g_video.swap);
+    if (g_sub.tex_screen != which && g_last.pixels[which]) {
+        upload_second_screen(which, g_last.pixels[which], g_last.scale[which], g_last.margin[which]);
+    }
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+    SDL_RenderClear(r);
+    if (g_sub.tex) {
+        const SDL_FRect dst = second_window_screen_rect(which);
+        if (dst.w > 0.0f && dst.h > 0.0f && (g_video.filter == Filter::Sharp || g_video.filter == Filter::Lcd)) {
+            float sw = 0, sh = 0;
+            SDL_GetTextureSize(g_sub.tex, &sw, &sh);
+            const int isw = std::max(1, int(sw)), ish = std::max(1, int(sh));
+            const int max_tex = renderer_max_texture_size(r);
+            int factor = int(std::ceil(std::max(dst.w / float(isw), dst.h / float(ish))));
+            factor = std::clamp(factor, 1, std::max(1, std::min(max_tex / isw, max_tex / ish)));
+            const int tw = isw * factor, th = ish * factor;
+            float bw = 0, bh = 0;
+            if (g_sub.integer_up) SDL_GetTextureSize(g_sub.integer_up, &bw, &bh);
+            if ((!g_sub.integer_up || int(bw) != tw || int(bh) != th) && tw > 0 && th > 0 && tw <= max_tex &&
+                th <= max_tex) {
+                if (g_sub.integer_up) SDL_DestroyTexture(g_sub.integer_up);
+                g_sub.integer_up = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, tw, th);
+                if (g_sub.integer_up) {
+                    SDL_SetTextureBlendMode(g_sub.integer_up, SDL_BLENDMODE_NONE);
+                    SDL_SetTextureScaleMode(g_sub.integer_up, SDL_SCALEMODE_LINEAR);
+                }
+                g_sub.integer_up_frame = 0;
+            }
+            if (g_sub.integer_up) {
+                if (g_sub.integer_up_frame != g_clock.frame || g_sub.integer_up_frame == 0) {
+                    SDL_Texture* old_target = SDL_GetRenderTarget(r);
+                    SDL_SetRenderTarget(r, g_sub.integer_up);
+                    SDL_RenderTexture(r, g_sub.tex, nullptr, nullptr);
+                    SDL_SetRenderTarget(r, old_target);
+                    g_sub.integer_up_frame = g_clock.frame;
+                }
+                SDL_RenderTexture(r, g_sub.integer_up, nullptr, &dst);
+            } else {
+                SDL_RenderTexture(r, g_sub.tex, nullptr, &dst);
+            }
+            if (g_video.filter == Filter::Lcd) {
+                const int sub_margin = g_sub.tex_margin >= 0 ? g_sub.tex_margin : g_video.margin[which];
+                overlay_lcd_mask_in(r, g_sub.lcd_mask, dst, sub_margin);
+            }
+        } else if (dst.w > 0.0f && dst.h > 0.0f) {
+            SDL_RenderTexture(r, g_sub.tex, nullptr, &dst);
+        }
+        if (!dimmed && which == 1) draw_stylus_cursor_in(r, dst);
+    }
+    if (dimmed) {
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(r, 0, 0, 0, 170);
+        SDL_RenderFillRect(r, nullptr);
+    }
+    if (!dimmed && g_clock.frame == g_auto.second_window_bmp_frame && !g_auto.second_window_bmp_path.empty()) {
+        if (SDL_Surface* s = SDL_RenderReadPixels(r, nullptr)) {
+            SDL_SaveBMP(s, g_auto.second_window_bmp_path.c_str());
+            SDL_DestroySurface(s);
+        }
+    }
+    SDL_RenderPresent(r);
+}
+
+// Events belonging to the second window that should not reach ImGui (attached to the main window).
+bool is_second_window_ui_event(const SDL_Event& ev) {
+    if (!g_sub.window) return false;
+    if (ev.type >= SDL_EVENT_WINDOW_FIRST && ev.type <= SDL_EVENT_WINDOW_LAST) return ev.window.windowID == g_sub.id;
+    if (ev.type == SDL_EVENT_MOUSE_MOTION) return ev.motion.windowID == g_sub.id;
+    if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_MOUSE_BUTTON_UP) return ev.button.windowID == g_sub.id;
+    if (ev.type == SDL_EVENT_MOUSE_WHEEL) return ev.wheel.windowID == g_sub.id;
+    return false;
 }
 
 // Dear ImGui, started the first time the menu, the pause or a popup needs it.
@@ -2626,8 +3373,69 @@ void ensure_ui() {
     g_video.ui_started = true;
 }
 
+// Tears down background workers, SDL audio, input, UI, GPU passes, textures, renderers and
+// windows in reverse dependency order.
+void shutdown_sdl() {
+    flush_overlay_save();
+    shutdown_runtime_workers();
+    if (g_sound.stream) {
+        SDL_DestroyAudioStream(g_sound.stream);
+        g_sound.stream = nullptr;
+    }
+    for (SDL_Gamepad* pad : g_in.gamepads) SDL_CloseGamepad(pad);
+    g_in.gamepads.clear();
+    close_second_window();
+    if (g_video.ui_started) {
+        ui::shutdown();
+        g_video.ui_started = false;
+    }
+    SDL_GPUDevice* device = g_video.renderer ? SDL_GetGPURendererDevice(g_video.renderer) : nullptr;
+    destroy_shader_pass(device, g_video.fxaa);
+    destroy_shader_pass(device, g_video.smaa_edge);
+    destroy_shader_pass(device, g_video.smaa_weight);
+    for (ShaderPass& p : g_video.smaa_mix) destroy_shader_pass(device, p);
+    destroy_shader_pass(device, g_video.easu);
+    destroy_shader_pass(device, g_video.rcas);
+    if (device) {
+        if (g_video.sampler_linear) {
+            SDL_ReleaseGPUSampler(device, g_video.sampler_linear);
+            g_video.sampler_linear = nullptr;
+        }
+        if (g_video.sampler_point) {
+            SDL_ReleaseGPUSampler(device, g_video.sampler_point);
+            g_video.sampler_point = nullptr;
+        }
+    }
+    auto drop_tex = [](SDL_Texture*& t) {
+        if (t) {
+            SDL_DestroyTexture(t);
+            t = nullptr;
+        }
+    };
+    for (SDL_Texture*& t : g_video.screen) drop_tex(t);
+    for (SDL_Texture*& t : g_video.integer_up) drop_tex(t);
+    drop_tex(g_video.lcd_mask);
+    drop_tex(g_video.smaa_area_tex);
+    drop_tex(g_video.smaa_search_tex);
+    for (SDL_Texture*& t : g_video.smaa_edges) drop_tex(t);
+    for (SDL_Texture*& t : g_video.smaa_weights) drop_tex(t);
+    for (SDL_Texture*& t : g_video.post) drop_tex(t);
+    for (SDL_Texture*& t : g_video.easu_out) drop_tex(t);
+    for (SDL_Texture*& t : g_video.rcas_out) drop_tex(t);
+    if (g_video.renderer) {
+        SDL_DestroyRenderer(g_video.renderer);
+        g_video.renderer = nullptr;
+    }
+    if (g_video.window) {
+        SDL_DestroyWindow(g_video.window);
+        g_video.window = nullptr;
+    }
+    SDL_Quit();
+}
+
 // The latest savestate / slot / screenshot message, in the top corner on the side of the
-// small screens (top left in the stacked layout).
+// small screens (top left in the stacked layout). Uses the renderer's active presentation space
+// so it stays correctly positioned and sized during dimmed pause as well as normal play.
 void draw_toast() {
     if (g_video.toast.empty()) return;
     if (SDL_GetTicksNS() > g_video.toast_end) {
@@ -2635,12 +3443,18 @@ void draw_toast() {
         return;
     }
     SDL_Renderer* r = g_video.renderer;
-    int lw, lh;
-    logical_size(lw, lh);
+    int lw = 0, lh = 0;
+    SDL_RendererLogicalPresentation mode = SDL_LOGICAL_PRESENTATION_DISABLED;
+    if (!SDL_GetRenderLogicalPresentation(r, &lw, &lh, &mode) ||
+        mode == SDL_LOGICAL_PRESENTATION_DISABLED || lw <= 0 || lh <= 0) {
+        SDL_GetCurrentRenderOutputSize(r, &lw, &lh);
+    }
+    lw = std::max(lw, 1);
+    lh = std::max(lh, 1);
     const float zoom = std::max(1.0f, std::floor(lh / 320.0f));  // 8 px font at ~1/40 of the height
     SDL_SetRenderScale(r, zoom, zoom);
     SDL_FRect box = {4, 4, 8.0f * float(g_video.toast.size()) + 8, 16};
-    if (g_video.wide && g_video.column_right) box.x = lw / zoom - box.w - 4;
+    if (g_video.wide && g_video.column_right) box.x = std::max(4.0f, lw / zoom - box.w - 4);
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(r, 0, 0, 0, 190);
     SDL_RenderFillRect(r, &box);
@@ -2649,26 +3463,131 @@ void draw_toast() {
     SDL_SetRenderScale(r, 1, 1);
 }
 
-// Achievements unlocked since the last frame, one after the other, each sliding into the
-// top-right corner for a few seconds. One unlocked while ui.achievement_popups is off is
-// dropped.
-void draw_achievement_banner() {
+// Lightweight corner overlay while the built-in performance benchmark is measuring (SDL debug
+// text only, so it adds negligible overhead to measured frame times).
+void draw_benchmark_hud() {
+    if (!g_app.benchmark.running()) return;
+    char text[96];
+    const int scale = g_app.benchmark.current_scale();
+    const size_t idx = g_app.benchmark.current_phase_index() + 1;
+    const size_t total = g_app.benchmark.total_phases();
+    if (g_app.benchmark.in_warmup()) {
+        std::snprintf(text, sizeof text, "Benchmark: x%d (%zu/%zu) warmup", scale, idx, total);
+    } else {
+        const int pct = int(std::lround(g_app.benchmark.progress() * 100.0));
+        std::snprintf(text, sizeof text, "Benchmark: x%d (%zu/%zu) %d%%", scale, idx, total, pct);
+    }
+    SDL_Renderer* r = g_video.renderer;
+    int lw, lh;
+    logical_size(lw, lh);
+    const float zoom = std::max(1.0f, std::floor(lh / 320.0f));
+    SDL_SetRenderScale(r, zoom, zoom);
+    const float y = g_video.toast.empty() ? 4.0f : 22.0f;
+    SDL_FRect box = {4, y, 8.0f * float(std::strlen(text)) + 8, 16};
+    if (g_video.wide && g_video.column_right) box.x = std::max(4.0f, lw / zoom - box.w - 4);
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(r, 10, 24, 62, 210);
+    SDL_RenderFillRect(r, &box);
+    SDL_SetRenderDrawColor(r, 255, 210, 31, 255);
+    SDL_RenderDebugText(r, box.x + 4, y + 4, text);
+    SDL_SetRenderScale(r, 1, 1);
+}
+
+// IE1 Online Mode lifecycle helpers and corner HUD badge + chat/server notice toast.
+// Strictly dormant (single-branch no-op) in Solo mode.
+void start_online_if_enabled() {
+    g_online.start_from_env(game_version().game_code);
+}
+
+void tick_online() {
+    if (!g_online.is_active()) return;
+    online::Arm9RamView ram;
+    const auto& main_ram = memory().main_ram;
+    ram.main_ram = main_ram.data();
+    ram.main_ram_size = main_ram.size();
+    const online::Ie1OverworldAddresses& addrs = g_online.addresses();
+    ram.active_main_overlay = addrs.presence_overlay_area ? overlay_at(addrs.presence_overlay_area) : -1;
+    ram.active_movie_overlay = addrs.movie_overlay_area ? overlay_at(addrs.movie_overlay_area) : -1;
+    g_online.tick(ram, online::steady_clock_ms());
+}
+
+void draw_online_hud() {
+    if (!g_online.is_active()) return;
+    const online::OnlineHudState hud = g_online.hud_state(online::steady_clock_ms());
+    if (!hud.visible || hud.status_line.empty()) return;
+
+    SDL_Renderer* r = g_video.renderer;
+    int lw = 0, lh = 0;
+    logical_size(lw, lh);
+    const float zoom = std::max(1.0f, std::floor(lh / 320.0f));
+    const float view_w = float(lw) / zoom;
+    const bool align_left = g_video.wide && g_video.column_right;
+
+    SDL_SetRenderScale(r, zoom, zoom);
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+
+    auto draw_pill = [&](float y, const std::string& text, uint8_t br, uint8_t bg, uint8_t bb,
+                         uint8_t tr, uint8_t tg, uint8_t tb) {
+        const float w = 8.0f * float(text.size()) + 8.0f;
+        const float x = align_left ? 4.0f : std::max(4.0f, view_w - w - 4.0f);
+        const SDL_FRect box = {x, y, w, 16.0f};
+        SDL_SetRenderDrawColor(r, br, bg, bb, 210);
+        SDL_RenderFillRect(r, &box);
+        SDL_SetRenderDrawColor(r, tr, tg, tb, 255);
+        SDL_RenderDebugText(r, box.x + 4.0f, y + 4.0f, text.c_str());
+    };
+
+    switch (hud.state) {
+        case online::OnlineState::Connected:
+            draw_pill(4.0f, hud.status_line, 12, 42, 34, 220, 255, 240);
+            break;
+        case online::OnlineState::Queued:
+            draw_pill(4.0f, hud.status_line, 54, 38, 12, 255, 224, 102);
+            break;
+        case online::OnlineState::Connecting:
+        case online::OnlineState::Authenticating:
+            draw_pill(4.0f, hud.status_line, 14, 28, 56, 190, 225, 255);
+            break;
+        case online::OnlineState::Disconnected:
+        case online::OnlineState::Dormant:
+            draw_pill(4.0f, hud.status_line, 48, 20, 24, 255, 200, 200);
+            break;
+    }
+
+    if (!hud.notice_line.empty()) {
+        draw_pill(22.0f, hud.notice_line, 10, 14, 24, 255, 255, 255);
+    }
+    SDL_SetRenderScale(r, 1, 1);
+}
+
+// Draws touch controls and achievement popups in a single ImGui overlay frame when active.
+void draw_imgui_overlays() {
     constexpr double kVisibleS = 4.5, kSlideS = 0.35;
     const uint64_t now = SDL_GetTicksNS();
     if (g_video.banner && (now - g_video.banner_since) / 1e9 > kVisibleS) g_video.banner = nullptr;
     if (!g_video.banner) {
-        const Achievement* next = achievements_take_unlocked();
-        if (!next) return;
-        g_video.banner_since = now;
-        if (!g_app.config.get_bool("ui", "achievement_popups")) return;
-        g_video.banner = next;
+        if (const Achievement* next = achievements_take_unlocked()) {
+            g_video.banner_since = now;
+            if (g_app.config.get_bool("ui", "achievement_popups") && !achievements_quiet_toasts()) {
+                g_video.banner = next;
+            }
+        }
     }
-    const double t = (now - g_video.banner_since) / 1e9;
-    const float linear = float(std::clamp(std::min(t, kVisibleS - t) / kSlideS, 0.0, 1.0));
-    const float eased = 1 - (1 - linear) * (1 - linear);
+    std::vector<ui::TouchButton> buttons;
+    float touch_opacity = 0;
+    bool to_stacked = false;
+    const bool draw_touch = gather_touch_controls(buttons, touch_opacity, to_stacked);
+    const bool draw_banner = g_video.banner != nullptr;
+    if (!draw_touch && !draw_banner) return;
     ensure_ui();
     ui::begin_overlay_frame(g_video.renderer);
-    ui::achievement_popup(*g_video.banner, g_video.renderer, achievements().icon_path(*g_video.banner), eased);
+    if (draw_touch) ui::touch_controls(buttons, g_touch.pad.unit(), touch_opacity, to_stacked);
+    if (draw_banner) {
+        const double t = (now - g_video.banner_since) / 1e9;
+        const float linear = float(std::clamp(std::min(t, kVisibleS - t) / kSlideS, 0.0, 1.0));
+        const float eased = 1 - (1 - linear) * (1 - linear);
+        ui::achievement_popup(*g_video.banner, g_video.renderer, achievements().icon_path(*g_video.banner), eased);
+    }
     ui::end_overlay_frame(g_video.renderer);
 }
 
@@ -2677,8 +3596,8 @@ void draw_achievement_banner() {
 // ===========================================================================================
 
 // The window size for the layout. Hybrid, wide and single: 16:9 at 85% of the monitor's
-// usable height (capped at 95% of its width); ultrawide: 21:9 the same way. Stacked and side
-// by side: `scale` times 256x384 or 512x192.
+// usable height (capped at 95% of its width); 16:10 and ultrawide (21:9) the same way.
+// Stacked and side by side: `scale` times 256x384 or 512x192.
 void initial_window_size(int scale, int& w, int& h) {
     if (const char* env = std::getenv("NTR_WINDOW_SIZE"); env && std::sscanf(env, "%dx%d", &w, &h) == 2 && w > 0 && h > 0)
         return;
@@ -2687,13 +3606,21 @@ void initial_window_size(int scale, int& w, int& h) {
         h = 900;
         return;
     }
+    if (g_video.second_window && !g_video.widescreen) {
+        SDL_Rect usable = {0, 0, 1280, 800};
+        const SDL_DisplayID display = g_video.window ? SDL_GetDisplayForWindow(g_video.window) : SDL_GetPrimaryDisplay();
+        if (!SDL_GetDisplayUsableBounds(display, &usable)) NTR_LOG("[host] no display bounds: %s\n", SDL_GetError());
+        second_win::initial_size(scale, usable.w, usable.h, w, h);
+        return;
+    }
     if (g_video.layout == Layout::Stacked || g_video.layout == Layout::SideBySide) {
         const bool side = g_video.layout == Layout::SideBySide;
         w = kScreenWidth * (side ? 2 : 1) * scale;
         h = kScreenHeight * (side ? 1 : 2) * scale;
         return;
     }
-    const int rw = g_video.layout == Layout::Ultrawide ? 21 : 16, rh = 9;
+    const int rw = g_video.layout == Layout::Ultrawide ? 21 : 16;
+    const int rh = g_video.layout == Layout::Wide1610 ? 10 : 9;
     SDL_Rect usable = {0, 0, 1280, 800};
     const SDL_DisplayID display = g_video.window ? SDL_GetDisplayForWindow(g_video.window) : SDL_GetPrimaryDisplay();
     if (!SDL_GetDisplayUsableBounds(display, &usable)) NTR_LOG("[host] no display bounds: %s\n", SDL_GetError());
@@ -2728,8 +3655,8 @@ float percent_setting(const char* key, float lo, float hi) {
 }
 
 // video.widescreen = auto: the shape that suits the display the window is on (the primary
-// one before the window exists), from its width over its height: 2.05 or wider (21:9, 32:9)
-// gives 21:9; from 1.5 (16:9, 16:10, 3:2: the 16:9 picture with thin bands) gives 16:9;
+// one before the window exists), from its width over its height (widescreen.h): 2.05 or wider
+// (21:9, 32:9) gives 21:9; from 1.68 (16:9) gives 16:9; from 1.50 (16:10, 3:2) gives 16:10;
 // narrower (4:3, 5:4) gives off, the two DS screens. The display, not the window, so that
 // resizing a window never changes the layout under the mouse; picked again when the window
 // moves to another display or a display changes mode (handle_events). Without a display
@@ -2749,13 +3676,11 @@ const char* auto_widescreen() {
             h = bounds.h;
         }
     }
-    if (w <= 0 || h <= 0) return "off";
-    const double ratio = double(w) / h;
-    return ratio >= 2.05 ? "21:9" : ratio >= 1.5 ? "16:9" : "off";
+    return auto_widescreen_for_size(w, h);
 }
 
-// video.widescreen (16:9 or 21:9: the overlay layout of that shape, with the 3D widened to
-// it; auto: one of them or off, auto_widescreen), else video.layout. config_load turns the
+// video.widescreen (16:10, 16:9 or 21:9: the overlay layout of that shape, with the 3D widened
+// to it; auto: one of them or off, auto_widescreen), else video.layout. config_load turns the
 // wide_layout of older files, and their wide and ultrawide layouts, into these.
 Layout layout_setting(const Config& cfg) {
     static std::string warned;  // read again on every settings change: told once per value
@@ -2764,10 +3689,11 @@ Layout layout_setting(const Config& cfg) {
     const Config::Entry* wide = cfg.find("video", "widescreen");
     std::string shape = cfg.get("video", "widescreen");
     if (same_text(shape, "auto")) shape = auto_widescreen();
+    if (same_text(shape, "16:10")) return Layout::Wide1610;
     if (same_text(shape, "16:9")) return Layout::Wide;
     if (same_text(shape, "21:9")) return Layout::Ultrawide;
     if (wide && !same_text(shape, "off") && warned != shape) {
-        cfg.warn(*wide, "widescreen \"" + shape + "\" is not auto, off, 16:9 or 21:9");
+        cfg.warn(*wide, "widescreen \"" + shape + "\" is not auto, off, 16:10, 16:9 or 21:9");
         warned = shape;
     }
     const Config::Entry* layout = cfg.find("video", "layout");
@@ -2786,10 +3712,18 @@ Layout layout_setting(const Config& cfg) {
 void read_layout_settings() {
     const Config& cfg = g_app.config;
     g_video.layout = layout_setting(cfg);
-    g_video.wide = g_video.layout == Layout::Hybrid;
-    g_video.overlay = g_video.layout == Layout::Wide || g_video.layout == Layout::Ultrawide;
     g_video.phone = g_video.layout == Layout::Phone;
-    g_video.free_shape = g_video.overlay || g_video.layout == Layout::Single || g_video.phone;
+    const bool is_widescreen =
+        g_video.layout == Layout::Wide1610 || g_video.layout == Layout::Wide || g_video.layout == Layout::Ultrawide;
+#ifdef __ANDROID__
+    g_video.second_window = false;
+#else
+    g_video.second_window = !g_video.phone && cfg.get_bool("video", "second_window");
+#endif
+    g_video.wide = g_video.layout == Layout::Hybrid && !g_video.second_window;
+    g_video.overlay = is_widescreen && !g_video.second_window;
+    g_video.free_shape = g_video.overlay || g_video.second_window || g_video.layout == Layout::Single || g_video.phone;
+    g_video.integer_scale = cfg.get_bool("video", "integer_scale");
     const std::string screens = cfg.get("video", "phone_screens");
     g_video.phone_screens = same_text(screens, "stacked")        ? touch::Arrangement::Stacked
                             : same_text(screens, "side-by-side") ? touch::Arrangement::SideBySide
@@ -2800,16 +3734,18 @@ void read_layout_settings() {
     g_touch.autohide.set_delay(cfg.get_int("touch", "autohide", 0, 60));
     g_video.column_right = same_text(cfg.get("video", "wide_side"), "right");
     g_video.swap = cfg.get_bool("video", "swap_screens");
-    g_video.widescreen = !g_video.overlay                     ? 0
+    g_video.widescreen = !is_widescreen                        ? 0
                          : g_video.layout == Layout::Ultrawide ? kUltrawideMargin
-                                                               : kWideMargin;
+                         : g_video.layout == Layout::Wide      ? kWideMargin
+                                                               : kWide1610Margin;
     gpu3d_set_widescreen(g_video.widescreen);
     static int logged = -1;  // read again on every settings change: logged when it changes
     if (logged != g_video.widescreen) {
         NTR_LOG("[host] widescreen: %s (%d more 3D columns on each side)\n",
-                g_video.widescreen == kUltrawideMargin ? "21:9"
-                : g_video.widescreen == kWideMargin    ? "16:9"
-                                                       : "off",
+                g_video.widescreen == kUltrawideMargin  ? "21:9"
+                : g_video.widescreen == kWideMargin     ? "16:9"
+                : g_video.widescreen == kWide1610Margin ? "16:10"
+                                                        : "off",
                 g_video.widescreen);
         logged = g_video.widescreen;
     }
@@ -2826,11 +3762,28 @@ void read_layout_settings() {
 // Layout, logical presentation, filter and shader passes from the settings.
 void apply_video_settings() {
     const Config& cfg = g_app.config;
+    const bool was_swap = g_video.swap;
+    const Layout was_layout = g_video.layout;
+    const Filter was_filter = g_video.filter;
+    const bool was_second_window = g_video.second_window;
+    const int was_widescreen = g_video.widescreen;
+    const bool was_column_right = g_video.column_right;
     read_layout_settings();
+    if (g_video.second_window && !g_sub.window) {
+        if (!open_second_window()) {
+            g_app.config.set("video", "second_window", "false");
+            read_layout_settings();
+        }
+    } else if (!g_video.second_window && g_sub.window) {
+        close_second_window();
+        NTR_LOG("[host] second window closed\n");
+    } else if (g_sub.window) {
+        second_window_title_update();
+    }
     int lw, lh;
     logical_size(lw, lh);
     // Integer scaling never fits the 2304x1296 wide layout in a normal window.
-    const bool integer = cfg.get_bool("video", "integer_scale") &&
+    const bool integer = g_video.integer_scale &&
                          (g_video.layout == Layout::Stacked || g_video.layout == Layout::SideBySide);
     SDL_RendererLogicalPresentation mode =
         integer ? SDL_LOGICAL_PRESENTATION_INTEGER_SCALE : SDL_LOGICAL_PRESENTATION_LETTERBOX;
@@ -2849,16 +3802,81 @@ void apply_video_settings() {
     for (SDL_Texture* tex : g_video.screen) {
         if (tex) SDL_SetTextureScaleMode(tex, screen_sampling());
     }
+    if (g_sub.tex) SDL_SetTextureScaleMode(g_sub.tex, screen_sampling());
     const PostAa aa = post_aa_setting(cfg.get("video", "post_aa"));
     const Upscaler up = same_text(cfg.get("video", "upscaler"), "fsr1") ? Upscaler::Fsr1 : Upscaler::Off;
-    if (aa != g_video.post_aa || up != g_video.upscaler) {
-        g_video.post_aa = aa;
-        g_video.upscaler = up;
-        // Cached outputs were made from the other source picture: redo them.
-        std::fill(std::begin(g_video.integer_up_frame), std::end(g_video.integer_up_frame), 0);
-        std::fill(std::begin(g_video.easu_frame), std::end(g_video.easu_frame), 0);
-        std::fill(std::begin(g_video.rcas_frame), std::end(g_video.rcas_frame), 0);
-        std::fill(std::begin(g_video.post_frame), std::end(g_video.post_frame), 0);
+    const bool pass_changed = aa != g_video.post_aa || up != g_video.upscaler;
+    g_video.post_aa = aa;
+    g_video.upscaler = up;
+    if (pass_changed || was_swap != g_video.swap || was_layout != g_video.layout || was_filter != g_video.filter ||
+        was_second_window != g_video.second_window || was_widescreen != g_video.widescreen ||
+        was_column_right != g_video.column_right) {
+        invalidate_screen_caches();
+    }
+    auto drop_tex = [](SDL_Texture*& t) {
+        if (t) {
+            SDL_DestroyTexture(t);
+            t = nullptr;
+        }
+    };
+    auto drop_pass_state = [](ShaderPass& pass) {
+        if (pass.state) {
+            SDL_DestroyGPURenderState(pass.state);
+            pass.state = nullptr;
+            std::fill(std::begin(pass.extra), std::end(pass.extra), SDL_GPUTextureSamplerBinding{});
+            pass.extra_size[0] = pass.extra_size[1] = 0;
+        }
+    };
+    // Release intermediate render targets once the option or layout slot that uses them is turned off.
+    if ((g_video.filter != Filter::Sharp && g_video.filter != Filter::Lcd) || g_video.upscaler == Upscaler::Fsr1) {
+        for (SDL_Texture*& t : g_video.integer_up) drop_tex(t);
+    }
+    if (g_video.filter != Filter::Sharp && g_video.filter != Filter::Lcd) drop_tex(g_sub.integer_up);
+    if (g_video.filter != Filter::Lcd) {
+        drop_tex(g_video.lcd_mask);
+        drop_tex(g_sub.lcd_mask);
+    }
+    if (!g_video.wide || g_video.overlay) {
+        drop_tex(g_video.integer_up[2]);
+        drop_tex(g_video.easu_out[2]);
+        drop_tex(g_video.rcas_out[2]);
+    }
+    if (g_video.second_window) {
+        const int sub = second_win::secondary_screen(g_video.swap);
+        drop_pass_state(g_video.smaa_mix[sub]);
+        drop_tex(g_video.integer_up[sub]);
+        drop_tex(g_video.easu_out[sub]);
+        drop_tex(g_video.rcas_out[sub]);
+        drop_tex(g_video.post[sub]);
+        drop_tex(g_video.smaa_edges[sub]);
+        drop_tex(g_video.smaa_weights[sub]);
+    }
+    if (g_video.post_aa != PostAa::Smaa) {
+        drop_pass_state(g_video.smaa_weight);
+        for (int i = 0; i < 2; i++) {
+            drop_pass_state(g_video.smaa_mix[i]);
+            drop_tex(g_video.smaa_edges[i]);
+            drop_tex(g_video.smaa_weights[i]);
+        }
+        drop_tex(g_video.smaa_area_tex);
+        drop_tex(g_video.smaa_search_tex);
+        if (SDL_GPUDevice* device = g_video.renderer ? SDL_GetGPURendererDevice(g_video.renderer) : nullptr) {
+            if (g_video.sampler_linear) {
+                SDL_ReleaseGPUSampler(device, g_video.sampler_linear);
+                g_video.sampler_linear = nullptr;
+            }
+            if (g_video.sampler_point) {
+                SDL_ReleaseGPUSampler(device, g_video.sampler_point);
+                g_video.sampler_point = nullptr;
+            }
+        }
+    }
+    if (g_video.post_aa == PostAa::Off) {
+        for (SDL_Texture*& t : g_video.post) drop_tex(t);
+    }
+    if (g_video.upscaler != Upscaler::Fsr1) {
+        for (SDL_Texture*& t : g_video.easu_out) drop_tex(t);
+        for (SDL_Texture*& t : g_video.rcas_out) drop_tex(t);
     }
 }
 
@@ -2868,20 +3886,28 @@ void setup_rewind() {
     rewind_configure(on, cfg.get_int("game", "rewind_seconds", 5, 120), kRewindEvery);
 }
 
+// video.fps_cap: 60 (default, every DS frame) or 30 (present every second DS frame while keeping
+// full 60 Hz simulation, audio and input).
+int fps_cap_setting() { return same_text(g_app.config.get("video", "fps_cap"), "30") ? 30 : 60; }
+
 // video.vsync: auto (default) locks the game to the display when its refresh rate is close to
-// a whole multiple of the DS's (60 Hz, 59.94, 120...; frame_pacer.h): each frame is shown with
-// vsync and the display sets the pace; other displays keep the DS clock without vsync, as
-// before. on: the same, and vsync on the other displays as well (no tearing, a frame now and
-// then shown twice). off: never vsync, the DS clock (the picture may judder or tear while it
-// scrolls). Called at start, after the settings change, and when the window changes display
-// or the display its mode. Without throttling (NTR_FAST) there is no vsync.
+// a whole multiple of the presentation rate (60 Hz, 59.94, 120..., or 30 / 60 / 90 / 120 Hz with
+// fps_cap = 30; frame_pacer.h): each shown frame is presented with vsync and the display sets
+// the pace; other displays keep the DS clock without vsync, as before. on: the same, and vsync
+// on the other displays as well (no tearing, a frame now and then shown twice). off: never
+// vsync, the DS clock (the picture may judder or tear while it scrolls). Called at start, after
+// the settings change, and when the window changes display or the display its mode. Without
+// throttling (NTR_FAST) there is no vsync.
 // NTR_DISPLAY_HZ stands in for the display's refresh rate (tests: SDL's offscreen and dummy
 // video drivers report none).
 void apply_vsync() {
     if (!g_video.renderer) return;
-    const std::string mode = g_app.config.get("video", "vsync");
-    const bool off = same_text(mode, "off") || !g_app.throttle;
-    const bool always = same_text(mode, "on");
+    const std::string mode_str = g_app.config.get("video", "vsync");
+    const VsyncMode mode = same_text(mode_str, "off")  ? VsyncMode::Off
+                           : same_text(mode_str, "on") ? VsyncMode::On
+                                                       : VsyncMode::Auto;
+    const int cap = fps_cap_setting();
+    const int div = cap == 30 ? 2 : 1;
     double hz = 0;
     if (const char* env = std::getenv("NTR_DISPLAY_HZ")) {
         hz = std::atof(env);
@@ -2890,28 +3916,54 @@ void apply_vsync() {
                  ? double(dm->refresh_rate_numerator) / dm->refresh_rate_denominator
                  : double(dm->refresh_rate);
     }
-    int interval = off ? 0 : lock_interval(hz, 4);
-    // SDL's GPU renderer only presents on every refresh (1): no lock at 120 Hz there.
-    if (interval > 0 && !SDL_SetRenderVSync(g_video.renderer, interval)) interval = 0;
-    int vsync = interval;
-    if (!interval) vsync = always && SDL_SetRenderVSync(g_video.renderer, 1) ? 1 : 0;
-    if (!vsync) SDL_SetRenderVSync(g_video.renderer, 0);
-    const bool locked = interval > 0;
-    const uint64_t period = locked ? uint64_t(interval * 1e9 / hz) : kDsFrameNs;
-    g_sound.pacer.set_speed(locked ? hz / interval / kDsFrameHz : 1.0);
-    if (vsync != g_video.vsync || locked != g_video.locked || std::fabs(hz - g_video.refresh_hz) > 0.01 ||
-        period != g_clock.pacer.period()) {
-        if (locked)
-            NTR_LOG("[host] vsync: locked to the display (%.3f Hz, %d refresh%s per frame: %.3f frames/s)\n", hz,
-                    interval, interval > 1 ? "es" : "", hz / interval);
-        else
-            NTR_LOG("[host] vsync %s (display %.3f Hz, video.vsync = %s): DS clock, %.4f frames/s\n",
-                    vsync ? "on" : "off", hz, mode.c_str(), kDsFrameHz);
+    const int desired = (!g_app.throttle || mode == VsyncMode::Off) ? 0 : lock_interval(hz, 4 * div, div);
+    bool hw_multi = false;
+    bool hw_vsync1 = false;
+    if (desired > 1 && desired <= 4 && SDL_SetRenderVSync(g_video.renderer, desired)) {
+        hw_multi = true;
+        hw_vsync1 = true;
+    } else if (desired > 0 || (mode == VsyncMode::On && g_app.throttle)) {
+        hw_vsync1 = SDL_SetRenderVSync(g_video.renderer, 1);
     }
-    g_video.vsync = vsync;
+    const VsyncPlan plan = plan_vsync(mode, hz, div, g_app.throttle, hw_multi, hw_vsync1);
+    if (!plan.hw_vsync) SDL_SetRenderVSync(g_video.renderer, 0);
+    // While paused or in the pause menu, keep hardware vsync at 1 so the UI stays at 60 fps.
+    if (g_video.menu_depth > 0 && plan.hw_vsync > 1) SDL_SetRenderVSync(g_video.renderer, 1);
+    g_sound.pacer.set_speed(plan.audio_speed);
+    if (plan.hw_vsync != g_video.vsync || cap != g_video.fps_cap || plan.locked != g_video.locked ||
+        plan.cadence_sync != g_video.cadence_sync || plan.interval != g_video.sync_interval ||
+        std::fabs(hz - g_video.refresh_hz) > 0.01 || plan.period_ns != g_clock.pacer.period()) {
+        if (plan.locked) {
+            if (div > 1)
+                NTR_LOG("[host] vsync: locked to the display (%.3f Hz, %d refresh%s per shown frame: %.3f shown / %.3f game frames/s)\n",
+                        hz, plan.interval, plan.interval > 1 ? "es" : "", hz / plan.interval,
+                        hz * div / plan.interval);
+            else
+                NTR_LOG("[host] vsync: locked to the display (%.3f Hz, %d refresh%s per frame: %.3f frames/s)\n", hz,
+                        plan.interval, plan.interval > 1 ? "es" : "", hz / plan.interval);
+        } else if (plan.cadence_sync) {
+            if (div > 1)
+                NTR_LOG("[host] vsync: cadence-synced to the display (%.3f Hz, %d refreshes per shown frame, hw vsync 1: %.3f shown / %.3f game frames/s)\n",
+                        hz, plan.interval, hz / plan.interval, hz * div / plan.interval);
+            else
+                NTR_LOG("[host] vsync: cadence-synced to the display (%.3f Hz, %d refreshes per frame, hw vsync 1: %.3f frames/s)\n",
+                        hz, plan.interval, hz / plan.interval);
+        } else {
+            if (div > 1)
+                NTR_LOG("[host] vsync %s (display %.3f Hz, video.vsync = %s, fps_cap = 30): DS clock, %.4f shown / %.4f game frames/s\n",
+                        plan.hw_vsync ? "on" : "off", hz, mode_str.c_str(), kDsFrameHz / div, kDsFrameHz);
+            else
+                NTR_LOG("[host] vsync %s (display %.3f Hz, video.vsync = %s): DS clock, %.4f frames/s\n",
+                        plan.hw_vsync ? "on" : "off", hz, mode_str.c_str(), kDsFrameHz);
+        }
+    }
+    g_video.vsync = plan.hw_vsync;
+    g_video.fps_cap = cap;
     g_video.refresh_hz = hz;
-    g_video.locked = locked;
-    g_clock.pacer.configure(period, locked);
+    g_video.locked = plan.locked;
+    g_video.cadence_sync = plan.cadence_sync;
+    g_video.sync_interval = plan.interval;
+    g_clock.pacer.configure(plan.period_ns, plan.locked, div, plan.cadence_sync, plan.refresh_ns);
     restart_pacing();
 }
 
@@ -2941,6 +3993,7 @@ void settings_changed() {
     setup_rewind();
     mods_apply_settings(cfg);
     const Layout was = g_video.layout;
+    const bool was_second = g_video.second_window;
     apply_video_settings();
     const bool fullscreen = cfg.get_bool("video", "fullscreen");
     if (fullscreen != g_video.fullscreen_applied) {
@@ -2949,8 +4002,8 @@ void settings_changed() {
     }
     apply_vsync();
     const int scale = cfg.get_int("video", "window_scale", 1, 16);
-    const bool layout_changed = g_video.layout != was;
-    const bool scaled = g_video.layout == Layout::Stacked || g_video.layout == Layout::SideBySide;
+    const bool layout_changed = g_video.layout != was || (g_video.second_window != was_second && !g_video.widescreen);
+    const bool scaled = !g_video.second_window && (g_video.layout == Layout::Stacked || g_video.layout == Layout::SideBySide);
     const bool scale_changed = scaled && !g_app.env_scale && scale != g_video.window_scale_applied;
     if ((layout_changed || scale_changed) && !(SDL_GetWindowFlags(g_video.window) & SDL_WINDOW_FULLSCREEN)) {
         int w, h;
@@ -2959,17 +4012,25 @@ void settings_changed() {
         SDL_SetWindowPosition(g_video.window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     }
     if (!g_app.env_scale) g_video.window_scale_applied = scale;
-    if (!g_app.env_scale_3d) apply_3d_scale(cfg);
-    gpu3d_set_interpolate(cfg.get_bool("video", "interpolate_3d"));
+    if (g_app.benchmark.running()) {
+        if (configured_3d_scale(cfg) != g_app.bench_orig_config_scale) {
+            stop_benchmark();
+            if (!g_app.env_scale_3d) apply_3d_scale(cfg);
+        }
+    } else if (!g_app.env_scale_3d) {
+        apply_3d_scale(cfg);
+    }
+    gpu3d_set_interpolate(cfg.get_bool("video", "interpolate_3d") && fps_cap_setting() != 30);
     gpu3d_set_smooth_textures(cfg.get_bool("video", "smooth_textures"));
     read_bindings();
+    second_window_title_update();
 }
 
 // The first run made the package of another version than the one assumed until then (the
 // first): it becomes the one played, with its own settings file, read now like at startup.
 void switch_version(const std::string& game_code) {
     if (game_code == game_version().game_code || !select_game_version(game_code)) return;
-    if (!std::getenv("NTR_CONFIG")) {
+    if (!SDL_getenv("NTR_CONFIG")) {
         g_app.config_path = player_file(host_data_path(), ".ini");
         if (!config_load(g_app.config_path, g_app.config)) config_write_default(g_app.config_path);
         set_language(g_app.config);
@@ -2978,6 +4039,7 @@ void switch_version(const std::string& game_code) {
         settings_changed();
     }
     SDL_SetWindowTitle(g_video.window, window_title().c_str());
+    second_window_title_update();
 }
 
 // ===========================================================================================
@@ -2985,9 +4047,14 @@ void switch_version(const std::string& game_code) {
 // ===========================================================================================
 
 // "Restart the game": launches the same command line as a new process (a new session) and
-// exits; this session is closed and the log released first.
-void relaunch() {
-    std::vector<std::string> args = g_app.command_line;
+// exits; this session is closed and the log released first. When `reset_parameter` is set
+// (guest OS_ResetSystem), it is passed via an explicit child SDL_Environment without mutating
+// the parent process environment while threads may be running.
+void relaunch(std::optional<uint32_t> reset_parameter = std::nullopt) {
+    std::vector<std::string> args;
+    for (const std::string& a : g_app.command_line) {
+        if (a != "--benchmark") args.push_back(a);
+    }
     if (args.empty()) {
 #ifdef _WIN32
         args.push_back(host_base_path() + NTR_FILE_STEM ".exe");
@@ -2999,21 +4066,37 @@ void relaunch() {
     argv.reserve(args.size() + 1);
     for (const std::string& a : args) argv.push_back(a.c_str());
     argv.push_back(nullptr);
+    memory_log_summary();
     NTR_LOG("[host] restarting the game\n");
+    flush_overlay_save();
     replay_finish(g_clock.frame);
-    achievements_flush();
+    g_online.stop();
+    achievements_shutdown();
     card_flush();
-    session_end("restarted from the menu");
+    session_end(reset_parameter ? "restarted by the game" : "restarted from the menu");
+    shutdown_runtime_workers();
     log_close();
     // Started by the launcher (or a catalog through it): it starts the game again itself when
     // the game exits with the code it gave, so it keeps following one game (its music stays
     // off, the same log goes on). A process started here was a stranger to it.
     if (const char* code = std::getenv("NTR_RESTART_EXIT_CODE"); code && std::atoi(code) > 0) {
-        SDL_Quit();
+        if (!g_app.headless) shutdown_sdl();
         std::exit(std::atoi(code));
+    }
+    SDL_Environment* child_env = SDL_CreateEnvironment(true);
+    if (child_env) {
+        if (reset_parameter) {
+            // The new process reads it at boot (boot.cpp); a savestate to load would undo the reset.
+            const std::string param = std::to_string(*reset_parameter);
+            SDL_SetEnvironmentVariable(child_env, "NTR_RESET_PARAMETER", param.c_str(), true);
+            SDL_UnsetEnvironmentVariable(child_env, "NTR_STATE_LOAD");
+        } else {
+            SDL_UnsetEnvironmentVariable(child_env, "NTR_RESET_PARAMETER");
+        }
     }
     const SDL_PropertiesID props = SDL_CreateProperties();
     SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, argv.data());
+    if (child_env) SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ENVIRONMENT_POINTER, child_env);
     SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
     // A background process gets no output by default: the new game writes where this one did
     // (the launcher's game log), instead of nowhere.
@@ -3021,11 +4104,13 @@ void relaunch() {
     SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_INHERITED);
     SDL_Process* child = SDL_CreateProcessWithProperties(props);
     SDL_DestroyProperties(props);
+    if (child_env) SDL_DestroyEnvironment(child_env);
     if (!child) {
         NTR_LOG("[host] cannot restart: %s\n", SDL_GetError());
         return;
     }
-    SDL_Quit();
+    SDL_DestroyProcess(child);
+    if (!g_app.headless) shutdown_sdl();
     std::exit(0);
 }
 
@@ -3042,8 +4127,15 @@ void draw_dimmed_frame() {
     if (g_video.screen[0] && ow > 0 && oh > 0) {
         int lw, lh;
         logical_size(lw, lh);
-        const float k = std::min(float(ow) / lw, float(oh) / lh);
-        draw_layout((ow - lw * k) / 2, (oh - lh * k) / 2, k);
+        if (lw > 0 && lh > 0) {
+            float k = std::min(float(ow) / lw, float(oh) / lh);
+            const bool integer = g_video.integer_scale &&
+                                 (g_video.layout == Layout::Stacked || g_video.layout == Layout::SideBySide);
+            if (integer && k >= 1.0f) k = std::floor(k);
+            const float ox = integer ? std::floor((ow - lw * k) * 0.5f) : (ow - lw * k) * 0.5f;
+            const float oy = integer ? std::floor((oh - lh * k) * 0.5f) : (oh - lh * k) * 0.5f;
+            draw_layout(ox, oy, k);
+        }
     }
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(r, 0, 0, 0, 170);
@@ -3059,6 +4151,22 @@ public:
     DiscordPausedScope& operator=(const DiscordPausedScope&) = delete;
 };
 
+// Keeps hardware vsync at 1 (60 fps) while paused or in the pause menu when gameplay uses a
+// multi-refresh vsync interval (e.g. 2 at 60 Hz for fps_cap = 30); nests cleanly.
+class MenuVsyncScope {
+public:
+    MenuVsyncScope() {
+        if (g_video.menu_depth++ == 0 && g_video.renderer && g_video.vsync > 1)
+            SDL_SetRenderVSync(g_video.renderer, 1);
+    }
+    ~MenuVsyncScope() {
+        if (--g_video.menu_depth == 0 && g_video.renderer && g_video.vsync > 1)
+            SDL_SetRenderVSync(g_video.renderer, g_video.vsync);
+    }
+    MenuVsyncScope(const MenuVsyncScope&) = delete;
+    MenuVsyncScope& operator=(const MenuVsyncScope&) = delete;
+};
+
 // After the menu or the pause: what is held is read again from scratch (presses and releases
 // went to the menu meanwhile).
 void forget_held_keys() {
@@ -3072,11 +4180,15 @@ void forget_held_keys() {
 // when the game must run again anyway: a savestate save or load was chosen (it happens in
 // the game's frame).
 bool open_menu(bool over_pause = false) {
+    flush_overlay_save();
     g_in.want_menu = false;
+    g_in.in_menu = true;
+    if (g_sub.window && g_in.focus.secondary && !g_in.focus.primary) SDL_RaiseWindow(g_video.window);
     ensure_ui();
     audio_pause();
     session_event("pause menu opened");
     DiscordPausedScope discord;
+    MenuVsyncScope menu_vsync;
     ui::SettingsOptions opts;
     opts.on_change = settings_changed;
     opts.subtitle = std::string(game_version().title);
@@ -3085,9 +4197,38 @@ bool open_menu(bool over_pause = false) {
         {L("Achievements"), "trophy", [] { ui::achievements_list(achievements(), g_video.renderer); }});
     opts.active_renderer = g_video.renderer_name;
     opts.widescreen_shape = [] {
-        return std::string(g_video.layout == Layout::Ultrawide ? "21:9" : g_video.layout == Layout::Wide ? "16:9" : "off");
+        return std::string(g_video.layout == Layout::Ultrawide  ? "21:9"
+                           : g_video.layout == Layout::Wide     ? "16:9"
+                           : g_video.layout == Layout::Wide1610 ? "16:10"
+                                                                : "off");
     };
     opts.auto_3d_scale = [] { return g_app.res_auto ? g_app.res.scale() : 0; };
+    opts.benchmark_status = [] {
+        ui::SettingsOptions::BenchmarkUi b;
+        b.available = !g_app.headless;
+        b.running = g_app.benchmark.running();
+        b.in_warmup = g_app.benchmark.in_warmup();
+        b.completed = g_app.benchmark.completed();
+        b.current_scale = g_app.benchmark.current_scale();
+        b.phase_index = int(g_app.benchmark.current_phase_index()) + 1;
+        b.total_phases = int(g_app.benchmark.total_phases());
+        b.progress = float(g_app.benchmark.progress());
+        if (b.completed) {
+            const BenchmarkReport& rep = g_app.benchmark.report();
+            b.recommended_scale = rep.recommended_scale;
+            b.limited_3d = rep.observed_3d_frames == 0;
+            if (const BenchmarkScaleStats* s = rep.find_scale(rep.recommended_scale)) {
+                b.recommended_mean_ms = s->mean_ms;
+                b.recommended_p95_ms = s->p95_ms;
+            }
+        }
+        return b;
+    };
+    opts.benchmark_start = [] { start_benchmark(BenchmarkConfig::from_env(), false, true); };
+    opts.benchmark_stop = [] { stop_benchmark(); };
+    opts.benchmark_applied = [](int scale) {
+        NTR_LOG("[bench] applied recommended 3D resolution: x%d\n", scale);
+    };
     opts.mods = mods_settings();
     for (const std::string& name : mods_changing_files()) opts.state_mods += (opts.state_mods.empty() ? "" : ", ") + name;
     // Saving or loading closes the menu; deleting a slot reads them again.
@@ -3110,15 +4251,30 @@ bool open_menu(bool over_pause = false) {
     bool savestate_chosen = false;
     bool open = true;
     while (open) {
+        if (diag_termination_requested()) quit("terminated by signal");
         g_auto.menu_frame++;
         drive_virtual_pad();
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_EVENT_QUIT) quit("closed the window");
+            if (ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+                if (g_sub.window && ev.window.windowID == g_sub.id) {
+                    dismiss_second_window();
+                    continue;
+                }
+                if (g_video.window && ev.window.windowID == SDL_GetWindowID(g_video.window)) quit("closed the window");
+            }
             ui::track_input_device(ev);
             if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED) gamepad_hotplug(ev);
             track_focus(ev);
             track_audio_device(ev);
+            if (ev.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED &&
+                (!g_video.window || ev.window.windowID == SDL_GetWindowID(g_video.window))) {
+                display_changed();
+            } else if (ev.type == SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED ||
+                       ev.type == SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED) {
+                display_changed();
+            }
             const bool bindable = ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
                                   ev.type == SDL_EVENT_GAMEPAD_AXIS_MOTION;
             if (ev.type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
@@ -3132,7 +4288,7 @@ bool open_menu(bool over_pause = false) {
                 ui::capture_event(ev);  // the menu is waiting for a new binding
             } else if (event_is(ev, kBindMenu) || is_back_button(ev)) {
                 open = false;
-            } else {
+            } else if (!is_second_window_ui_event(ev)) {
                 ui::process_event(ev);
             }
         }
@@ -3150,6 +4306,7 @@ bool open_menu(bool over_pause = false) {
             }
             quit("menu shot taken");
         }
+        draw_second_window(true);
         SDL_RenderPresent(g_video.renderer);
         switch (act) {
             case ui::PauseAction::Resume:
@@ -3179,18 +4336,20 @@ bool open_menu(bool over_pause = false) {
         }
         idle_wait();
     }
+    g_in.in_menu = false;
     g_auto.menu_frame = 0;
     drive_virtual_pad();  // the menu's presses are released
     apply_video_settings();
     forget_held_keys();
-    if (over_pause && !savestate_chosen) {
+    const bool must_run = savestate_chosen || g_app.benchmark.running();
+    if (over_pause && !must_run) {
         session_event("pause menu closed; still paused");
         return false;
     }
-    audio_resume();
+    if (!g_app.background) audio_resume();
     restart_pacing();
     session_event("game resumed");
-    return savestate_chosen;
+    return must_run;
 }
 
 // The name of what resumes from the pause, for the hint: the first key bound to `pause`,
@@ -3218,9 +4377,11 @@ void draw_pause_label() {
     draw->AddText(bold, size, ImVec2(at.x + 3, at.y + 3), IM_COL32(0, 0, 0, 160), title);
     draw->AddText(bold, size, at, IM_COL32_WHITE, title);
     const std::string hint = L("Press ") + resume_input_name() + L(" to resume");
-    const ImVec2 hsize = ImGui::CalcTextSize(hint.c_str());
-    draw->AddText(ImVec2(vp->Pos.x + (vp->Size.x - hsize.x) / 2, at.y + tsize.y + 8), IM_COL32(220, 220, 230, 220),
-                  hint.c_str());
+    const float hint_size = std::clamp(vp->Size.y / 36.0f, 14.0f, 40.0f);
+    ImFont* regular = ImGui::GetFont();
+    const ImVec2 hsize = regular->CalcTextSizeA(hint_size, FLT_MAX, 0, hint.c_str());
+    draw->AddText(regular, hint_size, ImVec2(vp->Pos.x + (vp->Size.x - hsize.x) / 2, at.y + tsize.y + 8),
+                  IM_COL32(220, 220, 230, 220), hint.c_str());
 }
 
 // The pause shortcut. The game stops as in the menu; the picture is dimmed with "Paused" over
@@ -3230,25 +4391,42 @@ void draw_pause_label() {
 // on top (closing it returns to this pause unless a savestate was chosen); screenshots and
 // fullscreen keep working.
 void run_pause() {
+    flush_overlay_save();
     constexpr uint64_t kDoubleTapNs = 350000000;
     g_in.want_pause = false;
     ensure_ui();
     audio_pause();
     session_event("game paused");
     DiscordPausedScope discord;
+    MenuVsyncScope menu_vsync;
     NTR_LOG("[host] paused at frame %llu\n", (unsigned long long)g_clock.frame);
     const uint64_t began = SDL_GetTicksNS();
     bool frozen = false;
     uint64_t first_tap = 0;  // while frozen: when the first press of a double press came
     bool paused = true;
     while (paused) {
+        if (diag_termination_requested()) quit("terminated by signal");
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_EVENT_QUIT) quit("closed the window");
+            if (ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+                if (g_sub.window && ev.window.windowID == g_sub.id) {
+                    dismiss_second_window();
+                    continue;
+                }
+                if (g_video.window && ev.window.windowID == SDL_GetWindowID(g_video.window)) quit("closed the window");
+            }
             ui::track_input_device(ev);
             if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED) gamepad_hotplug(ev);
             track_focus(ev);
             track_audio_device(ev);
+            if (ev.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED &&
+                (!g_video.window || ev.window.windowID == SDL_GetWindowID(g_video.window))) {
+                display_changed();
+            } else if (ev.type == SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED ||
+                       ev.type == SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED) {
+                display_changed();
+            }
             if (ev.type == SDL_EVENT_WILL_ENTER_BACKGROUND) {  // the game runs for the suspend state
                 enter_background();
                 paused = false;
@@ -3273,7 +4451,7 @@ void run_pause() {
             }
             if (event_is(ev, kBindScreenshot)) take_screenshot();
             if (event_is(ev, kBindFullscreen)) flip_fullscreen();
-            ui::process_event(ev);
+            if (!is_second_window_ui_event(ev)) ui::process_event(ev);
         }
         diag_frame(g_clock.frame);  // paused is not hung: keep the watchdog quiet
         const bool dimmed = !frozen && SDL_GetTicksNS() - began >= kDoubleTapNs;
@@ -3289,11 +4467,12 @@ void run_pause() {
         if (dimmed) draw_pause_label();
         ui::end_frame(g_video.renderer);
         draw_toast();
+        draw_second_window(dimmed);
         SDL_RenderPresent(g_video.renderer);
         idle_wait();
     }
     apply_video_settings();
-    audio_resume();
+    if (!g_app.background) audio_resume();
     forget_held_keys();
     restart_pacing();
     session_event("game resumed");
@@ -3303,6 +4482,7 @@ void run_pause() {
 // of every windowed frame.
 void end_windowed_frame() {
     handle_events();
+    flush_overlay_save_if_due();
     record_frame_input();
     if (g_in.want_pause) run_pause();
     if (g_in.want_menu) open_menu();
@@ -3374,7 +4554,9 @@ void check_choice(const char* key, std::initializer_list<const char*> allowed, c
     for (const char* a : allowed) {
         if (same_text(value, a)) return;
     }
-    cfg.warn(*cfg.find("video", key), "\"" + value + "\" " + message);
+    if (const Config::Entry* entry = cfg.find("video", key)) {
+        cfg.warn(*entry, "\"" + value + "\" " + message);
+    }
 }
 
 // ===========================================================================================
@@ -3392,15 +4574,21 @@ void read_test_environment() {
             p = *stop == ',' ? stop + 1 : stop;
         }
     }
-    if (const char* p = std::getenv("NTR_SCREENSHOT")) g_auto.bmp_pattern = p;
+    if (const char* p = SDL_getenv("NTR_SCREENSHOT")) g_auto.bmp_pattern = p;
     g_auto.exit_frame = env_number("NTR_EXIT_FRAME");
-    if (const char* spec = std::getenv("NTR_WINDOW_SHOT")) {
+    if (const char* spec = SDL_getenv("NTR_WINDOW_SHOT")) {
         if (const char* colon = std::strchr(spec, ':')) {
             g_auto.window_bmp_frame = std::strtoull(spec, nullptr, 10);
             g_auto.window_bmp_path = colon + 1;
         }
     }
-    if (const char* spec = std::getenv("NTR_MENU_SHOT")) {
+    if (const char* spec = SDL_getenv("NTR_SECOND_WINDOW_SHOT")) {
+        if (const char* colon = std::strchr(spec, ':')) {
+            g_auto.second_window_bmp_frame = std::strtoull(spec, nullptr, 10);
+            g_auto.second_window_bmp_path = colon + 1;
+        }
+    }
+    if (const char* spec = SDL_getenv("NTR_MENU_SHOT")) {
         if (const char* colon = std::strchr(spec, ':')) {
             g_auto.menu_shot_frame = std::strtoull(spec, nullptr, 10);
             g_auto.menu_shot_path = colon + 1;
@@ -3423,12 +4611,12 @@ void read_test_environment() {
         }
     }
     if (const char* s = std::getenv("NTR_INPUT")) add_input_spans(s);
-    if (const char* to = std::getenv("NTR_BOT_TO")) {
-        g_auto.bot_out = std::fopen(to, "w");
-        if (const char* from = std::getenv("NTR_BOT_FROM")) g_auto.bot_in = std::fopen(from, "r");
+    if (const char* to = SDL_getenv("NTR_BOT_TO")) {
+        g_auto.bot_out = open_file(fs_path(to), "w");
+        if (const char* from = SDL_getenv("NTR_BOT_FROM")) g_auto.bot_in = open_file(fs_path(from), "r");
         g_auto.bot_every = std::max<uint64_t>(1, env_number("NTR_BOT_EVERY"));
     }
-    if (const char* path = std::getenv("NTR_REPLAY")) read_recording(path);
+    if (const char* path = SDL_getenv("NTR_REPLAY")) read_recording(path);
     if (const char* s = std::getenv("NTR_PEEK")) std::sscanf(s, "%x:%u", &g_auto.peek_addr, &g_auto.peek_len);
     if (const char* s = std::getenv("NTR_POKE")) {
         for_each_piece(s, ';', [](const std::string& piece) {
@@ -3438,8 +4626,8 @@ void read_test_environment() {
                 g_auto.pokes.push_back({from, to, addr, uint8_t(value)});
         });
     }
-    if (const char* p = std::getenv("NTR_WAV")) {
-        g_sound.wav = std::fopen(p, "wb");
+    if (const char* p = SDL_getenv("NTR_WAV")) {
+        g_sound.wav = open_file(fs_path(p), "wb");
         if (g_sound.wav) wav_header(g_sound.wav, 0);
     }
     apply_interpolation();  // headless too (start_audio is only for a window)
@@ -3499,7 +4687,10 @@ void rewind_tick() {
 
 void apply_pokes() {
     for (const Poke& p : g_auto.pokes) {
-        if (in_span(g_clock.frame, p.from, p.to)) wr8(p.addr, p.value);
+        if (in_span(g_clock.frame, p.from, p.to)) {
+            wr8(p.addr, p.value);
+            achievements_casual("debug");
+        }
     }
 }
 
@@ -3517,7 +4708,7 @@ void log_peek() {
 }
 
 void dump_main_ram(const char* pattern) {
-    FILE* f = std::fopen(with_frame(pattern).c_str(), "wb");
+    FILE* f = open_file(fs_path(with_frame(pattern)), "wb");
     if (!f) return;
     std::vector<uint8_t> ram(kMainRamSize);
     for (uint32_t i = 0; i < kMainRamSize; i++) ram[i] = rd8(0x02000000u + i);
@@ -3533,7 +4724,7 @@ void write_captures(const uint32_t* top, int top_scale, const uint32_t* bottom, 
     if (g_auto.bmp_frames.count(g_clock.frame)) {  // the picture plus a state dump, like F8
         save_bmp(with_frame(g_auto.bmp_pattern), top, top_scale, bottom, bottom_scale, scale, margins);
         debug_dump("screenshot");
-        if (const char* ram = std::getenv("NTR_RAM_DUMP")) dump_main_ram(ram);
+        if (const char* ram = SDL_getenv("NTR_RAM_DUMP")) dump_main_ram(ram);
     }
     if (!g_auto.bot_bmp.empty()) {
         save_bmp(g_auto.bot_bmp, top, top_scale, bottom, bottom_scale, 1, margins);
@@ -3547,6 +4738,8 @@ void write_captures(const uint32_t* top, int top_scale, const uint32_t* bottom, 
 // Headless: accumulates the time between frames for the report at exit.
 void bench_tick() {
     const uint64_t now = SDL_GetTicksNS();
+    bool drew_3d = false;
+    const uint64_t scaled = gpu_take_scaled_work(drew_3d);
     if (g_clock.bench_prev) {
         const uint64_t ns = now - g_clock.bench_prev;
         g_clock.bench_ns += ns;
@@ -3555,6 +4748,9 @@ void bench_tick() {
         if (ns > g_clock.bench_worst_ns) {
             g_clock.bench_worst_ns = ns;
             g_clock.bench_worst_frame = g_clock.frame;
+        }
+        if (g_app.benchmark.running()) {
+            benchmark_frame(ns, scaled, drew_3d, false);
         }
     }
     g_clock.bench_prev = now;
@@ -3574,7 +4770,9 @@ void save_window_bmp() {
 
 [[noreturn]] void abandon_setup() {
     NTR_LOG("[setup] closed by the player\n");
-    SDL_Quit();
+    g_online.stop();
+    shutdown_runtime_workers();
+    if (!g_app.headless) shutdown_sdl();
     std::exit(0);
 }
 
@@ -3606,9 +4804,14 @@ void paint_setup(const std::vector<const char*>& lines, double progress) {
 void setup_wait(const std::atomic<bool>& done, const std::vector<const char*>& lines,
                 const std::atomic<double>* progress) {
     while (!done) {
+        if (diag_termination_requested()) abandon_setup();
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_EVENT_QUIT) abandon_setup();
+            if (ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+                if (g_sub.window && ev.window.windowID == g_sub.id) dismiss_second_window();
+                else abandon_setup();
+            }
         }
         paint_setup(lines, progress ? progress->load() : -1);
         idle_wait();
@@ -3696,53 +4899,8 @@ SDL_Surface* banner_icon(const uint8_t* tiles, const uint16_t* palette, int zoom
     return s;
 }
 
-}  // namespace
-
-void host_write_top_screen(const std::string& path, int width, int height) { write_top_screen(path, width, height); }
-
-// ===========================================================================================
-// Public entry points
-// ===========================================================================================
-
-bool host_fast_forward() { return fast_forward(); }
-// A screenshot asked for is taken from a frame that is drawn in full.
-bool host_light_frame() {
-    // g_clock.frame counts the frames presented: the one being emulated is the next.
-    const bool forced = g_auto.light_to && in_span(g_clock.frame + 1, g_auto.light_from, g_auto.light_to);
-    return (g_clock.skip_present || forced) && !g_in.want_screenshot;
-}
-
-double host_frame_load() {
-    if (!g_app.throttle || fast_forward() || !g_clock.pacer.period()) return 0;
-    return std::max(0.0, g_clock.pacer.shown_work_ns()) / double(g_clock.pacer.period());
-}
-
-namespace {
-bool g_reset_requested = false;
-}  // namespace
-
-void host_request_reset(uint32_t parameter) {
-    NTR_LOG("[host] the game resets the system (parameter %08X)\n", parameter);
-    // The new process reads it at boot (boot.cpp); a savestate to load would undo the reset.
-    SDL_setenv_unsafe("NTR_RESET_PARAMETER", std::to_string(parameter).c_str(), 1);
-    SDL_unsetenv_unsafe("NTR_STATE_LOAD");
-    g_reset_requested = true;
-}
-
-const Config& host_config() { return g_app.config; }
-
-void host_config_edit(bool (*edit)(Config& config)) {
-    if (edit(g_app.config) && !g_app.config_path.empty() && !config_save(g_app.config_path, g_app.config))
-        NTR_LOG("[config] could not write %s\n", g_app.config_path.c_str());
-}
-
-void host_set_command_line(const std::vector<std::string>& args) { g_app.command_line = args; }
-
-// The cartridge banner (pointer at header 0x68): tiles at +0x20, 16 BGR555 colors at +0x220.
-// It is read from the player's own cartridge each launch; the executable carries nothing of
-// the game.
-void host_set_cartridge_icon() {
-    if (!g_video.window) return;
+void apply_cartridge_icon(SDL_Window* window) {
+    if (!window) return;
     const uint32_t banner = rom_read32(0x68);
     if (banner == 0) return;
     uint8_t tiles[512];
@@ -3758,11 +4916,93 @@ void host_set_cartridge_icon() {
             SDL_DestroySurface(alt);
         }
     }
-    if (!SDL_SetWindowIcon(g_video.window, icon)) NTR_LOG("[host] window icon: %s\n", SDL_GetError());
+    if (!SDL_SetWindowIcon(window, icon)) NTR_LOG("[host] window icon: %s\n", SDL_GetError());
     SDL_DestroySurface(icon);
 }
 
+}  // namespace
+
+void host_write_top_screen(const std::string& path, int width, int height) { write_top_screen(path, width, height); }
+
+// ===========================================================================================
+// Public entry points
+// ===========================================================================================
+
+bool host_fast_forward() { return fast_forward(); }
+// A screenshot asked for is taken from a frame that is drawn in full.
+bool host_light_frame() {
+    // g_clock.frame counts the frames presented: the one being emulated is the next.
+    const bool forced = g_auto.light_to && in_span(g_clock.frame + 1, g_auto.light_from, g_auto.light_to);
+    return (g_clock.skip_present || g_clock.cap_present || forced) && !g_in.want_screenshot;
+}
+
+double host_frame_load() {
+    if (!g_app.throttle || fast_forward() || !g_clock.pacer.cycle_period()) return 0;
+    return std::max(0.0, g_clock.pacer.cycle_work_ns()) / double(g_clock.pacer.cycle_period());
+}
+
+namespace {
+bool g_reset_requested = false;
+uint32_t g_reset_parameter = 0;
+}  // namespace
+
+void host_request_reset(uint32_t parameter) {
+    NTR_LOG("[host] the game resets the system (parameter %08X)\n", parameter);
+    // Stored in host state and forwarded to the relaunched child via SDL_Environment (no
+    // parent-process environment mutation while worker threads are active).
+    g_reset_parameter = parameter;
+    g_reset_requested = true;
+}
+
+const Config& host_config() { return g_app.config; }
+
+void host_config_edit(bool (*edit)(Config& config)) {
+    if (edit(g_app.config)) {
+        g_app.overlay_save_debounce.clear();
+        if (!g_app.config_path.empty() && !config_save(g_app.config_path, g_app.config))
+            NTR_LOG("[config] could not write %s\n", g_app.config_path.c_str());
+    }
+}
+
+void host_set_command_line(const std::vector<std::string>& args) { g_app.command_line = args; }
+
+// The cartridge banner (pointer at header 0x68): tiles at +0x20, 16 BGR555 colors at +0x220.
+// It is read from the player's own cartridge each launch; the executable carries nothing of
+// the game.
+void host_set_cartridge_icon() {
+    g_video.has_cartridge_icon = true;
+    apply_cartridge_icon(g_video.window);
+    if (g_sub.window) apply_cartridge_icon(g_sub.window);
+}
+
+namespace {
+std::string g_base_path_override;
+std::string g_data_path_override;
+
+std::string ensure_trailing_slash(std::string dir) {
+    if (!dir.empty() && dir.back() != '/' && dir.back() != '\\') dir += '/';
+    return dir;
+}
+}  // namespace
+
+void host_set_paths(const std::string& base_dir, const std::string& data_dir) {
+    g_base_path_override = ensure_trailing_slash(base_dir);
+    g_data_path_override = ensure_trailing_slash(data_dir);
+    if (!g_data_path_override.empty()) {
+        std::error_code ec;
+        std::filesystem::create_directories(fs_path(g_data_path_override), ec);
+    }
+}
+
+void host_set_module_mode(bool enabled, bool preserve_suspend_state, bool preserve_phone_layout) {
+    android_set_module_mode(enabled);
+    if (enabled) {
+        config_set_mobile_defaults(preserve_phone_layout, preserve_suspend_state);
+    }
+}
+
 std::string host_base_path() {
+    if (!g_base_path_override.empty()) return g_base_path_override;
 #ifdef __ANDROID__
     return android_files_dir();  // the app's own folder: its package is read-only
 #else
@@ -3772,6 +5012,7 @@ std::string host_base_path() {
 }
 
 std::string host_data_path() {
+    if (!g_data_path_override.empty()) return g_data_path_override;
     static const std::string dir = [] {
         const std::string env = env_folder("NTR_DATA_DIR");
         if (env.empty()) return host_base_path();
@@ -3792,15 +5033,16 @@ std::string host_shots_path() {
 bool host_init() {
     read_test_environment();
     const bool headless = std::getenv("NTR_HEADLESS") != nullptr;
-    const bool scripted = std::getenv("NTR_INPUT") || std::getenv("NTR_REPLAY") || std::getenv("NTR_BOT_TO");
+    const bool scripted = std::getenv("NTR_INPUT") || SDL_getenv("NTR_REPLAY") || SDL_getenv("NTR_BOT_TO");
     const bool player = !headless && !scripted;
     if (player || std::getenv("NTR_RECORD")) replay_enable();
     if (player) session_track();
     diag_init(!headless);
+    diag_install_termination_handlers();
 
     // Settings. Old file names are migrated first (2.1.b): the .pak stays next to the game,
     // the rest moves with the data.
-    const char* config_env = std::getenv("NTR_CONFIG");
+    const char* config_env = SDL_getenv("NTR_CONFIG");
     if (!headless) {
         migrate_file_names(host_base_path(), false);
         if (host_data_path() != host_base_path()) migrate_file_names(host_data_path(), false);
@@ -3825,15 +5067,23 @@ bool host_init() {
     } else {
         apply_3d_scale(cfg, AutoResolution::kStartScale);  // auto measures only in a window
     }
-    gpu3d_set_interpolate(cfg.get_bool("video", "interpolate_3d"));
+    gpu3d_set_interpolate(cfg.get_bool("video", "interpolate_3d") && fps_cap_setting() != 30);
     gpu3d_set_smooth_textures(cfg.get_bool("video", "smooth_textures"));
     g_in.ff_speed = cfg.get_int("game", "fast_forward_speed", 2, 10);
     read_layout_settings();
     setup_rewind();  // done again below once the window exists
-    if (headless) return true;
+    if (headless) {
+        if (benchmark_flag_enabled(std::getenv("NTR_BENCHMARK"), g_app.command_line)) {
+            start_benchmark(BenchmarkConfig::from_env(), true, false);
+        }
+        start_online_if_enabled();
+        return true;
+    }
 
     // The window.
     SDL_SetMainReady();
+    // Keep our async-signal-safe SIGINT/SIGTERM handlers instead of SDL's own.
+    SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
 #ifdef __ANDROID__
     // Any way the phone is held (the phone layout follows); the back button reaches the game
     // (the pause menu) instead of closing the app.
@@ -3842,6 +5092,7 @@ bool host_init() {
 #endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         NTR_LOG("[host] SDL_Init failed: %s\n", SDL_GetError());
+        shutdown_runtime_workers();
         return false;
     }
     int scale = int(env_number("NTR_SCALE"));
@@ -3861,11 +5112,18 @@ bool host_init() {
     if (g_video.window) g_video.renderer = make_renderer(g_video.window, api);
     if (!g_video.renderer) {
         NTR_LOG("[host] cannot create the window: %s\n", SDL_GetError());
+        if (g_video.window) {
+            SDL_DestroyWindow(g_video.window);
+            g_video.window = nullptr;
+        }
+        shutdown_runtime_workers();
+        SDL_Quit();
         return false;
     }
     NTR_LOG("[host] renderer: %s\n", g_video.renderer_name.c_str());
     check_choice("filter", {"nearest", "linear", "sharp", "lcd"}, "is not nearest, linear, sharp or lcd");
     check_choice("vsync", {"auto", "on", "off"}, "is not auto, on or off");
+    check_choice("fps_cap", {"60", "30"}, "is not 60 or 30");
     check_choice("post_aa", {"off", "fxaa", "smaa"}, "is not off, fxaa or smaa");
     check_choice("upscaler", {"off", "fsr1"}, "is not off or fsr1");
     apply_video_settings();
@@ -3893,6 +5151,10 @@ bool host_init() {
     apply_vsync();
     g_clock.fps_since = SDL_GetTicksNS();
     restart_pacing();
+    if (benchmark_flag_enabled(std::getenv("NTR_BENCHMARK"), g_app.command_line)) {
+        start_benchmark(BenchmarkConfig::from_env(), true, false);
+    }
+    start_online_if_enabled();
     return true;
 }
 
@@ -3957,11 +5219,13 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     }
     diag_frame(g_clock.frame);
     trace_frame(g_clock.frame);
+    if (diag_termination_requested()) quit("terminated by signal");
     play_spans();
     bot_exchange();
     drive_virtual_pad();
     stylus_tick();
     discord_frame(g_clock.frame);
+    tick_online();
     apply_pokes();
     log_peek();
     const int margins[2] = {top_margin, bottom_margin};
@@ -3975,7 +5239,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     }
     if (g_reset_requested) {
         g_reset_requested = false;
-        relaunch();
+        relaunch(g_reset_parameter);
     }
     if (g_auto.exit_frame && g_clock.frame >= g_auto.exit_frame) {
         NTR_LOG("[host] exiting after %llu frames\n", (unsigned long long)g_clock.frame);
@@ -3990,9 +5254,12 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
         (g_clock.frame - g_auto.stall_from) % g_auto.stall_every == 0) {
         SDL_Delay(uint32_t(g_auto.stall_ms));  // NTR_STALL: a hiccup, as a busy machine has
     }
-    // Fast forward shows only every ff_speed-th frame (about 60 pictures per second); locked to
-    // the display, a frame after a missed refresh is not shown either (catching up).
-    if ((fast_forward() && g_clock.frame % uint64_t(g_in.ff_speed) != 0) || g_clock.skip_present || g_app.background) {
+    // Fast forward shows every (ff_speed * present_div)-th frame (60 or 30 pictures/s); with
+    // fps_cap = 30 every second frame is skipped from presentation while simulation keeps 60 Hz;
+    // locked to the display, a frame after a missed refresh is not shown either (catching up).
+    const uint64_t ff_step = uint64_t(g_in.ff_speed) * uint64_t(g_clock.pacer.present_div());
+    if ((fast_forward() && g_clock.frame % ff_step != 0) || g_clock.skip_present || g_clock.cap_present ||
+        g_app.background) {
         if (g_clock.skip_present) g_clock.skipped++;
         end_windowed_frame();
         return;
@@ -4000,20 +5267,26 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     upload_screens(top, top_scale, top_margin, bottom, bottom_scale, bottom_margin);
     SDL_SetRenderDrawColor(g_video.renderer, 0, 0, 0, 255);
     SDL_RenderClear(g_video.renderer);
-    draw_layout(0, 0, 1);
-    draw_touch_controls();
-    draw_stylus_cursor();
+    draw_layout(0, 0, 1, true);
+    draw_imgui_overlays();
     draw_toast();
-    draw_achievement_banner();
-    if (g_clock.frame == g_auto.window_bmp_frame) save_window_bmp();
+    draw_benchmark_hud();
+    draw_online_hud();
+    if (g_auto.window_bmp_frame && g_clock.frame >= g_auto.window_bmp_frame) {
+        save_window_bmp();
+        g_auto.window_bmp_frame = 0;
+    }
     // From the first frame shown at or after it (a frame caught up unseen would miss it).
     if (g_auto.menu_shot_frame && g_clock.frame >= g_auto.menu_shot_frame) {
         g_in.want_menu = true;
         g_auto.menu_shot_frame = 0;
     }
+    draw_second_window(false);
     const uint64_t before = SDL_GetTicksNS();
+    if (const uint64_t hold = g_clock.pacer.pre_present_sleep_ns(before, fast_forward())) SDL_DelayPrecise(hold);
     SDL_RenderPresent(g_video.renderer);
-    g_clock.present_wait = SDL_GetTicksNS() - before;
+    // Only attribute present duration to display wait when vsync is actually enabled.
+    g_clock.present_wait = g_video.vsync ? SDL_GetTicksNS() - before : 0;
     g_clock.shown++;
     end_windowed_frame();
 }
@@ -4023,7 +5296,10 @@ void host_audio_push(const int16_t* frames, size_t count) {
         std::fwrite(frames, 4, count, g_sound.wav);
         g_sound.wav_frames += uint32_t(count);
     }
-    if (!g_sound.stream || g_in.rewinding || count == 0) return;
+    if (!g_sound.stream || g_in.rewinding || g_app.background || count == 0) return;
+    // Grow reusable audio buffers outside the stream lock so the locked path never allocates.
+    if (g_sound.fade_buf.size() < count * 2) g_sound.fade_buf.resize(count * 2);
+    if (g_sound.silence_buf.empty()) g_sound.silence_buf.assign(4096 * 2, 0);
     SDL_LockAudioStream(g_sound.stream);  // the audio thread's callback reads the history
     const int queued = SDL_GetAudioStreamQueued(g_sound.stream) / 4;
     const int missing = g_sound.missing.exchange(0);
@@ -4038,15 +5314,20 @@ void host_audio_push(const int16_t* frames, size_t count) {
     SDL_SetAudioStreamFrequencyRatio(g_sound.stream, float(d.ratio));
     if (d.push) {
         if (d.silence > 0) {
-            const std::vector<int16_t> silence(size_t(d.silence) * 2);
-            SDL_PutAudioStreamData(g_sound.stream, silence.data(), int(silence.size() * 2));
-            g_sound.history.push(silence.data(), d.silence);
+            const int chunk_cap = int(g_sound.silence_buf.size() / 2);
+            int rem = d.silence;
+            while (rem > 0) {
+                const int n = std::min(rem, chunk_cap);
+                SDL_PutAudioStreamData(g_sound.stream, g_sound.silence_buf.data(), n * 4);
+                g_sound.history.push(g_sound.silence_buf.data(), n);
+                rem -= n;
+            }
         }
         if (d.fade_in || d.fade_out) {
-            std::vector<int16_t> faded(frames, frames + count * 2);
-            audio_fade(faded.data(), int(count), d.fade_in, d.fade_out);
-            SDL_PutAudioStreamData(g_sound.stream, faded.data(), int(count * 4));
-            g_sound.history.push(faded.data(), int(count));
+            std::memcpy(g_sound.fade_buf.data(), frames, count * 4);
+            audio_fade(g_sound.fade_buf.data(), int(count), d.fade_in, d.fade_out);
+            SDL_PutAudioStreamData(g_sound.stream, g_sound.fade_buf.data(), int(count * 4));
+            g_sound.history.push(g_sound.fade_buf.data(), int(count));
         } else {
             SDL_PutAudioStreamData(g_sound.stream, frames, int(count * 4));
             g_sound.history.push(frames, int(count));
@@ -4068,15 +5349,12 @@ uint16_t host_extkeys() {
 
 // The point the game gets: inside the 256x192 screen (see touch_reach).
 bool host_touch(int& x, int& y) {
-    x = std::clamp(g_in.touch_x, 0, kScreenWidth - 1);
-    y = std::clamp(g_in.touch_y, 0, kScreenHeight - 1);
+    widescreen_clamp_touch_4_3(g_in.touch_x, g_in.touch_y, x, y);
     return pen_down();
 }
 
 bool host_touch_wide(int& x, int& y) {
-    const int reach = touch_reach();
-    x = std::clamp(g_in.touch_x, -reach, kScreenWidth - 1 + reach);
-    y = std::clamp(g_in.touch_y, 0, kScreenHeight - 1);
+    widescreen_clamp_touch_wide(g_in.touch_x, g_in.touch_y, touch_reach(), x, y);
     return pen_down();
 }
 

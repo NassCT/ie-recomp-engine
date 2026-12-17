@@ -20,20 +20,22 @@
 // stages (GBATEK, "DS Sound"). The samples of each frame are handed to the host at vblank.
 #include <algorithm>
 #include <cctype>
-#include <chrono>
 #include <cmath>
 #include <cstdlib>
-#include <future>
 #include <map>
 #include <memory>
 #include <set>
-#include <thread>
 #include <vector>
 
 #include "pxi.h"
 #include "runtime.h"
 
 namespace ntr {
+
+struct MusicLoadState;
+std::shared_ptr<MusicLoadState> music_load_track_slot(const std::string& name);
+bool music_slot_ready(const MusicLoadState& slot);
+std::shared_ptr<const MusicTrack> music_slot_take(const MusicLoadState& slot);
 
 namespace {
 
@@ -172,15 +174,16 @@ uint32_t adpcm_code(const Voice& v, int32_t k) {
 // forward (the last 4 samples stay at hand); a jump further back means the voice looped, so
 // it restarts from the loop point state.
 int16_t adpcm_fetch(Voice& v, int32_t n) {
-    if (n <= v.adpcm_decoded && n > v.adpcm_decoded - 4 && n >= 0) return v.recent[n & 3];
+    if (n < 0) return 0;
+    if (n <= v.adpcm_decoded && n > v.adpcm_decoded - 4) return v.recent[n & 3];
+    const uint32_t loop_point = v.loop_start > 4 ? (v.loop_start - 4) * 2 : 0;  // first sample of the loop
     if (n < v.adpcm_decoded) {
         v.adpcm_sample = v.loop_sample;
         v.adpcm_index = v.loop_index;
-        v.adpcm_decoded = (int32_t(v.loop_start) * 2 - 8) - 1;
+        v.adpcm_decoded = int32_t(loop_point) - 1;
         if (v.adpcm_decoded >= 0) v.recent[v.adpcm_decoded & 3] = int16_t(v.loop_sample);
         if (n == v.adpcm_decoded) return int16_t(v.adpcm_sample);
     }
-    const uint32_t loop_point = v.loop_start * 2 - 8;  // first sample of the loop
     while (v.adpcm_decoded < n) {
         int32_t k = v.adpcm_decoded + 1;
         adpcm_step(v.adpcm_sample, v.adpcm_index, adpcm_code(v, k));
@@ -356,18 +359,20 @@ int32_t channel_level(const Voice& v) { return factor(v.volume) >> kShift[v.shif
 constexpr uint32_t kSwdlMagic = 0x6C647773;  // "swdl"
 constexpr uint32_t kSmdlMagic = 0x6C646D73;  // "smdl"
 constexpr uint32_t kRamStart = 0x02000000, kRamEnd = 0x02400000;
+constexpr uint32_t kBankHeaderSize = 0x30;   // magic, size (+8), 16-byte name (+0x20..+0x2F)
 constexpr uint32_t kBankReach = 0x100000;    // how far before a sample its bank's header is looked for
+constexpr uint32_t kSeqReach = 0x20000;
 constexpr int kFadeIn = 330;                 // samples (10 ms)
 constexpr int kIdleBeforeFade = 32728;       // 1 s without a note of the bank
 constexpr int kFadeOut = 16364;              // 0.5 s
 constexpr int kIdleBeforeForget = 3 * 32728; // then the track starts over at the bank's next note
 constexpr int kStreamFadeOut = 4091;         // a stream's channels stopped: 0.125 s
 
-using TrackFuture = std::shared_future<std::shared_ptr<const MusicTrack>>;
-
 struct MusicPlayer {
     std::string name;
-    TrackFuture track;     // decoded in the background
+    std::shared_ptr<MusicLoadState> pending;  // lock-free atomic handoff from the background decoder
+    std::shared_ptr<const MusicTrack> ready;  // published once decoded
+    bool loaded = false;
     size_t pos = 0;        // in frames
     int gain = 0;          // 0 to kFadeOut
     int idle = 0;          // samples since a channel of the bank last sounded
@@ -393,30 +398,40 @@ std::vector<uint32_t> g_stream_ring;   // the ring buffer's addresses, as the ch
 std::string bank_at(uint32_t addr, bool& music) {
     music = false;
     if (addr < kRamStart || addr >= kRamEnd) return {};
-    const uint32_t floor = addr - std::min(addr - kRamStart, kBankReach);
-    for (uint32_t p = addr & ~3u; p >= floor && p >= kRamStart; p -= 4) {
-        if (rd32(p) != kSwdlMagic) continue;
-        if (addr >= p + rd32(p + 8)) return {};  // after the end of the nearest bank: none
-        std::string name;
-        for (uint32_t k = 0; k < 16; k++) {
-            const char ch = char(rd8(p + 0x20 + k));
-            if (ch == '\0' || ch == '.') break;
-            if (ch < ' ' || ch > '~') return {};
-            name += char(std::tolower(static_cast<unsigned char>(ch)));
-        }
-        // the sequence: a "smdl" that ends before the bank, with the same name
-        for (uint32_t q = p - 4; q + 0x20000 >= p && q >= kRamStart; q -= 4) {
-            if (rd32(q) != kSmdlMagic || q + rd32(q + 8) > p) continue;
-            std::string seq;
+    const uint32_t max_header = (kRamEnd - kBankHeaderSize) & ~3u;
+    const uint32_t floor = (addr - std::min(addr - kRamStart, kBankReach)) & ~3u;
+    uint32_t p = std::min(addr & ~3u, max_header);
+    for (;;) {
+        if (rd32(p) == kSwdlMagic) {
+            if (addr - p >= rd32(p + 8)) return {};  // after the end of the nearest bank: none
+            std::string name;
             for (uint32_t k = 0; k < 16; k++) {
-                const char ch = char(rd8(q + 0x20 + k));
+                const char ch = char(rd8(p + 0x20 + k));
                 if (ch == '\0' || ch == '.') break;
-                seq += char(std::tolower(static_cast<unsigned char>(ch)));
+                if (ch < ' ' || ch > '~') return {};
+                name += char(std::tolower(static_cast<unsigned char>(ch)));
             }
-            music = seq == name;
-            break;
+            // the sequence: a "smdl" that ends before the bank, with the same name
+            if (p - kRamStart >= kBankHeaderSize) {
+                const uint32_t seq_floor = (p - std::min(p - kRamStart, kSeqReach)) & ~3u;
+                for (uint32_t q = p - kBankHeaderSize;; q -= 4) {
+                    if (rd32(q) == kSmdlMagic && rd32(q + 8) <= p - q) {
+                        std::string seq;
+                        for (uint32_t k = 0; k < 16; k++) {
+                            const char ch = char(rd8(q + 0x20 + k));
+                            if (ch == '\0' || ch == '.') break;
+                            seq += char(std::tolower(static_cast<unsigned char>(ch)));
+                        }
+                        music = seq == name;
+                        break;
+                    }
+                    if (q <= seq_floor || q - kRamStart < 4) break;
+                }
+            }
+            return name;
         }
-        return name;
+        if (p <= floor || p - kRamStart < 4) break;
+        p -= 4;
     }
     return {};
 }
@@ -425,7 +440,7 @@ std::string bank_at(uint32_t addr, bool& music) {
 // 1.2 MB apart in main RAM): true when a "smdl" named `name` is anywhere in main RAM. Only for
 // the NTR_LOG_MUSIC log, once per bank name.
 bool sequence_in_ram(const std::string& name) {
-    for (uint32_t q = kRamStart; q + 0x30 <= kRamEnd; q += 4) {
+    for (uint32_t q = kRamStart; q + kBankHeaderSize <= kRamEnd; q += 4) {
         if (rd32(q) != kSmdlMagic) continue;
         std::string seq;
         for (uint32_t k = 0; k < 16; k++) {
@@ -438,26 +453,9 @@ bool sequence_in_ram(const std::string& name) {
     return false;
 }
 
-// Decodes music/<name>.wav on a thread of its own (a promise: a player dropped meanwhile does
-// not wait for it).
-TrackFuture load_track(const std::string& name) {
-    auto promise = std::make_shared<std::promise<std::shared_ptr<const MusicTrack>>>();
-    TrackFuture future = promise->get_future().share();
-    std::thread([promise, name] {
-        std::vector<uint8_t> wav;
-        auto track = std::make_shared<MusicTrack>();
-        std::string error;
-        if (!mods_music(name, wav)) {
-            promise->set_value(nullptr);
-        } else if (!music_decode_wav(wav, *track, error)) {
-            NTR_LOG("[music] music/%s.wav: %s\n", name.c_str(), error.c_str());
-            promise->set_value(nullptr);
-        } else {
-            promise->set_value(track);
-        }
-    }).detach();
-    return future;
-}
+// Decodes music/<name>.wav on the shared joinable music loader thread (mod_music.cpp) and
+// publishes completion through a lock-free atomic slot.
+std::shared_ptr<MusicLoadState> load_track(const std::string& name) { return music_load_track_slot(name); }
 
 // Channel `ch` (set up as `v`) plays the stream's ring buffer: a looped PCM16 sample outside
 // the wave banks, the first ones after the file was opened, or at the same address.
@@ -518,8 +516,20 @@ void music_key_on(int ch) {
     pl.start_volume = channel_level(g_voices[ch]);
     const std::string file = pl.stream ? name.substr(1) : name;
     NTR_LOG("[music] %s: the mod's track starts\n", file.c_str());
-    pl.track = load_track(file);
+    pl.pending = load_track(file);
     g_players.push_back(std::move(pl));
+}
+
+// Polls pending background decodes via lock-free atomic acquire loads once per mix block,
+// avoiding any synchronization inside the 32,728 Hz sample loop.
+void music_poll_pending() {
+    for (MusicPlayer& pl : g_players) {
+        if (pl.loaded || !pl.pending) continue;
+        if (!music_slot_ready(*pl.pending)) continue;
+        pl.ready = music_slot_take(*pl.pending);
+        pl.pending.reset();
+        pl.loaded = true;
+    }
 }
 
 // Adds the mod tracks' next sample to the mix (16.8 fixed point, as the channels).
@@ -542,8 +552,8 @@ void music_mix(int64_t& sum_l, int64_t& sum_r) {
         }
         const bool fading = pl.idle >= (pl.stream ? 1 : kIdleBeforeFade);
         if (fading && pl.gain == 0) continue;  // silent: keeps its place
-        if (pl.track.wait_for(std::chrono::seconds(0)) != std::future_status::ready) continue;
-        const std::shared_ptr<const MusicTrack>& track = pl.track.get();
+        if (!pl.loaded) continue;
+        const std::shared_ptr<const MusicTrack>& track = pl.ready;
         if (!track || track->loop_end == 0) {  // unreadable: the game's track again
             g_unreadable[pl.name] = true;
             for (std::string& bank : g_voice_bank) {
@@ -561,7 +571,11 @@ void music_mix(int64_t& sum_l, int64_t& sum_r) {
         const int64_t l = track->frames[pl.pos * 2], r = track->frames[pl.pos * 2 + 1];
         pl.pos++;
         int64_t gain = pl.gain;
-        if (pl.stream && pl.start_volume > 0) gain = gain * std::min(pl.level, pl.start_volume) / pl.start_volume;
+        if (pl.stream) {
+            // A stream that starts silent (fade-in) scales against full DS channel level (128).
+            const int32_t ref = pl.start_volume > 0 ? pl.start_volume : 128;
+            gain = gain * std::min(pl.level, ref) / ref;
+        }
         sum_l += (l * gain << 8) / kFadeOut;
         sum_r += (r * gain << 8) / kFadeOut;
     }
@@ -804,7 +818,10 @@ void sound_state(StateIo& io) {
 
 void sound_advance() {
     const uint64_t now = now_cycles();
-    for (; g_mixed_until + kBusCyclesPerSample <= now; g_mixed_until += kBusCyclesPerSample) {
+    if (!g_players.empty()) music_poll_pending();
+    uint32_t mixed = 0;
+    for (; now >= g_mixed_until && now - g_mixed_until >= kBusCyclesPerSample; g_mixed_until += kBusCyclesPerSample) {
+        if ((++mixed & 255u) == 0 && !g_players.empty()) music_poll_pending();
         int16_t pair[2];
         mix_sample(pair);
         g_frame_samples.push_back(pair[0]);
@@ -818,7 +835,9 @@ void sound_advance() {
             if (al.period == 0) {  // one-shot
                 al.running = false;
             } else {
-                al.next += al.period * kTickCycles;
+                const uint64_t step = al.period * kTickCycles;
+                if (step > ~uint64_t(0) - al.next) al.running = false;
+                else al.next += step;
             }
         }
     }
@@ -830,5 +849,7 @@ void sound_vblank() {
     if (!g_frame_samples.empty()) host_audio_push(g_frame_samples.data(), g_frame_samples.size() / 2);
     g_frame_samples.clear();
 }
+
+std::string sound_bank_at(uint32_t addr, bool& music) { return bank_at(addr, music); }
 
 }  // namespace ntr

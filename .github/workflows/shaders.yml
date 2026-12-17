@@ -3,47 +3,55 @@
 # commits it to the branch it ran on when it changed. Players never compile shaders: the header
 # is part of the engine's source and of the game kit.
 #
-# Runs when a shader, tools/shaders.py or this file changes on dev (the integration branch) or on
-# ie2-dev (where the shaders are worked on); by hand (Actions > Shaders > Run workflow) once this
-# file is also on the default branch (main).
+# Runs when a shader, tools/shaders.py or this file changes on dev (the integration branch), or by
+# hand (Actions > Shaders > Run workflow) once this file is also on the default branch (main).
 name: Shaders
 
 on:
   workflow_dispatch:
   push:
-    branches: [dev, ie2-dev]
+    branches: [dev]
     paths: ["runtime/shaders/**", "tools/shaders.py", ".github/workflows/shaders.yml"]
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: shaders-${{ github.ref }}
   cancel-in-progress: false
+
+env:
+  DXC_TAG: v1.10.2611
+  DXC_ARCHIVE: linux_dxc_2026_11_25.x86_x64.tar.gz
+  DXC_SHA256: 71ee050836a94a9086dd8dfae37c7aa82e7bec55743f4601c3c38d6fb648f005
 
 # Automatic runs only on the public repository (free minutes); on the private one, start it by hand.
 jobs:
   header:
     if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4  # keeps credentials for the git push step below
 
-      - name: Download dxc (DirectXShaderCompiler release for Linux)
+      - name: Download and verify dxc (DirectXShaderCompiler release for Linux)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p ~/tools/dxc && cd ~/tools/dxc
-          gh release download --repo microsoft/DirectXShaderCompiler --pattern 'linux_dxc_*.tar.gz'
-          tar -xzf linux_dxc_*.tar.gz
+          mkdir -p "$HOME/tools/dxc" && cd "$HOME/tools/dxc"
+          gh release download "$DXC_TAG" --repo microsoft/DirectXShaderCompiler --pattern "$DXC_ARCHIVE"
+          echo "$DXC_SHA256  $DXC_ARCHIVE" | sha256sum -c -
+          tar -xzf "$DXC_ARCHIVE"
           chmod +x bin/dxc
-          mv ~/tools/dxc ~/tools/dxc-release
-          ~/tools/dxc-release/bin/dxc --version
+          mv "$HOME/tools/dxc" "$HOME/tools/dxc-release"
+          "$HOME/tools/dxc-release/bin/dxc" --version
 
       - name: Compile the shaders into the header
-        env:
-          DXC: /home/runner/tools/dxc-release/bin/dxc
-        run: python3 tools/shaders.py
+        run: DXC="$HOME/tools/dxc-release/bin/dxc" python3 tools/shaders.py
+
+      - name: Verify the generated shader header
+        run: DXC="$HOME/tools/dxc-release/bin/dxc" python3 tools/shaders.py --check
 
       - name: Commit the header if it changed
         run: |

@@ -67,7 +67,10 @@ void touch_service(uint32_t data, bool /*err*/) {
     const uint32_t command = (data >> 8) & 0x7F;
     if (verbose) NTR_LOG("[tp] command %08X\n", data);
     if (command != 0) {
-        NTR_LOG("[tp] auto sampling command %u is not implemented\n", command);
+        static LogCap cap;
+        if (cap.allow("[tp]", "auto sampling")) {
+            NTR_LOG("[tp] auto sampling command %u is not implemented\n", command);
+        }
     } else {
         store_touch_sample();
     }

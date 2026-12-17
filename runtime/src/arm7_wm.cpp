@@ -186,13 +186,16 @@ void on_command(uint32_t buffer) {
 
     // Settings (parent parameters, game info, WEP keys, life time, beacon period...)
     // only change what a radio would send.
-    default:
-        NTR_LOG("[wm] api %u: accepted, nothing to do\n", api);
+    default: {
+        static LogCap cap;
+        if (cap.allow("[wm]", "unhandled api")) NTR_LOG("[wm] api %u: accepted, nothing to do\n", api);
         answer(buffer, kSuccess);
         break;
     }
+    }
     // Scans repeat for as long as a game searches: only state changes are worth a line.
-    if (state() != before || std::getenv("NTR_LOG_WM")) NTR_LOG("[wm] api %u: state %u -> %u\n", api, before, state());
+    static const bool log_wm = std::getenv("NTR_LOG_WM") != nullptr;
+    if (state() != before || log_wm) NTR_LOG("[wm] api %u: state %u -> %u\n", api, before, state());
 }
 
 }  // namespace

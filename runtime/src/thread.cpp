@@ -47,10 +47,130 @@ constexpr size_t kThreadFiberStack = 1u << 20;
 struct SavedContext {
     Fiber* fiber = nullptr;
     Cpu regs{};
+    // Observed in NitroSDK's OSThreadInfo list/current (not serialized in savestates; rebuilt
+    // on load). Standalone OSContexts outside OSThreadInfo keep false and are never auto-reaped.
+    bool managed_thread = false;
 };
 
 // Keyed by the guest address of the OSContext.
 std::unordered_map<uint32_t, SavedContext> g_contexts;
+
+constexpr size_t kMaxThreadWalk = 256;
+constexpr size_t kMaxRetiredFibers = 128;
+
+// Reads an aligned guest 32-bit word only from mapped RAM/TCM pages (never logs unmapped reads).
+bool try_rd32(uint32_t addr, uint32_t& out) {
+    if ((addr & 3u) != 0) return false;
+    const uint8_t* page = g_read_pages[addr >> 12];
+    if (!page) return false;
+    out = load32(page + (addr & 0xFFFu));
+    return true;
+}
+
+// Collects live OSThread addresses from NitroSDK OSThreadInfo when initialized and well-formed.
+bool collect_live_os_threads(uint32_t (&live)[kMaxThreadWalk + 1], size_t& count) {
+    count = 0;
+    uint32_t info = 0;
+    if (!try_rd32(0x01FF81ACu, info) || info == 0 || info > ~uint32_t(0) - kInfoList) return false;
+    uint32_t head = 0, current = 0;
+    if (!try_rd32(info + kInfoList, head) || !try_rd32(info + kInfoCurrent, current)) return false;
+    if (head == 0 && current == 0) return false;
+    if (current != 0) live[count++] = current;
+    uint32_t t = head;
+    for (size_t steps = 0; t != 0 && steps < kMaxThreadWalk; ++steps) {
+        live[count++] = t;
+        if (t > ~uint32_t(0) - kThreadNext) return false;
+        uint32_t next = 0;
+        if (!try_rd32(t + kThreadNext, next)) return false;
+        t = next;
+    }
+    return t == 0;  // reject cyclic or overlong lists
+}
+
+bool is_in_os_thread_info(uint32_t ctx) {
+    uint32_t info = 0;
+    if (!try_rd32(0x01FF81ACu, info) || info == 0 || info > ~uint32_t(0) - kInfoList) return false;
+    uint32_t current = 0;
+    if (try_rd32(info + kInfoCurrent, current) && current == ctx) return true;
+    uint32_t t = 0;
+    if (!try_rd32(info + kInfoList, t)) return false;
+    for (size_t steps = 0; t != 0 && steps < kMaxThreadWalk; ++steps) {
+        if (t == ctx) return true;
+        if (t > ~uint32_t(0) - kThreadNext) return false;
+        uint32_t next = 0;
+        if (!try_rd32(t + kThreadNext, next)) return false;
+        t = next;
+    }
+    return false;
+}
+
+void destroy_if_unused(Fiber* f) {
+    if (!f || f == fiber_current() || task_uses_fiber(f)) return;
+    for (const auto& item : g_contexts) {
+        if (item.second.fiber == f) return;
+    }
+    fiber_destroy(f);
+}
+
+// Reclaims entries and host fibers of NitroSDK OSThreads that have exited (OS_ExitThread /
+// OS_DestroyThread) and been unlinked from OSThreadInfo, preventing fiber pool exhaustion when
+// short-lived threads are allocated at distinct guest addresses over long sessions.
+void reap_terminated_threads() {
+    if (g_contexts.empty()) return;
+    uint32_t live[kMaxThreadWalk + 1];
+    size_t live_count = 0;
+    if (!collect_live_os_threads(live, live_count)) return;
+    auto is_live = [&](uint32_t ctx) {
+        for (size_t i = 0; i < live_count; ++i) {
+            if (live[i] == ctx) return true;
+        }
+        return false;
+    };
+    Fiber* retired[kMaxRetiredFibers];
+    size_t retired_count = 0;
+    for (auto it = g_contexts.begin(); it != g_contexts.end();) {
+        if (is_live(it->first)) {
+            it->second.managed_thread = true;
+            ++it;
+            continue;
+        }
+        if (!it->second.managed_thread) {
+            ++it;
+            continue;
+        }
+        Fiber* const f = it->second.fiber;
+        if (f == fiber_current() || task_uses_fiber(f)) {
+            ++it;
+            continue;
+        }
+        bool seen = false;
+        for (size_t i = 0; i < retired_count; ++i) {
+            if (retired[i] == f) {
+                seen = true;
+                break;
+            }
+        }
+        if (!seen) {
+            if (retired_count >= kMaxRetiredFibers) {
+                ++it;
+                continue;
+            }
+            retired[retired_count++] = f;
+        }
+        it = g_contexts.erase(it);
+    }
+    for (size_t i = 0; i < retired_count; ++i) destroy_if_unused(retired[i]);
+}
+
+void mark_managed_threads() {
+    uint32_t live[kMaxThreadWalk + 1];
+    size_t live_count = 0;
+    if (!collect_live_os_threads(live, live_count)) return;
+    for (size_t i = 0; i < live_count; ++i) {
+        auto it = g_contexts.find(live[i]);
+        if (it != g_contexts.end()) it->second.managed_thread = true;
+    }
+}
 
 bool thread_logging() {
     static const bool logging = std::getenv("NTR_LOG_THREAD") != nullptr;  // asked at every thread switch
@@ -64,6 +184,8 @@ void load_registers(Cpu& c, const Cpu& snapshot) {
 
 // First code run on the fiber of a context prepared by OS_InitContext.
 void fresh_thread_main(void* arg) {
+    // Reclaim any fiber whose thread just exited directly into this fresh thread.
+    reap_terminated_threads();
     const uint32_t ctx = uint32_t(reinterpret_cast<uintptr_t>(arg));
     Cpu& c = cpu();
     cpsr_write(c, rd32(ctx + kCtxCpsr), 0xFFFFFFFF);
@@ -133,6 +255,7 @@ void reschedule_after_irq(Cpu& c) {
     SavedContext& mine = g_contexts[running];
     mine.fiber = fiber_current();
     mine.regs = c;
+    mine.managed_thread = true;
     irq_leave_for_switch();
     c.r[0] = target;
     hle_os_load_context(c, nullptr);
@@ -149,6 +272,7 @@ void hle_os_save_context(Cpu& c, GuestFn) {
     entry.fiber = fiber_current();
     entry.regs = c;
     entry.regs.r[0] = 1;
+    if (!entry.managed_thread && is_in_os_thread_info(ctx)) entry.managed_thread = true;
     // Mirror the registers into the guest structure for code that reads it.
     wr32(ctx + kCtxCpsr, cpsr_read(c));
     for (int r = 0; r < 13; r++) wr32(ctx + kCtxGpr + r * 4, c.r[r]);
@@ -164,14 +288,20 @@ void hle_os_load_context(Cpu& c, GuestFn) {
     if (thread_logging()) NTR_LOG("[thread] load %08X\n", ctx);
     const auto found = g_contexts.find(ctx);
     if (found != g_contexts.end()) {
+        if (!found->second.managed_thread && is_in_os_thread_info(ctx)) found->second.managed_thread = true;
         const SavedContext target = found->second;
         load_registers(c, target.regs);
         fiber_switch(target.fiber);
+        reap_terminated_threads();
         return;
     }
+    reap_terminated_threads();
+    const bool managed = is_in_os_thread_info(ctx);
     SavedContext& fresh = g_contexts[ctx];
+    fresh.managed_thread = managed;
     fresh.fiber = fiber_create(fresh_thread_main, reinterpret_cast<void*>(uintptr_t(ctx)), kThreadFiberStack);
     fiber_switch(fresh.fiber);
+    reap_terminated_threads();
 }
 
 // OS_IrqHandler: services the lowest pending enabled IRQ through OS_IRQTable, then does
@@ -191,15 +321,12 @@ void hle_os_irq_handler(Cpu& c, GuestFn) {
 // OS_InitContext(ctx, func, stack): a recycled OSThread gets a brand-new fiber. Its
 // previous fiber (thread finished or destroyed) is freed unless something still uses it.
 void hle_os_init_context(Cpu& c, GuestFn orig) {
+    reap_terminated_threads();
     const auto found = g_contexts.find(c.r[0]);
     if (found != g_contexts.end()) {
         Fiber* const previous = found->second.fiber;
         g_contexts.erase(found);
-        bool in_use = previous == fiber_current() || task_uses_fiber(previous);
-        for (const auto& item : g_contexts) {
-            if (item.second.fiber == previous) in_use = true;
-        }
-        if (!in_use) fiber_destroy(previous);
+        destroy_if_unused(previous);
     }
     orig(c);
 }
@@ -230,6 +357,7 @@ void thread_state(StateIo& io) {
         if (!entry.fiber) return io.fail("thread without a fiber");
         g_contexts[ctx] = entry;
     }
+    if (io.ok()) mark_managed_threads();
 }
 
 }  // namespace ntr

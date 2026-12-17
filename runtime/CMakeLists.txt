@@ -8,13 +8,19 @@ add_library(ntr-common STATIC
     src/json.cpp
     src/lang.cpp
     src/mod_settings.cpp
+    src/module_loader.cpp
     src/nitro.cpp
     src/package.cpp
+    src/recomp_achievements.cpp
     src/savedata.cpp
     src/setup.cpp
 )
+set_target_properties(ntr-common PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(ntr-common PUBLIC include)
 target_compile_options(ntr-common PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
+if(CMAKE_DL_LIBS)
+    target_link_libraries(ntr-common PUBLIC ${CMAKE_DL_LIBS})
+endif()
 
 # Which game's dumps this build accepts (config/<game>, header from tools/gen_known_dumps.py).
 # Inazuma Eleven 2 (ie2fr) is the only game for now; another one brings its own config/<game>,
@@ -28,12 +34,16 @@ if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/game_${NTR_GAME}.h")
     message(FATAL_ERROR "runtime/src/game_${NTR_GAME}.h missing (see runtime/src/game.h)")
 endif()
 target_compile_definitions(ntr-common PUBLIC "NTR_KNOWN_DUMPS_HEADER=\"known_dumps_${NTR_GAME}.h\""
-                                             "NTR_GAME_HEADER=\"game_${NTR_GAME}.h\"")
+                                             "NTR_GAME_HEADER=\"game_${NTR_GAME}.h\""
+                                             "NTR_GAME_ID=\"${NTR_GAME}\""
+                                             "NTR_ENGINE_VERSION=\"${NTR_ENGINE_VERSION}\""
+                                             "NTR_SDL3_VERSION=\"${NTR_SDL3_VERSION}\"")
 
 # Dear ImGui (pinned release) and the screens of the game's pause menu.
 include(FetchContent)
 FetchContent_Declare(imgui
     URL https://github.com/ocornut/imgui/archive/refs/tags/v1.92.9b.tar.gz
+    URL_HASH SHA256=21d8a0a565e85dce943e375db00812c2f3f0ab21f3f0f7964e364a63422d7f99
     DOWNLOAD_EXTRACT_TIMESTAMP ON)
 FetchContent_MakeAvailable(imgui)
 set(NTR_IMGUI_DIR ${imgui_SOURCE_DIR} CACHE INTERNAL "Dear ImGui sources (tools/release.py copies them into the SDK)")
@@ -59,6 +69,7 @@ add_library(ntr-runtime STATIC
     src/arm7_rtc.cpp
     src/arm7_sound.cpp
     src/arm7_wm.cpp
+    src/benchmark.cpp
     src/boot.cpp
     src/cpu.cpp
     src/dispatch.cpp
@@ -77,6 +88,8 @@ add_library(ntr-runtime STATIC
     src/memory.cpp
     src/mod_music.cpp
     src/mods.cpp
+    src/ie1_online_hooks.cpp
+    src/online_bridge.cpp
     src/pool.cpp
     src/pxi.cpp
     src/rom.cpp
@@ -92,3 +105,6 @@ target_include_directories(ntr-runtime PUBLIC include)
 target_compile_options(ntr-runtime PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
 
 target_link_libraries(ntr-runtime PUBLIC ntr-common ntr-ui SDL3::SDL3)
+if(WIN32)
+    target_link_libraries(ntr-runtime PUBLIC ws2_32 bcrypt)
+endif()

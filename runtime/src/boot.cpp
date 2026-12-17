@@ -1,9 +1,8 @@
 // Starts the game the way the DS firmware boots a cartridge: the ARM9 binary (left
 // compressed; the game's crt0 unpacks it) and the ROM header go to main RAM, the system
 // area the firmware fills in is set up, and execution begins at the ARM9 entry point.
+#include <cstdlib>
 #include <vector>
-
-#include <SDL3/SDL_stdinc.h>
 
 #include "fiber.h"
 #include "pxi.h"
@@ -69,9 +68,14 @@ void write_firmware_leftovers() {
     for (uint32_t k = 0; k < 6; k++) wr8(kMacAddressAddr + k, mac[k]);
     write_user_settings();
     // After OS_ResetSystem (host_request_reset), the parameter the game left for itself.
-    if (const char* reset = std::getenv("NTR_RESET_PARAMETER")) {
-        wr32(kResetParameterAddr, uint32_t(std::strtoul(reset, nullptr, 0)));
-        SDL_unsetenv_unsafe("NTR_RESET_PARAMETER");  // a later restart is a power-on again
+    // Never mutate the process environment here: background threads (watchdog, Discord, mods,
+    // SDL) are already running and concurrent environment modification with getenv() is UB.
+    static bool reset_param_consumed = false;
+    if (!reset_param_consumed) {
+        reset_param_consumed = true;
+        if (const char* reset = std::getenv("NTR_RESET_PARAMETER"); reset && *reset) {
+            wr32(kResetParameterAddr, uint32_t(std::strtoul(reset, nullptr, 0)));
+        }
     }
 }
 
