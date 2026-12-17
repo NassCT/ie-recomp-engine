@@ -55,7 +55,9 @@ class PorterTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             h = Path(tmp) / "game_x.h"
             h.write_text("#define NTR_A 0x020FCCB0u\n#define NTR_FONT_NO_LEFT 0x21\n"
-                         "#define NTR_FONT_OFFSETS {0x4C, 0x74}\n#define NTR_B 0x0217A534u  // blob\n")
+                         "#define NTR_CHARSET_HIGH {\"Í\", \"ì\"}\n"
+                         "#define NTR_FONT_OFFSETS {0x4C, 0x74}\n#define NTR_B 0x0217A534u  // blob\n",
+                         encoding="utf-8")
             self.assertEqual(port_addresses.header_addresses(h), [("NTR_A", 0x020FCCB0), ("NTR_B", 0x0217A534)])
 
 

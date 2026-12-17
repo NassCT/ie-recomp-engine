@@ -64,14 +64,14 @@ _RELOC = re.compile(r"from:(0x[0-9a-fA-F]+) kind:\S+ to:(0x[0-9a-fA-F]+)")
 
 def read_module(folder: Path) -> Module:
     funcs = []
-    for line in (folder / "symbols.txt").read_text().splitlines():
+    for line in (folder / "symbols.txt").read_text(encoding="utf-8").splitlines():
         m = _FUNC.match(line)
         if m:
             funcs.append(Func(int(m.group(3), 16), int(m.group(2), 16), m.group(1)))
     relocs = {}
     path = folder / "relocs.txt"
     if path.exists():
-        for line in path.read_text().splitlines():
+        for line in path.read_text(encoding="utf-8").splitlines():
             m = _RELOC.match(line)
             if m:
                 relocs[int(m.group(1), 16)] = int(m.group(2), 16)
@@ -132,7 +132,7 @@ class Porter:
 
 def header_addresses(path: Path) -> list[tuple[str, int]]:
     out = []
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         m = re.match(r"#define (NTR_\w+) (0x[0-9a-fA-F]+)u?\b(?!\s*[,}])", line)
         if m and int(m.group(2), 16) >= 0x01000000:  # guest addresses, not sizes or flags
             out.append((m.group(1), int(m.group(2), 16)))
