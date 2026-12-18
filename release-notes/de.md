@@ -1,0 +1,27 @@
+# Versionshinweise des Spiel-Kits
+
+Übersetzung von en.md ab Version 0.1.62: gleiche Versionen, gleiche Einträge. Korrekturen von Muttersprachlern sind
+willkommen.
+
+## 0.1.62
+
+### Hinzugefügt
+- **Automatische 3D-Auflösung**: Eine neue Auswahl „Automatisch“ erhöht oder senkt die 3D-Auflösung passend dazu, was dein PC flüssig halten kann. ×2 bleibt die Standardeinstellung.
+- **Techniknamen in HD**: Wenn in der Mod „HD-Text“ eine HD-Schriftart gewählt ist, wird auch der Name über einer Spezialtechnik im Spiel scharf dargestellt.
+- **Auf macOS und Linux getestet**: Das Kit wurde auf einem Mac mit Apple Silicon und unter Linux (Fedora) getestet.
+
+### Geändert
+- **Klarere HD-Text-Mod**: Ihr Name erklärt, was sie tut, und das Spiel benötigt weniger Rechenzeit, wenn keine HD-Schriftart ausgewählt ist.
+- **Die Schnellspeicherungs-Karten** im Pausenmenü haben leicht abgerundete Ecken.
+
+### Behoben
+- **Pausenmenü mit Controller**: Das Steuerkreuz bewegt sich durch die Einstellungen, L/R wechseln die Seite und nach rechts aus der Seitenliste gelangt immer in die Seite.
+- **Verlangsamungen bei hoher 3D-Auflösung**: Das Spiel behält sein Tempo bei und der Ton bricht nicht mehr ab, wenn der PC nicht nachkommt.
+- **Flackerndes oder zitterndes 3D**, das nach einem rechenintensiven Moment zwischen scharf und grob wechselte.
+- **Zwischenbilder** pausieren von selbst, wenn der PC nicht nachkommt.
+- **Feine dunkle Linien auf dem Boden** entlang der Kanten des 3D-Untergrunds bei hoher Auflösung.
+- **Kleine Aussetzer im Ton** nach einem verspäteten Bild.
+- **Breitbild**: Der Touchpen funktioniert in den seitlichen Bereichen, Laufen mit dem Touchpen dreht am Rand nicht mehr um, und auch die europäischen Module erhalten den erweiterten Touchscreen und Rucksack.
+- **Die Umrisse** der Schaltflächen im Pausenmenü wirken nicht mehr gestrichelt oder abgeschnitten.
+- **Neu starten aus dem Pausenmenü** funktioniert, wenn das Spiel über den Launcher gestartet wurde.
+- **Absturz beim Laden einer Schnellspeicherung ab 3D ×2**, Hängenbleiben nach einem Absturz, unlesbare Spieldaten, die das Spiel wortlos schlossen, und mit dem Windows-Editor gespeicherte Einstellungsdateien.

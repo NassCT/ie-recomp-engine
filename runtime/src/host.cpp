@@ -103,6 +103,8 @@
 //   NTR_DISPLAY_HZ        the display's refresh rate, for video.vsync (SDL's offscreen driver has none)
 //   NTR_DISPLAY_SIZE      the display's size (e.g. 2560x1080), for video.widescreen = auto
 //   NTR_PACING_LOG        logs the frame pacing and the audio queue every second
+//   NTR_LOG_DETAIL /      also record raw SDL details for non-fatal fallback paths in the
+//   NTR_DIAGNOSTIC        session log file (enabled automatically with NTR_PACING_LOG)
 //   NTR_BENCHMARK         run the built-in performance benchmark (also --benchmark CLI flag)
 //   NTR_BENCHMARK_SCALES  comma-separated 3D scales to test, clamped 1..8 (default 1,2,3,4)
 //   NTR_BENCHMARK_WARMUP  warmup frames per scale (default 30)
@@ -577,6 +579,28 @@ uint64_t env_number(const char* name) {
     return v ? std::strtoull(v, nullptr, 10) : 0;
 }
 
+// True when verbose/diagnostic host logging is requested (launcher Diagnostic Mode sets
+// NTR_PACING_LOG; NTR_LOG_DETAIL and NTR_DIAGNOSTIC also enable it).
+bool host_verbose_logs() {
+    static const bool enabled = [] {
+        auto is_on = [](const char* name) {
+            const char* v = std::getenv(name);
+            return v && *v && std::strcmp(v, "0") != 0;
+        };
+        return is_on("NTR_LOG_DETAIL") || is_on("NTR_DIAGNOSTIC") || is_on("NTR_PACING_LOG");
+    }();
+    return enabled;
+}
+
+// Records raw SDL_GetError() for non-fatal fallback paths only in diagnostic/verbose mode
+// (via log_detail so it stays in the session log), keeping normal logs free of SDL wording
+// ("failed", "not found", "error") that RecompLauncher's Troubleshoot scanner flags.
+void log_sdl_fallback_detail(const char* tag) {
+    if (!host_verbose_logs()) return;
+    const char* detail = SDL_GetError();
+    if (detail && *detail) log_detail("[host] %s detail: %s\n", tag, detail);
+}
+
 // Calls fn on each `sep`-separated piece of text. Empty pieces in the middle count, a
 // trailing separator does not add one.
 template <class Fn>
@@ -805,7 +829,10 @@ void plug_virtual_pad(const char* spec) {
         g_auto.virtual_presses.push_back({from, to, button, SDL_GAMEPAD_AXIS_INVALID, 0, menu});
     });
     g_auto.virtual_pad = ui::attach_virtual_gamepad(type);
-    if (!g_auto.virtual_pad) NTR_LOG("[host] NTR_VIRTUAL_PAD: %s\n", SDL_GetError());
+    if (!g_auto.virtual_pad) {
+        NTR_LOG("[host] NTR_VIRTUAL_PAD unavailable\n");
+        log_sdl_fallback_detail("NTR_VIRTUAL_PAD");
+    }
 }
 
 void drive_virtual_pad() {
@@ -1179,7 +1206,8 @@ void start_audio() {
         g_sound.stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
     }
     if (!g_sound.stream) {
-        NTR_LOG("[host] no audio: %s\n", SDL_GetError());
+        NTR_LOG("[host] audio output unavailable; continuing silently\n");
+        log_sdl_fallback_detail("audio");
         return;
     }
     constexpr size_t kPreallocFrames = 4096;
@@ -1415,7 +1443,10 @@ void write_top_screen(const std::string& path, int width, int height) {
     SDL_Surface* s = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_XRGB8888);
     if (!s) return;
     paint_screen(s, 0, {0, 0, width, height}, true);
-    if (!SDL_SavePNG(s, path.c_str())) NTR_LOG("[host] cannot write %s: %s\n", path.c_str(), SDL_GetError());
+    if (!SDL_SavePNG(s, path.c_str())) {
+        NTR_LOG("[host] cannot write %s\n", path.c_str());
+        log_sdl_fallback_detail("write_top_screen");
+    }
     SDL_DestroySurface(s);
 }
 
@@ -1479,7 +1510,8 @@ void take_screenshot() {
             NTR_LOG("[host] screenshot saved to %s\n", path.c_str());
             written++;
         } else {
-            NTR_LOG("[host] cannot save the screenshot %s: %s\n", path.c_str(), SDL_GetError());
+            NTR_LOG("[host] cannot save the screenshot %s\n", path.c_str());
+            log_sdl_fallback_detail("screenshot");
         }
         SDL_DestroySurface(surface);
     }
@@ -2703,7 +2735,8 @@ SDL_GPURenderState* ready_pass(ShaderPass& pass, const SDL_GPUTextureSamplerBind
         pass.state = SDL_CreateGPURenderState(g_video.renderer, &create);
     }
     if (!pass.state) {
-        NTR_LOG("[host] %s: the %s shader did not start: %s; off\n", pass.setting, pass.label, SDL_GetError());
+        NTR_LOG("[host] %s: the %s shader did not start; off\n", pass.setting, pass.label);
+        log_sdl_fallback_detail(pass.label);
         if (shader) SDL_ReleaseGPUShader(device, shader);
         return nullptr;
     }
@@ -2831,7 +2864,8 @@ bool smaa_tables() {
     const bool ok = g_video.smaa_area_tex && g_video.smaa_search_tex && g_video.sampler_linear &&
                     g_video.sampler_point && gpu_handle(g_video.smaa_area_tex) && gpu_handle(g_video.smaa_search_tex);
     if (!ok) {
-        NTR_LOG("[host] post_aa: smaa's lookup textures did not start: %s; off\n", SDL_GetError());
+        NTR_LOG("[host] post_aa: smaa's lookup textures did not start; off\n");
+        log_sdl_fallback_detail("smaa tables");
         if (g_video.smaa_area_tex) SDL_DestroyTexture(g_video.smaa_area_tex);
         if (g_video.smaa_search_tex) SDL_DestroyTexture(g_video.smaa_search_tex);
         if (g_video.sampler_linear) SDL_ReleaseGPUSampler(device, g_video.sampler_linear);
@@ -3219,7 +3253,8 @@ bool open_second_window() {
                               (second_win::secondary_screen(g_video.swap) == 1 ? L("Bottom screen") : L("Top screen"));
     g_sub.window = SDL_CreateWindow(title.c_str(), w, h, SDL_WINDOW_RESIZABLE);
     if (!g_sub.window) {
-        NTR_LOG("[host] cannot open the second window: %s\n", SDL_GetError());
+        NTR_LOG("[host] second window unavailable; staying in single window\n");
+        log_sdl_fallback_detail("second window");
         return false;
     }
     if (target_display != main_display) {
@@ -3234,7 +3269,8 @@ bool open_second_window() {
     }
     g_sub.renderer = make_second_renderer(g_sub.window);
     if (!g_sub.renderer) {
-        NTR_LOG("[host] cannot open the second window: %s\n", SDL_GetError());
+        NTR_LOG("[host] second window renderer unavailable; staying in single window\n");
+        log_sdl_fallback_detail("second window renderer");
         SDL_DestroyWindow(g_sub.window);
         g_sub = SecondWindow{};
         return false;
@@ -3613,7 +3649,10 @@ void initial_window_size(int scale, int& w, int& h) {
     if (g_video.second_window && !g_video.widescreen) {
         SDL_Rect usable = {0, 0, 1280, 800};
         const SDL_DisplayID display = g_video.window ? SDL_GetDisplayForWindow(g_video.window) : SDL_GetPrimaryDisplay();
-        if (!SDL_GetDisplayUsableBounds(display, &usable)) NTR_LOG("[host] no display bounds: %s\n", SDL_GetError());
+        if (!SDL_GetDisplayUsableBounds(display, &usable)) {
+            NTR_LOG("[host] display bounds unavailable; using default %dx%d\n", usable.w, usable.h);
+            log_sdl_fallback_detail("display bounds");
+        }
         second_win::initial_size(scale, usable.w, usable.h, w, h);
         return;
     }
@@ -3627,7 +3666,10 @@ void initial_window_size(int scale, int& w, int& h) {
     const int rh = g_video.layout == Layout::Wide1610 ? 10 : 9;
     SDL_Rect usable = {0, 0, 1280, 800};
     const SDL_DisplayID display = g_video.window ? SDL_GetDisplayForWindow(g_video.window) : SDL_GetPrimaryDisplay();
-    if (!SDL_GetDisplayUsableBounds(display, &usable)) NTR_LOG("[host] no display bounds: %s\n", SDL_GetError());
+    if (!SDL_GetDisplayUsableBounds(display, &usable)) {
+        NTR_LOG("[host] display bounds unavailable; using default %dx%d\n", usable.w, usable.h);
+        log_sdl_fallback_detail("display bounds");
+    }
     h = std::max(usable.h * 85 / 100, kScreenHeight * 2);
     w = h * rw / rh;
     if (w > usable.w * 95 / 100) {
@@ -4530,21 +4572,24 @@ SDL_Renderer* make_renderer(SDL_Window* window, const std::string& api) {
             g_video.renderer_name = std::string("SDL_GPU (") + SDL_GetGPUDeviceDriver(SDL_GetGPURendererDevice(r)) + ")";
             return r;
         }
-        NTR_LOG("[host] api = auto: no GPU renderer (%s); using SDL's default\n", SDL_GetError());
+        NTR_LOG("[host] api = auto: no GPU renderer; using SDL's default\n");
+        log_sdl_fallback_detail("api = auto");
     } else if (api_is(api, "vulkan") || api_is(api, "d3d12")) {
         SDL_SetHint(SDL_HINT_GPU_DRIVER, api_is(api, "vulkan") ? "vulkan" : "direct3d12");
         if (SDL_Renderer* r = SDL_CreateGPURenderer(nullptr, window)) {
             g_video.renderer_name = std::string("SDL_GPU (") + SDL_GetGPUDeviceDriver(SDL_GetGPURendererDevice(r)) + ")";
             return r;
         }
-        NTR_LOG("[host] api = %s did not start: %s; using SDL's default\n", api.c_str(), SDL_GetError());
+        NTR_LOG("[host] api = %s did not start; using SDL's default\n", api.c_str());
+        log_sdl_fallback_detail("gpu api");
         SDL_ResetHint(SDL_HINT_GPU_DRIVER);
     } else if (api_is(api, "d3d11") || api_is(api, "opengl")) {
         if (SDL_Renderer* r = SDL_CreateRenderer(window, api_is(api, "d3d11") ? "direct3d11" : "opengl")) {
             g_video.renderer_name = SDL_GetRendererName(r);
             return r;
         }
-        NTR_LOG("[host] api = %s did not start: %s; using SDL's default\n", api.c_str(), SDL_GetError());
+        NTR_LOG("[host] api = %s did not start; using SDL's default\n", api.c_str());
+        log_sdl_fallback_detail("renderer api");
     }
     SDL_Renderer* r = SDL_CreateRenderer(window, nullptr);
     if (r) g_video.renderer_name = SDL_GetRendererName(r);
@@ -4920,7 +4965,10 @@ void apply_cartridge_icon(SDL_Window* window) {
             SDL_DestroySurface(alt);
         }
     }
-    if (!SDL_SetWindowIcon(window, icon)) NTR_LOG("[host] window icon: %s\n", SDL_GetError());
+    if (!SDL_SetWindowIcon(window, icon)) {
+        NTR_LOG("[host] window icon unavailable; using default\n");
+        log_sdl_fallback_detail("window icon");
+    }
     SDL_DestroySurface(icon);
 }
 

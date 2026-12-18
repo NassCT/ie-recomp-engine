@@ -1,6 +1,6 @@
 # IE Recomp engine: Inazuma Eleven 2 and Inazuma Eleven
 
-**English** · [Français](README.fr.md) · [Italiano](docs/lang/README.it.md) · [日本語](docs/lang/README.ja.md)
+**English** · [Français](README.fr.md) · [Italiano](docs/lang/README.it.md) · [日本語](docs/lang/README.ja.md) · [Español](docs/lang/README.es.md) · [Deutsch](docs/lang/README.de.md)
 
 <p align="center">
   <img src="docs/media/compare-field-ds.png" width="200" alt="Ehime's west street on the DS: the map on the top screen, the 3D town on the bottom one, at the DS's resolution">
@@ -8,18 +8,12 @@
   <br><sub><b>Left:</b> the DS (×1, both screens as on the console). <b>Right:</b> the same frame in the port: 3D ×4, SMAA, HD text, widescreen 16:9.</sub>
 </p>
 
-A native PC port of **Inazuma Eleven 2** (Tempête de Feu / Firestorm and Tempête de Glace / Blizzard) and
-**Inazuma Eleven** (Nintendo DS) by **static recompilation**: the game's ARM code is translated to C++ and compiled for
-the PC, and the DS hardware it used (2D and 3D graphics, sound, touch screen, cartridge, ARM7) is reimplemented around
-it. No emulator.
+A native PC and Android port of **Inazuma Eleven 2** (Tempête de Feu / Firestorm / Tempesta di Fuoco / Tormenta de Fuego and Tempête de Glace / Blizzard / Bufera di Neve / Ventisca Eterna) and **Inazuma Eleven** (Nintendo DS) by **static recompilation**: the game's ARM code is translated to C++ and compiled natively, and the DS hardware it used (2D and 3D graphics, sound, touch screen, cartridge, ARM7) is reimplemented around it. No emulator.
 
-**To play, get the launcher: [IE Recomp](https://github.com/NassCT/ie-recomp/releases/latest).** It downloads this
-engine's kit, checks your dump and compiles the game on your PC.
+**To play, get the launcher: [IE Recomp](https://github.com/NassCT/ie-recomp/releases/latest).** It downloads this engine's kit, checks your dump and compiles the game on your PC.
 
 > [!IMPORTANT]
-> **The game is not included.** The repository and the kit carry no game data and no game code: the launcher
-> prepares and compiles the game on the player's PC from a dump of **their own** cartridge. This is a non-profit
-> fan project with no affiliation to LEVEL-5 or Nintendo.
+> **The game is not included.** The repository and the kit carry no game data and no game code: the launcher prepares and compiles the game on the player's PC from a dump of **their own** cartridge. This is a non-profit fan project with no affiliation to LEVEL-5 or Nintendo.
 
 <p align="center">
   <img src="docs/media/compare-match-ds.png" width="200" alt="A special move in a match against Epsilon on the DS">
@@ -29,15 +23,13 @@ engine's kit, checks your dump and compiles the game on your PC.
 
 ## What the port adds
 
-- 3D at 1× to 10× the DS resolution (or Auto, default ×2) with a built-in performance benchmark (`--benchmark` or pause menu), smooth textures, anti-aliasing (FXAA, SMAA) and AMD FSR 1 with the GPU renderers; optional 30 fps display cap (at full 60 Hz game speed) for frame generation tools.
-- Four screen layouts (stacked, side by side, single screen, hybrid), an optional second independent window for the bottom screen, and a single widescreen setting (Auto by default, 16:10, 16:9, 21:9 or Off) that widens the 3D and shows the other screen as a picture in picture the mouse moves and resizes.
-- 6 savestates, rewind, fast-forward and auto-A.
-- Keyboard, mouse on the touch screen and controllers (a stylus cursor on the right stick, so a controller alone plays
-  the matches), all remappable; a pause menu in English (default), French, Italian or Japanese.
-- Local achievements per save (with RecompLauncher achievements bridge), Discord Rich Presence (always on), and a session log with an exact replay for bug reports (F8).
-- Mods as folders or `.zip` files, as BPS patches with no game data ([`MODS.md`](docs/modding/MODS.md)); the
-  `TexteHD` (`TexteHD-en` on European IE2) mod ("HD text (choose a font)") draws the game's text again at the window's resolution with a font
-  picked in its options; by default it replaces nothing.
+- **Multi-core 3D & GPU post-processing:** 3D from ×1 to ×10 the DS resolution (or **Auto**, default ×2), multi-core 16-row strip rasterizer (×2.60 speedup at ×4, bit-identical) with a built-in performance benchmark (`--benchmark` or pause menu), smooth textures, anti-aliasing (FXAA, SMAA) and AMD FSR 1 via `SDL_GPU` (precompiled Vulkan SPIR-V, Direct3D 12 DXIL and native macOS Metal MSL 2.3 shaders), plus an optional **30 fps** display cap (keeping full 60 Hz game speed) for frame generation tools.
+- **Displays & widescreen:** four screen layouts (stacked, side by side, single screen, hybrid), an optional **second independent window** for the bottom screen, and a single **Widescreen** setting (Auto by default, 16:10, 16:9, 21:9 or Off) that widens 3D, GX `BOX_TEST` and 3D character culling, with the other screen shown as a movable, resizable picture-in-picture.
+- **Comfort:** 6 quick saves (savestates), rewind, fast-forward and auto-A.
+- **Controls & 6-language UI:** keyboard, mouse on the touch screen and controllers (right-stick stylus cursor so a controller alone plays matches), all remappable through an **interactive Nintendo DS diagram** in the pause menu's Controls page; pause menu and notices in **6 languages** — English (default), French, Italian, Japanese, Spanish and German.
+- **Achievements, Discord & bug reports:** local per-save achievements in 6 languages with **Recomp Achievements** (`RL_SESSION`) support for RecompLauncher, Discord Rich Presence (always on, including locations and live match scores across IE1 and IE2), and a session log with exact replay (F8).
+- **Android v1 host app:** a single game-free host application (`io.github.nassct.ierecomp`) localized in 6 languages that loads PC-built `.iemod` game modules, with touch controls, authentic cartridge titles, quick-resume slot-0 safety, and verified `.zip` save backups via Android's Storage Access Framework (SAF) ([`ANDROID.md`](docs/development/ANDROID.md)).
+- **Mods:** folders or `.zip` archives using BPS patches with no game data ([`MODS.md`](docs/modding/MODS.md)); bundled HD text mods (`TexteHD`, `TexteHD-en`, `TexteHD-it`, `TexteHD-es`) redraw the game's text at window resolution with a chosen font (disabled by default).
 
 <p align="center">
   <img src="docs/media/widescreen-21-9.webp" width="740" alt="Ehime in the 21:9 ultrawide layout: the 3D widened, the map in a corner">
@@ -45,34 +37,32 @@ engine's kit, checks your dump and compiles the game on your PC.
 </p>
 
 > [!NOTE]
-> **Limits.** The 3D rasterizer runs on the processor in 16-row horizontal strips (1 to 4 threads automatically, up to 16 with `NTR_3D_THREADS`); its cost grows with the square of the scale
-> (about 4 ms a frame at ×1 and 11 ms at ×4 on the developer's PC), so ×6 and above need a strong CPU. SMAA, FXAA and
-> FSR 1 need the SDL_GPU renderer (Vulkan or Direct3D 12) and smooth the 3D only; smooth textures, interpolation, HD
-> text and HD textures need a scale above 1. Widescreen widens engine A's 3D and GX `BOX_TEST` culling: the 2D stays 4:3 in the middle,
-> objects culled directly in ARM code outside `BOX_TEST` can still pop in at the sides, screens with no
-> 3D stay 4:3 and matches were not checked closely. Details: [`GRAPHICS.md`](docs/graphics/GRAPHICS.md).
+> **Limits.** The 3D rasterizer runs on the processor in 16-row horizontal strips (1 to 4 threads automatically, up to 16 with `NTR_3D_THREADS`); its cost grows with the square of the scale (about 4 ms a frame at ×1 and 11 ms at ×4 on the developer's PC), so ×6 and above need a strong CPU. SMAA, FXAA and FSR 1 need `SDL_GPU` (Vulkan, Direct3D 12 or Metal via MSL 2.3) and smooth the 3D only; smooth textures, interpolation, HD text and HD textures need a scale above ×1. Widescreen widens engine A's 3D, GX `BOX_TEST` and `Sprite3D_IsOnScreen` culling across all cartridges: 2D stays 4:3 in the middle, scene-specific ARM culling outside those checks can still pop at the sides, and screens with no 3D stay 4:3. Details: [`GRAPHICS.md`](docs/graphics/GRAPHICS.md).
 
-## Accepted dumps
+## Accepted dumps (13 verified cartridges)
 
-| Game | Code | Progress | SHA-1 of the `.nds` |
-|---|---|---|---|
-| Inazuma Eleven 2 - Tempête de Feu (France) | `BEEF` | 100 % (story + post-game) | `233487cc3526194a40cc0f83e6b69b771c48eb31` |
-| Inazuma Eleven 2 - Tempête de Glace (France) | `BEBF` | 100 % (story + post-game) | `8d14f2c396c52502f3c1b2386fb9b94648f1bd22` |
-| Inazuma Eleven 2: Firestorm (Europe, English) | `BEEP` | ~10 % tested | `e4fc850fb5e574d5cce7b33ea333a4851eaea061` |
-| Inazuma Eleven 2: Blizzard (Europe, English) | `BEBP` | ~10 % tested | `18f2efd017f9e17779dbbb2c6834fd5e46b7459c` |
-| Inazuma Eleven (France) | `YEEF` | 100 % (story + post-game) | `7fd6dfbd3821b17e0f8dbbf0bcea151c659d2b52` |
-| Inazuma Eleven (Europe, English) | `YEEP` | ~5 % tested | `d55169c0b93d26b4037379d3b81a61b5404945e5` |
-| Inazuma Eleven (Italy) | `YEEI` | ~5 % tested | `c9208e3548a690bf74a481c4eaad61277fe862e5` |
+| Game | Region · Language | Code | Progress | SHA-1 of the `.nds` |
+|---|---|---|---|---|
+| Inazuma Eleven 2 - Tempête de Feu | FRA · FR | `BEEF` | 100 % (story + post-game) | `233487cc3526194a40cc0f83e6b69b771c48eb31` |
+| Inazuma Eleven 2 - Tempête de Glace | FRA · FR | `BEBF` | 100 % (story + post-game) | `8d14f2c396c52502f3c1b2386fb9b94648f1bd22` |
+| Inazuma Eleven 2: Firestorm | EUR · EN | `BEEP` | ~10 % tested | `e4fc850fb5e574d5cce7b33ea333a4851eaea061` |
+| Inazuma Eleven 2: Blizzard | EUR · EN | `BEBP` | ~10 % tested | `18f2efd017f9e17779dbbb2c6834fd5e46b7459c` |
+| Inazuma Eleven 2: Tempesta di Fuoco | ITA · IT | `BEEI` | Tested | `c2c7469648bca819ba73a56f341d14806baf0bc5` |
+| Inazuma Eleven 2: Bufera di Neve | ITA · IT | `BEBI` | Tested | `2a5a4673e45f674a2d69881c27f0e4507be774ac` |
+| Inazuma Eleven 2: Tormenta de Fuego | ESP · ES | `BEES` | Tested | `d5332d94137e5378a548f7bb3a7b8431f353743a` |
+| Inazuma Eleven 2: Ventisca Eterna | ESP · ES | `BEBS` | Tested | `2d261051432e60f74fb7fa0da747ff4f70816c88` |
+| Inazuma Eleven | FRA · FR | `YEEF` | 100 % (story + post-game) | `7fd6dfbd3821b17e0f8dbbf0bcea151c659d2b52` |
+| Inazuma Eleven | EUR · EN | `YEEP` | ~5 % tested | `d55169c0b93d26b4037379d3b81a61b5404945e5` |
+| Inazuma Eleven | ITA · IT | `YEEI` | ~5 % tested | `c9208e3548a690bf74a481c4eaad61277fe862e5` |
+| Inazuma Eleven | ESP · ES | `YEES` | Tested | `bd19705d83b1ccaf512ee873ff6ff574d8e211de` |
+| イナズマイレブン | JPN · JA | `YEEJ` | **Preview** (verified boot, Ch. 1, save/load) | `e74f1ccb2e948dea1f094a89df6247ce4fd631da` |
 
-Only these unmodified dumps are accepted (`config/<game>/dumps.json`, with each cartridge's `region` and `languages`).
-*Progress*: how much of the game has been played on that cartridge; "tested" versions run the same program as a 100 % one.
-The French IE2 cartridges (`ie2fr`) are the most tested ones; the European IE2 cartridges hold English only (`ie2en`, files
-`ie2firestorm-en.*` and `ie2blizzard-en.*`); each European IE1 cartridge has its own language (`ie1`, `ie1en`, `ie1it`).
-The Japanese *イナズマイレブン* (`YEEJ`) is not supported yet: it is another build of the game
-([`OVERLAYS-IE1.md`](docs/OVERLAYS-IE1.md), "The Japanese cartridge"). Each game's two versions share one executable:
-the content (Nelly or Silvia, version-only players, videos, ending pictures) comes from the player's cartridge.
+Only these 13 unmodified dumps are accepted (`config/<game>/dumps.json`, with each cartridge's `region` and `languages`).
+*Progress*: how much of the game has been played on that cartridge; "tested" European versions run the same program as a 100 % French build.
+Inazuma Eleven 2 builds (`ie2fr`, `ie2en`, `ie2it`, `ie2es`) share one executable for both editions (Firestorm and Blizzard), while each European IE1 build (`ie1`, `ie1en`, `ie1it`, `ie1es`) holds its own language.
+The Japanese 2008 *イナズマイレブン* (`ie1jp`, `YEEJ`) runs on a distinct NitroSDK 4.2 build (68 overlays, no DS Protect; [`OVERLAYS-IE1.md`](docs/OVERLAYS-IE1.md)) and stays tagged **Preview** pending a full playthrough.
 
-Other languages: [Français](README.fr.md), [Italiano](docs/lang/README.it.md), [日本語](docs/lang/README.ja.md).
+Other languages: [Français](README.fr.md), [Italiano](docs/lang/README.it.md), [日本語](docs/lang/README.ja.md), [Español](docs/lang/README.es.md), [Deutsch](docs/lang/README.de.md).
 
 <a id="controls"></a>
 <details>
@@ -92,7 +82,7 @@ keyboard the same places are W A S D, Q E and Z X C V.
 Pause menu: Esc. Fast-forward: Tab (hold) or F2. Auto-A: F (hold) or F3. Savestates: F5 save, F9 load, F6 and F7
 pick the slot. Rewind: R (hold). Pause: P. Swap the screens: F4. Mark a problem in the log: F8. Fullscreen: F11.
 Screenshot: F12.
-The controller's stylus cursor (stick, speed, acceleration) is in the pause menu's Controls page.
+The interactive Nintendo DS diagram and the controller's stylus cursor settings (stick, speed, acceleration) are in the pause menu's Controls page.
 Everything can be changed in `ie2firestorm.ini`, the launcher or the pause menu.
 
 </details>
@@ -124,19 +114,20 @@ Windows builds, the kit, static analysis and the environment variables used for 
 | Document | Contents |
 |---|---|
 | [Development](docs/development/DEVELOPMENT.md) | repository layout, building, the kit, static analysis, settings, logs and environment variables |
-| [Android](docs/development/ANDROID.md) | single Android host app (`io.github.nassct.ierecomp`), `.iemod` game modules, phone layout and touch controls |
+| [Android](docs/development/ANDROID.md) | single 6-language Android host app (`io.github.nassct.ierecomp`), `.iemod` game modules, SAF backups and touch controls |
 | [Match bot](docs/development/BOT.md) | setting up and running the headless match bot |
 | [Mods](docs/modding/MODS.md) | the mod format, BPS patches, HD text and textures, tools |
 | [IE2's text](docs/modding/IE2-TEXT.md), [data](docs/modding/IE2-DATA.md) and [save](docs/modding/IE2-SAVE.md); [IE1's data](docs/modding/IE1-DATA.md) and [save](docs/modding/IE1-SAVE.md) | translating the game, exporting players, techniques, teams and items as JSON, and reading/editing save files |
-| [Graphics](docs/graphics/GRAPHICS.md) & [Performance](docs/graphics/PERFORMANCE.md) | GPU renderers, anti-aliasing, upscalers, widescreen, frame pacing and automatic 3D resolution |
-| [The IE2 port](docs/ie2/README.md) | technical report, build notes, the French interface (in French) |
+| [Graphics](docs/graphics/GRAPHICS.md) & [Performance](docs/graphics/PERFORMANCE.md) | GPU renderers, Metal MSL shaders, anti-aliasing, upscalers, widescreen, frame pacing, multi-core 3D and benchmark |
+| [Recomp Achievements](docs/recomp-achievements/README.md) | `RL_SESSION` event lists and local test mode |
+| [The IE2 port](docs/ie2/README.md) | technical report, build notes, multilingual interface (in French) |
 | [Changelog](CHANGELOG.md) | what changed (in French) |
 
 ## Contributing
 
 - Never commit ROMs, dumps, extracted files, saves or pieces of the game's code (`.gitignore` blocks the common
   cases). Mods go in as `.bps` patches.
-- Run the tests (`python3 -m unittest discover -s tools/tests -t tools`) before a pull request.
+- Run the checks before a pull request: `python3 -m unittest discover -s tools/tests -t tools`, `python3 tools/shaders.py --check`, `python3 tools/gen_known_dumps.py --check`, `python3 tools/ui_lang.py check`, `python3 tools/recomp_achievements.py --check` and `python3 tools/release_notes.py --check`.
 - Branches: `main` is the public engine (releases); `dev` is the integration branch, with every game, that the
   owner tests; topic branches are merged into `dev` when stable. Pull requests go
   to `dev` ([`DEVELOPMENT.md`](docs/development/DEVELOPMENT.md#branches)).
@@ -157,7 +148,7 @@ Windows builds, the kit, static analysis and the environment variables used for 
 
 ## Legal notice
 
-The engine's code is under the [MIT License](LICENSE) (it started from matheus2x's MIT-licensed port, whose copyright line is kept). Third-party components keep their own licences (see above). The screenshots in `docs/media/` show LEVEL-5's game.
+The engine's code is under the [MIT License](LICENSE) (it started from matheus2x's MIT-licensed port, whose copyright line is kept). Third-party components keep their own licences (summarized in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)). The screenshots in `docs/media/` show LEVEL-5's game.
 
 *Inazuma Eleven* and its characters belong to LEVEL-5 Inc. You need a legitimate copy of the game to play. The
 generated `.pak` files and game executables (such as `ie2firestorm.pak` and `ie2.exe`) contain the game's data and code: they are for personal use only and must not

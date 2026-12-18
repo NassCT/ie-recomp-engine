@@ -2,6 +2,8 @@ package io.github.nassct.ierecomp;
 
 import android.os.Bundle;
 import android.util.Log;
+import android.view.Window;
+import android.view.WindowManager;
 
 import org.libsdl.app.SDLActivity;
 
@@ -15,7 +17,8 @@ import java.io.IOException;
  * Loads {@code libSDL3.so} and {@code libie_recomp_host.so} (from the signed host APK), which
  * validates and {@code dlopen()}s the player's read-only game module ({@code libie1.so},
  * {@code libie2.so}, ...) and calls {@code ntr_module_run()}. Preserves Android
- * {@code suspend_state} and {@code phone} touch layout defaults.
+ * {@code suspend_state} and {@code phone} touch layout defaults and keeps the screen awake
+ * while a session is active (essential when playing with a Bluetooth or USB gamepad).
  */
 public final class GameActivity extends SDLActivity {
     private static final String TAG = "IERecompGame";
@@ -37,15 +40,23 @@ public final class GameActivity extends SDLActivity {
         } catch (IOException | IllegalArgumentException ex) {
             Log.e(TAG, "Refused to start GameActivity: " + ex.getMessage());
             launchConfig = null;
+            hostLoaderAvailable = false;
             super.onCreate(savedInstanceState);
             finish();
             return;
         }
         super.onCreate(savedInstanceState);
+        Window win = getWindow();
+        if (win != null) {
+            win.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
     }
 
     @Override
     protected String[] getLibraries() {
+        if (launchConfig == null) {
+            return new String[0];
+        }
         if (hostLoaderAvailable) {
             return new String[]{"SDL3", HOST_LIB_NAME};
         }
@@ -54,18 +65,18 @@ public final class GameActivity extends SDLActivity {
 
     @Override
     protected String getMainSharedObject() {
+        if (launchConfig == null) {
+            return "";
+        }
         if (hostLoaderAvailable) {
             return new File(getApplicationInfo().nativeLibraryDir, HOST_LIB_FILE).getAbsolutePath();
         }
-        if (launchConfig != null) {
-            return launchConfig.libraryPath;
-        }
-        return super.getMainSharedObject();
+        return launchConfig.libraryPath;
     }
 
     @Override
     protected String getMainFunction() {
-        if (hostLoaderAvailable) {
+        if (launchConfig != null && hostLoaderAvailable) {
             return HOST_ENTRY_FUNCTION;
         }
         return super.getMainFunction();
@@ -83,6 +94,10 @@ public final class GameActivity extends SDLActivity {
 
     public String getHostAppId() {
         return launchConfig != null ? launchConfig.hostAppId : ModuleBridge.HOST_APP_ID;
+    }
+
+    public String getLaunchModuleId() {
+        return launchConfig != null ? launchConfig.moduleId : "";
     }
 
     public String getLaunchModuleDir() {

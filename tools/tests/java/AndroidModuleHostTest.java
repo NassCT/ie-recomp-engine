@@ -198,6 +198,145 @@ public final class AndroidModuleHostTest {
         }
         check(rejectedStandalone, "manifest validator rejects host_only=false");
 
+        // 10. GameCatalog cartridge title rules, Fire/Ice separation, Preview badge (Q2=B) & subtitles.
+        check(GameCatalog.knownEntries().size() == 13, "GameCatalog knows all 13 DS cartridge codes");
+        check("Inazuma Eleven 2 : Temp\u00eate de Feu".equals(GameCatalog.originalTitle(ie2.manifest)),
+                "BEEF keeps authentic accented French cartridge title");
+        check("Inazuma Eleven 2 : Temp\u00eate de Glace".equals(GameCatalog.originalTitle(blizzard.manifest)),
+                "BEBF keeps authentic accented French Blizzard title");
+        check(GameCatalog.editionOf("BEEF") == GameCatalog.Edition.IE2_FIRE
+                && GameCatalog.editionOf("BEBF") == GameCatalog.Edition.IE2_ICE
+                && GameCatalog.editionOf("BEEP") == GameCatalog.Edition.IE2_FIRE
+                && GameCatalog.editionOf("BEBP") == GameCatalog.Edition.IE2_ICE
+                && GameCatalog.editionOf("YEEJ") == GameCatalog.Edition.IE1,
+                "GameCatalog strictly separates IE1, Firestorm, and Blizzard editions");
+        check(GameCatalog.isPreview("YEEJ"), "YEEJ stays marked Preview (Q2=B)");
+        for (String nonPreview : new String[]{"YEEF", "YEEP", "YEEI", "YEES",
+                "BEEF", "BEBF", "BEEP", "BEBP", "BEEI", "BEBI", "BEES", "BEBS"}) {
+            check(!GameCatalog.isPreview(nonPreview), nonPreview + " is not marked Preview");
+        }
+        // Subtitle is hidden when identical to the cartridge title, and shown when translated.
+        check("".equals(GameCatalog.resolveEditionSubtitle(
+                "Inazuma Eleven 2 : Temp\u00eate de Feu",
+                "Inazuma Eleven 2 : Temp\u00eate de Feu",
+                "France",
+                "Inazuma Eleven 2 : Temp\u00eate de Feu (France)")),
+                "identical edition subtitle is hidden");
+        check("Inazuma Eleven 2: Firestorm (France)".equals(GameCatalog.resolveEditionSubtitle(
+                "Inazuma Eleven 2 : Temp\u00eate de Feu",
+                "Inazuma Eleven 2: Firestorm",
+                "France",
+                "Inazuma Eleven 2: Firestorm (France)")),
+                "translated EN subtitle shown for FR cartridge");
+        check("\u30a4\u30ca\u30ba\u30de\u30a4\u30ec\u30d6\u30f3\uff08\u30d5\u30e9\u30f3\u30b9\u7248\uff09".equals(
+                GameCatalog.resolveEditionSubtitle(
+                        "Inazuma Eleven",
+                        "\u30a4\u30ca\u30ba\u30de\u30a4\u30ec\u30d6\u30f3",
+                        "\u30d5\u30e9\u30f3\u30b9",
+                        "\u30a4\u30ca\u30ba\u30de\u30a4\u30ec\u30d6\u30f3\uff08\u30d5\u30e9\u30f3\u30b9\u7248\uff09")),
+                "Japanese edition subtitle uses full-width format");
+        check("France \u00b7 French".equals(GameCatalog.formatLocalizedRegionAndLanguages(
+                "France", Arrays.asList("French"))),
+                "localized Region · Language badge includes both region and language");
+        String formattedFp = GameCatalog.formatFingerprintReadable(discoveredFp);
+        check(formattedFp.contains("\n") && formattedFp.length() > 64,
+                "readable fingerprint formats into grouped blocks");
+
+        // 11. ModuleError classification maps technical exceptions to localized error codes.
+        ModuleError.Detail engMismatch = ModuleError.classify(new IllegalArgumentException(
+                "Module built for engine 0.1.50, host requires 0.1.62 (rebuild module on PC)"));
+        check(engMismatch.code == ModuleError.Code.ENGINE_MISMATCH
+                && "0.1.50".equals(engMismatch.arg1) && "0.1.62".equals(engMismatch.arg2),
+                "ModuleError extracts engine mismatch versions");
+        ModuleError.Detail abiMismatch = ModuleError.classify(new IllegalArgumentException(
+                "Module CPU ABI x86_64 does not match arm64-v8a"));
+        check(abiMismatch.code == ModuleError.Code.ABI_MISMATCH
+                && "x86_64".equals(abiMismatch.arg1) && "arm64-v8a".equals(abiMismatch.arg2),
+                "ModuleError extracts ABI mismatch values");
+        check(ModuleError.classify(new IllegalArgumentException("Unsafe path in module bundle: ../x")).code
+                == ModuleError.Code.UNSAFE_ARCHIVE, "ModuleError classifies Zip Slip");
+        check(ModuleError.classify(new java.io.IOException("Library SHA-256 mismatch")).code
+                == ModuleError.Code.INTEGRITY_MISMATCH, "ModuleError classifies SHA-256 mismatch");
+        check(ModuleError.classify(new IllegalArgumentException("Module library is not a valid ELF shared object")).code
+                == ModuleError.Code.INVALID_BINARY, "ModuleError classifies non-ELF binary");
+        check(ModuleError.classify(new IllegalArgumentException("Module must declare host_only=true (decision 0010)")).code
+                == ModuleError.Code.NOT_HOST_ONLY, "ModuleError classifies standalone module rejection");
+
+        // 12. Quick-resume suspend-state safety: manual clear + automatic cleanup on upgrade.
+        File ie2DataDir = store.getDataDirFor("ie2firestorm");
+        File ie2SavesDir = new File(ie2DataDir, "saves");
+        File ie2StatesDir = new File(ie2DataDir, "savestates");
+        File ie2ModStatesDir = new File(ie2StatesDir, "mods-0123456789abcdef");
+        check(ie2SavesDir.mkdirs() && ie2ModStatesDir.mkdirs(), "create IE2 saves and savestates dirs");
+        File ie2Sav = new File(ie2SavesDir, "ie2firestorm.sav");
+        File ie2Slot0 = new File(ie2StatesDir, "ie2firestorm-slot0.state");
+        File ie2Slot0Png = new File(ie2StatesDir, "ie2firestorm-slot0.state.png");
+        File ie2Slot0Mod = new File(ie2ModStatesDir, "ie2firestorm-slot0.state");
+        File ie2Slot1 = new File(ie2StatesDir, "ie2firestorm-slot1.state");
+        for (File f : new File[]{ie2Sav, ie2Slot0, ie2Slot0Png, ie2Slot0Mod, ie2Slot1}) {
+            try (FileOutputStream out = new FileOutputStream(f)) {
+                out.write("DATA-PAYLOAD-1234".getBytes(StandardCharsets.UTF_8));
+            }
+        }
+        check(store.hasSuspendState("ie2firestorm"), "detects slot-0 quick-resume state");
+        int cleared = store.clearSuspendStates("ie2firestorm");
+        check(cleared == 3, "clearSuspendStates deletes slot-0 files and sidecars (got " + cleared + ")");
+        check(!store.hasSuspendState("ie2firestorm"), "slot-0 cleared completely");
+        check(ie2Slot1.isFile() && ie2Sav.isFile(), "manual slot 1 and in-game .sav untouched after clear");
+
+        // Re-create slot 0 and confirm upgrading the module drops stale slot 0 automatically.
+        try (FileOutputStream out = new FileOutputStream(ie2Slot0)) {
+            out.write("STALE-STATE".getBytes(StandardCharsets.UTF_8));
+        }
+        check(store.hasSuspendState("ie2firestorm"), "stale slot-0 present before upgrade");
+        try (FileInputStream in = new FileInputStream(ie2Bundle)) {
+            store.installFromZip(in, false);
+        }
+        check(!store.hasSuspendState("ie2firestorm"), "module upgrade clears stale slot-0 automatically");
+        check(ie2Slot1.isFile() && ie2Sav.isFile(), "module upgrade preserves manual slot 1 and .sav");
+
+        // 13. Orphaned .staging-* / .backup-* temp dir cleanup leaves installed modules intact.
+        File staleStaging = new File(store.getModulesRoot(), ".staging-interrupted");
+        File staleBackup = new File(store.getModulesRoot(), ".backup-ie2firestorm-old");
+        check(staleStaging.mkdirs() && staleBackup.mkdirs(), "create stale temp folders");
+        int cleanedDirs = store.cleanupOrphanedTempDirs();
+        check(cleanedDirs == 2, "cleanupOrphanedTempDirs removes both stale folders (got " + cleanedDirs + ")");
+        check(!staleStaging.exists() && !staleBackup.exists() && store.listInstalled().size() == 2,
+                "installed modules remain intact after temp cleanup");
+
+        // 14. SaveBackupManager inspection, ZIP export & archive validation.
+        File hiddenTmp = new File(ie2SavesDir, "ie2firestorm.sav.tmp");
+        try (FileOutputStream out = new FileOutputStream(hiddenTmp)) {
+            out.write("TMP".getBytes(StandardCharsets.UTF_8));
+        }
+        SaveBackupManager.SaveStats stats = SaveBackupManager.inspectSaves(ie2DataDir);
+        check(stats.fileCount == 1 && stats.totalBytes == 17L, "inspectSaves counts only real save files");
+        check("512 B".equals(SaveBackupManager.formatByteSize(512L))
+                && "2 KiB".equals(SaveBackupManager.formatByteSize(2048L))
+                && "1.5 MiB".equals(SaveBackupManager.formatByteSize(1572864L)),
+                "formatByteSize formats B/KiB/MiB cleanly");
+        String suggestedName = SaveBackupManager.suggestedBackupFileName("ie2firestorm", 1766016000000L);
+        check(suggestedName.startsWith("ie2firestorm-saves-") && suggestedName.endsWith(".zip"),
+                "suggestedBackupFileName formats safely");
+
+        java.io.ByteArrayOutputStream backupBytes = new java.io.ByteArrayOutputStream();
+        SaveBackupManager.BackupSummary backupSummary =
+                SaveBackupManager.exportBackupZip(ie2DataDir, ie2.manifest, backupBytes);
+        check(backupSummary.saveFileCount == 1 && backupSummary.includedSettings,
+                "exportBackupZip exports save file and settings INI");
+        int verifiedSaves = SaveBackupManager.verifyBackupZip(
+                new java.io.ByteArrayInputStream(backupBytes.toByteArray()));
+        check(verifiedSaves == 1, "verifyBackupZip validates exported save archive");
+
+        boolean rejectedEmptyBackup = false;
+        try {
+            SaveBackupManager.exportBackupZip(
+                    store.getDataDirFor("ie2blizzard"), blizzard.manifest, new java.io.ByteArrayOutputStream());
+        } catch (java.io.IOException ex) {
+            rejectedEmptyBackup = true;
+        }
+        check(rejectedEmptyBackup, "exportBackupZip rejects module without saves");
+
         if (failures > 0) {
             System.out.println(failures + " failure(s)");
             System.exit(1);

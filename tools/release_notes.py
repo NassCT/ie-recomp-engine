@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 NOTES = Path(__file__).resolve().parent.parent / "release-notes"
+REQUIRED_LANGS = ("en", "fr", "it", "ja", "es", "de")
 
 
 def section(text: str, version: str) -> str:
@@ -50,8 +51,12 @@ def _parse_versions(text: str) -> tuple[dict[str, int], list[str]]:
     return counts, duplicates
 
 
-def check_notes(notes: Path = NOTES, version: str | None = None) -> list[str]:
-    """Checks release-notes/*.md for duplicates, missing English sections, and bullet parity."""
+def check_notes(
+    notes: Path = NOTES,
+    version: str | None = None,
+    required_langs: tuple[str, ...] | None = None,
+) -> list[str]:
+    """Checks release-notes/*.md for duplicates, missing sections, bullet parity, and 6-language coverage."""
     problems: list[str] = []
     en_path = notes / "en.md"
     if not en_path.exists():
@@ -62,10 +67,12 @@ def check_notes(notes: Path = NOTES, version: str | None = None) -> list[str]:
     for ver, count in en_counts.items():
         if count == 0:
             problems.append(f"en.md: section ## {ver} has no entries")
+    counts_by_lang: dict[str, dict[str, int]] = {"en": en_counts}
     for path in sorted(notes.glob("*.md")):
         if path.stem == "en":
             continue
         counts, dups = _parse_versions(path.read_text(encoding="utf-8"))
+        counts_by_lang[path.stem] = counts
         for ver in dups:
             problems.append(f"{path.name}: duplicate section ## {ver}")
         for ver, count in counts.items():
@@ -77,7 +84,14 @@ def check_notes(notes: Path = NOTES, version: str | None = None) -> list[str]:
         version_file = notes.parent / "VERSION"
         if version_file.exists():
             version = version_file.read_text(encoding="utf-8").strip()
-    if version:
+    if required_langs is None:
+        required_langs = REQUIRED_LANGS if notes.resolve() == NOTES.resolve() else ()
+    for lang in required_langs:
+        if lang not in counts_by_lang:
+            problems.append(f"{lang}.md: missing required language file")
+        elif version and (version not in counts_by_lang[lang] or counts_by_lang[lang][version] == 0):
+            problems.append(f"{lang}.md: no notes for current VERSION {version}")
+    if version and "en" not in required_langs:
         if version not in en_counts or en_counts[version] == 0:
             problems.append(f"en.md: no notes for current VERSION {version}")
     return problems

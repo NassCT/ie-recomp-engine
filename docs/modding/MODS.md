@@ -21,9 +21,9 @@ the whole path: a folder, its `mod.ini`, a `.zip`, the launcher, a check, and ho
    game = BEEF, BEBF
    ```
 
-   `game` is the code of your cartridge (README's table): `BEEF, BEBF` for the French *Inazuma Eleven 2*,
-   `BEEP, BEBP` for the European one, `YEEF`, `YEEP` or `YEEI` for *Inazuma Eleven*. The launcher refuses a mod
-   made for another game.
+   `game` is the code of your cartridge (README's table): `BEEF, BEBF` (FR), `BEEP, BEBP` (EN), `BEEI, BEBI` (IT) or
+   `BEES, BEBS` (ES) for *Inazuma Eleven 2*, and `YEEF`, `YEEP`, `YEEI`, `YEES` or `YEEJ` for *Inazuma Eleven*. The
+   launcher refuses a mod made for another game.
 
 2. **The music.** Put a WAV file of your own at `my-first-mod/music/TITLE.wav` (the title theme's stream is
    `TITLE`; see **Music** below). Any WAV works; to make one, this writes 10 seconds of a soft 440 Hz tone:
@@ -171,7 +171,7 @@ under the id:
 my-translation / hd_font = my-font
 ```
 
-A label or hint is a text (any language) or `{"en": ..., "fr": ..., "it": ..., "ja": ...}` (the interface's language,
+A label or hint is a text (any language) or `{"en": ..., "fr": ..., "it": ..., "ja": ..., "es": ..., "de": ...}` (the interface's language,
 else English). `mod.ini`'s `name` and `description` have one language only. What an option does is up to the port;
 there is one today: `hd_font`, the font of the HD text (below), with `default` for the game's own letters, left
 exactly as the game draws them (no HD font is used).
@@ -348,12 +348,12 @@ your own PC.
 `tools/release.py` puts them in the kit (`mods/`). The launcher copies them again into the player's `mods/` at every
 start and before every game (the kit's copy replaces what is there: a folder changed or deleted by hand comes back), turns each on the
 first time it sees it (`builtin_mods_seen` in the launcher's settings), and leaves it as the player set it after
-that: turned off, it stays off. They can be turned off, not uninstalled (« Comes with the game »). For IE2 (French
-and European cartridges; none yet for Inazuma Eleven):
+that: turned off, it stays off. They can be turned off, not uninstalled (« Comes with the game »). For IE2 (French,
+English, Italian and Spanish cartridges; none yet for Inazuma Eleven):
 
 | Mod | What it is |
 |---|---|
-| `TexteHD` (French IE2): « Texte HD (police au choix) »; `TexteHD-en` (European IE2): « HD text (choose a font) » | the game's text drawn again at the window's resolution with a font picked in its options, Atkinson Hyperlegible or Rubik (**HD text** above; SIL Open Font License, licences in `hd/`). Its default, « The game's letters », replaces nothing: on, with that default, the text is the DS's. Made by `tools/hd_text.py` (`--text-only` writes its `mod.ini` and `settings.json` again without the game); the folder name (`TexteHD`, `TexteHD-en`) is its id, kept, and differs from game to game because the launcher puts the mods of every game in one `mods/` folder |
+| `TexteHD` (`ie2fr`, « Texte HD (police au choix) »), `TexteHD-en` (`ie2en`, "HD text (choose a font)"), `TexteHD-it` (`ie2it`, «Testo HD (carattere a scelta)»), `TexteHD-es` (`ie2es`, «Texto HD (elige una fuente)») | the game's text drawn again at the window's resolution with a font picked in its options, Atkinson Hyperlegible or Rubik (**HD text** above; SIL Open Font License 1.1, licences in `hd/`). Its default, "The game's letters", replaces nothing: on, with that default, the text stays the DS's. Made by `tools/hd_text.py` (`--text-only` writes its `mod.ini` and `settings.json` in all 6 UI languages without the game); each folder name (`TexteHD`, `TexteHD-en`, `TexteHD-it`, `TexteHD-es`) is its own id so they never collide in the shared `mods/` folder |
 
 ## Planned kinds of mod
 

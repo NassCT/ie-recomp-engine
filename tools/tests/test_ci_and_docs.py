@@ -701,14 +701,23 @@ class DocumentationTest(unittest.TestCase):
             ROOT / "README.fr.md",
             ROOT / "docs" / "lang" / "README.it.md",
             ROOT / "docs" / "lang" / "README.ja.md",
+            ROOT / "docs" / "lang" / "README.es.md",
+            ROOT / "docs" / "lang" / "README.de.md",
+        ]
+        cls.release_note_files = [
+            ROOT / "release-notes" / f"{lang}.md"
+            for lang in ("en", "fr", "it", "ja", "es", "de")
         ]
         cls.doc_files = sorted(
             list(ROOT.glob("README*.md"))
+            + [ROOT / "THIRD_PARTY_NOTICES.md"]
             + list(DOCS_DIR.rglob("*.md"))
         )
-        cls.all_checked_md = sorted(set(cls.doc_files + [ROOT / "CHANGELOG.md"]))
+        cls.all_checked_md = sorted(
+            set(cls.doc_files + [ROOT / "CHANGELOG.md"] + list((ROOT / "release-notes").glob("*.md")))
+        )
 
-    def test_four_readmes_exist_and_cross_link_at_top(self):
+    def test_six_readmes_exist_and_cross_link_at_top(self):
         for readme in self.readme_files:
             with self.subTest(readme=readme.relative_to(ROOT).as_posix()):
                 self.assertTrue(readme.is_file(), f"Missing {readme}")
@@ -786,16 +795,18 @@ class DocumentationTest(unittest.TestCase):
         self.assertIn("shaders.py --check", dev_md)
         self.assertIn("test_recomp_diff.py", dev_md)
         self.assertIn("NTR_REQUIRE_ASAN", dev_md)
+        self.assertIn("ie2fr,ie2en,ie2it,ie2es,ie1,ie1en,ie1it,ie1es,ie1jp", dev_md)
 
         android_md = (DOCS_DIR / "development" / "ANDROID.md").read_text(encoding="utf-8")
         self.assertIn("io.github.nassct.ierecomp", android_md)
         self.assertIn(".iemod", android_md)
         self.assertIn("NTR_MODULE_ABI_VERSION", android_md)
         self.assertIn("check_package.py --android", android_md)
+        self.assertIn("SaveBackupManager", android_md)
 
         fr_ui_md = (DOCS_DIR / "ie2" / "interface-francais.md").read_text(encoding="utf-8")
         self.assertIn("anglais (`en`)** est la langue par défaut", fr_ui_md)
-        for code in ("`en`", "`fr`", "`it`", "`ja`"):
+        for code in ("`en`", "`fr`", "`it`", "`ja`", "`es`", "`de`"):
             self.assertIn(code, fr_ui_md)
 
         readme_fr = (ROOT / "README.fr.md").read_text(encoding="utf-8")
@@ -804,6 +815,50 @@ class DocumentationTest(unittest.TestCase):
         self.assertIn("Inazuma Eleven 2 : Tempête de Glace", readme_fr)
         self.assertIn("Écran large", readme_fr)
         self.assertIn("sauvegardes rapides", readme_fr)
+
+        cartridge_codes = (
+            "BEEF", "BEBF", "BEEP", "BEBP", "BEEI", "BEBI", "BEES", "BEBS",
+            "YEEF", "YEEP", "YEEI", "YEES", "YEEJ",
+        )
+        preview_labels = {
+            "README.md": "Preview",
+            "README.fr.md": "Aperçu",
+            "README.it.md": "Anteprima",
+            "README.ja.md": "プレビュー",
+            "README.es.md": "Vista previa",
+            "README.de.md": "Vorschau",
+        }
+        fps_tokens = {
+            "README.md": "30 fps",
+            "README.fr.md": "30 i/s",
+            "README.it.md": "30 fps",
+            "README.ja.md": "30 fps",
+            "README.es.md": "30 fps",
+            "README.de.md": "30-fps",
+        }
+        for readme in self.readme_files:
+            text = readme.read_text(encoding="utf-8")
+            with self.subTest(readme=readme.name):
+                for code in cartridge_codes:
+                    self.assertIn(f"`{code}`", text, f"{readme.name} missing cartridge code {code}")
+                self.assertIn(preview_labels[readme.name], text, f"{readme.name} missing YEEJ Preview badge")
+                self.assertIn("MSL 2.3", text)
+                self.assertIn("16:10", text)
+                self.assertIn(fps_tokens[readme.name], text)
+                self.assertIn("SAF", text)
+
+        notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+        for item in (
+            "SDL3", "Dear ImGui", "FSR 1", "SMAA", "FXAA", "ds-decomp",
+            "Barlow Semi Condensed", "Kanit", "Noto Sans JP", "Atkinson Hyperlegible", "Rubik",
+        ):
+            self.assertIn(item, notices, f"THIRD_PARTY_NOTICES.md missing {item}")
+
+        for note in self.release_note_files:
+            with self.subTest(release_note=note.name):
+                self.assertTrue(note.is_file(), f"Missing {note}")
+                self.assertIn("## 0.1.62", note.read_text(encoding="utf-8"))
+                self.assertNotIn("## 0.1.63", note.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

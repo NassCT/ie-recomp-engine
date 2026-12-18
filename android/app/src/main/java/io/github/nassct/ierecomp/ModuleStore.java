@@ -44,6 +44,7 @@ public final class ModuleStore {
     public static final long MAX_BUNDLE_BYTES = 1024L * 1024L * 1024L; // 1 GiB uncompressed budget
 
     public static final class UntrustedSignerException extends IOException {
+        private static final long serialVersionUID = 1L;
         public final String fingerprint;
 
         public UntrustedSignerException(String fingerprint) {
@@ -380,6 +381,97 @@ public final class ModuleStore {
         return removed;
     }
 
+    /**
+     * Returns true when a suspend-state (quick-resume slot 0) exists for {@code moduleId} in
+     * {@code data/<module_id>/savestates/} (including any {@code mods-*} subdirectory).
+     */
+    public boolean hasSuspendState(String moduleId) {
+        return getSuspendStateLastModified(moduleId) > 0L;
+    }
+
+    /**
+     * Returns the newest modification timestamp (epoch ms) among slot-0 suspend states for
+     * {@code moduleId}, or {@code 0L} when no quick-resume state exists.
+     */
+    public long getSuspendStateLastModified(String moduleId) {
+        if (!ModuleManifest.isSafeModuleId(moduleId)) return 0L;
+        File statesDir = new File(getDataDirFor(moduleId), "savestates");
+        if (!statesDir.isDirectory()) return 0L;
+        List<File> slot0 = new ArrayList<File>();
+        collectSuspendStateFiles(statesDir, slot0, false);
+        long newest = 0L;
+        for (File f : slot0) {
+            long m = f.lastModified();
+            if (m > newest) newest = m;
+        }
+        return newest > 0L ? newest : (slot0.isEmpty() ? 0L : 1L);
+    }
+
+    /**
+     * Safely deletes only slot-0 suspend states ({@code *-slot0.state} and their {@code .png} /
+     * {@code .txt} sidecars) for {@code moduleId}. Never touches manual savestates (slots 1–9)
+     * or in-game cartridge saves ({@code saves/}).
+     */
+    public int clearSuspendStates(String moduleId) {
+        if (!ModuleManifest.isSafeModuleId(moduleId)) return 0;
+        File statesDir = new File(getDataDirFor(moduleId), "savestates");
+        if (!statesDir.isDirectory()) return 0;
+        List<File> targets = new ArrayList<File>();
+        collectSuspendStateFiles(statesDir, targets, true);
+        int deleted = 0;
+        for (File f : targets) {
+            if (f.isFile() && f.delete()) {
+                deleted++;
+            }
+        }
+        return deleted;
+    }
+
+    /**
+     * Removes orphaned {@code .staging-*} and {@code .backup-*} folders left behind if the OS
+     * terminated the app mid-import. Call only when no module install is actively running.
+     */
+    public int cleanupOrphanedTempDirs() {
+        File[] children = modulesRoot.listFiles();
+        if (children == null) return 0;
+        int cleaned = 0;
+        for (File child : children) {
+            String name = child.getName();
+            if (child.isDirectory() && (name.startsWith(".staging-") || name.startsWith(".backup-"))) {
+                if (deleteTreeForceWritable(child)) {
+                    cleaned++;
+                }
+            }
+        }
+        return cleaned;
+    }
+
+    private static void collectSuspendStateFiles(File statesDir, List<File> out, boolean includeSidecars) {
+        scanSuspendDir(statesDir, out, includeSidecars);
+        File[] children = statesDir.listFiles();
+        if (children == null) return;
+        for (File sub : children) {
+            if (sub.isDirectory() && sub.getName().startsWith("mods-")) {
+                scanSuspendDir(sub, out, includeSidecars);
+            }
+        }
+    }
+
+    private static void scanSuspendDir(File dir, List<File> out, boolean includeSidecars) {
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            if (!f.isFile()) continue;
+            String name = f.getName();
+            if (name.endsWith("-slot0.state")) {
+                out.add(f);
+            } else if (includeSidecars
+                    && (name.endsWith("-slot0.state.png") || name.endsWith("-slot0.state.txt"))) {
+                out.add(f);
+            }
+        }
+    }
+
     private InstalledModule verifyAndCommitStaging(File staging, boolean trustNewSigner) throws IOException {
         File manifestFile = new File(staging, MANIFEST_FILE);
         if (!manifestFile.isFile()) {
@@ -449,6 +541,9 @@ public final class ModuleStore {
         }
         if (movedOld) {
             deleteTreeForceWritable(backup);
+            // Drop stale slot-0 suspend states from the previous module build so the first launch
+            // after an upgrade boots cleanly from the player's untouched in-game save.
+            clearSuspendStates(manifest.moduleId);
         }
         if (recordSigner) {
             trustSigner(manifest.signerFingerprint);

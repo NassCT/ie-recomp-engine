@@ -30,9 +30,10 @@ Online hooks are strictly opt-in per launch and 100% dormant in Solo mode:
   - `draw_online_hud()` checks `if (!g_online.is_active()) return;` before touching SDL.
   - `g_online.stop()` runs cleanly in `quit()`, `relaunch()`, and `abandon_setup()`.
 - **European IE1 cartridge scope**: `is_ie1_online_cartridge()` accepts only European IE1 game
-  codes and build IDs (`YEEF` / `ie1`, `YEEP` / `ie1en`, `YEEI` / `ie1it`). IE2 (`BEEF`, `BEBF`,
-  `BEEP`, `BEBP`, `ie2fr`, `ie2en`) and Japanese IE1 (`YEEJ`, `ie1jp`) are refused cleanly and
-  have any supplied session ticket wiped from memory immediately.
+  codes and build IDs (`YEEF` / `ie1`, `YEEP` / `ie1en`, `YEEI` / `ie1it`, `YEES` / `ie1es`). IE2
+  (`BEEF`, `BEBF`, `BEEP`, `BEBP`, `BEEI`, `BEBI`, `BEES`, `BEBS`, `ie2fr`, `ie2en`, `ie2it`,
+  `ie2es`) and Japanese IE1 (`YEEJ`, `ie1jp`) are refused cleanly and have any supplied session
+  ticket wiped from memory immediately.
 
 ## 2. Version-Aware Verified ARM9 RAM Table (`Ie1OverworldAddresses`)
 
@@ -43,24 +44,24 @@ layouts, differing only by a constant BSS/overlay shift documented in
 **live-verified** on the compiled French game (`YEEF`, across `mr01b04`, `mr01i11`, and `mr01b51`,
 all 8 movement directions, walk/run animations, NPC dialogues, in-engine cutscenes, and all pause
 menus/subscreens) and **byte-verified** in the decompressed `arm9.bin` and `ov000.bin` binaries
-(plus 345/345 unanimous `config/ie1*/dsd` relocation votes) across all three European cartridges:
+(plus 345/345 unanimous `config/ie1*/dsd` relocation votes) across all four European cartridges:
 
-| Field | Source | `YEEF` (`ie1`, FR) | `YEEP` (`ie1en`, EN, `-0x560`) | `YEEI` (`ie1it`, IT, `-0x200`) |
-|---|---|---:|---:|---:|
-| `presence_overlay_area` | `NTR_PRESENCE_AREA` | `0x020FCD40` | `0x020FC7E0` | `0x020FCB40` |
-| `movie_overlay_area` | `NTR_PRESENCE_MOVIE_AREA` | `0x021747A0` | `0x02174240` | `0x021745A0` |
-| `story_overlay_id` / `title_overlay_id` / `movie_overlay_id` | `game_ie1*.h` | `0` / `3` / `88` | `0` / `3` / `88` | `0` / `3` / `88` |
-| `save_ram_base` (save `0x0C0`) | `IE1-SAVE.md` | `0x020CACEC` | `0x020CA78C` | `0x020CAAEC` |
-| `player_name_addr` (save `0x4C0`) | `IE1-SAVE.md` | `0x020CB0EC` | `0x020CAB8C` | `0x020CAEEC` |
-| `area_id_addr` (save `0x4EC`) | `IE1-SAVE.md` | `0x020CB118` | `0x020CABB8` | `0x020CAF18` |
-| `chapter_addr` (save `0x50A`) | `IE1-SAVE.md` | `0x020CB136` | `0x020CABD6` | `0x020CAF36` |
-| `place_map_str_addr` (`FieldPlace + 0x588`) | Live + `0x0209AB38` | `0x020D4808` | `0x020D42A8` | `0x020D4608` |
-| `char_mgr_ptr_addr` (`CharacterManager*`) | Live + `0x02085BB4` | `0x020C4C2C` | `0x020C46CC` | `0x020C4A2C` |
-| `event_running_addr` (`EventScriptManager + 0x6A64`) | Live + `0x020525D4` | `0x020E093C` | `0x020E03DC` | `0x020E073C` |
-| `event_state_addr` (`EventScriptManager + 0x6A78`) | Live + `0x020525D4` | `0x020E0950` | `0x020E03F0` | `0x020E0750` |
-| `scene_mgr_ptr_addr` (`g_app + 0x30`, `SceneManager*`) | Live + `0x0203F310` | `0x020C4B30` | `0x020C45D0` | `0x020C4930` |
+| Field | Source | `YEEF` (`ie1`, FR) | `YEEP` (`ie1en`, EN, `-0x560`) | `YEEI` (`ie1it`, IT, `-0x200`) | `YEES` (`ie1es`, ES, `-0x120`) |
+|---|---|---:|---:|---:|---:|
+| `presence_overlay_area` | `NTR_PRESENCE_AREA` | `0x020FCD40` | `0x020FC7E0` | `0x020FCB40` | `0x020FCC20` |
+| `movie_overlay_area` | `NTR_PRESENCE_MOVIE_AREA` | `0x021747A0` | `0x02174240` | `0x021745A0` | `0x02174680` |
+| `story_overlay_id` / `title_overlay_id` / `movie_overlay_id` | `game_ie1*.h` | `0` / `3` / `88` | `0` / `3` / `88` | `0` / `3` / `88` | `0` / `3` / `88` |
+| `save_ram_base` (save `0x0C0`) | `IE1-SAVE.md` | `0x020CACEC` | `0x020CA78C` | `0x020CAAEC` | `0x020CABCC` |
+| `player_name_addr` (save `0x4C0`) | `IE1-SAVE.md` | `0x020CB0EC` | `0x020CAB8C` | `0x020CAEEC` | `0x020CAFCC` |
+| `area_id_addr` (save `0x4EC`) | `IE1-SAVE.md` | `0x020CB118` | `0x020CABB8` | `0x020CAF18` | `0x020CAFF8` |
+| `chapter_addr` (save `0x50A`) | `IE1-SAVE.md` | `0x020CB136` | `0x020CABD6` | `0x020CAF36` | `0x020CB016` |
+| `place_map_str_addr` (`FieldPlace + 0x588`) | Live + `0x0209AB38` | `0x020D4808` | `0x020D42A8` | `0x020D4608` | `0x020D46E8` |
+| `char_mgr_ptr_addr` (`CharacterManager*`) | Live + `0x02085BB4` | `0x020C4C2C` | `0x020C46CC` | `0x020C4A2C` | `0x020C4B0C` |
+| `event_running_addr` (`EventScriptManager + 0x6A64`) | Live + `0x020525D4` | `0x020E093C` | `0x020E03DC` | `0x020E073C` | `0x020E081C` |
+| `event_state_addr` (`EventScriptManager + 0x6A78`) | Live + `0x020525D4` | `0x020E0950` | `0x020E03F0` | `0x020E0750` | `0x020E0830` |
+| `scene_mgr_ptr_addr` (`g_app + 0x30`, `SceneManager*`) | Live + `0x0203F310` | `0x020C4B30` | `0x020C45D0` | `0x020C4930` | `0x020C4A10` |
 
-### Live Overworld Pointer Chains & Struct Layouts (Identical Across `YEEF`/`YEEP`/`YEEI`)
+### Live Overworld Pointer Chains & Struct Layouts (Identical Across `YEEF`/`YEEP`/`YEEI`/`YEES`)
 
 1. **Current map string (`place_map_str_addr`)**:
    - Static BSS 16-byte NUL-terminated ASCII string inside `FieldPlace` (`0x020D4280 + 0x588` on
@@ -69,7 +70,7 @@ menus/subscreens) and **byte-verified** in the decompressed `arm9.bin` and `ov00
 2. **Player entity (`char_mgr_ptr_addr` -> `CharacterManager*` -> `FieldEntity`)**:
    - `resolve_ie1_player_entity()` mirrors the game's exact `CharacterManager::GetEntity(0)` /
      `FindByHandle` / `GetSlot` functions (`0x02085BB4`, `0x02085298`, `0x0208530C`, byte-identical
-     across `YEEF`/`YEEP`/`YEEI`):
+     across `YEEF`/`YEEP`/`YEEI`/`YEES`):
      - Read aligned ARM9 pointer `mgr = *char_mgr_ptr_addr` (e.g. `0x021838E0` on `YEEF`).
      - Require `party_count = *(int32_t*)(mgr + 0x28) > 0` and
        `leader_handle = *(uint32_t*)(mgr + 0x18) != 0` (e.g. `0x00000100`).
@@ -84,7 +85,7 @@ menus/subscreens) and **byte-verified** in the decompressed `arm9.bin` and `ov00
        `+0x60 == 0xC351` into protocol `anim` (`0` = idle, `1` = walk, `2` = run when `speed > 0x180`).
 3. **Busy / cutscene / dialogue / menu state (`event_running_addr`, `event_state_addr`, `scene_mgr_ptr_addr`)**:
    - **Event script / dialogue / in-engine cutscene / door fade**: mirrors
-     `EventScriptManager::IsRunning()` (`0x020525D4`, byte-identical across all 3 ROMs): both
+     `EventScriptManager::IsRunning()` (`0x020525D4`, byte-identical across all 4 ROMs): both
      `*(u32*)event_running_addr != 0` and `*(u32*)event_state_addr != 0`.
    - **Pause menu & full-screen subscreens (Players, Inventory, Formation, System, Save)**:
      dereferences aligned ARM9 pointer `sm = *scene_mgr_ptr_addr` (e.g. `0x02197960` on `YEEF`,
@@ -103,7 +104,7 @@ menus/subscreens) and **byte-verified** in the decompressed `arm9.bin` and `ov00
 
 ### Cross-Region Map ID Mapping (`map_code_to_id`)
 
-European `YEEF`, `YEEP`, and `YEEI` cartridges share the same world:
+European `YEEF`, `YEEP`, `YEEI`, and `YEES` cartridges share the same world:
 
 - Valid ASCII map strings (e.g. `"mr01b04"`, case-insensitive) hash deterministically via 32-bit
   FNV-1a into `[256, kMaxMapId]` (`256..4096`).
@@ -137,8 +138,8 @@ European `YEEF`, `YEEP`, and `YEEI` cartridges share the same world:
     - Status badge: connection state, active channel (`Online Ch N | M nearby | Rms`), or queue
       position (`Online: Queue P/L (~Ws)`).
     - Temporary notice toast (`notice_ttl_ms`, default 5 s): sanitized chat messages
-      (`[L]`, `[FR]`/`[EN]`/`[IT]`, `[G]`, `[PM]`, `[R]`, `[P]`, `[C]`), room/match/party/trade
-      events, or gateway notices.
+      (`[L]`, `[EN]`/`[FR]`/`[IT]`/`[ES]`/`[DE]`/`[JA]`, `[G]`, `[PM]`, `[R]`, `[P]`, `[C]`),
+      room/match/party/trade events, or gateway notices.
 - **HUD text sanitization (`sanitize_hud_text`)**:
   - Strips ANSI escape sequences (CSI, OSC, 2-byte ESC), ASCII/C1 control bytes, Bidi override
     characters, and zero-width formatters.
@@ -157,7 +158,7 @@ python3 -m unittest tools/tests/test_ie1_online_hooks.py tools/tests/test_online
 ```
 
 The test suite compiles `online_bridge.cpp` and `ie1_online_hooks.cpp` under C++20 (`-Wall -Wextra -Werror`)
-and verifies zero-allocation Solo dormancy, cartridge scope filtering, `YEEF`/`YEEP`/`YEEI` RAM
+and verifies zero-allocation Solo dormancy, cartridge scope filtering, `YEEF`/`YEEP`/`YEEI`/`YEES` RAM
 bounds and BSS shifts, `MoveThrottle` deadband/10 Hz/map-change flush, `sanitize_hud_text`,
 `OnlineSessionController` state machine + under-16 guard, static + runtime log hygiene, and a
 live RFC 6455 loopback integration test against a Python `ie-protocol` v1 WebSocket server.

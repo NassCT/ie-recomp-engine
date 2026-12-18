@@ -38,10 +38,9 @@ Memory& memory() {
     return m;
 }
 
-const VramView& vram_view(VramArea) {
-    static VramView empty;
-    return empty;
-}
+VramView g_test_vram[int(VramArea::Count)];
+
+const VramView& vram_view(VramArea area) { return g_test_vram[int(area)]; }
 
 bool mods_have_hd_textures() { return false; }
 bool mods_hd_texture_exists(const std::string&) { return false; }
@@ -864,6 +863,176 @@ void test_wide_sprite_cull() {
     expect(run_hook(kUltrawideMargin, true, 0, 128, 96) == 1u, "in_43==0 sprite always visible in 21:9");
 }
 
+void test_flipped_sprite_dialogue_edges() {
+    gpu3d_init();
+    gx_viewport(0, 0, 255, 191);
+    load_identity_camera();
+
+    // Build a 128x64 direct-color dialogue-box texture in VRAM:
+    //   u = 0: transparent (bit 15 = 0)
+    //   u = 1: dark blue outer outline
+    //   u = 2: gold vertical border
+    //   u = 3..127: gold on top row (v = 0), dark blue interior elsewhere (v = 1..63)
+    constexpr uint16_t kDarkBlue = 0x20C4u;
+    constexpr uint16_t kGold = 0x269Au;
+    constexpr uint16_t kGreen = 0x0260u;
+    auto& vram = memory().vram;
+    std::fill(vram.begin(), vram.end(), 0);
+    for (int v = 0; v < 64; v++) {
+        for (int u = 0; u < 128; u++) {
+            uint16_t c = 0u;
+            if (u == 1) c = uint16_t(0x8000u | kDarkBlue);
+            else if (u == 2) c = uint16_t(0x8000u | kGold);
+            else if (u >= 3) c = uint16_t(0x8000u | (v == 0 ? kGold : kDarkBlue));
+            const size_t off = size_t(v * 128 + u) * 2u;
+            vram[off] = uint8_t(c);
+            vram[off + 1] = uint8_t(c >> 8);
+        }
+    }
+    VramView tex_view{};
+    tex_view.size = 0x4000;
+    tex_view.granule[0] = vram.data();
+    g_test_vram[int(VramArea::Texture)] = tex_view;
+
+    auto write_io16 = [](uint32_t off, uint16_t v) {
+        memory().io[off] = uint8_t(v);
+        memory().io[off + 1] = uint8_t(v >> 8);
+    };
+    auto write_io32 = [](uint32_t off, uint32_t v) { store32(memory().io.data() + off, v); };
+    std::memset(memory().io.data(), 0, memory().io.size());
+    // DISP3DCNT: textures(1) | alpha_test(4) | blending(8) | anti-aliasing(0x10).
+    write_io16(0x060u, 0x001Du);
+    write_io32(0x350u, uint32_t(kGreen) | (31u << 16));  // opaque green clear color
+    write_io16(0x354u, 0x7FFFu);
+
+    // Direct-color (fmt=7), 128x64 (s=4, t=3), repeat_s=1, repeat_t=1, flip=0, offset=0.
+    constexpr uint32_t kDialogTex = (7u << 26) | (4u << 20) | (3u << 23) | (1u << 16) | (1u << 17);
+    auto emit_quad = [&](int16_t cx0, int16_t cy0, int16_t cx1, int16_t cy1, int16_t u0, int16_t v0, int16_t u1,
+                         int16_t v1, uint32_t texparam, uint16_t vtx_color = 0x7FFFu) {
+        gx_cmd(0x29, 0x3F1F00C0u);  // opaque alpha=31, front+back faces
+        gx_cmd(0x2A, texparam);
+        gx_cmd(0x20, vtx_color);
+        gx_cmd(0x40, 1u);  // BEGIN_VTXS: quads
+        gx_cmd(0x22, pack16(u0, v0));
+        gx_cmd(0x23, pack16(cx0, cy0), pack16(-2048, 0));
+        gx_cmd(0x22, pack16(u0, v1));
+        gx_cmd(0x23, pack16(cx0, cy1), pack16(-2048, 0));
+        gx_cmd(0x22, pack16(u1, v1));
+        gx_cmd(0x23, pack16(cx1, cy1), pack16(-2048, 0));
+        gx_cmd(0x22, pack16(u1, v0));
+        gx_cmd(0x23, pack16(cx1, cy0), pack16(-2048, 0));
+        gx_cmd(0x41);
+    };
+
+    // 1. Mirrored 4-quadrant IE1/IE2 dialogue box with DS -0.5 flip bias:
+    //    cx in [-4096, 0, +4096] -> x_43 in [0, 128, 256];
+    //    cy in [-1280, -2688, -4096] -> y in [126, 159, 192].
+    for (int scale : {1, 2, 4}) {
+        for (int margin : {0, kWide1610Margin, kWideMargin, kUltrawideMargin}) {
+            gpu3d_set_scale(scale);
+            gpu3d_set_widescreen(margin);
+            // Top-left (unflipped): u=[0, 128], v=[0, 33]
+            emit_quad(-4096, -1280, 0, -2688, 0, 0, 128 * 16, 33 * 16, kDialogTex);
+            // Top-right (H-flipped with -0.5 bias): u=[127.5, -0.5], v=[0, 33]
+            emit_quad(0, -1280, 4096, -2688, 128 * 16 - 8, 0, -8, 33 * 16, kDialogTex);
+            // Bottom-left (V-flipped with -0.5 bias): u=[0, 128], v=[32.5, -0.5]
+            emit_quad(-4096, -2688, 0, -4096, 0, 33 * 16 - 8, 128 * 16, -8, kDialogTex);
+            // Bottom-right (HV-flipped with -0.5 bias): u=[127.5, -0.5], v=[32.5, -0.5]
+            emit_quad(0, -2688, 4096, -4096, 128 * 16 - 8, 33 * 16 - 8, -8, -8, kDialogTex);
+            gx_cmd(0x50, 0);
+            gpu3d_frame_start();
+
+            const int left_px = margin * scale;
+            // Check top gold row (126), interior (145), mid-box seam (158, 159), and bottom gold row (191).
+            for (int ny : {126, 145, 158, 159, 191}) {
+                for (int sy = 0; sy < scale; sy++) {
+                    const uint16_t* row = gpu3d_hi_row_color(ny * scale + sy);
+                    for (int sx = 0; sx < scale; sx++) {
+                        // nx = 0 and nx = 255 must be pure green background (zero wrapped vertical line!).
+                        expect(row[left_px + 0 * scale + sx] == kGreen,
+                               "dialogue left gap nx=0 stays pure background");
+                        expect(row[left_px + 255 * scale + sx] == kGreen,
+                               "dialogue right gap nx=255 stays pure background (no wrapped vertical line)");
+                        // nx = 1 and nx = 254 must be symmetric dark-blue outer outline.
+                        expect(row[left_px + 1 * scale + sx] == kDarkBlue,
+                               "dialogue left outline nx=1 is dark blue");
+                        expect(row[left_px + 254 * scale + sx] == kDarkBlue,
+                               "dialogue right outline nx=254 is dark blue");
+                        // nx = 2 and nx = 253 must be symmetric gold border (restored even at 1x, zero seam notch!).
+                        expect(row[left_px + 2 * scale + sx] == kGold,
+                               "dialogue left border nx=2 is gold");
+                        expect(row[left_px + 253 * scale + sx] == kGold,
+                               "dialogue right border nx=253 is gold");
+                        if (margin > 0) {
+                            expect(row[left_px - 1] == kGreen && row[left_px + 256 * scale] == kGreen,
+                                   "widescreen margins beside dialogue stay pure background");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Flipped sprite with DS -1/16 (-0.0625) bias (e.g. character sprites) and repeat_s=1:
+    //    u = [127.9375, -0.0625] -> raw [2047, -1] on x in [128, 256] must also never wrap at 1x/2x/4x.
+    for (int scale : {1, 2, 4}) {
+        gpu3d_set_scale(scale);
+        gpu3d_set_widescreen(kWideMargin);
+        emit_quad(0, -1280, 4096, -2688, 128 * 16 - 1, 0, -1, 33 * 16, kDialogTex);
+        gx_cmd(0x50, 0);
+        gpu3d_frame_start();
+        const int left_px = kWideMargin * scale;
+        const uint16_t* row = gpu3d_hi_row_color(145 * scale);
+        for (int sx = 0; sx < scale; sx++) {
+            expect(row[left_px + 255 * scale + sx] == kGreen, "-1/16 flipped sprite nx=255 does not wrap");
+            expect(row[left_px + 253 * scale + sx] == kGold, "-1/16 flipped sprite nx=253 stays gold");
+        }
+    }
+
+    // 3. Axis-aligned opaque screen-parallel quad (e.g. grey cutscene veil) with AA enabled:
+    //    edges at x_43=0 and x_43=255 must keep exact solid color at 2x/4x (no dark AA vertical fringe),
+    //    while a sloped triangle still receives AA blending on its diagonal edge.
+    constexpr uint16_t kGrey = 0x14A5u;  // (5, 5, 5)
+    write_io32(0x350u, 0x001F0000u);     // opaque black clear color
+    for (int scale : {2, 4}) {
+        gpu3d_set_scale(scale);
+        gpu3d_set_widescreen(kWideMargin);
+        emit_quad(-4096, 4096, 4096, -4096, 0, 0, 0, 0, 0u, kGrey);
+        gx_cmd(0x50, 0);
+        gpu3d_frame_start();
+        const int left_px = kWideMargin * scale;
+        const uint16_t* row = gpu3d_hi_row_color(96 * scale);
+        expect(row[left_px] == kGrey, "axis-aligned screen veil left edge has no AA fringe");
+        expect(row[left_px + 256 * scale - 1] == kGrey, "axis-aligned screen veil right edge has no AA fringe");
+    }
+
+    // Sloped triangle with AA still softens diagonal edge pixels (neither full white nor full black).
+    gpu3d_set_scale(2);
+    gpu3d_set_widescreen(0);
+    gx_cmd(0x29, 0x011F00C0u);  // poly ID 1, opaque alpha 31
+    gx_cmd(0x2A, 0u);
+    gx_cmd(0x20, 0x7FFFu);  // white
+    gx_cmd(0x40, 0u);       // triangles
+    gx_cmd(0x23, pack16(-2048, 2048), pack16(0, 0));
+    gx_cmd(0x23, pack16(2048, -2048), pack16(0, 0));
+    gx_cmd(0x23, pack16(-2048, -2048), pack16(0, 0));
+    gx_cmd(0x41);
+    gx_cmd(0x50, 0);
+    gpu3d_frame_start();
+    bool saw_diagonal_aa = false;
+    for (int y = 96; y < 288 && !saw_diagonal_aa; y++) {
+        const uint16_t* row = gpu3d_hi_row_color(y);
+        for (int x = 128; x < 384; x++) {
+            if (row[x] != 0u && row[x] != 0x7FFFu) {
+                saw_diagonal_aa = true;
+                break;
+            }
+        }
+    }
+    expect(saw_diagonal_aa, "sloped 3D triangle retains diagonal anti-aliasing");
+    g_test_vram[int(VramArea::Texture)] = {};
+}
+
 }  // namespace
 
 int main() {
@@ -873,6 +1042,7 @@ int main() {
     test_touch_mapping_and_clamping();
     test_wide_touch_hooks();
     test_wide_sprite_cull();
+    test_flipped_sprite_dialogue_edges();
     if (g_failures) return 1;
     std::printf("ok\n");
     return 0;

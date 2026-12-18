@@ -2263,10 +2263,84 @@ GPU3D_INLINE uint32_t depth_of_z(float z) {
 // Rasterizer
 // ============================================================================================
 
+// True when all vertices share the same clip w (screen-parallel 2D-in-3D quad) and every
+// outline edge is strictly horizontal or vertical in screen space. On DS hardware, horizontal
+// and vertical edges have full coverage (no anti-aliasing slope); skipping edge-AA dimming and
+// shared_edges avoids half-pixel fringes on UI / veil borders and avoids cross-quadrant bleed
+// across internal dialogue box seams.
+bool is_axis_aligned_screen_poly(const Polygon& p) {
+    if (p.count < 3) return false;
+    const float w0 = p.vert[0].w;
+    for (int i = 1; i < p.count; i++) {
+        if (std::fabs(p.vert[i].w - w0) > w0 * 1e-3f) return false;
+    }
+    for (int i = 0; i < p.count; i++) {
+        const Vertex& a = p.vert[i];
+        const Vertex& b = p.vert[(i + 1) % p.count];
+        if (std::fabs(b.x - a.x) > 1e-3f && std::fabs(b.y - a.y) > 1e-3f) return false;
+    }
+    return true;
+}
+
+// Reverses the DS hardware integer-origin flip bias on a mirrored 2D-in-3D sprite polygon.
+// Real DS hardware interpolates texture coordinates at integer pixel origins (x, y) rather
+// than pixel centers (x + 0.5, y + 0.5). When a game flips a sprite axis (du/dx < 0 or
+// dv/dy < 0), it subtracts a uniform fractional offset delta in (0, 1) from every vertex on
+// that axis (e.g. -0.5 for IE1/IE2 dialogue boxes: u in [127.5, -0.5], v in [39.5, 6.5];
+// -1/16 for flipped field characters: u in [31.9375, -0.0625]) so floor(u) at integer x0
+// selects texel u_max - 1 instead of u_max. Under continuous pixel-center rasterization
+// (x + 0.5)/scale, that -delta offset shifts the flipped axis by delta native pixels and
+// pushes the final delta*scale columns/rows below 0, wrapping repeating textures onto the
+// opposite edge (producing a vertical line beside dialogue boxes in widescreen).
+// Adding +delta back maps every subpixel of native pixel i identically to DS floor(u(x0 + i))
+// at every 3D resolution (1x..8x).
+void sprite_flip_uv_bias(const Polygon& p, float& u_bias, float& v_bias) {
+    u_bias = 0.0f;
+    v_bias = 0.0f;
+    if (!p.sprite || p.count < 3) return;
+    const Vertex& a = p.vert[0];
+    int best = 1;
+    float best_area = 0.0f;
+    for (int k = 1; k + 1 < p.count; k++) {
+        const Vertex &b = p.vert[k], &c = p.vert[k + 1];
+        const float area = std::fabs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y));
+        if (area > best_area) best_area = area, best = k;
+    }
+    if (best_area < 1e-4f) return;
+    const Vertex &b = p.vert[best], &c = p.vert[best + 1];
+    const float x1 = b.x - a.x, y1 = b.y - a.y, x2 = c.x - a.x, y2 = c.y - a.y;
+    const float det = x1 * y2 - x2 * y1;
+    if (std::fabs(det) < 1e-4f) return;
+    const float du_dx = ((b.u - a.u) * y2 - (c.u - a.u) * y1) / det;
+    const float du_dy = ((c.u - a.u) * x1 - (b.u - a.u) * x2) / det;
+    const float dv_dx = ((b.v - a.v) * y2 - (c.v - a.v) * y1) / det;
+    const float dv_dy = ((c.v - a.v) * x1 - (b.v - a.v) * x2) / det;
+    const bool quarter_turn = std::fabs(du_dx) < std::fabs(du_dy);
+    const float u_slope = quarter_turn ? du_dy : du_dx;
+    const float v_slope = quarter_turn ? dv_dx : dv_dy;
+
+    auto axis_bias = [&](float slope, float Vertex::*coord) -> float {
+        if (slope >= 0.0f) return 0.0f;
+        float common = -1.0f;
+        for (int i = 0; i < p.count; i++) {
+            const float val = p.vert[i].*coord;
+            if (std::fabs(val - std::round(val)) < 1e-3f) return 0.0f;
+            const float d = std::ceil(val) - val;
+            if (d <= 1e-3f || d >= 1.0f - 1e-3f) return 0.0f;
+            if (common < 0.0f) common = d;
+            else if (std::fabs(d - common) > 1e-3f) return 0.0f;
+        }
+        return common > 0.0f ? common : 0.0f;
+    };
+    u_bias = axis_bias(u_slope, &Vertex::u);
+    v_bias = axis_bias(v_slope, &Vertex::v);
+}
+
 // What a polygon needs per pixel, worked out once.
 struct PolySetup {
     uint32_t attr, alpha, mode, id, disp3d, alpha_ref;
     bool wireframe, alpha_test, blending, antialias, depth_equal, update_depth, shadow_mask;
+    bool axis_aligned;  // screen-parallel rectangle: horizontal/vertical edges never get AA slope dimming
     bool shared_edges;  // anti-aliased opaque polygon: also draws over the far half of its edge pixels
     float scale;
 };
@@ -2287,7 +2361,8 @@ PolySetup setup_polygon(const Polygon& p, uint32_t disp3d, uint32_t alpha_ref) {
     s.depth_equal = p.attr & (1u << 14);
     s.update_depth = !p.translucent || (p.attr & (1u << 11));
     s.shadow_mask = s.mode == 3 && s.id == 0;
-    s.shared_edges = s.antialias && !p.translucent && !s.wireframe && s.mode != 3;
+    s.axis_aligned = is_axis_aligned_screen_poly(p);
+    s.shared_edges = s.antialias && !s.axis_aligned && !p.translucent && !s.wireframe && s.mode != 3;
     s.scale = float(g_scale);
     return s;
 }
@@ -2339,6 +2414,8 @@ void build_triangles(const std::vector<Polygon>& list, uint32_t disp3d, uint32_t
         const uint32_t fog_flag = (ps.attr >> 15) & 1 ? kFog : 0;
         const uint32_t equal_tol = p.w_depth ? 0xFFu : 0x200u;
         const bool textured = tex_format(p.teximage) != 0 && (disp3d & 1u) != 0;
+        float u_bias = 0.0f, v_bias = 0.0f;
+        if (textured) sprite_flip_uv_bias(p, u_bias, v_bias);
         for (int k = 1; k + 1 < p.count; k++) {
             const Vertex* v[3] = {&p.vert[0], &p.vert[k], &p.vert[k + 1]};
             float sx[3], sy[3];
@@ -2386,8 +2463,8 @@ void build_triangles(const std::vector<Polygon>& list, uint32_t disp3d, uint32_t
             for (int i = 0; i < 3; i++) {
                 tri.inv_w[i] = 1.0f / v[i]->w;
                 for (int c = 0; c < 3; c++) tri.rgb_w[i][c] = v[i]->rgb[c] * tri.inv_w[i];
-                tri.u_w[i] = v[i]->u * tri.inv_w[i];
-                tri.v_w[i] = v[i]->v * tri.inv_w[i];
+                tri.u_w[i] = (v[i]->u + u_bias) * tri.inv_w[i];
+                tri.v_w[i] = (v[i]->v + v_bias) * tri.inv_w[i];
             }
             tri.z0 = v[0]->z;
             tri.dz1 = v[1]->z - v[0]->z;
@@ -2622,10 +2699,12 @@ void rasterize_triangle_band(const TriSetup& tri, int y_start, int y_end) {
                 // on the edge, 1 half a pixel inside, 0 half a pixel outside (shared edges).
                 uint8_t amount = 31;
                 if (ps.antialias) {
-                    const float ed = calc_edge_dist();
-                    if (ed < half_scale) {
-                        const float cover = std::clamp(0.5f + ed / ps.scale, 0.0f, 1.0f);
-                        amount = uint8_t(cover * 31 + 0.5f);
+                    if (!ps.axis_aligned) {
+                        const float ed = calc_edge_dist();
+                        if (ed < half_scale) {
+                            const float cover = std::clamp(0.5f + ed / ps.scale, 0.0f, 1.0f);
+                            amount = uint8_t(cover * 31 + 0.5f);
+                        }
                     }
                     cov_row[x] = {color_row[x], alpha_row[x], amount};
                 }

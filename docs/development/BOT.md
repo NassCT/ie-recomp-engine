@@ -54,7 +54,7 @@ build in the Linux file system (`~/`): it is much faster than `/mnt/c`.
 
 ## 3. Build the game
 
-IE2 (French Firestorm, `ie2fr`; the European cartridges are `--game ie2en`):
+IE2 (French `ie2fr`; English `ie2en`, Italian `ie2it`, Spanish `ie2es`):
 
 ```sh
 ~/tools/ds-decomp-0.12.1/bin/dsd rom extract -r ~/roms/ie2.nds -o build/dsd-ie2fr/extract
@@ -62,7 +62,7 @@ python3 tools/extract.py ~/roms/ie2.nds            # build/ie2fr.pak and the lay
 python3 tools/build.py                             # build/cmake-rel-ie2fr/game/ie2
 ```
 
-IE1 (French, `ie1`; English `ie1en`, Italian `ie1it`):
+IE1 (French `ie1`; English `ie1en`, Italian `ie1it`, Spanish `ie1es`, Japanese `ie1jp` Preview):
 
 ```sh
 ~/tools/ds-decomp-0.12.1/bin/dsd rom extract -r ~/roms/ie1.nds -o build/dsd-ie1/extract

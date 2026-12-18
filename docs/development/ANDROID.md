@@ -4,7 +4,7 @@ IE Recomp on Android is a **single signed host application** (`io.github.nassct.
 bundles the mobile launcher UI, SDL3, and a game-free native module loader
 (`libie_recomp_host.so`) — with **no game code and no game data**.
 
-Each game (IE1, IE2 Tempête de Feu / Glace, IE2 EU, ...) is compiled **on the player's PC**
+Each game (all 13 verified DS cartridges across IE1 FR/EN/IT/ES/JP and IE2 FR/EN/IT/ES Firestorm & Blizzard) is compiled **on the player's PC**
 from their own cartridge into a private **game module** (`.iemod` archive) containing its
 shared library (`libie1.so`, `libie2.so`, ...), its data package, achievements and a verified
 `module.json` manifest. The player imports modules into the single host app (via Android's
@@ -92,18 +92,39 @@ Android 15 devices may use).
 - **Private storage layout**: inside `Context.getFilesDir()`, `modules/<module_id>/` stores the
   unpacked module (with `lib<stem>.so` marked read-only) and `data/<module_id>/` stores the
   player's settings (`.ini`), `saves/`, `savestates/`, `mods/` and `logs/`. Updating or
-  removing a module keeps `data/<module_id>/` intact so player saves are preserved.
+  removing a module keeps `data/<module_id>/` intact so player saves are preserved. Orphaned
+  `.staging-*` and `.backup-*` directories from interrupted imports are cleaned automatically on
+  startup.
+- **Host launcher comfort**: `LauncherActivity` uses the glass-navy theme (`#050B1E` / `#0E1A3A`),
+  adapts seamlessly between portrait (1 column) and landscape (2-column grid) without aborting an
+  in-progress import or backup export, respects Android 15 (`targetSdk 35`) system bar insets,
+  provides accessible `contentDescription` labels and gamepad focus, and localizes all strings
+  and import/launch error messages into all 6 project languages (`en`, `fr`, `it`, `ja`, `es`,
+  `de`).
+- **Cartridge titles & Preview tag**: `GameCatalog` always displays each cartridge's authentic
+  original title, adds the translated edition name underneath as a muted subtitle when it differs
+  from the original title, always displays the localized `Region · Language` badge, never mixes
+  Firestorm and Blizzard, and keeps Japanese IE1 (`YEEJ`) marked as `Preview` (`Q2=B`).
+- **Save backups (SAF)**: `SaveBackupManager` inspects `data/<module_id>/saves/` and lets the
+  player export a verified `.zip` backup (saves + optional `.ini` + `backup_info.json`) via
+  Android's Storage Access Framework (`ACTION_CREATE_DOCUMENT`), requiring zero broad storage
+  permissions.
 - **Renderer**: Auto takes SDL's default (OpenGL ES 2); Vulkan can be chosen in the menu.
 - **Sound**: SDL's audio (AAudio, or OpenSL ES on older phones).
-- **Settings**: `GameLaunchConfig` and `config_set_mobile_defaults` preserve `layout = phone`,
-  `phone_screens = auto`, `resolution_3d = 1`, `[touch] controls = auto` and `[game] suspend_state = true`
-  without overwriting an existing player `.ini`. Full screen always (`widescreen` and `second_window`
-  do not apply in the phone layout).
-- **Background**: when the app goes to the background (home button, a call), the game pauses its
-  sound, flushes the save card and the achievements and takes a savestate in slot 0 (`[game]
-  suspend_state`, on by default). If Android closes the app while it is away, the next launch
-  starts again from that state ("Back where you left off") and deletes it; a state of another
-  build is dropped. Back from the background, the state is deleted and the game goes on.
+- **Settings**: `GameLaunchConfig` (atomic `.ini.tmp` + rename write) and
+  `config_set_mobile_defaults` preserve `layout = phone`, `phone_screens = auto`,
+  `resolution_3d = 1`, `[touch] controls = auto` and `[game] suspend_state = true` without
+  overwriting an existing player `.ini`. Full screen always (`widescreen` and `second_window` do
+  not apply in the phone layout). `GameActivity` keeps the screen awake (`FLAG_KEEP_SCREEN_ON`)
+  during active sessions for Bluetooth/USB gamepad comfort.
+- **Background & Quick-resume safety**: when the app goes to the background (home button, a call),
+  the game pauses its sound, flushes the save card and the achievements and takes a savestate in
+  slot 0 (`[game] suspend_state`, on by default). If Android closes the app while it is away, the
+  next launch starts again from that state ("Back where you left off") and deletes it; a state of
+  another build is dropped. Upgrading a module automatically clears stale slot-0 states while
+  leaving `.sav` saves and manual slots 1–9 untouched, and the Manage dialog also lets the player
+  clear slot 0 manually if needed. Back from the background, the state is deleted and the game
+  goes on.
 - **Back button**: opens and closes the pause menu.
 
 ### Savestates and a moving library
@@ -155,9 +176,10 @@ NTR_CONFIG=/tmp/phone.ini NTR_WINDOW_SIZE=405x900 build/cmake-rel-ie2fr/game/ie2
 - `tools/tests/test_android.py`:
   - `TouchPadTest` (`tools/tests/cpp/touch_pad_test.cpp`): phone layouts, finger routing, manual hide, face button diamond and autohide timing.
   - `ModuleAbiLoaderCppTest` (`tools/tests/cpp/module_loader_test.cpp`): compiles real Linux x86_64 test modules (`libie1.so`, `libie2.so`, negative ABI/magic/engine/standalone/missing-symbol modules) and `libie_recomp_host.so`, installs `.iemod` bundles, verifies read-only permissions, SHA-256, `dlopen`/`dlsym`, `ntr_module_describe` / `ntr_module_run` and mobile config defaults.
-  - `ModulePackagingTest`: `.iemod` packaging and verification for IE1, IE2 Firestorm and IE2 Blizzard.
-  - `AndroidManifestAndGradleTest`: enforces single exported `LauncherActivity`, non-exported `:game` `GameActivity` with zero intent-filters, and Gradle/ABI pin agreement.
-  - `AndroidJavaBridgeTest` (`tools/tests/java/AndroidModuleHostTest.java`): runs pure Java 8 JVM tests on `ModuleManifest`, `GameLaunchConfig` and `ModuleStore` against Python-packed `.iemod` bundles, and compile-verifies `LauncherActivity`, `GameActivity` and `ModuleBridge` with `javac --release 8`.
+  - `ModulePackagingTest`: `.iemod` packaging and verification across all 9 DS engine configs (13 verified cartridge variants).
+  - `AndroidManifestAndGradleTest`: enforces single exported `LauncherActivity` (with rotation `configChanges` and zero broad storage permissions), non-exported `:game` `GameActivity` with zero intent-filters, Gradle/ABI pin agreement, theme color alignment, and RecompLauncher info-log hygiene.
+  - `AndroidJavaBridgeTest` (`tools/tests/java/AndroidModuleHostTest.java`): runs pure Java 8 JVM tests on `ModuleManifest`, `GameLaunchConfig`, `ModuleStore`, `GameCatalog`, `ModuleError` and `SaveBackupManager` against Python-packed `.iemod` bundles, and compile-verifies all host Java sources (`LauncherActivity`, `GameActivity`, `ModuleBridge`, etc.) with `javac --release 8 -Xlint:all -Werror`.
+  - `AndroidStringResourcesTest`: validates all 6 Android string resource files (`en`, `fr`, `it`, `ja`, `es`, `de`) for 100% key parity, printf specifier parity, Android quote escaping, glossary cartridge titles and Preview badges, and exact reference coverage.
   - `ApkPackingTest`: legacy transition APK alignment and version stem checks.
 - `tools/tests/test_ie2_android.py`: savestates across a moved image (`-DNTR_PIE=ON`), phone layout rendering and touch controls.
 
@@ -165,5 +187,5 @@ NTR_CONFIG=/tmp/phone.ini NTR_WINDOW_SIZE=405x900 build/cmake-rel-ie2fr/game/ie2
 
 - Real device test of the single host APK (`LauncherActivity` -> `.iemod` import -> `:game` `GameActivity` -> `libie_recomp_host.so` -> `libie2.so`) with Android SDK / NDK installed by the owner.
 - PC launcher (Tauri 2) UI & Rust export of `.iemod` bundles and local Wi-Fi QR transfer.
-- Full Tauri 2 mobile launcher WebView UI (replaces the minimal native `LauncherActivity` picker once ready) and SAF save/mod import-export.
+- Full Tauri 2 mobile launcher WebView UI (optional evolution beyond the native `LauncherActivity` v1 host) and SAF save/mod import.
 - Project signing key for releasing the single signed host APK via GitHub `releases/latest` and Obtainium.

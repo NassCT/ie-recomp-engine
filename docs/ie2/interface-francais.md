@@ -1,8 +1,8 @@
-# L'interface en français
+# L'interface en français (et dans les 6 langues)
 
-Le launcher, le menu pause et les messages du moteur existent en quatre langues : anglais (`en`), **français** (`fr`), italien (`it`) et japonais (`ja`). Le choix et sa raison sont dans la [décision 0003](https://github.com/NassCT/ie-recomp-projet/blob/main/docs/decisions/0003-interface-en-francais.md).
+Le launcher, le menu pause, les succès, les options de mods, l'application hôte Android et les README du moteur existent en **six langues** : anglais (`en`), **français** (`fr`), italien (`it`), japonais (`ja`), espagnol (`es`) et allemand (`de`). Le choix et sa raison sont dans la [décision 0003](https://github.com/NassCT/ie-recomp-projet/blob/main/docs/decisions/0003-interface-en-francais.md) et la parité 6 langues (`Q6=A`).
 
-- Depuis le 2026-12-10, l'**anglais (`en`)** est la langue par défaut du menu pause pour toutes les versions (`[ui] language = en | fr | it | ja`). Le champ `"ui_language"` dans `config/<jeu>/dumps.json` choisit seulement la langue des commentaires écrits dans le fichier `.ini` (`fr` ou `en`).
+- Depuis le 2026-12-10, l'**anglais (`en`)** est la langue par défaut du menu pause pour toutes les versions (`[ui] language = en | fr | it | ja | es | de`). Le champ `"ui_language"` dans `config/<jeu>/dumps.json` choisit seulement la langue des commentaires écrits dans le fichier `.ini` (`fr` ou `en`).
 - Le joueur change la langue dans le launcher (Paramètres › Général) ou dans le menu pause (page Général › « Langue »).
 - Le texte du jeu lui-même (dialogues, menus du jeu) n'est pas concerné : il vient directement de la cartouche (les mods de traduction le modifient à part).
 
@@ -10,13 +10,13 @@ Le launcher, le menu pause et les messages du moteur existent en quatre langues 
 
 ![Les réglages en français](images/launcher-fr-reglages.png)
 
-Les catalogues **italien** et **japonais** (`runtime/ui/lang/it.tsv`, `ja.tsv`) couvrent les autres langues de cartouches prises en charge et attendent la relecture d'un locuteur natif. `ui_lang.py` traite toutes les langues, ou une seule avec `--lang it`. La présentation du moteur en français se trouve dans [`README.fr.md`](../../README.fr.md).
+Les catalogues **italien**, **japonais**, **espagnol** et **allemand** (`runtime/ui/lang/it.tsv`, `ja.tsv`, `es.tsv`, `de.tsv`, 370 textes chacun) couvrent les autres langues du projet et accueillent volontiers la relecture de locuteurs natifs. `ui_lang.py` traite toutes les langues, ou une seule avec `--lang es`. La présentation du moteur existe dans les 6 langues (`README.md`, [`README.fr.md`](../../README.fr.md), [`README.it.md`](../lang/README.it.md), [`README.ja.md`](../lang/README.ja.md), [`README.es.md`](../lang/README.es.md) et [`README.de.md`](../lang/README.de.md)).
 
 ## Comment ça marche
 
 Dans le code, chaque texte s'écrit `L("Play")`. Quand la langue est le français, `L` (dans `runtime/src/lang.cpp`) cherche la phrase anglaise dans le catalogue compilé `runtime/src/ui_lang_fr.h` et renvoie la traduction. Si la phrase n'y est pas, l'anglais s'affiche : il n'y a jamais de trou.
 
-Le catalogue est rédigé dans `runtime/ui/lang/fr.tsv` : une ligne par texte, l'anglais, une tabulation, le français.
+Le catalogue est rédigé dans `runtime/ui/lang/fr.tsv` : une ligne par texte, l'anglais, une tabulation, le français (et de même pour `it.tsv`, `ja.tsv`, `es.tsv` et `de.tsv`).
 
 ## Ajouter ou changer un texte
 

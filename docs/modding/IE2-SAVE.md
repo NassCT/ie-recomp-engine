@@ -1,13 +1,13 @@
 # IE2's save file
 
-What is known of the save of *Inazuma Eleven 2* (French cartridges, `BEEF` Tempête de Feu; `BEBF` Tempête de Glace
-is expected to be the same but no save of it was studied; the European cartridges, `BEEP` Firestorm and `BEBP`
-Blizzard in English, have the same layout: a save made on `BEEP` by the new game route of the tests has the same
-header, summary and fields, with English text), for a save editor. Found by comparing saves of one
-playthrough made by the project's bot at successive points of the story (84 saves from chapter 2 to chapter 8, some
-one match or one chest apart: matches won and lost, players joining, items found), with the game's tables
-([`IE2-DATA.md`](IE2-DATA.md)) to recognise players, items and techniques. No save is in this repository.
-All numbers are little-endian; offsets are from the start of the file.
+What is known of the save of *Inazuma Eleven 2* (French cartridges `BEEF` Tempête de Feu / `BEBF` Tempête de Glace;
+English `BEEP` Firestorm / `BEBP` Blizzard, Italian `BEEI` Tempesta di Fuoco / `BEBI` Bufera di Neve and Spanish `BEES`
+Tormenta de Fuego / `BEBS` Ventisca Eterna all share the same `INAZUMA2_12_EU` layout, header, summary and fields with
+their own game code at `0x14` and localized text), for a save editor. Found by comparing saves of one playthrough made
+by the project's bot at successive points of the story (84 saves from chapter 2 to chapter 8, some one match or one
+chest apart: matches won and lost, players joining, items found), with the game's tables ([`IE2-DATA.md`](IE2-DATA.md))
+to recognise players, items and techniques. No save is in this repository. All numbers are little-endian; offsets are
+from the start of the file.
 
 **Confirmed**: seen changing the way the name says in the whole series, or checked against the game's tables in every
 save. **Guessed**: a reading that fits what was seen but was not proved. "?" : not understood.

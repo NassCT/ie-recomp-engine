@@ -30,7 +30,10 @@ class ReleaseNotesTest(unittest.TestCase):
 
     def test_current_version_has_notes(self):
         version = (Path(release_notes.NOTES).parent / "VERSION").read_text(encoding="utf-8").strip()
-        self.assertIn("<!-- lang:fr -->", release_notes.release_text(version))
+        text = release_notes.release_text(version)
+        for lang in release_notes.REQUIRED_LANGS:
+            with self.subTest(lang=lang):
+                self.assertIn(f"<!-- lang:{lang} -->", text)
 
     def test_committed_notes_parity(self):
         self.assertEqual(release_notes.check_notes(), [])
@@ -46,6 +49,15 @@ class ReleaseNotesTest(unittest.TestCase):
             self.write(tmp, "en", "## 0.1.0\n- **One**: a.\n\n## 0.1.0\n- **Two**: b.\n")
             found = release_notes.check_notes(Path(tmp), version="0.1.0")
             self.assertTrue(any("duplicate" in p for p in found), found)
+
+    def test_check_catches_missing_required_language_or_section(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write(tmp, "en", "## 0.2.0\n- **One**: a.\n")
+            self.write(tmp, "fr", "## 0.1.0\n- **Zero**: b.\n")
+            found = release_notes.check_notes(Path(tmp), version="0.2.0", required_langs=("en", "fr", "es", "de"))
+            self.assertTrue(any("es.md" in p and "missing" in p for p in found), found)
+            self.assertTrue(any("de.md" in p and "missing" in p for p in found), found)
+            self.assertTrue(any("fr.md" in p and "no notes for current VERSION 0.2.0" in p for p in found), found)
 
 
 if __name__ == "__main__":

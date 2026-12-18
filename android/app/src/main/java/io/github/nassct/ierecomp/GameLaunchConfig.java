@@ -120,8 +120,21 @@ public final class GameLaunchConfig {
                 + "\n"
                 + "[game]\n"
                 + "suspend_state = " + (suspendState ? "true" : "false") + "\n";
-        try (FileOutputStream out = new FileOutputStream(ini)) {
+        File tmp = new File(dir, moduleId + ".ini.tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
             out.write(content.getBytes(StandardCharsets.UTF_8));
+            out.getFD().sync();
+        }
+        if (!tmp.renameTo(ini)) {
+            // Fallback on filesystems where rename fails while target appeared concurrently.
+            if (ini.isFile()) {
+                tmp.delete();
+                return ini;
+            }
+            try (FileOutputStream out = new FileOutputStream(ini)) {
+                out.write(content.getBytes(StandardCharsets.UTF_8));
+            }
+            tmp.delete();
         }
         return ini;
     }

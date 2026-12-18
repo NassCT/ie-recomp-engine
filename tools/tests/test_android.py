@@ -312,6 +312,19 @@ class AndroidManifestAndGradleTest(unittest.TestCase):
         self.assertEqual(len(launcher_activities), 1)
         self.assertEqual(len(game_activities), 1)
 
+        launcher_cfg = launcher_activities[0].get(ANDROID_NS + "configChanges") or ""
+        for token in ("orientation", "screenSize", "screenLayout", "smallestScreenSize"):
+            self.assertIn(token, launcher_cfg, f"LauncherActivity configChanges must handle {token}")
+
+        # SAF-only policy (decision 0010): never request broad external storage permissions.
+        perms = [p.get(ANDROID_NS + "name") for p in root.findall("uses-permission")]
+        for forbidden_perm in (
+            "android.permission.READ_EXTERNAL_STORAGE",
+            "android.permission.WRITE_EXTERNAL_STORAGE",
+            "android.permission.MANAGE_EXTERNAL_STORAGE",
+        ):
+            self.assertNotIn(forbidden_perm, perms, f"Host app must use SAF, never {forbidden_perm}")
+
     def test_gradle_files_consistent_and_balanced(self):
         android = _android()
         for rel in ("android/build.gradle", "android/settings.gradle", "android/app/build.gradle"):
@@ -323,6 +336,24 @@ class AndroidManifestAndGradleTest(unittest.TestCase):
         self.assertIn(f"def moduleAbiVersion = {android.MODULE_ABI_VERSION}", app_gradle)
         self.assertIn('buildConfigField "String", "ENGINE_VERSION"', app_gradle)
         self.assertIn('buildConfigField "int", "MODULE_ABI_VERSION"', app_gradle)
+
+    def test_android_theme_and_info_log_hygiene(self):
+        bg_xml = (ROOT / "android" / "app" / "src" / "main" / "res" / "drawable" / "ic_launcher_background.xml")
+        self.assertIn("#050B1E", bg_xml.read_text(encoding="utf-8"))
+
+        # Normal info log lines must never contain RecompLauncher error trigger keywords.
+        bad_words = re.compile(r"\b(?:missing|not found|error|failed)\b", re.IGNORECASE)
+        info_call = re.compile(r"(?:Log\.i|host_log_info)\s*\(([^;]+)\)")
+        android_root = ROOT / "android"
+        for src in list(android_root.rglob("*.java")) + list(android_root.rglob("*.cpp")):
+            text = src.read_text(encoding="utf-8")
+            for match in info_call.finditer(text):
+                literals = re.findall(r'"([^"\\]*(?:\\.[^"\\]*)*)"', match.group(1))
+                for lit in literals:
+                    self.assertIsNone(
+                        bad_words.search(lit),
+                        f"{src.relative_to(ROOT)}: info log contains error keyword: {lit!r}",
+                    )
 
 
 @unittest.skipUnless(os.name == "posix" and _compiler(), "POSIX C++20 compiler required for dlopen/dlsym tests")
@@ -577,6 +608,9 @@ class AndroidJavaBridgeTest(unittest.TestCase):
             java_root / "ModuleManifest.java",
             java_root / "GameLaunchConfig.java",
             java_root / "ModuleStore.java",
+            java_root / "GameCatalog.java",
+            java_root / "ModuleError.java",
+            java_root / "SaveBackupManager.java",
         ]
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -585,7 +619,7 @@ class AndroidJavaBridgeTest(unittest.TestCase):
 
             # 1. Compile pure Java 8 core classes + AndroidModuleHostTest.
             comp = subprocess.run(
-                ["javac", "--release", "8", "-Xlint:all", "-d", str(classes),
+                ["javac", "--release", "8", "-encoding", "UTF-8", "-Xlint:all,-options", "-Werror", "-d", str(classes),
                  *[str(p) for p in core_sources],
                  str(ROOT / "tools" / "tests" / "java" / "AndroidModuleHostTest.java")],
                 capture_output=True, text=True)
@@ -649,7 +683,7 @@ class AndroidJavaBridgeTest(unittest.TestCase):
             (direct_dir / "module.json").write_text(json.dumps(bliz_manifest, indent=2), encoding="utf-8")
 
             run = subprocess.run(
-                ["java", "-cp", str(classes), "io.github.nassct.ierecomp.AndroidModuleHostTest",
+                ["java", "-Dfile.encoding=UTF-8", "-cp", str(classes), "io.github.nassct.ierecomp.AndroidModuleHostTest",
                  str(tmp / "jvm_work"), ver, str(ie1_bundle), str(ie2_bundle),
                  str(traversal), str(bad_sha), str(dup_zip), str(non_elf_zip), str(too_many_zip), str(direct_dir)],
                 capture_output=True, text=True, timeout=60)
@@ -657,7 +691,12 @@ class AndroidJavaBridgeTest(unittest.TestCase):
             self.assertIn("ok", run.stdout)
 
             # 3. Compile-verify LauncherActivity, GameActivity and ModuleBridge against minimal
-            # Android/SDL3 stubs (proves zero syntax/type errors without installing Android SDK).
+            # Android/SDL3 stubs (proves zero syntax/type/lint errors without installing Android SDK).
+            base_strings_xml = ROOT / "android" / "app" / "src" / "main" / "res" / "values" / "strings.xml"
+            r_fields = "\n".join(
+                f"        public static final int {el.get('name')} = {idx + 1};"
+                for idx, el in enumerate(ET.parse(base_strings_xml).getroot().findall("string"))
+            )
             stubs = tmp / "stubs"
             stub_files = {
                 "io/github/nassct/ierecomp/BuildConfig.java": f"""
@@ -670,26 +709,13 @@ public final class BuildConfig {{
     public static final String TARGET_CPU_ABI = "{android.ABI}";
 }}
 """,
-                "io/github/nassct/ierecomp/R.java": """
+                "io/github/nassct/ierecomp/R.java": f"""
 package io.github.nassct.ierecomp;
-public final class R {
-    public static final class string {
-        public static final int app_name = 1;
-        public static final int launcher_subtitle = 2;
-        public static final int import_module = 3;
-        public static final int no_modules_installed = 4;
-        public static final int play_game = 5;
-        public static final int remove_module = 6;
-        public static final int incompatible_module = 7;
-        public static final int installing_module = 8;
-        public static final int module_installed = 9;
-        public static final int module_removed = 10;
-        public static final int trust_signer_title = 11;
-        public static final int trust_signer_message = 12;
-        public static final int trust_action = 13;
-        public static final int cancel_action = 14;
-    }
-}
+public final class R {{
+    public static final class string {{
+{r_fields}
+    }}
+}}
 """,
                 "android/os/Bundle.java": "package android.os; public class Bundle {}",
                 "android/net/Uri.java": "package android.net; public class Uri {}",
@@ -697,19 +723,33 @@ public final class R {
 package android.content;
 import android.net.Uri;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.FileNotFoundException;
 public class ContentResolver {
     public InputStream openInputStream(Uri uri) throws FileNotFoundException { return null; }
+    public OutputStream openOutputStream(Uri uri) throws FileNotFoundException { return null; }
 }
 """,
                 "android/content/pm/ApplicationInfo.java": """
 package android.content.pm;
 public class ApplicationInfo { public String nativeLibraryDir = ""; }
 """,
+                "android/content/res/Configuration.java": """
+package android.content.res;
+public class Configuration {
+    public static final int ORIENTATION_PORTRAIT = 1;
+    public static final int ORIENTATION_LANDSCAPE = 2;
+    public int orientation = ORIENTATION_PORTRAIT;
+    public int screenWidthDp = 411;
+}
+""",
                 "android/content/res/Resources.java": """
 package android.content.res;
 import android.util.DisplayMetrics;
-public class Resources { public DisplayMetrics getDisplayMetrics() { return new DisplayMetrics(); } }
+public class Resources {
+    public DisplayMetrics getDisplayMetrics() { return new DisplayMetrics(); }
+    public Configuration getConfiguration() { return new Configuration(); }
+}
 """,
                 "android/util/DisplayMetrics.java": "package android.util; public class DisplayMetrics { public float density = 1f; }",
                 "android/util/Log.java": """
@@ -738,7 +778,9 @@ package android.content;
 import android.net.Uri;
 public class Intent {
     public static final String ACTION_OPEN_DOCUMENT = "android.intent.action.OPEN_DOCUMENT";
+    public static final String ACTION_CREATE_DOCUMENT = "android.intent.action.CREATE_DOCUMENT";
     public static final String CATEGORY_OPENABLE = "android.intent.category.OPENABLE";
+    public static final String EXTRA_TITLE = "android.intent.extra.TITLE";
     public Intent(String action) {}
     public Intent(Context ctx, Class<?> cls) {}
     public Intent addCategory(String c) { return this; }
@@ -765,21 +807,81 @@ public class Color {
     public static int parseColor(String s) { return 0; }
 }
 """,
-                "android/view/Gravity.java": "package android.view; public class Gravity { public static final int START = 0; }",
+                "android/graphics/Typeface.java": """
+package android.graphics;
+public class Typeface {
+    public static final Typeface DEFAULT = new Typeface();
+    public static final Typeface DEFAULT_BOLD = new Typeface();
+}
+""",
+                "android/graphics/drawable/Drawable.java": "package android.graphics.drawable; public class Drawable {}",
+                "android/graphics/drawable/GradientDrawable.java": """
+package android.graphics.drawable;
+public class GradientDrawable extends Drawable {
+    public static final int RECTANGLE = 0;
+    public enum Orientation { TOP_BOTTOM, LEFT_RIGHT }
+    public GradientDrawable() {}
+    public GradientDrawable(Orientation o, int[] colors) {}
+    public void setShape(int s) {}
+    public void setColor(int c) {}
+    public void setCornerRadius(float r) {}
+    public void setStroke(int w, int c) {}
+}
+""",
+                "android/view/Gravity.java": """
+package android.view;
+public class Gravity {
+    public static final int START = 0;
+    public static final int CENTER_VERTICAL = 16;
+    public static final int CENTER = 17;
+}
+""",
+                "android/view/WindowInsets.java": """
+package android.view;
+public class WindowInsets {
+    @Deprecated public int getSystemWindowInsetLeft() { return 0; }
+    @Deprecated public int getSystemWindowInsetTop() { return 0; }
+    @Deprecated public int getSystemWindowInsetRight() { return 0; }
+    @Deprecated public int getSystemWindowInsetBottom() { return 0; }
+}
+""",
+                "android/view/WindowManager.java": """
+package android.view;
+public interface WindowManager {
+    class LayoutParams {
+        public static final int FLAG_KEEP_SCREEN_ON = 128;
+    }
+}
+""",
+                "android/view/Window.java": """
+package android.view;
+public class Window {
+    public void addFlags(int flags) {}
+    public void setStatusBarColor(int color) {}
+    public void setNavigationBarColor(int color) {}
+}
+""",
                 "android/view/View.java": """
 package android.view;
 import android.content.Context;
+import android.graphics.drawable.Drawable;
 public class View {
     public static final int VISIBLE = 0;
     public static final int GONE = 8;
     public interface OnClickListener { void onClick(View v); }
+    public interface OnApplyWindowInsetsListener { WindowInsets onApplyWindowInsets(View v, WindowInsets insets); }
     public View(Context c) {}
     public void setPadding(int l, int t, int r, int b) {}
+    public void setBackground(Drawable d) {}
     public void setBackgroundColor(int c) {}
     public void setVisibility(int v) {}
     public void setMinimumHeight(int h) {}
+    public void setMinimumWidth(int w) {}
     public void setEnabled(boolean e) {}
+    public void setFocusable(boolean f) {}
+    public void setContentDescription(CharSequence s) {}
     public void setOnClickListener(OnClickListener l) {}
+    public void setOnApplyWindowInsetsListener(OnApplyWindowInsetsListener l) {}
     public void setLayoutParams(ViewGroup.LayoutParams p) {}
 }
 """,
@@ -826,6 +928,7 @@ public class ScrollView extends ViewGroup { public ScrollView(Context c) { super
                 "android/widget/TextView.java": """
 package android.widget;
 import android.content.Context;
+import android.graphics.Typeface;
 import android.view.View;
 public class TextView extends View {
     public TextView(Context c) { super(c); }
@@ -833,6 +936,9 @@ public class TextView extends View {
     public void setText(int resId) {}
     public void setTextColor(int c) {}
     public void setTextSize(float s) {}
+    public void setTypeface(Typeface tf) {}
+    public void setAllCaps(boolean allCaps) {}
+    public void setLineSpacing(float add, float mult) {}
 }
 """,
                 "android/widget/Button.java": """
@@ -854,13 +960,19 @@ public class Toast {
 package android.app;
 import android.content.Context;
 import android.content.DialogInterface;
+import android.view.View;
 public class AlertDialog {
+    public void show() {}
+    public void dismiss() {}
     public static class Builder {
         public Builder(Context c) {}
         public Builder setTitle(int id) { return this; }
+        public Builder setTitle(CharSequence t) { return this; }
         public Builder setMessage(CharSequence m) { return this; }
+        public Builder setView(View v) { return this; }
         public Builder setPositiveButton(int id, DialogInterface.OnClickListener l) { return this; }
         public Builder setNegativeButton(int id, DialogInterface.OnClickListener l) { return this; }
+        public AlertDialog create() { return new AlertDialog(); }
         public AlertDialog show() { return new AlertDialog(); }
     }
 }
@@ -869,19 +981,25 @@ public class AlertDialog {
 package android.app;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.os.Bundle;
 import android.view.View;
+import android.view.Window;
 public class Activity extends Context {
     public static final int RESULT_OK = -1;
     protected void onCreate(Bundle savedInstanceState) {}
     protected void onResume() {}
     protected void onDestroy() {}
+    public void onConfigurationChanged(Configuration newConfig) {}
     protected void onActivityResult(int req, int res, Intent data) {}
     public void setContentView(View v) {}
     public Intent getIntent() { return null; }
+    public Window getWindow() { return new Window(); }
     public void startActivity(Intent i) {}
     public void startActivityForResult(Intent i, int req) {}
     public void runOnUiThread(Runnable r) { r.run(); }
+    public boolean isFinishing() { return false; }
+    public boolean isDestroyed() { return false; }
     public void finish() {}
 }
 """,
@@ -907,7 +1025,8 @@ public class SDLActivity extends Activity {
             android_classes.mkdir()
             all_java = sorted(java_root.glob("*.java"))
             comp_all = subprocess.run(
-                ["javac", "--release", "8", "-d", str(android_classes),
+                ["javac", "--release", "8", "-encoding", "UTF-8", "-Xlint:all,-options", "-Werror",
+                 "-d", str(android_classes),
                  *[str(p) for p in stub_paths], *[str(p) for p in all_java]],
                 capture_output=True, text=True)
             self.assertEqual(comp_all.returncode, 0, comp_all.stderr)
@@ -1117,6 +1236,23 @@ class AndroidStringResourcesTest(unittest.TestCase):
                 terms = [t for t in m.group(1).split("|") if t not in ("cursor", "generated by")]
                 forbidden_re = re.compile(r"\b(?:" + "|".join(terms) + r")\b", re.IGNORECASE)
 
+        # Keys legitimately sharing identical spelling with English in specific locales.
+        cognate_exemptions = {
+            "fr": {"app_name", "edition_ie1", "edition_subtitle_format", "region_fra", "region_eur"},
+            "it": {"app_name", "edition_ie1", "edition_subtitle_format"},
+            "ja": {"app_name"},
+            "es": {"app_name", "edition_ie1", "edition_subtitle_format"},
+            "de": {"app_name", "edition_ie1", "edition_subtitle_format", "region_jpn"},
+        }
+        expected_titles = {
+            "en": ("Inazuma Eleven", "Inazuma Eleven 2: Firestorm", "Inazuma Eleven 2: Blizzard", "Preview"),
+            "fr": ("Inazuma Eleven", "Inazuma Eleven 2 : Tempête de Feu", "Inazuma Eleven 2 : Tempête de Glace", "Aperçu"),
+            "it": ("Inazuma Eleven", "Inazuma Eleven 2: Tempesta di Fuoco", "Inazuma Eleven 2: Bufera di Neve", "Anteprima"),
+            "ja": ("イナズマイレブン", "イナズマイレブン2 脅威の侵略者 ファイア", "イナズマイレブン2 脅威の侵略者 ブリザード", "プレビュー"),
+            "es": ("Inazuma Eleven", "Inazuma Eleven 2: Tormenta de Fuego", "Inazuma Eleven 2: Ventisca Eterna", "Avance"),
+            "de": ("Inazuma Eleven", "Inazuma Eleven 2: Feuersturm", "Inazuma Eleven 2: Eissturm", "Vorschau"),
+        }
+
         for lang, folder in self.LOCALES.items():
             path = self.RES_DIR / folder / "strings.xml"
             with self.subTest(lang=lang, path=str(path.relative_to(ROOT))):
@@ -1140,23 +1276,37 @@ class AndroidStringResourcesTest(unittest.TestCase):
                     self.assertEqual(
                         "\\n" in val, "\\n" in base_val, f"{lang}/{key}: newline structure mismatch"
                     )
-                    if lang != "en" and key != "app_name":
+                    if lang != "en" and key not in cognate_exemptions[lang]:
                         self.assertNotEqual(val, base_val, f"{lang}/{key}: string left untranslated")
 
-                if lang == "es":
+                exp_ie1, exp_fire, exp_ice, exp_preview = expected_titles[lang]
+                self.assertEqual(strings["edition_ie1"], exp_ie1)
+                self.assertEqual(strings["edition_ie2_fire"], exp_fire)
+                self.assertEqual(strings["edition_ie2_ice"], exp_ice)
+                self.assertEqual(strings["badge_preview"], exp_preview)
+
+                if lang == "fr":
+                    self.assertIn("Copie de sécurité", strings["backup_saves_action"])
+                    self.assertIn("ton PC", strings["no_modules_installed"])
+                elif lang == "es":
                     self.assertIn("¿", strings["trust_signer_title"])
                     self.assertIn("?", strings["trust_signer_title"])
                     self.assertIn("¿", strings["trust_signer_message"])
+                    self.assertIn("¿", strings["remove_confirm_title"])
+                    self.assertIn("¿", strings["clear_resume_confirm_title"])
                 elif lang == "ja":
                     self.assertIn("？", strings["trust_signer_title"])
                     self.assertIn("：", strings["module_installed"])
                     self.assertIn("カートリッジ", strings["no_modules_installed"])
+                    self.assertEqual(strings["edition_subtitle_format"], "%1$s（%2$s版）")
                 elif lang == "de":
                     self.assertIn("Spielstände", strings["module_removed"])
                     self.assertIn("Spielebibliothek", strings["launcher_subtitle"])
+                    self.assertEqual(strings["close_action"], "Schließen")
                 elif lang == "it":
                     self.assertIn("cartuccia", strings["no_modules_installed"])
                     self.assertIn("salvataggi", strings["module_removed"])
+                    self.assertIn("Copia di backup", strings["backup_saves_action"])
 
 
 if __name__ == "__main__":

@@ -42,14 +42,15 @@ python3 tools/test_game.py
 
 Dumps not in `dumps.json` are refused. Each dump there has its SHA-1, its version (`game_code`, `stem`, `title`...,
 see "Versions of the game"), and where it comes from, for the launcher's list of games: `region`, the cartridge's
-market (`EUR` Europe, `FRA` France, `ITA` Italy, `JPN` Japan..., `REGIONS` in `tools/gen_known_dumps.py`), and
+market (`EUR` Europe, `FRA` France, `ITA` Italy, `ESP` Spain, `JPN` Japan..., `REGIONS` in `tools/gen_known_dumps.py`), and
 `languages`, the languages of the game's text on it (ISO 639-1, the default one first: `["en"]`, `["fr"]`).
 `tools/gen_known_dumps.py` refuses a dump without them (`python3 tools/gen_known_dumps.py --check` verifies that every committed `runtime/src/known_dumps_<game>.h` matches `config/<game>/dumps.json` and runs in CI). The pause menu defaults to English (`en`) for every version
 (decided 2026-12-10; changeable in the launcher or the menu's General page), while `ui_language` (per dump, else the
 game's) chooses the language of the comments written into the default `.ini` settings file (`fr` or `en`). For
 experiments, use `--allow-unknown`. Every tool takes `--game <game>` (or `NTR_GAME`) to work on another `config/<game>`;
-the default is `ie2fr`, the others are `ie2en` (Inazuma Eleven 2, English cartridges), `ie1`, `ie1en` and `ie1it`
-(Inazuma Eleven 1, see below). Each game has its own build folders, `build/<dir>-<game>`.
+the default is `ie2fr`, and the full set of 9 configs (13 verified cartridges) is `ie2fr`, `ie2en`, `ie2it`, `ie2es`
+(Inazuma Eleven 2, Firestorm and Blizzard editions) and `ie1`, `ie1en`, `ie1it`, `ie1es`, `ie1jp` (Inazuma Eleven 1,
+with `ie1jp` tagged Preview per `Q2=B`; see below). Each game has its own build folders, `build/<dir>-<game>`.
 
 ## Branches
 
@@ -82,11 +83,11 @@ manually (`workflow_dispatch`).
 | `recompiler/` | `ntr-recomp` (C++20): dsd manifest → C++ (`cartridge` extracts the code modules from the dump and decrypts DS Protect, `image` program model, `decode` ARM/Thumb decoder, `translate` flow analysis and C++ emitter) |
 | `runtime/` | Runtime (C++20): memory, CPU, ARM interpreter, IRQ, timers, threads, PXI/ARM7 in HLE, VRAM, 2D, 3D, sound, SDL3 window, dynamic module loader (`module_loader.cpp`) |
 | `game/` | The game's executable (`ie2`, the `short_name` of `dumps.json`) or Android game module (`lib<stem>.so`), and its Windows icon (`icon_<game>.ico`, `icon.rc`) |
-| `android/` | Single Android host app (`io.github.nassct.ierecomp`, Gradle) and game-free native module loader (`android/host/host_loader.cpp` → `libie_recomp_host.so`; decision 0010) |
-| `runtime/ui/` | `ntr-ui`: Dear ImGui screens used by the game (pause menu) |
-| `tools/` | Python tools (`ntr/` reads the ROM; `extract.py` extracts; `compare_dumps.py` compares dumps; `analyze.py` runs dsd/Ghidra; `gen_known_dumps.py` writes and `--check`-verifies `runtime/src/known_dumps_<game>.h` from `dumps.json`; `ui_lang.py` checks and generates `ui_lang_<lang>.h`; `embed_font.py` subsets Japanese glyphs and writes `fonts_embedded.h`; `mod.py` makes, checks and turns mods into patches; `ntr/bps.py` makes and applies BPS patches; `shaders.py` compiles the shaders of `runtime/shaders/` to SPIR-V, DXIL and Metal MSL 2.3 in `runtime/src/shaders_embedded.h`, regenerates MSL with `--update-msl`, and verifies them with `--check`; `ie2_text.py` exports and applies IE2's text (formats in `ntr/text.py`, LZ10 in `ntr/lz10.py`); `ie2_data.py` does the same with the players, techniques, teams and items; `image.py` edits the text drawn on the menus' pictures (`ntr/image.py`, fonts in `ntr/font.py`, PNG in `ntr/png.py`); `hd_text.py` makes the HD text mod and `hd_textures.py` HD texture packs; `android.py` builds the Android host APK, `libie_recomp_host.so`, and `.iemod` game modules; `build.py` builds for development; `release.py` assembles the kit; `check_package.py` verifies PC kits, standalone `runtime.apk` and Android add-ons; `release_notes.py` checks and assembles multilingual release notes; `ghidra/` has the Ghidra scripts; `tests/` has the tests, including `test_recomp_diff.py` differential ARMv5TE/Thumb-1 execution against `interp.cpp` and `test_ci_and_docs.py` workflow/documentation checks) |
-| `config/ie2fr/` | `dumps.json` (known dumps and the game's identity), `layout/<variant>.json` (addresses, overlays, hashes), `dsd/` (ds-decomp's functions, sections and relocations), `names.tsv` (identified names, with evidence), `hle.tsv` (functions replaced on the host), `code_blobs.tsv` (code dsd classifies as data), `dsprot.tsv` (the DS Protect functions), `charset.tsv` (the game's one-byte letters), `achievements/` and `mods/` (the mods that come with the game, such as `TexteHD`; `config/ie2en/mods/` ships `TexteHD-en`). No game data |
-| `docs/` | `development/` (this document, `ANDROID.md`, `BOT.md`), `modding/` (mods, IE1/IE2 text, data and save), `graphics/` (`GRAPHICS.md`, `PERFORMANCE.md`), `online/` (`IE1-PROTOCOL.md`, `IE1-HOOKS.md`), `lang/` (`README.it.md`, `README.ja.md`; French `README.fr.md` is at the repository root), `recomp-achievements/` and `ie2/` (the notes of the IE2 port, in French) |
+| `android/` | Single 6-language Android host app (`io.github.nassct.ierecomp`, Gradle, SAF save backups) and game-free native module loader (`android/host/host_loader.cpp` → `libie_recomp_host.so`; decision 0010) |
+| `runtime/ui/` | `ntr-ui`: Dear ImGui screens used by the game (pause menu, interactive Nintendo DS controls diagram `ds_diagram.h`, 6-language catalogues `lang/{fr,it,ja,es,de}.tsv`) |
+| `tools/` | Python tools (`ntr/` reads the ROM; `extract.py` extracts; `compare_dumps.py` compares dumps; `analyze.py` runs dsd/Ghidra; `gen_known_dumps.py` writes and `--check`-verifies `runtime/src/known_dumps_<game>.h` from `dumps.json`; `ui_lang.py` checks and generates `ui_lang_<lang>.h`; `embed_font.py` subsets Japanese glyphs and writes `fonts_embedded.h`; `mod.py` makes, checks and turns mods into patches; `ntr/bps.py` makes and applies BPS patches; `shaders.py` compiles the shaders of `runtime/shaders/` to SPIR-V, DXIL and Metal MSL 2.3 in `runtime/src/shaders_embedded.h`, regenerates MSL with `--update-msl`, and verifies them with `--check`; `recomp_achievements.py` generates and checks `docs/recomp-achievements/*.json`; `ie2_text.py` exports and applies IE2's text (formats in `ntr/text.py`, LZ10 in `ntr/lz10.py`); `ie2_data.py` / `ie1_data.py` export and apply players, techniques, teams and items; `ie2_save.py` / `ie1_save.py` inspect and edit saves; `image.py` edits the text drawn on the menus' pictures (`ntr/image.py`, fonts in `ntr/font.py`, PNG in `ntr/png.py`); `hd_text.py` makes the HD text mod and `hd_textures.py` HD texture packs; `android.py` builds the Android host APK, `libie_recomp_host.so`, and `.iemod` game modules; `build.py` builds for development; `release.py` assembles the kit; `check_package.py` verifies PC kits, standalone `runtime.apk` and Android add-ons; `release_notes.py` checks and assembles multilingual release notes; `ghidra/` has the Ghidra scripts; `tests/` has the tests, including `test_recomp_diff.py` differential ARMv5TE/Thumb-1 execution against `interp.cpp` and `test_ci_and_docs.py` workflow/documentation checks) |
+| `config/<game>/` | Per-game configs (`ie2fr`, `ie2en`, `ie2it`, `ie2es`, `ie1`, `ie1en`, `ie1it`, `ie1es`, `ie1jp`): `dumps.json` (known dumps and identity), `layout/<variant>.json` (addresses, overlays, hashes), `dsd/` (ds-decomp's functions, sections and relocations), `names.tsv`, `hle.tsv`, `code_blobs.tsv`, `dsprot.tsv` (EU builds), `code_variants.tsv` (IE2), `charset.tsv`, `achievements/` (6 languages) and bundled `mods/` (`TexteHD`, `TexteHD-en`, `TexteHD-it`, `TexteHD-es`). No game data |
+| `docs/` | `development/` (this document, `ANDROID.md`, `BOT.md`), `modding/` (mods, IE1/IE2 text, data and save), `graphics/` (`GRAPHICS.md`, `PERFORMANCE.md`), `online/` (`IE1-PROTOCOL.md`, `IE1-HOOKS.md`), `lang/` (`README.it.md`, `README.ja.md`, `README.es.md`, `README.de.md`; `README.md` and `README.fr.md` are at the repository root), `recomp-achievements/` and `ie2/` (the notes of the IE2 port, in French) |
 | `.github/workflows/` | CI: kit builds (`build.yml`), tests (`tests.yml`), releases (`release.yml`), Android host/add-on (`android.yml`) and shader recompilation (`shaders.yml`, pinned `dxc` SHA-256 + `spirv-cross` MSL 2.3) |
 | `build/` | Local output (extraction, generated code). Ignored by git |
 
@@ -158,30 +159,34 @@ How the config was made, so that another IE1 cartridge can be added the same way
 | `dsprot.tsv` | the 44 functions with `dsprot=` in the overlay 90 symbols of `dsd/` |
 | `runtime/src/game_ie1.h` | IE2's addresses (`game_ie2fr.h`) followed to the same functions' literal pools in IE1 |
 
-What IE1 has of the engine's player features: the pause menu (all pages), savestates, music mods (checked
-on the title theme `TITLE` and the school's track `M01`: `[music] m01: music track` with `NTR_LOG_MUSIC=1`; IE1
-loads a track's sequence apart from its bank), the sound mixer at the DS rate, achievements
-(`config/ie1/achievements`, IE2's without "finish the story": IE1's mark of a finished save is not checked) and the
-Discord presence (intro video, title screen, story, with the save's chapter and team; `game_ie1.h`). Test:
-`test_ie1_features.py`. Not done for IE1 yet: the Discord places and match score, the session log's screen names,
-the save reader of the launcher (IE2's format) and the text tool (`ie2_text.py`).
+What IE1 has of the engine's player features: the pause menu (all pages, 6 languages, interactive DS controls diagram),
+savestates, music mods (checked on the title theme `TITLE` and the school's track `M01`: `[music] m01: music track`
+with `NTR_LOG_MUSIC=1`; IE1 loads a track's sequence apart from its bank), the sound mixer at the DS rate, 22
+achievements in 6 languages (`config/ie1*/achievements`, with Recomp Achievements `ie-recomp--ie1`), complete Discord
+Rich Presence (intro video, title screen, story places with accented names, and live match overlay/score across all 5
+IE1 builds `YEEF`/`YEEP`/`YEEI`/`YEES`/`YEEJ`; `test_ie1_discord.py`), European save inspection/editing
+(`tools/ie1_save.py`, [`IE1-SAVE.md`](../modding/IE1-SAVE.md)), widened 3D (`BOX_TEST`, `Sprite3D_IsOnScreen` and EU
+touch/bag), and online client hooks for European IE1 (`docs/online/IE1-HOOKS.md`). Tests: `test_ie1_features.py`,
+`test_ie1_discord.py`, `test_ie1_regions.py`, `test_ie1_save_format.py`.
 
-### The other European cartridges (`ie1en`, `ie1it`)
+### The other IE1 cartridges (`ie1en`, `ie1it`, `ie1es`, `ie1jp`)
 
 | Config | Cartridge | SHA-1 | Region, languages | INI comments (`ui_language`) |
 |---|---|---|---|---|
 | `ie1` | `YEEF`, France | `7fd6dfbd3821b17e0f8dbbf0bcea151c659d2b52` | `FRA`, `["fr"]` | `fr` |
 | `ie1en` | `YEEP`, Europe (English) | `d55169c0b93d26b4037379d3b81a61b5404945e5` | `EUR`, `["en"]` | `en` |
 | `ie1it` | `YEEI`, Italy | `c9208e3548a690bf74a481c4eaad61277fe862e5` | `ITA`, `["it"]` | `en` (`it` in `dumps.json`) |
+| `ie1es` | `YEES`, Spain | `bd19705d83b1ccaf512ee873ff6ff574d8e211de` | `ESP`, `["es"]` | `en` (`es` in `dumps.json`) |
+| `ie1jp` | `YEEJ`, Japan (**Preview**) | `e74f1ccb2e948dea1f094a89df6247ce4fd631da` | `JPN`, `["ja"]` | `en` (`ja` in `dumps.json`) |
 
 (The pause menu itself defaults to English `en` for every version.)
 
 Each European cartridge holds one language only (one `data_iz/.../<lang>` folder, no choice in the game). Their code
 is the same build but they cannot share a config (nor a `code_variants.tsv`): the main ARM9 differs in size (FR
-0xc2a38, EN 0xc24d8, IT 0xc2838 bytes decompressed), the language function at 0x0209d648 is 4 bytes longer on `YEEP`,
-and everything after it moves: the data, the BSS and the overlay bases by −0x560 (EN) and −0x200 (IT) from the
-French ones. Overlay code moves with them; 83 overlays differ by their pointers only, ARM7 is the same. A new
-cartridge of the same build (Germany, Spain) is mostly automatic:
+`0xc2a38`, EN `0xc24d8`, IT `0xc2838`, ES `0xc2918` bytes decompressed), the language function at `0x0209d648` is 4 bytes
+longer on `YEEP`, and everything after it moves: the data, the BSS and the overlay bases by −0x560 (EN), −0x200 (IT)
+and −0x120 (ES) from the French ones. Overlay code moves with them; 83 overlays differ by their pointers only, ARM7 is
+the same. A new European cartridge of the same build (e.g. Germany) is mostly automatic:
 
 ```sh
 python3 tools/analyze.py --game ie1de dsd <dump>                              # needs build/dsd-ie1de/extract
@@ -195,44 +200,50 @@ then `dumps.json` (its `short_name`, `region`, `languages`, `ui_language`), `dsp
 cartridge's addresses in `tools/bot/ie1_match.py` (`ADDRESSES`, chosen from the game code in RAM at 0x027FFE0C) and
 its stem in `tools/check_package.py`. `tools/port_addresses.py` maps every function of one config to the other by
 the sequence of function sizes (`difflib`), then follows an address through the literal pools that load it; each
-address of the header gets votes, and the test `test_port_addresses.py` checks `game_ie1en.h` and `game_ie1it.h`
-against them. Save files have the same layout (`INAZUMA_11_EU` and the game code at 0x14). `tools/ie1_data.py`
-reads each cartridge's language folder (`--game ie1en`), and writes the cartridge's code in a mod's `game =`.
+address of the header gets votes, and the test `test_port_addresses.py` checks `game_ie1en.h`, `game_ie1it.h` and
+`game_ie1es.h` against them. European save files have the same layout (`INAZUMA_11_EU` and the game code at `0x14`).
+`tools/ie1_data.py` reads each cartridge's language folder (`--game ie1en`), and writes the cartridge's code in a mod's
+`game =`.
 
-Checked headless on `YEEP` (with `tools/bot/drive.py`): intro video, title screen, name keyboard, the opening and
-its video, the club room, the school grounds, the first match against the Rugby Club played by the bot to the
-result, an in-game save and a second launch that loads it. `YEEI` passes the same inputs (`test_ie1_regions.py`,
-which also draws the pause menu in Italian and Japanese).
+The Japanese 2008 cartridge (`config/ie1jp`, `YEEJ`, NitroSDK 4.2, 68 overlays, no DS Protect, Shift-JIS, Mobiclip
+decoder in main ARM9 via 6 `code_blobs.tsv` ranges, `INAZUMA_ELEVEN\0` saves read by `runtime/src/savedata.cpp`) is
+implemented and live-verified through intro video, title screen, hiragana name entry, chapter 1 exploration, save/load
+(`first_save`), widescreen, Discord presence and 6-language pause menu (`test_ie1_regions.py::Ie1JapaneseTest`), and
+stays labeled **Preview** (`Q2=B`) pending a full playthrough.
 
-## Interface languages
+## Interface languages (6 languages, Q6=A)
 
-The pause menu and the engine's own text (notices, achievements, mod settings) come in English, French, Italian and
-Japanese: every language of a supported cartridge is a language of the engine. The code writes English, `L("Play")`;
-`runtime/src/lang.cpp` looks the text up in the catalogue of the current language (`runtime/ui/lang/<lang>.tsv`,
-compiled to `runtime/src/ui_lang_<lang>.h`) and shows English when a line is missing.
+The pause menu, notices, achievements, mod settings, Android host app and engine READMEs come in **6 languages**:
+English (`en`), French (`fr`), Italian (`it`), Japanese (`ja`), Spanish (`es`) and German (`de`). The code writes
+English, `L("Play")`; `runtime/src/lang.cpp` looks the text up in the catalogue of the current language
+(`runtime/ui/lang/<lang>.tsv`, compiled to `runtime/src/ui_lang_<lang>.h`, 370 translated entries each) and falls back
+to English if a line is missing.
 
 ```sh
 python3 tools/ui_lang.py update             # adds the code's new texts to every catalogue (empty translation)
 python3 tools/ui_lang.py gen                # writes runtime/src/ui_lang_<lang>.h
-python3 tools/ui_lang.py --lang ja check    # all translated? (without --lang: every language; a test)
+python3 tools/ui_lang.py --lang de check    # all translated? (without --lang: every language; runs in CI)
 ```
 
-The Italian and Japanese catalogues were not written by native speakers: a review is welcome. The Japanese glyphs
-come from a subset of Noto Sans JP (`runtime/ui/fonts/NotoSansJP-Subset.ttf`, SIL Open Font License,
+The Italian, Japanese, Spanish and German catalogues welcome reviews from native speakers. The Japanese glyphs come
+from a subset of Noto Sans JP (`runtime/ui/fonts/NotoSansJP-Subset.ttf`, SIL Open Font License,
 `licenses/noto-sans-jp.txt` in the kit), merged into the menu's fonts. After a change of `ja.tsv`, achievements, or mod
 settings (`mods/*/settings.json` and `config/*/mods/*/settings.json`), check that every character is in the subset:
 `tools/embed_font.py --japanese <NotoSansJP-Regular.ttf>` rebuilds the subset from all of those sources, then
 `tools/embed_font.py` writes `runtime/ui/fonts_embedded.h`. A language is added in `tools/ui_lang.py` (`LANGUAGES`),
 `ntr::Language` and `runtime/src/lang.cpp`.
 
-## Inazuma Eleven 2, European cartridges (`ie2en`)
+## Inazuma Eleven 2, European cartridges (`ie2en`, `ie2it`, `ie2es`)
 
-`config/ie2en` is Inazuma Eleven 2: Firestorm (`BEEP`, SHA-1 `e4fc850fb5e574d5cce7b33ea333a4851eaea061`, the
-canonical dump) and Blizzard (`BEBP`, `18f2efd017f9e17779dbbb2c6834fd5e46b7459c`). Each European cartridge holds one
-language, English (`data_iz/*/en/`; the French ones only `fr/`): the game has no language choice, and Germany, Spain
-and Italy had cartridges of their own. They hold the French program built for English: the code below 0x020A0604 is
-at the same addresses, a few functions after it and the static data move by some bytes (the English strings), and
-the bss and every overlay load 0x620 lower. It is a game of its own, so the French build does not change:
+Alongside French `config/ie2fr` (`BEEF` *Tempête de Feu* / `BEBF` *Tempête de Glace*), three additional European IE2
+language configs are built from the same tree (each holding both Firestorm and Blizzard editions in one executable via
+`code_variants.tsv` — 18 BIOS stubs and 14 calls):
+
+| Config | Firestorm / Blizzard codes | SHA-1 (Firestorm / Blizzard) | Data folder & BSS shift | Bundled HD text mod |
+|---|---|---|---|---|
+| `ie2en` | `BEEP` / `BEBP` (`EUR · EN`) | `e4fc850f...` / `18f2efd0...` | `data_iz/*/en`, `−0x620` | `TexteHD-en` |
+| `ie2it` | `BEEI` / `BEBI` (`ITA · IT`) | `c2c74696...` / `2a5a4673...` | `data_iz/*/it`, `−0x3C0` | `TexteHD-it` |
+| `ie2es` | `BEES` / `BEBS` (`ESP · ES`) | `d5332d94...` / `2d261051...` | `data_iz/*/sp`, `−0x1E0` | `TexteHD-es` |
 
 ```sh
 python3 tools/extract.py --game ie2en "Inazuma Eleven 2 - Firestorm (Europe).nds"   # build/ie2en.pak
@@ -240,42 +251,36 @@ python3 tools/extract.py --game ie2en "Inazuma Eleven 2 - Blizzard (Europe).nds"
 python3 tools/build.py --game ie2en      # build/cmake-rel-ie2en/game/ie2en (+ ie2firestorm-en.pak, ie2blizzard-en.pak)
 ```
 
-| | Firestorm (`BEEP`) | Blizzard (`BEBP`) |
+| | Firestorm (`BEEP` / `BEEI` / `BEES`) | Blizzard (`BEBP` / `BEBI` / `BEBS`) |
 |---|---|---|
-| executable | `ie2en` (`ie2en.exe`) | the same |
-| data package, settings, save | `ie2firestorm-en.pak`, `ie2firestorm-en.ini`, `saves/ie2firestorm-en.sav` | `ie2blizzard-en.*` |
-| achievements next to the executable | `achievements-ie2en/` (or `achievements/`) | the same |
-| mods | `game = BEEP, BEBP` | the same |
+| executable | `ie2en` / `ie2it` / `ie2es` | the same |
+| data package, settings, save | `ie2firestorm-<lang>.pak`, `.ini`, `saves/ie2firestorm-<lang>.sav` | `ie2blizzard-<lang>.*` |
+| achievements next to the executable | `achievements-ie2<lang>/` (or `achievements/`) | the same |
+| mods | `game = BEEP, BEBP` (or `BEEI, BEBI` / `BEES, BEBS`) | the same |
 
 The pause menu is in English by default (as for every version), and the settings file comments follow `ui_language` in
-`dumps.json` (`en` here); the Discord presence
-names the regions in English (`logic/en/BinderData_AREA.dat`: Hokkaido, Mt. Fuji). The save has the layout of the
-French one, the same magic (`INAZUMA2_12_EU`) and its own game code at 0x14, so the achievements and
-`tools/ie2_save.py` read it as they read the French one. How the config was made, for another cartridge of the same
-program (a German, Spanish or Italian one would need only its `dumps.json` entry and, if its code moved, the same
-steps):
+`dumps.json`; Discord Rich Presence names the regions in each cartridge's language (`logic/<lang>/BinderData_AREA.dat`).
+Saves share the `INAZUMA2_12_EU` layout with each cartridge's game code at `0x14`, so achievements and `tools/ie2_save.py`
+read them seamlessly. How each European config was built (and how a German cartridge can be added the same way):
 
 | File | Made by |
 |---|---|
 | `dsd/` | `tools/analyze.py --game ie2en dsd <Firestorm dump>` |
 | `names.tsv` | `tools/port_names.py --from ie2fr --to ie2en` (all 395 names), then `tools/analyze.py --game ie2en names` |
 | `hle.tsv`, `charset.tsv` | ie2fr's (the fonts are the same files), with the Mobiclip blob's new name |
-| `code_blobs.tsv` | ie2fr's two blobs, found again by their bytes (the block copies at the same address; the Mobiclip decoder in overlay 95, 0x620 lower) |
-| `dsprot.tsv` | ie2fr's, overlay 97 0x620 lower (checked: `ntr-recomp extract` decrypts it as ds-decomp does) |
+| `code_blobs.tsv` | ie2fr's two blobs, found again by their bytes (the block copies at the same address; the Mobiclip decoder in overlay 95, shifted by the BSS delta) |
+| `dsprot.tsv` | ie2fr's, overlay 97 shifted by the BSS delta (checked: `ntr-recomp extract` decrypts it as ds-decomp does) |
 | `code_variants.tsv` | Blizzard's BIOS stubs found by their bytes in its secure area, and the words of the ARM9 and overlays that differ from Firestorm's (10 calls in the main program, 4 in overlay 14, as Tempête de Glace's); both cartridges then give the same modules outside the secure area |
-| `runtime/src/game_ie2en.h` | ie2fr's addresses, each looked up in the literal pools at the same offset of the same module in the two dumps (or in the bss, 0x620 lower) |
-| `mods/TexteHD-en` | `tools/hd_text.py build/ie2en.pak --game ie2en --out config/ie2en/mods/TexteHD-en` (own mod ID so it never collides with `ie2fr`'s `TexteHD`) |
-| `achievements/` | ie2fr's |
+| `runtime/src/game_ie2<lang>.h` | ie2fr's addresses, each looked up in the literal pools at the same offset of the same module in the two dumps (or in the bss, shifted by `−0x620` / `−0x3C0` / `−0x1E0`) |
+| `mods/TexteHD-<lang>` | `tools/hd_text.py build/ie2<lang>.pak --game ie2<lang> --out config/ie2<lang>/mods/TexteHD-<lang>` (own mod ID so it never collides across games) |
+| `achievements/` | ie2fr's (localized in all 6 languages) |
 
 The tools that read the game's text and tables (`ie2_text.py`, `ie2_data.py`, `ie2_save.py --game`, `image.py`,
-`ie2_music.py`) take either cartridge: they find the language folder from the cartridge's game code and the
-`languages` of its dump (`tools/ntr/games.py`), and write the mods for that game's versions. The match bot reads the
-European memory with `bot N ie2en` (`tools/bot/drive.py`): the ball and the camera are in the bss, 0x620 lower, but
-the heap is not laid out the same, so it finds the players through the pointer at 0x020E8D58 (0x020E9378 on the French
-cartridges). The first match was played that way, from the save on Mark's Street, to its end. The French timed routes
-of `test_ie2_hospital.py` and `test_ie2_match1.py` do not fit these cartridges (the talk with Andy is longer in
-English). `test_ie2en.py` checks the config and the bot's addresses, and plays the new game, a save and its reload,
-the Discord presence and Blizzard's title screen (skipped without the `ie2en` build).
+`ie2_music.py`) take any of these cartridges: they find the language folder (`fr`, `en`, `it`, `sp`) from the
+cartridge's game code and the `languages` of its dump (`tools/ntr/games.py`), and write the mods for that game's
+versions. The match bot reads `ie2en` memory with `bot N ie2en` (`tools/bot/drive.py`): the ball and the camera are in
+the bss, `0x620` lower, and it finds the players through the pointer at `0x020E8D58` (`0x020E9378` on French).
+`test_ie2en.py` and `test_ie2_regions.py` check the configs, builds, title screens, saves, HD text and widescreen.
 
 ## Versions of the game (Tempête de Feu, Tempête de Glace)
 
@@ -334,7 +339,7 @@ The pause menu edits every setting and applies it at once. Discord Rich Presence
 | `[audio]` | `volume` (0 to 100, default 35); `mute` (default `false`); `mute_unfocused` (default `false`); `interpolation`: `off` (default, the DS holds each channel sample), `linear` or `cubic` (smoother than the DS; `NTR_SOUND_INTERPOLATION` overrides it) |
 | `[game]` | `fast_forward_speed`: fast-forward speed, 2 to 10 (times normal; default 4); `rewind`, `rewind_seconds` (default 30); `suspend_state` (Android: default `true`, saves slot 0 when entering background); `save`: the file in `saves/` the game loads and writes (default `<stem>.sav`; the launcher chooses it in "Play") |
 | `[touch]` | `controls` (`auto`, default: shown on a touch screen while no gamepad is connected, `on` or `off`), `opacity` (10 to 100 %, default 60), `size` (50 to 200 %, default 100), `autohide` (seconds of inactivity before fading out, 0 to 60, default 5, 0 = never) |
-| `[ui]` | `language`: language of the game's pause menu, `en`, `fr`, `it` or `ja` (`en` by default for every version; the comments of the file follow the cartridge, `ui_language` in `dumps.json`); the game's text does not change. The launcher sets it, and the menu's General page changes it. `achievement_popups` (default `true`): a notice in the corner of the screen when an achievement is unlocked. `button_icons` (`auto`, default: those of the device used last, the keyboard after a key press, else the gamepad last pressed, by its type: Xbox, PlayStation or Nintendo; before any input the first gamepad connected, else the keyboard; `xbox`, `playstation`, `nintendo` or `keyboard`): the button icons of the pause menu, the same setting as the launcher's Settings › Controls, which writes it. Discord Rich Presence (`runtime/src/discord.cpp`, local IPC with the Discord app, no SDK; only in player sessions; `NTR_DISCORD_APP_ID` changes the application ID) is always on, without a setting; it does nothing while Discord is not running |
+| `[ui]` | `language`: language of the game's pause menu, `en`, `fr`, `it`, `ja`, `es` or `de` (`en` by default for every version; the comments of the file follow the cartridge, `ui_language` in `dumps.json`); the game's text does not change. The launcher sets it, and the menu's General page changes it. `achievement_popups` (default `true`): a notice in the corner of the screen when an achievement is unlocked. `button_icons` (`auto`, default: those of the device used last, the keyboard after a key press, else the gamepad last pressed, by its type: Xbox, PlayStation or Nintendo; before any input the first gamepad connected, else the keyboard; `xbox`, `playstation`, `nintendo` or `keyboard`): the button icons of the pause menu and the interactive Nintendo DS controls diagram (`runtime/ui/ds_diagram.h`), the same setting as the launcher's Settings › Controls, which writes it. Discord Rich Presence (`runtime/src/discord.cpp`, local IPC with the Discord app, no SDK; only in player sessions; `NTR_DISCORD_APP_ID` changes the application ID) is always on, without a setting; it does nothing while Discord is not running |
 | `[mods]` | `enabled`: mods of `mods/` turned on (folder and `.zip` names), comma-separated; when two mods replace the same file, the later one wins (the launcher's Mods page takes care of this; see [`MODS.md`](../modding/MODS.md)) |
 | `[keyboard]` | one line per DS button (`A`, `B`, ..., `UP`, `DOWN`) and per shortcut (`fast_forward`, `fast_forward_toggle`, `turbo`, `turbo_toggle`, `screenshot`, `debug_dump`, `fullscreen`, `save_state`, `load_state`, `state_slot_prev`, `state_slot_next`, `menu`, `rewind`, `pause`, `swap_screens`), keys separated by commas, for example `SELECT = Left Shift, Right Shift, Backspace`. Empty turns it off. With `by_position = true` (the default) a key is an SDL scancode name, its place on a US QWERTY keyboard whatever the layout (`UP = W` is Z on AZERTY), and the pause menu and the launcher show the name the player's layout prints; with `false`, SDL key names of the layout (files from before 0.1.61: a file without `by_position` is moved over once, keys still at the old defaults taking the new ones and keys the player chose kept at their place). The launcher's Settings › Controls reads and writes this section too, in every version's file of the game. |
 | `[gamepad]` | the same, with buttons by position (`south`, `east`, `west`, `north`), `start`, `back`, `leftshoulder`, `dpup` etc., and axes with a direction (`lefty-` = analog stick up, `righttrigger`). By default, the left stick also moves the d-pad. |
@@ -345,24 +350,27 @@ the player's settings.
 
 ## Achievements
 
-Local achievements, nothing online (`runtime/include/ntr/achievements.h`). The game checks the conditions in the
-game's own save: once on opening and again every time the game saves (when writes to the save stop for 30
-frames). Savestates and rewind do not touch the save, so they neither give nor take achievements. What was
-unlocked shows in a notice in the corner of the screen, on a pause menu page and on the launcher's Achievements
-page, which can also check an old or imported save ("Check this save").
+Local achievements per save (`runtime/include/ntr/achievements.h`), plus an optional local **Recomp Achievements**
+bridge (`RL_SESSION`, `runtime/src/recomp_achievements.cpp`, [`docs/recomp-achievements/README.md`](../recomp-achievements/README.md))
+that stays completely dormant outside RecompLauncher. The game checks the conditions in the game's own save: once on
+opening and again every time the game saves (when writes to the save stop for 30 frames). Savestates and rewind do not
+touch the save (and mark a RecompLauncher session as `Casual`), so they neither give nor take achievements. What was
+unlocked shows in a notice in the corner of the screen, on a pause menu page and on the launcher's Achievements page,
+which can also check an old or imported save ("Check this save").
 
 | File | Contents |
 |---|---|
-| `config/ie2fr/achievements/achievements.json` | the definitions (the kit carries them as `achievements/`; `tools/build.py` copies them next to the executable) |
-| `config/ie2fr/achievements/icons/*.png` | the icons (8 bits per channel PNG; 64×64) |
+| `config/<game>/achievements/achievements.json` | the definitions in all 6 languages (`en`, `fr`, `it`, `ja`, `es`, `de`; the kit carries them as `achievements/`; `tools/build.py` copies them next to the executable) |
+| `config/<game>/achievements/icons/*.png` | the icons (8 bits per channel PNG; 64×64) |
+| `docs/recomp-achievements/*.json` | RecompLauncher event lists (`ie2firestorm.json`, `ie2blizzard.json`, `ie1.json`), generated and verified by `python3 tools/recomp_achievements.py --check` |
 | `saves/<save>.achievements.json` | per save: every achievement, `unlocked`, `unlocked_at` (ISO 8601 with time zone, the PC's real time) and `icon`. The launcher renames it together with the `.sav`. An unlocked achievement never goes back, even if it disappears from the definitions |
 
 A definition:
 
 ```json
 { "id": "chapter_02",
-  "name": {"en": "...", "fr": "..."},
-  "description": {"en": "...", "fr": "..."},
+  "name": {"en": "...", "fr": "...", "it": "...", "ja": "...", "es": "...", "de": "..."},
+  "description": {"en": "...", "fr": "...", "it": "...", "ja": "...", "es": "...", "de": "..."},
   "icon": "icons/chapter_02.png", "hidden": false,
   "condition": {"source": "save", "field": "chapter", "op": ">=", "value": 2} }
 ```
@@ -375,9 +383,11 @@ roster), with `op` (`>=` if omitted,
 (`[achievements]`). `hidden: true` shows "???" until unlocked. The fields come from `ntr/savedata.h` (the save
 reader, the same as the Saves page); conditions on the live state (RAM) need a new source in `GameFacts`.
 
-IE2's list (23): first save; chapters 2 to 10 and the end of the story; team level 10, 25, 50, 75 and 99; 16,
-30, 50 and 100 members; 10, 50 and 100 hours played. Every icon is drawn by `tools/achievement_icons.py`
-(ImageMagick), which only makes the missing ones and overwrites existing ones with `--force`.
+IE2's list (23, across `ie2fr`, `ie2en`, `ie2it`, `ie2es`): first save; chapters 2 to 10 and the end of the story; team
+level 10, 25, 50, 75 and 99; 16, 30, 50 and 100 members; 10, 50 and 100 hours played. IE1's list (22, across `ie1`,
+`ie1en`, `ie1it`, `ie1es`, `ie1jp`) covers the same milestones with `chapter_10` as its win condition. Every icon is
+drawn by `tools/achievement_icons.py` (ImageMagick), which only makes the missing ones and overwrites existing ones
+with `--force`.
 
 ## Diagnostic files
 
@@ -448,10 +458,10 @@ Opened from Explorer, `ie2.exe` hides the console window (everything goes to the
 ## Android (decision 0010)
 
 IE Recomp on Android (roadmap 2.7.e, decision 0010) is a **single signed host application**
-(`io.github.nassct.ierecomp`) bundling the mobile launcher UI, SDL3 and the game-free native module loader
-(`libie_recomp_host.so`). Each game is compiled on the player's PC from their own cartridge into a private
-dynamic **game module** (`.iemod` archive holding `module.json`, `lib/arm64-v8a/lib<stem>.so`, the `.pak` data
-package and achievements) and imported into the host app, which loads it in an isolated, non-exported `:game`
+(`io.github.nassct.ierecomp`) bundling the 6-language mobile launcher UI, SAF save backups, SDL3 and the game-free
+native module loader (`libie_recomp_host.so`). Each game is compiled on the player's PC from their own cartridge into
+a private dynamic **game module** (`.iemod` archive holding `module.json`, `lib/arm64-v8a/lib<stem>.so`, the `.pak`
+data package and achievements) and imported into the host app, which loads it in an isolated, non-exported `:game`
 process. The kit's Android add-on (`python3 tools/release.py --platform android`, after `tools/android.py host` and
 `tools/android.py template`) brings the game-free host APK, SDL3 for Android and the pinned NDK metadata.
 `tools/android.py` builds and packages modules (`host`, `template`, `build`, `module`; transitional fallback APK via
@@ -471,19 +481,21 @@ python3 tools/release.py --platform macos   # macOS, universal (arm64 + x86_64, 
 python3 tools/release.py --game ie2fr       # a kit of IE2 only
 ```
 
-The kit holds every game of `--game` (default `ie2fr,ie2en,ie1,ie1en,ie1it`, the main game first). Each game's own files (`game.txt`
-with its game, stem and versions, `manifest.tsv`, `dsprot.tsv`, `code_variants.tsv`, `icon.ico`, `achievements/`,
-`mods/`) are in `games/<game>/`; the main game's are also at the top of the kit, where launchers that know a single
-game per kit look for them. The top `game.txt` lists the versions of every game
-(`versions=BEEF:ie2firestorm,BEBF:ie2blizzard,BEEP:ie2firestorm-en,BEBP:ie2blizzard-en,YEEF:ie1,YEEP:ie1en,YEEI:ie1it`) and the games
-(`games=ie2fr,ie2en,ie1,ie1en,ie1it`). The launcher (ie-recomp,
+The kit holds every game of `--game` (default `ie2fr,ie2en,ie2it,ie2es,ie1,ie1en,ie1it,ie1es,ie1jp`, the main game
+first — all 9 configs / 13 verified cartridges). Each game's own files (`game.txt` with its game, stem and versions,
+`manifest.tsv`, `dsprot.tsv`, `code_variants.tsv`, `icon.ico`, `achievements/`, `mods/`) are in `games/<game>/`; the
+main game's are also at the top of the kit, where launchers that know a single game per kit look for them. The top
+`game.txt` lists the versions of all 13 cartridges
+(`versions=BEEF:ie2firestorm,BEBF:ie2blizzard,BEEP:ie2firestorm-en,BEBP:ie2blizzard-en,BEEI:ie2firestorm-it,BEBI:ie2blizzard-it,BEES:ie2firestorm-es,BEBS:ie2blizzard-es,YEEF:ie1,YEEP:ie1en,YEEI:ie1it,YEES:ie1es,YEEJ:ie1jp`)
+and the games (`games=ie2fr,ie2en,ie2it,ie2es,ie1,ie1en,ie1it,ie1es,ie1jp`). The launcher (ie-recomp,
 `prepare.rs`, `Sdk::for_version`) builds the game of the version the player chose, with its own code modules
 (`modules/`, `modules-ie1/`) and build stamp; next to the executables, IE1's achievements are in `achievements-ie1/`,
 which the game reads before `achievements/` (`runtime/src/achievements.cpp`).
 
 `--kit` is still accepted and changes nothing: the kit is the only package. It needs no dump. Its single folder,
 `ie-recomp-kit/`, is the SDK itself (`SDL3.dll` on Windows, `achievements/` and `mods/` from `config/ie2fr/`,
-`licenses/` with the licences of the third-party components, and):
+`licenses/` with the engine's MIT notice `ie-recomp-engine.txt` and the third-party licences summarized in
+[`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md), and):
 - `ntr-recomp` (`ntr-recomp extract`, on the player's PC, takes the code out of the dump and decrypts the DS Protect
   functions listed in `dsprot.tsv`; with `code_variants.tsv`, a Tempête de Glace cartridge gives the same code as
   Tempête de Feu's, see "Versions of the game") and `dsd` v0.12.1 (for launchers up to ie2-launcher 0.1.29, and for games
@@ -498,8 +510,8 @@ which the game reads before `achievements/` (`runtime/src/achievements.cpp`).
 (`cmake/toolchains/llvm-mingw-x86_64.cmake`), downloaded once to `build/tools/`. The CI
 (`.github/workflows/release.yml`) builds the Windows and Linux kits (plus macOS with `MACOS_KIT` and Android with
 `ANDROID_KIT`), checks every archive (`tools/check_package.py`, including `--android` for the Android add-on and its
-nested `runtime.apk`) and publishes them with `sha256sums.txt` in the launcher's repository, with the notes of
-`release-notes/<lang>.md` (validated by `tools/release_notes.py --check`).
+nested `runtime.apk`) and publishes them with `sha256sums.txt` in the launcher's repository, with the 6-language notes
+of `release-notes/<lang>.md` (`en`, `fr`, `it`, `ja`, `es`, `de`, validated by `tools/release_notes.py --check`).
 
 ### macOS (roadmap 2.7.c, not published yet)
 

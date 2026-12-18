@@ -1,11 +1,12 @@
 # IE1's save file
 
-What is known of the save of *Inazuma Eleven* (European cartridges: `YEEF` French, `YEEP` English, `YEEI` Italian;
-magic `INAZUMA_11_EU`), for a save editor. Japanese cartridges (`YEEJ`) use a different layout and are not covered
-here. Found from the game's save serializer and loader in `arm9.bin` (identical across `YEEF`, `YEEP` and `YEEI`
-except for the RAM BSS base shift) and verified live in the French game (`YEEF`) against the game's data tables
-([`IE1-DATA.md`](IE1-DATA.md), [`IE2-DATA.md`](IE2-DATA.md)). No save is in this repository.
-All numbers are little-endian; offsets are from the start of the file.
+What is known of the save of *Inazuma Eleven* (European cartridges: `YEEF` French, `YEEP` English, `YEEI` Italian,
+`YEES` Spanish; magic `INAZUMA_11_EU`), for a save editor. Japanese cartridges (`YEEJ`, magic `INAZUMA_ELEVEN\0`) use
+a different layout: `runtime/src/savedata.cpp` reads their summary for the launcher and achievements, while save
+editing below targets the European layout. Found from the game's save serializer and loader in `arm9.bin` (identical
+across `YEEF`, `YEEP`, `YEEI` and `YEES` except for the RAM BSS base shift) and verified live in the French game
+(`YEEF`) against the game's data tables ([`IE1-DATA.md`](IE1-DATA.md), [`IE2-DATA.md`](IE2-DATA.md)). No save is in
+this repository. All numbers are little-endian; offsets are from the start of the file.
 
 **Confirmed**: verified in the game's serializer/loader and live in-game (edited, loaded through "Continuer", checked
 in the menus and RAM, and re-saved cleanly with valid CRCs). **Guessed**: a reading that fits the data and IE2's
@@ -63,8 +64,8 @@ An editor writes the body changes, then the CRC at `0x44`, then the summary CRC 
 | Offset | Size | Field |
 |---|---|---|
 | 0x00 | 4 | CRC32 of `0x04-0x3F` (confirmed) |
-| 0x04 | 16 | `"INAZUMA_11_EU\0\0\0"` (confirmed across `YEEF`, `YEEP`, `YEEI`) |
-| 0x14 | 4 | Game code: `"YEEF"` (French), `"YEEP"` (English), `"YEEI"` (Italian) (confirmed) |
+| 0x04 | 16 | `"INAZUMA_11_EU\0\0\0"` (confirmed across `YEEF`, `YEEP`, `YEEI`, `YEES`) |
+| 0x14 | 4 | Game code: `"YEEF"` (French), `"YEEP"` (English), `"YEEI"` (Italian), `"YEES"` (Spanish) (confirmed) |
 | 0x18 | 4 | `04 0A 15 19` (`0x19150A04`), checked on load and copied at `0x48` (confirmed) |
 | 0x1C | 4 | `0x40`: where the summary block starts (confirmed: checked `== 0x40` on load) |
 | 0x20 | 4 | Constant (`0x905DD32C` on `YEEF`) ? |
