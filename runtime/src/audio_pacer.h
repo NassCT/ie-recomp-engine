@@ -19,7 +19,12 @@
 //     It comes back down by half a frame after each 5 minutes without running out, and only
 //     while the queue never went below a frame in those minutes: a margin that was used stays;
 //   - a queue far above the target (the game ran far ahead, or the device stopped taking sound
-//     for a while) drops whole frames; the sound after them fades in;
+//     for a while) drops whole frames, emitting a mirrored fade-to-zero tail (Decision::fade_tail,
+//     audio_tail) on the first dropped frame so the stream ramps smoothly to 0 before the gap and
+//     fades cleanly back in on resume;
+//   - pure digital silence at cold boot/restart or after sustained loading silence (>= target)
+//     refills cleanly without growing the target or logging false underruns, while real mid-audio
+//     hiccups still grow the target and count as underruns;
 //   - fast forward keeps only the frames that fit in the target (one in 2 to 10), each faded
 //     in and out, so the sound follows the picture and the latency is the same after it;
 //   - a gap made on purpose (a savestate loaded, a rewind let go, the pause: restart()) is
@@ -35,12 +40,18 @@
 
 namespace ntr {
 
+constexpr int kTailSamples = 128;       // ~3.9 ms at 32728 Hz (underrun / overflow tail)
+constexpr int kPauseFadeSamples = 164;  // ~5.0 ms at 32728 Hz (pause / savestate fade-out)
+
 class AudioPacer {
 public:
     // `target`: wanted queue in stereo samples; `base_ratio`: the true rate over the rate the
     // device was opened with (the DS rate is not a whole number of Hz).
     AudioPacer(int target, double base_ratio)
-        : min_target_(target), max_target_(target * 3), target_(target), base_ratio_(base_ratio) {}
+        : min_target_(std::max(1, target)),
+          max_target_(min_target_ * 3),
+          target_(min_target_),
+          base_ratio_(base_ratio > 0.0 ? base_ratio : 1.0) {}
 
     // What happened since the start, for the log.
     struct Stats {
@@ -51,19 +62,30 @@ public:
     };
 
     struct Decision {
-        bool push = true;       // hand this frame to the device
-        int silence = 0;        // stereo samples of silence to queue before it
-        bool fade_in = false;   // ramp the frame's start up from 0
-        bool fade_out = false;  // ramp the frame's end down to 0
-        double ratio = 1.0;     // device playback rate for the stream
+        bool push = true;        // hand this frame to the device
+        int silence = 0;         // stereo samples of silence to queue before it
+        bool fade_in = false;    // ramp the frame's start up from 0
+        bool fade_out = false;   // ramp the frame's end down to 0
+        bool fade_tail = false;  // emit a mirrored fade-to-zero tail before dropping frames
+        double ratio = 1.0;      // device playback rate for the stream
     };
 
     // One frame of `count` stereo samples is ready; `queued` are still waiting in the stream;
     // `missing`: the stereo samples the device asked for and the stream did not have since the
     // last frame (0: it never ran out); `coming`: the stereo samples of the frames the game is
     // about to run at once to catch up after a late frame (frame_pacer.h), which refill the
-    // queue by themselves.
-    Decision next(int queued, int count, bool fast_forward, int missing, int coming = 0) {
+    // queue by themselves; `silent_frame`: true when every sample in this frame is digitally 0.
+    Decision next(int queued, int count, bool fast_forward, int missing, int coming = 0, bool silent_frame = false) {
+        queued = std::max(0, queued);
+        count = std::max(1, count);
+        missing = std::max(0, missing);
+        coming = std::max(0, coming);
+
+        if (!started_) {
+            started_ = true;
+            if (silent_frame) awaiting_audio_ = true;
+        }
+
         const bool starved = missing > 0;
         Decision d;
         const double base = base_ratio_ * speed_;
@@ -75,12 +97,15 @@ public:
             // Every fast-forward frame either drops or fades out to 0, so the first normal frame
             // after fast-forward must fade in to avoid a click.
             dropped_ = true;
+            pushed_ = false;
             restart_ = false;  // fast forward refills the queue itself
             return d;
         }
         if (queued > target_ * 3) {  // far ahead: drop the frame
             d.push = false;
+            d.fade_tail = !dropped_ && pushed_;
             dropped_ = true;
+            pushed_ = false;
             stats_.dropped++;
             d.ratio = base * (1 + kMaxAdjust);
             return d;
@@ -89,23 +114,24 @@ public:
         dropped_ = false;
         if (starved || restart_) {  // start again from the target, with silence
             const bool on_purpose = restart_;  // a savestate, a rewind: no catch-up follows
-            if (!restart_) {  // a real hiccup: enough margin for the same one again, and a frame
+            const bool silent_gap = !on_purpose && (awaiting_audio_ || silent_samples_ >= target_);
+            if (on_purpose) {
+                stats_.refills++;
+            } else if (!silent_gap) {  // a real hiccup: enough margin for the same one again, and a frame
                 target_ = std::min(target_ + std::max(count, missing) + count, std::max(max_target_, min_target_));
                 stats_.underruns++;
                 stats_.missing += uint64_t(missing);
-            } else {
-                stats_.refills++;
             }
             calm_frames_ = 0;
             calm_min_ = 1 << 30;
             restart_ = false;
-            // A gap made on purpose is refilled up to the target. After a real hiccup the silence
-            // adds to the gap the device already played (a 5 ms underrun followed by 50 ms of
-            // silence was a skip of 55 ms): only up to half the smallest target, counting the
-            // frames being caught up; the rate correction brings the queue up to the (grown)
-            // target over the next seconds.
-            d.silence = on_purpose ? std::max(0, target_ - count - queued)
-                                   : std::max(0, min_target_ / 2 - count - queued - coming);
+            // A gap made on purpose (or during boot/loading silence) is refilled up to the target.
+            // After a real hiccup the silence adds to the gap the device already played (a 5 ms
+            // underrun followed by 50 ms of silence was a skip of 55 ms): only up to half the
+            // smallest target, counting the frames being caught up; the rate correction brings the
+            // queue up to the (grown) target over the next seconds.
+            d.silence = (on_purpose || silent_gap) ? std::max(0, target_ - count - queued)
+                                                   : std::max(0, min_target_ / 2 - count - queued - coming);
             d.fade_in = true;
             smoothed_ = -1;
             integral_ = std::min(integral_, 0.0);  // never keep draining faster after running out
@@ -125,15 +151,30 @@ public:
         const double error = (smoothed_ - target_) / target_;
         integral_ = std::clamp(integral_ + error * kIntegral, -kMaxAdjust, kMaxAdjust);
         d.ratio = base * (1 + std::clamp(error * kGain + integral_, -kMaxAdjust, kMaxAdjust));
+        if (silent_frame) {
+            const int cap = std::max(max_target_, min_target_);
+            silent_samples_ = int(std::min<int64_t>(cap, int64_t(silent_samples_) + count));
+        } else {
+            silent_samples_ = 0;
+            awaiting_audio_ = false;
+        }
+        pushed_ = !d.fade_out;
         return d;
     }
 
     // The sound was cut on purpose (the stream cleared, or nothing pushed for a while): the
     // next frame refills the queue up to the target, faded in, and the target does not grow.
-    void restart() { restart_ = true; }
+    void restart() {
+        restart_ = true;
+        awaiting_audio_ = true;
+        silent_samples_ = 0;
+        pushed_ = false;
+    }
 
     // Emulated frames per second over the DS's (1 unless the game is locked to the display).
-    void set_speed(double speed) { speed_ = speed; }
+    void set_speed(double speed) {
+        if (speed > 0.0) speed_ = speed;
+    }
 
     // The smallest target (and the start): raised for a device that takes its sound in large
     // blocks (host.cpp: two of its blocks and a frame), never lowered below the first one.
@@ -161,7 +202,11 @@ private:
     double speed_ = 1;
     double smoothed_ = -1;
     double integral_ = 0;
+    int silent_samples_ = 0;
     bool dropped_ = false;
+    bool pushed_ = false;
+    bool started_ = false;
+    bool awaiting_audio_ = false;
     bool restart_ = false;
     Stats stats_;
 };
@@ -174,6 +219,7 @@ public:
     static constexpr int kSize = 16384;  // stereo samples: 500 ms, more than the largest queue
 
     void push(const int16_t* frames, int count) {
+        if (!frames || count <= 0) return;
         for (int i = 0; i < count; i++) {
             buf_[pos_ * 2] = frames[i * 2];
             buf_[pos_ * 2 + 1] = frames[i * 2 + 1];
@@ -185,6 +231,7 @@ public:
     // `len` stereo samples starting `back` samples before the newest end (back >= len for
     // samples that were all pushed); the ones never pushed read as silence.
     void copy(int back, int len, int16_t* out) const {
+        if (!out || len <= 0) return;
         for (int i = 0; i < len; i++) {
             const int age = back - i;  // 1 = the newest sample
             if (age < 1 || age > filled_) {
@@ -198,6 +245,7 @@ public:
     }
 
     void clear() { filled_ = 0; }
+    int filled() const { return filled_; }
 
 private:
     int16_t buf_[kSize * 2] = {};
@@ -205,21 +253,39 @@ private:
     int filled_ = 0;
 };
 
-// The device ran out of sound: what to play instead of a hard cut. `last` holds the newest
-// `n` stereo samples played; `out` gets `len` samples that go on from them, mirrored (the
-// waveform turns back instead of jumping), and fade to 0.
+// Returns true if every sample in `frames` stereo s16 frames is digitally zero.
+inline bool is_silent_frames(const int16_t* samples, int frames) {
+    if (!samples || frames <= 0) return true;
+    const int n = frames * 2;
+    for (int i = 0; i < n; i++) {
+        if (samples[i] != 0) return false;
+    }
+    return true;
+}
+
+// The device ran out of sound or a frame was dropped on queue overflow: what to play instead of
+// a hard cut. `last` holds the newest `n` stereo samples pushed; `out` gets `len` samples that
+// continue smoothly from them, mirrored (the waveform turns back instead of jumping), and ramp
+// linearly down to exact 0 at sample `len - 1`.
 inline void audio_tail(const int16_t* last, int n, int16_t* out, int len) {
+    if (!out || len <= 0) return;
+    const int denom = std::max(1, len - 1);
     for (int i = 0; i < len; i++) {
-        const int from = n - 1 - (i % std::max(1, n));
-        const int gain = len - i;  // len / len at the start, 1 / len at the end
-        out[i * 2] = n > 0 ? int16_t(last[from * 2] * gain / len) : 0;
-        out[i * 2 + 1] = n > 0 ? int16_t(last[from * 2 + 1] * gain / len) : 0;
+        if (!last || n <= 0) {
+            out[i * 2] = 0;
+            out[i * 2 + 1] = 0;
+            continue;
+        }
+        const int from = n - 1 - (i % n);
+        const int gain = (len > 1) ? (len - 1 - i) : 0;  // 1.0 at start -> exact 0.0 at end
+        out[i * 2] = int16_t(int64_t(last[from * 2]) * gain / denom);
+        out[i * 2 + 1] = int16_t(int64_t(last[from * 2 + 1]) * gain / denom);
     }
 }
 
 // Ramps the first (fade_in) or last (fade_out) `len` stereo samples of `frames` from or to 0.
 inline void audio_fade(int16_t* frames, int count, bool fade_in, bool fade_out, int len = 64) {
-    if (count <= 0 || len <= 0 || (!fade_in && !fade_out)) return;
+    if (!frames || count <= 0 || len <= 0 || (!fade_in && !fade_out)) return;
     const int limit = (fade_in && fade_out) ? count / 2 : count;
     len = std::min(len, limit);
     if (len <= 0) return;
@@ -234,6 +300,30 @@ inline void audio_fade(int16_t* frames, int count, bool fade_in, bool fade_out, 
             frames[j * 2 + 1] = int16_t(int64_t(frames[j * 2 + 1]) * i / len);
         }
     }
+}
+
+// Builds a smooth fade-out from the unplayed queue head in `history` (when `queued_samples > 0`),
+// or a mirrored tail if the queue just drained without a tail yet (`!tail_played`).
+// Returns the number of stereo frames written to `out`.
+inline int prepare_pause_fade(const AudioHistory& history, int queued_samples, bool tail_played, int16_t* out,
+                              int max_len = kPauseFadeSamples) {
+    if (!out || max_len <= 0 || history.filled() <= 0) return 0;
+    const int queued = std::min(std::max(0, queued_samples), AudioHistory::kSize);
+    if (queued > 0) {
+        const int len = std::min(queued, max_len);
+        history.copy(queued, len, out);
+        audio_fade(out, len, false, true, len);
+        return len;
+    }
+    if (!tail_played) {
+        const int n = std::min(history.filled(), kTailSamples);
+        const int len = std::min(max_len, kTailSamples);
+        int16_t last[kTailSamples * 2];
+        history.copy(n, n, last);
+        audio_tail(last, n, out, len);
+        return len;
+    }
+    return 0;
 }
 
 }  // namespace ntr

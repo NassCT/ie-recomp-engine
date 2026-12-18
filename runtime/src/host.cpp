@@ -534,7 +534,9 @@ struct Sound {
     std::atomic<int> missing{0};
     // What was pushed last (under the stream's lock), for the fade where the sound stops.
     AudioHistory history;
-    bool tail_played = false;  // since the last push: the sound already ends in a fade
+    bool tail_played = true;      // since the last push: the sound already ends in a fade
+    bool silenced = true;         // stream already faded out and cleared (pause / savestate / cold start)
+    bool device_resumed = false;  // SDL audio device stays paused until the first pre-filled push
     // Over the last second, for the log: times the device ran short, smallest queue (samples).
     uint32_t starves = 0;
     int queue_min = 1 << 30;
@@ -1129,37 +1131,40 @@ void apply_interpolation() {
 
 void restart_audio_queue();  // below
 
-// The device ran out of sound (a late frame, the pause, a rewind): instead of a hard cut, the
-// sound goes on from the last samples for 4 ms, mirrored, fading to 0. Once per stop; called
-// with the stream's lock held.
+// Called with the stream's lock held (either in SDL's get callback on underrun or in
+// host_audio_push() on queue-overflow frame drop): appends a short mirrored fade-to-zero tail
+// so the stream never hard-cuts to zero, and pushes it to AudioHistory to stay sample-aligned.
 void play_audio_tail(SDL_AudioStream* stream) {
     if (g_sound.tail_played) return;
     g_sound.tail_played = true;
-    constexpr int kTail = 128, kLast = 128;
-    int16_t last[kLast * 2], tail[kTail * 2];
-    g_sound.history.copy(kLast, kLast, last);
-    audio_tail(last, kLast, tail, kTail);
+    const int n = std::min(g_sound.history.filled(), kTailSamples);
+    if (n <= 0) return;
+    int16_t last[kTailSamples * 2];
+    int16_t tail[kTailSamples * 2];
+    g_sound.history.copy(n, n, last);
+    audio_tail(last, n, tail, kTailSamples);
     SDL_PutAudioStreamData(stream, tail, int(sizeof tail));
+    g_sound.history.push(tail, kTailSamples);
 }
 
 // The sound queued and not played yet goes, ending in a 5 ms fade instead of a cut (a savestate
 // loaded, the pause). The queue's samples are the newest of the history: the fade takes the
-// next ones the device would have played. Sound that already ends in a fade is left to end.
+// next ones the device would have played. Checked against `silenced` (not `tail_played`) so a
+// pause right after an overflow drop still clears the queue and fades smoothly from the head.
 void fade_out_audio_queue() {
     if (!g_sound.stream) return;
     SDL_LockAudioStream(g_sound.stream);
-    if (!g_sound.tail_played) {
-        constexpr int kMaxFade = 164;
+    if (!g_sound.silenced) {
         const int queued = std::min(SDL_GetAudioStreamQueued(g_sound.stream) / 4, AudioHistory::kSize);
         SDL_ClearAudioStream(g_sound.stream);
-        const int len = std::min(queued, kMaxFade);
+        int16_t fade[kPauseFadeSamples * 2];
+        const int len = prepare_pause_fade(g_sound.history, queued, g_sound.tail_played, fade, kPauseFadeSamples);
         if (len > 0) {
-            int16_t fade[kMaxFade * 2];
-            g_sound.history.copy(queued, len, fade);
-            audio_fade(fade, len, false, true, len);
             SDL_PutAudioStreamData(g_sound.stream, fade, len * 4);
+            g_sound.history.push(fade, len);
         }
         g_sound.tail_played = true;
+        g_sound.silenced = true;
     }
     SDL_UnlockAudioStream(g_sound.stream);
 }
@@ -1214,6 +1219,12 @@ void start_audio() {
     g_sound.silence_buf.assign(kPreallocFrames * 2, 0);
     g_sound.fade_buf.resize(kPreallocFrames * 2);
     SDL_SetAudioStreamGain(g_sound.stream, volume_gain());
+    SDL_LockAudioStream(g_sound.stream);
+    g_sound.history.clear();
+    g_sound.tail_played = true;
+    g_sound.silenced = true;
+    SDL_UnlockAudioStream(g_sound.stream);
+    g_sound.device_resumed = false;
     // The device asked for more than the stream had (SDL may ask a few bytes ahead: not that).
     // The audio thread holds the stream's lock here.
     SDL_SetAudioStreamGetCallback(
@@ -1226,7 +1237,8 @@ void start_audio() {
         nullptr);
     fit_audio_device();
     restart_audio_queue();  // the device starts before the first frame's sound: no hiccup
-    SDL_ResumeAudioStreamDevice(g_sound.stream);
+    // Leave the audio device paused until the first host_audio_push() pre-fills the stream,
+    // avoiding pre-boot underruns while ROM and setup initialization finish.
     int count = 0;
     if (SDL_AudioDeviceID* devices = SDL_GetAudioPlaybackDevices(&count)) {
         g_sound.known.insert(devices, devices + count);
@@ -3421,6 +3433,9 @@ void shutdown_sdl() {
     if (g_sound.stream) {
         SDL_DestroyAudioStream(g_sound.stream);
         g_sound.stream = nullptr;
+        g_sound.device_resumed = false;
+        g_sound.tail_played = true;
+        g_sound.silenced = true;
     }
     for (SDL_Gamepad* pad : g_in.gamepads) SDL_CloseGamepad(pad);
     g_in.gamepads.clear();
@@ -5352,17 +5367,20 @@ void host_audio_push(const int16_t* frames, size_t count) {
     // Grow reusable audio buffers outside the stream lock so the locked path never allocates.
     if (g_sound.fade_buf.size() < count * 2) g_sound.fade_buf.resize(count * 2);
     if (g_sound.silence_buf.empty()) g_sound.silence_buf.assign(4096 * 2, 0);
+    const bool silent_frame = is_silent_frames(frames, int(count));
     SDL_LockAudioStream(g_sound.stream);  // the audio thread's callback reads the history
     const int queued = SDL_GetAudioStreamQueued(g_sound.stream) / 4;
     const int missing = g_sound.missing.exchange(0);
-    if (missing > 0 && !std::exchange(g_sound.gap, false)) g_sound.starves++;
-    g_sound.gap = false;
-    g_sound.queue_min = std::min(g_sound.queue_min, queued);
+    const bool was_gap = std::exchange(g_sound.gap, false);
+    const int effective_missing = was_gap ? 0 : missing;
+    if (g_sound.device_resumed && !was_gap) g_sound.queue_min = std::min(g_sound.queue_min, queued);
     // A late frame is caught up by the frames after it, which run at once: their sound refills
     // the queue, so no silence is queued for it (AudioPacer::next).
     const int behind = g_app.throttle ? g_clock.pacer.frames_behind(SDL_GetTicksNS()) : 0;
-    const AudioPacer::Decision d =
-        g_sound.pacer.next(queued, int(count), fast_forward(), missing, behind * int(count));
+    const uint32_t prev_underruns = g_sound.pacer.stats().underruns;
+    const AudioPacer::Decision d = g_sound.pacer.next(queued, int(count), fast_forward(), effective_missing,
+                                                      behind * int(count), silent_frame);
+    if (g_sound.pacer.stats().underruns > prev_underruns) g_sound.starves++;
     SDL_SetAudioStreamFrequencyRatio(g_sound.stream, float(d.ratio));
     if (d.push) {
         if (d.silence > 0) {
@@ -5385,8 +5403,15 @@ void host_audio_push(const int16_t* frames, size_t count) {
             g_sound.history.push(frames, int(count));
         }
         g_sound.tail_played = false;
+        g_sound.silenced = false;
+    } else if (d.fade_tail) {
+        play_audio_tail(g_sound.stream);
     }
     SDL_UnlockAudioStream(g_sound.stream);
+    if (!g_sound.device_resumed && d.push) {
+        SDL_ResumeAudioStreamDevice(g_sound.stream);
+        g_sound.device_resumed = true;
+    }
 }
 
 uint16_t host_keyinput() { return uint16_t(~held_buttons() & 0x3FF); }

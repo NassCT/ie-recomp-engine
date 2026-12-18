@@ -281,8 +281,14 @@ void test_tail() {
     expect(last[127 * 2] == frame[546 * 2] && last[0] == frame[419 * 2], "history: the newest samples, oldest first");
     ntr::audio_tail(last, 128, tail, 128);
     expect(tail[0] == last[127 * 2] && tail[1] == last[127 * 2 + 1], "tail: starts where the sound stopped");
-    expect(std::abs(tail[127 * 2]) <= 100 && std::abs(tail[126 * 2] - tail[127 * 2]) < 400,
-           "tail: fades to 0 smoothly");
+    expect(tail[127 * 2] == 0 && tail[127 * 2 + 1] == 0, "tail: ends at exact 0");
+    expect(std::abs(tail[126 * 2] - tail[127 * 2]) < 400, "tail: fades to 0 smoothly");
+    int16_t single[2] = {1234, -5678};
+    ntr::audio_tail(last, 128, single, 1);
+    expect(single[0] == 0 && single[1] == 0, "tail: len == 1 yields exact 0 without dividing by zero");
+    ntr::audio_tail(nullptr, 0, single, 1);
+    ntr::audio_tail(last, 128, nullptr, 128);
+    ntr::audio_tail(last, 128, single, 0);
     int16_t old[4 * 2];
     h.copy(600, 4, old);
     expect(old[0] == 0 && old[2 * 3] == 0, "history: samples never pushed read as silence");
@@ -313,6 +319,7 @@ void test_fade() {
     ntr::audio_fade(tiny.data(), 1, true, true, 64);
     ntr::audio_fade(tiny.data(), 0, true, true, 64);
     ntr::audio_fade(tiny.data(), 1, true, false, 0);
+    ntr::audio_fade(nullptr, 64, true, true, 64);
     expect(tiny[0] == 1000, "degenerate audio_fade bounds are safe");
 }
 
@@ -323,6 +330,243 @@ void test_fast_forward_exit() {
     expect(ff.push && ff.fade_out, "fast-forward frame pushed and faded out");
     const AudioPacer::Decision normal = pacer.next(547, 547, false, 0);
     expect(normal.push && normal.fade_in, "first normal frame after pushed FF frame fades in");
+}
+
+// 1.7.c-31: full-scale 440 Hz stereo sine wave across single- and multi-frame queue-overflow
+// drops (queued > target * 3) must emit an exact-zero mirrored fade tail on the first dropped
+// frame, resume cleanly from 0, keep AudioHistory sample-aligned for pause fade-out, and never
+// produce a hard step-to-zero click.
+void test_overflow_drop_zero_click() {
+    constexpr int kDsFrame = 547;
+    constexpr double kOmega = 2.0 * 3.14159265358979323846 * 440.0 / kRate;
+    constexpr double kAmp = 30000.0;
+    // Maximum natural per-sample delta of 440 Hz @ 30000 (~2535) plus 64-sample fade slope (~469).
+    const int kMaxAllowedJump = int(std::ceil(kAmp * kOmega)) + int(std::ceil(kAmp / 64.0)) + 100;
+
+    // Dropping before any frame was ever pushed (or immediately after restart()) must not request
+    // a bogus fade_tail.
+    {
+        AudioPacer cold(kTarget, 1.0);
+        const AudioPacer::Decision d0 = cold.next(kTarget * 3 + 10, kDsFrame, false, 0);
+        expect(!d0.push && !d0.fade_tail, "overflow before first push does not request fade_tail");
+        cold.restart();
+        const AudioPacer::Decision d1 = cold.next(kTarget * 3 + 10, kDsFrame, false, 0);
+        expect(!d1.push && !d1.fade_tail, "overflow right after restart() does not request fade_tail");
+    }
+
+    for (int target : {kTarget, kTarget * 2}) {
+        AudioPacer pacer(target, 1.0);
+        ntr::AudioHistory history;
+        std::vector<int16_t> stream;
+        bool tail_played = true;
+
+        int64_t sample_idx = 0;
+        auto gen_frame = [&]() {
+            std::vector<int16_t> buf(kDsFrame * 2);
+            for (int i = 0; i < kDsFrame; i++, sample_idx++) {
+                buf[i * 2] = int16_t(std::lround(kAmp * std::sin(kOmega * double(sample_idx))));
+                buf[i * 2 + 1] = int16_t(std::lround(kAmp * std::cos(kOmega * double(sample_idx))));
+            }
+            return buf;
+        };
+
+        auto emit_step = [&](int queued, std::vector<int16_t> frame) -> AudioPacer::Decision {
+            const AudioPacer::Decision d = pacer.next(queued, kDsFrame, false, 0);
+            if (d.push) {
+                if (d.fade_in || d.fade_out) ntr::audio_fade(frame.data(), kDsFrame, d.fade_in, d.fade_out);
+                stream.insert(stream.end(), frame.begin(), frame.end());
+                history.push(frame.data(), kDsFrame);
+                tail_played = false;
+            } else if (d.fade_tail && !tail_played) {
+                tail_played = true;
+                const int n = std::min(history.filled(), ntr::kTailSamples);
+                expect(n == ntr::kTailSamples, "overflow tail: full tail history available");
+                int16_t last[ntr::kTailSamples * 2];
+                int16_t tail[ntr::kTailSamples * 2];
+                history.copy(n, n, last);
+                ntr::audio_tail(last, n, tail, ntr::kTailSamples);
+                expect(tail[(ntr::kTailSamples - 1) * 2] == 0 && tail[(ntr::kTailSamples - 1) * 2 + 1] == 0,
+                       "overflow tail: reaches exact 0 at last sample");
+                stream.insert(stream.end(), tail, tail + size_t(ntr::kTailSamples) * 2);
+                history.push(tail, ntr::kTailSamples);
+            }
+            return d;
+        };
+
+        // 1) Normal playback approaching the overflow threshold.
+        for (int f = 0; f < 8; f++) {
+            const AudioPacer::Decision d = emit_step(target * 3 - kDsFrame, gen_frame());
+            expect(d.push && !d.fade_in && !d.fade_tail, "overflow test: normal push before threshold");
+        }
+
+        // 2) Multi-frame overflow burst (4 dropped frames): ONLY the first requests fade_tail.
+        const AudioPacer::Decision drop1 = emit_step(target * 3 + 16, gen_frame());
+        expect(!drop1.push && drop1.fade_tail, "overflow burst: first drop requests fade_tail");
+        for (int f = 0; f < 3; f++) {
+            const AudioPacer::Decision drop_more = emit_step(target * 3 + 16, gen_frame());
+            expect(!drop_more.push && !drop_more.fade_tail, "overflow burst: subsequent drops do not repeat tail");
+        }
+        expect(pacer.stats().dropped == 4, "overflow burst: 4 dropped frames counted");
+
+        // 3) Resume below threshold: fades smoothly in from exact 0, joining the exact-0 tail end.
+        const AudioPacer::Decision resume1 = emit_step(target * 2, gen_frame());
+        expect(resume1.push && resume1.fade_in && !resume1.fade_tail, "overflow burst: resume fades in");
+
+        // 4) Single-frame overflow drop followed immediately by resume (worst-case chatter).
+        const AudioPacer::Decision keep_mid = emit_step(target * 3, gen_frame());
+        expect(keep_mid.push && !keep_mid.fade_in && !keep_mid.fade_tail, "overflow chatter: at threshold pushes");
+        const AudioPacer::Decision drop5 = emit_step(target * 3 + 1, gen_frame());
+        expect(!drop5.push && drop5.fade_tail, "overflow chatter: single drop requests fade_tail");
+        const AudioPacer::Decision resume2 = emit_step(target * 2, gen_frame());
+        expect(resume2.push && resume2.fade_in && !resume2.fade_tail, "overflow chatter: immediate resume fades in");
+        for (int f = 0; f < 4; f++) {
+            const AudioPacer::Decision tail_keep = emit_step(target, gen_frame());
+            expect(tail_keep.push && !tail_keep.fade_in && !tail_keep.fade_tail, "overflow chatter: post-resume normal");
+        }
+        expect(pacer.stats().dropped == 5, "overflow chatter: 5 dropped frames total");
+
+        // Verify ZERO hard step discontinuities anywhere in the emitted stereo waveform.
+        const int total_frames = int(stream.size() / 2);
+        expect(total_frames > kDsFrame * 14, "overflow waveform: expected frame count emitted");
+        int max_jump = 0;
+        for (int i = 1; i < total_frames; i++) {
+            const int dl = std::abs(int(stream[i * 2]) - int(stream[(i - 1) * 2]));
+            const int dr = std::abs(int(stream[i * 2 + 1]) - int(stream[(i - 1) * 2 + 1]));
+            max_jump = std::max(max_jump, std::max(dl, dr));
+        }
+        expect(max_jump <= kMaxAllowedJump, "overflow drop/resume: bounded sample-to-sample delta (zero clicks)");
+
+        // Verify AudioHistory stayed sample-aligned across overflow tail emission so a pause right
+        // after an overflow drop still fades smoothly from the exact unplayed queue head.
+        const AudioPacer::Decision drop_before_pause = emit_step(target * 3 + 1, gen_frame());
+        expect(!drop_before_pause.push && drop_before_pause.fade_tail, "pause-after-overflow: tail emitted");
+        const int queued_now = 600;
+        const int stream_head_idx = int(stream.size() / 2) - queued_now;
+        int16_t pause_fade[ntr::kPauseFadeSamples * 2];
+        const int n_pause =
+            ntr::prepare_pause_fade(history, queued_now, /*tail_played=*/true, pause_fade, ntr::kPauseFadeSamples);
+        expect(n_pause == ntr::kPauseFadeSamples, "pause-after-overflow: full 5 ms pause fade prepared");
+        expect(std::abs(int(pause_fade[0]) - int(stream[(stream_head_idx - 1) * 2])) <= kMaxAllowedJump &&
+                   std::abs(int(pause_fade[1]) - int(stream[(stream_head_idx - 1) * 2 + 1])) <= kMaxAllowedJump,
+               "pause-after-overflow: pause fade aligns smoothly with unplayed queue head");
+        expect(pause_fade[(n_pause - 1) * 2] == 0 && pause_fade[(n_pause - 1) * 2 + 1] == 0,
+               "pause-after-overflow: pause fade ends at exact 0");
+
+        // Drained queue at pause: no duplicate tail if tail_played is already true; mirrored tail
+        // if tail_played is false.
+        expect(ntr::prepare_pause_fade(history, 0, /*tail_played=*/true, pause_fade, ntr::kPauseFadeSamples) == 0,
+               "pause on already-drained stream after tail does not replay a second tail");
+        const int n_drained =
+            ntr::prepare_pause_fade(history, 0, /*tail_played=*/false, pause_fade, ntr::kPauseFadeSamples);
+        expect(n_drained == ntr::kTailSamples && pause_fade[(n_drained - 1) * 2] == 0 &&
+                   pause_fade[(n_drained - 1) * 2 + 1] == 0,
+               "pause on freshly drained stream without tail emits mirrored exact-zero tail");
+    }
+}
+
+// 1.7.c-32: pure digital silence at cold boot or during sustained silent loading pauses must
+// never ratchet AudioPacer::target_ up to 3x or count spurious underruns, while genuine
+// mid-gameplay underruns must still grow target_ and count underruns.
+void test_boot_silence_underrun_immunity() {
+    constexpr int kDsFrame = 547;
+
+    // 1) is_silent_frames() helper checks.
+    std::vector<int16_t> zeros(kDsFrame * 2, 0);
+    expect(ntr::is_silent_frames(nullptr, kDsFrame), "is_silent_frames: nullptr is silent");
+    expect(ntr::is_silent_frames(zeros.data(), 0), "is_silent_frames: 0 frames is silent");
+    expect(ntr::is_silent_frames(zeros.data(), kDsFrame), "is_silent_frames: all-zero stereo buffer is silent");
+    zeros[(kDsFrame - 1) * 2 + 1] = 1;
+    expect(!ntr::is_silent_frames(zeros.data(), kDsFrame), "is_silent_frames: single non-zero R sample detected");
+    zeros[(kDsFrame - 1) * 2 + 1] = 0;
+    zeros[0] = -1;
+    expect(!ntr::is_silent_frames(zeros.data(), kDsFrame), "is_silent_frames: single non-zero L sample detected");
+
+    // 2) Cold-boot silence after restart(): repeated device underruns during digital silence
+    // must NEVER ratchet target_ from 67 ms to 200 ms or count false underruns.
+    AudioPacer pacer(kTarget, 1.0);
+    pacer.restart();
+
+    const AudioPacer::Decision first = pacer.next(0, kDsFrame, false, 0, 0, true);
+    expect(first.push && first.fade_in && first.silence == kTarget - kDsFrame,
+           "boot silence: first frame refills cleanly to target");
+    expect(pacer.target() == kTarget && pacer.stats().refills == 1 && pacer.stats().underruns == 0,
+           "boot silence: first refill counted as refill, not underrun");
+
+    for (int i = 0; i < 50; i++) {
+        const AudioPacer::Decision d = pacer.next(0, kDsFrame, false, 1024, 0, true);
+        expect(d.push && d.fade_in && d.silence == kTarget - kDsFrame,
+               "boot silence stall: refills cleanly to base target");
+        expect(pacer.target() == kTarget && pacer.stats().underruns == 0 && pacer.stats().missing == 0,
+               "boot silence stall: does not bloat target or count false underruns");
+    }
+
+    // Trailing underrun accumulated during preceding silence as the first audible frame arrives
+    // is absorbed cleanly without bloating target_.
+    const AudioPacer::Decision first_audible = pacer.next(0, kDsFrame, false, 768, 0, false);
+    expect(first_audible.push && first_audible.fade_in && first_audible.silence == kTarget - kDsFrame,
+           "boot silence: trailing underrun on first audible frame absorbed cleanly");
+    expect(pacer.target() == kTarget && pacer.stats().underruns == 0 && pacer.stats().missing == 0,
+           "boot silence: first audible frame leaves target and underruns clean");
+
+    // 3) Once real audio has started, genuine mid-gameplay underruns MUST grow target_, count
+    // underruns + missing samples, and apply fade_in.
+    const AudioPacer::Decision real_u1 = pacer.next(0, kDsFrame, false, 512, 0, false);
+    expect(real_u1.push && real_u1.fade_in && pacer.target() > kTarget && pacer.stats().underruns == 1 &&
+               pacer.stats().missing == 512,
+           "mid-gameplay underrun: grows target and counts underrun");
+
+    // A brief quiet frame mid-gameplay does not disable genuine underrun detection.
+    const int target_after_u1 = pacer.target();
+    const AudioPacer::Decision real_u2 = pacer.next(0, kDsFrame, false, 512, 0, true);
+    expect(real_u2.push && real_u2.fade_in && pacer.target() > target_after_u1 && pacer.stats().underruns == 2 &&
+               pacer.stats().missing == 1024,
+           "brief quiet frame mid-gameplay: still detects genuine underrun");
+
+    // 4) Brief boot chime followed by sustained digital silence (loading screen >= target samples):
+    // loading stalls do not bloat target_ or count false underruns, while real mid-music underruns
+    // after music resumes still do.
+    {
+        AudioPacer loading(kTarget, 1.0);
+        loading.restart();
+        loading.next(0, kDsFrame, false, 0, 0, false);  // brief logo chime (audible)
+        const int silent_frames_needed = (kTarget + kDsFrame - 1) / kDsFrame;
+        for (int i = 0; i < silent_frames_needed; i++)
+            loading.next(kTarget, kDsFrame, false, 0, 0, true);
+        for (int i = 0; i < 20; i++) {
+            const AudioPacer::Decision d = loading.next(0, kDsFrame, false, 1024, 0, true);
+            expect(d.push && d.fade_in && loading.target() == kTarget && loading.stats().underruns == 0,
+                   "sustained loading silence: stalls keep base target and 0 underruns");
+        }
+        // Title BGM starts, then a genuine underrun occurs -> must grow target & count underrun.
+        loading.next(kTarget, kDsFrame, false, 0, 0, false);
+        loading.next(0, kDsFrame, false, 512, 0, false);
+        expect(loading.target() > kTarget && loading.stats().underruns == 1,
+               "after loading silence: genuine music underrun still grows target");
+    }
+
+    // 5) Cold start without explicit restart(): starting with silent_frame = true still protects
+    // target_ until first audible audio arrives, and works even when set_min_target > 3 * kTarget.
+    {
+        AudioPacer cold(kTarget, 1.0);
+        cold.next(0, kDsFrame, false, 0, 0, true);
+        for (int i = 0; i < 10; i++) cold.next(0, kDsFrame, false, 512, 0, true);
+        expect(cold.target() == kTarget && cold.stats().underruns == 0,
+               "cold silent start without restart(): immune to boot underruns");
+        cold.next(kTarget, kDsFrame, false, 0, 0, false);
+        cold.next(0, kDsFrame, false, 512, 0, false);
+        expect(cold.target() > kTarget && cold.stats().underruns == 1,
+               "cold silent start: genuine underrun detected after audible frame");
+
+        AudioPacer large(kTarget, 1.0);
+        const int huge_min = kTarget * 4;
+        large.set_min_target(huge_min);
+        large.next(huge_min, kDsFrame, false, 0, 0, false);
+        const int frames_for_huge = (huge_min + kDsFrame - 1) / kDsFrame;
+        for (int i = 0; i < frames_for_huge; i++) large.next(huge_min, kDsFrame, false, 0, 0, true);
+        large.next(0, kDsFrame, false, 1024, 0, true);
+        expect(large.target() == huge_min && large.stats().underruns == 0,
+               "large set_min_target: sustained loading silence still reaches target_ cap");
+    }
 }
 
 }  // namespace
@@ -341,6 +585,8 @@ int main() {
     test_tail();
     test_fade();
     test_fast_forward_exit();
+    test_overflow_drop_zero_click();
+    test_boot_silence_underrun_immunity();
     if (g_failures == 0) std::printf("ok\n");
     return g_failures == 0 ? 0 : 1;
 }

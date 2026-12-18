@@ -18,6 +18,7 @@ from its last samples (audio_tail, AudioHistory) instead of a hard cut.
 A few seconds; needs a C++20 compiler.
 """
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -34,19 +35,83 @@ def _compiler() -> str | None:
     return None
 
 
+def _supports_asan_ubsan(compiler: str) -> bool:
+    if os.name == "nt":
+        return False
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "probe.cpp"
+        exe = Path(tmp) / "probe"
+        src.write_text("int main() { return 0; }\n", encoding="utf-8")
+        build = subprocess.run(
+            [compiler, "-std=c++20", "-fsanitize=address,undefined", str(src), "-o", str(exe)],
+            capture_output=True, text=True)
+        if build.returncode != 0:
+            return False
+        run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
+        return run.returncode == 0
+
+
 @unittest.skipUnless(_compiler(), "no C++ compiler")
 class AudioPacerTest(unittest.TestCase):
-    def test_pacer(self):
+    def _build_and_run(self, extra_flags: list[str], label: str) -> None:
+        compiler = _compiler()
+        assert compiler is not None
         with tempfile.TemporaryDirectory() as tmp:
-            exe = Path(tmp) / ("audio_pacer_test.exe" if os.name == "nt" else "audio_pacer_test")
+            exe = Path(tmp) / (f"audio_pacer_test_{label}.exe" if os.name == "nt" else f"audio_pacer_test_{label}")
+            opt = "-O1" if extra_flags else "-O2"
             build = subprocess.run(
-                [_compiler(), "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", "-I", ROOT / "runtime" / "src",
+                [compiler, "-std=c++20", opt, "-g", "-Wall", "-Wextra", "-Werror", *extra_flags,
+                 "-I", ROOT / "runtime" / "src",
                  ROOT / "tools" / "tests" / "cpp" / "audio_pacer_test.cpp", "-o", exe],
                 capture_output=True, text=True)
-            self.assertEqual(build.returncode, 0, build.stderr)
-            run = subprocess.run([exe], capture_output=True, text=True, timeout=120)
-            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertEqual(build.returncode, 0, f"build ({label}) failed:\n{build.stderr}")
+            env = dict(os.environ)
+            if any("fsanitize" in f for f in extra_flags):
+                env["ASAN_OPTIONS"] = "detect_leaks=0:halt_on_error=1:abort_on_error=1"
+                env["UBSAN_OPTIONS"] = "print_stacktrace=1:halt_on_error=1"
+            run = subprocess.run([exe], env=env, capture_output=True, text=True, timeout=120)
+            self.assertEqual(run.returncode, 0, f"run ({label}) failed:\n{run.stdout}{run.stderr}")
             self.assertIn("ok", run.stdout)
+
+    def test_pacer(self):
+        self._build_and_run([], "std")
+
+    def test_pacer_asan_ubsan(self):
+        compiler = _compiler()
+        assert compiler is not None
+        if not _supports_asan_ubsan(compiler):
+            if os.environ.get("NTR_REQUIRE_ASAN") == "1":
+                self.fail("ASan/UBSan runtime required (NTR_REQUIRE_ASAN=1) but unavailable")
+            self.skipTest("ASan/UBSan runtime unavailable on this toolchain")
+        self._build_and_run(["-fsanitize=address,undefined", "-fno-omit-frame-pointer"], "asan_ubsan")
+
+    def test_host_audio_pacer_wiring(self):
+        """host.cpp handles Decision::fade_tail, sample-aligned pause fade, silence immunity, and deferred resume."""
+        host = (ROOT / "runtime" / "src" / "host.cpp").read_text(encoding="utf-8")
+
+        m_tail = re.search(r"void play_audio_tail\(.*?\n\}", host, re.S)
+        self.assertIsNotNone(m_tail)
+        self.assertIn("g_sound.history.push(tail, kTailSamples);", m_tail.group(0))
+
+        m_fade = re.search(r"void fade_out_audio_queue\(.*?\n\}", host, re.S)
+        self.assertIsNotNone(m_fade)
+        self.assertIn("if (!g_sound.silenced)", m_fade.group(0))
+        self.assertIn("prepare_pause_fade(", m_fade.group(0))
+        self.assertIn("g_sound.silenced = true;", m_fade.group(0))
+
+        m_start = re.search(r"void start_audio\(.*?\n\}", host, re.S)
+        self.assertIsNotNone(m_start)
+        self.assertNotIn("SDL_ResumeAudioStreamDevice(", m_start.group(0))
+        self.assertIn("g_sound.device_resumed = false;", m_start.group(0))
+
+        m_push = re.search(r"void host_audio_push\(.*?\n\}", host, re.S)
+        self.assertIsNotNone(m_push)
+        push_body = m_push.group(0)
+        self.assertIn("is_silent_frames(", push_body)
+        self.assertIn("else if (d.fade_tail)", push_body)
+        self.assertIn("play_audio_tail(g_sound.stream);", push_body)
+        self.assertIn("g_sound.silenced = false;", push_body)
+        self.assertIn("SDL_ResumeAudioStreamDevice(g_sound.stream);", push_body)
 
 
 if __name__ == "__main__":
