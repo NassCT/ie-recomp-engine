@@ -2358,13 +2358,9 @@ void handle_events() {
     }
 }
 
-// video.resolution_3d: a scale (1 to kMax3dScale) or "auto" (0).
-int configured_3d_scale(const Config& cfg) {
-    std::string value = cfg.get("video", "resolution_3d");
-    for (char& c : value) c = char(std::tolower(uint8_t(c)));
-    if (value == "auto") return 0;
-    return cfg.get_int("video", "resolution_3d", 1, kMax3dScale);
-}
+// video.resolution_3d: a scale (1 to kMax3dScale) or "auto" (0); config.cpp, unit-tested by
+// tools/tests/cpp/mem_bundle_config_test.cpp.
+int configured_3d_scale(const Config& cfg) { return config_3d_scale(cfg, kMax3dScale); }
 
 // Applies video.resolution_3d (unless NTR_3D_SCALE is set). Auto starts from the scale in use
 // when it is chosen (the default's, ×2, at startup), on the menu's steps.

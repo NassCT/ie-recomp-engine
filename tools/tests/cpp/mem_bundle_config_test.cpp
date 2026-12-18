@@ -588,6 +588,38 @@ void test_config_atomic_and_parsing(const fs::path& tmp) {
         expect(g_logs.size() >= 8, "DS-I09: invalid integer entries logged clean warnings");
         check_no_forbidden_words(g_logs, "DS-I09 invalid int warnings");
     }
+
+    // video.resolution_3d (roadmap 1.8.b): "auto" in any case is 0 (the automatic resolution),
+    // x4 and the other menu steps read as they are, anything else falls back to the default x2.
+    {
+        g_logs.clear();
+        const fs::path ini = tmp / "resolution_3d.ini";
+        const std::string content = "[video]\nresolution_3d = 4\n";
+        write_bytes(ini, std::vector<uint8_t>(content.begin(), content.end()));
+        Config cfg;
+        expect(config_load(ini.string(), cfg), "RES3D: load resolution_3d.ini");
+        expect(config_3d_scale(cfg, 10) == 4, "RES3D: '4' is x4");
+        for (const char* v : {"auto", "AUTO", "Auto", " auto "}) {
+            cfg.set("video", "resolution_3d", v);
+            expect(config_3d_scale(cfg, 10) == 0, "RES3D: auto in any case is 0");
+        }
+        const std::pair<const char*, int> cases[] = {
+            {"1", 1}, {"2", 2}, {"3", 3}, {"4", 4}, {" 4 ", 4}, {"6", 6}, {"8", 8}, {"10", 10},
+            {"0", 2}, {"11", 2}, {"-4", 2}, {"x4", 2}, {"4x", 2}, {"×4", 2}, {"auto4", 2}, {"", 2},
+        };
+        for (const auto& [value, want] : cases) {
+            cfg.set("video", "resolution_3d", value);
+            expect(config_3d_scale(cfg, 10) == want, "RES3D: scale or default x2");
+        }
+        cfg.set("video", "resolution_3d", "8");
+        expect(config_3d_scale(cfg, 4) == 2, "RES3D: above the maximum given falls back to x2");
+        Config defaults_only;
+        expect(!config_load((tmp / "no-such-file.ini").string(), defaults_only), "RES3D: no file, only the defaults");
+        expect(config_3d_scale(defaults_only, 10) == 2, "RES3D: the default is x2 (not auto)");
+        expect(config_default("video", "resolution_3d") == "2", "RES3D: built-in default text is 2");
+        expect(!g_logs.empty(), "RES3D: invalid values are logged");
+        check_no_forbidden_words(g_logs, "RES3D invalid value warnings");
+    }
 }
 
 }  // namespace

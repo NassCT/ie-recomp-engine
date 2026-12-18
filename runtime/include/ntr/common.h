@@ -94,6 +94,9 @@ bool config_write_default(const std::string& path);
 bool config_save(const std::string& path, const Config& config);
 // The built-in default of a setting, for the version being played ("" if it has none).
 std::string config_default(const std::string& section, const std::string& key);
+// video.resolution_3d: 0 for "auto" (any case), else a scale from 1 to `max_scale`; an invalid
+// value is logged and the default (x2 on desktop, x1 on phones) is used instead.
+int config_3d_scale(const Config& cfg, int max_scale);
 // Mobile host defaults (decision 0010): enables layout=phone, resolution_3d=1 and
 // suspend_state=true in freshly generated config files (already default on __ANDROID__).
 void config_set_mobile_defaults(bool phone_layout, bool suspend_state);

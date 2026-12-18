@@ -804,6 +804,11 @@ void Config::set(const std::string& section, const std::string& key, const std::
 
 std::string config_default(const std::string& section, const std::string& key) { return defaults().get(section, key); }
 
+int config_3d_scale(const Config& cfg, int max_scale) {
+    if (to_lower(strip(cfg.get("video", "resolution_3d"))) == "auto") return 0;
+    return cfg.get_int("video", "resolution_3d", 1, max_scale);
+}
+
 void set_language(const Config& config) {
     const Config::Entry* entry = config.find("ui", "language");
     const std::string value = entry ? to_lower(entry->value) : std::string();
