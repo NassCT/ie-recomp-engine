@@ -1779,6 +1779,17 @@ const char* dump_folder() {
 
 uint8_t expand5(uint8_t v) { return uint8_t(v << 3 | v >> 2); }
 
+bool hd_verbose_logs() {
+    static const bool enabled = [] {
+        auto is_on = [](const char* name) {
+            const char* v = std::getenv(name);
+            return v && *v && std::strcmp(v, "0") != 0;
+        };
+        return is_on("NTR_LOG_DETAIL") || is_on("NTR_DIAGNOSTIC") || is_on("NTR_PACING_LOG");
+    }();
+    return enabled;
+}
+
 void dump_texture(const Texel* texels, int32_t w, int32_t h, const std::string& name) {
     SDL_Surface* surface = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_RGBA32);
     if (!surface) return;
@@ -1793,7 +1804,15 @@ void dump_texture(const Texel* texels, int32_t w, int32_t h, const std::string& 
         }
     }
     const std::string path = std::string(dump_folder()) + "/" + name + ".png";  // UTF-8 for SDL
-    if (!SDL_SavePNG(surface, path.c_str())) NTR_LOG("[hd] %s: %s\n", path.c_str(), SDL_GetError());
+    if (!SDL_SavePNG(surface, path.c_str())) {
+        if (hd_verbose_logs()) {
+            const char* detail = SDL_GetError();
+            NTR_LOG("[hd] %s: could not write PNG (%s)\n", path.c_str(),
+                    (detail && *detail) ? detail : "unwritable");
+        } else {
+            NTR_LOG("[hd] %s: could not write PNG\n", path.c_str());
+        }
+    }
     SDL_DestroySurface(surface);
 }
 
@@ -1805,7 +1824,13 @@ void load_hd_picture(HdPicture& out, int32_t w, int32_t h, const std::string& na
     SDL_Surface* rgba = decoded ? SDL_ConvertSurface(decoded, SDL_PIXELFORMAT_RGBA32) : nullptr;
     if (decoded) SDL_DestroySurface(decoded);
     if (!rgba) {
-        NTR_LOG("[hd] hd/textures/%s.png: %s\n", name.c_str(), SDL_GetError());
+        if (hd_verbose_logs()) {
+            const char* detail = SDL_GetError();
+            NTR_LOG("[hd] hd/textures/%s.png: unreadable PNG (%s)\n", name.c_str(),
+                    (detail && *detail) ? detail : "unreadable");
+        } else {
+            NTR_LOG("[hd] hd/textures/%s.png: unreadable PNG\n", name.c_str());
+        }
         return;
     }
     int shift = -1;

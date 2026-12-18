@@ -3097,6 +3097,17 @@ void achievement_icon(ImDrawList* dl, SDL_Texture* texture, ImVec2 pos, float si
     dl->AddRect(pos, end, faded(unlocked ? rgba(255, 211, 77, 0.7f) : rgba(120, 190, 255, 0.22f), alpha));
 }
 
+bool ui_verbose_logs() {
+    static const bool enabled = [] {
+        auto is_on = [](const char* name) {
+            const char* v = std::getenv(name);
+            return v && *v && std::strcmp(v, "0") != 0;
+        };
+        return is_on("NTR_LOG_DETAIL") || is_on("NTR_DIAGNOSTIC") || is_on("NTR_PACING_LOG");
+    }();
+    return enabled;
+}
+
 // Loads a PNG as a texture for `renderer`, cached after the first call; nullptr if unreadable.
 SDL_Texture* png_texture(SDL_Renderer* renderer, const std::string& path) {
     if (const auto found = g_png_textures.find(path); found != g_png_textures.end()) return found->second;
@@ -3104,7 +3115,12 @@ SDL_Texture* png_texture(SDL_Renderer* renderer, const std::string& path) {
     if (path.empty() || !renderer) return nullptr;
     SDL_Surface* surface = SDL_LoadPNG(path.c_str());
     if (!surface) {
-        NTR_LOG("[ui] cannot load %s: %s\n", path.c_str(), SDL_GetError());
+        if (ui_verbose_logs()) {
+            const char* detail = SDL_GetError();
+            NTR_LOG("[ui] skipping icon %s (%s)\n", path.c_str(), (detail && *detail) ? detail : "unreadable");
+        } else {
+            NTR_LOG("[ui] skipping unreadable icon %s\n", path.c_str());
+        }
         return nullptr;
     }
     texture = SDL_CreateTextureFromSurface(renderer, surface);

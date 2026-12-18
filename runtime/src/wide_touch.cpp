@@ -241,7 +241,10 @@ void hle_wide_sprite_cull(Cpu& c, GuestFn orig) {
     const uint32_t wx = rd32(obj + 0x0Cu) + rd32(part + 0x28u);
     const uint32_t wy = rd32(obj + 0x10u) + rd32(part + 0x2Cu);
     const uint32_t wz = rd32(obj + 0x14u) + rd32(part + 0x30u);
-    const uint32_t sp = c.r[13] - 0x18u;  // 8-byte aligned scratch frame: sy(+0), sx(+4), VecFx32(+8)
+    constexpr uint32_t kOffscreenSentinel = 0x40000000u;
+    const uint32_t sp = (c.r[13] - 0x18u) & ~7u;  // 8-byte aligned scratch frame: sy(+0), sx(+4), VecFx32(+8)
+    wr32(sp + 0x00u, kOffscreenSentinel);
+    wr32(sp + 0x04u, kOffscreenSentinel);
     wr32(sp + 0x08u, wx);
     wr32(sp + 0x0Cu, wy);
     wr32(sp + 0x10u, wz);

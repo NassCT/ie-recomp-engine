@@ -614,7 +614,8 @@ Environment variables:
     `.github/workflows/tests.yml`).
 - **Debugging:**
   - `NTR_LOG_IRQ`, `NTR_LOG_THREAD`, `NTR_LOG_CARD`, `NTR_DUMP_SND` (each SND command and SND alarm, with `@` and the output sample it happens at, 32728 per second), `NTR_LOG_MUSIC` (each music track and sound bank the game plays, by name: the names of music mods), `NTR_LOG_TP`, `NTR_LOG_3D`
-    (polygons and GX commands every 60 buffer swaps);
+    (polygons, GX `BOX_TEST` and `Sprite3D_IsOnScreen` widescreen stats every 60 buffer swaps);
+  - `NTR_LOG_DETAIL` / `NTR_DIAGNOSTIC` (also enabled when `NTR_PACING_LOG` is set): record raw `SDL_GetError()` details for non-fatal fallback paths (`host.cpp` via `log_detail`, `ui.cpp`, `gpu3d.cpp`), kept off by default so normal session logs stay free of RecompLauncher Troubleshoot false positives;
   - `NTR_PEEK=address:size` prints game memory every frame;
   - `NTR_POKE=first-last:address=byte;...` (hex address and byte) writes that byte every frame of the range, to test a
     hypothesis without recompiling;

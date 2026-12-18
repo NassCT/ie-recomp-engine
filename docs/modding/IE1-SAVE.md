@@ -2,11 +2,13 @@
 
 What is known of the save of *Inazuma Eleven* (European cartridges: `YEEF` French, `YEEP` English, `YEEI` Italian,
 `YEES` Spanish; magic `INAZUMA_11_EU`), for a save editor. Japanese cartridges (`YEEJ`, magic `INAZUMA_ELEVEN\0`) use
-a different layout: `runtime/src/savedata.cpp` reads their summary for the launcher and achievements, while save
-editing below targets the European layout. Found from the game's save serializer and loader in `arm9.bin` (identical
-across `YEEF`, `YEEP`, `YEEI` and `YEES` except for the RAM BSS base shift) and verified live in the French game
-(`YEEF`) against the game's data tables ([`IE1-DATA.md`](IE1-DATA.md), [`IE2-DATA.md`](IE2-DATA.md)). No save is in
-this repository. All numbers are little-endian; offsets are from the start of the file.
+a 3-slot layout (`0x5540` bytes per slot at `0x0040`, `0x5580`, and `0xAAC0` with active flags at `header[0x24..0x27]`
+and a 32-byte Shift-JIS area/team name at `block + 0x34`): `runtime/src/savedata.cpp` (`1.7.c-24`) reads all three
+summary slots for the launcher, Discord presence, and achievements, while full save editing below targets the European
+layout. Found from the game's save serializer and loader in `arm9.bin` (identical across `YEEF`, `YEEP`, `YEEI` and
+`YEES` except for the RAM BSS base shift) and verified live in the French game (`YEEF`) against the game's data tables
+([`IE1-DATA.md`](IE1-DATA.md), [`IE2-DATA.md`](IE2-DATA.md)). No save is in this repository. All numbers are
+little-endian; offsets are from the start of the file.
 
 **Confirmed**: verified in the game's serializer/loader and live in-game (edited, loaded through "Continuer", checked
 in the menus and RAM, and re-saved cleanly with valid CRCs). **Guessed**: a reading that fits the data and IE2's
@@ -146,7 +148,7 @@ Each record's internal layout is identical to IE2:
 **Levels (confirmed).** Identical to IE2: a player's level follows his experience in `data_iz/logic/lvup_exp.dat`
 (6 272 bytes = 16 curves of 98 `u32` thresholds for levels 2 to 99; curves 1 to 7 hold player curves, curve 0 is
 another table), indexed by `unitbase.dat + 0x40` (values 1 to 6 across all 2 400 players; `lvup_exp.dat`,
-`unitno.dat` and curve indices are byte-for-byte identical across `YEEF`, `YEEP` and `YEEI`). On `set`,
+`unitno.dat` and curve indices are byte-for-byte identical across `YEEF`, `YEEP`, `YEEI` and `YEES`). On `set`,
 `tools/ie1_save.py` writes the level's first XP (`0` for level 1, `curve[level - 2]` for `2..99`) and the level byte,
 then recomputes summary `0x55` from the active lineup (`0x3E4C`).
 
@@ -180,7 +182,7 @@ Shifted by `-0x20C` compared to IE2 (`0x5130` -> `0x4F24`):
 
 | Field | IE1 (`INAZUMA_11_EU`) | IE2 (`INAZUMA2_12_EU`) |
 |---|---|---|
-| Header magic (`0x04`) | `INAZUMA_11_EU` (`YEEF`, `YEEP`, `YEEI`) | `INAZUMA2_12_EU` (`BEEF`, `BEBF`, `BEEP`, `BEBP`) |
+| Header magic (`0x04`) | `INAZUMA_11_EU` (`YEEF`, `YEEP`, `YEEI`, `YEES`) | `INAZUMA2_12_EU` (`BEEF`, `BEBF`, `BEEP`, `BEBP`, `BEEI`, `BEBI`, `BEES`, `BEBS`) |
 | `data_size` (`0x4C`) / `data_end` | `0x7DC4` / `0x7E04` (body `0x7D44` B) | `0x7F0C` / `0x7F4C` (body `0x7E8C` B) |
 | Extra block size (`0x90`) / CRC (`0x8C`) | `0x5210` at `0x7E04` | `0x53A0` |
 | Inventory (`0xC0`), Money (`0x4D4`/`0x58`), Friendship (`0x4D8`) | Same | Same |
@@ -195,4 +197,4 @@ Shifted by `-0x20C` compared to IE2 (`0x5130` -> `0x4F24`):
 - Scouting / recruitment state and story/chest bitfields (`0x510..0x9C9` and `0x9D0..0x124B`).
 - Per-player training stat bonuses and equipped items beyond the team defaults.
 - Contents of the optional `0x5210`-byte extra block (`0x7E04..0xD013`).
-- Japanese IE1 (`YEEJ`) save layout.
+- Japanese IE1 (`YEEJ`) per-slot body fields beyond the three `0x5540`-byte header/summary blocks (`0x0040`, `0x5580`, `0xAAC0`) read by `runtime/src/savedata.cpp`.

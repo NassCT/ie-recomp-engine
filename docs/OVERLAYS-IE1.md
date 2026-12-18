@@ -202,10 +202,10 @@ ARM9 (`0x0209F580`–`0x020A6058`, 6 entries in `config/ie1jp/code_blobs.tsv`).
 
 `config/ie1jp` and `runtime/src/game_ie1jp.h` now implement this build (11,475 recompiled functions, 0 unhandled, 160
 verified names in `names.tsv`, 44 HLE hooks in `hle.tsv`, NitroSDK 4.2 IRQ/thread/card pool definitions, Japanese
-`INAZUMA_ELEVEN\0` save reading in `runtime/src/savedata.cpp`, `config/ie1jp/achievements/achievements.json`, Discord
-Rich Presence with live match scores, and `Sprite3D_IsOnScreen` widescreen culling). Because the 2008 build lacks the
-draggable bag icon backported from IE2 to European IE1, `NTR_WIDE_TOUCH_*` and `NTR_WIDE_BAG_*` stay intentionally
-undefined.
+3-slot `INAZUMA_ELEVEN\0` save reading at `0x0040`/`0x5580`/`0xAAC0` in `runtime/src/savedata.cpp`,
+`config/ie1jp/achievements/achievements.json`, Discord Rich Presence with live match scores, and `Sprite3D_IsOnScreen`
+widescreen culling). Because the 2008 build lacks the draggable bag icon backported from IE2 to European IE1,
+`NTR_WIDE_TOUCH_*` and `NTR_WIDE_BAG_*` stay intentionally undefined.
 
 Live-verified on compiled `ie1jp` (`ie1jp.pak`) through the Mobiclip intro video (`overlay 4`), title screen
 (`overlay 3`), hiragana name entry, opening cutscene, chapter 1 field (`overlay 0`), exploration, in-game menu,

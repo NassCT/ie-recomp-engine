@@ -230,6 +230,41 @@ class HostLogHygieneStaticTest(unittest.TestCase):
                 continue
             self.assertIsNone(FORBIDDEN_LOG_WORDS.search(msg), f"host.cpp log literal has forbidden word: {msg!r}")
 
+    def test_ui_and_gpu3d_non_fatal_fallbacks_gate_sdl_get_error(self) -> None:
+        cases = (
+            ("runtime/ui/ui.cpp", "ui_verbose_logs", ("png_texture",)),
+            ("runtime/src/gpu3d.cpp", "hd_verbose_logs", ("dump_texture", "load_hd_picture")),
+        )
+        for rel, helper_name, fn_names in cases:
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            with self.subTest(file=rel):
+                m_verbose = re.search(rf"bool {helper_name}\(\)\s*\{{(.*?)\n\}}", text, re.S)
+                self.assertIsNotNone(m_verbose, f"{helper_name} helper missing in {rel}")
+                for flag in ("NTR_LOG_DETAIL", "NTR_DIAGNOSTIC", "NTR_PACING_LOG"):
+                    self.assertIn(f'"{flag}"', m_verbose.group(1))
+
+                # Every SDL_GetError() in these files must be guarded inside an `if (<helper>())` block.
+                lines = text.splitlines()
+                for lineno, raw in enumerate(lines, 1):
+                    code = raw.split("//", 1)[0]
+                    if "SDL_GetError" not in code:
+                        continue
+                    window = "\n".join(lines[max(0, lineno - 3) : lineno])
+                    self.assertIn(
+                        f"if ({helper_name}())",
+                        window,
+                        f"{rel}:{lineno} calls SDL_GetError() without {helper_name}() guard:\n  {raw}",
+                    )
+
+                for fn_name in fn_names:
+                    m_fn = re.search(rf"\b{fn_name}\s*\([^)]*\)\s*\{{(.*?)\n\}}", text, re.S)
+                    self.assertIsNotNone(m_fn, f"function {fn_name} not found in {rel}")
+                    self.assertIn(f"if ({helper_name}())", m_fn.group(1))
+
+                for m in re.finditer(r'NTR_LOG\s*\(\s*"([^"]+)"', text):
+                    msg = m.group(1)
+                    self.assertIsNone(FORBIDDEN_LOG_WORDS.search(msg), f"{rel} log literal has forbidden word: {msg!r}")
+
 
 if __name__ == "__main__":
     unittest.main()

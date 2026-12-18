@@ -312,16 +312,26 @@ code that can take it (IE1 uses the same engine layout, with `r8`/`r9` for touch
   without shifting by one column.
 - `NTR_WIDE_LOG=1` logs each wide point and bag place (`[wide]`).
 
-**3D character/NPC sprite culling (`Sprite3D_IsOnScreen` → `wide_sprite_cull`):** across all nine IE1 and IE2
-cartridges (`ie1`/`ie1en`/`ie1it`/`ie1es` `0x02095C74`, `ie1jp` `0x0207EEE8`, `ie2fr`/`ie2en`/`ie2it`/`ie2es`
+**3D character/NPC sprite culling (`Sprite3D_IsOnScreen` → `wide_sprite_cull`):** across all nine IE1 and IE2 game
+builds (13 cartridges: `ie1`/`ie1en`/`ie1it`/`ie1es` `0x02095C74`, `ie1jp` `0x0207EEE8`, `ie2fr`/`ie2en`/`ie2it`/`ie2es`
 `0x0209855C`), the engine's 3D sprite draw loop calls `Sprite3D_IsOnScreen`, which projects each 3D character or
 billboard through `NNS_G3dWorldPosToScrPos` (`NTR_WIDE_WORLD_TO_SCR`) and rejects it outside `[-16, 272) × [-32, 224)`.
 `hle_wide_sprite_cull` (`runtime/src/wide_touch.cpp`, `wide_sprite_on_screen` in `widescreen.h`) widens the X check
 symmetrically to `[-16 - margin, 272 + margin)` whenever `gpu3d_wide_perspective_margin() > 0` (full-width viewport
-with a perspective projection in `gx.proj`, independent of camera yaw/pitch/roll). 4:3 mode, orthographic views and
+with a perspective projection in `gx.proj`, independent of camera yaw/pitch/roll), initializing the scratch `(sx, sy)`
+outputs to an offscreen sentinel with an 8-byte-aligned guest stack frame so behind-camera sprites (`w <= 0`, where
+NitroSystem returns `-1` without writing `*px`/`*py`) stay cleanly culled. 4:3 mode, orthographic views and
 sub-viewports delegate straight to the original guest code, and `NNS_G3dWorldPosToScrPos` itself stays 4:3 so 2D
 overhead markers and speech bubbles never shift. `NTR_LOG_3D=1` reports both `box tests` and `sprite culls` kept by
 widescreen.
+
+**Mirrored 3D dialogue boxes and axis-aligned UI quads (`1.7.c-26`):** IE1 and IE2 draw dialogue boxes in 3D as four
+mirrored sprite quadrants sharing a repeating 128×64 texture with a DS integer-origin fractional UV offset (`-0.5` on
+dialogue boxes, `-1/16` on flipped field sprites). `gpu3d.cpp` reverses this flip bias (`sprite_flip_uv_bias`) under
+continuous pixel-center rasterization so repeating textures never wrap onto the opposite edge as a vertical line beside
+dialogue boxes at any scale or widescreen ratio, and skips edge-AA dimming and `shared_edges` on screen-parallel
+axis-aligned quads (`is_axis_aligned_screen_poly`) to avoid 1 px vertical fringes on cutscene veils and mid-box seams
+while keeping diagonal 3D anti-aliasing intact (`tools/tests/cpp/widescreen_test.cpp`).
 
 **Limits (game-code-side, requiring per-game ROM verification):**
 - GX `BOX_TEST`-based culling (`gpu3d.cpp`, `widescreen.h`) and 3D character/billboard culling (`Sprite3D_IsOnScreen`,

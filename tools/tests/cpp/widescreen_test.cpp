@@ -72,6 +72,7 @@ struct WorldToScrStub {
     int calls = 0;
     int32_t ret = -1;
     int32_t sx = 0, sy = 0;
+    bool write_outputs = true;
     uint32_t last_wx = 0, last_wy = 0, last_wz = 0;
     uint32_t last_sp = 0;
 } g_wts_stub;
@@ -92,8 +93,10 @@ void call_address(Cpu& c, uint32_t target) {
         g_wts_stub.last_wx = rd32(c.r[0] + 0u);
         g_wts_stub.last_wy = rd32(c.r[0] + 4u);
         g_wts_stub.last_wz = rd32(c.r[0] + 8u);
-        wr32(c.r[1], uint32_t(g_wts_stub.sx));
-        wr32(c.r[2], uint32_t(g_wts_stub.sy));
+        if (g_wts_stub.write_outputs) {
+            wr32(c.r[1], uint32_t(g_wts_stub.sx));
+            wr32(c.r[2], uint32_t(g_wts_stub.sy));
+        }
         c.r[0] = uint32_t(g_wts_stub.ret);
         c.budget -= 7;
     }
@@ -861,6 +864,50 @@ void test_wide_sprite_cull() {
 
     // When NNS_G3dWorldPosToScrPos returns 0 (inside 4:3 screen), always visible.
     expect(run_hook(kUltrawideMargin, true, 0, 128, 96) == 1u, "in_43==0 sprite always visible in 21:9");
+
+    // Behind-camera sprite (clip w <= 0): NitroSystem's NNS_G3dWorldPosToScrPos returns -1 without
+    // writing *px / *py. Stale on-screen coordinates left on the guest stack from the previous call
+    // must never make a behind-camera sprite pass the widened visibility check.
+    {
+        load_perspective_camera();
+        gpu3d_set_widescreen(kUltrawideMargin);
+        wr32(kStack - 0x18u, 96u);   // stale sy from previous call
+        wr32(kStack - 0x14u, 128u);  // stale sx from previous call
+        g_wts_stub = {};
+        g_wts_stub.ret = -1;
+        g_wts_stub.write_outputs = false;
+        Cpu c{};
+        c.r[0] = 0x02123000u;
+        c.r[1] = kObj;
+        c.r[2] = kPart;
+        c.r[13] = kStack;
+        c.r[14] = 0x02096008u;
+        c.budget = 100;
+        hle_wide_sprite_cull(c, fake_orig);
+        expect(c.r[0] == 0u, "behind-camera sprite with unwritten outputs is culled even over stale stack coords");
+        expect(c.r[13] == kStack, "behind-camera cull restores guest SP");
+    }
+
+    // 4-byte-aligned guest SP still aligns the scratch frame to 8 bytes for AAPCS callee.
+    {
+        load_perspective_camera();
+        gpu3d_set_widescreen(kWideMargin);
+        g_wts_stub = {};
+        g_wts_stub.ret = -1;
+        g_wts_stub.sx = 290;
+        g_wts_stub.sy = 90;
+        Cpu c{};
+        c.r[0] = 0x02123000u;
+        c.r[1] = kObj;
+        c.r[2] = kPart;
+        c.r[13] = kStack + 4u;
+        c.r[14] = 0x02096008u;
+        c.budget = 100;
+        hle_wide_sprite_cull(c, fake_orig);
+        expect(c.r[0] == 1u, "4-byte-aligned guest SP still evaluates widened side sprite");
+        expect((g_wts_stub.last_sp & 7u) == 0u, "4-byte-aligned guest SP is rounded down to 8-byte alignment");
+        expect(c.r[13] == kStack + 4u, "4-byte-aligned guest SP is restored exactly");
+    }
 }
 
 void test_flipped_sprite_dialogue_edges() {
