@@ -3,6 +3,35 @@
 Übersetzung von en.md ab Version 0.1.62: gleiche Versionen, gleiche Einträge. Korrekturen von Muttersprachlern sind
 willkommen.
 
+## 0.1.63
+
+### Hinzugefügt
+- **Neue Module**: Inazuma Eleven (Spanien), Inazuma Eleven 2 Tempesta di Fuoco und Bufera di Neve (Italien) sowie Inazuma Eleven 2 Tormenta de Fuego und Ventisca Eterna (Spanien), jeweils mit ihrer HD-Text-Mod.
+- **Inazuma Eleven (Japan) als Vorschau**: Das japanische Modul ist spielbar, samt seinen drei Speicherplätzen. Vorerst bleibt es als „Vorschau“ markiert.
+- **Spanisch und Deutsch** im Pausenmenü und bei den Erfolgen.
+- **Zweites Fenster**: Der untere Bildschirm kann sich in einem eigenen Fenster öffnen, etwa für einen zweiten Monitor.
+- **30-fps-Begrenzung**: Nur jedes zweite Bild wird gezeigt, während Spiel, Ton und Steuerung mit voller Geschwindigkeit weiterlaufen.
+- **Breitbild 16:10**: Eine neue Auswahl; „Automatisch“ wählt sie auf Bildschirmen dieser Form, etwa beim Steam Deck.
+- **Leistungsbenchmark**: Eine Schaltfläche auf der Seite „Anzeige“ empfiehlt die höchste 3D-Auflösung, die dein PC flüssig hält.
+- **Steuerungsdiagramm**: Die Seite „Steuerung“ zeigt einen DS; klicke auf eine seiner Tasten, um sie zu belegen.
+- **Erfolge in RecompLauncher**: Das Spiel sendet seine Erfolge an RecompLauncher.
+- **Discord für Inazuma Eleven**: Ort, Spiel und Live-Spielstand auf allen Modulen von Inazuma Eleven.
+- **FXAA, SMAA und AMD FSR 1 auf dem Mac**.
+
+### Geändert
+- **Schnelleres 3D bei hoher Auflösung**: Gezeichnet auf bis zu vier Prozessorkernen, bei ×4 etwa 2,6-mal schneller.
+- **Breiteres Breitbild**: 3D-Figuren an den Rändern bleiben sichtbar, und die europäischen Module von Inazuma Eleven bekommen den breiten Touchscreen und die Tasche.
+
+### Behoben
+- **Knackser im Ton** nach einem fordernden Moment und eine längere Tonverzögerung beim Start.
+- **Eine feine Linie neben Dialogfenstern** im Breitbild.
+- **Pausenmenü mit Controller**: B kehrt zur Seitenliste zurück, bevor das Menü geschlossen wird.
+- **Falsche Meldung „Datei fehlt“** auf der Seite „Troubleshoot“ von RecompLauncher.
+- **Windows-Ordner** mit akzentuierten oder japanischen Zeichen im Namen.
+- **Bildschirme mit 120 bis 240 Hz**: ein flüssiges Bild ohne Tearing.
+- **Ein Spielprotokoll, das die Festplatte füllen konnte**, und beschädigte Einstellungsdateien, wenn das Spiel beim Speichern geschlossen wurde.
+- **Viele Stabilitätskorrekturen**: Speicher, Ton, Hintergrundaufgaben und Bild.
+
 ## 0.1.62
 
 ### Hinzugefügt

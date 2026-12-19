@@ -3,6 +3,35 @@
 Traducción de en.md, desde la versión 0.1.62: mismas versiones, mismas entradas. Las correcciones de hablantes nativos
 son bienvenidas.
 
+## 0.1.63
+
+### Añadido
+- **Cartuchos nuevos**: Inazuma Eleven (España), Inazuma Eleven 2 Tempesta di Fuoco y Bufera di Neve (Italia), e Inazuma Eleven 2 Tormenta de Fuego y Ventisca Eterna (España), cada uno con su mod de texto HD.
+- **Inazuma Eleven (Japón) en vista previa**: el cartucho japonés se puede jugar, con sus tres ranuras de guardado. De momento sigue marcado como «Vista previa».
+- **Español y alemán** en el menú de pausa y en los logros.
+- **Segunda ventana**: la pantalla inferior puede abrirse en su propia ventana, para colocarla en otro monitor.
+- **Límite de 30 fps**: se muestra un fotograma de cada dos mientras el juego, el sonido y los controles mantienen toda su velocidad.
+- **Pantalla panorámica 16:10**: una nueva opción; Automático la elige en pantallas con esa forma, como la Steam Deck.
+- **Prueba de rendimiento**: un botón en la página Pantalla recomienda la resolución 3D más alta que tu ordenador mantiene fluida.
+- **Esquema de los controles**: la página Controles muestra una DS; haz clic en uno de sus botones para asignarle una tecla.
+- **Logros en RecompLauncher**: el juego envía sus logros a RecompLauncher.
+- **Discord para Inazuma Eleven**: dónde estás, tu partido y su marcador en directo, en todos los cartuchos de Inazuma Eleven.
+- **FXAA, SMAA y AMD FSR 1 en Mac**.
+
+### Modificado
+- **3D más rápido a alta resolución**: se dibuja en hasta cuatro núcleos del procesador, unas 2,6 veces más rápido en ×4.
+- **Una pantalla panorámica más amplia**: los personajes en 3D de los lados siguen visibles, y los cartuchos europeos de Inazuma Eleven tienen la pantalla táctil ampliada y la bolsa.
+
+### Corregido
+- **Chasquidos en el sonido** tras un momento exigente, y un retraso del sonido más largo al arrancar.
+- **Una línea fina junto a los cuadros de diálogo** en pantalla panorámica.
+- **Menú de pausa con mando**: B vuelve a la lista de páginas antes de cerrar el menú.
+- **Falso «archivo que falta»** en la página «Troubleshoot» de RecompLauncher.
+- **Carpetas de Windows** con letras acentuadas o japonesas en su nombre.
+- **Pantallas de 120 a 240 Hz**: una imagen fluida, sin cortes de imagen.
+- **Un registro del juego que podía llenar el disco**, y archivos de ajustes dañados si el juego se cerraba mientras guardaba.
+- **Muchas correcciones de estabilidad**: memoria, sonido, tareas en segundo plano e imagen.
+
 ## 0.1.62
 
 ### Añadido

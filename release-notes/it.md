@@ -3,6 +3,35 @@
 Traduzione di en.md, dalla versione 0.1.60: stesse versioni, stesse voci. La traduzione attende la revisione di un
 madrelingua; le correzioni sono benvenute.
 
+## 0.1.63
+
+### Novità
+- **Nuove cartucce**: Inazuma Eleven (Spagna), Inazuma Eleven 2 Tempesta di Fuoco e Bufera di Neve (Italia), e Inazuma Eleven 2 Tormenta de Fuego e Ventisca Eterna (Spagna), ognuna con la sua mod del testo HD.
+- **Inazuma Eleven (Giappone) in anteprima**: la cartuccia giapponese si può giocare, con i suoi tre slot di salvataggio. Per ora resta segnata «Anteprima».
+- **Spagnolo e tedesco** nel menu di pausa e negli obiettivi.
+- **Seconda finestra**: lo schermo inferiore può aprirsi in una finestra a parte, da spostare su un altro monitor.
+- **Limite a 30 fps**: viene mostrato un fotogramma su due mentre il gioco, il suono e i comandi mantengono tutta la loro velocità.
+- **Schermo panoramico 16:10**: una nuova scelta; Auto la sceglie sugli schermi di questa forma, come lo Steam Deck.
+- **Benchmark delle prestazioni**: un pulsante nella pagina Schermo consiglia la risoluzione 3D più alta che il tuo PC regge senza rallentare.
+- **Schema dei comandi**: la pagina Comandi mostra un DS; fai clic su uno dei suoi pulsanti per assegnargli un tasto.
+- **Obiettivi in RecompLauncher**: il gioco invia i suoi obiettivi a RecompLauncher.
+- **Discord per Inazuma Eleven**: dove sei, la tua partita e il punteggio in diretta, su tutte le cartucce di Inazuma Eleven.
+- **FXAA, SMAA e AMD FSR 1 su Mac**.
+
+### Modifiche
+- **3D più veloce ad alta risoluzione**: disegnato su un massimo di quattro core del processore, circa 2,6 volte più veloce a ×4.
+- **Uno schermo panoramico più ampio**: i personaggi in 3D ai lati restano visibili, e le cartucce europee di Inazuma Eleven hanno lo schermo tattile allargato e la borsa.
+
+### Correzioni
+- **Clic nel suono** dopo un momento pesante, e un ritardo del suono più lungo all'avvio.
+- **Una sottile linea accanto ai riquadri di dialogo** con lo schermo panoramico.
+- **Menu di pausa con il controller**: B torna all'elenco delle pagine prima di chiudere il menu.
+- **Falso «file mancante»** nella pagina «Troubleshoot» di RecompLauncher.
+- **Cartelle di Windows** con lettere accentate o giapponesi nel nome.
+- **Schermi da 120 a 240 Hz**: un'immagine fluida, senza tearing.
+- **Un log del gioco che poteva riempire il disco**, e file delle impostazioni rovinati se il gioco si chiudeva durante un salvataggio.
+- **Molte correzioni di stabilità**: memoria, suono, operazioni in background e immagine.
+
 ## 0.1.62
 
 ### Novità

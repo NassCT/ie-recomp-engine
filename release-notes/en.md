@@ -5,6 +5,35 @@ version, newest first: `## X.Y.Z`, then `### Added`, `### Changed`, `### Fixed`.
 `- **Short title**: one or two plain sentences on what changes for the player.` Same versions and
 entries in each language file (fr.md…). tools/release_notes.py puts them in the release.
 
+## 0.1.63
+
+### Added
+- **New cartridges**: Inazuma Eleven (Spain), Inazuma Eleven 2 Tempesta di Fuoco and Bufera di Neve (Italy), and Inazuma Eleven 2 Tormenta de Fuego and Ventisca Eterna (Spain), each with its HD text mod.
+- **Inazuma Eleven (Japan) as a preview**: the Japanese cartridge can be played, with its three save slots. It stays labelled "Preview" for now.
+- **Spanish and German** in the pause menu and the achievements.
+- **Second window**: the bottom screen can open in its own window, to place on another monitor.
+- **30 fps cap**: one picture in two is shown while the game, its sound and its controls keep their full speed.
+- **16:10 widescreen**: a new choice; Auto picks it on screens of that shape, like the Steam Deck.
+- **Performance test**: a button in the Display page recommends the highest 3D resolution your PC keeps smooth.
+- **Controls diagram**: the Controls page shows a DS; click a button on it to bind it.
+- **Achievements in RecompLauncher**: the game sends its achievements to RecompLauncher.
+- **Discord for Inazuma Eleven**: where you are, your match and its live score, on every Inazuma Eleven cartridge.
+- **FXAA, SMAA and AMD FSR 1 on Mac**.
+
+### Changed
+- **Faster 3D at a high resolution**: drawn on up to four processor cores, about 2.6 times faster at ×4.
+- **Wider widescreen**: 3D characters at the sides stay visible, and the European Inazuma Eleven cartridges get the wide touch screen and the bag.
+
+### Fixed
+- **Clicks in the sound** after a busy moment, and a longer sound delay at start.
+- **A thin line beside dialogue boxes** in widescreen.
+- **Pause menu with a gamepad**: B goes back to the list of pages before closing the menu.
+- **False "missing file"** on RecompLauncher's Troubleshoot page.
+- **Windows folders** with accented or Japanese letters in their name.
+- **Screens at 120 to 240 Hz**: a smooth picture without tearing.
+- **A game log that could fill the disk**, and settings files left broken when the game closed while saving.
+- **Many stability fixes**: memory, sound, background tasks and picture.
+
 ## 0.1.62
 
 ### Added

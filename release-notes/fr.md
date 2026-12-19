@@ -2,6 +2,35 @@
 
 Traduction de en.md : mêmes versions, mêmes entrées.
 
+## 0.1.63
+
+### Ajouts
+- **Nouvelles cartouches** : Inazuma Eleven (Espagne), Inazuma Eleven 2 Tempesta di Fuoco et Bufera di Neve (Italie), et Inazuma Eleven 2 Tormenta de Fuego et Ventisca Eterna (Espagne), chacune avec son mod de texte HD.
+- **Inazuma Eleven (Japon) en aperçu** : la cartouche japonaise se joue, avec ses trois emplacements de sauvegarde. Elle reste marquée « Aperçu » pour l'instant.
+- **Espagnol et allemand** dans le menu pause et les succès.
+- **Deuxième fenêtre** : l'écran du bas peut s'ouvrir dans sa propre fenêtre, à poser sur un autre moniteur.
+- **Limite à 30 i/s** : une image sur deux est affichée pendant que le jeu, le son et les commandes gardent toute leur vitesse.
+- **Écran large 16:10** : un nouveau choix ; Auto le prend sur les écrans de cette forme, comme le Steam Deck.
+- **Test de performance** : un bouton de la page Affichage conseille la plus haute résolution 3D que ton PC tient sans ralentir.
+- **Schéma des commandes** : la page Commandes montre une DS ; clique sur un de ses boutons pour lui donner une touche.
+- **Succès dans RecompLauncher** : le jeu envoie ses succès à RecompLauncher.
+- **Discord pour Inazuma Eleven** : où tu es, ton match et son score en direct, sur toutes les cartouches d'Inazuma Eleven.
+- **FXAA, SMAA et AMD FSR 1 sur Mac**.
+
+### Changé
+- **3D plus rapide en haute résolution** : dessinée sur jusqu'à quatre cœurs du processeur, environ 2,6 fois plus vite en ×4.
+- **Un écran large plus large** : les personnages en 3D sur les côtés restent visibles, et les cartouches européennes d'Inazuma Eleven ont l'écran tactile élargi et le sac.
+
+### Corrigé
+- **Clics dans le son** après un moment chargé, et retard du son plus long au démarrage.
+- **Trait fin à côté des boîtes de dialogue** en écran large.
+- **Menu pause à la manette** : B revient à la liste des pages avant de fermer le menu.
+- **Faux « fichier manquant »** dans la page Dépanner de RecompLauncher.
+- **Dossiers Windows** dont le nom contient des lettres accentuées ou japonaises.
+- **Écrans de 120 à 240 Hz** : une image fluide, sans déchirure.
+- **Journal du jeu qui pouvait remplir le disque**, et fichiers de réglages abîmés si le jeu se fermait pendant un enregistrement.
+- **Nombreuses corrections de stabilité** : mémoire, son, tâches de fond et image.
+
 ## 0.1.62
 
 ### Ajouts
