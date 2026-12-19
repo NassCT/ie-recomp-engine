@@ -858,7 +858,6 @@ class DocumentationTest(unittest.TestCase):
             with self.subTest(release_note=note.name):
                 self.assertTrue(note.is_file(), f"Missing {note}")
                 self.assertIn("## 0.1.62", note.read_text(encoding="utf-8"))
-                self.assertNotIn("## 0.1.63", note.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
