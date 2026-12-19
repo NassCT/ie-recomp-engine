@@ -26,6 +26,7 @@ willkommen.
 - **Knackser im Ton** nach einem fordernden Moment und eine längere Tonverzögerung beim Start.
 - **Eine feine Linie neben Dialogfenstern** im Breitbild.
 - **Pausenmenü mit Controller**: B kehrt zur Seitenliste zurück, bevor das Menü geschlossen wird.
+- **Die Tasche im Breitbild**: Ein einziges Tippen öffnet wieder das Menü, nachdem die Tasche an den Bildschirmrand gezogen wurde.
 - **Falsche Meldung „Datei fehlt“** auf der Seite „Troubleshoot“ von RecompLauncher.
 - **Windows-Ordner** mit akzentuierten oder japanischen Zeichen im Namen.
 - **Bildschirme mit 120 bis 240 Hz**: ein flüssiges Bild ohne Tearing.

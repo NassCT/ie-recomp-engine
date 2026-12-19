@@ -25,6 +25,7 @@ Traduction de en.md : mêmes versions, mêmes entrées.
 - **Clics dans le son** après un moment chargé, et retard du son plus long au démarrage.
 - **Trait fin à côté des boîtes de dialogue** en écran large.
 - **Menu pause à la manette** : B revient à la liste des pages avant de fermer le menu.
+- **Le sac en écran large** : un seul toucher ouvre de nouveau le menu après avoir glissé le sac au bord de l'écran.
 - **Faux « fichier manquant »** dans la page Dépanner de RecompLauncher.
 - **Dossiers Windows** dont le nom contient des lettres accentuées ou japonaises.
 - **Écrans de 120 à 240 Hz** : une image fluide, sans déchirure.

@@ -10,7 +10,7 @@ bag left in the widened columns (a savestate made at 21:9) comes back to 224. Pl
 tools/bot/drive.py from the in-game save of the regress suite
 (build/checkpoints/story3-ehime-arrivee.sav, Ehime west street).
 Integration test: skipped without build/cmake-rel-ie2fr/game/ie2(.exe), its ie2firestorm.pak or
-the save. Six runs of about two minutes each.
+the save. Eight runs of about two minutes each.
 """
 import os
 import shutil
@@ -22,6 +22,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "bot"))
 import drive  # noqa: E402
+
+from .test_ie2_newgame import read_bmp  # noqa: E402
 
 GAME = ROOT / "build" / "cmake-rel-ie2fr" / "game"
 EXE = GAME / ("ie2.exe" if os.name == "nt" else "ie2")
@@ -74,6 +76,17 @@ def walk(widescreen: str, to_x: int) -> list[int]:
         return xs
 
 
+def menu_shown(widescreen: str, commands: str) -> int:
+    """Plays the commands, then counts the orange pixels of the field menu's list (left half of
+    the bottom screen) in a capture: none while the field is shown, thousands once the bag's
+    menu is open."""
+    with tempfile.TemporaryDirectory() as tmp:
+        run(tmp, widescreen, commands + ";shot menu")
+        width, height, rows = read_bmp(Path(tmp) / "shots" / "menu.bmp")
+    return sum(1 for row in rows[height // 2:] for x in range(0, width // 2)
+               if row[3 * x + 2] > 200 and 80 < row[3 * x + 1] < 160 and row[3 * x] < 60)
+
+
 def play(widescreen: str) -> tuple[int, str]:
     """The bag's place after dragging it to the right, and the game's log."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -106,6 +119,13 @@ class WidescreenTouchTest(unittest.TestCase):
                 xs = walk("21:9", to_x)
                 steps = [sign * (b - a) for a, b in zip(xs[2:], xs[3:])]  # once he has started
                 self.assertTrue(all(s > 0 for s in steps), f"Mark turned around: x {xs}")
+
+    def test_a_tap_after_a_drag_past_the_bag_opens_the_menu(self):
+        # Owner's test of 2026-12-17: the bag dragged to the right with the stylus let go past the
+        # icon (x 330, the icon stopped at 254) left the game's drag flag set, and the next tap on
+        # the bag did nothing (a second one opened the menu). The stylus is kept on the icon.
+        self.assertGreater(menu_shown("21:9", BOOT + ";drag 247 21 330 30 20 40;w 20;t 268 22 6 60"), 1000)
+        self.assertLess(menu_shown("21:9", BOOT + ";drag 247 21 330 30 20 40;w 80"), 1000)
 
     def test_off_keeps_the_ds_limits(self):
         place, log = play("off")

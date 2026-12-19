@@ -26,6 +26,7 @@ son bienvenidas.
 - **Chasquidos en el sonido** tras un momento exigente, y un retraso del sonido más largo al arrancar.
 - **Una línea fina junto a los cuadros de diálogo** en pantalla panorámica.
 - **Menú de pausa con mando**: B vuelve a la lista de páginas antes de cerrar el menú.
+- **La bolsa en pantalla panorámica**: un solo toque vuelve a abrir el menú después de arrastrar la bolsa al borde de la pantalla.
 - **Falso «archivo que falta»** en la página «Troubleshoot» de RecompLauncher.
 - **Carpetas de Windows** con letras acentuadas o japonesas en su nombre.
 - **Pantallas de 120 a 240 Hz**: una imagen fluida, sin cortes de imagen.

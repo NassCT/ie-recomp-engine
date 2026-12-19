@@ -28,6 +28,7 @@ entries in each language file (fr.md…). tools/release_notes.py puts them in th
 - **Clicks in the sound** after a busy moment, and a longer sound delay at start.
 - **A thin line beside dialogue boxes** in widescreen.
 - **Pause menu with a gamepad**: B goes back to the list of pages before closing the menu.
+- **The bag in widescreen**: one tap opens the menu again after the bag was dragged to the edge of the screen.
 - **False "missing file"** on RecompLauncher's Troubleshoot page.
 - **Windows folders** with accented or Japanese letters in their name.
 - **Screens at 120 to 240 Hz**: a smooth picture without tearing.

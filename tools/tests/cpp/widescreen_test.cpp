@@ -689,6 +689,37 @@ void test_wide_touch_hooks() {
     expect(int16_t(rd16(kMenu + NTR_WIDE_BAG_ICON_X)) == 1, "bag dragged into left margin clamps to x=1");
     expect(s_saved_arg == 1, "Bag_SetPlace saves x=1 after left-margin drag");
 
+    // 4c. Owner's test (2026-12-17): a drag that ends with the stylus past the stopped icon
+    //     (finger at 330, icon at 254..285) left the menu's drag flag set, so the next tap on the
+    //     bag did not open the menu. The lent x stays on the icon, as on a DS (255 = 224 + 31).
+    expect(wide_bag_touch_x(330, kUltrawideMargin, 224, 30, 32) == 285, "21:9 drag past the icon lends x=285");
+    expect(wide_bag_touch_x(270, kUltrawideMargin, 224, 30, 32) == 270, "21:9 touch on the icon keeps its x");
+    expect(wide_bag_touch_x(297, kWideMargin, 224, 30, 32) == 285, "16:9 drag past the icon lends x=285");
+    expect(wide_bag_touch_x(281, kWide1610Margin, 224, 30, 32) == 281, "16:10 right edge stays on the icon (250..281)");
+    expect(wide_bag_touch_x(-60, kUltrawideMargin, 224, 30, 32) == 1, "left margin drag lends x=1 (icon at 1..32)");
+    wr16(kMenu + NTR_WIDE_BAG_ICON_X, 254);
+    set_game_tp(0, 0, 0);
+    hle_wide_touch_poll(c, noop);
+    c.r[0] = kMenu;
+    c.r[1] = NTR_WIDE_TOUCH_DATA;
+    hle_wide_bag_fit(c, noop);  // stylus up: a new touch starts
+    g_test_touch_down = true;
+    g_test_touch_x = 270;
+    g_test_touch_y = 20;
+    set_game_tp(254, 20, 1);
+    hle_wide_touch_poll(c, noop);
+    hle_wide_bag_fit(c, noop);  // taken on the icon
+    g_test_touch_x = 330;
+    hle_wide_touch_poll(c, noop);
+    s_seen_x = -1;
+    hle_wide_bag_fit(c, record_point_x);
+    expect(s_seen_x == 285, "drag past the stopped bag hands the game x=285, on the icon");
+    expect(rd16(NTR_WIDE_TOUCH_DATA) == 254, "4:3 TPData restored after the clamped lend");
+    g_test_touch_down = false;
+    set_game_tp(254, 20, 0);
+    hle_wide_touch_poll(c, noop);
+    hle_wide_bag_fit(c, noop);
+
     // 5. Bag_GetPlace restores wide x in widescreen and normalizes legacy wide saves (>224) to 224.
     wr16(kSaveBase + NTR_WIDE_BAG_PLACE, 249);
     c.r[0] = kSaveBase;

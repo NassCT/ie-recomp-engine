@@ -103,8 +103,10 @@ void bag_move(Cpu& c, uint32_t menu, int x) {
 // a point beyond the 4:3 part (-4, 262) turned into one on the other side (252, 6), so a drag
 // from the middle of the screen into the widened columns turned Mark around. The point (r1)
 // gets the wide x only for a touch that began on the bag icon (to take it beside the 4:3 part
-// and drag it into the widened columns, read as a signed halfword there); any other touch keeps
-// the nearest point of the 4:3 edge, as host_touch gives it, and walks the same way as on a DS.
+// and drag it into the widened columns, read as a signed halfword there), kept on the icon as on
+// a DS (wide_bag_touch_x: a drag let go past the stopped icon left the next tap without effect);
+// any other touch keeps the nearest point of the 4:3 edge, as host_touch gives it, and walks the
+// same way as on a DS.
 void wide_touch_lend(Cpu& c, GuestFn orig) {
 #ifdef NTR_WIDE_TOUCH_DATA
     const uint32_t menu = c.r[0], point = c.r[1];
@@ -128,7 +130,9 @@ void wide_touch_lend(Cpu& c, GuestFn orig) {
         return;
     }
     const uint16_t ds_x = rd16(point);
-    wr16(point, uint16_t(int16_t(g_touch_wide)));
+    const int lent =
+        wide_bag_touch_x(g_touch_wide, host_touch_reach(), NTR_WIDE_BAG_MAX_X, NTR_WIDE_BAG_RIGHT, kBagIconSize);
+    wr16(point, uint16_t(int16_t(lent)));
     orig(c);
     wr16(point, ds_x);  // the 4:3 point again for the listeners after it
 #else

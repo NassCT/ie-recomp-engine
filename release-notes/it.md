@@ -26,6 +26,7 @@ madrelingua; le correzioni sono benvenute.
 - **Clic nel suono** dopo un momento pesante, e un ritardo del suono più lungo all'avvio.
 - **Una sottile linea accanto ai riquadri di dialogo** con lo schermo panoramico.
 - **Menu di pausa con il controller**: B torna all'elenco delle pagine prima di chiudere il menu.
+- **La borsa con lo schermo panoramico**: un solo tocco apre di nuovo il menu dopo aver trascinato la borsa al bordo dello schermo.
 - **Falso «file mancante»** nella pagina «Troubleshoot» di RecompLauncher.
 - **Cartelle di Windows** con lettere accentate o giapponesi nel nome.
 - **Schermi da 120 a 240 Hz**: un'immagine fluida, senza tearing.
