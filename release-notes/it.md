@@ -19,6 +19,8 @@ madrelingua; le correzioni sono benvenute.
 - **FXAA, SMAA e AMD FSR 1 su Mac**.
 
 ### Modifiche
+- **Avviso quando il PC non regge**: sopra ×2, se le immagini arrivano in ritardo o l'audio si interrompe per un po', il gioco lo segnala una volta e il menu di pausa propone una risoluzione 3D più bassa. Non cambia nulla senza la tua scelta.
+- **Riavvolgimento più leggero**: con la 3D alta conserva i suoi 30 secondi e costa molto meno.
 - **3D più veloce ad alta risoluzione**: disegnato su un massimo di quattro core del processore, circa 2,6 volte più veloce a ×4.
 - **Uno schermo panoramico più ampio**: i personaggi in 3D ai lati restano visibili, e le cartucce europee di Inazuma Eleven hanno lo schermo tattile allargato e la borsa.
 

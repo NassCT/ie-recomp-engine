@@ -21,6 +21,8 @@ entries in each language file (fr.md…). tools/release_notes.py puts them in th
 - **FXAA, SMAA and AMD FSR 1 on Mac**.
 
 ### Changed
+- **Warning when your PC can't keep up**: at a 3D resolution above ×2, if frames come late or the sound cuts out for a while, the game says so once and the pause menu offers a lower resolution. Nothing changes unless you choose it.
+- **Lighter rewind**: at high 3D resolutions, rewind keeps its full 30 seconds and costs much less.
 - **Faster 3D at a high resolution**: drawn on up to four processor cores, about 2.6 times faster at ×4.
 - **Wider widescreen**: 3D characters at the sides stay visible, and the European Inazuma Eleven cartridges get the wide touch screen and the bag.
 

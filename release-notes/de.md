@@ -19,6 +19,8 @@ willkommen.
 - **FXAA, SMAA und AMD FSR 1 auf dem Mac**.
 
 ### Geändert
+- **Hinweis, wenn dein PC nicht mitkommt**: Über ×2 meldet das Spiel einmal, wenn Bilder eine Weile zu spät kommen oder der Ton aussetzt, und das Pausenmenü schlägt eine niedrigere 3D-Auflösung vor. Ohne deine Wahl ändert sich nichts.
+- **Leichteres Zurückspulen**: Bei hoher 3D-Auflösung bleiben die vollen 30 Sekunden, bei viel weniger Aufwand.
 - **Schnelleres 3D bei hoher Auflösung**: Gezeichnet auf bis zu vier Prozessorkernen, bei ×4 etwa 2,6-mal schneller.
 - **Breiteres Breitbild**: 3D-Figuren an den Rändern bleiben sichtbar, und die europäischen Module von Inazuma Eleven bekommen den breiten Touchscreen und die Tasche.
 
