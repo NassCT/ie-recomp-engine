@@ -372,3 +372,9 @@ Buttons by their place: A is the right one, whatever the controller.	ボタン�
 Keys by their place: the names are those of your keyboard.	キーは位置で割り当てます。表示名はお使いのキーボードのものです。
 Keys by the letter printed on your keyboard.	キーに印字された文字で割り当てます。
 Choose a button on the DS, then press the key or button to bind.	DSのボタンを選んで、割り当てるキーまたはボタンを押してください。
+Your PC could not keep up with the 3D at ×%d: frames came late and the sound cut out. Switch the 3D resolution to ×%d? You can change it at any time on the Display page.	PCが×%dの3Dの処理に追いつけませんでした（画面が遅れ、音が切れていました）。3D 解像度を×%dに下げますか？「表示」でいつでも変更できます。
+Switch to ×%d	×%dに下げる
+Keep ×%d	×%dのまま
+3D resolution too high	3D 解像度が高すぎます
+The PC is not keeping up at ×%d	PCの処理が×%dに追いついていません
+Frames come late and the sound cuts out. Open the menu to switch the 3D resolution to ×%d.	画面が遅れ、音が切れています。メニューを開くと3D 解像度を×%dに下げられます。

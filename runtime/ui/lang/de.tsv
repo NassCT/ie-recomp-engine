@@ -372,3 +372,9 @@ Buttons by their place: A is the right one, whatever the controller.	Tasten nach
 Keys by their place: the names are those of your keyboard.	Tasten nach Position: Die Namen entsprechen deiner Tastatur.
 Keys by the letter printed on your keyboard.	Tasten nach dem auf deiner Tastatur aufgedruckten Buchstaben.
 Choose a button on the DS, then press the key or button to bind.	Wähle eine Taste auf dem DS und drücke dann die Taste oder den Button zum Belegen.
+Your PC could not keep up with the 3D at ×%d: frames came late and the sound cut out. Switch the 3D resolution to ×%d? You can change it at any time on the Display page.	Dein PC kam mit dem 3D bei ×%d nicht mit: Bilder kamen zu spät und der Ton setzte aus. 3D-Auflösung auf ×%d stellen? Du kannst sie jederzeit auf der Seite Anzeige ändern.
+Switch to ×%d	Auf ×%d stellen
+Keep ×%d	×%d behalten
+3D resolution too high	3D-Auflösung zu hoch
+The PC is not keeping up at ×%d	Der PC kommt bei ×%d nicht mit
+Frames come late and the sound cuts out. Open the menu to switch the 3D resolution to ×%d.	Bilder kommen zu spät und der Ton setzt aus. Öffne das Menü, um die 3D-Auflösung auf ×%d zu stellen.

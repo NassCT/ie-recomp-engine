@@ -4784,8 +4784,8 @@ struct OnlineBridge::Impl {
                 if (const auto* w = std::get_if<ServerWelcome>(&decoded)) {
                     state.store(OnlineState::Connected, std::memory_order_release);
                     last_ping_sent_ms = monotonic_ms();
-                    NTR_LOG("[online] connected as %s (%s) map=%u ch=%u (%zu/%zu)\n",
-                            w->name.c_str(), cartridge_code(w->cartridge),
+                    // Not the character's name: the log goes into bug reports.
+                    NTR_LOG("[online] connected (%s) map=%u ch=%u (%zu/%zu)\n", cartridge_code(w->cartridge),
                             unsigned(w->map_id), unsigned(w->channel_id),
                             w->online_players, w->max_players);
                     if (config.channel_id != 0 && config.channel_id != w->channel_id) {

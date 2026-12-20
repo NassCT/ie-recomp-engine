@@ -584,7 +584,9 @@ Environment variables:
   rasterizer splits the frame into disjoint 16-row horizontal strips (`kStripRows = 16`, per-strip triangle binning)
   dispatched over `BandPool`: `NTR_3D_THREADS` defaults to auto (`0`/unset = 1..4 cores), `1` forces single-threaded
   execution, and values `2..16` select an explicit thread count up to 16; the output is bit-for-bit identical across
-  any thread count.
+  any thread count. When the PC does not keep up with a 3D resolution above ×2 chosen by hand, the game tells the
+  player once and offers a lower one in the pause menu ([`PERFORMANCE.md`](../graphics/PERFORMANCE.md), `[perf]`
+  lines); `NTR_SLOW_NOTICE=<frame>` shows that notice at a frame, for tests.
 - **Performance benchmark:** `--benchmark` or `NTR_BENCHMARK=1` runs the built-in 3D resolution benchmark (windowed or
   headless; also available from the pause menu's Display page), sweeping `NTR_BENCHMARK_SCALES` (default `1,2,3,4`,
   clamped `1..8`), discarding `NTR_BENCHMARK_WARMUP` frames per scale (default `30`), measuring `NTR_BENCHMARK_FRAMES`

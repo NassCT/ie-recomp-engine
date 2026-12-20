@@ -372,3 +372,9 @@ Buttons by their place: A is the right one, whatever the controller.	Pulsanti pe
 Keys by their place: the names are those of your keyboard.	Tasti per posizione: i nomi sono quelli della tua tastiera.
 Keys by the letter printed on your keyboard.	Tasti per la lettera stampata sulla tua tastiera.
 Choose a button on the DS, then press the key or button to bind.	Scegli un pulsante del DS, poi premi il tasto o il pulsante da assegnargli.
+Your PC could not keep up with the 3D at ×%d: frames came late and the sound cut out. Switch the 3D resolution to ×%d? You can change it at any time on the Display page.	Il tuo PC non è riuscito a reggere il 3D a ×%d: i fotogrammi arrivavano in ritardo e l’audio si interrompeva. Passare la risoluzione 3D a ×%d? Puoi cambiarla in qualsiasi momento nella pagina Schermo.
+Switch to ×%d	Passa a ×%d
+Keep ×%d	Mantieni ×%d
+3D resolution too high	Risoluzione 3D troppo alta
+The PC is not keeping up at ×%d	Il PC non regge ×%d
+Frames come late and the sound cuts out. Open the menu to switch the 3D resolution to ×%d.	I fotogrammi arrivano in ritardo e l’audio si interrompe. Apri il menu per passare la risoluzione 3D a ×%d.

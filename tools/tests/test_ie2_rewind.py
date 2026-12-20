@@ -9,7 +9,7 @@ window. The route is the start of test_ie2_newgame.py:
   3850-3950  rewind held: back to the explanation, the same image to the pixel as at 3450
   4050       A closes the explanation again: the game still takes input after the rewind
 Integration test, like test_ie2_newgame.py: skipped without build/cmake-rel-ie2fr/game/ie2(.exe)
-and its ie2firestorm.pak. About 15 seconds: 4 200 frames.
+and its ie2firestorm.pak. About 15 seconds: 4 200 frames, once at native 3D size and once at x4.
 """
 import os
 import subprocess
@@ -26,6 +26,8 @@ ROUTE = "2400-2410:A;3100-3106:A;3500-3506:A;3600-3606:A;3700-3708:TOUCH@74,166;
 
 @unittest.skipUnless(EXE.exists() and (GAME / "ie2firestorm.pak").exists(), f"{EXE} or its ie2firestorm.pak missing")
 class Ie2RewindTest(unittest.TestCase):
+    SCALE = None  # 3D resolution (NTR_3D_SCALE); headless default: native
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
@@ -36,6 +38,8 @@ class Ie2RewindTest(unittest.TestCase):
                    NTR_REWIND=f"{REWIND[0]}-{REWIND[1]}",
                    NTR_SCREENSHOT_FRAMES=",".join(map(str, frames)),
                    NTR_SCREENSHOT=str(tmp / "shot%d.bmp"), NTR_SAVE=str(tmp / "test.sav"))
+        if cls.SCALE:
+            env["NTR_3D_SCALE"] = str(cls.SCALE)
         run = subprocess.run([str(EXE)], capture_output=True, text=True, encoding="utf-8",
                              errors="replace", env=env, timeout=600, cwd=GAME)
         cls.code, cls.out = run.returncode, run.stdout + run.stderr
@@ -58,6 +62,12 @@ class Ie2RewindTest(unittest.TestCase):
 
     def test_input_after_the_rewind(self):
         self.assertNotEqual(self.shots[AFTER_INPUT], self.shots[BEFORE])
+
+
+class Ie2RewindScaledTest(Ie2RewindTest):
+    """The same at 3D x4: rewind states keep the list the 3D frame was drawn from, not the
+    enlarged frame, and draw it again when loaded (gpu3d_state)."""
+    SCALE = 4
 
 
 if __name__ == "__main__":

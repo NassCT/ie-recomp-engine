@@ -71,6 +71,15 @@ struct SettingsOptions {
     std::function<void()> benchmark_start;
     std::function<void()> benchmark_stop;
     std::function<void(int)> benchmark_applied;
+    // The PC did not keep up with the 3D resolution chosen by hand (the host's slowdown notice):
+    // with `to` set, the menu opens on the question of switching from ×`from` to ×`to`. Yes
+    // stores video.resolution_3d like the Display page; `answer` then gets true, or false when
+    // the player keeps the current one (No, Escape, B / Circle).
+    struct Lower3d {
+        int from = 0, to = 0;
+        std::function<void(bool)> answer;
+    };
+    Lower3d lower_3d;
     // The active mods that have options (settings.json), for the Mods page.
     std::vector<ModSettings> mods;
     // The mods the savestate slots go with ("A v1.0, B"): those that change the game's files;
@@ -110,6 +119,11 @@ void achievements_list(const Achievements& achievements, SDL_Renderer* renderer)
 // The "achievement unlocked" notice in the top corner of an overlay frame; `shown` runs
 // from 0 (hidden) to 1 (fully visible).
 void achievement_popup(const Achievement& achievement, SDL_Renderer* renderer, const std::string& icon_path, float shown);
+
+// The PC does not keep up with the 3D resolution ×`from`: the notice in the top corner of an
+// overlay frame that tells the player to open the menu to switch to ×`to`; `shown` as above,
+// `below_popup` when the achievement's notice is on screen too.
+void slow_notice(int from, int to, float shown, bool below_popup);
 
 // --- touch controls (phone layout) ---------------------------------------------------------
 

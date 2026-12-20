@@ -16,7 +16,10 @@
 // Rewind keeps states in memory, captured every few frames. Only the newest is stored
 // whole; each older one is stored as the XOR against its successor with runs of equal
 // 8-byte words skipped, which makes unchanged memory almost free. Stepping back loads the
-// newest, then rebuilds and loads the older ones one by one.
+// newest, then rebuilds and loads the older ones one by one. Rewind states are light
+// (StateIo::light): instead of the 3D frame on screen at the chosen resolution (20 MB at x10),
+// they keep the list of polygons it was drawn from, and loading one draws it again. Savestate
+// files are unchanged.
 //
 // File layout (little endian): "IE3STATE", u32 version, u32 0, u64 build fingerprint,
 // u64 save time (Unix seconds), u64 payload size, u64 FNV-1a of the payload, payload.
@@ -238,16 +241,17 @@ SlotStatus read_state_file(int slot, uint64_t& saved_at, std::vector<uint8_t>* p
 
 // Loads `payload` as the current state. If that fails partway, the state from before
 // the attempt is loaded back, so nothing is left half-replaced.
-bool apply_payload(std::vector<uint8_t>& payload, std::string& error) {
+// `light`: a rewind state (StateIo::light).
+bool apply_payload(std::vector<uint8_t>& payload, std::string& error, bool light = false) {
     std::vector<uint8_t> before;
     before.reserve(payload.size());
-    StateIo save_before(before, false);
+    StateIo save_before(before, false, light);
     serialize_all(save_before);
-    StateIo load(payload, true);
+    StateIo load(payload, true, light);
     serialize_all(load);
     if (load.ok()) return true;
     error = load.error();
-    StateIo undo(before, true);
+    StateIo undo(before, true, light);
     serialize_all(undo);
     return false;
 }
@@ -413,7 +417,7 @@ void rewind_take() {
     std::vector<uint8_t>& current = g_rw.spare;
     current.clear();
     current.reserve(g_rw.newest.size() + (64u << 10));
-    StateIo io(current, false);
+    StateIo io(current, false, true);
     serialize_all(io);
     if (!io.ok()) {
         NTR_LOG("[rewind] state not captured: %s\n", io.error().c_str());
@@ -439,7 +443,7 @@ void rewind_back() {
         g_rw.older.pop_back();
     }
     std::string error;
-    if (!apply_payload(g_rw.newest, error)) {
+    if (!apply_payload(g_rw.newest, error, true)) {
         NTR_LOG("[rewind] state cannot be loaded: %s\n", error.c_str());
         rewind_clear();
         return;

@@ -212,6 +212,12 @@ class RuntimeSafetyStaticAuditTest(unittest.TestCase):
         self.assertNotIn("username", text)
         self.assertGreaterEqual(text.count("errno == EINTR"), 4)
 
+    def test_online_log_has_no_character_name(self):
+        # The game log goes into bug reports: no account or character name in it.
+        text = (ROOT / "runtime/src/online_bridge.cpp").read_text(encoding="utf-8")
+        for m in re.finditer(r"NTR_LOG\((.*?)\);", text, re.S):
+            self.assertNotRegex(m.group(1), r"->name\b|\.name\b|username", m.group(0))
+
     def test_ds_i17_achievements_creates_parent_dirs_and_card_uses_ec(self):
         ach = (ROOT / "runtime/src/achievements.cpp").read_text(encoding="utf-8")
         self.assertIn("create_directories(path.parent_path(), ec)", ach)

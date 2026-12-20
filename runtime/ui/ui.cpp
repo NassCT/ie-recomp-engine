@@ -897,9 +897,11 @@ void opt(const char* name, const char* desc, float cw, float ch, const std::func
 }
 
 // A confirmation, opened beforehand with ImGui::OpenPopup(id) from the same window: the
-// launcher's panel, its title, the question, then Cancel and the confirming button. True on
-// the frame it is confirmed.
-bool ask_dialog(const char* id, const char* title, const char* question, const char* yes, bool danger) {
+// launcher's panel, its title, the question, then Cancel (or `no`) and the confirming button.
+// True on the frame it is confirmed; `declined`, when given, is set on the frame it is closed
+// without (Cancel, B / Circle or Escape).
+bool ask_dialog(const char* id, const char* title, const char* question, const char* yes, bool danger,
+                const char* no = nullptr, bool* declined = nullptr) {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(std::min(U(460), vp->WorkSize.x * 0.9f), 0));
@@ -921,18 +923,21 @@ bool ask_dialog(const char* id, const char* title, const char* question, const c
     const ImVec2 qs = text_size(g_fonts.text, 14, question, wrap);
     text_at(dl, g_fonts.text, 14, ImVec2(at.x, at.y + ts.y + U(6)), kSkInk, question, wrap);
     const float row_y = at.y + ts.y + U(6) + qs.y + U(22);
-    const char* cancel = L("Cancel");
+    const char* cancel = no ? no : L("Cancel");
     const float w_cancel = sk_width(cancel, nullptr, SkSize::Md), w_yes = sk_width(yes, nullptr, SkSize::Md);
     ImGui::SetCursorScreenPos(ImVec2(at.x + wrap - w_yes - U(10) - w_cancel - U(6), row_y));
-    if (sk(cancel, nullptr, Tone::Glass, SkSize::Md)) ImGui::CloseCurrentPopup();
+    bool closed = false;
+    if (sk(cancel, nullptr, Tone::Glass, SkSize::Md)) closed = true;
     ImGui::SetCursorScreenPos(ImVec2(at.x + wrap - w_yes - U(6), row_y));
     if (sk(yes, nullptr, danger ? Tone::Red : Tone::On, SkSize::Md)) {
         confirmed = true;
         ImGui::CloseCurrentPopup();
     }
     ImGui::SetItemDefaultFocus();
-    if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) closed = true;
+    if (closed && !confirmed) {
         ImGui::CloseCurrentPopup();
+        if (declined) *declined = true;
     }
     dl->ChannelsSetCurrent(0);
     const ImVec2 wlo = ImGui::GetWindowPos(), whi(wlo.x + ImGui::GetWindowWidth(), wlo.y + ImGui::GetWindowHeight());
@@ -3635,6 +3640,32 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
     footer(dl, ImVec2(origin.x, origin.y + size.y - foot_h), ImVec2(origin.x + size.x, origin.y + size.y),
            side);
 
+    // The PC did not keep up with the 3D resolution (the host's slowdown notice): asked once,
+    // when the menu opens. Yes stores the lower one like the Display page's choice (the settings
+    // file, then the host applies it); No, Escape or B keeps it. Either way, not asked again.
+    const SettingsOptions::Lower3d& lower = options.lower_3d;
+    static bool lower_asked = false;
+    if (ImGui::IsWindowAppearing()) lower_asked = false;
+    if (lower.to > 0 && !lower_asked && !popup_open) {
+        lower_asked = true;
+        ImGui::OpenPopup("##lower_3d");
+    }
+    if (lower.to > 0) {
+        char question[400], yes[64], no[64];
+        std::snprintf(question, sizeof question,
+                      L("Your PC could not keep up with the 3D at ×%d: frames came late and the sound cut out. Switch the 3D resolution to ×%d? You can change it at any time on the Display page."),
+                      lower.from, lower.to);
+        std::snprintf(yes, sizeof yes, L("Switch to ×%d"), lower.to);
+        std::snprintf(no, sizeof no, L("Keep ×%d"), lower.from);
+        bool kept = false;
+        if (ask_dialog("##lower_3d", L("3D resolution too high"), question, yes, false, no, &kept)) {
+            store("video", "resolution_3d", std::to_string(lower.to));
+            if (lower.answer) lower.answer(true);
+        } else if (kept && lower.answer) {
+            lower.answer(false);
+        }
+    }
+
     ImGui::End();
     return action;
 }
@@ -3736,6 +3767,45 @@ void achievement_popup(const Achievement& achievement, SDL_Renderer* renderer, c
     dl->PushClipRect(lo, ImVec2(hi.x - pad, hi.y), true);
     text_at(dl, g_fonts.heavy, 11, ImVec2(text_x, text_y), faded(kYellow, shown), title);
     text_at(dl, g_fonts.label, 15, ImVec2(text_x, text_y + t1.y), faded(IM_COL32_WHITE, shown), name.c_str());
+    dl->PopClipRect();
+    g_u = saved_u;
+}
+
+// The PC does not keep up with the 3D resolution: a notice in the top right corner of an
+// overlay frame, drawn like the achievement's (a yellow strip for a warning), that sends the
+// player to the pause menu. `shown` runs from 0 (hidden) to 1; `below_popup` puts it under
+// the achievement's notice when both are on screen.
+void slow_notice(int from, int to, float shown, bool below_popup) {
+    const ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float saved_u = g_u;
+    g_u = std::clamp(io.DisplaySize.y / 520, 0.6f, 3.0f);
+    const float pad = U(12), icon_size = U(30);
+    char title[160], body[320];
+    std::snprintf(title, sizeof title, L("The PC is not keeping up at ×%d"), from);
+    std::snprintf(body, sizeof body, L("Frames come late and the sound cuts out. Open the menu to switch the 3D resolution to ×%d."), to);
+    const float wrap = std::min(U(300), io.DisplaySize.x - icon_size - pad * 5);
+    const ImVec2 t1 = text_size(g_fonts.label, 15, title, wrap), t2 = text_size(g_fonts.text, 13, body, wrap);
+    const float text_width = std::max(t1.x, t2.x);
+    const float width = std::min(icon_size + text_width + pad * 3, io.DisplaySize.x - pad * 2);
+    const float height = std::max(icon_size, t1.y + U(2) + t2.y) + pad * 2;
+    // Under the achievement's notice (44 + 2 * 12 high, at 12 from the top) when it is there.
+    const float top = below_popup ? pad + U(44) + pad * 2 + pad : pad;
+    const ImVec2 lo(io.DisplaySize.x - width - pad, top - (1 - shown) * (top + height));
+    const ImVec2 hi(lo.x + width, lo.y + height);
+    dl->AddRectFilledMultiColor(lo, hi, faded(rgba(10, 24, 62), 0.95f * shown), faded(rgba(10, 24, 62), 0.95f * shown),
+                                faded(rgba(6, 14, 40), 0.97f * shown), faded(rgba(6, 14, 40), 0.97f * shown));
+    dl->AddRect(lo, hi, faded(rgba(255, 210, 90, 0.35f), shown));
+    const ImVec2 strip[4] = {lo, ImVec2(lo.x + width * 0.62f, lo.y), ImVec2(lo.x + width * 0.62f - U(6), lo.y + U(3)),
+                             ImVec2(lo.x, lo.y + U(3))};
+    dl->AddConvexPolyFilled(strip, 4, faded(kYellow, shown));
+    icon(dl, "monitor", ImVec2(lo.x + pad + icon_size / 2, lo.y + height / 2), icon_size, faded(kYellow, shown),
+         faded(rgba(6, 14, 40), shown));
+    const float text_x = lo.x + pad * 2 + icon_size;
+    const float text_y = lo.y + (height - t1.y - U(2) - t2.y) / 2;
+    dl->PushClipRect(lo, ImVec2(hi.x - pad / 2, hi.y), true);
+    text_at(dl, g_fonts.label, 15, ImVec2(text_x, text_y), faded(IM_COL32_WHITE, shown), title, wrap);
+    text_at(dl, g_fonts.text, 13, ImVec2(text_x, text_y + t1.y + U(2)), faded(kSkInk, shown), body, wrap);
     dl->PopClipRect();
     g_u = saved_u;
 }

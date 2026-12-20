@@ -500,8 +500,12 @@ struct Fiber;
 // partially overwritten, so the caller restores a copy taken beforehand.
 class StateIo {
 public:
-    StateIo(std::vector<uint8_t>& data, bool loading) : data_(data), loading_(loading) {}
+    // `light`: a rewind state, kept in memory only. It may leave out what the engine can draw
+    // again after loading it (the enlarged 3D frame), so it is never written to a file.
+    StateIo(std::vector<uint8_t>& data, bool loading, bool light = false)
+        : data_(data), loading_(loading), light_(light) {}
     bool loading() const { return loading_; }
+    bool light() const { return light_; }
     bool ok() const { return error_.empty(); }
     const std::string& error() const { return error_; }
     void fail(const std::string& why) {
@@ -554,6 +558,7 @@ public:
 private:
     std::vector<uint8_t>& data_;
     bool loading_;
+    bool light_;
     size_t pos_ = 0;
     std::string error_;
 };

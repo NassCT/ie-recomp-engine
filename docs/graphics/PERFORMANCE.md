@@ -147,6 +147,32 @@ from ×1 to ×8. The pause menu shows the scale it chose in small (« Auto ×3 �
   `offscreen` driver) with every frame slowed by `NTR_STALL` goes from ×2 to ×1 within a few seconds, and a
   settings file with `auto` is read without a warning.
 
+## Warning when the PC does not keep up
+
+The owner's decision of 2026-12-20: when the processor does not keep up with the 3D resolution chosen by hand
+(a player's report: ×10 on a laptop, about 20 pictures/s, the sound cutting out a dozen times a second for 16
+minutes), the game tells the player and offers a lower one; nothing changes without their answer. Auto changes it
+alone, so it is left out.
+
+- **When** (`runtime/src/perf_warning.h`, pure logic): once a second, a second is slow with 6 frames or more over a
+  frame's time, or the sound running out twice or more. Told when 8 of the last 10 seconds were slow, at a scale
+  above ×2, with at least 30 frames shown in them, and when the work drawn at the 3D resolution is at least a
+  quarter of a frame's work (otherwise a lower scale would not help). Not judged: the first 20 s (loading), 2 s
+  after the pacing starts over (pause menu, pause, savestate, change of scale), and the seconds with fast forward,
+  rewinding, the benchmark, Auto or `NTR_3D_SCALE`.
+- **The offer**: the highest of the menu's scales under the current one whose predicted work (as for Auto) fits
+  70 % of a frame; at least one step down, never below ×2 (the default).
+- **How**: a notice in the top right corner for 12 s, drawn like the achievement's with a yellow strip (after it,
+  or under it, when one is on screen), then, when the pause menu opens within a minute, the question « 3D
+  resolution too high » with « Switch to ×N » (stores `resolution_3d` in the version's `.ini`, as the Display page
+  does) and « Keep ×M ». Escape, B / Circle, or closing the menu keep it. Once per session, whatever the answer.
+- **Log**: `[perf] the PC is not keeping up with the 3D resolution x10 (… seconds with late frames or sound gaps;
+  a frame's work …): the player is offered x4`, then `[perf] the player switched …` or `… kept …` (or `no answer
+  to the offer …`). None of the words RecompLauncher reads as a fault.
+- **Tests**: `tools/tests/cpp/perf_warning_test.cpp` (`test_perf_warning.py`) simulates sessions second by second;
+  `NTR_SLOW_NOTICE=<frame>` shows the notice in the game (tests), and `test_ie2_perf_warning.py` checks the question
+  in IE2's menu and the answer with the keyboard on Xvfb.
+
 ## Built-in performance benchmark
 
 The built-in benchmark (`runtime/include/ntr/benchmark.h`, `runtime/src/benchmark.cpp`, roadmap 1.8.b) sweeps
@@ -212,7 +238,10 @@ What the log says:
   (`[3d] resolution: xN`, `[3d] frames in between (interpolate_3d): on/off`). Late in the session (15:34:31) a
   lighter scene still showed 42 to 48 pictures/s: nothing of ours had grown.
 - **Nothing in the engine grows with play time** at a fixed setting: the rewind buffer is bounded (`capacity`
-  and 256 MiB of deltas, the oldest dropped in O(1)), its capture cost per frame is constant, the 3D buffers
+  and 256 MiB of deltas, the oldest dropped in O(1)), its capture cost per frame is constant (and, since rewind
+  states keep the 3D frame's polygon list instead of the enlarged frame, does not grow with the 3D resolution:
+  IE1, school corridor, x10, 5.6 MB and 6.3 ms per capture, 30 s in 46 MiB, against 20 MB, 24.4 ms and only
+  3.7 s in the 256 MiB before), the 3D buffers
   of both sizes are kept (no reallocation), the in-between logs keep their capacity. Measured here,
   headless, 3D ×4 with in-between frames and rewind (30 s) on, from boot through the opening and title screen:
   28 800 frames (8 min of game) in 4 min, each block of 1200 frames taking 8 to 13 s from the first to the last,

@@ -1302,6 +1302,12 @@ Frame g_spare;            // the other size, while light frames alternate with e
 // between sharp and coarse (the picture "trembled") whenever the pacer skipped pictures.
 std::vector<Polygon> g_light_list;
 bool g_light_front = false;
+// The list g_front was drawn from, and its margin. Rewind states keep it instead of the enlarged
+// picture, and draw it again when loaded (gpu3d_state). Not valid before the first render and
+// after a savestate file is loaded (those frames come whole).
+std::vector<Polygon> g_front_list;
+int g_front_list_margin = 0;
+bool g_front_list_valid = false;
 
 // Per-pixel attributes, kept in separate planes: above native size the buffers exceed the
 // caches and the clear and post-processing passes are memory-bound. Those passes only scan the
@@ -3200,6 +3206,9 @@ uint32_t gpu3d_read(uint32_t addr, uint32_t stored) {
 // Saved: the geometry state, the list under construction, the frame on screen and, between
 // SWAP_BUFFERS and the next frame start, the list waiting to be drawn. The depth and attribute
 // buffers are cleared before every render and the texture cache is rebuilt, so neither is.
+// A rewind state (io.light()) keeps the native copy the game reads, but not the enlarged frame:
+// the list it was drawn from is drawn again on load (3 bytes a pixel, 20 MB at x10, against a
+// few hundred KB). The frame is kept whole when it is native size or its list is not known.
 void gpu3d_state(StateIo& io) {
     if (io.loading()) {
         tween_restart();  // in-between frames resume from the next 3D frame
@@ -3219,10 +3228,18 @@ void gpu3d_state(StateIo& io) {
         forget_render_pointers(gx.frozen);
     }
 
-    sync_all(io, g_scale_shown, g_front.color, g_front.alpha, g_native.color, g_native.alpha);
+    uint8_t redraw = io.light() && g_front_list_valid && g_scale_shown > 1;
+    if (io.light()) io.value(redraw);
+    if (redraw) {
+        sync_all(io, g_front_list_margin, g_front_list, g_native.color, g_native.alpha);
+    } else {
+        sync_all(io, g_scale_shown, g_front.color, g_front.alpha, g_native.color, g_native.alpha);
+    }
     if (io.loading()) {
         g_light_front = false;
         g_light_list.clear();
+        g_front_list_valid = false;
+        if (!redraw) g_front_list.clear();
     }
     int scale = g_scale;
     io.value(scale);
@@ -3232,19 +3249,37 @@ void gpu3d_state(StateIo& io) {
         const size_t n = size_t(kScreenWidth + 2 * margin) * kScreenHeight * s * s;
         return f.color.size() == n && f.alpha.size() == n;
     };
-    const bool scales_ok = scale >= 1 && scale <= kMax3dScale && g_scale_shown >= 1 && g_scale_shown <= kMax3dScale;
+    constexpr int kMargins[] = {0, kWide1610Margin, kWideMargin, kUltrawideMargin};
+    const bool scales_ok = scale >= 1 && scale <= kMax3dScale &&
+                           (redraw || (g_scale_shown >= 1 && g_scale_shown <= kMax3dScale));
     if (!scales_ok || !has_size(g_native, 1, 0)) return io.fail("bad 3D frame sizes");
-    g_margin_shown = -1;
-    for (int margin : {0, kWide1610Margin, kWideMargin, kUltrawideMargin}) {
-        if (has_size(g_front, g_scale_shown, margin)) g_margin_shown = margin;
+    if (redraw) {
+        if (std::find(std::begin(kMargins), std::end(kMargins), g_front_list_margin) == std::end(kMargins) ||
+            g_front_list.size() > kMaxPolygons) {
+            return io.fail("bad 3D frame list");
+        }
+        // Drawn again at the resolution chosen now, as the game had drawn it.
+        forget_render_pointers(g_front_list);
+        std::swap(gx.frozen, g_front_list);
+        render_frame(g_front_list_margin);
+        std::swap(gx.frozen, g_front_list);
+        std::swap(g_front, g_back);
+        g_front_list_valid = true;
+        g_scale_shown = g_scale;
+        g_margin_shown = g_margin;
+    } else {
+        g_margin_shown = -1;
+        for (int margin : kMargins) {
+            if (has_size(g_front, g_scale_shown, margin)) g_margin_shown = margin;
+        }
+        if (g_margin_shown < 0) return io.fail("bad 3D frame sizes");
+        g_scale = scale;
+        g_front.sprite.assign(g_front.color.size(), 0);  // not saved: no polygon is taken for a sprite
     }
-    if (g_margin_shown < 0) return io.fail("bad 3D frame sizes");
-    g_scale = scale;
     g_margin = g_margin_shown;
     g_building_margin = g_margin_shown;
     g_frozen_margin = g_margin_shown;
     g_light_margin = g_margin_shown;
-    g_front.sprite.assign(g_front.color.size(), 0);  // not saved: no polygon is taken for a sprite
     g_native.sprite.assign(g_native.color.size(), 0);
     fit_buffers();
 }
@@ -3366,6 +3401,8 @@ void gpu3d_init() {
     g_tween.slow = false;
     g_tween.slow_logs = 0;
     g_tween_shown = false;
+    g_front_list.clear();
+    g_front_list_valid = false;
     if (g_depth.empty()) {
         fit_buffers();
         g_front = g_back;
@@ -3386,6 +3423,9 @@ void redraw_light_front() {
     render_frame(g_light_margin);
     gpu_add_scaled_work(SDL_GetTicksNS() - since, true);
     std::swap(gx.frozen, g_light_list);
+    std::swap(g_front_list, g_light_list);
+    g_front_list_margin = g_light_margin;
+    g_front_list_valid = true;
     g_light_list.clear();
     std::swap(g_front, g_back);
     g_scale_shown = g_scale;
@@ -3404,7 +3444,12 @@ void gpu3d_frame_start() {
     if (g_light_front) {
         std::swap(g_light_list, gx.frozen);
         g_light_margin = g_frozen_margin;
+        g_front_list = g_light_list;
+    } else {
+        std::swap(g_front_list, gx.frozen);
     }
+    g_front_list_margin = g_frozen_margin;
+    g_front_list_valid = true;
     gx.frozen.clear();
     std::swap(g_front, g_back);  // the next render clears and redraws the whole back buffer
     g_scale_shown = g_scale;

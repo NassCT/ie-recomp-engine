@@ -147,6 +147,7 @@
 #include "audio_pacer.h"
 #include "frame_pacer.h"
 #include "host_helpers.h"
+#include "perf_warning.h"
 #include "res_auto.h"
 #include "known_dumps.h"
 #include "pxi.h"
@@ -318,6 +319,16 @@ struct App {
     bool bench_from_menu = false;     // started interactively from the Display pause menu
     int bench_orig_config_scale = 2;  // configured_3d_scale() at start (0 = auto)
     int bench_skip_frames = 0;        // frames skipped after pacing restart / menu resume
+    // The PC does not keep up with the 3D resolution chosen by hand (perf_warning.h): the player
+    // is told once (a notice over the game, then a question in the pause menu) and offered a
+    // lower one. Nothing changes without their answer.
+    SlowWarning slow;
+    bool slow_started = false;
+    bool slow_skip = false;         // fast forward or rewinding during this second: not judged
+    int slow_from = 0, slow_to = 0; // the offer, while it can be answered (0: none)
+    bool slow_notice = false;       // the notice is waiting to be shown, or shown
+    uint64_t slow_notice_since = 0; // when it appeared (0: not yet)
+    uint64_t slow_offer_until = 0;  // the menu asks until then (0: until the notice appears)
     // Android: the app is in the background (nothing is drawn); the suspend state is being
     // saved (events are not read meanwhile: SDL would stop the game there until it comes back).
     bool background = false;
@@ -498,6 +509,7 @@ struct Automation {
     std::string second_window_bmp_path;
     uint64_t menu_shot_frame = 0;
     std::string menu_shot_path;
+    uint64_t slow_notice_frame = 0;  // NTR_SLOW_NOTICE: the slowdown notice at this frame (tests)
     uint64_t save_frame = 0, load_frame = 0;
     uint64_t rewind_from = 0, rewind_to = 0;
     uint64_t ff_from = 0, ff_to = 0;
@@ -2399,6 +2411,88 @@ void auto_resolution_frame(uint64_t now, uint64_t took, uint64_t scaled, bool dr
     gpu3d_set_scale(g_app.res.scale());
 }
 
+// The warning when the PC does not keep up with the 3D resolution chosen by hand
+// (perf_warning.h): each frame shown at full speed gives its work over the presentation cycle and
+// the part drawn at the 3D resolution, as for Auto. A second with fast forward or rewinding is
+// not judged.
+void perf_warning_frame(uint64_t took, uint64_t scaled, bool ff) {
+    if (ff || g_in.rewinding) g_app.slow_skip = true;
+    if (!g_app.throttle || ff || g_in.rewinding || g_clock.skip_present || g_clock.cap_present || g_app.background ||
+        !g_clock.work_since)
+        return;
+    const int div = g_clock.pacer.present_div();
+    g_app.slow.frame(took + (div > 1 ? g_clock.last_cap_work * uint64_t(div - 1) : 0), scaled);
+}
+
+// The offer ends: answered, withdrawn or left unanswered. Never asked again this session.
+void end_slow_offer() {
+    g_app.slow.stop();
+    g_app.slow_from = g_app.slow_to = 0;
+    g_app.slow_notice = false;
+    g_app.slow_offer_until = 0;
+}
+
+// The pause menu's answer: true when the player switched to the offered resolution (the menu
+// stored it like the Display page's choice), false when they kept theirs.
+void slow_offer_answered(bool lowered) {
+    if (!g_app.slow_from) return;
+    if (lowered) {
+        NTR_LOG("[perf] the player switched the 3D resolution from x%d to x%d\n", g_app.slow_from, g_app.slow_to);
+    } else {
+        NTR_LOG("[perf] the player kept the 3D resolution at x%d; not asked again this session\n", g_app.slow_from);
+    }
+    end_slow_offer();
+}
+
+// Once a second, before the second's counters start over: judges it, ends an offer that can no
+// longer be answered, and tells the player when the PC does not keep up.
+void perf_warning_second(uint64_t now) {
+    if (!g_app.slow_started) {
+        g_app.slow.configure(now);
+        g_app.slow_started = true;
+    }
+    const int configured = configured_3d_scale(g_app.config);
+    if (g_app.slow_from) {
+        if (configured != g_app.slow_from) {
+            NTR_LOG("[perf] the 3D resolution was changed by hand (now %s): the offer of x%d is withdrawn\n",
+                    configured ? ("x" + std::to_string(configured)).c_str() : "auto", g_app.slow_to);
+            end_slow_offer();
+        } else if (g_app.slow_offer_until && now > g_app.slow_offer_until) {
+            NTR_LOG("[perf] no answer to the offer of x%d: x%d kept; not asked again this session\n", g_app.slow_to,
+                    g_app.slow_from);
+            end_slow_offer();
+        }
+    }
+    const bool judged = !g_app.slow_skip && !g_app.res_auto && !g_app.env_scale_3d && !g_app.benchmark.running() &&
+                        !g_app.background && g_app.throttle;
+    g_app.slow_skip = false;
+    int from = 0, to = 0;
+    if (g_auto.slow_notice_frame && g_clock.frame >= g_auto.slow_notice_frame && !g_app.slow.done()) {
+        g_auto.slow_notice_frame = 0;
+        from = configured;
+        for (int n : SlowWarning::kSteps) {
+            if (n >= SlowWarning::kLowestOffer && n < from) to = n;
+        }
+        g_app.slow.stop();
+        if (to) NTR_LOG("[perf] NTR_SLOW_NOTICE: the notice is shown for the tests\n");
+    } else if (g_app.slow.second(now, judged ? configured : 0, int(g_clock.late_count), int(g_sound.starves),
+                                 g_clock.pacer.cycle_period())) {
+        from = g_app.slow.from();
+        to = g_app.slow.to();
+        NTR_LOG("[perf] the PC is not keeping up with the 3D resolution x%d (%d of the last %d seconds with late "
+                "frames or sound gaps; a frame's work %.1f ms, %.1f ms of it at the 3D resolution, frame %.1f ms): "
+                "the player is offered x%d\n",
+                from, g_app.slow.slow_seconds(), SlowWarning::kWindow, g_app.slow.work_ns() / 1e6,
+                g_app.slow.scaled_ns() / 1e6, g_clock.pacer.cycle_period() / 1e6, to);
+    }
+    if (!to) return;
+    g_app.slow_from = from;
+    g_app.slow_to = to;
+    g_app.slow_notice = true;
+    g_app.slow_notice_since = 0;
+    g_app.slow_offer_until = 0;
+}
+
 void log_benchmark_lines(const std::string& summary) {
     size_t pos = 0;
     while (pos < summary.size()) {
@@ -2521,6 +2615,7 @@ void wait_frame() {
         benchmark_frame(took, scaled, drew_3d, skip);
     } else {
         auto_resolution_frame(now, took, scaled, drew_3d, ff);
+        perf_warning_frame(took, scaled, ff);
     }
     g_clock.skip_present = false;
     g_clock.cap_present = false;
@@ -2548,6 +2643,8 @@ void wait_frame() {
         SDL_SetWindowTitle(g_video.window, title);
         g_clock.fps_since = now;
         g_clock.fps_count = 0;
+        if (g_app.benchmark.running()) g_app.slow_skip = true;
+        perf_warning_second(now);
         // A late frame starves the audio queue (a click); the log tells where it happened.
         if (g_clock.late_count) {
             NTR_LOG("[perf] %u frames took longer than %.1f ms in the last second (worst %.1f ms, frame %llu)\n",
@@ -2600,6 +2697,7 @@ void restart_pacing() {
     g_clock.cap_present = false;
     g_clock.last_cap_work = 0;
     if (g_app.res_auto) g_app.res.restart(g_clock.work_since);
+    g_app.slow.restart(g_clock.work_since);
     if (g_app.benchmark.running()) g_app.bench_skip_frames = std::max(g_app.bench_skip_frames, 1);
 }
 
@@ -3629,7 +3727,22 @@ void draw_imgui_overlays() {
     bool to_stacked = false;
     const bool draw_touch = gather_touch_controls(buttons, touch_opacity, to_stacked);
     const bool draw_banner = g_video.banner != nullptr;
-    if (!draw_touch && !draw_banner) return;
+    // The slowdown notice (perf_warning_second): after the achievement's, if one is on screen;
+    // then the menu asks for kOfferS more.
+    constexpr double kNoticeS = 12, kOfferS = 60;
+    float notice_shown = 0;
+    if (g_app.slow_notice && (g_app.slow_notice_since || !draw_banner)) {
+        if (!g_app.slow_notice_since) {
+            g_app.slow_notice_since = now;
+            g_app.slow_offer_until = now + uint64_t((kNoticeS + kOfferS) * 1e9);
+        }
+        const double t = (now - g_app.slow_notice_since) / 1e9;
+        if (t > kNoticeS) g_app.slow_notice = false;
+        const float linear = float(std::clamp(std::min(t, kNoticeS - t) / kSlideS, 0.0, 1.0));
+        notice_shown = 1 - (1 - linear) * (1 - linear);
+    }
+    const bool draw_notice = notice_shown > 0;
+    if (!draw_touch && !draw_banner && !draw_notice) return;
     ensure_ui();
     ui::begin_overlay_frame(g_video.renderer);
     if (draw_touch) ui::touch_controls(buttons, g_touch.pad.unit(), touch_opacity, to_stacked);
@@ -3639,6 +3752,7 @@ void draw_imgui_overlays() {
         const float eased = 1 - (1 - linear) * (1 - linear);
         ui::achievement_popup(*g_video.banner, g_video.renderer, achievements().icon_path(*g_video.banner), eased);
     }
+    if (draw_notice) ui::slow_notice(g_app.slow_from, g_app.slow_to, notice_shown, draw_banner);
     ui::end_overlay_frame(g_video.renderer);
 }
 
@@ -4286,6 +4400,14 @@ bool open_menu(bool over_pause = false) {
     opts.benchmark_applied = [](int scale) {
         NTR_LOG("[bench] applied recommended 3D resolution: x%d\n", scale);
     };
+    // The slowdown offer, while it can be answered (and the resolution is still the one judged).
+    if (g_app.slow_from && configured_3d_scale(g_app.config) == g_app.slow_from) {
+        g_app.slow_notice = false;
+        if (!g_app.slow_notice_since) g_app.slow_notice_since = SDL_GetTicksNS();
+        opts.lower_3d.from = g_app.slow_from;
+        opts.lower_3d.to = g_app.slow_to;
+        opts.lower_3d.answer = slow_offer_answered;
+    }
     opts.mods = mods_settings();
     for (const std::string& name : mods_changing_files()) opts.state_mods += (opts.state_mods.empty() ? "" : ", ") + name;
     // Saving or loading closes the menu; deleting a slot reads them again.
@@ -4394,6 +4516,8 @@ bool open_menu(bool over_pause = false) {
         idle_wait();
     }
     g_in.in_menu = false;
+    // The slowdown question was on screen and the menu closed without an answer: kept.
+    if (opts.lower_3d.to && g_app.slow_from) slow_offer_answered(false);
     g_auto.menu_frame = 0;
     drive_virtual_pad();  // the menu's presses are released
     apply_video_settings();
@@ -4654,6 +4778,7 @@ void read_test_environment() {
             g_auto.menu_shot_path = colon + 1;
         }
     }
+    g_auto.slow_notice_frame = env_number("NTR_SLOW_NOTICE");
     g_auto.save_frame = env_number("NTR_STATE_SAVE");
     g_auto.load_frame = env_number("NTR_STATE_LOAD");
     parse_span(std::getenv("NTR_REWIND"), g_auto.rewind_from, g_auto.rewind_to);
