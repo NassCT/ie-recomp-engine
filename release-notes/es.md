@@ -3,6 +3,11 @@
 Traducción de en.md, desde la versión 0.1.62: mismas versiones, mismas entradas. Las correcciones de hablantes nativos
 son bienvenidas.
 
+## 0.1.64
+
+### Corregido
+- **Windows: el juego vuelve a prepararse con el launcher 0.1.32**: el kit 0.1.63 pedía dos bibliotecas de Windows que el launcher 0.1.32 no enlaza, y la preparación se detenía. Ahora se cargan durante la partida.
+
 ## 0.1.63
 
 ### Añadido

@@ -2,6 +2,11 @@
 
 Traduction de en.md : mêmes versions, mêmes entrées.
 
+## 0.1.64
+
+### Corrigé
+- **Windows : le jeu se prépare de nouveau avec le launcher 0.1.32** : le kit 0.1.63 demandait deux bibliothèques Windows que le launcher 0.1.32 n'ajoute pas, et la préparation s'arrêtait. Elles sont maintenant chargées pendant la partie.
+
 ## 0.1.63
 
 ### Ajouts

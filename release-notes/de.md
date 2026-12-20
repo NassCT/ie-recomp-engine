@@ -3,6 +3,11 @@
 Übersetzung von en.md ab Version 0.1.62: gleiche Versionen, gleiche Einträge. Korrekturen von Muttersprachlern sind
 willkommen.
 
+## 0.1.64
+
+### Behoben
+- **Windows: Das Spiel lässt sich mit Launcher 0.1.32 wieder vorbereiten**: Kit 0.1.63 brauchte zwei Windows-Bibliotheken, die Launcher 0.1.32 nicht einbindet, und die Vorbereitung brach ab. Sie werden jetzt während des Spiels geladen.
+
 ## 0.1.63
 
 ### Hinzugefügt

@@ -5,6 +5,11 @@ version, newest first: `## X.Y.Z`, then `### Added`, `### Changed`, `### Fixed`.
 `- **Short title**: one or two plain sentences on what changes for the player.` Same versions and
 entries in each language file (fr.md…). tools/release_notes.py puts them in the release.
 
+## 0.1.64
+
+### Fixed
+- **Windows: the game builds again with launcher 0.1.32**: kit 0.1.63 needed two Windows libraries that launcher 0.1.32 doesn't link, so the preparation stopped. They are now loaded while the game runs.
+
 ## 0.1.63
 
 ### Added

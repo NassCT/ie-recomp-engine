@@ -6,6 +6,11 @@ La feuille de route, les décisions et les règles de travail sont dans le dép�
 
 ## [Non publié]
 
+## [0.1.64] - 2026-12-20
+
+### Corrigé
+- **Windows : la préparation du jeu échouait avec le launcher 0.1.32** (`ld.lld: undefined symbol` sur `BCryptGenRandom`, `closesocket`, `getaddrinfo`…) : le pont en ligne (`online_bridge.cpp`) utilisait Winsock et BCrypt, que le launcher 0.1.32 ne lie pas. Ces fonctions sont maintenant chargées à l'exécution (`LoadLibraryA` / `GetProcAddress`, espace `ntr_w32`), le jeu ne dépend plus que des bibliothèques Windows par défaut. Vérifié avec le compilateur des joueurs (llvm-mingw) : plus aucun import de `ws2_32` ni de `bcrypt` dans l'objet.
+
 ## [0.1.63] - 2026-12-21
 
 ### Ajouté

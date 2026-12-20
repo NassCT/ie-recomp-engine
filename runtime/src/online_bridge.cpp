@@ -31,6 +31,46 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <bcrypt.h>
+
+// Winsock and BCrypt are loaded when first used, so the game links with only the default Windows
+// libraries: launchers up to 0.1.32 link the player's build without ws2_32 and bcrypt.
+namespace ntr_w32 {
+template <typename F>
+F load(const char* dll, const char* name) noexcept {
+    HMODULE m = GetModuleHandleA(dll);
+    if (!m) m = LoadLibraryA(dll);
+    return m ? reinterpret_cast<F>(reinterpret_cast<void*>(GetProcAddress(m, name))) : nullptr;
+}
+#define NTR_W32_FN(dll, ret, fail, name, params, args)                          \
+    inline ret name params noexcept {                                            \
+        using Fn = ret(WSAAPI*) params;                                          \
+        static const Fn fn = load<Fn>(dll, #name);                               \
+        return fn ? fn args : fail;                                              \
+    }
+NTR_W32_FN("ws2_32.dll", int, -1, WSAStartup, (WORD v, LPWSADATA d), (v, d))
+NTR_W32_FN("ws2_32.dll", int, WSAEINVAL, WSAGetLastError, (), ())
+NTR_W32_FN("ws2_32.dll", int, -1, getaddrinfo, (PCSTR n, PCSTR s, const ADDRINFOA* h, PADDRINFOA* r), (n, s, h, r))
+NTR_W32_FN("ws2_32.dll", SOCKET, INVALID_SOCKET, socket, (int af, int type, int proto), (af, type, proto))
+NTR_W32_FN("ws2_32.dll", int, -1, ioctlsocket, (SOCKET s, long cmd, u_long* arg), (s, cmd, arg))
+NTR_W32_FN("ws2_32.dll", int, -1, closesocket, (SOCKET s), (s))
+NTR_W32_FN("ws2_32.dll", int, -1, setsockopt, (SOCKET s, int l, int o, const char* v, int n), (s, l, o, v, n))
+NTR_W32_FN("ws2_32.dll", int, -1, getsockopt, (SOCKET s, int l, int o, char* v, int* n), (s, l, o, v, n))
+NTR_W32_FN("ws2_32.dll", int, -1, connect, (SOCKET s, const sockaddr* a, int n), (s, a, n))
+NTR_W32_FN("ws2_32.dll", int, -1, WSAPoll, (LPWSAPOLLFD f, ULONG n, INT t), (f, n, t))
+NTR_W32_FN("ws2_32.dll", int, -1, recv, (SOCKET s, char* b, int n, int f), (s, b, n, f))
+NTR_W32_FN("ws2_32.dll", int, -1, send, (SOCKET s, const char* b, int n, int f), (s, b, n, f))
+inline void freeaddrinfo(PADDRINFOA a) noexcept {
+    using Fn = void(WSAAPI*)(PADDRINFOA);
+    static const Fn fn = load<Fn>("ws2_32.dll", "freeaddrinfo");
+    if (fn) fn(a);
+}
+inline NTSTATUS BCryptGenRandom(BCRYPT_ALG_HANDLE a, PUCHAR b, ULONG n, ULONG f) noexcept {
+    using Fn = NTSTATUS(WINAPI*)(BCRYPT_ALG_HANDLE, PUCHAR, ULONG, ULONG);
+    static const Fn fn = load<Fn>("bcrypt.dll", "BCryptGenRandom");
+    return fn ? fn(a, b, n, f) : static_cast<NTSTATUS>(0xC0000001L);
+}
+#undef NTR_W32_FN
+}  // namespace ntr_w32
 #else
 #include <cerrno>
 #include <fcntl.h>
@@ -1135,7 +1175,7 @@ void sha1_compress(uint32_t state[5], const uint8_t block[64]) noexcept {
 bool ensure_winsock_initialized() noexcept {
     static const bool ok = []() {
         WSADATA data{};
-        return WSAStartup(MAKEWORD(2, 2), &data) == 0;
+        return ntr_w32::WSAStartup(MAKEWORD(2, 2), &data) == 0;
     }();
     return ok;
 }
@@ -3137,7 +3177,7 @@ bool csprng_bytes(uint8_t* out, size_t len) noexcept {
     if (len == 0) return true;
     if (!out) return false;
 #ifdef _WIN32
-    return BCryptGenRandom(nullptr, out, static_cast<ULONG>(len), BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0;
+    return ntr_w32::BCryptGenRandom(nullptr, out, static_cast<ULONG>(len), BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0;
 #elif defined(NTR_ONLINE_HAVE_ARC4RANDOM)
     arc4random_buf(out, len);
     return true;
@@ -3496,7 +3536,11 @@ bool PlainSocketTransport::connect(const ParsedServerUrl& url, uint32_t timeout_
 
     const std::string port_str = std::to_string(url.port);
     struct addrinfo* res = nullptr;
+#ifdef _WIN32
+    if (ntr_w32::getaddrinfo(url.host.c_str(), port_str.c_str(), &hints, &res) != 0 || !res) {
+#else
     if (::getaddrinfo(url.host.c_str(), port_str.c_str(), &hints, &res) != 0 || !res) {
+#endif
         return false;
     }
 
@@ -3505,36 +3549,36 @@ bool PlainSocketTransport::connect(const ParsedServerUrl& url, uint32_t timeout_
 
     for (struct addrinfo* ai = res; ai != nullptr; ai = ai->ai_next) {
 #ifdef _WIN32
-        SOCKET s = ::socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+        SOCKET s = ntr_w32::socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
         if (s == INVALID_SOCKET) continue;
 
         u_long nonblock = 1;
-        if (::ioctlsocket(s, FIONBIO, &nonblock) != 0) {
-            ::closesocket(s);
+        if (ntr_w32::ioctlsocket(s, FIONBIO, &nonblock) != 0) {
+            ntr_w32::closesocket(s);
             continue;
         }
         const int one = 1;
-        ::setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&one), sizeof(one));
+        ntr_w32::setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&one), sizeof(one));
 
-        int rc = ::connect(s, ai->ai_addr, static_cast<int>(ai->ai_addrlen));
+        int rc = ntr_w32::connect(s, ai->ai_addr, static_cast<int>(ai->ai_addrlen));
         if (rc != 0) {
-            const int err = ::WSAGetLastError();
+            const int err = ntr_w32::WSAGetLastError();
             if (err != WSAEWOULDBLOCK && err != WSAEINPROGRESS) {
-                ::closesocket(s);
+                ntr_w32::closesocket(s);
                 continue;
             }
             WSAPOLLFD pfd{};
             pfd.fd = s;
             pfd.events = POLLWRNORM;
-            const int pr = ::WSAPoll(&pfd, 1, static_cast<INT>(timeout_ms));
+            const int pr = ntr_w32::WSAPoll(&pfd, 1, static_cast<INT>(timeout_ms));
             if (pr <= 0 || (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
-                ::closesocket(s);
+                ntr_w32::closesocket(s);
                 continue;
             }
             int so_err = 0;
             int optlen = sizeof(so_err);
-            if (::getsockopt(s, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&so_err), &optlen) != 0 || so_err != 0) {
-                ::closesocket(s);
+            if (ntr_w32::getsockopt(s, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&so_err), &optlen) != 0 || so_err != 0) {
+                ntr_w32::closesocket(s);
                 continue;
             }
         }
@@ -3603,7 +3647,11 @@ bool PlainSocketTransport::connect(const ParsedServerUrl& url, uint32_t timeout_
 #endif
     }
 
+#ifdef _WIN32
+    ntr_w32::freeaddrinfo(res);
+#else
     ::freeaddrinfo(res);
+#endif
     if (!ok) return false;
     sock_ = std::move(state);
     return true;
@@ -3614,7 +3662,7 @@ void PlainSocketTransport::close() {
     sock_->connected.store(false, std::memory_order_release);
 #ifdef _WIN32
     if (sock_->fd != INVALID_SOCKET) {
-        ::closesocket(sock_->fd);
+        ntr_w32::closesocket(sock_->fd);
         sock_->fd = INVALID_SOCKET;
     }
 #else
@@ -3645,7 +3693,7 @@ TransportIoResult PlainSocketTransport::read_nonblocking(uint8_t* buf, size_t ca
     out_bytes = 0;
     if (!is_connected() || !buf || cap == 0) return TransportIoResult::Disconnected;
 #ifdef _WIN32
-    const int n = ::recv(sock_->fd, reinterpret_cast<char*>(buf), static_cast<int>(cap), 0);
+    const int n = ntr_w32::recv(sock_->fd, reinterpret_cast<char*>(buf), static_cast<int>(cap), 0);
     if (n > 0) {
         out_bytes = static_cast<size_t>(n);
         return TransportIoResult::Ok;
@@ -3654,7 +3702,7 @@ TransportIoResult PlainSocketTransport::read_nonblocking(uint8_t* buf, size_t ca
         sock_->connected.store(false, std::memory_order_release);
         return TransportIoResult::Closed;
     }
-    const int err = ::WSAGetLastError();
+    const int err = ntr_w32::WSAGetLastError();
     if (err == WSAEWOULDBLOCK) return TransportIoResult::WouldBlock;
     sock_->connected.store(false, std::memory_order_release);
     return TransportIoResult::Disconnected;
@@ -3683,12 +3731,12 @@ TransportIoResult PlainSocketTransport::write_nonblocking(const uint8_t* buf, si
     if (len == 0) return TransportIoResult::Ok;
     if (!buf) return TransportIoResult::Disconnected;
 #ifdef _WIN32
-    const int n = ::send(sock_->fd, reinterpret_cast<const char*>(buf), static_cast<int>(len), 0);
+    const int n = ntr_w32::send(sock_->fd, reinterpret_cast<const char*>(buf), static_cast<int>(len), 0);
     if (n > 0) {
         out_bytes = static_cast<size_t>(n);
         return TransportIoResult::Ok;
     }
-    const int err = ::WSAGetLastError();
+    const int err = ntr_w32::WSAGetLastError();
     if (err == WSAEWOULDBLOCK) return TransportIoResult::WouldBlock;
     sock_->connected.store(false, std::memory_order_release);
     return TransportIoResult::Disconnected;
@@ -3714,7 +3762,7 @@ bool PlainSocketTransport::poll_ready(uint32_t timeout_ms, bool want_write) {
     pfd.fd = sock_->fd;
     pfd.events = static_cast<SHORT>(POLLRDNORM | (want_write ? POLLWRNORM : 0));
     const INT slice = static_cast<INT>(std::min<uint32_t>(timeout_ms, 10u));
-    return ::WSAPoll(&pfd, 1, slice) > 0;
+    return ntr_w32::WSAPoll(&pfd, 1, slice) > 0;
 #else
     pollfd pfds[2]{};
     nfds_t nfds = 1;
