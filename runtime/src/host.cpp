@@ -126,6 +126,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -233,8 +234,13 @@ enum Bind : int {
     kBindSwapScreens,
     kBindTouch,     // the gamepad stylus touches the bottom screen at its cursor while held
     kBindTouchTap,  // a short touch at the cursor
+    // Online only (IE1): the players here while held, the chat line, the friends.
+    kBindOnlinePlayers,
+    kBindOnlineChat,
+    kBindOnlineFriends,
     kBindCount
 };
+static_assert(kBindCount <= 32, "Bind bits are kept in 32-bit words");
 constexpr uint32_t kDsButtonBits = 0xFFF;
 
 // Names used in the [keyboard] / [gamepad] sections and, for the DS buttons, in NTR_INPUT.
@@ -242,7 +248,7 @@ const char* const kBindNames[kBindCount] = {
     "A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L", "X", "Y",
     "fast_forward", "fast_forward_toggle", "turbo", "turbo_toggle", "screenshot", "debug_dump", "fullscreen",
     "save_state", "load_state", "state_slot_prev", "state_slot_next", "menu", "rewind", "pause", "swap_screens",
-    "touch", "touch_tap"};
+    "touch", "touch_tap", "online_players", "online_chat", "online_friends"};
 
 constexpr uint32_t bit(int b) { return 1u << b; }
 
@@ -597,14 +603,24 @@ online::FairPlayNotices g_fair_play;       // Online: the card that tells a bloc
 // savestates, auto A, NTR_POKE and the menu's Restart are off for everyone. Solo: false.
 bool online_rules() { return g_online.is_active(); }
 
-// A blocked attempt while online: the card says why (draw_imgui_overlays), once per lock and
-// press, logged when shown.
+// A blocked attempt while online: nothing happens and nothing is shown (the owner's choice,
+// 2026-12-21: the keys of what is off online simply do nothing); a line goes to the log, once
+// per lock and at most every kFairPlayRepeatMs.
 void fair_play_blocked(online::FairPlayLock lock) {
     static const char* const kNames[] = {"fast forward", "rewind", "savestates", "auto A", "restart"};
     if (g_fair_play.blocked(lock, online::steady_clock_ms())) {
         NTR_LOG("[online] fair play: %s is off while online\n", kNames[size_t(lock)]);
     }
 }
+
+// The online interface (draw_online_ui and around it, below): the menu and the chat line take
+// the inputs while open; the players key; the automatic online save.
+bool online_ui_captures();
+bool online_ui_event(const SDL_Event& ev);
+void online_open_panel(ui::OnlineTab tab);
+void online_open_chat();
+void online_set_players_held(bool held);
+void online_save_write_signal(online::OnlineSaveReason reason);
 
 // ===========================================================================================
 // Small helpers
@@ -1119,9 +1135,11 @@ void quit(const char* reason) {
                 g_sound.pacer.target() * 1e3 / kSoundHz);
     }
     replay_finish(g_clock.frame);
+    const bool was_online = online_rules();
     g_online.stop();
     achievements_shutdown();
     card_flush();
+    if (was_online) online_save_write_signal(online::OnlineSaveReason::Exit);  // the save file is written
     memory_log_summary();
     NTR_LOG("[host] exit at frame %llu\n", (unsigned long long)g_clock.frame);
     session_end(reason);
@@ -1590,6 +1608,11 @@ void touch_buttons_pressed();  // their menu and layout buttons
 // Rebuilds the held state from the keys down, the gamepads and the touch controls, then runs
 // the shortcuts whose input has just been pressed.
 void refresh_input() {
+    if (online_ui_captures()) {  // the online menu or the chat line has the inputs
+        g_in.from_keys = g_in.from_pads = g_in.held = 0;
+        g_in.buttons = 0;
+        return;
+    }
     g_in.from_keys = 0;
     for (const KeyBind& b : g_in.keys) {
         if (g_in.down.count(b.key)) g_in.from_keys |= bit(b.bind);
@@ -1611,12 +1634,19 @@ void refresh_input() {
     // Online: fast forward, auto A, rewind and savestates stay off; a press says why.
     const bool online = online_rules();
     if (online) {
-        if (just(kBindFastForward) || just(kBindFastForwardToggle)) fair_play_blocked(online::FairPlayLock::FastForward);
-        if (just(kBindTurbo) || just(kBindTurboToggle)) fair_play_blocked(online::FairPlayLock::AutoA);
-        if (just(kBindRewind)) fair_play_blocked(online::FairPlayLock::Rewind);
-        if (just(kBindSaveState) || just(kBindLoadState)) fair_play_blocked(online::FairPlayLock::Savestates);
+        // The online shortcuts may share their input with these (Tab: fast forward in Solo).
+        const bool online_key = just(kBindOnlinePlayers) || just(kBindOnlineChat) || just(kBindOnlineFriends);
+        if (!online_key) {
+            if (just(kBindFastForward) || just(kBindFastForwardToggle)) fair_play_blocked(online::FairPlayLock::FastForward);
+            if (just(kBindTurbo) || just(kBindTurboToggle)) fair_play_blocked(online::FairPlayLock::AutoA);
+            if (just(kBindRewind)) fair_play_blocked(online::FairPlayLock::Rewind);
+            if (just(kBindSaveState) || just(kBindLoadState)) fair_play_blocked(online::FairPlayLock::Savestates);
+        }
         g_in.ff_held = g_in.turbo_held = g_in.rewind_held = false;
         g_in.ff_latched = g_in.turbo_latched = false;
+        online_set_players_held((held & bit(kBindOnlinePlayers)) != 0);
+        if (just(kBindOnlineChat)) online_open_chat();
+        if (just(kBindOnlineFriends)) online_open_panel(ui::OnlineTab::Friends);
     } else {
         if (just(kBindFastForwardToggle)) g_in.ff_latched = !g_in.ff_latched;
         if (just(kBindTurboToggle)) g_in.turbo_latched = !g_in.turbo_latched;
@@ -1631,8 +1661,8 @@ void refresh_input() {
     if (just(kBindLoadState) && !online) savestate_request_load(g_in.slot);
     if (just(kBindSlotPrev)) step_slot(-1);
     if (just(kBindSlotNext)) step_slot(1);
-    if (just(kBindMenu)) g_in.want_menu = true;
-    if (just(kBindPause)) g_in.want_pause = true;
+    if (just(kBindMenu)) g_in.want_menu = true;  // online: the online menu (end_windowed_frame)
+    if (just(kBindPause) && !online) g_in.want_pause = true;  // online: the game never stops
     if (just(kBindSwapScreens)) swap_screens();
     if (just(kBindTouchTap)) g_stylus.tap_left = 6;  // long enough for every touch the game reads
     touch_buttons_pressed();
@@ -2283,6 +2313,12 @@ void handle_events() {
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
         ui::track_input_device(ev);  // button icons = auto: the device used last
+        if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED || ev.type == SDL_EVENT_WINDOW_FOCUS_LOST ||
+            ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
+            // handled below as always
+        } else if (online_ui_captures() && online_ui_event(ev)) {
+            continue;  // online: the menu or the chat line has it, the game goes on without it
+        }
         switch (ev.type) {
             case SDL_EVENT_QUIT:
                 quit("closed the window");
@@ -4136,24 +4172,6 @@ std::string online_badge_detail(const online::OnlineHudState& hud, int& tone) {
     return text;
 }
 
-// Why a blocked action is off online (the card of draw_imgui_overlays).
-const char* fair_play_reason(online::FairPlayLock lock) {
-    switch (lock) {
-        case online::FairPlayLock::FastForward:
-            return L("Online, fast forward is off so that everyone plays on equal terms.");
-        case online::FairPlayLock::Rewind:
-            return L("Online, rewind is off so that everyone plays on equal terms.");
-        case online::FairPlayLock::Savestates:
-            return L("Online, savestates are off: the server keeps your progress, the same for everyone.");
-        case online::FairPlayLock::AutoA:
-            return L("Online, auto A is off so that everyone plays on equal terms.");
-        case online::FairPlayLock::Restart:
-        case online::FairPlayLock::Count:
-            break;
-    }
-    return L("Online, Restart is off. To start again, quit the game and launch it from the launcher.");
-}
-
 // The card of a chat message the server refused, or of a mute (with the time left when the
 // server told it), in the interface's language.
 void draw_chat_notice(const online::OnlineHudState& hud) {
@@ -4208,6 +4226,442 @@ void draw_chat_notice(const online::OnlineHudState& hud) {
     ui::chat_notice(title, body.c_str(), icon_name, hud.chat_moderation_shown);
 }
 
+// ===========================================================================================
+// The online interface (IE1, the PokeMMO model, docs/online/IE1-HOOKS.md)
+// ===========================================================================================
+//
+// Online the game never stops: there is no pause and no pause menu. The menu key opens the
+// online menu, a window drawn over the running game (its settings, the players here, the
+// friends, Quit); the chat key opens a line to write in at the bottom left, where the chat log
+// fades; holding the players key shows who is here. While the menu or the chat line is open,
+// the keyboard and the controllers go to it (the team stands still, the game goes on). The
+// game's own save goes to the server through the launcher (online_save_tick). Solo: none of
+// this runs (online_rules() is false).
+
+ui::SettingsOptions menu_options();  // below, with the pause menu
+
+struct OnlineUi {
+    bool panel = false;                       // the online menu is open
+    ui::OnlineTab tab = ui::OnlineTab::Settings;
+    bool chat = false;                        // the chat line is open
+    bool chat_focus = false;                  // its first frame: the keyboard goes to it
+    uint64_t chat_opened_frame = 0;           // the key that opened it types nothing
+    int chat_channel = 0;                     // 0 local, 1 the interface's language, 2 global
+    bool players_held = false;                // the players key is held
+    bool settings_dirty = false;              // a setting changed in the menu: applied after the frame
+    bool opts_stale = true;                   // the menu's options are read again (it opened)
+    bool quit = false;                        // Quit was chosen in the menu
+    // The automatic online save (docs/online/IE1-ONLINE-SAVE.md).
+    bool save_ready = false;
+    std::string signal_path;                  // "" when the game has no save file
+    uint64_t save_writes_seen = 0;
+    uint64_t save_seq = 0;
+    uint32_t map_id = 0;                      // the map last seen online (the exit signal comes after stop)
+    bool saved_this_session = false;
+    online::OnlineSaveStatus save_status;
+    bool save_status_known = false;
+    uint64_t save_status_read_ms = 0;
+};
+OnlineUi g_onl;
+
+bool online_ui_captures() { return online_rules() && (g_onl.panel || g_onl.chat); }
+void online_set_players_held(bool held) { g_onl.players_held = held; }
+void forget_held_keys();  // below, with the pause
+void settings_changed();  // below, with the settings
+
+// The names of the first key (or else the first controller input) bound to `b`, for the hints.
+std::string bound_name(int b) {
+    for (const KeyBind& k : g_in.keys) {
+        if (k.bind == b) return SDL_GetKeyName(SDL_GetKeyFromScancode(k.key, SDL_KMOD_NONE, false));
+    }
+    for (const PadBind& p : g_in.pad) {
+        if (p.bind != b) continue;
+        if (p.button != SDL_GAMEPAD_BUTTON_INVALID) {
+            if (const char* name = SDL_GetGamepadStringForButton(SDL_GamepadButton(p.button))) return name;
+        } else if (const char* name = SDL_GetGamepadStringForAxis(SDL_GamepadAxis(p.axis))) {
+            return name;
+        }
+    }
+    return "";
+}
+
+// The keyboard and the controllers go to the menu or the chat line from now on: what the game
+// had held is released, so the team stops where it is.
+void online_capture_begin() {
+    g_in.down.clear();
+    g_in.touching = false;
+    g_in.touch_window = 0;
+    g_in.held = g_in.from_keys = g_in.from_pads = 0;
+    g_in.buttons = 0;
+    g_onl.players_held = false;
+    ensure_ui();
+    ui::release_inputs();
+}
+
+// ... and back to the game; ImGui forgets what it saw held (the releases go to the game).
+void online_capture_end() {
+    if (g_onl.panel || g_onl.chat) return;
+    ui::release_inputs();
+    if (g_video.window) SDL_StopTextInput(g_video.window);
+    forget_held_keys();
+}
+
+void online_open_panel(ui::OnlineTab tab) {
+    if (!online_rules()) return;
+    const bool was = online_ui_captures();
+    if (g_onl.chat) {
+        g_onl.chat = false;
+        if (g_video.window) SDL_StopTextInput(g_video.window);
+    }
+    g_onl.panel = true;
+    g_onl.tab = tab;
+    g_onl.opts_stale = true;
+    if (!was) online_capture_begin();
+    session_event("online menu opened");
+}
+
+void online_close_panel() {
+    if (!g_onl.panel) return;
+    g_onl.panel = false;
+    online_capture_end();
+    session_event("online menu closed");
+}
+
+void online_open_chat() {
+    if (!online_rules() || g_onl.chat || g_onl.panel) return;
+    g_onl.chat = true;
+    g_onl.chat_focus = true;
+    g_onl.chat_opened_frame = g_clock.frame;
+    online_capture_begin();
+    if (g_video.window) SDL_StartTextInput(g_video.window);
+}
+
+void online_close_chat() {
+    if (!g_onl.chat) return;
+    g_onl.chat = false;
+    online_capture_end();
+}
+
+// An input event while the online menu or the chat line is open: it goes to them, never to the
+// game. Returns false for the events the game still handles (window, devices, quit...).
+bool online_ui_event(const SDL_Event& ev) {
+    switch (ev.type) {
+        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_UP:
+        case SDL_EVENT_TEXT_INPUT:
+        case SDL_EVENT_TEXT_EDITING:
+        case SDL_EVENT_MOUSE_MOTION:
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+        case SDL_EVENT_MOUSE_WHEEL:
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        case SDL_EVENT_GAMEPAD_BUTTON_UP:
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        case SDL_EVENT_FINGER_DOWN:
+        case SDL_EVENT_FINGER_MOTION:
+        case SDL_EVENT_FINGER_UP:
+            break;
+        default:
+            return false;
+    }
+    // The key that opened the chat line would type its letter in it.
+    if (ev.type == SDL_EVENT_TEXT_INPUT && g_onl.chat && g_clock.frame == g_onl.chat_opened_frame) return true;
+    const bool bindable = ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
+                          ev.type == SDL_EVENT_GAMEPAD_AXIS_MOTION;
+    if (g_onl.panel && ui::capturing() && bindable) {
+        ui::capture_event(ev);  // the Controls page waits for a new binding
+        return true;
+    }
+    if (g_onl.panel && (event_is(ev, kBindMenu) || is_back_button(ev))) {
+        online_close_panel();
+        return true;
+    }
+    if (g_onl.chat && ((ev.type == SDL_EVENT_KEY_DOWN && ev.key.scancode == SDL_SCANCODE_ESCAPE) ||
+                       (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event_is(ev, kBindMenu)) || is_back_button(ev))) {
+        online_close_chat();
+        return true;
+    }
+    if (!is_second_window_ui_event(ev)) ui::process_event(ev);
+    return true;
+}
+
+// The chat channels the line cycles through with Tab: this map, the interface's language, and
+// everyone (closed under 16).
+online::ChatChannel online_chat_channel(int index) {
+    if (index == 1) return online::ChatChannelLanguage{language_code(language())};
+    if (index == 2) return online::ChatChannelGlobal{};
+    return online::ChatChannelLocal{g_online.map_id()};
+}
+
+std::string online_chat_channel_name(int index) {
+    if (index == 1) {
+        std::string code = language_code(language());
+        for (char& c : code) c = char(std::toupper(uint8_t(c)));
+        return code;
+    }
+    return index == 2 ? L("Global") : L("Local");
+}
+
+// "Close by", "Further away"... for a player at `d` (the game's world units) from the leader.
+const char* online_distance_text(float d) {
+    if (d < 4) return L("Right here");
+    if (d < 12) return L("Close by");
+    return L("Further away");
+}
+
+// "just now", "2 min ago", "1 h ago".
+std::string online_ago(int64_t ms) {
+    if (ms < 60000) return L("just now");
+    char text[64];
+    if (ms < 3600000) std::snprintf(text, sizeof text, L("%d min ago"), int(ms / 60000));
+    else std::snprintf(text, sizeof text, L("%d h ago"), int(ms / 3600000));
+    return text;
+}
+
+int64_t unix_now_ms() {
+    return int64_t(std::chrono::duration_cast<std::chrono::milliseconds>(
+                       std::chrono::system_clock::now().time_since_epoch())
+                       .count());
+}
+
+// What the online menu and the players overlay show.
+ui::OnlinePanelData online_panel_data() {
+    ui::OnlinePanelData d;
+    const online::OnlineHudState hud = g_online.hud_state(online::steady_clock_ms());
+    {
+        std::string me = online::sanitize_chat_text(g_online.local_name(), online::kMaxChatNameChars);
+        char line[128];
+        std::snprintf(line, sizeof line, L("Channel %d"), int(g_online.channel_id()));
+        if (!me.empty()) me += " \xC2\xB7 ";
+        me += line;
+        if (hud.rtt_ms >= 0) {
+            std::snprintf(line, sizeof line, L("%d ms"), int(std::min<int64_t>(hud.rtt_ms, 99999)));
+            me += std::string(" \xC2\xB7 ") + line;
+        }
+        d.me = me;
+    }
+    // The players on this map and channel, the nearest first.
+    const online::Ie1OverworldSnapshot& local = g_online.last_snapshot();
+    struct Near {
+        float dist;
+        ui::OnlinePlayerRow row;
+    };
+    std::vector<Near> rows;
+    auto add = [&](const online::RemotePlayerState& p) {
+        if (local.has_coordinates && p.map_id != local.map_id && local.map_id != 0) return;
+        Near n;
+        const float dx = p.render_x - local.x, dz = p.render_z - local.z;
+        n.dist = local.has_coordinates ? std::sqrt(dx * dx + dz * dz) : 0;
+        n.row.name = online::sanitize_chat_text(p.name, online::kMaxChatNameChars);
+        if (n.row.name.empty()) n.row.name = L("Player");
+        n.row.club = online::sanitize_chat_text(p.club_tag, 6);
+        n.row.detail = p.busy ? L("Busy") : local.has_coordinates ? online_distance_text(n.dist) : "";
+        n.row.nearness = local.has_coordinates ? std::clamp(1.0f - n.dist / 24.0f, 0.05f, 1.0f) : 0.5f;
+        rows.push_back(std::move(n));
+    };
+    for (const online::RemotePlayerState& p : g_online.tracker().players()) add(p);
+    std::stable_sort(rows.begin(), rows.end(), [](const Near& a, const Near& b) { return a.dist < b.dist; });
+    for (Near& n : rows) d.players.push_back(std::move(n.row));
+    {
+        char title[96];
+        std::snprintf(title, sizeof title, L("PLAYERS HERE · %d"), int(d.players.size()));
+        d.players_title = title;
+    }
+    for (const online::FriendPresence& f : g_online.friends()) {
+        ui::OnlineFriendRow r;
+        r.name = f.name.empty() ? L("A friend") : f.name;
+        r.online = f.online;
+        if (!f.online) {
+            r.where = L("Offline");
+        } else if (f.map_id && *f.map_id == g_online.map_id() && f.channel_id && *f.channel_id == g_online.channel_id()) {
+            r.where = L("Here, on your map");
+        } else if (f.channel_id) {
+            char where[64];
+            std::snprintf(where, sizeof where, L("Online · channel %d"), int(*f.channel_id));
+            r.where = where;
+        } else {
+            r.where = L("Online");
+        }
+        d.friends.push_back(std::move(r));
+    }
+    // The online save, as the launcher last told it.
+    d.save_title = L("Online save");
+    if (g_onl.signal_path.empty()) {
+        d.save_status = L("no save file");
+        d.save_tone = 2;
+    } else if (g_onl.save_status_known) {
+        const online::OnlineSaveStatus& st = g_onl.save_status;
+        const int64_t ago = std::max<int64_t>(0, unix_now_ms() - st.at_unix_ms);
+        switch (st.state) {
+            case online::OnlineSaveStatus::State::Uploaded:
+                d.save_status = std::string(L("sent to the server")) + " " + online_ago(ago);
+                d.save_tone = 0;
+                break;
+            case online::OnlineSaveStatus::State::Pending:
+            case online::OnlineSaveStatus::State::Uploading:
+                d.save_status = L("being sent…");
+                d.save_tone = 1;
+                break;
+            case online::OnlineSaveStatus::State::Error:
+                d.save_status = L("not sent yet, the launcher tries again");
+                d.save_tone = 2;
+                break;
+            case online::OnlineSaveStatus::State::Unknown:
+                break;
+        }
+    } else if (g_onl.saved_this_session) {
+        d.save_status = L("saved by the game, the launcher sends it");
+        d.save_tone = 1;
+    } else {
+        d.save_status = L("sent each time the game saves");
+        d.save_tone = 0;
+    }
+    // The shortcuts, by their keys.
+    std::string keys;
+    auto hint = [&](int b, const char* what) {
+        const std::string name = bound_name(b);
+        if (name.empty()) return;
+        if (!keys.empty()) keys += "   ";
+        keys += name + " " + what;
+    };
+    hint(kBindOnlinePlayers, L("players"));
+    hint(kBindOnlineChat, L("chat"));
+    hint(kBindOnlineFriends, L("friends"));
+    hint(kBindMenu, L("close"));
+    d.shortcuts = keys;
+    return d;
+}
+
+// The chat log as drawn: each line stays 12 s, then fades out.
+std::vector<ui::OnlineChatLine> online_chat_lines(uint64_t now_ms) {
+    constexpr uint64_t kStayMs = 12000, kFadeMs = 1500;
+    std::vector<ui::OnlineChatLine> out;
+    for (const online::ChatLogLine& l : g_online.chat_log()) {
+        const uint64_t age = now_ms > l.at_ms ? now_ms - l.at_ms : 0;
+        ui::OnlineChatLine line;
+        line.alpha = age < kStayMs ? 1.0f : age < kStayMs + kFadeMs ? 1.0f - float(age - kStayMs) / kFadeMs : 0.0f;
+        if (line.alpha <= 0 && !g_onl.chat) continue;
+        line.tag = l.tag;
+        line.name = l.from_name.empty() && !l.tag.empty() ? std::string(L("Player")) : l.from_name;
+        line.text = l.text;
+        line.own = l.own;
+        out.push_back(std::move(line));
+    }
+    return out;
+}
+
+// The automatic online save: a signal file each time the game has written its save (the
+// launcher uploads it), and the launcher's answer read back once a second for the menu.
+void online_save_write_signal(online::OnlineSaveReason reason) {
+    if (g_onl.signal_path.empty()) return;
+    const std::string body = online::online_save_signal_json(++g_onl.save_seq, reason, unix_now_ms(), g_onl.map_id,
+                                                             card_save_writes());
+    const std::string tmp = g_onl.signal_path + ".tmp";
+    bool ok = false;
+    if (FILE* f = open_file(fs_path(tmp), "wb")) {
+        ok = std::fwrite(body.data(), 1, body.size(), f) == body.size();
+        ok = std::fclose(f) == 0 && ok;
+    }
+    std::error_code ec;
+    if (ok) std::filesystem::rename(fs_path(tmp), fs_path(g_onl.signal_path), ec);
+    if (!ok || ec) {
+        NTR_LOG("[online] save signal %llu could not be written\n", (unsigned long long)g_onl.save_seq);
+        return;
+    }
+    NTR_LOG("[online] save signal %llu (%s)\n", (unsigned long long)g_onl.save_seq,
+            reason == online::OnlineSaveReason::Exit ? "exit" : "game saved");
+}
+
+void online_save_tick() {
+    if (!online_rules()) return;
+    if (!g_onl.save_ready) {
+        g_onl.save_ready = true;
+        if (const char* env = SDL_getenv("NTR_ONLINE_SAVE_SIGNAL"); env && *env) g_onl.signal_path = env;
+        else if (const std::string save = card_save_path(); !save.empty()) g_onl.signal_path = save + ".online.json";
+        g_onl.save_writes_seen = card_save_writes();
+        if (g_onl.signal_path.empty()) NTR_LOG("[online] no save file: the online save signal is off\n");
+    }
+    if (g_online.map_id() != 0) g_onl.map_id = g_online.map_id();
+    const uint64_t writes = card_save_writes();
+    if (writes != g_onl.save_writes_seen) {
+        g_onl.save_writes_seen = writes;
+        g_onl.saved_this_session = true;
+        online_save_write_signal(online::OnlineSaveReason::GameSaved);
+        g_online.add_system_chat_line(L("Game saved: your progress goes to the server."), online::steady_clock_ms());
+    }
+    const uint64_t now = online::steady_clock_ms();
+    if (!g_onl.signal_path.empty() && now - g_onl.save_status_read_ms >= 1000) {
+        g_onl.save_status_read_ms = now;
+        if (FILE* f = open_file(fs_path(g_onl.signal_path + ".status"), "rb")) {
+            char buf[1024];
+            const size_t n = std::fread(buf, 1, sizeof buf, f);
+            std::fclose(f);
+            online::OnlineSaveStatus st;
+            if (online::parse_online_save_status(std::string_view(buf, n), st)) {
+                g_onl.save_status = st;
+                g_onl.save_status_known = true;
+            }
+        }
+    }
+}
+
+// The tail of a frame online: the settings changed in the menu are applied, Quit is honoured.
+void online_ui_frame_end() {
+    if (g_onl.settings_dirty) {
+        g_onl.settings_dirty = false;
+        settings_changed();
+    }
+    if (g_onl.quit) {
+        g_onl.quit = false;
+        quit("quit from the online menu");
+    }
+}
+
+// Draws the online interface in the overlay frame (badge excepted): the chat log, the players
+// while held, the online menu and the chat line.
+void draw_online_ui(uint64_t now_ms) {
+    const std::vector<ui::OnlineChatLine> lines = online_chat_lines(now_ms);
+    if (!g_onl.panel) ui::online_chat_log(lines, g_onl.chat);
+    if (g_onl.players_held && !g_onl.panel && !g_onl.chat) ui::online_players_overlay(online_panel_data());
+    if (g_onl.panel) {
+        static ui::SettingsOptions opts;
+        static uint64_t opts_frame = 0;
+        if (g_onl.opts_stale || g_clock.frame - opts_frame > 30) {
+            g_onl.opts_stale = false;
+            opts = menu_options();
+            opts.on_change = [] { g_onl.settings_dirty = true; };
+            opts.online = true;
+            opts_frame = g_clock.frame;
+        }
+        const ui::OnlinePanelAction act = ui::online_panel(g_app.config, g_app.config_path, opts, online_panel_data(), g_onl.tab);
+        if (act == ui::OnlinePanelAction::Close) online_close_panel();
+        if (act == ui::OnlinePanelAction::Quit) g_onl.quit = true;
+    }
+    if (g_onl.chat) {
+        std::string text;
+        const std::string channel = online_chat_channel_name(g_onl.chat_channel);
+        const ui::ChatInputResult r = ui::online_chat_input(channel.c_str(), L("Say something…"), text, g_onl.chat_focus);
+        g_onl.chat_focus = false;
+        switch (r) {
+            case ui::ChatInputResult::Send: {
+                const std::string clean = online::sanitize_chat_text(text);
+                if (!clean.empty()) g_online.send_chat(online_chat_channel(g_onl.chat_channel), clean);
+                online_close_chat();
+                break;
+            }
+            case ui::ChatInputResult::NextChannel:
+                g_onl.chat_channel = (g_onl.chat_channel + 1) % 3;
+                if (g_onl.chat_channel == 2 && g_online.chat_restricted_by_age()) g_onl.chat_channel = 0;
+                break;
+            case ui::ChatInputResult::Cancel:
+                online_close_chat();
+                break;
+            case ui::ChatInputResult::None:
+                break;
+        }
+    }
+}
+
 // Draws touch controls and achievement popups in a single ImGui overlay frame when active.
 void draw_imgui_overlays() {
     constexpr double kVisibleS = 4.5, kSlideS = 0.35;
@@ -4250,16 +4704,18 @@ void draw_imgui_overlays() {
     // Online: the badge (always), and the card of a blocked action (fair play) unless the
     // chat's card has the same place.
     const bool draw_badge = online_hud.visible;
-    const float fair_shown = draw_badge && !draw_chat ? g_fair_play.shown(online_now) : 0.0f;
-    if (!draw_touch && !draw_banner && !draw_notice && !draw_chat && !draw_badge) return;
+    const bool draw_online = online_rules();  // the chat, the players, the online menu
+    if (!draw_touch && !draw_banner && !draw_notice && !draw_chat && !draw_badge && !draw_online) return;
     ensure_ui();
     ui::begin_overlay_frame(g_video.renderer);
     if (draw_badge) {  // first: the other notices go over it
         int tone = 0;
         const std::string detail = online_badge_detail(online_hud, tone);
+        // A chat message is in the chat log; the strip under the badge keeps the server's news.
         ui::online_badge(L("ONLINE"), detail.c_str(), tone, g_video.wide && g_video.column_right,
-                         online_hud.notice_line.c_str());
+                         online_hud.notice_is_chat ? "" : online_hud.notice_line.c_str());
     }
+    if (draw_online) draw_online_ui(online_now);
     if (draw_touch) ui::touch_controls(buttons, g_touch.pad.unit(), touch_opacity, to_stacked);
     if (draw_banner) {
         const double t = (now - g_video.banner_since) / 1e9;
@@ -4269,11 +4725,6 @@ void draw_imgui_overlays() {
     }
     if (draw_notice) ui::slow_notice(g_app.slow_from, g_app.slow_to, notice_shown, draw_banner);
     if (draw_chat) draw_chat_notice(online_hud);
-    if (fair_shown > 0) {
-        if (const auto lock = g_fair_play.current(online_now)) {
-            ui::chat_notice(L("Not available online"), fair_play_reason(*lock), "lock", fair_shown);
-        }
-    }
     ui::end_overlay_frame(g_video.renderer);
 }
 
@@ -4866,21 +5317,8 @@ void forget_held_keys() {
     refresh_input();
 }
 
-// The pause menu. The game stays stopped inside host_present, so nothing advances (the
-// emulated clock included) and the sound is paused. When opened over the pause
-// (`over_pause`), closing it returns to the pause with the sound still off. Returns true
-// when the game must run again anyway: a savestate save or load was chosen (it happens in
-// the game's frame).
-bool open_menu(bool over_pause = false) {
-    flush_overlay_save();
-    g_in.want_menu = false;
-    g_in.in_menu = true;
-    if (g_sub.window && g_in.focus.secondary && !g_in.focus.primary) SDL_RaiseWindow(g_video.window);
-    ensure_ui();
-    audio_pause();
-    session_event("pause menu opened");
-    DiscordPausedScope discord;
-    MenuVsyncScope menu_vsync;
+// What the pause menu and the online menu show: the game, the pages, the settings' helpers.
+ui::SettingsOptions menu_options() {
     ui::SettingsOptions opts;
     opts.on_change = settings_changed;
     opts.subtitle = std::string(game_version().title);
@@ -4921,6 +5359,32 @@ bool open_menu(bool over_pause = false) {
     opts.benchmark_applied = [](int scale) {
         NTR_LOG("[bench] applied recommended 3D resolution: x%d\n", scale);
     };
+    opts.mods = mods_settings();
+    for (const std::string& name : mods_changing_files()) opts.state_mods += (opts.state_mods.empty() ? "" : ", ") + name;
+    opts.online = online_rules();  // online: savestates, mods, Restart... are not in the menu
+    return opts;
+}
+
+// The pause menu. The game stays stopped inside host_present, so nothing advances (the
+// emulated clock included) and the sound is paused. When opened over the pause
+// (`over_pause`), closing it returns to the pause with the sound still off. Returns true
+// when the game must run again anyway: a savestate save or load was chosen (it happens in
+// the game's frame).
+bool open_menu(bool over_pause = false) {
+    if (online_rules()) {  // online there is no pause menu (the online menu, end_windowed_frame)
+        g_in.want_menu = false;
+        return false;
+    }
+    flush_overlay_save();
+    g_in.want_menu = false;
+    g_in.in_menu = true;
+    if (g_sub.window && g_in.focus.secondary && !g_in.focus.primary) SDL_RaiseWindow(g_video.window);
+    ensure_ui();
+    audio_pause();
+    session_event("pause menu opened");
+    DiscordPausedScope discord;
+    MenuVsyncScope menu_vsync;
+    ui::SettingsOptions opts = menu_options();
     // The slowdown offer, while it can be answered (and the resolution is still the one judged).
     if (g_app.slow_from && configured_3d_scale(g_app.config) == g_app.slow_from) {
         g_app.slow_notice = false;
@@ -4929,9 +5393,6 @@ bool open_menu(bool over_pause = false) {
         opts.lower_3d.to = g_app.slow_to;
         opts.lower_3d.answer = slow_offer_answered;
     }
-    opts.mods = mods_settings();
-    for (const std::string& name : mods_changing_files()) opts.state_mods += (opts.state_mods.empty() ? "" : ", ") + name;
-    opts.online = online_rules();  // online: savestates, mods, Restart... are not in the menu
     // Saving or loading closes the menu; deleting a slot reads them again.
     auto read_slots = [] {
         std::vector<ui::StateSlot> out;
@@ -5099,6 +5560,10 @@ void draw_pause_label() {
 // on top (closing it returns to this pause unless a savestate was chosen); screenshots and
 // fullscreen keep working.
 void run_pause() {
+    if (online_rules()) {  // the game never stops online
+        g_in.want_pause = false;
+        return;
+    }
     flush_overlay_save();
     constexpr uint64_t kDoubleTapNs = 350000000;
     g_in.want_pause = false;
@@ -5192,8 +5657,20 @@ void end_windowed_frame() {
     handle_events();
     flush_overlay_save_if_due();
     record_frame_input();
-    if (g_in.want_pause) run_pause();
-    if (g_in.want_menu) open_menu();
+    if (online_rules()) {  // the game never stops online: the menu key opens the online menu
+        g_in.want_pause = false;
+        if (g_in.want_menu) {
+            g_in.want_menu = false;
+            if (g_onl.panel) online_close_panel();
+            else if (g_onl.chat) online_close_chat();
+            else online_open_panel(ui::OnlineTab::Settings);
+        }
+        online_save_tick();
+        online_ui_frame_end();
+    } else {
+        if (g_in.want_pause) run_pause();
+        if (g_in.want_menu) open_menu();
+    }
     wait_frame();
 }
 

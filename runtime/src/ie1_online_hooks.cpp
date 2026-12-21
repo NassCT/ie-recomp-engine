@@ -1213,6 +1213,127 @@ void OnlineSessionController::reset_session_state() noexcept {
     mute_until_ms_ = 0;
     mute_permanent_ = false;
     scratch_msgs_.clear();
+    chat_log_.clear();
+    chat_log_.shrink_to_fit();
+    chat_seq_ = 0;
+    notice_is_chat_ = false;
+    friends_.clear();
+    friends_.shrink_to_fit();
+}
+
+std::string sanitize_chat_text(std::string_view input, size_t max_chars) {
+    if (max_chars == 0 || input.empty()) return {};
+    std::string out;
+    out.reserve(std::min<size_t>(input.size(), max_chars * 4 + 4));
+    size_t count = 0;  // code points written
+    bool pending_space = false;
+    bool cut = false;
+    auto append_cp = [&](uint32_t cp) {
+        if (count >= max_chars) {
+            cut = true;
+            return;
+        }
+        if (pending_space && !out.empty()) {
+            if (count + 1 >= max_chars) {
+                cut = true;
+                return;
+            }
+            out.push_back(' ');
+            ++count;
+        }
+        pending_space = false;
+        if (cp < 0x80u) {
+            out.push_back(static_cast<char>(cp));
+        } else if (cp < 0x800u) {
+            out.push_back(static_cast<char>(0xC0u | (cp >> 6)));
+            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+        } else if (cp < 0x10000u) {
+            out.push_back(static_cast<char>(0xE0u | (cp >> 12)));
+            out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+        } else {
+            out.push_back(static_cast<char>(0xF0u | (cp >> 18)));
+            out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+            out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+        }
+        ++count;
+    };
+    size_t pos = 0;
+    while (pos < input.size() && !cut) {
+        const uint8_t b = static_cast<uint8_t>(input[pos]);
+        if (b == 0x1Bu) {
+            skip_ansi_escape(input, pos);
+            continue;
+        }
+        if (b == ' ' || b == '\t' || b == '\r' || b == '\n' || b == '\v' || b == '\f') {
+            if (!out.empty()) pending_space = true;
+            ++pos;
+            continue;
+        }
+        if (b < 0x20u || b == 0x7Fu) {
+            ++pos;
+            continue;
+        }
+        uint32_t cp = 0;
+        if (!decode_utf8_step(input, pos, cp)) continue;
+        if (cp < 0x20u || cp == 0x7Fu || is_invisible_format_cp(cp)) continue;
+        if (cp == 0x2028u || cp == 0x2029u || cp == 0x00A0u || cp == 0x3000u) {  // line breaks, wide spaces
+            if (!out.empty()) pending_space = true;
+            continue;
+        }
+        if (cp >= 0xE000u && cp <= 0xF8FFu) continue;  // private use: no glyph anywhere
+        append_cp(cp);
+    }
+    if (cut) {
+        // Room for the ellipsis: drop the last code point (and a space before it).
+        while (!out.empty()) {
+            const uint8_t last = static_cast<uint8_t>(out.back());
+            out.pop_back();
+            if ((last & 0xC0u) != 0x80u) break;
+        }
+        while (!out.empty() && out.back() == ' ') out.pop_back();
+        out.append("\xE2\x80\xA6");
+    }
+    return out;
+}
+
+void OnlineSessionController::add_chat_line(ChatLogLine line) {
+    line.seq = ++chat_seq_;
+    if (chat_log_.size() >= kMaxChatLogLines) chat_log_.erase(chat_log_.begin());
+    chat_log_.push_back(std::move(line));
+}
+
+void OnlineSessionController::add_system_chat_line(std::string text, uint64_t now_ms) {
+    if (!active_) return;
+    ChatLogLine line;
+    line.at_ms = now_ms;
+    line.tag.clear();
+    line.text = sanitize_chat_text(text);
+    if (line.text.empty()) return;
+    add_chat_line(std::move(line));
+}
+
+std::vector<FriendPresence> OnlineSessionController::friends() const {
+    std::vector<FriendPresence> out = friends_;
+    for (FriendPresence& f : out) {
+        if (f.name.empty()) {
+            if (const RemotePlayerState* p = tracker_.find(f.character_id)) f.name = sanitize_chat_text(p->name, kMaxChatNameChars);
+        }
+        if (f.name.empty()) {
+            for (auto it = chat_log_.rbegin(); it != chat_log_.rend(); ++it) {
+                if (it->from_character_id == f.character_id && !it->from_name.empty()) {
+                    f.name = it->from_name;
+                    break;
+                }
+            }
+        }
+    }
+    std::stable_sort(out.begin(), out.end(), [](const FriendPresence& a, const FriendPresence& b) {
+        if (a.online != b.online) return a.online;
+        return a.name < b.name;
+    });
+    return out;
 }
 
 void OnlineSessionController::set_notice(std::string text, uint64_t now_ms) {
@@ -1224,6 +1345,7 @@ void OnlineSessionController::set_notice(std::string text, uint64_t now_ms) {
     std::string clean = sanitize_hud_text(text, kMaxHudNoticeChars);
     if (clean.empty()) return;
     notice_text_ = std::move(clean);
+    notice_is_chat_ = false;
     notice_expires_ms_ = saturating_add_u64(now_ms, notice_ttl_ms_);
 }
 
@@ -1417,6 +1539,41 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
         line.append(": ");
         line.append(chat->text);
         set_notice(std::move(line), now_ms);
+        notice_is_chat_ = true;
+        ChatLogLine entry;
+        entry.at_ms = now_ms;
+        entry.channel = chat->channel;
+        entry.tag = chat_channel_tag(chat->channel);
+        entry.from_character_id = chat->from_character_id.substr(0, 64);
+        entry.from_name = sanitize_chat_text(chat->from_name, kMaxChatNameChars);
+        entry.text = sanitize_chat_text(chat->text, kMaxChatLineChars);
+        entry.own = !local_character_id_.empty() && chat->from_character_id == local_character_id_;
+        if (!entry.text.empty()) add_chat_line(std::move(entry));
+        return;
+    }
+
+    if (const auto* fr = std::get_if<ServerFriendStatusChanged>(&msg)) {
+        if (fr->character_id.empty() || fr->character_id.size() > 64) return;
+        auto it = std::find_if(friends_.begin(), friends_.end(),
+                               [&](const FriendPresence& f) { return f.character_id == fr->character_id; });
+        if (it == friends_.end()) {
+            if (friends_.size() >= kMaxFriendEntries) {
+                // Forget the friend whose news is the oldest.
+                auto oldest = std::min_element(friends_.begin(), friends_.end(),
+                                               [](const FriendPresence& a, const FriendPresence& b) { return a.changed_ms < b.changed_ms; });
+                friends_.erase(oldest);
+            }
+            friends_.push_back(FriendPresence{});
+            it = friends_.end() - 1;
+            it->character_id = fr->character_id;
+        }
+        it->online = fr->online;
+        it->map_id = fr->online ? fr->map_id : std::nullopt;
+        it->channel_id = fr->online ? fr->channel_id : std::nullopt;
+        it->changed_ms = now_ms;
+        if (it->name.empty()) {
+            if (const RemotePlayerState* p = tracker_.find(fr->character_id)) it->name = sanitize_chat_text(p->name, kMaxChatNameChars);
+        }
         return;
     }
 
@@ -1642,6 +1799,7 @@ OnlineHudState OnlineSessionController::hud_state(uint64_t now_ms) const {
 
     if (!notice_text_.empty() && now_ms < notice_expires_ms_) {
         hud.notice_line = notice_text_;
+        hud.notice_is_chat = notice_is_chat_;
     }
 
     hud.mute_permanent = mute_permanent_;
@@ -1840,5 +1998,87 @@ float FairPlayNotices::shown(uint64_t now_ms) const noexcept {
 }
 
 void FairPlayNotices::reset() noexcept { *this = FairPlayNotices{}; }
+
+// --- Automatic online save ------------------------------------------------------------
+
+std::string online_save_signal_json(uint64_t seq, OnlineSaveReason reason, int64_t at_unix_ms, uint32_t map_id,
+                                    uint64_t save_writes) {
+    char buf[256];
+    std::snprintf(buf, sizeof buf,
+                  "{\"version\":1,\"seq\":%llu,\"reason\":\"%s\",\"at_unix_ms\":%lld,\"map_id\":%lu,\"save_writes\":%llu}\n",
+                  static_cast<unsigned long long>(seq), reason == OnlineSaveReason::Exit ? "exit" : "game_saved",
+                  static_cast<long long>(at_unix_ms), static_cast<unsigned long>(map_id),
+                  static_cast<unsigned long long>(save_writes));
+    return buf;
+}
+
+namespace {
+
+// The value of "key" in a flat JSON object: a string (no escapes kept) or a bare number.
+bool json_field(std::string_view json, std::string_view key, std::string& out) {
+    const std::string quoted = "\"" + std::string(key) + "\"";
+    size_t at = 0;
+    while ((at = json.find(quoted, at)) != std::string_view::npos) {
+        size_t p = at + quoted.size();
+        while (p < json.size() && (json[p] == ' ' || json[p] == '\t' || json[p] == '\r' || json[p] == '\n')) ++p;
+        if (p >= json.size() || json[p] != ':') {
+            at = p;
+            continue;
+        }
+        ++p;
+        while (p < json.size() && (json[p] == ' ' || json[p] == '\t' || json[p] == '\r' || json[p] == '\n')) ++p;
+        out.clear();
+        if (p < json.size() && json[p] == '"') {
+            ++p;
+            while (p < json.size() && json[p] != '"' && out.size() < 64) {
+                const unsigned char c = static_cast<unsigned char>(json[p]);
+                if (c == '\\') return false;  // no escapes in these fields
+                if (c >= 0x20u && c < 0x7Fu) out.push_back(static_cast<char>(c));
+                ++p;
+            }
+            return p < json.size() && json[p] == '"';
+        }
+        while (p < json.size() && (json[p] == '-' || (json[p] >= '0' && json[p] <= '9')) && out.size() < 20) {
+            out.push_back(json[p]);
+            ++p;
+        }
+        return !out.empty();
+    }
+    return false;
+}
+
+bool parse_i64(const std::string& text, int64_t& out) {
+    if (text.empty()) return false;
+    char* end = nullptr;
+    const long long v = std::strtoll(text.c_str(), &end, 10);
+    if (!end || *end != '\0') return false;
+    out = static_cast<int64_t>(v);
+    return true;
+}
+
+}  // namespace
+
+bool parse_online_save_status(std::string_view json, OnlineSaveStatus& out) {
+    if (json.size() > 4096) return false;
+    std::string value;
+    if (!json_field(json, "state", value)) return false;
+    OnlineSaveStatus st;
+    if (value == "pending") st.state = OnlineSaveStatus::State::Pending;
+    else if (value == "uploading") st.state = OnlineSaveStatus::State::Uploading;
+    else if (value == "uploaded") st.state = OnlineSaveStatus::State::Uploaded;
+    else if (value == "error") st.state = OnlineSaveStatus::State::Error;
+    else return false;
+    int64_t n = 0;
+    if (json_field(json, "version", value) && parse_i64(value, n) && n >= 0) st.version = n;
+    if (json_field(json, "at_unix_ms", value) && parse_i64(value, n) && n >= 0) st.at_unix_ms = n;
+    if (json_field(json, "error", value)) {
+        for (char c : value) {
+            if (std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-') st.error.push_back(c);
+        }
+        if (st.error.size() > 40) st.error.resize(40);
+    }
+    out = std::move(st);
+    return true;
+}
 
 }  // namespace ntr::online

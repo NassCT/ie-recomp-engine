@@ -402,10 +402,50 @@ In the queue: %d of %d	待機中: %d / %d
 In the queue	待機中
 Connecting…	接続中…
 Connection lost	接続が切れました
-Online, fast forward is off so that everyone plays on equal terms.	オンラインでは、みんなが同じように遊べるよう早送りは使えません。
-Online, rewind is off so that everyone plays on equal terms.	オンラインでは、みんなが同じように遊べるよう巻き戻しは使えません。
-Online, savestates are off: the server keeps your progress, the same for everyone.	オンラインでは、セーブステートは使えません。進行はサーバーがみんな同じように保存します。
-Online, auto A is off so that everyone plays on equal terms.	オンラインでは、みんなが同じように遊べるよう A 連打は使えません。
-Online, Restart is off. To start again, quit the game and launch it from the launcher.	オンラインでは、リセットは使えません。やり直すには、ゲームを終了してランチャーから起動してください。
 ONLINE	オンライン
-Not available online	オンラインでは使えません
+Global	グローバル
+Local	ローカル
+Right here	すぐそば
+Close by	近く
+Further away	はなれている
+just now	たった今
+%d min ago	%d分前
+%d h ago	%d時間前
+Channel %d	チャンネル %d
+Player	プレイヤー
+Busy	操作中
+PLAYERS HERE · %d	ここにいるプレイヤー · %d
+A friend	フレンド
+Offline	オフライン
+Here, on your map	同じマップにいます
+Online · channel %d	オンライン · チャンネル %d
+Online	オンライン
+Online save	オンラインセーブ
+no save file	セーブファイルがありません
+sent to the server	サーバーに送信
+being sent…	送信中…
+not sent yet, the launcher tries again	まだ送信されていません。ランチャーがもう一度試します
+saved by the game, the launcher sends it	ゲームがセーブしました。ランチャーが送信します
+sent each time the game saves	ゲームがセーブするたびに送信
+players	プレイヤー
+chat	チャット
+friends	フレンド
+close	とじる
+Game saved: your progress goes to the server.	セーブしました。進行状況をサーバーに送ります。
+Say something…	メッセージを入力…
+Nobody else on this map and channel right now. Players who come here appear in the game and in this list.	今このマップとチャンネルにはほかにだれもいません。ここに来たプレイヤーは、ゲームの中とこのリストに表示されます。
+FRIENDS	フレンド
+None of your friends is online right now. Adding friends and accepting requests is done in the launcher, in Multiplayer.	今オンラインのフレンドはいません。フレンドを追加したりリクエストを認めたりするのは、ランチャーのマルチプレイからです。
+Settings	設定
+Players	プレイヤー
+Friends	フレンド
+QUIT THE GAME	ゲームを終了
+Online, your progress is the game's own save: each time the game saves, it is sent to the server, and once more when you quit.	オンラインでは、ゲームのセーブがそのまま進行状況になります。ゲームがセーブするたびにサーバーに送られ、終了するときにももう一度送られます。
+Close the game? Your last save is sent to the server; what you did since then is lost.	ゲームを終了しますか？最後のセーブがサーバーに送られます。そのあとの進行は消えます。
+Nobody else here right now.	今ここにはほかにだれもいません。
+and %d more	ほか %d 人
+Players here (hold)	ここのプレイヤー (押している間)
+Chat	チャット
+Shows the players around you while held.	押している間、まわりのプレイヤーを表示します。
+Opens the chat line: Enter sends, Tab changes the channel, Escape closes it.	チャットの入力を開きます。Enterで送信、Tabでチャンネル切り替え、Escでやめます。
+Opens the online menu on your friends.	オンラインメニューのフレンドを開きます。

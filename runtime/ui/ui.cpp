@@ -350,6 +350,7 @@ void glow(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t, ImU32 col, float blur, 
 // keyboard and gamepad navigation unless asked, which made the pause menu unusable with a
 // gamepad (the D-pad moved nothing, A and B did nothing on the page).
 constexpr ImGuiButtonFlags kNavButton = ImGuiButtonFlags_EnableNav;
+constexpr size_t kChatDraftBytes = 300 * 4 + 1;  // the server's 300 characters, in UTF-8
 
 bool nav_focused() { return ImGui::IsItemFocused() && GImGui->NavCursorVisible; }
 void draw_focus_ring(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t) {
@@ -1350,6 +1351,13 @@ const Action kPortShortcuts[] = {  // ui_lang: en=2
     {"swap_screens", "Swap the screens"},
     {"debug_dump", "Report a problem"},
 };
+// Online only (IE1): the multiplayer shortcuts, listed in the online menu's Controls page. They
+// may share an input with the solo shortcuts that do nothing online (fast forward on Tab...).
+const Action kOnlineShortcuts[] = {  // ui_lang: en=2
+    {"online_players", "Players here (hold)"},
+    {"online_chat", "Chat"},
+    {"online_friends", "Friends"},
+};
 // The gamepad stylus (host.cpp): the stylus down at the cursor while held, and a short touch.
 // What the port's own shortcuts do, one sentence each under their name (the launcher's
 // Settings > Controls says the same, settings.binder.help).
@@ -1363,6 +1371,9 @@ const Action kShortcutHelp[] = {  // ui_lang: en=2
     {"load_state", "Brings back the game kept in the chosen slot."},
     {"pause", "Freezes the game without opening the menu."},
     {"debug_dump", "Writes a report of the game's state, to join to a bug report."},
+    {"online_players", "Shows the players around you while held."},
+    {"online_chat", "Opens the chat line: Enter sends, Tab changes the channel, Escape closes it."},
+    {"online_friends", "Opens the online menu on your friends."},
 };
 
 const char* shortcut_help(const char* key) {
@@ -1391,6 +1402,21 @@ const char* binding_section(bool gamepad) { return gamepad ? "gamepad" : "keyboa
 
 std::string input_label(const std::string& input, bool gamepad);
 
+bool online_hidden_shortcut(const char* key);  // below, with the Controls page
+
+bool online_only_shortcut(const char* key) {
+    for (const Action& a : kOnlineShortcuts) {
+        if (std::strcmp(a.key, key) == 0) return true;
+    }
+    return false;
+}
+
+// An online shortcut and a solo shortcut that does nothing online never act together: they may
+// keep the same input (Tab: fast forward in Solo, the players online).
+bool can_share_input(const char* a, const char* b) {
+    return (online_only_shortcut(a) && online_hidden_shortcut(b)) || (online_hidden_shortcut(a) && online_only_shortcut(b));
+}
+
 // The input goes to the action waiting for it. An input is on one action only: when another
 // action has it, that action gets the input it replaces (a swap), or loses it when the input
 // was added (the launcher's binder does the same).
@@ -1411,6 +1437,7 @@ void finish_binding(const std::string& input) {
     auto take_from = [&](const Action* actions, size_t count) {
         for (size_t a = 0; a < count; a++) {
             if (same(g_pending.key, actions[a].key)) continue;
+            if (can_share_input(g_pending.key.c_str(), actions[a].key)) continue;
             std::vector<std::string> other = list_items(get(section_name, actions[a].key));
             bool had = false;
             std::vector<std::string> rest;
@@ -1429,6 +1456,7 @@ void finish_binding(const std::string& input) {
     take_from(kDsButtons, std::size(kDsButtons));
     take_from(kPortShortcuts, std::size(kPortShortcuts));
     take_from(kStylusActions, std::size(kStylusActions));
+    take_from(kOnlineShortcuts, std::size(kOnlineShortcuts));
     // The same input only once.
     std::vector<std::string> unique;
     for (const std::string& item : items) {
@@ -1857,6 +1885,9 @@ const Action* find_action(const char* key) {
         if (same(key, a.key)) return &a;
     }
     for (const Action& a : kPortShortcuts) {
+        if (same(key, a.key)) return &a;
+    }
+    for (const Action& a : kOnlineShortcuts) {
         if (same(key, a.key)) return &a;
     }
     return nullptr;
@@ -2504,7 +2535,7 @@ void ds_controls_diagram(bool gamepad, Family family) {
 bool online_hidden_shortcut(const char* key) {
     static const char* const kHidden[] = {"fast_forward", "fast_forward_toggle", "turbo",          "turbo_toggle",
                                           "rewind",       "save_state",          "load_state",     "state_slot_prev",
-                                          "state_slot_next"};
+                                          "state_slot_next", "pause"};
     for (const char* k : kHidden) {
         if (std::strcmp(k, key) == 0) return true;
     }
@@ -2573,6 +2604,10 @@ void controls_page() {
              : L("Touch and Tap act at the controller's cursor; the mouse's left button is the stylus too."));
     section(L("SHORTCUTS"));
     bindings_rows(kPortShortcuts, std::size(kPortShortcuts), g_panel.gamepad_view, family);
+    if (g_session.options.online) {
+        section(L("ONLINE"));
+        bindings_rows(kOnlineShortcuts, std::size(kOnlineShortcuts), g_panel.gamepad_view, family);
+    }
     note(L("Click an input to change it, + to add one. Right click, Delete or the controller's X removes the chosen one."));
 }
 
@@ -3911,6 +3946,466 @@ void online_badge(const char* title, const char* detail, int tone, bool left, co
         text_at(dl, g_fonts.text, 12, ImVec2(lo3.x + pad, lo3.y + pad / 2), kSkInk, notice, wrap);
     }
     g_u = saved_u;
+}
+
+// ===========================================================================================
+// Online session (IE1): the online menu, the players, the chat
+// ===========================================================================================
+
+namespace {
+
+// The online menu's settings page (Display, Sound, Controls, General).
+Page g_online_page = Page::Display;
+int g_online_focus_tab = 0;  // frames left to focus the chosen tab (opened: after ImGui's own first focus; LB / RB)
+char g_chat_draft[kChatDraftBytes] = {};
+
+// The players' own text without the characters the menu's fonts cannot draw (emoji...), which
+// ImGui would show as a box.
+std::string with_glyphs(const std::string& text, ImFont* font) {
+    std::string out;
+    out.reserve(text.size());
+    const char* p = text.c_str();
+    const char* end = p + text.size();
+    while (p < end) {
+        unsigned int c = 0;
+        const char* start = p;
+        const int n = ImTextCharFromUtf8(&c, p, end);
+        if (n <= 0) break;
+        p += n;
+        // A character beyond 16 bits comes back as U+FFFD (IM_UNICODE_CODEPOINT_INVALID): dropped too.
+        if (c < 0x80 || (c != IM_UNICODE_CODEPOINT_INVALID && c <= IM_UNICODE_CODEPOINT_MAX && font->IsGlyphInFont(ImWchar(c))))
+            out.append(start, p);
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
+ImU32 tone_colour(int tone) { return tone == 0 ? rgba(95, 211, 95) : tone == 1 ? kYellow : rgba(255, 120, 110); }
+
+// A player's row: the nearness bar, the name, the club tag and the detail on the right.
+void player_row(ImDrawList* dl, const OnlinePlayerRow& p, float width, float font) {
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const float h = U(font * 2.1f);
+    const float cy = at.y + h / 2;
+    const float bar_w = U(4);
+    dl->AddRectFilled(ImVec2(at.x, at.y + U(4)), ImVec2(at.x + bar_w, at.y + h - U(4)), rgba(120, 190, 255, 0.15f));
+    const float lit = (h - U(8)) * std::clamp(p.nearness, 0.0f, 1.0f);
+    dl->AddRectFilled(ImVec2(at.x, at.y + h - U(4) - lit), ImVec2(at.x + bar_w, at.y + h - U(4)), kCyan);
+    float x = at.x + bar_w + U(10);
+    const std::string name = with_glyphs(p.name, g_fonts.label);
+    const ImVec2 ns = text_size(g_fonts.label, font, name.c_str());
+    text_at(dl, g_fonts.label, font, ImVec2(x, cy - ns.y / 2), kInk, name.c_str());
+    x += ns.x + U(8);
+    if (!p.club.empty()) {
+        const std::string club = "[" + p.club + "]";
+        const ImVec2 cs = text_size(g_fonts.heavy, font * 0.8f, club.c_str());
+        text_at(dl, g_fonts.heavy, font * 0.8f, ImVec2(x, cy - cs.y / 2), kYellow, club.c_str());
+    }
+    const ImVec2 ds = text_size(g_fonts.text, font * 0.85f, p.detail.c_str());
+    text_at(dl, g_fonts.text, font * 0.85f, ImVec2(at.x + width - ds.x, cy - ds.y / 2), kMute, p.detail.c_str());
+    dl->AddLine(ImVec2(at.x, at.y + h - 0.5f), ImVec2(at.x + width, at.y + h - 0.5f), kLine, 1);
+    ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + h));
+    ImGui::Dummy(ImVec2(width, 0));
+}
+
+void players_page(const OnlinePanelData& data) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    section(data.players_title.c_str(), true);
+    if (data.players.empty()) {
+        note(L("Nobody else on this map and channel right now. Players who come here appear in the game and in this list."));
+        return;
+    }
+    const float width = ImGui::GetContentRegionAvail().x;
+    for (const OnlinePlayerRow& p : data.players) player_row(dl, p, width, 15);
+}
+
+void friends_page(const OnlinePanelData& data) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    section(L("FRIENDS"), true);
+    if (data.friends.empty()) {
+        note(L("None of your friends is online right now. Adding friends and accepting requests is done in the launcher, in Multiplayer."));
+        return;
+    }
+    const float width = ImGui::GetContentRegionAvail().x;
+    for (const OnlineFriendRow& f : data.friends) {
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const float h = U(32), cy = at.y + h / 2;
+        dl->AddCircleFilled(ImVec2(at.x + U(6), cy), U(4.5f), f.online ? rgba(95, 211, 95) : rgba(120, 140, 170, 0.6f));
+        const std::string name = with_glyphs(f.name, g_fonts.label);
+        const ImVec2 ns = text_size(g_fonts.label, 15, name.c_str());
+        text_at(dl, g_fonts.label, 15, ImVec2(at.x + U(20), cy - ns.y / 2), f.online ? kInk : kMute, name.c_str());
+        const ImVec2 ws = text_size(g_fonts.text, 12.5f, f.where.c_str());
+        text_at(dl, g_fonts.text, 12.5f, ImVec2(at.x + width - ws.x, cy - ws.y / 2), kMute, f.where.c_str());
+        dl->AddLine(ImVec2(at.x, at.y + h - 0.5f), ImVec2(at.x + width, at.y + h - 0.5f), kLine, 1);
+        ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + h));
+        ImGui::Dummy(ImVec2(width, 0));
+    }
+}
+
+}  // namespace
+
+OnlinePanelAction online_panel(Config& config, const std::string& path, const SettingsOptions& options,
+                               const OnlinePanelData& data, OnlineTab& tab) {
+    g_session.config = &config;
+    g_session.path = path;
+    g_session.options = options;
+    g_session.options.online = true;
+    OnlinePanelAction action = OnlinePanelAction::None;
+
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const ImVec2 full = viewport->Size;
+    // A window over the running game, not the whole screen: the game stays visible around it.
+    const ImVec2 size(std::floor(std::min(full.x * 0.94f, std::max(full.x * 0.62f, full.y * 1.15f))),
+                      std::floor(full.y * 0.86f));
+    const ImVec2 origin(viewport->Pos.x + std::floor((full.x - size.x) / 2), viewport->Pos.y + std::floor((full.y - size.y) / 2));
+    const float saved_u = g_u;
+    g_u = std::clamp(std::min(size.x / 900, size.y / 640), 0.5f, 3.0f);
+    ImGuiStyle& style = ImGui::GetStyle();
+    const float saved_font = style.FontScaleMain, saved_scrollbar = style.ScrollbarSize, saved_rounding = style.ScrollbarRounding;
+    style.FontScaleMain = 13 * 1.2f * g_u / (style.FontSizeBase * std::max(0.01f, style.FontScaleDpi));
+    style.ScrollbarSize = U(10);
+    style.ScrollbarRounding = U(5);
+
+    ImGui::SetNextWindowPos(origin);
+    ImGui::SetNextWindowSize(size);
+    ImGui::Begin("online_menu", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoBackground);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    backdrop(dl, origin, size);
+    const bool appearing = ImGui::IsWindowAppearing();
+    if (appearing) g_online_focus_tab = 2;
+    const bool popup_open = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+
+    const float side = U(30), top = U(22), foot_h = U(40);
+    float y = origin.y + top;
+    // The title, then who is playing (name, channel, ping) on the right.
+    {
+        const char* title = L("Online");
+        const ImVec2 ts = text_size(g_fonts.heavy, 30, title);
+        text_at(dl, g_fonts.heavy, 30, ImVec2(origin.x + side, y - U(4)), kInk, title);
+        // The close button (for the mouse and the touch screen; Escape and B / Circle do the same).
+        const float close_w = sk_width("\xC3\x97", nullptr, SkSize::Sm);
+        ImGui::SetCursorScreenPos(ImVec2(origin.x + size.x - side - close_w, y));
+        ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+        if (sk("\xC3\x97", nullptr, Tone::Glass, SkSize::Sm, close_w, false, "##online_close")) action = OnlinePanelAction::Close;
+        ImGui::PopItemFlag();
+        const ImVec2 ms = text_size(g_fonts.label, 13, data.me.c_str());
+        text_at(dl, g_fonts.label, 13, ImVec2(origin.x + size.x - side - close_w - U(14) - ms.x, y + U(15) - ms.y / 2), kMute,
+                data.me.c_str());
+        y += ts.y + U(4);
+    }
+
+    // The tabs. Gamepad LB / RB go from one to the next; B closes the menu (or a popup).
+    struct TabEntry {
+        OnlineTab tab;
+        const char* label;
+        const char* icon_name;
+    };
+    const TabEntry tabs[] = {{OnlineTab::Settings, L("Settings"), "sliders"},
+                             {OnlineTab::Players, L("Players"), "globe"},
+                             {OnlineTab::Friends, L("Friends"), "info"},
+                             {OnlineTab::Quit, L("Quit"), nullptr}};
+    const int n_tabs = int(std::size(tabs));
+    if (!g_pending.active && !popup_open) {
+        int current = 0;
+        for (int i = 0; i < n_tabs; i++) {
+            if (tabs[i].tab == tab) current = i;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false)) {
+            tab = tabs[(current + n_tabs - 1) % n_tabs].tab;
+            g_online_focus_tab = 1;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)) {
+            tab = tabs[(current + 1) % n_tabs].tab;
+            g_online_focus_tab = 1;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) action = OnlinePanelAction::Close;
+    }
+    {
+        float x = origin.x + side;
+        for (int i = 0; i < n_tabs; i++) {
+            const TabEntry& t = tabs[i];
+            const bool on = t.tab == tab;
+            const float w = std::max(U(110), sk_width(t.label, t.icon_name, SkSize::Md));
+            ImGui::SetCursorScreenPos(ImVec2(x, y));
+            ImGui::PushID(i);
+            if (sk(t.label, t.icon_name, on ? Tone::On : t.tab == OnlineTab::Quit ? Tone::Red : Tone::Glass, SkSize::Md, w, false,
+                   "##tab")) {
+                tab = t.tab;
+            }
+            if (on && g_online_focus_tab > 0) {
+                g_online_focus_tab--;
+                ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
+                ImGui::SetNavCursorVisible(true);
+            }
+            ImGui::PopID();
+            x += w + U(8);
+        }
+        y += U(36) + U(12);
+    }
+
+    // The page.
+    const ImVec2 panel_lo(origin.x + side, y), panel_hi(origin.x + size.x - side, origin.y + size.y - foot_h - U(14));
+    panel_back(dl, panel_lo, panel_hi);
+    ImGui::SetCursorScreenPos(ImVec2(panel_lo.x, panel_lo.y + U(3)));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(U(22), U(14)));
+    ImGui::BeginChild("online_page", ImVec2(panel_hi.x - panel_lo.x, panel_hi.y - panel_lo.y - U(3)),
+                      ImGuiChildFlags_NavFlattened | ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PopStyleVar();
+    switch (tab) {
+        case OnlineTab::Settings: {
+            const Page pages[] = {Page::Display, Page::Sound, Page::Controls, Page::General};
+            const std::vector<std::string> names = {L("Display"), L("Sound"), L("Controls"), L("General")};
+            int chosen = 0;
+            for (int i = 0; i < 4; i++) {
+                if (pages[i] == g_online_page) chosen = i;
+            }
+            const int pressed = seg("online_settings", names, chosen);
+            if (pressed >= 0) {
+                g_online_page = pages[pressed];
+                g_pending.active = false;
+            }
+            ImGui::Dummy(ImVec2(1, U(6)));
+            PauseAction ignored = PauseAction::None;
+            g_panel.page = g_online_page;
+            switch (g_online_page) {
+                case Page::Display: display_page(ignored); break;
+                case Page::Sound: sound_page(); break;
+                case Page::Controls: controls_page(); break;
+                default: general_page(); break;
+            }
+            break;
+        }
+        case OnlineTab::Players: players_page(data); break;
+        case OnlineTab::Friends: friends_page(data); break;
+        case OnlineTab::Quit: {
+            section(L("QUIT THE GAME"), true);
+            note(L("Online, your progress is the game's own save: each time the game saves, it is sent to the server, and once more when you quit."));
+            ImGui::Dummy(ImVec2(1, U(14)));
+            if (sk(L("Quit the game"), nullptr, Tone::Red, SkSize::Md)) ImGui::OpenPopup("##online_quit_q");
+            if (ask_dialog("##online_quit_q", L("Quit the game"),
+                           L("Close the game? Your last save is sent to the server; what you did since then is lost."),
+                           L("Quit"), true)) {
+                action = OnlinePanelAction::Quit;
+            }
+            break;
+        }
+    }
+    ImGui::Dummy(ImVec2(1, U(12)));
+    ImGui::EndChild();
+
+    // The footer: the online save's state on the left, the shortcuts on the right.
+    {
+        const ImVec2 lo(origin.x, origin.y + size.y - foot_h), hi(origin.x + size.x, origin.y + size.y);
+        dl->AddRectFilled(lo, hi, rgba(3, 7, 20, 0.72f), U(4), ImDrawFlags_RoundCornersBottom);
+        dl->AddLine(lo, ImVec2(hi.x, lo.y), rgba(120, 190, 255, 0.18f), 1);
+        const float cy = (lo.y + hi.y) / 2;
+        float x = lo.x + side;
+        if (!data.save_status.empty()) {
+            const ImU32 col = tone_colour(data.save_tone);
+            dl->AddCircleFilled(ImVec2(x + U(4), cy), U(4), col);
+            x += U(14);
+            const std::string line = data.save_title + " \xC2\xB7 " + data.save_status;
+            const ImVec2 ts = text_size(g_fonts.text, 12, line.c_str());
+            text_at(dl, g_fonts.text, 12, ImVec2(x, cy - ts.y / 2), kSkInk, line.c_str());
+            x += ts.x + U(20);
+        }
+        const ImVec2 ks = text_size(g_fonts.label, 12, data.shortcuts.c_str());
+        if (x + ks.x < hi.x - side) text_at(dl, g_fonts.label, 12, ImVec2(hi.x - side - ks.x, cy - ks.y / 2), kMute, data.shortcuts.c_str());
+    }
+    ImGui::End();
+    style.FontScaleMain = saved_font;
+    style.ScrollbarSize = saved_scrollbar;
+    style.ScrollbarRounding = saved_rounding;
+    g_u = saved_u;
+    return action;
+}
+
+void online_players_overlay(const OnlinePanelData& data) {
+    const ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float saved_u = g_u;
+    g_u = std::clamp(io.DisplaySize.y / 520, 0.6f, 3.0f);
+    const float pad = U(12), row_h = U(24);
+    const size_t shown = std::min<size_t>(data.players.size(), 10);
+    const float width = std::min(U(360), io.DisplaySize.x - pad * 2);
+    const ImVec2 ts = text_size(g_fonts.heavy, 13, data.players_title.c_str());
+    const char* empty = L("Nobody else here right now.");
+    const float body_h = shown ? row_h * float(shown) + (data.players.size() > shown ? U(18) : 0) : text_size(g_fonts.text, 13, empty, width - pad * 2).y;
+    const float height = pad + ts.y + U(8) + body_h + pad;
+    const ImVec2 lo((io.DisplaySize.x - width) / 2, U(52));
+    const ImVec2 hi(lo.x + width, lo.y + height);
+    dl->AddRectFilledMultiColor(lo, hi, rgba(10, 24, 62, 0.94f), rgba(10, 24, 62, 0.94f), rgba(6, 14, 40, 0.96f), rgba(6, 14, 40, 0.96f));
+    dl->AddRect(lo, hi, rgba(120, 190, 255, 0.28f));
+    const ImVec2 strip[4] = {lo, ImVec2(lo.x + width * 0.62f, lo.y), ImVec2(lo.x + width * 0.62f - U(6), lo.y + U(3)), ImVec2(lo.x, lo.y + U(3))};
+    const int first = dl->VtxBuffer.Size;
+    dl->AddConvexPolyFilled(strip, 4, kCyan);
+    ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size, lo, strip[1], kCyan, kBlue);
+    float y = lo.y + pad;
+    text_at(dl, g_fonts.heavy, 13, ImVec2(lo.x + pad, y), kYellow, data.players_title.c_str());
+    y += ts.y + U(8);
+    dl->PushClipRect(lo, hi, true);
+    if (!shown) text_at(dl, g_fonts.text, 13, ImVec2(lo.x + pad, y), kMute, empty, width - pad * 2);
+    for (size_t i = 0; i < shown; i++) {
+        const OnlinePlayerRow& p = data.players[i];
+        const float cy = y + row_h / 2;
+        const float lit = (row_h - U(8)) * std::clamp(p.nearness, 0.0f, 1.0f);
+        dl->AddRectFilled(ImVec2(lo.x + pad, y + U(4)), ImVec2(lo.x + pad + U(3), y + row_h - U(4)), rgba(120, 190, 255, 0.15f));
+        dl->AddRectFilled(ImVec2(lo.x + pad, y + row_h - U(4) - lit), ImVec2(lo.x + pad + U(3), y + row_h - U(4)), kCyan);
+        std::string name = with_glyphs(p.name, g_fonts.label);
+        if (!p.club.empty()) name += "  [" + p.club + "]";
+        const ImVec2 ns = text_size(g_fonts.label, 14, name.c_str());
+        text_at(dl, g_fonts.label, 14, ImVec2(lo.x + pad + U(12), cy - ns.y / 2), kInk, name.c_str());
+        const ImVec2 ds = text_size(g_fonts.text, 12, p.detail.c_str());
+        text_at(dl, g_fonts.text, 12, ImVec2(hi.x - pad - ds.x, cy - ds.y / 2), kMute, p.detail.c_str());
+        y += row_h;
+    }
+    if (data.players.size() > shown) {
+        char more[64];
+        std::snprintf(more, sizeof more, L("and %d more"), int(data.players.size() - shown));
+        text_at(dl, g_fonts.text, 12, ImVec2(lo.x + pad + U(12), y), kMute, more);
+    }
+    dl->PopClipRect();
+    g_u = saved_u;
+}
+
+void online_chat_log(const std::vector<OnlineChatLine>& lines, bool input_open) {
+    if (lines.empty() && !input_open) return;
+    const ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float saved_u = g_u;
+    g_u = std::clamp(io.DisplaySize.y / 520, 0.6f, 3.0f);
+    const float margin = U(10), pad = U(6), font = 13;
+    const float width = std::min(U(400), io.DisplaySize.x - margin * 2);
+    const float wrap = width - pad * 2;
+    const float bottom = io.DisplaySize.y - margin - (input_open ? U(34) : 0);
+    // Measure from the newest line up, while it fits in about a third of the screen.
+    const float max_h = io.DisplaySize.y * 0.36f;
+    struct Laid {
+        const OnlineChatLine* line;
+        std::string tag, name;  // drawn first, in colour ("" for a line of the game itself)
+        std::string text;
+        float head_w;           // the message starts after them and wraps beside them
+        float h, w;
+    };
+    std::vector<Laid> laid;
+    float total = 0;
+    for (auto it = lines.rbegin(); it != lines.rend(); ++it) {
+        if (!input_open && it->alpha <= 0.01f) continue;
+        Laid l{&*it, "", "", "", 0, 0, 0};
+        l.text = with_glyphs(it->text, g_fonts.text);
+        if (!it->name.empty()) {
+            l.tag = it->tag.empty() ? "" : it->tag + " ";
+            l.name = with_glyphs(it->name, g_fonts.label) + ": ";
+            l.head_w = text_size(g_fonts.text, font, l.tag.c_str()).x + text_size(g_fonts.label, font, l.name.c_str()).x;
+            if (l.head_w > wrap * 0.6f) l.head_w = 0;  // a very long name: the message goes under it
+        }
+        const ImVec2 ms = text_size(g_fonts.text, font, l.text.c_str(), wrap - l.head_w);
+        const float head_h = l.name.empty() || l.head_w > 0 ? 0 : text_size(g_fonts.label, font, l.name.c_str()).y;
+        l.h = head_h + ms.y + U(2);
+        l.w = std::min(wrap, l.head_w + ms.x);
+        if (total + l.h > max_h) break;
+        total += l.h;
+        laid.push_back(std::move(l));
+    }
+    if (input_open) {
+        const ImVec2 lo(margin, bottom - total - pad * 2), hi(margin + width, bottom);
+        dl->AddRectFilled(lo, hi, rgba(6, 14, 40, 0.78f), U(3));
+        dl->AddRect(lo, hi, rgba(120, 190, 255, 0.22f), U(3));
+    }
+    float y = bottom - pad;
+    for (const Laid& l : laid) {
+        y -= l.h;
+        const float a = input_open ? 1 : std::clamp(l.line->alpha, 0.0f, 1.0f);
+        if (!input_open) {  // each line on its own shadow so it reads over the game
+            dl->AddRectFilled(ImVec2(margin, y - U(1)), ImVec2(margin + l.w + pad * 2, y + l.h - U(1)), faded(rgba(6, 14, 40), 0.62f * a), U(2));
+        }
+        float x = margin + pad, ty = y;
+        if (l.line->name.empty()) {
+            text_at(dl, g_fonts.text, font, ImVec2(x, ty), faded(kYellow, a), l.text.c_str(), wrap);
+            continue;
+        }
+        if (!l.tag.empty()) {
+            text_at(dl, g_fonts.text, font, ImVec2(x, ty), faded(kMute, a), l.tag.c_str());
+            x += text_size(g_fonts.text, font, l.tag.c_str()).x;
+        }
+        text_at(dl, g_fonts.label, font, ImVec2(x, ty), faded(l.line->own ? kYellow : kCyan, a), l.name.c_str());
+        if (l.head_w > 0) {
+            x = margin + pad + l.head_w;
+        } else {
+            x = margin + pad;
+            ty += text_size(g_fonts.label, font, l.name.c_str()).y;
+        }
+        text_at(dl, g_fonts.text, font, ImVec2(x, ty), faded(kInk, a), l.text.c_str(), wrap - l.head_w);
+    }
+    g_u = saved_u;
+}
+
+ChatInputResult online_chat_input(const char* channel, const char* hint, std::string& out, bool focus_now) {
+    const ImGuiIO& io = ImGui::GetIO();
+    const float saved_u = g_u;
+    g_u = std::clamp(io.DisplaySize.y / 520, 0.6f, 3.0f);
+    const float margin = U(10), height = U(28);
+    const float width = std::min(U(400), io.DisplaySize.x - margin * 2);
+    const ImVec2 lo(margin, io.DisplaySize.y - margin - height);
+    ImGuiStyle& style = ImGui::GetStyle();
+    const float saved_font = style.FontScaleMain;
+    style.FontScaleMain = 13 * 1.2f * g_u / (style.FontSizeBase * std::max(0.01f, style.FontScaleDpi));
+    ImGui::SetNextWindowPos(lo);
+    ImGui::SetNextWindowSize(ImVec2(width, height));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::Begin("online_chat_input", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoNav);
+    ImGui::PopStyleVar();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 hi(lo.x + width, lo.y + height);
+    dl->AddRectFilled(lo, hi, rgba(6, 14, 40, 0.92f), U(3));
+    dl->AddRect(lo, hi, rgba(58, 208, 255, 0.6f), U(3));
+    // The channel, as a small chip on the left.
+    const ImVec2 cs = text_size(g_fonts.heavy, 11, channel);
+    const ImVec2 chip_lo(lo.x + U(5), lo.y + U(5)), chip_hi(chip_lo.x + cs.x + U(12), hi.y - U(5));
+    dl->AddRectFilled(chip_lo, chip_hi, rgba(31, 95, 232, 0.9f), U(2));
+    text_at(dl, g_fonts.heavy, 11, ImVec2(chip_lo.x + U(6), (lo.y + hi.y - cs.y) / 2), IM_COL32_WHITE, channel);
+    ChatInputResult result = ChatInputResult::None;
+    struct Tab {
+        static int callback(ImGuiInputTextCallbackData* data) {
+            if (data->EventFlag == ImGuiInputTextFlags_CallbackCompletion) *static_cast<bool*>(data->UserData) = true;
+            return 0;
+        }
+    };
+    bool tab_pressed = false;
+    const float x0 = chip_hi.x + U(8);
+    ImGui::SetCursorScreenPos(ImVec2(x0, lo.y + (height - ImGui::GetFrameHeight()) / 2));
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0, 0, 0, 0));
+    ImGui::SetNextItemWidth(hi.x - x0 - U(6));
+    if (focus_now) ImGui::SetKeyboardFocusHere();
+    const bool entered = ImGui::InputTextWithHint("##chat", hint, g_chat_draft, sizeof g_chat_draft,
+                                                  ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackCompletion,
+                                                  &Tab::callback, &tab_pressed);
+    ImGui::PopStyleColor(3);
+    if (entered) {
+        out = g_chat_draft;
+        g_chat_draft[0] = '\0';
+        result = ChatInputResult::Send;
+    } else if (tab_pressed) {
+        result = ChatInputResult::NextChannel;
+    } else if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        result = ChatInputResult::Cancel;
+    } else if (!focus_now && !ImGui::IsItemActive()) {
+        ImGui::SetKeyboardFocusHere(-1);  // a click elsewhere: the line keeps the keyboard
+    }
+    ImGui::End();
+    style.FontScaleMain = saved_font;
+    g_u = saved_u;
+    return result;
+}
+
+void release_inputs() {
+    if (ImGui::GetCurrentContext()) ImGui::GetIO().ClearInputKeys();
 }
 
 // ===========================================================================================

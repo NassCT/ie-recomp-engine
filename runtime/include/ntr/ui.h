@@ -141,6 +141,61 @@ void chat_notice(const char* title, const char* body, const char* icon_name, flo
 // `notice`, when not empty, is the latest chat line or server notice, in a strip under it.
 void online_badge(const char* title, const char* detail, int tone, bool left, const char* notice);
 
+// --- online session (IE1): the PokeMMO-style interface ----------------------------------------
+//
+// Online the game never stops: no pause and no pause menu. The online menu is a window over the
+// running game (its settings, the players here, the friends, Quit); the chat log fades in the
+// bottom left corner; holding the players key shows who is here. All texts are already
+// translated (L()) or are the players' own (UTF-8, sanitize_chat_text).
+
+struct OnlinePlayerRow {
+    std::string name;
+    std::string club;    // club tag, "" when none
+    std::string detail;  // "Close by", "Further away", "Busy"... translated
+    float nearness = 0;  // 1 right here, 0 far away (the bar beside the name)
+};
+struct OnlineFriendRow {
+    std::string name;
+    bool online = false;
+    std::string where;  // "Channel 1 · here", "Offline"... translated
+};
+struct OnlineChatLine {
+    std::string tag;   // "[L]", "[FR]"..., "" for a line of the game itself
+    std::string name;  // "" for a line of the game itself
+    std::string text;
+    bool own = false;
+    float alpha = 1;   // fading out
+};
+struct OnlinePanelData {
+    std::string me;            // "Mark · Channel 1 · 18 ms"
+    std::string players_title; // "Players here · 3"
+    std::vector<OnlinePlayerRow> players;
+    std::vector<OnlineFriendRow> friends;
+    std::string save_title;    // "Online save"
+    std::string save_status;   // "Sent to the server 2 min ago"...
+    int save_tone = 0;         // 0 fine (green), 1 waiting (yellow), 2 a problem (red)
+    std::string shortcuts;     // "Tab: players · T: chat · F: friends"
+};
+enum class OnlineTab { Settings, Players, Friends, Quit };
+enum class OnlinePanelAction { None, Close, Quit };
+// One frame of the online menu, between begin_overlay_frame and end_overlay_frame. The settings
+// pages are the pause menu's (Display, Sound, Controls, General), without what is off online.
+OnlinePanelAction online_panel(Config& config, const std::string& path, const SettingsOptions& options,
+                               const OnlinePanelData& data, OnlineTab& tab);
+// While the players key is held: who is here, at the top of the screen.
+void online_players_overlay(const OnlinePanelData& data);
+// The chat log in the bottom left corner, oldest first; `input_open` draws it on a backdrop,
+// fully visible, above the input line.
+void online_chat_log(const std::vector<OnlineChatLine>& lines, bool input_open);
+enum class ChatInputResult { None, Send, Cancel, NextChannel };
+// The chat's input line at the bottom left. `channel` is the channel's name ("Local"), `hint`
+// the grey text of an empty line; Send gives the text in `out` (UTF-8, may be empty).
+// `focus_now` the first frame. Enter sends, Tab changes the channel, Escape cancels.
+ChatInputResult online_chat_input(const char* channel, const char* hint, std::string& out, bool focus_now);
+// Forgets the keys and buttons ImGui saw held (the online menu or the chat input closed: their
+// releases go to the game).
+void release_inputs();
+
 // --- touch controls (phone layout) ---------------------------------------------------------
 
 // One control of the virtual gamepad (runtime/src/touch_pad.h), in output pixels of an overlay

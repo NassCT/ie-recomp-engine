@@ -402,10 +402,50 @@ In the queue: %d of %d	En la cola: %d de %d
 In the queue	En la cola
 Connecting…	Conectando…
 Connection lost	Conexión perdida
-Online, fast forward is off so that everyone plays on equal terms.	En línea, el avance rápido está desactivado para que todos jueguen en igualdad.
-Online, rewind is off so that everyone plays on equal terms.	En línea, el rebobinado está desactivado para que todos jueguen en igualdad.
-Online, savestates are off: the server keeps your progress, the same for everyone.	En línea, los guardados rápidos están desactivados: el servidor guarda tu progreso, igual para todos.
-Online, auto A is off so that everyone plays on equal terms.	En línea, la A automática está desactivada para que todos jueguen en igualdad.
-Online, Restart is off. To start again, quit the game and launch it from the launcher.	En línea, Reiniciar está desactivado. Para empezar de nuevo, sal del juego y ábrelo desde el lanzador.
 ONLINE	EN LÍNEA
-Not available online	No disponible en línea
+Global	Global
+Local	Local
+Right here	Aquí mismo
+Close by	Cerca
+Further away	Más lejos
+just now	justo ahora
+%d min ago	hace %d min
+%d h ago	hace %d h
+Channel %d	Canal %d
+Player	Jugador
+Busy	Ocupado
+PLAYERS HERE · %d	JUGADORES AQUÍ · %d
+A friend	Un amigo
+Offline	Desconectado
+Here, on your map	Aquí, en tu mapa
+Online · channel %d	En línea · canal %d
+Online	En línea
+Online save	Partida en línea
+no save file	no hay archivo de partida
+sent to the server	enviada al servidor
+being sent…	enviando…
+not sent yet, the launcher tries again	aún no enviada, el launcher lo vuelve a intentar
+saved by the game, the launcher sends it	guardada por el juego, el launcher la envía
+sent each time the game saves	se envía cada vez que el juego guarda
+players	jugadores
+chat	chat
+friends	amigos
+close	cerrar
+Game saved: your progress goes to the server.	Partida guardada: tu progreso va al servidor.
+Say something…	Escribe algo…
+Nobody else on this map and channel right now. Players who come here appear in the game and in this list.	Nadie más en este mapa y canal por ahora. Los jugadores que lleguen aparecerán en el juego y en esta lista.
+FRIENDS	AMIGOS
+None of your friends is online right now. Adding friends and accepting requests is done in the launcher, in Multiplayer.	Ninguno de tus amigos está en línea ahora. Los amigos se añaden y las solicitudes se aceptan en el launcher, en Multijugador.
+Settings	Ajustes
+Players	Jugadores
+Friends	Amigos
+QUIT THE GAME	SALIR DEL JUEGO
+Online, your progress is the game's own save: each time the game saves, it is sent to the server, and once more when you quit.	En línea, tu progreso es la partida guardada del propio juego: cada vez que el juego guarda, se envía al servidor, y una vez más al salir.
+Close the game? Your last save is sent to the server; what you did since then is lost.	¿Cerrar el juego? Tu última partida guardada se envía al servidor; lo que hiciste después se pierde.
+Nobody else here right now.	Nadie más aquí por ahora.
+and %d more	y %d más
+Players here (hold)	Jugadores aquí (mantener)
+Chat	Chat
+Shows the players around you while held.	Muestra a los jugadores a tu alrededor mientras lo mantienes.
+Opens the chat line: Enter sends, Tab changes the channel, Escape closes it.	Abre la línea del chat: Intro envía, Tab cambia de canal, Esc la cierra.
+Opens the online menu on your friends.	Abre el menú en línea en tus amigos.

@@ -34,6 +34,10 @@ inline constexpr uint64_t kMoveMinIntervalMs = 100;  // 10 Hz max steady-state m
 inline constexpr float kMovePosDeadband = 0.05f;     // World-unit jitter deadband
 inline constexpr size_t kMaxHudNoticeChars = 72;     // Single-line SDL debug text cap
 inline constexpr uint64_t kDefaultNoticeTtlMs = 5000;
+inline constexpr size_t kMaxChatLineChars = 300;      // The server's limit for one message
+inline constexpr size_t kMaxChatNameChars = 24;
+inline constexpr size_t kMaxChatLogLines = 60;        // Lines kept for the chat log
+inline constexpr size_t kMaxFriendEntries = 200;
 inline constexpr size_t kDefaultMaxMessagesPerTick = 64;
 
 // Monotonic wall-clock time in milliseconds (std::chrono::steady_clock).
@@ -408,6 +412,11 @@ ChatModeration chat_moderation_of(std::string_view code) noexcept;
 // Latin accents, collapses whitespace, and caps length to max_chars (with "..." ellipsis).
 std::string sanitize_hud_text(std::string_view input, size_t max_chars = kMaxHudNoticeChars);
 
+// Chat text kept as Unicode for the online chat log (drawn with ImGui, which has the accents and
+// the Japanese glyphs): valid UTF-8 only, ANSI escapes, control and invisible/bidi characters
+// removed, whitespace collapsed to single spaces, capped to `max_chars` code points ("…" added).
+std::string sanitize_chat_text(std::string_view input, size_t max_chars = kMaxChatLineChars);
+
 // Bounds-checked ARM9 main RAM checkpoint hash helper for real-time PvP anti-desync.
 // When ram_len == 0, hashes match metadata only and returns true. When ram_len > 0,
 // validates [ram_addr, ram_addr + ram_len) strictly inside ARM9 main RAM before hashing.
@@ -420,6 +429,29 @@ bool compute_ie1_ram_match_hash(const Arm9RamView& ram,
                                 uint8_t score_home,
                                 uint8_t score_away,
                                 uint64_t& out_hash) noexcept;
+
+// One line of the online chat log (OnlineSessionController::chat_log). Text and name are
+// sanitize_chat_text'ed; `tag` is chat_channel_tag's ("[L]", "[FR]", "[G]"...).
+struct ChatLogLine {
+    uint64_t seq = 0;          // Increases by one for each line added
+    uint64_t at_ms = 0;        // Steady clock when it arrived
+    ChatChannel channel = ChatChannelLocal{};
+    std::string tag;
+    std::string from_character_id;
+    std::string from_name;
+    std::string text;
+    bool own = false;          // Sent by this player (the server routes it back to its sender)
+};
+
+// A friend's presence, from the server's friend_status_changed events.
+struct FriendPresence {
+    std::string character_id;
+    std::string name;          // Known once seen on a map or in the chat; empty otherwise
+    bool online = false;
+    std::optional<uint32_t> map_id;
+    std::optional<uint16_t> channel_id;
+    uint64_t changed_ms = 0;
+};
 
 struct OnlineHudState {
     bool visible = false;               // Strictly false in Solo / Dormant mode
@@ -442,6 +474,7 @@ struct OnlineHudState {
     uint8_t match_desync_warnings = 0;
     std::string status_line;            // Printable ASCII badge text
     std::string notice_line;            // Printable ASCII chat/server toast (empty if expired)
+    bool notice_is_chat = false;        // notice_line is a chat message (shown in the chat log too)
     ChatModeration chat_moderation = ChatModeration::None;  // Card to show (None when expired)
     float chat_moderation_shown = 0.0f;  // 0..1, fades in and out
     int64_t mute_remaining_secs = -1;    // Known remaining mute time, -1 when unknown or over
@@ -561,6 +594,16 @@ public:
     size_t queue_len() const noexcept { return queue_len_; }
     uint64_t estimated_wait_secs() const noexcept { return estimated_wait_secs_; }
     OnlineStats bridge_stats() const noexcept { return bridge_.stats(); }
+    const std::string& local_name() const noexcept { return local_name_; }
+    const std::string& local_character_id() const noexcept { return local_character_id_; }
+    size_t online_players() const noexcept { return online_players_; }
+
+    // The chat log: the last kMaxChatLogLines messages, oldest first.
+    const std::vector<ChatLogLine>& chat_log() const noexcept { return chat_log_; }
+    // The friends the server told about (online first, then by name); at most kMaxFriendEntries.
+    std::vector<FriendPresence> friends() const;
+    // Appends a line written by the host (no channel tag, no sender): "Game saved"...
+    void add_system_chat_line(std::string text, uint64_t now_ms);
 
 private:
     void set_notice(std::string text, uint64_t now_ms);
@@ -601,6 +644,12 @@ private:
     bool mute_permanent_ = false; // The last mute the server told has no end date
 
     std::vector<ServerMessage> scratch_msgs_;
+
+    void add_chat_line(ChatLogLine line);
+    std::vector<ChatLogLine> chat_log_;
+    uint64_t chat_seq_ = 0;
+    bool notice_is_chat_ = false;
+    std::vector<FriendPresence> friends_;
 };
 
 // --- Fair play while online (Roadmap 5.2) -----------------------------------------
@@ -636,5 +685,33 @@ private:
     uint64_t since_ms_ = 0;
     bool showing_ = false;
 };
+
+// --- Automatic online save (Roadmap 5.2, docs/online/IE1-ONLINE-SAVE.md) ------------
+//
+// Online there is no savestate and no save to think about: the game's own save (NTR_SAVE) is
+// what the launcher sends to the server (PUT /v1/online/saves/current). Each time the game has
+// written it, the host writes a small signal file (NTR_ONLINE_SAVE_SIGNAL, by default
+// "<NTR_SAVE>.online.json") so that the launcher uploads it during the session instead of only
+// at exit; the launcher answers in "<signal>.status" and the online menu shows that answer.
+
+enum class OnlineSaveReason : uint8_t { GameSaved, Exit };
+
+// The signal file's content: one line of JSON,
+// {"version":1,"seq":N,"reason":"game_saved"|"exit","at_unix_ms":T,"map_id":M,"save_writes":W}.
+std::string online_save_signal_json(uint64_t seq, OnlineSaveReason reason, int64_t at_unix_ms, uint32_t map_id,
+                                    uint64_t save_writes);
+
+struct OnlineSaveStatus {
+    enum class State : uint8_t { Unknown, Pending, Uploading, Uploaded, Error };
+    State state = State::Unknown;
+    int64_t version = -1;      // The server's save version after the upload, -1 when unknown
+    int64_t at_unix_ms = 0;    // When the launcher wrote this state
+    std::string error;         // The server's error code ("rate_limited", "version_mismatch"...), ASCII
+};
+
+// Reads the launcher's "<signal>.status" file: {"state":"pending"|"uploading"|"uploaded"|
+// "error","version":N,"at_unix_ms":T,"error":"code"}. Unknown keys are ignored; false when
+// "state" is missing or unknown.
+bool parse_online_save_status(std::string_view json, OnlineSaveStatus& out);
 
 }  // namespace ntr::online

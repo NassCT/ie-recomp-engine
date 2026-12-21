@@ -192,7 +192,9 @@ button_icons = auto
 ; time), pause (pauses and resumes, without a menu; twice quickly freezes the image without
 ; darkening it), swap_screens (the two screens trade places), touch (hold: the stylus touches the
 ; bottom screen at the gamepad's cursor) and touch_tap (a short touch there). Screenshots go to
-; the screenshots folder, as PNG.
+; the screenshots folder, as PNG. Online only (IE1): online_players (hold: the players here),
+; online_chat (the chat line) and online_friends (the online menu on the friends); they may use
+; the keys of fast_forward and turbo, which do nothing online.
 [keyboard]
 by_position = true
 A = V
@@ -224,6 +226,9 @@ pause = P
 swap_screens = F4
 touch =
 touch_tap =
+online_players = Tab
+online_chat = T
+online_friends = F
 
 ; Gamepad: the same buttons and shortcuts. Buttons by position: south, east, west, north
 ; (DS A = east, as on a Nintendo controller); also back, start, guide, leftshoulder,
@@ -264,6 +269,9 @@ pause =
 swap_screens =
 touch = leftstick
 touch_tap = rightstick
+online_players = lefttrigger
+online_chat =
+online_friends = righttrigger
 cursor_stick = right
 cursor_speed = 4
 cursor_acceleration = true
@@ -451,7 +459,10 @@ button_icons = auto
 ; pause et reprend, sans menu ; deux fois vite fige l'image sans l'assombrir), swap_screens
 ; (les deux écrans échangent leur place), touch (maintenir : le stylet touche l'écran du bas au
 ; curseur de la manette) et touch_tap (une touche brève à cet endroit). Les captures
-; (screenshot) vont dans le dossier screenshots, en PNG.
+; (screenshot) vont dans le dossier screenshots, en PNG. En ligne seulement (IE1) :
+; online_players (maintenir : les joueurs ici), online_chat (la ligne du chat) et online_friends
+; (le menu en ligne sur les amis) ; ils peuvent prendre les touches de fast_forward et de turbo,
+; qui ne font rien en ligne.
 [keyboard]
 by_position = true
 A = V
@@ -483,6 +494,9 @@ pause = P
 swap_screens = F4
 touch =
 touch_tap =
+online_players = Tab
+online_chat = T
+online_friends = F
 
 ; Manette : les mêmes boutons et raccourcis. Boutons par leur position : south, east, west,
 ; north (A de la DS = east, comme sur une manette Nintendo) ; aussi back, start, guide,
@@ -523,6 +537,9 @@ pause =
 swap_screens =
 touch = leftstick
 touch_tap = rightstick
+online_players = lefttrigger
+online_chat =
+online_friends = righttrigger
 cursor_stick = right
 cursor_speed = 4
 cursor_acceleration = true

@@ -496,7 +496,8 @@ class Ie1OnlineHooksTest(unittest.TestCase):
         self.assertIn("if (just(kBindFastForwardToggle)) g_in.ff_latched = !g_in.ff_latched;", refresh)
         self.assertIn("if (just(kBindTurboToggle)) g_in.turbo_latched = !g_in.turbo_latched;", refresh)
         menu = body("bool open_menu(bool over_pause = false)")
-        self.assertIn("opts.online = online_rules();", menu)
+        self.assertTrue(menu.lstrip().startswith("if (online_rules()) {  // online there is no pause menu"))
+        self.assertIn("opts.online = online_rules();", body("ui::SettingsOptions menu_options()"))
         self.assertIn("if (online_rules()) break;  // not in the online menu (fair play)", menu)
         self.assertIn("fair_play_blocked(online::FairPlayLock::Restart);", menu)
         present = body("void host_present(const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom, int bottom_scale,\n                  int bottom_margin)")
@@ -520,21 +521,58 @@ class Ie1OnlineHooksTest(unittest.TestCase):
         self.assertIsNotNone(hidden)
         assert hidden is not None
         for key in ("fast_forward", "fast_forward_toggle", "turbo", "turbo_toggle", "rewind", "save_state",
-                    "load_state", "state_slot_prev", "state_slot_next"):
+                    "load_state", "state_slot_prev", "state_slot_next", "pause"):
             self.assertIn(f'"{key}"', hidden.group(1))
-        for kept in ("menu", "screenshot", "fullscreen", "pause", "swap_screens", "debug_dump"):
+        for kept in ("menu", "screenshot", "fullscreen", "swap_screens", "debug_dump"):
             self.assertNotIn(f'"{kept}"', hidden.group(1))
         self.assertNotIn("BeginDisabled(restart_off)", ui_src)
         self.assertNotIn("online_states_off", ui_src)
 
-    def test_fair_play_texts_translated(self) -> None:
+    def test_online_interface_static_guards(self) -> None:
+        """Online (the owner's PokeMMO model, 2026-12-21): the game never stops, the menu key opens
+        the online menu over the running game, the blocked keys do nothing and show nothing, and
+        the online shortcuts are there. Solo keeps the pause and the pause menu."""
+        host_src = (ROOT / "runtime" / "src" / "host.cpp").read_text(encoding="utf-8")
+        ui_src = (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8")
+        cfg_src = (ROOT / "runtime" / "src" / "config.cpp").read_text(encoding="utf-8")
+
+        def body(signature: str) -> str:
+            m = re.search(re.escape(signature) + r"\s*\{(.*?)\n\}", host_src, flags=re.DOTALL)
+            self.assertIsNotNone(m, f"{signature} must exist in host.cpp")
+            assert m is not None
+            return m.group(1)
+
+        tail = body("void end_windowed_frame()")
+        self.assertIn("if (online_rules()) {  // the game never stops online", tail)
+        self.assertIn("online_open_panel(ui::OnlineTab::Settings);", tail)
+        self.assertIn("online_save_tick();", tail)
+        # Solo: the pause and the pause menu exactly as before, in the other branch.
+        self.assertRegex(tail, r"\} else \{\s*if \(g_in.want_pause\) run_pause\(\);\s*if \(g_in.want_menu\) open_menu\(\);\s*\}")
+        self.assertTrue(body("void run_pause()").lstrip().startswith("if (online_rules()) {  // the game never stops online"))
+        refresh = body("void refresh_input()")
+        self.assertTrue(refresh.lstrip().startswith("if (online_ui_captures()) {"))
+        self.assertIn("if (just(kBindPause) && !online) g_in.want_pause = true;", refresh)
+        self.assertIn("if (just(kBindOnlineChat)) online_open_chat();", refresh)
+        self.assertIn("if (just(kBindOnlineFriends)) online_open_panel(ui::OnlineTab::Friends);", refresh)
+        self.assertIn("bool online_ui_captures() { return online_rules() && (g_onl.panel || g_onl.chat); }", host_src)
+        self.assertTrue(body("void online_save_tick()").lstrip().startswith("if (!online_rules()) return;"))
+        self.assertIn("else if (online_ui_captures() && online_ui_event(ev)) {", body("void handle_events()"))
+        # No "not available online" card any more: the blocked keys simply do nothing.
+        self.assertNotIn("Not available online", host_src)
+        self.assertNotIn("g_fair_play.shown(", host_src)
+        self.assertIn('NTR_LOG("[online] fair play: %s is off while online\\n"', host_src)
+        # The online shortcuts: bound by default, in the online menu's Controls page only.
+        self.assertIn('"online_players", "online_chat", "online_friends"};', host_src)
+        for default in ("online_players = Tab\n", "online_chat = T\n", "online_friends = F\n",
+                        "online_players = lefttrigger\n", "online_friends = righttrigger\n"):
+            self.assertEqual(cfg_src.count(default), 2, default)
+        self.assertIn("if (g_session.options.online) {\n        section(L(\"ONLINE\"));", ui_src)
+        self.assertIn("if (can_share_input(g_pending.key.c_str(), actions[a].key)) continue;", ui_src)
+
+    def test_online_texts_translated(self) -> None:
         keys = [
-            " \u2014 Online", "ONLINE", "Not available online",
-            "Online, fast forward is off so that everyone plays on equal terms.",
-            "Online, rewind is off so that everyone plays on equal terms.",
-            "Online, savestates are off: the server keeps your progress, the same for everyone.",
-            "Online, auto A is off so that everyone plays on equal terms.",
-            "Online, Restart is off. To start again, quit the game and launch it from the launcher.",
+            " \u2014 Online", "ONLINE", "Online", "Settings", "Players", "Friends", "Say something\u2026",
+            "Online save", "Game saved: your progress goes to the server.", "Players here (hold)", "Chat",
         ]
         for lang in ("fr", "it", "ja", "es", "de"):
             entries = {}

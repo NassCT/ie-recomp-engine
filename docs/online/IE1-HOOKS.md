@@ -142,19 +142,55 @@ European `YEEF`, `YEEP`, `YEEI`, and `YEES` cartridges share the same world:
 - **Diagnostic status pill (`draw_online_hud` in `host.cpp`)**: the ASCII `status_line`
   (`Online Ch N | M nearby | Rms`, `Online: Queue P/L (~Ws)`, `PvP`/`Spec`/`OPP DC`) drawn with
   `SDL_RenderDebugText`, now only in diagnostic mode (`host_verbose_logs()`).
-- **Fair play (`online_rules()` in `host.cpp`, `FairPlayNotices`)**: the server has the last
-  word, so for the whole online session fast forward (held and toggled, every speed, touch
-  button and `NTR_FAST_FORWARD`), rewind (and its captures), savestates (F5/F9, the pause
-  menu, bot `state save/load`, `NTR_STATE_SAVE/_LOAD`, the Android resume slot), auto A
-  (held and toggled), `NTR_POKE` and the pause menu's Restart are off. A blocked press shows a
-  translated card (« Not available online » and the reason) at the top centre, once per action
-  and at most every `kFairPlayRepeatMs` (10 s). The pause menu is a slimmer one online
-  (`SettingsOptions::online`): the Savestates and Mods pages, Restart, the fast forward and
-  rewind settings (General) and the shortcut rows that do nothing online (`fast_forward`,
-  `fast_forward_toggle`, `turbo`, `turbo_toggle`, `rewind`, `save_state`, `load_state`,
-  `state_slot_prev`, `state_slot_next`) are not shown at all; the touch fast forward button is
-  hidden. A reset requested by the game itself still restarts. Solo mode is unchanged:
-  `online_rules()` is `g_online.is_active()`, false without a ticket.
+- **Fair play (`online_rules()` in `host.cpp`)**: the server has the last word, so for the
+  whole online session fast forward (held and toggled, every speed, touch button and
+  `NTR_FAST_FORWARD`), rewind (and its captures), savestates (F5/F9, bot `state save/load`,
+  `NTR_STATE_SAVE/_LOAD`, the Android resume slot), auto A (held and toggled), `NTR_POKE` and
+  Restart are off. Their keys simply do nothing online (owner's decision, 2026-12-21): no card,
+  only a `[online] fair play: … is off while online` log line, once per action and at most every
+  `kFairPlayRepeatMs` (`FairPlayNotices` now only paces that line). The touch fast forward
+  button is hidden. A reset requested by the game itself still restarts. Solo mode is
+  unchanged: `online_rules()` is `g_online.is_active()`, false without a ticket.
+- **No pause online, the online menu instead (PokeMMO model, owner's decision 2026-12-21)**: the
+  game never stops online. `end_windowed_frame` never calls `run_pause` / `open_menu` (both also
+  return at once when `online_rules()`); the pause key does nothing; the menu key (Escape, the
+  guide button, Android back) opens and closes the **online menu** (`ui::online_panel`), a window
+  drawn in the overlay frame over the running game: tabs Settings (the pause menu's Display,
+  Sound, Controls and General pages, without what is off online), Players (this map and channel,
+  nearest first: name, club tag, « Right here » / « Close by » / « Further away » or « Busy »;
+  there is no per-player ping in the protocol, the player's own ping is in the header), Friends
+  (`friend_status_changed` events: online first, « Here, on your map » / « Online · channel N »
+  / « Offline »; a friend's name is found on the map or in the chat, else « A friend »; adding
+  friends is done in the launcher) and Quit (with a confirmation). Its footer shows the online
+  save's state and the shortcuts. Settings changed there are applied after the frame
+  (`OnlineUi::settings_dirty`), Quit at the end of the frame.
+- **Inputs while the menu or the chat line is open (`online_ui_captures`, `online_ui_event`)**:
+  keys, text, mouse, touch and controller events go to ImGui only; the game gets no button
+  (the team stands still, the game and the other players go on). Closing gives the inputs back
+  (`forget_held_keys`, `ui::release_inputs`).
+- **Multiplayer shortcuts (`kBindOnlinePlayers`, `kBindOnlineChat`, `kBindOnlineFriends`)**:
+  `online_players` (hold: who is here, `ui::online_players_overlay`), `online_chat` (the chat
+  line) and `online_friends` (the online menu on Friends). Defaults: keyboard Tab, T, F;
+  controller left trigger (players) and right trigger (friends), no chat (it needs a keyboard).
+  They are set in the online menu's Controls page (section « ONLINE », only shown online) and
+  may share an input with the solo shortcuts that do nothing online (`can_share_input` in
+  `ui.cpp`: Tab is also fast forward, F auto A, the triggers rewind and fast forward). Enter
+  stays the DS Start button, so the chat key is T.
+- **Chat line and chat log (`ui::online_chat_input`, `ui::online_chat_log`)**: the chat key opens
+  a one-line box at the bottom left; Enter sends (`send_chat`, text through
+  `sanitize_chat_text`, at most 300 characters), Tab cycles the channel (Local = this map, the
+  interface's language, Global; Global is skipped for players under 16), Escape closes. The
+  server routes a message back to its sender, so no local echo. The log
+  (`OnlineSessionController::chat_log`, the last `kMaxChatLogLines` = 60) is drawn at the bottom
+  left: each line stays 12 s then fades, all lines on a backdrop while the line is open. Names
+  and texts keep their Unicode (`sanitize_chat_text`: valid UTF-8 only, no escapes, controls,
+  bidi or invisible characters, no private use), and the characters the fonts cannot draw
+  (emoji) are dropped when drawn. A chat message no longer goes in the strip under the badge
+  (`OnlineHudState::notice_is_chat`), which keeps the server's other news. The moderation cards
+  below are unchanged. The owner's « Enter/T » for the chat: T only, Enter being Start.
+- **Automatic online save**: see `docs/online/IE1-ONLINE-SAVE.md` (signal file written each
+  time the game saves, the launcher uploads it; « Game saved: your progress goes to the
+  server. » in the chat log).
 - **Chat moderation card (`draw_chat_notice` in `host.cpp`, `ui::chat_notice`)**: the gateway
   errors `profanity_blocked`, `links_not_allowed`, `muted`, `chat_rate_limited` and
   `chat_restricted_under_16` (`chat_moderation_of`) are not shown as the server's English text but

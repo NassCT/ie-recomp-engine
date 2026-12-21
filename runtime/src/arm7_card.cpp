@@ -10,6 +10,7 @@
 // CARDiCommandArg block (0x60 bytes). Every other word is a request id. Its arguments
 // sit in the block (+0x0C source, +0x10 destination, +0x14 length); the result goes to
 // +0x00 and the request is acknowledged on tag 11 with the error bit set.
+#include <atomic>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -58,6 +59,7 @@ uint32_t g_arg_block = 0;      // guest address of CARDiCommandArg
 bool g_next_is_block = false;  // the last word was request 0
 std::vector<uint8_t> g_backup(kBackupSize, 0xFF);
 fs::path g_backup_file;
+std::atomic<uint64_t> g_backup_writes{0};  // complete writes of the save file (card_save_writes)
 
 uint8_t& backup_at(uint32_t offset) { return g_backup[offset % kBackupSize]; }
 
@@ -92,6 +94,7 @@ void write_backup_file(const fs::path& file, const std::vector<uint8_t>& data) {
         ok = wrote == data.size() && flushed && closed;
     }
     if (ok) fs::rename(tmp, file, ec);
+    if (ok && !ec) g_backup_writes.fetch_add(1, std::memory_order_release);
     if (!ok || ec) {
         NTR_LOG("[card] could not write %s: %s\n", utf8_string(file).c_str(),
                 ok ? ec.message().c_str() : "incomplete write");
@@ -303,6 +306,10 @@ void arm7_card_init(const std::string& save_path) {
 }
 
 const std::vector<uint8_t>& card_save_data() { return g_backup; }
+
+uint64_t card_save_writes() { return g_backup_writes.load(std::memory_order_acquire); }
+
+std::string card_save_path() { return g_backup_file.empty() ? std::string() : utf8_string(g_backup_file); }
 
 void card_frame() {
     if (!g_backup_dirty) return;

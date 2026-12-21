@@ -402,10 +402,50 @@ In the queue: %d of %d	In der Warteschlange: %d von %d
 In the queue	In der Warteschlange
 Connecting…	Verbinden…
 Connection lost	Verbindung verloren
-Online, fast forward is off so that everyone plays on equal terms.	Online ist Vorspulen aus, damit alle unter gleichen Bedingungen spielen.
-Online, rewind is off so that everyone plays on equal terms.	Online ist Zurückspulen aus, damit alle unter gleichen Bedingungen spielen.
-Online, savestates are off: the server keeps your progress, the same for everyone.	Online sind Schnellspeicherungen aus: Der Server speichert deinen Fortschritt, für alle gleich.
-Online, auto A is off so that everyone plays on equal terms.	Online ist Auto-A aus, damit alle unter gleichen Bedingungen spielen.
-Online, Restart is off. To start again, quit the game and launch it from the launcher.	Online ist Neu starten aus. Um neu anzufangen, beende das Spiel und starte es im Launcher.
 ONLINE	ONLINE
-Not available online	Online nicht verfügbar
+Global	Global
+Local	Lokal
+Right here	Direkt hier
+Close by	In der Nähe
+Further away	Weiter weg
+just now	gerade eben
+%d min ago	vor %d Min.
+%d h ago	vor %d Std.
+Channel %d	Kanal %d
+Player	Spieler
+Busy	Beschäftigt
+PLAYERS HERE · %d	SPIELER HIER · %d
+A friend	Ein Freund
+Offline	Offline
+Here, on your map	Hier, auf deiner Karte
+Online · channel %d	Online · Kanal %d
+Online	Online
+Online save	Online-Spielstand
+no save file	keine Spielstanddatei
+sent to the server	an den Server gesendet
+being sent…	wird gesendet…
+not sent yet, the launcher tries again	noch nicht gesendet, der Launcher versucht es erneut
+saved by the game, the launcher sends it	vom Spiel gespeichert, der Launcher sendet ihn
+sent each time the game saves	wird bei jedem Speichern des Spiels gesendet
+players	Spieler
+chat	Chat
+friends	Freunde
+close	schließen
+Game saved: your progress goes to the server.	Spiel gespeichert: Dein Fortschritt geht an den Server.
+Say something…	Schreib etwas…
+Nobody else on this map and channel right now. Players who come here appear in the game and in this list.	Gerade ist sonst niemand auf dieser Karte und in diesem Kanal. Spieler, die hierherkommen, erscheinen im Spiel und in dieser Liste.
+FRIENDS	FREUNDE
+None of your friends is online right now. Adding friends and accepting requests is done in the launcher, in Multiplayer.	Gerade ist keiner deiner Freunde online. Freunde fügst du im Launcher unter Mehrspieler hinzu, dort nimmst du auch Anfragen an.
+Settings	Einstellungen
+Players	Spieler
+Friends	Freunde
+QUIT THE GAME	SPIEL BEENDEN
+Online, your progress is the game's own save: each time the game saves, it is sent to the server, and once more when you quit.	Online ist dein Fortschritt der Spielstand des Spiels selbst: Jedes Mal, wenn das Spiel speichert, geht er an den Server, und noch einmal, wenn du beendest.
+Close the game? Your last save is sent to the server; what you did since then is lost.	Spiel schließen? Dein letzter Spielstand wird an den Server gesendet; was du danach gemacht hast, geht verloren.
+Nobody else here right now.	Gerade ist sonst niemand hier.
+and %d more	und %d weitere
+Players here (hold)	Spieler hier (gedrückt halten)
+Chat	Chat
+Shows the players around you while held.	Zeigt die Spieler um dich herum, solange du sie gedrückt hältst.
+Opens the chat line: Enter sends, Tab changes the channel, Escape closes it.	Öffnet die Chatzeile: Eingabe sendet, Tab wechselt den Kanal, Esc schließt sie.
+Opens the online menu on your friends.	Öffnet das Online-Menü bei deinen Freunden.

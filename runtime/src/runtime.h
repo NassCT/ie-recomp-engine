@@ -607,6 +607,10 @@ void card_state(StateIo& io);
 void card_frame();  // every frame: the save file follows the game's writes (on another thread)
 void card_flush();  // at exit: the save file written and done
 const std::vector<uint8_t>& card_save_data();  // backup memory as the game last wrote it
+// Times the save file has been written in full since the start (online save signal, host.cpp),
+// and its path ("" without NTR_SAVE).
+uint64_t card_save_writes();
+std::string card_save_path();
 void rtc_state(StateIo& io);
 
 // Runs the game on the `game` fiber while this (main) fiber performs the savestate work the

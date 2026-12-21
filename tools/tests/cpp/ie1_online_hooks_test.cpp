@@ -1900,6 +1900,94 @@ void test_fair_play_notices() {
     expect(n.blocked(FairPlayLock::FastForward, 1000 + kFairPlayRepeatMs + 1), "fair play: reset forgets what was told");
 }
 
+// The PokeMMO-style interface (roadmap 5.2): the chat log keeps Unicode, the friends' presence,
+// and the automatic online save's signal and status files.
+void test_online_interface_state() {
+    // sanitize_chat_text keeps accents and Japanese, drops escapes, controls, bidi and private use.
+    expect(sanitize_chat_text("Salut \xC3\x89quipe !") == "Salut \xC3\x89quipe !", "chat text: accents kept");
+    expect(sanitize_chat_text("\xE3\x81\x93\xE3\x82\x93\xE3\x81\xAB\xE3\x81\xA1\xE3\x81\xAF") ==
+               "\xE3\x81\x93\xE3\x82\x93\xE3\x81\xAB\xE3\x81\xA1\xE3\x81\xAF",
+           "chat text: Japanese kept");
+    expect(sanitize_chat_text("\x1b[31mred\x1b[0m\x07 \xE2\x80\xAE" "evil\t\n  x") == "red evil x",
+           "chat text: ANSI, BEL, bidi override and runs of spaces removed");
+    expect(sanitize_chat_text("a\xEE\x80\x80" "b\xFF" "c") == "abc", "chat text: private use and invalid UTF-8 dropped");
+    expect(sanitize_chat_text("   ") == "", "chat text: blank becomes empty");
+    expect(sanitize_chat_text("\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9", 4) == "\xC3\xA9\xC3\xA9\xC3\xA9\xE2\x80\xA6",
+           "chat text: capped by code points with an ellipsis, never inside a character");
+
+    OnlineSessionController ctrl;
+    OnlineConfig cfg;
+    cfg.server_url = "wss://online.example.org/v1/online/ws";
+    cfg.ticket = "iet_NEVER_LEAK_MOCK_SECRET_3";
+    OnlineSessionOptions opts;
+    opts.bridge_options.keepalive_interval_ms = 0;
+    opts.bridge_options.transport_factory = [](const ParsedServerUrl&) {
+        return std::make_unique<MockWssTransport>(std::vector<ServerMessage>{
+            ServerWelcome{"char-me", "Mark", Cartridge::Ie1Fr, 4, 1, 3, 200, false},
+            ServerPresenceSnapshot{4, 1, {PlayerPresence{"char-axel", "Axel", Cartridge::Ie1Fr, 4, 1, 1.0f, 0.0f, 0.0f, 1, 0, false}}},
+        });
+    };
+    expect(ctrl.start("YEEF", cfg, opts), "online ui: start");
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < deadline && (!ctrl.is_welcomed() || ctrl.tracker().count() == 0)) {
+        ctrl.tick(1000);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    expect(ctrl.is_welcomed() && ctrl.local_name() == "Mark", "online ui: welcomed with the player's name");
+
+    ctrl.apply_server_message(ServerChatMessage{"m1", ChatChannelLocal{4}, "char-axel", "Axel", "Salut \xC3\xA0 tous \x1b[1m!", 1}, 2000);
+    ctrl.apply_server_message(ServerChatMessage{"m2", ChatChannelLanguage{"fr"}, "char-me", "Mark", "Coucou", 2}, 2100);
+    expect(ctrl.chat_log().size() == 2, "online ui: two chat lines kept");
+    const ChatLogLine& first = ctrl.chat_log()[0];
+    expect(first.tag == "[L]" && first.from_name == "Axel" && first.text == "Salut \xC3\xA0 tous !" && !first.own &&
+               first.at_ms == 2000,
+           "online ui: chat line keeps the accents, without the escape");
+    expect(ctrl.chat_log()[1].own && ctrl.chat_log()[1].tag == "[FR]", "online ui: own line recognised, language tag");
+    expect(ctrl.chat_log()[1].seq == first.seq + 1, "online ui: chat lines numbered in order");
+    const OnlineHudState hud = ctrl.hud_state(2100);
+    expect(hud.notice_is_chat, "online ui: the badge's strip knows the latest notice is chat");
+    ctrl.add_system_chat_line("Partie sauvegard\xC3\xA9" "e", 2200);
+    expect(ctrl.chat_log().back().from_name.empty() && ctrl.chat_log().back().tag.empty(), "online ui: a line of the game itself");
+    for (int i = 0; i < int(kMaxChatLogLines) + 5; i++) {
+        ctrl.apply_server_message(ServerChatMessage{"x", ChatChannelGlobal{}, "char-axel", "Axel", "spam " + std::to_string(i), 3}, 3000);
+    }
+    expect(ctrl.chat_log().size() == kMaxChatLogLines && ctrl.chat_log().back().text == "spam " + std::to_string(kMaxChatLogLines + 4),
+           "online ui: the chat log keeps the last lines only");
+
+    // Friends: presence events, names found on the map, online first.
+    ctrl.apply_server_message(ServerFriendStatusChanged{"char-zed", false, std::nullopt, std::nullopt}, 4000);
+    ctrl.apply_server_message(ServerFriendStatusChanged{"char-axel", true, 4u, uint16_t(1)}, 4100);
+    std::vector<FriendPresence> friends = ctrl.friends();
+    expect(friends.size() == 2 && friends[0].character_id == "char-axel" && friends[0].online && friends[0].name == "Axel" &&
+               friends[0].map_id == 4u,
+           "online ui: online friend first, named from the map");
+    expect(!friends[1].online && friends[1].name.empty() && !friends[1].map_id, "online ui: offline friend without a place");
+    ctrl.apply_server_message(ServerFriendStatusChanged{"char-axel", false, 4u, uint16_t(1)}, 4200);
+    friends = ctrl.friends();
+    expect(friends.size() == 2 && !friends[0].online && !friends[0].map_id, "online ui: a friend who leaves has no place");
+    ctrl.apply_server_message(ServerFriendStatusChanged{"", true, std::nullopt, std::nullopt}, 4300);
+    expect(ctrl.friends().size() == 2, "online ui: an event without a character is ignored");
+    ctrl.stop();
+    expect(ctrl.chat_log().empty() && ctrl.friends().empty(), "online ui: a new session starts without chat or friends");
+
+    // The automatic online save.
+    expect(online_save_signal_json(3, OnlineSaveReason::GameSaved, 1765850000123, 3621, 7) ==
+               "{\"version\":1,\"seq\":3,\"reason\":\"game_saved\",\"at_unix_ms\":1765850000123,\"map_id\":3621,\"save_writes\":7}\n",
+           "online save: signal line");
+    expect(online_save_signal_json(4, OnlineSaveReason::Exit, 1, 0, 8).find("\"reason\":\"exit\"") != std::string::npos,
+           "online save: exit signal");
+    OnlineSaveStatus st;
+    expect(parse_online_save_status("{\"state\":\"uploaded\",\"version\":12,\"at_unix_ms\":1765850000999}", st) &&
+               st.state == OnlineSaveStatus::State::Uploaded && st.version == 12 && st.at_unix_ms == 1765850000999,
+           "online save: uploaded status read");
+    expect(parse_online_save_status("{ \"error\" : \"rate_limited<script>\", \"state\" : \"error\" }", st) &&
+               st.state == OnlineSaveStatus::State::Error && st.error == "rate_limitedscript" && st.version == -1,
+           "online save: error status read, code kept to safe characters");
+    expect(!parse_online_save_status("{\"state\":\"done\"}", st), "online save: unknown state refused");
+    expect(!parse_online_save_status("{\"version\":3}", st), "online save: state required");
+    expect(!parse_online_save_status("not json", st), "online save: garbage refused");
+}
+
 int main(int argc, char** argv) {
     if (argc == 4 && std::strcmp(argv[1], "--live") == 0) {
         return run_live_integration(argv[2], argv[3]);
@@ -1915,8 +2003,10 @@ int main(int argc, char** argv) {
     test_remote_player_projection();
     test_remote_player_sprites();
     test_fair_play_notices();
+    test_online_interface_state();
     verify_log_hygiene("iet_NEVER_LEAK_MOCK_SECRET_1");
     verify_log_hygiene("iet_NEVER_LEAK_MOCK_SECRET_2");
+    verify_log_hygiene("iet_NEVER_LEAK_MOCK_SECRET_3");
     verify_log_hygiene("iet_NEVER_LEAK_MOCK_SECRET_PVP");
     verify_log_hygiene("iet_NEVER_LEAK_SCOPE_REJECTED_SECRET");
 
