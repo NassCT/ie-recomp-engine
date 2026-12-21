@@ -455,6 +455,20 @@ class Ie1OnlineHooksTest(unittest.TestCase):
             "draw_online_hud() must immediately return when g_online is inactive",
         )
 
+    def test_remote_sprites_solo_guard(self) -> None:
+        # Remote players join the 3D frame through a gpu3d swap hook: installed only for an online
+        # session or the development ghost test, never in Solo mode.
+        host_src = (ROOT / "runtime" / "src" / "host.cpp").read_text(encoding="utf-8")
+        start_fn = re.search(r"void start_online_if_enabled\(\)\s*\{(.*?)\n\}", host_src, flags=re.DOTALL)
+        self.assertIsNotNone(start_fn)
+        assert start_fn is not None
+        body = start_fn.group(1)
+        self.assertIn("const bool online = g_online.start_from_env(", body)
+        self.assertIn("if (online || ghost_test_mode()) gpu3d_set_swap_hook(remote_players_swap_hook);", body)
+        self.assertEqual(host_src.count("gpu3d_set_swap_hook("), 1)
+        gpu_src = (ROOT / "runtime" / "src" / "gpu3d.cpp").read_text(encoding="utf-8")
+        self.assertIn("if (g_swap_hook && !gx.building.empty()) g_swap_hook(tween_replaying());", gpu_src)
+
 
     def test_host_online_fair_play_static_guards(self) -> None:
         """Online (roadmap 5.2): the server has the last word, so fast forward, rewind,

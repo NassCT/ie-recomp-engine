@@ -139,7 +139,36 @@ void gpu3d_set_widescreen(int margin);
 int gpu3d_margin();
 int gpu3d_widescreen();  // the margin asked for (video.widescreen), whatever the frame shows
 int gpu3d_wide_perspective_margin();  // active widescreen margin for full-width perspective 3D, else 0
-void gpu3d_note_sprite_cull(bool wide_kept);  // NTR_LOG_3D stats for Sprite3D_IsOnScreen widening
+void gpu3d_note_sprite_cull(bool wide_kept);
+// Host polygons drawn in the game's 3D frame (IE1 online: remote players, see
+// docs/online/IE1-REMOTE-PLAYERS.md). The hook runs at every SWAP_BUFFERS, before the list is
+// sorted and frozen (also for the in-between frames, `in_between` true); inside it the host reads
+// the polygons the game sent this frame and may copy some of them, moved in clip space.
+using Gpu3dSwapHook = void (*)(bool in_between);
+void gpu3d_set_swap_hook(Gpu3dSwapHook hook);
+struct Gpu3dPolygonView {
+    int count = 0;
+    float x[10] = {}, y[10] = {};  // screen position in native pixels (x includes the widescreen margin)
+    float w[10] = {};              // clip w (depth)
+    float u[10] = {}, v[10] = {};  // texture coordinates in texels
+    uint32_t attr = 0, teximage = 0, palette = 0;
+    bool translucent = false;
+    int margin = 0;  // widescreen margin baked into x
+};
+size_t gpu3d_pending_polygons();
+bool gpu3d_pending_polygon(size_t index, Gpu3dPolygonView& out);
+// Emits a copy of polygon `index` with clip_delta (20.12 clip space) added to every vertex, the
+// texture coordinates replaced by u/v when uv_count is the polygon's vertex count, and, when
+// host_tex is non-zero, the texture taken from that host texture (with `teximage` for its size
+// and format). Clipped and culled like a polygon of the game. False when nothing was added.
+bool gpu3d_clone_pending_polygon(size_t index, const int32_t clip_delta[4], const float* u, const float* v,
+                                 int uv_count, uint16_t host_tex, uint32_t teximage);
+// Copies a texture as VRAM holds it now into a host texture and returns its slot (1..), the same
+// slot for the same picture (hash_out: its content hash); 0 when it cannot be kept.
+uint16_t gpu3d_host_texture_capture(uint32_t teximage, uint32_t palette, uint64_t* hash_out);
+// Whether the last rendered 3D frame has something nearer than clip_near at native pixel (x, y)
+// (x counts the widescreen margin): 1 hidden, 0 not hidden, -1 unknown.
+int gpu3d_depth_hidden(float x, float y, const int32_t clip_near[4]);  // NTR_LOG_3D stats for Sprite3D_IsOnScreen widening
 const uint16_t* gpu3d_hi_row_color(uint32_t row);
 const uint8_t* gpu3d_hi_row_alpha(uint32_t row);
 // 1 where the top polygon is drawn like a 2D sprite (sharp pixel art); null when unknown.

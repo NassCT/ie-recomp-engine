@@ -141,6 +141,7 @@ struct Polygon {
     uint32_t palette = 0;   // PLTT_BASE
     bool translucent = false;
     bool w_depth = false;          // W buffering (SWAP_BUFFERS bit 1)
+    uint16_t host_tex = 0;         // a host texture (gpu3d_host_texture_capture) instead of VRAM, 0: none
     float y_top = 0, y_bottom = 0;  // screen extent
     // Only valid while the list renders:
     const Texel* decoded = nullptr;          // the texture, decoded (texture cache)
@@ -511,12 +512,11 @@ int g_building_margin = 0;  // margin baked into the polygons currently in gx.bu
 int g_frozen_margin = 0;    // margin baked into gx.frozen
 int g_light_margin = 0;     // margin baked into g_light_list
 
-void emit_polygon(const Vertex* verts, int n) {
+void emit_polygon_as(const Vertex* verts, int n, uint32_t attr, uint32_t teximage, uint32_t palette) {
     if (gx.building.empty()) g_building_margin = g_margin_wanted;
     const int margin = g_building_margin;
     const size_t max_polys = margin > 0 ? kMaxPolygonsWide : kMaxPolygons;
     if (gx.building.size() >= max_polys) return;
-    const uint32_t attr = gx.attr;
     const bool front = faces_front(verts);
     if (!(attr & (front ? 0x80u : 0x40u))) {  // bit 7: draw front faces, bit 6: back faces
         gx.n_culled++;
@@ -549,9 +549,9 @@ void emit_polygon(const Vertex* verts, int n) {
     Polygon& poly = gx.building.emplace_back();
     poly.count = count;
     poly.attr = attr;
-    poly.teximage = gx.teximage;
-    poly.palette = gx.palette;
-    poly.translucent = is_translucent(attr, gx.teximage);
+    poly.teximage = teximage;
+    poly.palette = palette;
+    poly.translucent = is_translucent(attr, teximage);
     const float vw = float(gx.vp_x2 - gx.vp_x1 + 1), vh = float(gx.vp_y2 - gx.vp_y1 + 1);
     poly.y_top = 1e9f;
     poly.y_bottom = -1e9f;
@@ -568,6 +568,8 @@ void emit_polygon(const Vertex* verts, int n) {
     }
     gx.vertex_total += count;
 }
+
+void emit_polygon(const Vertex* verts, int n) { emit_polygon_as(verts, n, gx.attr, gx.teximage, gx.palette); }
 
 // Texture coordinate generation mode 3: from the vertex position.
 void texcoord_from_position(const int32_t* p) {
@@ -683,7 +685,11 @@ void sort_into(std::vector<Polygon>& from, bool manual, std::vector<Polygon>& to
 bool tween_enabled();
 bool tween_replaying();
 
+Gpu3dSwapHook g_swap_hook = nullptr;  // gpu3d_set_swap_hook
+
 void cmd_swap_buffers(uint32_t arg) {
+    // Extra polygons of the host (online remote players) join the list before it is frozen.
+    if (g_swap_hook && !gx.building.empty()) g_swap_hook(tween_replaying());
     gx.render_due = true;
     if (gx.building.empty()) g_building_margin = g_margin_wanted;
     g_frozen_margin = g_building_margin;
@@ -2998,6 +3004,33 @@ bool looks_like_sprite(const Polygon& p) {
 // Renders gx.frozen into g_back using the widescreen margin baked into its polygons.
 // High-resolution scenes (scale >= 2 with >= 16 polygons) split the framebuffer into disjoint
 // contiguous horizontal scanline bands [y_start, y_end) executed in parallel by BandPool.
+// Host textures: copies of VRAM textures kept by the host (IE1 online: the leader's sprite
+// frames, drawn again for the remote players), by content hash.
+struct HostTexture {
+    uint64_t hash = 0;
+    uint32_t teximage = 0;
+    std::vector<Texel> texels;
+};
+std::vector<HostTexture> g_host_textures;  // slot k + 1
+std::unordered_map<uint64_t, uint16_t> g_host_texture_slots;
+constexpr size_t kMaxHostTextures = 512;
+bool g_last_w_depth = false;  // of the frame last rendered
+
+void attach_host_textures(std::vector<Polygon>& list) {
+    if (!list.empty()) g_last_w_depth = list.front().w_depth;
+    for (Polygon& p : list) {
+        if (!p.host_tex) continue;
+        if (p.host_tex > g_host_textures.size() ||
+            g_host_textures[p.host_tex - 1].texels.size() != size_t(tex_width(p.teximage)) * tex_height(p.teximage)) {
+            p.host_tex = 0;  // a stale slot: VRAM as the game left it
+            continue;
+        }
+        p.decoded = g_host_textures[p.host_tex - 1].texels.data();
+        p.letters = nullptr;
+        p.hd_texels = nullptr;
+    }
+}
+
 void render_frame(int margin) {
     // Fast forward shows few frames, and a light frame none: drawing them at native size keeps
     // the game at its speed (the game reads the same native picture at any size).
@@ -3030,6 +3063,7 @@ void render_frame(int margin) {
         } else {
             for (Polygon& p : gx.frozen) p.decoded = nullptr, p.letters = nullptr, p.hd_texels = nullptr;
         }
+        attach_host_textures(gx.frozen);
         for (Polygon& p : gx.frozen) p.sprite = looks_like_sprite(p);
         build_triangles(gx.frozen, disp3d, alpha_ref);
     }
@@ -3151,7 +3185,7 @@ void sync_all(StateIo& io, T&... v) {
 }
 
 void forget_render_pointers(std::vector<Polygon>& list) {
-    for (Polygon& p : list) p.decoded = nullptr, p.letters = nullptr, p.hd_texels = nullptr;
+    for (Polygon& p : list) p.decoded = nullptr, p.letters = nullptr, p.hd_texels = nullptr, p.host_tex = 0;
 }
 
 }  // namespace
@@ -3364,6 +3398,93 @@ int gpu3d_wide_perspective_margin() {
     // camera orientation.
     const bool perspective = gx.proj[3] != 0 || gx.proj[7] != 0 || gx.proj[11] != 0;
     return perspective ? margin : 0;
+}
+
+void gpu3d_set_swap_hook(Gpu3dSwapHook hook) { g_swap_hook = hook; }
+
+uint16_t gpu3d_host_texture_capture(uint32_t teximage, uint32_t palette, uint64_t* hash_out) {
+    const uint32_t format = tex_format(teximage);
+    if (format == 0 || format == 5) return 0;  // none, or 4x4-compressed (not needed)
+    g_texture_vram = &vram_view(VramArea::Texture);
+    g_palette_vram = &vram_view(VramArea::TexPalette);
+    const int32_t w = tex_width(teximage), h = tex_height(teximage);
+    if (w * h > 64 * 64) return 0;
+    std::vector<Texel> texels(size_t(w) * h);
+    uint64_t hash = 1469598103934665603ull ^ (uint64_t(teximage & 0x3FF00000u) << 8);
+    for (int32_t t = 0; t < h; t++) {
+        for (int32_t s = 0; s < w; s++) {
+            const Texel x = read_texel(teximage, palette, s, t);
+            texels[size_t(t) * w + s] = x;
+            hash = (hash ^ uint64_t(x.r | x.g << 5 | x.b << 10 | x.a << 15)) * 1099511628211ull;
+        }
+    }
+    if (hash_out) *hash_out = hash;
+    if (auto it = g_host_texture_slots.find(hash); it != g_host_texture_slots.end()) return it->second;
+    if (g_host_textures.size() >= kMaxHostTextures) return 0;
+    g_host_textures.push_back({hash, teximage, std::move(texels)});
+    const uint16_t slot = uint16_t(g_host_textures.size());
+    g_host_texture_slots.emplace(hash, slot);
+    return slot;
+}
+
+size_t gpu3d_pending_polygons() { return gx.building.size(); }
+
+bool gpu3d_pending_polygon(size_t index, Gpu3dPolygonView& out) {
+    if (index >= gx.building.size()) return false;
+    const Polygon& p = gx.building[index];
+    out.count = std::min(p.count, 10);
+    out.attr = p.attr;
+    out.teximage = p.teximage;
+    out.palette = p.palette;
+    out.translucent = p.translucent;
+    out.margin = g_building_margin;
+    for (int i = 0; i < out.count; i++) {
+        out.x[i] = p.vert[i].x;
+        out.y[i] = p.vert[i].y;
+        out.w[i] = p.vert[i].w;
+        out.u[i] = p.vert[i].u;
+        out.v[i] = p.vert[i].v;
+    }
+    return true;
+}
+
+bool gpu3d_clone_pending_polygon(size_t index, const int32_t clip_delta[4], const float* u, const float* v,
+                                 int uv_count, uint16_t host_tex, uint32_t teximage) {
+    if (index >= gx.building.size()) return false;
+    const Polygon src = gx.building[index];  // a copy: emitting may grow the list
+    if (src.host_tex) return false;          // never a copy of a copy
+    Vertex verts[10];
+    const int n = std::min(src.count, 10);
+    for (int i = 0; i < n; i++) {
+        verts[i] = src.vert[i];
+        for (int k = 0; k < 4; k++) {
+            const int64_t c = int64_t(verts[i].clip[k]) + clip_delta[k];
+            verts[i].clip[k] = int32_t(std::clamp<int64_t>(c, std::numeric_limits<int32_t>::min(),
+                                                           std::numeric_limits<int32_t>::max()));
+        }
+        if (u && v && uv_count == n) {
+            verts[i].u = u[i];
+            verts[i].v = v[i];
+        }
+    }
+    const uint32_t tex = host_tex && teximage ? teximage : src.teximage;
+    const size_t before = gx.building.size();
+    emit_polygon_as(verts, n, src.attr, tex, src.palette);
+    if (gx.building.size() == before) return false;
+    gx.building.back().host_tex = host_tex;
+    return true;
+}
+
+int gpu3d_depth_hidden(float x, float y, const int32_t clip_near[4]) {
+    if (!g_front_list_valid || clip_near[3] <= 0) return -1;
+    const int scale = std::max(1, g_scale);  // the depth buffer is the last render's
+    const int px = int(std::floor(x * scale)), py = int(std::floor(y * scale));
+    if (px < 0 || py < 0 || px >= g_width || py >= g_height) return -1;
+    const uint32_t* row = gpu3d_depth_row(uint32_t(py));
+    if (!row) return -1;
+    const float w = float(clip_near[3]);
+    const uint32_t expected = g_last_w_depth ? depth_of_w(w) : depth_of_z(float(clip_near[2]) / w);
+    return row[px] < expected ? 1 : 0;
 }
 
 void gpu3d_note_sprite_cull(bool wide_kept) {

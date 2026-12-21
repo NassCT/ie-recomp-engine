@@ -116,6 +116,9 @@
 //   NTR_WINDOW_SIZE       the window's first size, e.g. 405x900 (tests of the phone layout)
 //   NTR_SECOND_WINDOW_SIZE  initial size of the second window, e.g. 512x384 (tests)
 //   NTR_SECOND_WINDOW_SHOT  "frame:path": the second window as rendered, as a BMP
+//   NTR_ONLINE_GHOST_TEST "1": a fake online player walks in a circle around the leader on the
+//                         IE1 overworld; "npc": a marker on every NPC (checks the projection).
+//                         Development only, also without a server (docs/online/IE1-REMOTE-PLAYERS.md)
 #define SDL_MAIN_HANDLED  // we own main(); SDL_SetMainReady() is called in host_init
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -3140,6 +3143,7 @@ void draw_one(int place, int which, const SDL_FRect& dst) {
 }
 
 void draw_stylus_cursor_in(SDL_Renderer* renderer, const SDL_FRect& r);  // below, with overlays
+void draw_remote_players_in(int which, const SDL_FRect& rect);         // below, with the online HUD
 void upload_second_screen(int which, const uint32_t* pixels, int scale, int margin);
 
 // Draws the layout with its logical origin at (ox, oy), scaled by k. When `with_stylus` is
@@ -3147,7 +3151,10 @@ void upload_second_screen(int which, const uint32_t* pixels, int scale, int marg
 // a top-screen PiP so the PiP cleanly occludes the cursor, and clipped to the bottom screen).
 void draw_layout(float ox, float oy, float k, bool with_stylus = false) {
     auto scaled = [&](const SDL_FRect& r) -> SDL_FRect { return {ox + r.x * k, oy + r.y * k, r.w * k, r.h * k}; };
-    auto place = [&](int slot, int which, const SDL_FRect& r) { draw_one(slot, which, scaled(r)); };
+    auto place = [&](int slot, int which, const SDL_FRect& r) {
+        draw_one(slot, which, scaled(r));
+        if (with_stylus) draw_remote_players_in(which, scaled(r));  // online: other players
+    };
     SDL_FRect r;
     if (g_video.phone) {
         for (int which = 0; which < 2; which++) {
@@ -3678,9 +3685,16 @@ void draw_benchmark_hud() {
 
 // IE1 Online Mode lifecycle helpers and corner HUD badge + chat/server notice toast.
 // Strictly dormant (single-branch no-op) in Solo mode.
+int ghost_test_mode();
+void remote_players_swap_hook(bool in_between);
+
 void start_online_if_enabled() {
     g_fair_play.reset();
-    if (!g_online.start_from_env(game_version().game_code)) return;
+    const bool online = g_online.start_from_env(game_version().game_code);
+    // Remote players are drawn into the game's 3D frame (docs/online/IE1-REMOTE-PLAYERS.md); in
+    // Solo mode no hook is installed.
+    if (online || ghost_test_mode()) gpu3d_set_swap_hook(remote_players_swap_hook);
+    if (!online) return;
     NTR_LOG("[online] fair play: fast forward, rewind, savestates, auto A and restart are off\n");
     g_in.ff_latched = g_in.turbo_latched = false;
     if (g_video.window) SDL_SetWindowTitle(g_video.window, window_title().c_str());
@@ -3745,6 +3759,344 @@ void draw_online_hud() {
     }
 
     SDL_SetRenderScale(r, 1, 1);
+}
+
+// Remote players on the overworld (docs/online/IE1-REMOTE-PLAYERS.md): every remote player of the
+// local map is projected with the game's own camera (NNS_G3dGlb, as NNS_G3dWorldPosToScrPos)
+// and drawn over the 3D screen as a marker with a name tag. NTR_ONLINE_GHOST_TEST=1 adds a fake
+// player walking in a circle around the local one, also without a server (development only).
+// 0: off, 1: one ghost walking around the local player, 2 ("npc"): a ghost on every non-party NPC.
+int ghost_test_mode() {
+    static const int mode = [] {
+        const char* v = std::getenv("NTR_ONLINE_GHOST_TEST");
+        if (!v || !v[0] || v[0] == '0') return 0;
+        return std::string_view(v) == "npc" ? 2 : 1;
+    }();
+    return mode;
+}
+
+void fill_ellipse(SDL_Renderer* r, float cx, float cy, float rx, float ry, SDL_FColor col) {
+    constexpr int kSeg = 20;
+    SDL_Vertex v[kSeg + 1];
+    int idx[kSeg * 3];
+    v[0] = {{cx, cy}, col, {0, 0}};
+    for (int i = 0; i < kSeg; i++) {
+        const float a = 6.2831853f * float(i) / kSeg;
+        v[i + 1] = {{cx + rx * std::cos(a), cy + ry * std::sin(a)}, col, {0, 0}};
+        idx[i * 3] = 0;
+        idx[i * 3 + 1] = 1 + i;
+        idx[i * 3 + 2] = 1 + (i + 1) % kSeg;
+    }
+    SDL_RenderGeometry(r, nullptr, v, kSeg + 1, idx, kSeg * 3);
+}
+
+struct RemoteMarkers {
+    int which = -1;  // the 3D screen (0 top, 1 bottom), -1: nothing to draw this frame
+    int margin = 0;
+    std::vector<online::Ie1RemoteMarker> markers;
+    std::vector<uint8_t> hidden;  // per marker: behind the scenery (its name tag is not drawn)
+} g_remote;
+
+// The remote players of the local map this frame, when the local player is on the overworld and
+// free (no event, dialogue or menu). False otherwise: remote players are then not drawn.
+bool gather_remote_players(online::Arm9RamView& ram, const online::Ie1OverworldAddresses*& addrs_out,
+                           online::Ie1OverworldSnapshot& local, std::vector<online::RemotePlayerState>& players) {
+    players.clear();
+    const int test = ghost_test_mode();
+    if (!g_online.is_active() && !test) return false;
+    online::Cartridge cart{};
+    if (!online::is_ie1_online_cartridge(game_version().game_code, cart)) return false;
+    static const online::Ie1OverworldAddresses test_addrs = online::ie1_overworld_addresses(cart);
+    const online::Ie1OverworldAddresses& addrs = g_online.is_active() ? g_online.addresses() : test_addrs;
+    addrs_out = &addrs;
+    const auto& main_ram = memory().main_ram;
+    ram.main_ram = main_ram.data();
+    ram.main_ram_size = main_ram.size();
+    ram.active_main_overlay = addrs.presence_overlay_area ? overlay_at(addrs.presence_overlay_area) : -1;
+    ram.active_movie_overlay = addrs.movie_overlay_area ? overlay_at(addrs.movie_overlay_area) : -1;
+    if (!online::read_ie1_overworld_from_ram(ram, addrs, local) || !local.in_overworld || local.busy) return false;
+    if (g_online.is_active()) {
+        for (const online::RemotePlayerState& st : g_online.tracker().players()) {
+            if (st.map_id == local.map_id) players.push_back(st);
+        }
+    }
+    if (test == 1 && local.has_coordinates) players.push_back(online::ie1_ghost_test_player(local, online::steady_clock_ms()));
+    if (test == 2) online::ie1_ghost_test_npcs(ram, addrs, local, players);
+    return true;
+}
+
+// Remote players drawn as the game's own sprite (docs/online/IE1-REMOTE-PLAYERS.md, section 4):
+// at every SWAP_BUFFERS the leader's billboard (sprite layers and shadow) is found in the 3D list
+// and copied, moved in clip space, to each remote player's position, so the depth buffer hides
+// them behind the scenery and they sort with the game's sprites. The leader's frames are learned
+// as they show (texture VRAM holds only the frame drawn), so each remote player gets its own
+// facing and walk cycle. Nothing is written to the game's memory.
+struct RemoteSprites {
+    online::Ie1SpriteFrameCache cache;
+    uint32_t leader_handle = 0;
+    uint32_t map_id = 0;
+    uint64_t tick = 0;
+    // The leader's billboard of the previous swap: its picture is in VRAM at this swap.
+    bool have_prev = false;
+    uint8_t prev_facing = 0, prev_anim = 0;
+    std::vector<online::Ie1SpriteLayer> prev_layers;
+    std::vector<online::Ie1SpritePoly> prev_polys;
+    uint64_t drawn_frame = 0;  // g_clock.frame of the last swap that drew remote players as sprites
+    std::vector<online::Ie1FramePolygon> polys;  // scratch
+} g_rsprite;
+
+void remote_players_swap_hook(bool in_between) {
+    RemoteSprites& rs = g_rsprite;
+    online::Arm9RamView ram;
+    const online::Ie1OverworldAddresses* addrs = nullptr;
+    online::Ie1OverworldSnapshot local;
+    static std::vector<online::RemotePlayerState> players;
+    if (!gather_remote_players(ram, addrs, local, players)) {
+        if (!in_between) rs.cache.interrupt(), rs.have_prev = false;
+        return;
+    }
+    uint32_t leader_entity = 0, handle = 0;
+    if (online::resolve_ie1_player_entity(ram, addrs->char_mgr_ptr_addr, leader_entity)) {
+        online::ram_read_u32(ram, leader_entity + online::kIe1EntityHandleOffset, handle);
+    }
+    if (handle != rs.leader_handle) {  // another leader: another sprite sheet
+        rs.cache.clear();
+        rs.leader_handle = handle;
+        rs.have_prev = false;
+    }
+    if (local.map_id != rs.map_id) {
+        rs.cache.interrupt();
+        rs.map_id = local.map_id;
+        rs.have_prev = false;
+    }
+    online::Ie1ScreenPoint foot;
+    if (!online::project_ie1_world_point(ram, addrs->g3d_glb_addr, local.x, local.y, local.z, foot)) return;
+    const size_t n = gpu3d_pending_polygons();
+    rs.polys.resize(n);
+    Gpu3dPolygonView pv;
+    for (size_t i = 0; i < n; i++) {
+        online::Ie1FramePolygon& fp = rs.polys[i];
+        fp = {};
+        if (!gpu3d_pending_polygon(i, pv) || pv.count < 3) continue;
+        fp.min_x = fp.min_y = 1e9f;
+        fp.max_x = fp.max_y = -1e9f;
+        for (int k = 0; k < pv.count; k++) {
+            fp.min_x = std::min(fp.min_x, pv.x[k] - float(pv.margin));
+            fp.max_x = std::max(fp.max_x, pv.x[k] - float(pv.margin));
+            fp.min_y = std::min(fp.min_y, pv.y[k]);
+            fp.max_y = std::max(fp.max_y, pv.y[k]);
+            fp.mean_w += pv.w[k] / float(pv.count);
+        }
+        fp.teximage = pv.teximage;
+        fp.palette = pv.palette;
+        fp.attr = pv.attr;
+    }
+    const std::vector<size_t> group = online::select_ie1_leader_billboard(rs.polys, foot);
+    if (group.empty()) {
+        if (!in_between) rs.cache.interrupt(), rs.have_prev = false;
+        return;
+    }
+    // The billboard as drawn this swap: its layers and texture coordinates.
+    std::vector<online::Ie1SpriteLayer> layers;
+    std::vector<online::Ie1SpritePoly> spolys;
+    for (size_t idx : group) {
+        gpu3d_pending_polygon(idx, pv);
+        size_t layer = 0;
+        while (layer < layers.size() && !(layers[layer].teximage == pv.teximage && layers[layer].palette == pv.palette)) layer++;
+        if (layer == layers.size()) layers.push_back({pv.teximage, pv.palette, 0});
+        online::Ie1SpritePoly sp;
+        sp.layer = uint8_t(layer);
+        sp.count = uint8_t(pv.count);
+        for (int k = 0; k < pv.count; k++) sp.u[k] = pv.u[k], sp.v[k] = pv.v[k];
+        spolys.push_back(sp);
+    }
+    if (!in_between) {
+        // Texture VRAM holds the picture of the previous swap's list (uploaded at the VBlank after it).
+        if (rs.have_prev && rs.prev_layers.size() == layers.size()) {
+            online::Ie1SpriteFrame frame;
+            frame.layers = rs.prev_layers;
+            frame.polys = rs.prev_polys;
+            frame.id = 1469598103934665603ull;
+            bool ok = true;
+            for (online::Ie1SpriteLayer& l : frame.layers) {
+                uint64_t hash = 0;
+                l.host_tex = gpu3d_host_texture_capture(l.teximage, l.palette, &hash);
+                ok = ok && l.host_tex != 0;
+                frame.id = (frame.id ^ hash) * 1099511628211ull;
+            }
+            // East and west share their pictures, drawn mirrored: the orientation is part of the frame.
+            for (const online::Ie1SpritePoly& sp : frame.polys) {
+                frame.id = (frame.id ^ uint64_t(sp.u[0] < sp.u[sp.count > 2 ? 2 : 0])) * 1099511628211ull;
+            }
+            if (ok) rs.cache.observe(rs.prev_facing, rs.prev_anim, frame);
+        }
+        rs.prev_layers = layers;
+        rs.prev_polys = spolys;
+        rs.prev_facing = local.dir;
+        rs.prev_anim = local.anim;
+        rs.have_prev = true;
+        rs.tick++;
+    }
+    if (players.empty()) return;
+    double leader_clip[4];
+    if (!online::ie1_world_to_clip(ram, addrs->g3d_glb_addr, local.x, local.y, local.z, leader_clip)) return;
+    bool drawn = false;
+    for (const online::RemotePlayerState& st : players) {
+        double clip[4];
+        if (!online::ie1_world_to_clip(ram, addrs->g3d_glb_addr, st.render_x, st.render_y, st.render_z, clip) || clip[3] < 0.5) continue;
+        int32_t delta[4];
+        for (int k = 0; k < 4; k++) delta[k] = int32_t(std::lround((clip[k] - leader_clip[k]) * 4096.0));
+        // Each player walks on its own beat.
+        uint64_t phase = 0;
+        for (char c : st.character_id) phase = phase * 31 + uint8_t(c);
+        bool mirrored = false;
+        const online::Ie1SpriteFrame* frame = rs.cache.frame_at(st.facing, st.anim, rs.tick + phase % 64, mirrored);
+        if (frame && frame->polys.size() != group.size()) frame = nullptr;
+        for (size_t i = 0; i < group.size(); i++) {
+            if (!frame) {
+                drawn |= gpu3d_clone_pending_polygon(group[i], delta, nullptr, nullptr, 0, 0, 0);
+                continue;
+            }
+            const online::Ie1SpritePoly& sp = frame->polys[i];
+            const online::Ie1SpriteLayer& layer = frame->layers[sp.layer];
+            float u[10], v[10];
+            float umin = 1e9f, umax = -1e9f;
+            for (int k = 0; k < sp.count; k++) umin = std::min(umin, sp.u[k]), umax = std::max(umax, sp.u[k]);
+            for (int k = 0; k < sp.count; k++) {
+                u[k] = mirrored ? umin + umax - sp.u[k] : sp.u[k];
+                v[k] = sp.v[k];
+            }
+            drawn |= gpu3d_clone_pending_polygon(group[i], delta, u, v, sp.count, layer.host_tex, layer.teximage);
+        }
+    }
+    if (drawn) rs.drawn_frame = g_clock.frame;
+}
+
+// Once per presented frame, before draw_layout: projects the remote players of the local map
+// (for their name tags, and the fallback marker when their sprite could not be drawn).
+void prepare_remote_players() {
+    g_remote.which = -1;
+    online::Arm9RamView ram;
+    const online::Ie1OverworldAddresses* addrs = nullptr;
+    online::Ie1OverworldSnapshot local;
+    static std::vector<online::RemotePlayerState> players;
+    if (!gather_remote_players(ram, addrs, local, players) || players.empty()) return;
+
+    // The 3D engine is engine A: on the top screen when POWCNT1 bit 15 is set.
+    const int which = (load32(memory().io.data() + 0x304) & 0x8000) ? 0 : 1;
+    const int margin = g_video.margin[which];
+    if (online::layout_ie1_remote_markers(ram, addrs->g3d_glb_addr, players, margin, g_remote.markers) == 0) return;
+    g_remote.which = which;
+    g_remote.margin = margin;
+    // A name tag shows only while some of its player is in sight: points of the sprite (chest and
+    // head) are tested against the depth of the last 3D frame. The game's billboards face the
+    // screen, so the whole sprite has the depth of the feet; something nearer by more than a small
+    // margin (a wall, a pole) hides it.
+    g_remote.hidden.assign(g_remote.markers.size(), 0);
+    for (size_t i = 0; i < g_remote.markers.size(); i++) {
+        const online::Ie1RemoteMarker& m = g_remote.markers[i];
+        double c[4];
+        if (!online::ie1_world_to_clip(ram, addrs->g3d_glb_addr, m.world_x, m.world_y, m.world_z, c, 0.3f)) continue;
+        const int32_t clip_near[4] = {int32_t(std::lround(c[0] * 4096)), int32_t(std::lround(c[1] * 4096)),
+                                      int32_t(std::lround(c[2] * 4096)), int32_t(std::lround(c[3] * 4096))};
+        int hidden_points = 0, tested = 0;
+        for (const float t : {0.45f, 0.8f}) {  // from the feet towards the head
+            const float y = m.foot_y + (m.head_y - m.foot_y) * t;
+            const int r = gpu3d_depth_hidden(m.foot_x + float(gpu3d_margin()), y, clip_near);
+            if (r < 0) continue;
+            tested++;
+            hidden_points += r;
+        }
+        g_remote.hidden[i] = tested > 0 && hidden_points == tested;
+    }
+}
+
+// A player's name above `head_y` (window pixels), centred on fx: small, on a dark band. The name
+// is printable ASCII (sanitize_hud_text), whatever the interface's language.
+void draw_name_tag(SDL_Renderer* rr, const std::string& name, float fx, float head_y, float ky, const SDL_Rect& clip,
+                   const SDL_FRect& rect) {
+    if (name.empty()) return;
+    const float zoom = std::max(1.0f, std::floor(ky * 0.5f));
+    const float tw = 8.0f * float(name.size()) * zoom;
+    const float ty = head_y - 11.0f * zoom;
+    const SDL_FRect tag = {fx - tw / 2 - 2 * zoom, ty - 2 * zoom, tw + 4 * zoom, 12 * zoom};
+    SDL_SetRenderDrawColor(rr, 10, 20, 40, 170);
+    SDL_RenderFillRect(rr, &tag);
+    SDL_SetRenderScale(rr, zoom, zoom);
+    const SDL_Rect text_clip = {int(std::floor(rect.x / zoom)), int(std::floor(rect.y / zoom)), int(std::ceil(rect.w / zoom)),
+                                int(std::ceil(rect.h / zoom))};
+    SDL_SetRenderClipRect(rr, &text_clip);
+    SDL_SetRenderDrawColor(rr, 220, 245, 255, 255);
+    SDL_RenderDebugText(rr, (fx - tw / 2) / zoom, ty / zoom, name.c_str());
+    SDL_SetRenderScale(rr, 1, 1);
+    SDL_SetRenderClipRect(rr, &clip);
+}
+
+// Draws the markers over one placed copy of the 3D screen (called by draw_layout right after the
+// screen, so a picture-in-picture screen drawn later covers them).
+void draw_remote_players_in(int which, const SDL_FRect& rect) {
+    if (which != g_remote.which || g_remote.markers.empty()) return;
+    SDL_Renderer* rr = g_video.renderer;
+    const int margin = g_remote.margin;
+    const float t = float(SDL_GetTicks() % 100000) / 1000.0f;
+    {
+        if (rect.w <= 0.0f || rect.h <= 0.0f) return;
+        const float width = float(kScreenWidth + 2 * margin);
+        const float kx = rect.w / width, ky = rect.h / kScreenHeight;
+        auto X = [&](float dsx) { return rect.x + (dsx + float(margin)) * kx; };
+        auto Y = [&](float dsy) { return rect.y + dsy * ky; };
+        const SDL_Rect clip = {int(std::floor(rect.x)), int(std::floor(rect.y)), int(std::ceil(rect.w)),
+                               int(std::ceil(rect.h))};
+        SDL_SetRenderClipRect(rr, &clip);
+        SDL_SetRenderDrawBlendMode(rr, SDL_BLENDMODE_BLEND);
+        // The players are drawn by the game's 3D frame (remote_players_swap_hook); this marker is
+        // only the fallback for a frame where the leader's sprite was not found.
+        const bool as_sprites = g_clock.frame - g_rsprite.drawn_frame <= 4;
+        for (size_t mi = 0; mi < g_remote.markers.size(); mi++) {
+            const online::Ie1RemoteMarker& m = g_remote.markers[mi];
+            const float fx = X(m.foot_x), fy = Y(m.foot_y);
+            const float h = std::max(6.0f, Y(m.foot_y) - Y(m.head_y));  // window pixels, feet to head
+            if (as_sprites) {
+                if (mi < g_remote.hidden.size() && g_remote.hidden[mi]) continue;
+                draw_name_tag(rr, m.name, fx, Y(m.head_y) - 2.0f * ky, ky, clip, rect);
+                continue;
+            }
+            const float bob = m.anim ? std::fabs(std::sin(t * (m.anim == 2 ? 16.0f : 11.0f))) * h * 0.05f : 0.0f;
+            // Shadow, then a translucent figure: body and head.
+            fill_ellipse(rr, fx, fy, h * 0.26f, h * 0.09f, SDL_FColor{0, 0, 0, 0.35f});
+            const SDL_FColor body{0.36f, 0.80f, 1.0f, 0.80f}, rim{0.06f, 0.24f, 0.46f, 0.90f};
+            const float top = fy - h * 0.66f - bob;   // shoulders
+            const float bw = h * 0.34f;
+            const float hr = h * 0.17f;               // head radius
+            const float head_cy = top - hr * 1.05f;
+            // Body: a capsule from the shoulders to just above the feet (rim, then fill).
+            for (int pass = 0; pass < 2; pass++) {
+                const float e = pass == 0 ? 1.0f : 0.0f;
+                const SDL_FColor c = pass == 0 ? rim : body;
+                const float hw = bw / 2 + e;
+                const SDL_FRect mid = {fx - hw, top + hw * 0.6f - e, hw * 2, (fy - h * 0.06f - bob) - (top + hw * 0.6f) + 2 * e};
+                SDL_SetRenderDrawColorFloat(rr, c.r, c.g, c.b, c.a);
+                SDL_RenderFillRect(rr, &mid);
+                fill_ellipse(rr, fx, top + hw * 0.6f, hw, hw * 0.6f, c);
+                fill_ellipse(rr, fx, head_cy, hr + e, hr + e, c);
+            }
+            // Facing: a small arrow on the ground.
+            if (m.facing_dx != 0.0f || m.facing_dy != 0.0f) {
+                const float ax = m.facing_dx * kx, ay = m.facing_dy * ky;
+                const float n = std::sqrt(ax * ax + ay * ay);
+                if (n > 1e-4f) {
+                    const float ux = ax / n, uy = ay / n, len = h * 0.34f, wdt = h * 0.1f;
+                    const SDL_FColor c{1.0f, 0.86f, 0.2f, 0.9f};
+                    SDL_Vertex v[3] = {{{fx + ux * len, fy + uy * len * 0.5f}, c, {0, 0}},
+                                       {{fx - uy * wdt + ux * len * 0.45f, fy + (ux * wdt + uy * len * 0.45f) * 0.5f}, c, {0, 0}},
+                                       {{fx + uy * wdt + ux * len * 0.45f, fy + (-ux * wdt + uy * len * 0.45f) * 0.5f}, c, {0, 0}}};
+                    SDL_RenderGeometry(rr, nullptr, v, 3, nullptr, 0);
+                }
+            }
+            draw_name_tag(rr, m.name, fx, head_cy - hr, ky, clip, rect);
+        }
+        SDL_SetRenderClipRect(rr, nullptr);
+    }
 }
 
 // The online badge's details and colour (ui::online_badge): channel, players nearby and ping
@@ -5638,6 +5990,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     upload_screens(top, top_scale, top_margin, bottom, bottom_scale, bottom_margin);
     SDL_SetRenderDrawColor(g_video.renderer, 0, 0, 0, 255);
     SDL_RenderClear(g_video.renderer);
+    prepare_remote_players();
     draw_layout(0, 0, 1, true);
     draw_imgui_overlays();
     draw_toast();

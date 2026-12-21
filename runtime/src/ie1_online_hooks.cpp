@@ -39,6 +39,10 @@ constexpr uint32_t kYeefCharMgrPtrAddr = 0x020C4C2Cu;
 constexpr uint32_t kYeefEventRunningAddr = 0x020E093Cu;
 constexpr uint32_t kYeefEventStateAddr = 0x020E0950u;
 constexpr uint32_t kYeefSceneMgrPtrAddr = 0x020C4B30u;
+// NNS_G3dGlb (literal pool of NNS_G3dWorldPosToScrPos 0x0202BAFC and of its viewport getter
+// 0x02028898): 0x020BF978 on YEEF, 0x020BF418 YEEP, 0x020BF778 YEEI, 0x020BF858 YEES (checked in
+// the decompressed arm9.bin of YEEF/YEEP/YEEI and in config/ie1es/dsd relocations for YEES).
+constexpr uint32_t kYeefG3dGlbAddr = 0x020BF978u;
 
 constexpr int32_t kYeepBssShift = -0x560;
 constexpr int32_t kYeeiBssShift = -0x200;
@@ -327,6 +331,7 @@ Ie1OverworldAddresses ie1_overworld_addresses(Cartridge cartridge) noexcept {
     a.event_state_addr = apply_shift(kYeefEventStateAddr, shift);
     a.scene_mgr_ptr_addr = apply_shift(kYeefSceneMgrPtrAddr, shift);
     a.field_hud_scene_id = kIe1FieldHudSceneId;
+    a.g3d_glb_addr = apply_shift(kYeefG3dGlbAddr, shift);
 
     // Flat-address overrides remain 0 by default (live entity is resolved via char_mgr_ptr_addr).
     a.player_pos_x_addr = 0;
@@ -673,6 +678,309 @@ void MoveThrottle::mark_published(const Ie1OverworldSnapshot& snapshot, uint64_t
 }
 
 // --- Sanitized HUD text ----------------------------------------------------------
+
+// --- Remote players on the 3D screen ----------------------------------------------
+
+bool project_ie1_world_point(const Arm9RamView& ram,
+                             uint32_t g3d_glb_addr,
+                             float x, float y, float z,
+                             Ie1ScreenPoint& out) noexcept {
+    out = Ie1ScreenPoint{};
+    if (g3d_glb_addr == 0 || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return false;
+    int32_t p[16] = {};
+    int32_t cam[12] = {};
+    for (uint32_t i = 0; i < 16; i++) {
+        if (!ram_read_i32(ram, g3d_glb_addr + kIe1G3dGlbProjOffset + i * 4u, p[i])) return false;
+    }
+    for (uint32_t i = 0; i < 12; i++) {
+        if (!ram_read_i32(ram, g3d_glb_addr + kIe1G3dGlbCameraOffset + i * 4u, cam[i])) return false;
+    }
+    uint32_t vp = 0;
+    if (!ram_read_u32(ram, g3d_glb_addr + kIe1G3dGlbViewportOffset, vp)) return false;
+    // Only a perspective projection (the field): w comes from the view z.
+    if (p[11] == 0 || p[0] == 0 || p[5] == 0) return false;
+
+    constexpr double k = 1.0 / 4096.0;
+    const double v[3] = {double(x), double(y), double(z)};
+    double t[3];  // MTX_MultVec43: the row vector times the 4x3 camera matrix (fx32 entries)
+    for (int j = 0; j < 3; j++) t[j] = (v[0] * cam[j] + v[1] * cam[3 + j] + v[2] * cam[6 + j]) * k + cam[9 + j] * k;
+    const double w = (t[0] * p[3] + t[1] * p[7] + t[2] * p[11]) * k + p[15] * k;
+    if (!(w > 1e-4)) return false;  // behind the camera
+    const double cx = (t[0] * p[0] + t[1] * p[4] + t[2] * p[8]) * k + p[12] * k;
+    const double cy = (t[0] * p[1] + t[1] * p[5] + t[2] * p[9]) * k + p[13] * k;
+    const double nx = cx / w, ny = cy / w;
+    const double x1 = double(vp & 0xFFu), y1 = double((vp >> 8) & 0xFFu);
+    const double x2 = double((vp >> 16) & 0xFFu), y2 = double((vp >> 24) & 0xFFu);
+    const double sx = x1 + (nx + 1.0) * 0.5 * (x2 - x1);
+    const double sy = 191.0 - y1 - (ny + 1.0) * 0.5 * (y2 - y1);
+    if (!std::isfinite(sx) || !std::isfinite(sy)) return false;
+    out.x = float(sx);
+    out.y = float(sy);
+    out.w = float(w);
+    return true;
+}
+
+size_t layout_ie1_remote_markers(const Arm9RamView& ram,
+                                 uint32_t g3d_glb_addr,
+                                 const std::vector<RemotePlayerState>& players,
+                                 int margin,
+                                 std::vector<Ie1RemoteMarker>& out) {
+    out.clear();
+    const float left = -float(std::max(0, margin)) - 24.0f;
+    const float right = 256.0f + float(std::max(0, margin)) + 24.0f;
+    for (const RemotePlayerState& st : players) {
+        Ie1ScreenPoint foot, head;
+        if (!project_ie1_world_point(ram, g3d_glb_addr, st.render_x, st.render_y, st.render_z, foot)) continue;
+        if (!project_ie1_world_point(ram, g3d_glb_addr, st.render_x, st.render_y + kIe1CharacterHeight,
+                                     st.render_z, head)) {
+            continue;
+        }
+        if (foot.x < left || foot.x > right || foot.y < -32.0f || head.y > 224.0f) continue;
+        Ie1RemoteMarker m;
+        m.foot_x = foot.x;
+        m.foot_y = foot.y;
+        m.head_y = head.y;
+        m.depth = foot.w;
+        m.anim = st.anim;
+        m.busy = st.busy;
+        m.name = sanitize_hud_text(st.name, 16);
+        m.world_x = st.render_x;
+        m.world_y = st.render_y;
+        m.world_z = st.render_z;
+        // Facing: 0=N (-Z), 2=E (+X), 4=S (+Z), 6=W (-X); a point half a unit ahead, on screen.
+        constexpr float kStep = 0.785398163f;  // pi / 4
+        const float a = float(st.facing & 7u) * kStep;
+        Ie1ScreenPoint ahead;
+        if (project_ie1_world_point(ram, g3d_glb_addr, st.render_x + 0.5f * std::sin(a), st.render_y,
+                                    st.render_z - 0.5f * std::cos(a), ahead)) {
+            const float dx = ahead.x - foot.x, dy = ahead.y - foot.y;
+            const float len = std::sqrt(dx * dx + dy * dy);
+            if (len > 1e-3f) {
+                m.facing_dx = dx / len;
+                m.facing_dy = dy / len;
+            }
+        }
+        out.push_back(std::move(m));
+    }
+    std::sort(out.begin(), out.end(),
+              [](const Ie1RemoteMarker& a, const Ie1RemoteMarker& b) { return a.depth > b.depth; });
+    return out.size();
+}
+
+bool ie1_world_to_clip(const Arm9RamView& ram, uint32_t g3d_glb_addr, float x, float y, float z, double out[4],
+                       float toward_camera) noexcept {
+    for (int i = 0; i < 4; i++) out[i] = 0.0;
+    if (g3d_glb_addr == 0 || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return false;
+    int32_t p[16] = {};
+    int32_t cam[12] = {};
+    for (uint32_t i = 0; i < 16; i++) {
+        if (!ram_read_i32(ram, g3d_glb_addr + kIe1G3dGlbProjOffset + i * 4u, p[i])) return false;
+    }
+    for (uint32_t i = 0; i < 12; i++) {
+        if (!ram_read_i32(ram, g3d_glb_addr + kIe1G3dGlbCameraOffset + i * 4u, cam[i])) return false;
+    }
+    if (p[11] == 0 || p[0] == 0 || p[5] == 0) return false;
+    constexpr double k = 1.0 / 4096.0;
+    const double v[3] = {double(x), double(y), double(z)};
+    double t[3];
+    for (int j = 0; j < 3; j++) t[j] = (v[0] * cam[j] + v[1] * cam[3 + j] + v[2] * cam[6 + j]) * k + cam[9 + j] * k;
+    t[2] += double(toward_camera);  // the camera looks down -z
+    for (int j = 0; j < 4; j++) out[j] = (t[0] * p[j] + t[1] * p[4 + j] + t[2] * p[8 + j]) * k + p[12 + j] * k;
+    return std::isfinite(out[0]) && std::isfinite(out[1]) && std::isfinite(out[2]) && std::isfinite(out[3]);
+}
+
+std::vector<size_t> select_ie1_leader_billboard(const std::vector<Ie1FramePolygon>& polys, const Ie1ScreenPoint& foot) {
+    std::vector<size_t> out;
+    if (!(foot.w > 0.0f)) return out;
+    const float foot_w = foot.w * 4096.0f;
+    std::vector<std::pair<uint32_t, uint32_t>> textures;  // (teximage, palette) of the sprite quads
+    for (const Ie1FramePolygon& p : polys) {
+        if (((p.teximage >> 26) & 7u) == 0) continue;  // untextured
+        const float w = p.max_x - p.min_x, h = p.max_y - p.min_y;
+        if (w < 4.0f || w > 72.0f || h < 4.0f || h > 96.0f) continue;
+        if (h < 0.8f * w) continue;  // standing sprites only (a shadow lies flat and wide)
+        const float cx = (p.min_x + p.max_x) * 0.5f;
+        if (std::fabs(cx - foot.x) > std::max(3.0f, w * 0.2f)) continue;
+        if (std::fabs(p.max_y - foot.y) > 4.0f) continue;  // stands on the feet
+        if (std::fabs(p.mean_w - foot_w) > 0.5f * 4096.0f) continue;
+        const std::pair<uint32_t, uint32_t> key{p.teximage, p.palette};
+        if (std::find(textures.begin(), textures.end(), key) == textures.end()) textures.push_back(key);
+    }
+    if (textures.empty() || textures.size() > 4) return out;
+    for (size_t i = 0; i < polys.size(); i++) {
+        const std::pair<uint32_t, uint32_t> key{polys[i].teximage, polys[i].palette};
+        if (std::find(textures.begin(), textures.end(), key) != textures.end()) out.push_back(i);
+    }
+    if (out.size() > 12) out.clear();  // the same texture all over the frame: not a character
+    return out;
+}
+
+int Ie1SpriteFrameCache::key_of(uint8_t facing, uint8_t anim) noexcept {
+    return int(facing & 7u) * 3 + int(std::min<uint8_t>(anim, 2));
+}
+
+const Ie1SpriteFrameCache::Entry* Ie1SpriteFrameCache::entry(uint8_t facing, uint8_t anim) const {
+    const Entry& e = entries_[size_t(key_of(facing, anim))];
+    return e.frames.empty() ? nullptr : &e;
+}
+
+void Ie1SpriteFrameCache::clear() {
+    for (Entry& e : entries_) e = Entry{};
+    cur_key_ = -1;
+}
+
+size_t Ie1SpriteFrameCache::find_period(const std::vector<Step>& runs) {
+    if (runs.size() < 3) return 0;
+    // The first run may have started before the stretch and the last one is still going.
+    const size_t m = runs.size() - 2;
+    const Step* c = runs.data() + 1;
+    for (size_t p = 2; 2 * p <= m; p++) {
+        bool same = true;
+        for (size_t i = 0; i < p && same; i++) {
+            const Step& a = c[m - 2 * p + i];
+            const Step& b = c[m - p + i];
+            same = a.frame == b.frame && std::abs(int(a.length) - int(b.length)) <= 1;
+        }
+        if (same) return p;
+    }
+    return 0;
+}
+
+void Ie1SpriteFrameCache::observe(uint8_t facing, uint8_t anim, const Ie1SpriteFrame& frame) {
+    if (frame.layers.empty()) return;
+    const int key = key_of(facing, anim);
+    Entry& e = entries_[size_t(key)];
+    size_t idx = 0;
+    while (idx < e.frames.size() && e.frames[idx].id != frame.id) idx++;
+    if (idx == e.frames.size()) {
+        if (e.frames.size() >= kMaxFrames) {  // too many pictures for one animation: start again
+            e.frames.clear();
+            e.runs.clear();
+            e.loop.clear();
+            idx = 0;
+        }
+        e.frames.push_back(frame);
+    }
+    if (key != cur_key_) {
+        e.runs.clear();
+        cur_key_ = key;
+    }
+    if (!e.runs.empty() && e.runs.back().frame == idx) {
+        if (e.runs.back().length < 0xFFFF) e.runs.back().length++;
+        return;
+    }
+    e.runs.push_back({uint16_t(idx), 1});
+    if (e.runs.size() > kMaxRuns) e.runs.erase(e.runs.begin());
+    if (const size_t p = find_period(e.runs)) {
+        const size_t end = e.runs.size() - 1;  // the complete runs end before the new one
+        e.loop.assign(e.runs.begin() + std::ptrdiff_t(end - p), e.runs.begin() + std::ptrdiff_t(end));
+    }
+}
+
+const std::vector<Ie1SpriteFrameCache::Step>* Ie1SpriteFrameCache::loop(uint8_t facing, uint8_t anim) const {
+    const Entry& e = entries_[size_t(key_of(facing, anim))];
+    return e.loop.empty() ? nullptr : &e.loop;
+}
+
+size_t Ie1SpriteFrameCache::frame_count(uint8_t facing, uint8_t anim) const {
+    return entries_[size_t(key_of(facing, anim))].frames.size();
+}
+
+const Ie1SpriteFrame* Ie1SpriteFrameCache::frame_at(uint8_t facing, uint8_t anim, uint64_t tick, bool& mirrored) const {
+    mirrored = false;
+    anim = std::min<uint8_t>(anim, 2);
+    const uint8_t mirror = ie1_mirror_facing(facing);
+    const uint8_t other_move = anim == 2 ? 1 : 2;
+    // A diagonal not seen yet borrows the closest straight facing (south-east: south, then east).
+    const uint8_t near_a = uint8_t((facing + 1) & 7u), near_b = uint8_t((facing + 7) & 7u);
+    const bool diagonal = facing & 1u;
+    const struct {
+        uint8_t facing, anim;
+        bool mirrored;
+    } tries[] = {{facing, anim, false},     {mirror, anim, true},       {near_a, anim, false},
+                 {near_b, anim, false},     {facing, other_move, false}, {mirror, other_move, true},
+                 {facing, 0, false},        {mirror, 0, true}};
+    const size_t count = std::size(tries);
+    for (size_t i = 0; i < count; i++) {
+        if ((i == 2 || i == 3) && !diagonal) continue;
+        if (anim == 0 && tries[i].anim != 0) continue;  // standing never borrows a walk frame
+        const Entry* e = entry(tries[i].facing, tries[i].anim);
+        if (!e) continue;
+        mirrored = tries[i].mirrored && tries[i].facing != facing;
+        if (!e->loop.empty()) {
+            uint64_t total = 0;
+            for (const Step& st : e->loop) total += st.length;
+            uint64_t pos = total ? tick % total : 0;
+            for (const Step& st : e->loop) {
+                if (pos < st.length) return &e->frames[st.frame];
+                pos -= st.length;
+            }
+            return &e->frames[e->loop.front().frame];
+        }
+        // No loop yet: the frames seen, a few 3D frames each.
+        return &e->frames[size_t(tick / 6) % e->frames.size()];
+    }
+    return nullptr;
+}
+
+RemotePlayerState ie1_ghost_test_player(const Ie1OverworldSnapshot& local, uint64_t now_ms,
+                                        float radius, uint64_t period_ms) {
+    RemotePlayerState st;
+    st.character_id = "ghost-test";
+    st.name = "Ghost";
+    st.map_id = local.map_id;
+    const double period = double(std::max<uint64_t>(1, period_ms));
+    const double theta = 6.283185307179586 * double(now_ms % std::max<uint64_t>(1, period_ms)) / period;
+    st.render_x = st.target_x = st.prev_x = local.x + radius * float(std::cos(theta));
+    st.render_y = st.target_y = st.prev_y = local.y;
+    st.render_z = st.target_z = st.prev_z = local.z + radius * float(std::sin(theta));
+    // Moving counter-clockwise seen from above: tangent (-sin, cos) in (x, z).
+    const double dx = -std::sin(theta), dz = std::cos(theta);
+    const double heading = std::atan2(dx, -dz);  // 0 = north (-Z), clockwise towards east (+X)
+    int dir = int(std::lround(heading / 0.7853981633974483));
+    st.facing = uint8_t(((dir % 8) + 8) % 8);
+    st.anim = 1;
+    st.last_update_ms = st.prev_update_ms = now_ms;
+    return st;
+}
+
+size_t ie1_ghost_test_npcs(const Arm9RamView& ram, const Ie1OverworldAddresses& addrs,
+                           const Ie1OverworldSnapshot& local, std::vector<RemotePlayerState>& out) {
+    uint32_t mgr = 0;
+    if (addrs.char_mgr_ptr_addr == 0 || !ram_read_u32(ram, addrs.char_mgr_ptr_addr, mgr) ||
+        !is_valid_arm9_aligned_ptr(mgr)) {
+        return 0;
+    }
+    uint32_t party[4] = {};
+    for (uint32_t i = 0; i < 4; i++) ram_read_u32(ram, mgr + kIe1CharMgrPartyHandlesOffset + i * 4u, party[i]);
+    size_t added = 0;
+    for (uint32_t slot = 0; slot < kIe1CharMgrMaxSlots; slot++) {
+        const uint32_t e = mgr + kIe1CharMgrEntitiesOffset + slot * kIe1CharEntityStride;
+        uint32_t handle = 0;
+        int32_t pos[3] = {};
+        if (!ram_read_u32(ram, e + kIe1EntityHandleOffset, handle) || handle == 0) continue;
+        if (std::find(std::begin(party), std::end(party), handle) != std::end(party)) continue;
+        if (!ram_read_i32(ram, e + kIe1EntityPosXOffset, pos[0]) || !ram_read_i32(ram, e + kIe1EntityPosYOffset, pos[1]) ||
+            !ram_read_i32(ram, e + kIe1EntityPosZOffset, pos[2])) {
+            continue;
+        }
+        RemotePlayerState st;
+        char name[16];
+        std::snprintf(name, sizeof name, "NPC %u", unsigned(handle >> 8));
+        st.character_id = name;
+        st.name = name;
+        st.map_id = local.map_id;
+        st.render_x = st.target_x = st.prev_x = float(pos[0]) * addrs.coord_scale;
+        st.render_y = st.target_y = st.prev_y = float(pos[1]) * addrs.coord_scale;
+        st.render_z = st.target_z = st.prev_z = float(pos[2]) * addrs.coord_scale;
+        uint8_t facing = 0;
+        ram_read_u8(ram, e + kIe1EntityFacingOffset, facing);
+        st.facing = facing & 7u;
+        out.push_back(std::move(st));
+        added++;
+    }
+    return added;
+}
 
 std::string sanitize_hud_text(std::string_view input, size_t max_chars) {
     if (max_chars == 0 || input.empty()) return {};

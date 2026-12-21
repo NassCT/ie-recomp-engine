@@ -82,6 +82,14 @@ inline constexpr uint32_t kIe1SceneMgrDepth1Offset = 0x1Cu;
 inline constexpr uint32_t kIe1SceneMgrSubSceneIdOffset = 0x30u;
 inline constexpr uint32_t kIe1FieldHudSceneId = 0x83u;
 
+// NitroSystem G3D global state (NNS_G3dGlb) read by NNS_G3dWorldPosToScrPos (0x0202BAFC, the same
+// code on YEEF/YEEP/YEEI/YEES; Sprite3D_IsOnScreen projects characters with it). Offsets inside
+// the struct: the projection matrix (MtxFx44), the camera matrix (MtxFx43) and the packed
+// viewport (x1 | y1 << 8 | x2 << 16 | y2 << 24). See docs/online/IE1-REMOTE-PLAYERS.md.
+inline constexpr uint32_t kIe1G3dGlbProjOffset = 0x08u;
+inline constexpr uint32_t kIe1G3dGlbCameraOffset = 0x4Cu;
+inline constexpr uint32_t kIe1G3dGlbViewportOffset = 0xA0u;
+
 struct Ie1OverworldAddresses {
     Cartridge cartridge = Cartridge::Ie1Fr;
     int32_t bss_shift = 0;
@@ -106,6 +114,7 @@ struct Ie1OverworldAddresses {
     uint32_t event_state_addr = 0;    // EventScriptManager + 0x6A78 (u32, non-zero with running)
     uint32_t scene_mgr_ptr_addr = 0;  // g_app + 0x30: static pointer -> heap SceneManager* (menus)
     uint32_t field_hud_scene_id = kIe1FieldHudSceneId;
+    uint32_t g3d_glb_addr = 0;        // NNS_G3dGlb: camera/projection/viewport (remote players)
 
     // Optional flat-address overrides (0 by default; when set, override the pointer chain).
     uint32_t player_pos_x_addr = 0;   // Signed 32-bit fixed-point (20.12 fx32) X coordinate
@@ -181,6 +190,143 @@ bool read_ie1_overworld_from_ram(const Arm9RamView& ram,
 // Optional override callback for supplying overworld snapshots (unit tests, integration
 // tests, or live runtime hooks once coordinate pointers are probed).
 using Ie1OverworldReader = std::function<bool(Ie1OverworldSnapshot& out)>;
+
+// --- Remote players on the 3D screen (docs/online/IE1-REMOTE-PLAYERS.md) ----------
+
+// A world point (world units, as Ie1OverworldSnapshot and RemotePlayerState) projected with the
+// game's own camera, the same math as NNS_G3dWorldPosToScrPos. x/y are DS 3D-screen pixels
+// (0..256 x 0..192 inside the viewport; outside it in the widescreen side columns or off
+// screen). w is the clip-space depth (> 0 in front of the camera).
+struct Ie1ScreenPoint {
+    float x = 0.0f;
+    float y = 0.0f;
+    float w = 0.0f;
+};
+
+bool project_ie1_world_point(const Arm9RamView& ram,
+                             uint32_t g3d_glb_addr,
+                             float x, float y, float z,
+                             Ie1ScreenPoint& out) noexcept;
+
+// Height of a field character, feet to top of the head, in world units (measured on Mark, YEEF).
+inline constexpr float kIe1CharacterHeight = 1.9f;
+
+// One remote player to draw over the 3D screen: feet and head in DS 3D-screen pixels.
+struct Ie1RemoteMarker {
+    float foot_x = 0.0f;
+    float foot_y = 0.0f;
+    float head_y = 0.0f;
+    float depth = 0.0f;        // Clip-space w: larger is farther (markers are sorted far to near)
+    float facing_dx = 0.0f;    // Facing direction on screen (unit vector, 0 when unknown)
+    float facing_dy = 0.0f;
+    uint8_t anim = 0;          // 0 idle, 1 walk, 2 run
+    bool busy = false;
+    std::string name;          // Printable ASCII (sanitize_hud_text)
+    float world_x = 0.0f, world_y = 0.0f, world_z = 0.0f;  // feet, world units
+};
+
+// Projects every remote player on the local map. `margin` is the widescreen side column width
+// (DS pixels) of the 3D screen: players beyond the 4:3 edge stay visible inside it.
+size_t layout_ie1_remote_markers(const Arm9RamView& ram,
+                                 uint32_t g3d_glb_addr,
+                                 const std::vector<RemotePlayerState>& players,
+                                 int margin,
+                                 std::vector<Ie1RemoteMarker>& out);
+
+// A fake remote player walking in a circle around the local one (NTR_ONLINE_GHOST_TEST).
+RemotePlayerState ie1_ghost_test_player(const Ie1OverworldSnapshot& local, uint64_t now_ms,
+                                        float radius = 3.0f, uint64_t period_ms = 8000);
+
+// NTR_ONLINE_GHOST_TEST=npc: one fake remote player on every character of CharacterManager that is
+// not in the local party, at the character's own position (a marker must cover each of them:
+// the check that the projection matches the game's picture).
+size_t ie1_ghost_test_npcs(const Arm9RamView& ram, const Ie1OverworldAddresses& addrs,
+                           const Ie1OverworldSnapshot& local, std::vector<RemotePlayerState>& out);
+
+// --- Remote players drawn as the game's own sprite (gpu3d swap hook) -------------
+
+// The clip-space coordinates (x, y, z, w; world units, the 20.12 values / 4096) of a world point
+// through the game's camera and projection (NNS_G3dGlb). `toward_camera` moves the point that many
+// world units toward the camera in view space first (a depth margin for occlusion tests).
+bool ie1_world_to_clip(const Arm9RamView& ram, uint32_t g3d_glb_addr, float x, float y, float z,
+                       double out[4], float toward_camera = 0.0f) noexcept;
+
+// A polygon of the 3D frame being built, as the swap hook sees it (gpu3d_pending_polygon).
+struct Ie1FramePolygon {
+    float min_x = 0, max_x = 0, min_y = 0, max_y = 0;  // native pixels of the 4:3 frame
+    float mean_w = 0;                                  // clip w (20.12)
+    uint32_t teximage = 0, palette = 0, attr = 0;
+};
+
+// The polygons of the local leader's billboard: the sprite quads standing on the leader's feet
+// (`foot`, projected with ie1 NNS_G3dGlb; `foot.w` in world units) and every other polygon with
+// the same texture (its shadow). Indices into `polys`, in order; empty when the leader is not
+// drawn this frame.
+std::vector<size_t> select_ie1_leader_billboard(const std::vector<Ie1FramePolygon>& polys,
+                                                const Ie1ScreenPoint& foot);
+
+// One sprite frame of the leader: the host texture of each layer and the texture coordinates of
+// each polygon of the billboard (sprite layers, then shadows, in the game's order).
+struct Ie1SpriteLayer {
+    uint32_t teximage = 0, palette = 0;  // as drawn (palette identifies the layer)
+    uint16_t host_tex = 0;               // gpu3d_host_texture_capture slot
+};
+struct Ie1SpritePoly {
+    uint8_t layer = 0;  // index into Ie1SpriteFrame::layers
+    uint8_t count = 0;
+    float u[10] = {}, v[10] = {};
+};
+struct Ie1SpriteFrame {
+    uint64_t id = 0;  // the layers' content hashes, combined
+    std::vector<Ie1SpriteLayer> layers;
+    std::vector<Ie1SpritePoly> polys;
+};
+
+// The leader's frames seen so far, by facing (0..7) and animation (0 idle, 1 walk, 2 run), with
+// the loop each animation plays, learned by watching it (the game keeps only the frame shown in
+// texture VRAM). Remote players are drawn with the frame of their own facing and animation; until
+// the local player has shown it once, the mirrored facing (east for west...) or the live frame.
+class Ie1SpriteFrameCache {
+public:
+    // The frame the leader showed on one 3D frame (30 or 60 per second, any steady rate).
+    void observe(uint8_t facing, uint8_t anim, const Ie1SpriteFrame& frame);
+    // A break in the leader's animation (a map change, a menu): the run in progress is dropped.
+    void interrupt() noexcept { cur_key_ = -1; }
+    void clear();
+
+    // The frame for `facing`/`anim` at `tick` (3D frames since any origin); `mirrored` when it is
+    // the frame of the mirrored facing, to be flipped horizontally. Null when nothing fits.
+    const Ie1SpriteFrame* frame_at(uint8_t facing, uint8_t anim, uint64_t tick, bool& mirrored) const;
+
+    // The loop learned for a key (frame indices into frames(key) and their length in 3D frames).
+    struct Step {
+        uint16_t frame = 0;
+        uint16_t length = 0;
+    };
+    const std::vector<Step>* loop(uint8_t facing, uint8_t anim) const;
+    size_t frame_count(uint8_t facing, uint8_t anim) const;
+
+    // Finds the shortest period of a sequence of runs (frame, length): the smallest p such that
+    // the last 2p complete runs repeat with period p (frames equal, lengths within 1). 0 when none.
+    static size_t find_period(const std::vector<Step>& runs);
+
+private:
+    static constexpr size_t kKeys = 8 * 3;
+    static constexpr size_t kMaxFrames = 24;
+    static constexpr size_t kMaxRuns = 48;
+    struct Entry {
+        std::vector<Ie1SpriteFrame> frames;
+        std::vector<Step> runs;  // the current stretch; the last one is in progress
+        std::vector<Step> loop;
+    };
+    static int key_of(uint8_t facing, uint8_t anim) noexcept;
+    const Entry* entry(uint8_t facing, uint8_t anim) const;
+    Entry entries_[kKeys];
+    int cur_key_ = -1;
+};
+
+// Mirror image of a facing across the screen's vertical axis (east <-> west).
+inline uint8_t ie1_mirror_facing(uint8_t facing) noexcept { return uint8_t((8u - (facing & 7u)) & 7u); }
 
 // --- Throttled movement publisher ------------------------------------------------
 

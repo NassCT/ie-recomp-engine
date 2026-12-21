@@ -1672,6 +1672,192 @@ int run_live_integration(const char* url, const char* ticket) {
 
 }  // namespace
 
+// Remote players on the 3D screen: the camera, projection and viewport captured live on YEEF
+// (mr shopping street, "Modelisme" shop, 2026-12-21) and two NPCs whose sprites were on screen at
+// DS pixels (39.5, 75.2) and (174.1, 79.0) (feet), the leader at the screen centre (127.5, 95.5).
+void test_remote_player_sprites() {
+    // Clip coordinates agree with the screen projection, and toward_camera brings the point nearer.
+    const Ie1OverworldAddresses fr = ie1_overworld_addresses(Cartridge::Ie1Fr);
+    std::vector<uint8_t> ram(kArm9MainRamSize, 0);
+    const int32_t proj[16] = {21861, 0, 0, 0, 0, 29146, 0, 0, 0, 0, -4112, -4096, 0, 0, -8208, 0};
+    const int32_t cam[12] = {4096, 0, 0, 0, 2896, 2896, 0, -2896, 2896, 32776, 3739, -121660};
+    for (uint32_t i = 0; i < 16; i++) write_u32(ram, fr.g3d_glb_addr + kIe1G3dGlbProjOffset + i * 4, uint32_t(proj[i]));
+    for (uint32_t i = 0; i < 12; i++) write_u32(ram, fr.g3d_glb_addr + kIe1G3dGlbCameraOffset + i * 4, uint32_t(cam[i]));
+    write_u32(ram, fr.g3d_glb_addr + kIe1G3dGlbViewportOffset, 0xBFFF0000u);
+    Arm9RamView view;
+    view.main_ram = ram.data();
+    view.main_ram_size = ram.size();
+    double c[4], c_near[4];
+    Ie1ScreenPoint p;
+    expect(ie1_world_to_clip(view, fr.g3d_glb_addr, -6.0f, 0.21f, 0.5f, c) &&
+               project_ie1_world_point(view, fr.g3d_glb_addr, -6.0f, 0.21f, 0.5f, p) &&
+               near_f(float((c[0] / c[3] + 1.0) * 0.5 * 255.0), p.x, 0.01f) && near_f(float(c[3]), p.w, 1e-3f),
+           "sprites: clip coordinates match the screen projection");
+    expect(ie1_world_to_clip(view, fr.g3d_glb_addr, -6.0f, 0.21f, 0.5f, c_near, 0.5f) && near_f(float(c[3] - c_near[3]), 0.5f, 0.01f),
+           "sprites: toward_camera moves the point nearer by that much");
+    expect(!ie1_world_to_clip(view, 0, 0, 0, 0, c), "sprites: no NNS_G3dGlb, no clip coordinates");
+
+    // The leader's billboard (live numbers of the shopping street): two sprite layers standing on
+    // the feet, their two shadows, a follower just behind, the ground, an NPC further away.
+    const Ie1ScreenPoint foot{127.5f, 95.5f, 116711.0f / 4096.0f};
+    auto poly = [](float x0, float x1, float y0, float y1, float w, uint32_t tex, uint32_t pal) {
+        Ie1FramePolygon fp;
+        fp.min_x = x0, fp.max_x = x1, fp.min_y = y0, fp.max_y = y1, fp.mean_w = w, fp.teximage = tex, fp.palette = pal;
+        return fp;
+    };
+    std::vector<Ie1FramePolygon> polys = {
+        poly(0, 255, 0, 191, 120000, 0x0DA33B60, 0x90),             // ground
+        poly(112.2f, 143.8f, 65.1f, 97.0f, 116732, 0x2D204920, 0xB9),  // leader, layer 1
+        poly(112.2f, 143.8f, 65.1f, 97.0f, 116732, 0x2D204960, 0xBB),  // leader, layer 2
+        poly(112.2f, 143.8f, 46.6f, 78.5f, 119809, 0x2D204D20, 0xD9),  // follower behind
+        poly(159.0f, 190.6f, 48.5f, 80.4f, 119640, 0x2D204A20, 0xC1),  // NPC
+        poly(112.1f, 158.9f, 74.9f, 96.7f, 120436, 0x2D204920, 0xB9),  // leader's shadow
+        poly(112.1f, 158.9f, 74.9f, 96.7f, 120436, 0x2D204960, 0xBB),
+        poly(0, 0, 0, 0, 0, 0, 0),                                      // untextured
+    };
+    const std::vector<size_t> group = select_ie1_leader_billboard(polys, foot);
+    expect(group == std::vector<size_t>({1, 2, 5, 6}), "sprites: the leader's layers and shadows, nothing else");
+    Ie1ScreenPoint away = foot;
+    away.x = 60.0f;
+    expect(select_ie1_leader_billboard(polys, away).empty(), "sprites: no sprite on the feet, no billboard");
+    Ie1ScreenPoint deeper = foot;
+    deeper.w += 1.0f;  // a sprite a world unit nearer than the feet is someone else
+    expect(select_ie1_leader_billboard(polys, deeper).empty(), "sprites: a sprite at another depth is not the leader");
+
+    // Walk cycles: A(4) B(2) C(4) B(2) repeated has period 4.
+    using Step = Ie1SpriteFrameCache::Step;
+    std::vector<Step> runs = {{0, 2}, {1, 2}, {2, 4}, {1, 2}, {0, 4}, {1, 2}, {2, 4}, {1, 2}, {0, 4}, {1, 1}};
+    expect(Ie1SpriteFrameCache::find_period(runs) == 4, "sprites: a 4-step walk cycle is found");
+    runs = {{0, 2}, {1, 2}, {2, 4}, {1, 2}, {0, 4}, {1, 1}};
+    expect(Ie1SpriteFrameCache::find_period(runs) == 0, "sprites: one cycle is not enough to call it a loop");
+    runs = {{0, 9}, {1, 2}, {2, 9}, {1, 2}, {0, 9}, {1, 2}, {2, 8}, {1, 2}, {0, 9}, {1, 2}};
+    expect(Ie1SpriteFrameCache::find_period(runs) == 4, "sprites: lengths may differ by one frame");
+
+    auto frame = [](uint64_t id) {
+        Ie1SpriteFrame f;
+        f.id = id;
+        f.layers.push_back({0x2D204920, 0xB9, uint16_t(id)});
+        Ie1SpritePoly sp;
+        sp.count = 4;
+        const float u[4] = {0, 0, 32, 32}, v[4] = {0, 32, 32, 0};
+        for (int k = 0; k < 4; k++) sp.u[k] = u[k], sp.v[k] = v[k];
+        f.polys.push_back(sp);
+        return f;
+    };
+    Ie1SpriteFrameCache cache;
+    bool mirrored = true;
+    expect(cache.frame_at(2, 1, 0, mirrored) == nullptr, "sprites: nothing seen, nothing to draw");
+    const uint64_t cycle[4] = {10, 11, 12, 11};
+    const int lengths[4] = {4, 2, 4, 2};
+    for (int rep = 0; rep < 3; rep++) {
+        for (int i = 0; i < 4; i++) {
+            for (int k = 0; k < lengths[i]; k++) cache.observe(2, 1, frame(cycle[i]));
+        }
+    }
+    cache.observe(2, 1, frame(10));
+    const std::vector<Step>* loop = cache.loop(2, 1);
+    expect(loop && loop->size() == 4 && cache.frame_count(2, 1) == 3, "sprites: the east walk loop is learned");
+    // Over one loop (12 frames) the frames come in the game's order and lengths.
+    std::vector<uint64_t> shown;
+    for (uint64_t t = 0; t < 12; t++) {
+        const Ie1SpriteFrame* f = cache.frame_at(2, 1, t, mirrored);
+        shown.push_back(f ? f->id : 0);
+    }
+    std::vector<uint64_t> rotated(shown.begin(), shown.end());
+    bool matches = false;
+    const std::vector<uint64_t> expected = {10, 10, 10, 10, 11, 11, 12, 12, 12, 12, 11, 11};
+    for (size_t r = 0; r < 12 && !matches; r++) {
+        std::rotate(rotated.begin(), rotated.begin() + 1, rotated.end());
+        matches = rotated == expected;
+    }
+    expect(matches && !mirrored, "sprites: the loop plays the frames in order");
+    const Ie1SpriteFrame* west = cache.frame_at(6, 1, 0, mirrored);
+    expect(west != nullptr && mirrored, "sprites: west falls back to east, mirrored");
+    const Ie1SpriteFrame* west_run = cache.frame_at(6, 2, 0, mirrored);
+    expect(west_run != nullptr && mirrored, "sprites: running west falls back to walking east");
+    expect(cache.frame_at(4, 1, 0, mirrored) == nullptr, "sprites: south never seen: the live frame is used");
+    expect(cache.frame_at(2, 0, 0, mirrored) == nullptr, "sprites: idle does not borrow a walk frame");
+    cache.observe(4, 0, frame(20));
+    expect(cache.frame_at(4, 0, 99, mirrored) && cache.frame_at(4, 0, 99, mirrored)->id == 20 && !mirrored,
+           "sprites: a single idle frame is used as it is");
+    expect(cache.frame_at(4, 1, 0, mirrored) && cache.frame_at(4, 1, 0, mirrored)->id == 20,
+           "sprites: walking south before it was seen: standing south");
+    cache.observe(4, 1, frame(30));
+    expect(cache.frame_at(3, 1, 0, mirrored) && cache.frame_at(3, 1, 0, mirrored)->id == 30 && !mirrored,
+           "sprites: walking south-east before it was seen: walking south");
+    expect(cache.frame_at(4, 0, 0, mirrored) && cache.frame_at(4, 0, 0, mirrored)->id == 20,
+           "sprites: standing south keeps its own frame");
+    expect(ie1_mirror_facing(2) == 6 && ie1_mirror_facing(1) == 7 && ie1_mirror_facing(0) == 0 && ie1_mirror_facing(4) == 4,
+           "sprites: mirrored facings");
+    cache.clear();
+    expect(cache.frame_count(2, 1) == 0 && cache.loop(2, 1) == nullptr, "sprites: clear forgets everything");
+}
+
+void test_remote_player_projection() {
+    const Ie1OverworldAddresses fr = ie1_overworld_addresses(Cartridge::Ie1Fr);
+    const Ie1OverworldAddresses en = ie1_overworld_addresses(Cartridge::Ie1En);
+    const Ie1OverworldAddresses it = ie1_overworld_addresses(Cartridge::Ie1It);
+    const Ie1OverworldAddresses es = ie1_overworld_addresses(Cartridge::Ie1Es);
+    expect(fr.g3d_glb_addr == 0x020BF978u && en.g3d_glb_addr == 0x020BF418u && it.g3d_glb_addr == 0x020BF778u &&
+               es.g3d_glb_addr == 0x020BF858u,
+           "remote: NNS_G3dGlb per cartridge");
+
+    std::vector<uint8_t> ram(kArm9MainRamSize, 0);
+    const int32_t proj[16] = {21861, 0, 0, 0, 0, 29146, 0, 0, 0, 0, -4112, -4096, 0, 0, -8208, 0};
+    const int32_t cam[12] = {4096, 0, 0, 0, 2896, 2896, 0, -2896, 2896, 32776, 3739, -121660};
+    for (uint32_t i = 0; i < 16; i++) write_u32(ram, fr.g3d_glb_addr + kIe1G3dGlbProjOffset + i * 4, uint32_t(proj[i]));
+    for (uint32_t i = 0; i < 12; i++) write_u32(ram, fr.g3d_glb_addr + kIe1G3dGlbCameraOffset + i * 4, uint32_t(cam[i]));
+    write_u32(ram, fr.g3d_glb_addr + kIe1G3dGlbViewportOffset, 0xBFFF0000u);
+    Arm9RamView view;
+    view.main_ram = ram.data();
+    view.main_ram_size = ram.size();
+
+    auto fx = [](int32_t v) { return float(v) / 4096.0f; };
+    Ie1ScreenPoint p;
+    expect(project_ie1_world_point(view, fr.g3d_glb_addr, fx(-32776), fx(856), fx(6144), p) &&
+               near_f(p.x, 127.5f, 0.6f) && near_f(p.y, 95.5f, 0.6f) && p.w > 0.0f,
+           "remote: the leader projects to the screen centre");
+    expect(project_ie1_world_point(view, fr.g3d_glb_addr, -11.8f, 0.21f, 0.26f, p) && near_f(p.x, 39.5f, 1.0f) &&
+               near_f(p.y, 75.2f, 1.0f),
+           "remote: NPC slot 1 (left of the shop) projects onto its sprite");
+    expect(project_ie1_world_point(view, fr.g3d_glb_addr, -6.0f, 0.21f, 0.5f, p) && near_f(p.x, 174.1f, 1.0f) &&
+               near_f(p.y, 79.0f, 1.0f),
+           "remote: NPC slot 2 (right of the shop) projects onto its sprite");
+    // Far south of the player: behind the camera, which looks north and down (w < 0): refused.
+    expect(!project_ie1_world_point(view, fr.g3d_glb_addr, -8.0f, 0.0f, 80.0f, p),
+           "remote: a point behind the camera is refused");
+    expect(!project_ie1_world_point(view, en.g3d_glb_addr, -8.0f, 0.2f, 1.5f, p),
+           "remote: an empty NNS_G3dGlb (no perspective) is refused");
+
+    std::vector<RemotePlayerState> players(2);
+    players[0].name = "Far";
+    players[0].render_x = -11.8f, players[0].render_y = 0.21f, players[0].render_z = 0.26f;
+    players[0].facing = 2;
+    players[1].name = "Near\x1b[31m";
+    players[1].render_x = -6.0f, players[1].render_y = 0.21f, players[1].render_z = 2.5f;
+    players[1].anim = 1;
+    std::vector<Ie1RemoteMarker> markers;
+    expect(layout_ie1_remote_markers(view, fr.g3d_glb_addr, players, 0, markers) == 2, "remote: two markers");
+    expect(markers.size() == 2 && markers[0].name == "Far" && markers[0].depth >= markers[1].depth,
+           "remote: markers sorted far to near");
+    expect(markers.size() == 2 && markers[1].name.find('\x1b') == std::string::npos, "remote: names sanitized");
+    expect(markers.size() == 2 && markers[0].head_y < markers[0].foot_y - 10.0f && markers[0].facing_dx > 0.9f,
+           "remote: head above the feet, facing east points right");
+    players[0].render_x = -60.0f;  // far beyond the left edge
+    expect(layout_ie1_remote_markers(view, fr.g3d_glb_addr, players, 0, markers) == 1,
+           "remote: a player far off screen is left out");
+
+    Ie1OverworldSnapshot local;
+    local.map_id = 300;
+    local.x = 1.0f, local.y = 0.5f, local.z = -2.0f;
+    const RemotePlayerState g0 = ie1_ghost_test_player(local, 0, 3.0f, 8000);
+    const RemotePlayerState g1 = ie1_ghost_test_player(local, 2000, 3.0f, 8000);
+    expect(near_f(g0.render_x, 4.0f) && near_f(g0.render_z, -2.0f) && g0.facing == 4 && g0.map_id == 300,
+           "remote: test ghost starts east of the player walking south");
+    expect(near_f(g1.render_x, 1.0f, 1e-2f) && near_f(g1.render_z, 1.0f, 1e-2f) && g1.facing == 6 && g1.anim == 1,
+           "remote: a quarter period later it is south, walking west");
+}
+
 void test_fair_play_notices() {
     // Solo: a default controller is inactive, so the host's online_rules() leaves fast
     // forward, rewind, savestates, auto A, pokes and Restart alone.
@@ -1726,6 +1912,8 @@ int main(int argc, char** argv) {
     test_hud_sanitization();
     test_session_controller_mock_wss_and_hud();
     test_realtime_pvp_hooks_and_ram_checkpoint();
+    test_remote_player_projection();
+    test_remote_player_sprites();
     test_fair_play_notices();
     verify_log_hygiene("iet_NEVER_LEAK_MOCK_SECRET_1");
     verify_log_hygiene("iet_NEVER_LEAK_MOCK_SECRET_2");
