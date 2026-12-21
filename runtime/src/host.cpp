@@ -3709,6 +3709,60 @@ void draw_online_hud() {
     SDL_SetRenderScale(r, 1, 1);
 }
 
+// The card of a chat message the server refused, or of a mute (with the time left when the
+// server told it), in the interface's language.
+void draw_chat_notice(const online::OnlineHudState& hud) {
+    const char* appeal = L("You can see this sanction and appeal it in the launcher, under Settings › Account.");
+    const char* title = "";
+    const char* icon_name = "info";
+    std::string body;
+    switch (hud.chat_moderation) {
+        case online::ChatModeration::Blocked:
+            title = L("Message not sent");
+            body = L("The chat filter blocked it. After 5 blocked messages in 10 minutes, the chat is muted for a while.");
+            break;
+        case online::ChatModeration::LinkBlocked:
+            title = L("Message not sent");
+            body = L("Links and invitations to other apps are not allowed in the chat. After 5 blocked messages in 10 minutes, the chat is muted for a while.");
+            break;
+        case online::ChatModeration::Muted: {
+            title = L("Chat muted");
+            icon_name = "lock";
+            char line[256];
+            if (hud.mute_permanent) {
+                std::snprintf(line, sizeof line, "%s", L("This mute has no end date: your messages are not sent."));
+            } else if (hud.mute_remaining_secs > 0) {
+                const long long minutes = (hud.mute_remaining_secs + 59) / 60;
+                char left[64];
+                if (minutes >= 2 * 24 * 60) {
+                    std::snprintf(left, sizeof left, L("%d days"), int((minutes + 24 * 60 - 1) / (24 * 60)));
+                } else if (minutes >= 60) {
+                    std::snprintf(left, sizeof left, L("%d h %02d min"), int(minutes / 60), int(minutes % 60));
+                } else {
+                    std::snprintf(left, sizeof left, L("%d min"), int(minutes));
+                }
+                std::snprintf(line, sizeof line, L("You can write again in %s."), left);
+            } else {
+                std::snprintf(line, sizeof line, "%s", L("Your messages are not sent for now."));
+            }
+            body = std::string(line) + " " + appeal;
+            break;
+        }
+        case online::ChatModeration::RateLimited:
+            title = L("Slow down");
+            body = L("Wait a few seconds before sending another message.");
+            break;
+        case online::ChatModeration::RestrictedUnder16:
+            title = L("Chat unavailable");
+            icon_name = "lock";
+            body = L("Global and private chat are closed to players under 16. Party and club chat stay open.");
+            break;
+        case online::ChatModeration::None:
+            return;
+    }
+    ui::chat_notice(title, body.c_str(), icon_name, hud.chat_moderation_shown);
+}
+
 // Draws touch controls and achievement popups in a single ImGui overlay frame when active.
 void draw_imgui_overlays() {
     constexpr double kVisibleS = 4.5, kSlideS = 0.35;
@@ -3742,7 +3796,12 @@ void draw_imgui_overlays() {
         notice_shown = 1 - (1 - linear) * (1 - linear);
     }
     const bool draw_notice = notice_shown > 0;
-    if (!draw_touch && !draw_banner && !draw_notice) return;
+    // Online chat: a refused message or a mute, translated (the server's text is English).
+    online::OnlineHudState online_hud;
+    if (g_online.is_active()) online_hud = g_online.hud_state(online::steady_clock_ms());
+    const bool draw_chat = online_hud.visible && online_hud.chat_moderation != online::ChatModeration::None &&
+                           online_hud.chat_moderation_shown > 0;
+    if (!draw_touch && !draw_banner && !draw_notice && !draw_chat) return;
     ensure_ui();
     ui::begin_overlay_frame(g_video.renderer);
     if (draw_touch) ui::touch_controls(buttons, g_touch.pad.unit(), touch_opacity, to_stacked);
@@ -3753,6 +3812,7 @@ void draw_imgui_overlays() {
         ui::achievement_popup(*g_video.banner, g_video.renderer, achievements().icon_path(*g_video.banner), eased);
     }
     if (draw_notice) ui::slow_notice(g_app.slow_from, g_app.slow_to, notice_shown, draw_banner);
+    if (draw_chat) draw_chat_notice(online_hud);
     ui::end_overlay_frame(g_video.renderer);
 }
 

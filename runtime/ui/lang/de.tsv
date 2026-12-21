@@ -378,3 +378,18 @@ Keep ×%d	×%d behalten
 3D resolution too high	3D-Auflösung zu hoch
 The PC is not keeping up at ×%d	Der PC kommt bei ×%d nicht mit
 Frames come late and the sound cuts out. Open the menu to switch the 3D resolution to ×%d.	Bilder kommen zu spät und der Ton setzt aus. Öffne das Menü, um die 3D-Auflösung auf ×%d zu stellen.
+You can see this sanction and appeal it in the launcher, under Settings › Account.	Du kannst diese Maßnahme im Launcher unter Einstellungen › Konto ansehen und Einspruch einlegen.
+Message not sent	Nachricht nicht gesendet
+The chat filter blocked it. After 5 blocked messages in 10 minutes, the chat is muted for a while.	Der Chatfilter hat sie blockiert. Nach 5 blockierten Nachrichten in 10 Minuten wird der Chat eine Weile stummgeschaltet.
+Links and invitations to other apps are not allowed in the chat. After 5 blocked messages in 10 minutes, the chat is muted for a while.	Links und Einladungen in andere Apps sind im Chat nicht erlaubt. Nach 5 blockierten Nachrichten in 10 Minuten wird der Chat eine Weile stummgeschaltet.
+Chat muted	Chat stummgeschaltet
+%d h %02d min	%d Std. %02d Min.
+%d min	%d Min.
+You can write again in %s.	Du kannst in %s wieder schreiben.
+Your messages are not sent for now.	Deine Nachrichten werden vorerst nicht gesendet.
+Slow down	Langsamer
+Wait a few seconds before sending another message.	Warte ein paar Sekunden, bevor du die nächste Nachricht sendest.
+Chat unavailable	Chat nicht verfügbar
+Global and private chat are closed to players under 16. Party and club chat stay open.	Globaler und privater Chat sind für Spieler unter 16 gesperrt. Gruppen- und Clubchat bleiben offen.
+This mute has no end date: your messages are not sent.	Diese Stummschaltung hat kein Enddatum: Deine Nachrichten werden nicht gesendet.
+%d days	%d Tage

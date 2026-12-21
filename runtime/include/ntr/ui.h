@@ -125,6 +125,11 @@ void achievement_popup(const Achievement& achievement, SDL_Renderer* renderer, c
 // `below_popup` when the achievement's notice is on screen too.
 void slow_notice(int from, int to, float shown, bool below_popup);
 
+// Online chat: a message the server refused or a mute, at the top centre of an overlay frame.
+// `title` and `body` are already translated (L()); `icon_name` is one of the menu's icons
+// ("lock", "info"...); `shown` as above.
+void chat_notice(const char* title, const char* body, const char* icon_name, float shown);
+
 // --- touch controls (phone layout) ---------------------------------------------------------
 
 // One control of the virtual gamepad (runtime/src/touch_pad.h), in output pixels of an overlay

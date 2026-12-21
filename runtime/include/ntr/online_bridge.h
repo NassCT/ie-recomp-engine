@@ -725,6 +725,11 @@ struct ServerFriendStatusChanged {
 struct ServerError {
     std::string code;
     std::string message;
+    // `muted` only (all optional, absent from older servers): end of the mute (RFC 3339, UTC),
+    // seconds left, or a mute with no end date (then the two others are absent).
+    std::optional<std::string> muted_until = std::nullopt;
+    std::optional<uint64_t> retry_after_secs = std::nullopt;
+    bool permanent = false;
     bool operator==(const ServerError&) const = default;
 };
 

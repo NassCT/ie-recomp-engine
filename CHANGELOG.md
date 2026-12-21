@@ -6,6 +6,10 @@ La feuille de route, les décisions et les règles de travail sont dans le dép�
 
 ## [Non publié]
 
+### Ajouté
+- **En ligne : le joueur sait pourquoi son message n'est pas parti** (feuille de route 5.2) : un message refusé par le filtre du chat (`profanity_blocked`, `links_not_allowed`), la mise en sourdine automatique du serveur (`muted`, 15 min puis 1 h puis 24 h après 5 messages bloqués en 10 minutes), l'envoi trop rapide et le chat fermé aux moins de 16 ans s'affichent maintenant dans une carte traduite en haut de l'écran, dans les 6 langues, au lieu du texte anglais du serveur. La sourdine dit combien de temps il reste (lu dans le message du serveur, puis décompté) et renvoie à Paramètres › Compte du launcher, où la sanction est listée et peut être contestée. Police japonaise refaite pour les nouveaux caractères. Tests C++ (`ie1_online_hooks_test.cpp`).
+- **En ligne : durée de la sourdine fiable, sourdines des modérateurs comprises** (feuille de route 5.2) : le jeu lit d'abord les champs `retry_after_secs` puis `muted_until` de l'erreur `muted` (serveur du 2026-12-21), et ne lit le texte anglais « Automatic mute for N minutes » que pour un serveur plus ancien. Une sourdine posée par un modérateur affiche donc aussi le temps restant (en jours au-delà de 2 jours), et une sourdine sans fin (`permanent`) le dit dans les 6 langues. Tests C++ (`ie1_online_hooks_test.cpp`, `online_bridge_test.cpp`).
+
 ## [0.1.64] - 2026-12-20
 
 ### Corrigé

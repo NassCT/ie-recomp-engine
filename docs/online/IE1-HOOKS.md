@@ -140,6 +140,16 @@ European `YEEF`, `YEEP`, `YEEI`, and `YEES` cartridges share the same world:
     - Temporary notice toast (`notice_ttl_ms`, default 5 s): sanitized chat messages
       (`[L]`, `[EN]`/`[FR]`/`[IT]`/`[ES]`/`[DE]`/`[JA]`, `[G]`, `[PM]`, `[R]`, `[P]`, `[C]`),
       room/match/party/trade events, or gateway notices.
+- **Chat moderation card (`draw_chat_notice` in `host.cpp`, `ui::chat_notice`)**: the gateway
+  errors `profanity_blocked`, `links_not_allowed`, `muted`, `chat_rate_limited` and
+  `chat_restricted_under_16` (`chat_moderation_of`) are not shown as the server's English text but
+  as a card at the top centre of the ImGui overlay, in the interface's language (`L()`, 6
+  languages), for `kChatModerationNoticeMs` (10 s). A `muted` error records the end of the mute,
+  so the card says how long is left, also on later `muted` refusals without it. The end comes
+  from, in order: `retry_after_secs`, `muted_until` (RFC 3339, `mute_secs_until`), then the
+  English text of an older server's automatic mute (`Automatic mute for N minutes: ...`,
+  `parse_mute_minutes`). `permanent: true` shows a mute with no end date. The card points to the
+  launcher's Settings › Account page, where the sanction is listed and can be appealed.
 - **HUD text sanitization (`sanitize_hud_text`)**:
   - Strips ANSI escape sequences (CSI, OSC, 2-byte ESC), ASCII/C1 control bytes, Bidi override
     characters, and zero-width formatters.

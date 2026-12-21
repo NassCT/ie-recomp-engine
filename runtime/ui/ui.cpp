@@ -3810,6 +3810,39 @@ void slow_notice(int from, int to, float shown, bool below_popup) {
     g_u = saved_u;
 }
 
+void chat_notice(const char* title, const char* body, const char* icon_name, float shown) {
+    const ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float saved_u = g_u;
+    g_u = std::clamp(io.DisplaySize.y / 520, 0.6f, 3.0f);
+    const float pad = U(12), icon_size = U(28);
+    const float wrap = std::min(U(320), io.DisplaySize.x - icon_size - pad * 5);
+    const ImVec2 t1 = text_size(g_fonts.label, 15, title, wrap), t2 = text_size(g_fonts.text, 13, body, wrap);
+    const float text_width = std::max(t1.x, t2.x);
+    const float width = std::min(icon_size + text_width + pad * 3, io.DisplaySize.x - pad * 2);
+    const float height = std::max(icon_size, t1.y + U(2) + t2.y) + pad * 2;
+    // Top centre, clear of the achievement and slowdown notices in the top corner.
+    const float top = pad + U(18);
+    const ImVec2 lo((io.DisplaySize.x - width) / 2, top - (1 - shown) * (top + height));
+    const ImVec2 hi(lo.x + width, lo.y + height);
+    const ImU32 accent = rgba(255, 120, 110);
+    dl->AddRectFilledMultiColor(lo, hi, faded(rgba(40, 14, 24), 0.95f * shown), faded(rgba(40, 14, 24), 0.95f * shown),
+                                faded(rgba(22, 8, 16), 0.97f * shown), faded(rgba(22, 8, 16), 0.97f * shown));
+    dl->AddRect(lo, hi, faded(rgba(255, 120, 110, 0.4f), shown));
+    const ImVec2 strip[4] = {lo, ImVec2(lo.x + width * 0.62f, lo.y), ImVec2(lo.x + width * 0.62f - U(6), lo.y + U(3)),
+                             ImVec2(lo.x, lo.y + U(3))};
+    dl->AddConvexPolyFilled(strip, 4, faded(accent, shown));
+    icon(dl, icon_name, ImVec2(lo.x + pad + icon_size / 2, lo.y + height / 2), icon_size, faded(accent, shown),
+         faded(rgba(22, 8, 16), shown));
+    const float text_x = lo.x + pad * 2 + icon_size;
+    const float text_y = lo.y + (height - t1.y - U(2) - t2.y) / 2;
+    dl->PushClipRect(lo, ImVec2(hi.x - pad / 2, hi.y), true);
+    text_at(dl, g_fonts.label, 15, ImVec2(text_x, text_y), faded(IM_COL32_WHITE, shown), title, wrap);
+    text_at(dl, g_fonts.text, 13, ImVec2(text_x, text_y + t1.y + U(2)), faded(kSkInk, shown), body, wrap);
+    dl->PopClipRect();
+    g_u = saved_u;
+}
+
 // ===========================================================================================
 // Touch controls (phone layout)
 // ===========================================================================================

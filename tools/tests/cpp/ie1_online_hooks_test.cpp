@@ -890,6 +890,84 @@ void test_session_controller_mock_wss_and_hud() {
         ctrl.apply_server_message(ServerTradeCompleted{"t1", {}}, 3300);
         expect(ctrl.hud_state(3301).notice_line == "Trade completed", "ctrl u16: trade completed notice");
 
+        // Chat moderation: refused messages and mutes become a translated card, not a raw notice.
+        expect(parse_mute_minutes("Automatic mute for 15 minutes: 5 messages blocked by the chat filter within 10 minutes.") == 15,
+               "moderation: auto mute minutes parsed");
+        expect(parse_mute_minutes("Automatic mute for 1440 minutes: x") == 1440, "moderation: 24 h mute parsed");
+        expect(parse_mute_minutes("Your account is currently muted") == -1, "moderation: no duration in plain mute");
+        expect(parse_mute_minutes("Automatic mute for minutes") == -1, "moderation: no digits rejected");
+        expect(parse_mute_minutes("Automatic mute for 15 seconds") == -1, "moderation: other unit rejected");
+        expect(chat_moderation_of("profanity_blocked") == ChatModeration::Blocked &&
+                   chat_moderation_of("links_not_allowed") == ChatModeration::LinkBlocked &&
+                   chat_moderation_of("muted") == ChatModeration::Muted &&
+                   chat_moderation_of("chat_rate_limited") == ChatModeration::RateLimited &&
+                   chat_moderation_of("chat_restricted_under_16") == ChatModeration::RestrictedUnder16 &&
+                   chat_moderation_of("rate_limit") == ChatModeration::None,
+               "moderation: gateway codes mapped");
+
+        ctrl.apply_server_message(ServerError{"profanity_blocked", "Message blocked by moderation filter"}, 4000);
+        const OnlineHudState m1 = ctrl.hud_state(4000 + kChatModerationNoticeMs / 2);
+        expect(m1.chat_moderation == ChatModeration::Blocked && near_f(m1.chat_moderation_shown, 1.0f) &&
+                   m1.mute_remaining_secs == -1,
+               "moderation: filter refusal shows the Blocked card");
+        expect(m1.notice_line.find("moderation filter") == std::string::npos,
+               "moderation: server English text not shown as raw notice");
+        expect(ctrl.hud_state(4000 + kChatModerationNoticeMs).chat_moderation == ChatModeration::None,
+               "moderation: card expires");
+
+        ctrl.apply_server_message(
+            ServerError{"muted", "Automatic mute for 15 minutes: 5 messages blocked by the chat filter within 10 minutes."},
+            20000);
+        const OnlineHudState m2 = ctrl.hud_state(21000);
+        expect(m2.chat_moderation == ChatModeration::Muted && m2.mute_remaining_secs == 15 * 60 - 1,
+               "moderation: mute card with the time left");
+        // A later plain "muted" refusal keeps the known end of the mute.
+        ctrl.apply_server_message(ServerError{"muted", "Your account is currently muted"}, 320000);
+        const OnlineHudState m3 = ctrl.hud_state(320000);
+        expect(m3.chat_moderation == ChatModeration::Muted && m3.mute_remaining_secs == (920000 - 320000) / 1000,
+               "moderation: plain mute refusal shows the remaining time");
+        expect(ctrl.hud_state(920000).mute_remaining_secs == -1, "moderation: no time left once the mute is over");
+
+        // Structured fields from the server come before the English text.
+        expect(mute_secs_until("2026-12-21T10:15:00Z", 1797847200) == 900, "moderation: RFC 3339 end parsed");
+        expect(mute_secs_until("2026-12-21T11:15:00+01:00", 1797847200) == 900, "moderation: offset applied");
+        expect(mute_secs_until("2026-12-21T10:14:59.250Z", 1797847200) == 900, "moderation: fraction rounds up");
+        expect(mute_secs_until("2026-12-21T09:00:00Z", 1797847200) == 0, "moderation: past end gives 0");
+        expect(mute_secs_until("2026-12-21 10:15:00", 1797847200) == -1 && mute_secs_until("soon", 0) == -1 &&
+                   mute_secs_until("2026-13-01T00:00:00Z", 0) == -1 && mute_secs_until("2026-12-21T10:15:00Zx", 0) == -1,
+               "moderation: malformed dates rejected");
+
+        ServerError with_secs{"muted", "Automatic mute for 15 minutes: 5 messages blocked"};
+        with_secs.retry_after_secs = 3600;  // The field wins over the 15 minutes of the text.
+        with_secs.muted_until = "2000-01-01T00:00:00Z";
+        ctrl.apply_server_message(with_secs, 1000000);
+        const OnlineHudState s1 = ctrl.hud_state(1000000);
+        expect(s1.chat_moderation == ChatModeration::Muted && s1.mute_remaining_secs == 3600 && !s1.mute_permanent,
+               "moderation: retry_after_secs preferred over muted_until and the text");
+
+        // A moderator's mute: no length in the text, only the end date.
+        ServerError until_only{"muted", "Your account is currently muted"};
+        until_only.muted_until = "2999-01-01T00:00:00Z";
+        ctrl.apply_server_message(until_only, 1100000);
+        const OnlineHudState s2 = ctrl.hud_state(1100000);
+        expect(s2.mute_remaining_secs > 3600 && uint64_t(s2.mute_remaining_secs) <= kMaxMuteSecs,
+               "moderation: muted_until used when retry_after_secs is absent");
+
+        ServerError forever{"muted", "Your account is currently muted"};
+        forever.permanent = true;
+        ctrl.apply_server_message(forever, 1200000);
+        const OnlineHudState s3 = ctrl.hud_state(1200000);
+        expect(s3.chat_moderation == ChatModeration::Muted && s3.mute_permanent && s3.mute_remaining_secs == -1,
+               "moderation: permanent mute has no countdown");
+        // A plain refusal keeps the permanent mute; a timed one replaces it.
+        ctrl.apply_server_message(ServerError{"muted", "Your account is currently muted"}, 1300000);
+        expect(ctrl.hud_state(1300000).mute_permanent, "moderation: plain refusal keeps permanent");
+        ServerError timed{"muted", "Your account is currently muted"};
+        timed.retry_after_secs = 60;
+        ctrl.apply_server_message(timed, 1400000);
+        const OnlineHudState s4 = ctrl.hud_state(1400000);
+        expect(!s4.mute_permanent && s4.mute_remaining_secs == 60, "moderation: timed mute replaces permanent");
+
         ctrl.stop();
     }
 }

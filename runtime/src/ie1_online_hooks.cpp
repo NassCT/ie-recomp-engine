@@ -757,6 +757,97 @@ std::string sanitize_hud_text(std::string_view input, size_t max_chars) {
     return out;
 }
 
+// --- Chat moderation notices -------------------------------------------------------
+
+int parse_mute_minutes(std::string_view message) noexcept {
+    constexpr std::string_view kLead = "mute for ";
+    const size_t at = message.find(kLead);
+    if (at == std::string_view::npos) return -1;
+    size_t pos = at + kLead.size();
+    int minutes = 0;
+    size_t digits = 0;
+    while (pos < message.size() && message[pos] >= '0' && message[pos] <= '9' && digits < 6) {
+        minutes = minutes * 10 + (message[pos] - '0');
+        ++pos;
+        ++digits;
+    }
+    if (digits == 0 || minutes <= 0) return -1;
+    if (message.substr(pos, 8) != " minutes" && message.substr(pos, 7) != " minute") return -1;
+    return minutes;
+}
+
+namespace {
+
+// Days since 1970-01-01 of a proleptic Gregorian date (H. Hinnant's days_from_civil).
+int64_t days_from_civil(int64_t y, unsigned m, unsigned d) noexcept {
+    y -= m <= 2;
+    const int64_t era = (y >= 0 ? y : y - 399) / 400;
+    const unsigned yoe = unsigned(y - era * 400);
+    const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + int64_t(doe) - 719468;
+}
+
+// `count` decimal digits at `pos`, or -1.
+int read_digits(std::string_view s, size_t pos, size_t count) noexcept {
+    if (pos + count > s.size()) return -1;
+    int v = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const char c = s[pos + i];
+        if (c < '0' || c > '9') return -1;
+        v = v * 10 + (c - '0');
+    }
+    return v;
+}
+
+}  // namespace
+
+int64_t mute_secs_until(std::string_view t, int64_t unix_now_secs) noexcept {
+    // YYYY-MM-DDTHH:MM:SS[.fff][Z|+hh:mm|-hh:mm]
+    if (t.size() < 20 || t.size() > 40) return -1;
+    const int year = read_digits(t, 0, 4), month = read_digits(t, 5, 2), day = read_digits(t, 8, 2);
+    const int hour = read_digits(t, 11, 2), minute = read_digits(t, 14, 2), second = read_digits(t, 17, 2);
+    if (t[4] != '-' || t[7] != '-' || (t[10] != 'T' && t[10] != 't') || t[13] != ':' || t[16] != ':') return -1;
+    if (year < 1970 || month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 60) {
+        return -1;
+    }
+    size_t pos = 19;
+    bool fraction = false;
+    if (t[pos] == '.') {
+        ++pos;
+        const size_t start = pos;
+        while (pos < t.size() && t[pos] >= '0' && t[pos] <= '9') ++pos;
+        if (pos == start) return -1;
+        // A fraction above zero ends during the next second: count it, like the server rounds up.
+        fraction = t.substr(start, pos - start).find_first_not_of('0') != std::string_view::npos;
+    }
+    if (pos >= t.size()) return -1;
+    int64_t offset = 0;
+    if (t[pos] == 'Z' || t[pos] == 'z') {
+        ++pos;
+    } else if (t[pos] == '+' || t[pos] == '-') {
+        const int oh = read_digits(t, pos + 1, 2), om = read_digits(t, pos + 4, 2);
+        if (oh < 0 || om < 0 || oh > 23 || om > 59 || pos + 3 >= t.size() || t[pos + 3] != ':') return -1;
+        offset = (t[pos] == '+' ? 1 : -1) * (int64_t(oh) * 3600 + int64_t(om) * 60);
+        pos += 6;
+    } else {
+        return -1;
+    }
+    if (pos != t.size()) return -1;
+    const int64_t end = days_from_civil(year, unsigned(month), unsigned(day)) * 86400 + int64_t(hour) * 3600 +
+                        int64_t(minute) * 60 + second - offset + (fraction ? 1 : 0);
+    return end > unix_now_secs ? end - unix_now_secs : 0;
+}
+
+ChatModeration chat_moderation_of(std::string_view code) noexcept {
+    if (code == "profanity_blocked") return ChatModeration::Blocked;
+    if (code == "links_not_allowed") return ChatModeration::LinkBlocked;
+    if (code == "muted") return ChatModeration::Muted;
+    if (code == "chat_rate_limited") return ChatModeration::RateLimited;
+    if (code == "chat_restricted_under_16") return ChatModeration::RestrictedUnder16;
+    return ChatModeration::None;
+}
+
 // --- Bounds-checked RAM match checkpoint hash ------------------------------------
 
 bool compute_ie1_ram_match_hash(const Arm9RamView& ram,
@@ -809,6 +900,10 @@ void OnlineSessionController::reset_session_state() noexcept {
     estimated_wait_secs_ = 0;
     notice_text_.clear();
     notice_expires_ms_ = 0;
+    moderation_ = ChatModeration::None;
+    moderation_since_ms_ = 0;
+    mute_until_ms_ = 0;
+    mute_permanent_ = false;
     scratch_msgs_.clear();
 }
 
@@ -1106,6 +1201,33 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
     }
 
     if (const auto* srv_notice = std::get_if<ServerError>(&msg)) {
+        if (const ChatModeration kind = chat_moderation_of(srv_notice->code); kind != ChatModeration::None) {
+            if (kind == ChatModeration::Muted) {
+                // The structured fields first (server 2026-12-21 and later), then the English
+                // text of the automatic mute for older servers.
+                int64_t secs = -1;
+                if (srv_notice->permanent) {
+                    mute_permanent_ = true;
+                    mute_until_ms_ = 0;
+                } else if (srv_notice->retry_after_secs.has_value()) {
+                    secs = int64_t(std::min<uint64_t>(*srv_notice->retry_after_secs, kMaxMuteSecs));
+                } else if (srv_notice->muted_until.has_value()) {
+                    const int64_t unix_now = int64_t(std::chrono::duration_cast<std::chrono::seconds>(
+                                                         std::chrono::system_clock::now().time_since_epoch())
+                                                         .count());
+                    secs = std::min<int64_t>(mute_secs_until(*srv_notice->muted_until, unix_now), int64_t(kMaxMuteSecs));
+                } else if (const int minutes = parse_mute_minutes(srv_notice->message); minutes > 0) {
+                    secs = int64_t(minutes) * 60;
+                }
+                if (secs >= 0) {
+                    mute_permanent_ = false;
+                    mute_until_ms_ = saturating_add_u64(now_ms, uint64_t(secs) * 1000u);
+                }
+            }
+            moderation_ = kind;
+            moderation_since_ms_ = now_ms;
+            return;
+        }
         if (!srv_notice->message.empty()) {
             set_notice("Notice: " + srv_notice->message, now_ms);
         } else if (!srv_notice->code.empty()) {
@@ -1212,6 +1334,20 @@ OnlineHudState OnlineSessionController::hud_state(uint64_t now_ms) const {
 
     if (!notice_text_.empty() && now_ms < notice_expires_ms_) {
         hud.notice_line = notice_text_;
+    }
+
+    hud.mute_permanent = mute_permanent_;
+    if (!mute_permanent_ && mute_until_ms_ > now_ms) {
+        hud.mute_remaining_secs = int64_t((mute_until_ms_ - now_ms + 999) / 1000);
+    }
+    if (moderation_ != ChatModeration::None && now_ms >= moderation_since_ms_ &&
+        now_ms - moderation_since_ms_ < kChatModerationNoticeMs) {
+        constexpr float kSlideMs = 350.0f;
+        const float t = float(now_ms - moderation_since_ms_);
+        const float edge = std::min(t, float(kChatModerationNoticeMs) - t);
+        const float linear = std::clamp(edge / kSlideMs, 0.0f, 1.0f);
+        hud.chat_moderation = moderation_;
+        hud.chat_moderation_shown = 1.0f - (1.0f - linear) * (1.0f - linear);
     }
 
     return hud;

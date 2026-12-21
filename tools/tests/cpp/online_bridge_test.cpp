@@ -737,6 +737,8 @@ void test_protocol_codec_all_variants() {
         ServerFriendStatusChanged{"char-2", true, uint32_t{5}, uint16_t{1}},
         ServerFriendStatusChanged{"char-2", false, std::nullopt, std::nullopt},
         ServerError{"rate_limited", "Slow down"},
+        ServerError{"muted", "Automatic mute for 15 minutes", std::string("2026-12-21T10:15:00Z"), uint64_t{900}, false},
+        ServerError{"muted", "Your account is currently muted", std::nullopt, std::nullopt, true},
     };
 
     for (size_t i = 0; i < server_msgs.size(); ++i) {
@@ -756,6 +758,21 @@ void test_protocol_codec_all_variants() {
         ServerMessage decoded;
         expect(decode_server_message(expected_json, decoded) && decoded == msg, label);
     };
+    // `error`: the mute fields only when set (Rust skip_serializing_if), older frames still parse.
+    check_server_golden(ServerError{"rate_limited", "Slow down"},
+                        R"({"type":"error","code":"rate_limited","message":"Slow down"})", "golden server: error");
+    check_server_golden(
+        ServerError{"muted", "m", std::string("2026-12-21T10:15:00Z"), uint64_t{900}, false},
+        R"({"type":"error","code":"muted","message":"m","muted_until":"2026-12-21T10:15:00Z","retry_after_secs":900})",
+        "golden server: timed muted error");
+    check_server_golden(ServerError{"muted", "m", std::nullopt, std::nullopt, true},
+                        R"({"type":"error","code":"muted","message":"m","permanent":true})",
+                        "golden server: permanent muted error");
+    {
+        ServerMessage bad;
+        expect(!decode_server_message(R"({"type":"error","code":"muted","message":"m","retry_after_secs":"soon"})", bad),
+               "server decode: wrong type of retry_after_secs rejected");
+    }
     check_server_golden(
         ServerMatchChallenged{"ch1", "char-1", "Mark", Cartridge::Ie1Fr},
         R"({"type":"match_challenged","challenge_id":"ch1","from_character_id":"char-1","from_name":"Mark","from_cartridge":"YEEF"})",

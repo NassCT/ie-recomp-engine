@@ -522,6 +522,17 @@ bool req_string(const JsonVal& obj, std::string_view key, std::string& out) {
     return true;
 }
 
+bool opt_nullable_string(const JsonVal& obj, std::string_view key, std::optional<std::string>& out) {
+    const JsonVal* v = obj.find(key);
+    if (!v || v->kind == JsonVal::Kind::Null) {
+        out = std::nullopt;
+        return true;
+    }
+    if (v->kind != JsonVal::Kind::String) return false;
+    out = v->str;
+    return true;
+}
+
 bool req_bool(const JsonVal& obj, std::string_view key, bool& out) noexcept {
     const JsonVal* v = obj.find(key);
     if (!v || v->kind != JsonVal::Kind::Bool) return false;
@@ -2489,6 +2500,22 @@ bool encode_server_message(const ServerMessage& msg, std::string& out_json) {
                 w.comma();
                 w.key("message");
                 w.write_string(m.message);
+                // Same as ie-protocol: the optional fields only when set.
+                if (m.muted_until.has_value()) {
+                    w.comma();
+                    w.key("muted_until");
+                    w.write_string(*m.muted_until);
+                }
+                if (m.retry_after_secs.has_value()) {
+                    w.comma();
+                    w.key("retry_after_secs");
+                    w.write_u64(*m.retry_after_secs);
+                }
+                if (m.permanent) {
+                    w.comma();
+                    w.key("permanent");
+                    w.write_bool(true);
+                }
             }
         },
         msg);
@@ -2876,7 +2903,10 @@ bool decode_server_message(std::string_view json, ServerMessage& out_msg) {
     }
     if (type == "error") {
         ServerError m;
-        if (!req_string(root, "code", m.code) || !req_string(root, "message", m.message)) {
+        if (!req_string(root, "code", m.code) || !req_string(root, "message", m.message) ||
+            !opt_nullable_string(root, "muted_until", m.muted_until) ||
+            !opt_nullable_uint(root, "retry_after_secs", m.retry_after_secs) ||
+            !opt_bool(root, "permanent", false, m.permanent)) {
             return false;
         }
         out_msg = std::move(m);

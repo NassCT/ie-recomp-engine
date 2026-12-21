@@ -223,6 +223,38 @@ private:
     uint64_t published_count_ = 0;
 };
 
+// --- Chat moderation notices -------------------------------------------------------
+
+// A chat message the server refused, or a mute: shown to the player as a translated card
+// (host.cpp, ui::chat_notice), never as the server's English text.
+enum class ChatModeration : uint8_t {
+    None = 0,
+    Blocked,            // `profanity_blocked`
+    LinkBlocked,        // `links_not_allowed`: links and invitations to other apps
+    Muted,              // `muted`: mute_remaining_secs says for how long when it is known
+    RateLimited,        // `chat_rate_limited`
+    RestrictedUnder16,  // `chat_restricted_under_16`
+};
+
+// How long a chat moderation card stays on screen.
+inline constexpr uint64_t kChatModerationNoticeMs = 10000;
+
+// The minutes of the server's automatic mute message ("Automatic mute for 15 minutes: ..."),
+// or -1 when the text gives none (a moderator's mute, or "Your account is currently muted").
+int parse_mute_minutes(std::string_view message) noexcept;
+
+// Whole seconds from `unix_now_secs` to the end of a mute given as RFC 3339
+// ("2026-12-21T10:15:00Z", fraction and +hh:mm offset allowed), rounded up and 0 once past;
+// -1 when the text is not such a date.
+int64_t mute_secs_until(std::string_view rfc3339, int64_t unix_now_secs) noexcept;
+
+// The longest mute the card counts down (longer ones are shown as this; the server caps
+// moderator mutes at 10 years).
+inline constexpr uint64_t kMaxMuteSecs = 10ull * 366 * 24 * 3600;
+
+// The ChatModeration of a gateway `error` code; None for the other codes.
+ChatModeration chat_moderation_of(std::string_view code) noexcept;
+
 // --- Sanitized HUD state ---------------------------------------------------------
 
 // Converts untrusted UTF-8 server/chat text into single-line printable 7-bit ASCII safe for
@@ -264,6 +296,10 @@ struct OnlineHudState {
     uint8_t match_desync_warnings = 0;
     std::string status_line;            // Printable ASCII badge text
     std::string notice_line;            // Printable ASCII chat/server toast (empty if expired)
+    ChatModeration chat_moderation = ChatModeration::None;  // Card to show (None when expired)
+    float chat_moderation_shown = 0.0f;  // 0..1, fades in and out
+    int64_t mute_remaining_secs = -1;    // Known remaining mute time, -1 when unknown or over
+    bool mute_permanent = false;         // The server said the mute has no end date
 };
 
 // --- OnlineSessionController -----------------------------------------------------
@@ -412,6 +448,11 @@ private:
     size_t max_messages_per_tick_ = kDefaultMaxMessagesPerTick;
     std::string notice_text_;
     uint64_t notice_expires_ms_ = 0;
+
+    ChatModeration moderation_ = ChatModeration::None;
+    uint64_t moderation_since_ms_ = 0;
+    uint64_t mute_until_ms_ = 0;  // End of the last mute whose length the server told
+    bool mute_permanent_ = false; // The last mute the server told has no end date
 
     std::vector<ServerMessage> scratch_msgs_;
 };
