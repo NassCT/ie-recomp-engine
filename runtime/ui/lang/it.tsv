@@ -393,3 +393,19 @@ Chat unavailable	Chat non disponibile
 Global and private chat are closed to players under 16. Party and club chat stay open.	La chat globale e quella privata sono chiuse ai giocatori sotto i 16 anni. Le chat di gruppo e di club restano aperte.
 This mute has no end date: your messages are not sent.	Questo silenziamento non ha una data di fine: i tuoi messaggi non vengono inviati.
 %d days	%d giorni
+ — Online	 — Online
+Watching a match %d – %d	Partita osservata %d – %d
+Match %d – %d	Partita %d – %d
+Channel %d · %d nearby	Canale %d · %d nei dintorni
+%d ms	%d ms
+In the queue: %d of %d	In coda: %d di %d
+In the queue	In coda
+Connecting…	Connessione…
+Connection lost	Connessione persa
+Online, fast forward is off so that everyone plays on equal terms.	Online, l'avanti veloce è disattivato perché tutti giochino ad armi pari.
+Online, rewind is off so that everyone plays on equal terms.	Online, il riavvolgimento è disattivato perché tutti giochino ad armi pari.
+Online, savestates are off: the server keeps your progress, the same for everyone.	Online, i savestate sono disattivati: il server conserva i tuoi progressi, uguali per tutti.
+Online, auto A is off so that everyone plays on equal terms.	Online, l'A automatico è disattivato perché tutti giochino ad armi pari.
+Online, Restart is off. To start again, quit the game and launch it from the launcher.	Online, Riavvia è disattivato. Per ricominciare, esci dal gioco e riavvialo dal launcher.
+ONLINE	ONLINE
+Not available online	Non disponibile online

@@ -2500,8 +2500,20 @@ void ds_controls_diagram(bool gamepad, Family family) {
     ImGui::Dummy(ImVec2(avail_w, 0));
 }
 
+// The port's shortcuts that do nothing online (fair play): not listed in the online menu.
+bool online_hidden_shortcut(const char* key) {
+    static const char* const kHidden[] = {"fast_forward", "fast_forward_toggle", "turbo",          "turbo_toggle",
+                                          "rewind",       "save_state",          "load_state",     "state_slot_prev",
+                                          "state_slot_next"};
+    for (const char* k : kHidden) {
+        if (std::strcmp(k, key) == 0) return true;
+    }
+    return false;
+}
+
 void bindings_rows(const Action* actions, size_t count, bool gamepad, Family family) {
     for (size_t i = 0; i < count; i++) {
+        if (g_session.options.online && online_hidden_shortcut(actions[i].key)) continue;
         const float w = binding_chips(actions[i], gamepad, family, false);
         opt(actions[i].name(), shortcut_help(actions[i].key), w, U(30), [&] { binding_chips(actions[i], gamepad, family, true); });
     }
@@ -2566,7 +2578,8 @@ void controls_page() {
 
 // --- General ---------------------------------------------------------------------------------
 
-void general_page() {
+// Fast forward and rewind: shown in Solo only.
+void general_port_features() {
     section(L("PORT FEATURES"), true);
     choice_row(L("Fast-forward speed"),
                L("How many times faster the game runs while fast-forward is held or switched on."),
@@ -2579,7 +2592,12 @@ void general_page() {
         choice_row(L("Rewind length"), L("How many seconds you can go back."), "game",
                    "rewind_seconds", {"10", "30", "60", "120"}, {"10 s", "30 s", "60 s", "120 s"});
     }
-    section(L("INTERFACE"));
+}
+
+void general_page() {
+    // Online (fair play): fast forward and rewind are off, so their settings are not shown.
+    if (!g_session.options.online) general_port_features();
+    section(L("INTERFACE"), g_session.options.online);
     // The menu's language, by default the cartridge's (ui_language of dumps.json); every
     // language is named in its own words.
     const std::vector<const char*> codes = {"en", "fr", "it", "ja", "es", "de"};
@@ -2884,7 +2902,8 @@ struct NavEntry {
 
 std::vector<NavEntry> nav_entries(const SettingsOptions& options, size_t& settings_start) {
     std::vector<NavEntry> entries;
-    entries.push_back({Page::States, 0, L("Savestates"), "save"});
+    // Online (fair play): no savestates and no mods; their pages are not listed at all.
+    if (!options.online) entries.push_back({Page::States, 0, L("Savestates"), "save"});
     for (size_t i = 0; i < options.extra_pages.size(); i++) {
         entries.push_back({Page::Caller, i, options.extra_pages[i].name, options.extra_pages[i].icon});
     }
@@ -2893,7 +2912,7 @@ std::vector<NavEntry> nav_entries(const SettingsOptions& options, size_t& settin
     entries.push_back({Page::Sound, 0, L("Sound"), "speaker"});
     entries.push_back({Page::Controls, 0, L("Controls"), "pad"});
     entries.push_back({Page::General, 0, L("General"), "sliders"});
-    entries.push_back({Page::Mods, 0, L("Mods"), "mods"});
+    if (!options.online) entries.push_back({Page::Mods, 0, L("Mods"), "mods"});
     return entries;
 }
 
@@ -3299,6 +3318,12 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
     g_session.options = options;
     apply_test_page();
     if (g_panel.page == Page::Caller && g_panel.caller_page >= options.extra_pages.size()) g_panel.page = Page::States;
+    // Online: the savestates and mods pages are not there; the menu opens on the first page left.
+    if (options.online && (g_panel.page == Page::States || g_panel.page == Page::Mods)) {
+        g_panel.page = options.extra_pages.empty() ? Page::Display : Page::Caller;
+        g_panel.caller_page = 0;
+        g_panel.mod.clear();
+    }
     PauseAction action = PauseAction::None;
 
     // The launcher's layout is about 1240 x 700 CSS pixels: the menu is scaled to fill the
@@ -3515,7 +3540,14 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
         const float bottom = area_hi.y;
         const char* restart = L("Restart");
         const char* quit = L("Quit");
-        if (rail) {
+        if (options.online) {  // fair play: no Restart online, Quit alone
+            ImGui::SetCursorScreenPos(ImVec2(at.x + U(4), bottom - U(36)));
+            if (rail ? sk("×", nullptr, Tone::Red, SkSize::Md, left_w - U(8), false, "##quit")
+                     : sk(quit, nullptr, Tone::Red, SkSize::Md, left_w - U(8))) {
+                ImGui::OpenPopup("##quit_q");
+            }
+            if (rail && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", quit);
+        } else if (rail) {
             ImGui::SetCursorScreenPos(ImVec2(at.x + U(4), bottom - U(36) * 2 - U(6)));
             if (sk("", "refresh", Tone::Glass, SkSize::Md, left_w - U(8), false, "##restart")) ImGui::OpenPopup("##restart_q");
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", restart);
@@ -3538,7 +3570,7 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
             if (sk(quit, nullptr, Tone::Red, SkSize::Md, half)) ImGui::OpenPopup("##quit_q");
         }
         ImGui::PopItemFlag();
-        if (ask_dialog("##restart_q", restart,
+        if (!options.online && ask_dialog("##restart_q", restart,
                        L("Go back to the title screen? Progress since the last save will be lost."),
                        restart, true)) {
             action = PauseAction::Restart;
@@ -3840,6 +3872,44 @@ void chat_notice(const char* title, const char* body, const char* icon_name, flo
     text_at(dl, g_fonts.label, 15, ImVec2(text_x, text_y), faded(IM_COL32_WHITE, shown), title, wrap);
     text_at(dl, g_fonts.text, 13, ImVec2(text_x, text_y + t1.y + U(2)), faded(kSkInk, shown), body, wrap);
     dl->PopClipRect();
+    g_u = saved_u;
+}
+
+// The online badge: a slim glass strip with a globe, the word in the tone's colour and the
+// details, like the other notices but always on screen while the session lasts.
+void online_badge(const char* title, const char* detail, int tone, bool left, const char* notice) {
+    const ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float saved_u = g_u;
+    g_u = std::clamp(io.DisplaySize.y / 520, 0.6f, 3.0f);
+    const ImU32 accent = tone == 0 ? rgba(95, 211, 95) : tone == 1 ? kYellow : rgba(255, 120, 110);
+    const float pad = U(8), icon_size = U(16), margin = U(10);
+    const ImVec2 t1 = text_size(g_fonts.heavy, 12, title), t2 = text_size(g_fonts.text, 12, detail);
+    const float width = std::min(pad * 3 + icon_size + t1.x + U(8) + t2.x, io.DisplaySize.x - margin * 2);
+    const float height = std::max(icon_size, std::max(t1.y, t2.y)) + pad * 1.25f;
+    const ImVec2 lo(left ? margin : io.DisplaySize.x - width - margin, margin);
+    const ImVec2 hi(lo.x + width, lo.y + height);
+    dl->AddRectFilledMultiColor(lo, hi, rgba(10, 24, 62, 0.88f), rgba(10, 24, 62, 0.88f), rgba(6, 14, 40, 0.92f),
+                                rgba(6, 14, 40, 0.92f));
+    dl->AddRect(lo, hi, faded(accent, 0.45f));
+    dl->AddRectFilled(lo, ImVec2(lo.x + U(3), hi.y), accent);
+    const float cy = (lo.y + hi.y) / 2;
+    icon(dl, "globe", ImVec2(lo.x + pad + U(2) + icon_size / 2, cy), icon_size, accent, rgba(6, 14, 40));
+    const float x = lo.x + pad * 2 + U(2) + icon_size;
+    dl->PushClipRect(lo, ImVec2(hi.x - U(4), hi.y), true);
+    text_at(dl, g_fonts.heavy, 12, ImVec2(x, cy - t1.y / 2), accent, title);
+    text_at(dl, g_fonts.text, 12, ImVec2(x + t1.x + U(8), cy - t2.y / 2), kInk, detail);
+    dl->PopClipRect();
+    if (notice && *notice) {  // the latest chat line or server notice, under the badge
+        const float wrap = std::min(U(360), io.DisplaySize.x - margin * 2 - pad * 2);
+        const ImVec2 t3 = text_size(g_fonts.text, 12, notice, wrap);
+        const float w3 = t3.x + pad * 2, h3 = t3.y + pad;
+        const ImVec2 lo3(left ? margin : io.DisplaySize.x - w3 - margin, hi.y + U(4));
+        const ImVec2 hi3(lo3.x + w3, lo3.y + h3);
+        dl->AddRectFilled(lo3, hi3, rgba(6, 14, 40, 0.85f));
+        dl->AddRect(lo3, hi3, rgba(120, 190, 255, 0.25f));
+        text_at(dl, g_fonts.text, 12, ImVec2(lo3.x + pad, lo3.y + pad / 2), kSkInk, notice, wrap);
+    }
     g_u = saved_u;
 }
 

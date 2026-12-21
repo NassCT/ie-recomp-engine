@@ -456,5 +456,84 @@ class Ie1OnlineHooksTest(unittest.TestCase):
         )
 
 
+    def test_host_online_fair_play_static_guards(self) -> None:
+        """Online (roadmap 5.2): the server has the last word, so fast forward, rewind,
+        savestates, auto A, NTR_POKE and Restart are off; Solo keeps every one of them."""
+        host_src = (ROOT / "runtime" / "src" / "host.cpp").read_text(encoding="utf-8")
+        ui_src = (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8")
+        self.assertIn("bool online_rules() { return g_online.is_active(); }", host_src)
+
+        def body(signature: str) -> str:
+            m = re.search(re.escape(signature) + r"\s*\{(.*?)\n\}", host_src, flags=re.DOTALL)
+            self.assertIsNotNone(m, f"{signature} must exist in host.cpp")
+            assert m is not None
+            return m.group(1)
+
+        self.assertTrue(body("bool fast_forward()").lstrip().startswith("if (online_rules()) return false;"))
+        self.assertIn("!online_rules() && (g_in.turbo_held || g_in.turbo_latched)", host_src)
+        self.assertTrue(body("void apply_pokes()").lstrip().startswith("if (online_rules()) return;"))
+        self.assertIn("if (online_rules()) {", body("void rewind_tick()"))
+        refresh = body("void refresh_input()")
+        for lock in ("FastForward", "AutoA", "Rewind", "Savestates"):
+            self.assertIn(f"fair_play_blocked(online::FairPlayLock::{lock})", refresh)
+        self.assertIn("if (just(kBindSaveState) && !online) savestate_request_save(g_in.slot);", refresh)
+        self.assertIn("if (just(kBindLoadState) && !online) savestate_request_load(g_in.slot);", refresh)
+        # Solo: the toggles still latch as before.
+        self.assertIn("if (just(kBindFastForwardToggle)) g_in.ff_latched = !g_in.ff_latched;", refresh)
+        self.assertIn("if (just(kBindTurboToggle)) g_in.turbo_latched = !g_in.turbo_latched;", refresh)
+        menu = body("bool open_menu(bool over_pause = false)")
+        self.assertIn("opts.online = online_rules();", menu)
+        self.assertIn("if (online_rules()) break;  // not in the online menu (fair play)", menu)
+        self.assertIn("fair_play_blocked(online::FairPlayLock::Restart);", menu)
+        present = body("void host_present(const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom, int bottom_scale,\n                  int bottom_margin)")
+        self.assertIn("if (!online_rules()) {  // online: no savestate (NTR_STATE_SAVE / _LOAD)", present)
+        self.assertIn("if (!online_rules()) savestate_request_load(kSuspendSlot);", present)
+        # The translated badge and window title; the ASCII status pill only in diagnostic mode.
+        self.assertIn('ui::online_badge(L("ONLINE")', host_src)
+        self.assertIn('(online_rules() ? L(" \u2014 Online") : "")', host_src)
+        self.assertIn("if (!host_verbose_logs()) return;", body("void draw_online_hud()"))
+        # The touch fast forward button is not drawn online and does nothing.
+        self.assertIn("if (b.control == touch::kFastForward && online_rules()) continue;", host_src)
+        self.assertIn("g_touch.pad.held(touch::kFastForward) && !online_rules()", host_src)
+        # Pause menu online: a slimmer menu, the blocked things are not shown at all (not greyed).
+        self.assertIn('if (!options.online) entries.push_back({Page::States, 0, L("Savestates"), "save"});', ui_src)
+        self.assertIn('if (!options.online) entries.push_back({Page::Mods, 0, L("Mods"), "mods"});', ui_src)
+        self.assertIn("if (options.online) {  // fair play: no Restart online, Quit alone", ui_src)
+        self.assertIn("if (!options.online && ask_dialog(\"##restart_q\"", ui_src)
+        self.assertIn("if (g_session.options.online && online_hidden_shortcut(actions[i].key)) continue;", ui_src)
+        self.assertIn("if (!g_session.options.online) general_port_features();", ui_src)
+        hidden = re.search(r"bool online_hidden_shortcut\(const char\* key\) \{(.*?)\n\}", ui_src, flags=re.DOTALL)
+        self.assertIsNotNone(hidden)
+        assert hidden is not None
+        for key in ("fast_forward", "fast_forward_toggle", "turbo", "turbo_toggle", "rewind", "save_state",
+                    "load_state", "state_slot_prev", "state_slot_next"):
+            self.assertIn(f'"{key}"', hidden.group(1))
+        for kept in ("menu", "screenshot", "fullscreen", "pause", "swap_screens", "debug_dump"):
+            self.assertNotIn(f'"{kept}"', hidden.group(1))
+        self.assertNotIn("BeginDisabled(restart_off)", ui_src)
+        self.assertNotIn("online_states_off", ui_src)
+
+    def test_fair_play_texts_translated(self) -> None:
+        keys = [
+            " \u2014 Online", "ONLINE", "Not available online",
+            "Online, fast forward is off so that everyone plays on equal terms.",
+            "Online, rewind is off so that everyone plays on equal terms.",
+            "Online, savestates are off: the server keeps your progress, the same for everyone.",
+            "Online, auto A is off so that everyone plays on equal terms.",
+            "Online, Restart is off. To start again, quit the game and launch it from the launcher.",
+        ]
+        for lang in ("fr", "it", "ja", "es", "de"):
+            entries = {}
+            for line in (ROOT / "runtime" / "ui" / "lang" / f"{lang}.tsv").read_text(encoding="utf-8").splitlines():
+                if line and not line.startswith("#") and "\t" in line:
+                    en, tr = line.split("\t", 1)
+                    entries[en] = tr
+            for key in keys:
+                self.assertTrue(entries.get(key), f"{lang}: {key!r} must be translated")
+        fr = (ROOT / "runtime" / "ui" / "lang" / "fr.tsv").read_text(encoding="utf-8")
+        self.assertIn("ONLINE\tEN LIGNE", fr)
+        self.assertIn(" \u2014 Online\t \u2014 En ligne", fr)
+
+
 if __name__ == "__main__":
     unittest.main()

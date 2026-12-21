@@ -131,15 +131,30 @@ European `YEEF`, `YEEP`, `YEEI`, and `YEES` cartridges share the same world:
 
 ## 4. Online Mode HUD & Log Hygiene
 
-- **HUD overlay (`draw_online_hud` in `host.cpp`)**:
-  - Drawn strictly when `g_online.is_active()` and `hud.visible` are true (never in Solo mode).
-  - Positioned in the top corner opposite `draw_toast()` / `draw_benchmark_hud()` using SDL3's
-    `SDL_RenderDebugText`:
-    - Status badge: connection state, active channel (`Online Ch N | M nearby | Rms`), or queue
-      position (`Online: Queue P/L (~Ws)`).
-    - Temporary notice toast (`notice_ttl_ms`, default 5 s): sanitized chat messages
-      (`[L]`, `[EN]`/`[FR]`/`[IT]`/`[ES]`/`[DE]`/`[JA]`, `[G]`, `[PM]`, `[R]`, `[P]`, `[C]`),
-      room/match/party/trade events, or gateway notices.
+- **Online badge (`ui::online_badge`, drawn by `draw_imgui_overlays` in `host.cpp`)**: while
+  `g_online.is_active()` and `hud.visible` (never in Solo mode), a translated ImGui strip in the
+  top corner opposite `draw_toast()` (6 languages): « ONLINE » / « EN LIGNE », then
+  `Channel N · M nearby · R ms`, the score in a match, the queue position, « Connecting… » or
+  « Connection lost » (green, yellow or red). Under it, the temporary notice (`notice_ttl_ms`,
+  default 5 s): sanitized chat messages (`[L]`, `[EN]`/`[FR]`/`[IT]`/`[ES]`/`[DE]`/`[JA]`, `[G]`,
+  `[PM]`, `[R]`, `[P]`, `[C]`), room/match/party/trade events, or gateway notices. The window
+  title ends with « — Online » (translated) for the whole session.
+- **Diagnostic status pill (`draw_online_hud` in `host.cpp`)**: the ASCII `status_line`
+  (`Online Ch N | M nearby | Rms`, `Online: Queue P/L (~Ws)`, `PvP`/`Spec`/`OPP DC`) drawn with
+  `SDL_RenderDebugText`, now only in diagnostic mode (`host_verbose_logs()`).
+- **Fair play (`online_rules()` in `host.cpp`, `FairPlayNotices`)**: the server has the last
+  word, so for the whole online session fast forward (held and toggled, every speed, touch
+  button and `NTR_FAST_FORWARD`), rewind (and its captures), savestates (F5/F9, the pause
+  menu, bot `state save/load`, `NTR_STATE_SAVE/_LOAD`, the Android resume slot), auto A
+  (held and toggled), `NTR_POKE` and the pause menu's Restart are off. A blocked press shows a
+  translated card (« Not available online » and the reason) at the top centre, once per action
+  and at most every `kFairPlayRepeatMs` (10 s). The pause menu is a slimmer one online
+  (`SettingsOptions::online`): the Savestates and Mods pages, Restart, the fast forward and
+  rewind settings (General) and the shortcut rows that do nothing online (`fast_forward`,
+  `fast_forward_toggle`, `turbo`, `turbo_toggle`, `rewind`, `save_state`, `load_state`,
+  `state_slot_prev`, `state_slot_next`) are not shown at all; the touch fast forward button is
+  hidden. A reset requested by the game itself still restarts. Solo mode is unchanged:
+  `online_rules()` is `g_online.is_active()`, false without a ticket.
 - **Chat moderation card (`draw_chat_notice` in `host.cpp`, `ui::chat_notice`)**: the gateway
   errors `profanity_blocked`, `links_not_allowed`, `muted`, `chat_rate_limited` and
   `chat_restricted_under_16` (`chat_moderation_of`) are not shown as the server's English text but

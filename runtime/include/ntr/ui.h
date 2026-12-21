@@ -85,6 +85,10 @@ struct SettingsOptions {
     // The mods the savestate slots go with ("A v1.0, B"): those that change the game's files;
     // empty without any.
     std::string state_mods;
+    // Online session (IE1, fair play): a slimmer menu. The Savestates and Mods pages, Restart,
+    // the fast forward and rewind settings and the shortcuts that do nothing online (fast
+    // forward, auto A, rewind, savestates and their slots) are not shown at all. Solo: false.
+    bool online = false;
 };
 
 // True while waiting for a key or gamepad input to bind; such events must then be passed
@@ -129,6 +133,13 @@ void slow_notice(int from, int to, float shown, bool below_popup);
 // `title` and `body` are already translated (L()); `icon_name` is one of the menu's icons
 // ("lock", "info"...); `shown` as above.
 void chat_notice(const char* title, const char* body, const char* icon_name, float shown);
+
+// Online session (IE1): the badge in the top corner of an overlay frame, under the notices
+// drawn after it. `title` ("ONLINE") and `detail` ("Channel 1 · 3 nearby · 18 ms") are already
+// translated; `tone` is 0 connected (green), 1 waiting (yellow: connecting, queue), 2 the
+// connection is lost (red); `left` puts it in the top left corner instead of the top right.
+// `notice`, when not empty, is the latest chat line or server notice, in a strip under it.
+void online_badge(const char* title, const char* detail, int tone, bool left, const char* notice);
 
 // --- touch controls (phone layout) ---------------------------------------------------------
 

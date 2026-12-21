@@ -393,3 +393,19 @@ Chat unavailable	チャットは利用できません
 Global and private chat are closed to players under 16. Party and club chat stay open.	16歳未満のプレイヤーは全体チャットとプライベートチャットを使えません。パーティーとクラブのチャットは使えます。
 This mute has no end date: your messages are not sent.	このミュートには終わりがありません。メッセージは送信されません。
 %d days	%d日
+ — Online	 — オンライン
+Watching a match %d – %d	試合を見ています %d – %d
+Match %d – %d	試合 %d – %d
+Channel %d · %d nearby	チャンネル %d · 近くに %d 人
+%d ms	%d ms
+In the queue: %d of %d	待機中: %d / %d
+In the queue	待機中
+Connecting…	接続中…
+Connection lost	接続が切れました
+Online, fast forward is off so that everyone plays on equal terms.	オンラインでは、みんなが同じように遊べるよう早送りは使えません。
+Online, rewind is off so that everyone plays on equal terms.	オンラインでは、みんなが同じように遊べるよう巻き戻しは使えません。
+Online, savestates are off: the server keeps your progress, the same for everyone.	オンラインでは、セーブステートは使えません。進行はサーバーがみんな同じように保存します。
+Online, auto A is off so that everyone plays on equal terms.	オンラインでは、みんなが同じように遊べるよう A 連打は使えません。
+Online, Restart is off. To start again, quit the game and launch it from the launcher.	オンラインでは、リセットは使えません。やり直すには、ゲームを終了してランチャーから起動してください。
+ONLINE	オンライン
+Not available online	オンラインでは使えません

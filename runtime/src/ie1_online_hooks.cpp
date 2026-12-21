@@ -1504,4 +1504,33 @@ size_t OnlineSessionController::drain_relayed_match_frames(std::vector<RelayedMa
     return match_client_.drain_relayed_frames(out, max_count);
 }
 
+// --- FairPlayNotices -----------------------------------------------------------------
+
+bool FairPlayNotices::blocked(FairPlayLock lock, uint64_t now_ms) noexcept {
+    const size_t i = static_cast<size_t>(lock);
+    if (i >= static_cast<size_t>(FairPlayLock::Count)) return false;
+    if (told_[i] && now_ms - last_ms_[i] < kFairPlayRepeatMs) return false;
+    told_[i] = true;
+    last_ms_[i] = now_ms;
+    lock_ = lock;
+    since_ms_ = now_ms;
+    showing_ = true;
+    return true;
+}
+
+std::optional<FairPlayLock> FairPlayNotices::current(uint64_t now_ms) const noexcept {
+    if (!showing_ || now_ms < since_ms_ || now_ms - since_ms_ >= kFairPlayNoticeMs) return std::nullopt;
+    return lock_;
+}
+
+float FairPlayNotices::shown(uint64_t now_ms) const noexcept {
+    if (!current(now_ms)) return 0.0f;
+    const uint64_t t = now_ms - since_ms_;
+    const uint64_t edge = std::min(t, kFairPlayNoticeMs - t);
+    const float linear = std::min(1.0f, float(edge) / float(kFairPlayFadeMs));
+    return 1.0f - (1.0f - linear) * (1.0f - linear);
+}
+
+void FairPlayNotices::reset() noexcept { *this = FairPlayNotices{}; }
+
 }  // namespace ntr::online

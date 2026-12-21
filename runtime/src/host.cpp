@@ -167,7 +167,12 @@ namespace {
 // ===========================================================================================
 
 // Title of the window and of message boxes: the version played (config/<game>/dumps.json).
-std::string window_title() { return std::string(game_version().title) + " (recomp)"; }
+bool online_rules();  // below, with g_online: an online session is on (fair play)
+
+// The game's window title; "— Online" (translated) while an online session is on.
+std::string window_title() {
+    return std::string(game_version().title) + " (recomp)" + (online_rules() ? L(" — Online") : "");
+}
 
 constexpr uint64_t kSecondNs = 1000000000ull;
 
@@ -583,6 +588,20 @@ Automation g_auto;
 LastFrame g_last;
 Sound g_sound;
 online::OnlineSessionController g_online;  // Strictly dormant in Solo mode
+online::FairPlayNotices g_fair_play;       // Online: the card that tells a blocked action
+
+// Online (IE1, launched with a ticket): the server has the last word, so fast forward, rewind,
+// savestates, auto A, NTR_POKE and the menu's Restart are off for everyone. Solo: false.
+bool online_rules() { return g_online.is_active(); }
+
+// A blocked attempt while online: the card says why (draw_imgui_overlays), once per lock and
+// press, logged when shown.
+void fair_play_blocked(online::FairPlayLock lock) {
+    static const char* const kNames[] = {"fast forward", "rewind", "savestates", "auto A", "restart"};
+    if (g_fair_play.blocked(lock, online::steady_clock_ms())) {
+        NTR_LOG("[online] fair play: %s is off while online\n", kNames[size_t(lock)]);
+    }
+}
 
 // ===========================================================================================
 // Small helpers
@@ -940,11 +959,13 @@ void bot_exchange() {
             }
             int slot = 0;
             if (std::sscanf(msg, "state save %d", &slot) == 1 && slot >= 1 && slot <= kStateSlots) {
-                savestate_request_save(slot);
+                if (online_rules()) fair_play_blocked(online::FairPlayLock::Savestates);
+                else savestate_request_save(slot);
                 continue;
             }
             if (std::sscanf(msg, "state load %d", &slot) == 1 && slot >= 1 && slot <= kStateSlots) {
-                savestate_request_load(slot);
+                if (online_rules()) fair_play_blocked(online::FairPlayLock::Savestates);
+                else savestate_request_load(slot);
                 continue;
             }
             if (std::strncmp(msg, "shot ", 5) == 0) {
@@ -975,10 +996,11 @@ void bot_exchange() {
 // ===========================================================================================
 
 bool fast_forward() {
+    if (online_rules()) return false;  // online: everyone plays at the same speed
     return g_in.ff_held || g_in.ff_latched || (g_auto.ff_to && in_span(g_clock.frame, g_auto.ff_from, g_auto.ff_to));
 }
 
-bool auto_a() { return g_in.turbo_held || g_in.turbo_latched; }
+bool auto_a() { return !online_rules() && (g_in.turbo_held || g_in.turbo_latched); }
 
 // DS buttons held this frame: player, scripts/bot, and auto A (3 frames down, 3 up, so the
 // game sees a fresh press each cycle).
@@ -1583,16 +1605,27 @@ void refresh_input() {
     g_in.turbo_held = held & bit(kBindTurbo);
     g_in.rewind_held = held & bit(kBindRewind);
     auto just = [pressed](int b) { return (pressed & bit(b)) != 0; };
-    if (just(kBindFastForwardToggle)) g_in.ff_latched = !g_in.ff_latched;
-    if (just(kBindTurboToggle)) g_in.turbo_latched = !g_in.turbo_latched;
+    // Online: fast forward, auto A, rewind and savestates stay off; a press says why.
+    const bool online = online_rules();
+    if (online) {
+        if (just(kBindFastForward) || just(kBindFastForwardToggle)) fair_play_blocked(online::FairPlayLock::FastForward);
+        if (just(kBindTurbo) || just(kBindTurboToggle)) fair_play_blocked(online::FairPlayLock::AutoA);
+        if (just(kBindRewind)) fair_play_blocked(online::FairPlayLock::Rewind);
+        if (just(kBindSaveState) || just(kBindLoadState)) fair_play_blocked(online::FairPlayLock::Savestates);
+        g_in.ff_held = g_in.turbo_held = g_in.rewind_held = false;
+        g_in.ff_latched = g_in.turbo_latched = false;
+    } else {
+        if (just(kBindFastForwardToggle)) g_in.ff_latched = !g_in.ff_latched;
+        if (just(kBindTurboToggle)) g_in.turbo_latched = !g_in.turbo_latched;
+    }
     if (just(kBindScreenshot)) g_in.want_screenshot = true;
     if (just(kBindDebugDump)) {
         debug_dump("F8");
         g_auto.dump_bmp_frame = g_clock.frame + 1;
     }
     if (just(kBindFullscreen)) flip_fullscreen();
-    if (just(kBindSaveState)) savestate_request_save(g_in.slot);
-    if (just(kBindLoadState)) savestate_request_load(g_in.slot);
+    if (just(kBindSaveState) && !online) savestate_request_save(g_in.slot);
+    if (just(kBindLoadState) && !online) savestate_request_load(g_in.slot);
     if (just(kBindSlotPrev)) step_slot(-1);
     if (just(kBindSlotNext)) step_slot(1);
     if (just(kBindMenu)) g_in.want_menu = true;
@@ -2053,7 +2086,7 @@ void place_touch_controls() {
 uint32_t touch_held() {
     if (!touch_controls_shown()) return 0;
     uint32_t bits = g_touch.pad.ds_bits();  // the DS buttons have the same bits as Bind
-    if (g_touch.pad.held(touch::kFastForward)) bits |= bit(kBindFastForwardToggle);
+    if (g_touch.pad.held(touch::kFastForward) && !online_rules()) bits |= bit(kBindFastForwardToggle);
     return bits;
 }
 
@@ -2144,6 +2177,7 @@ bool gather_touch_controls(std::vector<ui::TouchButton>& buttons, float& opacity
     buttons.clear();
     for (const touch::Button& b : g_touch.pad.buttons()) {
         if (hidden && b.control != touch::kHide) continue;
+        if (b.control == touch::kFastForward && online_rules()) continue;  // online: not shown (fair play)
         ui::TouchButton t;
         t.cx = b.cx;
         t.cy = b.cy;
@@ -3645,7 +3679,11 @@ void draw_benchmark_hud() {
 // IE1 Online Mode lifecycle helpers and corner HUD badge + chat/server notice toast.
 // Strictly dormant (single-branch no-op) in Solo mode.
 void start_online_if_enabled() {
-    g_online.start_from_env(game_version().game_code);
+    g_fair_play.reset();
+    if (!g_online.start_from_env(game_version().game_code)) return;
+    NTR_LOG("[online] fair play: fast forward, rewind, savestates, auto A and restart are off\n");
+    g_in.ff_latched = g_in.turbo_latched = false;
+    if (g_video.window) SDL_SetWindowTitle(g_video.window, window_title().c_str());
 }
 
 void tick_online() {
@@ -3660,8 +3698,11 @@ void tick_online() {
     g_online.tick(ram, online::steady_clock_ms());
 }
 
+// The ASCII status pill of the first online tests: only in diagnostic mode now (the player
+// sees the translated badge of draw_imgui_overlays, with the chat line under it).
 void draw_online_hud() {
     if (!g_online.is_active()) return;
+    if (!host_verbose_logs()) return;
     const online::OnlineHudState hud = g_online.hud_state(online::steady_clock_ms());
     if (!hud.visible || hud.status_line.empty()) return;
 
@@ -3703,10 +3744,62 @@ void draw_online_hud() {
             break;
     }
 
-    if (!hud.notice_line.empty()) {
-        draw_pill(22.0f, hud.notice_line, 10, 14, 24, 255, 255, 255);
-    }
     SDL_SetRenderScale(r, 1, 1);
+}
+
+// The online badge's details and colour (ui::online_badge): channel, players nearby and ping
+// once connected; the score in a match; the queue; or the connection's state.
+std::string online_badge_detail(const online::OnlineHudState& hud, int& tone) {
+    char text[160] = {};
+    tone = 1;
+    switch (hud.state) {
+        case online::OnlineState::Connected:
+            tone = 0;
+            if (hud.in_match) {
+                std::snprintf(text, sizeof text, hud.match_spectating ? L("Watching a match %d – %d") : L("Match %d – %d"),
+                              int(hud.match_score_home), int(hud.match_score_away));
+            } else {
+                std::snprintf(text, sizeof text, L("Channel %d · %d nearby"), int(hud.channel_id), int(hud.visible_players));
+            }
+            if (hud.rtt_ms >= 0) {
+                char ping[48];
+                std::snprintf(ping, sizeof ping, L("%d ms"), int(std::min<int64_t>(hud.rtt_ms, 99999)));
+                return std::string(text) + " · " + ping;
+            }
+            return text;
+        case online::OnlineState::Queued:
+            if (hud.queue_len > 0) {
+                std::snprintf(text, sizeof text, L("In the queue: %d of %d"), int(hud.queue_position), int(hud.queue_len));
+                return text;
+            }
+            return L("In the queue");
+        case online::OnlineState::Connecting:
+        case online::OnlineState::Authenticating:
+            return L("Connecting…");
+        case online::OnlineState::Disconnected:
+        case online::OnlineState::Dormant:
+            tone = 2;
+            return L("Connection lost");
+    }
+    return text;
+}
+
+// Why a blocked action is off online (the card of draw_imgui_overlays).
+const char* fair_play_reason(online::FairPlayLock lock) {
+    switch (lock) {
+        case online::FairPlayLock::FastForward:
+            return L("Online, fast forward is off so that everyone plays on equal terms.");
+        case online::FairPlayLock::Rewind:
+            return L("Online, rewind is off so that everyone plays on equal terms.");
+        case online::FairPlayLock::Savestates:
+            return L("Online, savestates are off: the server keeps your progress, the same for everyone.");
+        case online::FairPlayLock::AutoA:
+            return L("Online, auto A is off so that everyone plays on equal terms.");
+        case online::FairPlayLock::Restart:
+        case online::FairPlayLock::Count:
+            break;
+    }
+    return L("Online, Restart is off. To start again, quit the game and launch it from the launcher.");
 }
 
 // The card of a chat message the server refused, or of a mute (with the time left when the
@@ -3798,12 +3891,23 @@ void draw_imgui_overlays() {
     const bool draw_notice = notice_shown > 0;
     // Online chat: a refused message or a mute, translated (the server's text is English).
     online::OnlineHudState online_hud;
-    if (g_online.is_active()) online_hud = g_online.hud_state(online::steady_clock_ms());
+    const uint64_t online_now = online::steady_clock_ms();
+    if (g_online.is_active()) online_hud = g_online.hud_state(online_now);
     const bool draw_chat = online_hud.visible && online_hud.chat_moderation != online::ChatModeration::None &&
                            online_hud.chat_moderation_shown > 0;
-    if (!draw_touch && !draw_banner && !draw_notice && !draw_chat) return;
+    // Online: the badge (always), and the card of a blocked action (fair play) unless the
+    // chat's card has the same place.
+    const bool draw_badge = online_hud.visible;
+    const float fair_shown = draw_badge && !draw_chat ? g_fair_play.shown(online_now) : 0.0f;
+    if (!draw_touch && !draw_banner && !draw_notice && !draw_chat && !draw_badge) return;
     ensure_ui();
     ui::begin_overlay_frame(g_video.renderer);
+    if (draw_badge) {  // first: the other notices go over it
+        int tone = 0;
+        const std::string detail = online_badge_detail(online_hud, tone);
+        ui::online_badge(L("ONLINE"), detail.c_str(), tone, g_video.wide && g_video.column_right,
+                         online_hud.notice_line.c_str());
+    }
     if (draw_touch) ui::touch_controls(buttons, g_touch.pad.unit(), touch_opacity, to_stacked);
     if (draw_banner) {
         const double t = (now - g_video.banner_since) / 1e9;
@@ -3813,6 +3917,11 @@ void draw_imgui_overlays() {
     }
     if (draw_notice) ui::slow_notice(g_app.slow_from, g_app.slow_to, notice_shown, draw_banner);
     if (draw_chat) draw_chat_notice(online_hud);
+    if (fair_shown > 0) {
+        if (const auto lock = g_fair_play.current(online_now)) {
+            ui::chat_notice(L("Not available online"), fair_play_reason(*lock), "lock", fair_shown);
+        }
+    }
     ui::end_overlay_frame(g_video.renderer);
 }
 
@@ -4470,6 +4579,7 @@ bool open_menu(bool over_pause = false) {
     }
     opts.mods = mods_settings();
     for (const std::string& name : mods_changing_files()) opts.state_mods += (opts.state_mods.empty() ? "" : ", ") + name;
+    opts.online = online_rules();  // online: savestates, mods, Restart... are not in the menu
     // Saving or loading closes the menu; deleting a slot reads them again.
     auto read_slots = [] {
         std::vector<ui::StateSlot> out;
@@ -4553,6 +4663,7 @@ bool open_menu(bool over_pause = false) {
                 break;
             case ui::PauseAction::SaveState:
             case ui::PauseAction::LoadState:
+                if (online_rules()) break;  // not in the online menu (fair play)
                 savestate_chosen = true;
                 g_in.slot = slot;  // the shortcuts continue with that slot
                 if (act == ui::PauseAction::SaveState) savestate_request_save(slot);
@@ -4565,6 +4676,10 @@ bool open_menu(bool over_pause = false) {
                 slots = read_slots();
                 break;
             case ui::PauseAction::Restart:
+                if (online_rules()) {  // not in the online menu: the session would be left behind
+                    fair_play_blocked(online::FairPlayLock::Restart);
+                    break;
+                }
                 relaunch();
                 break;
             case ui::PauseAction::Quit:
@@ -4905,6 +5020,10 @@ void after_savestate() {
 // frames.
 void rewind_tick() {
     if (!rewind_enabled()) return;
+    if (online_rules()) {  // online: no rewind (nor its states)
+        g_in.rewinding = false;
+        return;
+    }
     const bool held = g_in.rewind_held || in_span(g_clock.frame, g_auto.rewind_from, g_auto.rewind_to);
     if (!held) {
         if (g_in.rewinding) {
@@ -4931,6 +5050,7 @@ void rewind_tick() {
 }
 
 void apply_pokes() {
+    if (online_rules()) return;  // online: the game's memory is not written by hand
     for (const Poke& p : g_auto.pokes) {
         if (in_span(g_clock.frame, p.from, p.to)) {
             wr8(p.addr, p.value);
@@ -5458,11 +5578,14 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     rewind_tick();
     achievements_frame();
     card_frame();
-    if (g_clock.frame == g_auto.save_frame) savestate_request_save(1);
-    if (g_clock.frame == g_auto.load_frame) savestate_request_load(1);
+    if (!online_rules()) {  // online: no savestate (NTR_STATE_SAVE / _LOAD)
+        if (g_clock.frame == g_auto.save_frame) savestate_request_save(1);
+        if (g_clock.frame == g_auto.load_frame) savestate_request_load(1);
+    }
     if (g_app.resume_frame && g_clock.frame == g_app.resume_frame) {
         // The app was closed in the background: on from where it was (the state is used once).
-        savestate_request_load(kSuspendSlot);
+        // Online, a state from an earlier run would undo the server's progress: not loaded.
+        if (!online_rules()) savestate_request_load(kSuspendSlot);
         g_app.resume_frame = 0;
     }
     diag_frame(g_clock.frame);

@@ -1672,6 +1672,48 @@ int run_live_integration(const char* url, const char* ticket) {
 
 }  // namespace
 
+void test_fair_play_notices() {
+    // Solo: a default controller is inactive, so the host's online_rules() leaves fast
+    // forward, rewind, savestates, auto A, pokes and Restart alone.
+    {
+        OnlineSessionController ctrl;
+        expect(!ctrl.is_active(), "fair play: Solo controller inactive (nothing blocked)");
+    }
+    FairPlayNotices n;
+    expect(!n.current(1000).has_value(), "fair play: no card before any blocked action");
+    expect(n.shown(1000) == 0.0f, "fair play: hidden before any blocked action");
+
+    // The first attempt is told; a held key or repeated press within the repeat delay is not.
+    expect(n.blocked(FairPlayLock::FastForward, 1000), "fair play: first fast forward attempt is told");
+    expect(n.current(1000) == FairPlayLock::FastForward, "fair play: card shows fast forward");
+    expect(n.shown(1000) == 0.0f, "fair play: card starts hidden (slides in)");
+    expect(n.shown(1000 + kFairPlayFadeMs) == 1.0f, "fair play: card fully shown after the fade");
+    expect(n.shown(1000 + kFairPlayNoticeMs / 2) == 1.0f, "fair play: card fully shown midway");
+    expect(!n.blocked(FairPlayLock::FastForward, 1500), "fair play: repeated fast forward press not told again");
+    expect(!n.blocked(FairPlayLock::FastForward, 1000 + kFairPlayRepeatMs - 1),
+           "fair play: fast forward not told again before the repeat delay");
+    expect(n.current(1000 + kFairPlayNoticeMs - 1) == FairPlayLock::FastForward, "fair play: card still up just before it ends");
+    expect(!n.current(1000 + kFairPlayNoticeMs).has_value(), "fair play: card gone after its time");
+    expect(n.shown(1000 + kFairPlayNoticeMs) == 0.0f, "fair play: card hidden after its time");
+
+    // Another lock is told at once, independently, and replaces the card.
+    expect(n.blocked(FairPlayLock::Savestates, 2000), "fair play: savestate attempt told independently");
+    expect(n.current(2000) == FairPlayLock::Savestates, "fair play: card switches to savestates");
+    expect(n.blocked(FairPlayLock::Rewind, 2100), "fair play: rewind told independently");
+    expect(n.blocked(FairPlayLock::AutoA, 2200), "fair play: auto A told independently");
+    expect(n.blocked(FairPlayLock::Restart, 2300), "fair play: restart told independently");
+    expect(n.current(2300) == FairPlayLock::Restart, "fair play: latest lock on the card");
+
+    // After the repeat delay the same lock is told again.
+    expect(n.blocked(FairPlayLock::FastForward, 1000 + kFairPlayRepeatMs), "fair play: fast forward told again after the delay");
+    expect(!n.blocked(FairPlayLock::Count, 50000), "fair play: out-of-range lock ignored");
+
+    // A new session starts from scratch.
+    n.reset();
+    expect(!n.current(1000 + kFairPlayRepeatMs).has_value(), "fair play: reset clears the card");
+    expect(n.blocked(FairPlayLock::FastForward, 1000 + kFairPlayRepeatMs + 1), "fair play: reset forgets what was told");
+}
+
 int main(int argc, char** argv) {
     if (argc == 4 && std::strcmp(argv[1], "--live") == 0) {
         return run_live_integration(argv[2], argv[3]);
@@ -1684,6 +1726,7 @@ int main(int argc, char** argv) {
     test_hud_sanitization();
     test_session_controller_mock_wss_and_hud();
     test_realtime_pvp_hooks_and_ram_checkpoint();
+    test_fair_play_notices();
     verify_log_hygiene("iet_NEVER_LEAK_MOCK_SECRET_1");
     verify_log_hygiene("iet_NEVER_LEAK_MOCK_SECRET_2");
     verify_log_hygiene("iet_NEVER_LEAK_MOCK_SECRET_PVP");

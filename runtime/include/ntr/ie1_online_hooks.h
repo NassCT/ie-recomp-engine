@@ -457,4 +457,38 @@ private:
     std::vector<ServerMessage> scratch_msgs_;
 };
 
+// --- Fair play while online (Roadmap 5.2) -----------------------------------------
+//
+// The server has the last word, so an online session is played at the speed of everyone
+// else: while OnlineSessionController::is_active(), the host (host.cpp) turns off fast
+// forward, rewind, savestates (shortcuts, pause menu, NTR_STATE_*), auto A, NTR_POKE and the
+// pause menu's Restart. Solo mode is untouched. FairPlayNotices only decides when the player
+// is told (a translated card, drawn by the host); it never touches the game.
+
+enum class FairPlayLock : uint8_t { FastForward, Rewind, Savestates, AutoA, Restart, Count };
+
+inline constexpr uint64_t kFairPlayNoticeMs = 4000;  // How long the card stays on screen
+inline constexpr uint64_t kFairPlayRepeatMs = 10000; // The same lock is told again at most this often
+inline constexpr uint64_t kFairPlayFadeMs = 300;     // Slide in / out
+
+class FairPlayNotices {
+public:
+    // A blocked attempt at `lock`. Returns true when the card is shown for it now: the first
+    // time, then again only kFairPlayRepeatMs after it was last shown (a held key or a
+    // repeated press is told once).
+    bool blocked(FairPlayLock lock, uint64_t now_ms) noexcept;
+    // The lock of the card on screen, if any.
+    std::optional<FairPlayLock> current(uint64_t now_ms) const noexcept;
+    // How visible the card is: 0 (hidden) to 1, easing in and out.
+    float shown(uint64_t now_ms) const noexcept;
+    void reset() noexcept;
+
+private:
+    uint64_t last_ms_[static_cast<size_t>(FairPlayLock::Count)] = {};
+    bool told_[static_cast<size_t>(FairPlayLock::Count)] = {};
+    FairPlayLock lock_ = FairPlayLock::FastForward;
+    uint64_t since_ms_ = 0;
+    bool showing_ = false;
+};
+
 }  // namespace ntr::online
