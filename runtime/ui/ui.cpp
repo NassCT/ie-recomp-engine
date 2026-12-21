@@ -26,7 +26,6 @@
 #include <ntr/achievements.h>
 #include <ntr/ui.h>
 
-#include "ds_diagram.h"
 #include "fonts_embedded.h"
 #include "icons_embedded.h"
 
@@ -61,12 +60,6 @@ float g_u = 1;
 float U(float css) { return css * g_u; }
 
 SDL_Renderer* g_renderer = nullptr;
-std::map<std::string, std::pair<std::filesystem::file_time_type, SDL_Texture*>> g_fresh_textures;
-std::map<std::string, SDL_Texture*> g_png_textures;
-
-std::filesystem::path utf8_path(const std::string& path) {
-    return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(path.data()), path.size()));
-}
 
 ImU32 faded(ImU32 col, float alpha) {
     const int a = int(((col >> IM_COL32_A_SHIFT) & 0xFF) * alpha);
@@ -188,6 +181,15 @@ void apply_style(float scale) {
 // A point of a shape slanted like the launcher's skewX(): x moves by (cy - y) * t, so the top
 // leans right and the bottom left, around the shape's middle line cy.
 ImVec2 slant(float x, float y, float cy, float t) { return ImVec2(x + (cy - y) * t, y); }
+
+// The corners of the box lo-hi slanted around the line cy (by default its own middle).
+void slanted(ImVec2 lo, ImVec2 hi, float t, ImVec2 q[4], float cy = -1) {
+    if (cy < 0) cy = (lo.y + hi.y) / 2;
+    q[0] = slant(lo.x, lo.y, cy, t);
+    q[1] = slant(hi.x, lo.y, cy, t);
+    q[2] = slant(hi.x, hi.y, cy, t);
+    q[3] = slant(lo.x, hi.y, cy, t);
+}
 
 // The box lo-hi with its corners rounded by r (the launcher's border-radius, applied before
 // the slant like in CSS), slanted around the line cy, as the draw list's current path.
@@ -326,7 +328,7 @@ void glow(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t, ImU32 col, float blur, 
     if (r < 0) r = U(4);
     const float strength = ((col >> IM_COL32_A_SHIFT) & 0xFF) / 255.0f;
     const float sigma = blur / 2;
-    const int layers = std::clamp(int(blur / std::max(U(2), 2.0f)), 6, 16);
+    const int layers = std::clamp(int(2 * blur / std::max(U(1), 1.0f)), 8, 40);
     const float step = 2 * blur / float(layers);
     const float limit = std::min(hi.x - lo.x, hi.y - lo.y) / 2 - 1;
     auto level = [&](float e) { return strength * 0.5f * std::erfc(e / (sigma * 1.41421356f)); };
@@ -352,7 +354,8 @@ void glow(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t, ImU32 col, float blur, 
 constexpr ImGuiButtonFlags kNavButton = ImGuiButtonFlags_EnableNav;
 
 bool nav_focused() { return ImGui::IsItemFocused() && GImGui->NavCursorVisible; }
-void draw_focus_ring(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t) {
+void focus_ring(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t) {
+    if (!nav_focused()) return;
     // A whole number of output pixels (at least 2): a fractional width left the slanted sides and
     // the bends unevenly covered, some rows fainter than others.
     const float px = std::max(1.0f, ImGui::GetIO().DisplayFramebufferScale.x);
@@ -366,10 +369,6 @@ void draw_focus_ring(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t) {
     dl->PushClipRect(ImVec2(clip.x - reach, clip.y), ImVec2(clip.z + reach, clip.w), false);
     outline(dl, ImVec2(lo.x - U(3), lo.y - U(3)), ImVec2(hi.x + U(3), hi.y + U(3)), t, kYellow, width, -1, U(5));
     dl->PopClipRect();
-}
-void focus_ring(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t) {
-    if (!nav_focused()) return;
-    draw_focus_ring(dl, lo, hi, t);
 }
 
 bool item_disabled() { return (GImGui->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0; }
@@ -851,7 +850,7 @@ void note(const char* text) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImVec2 at = ImGui::GetCursorScreenPos();
     at.y += U(10);
-    const float wrap = std::max(U(40), ImGui::GetContentRegionAvail().x);
+    const float wrap = ImGui::GetContentRegionAvail().x;
     const ImVec2 ts = text_size(g_fonts.text, 12, text, wrap);
     text_at(dl, g_fonts.text, 12, at, kMute, text, wrap);
     ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + ts.y));
@@ -863,7 +862,7 @@ void tip(const char* text) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImVec2 at = ImGui::GetCursorScreenPos();
     at.y += U(8);
-    const float wrap = std::max(U(40), ImGui::GetContentRegionAvail().x);
+    const float wrap = ImGui::GetContentRegionAvail().x;
     const ImVec2 ts = text_size(g_fonts.label, 13.5f, text, wrap);
     text_at(dl, g_fonts.label, 13.5f, at, kYellow, text, wrap);
     ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + ts.y + U(8)));
@@ -878,7 +877,7 @@ void opt(const char* name, const char* desc, float cw, float ch, const std::func
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const float width = ImGui::GetContentRegionAvail().x;
     const bool stacked = cw > width * 0.6f;
-    const float text_w = std::max(U(40), stacked ? width : width - cw - U(24));
+    const float text_w = stacked ? width : width - cw - U(24);
     const ImVec2 ns = text_size(g_fonts.label, 14.5f, name, text_w);
     const ImVec2 ds = desc && *desc ? text_size(g_fonts.text, 12, desc, text_w) : ImVec2(0, 0);
     const float text_h = ns.y + (ds.y > 0 ? ds.y : 0);
@@ -897,11 +896,9 @@ void opt(const char* name, const char* desc, float cw, float ch, const std::func
 }
 
 // A confirmation, opened beforehand with ImGui::OpenPopup(id) from the same window: the
-// launcher's panel, its title, the question, then Cancel (or `no`) and the confirming button.
-// True on the frame it is confirmed; `declined`, when given, is set on the frame it is closed
-// without (Cancel, B / Circle or Escape).
-bool ask_dialog(const char* id, const char* title, const char* question, const char* yes, bool danger,
-                const char* no = nullptr, bool* declined = nullptr) {
+// launcher's panel, its title, the question, then Cancel and the confirming button. True on
+// the frame it is confirmed.
+bool ask_dialog(const char* id, const char* title, const char* question, const char* yes, bool danger) {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(std::min(U(460), vp->WorkSize.x * 0.9f), 0));
@@ -917,27 +914,24 @@ bool ask_dialog(const char* id, const char* title, const char* question, const c
     dl->ChannelsSplit(2);
     dl->ChannelsSetCurrent(1);
     const ImVec2 at = ImGui::GetCursorScreenPos();
-    const float wrap = std::max(U(40), ImGui::GetContentRegionAvail().x);
+    const float wrap = ImGui::GetContentRegionAvail().x;
     const ImVec2 ts = text_size(g_fonts.heavy, 22, title);
     text_at(dl, g_fonts.heavy, 22, at, kInk, title);
     const ImVec2 qs = text_size(g_fonts.text, 14, question, wrap);
     text_at(dl, g_fonts.text, 14, ImVec2(at.x, at.y + ts.y + U(6)), kSkInk, question, wrap);
     const float row_y = at.y + ts.y + U(6) + qs.y + U(22);
-    const char* cancel = no ? no : L("Cancel");
+    const char* cancel = L("Cancel");
     const float w_cancel = sk_width(cancel, nullptr, SkSize::Md), w_yes = sk_width(yes, nullptr, SkSize::Md);
     ImGui::SetCursorScreenPos(ImVec2(at.x + wrap - w_yes - U(10) - w_cancel - U(6), row_y));
-    bool closed = false;
-    if (sk(cancel, nullptr, Tone::Glass, SkSize::Md)) closed = true;
+    if (sk(cancel, nullptr, Tone::Glass, SkSize::Md)) ImGui::CloseCurrentPopup();
     ImGui::SetCursorScreenPos(ImVec2(at.x + wrap - w_yes - U(6), row_y));
     if (sk(yes, nullptr, danger ? Tone::Red : Tone::On, SkSize::Md)) {
         confirmed = true;
         ImGui::CloseCurrentPopup();
     }
     ImGui::SetItemDefaultFocus();
-    if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) closed = true;
-    if (closed && !confirmed) {
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
         ImGui::CloseCurrentPopup();
-        if (declined) *declined = true;
     }
     dl->ChannelsSetCurrent(0);
     const ImVec2 wlo = ImGui::GetWindowPos(), whi(wlo.x + ImGui::GetWindowWidth(), wlo.y + ImGui::GetWindowHeight());
@@ -1479,8 +1473,7 @@ struct PanelState {
     std::string mod;            // the mod whose options the Mods page shows ("": the list)
     bool gamepad_view = false;  // the Controls page lists the gamepad bindings, else the keyboard's
     bool view_chosen = false;   // gamepad_view was picked by the player (else: a gamepad is connected)
-    bool focus_page = false;    // right from the left column, or LB / RB: focus the page's first item
-    std::string ds_chosen = "A";  // DS button highlighted in the Controls diagram
+    bool focus_page = false;    // LB / RB changed the page: the navigation goes to its first item
 };
 PanelState g_panel;
 
@@ -1489,6 +1482,7 @@ PanelState g_panel;
 struct GraphicsApi {
     const char* value;
     const char* label;
+    bool sdl_gpu;
 };
 
 const char* times(int n) {
@@ -1511,28 +1505,27 @@ std::vector<std::string> resolution_names(int auto_scale) {
     return out;
 }
 
-void display_page(PauseAction& action) {
+void display_page() {
     const std::string layout = get("video", "layout");
     // Auto: the shape it picked for this display (host.cpp auto_widescreen).
     const bool auto_wide = same(get("video", "widescreen"), "auto");
     const std::string widescreen = auto_wide && g_session.options.widescreen_shape ? g_session.options.widescreen_shape()
                                                                                   : get("video", "widescreen");
-    const bool pip = same(widescreen, "16:10") || same(widescreen, "16:9") || same(widescreen, "21:9");
-    const bool second_win = get_bool("video", "second_window") && !same(layout, "phone");
-    const bool hybrid = !pip && !second_win && same(layout, "hybrid");
-    const bool scaled = !pip && !second_win && (same(layout, "stacked") || same(layout, "side-by-side"));
-    // The graphics APIs offered; shader passes (anti-aliasing and FSR 1) depend on the active
-    // renderer actually running on SDL_GPU this session.
-    std::vector<GraphicsApi> apis = {{"auto", L("Auto")}};
+    const bool pip = same(widescreen, "16:9") || same(widescreen, "21:9");
+    const bool hybrid = !pip && same(layout, "hybrid");
+    const bool scaled = !pip && (same(layout, "stacked") || same(layout, "side-by-side"));
+    // The graphics APIs offered, and whether the one chosen draws through SDL_GPU (the shader
+    // passes: anti-aliasing and FSR 1).
+    std::vector<GraphicsApi> apis = {{"auto", "Auto", false}};
 #ifdef _WIN32
-    apis.push_back({"d3d11", "Direct3D 11"});
-    apis.push_back({"d3d12", "Direct3D 12"});
+    apis.push_back({"d3d11", "Direct3D 11", false});
+    apis.push_back({"d3d12", "Direct3D 12", true});
 #endif
-    apis.push_back({"vulkan", "Vulkan"});
+    apis.push_back({"vulkan", "Vulkan", true});
 #ifdef __ANDROID__
-    apis.push_back({"opengl", "OpenGL ES"});
+    apis.push_back({"opengl", "OpenGL ES", false});
 #else
-    apis.push_back({"opengl", "OpenGL"});
+    apis.push_back({"opengl", "OpenGL", false});
 #endif
     std::vector<const char*> values;
     std::vector<std::string> labels;
@@ -1541,9 +1534,11 @@ void display_page(PauseAction& action) {
         labels.push_back(a.label);
     }
     const std::string& active = g_session.options.active_renderer;
-    // SDL_GPU covers Vulkan (SPIR-V), Direct3D 12 (DXIL) and Metal (MSL); anti-aliasing and FSR 1
-    // run on all three once SDL_GPU is active this session (host.cpp, shader_code).
-    const bool on_gpu = active.rfind("SDL_GPU", 0) == 0;
+    const int chosen = std::max(0, value_index("video", "api", values));
+    // SDL_GPU on Metal (macOS, api = auto) has no shader passes: the kit embeds SPIR-V and DXIL
+    // only (host.cpp, shader_code), so anti-aliasing and FSR stay off there.
+    const bool on_gpu = active.rfind("SDL_GPU", 0) == 0 && active.find("metal") == std::string::npos;
+    const bool gpu = apis[size_t(chosen)].sdl_gpu || (chosen == 0 && on_gpu);
     section(L("SCREENS"), true);
 #ifdef __ANDROID__
     // A phone: always full screen, no mouse for the small screen of Widescreen. Phone puts both
@@ -1586,14 +1581,11 @@ void display_page(PauseAction& action) {
     choice_row(L("Vsync"),
                L("Shows each frame in step with the screen, so the picture neither judders nor tears while it scrolls. Auto turns it on for 60 Hz screens, where the game then follows the screen's pace."),
                "video", "vsync", {"auto", "on", "off"}, {L("Auto"), L("On"), L("Off")});
-    std::string wide_desc = L("One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:10, 16:9, 21:9 or Off from your screen's shape.");
+    std::string wide_desc = L("One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:9, 21:9 or Off from your screen's shape.");
     if (auto_wide) wide_desc += std::string(" ") + L("In use: ") + (pip ? widescreen : std::string(L("Off")));
-    choice_row(L("Widescreen"), wide_desc.c_str(), "video", "widescreen", {"auto", "16:10", "16:9", "21:9", "off"},
-               {L("Auto"), "16:10", "16:9", "21:9", L("Off")});
-    toggle_row(L("Second window"),
-               L("Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window."),
-               "video", "second_window");
-    if (!pip && !second_win) {
+    choice_row(L("Widescreen"), wide_desc.c_str(), "video", "widescreen", {"auto", "16:9", "21:9", "off"},
+               {L("Auto"), "16:9", "21:9", L("Off")});
+    if (!pip) {
         choice_row(L("Screen layout"),
                    L("How the two DS screens share the window when Widescreen is off: Stacked as on the DS, Hybrid with the bottom screen large beside both small ones."),
                    "video", "layout", {"stacked", "side-by-side", "single", "hybrid"},
@@ -1602,11 +1594,7 @@ void display_page(PauseAction& action) {
     toggle_row(L("Swap the screens"),
                L("The top and bottom screens trade places (F4 during the game)."),
                "video", "swap_screens");
-    if (second_win) {
-        toggle_row(L("Pixel-perfect scaling"),
-                   L("Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest."), "video",
-                   "integer_scale");
-    } else if (pip) {
+    if (pip) {
         // The eight snap spots, as arrows; "custom" (dragged with the mouse) selects none.
         choice_row(L("Small screen"),
                    L("Where the small screen sits over the large one."),
@@ -1641,93 +1629,18 @@ void display_page(PauseAction& action) {
     choice_row(L("3D resolution"),
                L("How detailed the 3D is. DS original draws it at the DS's own size, 256 × 192 per screen; every other choice is that size times the small number. Auto picks, while you play, the highest one your processor keeps at full speed (up to ×8). Above 1024 × 768 it needs a processor with several cores."),
                "video", "resolution_3d", {"auto", "1", "2", "3", "4", "6", "8", "10"}, resolution_names(auto_3d));
-    if (g_session.options.benchmark_status) {
-        const SettingsOptions::BenchmarkUi bench = g_session.options.benchmark_status();
-        if (bench.available) {
-            if (bench.running) {
-                char desc[256];
-                const int pct = int(std::lround(std::clamp(bench.progress, 0.0f, 1.0f) * 100.0f));
-                if (bench.in_warmup) {
-                    std::snprintf(desc, sizeof desc,
-                                  L("Measuring ×%d (%d/%d): warming up (%d%%). Resume the game to continue."),
-                                  bench.current_scale, bench.phase_index, bench.total_phases, pct);
-                } else {
-                    std::snprintf(desc, sizeof desc,
-                                  L("Measuring ×%d (%d/%d): %d%%. Resume the game to continue."),
-                                  bench.current_scale, bench.phase_index, bench.total_phases, pct);
-                }
-                const char* stop_label = L("Stop");
-                const float stop_w = sk_width(stop_label, nullptr, SkSize::Sm);
-                opt(L("Performance benchmark"), desc, stop_w, U(30), [&] {
-                    if (sk(stop_label, nullptr, Tone::Red, SkSize::Sm, 0, false, "##bench_stop") &&
-                        g_session.options.benchmark_stop) {
-                        g_session.options.benchmark_stop();
-                    }
-                });
-            } else if (bench.completed && bench.recommended_scale >= 1) {
-                char desc[320];
-                if (bench.limited_3d) {
-                    std::snprintf(desc, sizeof desc,
-                                  L("Recommended 3D resolution: ×%d (no 3D frames observed: run during a 3D scene for full accuracy)."),
-                                  bench.recommended_scale);
-                } else {
-                    std::snprintf(desc, sizeof desc,
-                                  L("Recommended 3D resolution: ×%d (average %.1f ms, p95 %.1f ms)."),
-                                  bench.recommended_scale, bench.recommended_mean_ms, bench.recommended_p95_ms);
-                }
-                char apply_label[64];
-                std::snprintf(apply_label, sizeof apply_label, L("Apply ×%d"), bench.recommended_scale);
-                const char* rerun_label = L("Run again");
-                const float apply_w = sk_width(apply_label, "check", SkSize::Sm);
-                const float rerun_w = sk_width(rerun_label, "refresh", SkSize::Sm);
-                const float gap = U(8);
-                const std::string rec_str = std::to_string(bench.recommended_scale);
-                const bool already_applied = same(get("video", "resolution_3d"), rec_str.c_str());
-                opt(L("Performance benchmark"), desc, apply_w + gap + rerun_w, U(30), [&] {
-                    const ImVec2 pos = ImGui::GetCursorScreenPos();
-                    if (sk(apply_label, "check", already_applied ? Tone::Glass : Tone::On, SkSize::Sm, 0, false, "##bench_apply")) {
-                        store("video", "resolution_3d", rec_str);
-                        if (g_session.options.benchmark_applied) g_session.options.benchmark_applied(bench.recommended_scale);
-                    }
-                    ImGui::SetCursorScreenPos(ImVec2(pos.x + apply_w + gap, pos.y));
-                    if (sk(rerun_label, "refresh", Tone::Glass, SkSize::Sm, 0, false, "##bench_rerun") &&
-                        g_session.options.benchmark_start) {
-                        g_session.options.benchmark_start();
-                        action = PauseAction::Resume;
-                    }
-                });
-            } else {
-                const char* run_label = L("Run benchmark");
-                const float run_w = sk_width(run_label, "play", SkSize::Sm);
-                opt(L("Performance benchmark"),
-                    L("Measures 3D resolutions from ×1 to ×4 over about a minute during gameplay and recommends the highest smooth setting for your PC."),
-                    run_w, U(30), [&] {
-                        if (sk(run_label, "play", Tone::Glass, SkSize::Sm, 0, false, "##bench_start") &&
-                            g_session.options.benchmark_start) {
-                            g_session.options.benchmark_start();
-                            action = PauseAction::Resume;
-                        }
-                    });
-            }
-        }
-    }
     // FSR 1 enlarges the screens itself: the filter is not used while it is on.
-    const bool fsr = on_gpu && same(get("video", "upscaler"), "fsr1");
+    const bool fsr = gpu && same(get("video", "upscaler"), "fsr1");
     choice_row(L("Screen filter"),
                fsr ? L("Not used while Upscaling (FSR 1) is on.")
                    : L("How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them slightly, Sharp keeps them crisp and even at any size, LCD adds the DS screen's grid."),
                "video", "filter", {"nearest", "linear", "sharp", "lcd"},
                {L("Pixels"), L("Soft"), L("Sharp"), "LCD"}, fsr);
-    const bool cap_30 = same(get("video", "fps_cap"), "30");
-    choice_row(L("Frame rate"),
-               L("How many pictures per second the window shows. 30 fps shows every second frame while the game, its sound and its controls keep running at full speed: useful with frame generation tools (such as Lossless Scaling) to double 30 to 60 fps."),
-               "video", "fps_cap", {"60", "30"}, {L("60 fps"), L("30 fps")});
     // Both work on the enlarged 3D: at ×1 (the DS's own) they do nothing.
     const bool ds_3d = !same(get("video", "resolution_3d"), "auto") && g_session.config->get_int("video", "resolution_3d", 1, 10) <= 1;
     toggle_row(L("3D at 60 fps"),
-               cap_30 ? L("Not used while Frame rate is set to 30 fps.")
-                      : L("Adds in-between frames so the 3D moves at 60 frames per second instead of 30, one frame later. Needs a 3D resolution above DS original."),
-               "video", "interpolate_3d", ds_3d || cap_30);
+               L("Adds in-between frames so the 3D moves at 60 frames per second instead of 30, one frame later. Needs a 3D resolution above DS original."),
+               "video", "interpolate_3d", ds_3d);
     toggle_row(L("Texture smoothing"),
                L("Blends the pixels of the pictures on the 3D, which the DS did not do. Needs a 3D resolution above DS original."),
                "video", "smooth_textures", ds_3d);
@@ -1738,13 +1651,13 @@ void display_page(PauseAction& action) {
     choice_row(L("Renderer"), api_desc.c_str(), "video", "api", values, labels);
     const char* needs = L("Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.");
     choice_row(L("Edge smoothing (anti-aliasing)"),
-               on_gpu ? L("Removes jagged edges. SMAA is sharper, FXAA is lighter on the GPU.")
-                      : needs,
-               "video", "post_aa", {"off", "fxaa", "smaa"}, {L("Off"), "FXAA", "SMAA"}, !on_gpu);
+               gpu ? L("Removes jagged edges. SMAA is sharper, FXAA is lighter on the GPU.")
+                   : needs,
+               "video", "post_aa", {"off", "fxaa", "smaa"}, {L("Off"), "FXAA", "SMAA"}, !gpu);
     choice_row(L("Upscaling (FSR 1)"),
-               on_gpu ? L("AMD FSR 1: upscales a lower resolution to your window; faster, slightly softer.")
-                      : needs,
-               "video", "upscaler", {"off", "fsr1"}, {L("Off"), "FSR 1"}, !on_gpu);
+               gpu ? L("AMD FSR 1: upscales a lower resolution to your window; faster, slightly softer.")
+                   : needs,
+               "video", "upscaler", {"off", "fsr1"}, {L("Off"), "FSR 1"}, !gpu);
 }
 
 // --- Sound -----------------------------------------------------------------------------------
@@ -1819,12 +1732,7 @@ float binding_chips(const Action& action, bool gamepad, Family family, bool draw
             }
         });
         ImGui::PopID();
-        if (r == 1) {
-            g_pending = {true, gamepad, action.key, int(i), ""};
-            for (const Action& ds : kDsButtons) {
-                if (same(action.key, ds.key)) g_panel.ds_chosen = ds.key;
-            }
-        }
+        if (r == 1) g_pending = {true, gamepad, action.key, int(i)};
         if (r == 2) {
             std::vector<std::string> rest = items;
             rest.erase(rest.begin() + long(i));
@@ -1840,664 +1748,10 @@ float binding_chips(const Action& action, bool gamepad, Family family, bool draw
             const ImVec2 ts = text_size(add_font, add_size, add_text);
             text_at(dl, add_font, add_size, ImVec2(cx, cy - ts.y / 2), adding ? kYellow : kMute, add_text);
         }) == 1) {
-        g_pending = {true, gamepad, action.key, -1, ""};
-        for (const Action& ds : kDsButtons) {
-            if (same(action.key, ds.key)) g_panel.ds_chosen = ds.key;
-        }
+        g_pending = {true, gamepad, action.key, -1};
     }
     ImGui::PopID();
     return x - start.x - U(8);
-}
-
-const Action* find_action(const char* key) {
-    for (const Action& a : kDsButtons) {
-        if (same(key, a.key)) return &a;
-    }
-    for (const Action& a : kStylusActions) {
-        if (same(key, a.key)) return &a;
-    }
-    for (const Action& a : kPortShortcuts) {
-        if (same(key, a.key)) return &a;
-    }
-    return nullptr;
-}
-
-// Measures or draws centred multi-line text inside `max_w` (handles Latin word wrap and CJK).
-float draw_centered_wrapped(ImDrawList* dl, ImFont* font, float px, float cx, float y, float max_w, ImU32 col,
-                            const char* text, bool measure_only = false) {
-    max_w = std::max(U(40), max_w);
-    const char* end = text + std::strlen(text);
-    const char* cur = text;
-    const float line_h = px * 1.22f;
-    float total_h = 0.0f;
-    while (cur < end) {
-        while (cur < end && (*cur == ' ' || *cur == '\t')) cur++;
-        if (cur >= end) break;
-        const char* nl = std::strchr(cur, '\n');
-        const char* seg_end = nl ? nl : end;
-        const char* brk = font->CalcWordWrapPosition(px, cur, seg_end, max_w);
-        if (brk <= cur) {
-            brk = cur + 1;
-            while (brk < seg_end && (static_cast<unsigned char>(*brk) & 0xC0) == 0x80) brk++;
-        }
-        const char* trim = brk;
-        while (trim > cur && (trim[-1] == ' ' || trim[-1] == '\t')) trim--;
-        if (!measure_only && trim > cur) {
-            const ImVec2 sz = font->CalcTextSizeA(px, FLT_MAX, 0.0f, cur, trim);
-            dl->AddText(font, px, ImVec2(std::floor(cx - sz.x * 0.5f + 0.5f), std::floor(y + total_h + 0.5f)), col, cur, trim);
-        }
-        total_h += line_h;
-        cur = brk;
-        if (cur < end && *cur == '\n') cur++;
-    }
-    return total_h;
-}
-
-void rect_vgrad(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float r, ImU32 top_col, ImU32 bot_col,
-                ImDrawFlags flags = ImDrawFlags_RoundCornersAll) {
-    const int v0 = dl->VtxBuffer.Size;
-    dl->AddRectFilled(lo, hi, top_col, r, flags);
-    if (bot_col != top_col) {
-        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, lo, ImVec2(lo.x, hi.y), top_col, bot_col);
-    }
-}
-
-void rect_dgrad(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float r, ImU32 tl_col, ImU32 br_col,
-                ImDrawFlags flags = ImDrawFlags_RoundCornersAll) {
-    const int v0 = dl->VtxBuffer.Size;
-    dl->AddRectFilled(lo, hi, tl_col, r, flags);
-    if (br_col != tl_col) {
-        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, lo, hi, tl_col, br_col);
-    }
-}
-
-void circle_vgrad(ImDrawList* dl, ImVec2 c, float r, ImU32 top_col, ImU32 bot_col, int segs = 32) {
-    const int v0 = dl->VtxBuffer.Size;
-    dl->AddCircleFilled(c, r, top_col, segs);
-    if (bot_col != top_col) {
-        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, ImVec2(c.x, c.y - r), ImVec2(c.x, c.y + r),
-                                                      top_col, bot_col);
-    }
-}
-
-void centered_glyph_text(ImDrawList* dl, ImFont* font, float px, ImVec2 c, ImU32 col, const char* text) {
-    ImFontBaked* baked = font->GetFontBaked(px);
-    const float scale = px / baked->Size;
-    float x = 0.0f, x0 = FLT_MAX, y0 = FLT_MAX, x1 = -FLT_MAX, y1 = -FLT_MAX;
-    for (const char* p = text; *p; p++) {
-        const ImFontGlyph* g = baked->FindGlyph(ImWchar(static_cast<unsigned char>(*p)));
-        if (!g) continue;
-        if (g->Visible) {
-            x0 = std::min(x0, x + g->X0 * scale);
-            x1 = std::max(x1, x + g->X1 * scale);
-            y0 = std::min(y0, g->Y0 * scale);
-            y1 = std::max(y1, g->Y1 * scale);
-        }
-        x += g->AdvanceX * scale;
-    }
-    if (x0 > x1) return;
-    const ImVec2 at(std::floor(c.x - (x0 + x1) * 0.5f + 0.5f), std::floor(c.y - (y0 + y1) * 0.5f + 0.5f));
-    dl->AddText(font, px, at, col, text);
-}
-
-// Visual Nintendo DS clamshell controls binder (mirrors the launcher's Binder.tsx + ds.svg).
-// Shown above the DS buttons list on desktop windows wide enough to keep every callout badge
-// crisp and non-overlapping; hidden automatically on narrow stacked windows and Android.
-void ds_controls_diagram(bool gamepad, Family family) {
-    const ImVec2 origin = ImGui::GetCursorScreenPos();
-    const float avail_w = ImGui::GetContentRegionAvail().x;
-#ifdef __ANDROID__
-    constexpr bool kIsAndroid = true;
-#else
-    constexpr bool kIsAndroid = false;
-#endif
-    const ds_diagram::Layout lay = ds_diagram::compute_layout(avail_w, g_u, origin.x, origin.y + U(6), kIsAndroid);
-    if (!lay.visible) return;
-
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float sc = lay.scale;
-    auto pt = [&](float vx, float vy) {
-        const ds_diagram::Pt p = lay.map(vx, vy);
-        return ImVec2(p.x, p.y);
-    };
-    auto to_lo = [](const ds_diagram::Rect& r) { return ImVec2(r.x0, r.y0); };
-    auto to_hi = [](const ds_diagram::Rect& r) { return ImVec2(r.x1, r.y1); };
-    auto s = [&](float v) { return v * sc; };
-
-    // --- 1. Interactive hit regions (pass 1: resolve hover / nav focus / clicks with zero lag) ---
-    std::array<bool, ds_diagram::kButtonCount> ctrl_hover{};
-    std::array<bool, ds_diagram::kButtonCount> ctrl_nav_focus{};
-    std::array<bool, ds_diagram::kButtonCount> ctrl_wait{};
-    int hovered_idx = -1;
-
-    ImGui::PushID("ds_diagram");
-    // Mouse-only hotspots on the console shell (left out of gamepad/keyboard nav so D-pad walks
-    // cleanly through the 12 callout badges in column order, matching Binder.tsx).
-    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
-    for (int i = 0; i < ds_diagram::kButtonCount; i++) {
-        const ds_diagram::ControlLayout& c = lay.controls[size_t(i)];
-        ImGui::PushID(i);
-        ImGui::SetCursorScreenPos(to_lo(c.hotspot));
-        const bool clicked = ImGui::InvisibleButton("##hot", ImVec2(c.hotspot.width(), c.hotspot.height()));
-        if (ImGui::IsItemHovered()) {
-            ctrl_hover[size_t(i)] = true;
-            hovered_idx = i;
-        }
-        if (clicked) {
-            g_panel.ds_chosen = c.key;
-            const auto items = list_items(get(binding_section(gamepad), c.key));
-            g_pending = {true, gamepad, c.key, items.empty() ? -1 : 0, ""};
-        }
-        ImGui::PopID();
-    }
-    ImGui::PopItemFlag();
-
-    // Navigable callout badges in column order: left top-to-bottom (L..RIGHT), right top-to-bottom (R..SELECT).
-    for (int i = 0; i < ds_diagram::kButtonCount; i++) {
-        const ds_diagram::ControlLayout& c = lay.controls[size_t(i)];
-        ImGui::PushID(100 + i);
-        ImGui::SetCursorScreenPos(to_lo(c.badge));
-        const bool clicked = ImGui::InvisibleButton("##badge", ImVec2(c.badge.width(), c.badge.height()), kNavButton);
-        if (ImGui::IsItemHovered()) {
-            ctrl_hover[size_t(i)] = true;
-            hovered_idx = i;
-        }
-        if (ImGui::IsItemFocused()) {
-            g_panel.ds_chosen = c.key;
-            if (GImGui->NavCursorVisible) ctrl_nav_focus[size_t(i)] = true;
-        }
-        if (clicked) {
-            g_panel.ds_chosen = c.key;
-            const auto items = list_items(get(binding_section(gamepad), c.key));
-            g_pending = {true, gamepad, c.key, items.empty() ? -1 : 0, ""};
-        }
-        ImGui::PopID();
-    }
-
-    for (int i = 0; i < ds_diagram::kButtonCount; i++) {
-        const ds_diagram::ControlLayout& c = lay.controls[size_t(i)];
-        ctrl_wait[size_t(i)] = g_pending.active && g_pending.gamepad == gamepad && same(g_pending.key, c.key);
-    }
-    const bool waiting_now = g_pending.active && g_pending.gamepad == gamepad;
-    const float pulse = 0.72f + 0.28f * std::sin(float(ImGui::GetTime()) * 5.5f);
-
-    // --- 2. Vector Nintendo DS clamshell body ---
-    auto draw_shell_shadow = [&](const ds_diagram::Rect& r) {
-        for (int k = 4; k >= 1; k--) {
-            const float pad = s(float(k) * 3.0f);
-            dl->AddRectFilled(ImVec2(r.x0 - pad, r.y0 + s(7) - pad * 0.4f),
-                              ImVec2(r.x1 + pad, r.y1 + s(11) + pad * 0.7f),
-                              rgba(0, 0, 0, 0.11f), s(34) + pad);
-        }
-    };
-    draw_shell_shadow(lay.lid);
-    draw_shell_shadow(lay.lower);
-
-    // Shoulder buttons peeking behind the lower half's upper edge.
-    auto draw_shoulder = [&](float vx0, float vx1, bool left_side) {
-        const ImVec2 lo = pt(vx0, 314.0f), hi = pt(vx1, 338.0f);
-        rect_vgrad(dl, lo, hi, s(14.0f), rgba(74, 92, 134), rgba(22, 34, 62), ImDrawFlags_RoundCornersTop);
-        dl->AddRect(lo, hi, rgba(0, 0, 0, 0.55f), s(14.0f), ImDrawFlags_RoundCornersTop, std::max(1.0f, s(1.2f)));
-        const ImVec2 hl_a = pt(left_side ? vx0 + 12.0f : vx0 + 10.0f, 318.0f);
-        const ImVec2 hl_b = pt(left_side ? vx1 - 10.0f : vx1 - 12.0f, 318.0f);
-        dl->AddLine(hl_a, hl_b, rgba(255, 255, 255, 0.24f), std::max(1.0f, s(1.4f)));
-    };
-    draw_shoulder(270.0f, 378.0f, true);
-    draw_shoulder(682.0f, 790.0f, false);
-
-    // Upper lid: midnight navy gradient, upper specular gloss, and subtle cyan-blue rim.
-    {
-        const ImVec2 lo = to_lo(lay.lid), hi = to_hi(lay.lid);
-        rect_vgrad(dl, lo, hi, s(34.0f), rgba(32, 52, 96), rgba(14, 27, 58));
-        dl->PushClipRect(lo, ImVec2(hi.x, lo.y + s(96.0f)), true);
-        rect_vgrad(dl, ImVec2(lo.x + s(1), lo.y + s(1)), ImVec2(hi.x - s(1), lo.y + s(96.0f)), s(33.0f),
-                   rgba(255, 255, 255, 0.11f), rgba(255, 255, 255, 0.0f), ImDrawFlags_RoundCornersTop);
-        dl->PopClipRect();
-        const int rim_v0 = dl->VtxBuffer.Size;
-        dl->AddRect(lo, hi, rgba(159, 211, 255, 0.52f), s(34.0f), 0, std::max(1.2f, s(1.6f)));
-        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, rim_v0, dl->VtxBuffer.Size, lo, hi,
-                                                      rgba(159, 211, 255, 0.55f), rgba(42, 107, 255, 0.45f));
-    }
-
-    // Speaker dot clusters flanking the top screen.
-    auto draw_speaker = [&](float base_x) {
-        const float dx3[3] = {0.0f, 12.0f, 24.0f};
-        const float dx2[2] = {6.0f, 18.0f};
-        for (float dx : dx3) {
-            dl->AddCircleFilled(pt(base_x + dx, 146.0f), std::max(1.2f, s(2.7f)), rgba(6, 11, 24, 0.92f), 12);
-            dl->AddCircleFilled(pt(base_x + dx, 168.0f), std::max(1.2f, s(2.7f)), rgba(6, 11, 24, 0.92f), 12);
-        }
-        for (float dx : dx2) {
-            dl->AddCircleFilled(pt(base_x + dx, 157.0f), std::max(1.2f, s(2.7f)), rgba(6, 11, 24, 0.92f), 12);
-        }
-    };
-    draw_speaker(ds_diagram::kConsoleDx + 88.0f);
-    draw_speaker(ds_diagram::kConsoleDx + 488.0f);
-
-    // Lower half: matching midnight navy shell + specular rim.
-    {
-        const ImVec2 lo = to_lo(lay.lower), hi = to_hi(lay.lower);
-        rect_vgrad(dl, lo, hi, s(34.0f), rgba(26, 45, 86), rgba(11, 21, 46));
-        dl->PushClipRect(lo, ImVec2(hi.x, lo.y + s(72.0f)), true);
-        rect_vgrad(dl, ImVec2(lo.x + s(1), lo.y + s(1)), ImVec2(hi.x - s(1), lo.y + s(72.0f)), s(33.0f),
-                   rgba(255, 255, 255, 0.08f), rgba(255, 255, 255, 0.0f), ImDrawFlags_RoundCornersTop);
-        dl->PopClipRect();
-        const int rim_v0 = dl->VtxBuffer.Size;
-        dl->AddRect(lo, hi, rgba(159, 211, 255, 0.50f), s(34.0f), 0, std::max(1.2f, s(1.6f)));
-        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, rim_v0, dl->VtxBuffer.Size, lo, hi,
-                                                      rgba(159, 211, 255, 0.50f), rgba(42, 107, 255, 0.45f));
-    }
-
-    // Screen bezel + glowing screen background helper.
-    auto draw_screen_panel = [&](const ds_diagram::Rect& bezel, const ds_diagram::Rect& scr, bool top_screen, bool gold) {
-        const ImVec2 blo = to_lo(bezel), bhi = to_hi(bezel);
-        dl->AddRectFilled(blo, bhi, rgba(7, 11, 22), s(12.0f));
-        dl->AddRect(blo, bhi, rgba(0, 0, 0, 0.65f), s(12.0f), 0, std::max(1.0f, s(1.2f)));
-        dl->AddRect(ImVec2(blo.x + 1, blo.y + 1), ImVec2(bhi.x - 1, bhi.y - 1), rgba(255, 255, 255, 0.08f), s(11.0f), 0, 1.0f);
-
-        const ImVec2 slo = to_lo(scr), shi = to_hi(scr);
-        const ImU32 scr_tl = gold ? rgba(46, 36, 14) : rgba(11, 34, 87);
-        const ImU32 scr_br = gold ? rgba(20, 16, 8) : rgba(5, 16, 46);
-        rect_dgrad(dl, slo, shi, s(2.0f), scr_tl, scr_br);
-
-        dl->PushClipRect(slo, shi, true);
-        // Subtle diagonal lines and soft central glow (matching ds.svg).
-        const float sw = scr.width(), sh = scr.height();
-        const float step = std::max(10.0f, s(16.0f));
-        for (float x = slo.x - sh * 0.53f; x < shi.x; x += step) {
-            dl->AddLine(ImVec2(x + sh * 0.53f, slo.y), ImVec2(x, shi.y), rgba(255, 255, 255, 0.035f), std::max(1.0f, s(1.5f)));
-        }
-        const ImVec2 sc_mid((slo.x + shi.x) * 0.5f, slo.y + sh * 0.44f);
-        const ImU32 glow_col = gold ? kYellow : kCyan;
-        for (int g = 3; g >= 1; g--) {
-            dl->AddCircleFilled(sc_mid, sw * (0.18f * float(g)), faded(glow_col, 0.032f * float(4 - g)), 32);
-        }
-        if (top_screen) {
-            const ImVec2 bar[4] = {slo, ImVec2(slo.x + sw * 0.60f, slo.y),
-                                   ImVec2(slo.x + sw * 0.55f, slo.y + std::max(2.5f, s(5.0f))),
-                                   ImVec2(slo.x, slo.y + std::max(2.5f, s(5.0f)))};
-            dl->AddConvexPolyFilled(bar, 4, faded(kCyan, 0.65f));
-        } else {
-            const float bh = std::max(2.5f, s(5.0f));
-            const ImVec2 bar[4] = {ImVec2(shi.x - sw * 0.45f, shi.y - bh), ImVec2(shi.x, shi.y - bh),
-                                   shi, ImVec2(shi.x - sw * 0.50f, shi.y)};
-            dl->AddConvexPolyFilled(bar, 4, faded(gold ? kYellow : kBlue, gold ? 0.85f : 0.65f));
-        }
-        dl->PopClipRect();
-        dl->AddRect(slo, shi, gold ? faded(kYellow, 0.85f * pulse) : rgba(58, 208, 255, 0.22f), s(2.0f), 0,
-                    gold ? std::max(1.5f, s(2.0f)) : 1.0f);
-    };
-    draw_screen_panel(lay.top_bezel, lay.top_screen, true, false);
-    draw_screen_panel(lay.bottom_bezel, lay.bottom_screen, false, waiting_now);
-
-    // Central hinge bar with metallic cylindrical shading, microphone pinhole, and green power LED.
-    {
-        const ImVec2 hlo = to_lo(lay.hinge), hhi = to_hi(lay.hinge);
-        const float hmid_y = hlo.y + (hhi.y - hlo.y) * 0.45f;
-        dl->AddRectFilled(hlo, hhi, rgba(16, 22, 40), s(16.0f));
-        dl->PushClipRect(hlo, ImVec2(hhi.x, hmid_y), true);
-        rect_vgrad(dl, hlo, ImVec2(hhi.x, hmid_y + s(2)), s(16.0f), rgba(11, 16, 32), rgba(74, 88, 126), ImDrawFlags_RoundCornersTop);
-        dl->PopClipRect();
-        dl->PushClipRect(ImVec2(hlo.x, hmid_y), hhi, true);
-        rect_vgrad(dl, ImVec2(hlo.x, hmid_y - s(2)), hhi, s(16.0f), rgba(74, 88, 126), rgba(10, 15, 28), ImDrawFlags_RoundCornersBottom);
-        dl->PopClipRect();
-        // Hinge barrel seams.
-        for (float sx_v : {398.0f, 662.0f}) {
-            const float sx = pt(sx_v, 300.0f).x;
-            dl->AddLine(ImVec2(sx, hlo.y + s(2)), ImVec2(sx, hhi.y - s(2)), rgba(0, 0, 0, 0.45f), std::max(1.0f, s(1.3f)));
-            dl->AddLine(ImVec2(sx + std::max(1.0f, s(1.4f)), hlo.y + s(3)),
-                        ImVec2(sx + std::max(1.0f, s(1.4f)), hhi.y - s(3)), rgba(255, 255, 255, 0.08f), 1.0f);
-        }
-        dl->AddRect(hlo, hhi, rgba(0, 0, 0, 0.55f), s(16.0f), 0, std::max(1.0f, s(1.2f)));
-
-        // Microphone pinhole (centre).
-        dl->AddCircleFilled(pt(ds_diagram::kConsoleDx + 300.0f, 320.0f), std::max(1.4f, s(2.4f)), rgba(5, 8, 15), 12);
-
-        // Glowing green power LED on the right side of the hinge.
-        const ImVec2 led = pt(ds_diagram::kConsoleDx + 420.0f, 320.0f);
-        dl->AddCircleFilled(led, std::max(4.0f, s(10.0f)), rgba(56, 232, 130, 0.11f), 20);
-        dl->AddCircleFilled(led, std::max(2.6f, s(5.8f)), rgba(56, 232, 130, 0.28f), 16);
-        dl->AddCircleFilled(led, std::max(1.8f, s(3.1f)), rgba(68, 240, 140), 16);
-        dl->AddCircleFilled(led, std::max(0.8f, s(1.2f)), rgba(220, 255, 234, 0.9f), 12);
-
-        // Subtle secondary amber indicator next to it.
-        dl->AddCircleFilled(pt(ds_diagram::kConsoleDx + 436.0f, 320.0f), std::max(1.6f, s(2.6f)), rgba(255, 130, 34, 0.45f), 12);
-    }
-
-    // D-pad (left of bottom screen).
-    {
-        const ImVec2 dc = pt(326.0f, 430.0f);
-        circle_vgrad(dl, dc, s(54.0f), rgba(8, 13, 26, 0.65f), rgba(30, 40, 70, 0.48f), 40);
-        auto cross_path = [&](float dy) {
-            dl->PathClear();
-            const float L = s(40.0f), H = s(14.0f), R = s(4.5f);
-            auto p = [&](float x, float y) { return ImVec2(dc.x + x, dc.y + y + dy); };
-            auto arc = [&](float x, float y, float a0) { dl->PathArcTo(p(x, y), R, a0, a0 + IM_PI * 0.5f, 5); };
-            arc(-H + R, -L + R, IM_PI);
-            arc(H - R, -L + R, IM_PI * 1.5f);
-            dl->PathLineTo(p(H, -H));
-            arc(L - R, -H + R, IM_PI * 1.5f);
-            arc(L - R, H - R, 0.0f);
-            dl->PathLineTo(p(H, H));
-            arc(H - R, L - R, 0.0f);
-            arc(-H + R, L - R, IM_PI * 0.5f);
-            dl->PathLineTo(p(-H, H));
-            arc(-L + R, H - R, IM_PI * 0.5f);
-            arc(-L + R, -H + R, IM_PI);
-            dl->PathLineTo(p(-H, -H));
-        };
-        cross_path(s(2.4f));
-        dl->PathFillConcave(rgba(7, 11, 22, 0.85f));
-        cross_path(0.0f);
-        const int v0 = dl->VtxBuffer.Size;
-        dl->PathFillConcave(rgba(58, 72, 108));
-        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, ImVec2(dc.x, dc.y - s(40)),
-                                                      ImVec2(dc.x, dc.y + s(40)), rgba(58, 72, 108), rgba(21, 28, 48));
-        cross_path(0.0f);
-        dl->PathStroke(rgba(255, 255, 255, 0.14f), ImDrawFlags_Closed, std::max(1.0f, s(1.1f)));
-        dl->AddCircleFilled(dc, s(7.0f), rgba(0, 0, 0, 0.28f), 20);
-
-        // Directional triangles on each arm (indices 1=UP, 2=LEFT, 3=DOWN, 4=RIGHT in kSpots).
-        auto arm_col = [&](int idx) {
-            if (ctrl_wait[size_t(idx)]) return kYellow;
-            if (ctrl_hover[size_t(idx)] || same(g_panel.ds_chosen, lay.controls[size_t(idx)].key)) return kCyan;
-            return rgba(143, 163, 203, 0.65f);
-        };
-        dl->AddTriangleFilled(pt(326, 396), pt(331, 403), pt(321, 403), arm_col(1));  // UP
-        dl->AddTriangleFilled(pt(292, 430), pt(299, 425), pt(299, 435), arm_col(2));  // LEFT
-        dl->AddTriangleFilled(pt(326, 464), pt(331, 457), pt(321, 457), arm_col(3));  // DOWN
-        dl->AddTriangleFilled(pt(360, 430), pt(353, 425), pt(353, 435), arm_col(4));  // RIGHT
-    }
-
-    // Face buttons X, A, B, Y (indices 6, 7, 8, 9 in kSpots).
-    {
-        const ImVec2 fc = pt(734.0f, 430.0f);
-        circle_vgrad(dl, fc, s(58.0f), rgba(8, 13, 26, 0.55f), rgba(30, 40, 70, 0.42f), 40);
-        const struct {
-            int idx;
-            const char* ch;
-        } faces[4] = {{6, "X"}, {7, "A"}, {8, "B"}, {9, "Y"}};
-        const float letter_px = std::max(8.5f, s(15.0f));
-        for (const auto& f : faces) {
-            const ds_diagram::ControlLayout& c = lay.controls[size_t(f.idx)];
-            const ImVec2 center(c.hotspot.cx(), c.hotspot.cy());
-            const float r = s(16.0f);
-            dl->AddCircleFilled(ImVec2(center.x, center.y + s(2.0f)), r, rgba(8, 12, 24), 28);
-            circle_vgrad(dl, center, r, rgba(60, 74, 110), rgba(21, 28, 48), 28);
-            dl->AddCircle(center, r, rgba(255, 255, 255, 0.16f), 28, std::max(1.0f, s(1.1f)));
-            const ImU32 ink = ctrl_wait[size_t(f.idx)]
-                                  ? kYellow
-                                  : (ctrl_hover[size_t(f.idx)] || same(g_panel.ds_chosen, c.key)) ? IM_COL32_WHITE
-                                                                                                 : rgba(154, 174, 212);
-            centered_glyph_text(dl, g_fonts.bold, letter_px, center, ink, f.ch);
-        }
-    }
-
-    // START & SELECT pills (indices 10, 11 in kSpots) + crisp hardware labels.
-    {
-        const float micro_px = std::max(7.5f, s(9.5f));
-        const struct {
-            int idx;
-            float y;
-            const char* label;
-        } sys[2] = {{10, 520.0f, "START"}, {11, 552.0f, "SELECT"}};
-        for (const auto& b : sys) {
-            const ImVec2 plo = pt(736.0f, b.y - 6.0f), phi = pt(762.0f, b.y + 6.0f);
-            dl->AddRectFilled(ImVec2(plo.x, plo.y + s(1.6f)), ImVec2(phi.x, phi.y + s(1.6f)), rgba(8, 12, 24), s(6.0f));
-            rect_vgrad(dl, plo, phi, s(6.0f), rgba(60, 74, 110), rgba(21, 28, 48));
-            dl->AddRect(plo, phi, rgba(255, 255, 255, 0.16f), s(6.0f), 0, std::max(1.0f, s(1.1f)));
-            const ImVec2 ts = g_fonts.bold->CalcTextSizeA(micro_px, FLT_MAX, 0.0f, b.label);
-            const ImVec2 anchor = pt(728.0f, b.y);
-            const ImU32 ink = ctrl_wait[size_t(b.idx)]
-                                  ? kYellow
-                                  : (ctrl_hover[size_t(b.idx)] || same(g_panel.ds_chosen, lay.controls[size_t(b.idx)].key))
-                                        ? kInk
-                                        : rgba(124, 144, 184, 0.85f);
-            dl->AddText(g_fonts.bold, micro_px, ImVec2(std::floor(anchor.x - ts.x), std::floor(anchor.y - ts.y * 0.5f)), ink, b.label);
-        }
-    }
-
-    // Bottom-left subtle accent LED and bottom-right stylus slot.
-    dl->AddCircleFilled(pt(326.0f, 558.0f), std::max(1.6f, s(2.8f)), faded(kCyan, 0.58f), 14);
-    dl->AddRectFilled(pt(752.0f, 606.0f), pt(778.0f, 611.0f), rgba(5, 8, 15, 0.72f), s(2.5f));
-
-    // --- 3. Leader lines (idle pass first, highlighted pass on top) ---
-    auto is_lit = [&](int i) {
-        return ctrl_wait[size_t(i)] || ctrl_hover[size_t(i)] || same(g_panel.ds_chosen, lay.controls[size_t(i)].key);
-    };
-    for (int pass = 0; pass < 2; pass++) {
-        for (int i = 0; i < ds_diagram::kButtonCount; i++) {
-            const bool lit = is_lit(i);
-            if ((pass == 0) == lit) continue;
-            const ds_diagram::ControlLayout& c = lay.controls[size_t(i)];
-            ImVec2 pts[4];
-            for (int k = 0; k < c.line_count; k++) pts[k] = ImVec2(c.line[size_t(k)].x, c.line[size_t(k)].y);
-            if (!lit) {
-                dl->AddPolyline(pts, c.line_count, rgba(120, 190, 255, 0.30f), ImDrawFlags_None, std::max(1.1f, s(1.3f)));
-            } else {
-                const bool wait = ctrl_wait[size_t(i)];
-                const ImU32 col = wait ? kYellow : kCyan;
-                const float alpha = wait ? pulse : (ctrl_hover[size_t(i)] ? 1.0f : 0.88f);
-                dl->AddPolyline(pts, c.line_count, faded(col, 0.24f * alpha), ImDrawFlags_None, std::max(3.6f, s(4.8f)));
-                dl->AddPolyline(pts, c.line_count, faded(col, alpha), ImDrawFlags_None, std::max(1.6f, s(2.0f)));
-                dl->AddCircleFilled(pts[0], std::max(2.0f, s(2.6f)), faded(col, alpha), 12);
-                dl->AddCircleFilled(pts[c.line_count - 1], std::max(2.0f, s(2.6f)), faded(col, alpha), 12);
-            }
-        }
-    }
-
-    // --- 4. Console button hotspot highlights ---
-    for (int i = 0; i < ds_diagram::kButtonCount; i++) {
-        if (!is_lit(i)) continue;
-        const ds_diagram::ControlLayout& c = lay.controls[size_t(i)];
-        const bool wait = ctrl_wait[size_t(i)];
-        const bool hov = ctrl_hover[size_t(i)];
-        const ImU32 col = wait ? kYellow : kCyan;
-        const float strength = wait ? pulse : (hov ? 1.0f : 0.85f);
-        const ImVec2 hlo = to_lo(c.hotspot), hhi = to_hi(c.hotspot);
-        if (c.circular) {
-            const ImVec2 center(c.hotspot.cx(), c.hotspot.cy());
-            const float r = c.hotspot.width() * 0.5f;
-            dl->AddCircleFilled(center, r + s(4.5f), faded(col, 0.14f * strength), 32);
-            dl->AddCircleFilled(center, r, faded(col, (hov || wait ? 0.24f : 0.16f) * strength), 32);
-            dl->AddCircle(center, r, faded(col, strength), 32, std::max(1.6f, s(2.1f)));
-        } else {
-            const float r = c.hotspot_radius;
-            dl->AddRectFilled(ImVec2(hlo.x - s(3.5f), hlo.y - s(3.5f)), ImVec2(hhi.x + s(3.5f), hhi.y + s(3.5f)),
-                              faded(col, 0.14f * strength), r + s(3.0f));
-            dl->AddRectFilled(hlo, hhi, faded(col, (hov || wait ? 0.24f : 0.16f) * strength), r);
-            dl->AddRect(hlo, hhi, faded(col, strength), r, 0, std::max(1.6f, s(2.1f)));
-        }
-    }
-
-    // --- 5. Clickable slanted callout badges (left & right columns) ---
-    for (int i = 0; i < ds_diagram::kButtonCount; i++) {
-        const ds_diagram::ControlLayout& c = lay.controls[size_t(i)];
-        const bool wait = ctrl_wait[size_t(i)];
-        const bool hov = ctrl_hover[size_t(i)];
-        const bool chosen = same(g_panel.ds_chosen, c.key);
-        const ImVec2 blo = to_lo(c.badge), bhi = to_hi(c.badge);
-        const float bh = c.badge.height(), cy = c.badge.cy();
-
-        if (wait) {
-            glow(dl, blo, bhi, kSkew, rgba(255, 211, 77, 0.34f * pulse), U(10), 0, U(3));
-        } else if (hov || chosen) {
-            glow(dl, blo, bhi, kSkew, rgba(58, 208, 255, hov ? 0.30f : 0.20f), U(9), 0, U(3));
-        }
-        const ImU32 top_bg = wait   ? rgba(74, 58, 12, 0.95f)
-                             : hov  ? rgba(32, 60, 120, 0.96f)
-                             : chosen ? rgba(26, 48, 98, 0.94f)
-                                    : rgba(18, 34, 74, 0.90f);
-        const ImU32 bot_bg = wait   ? rgba(32, 24, 6, 0.95f)
-                             : hov  ? rgba(14, 28, 60, 0.96f)
-                             : chosen ? rgba(10, 18, 44, 0.94f)
-                                    : rgba(8, 16, 40, 0.90f);
-        slanted_path(dl, blo, bhi, kSkew, cy, U(3), ImDrawFlags_RoundCornersAll);
-        const int bv0 = dl->VtxBuffer.Size;
-        dl->PathFillConvex(top_bg);
-        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, bv0, dl->VtxBuffer.Size, ImVec2(blo.x, blo.y), ImVec2(blo.x, bhi.y),
-                                                      top_bg, bot_bg);
-
-        const ImU32 edge = wait ? kYellow : (hov || chosen) ? kCyan : rgba(120, 190, 255, 0.32f);
-        outline(dl, blo, bhi, kSkew, edge, (wait || hov || chosen) ? U(1.4f) : U(1.0f), cy, U(3));
-        if (ctrl_nav_focus[size_t(i)]) draw_focus_ring(dl, blo, bhi, kSkew);
-
-        // Badge interior: DS button name (yellow) + primary bound keycap / controller glyph.
-        const Action* act = find_action(c.key);
-        const char* label = act ? act->name() : c.key;
-        const std::vector<std::string> items = list_items(get(binding_section(gamepad), c.key));
-        const bool has_input = !items.empty();
-        const InputView view = has_input ? input_view(items[0], gamepad, family) : InputView{};
-
-        const float pad_x = bh * 0.36f * kSkew + std::max(6.0f, s(11.0f));
-        const float in_x0 = blo.x + pad_x, in_x1 = bhi.x - pad_x;
-        const float in_w = std::max(24.0f, in_x1 - in_x0);
-        const float gap = std::max(5.0f, s(9.0f));
-
-        const float saved_u = g_u;
-        float view_u = std::min(saved_u, bh / 27.5f);
-        float name_px = std::clamp(s(23.0f), 14.0f, bh * 0.74f);
-
-        auto measure_input = [&](float vu) {
-            g_u = vu;
-            if (wait) return text_size(g_fonts.heavy, 12.0f, "…").x;
-            if (!has_input) return text_size(g_fonts.label, 12.0f, "—").x;
-            return view_width(view);
-        };
-        float input_w = measure_input(view_u);
-        ImVec2 name_sz = g_fonts.heavy->CalcTextSizeA(name_px, FLT_MAX, 0.0f, label);
-        if (name_sz.x + gap + input_w > in_w) {
-            const float shrink = std::max(0.72f, (in_w - gap - input_w) / std::max(1.0f, name_sz.x));
-            name_px *= shrink;
-            name_sz = g_fonts.heavy->CalcTextSizeA(name_px, FLT_MAX, 0.0f, label);
-        }
-        if (name_sz.x + gap + input_w > in_w && has_input && !wait) {
-            const float fit_u = std::max(0.72f, (in_w - gap - name_sz.x) / std::max(1.0f, input_w));
-            view_u *= fit_u;
-            input_w = measure_input(view_u);
-        }
-
-        const float clip_inset = bh * 0.22f * kSkew;
-        dl->PushClipRect(ImVec2(blo.x + clip_inset, blo.y), ImVec2(bhi.x - clip_inset, bhi.y), true);
-        const ImU32 name_col = wait ? rgba(255, 238, 150) : kYellow;
-        const float name_x = c.side == ds_diagram::Side::Left ? (in_x1 - name_sz.x) : in_x0;
-        const float input_x = c.side == ds_diagram::Side::Left ? in_x0 : (in_x1 - input_w);
-        dl->AddText(g_fonts.heavy, name_px, ImVec2(std::floor(name_x + 0.5f), std::floor(cy - name_sz.y * 0.5f + 0.5f)), name_col,
-                    label);
-        g_u = view_u;
-        if (wait) {
-            const ImVec2 es = text_size(g_fonts.heavy, 12.0f, "…");
-            text_at(dl, g_fonts.heavy, 12.0f, ImVec2(input_x, cy - es.y * 0.5f), kYellow, "…");
-        } else if (!has_input) {
-            const ImVec2 ns = text_size(g_fonts.label, 12.0f, "—");
-            text_at(dl, g_fonts.label, 12.0f, ImVec2(input_x, cy - ns.y * 0.5f), kMute, "—");
-        } else {
-            draw_view(dl, input_x, cy, view, family, kSkInk);
-        }
-        g_u = saved_u;
-        dl->PopClipRect();
-    }
-
-    // --- 6. Top DS screen: active device + layout note ---
-    {
-        const ImVec2 slo = to_lo(lay.top_screen), shi = to_hi(lay.top_screen);
-        const float sw = lay.top_screen.width(), sh = lay.top_screen.height();
-        const float cx = (slo.x + shi.x) * 0.5f;
-        const float wrap_w = std::max(U(40), sw - s(16.0f));
-        const char* dev_title = gamepad ? L("Controller") : L("Keyboard");
-        const char* dev_note = gamepad
-                                   ? L("Buttons by their place: A is the right one, whatever the controller.")
-                                   : keys_by_position()
-                                         ? L("Keys by their place: the names are those of your keyboard.")
-                                         : L("Keys by the letter printed on your keyboard.");
-        float title_px = std::max(17.5f, s(29.0f));
-        ImVec2 tsz = g_fonts.heavy->CalcTextSizeA(title_px, FLT_MAX, 0.0f, dev_title);
-        if (tsz.x > wrap_w) {
-            title_px *= wrap_w / tsz.x;
-            tsz = g_fonts.heavy->CalcTextSizeA(title_px, FLT_MAX, 0.0f, dev_title);
-        }
-        const float note_px = std::max(10.0f, s(13.0f));
-        const float note_h = draw_centered_wrapped(dl, g_fonts.text, note_px, cx, 0.0f, wrap_w, kInk, dev_note, true);
-        const float gap_y = s(6.0f);
-        const float y0 = slo.y + (sh - (tsz.y + gap_y + note_h)) * 0.5f;
-
-        dl->PushClipRect(slo, shi, true);
-        const ImVec2 tpos(std::floor(cx - tsz.x * 0.5f + 0.5f), std::floor(y0 + 0.5f));
-        dl->AddText(g_fonts.heavy, title_px, ImVec2(tpos.x, tpos.y + std::max(1.0f, s(1.5f))), faded(kCyan, 0.35f), dev_title);
-        dl->AddText(g_fonts.heavy, title_px, tpos, IM_COL32_WHITE, dev_title);
-        draw_centered_wrapped(dl, g_fonts.text, note_px, cx, y0 + tsz.y + gap_y, wrap_w, rgba(214, 232, 255, 0.86f), dev_note);
-        dl->PopClipRect();
-    }
-
-    // --- 7. Bottom DS screen: waiting prompt + Cancel button, swap notice, or hovered/selected hint ---
-    {
-        const ImVec2 slo = to_lo(lay.bottom_screen), shi = to_hi(lay.bottom_screen);
-        const float sw = lay.bottom_screen.width(), sh = lay.bottom_screen.height();
-        const float cx = (slo.x + shi.x) * 0.5f;
-        const float wrap_w = std::max(U(40), sw - s(16.0f));
-        const float note_px = std::max(10.0f, s(13.0f));
-
-        dl->PushClipRect(slo, shi, true);
-        if (waiting_now) {
-            const Action* active_act = find_action(g_pending.key.c_str());
-            const char* active_name = active_act ? active_act->name() : g_pending.key.c_str();
-            const char* prompt = gamepad ? L("Press a button or move a stick") : L("Press a key…");
-            const char* cancel = L("Cancel");
-
-            float title_px = std::max(17.5f, s(29.0f));
-            ImVec2 tsz = g_fonts.heavy->CalcTextSizeA(title_px, FLT_MAX, 0.0f, active_name);
-            if (tsz.x > wrap_w) {
-                title_px *= wrap_w / tsz.x;
-                tsz = g_fonts.heavy->CalcTextSizeA(title_px, FLT_MAX, 0.0f, active_name);
-            }
-            const float prompt_h = draw_centered_wrapped(dl, g_fonts.text, note_px, cx, 0.0f, wrap_w, IM_COL32_WHITE, prompt, true);
-            const float btn_w = std::min(sk_width(cancel, nullptr, SkSize::Sm), wrap_w);
-            const float btn_h = U(metrics(SkSize::Sm).height);
-            const float g1 = s(5.0f), g2 = s(8.0f);
-            const float total_h = tsz.y + g1 + prompt_h + g2 + btn_h;
-            const float y0 = slo.y + std::max(s(8.0f), (sh - total_h) * 0.5f);
-
-            const ImVec2 tpos(std::floor(cx - tsz.x * 0.5f + 0.5f), std::floor(y0 + 0.5f));
-            dl->AddText(g_fonts.heavy, title_px, ImVec2(tpos.x, tpos.y + std::max(1.0f, s(1.5f))), faded(kYellow, 0.35f),
-                        active_name);
-            dl->AddText(g_fonts.heavy, title_px, tpos, kYellow, active_name);
-            draw_centered_wrapped(dl, g_fonts.text, note_px, cx, y0 + tsz.y + g1, wrap_w, faded(IM_COL32_WHITE, pulse), prompt);
-            ImGui::SetCursorScreenPos(ImVec2(std::floor(cx - btn_w * 0.5f), std::floor(y0 + tsz.y + g1 + prompt_h + g2)));
-            ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
-            if (sk(cancel, nullptr, Tone::Glass, SkSize::Sm, btn_w, false, "##ds_cancel")) g_pending.active = false;
-            ImGui::PopItemFlag();
-        } else if (!g_pending.notice.empty() && hovered_idx < 0) {
-            const float nh = draw_centered_wrapped(dl, g_fonts.text, note_px, cx, 0.0f, wrap_w, kYellow, g_pending.notice.c_str(), true);
-            draw_centered_wrapped(dl, g_fonts.text, note_px, cx, slo.y + (sh - nh) * 0.5f, wrap_w, kYellow, g_pending.notice.c_str());
-        } else {
-            const char* focus_key = hovered_idx >= 0 ? lay.controls[size_t(hovered_idx)].key : g_panel.ds_chosen.c_str();
-            const Action* focus_act = find_action(focus_key);
-            const char* focus_name = focus_act ? focus_act->name() : focus_key;
-            const char* hint = L("Choose a button on the DS, then press the key or button to bind.");
-
-            float title_px = std::max(17.0f, s(27.0f));
-            ImVec2 tsz = g_fonts.heavy->CalcTextSizeA(title_px, FLT_MAX, 0.0f, focus_name);
-            if (tsz.x > wrap_w) {
-                title_px *= wrap_w / tsz.x;
-                tsz = g_fonts.heavy->CalcTextSizeA(title_px, FLT_MAX, 0.0f, focus_name);
-            }
-            const float hint_h = draw_centered_wrapped(dl, g_fonts.text, note_px, cx, 0.0f, wrap_w, kInk, hint, true);
-            const float gap_y = s(6.0f);
-            const float y0 = slo.y + (sh - (tsz.y + gap_y + hint_h)) * 0.5f;
-            const ImU32 title_col = hovered_idx >= 0 ? kCyan : kInk;
-            dl->AddText(g_fonts.heavy, title_px, ImVec2(std::floor(cx - tsz.x * 0.5f + 0.5f), std::floor(y0 + 0.5f)), title_col,
-                        focus_name);
-            draw_centered_wrapped(dl, g_fonts.text, note_px, cx, y0 + tsz.y + gap_y, wrap_w, rgba(214, 232, 255, 0.82f), hint);
-        }
-        dl->PopClipRect();
-    }
-    ImGui::PopID();
-
-    // Subtle divider separating the interactive DS diagram from the full bindings rows below.
-    const float end_y = lay.stage.y1 + U(10);
-    dl->AddLine(ImVec2(origin.x, end_y - U(2)), ImVec2(origin.x + avail_w, end_y - U(2)), kLine, 1.0f);
-    ImGui::SetCursorScreenPos(ImVec2(origin.x, end_y));
-    ImGui::Dummy(ImVec2(avail_w, 0));
 }
 
 void bindings_rows(const Action* actions, size_t count, bool gamepad, Family family) {
@@ -2537,7 +1791,6 @@ void controls_page() {
             });
     }
     section(L("DS BUTTONS"));
-    ds_controls_diagram(g_panel.gamepad_view, family);
     bindings_rows(kDsButtons, std::size(kDsButtons), g_panel.gamepad_view, family);
     section(L("TOUCH SCREEN"));
     if (g_panel.gamepad_view) {
@@ -2582,10 +1835,9 @@ void general_page() {
     section(L("INTERFACE"));
     // The menu's language, by default the cartridge's (ui_language of dumps.json); every
     // language is named in its own words.
-    const std::vector<const char*> codes = {"en", "fr", "it", "ja", "es", "de"};
+    const std::vector<const char*> codes = {"en", "fr", "it", "ja", "pl"};
     std::vector<std::string> names;
-    for (Language l : {Language::English, Language::French, Language::Italian, Language::Japanese, Language::Spanish,
-                       Language::German})
+    for (Language l : {Language::English, Language::French, Language::Italian, Language::Japanese, Language::Polish})
         names.push_back(language_name(l));
     choice_row(L("Language"), L("The pause menu's language; the game's own text stays in the cartridge's language."), "ui",
                "language", codes, names);
@@ -2655,8 +1907,7 @@ void mods_page() {
         const ImVec2 p = ImGui::GetCursorScreenPos();
         const float width = ImGui::GetContentRegionAvail().x;
         const float button_w = sk_width(open_label, "sliders", SkSize::Sm);
-        const float tile = U(40), text_x = p.x + tile + U(14);
-        const float text_w = std::max(U(40), width - (text_x - p.x) - button_w - U(24));
+        const float tile = U(40), text_x = p.x + tile + U(14), text_w = width - (text_x - p.x) - button_w - U(24);
         std::string title = mod.name;
         const ImVec2 ns = text_size(g_fonts.label, 15, title.c_str());
         const ImVec2 ds = text_size(g_fonts.text, 12, desc.c_str(), text_w);
@@ -2674,10 +1925,7 @@ void mods_page() {
         }
         text_at(dl, g_fonts.text, 12, ImVec2(text_x, ty + ns.y), kMute, desc.c_str(), text_w);
         ImGui::SetCursorScreenPos(ImVec2(p.x + width - button_w - U(4), cy - U(15)));
-        if (sk(open_label, "sliders", Tone::Glass, SkSize::Sm)) {
-            g_panel.mod = mod.name;
-            g_panel.focus_page = true;
-        }
+        if (sk(open_label, "sliders", Tone::Glass, SkSize::Sm)) g_panel.mod = mod.name;
         dl->AddLine(ImVec2(p.x, p.y + height - 0.5f), ImVec2(p.x + width, p.y + height - 0.5f), kLine, 1);
         ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + height));
         ImGui::Dummy(ImVec2(width, 0));
@@ -2694,11 +1942,12 @@ ImTextureRef as_texture_ref(SDL_Texture* texture) { return ImTextureRef(ImTextur
 
 // A picture that may be rewritten while the game runs: loaded again when its file changes.
 SDL_Texture* fresh_texture(const std::string& path) {
+    static std::map<std::string, std::pair<std::filesystem::file_time_type, SDL_Texture*>> loaded;
     if (!g_renderer) return nullptr;
     std::error_code ec;
-    const auto when = std::filesystem::last_write_time(utf8_path(path), ec);
+    const auto when = std::filesystem::last_write_time(std::filesystem::u8path(path), ec);
     if (ec) return nullptr;
-    auto& entry = g_fresh_textures[path];
+    auto& entry = loaded[path];
     if (entry.second && entry.first == when) return entry.second;
     if (entry.second) SDL_DestroyTexture(entry.second);
     entry = {when, nullptr};
@@ -3073,17 +2322,14 @@ void apply_test_page() {
 // The output pixels per logical unit, between begin_overlay_frame and end_overlay_frame.
 float g_overlay_scale = 1;
 
-// An ISO 8601 time ("2026-10-29T14:03:12-03:00") as "29/10/2026 14:03" in French, Italian
-// and Spanish, "29.10.2026 14:03" in German, "2026-10-29 14:03" in English, "2026/10/29 14:03"
-// in Japanese.
+// An ISO 8601 time ("2026-10-29T14:03:12-03:00") as "29/10/2026 14:03" in French, Italian and Polish
+// "2026-10-29 14:03" in English, "2026/10/29 14:03" in Japanese.
 std::string short_date(const std::string& iso) {
     if (iso.size() < 16) return iso;
     const std::string time = iso.substr(11, 5);
     if (language() == Language::English) return iso.substr(0, 10) + " " + time;
     if (language() == Language::Japanese)
         return iso.substr(0, 4) + "/" + iso.substr(5, 2) + "/" + iso.substr(8, 2) + " " + time;
-    if (language() == Language::German)
-        return iso.substr(8, 2) + "." + iso.substr(5, 2) + "." + iso.substr(0, 4) + " " + time;
     return iso.substr(8, 2) + "/" + iso.substr(5, 2) + "/" + iso.substr(0, 4) + " " + time;
 }
 
@@ -3102,38 +2348,6 @@ void achievement_icon(ImDrawList* dl, SDL_Texture* texture, ImVec2 pos, float si
     dl->AddRect(pos, end, faded(unlocked ? rgba(255, 211, 77, 0.7f) : rgba(120, 190, 255, 0.22f), alpha));
 }
 
-bool ui_verbose_logs() {
-    static const bool enabled = [] {
-        auto is_on = [](const char* name) {
-            const char* v = std::getenv(name);
-            return v && *v && std::strcmp(v, "0") != 0;
-        };
-        return is_on("NTR_LOG_DETAIL") || is_on("NTR_DIAGNOSTIC") || is_on("NTR_PACING_LOG");
-    }();
-    return enabled;
-}
-
-// Loads a PNG as a texture for `renderer`, cached after the first call; nullptr if unreadable.
-SDL_Texture* png_texture(SDL_Renderer* renderer, const std::string& path) {
-    if (const auto found = g_png_textures.find(path); found != g_png_textures.end()) return found->second;
-    SDL_Texture*& texture = g_png_textures[path];
-    if (path.empty() || !renderer) return nullptr;
-    SDL_Surface* surface = SDL_LoadPNG(path.c_str());
-    if (!surface) {
-        if (ui_verbose_logs()) {
-            const char* detail = SDL_GetError();
-            NTR_LOG("[ui] skipping icon %s (%s)\n", path.c_str(), (detail && *detail) ? detail : "unreadable");
-        } else {
-            NTR_LOG("[ui] skipping unreadable icon %s\n", path.c_str());
-        }
-        return nullptr;
-    }
-    texture = SDL_CreateTextureFromSurface(renderer, surface);
-    SDL_DestroySurface(surface);
-    if (texture) SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
-    return texture;
-}
-
 }  // namespace
 
 // ===========================================================================================
@@ -3146,10 +2360,6 @@ void init(SDL_Window* window, SDL_Renderer* renderer, float scale) {
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
-    // Gamepad B / Circle is handled by pause_menu (back from page to tab, or resume from sidebar)
-    // and ask_dialog (close modal): do not let ImGui's NavCancel clear g.NavId beforehand.
-    io.ConfigNavEscapeClearFocusItem = false;
-    io.ConfigNavEscapeClearFocusWindow = false;
     apply_style(scale);
     load_fonts(scale);
     g_renderer = renderer;
@@ -3160,14 +2370,6 @@ void init(SDL_Window* window, SDL_Renderer* renderer, float scale) {
 ImFont* bold_font() { return g_fonts.bold; }
 
 void shutdown() {
-    for (auto& [path, entry] : g_fresh_textures) {
-        if (entry.second) SDL_DestroyTexture(entry.second);
-    }
-    g_fresh_textures.clear();
-    for (auto& [path, texture] : g_png_textures) {
-        if (texture) SDL_DestroyTexture(texture);
-    }
-    g_png_textures.clear();
     ImGui_ImplSDLRenderer3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();
@@ -3348,102 +2550,23 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
 
     // Up and down stay in the column that has the navigation's focus: ImGui scores rows by
     // height first, so from the page they jumped to the nearest page name on the left (and
-    // back). Left and right stay on the same row inside the column (Restart <-> Quit, choice
-    // buttons, savestate cards) and cross to the other column when nothing sits beside the
-    // focused item on that row. Gamepad B / Circle goes back one level: out of a mod's
-    // options to the Mods list, from the page to the active sidebar tab, and from the sidebar
-    // back to the game.
-    if (ImGui::IsWindowAppearing()) g_panel.focus_page = false;
+    // back). The other column is left out of this frame's move; left and right go across.
+    // Right from the left column always enters the page, on its first item: ImGui only takes an
+    // item inside the cone of the move, so from a page name far below or above the page's items
+    // (a short page, a scrolled one) right found nothing, and the focus stayed on the left.
     ImGuiContext& g = *GImGui;
-    const bool popup_open = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
-    const float split_x = area_lo.x + left_w + gap / 2;
-    bool nav_in_left = true;
-    ImRect cur_nav_rect;
-    if (g.NavWindow && g.NavId != 0) {
-        const ImRect& r = g.NavWindow->NavRectRel[ImGuiNavLayer_Main];
-        if (r.Min.x <= r.Max.x && r.Min.y <= r.Max.y) {
-            cur_nav_rect = ImGui::WindowRectRelToAbs(g.NavWindow, r);
-            nav_in_left = (cur_nav_rect.Min.x + cur_nav_rect.Max.x) / 2 < split_x;
-        }
-    }
-
-    // Gamepad LB / RB switch pages; B / Circle goes back to the active tab or resumes.
-    bool focus_tab_now = false;
-    if (!g_pending.active && !popup_open) {
-        int current = 0;
-        for (size_t i = 0; i < entries.size(); i++) {
-            if (is_current(entries[i])) current = int(i);
-        }
-        const int n = int(entries.size());
-        const bool prev = ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false), next = ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false);
-        if (prev) go_to(entries[size_t((current + n - 1) % n)]);
-        if (next) go_to(entries[size_t((current + 1) % n)]);
-        if (prev || next) g_panel.focus_page = true;
-        if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
-            if (!nav_in_left) {
-                if (g_panel.page == Page::Mods && shown_mod()) {
-                    g_panel.mod.clear();
-                    g_panel.focus_page = true;
-                } else {
-                    focus_tab_now = true;
-                }
-                if (g.NavMoveScoringItems) ImGui::NavMoveRequestCancel();
-            } else {
-                action = PauseAction::Resume;
-            }
-        }
-    }
-
-    auto nav_best_result = [&]() -> const ImGuiNavItemData* {
-        const ImGuiNavItemData* res = g.NavMoveResultLocal.ID   ? &g.NavMoveResultLocal
-                                      : g.NavMoveResultOther.ID ? &g.NavMoveResultOther
-                                                                : nullptr;
-        if (res != &g.NavMoveResultOther && g.NavMoveResultOther.ID != 0 && g.NavMoveResultOther.Window &&
-            g.NavMoveResultOther.Window->ParentWindow == g.NavWindow) {
-            if (g.NavMoveResultOther.DistBox < res->DistBox ||
-                (g.NavMoveResultOther.DistBox == res->DistBox && g.NavMoveResultOther.DistCenter < res->DistCenter)) {
-                res = &g.NavMoveResultOther;
-            }
-        }
-        return res;
-    };
-    auto same_row = [](const ImGuiNavItemData* res, const ImRect& ref) -> bool {
-        if (!res || !res->Window) return false;
-        const ImRect rr = ImGui::WindowRectRelToAbs(res->Window, res->RectRel);
-        return rr.Min.y < ref.Max.y && rr.Max.y > ref.Min.y;
-    };
-
     bool lock_left = false, lock_page = false;
-    bool check_right_enter = false, check_left_exit = false;
-    if (g.NavMoveScoringItems && g.NavWindow && !popup_open && !focus_tab_now && !g_panel.focus_page) {
+    if (g.NavMoveScoringItems && g.NavWindow && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
+        const ImRect& r = g.NavWindow->NavRectRel[ImGuiNavLayer_Main];
+        const bool left = g.NavWindow->Pos.x + (r.Min.x + r.Max.x) / 2 < area_lo.x + left_w + gap / 2;
         if (g.NavMoveDir == ImGuiDir_Up || g.NavMoveDir == ImGuiDir_Down) {
-            lock_left = !nav_in_left;
-            lock_page = nav_in_left;
-        } else if (g.NavMoveDir == ImGuiDir_Right && nav_in_left && g.NavId != 0) {
-            lock_page = true;
-            check_right_enter = true;
-        } else if (g.NavMoveDir == ImGuiDir_Left && !nav_in_left && g.NavId != 0) {
-            lock_left = true;
-            check_left_exit = true;
+            lock_left = !left;
+            lock_page = left;
+        } else if (g.NavMoveDir == ImGuiDir_Right && left && g.NavId != 0) {
+            ImGui::NavMoveRequestCancel();
+            g_panel.focus_page = true;  // taken below, when the page starts (this frame)
         }
     }
-
-    // Active sidebar tab geometry, recorded while drawing "nav" so B / Left / empty-page
-    // fallback can move focus straight to it on the same frame without being overwritten by
-    // the previously focused item in "page".
-    struct TabRef {
-        ImGuiWindow* window = nullptr;
-        ImGuiID id = 0;
-        ImGuiID scope = 0;
-        ImRect rect_rel;
-    } current_tab;
-    auto focus_current_tab = [&] {
-        if (!current_tab.window || current_tab.id == 0) return;
-        ImGui::ClearActiveID();
-        ImGui::SetNavWindow(current_tab.window);
-        ImGui::SetNavID(current_tab.id, ImGuiNavLayer_Main, current_tab.scope, current_tab.rect_rel);
-        ImGui::SetNavCursorVisible(true);
-    };
 
     // --- the left column -------------------------------------------------------------------
     ImGui::SetCursorScreenPos(area_lo);
@@ -3466,10 +2589,9 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
             // (Resume, the group names, the pages, then Restart and Quit).
             const float group_h = U(12) + text_size(g_fonts.heavy, 11, "X").y + U(4);
             const float rest = U(18) + U(60) + 2 * group_h + float(entries.size()) * U(44) + U(12) + U(36);
-            const float sub_w = std::max(U(40), left_w);
-            const ImVec2 ss = options.subtitle.empty() ? ImVec2(0, 0) : text_size(g_fonts.text, 13, options.subtitle.c_str(), sub_w);
+            const ImVec2 ss = options.subtitle.empty() ? ImVec2(0, 0) : text_size(g_fonts.text, 13, options.subtitle.c_str(), left_w);
             if (ss.y > 0 && at.y + ss.y + rest <= area_hi.y) {
-                text_at(nl, g_fonts.text, 13, at, kMute, options.subtitle.c_str(), sub_w);
+                text_at(nl, g_fonts.text, 13, at, kMute, options.subtitle.c_str(), left_w);
                 at.y += ss.y;
             }
             at.y += U(18);
@@ -3498,14 +2620,6 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
             if (sk(rail ? "" : e.label.c_str(), e.icon.empty() ? nullptr : e.icon.c_str(), is_current(e) ? Tone::On : Tone::Glass,
                    SkSize::Side, left_w - U(8), !rail, "##page")) {
                 go_to(e);
-            }
-            if (is_current(e)) {
-                ImGuiWindow* w = ImGui::GetCurrentWindow();
-                current_tab = {w, g.LastItemData.ID, g.CurrentFocusScopeId, ImGui::WindowRectAbsToRel(w, g.LastItemData.NavRect)};
-                if (focus_tab_now) {
-                    focus_tab_now = false;
-                    focus_current_tab();
-                }
             }
             if (rail && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", e.label.c_str());
             ImGui::PopID();
@@ -3550,11 +2664,6 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
         }
     }
     ImGui::EndChild();
-    if (check_right_enter && g.NavMoveScoringItems && !same_row(nav_best_result(), cur_nav_rect)) {
-        ImGui::NavMoveRequestCancel();
-        g_panel.focus_page = true;  // taken below, when the page starts (this frame)
-        lock_page = false;
-    }
 
     // --- the page: title, tools, then the panel ---------------------------------------------
     const ImVec2 page_lo(area_lo.x + left_w + gap, area_lo.y);
@@ -3584,12 +2693,8 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
             const bool tool_pressed = sk(tool, tool_icon, Tone::Glass, SkSize::Sm, 0, false, "##tool");
             ImGui::PopItemFlag();
             if (tool_pressed) {
-                if (in_mod) {
-                    g_panel.mod.clear();
-                    g_panel.focus_page = true;
-                } else {
-                    ImGui::OpenPopup("##restore_q");
-                }
+                if (in_mod) g_panel.mod.clear();
+                else ImGui::OpenPopup("##restore_q");
             }
             if (ask_dialog("##restore_q", L("Restore this page"),
                            L("Put this page's settings back to their defaults?"),
@@ -3605,8 +2710,7 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
     ImGui::BeginChild("page", ImVec2(panel_hi.x - panel_lo.x, panel_hi.y - panel_lo.y - U(3)),
                       ImGuiChildFlags_NavFlattened | ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::PopStyleVar();
-    const bool focusing_page = g_panel.focus_page;
-    if (g_panel.focus_page) {  // right from the sidebar, or LB / RB: the first item of the page
+    if (g_panel.focus_page) {  // after LB / RB: the first item of the new page
         g_panel.focus_page = false;
         ImGui::SetKeyboardFocusHere();
         ImGui::SetNavCursorVisible(true);  // the focus API leaves the yellow cursor hidden otherwise
@@ -3615,7 +2719,7 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
     switch (g_panel.page) {
         case Page::States: states_page(slots, options.state_mods, action, slot); break;
         case Page::Caller: options.extra_pages[g_panel.caller_page].draw(); break;
-        case Page::Display: display_page(action); break;
+        case Page::Display: display_page(); break;
         case Page::Sound: sound_page(); break;
         case Page::Controls: controls_page(); break;
         case Page::General: general_page(); break;
@@ -3627,45 +2731,25 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
     if (const char* scroll = std::getenv("NTR_UI_SCROLL")) ImGui::SetScrollY(ImGui::GetScrollMaxY() * float(std::atoi(scroll)) / 100);
     ImGui::EndChild();
 
-    // If entering an empty page (e.g. Achievements or Mods with no options), or pressing Left
-    // with no same-row item to the left inside the page, move focus straight to the active tab.
-    if (focusing_page && g.NavMoveScoringItems) {
-        ImGui::NavMoveRequestCancel();
-        focus_current_tab();
-    } else if (check_left_exit && g.NavMoveScoringItems && !same_row(nav_best_result(), cur_nav_rect)) {
-        ImGui::NavMoveRequestCancel();
-        focus_current_tab();
-    }
-
     footer(dl, ImVec2(origin.x, origin.y + size.y - foot_h), ImVec2(origin.x + size.x, origin.y + size.y),
            side);
 
-    // The PC did not keep up with the 3D resolution (the host's slowdown notice): asked once,
-    // when the menu opens. Yes stores the lower one like the Display page's choice (the settings
-    // file, then the host applies it); No, Escape or B keeps it. Either way, not asked again.
-    const SettingsOptions::Lower3d& lower = options.lower_3d;
-    static bool lower_asked = false;
-    if (ImGui::IsWindowAppearing()) lower_asked = false;
-    if (lower.to > 0 && !lower_asked && !popup_open) {
-        lower_asked = true;
-        ImGui::OpenPopup("##lower_3d");
-    }
-    if (lower.to > 0) {
-        char question[400], yes[64], no[64];
-        std::snprintf(question, sizeof question,
-                      L("Your PC could not keep up with the 3D at ×%d: frames came late and the sound cut out. Switch the 3D resolution to ×%d? You can change it at any time on the Display page."),
-                      lower.from, lower.to);
-        std::snprintf(yes, sizeof yes, L("Switch to ×%d"), lower.to);
-        std::snprintf(no, sizeof no, L("Keep ×%d"), lower.from);
-        bool kept = false;
-        if (ask_dialog("##lower_3d", L("3D resolution too high"), question, yes, false, no, &kept)) {
-            store("video", "resolution_3d", std::to_string(lower.to));
-            if (lower.answer) lower.answer(true);
-        } else if (kept && lower.answer) {
-            lower.answer(false);
+    // Gamepad: LB / RB change the page, B goes back from a mod's options or resumes.
+    if (!g_pending.active && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
+        int current = 0;
+        for (size_t i = 0; i < entries.size(); i++) {
+            if (is_current(entries[i])) current = int(i);
+        }
+        const int n = int(entries.size());
+        const bool prev = ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false), next = ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false);
+        if (prev) go_to(entries[size_t((current + n - 1) % n)]);
+        if (next) go_to(entries[size_t((current + 1) % n)]);
+        if (prev || next) g_panel.focus_page = true;
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
+            if (g_panel.page == Page::Mods && shown_mod()) g_panel.mod.clear();
+            else action = PauseAction::Resume;
         }
     }
-
     ImGui::End();
     return action;
 }
@@ -3673,6 +2757,22 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
 // ===========================================================================================
 // Achievements
 // ===========================================================================================
+
+SDL_Texture* png_texture(SDL_Renderer* renderer, const std::string& path) {
+    static std::map<std::string, SDL_Texture*> loaded;  // nullptr for a file that could not be read
+    if (const auto found = loaded.find(path); found != loaded.end()) return found->second;
+    SDL_Texture*& texture = loaded[path];
+    if (path.empty()) return nullptr;
+    SDL_Surface* surface = SDL_LoadPNG(path.c_str());
+    if (!surface) {
+        NTR_LOG("[ui] cannot load %s: %s\n", path.c_str(), SDL_GetError());
+        return nullptr;
+    }
+    texture = SDL_CreateTextureFromSurface(renderer, surface);
+    SDL_DestroySurface(surface);
+    if (texture) SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
+    return texture;
+}
 
 void achievements_list(const Achievements& achievements, SDL_Renderer* renderer) {
     const auto& all = achievements.list();
@@ -3716,8 +2816,7 @@ void achievements_list(const Achievements& achievements, SDL_Renderer* renderer)
         const float width = ImGui::GetContentRegionAvail().x, pad = U(8);
         const std::string when = status.unlocked ? short_date(status.unlocked_at) : "";
         const float when_w = when.empty() ? 0 : text_size(g_fonts.label, 12, when.c_str()).x + U(16);
-        const float text_x = p.x + size + U(14);
-        const float text_w = std::max(U(40), width - (text_x - p.x) - when_w);
+        const float text_x = p.x + size + U(14), text_w = width - (text_x - p.x) - when_w;
         const char* name = secret ? L("Secret achievement") : a->name().c_str();
         const char* desc = secret ? L("Keep playing to find out.") : a->description().c_str();
         const ImVec2 ns = text_size(g_fonts.label, 14.5f, name, text_w);
@@ -3767,45 +2866,6 @@ void achievement_popup(const Achievement& achievement, SDL_Renderer* renderer, c
     dl->PushClipRect(lo, ImVec2(hi.x - pad, hi.y), true);
     text_at(dl, g_fonts.heavy, 11, ImVec2(text_x, text_y), faded(kYellow, shown), title);
     text_at(dl, g_fonts.label, 15, ImVec2(text_x, text_y + t1.y), faded(IM_COL32_WHITE, shown), name.c_str());
-    dl->PopClipRect();
-    g_u = saved_u;
-}
-
-// The PC does not keep up with the 3D resolution: a notice in the top right corner of an
-// overlay frame, drawn like the achievement's (a yellow strip for a warning), that sends the
-// player to the pause menu. `shown` runs from 0 (hidden) to 1; `below_popup` puts it under
-// the achievement's notice when both are on screen.
-void slow_notice(int from, int to, float shown, bool below_popup) {
-    const ImGuiIO& io = ImGui::GetIO();
-    ImDrawList* dl = ImGui::GetForegroundDrawList();
-    const float saved_u = g_u;
-    g_u = std::clamp(io.DisplaySize.y / 520, 0.6f, 3.0f);
-    const float pad = U(12), icon_size = U(30);
-    char title[160], body[320];
-    std::snprintf(title, sizeof title, L("The PC is not keeping up at ×%d"), from);
-    std::snprintf(body, sizeof body, L("Frames come late and the sound cuts out. Open the menu to switch the 3D resolution to ×%d."), to);
-    const float wrap = std::min(U(300), io.DisplaySize.x - icon_size - pad * 5);
-    const ImVec2 t1 = text_size(g_fonts.label, 15, title, wrap), t2 = text_size(g_fonts.text, 13, body, wrap);
-    const float text_width = std::max(t1.x, t2.x);
-    const float width = std::min(icon_size + text_width + pad * 3, io.DisplaySize.x - pad * 2);
-    const float height = std::max(icon_size, t1.y + U(2) + t2.y) + pad * 2;
-    // Under the achievement's notice (44 + 2 * 12 high, at 12 from the top) when it is there.
-    const float top = below_popup ? pad + U(44) + pad * 2 + pad : pad;
-    const ImVec2 lo(io.DisplaySize.x - width - pad, top - (1 - shown) * (top + height));
-    const ImVec2 hi(lo.x + width, lo.y + height);
-    dl->AddRectFilledMultiColor(lo, hi, faded(rgba(10, 24, 62), 0.95f * shown), faded(rgba(10, 24, 62), 0.95f * shown),
-                                faded(rgba(6, 14, 40), 0.97f * shown), faded(rgba(6, 14, 40), 0.97f * shown));
-    dl->AddRect(lo, hi, faded(rgba(255, 210, 90, 0.35f), shown));
-    const ImVec2 strip[4] = {lo, ImVec2(lo.x + width * 0.62f, lo.y), ImVec2(lo.x + width * 0.62f - U(6), lo.y + U(3)),
-                             ImVec2(lo.x, lo.y + U(3))};
-    dl->AddConvexPolyFilled(strip, 4, faded(kYellow, shown));
-    icon(dl, "monitor", ImVec2(lo.x + pad + icon_size / 2, lo.y + height / 2), icon_size, faded(kYellow, shown),
-         faded(rgba(6, 14, 40), shown));
-    const float text_x = lo.x + pad * 2 + icon_size;
-    const float text_y = lo.y + (height - t1.y - U(2) - t2.y) / 2;
-    dl->PushClipRect(lo, ImVec2(hi.x - pad / 2, hi.y), true);
-    text_at(dl, g_fonts.label, 15, ImVec2(text_x, text_y), faded(IM_COL32_WHITE, shown), title, wrap);
-    text_at(dl, g_fonts.text, 13, ImVec2(text_x, text_y + t1.y + U(2)), faded(kSkInk, shown), body, wrap);
     dl->PopClipRect();
     g_u = saved_u;
 }

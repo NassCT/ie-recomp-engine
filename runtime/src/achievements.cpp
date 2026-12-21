@@ -75,14 +75,13 @@ std::string localized(const Json& value, const char* language) {
 
 // The text of the interface's language, English when it has none.
 const std::string& pick_language(const std::string& en, const std::string& fr, const std::string& it,
-                                 const std::string& ja, const std::string& es, const std::string& de) {
+                                 const std::string& ja, const std::string& pl) {
     const std::string* chosen = &en;
     switch (language()) {
         case Language::French: chosen = &fr; break;
         case Language::Italian: chosen = &it; break;
         case Language::Japanese: chosen = &ja; break;
-        case Language::Spanish: chosen = &es; break;
-        case Language::German: chosen = &de; break;
+		case Language::Polish: chosen = &ja; break;
         default: break;
     }
     return chosen->empty() ? en : *chosen;
@@ -113,13 +112,10 @@ GameFacts game_facts(const SaveSummary& save) {
     return facts;
 }
 
-const std::string& Achievement::name() const {
-    return pick_language(name_en, name_fr, name_it, name_ja, name_es, name_de);
-}
+const std::string& Achievement::name() const { return pick_language(name_en, name_fr, name_it, name_ja); }
 
 const std::string& Achievement::description() const {
-    return pick_language(description_en, description_fr, description_it, description_ja, description_es,
-                         description_de);
+    return pick_language(description_en, description_fr, description_it, description_ja, description_pl);
 }
 
 bool achievement_condition(const Json& c, const GameFacts& facts, bool& ok, std::string& error) {
@@ -250,12 +246,10 @@ bool Achievements::load_definitions(const std::string& root, std::string& error)
         a.description_fr = localized(description, "fr");
         a.name_it = localized(name, "it");
         a.name_ja = localized(name, "ja");
-        a.name_es = localized(name, "es");
-        a.name_de = localized(name, "de");
         a.description_it = localized(description, "it");
         a.description_ja = localized(description, "ja");
-        a.description_es = localized(description, "es");
-        a.description_de = localized(description, "de");
+		a.name_pl = localized(name, "pl");
+		 a.description_pl = localized(description, "pl");
         if (a.name_en.empty()) a.name_en = !a.name_fr.empty() ? a.name_fr : a.id;
         if (a.description_en.empty()) a.description_en = a.description_fr;
         a.icon = item.get("icon").as_string();
@@ -324,8 +318,6 @@ bool Achievements::save_state(std::string& error) const {
 
     // Whole file to a temporary name, then renamed over the old one.
     const fs::path path = fs_path(state_path(save_path_));
-    std::error_code ec;
-    if (path.has_parent_path()) fs::create_directories(path.parent_path(), ec);
     fs::path temp = path;
     temp += ".tmp";
     FILE* file = open_file(temp, "wb");
@@ -335,7 +327,7 @@ bool Achievements::save_state(std::string& error) const {
     }
     bool ok = std::fwrite(text.data(), 1, text.size(), file) == text.size();
     ok = (std::fclose(file) == 0) && ok;
-    ec.clear();
+    std::error_code ec;
     if (ok) fs::rename(temp, path, ec);
     if (ok && !ec) return true;
     error = "cannot write " + utf8_string(path) + (ec ? ": " + ec.message() : "");

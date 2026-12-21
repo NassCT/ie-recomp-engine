@@ -3,7 +3,6 @@
 // identification and creation of the game data package.
 #pragma once
 
-#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -94,24 +93,18 @@ bool config_write_default(const std::string& path);
 bool config_save(const std::string& path, const Config& config);
 // The built-in default of a setting, for the version being played ("" if it has none).
 std::string config_default(const std::string& section, const std::string& key);
-// video.resolution_3d: 0 for "auto" (any case), else a scale from 1 to `max_scale`; an invalid
-// value is logged and the default (x2 on desktop, x1 on phones) is used instead.
-int config_3d_scale(const Config& cfg, int max_scale);
-// Mobile host defaults (decision 0010): enables layout=phone, resolution_3d=1 and
-// suspend_state=true in freshly generated config files (already default on __ANDROID__).
-void config_set_mobile_defaults(bool phone_layout, bool suspend_state);
 
 // Interface language of the launcher and the in-game pause menu ([ui] language): English,
-// French, Italian, Japanese, Spanish or German (lang.cpp). The game's own text is unaffected.
-enum class Language { English, French, Italian, Japanese, Spanish, German };
+// French, Italian, Japanese or Polish (lang.cpp). The game's own text is unaffected.
+enum class Language { English, French, Italian, Japanese, Polish };
 void set_language(Language language);
 void set_language(const Config& config);  // reads [ui] language
 Language language();
-// The [ui] language value for a language: en, fr, it, ja, es or de.
+// The [ui] language value for a language: en, fr, it, ja or pl.
 const char* language_code(Language language);
-// The language's own name, for the menu that picks it: English, Français, Italiano, 日本語, Español, Deutsch.
+// The language's own name, for the menu that picks it: English, Français, Italiano, 日本語, Polish.
 const char* language_name(Language language);
-// The language of a [ui] language value (its start: "it", "it-IT", "es-ES", "de-DE"); false when none.
+// The language of a [ui] language value (its start: "it", "it-IT"); false when none.
 bool language_from_code(const std::string& code, Language& out);
 // Picks the string for the current language: L("Play"). The other languages are looked up
 // in a catalogue indexed by the English text (runtime/ui/lang/<lang>.tsv, tools/ui_lang.py),
@@ -157,40 +150,6 @@ private:
 
 // SHA-256 of a file's contents, or "" when it cannot be read.
 std::string sha256_file(const std::string& path);
-
-// Shared reflected CRC-16 (polynomial 0xA001, DS BIOS SWI 0x0E / firmware NVRAM).
-inline constexpr uint16_t crc16_step(uint16_t crc, uint8_t byte) {
-    crc = uint16_t(crc ^ byte);
-    for (int bit = 0; bit < 8; bit++) crc = uint16_t((crc >> 1) ^ ((crc & 1u) ? 0xA001u : 0u));
-    return crc;
-}
-
-inline uint16_t crc16_update(uint16_t crc, const uint8_t* data, size_t size) {
-    if (!data) return crc;
-    for (size_t i = 0; i < size; i++) crc = crc16_step(crc, data[i]);
-    return crc;
-}
-
-// Shared reflected IEEE 802.3 CRC-32 (polynomial 0xEDB88320, ZIP / BPS / save summary).
-namespace detail {
-constexpr std::array<uint32_t, 256> make_crc32_table() {
-    std::array<uint32_t, 256> table{};
-    for (uint32_t n = 0; n < 256; n++) {
-        uint32_t value = n;
-        for (int k = 0; k < 8; k++) value = (value >> 1) ^ ((value & 1u) ? 0xEDB88320u : 0u);
-        table[n] = value;
-    }
-    return table;
-}
-inline constexpr std::array<uint32_t, 256> kCrc32Table = make_crc32_table();
-}  // namespace detail
-
-inline uint32_t crc32_bytes(const uint8_t* data, size_t size) {
-    if (!data || size == 0) return 0u;
-    uint32_t crc = ~0u;
-    for (size_t k = 0; k < size; k++) crc = (crc >> 8) ^ detail::kCrc32Table[(crc ^ data[k]) & 0xFFu];
-    return ~crc;
-}
 
 // --- dumps and the game data package (setup.cpp) --------------------------------------
 

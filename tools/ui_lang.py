@@ -7,8 +7,8 @@
   --lang fr                        # one language only (default: every one of LANGUAGES)
 
 The code writes each text of the pause menu and of the first run as L("English").
-The other languages (LANGUAGES: French, Italian, Japanese, Spanish, German) are looked up by the English text in a
-catalogue compiled into the game (runtime/src/lang.cpp), English when missing. See
+The other languages (LANGUAGES: French, Italian, Japanese, Brazilian Polish) are looked up
+by the English text in a catalogue compiled into the game (runtime/src/lang.cpp), English when missing. See
 docs/decisions/0003 in ie-recomp-projet. A new language: a line in LANGUAGES, a value of
 ntr::Language (runtime/include/ntr/common.h) and its table in lang.cpp, then "update" and "gen".
 
@@ -30,9 +30,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 # The interface's languages besides English: code -> (name, C++ table of the header).
-LANGUAGES = {"fr": ("French", "kUiFrench"), "it": ("Italian", "kUiItalian"),
-             "ja": ("Japanese", "kUiJapanese"), "es": ("Spanish", "kUiSpanish"),
-             "de": ("German", "kUiGerman")}
+LANGUAGES = {"fr": ("French", "kUiFrench"), "it": ("Italian", "kUiItalian"), "ja": ("Japanese", "kUiJapanese"),
+             "pl": ("Polish", "kUiPolish")}
 CATALOGUE = ROOT / "runtime" / "ui" / "lang" / "fr.tsv"
 HEADER = ROOT / "runtime" / "src" / "ui_lang_fr.h"
 

@@ -56,7 +56,7 @@ TTF = [("atkinson-hyperlegible", "Atkinson Hyperlegible", FONTS_DIR / "AtkinsonH
 
 
 # The mod's id (its folder) for each game: unique across the kit's games.
-MOD_IDS = {"ie2fr": "TexteHD", "ie2en": "TexteHD-en", "ie2it": "TexteHD-it", "ie2es": "TexteHD-es"}
+MOD_IDS = {"ie2fr": "TexteHD", "ie2en": "TexteHD-en"}
 
 
 def mod_id(game: str) -> str:
@@ -69,54 +69,43 @@ FORMER_NAMES = ["Texte HD", "HD Text"]
 
 # The mod's name and description, by the game's interface language. mod.ini has one name and
 # one description (no per-language keys in the runtime or the launcher): they are written in the
-# language of the game's cartridges.
+# language of the game's cartridges. Italian and Japanese are ready for the cartridges to come.
 MOD_TEXT = {
     "fr": ("Texte HD (police au choix)",
            "Redessine le texte du jeu en haute résolution, à la même place, avec la police choisie dans "
            "les options du mod (Atkinson Hyperlegible ou Rubik). Par défaut, « Les lettres du jeu » : "
-           "rien n'est remplacé, le texte reste celui de la DS. Visible avec la 3D au-dessus de ×1."),
+           "rien n'est remplacé, le texte reste celui de la DS. Visible avec la 3D au-dessus de 1×."),
     "en": ("HD text (choose a font)",
            "Draws the game's text again at high resolution, in the same place, with the font chosen in "
-           "the mod's options (Atkinson Hyperlegible or Rubik). By default, \"The game's letters\": "
-           "nothing is replaced, the text stays the DS's. Visible with the 3D resolution above ×1."),
+           "the mod's options (Atkinson Hyperlegible or Rubik). By default, « The game's letters »: "
+           "nothing is replaced, the text stays the DS's. Visible with the 3D resolution above 1×."),
     "it": ("Testo HD (carattere a scelta)",
            "Ridisegna il testo del gioco ad alta risoluzione, allo stesso posto, con il carattere scelto "
            "nelle opzioni della mod (Atkinson Hyperlegible o Rubik). Di base, «Le lettere del gioco»: "
-           "non si sostituisce niente, il testo resta quello del DS. Visibile con il 3D sopra ×1."),
+           "non si sostituisce niente, il testo resta quello del DS. Visibile con la 3D sopra 1×."),
     "ja": ("HD テキスト（フォントを選択）",
            "MOD のオプションで選んだフォント（Atkinson Hyperlegible または Rubik）で、ゲームの文字を"
            "同じ位置に高解像度で描き直します。標準は「ゲームの文字」で、何も置き換えず、DS のままの"
-           "文字です。3D 解像度が ×1 より上のときに見えます。"),
-    "es": ("Texto HD (elige una fuente)",
-           "Vuelve a dibujar el texto del juego en alta resolución, en el mismo sitio, con la fuente "
-           "elegida en las opciones del mod (Atkinson Hyperlegible o Rubik). De forma predeterminada, "
-           "«Las letras del juego»: no se sustituye nada y el texto sigue siendo el de la DS. Visible "
-           "con la resolución 3D por encima de ×1."),
-    "de": ("HD-Text (Schriftart wählen)",
-           "Zeichnet den Spieltext in hoher Auflösung an derselben Stelle mit der in den Mod-Optionen "
-           "gewählten Schriftart neu (Atkinson Hyperlegible oder Rubik). Standardmäßig „Die Buchstaben "
-           "des Spiels“: Nichts wird ersetzt, der Text bleibt der des DS. Sichtbar ab 3D-Auflösung über ×1."),
+           "文字です。3D 解像度が 1× より上のときに見えます。"),
 }
 
 # The mod's option, in every language of the interface.
 SETTINGS_TEXT = {
     "label": {"en": "Text font (HD)", "fr": "Police du texte (HD)", "it": "Carattere del testo (HD)",
-              "ja": "テキストのフォント（HD）", "es": "Fuente del texto (HD)", "de": "Textschriftart (HD)"},
-    "hint": {"en": "\"The game's letters\" keeps the DS's text as it is. A font draws the text again at high "
-                   "resolution, with the 3D resolution above ×1, in the same place.",
+              "ja": "テキストのフォント（HD）", "pl": "Czcionka tekstu (HD)"},
+    "hint": {"en": "« The game's letters » keeps the DS's text as it is. A font draws the text again at high "
+                   "resolution, with the 3D resolution above 1×, in the same place.",
              "fr": "« Les lettres du jeu » garde le texte de la DS tel quel. Une police redessine le texte en "
-                   "haute résolution, avec la 3D au-dessus de ×1, à la même place.",
+                   "haute résolution, avec la 3D au-dessus de 1×, à la même place.",
              "it": "«Le lettere del gioco» lascia il testo del DS com’è. Un carattere ridisegna il testo ad "
-                   "alta risoluzione, con il 3D sopra ×1, allo stesso posto.",
-             "ja": "「ゲームの文字」は DS の文字をそのまま使います。フォントを選ぶと、3D 解像度が ×1 より上の"
+                   "alta risoluzione, con la 3D sopra 1×, allo stesso posto.",
+             "ja": "「ゲームの文字」は DS の文字をそのまま使います。フォントを選ぶと、3D 解像度が 1× より上の"
                    "とき、同じ位置に高解像度で描き直します。",
-             "es": "«Las letras del juego» deja el texto de la DS tal cual. Una fuente redibuja el texto en "
-                   "alta resolución, con la resolución 3D por encima de ×1, en el mismo sitio.",
-             "de": "„Die Buchstaben des Spiels“ behält den DS-Text unverändert bei. Eine Schriftart zeichnet "
-                   "den Text ab 3D-Auflösung über ×1 an derselben Stelle in hoher Auflösung neu."},
+             "pl": "“Opcja słów w grze pozostawia tekst z wersji na DS bez zmian. Czcionka rysuje tekst od nowa w "
+                   "wysokiej rozdzielczości, z rozdzielczością 3D powyżej 1×, w tym samym miejscu."},
     "default": {"en": "The game's letters (unchanged)", "fr": "Les lettres du jeu (inchangées)",
                 "it": "Le lettere del gioco (invariate)", "ja": "ゲームの文字（そのまま）",
-                "es": "Las letras del juego (sin cambios)", "de": "Die Buchstaben des Spiels (unverändert)"},
+                "pl": "Słowa w grze (bez zmian)"},
 }
 
 

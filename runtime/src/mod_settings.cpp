@@ -9,7 +9,7 @@ namespace ntr {
 
 namespace {
 
-// A label or hint: one string for every language, or an object with "en", "fr", "it", "ja", "es" and "de".
+// A label or hint: one string for every language, or an object with "en", "fr", "it", "ja" and "pl".
 ModText read_text(const Json& node) {
     ModText text;
     if (node.is_object()) {
@@ -17,11 +17,10 @@ ModText read_text(const Json& node) {
         text.fr = node.get("fr").as_string();
         text.it = node.get("it").as_string();
         text.ja = node.get("ja").as_string();
-        text.es = node.get("es").as_string();
-        text.de = node.get("de").as_string();
+		text.pt = node.get("pl").as_string();
     } else if (node.is_string()) {
         const std::string& same = node.as_string();
-        text.en = text.fr = text.it = text.ja = text.es = text.de = same;
+        text.en = text.fr = text.it = text.ja = text.pl = same;
     }
     return text;
 }
@@ -40,9 +39,9 @@ std::string lower(std::string text) {
 }
 
 std::string trim(const std::string& text) {
-    const size_t first = text.find_first_not_of(" \t\r\n");
+    const size_t first = text.find_first_not_of(" \t");
     if (first == std::string::npos) return {};
-    return text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
+    return text.substr(first, text.find_last_not_of(" \t") - first + 1);
 }
 
 // The former names of a mod that are not its id (keys ignore case, as in Config).
@@ -55,8 +54,7 @@ std::vector<std::string> other_names(const ModKey& mod) {
 }
 
 // Option ids end up in an INI key, so they may not hold characters with a meaning there.
-bool usable_option_id(const std::string& id) { return !id.empty() && id.find_first_of("/=[]\r\n") == std::string::npos; }
-bool usable_choice_id(const std::string& id) { return !id.empty() && id.find_first_of("\r\n") == std::string::npos; }
+bool usable_option_id(const std::string& id) { return !id.empty() && id.find_first_of("/=[]\n") == std::string::npos; }
 
 }  // namespace
 
@@ -73,18 +71,15 @@ const std::string& ModText::get() const {
     case Language::Japanese:
         preferred = &ja;
         break;
-    case Language::Spanish:
-        preferred = &es;
-        break;
-    case Language::German:
-        preferred = &de;
+    case Language::Polish:
+        preferred = &pl;
         break;
     default:
         break;
     }
     if (!preferred->empty()) return *preferred;
     if (!en.empty()) return en;
-    for (const std::string* any : {&fr, &it, &ja, &es, &de}) {
+    for (const std::string* any : {&fr, &it, &ja, &pl}) {
         if (!any->empty()) return *any;
     }
     return fr;
@@ -113,7 +108,7 @@ bool mod_settings_parse(const std::string& text, std::vector<ModSetting>& out, s
         }
         bool default_listed = false;
         for (const ModSetting::Choice& choice : setting.choices) {
-            if (!usable_choice_id(choice.id)) {
+            if (choice.id.empty()) {
                 error = setting.id + L(": a choice without an id");
                 return false;
             }
