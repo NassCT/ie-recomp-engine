@@ -12,23 +12,23 @@ Screenshots: 	スクリーンショット:
  (empty)	 (空き)
  [<< rewinding]	 [<< 巻き戻し中]
  [>> fast forward]	 [>> 早送り]
- [A turbo]	 [A 連打]
+ [A turbo]	 [A連打]
 Achievements	実績
 Press 	再開するには 
  to resume	 を押してください
 Choose the dump...	ダンプを選択...
 Quit	終了
-To play, choose the dump of your cartridge of 	プレイするには、お持ちのカートリッジのダンプを選んでください: 
+To play, choose the dump of your cartridge of 	プレイするには、お持ちのカートリッジのダンプを選んでください： 
  (.nds file, code 	 (.nds ファイル、コード 
 It is only used now, to create the game data package (about 	ダンプは今だけ使われ、ゲームのフォルダーにゲームデータのパッケージ (約 
  MB) in the game's folder. After that, the game no longer needs the dump.	 MB) を作成します。その後、ゲームにダンプは必要ありません。
 Nintendo DS dump (*.nds)	ニンテンドーDS ダンプ (*.nds)
 All files	すべてのファイル
 First run	初回起動
-Choose the game's dump (.nds)	ゲームのダンプ (.nds) を選んでください
+Choose the game's dump (.nds)	ゲームのダンプ（.nds）を選んでください
 in the window that opened.	(開いたウィンドウで選択)
 Could not open the file chooser (	ファイル選択ウィンドウを開けませんでした (
-Drag the .nds file onto the game's executable.	.nds ファイルをゲームの実行ファイルにドラッグしてください。
+Drag the .nds file onto the game's executable.	.ndsファイルをゲームの実行ファイルにドラッグしてください。
 Preparing the game data	ゲームデータを準備しています
 (only the first time)	(初回のみ)
 Rewind: nothing more to go back	巻き戻し: これ以上は戻れません
@@ -36,10 +36,10 @@ an option without an id or choices	ID か選択肢のないオプション
 : a choice without an id	: ID のない選択肢
 not in mods/ (a folder or a .zip)	mods/ にありません (フォルダーか .zip)
 the name cannot have a comma	名前にコンマは使えません
-the mod is for another game (	この MOD は別のゲーム用です (
+the mod is for another game (	このMODは別のゲーム用です（
  (options ignored)	 (オプションは無視されます)
  and 	 と 
- replace the same file (keep only one)	 が同じファイルを置き換えます (どちらか一つだけにしてください)
+ replace the same file (keep only one)	 が同じファイルを置き換えます（どちらか一つだけにしてください）
  is not in the game (ignored)	 はゲームにありません (無視)
  is not a valid BPS patch	 は有効な BPS パッチではありません
 : the patch is for another version of that file	: このパッチはそのファイルの別バージョン用です
@@ -53,9 +53,9 @@ the patch is empty	パッチが空です
  bytes, the original has 	 バイト、元のファイルは 
  changes the game's code at 	 はゲームのコードを変更しています: 
  (only the overlays' data can change)	 (変更できるのはオーバーレイのデータだけです)
-the mod changes nothing	この MOD は何も変更しません
+the mod changes nothing	このMODは何も変更しません
  is also in 	 は次にもあります: 
-; this mod's wins	; この MOD が優先されます
+; this mod's wins	；このMODが優先されます
 overlay 	オーバーレイ 
 could not open	開けません
 not a valid BPS patch	有効な BPS パッチではありません
@@ -70,7 +70,7 @@ the .zip is damaged	.zip が壊れています
 the .zip has a password (	.zip にパスワードがあります (
 the .zip is damaged (	.zip が壊れています (
  is damaged in the .zip	 は .zip の中で壊れています
-: unsupported .zip compression (use "Deflate" or none)	: 対応していない .zip 圧縮です (「Deflate」か無圧縮を使ってください)
+: unsupported .zip compression (use "Deflate" or none)	：対応していない.zip圧縮です（「Deflate」か無圧縮を使ってください）
  is damaged in the .zip (CRC)	 は .zip の中で壊れています (CRC)
 Error saving slot 	スロットの保存エラー: 
  saved	 保存しました
@@ -79,7 +79,7 @@ Error saving slot 	スロットの保存エラー:
 : from another build of the game	: 別のビルドのゲームのものです
  loaded	 ロードしました
 Damaged file	壊れたファイル
-From another build of the game or with other mods	別のビルドのゲーム、または別の MOD のもの
+From another build of the game or with other mods	別のビルドのゲーム、または別のMODのもの
 %Y-%m-%d %H:%M:%S	%Y/%m/%d %H:%M:%S
 Could not create 	作成できません: 
 . Put the game in a folder you can write to.	。書き込みできるフォルダーにゲームを置いてください。
@@ -89,7 +89,7 @@ This file is not a known dump of 	このファイルは既知のダンプでは�
 \nExpected: 	\n想定: 
 \n\nDump your cartridge without modifications.	\n\nカートリッジを改造せずにダンプしてください。
 This dump is a modified version (	このダンプは改造版です (
-) that is not supported yet.\n\nUse the dump of the original cartridge, without modifications.	)。まだ対応していません。\n\n改造していない元のカートリッジのダンプを使ってください。
+) that is not supported yet.\n\nUse the dump of the original cartridge, without modifications.	）。まだ対応していません。\n\n改造していない元のカートリッジのダンプを使ってください。
 Could not read 	読み込めません: 
 Off	オフ
 Keyboard	キーボード
@@ -100,8 +100,8 @@ SETTINGS	設定
 Controls	操作
 Window size	ウィンドウサイズ
 Fullscreen	フルスクリーン
-3D resolution	3D 解像度
-In use: 	使用中: 
+3D resolution	3D解像度
+In use: 	使用中： 
 Fast-forward speed	早送りの速度
 Rewind	巻き戻し
 Restore	元に戻す
@@ -126,19 +126,17 @@ Down	下
 Left	左
 Right	右
 Pause menu	ポーズメニュー
-Fast-forward (hold)	早送り (押している間)
-Fast-forward (toggle)	早送り (切り替え)
-Auto-A (hold)	A 連打 (押している間)
-Auto-A (toggle)	A 連打 (切り替え)
+Fast-forward (hold)	早送り（押している間）
+Fast-forward (toggle)	早送り（切り替え）
+Auto-A (hold)	A連打（押している間）
+Auto-A (toggle)	A連打（切り替え）
 Screenshot	スクリーンショット
 Report a problem	問題を報告
-Save savestate	クイックセーブ
-Load savestate	クイックロード
 Previous slot	前のスロット
 Next slot	次のスロット
 Rewind (hold)	巻き戻し (押している間)
 Pause	一時停止
-could not read the mod (is the settings file in UTF-8?): 	MOD を読み込めません (設定ファイルは UTF-8 ですか?): 
+could not read the mod (is the settings file in UTF-8?): 	MODを読み込めません（設定ファイルはUTF-8ですか？）： 
 Story finished	ストーリークリア
 Story mode	ストーリーモード
 In a match	試合中
@@ -166,7 +164,7 @@ SCREENS	画面
 Display mode	表示モード
 Window	ウィンドウ
 Full screen	フルスクリーン
-Screen layout	画面の配置
+Screen layout	画面レイアウト
 PICTURE	画質
 Sharp	シャープ
 GRAPHICS CARD	グラフィックカード
@@ -182,19 +180,16 @@ Click an input to change it, + to add one. Right click, Delete or the controller
 PORT FEATURES	移植版の機能
 Rewind length	巻き戻しの長さ
 INTERFACE	インターフェース
-Achievement notifications	実績の通知
+Achievement notifications	実績通知
 OPTIONS	オプション
 MODS IN USE	使用中の MOD
 Options	オプション
 %d options	%d 個のオプション
-No mod in use has options. Mods are added and turned on in the launcher.	使用中の MOD にオプションはありません。MOD はランチャーで追加・有効化します。
+No mod in use has options. Mods are added and turned on in the launcher.	使用中のMODにオプションはありません。MODはランチャーで追加・有効化します。
 Nothing saved here yet	まだ何も保存されていません
-A savestate keeps the game exactly as it is. It does not replace the game's own save.	セーブステートはゲームをそのままの状態で保存します。ゲーム本体のセーブの代わりにはなりません。
 During the game: 	ゲーム中: 
 saves	で保存
 loads (the yellow slot).	でロード (黄色のスロット)。
-Replace the savestate in slot %d?	スロット %d のセーブステートを上書きしますか?
-Savestates	セーブステート
 Display	表示
 Sound	サウンド
 General	一般
@@ -202,7 +197,7 @@ Come back to this exact moment later	あとでこの瞬間に戻れます
 Everything applies right away	すべてすぐに反映されます
 The game's volume	ゲームの音量
 The DS buttons and the port's shortcuts	DS のボタンと移植版のショートカット
-Settings of the mods in use	使用中の MOD の設定
+Settings of the mods in use	使用中のMODの設定
 Press a button or move a stick	ボタンを押すかスティックを動かしてください
 Choose	選択
 Change	変更
@@ -211,9 +206,9 @@ Pages	ページ
 Could not write the settings file	設定ファイルを書き込めませんでした
 Saved automatically	自動で保存されました
 GAME	ゲーム
-Restart	リセット
+Restart	再起動
 Quit the game	ゲームを終了
-Back to mods	MOD に戻る
+Back to mods	MODに戻る
 Restore this page	このページを元に戻す
 Put this page's settings back to their defaults?	このページの設定を初期値に戻しますか?
 / %d unlocked	/ %d 解除
@@ -227,14 +222,13 @@ Linear	リニア
 Cubic	キュービック
  is not a music/<track>.wav file (ignored)	 は music/<曲>.wav ファイルではありません (無視)
  is outside files/, overlays/, hd/ and music/ (ignored)	 は files/、overlays/、hd/、music/ の外にあります (無視)
-Savestate %d	セーブステート %d
 Port features and notifications	移植版の機能と通知
 Swap the screens	画面を入れ替える
 Small screen	小画面
 Small screen size	小画面のサイズ
 Stacked (DS)	上下 (DS)
 Side by side	左右
-Single screen	1 画面
+Single screen	1画面
 Hybrid	ハイブリッド
 Cross	バツ
 Circle	マル
@@ -244,7 +238,7 @@ D-pad 	十字キー
  was on 	 は次に割り当てられていました: 
 : removed there.	: そこから外しました。
 : it gets 	: 新しい割り当て 
-Button icons	ボタンのアイコン
+Button icons	ボタンアイコン
 Auto	自動
 Volume	音量
 Mute	ミュート
@@ -254,7 +248,7 @@ TOUCH SCREEN	タッチスクリーン
 Stylus cursor	タッチペンのカーソル
 Right stick	右スティック
 Left stick	左スティック
-Cursor speed	カーソルの速さ
+Cursor speed	カーソル速度
 Cursor acceleration	カーソルの加速
 Touch: the stylus stays down at the cursor while held; moving the cursor meanwhile draws a line (passes, runs, shots in a match). Tap: a short touch at the cursor.	タッチ: ボタンを押している間、タッチペンはカーソルの位置に触れたままです。その間にカーソルを動かすと線を描きます (試合中のパス、ドリブル、シュート)。タップ: カーソルの位置を短くタッチします。
 Touch and Tap act at the controller's cursor; the mouse's left button is the stylus too.	タッチとタップはコントローラーのカーソルの位置で動作します。マウスの左ボタンもタッチペンです。
@@ -262,12 +256,9 @@ Mods	MOD
 Touch (hold)	タッチ (押している間)
 Tap	タップ
 Could not erase slot 	スロットを消去できませんでした: 
-Erase this savestate	このセーブステートを消去
-Load the savestate in slot %d? Where you are now in the game is lost unless you saved it.	スロット %d のセーブステートをロードしますか? 保存していない現在の進行状況は失われます。
-Erase the savestate in slot %d? This cannot be undone. The game's own save is not touched.	スロット %d のセーブステートを消去しますか? 元に戻せません。ゲーム本体のセーブには影響しません。
 Erase	消去
 Language	言語
-DS original	DS 本来
+DS original	DSオリジナル
 Play in a window or on the whole screen (F11 switches during the game).	ウィンドウまたは全画面でプレイします（プレイ中は F11 で切り替え）。
 The top and bottom screens trade places (F4 during the game).	上画面と下画面の位置を入れ替えます（プレイ中は F4）。
 Its height, as a share of the window's height.	ウィンドウの高さに対する小画面の高さ。
@@ -276,20 +267,20 @@ In Hybrid, the side of the window where the two small screens go.	ハイブリ�
 The window's size in multiples of the DS screens: ×2 is twice their size.	DS の画面の倍数で表したウィンドウの大きさ：×2 は2倍です。
 Pixel-perfect scaling	ピクセルパーフェクト拡大
 Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest.	整数倍だけで拡大し、すべてのピクセルを同じ大きさにします。残りは黒い帯になります。
-How detailed the 3D is. DS original draws it at the DS's own size, 256 × 192 per screen; every other choice is that size times the small number. Auto picks, while you play, the highest one your processor keeps at full speed (up to ×8). Above 1024 × 768 it needs a processor with several cores.	3D の細かさ。「DS 本来」は DS と同じ、画面ごとに 256 × 192 で描きます。ほかの選択肢はこの大きさを小さな数字の倍にします。「自動」はプレイ中に、プロセッサーが全速で動かせる一番高い解像度を選びます（最大 ×8）。1024 × 768 を超えるとマルチコアのプロセッサーが必要です。
+How detailed the 3D is. DS original draws it at the DS's own size, 256 × 192 per screen; every other choice is that size times the small number. Auto picks, while you play, the highest one your processor keeps at full speed (up to ×8). Above 1024 × 768 it needs a processor with several cores.	3D の細かさ。「DSオリジナル」は DS と同じ、画面ごとに 256 × 192 で描きます。ほかの選択肢はこの大きさを小さな数字の倍にします。「自動」はプレイ中に、プロセッサーが全速で動かせる一番高い解像度を選びます（最大 ×8）。1024 × 768 を超えるとマルチコアのプロセッサーが必要です。
 Screen filter	画面フィルター
 Not used while Upscaling (FSR 1) is on.	アップスケーリング（FSR 1）がオンの間は使われません。
 How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them slightly, Sharp keeps them crisp and even at any size, LCD adds the DS screen's grid.	画像の拡大方法：ピクセルはくっきりした四角いピクセル、ソフトは少しぼかし、シャープはどの大きさでもくっきり均一、LCD は DS 画面の格子を加えます。
 Pixels	ピクセル
 Soft	ソフト
 3D at 60 fps	3D を 60 fps で
-Adds in-between frames so the 3D moves at 60 frames per second instead of 30, one frame later. Needs a 3D resolution above DS original.	中間フレームを加えて、3D を毎秒30ではなく60フレームで動かします（1フレーム遅れ）。3D 解像度が DS 本来より上のときだけ。
-Texture smoothing	テクスチャのスムージング
-Blends the pixels of the pictures on the 3D, which the DS did not do. Needs a 3D resolution above DS original.	3D に貼られた画像のピクセルをなめらかにします（DS にはない処理）。3D 解像度が DS 本来より上のときだけ。
-How the game shows its picture through your graphics card; Auto picks Direct3D 12 or Vulkan when it can. Used when the game starts.	グラフィックカードでの画像の表示方法。オートは可能なら Direct3D 12 か Vulkan を選びます。ゲーム起動時に使われます。
+Adds in-between frames so the 3D moves at 60 frames per second instead of 30, one frame later. Needs a 3D resolution above DS original.	中間フレームを加えて、3D を毎秒30ではなく60フレームで動かします（1フレーム遅れ）。3D 解像度が DSオリジナルより上のときだけ。
+Texture smoothing	テクスチャスムージング
+Blends the pixels of the pictures on the 3D, which the DS did not do. Needs a 3D resolution above DS original.	3D に貼られた画像のピクセルをなめらかにします（DS にはない処理）。3D 解像度が DSオリジナルより上のときだけ。
+How the game shows its picture through your graphics card; Auto picks Direct3D 12 or Vulkan when it can. Used when the game starts.	グラフィックカードでの画像の表示方法。自動は可能ならDirect3D 12かVulkanを選びます。ゲーム起動時に使われます。
 Renderer	レンダラー
-Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.	Direct3D 12 か Vulkan が必要です。レンダラーで選び、ゲームを再起動してください。
-Edge smoothing (anti-aliasing)	輪郭のなめらかさ（アンチエイリアス）
+Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.	Direct3D 12かVulkanが必要です。レンダラーで選び、ゲームを再起動してください。
+Edge smoothing (anti-aliasing)	輪郭のなめらかさ（アンチエイリアシング）
 Removes jagged edges. SMAA is sharper, FXAA is lighter on the GPU.	ギザギザの輪郭を消します。SMAA はよりくっきり、FXAA は GPU への負荷が軽めです。
 Upscaling (FSR 1)	アップスケーリング（FSR 1）
 AMD FSR 1: upscales a lower resolution to your window; faster, slightly softer.	AMD FSR 1：低い解像度をウィンドウまで拡大します。速いけれど少しやわらかめ。
@@ -297,7 +288,7 @@ The sound is muted.	サウンドはミュート中です。
 The game's volume, from 0 (silent) to 100.	ゲームの音量。0（無音）〜100。
 No sound at all; the volume stays as it is.	音をすべて消します。音量はそのままです。
 No sound while another window is active.	ほかのウィンドウがアクティブな間は音を消します。
-Sound smoothing	サウンドのスムージング
+Sound smoothing	サウンドスムージング
 Off sounds like the DS; Linear and Cubic soften the hiss of high-pitched instruments, which the DS did not do.	オフは DS と同じ音。リニアとキュービックは高音の楽器のシャーという音をやわらげます（DS にはない処理）。
 The buttons shown in the menus: the same choice as in the launcher's Settings.	メニューに表示するボタン。ランチャーの設定と同じ選択です。
 On: a key keeps its place whatever the keyboard layout (W A S D are Z Q S D on AZERTY). Off: the letter printed on it.	オン：キーボード配列に関係なくキーの位置で割り当てます（AZERTY では W A S D が Z Q S D）。オフ：キーに印字された文字。
@@ -312,7 +303,7 @@ A notice in the corner of the screen when you unlock an achievement.	実績を�
 Runs the game several times faster while held (the speed is on the General page).	押している間、ゲームを数倍速くします（速さは「一般」ページ）。
 Switches fast-forward on or off.	早送りのオン・オフを切り替えます。
 Presses A over and over while held, to go through dialogue quickly.	押している間 A を連打し、会話を素早く進めます。
-Switches Auto-A on or off.	オートAのオン・オフを切り替えます。
+Switches Auto-A on or off.	A連打のオン・オフを切り替えます。
 Goes back in time while held, a few seconds at most.	押している間、時間を巻き戻します（最大で数秒）。
 Keeps the game exactly as it is in the chosen slot; the game's own save is not touched.	選んだスロットにゲームを今の状態のまま残します。ゲーム本来のセーブには触れません。
 Brings back the game kept in the chosen slot.	選んだスロットに残したゲームを呼び戻します。
@@ -326,9 +317,8 @@ On	オン
 Slots of the mods in use: %s	使用中のMODのスロット：%s
 These slots are the game's without mods. Mods that change the game's files have their own slots, which come back when the same mods are on again.	これはMODなしのゲームのスロットです。ゲームのファイルを変えるMODには専用のスロットがあり、同じMODを再び有効にすると戻ってきます。
 These slots go with the mods in use: %s. Other mods have their own slots; these come back when the same mods are on again.	このスロットは使用中のMOD（%s）と結びついています。他のMODには専用のスロットがあり、同じMODを再び有効にするとこのスロットが戻ってきます。
-One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:10, 16:9, 21:9 or Off from your screen's shape.	一方の画面を大きく、もう一方を小さく重ね、3D を画面の形に広げます（実験的：メニューは 4:3 のまま）。自動は画面の形から 16:10、16:9、21:9、オフを選びます。
+One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:10, 16:9, 21:9 or Off from your screen's shape.	一方の画面を大きく、もう一方を小さく重ね、3Dを画面の形に広げます（実験的：メニューは4:3のまま）。自動は画面の形から16:10、16:9、21:9、オフを選びます。
 Where the small screen sits over the large one.	大画面の上で小画面を置く位置。
-With the mouse: drag the small screen with the right button to place it, turn the wheel over it to resize it, and double-click it with the right button to put it back at its default place and size.	マウス操作：右ボタンで小画面をドラッグして移動、上でホイールを回してサイズ変更、右ボタンでダブルクリックすると元の位置とサイズに戻ります。
 The game data cannot be read:	ゲームデータを読み込めません:
 Delete this file and start the game again to make it again from your dump, or reinstall the game from the launcher.	このファイルを削除してゲームを再起動すると、ダンプから作り直されます。またはランチャーからゲームを再インストールしてください。
 Back where you left off	前回の続きから再開しました
@@ -358,16 +348,16 @@ Second window	別ウィンドウ
 Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	下画面を別ウィンドウで開き、ほかのモニターへ移動できます。とじると1つのウィンドウに戻ります。
 : expected overlays/ovNNN.bin (ignored)	: overlays/ovNNN.bin が必要です (無視)
  [benchmark]	 [ベンチマーク]
-Measuring ×%d (%d/%d): warming up (%d%%). Resume the game to continue.	×%d をテスト中 (%d/%d): 準備中 (%d%%)。ゲームに戻ると続行します。
-Measuring ×%d (%d/%d): %d%%. Resume the game to continue.	×%d をテスト中 (%d/%d): %d%%。ゲームに戻ると続行します。
+Measuring ×%d (%d/%d): warming up (%d%%). Resume the game to continue.	×%dをテスト中（%d/%d）：準備中（%d%%）。ゲームに戻ると続行します。
+Measuring ×%d (%d/%d): %d%%. Resume the game to continue.	×%dをテスト中（%d/%d）：%d%%。ゲームに戻ると続行します。
 Stop	停止
 Performance benchmark	パフォーマンスベンチマーク
-Recommended 3D resolution: ×%d (no 3D frames observed: run during a 3D scene for full accuracy).	おすすめの 3D 解像度: ×%d (3D の画面がありませんでした。3D の画面でもう一度実行してください)。
-Recommended 3D resolution: ×%d (average %.1f ms, p95 %.1f ms).	おすすめの 3D 解像度: ×%d (1 フレーム %.1f ms、p95 %.1f ms)。
+Recommended 3D resolution: ×%d (no 3D frames observed: run during a 3D scene for full accuracy).	おすすめの3D解像度：×%d（3Dの画面がありませんでした。3Dの画面でもう一度実行してください）。
+Recommended 3D resolution: ×%d (average %.1f ms, p95 %.1f ms).	おすすめの3D解像度：×%d（1フレーム %.1f ms、p95 %.1f ms）。
 Apply ×%d	×%d を反映
 Run again	もう一度実行
 Run benchmark	ベンチマークを実行
-Measures 3D resolutions from ×1 to ×4 over about a minute during gameplay and recommends the highest smooth setting for your PC.	ゲーム中に 3D 解像度を ×1 から ×4 まで約 60 秒テストし、この PC でなめらかに動く最も高い設定をおすすめします。
+Measures 3D resolutions from ×1 to ×4 over about a minute during gameplay and recommends the highest smooth setting for your PC.	ゲーム中に3D解像度を×1から×4まで約60秒テストし、このPCでなめらかに動く最も高い設定をおすすめします。
 Buttons by their place: A is the right one, whatever the controller.	ボタンは位置で割り当てます。どのコントローラーでも右がAです。
 Keys by their place: the names are those of your keyboard.	キーは位置で割り当てます。表示名はお使いのキーボードのものです。
 Keys by the letter printed on your keyboard.	キーに印字された文字で割り当てます。
@@ -449,3 +439,13 @@ Chat	チャット
 Shows the players around you while held.	押している間、まわりのプレイヤーを表示します。
 Opens the chat line: Enter sends, Tab changes the channel, Escape closes it.	チャットの入力を開きます。Enterで送信、Tabでチャンネル切り替え、Escでやめます。
 Opens the online menu on your friends.	オンラインメニューのフレンドを開きます。
+In widescreen mode, hold the right click to place the small screen where you want, use the wheel over it to change its size, and double right-click to put it back at its default place and size.	ワイドスクリーンでは、右ボタンを押したまま小画面をドラッグして移動、上でホイールを回してサイズ変更、右ボタンでダブルクリックすると元の位置とサイズに戻ります。
+Quick save %d	クイックセーブ %d
+Erase this quick save	このクイックセーブを消去
+A quick save keeps the game exactly as it is. It does not replace the game's own save.	クイックセーブはゲームをそのままの状態で保存します。ゲーム本体のセーブデータの代わりにはなりません。
+Replace the quick save in slot %d?	スロット%dのクイックセーブを上書きしますか？
+Load the quick save in slot %d? Where you are now in the game is lost unless you saved it.	スロット%dのクイックセーブをロードしますか？保存していない現在の進行状況は失われます。
+Erase the quick save in slot %d? This cannot be undone. The game's own save is not touched.	スロット%dのクイックセーブを消去しますか？元に戻せません。ゲーム本体のセーブデータには影響しません。
+Quick saves	クイックセーブ
+Quick save	クイックセーブ
+Quick load	クイックロード

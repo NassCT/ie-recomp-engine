@@ -319,6 +319,7 @@ class Ie1OnlineHooksTest(unittest.TestCase):
             "-I", str(ROOT / "runtime" / "include"),
             str(ROOT / "runtime" / "src" / "online_bridge.cpp"),
             str(ROOT / "runtime" / "src" / "ie1_online_hooks.cpp"),
+            str(ROOT / "runtime" / "src" / "ie1_sprite_sheet.cpp"),
             str(ROOT / "tools" / "tests" / "cpp" / "ie1_online_hooks_test.cpp"),
         ]
         if os.name == "nt":
@@ -511,7 +512,7 @@ class Ie1OnlineHooksTest(unittest.TestCase):
         self.assertIn("if (b.control == touch::kFastForward && online_rules()) continue;", host_src)
         self.assertIn("g_touch.pad.held(touch::kFastForward) && !online_rules()", host_src)
         # Pause menu online: a slimmer menu, the blocked things are not shown at all (not greyed).
-        self.assertIn('if (!options.online) entries.push_back({Page::States, 0, L("Savestates"), "save"});', ui_src)
+        self.assertIn('if (!options.online) entries.push_back({Page::States, 0, L("Quick saves"), "save"});', ui_src)
         self.assertIn('if (!options.online) entries.push_back({Page::Mods, 0, L("Mods"), "mods"});', ui_src)
         self.assertIn("if (options.online) {  // fair play: no Restart online, Quit alone", ui_src)
         self.assertIn("if (!options.online && ask_dialog(\"##restart_q\"", ui_src)

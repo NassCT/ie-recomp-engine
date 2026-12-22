@@ -166,6 +166,11 @@ bool gpu3d_clone_pending_polygon(size_t index, const int32_t clip_delta[4], cons
 // Copies a texture as VRAM holds it now into a host texture and returns its slot (1..), the same
 // slot for the same picture (hash_out: its content hash); 0 when it cannot be kept.
 uint16_t gpu3d_host_texture_capture(uint32_t teximage, uint32_t palette, uint64_t* hash_out);
+// Adds a picture made by the host (`rgba5`: width x height texels of `teximage`'s size, 4 bytes
+// each: r, g, b, a in 0..31) as a host texture under `key`, and returns its slot (1..); the same
+// slot for the same key (rgba5 may then be null: a lookup). 0 when the size does not match, the
+// table is full, or (lookup) the key is unknown.
+uint16_t gpu3d_host_texture_add(uint32_t teximage, const uint8_t* rgba5, size_t texels, uint64_t key);
 // Whether the last rendered 3D frame has something nearer than clip_near at native pixel (x, y)
 // (x counts the widescreen margin): 1 hidden, 0 not hidden, -1 unknown.
 int gpu3d_depth_hidden(float x, float y, const int32_t clip_near[4]);  // NTR_LOG_3D stats for Sprite3D_IsOnScreen widening

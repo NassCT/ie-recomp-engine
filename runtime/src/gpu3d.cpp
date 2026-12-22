@@ -3427,6 +3427,26 @@ uint16_t gpu3d_host_texture_capture(uint32_t teximage, uint32_t palette, uint64_
     return slot;
 }
 
+uint16_t gpu3d_host_texture_add(uint32_t teximage, const uint8_t* rgba5, size_t texels, uint64_t key) {
+    const size_t w = size_t(tex_width(teximage)), h = size_t(tex_height(teximage));
+    // Host pictures and VRAM captures share the table: a key of their own (the top bit set).
+    key |= 1ull << 63;
+    if (auto it = g_host_texture_slots.find(key); it != g_host_texture_slots.end()) {
+        return g_host_textures[it->second - 1].texels.size() == w * h ? it->second : 0;
+    }
+    if (!rgba5 || texels != w * h || w * h > 64 * 64) return 0;  // (no picture: only a lookup)
+    if (g_host_textures.size() >= kMaxHostTextures) return 0;
+    std::vector<Texel> data(texels);
+    for (size_t i = 0; i < texels; i++) {
+        data[i] = {uint8_t(rgba5[i * 4] & 31), uint8_t(rgba5[i * 4 + 1] & 31), uint8_t(rgba5[i * 4 + 2] & 31),
+                   uint8_t(rgba5[i * 4 + 3] & 31)};
+    }
+    g_host_textures.push_back({key, teximage, std::move(data)});
+    const uint16_t slot = uint16_t(g_host_textures.size());
+    g_host_texture_slots.emplace(key, slot);
+    return slot;
+}
+
 size_t gpu3d_pending_polygons() { return gx.building.size(); }
 
 bool gpu3d_pending_polygon(size_t index, Gpu3dPolygonView& out) {

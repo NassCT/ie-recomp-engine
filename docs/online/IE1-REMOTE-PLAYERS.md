@@ -170,9 +170,8 @@ Unit tests: `test_remote_player_sprites` in `tools/tests/cpp/ie1_online_hooks_te
 billboard selection, loop detection, fallbacks), a Solo-mode guard in `tools/tests/test_ie1_online_hooks.py`.
 
 Limits:
-- Every remote player looks like the local leader (Mark in the story). A player's own character needs its
-  sprite sheet: either read it from the game's data (the character table at `0x0207A5C0` and the sprite files)
-  or wait until that character's frames are on screen (a party member). `RemotePlayerState::sprite_id` is ready.
+- Every remote player looks like the local leader when their look cannot be read (section 7 gives each player
+  their own character).
 - Facings and animations the local player has not shown yet use the fallbacks above for the first seconds.
 - A remote player standing exactly on the leader shares its polygon ID: the DS rule for translucent pixels of the
   same ID hides the overlapping part (harmless).
@@ -193,3 +192,42 @@ Option C (with B's projection and name tags, and B's marker as the fallback) is 
 look, animation and occlusion of Option A without its risks: it writes nothing into the game, cannot break
 scripts, collisions, saves or savestates, works with every layout, widescreen and 3D resolution, and costs
 nothing in Solo mode (the swap hook is not even installed).
+
+## 7. Each player's own character (looks)
+
+The server gives every online character a **look**: an IE1 character ID chosen at character creation
+(`ie_protocol::IE1_LOOKS`: Mark 1, Nathan 2, Jack 3, Jim 4, Tod 5, Steve 6, Tim 7, Sam 8, Max 9, Axel 10,
+Kevin 11, Willy 12, Nelly 13, Celia 14, Silvia 15, Jude 30; Mark by default). It arrives in `welcome` and in every
+`PlayerPresence` (`look`, read as 1 when absent) and is kept in `RemotePlayerState::sprite_id`.
+
+Texture VRAM only holds the frames on screen, so the runtime reads the character's sprites itself, from the
+local cartridge (`rom_image()`, NitroFS), once per look: [`ie1_sprite_sheet.h`](../../runtime/include/ntr/ie1_sprite_sheet.h)
+/ [`.cpp`](../../runtime/src/ie1_sprite_sheet.cpp). How the game does it (read in the recompiled code, `YEEF`):
+
+- `0x0207A5C0` is not a table but `UnitBase::Get(table 0x020E8E00, id, out)`: a 64-entry cache of the 0x60-byte
+  records of `data_iz/logic/<language>/unitbase.dat` (binary search on the ID at `+0x42`, file read on a miss).
+- `0x020878AC(loader *0x020C4C28, id, outfit, sub, variant)`, called by `Spawn` with `variant` 50 on the field,
+  loads four assets: head sprite `rec[+0x48] * 100 + variant` from `data_iz/spr/char/pch.pkb`, head palette
+  `rec[+0x4A]` from `pph.pkb`; body sprite `type * 10000 + wearset[outfit].body * 100 + variant` from `pcb.pkb`
+  (`type` = `rec[+0x54]`, 2 counting as 0; `wearset` = `data_iz/logic/wearset.dat`, 12-byte entries, body at `+4`,
+  palette at `+6`; the outfit is `rec[+0x50]` when `Spawn` gets 0), body palette from `ppb.pkb`.
+- `.pkh` files: `"PackNum 20080626"`, the count at `+0x16`, then from `+0x30` entries `(key, offset, size)` for
+  sprites, or keys only for palettes (32-byte BGR555 palettes in key order). Sprites are LZ77 (`0x10`).
+- A sprite file: sections `(offset, size)`; section 0 starts with the offsets of the animation table and of the
+  cell table. Animations: frame count, flags (`0x10000000`: mirrored), then `(cell | next << 16, length in 60 Hz
+  frames)`; 0–7 stand facing 0 (north) to 7 clockwise, 8–15 walk (1–3 are 7–5 mirrored). Cells: OAM-like pieces
+  `(x, y, attr0 | attr1 << 16, -, pixel offset)`, shape and size from the attributes, 4-bit pixels in rows (not
+  8x8 tiles), colour 0 transparent. Head and body share the animation numbers; the head is drawn over the body.
+
+In the swap hook (`host.cpp`), a remote player whose look loads gets, instead of a copy of the leader's frame, a
+32x32 picture rendered from its own sheets (`Ie1CharacterSprite::render`, stored with `gpu3d_host_texture_add`
+under the key look/animation/frame, so each picture is made once): it goes on the polygons of the leader's first
+layer (the sprite and its shadow), and a transparent picture on the second layer, with the leader's texture
+coordinates turned the right way round (the pictures are drawn already mirrored). Position, depth, shadow, culling
+and widescreen are the leader's billboard's, as before. Running plays the walk cycle 1.5 times faster. A look that
+does not load (another build, a mod that changes the files) falls back to the leader's frames; the log says so once.
+
+Verified on `YEEF` (headless, `NTR_ONLINE_GHOST_TEST=1 NTR_ONLINE_GHOST_LOOK=10|13|30`): Axel, Nelly and Jude walk
+around Mark on the shopping street with their own sprites, shadows and facings, hidden behind the NPCs in front of
+them. Unit test `test_online_looks` (`tools/tests/cpp/ie1_online_hooks_test.cpp`) uses made-up files; with
+`IE1_EXTRACT_FILES=<dump>/files` it also loads Axel from a real dump (development only, never in CI).

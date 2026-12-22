@@ -29,6 +29,8 @@ Online multiplayer is opt-in per launch and completely dormant in Solo mode:
     the server-assigned channel).
   - `NTR_ONLINE_RECONNECT_MATCH_ID` *(optional)*: Active match UUID to resume automatically via
     `match_reconnect` immediately after `welcome`.
+  - `NTR_ONLINE_TICKET_URL` and `NTR_ONLINE_TICKET_KEY` *(optional)*: the launcher's loopback endpoint for fresh
+    tickets, used to reconnect without restarting the game ([`IE1-RECONNECT.md`](IE1-RECONNECT.md)).
 - **URL policy (`parse_and_validate_server_url`)**:
   - Remote connections **MUST** use `wss://`.
   - Plaintext `ws://` is accepted **exclusively** for exact loopback hosts (`127.0.0.1`,
@@ -132,11 +134,11 @@ European IE1 cartridges share the online world (Japanese `YEEJ` is excluded):
 
 | `"type"` | Fields | Notes |
 |---|---|---|
-| `"welcome"` | `character_id`, `name`, `cartridge`, `map_id`, `channel_id`, `online_players`, `max_players`, `chat_restricted_by_age` | Authentication succeeded; bridge transitions to `Connected` |
+| `"welcome"` | `character_id`, `name`, `cartridge`, `map_id`, `channel_id`, `online_players`, `max_players`, `chat_restricted_by_age`, `look` (IE1 character ID, `1` when absent) | Authentication succeeded; bridge transitions to `Connected` |
 | `"queued"` | `position`, `queue_len`, `online_players`, `max_players`, `estimated_wait_secs` | Server cap reached; bridge transitions to `Queued` |
 | `"pong"` | `seq`, `server_time_ms` (`i64`) | Updates `OnlineStats::last_rtt_ms` |
 | `"presence_snapshot"` | `map_id`, `channel_id`, `players` (`PlayerPresence[]`) | Full map channel roster |
-| `"player_moved"` | Flattened `PlayerPresence` (`character_id`, `name`, `cartridge`, `map_id`, `channel_id`, `x`, `y`, `z`, `dir`, `anim`, `busy`) | Incremental peer update |
+| `"player_moved"` | Flattened `PlayerPresence` (`character_id`, `name`, `cartridge`, `map_id`, `channel_id`, `x`, `y`, `z`, `dir`, `anim`, `busy`, `look`) | Incremental peer update |
 | `"player_left"` | `character_id` | Peer left map/channel or disconnected |
 | `"chat_message"` | `id`, `channel`, `from_character_id`, `from_name`, `text`, `sent_at_ms` | Filtered chat broadcast |
 | `"room_joined"` | `room_id`, `code`, `kind`, `host_character_id`, `members`, `max_players` | Room join confirmation |

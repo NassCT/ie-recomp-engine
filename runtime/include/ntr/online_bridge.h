@@ -71,6 +71,9 @@ const char* cartridge_code(Cartridge cartridge) noexcept;
 const char* cartridge_language(Cartridge cartridge) noexcept;
 bool parse_cartridge(std::string_view code, Cartridge& out) noexcept;
 
+// A player's look when the server sends none (older servers): Mark.
+constexpr uint16_t kDefaultLook = 1;
+
 struct PlayerPresence {
     std::string character_id;
     std::string name;
@@ -83,6 +86,7 @@ struct PlayerPresence {
     uint8_t dir = 0;
     uint8_t anim = 0;
     bool busy = false;
+    uint16_t look = kDefaultLook;  // IE1 character ID of the player's look (server IE1_LOOKS)
 
     bool operator==(const PlayerPresence&) const = default;
 };
@@ -484,6 +488,7 @@ struct ServerWelcome {
     size_t online_players = 0;
     size_t max_players = 0;
     bool chat_restricted_by_age = false;
+    uint16_t look = kDefaultLook;
     bool operator==(const ServerWelcome&) const = default;
 };
 
@@ -805,6 +810,18 @@ struct ParsedServerUrl {
 // Returns false immediately with zero allocations when NTR_ONLINE_SERVER or
 // NTR_ONLINE_TICKET is unset or empty.
 bool load_online_config_from_env(OnlineConfig& out);
+
+// Reconnection without restarting the game (docs/online/IE1-RECONNECT.md): the launcher's local
+// tunnel answers GET <NTR_ONLINE_TICKET_URL> (loopback http:// only) with Authorization: Bearer
+// <NTR_ONLINE_TICKET_KEY> by taking a new one-time ticket for the signed-in account.
+enum class TicketFetchResult : uint8_t {
+    Ok,           // ticket_out holds a fresh ticket
+    Queued,       // the server is full (202): try again later
+    Refused,      // 401/403: signed out, banned or a wrong key; retrying does not help
+    Unavailable,  // no launcher endpoint, a timeout, or an answer that does not parse
+};
+TicketFetchResult fetch_launcher_ticket(std::string_view url, std::string_view key, std::string& ticket_out,
+                                        uint32_t timeout_ms = 5000);
 
 // Validates server_url: accepts wss:// to any valid host and ws:// strictly to
 // loopback (127.0.0.1, localhost, [::1]). Rejects remote ws://, localhost.evil.*,

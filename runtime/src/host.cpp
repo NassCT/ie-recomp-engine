@@ -119,6 +119,8 @@
 //   NTR_ONLINE_GHOST_TEST "1": a fake online player walks in a circle around the leader on the
 //                         IE1 overworld; "npc": a marker on every NPC (checks the projection).
 //                         Development only, also without a server (docs/online/IE1-REMOTE-PLAYERS.md)
+//   NTR_ONLINE_GHOST_LOOK  with NTR_ONLINE_GHOST_TEST=1: the fake player's look (IE1 character ID,
+//                         e.g. 10 Axel), drawn from the cartridge's sprites (section 7 of that page)
 #define SDL_MAIN_HANDLED  // we own main(); SDL_SetMainReady() is called in host_init
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -135,6 +137,7 @@
 #include <filesystem>
 #include <initializer_list>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -145,6 +148,8 @@
 #include <imgui.h>
 #include <ntr/benchmark.h>
 #include <ntr/ie1_online_hooks.h>
+#include <ntr/ie1_sprite_sheet.h>
+#include <ntr/nitro.h>
 #include <ntr/runtime.h>
 #include <ntr/ui.h>
 
@@ -3856,7 +3861,15 @@ bool gather_remote_players(online::Arm9RamView& ram, const online::Ie1OverworldA
             if (st.map_id == local.map_id) players.push_back(st);
         }
     }
-    if (test == 1 && local.has_coordinates) players.push_back(online::ie1_ghost_test_player(local, online::steady_clock_ms()));
+    if (test == 1 && local.has_coordinates) {
+        players.push_back(online::ie1_ghost_test_player(local, online::steady_clock_ms()));
+        // NTR_ONLINE_GHOST_LOOK=<IE1 character ID>: the ghost's look (as the server's `look`).
+        static const uint16_t look = [] {
+            const char* v = std::getenv("NTR_ONLINE_GHOST_LOOK");
+            return uint16_t(v ? std::strtoul(v, nullptr, 10) : 0);
+        }();
+        players.back().sprite_id = look;
+    }
     if (test == 2) online::ie1_ghost_test_npcs(ram, addrs, local, players);
     return true;
 }
@@ -3880,6 +3893,60 @@ struct RemoteSprites {
     uint64_t drawn_frame = 0;  // g_clock.frame of the last swap that drew remote players as sprites
     std::vector<online::Ie1FramePolygon> polys;  // scratch
 } g_rsprite;
+
+// Online looks (docs/online/IE1-REMOTE-PLAYERS.md, section 7): a remote player's own character,
+// drawn from the sprite files of the local cartridge (heads, bodies, palettes), read once on the
+// first player with a look. A look that cannot be read is drawn as the leader's billboard.
+struct RemoteLooks {
+    bool tried = false, ready = false;
+    std::vector<uint8_t> unitbase, wearset;
+    online::Ie1SpritePack heads, head_palettes, bodies, body_palettes;
+    std::map<uint16_t, std::unique_ptr<online::Ie1CharacterSprite>> sprites;  // null: unavailable
+    std::vector<uint8_t> scratch;
+
+    bool open_files() {
+        if (tried) return ready;
+        tried = true;
+        const RomImage& rom = rom_image();
+        if (!rom.is_open()) return false;
+        const std::vector<NitroFile> files = nitro_files(rom);
+        auto read = [&](std::string_view suffix, std::vector<uint8_t>& out) {
+            for (const NitroFile& f : files) {
+                if (f.path.size() >= suffix.size() && f.end > f.start &&
+                    f.path.compare(f.path.size() - suffix.size(), suffix.size(), suffix) == 0) {
+                    out = rom.bytes(f.start, f.end - f.start);
+                    return true;
+                }
+            }
+            return false;
+        };
+        std::vector<uint8_t> pkh, pkb;
+        auto pack = [&](const char* name, online::Ie1SpritePack& p, bool palettes) {
+            const std::string base = std::string("data_iz/spr/char/") + name;
+            return read(base + ".pkh", pkh) && read(base + ".pkb", pkb) && p.parse(pkh, std::move(pkb), palettes);
+        };
+        // unitbase.dat is in the language folder of logic/ (fr/, en/...).
+        ready = read("/unitbase.dat", unitbase) && read("data_iz/logic/wearset.dat", wearset) &&
+                pack("pch", heads, false) && pack("pph", head_palettes, true) && pack("pcb", bodies, false) &&
+                pack("ppb", body_palettes, true);
+        NTR_LOG("[online] player looks: %s\n", ready ? "sprite files read" : "sprite files unavailable, every player looks like the leader");
+        return ready;
+    }
+
+    const online::Ie1CharacterSprite* get(uint16_t look) {
+        if (look == 0 || !open_files()) return nullptr;
+        auto it = sprites.find(look);
+        if (it == sprites.end()) {
+            auto sp = std::make_unique<online::Ie1CharacterSprite>();
+            if (!sp->load_from(unitbase, wearset, heads, head_palettes, bodies, body_palettes, look)) {
+                NTR_LOG("[online] look %u unavailable on this cartridge: drawn as the leader\n", unsigned(look));
+                sp.reset();
+            }
+            it = sprites.emplace(look, std::move(sp)).first;
+        }
+        return it->second.get();
+    }
+} g_looks;
 
 void remote_players_swap_hook(bool in_between) {
     RemoteSprites& rs = g_rsprite;
@@ -3935,6 +4002,7 @@ void remote_players_swap_hook(bool in_between) {
     // The billboard as drawn this swap: its layers and texture coordinates.
     std::vector<online::Ie1SpriteLayer> layers;
     std::vector<online::Ie1SpritePoly> spolys;
+    std::vector<uint8_t> mirrored_now;
     for (size_t idx : group) {
         gpu3d_pending_polygon(idx, pv);
         size_t layer = 0;
@@ -3945,6 +4013,12 @@ void remote_players_swap_hook(bool in_between) {
         sp.count = uint8_t(pv.count);
         for (int k = 0; k < pv.count; k++) sp.u[k] = pv.u[k], sp.v[k] = pv.v[k];
         spolys.push_back(sp);
+        // Drawn mirrored (u decreasing to the right): the leader faces west, east, ... A look's
+        // pictures are drawn already turned, so they need the coordinates the right way round.
+        float mx = 0, mu = 0, cov = 0;
+        for (int k = 0; k < pv.count; k++) mx += pv.x[k] / pv.count, mu += pv.u[k] / pv.count;
+        for (int k = 0; k < pv.count; k++) cov += (pv.x[k] - mx) * (pv.u[k] - mu);
+        mirrored_now.push_back(cov < 0);
     }
     if (!in_between) {
         // Texture VRAM holds the picture of the previous swap's list (uploaded at the VBlank after it).
@@ -3985,6 +4059,36 @@ void remote_players_swap_hook(bool in_between) {
         // Each player walks on its own beat.
         uint64_t phase = 0;
         for (char c : st.character_id) phase = phase * 31 + uint8_t(c);
+        // The player's own look: one picture (body and head) on the first layer's polygons (the
+        // sprite and its shadow), nothing on the others.
+        if (const online::Ie1CharacterSprite* look = g_looks.get(st.sprite_id);
+            look && !layers.empty() && online::Ie1CharacterSprite::kSize == 32) {
+            const int anim = online::ie1_sprite_anim_index(st.facing, st.anim);
+            const uint64_t t60 = (g_clock.frame + phase % 97) * (st.anim == 2 ? 3 : 2) / 2;
+            const int fid = look->frame_id(anim, t60);
+            const uint64_t key = uint64_t(st.sprite_id) << 32 | uint64_t(uint32_t(fid));
+            const uint32_t teximage = layers[0].teximage;
+            uint16_t tex = gpu3d_host_texture_add(teximage, nullptr, 0, key);  // already made?
+            if (!tex && fid >= 0 && look->render(anim, t60, g_looks.scratch)) {
+                tex = gpu3d_host_texture_add(teximage, g_looks.scratch.data(), g_looks.scratch.size() / 4, key);
+            }
+            static const std::vector<uint8_t> clear(32 * 32 * 4, 0);
+            const uint16_t blank = gpu3d_host_texture_add(teximage, clear.data(), clear.size() / 4, 0xB1A4Cull);
+            if (tex && blank) {
+                for (size_t i = 0; i < group.size(); i++) {
+                    const online::Ie1SpritePoly& sp = spolys[i];
+                    float u[10], v[10], umin = 1e9f, umax = -1e9f;
+                    for (int k = 0; k < sp.count; k++) umin = std::min(umin, sp.u[k]), umax = std::max(umax, sp.u[k]);
+                    for (int k = 0; k < sp.count; k++) {
+                        u[k] = mirrored_now[i] ? umin + umax - sp.u[k] : sp.u[k];
+                        v[k] = sp.v[k];
+                    }
+                    drawn |= gpu3d_clone_pending_polygon(group[i], delta, u, v, sp.count, sp.layer == 0 ? tex : blank,
+                                                         layers[sp.layer].teximage);
+                }
+                continue;
+            }
+        }
         bool mirrored = false;
         const online::Ie1SpriteFrame* frame = rs.cache.frame_at(st.facing, st.anim, rs.tick + phase % 64, mirrored);
         if (frame && frame->polys.size() != group.size()) frame = nullptr;

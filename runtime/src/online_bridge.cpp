@@ -561,6 +561,16 @@ bool req_uint(const JsonVal& obj, std::string_view key, Unsigned& out) noexcept 
     return true;
 }
 
+// An unsigned field that older peers may leave out.
+template <typename Unsigned>
+bool opt_uint(const JsonVal& obj, std::string_view key, Unsigned default_val, Unsigned& out) noexcept {
+    if (!obj.find(key)) {
+        out = default_val;
+        return true;
+    }
+    return req_uint(obj, key, out);
+}
+
 template <typename Unsigned>
 bool opt_nullable_uint(const JsonVal& obj, std::string_view key, std::optional<Unsigned>& out) noexcept {
     const JsonVal* v = obj.find(key);
@@ -860,6 +870,9 @@ void write_presence_fields(JsonWriter& w, const PlayerPresence& p, bool leading_
     w.comma();
     w.key("busy");
     w.write_bool(p.busy);
+    w.comma();
+    w.key("look");
+    w.write_u64(p.look);
 }
 
 bool decode_presence_fields(const JsonVal& obj, PlayerPresence& p) {
@@ -873,7 +886,8 @@ bool decode_presence_fields(const JsonVal& obj, PlayerPresence& p) {
            req_f32(obj, "z", p.z) &&
            req_uint(obj, "dir", p.dir) &&
            req_uint(obj, "anim", p.anim) &&
-           req_bool(obj, "busy", p.busy);
+           req_bool(obj, "busy", p.busy) &&
+           opt_uint(obj, "look", kDefaultLook, p.look);
 }
 
 void write_trade_item(JsonWriter& w, const TradeItem& it) {
@@ -2048,6 +2062,9 @@ bool encode_server_message(const ServerMessage& msg, std::string& out_json) {
                 w.comma();
                 w.key("chat_restricted_by_age");
                 w.write_bool(m.chat_restricted_by_age);
+                w.comma();
+                w.key("look");
+                w.write_u64(m.look);
             } else if constexpr (std::is_same_v<T, ServerQueued>) {
                 w.key("type");
                 w.write_string("queued");
@@ -2542,7 +2559,8 @@ bool decode_server_message(std::string_view json, ServerMessage& out_msg) {
             !req_uint(root, "channel_id", m.channel_id) ||
             !req_uint(root, "online_players", m.online_players) ||
             !req_uint(root, "max_players", m.max_players) ||
-            !req_bool(root, "chat_restricted_by_age", m.chat_restricted_by_age)) {
+            !req_bool(root, "chat_restricted_by_age", m.chat_restricted_by_age) ||
+            !opt_uint(root, "look", kDefaultLook, m.look)) {
             return false;
         }
         out_msg = std::move(m);
@@ -3884,13 +3902,13 @@ void RemotePlayerTracker::apply_presence_snapshot(const ServerPresenceSnapshot& 
         st.facing = p.dir;
         st.anim = p.anim;
         st.busy = p.busy;
+        st.sprite_id = p.look;
         st.prev_update_ms = now_ms;
         st.last_update_ms = now_ms;
         st.interp_window_ms = default_interp_ms_;
 
         const RemotePlayerState* existing = same_zone ? find(p.character_id) : nullptr;
         if (existing) {
-            st.sprite_id = existing->sprite_id;
             st.club_tag = existing->club_tag;
             const float dx = p.x - existing->render_x;
             const float dy = p.y - existing->render_y;
@@ -3948,6 +3966,7 @@ bool RemotePlayerTracker::apply_player_moved(const PlayerPresence& presence, uin
         st.facing = presence.dir;
         st.anim = presence.anim;
         st.busy = presence.busy;
+        st.sprite_id = presence.look;
         if (now_ms > st.last_update_ms) {
             const uint64_t dt = now_ms - st.last_update_ms;
             st.interp_window_ms = std::clamp<uint64_t>(dt, 50, 250);
@@ -3977,6 +3996,7 @@ bool RemotePlayerTracker::apply_player_moved(const PlayerPresence& presence, uin
     st.facing = presence.dir;
     st.anim = presence.anim;
     st.busy = presence.busy;
+    st.sprite_id = presence.look;
     st.prev_update_ms = now_ms;
     st.last_update_ms = now_ms;
     st.interp_window_ms = default_interp_ms_;
@@ -5250,6 +5270,88 @@ OnlineStats OnlineBridge::stats() const noexcept {
     s.decode_rejected = impl_->decode_rejected.load(std::memory_order_relaxed);
     s.last_rtt_ms = impl_->last_rtt_ms.load(std::memory_order_relaxed);
     return s;
+}
+
+// --- Fresh tickets from the launcher (reconnection without a restart) ---------------------
+
+TicketFetchResult fetch_launcher_ticket(std::string_view url, std::string_view key, std::string& ticket_out,
+                                        uint32_t timeout_ms) {
+    ticket_out.clear();
+    // Loopback http:// only (the launcher's own tunnel): the key and the ticket never leave the PC.
+    constexpr std::string_view kHttp = "http://";
+    if (url.substr(0, kHttp.size()) != kHttp || key.empty() || key.size() > 256 || !is_printable_ascii(key)) {
+        return TicketFetchResult::Unavailable;
+    }
+    ParsedServerUrl parsed;
+    if (!parse_and_validate_server_url(std::string("ws://").append(url.substr(kHttp.size())), parsed) ||
+        parsed.use_tls || !parsed.is_loopback) {
+        return TicketFetchResult::Unavailable;
+    }
+    PlainSocketTransport t;
+    if (!t.connect(parsed, timeout_ms)) return TicketFetchResult::Unavailable;
+    std::string req = "GET " + parsed.path + " HTTP/1.1\r\nHost: " + parsed.host_header +
+                      "\r\nAuthorization: Bearer " + std::string(key) +
+                      "\r\nAccept: application/json\r\nConnection: close\r\n\r\n";
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+    auto left_ms = [&]() -> uint32_t {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) return 0;
+        return uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count()) + 1;
+    };
+    size_t sent = 0;
+    while (sent < req.size()) {
+        size_t n = 0;
+        const TransportIoResult r = t.write_nonblocking(reinterpret_cast<const uint8_t*>(req.data()) + sent,
+                                                        req.size() - sent, n);
+        if (r == TransportIoResult::Ok) {
+            sent += n;
+        } else if (r == TransportIoResult::WouldBlock) {
+            if (left_ms() == 0) return TicketFetchResult::Unavailable;
+            t.poll_ready(std::min<uint32_t>(left_ms(), 100), true);
+        } else {
+            return TicketFetchResult::Unavailable;
+        }
+    }
+    secure_zero(req.data(), req.size());
+    std::string resp;
+    uint8_t buf[2048];
+    for (;;) {
+        size_t n = 0;
+        const TransportIoResult r = t.read_nonblocking(buf, sizeof buf, n);
+        if (r == TransportIoResult::Ok) {
+            resp.append(reinterpret_cast<const char*>(buf), n);
+            if (resp.size() > 16 * 1024) return TicketFetchResult::Unavailable;
+        } else if (r == TransportIoResult::WouldBlock) {
+            if (left_ms() == 0) return TicketFetchResult::Unavailable;
+            t.poll_ready(std::min<uint32_t>(left_ms(), 100), false);
+        } else {
+            break;  // closed: the whole answer is in
+        }
+    }
+    t.close();
+    const size_t head_end = resp.find("\r\n\r\n");
+    if (head_end == std::string::npos || resp.compare(0, 9, "HTTP/1.1 ") != 0 || resp.size() < 12) {
+        return TicketFetchResult::Unavailable;
+    }
+    const int status = std::atoi(resp.substr(9, 3).c_str());
+    const std::string_view body = std::string_view(resp).substr(head_end + 4);
+    TicketFetchResult result = TicketFetchResult::Unavailable;
+    if (status == 202) {
+        result = TicketFetchResult::Queued;  // the server is full: the launcher keeps the place
+    } else if (status == 401 || status == 403) {
+        result = TicketFetchResult::Refused;  // signed out, banned, or a wrong key
+    } else if (status == 200) {
+        JsonVal root;
+        JsonParser parser(body);
+        std::string ticket;
+        if (parser.parse(root) && root.kind == JsonVal::Kind::Object && req_string(root, "ticket", ticket) &&
+            is_valid_ticket(ticket)) {
+            ticket_out = std::move(ticket);
+            result = TicketFetchResult::Ok;
+        }
+    }
+    secure_zero(resp.data(), resp.size());
+    return result;
 }
 
 }  // namespace ntr::online

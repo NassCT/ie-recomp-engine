@@ -1341,8 +1341,8 @@ const Action kPortShortcuts[] = {  // ui_lang: en=2
     {"turbo", "Auto-A (hold)"},
     {"turbo_toggle", "Auto-A (toggle)"},
     {"rewind", "Rewind (hold)"},
-    {"save_state", "Save savestate"},
-    {"load_state", "Load savestate"},
+    {"save_state", "Quick save"},
+    {"load_state", "Quick load"},
     {"state_slot_prev", "Previous slot"},
     {"state_slot_next", "Next slot"},
     {"screenshot", "Screenshot"},
@@ -1646,7 +1646,7 @@ void display_page(PauseAction& action) {
             int size = g_session.config->get_int("video", "pip_size", 10, 60);
             if (slider("##pip_size", size, 10, 60, 2, " %")) store("video", "pip_size", std::to_string(size));
         });
-        tip(L("With the mouse: drag the small screen with the right button to place it, turn the wheel over it to resize it, and double-click it with the right button to put it back at its default place and size."));
+        tip(L("In widescreen mode, hold the right click to place the small screen where you want, use the wheel over it to change its size, and double right-click to put it back at its default place and size."));
     } else if (hybrid) {
         choice_row(L("Side of the small screens"),
                    L("In Hybrid, the side of the window where the two small screens go."),
@@ -2833,7 +2833,7 @@ void states_page(const std::vector<StateSlot>& slots, const std::string& state_m
                 num.c_str());
         // Where, then when.
         char numbered[64];
-        std::snprintf(numbered, sizeof numbered, L("Savestate %d"), number);
+        std::snprintf(numbered, sizeof numbered, L("Quick save %d"), number);
         const std::string title = !s.place.empty() ? s.place : s.text.empty() ? std::string(L("Empty")) : std::string(numbered);
         const std::string sub = s.text.empty() ? L("Nothing saved here yet") : s.text;
         dl->PushClipRect(lo, ImVec2(hi.x - U(10), hi.y), true);
@@ -2878,7 +2878,7 @@ void states_page(const std::vector<StateSlot>& slots, const std::string& state_m
             dl->AddRect(b_lo, b_hi, hovered ? rgba(255, 140, 150, 0.8f) : rgba(120, 190, 255, 0.3f), U(3), 0, U(1));
             icon(dl, "trash", ImVec2((b_lo.x + b_hi.x) / 2, (b_lo.y + b_hi.y) / 2), U(15), IM_COL32_WHITE,
                  hovered ? rgba(200, 50, 60) : rgba(6, 16, 44));
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", L("Erase this savestate"));
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", L("Erase this quick save"));
         }
         ImGui::PopID();
         dl->AddRect(lo, hi, chosen ? rgba(255, 211, 77, 0.6f) : rgba(120, 190, 255, 0.22f), round, 0, U(1));
@@ -2886,7 +2886,7 @@ void states_page(const std::vector<StateSlot>& slots, const std::string& state_m
     const int rows = (int(slots.size()) + columns - 1) / columns;
     ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + float(rows) * (card_h + gap) - gap));
     ImGui::Dummy(ImVec2(width, 0));
-    std::string remark = L("A savestate keeps the game exactly as it is. It does not replace the game's own save.");
+    std::string remark = L("A quick save keeps the game exactly as it is. It does not replace the game's own save.");
     const std::string save_keys = bound_keys("save_state"), load_keys = bound_keys("load_state");
     if (!save_keys.empty() && !load_keys.empty()) {
         remark += std::string(" ") + L("During the game: ") + save_keys + " " + L("saves") + ", " +
@@ -2907,17 +2907,17 @@ void states_page(const std::vector<StateSlot>& slots, const std::string& state_m
     if (ask_now == kLoad) ImGui::OpenPopup("##load");
     if (ask_now == kDelete) ImGui::OpenPopup("##delete");
     char question[200];
-    std::snprintf(question, sizeof question, L("Replace the savestate in slot %d?"), asked);
+    std::snprintf(question, sizeof question, L("Replace the quick save in slot %d?"), asked);
     if (ask_dialog("##replace", L("Replace"), question, L("Replace"), false)) {
         action = PauseAction::SaveState;
         slot = asked;
     }
-    std::snprintf(question, sizeof question, L("Load the savestate in slot %d? Where you are now in the game is lost unless you saved it."), asked);
+    std::snprintf(question, sizeof question, L("Load the quick save in slot %d? Where you are now in the game is lost unless you saved it."), asked);
     if (ask_dialog("##load", L("Load"), question, L("Load"), true)) {
         action = PauseAction::LoadState;
         slot = asked;
     }
-    std::snprintf(question, sizeof question, L("Erase the savestate in slot %d? This cannot be undone. The game's own save is not touched."), asked);
+    std::snprintf(question, sizeof question, L("Erase the quick save in slot %d? This cannot be undone. The game's own save is not touched."), asked);
     if (ask_dialog("##delete", L("Erase"), question, L("Erase"), true)) {
         action = PauseAction::DeleteState;
         slot = asked;
@@ -2938,7 +2938,7 @@ struct NavEntry {
 std::vector<NavEntry> nav_entries(const SettingsOptions& options, size_t& settings_start) {
     std::vector<NavEntry> entries;
     // Online (fair play): no savestates and no mods; their pages are not listed at all.
-    if (!options.online) entries.push_back({Page::States, 0, L("Savestates"), "save"});
+    if (!options.online) entries.push_back({Page::States, 0, L("Quick saves"), "save"});
     for (size_t i = 0; i < options.extra_pages.size(); i++) {
         entries.push_back({Page::Caller, i, options.extra_pages[i].name, options.extra_pages[i].icon});
     }
@@ -2970,7 +2970,7 @@ PageHead page_head(const SettingsOptions& options) {
     PageHead h;
     switch (g_panel.page) {
         case Page::States:
-            h.title = L("Savestates");
+            h.title = L("Quick saves");
             h.subtitle = L("Come back to this exact moment later");
             if (!options.state_mods.empty()) {  // these slots belong to the mods in use
                 const char* format = L("Slots of the mods in use: %s");

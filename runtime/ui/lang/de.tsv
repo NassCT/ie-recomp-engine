@@ -132,8 +132,6 @@ Auto-A (hold)	Auto-A (gedrückt halten)
 Auto-A (toggle)	Auto-A (umschalten)
 Screenshot	Screenshot
 Report a problem	Problem melden
-Save savestate	Schnellspeicherung anlegen
-Load savestate	Schnellspeicherung laden
 Previous slot	Vorheriger Platz
 Next slot	Nächster Platz
 Rewind (hold)	Zurückspulen (gedrückt halten)
@@ -189,12 +187,9 @@ Options	Optionen
 %d options	%d Optionen
 No mod in use has options. Mods are added and turned on in the launcher.	Keine aktive Mod hat Optionen. Mods werden im Launcher hinzugefügt und aktiviert.
 Nothing saved here yet	Hier ist noch nichts gespeichert
-A savestate keeps the game exactly as it is. It does not replace the game's own save.	Eine Schnellspeicherung hält das Spiel genau im aktuellen Zustand fest. Sie ersetzt nicht den eigenen Spielstand des Spiels.
 During the game: 	Während des Spiels: 
 saves	speichert
 loads (the yellow slot).	lädt (den gelben Platz).
-Replace the savestate in slot %d?	Schnellspeicherung auf Platz %d ersetzen?
-Savestates	Schnellspeicherungen
 Display	Anzeige
 Sound	Ton
 General	Allgemein
@@ -227,7 +222,6 @@ Linear	Linear
 Cubic	Kubisch
  is not a music/<track>.wav file (ignored)	 ist keine music/<Titel>.wav-Datei (ignoriert)
  is outside files/, overlays/, hd/ and music/ (ignored)	 liegt außerhalb von files/, overlays/, hd/ und music/ (ignoriert)
-Savestate %d	Schnellspeicherung %d
 Port features and notifications	Port-Funktionen und Benachrichtigungen
 Swap the screens	Bildschirme tauschen
 Small screen	Bild-in-Bild
@@ -262,9 +256,6 @@ Mods	Mods
 Touch (hold)	Berühren (gedrückt halten)
 Tap	Tippen
 Could not erase slot 	Platz konnte nicht gelöscht werden: 
-Erase this savestate	Diese Schnellspeicherung löschen
-Load the savestate in slot %d? Where you are now in the game is lost unless you saved it.	Schnellspeicherung auf Platz %d laden? Dein aktueller Stand geht verloren, wenn du ihn nicht gespeichert hast.
-Erase the savestate in slot %d? This cannot be undone. The game's own save is not touched.	Schnellspeicherung auf Platz %d löschen? Dies kann nicht rückgängig gemacht werden. Der eigene Spielstand des Spiels bleibt unberührt.
 Erase	Löschen
 Language	Sprache
 DS original	Original-DS
@@ -328,7 +319,6 @@ These slots are the game's without mods. Mods that change the game's files have 
 These slots go with the mods in use: %s. Other mods have their own slots; these come back when the same mods are on again.	Diese Plätze gehören zu den aktiven Mods: %s. Andere Mods haben eigene Plätze; diese kehren wieder, sobald dieselben Mods wieder aktiv sind.
 One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:10, 16:9, 21:9 or Off from your screen's shape.	Ein Bildschirm groß mit dem anderen klein darüber und das 3D an das Bildschirmformat angepasst (experimentell: Menüs bleiben in 4:3); Auto wählt je nach Bildschirm 16:10, 16:9, 21:9 oder Aus.
 Where the small screen sits over the large one.	Wo das Bild-in-Bild über dem großen Bildschirm liegt.
-With the mouse: drag the small screen with the right button to place it, turn the wheel over it to resize it, and double-click it with the right button to put it back at its default place and size.	Mit der Maus: Ziehe das Bild-in-Bild mit der rechten Taste an die gewünschte Stelle, drehe das Mausrad darüber für die Größe und mache einen Rechts-Doppelklick zum Zurücksetzen auf Standardposition und -größe.
 The game data cannot be read:	Die Spieldaten können nicht gelesen werden:
 Delete this file and start the game again to make it again from your dump, or reinstall the game from the launcher.	Lösche diese Datei und starte das Spiel neu, um sie erneut aus deinem Dump zu erstellen, oder installiere das Spiel über den Launcher neu.
 Back where you left off	Zurück an deiner letzten Stelle
@@ -449,3 +439,13 @@ Chat	Chat
 Shows the players around you while held.	Zeigt die Spieler um dich herum, solange du sie gedrückt hältst.
 Opens the chat line: Enter sends, Tab changes the channel, Escape closes it.	Öffnet die Chatzeile: Eingabe sendet, Tab wechselt den Kanal, Esc schließt sie.
 Opens the online menu on your friends.	Öffnet das Online-Menü bei deinen Freunden.
+In widescreen mode, hold the right click to place the small screen where you want, use the wheel over it to change its size, and double right-click to put it back at its default place and size.	Im Breitbildmodus halte die rechte Maustaste gedrückt, um den kleinen Bildschirm zu platzieren, wo du willst, drehe das Mausrad darüber, um seine Größe zu ändern, und doppelklicke mit der rechten Maustaste, um Position und Größe zurückzusetzen.
+Quick save %d	Schnellspeicherung %d
+Erase this quick save	Diese Schnellspeicherung löschen
+A quick save keeps the game exactly as it is. It does not replace the game's own save.	Eine Schnellspeicherung bewahrt das Spiel genau in diesem Zustand. Sie ersetzt nicht den eigenen Spielstand des Spiels.
+Replace the quick save in slot %d?	Schnellspeicherung auf Platz %d ersetzen?
+Load the quick save in slot %d? Where you are now in the game is lost unless you saved it.	Schnellspeicherung aus Platz %d laden? Dein aktueller Fortschritt geht verloren, wenn du ihn nicht gespeichert hast.
+Erase the quick save in slot %d? This cannot be undone. The game's own save is not touched.	Schnellspeicherung auf Platz %d löschen? Dies lässt sich nicht rückgängig machen. Der eigene Spielstand des Spiels bleibt unberührt.
+Quick saves	Schnellspeicherungen
+Quick save	Schnellspeicherung
+Quick load	Schnellladen

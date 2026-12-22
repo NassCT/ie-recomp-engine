@@ -11,8 +11,8 @@ Screenshot: 	Screenshot:
 Screenshots: 	Screenshot: 
  (empty)	 (vuoto)
  [<< rewinding]	 [<< riavvolgimento]
- [>> fast forward]	 [>> avanti veloce]
- [A turbo]	 [A automatico]
+ [>> fast forward]	 [>> avanzamento rapido]
+ [A turbo]	 [Auto-A]
 Achievements	Obiettivi
 Press 	Premi 
  to resume	 per riprendere
@@ -36,7 +36,7 @@ an option without an id or choices	un'opzione senza id o senza scelte
 : a choice without an id	: una scelta senza id
 not in mods/ (a folder or a .zip)	non è in mods/ (una cartella o un .zip)
 the name cannot have a comma	il nome non può contenere virgole
-the mod is for another game (	il mod è per un altro gioco (
+the mod is for another game (	la mod è per un altro gioco (
  (options ignored)	 (opzioni ignorate)
  and 	 e 
  replace the same file (keep only one)	 sostituiscono lo stesso file (tienine solo uno)
@@ -53,9 +53,9 @@ the patch is empty	la patch è vuota
  bytes, the original has 	 byte, l'originale ne ha 
  changes the game's code at 	 modifica il codice del gioco a 
  (only the overlays' data can change)	 (possono cambiare solo i dati degli overlay)
-the mod changes nothing	il mod non cambia nulla
+the mod changes nothing	la mod non cambia nulla
  is also in 	 è anche in 
-; this mod's wins	; vince questo mod
+; this mod's wins	; vince questa mod
 overlay 	overlay 
 could not open	impossibile aprire
 not a valid BPS patch	patch BPS non valida
@@ -79,7 +79,7 @@ Error saving slot 	Errore nel salvataggio dello slot
 : from another build of the game	: da un'altra build del gioco
  loaded	 caricato
 Damaged file	File danneggiato
-From another build of the game or with other mods	Da un'altra build del gioco o con altri mod
+From another build of the game or with other mods	Da un'altra build del gioco o con altre mod
 %Y-%m-%d %H:%M:%S	%d/%m/%Y %H:%M:%S
 Could not create 	Impossibile creare 
 . Put the game in a folder you can write to.	. Metti il gioco in una cartella in cui si può scrivere.
@@ -91,7 +91,7 @@ This file is not a known dump of 	Questo file non è un dump conosciuto di
 This dump is a modified version (	Questo dump è una versione modificata (
 ) that is not supported yet.\n\nUse the dump of the original cartridge, without modifications.	) non ancora supportata.\n\nUsa il dump della cartuccia originale, senza modifiche.
 Could not read 	Impossibile leggere 
-Off	Disattivato
+Off	Disattivo
 Keyboard	Tastiera
 Controller	Controller
 Press a key	Premi un tasto
@@ -102,7 +102,7 @@ Window size	Dimensione finestra
 Fullscreen	Schermo intero
 3D resolution	Risoluzione 3D
 In use: 	In uso: 
-Fast-forward speed	Velocità avanti veloce
+Fast-forward speed	Velocità avanzamento rapido
 Rewind	Riavvolgimento
 Restore	Ripristina
 Resume	Riprendi
@@ -125,20 +125,18 @@ Up	Su
 Down	Giù
 Left	Sinistra
 Right	Destra
-Pause menu	Menu di pausa
-Fast-forward (hold)	Avanti veloce (tieni premuto)
-Fast-forward (toggle)	Avanti veloce (attiva/disattiva)
-Auto-A (hold)	A automatico (tieni premuto)
-Auto-A (toggle)	A automatico (attiva/disattiva)
+Pause menu	Menu pausa
+Fast-forward (hold)	Avanzamento rapido (tieni premuto)
+Fast-forward (toggle)	Avanzamento rapido (attiva/disattiva)
+Auto-A (hold)	Auto-A (tieni premuto)
+Auto-A (toggle)	Auto-A (attiva/disattiva)
 Screenshot	Screenshot
 Report a problem	Segnala un problema
-Save savestate	Salvataggio rapido
-Load savestate	Caricamento rapido
 Previous slot	Slot precedente
 Next slot	Slot successivo
 Rewind (hold)	Riavvolgimento (tieni premuto)
 Pause	Pausa
-could not read the mod (is the settings file in UTF-8?): 	impossibile leggere il mod (il file delle impostazioni è in UTF-8?): 
+could not read the mod (is the settings file in UTF-8?): 	impossibile leggere la mod (il file delle impostazioni è in UTF-8?): 
 Story finished	Storia completata
 Story mode	In modalità storia
 In a match	In una partita
@@ -182,19 +180,16 @@ Click an input to change it, + to add one. Right click, Delete or the controller
 PORT FEATURES	FUNZIONI DEL PORT
 Rewind length	Durata del riavvolgimento
 INTERFACE	INTERFACCIA
-Achievement notifications	Notifiche degli obiettivi
+Achievement notifications	Notifiche obiettivi
 OPTIONS	OPZIONI
 MODS IN USE	MOD IN USO
 Options	Opzioni
 %d options	%d opzioni
-No mod in use has options. Mods are added and turned on in the launcher.	Nessun mod in uso ha opzioni. I mod si aggiungono e si attivano nel launcher.
+No mod in use has options. Mods are added and turned on in the launcher.	Nessuna mod in uso ha opzioni. Le mod si aggiungono e si attivano nel launcher.
 Nothing saved here yet	Ancora niente salvato qui
-A savestate keeps the game exactly as it is. It does not replace the game's own save.	Un savestate conserva il gioco esattamente com'è. Non sostituisce il salvataggio del gioco.
 During the game: 	Durante il gioco: 
 saves	salva
 loads (the yellow slot).	carica (lo slot in giallo).
-Replace the savestate in slot %d?	Sostituire il savestate nello slot %d?
-Savestates	Savestate
 Display	Schermo
 Sound	Audio
 General	Generale
@@ -202,7 +197,7 @@ Come back to this exact moment later	Torna più tardi a questo preciso momento
 Everything applies right away	Tutto si applica subito
 The game's volume	Il volume del gioco
 The DS buttons and the port's shortcuts	I pulsanti del DS e le scorciatoie del port
-Settings of the mods in use	Impostazioni dei mod in uso
+Settings of the mods in use	Impostazioni delle mod in uso
 Press a button or move a stick	Premi un pulsante o muovi una levetta
 Choose	Scegli
 Change	Cambia
@@ -213,7 +208,7 @@ Saved automatically	Salvato automaticamente
 GAME	PARTITA
 Restart	Riavvia
 Quit the game	Esci dal gioco
-Back to mods	Torna ai mod
+Back to mods	Torna alle mod
 Restore this page	Ripristina questa pagina
 Put this page's settings back to their defaults?	Riportare le impostazioni di questa pagina ai valori predefiniti?
 / %d unlocked	/ %d sbloccati
@@ -222,12 +217,11 @@ Keep playing to find out.	Continua a giocare per scoprirlo.
 ACHIEVEMENT UNLOCKED	OBIETTIVO SBLOCCATO
 mod.ini is missing	manca mod.ini
 1 option	1 opzione
-Off (DS)	Disattivato (DS)
+Off (DS)	Disattivo (DS)
 Linear	Lineare
 Cubic	Cubico
  is not a music/<track>.wav file (ignored)	 non è un file music/<brano>.wav (ignorato)
  is outside files/, overlays/, hd/ and music/ (ignored)	 è fuori da files/, overlays/, hd/ e music/ (ignorato)
-Savestate %d	Savestate %d
 Port features and notifications	Funzioni del port e notifiche
 Swap the screens	Scambia gli schermi
 Small screen	Schermo piccolo
@@ -247,7 +241,7 @@ D-pad 	Croce direzionale
 Button icons	Icone dei pulsanti
 Auto	Auto
 Volume	Volume
-Mute	Disattiva audio
+Mute	Muto
 Mute in the background	Disattiva audio in background
 Keys by their place	Tasti per posizione
 TOUCH SCREEN	TOUCH SCREEN
@@ -262,9 +256,6 @@ Mods	Mod
 Touch (hold)	Tocca (tieni premuto)
 Tap	Picchietta
 Could not erase slot 	Impossibile cancellare lo slot 
-Erase this savestate	Cancella questo savestate
-Load the savestate in slot %d? Where you are now in the game is lost unless you saved it.	Caricare il savestate dello slot %d? Il punto in cui sei ora nel gioco andrà perso se non l'hai salvato.
-Erase the savestate in slot %d? This cannot be undone. The game's own save is not touched.	Cancellare il savestate dello slot %d? Non si può annullare. Il salvataggio del gioco non viene toccato.
 Erase	Cancella
 Language	Lingua
 DS original	DS originale
@@ -277,18 +268,18 @@ The window's size in multiples of the DS screens: ×2 is twice their size.	La di
 Pixel-perfect scaling	Ingrandimento al pixel
 Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest.	Ingrandisce solo per multipli interi, così ogni pixel ha la stessa dimensione; bande nere riempiono il resto.
 How detailed the 3D is. DS original draws it at the DS's own size, 256 × 192 per screen; every other choice is that size times the small number. Auto picks, while you play, the highest one your processor keeps at full speed (up to ×8). Above 1024 × 768 it needs a processor with several cores.	Quanto è dettagliato il 3D. «DS originale» lo disegna alla dimensione del DS, 256 × 192 per schermo; le altre scelte moltiplicano questa dimensione per il numero piccolo. «Auto» sceglie durante il gioco la più alta che il processore regge a piena velocità (fino a ×8). Oltre 1024 × 768 serve un processore con più core.
-Screen filter	Filtro dello schermo
+Screen filter	Filtro schermo
 Not used while Upscaling (FSR 1) is on.	Non usato mentre l’upscaling (FSR 1) è attivo.
 How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them slightly, Sharp keeps them crisp and even at any size, LCD adds the DS screen's grid.	Come viene ingrandita l’immagine: Pixel mantiene pixel quadrati e netti, Morbido li ammorbidisce un po’, Nitido li tiene netti e regolari a ogni dimensione, LCD aggiunge la griglia dello schermo del DS.
 Pixels	Pixel
 Soft	Morbido
 3D at 60 fps	3D a 60 fps
 Adds in-between frames so the 3D moves at 60 frames per second instead of 30, one frame later. Needs a 3D resolution above DS original.	Aggiunge fotogrammi intermedi perché il 3D si muova a 60 fotogrammi al secondo invece di 30, con un fotogramma di ritardo. Serve una risoluzione 3D sopra DS originale.
-Texture smoothing	Texture levigate
+Texture smoothing	Filtro texture
 Blends the pixels of the pictures on the 3D, which the DS did not do. Needs a 3D resolution above DS original.	Ammorbidisce i pixel delle immagini sul 3D, cosa che il DS non faceva. Serve una risoluzione 3D sopra DS originale.
 How the game shows its picture through your graphics card; Auto picks Direct3D 12 or Vulkan when it can. Used when the game starts.	Come il gioco mostra l’immagine tramite la tua scheda grafica; Auto sceglie Direct3D 12 o Vulkan quando può. Usato all’avvio del gioco.
-Renderer	Renderer
-Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.	Serve Direct3D 12 o Vulkan: scegline uno in Renderer, poi riavvia il gioco.
+Renderer	Motore di rendering
+Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.	Serve Direct3D 12 o Vulkan: scegline uno in Motore di rendering, poi riavvia il gioco.
 Edge smoothing (anti-aliasing)	Bordi levigati (anti-aliasing)
 Removes jagged edges. SMAA is sharper, FXAA is lighter on the GPU.	Elimina i bordi seghettati. SMAA è più nitido, FXAA pesa meno sulla GPU.
 Upscaling (FSR 1)	Upscaling (FSR 1)
@@ -297,22 +288,22 @@ The sound is muted.	L’audio è disattivato.
 The game's volume, from 0 (silent) to 100.	Il volume del gioco, da 0 (muto) a 100.
 No sound at all; the volume stays as it is.	Nessun suono; il volume resta com’è.
 No sound while another window is active.	Nessun suono quando è attiva un’altra finestra.
-Sound smoothing	Suono levigato
-Off sounds like the DS; Linear and Cubic soften the hiss of high-pitched instruments, which the DS did not do.	Disattivato suona come il DS; Lineare e Cubico ammorbidiscono il sibilo degli strumenti acuti, cosa che il DS non faceva.
+Sound smoothing	Smussamento audio
+Off sounds like the DS; Linear and Cubic soften the hiss of high-pitched instruments, which the DS did not do.	Disattivo suona come il DS; Lineare e Cubico ammorbidiscono il sibilo degli strumenti acuti, cosa che il DS non faceva.
 The buttons shown in the menus: the same choice as in the launcher's Settings.	I pulsanti mostrati nei menu: la stessa scelta delle Impostazioni del launcher.
 On: a key keeps its place whatever the keyboard layout (W A S D are Z Q S D on AZERTY). Off: the letter printed on it.	Attivo: un tasto mantiene la sua posizione qualunque sia il layout della tastiera (W A S D sono Z Q S D su AZERTY). Disattivo: la lettera stampata sopra.
 The stick that moves a cursor over the bottom screen, to play without a mouse.	La levetta che muove un cursore sullo schermo inferiore, per giocare senza mouse.
 How fast the cursor crosses the screen.	Quanto velocemente il cursore attraversa lo schermo.
 Slower near the middle of the stick for aiming, faster when it stays pushed all the way.	Più lento vicino al centro della levetta per mirare, più veloce quando resta spinta fino in fondo.
-How many times faster the game runs while fast-forward is held or switched on.	Quante volte più veloce va il gioco mentre l’avanti veloce è tenuto premuto o attivo.
+How many times faster the game runs while fast-forward is held or switched on.	Quante volte più veloce va il gioco mentre l’avanzamento rapido è tenuto premuto o attivo.
 Hold the rewind key to go back a few seconds in time; uses a little processor and memory.	Tieni premuto il tasto di riavvolgimento per tornare indietro di qualche secondo; usa un po’ di processore e di memoria.
 How many seconds you can go back.	Di quanti secondi si può tornare indietro.
-The pause menu's language; the game's own text stays in the cartridge's language.	La lingua del menu di pausa; il testo del gioco resta nella lingua della cartuccia.
+The pause menu's language; the game's own text stays in the cartridge's language.	La lingua del menu pausa; il testo del gioco resta nella lingua della cartuccia.
 A notice in the corner of the screen when you unlock an achievement.	Un avviso nell’angolo dello schermo quando sblocchi un obiettivo.
 Runs the game several times faster while held (the speed is on the General page).	Fa andare il gioco più volte più veloce finché lo tieni premuto (la velocità è nella pagina Generale).
-Switches fast-forward on or off.	Attiva o disattiva l’avanti veloce.
+Switches fast-forward on or off.	Attiva o disattiva l’avanzamento rapido.
 Presses A over and over while held, to go through dialogue quickly.	Preme A di continuo finché lo tieni premuto, per far scorrere i dialoghi in fretta.
-Switches Auto-A on or off.	Attiva o disattiva la A automatica.
+Switches Auto-A on or off.	Attiva o disattiva Auto-A.
 Goes back in time while held, a few seconds at most.	Torna indietro nel tempo finché lo tieni premuto, al massimo di qualche secondo.
 Keeps the game exactly as it is in the chosen slot; the game's own save is not touched.	Conserva la partita esattamente com’è nello slot scelto; il salvataggio del gioco non viene toccato.
 Brings back the game kept in the chosen slot.	Riporta la partita conservata nello slot scelto.
@@ -320,15 +311,14 @@ Freezes the game without opening the menu.	Ferma il gioco senza aprire il menu.
 Writes a report of the game's state, to join to a bug report.	Scrive un rapporto sullo stato del gioco, da allegare a una segnalazione di bug.
 Widescreen	Schermo panoramico
 How the two DS screens share the window when Widescreen is off: Stacked as on the DS, Hybrid with the bottom screen large beside both small ones.	Come i due schermi del DS si dividono la finestra quando lo schermo panoramico è disattivato: Sovrapposti come sul DS, Ibrido con lo schermo inferiore grande accanto ai due piccoli.
-Vsync	Sincronia verticale
+Vsync	VSync
 Shows each frame in step with the screen, so the picture neither judders nor tears while it scrolls. Auto turns it on for 60 Hz screens, where the game then follows the screen's pace.	Mostra ogni fotogramma al ritmo dello schermo, così l’immagine non scatta né si strappa mentre scorre. Auto la attiva sugli schermi a 60 Hz, di cui il gioco segue allora il ritmo.
-On	Attivato
+On	Attivo
 Slots of the mods in use: %s	Slot delle mod attive: %s
 These slots are the game's without mods. Mods that change the game's files have their own slots, which come back when the same mods are on again.	Questi slot sono quelli del gioco senza mod. Le mod che cambiano i file del gioco hanno i propri slot, che tornano quando le stesse mod sono di nuovo attive.
 These slots go with the mods in use: %s. Other mods have their own slots; these come back when the same mods are on again.	Questi slot vanno con le mod attive: %s. Altre mod hanno i propri slot; questi tornano quando le stesse mod sono di nuovo attive.
-One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:10, 16:9, 21:9 or Off from your screen's shape.	Uno schermo grande, l’altro piccolo sopra, e il 3D allargato alla forma dello schermo (sperimentale: i menu restano in 4:3); Auto sceglie 16:10, 16:9, 21:9 o Disattivato in base alla forma del tuo schermo.
+One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:10, 16:9, 21:9 or Off from your screen's shape.	Uno schermo grande, l’altro piccolo sopra, e il 3D allargato alla forma dello schermo (sperimentale: i menu restano in 4:3); Auto sceglie 16:10, 16:9, 21:9 o Disattivo in base alla forma del tuo schermo.
 Where the small screen sits over the large one.	Dove si trova lo schermo piccolo sopra quello grande.
-With the mouse: drag the small screen with the right button to place it, turn the wheel over it to resize it, and double-click it with the right button to put it back at its default place and size.	Con il mouse: trascina lo schermo piccolo con il tasto destro per spostarlo, gira la rotella sopra di esso per ridimensionarlo e fai doppio clic con il tasto destro per riportarlo alla posizione e alla dimensione iniziali.
 The game data cannot be read:	Impossibile leggere i dati del gioco:
 Delete this file and start the game again to make it again from your dump, or reinstall the game from the launcher.	Elimina questo file e riavvia il gioco per ricrearlo dal tuo dump, oppure reinstalla il gioco dal launcher.
 Back where you left off	Ripresa da dove eri rimasto
@@ -449,3 +439,13 @@ Chat	Chat
 Shows the players around you while held.	Mostra i giocatori intorno a te finché lo tieni premuto.
 Opens the chat line: Enter sends, Tab changes the channel, Escape closes it.	Apre la riga della chat: Invio invia, Tab cambia canale, Esc la chiude.
 Opens the online menu on your friends.	Apre il menu online sui tuoi amici.
+In widescreen mode, hold the right click to place the small screen where you want, use the wheel over it to change its size, and double right-click to put it back at its default place and size.	In modalità schermo panoramico, tieni premuto il tasto destro per mettere lo schermo piccolo dove vuoi, usa la rotella sopra di esso per cambiarne la dimensione e fai doppio clic destro per riportarlo alla posizione e alla dimensione iniziali.
+Quick save %d	Salvataggio rapido %d
+Erase this quick save	Cancella questo salvataggio rapido
+A quick save keeps the game exactly as it is. It does not replace the game's own save.	Un salvataggio rapido conserva la partita esattamente com'è. Non sostituisce il salvataggio del gioco.
+Replace the quick save in slot %d?	Sostituire il salvataggio rapido nello slot %d?
+Load the quick save in slot %d? Where you are now in the game is lost unless you saved it.	Caricare il salvataggio rapido dello slot %d? Il punto in cui sei ora nel gioco andrà perso se non l'hai salvato.
+Erase the quick save in slot %d? This cannot be undone. The game's own save is not touched.	Cancellare il salvataggio rapido dello slot %d? Non si può annullare. Il salvataggio del gioco non viene toccato.
+Quick saves	Salvataggi rapidi
+Quick save	Salvataggio rapido
+Quick load	Caricamento rapido

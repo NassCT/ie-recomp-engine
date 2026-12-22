@@ -89,6 +89,7 @@ add_library(ntr-runtime STATIC
     src/mod_music.cpp
     src/mods.cpp
     src/ie1_online_hooks.cpp
+    src/ie1_sprite_sheet.cpp
     src/online_bridge.cpp
     src/pool.cpp
     src/pxi.cpp

@@ -17,6 +17,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <future>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -502,6 +504,40 @@ struct OnlineTickReport {
     bool map_changed = false;
 };
 
+// --- Reconnection without restarting the game (docs/online/IE1-RECONNECT.md) ------------------
+//
+// When the connection drops, the session asks the launcher for a new one-time ticket
+// (fetch_launcher_ticket) and reconnects, with a growing wait between tries. This class only
+// decides when (pure, unit-tested); OnlineSessionController does the work.
+class OnlineReconnectPolicy {
+public:
+    static constexpr uint64_t kDelaysMs[] = {1000, 2000, 4000, 8000, 15000, 30000};
+    static constexpr uint32_t kMaxAttempts = 24;  // about 10 minutes of tries, then the player is told
+
+    // The connection is up and welcomed: the next drop starts from the shortest wait.
+    void on_connected() noexcept;
+    // The server ended the session for good (replaced by another session, banned, protocol)
+    // or the launcher refused a ticket: no more tries.
+    void stop_for_good() noexcept { stopped_ = true; }
+    // The connection is down at now_ms: true when a try is due (the first one at once... after
+    // the first wait).
+    bool due(uint64_t now_ms) noexcept;
+    // A try starts now: the next one waits longer.
+    void tried(uint64_t now_ms) noexcept;
+    bool gave_up() const noexcept { return stopped_ || attempts_ >= kMaxAttempts; }
+    uint32_t attempts() const noexcept { return attempts_; }
+    uint64_t next_at_ms() const noexcept { return next_at_ms_; }
+    void reset() noexcept { *this = OnlineReconnectPolicy{}; }
+
+    // Server error codes that end a session for good.
+    static bool is_final_error(std::string_view code) noexcept;
+
+private:
+    uint32_t attempts_ = 0;
+    uint64_t next_at_ms_ = 0;  // 0: the drop was not seen yet
+    bool stopped_ = false;
+};
+
 class OnlineSessionController {
 public:
     // Strictly dormant when default-constructed: zero heap allocations, zero threads, zero
@@ -650,6 +686,22 @@ private:
     uint64_t chat_seq_ = 0;
     bool notice_is_chat_ = false;
     std::vector<FriendPresence> friends_;
+
+    // Reconnection (NTR_ONLINE_TICKET_URL / NTR_ONLINE_TICKET_KEY from the launcher).
+    void tick_reconnect(uint64_t now_ms);
+    OnlineReconnectPolicy reconnect_;
+    std::string server_url_;  // as started, to reconnect to
+    std::string ticket_url_;
+    std::string ticket_key_;  // secret: zeroed on stop
+    OnlineBridgeOptions bridge_options_;
+    std::shared_ptr<std::future<std::pair<TicketFetchResult, std::string>>> ticket_fetch_;
+    bool told_disconnected_ = false;
+
+public:
+    // The reconnection state, for the HUD and tests.
+    const OnlineReconnectPolicy& reconnect_policy() const noexcept { return reconnect_; }
+    // Where to ask for fresh tickets (start_from_env reads the launcher's variables).
+    void set_ticket_source(std::string url, std::string key);
 };
 
 // --- Fair play while online (Roadmap 5.2) -----------------------------------------

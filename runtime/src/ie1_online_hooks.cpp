@@ -251,6 +251,13 @@ std::string chat_channel_tag(const ChatChannel& ch) {
     return "[?]";
 }
 
+// Overwrites a secret (a ticket, the launcher key) before its memory is released.
+void secure_zero_string(std::string& s) noexcept {
+    volatile char* p = s.data();
+    for (size_t i = 0; i < s.size(); ++i) p[i] = 0;
+    s.clear();
+}
+
 uint64_t saturating_add_u64(uint64_t a, uint64_t b) noexcept {
     if (std::numeric_limits<uint64_t>::max() - a < b) {
         return std::numeric_limits<uint64_t>::max();
@@ -1190,6 +1197,14 @@ OnlineSessionController::~OnlineSessionController() {
 
 void OnlineSessionController::reset_session_state() noexcept {
     active_ = false;
+    reconnect_.reset();
+    ticket_fetch_.reset();
+    server_url_.clear();
+    ticket_url_.clear();
+    if (!ticket_key_.empty()) secure_zero_string(ticket_key_);
+    ticket_key_.clear();
+    bridge_options_ = OnlineBridgeOptions{};
+    told_disconnected_ = false;
     welcomed_ = false;
     chat_restricted_by_age_ = false;
     overworld_reader_ = nullptr;
@@ -1368,7 +1383,12 @@ bool OnlineSessionController::start_from_env(std::string_view game_code_or_id,
     if (!load_online_config_from_env(cfg)) {
         return false;
     }
-    return start(game_code_or_id, std::move(cfg), std::move(options));
+    if (!start(game_code_or_id, std::move(cfg), std::move(options))) return false;
+    // The launcher's local ticket endpoint: reconnection without restarting the game.
+    const char* raw_url = std::getenv("NTR_ONLINE_TICKET_URL");
+    const char* raw_key = std::getenv("NTR_ONLINE_TICKET_KEY");
+    if (raw_url && *raw_url && raw_key && *raw_key) set_ticket_source(raw_url, raw_key);
+    return true;
 }
 
 bool OnlineSessionController::start(std::string_view game_code_or_id,
@@ -1402,6 +1422,8 @@ bool OnlineSessionController::start(std::string_view game_code_or_id,
     notice_ttl_ms_ = options.notice_ttl_ms;
     max_messages_per_tick_ = std::max<size_t>(1, options.max_messages_per_tick);
 
+    server_url_ = config.server_url;
+    bridge_options_ = options.bridge_options;
     if (!bridge_.start(std::move(config), std::move(options.bridge_options))) {
         reset_session_state();
         return false;
@@ -1410,6 +1432,91 @@ bool OnlineSessionController::start(std::string_view game_code_or_id,
     active_ = true;
     NTR_LOG("[online] IE1 session started (%s)\n", cartridge_code(cartridge_));
     return true;
+}
+
+// --- Reconnection -------------------------------------------------------------------------
+
+bool OnlineReconnectPolicy::is_final_error(std::string_view code) noexcept {
+    return code == "session_replaced" || code == "account_banned" || code == "unsupported_protocol" ||
+           code == "bad_engine_version";
+}
+
+void OnlineReconnectPolicy::on_connected() noexcept {
+    attempts_ = 0;
+    next_at_ms_ = 0;
+}
+
+bool OnlineReconnectPolicy::due(uint64_t now_ms) noexcept {
+    if (gave_up()) return false;
+    if (next_at_ms_ == 0) {  // the drop is new: the first try after the shortest wait
+        next_at_ms_ = saturating_add_u64(now_ms, kDelaysMs[0]);
+        return false;
+    }
+    return now_ms >= next_at_ms_;
+}
+
+void OnlineReconnectPolicy::tried(uint64_t now_ms) noexcept {
+    attempts_++;
+    constexpr size_t n = sizeof(kDelaysMs) / sizeof(kDelaysMs[0]);
+    next_at_ms_ = saturating_add_u64(now_ms, kDelaysMs[std::min<size_t>(attempts_, n - 1)]);
+}
+
+void OnlineSessionController::set_ticket_source(std::string url, std::string key) {
+    if (!ticket_key_.empty()) secure_zero_string(ticket_key_);
+    ticket_url_ = std::move(url);
+    ticket_key_ = std::move(key);
+}
+
+void OnlineSessionController::tick_reconnect(uint64_t now_ms) {
+    if (!active_ || bridge_.state() != OnlineState::Disconnected) return;
+    if (ticket_url_.empty() || reconnect_.gave_up()) {
+        if (!told_disconnected_) {
+            told_disconnected_ = true;
+            const bool no_endpoint = ticket_url_.empty();
+            NTR_LOG("[online] disconnected%s\n", no_endpoint ? " (no launcher reconnection endpoint)" : ", no more tries");
+            set_notice("Disconnected", now_ms);
+        }
+        return;
+    }
+    if (ticket_fetch_) {
+        if (ticket_fetch_->wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+        auto [result, ticket] = ticket_fetch_->get();
+        ticket_fetch_.reset();
+        switch (result) {
+            case TicketFetchResult::Ok: {
+                OnlineConfig cfg;
+                cfg.server_url = server_url_;
+                cfg.ticket = std::move(ticket);
+                cfg.channel_id = current_channel_id_;
+                if (reconnect_session(std::move(cfg), bridge_options_)) {
+                    NTR_LOG("[online] reconnecting (try %u)\n", unsigned(reconnect_.attempts()));
+                }
+                break;
+            }
+            case TicketFetchResult::Refused:
+                NTR_LOG("[online] the launcher refused new session credentials: reconnection stopped\n");
+                reconnect_.stop_for_good();
+                break;
+            case TicketFetchResult::Queued:
+                NTR_LOG("[online] server full: waiting in the queue before reconnecting\n");
+                break;
+            case TicketFetchResult::Unavailable:
+                NTR_LOG("[online] launcher reconnection endpoint unavailable (try %u)\n", unsigned(reconnect_.attempts()));
+                break;
+        }
+        if (!ticket.empty()) secure_zero_string(ticket);
+        return;
+    }
+    if (!reconnect_.due(now_ms)) return;
+    reconnect_.tried(now_ms);
+    if (reconnect_.attempts() == 1) set_notice("Reconnecting...", now_ms);
+    ticket_fetch_ = std::make_shared<std::future<std::pair<TicketFetchResult, std::string>>>(
+        std::async(std::launch::async, [url = ticket_url_, key = ticket_key_]() mutable {
+            std::string t;
+            const TicketFetchResult r = fetch_launcher_ticket(url, key, t);
+            secure_zero_string(key);
+            return std::make_pair(r, std::move(t));
+        }));
 }
 
 bool OnlineSessionController::reconnect_session(OnlineConfig config,
@@ -1453,6 +1560,7 @@ OnlineTickReport OnlineSessionController::tick(const Arm9RamView& ram, uint64_t 
         apply_server_message(scratch_msgs_[i], now_ms);
     }
     report.messages_processed = drained;
+    tick_reconnect(now_ms);
 
     report.players_evicted = tracker_.tick(now_ms);
 
@@ -1494,6 +1602,12 @@ OnlineTickReport OnlineSessionController::tick(const Arm9RamView& ram, uint64_t 
 
 void OnlineSessionController::apply_server_message(const ServerMessage& msg, uint64_t now_ms) {
     if (const auto* w = std::get_if<ServerWelcome>(&msg)) {
+        if (reconnect_.attempts() > 0) {
+            NTR_LOG("[online] reconnected after %u tries\n", unsigned(reconnect_.attempts()));
+            set_notice("Reconnected", now_ms);
+        }
+        reconnect_.on_connected();
+        told_disconnected_ = false;
         welcomed_ = true;
         local_character_id_ = w->character_id;
         local_name_ = w->name;
@@ -1665,6 +1779,10 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
         return;
     }
 
+    if (const auto* srv_notice = std::get_if<ServerError>(&msg);
+        srv_notice && OnlineReconnectPolicy::is_final_error(srv_notice->code)) {
+        reconnect_.stop_for_good();
+    }
     if (const auto* srv_notice = std::get_if<ServerError>(&msg)) {
         if (const ChatModeration kind = chat_moderation_of(srv_notice->code); kind != ChatModeration::None) {
             if (kind == ChatModeration::Muted) {

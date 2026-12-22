@@ -10,24 +10,24 @@ Screenshot: 	Capture d'écran :
 Screenshots: 	Captures d'écran : 
  (empty)	 (vide)
  [<< rewinding]	 [<< retour en arrière]
- [>> fast forward]	 [>> accéléré]
+ [>> fast forward]	 [>> accélération]
  [A turbo]	 [A automatique]
 Achievements	Succès
-Press 	Appuyez sur 
+Press 	Appuie sur 
  to resume	 pour reprendre
 Choose the dump...	Choisir le dump...
 Quit	Quitter
-To play, choose the dump of your cartridge of 	Pour jouer, choisissez le dump de votre cartouche de 
+To play, choose the dump of your cartridge of 	Pour jouer, choisis le dump de ta cartouche de 
  (.nds file, code 	 (fichier .nds, code 
 It is only used now, to create the game data package (about 	Il ne sert que maintenant, pour créer le paquet de données du jeu (environ 
  MB) in the game's folder. After that, the game no longer needs the dump.	 Mo) dans le dossier du jeu. Ensuite, le jeu n'a plus besoin du dump.
 Nintendo DS dump (*.nds)	Dump de Nintendo DS (*.nds)
 All files	Tous les fichiers
 First run	Premier lancement
-Choose the game's dump (.nds)	Choisissez le dump du jeu (.nds)
+Choose the game's dump (.nds)	Choisis le dump du jeu (.nds)
 in the window that opened.	dans la fenêtre qui vient de s'ouvrir.
 Could not open the file chooser (	Impossible d'ouvrir la fenêtre de choix de fichier (
-Drag the .nds file onto the game's executable.	Faites glisser le fichier .nds sur l'exécutable du jeu.
+Drag the .nds file onto the game's executable.	Fais glisser le fichier .nds sur l'exécutable du jeu.
 Preparing the game data	Préparation des données du jeu
 (only the first time)	(seulement la première fois)
 Rewind: nothing more to go back	Retour en arrière : impossible de remonter plus loin
@@ -38,7 +38,7 @@ the name cannot have a comma	le nom ne peut pas contenir de virgule
 the mod is for another game (	le mod est pour un autre jeu (
  (options ignored)	 (options ignorées)
  and 	 et 
- replace the same file (keep only one)	 remplacent le même fichier (n'en gardez qu'un)
+ replace the same file (keep only one)	 remplacent le même fichier (n'en garde qu'un)
  is not in the game (ignored)	 n'existe pas dans le jeu (ignoré)
  is not a valid BPS patch	 n'est pas un patch BPS valide
 : the patch is for another version of that file	 : le patch est pour une autre version de ce fichier
@@ -69,7 +69,7 @@ the .zip is damaged	le .zip est abîmé
 the .zip has a password (	le .zip a un mot de passe (
 the .zip is damaged (	le .zip est abîmé (
  is damaged in the .zip	 est abîmé dans le .zip
-: unsupported .zip compression (use "Deflate" or none)	 : compression de .zip non prise en charge (utilisez « Deflate » ou aucune)
+: unsupported .zip compression (use "Deflate" or none)	 : compression de .zip non prise en charge (utilise « Deflate » ou aucune)
  is damaged in the .zip (CRC)	 est abîmé dans le .zip (CRC)
 Error saving slot 	Erreur lors de la sauvegarde de l'emplacement 
  saved	 sauvegardé
@@ -81,19 +81,19 @@ Damaged file	Fichier abîmé
 From another build of the game or with other mods	D'une autre version du jeu ou avec d'autres mods
 %Y-%m-%d %H:%M:%S	%d/%m/%Y %H:%M:%S
 Could not create 	Impossible de créer 
-. Put the game in a folder you can write to.	. Placez le jeu dans un dossier où l'on peut écrire.
+. Put the game in a folder you can write to.	. Place le jeu dans un dossier où tu peux écrire.
 Could not write 	Impossible d'écrire 
  (is the disk full?).	 (le disque est-il plein ?).
 This file is not a known dump of 	Ce fichier n'est pas un dump connu de 
 \nExpected: 	\nAttendu : 
-\n\nDump your cartridge without modifications.	\n\nFaites le dump de votre cartouche sans le modifier.
+\n\nDump your cartridge without modifications.	\n\nFais le dump de ta cartouche sans le modifier.
 This dump is a modified version (	Ce dump est une version modifiée (
-) that is not supported yet.\n\nUse the dump of the original cartridge, without modifications.	) qui n'est pas encore prise en charge.\n\nUtilisez le dump de la cartouche d'origine, sans modification.
+) that is not supported yet.\n\nUse the dump of the original cartridge, without modifications.	) qui n'est pas encore prise en charge.\n\nUtilise le dump de la cartouche d'origine, sans modification.
 Could not read 	Impossible de lire 
 Off	Désactivé
 Keyboard	Clavier
 Controller	Manette
-Press a key	Appuyez sur une touche
+Press a key	Appuie sur une touche
 Cancel	Annuler
 SETTINGS	RÉGLAGES
 Controls	Commandes
@@ -125,14 +125,12 @@ Down	Bas
 Left	Gauche
 Right	Droite
 Pause menu	Menu pause
-Fast-forward (hold)	Accélérer (maintenir)
-Fast-forward (toggle)	Accélérer (activer/désactiver)
+Fast-forward (hold)	Accélération (maintenir)
+Fast-forward (toggle)	Accélération (activer/désactiver)
 Auto-A (hold)	A automatique (maintenir)
 Auto-A (toggle)	A automatique (activer/désactiver)
 Screenshot	Capture d'écran
 Report a problem	Signaler un problème
-Save savestate	Sauvegarde rapide
-Load savestate	Chargement rapide
 Previous slot	Emplacement précédent
 Next slot	Emplacement suivant
 Rewind (hold)	Retour en arrière (maintenir)
@@ -188,12 +186,9 @@ Options	Options
 %d options	%d options
 No mod in use has options. Mods are added and turned on in the launcher.	Aucun mod utilisé n’a d’options. Les mods s’ajoutent et s’activent dans le launcher.
 Nothing saved here yet	Rien d’enregistré ici pour l’instant
-A savestate keeps the game exactly as it is. It does not replace the game's own save.	Un savestate garde le jeu exactement tel qu’il est. Il ne remplace pas la sauvegarde du jeu.
 During the game: 	Pendant le jeu : 
 saves	enregistre
 loads (the yellow slot).	charge (l’emplacement en jaune).
-Replace the savestate in slot %d?	Remplacer le savestate de l’emplacement %d ?
-Savestates	Savestates
 Display	Affichage
 Sound	Son
 General	Général
@@ -226,7 +221,6 @@ Linear	Linéaire
 Cubic	Cubique
  is not a music/<track>.wav file (ignored)	 n'est pas un fichier music/<morceau>.wav (ignoré)
  is outside files/, overlays/, hd/ and music/ (ignored)	 est en dehors de files/, overlays/, hd/ et music/ (ignoré)
-Savestate %d	Savestate %d
 Port features and notifications	Fonctions du portage et notifications
 Swap the screens	Inverser les écrans
 Small screen	Petit écran
@@ -261,9 +255,6 @@ Mods	Mods
 Touch (hold)	Toucher (maintenir)
 Tap	Taper
 Could not erase slot 	Impossible d’effacer l’emplacement 
-Erase this savestate	Effacer ce savestate
-Load the savestate in slot %d? Where you are now in the game is lost unless you saved it.	Charger le savestate de l’emplacement %d ? Là où vous en êtes dans le jeu sera perdu si vous ne l’avez pas sauvegardé.
-Erase the savestate in slot %d? This cannot be undone. The game's own save is not touched.	Effacer le savestate de l’emplacement %d ? C’est définitif. La sauvegarde du jeu elle-même n’est pas touchée.
 Erase	Effacer
 Language	Langue
 DS original	DS d’origine
@@ -275,7 +266,7 @@ In Hybrid, the side of the window where the two small screens go.	En Hybride, le
 The window's size in multiples of the DS screens: ×2 is twice their size.	La taille de la fenêtre en multiples des écrans de la DS : ×2 fait deux fois leur taille.
 Pixel-perfect scaling	Agrandissement au pixel près
 Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest.	N’agrandit que par multiples entiers pour que chaque pixel ait la même taille ; des bandes noires remplissent le reste.
-How detailed the 3D is. DS original draws it at the DS's own size, 256 × 192 per screen; every other choice is that size times the small number. Auto picks, while you play, the highest one your processor keeps at full speed (up to ×8). Above 1024 × 768 it needs a processor with several cores.	Le niveau de détail de la 3D. « DS d’origine » la dessine à la taille de la DS, 256 × 192 par écran ; les autres choix multiplient cette taille par le petit nombre. « Auto » choisit pendant la partie la plus haute que votre processeur tient à pleine vitesse (jusqu’à ×8). Au-delà de 1024 × 768, il faut un processeur à plusieurs cœurs.
+How detailed the 3D is. DS original draws it at the DS's own size, 256 × 192 per screen; every other choice is that size times the small number. Auto picks, while you play, the highest one your processor keeps at full speed (up to ×8). Above 1024 × 768 it needs a processor with several cores.	Le niveau de détail de la 3D. « DS d’origine » la dessine à la taille de la DS, 256 × 192 par écran ; les autres choix multiplient cette taille par le petit nombre. « Auto » choisit pendant la partie la plus haute que ton processeur tient à pleine vitesse (jusqu’à ×8). Au-delà de 1024 × 768, il faut un processeur à plusieurs cœurs.
 Screen filter	Filtre d’écran
 Not used while Upscaling (FSR 1) is on.	Inutilisé tant que la mise à l’échelle (FSR 1) est activée.
 How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them slightly, Sharp keeps them crisp and even at any size, LCD adds the DS screen's grid.	Comment l’image est agrandie : Pixels garde des pixels carrés et nets, Doux les adoucit un peu, Net les garde nets et réguliers à toute taille, LCD ajoute la grille de l’écran de la DS.
@@ -288,7 +279,7 @@ Blends the pixels of the pictures on the 3D, which the DS did not do. Needs a 3D
 How the game shows its picture through your graphics card; Auto picks Direct3D 12 or Vulkan when it can. Used when the game starts.	Comment le jeu affiche son image par ta carte graphique ; Auto choisit Direct3D 12 ou Vulkan quand c’est possible. Pris en compte au lancement du jeu.
 Renderer	Moteur de rendu
 Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.	Il faut Direct3D 12 ou Vulkan : choisis-en un dans Moteur de rendu, puis relance le jeu.
-Edge smoothing (anti-aliasing)	Lissage des contours (anticrénelage)
+Edge smoothing (anti-aliasing)	Lissage des contours (anti-crénelage)
 Removes jagged edges. SMAA is sharper, FXAA is lighter on the GPU.	Supprime les bords en escalier. SMAA est plus net, FXAA est plus léger pour la carte graphique.
 Upscaling (FSR 1)	Mise à l’échelle (FSR 1)
 AMD FSR 1: upscales a lower resolution to your window; faster, slightly softer.	AMD FSR 1 : agrandit une résolution plus basse jusqu’à ta fenêtre ; plus rapide, un peu plus doux.
@@ -325,12 +316,11 @@ On	Activé
 Slots of the mods in use: %s	Emplacements des mods actifs : %s
 These slots are the game's without mods. Mods that change the game's files have their own slots, which come back when the same mods are on again.	Ces emplacements sont ceux du jeu sans mods. Les mods qui changent les fichiers du jeu ont leurs propres emplacements, qui reviennent quand les mêmes mods sont de nouveau activés.
 These slots go with the mods in use: %s. Other mods have their own slots; these come back when the same mods are on again.	Ces emplacements vont avec les mods actifs : %s. D’autres mods ont leurs propres emplacements ; ceux-ci reviennent quand les mêmes mods sont de nouveau activés.
-One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:10, 16:9, 21:9 or Off from your screen's shape.	Un écran en grand, l’autre en petit par-dessus, et la 3D élargie à la forme de l’écran (expérimental : les menus restent en 4:3) ; Auto choisit 16:10, 16:9, 21:9 ou Désactivé d’après la forme de votre écran.
+One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:10, 16:9, 21:9 or Off from your screen's shape.	Un écran en grand, l’autre en petit par-dessus, et la 3D élargie à la forme de l’écran (expérimental : les menus restent en 4:3) ; Auto choisit 16:10, 16:9, 21:9 ou Désactivé d’après la forme de ton écran.
 Where the small screen sits over the large one.	Où se place le petit écran sur le grand.
-With the mouse: drag the small screen with the right button to place it, turn the wheel over it to resize it, and double-click it with the right button to put it back at its default place and size.	À la souris : faites glisser le petit écran avec le bouton droit pour le placer, tournez la molette dessus pour changer sa taille, et double-cliquez dessus avec le bouton droit pour le remettre à sa place et à sa taille de base.
 The game data cannot be read:	Impossible de lire les données du jeu :
-Delete this file and start the game again to make it again from your dump, or reinstall the game from the launcher.	Supprimez ce fichier et relancez le jeu pour le refaire depuis votre dump, ou réinstallez le jeu depuis le launcher.
-Back where you left off	Reprise là où vous en étiez
+Delete this file and start the game again to make it again from your dump, or reinstall the game from the launcher.	Supprime ce fichier et relance le jeu pour le refaire depuis ton dump, ou réinstalle le jeu depuis le launcher.
+Back where you left off	Reprise là où tu en étais
 Phone fits both DS screens on the phone with the touch controls; the others are the PC layouts.	Téléphone place les deux écrans de la DS sur le téléphone avec les commandes tactiles ; les autres sont les dispositions du PC.
 Phone	Téléphone
 Screen arrangement	Placement des écrans
@@ -345,7 +335,7 @@ Size	Taille
 The size of the touch controls.	La taille des commandes tactiles.
 Hide after	Masquer après
 The touch controls fade out after this many seconds without a touch and come back at the next touch; 0 keeps them shown. The button with the eye hides them by hand.	Les commandes tactiles s'effacent après ce nombre de secondes sans toucher l'écran et reviennent au toucher suivant ; 0 les garde affichées. Le bouton à l'œil les cache à la main.
-Touch the bottom screen to use it as the stylus. The button with three bars opens the menu; Back does too.	Touchez l'écran du bas pour vous en servir comme du stylet. Le bouton aux trois barres ouvre le menu, la touche Retour aussi.
+Touch the bottom screen to use it as the stylus. The button with three bars opens the menu; Back does too.	Touche l'écran du bas pour t'en servir comme du stylet. Le bouton aux trois barres ouvre le menu, la touche Retour aussi.
 Frame rate	Images par seconde
 How many pictures per second the window shows. 30 fps shows every second frame while the game, its sound and its controls keep running at full speed: useful with frame generation tools (such as Lossless Scaling) to double 30 to 60 fps.	Nombre d’images affichées par seconde. 30 i/s affiche une image sur deux tandis que le jeu, le son et les commandes restent à pleine vitesse : utile avec les outils de génération d’images (comme Lossless Scaling) pour doubler de 30 à 60 i/s.
 60 fps	60 i/s
@@ -357,11 +347,11 @@ Second window	Deuxième fenêtre
 Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	Ouvre l'écran du bas dans une fenêtre séparée, à poser sur un autre moniteur ; la fermer revient à une seule fenêtre.
 : expected overlays/ovNNN.bin (ignored)	 : overlays/ovNNN.bin attendu (ignoré)
  [benchmark]	 [test de performance]
-Measuring ×%d (%d/%d): warming up (%d%%). Resume the game to continue.	Mesure de ×%d (%d/%d) : préparation (%d%%). Reprenez la partie pour continuer.
-Measuring ×%d (%d/%d): %d%%. Resume the game to continue.	Mesure de ×%d (%d/%d) : %d%%. Reprenez la partie pour continuer.
+Measuring ×%d (%d/%d): warming up (%d%%). Resume the game to continue.	Mesure de ×%d (%d/%d) : préparation (%d%%). Reprends la partie pour continuer.
+Measuring ×%d (%d/%d): %d%%. Resume the game to continue.	Mesure de ×%d (%d/%d) : %d%%. Reprends la partie pour continuer.
 Stop	Arrêter
 Performance benchmark	Test de performance
-Recommended 3D resolution: ×%d (no 3D frames observed: run during a 3D scene for full accuracy).	Résolution 3D recommandée : ×%d (aucune image 3D vue : lancez le test pendant une scène 3D pour un résultat précis).
+Recommended 3D resolution: ×%d (no 3D frames observed: run during a 3D scene for full accuracy).	Résolution 3D recommandée : ×%d (aucune image 3D vue : lance le test pendant une scène 3D pour un résultat précis).
 Recommended 3D resolution: ×%d (average %.1f ms, p95 %.1f ms).	Résolution 3D recommandée : ×%d (moyenne %.1f ms, p95 %.1f ms).
 Apply ×%d	Appliquer ×%d
 Run again	Relancer
@@ -448,3 +438,13 @@ Chat	Chat
 Shows the players around you while held.	Montre les joueurs autour de toi tant que tu le maintiens.
 Opens the chat line: Enter sends, Tab changes the channel, Escape closes it.	Ouvre la ligne du chat : Entrée envoie, Tab change de canal, Échap la ferme.
 Opens the online menu on your friends.	Ouvre le menu en ligne sur tes amis.
+In widescreen mode, hold the right click to place the small screen where you want, use the wheel over it to change its size, and double right-click to put it back at its default place and size.	En mode écran large, maintiens le clic droit pour placer le petit écran où tu veux, utilise la molette dessus pour changer sa taille et fais un double-clic droit pour le remettre à sa place et sa taille de base.
+Quick save %d	Sauvegarde rapide %d
+Erase this quick save	Effacer cette sauvegarde rapide
+A quick save keeps the game exactly as it is. It does not replace the game's own save.	Une sauvegarde rapide garde la partie exactement telle qu'elle est. Elle ne remplace pas la sauvegarde du jeu.
+Replace the quick save in slot %d?	Remplacer la sauvegarde rapide de l'emplacement %d ?
+Load the quick save in slot %d? Where you are now in the game is lost unless you saved it.	Charger la sauvegarde rapide de l'emplacement %d ? Là où tu en es dans le jeu sera perdu si tu ne l'as pas sauvegardé.
+Erase the quick save in slot %d? This cannot be undone. The game's own save is not touched.	Effacer la sauvegarde rapide de l'emplacement %d ? C'est définitif. La sauvegarde du jeu elle-même n'est pas touchée.
+Quick saves	Sauvegardes rapides
+Quick save	Sauvegarde rapide
+Quick load	Chargement rapide

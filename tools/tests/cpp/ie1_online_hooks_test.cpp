@@ -6,6 +6,7 @@
 //   ie1_online_hooks_test --live <url> <ticket>  -> runs live loopback WS session test
 #include <ntr/common.h>
 #include <ntr/ie1_online_hooks.h>
+#include <ntr/ie1_sprite_sheet.h>
 
 #include <atomic>
 #include <cctype>
@@ -15,6 +16,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -22,6 +25,13 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -1988,6 +1998,391 @@ void test_online_interface_state() {
     expect(!parse_online_save_status("not json", st), "online save: garbage refused");
 }
 
+// --- Online looks: IE1 field sprites read from the cartridge's files (synthetic data only) ------
+
+namespace looks_test {
+void put32(std::vector<uint8_t>& d, size_t at, uint32_t v) {
+    if (d.size() < at + 4) d.resize(at + 4);
+    for (int i = 0; i < 4; i++) d[at + i] = uint8_t(v >> (8 * i));
+}
+void put16(std::vector<uint8_t>& d, size_t at, uint16_t v) {
+    if (d.size() < at + 2) d.resize(at + 2);
+    d[at] = uint8_t(v);
+    d[at + 1] = uint8_t(v >> 8);
+}
+// LZ10 with literals only (8 per flag byte).
+std::vector<uint8_t> lz_literal(const std::vector<uint8_t>& raw) {
+    std::vector<uint8_t> out = {0x10, uint8_t(raw.size()), uint8_t(raw.size() >> 8), uint8_t(raw.size() >> 16)};
+    for (size_t i = 0; i < raw.size(); i += 8) {
+        out.push_back(0);
+        for (size_t k = i; k < std::min(raw.size(), i + 8); k++) out.push_back(raw[k]);
+    }
+    return out;
+}
+// A sprite file: 16 animations (one frame of cell 0; anim 6 mirrored; anim 10 plays cells 0
+// then 1, 4 frames each) and two cells: a 16x16 square of colour `c` at (8, 0), and an 8x8
+// square of colour c + 1 at (0, 24).
+std::vector<uint8_t> sprite_file(uint8_t c) {
+    std::vector<uint8_t> a;  // section 0
+    put32(a, 0, 0x10);       // animation table
+    const size_t anims = 0x10;
+    put32(a, anims, 16);
+    size_t at = anims + 4 + 16 * 4;
+    for (uint32_t i = 0; i < 16; i++) {
+        put32(a, anims + 4 + 4 * i, uint32_t(at));
+        const uint32_t frames = i == 10 ? 2 : 1;
+        put32(a, at, frames);
+        put32(a, at + 4, i == 6 ? 0x10000000u : 0u);
+        for (uint32_t f = 0; f < frames; f++) {
+            put32(a, at + 8 + 8 * f, f | ((f + 1) % frames) << 16);
+            put32(a, at + 12 + 8 * f, 4);
+        }
+        at += 8 + 8 * frames;
+    }
+    const size_t cells = at;
+    put32(a, 4, uint32_t(cells));
+    put16(a, cells, 2);
+    const size_t c0 = cells + 12, c1 = c0 + 28;
+    put32(a, cells + 4, uint32_t(c0));
+    put32(a, cells + 8, uint32_t(c1));
+    // cell 0: one 16x16 piece (attr1 size 1) at (8, 0), pixels at 0
+    put32(a, c0 + 8, 1);
+    put16(a, c0 + 12, 8);
+    put16(a, c0 + 14, 0);
+    put32(a, c0 + 16, 0x40000000);
+    put32(a, c0 + 20, 0x00010001);
+    put32(a, c0 + 24, 0);
+    // cell 1: one 8x8 piece (square, size 0) at (0, 24), pixels at 128
+    put32(a, c1 + 8, 1);
+    put16(a, c1 + 12, 0);
+    put16(a, c1 + 14, 24);
+    put32(a, c1 + 16, 0);
+    put32(a, c1 + 20, 0);
+    put32(a, c1 + 24, 128);
+    std::vector<uint8_t> pix(128, uint8_t(c | c << 4));
+    pix.resize(160, uint8_t((c + 1) | (c + 1) << 4));
+    std::vector<uint8_t> f;
+    put32(f, 0, 2);
+    put32(f, 4, 0x20);
+    put32(f, 8, uint32_t(a.size()));
+    put32(f, 12, uint32_t(0x20 + a.size()));
+    put32(f, 16, uint32_t(pix.size()));
+    f.resize(0x20);
+    f.insert(f.end(), a.begin(), a.end());
+    f.insert(f.end(), pix.begin(), pix.end());
+    return f;
+}
+std::vector<uint8_t> pack_header(size_t count) {
+    std::vector<uint8_t> h(0x30, 0);
+    std::memcpy(h.data(), "PackNum 20080626", 16);
+    put16(h, 0x16, uint16_t(count));
+    return h;
+}
+}  // namespace looks_test
+
+void test_online_looks() {
+    using namespace looks_test;
+    // LZ10: literals and a back reference ("abcabcabc").
+    std::vector<uint8_t> out;
+    const std::vector<uint8_t> lz = {0x10, 9, 0, 0, 0x10, 'a', 'b', 'c', 0x30, 0x02};
+    expect(ie1_lz10_decompress(lz.data(), lz.size(), out) && std::string(out.begin(), out.end()) == "abcabcabc",
+           "looks: lz10 back reference");
+    expect(!ie1_lz10_decompress(lz.data(), 6, out), "looks: lz10 truncated refused");
+
+    // A character (ID 10): head 7 (key 750), head palette 3, outfit 2 -> body 5 (key 10550), palette 9.
+    std::vector<uint8_t> unitbase(0x60 * 3, 0), wearset(12 * 3, 0);
+    put16(unitbase, 0x60 * 2 + 0x42, 10);
+    put16(unitbase, 0x60 * 2 + 0x48, 7);
+    put16(unitbase, 0x60 * 2 + 0x4A, 3);
+    put16(unitbase, 0x60 * 2 + 0x50, 2);
+    unitbase[0x60 * 2 + 0x54] = 1;
+    wearset[12 * 2 + 4] = 5;
+    put16(wearset, 12 * 2 + 6, 9);
+    Ie1LookKeys k;
+    expect(ie1_look_keys(unitbase, wearset, 10, k) && k.head == 750 && k.head_palette == 3 && k.body == 10550 &&
+               k.body_palette == 9,
+           "looks: keys as the game computes them");
+    expect(!ie1_look_keys(unitbase, wearset, 11, k), "looks: unknown character");
+
+    auto sprite_pack = [](uint32_t key, uint8_t colour, Ie1SpritePack& p) {
+        std::vector<uint8_t> h = pack_header(1), b = lz_literal(sprite_file(colour));
+        put32(h, 0x30, key);
+        put32(h, 0x34, 0);
+        put32(h, 0x38, uint32_t(b.size()));
+        return p.parse(h, b, false);
+    };
+    auto palette_pack = [](uint32_t key, uint16_t base, Ie1SpritePack& p) {
+        std::vector<uint8_t> h = pack_header(2), b(64, 0);
+        put32(h, 0x30, key - 1);
+        put32(h, 0x34, key);
+        for (int i = 0; i < 16; i++) put16(b, 32 + 2 * i, uint16_t(base + i));
+        return p.parse(h, b, true);
+    };
+    Ie1SpritePack heads, bodies, hpal, bpal;
+    expect(sprite_pack(750, 1, heads) && sprite_pack(10550, 4, bodies) && palette_pack(3, 0x100, hpal) &&
+               palette_pack(9, 0x200, bpal),
+           "looks: packs parse");
+    Ie1CharacterSprite sp;
+    expect(sp.load_from(unitbase, wearset, heads, hpal, bodies, bpal, 10) && sp.loaded(), "looks: character loads");
+    Ie1CharacterSprite missing;
+    expect(!missing.load_from(unitbase, wearset, heads, hpal, bodies, hpal, 10), "looks: a missing palette fails");
+
+    std::vector<uint8_t> px;
+    auto colour_at = [&](int x, int y) {
+        const uint8_t* t = &px[size_t(y * 32 + x) * 4];
+        return t[3] ? int(t[0] | t[1] << 5 | t[2] << 10) : -1;
+    };
+    // Idle south: the head (drawn last) covers the body's square.
+    expect(sp.render(ie1_sprite_anim_index(4, 0), 0, px) && px.size() == 32 * 32 * 4, "looks: renders 32x32");
+    expect(colour_at(8, 0) == 0x101 && colour_at(23, 15) == 0x101 && colour_at(7, 0) == -1 && colour_at(24, 0) == -1,
+           "looks: head square, colour 1 of the head palette, transparent around");
+    // Facing 6 (west) is mirrored: the 16x16 square moves to x 8..23 mirrored = 8..23 (centred), so
+    // check with the walk cycle's second cell instead: anim 10 (walk east) frame 2 at t 4..7.
+    expect(ie1_sprite_anim_index(2, 1) == 10 && ie1_sprite_anim_index(2, 2) == 10 && ie1_sprite_anim_index(6, 0) == 6,
+           "looks: animation index (idle 0-7, walk and run 8-15)");
+    expect(sp.frame_id(10, 0) != sp.frame_id(10, 4) && sp.frame_id(10, 0) == sp.frame_id(10, 8),
+           "looks: the walk loops over its frames");
+    expect(sp.render(10, 5, px) && colour_at(0, 24) == 0x102 && colour_at(7, 31) == 0x102 && colour_at(8, 24) == -1,
+           "looks: second frame draws the 8x8 cell (head palette colour 2 over the body's)");
+    expect(sp.frame_id(99, 0) == -1 && !sp.render(99, 0, px), "looks: unknown animation");
+
+    // With the real files of a dump (development only: IE1_EXTRACT_FILES=<.../files>), Axel loads.
+    if (const char* dir = std::getenv("IE1_EXTRACT_FILES"); dir && *dir) {
+        auto finder = [&](std::string_view suffix, std::vector<uint8_t>& bytes) {
+            std::string path = std::string(dir) + "/" + std::string(suffix);
+            if (suffix == "/unitbase.dat") path = std::string(dir) + "/data_iz/logic/fr/unitbase.dat";
+            std::ifstream f(path, std::ios::binary);
+            if (!f) return false;
+            bytes.assign(std::istreambuf_iterator<char>(f), {});
+            return true;
+        };
+        Ie1CharacterSprite axel;
+        expect(axel.load(finder, 10), "looks (dump): Axel loads");
+        size_t opaque = 0;
+        expect(axel.render(ie1_sprite_anim_index(4, 1), 3, px), "looks (dump): Axel walks south");
+        for (size_t i = 3; i < px.size(); i += 4) opaque += px[i] != 0;
+        expect(opaque > 150 && opaque < 1024, "looks (dump): a character-sized picture");
+    }
+}
+
+// --- Reconnection without restarting the game (docs/online/IE1-RECONNECT.md) ----------------
+
+#ifndef _WIN32
+// A stand-in for the launcher's ticket endpoint: answers `status` + `body` to every request
+// that carries the right key, 401 otherwise; counts the requests.
+class FakeTicketEndpoint {
+public:
+    FakeTicketEndpoint() {
+        fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        a.sin_port = 0;
+        ::bind(fd_, reinterpret_cast<sockaddr*>(&a), sizeof a);
+        ::listen(fd_, 8);
+        socklen_t len = sizeof a;
+        ::getsockname(fd_, reinterpret_cast<sockaddr*>(&a), &len);
+        port_ = ntohs(a.sin_port);
+        thread_ = std::thread([this] { serve(); });
+    }
+    ~FakeTicketEndpoint() {
+        stop_ = true;
+        ::shutdown(fd_, SHUT_RDWR);
+        ::close(fd_);
+        if (thread_.joinable()) thread_.join();
+    }
+    std::string url() const { return "http://127.0.0.1:" + std::to_string(port_) + "/v1/online/ticket-refresh"; }
+    void answer(int status, std::string body) {
+        std::lock_guard<std::mutex> lk(mu_);
+        status_ = status;
+        body_ = std::move(body);
+    }
+    int requests() const { return requests_.load(); }
+
+private:
+    void serve() {
+        while (!stop_) {
+            const int c = ::accept(fd_, nullptr, nullptr);
+            if (c < 0) return;
+            std::string req;
+            char buf[512];
+            while (req.find("\r\n\r\n") == std::string::npos) {
+                const ssize_t n = ::recv(c, buf, sizeof buf, 0);
+                if (n <= 0) break;
+                req.append(buf, size_t(n));
+            }
+            requests_++;
+            int status;
+            std::string body;
+            {
+                std::lock_guard<std::mutex> lk(mu_);
+                status = status_;
+                body = body_;
+            }
+            if (req.rfind("GET /v1/online/ticket-refresh HTTP/1.1\r\n", 0) != 0 ||
+                req.find("\r\nAuthorization: Bearer test-key-123\r\n") == std::string::npos) {
+                status = 401;
+                body = R"({"error":"unauthorized"})";
+            }
+            const std::string resp = "HTTP/1.1 " + std::to_string(status) + " X\r\nContent-Type: application/json\r\n" +
+                                     "Content-Length: " + std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+            ::send(c, resp.data(), resp.size(), 0);
+            ::close(c);
+        }
+    }
+    int fd_ = -1;
+    uint16_t port_ = 0;
+    std::thread thread_;
+    std::atomic<bool> stop_{false};
+    std::atomic<int> requests_{0};
+    std::mutex mu_;
+    int status_ = 200;
+    std::string body_;
+};
+
+// A gateway that welcomes, then (the first `drops` times) drops the connection.
+class DroppingTransport final : public OnlineTransport {
+public:
+    DroppingTransport(std::vector<ServerMessage> msgs, bool drop) : inner_(std::move(msgs)), drop_(drop) {}
+    bool connect(const ParsedServerUrl& u, uint32_t t) override { return inner_.connect(u, t); }
+    void close() override { inner_.close(); }
+    bool is_connected() const override { return inner_.is_connected(); }
+    TransportIoResult read_nonblocking(uint8_t* buf, size_t cap, size_t& out) override {
+        const TransportIoResult r = inner_.read_nonblocking(buf, cap, out);
+        if (r == TransportIoResult::Ok) delivered_ = true;
+        if (r == TransportIoResult::WouldBlock && drop_ && delivered_) {
+            if (++idle_reads_ > 20) return TransportIoResult::Disconnected;
+        }
+        return r;
+    }
+    TransportIoResult write_nonblocking(const uint8_t* buf, size_t len, size_t& out) override {
+        return inner_.write_nonblocking(buf, len, out);
+    }
+    bool poll_ready(uint32_t timeout_ms, bool w) override { return inner_.poll_ready(timeout_ms, w); }
+
+private:
+    MockWssTransport inner_;
+    bool drop_;
+    bool delivered_ = false;
+    int idle_reads_ = 0;
+};
+#endif
+
+void test_reconnect() {
+    // The policy: waits 1, 2, 4, 8, 15 then 30 s; a welcome starts over; final errors stop it.
+    {
+        OnlineReconnectPolicy p;
+        expect(!p.due(10'000), "reconnect: the drop itself only starts the first wait");
+        expect(!p.due(10'999) && p.due(11'000), "reconnect: first try after 1 s");
+        p.tried(11'000);
+        expect(!p.due(12'999) && p.due(13'000), "reconnect: second try 2 s later");
+        p.tried(13'000);
+        p.tried(17'000);
+        p.tried(25'000);
+        p.tried(40'000);
+        expect(p.next_at_ms() == 70'000, "reconnect: the wait stops growing at 30 s");
+        p.on_connected();
+        expect(p.attempts() == 0 && !p.due(80'000) && p.due(81'000), "reconnect: a welcome starts over");
+        for (uint32_t i = 0; i < OnlineReconnectPolicy::kMaxAttempts; i++) p.tried(100'000 + i);
+        expect(p.gave_up() && !p.due(10'000'000), "reconnect: gives up after kMaxAttempts tries");
+        OnlineReconnectPolicy q;
+        q.stop_for_good();
+        expect(q.gave_up(), "reconnect: stopped for good");
+        expect(OnlineReconnectPolicy::is_final_error("session_replaced") &&
+                   OnlineReconnectPolicy::is_final_error("account_banned") &&
+                   !OnlineReconnectPolicy::is_final_error("invalid_ticket") &&
+                   !OnlineReconnectPolicy::is_final_error("rate_limited"),
+               "reconnect: final server errors");
+    }
+#ifndef _WIN32
+    // The launcher's endpoint: a ticket, the queue, a wrong key, nothing listening, not loopback.
+    {
+        FakeTicketEndpoint ep;
+        std::string t;
+        ep.answer(200, R"({"ticket":"iet_FRESH_RECONNECT_SECRET","ws_path":"/v1/online/ws"})");
+        expect(fetch_launcher_ticket(ep.url(), "test-key-123", t) == TicketFetchResult::Ok &&
+                   t == "iet_FRESH_RECONNECT_SECRET",
+               "ticket fetch: fresh ticket");
+        expect(fetch_launcher_ticket(ep.url(), "wrong-key", t) == TicketFetchResult::Refused && t.empty(),
+               "ticket fetch: wrong key refused");
+        ep.answer(202, R"({"status":"queued","position":2})");
+        expect(fetch_launcher_ticket(ep.url(), "test-key-123", t) == TicketFetchResult::Queued, "ticket fetch: queued");
+        ep.answer(200, R"({"nope":1})");
+        expect(fetch_launcher_ticket(ep.url(), "test-key-123", t) == TicketFetchResult::Unavailable,
+               "ticket fetch: an answer without ticket");
+        expect(fetch_launcher_ticket("http://example.org/v1/online/ticket-refresh", "test-key-123", t, 200) ==
+                   TicketFetchResult::Unavailable,
+               "ticket fetch: never off the PC");
+        expect(fetch_launcher_ticket("https://127.0.0.1:1/x", "test-key-123", t, 200) == TicketFetchResult::Unavailable,
+               "ticket fetch: http only");
+    }
+    // The whole loop: welcomed, dropped, a new ticket from the launcher, welcomed again.
+    {
+        FakeTicketEndpoint ep;
+        ep.answer(200, R"({"ticket":"iet_NEVER_LEAK_RECONNECT_SECRET"})");
+        std::atomic<int> connections{0};
+        OnlineSessionController ctrl;
+        OnlineConfig cfg;
+        cfg.server_url = "ws://127.0.0.1:9/v1/online/ws";
+        cfg.ticket = "iet_NEVER_LEAK_MOCK_SECRET_3";
+        OnlineSessionOptions opts;
+        opts.bridge_options.keepalive_interval_ms = 0;
+        opts.bridge_options.transport_factory = [&connections](const ParsedServerUrl&) {
+            const int n = ++connections;
+            return std::make_unique<DroppingTransport>(
+                std::vector<ServerMessage>{ServerWelcome{"char-r", "Mark", Cartridge::Ie1Fr, 4, 2, 2, 200, false, 10}},
+                n == 1);
+        };
+        expect(ctrl.start("YEEF", cfg, opts), "reconnect loop: start");
+        ctrl.set_ticket_source(ep.url(), "test-key-123");
+        bool dropped = false, back = false;
+        uint64_t now = 1000;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (std::chrono::steady_clock::now() < deadline) {
+            ctrl.tick(now);
+            if (ctrl.state() == OnlineState::Disconnected) dropped = true;
+            if (dropped && connections.load() == 2 && ctrl.state() == OnlineState::Connected &&
+                ctrl.reconnect_policy().attempts() == 0) {
+                back = true;
+                break;
+            }
+            now += 50;
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        expect(dropped, "reconnect loop: the drop is seen");
+        expect(back, "reconnect loop: welcomed again on a new connection without a restart");
+        expect(ep.requests() == 1, "reconnect loop: one ticket asked for");
+        ctrl.stop();
+    }
+    // A refused ticket (signed out) stops the tries; the player is told.
+    {
+        FakeTicketEndpoint ep;
+        OnlineSessionController ctrl;
+        OnlineConfig cfg;
+        cfg.server_url = "ws://127.0.0.1:9/v1/online/ws";
+        cfg.ticket = "iet_NEVER_LEAK_MOCK_SECRET_3";
+        OnlineSessionOptions opts;
+        opts.bridge_options.keepalive_interval_ms = 0;
+        opts.bridge_options.transport_factory = [](const ParsedServerUrl&) {
+            return std::make_unique<DroppingTransport>(
+                std::vector<ServerMessage>{ServerWelcome{"char-r", "Mark", Cartridge::Ie1Fr, 4, 2, 2, 200, false, 1}},
+                true);
+        };
+        expect(ctrl.start("YEEF", cfg, opts), "reconnect refused: start");
+        ctrl.set_ticket_source(ep.url(), "wrong-key");
+        uint64_t now = 1000;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (std::chrono::steady_clock::now() < deadline && !ctrl.reconnect_policy().gave_up()) {
+            ctrl.tick(now);
+            now += 50;
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        expect(ctrl.reconnect_policy().gave_up() && ep.requests() == 1, "reconnect refused: one try, then stopped");
+        ctrl.stop();
+    }
+#endif
+}
+
 int main(int argc, char** argv) {
     if (argc == 4 && std::strcmp(argv[1], "--live") == 0) {
         return run_live_integration(argv[2], argv[3]);
@@ -2004,6 +2399,9 @@ int main(int argc, char** argv) {
     test_remote_player_sprites();
     test_fair_play_notices();
     test_online_interface_state();
+    test_reconnect();
+    test_online_looks();
+    verify_log_hygiene("iet_NEVER_LEAK_RECONNECT_SECRET");
     verify_log_hygiene("iet_NEVER_LEAK_MOCK_SECRET_1");
     verify_log_hygiene("iet_NEVER_LEAK_MOCK_SECRET_2");
     verify_log_hygiene("iet_NEVER_LEAK_MOCK_SECRET_3");

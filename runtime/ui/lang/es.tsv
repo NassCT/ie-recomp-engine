@@ -132,8 +132,6 @@ Auto-A (hold)	A automático (mantener)
 Auto-A (toggle)	A automático (activar/desactivar)
 Screenshot	Captura de pantalla
 Report a problem	Informar de un problema
-Save savestate	Guardado rápido
-Load savestate	Carga rápida
 Previous slot	Ranura anterior
 Next slot	Ranura siguiente
 Rewind (hold)	Rebobinado (mantener)
@@ -189,12 +187,9 @@ Options	Opciones
 %d options	%d opciones
 No mod in use has options. Mods are added and turned on in the launcher.	Ningún mod activo tiene opciones. Los mods se añaden y activan en el lanzador.
 Nothing saved here yet	Todavía no hay nada guardado aquí
-A savestate keeps the game exactly as it is. It does not replace the game's own save.	Un guardado rápido conserva el juego exactamente como está. No sustituye a la partida guardada del juego.
 During the game: 	Durante la partida: 
 saves	guarda
 loads (the yellow slot).	carga (la ranura amarilla).
-Replace the savestate in slot %d?	¿Sustituir el guardado rápido de la ranura %d?
-Savestates	Guardados rápidos
 Display	Pantalla
 Sound	Sonido
 General	General
@@ -227,7 +222,6 @@ Linear	Lineal
 Cubic	Cúbico
  is not a music/<track>.wav file (ignored)	 no es un archivo music/<pista>.wav (ignorado)
  is outside files/, overlays/, hd/ and music/ (ignored)	 está fuera de files/, overlays/, hd/ y music/ (ignorado)
-Savestate %d	Guardado rápido %d
 Port features and notifications	Funciones del port y notificaciones
 Swap the screens	Intercambiar pantallas
 Small screen	Pantalla pequeña
@@ -262,9 +256,6 @@ Mods	Mods
 Touch (hold)	Tocar (mantener)
 Tap	Toque
 Could not erase slot 	No se pudo borrar la ranura 
-Erase this savestate	Borrar este guardado rápido
-Load the savestate in slot %d? Where you are now in the game is lost unless you saved it.	¿Cargar el guardado rápido de la ranura %d? Perderás el punto actual de la partida si no la has guardado.
-Erase the savestate in slot %d? This cannot be undone. The game's own save is not touched.	¿Borrar el guardado rápido de la ranura %d? Esta acción no se puede deshacer. La partida guardada del juego no se toca.
 Erase	Borrar
 Language	Idioma
 DS original	DS original
@@ -328,7 +319,6 @@ These slots are the game's without mods. Mods that change the game's files have 
 These slots go with the mods in use: %s. Other mods have their own slots; these come back when the same mods are on again.	Estas ranuras corresponden a los mods activos: %s. Otros mods tienen sus propias ranuras; estas vuelven al activar los mismos mods de nuevo.
 One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:10, 16:9, 21:9 or Off from your screen's shape.	Una pantalla grande con la otra pequeña encima y el 3D ampliado a la forma de la pantalla (experimental: los menús siguen en 4:3); Auto elige 16:10, 16:9, 21:9 o Desactivado según la forma de tu pantalla.
 Where the small screen sits over the large one.	Dónde se coloca la pantalla pequeña sobre la grande.
-With the mouse: drag the small screen with the right button to place it, turn the wheel over it to resize it, and double-click it with the right button to put it back at its default place and size.	Con el ratón: arrastra la pantalla pequeña con el botón derecho para colocarla, gira la rueda encima para cambiar su tamaño y haz doble clic con el botón derecho para devolverla a su posición y tamaño iniciales.
 The game data cannot be read:	No se pueden leer los datos del juego:
 Delete this file and start the game again to make it again from your dump, or reinstall the game from the launcher.	Borra este archivo y reinicia el juego para crearlo de nuevo desde tu dump, o reinstala el juego desde el lanzador.
 Back where you left off	De vuelta donde lo dejaste
@@ -449,3 +439,13 @@ Chat	Chat
 Shows the players around you while held.	Muestra a los jugadores a tu alrededor mientras lo mantienes.
 Opens the chat line: Enter sends, Tab changes the channel, Escape closes it.	Abre la línea del chat: Intro envía, Tab cambia de canal, Esc la cierra.
 Opens the online menu on your friends.	Abre el menú en línea en tus amigos.
+In widescreen mode, hold the right click to place the small screen where you want, use the wheel over it to change its size, and double right-click to put it back at its default place and size.	En modo pantalla panorámica, mantén pulsado el clic derecho para colocar la pantalla pequeña donde quieras, usa la rueda encima para cambiar su tamaño y haz doble clic derecho para devolverla a su posición y tamaño originales.
+Quick save %d	Guardado rápido %d
+Erase this quick save	Borrar este guardado rápido
+A quick save keeps the game exactly as it is. It does not replace the game's own save.	Un guardado rápido conserva la partida exactamente como está. No sustituye a la partida guardada del juego.
+Replace the quick save in slot %d?	¿Sustituir el guardado rápido de la ranura %d?
+Load the quick save in slot %d? Where you are now in the game is lost unless you saved it.	¿Cargar el guardado rápido de la ranura %d? Perderás el progreso actual si no lo has guardado.
+Erase the quick save in slot %d? This cannot be undone. The game's own save is not touched.	¿Borrar el guardado rápido de la ranura %d? No se puede deshacer. La partida guardada del juego no se toca.
+Quick saves	Guardados rápidos
+Quick save	Guardado rápido
+Quick load	Carga rápida

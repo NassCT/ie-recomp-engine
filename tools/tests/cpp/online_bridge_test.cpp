@@ -826,6 +826,38 @@ void test_protocol_codec_all_variants() {
         std::string(R"({"type":"match_reconnected","session":)") + snap_json + R"(,"your_side":"away","last_ack_seq":41})",
         "golden server: match_reconnected");
 
+    // Looks (server IE1_LOOKS): sent in welcome and every presence; older servers omit them (Mark).
+    {
+        ServerMessage m;
+        expect(decode_server_message(
+                   R"({"type":"player_moved","character_id":"c","name":"Axel","cartridge":"YEEP","map_id":3,"channel_id":1,"x":1,"y":0,"z":2,"dir":2,"anim":1,"busy":false,"look":10})",
+                   m) &&
+                   std::get<ServerPlayerMoved>(m).presence.look == 10,
+               "look: player_moved carries the look");
+        expect(decode_server_message(
+                   R"({"type":"player_moved","character_id":"c","name":"Axel","cartridge":"YEEP","map_id":3,"channel_id":1,"x":1,"y":0,"z":2,"dir":2,"anim":1,"busy":false})",
+                   m) &&
+                   std::get<ServerPlayerMoved>(m).presence.look == kDefaultLook,
+               "look: a presence without look is Mark");
+        expect(!decode_server_message(
+                   R"({"type":"player_moved","character_id":"c","name":"Axel","cartridge":"YEEP","map_id":3,"channel_id":1,"x":1,"y":0,"z":2,"dir":2,"anim":1,"busy":false,"look":70000})",
+                   m),
+               "look: out of range refused");
+        expect(decode_server_message(
+                   R"({"type":"welcome","character_id":"c","name":"Jude","cartridge":"YEEF","map_id":1,"channel_id":1,"online_players":2,"max_players":100,"chat_restricted_by_age":false,"look":30})",
+                   m) &&
+                   std::get<ServerWelcome>(m).look == 30,
+               "look: welcome carries the player's own look");
+        RemotePlayerTracker t;
+        t.set_local_context("me", 3, 1);
+        PlayerPresence jude{"j", "Jude", Cartridge::Ie1Fr, 3, 1, 0, 0, 0, 0, 0, false, 30};
+        t.apply_server_message(ServerPresenceSnapshot{3, 1, {jude}}, 1000);
+        expect(t.find("j") && t.find("j")->sprite_id == 30, "look: snapshot sets the sprite");
+        jude.look = 10;
+        t.apply_player_moved(jude, 1100);
+        expect(t.find("j") && t.find("j")->sprite_id == 10, "look: a move updates the sprite");
+    }
+
     // Verify exact flattened wire layout for ServerPlayerMoved (matches Rust serde newtype variant).
     std::string moved_json;
     expect(encode_server_message(ServerPlayerMoved{p1}, moved_json), "server player_moved encode");
