@@ -1189,9 +1189,9 @@ void sound_state(StateIo& io) {
     io.value(g_alarms);
     io.value(g_work_area);
     io.value(g_master_volume);
+    native_music_state(io);  // before the clock and the frame's samples, which end the section
     io.value(g_mixed_until);
     io.vector(g_frame_samples);
-    native_music_state(io);
     if (io.loading()) {  // the channels' banks again; the mods' tracks start over
         g_stream.clear();  // the stream playing is the game's until the next one
         g_stream_ring.clear();

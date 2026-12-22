@@ -982,7 +982,7 @@ inline constexpr UiText kUiJapanese[] = {
     {"The game's volume, from 0 (silent) to 100.",
      "ゲームの音量。0（無音）〜100。"},
     {"The music is played by the port's own sequencer, in high quality, instead of the DS sound chip. Sound effects and voices stay the same.",
-     "DS のサウンドチップの代わりに、移植版独自のシーケンサーが高音質で音楽を演奏します。効果音と音声は変わりません。"},
+     "DS のサウンドチップの代わりに、移植版専用のシーケンサーが高音質で音楽をかなでます。SE とボイスは変わりません。"},
     {"The pause menu's language; the game's own text stays in the cartridge's language.",
      "ポーズメニューの言語。ゲーム本来の文章はカートリッジの言語のままです。"},
     {"The replay cannot start now",
