@@ -644,3 +644,32 @@ Yes	Ja
 No	Nein
 The server is getting your game ready.	Der Server bereitet dein Spiel vor.
 The server keeps your game as you play	Der Server speichert dein Spiel, während du spielst
+Warm-up	Aufwärmen
+First half	Erste Halbzeit
+Half-time	Halbzeitpause
+Second half	Zweite Halbzeit
+Extra time	Verlängerung
+Penalty shoot-out	Elfmeterschießen
+Full time	Abpfiff
+Match disputed (Elo %s)	Spiel angefochten (Elo %s)
+Match cancelled (Elo %s)	Spiel abgesagt (Elo %s)
+Match completed (Elo %s)	Spiel beendet (Elo %s)
+Disconnected	Getrennt
+Reconnecting...	Verbindung wird wiederhergestellt...
+Reconnected	Wieder verbunden
+Room %s joined	Raum %s beigetreten
+Match vs %s (%s)	Spiel gegen %s (%s)
+Challenge from %s	Herausforderung von %s
+Match challenge declined	Herausforderung abgelehnt
+Match live: %s vs %s	Spiel läuft: %s gegen %s
+GOAL! %s-%s	TOR! %s-%s
+Match aborted: sync mismatch	Spiel abgebrochen: Die beiden Spiele sind nicht mehr synchron
+Sync check mismatch (%s/%s)	Synchronisationsabweichung (%s/%s)
+Spectating %s vs %s	Du siehst %s gegen %s
+Spectating ended	Zuschauen beendet
+Player disconnected: %s s to come back	Spieler getrennt: %s s zum Zurückkehren
+Player reconnected	Spieler wieder verbunden
+Match resumed (%s-%s)	Spiel fortgesetzt (%s-%s)
+Party invite from %s	%s lädt dich in die Gruppe ein
+Trade completed	Tausch abgeschlossen
+Trade cancelled	Tausch abgebrochen

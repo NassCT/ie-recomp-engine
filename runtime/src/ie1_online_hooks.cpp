@@ -1020,6 +1020,21 @@ size_t ie1_ghost_test_npcs(const Arm9RamView& ram, const Ie1OverworldAddresses& 
     return added;
 }
 
+std::string fill_notice(std::string_view text, const std::vector<std::string>& args) {
+    std::string out;
+    size_t next = 0;
+    for (size_t at = 0; at < text.size(); ++at) {
+        if (text.substr(at, 2) != "%s") {
+            out.push_back(text[at]);
+            continue;
+        }
+        if (next < args.size()) out += args[next];
+        ++next;
+        ++at;
+    }
+    return out;
+}
+
 std::string sanitize_hud_text(std::string_view input, size_t max_chars) {
     if (max_chars == 0 || input.empty()) return {};
 
@@ -1253,6 +1268,8 @@ void OnlineSessionController::reset_session_state() noexcept {
     queue_len_ = 0;
     estimated_wait_secs_ = 0;
     notice_text_.clear();
+    notice_key_ = nullptr;
+    notice_args_.clear();
     notice_expires_ms_ = 0;
     moderation_ = ChatModeration::None;
     moderation_since_ms_ = 0;
@@ -1425,6 +1442,36 @@ std::vector<FriendPresence> OnlineSessionController::friends() const {
     return out;
 }
 
+namespace {
+
+// Marks a notice for tools/ui_lang.py. The pause menu's L() translates it when it is drawn: here the language is unknown.
+constexpr const char* L(const char* en) { return en; }
+
+const char* phase_notice(MatchPhase phase) {
+    switch (phase) {
+        case MatchPhase::Warmup: return L("Warm-up");
+        case MatchPhase::FirstHalf: return L("First half");
+        case MatchPhase::HalfTime: return L("Half-time");
+        case MatchPhase::SecondHalf: return L("Second half");
+        case MatchPhase::ExtraTime: return L("Extra time");
+        case MatchPhase::Penalties: return L("Penalty shoot-out");
+        case MatchPhase::Finished: return L("Full time");
+    }
+    return L("Warm-up");
+}
+
+const char* result_notice(MatchStatus status) {
+    switch (status) {
+        case MatchStatus::Active:
+        case MatchStatus::Completed: break;
+        case MatchStatus::Disputed: return L("Match disputed (Elo %s)");
+        case MatchStatus::Cancelled: return L("Match cancelled (Elo %s)");
+    }
+    return L("Match completed (Elo %s)");
+}
+
+}  // namespace
+
 void OnlineSessionController::set_notice(std::string text, uint64_t now_ms) {
     if (notice_ttl_ms_ == 0) {
         notice_text_.clear();
@@ -1434,8 +1481,18 @@ void OnlineSessionController::set_notice(std::string text, uint64_t now_ms) {
     std::string clean = sanitize_hud_text(text, kMaxHudNoticeChars);
     if (clean.empty()) return;
     notice_text_ = std::move(clean);
+    notice_key_ = nullptr;
+    notice_args_.clear();
     notice_is_chat_ = false;
     notice_expires_ms_ = saturating_add_u64(now_ms, notice_ttl_ms_);
+}
+
+void OnlineSessionController::set_notice_text(const char* text, std::vector<std::string> args, uint64_t now_ms) {
+    for (std::string& arg : args) arg = sanitize_hud_text(arg, kMaxHudNoticeChars);  // names come from the network
+    set_notice(fill_notice(text, args), now_ms);
+    if (notice_ttl_ms_ == 0) return;
+    notice_key_ = text;
+    notice_args_ = std::move(args);
 }
 
 bool OnlineSessionController::start_from_env(std::string_view game_code_or_id,
@@ -1549,7 +1606,7 @@ void OnlineSessionController::tick_reconnect(uint64_t now_ms) {
             told_disconnected_ = true;
             const bool no_endpoint = ticket_url_.empty();
             NTR_LOG("[online] disconnected%s\n", no_endpoint ? " (no launcher reconnection endpoint)" : ", no more tries");
-            set_notice("Disconnected", now_ms);
+            set_notice_text(L("Disconnected"), {}, now_ms);
         }
         return;
     }
@@ -1584,7 +1641,7 @@ void OnlineSessionController::tick_reconnect(uint64_t now_ms) {
     }
     if (!reconnect_.due(now_ms)) return;
     reconnect_.tried(now_ms);
-    if (reconnect_.attempts() == 1) set_notice("Reconnecting...", now_ms);
+    if (reconnect_.attempts() == 1) set_notice_text(L("Reconnecting..."), {}, now_ms);
     ticket_fetch_ = std::make_shared<std::future<std::pair<TicketFetchResult, std::string>>>(
         std::async(std::launch::async, [url = ticket_url_, key = ticket_key_]() mutable {
             std::string t;
@@ -1685,7 +1742,7 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
     if (const auto* w = std::get_if<ServerWelcome>(&msg)) {
         if (reconnect_.attempts() > 0) {
             NTR_LOG("[online] reconnected after %u tries\n", unsigned(reconnect_.attempts()));
-            set_notice("Reconnected", now_ms);
+            set_notice_text(L("Reconnected"), {}, now_ms);
         }
         reconnect_.on_connected();
         told_disconnected_ = false;
@@ -1788,50 +1845,45 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
     }
 
     if (const auto* room = std::get_if<ServerRoomJoined>(&msg)) {
-        set_notice("Room " + room->code + " joined", now_ms);
+        set_notice_text(L("Room %s joined"), {room->code}, now_ms);
         return;
     }
 
     if (const auto* match = std::get_if<ServerMatchFound>(&msg)) {
-        set_notice("Match vs " + match->opponent.name + " (" + match->room_code + ")", now_ms);
+        set_notice_text(L("Match vs %s (%s)"), {match->opponent.name, match->room_code}, now_ms);
         return;
     }
 
     if (match_client_.apply_server_message(msg)) {
         if (const auto* ch = std::get_if<ServerMatchChallenged>(&msg)) {
-            set_notice("Challenge from " + ch->from_name, now_ms);
+            set_notice_text(L("Challenge from %s"), {ch->from_name}, now_ms);
         } else if (std::holds_alternative<ServerMatchChallengeDeclined>(msg)) {
-            set_notice("Match challenge declined", now_ms);
+            set_notice_text(L("Match challenge declined"), {}, now_ms);
         } else if (const auto* started = std::get_if<ServerMatchSessionStarted>(&msg)) {
-            set_notice("Match live: " + started->session.home_name + " vs " + started->session.away_name,
-                       now_ms);
+            set_notice_text(L("Match live: %s vs %s"), {started->session.home_name, started->session.away_name},
+                            now_ms);
         } else if (const auto* score = std::get_if<ServerMatchScoreUpdated>(&msg)) {
-            set_notice("GOAL! " + std::to_string(score->score_home) + "-" +
-                           std::to_string(score->score_away),
-                       now_ms);
+            set_notice_text(L("GOAL! %s-%s"),
+                            {std::to_string(score->score_home), std::to_string(score->score_away)}, now_ms);
         } else if (const auto* ph = std::get_if<ServerMatchPhaseChanged>(&msg)) {
-            set_notice(std::string("Match phase: ") + match_phase_str(ph->phase), now_ms);
+            set_notice_text(phase_notice(ph->phase), {}, now_ms);
         } else if (const auto* warn = std::get_if<ServerMatchDesyncWarning>(&msg)) {
             if (warn->aborted) {
-                set_notice("Match aborted: sync mismatch", now_ms);
+                set_notice_text(L("Match aborted: sync mismatch"), {}, now_ms);
             } else {
-                set_notice("Sync check mismatch (" + std::to_string(warn->mismatch_count) + "/" +
-                               std::to_string(warn->max_mismatches) + ")",
-                           now_ms);
+                set_notice_text(L("Sync check mismatch (%s/%s)"),
+                                {std::to_string(warn->mismatch_count), std::to_string(warn->max_mismatches)}, now_ms);
             }
         } else if (const auto* spec = std::get_if<ServerMatchSpectateStarted>(&msg)) {
-            set_notice("Spectating " + spec->session.home_name + " vs " + spec->session.away_name,
-                       now_ms);
+            set_notice_text(L("Spectating %s vs %s"), {spec->session.home_name, spec->session.away_name}, now_ms);
         } else if (const auto* spec_end = std::get_if<ServerMatchSpectateEnded>(&msg)) {
-            if (spec_end->reason.empty()) {
-                set_notice("Spectate ended", now_ms);
-            } else {
-                set_notice("Spectate ended: " + spec_end->reason, now_ms);
-            }
+            if (!spec_end->reason.empty())  // the server's own code: for the log, not for the player
+                NTR_LOG("[online] spectating ended: %s\n", sanitize_hud_text(spec_end->reason, kMaxHudNoticeChars).c_str());
+            set_notice_text(L("Spectating ended"), {}, now_ms);
         } else if (const auto* dc = std::get_if<ServerMatchPlayerDisconnected>(&msg)) {
-            set_notice("Player disconnected (" + std::to_string(dc->grace_secs) + "s grace)", now_ms);
+            set_notice_text(L("Player disconnected: %s s to come back"), {std::to_string(dc->grace_secs)}, now_ms);
         } else if (std::holds_alternative<ServerMatchPlayerReconnected>(msg)) {
-            set_notice("Player reconnected", now_ms);
+            set_notice_text(L("Player reconnected"), {}, now_ms);
         } else if (const auto* recon = std::get_if<ServerMatchReconnected>(&msg)) {
             if (active_ && bridge_.state() == OnlineState::Connected) {
                 std::vector<MatchFrame> replay;
@@ -1843,35 +1895,29 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
                     }
                 }
             }
-            set_notice("Match resumed (" + std::to_string(recon->session.score_home) + "-" +
-                           std::to_string(recon->session.score_away) + ")",
-                       now_ms);
+            set_notice_text(L("Match resumed (%s-%s)"),
+                            {std::to_string(recon->session.score_home), std::to_string(recon->session.score_away)}, now_ms);
         } else if (const auto* done = std::get_if<ServerMatchCompleted>(&msg)) {
-            std::string line = std::string("Match ") + match_status_str(done->status) + " (Elo ";
-            if (done->elo_delta >= 0) line.push_back('+');
-            line += std::to_string(done->elo_delta);
-            line.push_back(')');
-            set_notice(std::move(line), now_ms);
+            const std::string elo = (done->elo_delta >= 0 ? "+" : "") + std::to_string(done->elo_delta);
+            set_notice_text(result_notice(done->status), {elo}, now_ms);
         }
         return;
     }
 
     if (const auto* invite = std::get_if<ServerPartyInvited>(&msg)) {
-        set_notice("Party invite from " + invite->from_name, now_ms);
+        set_notice_text(L("Party invite from %s"), {invite->from_name}, now_ms);
         return;
     }
 
     if (std::holds_alternative<ServerTradeCompleted>(msg)) {
-        set_notice("Trade completed", now_ms);
+        set_notice_text(L("Trade completed"), {}, now_ms);
         return;
     }
 
     if (const auto* cancelled = std::get_if<ServerTradeCancelled>(&msg)) {
-        if (cancelled->reason.empty()) {
-            set_notice("Trade cancelled", now_ms);
-        } else {
-            set_notice("Trade cancelled: " + cancelled->reason, now_ms);
-        }
+        if (!cancelled->reason.empty())
+            NTR_LOG("[online] trade cancelled: %s\n", sanitize_hud_text(cancelled->reason, kMaxHudNoticeChars).c_str());
+        set_notice_text(L("Trade cancelled"), {}, now_ms);
         return;
     }
 
@@ -2014,6 +2060,8 @@ OnlineHudState OnlineSessionController::hud_state(uint64_t now_ms) const {
     if (!notice_text_.empty() && now_ms < notice_expires_ms_) {
         hud.notice_line = notice_text_;
         hud.notice_is_chat = notice_is_chat_;
+        hud.notice_text = notice_key_;
+        hud.notice_args = notice_args_;
     }
 
     hud.mute_permanent = mute_permanent_;

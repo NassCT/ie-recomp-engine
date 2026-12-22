@@ -682,3 +682,46 @@ Your progress was not replaced. Close the game everywhere else, then start it on
 : the main program must keep its size	
  (only the main program's data can change)	
  is the game's own program, which a mod cannot contain: ship arm9.bin.bps	
+3D test: no 3D on the screen	
+3D test: keep playing for ten seconds	
+3D test	
+3D test: the file could not be written	
+3D test finished: the result is copied, paste it in a message	
+Warm-up	
+First half	
+Half-time	
+Second half	
+Extra time	
+Penalty shoot-out	
+Full time	
+Match disputed (Elo %s)	
+Match cancelled (Elo %s)	
+Match completed (Elo %s)	
+Disconnected	
+Reconnecting...	
+Reconnected	
+Room %s joined	
+Match vs %s (%s)	
+Challenge from %s	
+Match challenge declined	
+Match live: %s vs %s	
+GOAL! %s-%s	
+Match aborted: sync mismatch	
+Sync check mismatch (%s/%s)	
+Spectating %s vs %s	
+Spectating ended	
+Player disconnected: %s s to come back	
+Player reconnected	
+Match resumed (%s-%s)	
+Party invite from %s	
+Trade completed	
+Trade cancelled	
+3D drawn by	
+Your graphics card or its driver could not do it: the processor draws the 3D. The game's log says why.	
+The graphics card draws the 3D sharper and leaves the processor free (being tested). When it cannot, the processor takes over by itself.	
+Processor	
+Graphics card (test)	
+Supersampling	
+True anti-aliasing: the 3D is drawn 2, 3 or 4 times finer each way, then averaged. The most work for the graphics card.	
+True anti-aliasing. Only when the graphics card draws the 3D.	
+To do in a scene with 3D (a town, a match): draws it with the processor and with the graphics card, and notes the times and the differences. The game stands still for some fifteen seconds, then keep playing for ten. The result is copied, ready to paste in a message, and kept in a file.	

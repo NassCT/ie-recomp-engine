@@ -664,6 +664,12 @@ class Ie1OnlineHooksTest(unittest.TestCase):
         self.assertIn("if (g_session.options.online) {\n        section(L(\"ONLINE\"));", ui_src)
         self.assertIn("if (can_share_input(g_pending.key.c_str(), actions[a].key)) continue;", ui_src)
 
+    def test_no_notice_only_in_english(self) -> None:
+        """A notice of ours goes through set_notice_text(L("...")), never set_notice("...")."""
+        src = (ROOT / "runtime" / "src" / "ie1_online_hooks.cpp").read_text(encoding="utf-8")
+        # "Notice: " is glued to the server's own text, which only exists in English.
+        self.assertEqual(set(re.findall(r'set_notice\(\s*(?:std::string\()?"([^"]*)"', src)), {"Notice: "})
+
     def test_online_texts_translated(self) -> None:
         keys = [
             " \u2014 Online", "ONLINE", "Online", "Settings", "Players", "Friends", "Say something\u2026",

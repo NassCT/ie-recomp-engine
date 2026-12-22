@@ -5672,8 +5672,11 @@ void draw_imgui_overlays() {
         int tone = 0;
         const std::string detail = online_badge_detail(online_hud, tone);
         // A chat message is in the chat log; the strip under the badge keeps the server's news.
+        const std::string notice = online_hud.notice_is_chat ? std::string()
+                                   : online_hud.notice_text ? online::fill_notice(L(online_hud.notice_text), online_hud.notice_args)
+                                                            : online_hud.notice_line;
         ui::online_badge(L("ONLINE"), detail.c_str(), tone, g_video.wide && g_video.column_right,
-                         online_hud.notice_is_chat ? "" : online_hud.notice_line.c_str());
+                         notice.c_str());
     }
     if (draw_online) draw_online_ui(online_now);
     if (draw_saved) {  // across from the badge

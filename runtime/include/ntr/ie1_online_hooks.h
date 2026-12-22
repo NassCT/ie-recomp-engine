@@ -431,6 +431,8 @@ ChatModeration chat_moderation_of(std::string_view code) noexcept;
 // Converts untrusted UTF-8 server/chat text into single-line printable 7-bit ASCII safe for
 // SDL_RenderDebugText: strips ANSI escape sequences and control characters, folds common
 // Latin accents, collapses whitespace, and caps length to max_chars (with "..." ellipsis).
+// `text` with each %s replaced by the next argument (nothing once they are used up).
+std::string fill_notice(std::string_view text, const std::vector<std::string>& args);
 std::string sanitize_hud_text(std::string_view input, size_t max_chars = kMaxHudNoticeChars);
 
 // Chat text kept as Unicode for the online chat log (drawn with ImGui, which has the accents and
@@ -496,6 +498,8 @@ struct OnlineHudState {
     std::string status_line;            // Printable ASCII badge text
     std::string notice_line;            // Printable ASCII chat/server toast (empty if expired)
     bool notice_is_chat = false;        // notice_line is a chat message (shown in the chat log too)
+    const char* notice_text = nullptr;  // The notice's English with a %s per argument, to translate; null: notice_line as is
+    std::vector<std::string> notice_args;
     ChatModeration chat_moderation = ChatModeration::None;  // Card to show (None when expired)
     float chat_moderation_shown = 0.0f;  // 0..1, fades in and out
     int64_t mute_remaining_secs = -1;    // Known remaining mute time, -1 when unknown or over
@@ -696,6 +700,8 @@ public:
 
 private:
     void set_notice(std::string text, uint64_t now_ms);
+    // `text`: English, marked with L() for the catalogues, with one %s per argument. It must outlive the notice.
+    void set_notice_text(const char* text, std::vector<std::string> args, uint64_t now_ms);
     void reset_session_state() noexcept;
 
     bool active_ = false;
@@ -726,6 +732,8 @@ private:
     uint64_t notice_ttl_ms_ = kDefaultNoticeTtlMs;
     size_t max_messages_per_tick_ = kDefaultMaxMessagesPerTick;
     std::string notice_text_;
+    const char* notice_key_ = nullptr;  // set_notice_text's
+    std::vector<std::string> notice_args_;
     uint64_t notice_expires_ms_ = 0;
 
     ChatModeration moderation_ = ChatModeration::None;

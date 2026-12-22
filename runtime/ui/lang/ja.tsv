@@ -644,3 +644,32 @@ Yes	はい
 No	いいえ
 The server is getting your game ready.	サーバーがゲームを準備しています。
 The server keeps your game as you play	プレイ中の内容はサーバーに保存されます
+Warm-up	ウォームアップ
+First half	前半
+Half-time	ハーフタイム
+Second half	後半
+Extra time	延長戦
+Penalty shoot-out	PK
+Full time	試合終了
+Match disputed (Elo %s)	試合結果に異議あり (Elo %s)
+Match cancelled (Elo %s)	試合は中止 (Elo %s)
+Match completed (Elo %s)	試合終了 (Elo %s)
+Disconnected	切断されました
+Reconnecting...	再接続中...
+Reconnected	再接続しました
+Room %s joined	ルーム %s に入りました
+Match vs %s (%s)	対戦相手: %s (%s)
+Challenge from %s	%s からの挑戦
+Match challenge declined	挑戦は断られました
+Match live: %s vs %s	試合中: %s 対 %s
+GOAL! %s-%s	ゴール！ %s-%s
+Match aborted: sync mismatch	試合中止: 同期がずれました
+Sync check mismatch (%s/%s)	同期のずれ (%s/%s)
+Spectating %s vs %s	観戦中: %s 対 %s
+Spectating ended	観戦が終わりました
+Player disconnected: %s s to come back	プレイヤーが切断: あと %s 秒
+Player reconnected	プレイヤーが再接続しました
+Match resumed (%s-%s)	試合再開 (%s-%s)
+Party invite from %s	%s からグループへの招待
+Trade completed	交換しました
+Trade cancelled	交換は中止されました

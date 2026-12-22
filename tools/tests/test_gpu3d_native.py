@@ -44,7 +44,8 @@ class Gpu3dBackendTest(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 
-@unittest.skipUnless(_compiler() and shutil.which("pkg-config") and
+# Not on Windows: the runner's pkg-config is a script subprocess cannot start, and SDL3 comes from the kit there.
+@unittest.skipUnless(os.name == "posix" and _compiler() and shutil.which("pkg-config") and
                      subprocess.run(["pkg-config", "--exists", "sdl3"]).returncode == 0, "no SDL3 to build with")
 class Gpu3dPixelsTest(unittest.TestCase):
     def test_made_up_frames_are_identical(self):

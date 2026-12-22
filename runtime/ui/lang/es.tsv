@@ -644,3 +644,32 @@ Yes	Sí
 No	No
 The server is getting your game ready.	El servidor está preparando tu partida.
 The server keeps your game as you play	El servidor guarda tu partida mientras juegas
+Warm-up	Calentamiento
+First half	Primera parte
+Half-time	Descanso
+Second half	Segunda parte
+Extra time	Prórroga
+Penalty shoot-out	Tanda de penaltis
+Full time	Final del partido
+Match disputed (Elo %s)	Partido en disputa (Elo %s)
+Match cancelled (Elo %s)	Partido cancelado (Elo %s)
+Match completed (Elo %s)	Partido terminado (Elo %s)
+Disconnected	Desconectado
+Reconnecting...	Reconectando...
+Reconnected	Reconectado
+Room %s joined	Has entrado en la sala %s
+Match vs %s (%s)	Partido contra %s (%s)
+Challenge from %s	Desafío de %s
+Match challenge declined	Desafío rechazado
+Match live: %s vs %s	Partido en curso: %s contra %s
+GOAL! %s-%s	¡GOL! %s-%s
+Match aborted: sync mismatch	Partido cancelado: los dos juegos ya no están sincronizados
+Sync check mismatch (%s/%s)	Desajuste de sincronización (%s/%s)
+Spectating %s vs %s	Estás viendo %s contra %s
+Spectating ended	Ya no estás viendo el partido
+Player disconnected: %s s to come back	Jugador desconectado: %s s para volver
+Player reconnected	Jugador reconectado
+Match resumed (%s-%s)	Se reanuda el partido (%s-%s)
+Party invite from %s	%s te invita a su grupo
+Trade completed	Intercambio completado
+Trade cancelled	Intercambio cancelado

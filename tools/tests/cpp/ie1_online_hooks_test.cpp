@@ -913,6 +913,19 @@ void test_session_controller_mock_wss_and_hud() {
 
         ctrl.apply_server_message(ServerRoomJoined{"r1", "ABC123", RoomKind::FriendlyMatch, "char-u16", {"char-u16"}, 2}, 3100);
         expect(ctrl.hud_state(3101).notice_line == "Room ABC123 joined", "ctrl u16: room notice");
+        {
+            const auto hud = ctrl.hud_state(3101);
+            expect(hud.notice_text && std::string(hud.notice_text) == "Room %s joined" && hud.notice_args.size() == 1 &&
+                       fill_notice("Salon %s rejoint", hud.notice_args) == "Salon ABC123 rejoint",
+                   "ctrl u16: a notice can be shown in another language");
+        }
+        ctrl.apply_server_message(ServerPartyInvited{"p1", "char-peer", "Ax%s\x1b[31mel"}, 3150);
+        expect(fill_notice("%s t'invite", ctrl.hud_state(3151).notice_args) == "Ax%sel t'invite",
+               "ctrl u16: a name with %s stays a name");
+        expect(fill_notice("%s et %s", {"A"}) == "A et ", "fill_notice: missing argument");
+        ctrl.apply_server_message(ServerError{"rate_limit", "Slow down"}, 3160);
+        expect(!ctrl.hud_state(3161).notice_text && ctrl.hud_state(3161).notice_args.empty(),
+               "ctrl u16: the server's own text has no translation");
 
         ctrl.apply_server_message(ServerPartyInvited{"p1", "char-peer", "Axel"}, 3200);
         expect(ctrl.hud_state(3201).notice_line == "Party invite from Axel", "ctrl u16: party invite notice");
