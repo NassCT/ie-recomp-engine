@@ -24,6 +24,8 @@
 #include <vector>
 
 #include <ntr/achievements.h>
+#include <ntr/match_stats.h>
+#include <ntr/speedrun.h>
 #include <ntr/ui.h>
 
 #include "ds_diagram.h"
@@ -41,9 +43,10 @@ namespace {
 constexpr ImU32 rgba(int r, int g, int b, float a = 1) { return IM_COL32(r, g, b, int(a * 255 + 0.5f)); }
 
 // The launcher's palette (app.css :root and its shapes).
-constexpr ImU32 kInk = rgba(234, 241, 255);    // --ink
-constexpr ImU32 kMute = rgba(159, 180, 220);   // --mute
-constexpr ImU32 kSkInk = rgba(207, 224, 255);  // text of a .sk
+// kInk, kMute, kSkInk and kLine change with the high-contrast theme (set_accessibility).
+ImU32 kInk = rgba(234, 241, 255);    // --ink
+ImU32 kMute = rgba(159, 180, 220);   // --mute
+ImU32 kSkInk = rgba(207, 224, 255);  // text of a .sk
 constexpr ImU32 kCyan = rgba(58, 208, 255);    // --cyan
 constexpr ImU32 kBlue = rgba(42, 107, 255);    // --blue
 constexpr ImU32 kOrange = rgba(255, 122, 20);  // --orange
@@ -51,7 +54,7 @@ constexpr ImU32 kYellow = rgba(255, 211, 77);  // --yellow
 constexpr ImU32 kOnLeft = rgba(31, 95, 232), kOnRight = rgba(42, 139, 255);
 constexpr ImU32 kOnEdge = rgba(159, 211, 255);
 constexpr ImU32 kIconBlue = rgba(127, 183, 255);
-constexpr ImU32 kLine = rgba(120, 190, 255, 0.1f);
+ImU32 kLine = rgba(120, 190, 255, 0.1f);
 
 constexpr float kSkew = 0.3249f;      // tan 18°: --skew
 constexpr float kIconSkew = 0.2126f;  // tan 12°: --skew-icon
@@ -59,6 +62,14 @@ constexpr float kIconSkew = 0.2126f;  // tan 12°: --skew-icon
 // Screen pixels per launcher CSS pixel, set for each frame of the menu.
 float g_u = 1;
 float U(float css) { return css * g_u; }
+
+// [accessibility] of the settings: size of the pause menu and of the notices (0.75 to 2), and
+// the high-contrast theme (opaque frame, brighter secondary text, thicker focus outline).
+float g_ui_scale = 1;
+bool g_high_contrast = false;
+
+// The unit of the notices and small overlays: from the window's height, times the chosen size.
+float overlay_unit(const ImGuiIO& io) { return std::clamp(io.DisplaySize.y / 520, 0.6f, 3.0f) * g_ui_scale; }
 
 SDL_Renderer* g_renderer = nullptr;
 std::map<std::string, std::pair<std::filesystem::file_time_type, SDL_Texture*>> g_fresh_textures;
@@ -357,7 +368,7 @@ void draw_focus_ring(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t) {
     // A whole number of output pixels (at least 2): a fractional width left the slanted sides and
     // the bends unevenly covered, some rows fainter than others.
     const float px = std::max(1.0f, ImGui::GetIO().DisplayFramebufferScale.x);
-    const float width = std::max(2.0f, std::round(U(2) * px)) / px;
+    const float width = std::max(g_high_contrast ? 3.0f : 2.0f, std::round(U(g_high_contrast ? 3.5f : 2) * px)) / px;
     // The slant moves the outline's bottom-left corner left of the item, past the left edge of
     // the column it is in, whose clip rect cut it off: the outline looked "bitten" where the slanted
     // side meets the bottom (owner's test of 0.1.32). The clip rect is widened by that overhang,
@@ -1349,6 +1360,8 @@ const Action kPortShortcuts[] = {  // ui_lang: en=2
     {"fullscreen", "Fullscreen"},
     {"pause", "Pause"},
     {"swap_screens", "Swap the screens"},
+    {"photo_mode", "Photo mode"},
+    {"goal_replay", "Watch the last goal again"},
     {"debug_dump", "Report a problem"},
 };
 // Online only (IE1): the multiplayer shortcuts, listed in the online menu's Controls page. They
@@ -1370,6 +1383,8 @@ const Action kShortcutHelp[] = {  // ui_lang: en=2
     {"save_state", "Keeps the game exactly as it is in the chosen slot; the game's own save is not touched."},
     {"load_state", "Brings back the game kept in the chosen slot."},
     {"pause", "Freezes the game without opening the menu."},
+    {"photo_mode", "Stops the game: move the camera around the 3D scene and save the picture."},
+    {"goal_replay", "In a match, plays the last goal again in slow motion, then goes back to the match."},
     {"debug_dump", "Writes a report of the game's state, to join to a bug report."},
     {"online_players", "Shows the players around you while held."},
     {"online_chat", "Opens the chat line: Enter sends, Tab changes the channel, Escape closes it."},
@@ -1499,7 +1514,7 @@ void set_keys_by_position(bool on) {
 // Pages
 // ===========================================================================================
 
-enum class Page { States, Caller, Display, Sound, Controls, General, Mods };
+enum class Page { States, Photo, Caller, Display, Sound, Controls, General, Mods };
 
 struct PanelState {
     Page page = Page::States;
@@ -2535,7 +2550,7 @@ void ds_controls_diagram(bool gamepad, Family family) {
 bool online_hidden_shortcut(const char* key) {
     static const char* const kHidden[] = {"fast_forward", "fast_forward_toggle", "turbo",          "turbo_toggle",
                                           "rewind",       "save_state",          "load_state",     "state_slot_prev",
-                                          "state_slot_next", "pause"};
+                                          "state_slot_next", "pause", "photo_mode", "goal_replay"};
     for (const char* k : kHidden) {
         if (std::strcmp(k, key) == 0) return true;
     }
@@ -2627,6 +2642,52 @@ void general_port_features() {
         choice_row(L("Rewind length"), L("How many seconds you can go back."), "game",
                    "rewind_seconds", {"10", "30", "60", "120"}, {"10 s", "30 s", "60 s", "120 s"});
     }
+    if (g_session.options.match_difficulty) {
+        choice_row(L("Match difficulty"),
+                   L("Normal is the original game. Hard and Expert: the rival team presses, marks and makes runs, and its players are stronger."),
+                   "game", "match_difficulty", {"normal", "hard", "expert"}, {L("Normal"), L("Hard"), L("Expert")});
+    }
+}
+
+// [accessibility] (roadmap 2.5): colour-vision filters, menu size and contrast, flashes, and
+// presses instead of held keys.
+void accessibility_section() {
+    section(L("ACCESSIBILITY"));
+    choice_row(L("Colour filter"),
+               L("Recolours the picture so that the colours this colour vision mixes up are easier to tell apart."),
+               "accessibility", "color_filter", {"off", "protanopia", "deuteranopia", "tritanopia"},
+               {L("Off"), L("Protanopia"), L("Deuteranopia"), L("Tritanopia")});
+    if (!same(get("accessibility", "color_filter"), "off")) {
+        choice_row(L("Filter strength"), L("How much the colours are moved."), "accessibility", "color_strength",
+                   {"25", "50", "75", "100"}, {"25 %", "50 %", "75 %", "100 %"});
+    }
+    choice_row(L("Menu size"), L("Size of this menu and of the notices; larger than normal, the menu takes the whole window."),
+               "accessibility", "ui_scale", {"75", "100", "125", "150", "175", "200"},
+               {"75 %", "100 %", "125 %", "150 %", "175 %", "200 %"});
+    toggle_row(L("High contrast"), L("This menu on a plain black frame, with brighter text and a thicker outline."),
+               "accessibility", "high_contrast");
+    toggle_row(L("Reduce flashes"),
+               L("Softens the white flashes of the whole screen (super techniques): the brightness rises a little at a time."),
+               "accessibility", "reduce_flashes");
+    if (!g_session.options.online) {
+        toggle_row(L("Press instead of hold"),
+                   L("The fast-forward and Auto-A keys switch on and off with a press: no key to keep held."),
+                   "accessibility", "hold_toggles");
+    }
+}
+
+// The speedrun timer: Solo only, off by default.
+void general_speedrun() {
+    section(L("SPEEDRUN"));
+    toggle_row(L("Speedrun timer"),
+               L("In-game time in a corner of the screen, with splits at each chapter and each match won, and your personal best."),
+               "ui", "speedrun_timer");
+    if (get_bool("ui", "speedrun_timer")) {
+        choice_row(L("Timer corner"), L("Where the timer sits on the screen."), "ui", "speedrun_corner",
+                   {"top_left", "top_right", "bottom_left", "bottom_right"},
+                   {L("Top left"), L("Top right"), L("Bottom left"), L("Bottom right")});
+        note(L("Hold L + R + Select for one second to start a new run. Rewind, fast forward, savestates and cheats mark the run as assisted."));
+    }
 }
 
 void general_page() {
@@ -2650,7 +2711,12 @@ void general_page() {
     toggle_row(L("Achievement notifications"),
                L("A notice in the corner of the screen when you unlock an achievement."),
                "ui", "achievement_popups");
+    toggle_row(L("Match statistics"),
+               L("A card with the match's statistics after the final whistle; they are also in this menu during a match."),
+               "ui", "match_stats");
+    if (!g_session.options.online) general_speedrun();
     // No Discord setting: the presence is always on (the owner's choice, 2026-12-10).
+    accessibility_section();
 }
 
 // --- Mods ------------------------------------------------------------------------------------
@@ -2924,6 +2990,33 @@ void states_page(const std::vector<StateSlot>& slots, const std::string& state_m
     }
 }
 
+// The Photo page (Solo): photo mode and the last goal's replay, with their settings
+// ([photo] of the .ini file; host.cpp runs them once the menu is closed).
+void photo_page(const SettingsOptions& options, PauseAction& action) {
+    section(L("PHOTO MODE"), true);
+    tip(L("The game stops and you move the camera freely around the 3D scene, then save the picture."));
+    if (act(L("Open photo mode"), std::min(U(360), ImGui::GetContentRegionAvail().x - U(8)), 44)) action = PauseAction::PhotoMode;
+    choice_row(L("Photo size"), L("Times the 3D resolution of the Display page (at most ×16)."), "photo", "size",
+               {"1", "2", "3", "4"}, {"×1", "×2", "×3", "×4"});
+    note(L("Photos go to the screenshots folder, shown in the launcher's gallery."));
+
+    section(L("GOAL REPLAY"));
+    tip(L("After a goal in a match, watch the last seconds again in slow motion, with the free camera; then the match goes on exactly where it was."));
+    const bool can = options.replay_unavailable.empty();
+    ImGui::BeginDisabled(!can);
+    if (act(L("Watch the last goal again"), std::min(U(360), ImGui::GetContentRegionAvail().x - U(8)), 44) && can) {
+        action = PauseAction::GoalReplay;
+    }
+    ImGui::EndDisabled();
+    if (!can) note(options.replay_unavailable.c_str());
+    toggle_row(L("Offer the replay after each goal"), L("A notice for 5 seconds: press the replay shortcut to watch it."),
+               "photo", "replay_offer");
+    choice_row(L("Replay speed"), L("Slow motion is silent."), "photo", "replay_speed", {"100", "50", "25"},
+               {"100 %", "50 %", "25 %"});
+    choice_row(L("Start before the goal"), L("Seconds; the replay needs rewind (General page)."), "photo", "replay_seconds",
+               {"6", "10", "15"}, {"6 s", "10 s", "15 s"});
+}
+
 // ===========================================================================================
 // The pause screen
 // ===========================================================================================
@@ -2939,6 +3032,7 @@ std::vector<NavEntry> nav_entries(const SettingsOptions& options, size_t& settin
     std::vector<NavEntry> entries;
     // Online (fair play): no savestates and no mods; their pages are not listed at all.
     if (!options.online) entries.push_back({Page::States, 0, L("Quick saves"), "save"});
+    if (!options.online && options.photo_available) entries.push_back({Page::Photo, 0, L("Photo"), "play"});
     for (size_t i = 0; i < options.extra_pages.size(); i++) {
         entries.push_back({Page::Caller, i, options.extra_pages[i].name, options.extra_pages[i].icon});
     }
@@ -2979,6 +3073,11 @@ PageHead page_head(const SettingsOptions& options) {
                 h.subtitle = text.data();
             }
             break;
+        case Page::Photo:
+            h.title = L("Photo & replays");
+            h.subtitle = L("Stop the action and see it from any angle");
+            h.sections = {"photo"};
+            break;
         case Page::Caller:
             h.title = options.extra_pages[g_panel.caller_page].name;
             break;
@@ -3001,7 +3100,8 @@ PageHead page_head(const SettingsOptions& options) {
         case Page::General:
             h.title = L("General");
             h.subtitle = L("Port features and notifications");
-            h.keys = {"game.fast_forward_speed", "game.rewind", "game.rewind_seconds", "ui.achievement_popups"};
+            h.keys = {"game.fast_forward_speed", "game.rewind", "game.rewind_seconds", "game.match_difficulty",
+                      "ui.achievement_popups", "ui.match_stats", "ui.speedrun_timer", "ui.speedrun_corner"};
             break;
         case Page::Mods:
             if (const ModSettings* mod = shown_mod()) {
@@ -3023,6 +3123,12 @@ void backdrop(ImDrawList* dl, ImVec2 origin, ImVec2 size) {
     // a thin edge and the launcher's cyan-to-blue strip on top.
     const ImVec2 end(origin.x + size.x, origin.y + size.y);
     glow(dl, origin, end, 0, rgba(0, 0, 0, 0.6f), U(30), U(8));
+    if (g_high_contrast) {  // plain and opaque: nothing of the game behind, no speed lines
+        dl->AddRectFilled(origin, end, rgba(0, 0, 0), U(4));
+        dl->AddRect(origin, end, rgba(255, 255, 255, 0.85f), U(4), 0, std::max(1.0f, U(1.5f)));
+        dl->AddRectFilled(origin, ImVec2(origin.x + size.x * 0.4f, origin.y + U(3)), kYellow);
+        return;
+    }
     const ImU32 dark = rgba(5, 11, 30, 0.97f), clear = rgba(5, 11, 30, 0.93f);
     const int first = dl->VtxBuffer.Size;
     dl->AddRectFilled(origin, end, dark, U(4));
@@ -3112,6 +3218,10 @@ void apply_test_page() {
     if (page == "states-load") g_test_ask = 1;
     if (page == "states-delete") g_test_ask = 2;
     if (page == "achievements") g_panel.page = Page::Caller;
+    if (page.rfind("caller:", 0) == 0) {  // the caller's page N (0 achievements, then Match, Speedrun)
+        g_panel.page = Page::Caller;
+        g_panel.caller_page = size_t(std::atoi(page.c_str() + 7));
+    }
     if (page == "display") g_panel.page = Page::Display;
     if (page == "sound") g_panel.page = Page::Sound;
     if (page.rfind("controls", 0) == 0) {
@@ -3121,6 +3231,7 @@ void apply_test_page() {
     }
     if (page == "general") g_panel.page = Page::General;
     if (page == "mods") g_panel.page = Page::Mods;
+    if (page == "photo") g_panel.page = Page::Photo;
     if (const char* mod = std::getenv("NTR_UI_MOD")) g_panel.mod = mod;
 }
 
@@ -3212,6 +3323,22 @@ void init(SDL_Window* window, SDL_Renderer* renderer, float scale) {
 }
 
 ImFont* bold_font() { return g_fonts.bold; }
+
+void set_accessibility(float ui_scale, bool high_contrast) {
+    g_ui_scale = std::clamp(ui_scale, 0.75f, 2.0f);
+    if (high_contrast == g_high_contrast) return;
+    g_high_contrast = high_contrast;
+    kInk = high_contrast ? rgba(255, 255, 255) : rgba(234, 241, 255);
+    kMute = high_contrast ? rgba(226, 233, 246) : rgba(159, 180, 220);
+    kSkInk = high_contrast ? rgba(255, 255, 255) : rgba(207, 224, 255);
+    kLine = high_contrast ? rgba(255, 255, 255, 0.4f) : rgba(120, 190, 255, 0.1f);
+    if (ImGui::GetCurrentContext()) {
+        ImGuiStyle& style = ImGui::GetStyle();
+        style.Colors[ImGuiCol_Text] = ImGui::ColorConvertU32ToFloat4(kInk);
+        style.Colors[ImGuiCol_TextDisabled] = ImGui::ColorConvertU32ToFloat4(kMute);
+        style.Colors[ImGuiCol_PopupBg] = high_contrast ? ImVec4(0, 0, 0, 1) : ImVec4(0.024f, 0.063f, 0.173f, 0.96f);
+    }
+}
 
 void shutdown() {
     for (auto& [path, entry] : g_fresh_textures) {
@@ -3354,6 +3481,7 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
     apply_test_page();
     if (g_panel.page == Page::Caller && g_panel.caller_page >= options.extra_pages.size()) g_panel.page = Page::States;
     // Online: the savestates and mods pages are not there; the menu opens on the first page left.
+    if (g_panel.page == Page::Photo && (options.online || !options.photo_available)) g_panel.page = Page::States;
     if (options.online && (g_panel.page == Page::States || g_panel.page == Page::Mods)) {
         g_panel.page = options.extra_pages.empty() ? Page::Display : Page::Caller;
         g_panel.caller_page = 0;
@@ -3367,12 +3495,19 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const ImVec2 full = viewport->Size;
     const bool narrow = full.x / 1240 < 0.8f * full.y / 700;
-    const ImVec2 size(std::floor(full.x * (narrow ? 0.96f : 0.9f)), std::floor(full.y * (narrow ? 0.94f : 0.88f)));
+    // [accessibility] ui_scale: below 1 the frame shrinks (more of the game around it); above
+    // 1 it takes the whole window and its contents grow, as far as the side menu still fits
+    // (then with icons only, the narrow window's side menu).
+    const float shrink = std::min(1.0f, g_ui_scale), grow = std::max(1.0f, g_ui_scale);
+    const float frac_x = grow > 1 ? 0.98f : (narrow ? 0.96f : 0.9f) * shrink;
+    const float frac_y = grow > 1 ? 0.97f : (narrow ? 0.94f : 0.88f) * shrink;
+    const ImVec2 size(std::floor(full.x * frac_x), std::floor(full.y * frac_y));
     const ImVec2 origin(viewport->Pos.x + std::floor((full.x - size.x) / 2), viewport->Pos.y + std::floor((full.y - size.y) / 2));
-    g_u = std::clamp(std::min(size.x / 1240, size.y / 700), 0.5f, 3.0f);
-    // A narrow window (stacked screens) gets the side menu as icons only, and so less room.
-    const bool rail = narrow;
-    if (rail) g_u = std::clamp(std::min(size.x / 760, size.y / 700), 0.5f, 3.0f);
+    g_u = std::clamp(std::min(size.x / 1240, size.y / 700), 0.5f, 3.0f) * grow;
+    // A narrow window (stacked screens), or a menu made too large for its width, gets the side
+    // menu as icons only, and so less room.
+    const bool rail = narrow || size.x / g_u < 1240;
+    if (rail) g_u = std::min(std::clamp(std::min(size.x / 760, size.y / 700), 0.5f, 3.0f) * grow, std::max(0.5f, size.x / 760));
     {
         // The left column must fit above Restart and Quit: its height in CSS pixels is about
         // a fixed part (title, Resume, group names, bottom row, footer) plus 44 per page.
@@ -3681,6 +3816,7 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
     ImGui::PushItemFlag(ImGuiItemFlags_NoNav, lock_page);
     switch (g_panel.page) {
         case Page::States: states_page(slots, options.state_mods, action, slot); break;
+        case Page::Photo: photo_page(options, action); break;
         case Page::Caller: options.extra_pages[g_panel.caller_page].draw(); break;
         case Page::Display: display_page(action); break;
         case Page::Sound: sound_page(); break;
@@ -3740,6 +3876,284 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
 // ===========================================================================================
 // Achievements
 // ===========================================================================================
+
+// --- speedrun timer and match statistics -----------------------------------------------------
+
+namespace {
+
+// LiveSplit's colours for a split (ntr/speedrun.h SplitColour), on the menu's dark glass.
+ImU32 split_ink(SplitColour c) {
+    switch (c) {
+        case SplitColour::Gold: return kYellow;
+        case SplitColour::AheadGaining: return rgba(41, 214, 96);
+        case SplitColour::AheadLosing: return rgba(122, 214, 150);
+        case SplitColour::BehindGaining: return rgba(230, 120, 120);
+        case SplitColour::BehindLosing: return rgba(255, 70, 70);
+        case SplitColour::None: break;
+    }
+    return kSkInk;
+}
+
+// The time of the run: green ahead of the personal best, red behind, white without one.
+ImU32 live_ink(const SpeedrunTimer& t) {
+    int64_t d = 0;
+    if (!t.running()) return kMute;
+    if (!t.live_delta(d)) return IM_COL32_WHITE;
+    return d < 0 ? rgba(41, 214, 96) : rgba(255, 90, 90);
+}
+
+constexpr ImU32 kAssistInk = rgba(255, 160, 70);
+
+// What made a run assisted (the reasons speedrun_game.cpp records), translated.
+const char* assist_reason_text(const std::string& reason) {
+    if (reason == "rewind") return L("rewind");
+    if (reason == "fast_forward") return L("fast forward");
+    if (reason == "save_state") return L("savestates");
+    if (reason == "debug") return L("memory cheats");  // NTR_POKE (host.cpp apply_pokes)
+    return reason.c_str();
+}
+constexpr ImU32 kHomeInk = rgba(58, 160, 255);  // the player's team: the launcher's blue
+constexpr ImU32 kAwayInk = rgba(255, 96, 86);   // the rival: red, as on the game's score box
+
+}  // namespace
+
+void speedrun_overlay(const SpeedrunTimer& timer, int corner) {
+    const ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float saved_u = g_u;
+    g_u = std::clamp(io.DisplaySize.y / 620, 0.55f, 2.4f);  // a little smaller than the notices
+    const float pad = U(8);
+    const std::string time = speedrun_format(timer.frames());
+    // Second line: the last split and its delta, or the personal best's next split.
+    std::string line;
+    std::string delta_text;
+    ImU32 delta_ink = kSkInk;
+    const auto& run = timer.splits();
+    if (!run.empty()) {
+        line = run.back().name;
+        int64_t d = 0;
+        if (timer.delta(run.size() - 1, d)) {
+            delta_text = speedrun_format(d, true);
+            delta_ink = split_ink(timer.colour(run.size() - 1));
+        } else {
+            delta_text = speedrun_format(run.back().frames);
+        }
+    } else if (!timer.next_split_name().empty()) {
+        line = std::string(L("Next:")) + " " + timer.next_split_name();
+    }
+    const char* tag = timer.assisted() ? L("ASSISTED") : (!timer.running() ? L("STOPPED") : nullptr);
+    const ImVec2 ts = text_size(g_fonts.heavy, 22, time.c_str());
+    const ImVec2 ls = line.empty() ? ImVec2(0, 0) : text_size(g_fonts.label, 11.5f, line.c_str());
+    const ImVec2 ds = delta_text.empty() ? ImVec2(0, 0) : text_size(g_fonts.heavy, 11.5f, delta_text.c_str());
+    const ImVec2 gs = tag ? text_size(g_fonts.heavy, 9.5f, tag) : ImVec2(0, 0);
+    const float width = std::max({ts.x + (tag ? gs.x + U(8) : 0), ls.x + (ds.x ? ds.x + U(10) : 0), U(120)}) + pad * 2;
+    const float height = ts.y + (line.empty() ? 0 : std::max(ls.y, ds.y)) + pad * 1.5f;
+    const float margin = U(10);
+    const float x = (corner & 1) ? io.DisplaySize.x - width - margin : margin;
+    const float y = (corner & 2) ? io.DisplaySize.y - height - margin : margin;
+    const ImVec2 lo(x, y), hi(x + width, y + height);
+    dl->AddRectFilledMultiColor(lo, hi, rgba(10, 24, 62, 0.78f), rgba(10, 24, 62, 0.78f), rgba(6, 14, 40, 0.84f),
+                                rgba(6, 14, 40, 0.84f));
+    dl->AddRect(lo, hi, rgba(120, 190, 255, 0.22f));
+    const ImVec2 strip[4] = {lo, ImVec2(lo.x + width * 0.5f, lo.y), ImVec2(lo.x + width * 0.5f - U(4), lo.y + U(2)),
+                             ImVec2(lo.x, lo.y + U(2))};
+    dl->AddConvexPolyFilled(strip, 4, timer.assisted() ? kAssistInk : kCyan);
+    text_at(dl, g_fonts.heavy, 22, ImVec2(lo.x + pad, lo.y + pad * 0.6f), live_ink(timer), time.c_str());
+    if (tag) {
+        text_at(dl, g_fonts.heavy, 9.5f, ImVec2(hi.x - pad - gs.x, lo.y + pad * 0.6f + (ts.y - gs.y) / 2),
+                timer.assisted() ? kAssistInk : kMute, tag);
+    }
+    if (!line.empty()) {
+        const float ly = lo.y + pad * 0.6f + ts.y;
+        dl->PushClipRect(lo, ImVec2(hi.x - pad - (ds.x ? ds.x + U(6) : 0), hi.y), true);
+        text_at(dl, g_fonts.label, 11.5f, ImVec2(lo.x + pad, ly), kSkInk, line.c_str());
+        dl->PopClipRect();
+        if (ds.x) text_at(dl, g_fonts.heavy, 11.5f, ImVec2(hi.x - pad - ds.x, ly), delta_ink, delta_text.c_str());
+    }
+    g_u = saved_u;
+}
+
+bool speedrun_page(const SpeedrunTimer& timer, const std::string& splits_file, const std::string& reset_hint) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float width = ImGui::GetContentRegionAvail().x;
+    bool new_run = false;
+    {
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const std::string time = speedrun_format(timer.frames());
+        const ImVec2 ts = text_size(g_fonts.heavy, 30, time.c_str());
+        text_at(dl, g_fonts.heavy, 30, at, live_ink(timer), time.c_str());
+        char sub[160];
+        std::snprintf(sub, sizeof sub, L("Attempts: %d"), timer.attempts());
+        const char* state = timer.assisted() ? L("Assisted run: it will not be recorded")
+                            : timer.running() ? L("Run in progress")
+                                              : L("No run in progress");
+        text_at(dl, g_fonts.label, 13, ImVec2(at.x + ts.x + U(16), at.y + U(4)), timer.assisted() ? kAssistInk : kSkInk,
+                state);
+        text_at(dl, g_fonts.label, 12, ImVec2(at.x + ts.x + U(16), at.y + U(22)), kMute, sub);
+        ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + ts.y + U(8)));
+        ImGui::Dummy(ImVec2(width, 0));
+    }
+    if (sk(L("New run"), "refresh", Tone::Glass, SkSize::Sm)) new_run = true;
+    ImGui::Dummy(ImVec2(0, U(6)));
+
+    section(L("SPLITS"));
+    const auto& run = timer.splits();
+    const auto& pb = timer.personal_best();
+    const size_t rows = std::max(run.size(), pb.size());
+    if (rows == 0) note(L("No split yet: they come by themselves, at each chapter and each match won."));
+    for (size_t i = 0; i < rows; ++i) {
+        const bool done = i < run.size();
+        const SpeedrunSplit& s = done ? run[i] : pb[i];
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        const float h = U(26);
+        const std::string time = speedrun_format(s.frames);
+        std::string delta;
+        ImU32 ink = kSkInk;
+        int64_t d = 0;
+        if (done && timer.delta(i, d)) {
+            delta = speedrun_format(d, true);
+            ink = split_ink(timer.colour(i));
+        } else if (done && timer.colour(i) == SplitColour::Gold) {
+            ink = kYellow;
+        }
+        const ImU32 name_ink = done ? kInk : faded(kMute, 0.8f);
+        const ImVec2 tsz = text_size(g_fonts.label, 13, time.c_str());
+        const float time_x = p.x + width - tsz.x;
+        const float delta_x = time_x - U(90);
+        dl->PushClipRect(p, ImVec2(delta_x - U(8), p.y + h), true);
+        text_at(dl, g_fonts.label, 13, ImVec2(p.x, p.y + U(4)), name_ink, s.name.c_str());
+        dl->PopClipRect();
+        if (!delta.empty()) text_at(dl, g_fonts.heavy, 12.5f, ImVec2(delta_x, p.y + U(4)), ink, delta.c_str());
+        text_at(dl, g_fonts.label, 13, ImVec2(time_x, p.y + U(4)), done ? IM_COL32_WHITE : kMute, time.c_str());
+        dl->AddLine(ImVec2(p.x, p.y + h - 0.5f), ImVec2(p.x + width, p.y + h - 0.5f), kLine, 1);
+        ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + h));
+        ImGui::Dummy(ImVec2(width, 0));
+    }
+    if (timer.assisted()) {
+        std::string why = L("Used during this run:");
+        const char* sep = " ";
+        for (const std::string& r : timer.assist_reasons()) {
+            why += sep;
+            why += assist_reason_text(r);
+            sep = ", ";
+        }
+        tip(why.c_str());
+    }
+    section(L("RULES"));
+    note(L("In-game time: the game's own frames, loadings included; the pause menu is not counted. The run starts when you leave the title screen."));
+    note(L("Rewind, fast forward, savestates and memory cheats mark the run as assisted: it is shown in orange and never becomes your personal best."));
+    if (!reset_hint.empty()) note(reset_hint.c_str());
+    if (!splits_file.empty()) note((std::string(L("Splits file (LiveSplit .lss next to it):")) + " " + splits_file).c_str());
+    return new_run;
+}
+
+namespace {
+
+// One line of the statistics: the label in the middle, a value on each side and a bar that
+// splits between the two teams.
+void stat_row(ImDrawList* dl, ImVec2 p, float width, float scale, const char* label, int home, int away,
+              const char* suffix = "") {
+    char a[24], b[24];
+    std::snprintf(a, sizeof a, "%d%s", home, suffix);
+    std::snprintf(b, sizeof b, "%d%s", away, suffix);
+    const float font = 14 * scale;
+    const ImVec2 as = text_size(g_fonts.heavy, font, a), bs = text_size(g_fonts.heavy, font, b);
+    const ImVec2 ls = text_size(g_fonts.label, 12.5f * scale, label);
+    text_at(dl, g_fonts.heavy, font, p, home > away ? IM_COL32_WHITE : kSkInk, a);
+    text_at(dl, g_fonts.heavy, font, ImVec2(p.x + width - bs.x, p.y), away > home ? IM_COL32_WHITE : kSkInk, b);
+    text_at(dl, g_fonts.label, 12.5f * scale, ImVec2(p.x + (width - ls.x) / 2, p.y + (as.y - ls.y) / 2), kMute, label);
+    const float by = p.y + as.y + U(2) * scale, bh = U(4) * scale;
+    const int total = home + away;
+    const float part = total > 0 ? float(home) / float(total) : 0.5f;
+    const float mid = p.x + width * part;
+    dl->AddRectFilled(ImVec2(p.x, by), ImVec2(mid - U(1), by + bh), faded(kHomeInk, total ? 0.9f : 0.25f));
+    dl->AddRectFilled(ImVec2(mid + U(1), by), ImVec2(p.x + width, by + bh), faded(kAwayInk, total ? 0.9f : 0.25f));
+}
+
+// The statistics' lines, from `p` over `width`; returns the height used.
+float stats_rows(ImDrawList* dl, ImVec2 p, float width, float scale, const MatchStatsView& v) {
+    const MatchStatsTracker& s = *v.stats;
+    const TeamMatchStats &h = s.team(0), &a = s.team(1);
+    const float step = U(34) * scale;
+    float y = p.y;
+    stat_row(dl, ImVec2(p.x, y), width, scale, L("Goals"), h.goals, a.goals);
+    y += step;
+    if (!v.detailed) return y - p.y;
+    stat_row(dl, ImVec2(p.x, y), width, scale, L("Possession"), s.possession_percent(0), s.possession_percent(1), "%");
+    y += step;
+    stat_row(dl, ImVec2(p.x, y), width, scale, L("Shots"), h.shots, a.shots);
+    y += step;
+    stat_row(dl, ImVec2(p.x, y), width, scale, L("Saves"), h.saves, a.saves);
+    y += step;
+    stat_row(dl, ImVec2(p.x, y), width, scale, L("Passes"), h.passes, a.passes);
+    y += step;
+    stat_row(dl, ImVec2(p.x, y), width, scale, L("Balls won"), h.balls_won, a.balls_won);
+    y += step;
+    stat_row(dl, ImVec2(p.x, y), width, scale, L("Techniques"), h.techniques, a.techniques);
+    y += step;
+    return y - p.y;
+}
+
+void team_heads(ImDrawList* dl, ImVec2 p, float width, float scale, const MatchStatsView& v) {
+    const char* home = v.home.empty() ? L("Your team") : v.home.c_str();
+    const char* away = v.away.empty() ? L("Rival") : v.away.c_str();
+    const ImVec2 as = text_size(g_fonts.heavy, 15 * scale, away);
+    dl->PushClipRect(p, ImVec2(p.x + width / 2 - U(6), p.y + U(40)), true);
+    text_at(dl, g_fonts.heavy, 15 * scale, p, kHomeInk, home);
+    dl->PopClipRect();
+    dl->PushClipRect(ImVec2(p.x + width / 2 + U(6), p.y), ImVec2(p.x + width, p.y + U(40)), true);
+    text_at(dl, g_fonts.heavy, 15 * scale, ImVec2(p.x + width - as.x, p.y), kAwayInk, away);
+    dl->PopClipRect();
+}
+
+}  // namespace
+
+void match_stats_page(const MatchStatsView& v) {
+    if (!v.stats) {
+        note(L("No match played since the game started. The statistics of the match in progress, or of the last one, are shown here."));
+        return;
+    }
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float width = std::min(ImGui::GetContentRegionAvail().x, U(560));
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    text_at(dl, g_fonts.heavy, 12.5f, p, kYellow, v.live ? L("MATCH IN PROGRESS") : L("LAST MATCH"));
+    team_heads(dl, ImVec2(p.x, p.y + U(22)), width, 1, v);
+    const float used = stats_rows(dl, ImVec2(p.x, p.y + U(52)), width, 1, v);
+    ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + U(56) + used));
+    ImGui::Dummy(ImVec2(width, 0));
+    if (!v.detailed) note(L("Only the goals are known on this cartridge for now: its match memory is not mapped yet."));
+    else note(L("Measured from the game's memory while you play: possession counts the time each team holds the ball, a shot is a kick that reaches the rival's goal area, a technique is a player spending TP."));
+}
+
+void match_stats_card(const MatchStatsView& v, float shown) {
+    if (!v.stats) return;
+    const ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float saved_u = g_u;
+    g_u = std::clamp(io.DisplaySize.y / 620, 0.55f, 2.4f);
+    // Compact: the game's own screens go on under it for the 12 seconds it stays.
+    constexpr float kScale = 0.72f;
+    const float pad = U(10), width = std::min(U(300), io.DisplaySize.x - U(24));
+    const float rows = v.detailed ? 7 : 1;
+    const float height = pad * 2 + U(14) + U(20) + rows * U(34) * kScale;
+    const float top = U(12);
+    const ImVec2 lo((io.DisplaySize.x - width) / 2, top - (1 - shown) * (top + height));
+    const ImVec2 hi(lo.x + width, lo.y + height);
+    dl->AddRectFilledMultiColor(lo, hi, faded(rgba(10, 24, 62), 0.95f * shown), faded(rgba(10, 24, 62), 0.95f * shown),
+                                faded(rgba(6, 14, 40), 0.97f * shown), faded(rgba(6, 14, 40), 0.97f * shown));
+    dl->AddRect(lo, hi, faded(rgba(120, 190, 255, 0.28f), shown));
+    const ImVec2 strip[4] = {lo, ImVec2(lo.x + width * 0.62f, lo.y), ImVec2(lo.x + width * 0.62f - U(6), lo.y + U(3)),
+                             ImVec2(lo.x, lo.y + U(3))};
+    const int first = dl->VtxBuffer.Size;
+    dl->AddConvexPolyFilled(strip, 4, faded(kCyan, shown));
+    ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size, lo, strip[1], faded(kCyan, shown),
+                                                  faded(kBlue, shown));
+    const ImVec2 in(lo.x + pad, lo.y + pad);
+    text_at(dl, g_fonts.heavy, 10, in, kYellow, L("MATCH STATISTICS"));
+    team_heads(dl, ImVec2(in.x, in.y + U(14)), width - pad * 2, kScale, v);
+    stats_rows(dl, ImVec2(in.x, in.y + U(34)), width - pad * 2, kScale, v);
+    g_u = saved_u;
+}
 
 void achievements_list(const Achievements& achievements, SDL_Renderer* renderer) {
     const auto& all = achievements.list();
@@ -3810,7 +4224,7 @@ void achievement_popup(const Achievement& achievement, SDL_Renderer* renderer, c
     const ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float saved_u = g_u;
-    g_u = std::clamp(io.DisplaySize.y / 520, 0.6f, 3.0f);
+    g_u = overlay_unit(io);
     const float pad = U(12), icon_size = U(44);
     const char* title = L("ACHIEVEMENT UNLOCKED");
     const std::string& name = achievement.name();
@@ -3846,7 +4260,7 @@ void slow_notice(int from, int to, float shown, bool below_popup) {
     const ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float saved_u = g_u;
-    g_u = std::clamp(io.DisplaySize.y / 520, 0.6f, 3.0f);
+    g_u = overlay_unit(io);
     const float pad = U(12), icon_size = U(30);
     char title[160], body[320];
     std::snprintf(title, sizeof title, L("The PC is not keeping up at ×%d"), from);
@@ -3877,11 +4291,26 @@ void slow_notice(int from, int to, float shown, bool below_popup) {
     g_u = saved_u;
 }
 
+namespace {
+void notice_card(const char* title, const char* body, const char* icon_name, float shown, ImU32 accent, ImU32 top_col,
+                 ImU32 bottom_col);
+}
+
 void chat_notice(const char* title, const char* body, const char* icon_name, float shown) {
+    notice_card(title, body, icon_name, shown, rgba(255, 120, 110), rgba(40, 14, 24), rgba(22, 8, 16));
+}
+
+void replay_notice(const char* title, const char* body, float shown) {
+    notice_card(title, body, "play", shown, kYellow, rgba(12, 30, 66), rgba(6, 16, 40));
+}
+
+namespace {
+void notice_card(const char* title, const char* body, const char* icon_name, float shown, ImU32 accent, ImU32 top_col,
+                 ImU32 bottom_col) {
     const ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float saved_u = g_u;
-    g_u = std::clamp(io.DisplaySize.y / 520, 0.6f, 3.0f);
+    g_u = overlay_unit(io);
     const float pad = U(12), icon_size = U(28);
     const float wrap = std::min(U(320), io.DisplaySize.x - icon_size - pad * 5);
     const ImVec2 t1 = text_size(g_fonts.label, 15, title, wrap), t2 = text_size(g_fonts.text, 13, body, wrap);
@@ -3892,15 +4321,14 @@ void chat_notice(const char* title, const char* body, const char* icon_name, flo
     const float top = pad + U(18);
     const ImVec2 lo((io.DisplaySize.x - width) / 2, top - (1 - shown) * (top + height));
     const ImVec2 hi(lo.x + width, lo.y + height);
-    const ImU32 accent = rgba(255, 120, 110);
-    dl->AddRectFilledMultiColor(lo, hi, faded(rgba(40, 14, 24), 0.95f * shown), faded(rgba(40, 14, 24), 0.95f * shown),
-                                faded(rgba(22, 8, 16), 0.97f * shown), faded(rgba(22, 8, 16), 0.97f * shown));
-    dl->AddRect(lo, hi, faded(rgba(255, 120, 110, 0.4f), shown));
+    dl->AddRectFilledMultiColor(lo, hi, faded(top_col, 0.95f * shown), faded(top_col, 0.95f * shown),
+                                faded(bottom_col, 0.97f * shown), faded(bottom_col, 0.97f * shown));
+    dl->AddRect(lo, hi, faded(accent, 0.4f * shown));
     const ImVec2 strip[4] = {lo, ImVec2(lo.x + width * 0.62f, lo.y), ImVec2(lo.x + width * 0.62f - U(6), lo.y + U(3)),
                              ImVec2(lo.x, lo.y + U(3))};
     dl->AddConvexPolyFilled(strip, 4, faded(accent, shown));
     icon(dl, icon_name, ImVec2(lo.x + pad + icon_size / 2, lo.y + height / 2), icon_size, faded(accent, shown),
-         faded(rgba(22, 8, 16), shown));
+         faded(bottom_col, shown));
     const float text_x = lo.x + pad * 2 + icon_size;
     const float text_y = lo.y + (height - t1.y - U(2) - t2.y) / 2;
     dl->PushClipRect(lo, ImVec2(hi.x - pad / 2, hi.y), true);
@@ -3909,6 +4337,87 @@ void chat_notice(const char* title, const char* body, const char* icon_name, flo
     dl->PopClipRect();
     g_u = saved_u;
 }
+}  // namespace
+
+PhotoPanelAction photo_panel(PhotoPanelData& d) {
+    PhotoPanelAction action = PhotoPanelAction::None;
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    g_u = std::clamp(std::min(vp->Size.x / 1240, vp->Size.y / 700), 0.5f, 3.0f);
+    ImGuiStyle& style = ImGui::GetStyle();
+    style.FontScaleMain = 13 * 1.2f * g_u / (style.FontSizeBase * std::max(0.01f, style.FontScaleDpi));
+    const float w = std::min(U(380), vp->Size.x * 0.42f);
+    const ImVec2 pos(vp->Pos.x + vp->Size.x - w - U(14), vp->Pos.y + U(14));
+    const ImVec2 size(w, vp->Size.y - U(28));
+    ImGui::SetNextWindowPos(pos);
+    ImGui::SetNextWindowSize(size);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(U(18), U(14)));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
+    ImGui::Begin("##photo", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoNavFocus);
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->PushClipRectFullScreen();
+    panel_back(dl, pos, ImVec2(pos.x + size.x, pos.y + size.y));
+    dl->PopClipRect();
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const char* title = L("PHOTO MODE");
+    const ImVec2 ts = text_size(g_fonts.heavy, 24, title);
+    text_at(dl, g_fonts.heavy, 24, at, kInk, title);
+    ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + ts.y + U(8)));
+    // The actions first, always in sight; the settings scroll under them.
+    if (sk(L("Save the photo"), nullptr, Tone::On, SkSize::Md, -1)) action = PhotoPanelAction::Save;
+    ImGui::Dummy(ImVec2(1, U(2)));
+    const float half = (ImGui::GetContentRegionAvail().x - U(8)) / 2;
+    if (sk(L("Reset the camera"), nullptr, Tone::Glass, SkSize::Md, half)) action = PhotoPanelAction::Reset;
+    ImGui::SameLine(0, U(8));
+    if (sk(L("Back to the game"), nullptr, Tone::Red, SkSize::Md, half)) action = PhotoPanelAction::Close;
+
+    section(L("CAMERA"));
+    auto slider_row = [](const char* name, const char* id, float& value, float scale, int lo, int hi, int step,
+                         const char* suffix) {
+        int v = int(std::lround(value * scale));
+        opt(name, nullptr, U(kSliderW), U(24), [&] {
+            if (slider(id, v, lo, hi, step, suffix)) value = float(v) / scale;
+        });
+    };
+    slider_row(L("Zoom"), "##zoom", d.zoom, 100, 35, 600, 5, " %");
+    slider_row(L("Tilt"), "##roll", d.roll_deg, 1, -45, 45, 1, "°");
+    opt(L("2D elements drawn in 3D"), L("Off: only the 3D scene, without the flat marks and menus."), U(kToggleW), U(kToggleH),
+        [&] {
+            bool shown = !d.hide_flat;
+            if (toggle("##flat", shown)) d.hide_flat = !shown;
+        });
+    section(L("LOOK"));
+    slider_row(L("Contrast"), "##contrast", d.contrast, 100, 50, 200, 5, " %");
+    slider_row(L("Saturation"), "##saturation", d.saturation, 100, 0, 200, 5, " %");
+    slider_row(L("Brightness"), "##brightness", d.brightness, 100, -50, 50, 2, " %");
+    slider_row(L("Vignette"), "##vignette", d.vignette, 100, 0, 100, 5, " %");
+    {
+        const std::vector<std::string> tones = {L("None"), L("Black & white"), L("Sepia"), L("Warm"), L("Cold")};
+        const ImVec2 box = seg_box(tones);
+        opt(L("Tone"), nullptr, box.x, box.y, [&] {
+            const int pressed = seg("##tone", tones, d.tone);
+            if (pressed >= 0) d.tone = pressed;
+        });
+    }
+    section(L("PHOTO"));
+    opt(L("Touch screen"), L("The bottom screen under the photo."), U(kToggleW), U(kToggleH), [&] { toggle("##bottom", d.show_bottom); });
+    {
+        const std::vector<std::string> sizes = {"×1", "×2", "×3", "×4"};
+        char desc[96];
+        std::snprintf(desc, sizeof desc, L("%d × %d pixels"), d.out_w, d.out_h);
+        const ImVec2 box = seg_box(sizes);
+        opt(L("Size"), desc, box.x, box.y, [&] {
+            const int pressed = seg("##size", sizes, d.size - 1);
+            if (pressed >= 0) d.size = pressed + 1;
+        });
+    }
+    note(d.keys.c_str());
+    ImGui::End();
+    return action;
+}
 
 // The online badge: a slim glass strip with a globe, the word in the tone's colour and the
 // details, like the other notices but always on screen while the session lasts.
@@ -3916,7 +4425,7 @@ void online_badge(const char* title, const char* detail, int tone, bool left, co
     const ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float saved_u = g_u;
-    g_u = std::clamp(io.DisplaySize.y / 520, 0.6f, 3.0f);
+    g_u = overlay_unit(io);
     const ImU32 accent = tone == 0 ? rgba(95, 211, 95) : tone == 1 ? kYellow : rgba(255, 120, 110);
     const float pad = U(8), icon_size = U(16), margin = U(10);
     const ImVec2 t1 = text_size(g_fonts.heavy, 12, title), t2 = text_size(g_fonts.text, 12, detail);
@@ -3954,7 +4463,7 @@ void online_loading(const char* title, const char* detail, double t) {
     const ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float saved_u = g_u;
-    g_u = std::clamp(io.DisplaySize.y / 520, 0.6f, 3.0f);
+    g_u = overlay_unit(io);
     const ImVec2 size = io.DisplaySize;
     dl->AddRectFilledMultiColor(ImVec2(0, 0), size, rgba(10, 24, 62), rgba(10, 24, 62), rgba(4, 10, 30), rgba(4, 10, 30));
     const ImU32 accent = rgba(95, 211, 95);
@@ -3982,7 +4491,7 @@ void online_saved(const char* text, float shown, bool left) {
     const ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float saved_u = g_u;
-    g_u = std::clamp(io.DisplaySize.y / 520, 0.6f, 3.0f);
+    g_u = overlay_unit(io);
     const ImU32 accent = rgba(95, 211, 95);
     const float pad = U(8), icon_size = U(15), margin = U(10);
     const ImVec2 t1 = text_size(g_fonts.label, 12, text);
@@ -4280,7 +4789,7 @@ void online_players_overlay(const OnlinePanelData& data) {
     const ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float saved_u = g_u;
-    g_u = std::clamp(io.DisplaySize.y / 520, 0.6f, 3.0f);
+    g_u = overlay_unit(io);
     const float pad = U(12), row_h = U(24);
     const size_t shown = std::min<size_t>(data.players.size(), 10);
     const float width = std::min(U(360), io.DisplaySize.x - pad * 2);
@@ -4329,7 +4838,7 @@ void online_chat_log(const std::vector<OnlineChatLine>& lines, bool input_open) 
     const ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float saved_u = g_u;
-    g_u = std::clamp(io.DisplaySize.y / 520, 0.6f, 3.0f);
+    g_u = overlay_unit(io);
     const float margin = U(10), pad = U(6), font = 13;
     const float width = std::min(U(400), io.DisplaySize.x - margin * 2);
     const float wrap = width - pad * 2;
@@ -4399,7 +4908,7 @@ void online_chat_log(const std::vector<OnlineChatLine>& lines, bool input_open) 
 ChatInputResult online_chat_input(const char* channel, const char* hint, std::string& out, bool focus_now) {
     const ImGuiIO& io = ImGui::GetIO();
     const float saved_u = g_u;
-    g_u = std::clamp(io.DisplaySize.y / 520, 0.6f, 3.0f);
+    g_u = overlay_unit(io);
     const float margin = U(10), height = U(28);
     const float width = std::min(U(400), io.DisplaySize.x - margin * 2);
     const ImVec2 lo(margin, io.DisplaySize.y - margin - height);

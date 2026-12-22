@@ -13,9 +13,21 @@
 // Y in bit 11, debug in bit 13 (1 = released, as in KEYINPUT) and "lid closed" in bit 15.
 // PAD_Read ORs that halfword into KEYINPUT, so zeros there read as buttons held down.
 //
+// Native touch (roadmap 4.9, docs: the native port study). The game's SDK turns the raw sample
+// back into a pixel in TP_GetCalibratedPoint (config/<game>/hle.tsv: native_touch). That hook
+// lets the SDK run, then puts the host's own pixel in the point when the raw sample is the one
+// this service stored: the stylus point comes from the PC, not from a sensor reading and its
+// calibration. Measured on YEEF (NTR_NATIVE_TOUCH=check): the SDK's conversion of the stored
+// reading gives 225 of 256 columns and 160 of 192 rows one pixel off the host's (never more), so
+// the native point is not the same as before. Off by default until the owner has tried it (the
+// bot's scripted touches were tuned on the old point): NTR_NATIVE_TOUCH=1 turns it on;
+// NTR_NATIVE_TOUCH=check keeps the SDK's point and logs, once, that comparison ([tp]).
+//
 // Frame counter. The ARM7's VBlank handler increments HW_VBLANK_COUNT_BUF, which
 // OS_GetVBlankCount returns and games use to time their frames.
+#include <algorithm>
 #include <cstdlib>
+#include <cstring>
 
 #include "pxi.h"
 #include "runtime.h"
@@ -47,9 +59,17 @@ uint32_t pixel_to_adc(uint32_t pixel, uint32_t adc_a, uint32_t px_a, uint32_t ad
     return uint32_t(value);
 }
 
+// The last sample stored and the host pixel it came from (native_touch).
+struct NativeSample {
+    bool down = false;
+    uint16_t adc_x = 0, adc_y = 0;
+    int px = 0, py = 0;
+} g_sample;
+
 void store_touch_sample() {
     int px = 0, py = 0;
     uint32_t sample = 0;
+    g_sample.down = false;
     if (host_touch(px, py)) {
         // Calibration block: adc x1, adc y1 (halfwords), pixel x1, y1 (bytes),
         // adc x2, adc y2 (halfwords), pixel x2, y2 (bytes).
@@ -57,6 +77,7 @@ void store_touch_sample() {
         const uint32_t adc_x = pixel_to_adc(uint32_t(px), rd16(cal + 0), rd8(cal + 4), rd16(cal + 6), rd8(cal + 10));
         const uint32_t adc_y = pixel_to_adc(uint32_t(py), rd16(cal + 2), rd8(cal + 5), rd16(cal + 8), rd8(cal + 11));
         sample = kPenDown | adc_y << 12 | adc_x;
+        g_sample = NativeSample{true, uint16_t(adc_x), uint16_t(adc_y), px, py};
     }
     wr16(kTouchSampleAddr, uint16_t(sample & 0xFFFF));
     wr16(kTouchSampleAddr + 2, uint16_t(sample >> 16));
@@ -85,7 +106,82 @@ uint16_t extra_buttons() {
     return uint16_t(buttons | hinge);
 }
 
+enum class NativeTouch { Off, On, Check };
+
+NativeTouch native_touch_mode() {
+    static const NativeTouch mode = [] {
+        const char* env = std::getenv("NTR_NATIVE_TOUCH");
+        if (env && std::strcmp(env, "1") == 0) return NativeTouch::On;
+        if (env && std::strcmp(env, "check") == 0) return NativeTouch::Check;
+        return NativeTouch::Off;
+    }();
+    return mode;
+}
+
+// NTR_NATIVE_TOUCH=check: the SDK's conversion of every column (y fixed) and every row (x
+// fixed) of the bottom screen, against the pixel the sample was made from. Run on the game's
+// own calibration, in guest stack memory below the caller's frame.
+void check_conversion(Cpu& c, GuestFn orig) {
+    const uint32_t r0 = c.r[0], r1 = c.r[1], sp = c.r[13];
+    const uint32_t disp = sp - 0x100, raw = sp - 0xF8;
+    const uint32_t cal = kCalibrationAddr;
+    int differ_x = 0, differ_y = 0, worst = 0;
+    auto convert = [&](uint32_t px, uint32_t py, int& gx, int& gy) {
+        const uint32_t ax = pixel_to_adc(px, rd16(cal + 0), rd8(cal + 4), rd16(cal + 6), rd8(cal + 10));
+        const uint32_t ay = pixel_to_adc(py, rd16(cal + 2), rd8(cal + 5), rd16(cal + 8), rd8(cal + 11));
+        wr16(raw + 0, uint16_t(ax));
+        wr16(raw + 2, uint16_t(ay));
+        wr16(raw + 4, 1);
+        wr16(raw + 6, 0);
+        c.r[0] = disp;
+        c.r[1] = raw;
+        orig(c);
+        gx = int(rd16(disp + 0));
+        gy = int(rd16(disp + 2));
+    };
+    for (int x = 0; x < 256; x++) {
+        int gx = 0, gy = 0;
+        convert(uint32_t(x), 96, gx, gy);
+        if (gx != x) differ_x++, worst = std::max(worst, std::abs(gx - x));
+    }
+    for (int y = 0; y < 192; y++) {
+        int gx = 0, gy = 0;
+        convert(128, uint32_t(y), gx, gy);
+        if (gy != y) differ_y++, worst = std::max(worst, std::abs(gy - y));
+    }
+    NTR_LOG("[tp] native touch check: %d of 256 columns and %d of 192 rows differ from the SDK's (at most %d px)\n",
+            differ_x, differ_y, worst);
+    c.r[0] = r0;
+    c.r[1] = r1;
+}
+
 }  // namespace
+
+// TP_GetCalibratedPoint(TPData* disp, const TPData* raw): TPData is x, y, touch, validity
+// (halfwords). The SDK runs first (every field as before); the host pixel then replaces x and y
+// when the raw sample is the one store_touch_sample made, down and valid.
+void hle_native_touch(Cpu& c, GuestFn orig) {
+    const NativeTouch mode = native_touch_mode();
+    if (mode == NativeTouch::Check) {
+        static bool checked = false;
+        if (!checked) {
+            checked = true;
+            check_conversion(c, orig);
+        }
+    }
+    const uint32_t disp = c.r[0], raw = c.r[1];
+    const bool down = rd16(raw + 4) != 0 && rd16(raw + 6) == 0;
+    const bool ours = g_sample.down && rd16(raw + 0) == g_sample.adc_x && rd16(raw + 2) == g_sample.adc_y;
+    orig(c);
+    static const bool verbose = std::getenv("NTR_LOG_TP") != nullptr;
+    if (verbose && (down || g_sample.down)) {
+        NTR_LOG("[tp] point %u,%u raw %u,%u touch %u valid %u ours %d host %d,%d\n", rd16(disp), rd16(disp + 2),
+                rd16(raw), rd16(raw + 2), rd16(raw + 4), rd16(raw + 6), int(ours), g_sample.px, g_sample.py);
+    }
+    if (mode != NativeTouch::On || !down || !ours) return;
+    wr16(disp + 0, uint16_t(std::clamp(g_sample.px, 0, 255)));
+    wr16(disp + 2, uint16_t(std::clamp(g_sample.py, 0, 191)));
+}
 
 void arm7_input_init() {
     pxi_register_service(kTouchPxiTag, touch_service);

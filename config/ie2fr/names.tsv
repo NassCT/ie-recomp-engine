@@ -400,3 +400,6 @@ main	0x02035584	Font2_BlitLinear8	vtable+0x1C of the FONT12T class (0x020AE4B8)
 main	0x020405cc	Fonts_Load	loads /data_iz/font/FONT8, RUBI8, FONT12, FONT12T.NFTR and keeps the font objects at 0x020C456C +0x4C/+0x74/+0x80/+0x84
 ov000	0x02105dd8	FieldMenu_OnTouch	the field menu's touch handler (r0: the menu, r1: the touch point), called every frame on the field; drags the bag icon (calls Bag_SetPlace at 0x02105FD8)
 main	0x0209855c	Sprite3D_IsOnScreen	3D character/billboard culling: calls NNS_G3dWorldPosToScrPos (0x0202bc70) and checks sx in [-16, 272), sy in [-32, 224)
+main	0x02083760	MatchStats_Reset	r0: a player's match stats (match roster + 0xD0): the halfwords +0, +2 back to +4, +6, then the 7 base stats (+0x0F) copied over the 7 the match uses (+0x08); the bonuses are added after it (0x0208378c); docs/modding/MATCH-AI.md
+main	0x0203838c	SaveFile_Write	the full save: serializes the game from RAM, then writes the header (0x020382c8) and the data with a verify (0x02038320) through the game's backup wrappers (0x02035f5c write, 0x02036078 verify); same routine as IE1's 0x020384e0 (BEEF: checked in the recompiled code)
+main	0x02038ab4	SaveFile_Update	reads the save back, rebuilds its data block and writes header and data the same way; same routine as IE1's 0x02038b20 (BEEF: checked in the recompiled code)

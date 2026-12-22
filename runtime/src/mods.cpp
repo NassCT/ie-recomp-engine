@@ -20,9 +20,10 @@
 //                        selects the font set ("default" keeps the game's letters). Without
 //                        it, the first set is used.
 //
-// The game's package is never modified. Replacement files are mapped at ROM offsets past the
-// end of the image, and patched copies of the FAT and of the overlay table point the game to
-// them (rom_override), so files may change size.
+// The game's package is never modified. Replacement files go through the game's file layer
+// (game_files.h: mapped past the end of the image, a patched copy of the FAT points the game to
+// them), and a patched copy of the overlay table gives the replaced overlays their size, so files
+// may change size.
 //
 // Overlay code is recompiled ahead of time, so editing it in a mod would have no effect (or a
 // partial one, through literal pools embedded in the generated code). Every replaced overlay
@@ -52,6 +53,7 @@
 #include <ntr/runtime.h>
 
 #include "game.h"
+#include "game_files.h"
 #include "known_dumps.h"
 #include "mods_native.h"
 #include "runtime.h"
@@ -62,7 +64,6 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr uint32_t kRomAlign = 0x200;
 constexpr uint64_t kMaxFileSize = 0x10000000;  // 256 MiB
 constexpr uint64_t kFnvOffset = 0xCBF29CE484222325ull;
 // The DS Protect overlay (NTR_PROTECTED_OVERLAY, game_<game>.h) is stored encrypted and
@@ -538,7 +539,7 @@ struct GameTables {
 
 GameTables read_game() {
     GameTables game;
-    game.files = nitro_files(rom_image());
+    game.files = game_files();
     for (const NitroFile& f : game.files) game.by_path[lower(f.path)] = &f;
     game.overlays = nitro_overlays(rom_image());
     return game;
@@ -664,29 +665,21 @@ bool mod_file_bytes(const ModPackage& pkg, const NitroFile& nf, std::vector<uint
     const ModPackage::Entry* patch_entry = pkg.find("files/" + nf.path + ".bps");
     std::vector<uint8_t> patch;
     if (!patch_entry || !pkg.read(*patch_entry, patch, error)) return false;
-    const std::vector<uint8_t> original = rom_image().bytes(nf.start, nf.end - nf.start);
+    const std::vector<uint8_t> original = game_file_original(nf);
     return bps_apply(patch, original.data(), original.size(), out, error);
 }
 
 std::shared_ptr<const SavedTexts> build_saved_texts(const std::vector<std::string>& in_use,
                                                     const std::atomic<bool>& stop) {
     auto result = std::make_shared<SavedTexts>();
-    const std::vector<NitroFile> files = nitro_files(rom_image());
-    auto find_file = [&](const char* path) -> const NitroFile* {
-        for (const NitroFile& f : files) {
-            if (lower(f.path) == path) return &f;
-        }
-        return nullptr;
-    };
-    const NitroFile* index_file = find_file(kEventIndex);
-    const NitroFile* events_file = find_file(kEvents);
+    const NitroFile* index_file = game_file_find(kEventIndex);
+    const NitroFile* events_file = game_file_find(kEvents);
     if (!index_file || !events_file) return result;
 
     struct Scripts {
         std::vector<uint8_t> pkh, pkb;  // empty: the game's
     };
-    const Scripts original{rom_image().bytes(index_file->start, index_file->end - index_file->start),
-                           rom_image().bytes(events_file->start, events_file->end - events_file->start)};
+    const Scripts original{game_file_original(*index_file), game_file_original(*events_file)};
     std::map<std::string, Scripts> by_mod;  // every mod in mods/ that changes the scripts
     std::error_code ec;
     for (const auto& entry : fs::directory_iterator(fs_path(mods_dir()), ec)) {
@@ -1018,24 +1011,14 @@ AppliedMods apply_mods() {
         }
     }
 
-    // Copies of the FAT and of the overlay table, patched to point at the mods' data.
+    // The files go through the game's file layer (game_files.h), which points a copy of the FAT
+    // at them; the overlays also need a copy of the overlay table (their size in RAM, stored
+    // uncompressed).
     const RomImage& rom = rom_image();
-    const uint32_t fat_offset = rom.read32(0x48), fat_size = rom.read32(0x4C);
     const uint32_t ovt_offset = rom.read32(0x50), ovt_size = rom.read32(0x54);
-    std::vector<uint8_t>& fat = g_owned.emplace_back(rom.bytes(fat_offset, fat_size));
     std::vector<uint8_t>& ovt = g_owned.emplace_back(rom.bytes(ovt_offset, ovt_size));
-    uint64_t next_offset = (rom.size() + kRomAlign - 1) / kRomAlign * kRomAlign;
-    // Maps `size` bytes at the next free ROM offset and points FAT entry `id` at them.
-    auto map_file = [&](uint16_t id, uint32_t size, std::function<const uint8_t*()> load) {
-        if (next_offset + size > 0xFFFFFFFFull) {
-            NTR_LOG("[mods] the mods do not fit in the 4 GiB a cartridge address reaches\n");
-            return false;
-        }
-        store32(&fat[id * 8], uint32_t(next_offset));
-        store32(&fat[id * 8 + 4], uint32_t(next_offset + size));
-        rom_override_lazy(uint32_t(next_offset), size, std::move(load));
-        next_offset = (next_offset + size + kRomAlign - 1) / kRomAlign * kRomAlign;
-        return true;
+    auto map_file = [&](uint16_t id, uint32_t size, std::function<const uint8_t*()> load, const std::string& origin) {
+        return game_file_replace(id, size, std::move(load), "mod:" + origin);
     };
     std::vector<std::shared_ptr<DeferredFile>> deferred;
     for (const Mod& mod : g_mods) {
@@ -1051,7 +1034,7 @@ AppliedMods apply_mods() {
                 deferred.push_back(d);
                 load = [d] { return d->get(); };
             }
-            if (!map_file(f.id, f.size, std::move(load))) break;
+            if (!map_file(f.id, f.size, std::move(load), mod.folder)) break;
         }
     }
     if (!deferred.empty()) {
@@ -1073,14 +1056,18 @@ AppliedMods apply_mods() {
     }
     for (const auto& [index, o] : overlays) {
         const NitroOverlay& ov = game.overlays[index];
-        if (ov.file_id * 8 + 8 > fat.size()) break;
         const uint8_t* image = o->image.data();
-        if (!map_file(uint16_t(ov.file_id), uint32_t(o->image.size()), [image] { return image; })) break;
+        std::string origin;
+        for (const Mod& mod : g_mods) {
+            for (const ModOverlay& mine : mod.overlays) {
+                if (&mine == o) origin = mod.folder;
+            }
+        }
+        if (!map_file(uint16_t(ov.file_id), uint32_t(o->image.size()), [image] { return image; }, origin)) break;
         uint8_t* entry = &ovt[index * kOverlayEntrySize];
         store32(entry + 8, o->ram_size);
         store32(entry + 28, 0);  // stored uncompressed
     }
-    rom_override(fat_offset, fat.data(), fat_size);
     rom_override(ovt_offset, ovt.data(), ovt_size);
     start_fingerprint(g_mods, files, overlays);
     NTR_LOG("[mods] %zu files and %zu overlays replaced\n", files.size(), overlays.size());
@@ -1117,7 +1104,17 @@ bool lz10_decompress(const std::vector<uint8_t>& in, size_t offset, size_t size,
 }
 
 void mods_apply() {
+    match_ai_install_hooks();  // the runtime's own hooks come before the native mods'
     const AppliedMods applied = apply_mods();
+    // Loose files (NTR_GAME_FILES, game_files.h) come after the mods, then the file layer maps
+    // every replaced file at once.
+    std::vector<std::string> warnings;
+    if (const size_t loose = game_files_load_loose(warnings)) {
+        NTR_LOG("[files] %zu loose files replace the game's (NTR_GAME_FILES)\n", loose);
+        g_changing.push_back("files");
+    }
+    for (const std::string& w : warnings) NTR_LOG("[files] %s\n", w.c_str());
+    game_files_commit();
     saved_texts_start(applied.in_use, applied.overrides_text);
     text_hd_names_load();  // the technique names, as the mods leave them
 }
@@ -1225,7 +1222,12 @@ void saved_text_fix(uint32_t text, uint32_t copy, uint32_t size) {
 }
 
 uint64_t mods_fingerprint() {
-    const uint64_t files = g_fingerprint.valid() ? g_fingerprint.get() : 0;
+    uint64_t files = g_fingerprint.valid() ? g_fingerprint.get() : 0;
+    // Loose files (NTR_GAME_FILES, game_files.h) change what the game reads too.
+    if (const uint64_t loose = game_files_loose_fingerprint(); loose != 0) {
+        files = fnv(files == 0 ? kFnvOffset : files, &loose, sizeof loose);
+        if (files == 0) files = 1;
+    }
     const uint64_t native = mods_native_fingerprint();  // savestates hold return addresses into their code
     return native ? fnv(files ^ 0x6E6174697665ull, &native, sizeof native) : files;
 }

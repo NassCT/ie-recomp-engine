@@ -168,6 +168,18 @@ typedef struct IeModApi {
     uint64_t (*frame)(void);
     /* The overlay loaded at a guest address (-1: none). */
     int32_t (*overlay_at)(uint32_t address);
+
+    /* The game's files (NitroFS), by path: "data_iz/logic/fr/team.pkb", any case, the same paths
+     * as files/ in a data mod. Check struct_size before using these (added after version 1.0).
+     * Size of the file as the game will read it (the data mods and the native mods loaded before
+     * included), or -1 when the game has no such file. */
+    int64_t (*file_size)(const char* path);
+    /* Copies the file as the game will read it into dst (at most `capacity` bytes) and returns
+     * its size (-1: no such file); dst may be null to get the size only. */
+    int64_t (*file_read)(const char* path, void* dst, uint32_t capacity);
+    /* Gives the file new contents (copied; any size up to 256 MiB). Only in ie_mod_init; a later
+     * mod replacing the same file wins. IE_OK or IE_ERR_*. */
+    int32_t (*file_replace)(IeMod* mod, const char* path, const void* data, uint32_t size);
 } IeModApi;
 
 typedef int (*IeModInitFn)(const IeModApi* api, IeMod* mod);

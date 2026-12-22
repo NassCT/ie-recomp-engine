@@ -327,6 +327,15 @@ the time:
 ```
 
 Play up to the scene you care about, press **F8** (marks the moment in the log) and look at the last files opened.
+A file that a mod or a loose file replaces is logged with where it comes from: `[fs] open … from mod:<folder>` or
+`from files:<path>`.
+
+### Loose files (quick tries)
+
+While you work on a file, skip the mod folder: start the game with `NTR_GAME_FILES=<folder>`, and every file of
+that folder (`data_iz/...`, the same paths as `files/` in a mod, any case) replaces the game's, after the mods
+turned on. No `mod.ini`, no patch, nothing to turn on; a file the game does not have is named in the log
+(`[files] … is not in the game (ignored)`). Change the file, start the game again. When it is right, put it in a mod.
 
 ## Workflow
 
@@ -380,9 +389,10 @@ Next infrastructure steps, in order:
 ## How it works inside
 
 `runtime/src/mods.cpp`: on opening, the game reads the mods turned on, resolves each path through the NitroFS FNT
-and places the mod's files at ROM addresses after the end of the image. A copy of the FAT (and, for overlays, of
-the overlay table, with the overlay marked as not compressed) points the game at them (`rom_override` in
-`rom.cpp`). The game reads the mod's files through the usual paths, without knowing they came from outside.
+and hands each file to the game's file layer (`runtime/src/game_files.h`: `game_file_find`, `game_file_replace`,
+`game_file_read`...), which places the files at ROM addresses after the end of the image and points a copy of the
+FAT at them; for overlays, a copy of the overlay table marks them as not compressed (`rom_override` in `rom.cpp`).
+The loose files of `NTR_GAME_FILES` go through the same layer, after the mods. The game reads the mod's files through the usual paths, without knowing they came from outside.
 Folders and zips go through `ModPackage` (`runtime/src/package.cpp`, with its own zip reader and inflate, checked
 by CRC-32). BPS patches are applied by `bps_apply` (same file) over the original bytes of `ie2firestorm.pak`;
 `tools/ntr/bps.py` makes and applies the same patches in Python. The files of a folder and the ones stored

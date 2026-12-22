@@ -588,14 +588,14 @@ class Ie1OnlineHooksTest(unittest.TestCase):
         self.assertLess(param.index("is_online_cartridge"), param.index("start_online_autosave(cart);"))
         start = body(host_src, "void start_online_autosave(online::Cartridge cart)")
         self.assertIn("set_task_frame_hook(autosave_guest_hook);", start)
-        # IE1 only: IE2's save routine is not mapped (docs/online/IE2-HOOKS.md).
-        self.assertLess(start.index("online_game_of(cart) != 1"), start.index("set_task_frame_hook(autosave_guest_hook);"))
+        # Only a cartridge whose save routine is mapped (IE1 Europe, IE2 France: IE2-HOOKS.md).
+        self.assertLess(start.index("if (!addrs.mapped())"), start.index("set_task_frame_hook(autosave_guest_hook);"))
         hook = body(host_src, "void autosave_guest_hook(Cpu& c)")
         self.assertTrue(hook.lstrip().startswith("if (!g_autosave.on) return;"))
         self.assertIn("rd32(mgr + online::kIe1SaveMgrBufferOffset) != 0", hook)
-        self.assertLess(hook.index("kIe1SaveMgrBufferOffset"), hook.index("call_address(c, online::kIe1SaveGameFn);"))
+        self.assertLess(hook.index("kIe1SaveMgrBufferOffset"), hook.index("call_address(c, g_autosave.addrs.save_fn);"))
         self.assertIn("c.r[2] = 1;", hook)  # asynchronous, as the menu
-        self.assertIn("call_address(c, online::kIe1SavePollFn);", hook)
+        self.assertIn("call_address(c, g_autosave.addrs.poll_fn);", hook)
         # task.cpp: after every task's turn, the caller's registers given back.
         run_all = body(task_src, "void hle_task_run_all(Cpu& c, GuestFn)")
         self.assertLess(run_all.index("give_turn(c, index);"), run_all.index("g_frame_hook(c);"))
@@ -649,7 +649,8 @@ class Ie1OnlineHooksTest(unittest.TestCase):
         self.assertNotIn("g_fair_play.shown(", host_src)
         self.assertIn('NTR_LOG("[online] fair play: %s is off while online\\n"', host_src)
         # The online shortcuts: bound by default, in the online menu's Controls page only.
-        self.assertIn('"online_players", "online_chat", "online_friends"};', host_src)
+        self.assertIn('"online_players", "online_chat", "online_friends", ', host_src)
+        self.assertIn('if (just(kBindPhoto) && !online) photo_request();', host_src)
         for default in ("online_players = Tab\n", "online_chat = T\n", "online_friends = F\n",
                         "online_players = lefttrigger\n", "online_friends = righttrigger\n"):
             self.assertEqual(cfg_src.count(default), 2, default)

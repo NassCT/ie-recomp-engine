@@ -15,6 +15,8 @@ Route, from a new game (each segment was played from a savestate: frame f of it 
   65920-       a "bot" touches the duel buttons and the field in turn, every 40 frames, until
                the time is up (about 70 150); the game then loads overlays 67 and 0 and the
                story goes on in the school courtyard (overlay 66 is the match)
+The speedrun timer is on (docs/features/SPEEDRUN-STATS.md): it starts when the new game leaves the
+title screen, and the match writes its statistics ([stats] lines) from the game's memory.
 Integration test, like test_ie2_hospital.py: skipped without build/cmake-rel-ie2fr/game/ie2(.exe)
 and its ie2firestorm.pak. About four minutes and a half: 71 000 frames.
 """
@@ -79,9 +81,11 @@ class Ie2Match1Test(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         tmp = Path(cls.tmp.name)
+        (tmp / "test.ini").write_text("[ui]\nspeedrun_timer = true\nmatch_stats = true\n", encoding="utf-8")
         env = dict(os.environ, NTR_HEADLESS="1", NTR_FAST="1", NTR_MUTE="1",
                    NTR_EXIT_FRAME=str(EXIT_FRAME), NTR_INPUT=route(),
-                   NTR_PEEK="021319C8:4", NTR_SAVE=str(tmp / "test.sav"))
+                   NTR_PEEK="021319C8:4", NTR_SAVE=str(tmp / "test.sav"), NTR_CONFIG=str(tmp / "test.ini"),
+                   NTR_SPEEDRUN_FILE=str(tmp / "splits.json"), NTR_3D_SCALE="1")
         run = subprocess.run([str(EXE)], capture_output=True, text=True, encoding="utf-8",
                              errors="replace", env=env, timeout=2400, cwd=GAME)
         cls.code, cls.out = run.returncode, run.stdout + run.stderr
@@ -124,6 +128,22 @@ class Ie2Match1Test(unittest.TestCase):
         self.assertTrue(match, self.overlays)
         after = [f for f, ovl in self.overlays if ovl == 0 and f > KEEPER]
         self.assertTrue(after, f"the match never ended: {self.overlays[-10:]}")
+
+    def test_the_speedrun_timer_starts_with_the_new_game(self):
+        self.assertIn("[speedrun] run started (left the title screen)", self.out)
+        self.assertNotIn("run assisted", self.out)  # scripted input only: nothing that helps
+
+    def test_the_match_statistics(self):
+        self.assertIn("[stats] match started", self.out)
+        over = re.search(r"\[stats\] match over (\d+)-(\d+) .*?possession (\d+)%, shots (\d+)-(\d+), .*?"
+                         r"(\d+)-(\d+) players", self.out)
+        self.assertTrue(over, self.out[-2000:])
+        goals_for, goals_against, possession, _, shots_against, ours, theirs = map(int, over.groups())
+        self.assertLessEqual(possession, 100)
+        self.assertGreaterEqual(shots_against, goals_against)  # every goal is a shot
+        self.assertGreater(min(ours, theirs), 0)  # both teams read from the match roster
+        if goals_for > goals_against and min(ours, theirs) >= 8:  # a story match (11 a side) won
+            self.assertIn("[speedrun] split win:", self.out)
 
 
 if __name__ == "__main__":

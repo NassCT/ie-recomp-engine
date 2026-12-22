@@ -107,6 +107,7 @@ def _runtime_sources() -> list[Path]:
         src / "mod_music.cpp",
         src / "mods.cpp",
         src / "mods_native_manifest.cpp",
+        src / "game_files.cpp",
         src / "hle.cpp",
         src / "package.cpp",
         src / "nitro.cpp",

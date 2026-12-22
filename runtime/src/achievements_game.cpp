@@ -58,6 +58,7 @@ void read_save_and_unlock(const char* reason, bool from_boot) {
     const std::vector<uint8_t>& backup = card_save_data();
     const SaveSummary summary = read_save_data(backup.data(), backup.size());
     discord_save_changed(summary);  // the presence follows the save even without achievements
+    speedrun_save_changed(summary);  // chapter splits
     if (!g_active) return;
 
     const GameFacts facts = game_facts(summary);
@@ -120,6 +121,10 @@ void achievements_game_saved() {
     g_frames_since_write = 0;
 }
 
+// The native save event (arm7_card.cpp, commit_save): the save in memory is whole, so it is read
+// now instead of after kSettleFrames without writes.
+void achievements_save_complete() { read_save_and_unlock("the game saved", false); }
+
 void achievements_frame() {
     g_recomp.frame();
     if (!g_save_dirty) return;
@@ -133,11 +138,13 @@ void achievements_flush() {
 }
 
 void achievements_shutdown() {
+    speedrun_shutdown();  // every exit goes through here: the run is written
     achievements_flush();
     g_recomp.shutdown();
 }
 
 void achievements_casual(const char* reason) {
+    speedrun_assist(reason);  // the same things make a speedrun assisted
     if (reason && *reason) g_recomp.casual(reason);
 }
 

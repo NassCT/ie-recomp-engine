@@ -87,6 +87,33 @@
 #define NTR_MATCH_TEAMS 0x020E827Cu
 #define NTR_MATCH_TEAM_SIZE 0x40u
 #define NTR_MATCH_TEAM_NAME 32
+
+// Match difficulty (match_ai.cpp, docs/modding/MATCH-AI.md "Other cartridges"): ie2fr's addresses
+// carried by tools/port_addresses.py (every reference agrees); main's code is at the same place,
+// the bss and the overlays 0x620 lower. The scene manager is reached through its pointer
+// (0x620 lower too, the bss shift; the heap object itself is not measured here).
+#define NTR_MATCH_ROSTER 0x020DFCE0u
+#define NTR_MATCH_ROSTER_SIZE 0xFCu
+#define NTR_MATCH_ROSTER_COUNT 32u
+#define NTR_MATCH_ROSTER_STATS 0xD0u
+#define NTR_MATCH_ROSTER_POS 0xE8u
+#define NTR_MATCH_ROSTER_ORDER 0xECu
+#define NTR_MATCH_ROSTER_SLOT 0xF4u
+#define NTR_MATCH_ROSTER_TEAM 0xB6u
+#define NTR_MATCH_ORDER_STATE 0x1Cu
+#define NTR_MATCH_BALL 0x020C4320u
+#define NTR_MATCH_BALL_HOLDER 0x48u
+#define NTR_MATCH_PLAY_MANAGER_PTR 0x020C3ED0u
+#define NTR_MATCH_PLAY_CLASS 0x0212A2E8u
+#define NTR_MATCH_GOAL_X 308.0f
+#define NTR_MATCH_GOAL_NEAR_Y 22.0f
+#define NTR_MATCH_GOAL_FAR_Y 698.0f
+#define NTR_MATCH_FN_STATS_RESET "0x02083760"
+#define NTR_MATCH_FN_SHOT_ZONE "ov094:0x021826c8"
+#define NTR_MATCH_FN_SHOT_CHANCE "0x020700a4"
+#define NTR_MATCH_FN_PASS_SCORE "0x0206866c"
+#define NTR_MATCH_FN_PASS_TARGET "0x02068294"
+#define NTR_MATCH_FN_TEAM_MEMBER 0x0207B470u
 // The game's letters A1-DF (config/ie2en/charset.tsv, the same fonts as ie2fr's), in UTF-8; the others are ASCII.
 // Technique names over a match's 3D cut-in: pictures data_iz/pic3d/script/<lang>/mbv_c.pkb, entry
 // mbv_c<n>.pac_ for the technique record n of data_iz/logic/<lang>/command.dat (28 bytes, name

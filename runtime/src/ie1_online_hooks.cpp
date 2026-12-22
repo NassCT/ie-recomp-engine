@@ -672,6 +672,7 @@ bool MoveThrottle::should_publish(const Ie1OverworldSnapshot& snapshot, uint64_t
 
     const uint64_t elapsed = (now_ms >= last_sent_ms_) ? (now_ms - last_sent_ms_) : 0;
     if (elapsed < config_.min_interval_ms) return false;
+    if (config_.keepalive_ms != 0 && elapsed >= config_.keepalive_ms) return true;
 
     if (snapshot.dir != last_dir_ || snapshot.anim != last_anim_ || snapshot.busy != last_busy_) {
         return true;
@@ -1606,7 +1607,7 @@ bool OnlineSessionController::reconnect_session(OnlineConfig config,
         return false;
     }
     welcomed_ = false;
-    NTR_LOG("[online] IE1 session reconnecting\n");
+    NTR_LOG("[online] online session reconnecting\n");
     return true;
 }
 
@@ -1682,6 +1683,9 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
         reconnect_.on_connected();
         told_disconnected_ = false;
         welcomed_ = true;
+        // A new session (first or after a reconnection): the server knows the map but not the
+        // position yet, so the next overworld snapshot is sent at once, even standing still.
+        throttle_.reset();
         local_character_id_ = w->character_id;
         local_name_ = w->name;
         local_avatar_ = w->avatar;
@@ -2415,6 +2419,10 @@ namespace {
 constexpr uint32_t kYeefSaveManagerAddr = 0x020C51D0u;  // data_020c51d0 (literal at 0x0203EE60)
 constexpr uint32_t kYeefSaveDataAddr = 0x020CAC40u;     // the save's RAM image (literal at 0x02038600)
 constexpr uint32_t kIe1SaveSlotOffset = 0x4F4u;         // ov046 0x02166774: ldrb r1, [data, #0x4F4]
+// IE2 (BEEF = BEBF): ov051 0x021696F0..0x02169708 (the field menu's « Sauvegarde »).
+constexpr uint32_t kIe2SaveManagerAddr = 0x020C4BD0u;  // data_020c4bd0 (literal at 0x021697A0)
+constexpr uint32_t kIe2SaveDataAddr = 0x020CA380u;     // the save's RAM image (literal at 0x0216979C)
+constexpr uint32_t kIe2SaveSlotOffset = 0x4F8u;        // ov051 0x021696FC: ldrb r1, [data, #0x4F8]
 }  // namespace
 
 Ie1SaveAddresses ie1_save_addresses(Cartridge cartridge) noexcept {
@@ -2425,11 +2433,20 @@ Ie1SaveAddresses ie1_save_addresses(Cartridge cartridge) noexcept {
         case Cartridge::Ie1It: shift = kYeeiBssShift; break;
         case Cartridge::Ie1Es: shift = kYeesBssShift; break;
         case Cartridge::Ie2FrFire:
-        case Cartridge::Ie2FrBlizzard: return {};  // IE2's save routine is not mapped: no autosave
+        case Cartridge::Ie2FrBlizzard: {  // one executable (config/ie2fr/code_variants.tsv)
+            Ie1SaveAddresses a;
+            a.manager_addr = kIe2SaveManagerAddr;
+            a.slot_addr = kIe2SaveDataAddr + kIe2SaveSlotOffset;
+            a.save_fn = kIe2SaveGameFn;
+            a.poll_fn = kIe2SavePollFn;
+            return a;
+        }
     }
     Ie1SaveAddresses a;
     a.manager_addr = apply_shift(kYeefSaveManagerAddr, shift);
     a.slot_addr = apply_shift(kYeefSaveDataAddr + kIe1SaveSlotOffset, shift);
+    a.save_fn = kIe1SaveGameFn;
+    a.poll_fn = kIe1SavePollFn;
     return a;
 }
 

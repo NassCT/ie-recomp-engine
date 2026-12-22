@@ -69,6 +69,8 @@ def _runtime_sources() -> list[Path]:
         src / "android.cpp",
         src / "discord.cpp",
         src / "arm7_card.cpp",
+        src / "save_store.cpp",
+        src / "savedata.cpp",
         src / "achievements.cpp",
         src / "hash.cpp",
         src / "arm7_rtc.cpp",

@@ -34,6 +34,9 @@ inline constexpr uint32_t kArm9MainRamEnd = kArm9MainRamBase + kArm9MainRamSize;
 
 inline constexpr uint64_t kMoveMinIntervalMs = 100;  // 10 Hz max steady-state move rate
 inline constexpr float kMovePosDeadband = 0.05f;     // World-unit jitter deadband
+// A player standing still sends its position again this often, so other clients (which drop a
+// player after kDefaultStalePlayerTimeoutMs = 10 s without news) keep drawing it.
+inline constexpr uint64_t kMoveKeepAliveMs = 4000;
 inline constexpr size_t kMaxHudNoticeChars = 72;     // Single-line SDL debug text cap
 inline constexpr uint64_t kDefaultNoticeTtlMs = 5000;
 inline constexpr size_t kMaxChatLineChars = 300;      // The server's limit for one message
@@ -353,6 +356,7 @@ inline uint8_t ie1_mirror_facing(uint8_t facing) noexcept { return uint8_t((8u -
 struct MoveThrottleConfig {
     uint64_t min_interval_ms = kMoveMinIntervalMs;  // 100 ms -> 10 Hz cap
     float pos_deadband = kMovePosDeadband;          // Minimum movement delta in world units
+    uint64_t keepalive_ms = kMoveKeepAliveMs;       // Same position sent again (0: never)
 };
 
 class MoveThrottle {
@@ -365,7 +369,8 @@ public:
     //   - First valid overworld snapshot since reset, OR
     //   - map_id changed (flushes immediately, bypassing min_interval_ms), OR
     //   - Elapsed time >= min_interval_ms AND position moved beyond pos_deadband or
-    //     dir/anim/busy changed.
+    //     dir/anim/busy changed, OR
+    //   - Elapsed time >= keepalive_ms (standing still: other clients keep the player).
     bool should_publish(const Ie1OverworldSnapshot& snapshot, uint64_t now_ms) const noexcept;
     void mark_published(const Ie1OverworldSnapshot& snapshot, uint64_t now_ms) noexcept;
 
@@ -932,6 +937,12 @@ const char* ie1_online_boot_phase_name(Ie1OnlineBoot::Phase phase) noexcept;
 
 inline constexpr uint32_t kIe1SaveGameFn = 0x020384E0u;
 inline constexpr uint32_t kIe1SavePollFn = 0x02038D48u;
+// IE2 (BEEF = BEBF, one executable): the same two routines, matched instruction by instruction
+// (config/ie2fr/dsd: func_0203838c size 0x728, same arguments and buffer at +0x44; func_02038cdc
+// size 0x64, identical to IE1's Poll). The field menu's « Sauvegarde » (overlay 51, 0x021696E4)
+// calls Save(data_020c4bd0, *(u8*)(0x020CA380 + 0x4F8), 1), as IE1's overlay 46 does.
+inline constexpr uint32_t kIe2SaveGameFn = 0x0203838Cu;
+inline constexpr uint32_t kIe2SavePollFn = 0x02038CDCu;
 inline constexpr uint32_t kIe1SaveMgrBufferOffset = 0x44u;
 inline constexpr uint64_t kIe1AutoSaveDefaultSecs = 120;       // every 2 minutes of play
 inline constexpr uint64_t kIe1AutoSaveMinSecs = 10;            // NTR_ONLINE_AUTOSAVE_SECS bounds
@@ -943,12 +954,17 @@ inline constexpr uint32_t kIe1AutoSaveQuitWaitFrames = 180;    // Quit waits at 
 
 // The field menu's save screen (« Sauvegarde », overlay 46): scene 0x60 pushed on the bottom
 // screen's lane of the SceneManager (measured on YEEF: depth[0] = 1, entry(1, lane 0) + 8 = 0x60;
-// « Joueurs » is 0x71). Online, it shows that the game also saves by itself.
+// « Joueurs » is 0x71). Online, it shows that the game also saves by itself. IE2: the same scene
+// 0x60 (overlay 51), case 6 of the scene factory's switch on id - 0x5A (ov000 0x020FD634), as
+// IE1's (ov000 0x020FD2F8).
 inline constexpr uint32_t kIe1SaveScreenScene = 0x60u;
 
 struct Ie1SaveAddresses {
-    uint32_t manager_addr = 0;  // SaveManager (data_020c51d0 on YEEF)
+    uint32_t manager_addr = 0;  // SaveManager (data_020c51d0 on YEEF, data_020c4bd0 on IE2)
     uint32_t slot_addr = 0;     // the save slot byte (save data 0x020CAC40 + 0x4F4 on YEEF)
+    uint32_t save_fn = 0;       // SaveManager::Save (kIe1SaveGameFn / kIe2SaveGameFn)
+    uint32_t poll_fn = 0;       // SaveManager::Poll (kIe1SavePollFn / kIe2SavePollFn)
+    bool mapped() const noexcept { return manager_addr != 0 && slot_addr != 0 && save_fn != 0 && poll_fn != 0; }
 };
 
 Ie1SaveAddresses ie1_save_addresses(Cartridge cartridge) noexcept;

@@ -10,6 +10,7 @@
 #include <ntr/nitro.h>
 
 #include "game.h"
+#include "game_files.h"
 #include "runtime.h"
 
 namespace ntr {
@@ -44,15 +45,6 @@ bool called_from(const Cpu& c, uint32_t overlay, uint32_t ret, uint32_t call) {
     return c.r[14] == ret && overlay_active_at(overlay, ret) && rd32(ret - 4) == call;
 }
 #endif
-
-// True when two ASCII names differ at most by case.
-bool same_name(const std::string& a, const std::string& b) {
-    if (a.size() != b.size()) return false;
-    for (size_t k = 0; k < a.size(); k++) {
-        if (std::tolower(static_cast<unsigned char>(a[k])) != std::tolower(static_cast<unsigned char>(b[k]))) return false;
-    }
-    return true;
-}
 
 }  // namespace
 
@@ -156,14 +148,15 @@ static void stream_opened(const char* path) {
     if (ext != "sad") return;
     if (file.rfind("rom:", 0) == 0) file = file.substr(4);
     while (!file.empty() && file[0] == '/') file = file.substr(1);
-    static const std::vector<NitroFile> files = nitro_files(rom_image());
+    // The file as the game reads it (a mod may replace it): its header says whether it loops.
     bool loops = true;
-    for (const NitroFile& f : files) {
-        if (f.end - f.start > 0x40 && same_name(f.path, file)) {
-            uint8_t header[0x40];
-            rom_read(f.start, header, sizeof header);
+    if (const NitroFile* f = game_file_find(file); f && f->end - f->start > 0x40) {
+        const uint32_t entry = rom_read32(0x48) + uint32_t(f->id) * 8;
+        const uint32_t start = rom_read32(entry), end = rom_read32(entry + 4);
+        uint8_t header[0x40];
+        if (end > start && end - start >= sizeof header) {
+            rom_read(start, header, sizeof header);
             if (std::memcmp(header, "sadl", 4) == 0) loops = header[0x31] != 0;
-            break;
         }
     }
     const size_t slash = file.rfind('/');
@@ -180,14 +173,18 @@ void hle_fs_open_file(Cpu& c, GuestFn orig) {
         if (name[k] == '\0') break;
     }
     orig(c);
-    log_detail("[fs] open %s%s\n", name, c.r[0] ? "" : " (absent)");
+    const NitroFile* file = c.r[0] ? game_file_find(name) : nullptr;
+    const std::string origin = file ? game_file_origin(file->id) : std::string();
+    log_detail("[fs] open %s%s%s%s\n", name, c.r[0] ? "" : " (absent)", origin.empty() ? "" : " from ", origin.c_str());
     if (c.r[0]) stream_opened(name);
 }
 
 void hle_fs_open_file_fast(Cpu& c, GuestFn orig) {
     const uint32_t file_id = c.r[2];
     orig(c);
-    log_detail("[fs] open file id %u%s\n", file_id, c.r[0] ? "" : " (absent)");
+    const std::string origin = c.r[0] ? game_file_origin(uint16_t(file_id)) : std::string();
+    log_detail("[fs] open file id %u%s%s%s\n", file_id, c.r[0] ? "" : " (absent)", origin.empty() ? "" : " from ",
+               origin.c_str());
 }
 
 // The translated code of every overlay is always present; this tells the dispatcher which

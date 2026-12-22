@@ -731,6 +731,24 @@ void test_move_throttle() {
     throttle.mark_published(s, 1310);
     expect(throttle.last_map_id() == 2 && throttle.published_count() == 5,
            "throttle: map transition recorded");
+
+    // Standing still: the same position goes out again after keepalive_ms, well inside the
+    // other clients' stale timeout, then waits another keepalive_ms.
+    static_assert(kMoveKeepAliveMs < kDefaultStalePlayerTimeoutMs, "keepalive inside the stale timeout");
+    expect(!throttle.should_publish(s, 1310 + kMoveKeepAliveMs - 1), "throttle: still before keepalive");
+    expect(throttle.should_publish(s, 1310 + kMoveKeepAliveMs), "throttle: keepalive resends a still player");
+    throttle.mark_published(s, 1310 + kMoveKeepAliveMs);
+    expect(!throttle.should_publish(s, 1310 + kMoveKeepAliveMs + 1000), "throttle: keepalive rearmed");
+
+    MoveThrottleConfig no_keepalive;
+    no_keepalive.keepalive_ms = 0;
+    MoveThrottle quiet(no_keepalive);
+    quiet.mark_published(s, 1000);
+    expect(!quiet.should_publish(s, 1000 + 60000), "throttle: keepalive 0 never resends");
+
+    // reset() (a new welcome): the next snapshot publishes at once even if nothing changed.
+    throttle.reset();
+    expect(throttle.should_publish(s, 1310 + kMoveKeepAliveMs + 1), "throttle: publishes at once after reset");
 }
 
 void test_hud_sanitization() {
@@ -2466,13 +2484,23 @@ void test_reconnect() {
                 std::vector<ServerMessage>{ServerWelcome{"char-r", "Mark", Cartridge::Ie1Fr, 4, 2, 2, 200, false, 10}},
                 n == 1);
         };
+        // The player stands still on map 4 the whole time.
+        opts.overworld_reader = [](Ie1OverworldSnapshot& o) {
+            o.in_overworld = true;
+            o.map_id = 4;
+            o.x = 1.0f;
+            o.y = 0.0f;
+            o.z = 2.0f;
+            return true;
+        };
+        int moves_first = 0, moves_second = 0;
         expect(ctrl.start("YEEF", cfg, opts), "reconnect loop: start");
         ctrl.set_ticket_source(ep.url(), "test-key-123");
         bool dropped = false, back = false;
         uint64_t now = 1000;
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (std::chrono::steady_clock::now() < deadline) {
-            ctrl.tick(now);
+            if (ctrl.tick(now).move_sent) ++(connections.load() == 1 ? moves_first : moves_second);
             if (ctrl.state() == OnlineState::Disconnected) dropped = true;
             if (dropped && connections.load() == 2 && ctrl.state() == OnlineState::Connected &&
                 ctrl.reconnect_policy().attempts() == 0) {
@@ -2485,6 +2513,15 @@ void test_reconnect() {
         expect(dropped, "reconnect loop: the drop is seen");
         expect(back, "reconnect loop: welcomed again on a new connection without a restart");
         expect(ep.requests() == 1, "reconnect loop: one ticket asked for");
+        // The new session's server does not know where the player stands: the same position is
+        // sent again at once, without waiting for a step or the keepalive.
+        for (int i = 0; i < 4 && moves_second == 0; ++i) {
+            now += 50;
+            if (ctrl.tick(now).move_sent) ++moves_second;
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        expect(moves_first >= 1, "reconnect loop: position sent in the first session");
+        expect(moves_second >= 1, "reconnect loop: still player's position sent again after the reconnection");
         ctrl.stop();
     }
     // A refused ticket (signed out) stops the tries; the player is told.
@@ -2686,10 +2723,12 @@ void test_online_autosave() {
     expect(en.manager_addr == 0x020C4C70u && en.slot_addr == 0x020CABD4u, "autosave: YEEP manager and slot");
     expect(it.manager_addr == 0x020C4FD0u && it.slot_addr == 0x020CAF34u, "autosave: YEEI manager and slot");
     expect(es.manager_addr == 0x020C50B0u && es.slot_addr == 0x020CB014u, "autosave: YEES manager and slot");
-    expect(ie1_save_addresses(Cartridge::Ie2FrFire).manager_addr == 0 &&
-               ie1_save_addresses(Cartridge::Ie2FrBlizzard).slot_addr == 0,
-           "autosave: IE2 not mapped (no automatic save)");
+    expect(fr.mapped() && en.mapped() && it.mapped() && es.mapped(), "autosave: the four European IE1 mapped");
     expect(kIe1SaveGameFn == 0x020384E0u && kIe1SavePollFn == 0x02038D48u, "autosave: the game's routines");
+    expect(fr.save_fn == kIe1SaveGameFn && fr.poll_fn == kIe1SavePollFn && es.save_fn == kIe1SaveGameFn &&
+               es.poll_fn == kIe1SavePollFn,
+           "autosave: IE1 calls IE1's routines");
+    expect(!Ie1SaveAddresses{}.mapped(), "autosave: an empty table is not mapped");
 
     // The interval: 2 minutes by default, NTR_ONLINE_AUTOSAVE_SECS clamped.
     expect(ie1_autosave_interval_secs(nullptr) == 120 && ie1_autosave_interval_secs("") == 120 &&

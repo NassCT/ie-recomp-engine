@@ -98,6 +98,10 @@ std::string host_base_path() { return g_base_path; }
 std::string android_intent_extra(const char*) { return ""; }
 const std::vector<uint8_t>& card_save_data() { return g_backup; }
 void discord_save_changed(const SaveSummary&) { ++g_discord_updates; }
+// The speedrun timer (speedrun_game.cpp) is not part of this test.
+void speedrun_save_changed(const SaveSummary&) {}
+void speedrun_assist(const char*) {}
+void speedrun_shutdown() {}
 
 }  // namespace ntr
 

@@ -18,6 +18,8 @@ struct ImFont;
 namespace ntr {
 class Achievements;
 struct Achievement;
+class SpeedrunTimer;
+class MatchStatsTracker;
 }  // namespace ntr
 
 namespace ntr::ui {
@@ -25,6 +27,8 @@ namespace ntr::ui {
 // Sets up the ImGui context, style and the embedded fonts (Kanit, Barlow) for a window, scaled by `scale`.
 void init(SDL_Window* window, SDL_Renderer* renderer, float scale);
 ImFont* bold_font();  // used for titles; the regular weight is the default font
+// [accessibility]: size of the pause menu and notices (0.75 to 2) and the high-contrast theme.
+void set_accessibility(float ui_scale, bool high_contrast);
 void shutdown();
 void process_event(const SDL_Event& ev);
 void begin_frame();
@@ -89,7 +93,27 @@ struct SettingsOptions {
     // the fast forward and rewind settings and the shortcuts that do nothing online (fast
     // forward, auto A, rewind, savestates and their slots) are not shown at all. Solo: false.
     bool online = false;
+    // The Photo page (Solo): photo mode can open; the last goal's replay cannot when this says
+    // why (translated), "" when it can.
+    bool photo_available = false;
+    std::string replay_unavailable;
+    bool match_difficulty = false;  // the game has the match difficulty (match_ai.cpp): General shows it
 };
+
+// Photo mode's panel (host.cpp run_photo): the camera's zoom and tilt, the look, the photo's
+// size and what goes in it. The host fills it each frame and reads the changes back.
+struct PhotoPanelData {
+    float zoom = 1, roll_deg = 0;
+    float contrast = 1, saturation = 1, brightness = 0, vignette = 0;
+    int tone = 0;  // 0 none, 1 black and white, 2 sepia, 3 warm, 4 cold
+    bool show_bottom = false;  // the touch screen under the photo
+    bool hide_flat = true;     // leave out what the game draws flat in 3D (menus, 2D marks)
+    int size = 4;              // 1 to 4 times the 3D resolution
+    int out_w = 0, out_h = 0;  // the photo's size in pixels
+    std::string keys;          // the controls, translated, one line each
+};
+enum class PhotoPanelAction { None, Save, Reset, Close };
+PhotoPanelAction photo_panel(PhotoPanelData& data);
 
 // True while waiting for a key or gamepad input to bind; such events must then be passed
 // to capture_event instead of being handled normally.
@@ -109,7 +133,7 @@ struct StateSlot {
     std::string place;      // where it was saved, "" when unknown
 };
 
-enum class PauseAction { None, Resume, Restart, Quit, SaveState, LoadState, DeleteState };
+enum class PauseAction { None, Resume, Restart, Quit, SaveState, LoadState, DeleteState, PhotoMode, GoalReplay };
 // One frame of the in-game pause menu, settings included, filling the window over the
 // dimmed game. For SaveState, LoadState and DeleteState, `slot` receives the chosen slot (1 is the first).
 PauseAction pause_menu(Config& config, const std::string& path, const SettingsOptions& options,
@@ -124,6 +148,28 @@ void achievements_list(const Achievements& achievements, SDL_Renderer* renderer)
 // from 0 (hidden) to 1 (fully visible).
 void achievement_popup(const Achievement& achievement, SDL_Renderer* renderer, const std::string& icon_path, float shown);
 
+// --- speedrun timer and match statistics (docs/features/SPEEDRUN-STATS.md) ------------------
+
+// The timer in a corner of an overlay frame (0 top left, 1 top right, 2 bottom left, 3 bottom
+// right): the run's in-game time coloured against the personal best, the last split and its
+// delta, « Assisted » when rewind, fast forward, savestates or cheats were used.
+void speedrun_overlay(const SpeedrunTimer& timer, int corner);
+// The pause menu's Speedrun page: the run's splits with their deltas and LiveSplit colours, the
+// personal best's next ones, the rules. True when « New run » was chosen.
+bool speedrun_page(const SpeedrunTimer& timer, const std::string& splits_file, const std::string& reset_hint);
+
+// A match's statistics for the card and the pause menu's Match page. `detailed` is false for a
+// cartridge whose match memory is not mapped yet: only the goals are known.
+struct MatchStatsView {
+    const MatchStatsTracker* stats = nullptr;
+    std::string home, away;  // team names (UTF-8), "" when unknown
+    bool detailed = false;
+    bool live = false;       // the match is still going
+};
+void match_stats_page(const MatchStatsView& view);
+// The card shown after the final whistle, at the top centre of an overlay frame; `shown` 0..1.
+void match_stats_card(const MatchStatsView& view, float shown);
+
 // The PC does not keep up with the 3D resolution ×`from`: the notice in the top corner of an
 // overlay frame that tells the player to open the menu to switch to ×`to`; `shown` as above,
 // `below_popup` when the achievement's notice is on screen too.
@@ -133,6 +179,10 @@ void slow_notice(int from, int to, float shown, bool below_popup);
 // `title` and `body` are already translated (L()); `icon_name` is one of the menu's icons
 // ("lock", "info"...); `shown` as above.
 void chat_notice(const char* title, const char* body, const char* icon_name, float shown);
+
+// Goal replays: the offer after a goal and the replay's own notice, at the top centre of an
+// overlay frame, like chat_notice but in the menu's blue and yellow. Texts already translated.
+void replay_notice(const char* title, const char* body, float shown);
 
 // Online session (IE1): the badge in the top corner of an overlay frame, under the notices
 // drawn after it. `title` ("ONLINE") and `detail` ("Channel 1 · 3 nearby · 18 ms") are already

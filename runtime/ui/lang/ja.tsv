@@ -455,5 +455,138 @@ Entering the world	ワールドに入っています
 Your online save is loading: you will be where you last saved.	オンラインのセーブデータを読み込んでいます。最後にセーブしたところから再開します。
 A friend is online.	フレンドがオンラインになりました。
 %s is online.	%sさんがオンラインになりました。
+Match difficulty	試合のレベル
+Normal is the original game. Hard and Expert: the rival team presses, marks and makes runs, and its players are stronger.	ノーマルは元のゲームです。ハードとエキスパートでは、ライバルチームがプレスやマークをして前に出て、選手の能力も上がります。
+Normal	ノーマル
+Hard	ハード
+Expert	エキスパート
 Saved	セーブしました
 Automatic save: every %d min and when you quit	自動セーブ：%d分ごと・終了時
+Match	試合
+Speedrun	スピードラン
+Hold L + R + Select for one second during play to start a new run.	プレイ中に L + R + Select を1秒長押しすると新しいランになります。
+Win:	クリア:
+The end	エンディング
+SPEEDRUN	スピードラン
+Speedrun timer	スピードランタイマー
+In-game time in a corner of the screen, with splits at each chapter and each match won, and your personal best.	画面の隅にプレイ時間を表示します。章ごとと試合クリアごとにスプリットが入り、最高タイムも残ります。
+Timer corner	タイマーの位置
+Where the timer sits on the screen.	画面のどこにタイマーを置くか。
+Top left	左上
+Top right	右上
+Bottom left	左下
+Bottom right	右下
+Hold L + R + Select for one second to start a new run. Rewind, fast forward, savestates and cheats mark the run as assisted.	L + R + Select を1秒長押しすると新しいランになります。巻き戻し、早送り、クイックセーブ、チートを使うとアシスト付きのランになります。
+Match statistics	試合のデータ
+A card with the match's statistics after the final whistle; they are also in this menu during a match.	試合終了後に試合のデータを表示します。試合中はこのメニューでも見られます。
+rewind	巻き戻し
+fast forward	早送り
+savestates	クイックセーブ
+memory cheats	メモリーのチート
+Next:	次:
+ASSISTED	アシスト
+STOPPED	停止
+Attempts: %d	トライ回数: %d
+Assisted run: it will not be recorded	アシスト付きのラン：タイムは残りません
+Run in progress	ラン中
+No run in progress	ランしていません
+New run	新しいラン
+SPLITS	スプリット
+No split yet: they come by themselves, at each chapter and each match won.	スプリットはまだありません。章ごとと試合クリアごとに自動で入ります。
+Used during this run:	このランで使ったもの:
+RULES	ルール
+In-game time: the game's own frames, loadings included; the pause menu is not counted. The run starts when you leave the title screen.	プレイ時間：ゲームのフレームで数え、ロードも入ります。ポーズメニューは数えません。タイトル画面を出るとランがスタートします。
+Rewind, fast forward, savestates and memory cheats mark the run as assisted: it is shown in orange and never becomes your personal best.	巻き戻し、早送り、クイックセーブ、メモリーのチートを使うとアシスト付きになり、オレンジで表示され、最高タイムには残りません。
+Splits file (LiveSplit .lss next to it):	スプリットのファイル（となりに LiveSplit の .lss）:
+Goals	ゴール
+Possession	ポゼッション
+Shots	シュート
+Saves	セーブ
+Passes	パス
+Balls won	ボールゲット
+Techniques	テクニック
+Your team	自分のチーム
+Rival	ライバル
+No match played since the game started. The statistics of the match in progress, or of the last one, are shown here.	ゲームを開いてから試合はまだありません。ここには進行中の試合か、最後の試合のデータが表示されます。
+MATCH IN PROGRESS	試合中
+LAST MATCH	最後の試合
+Only the goals are known on this cartridge for now: its match memory is not mapped yet.	このカートリッジでは今はゴールだけが分かります。試合のメモリーがまだ見つかっていません。
+Measured from the game's memory while you play: possession counts the time each team holds the ball, a shot is a kick that reaches the rival's goal area, a technique is a player spending TP.	プレイ中にゲームのメモリーから数えます。ポゼッションはそれぞれのチームがボールを持つ時間、シュートはライバルのゴール前まで行ったキック、テクニックは選手が TP を使った回数です。
+MATCH STATISTICS	試合のデータ
+REPLAY	リプレイ
+Press %s to watch it again	%sでもう一度見る
+GOAL!	ゴール！
+Mouse: drag to turn, right-drag to pan, wheel to move (Shift: zoom)	マウス：ドラッグで回す、右ドラッグで移動、ホイールで前後（Shift：ズーム）
+Keys: W A S D turn, R F move, Q E tilt, arrows pan, Page Up / Page Down zoom	キー：W A S D で回す、R F で前後、Q E でロール、←↑↓→ で移動、Page Up / Page Down でズーム
+Gamepad: sticks turn and pan, triggers move, LB / RB zoom, A save, Y reset, X panel, B back	コントローラー：スティックで回す・移動、トリガーで前後、LB / RB でズーム、A 保存、Y リセット、X パネル、B 戻る
+Enter: save · Backspace: reset · H: hide the panel · B: touch screen · Esc: back	Enter：保存 · Backspace：リセット · H：パネルを隠す · B：タッチスクリーン · Esc：戻る
+Photo saved in the screenshots folder	フォトをスクリーンショットフォルダーに保存しました
+Could not save the photo	フォトを保存できませんでした
+Photo mode: no 3D scene on screen right now	フォトモード：今は画面に3Dシーンがありません
+Not online	オンラインでは使えません
+Needs rewind (General page)	巻き戻しが必要です（一般ページ）
+No goal yet in this match	この試合ではまだゴールがありません
+This goal is too far back to watch again	このゴールは前すぎてもう一度見られません
+The replay cannot start now	今はリプレイできません
+Speed	速度
+Space: pause · Up / Down or + / -: speed · C: free camera · Esc: back to the match	Space：一時停止 · ↑ / ↓ または + / -：速度 · C：フリーカメラ · Esc：試合に戻る
+PHOTO MODE	フォトモード
+The game stops and you move the camera freely around the 3D scene, then save the picture.	ゲームを止めて、3Dシーンのまわりでカメラを動かし、画像を保存できます。
+Open photo mode	フォトモードを開く
+Photo size	フォトのサイズ
+Times the 3D resolution of the Display page (at most ×16).	表示ページの3D解像度の倍数（最大×16）。
+Photos go to the screenshots folder, shown in the launcher's gallery.	フォトはスクリーンショットフォルダーに保存され、ランチャーのギャラリーに表示されます。
+GOAL REPLAY	ゴールリプレイ
+After a goal in a match, watch the last seconds again in slow motion, with the free camera; then the match goes on exactly where it was.	試合のゴールの後、最後の数秒をスローとフリーカメラでもう一度見られます。その後、試合はそのまま続きます。
+Watch the last goal again	最後のゴールをもう一度見る
+Offer the replay after each goal	ゴールの後にリプレイの通知を出す
+A notice for 5 seconds: press the replay shortcut to watch it.	5秒間の通知：リプレイのショートカットを押すと見られます。
+Replay speed	リプレイの速度
+Slow motion is silent.	スローでは音が出ません。
+Start before the goal	ゴールの何秒前から
+Seconds; the replay needs rewind (General page).	秒数。リプレイには巻き戻しが必要です（一般ページ）。
+Photo	フォト
+Photo & replays	フォトとリプレイ
+Stop the action and see it from any angle	動きを止めて、どの角度からでも見られます
+CAMERA	カメラ
+Zoom	ズーム
+Tilt	ロール
+2D elements drawn in 3D	3Dで描かれた2D要素
+Off: only the 3D scene, without the flat marks and menus.	オフ：3Dシーンだけ（2Dのマークやメニューなし）。
+LOOK	見た目
+Contrast	コントラスト
+Saturation	サチュレーション
+Brightness	ブライトネス
+Vignette	ビネット
+None	なし
+Black & white	モノクロ
+Sepia	セピア
+Warm	ウォーム
+Cold	クール
+Tone	トーン
+PHOTO	フォト
+Touch screen	タッチスクリーン
+The bottom screen under the photo.	フォトの下に下画面を入れます。
+%d × %d pixels	%d × %d ピクセル
+Save the photo	フォトを保存
+Reset the camera	カメラをリセット
+Back to the game	ゲームに戻る
+Photo mode	フォトモード
+Stops the game: move the camera around the 3D scene and save the picture.	ゲームを止めて、3Dシーンのまわりでカメラを動かし、画像を保存します。
+In a match, plays the last goal again in slow motion, then goes back to the match.	試合中、最後のゴールをスローでもう一度見せて、試合に戻ります。
+ACCESSIBILITY	アクセシビリティ
+Colour filter	色のフィルター
+Recolours the picture so that the colours this colour vision mixes up are easier to tell apart.	見分けにくい色を、見分けやすい色に変えます。
+Protanopia	プロタノピア
+Deuteranopia	デューテラノピア
+Tritanopia	トリタノピア
+Filter strength	フィルターの度合い
+How much the colours are moved.	色を変える度合い。
+Menu size	メニューの大きさ
+Size of this menu and of the notices; larger than normal, the menu takes the whole window.	このメニューと通知の大きさ。通常より大きくすると、メニューがウィンドウ全体に広がります。
+High contrast	ハイコントラスト
+This menu on a plain black frame, with brighter text and a thicker outline.	このメニューを黒一色で表示し、文字と選択中の線を見やすくします。
+Reduce flashes	フラッシュをやわらげる
+Softens the white flashes of the whole screen (super techniques): the brightness rises a little at a time.	画面全体のフラッシュ（ひっさつわざ）をやわらげ、画面が少しずつ変わるようにします。
+Press instead of hold	押し続けずに切り替え
+The fast-forward and Auto-A keys switch on and off with a press: no key to keep held.	早送りとA連打のキーを、押すたびにオン・オフします。押し続ける必要はありません。

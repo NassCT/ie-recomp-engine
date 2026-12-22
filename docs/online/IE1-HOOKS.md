@@ -123,6 +123,15 @@ European `YEEF`, `YEEP`, `YEEI`, and `YEES` cartridges share the same world:
   - **Map transitions flush immediately**, bypassing `min_interval_ms`, and update
     `RemotePlayerTracker::set_local_context()` so peers from the previous map are cleared right
     away.
+  - **Keepalive**: a player standing still sends the same position again every
+    `kMoveKeepAliveMs = 4000 ms` (`MoveThrottleConfig::keepalive_ms`, 0 turns it off). Other
+    clients drop a player after `kDefaultStalePlayerTimeoutMs = 10 s` without news, so without it
+    an idle player vanished from everyone's screen after 10 s (seen in the local end-to-end test of
+    2026-12-22). Cost: one small frame every 4 s per idle player.
+  - **New session**: every `welcome` (first connection or after a reconnection) resets the
+    throttle, so the next overworld snapshot goes out at once. The server knows the map from the
+    character but not the position: without this, a player who did not move after a reconnection
+    stayed at `(0, 0, 0)` for the others.
 - **Remote player interpolation**: Each `OnlineSessionController::tick()` drains up to
   `max_messages_per_tick` (default 64) inbound `ServerMessage`s, updates session/HUD metadata
   and `RemotePlayerTracker`, and ticks linear interpolation + stale-entity eviction.

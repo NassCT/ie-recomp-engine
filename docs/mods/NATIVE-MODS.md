@@ -143,6 +143,8 @@ IE_MOD_EXPORT int ie_mod_init(const IeModApi* a, IeMod* mod) {
 | `draw_text`, `draw_rect` | an overlay over the game for this frame (window pixels, `0xRRGGBBAA`) |
 | `setting(mod, option, fallback)` | the player's choice for an option of `settings.json` |
 | `frame()`, `overlay_at(address)` | the frame number; the overlay loaded at an address (-1: none) |
+| `file_size(path)`, `file_read(path, dst, capacity)` | a game file (`data_iz/...`, any case) as the game will read it, data mods and earlier native mods included (-1: no such file); check `struct_size` first |
+| `file_replace(mod, path, data, size)` | new contents for a game file (copied, any size up to 256 MiB), in `ie_mod_init` only; through the game's file layer (`runtime/src/game_files.h`), like the files of a data mod |
 
 Hooks run on the game's thread, inside its code: keep them short, and do not keep `IeHookCall` or `IeCpu`
 pointers after the hook returns.

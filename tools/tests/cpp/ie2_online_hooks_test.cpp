@@ -198,6 +198,35 @@ void test_stacked_party_billboard() {
     expect(group == std::vector<size_t>({0, 1, 8, 9}), "billboard: the leader of a stacked party, with its shadow");
 }
 
+// The automatic online save on IE2 (docs/online/IE2-HOOKS.md, section 6): the field menu's
+// « Sauvegarde » call in overlay 51, one table for Feu and Glace.
+void test_autosave_table() {
+    const Ie1SaveAddresses fire = ie1_save_addresses(Cartridge::Ie2FrFire);
+    const Ie1SaveAddresses ice = ie1_save_addresses(Cartridge::Ie2FrBlizzard);
+    expect(fire.mapped() && ice.mapped(), "autosave: IE2 mapped");
+    expect(fire.manager_addr == 0x020C4BD0u && fire.slot_addr == 0x020CA878u, "autosave: IE2 manager and slot byte");
+    expect(fire.save_fn == 0x0203838Cu && fire.poll_fn == 0x02038CDCu, "autosave: IE2 Save and Poll");
+    expect(kIe2SaveGameFn == fire.save_fn && kIe2SavePollFn == fire.poll_fn, "autosave: IE2 constants");
+    expect(fire.manager_addr == ice.manager_addr && fire.slot_addr == ice.slot_addr && fire.save_fn == ice.save_fn &&
+               fire.poll_fn == ice.poll_fn,
+           "autosave: Feu and Glace share one table");
+    const Ie1SaveAddresses ie1 = ie1_save_addresses(Cartridge::Ie1Fr);
+    expect(ie1.save_fn != fire.save_fn && ie1.poll_fn != fire.poll_fn && ie1.manager_addr != fire.manager_addr,
+           "autosave: IE2 never calls IE1's addresses");
+    // The policy is the same object: a calm IE2 overworld saves after the settle frames.
+    Ie1AutoSave p;
+    p.start(10);
+    Ie1AutoSaveInput in;
+    in.story_mode = in.in_overworld = in.has_coordinates = true;
+    in.map_id = 1202;
+    bool started = false;
+    for (int f = 0; f < 200 && !started; f++) started = p.tick(in);
+    expect(started, "autosave: due on IE2's calm overworld");
+    p.on_started(0);
+    p.on_polled(0);
+    expect(p.take_outcome() == Ie1AutoSave::Outcome::Saved && p.saves() == 1, "autosave: IE2 save done");
+}
+
 }  // namespace
 
 int main() {
@@ -205,6 +234,7 @@ int main() {
     test_tables();
     test_reader();
     test_stacked_party_billboard();
+    test_autosave_table();
     if (g_failures == 0) {
         std::printf("ok\n");
         return 0;

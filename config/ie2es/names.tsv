@@ -398,3 +398,5 @@ itcm	0x01ff82c8	OSi_ReloadRomData	port ie2fr: same function sizes as there, 3 ne
 itcm	0x01ff845c	MIi_DmaSetParameters	port ie2fr: same function sizes as there, 3 neighbours on each side
 ov000	0x02105bf8	FieldMenu_OnTouch	the field menu's touch handler (r0: the menu, r1: the touch point), called every frame on the field; drags the bag icon (calls Bag_SetPlace at 0x02105DF8) (BEES: checked byte-for-byte)
 main	0x0209855c	Sprite3D_IsOnScreen	3D character/billboard culling: calls NNS_G3dWorldPosToScrPos (0x0202bc70) and checks sx in [-16, 272), sy in [-32, 224)
+main	0x0203838c	SaveFile_Write	the full save: serializes the game from RAM, then writes the header (0x020382c8) and the data with a verify (0x02038320) through the game's backup wrappers (0x02035f5c write, 0x02036078 verify); same routine as IE1's 0x020384e0 (BEEF: checked in the recompiled code)
+main	0x02038ab4	SaveFile_Update	reads the save back, rebuilds its data block and writes header and data the same way; same routine as IE1's 0x02038b20 (BEEF: checked in the recompiled code)

@@ -1,0 +1,82 @@
+# Code scanning: GitHub CodeQL on the hand-written C++ runtime (no account, no token, free on
+# public repositories). Runs only on the public repository (the private one would need paid
+# GitHub Advanced Security and paid minutes). The generated game code needs the player's own
+# cartridge and is never built here: only the runtime libraries are compiled for the analysis.
+# Results: Security tab > Code scanning of NassCT/ie-recomp-engine.
+name: CodeQL
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths:
+      - "runtime/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/codeql.yml"
+  schedule:
+    - cron: "17 4 * * 1" # every Monday
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SDL3_VERSION: 3.4.18
+  SDL3_SHA256: 9c75cf16330322c217dedd2e0609f1124f1b54b8633e763467b4684d0f4334a3
+
+jobs:
+  analyze:
+    if: github.repository == 'NassCT/ie-recomp-engine'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build g++ libx11-dev libxext-dev libxcursor-dev libxi-dev \
+            libxrandr-dev libxss-dev libxfixes-dev libxtst-dev libwayland-dev libxkbcommon-dev \
+            wayland-protocols libegl-dev libgl-dev libasound2-dev libpulse-dev libdrm-dev libgbm-dev \
+            libudev-dev libdbus-1-dev
+      - name: Cache SDL3
+        id: sdl3
+        uses: actions/cache@v4
+        with:
+          path: ~/sdl3
+          key: sdl3-${{ env.SDL3_VERSION }}-ubuntu-24.04
+      - name: Build SDL3 (outside the analysis)
+        if: steps.sdl3.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSLO https://github.com/libsdl-org/SDL/releases/download/release-$SDL3_VERSION/SDL3-$SDL3_VERSION.tar.gz
+          echo "$SDL3_SHA256  SDL3-$SDL3_VERSION.tar.gz" | sha256sum -c -
+          tar xzf SDL3-$SDL3_VERSION.tar.gz
+          cmake -S SDL3-$SDL3_VERSION -B "$RUNNER_TEMP/sdl-build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX=$HOME/sdl3
+          cmake --build "$RUNNER_TEMP/sdl-build"
+          cmake --install "$RUNNER_TEMP/sdl-build"
+          rm -rf SDL3-$SDL3_VERSION SDL3-$SDL3_VERSION.tar.gz
+      - name: Configure the runtime (no recompiler, no Android host, no game)
+        run: |
+          CMAKE_PREFIX_PATH=$HOME/sdl3 cmake -S . -B build/codeql -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DNTR_GAME=ie2fr -DNTR_BUILD_RECOMPILER=OFF -DNTR_BUILD_ANDROID_HOST=OFF
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: c-cpp
+          build-mode: manual
+          queries: security-and-quality
+          config: |
+            paths-ignore:
+              - build/**
+              - tools/**
+      - name: Build the runtime libraries
+        run: cmake --build build/codeql --target ntr-common ntr-ui ntr-runtime
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:c-cpp

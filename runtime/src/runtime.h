@@ -211,6 +211,17 @@ struct Gpu3dTweenStats {
 };
 Gpu3dTweenStats gpu3d_tween_stats();
 
+// Photo mode and goal replays (photo_camera.h). Armed, the geometry engine also keeps each
+// frame's polygons as they came (before culling and clipping) with their projection; the latest
+// frozen frame is drawn again through the free camera by gpu3d_photo_render, at `scale` (1-16),
+// into `out` (ARGB8888, width x height), without touching the game's own frames.
+struct PhotoView;
+void gpu3d_photo_arm(bool on);  // off frees the kept frames
+bool gpu3d_photo_armed();
+uint64_t gpu3d_photo_generation();  // +1 at each frame kept
+size_t gpu3d_photo_polygons();      // in the latest kept frame
+bool gpu3d_photo_render(const PhotoView& view, int scale, std::vector<uint32_t>& out, int& width, int& height);
+
 // =====================================================================================
 // Host front end (SDL3, host.cpp)
 // =====================================================================================
@@ -437,11 +448,39 @@ bool text_hd_name_picture(uint64_t key, uint32_t font, const uint8_t* texels, in
 bool lz10_decompress(const std::vector<uint8_t>& in, size_t offset, size_t size, std::vector<uint8_t>& out);
 
 // =====================================================================================
+// Match difficulty (match_ai.cpp, docs/modding/MATCH-AI.md)
+// =====================================================================================
+
+int match_difficulty_from_text(const std::string& text);  // "normal" 0, "hard" 1, "expert" 2
+const char* match_difficulty_name(int level);
+void match_ai_set_level(int level);  // 0 normal (the original game), 1 hard, 2 expert
+int match_ai_level();
+uint8_t match_scaled_stat(uint8_t base, int percent);  // base * percent / 100, at most 255
+// The rivals' decisions in hard and expert (match_ai_hooks.cpp hooks the game's routines).
+float match_shot_range(int level);   // pixels from our goal a rival may shoot from (0: normal)
+// 1: shoot from there (dx, dy from the middle of our goal line), 0: rather not, -1: the game decides
+int match_shot_verdict(int level, float dx, float dy);
+float match_pass_score(float forward, float open);  // pass receivers, best first
+int match_pass_bonus(int level, float forward, float open);  // points added to the game's PassScore
+int match_pass_receiver_bonus(uint32_t holder, uint32_t receiver);  // the same for two roster entries
+int match_shot_decision(uint32_t entry);  // match_shot_verdict for a rival holder (roster entry), -1 otherwise
+// The order to try a team's 11 players as pass receivers (the most open teammate ahead first);
+// false: leave the game's order (normal, not a rival holder, no match)
+bool match_pass_order(uint32_t holder, const uint32_t members[11], uint8_t order[11]);
+bool match_ai_decisions();     // hard or expert, decisions not turned off (NTR_MATCH_DECISIONS=0)
+bool match_ai_decision_log();  // NTR_MATCH_LOG=1
+void match_ai_install_hooks();  // once, before the native mods (mods_apply)
+void match_stats_after_reset(uint32_t stats);  // after MatchStats_Reset: the rivals' base stats scaled
+bool match_ai_supported();           // this game has the addresses (NTR_MATCH_ROSTER in game_<game>.h)
+void match_ai_frame();               // every frame: the rivals' orders in open play
+
+// =====================================================================================
 // Achievements (achievements_game.cpp)
 // =====================================================================================
 
 void achievements_init(const std::string& save_path);  // loads the save's achievements and checks them once
 void achievements_game_saved();  // a backup memory write; checked once the writes settle
+void achievements_save_complete();  // a native save commit: the save is whole, checked now
 void achievements_frame();       // every frame, with or without a window
 void achievements_flush();       // flushes pending save checks and queued Recomp Achievements events
 void achievements_shutdown();    // at exit: flushes and closes the Recomp Achievements channel
@@ -451,6 +490,28 @@ bool achievements_quiet_toasts();                    // true when RecompLauncher
 const Achievements& achievements();
 // The next newly unlocked achievement to announce since the previous call; nullptr if none.
 const Achievement* achievements_take_unlocked();
+
+// =====================================================================================
+// Speedrun timer and match statistics (speedrun_game.cpp, docs/features/SPEEDRUN-STATS.md)
+// =====================================================================================
+
+class SpeedrunTimer;
+namespace ui {
+struct MatchStatsView;
+}
+// Once per game frame (not while the pause menu is open): [ui] speedrun_timer and match_stats,
+// and the DS buttons held (KEYINPUT bits, 1 = held) for the new-run combo L + R + Select.
+void speedrun_frame(bool timer_on, bool stats_on, uint16_t ds_buttons);
+void speedrun_assist(const char* reason);           // rewind, fast_forward, save_state, debug (NTR_POKE)
+void speedrun_save_changed(const SaveSummary& save);  // at boot and after every save: chapter splits
+void speedrun_restart();                             // the pause menu's « New run »
+void speedrun_shutdown();                            // at exit: the run is finished and written
+const SpeedrunTimer& speedrun_timer();
+const std::string& speedrun_file();                  // the splits file, "" before the timer was on
+// The match in progress or the last one, false before any; and true once after a match ended
+// with [ui] match_stats on (the card to show).
+bool match_stats_view(ui::MatchStatsView& view);
+bool match_stats_take_card();
 
 // =====================================================================================
 // Discord Rich Presence (discord.cpp)
@@ -465,6 +526,9 @@ void discord_overlay_loaded();                    // the player's activity may h
 void discord_frame(uint64_t frame);               // every frame: the location may have changed
 void discord_paused(bool paused);                 // pause and pause menu; calls nest
 void discord_shutdown();                          // at exit: signals and joins the IPC thread
+// The goals of the match in progress (the game's team, then the rival), from the counts the game
+// decides the result with; false outside a match or in a game without them (goal replays).
+bool match_goals_now(int& ours, int& theirs);
 
 // =====================================================================================
 // Logging
@@ -635,6 +699,10 @@ const std::vector<uint8_t>& card_save_data();  // backup memory as the game last
 // Times the save file has been written in full since the start (online save signal, host.cpp),
 // and its path ("" without NTR_SAVE).
 uint64_t card_save_writes();
+// Complete saves written to the save file this session: one per native save commit (the game's
+// own save routine, save_store.h) where it is hooked, else one per write of the file. What the
+// online save signal follows.
+uint64_t card_saves_complete();
 std::string card_save_path();
 void rtc_state(StateIo& io);
 
@@ -655,6 +723,12 @@ std::string savestate_place(int slot);
 void host_write_top_screen(const std::string& path, int width, int height);
 // The current location as the Discord presence shows it ("" when unknown).
 std::string discord_place();
+// What the game shows, from the overlay loaded (discord.cpp): 0 unknown, 1 the story, 2 a match,
+// 3 the title screen, 4 a video. The speedrun timer and the match statistics follow it.
+int presence_screen();
+// The name of a team of the match in progress (0 the player's, 1 the rival), UTF-8; "" when
+// unknown ("???", a rival the story has not named yet) or for a game without NTR_MATCH_TEAMS.
+std::string presence_team_name(int team);
 void savestate_request_save(int slot);  // slot 1..kStateSlots
 void savestate_request_load(int slot);
 // Deletes a slot's state with its picture and place (the pause menu). False when a file
@@ -674,5 +748,16 @@ void rewind_request_capture();  // ignored while another request is pending
 bool rewind_request_step();     // steps back one state; false at the oldest (which is reloaded)
 void rewind_clear();
 void rewind_log();              // number of states and memory used, to the log
+// Goal replays (host.cpp): each rewind state carries the host's game frame it was taken at (its
+// tag). A replay rebuilds copies of the states from `start_tag` on (the rewind states are left as
+// they are), keeps the current state, then loads the first; a sync loads the kept copy tagged
+// `tag` again; the end loads back the state the replay started from. Logged with "[replay]".
+void rewind_tag_next(uint64_t tag);  // the tag of the next capture
+std::vector<uint64_t> rewind_tags();  // oldest first
+uint64_t rewind_newest_tag();
+bool goal_replay_request_begin(uint64_t start_tag, int checkpoint_every);
+bool goal_replay_request_sync(uint64_t tag);
+void goal_replay_request_end();
+bool goal_replay_running();
 
 }  // namespace ntr

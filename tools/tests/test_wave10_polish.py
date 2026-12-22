@@ -96,6 +96,7 @@ class Wave10CppSuiteTest(unittest.TestCase):
                     str(src / "pool.cpp"),
                     str(src / "files.cpp"),
                     str(src / "arm7_card.cpp"),
+                    str(src / "save_store.cpp"),
                     str(src / "package.cpp"),
                     str(src / "savedata.cpp"),
                     str(src / "mod_settings.cpp"),

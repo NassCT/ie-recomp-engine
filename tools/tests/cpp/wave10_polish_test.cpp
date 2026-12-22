@@ -97,6 +97,7 @@ void session_game_saved() {}
 void replay_initial_save(const std::vector<uint8_t>&, bool) {}
 void achievements_init(const std::string&) {}
 void achievements_game_saved() {}
+void achievements_save_complete() {}
 const GameVersion& game_version() {
     static const GameVersion kVer = {"BEEF", "ie2firestorm", "Inazuma Eleven 2", "", "", "ie2", "en"};
     return kVer;

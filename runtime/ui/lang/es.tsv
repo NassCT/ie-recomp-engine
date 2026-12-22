@@ -455,5 +455,138 @@ Entering the world	Entrando en el mundo
 Your online save is loading: you will be where you last saved.	Tu partida en línea se está cargando: sigues donde guardaste por última vez.
 A friend is online.	Un amigo está conectado.
 %s is online.	%s está conectado.
+Match difficulty	Dificultad de los partidos
+Normal is the original game. Hard and Expert: the rival team presses, marks and makes runs, and its players are stronger.	Normal es el juego original. En Difícil y Experto, el equipo rival presiona, marca y se desmarca, y sus jugadores son más fuertes.
+Normal	Normal
+Hard	Difícil
+Expert	Experto
 Saved	Guardado
 Automatic save: every %d min and when you quit	Guardado automático: cada %d min y al salir
+Match	Partido
+Speedrun	Speedrun
+Hold L + R + Select for one second during play to start a new run.	Mantén L + R + Select un segundo durante el juego para empezar un nuevo intento.
+Win:	Victoria:
+The end	Fin
+SPEEDRUN	SPEEDRUN
+Speedrun timer	Cronómetro de speedrun
+In-game time in a corner of the screen, with splits at each chapter and each match won, and your personal best.	El tiempo de juego en una esquina de la pantalla, con parciales en cada capítulo y en cada partido ganado, y tu mejor marca.
+Timer corner	Esquina del cronómetro
+Where the timer sits on the screen.	Dónde se muestra el cronómetro en la pantalla.
+Top left	Arriba a la izquierda
+Top right	Arriba a la derecha
+Bottom left	Abajo a la izquierda
+Bottom right	Abajo a la derecha
+Hold L + R + Select for one second to start a new run. Rewind, fast forward, savestates and cheats mark the run as assisted.	Mantén L + R + Select un segundo para empezar un nuevo intento. El rebobinado, el avance rápido, los guardados rápidos y los trucos marcan el intento como asistido.
+Match statistics	Estadísticas del partido
+A card with the match's statistics after the final whistle; they are also in this menu during a match.	Una tarjeta con las estadísticas del partido tras el pitido final; también están en este menú durante un partido.
+rewind	rebobinado
+fast forward	avance rápido
+savestates	guardados rápidos
+memory cheats	trucos de memoria
+Next:	Siguiente:
+ASSISTED	ASISTIDO
+STOPPED	DETENIDO
+Attempts: %d	Intentos: %d
+Assisted run: it will not be recorded	Intento asistido: no se guardará
+Run in progress	Intento en curso
+No run in progress	Ningún intento en curso
+New run	Nuevo intento
+SPLITS	PARCIALES
+No split yet: they come by themselves, at each chapter and each match won.	Aún no hay parciales: llegan solos, en cada capítulo y en cada partido ganado.
+Used during this run:	Usado en este intento:
+RULES	REGLAS
+In-game time: the game's own frames, loadings included; the pause menu is not counted. The run starts when you leave the title screen.	Tiempo de juego: los fotogramas del propio juego, cargas incluidas; el menú de pausa no cuenta. El intento empieza al salir de la pantalla de título.
+Rewind, fast forward, savestates and memory cheats mark the run as assisted: it is shown in orange and never becomes your personal best.	El rebobinado, el avance rápido, los guardados rápidos y los trucos de memoria marcan el intento como asistido: se muestra en naranja y nunca será tu mejor marca.
+Splits file (LiveSplit .lss next to it):	Archivo de parciales (con un .lss de LiveSplit al lado):
+Goals	Goles
+Possession	Posesión
+Shots	Tiros
+Saves	Paradas
+Passes	Pases
+Balls won	Balones recuperados
+Techniques	Supertécnicas
+Your team	Tu equipo
+Rival	Rival
+No match played since the game started. The statistics of the match in progress, or of the last one, are shown here.	Ningún partido jugado desde que se inició el juego. Aquí se muestran las estadísticas del partido en curso o del último.
+MATCH IN PROGRESS	PARTIDO EN CURSO
+LAST MATCH	ÚLTIMO PARTIDO
+Only the goals are known on this cartridge for now: its match memory is not mapped yet.	Por ahora en este cartucho solo se conocen los goles: su memoria de partido aún no está localizada.
+Measured from the game's memory while you play: possession counts the time each team holds the ball, a shot is a kick that reaches the rival's goal area, a technique is a player spending TP.	Medido en la memoria del juego mientras juegas: la posesión cuenta el tiempo que cada equipo tiene el balón, un tiro es un balón chutado que llega al área de la portería rival, una supertécnica es un jugador que gasta PT.
+MATCH STATISTICS	ESTADÍSTICAS DEL PARTIDO
+REPLAY	REPETICIÓN
+Press %s to watch it again	Pulsa %s para volver a verlo
+GOAL!	¡GOL!
+Mouse: drag to turn, right-drag to pan, wheel to move (Shift: zoom)	Ratón: arrastra para girar, clic derecho para desplazar, rueda para avanzar (Mayús: zoom)
+Keys: W A S D turn, R F move, Q E tilt, arrows pan, Page Up / Page Down zoom	Teclas: W A S D giran, R F avanzan, Q E inclinan, flechas desplazan, Re Pág / Av Pág zoom
+Gamepad: sticks turn and pan, triggers move, LB / RB zoom, A save, Y reset, X panel, B back	Mando: palancas para girar y desplazar, gatillos para avanzar, LB / RB zoom, A guarda, Y restablece, X panel, B volver
+Enter: save · Backspace: reset · H: hide the panel · B: touch screen · Esc: back	Intro: guardar · Retroceso: restablecer · H: ocultar el panel · B: pantalla táctil · Esc: volver
+Photo saved in the screenshots folder	Foto guardada en la carpeta de capturas
+Could not save the photo	No se pudo guardar la foto
+Photo mode: no 3D scene on screen right now	Modo foto: no hay ninguna escena 3D en pantalla ahora
+Not online	No en línea
+Needs rewind (General page)	Necesita el rebobinado (página General)
+No goal yet in this match	Aún no hay goles en este partido
+This goal is too far back to watch again	Este gol queda demasiado atrás para volver a verlo
+The replay cannot start now	La repetición no puede empezar ahora
+Speed	Velocidad
+Space: pause · Up / Down or + / -: speed · C: free camera · Esc: back to the match	Espacio: pausa · Arriba / Abajo o + / -: velocidad · C: cámara libre · Esc: volver al partido
+PHOTO MODE	MODO FOTO
+The game stops and you move the camera freely around the 3D scene, then save the picture.	El juego se detiene y mueves la cámara libremente alrededor de la escena 3D, luego guardas la imagen.
+Open photo mode	Abrir el modo foto
+Photo size	Tamaño de la foto
+Times the 3D resolution of the Display page (at most ×16).	Veces la resolución 3D de la página Pantalla (como máximo ×16).
+Photos go to the screenshots folder, shown in the launcher's gallery.	Las fotos van a la carpeta de capturas, que se ve en la galería del launcher.
+GOAL REPLAY	REPETICIÓN DE GOLES
+After a goal in a match, watch the last seconds again in slow motion, with the free camera; then the match goes on exactly where it was.	Tras un gol en un partido, vuelve a ver los últimos segundos a cámara lenta, con la cámara libre; luego el partido sigue justo donde estaba.
+Watch the last goal again	Volver a ver el último gol
+Offer the replay after each goal	Ofrecer la repetición tras cada gol
+A notice for 5 seconds: press the replay shortcut to watch it.	Un aviso durante 5 segundos: pulsa el atajo de la repetición para verla.
+Replay speed	Velocidad de la repetición
+Slow motion is silent.	La cámara lenta no tiene sonido.
+Start before the goal	Inicio antes del gol
+Seconds; the replay needs rewind (General page).	En segundos; la repetición necesita el rebobinado (página General).
+Photo	Foto
+Photo & replays	Foto y repeticiones
+Stop the action and see it from any angle	Detén la acción y mírala desde cualquier ángulo
+CAMERA	CÁMARA
+Zoom	Zoom
+Tilt	Inclinación
+2D elements drawn in 3D	Elementos 2D dibujados en 3D
+Off: only the 3D scene, without the flat marks and menus.	Desactivado: solo la escena 3D, sin las marcas y menús planos.
+LOOK	ASPECTO
+Contrast	Contraste
+Saturation	Saturación
+Brightness	Brillo
+Vignette	Viñeta
+None	Ninguno
+Black & white	Blanco y negro
+Sepia	Sepia
+Warm	Cálido
+Cold	Frío
+Tone	Tono
+PHOTO	FOTO
+Touch screen	Pantalla táctil
+The bottom screen under the photo.	La pantalla inferior bajo la foto.
+%d × %d pixels	%d × %d píxeles
+Save the photo	Guardar la foto
+Reset the camera	Restablecer la cámara
+Back to the game	Volver al juego
+Photo mode	Modo foto
+Stops the game: move the camera around the 3D scene and save the picture.	Detiene el juego: mueve la cámara alrededor de la escena 3D y guarda la imagen.
+In a match, plays the last goal again in slow motion, then goes back to the match.	En un partido, repite el último gol a cámara lenta y luego vuelve al partido.
+ACCESSIBILITY	ACCESIBILIDAD
+Colour filter	Filtro de color
+Recolours the picture so that the colours this colour vision mixes up are easier to tell apart.	Cambia los colores de la imagen para que los que esta visión del color confunde se distingan mejor.
+Protanopia	Protanopía
+Deuteranopia	Deuteranopía
+Tritanopia	Tritanopía
+Filter strength	Intensidad del filtro
+How much the colours are moved.	Cuánto se desplazan los colores.
+Menu size	Tamaño del menú
+Size of this menu and of the notices; larger than normal, the menu takes the whole window.	Tamaño de este menú y de los avisos; más grande de lo normal, el menú ocupa toda la ventana.
+High contrast	Alto contraste
+This menu on a plain black frame, with brighter text and a thicker outline.	Este menú sobre un marco negro liso, con texto más claro y un contorno más grueso.
+Reduce flashes	Reducir destellos
+Softens the white flashes of the whole screen (super techniques): the brightness rises a little at a time.	Suaviza los destellos blancos de toda la pantalla (supertécnicas): el brillo sube poco a poco.
+Press instead of hold	Pulsar en vez de mantener
+The fast-forward and Auto-A keys switch on and off with a press: no key to keep held.	Las teclas de avance rápido y A automático se activan y desactivan con una pulsación: no hay que mantenerlas.

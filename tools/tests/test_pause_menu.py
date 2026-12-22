@@ -161,13 +161,14 @@ class PauseMenuRestartTest(unittest.TestCase):
     """Restart, started by the launcher (owner's Linux test of 0.1.32): the game used to start
     itself again as a new process the launcher did not know (its music came back, no game log).
     With NTR_RESTART_EXIT_CODE it exits with that code instead, and the launcher starts it again
-    (launcher: process.rs, Game::follow). Down 8 times from Resume: Restart; Cross opens its
-    question, right goes to its confirmation, Cross confirms."""
+    (launcher: process.rs, Game::follow). Down 9 times from Resume (the pages, the Photo page
+    included, then Restart); Cross opens its question, right goes to its confirmation, Cross
+    confirms."""
 
     def test_restart_exits_with_the_launchers_code(self):
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (tmp / "test.ini").write_text("[audio]\nvolume = 35\n")
-        pad = "ps5,300-300:guide;" + ";".join(f"m{10 * i}-{10 * i}:dpdown" for i in range(1, 9))
+        pad = "ps5,300-300:guide;" + ";".join(f"m{10 * i}-{10 * i}:dpdown" for i in range(1, 10))
         pad += ";m130-130:south;m150-150:dpright;m170-170:south"
         env = dict(os.environ, SDL_VIDEO_DRIVER="offscreen", NTR_FAST="1", NTR_MUTE="1", NTR_DATA_DIR=str(tmp),
                    NTR_CONFIG=str(tmp / "test.ini"), NTR_EXIT_FRAME="900", NTR_VIRTUAL_PAD=pad,
@@ -214,7 +215,9 @@ def bottom_edge(png: Path) -> float:
     for y in range(int(h * 0.6), h):
         for x in range(int(w * 0.45)):
             r, g, b = px[x, y]
-            if r > 70 and r > g + 40 and r > b + 30:
+            # Red only: the selected tab's orange accent and the page's yellow section titles
+            # (g about 210) now reach this low (Photo page, SPEEDRUN section) and joined runs.
+            if r > 70 and r > g + 40 and r > b + 30 and g < 0.6 * r:
                 rows.setdefault(y, []).append(g)
     ys = sorted(rows)
     runs = [[ys[0]]]

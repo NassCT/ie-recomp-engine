@@ -458,6 +458,10 @@ void discord_save_changed(const SaveSummary& s) {
     g_last_discord = s;
     ++g_discord_updates;
 }
+// The speedrun timer (speedrun_game.cpp) is not part of this test.
+void speedrun_save_changed(const SaveSummary&) {}
+void speedrun_assist(const char*) {}
+void speedrun_shutdown() {}
 
 }  // namespace ntr
 

@@ -10,12 +10,18 @@
 // CARDiCommandArg block (0x60 bytes). Every other word is a request id. Its arguments
 // sit in the block (+0x0C source, +0x10 destination, +0x14 length); the result goes to
 // +0x00 and the request is acknowledged on tag 11 with the error bit set.
+//
+// Native saves (save_store.h): from the moment the game's own save routine starts
+// (hle_save_commit), the writes stay in the buffer and the file is written once the save is
+// complete, so the file never holds half a save.
 #include <atomic>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -23,6 +29,7 @@
 
 #include "pxi.h"
 #include "runtime.h"
+#include "save_store.h"
 
 namespace ntr {
 
@@ -60,6 +67,10 @@ bool g_next_is_block = false;  // the last word was request 0
 std::vector<uint8_t> g_backup(kBackupSize, 0xFF);
 fs::path g_backup_file;
 std::atomic<uint64_t> g_backup_writes{0};  // complete writes of the save file (card_save_writes)
+// Complete saves in the save file (card_saves_complete): one per native commit once the game's
+// save routine has been seen, else one per write of the file, as before native saves.
+std::atomic<uint64_t> g_complete_saves{0};
+std::atomic<bool> g_native_seen{false};  // a hooked save routine ran this session
 
 uint8_t& backup_at(uint32_t offset) { return g_backup[offset % kBackupSize]; }
 
@@ -79,7 +90,7 @@ void keep_previous_save(const fs::path& file) {
 // Writes the whole backup (raw, as on the chip) to its file. The data goes to a
 // temporary file first and is renamed over the old one, so a crash leaves either save
 // intact.
-void write_backup_file(const fs::path& file, const std::vector<uint8_t>& data) {
+bool write_backup_file(const fs::path& file, const std::vector<uint8_t>& data) {
     std::error_code ec;
     // A bare name such as NTR_SAVE=test.sav has no parent to create.
     if (file.has_parent_path()) fs::create_directories(file.parent_path(), ec);
@@ -100,16 +111,20 @@ void write_backup_file(const fs::path& file, const std::vector<uint8_t>& data) {
                 ok ? ec.message().c_str() : "incomplete write");
         std::error_code rm_ec;
         fs::remove(tmp, rm_ec);
+        return false;
     }
+    return true;
 }
 
 // The thread that writes the save file: the newest backup waits in `pending` (an older one
-// not written yet is replaced). Never freed: the detached thread may outlive static destructors.
+// not written yet is replaced). A complete save (`commit`) also goes to the history
+// (save_store_commit). Never freed: the detached thread may outlive static destructors.
 struct SaveWriter {
     std::mutex lock;
     std::condition_variable changed;
     std::vector<uint8_t> pending;
     fs::path file;
+    std::optional<SaveCommit> commit;
     bool has_pending = false;
     bool writing = false;
     bool started = false;
@@ -121,20 +136,30 @@ struct SaveWriter {
             std::vector<uint8_t> data;
             data.swap(pending);
             const fs::path to = file;
+            const std::optional<SaveCommit> done = commit;
+            commit.reset();
             has_pending = false;
             writing = true;
             guard.unlock();
-            write_backup_file(to, data);
+            const bool written = write_backup_file(to, data);
+            if (written && (done || !g_native_seen.load(std::memory_order_acquire))) {
+                g_complete_saves.fetch_add(1, std::memory_order_release);
+            }
+            if (done) {
+                const std::string error = save_store_commit(to, data, *done, save_history_keep());
+                if (!error.empty()) NTR_LOG("[save] history: %s\n", error.c_str());
+            }
             guard.lock();
             writing = false;
             changed.notify_all();
         }
     }
 
-    void submit(const fs::path& to, const std::vector<uint8_t>& data) {
+    void submit(const fs::path& to, const std::vector<uint8_t>& data, const std::optional<SaveCommit>& done) {
         std::lock_guard guard(lock);
         pending = data;
         file = to;
+        if (done) commit = done;  // a later plain write keeps the commit of the same data
         has_pending = true;
         if (!started) {
             started = true;
@@ -155,13 +180,31 @@ SaveWriter& save_writer() {
 }
 
 bool g_backup_dirty = false;  // written by the game since the last card_frame
+SaveTransaction g_save;                  // the game's save routine in progress (save_store.h)
+std::optional<SaveCommit> g_commit;      // the complete save the next file write carries
+SaveCommitKind g_save_kind = SaveCommitKind::Game;  // the outermost save routine running
 
-// A write of the backup: the file follows at the end of the frame.
-void write_backup_file() {
+void commit_save(SaveCommitKind kind) {
+    g_backup_dirty = true;
+    g_commit = SaveCommit{kind, g_save.commits(), int64_t(std::time(nullptr))};
+    NTR_LOG("[save] %s save complete (commit %llu)\n", save_commit_kind_name(kind),
+            static_cast<unsigned long long>(g_save.commits()));
+    session_game_saved();
+    achievements_save_complete();
+}
+
+// A write of the backup: the file follows at the end of the frame, or once the game's save
+// routine has returned. `saved`: a write of the game's data (not an erase).
+void write_backup_file(bool saved = false) {
     if (g_backup_file.empty()) return;
     static const bool at_exit = std::atexit(card_flush) == 0;  // any exit waits for the file
     (void)at_exit;
+    if (!g_save.write()) return;  // waits for the commit
     g_backup_dirty = true;
+    if (saved) {
+        session_game_saved();
+        achievements_game_saved();
+    }
 }
 
 uint32_t run_request(uint32_t req) {
@@ -179,9 +222,7 @@ uint32_t run_request(uint32_t req) {
         case kReqWriteBackup:
         case kReqProgramBackup:
             for (uint32_t i = 0; i < len; i++) backup_at(dst + i) = rd8(src + i);
-            write_backup_file();
-            session_game_saved();
-            achievements_game_saved();
+            write_backup_file(true);
             return kResultOk;
         case kReqVerifyBackup:
             for (uint32_t i = 0; i < len; i++) {
@@ -267,11 +308,29 @@ fs::path default_backup_file() {
 
 // Only the protocol state is saved: the backup memory stays out of savestates, so
 // loading one never rolls the player's save back.
+// A save routine open when the state is loaded is forgotten: the restored fibers end their
+// own (SaveTransaction::end ignores a routine it did not see begin).
 void card_state(StateIo& io) {
     io.section("CARD");
     io.value(g_arg_block);
     io.value(g_next_is_block);
+    if (io.loading()) g_save.reset();
 }
+
+// SaveFile_Write and SaveFile_Update (config/<game>/hle.tsv): the game's own save routines.
+// The chip's writes from the start of the routine reach the file together (card_frame).
+namespace {
+void save_routine(Cpu& c, GuestFn orig, SaveCommitKind kind) {
+    g_native_seen.store(true, std::memory_order_release);
+    if (!g_save.open()) g_save_kind = kind;
+    g_save.begin();
+    orig(c);
+    g_save.end();
+}
+}  // namespace
+
+void hle_save_commit(Cpu& c, GuestFn orig) { save_routine(c, orig, SaveCommitKind::Game); }
+void hle_save_commit_update(Cpu& c, GuestFn orig) { save_routine(c, orig, SaveCommitKind::Update); }
 
 void arm7_card_init(const std::string& save_path) {
     g_backup_file = save_path.empty() ? default_backup_file() : fs_path(save_path);
@@ -308,16 +367,33 @@ void arm7_card_init(const std::string& save_path) {
 const std::vector<uint8_t>& card_save_data() { return g_backup; }
 
 uint64_t card_save_writes() { return g_backup_writes.load(std::memory_order_acquire); }
+uint64_t card_saves_complete() { return g_complete_saves.load(std::memory_order_acquire); }
 
 std::string card_save_path() { return g_backup_file.empty() ? std::string() : utf8_string(g_backup_file); }
 
 void card_frame() {
+    switch (g_save.frame()) {
+        case SaveTransaction::Frame::Commit:
+            commit_save(g_save_kind);
+            break;
+        case SaveTransaction::Frame::Forced:
+            NTR_LOG("[save] the game's save is still open after %u frames: written as it is\n",
+                    SaveTransaction::kMaxOpenFrames);
+            commit_save(SaveCommitKind::Forced);
+            break;
+        case SaveTransaction::Frame::Nothing:
+            break;
+    }
     if (!g_backup_dirty) return;
     g_backup_dirty = false;
-    save_writer().submit(g_backup_file, g_backup);
+    save_writer().submit(g_backup_file, g_backup, g_commit);
+    g_commit.reset();
 }
 
+// At exit, a save the game was still writing stays out of the file: the last complete one
+// is kept (a DS switched off at that moment would have lost it).
 void card_flush() {
+    if (g_save.pending()) NTR_LOG("[save] closed during a save: the last complete save is kept\n");
     card_frame();
     save_writer().wait();
 }

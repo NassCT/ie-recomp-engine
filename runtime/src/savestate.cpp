@@ -62,7 +62,7 @@ bool to_local_time(std::time_t when, std::tm& out) {
 }
 
 // What the main fiber has to do at the next hand-over.
-enum class Request { None, Save, Load, RewindCapture, RewindStep };
+enum class Request { None, Save, Load, RewindCapture, RewindStep, GoalReplayBegin, GoalReplaySync, GoalReplayEnd };
 Request g_request = Request::None;
 int g_request_slot = 1;
 
@@ -385,6 +385,9 @@ struct RewindBuffer {
     bool enabled = false;
     size_t capacity = 0;                    // most deltas kept
     std::vector<uint8_t> newest;            // whole
+    uint64_t newest_tag = 0;                // the host's game frame it was taken at (goal replays)
+    uint64_t next_tag = 0;                  // for the next capture (rewind_tag_next)
+    std::deque<uint64_t> older_tags;        // with `older`, the tag of the state each delta gives back
     bool newest_applied = false;            // a step already went back to `newest`
     std::deque<std::vector<uint8_t>> older; // deltas, oldest at the front
     size_t older_bytes = 0;
@@ -457,6 +460,7 @@ void rewind_shrink() {
     while (!g_rw.older.empty() && (g_rw.older.size() > g_rw.capacity || g_rw.older_bytes > kRewindBudget)) {
         g_rw.older_bytes -= g_rw.older.front().size();
         g_rw.older.pop_front();
+        g_rw.older_tags.pop_front();
     }
 }
 
@@ -473,10 +477,12 @@ void rewind_take() {
     }
     if (!g_rw.newest.empty()) {
         g_rw.older.push_back(xor_delta(g_rw.newest, current));
+        g_rw.older_tags.push_back(g_rw.newest_tag);
         g_rw.older_bytes += g_rw.older.back().size();
         rewind_shrink();
     }
     g_rw.newest.swap(current);  // the previous newest becomes the spare buffer
+    g_rw.newest_tag = g_rw.next_tag;
     g_rw.newest_applied = false;
     g_rw.capture_count++;
     const auto elapsed = std::chrono::steady_clock::now() - started;
@@ -487,8 +493,10 @@ void rewind_back() {
     // Once the newest has been loaded, go one older; at the oldest, load it again.
     if (g_rw.newest_applied && !g_rw.older.empty()) {
         g_rw.newest = undo_delta(g_rw.older.back(), g_rw.newest);
+        g_rw.newest_tag = g_rw.older_tags.back();
         g_rw.older_bytes -= g_rw.older.back().size();
         g_rw.older.pop_back();
+        g_rw.older_tags.pop_back();
     }
     std::string error;
     if (!apply_payload(g_rw.newest, error, true)) {
@@ -506,6 +514,103 @@ void post_request(Request r) {
     g_savestate_pending = true;
 }
 
+// --- goal replays ---------------------------------------------------------------------------
+//
+// A replay goes back to a rewind state taken before the goal and lets the game run again from
+// there with the inputs the host logged (host.cpp), then loads back the state it started from.
+// The rewind states are left as they are: the ones the replay needs are rebuilt in copies. A
+// few of them (checkpoints, about one a second) are kept for the replay to come back in step on
+// the way, should the game not run exactly the same way twice.
+struct GoalReplay {
+    bool active = false;
+    std::vector<uint8_t> back;  // the state the replay started from, loaded back at its end
+    std::vector<std::pair<uint64_t, std::vector<uint8_t>>> checkpoints;  // tag, state; oldest first
+    uint64_t start_tag = 0, sync_tag = 0;
+    int every = 60;
+    uint64_t hash_before = 0, hash_after = 0;
+    int out_of_step = 0;  // checkpoints where the replay had drifted
+};
+GoalReplay g_goal;
+
+// FNV-1a of main memory: the test of an exact return (NTR_LOG "[replay] ...").
+uint64_t main_ram_hash() { return fnv1a(memory().main_ram); }
+
+void goal_replay_begin() {
+    g_goal.checkpoints.clear();
+    // The tags of the states, oldest first, and the ones to rebuild.
+    std::vector<uint64_t> tags(g_rw.older_tags.begin(), g_rw.older_tags.end());
+    if (!g_rw.newest.empty()) tags.push_back(g_rw.newest_tag);
+    std::vector<uint64_t> wanted;
+    for (uint64_t t : tags) {
+        if (t < g_goal.start_tag) continue;
+        if (wanted.empty() || t - wanted.back() >= uint64_t(g_goal.every)) wanted.push_back(t);
+    }
+    if (g_rw.newest.empty() || wanted.empty() || wanted.front() != g_goal.start_tag) {
+        NTR_LOG("[replay] no rewind state at game frame %llu\n", (unsigned long long)g_goal.start_tag);
+        return;
+    }
+    auto keep = [&](uint64_t tag, const std::vector<uint8_t>& state) {
+        if (std::find(wanted.begin(), wanted.end(), tag) != wanted.end()) g_goal.checkpoints.emplace_back(tag, state);
+    };
+    std::vector<uint8_t> cur = g_rw.newest;
+    keep(g_rw.newest_tag, cur);
+    for (size_t i = g_rw.older.size(); i-- > 0;) {
+        if (g_rw.older_tags[i] < g_goal.start_tag) break;
+        cur = undo_delta(g_rw.older[i], cur);
+        keep(g_rw.older_tags[i], cur);
+    }
+    std::reverse(g_goal.checkpoints.begin(), g_goal.checkpoints.end());
+    // The state now, to come back to.
+    g_goal.back.clear();
+    StateIo io(g_goal.back, false, true);
+    serialize_all(io);
+    if (!io.ok()) {
+        NTR_LOG("[replay] the state now cannot be kept: %s\n", io.error().c_str());
+        g_goal.checkpoints.clear();
+        return;
+    }
+    g_goal.hash_before = main_ram_hash();
+    std::string error;
+    if (!apply_payload(g_goal.checkpoints.front().second, error, true)) {
+        NTR_LOG("[replay] the state before the goal cannot be loaded: %s\n", error.c_str());
+        g_goal.checkpoints.clear();
+        g_goal.back.clear();
+        return;
+    }
+    g_goal.active = true;
+    NTR_LOG("[replay] from game frame %llu (%zu checkpoints), memory %016llx\n", (unsigned long long)g_goal.start_tag,
+            g_goal.checkpoints.size(), (unsigned long long)g_goal.hash_before);
+}
+
+void goal_replay_sync() {
+    if (!g_goal.active) return;
+    for (auto& [tag, state] : g_goal.checkpoints) {
+        if (tag != g_goal.sync_tag) continue;
+        const uint64_t played = main_ram_hash();
+        std::string error;
+        if (!apply_payload(state, error, true)) {
+            NTR_LOG("[replay] checkpoint %llu: %s\n", (unsigned long long)tag, error.c_str());
+        } else if (main_ram_hash() != played) {
+            g_goal.out_of_step++;  // the game did not run the same way twice: brought back in step
+        }
+        return;
+    }
+}
+
+void goal_replay_end() {
+    if (!g_goal.active) return;
+    std::string error;
+    if (!apply_payload(g_goal.back, error, true)) {
+        // Cannot happen with a state just taken by this build; the game stays where the replay is.
+        NTR_LOG("[replay] the state before the replay cannot be loaded back: %s\n", error.c_str());
+    }
+    g_goal.hash_after = main_ram_hash();
+    // Main memory must be exactly as before (the test of tools/tests/test_photo_replay.py).
+    NTR_LOG("[replay] back: memory %016llx (%s); %d checkpoint(s) out of step\n", (unsigned long long)g_goal.hash_after,
+            g_goal.hash_after == g_goal.hash_before ? "same" : "DIFFERENT", g_goal.out_of_step);
+    g_goal = GoalReplay{};
+}
+
 }  // namespace
 
 void rewind_configure(bool enabled, int seconds, int interval) {
@@ -517,6 +622,8 @@ void rewind_configure(bool enabled, int seconds, int interval) {
 
 void rewind_clear() {
     g_rw.newest = {};
+    g_rw.newest_tag = 0;
+    g_rw.older_tags = {};
     g_rw.newest_applied = false;
     g_rw.older = {};
     g_rw.older_bytes = 0;
@@ -535,6 +642,43 @@ bool rewind_request_step() {
     if (g_request == Request::None || g_request == Request::RewindCapture) post_request(Request::RewindStep);
     return !g_rw.newest_applied || !g_rw.older.empty();
 }
+
+void rewind_tag_next(uint64_t tag) { g_rw.next_tag = tag; }
+
+std::vector<uint64_t> rewind_tags() {
+    std::vector<uint64_t> tags(g_rw.older_tags.begin(), g_rw.older_tags.end());
+    if (!g_rw.newest.empty()) tags.push_back(g_rw.newest_tag);
+    return tags;
+}
+
+uint64_t rewind_newest_tag() { return g_rw.newest_tag; }
+
+bool goal_replay_request_begin(uint64_t start_tag, int checkpoint_every) {
+    if (g_goal.active || g_rw.newest.empty() || g_request == Request::Save || g_request == Request::Load) return false;
+    g_goal.start_tag = start_tag;
+    g_goal.every = std::max(1, checkpoint_every);
+    post_request(Request::GoalReplayBegin);  // replaces a pending rewind capture
+    return true;
+}
+
+bool goal_replay_request_sync(uint64_t tag) {
+    if (!g_goal.active || g_request != Request::None) return false;
+    for (const auto& checkpoint : g_goal.checkpoints) {
+        if (checkpoint.first == tag) {
+            g_goal.sync_tag = tag;
+            post_request(Request::GoalReplaySync);
+            return true;
+        }
+    }
+    return false;
+}
+
+void goal_replay_request_end() {
+    if (!g_goal.active) return;
+    post_request(Request::GoalReplayEnd);  // replaces a pending sync
+}
+
+bool goal_replay_running() { return g_goal.active; }
 
 void rewind_log() {
     if (g_rw.capture_count == 0) return;
@@ -632,6 +776,9 @@ void savestate_run(Fiber* game) {
             case Request::Load: load_slot(g_request_slot); break;
             case Request::RewindCapture: rewind_take(); break;
             case Request::RewindStep: rewind_back(); break;
+            case Request::GoalReplayBegin: goal_replay_begin(); break;
+            case Request::GoalReplaySync: goal_replay_sync(); break;
+            case Request::GoalReplayEnd: goal_replay_end(); break;
             case Request::None: break;
         }
     }

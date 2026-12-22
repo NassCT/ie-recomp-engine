@@ -30,6 +30,9 @@ Online the game saves by itself, silently, as PokeMMO does:
   `YEES`: relocation of `0x0203EE60` in `config/ie1*/dsd/arm9/relocs.txt`), the slot the byte at
   save data `+ 0x4F4` (`0x020CB134` on `YEEF`), read as the menu does. The routines are at the same
   addresses in the four European cartridges (`func_020384e0`, `func_02038d48`, same sizes).
+  IE2 (`BEEF`, `BEBF`) has the same routines at its own addresses (`0x0203838C`, `0x02038CDC`,
+  manager `0x020C4BD0`, slot at save data `+ 0x4F8`): [`IE2-HOOKS.md`](IE2-HOOKS.md) section 6. The
+  host calls the routines of the cartridge's table (`Ie1SaveAddresses::save_fn` / `poll_fn`).
 - **Where from**: `autosave_guest_hook` in `runtime/src/host.cpp`, installed with
   `set_task_frame_hook` by the online start only (never in Solo). The `Task_RunAll` hook
   (`runtime/src/task.cpp`) calls it once all tasks had their turn, between two frames of the

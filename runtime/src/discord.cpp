@@ -782,9 +782,43 @@ void update(Change&& change) {
 
 }  // namespace
 
+bool match_goals_now(int& ours, int& theirs) {
+#if defined(NTR_MATCH_GOALS) && defined(NTR_MATCH_GOALS_REAL)
+    if (activity_now() != Activity::Match) return false;
+    // The real counts, which change when the goal is scored (the display copy follows later).
+    ours = rd8(NTR_MATCH_GOALS_REAL);
+    theirs = rd8(NTR_MATCH_GOALS_REAL + 1);
+    return ours <= 99 && theirs <= 99;
+#else
+    (void)ours;
+    (void)theirs;
+    return false;
+#endif
+}
+
 std::string discord_place() {
     const std::string place = place_now();
     return place.empty() ? match_now(activity_now()) : place;
+}
+
+int presence_screen() {
+    switch (activity_now()) {
+        case Activity::Story: return 1;
+        case Activity::Match: return 2;
+        case Activity::Title: return 3;
+        case Activity::Movie: return 4;
+        default: return 0;
+    }
+}
+
+std::string presence_team_name(int team) {
+#ifdef NTR_MATCH_GOALS
+    const std::string name = guest_text(NTR_MATCH_TEAMS + (team ? NTR_MATCH_TEAM_SIZE : 0), NTR_MATCH_TEAM_NAME);
+    return name.find_first_not_of('?') == std::string::npos ? "" : name;
+#else
+    (void)team;
+    return "";
+#endif
 }
 
 void discord_init() {

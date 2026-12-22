@@ -147,6 +147,8 @@ IE_MOD_EXPORT int ie_mod_init(const IeModApi* a, IeMod* mod) {
 | `draw_text`, `draw_rect` | un affichage par-dessus le jeu pour cette image (pixels de la fenêtre, `0xRRGGBBAA`) |
 | `setting(mod, option, défaut)` | le choix du joueur pour une option de `settings.json` |
 | `frame()`, `overlay_at(adresse)` | le numéro de l'image ; l'overlay chargé à une adresse (-1 : aucun) |
+| `file_size(chemin)`, `file_read(chemin, dst, capacité)` | un fichier du jeu (`data_iz/...`, toute casse) tel que le jeu le lira, mods de données et mods natifs chargés avant compris (-1 : pas de tel fichier) ; vérifier `struct_size` d'abord |
+| `file_replace(mod, chemin, données, taille)` | un nouveau contenu pour un fichier du jeu (copié, jusqu'à 256 Mio), seulement dans `ie_mod_init` ; par la couche des fichiers du jeu (`runtime/src/game_files.h`), comme les fichiers d'un mod de données |
 
 Les crochets tournent dans le fil du jeu, au milieu de son code : les garder courts, et ne pas garder les
 pointeurs `IeHookCall` ou `IeCpu` après le retour.

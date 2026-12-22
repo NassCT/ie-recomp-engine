@@ -209,6 +209,7 @@ void replay_start(const std::string&) {}
 void replay_initial_save(const std::vector<uint8_t>&, bool) {}
 void achievements_init(const std::string&) {}
 void achievements_game_saved() {}
+void achievements_save_complete() {}
 void achievements_presence(const std::string&) {}
 
 static const GameVersion kStubVersion{"BEEF", "ie2firestorm", "Inazuma Eleven 2", "Firestorm", "", "", "fr"};

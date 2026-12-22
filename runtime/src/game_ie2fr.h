@@ -83,6 +83,23 @@
 #define NTR_MATCH_TEAMS 0x020E889Cu
 #define NTR_MATCH_TEAM_SIZE 0x40u
 #define NTR_MATCH_TEAM_NAME 32
+// Match statistics (speedrun_game.cpp, docs/features/SPEEDRUN-STATS.md), measured on 2026-12-22 in
+// the fake emperors' match (11 against 11) with NTR_WATCH and the match bot: the match roster,
+// 32 entries of 0xFC bytes (both teams and the bench) with the FP now at +0x94 and the TP now at
+// +0x96 (halfwords: FP comes back as the player rests, TP drops by a technique's cost), the
+// pointer to the player's place (x, y in 1/4096 of a pixel) at +0xE8 and his slot at +0xF4
+// (0-15 the player's team, 0 the keeper; 16-31 the rivals, 16 the keeper; 32 and more the
+// bench); the ball (x, y, z) with its holder's roster index at +0x48 (-1: nobody); the play
+// screen (scene manager + 0x80, its class; +8 is 4 and +0x20 is 1 in open play).
+#define NTR_STATS_ROSTER 0x020E0300u
+#define NTR_STATS_ROSTER_SIZE 0xFCu
+#define NTR_STATS_ROSTER_TP 0x96u
+#define NTR_STATS_ROSTER_PLACE 0xE8u
+#define NTR_STATS_ROSTER_SLOT 0xF4u
+#define NTR_STATS_BALL 0x020C4940u
+#define NTR_STATS_BALL_HOLDER 0x48u
+#define NTR_STATS_PLAY_MANAGER 0x0219B920u
+#define NTR_STATS_PLAY_CLASS 0x0212A908u
 // The game's letters A1-DF (config/ie2fr/charset.tsv), in UTF-8; the others are ASCII.
 // Technique names over a match's 3D cut-in: pictures data_iz/pic3d/script/<lang>/mbv_c.pkb, entry
 // mbv_c<n>.pac_ for the technique record n of data_iz/logic/<lang>/command.dat (28 bytes, name
@@ -124,3 +141,48 @@
 // Widescreen 3D sprite/character culling (wide_touch.cpp): NNS_G3dWorldPosToScrPos called
 // by Sprite3D_IsOnScreen (0x0209855c) to project 3D sprites into screen coordinates.
 #define NTR_WIDE_WORLD_TO_SCR 0x0202BC70u
+
+// Match difficulty (match_ai.cpp, docs/modding/MATCH-AI.md). Measured on 2026-12-22 in the match of
+// story3-sav121 (the fake emperors, 11 against 11) with NTR_WATCH and NTR_POKE.
+// The match roster (main bss): one entry per player of both teams, NTR_MATCH_ROSTER_SIZE bytes
+// each; the ball's holder (ball + NTR_MATCH_BALL_HOLDER, -1: none) is an index of it.
+//   +0x94 FP (now, max), +0x98 TP (now, max), +0xD0 the match stats (MatchStats_Reset),
+//   +0xE8 a pointer to the player's place (x, y, z, 1/4096 of a pixel, in ov001's bss),
+//   +0xEC a pointer to his order (x, y where he runs to; NTR_MATCH_ORDER_STATE its state),
+//   +0xF4 his slot: 0-15 the player's team, 16-31 the rivals, 32 and more the bench.
+#define NTR_MATCH_ROSTER 0x020E0300u
+#define NTR_MATCH_ROSTER_SIZE 0xFCu
+#define NTR_MATCH_ROSTER_COUNT 32u
+#define NTR_MATCH_ROSTER_STATS 0xD0u
+#define NTR_MATCH_ROSTER_POS 0xE8u
+#define NTR_MATCH_ROSTER_ORDER 0xECu
+#define NTR_MATCH_ROSTER_SLOT 0xF4u
+#define NTR_MATCH_ORDER_STATE 0x1Cu
+#define NTR_MATCH_BALL 0x020C4940u
+#define NTR_MATCH_BALL_HOLDER 0x48u
+// The play screen (as tools/bot/ie2_match.py PLAY): the scene manager's current object (+0x80) of
+// this class; its word +8 is 4 and its byte +0x20 is 1 while the ball is in open play.
+#define NTR_MATCH_PLAY_MANAGER 0x0219B920u
+#define NTR_MATCH_PLAY_CLASS 0x0212A908u
+// A pointer to that scene manager (main bss), read first when it is set: the heap is not laid out
+// the same on every cartridge.
+#define NTR_MATCH_PLAY_MANAGER_PTR 0x020C44F0u
+// The goals (pixels): x of their middle, y of the two goal lines.
+#define NTR_MATCH_GOAL_X 308.0f
+#define NTR_MATCH_GOAL_NEAR_Y 22.0f
+#define NTR_MATCH_GOAL_FAR_Y 698.0f
+// The rivals' decisions (docs/modding/MATCH-AI.md, "Who decides what"): routines hooked in hard and
+// expert (runtime hooks, mod_hooks.h), the same addresses on the European cartridges but ov094's.
+//   MatchStats_Reset (main): a player's match stats from his base ones (the rivals' scaled after it)
+//   ShotZone (ov094): rand(30) (+15 for some teams) > order +0x24: may the holder think of a shot?
+//   ShotChance (main): rand(100) < the player's shot tendency (+0xC1) + the team's and the zone's
+//   PassScore (main): the points of one receiver of an ordinary pass (PassChoose 0x02068888 keeps the best)
+//   PassTarget (main): the first teammate (TeamMember order) a pass can reach -> target x, y
+//   TeamMember (main): the i-th player (0-10) of a team (roster +0xB6)
+#define NTR_MATCH_FN_STATS_RESET "0x02083760"  // MatchStats_Reset
+#define NTR_MATCH_FN_SHOT_ZONE "ov094:0x02182ce8"
+#define NTR_MATCH_FN_SHOT_CHANCE "0x020700a4"
+#define NTR_MATCH_FN_PASS_SCORE "0x0206866c"
+#define NTR_MATCH_FN_PASS_TARGET "0x02068294"
+#define NTR_MATCH_FN_TEAM_MEMBER 0x0207B470u
+#define NTR_MATCH_ROSTER_TEAM 0xB6u

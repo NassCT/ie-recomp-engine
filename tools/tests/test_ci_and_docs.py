@@ -494,6 +494,9 @@ class WorkflowPolicyTest(unittest.TestCase):
                     self.assertIsInstance(perms, dict, f"{name}:{job_id} must declare explicit permissions")
                     if name == "shaders.yml" and job_id == "header":
                         self.assertEqual(perms, {"contents": "write"})
+                    elif name == "codeql.yml":
+                        # CodeQL uploads its results to code scanning: that needs security-events.
+                        self.assertEqual(perms, {"contents": "read", "security-events": "write"})
                     else:
                         self.assertEqual(perms, {"contents": "read"})
 

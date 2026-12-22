@@ -1,0 +1,92 @@
+# Speedrun timer and match statistics
+
+Two features of the port, for Inazuma Eleven 2 and Inazuma Eleven 1 (roadmap 4.9, ideas 2 and 3 of
+[`IDEES.md`](../IDEES.md)). Code: `runtime/include/ntr/speedrun.h` and `runtime/src/speedrun.cpp` (the timer),
+`runtime/include/ntr/match_stats.h` (the statistics), `runtime/src/speedrun_game.cpp` (what the game's memory
+says, each frame), `runtime/ui/ui.cpp` (the corner timer, the card and the pause menu pages).
+
+## Speedrun timer
+
+Solo only, **off by default**: pause menu › General › SPEEDRUN › *Speedrun timer* (`[ui] speedrun_timer`), with
+the corner it sits in (`[ui] speedrun_corner`: `top_left` by default, `top_right`, `bottom_left`, `bottom_right`).
+Online it is neither shown nor counted.
+
+| What | How |
+|---|---|
+| Time | **In-game time**: the game's own frames (59.8261 a second), loadings included as on the console. The pause menu stops the game, so its time is not counted. |
+| Start | When the player leaves the title screen for the story (a new game or *Continue*), or **L + R + Select held one second** (any keyboard or gamepad binding of those DS buttons), or *New run* in the pause menu's Speedrun page. |
+| Splits | By themselves: each **story match won** (11 against 11, the score read when the match's overlay goes away; the 4-a-side duels of the field are not milestones), each **new chapter** (read from the save, so at the first save of the chapter), and **the end** of the story (the save says the story is finished: the run ends there). Each milestone splits once per run. |
+| Assisted | Rewind, fast forward, loading a savestate (the phone's « back where you left off » excepted) and memory cheats (`NTR_POKE`) mark the run **assisted** for good: the timer shows « ASSISTED » in orange, the run never becomes the personal best and its segments never become best segments. A savestate loaded from the title screen makes the run that starts from it assisted too. |
+| Comparison | Against the personal best, with LiveSplit's colours: gold (best segment ever), dark green (ahead and gaining), light green (ahead, losing time), light red (behind, gaining), red (behind and losing). The running time is green ahead of the personal best's next split, red behind. |
+| Personal best | The run that went the furthest (most splits), and among those the fastest, when it ends (a new run, the end of the story, the timer switched off, or quitting the game). |
+
+### Splits file
+
+One per game version in the player's data folder: `speedrun/<stem>.json` (`speedrun/ie2firestorm.json`,
+`speedrun/ie1.json`...), written after every split and when a run ends. `NTR_SPEEDRUN_FILE` names another file
+(tests). Next to it, `speedrun/<stem>.lss` is the same personal best as a **LiveSplit** splits file (game time,
+best segments): *Open Splits* in LiveSplit reads it.
+
+```json
+{
+  "format": "ie-recomp-splits",
+  "version": 1,
+  "game": "Inazuma Eleven 2 - Tempête de Feu",
+  "category": "Any%",
+  "timing": "game time (DS frames, 59.8261 a second)",
+  "attempts": 3,
+  "segments": [
+    {"name": "Win: Raimon", "key": "win:raimon", "time": "12:34.567", "frames": 45136,
+     "best_segment": "12:30.001", "best_segment_frames": 44863}
+  ],
+  "best_segments": [{"name": "Win: Raimon", "key": "win:raimon", "time": "12:30.001", "frames": 44863}],
+  "last_run": {"time": "13:00.000", "frames": 46667, "assisted": false, "assisted_by": [], "splits": []}
+}
+```
+
+`segments` is the personal best (LiveSplit's « export splits »: a name and a time per segment); `key` is the
+milestone's id, the same in every language (`chapter:3`, `win:<rival's team in ASCII>`, `win:#2` for the second win of the run against a rival the story has not named yet, `end`), so a run in French
+compares with a run in English.
+
+## Match statistics
+
+On by default (`[ui] match_stats`, pause menu › General › *Match statistics*): a card at the top of the screen for
+12 seconds after the final whistle, and the **Match** page of the pause menu, live during a match and with the last
+match afterwards. Read from the game's memory every frame of the match, never written. Solo and online alike.
+
+| Statistic | What is counted |
+|---|---|
+| Goals | The real score (`NTR_MATCH_GOALS_REAL`), the one the result is decided from. |
+| Possession | The frames of open play (the play screen in state 4) where a player of each team holds the ball (the ball's holder), as a share. |
+| Shots | A kick (the holder lets the ball go) that comes within 64 pixels of the rival's keeper before anybody holds it again, or that ends in a goal. |
+| Saves | A shot of the rival that the keeper ends up holding. |
+| Passes | A kick received by a teammate of the kicker. |
+| Balls won | The ball taken from the rival: a tackle or a duel won (the holder changes team), a kick intercepted, a loose ball picked up. |
+| Techniques | A player on the field spending TP (TP never goes down otherwise). |
+| Fouls | Not counted: IE2's matches have none to read (free kicks come from the story's scripts and rules). |
+
+### Where it is in memory (IE2, French cartridges)
+
+Measured on 2026-12-22 in the fake emperors' match (save `story3-sav121`, 11 against 11) with the match bot and
+`NTR_WATCH`, the same memory as the match difficulty's (`docs/modding/MATCH-AI.md` of the `match-ai` branch).
+Addresses in `runtime/src/game_ie2fr.h` (`NTR_STATS_*`), for Tempête de Feu and Tempête de Glace:
+
+| What | Where |
+|---|---|
+| Match roster | `0x020E0300`, 32 entries of `0xFC` bytes: FP now at `+0x94` and TP now at `+0x96` (halfwords; FP comes back slowly as the player rests, TP drops by a technique's cost: 93 → 37 for the rival who scored), the pointer to the player's place (x, y in 1/4096 of a pixel) at `+0xE8`, the slot at `+0xF4` (0-15 the player's team, 0 the keeper; 16-31 the rivals, 16 the keeper; 32 and more the bench). Unused entries have no place pointer. |
+| Ball | `0x020C4940`: x, y, z (1/4096 of a pixel); `+0x48` the holder's roster index, -1 when nobody holds it |
+| Play screen | the scene manager `0x0219B920` + 0x80, class `0x0212A908`: `+8` is 4 and `+0x20` is 1 in open play |
+
+The other cartridges (IE2 English, Italian, Spanish; IE1) show the goals only, with a line saying so, until their
+match memory is measured: a cartridge gets the full card by defining the same `NTR_STATS_*` in its `game_<game>.h`.
+
+## Tests and tools
+
+- `tools/tests/test_speedrun_stats.py`: the timer's and the statistics' logic in C++ (`tools/tests/cpp/speedrun_test.cpp`:
+  time format, splits, personal best, best segments, colours, assisted runs, the JSON file and the `.lss`;
+  possession, passes, shots, saves, balls won, goals, techniques on synthetic frames), the settings and the six
+  catalogues.
+- `NTR_STATS_LOG=n` writes a `[stats]` line every n frames of a match (holder, ball, running totals); the end of
+  every match writes one `[stats] match over ...` line, and the timer writes `[speedrun]` lines (start, splits,
+  assisted, personal best). With the match bot (`tools/bot/drive.py`, [`BOT.md`](../development/BOT.md)) and
+  `NTR_CONFIG` naming a settings file with `speedrun_timer = true`, a headless run checks both.

@@ -120,7 +120,7 @@
 //   NTR_ONLINE_GHOST_TEST "1": a fake online player walks in a circle around the leader on the
 //                         IE1 overworld; "npc": a marker on every NPC (checks the projection).
 //                         Development only, also without a server (docs/online/IE1-REMOTE-PLAYERS.md)
-//   NTR_ONLINE_GHOST_LOOK  with NTR_ONLINE_GHOST_TEST=1: the fake player's look (IE1 character ID,
+//   NTR_ONLINE_GHOST_LOOK  with NTR_ONLINE_GHOST_TEST=1: the fake player's look (the game's character ID,
 //                         e.g. 10 Axel), drawn from the cartridge's sprites (section 7 of that page)
 #define SDL_MAIN_HANDLED  // we own main(); SDL_SetMainReady() is called in host_init
 #include <SDL3/SDL.h>
@@ -135,6 +135,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <deque>
 #include <filesystem>
 #include <initializer_list>
 #include <map>
@@ -155,14 +156,17 @@
 #include <ntr/runtime.h>
 #include <ntr/ui.h>
 
+#include "accessibility.h"
 #include "audio_pacer.h"
 #include "frame_pacer.h"
 #include "host_helpers.h"
 #include "perf_warning.h"
+#include "photo_camera.h"
 #include "res_auto.h"
 #include "known_dumps.h"
 #include "mods_native.h"
 #include "pxi.h"
+#include "game_files.h"
 #include "runtime.h"
 #include "second_window.h"
 #include "shaders_embedded.h"
@@ -246,9 +250,12 @@ enum Bind : int {
     kBindOnlinePlayers,
     kBindOnlineChat,
     kBindOnlineFriends,
+    // Solo only: photo mode (free camera on the frozen 3D) and the last goal's replay.
+    kBindPhoto,
+    kBindGoalReplay,
     kBindCount
 };
-static_assert(kBindCount <= 32, "Bind bits are kept in 32-bit words");
+static_assert(kBindCount <= 64, "Bind bits are kept in 64-bit words");
 constexpr uint32_t kDsButtonBits = 0xFFF;
 
 // Names used in the [keyboard] / [gamepad] sections and, for the DS buttons, in NTR_INPUT.
@@ -256,9 +263,9 @@ const char* const kBindNames[kBindCount] = {
     "A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L", "X", "Y",
     "fast_forward", "fast_forward_toggle", "turbo", "turbo_toggle", "screenshot", "debug_dump", "fullscreen",
     "save_state", "load_state", "state_slot_prev", "state_slot_next", "menu", "rewind", "pause", "swap_screens",
-    "touch", "touch_tap", "online_players", "online_chat", "online_friends"};
+    "touch", "touch_tap", "online_players", "online_chat", "online_friends", "photo_mode", "goal_replay"};
 
-constexpr uint32_t bit(int b) { return 1u << b; }
+constexpr uint64_t bit(int b) { return uint64_t(1) << b; }
 
 // ===========================================================================================
 // State
@@ -457,6 +464,7 @@ struct Video {
     uint64_t toast_end = 0;
     const Achievement* banner = nullptr;  // achievement currently announced
     uint64_t banner_since = 0;
+    uint64_t stats_card_since = 0;  // when the match statistics card came up, 0: not shown
 };
 
 // The optional second independent window ([video] second_window, roadmap 2.5.c), displaying
@@ -481,7 +489,7 @@ struct Controls {
     std::vector<PadBind> pad;
     std::set<SDL_Scancode> down;
     std::vector<SDL_Gamepad*> gamepads;
-    uint32_t from_keys = 0, from_pads = 0, held = 0;  // bits by Bind
+    uint64_t from_keys = 0, from_pads = 0, held = 0;  // bits by Bind
     uint16_t buttons = 0;                              // DS buttons held (12 bits)
     bool touching = false;
     SDL_WindowID touch_window = 0;  // window where the current mouse touch started
@@ -491,6 +499,7 @@ struct Controls {
     float grab_x = 0, grab_y = 0;   // where it was grabbed, from its top-left corner
     bool ff_held = false, ff_latched = false;
     bool turbo_held = false, turbo_latched = false;
+    bool hold_toggles = false;  // [accessibility] hold_toggles: fast forward and auto A switch on a press
     int ff_speed = 4;  // game.fast_forward_speed
     bool rewind_held = false;
     bool rewinding = false;      // stepped back this frame
@@ -558,6 +567,57 @@ struct LastFrame {
     int scale[2] = {};
     int margin[2] = {};  // widescreen columns on each side (native pixels)
 };
+
+// Goal replays (docs/features/PHOTO-REPLAY.md): the frames of the game counted apart from the
+// replayed ones (the tags of the rewind states), the inputs of the last two minutes, the last
+// goal, and the replay in progress (host_present: replay_frame_start).
+struct ReplayInput {
+    uint16_t keys = 0;
+    bool pen = false;
+    int16_t x = 0, y = 0;
+    bool mod_point = false;  // x, y: a native mod's touch point (already on the 256x192 screen)
+};
+struct GoalReplayHost {
+    uint64_t game_frame = 0;
+    std::deque<std::pair<uint64_t, ReplayInput>> inputs;  // game frame -> input for the frame after it
+    int goals = -1;               // both teams' goals at the last look, -1 outside a match
+    uint64_t goal_frame = 0;      // game frame of the last goal, 0 for none
+    uint64_t offer_until = 0;     // SDL ticks (ns): the notice and the shortcut offer it until then
+    bool want = false;            // the shortcut or the menu asked for it
+    bool active = false;          // replaying (the game runs the past again)
+    bool begun = false;           // the replay's first state was loaded (checked once)
+    bool ending = false;          // the state from before the replay is being loaded back
+    bool paused = false;
+    bool free_cam = false;
+    float speed = 0.5f;
+    uint64_t frame = 0, end = 0, back_frame = 0;
+    std::vector<uint64_t> syncs;  // checkpoints to come back in step at
+    ReplayInput now;              // the input the game gets in the replayed frame
+};
+GoalReplayHost g_replay;
+
+// Photo mode (run_photo): the free camera, the look and the picture on screen.
+struct PhotoHost {
+    PhotoView view;
+    PhotoLook look;
+    bool want = false;        // asked for: waits for a frame of polygons
+    uint64_t asked_generation = 0;
+    int waited = 0;           // frames waited for it
+    bool open = false;        // run_photo is on screen
+    bool show_bottom = false;
+    bool hide_panel = false;
+    bool dirty = true;        // the preview must be drawn again
+    std::vector<uint32_t> pixels;
+    int width = 0, height = 0;
+    SDL_Texture* texture = nullptr;
+    int tex_w = 0, tex_h = 0;
+    bool orbiting = false, panning = false;
+    uint64_t last_tick = 0;
+    // Tests (NTR_PHOTO_FRAME, NTR_PHOTO_OUT, NTR_PHOTO_YAW): a photo without a window.
+    uint64_t auto_frame = 0;
+    std::string auto_path;
+};
+PhotoHost g_photo;
 
 struct Sound {
     SDL_AudioStream* stream = nullptr;
@@ -1104,9 +1164,15 @@ bool player_pen() {
     return g_in.touching || g_auto.touch || g_stylus.pen;
 }
 
-uint16_t held_buttons() { return g_mod_in.on ? g_mod_in.buttons : player_buttons(); }
+uint16_t held_buttons() {
+    if (g_replay.active) return g_replay.now.keys;  // a goal replay: the inputs of then
+    return g_mod_in.on ? g_mod_in.buttons : player_buttons();
+}
 
-bool pen_down() { return g_mod_in.on ? g_mod_in.touching : player_pen(); }
+bool pen_down() {
+    if (g_replay.active) return g_replay.now.pen;
+    return g_mod_in.on ? g_mod_in.touching : player_pen();
+}
 
 // Once a frame: the native mods see the player's inputs and may change what the game gets
 // (a button that taps the touch screen, a button that does something else...).
@@ -1183,7 +1249,17 @@ void stylus_tick() {
 }
 
 // The input the game gets until the next frame, for the session recording.
-void record_frame_input() { replay_record(g_clock.frame, held_buttons(), pen_down(), g_in.touch_x, g_in.touch_y); }
+void record_frame_input() {
+    replay_record(g_clock.frame, held_buttons(), pen_down(), g_in.touch_x, g_in.touch_y);
+    // Goal replays: the inputs of the game's frames (not of replayed ones), kept two minutes.
+    if (g_replay.active) return;
+    constexpr size_t kReplayInputFrames = 121 * 60;
+    while (!g_replay.inputs.empty() && g_replay.inputs.back().first >= g_replay.game_frame) g_replay.inputs.pop_back();
+    const bool mod_point = g_mod_in.on && g_mod_in.moved;
+    const int x = mod_point ? g_mod_in.x : g_in.touch_x, y = mod_point ? g_mod_in.y : g_in.touch_y;
+    g_replay.inputs.push_back({g_replay.game_frame, {held_buttons(), pen_down(), int16_t(x), int16_t(y), mod_point}});
+    while (g_replay.inputs.size() > kReplayInputFrames) g_replay.inputs.pop_front();
+}
 
 // ===========================================================================================
 // Exit, audio
@@ -1696,7 +1772,11 @@ bool pad_bind_active(SDL_Gamepad* pad, const PadBind& b) {
     return SDL_GetGamepadAxis(pad, SDL_GamepadAxis(b.axis)) * b.dir > 16000;
 }
 
-uint32_t touch_held();      // the touch controls' buttons, as Bind bits (below, with the layout)
+void photo_request();       // below, with photo mode
+bool replay_event(const SDL_Event& ev);  // below, with goal replays
+std::string replay_unavailable();        // below
+std::string replay_notice_text();        // below
+uint64_t touch_held();      // the touch controls' buttons, as Bind bits (below, with the layout)
 void touch_buttons_pressed();  // their menu and layout buttons
 
 // Rebuilds the held state from the keys down, the gamepads and the touch controls, then runs
@@ -1717,8 +1797,8 @@ void refresh_input() {
             if (pad_bind_active(pad, b)) g_in.from_pads |= bit(b.bind);
         }
     }
-    const uint32_t held = g_in.from_keys | g_in.from_pads | touch_held();
-    const uint32_t pressed = held & ~g_in.held;
+    const uint64_t held = g_in.from_keys | g_in.from_pads | touch_held();
+    const uint64_t pressed = held & ~g_in.held;
     g_in.held = held;
     g_in.buttons = uint16_t(held & kDsButtonBits);
     g_in.ff_held = held & bit(kBindFastForward);
@@ -1744,6 +1824,11 @@ void refresh_input() {
     } else {
         if (just(kBindFastForwardToggle)) g_in.ff_latched = !g_in.ff_latched;
         if (just(kBindTurboToggle)) g_in.turbo_latched = !g_in.turbo_latched;
+        if (g_in.hold_toggles) {  // no key to keep held: a press switches, like the _toggle keys
+            if (just(kBindFastForward)) g_in.ff_latched = !g_in.ff_latched;
+            if (just(kBindTurbo)) g_in.turbo_latched = !g_in.turbo_latched;
+            g_in.ff_held = g_in.turbo_held = false;
+        }
     }
     if (just(kBindScreenshot)) g_in.want_screenshot = true;
     if (just(kBindDebugDump)) {
@@ -1757,6 +1842,8 @@ void refresh_input() {
     if (just(kBindSlotNext)) step_slot(1);
     if (just(kBindMenu)) g_in.want_menu = true;  // online: the online menu (end_windowed_frame)
     if (just(kBindPause) && !online) g_in.want_pause = true;  // online: the game never stops
+    if (just(kBindPhoto) && !online) photo_request();
+    if (just(kBindGoalReplay) && !online) g_replay.want = true;
     if (just(kBindSwapScreens)) swap_screens();
     if (just(kBindTouchTap)) g_stylus.tap_left = 6;  // long enough for every touch the game reads
     touch_buttons_pressed();
@@ -2210,9 +2297,9 @@ void place_touch_controls() {
 
 // Fast forward is a switch, like its toggle key (F2): the same latch, on at one tap and off at
 // the next.
-uint32_t touch_held() {
+uint64_t touch_held() {
     if (!touch_controls_shown()) return 0;
-    uint32_t bits = g_touch.pad.ds_bits();  // the DS buttons have the same bits as Bind
+    uint64_t bits = g_touch.pad.ds_bits();  // the DS buttons have the same bits as Bind
     if (g_touch.pad.held(touch::kFastForward) && !online_rules()) bits |= bit(kBindFastForwardToggle);
     return bits;
 }
@@ -2407,6 +2494,7 @@ void handle_events() {
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
         ui::track_input_device(ev);  // button icons = auto: the device used last
+        if (g_replay.active && replay_event(ev)) continue;  // a goal replay: its own controls
         if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED || ev.type == SDL_EVENT_WINDOW_FOCUS_LOST ||
             ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
             // handled below as always
@@ -3371,11 +3459,18 @@ bool upload_screen_texture(SDL_Renderer* r, SDL_Texture*& tex, int& cur_w, int& 
 }
 
 // Uploads the frame's pictures into the screen textures, recreating one whose size changed.
+// [accessibility]: colour-vision filter and flash limiter on the finished screens (accessibility.h).
+a11y::ScreenFilters g_a11y;
+
 void upload_screens(const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom, int bottom_scale,
                     int bottom_margin) {
     const uint32_t* pixels[2] = {top, bottom};
     const int scales[2] = {top_scale, bottom_scale};
     const int margins[2] = {top_margin, bottom_margin};
+    for (int i = 0; i < 2; i++) {
+        if (scales[i] > 0 && pixels[i])
+            pixels[i] = g_a11y.process(i, pixels[i], (kScreenWidth + 2 * margins[i]) * scales[i], kScreenHeight * scales[i]);
+    }
     for (int i = 0; i < 2; i++) {
         if (scales[i] <= 0 || !pixels[i]) continue;
         const int width = (kScreenWidth + 2 * margins[i]) * scales[i];
@@ -3886,7 +3981,7 @@ void autosave_guest_hook(Cpu& c) {
             c.r[1] = rd8(g_autosave.addrs.slot_addr);
             c.r[2] = 1;  // the card write runs on, as with the menu (polled below)
             c.r[13] = sp;
-            call_address(c, online::kIe1SaveGameFn);
+            call_address(c, g_autosave.addrs.save_fn);  // IE1 or IE2 SaveManager::Save
             g_autosave.started_result = int32_t(c.r[0]);
         }
         g_autosave.policy.on_started(g_autosave.started_result);
@@ -3894,26 +3989,28 @@ void autosave_guest_hook(Cpu& c) {
     if (g_autosave.policy.writing()) {
         c.r[0] = mgr;
         c.r[13] = sp;
-        call_address(c, online::kIe1SavePollFn);
+        call_address(c, g_autosave.addrs.poll_fn);
         g_autosave.policy.on_polled(int32_t(c.r[0]));
     }
     c.r[13] = sp;
 }
 
 void start_online_autosave(online::Cartridge cart) {
-    // IE1 only: the game's save routine is called by address. IE2 keeps the game's own save
-    // (each one still goes to the server) until its routine is mapped (docs/online/IE2-HOOKS.md).
-    if (online::online_game_of(cart) != 1) {
-        NTR_LOG("[online] autosave: IE1 only for now, the game's own save still goes to the server\n");
+    // The game's save routine is called by address: IE1 Europe and IE2 France (Feu = Glace) are
+    // mapped (docs/online/IE1-ONLINE-SAVE.md, IE2-HOOKS.md). A cartridge without the table keeps
+    // the game's own save (each one still goes to the server).
+    const online::Ie1SaveAddresses addrs = online::ie1_save_addresses(cart);
+    if (!addrs.mapped()) {
+        NTR_LOG("[online] autosave: off on this cartridge, the game's own save still goes to the server\n");
         return;
     }
     const char* env = std::getenv("NTR_ONLINE_AUTOSAVE_SECS");
     const uint64_t secs = online::ie1_autosave_interval_secs(env);
     g_autosave.on = true;
-    g_autosave.addrs = online::ie1_save_addresses(cart);
+    g_autosave.addrs = addrs;
     g_autosave.policy.start(secs * 60);
     g_autosave.interval_secs = secs;
-    g_autosave.game_writes_seen = card_save_writes();
+    g_autosave.game_writes_seen = card_saves_complete();
     set_task_frame_hook(autosave_guest_hook);
     NTR_LOG("[online] autosave: every %llu s on the free overworld, on quit and when the connection drops\n",
             (unsigned long long)secs);
@@ -3977,8 +4074,8 @@ void tick_online_autosave() {
         ram.main_ram_size = memory().main_ram.size();
         g_autosave.save_screen = in.story_mode && online::ie1_save_screen_open(ram, g_boot.addrs.app_addr);
     }
-    // A write of the save file that is not ours: the player saved in the game's menu.
-    const uint64_t writes = card_save_writes();
+    // A save that is not ours: the player saved in the game's menu.
+    const uint64_t writes = card_saves_complete();
     if (writes != g_autosave.game_writes_seen) {
         g_autosave.game_writes_seen = writes;
         if (!g_autosave.claim_write && !g_autosave.policy.writing()) g_autosave.policy.on_game_saved();
@@ -4131,7 +4228,7 @@ bool gather_remote_players(online::Arm9RamView& ram, const online::Ie1OverworldA
     }
     if (test == 1 && local.has_coordinates) {
         players.push_back(online::ie1_ghost_test_player(local, online::steady_clock_ms()));
-        // NTR_ONLINE_GHOST_LOOK=<IE1 character ID>: the ghost's look (as the server's `look`).
+        // NTR_ONLINE_GHOST_LOOK=<character ID of the game>: the ghost's look (as the server's `look`).
         static const uint16_t look = [] {
             const char* v = std::getenv("NTR_ONLINE_GHOST_LOOK");
             return uint16_t(v ? std::strtoul(v, nullptr, 10) : 0);
@@ -4190,21 +4287,22 @@ struct RemoteLooks {
     bool open_files() {
         if (tried) return ready;
         tried = true;
-        // Looks and avatars are IE1 character IDs and IE1 sprite rules: on IE2 every remote
-        // player (and the local one) keeps the leader's frames (docs/online/IE2-HOOKS.md).
+        // IE1 and IE2 build a field character the same way (the same files, records and keys:
+        // docs/online/IE2-HOOKS.md, section 6); a look is a character ID of the player's own game
+        // (the server keeps one list per game) and an avatar the same parts.
         online::Cartridge cart{};
-        if (!online::is_online_cartridge(game_version().game_code, cart, true) || online::online_game_of(cart) != 1) {
-            NTR_LOG("[online] player looks: IE1 only, every player looks like the leader\n");
+        if (!online::is_online_cartridge(game_version().game_code, cart, true)) {
+            NTR_LOG("[online] player looks: this cartridge has no look table, every player looks like the leader\n");
             return false;
         }
         const RomImage& rom = rom_image();
         if (!rom.is_open()) return false;
-        const std::vector<NitroFile> files = nitro_files(rom);
+        // The cartridge's own files (game_files.h): online, mods are off.
         auto read = [&](std::string_view suffix, std::vector<uint8_t>& out) {
-            for (const NitroFile& f : files) {
+            for (const NitroFile& f : game_files()) {
                 if (f.path.size() >= suffix.size() && f.end > f.start &&
                     f.path.compare(f.path.size() - suffix.size(), suffix.size(), suffix) == 0) {
-                    out = rom.bytes(f.start, f.end - f.start);
+                    out = game_file_original(f);
                     return true;
                 }
             }
@@ -5070,11 +5168,12 @@ void online_save_tick() {
         g_onl.save_ready = true;
         if (const char* env = SDL_getenv("NTR_ONLINE_SAVE_SIGNAL"); env && *env) g_onl.signal_path = env;
         else if (const std::string save = card_save_path(); !save.empty()) g_onl.signal_path = save + ".online.json";
-        g_onl.save_writes_seen = card_save_writes();
+        g_onl.save_writes_seen = card_saves_complete();
         if (g_onl.signal_path.empty()) NTR_LOG("[online] no save file: the online save signal is off\n");
     }
     if (g_online.map_id() != 0) g_onl.map_id = g_online.map_id();
-    const uint64_t writes = card_save_writes();
+    // A complete save in the file (the native save event where the game's routine is hooked).
+    const uint64_t writes = card_saves_complete();
     if (writes != g_onl.save_writes_seen) {
         g_onl.save_writes_seen = writes;
         g_onl.saved_this_session = true;
@@ -5172,6 +5271,15 @@ void draw_online_ui(uint64_t now_ms) {
     }
 }
 
+// [ui] speedrun_corner: 0 top left, 1 top right, 2 bottom left, 3 bottom right.
+int speedrun_corner() {
+    const std::string corner = g_app.config.get("ui", "speedrun_corner");
+    if (corner == "top_right") return 1;
+    if (corner == "bottom_left") return 2;
+    if (corner == "bottom_right") return 3;
+    return 0;
+}
+
 // Draws touch controls and achievement popups in a single ImGui overlay frame when active.
 void draw_imgui_overlays() {
     constexpr double kVisibleS = 4.5, kSlideS = 0.35;
@@ -5224,8 +5332,22 @@ void draw_imgui_overlays() {
         saved_shown = float(std::clamp(std::min(in, out) / 0.25, 0.0, 1.0));
     }
     const bool draw_saved = saved_shown > 0 || (g_autosave.on && g_autosave.save_screen);
+    // The speedrun timer (Solo) and the card of the last match's statistics (12 s, sliding).
+    const bool draw_timer = !online_rules() && g_app.config.get_bool("ui", "speedrun_timer");
+    constexpr double kCardS = 12;
+    if (match_stats_take_card()) g_video.stats_card_since = now;
+    float card_shown = 0;
+    if (g_video.stats_card_since) {
+        const double t = (now - g_video.stats_card_since) / 1e9;
+        if (t > kCardS) g_video.stats_card_since = 0;
+        card_shown = float(std::clamp(std::min(t, kCardS - t) / kSlideS, 0.0, 1.0));
+        card_shown = 1 - (1 - card_shown) * (1 - card_shown);
+    }
+    const bool draw_card = card_shown > 0;
+    // Goal replays: the offer after a goal (5 s), then the replay's own notice while it runs.
+    const bool draw_replay = g_replay.active || now < g_replay.offer_until;
     if (!draw_touch && !draw_banner && !draw_notice && !draw_chat && !draw_badge && !draw_online && !draw_loading &&
-        !draw_saved && !draw_mods)
+        !draw_saved && !draw_mods && !draw_replay && !draw_timer && !draw_card)
         return;
     ensure_ui();
     ui::begin_overlay_frame(g_video.renderer);
@@ -5260,6 +5382,11 @@ void draw_imgui_overlays() {
             ui::online_saved(text, 1, left);
         }
     }
+    if (draw_timer) ui::speedrun_overlay(speedrun_timer(), speedrun_corner());
+    if (draw_card) {
+        ui::MatchStatsView view;
+        if (match_stats_view(view)) ui::match_stats_card(view, card_shown);
+    }
     if (draw_touch) ui::touch_controls(buttons, g_touch.pad.unit(), touch_opacity, to_stacked);
     if (draw_banner) {
         const double t = (now - g_video.banner_since) / 1e9;
@@ -5269,6 +5396,18 @@ void draw_imgui_overlays() {
     }
     if (draw_notice) ui::slow_notice(g_app.slow_from, g_app.slow_to, notice_shown, draw_banner);
     if (draw_chat) draw_chat_notice(online_hud);
+    if (draw_replay) {
+        if (g_replay.active) {
+            ui::replay_notice(L("REPLAY"), replay_notice_text().c_str(), 1);
+        } else {
+            const double left = double(g_replay.offer_until - now) / 1e9;
+            const float shown = float(std::clamp(std::min(5.0 - left, left) / kSlideS, 0.0, 1.0));
+            const std::string key = bound_name(kBindGoalReplay);
+            char text[200];
+            std::snprintf(text, sizeof text, L("Press %s to watch it again"), key.empty() ? "G" : key.c_str());
+            ui::replay_notice(L("GOAL!"), text, shown);
+        }
+    }
     ui::end_overlay_frame(g_video.renderer);
 }
 
@@ -5446,6 +5585,26 @@ void read_layout_settings() {
     g_video.overlay_size = percent_setting("pip_size", 10, 60);
 }
 
+// [accessibility]: the screens' filters, and the size and theme of the pause menu and notices.
+void read_accessibility_settings() {
+    const Config& cfg = g_app.config;
+    const a11y::ColorFilter filter = a11y::color_filter_from(cfg.get("accessibility", "color_filter"));
+    const int strength = cfg.get_int("accessibility", "color_strength", 0, 100);
+    const bool flashes = cfg.get_bool("accessibility", "reduce_flashes");
+    static int logged = -1;
+    const int state = int(filter) * 1000 + strength * 2 + (flashes ? 1 : 0);
+    if (logged != state) {
+        static const char* const kNames[] = {"off", "protanopia", "deuteranopia", "tritanopia"};
+        NTR_LOG("[host] accessibility: colour filter %s (%d %%), flash limiter %s\n", kNames[int(filter)], strength,
+                flashes ? "on" : "off");
+        logged = state;
+    }
+    g_a11y.configure(filter, strength / 100.0f, flashes);
+    g_in.hold_toggles = cfg.get_bool("accessibility", "hold_toggles");
+    ui::set_accessibility(cfg.get_int("accessibility", "ui_scale", 75, 200) / 100.0f,
+                          cfg.get_bool("accessibility", "high_contrast"));
+}
+
 // Layout, logical presentation, filter and shader passes from the settings.
 void apply_video_settings() {
     const Config& cfg = g_app.config;
@@ -5456,6 +5615,7 @@ void apply_video_settings() {
     const int was_widescreen = g_video.widescreen;
     const bool was_column_right = g_video.column_right;
     read_layout_settings();
+    read_accessibility_settings();
     if (g_video.second_window && !g_sub.window) {
         if (!open_second_window()) {
             g_app.config.set("video", "second_window", "false");
@@ -5569,7 +5729,8 @@ void apply_video_settings() {
 
 void setup_rewind() {
     const Config& cfg = g_app.config;
-    const bool on = cfg.get_bool("game", "rewind") && (!g_app.headless || g_auto.rewind_to);
+    // Headless (tests): only for NTR_REWIND, or NTR_REPLAY_AT (goal replays come from its states).
+    const bool on = cfg.get_bool("game", "rewind") && (!g_app.headless || g_auto.rewind_to || SDL_getenv("NTR_REPLAY_AT"));
     rewind_configure(on, cfg.get_int("game", "rewind_seconds", 5, 120), kRewindEvery);
 }
 
@@ -5869,7 +6030,24 @@ ui::SettingsOptions menu_options() {
     if (const std::string place = discord_place(); !place.empty()) opts.subtitle += " \xC2\xB7 " + place;
     opts.extra_pages.push_back(
         {L("Achievements"), "trophy", [] { ui::achievements_list(achievements(), g_video.renderer); }});
+    // The match in progress or the last one, and the speedrun's splits (Solo, timer on).
+    if (ui::MatchStatsView view; match_stats_view(view)) {
+        opts.extra_pages.push_back({L("Match"), "info", [] {
+            ui::MatchStatsView v;
+            match_stats_view(v);
+            ui::match_stats_page(v);
+        }});
+    }
+    if (!online_rules() && g_app.config.get_bool("ui", "speedrun_timer")) {
+        opts.extra_pages.push_back({L("Speedrun"), "refresh", [] {
+            if (ui::speedrun_page(speedrun_timer(), speedrun_file(),
+                                  L("Hold L + R + Select for one second during play to start a new run.")))
+                speedrun_restart();
+        }});
+    }
     opts.active_renderer = g_video.renderer_name;
+    opts.photo_available = !online_rules();
+    opts.replay_unavailable = replay_unavailable();
     opts.widescreen_shape = [] {
         return std::string(g_video.layout == Layout::Ultrawide  ? "21:9"
                            : g_video.layout == Layout::Wide     ? "16:9"
@@ -5906,6 +6084,7 @@ ui::SettingsOptions menu_options() {
     opts.mods = mods_settings();
     for (const std::string& name : mods_changing_files()) opts.state_mods += (opts.state_mods.empty() ? "" : ", ") + name;
     opts.online = online_rules();  // online: savestates, mods, Restart... are not in the menu
+    opts.match_difficulty = match_ai_supported() && !online_rules();  // off online: not shown there
     return opts;
 }
 
@@ -6042,6 +6221,16 @@ bool open_menu(bool over_pause = false) {
             case ui::PauseAction::Quit:
                 quit("quit from the menu");
                 break;
+            case ui::PauseAction::PhotoMode:  // on the next frame of polygons
+                photo_request();
+                savestate_chosen = true;  // the game runs that frame
+                open = false;
+                break;
+            case ui::PauseAction::GoalReplay:
+                g_replay.want = true;
+                savestate_chosen = true;
+                open = false;
+                break;
             default:
                 break;
         }
@@ -6095,6 +6284,650 @@ void draw_pause_label() {
     const ImVec2 hsize = regular->CalcTextSizeA(hint_size, FLT_MAX, 0, hint.c_str());
     draw->AddText(regular, hint_size, ImVec2(vp->Pos.x + (vp->Size.x - hsize.x) / 2, at.y + tsize.y + 8),
                   IM_COL32(220, 220, 230, 220), hint.c_str());
+}
+
+// ===========================================================================================
+// Photo mode and goal replays (photo_camera.h, docs/features/PHOTO-REPLAY.md)
+// ===========================================================================================
+
+// The shortcut or the menu: photo mode opens on the next frame of 3D polygons kept for it.
+void photo_request() {
+    if (online_rules() || g_photo.open) return;
+    g_photo.want = true;
+    g_photo.waited = 0;
+    g_photo.asked_generation = gpu3d_photo_generation();
+    gpu3d_photo_arm(true);
+}
+
+int photo_size_setting() { return g_app.config.get_int("photo", "size", 1, 4); }
+
+// The photo's scale: `size` times the 3D resolution, x16 at most.
+int photo_save_scale() { return std::clamp(std::max(1, gpu3d_scale()) * photo_size_setting(), 1, 16); }
+
+void photo_reset_view() {
+    const bool hide_flat = g_photo.view.hide_flat;
+    g_photo.view = PhotoView{};
+    g_photo.view.hide_flat = hide_flat;
+    g_photo.dirty = true;
+}
+
+// Draws the kept frame again through the free camera, at the 3D resolution, for the screen.
+void photo_refresh_preview() {
+    if (!g_photo.dirty) return;
+    g_photo.dirty = false;
+    if (!gpu3d_photo_render(g_photo.view, std::max(1, gpu3d_scale()), g_photo.pixels, g_photo.width, g_photo.height))
+        return;
+    photo_apply_look(g_photo.pixels.data(), g_photo.width, g_photo.height, g_photo.look);
+    if (g_app.headless || !g_video.renderer) return;
+    if (!g_photo.texture || g_photo.tex_w != g_photo.width || g_photo.tex_h != g_photo.height) {
+        if (g_photo.texture) SDL_DestroyTexture(g_photo.texture);
+        g_photo.texture = SDL_CreateTexture(g_video.renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING,
+                                            g_photo.width, g_photo.height);
+        if (g_photo.texture) SDL_SetTextureScaleMode(g_photo.texture, SDL_SCALEMODE_LINEAR);
+        g_photo.tex_w = g_photo.width;
+        g_photo.tex_h = g_photo.height;
+    }
+    if (g_photo.texture) SDL_UpdateTexture(g_photo.texture, nullptr, g_photo.pixels.data(), g_photo.width * 4);
+}
+
+// The photo over the whole window (the touch screen under it when chosen), without the logical
+// presentation of the layouts.
+void photo_draw_view() {
+    SDL_Renderer* r = g_video.renderer;
+    SDL_SetRenderLogicalPresentation(r, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+    g_video.logical[2] = -1;
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+    SDL_RenderClear(r);
+    int ow = 0, oh = 0;
+    SDL_GetRenderOutputSize(r, &ow, &oh);
+    if (!g_photo.texture || ow <= 0 || oh <= 0) return;
+    const float pw = float(g_photo.width), ph = float(g_photo.height);
+    const bool bottom = g_photo.show_bottom && g_video.screen[1];
+    const float bh = bottom ? ph * 0.5f : 0;  // the touch screen at half the photo's height
+    const float bw = bottom ? bh * float(last_width(1)) / float(kScreenHeight) : 0;
+    const float k = std::min(float(ow) / pw, float(oh) / (ph + bh));
+    const float x = (float(ow) - pw * k) / 2, y = (float(oh) - (ph + bh) * k) / 2;
+    const SDL_FRect photo = {x, y, pw * k, ph * k};
+    SDL_RenderTexture(r, g_photo.texture, nullptr, &photo);
+    if (bottom) {
+        const SDL_FRect touch = {(float(ow) - bw * k) / 2, y + ph * k, bw * k, bh * k};
+        SDL_RenderTexture(r, g_video.screen[1], nullptr, &touch);
+    }
+}
+
+// Saves the photo (the free camera's view at photo_save_scale, with the look, and the touch
+// screen under it when chosen) as a PNG; `path` empty: <screenshots>/<stem>-photo-<date>.png.
+bool photo_save(std::string path) {
+    std::vector<uint32_t> px;
+    int w = 0, h = 0;
+    const int scale = photo_save_scale();
+    if (!gpu3d_photo_render(g_photo.view, scale, px, w, h)) return false;
+    photo_apply_look(px.data(), w, h, g_photo.look);
+    const bool bottom = g_photo.show_bottom && g_last.pixels[1];
+    const int bh = bottom ? h / 2 : 0;
+    const int bw = bottom ? bh * last_width(1) / kScreenHeight : 0;
+    SDL_Surface* s = SDL_CreateSurface(w, h + bh, SDL_PIXELFORMAT_XRGB8888);
+    if (!s) return false;
+    SDL_FillSurfaceRect(s, nullptr, 0);
+    for (int y = 0; y < h; y++) {
+        std::memcpy(static_cast<uint8_t*>(s->pixels) + size_t(y) * size_t(s->pitch), px.data() + size_t(y) * size_t(w),
+                    size_t(w) * 4);
+    }
+    if (bottom) paint_screen(s, 1, {(w - bw) / 2, h, bw, bh});
+    if (path.empty()) {
+        std::error_code ec;
+        const std::filesystem::path dir = fs_path(host_shots_path());
+        std::filesystem::create_directories(dir, ec);
+        const std::time_t now = std::time(nullptr);
+        char stamp[32];
+        std::strftime(stamp, sizeof stamp, "-photo-%Y%m%d-%H%M%S", std::localtime(&now));
+        std::string base = file_stem() + std::string(stamp);
+        for (int n = 2; std::filesystem::exists(dir / (base + ".png"), ec); n++) {
+            base = file_stem() + std::string(stamp) + "-" + std::to_string(n);
+        }
+        path = utf8_string(dir / (base + ".png"));
+    }
+    const bool ok = SDL_SavePNG(s, path.c_str());
+    SDL_DestroySurface(s);
+    if (ok) {
+        NTR_LOG("[photo] %dx%d saved to %s\n", w, h + bh, path.c_str());
+    } else {
+        NTR_LOG("[photo] cannot write %s\n", path.c_str());
+        log_sdl_fallback_detail("photo");
+    }
+    return ok;
+}
+
+// The free camera's controls that act once: mouse drags and the wheel (when the panel does not
+// have the mouse). True when the event was the camera's.
+bool photo_camera_event(const SDL_Event& ev) {
+    const bool panel_mouse = g_photo.open && !g_photo.hide_panel && ImGui::GetCurrentContext() &&
+                             ImGui::GetIO().WantCaptureMouse;
+    switch (ev.type) {
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            if (panel_mouse) return false;
+            if (ev.button.button == SDL_BUTTON_LEFT) g_photo.orbiting = true;
+            if (ev.button.button == SDL_BUTTON_RIGHT || ev.button.button == SDL_BUTTON_MIDDLE) g_photo.panning = true;
+            return true;
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            if (ev.button.button == SDL_BUTTON_LEFT) g_photo.orbiting = false;
+            if (ev.button.button == SDL_BUTTON_RIGHT || ev.button.button == SDL_BUTTON_MIDDLE) g_photo.panning = false;
+            return true;
+        case SDL_EVENT_MOUSE_MOTION:
+            if (g_photo.orbiting) {
+                g_photo.view.yaw += ev.motion.xrel * 0.006f;
+                g_photo.view.pitch = std::clamp(g_photo.view.pitch + ev.motion.yrel * 0.006f, -kPhotoMaxPitch, kPhotoMaxPitch);
+                g_photo.dirty = true;
+            } else if (g_photo.panning) {
+                g_photo.view.pan_x -= ev.motion.xrel * 0.0025f / g_photo.view.zoom;
+                g_photo.view.pan_y += ev.motion.yrel * 0.0025f / g_photo.view.zoom;
+                g_photo.dirty = true;
+            }
+            return true;
+        case SDL_EVENT_MOUSE_WHEEL:
+            if (panel_mouse) return false;
+            if (SDL_GetModState() & SDL_KMOD_SHIFT) {
+                g_photo.view.zoom = std::clamp(g_photo.view.zoom * std::pow(1.12f, ev.wheel.y), kPhotoMinZoom, kPhotoMaxZoom);
+            } else {
+                g_photo.view.dolly = std::clamp(g_photo.view.dolly + ev.wheel.y * 0.06f, -4.0f, 0.95f);
+            }
+            g_photo.dirty = true;
+            return true;
+        default:
+            return false;
+    }
+}
+
+// The free camera's held controls, by time: keys (by place: W A S D turn, Q E roll, R F move
+// forward and back, the arrows pan, Page Up / Page Down zoom) and every gamepad (left stick
+// turns, right stick pans, triggers move, shoulders zoom, the pad's left and right roll).
+void photo_camera_tick() {
+    const uint64_t now = SDL_GetTicksNS();
+    const float dt = g_photo.last_tick ? std::min(0.1f, float(now - g_photo.last_tick) / 1e9f) : 0.0f;
+    g_photo.last_tick = now;
+    if (dt <= 0) return;
+    float yaw = 0, pitch = 0, roll = 0, dolly = 0, px = 0, py = 0, zoom = 0;
+    const bool* keys = SDL_GetKeyboardState(nullptr);
+    if (keys && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput)) {
+        yaw += float(keys[SDL_SCANCODE_D]) - float(keys[SDL_SCANCODE_A]);
+        pitch += float(keys[SDL_SCANCODE_S]) - float(keys[SDL_SCANCODE_W]);
+        roll += float(keys[SDL_SCANCODE_E]) - float(keys[SDL_SCANCODE_Q]);
+        dolly += float(keys[SDL_SCANCODE_R]) - float(keys[SDL_SCANCODE_F]);
+        px += float(keys[SDL_SCANCODE_RIGHT]) - float(keys[SDL_SCANCODE_LEFT]);
+        py += float(keys[SDL_SCANCODE_UP]) - float(keys[SDL_SCANCODE_DOWN]);
+        zoom += float(keys[SDL_SCANCODE_PAGEUP]) - float(keys[SDL_SCANCODE_PAGEDOWN]);
+    }
+    auto axis = [](SDL_Gamepad* pad, SDL_GamepadAxis a) {
+        const float v = SDL_GetGamepadAxis(pad, a) / 32767.0f;
+        return std::fabs(v) < 0.18f ? 0.0f : v;
+    };
+    for (SDL_Gamepad* pad : g_in.gamepads) {
+        yaw += axis(pad, SDL_GAMEPAD_AXIS_LEFTX);
+        pitch += axis(pad, SDL_GAMEPAD_AXIS_LEFTY);
+        px += axis(pad, SDL_GAMEPAD_AXIS_RIGHTX);
+        py -= axis(pad, SDL_GAMEPAD_AXIS_RIGHTY);
+        dolly += axis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) - axis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
+        zoom += float(SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)) -
+                float(SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER));
+        roll += float(SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) -
+                float(SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT));
+    }
+    if (yaw == 0 && pitch == 0 && roll == 0 && dolly == 0 && px == 0 && py == 0 && zoom == 0) return;
+    PhotoView& v = g_photo.view;
+    v.yaw += yaw * 1.4f * dt;
+    v.pitch = std::clamp(v.pitch + pitch * 1.0f * dt, -kPhotoMaxPitch, kPhotoMaxPitch);
+    v.roll = std::clamp(v.roll + roll * 0.8f * dt, -0.8f, 0.8f);
+    v.dolly = std::clamp(v.dolly + dolly * 0.6f * dt, -4.0f, 0.95f);
+    v.pan_x += px * 0.5f * dt / v.zoom;
+    v.pan_y += py * 0.5f * dt / v.zoom;
+    v.zoom = std::clamp(v.zoom * std::pow(2.0f, zoom * dt), kPhotoMinZoom, kPhotoMaxZoom);
+    g_photo.dirty = true;
+}
+
+// The controls, for the panel and the replay's notice (translated).
+std::string photo_keys_text() {
+    return std::string(L("Mouse: drag to turn, right-drag to pan, wheel to move (Shift: zoom)")) + "\n" +
+           L("Keys: W A S D turn, R F move, Q E tilt, arrows pan, Page Up / Page Down zoom") + "\n" +
+           L("Gamepad: sticks turn and pan, triggers move, LB / RB zoom, A save, Y reset, X panel, B back") + "\n" +
+           L("Enter: save · Backspace: reset · H: hide the panel · B: touch screen · Esc: back");
+}
+
+// Photo mode: the game stays stopped while the player moves the camera around the last 3D frame,
+// tunes the look and saves PNGs. Esc, B / Circle or the photo shortcut goes back.
+void run_photo() {
+    if (gpu3d_photo_polygons() == 0) return;
+    flush_overlay_save();
+    ensure_ui();
+    audio_pause();
+    session_event("photo mode");
+    DiscordPausedScope discord;
+    MenuVsyncScope menu_vsync;
+    NTR_LOG("[photo] open at frame %llu (%zu polygons)\n", (unsigned long long)g_clock.frame, gpu3d_photo_polygons());
+    g_photo.open = true;
+    g_photo.dirty = true;
+    g_photo.last_tick = 0;
+    g_photo.orbiting = g_photo.panning = false;
+    bool open = true;
+    while (open) {
+        if (diag_termination_requested()) quit("terminated by signal");
+        SDL_Event ev;
+        bool save = false;
+        while (SDL_PollEvent(&ev)) {
+            if (ev.type == SDL_EVENT_QUIT) quit("closed the window");
+            if (ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+                if (g_sub.window && ev.window.windowID == g_sub.id) {
+                    dismiss_second_window();
+                    continue;
+                }
+                if (g_video.window && ev.window.windowID == SDL_GetWindowID(g_video.window)) quit("closed the window");
+            }
+            ui::track_input_device(ev);
+            if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED) gamepad_hotplug(ev);
+            track_focus(ev);
+            if (ev.type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
+                enter_background();
+                open = false;
+                break;
+            }
+            if (!is_second_window_ui_event(ev)) ui::process_event(ev);
+            if (event_is(ev, kBindPhoto) || is_back_button(ev) ||
+                (ev.type == SDL_EVENT_KEY_DOWN && ev.key.scancode == SDL_SCANCODE_ESCAPE) ||
+                (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && ev.gbutton.button == SDL_GAMEPAD_BUTTON_EAST)) {
+                open = false;
+                continue;
+            }
+            if (event_is(ev, kBindFullscreen)) flip_fullscreen();
+            if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat && !ImGui::GetIO().WantTextInput) {
+                switch (ev.key.scancode) {
+                    case SDL_SCANCODE_RETURN:
+                    case SDL_SCANCODE_KP_ENTER:
+                    case SDL_SCANCODE_F12: save = true; break;
+                    case SDL_SCANCODE_BACKSPACE: photo_reset_view(); break;
+                    case SDL_SCANCODE_H: g_photo.hide_panel = !g_photo.hide_panel; break;
+                    case SDL_SCANCODE_B: g_photo.show_bottom = !g_photo.show_bottom; break;
+                    case SDL_SCANCODE_T:
+                        g_photo.look.tone = (g_photo.look.tone + 1) % 5;
+                        g_photo.dirty = true;
+                        break;
+                    default: break;
+                }
+            }
+            if (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+                switch (ev.gbutton.button) {
+                    case SDL_GAMEPAD_BUTTON_SOUTH: save = true; break;
+                    case SDL_GAMEPAD_BUTTON_NORTH: photo_reset_view(); break;
+                    case SDL_GAMEPAD_BUTTON_WEST: g_photo.hide_panel = !g_photo.hide_panel; break;
+                    case SDL_GAMEPAD_BUTTON_BACK: g_photo.show_bottom = !g_photo.show_bottom; break;
+                    default: break;
+                }
+            }
+            photo_camera_event(ev);
+        }
+        diag_frame(g_clock.frame);  // stopped is not hung: keep the watchdog quiet
+        if (!open) break;
+        photo_camera_tick();
+        photo_refresh_preview();
+        photo_draw_view();
+        ui::begin_frame();
+        if (!g_photo.hide_panel) {
+            ui::PhotoPanelData d;
+            d.zoom = g_photo.view.zoom;
+            d.roll_deg = g_photo.view.roll * 57.29578f;
+            d.contrast = g_photo.look.contrast;
+            d.saturation = g_photo.look.saturation;
+            d.brightness = g_photo.look.brightness;
+            d.vignette = g_photo.look.vignette;
+            d.tone = g_photo.look.tone;
+            d.show_bottom = g_photo.show_bottom;
+            d.hide_flat = g_photo.view.hide_flat;
+            d.size = photo_size_setting();
+            d.out_w = g_photo.width / std::max(1, gpu3d_scale()) * photo_save_scale();
+            d.out_h = g_photo.height / std::max(1, gpu3d_scale()) * photo_save_scale();
+            d.keys = photo_keys_text();
+            const ui::PhotoPanelAction act = ui::photo_panel(d);
+            const bool look_changed = d.contrast != g_photo.look.contrast || d.saturation != g_photo.look.saturation ||
+                                      d.brightness != g_photo.look.brightness || d.vignette != g_photo.look.vignette ||
+                                      d.tone != g_photo.look.tone;
+            const bool view_changed = d.zoom != g_photo.view.zoom || d.roll_deg != g_photo.view.roll * 57.29578f ||
+                                      d.hide_flat != g_photo.view.hide_flat;
+            g_photo.look.contrast = d.contrast;
+            g_photo.look.saturation = d.saturation;
+            g_photo.look.brightness = d.brightness;
+            g_photo.look.vignette = d.vignette;
+            g_photo.look.tone = d.tone;
+            if (view_changed) {
+                g_photo.view.zoom = d.zoom;
+                g_photo.view.roll = d.roll_deg / 57.29578f;
+                g_photo.view.hide_flat = d.hide_flat;
+            }
+            g_photo.show_bottom = d.show_bottom;
+            if (d.size != photo_size_setting()) {
+                g_app.config.set("photo", "size", std::to_string(d.size));
+                if (!g_app.config_path.empty()) config_save(g_app.config_path, g_app.config);
+            }
+            g_photo.dirty |= look_changed || view_changed;
+            if (act == ui::PhotoPanelAction::Save) save = true;
+            if (act == ui::PhotoPanelAction::Reset) photo_reset_view();
+            if (act == ui::PhotoPanelAction::Close) open = false;
+        }
+        ui::end_frame(g_video.renderer);
+        if (save) {
+            if (photo_save("")) toast(L("Photo saved in the screenshots folder"));
+            else toast(L("Could not save the photo"));
+        }
+        draw_toast();
+        SDL_RenderPresent(g_video.renderer);
+        idle_wait();
+    }
+    g_photo.open = false;
+    g_photo.orbiting = g_photo.panning = false;
+    if (!g_replay.active) gpu3d_photo_arm(false);  // a replay keeps it for its free camera
+    apply_video_settings();
+    if (!g_app.background) audio_resume();
+    forget_held_keys();
+    restart_pacing();
+    session_event("photo mode closed");
+}
+
+// After each frame: photo mode when asked for and a frame of polygons came, or the test photo.
+void photo_frame() {
+    if (g_photo.auto_frame && g_clock.frame == g_photo.auto_frame) photo_request();
+    if (!g_photo.want) return;
+    if (online_rules()) {
+        g_photo.want = false;
+        if (!g_replay.active) gpu3d_photo_arm(false);
+        return;
+    }
+    if (gpu3d_photo_generation() == g_photo.asked_generation || gpu3d_photo_polygons() == 0) {
+        if (++g_photo.waited > 30) {  // half a second without 3D: nothing to take
+            g_photo.want = false;
+            if (!g_replay.active) gpu3d_photo_arm(false);
+            NTR_LOG("[photo] no 3D picture at frame %llu\n", (unsigned long long)g_clock.frame);
+            toast(L("Photo mode: no 3D scene on screen right now"));
+        }
+        return;
+    }
+    g_photo.want = false;
+    if (!g_photo.auto_path.empty()) {  // tests: the photo of NTR_PHOTO_* without a window
+        if (const char* yaw = SDL_getenv("NTR_PHOTO_YAW")) g_photo.view.yaw = float(std::atof(yaw) * kPhotoPi / 180.0);
+        // NTR_PHOTO_VIEW=yaw,pitch,roll (degrees),dolly,zoom,contrast,vignette,tone: the whole view.
+        if (const char* v = SDL_getenv("NTR_PHOTO_VIEW")) {
+            float yaw = 0, pitch = 0, roll = 0, dolly = 0, zoom = 1, contrast = 1, vignette = 0;
+            int tone = 0;
+            std::sscanf(v, "%f,%f,%f,%f,%f,%f,%f,%d", &yaw, &pitch, &roll, &dolly, &zoom, &contrast, &vignette, &tone);
+            const float rad = float(kPhotoPi / 180.0);
+            g_photo.view.yaw = yaw * rad;
+            g_photo.view.pitch = std::clamp(pitch * rad, -kPhotoMaxPitch, kPhotoMaxPitch);
+            g_photo.view.roll = roll * rad;
+            g_photo.view.dolly = dolly;
+            g_photo.view.zoom = std::clamp(zoom, kPhotoMinZoom, kPhotoMaxZoom);
+            g_photo.look.contrast = contrast;
+            g_photo.look.vignette = vignette;
+            g_photo.look.tone = tone;
+        }
+        photo_save(g_photo.auto_path);
+        g_photo.view = PhotoView{};
+        g_photo.look = PhotoLook{};
+        gpu3d_photo_arm(false);
+        return;
+    }
+    if (g_app.headless) return;
+    run_photo();
+}
+
+// --- goal replays ----------------------------------------------------------------------------
+
+// The input logged for a game frame (the last one before it when missing).
+ReplayInput replay_input_at(uint64_t frame) {
+    const auto& in = g_replay.inputs;
+    auto it = std::upper_bound(in.begin(), in.end(), frame,
+                               [](uint64_t f, const std::pair<uint64_t, ReplayInput>& e) { return f < e.first; });
+    if (it == in.begin()) return {};
+    return std::prev(it)->second;
+}
+
+// What makes a replay impossible now, translated; "" when it can start.
+std::string replay_unavailable() {
+    if (online_rules()) return L("Not online");
+    if (!rewind_enabled()) return L("Needs rewind (General page)");
+    if (!g_replay.goal_frame) return L("No goal yet in this match");
+    return "";
+}
+
+float replay_speed_setting() {
+    const int pct = g_app.config.get_int("photo", "replay_speed", 25, 100);
+    return pct >= 100 ? 1.0f : pct >= 50 ? 0.5f : 0.25f;
+}
+
+// Goes back to a rewind state about replay_seconds before the last goal and lets the game run
+// again from there, with the inputs of then, until a little after the goal.
+bool replay_start() {
+    const std::string why = replay_unavailable();
+    if (!why.empty()) {
+        NTR_LOG("[replay] not started (%s)\n", g_replay.goal_frame ? "rewind is off" : "no goal yet");
+        toast(why);
+        return false;
+    }
+    const uint64_t seconds = uint64_t(g_app.config.get_int("photo", "replay_seconds", 4, 15));
+    const uint64_t goal = g_replay.goal_frame;
+    uint64_t lowest = goal > seconds * 60 ? goal - seconds * 60 : 0;
+    if (!g_replay.inputs.empty()) lowest = std::max(lowest, g_replay.inputs.front().first);
+    uint64_t start = 0;
+    bool found = false;
+    const std::vector<uint64_t> tags = rewind_tags();
+    for (uint64_t t : tags) {
+        if (t >= lowest && t < goal) {
+            start = t;
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        NTR_LOG("[replay] not started: no rewind state before the goal\n");
+        toast(L("This goal is too far back to watch again"));
+        return false;
+    }
+    constexpr int kSyncEvery = 60;
+    g_replay.syncs.clear();
+    uint64_t last = start;
+    for (uint64_t t : tags) {
+        if (t > start && t - last >= uint64_t(kSyncEvery)) {
+            g_replay.syncs.push_back(t);
+            last = t;
+        }
+    }
+    if (!goal_replay_request_begin(start, kSyncEvery)) {
+        toast(L("The replay cannot start now"));
+        return false;
+    }
+    g_replay.active = true;
+    g_replay.begun = false;
+    g_replay.ending = false;
+    g_replay.paused = false;
+    g_replay.free_cam = false;
+    g_replay.speed = replay_speed_setting();
+    g_replay.frame = start;
+    g_replay.end = std::min(g_replay.game_frame, goal + 150);  // two and a half seconds after it
+    g_replay.back_frame = g_replay.game_frame;
+    g_replay.now = replay_input_at(start);
+    g_replay.offer_until = 0;
+    gpu3d_photo_arm(true);  // for the free camera
+    replay_finish(g_clock.frame);  // the session recording cannot be replayed from boot any more
+    fade_out_audio_queue();
+    session_event("goal replay");
+    NTR_LOG("[replay] goal replay from game frame %llu to %llu (goal at %llu)\n", (unsigned long long)start,
+            (unsigned long long)g_replay.end, (unsigned long long)goal);
+    return true;
+}
+
+// The replay is over (or could not start): the game goes on from where it was.
+void replay_finished() {
+    g_replay.active = false;
+    g_replay.ending = false;
+    g_replay.free_cam = false;
+    g_replay.paused = false;
+    g_replay.game_frame = g_replay.back_frame;
+    g_replay.now = {};
+    if (!g_photo.open && !g_photo.want) gpu3d_photo_arm(false);
+    restart_audio_queue();
+    restart_pacing();
+    if (!g_app.headless) {
+        apply_video_settings();
+        forget_held_keys();
+    }
+    session_event("goal replay over");
+}
+
+void replay_end() {
+    if (!g_replay.active || g_replay.ending) return;
+    goal_replay_request_end();
+    g_replay.ending = true;
+}
+
+// At the start of host_present: counts the game's frames, or moves the replay on one frame.
+void replay_frame_start() {
+    if (!g_replay.active) {
+        if (g_in.rewinding) {  // the state of the last step back, one frame on
+            g_replay.game_frame = rewind_newest_tag() + 1;
+            if (g_replay.goal_frame >= g_replay.game_frame) g_replay.goal_frame = 0;
+            g_replay.goals = -1;
+        } else {
+            g_replay.game_frame++;
+        }
+        rewind_tag_next(g_replay.game_frame);
+        return;
+    }
+    if (g_replay.ending) {  // the state from before the replay is back
+        NTR_LOG("[replay] back to the match at frame %llu\n", (unsigned long long)g_clock.frame);
+        replay_finished();
+        g_replay.game_frame++;
+        rewind_tag_next(g_replay.game_frame);
+        return;
+    }
+    if (!g_replay.begun) {
+        g_replay.begun = true;
+        if (!goal_replay_running()) {  // the first state could not be loaded: nothing changed
+            replay_finished();
+            toast(L("The replay cannot start now"));
+            return;
+        }
+    }
+    g_replay.frame++;
+    g_replay.now = replay_input_at(g_replay.frame);
+    if (g_replay.frame >= g_replay.end) {
+        replay_end();
+    } else if (std::find(g_replay.syncs.begin(), g_replay.syncs.end(), g_replay.frame) != g_replay.syncs.end()) {
+        goal_replay_request_sync(g_replay.frame);
+    }
+}
+
+// After each frame of the match: a goal when the two teams' goals add up to one more.
+void goal_watch() {
+    if (g_replay.active || online_rules()) return;
+    if (const char* at = SDL_getenv("NTR_REPLAY_GOAL"); at && g_clock.frame == uint64_t(std::atoll(at))) {
+        g_replay.goal_frame = g_replay.game_frame;  // tests: a goal here
+        NTR_LOG("[replay] test goal at game frame %llu\n", (unsigned long long)g_replay.goal_frame);
+        if (rewind_enabled() && g_app.config.get_bool("photo", "replay_offer")) g_replay.offer_until = SDL_GetTicksNS() + 5000000000ull;
+    }
+    if (const char* at = SDL_getenv("NTR_REPLAY_AT"); at && g_clock.frame == uint64_t(std::atoll(at))) g_replay.want = true;
+    int ours = 0, theirs = 0;
+    if (!match_goals_now(ours, theirs)) {
+        g_replay.goals = -1;
+        return;
+    }
+    const int goals = ours + theirs;
+    if (g_replay.goals >= 0 && goals == g_replay.goals + 1) {
+        g_replay.goal_frame = g_replay.game_frame;
+        NTR_LOG("[replay] goal at game frame %llu (%d - %d)\n", (unsigned long long)g_replay.goal_frame, ours, theirs);
+        if (rewind_enabled() && g_app.config.get_bool("photo", "replay_offer")) {
+            g_replay.offer_until = SDL_GetTicksNS() + 5000000000ull;
+        }
+    }
+    g_replay.goals = goals;
+}
+
+// Inputs while replaying: the replay's own controls; the game gets the inputs of then. True when
+// the event was an input (consumed).
+bool replay_event(const SDL_Event& ev) {
+    const bool key = ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_KEY_UP;
+    const bool pad = ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || ev.type == SDL_EVENT_GAMEPAD_BUTTON_UP ||
+                     ev.type == SDL_EVENT_GAMEPAD_AXIS_MOTION;
+    const bool mouse = ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_MOUSE_BUTTON_UP ||
+                       ev.type == SDL_EVENT_MOUSE_MOTION || ev.type == SDL_EVENT_MOUSE_WHEEL;
+    if (!key && !pad && !mouse) return false;
+    if (event_is(ev, kBindGoalReplay) || event_is(ev, kBindMenu) || is_back_button(ev) ||
+        (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && ev.gbutton.button == SDL_GAMEPAD_BUTTON_EAST)) {
+        replay_end();
+        return true;
+    }
+    if (event_is(ev, kBindScreenshot)) g_in.want_screenshot = true;
+    if (event_is(ev, kBindFullscreen)) flip_fullscreen();
+    if (event_is(ev, kBindPhoto)) photo_request();  // photo mode on the frame on screen
+    const bool down = (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) || ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    if (down) {
+        const int code = ev.type == SDL_EVENT_KEY_DOWN ? int(ev.key.scancode) : -1 - int(ev.gbutton.button);
+        auto is = [&](SDL_Scancode k, SDL_GamepadButton b) { return code == int(k) || code == -1 - int(b); };
+        constexpr float kSpeeds[] = {1.0f, 0.5f, 0.25f};
+        int speed = 0;
+        while (speed < 2 && kSpeeds[speed] > g_replay.speed + 1e-3f) speed++;
+        if (is(SDL_SCANCODE_SPACE, SDL_GAMEPAD_BUTTON_SOUTH)) g_replay.paused = !g_replay.paused;
+        const bool slower = (!g_replay.free_cam && is(SDL_SCANCODE_DOWN, SDL_GAMEPAD_BUTTON_DPAD_DOWN)) ||
+                            code == int(SDL_SCANCODE_MINUS) || code == int(SDL_SCANCODE_KP_MINUS);
+        const bool faster = (!g_replay.free_cam && is(SDL_SCANCODE_UP, SDL_GAMEPAD_BUTTON_DPAD_UP)) ||
+                            code == int(SDL_SCANCODE_EQUALS) || code == int(SDL_SCANCODE_KP_PLUS);
+        if (slower) g_replay.speed = kSpeeds[std::min(2, speed + 1)];
+        if (faster) g_replay.speed = kSpeeds[std::max(0, speed - 1)];
+        if (is(SDL_SCANCODE_C, SDL_GAMEPAD_BUTTON_NORTH)) {
+            g_replay.free_cam = !g_replay.free_cam;
+            photo_reset_view();
+            g_photo.last_tick = 0;
+            if (!g_replay.free_cam) apply_video_settings();
+        }
+    }
+    if (g_replay.free_cam) photo_camera_event(ev);
+    return true;
+}
+
+// The replay's notice at the top of the screen: what it is and its controls.
+std::string replay_notice_text() {
+    char speed[32];
+    std::snprintf(speed, sizeof speed, "%d %%", int(g_replay.speed * 100 + 0.5f));
+    std::string text = std::string(L("Speed")) + " " + speed;
+    if (g_replay.paused) text += std::string(" · ") + L("Paused");
+    text += "\n";
+    text += L("Space: pause · Up / Down or + / -: speed · C: free camera · Esc: back to the match");
+    return text;
+}
+
+// While replaying, in the windowed part of host_present: the free camera's picture instead of the
+// screens, slow motion, and the stop of a paused replay (the frame stays on screen meanwhile).
+void replay_after_present() {
+    if (!g_replay.active || g_replay.ending) return;
+    const float speed = std::clamp(g_replay.speed, 0.25f, 1.0f);
+    const int repeats = int(std::lround(1.0f / speed)) - 1;
+    for (int i = 0; i < repeats || g_replay.paused; i++) {
+        SDL_Event ev;
+        while (SDL_PollEvent(&ev)) {
+            if (ev.type == SDL_EVENT_QUIT) quit("closed the window");
+            if (ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && g_video.window &&
+                ev.window.windowID == SDL_GetWindowID(g_video.window))
+                quit("closed the window");
+            ui::track_input_device(ev);
+            if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED) gamepad_hotplug(ev);
+            replay_event(ev);
+        }
+        diag_frame(g_clock.frame);
+        if (!g_replay.active || g_replay.ending || g_photo.want) break;
+        if (g_replay.free_cam) {
+            photo_camera_tick();
+            photo_refresh_preview();
+            photo_draw_view();
+            draw_imgui_overlays();
+            SDL_RenderPresent(g_video.renderer);
+        }
+        SDL_DelayPrecise(16666667);
+    }
+    if (repeats > 0 || g_replay.paused) restart_pacing();
 }
 
 // The pause shortcut. The game stops as in the menu; the picture is dimmed with "Paused" over
@@ -6168,6 +7001,11 @@ void run_pause() {
             }
             if (event_is(ev, kBindScreenshot)) take_screenshot();
             if (event_is(ev, kBindFullscreen)) flip_fullscreen();
+            if (event_is(ev, kBindPhoto) || event_is(ev, kBindGoalReplay)) {  // on the next frame
+                if (event_is(ev, kBindPhoto)) photo_request();
+                else g_replay.want = true;
+                paused = false;
+            }
             if (!is_second_window_ui_event(ev)) ui::process_event(ev);
         }
         diag_frame(g_clock.frame);  // paused is not hung: keep the watchdog quiet
@@ -6306,6 +7144,12 @@ void read_test_environment() {
         }
     }
     if (const char* p = SDL_getenv("NTR_SCREENSHOT")) g_auto.bmp_pattern = p;
+    // Photo mode without a window (tests): the photo of the frame at NTR_PHOTO_FRAME, written to
+    // NTR_PHOTO_OUT (NTR_PHOTO_YAW: the free camera turned by that many degrees).
+    if (const char* p = SDL_getenv("NTR_PHOTO_OUT"); p && *p && SDL_getenv("NTR_PHOTO_FRAME")) {
+        g_photo.auto_path = p;
+        g_photo.auto_frame = uint64_t(env_number("NTR_PHOTO_FRAME"));
+    }
     g_auto.exit_frame = env_number("NTR_EXIT_FRAME");
     if (const char* spec = SDL_getenv("NTR_WINDOW_SHOT")) {
         if (const char* colon = std::strchr(spec, ':')) {
@@ -6381,6 +7225,11 @@ void after_savestate() {
         if (!g_app.headless && !g_in.rewinding)
             NTR_LOG("[host] savestate loaded at frame %llu\n", (unsigned long long)g_clock.frame);
         replay_finish(g_clock.frame);
+        if (!g_in.rewinding) {  // a quick save loaded: the goal replay's inputs and goal are of before
+            g_replay.inputs.clear();
+            g_replay.goal_frame = 0;
+            g_replay.goals = -1;
+        }
     }
     if (!g_savestate_message.empty()) {
         toast(g_savestate_message);
@@ -6866,6 +7715,10 @@ bool host_init() {
     check_choice("fps_cap", {"60", "30"}, "is not 60 or 30");
     check_choice("post_aa", {"off", "fxaa", "smaa"}, "is not off, fxaa or smaa");
     check_choice("upscaler", {"off", "fsr1"}, "is not off or fsr1");
+    if (const Config::Entry* entry = cfg.find("accessibility", "color_filter")) {
+        if (a11y::color_filter_from(entry->value) == a11y::ColorFilter::Off && !same_text(entry->value, "off"))
+            cfg.warn(*entry, "\"" + entry->value + "\" is not off, protanopia, deuteranopia or tritanopia");
+    }
     apply_video_settings();
     g_video.fullscreen_applied = fullscreen;
     g_video.window_scale_applied = scale;
@@ -6957,13 +7810,35 @@ void remember_last(const uint32_t* top, int top_scale, int top_margin, const uin
     g_last.margin[1] = bottom_margin;
 }
 
+// The match difficulty chosen ([game] match_difficulty, or NTR_MATCH_DIFFICULTY): normal, hard or expert.
+std::string match_difficulty_setting() {
+    static const char* forced = std::getenv("NTR_MATCH_DIFFICULTY");
+    if (forced && *forced) return forced;
+    return g_app.config.get("game", "match_difficulty");
+}
+
 void host_present(const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom, int bottom_scale,
                   int bottom_margin) {
     const bool light = host_light_frame();  // of this frame (before it is counted)
     g_clock.frame++;
     after_savestate();
-    rewind_tick();
-    achievements_frame();
+    replay_frame_start();
+    const bool replaying = g_replay.active;
+    if (!replaying) {  // a goal replay: no rewind states, achievements or presence from the past
+        rewind_tick();
+        // The speedrun timer counts this frame (neither the pause menu nor a goal replay gets
+        // here, nor do the match statistics count it twice); rewind and fast forward make the
+        // run assisted.
+        if (g_in.rewinding) speedrun_assist("rewind");
+        if (fast_forward()) speedrun_assist("fast_forward");
+        speedrun_frame(!online_rules() && g_app.config.get_bool("ui", "speedrun_timer"),
+                       g_app.config.get_bool("ui", "match_stats"), held_buttons());
+        achievements_frame();
+    }
+    // Match difficulty: never online (fair play); NTR_MATCH_DIFFICULTY takes priority (tests).
+    // Also during a goal replay, as when the frames were first played.
+    match_ai_set_level(online_rules() ? 0 : match_difficulty_from_text(match_difficulty_setting()));
+    match_ai_frame();
     card_frame();
     if (!online_rules()) {  // online: no savestate (NTR_STATE_SAVE / _LOAD)
         if (g_clock.frame == g_auto.save_frame) savestate_request_save(1);
@@ -6982,8 +7857,10 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     bot_exchange();
     drive_virtual_pad();
     stylus_tick();
-    mod_input_tick();
-    discord_frame(g_clock.frame);
+    if (!replaying) {  // a goal replay: the recorded inputs already hold what the mods made of them
+        mod_input_tick();
+        discord_frame(g_clock.frame);
+    }
     tick_online();
     tick_online_boot();
     tick_online_autosave();
@@ -7000,6 +7877,12 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
         g_in.want_screenshot = false;
         take_screenshot();
     }
+    goal_watch();
+    if (g_replay.want) {
+        g_replay.want = false;
+        if (g_replay.active) replay_end();
+        else replay_start();
+    }
     if (g_reset_requested) {
         g_reset_requested = false;
         relaunch(g_reset_parameter);
@@ -7015,6 +7898,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     }
     if (g_app.headless) {
         bench_tick();
+        photo_frame();
         record_frame_input();
         return;
     }
@@ -7036,7 +7920,14 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     SDL_SetRenderDrawColor(g_video.renderer, 0, 0, 0, 255);
     SDL_RenderClear(g_video.renderer);
     prepare_remote_players();
-    draw_layout(0, 0, 1, true);
+    if (g_replay.active && g_replay.free_cam) {  // the replay seen through the free camera
+        photo_camera_tick();
+        g_photo.dirty = true;
+        photo_refresh_preview();
+        photo_draw_view();
+    } else {
+        draw_layout(0, 0, 1, true);
+    }
     draw_imgui_overlays();
     draw_toast();
     draw_benchmark_hud();
@@ -7057,6 +7948,8 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     // Only attribute present duration to display wait when vsync is actually enabled.
     g_clock.present_wait = g_video.vsync ? SDL_GetTicksNS() - before : 0;
     g_clock.shown++;
+    replay_after_present();
+    photo_frame();
     end_windowed_frame();
 }
 
@@ -7066,6 +7959,7 @@ void host_audio_push(const int16_t* frames, size_t count) {
         g_sound.wav_frames += uint32_t(count);
     }
     if (!g_sound.stream || g_in.rewinding || g_app.background || count == 0) return;
+    if (g_replay.active && (g_replay.speed < 1 || g_replay.free_cam)) return;  // slow motion: silent
     // Grow reusable audio buffers outside the stream lock so the locked path never allocates.
     if (g_sound.fade_buf.size() < count * 2) g_sound.fade_buf.resize(count * 2);
     if (g_sound.silence_buf.empty()) g_sound.silence_buf.assign(4096 * 2, 0);
@@ -7128,6 +8022,11 @@ uint16_t host_extkeys() {
 
 // The point the game gets: inside the 256x192 screen (see touch_reach).
 bool host_touch(int& x, int& y) {
+    if (g_replay.active) {
+        if (g_replay.now.mod_point) x = g_replay.now.x, y = g_replay.now.y;
+        else widescreen_clamp_touch_4_3(g_replay.now.x, g_replay.now.y, x, y);
+        return pen_down();
+    }
     widescreen_clamp_touch_4_3(g_in.touch_x, g_in.touch_y, x, y);
     if (g_mod_in.on && g_mod_in.moved) {
         x = g_mod_in.x;
@@ -7137,6 +8036,11 @@ bool host_touch(int& x, int& y) {
 }
 
 bool host_touch_wide(int& x, int& y) {
+    if (g_replay.active) {
+        if (g_replay.now.mod_point) x = g_replay.now.x, y = g_replay.now.y;
+        else widescreen_clamp_touch_wide(g_replay.now.x, g_replay.now.y, touch_reach(), x, y);
+        return pen_down();
+    }
     widescreen_clamp_touch_wide(g_in.touch_x, g_in.touch_y, touch_reach(), x, y);
     if (g_mod_in.on && g_mod_in.moved) {
         x = g_mod_in.x;

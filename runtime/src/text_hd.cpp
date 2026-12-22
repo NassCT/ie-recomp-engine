@@ -43,6 +43,7 @@
 #include <ntr/package.h>
 
 #include "game.h"
+#include "game_files.h"
 #include "runtime.h"
 
 #define STB_TRUETYPE_IMPLEMENTATION
@@ -465,16 +466,8 @@ uint64_t name_key(const uint8_t* bytes, size_t size) {
 }
 
 #if defined(NTR_CHARSET_HIGH) && defined(NTR_TECHNIQUE_NAMES)
-// A file of the cartridge as the game reads it (mods included: the FAT is the patched one).
-std::vector<uint8_t> game_file(const NitroFile& f) {
-    const uint32_t fat = rom_read32(0x48) + uint32_t(f.id) * 8;
-    const uint32_t start = rom_read32(fat), end = rom_read32(fat + 4);
-    std::vector<uint8_t> out;
-    if (end <= start || end - start > (64u << 20)) return out;
-    out.resize(end - start);
-    rom_read(start, out.data(), uint32_t(out.size()));
-    return out;
-}
+// A file of the cartridge as the game reads it (mods included: game_files.h).
+std::vector<uint8_t> game_file(const NitroFile& f) { return game_file_read(f.id); }
 
 // One character of a name in the game's encoding at `at`: its length in bytes (0 at the end or
 // on a character this does not know: the name is then left as the game's picture).
@@ -819,7 +812,7 @@ void text_hd_names_load() {
         std::snprintf(entry, sizeof entry, "mbv_c%03u.pac_", n);
         technique_of[crc32(reinterpret_cast<const uint8_t*>(entry), std::strlen(entry))] = n;
     }
-    const std::vector<NitroFile> files = nitro_files(rom_image());
+    const std::vector<NitroFile>& files = game_files();
     auto find = [&](const std::string& path) -> const NitroFile* {
         for (const NitroFile& f : files) {
             if (f.path == path) return &f;

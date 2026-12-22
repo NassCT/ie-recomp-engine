@@ -57,6 +57,7 @@
 #endif
 
 #include "frame_pacer.h"
+#include "photo_camera.h"
 #include "pool.h"
 #include "runtime.h"
 #include "widescreen.h"
@@ -512,20 +513,28 @@ int g_building_margin = 0;  // margin baked into the polygons currently in gx.bu
 int g_frozen_margin = 0;    // margin baked into gx.frozen
 int g_light_margin = 0;     // margin baked into g_light_list
 
-void emit_polygon_as(const Vertex* verts, int n, uint32_t attr, uint32_t teximage, uint32_t palette) {
-    if (gx.building.empty()) g_building_margin = g_margin_wanted;
-    const int margin = g_building_margin;
-    const size_t max_polys = margin > 0 ? kMaxPolygonsWide : kMaxPolygons;
-    if (gx.building.size() >= max_polys) return;
+// The viewport a polygon is projected with (gx.vp_*), y counted from the bottom.
+struct Viewport {
+    int x1, y1, x2, y2;
+};
+
+// Why clip_and_project left a polygon out.
+enum class Dropped { Culled, PastFar, Clipped };
+
+// Culls, clips and projects one polygon into `list`, as the hardware does: false when it is left
+// out (`why` then tells why).
+bool clip_and_project(std::vector<Polygon>& list, const Vertex* verts, int n, uint32_t attr, uint32_t teximage,
+                      uint32_t palette, const Viewport& vp, int margin, Dropped& why) {
+    why = Dropped::Culled;
     const bool front = faces_front(verts);
-    if (!(attr & (front ? 0x80u : 0x40u))) {  // bit 7: draw front faces, bit 6: back faces
-        gx.n_culled++;
-        return;
-    }
+    if (!(attr & (front ? 0x80u : 0x40u))) return false;  // bit 7: draw front faces, bit 6: back faces
     // A polygon reaching past the far plane is dropped unless bit 12 lets it be clipped.
     if (!(attr & 0x1000)) {
         for (int i = 0; i < n; i++) {
-            if (verts[i].clip[2] > verts[i].clip[3]) return;
+            if (verts[i].clip[2] > verts[i].clip[3]) {
+                why = Dropped::PastFar;
+                return false;
+            }
         }
     }
 
@@ -535,38 +544,107 @@ void emit_polygon_as(const Vertex* verts, int n, uint32_t attr, uint32_t teximag
     int count = std::min(n, 10);
     std::copy(verts, verts + count, buf[0]);
     // Widescreen: a viewport as wide as the screen reaches into the extra columns too.
-    const double x_reach = widescreen_x_reach(margin, gx.vp_x1, gx.vp_x2);
+    const double x_reach = widescreen_x_reach(margin, vp.x1, vp.x2);
     int cur = 0;
     for (const auto& plane : kPlanes) {
         count = clip_to_plane(buf[cur], count, buf[cur ^ 1], plane[0], plane[1], plane[0] == 0 ? x_reach : 1.0);
         cur ^= 1;
         if (count < 3) {
-            gx.n_clipped++;
-            return;
+            why = Dropped::Clipped;
+            return false;
         }
     }
 
-    Polygon& poly = gx.building.emplace_back();
+    Polygon& poly = list.emplace_back();
     poly.count = count;
     poly.attr = attr;
     poly.teximage = teximage;
     poly.palette = palette;
     poly.translucent = is_translucent(attr, teximage);
-    const float vw = float(gx.vp_x2 - gx.vp_x1 + 1), vh = float(gx.vp_y2 - gx.vp_y1 + 1);
+    const float vw = float(vp.x2 - vp.x1 + 1), vh = float(vp.y2 - vp.y1 + 1);
     poly.y_top = 1e9f;
     poly.y_bottom = -1e9f;
     for (int i = 0; i < count; i++) {
         Vertex& v = buf[cur][i];
         float w = v.clip[3] > 0 ? float(v.clip[3]) : 1.0f;
-        v.x = (float(v.clip[0]) + w) * vw / (2 * w) + float(gx.vp_x1 + margin);
-        v.y = 192.0f - ((float(v.clip[1]) + w) * vh / (2 * w) + float(gx.vp_y1));
+        v.x = (float(v.clip[0]) + w) * vw / (2 * w) + float(vp.x1 + margin);
+        v.y = 192.0f - ((float(v.clip[1]) + w) * vh / (2 * w) + float(vp.y1));
         v.z = float(v.clip[2]) / w;
         v.w = w;
         poly.vert[i] = v;
         poly.y_top = std::min(poly.y_top, v.y);
         poly.y_bottom = std::max(poly.y_bottom, v.y);
     }
-    gx.vertex_total += count;
+    return true;
+}
+
+// Photo mode (photo_camera.h): while armed, each polygon is also kept as it came, before
+// culling and clipping, with the projection it was made with, so that the last frame can be drawn
+// again from another point of view. Off (and free) the rest of the time.
+struct PhotoPoly {
+    Vertex vert[4];
+    uint8_t count = 0;
+    uint16_t proj = 0;  // index in the frame's projections
+    uint32_t attr = 0, teximage = 0, palette = 0;
+    Viewport vp{};
+};
+struct PhotoFrame {
+    std::vector<PhotoPoly> polys;
+    std::vector<std::array<int32_t, 16>> projs;
+    int margin = 0;
+    bool w_depth = false, manual = false;
+};
+bool g_photo_armed = false;
+PhotoFrame g_photo_building, g_photo_frozen;
+uint64_t g_photo_generation = 0;  // frames frozen since the start
+
+bool tween_replaying();
+
+void photo_record(const Vertex* verts, int n, uint32_t attr, uint32_t teximage, uint32_t palette) {
+    if (!g_photo_armed || n > 4 || tween_replaying()) return;
+    PhotoFrame& f = g_photo_building;
+    if (f.projs.empty() || std::memcmp(f.projs.back().data(), gx.proj, sizeof(Mat4)) != 0) {
+        size_t found = f.projs.size();
+        for (size_t i = 0; i < f.projs.size(); i++) {
+            if (std::memcmp(f.projs[i].data(), gx.proj, sizeof(Mat4)) == 0) found = i;
+        }
+        if (found == f.projs.size()) {
+            if (f.projs.size() >= 0xFFFF) return;
+            std::array<int32_t, 16> m;
+            std::memcpy(m.data(), gx.proj, sizeof(Mat4));
+            f.projs.push_back(m);
+        } else {
+            std::swap(f.projs[found], f.projs.back());  // the one in use comes last (a cheap lookup)
+            for (PhotoPoly& p : f.polys) {
+                if (p.proj == found) p.proj = uint16_t(f.projs.size() - 1);
+                else if (p.proj == f.projs.size() - 1) p.proj = uint16_t(found);
+            }
+        }
+    }
+    PhotoPoly& p = f.polys.emplace_back();
+    std::copy(verts, verts + n, p.vert);
+    p.count = uint8_t(n);
+    p.proj = uint16_t(f.projs.size() - 1);
+    p.attr = attr;
+    p.teximage = teximage;
+    p.palette = palette;
+    p.vp = {gx.vp_x1, gx.vp_y1, gx.vp_x2, gx.vp_y2};
+}
+
+void emit_polygon_as(const Vertex* verts, int n, uint32_t attr, uint32_t teximage, uint32_t palette) {
+    if (gx.building.empty()) g_building_margin = g_margin_wanted;
+    const int margin = g_building_margin;
+    const size_t max_polys = margin > 0 ? kMaxPolygonsWide : kMaxPolygons;
+    if (gx.building.size() >= max_polys) return;
+    photo_record(verts, n, attr, teximage, palette);
+    Dropped why = Dropped::Culled;
+    if (!clip_and_project(gx.building, verts, n, attr, teximage, palette, {gx.vp_x1, gx.vp_y1, gx.vp_x2, gx.vp_y2}, margin,
+                          why)) {
+        if (why == Dropped::Culled) gx.n_culled++;
+        if (why == Dropped::Clipped) gx.n_clipped++;
+        return;
+    }
+    gx.vertex_total += gx.building.back().count;
 }
 
 void emit_polygon(const Vertex* verts, int n) { emit_polygon_as(verts, n, gx.attr, gx.teximage, gx.palette); }
@@ -714,6 +792,17 @@ void cmd_swap_buffers(uint32_t arg) {
     gx.n_box_tests = gx.n_box_wide_kept = 0;
     gx.n_sprite_culls = gx.n_sprite_wide_kept = 0;
     std::fill(std::begin(gx.n_by_command), std::end(gx.n_by_command), 0u);
+    if (g_photo_armed && !tween_replaying()) {
+        if (!g_photo_building.polys.empty()) {
+            g_photo_building.margin = g_frozen_margin;
+            g_photo_building.w_depth = arg & 2;
+            g_photo_building.manual = arg & 1;
+            std::swap(g_photo_frozen, g_photo_building);
+            g_photo_generation++;
+        }
+        g_photo_building.polys.clear();
+        g_photo_building.projs.clear();
+    }
     sort_into(gx.building, arg & 1, gx.frozen);
     g_building_margin = g_margin_wanted;
     gx.vertex_total = 0;
@@ -3015,6 +3104,8 @@ std::vector<HostTexture> g_host_textures;  // slot k + 1
 std::unordered_map<uint64_t, uint16_t> g_host_texture_slots;
 constexpr size_t kMaxHostTextures = 512;
 bool g_last_w_depth = false;  // of the frame last rendered
+int g_scale_forced = 0;       // photo mode: the scale of its render, 0 otherwise
+constexpr int kMaxPhotoScale = 16;
 
 void attach_host_textures(std::vector<Polygon>& list) {
     if (!list.empty()) g_last_w_depth = list.front().w_depth;
@@ -3034,7 +3125,7 @@ void attach_host_textures(std::vector<Polygon>& list) {
 void render_frame(int margin) {
     // Fast forward shows few frames, and a light frame none: drawing them at native size keeps
     // the game at its speed (the game reads the same native picture at any size).
-    g_scale = host_fast_forward() || host_light_frame() ? 1 : g_scale_wanted;
+    g_scale = g_scale_forced > 0 ? g_scale_forced : host_fast_forward() || host_light_frame() ? 1 : g_scale_wanted;
     g_margin = margin;
     fit_buffers();
     const uint32_t clear = reg32(0x350);
@@ -3182,6 +3273,105 @@ void sync(StateIo& io, std::vector<T>& v) {
 template <class... T>
 void sync_all(StateIo& io, T&... v) {
     (sync(io, v), ...);
+}
+
+// Photo mode: the last frozen frame (g_photo_frozen) seen by the free camera, drawn at `scale`
+// into `out` (ARGB8888, (256 + 2 * margin) * scale by 192 * scale). The render planes in use are
+// set aside meanwhile and put back, so the game's own frames are untouched.
+bool photo_render(const PhotoView& view, int scale, std::vector<uint32_t>& out, int& width, int& height) {
+    const PhotoFrame& f = g_photo_frozen;
+    if (f.polys.empty()) return false;
+    // The projections as doubles, which ones are perspective ones, and the pivot: the median
+    // depth (clip w) of the perspective vertices in front of the camera.
+    std::vector<std::array<double, 16>> projs(f.projs.size());
+    std::vector<char> perspective(f.projs.size());
+    for (size_t i = 0; i < f.projs.size(); i++) {
+        for (int k = 0; k < 16; k++) projs[i][size_t(k)] = f.projs[i][size_t(k)] / 4096.0;
+        perspective[i] = photo_is_perspective(projs[i].data());
+    }
+    std::vector<double> depths;
+    for (const PhotoPoly& p : f.polys) {
+        if (!perspective[p.proj]) continue;
+        for (int i = 0; i < p.count; i++) {
+            if (p.vert[i].clip[3] > 0) depths.push_back(p.vert[i].clip[3] / 4096.0);
+        }
+    }
+    if (std::getenv("NTR_LOG_PHOTO")) {
+        for (size_t i = 0; i < projs.size(); i++) {
+            size_t n = 0;
+            for (const PhotoPoly& p : f.polys) n += p.proj == i;
+            const double* m = projs[i].data();
+            NTR_LOG("[photo] projection %zu: %zu polygons, %s, [%g %g %g %g / %g %g %g %g / %g %g %g %g / %g %g %g %g]\n", i, n,
+                    perspective[i] ? "perspective" : "flat", m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9],
+                    m[10], m[11], m[12], m[13], m[14], m[15]);
+        }
+    }
+    double pivot = 1.0;
+    if (!depths.empty()) {
+        std::nth_element(depths.begin(), depths.begin() + std::ptrdiff_t(depths.size() / 2), depths.end());
+        pivot = std::max(1e-3, depths[depths.size() / 2]);
+    }
+    std::vector<std::array<double, 16>> change(f.projs.size());
+    for (size_t i = 0; i < f.projs.size(); i++) photo_clip_matrix(projs[i].data(), view, pivot, change[i].data());
+    // The polygons again, through the free camera.
+    std::vector<Polygon> list, sorted;
+    list.reserve(f.polys.size());
+    constexpr double kClipLimit = 2147483000.0;
+    for (const PhotoPoly& p : f.polys) {
+        if (!perspective[p.proj] && view.hide_flat) continue;
+        Vertex verts[4];
+        for (int i = 0; i < p.count; i++) {
+            verts[i] = p.vert[i];
+            const double c[4] = {double(p.vert[i].clip[0]), double(p.vert[i].clip[1]), double(p.vert[i].clip[2]),
+                                 double(p.vert[i].clip[3])};
+            double n[4];
+            photo_apply(c, change[p.proj].data(), n);
+            for (int k = 0; k < 4; k++) verts[i].clip[k] = int32_t(std::llround(std::clamp(n[k], -kClipLimit, kClipLimit)));
+        }
+        Dropped why = Dropped::Culled;
+        if (list.size() < kMaxPolygonsWide) clip_and_project(list, verts, p.count, p.attr, p.teximage, p.palette, p.vp, f.margin, why);
+    }
+    for (Polygon& p : list) p.w_depth = f.w_depth;
+    sort_into(list, f.manual, sorted);
+
+    // Set the planes in use aside, draw, then put them back.
+    const int saved_scale = g_scale, saved_margin = g_margin, saved_w = g_width, saved_h = g_height;
+    const bool saved_w_depth = g_last_w_depth;
+    const int saved_bands = g_last_active_bands;
+    Frame back = std::move(g_back), spare = std::move(g_spare);
+    std::vector<uint32_t> depth = std::move(g_depth), spare_depth = std::move(g_spare_depth);
+    std::vector<uint16_t> flags = std::move(g_flags), spare_flags = std::move(g_spare_flags);
+    std::vector<Coverage> coverage = std::move(g_coverage), spare_coverage = std::move(g_spare_coverage);
+    std::vector<uint8_t> tid = std::move(g_translucent_id), spare_tid = std::move(g_spare_translucent_id);
+    g_back = {};
+    g_spare = {};
+    g_depth = {}, g_spare_depth = {};
+    g_flags = {}, g_spare_flags = {};
+    g_coverage = {}, g_spare_coverage = {};
+    g_translucent_id = {}, g_spare_translucent_id = {};
+    std::vector<Polygon> game_list = std::move(gx.frozen);
+    gx.frozen = std::move(sorted);
+    g_scale_forced = std::clamp(scale, 1, kMaxPhotoScale);
+    render_frame(f.margin);
+    g_scale_forced = 0;
+    width = g_width;
+    height = g_height;
+    out.resize(size_t(width) * size_t(height));
+    for (size_t i = 0; i < out.size(); i++) {
+        const uint16_t c = g_back.color[i];
+        const uint32_t r = c & 31, g = (c >> 5) & 31, b = (c >> 10) & 31;
+        out[i] = 0xFF000000u | (r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2);
+    }
+    gx.frozen = std::move(game_list);
+    g_back = std::move(back), g_spare = std::move(spare);
+    g_depth = std::move(depth), g_spare_depth = std::move(spare_depth);
+    g_flags = std::move(flags), g_spare_flags = std::move(spare_flags);
+    g_coverage = std::move(coverage), g_spare_coverage = std::move(spare_coverage);
+    g_translucent_id = std::move(tid), g_spare_translucent_id = std::move(spare_tid);
+    g_scale = saved_scale, g_margin = saved_margin, g_width = saved_w, g_height = saved_h;
+    g_last_w_depth = saved_w_depth;
+    g_last_active_bands = saved_bands;
+    return true;
 }
 
 void forget_render_pointers(std::vector<Polygon>& list) {
@@ -3697,6 +3887,25 @@ Gpu3dTweenStats gpu3d_tween_stats() {
             g_tween.log.size() + g_tween.prev_log.size(),
             g_tween_frame.capacity_bytes(),
             g_tween_shown};
+}
+
+// Photo mode (photo_camera.h, host.cpp run_photo).
+void gpu3d_photo_arm(bool on) {
+    g_photo_armed = on;
+    if (!on) {
+        g_photo_building = {};
+        g_photo_frozen = {};
+    }
+}
+
+bool gpu3d_photo_armed() { return g_photo_armed; }
+
+uint64_t gpu3d_photo_generation() { return g_photo_generation; }
+
+size_t gpu3d_photo_polygons() { return g_photo_frozen.polys.size(); }
+
+bool gpu3d_photo_render(const PhotoView& view, int scale, std::vector<uint32_t>& out, int& width, int& height) {
+    return photo_render(view, scale, out, width, height);
 }
 
 }  // namespace ntr

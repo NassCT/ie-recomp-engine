@@ -54,3 +54,6 @@ Bag_SetPlace	wide_bag_set	widescreen: the bag icon goes into the widened columns
 Bag_GetPlace	wide_bag_get	widescreen: the bag icon's place in the widened columns kept
 FieldMenu_OnTouch	wide_bag_fit	widescreen: the bag icon back in the 4:3 picture once widescreen is off (wide_touch.cpp)
 Sprite3D_IsOnScreen	wide_sprite_cull	widescreen: keep 3D sprites/characters visible in side margins on perspective scenes (wide_touch.cpp)
+SaveFile_Write	save_commit	native saves: the whole save reaches the save file at once, never half-written (save_store.cpp)
+SaveFile_Update	save_commit_update	native saves: same, for the partial rewrite of the save
+TP_GetCalibratedPoint	native_touch	native input: the stylus point is the host pixel, not a sensor reading and its calibration (arm7_input.cpp)

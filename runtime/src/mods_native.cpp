@@ -27,6 +27,7 @@
 #include <ntr/runtime.h>
 
 #include "mod_hooks.h"
+#include "game_files.h"
 #include "runtime.h"
 
 #ifndef NTR_ENGINE_VERSION
@@ -242,6 +243,31 @@ const char* api_setting(IeMod* mod, const char* option, const char* fallback) {
 uint64_t api_frame() { return g_frame; }
 int32_t api_overlay_at(uint32_t address) { return overlay_at(address); }
 
+// The game's files (game_files.h): read as the game will read them, replaced during ie_mod_init.
+int64_t api_file_size(const char* path) {
+    const NitroFile* f = path ? game_file_find(path) : nullptr;
+    return f ? game_file_current_size(f->id) : -1;
+}
+
+int64_t api_file_read(const char* path, void* dst, uint32_t capacity) {
+    const NitroFile* f = path ? game_file_find(path) : nullptr;
+    if (!f) return -1;
+    const std::vector<uint8_t> bytes = game_file_current(f->id);
+    if (dst && capacity) std::memcpy(dst, bytes.data(), std::min<size_t>(capacity, bytes.size()));
+    return int64_t(bytes.size());
+}
+
+int32_t api_file_replace(IeMod* mod, const char* path, const void* data, uint32_t size) {
+    if (!mod || !path || (!data && size) || size > kGameFileMaxSize) return IE_ERR_ARGUMENT;
+    if (!mod->initialising) return IE_ERR_TOO_LATE;
+    const NitroFile* f = game_file_find(path);
+    if (!f) return IE_ERR_NOT_FOUND;
+    auto bytes = std::make_shared<std::vector<uint8_t>>(static_cast<const uint8_t*>(data),
+                                                        static_cast<const uint8_t*>(data) + size);
+    if (!game_file_replace(f->id, size, [bytes] { return bytes->data(); }, "native:" + mod->id)) return IE_ERR_TOO_LATE;
+    return IE_OK;
+}
+
 const IeModApi& api_table() {
     static std::string game_id;
     static const IeModApi api = [] {
@@ -279,6 +305,9 @@ const IeModApi& api_table() {
         a.setting = api_setting;
         a.frame = api_frame;
         a.overlay_at = api_overlay_at;
+        a.file_size = api_file_size;
+        a.file_read = api_file_read;
+        a.file_replace = api_file_replace;
         return a;
     }();
     return api;

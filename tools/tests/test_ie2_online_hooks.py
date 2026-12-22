@@ -57,8 +57,19 @@ class Ie2OnlineHooksTest(unittest.TestCase):
         host = (ROOT / "runtime" / "src" / "host.cpp").read_text(encoding="utf-8")
         self.assertNotIn("is_ie1_online_cartridge", host)
         self.assertIn("online::online_game_of(st.cartridge) == online::online_game_of(cart)", host)
+        # The automatic save and the looks are not gated to IE1 any more (IE2-HOOKS.md, section 6).
+        start = host[host.index("void start_online_autosave(online::Cartridge cart)"):]
+        start = start[:start.index("\n}\n")]
+        self.assertNotIn("online_game_of", start)
+        self.assertIn("addrs.mapped()", start)
+        looks = host[host.index("struct RemoteLooks {"):]
+        looks = looks[:looks.index("} g_looks;")]
+        self.assertNotIn("online_game_of", looks)
+        self.assertNotIn("online::kIe1SaveGameFn", host)
+        self.assertNotIn("online::kIe1SavePollFn", host)
         # Log lines never carry RecompLauncher's failure words.
-        for line in re.findall(r'NTR_LOG\("([^"]*)"', ie2):
+        online_lines = [l for l in re.findall(r'NTR_LOG\("([^"]*)"', host) if l.startswith("[online]")]
+        for line in re.findall(r'NTR_LOG\("([^"]*)"', ie2) + online_lines:
             for word in ("missing", "not found", "error", "failed"):
                 self.assertNotIn(word, line.lower())
         # No game data: addresses only (no byte arrays copied from the cartridge).

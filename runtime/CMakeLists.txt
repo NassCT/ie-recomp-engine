@@ -14,6 +14,7 @@ add_library(ntr-common STATIC
     src/recomp_achievements.cpp
     src/savedata.cpp
     src/setup.cpp
+    src/speedrun.cpp
 )
 set_target_properties(ntr-common PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(ntr-common PUBLIC include)
@@ -63,6 +64,7 @@ add_library(ntr-runtime STATIC
     src/achievements_game.cpp
     src/android.cpp
     src/arm7_card.cpp
+    src/save_store.cpp
     src/arm7_input.cpp
     src/arm7_nvram.cpp
     src/arm7_pm.cpp
@@ -77,9 +79,12 @@ add_library(ntr-runtime STATIC
     src/diag.cpp
     src/discord.cpp
     src/fiber.cpp
+    src/game_files.cpp
     src/gpu2d.cpp
     src/gpu3d.cpp
     src/hle.cpp
+    src/match_ai.cpp
+    src/match_ai_hooks.cpp
     src/wide_touch.cpp
     src/host.cpp
     src/interp.cpp
@@ -99,6 +104,7 @@ add_library(ntr-runtime STATIC
     src/pxi.cpp
     src/rom.cpp
     src/savestate.cpp
+    src/speedrun_game.cpp
     src/task.cpp
     src/text_hd.cpp
     src/thread.cpp

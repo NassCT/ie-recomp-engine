@@ -141,11 +141,27 @@ fast_forward_speed = 4
 ; (5 to 120) in memory; costs a little processor and up to about 256 MB of memory.
 rewind = true
 rewind_seconds = 30
+; Match difficulty (IE2, French cartridges): normal (the original game), hard or expert (the
+; rival team presses, marks and makes runs, and its players' stats are 10 or 20 % higher).
+; Never online (fair play). Shown in the pause menu's General page.
+match_difficulty = normal
 ; Android: when the app goes to the background, a savestate of the moment is taken, and the
 ; next launch goes on from it if the system closed the app meanwhile.
 suspend_state = true
 ; The game's save: a file of the saves/ folder (the launcher picks it in Play).
 save = )" NTR_FILE_STEM R"(.sav
+
+; Photo mode (the photo_mode shortcut, or the pause menu's Photo page): the game stops, the 3D
+; scene can be seen from anywhere and saved as a PNG. size: the photo, 1 to 4 times the 3D
+; resolution (x16 at most). Goal replays (the goal_replay shortcut, or the Photo page): the last
+; goal of a match again, from replay_seconds (4 to 15) before it, then the match goes on where
+; it was; needs game.rewind. replay_offer: a notice offers it for 5 seconds after each goal.
+; replay_speed: 100, 50 or 25 (%). Solo only.
+[photo]
+size = 4
+replay_offer = true
+replay_seconds = 10
+replay_speed = 50
 
 ; Touch controls of the phone layout (video.layout = phone): auto (shown on a touch screen
 ; while no gamepad is connected), on or off; how opaque they are (10 to 100 %) and their size
@@ -170,6 +186,15 @@ language = en
 ; A notice in the corner of the screen when an achievement is unlocked (the list is in the
 ; pause menu and in the launcher's Achievements tab).
 achievement_popups = true
+; A card with the match's statistics after the final whistle (goals, possession, shots...);
+; the pause menu shows them too during a match.
+match_stats = true
+; Speedrun timer (Solo only): in-game time in a corner of the screen, splits at each chapter and
+; each match won, a personal best in speedrun/<game>.json (and .lss for LiveSplit). Corner:
+; top_left, top_right, bottom_left or bottom_right. L + R + Select held for one second starts a
+; new run.
+speedrun_timer = false
+speedrun_corner = top_left
 ; Button icons of the pause menu: auto (those of the device used last: the keyboard, or the
 ; controller pressed last, Xbox, PlayStation or Nintendo), xbox, playstation, nintendo or
 ; keyboard. The same choice as the launcher's Settings -> Controls, which writes it here.
@@ -177,6 +202,22 @@ achievement_popups = true
 ; team level) is always on: it only works with the Discord app open on this PC, nothing goes
 ; online. Older files' discord_presence is no longer read.
 button_icons = auto
+
+; Accessibility (the pause menu's General page). color_filter: off, protanopia, deuteranopia or
+; tritanopia: recolours the finished picture so that the colours that colour vision mixes up
+; are easier to tell apart (daltonization; greys, black and white do not change);
+; color_strength: how much, 0 to 100 %. ui_scale: size of the pause menu and of the notices,
+; 75 to 200 %. high_contrast: pause menu on a plain black frame, brighter text, thicker
+; outline. reduce_flashes: softens the sudden white flashes of the whole screen (super
+; techniques): the brightness rises a little at a time instead. hold_toggles: the keys held for
+; fast forward and auto A switch them on and off with a press instead.
+[accessibility]
+color_filter = off
+color_strength = 100
+ui_scale = 100
+high_contrast = false
+reduce_flashes = false
+hold_toggles = false
 
 ; Keyboard: keys separated by commas; leave empty to turn off. With by_position = true, a key
 ; is named after its place on a US (QWERTY) keyboard, whatever the layout: W A S D here are the
@@ -194,7 +235,8 @@ button_icons = auto
 ; bottom screen at the gamepad's cursor) and touch_tap (a short touch there). Screenshots go to
 ; the screenshots folder, as PNG. Online only (IE1): online_players (hold: the players here),
 ; online_chat (the chat line) and online_friends (the online menu on the friends); they may use
-; the keys of fast_forward and turbo, which do nothing online.
+; the keys of fast_forward and turbo, which do nothing online. Solo only: photo_mode (photo mode)
+; and goal_replay (the last goal again, see [photo]).
 [keyboard]
 by_position = true
 A = V
@@ -229,6 +271,8 @@ touch_tap =
 online_players = Tab
 online_chat = T
 online_friends = F
+photo_mode = F10
+goal_replay = G
 
 ; Gamepad: the same buttons and shortcuts. Buttons by position: south, east, west, north
 ; (DS A = east, as on a Nintendo controller); also back, start, guide, leftshoulder,
@@ -272,6 +316,8 @@ touch_tap = rightstick
 online_players = lefttrigger
 online_chat =
 online_friends = righttrigger
+photo_mode =
+goal_replay =
 cursor_stick = right
 cursor_speed = 4
 cursor_acceleration = true
@@ -404,11 +450,27 @@ fast_forward_speed = 4
 ; 256 Mo de mémoire environ.
 rewind = true
 rewind_seconds = 30
+; Difficulté des matchs (IE2, cartouches françaises) : normal (le jeu d'origine), hard (difficile)
+; ou expert (l'équipe adverse presse, marque et fait des appels, et les stats de ses joueurs sont
+; 10 ou 20 % plus hautes). Jamais en ligne (fair-play). Dans la page Général du menu pause.
+match_difficulty = normal
 ; Android : quand l'appli passe en arrière-plan, une sauvegarde rapide du moment est faite, et
 ; le lancement suivant reprend à partir d'elle si le système a fermé l'appli entre-temps.
 suspend_state = true
 ; La sauvegarde du jeu : un fichier du dossier saves/ (le launcher le choisit dans Jouer).
 save = )" NTR_FILE_STEM R"(.sav
+
+; Mode photo (raccourci photo_mode, ou la page Photo du menu pause) : le jeu s'arrête, on voit la
+; scène 3D de n'importe où et on l'enregistre en PNG. size : la photo, 1 à 4 fois la résolution
+; 3D (x16 au plus). Ralenti des buts (raccourci goal_replay, ou la page Photo) : le dernier but
+; d'un match revu depuis replay_seconds (4 à 15) secondes avant, puis le match reprend où il en
+; était ; demande game.rewind. replay_offer : une notice le propose 5 secondes après chaque but.
+; replay_speed : 100, 50 ou 25 (%). En solo seulement.
+[photo]
+size = 4
+replay_offer = true
+replay_seconds = 10
+replay_speed = 50
 
 ; Commandes tactiles de la disposition phone (video.layout = phone) : auto (affichées sur un
 ; écran tactile tant qu'aucune manette n'est branchée), on ou off ; leur opacité (10 à 100 %)
@@ -435,6 +497,15 @@ language = en
 ; Notification dans le coin de l'écran quand un succès est débloqué (la liste est dans le menu
 ; pause et dans l'onglet Succès du launcher).
 achievement_popups = true
+; Une carte avec les statistiques du match après le coup de sifflet final (buts, possession,
+; tirs…) ; le menu pause les montre aussi pendant un match.
+match_stats = true
+; Chrono de speedrun (Solo seulement) : temps de jeu dans un coin de l'écran, temps intermédiaires
+; à chaque chapitre et à chaque match gagné, record personnel dans speedrun/<jeu>.json (et .lss
+; pour LiveSplit). Coin : top_left, top_right, bottom_left ou bottom_right. L + R + Select
+; maintenus une seconde lancent une nouvelle course.
+speedrun_timer = false
+speedrun_corner = top_left
 ; Icônes des boutons du menu pause : auto (celles de l'appareil utilisé en dernier : le clavier,
 ; ou la dernière manette appuyée, Xbox, PlayStation ou Nintendo), xbox, playstation, nintendo
 ; ou keyboard (clavier). Le même choix que dans Paramètres -> Commandes du launcher, qui l'écrit
@@ -442,6 +513,22 @@ achievement_popups = true
 ; de l'équipe) est toujours active : elle ne marche qu'avec l'application Discord ouverte sur
 ; ce PC, rien ne part sur Internet. Le discord_presence des anciens fichiers n'est plus lu.
 button_icons = auto
+
+; Accessibilité (page Général du menu pause). color_filter : off, protanopia, deuteranopia ou
+; tritanopia (protanopie, deutéranopie, tritanopie) : recolore l'image finale pour que les
+; couleurs que cette vision confond se distinguent mieux (gris, noir et blanc inchangés) ;
+; color_strength : l'intensité, de 0 à 100 %. ui_scale : taille du menu pause et des
+; notifications, de 75 à 200 %. high_contrast : menu pause sur un cadre noir uni, texte plus
+; clair, contour plus épais. reduce_flashes : adoucit les éclairs blancs de tout l'écran
+; (supertechniques) : la luminosité monte peu à peu. hold_toggles : les touches maintenues de
+; l'avance rapide et du A automatique s'activent et se coupent d'un appui.
+[accessibility]
+color_filter = off
+color_strength = 100
+ui_scale = 100
+high_contrast = false
+reduce_flashes = false
+hold_toggles = false
 
 ; Clavier : touches séparées par des virgules ; laisser vide pour désactiver. Avec
 ; by_position = true, une touche porte le nom de sa place sur un clavier américain (QWERTY),
@@ -462,7 +549,8 @@ button_icons = auto
 ; (screenshot) vont dans le dossier screenshots, en PNG. En ligne seulement (IE1) :
 ; online_players (maintenir : les joueurs ici), online_chat (la ligne du chat) et online_friends
 ; (le menu en ligne sur les amis) ; ils peuvent prendre les touches de fast_forward et de turbo,
-; qui ne font rien en ligne.
+; qui ne font rien en ligne. En solo seulement : photo_mode (mode photo) et goal_replay (revoir
+; le dernier but, voir [photo]).
 [keyboard]
 by_position = true
 A = V
@@ -497,6 +585,8 @@ touch_tap =
 online_players = Tab
 online_chat = T
 online_friends = F
+photo_mode = F10
+goal_replay = G
 
 ; Manette : les mêmes boutons et raccourcis. Boutons par leur position : south, east, west,
 ; north (A de la DS = east, comme sur une manette Nintendo) ; aussi back, start, guide,
@@ -540,6 +630,8 @@ touch_tap = rightstick
 online_players = lefttrigger
 online_chat =
 online_friends = righttrigger
+photo_mode =
+goal_replay =
 cursor_stick = right
 cursor_speed = 4
 cursor_acceleration = true
