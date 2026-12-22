@@ -453,3 +453,5 @@ Entering the world	ワールドに入っています
 Your online save is loading: you will be where you last saved.	オンラインのセーブデータを読み込んでいます。最後にセーブしたところから再開します。
 A friend is online.	フレンドがオンラインになりました。
 %s is online.	%sさんがオンラインになりました。
+Saved	セーブしました
+Automatic save: every %d min and when you quit	自動セーブ：%d分ごと・終了時

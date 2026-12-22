@@ -564,6 +564,51 @@ class Ie1OnlineHooksTest(unittest.TestCase):
         self.assertIn("const uint32_t online = host_boot_reset_parameter();", boot_src)
         self.assertLess(boot_src.index('getenv("NTR_RESET_PARAMETER")'), boot_src.index("} else if (online) {"))
 
+    def test_online_autosave_static_guards(self) -> None:
+        """Automatic online save (docs/online/IE1-ONLINE-SAVE.md): only with the online start
+        (g_boot.on: an online session or NTR_ONLINE_BOOT_TEST of a European IE1 cartridge); the
+        game's own routine called from the Task_RunAll hook, never while its save buffer is out;
+        Quit and the window's close wait for the save; Solo never installs the hook."""
+        host_src = (ROOT / "runtime" / "src" / "host.cpp").read_text(encoding="utf-8")
+        task_src = (ROOT / "runtime" / "src" / "task.cpp").read_text(encoding="utf-8")
+
+        def body(src: str, signature: str) -> str:
+            m = re.search(re.escape(signature) + r"\s*\{(.*?)\n\}", src, flags=re.DOTALL)
+            self.assertIsNotNone(m, f"{signature} must exist")
+            assert m is not None
+            return m.group(1)
+
+        # The hook is installed only by the online start, after its own checks.
+        self.assertEqual(host_src.count("set_task_frame_hook("), 1)
+        param = body(host_src, "uint32_t host_boot_reset_parameter()")
+        self.assertIn("start_online_autosave(cart);", param)
+        self.assertLess(param.index("is_ie1_online_cartridge"), param.index("start_online_autosave(cart);"))
+        self.assertIn("set_task_frame_hook(autosave_guest_hook);", body(host_src, "void start_online_autosave(online::Cartridge cart)"))
+        hook = body(host_src, "void autosave_guest_hook(Cpu& c)")
+        self.assertTrue(hook.lstrip().startswith("if (!g_autosave.on) return;"))
+        self.assertIn("rd32(mgr + online::kIe1SaveMgrBufferOffset) != 0", hook)
+        self.assertLess(hook.index("kIe1SaveMgrBufferOffset"), hook.index("call_address(c, online::kIe1SaveGameFn);"))
+        self.assertIn("c.r[2] = 1;", hook)  # asynchronous, as the menu
+        self.assertIn("call_address(c, online::kIe1SavePollFn);", hook)
+        # task.cpp: after every task's turn, the caller's registers given back.
+        run_all = body(task_src, "void hle_task_run_all(Cpu& c, GuestFn)")
+        self.assertLess(run_all.index("give_turn(c, index);"), run_all.index("g_frame_hook(c);"))
+        self.assertIn("load_registers(c, saved);", run_all)
+        # Once a frame, after the online start's state; the save signal also headless.
+        present = body(host_src, "void host_present(const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom, int bottom_scale,\n                  int bottom_margin)")
+        self.assertLess(present.index("tick_online_boot();"), present.index("tick_online_autosave();"))
+        self.assertLess(present.index("tick_online_autosave();"), present.index("online_save_tick();"))
+        self.assertTrue(body(host_src, "void tick_online_autosave()").lstrip().startswith("if (!g_autosave.on) return;"))
+        # Quit, the window's close and NTR_EXIT_FRAME save first online; Solo quits at once.
+        self.assertIn('quit_after_online_save("quit from the online menu");', host_src)
+        self.assertIn('quit_after_online_save("closed the window");', body(host_src, "void handle_events()"))
+        self.assertTrue(body(host_src, "void quit_after_online_save(const char* reason)").lstrip().startswith(
+            "if (!g_autosave.on) quit(reason);"))
+        # The automatic save's write is signalled as such, without the chat line.
+        tick = body(host_src, "void online_save_tick()")
+        self.assertIn("online_save_write_signal(online::OnlineSaveReason::AutoSaved);", tick)
+        self.assertLess(tick.index("autosave_claims_write()"), tick.index("add_system_chat_line"))
+
     def test_online_interface_static_guards(self) -> None:
         """Online (the owner's PokeMMO model, 2026-12-21): the game never stops, the menu key opens
         the online menu over the running game, the blocked keys do nothing and show nothing, and
@@ -581,7 +626,7 @@ class Ie1OnlineHooksTest(unittest.TestCase):
         tail = body("void end_windowed_frame()")
         self.assertIn("if (online_rules()) {  // the game never stops online", tail)
         self.assertIn("online_open_panel(ui::OnlineTab::Settings);", tail)
-        self.assertIn("online_save_tick();", tail)
+        self.assertNotIn("online_save_tick();", tail)  # once a frame in host_present (headless too)
         # Solo: the pause and the pause menu exactly as before, in the other branch.
         self.assertRegex(tail, r"\} else \{\s*if \(g_in.want_pause\) run_pause\(\);\s*if \(g_in.want_menu\) open_menu\(\);\s*\}")
         self.assertTrue(body("void run_pause()").lstrip().startswith("if (online_rules()) {  // the game never stops online"))
@@ -591,7 +636,7 @@ class Ie1OnlineHooksTest(unittest.TestCase):
         self.assertIn("if (just(kBindOnlineChat)) online_open_chat();", refresh)
         self.assertIn("if (just(kBindOnlineFriends)) online_open_panel(ui::OnlineTab::Friends);", refresh)
         self.assertIn("bool online_ui_captures() { return online_rules() && (g_onl.panel || g_onl.chat); }", host_src)
-        self.assertTrue(body("void online_save_tick()").lstrip().startswith("if (!online_rules()) return;"))
+        self.assertIn("if (!online_rules() && !(g_autosave.on && online_boot_test())) return;", body("void online_save_tick()"))
         self.assertIn("else if (online_ui_captures() && online_ui_event(ev)) {", body("void handle_events()"))
         # No "not available online" card any more: the blocked keys simply do nothing.
         self.assertNotIn("Not available online", host_src)
@@ -609,6 +654,7 @@ class Ie1OnlineHooksTest(unittest.TestCase):
         keys = [
             " \u2014 Online", "ONLINE", "Online", "Settings", "Players", "Friends", "Say something\u2026",
             "Online save", "Game saved: your progress goes to the server.", "Players here (hold)", "Chat",
+            "Saved", "Automatic save: every %d min and when you quit",
         ]
         for lang in ("fr", "it", "ja", "es", "de"):
             entries = {}

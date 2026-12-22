@@ -3975,6 +3975,33 @@ void online_loading(const char* title, const char* detail, double t) {
     g_u = saved_u;
 }
 
+// The automatic save's notice: a slim glass pill with the save icon, in the top corner across
+// from the badge and the achievements, so that they, the chat log and the small screen stay clear.
+void online_saved(const char* text, float shown, bool left) {
+    if (shown <= 0) return;
+    const ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float saved_u = g_u;
+    g_u = std::clamp(io.DisplaySize.y / 520, 0.6f, 3.0f);
+    const ImU32 accent = rgba(95, 211, 95);
+    const float pad = U(8), icon_size = U(15), margin = U(10);
+    const ImVec2 t1 = text_size(g_fonts.label, 12, text);
+    const float width = std::min(pad * 3 + icon_size + t1.x, io.DisplaySize.x - margin * 2);
+    const float height = std::max(icon_size, t1.y) + pad * 1.25f;
+    const float slide = (1 - shown) * (height + margin);
+    const ImVec2 lo(left ? margin : io.DisplaySize.x - width - margin, margin - slide);
+    const ImVec2 hi(lo.x + width, lo.y + height);
+    dl->AddRectFilledMultiColor(lo, hi, faded(rgba(10, 24, 62), 0.88f * shown), faded(rgba(10, 24, 62), 0.88f * shown),
+                                faded(rgba(6, 14, 40), 0.92f * shown), faded(rgba(6, 14, 40), 0.92f * shown));
+    dl->AddRect(lo, hi, faded(accent, 0.45f * shown));
+    const float cy = (lo.y + hi.y) / 2;
+    icon(dl, "save", ImVec2(lo.x + pad + icon_size / 2, cy), icon_size, faded(accent, shown), faded(rgba(6, 14, 40), shown));
+    dl->PushClipRect(lo, ImVec2(hi.x - U(4), hi.y), true);
+    text_at(dl, g_fonts.label, 12, ImVec2(lo.x + pad * 2 + icon_size, cy - t1.y / 2), faded(IM_COL32_WHITE, shown), text);
+    dl->PopClipRect();
+    g_u = saved_u;
+}
+
 // ===========================================================================================
 // Online session (IE1): the online menu, the players, the chat
 // ===========================================================================================

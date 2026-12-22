@@ -45,7 +45,7 @@ def _text(raw: bytes) -> str:
 
 
 def read_header(path: str | os.PathLike) -> RomHeader:
-    sha1 = hashlib.sha1()
+    sha1 = hashlib.sha1(usedforsecurity=False)
     size = 0
     header = b""
     with open(path, "rb") as f:

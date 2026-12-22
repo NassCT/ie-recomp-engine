@@ -40,6 +40,7 @@ Fiber* g_runner = nullptr;
 Cpu g_runner_regs{};
 // Fiber of a task that just exited; it cannot delete itself, so the runner does.
 Fiber* g_exited = nullptr;
+TaskFrameHook g_frame_hook = nullptr;
 
 uint32_t sp_slot_addr(int index) { return kTaskSpTable + uint32_t(index) * 4; }
 
@@ -124,11 +125,22 @@ void task_state(StateIo& io) {
     }
 }
 
+void set_task_frame_hook(TaskFrameHook hook) { g_frame_hook = hook; }
+
 void hle_task_run_all(Cpu& c, GuestFn) {
     for (int index = 0; index < kTaskSlots; index++) {
         wr32(kCurrentTaskAddr, uint32_t(index));
         if (rd32(sp_slot_addr(index)) == 0) continue;
         give_turn(c, index);
+    }
+    if (g_frame_hook != nullptr) {
+        // The hook runs on the shared registers (a game function it calls may switch threads,
+        // which moves the registers through c), then Task_RunAll's caller gets its own back.
+        const uint32_t current = rd32(kCurrentTaskAddr);
+        const Cpu saved = c;
+        g_frame_hook(c);
+        load_registers(c, saved);
+        wr32(kCurrentTaskAddr, current);
     }
 }
 

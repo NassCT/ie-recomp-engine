@@ -2173,7 +2173,9 @@ std::string online_save_signal_json(uint64_t seq, OnlineSaveReason reason, int64
     char buf[256];
     std::snprintf(buf, sizeof buf,
                   "{\"version\":1,\"seq\":%llu,\"reason\":\"%s\",\"at_unix_ms\":%lld,\"map_id\":%lu,\"save_writes\":%llu}\n",
-                  static_cast<unsigned long long>(seq), reason == OnlineSaveReason::Exit ? "exit" : "game_saved",
+                  static_cast<unsigned long long>(seq), reason == OnlineSaveReason::Exit        ? "exit"
+                  : reason == OnlineSaveReason::AutoSaved ? "autosave"
+                                                          : "game_saved",
                   static_cast<long long>(at_unix_ms), static_cast<unsigned long>(map_id),
                   static_cast<unsigned long long>(save_writes));
     return buf;
@@ -2373,6 +2375,134 @@ const char* ie1_online_boot_phase_name(Ie1OnlineBoot::Phase phase) noexcept {
         case Ie1OnlineBoot::Phase::GaveUp: return "handed back";
     }
     return "?";
+}
+
+// --- Automatic save (docs/online/IE1-ONLINE-SAVE.md) ---------------------------------------
+
+namespace {
+constexpr uint32_t kYeefSaveManagerAddr = 0x020C51D0u;  // data_020c51d0 (literal at 0x0203EE60)
+constexpr uint32_t kYeefSaveDataAddr = 0x020CAC40u;     // the save's RAM image (literal at 0x02038600)
+constexpr uint32_t kIe1SaveSlotOffset = 0x4F4u;         // ov046 0x02166774: ldrb r1, [data, #0x4F4]
+}  // namespace
+
+Ie1SaveAddresses ie1_save_addresses(Cartridge cartridge) noexcept {
+    int32_t shift = 0;
+    switch (cartridge) {
+        case Cartridge::Ie1Fr: shift = 0; break;
+        case Cartridge::Ie1En: shift = kYeepBssShift; break;
+        case Cartridge::Ie1It: shift = kYeeiBssShift; break;
+        case Cartridge::Ie1Es: shift = kYeesBssShift; break;
+    }
+    Ie1SaveAddresses a;
+    a.manager_addr = apply_shift(kYeefSaveManagerAddr, shift);
+    a.slot_addr = apply_shift(kYeefSaveDataAddr + kIe1SaveSlotOffset, shift);
+    return a;
+}
+
+bool ie1_save_screen_open(const Arm9RamView& ram, uint32_t app_addr) noexcept {
+    constexpr uint32_t kTargetSceneOffset = 0x08u;  // entry(d, lane) + 8: the scene asked for
+    uint32_t mgr = 0, depth = 0, scene = 0;
+    return ram_read_u32(ram, app_addr + kIe1AppSceneMgrOffset, mgr) && is_valid_arm9_aligned_ptr(mgr) &&
+           ram_read_u32(ram, mgr + kIe1SceneDepthOffset, depth) && depth > 0 && depth < kIe1SceneMaxDepth &&
+           ram_read_u32(ram, mgr + kIe1SceneStackOffset + depth * kIe1SceneEntryStride + kTargetSceneOffset, scene) &&
+           scene == kIe1SaveScreenScene;
+}
+
+bool Ie1AutoSave::safe(const Ie1AutoSaveInput& in) noexcept {
+    return in.story_mode && in.in_overworld && !in.busy && in.has_coordinates && in.map_id != 0 && !in.write_pending;
+}
+
+void Ie1AutoSave::start(uint64_t interval_frames) noexcept {
+    *this = Ie1AutoSave{};
+    interval_ = interval_frames > 0 ? interval_frames : 1;
+    phase_ = Phase::Idle;
+    next_due_ = interval_;
+}
+
+void Ie1AutoSave::request(Reason reason) noexcept {
+    if (phase_ == Phase::Off) return;
+    urgent_ = true;
+    reason_ = reason;
+    if (phase_ == Phase::Idle) phase_ = Phase::Due;
+}
+
+bool Ie1AutoSave::tick(const Ie1AutoSaveInput& in) noexcept {
+    if (phase_ == Phase::Off) return false;
+    frame_++;
+    // Calm frames in a row on the same map: a door, a map change or a menu starts again.
+    if (safe(in) && in.map_id == last_map_) {
+        if (safe_frames_ < UINT32_MAX) safe_frames_++;
+    } else {
+        safe_frames_ = safe(in) ? 1 : 0;
+    }
+    last_map_ = in.map_id;
+    if (phase_ == Phase::Writing) {
+        if (frame_ - write_started_ > kIe1AutoSaveWriteTimeoutFrames) finish(Outcome::TimedOut);
+        return false;
+    }
+    if (phase_ == Phase::Idle && frame_ >= next_due_) {
+        phase_ = Phase::Due;
+        reason_ = Reason::Interval;
+    }
+    return phase_ == Phase::Due && safe_frames_ >= kIe1AutoSaveSettleFrames;
+}
+
+void Ie1AutoSave::on_started(int32_t result) noexcept {
+    if (phase_ != Phase::Due) return;
+    if (result == 0) {
+        phase_ = Phase::Writing;
+        write_started_ = frame_;
+    } else {
+        finish(Outcome::Refused);
+    }
+}
+
+void Ie1AutoSave::on_polled(int32_t result) noexcept {
+    if (phase_ != Phase::Writing) return;
+    if (result == 1) return;
+    finish(result == 0 ? Outcome::Saved : Outcome::Refused);
+}
+
+void Ie1AutoSave::on_game_saved() noexcept {
+    if (phase_ == Phase::Idle) next_due_ = frame_ + interval_;
+}
+
+Ie1AutoSave::Outcome Ie1AutoSave::take_outcome() noexcept {
+    const Outcome o = outcome_;
+    outcome_ = Outcome::None;
+    return o;
+}
+
+void Ie1AutoSave::finish(Outcome outcome) noexcept {
+    outcome_ = outcome;
+    phase_ = Phase::Idle;
+    urgent_ = false;
+    if (outcome == Outcome::Saved) {
+        saves_++;
+        next_due_ = frame_ + interval_;
+    } else {
+        next_due_ = frame_ + std::min<uint64_t>(interval_, kIe1AutoSaveRetryFrames);
+    }
+}
+
+const char* ie1_autosave_reason_name(Ie1AutoSave::Reason reason) noexcept {
+    switch (reason) {
+        case Ie1AutoSave::Reason::Interval: return "every few minutes";
+        case Ie1AutoSave::Reason::Quit: return "on quit";
+        case Ie1AutoSave::Reason::Disconnect: return "connection lost";
+    }
+    return "?";
+}
+
+uint64_t ie1_autosave_interval_secs(const char* env) noexcept {
+    if (!env || !*env) return kIe1AutoSaveDefaultSecs;
+    uint64_t v = 0;
+    for (const char* p = env; *p; ++p) {
+        if (*p < '0' || *p > '9') return kIe1AutoSaveDefaultSecs;
+        v = v * 10 + uint64_t(*p - '0');
+        if (v > kIe1AutoSaveMaxSecs) return kIe1AutoSaveMaxSecs;
+    }
+    return std::clamp<uint64_t>(v, kIe1AutoSaveMinSecs, kIe1AutoSaveMaxSecs);
 }
 
 }  // namespace ntr::online

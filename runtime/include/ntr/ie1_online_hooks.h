@@ -777,10 +777,12 @@ private:
 // "<NTR_SAVE>.online.json") so that the launcher uploads it during the session instead of only
 // at exit; the launcher answers in "<signal>.status" and the online menu shows that answer.
 
-enum class OnlineSaveReason : uint8_t { GameSaved, Exit };
+// GameSaved: the player saved in the game; AutoSaved: the engine's automatic save
+// (Ie1AutoSave below); Exit: once, when the game quits.
+enum class OnlineSaveReason : uint8_t { GameSaved, Exit, AutoSaved };
 
 // The signal file's content: one line of JSON,
-// {"version":1,"seq":N,"reason":"game_saved"|"exit","at_unix_ms":T,"map_id":M,"save_writes":W}.
+// {"version":1,"seq":N,"reason":"game_saved"|"autosave"|"exit","at_unix_ms":T,"map_id":M,"save_writes":W}.
 std::string online_save_signal_json(uint64_t seq, OnlineSaveReason reason, int64_t at_unix_ms, uint32_t map_id,
                                     uint64_t save_writes);
 
@@ -894,5 +896,119 @@ uint16_t ie1_online_filter_buttons(uint16_t buttons, const Ie1AppState& app,
                                    const Ie1OverworldSnapshot& overworld) noexcept;
 
 const char* ie1_online_boot_phase_name(Ie1OnlineBoot::Phase phase) noexcept;
+
+// --- Automatic save (Roadmap 5.2, docs/online/IE1-ONLINE-SAVE.md) --------------------------
+//
+// Online, as in PokeMMO, the game saves by itself: every few minutes on the free overworld,
+// when the player quits and when the connection drops. The engine calls the game's own save
+// routine, the one behind the field menu's « Save » (ov046 0x02166780), with no screen and no
+// sound: SaveManager::Save(manager, slot, async = 1) at 0x020384E0 serialises the game into a
+// heap buffer (the same bytes as the menu: position, map, team, flags, play time, the save
+// counter) and starts the card write; SaveManager::Poll(manager) at 0x02038D48 then answers 1
+// while the write runs, 0 once it is done (the buffer freed), < 0 on a card error. The manager is
+// data_020c51d0 on YEEF (literal at 0x0203EE60), shifted like the rest of the BSS; its +0x44
+// holds the write's buffer (0: no save in progress). The slot is the byte at save data + 0x4F4
+// (0x020CB134 on YEEF), read as the menu does. Same code at the same addresses in
+// YEEF/YEEP/YEEI/YEES (config/ie1*/dsd: func_020384e0 and func_02038d48, size 0x640 and 0x64).
+// The calls are made from the Task_RunAll hook (task.cpp), between two frames of the game's main
+// loop, before the scenes update: the field menu calls the same routine from its scene.
+
+inline constexpr uint32_t kIe1SaveGameFn = 0x020384E0u;
+inline constexpr uint32_t kIe1SavePollFn = 0x02038D48u;
+inline constexpr uint32_t kIe1SaveMgrBufferOffset = 0x44u;
+inline constexpr uint64_t kIe1AutoSaveDefaultSecs = 120;       // every 2 minutes of play
+inline constexpr uint64_t kIe1AutoSaveMinSecs = 10;            // NTR_ONLINE_AUTOSAVE_SECS bounds
+inline constexpr uint64_t kIe1AutoSaveMaxSecs = 3600;
+inline constexpr uint32_t kIe1AutoSaveSettleFrames = 30;       // the overworld calm for 0.5 s first
+inline constexpr uint32_t kIe1AutoSaveWriteTimeoutFrames = 600;  // a write that never ends: given up
+inline constexpr uint64_t kIe1AutoSaveRetryFrames = 60 * 30;   // after a refused save: 30 s later
+inline constexpr uint32_t kIe1AutoSaveQuitWaitFrames = 180;    // Quit waits at most 3 s for the save
+
+// The field menu's save screen (« Sauvegarde », overlay 46): scene 0x60 pushed on the bottom
+// screen's lane of the SceneManager (measured on YEEF: depth[0] = 1, entry(1, lane 0) + 8 = 0x60;
+// « Joueurs » is 0x71). Online, it shows that the game also saves by itself.
+inline constexpr uint32_t kIe1SaveScreenScene = 0x60u;
+
+struct Ie1SaveAddresses {
+    uint32_t manager_addr = 0;  // SaveManager (data_020c51d0 on YEEF)
+    uint32_t slot_addr = 0;     // the save slot byte (save data 0x020CAC40 + 0x4F4 on YEEF)
+};
+
+Ie1SaveAddresses ie1_save_addresses(Cartridge cartridge) noexcept;
+
+// True when the bottom screen's top scene is the field menu's save screen (kIe1SaveScreenScene).
+// `app_addr` is g_app (Ie1BootAddresses::app_addr); bounds-checked, false when unreadable.
+bool ie1_save_screen_open(const Arm9RamView& ram, uint32_t app_addr) noexcept;
+
+// What the automatic save looks at, once a frame.
+struct Ie1AutoSaveInput {
+    bool story_mode = false;       // g_app: current mode story, no mode change asked
+    bool in_overworld = false;     // Ie1OverworldSnapshot::in_overworld
+    bool busy = false;             // an event, a dialogue, a door, a menu or a subscreen
+    bool has_coordinates = false;  // the player's entity is there
+    uint32_t map_id = 0;           // 0: unknown (a map change)
+    bool write_pending = false;    // SaveManager + 0x44 != 0: a save is being written
+};
+
+// The policy, in frames of play (the game never stops online). Pure: the host reads the input,
+// asks should_start() and makes the two guest calls, then reports their results.
+class Ie1AutoSave {
+public:
+    enum class Reason : uint8_t { Interval, Quit, Disconnect };
+    enum class Phase : uint8_t {
+        Off,      // Solo, or not IE1 Europe
+        Idle,     // waiting for the next save
+        Due,      // a save is wanted, at the next safe moment
+        Writing,  // the game's routine was called, its card write runs
+    };
+    enum class Outcome : uint8_t { None, Saved, Refused, TimedOut };
+
+    void start(uint64_t interval_frames) noexcept;
+    // A save as soon as it is safe (quit, connection lost), whatever the interval.
+    void request(Reason reason) noexcept;
+    // Once a frame. True when the host should call the save routine this frame.
+    bool tick(const Ie1AutoSaveInput& in) noexcept;
+    // The value SaveManager::Save returned: 0 the write started, anything else refused.
+    void on_started(int32_t result) noexcept;
+    // The value SaveManager::Poll returned: 1 still writing, 0 done, < 0 a card error.
+    void on_polled(int32_t result) noexcept;
+    // The player saved through the game's own menu: the interval starts again.
+    void on_game_saved() noexcept;
+    // The result of the last finished attempt, read once (None afterwards).
+    Outcome take_outcome() noexcept;
+
+    Phase phase() const noexcept { return phase_; }
+    bool on() const noexcept { return phase_ != Phase::Off; }
+    bool writing() const noexcept { return phase_ == Phase::Writing; }
+    // A save asked by request() is waiting or running.
+    bool urgent() const noexcept { return urgent_; }
+    Reason reason() const noexcept { return reason_; }
+    uint64_t frames() const noexcept { return frame_; }
+    uint32_t saves() const noexcept { return saves_; }
+    // Frames of calm overworld in a row (the save waits for kIe1AutoSaveSettleFrames).
+    uint32_t safe_frames() const noexcept { return safe_frames_; }
+    static bool safe(const Ie1AutoSaveInput& in) noexcept;
+
+private:
+    void finish(Outcome outcome) noexcept;
+
+    Phase phase_ = Phase::Off;
+    Reason reason_ = Reason::Interval;
+    Outcome outcome_ = Outcome::None;
+    bool urgent_ = false;
+    uint64_t interval_ = 0;
+    uint64_t frame_ = 0;
+    uint64_t next_due_ = 0;
+    uint64_t write_started_ = 0;
+    uint32_t safe_frames_ = 0;
+    uint32_t last_map_ = 0;
+    uint32_t saves_ = 0;
+};
+
+const char* ie1_autosave_reason_name(Ie1AutoSave::Reason reason) noexcept;
+
+// NTR_ONLINE_AUTOSAVE_SECS: seconds between automatic saves (kIe1AutoSaveDefaultSecs when null,
+// empty or not a number; clamped to [kIe1AutoSaveMinSecs, kIe1AutoSaveMaxSecs]).
+uint64_t ie1_autosave_interval_secs(const char* env) noexcept;
 
 }  // namespace ntr::online

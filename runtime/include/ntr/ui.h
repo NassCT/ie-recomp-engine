@@ -146,6 +146,11 @@ void online_badge(const char* title, const char* detail, int tone, bool left, co
 // `detail` are already translated; `t` is a clock in seconds for the dots' animation.
 void online_loading(const char* title, const char* detail, double t);
 
+// Online session (IE1): the small « Saved » notice of the automatic save, in a top corner (`left`:
+// the top left one, across from the badge), sliding in and out with `shown` (0..1). `text` is
+// translated.
+void online_saved(const char* text, float shown, bool left);
+
 // --- online session (IE1): the PokeMMO-style interface ----------------------------------------
 //
 // Online the game never stops: no pause and no pause menu. The online menu is a window over the

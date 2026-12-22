@@ -83,11 +83,12 @@ back (frame N, M frames since the start)`.
 
 ## 3. The in-game Save
 
-Decision: the game's « Sauvegarde » stays. In IE1 it is the only moment the game writes its save,
-and every write is sent to the server at once (signal file of `IE1-ONLINE-SAVE.md`); the chat log
-says « Partie sauvegardée : ta progression part au serveur. ». Hiding it without a real autosave
-would leave the server's copy at the session's start. Saving on quit is already done (the `exit`
-signal after `card_flush`).
+The game's « Sauvegarde » stays, and every write is sent to the server at once (signal file of
+`IE1-ONLINE-SAVE.md`); the chat log says « Partie sauvegardée : ta progression part au serveur. ».
+Next to it the game now saves by itself online (every 2 minutes on the free overworld, on Quit and
+when the connection drops: `IE1-ONLINE-SAVE.md`, section 0), and its save screen shows « Sauvegarde
+automatique : toutes les 2 min et en quittant ». As the automatic save is always on the free
+overworld, the start above puts the player back where the last automatic save was.
 
 ## 4. Tests
 
@@ -107,14 +108,9 @@ signal after `card_flush`).
 
 ## 5. Ideas not done yet (PokeMMO model)
 
-- **A real autosave**: write the save by the game's own routine at safe moments (map change, every
-  few minutes on the free overworld), then let the in-game « Sauvegarde » only say « Sauvegarde
-  automatique ». Needs the field menu's save routine and a guest-context place to call it from
-  (the HLE `Task_RunAll` hook runs inside the game each frame), checked on the four cartridges.
-- **Resume at the last online position** rather than the last save point: the server knows the last
-  `map_id` and coordinates (`client_move`); a warp needs the game's map-change routine. The save
-  point itself is always safe (IE1 saves only on the free overworld), so the current start never
-  lands in a cutscene or a match.
+- **Resume at the exact last online position** rather than the last automatic save (at most 2
+  minutes old): the server knows the last `map_id` and coordinates (`client_move`); a warp needs the
+  game's map-change routine. Done for the common case by the automatic save (`IE1-ONLINE-SAVE.md`).
 - **Shorter start**: answer the « Chargement effectué » box without waiting for its animation, or
   load the save without the file screen (the loader behind « Continuer »); fast forward behind the
   card was left out (fair play guard).

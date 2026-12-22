@@ -4,7 +4,63 @@ Online, like in PokeMMO, the player should not have to think about saving: the p
 the server. In this engine the progress is the game's own save (the `.sav` file of `NTR_SAVE`);
 the launcher already downloads the server's copy before a session and sends it back after the
 game exits (`PUT /v1/online/saves/current`, launcher `src-tauri/src/lib.rs`, `online_play`). This
-page describes how the save is also sent **during** the session.
+page describes how the game **saves by itself** (section 0) and how the save is also sent
+**during** the session (sections 1 and 2).
+
+## 0. The automatic save (engine, done)
+
+Online the game saves by itself, silently, as PokeMMO does:
+
+- **When**: every 2 minutes of play (`kIe1AutoSaveDefaultSecs`; `NTR_ONLINE_AUTOSAVE_SECS`, 10 to
+  3600, for tests), when the player quits (the online menu's Quit, closing the window,
+  `NTR_EXIT_FRAME`) and when the connection drops (state `Connected` → `Disconnected`).
+- **Only at a safe moment** (`Ie1AutoSave::safe`): story mode with no mode change asked, the free
+  overworld (no movie), not busy (no event script, dialogue, door fade, menu or subscreen: the
+  same reading as the presence, `IE1-HOOKS.md`), the player's entity found, a known map, and the
+  game not writing a save already (`SaveManager + 0x44 == 0`); and that for
+  `kIe1AutoSaveSettleFrames` (30 frames) in a row on the same map. A match, a cutscene, the title
+  and the online start's autopilot are never saved. A wanted save waits for the next calm moment.
+- **How**: the engine calls the game's own routine, the one the field menu's « Sauvegarde » calls
+  (`ov046` `0x02166780`): `SaveManager::Save(manager, slot, async = 1)` at `0x020384E0` writes the
+  whole game into a heap buffer (team, items, flags, play time, the save counter, and the map and
+  position of `FieldPlace`) and starts the card write; `SaveManager::Poll(manager)` at
+  `0x02038D48` answers 1 while it writes, 0 when done (buffer freed), < 0 on a card error. Found
+  from the save's magic `INAZUMA_11_EU` (literal at `0x020383A8`) and its only caller in `ov046`.
+  The manager is `data_020c51d0` on `YEEF` (`0x020C4C70` `YEEP`, `0x020C4FD0` `YEEI`, `0x020C50B0`
+  `YEES`: relocation of `0x0203EE60` in `config/ie1*/dsd/arm9/relocs.txt`), the slot the byte at
+  save data `+ 0x4F4` (`0x020CB134` on `YEEF`), read as the menu does. The routines are at the same
+  addresses in the four European cartridges (`func_020384e0`, `func_02038d48`, same sizes).
+- **Where from**: `autosave_guest_hook` in `runtime/src/host.cpp`, installed with
+  `set_task_frame_hook` by the online start only (never in Solo). The `Task_RunAll` hook
+  (`runtime/src/task.cpp`) calls it once all tasks had their turn, between two frames of the
+  game's main loop (`0x0203F6C8`, before the scenes update), on the shared registers (the save's
+  card read may switch threads), then gives the caller its registers back. No sound, no screen:
+  the menu's jingle (`0x0203B33C`, sound `0x13`) is not played.
+- **What the player sees**: a small « Saved » pill in the top corner across from the online badge
+  (`ui::online_saved`, 2.5 s, 6 languages; the Japanese glyphs are in the embedded subset). The
+  chat log stays quiet (the « Game saved » line is for the player's own saves). While the game's
+  own save screen is open online (scene `0x60` on the bottom lane of the SceneManager,
+  `ie1_save_screen_open`), the pill says « Automatic save: every 2 min and when you quit »: the
+  game's « Sauvegarde » still works and still sends the save.
+- **Resume at the last online position**: the automatic save is always made on the free overworld,
+  so the online start (`IE1-ONLINE-BOOT.md`, « Continue ») puts the player back where the last
+  automatic save was, at most 2 minutes of play earlier (checked: a save made after a walk
+  reloads at the same coordinates). No warp is needed.
+- **Interval**: the player's own save restarts it; a refused save (the game's answer is not 0, or
+  its write does not end in 600 frames) is tried again 30 s later.
+- **Log** (no word read as a failure by RecompLauncher): `[online] autosave: every N s ...`,
+  `[online] autosave: in the world, <map> at x y z`, `[online] autosave: saved (<reason>, <map> at
+  x y z, frame F, save N of the session)`, `[online] autosave: saving before quitting`.
+- **Tests**: `test_online_autosave` in `tools/tests/cpp/ie1_online_hooks_test.cpp` (addresses of
+  the four cartridges, the safe states, the interval, the settle frames, a refused or endless
+  write, Quit during a save, the player's own save, the save screen, the signal's reason) and
+  `test_online_autosave_static_guards` in `tools/tests/test_ie1_online_hooks.py`. Live on `YEEF`,
+  headless (`tools/bot/drive.py serve ... NTR_ONLINE_BOOT_TEST=1 NTR_ONLINE_AUTOSAVE_SECS=10`):
+  a save at frame 610, the signal `autosave`, a walk then a save, a reload at the saved
+  coordinates, `NTR_EXIT_FRAME` (saved on quit, then the `exit` signal), the field menu open for
+  700 frames (no save until it closed), the game's own save (still works, signal `game_saved`,
+  the next automatic save 2 minutes later); windowed on Xvfb for the pill (French, Japanese) and
+  the save screen's notice.
 
 ## 1. What the game does (engine, done)
 
@@ -19,18 +75,21 @@ page describes how the save is also sent **during** the session.
 
   - path: `NTR_ONLINE_SAVE_SIGNAL` if the launcher sets it, else `<NTR_SAVE>.online.json`;
     nothing without a save file (logged once);
+  - `reason` is `game_saved` (the player saved), `autosave` (section 0) or `exit`;
   - `seq` starts at 1 for each session and only grows; `save_writes` counts the complete writes
     of the save file since the game started; `map_id` is the last online map
     (`map_code_to_id`, 0 when unknown);
-  - `reason` is `game_saved`, or `exit` once when the game quits (written after `card_flush()`,
-    so the file on disk is final).
-- The chat log shows « Game saved: your progress goes to the server. » (translated).
+  - `exit` is written once when the game quits (after `card_flush()`, so the file on disk is
+    final).
+- The chat log shows « Game saved: your progress goes to the server. » (translated) when the
+  player saved; an automatic save only shows its small « Saved » pill.
 - Once a second it reads the launcher's **status file** `<signal>.status` (section 2) and the
   online menu's footer shows it: « sent to the server 2 min ago », « being sent… », « not sent
   yet, the launcher tries again », or, without a status file, « sent each time the game saves »
   / « saved by the game, the launcher sends it ».
-- Solo mode never writes or reads these files (`online_save_tick` returns when
-  `online_rules()` is false).
+- Solo mode never writes or reads these files (`online_save_tick`, once a frame in
+  `host_present`, returns when `online_rules()` is false; `NTR_ONLINE_BOOT_TEST` turns it on
+  without a server, for the tests).
 - Pure helpers, unit-tested in `tools/tests/cpp/ie1_online_hooks_test.cpp`:
   `online_save_signal_json` and `parse_online_save_status` (`runtime/src/ie1_online_hooks.cpp`).
 
@@ -77,13 +136,11 @@ save read before the launch):
 
 ## 3. Still open
 
-- **A save without a save point**: IE1 writes its save only when the player saves in the game
-  (the game's own menu or save points). The signal makes every such save reach the server at
-  once, but progress since the last in-game save is still lost if the game is closed. A true
-  PokeMMO autosave would make the game write its save by itself at safe moments (a map change,
-  every few minutes in the overworld, not during a dialogue, a match or a menu): it needs the
-  game's save routine and its calling convention for each European cartridge (`YEEF`, `YEEP`,
-  `YEEI`, `YEES`), to study before any hook (nothing is written into the game's memory today).
+- **Pacing with the launcher**: an automatic save every 2 minutes gives a signal every 2 minutes;
+  the launcher's 3-minute pacing (section 2) sends the newest file, so the server's limit (30 per
+  hour) is kept.
+- The other European cartridges (`YEEP`, `YEEI`, `YEES`) use the same routines at the same
+  addresses (relocations) but were not run (their dumps are not on the test machine).
 - The quick save of the touch controls and the Android resume slot stay off online (fair play).
 - The online start loads this save by itself, as « Continue » does, and the in-game « Sauvegarde »
-  stays the moment the progress is sent: [`IE1-ONLINE-BOOT.md`](IE1-ONLINE-BOOT.md).
+  still works next to the automatic save: [`IE1-ONLINE-BOOT.md`](IE1-ONLINE-BOOT.md).

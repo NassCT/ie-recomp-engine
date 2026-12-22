@@ -32,7 +32,7 @@ DEFAULT_GAME = "ie2fr"
 
 
 def sha1(data: bytes) -> str:
-    return hashlib.sha1(data).hexdigest()
+    return hashlib.sha1(data, usedforsecurity=False).hexdigest()
 
 
 def safe_join(root: Path, rel: str) -> Path:

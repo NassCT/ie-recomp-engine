@@ -188,9 +188,11 @@ European `YEEF`, `YEEP`, `YEEI`, and `YEES` cartridges share the same world:
   (emoji) are dropped when drawn. A chat message no longer goes in the strip under the badge
   (`OnlineHudState::notice_is_chat`), which keeps the server's other news. The moderation cards
   below are unchanged. The owner's « Enter/T » for the chat: T only, Enter being Start.
-- **Automatic online save**: see `docs/online/IE1-ONLINE-SAVE.md` (signal file written each
-  time the game saves, the launcher uploads it; « Game saved: your progress goes to the
-  server. » in the chat log).
+- **Automatic online save**: see `docs/online/IE1-ONLINE-SAVE.md`: the game saves by itself every
+  2 minutes on the free overworld, on Quit and when the connection drops (its own save routine,
+  called from the `Task_RunAll` hook, a small « Saved » pill); a signal file is written each time
+  the save file changes and the launcher uploads it (« Game saved: your progress goes to the
+  server. » in the chat log for the player's own saves).
 - **Chat moderation card (`draw_chat_notice` in `host.cpp`, `ui::chat_notice`)**: the gateway
   errors `profanity_blocked`, `links_not_allowed`, `muted`, `chat_rate_limited` and
   `chat_restricted_under_16` (`chat_moderation_of`) are not shown as the server's English text but

@@ -604,6 +604,11 @@ void timing_state(StateIo& io);
 void irq_state(StateIo& io);
 void thread_state(StateIo& io);
 void task_state(StateIo& io);
+// Called by the Task_RunAll hook once all tasks had their turn, between two frames of the
+// game's main loop, with the guest registers of that call (a place the host can call game
+// functions from: IE1's automatic online save). nullptr: nothing.
+using TaskFrameHook = void (*)(Cpu& c);
+void set_task_frame_hook(TaskFrameHook hook);
 void io_state(StateIo& io);
 void pxi_state(StateIo& io);
 void gpu2d_state(StateIo& io);

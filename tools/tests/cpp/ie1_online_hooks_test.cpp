@@ -2558,6 +2558,147 @@ void test_online_player_prefs() {
     expect(parse_online_player_prefs(get) == OnlinePlayerPrefs{}, "prefs: unknown values keep the defaults");
 }
 
+void test_online_autosave() {
+    // The game's save manager and slot byte, shifted like the rest of the BSS (relocations of
+    // 0x0203EE60 in config/ie1*/dsd/arm9/relocs.txt); the routines are at the same addresses.
+    const Ie1SaveAddresses fr = ie1_save_addresses(Cartridge::Ie1Fr);
+    const Ie1SaveAddresses en = ie1_save_addresses(Cartridge::Ie1En);
+    const Ie1SaveAddresses it = ie1_save_addresses(Cartridge::Ie1It);
+    const Ie1SaveAddresses es = ie1_save_addresses(Cartridge::Ie1Es);
+    expect(fr.manager_addr == 0x020C51D0u && fr.slot_addr == 0x020CB134u, "autosave: YEEF manager and slot");
+    expect(en.manager_addr == 0x020C4C70u && en.slot_addr == 0x020CABD4u, "autosave: YEEP manager and slot");
+    expect(it.manager_addr == 0x020C4FD0u && it.slot_addr == 0x020CAF34u, "autosave: YEEI manager and slot");
+    expect(es.manager_addr == 0x020C50B0u && es.slot_addr == 0x020CB014u, "autosave: YEES manager and slot");
+    expect(kIe1SaveGameFn == 0x020384E0u && kIe1SavePollFn == 0x02038D48u, "autosave: the game's routines");
+
+    // The interval: 2 minutes by default, NTR_ONLINE_AUTOSAVE_SECS clamped.
+    expect(ie1_autosave_interval_secs(nullptr) == 120 && ie1_autosave_interval_secs("") == 120 &&
+               ie1_autosave_interval_secs("abc") == 120 && ie1_autosave_interval_secs("-5") == 120,
+           "autosave: default interval");
+    expect(ie1_autosave_interval_secs("30") == 30 && ie1_autosave_interval_secs("1") == kIe1AutoSaveMinSecs &&
+               ie1_autosave_interval_secs("99999999999999999999") == kIe1AutoSaveMaxSecs,
+           "autosave: interval clamped");
+
+    // The field menu's save screen: scene 0x60 on the bottom lane (measured on YEEF).
+    const Ie1BootAddresses boot = ie1_boot_addresses(Cartridge::Ie1Fr);
+    BootRam ram;
+    ram.w32(boot.app_addr + 0x30, 0x021977C0u);
+    ram.w32(0x021977C0u + 0x18, 0);
+    ram.w32(0x021977C0u + 0x28, 0x83);
+    expect(!ie1_save_screen_open(ram.view(), boot.app_addr), "autosave: the field is not the save screen");
+    ram.w32(0x021977C0u + 0x18, 1);
+    ram.w32(0x021977C0u + 0x40, 0x71);
+    expect(!ie1_save_screen_open(ram.view(), boot.app_addr), "autosave: « Joueurs » is not the save screen");
+    ram.w32(0x021977C0u + 0x40, 0x60);
+    expect(ie1_save_screen_open(ram.view(), boot.app_addr), "autosave: the save screen");
+    ram.w32(0x021977C0u + 0x18, 0);  // popped: the stale entry stays, the depth says it is gone
+    expect(!ie1_save_screen_open(ram.view(), boot.app_addr), "autosave: a popped save screen");
+    ram.w32(boot.app_addr + 0x30, 0x00001234u);
+    expect(!ie1_save_screen_open(ram.view(), boot.app_addr), "autosave: a broken SceneManager pointer");
+
+    Ie1AutoSaveInput calm;
+    calm.story_mode = true;
+    calm.in_overworld = true;
+    calm.has_coordinates = true;
+    calm.map_id = 1825;
+    expect(Ie1AutoSave::safe(calm), "autosave: the free overworld is safe");
+    for (int field = 0; field < 6; field++) {
+        Ie1AutoSaveInput in = calm;
+        if (field == 0) in.story_mode = false;      // title, match, mode change
+        if (field == 1) in.in_overworld = false;    // a movie
+        if (field == 2) in.busy = true;             // an event, a dialogue, a menu
+        if (field == 3) in.has_coordinates = false;
+        if (field == 4) in.map_id = 0;              // a map change
+        if (field == 5) in.write_pending = true;    // the game's own save is writing
+        expect(!Ie1AutoSave::safe(in), "autosave: each unsafe state is refused");
+    }
+
+    // Solo: never on.
+    Ie1AutoSave solo;
+    solo.request(Ie1AutoSave::Reason::Quit);
+    expect(!solo.on() && !solo.tick(calm) && !solo.urgent(), "autosave: Solo never saves");
+
+    // Every interval, at a calm moment that lasted kIe1AutoSaveSettleFrames.
+    Ie1AutoSave a;
+    a.start(600);
+    int starts = 0;
+    for (int f = 0; f < 599; f++) starts += a.tick(calm);
+    expect(starts == 0 && a.phase() == Ie1AutoSave::Phase::Idle, "autosave: nothing before the interval");
+    expect(a.tick(calm) && a.phase() == Ie1AutoSave::Phase::Due, "autosave: due at the interval");
+    a.on_started(0);
+    expect(a.writing() && !a.tick(calm), "autosave: the write runs, no second call");
+    a.on_polled(1);
+    expect(a.writing(), "autosave: Poll 1 is still writing");
+    a.on_polled(0);
+    expect(a.phase() == Ie1AutoSave::Phase::Idle && a.saves() == 1 && a.take_outcome() == Ie1AutoSave::Outcome::Saved &&
+               a.take_outcome() == Ie1AutoSave::Outcome::None,
+           "autosave: saved once, told once");
+    starts = 0;
+    for (int f = 0; f < 599; f++) starts += a.tick(calm);
+    expect(starts == 0 && a.tick(calm), "autosave: the next one an interval later");
+
+    // A menu, an event or a map change: the save waits for a calm overworld again.
+    Ie1AutoSave w;
+    w.start(10);
+    Ie1AutoSaveInput menu = calm;
+    menu.busy = true;
+    for (int f = 0; f < 200; f++) expect(!w.tick(menu), "autosave: never in a menu");
+    starts = 0;
+    int first = -1;
+    for (int f = 0; f < 60; f++) {
+        if (w.tick(calm) && first < 0) first = f;
+    }
+    expect(first == int(kIe1AutoSaveSettleFrames) - 1, "autosave: after the settle frames once the menu is closed");
+    Ie1AutoSave m;
+    m.start(1);
+    for (uint32_t f = 0; f + 1 < kIe1AutoSaveSettleFrames; f++) m.tick(calm);
+    Ie1AutoSaveInput other_map = calm;
+    other_map.map_id = 1826;
+    expect(!m.tick(other_map) && m.safe_frames() == 1, "autosave: a new map starts the calm again");
+
+    // Refused by the game (no card, its buffer could not be allocated): a retry 30 s later.
+    Ie1AutoSave r;
+    r.start(60 * 120);
+    r.request(Ie1AutoSave::Reason::Disconnect);
+    for (uint32_t f = 0; f + 1 < kIe1AutoSaveSettleFrames; f++) expect(!r.tick(calm), "autosave: settling");
+    expect(r.tick(calm) && r.urgent() && r.reason() == Ie1AutoSave::Reason::Disconnect, "autosave: connection lost: now");
+    r.on_started(-0x7C);
+    expect(r.phase() == Ie1AutoSave::Phase::Idle && !r.urgent() && r.take_outcome() == Ie1AutoSave::Outcome::Refused,
+           "autosave: refused");
+    starts = 0;
+    for (uint64_t f = 0; f + 1 < kIe1AutoSaveRetryFrames; f++) starts += r.tick(calm);
+    expect(starts == 0 && r.tick(calm), "autosave: retried 30 s later");
+    r.on_started(0);
+    for (uint32_t f = 0; f <= kIe1AutoSaveWriteTimeoutFrames; f++) r.tick(calm);
+    expect(r.take_outcome() == Ie1AutoSave::Outcome::TimedOut && !r.writing(), "autosave: a write that never ends");
+    r.on_polled(0);  // a late answer is ignored
+    expect(r.saves() == 0, "autosave: a late answer is not a save");
+
+    // Quit during an interval save: the request waits for the write to end.
+    Ie1AutoSave q;
+    q.start(1);
+    for (uint32_t f = 0; f < kIe1AutoSaveSettleFrames; f++) q.tick(calm);
+    q.on_started(0);
+    q.request(Ie1AutoSave::Reason::Quit);
+    expect(q.writing() && q.urgent(), "autosave: Quit while writing");
+    q.on_polled(0);
+    expect(!q.urgent() && q.saves() == 1, "autosave: Quit's save is the one that was writing");
+    // The player saved in the game's menu: the interval starts again.
+    Ie1AutoSave g;
+    g.start(100);
+    for (int f = 0; f < 90; f++) g.tick(calm);
+    g.on_game_saved();
+    starts = 0;
+    for (int f = 0; f < 99; f++) starts += g.tick(calm);
+    expect(starts == 0 && g.tick(calm), "autosave: the game's own save restarts the interval");
+    expect(std::string(ie1_autosave_reason_name(Ie1AutoSave::Reason::Quit)) == "on quit", "autosave: reason names");
+
+    // The signal file says which save it was.
+    expect(online_save_signal_json(5, OnlineSaveReason::AutoSaved, 1, 7, 9).find("\"reason\":\"autosave\"") !=
+               std::string::npos,
+           "autosave: the signal's reason");
+}
+
 int main(int argc, char** argv) {
     if (argc == 4 && std::strcmp(argv[1], "--live") == 0) {
         return run_live_integration(argv[2], argv[3]);
@@ -2578,6 +2719,7 @@ int main(int argc, char** argv) {
     test_online_looks();
     test_online_boot();
     test_online_player_prefs();
+    test_online_autosave();
     verify_log_hygiene("iet_NEVER_LEAK_RECONNECT_SECRET");
     verify_log_hygiene("iet_NEVER_LEAK_MOCK_SECRET_1");
     verify_log_hygiene("iet_NEVER_LEAK_MOCK_SECRET_2");

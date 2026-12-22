@@ -631,6 +631,29 @@ bool online_boot_test() {
     return on;
 }
 
+// The automatic save (docs/online/IE1-ONLINE-SAVE.md): online, the game saves by itself every
+// few minutes on the free overworld, on Quit and when the connection drops, through its own save
+// routine called from the Task_RunAll hook (autosave_guest_hook), silently; a small « Saved »
+// notice shows it. On with the online start (g_boot.on); Solo: never.
+struct AutoSave {
+    bool on = false;
+    online::Ie1SaveAddresses addrs;
+    online::Ie1AutoSave policy;
+    bool start_now = false;        // the hook calls the game's save at the next Task_RunAll
+    int32_t started_result = 0;    // what the routine answered (log)
+    bool claim_write = false;      // the next write of the save file is the automatic save's
+    bool claimed_early = false;    // its write was seen while the card write was still running
+    bool logged_place = false;     // the first calm frame in the world is logged (map, position)
+    bool save_screen = false;      // the game's own save screen is open (a notice says it saves by itself)
+    uint64_t interval_secs = 0;
+    uint64_t game_writes_seen = 0;
+    uint64_t shown_until_ns = 0;   // the « Saved » notice
+    uint64_t shown_since_ns = 0;
+    std::string quit_reason;       // Quit waits for the save (at most kIe1AutoSaveQuitWaitFrames)
+    uint64_t quit_deadline = 0;
+    online::OnlineState last_state = online::OnlineState::Dormant;
+} g_autosave;
+
 // A blocked attempt while online: nothing happens and nothing is shown (the owner's choice,
 // 2026-12-21: the keys of what is off online simply do nothing); a line goes to the log, once
 // per lock and at most every kFairPlayRepeatMs.
@@ -946,6 +969,7 @@ void play_spans() {
 }
 
 void quit(const char* reason);  // below, with the exit
+void quit_after_online_save(const char* reason);  // below: online, the game saves first
 
 // The bot conversation (NTR_BOT_TO / NTR_BOT_FROM), every NTR_BOT_EVERY frames:
 //   host -> bot  "frame N"
@@ -1176,7 +1200,9 @@ void quit(const char* reason) {
     g_online.stop();
     achievements_shutdown();
     card_flush();
-    if (was_online) online_save_write_signal(online::OnlineSaveReason::Exit);  // the save file is written
+    if (was_online || (g_autosave.on && online_boot_test())) {
+        online_save_write_signal(online::OnlineSaveReason::Exit);  // the save file is written
+    }
     memory_log_summary();
     NTR_LOG("[host] exit at frame %llu\n", (unsigned long long)g_clock.frame);
     session_end(reason);
@@ -2358,13 +2384,13 @@ void handle_events() {
         }
         switch (ev.type) {
             case SDL_EVENT_QUIT:
-                quit("closed the window");
+                quit_after_online_save("closed the window");
                 break;
             case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
                 if (g_sub.window && ev.window.windowID == g_sub.id) {
                     dismiss_second_window();
                 } else if (g_video.window && ev.window.windowID == SDL_GetWindowID(g_video.window)) {
-                    quit("closed the window");
+                    quit_after_online_save("closed the window");
                 }
                 break;
             case SDL_EVENT_WILL_ENTER_BACKGROUND:
@@ -3812,6 +3838,149 @@ void tick_online_boot() {
     }
 }
 
+// --- The automatic online save (docs/online/IE1-ONLINE-SAVE.md) ---------------------------
+
+// Between two frames of the game's main loop (Task_RunAll hook, task.cpp): the game's own save
+// routine when the policy asked for it, then the state of its card write once a frame.
+void autosave_guest_hook(Cpu& c) {
+    if (!g_autosave.on) return;
+    const uint32_t sp = c.r[13];
+    const uint32_t mgr = g_autosave.addrs.manager_addr;
+    if (g_autosave.start_now) {
+        g_autosave.start_now = false;
+        if (rd32(mgr + online::kIe1SaveMgrBufferOffset) != 0) {
+            g_autosave.started_result = 1;  // the game's own save is writing: not now
+        } else {
+            c.r[0] = mgr;
+            c.r[1] = rd8(g_autosave.addrs.slot_addr);
+            c.r[2] = 1;  // the card write runs on, as with the menu (polled below)
+            c.r[13] = sp;
+            call_address(c, online::kIe1SaveGameFn);
+            g_autosave.started_result = int32_t(c.r[0]);
+        }
+        g_autosave.policy.on_started(g_autosave.started_result);
+    }
+    if (g_autosave.policy.writing()) {
+        c.r[0] = mgr;
+        c.r[13] = sp;
+        call_address(c, online::kIe1SavePollFn);
+        g_autosave.policy.on_polled(int32_t(c.r[0]));
+    }
+    c.r[13] = sp;
+}
+
+void start_online_autosave(online::Cartridge cart) {
+    const char* env = std::getenv("NTR_ONLINE_AUTOSAVE_SECS");
+    const uint64_t secs = online::ie1_autosave_interval_secs(env);
+    g_autosave.on = true;
+    g_autosave.addrs = online::ie1_save_addresses(cart);
+    g_autosave.policy.start(secs * 60);
+    g_autosave.interval_secs = secs;
+    g_autosave.game_writes_seen = card_save_writes();
+    set_task_frame_hook(autosave_guest_hook);
+    NTR_LOG("[online] autosave: every %llu s on the free overworld, on quit and when the connection drops\n",
+            (unsigned long long)secs);
+}
+
+// The game saved by itself (one of our automatic saves): the online save signal says so and the
+// chat stays quiet (online_save_tick).
+bool autosave_claims_write() {
+    if (!g_autosave.on) return false;
+    if (g_autosave.policy.writing()) {  // the file is written before the game's write task ends
+        g_autosave.claimed_early = true;
+        return true;
+    }
+    const bool ours = g_autosave.claim_write;
+    g_autosave.claim_write = false;
+    return ours;
+}
+
+// Quit asked online: the game saves first when it can (the overworld calm right now), the window
+// closes once the save is written or after kIe1AutoSaveQuitWaitFrames. Not calm (a dialogue, a
+// match, a menu): it closes at once, the last save stands. Asked again: closes at once, unless a
+// card write runs (it ends first).
+void quit_after_online_save(const char* reason) {
+    if (!g_autosave.on) quit(reason);
+    if (!g_autosave.quit_reason.empty()) {
+        if (g_autosave.policy.writing()) return;
+        quit(reason);
+    }
+    if (g_autosave.policy.safe_frames() == 0 && !g_autosave.policy.writing()) quit(reason);
+    g_autosave.quit_reason = reason;
+    g_autosave.quit_deadline = g_clock.frame + online::kIe1AutoSaveQuitWaitFrames;
+    g_autosave.policy.request(online::Ie1AutoSave::Reason::Quit);
+    NTR_LOG("[online] autosave: saving before quitting (frame %llu)\n", (unsigned long long)g_clock.frame);
+}
+
+// Once a frame, after tick_online_boot (its game state and overworld snapshot).
+void tick_online_autosave() {
+    if (!g_autosave.on) return;
+    if (g_online.is_active()) {
+        const online::OnlineState st = g_online.state();
+        // The connection left « connected » (lost, or already reconnecting within the frame).
+        const bool lost = st == online::OnlineState::Disconnected || st == online::OnlineState::Connecting ||
+                          st == online::OnlineState::Authenticating;
+        if (lost && g_autosave.last_state == online::OnlineState::Connected) {
+            g_autosave.policy.request(online::Ie1AutoSave::Reason::Disconnect);
+            NTR_LOG("[online] autosave: connection lost, saving at the next calm moment\n");
+        }
+        g_autosave.last_state = st;
+    }
+    online::Ie1AutoSaveInput in;
+    in.story_mode = !g_boot.pilot.active() && g_boot.app.valid && g_boot.app.current_mode == online::kIe1AppModeStory &&
+                    g_boot.app.requested_mode == 0;
+    in.in_overworld = g_boot.overworld.in_overworld;
+    in.busy = g_boot.overworld.busy;
+    in.has_coordinates = g_boot.overworld.has_coordinates;
+    in.map_id = g_boot.overworld.map_id;
+    in.write_pending = rd32(g_autosave.addrs.manager_addr + online::kIe1SaveMgrBufferOffset) != 0;
+    {
+        online::Arm9RamView ram;
+        ram.main_ram = memory().main_ram.data();
+        ram.main_ram_size = memory().main_ram.size();
+        g_autosave.save_screen = in.story_mode && online::ie1_save_screen_open(ram, g_boot.addrs.app_addr);
+    }
+    // A write of the save file that is not ours: the player saved in the game's menu.
+    const uint64_t writes = card_save_writes();
+    if (writes != g_autosave.game_writes_seen) {
+        g_autosave.game_writes_seen = writes;
+        if (!g_autosave.claim_write && !g_autosave.policy.writing()) g_autosave.policy.on_game_saved();
+    }
+    if (!g_autosave.logged_place && online::Ie1AutoSave::safe(in)) {
+        g_autosave.logged_place = true;  // where the save put the player (a reload proves the place)
+        NTR_LOG("[online] autosave: in the world, %s at %.2f %.2f %.2f (frame %llu)\n", g_boot.overworld.map_code.c_str(),
+                g_boot.overworld.x, g_boot.overworld.y, g_boot.overworld.z, (unsigned long long)g_clock.frame);
+    }
+    const online::Ie1AutoSave::Reason reason = g_autosave.policy.reason();
+    g_autosave.start_now = g_autosave.policy.tick(in);
+    switch (g_autosave.policy.take_outcome()) {
+        case online::Ie1AutoSave::Outcome::None: break;
+        case online::Ie1AutoSave::Outcome::Saved: {
+            g_autosave.claim_write = !g_autosave.claimed_early;
+            g_autosave.claimed_early = false;
+            const uint64_t now = SDL_GetTicksNS();
+            if (now >= g_autosave.shown_until_ns) g_autosave.shown_since_ns = now;
+            g_autosave.shown_until_ns = now + 2500000000ull;
+            NTR_LOG("[online] autosave: saved (%s, %s at %.2f %.2f %.2f, frame %llu, save %u of the session)\n",
+                    online::ie1_autosave_reason_name(reason), g_boot.overworld.map_code.c_str(), g_boot.overworld.x,
+                    g_boot.overworld.y, g_boot.overworld.z, (unsigned long long)g_clock.frame,
+                    (unsigned)g_autosave.policy.saves());
+            break;
+        }
+        case online::Ie1AutoSave::Outcome::Refused:
+            NTR_LOG("[online] autosave: the game declined (code %d), next try in 30 s\n", int(g_autosave.started_result));
+            break;
+        case online::Ie1AutoSave::Outcome::TimedOut:
+            NTR_LOG("[online] autosave: the card write took too long, next try in 30 s\n");
+            break;
+    }
+    if (!g_autosave.quit_reason.empty() && (!g_autosave.policy.urgent() || g_clock.frame >= g_autosave.quit_deadline)) {
+        if (g_autosave.policy.writing()) return;  // never in the middle of a card write
+        const std::string why = g_autosave.quit_reason;
+        quit(why.c_str());
+    }
+}
+
 // The ASCII status pill of the first online tests: only in diagnostic mode now (the player
 // sees the translated badge of draw_imgui_overlays, with the chat line under it).
 void draw_online_hud() {
@@ -4742,11 +4911,14 @@ void online_save_write_signal(online::OnlineSaveReason reason) {
         return;
     }
     NTR_LOG("[online] save signal %llu (%s)\n", (unsigned long long)g_onl.save_seq,
-            reason == online::OnlineSaveReason::Exit ? "exit" : "game saved");
+            reason == online::OnlineSaveReason::Exit        ? "exit"
+            : reason == online::OnlineSaveReason::AutoSaved ? "autosave"
+                                                             : "game saved");
 }
 
 void online_save_tick() {
-    if (!online_rules()) return;
+    // Online; and with NTR_ONLINE_BOOT_TEST (no server), the signal file for the tests.
+    if (!online_rules() && !(g_autosave.on && online_boot_test())) return;
     if (!g_onl.save_ready) {
         g_onl.save_ready = true;
         if (const char* env = SDL_getenv("NTR_ONLINE_SAVE_SIGNAL"); env && *env) g_onl.signal_path = env;
@@ -4759,8 +4931,14 @@ void online_save_tick() {
     if (writes != g_onl.save_writes_seen) {
         g_onl.save_writes_seen = writes;
         g_onl.saved_this_session = true;
-        online_save_write_signal(online::OnlineSaveReason::GameSaved);
-        g_online.add_system_chat_line(L("Game saved: your progress goes to the server."), online::steady_clock_ms());
+        if (autosave_claims_write()) {  // the automatic save: its own small notice, no chat line
+            online_save_write_signal(online::OnlineSaveReason::AutoSaved);
+        } else {
+            online_save_write_signal(online::OnlineSaveReason::GameSaved);
+            if (online_rules()) {
+                g_online.add_system_chat_line(L("Game saved: your progress goes to the server."), online::steady_clock_ms());
+            }
+        }
     }
     const uint64_t now = online::steady_clock_ms();
     if (!g_onl.signal_path.empty() && now - g_onl.save_status_read_ms >= 1000) {
@@ -4786,7 +4964,7 @@ void online_ui_frame_end() {
     }
     if (g_onl.quit) {
         g_onl.quit = false;
-        quit("quit from the online menu");
+        quit_after_online_save("quit from the online menu");
     }
 }
 
@@ -4891,7 +5069,16 @@ void draw_imgui_overlays() {
     const bool draw_badge = online_hud.visible;
     const bool draw_online = online_rules();  // the chat, the players, the online menu
     const bool draw_loading = g_boot.on && g_boot.pilot.active();  // the online start's card
-    if (!draw_touch && !draw_banner && !draw_notice && !draw_chat && !draw_badge && !draw_online && !draw_loading) return;
+    // The automatic save's « Saved » (2.5 s, sliding in and out over 0.25 s).
+    float saved_shown = 0;
+    if (g_autosave.on && now < g_autosave.shown_until_ns) {
+        const double in = (now - g_autosave.shown_since_ns) / 1e9, out = (g_autosave.shown_until_ns - now) / 1e9;
+        saved_shown = float(std::clamp(std::min(in, out) / 0.25, 0.0, 1.0));
+    }
+    const bool draw_saved = saved_shown > 0 || (g_autosave.on && g_autosave.save_screen);
+    if (!draw_touch && !draw_banner && !draw_notice && !draw_chat && !draw_badge && !draw_online && !draw_loading &&
+        !draw_saved)
+        return;
     ensure_ui();
     ui::begin_overlay_frame(g_video.renderer);
     if (draw_loading) {  // under the badge: the connection's state stays readable
@@ -4906,6 +5093,17 @@ void draw_imgui_overlays() {
                          online_hud.notice_is_chat ? "" : online_hud.notice_line.c_str());
     }
     if (draw_online) draw_online_ui(online_now);
+    if (draw_saved) {  // across from the badge
+        const bool left = !(g_video.wide && g_video.column_right);
+        if (saved_shown > 0) {
+            ui::online_saved(L("Saved"), saved_shown, left);
+        } else {  // the game's save screen: it still saves, and the game also saves by itself
+            char text[160];
+            std::snprintf(text, sizeof text, L("Automatic save: every %d min and when you quit"),
+                          int((g_autosave.interval_secs + 59) / 60));
+            ui::online_saved(text, 1, left);
+        }
+    }
     if (draw_touch) ui::touch_controls(buttons, g_touch.pad.unit(), touch_opacity, to_stacked);
     if (draw_banner) {
         const double t = (now - g_video.banner_since) / 1e9;
@@ -5855,7 +6053,6 @@ void end_windowed_frame() {
             else if (g_onl.chat) online_close_chat();
             else online_open_panel(ui::OnlineTab::Settings);
         }
-        online_save_tick();
         online_ui_frame_end();
     } else {
         if (g_in.want_pause) run_pause();
@@ -6556,6 +6753,7 @@ uint32_t host_boot_reset_parameter() {
     g_boot.world = online::ie1_overworld_addresses(cart);
     g_boot.pilot.start();
     NTR_LOG("[online] start: straight into the world, as Continue does\n");
+    start_online_autosave(cart);
     return online::kIe1OnlineBootResetParameter;
 }
 
@@ -6631,6 +6829,8 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     discord_frame(g_clock.frame);
     tick_online();
     tick_online_boot();
+    tick_online_autosave();
+    online_save_tick();
     apply_pokes();
     log_peek();
     const int margins[2] = {top_margin, bottom_margin};
@@ -6647,8 +6847,13 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
         relaunch(g_reset_parameter);
     }
     if (g_auto.exit_frame && g_clock.frame >= g_auto.exit_frame) {
-        NTR_LOG("[host] exiting after %llu frames\n", (unsigned long long)g_clock.frame);
-        quit("NTR_EXIT_FRAME");
+        if (!g_autosave.on) {
+            NTR_LOG("[host] exiting after %llu frames\n", (unsigned long long)g_clock.frame);
+            quit("NTR_EXIT_FRAME");
+        } else if (g_autosave.quit_reason.empty()) {
+            NTR_LOG("[host] exiting after %llu frames\n", (unsigned long long)g_clock.frame);
+            quit_after_online_save("NTR_EXIT_FRAME");  // online: the game saves first, as on Quit
+        }
     }
     if (g_app.headless) {
         bench_tick();
