@@ -4365,21 +4365,28 @@ void button_hints(Config& config, const std::vector<std::pair<std::string, std::
         if (!bound.empty()) items.push_back({input_view(bound.front(), gamepad, family), L(text.c_str()), 0});
     }
     const float base = std::min(overlay_unit(io), 1.6f * g_ui_scale);
-    for (float k = 1; k >= 0.5f && !items.empty(); k -= 0.1f) {
+    // Smaller when the area has no room for it, then without the last hints.
+    for (float k = 1; !items.empty(); k -= 0.1f) {
+        if (k < 0.5f) {
+            items.pop_back();
+            if (items.empty()) break;
+            k = 1;
+        }
         g_u = base * k;
         float row_w, col_w;
         measure(row_w, col_w);
         const float pad = U(8), h = U(28), n = float(items.size());
         const bool row = row_w + 2 * pad <= aw && h + 2 * pad <= ah;
-        const bool column = !row && col_w + 2 * pad <= aw && n * h + 2 * pad <= ah;
+        const float lean = row ? 0 : kSkew * (n - 1) * h / 2;  // the panel's slant between its first and last lines
+        const bool column = !row && col_w + 2 * (pad + lean) <= aw && n * h + 2 * pad <= ah;
         if (!row && !column) continue;
-        const float bw = (row ? row_w : col_w) + 2 * pad, bh = (row ? h : n * h) + 2 * pad;
+        const float bw = (row ? row_w : col_w) + 2 * (pad + lean), bh = (row ? h : n * h) + 2 * pad;
         // at the bottom of the area, in its middle
         const ImVec2 lo(std::floor(ax + (aw - bw) / 2), std::floor(ay + ah - bh - std::min(U(8), (ah - bh) / 2)));
         const ImVec2 hi(lo.x + bw, lo.y + bh);
         fill(dl, lo, hi, kSkew, rgba(6, 16, 44, 0.78f), rgba(6, 16, 44, 0.78f), -1, U(3));
         outline(dl, lo, hi, kSkew, rgba(120, 190, 255, 0.28f), U(1), -1, U(3));
-        float x = lo.x + pad, cy = lo.y + pad + h / 2;
+        float x = lo.x + pad + lean, cy = lo.y + pad + h / 2;
         for (const Item& it : items) {
             draw_view(dl, x, cy, it.view, family, kSkInk);
             const ImVec2 ts = text_size(g_fonts.label, 13, it.text);
@@ -4402,6 +4409,14 @@ void player_marker(float x, float y, float scale) {
     const float s = std::max(4.0f, 5 * scale), top = y - 26 * scale;
     dl->AddTriangleFilled(ImVec2(x - s, top - s * 1.6f), ImVec2(x + s, top - s * 1.6f), ImVec2(x, top), kYellow);
     dl->AddTriangle(ImVec2(x - s, top - s * 1.6f), ImVec2(x + s, top - s * 1.6f), ImVec2(x, top), rgba(6, 14, 40), 1.5f);
+}
+
+void command_cursor(float x, float y, float w, float h, float scale) {
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float k = g_overlay_scale, t = std::max(2.0f, 2 * scale * k), r = 2 * scale * k;
+    const ImVec2 lo(x * k + t / 2, y * k + t / 2), hi((x + w) * k - t / 2, (y + h) * k - t / 2);
+    dl->AddRect(lo, hi, rgba(6, 14, 40), r, 0, t + 2);
+    dl->AddRect(lo, hi, kYellow, r, 0, t);
 }
 
 void slow_notice(int from, int to, float shown, bool below_popup) {

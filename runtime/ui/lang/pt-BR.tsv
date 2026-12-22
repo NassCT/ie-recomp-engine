@@ -664,3 +664,10 @@ The game's letters (unchanged)	As letras do jogo (sem mudança)
 Languages translated by players. What they lack shows in English.	
 Translations	
 Close	
+Time-out	
+Your adventure begins.	
+Your online save could not be read, so the game did not start.	
+Your progress was not replaced. Close the game everywhere else, then start it online again. If this message comes back, ask for help on our Discord.	
+: the main program must keep its size	
+ (only the main program's data can change)	
+ is the game's own program, which a mod cannot contain: ship arm9.bin.bps	

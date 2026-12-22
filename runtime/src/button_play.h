@@ -9,13 +9,17 @@
 //  - match, open play: the player we control runs where the stick or the D-pad points, through the
 //    game's own order (the action the game gives the player drawn by the stylus, written every
 //    frame, so the run follows the stick at 360 degrees); without the ball, X picks another
-//    player, A sends him at the ball (the same order);
-//  - match, touches: A passes (a touch on the teammate in that direction), B shoots (a touch on
-//    the goal), L / X / R pick a duel's or a shot choice's command, A goes on after a line of text
-//    over the field, after a goal ("Retour au match", Y: "Revoir"), on the teams ("Suite"), the
-//    placement ("Début", "Continuer"; X and Y move our player nearest to the ball) and the
-//    statistics; outside a match: the name keyboard (A types the key under the cursor), Select
-//    opens the bag on the field, A on "Sortez votre stylet !".
+//    player, A sends him at the ball (the same order); A passes and B shoots through the game's
+//    kick routine; Select asks for the time-out; Y held gives the D-pad to the view; L and R stay
+//    the game's (held, they start its burning phase);
+//  - match, choices (duel, shot, defence, techniques, after a goal, placement, time-out): a cursor
+//    on the game's buttons, moved by the D-pad; A presses the one under it, B goes back, X opens
+//    the techniques, Y replays a goal, all through the screen's own routine for the end of a touch;
+//  - penalties, in the match and the shoot-out, shooter and keeper: the cursor on the goal's cells,
+//    lit by the game itself, A takes the cell;
+//  - touches: a line of text over the field, the teams ("Suite"), the statistics, X and Y of the
+//    placement (they drag our player nearest to the ball); outside a match the name keyboard (A
+//    types the key under the cursor), Select opens the bag, A on "Sortez votre stylet !".
 //
 // Recorded inputs (NTR_INPUT, the bot's pipe) are DS inputs, as recorded: the module leaves them
 // alone unless NTR_BUTTON_PLAY=1 (the tests of this module).
@@ -27,6 +31,16 @@ namespace ntr {
 
 // Before the native mods' hooks (mods_apply): the field menu's touch handler (where the bag icon is).
 void button_play_install_hooks();
+
+// An action of the game asked for by the buttons (button_play.cpp runs it inside the play screen's
+// update). A goal replay keeps them with the inputs and asks for them again.
+struct ButtonAct {
+    enum Kind : uint8_t { None, Run, Kick, Press, Aim, Cell };
+    Kind kind = None;
+    int32_t v[5] = {};
+};
+ButtonAct button_play_act();             // asked for this frame
+void button_play_replay(ButtonAct act);  // once a frame of a goal replay, instead of button_play_input
 
 // Once a frame, before the native mods' input callbacks. `buttons`: the DS buttons held; the
 // stick (-1..1, y down) of the gamepad, 0 when none is pushed (the D-pad then gives the
@@ -44,6 +58,8 @@ int button_play_hints(ButtonHint* out, int max);
 
 // The player the buttons move in a match (bottom-screen pixel of his feet), false outside play.
 bool button_play_marker(int& x, int& y);
+// The command under the cursor in a duel, a shot, a confirmation (bottom-screen pixels), false when none.
+bool button_play_cursor(int& x, int& y, int& w, int& h);
 
 // Dialogue text speed ([game] text_speed): 0 as in the game, 1 fast (three letters a frame), 2
 // instant (a page at once). The game still writes every letter; a pause written in the text stays.

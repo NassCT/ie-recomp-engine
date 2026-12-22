@@ -11,7 +11,8 @@ it the same inputs do what they did before (a check that recorded routes are not
   first page at once with text_speed = instant, letter by letter as in the game.
 - IE1 match (IE1_MATCH_SAVE, a local save before the friendly match against Occulte; skipped without it): the
   teams' pages and the placement with A, the kick-off pass with A, the player run by the D-pad through the game's
-  own order, a duel's command with L; without NTR_BUTTON_PLAY the kick-off still waits for a touch.
+  own order, a duel's command under the cursor with A, a penalty (every foul is one with the
+  helper mod all_penalties.c); L held reaches the game (its burning phase); without NTR_BUTTON_PLAY the kick-off still waits for a touch.
 - IE2, French Tempête de Feu (IE2_MATCH_SAVE, a local save before the match against the fake emperors; skipped
   without it): the bag, a dialogue page at once, "Sortez votre stylet !", the teams, the placement, the kick-off,
   a run and a duel's command, with the buttons only.
@@ -26,10 +27,13 @@ from pathlib import Path
 from .test_ie1_boot import EXE, GAME
 from .test_ie2_boot import EXE as IE2_EXE, GAME as IE2_GAME
 from .test_native_mods import (IE2_ROUTE, IE2_SAVE, LETTERS, MATCH_BUTTONS, MATCH_SAVE, ROUTE_BUTTONS,
-                               ROUTE_TO_KICKOFF, TALK, TEXT_FRAME, TO_FIELD, BALL, run_game)
+                               ROUTE_TO_KICKOFF, TALK, TEXT_FRAME, TO_FIELD, BALL, build_helper_mod, run_game)
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "runtime" / "src"
+
+
+BURNING = 0x020FA5D4  # IE1 (YEEF): the burning phase ("Frénésie") asked for with L or R
 
 
 class SourceTest(unittest.TestCase):
@@ -102,8 +106,8 @@ class Ie1MatchButtonsTest(unittest.TestCase):
         tmp = Path(cls.tmp.name)
         cls.runs = {}
         # The route's own A presses take "Sortez votre stylet !", the teams and the placement, then the kick-off (at
-        # frame 8008): up held while the receiver has the ball, then L for the duels.
-        play = "8020-8120:UP;" + "".join(f"{f}-{f + 2}:L;" for f in range(8300, 9000, 30))
+        # frame 8008): up held while the receiver has the ball, then A for the duels.
+        play = "8020-8120:UP;" + "".join(f"{f}-{f + 2}:A;" for f in range(8300, 9000, 30))
         for name, frames, inputs, env in (("with", 9000, ROUTE_BUTTONS + play, {"NTR_BUTTON_PLAY": "1"}),
                                           ("without", 8700, ROUTE_TO_KICKOFF + MATCH_BUTTONS, {})):
             data = tmp / name
@@ -111,6 +115,19 @@ class Ie1MatchButtonsTest(unittest.TestCase):
             save = tmp / f"{name}.sav"
             shutil.copyfile(MATCH_SAVE, save)
             cls.runs[name] = run_game(data, (), frames, inputs, save=save, env={**env, "NTR_PEEK": f"{BALL:X}:8"})
+        # L held for two seconds (the game counts 60 of its updates), and every foul as a penalty.
+        for name, mods, frames, inputs in (
+                ("burning", (), 8260, ROUTE_BUTTONS + "8060-8230:L;"),
+                ("penalties", ("all-penalties",), 9300,
+                 ROUTE_BUTTONS + "".join(f"{f}-{f + 2}:A;" for f in range(8060, 9300, 30)))):
+            data = tmp / name
+            (data / "mods").mkdir(parents=True)
+            if mods:
+                build_helper_mod(data / "mods", "all-penalties", "all_penalties.c", '["0x0206c80c"]')
+            save = tmp / f"{name}.sav"
+            shutil.copyfile(MATCH_SAVE, save)
+            cls.runs[name] = run_game(data, mods, frames, inputs, save=save,
+                                      env={"NTR_BUTTON_PLAY": "1", "NTR_PEEK": f"{BURNING:X}:1"})
 
     @classmethod
     def tearDownClass(cls):
@@ -120,7 +137,7 @@ class Ie1MatchButtonsTest(unittest.TestCase):
         out = self.runs["with"][0]
         self.assertIn("A: the stylus screen", out)
         self.assertGreaterEqual(out.count("A: Suite (the teams)"), 5)  # the pages of both teams
-        self.assertIn("A: Continuer (placement)", out)
+        self.assertRegex(out, r"command [0-9a-f]+ \(state [0-9a-f]+\)")  # Début, under the cursor
 
     def test_play(self):
         out = self.runs["with"][0]
@@ -129,7 +146,15 @@ class Ie1MatchButtonsTest(unittest.TestCase):
         delay = re.search(r"run answered after (\d+) frames", out)  # the player turns that way
         self.assertIsNotNone(delay)
         self.assertLess(int(delay[1]), 40)
-        self.assertRegex(out, r"command at 55,176 \(state 11\)")  # a duel
+        self.assertRegex(out, r"command [0-9a-f]+ \(state b\)")  # a duel
+
+    def test_penalties(self):
+        out = self.runs["penalties"][0]  # A takes the cell under the cursor, and the match goes on to the next foul
+        self.assertGreaterEqual(len(re.findall(r"penalty cell [0-9a-f]+ \(state f\)", out)), 2)
+
+    def test_burning_phase(self):
+        flag = self.runs["burning"][1]  # L and R stay the game's: held, they start its burning phase
+        self.assertEqual((flag[8100][0], flag[8259][0]), (0, 1))
 
     def test_kickoff_waits_without_buttons(self):
         ball = self.runs["without"][1]
@@ -146,8 +171,8 @@ class Ie2ButtonsTest(unittest.TestCase):
         data.mkdir()
         save = Path(cls.tmp.name) / "run.sav"
         shutil.copyfile(IE2_SAVE, save)
-        # after the route (the kick-off is taken at frame 4373): up held, then A every 40 frames
-        cls.out, cls.peek = run_game(data, (), 4800, IE2_ROUTE + "4380-4436:UP;"
+        # the route's A presses take the kick-off at frame 3961: up held after it, then A every 40 frames
+        cls.out, cls.peek = run_game(data, (), 4800, IE2_ROUTE + "3965-4002:UP;"
                                      + "".join(f"{f}-{f + 1}:A;" for f in range(4500, 4800, 40)),
                                      save=save, exe=IE2_EXE,
                                      env={"NTR_BUTTON_PLAY": "1", "NTR_TEXT_SPEED": "instant",
@@ -166,7 +191,7 @@ class Ie2ButtonsTest(unittest.TestCase):
         out = self.out
         self.assertIn("A: the stylus screen", out)
         self.assertIn("A: Suite (the teams)", out)
-        self.assertIn("A: Continuer (placement)", out)
+        self.assertRegex(out, r"command [0-9a-f]+ \(state [0-9a-f]+\)")  # the placement
         self.assertRegex(out, r"A: pass \d+->\d+")
         self.assertRegex(out, r"run \d+ \+0\.00,-1\.00")
         delay = re.search(r"run answered after (\d+) frames", out)

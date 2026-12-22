@@ -178,6 +178,8 @@ void match_stats_card(const MatchStatsView& view, float shown);
 void button_hints(Config& config, const std::vector<std::pair<std::string, std::string>>& hints, float x, float y,
                   float w, float h);
 void player_marker(float x, float y, float scale);
+// The command under the cursor of the buttons (a duel, a shot...): a yellow frame around it.
+void command_cursor(float x, float y, float w, float h, float scale);
 void slow_notice(int from, int to, float shown, bool below_popup);
 
 // Online chat: a message the server refused or a mute, at the top centre of an overlay frame.

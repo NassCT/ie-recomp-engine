@@ -23,18 +23,25 @@ In a match a yellow arrow marks the player the buttons move.
 | Field | Select | opens the bag, wherever its icon was put | a touch on the icon (found by a hook on `FieldMenu_OnTouch`) |
 | « Sortez votre stylet ! » | A | goes on | a touch |
 | The teams before a match | A | « Suite » | a touch |
-| Placement before a kick-off or a set piece, time-out (« Temps mort ») | A | « Début » / « Continuer » | a touch |
+| Placement before a kick-off or a set piece, time-out (« Temps mort ») | D-pad, A | a cursor on « Début », « Continuer », « Menu »; A presses it | **the game's own routine** (below) |
 | | X | our player nearest to the ball goes next to it (« Placez un joueur près du ballon ») | a drag |
 | | Y | he goes 56 px away from it (« trop près du ballon ») | a drag |
+| | L held | the D-pad moves the view | the game's own |
 | Statistics (half time, full time) | A | « Continuer » | a touch |
-| After a goal | A / Y | « Retour au match » / « Revoir » | a touch |
+| After a goal | D-pad, A / Y | « Retour au match » or « Revoir » / « Revoir » | the game's own routine |
 | Match, open play | stick or D-pad | **the player we control runs that way** (360° on the stick, 8 ways on the D-pad and the keys) | **the game's own order** (below) |
-| | A (our ball) | pass to the teammate in the direction held (else the best one towards the goal) | a touch on him |
-| | B (our ball) | shot | a touch on the goal |
+| | A (our ball) | pass to the teammate in the direction held (else the best one towards the goal) | the game's kick routine |
+| | B (our ball) | shot (on IE2 the long shot « T » when the game offers it) | the game's kick routine, or its button |
 | | A (their ball) | the player we control goes for the ball | the game's own order |
 | | X (their ball) | control the next of our players nearest to the ball | (the module's choice) |
-| Set piece (kick-off, corner, free kick) | A | the kick, to the teammate in the direction held | a touch on him |
-| Duel, shot choice, defensive choice | L / X / R | the left, middle, right command | a touch on the command |
+| | Select | time-out, when the game offers it | the game's own routine |
+| | Y held | the D-pad moves the view | the game's own |
+| | L or R held (2 s) | the burning phase (« Frénésie »), as on a DS | the game's own |
+| Set piece (kick-off, corner, free kick) | A | the kick, to the teammate in the direction held | the game's kick routine |
+| Duel, shot choice, defensive choice, techniques | D-pad, A | a yellow cursor on the commands; A takes it | the game's own routine |
+| | B / X | back / the techniques, when the screen has them | the game's own routine |
+| **Penalty**, in the match and the shoot-out, for the shooter and the keeper | D-pad, A | the cursor on the goal's five cells, lit by the game itself; A takes the cell | the game's own routine |
+| Order of the shoot-out's shooters | D-pad, A | (the game answers the buttons there) | the game's own |
 | A line of text over the field (« Tir adverse! Que faire? ») | A | goes on | a touch in the middle |
 
 The player we control: ours with the ball; else the one picked with X; else our field player nearest to the ball.
@@ -69,17 +76,23 @@ frame, the AI does not take it back while a direction is held), but it finishes 
 before it follows a new direction, and during a set piece (the kick-off, a corner, a free kick) nobody moves until
 the kick: the stick then only aims the kick.
 
-### Still a touch
+### The game's own choices
 
-Passes, shots, commands and the screens around a match give the game the touch a player would make. Calling the
-game's action instead (`SetAction` with a pass and its kick target, a command's handler) is the next step; until
-then these touches are listed here: the pass, the shot, the duel and shot commands, the kick of a set piece, the
-placement's drags, « Suite », « Début » / « Continuer », the statistics, « Retour au match » / « Revoir », the text
-over the field, the name keyboard, the bag and « Sortez votre stylet ! ».
+A screen of a match handles the end of a touch in one routine, which takes the touch areas pressed. The module calls
+it from a hook on the screen's update with the area under the cursor, so nothing is touched and the stylus stays free.
+It does nothing while a dialogue has the screen, as the game's own handler. A penalty is the state `0xF` of the play
+screen (step `0x34`: the choice of the cell, areas `0x1E` to `0x22`), in the match and in the shoot-out, which has its
+own class with the same routines. The routine that lights the cell under the stylus is given the cursor's cell.
 
-Not handled yet: the **penalties** (« Choisir la zone où tirer! » / « à protéger! », and the shoot-out). No penalty
-came up in the matches played for this work, so their screen is not identified in memory; they still need the mouse
-or touch.
+### Still a touch, and what still needs a stylus
+
+Given to the game as a touch: a line of text over the field, « Suite », the statistics, the key of the name keyboard,
+the bag, « Sortez votre stylet ! », and the drags of X and Y at the placement.
+
+Nothing met so far needs the mouse. Gone through with the buttons only (French cartridges of IE1 and IE2, 2026-12-22):
+title, files, the field's whole menu with its sub-menus, transfers (IE1), Multiplayer menu, its name keyboard, the
+crest (IE1). At the placement the players can still only be put exactly where one wants with the stylus. Not gone
+through: shops, training, trades, Contact Mode and wireless play.
 
 ## Text speed
 
@@ -111,12 +124,14 @@ the scene manager's current screen nor updated every frame, so it is recognised 
 | Placement | ov061, `0x0216A600` | ov066, `0x0216D7E0` |
 | Statistics | ov062, `0x021690F8` | ov067, `0x0216C0F8` |
 | Time-out | ov060, `0x02168CD0` | ov065, `0x0216BC90` |
-| Play screen (state at +8: 4 play, 0xB duel, 0x3D after a goal) | ov001, `0x02129AF4` | ov001, `0x0212A908` |
+| Play screen (state at +8: 4 play, 0xB duel, 0xF penalty, 0x3D after a goal) | ov001, `0x02129AF4` | ov001, `0x0212A908` |
+| Play screen of the shoot-out (the same routines) | ov001, `0x0212A27C` | ov001, `0x0212B090` |
+| Order of the shoot-out's shooters | ov063, `0x02168198` | ov068, `0x0216B118` |
 | Roster, ball, camera | `0x020E09E0`, `0x020C4E80`, `0x020C4D98` | `0x020E0300`, `0x020C4940`, `0x020C476C` |
 
 ## Tests
 
-`tools/tests/test_button_play.py`. Recorded inputs (`NTR_INPUT`, the bot's pipe, a session replay) are DS inputs,
+`tools/tests/test_button_play.py` (the helper mod `native_mods/all_penalties.c` makes every foul a penalty). Recorded inputs (`NTR_INPUT`, the bot's pipe, a session replay) are DS inputs,
 as they were recorded: the module leaves them alone unless `NTR_BUTTON_PLAY=1` (the tests of this module; `=0`
 turns it off). Local test saves: `IE1_MATCH_SAVE` (before the friendly match against Occulte), `IE2_MATCH_SAVE`
 (before the match against the fake emperors).

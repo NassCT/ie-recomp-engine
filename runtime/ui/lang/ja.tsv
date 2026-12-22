@@ -603,14 +603,13 @@ Pass	パス
 Shoot	シュート
 Go for the ball	ボールをうばう
 Switch player	プレイヤーをかえる
-Back to the match	しあいにもどる
 Replay	リプレイ
-Middle	まんなか
 Text speed	テキストのはやさ
 How fast the letters of a dialogue appear. Instant shows each page at once.	かいわのもじが出るはやさです。「すぐ」はページをいっきに出します。
 As in the game	ゲームどおり
 Fast	はやい
 Instant	すぐ
+Time-out	タイム
 Your adventure begins.	新しいゲームを準備しています。
 Your online save could not be read, so the game did not start.	オンラインのセーブデータを読み込めなかったため、ゲームは起動しませんでした。
 Your progress was not replaced. Close the game everywhere else, then start it online again. If this message comes back, ask for help on our Discord.	これまでの進行状況は上書きされていません。ほかの機器で開いているゲームを閉じてから、もう一度オンラインで起動してください。このメッセージが何度も出るときは、Discordでお問い合わせください。

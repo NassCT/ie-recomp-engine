@@ -28,6 +28,16 @@ namespace ntr {
 
 namespace {
 
+// A screen of the match and the game's own routines the buttons call on it, with the screen in r0: its
+// update (hooked: our calls run there, where the game reads the pad) and, by state (+8), what a touch
+// that ends at (x, y) does.
+struct Page {
+    uint32_t update;
+    struct {
+        uint32_t state, press;
+    } on[2];
+};
+
 struct Table {
     // Scenes: the manager (+0x80 the bottom screen's object, word 0 its class), a pointer to it
     // in main's bss (0: none known), the bottom screen's overlay area.
@@ -38,7 +48,8 @@ struct Table {
     int keyboard_overlay, stylus_overlay;
     uint32_t intro_class, place_class, stats_class, timeout_class;
     int intro_overlay, place_overlay, stats_overlay, timeout_overlay;
-    uint32_t play_class;  // the match's play screen (ov001): +8 the match state
+    // The match's play screen (ov001) and the shoot-out's, the same but for its end: +8 the match state.
+    uint32_t play_class, shootout_class;
     // The match: the roster (32 entries of 0xFC bytes: +0xE8 place, +0xEC order, +0xF4 slot), the
     // ball (+0x48 the holder, a roster index), the camera of the bottom screen (screen = world - camera).
     uint32_t roster, ball, camera;
@@ -46,20 +57,34 @@ struct Table {
     // Dialogue: the letter printer (window, page, flag) and the window's count of letters shown.
     const char* printer;
     uint32_t shown;
+    // The play screen's press serves all its states (a command, the time-out, "Retour au match"). The kick
+    // takes screen x, y, world x, y and 1 for a shot; a penalty's cell takes its area's id,
+    // `light` lights the pressed one. `busy` + 4: a dialogue has the screen.
+    Page play, place, timeout;
+    uint32_t kick, cell, light, busy;
+    uint32_t layout;  // the bottom screen's pictures and touch areas (48 of 0x3C bytes at +0x24)
 };
 
 #if NTR_BP_GAME == 1
 // Inazuma Eleven 1, French cartridge (YEEF): docs/OVERLAYS-IE1.md, docs/modding/MATCH-AI.md ("IE1").
 constexpr Table kFrench = {0x02197960u, 0,           0x021662C0u, 0x02169B44u, 40,          66,
                            0x02169354u, 0x0216A600u, 0x021690F8u, 0x02168CD0u, 64, 61, 62, 60,
-                           0x02129AF4u, 0x020E09E0u, 0x020C4E80u, 0x020C4D98u, false,       "0x02057e80",
-                           0x1E85u};
+                           0x02129AF4u, 0x0212A27Cu, 0x020E09E0u, 0x020C4E80u, 0x020C4D98u, false,       "0x02057e80",
+                           0x1E85u,
+                           {0x02106F64u, {{0, 0x02107A20u}, {}}},
+                           {0x021680F8u, {{9, 0x021683C4u}, {0xB, 0x021684E8u}}},
+                           {0x02167170u, {{7, 0x0216729Cu}, {9, 0x021674A8u}}},
+                           0x0210782Cu, 0x0210D140u, 0x0210D278u, 0x020C4FA0u, 0x020C9BC0u};
 #else
 // Inazuma Eleven 2, French cartridges (BEEF, BEBF): docs/OVERLAYS.md, docs/modding/MATCH-AI.md.
 constexpr Table kFrench = {0x0219B920u, 0x020C44F0u, 0x02169240u, 0x0216CAC4u, 45,          71,
                            0x0216C2D4u, 0x0216D7E0u, 0x0216C0F8u, 0x0216BC90u, 69, 66, 67, 65,
-                           0x0212A908u, 0x020E0300u, 0x020C4940u, 0x020C476Cu, true,        "0x020583a8",
-                           0x1E81u};
+                           0x0212A908u, 0x0212B090u, 0x020E0300u, 0x020C4940u, 0x020C476Cu, true,        "0x020583a8",
+                           0x1E81u,
+                           {0x021075F8u, {{0, 0x021080B4u}, {}}},
+                           {0x0216B214u, {{9, 0x0216B4E0u}, {0xB, 0x0216B604u}}},
+                           {0x0216A0F4u, {{7, 0x0216A220u}, {9, 0x0216A42Cu}}},
+                           0x02107EC0u, 0x0210D79Cu, 0x0210D8D4u, 0x020C49A0u, 0x020C9300u};
 #endif
 
 constexpr uint32_t kShift = NTR_BP_SHIFT;
@@ -73,7 +98,15 @@ constexpr uint16_t kA = IE_BUTTON_A, kB = IE_BUTTON_B, kSelect = IE_BUTTON_SELEC
                    kL = IE_BUTTON_L, kX = IE_BUTTON_X, kY = IE_BUTTON_Y;
 constexpr uint16_t kDpad = kRight | kLeft | kUp | kDown;
 
-constexpr uint32_t kStatePlay = 4, kStateGoal = 0x3D;
+// States of the play screen (+8) and their steps (+0xC).
+constexpr uint32_t kStatePlay = 4, kStatePenalty = 0xF, kStateGoal = 0x3D;
+constexpr uint32_t kStatePlaceText = 7;  // the placement screen: a message, any touch goes on
+constexpr uint32_t kStepCells = 0x34;  // a penalty: "Choisir la zone où tirer!" / "à protéger!"
+// Touch areas (their ids in the layout): "OK" and "back" of a confirmation, a duel's technique list, the
+// time-out (the hand) and the shot at the goal ("T") of open play, "Retour au match" and "Revoir" after a
+// goal, the five cells of a penalty.
+constexpr int kAreaOk = 2, kAreaBack = 3, kAreaTechniques = 4, kAreaTimeout = 0x10, kAreaShoot = 0x11,
+              kAreaGoalBack = 0x15, kAreaGoalReplay = 0x16, kCellFirst = 0x1E, kCellLast = 0x22;
 constexpr int kSlots = 32, kOurs = 16;
 constexpr uint8_t kOrderControlled = 0x0A;  // the game's action for the player the stylus drew a run for
 
@@ -98,8 +131,8 @@ int g_plan_len = 0, g_plan_at = 0;
 // The match.
 int g_selected = -1;     // the player the buttons move (roster index), -1: the module picks
 int g_chase = 0;         // frames left of "go for the ball"
-int g_still = 0;         // frames the ball has not moved (a set piece waits for its kick)
-int32_t g_last_bx = 0, g_last_by = 0;
+int g_still = 0;         // frames nobody has moved: a set piece waits for its kick (in play somebody always moves)
+int64_t g_last_places = 0;
 bool g_marker = false;
 // The delay of a run: the frame the direction was pressed, the player, his last place (logged once
 // he moves that way, for the measures of docs/features/BUTTON-PLAY.md).
@@ -108,10 +141,35 @@ int g_run_player = -1;
 double g_run_x = 0, g_run_y = 0, g_run_dx = 0, g_run_dy = 0;
 int g_marker_x = 0, g_marker_y = 0;
 
+// The game's own action asked for by the buttons: run by the hook on the play screen's update. A run
+// is written again every frame; the others wait (a few frames) for the next update.
+ButtonAct g_act;
+uint64_t g_act_frame = 0;
+// The penalty cell under the cursor, for the game to light; the fields it replaces meanwhile.
+uint32_t g_aim = 0, g_pressed[3] = {};
+uint64_t g_aim_frame = 0;
+bool g_lit = false;
+constexpr uint64_t kActFrames = 6;
+
+// The command chosen with the direction, in the states with touch areas (duels, shots, penalties...).
+struct Area {
+    int id;
+    int x0, y0, x1, y1;
+    int cx() const { return (x0 + x1) / 2; }
+    int cy() const { return (y0 + y1) / 2; }
+};
+constexpr int kMaxAreas = 48;
+int g_choice = 0;           // the id of the area under the cursor, 0: none
+uint32_t g_choices_key = 0;  // which areas it was chosen among
+bool g_cursor = false, g_has_back = false, g_has_techniques = false, g_can_stop = false;
+Area g_cursor_area{};
+bool g_steered = false;     // a direction was held last frame (the cursor moves once a press)
+
 enum class Screen { None, Keyboard, Stylus, Field, Intro, Place, Stats, Play };
 Screen g_screen = Screen::None;
 uint32_t g_play_state = 0;
 bool g_holding = false;  // our team has the ball
+bool g_kicking = false;  // or is about to get it
 
 void push(bool touch, int x, int y, int follow) {
     if (g_plan_len < kMaxSteps) g_plan[g_plan_len++] = {touch, x, y, follow};
@@ -141,6 +199,8 @@ uint32_t screen_of(uint32_t cls, int overlay) {
     return overlay < 0 || overlay_at(at(cls)) == overlay ? obj : 0;
 }
 
+bool is_play(uint32_t cls) { return cls == at(kFrench.play_class) || cls == at(kFrench.shootout_class); }
+
 // --- The match's memory ----------------------------------------------------------------------
 
 struct Player {
@@ -154,7 +214,8 @@ struct Player {
 struct Field {
     Player p[kSlots];
     double bx = 0, by = 0;
-    int holder = -1;  // roster index
+    int holder = -1;    // roster index
+    int receiver = -1;  // the player a kicked ball goes to
     int cx = 0, cy = 0;
 };
 
@@ -179,6 +240,8 @@ void read_field(Field& f) {
     f.by = int32_t(rd32(ball + 4)) / 4096.0;
     f.holder = int32_t(rd32(ball + 0x48u));
     if (f.holder < 0 || f.holder >= kSlots || !f.p[f.holder].on) f.holder = -1;
+    f.receiver = int32_t(rd32(ball + 0x4Cu));
+    if (f.holder >= 0 || f.receiver < 0 || f.receiver >= kSlots || !f.p[f.receiver].on) f.receiver = -1;
     const uint32_t cam = at(kFrench.camera);
     const int a = int32_t(rd32(cam)), b = int32_t(rd32(cam + 4));
     f.cx = kFrench.camera_x_first ? a : b;
@@ -232,12 +295,45 @@ bool direction(uint16_t buttons, float sx, float sy, double& dx, double& dy) {
     return dx || dy;
 }
 
+void act(ButtonAct::Kind kind, int32_t a = 0, int32_t b = 0, int32_t c = 0, int32_t d = 0, int32_t e = 0) {
+    g_act = {kind, {a, b, c, d, e}};
+    g_act_frame = g_frame;
+}
+
 // The game's own order for a run: where to (world pixels), and the action of a stylus-drawn run.
-void order_run(const Field& f, int i, double tx, double ty) {
-    const uint32_t o = f.p[i].order;
-    wr32(o, uint32_t(int32_t(tx * 4096)));
-    wr32(o + 4, uint32_t(int32_t(ty * 4096)));
-    wr8(o + 0x1Cu, kOrderControlled);
+void order_run(const Field&, int i, double tx, double ty) {
+    act(ButtonAct::Run, i, int32_t(tx * 4096), int32_t(ty * 4096));
+}
+
+// The kick of the player who has the ball or is about to get it, to a place of the field.
+void order_kick(const Field& f, double tx, double ty, bool shot) {
+    act(ButtonAct::Kick, int32_t(tx - f.cx), int32_t(ty - f.cy), int32_t(tx * 4096), int32_t(ty * 4096), shot);
+}
+
+// The touch areas shown now, as the game's hit test sees them: one entry an id (a button is drawn as
+// a frame and a text with the same id: the largest is the one touched).
+int read_areas(Area* out) {
+    int n = 0;
+    for (uint32_t i = 0, e = at(kFrench.layout) + 0x24u; i < 48; i++, e += 0x3C) {
+        const int id = rd8(e + 1);
+        if (!id || rd8(e) != 0 || rd8(e + 3) >= 3 || int32_t(rd32(e + 0x2Cu)) > 0) continue;
+        const int px = int32_t(rd32(e + 0xCu)) * 8, py = int32_t(rd32(e + 0x10u)) * 8;
+        const int x1 = int32_t(rd32(e + 0x24u));
+        if (x1 <= 0) continue;
+        const Area a{id, int32_t(rd32(e + 0x1Cu)) + px, int32_t(rd32(e + 0x20u)) + py, x1 + px, int32_t(rd32(e + 0x28u)) + py};
+        if (a.x1 - a.x0 < 7 || a.y1 - a.y0 < 7 || a.cx() < 0 || a.cx() > 255 || a.cy() < 0 || a.cy() > 191) continue;
+        int k = 0;
+        while (k < n && out[k].id != id) k++;
+        if (k == n) out[n++] = a;
+        else if ((a.x1 - a.x0) * (a.y1 - a.y0) > (out[k].x1 - out[k].x0) * (out[k].y1 - out[k].y0)) out[k] = a;
+    }
+    return n;
+}
+
+const Area* find_area(const Area* list, int n, int id) {
+    for (int i = 0; i < n; i++)
+        if (list[i].id == id) return &list[i];
+    return nullptr;
 }
 
 void pass(const Field& f, int h, double dx, double dy, bool aimed) {
@@ -261,7 +357,7 @@ void pass(const Field& f, int h, double dx, double dy, bool aimed) {
         if (score > best) best = score, to = i;
     }
     if (to < 0) return;
-    tap(int(f.p[to].x - f.cx), int(f.p[to].y - 8 - f.cy));
+    order_kick(f, f.p[to].x, f.p[to].y, false);
     char text[64];
     std::snprintf(text, sizeof text, "A: pass %d->%d", f.p[h].slot, f.p[to].slot);
     say(text);
@@ -270,7 +366,7 @@ void pass(const Field& f, int h, double dx, double dy, bool aimed) {
 void shoot(const Field& f, int h) {
     double gx, gy;
     if (!goal(f, gx, gy)) return;
-    tap(int(gx - f.cx), int(gy - f.cy));
+    order_kick(f, gx, gy, false);
     char text[48];
     std::snprintf(text, sizeof text, "B: shot by %d", f.p[h].slot);
     say(text);
@@ -355,6 +451,87 @@ int printer_instead(IeHookCall* call, void*) {
     return IE_HOOK_CONTINUE;
 }
 
+// A routine of the game called from a hook, up to four arguments in registers and two on the stack.
+uint32_t call_game(IeHookCall* call, uint32_t address, const uint32_t (&args)[6]) {
+    Cpu& c = *reinterpret_cast<Cpu*>(call->cpu);
+    const Cpu saved = c;
+    c.r[13] -= 8;
+    wr32(c.r[13], args[4]);
+    wr32(c.r[13] + 4, args[5]);
+    for (int i = 0; i < 4; i++) c.r[i] = args[i];
+    c.r[14] = 0;
+    call_address(c, address);
+    const uint32_t result = c.r[0];
+    c = saved;
+    return result;
+}
+
+// Around the routine that lights the penalty cell under the stylus: it reads the pressed area from the
+// screen, which its touch handler clears on every frame without a touch.
+int light_before(IeHookCall* call, void*) {
+    g_lit = g_aim && g_frame - g_aim_frame <= 1 && valid(call->args[0]);
+    if (!g_lit) return IE_HOOK_CONTINUE;
+    for (int i = 0; i < 3; i++) g_pressed[i] = rd32(call->args[0] + 0x28u + 4 * i);
+    wr32(call->args[0] + 0x28u, 4);
+    wr32(call->args[0] + 0x2Cu, g_aim);
+    wr32(call->args[0] + 0x30u, g_aim);
+    return IE_HOOK_CONTINUE;
+}
+
+int light_after(IeHookCall* call, void*) {
+    for (int i = 0; g_lit && i < 3; i++) wr32(call->args[0] + 0x28u + 4 * i, g_pressed[i]);
+    g_lit = false;
+    return IE_HOOK_CONTINUE;
+}
+
+// What a touch that ends does on that screen in its state now, 0: nothing the buttons call.
+uint32_t press_routine(uint32_t screen) {
+    const uint32_t cls = rd32(screen), state = rd32(screen + 8);
+    if (is_play(cls)) return at(kFrench.play.on[0].press);
+    const Page* page = cls == at(kFrench.place_class) ? &kFrench.place : cls == at(kFrench.timeout_class) ? &kFrench.timeout : nullptr;
+    if (page)
+        for (const auto& on : page->on)
+            if (on.press && on.state == state) return at(on.press);
+    return 0;
+}
+
+// Before the update of a screen of the match: the action the buttons asked for, unless a dialogue
+// has the screen (as the game's own touch handlers check).
+int update_before(IeHookCall* call, void*) {
+    if (g_act.kind == ButtonAct::None) return IE_HOOK_CONTINUE;
+    const uint32_t play = call->args[0];
+    const ButtonAct a = g_act;
+    g_act = {};
+    if (g_frame - g_act_frame > kActFrames || !valid(play) || rd32(at(kFrench.busy) + 4)) return IE_HOOK_CONTINUE;
+    if (a.kind != ButtonAct::Press && !is_play(rd32(play))) return IE_HOOK_CONTINUE;
+    const auto v = [&](int i) { return uint32_t(a.v[i]); };
+    switch (a.kind) {
+        case ButtonAct::Run: {
+            const uint32_t order = rd32(at(kFrench.roster) + 0xFCu * v(0) + 0xECu);
+            if (v(0) >= uint32_t(kSlots) || !valid(order)) break;
+            wr32(order, v(1));
+            wr32(order + 4, v(2));
+            wr8(order + 0x1Cu, kOrderControlled);
+            break;
+        }
+        case ButtonAct::Kick: {
+            const uint32_t done = call_game(call, at(kFrench.kick), {play, v(0), v(1), v(2), v(3), v(4)});
+            if (!done) NTR_LOG("[buttons] f%llu kick refused by the game\n", (unsigned long long)g_frame);
+            break;
+        }
+        case ButtonAct::Press:
+            if (const uint32_t press = press_routine(play)) call_game(call, press, {play, v(0), v(1), 0, 0, 0});
+            break;
+        case ButtonAct::Aim:
+            g_aim = v(0);
+            g_aim_frame = g_frame;
+            break;
+        case ButtonAct::Cell: call_game(call, at(kFrench.cell), {play, v(0), 0, 0, 0, 0}); break;
+        default: break;
+    }
+    return IE_HOOK_CONTINUE;
+}
+
 void add(const char* where, int32_t kind, IeHookFn fn, int32_t* id = nullptr) {
     modhooks::Target target;
     std::string error;
@@ -376,6 +553,21 @@ void button_play_install_hooks() {
     add("FieldMenu_OnTouch", IE_HOOK_PRE, field_menu_before);
     add(kFrench.printer, IE_HOOK_REPLACE, printer_instead, &g_text_hook);
     if (g_text_hook >= 0) modhooks::set_enabled(g_text_hook, g_text_speed != 0);
+    const struct {
+        int overlay;
+        uint32_t update;
+    } screens[] = {{1, kFrench.play.update},
+                   {kFrench.place_overlay, kFrench.place.update},
+                   {kFrench.timeout_overlay, kFrench.timeout.update}};
+    for (const auto& screen : screens) {
+        char where[32];
+        std::snprintf(where, sizeof where, "ov%03d:0x%08x", screen.overlay, unsigned(at(screen.update)));
+        add(where, IE_HOOK_PRE, update_before);
+    }
+    char light[32];
+    std::snprintf(light, sizeof light, "ov001:0x%08x", unsigned(at(kFrench.light)));
+    add(light, IE_HOOK_PRE, light_before);
+    add(light, IE_HOOK_POST, light_after);
 }
 
 void text_speed_set(int speed) {
@@ -387,23 +579,102 @@ void text_speed_set(int speed) {
 
 namespace {
 
+// A screen of the match with touch areas (the placement, the time-out, a duel's commands and
+// techniques, a shot, a block, a confirmation, a penalty's cells, after a goal): the direction moves a cursor over them, A takes the
+// one under it, B goes back, X opens or closes the techniques. False when nothing is shown.
+bool choose(uint16_t pressed, bool aimed, double dx, double dy, uint32_t play) {
+    const uint32_t state = rd32(play + 8);
+    const bool match = is_play(rd32(play)), penalty = match && state == kStatePenalty;
+    Area all[kMaxAreas], list[kMaxAreas];
+    const int count = read_areas(all);
+    const bool cells = penalty && rd32(play + 0xCu) == kStepCells;
+    int n = 0;
+    uint32_t key = state + (match ? 0 : 0x100);
+    int min_y = 255, max_y = 0;
+    for (int i = 0; i < count; i++) {
+        const bool cell = all[i].id >= kCellFirst && all[i].id <= kCellLast;
+        const bool play_icon = all[i].id == 1 || all[i].id == kAreaTimeout || all[i].id == kAreaShoot;
+        if (cells ? !cell : ((match && play_icon) || (penalty && all[i].id > kAreaBack))) continue;
+        list[n++] = all[i];
+        key = key * 31 + uint32_t(all[i].id);
+        min_y = std::min(min_y, all[i].cy());
+        max_y = std::max(max_y, all[i].cy());
+    }
+    if (n == 0) return false;
+    const Area* techniques = match ? find_area(list, n, kAreaTechniques) : nullptr;
+    const Area* back = match ? find_area(list, n, kAreaBack) : nullptr;
+    const Area* ok = match ? find_area(list, n, kAreaOk) : nullptr;
+    const Area* chosen = key == g_choices_key ? find_area(list, n, g_choice) : nullptr;
+    if (!chosen) {  // new areas: OK, the first command, the middle cell
+        chosen = ok;
+        double best = 1e9;
+        for (int i = 0; !ok && i < n; i++) {
+            const Area& a = list[i];
+            const double d = cells ? dist(a.cx(), a.cy(), 128, (min_y + max_y) / 2.0)
+                                   : a.cx() + 4.0 * a.cy() + (&a == techniques || &a == back ? 2000 : 0);
+            if (d < best) best = d, chosen = &a;
+        }
+    }
+    g_choices_key = key;
+    if (aimed && !g_steered) {
+        const Area* next = nullptr;
+        double best = 1e9;
+        for (int i = 0; i < n; i++) {
+            const double vx = list[i].cx() - chosen->cx(), vy = list[i].cy() - chosen->cy();
+            const double along = vx * dx + vy * dy, across = std::fabs(vx * dy - vy * dx);
+            if (list[i].id == chosen->id || along < 4 || across > along * 2.5) continue;
+            if (along + 2 * across < best) best = along + 2 * across, next = &list[i];
+        }
+        if (next) chosen = next;
+    }
+    g_choice = chosen->id;
+    g_cursor_area = *chosen;
+    g_cursor = !cells;  // a cell is lit by the game itself
+    g_has_back = back != nullptr;
+    g_has_techniques = techniques != nullptr;
+    const Area* take = pressed & kA   ? chosen
+                       : pressed & kB ? back
+                       : pressed & kX ? techniques
+                       : match && (pressed & kY) ? find_area(list, n, kAreaGoalReplay)
+                                                 : nullptr;
+    if (take) {
+        if (cells) act(ButtonAct::Cell, take->id);
+        else act(ButtonAct::Press, take->cx(), take->cy());
+        if (take == techniques) g_choices_key = 0;
+        char text[64];
+        std::snprintf(text, sizeof text, "%s %02x (state %x)", cells ? "penalty cell" : "command", unsigned(take->id),
+                      unsigned(state));
+        say(text);
+    } else if (cells && (g_act.kind == ButtonAct::None || g_act.kind == ButtonAct::Aim)) {
+        act(ButtonAct::Aim, chosen->id);
+    }
+    return true;
+}
+
 void match_input(uint16_t& buttons, uint16_t pressed, float sx, float sy, uint32_t play) {
     Field f;
     read_field(f);
     const uint32_t state = rd32(play + 8);
     g_play_state = state;
     g_holding = ours(f, f.holder);
-    const int32_t bx = int32_t(f.bx * 16), by = int32_t(f.by * 16);
-    g_still = bx == g_last_bx && by == g_last_by ? g_still + 1 : 0;
-    g_last_bx = bx;
-    g_last_by = by;
+    // Our player with the ball, or about to get it: the game takes his next kick before the ball is there.
+    const int kicker = g_holding ? f.holder : ours(f, f.receiver) ? f.receiver : -1;
+    g_kicking = kicker >= 0;
+    int64_t places = int64_t(f.bx * 16) * 31 + int64_t(f.by * 16);
+    for (const Player& p : f.p)
+        if (p.on) places = places * 1000003 + int64_t(p.x * 16) * 31 + int64_t(p.y * 16);
+    g_still = places == g_last_places ? g_still + 1 : 0;
+    g_last_places = places;
     // The player the buttons move: ours with the ball, else the one chosen (X), else our field
     // player nearest to the ball.
     if (g_holding) g_selected = f.holder;
     if (!ours(f, g_selected) || (keeper(f, g_selected) && !g_holding)) g_selected = nearest_ours(f, f.bx, f.by, -1);
     const int me = g_selected;
     g_marker = false;
-    if (me >= 0 && state == kStatePlay) {
+    // The bottom screen fades to black around the actions shown in 3D: no marker then.
+    const uint16_t bright = rd16(rd16(0x04000304u) & 0x8000u ? 0x0400106Cu : 0x0400006Cu);
+    const bool dark = bright >> 14 == 2 && (bright & 31) >= 8;
+    if (me >= 0 && state == kStatePlay && !dark) {
         g_marker = true;
         g_marker_x = int(f.p[me].x - f.cx);
         g_marker_y = int(f.p[me].y - f.cy);
@@ -419,12 +690,25 @@ void match_input(uint16_t& buttons, uint16_t pressed, float sx, float sy, uint32
     if (g_plan_at >= g_plan_len) {
         g_plan_len = g_plan_at = 0;
         if (state == kStatePlay) {
-            const bool set_piece = g_still >= 8;  // the game waits for the kick's target
-            if (g_holding && (pressed & kA)) {
-                pass(f, f.holder, dx, dy, aimed);
+            const bool set_piece = g_still >= 4;  // the game waits for the kick's target: no run order then
+            const bool look = buttons & kY;       // Y held: the D-pad moves the view, as on a DS
+            Area areas[kMaxAreas];
+            const int count = read_areas(areas);
+            const Area* timeout = find_area(areas, count, kAreaTimeout);
+            g_can_stop = timeout != nullptr;
+            if (kicker >= 0 && (pressed & kA)) {
+                pass(f, kicker, dx, dy, aimed);
                 g_chase = 0;
-            } else if (g_holding && (pressed & kB)) {
-                shoot(f, f.holder);
+            } else if (kicker >= 0 && (pressed & kB)) {
+                if (const Area* t = find_area(areas, count, kAreaShoot)) {  // the game's own button ("T")
+                    act(ButtonAct::Press, t->cx(), t->cy());
+                    say("B: shot (the game's button)");
+                } else {
+                    shoot(f, kicker);
+                }
+            } else if (timeout && (pressed & kSelect)) {
+                act(ButtonAct::Press, timeout->cx(), timeout->cy());
+                say("Select: time-out");
             } else if (!g_holding && (pressed & kX)) {
                 g_selected = nearest_ours(f, f.bx, f.by, me);  // the next one nearest to the ball
                 g_chase = 0;
@@ -439,7 +723,8 @@ void match_input(uint16_t& buttons, uint16_t pressed, float sx, float sy, uint32
             }
             // The run: the game's own order, every frame the direction is held (not while a set
             // piece waits: the stick then only aims the kick).
-            if (me >= 0 && !set_piece && g_plan_len == 0) {
+            const bool free_act = g_act.kind == ButtonAct::None || g_act.kind == ButtonAct::Run;
+            if (me >= 0 && !set_piece && !look && free_act) {
                 if (aimed) {
                     if (g_run_since < 0 || g_run_player != me || dx * g_run_dx + dy * g_run_dy < 0.7) {
                         g_run_since = int64_t(g_frame);  // a new press, or a turn of more than 45 degrees
@@ -473,17 +758,7 @@ void match_input(uint16_t& buttons, uint16_t pressed, float sx, float sy, uint32
                     g_run_since = -1;
                 }
             }
-        } else if (state == kStateGoal && (pressed & (kA | kY))) {
-            const bool replay = pressed & kY;
-            tap(128, replay ? 63 : 128);
-            say(replay ? "Y: Revoir" : "A: Retour au match");
-        } else if (pressed & (kL | kX | kR)) {
-            const int x = pressed & kL ? 55 : pressed & kR ? 200 : 128;
-            tap(x, 176);
-            char text[48];
-            std::snprintf(text, sizeof text, "command at %d,176 (state %u)", x, unsigned(state));
-            say(text);
-        } else if (pressed & kA) {
+        } else if (!choose(pressed, aimed, dx, dy, play) && (pressed & kA)) {
             // a line of text over the field outside play ("Tir adverse! Que faire?") waits for a touch
             tap(128, 96);
             char text[48];
@@ -491,8 +766,13 @@ void match_input(uint16_t& buttons, uint16_t pressed, float sx, float sy, uint32
             say(text);
         }
     }
-    // The buttons are the module's during a match (the game only reads Start and the debug L + R).
-    buttons &= uint16_t(~(kA | kB | kX | kY | kL | kR | kDpad));
+    g_steered = aimed;
+    // The buttons are the module's during a match (there the game uses the D-pad and A B X Y to move the
+    // view: Y held gives it the D-pad). Start, L and R stay the game's: L or R held for a second starts
+    // the burning phase ("Frénésie").
+    const bool look = buttons & kY;
+    buttons &= uint16_t(~(kA | kB | kX | kY | (look ? 0 : kDpad)));
+    if (g_can_stop) buttons &= uint16_t(~kSelect);
 }
 
 }  // namespace
@@ -503,19 +783,22 @@ bool button_play_input(uint16_t& buttons, bool& touching, int& x, int& y, float 
     g_last_buttons = buttons;
     const uint16_t before = buttons;
     g_screen = Screen::None;
-    g_marker = false;
+    g_marker = g_cursor = g_has_back = g_has_techniques = g_can_stop = false;
+    if (g_act.kind != ButtonAct::None && g_frame - g_act_frame > kActFrames) g_act = {};
     if (touching) {  // the player's own stylus wins
         g_plan_len = g_plan_at = 0;
+        g_act = {};
         g_chase = 0;
         return false;
     }
     uint32_t obj;
-    if ((obj = screen_of(kFrench.play_class, 1)) != 0) {
+    if ((obj = screen_of(kFrench.play_class, 1)) != 0 || (obj = screen_of(kFrench.shootout_class, 1)) != 0) {
         g_screen = Screen::Play;
         match_input(buttons, pressed, stick_x, stick_y, obj);
     } else {
         g_chase = 0;
         g_selected = -1;
+        if (g_act.kind != ButtonAct::Press) g_act = {};
         const bool idle = g_plan_at >= g_plan_len;
         if (idle) g_plan_len = g_plan_at = 0;
         uint16_t used = 0;
@@ -551,14 +834,21 @@ bool button_play_input(uint16_t& buttons, bool& touching, int& x, int& y, float 
                 tap(128, 170);
                 say("A: Continuer (statistics)");
             }
-        } else if (screen_of(kFrench.place_class, kFrench.place_overlay) ||
-                   screen_of(kFrench.timeout_class, kFrench.timeout_overlay)) {  // also the time-out ("Temps mort")
+        } else if ((obj = screen_of(kFrench.place_class, kFrench.place_overlay)) != 0 ||
+                   (obj = screen_of(kFrench.timeout_class, kFrench.timeout_overlay)) != 0) {
+            // The placement and the time-out ("Temps mort"): the cursor on their buttons.
             g_screen = Screen::Place;
-            used = kA | kX | kY;
-            if (idle && (pressed & kA)) {
-                tap(72, 178);
-                say("A: Continuer (placement)");
-            } else if (idle && (pressed & (kX | kY))) {
+            used = kX | kY;
+            double dx, dy;
+            const bool look = buttons & kL, aimed = direction(buttons, stick_x, stick_y, dx, dy) && !look;
+            if (press_routine(obj) && !rd32(at(kFrench.busy) + 4) && choose(pressed, aimed, dx, dy, obj)) {
+                buttons &= uint16_t(~(kA | kB | kL | (look ? 0 : kDpad)));
+            } else if (idle && rd32(obj + 8) == kStatePlaceText && (pressed & kA)) {
+                tap(128, 96);
+                say("A: goes on (placement)");
+            }
+            g_steered = aimed;
+            if (idle && (pressed & (kX | kY))) {
                 Field f;
                 read_field(f);
                 place(f, pressed & kY);
@@ -575,6 +865,7 @@ bool button_play_input(uint16_t& buttons, bool& touching, int& x, int& y, float 
             }
         }
         if (g_plan_len > 0) buttons &= uint16_t(~used);
+        if (g_screen != Screen::Place) g_choices_key = 0;
     }
     if (g_plan_at < g_plan_len) {
         const Step& s = g_plan[g_plan_at++];
@@ -599,8 +890,8 @@ bool button_play_input(uint16_t& buttons, bool& touching, int& x, int& y, float 
     {"keyboard", "Type"},        {"continue", "Continue"},  {"intro", "Next"},
     {"near", "Next to the ball"}, {"away", "Away from the ball"}, {"pass", "Pass"},
     {"shoot", "Shoot"},          {"chase", "Go for the ball"}, {"switch", "Switch player"},
-    {"goal", "Back to the match"}, {"replay", "Replay"},   {"left", "Left"},
-    {"middle", "Middle"},        {"right", "Right"},
+    {"timeout", "Time-out"},      {"choose", "Choose"},     {"back", "Back"},
+    {"techniques", "Techniques"}, {"replay", "Replay"},
 };
 
 int button_play_hints(ButtonHint* out, int max) {
@@ -614,26 +905,25 @@ int button_play_hints(ButtonHint* out, int max) {
         case Screen::Intro: hint("A", "Next"); break;
         case Screen::Stats: hint("A", "Continue"); break;
         case Screen::Place:
-            hint("A", "Continue");
+            hint("A", g_choices_key ? "Choose" : "Continue");
             hint("X", "Next to the ball");
             hint("Y", "Away from the ball");
             break;
         case Screen::Play:
             if (g_play_state == kStatePlay) {
-                if (g_holding) {
+                if (g_kicking) {
                     hint("A", "Pass");
                     hint("B", "Shoot");
                 } else {
                     hint("A", "Go for the ball");
                     hint("X", "Switch player");
                 }
-            } else if (g_play_state == kStateGoal) {
-                hint("A", "Back to the match");
-                hint("Y", "Replay");
-            } else {
-                hint("L", "Left");
-                hint("X", "Middle");
-                hint("R", "Right");
+                if (g_can_stop) hint("SELECT", "Time-out");
+            } else if (g_choices_key) {
+                hint("A", "Choose");
+                if (g_has_back) hint("B", "Back");
+                if (g_has_techniques) hint("X", "Techniques");
+                if (g_play_state == kStateGoal) hint("Y", "Replay");
             }
             break;
         default: break;
@@ -648,12 +938,34 @@ bool button_play_marker(int& x, int& y) {
     return x >= -8 && x < 264 && y >= -8 && y < 200;
 }
 
+bool button_play_cursor(int& x, int& y, int& w, int& h) {
+    if (!g_cursor) return false;
+    const Area& a = g_cursor_area;
+    x = std::max(a.x0, 0);
+    y = std::max(a.y0, 0);
+    w = std::min(a.x1, 255) + 1 - x;
+    h = std::min(a.y1, 191) + 1 - y;
+    return true;
+}
+
+ButtonAct button_play_act() { return g_act_frame == g_frame ? g_act : ButtonAct{}; }
+
+void button_play_replay(ButtonAct a) {
+    g_frame++;
+    if (a.kind == ButtonAct::None) return;
+    g_act = a;
+    g_act_frame = g_frame;
+}
+
 #else  // a game without the tables (IE1 Japanese)
 
 void button_play_install_hooks() {}
 bool button_play_input(uint16_t&, bool&, int&, int&, float, float) { return false; }
 int button_play_hints(ButtonHint*, int) { return 0; }
 bool button_play_marker(int&, int&) { return false; }
+bool button_play_cursor(int&, int&, int&, int&) { return false; }
+ButtonAct button_play_act() { return {}; }
+void button_play_replay(ButtonAct) {}
 void text_speed_set(int) {}
 
 #endif

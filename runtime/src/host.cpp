@@ -581,6 +581,7 @@ struct ReplayInput {
     bool pen = false;
     int16_t x = 0, y = 0;
     bool mod_point = false;  // x, y: a native mod's touch point (already on the 256x192 screen)
+    ButtonAct act;           // what the buttons asked the match for (button_play.h)
 };
 struct GoalReplayHost {
     uint64_t game_frame = 0;
@@ -1292,7 +1293,7 @@ void record_frame_input() {
     while (!g_replay.inputs.empty() && g_replay.inputs.back().first >= g_replay.game_frame) g_replay.inputs.pop_back();
     const bool mod_point = g_mod_in.on && g_mod_in.moved;
     const int x = mod_point ? g_mod_in.x : g_in.touch_x, y = mod_point ? g_mod_in.y : g_in.touch_y;
-    g_replay.inputs.push_back({g_replay.game_frame, {held_buttons(), pen_down(), int16_t(x), int16_t(y), mod_point}});
+    g_replay.inputs.push_back({g_replay.game_frame, {held_buttons(), pen_down(), int16_t(x), int16_t(y), mod_point, button_play_act()}});
     while (g_replay.inputs.size() > kReplayInputFrames) g_replay.inputs.pop_front();
 }
 
@@ -3743,6 +3744,28 @@ void dismiss_second_window() {
     NTR_LOG("[host] second window closed; back to a single window\n");
 }
 
+// Playing with the buttons, on the bottom screen in the second window: the player they move (a yellow
+// arrow) and the command under the cursor (a yellow frame), as the main window draws them.
+void draw_button_play_in(SDL_Renderer* r, const SDL_FRect& dst) {
+    if (!button_play_on() || g_replay.active) return;
+    const int m = std::max(0, g_sub.tex_margin >= 0 ? g_sub.tex_margin : g_video.margin[1]);
+    const float sx = dst.w / float(kScreenWidth + 2 * m), sy = dst.h / float(kScreenHeight);
+    int x, y, w, h;
+    if (button_play_marker(x, y)) {
+        const float s = 5 * sy, cx = dst.x + (x + m) * sx, top = dst.y + (y - 26) * sy;
+        const SDL_FColor yellow{1.0f, 0.83f, 0.3f, 1.0f};
+        const SDL_Vertex v[3] = {{{cx - s, top - s * 1.6f}, yellow, {}}, {{cx + s, top - s * 1.6f}, yellow, {}}, {{cx, top}, yellow, {}}};
+        SDL_RenderGeometry(r, nullptr, v, 3, nullptr, 0);
+    }
+    if (button_play_cursor(x, y, w, h)) {
+        SDL_SetRenderDrawColor(r, 255, 211, 77, 255);
+        for (float i = 0; i < 2 * sy; i++) {
+            const SDL_FRect box{dst.x + (x + m) * sx + i, dst.y + y * sy + i, w * sx - 2 * i, h * sy - 2 * i};
+            SDL_RenderRect(r, &box);
+        }
+    }
+}
+
 void draw_second_window(bool dimmed) {
     if (!g_sub.renderer) return;
     SDL_Renderer* r = g_sub.renderer;
@@ -3793,6 +3816,7 @@ void draw_second_window(bool dimmed) {
         } else if (dst.w > 0.0f && dst.h > 0.0f) {
             SDL_RenderTexture(r, g_sub.tex, nullptr, &dst);
         }
+        if (!dimmed && which == 1) draw_button_play_in(r, dst);
         if (!dimmed && which == 1) draw_stylus_cursor_in(r, dst);
     }
     if (dimmed) {
@@ -5469,7 +5493,17 @@ void draw_imgui_overlays() {
             }
         }
     }
-    const bool draw_marker = !markers.empty();
+    std::vector<std::array<float, 5>> cursors;  // x, y, width, height, scale: the command under the cursor
+    if (int cx, cy, cw, ch; button_play_on() && !g_replay.active && button_play_cursor(cx, cy, cw, ch)) {
+        for (const bool twice : {false, true}) {
+            SDL_FRect r;
+            if (!screen_rect(1, r, twice)) continue;
+            const int m = std::max(0, g_video.margin[1]);
+            const float sx = r.w / float(kScreenWidth + 2 * m), sy = r.h / float(kScreenHeight);
+            cursors.push_back({r.x + (cx + m) * sx, r.y + cy * sy, cw * sx, ch * sy, sy});
+        }
+    }
+    const bool draw_marker = !markers.empty() || !cursors.empty();
     SDL_FRect hints_area{};
     const bool draw_hints = !hints.empty() && button_hints_area(hints_area);
     if (!draw_touch && !draw_banner && !draw_notice && !draw_chat && !draw_badge && !draw_online && !draw_loading &&
@@ -5478,6 +5512,7 @@ void draw_imgui_overlays() {
     ensure_ui();
     ui::begin_overlay_frame(g_video.renderer);
     for (const auto& mk : markers) ui::player_marker(mk[0], mk[1], mk[2]);
+    for (const auto& c : cursors) ui::command_cursor(c[0], c[1], c[2], c[3], c[4]);
     if (draw_hints) ui::button_hints(g_app.config, hints, hints_area.x, hints_area.y, hints_area.w, hints_area.h);
     if (draw_mods) {  // first: the game's own notices go over them
         ImDrawList* list = ImGui::GetBackgroundDrawList();
@@ -8048,6 +8083,8 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     if (!replaying) {  // a goal replay: the recorded inputs already hold what the mods made of them
         mod_input_tick();
         discord_frame(g_clock.frame);
+    } else {
+        button_play_replay(g_replay.now.act);
     }
     tick_online();
     tick_online_boot();
