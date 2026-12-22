@@ -8,7 +8,7 @@ fixed, the same NTR_SAVE each time: another save changes the title screen and so
   notes   the emulated driver's notes, from its SND trace (NTR_DUMP_SND=1, emulated run), against
           the native player's (tools/tests/cpp/native_sound_render.cpp writes them):
           python3 compare_native_sound.py notes <emulated.log> <sound.pkb> <M206> <notes.tsv>
-          -> notes matched, timing, pitch (cents), channel volume against the native level
+          -> notes matched, timing, pitch (cents), channel volume
   music   the music alone, in three WAV recordings of the run (NTR_WAV): emulated
           (NTR_NATIVE_SOUND=0), native (=1) and native muted (=mute: the rest of the sound only):
           python3 compare_native_sound.py music <emulated.wav> <native.wav> <muted.wav> <first> <last>
@@ -95,7 +95,7 @@ def notes(args) -> int:
     for line in open(args.notes):
         f = line.rstrip("\n").split("\t")
         if int(f[5]) >= 0:
-            nat.append((int(f[0]) / args.rate, int(f[5]), float(f[6]), float(f[7]) * 127, int(f[8])))
+            nat.append((int(f[0]) / args.rate, int(f[5]), float(f[6]), int(f[7]), int(f[8])))
     if not emu or not nat:
         print("no notes to compare")
         return 1
@@ -142,7 +142,7 @@ def notes(args) -> int:
 
 
 SFX_BANK = re.compile(r"\[sfx\] (?:bank (\S+) at|(\S+) [0-9A-F]{4}:\d+ native \(bank at) ([0-9A-F]{8}), (\d+) bytes")
-SFX_NOTE = re.compile(r"\[sfx\] note (\S+) (-?\d+) ([\d.]+) ([\d.]+) (\d+) @(\d+)")
+SFX_NOTE = re.compile(r"\[sfx\] note (\S+) (-?\d+) ([\d.]+) (\d+) (\d+) @(\d+)")
 
 
 def sfx(args) -> int:
@@ -159,7 +159,7 @@ def sfx(args) -> int:
             continue
         m = SFX_NOTE.search(line)
         if m and int(m.group(2)) >= 0:
-            nat.append((int(m.group(6)) / DS_RATE, m.group(1), float(m.group(3)), float(m.group(4)) * 127, int(m.group(5))))
+            nat.append((int(m.group(6)) / DS_RATE, m.group(1), float(m.group(3)), int(m.group(4)), int(m.group(5))))
 
     def bank_of(addr: int, pos: int) -> str | None:
         best = None

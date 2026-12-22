@@ -106,12 +106,9 @@ int main(int argc, char** argv) {
     std::printf("%zu frames at %.0f Hz, peak %.3f\n", frames, opt.rate, peak);
     if (opt.keep_notes) {
         std::FILE* n = std::fopen(argv[8], "w");
-        for (const NoteEvent& e : player.notes())
-        {
-            std::fprintf(n, "%llu\t%u\t%u\t%u\t%u\t%d\t%.3f\t%.5f\t%u\t", (unsigned long long)e.frame, e.track, e.key,
-                         e.velocity, e.program, e.sample, e.hz, e.gain, e.pan);
-            for (size_t k = 0; k < e.levels.size(); k++) std::fprintf(n, "%s%.4f", k ? "," : "", e.levels[k]);
-            std::fprintf(n, "\n");
+        for (const NoteEvent& e : player.notes()) {
+            std::fprintf(n, "%llu\t%u\t%u\t%u\t%u\t%d\t%.3f\t%u\t%u\n", (unsigned long long)e.frame, e.track, e.key,
+                         e.velocity, e.program, e.sample, e.hz, unsigned(e.volume), unsigned(e.pan));
         }
         std::fclose(n);
     }

@@ -6,8 +6,8 @@ the sound effects native): the title screen's jingle (3D_901.SED, a sound effect
 over six seconds) starts at frame 2504. A first run saves slot 1 at frame 2600, while it plays,
 and goes on 300 frames without input (the route has none then), recording its sound (NTR_WAV); a
 second run loads the state at frame 10 and plays 300 frames more. The second run's sound after the load, the rest of the sound
-effect included, must be the first run's after its save: the native players (section NSFX of the
-state, after the music's NMUS) and the DS channels are restored together.
+effect included, must be the first run's after its save: the native players (section NSND of the
+state) and the DS channels are restored together.
 
 Integration test, like test_ie2_newgame.py: skipped without build/cmake-rel-ie2fr/game/ie2(.exe)
 and its ie2firestorm.pak. About a minute.
@@ -35,14 +35,14 @@ class NativeSfxStateTest(unittest.TestCase):
             out = music_state.NativeMusicStateTest.run_game(first, NTR_INPUT=";".join(steps), NTR_STATE_SAVE=SAVE_FRAME,
                                                 NTR_EXIT_FRAME=SAVE_FRAME + AFTER, NTR_WAV=first / "a.wav")
             self.assertIn("slot 1 saved", out, out[-2000:])
-            self.assertRegex(out, r"\[sfx\] [1-9]\d* sound\(s\) saved in the state", out[-2000:])
+            self.assertRegex(out, r"\[sfx\] [1-9]\d* native player\(s\) saved in the state", out[-2000:])
             second = Path(tmp) / "second"
             shutil.copytree(first, second)
             out = music_state.NativeMusicStateTest.run_game(second, NTR_STATE_LOAD=10, NTR_STATE_VERIFY=1, NTR_EXIT_FRAME=10 + AFTER,
                                                 NTR_WAV=second / "b.wav")
             self.assertIn("slot 1 loaded", out, out[-2000:])
             self.assertIn("[state] roundtrip identical", out, out[-2000:])
-            self.assertRegex(out, r"\[sfx\] ([1-9]\d*) sound\(s\) in the state, \1 restored", out[-2000:])
+            self.assertRegex(out, r"\[sfx\] ([1-9]\d*) native player\(s\) in the state, \1 restored", out[-2000:])
             a, b = music_state.samples(first / "a.wav"), music_state.samples(second / "b.wav")
             # all but the first 2 frames after the load: the rest of the jingle, then the title screen
             after = b[-(AFTER - 2) * FRAME_BYTES:]

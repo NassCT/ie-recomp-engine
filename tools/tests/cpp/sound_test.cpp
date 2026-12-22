@@ -638,6 +638,159 @@ void test_stream_replace() {
     reset();
 }
 
+// --- native music and sound effects ---------------------------------------------------------
+//
+// The driver's data as arm7_sound.cpp reads it: its globals, one voice (channel 5), its sound effect
+// players, the one that plays with its group and track, a bank and a sound effect file.
+constexpr uint32_t kDse = kRam + 0x100000, kPlayer = kRam + 0x110010, kTrack = kRam + 0x112000, kGroup = kRam + 0x112100;
+constexpr uint32_t kBankObject = kRam + 0x112200, kBank = kRam + 0x120000, kEffects = kRam + 0x130000;
+constexpr uint32_t kVoice5 = kDse + 0x740 + 5 * 0x15C;
+
+void text(uint32_t at, const char* s) {
+    for (uint32_t k = 0; s[k]; k++) wr8(at + k, uint8_t(s[k]));
+}
+
+// Returns the address of the bank's sample: 512 PCM16 samples, a looped square wave.
+uint32_t put_driver() {
+    for (uint32_t a = kDse; a < kEffects + 0x1000; a += 4) wr32(a, 0);
+    // the bank: one sample, one program with one split
+    text(kBank, "swdl");
+    wr16(kBank + 0x0C, 0x415), wr16(kBank + 0x0E, 0x0A00);
+    text(kBank + 0x20, "TEST_SE.SWD");
+    wr16(kBank + 0x46, 1), wr16(kBank + 0x48, 1);
+    uint32_t p = kBank + 0x50;
+    const auto chunk = [&](const char* label, uint32_t size) {
+        text(p, label);
+        wr32(p + 12, size);
+        const uint32_t body = p + 16;
+        p = (body + size + 15) & ~15u;
+        return body;
+    };
+    const uint32_t wavi = chunk("wavi", 0x50);
+    wr16(wavi, 0x10);
+    wr16(wavi + 0x10 + 0x12, 0x100), wr8(wavi + 0x10 + 0x15, 1);
+    wr32(wavi + 0x10 + 0x20, 32728), wr32(wavi + 0x10 + 0x2C, 256);
+    const uint32_t prgi = chunk("prgi", 0x90);
+    wr16(prgi, 0x10);
+    const uint32_t program = prgi + 0x10, split = program + 0x20;
+    wr16(program + 2, 1), wr8(program + 4, 127), wr8(program + 5, 64);
+    wr8(split + 5, 127), wr8(split + 9, 127), wr8(split + 0x18, 127), wr8(split + 0x19, 64);
+    wr8(split + 0x20, 1), wr8(split + 0x21, 1), wr8(split + 0x2B, 127), wr8(split + 0x2D, 127);
+    const uint32_t pcmd = chunk("pcmd", 1024);
+    for (uint32_t i = 0; i < 512; i++) wr16(pcmd + i * 2, uint16_t(int16_t(i / 32 % 2 ? 8000 : -8000)));
+    chunk("eod ", 0);
+    wr32(kBank + 8, p - kBank);
+    // one effect: bank, program, octave, volume, a long note at key 60, a pause, the end
+    text(kEffects, "sedl");
+    wr16(kEffects + 0x0C, 0x415), wr16(kEffects + 0x0E, 0x0A00);
+    text(kEffects + 0x20, "TEST_SE.SED");
+    wr16(kEffects + 0x30, 1), wr16(kEffects + 0x40, 0x50);
+    const uint32_t entry = kEffects + 0x50, trk = entry + 0x30;
+    wr16(entry + 2, 48), wr8(entry + 6, 1), wr8(entry + 7, 1);
+    text(trk, "trk ");
+    wr8(trk + 8, 4), wr32(trk + 12, 4 + 18);
+    const uint8_t events[18] = {0xA8, 0x0A, 0x00, 0xAC, 0, 0xA0, 5, 0xE0, 127, 127, 0xE0, 0, 0xFF, 0xFF, 0x93, 0xFF, 0x7F, 0x98};
+    for (uint32_t i = 0; i < 18; i++) wr8(trk + 20 + i, events[i]);
+    text(trk + 16 + 24, "eoc ");
+    wr32(kEffects + 8, trk + 0x40 - kEffects);
+    // the driver
+    wr8(kDse, 1), wr16(kDse + 0x28, 10000), wr16(kDse + 0x732, 16);
+    wr32(kDse + 0x66C, kPlayer);
+    for (uint32_t i = 0; i < 16; i++) wr16(kDse + 0x740 + i * 0x15C + 8, uint16_t(i));
+    text(kPlayer - 0x10, "eseq");
+    wr32(kPlayer - 0x0C, 2);
+    wr8(kPlayer + 4, 1), wr8(kPlayer + 5, 1), wr8(kPlayer + 0x0F, 1);
+    wr32(kPlayer + 0x1C, kEffects), wr32(kPlayer + 0x20, entry), wr32(kPlayer + 0x24, kGroup), wr32(kPlayer + 0x28, 0x0A00);
+    wr32(kPlayer + 0x30, 1000), wr32(kPlayer + 0x34, 2), wr32(kPlayer + 0x3C, 460000), wr32(kPlayer + 0x48, 0x1000000);
+    wr32(kPlayer + 0xA8 + 0x18, trk + 20), wr32(kPlayer + 0xA8 + 0x1C, trk + 20 + 17), wr32(kPlayer + 0xA8 + 0x0C, 0x7FFE);
+    wr8(kGroup + 7, 64), wr8(kGroup + 8, 127);
+    wr32(kTrack + 0xBC, kBankObject), wr32(kTrack + 0xC4, kGroup);
+    wr32(kBankObject, kBank);
+    wr32(kVoice5 + 0x30, pcmd), wr32(kVoice5 + 0x14C, 0x8017F), wr32(kVoice5 + 0x158, kTrack);
+    return pcmd;
+}
+
+double loudness(const std::vector<int16_t>& out, size_t from, size_t to) {
+    double sum = 0;
+    for (size_t i = from * 2; i < to * 2 && i < out.size(); i++) sum += double(out[i]) * out[i];
+    return std::sqrt(sum / double((to - from) * 2));
+}
+
+// A few frames, the driver counting its ticks as long as the effect is not suspended.
+std::vector<int16_t> frames(int count) {
+    static double ticks = 0;
+    std::vector<int16_t> out;
+    for (int i = 0; i < count; i++) {
+        const std::vector<int16_t> part = run(546);
+        out.insert(out.end(), part.begin(), part.end());
+        ticks += 546 / 327.25;
+        if (rd8(kPlayer + 5)) wr32(kPlayer + 0x34, rd32(kPlayer + 0x34) + uint32_t(ticks));
+        ticks -= std::floor(ticks);
+    }
+    return out;
+}
+
+// The driver sets channel 5 up with the sample and starts it; the first 4 frames.
+std::vector<int16_t> play_effect(uint32_t sample) {
+    send({setup_pcm(5, 1, sample, 1, 0, 256, 127, 0, 0x200, 64), start(1u << 5)});
+    return frames(4);
+}
+
+void test_native() {
+    uint32_t sample = put_driver();
+    sound_set_native(false, false);
+    const std::vector<int16_t> emulated = play_effect(sample);
+    reset();
+    const double level = loudness(emulated, 100, 2000);
+    expect(level > 1000, "native sound off: the channel is heard");
+    sound_set_native(true, false);
+    put_driver();
+    // at the DS mixer's own rate and full volume, nothing to interpolate: the same samples
+    expect(play_effect(sample) == emulated, "native sound on: the same sound");
+    // the game's volume is followed (the channel's own does not count any more)
+    wr8(kGroup + 8, 64);
+    frames(3);
+    const double half = loudness(frames(3), 0, 1500) / level;
+    expect(std::fabs(half - 0.25) < 0.03, "the group's volume at half: a quarter of the level");
+    // the driver suspends the effect, then goes on with it
+    wr8(kGroup + 8, 127), wr8(kPlayer + 5, 0);
+    frames(2);
+    expect(loudness(frames(3), 0, 1500) == 0, "suspended: silent");
+    wr8(kPlayer + 5, 1);
+    wr32(kPlayer + 0x34, rd32(kPlayer + 0x34) + 1);  // in the tick that starts its channel again
+    expect(loudness(play_effect(sample), 200, 2000) > level * 0.9, "it goes on: heard again");
+    // the channel goes to something else of the game's: the effect's sound ends
+    const uint32_t other = kRam + 0x10000;
+    for (uint32_t i = 0; i < 64; i++) wr16(other + i * 2, 0);
+    send({setup_pcm(5, 1, other, 1, 0, 32, 127, 0, 0x200, 64), start(1u << 5)});
+    frames(1);
+    expect(loudness(frames(3), 0, 1500) == 0, "its channel taken: the effect ends");
+    reset();
+    // whatever cannot be followed is heard on its channel, exactly as with the native sound off
+    const auto same_as_emulated = [&](const char* what) {
+        sound_set_native(false, false);
+        sound_set_native(true, false);
+        const std::vector<int16_t> out = play_effect(sample);
+        expect(out == emulated, what);
+        reset();
+    };
+    wr16(kBank + 0x0C, 0x414);
+    same_as_emulated("a bank of another version: the channel plays");
+    sample = put_driver();
+    wr32(kBankObject, 0);
+    same_as_emulated("no bank: the channel plays");
+    sample = put_driver();
+    wr32(kEffects + 0x50 + 0x30, 0);
+    same_as_emulated("a sequence that cannot be read: the channel plays");
+    sample = put_driver();
+    wr32(kVoice5 + 0x30, sample + 8);
+    same_as_emulated("a channel that is not the driver's (a stream): it plays");
+    sample = put_driver();
+    wr8(kDse, 0);
+    same_as_emulated("no driver: the channel plays");
+    sound_set_native(false, false);
+}
+
 }  // namespace
 
 int main() {
@@ -671,6 +824,7 @@ int main() {
     test_music_decode();
     test_music_replace();
     test_stream_replace();
+    test_native();
     if (g_failures == 0) std::printf("ok\n");
     return g_failures == 0 ? 0 : 1;
 }

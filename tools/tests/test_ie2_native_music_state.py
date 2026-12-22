@@ -5,7 +5,7 @@ The route of test_ie2_newgame.py with [audio] native_sound on (NTR_NATIVE_SOUND=
 cutscene's track (M206) plays from about frame 7300. A first run saves slot 1 at frame 9000 and
 goes on to 9400 without input, recording its sound (NTR_WAV); a second run loads the state at
 frame 10 and plays 400 frames more, recording too. The second run's sound after the load must be the first
-run's after its save, sample for sample: the native player (section NMUS of the state) and the
+run's after its save, sample for sample: the native player (section NSND of the state) and the
 DS channels are restored together. NTR_STATE_VERIFY also checks that the state loaded and saved
 again is the same bytes.
 
