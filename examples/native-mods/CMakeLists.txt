@@ -18,8 +18,10 @@ function(ie_native_mod folder library)
     add_library(${library} MODULE ${ARGN})
     target_include_directories(${library} PRIVATE "${IE_MOD_API_DIR}")
     # The same file name on every platform: <library>.dll, .so or .dylib (mod.json's "library").
-    set_target_properties(${library} PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY "${out}/native"
-                          RUNTIME_OUTPUT_DIRECTORY "${out}/native")
+    # "$<1:...>": multi-config generators (Visual Studio) would otherwise add a Debug/ or Release/
+    # folder under native/.
+    set_target_properties(${library} PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY "$<1:${out}/native>"
+                          RUNTIME_OUTPUT_DIRECTORY "$<1:${out}/native>")
     if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         target_compile_options(${library} PRIVATE -Wall -Wextra -Werror)
     endif()
