@@ -101,7 +101,7 @@ class LayoutTest(unittest.TestCase):
         for path in one.keys() & two.keys():
             self.assertEqual((one[path].type, one[path].count), (two[path].type, two[path].count), path)
         self.assertLessEqual(set(two) - set(one), {"header.unlocked", "options.volume_a", "options.volume_b", "sound.effects",
-                                                   "sound.music_number"})
+                                                   "sound.music_number", "players_away"})
 
     def test_a_wrong_table_is_refused(self) -> None:
         text = (LAYER / "layout" / "ie1.tsv").read_text(encoding="utf-8")

@@ -1,10 +1,13 @@
 #include "../game/save_vault.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <optional>
+#include <thread>
+#include <utility>
 
 #ifdef _WIN32
 #include <io.h>
@@ -45,6 +48,30 @@ std::optional<std::string> read_file(const fs::path& path) {
     if (!ok) return std::nullopt;
     return bytes;
 }
+
+// The same, with some patience for a file another program holds for a moment (an antivirus, a
+// synchronised folder): about a second.
+std::optional<std::string> read_file_waiting(const fs::path& path) {
+    std::optional<std::string> bytes = read_file(path);
+    for (int n = 0; !bytes && n < 10 && is_file(path); n++) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        bytes = read_file(path);
+    }
+    return bytes;
+}
+
+// What a file holds, in short. Not a CRC32: a save is full of its own CRC32s, and an edit that
+// puts them right can leave the CRC32 of the whole unchanged.
+std::string fingerprint(const std::optional<std::string>& bytes) {
+    if (!bytes) return "none";
+    uint64_t hash = 0xcbf29ce484222325u;  // FNV-1a
+    for (const char c : *bytes) hash = (hash ^ uint8_t(c)) * 0x100000001b3u;
+    char text[48];
+    std::snprintf(text, sizeof text, "%016llx-%zu", static_cast<unsigned long long>(hash), bytes->size());
+    return text;
+}
+
+constexpr size_t kSetAsideKept = 20;
 
 // Written to <path>.tmp, handed to the disk, then renamed over `path`: a crash or a power cut
 // leaves the old file or the new one, never a part of it.
@@ -125,7 +152,16 @@ bool SaveVault::write_ours(const Image& image, const SaveInfo& info, std::string
 }
 
 bool SaveVault::write_sav(const Image& image, std::string& error) {
-    return write_file(sav_, image.data(), image.size(), error);
+    if (!write_file(sav_, image.data(), image.size(), error)) return false;
+    print_ = fingerprint(std::string(image.begin(), image.end()));
+    return true;
+}
+
+// The .sav now; what it was when it was last seen if another program holds it.
+std::string SaveVault::sav_print() {
+    const std::optional<std::string> bytes = read_file_waiting(sav_);
+    if (bytes || !is_file(sav_)) print_ = fingerprint(bytes);
+    return print_;
 }
 
 void SaveVault::set_aside(const fs::path& file, const char* why, std::vector<std::string>& notes) {
@@ -144,7 +180,23 @@ void SaveVault::set_aside(const fs::path& file, const char* why, std::vector<std
                         utf8_string(to.filename()));
     } else {
         notes.push_back(error);
+        return;
     }
+    // One of these for each edit, import or download: the oldest of the same kind go.
+    std::vector<fs::path> kept;
+    std::error_code ec;
+    for (const fs::directory_entry& entry : fs::directory_iterator(history_dir(), ec)) {
+        if (utf8_string(entry.path().filename()).rfind(std::string(why) + "-", 0) == 0) kept.push_back(entry.path());
+    }
+    std::sort(kept.begin(), kept.end(), [&](const fs::path& a, const fs::path& b) {
+        const auto key = [&](const fs::path& file) {  // the date, then the number after it
+            const std::string name = utf8_string(file.filename()).substr(std::string(why).size() + 1);
+            const std::string number = name.size() > 16 && name[15] == '-' ? name.substr(16) : "0";
+            return std::pair(name.substr(0, 15), std::strtoul(number.c_str(), nullptr, 10));
+        };
+        return key(a) < key(b);
+    });
+    for (size_t k = 0; k + kSetAsideKept < kept.size(); k++) fs::remove(kept[k], ec);
 }
 
 // The newest copy of the history that still reads, set-aside files left out.
@@ -162,7 +214,7 @@ bool SaveVault::newest_copy(Image& image, std::string& name) const {
         Image found;
         if (it->extension() == ".iesave") found = decode(*bytes).status == DecodeStatus::Ok ? decode(*bytes).image : Image();
         else if (it->extension() == ".sav") found = to_image(*bytes);
-        if (found.size() != kImageSize || image_health(found) == Health::Broken) continue;
+        if (found.size() != kImageSize || !image_usable(found)) continue;
         image = std::move(found);
         name = utf8_string(it->filename());
         return true;
@@ -173,21 +225,31 @@ bool SaveVault::newest_copy(Image& image, std::string& name) const {
 SaveVault::Opened SaveVault::open() {
     Opened out;
     std::string error;
-    const std::optional<std::string> sav_bytes = read_file(sav_);
-    const std::optional<std::string> our_bytes = read_file(ours_);
-    const std::optional<std::string> part = read_file(part_);
+    const std::optional<std::string> sav_bytes = read_file_waiting(sav_);
+    const bool locked = !sav_bytes && is_file(sav_);
+    const std::optional<std::string> our_bytes = read_file_waiting(ours_);
+    const std::optional<std::string> part = read_file_waiting(part_);
+    if (!locked) print_ = fingerprint(sav_bytes);
 
     const Image sav = sav_bytes ? to_image(*sav_bytes) : Image();
     const bool sav_whole = sav.size() == kImageSize;
     const Decoded ours = our_bytes ? decode(*our_bytes) : Decoded();
     const bool ours_good = our_bytes && ours.status == DecodeStatus::Ok;
     if (our_bytes && !ours_good) out.notes.push_back(utf8_string(ours_.filename()) + ": " + ours.error);
-    const bool cut_commit = ours_good && part && *part == std::to_string(image_checksum(ours.image));
+    // Nothing but that commit may have happened: the .sav is still the one it was replacing.
+    const bool cut_commit = ours_good && part && *part == std::to_string(image_checksum(ours.image)) + " " + print_;
 
     const auto take = [&](Source source, const Image& image) {
         out.source = source;
         out.image = image;
     };
+    if (locked) {
+        // There, but not to be read: neither a removed game nor something to write over.
+        out.notes.push_back(utf8_string(sav_.filename()) + " is held by another program" +
+                            (ours_good ? ": our file is used" : " and there is no other file"));
+        if (ours_good) take(Source::Ours, ours.image);
+        return out;
+    }
     if (ours_good && sav_whole && ours.image == sav) {
         take(Source::Ours, sav);
     } else if (cut_commit) {
@@ -199,35 +261,31 @@ SaveVault::Opened SaveVault::open() {
             std::error_code ec;
             fs::remove(ours_, ec);
         }
-    } else if (sav_whole && (image_health(sav) != Health::Broken || !ours_good || image_health(ours.image) == Health::Broken)) {
-        // Whatever the .sav holds is the player's choice; a broken one is only refused when there
-        // is better, and the game itself decides what to do with it.
-        Image better;
-        std::string name;
-        if (image_health(sav) == Health::Broken && newest_copy(better, name)) {
-            set_aside(sav_, "damaged", out.notes);
-            out.notes.push_back("the .sav is damaged: taken back from history/" + name);
-            take(Source::Repaired, better);
-        } else {
-            take(Source::Import, sav);
-        }
+    } else if (sav_whole && image_usable(sav)) {
+        // Whatever the .sav holds is the player's choice.
+        take(Source::Import, sav);
         if (our_bytes) set_aside(ours_, ours_good ? "replaced" : "damaged", out.notes);
-    } else if (ours_good) {
+    } else if (ours_good && image_usable(ours.image)) {
         set_aside(sav_, "damaged", out.notes);
         out.notes.push_back("the .sav is damaged: taken back from " + utf8_string(ours_.filename()));
         take(Source::Repaired, ours.image);
     } else {
-        // The .sav is cut and our file is not there or not right.
-        set_aside(sav_, "damaged", out.notes);
-        if (our_bytes) set_aside(ours_, "damaged", out.notes);
+        // The .sav is damaged and our file is not there or not right. The history is only used when
+        // our file is there: without it nothing says that the copies are those of this .sav (a save
+        // of the same name can have been deleted and another one imported since).
         Image better;
         std::string name;
-        if (newest_copy(better, name)) {
+        if (our_bytes && newest_copy(better, name)) {
+            set_aside(sav_, "damaged", out.notes);
             out.notes.push_back("the .sav is damaged: taken back from history/" + name);
             take(Source::Repaired, better);
+        } else if (sav_whole) {
+            take(Source::Import, sav);  // the game itself says what is wrong with it
         } else {
+            set_aside(sav_, "damaged", out.notes);
             out.notes.push_back("the .sav is damaged and there is no copy: new game");
         }
+        if (our_bytes) set_aside(ours_, "damaged", out.notes);
     }
 
     if (out.source != Source::None && out.source != Source::Ours) {
@@ -248,10 +306,10 @@ SaveVault::Opened SaveVault::open() {
 
 bool SaveVault::commit(const Image& image, const SaveInfo& info, std::string& error) {
     error.clear();
-    const std::string mark = std::to_string(image_checksum(image));
+    const std::string mark = std::to_string(image_checksum(image)) + " " + sav_print();
     // 1. the note that a commit of this content began, 2. our file, 3. the export, 4. the note goes.
     // Cut after 1: the note names a file that is not there yet, the old save stays. Cut after 2:
-    // open() sees the note and finishes the export.
+    // open() sees the note and finishes the export, unless the .sav was changed in between.
     if (!write_file(part_, mark.data(), mark.size(), error)) return false;
     std::error_code ec;
     if (!write_ours(image, info, error)) {

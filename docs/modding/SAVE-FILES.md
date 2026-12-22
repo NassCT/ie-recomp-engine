@@ -64,18 +64,20 @@ newer engine is never rewritten: the `.sav` is used and the file is kept in the 
 ## On disk
 
 Each file is written under a temporary name, handed to the disk (`fsync`) and renamed. A commit is four steps: a note
-(`.iesave.part`, the checksum of the new save), our file, the `.sav`, the note removed. Cut anywhere, the next start gets
+(`.iesave.part`: the checksum of the new save and the fingerprint of the `.sav` it replaces), our file, the `.sav`, the note removed. Cut anywhere, the next start gets
 the old save or the new one, whole.
 
 `saves/history/<name>.sav/` holds the last 3 complete saves (`NTR_SAVE_HISTORY`), `index.json`, and what was set aside
-(`replaced-`, `removed-`, `damaged-` and a date; never deleted by the engine).
+(`replaced-`, `removed-`, `damaged-` and a date; the last 20 of each kind are kept).
 
 | At the start | What the game gets |
 |---|---|
 | both say the same | our file |
 | no `.iesave` (every older save) | the `.sav`; our file is made from it |
 | the `.sav` is another save (editor, cloud, copy by the player) | the `.sav`; ours goes to the history |
-| a commit was cut before the `.sav` | our file; the `.sav` is written again |
+| a commit was cut before the `.sav`, and the `.sav` is still the one it was replacing | our file; the `.sav` is written again |
+| a commit was cut, and the `.sav` was changed since (editor, import, older kit) | the `.sav`; ours goes to the history |
+| the `.sav` is held by another program for more than a second | our file; nothing is moved |
 | the `.sav` is cut or its checksums are wrong, ours is right | our file; the bad `.sav` goes to the history |
 | our file is cut, changed by hand or from a newer engine | the `.sav`; the file goes to the history |
 | both are damaged | the newest good copy of the history |

@@ -5,16 +5,22 @@
 //   saves/ie1.sav            the export, byte for byte what a cartridge's chip would hold
 //   saves/ie1.iesave         the save
 //   saves/ie1.iesave.part    only between the two writes of one commit: the checksum of the new one
+//                            and the fingerprint of the .sav it is about to replace
 //   saves/history/ie1.sav/   the last complete saves (.iesave) and what was set aside
 //
-// Which one the game gets (open): the two normally hold the same thing. When they do not, the .sav
-// was changed or replaced since the last save (an editor, the cloud, a file copied by the player),
-// or it is all there is (every save made before this format): it is taken and our file follows.
-// Two cases go the other way: a commit cut between the two writes (.part), and a .sav that is cut
-// or whose checksums are wrong while our file is right. A .sav that was removed is a game that was
-// removed: a new game, the old file kept in the history.
+// Which one the game gets (open). Only the contents count, never the dates. The two normally hold
+// the same thing. When they do not, the .sav was changed or replaced since the last save (the
+// launcher's editor, an import, a copy put back, the cloud, an older kit, a file copied by the
+// player), or it is all there is (every save made before this format): it is taken and our file
+// follows. Two cases go the other way:
+//   - a commit cut between the two writes: the .part names our file, and the .sav is still, byte
+//     for byte, the one that commit was replacing. If anything touched it since, it is taken;
+//   - a .sav that is cut or that the game could not read, while our file is right.
+// A .sav that was removed is a game that was removed: a new game, the old file kept in the history.
+// A .sav that is there but cannot be read (locked by another program) is never taken for that.
 //
-// Nothing is ever deleted without a copy: what is not used is set aside in the history folder.
+// Nothing is deleted without a copy: what is not used is set aside in the history folder (the last
+// 20 files of each kind).
 #pragma once
 
 #include <cstddef>
@@ -61,10 +67,12 @@ public:
 private:
     bool write_ours(const Image& image, const SaveInfo& info, std::string& error);
     bool write_sav(const Image& image, std::string& error);
+    std::string sav_print();
     void set_aside(const std::filesystem::path& file, const char* why, std::vector<std::string>& notes);
     bool newest_copy(Image& image, std::string& name) const;
 
     std::filesystem::path sav_, ours_, part_;
+    std::string print_;  // the .sav as it was last read or written here (sav_print)
 };
 
 const char* source_name(SaveVault::Source source);

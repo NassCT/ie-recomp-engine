@@ -134,8 +134,11 @@ The bytes from 0x500 to 0x1000 that change only a few times in the series (0x617
 
 100 records of 0x70 bytes, from 0x13F8 to the team record (0x3FB8), one for each player the team has had (players
 who left stay). Read in the save routine on 2026-12-22 (`Team_Save`, `0x0206EA80`: it clears 0x2BC0 bytes there and
-stops at 100); this page said 103 records from 0x12A8 before, but the 0x150 bytes at 0x12A8 are a copy of another part
-of the memory (`extra_d` in `runtime/game/layout/ie2.tsv`). 16 were in use at most in the series. A record is free when
+stops at 100). The three records just before, at 0x12A8, are not in the team: they are the story players who are away
+(`players_away` in `runtime/game/layout/ie2.tsv`; in the series Nathan, Tod and Kevin, from chapter 6). The game copies a
+player there when he leaves (`0x0216325C`, ov015) and back when he returns (`0x0216D548`, ov040), and nothing seen in
+those two clears the old record: after his return a player may be in both, and only the one of the list counts. This page
+said 103 records from 0x12A8 before. 16 were in use at most in the series. A record is free when
 its uid is 0. A new player takes a record in the middle and the next ones move down (Darren, chapter 7).
 
 | Offset | Size | Field |

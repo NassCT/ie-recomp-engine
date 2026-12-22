@@ -71,6 +71,12 @@ enum class Health {
 };
 Health image_health(const Image& image);
 
+// True when the .sav can be what the player chose: the sums the launcher checks before it writes or
+// takes a save (header, summary, and the game's data over the length the save gives) are right. It
+// asks less than image_health(), so that a save the launcher accepted is never set aside: the
+// match replay's sum may be wrong. True as well for a blank chip and for a game without a layout.
+bool image_usable(const Image& image);
+
 // The checksums of the game inside an image, computed again (after a change of its fields).
 void fix_checksums(Image& image, const SaveLayout& layout);
 

@@ -34,7 +34,7 @@ block	extra_a	0x0A1C	0x1A4	save_data+0xA0C	copy
 block	guest_players	0x0BC0	0x690	save_data+0xBB0	copy	15 more player records, as in Inazuma Eleven 1
 block	extra_b	0x1250	0x3C	save_data+0x1240	copy	only in Inazuma Eleven 2
 block	extra_c	0x128C	0x1A	save_data+0x127C	copy	only in Inazuma Eleven 2
-block	extra_d	0x12A8	0x150	save_data+0x1298	copy	only in Inazuma Eleven 2; docs/modding/IE2-SAVE.md once took it for three player records
+block	players_away	0x12A8	0x150	save_data+0x1298	copy	only in Inazuma Eleven 2: 3 player records of story players away from the team; kept when they leave (0x0216325C, ov015), copied back when they return (0x0216D548, ov040)
 block	players	0x13F8	0x2BC0	-	built	100 records, from the live roster (roster+0x60 of each entry whose flags have bit 0)
 block	team	0x3FB8	0xF0	-	built	from the match object: +0x17C, +0x34C, +0x38C, +0x3AC, +0x3CC, +0x3EC, +0x40C
 block	actors	0x40A8	0x620	-	built	the characters on the map (CharacterManager, 24 slots) and the party
@@ -129,6 +129,7 @@ field	options.volume_a	0x09D0	u16	1	guessed	given to the sound manager on load
 field	options.volume_b	0x09D2	u16	1	guessed	given to the sound manager on load
 field	link.id	0x09E0	u32	1	confirmed	
 field	guest_players	0x0BC0	player	15	confirmed	
+field	players_away	0x12A8	player	3	confirmed	Nathan 2, Tod 5 and Kevin 11 from chapter 6 on; not in the team while they are here
 field	players	0x13F8	player	100	confirmed	
 field	team	0x3FB8	team_info	1	confirmed	
 field	lineup	0x3FF8	u16	16	confirmed	uids, the captain first; 0: empty

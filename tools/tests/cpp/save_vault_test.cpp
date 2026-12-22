@@ -67,6 +67,19 @@ Image image_of(const fs::path& path) {
     return Image(s.begin(), s.end());
 }
 
+// The fingerprint of a .sav in the note of a commit: FNV-1a 64 and the size.
+std::string print_of(const Image& image) {
+    uint64_t hash = 0xcbf29ce484222325u;
+    for (const uint8_t b : image) hash = (hash ^ b) * 0x100000001b3u;
+    char text[48];
+    std::snprintf(text, sizeof text, "%016llx-%zu", static_cast<unsigned long long>(hash), image.size());
+    return text;
+}
+
+std::string note_of(const Image& image, const std::string& replaced) {
+    return std::to_string(image_checksum(image)) + " " + replaced;
+}
+
 struct Folder {
     fs::path root, sav, ours, history;
     explicit Folder(const fs::path& base, const char* name) : root(base / name) {
@@ -163,7 +176,7 @@ void removed_sav_is_a_new_game(const fs::path& base) {
 // Every point where a commit can be cut: the game gets the old save or the new one, whole.
 void cut_commits(const fs::path& base) {
     const Image before = save_with(60), after = save_with(61);
-    const std::string note = std::to_string(image_checksum(after));
+    const std::string note = note_of(after, print_of(before)), first = note_of(after, "none");
     const std::string ours_after = encode(after, {});
     {
         Folder f(base, "cut1");  // the note alone
@@ -192,7 +205,7 @@ void cut_commits(const fs::path& base) {
     }
     {
         Folder f(base, "cut4");  // the very first save, cut before its .sav
-        put(f.ours.string() + ".part", note);
+        put(f.ours.string() + ".part", first);
         put(f.ours, ours_after);
         CHECK(f.open().image == after);
         f.settled(after);
@@ -207,6 +220,100 @@ void cut_commits(const fs::path& base) {
         put(f.sav, before);
         CHECK(f.open().image == before);
     }
+}
+
+// A commit was cut, and before the next start something else wrote the .sav: the launcher, an older
+// kit, the player. The note must not bring our file back over it.
+void cut_then_changed(const fs::path& base) {
+    const Image before = save_with(62), after = save_with(63), chosen = save_with(64);
+    const auto cut = [&](const Folder& f) {
+        CHECK(f.commit(before));
+        put(f.ours.string() + ".part", note_of(after, print_of(before)));
+        put(f.ours, encode(after, {}));
+    };
+    {
+        Folder f(base, "cut-changed");
+        cut(f);
+        put(f.sav, chosen);
+        CHECK(f.open().source == Source::Import);
+        CHECK(f.kept("replaced", encode(after, {})));
+        f.settled(chosen);
+    }
+    {
+        Folder f(base, "cut-removed");
+        cut(f);
+        fs::remove(f.sav);
+        CHECK(f.open().source == Source::None);
+        CHECK(f.kept("removed", encode(after, {})) && !fs::exists(f.ours.string() + ".part"));
+    }
+    {
+        Folder f(base, "cut-first-changed");  // the very first save, and a .sav appears
+        put(f.ours.string() + ".part", note_of(after, "none"));
+        put(f.ours, encode(after, {}));
+        put(f.sav, chosen);
+        CHECK(f.open().image == chosen);
+        f.settled(chosen);
+    }
+    {
+        Folder f(base, "old-note");  // the note of the first test kits, without a fingerprint
+        cut(f);
+        put(f.ours.string() + ".part", std::to_string(image_checksum(after)));
+        CHECK(f.open().image == before);
+        CHECK(f.kept("replaced", encode(after, {})));
+        f.settled(before);
+    }
+    {
+        // An export that could not be written (the .sav is a folder here): the note stays.
+        Folder f(base, "cut-real");
+        CHECK(f.commit(before));
+        fs::remove(f.sav);
+        fs::create_directories(f.sav / "x");
+        std::string error;
+        CHECK(SaveVault(f.sav).commit(after, {}, error) && !error.empty());
+        CHECK(fs::exists(f.ours.string() + ".part"));
+        fs::remove_all(f.sav);
+        CHECK(f.open().source == Source::Finished);
+        f.settled(after);
+    }
+}
+
+// The launcher takes a save whose match replay has a wrong sum: so do we.
+void sav_the_launcher_accepts(const fs::path& base) {
+    Folder f(base, "replay");
+    CHECK(f.commit(save_with(65)));
+    Image chosen = save_with(66);
+    store32(&chosen[0x8C], 12345);  // the sum of the replay
+    const SaveLayout& layout = *find_cartridge("YEEF")->layout;
+    fix_checksums(chosen, layout);
+    chosen[layout.data_end + 5] ^= 1;
+    CHECK(image_health(chosen) == Health::Broken && image_usable(chosen));
+    put(f.sav, chosen);
+    CHECK(f.open().image == chosen);
+    f.settled(chosen);
+}
+
+// The history belongs to the name: a damaged .sav without our file beside it is another save.
+void history_of_another_save(const fs::path& base) {
+    Folder f(base, "same-name");
+    CHECK(f.commit(save_with(67)));
+    std::string error;
+    SaveVault(f.sav).keep_copy("20261222-100000-1", 3, error);
+    fs::remove(f.ours);
+    Image wrong = save_with(68);
+    wrong[0x2000] ^= 1;
+    put(f.sav, wrong);
+    CHECK(f.open().image == wrong);
+}
+
+void set_aside_is_bounded(const fs::path& base) {
+    Folder f(base, "bounded");
+    for (int k = 0; k < 30; k++) {
+        put(f.sav, save_with(200 + k));
+        CHECK(f.open().image == save_with(200 + k));
+    }
+    size_t kept = 0;
+    for (const auto& e : fs::directory_iterator(f.history)) kept += e.is_regular_file();
+    CHECK(kept == 20);
 }
 
 void damaged_files(const fs::path& base) {
@@ -320,6 +427,10 @@ int main(int argc, char** argv) {
     changed_sav_wins(base);
     removed_sav_is_a_new_game(base);
     cut_commits(base);
+    cut_then_changed(base);
+    sav_the_launcher_accepts(base);
+    history_of_another_save(base);
+    set_aside_is_bounded(base);
     damaged_files(base);
     history(base);
     if (!g_failed) std::printf("ok\n");

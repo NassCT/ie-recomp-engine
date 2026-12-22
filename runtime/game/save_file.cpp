@@ -579,6 +579,17 @@ Health image_health(const Image& image) {
     return Health::Good;
 }
 
+bool image_usable(const Image& image) {
+    const Health health = image_health(image);
+    if (health != Health::Broken) return true;
+    if (image.size() != kImageSize) return false;
+    const uint32_t end = kSummaryCrc + load32(&image[kDataSize]);
+    return end > kSummaryEnd && end <= kImageSize &&
+           load32(&image[kHeaderCrc]) == crc32_bytes(&image[kHeaderCrc + 4], kHeaderEnd - kHeaderCrc - 4) &&
+           load32(&image[kSummaryCrc]) == crc32_bytes(&image[kSummaryCrc + 4], kSummaryEnd - kSummaryCrc - 4) &&
+           load32(&image[kDataCrc]) == crc32_bytes(&image[kSummaryEnd], end - kSummaryEnd);
+}
+
 std::string encode(const Image& image, const SaveInfo& info) {
     Json root = Json::object();
     root.set("format", "ie-recomp-save");
