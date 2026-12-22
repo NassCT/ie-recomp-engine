@@ -141,6 +141,11 @@ void chat_notice(const char* title, const char* body, const char* icon_name, flo
 // `notice`, when not empty, is the latest chat line or server notice, in a strip under it.
 void online_badge(const char* title, const char* detail, int tone, bool left, const char* notice);
 
+// Online session (IE1): the loading card over the whole window while the game starts straight
+// into the world (docs/online/IE1-ONLINE-BOOT.md): the game behind it is hidden. `title` and
+// `detail` are already translated; `t` is a clock in seconds for the dots' animation.
+void online_loading(const char* title, const char* detail, double t);
+
 // --- online session (IE1): the PokeMMO-style interface ----------------------------------------
 //
 // Online the game never stops: no pause and no pause menu. The online menu is a window over the

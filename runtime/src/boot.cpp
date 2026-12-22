@@ -73,8 +73,13 @@ void write_firmware_leftovers() {
     static bool reset_param_consumed = false;
     if (!reset_param_consumed) {
         reset_param_consumed = true;
+        // Online (IE1), the host also takes the game from its title menu into the world; a
+        // parameter the game left for itself (its own restart) is kept.
+        const uint32_t online = host_boot_reset_parameter();
         if (const char* reset = std::getenv("NTR_RESET_PARAMETER"); reset && *reset) {
             wr32(kResetParameterAddr, uint32_t(std::strtoul(reset, nullptr, 0)));
+        } else if (online) {
+            wr32(kResetParameterAddr, online);  // straight to the title menu
         }
     }
 }

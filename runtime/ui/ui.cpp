@@ -3948,6 +3948,33 @@ void online_badge(const char* title, const char* detail, int tone, bool left, co
     g_u = saved_u;
 }
 
+// The loading card of the online start: the game is hidden behind the project's navy glass, the
+// globe in the middle, the title and a line under it, three dots going round.
+void online_loading(const char* title, const char* detail, double t) {
+    const ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float saved_u = g_u;
+    g_u = std::clamp(io.DisplaySize.y / 520, 0.6f, 3.0f);
+    const ImVec2 size = io.DisplaySize;
+    dl->AddRectFilledMultiColor(ImVec2(0, 0), size, rgba(10, 24, 62), rgba(10, 24, 62), rgba(4, 10, 30), rgba(4, 10, 30));
+    const ImU32 accent = rgba(95, 211, 95);
+    const float cx = size.x / 2, cy = size.y / 2;
+    const float globe = U(42);
+    icon(dl, "globe", ImVec2(cx, cy - U(48)), globe, accent, rgba(4, 10, 30));
+    const ImVec2 t1 = text_size(g_fonts.heavy, 18, title);
+    text_at(dl, g_fonts.heavy, 18, ImVec2(cx - t1.x / 2, cy), IM_COL32_WHITE, title);
+    const float wrap = std::min(U(420), size.x - U(40));
+    const ImVec2 t2 = text_size(g_fonts.text, 13, detail, wrap);
+    text_at(dl, g_fonts.text, 13, ImVec2(cx - t2.x / 2, cy + t1.y + U(8)), kSkInk, detail, wrap);
+    const float dots_y = cy + t1.y + t2.y + U(28);
+    for (int i = 0; i < 3; i++) {
+        const double phase = std::fmod(t * 1.5 - i * 0.2, 1.0);
+        const float a = float(0.25 + 0.75 * std::max(0.0, std::sin(phase * 3.14159265)));
+        dl->AddCircleFilled(ImVec2(cx + (i - 1) * U(14), dots_y), U(3.5f), faded(accent, a));
+    }
+    g_u = saved_u;
+}
+
 // ===========================================================================================
 // Online session (IE1): the online menu, the players, the chat
 // ===========================================================================================

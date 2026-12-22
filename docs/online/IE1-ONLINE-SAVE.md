@@ -85,3 +85,5 @@ save read before the launch):
   game's save routine and its calling convention for each European cartridge (`YEEF`, `YEEP`,
   `YEEI`, `YEES`), to study before any hook (nothing is written into the game's memory today).
 - The quick save of the touch controls and the Android resume slot stay off online (fair play).
+- The online start loads this save by itself, as « Continue » does, and the in-game « Sauvegarde »
+  stays the moment the progress is sent: [`IE1-ONLINE-BOOT.md`](IE1-ONLINE-BOOT.md).

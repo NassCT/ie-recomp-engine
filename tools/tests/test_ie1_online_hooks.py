@@ -529,6 +529,41 @@ class Ie1OnlineHooksTest(unittest.TestCase):
         self.assertNotIn("BeginDisabled(restart_off)", ui_src)
         self.assertNotIn("online_states_off", ui_src)
 
+    def test_online_boot_static_guards(self) -> None:
+        """Online start (docs/online/IE1-ONLINE-BOOT.md): straight into the world only for an
+        online session (or NTR_ONLINE_BOOT_TEST) of a European IE1 cartridge; a reset parameter
+        the game left for itself is kept; the autopilot's buttons replace the player's only while
+        it runs; START is filtered online only. Solo is untouched."""
+        host_src = (ROOT / "runtime" / "src" / "host.cpp").read_text(encoding="utf-8")
+        boot_src = (ROOT / "runtime" / "src" / "boot.cpp").read_text(encoding="utf-8")
+
+        def body(src: str, signature: str) -> str:
+            m = re.search(re.escape(signature) + r"\s*\{(.*?)\n\}", src, flags=re.DOTALL)
+            self.assertIsNotNone(m, f"{signature} must exist")
+            assert m is not None
+            return m.group(1)
+
+        param = body(host_src, "uint32_t host_boot_reset_parameter()")
+        self.assertIn("if (!(g_online.is_active() || online_boot_test())) return 0;", param)
+        self.assertIn("if (!online::is_ie1_online_cartridge(game_version().game_code, cart)) return 0;", param)
+        self.assertLess(param.index("return 0;"), param.index("g_boot.on = true;"))
+        self.assertIn("return online::kIe1OnlineBootResetParameter;", param)
+        held = body(host_src, "uint16_t held_buttons()")
+        self.assertIn("if (!g_boot.on) return held;", held)
+        self.assertLess(held.index("if (!g_boot.on) return held;"), held.index("g_boot.pilot.active()"))
+        self.assertIn("online::ie1_online_filter_buttons(held, g_boot.app, g_boot.overworld)", held)
+        tick = body(host_src, "void tick_online_boot()")
+        self.assertTrue(tick.lstrip().startswith("if (!g_boot.on) return;"))
+        self.assertIn("online::kIe1TitleCursorOffset", tick)
+        self.assertIn("tick_online_boot();", body(host_src, "void host_present(const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom, int bottom_scale,\n                  int bottom_margin)"))
+        self.assertIn('getenv("NTR_ONLINE_BOOT_TEST")', host_src)
+        self.assertIn("const bool draw_loading = g_boot.on && g_boot.pilot.active();", host_src)
+        # The online start never speeds the game up (fair play).
+        self.assertNotIn("g_boot", body(host_src, "bool fast_forward()"))
+        # boot.cpp: the launcher's or the game's own reset parameter first, the online one otherwise.
+        self.assertIn("const uint32_t online = host_boot_reset_parameter();", boot_src)
+        self.assertLess(boot_src.index('getenv("NTR_RESET_PARAMETER")'), boot_src.index("} else if (online) {"))
+
     def test_online_interface_static_guards(self) -> None:
         """Online (the owner's PokeMMO model, 2026-12-21): the game never stops, the menu key opens
         the online menu over the running game, the blocked keys do nothing and show nothing, and

@@ -243,6 +243,7 @@ bool host_touch(int& x, int& y);  // bottom-screen pixel (0-255, 0-191); true wh
 // wide_touch.cpp, which give it to the code that can take it.
 bool host_touch_wide(int& x, int& y);
 int host_touch_reach();  // how far past 0-255 that x goes: the bottom screen's widescreen columns
+uint32_t host_boot_reset_parameter();  // the first start's reset parameter when none was given (online: 0x15)
 void wide_touch_reset(); // clears transient widescreen touch / bag drag state on savestate load
 void host_audio_push(const int16_t* frames, size_t count);  // interleaved stereo at kSoundHz
 

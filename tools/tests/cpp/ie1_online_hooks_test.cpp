@@ -2383,6 +2383,143 @@ void test_reconnect() {
 #endif
 }
 
+// --- Online boot (docs/online/IE1-ONLINE-BOOT.md) ------------------------------------------
+
+struct BootRam {
+    std::vector<uint8_t> bytes = std::vector<uint8_t>(kArm9MainRamSize, 0);
+    void w32(uint32_t addr, uint32_t v) {
+        const size_t o = addr - kArm9MainRamBase;
+        for (int i = 0; i < 4; i++) bytes[o + i] = uint8_t(v >> (8 * i));
+    }
+    Arm9RamView view() const {
+        Arm9RamView v;
+        v.main_ram = bytes.data();
+        v.main_ram_size = bytes.size();
+        return v;
+    }
+};
+
+Ie1AppState app_state(uint32_t current, uint32_t requested, uint32_t scene) {
+    Ie1AppState st;
+    st.valid = true;
+    st.current_mode = current;
+    st.requested_mode = requested;
+    st.top_scene = scene;
+    return st;
+}
+
+void test_online_boot() {
+    // g_app and the title flags, shifted like the rest of the BSS (relocations of 0x0203ECC0 and
+    // 0x0203ECD0 in config/ie1*/dsd/arm9/relocs.txt).
+    const Ie1BootAddresses fr = ie1_boot_addresses(Cartridge::Ie1Fr);
+    const Ie1BootAddresses en = ie1_boot_addresses(Cartridge::Ie1En);
+    const Ie1BootAddresses it = ie1_boot_addresses(Cartridge::Ie1It);
+    const Ie1BootAddresses es = ie1_boot_addresses(Cartridge::Ie1Es);
+    expect(fr.app_addr == 0x020C4B00u && fr.title_flags_addr == 0x020C5014u, "boot: YEEF g_app and title flags");
+    expect(en.app_addr == 0x020C45A0u && en.title_flags_addr == 0x020C4AB4u, "boot: YEEP g_app and title flags");
+    expect(it.app_addr == 0x020C4900u && it.title_flags_addr == 0x020C4E14u, "boot: YEEI g_app and title flags");
+    expect(es.app_addr == 0x020C49E0u && es.title_flags_addr == 0x020C4EF4u, "boot: YEES g_app and title flags");
+    expect(kIe1OnlineBootResetParameter == 0x15u, "boot: the wireless mode's reset parameter");
+
+    // The application state, as measured live on YEEF (title menu: mode 1, scene 0xA).
+    BootRam ram;
+    ram.w32(fr.app_addr + 0x08, 0);
+    ram.w32(fr.app_addr + 0x0C, 1);
+    ram.w32(fr.app_addr + 0x30, 0x021977C0u);
+    ram.w32(0x021977C0u + 0x18, 0);
+    ram.w32(0x021977C0u + 0x24, 0x0A);
+    Ie1AppState st;
+    expect(read_ie1_app_state(ram.view(), fr, st) && st.valid && st.current_mode == 1 && st.requested_mode == 0 &&
+               st.top_scene == 0x0A,
+           "boot: app state read from g_app and its SceneManager");
+    ram.w32(0x021977C0u + 0x18, 1);  // a pushed scene: depth 1 -> entry at +0x20 + 0x18
+    ram.w32(0x021977C0u + 0x3C, 0x0D);
+    expect(read_ie1_app_state(ram.view(), fr, st) && st.top_scene == 0x0D, "boot: the top scene follows the depth");
+    ram.w32(0x021977C0u + 0x18, 99);  // a broken depth: no scene, still valid
+    expect(read_ie1_app_state(ram.view(), fr, st) && st.valid && st.top_scene == 0, "boot: a broken depth is refused");
+    ram.w32(fr.app_addr + 0x30, 0x00001234u);  // a broken pointer
+    expect(read_ie1_app_state(ram.view(), fr, st) && st.top_scene == 0, "boot: a broken SceneManager pointer is refused");
+    Ie1BootAddresses outside;
+    outside.app_addr = 0x01000000u;
+    expect(!read_ie1_app_state(ram.view(), outside, st) && !st.valid, "boot: g_app out of RAM is refused");
+
+    // Solo: never started, never presses anything.
+    Ie1OnlineBoot solo;
+    expect(!solo.active() && solo.phase() == Ie1OnlineBoot::Phase::Off && solo.tick(app_state(1, 0, 0x0A)).buttons == 0,
+           "boot: Solo is untouched");
+
+    // With a save: menu -> files -> the game asks for the story mode.
+    Ie1OnlineBoot pilot;
+    pilot.start();
+    expect(pilot.active() && pilot.phase() == Ie1OnlineBoot::Phase::Starting, "boot: started");
+    Ie1OnlineBoot::Step step = pilot.tick(app_state(0, 1, 0));  // the startup switching to the title
+    expect(step.buttons == 0 && !step.write_cursor, "boot: nothing while modes switch");
+    int presses = 0, cursor_writes = 0;
+    for (int f = 0; f < 60; f++) {
+        step = pilot.tick(app_state(1, 0, 0x0A));
+        if (step.buttons == kDsButtonA) presses++;
+        if (step.write_cursor && step.cursor == kIe1TitleCursorContinue) cursor_writes++;
+        expect((step.buttons & ~kDsButtonA) == 0, "boot: only A is pressed");
+    }
+    expect(cursor_writes == 60, "boot: the menu's cursor is « Continue » every frame of the menu");
+    expect(presses == 10, "boot: A held 2 frames out of 12 on the menu");
+    pilot.tick(app_state(1, 0, 0x0D));
+    expect(pilot.phase() == Ie1OnlineBoot::Phase::Continuing && pilot.active(), "boot: the file screen");
+    step = pilot.tick(app_state(1, 3, 0x0D));
+    expect(pilot.phase() == Ie1OnlineBoot::Phase::InWorld && !pilot.active() && step.buttons == 0 &&
+               pilot.entries() == 1,
+           "boot: the story mode asked for: in the world");
+    expect(pilot.tick(app_state(3, 0, 0x83)).buttons == 0 && pilot.phase() == Ie1OnlineBoot::Phase::InWorld,
+           "boot: the player plays");
+    // The game going back to its title by itself (credits, game over): back into the world.
+    pilot.tick(app_state(0, 0, 0));  // its own restart clears g_app first
+    expect(pilot.phase() == Ie1OnlineBoot::Phase::InWorld, "boot: a cleared g_app is not the title");
+    pilot.tick(app_state(1, 0, 0x0A));
+    expect(pilot.active() && pilot.phase() == Ie1OnlineBoot::Phase::Starting, "boot: back to the title: restarted");
+    pilot.tick(app_state(1, 3, 0x0D));
+    expect(pilot.entries() == 2, "boot: second entry");
+    pilot.tick(app_state(4, 0, 1));  // the end credits ask for the startup mode
+    expect(pilot.active(), "boot: the startup mode after the credits restarts it");
+    presses = 0;
+    for (int f = 0; f < 24; f++) presses += pilot.tick(app_state(4, 0, 1)).buttons == kDsButtonA;
+    expect(presses == 4, "boot: A skips the movie and « Press Start »");
+
+    // No save: the game keeps « New game »; its name entry hands the controls back.
+    Ie1OnlineBoot fresh;
+    fresh.start();
+    fresh.tick(app_state(1, 0, 0x0A));
+    step = fresh.tick(app_state(1, 0, 0x0B));
+    expect(fresh.phase() == Ie1OnlineBoot::Phase::NewGame && !fresh.active() && step.buttons == 0,
+           "boot: a new game's name entry is the player's");
+    expect(fresh.tick(app_state(1, 0, 0x0B)).buttons == 0, "boot: nothing pressed in the name entry");
+
+    // An unknown screen after the file screen, and the time limit: the player gets the controls.
+    Ie1OnlineBoot odd;
+    odd.start();
+    odd.tick(app_state(1, 0, 0x0D));
+    odd.tick(app_state(1, 0, 0x19));
+    expect(odd.phase() == Ie1OnlineBoot::Phase::GaveUp && !odd.active(), "boot: an unknown screen hands back");
+    Ie1OnlineBoot slow;
+    slow.start();
+    for (uint64_t f = 0; f <= kIe1OnlineBootTimeoutFrames; f++) slow.tick(app_state(1, 0, 0x0E));
+    expect(slow.phase() == Ie1OnlineBoot::Phase::GaveUp && !slow.active(), "boot: the time limit hands back");
+    expect(std::string(ie1_online_boot_phase_name(Ie1OnlineBoot::Phase::InWorld)) == "in the world",
+           "boot: phase names for the log");
+
+    // START on the free overworld does nothing; anywhere else it reaches the game.
+    Ie1OverworldSnapshot free_ow;
+    free_ow.in_overworld = true;
+    const uint16_t start_a = kDsButtonStart | kDsButtonA;
+    expect(ie1_online_filter_buttons(start_a, app_state(3, 0, 0x83), free_ow) == kDsButtonA,
+           "boot: START on the free overworld is dropped, A kept");
+    Ie1OverworldSnapshot busy_ow = free_ow;
+    busy_ow.busy = true;
+    expect(ie1_online_filter_buttons(start_a, app_state(3, 0, 0x83), busy_ow) == start_a, "boot: START in a menu or event");
+    expect(ie1_online_filter_buttons(start_a, app_state(2, 0, 0), free_ow) == start_a, "boot: START in a match");
+    expect(ie1_online_filter_buttons(start_a, app_state(3, 0, 0x83), Ie1OverworldSnapshot{}) == start_a,
+           "boot: START outside the overworld");
+}
+
 int main(int argc, char** argv) {
     if (argc == 4 && std::strcmp(argv[1], "--live") == 0) {
         return run_live_integration(argv[2], argv[3]);
@@ -2401,6 +2538,7 @@ int main(int argc, char** argv) {
     test_online_interface_state();
     test_reconnect();
     test_online_looks();
+    test_online_boot();
     verify_log_hygiene("iet_NEVER_LEAK_RECONNECT_SECRET");
     verify_log_hygiene("iet_NEVER_LEAK_MOCK_SECRET_1");
     verify_log_hygiene("iet_NEVER_LEAK_MOCK_SECRET_2");

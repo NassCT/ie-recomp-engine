@@ -449,3 +449,5 @@ Erase the quick save in slot %d? This cannot be undone. The game's own save is n
 Quick saves	クイックセーブ
 Quick save	クイックセーブ
 Quick load	クイックロード
+Entering the world	ワールドに入っています
+Your online save is loading: you will be where you last saved.	オンラインのセーブデータを読み込んでいます。最後にセーブしたところから再開します。

@@ -608,6 +608,29 @@ online::FairPlayNotices g_fair_play;       // Online: the card that tells a bloc
 // savestates, auto A, NTR_POKE and the menu's Restart are off for everyone. Solo: false.
 bool online_rules() { return g_online.is_active(); }
 
+// The online start (docs/online/IE1-ONLINE-BOOT.md): straight into the world, without the logos,
+// the intro movie, the title screen or the file menu, and START on the overworld does not open
+// the game's « Quit? » box. On for an online session of a European IE1 cartridge, and with
+// NTR_ONLINE_BOOT_TEST=1 without a server (development only). Solo: off, the game is untouched.
+struct OnlineBoot {
+    bool on = false;
+    online::Ie1OnlineBoot pilot;
+    online::Ie1BootAddresses addrs;
+    online::Ie1OverworldAddresses world;
+    online::Ie1AppState app;
+    online::Ie1OverworldSnapshot overworld;
+    uint16_t buttons = 0;  // the autopilot's buttons this frame
+    online::Ie1OnlineBoot::Phase logged = online::Ie1OnlineBoot::Phase::Off;
+} g_boot;
+
+bool online_boot_test() {
+    static const bool on = [] {
+        const char* v = std::getenv("NTR_ONLINE_BOOT_TEST");
+        return v && v[0] && v[0] != '0';
+    }();
+    return on;
+}
+
 // A blocked attempt while online: nothing happens and nothing is shown (the owner's choice,
 // 2026-12-21: the keys of what is off online simply do nothing); a line goes to the log, once
 // per lock and at most every kFairPlayRepeatMs.
@@ -1030,10 +1053,19 @@ bool auto_a() { return !online_rules() && (g_in.turbo_held || g_in.turbo_latched
 // game sees a fresh press each cycle).
 uint16_t held_buttons() {
     const uint16_t turbo = auto_a() && (g_clock.frame / 3) % 2 == 0 ? uint16_t(bit(0)) : uint16_t(0);
-    return g_in.buttons | g_auto.buttons | turbo;
+    const uint16_t held = g_in.buttons | g_auto.buttons | turbo;
+    if (!g_boot.on) return held;
+    // Online start: the autopilot has the controls until the player is in the world; then START
+    // on the free overworld does nothing (the game's « Quit? » box).
+    if (g_boot.pilot.active()) return g_boot.buttons;
+    return online::ie1_online_filter_buttons(held, g_boot.app, g_boot.overworld);
 }
 
-bool pen_down() { return g_in.touching || g_auto.touch || g_stylus.pen; }
+// The online start's autopilot has the controls: the stylus does not reach the game either.
+bool pen_down() {
+    if (g_boot.on && g_boot.pilot.active()) return false;
+    return g_in.touching || g_auto.touch || g_stylus.pen;
+}
 
 // How far past the 4:3 edges of the bottom screen a touch can land: the widescreen columns of
 // its last picture (gpu3d_margin() while it shows widened 3D, 0 for a 4:3 picture). The
@@ -3753,6 +3785,33 @@ void tick_online() {
     g_online.tick(ram, online::steady_clock_ms());
 }
 
+// The online start, once a frame (docs/online/IE1-ONLINE-BOOT.md): the game's application state,
+// the autopilot's step (the title menu's cursor, the buttons) and, in the world, the overworld
+// state that START is filtered with.
+void tick_online_boot() {
+    if (!g_boot.on) return;
+    online::Arm9RamView ram;
+    const auto& main_ram = memory().main_ram;
+    ram.main_ram = main_ram.data();
+    ram.main_ram_size = main_ram.size();
+    online::read_ie1_app_state(ram, g_boot.addrs, g_boot.app);
+    const online::Ie1OnlineBoot::Step step = g_boot.pilot.tick(g_boot.app);
+    if (step.write_cursor) wr8(g_boot.addrs.title_flags_addr + online::kIe1TitleCursorOffset, step.cursor);
+    g_boot.buttons = step.buttons;
+    g_boot.overworld = online::Ie1OverworldSnapshot{};
+    if (!g_boot.pilot.active() && g_boot.app.current_mode == online::kIe1AppModeStory) {
+        ram.active_main_overlay = g_boot.world.presence_overlay_area ? overlay_at(g_boot.world.presence_overlay_area) : -1;
+        ram.active_movie_overlay = g_boot.world.movie_overlay_area ? overlay_at(g_boot.world.movie_overlay_area) : -1;
+        online::read_ie1_overworld_from_ram(ram, g_boot.world, g_boot.overworld);
+    }
+    const online::Ie1OnlineBoot::Phase phase = g_boot.pilot.phase();
+    if (phase != g_boot.logged) {
+        g_boot.logged = phase;
+        NTR_LOG("[online] start: %s (frame %llu, %llu frames since the start)\n", online::ie1_online_boot_phase_name(phase),
+                (unsigned long long)g_clock.frame, (unsigned long long)g_boot.pilot.frames());
+    }
+}
+
 // The ASCII status pill of the first online tests: only in diagnostic mode now (the player
 // sees the translated badge of draw_imgui_overlays, with the chat line under it).
 void draw_online_hud() {
@@ -4809,9 +4868,14 @@ void draw_imgui_overlays() {
     // chat's card has the same place.
     const bool draw_badge = online_hud.visible;
     const bool draw_online = online_rules();  // the chat, the players, the online menu
-    if (!draw_touch && !draw_banner && !draw_notice && !draw_chat && !draw_badge && !draw_online) return;
+    const bool draw_loading = g_boot.on && g_boot.pilot.active();  // the online start's card
+    if (!draw_touch && !draw_banner && !draw_notice && !draw_chat && !draw_badge && !draw_online && !draw_loading) return;
     ensure_ui();
     ui::begin_overlay_frame(g_video.renderer);
+    if (draw_loading) {  // under the badge: the connection's state stays readable
+        ui::online_loading(L("Entering the world"), L("Your online save is loading: you will be where you last saved."),
+                           double(now) / 1e9);
+    }
     if (draw_badge) {  // first: the other notices go over it
         int tone = 0;
         const std::string detail = online_badge_detail(online_hud, tone);
@@ -6459,6 +6523,20 @@ bool host_init() {
     return true;
 }
 
+// The reset parameter of the first start when the launcher gave none (boot.cpp): online, the one
+// the game's wireless mode leaves, so that it opens on its title menu (docs/online/IE1-ONLINE-BOOT.md).
+uint32_t host_boot_reset_parameter() {
+    online::Cartridge cart{};
+    if (!(g_online.is_active() || online_boot_test())) return 0;
+    if (!online::is_ie1_online_cartridge(game_version().game_code, cart)) return 0;
+    g_boot.on = true;
+    g_boot.addrs = online::ie1_boot_addresses(cart);
+    g_boot.world = online::ie1_overworld_addresses(cart);
+    g_boot.pilot.start();
+    NTR_LOG("[online] start: straight into the world, as Continue does\n");
+    return online::kIe1OnlineBootResetParameter;
+}
+
 bool host_first_run(const std::string& nds_path, const std::string& dir, std::string& pak_path) {
     if (g_app.headless) return false;
     for (;;) {
@@ -6530,6 +6608,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     stylus_tick();
     discord_frame(g_clock.frame);
     tick_online();
+    tick_online_boot();
     apply_pokes();
     log_peek();
     const int margins[2] = {top_margin, bottom_margin};
