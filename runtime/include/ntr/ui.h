@@ -175,7 +175,8 @@ void match_stats_card(const MatchStatsView& view, float shown);
 // `below_popup` when the achievement's notice is on screen too.
 // Playing with the buttons: the hints (DS button key of Controls, English text) at the bottom of
 // the window, and the marker over the player the buttons move (renderer logical pixels of his feet, and of a DS pixel).
-void button_hints(Config& config, const std::vector<std::pair<std::string, std::string>>& hints);
+void button_hints(Config& config, const std::vector<std::pair<std::string, std::string>>& hints, float x, float y,
+                  float w, float h);
 void player_marker(float x, float y, float scale);
 void slow_notice(int from, int to, float shown, bool below_popup);
 

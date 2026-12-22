@@ -4266,16 +4266,18 @@ void achievement_popup(const Achievement& achievement, SDL_Renderer* renderer, c
 // overlay frame, drawn like the achievement's (a yellow strip for a warning), that sends the
 // player to the pause menu. `shown` runs from 0 (hidden) to 1; `below_popup` puts it under
 // the achievement's notice when both are on screen.
-// Playing with the buttons (button_play.h): what the DS buttons do on the screen shown now, at the
-// bottom of the window, each with the key or the gamepad button bound to it in Controls, as the
-// device used last shows it.
-void button_hints(Config& config, const std::vector<std::pair<std::string, std::string>>& hints) {
+// Playing with the buttons (button_play.h): what the DS buttons do on the screen shown now, each with
+// the key or the gamepad button bound to it in Controls, as the device used last shows it. Drawn in
+// the area the host gives (the renderer's logical pixels: a part of the picture without the game's
+// own buttons and texts), in a row when it fits, else one under the other, smaller if need be.
+void button_hints(Config& config, const std::vector<std::pair<std::string, std::string>>& hints, float ax, float ay,
+                  float aw, float ah) {
     if (hints.empty()) return;
     if (!g_session.config) g_session.config = &config;
     const ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float saved_u = g_u;
-    g_u = overlay_unit(io);
+    ax *= g_overlay_scale, ay *= g_overlay_scale, aw *= g_overlay_scale, ah *= g_overlay_scale;
     const bool gamepad = gamepad_used_last();
     const Family family = family_of(connected_pad());
     struct Item {
@@ -4284,30 +4286,43 @@ void button_hints(Config& config, const std::vector<std::pair<std::string, std::
         float width;
     };
     std::vector<Item> items;
-    float total = 0;
+    auto measure = [&](float& row_w, float& col_w) {
+        row_w = col_w = 0;
+        for (Item& it : items) {
+            it.width = view_width(it.view) + U(6) + text_size(g_fonts.label, 13, it.text).x;
+            row_w += it.width + U(18);
+            col_w = std::max(col_w, it.width);
+        }
+        row_w -= U(18);
+    };
     for (const auto& [button, text] : hints) {
         const std::vector<std::string> bound = list_items(get(binding_section(gamepad), button.c_str()));
-        if (bound.empty()) continue;
-        Item it{input_view(bound.front(), gamepad, family), L(text.c_str()), 0};
-        it.width = view_width(it.view) + U(6) + text_size(g_fonts.label, 13, it.text).x;
-        total += it.width + (items.empty() ? 0 : U(18));
-        items.push_back(it);
+        if (!bound.empty()) items.push_back({input_view(bound.front(), gamepad, family), L(text.c_str()), 0});
     }
-    if (!items.empty()) {
-        const float pad = U(10), h = U(30);
-        const ImVec2 lo(std::floor((io.DisplaySize.x - total) / 2 - pad), io.DisplaySize.y - h - U(10));
-        const ImVec2 hi(lo.x + total + pad * 2, lo.y + h);
+    const float base = std::min(overlay_unit(io), 1.6f * g_ui_scale);
+    for (float k = 1; k >= 0.5f && !items.empty(); k -= 0.1f) {
+        g_u = base * k;
+        float row_w, col_w;
+        measure(row_w, col_w);
+        const float pad = U(8), h = U(28), n = float(items.size());
+        const bool row = row_w + 2 * pad <= aw && h + 2 * pad <= ah;
+        const bool column = !row && col_w + 2 * pad <= aw && n * h + 2 * pad <= ah;
+        if (!row && !column) continue;
+        const float bw = (row ? row_w : col_w) + 2 * pad, bh = (row ? h : n * h) + 2 * pad;
+        // at the bottom of the area, in its middle
+        const ImVec2 lo(std::floor(ax + (aw - bw) / 2), std::floor(ay + ah - bh - std::min(U(8), (ah - bh) / 2)));
+        const ImVec2 hi(lo.x + bw, lo.y + bh);
         fill(dl, lo, hi, kSkew, rgba(6, 16, 44, 0.78f), rgba(6, 16, 44, 0.78f), -1, U(3));
         outline(dl, lo, hi, kSkew, rgba(120, 190, 255, 0.28f), U(1), -1, U(3));
-        float x = lo.x + pad;
-        const float cy = lo.y + h / 2;
+        float x = lo.x + pad, cy = lo.y + pad + h / 2;
         for (const Item& it : items) {
             draw_view(dl, x, cy, it.view, family, kSkInk);
-            const float tx = x + view_width(it.view) + U(6);
             const ImVec2 ts = text_size(g_fonts.label, 13, it.text);
-            text_at(dl, g_fonts.label, 13, ImVec2(tx, cy - ts.y / 2), IM_COL32_WHITE, it.text);
-            x += it.width + U(18);
+            text_at(dl, g_fonts.label, 13, ImVec2(x + view_width(it.view) + U(6), cy - ts.y / 2), IM_COL32_WHITE, it.text);
+            if (row) x += it.width + U(18);
+            else cy += h;
         }
+        break;
     }
     g_u = saved_u;
 }

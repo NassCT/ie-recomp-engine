@@ -7,9 +7,13 @@ the player used last wins. Code: `runtime/src/button_play.cpp` (`button_play.h`)
 before the native mods. Roadmap 4.8.
 
 The buttons are the DS buttons of **Settings › Controls** (keyboard and gamepad, by key position by default: W A S D
-on a QWERTY keyboard are Z Q S D on an AZERTY one). At the bottom of the window a strip shows what the buttons do on
+on a QWERTY keyboard are Z Q S D on an AZERTY one). A small strip shows what the buttons do on
 the screen shown now, with the key or the gamepad button bound to them, as the device used last shows it (6
-languages). In a match a yellow arrow marks the player the buttons move.
+languages), only where the picture shows nothing of the game's own interface: outside the screens, or in the
+widescreen columns of a screen (the game draws its buttons and texts in the 4:3 middle). In a layout without such a
+place (stacked, side by side, hybrid in 4:3) the strip is not drawn, so it never hides a button or a text; checked on
+window captures of the placement screen in the hybrid, wide, single, second-window, stacked and side-by-side layouts.
+In a match a yellow arrow marks the player the buttons move.
 
 ## What the buttons do
 

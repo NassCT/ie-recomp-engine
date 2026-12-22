@@ -5320,6 +5320,60 @@ int speedrun_corner() {
 }
 
 // Draws touch controls and achievement popups in a single ImGui overlay frame when active.
+// Where the hints of playing with the buttons may go: a part of the picture that shows none of the
+// game's own buttons or texts (renderer logical pixels; false: nowhere, they are not drawn). The game
+// draws its interface in the 4:3 middle of each screen, so the candidates are the parts of the
+// picture outside every screen and the widescreen columns of a screen (3D only). A layout without
+// such a part (stacked, side by side, hybrid in 4:3) shows no hints: nothing of the game is hidden.
+bool button_hints_area(SDL_FRect& out) {
+    int w, h;
+    logical_size(w, h);
+    struct Shown {
+        SDL_FRect r;
+        int margin;
+    };
+    std::vector<Shown> shown;
+    SDL_FRect a, b;
+    for (int which = 0; which < 2; which++) {
+        const bool once = screen_rect(which, a), twice = screen_rect(which, b, true);
+        if (once) shown.push_back({a, std::max(0, g_video.margin[which])});
+        if (twice) shown.push_back({b, std::max(0, g_video.margin[which])});
+    }
+    if (shown.empty()) return false;
+    auto middle = [](const Shown& s) {  // the 4:3 part, where the game draws its interface
+        const float sx = s.r.w / float(kScreenWidth + 2 * s.margin);
+        return SDL_FRect{s.r.x + s.margin * sx, s.r.y, kScreenWidth * sx, s.r.h};
+    };
+    auto overlaps = [](const SDL_FRect& p, const SDL_FRect& q) {
+        return p.x < q.x + q.w - 0.5f && q.x < p.x + p.w - 0.5f && p.y < q.y + q.h - 0.5f && q.y < p.y + p.h - 0.5f;
+    };
+    std::vector<SDL_FRect> busy, candidates;
+    float x0 = float(w), y0 = float(h), x1 = 0, y1 = 0;
+    for (const Shown& s : shown) {
+        x0 = std::min(x0, s.r.x), y0 = std::min(y0, s.r.y);
+        x1 = std::max(x1, s.r.x + s.r.w), y1 = std::max(y1, s.r.y + s.r.h);
+        const SDL_FRect m = middle(s);
+        busy.push_back(m);
+        if (g_video.overlay && s.r.w * s.r.h < float(w) * float(h) / 4) busy.push_back(s.r);  // the small screen over the large one
+        if (s.margin > 0) {
+            candidates.push_back({s.r.x, s.r.y, m.x - s.r.x, s.r.h});
+            candidates.push_back({m.x + m.w, s.r.y, s.r.x + s.r.w - m.x - m.w, s.r.h});
+        }
+    }
+    candidates.push_back({0, 0, float(w), y0});
+    candidates.push_back({0, y1, float(w), float(h) - y1});
+    candidates.push_back({0, 0, x0, float(h)});
+    candidates.push_back({x1, 0, float(w) - x1, float(h)});
+    float best = 0;
+    for (const SDL_FRect& c : candidates) {
+        if (c.w < 40 || c.h < 16) continue;
+        bool free = true;
+        for (const SDL_FRect& q : busy) free = free && !overlaps(c, q);
+        if (free && c.w * c.h > best) best = c.w * c.h, out = c;
+    }
+    return best > 0;
+}
+
 void draw_imgui_overlays() {
     constexpr double kVisibleS = 4.5, kSlideS = 0.35;
     const uint64_t now = SDL_GetTicksNS();
@@ -5403,14 +5457,15 @@ void draw_imgui_overlays() {
         }
     }
     const bool draw_marker = !markers.empty();
-    const bool draw_hints = !hints.empty();
+    SDL_FRect hints_area{};
+    const bool draw_hints = !hints.empty() && button_hints_area(hints_area);
     if (!draw_touch && !draw_banner && !draw_notice && !draw_chat && !draw_badge && !draw_online && !draw_loading &&
         !draw_saved && !draw_mods && !draw_replay && !draw_timer && !draw_card && !draw_hints && !draw_marker)
         return;
     ensure_ui();
     ui::begin_overlay_frame(g_video.renderer);
     for (const auto& mk : markers) ui::player_marker(mk[0], mk[1], mk[2]);
-    if (draw_hints) ui::button_hints(g_app.config, hints);
+    if (draw_hints) ui::button_hints(g_app.config, hints, hints_area.x, hints_area.y, hints_area.w, hints_area.h);
     if (draw_mods) {  // first: the game's own notices go over them
         ImDrawList* list = ImGui::GetBackgroundDrawList();
         for (const NativeDraw& d : mods_native_draws()) {
