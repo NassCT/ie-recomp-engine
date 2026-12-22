@@ -8,8 +8,11 @@
 //
 // Guest OSContext layout: +0x00 cpsr, +0x04 r0..r12, +0x38 sp, +0x3C lr, +0x40 pc + 4,
 // +0x44 sp_svc, +0x48 divider (CP) context.
+#include <algorithm>
 #include <cstdlib>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "fiber.h"
 #include "game.h"
@@ -347,12 +350,18 @@ void thread_state(StateIo& io) {
     uint32_t count = uint32_t(g_contexts.size());
     io.value(count);
     if (!io.loading()) {
-        for (auto& item : g_contexts) {
-            uint32_t ctx = item.first;
-            int32_t fiber = fiber_index(item.second.fiber);
+        // By context address: the map's own order depends on how it was filled, which a load
+        // does not repeat, and a state saved again right after a load must be the same bytes.
+        std::vector<std::pair<uint32_t, SavedContext*>> sorted;
+        sorted.reserve(g_contexts.size());
+        for (auto& item : g_contexts) sorted.emplace_back(item.first, &item.second);
+        std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (auto& [address, context] : sorted) {
+            uint32_t ctx = address;
+            int32_t fiber = fiber_index(context->fiber);
             io.value(ctx);
             io.value(fiber);
-            io.value(item.second.regs);
+            io.value(context->regs);
         }
         return;
     }

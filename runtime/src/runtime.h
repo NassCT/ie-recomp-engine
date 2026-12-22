@@ -163,6 +163,9 @@ bool gpu3d_pending_polygon(size_t index, Gpu3dPolygonView& out);
 // and format). Clipped and culled like a polygon of the game. False when nothing was added.
 bool gpu3d_clone_pending_polygon(size_t index, const int32_t clip_delta[4], const float* u, const float* v,
                                  int uv_count, uint16_t host_tex, uint32_t teximage);
+// Draws polygon `index` itself (not a copy) with a host texture and these texture coordinates
+// (uv_count must be its vertex count): the local player's online avatar. False when refused.
+bool gpu3d_retexture_pending_polygon(size_t index, const float* u, const float* v, int uv_count, uint16_t host_tex);
 // Copies a texture as VRAM holds it now into a host texture and returns its slot (1..), the same
 // slot for the same picture (hash_out: its content hash); 0 when it cannot be kept.
 uint16_t gpu3d_host_texture_capture(uint32_t teximage, uint32_t palette, uint64_t* hash_out);
@@ -587,9 +590,14 @@ public:
     void section(const char (&tag)[5]) {
         char got[4];
         std::memcpy(got, tag, 4);
+        if (marks_ != nullptr && !loading_) marks_->push_back({load32le(tag), data_.size()});
         bytes(got, 4);
         if (loading_ && ok() && std::memcmp(got, tag, 4) != 0) fail(std::string("section ") + tag + " not found");
     }
+    // Where each section starts in the buffer (saving only): the tag as a little-endian word and
+    // its offset. For the roundtrip check, which names the sections that differ.
+    using Marks = std::vector<std::pair<uint32_t, size_t>>;
+    void record_sections(Marks* marks) { marks_ = marks; }
 
 private:
     std::vector<uint8_t>& data_;
@@ -597,6 +605,11 @@ private:
     bool light_;
     size_t pos_ = 0;
     std::string error_;
+    Marks* marks_ = nullptr;
+    static uint32_t load32le(const char* t) {
+        return uint32_t(uint8_t(t[0])) | uint32_t(uint8_t(t[1])) << 8 | uint32_t(uint8_t(t[2])) << 16 |
+               uint32_t(uint8_t(t[3])) << 24;
+    }
 };
 
 void memory_state(StateIo& io);

@@ -231,3 +231,7 @@ Verified on `YEEF` (headless, `NTR_ONLINE_GHOST_TEST=1 NTR_ONLINE_GHOST_LOOK=10|
 around Mark on the shopping street with their own sprites, shadows and facings, hidden behind the NPCs in front of
 them. Unit test `test_online_looks` (`tools/tests/cpp/ie1_online_hooks_test.cpp`) uses made-up files; with
 `IE1_EXTRACT_FILES=<dump>/files` it also loads Axel from a real dump (development only, never in CI).
+
+A player can also build a character part by part (head, outfit, colours): see [`IE1-AVATAR.md`](IE1-AVATAR.md).
+The avatar is drawn instead of the look when the local cartridge has its parts, and the local player sees
+themself with it too.

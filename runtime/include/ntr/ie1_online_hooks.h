@@ -121,7 +121,16 @@ struct Ie1OverworldAddresses {
     uint32_t event_state_addr = 0;    // EventScriptManager + 0x6A78 (u32, non-zero with running)
     uint32_t scene_mgr_ptr_addr = 0;  // g_app + 0x30: static pointer -> heap SceneManager* (menus)
     uint32_t field_hud_scene_id = kIe1FieldHudSceneId;
+    // A second scene ID of the free overworld (IE2: the field's other scene, 0x82, is sometimes
+    // the one at +0x30 after a save is loaded); IE1's by default, i.e. none.
+    uint32_t field_alt_scene_id = kIe1FieldHudSceneId;
     uint32_t g3d_glb_addr = 0;        // NNS_G3dGlb: camera/projection/viewport (remote players)
+
+    // CharacterManager header layout: IE1's by default; IE2 moved it by 0x10
+    // (docs/online/IE2-HOOKS.md). The FieldEntity layout is the same in both games.
+    uint32_t char_mgr_party_handles_offset = kIe1CharMgrPartyHandlesOffset;
+    uint32_t char_mgr_party_count_offset = kIe1CharMgrPartyCountOffset;
+    uint32_t char_mgr_entities_offset = kIe1CharMgrEntitiesOffset;
 
     // Optional flat-address overrides (0 by default; when set, override the pointer chain).
     uint32_t player_pos_x_addr = 0;   // Signed 32-bit fixed-point (20.12 fx32) X coordinate
@@ -164,6 +173,10 @@ bool ram_read_ascii(const Arm9RamView& ram, uint32_t addr, size_t max_len, std::
 // across 24 slots at mgr + 0x30 with stride 0xD4). Performs full ARM9 bounds and alignment checks.
 bool resolve_ie1_player_entity(const Arm9RamView& ram,
                                uint32_t char_mgr_ptr_addr,
+                               uint32_t& out_entity_addr) noexcept;
+// The same with the CharacterManager layout of addrs (IE1 or IE2).
+bool resolve_ie1_player_entity(const Arm9RamView& ram,
+                               const Ie1OverworldAddresses& addrs,
                                uint32_t& out_entity_addr) noexcept;
 
 // --- Overworld state snapshot & reader -------------------------------------------
@@ -654,6 +667,8 @@ public:
     OnlineStats bridge_stats() const noexcept { return bridge_.stats(); }
     const std::string& local_name() const noexcept { return local_name_; }
     const std::string& local_character_id() const noexcept { return local_character_id_; }
+    // The player's own avatar from `welcome` (none when the server sent none).
+    const Ie1Avatar& local_avatar() const noexcept { return local_avatar_; }
     size_t online_players() const noexcept { return online_players_; }
 
     // The chat log: the last kMaxChatLogLines messages, oldest first.
@@ -690,6 +705,7 @@ private:
 
     std::string local_character_id_;
     std::string local_name_;
+    Ie1Avatar local_avatar_;
     uint32_t current_map_id_ = 0;
     uint16_t current_channel_id_ = 0;
     size_t online_players_ = 0;
@@ -841,6 +857,7 @@ inline constexpr uint16_t kDsButtonStart = 1u << 3;
 struct Ie1BootAddresses {
     uint32_t app_addr = 0;          // g_app
     uint32_t title_flags_addr = 0;  // the title's flags (+0xBE, +0xC0 cursor, +0xC1)
+    uint32_t title_cursor_offset = kIe1TitleCursorOffset;  // IE2: +0xC2 (docs/online/IE2-HOOKS.md)
 };
 
 Ie1BootAddresses ie1_boot_addresses(Cartridge cartridge) noexcept;

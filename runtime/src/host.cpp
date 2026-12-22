@@ -82,6 +82,7 @@
 //   NTR_REPLAY            play back a session recording (diag.cpp)
 //   NTR_RECORD            record the session even when headless or scripted
 //   NTR_STATE_SAVE/_LOAD  save to / load from savestate slot 1 at that frame
+//   NTR_STATE_VERIFY      after a slot load, compare a new capture with the file (savestate.cpp)
 //   NTR_REWIND            "first-last": rewind held over those frames (rewind is enabled
 //                         even without a window)
 //   NTR_FAST_FORWARD      "first-last": fast forward held over those frames
@@ -149,6 +150,7 @@
 #include <ntr/benchmark.h>
 #include <ntr/ie1_online_hooks.h>
 #include <ntr/ie1_sprite_sheet.h>
+#include <ntr/ie2_online_hooks.h>
 #include <ntr/nitro.h>
 #include <ntr/runtime.h>
 #include <ntr/ui.h>
@@ -3851,7 +3853,7 @@ void tick_online_boot() {
     ram.main_ram_size = main_ram.size();
     online::read_ie1_app_state(ram, g_boot.addrs, g_boot.app);
     const online::Ie1OnlineBoot::Step step = g_boot.pilot.tick(g_boot.app);
-    if (step.write_cursor) wr8(g_boot.addrs.title_flags_addr + online::kIe1TitleCursorOffset, step.cursor);
+    if (step.write_cursor) wr8(g_boot.addrs.title_flags_addr + g_boot.addrs.title_cursor_offset, step.cursor);
     g_boot.buttons = step.buttons;
     g_boot.overworld = online::Ie1OverworldSnapshot{};
     if (!g_boot.pilot.active() && g_boot.app.current_mode == online::kIe1AppModeStory) {
@@ -3899,6 +3901,12 @@ void autosave_guest_hook(Cpu& c) {
 }
 
 void start_online_autosave(online::Cartridge cart) {
+    // IE1 only: the game's save routine is called by address. IE2 keeps the game's own save
+    // (each one still goes to the server) until its routine is mapped (docs/online/IE2-HOOKS.md).
+    if (online::online_game_of(cart) != 1) {
+        NTR_LOG("[online] autosave: IE1 only for now, the game's own save still goes to the server\n");
+        return;
+    }
     const char* env = std::getenv("NTR_ONLINE_AUTOSAVE_SECS");
     const uint64_t secs = online::ie1_autosave_interval_secs(env);
     g_autosave.on = true;
@@ -4103,8 +4111,8 @@ bool gather_remote_players(online::Arm9RamView& ram, const online::Ie1OverworldA
     const int test = ghost_test_mode();
     if (!g_online.is_active() && !test) return false;
     online::Cartridge cart{};
-    if (!online::is_ie1_online_cartridge(game_version().game_code, cart)) return false;
-    static const online::Ie1OverworldAddresses test_addrs = online::ie1_overworld_addresses(cart);
+    if (!online::is_online_cartridge(game_version().game_code, cart)) return false;
+    static const online::Ie1OverworldAddresses test_addrs = online::online_overworld_addresses(cart);
     const online::Ie1OverworldAddresses& addrs = g_online.is_active() ? g_online.addresses() : test_addrs;
     addrs_out = &addrs;
     const auto& main_ram = memory().main_ram;
@@ -4115,7 +4123,10 @@ bool gather_remote_players(online::Arm9RamView& ram, const online::Ie1OverworldA
     if (!online::read_ie1_overworld_from_ram(ram, addrs, local) || !local.in_overworld || local.busy) return false;
     if (g_online.is_active()) {
         for (const online::RemotePlayerState& st : g_online.tracker().players()) {
-            if (st.map_id == local.map_id) players.push_back(st);
+            // Same map, same game (IE1 and IE2 map IDs come from the same kind of map names).
+            if (st.map_id == local.map_id && online::online_game_of(st.cartridge) == online::online_game_of(cart)) {
+                players.push_back(st);
+            }
         }
     }
     if (test == 1 && local.has_coordinates) {
@@ -4126,6 +4137,21 @@ bool gather_remote_players(online::Arm9RamView& ram, const online::Ie1OverworldA
             return uint16_t(v ? std::strtoul(v, nullptr, 10) : 0);
         }();
         players.back().sprite_id = look;
+        // NTR_ONLINE_GHOST_AVATAR=<avatar> (format_ie1_avatar): the ghost's avatar;
+        // NTR_ONLINE_GHOST_AVATAR2: a second ghost on the other side of the circle.
+        static const std::array<online::Ie1Avatar, 2> avatars = [] {
+            std::array<online::Ie1Avatar, 2> a{};
+            if (const char* v = std::getenv("NTR_ONLINE_GHOST_AVATAR")) online::parse_ie1_avatar(v, a[0]);
+            if (const char* v = std::getenv("NTR_ONLINE_GHOST_AVATAR2")) online::parse_ie1_avatar(v, a[1]);
+            return a;
+        }();
+        players.back().avatar = avatars[0];
+        if (avatars[1].present()) {
+            players.push_back(online::ie1_ghost_test_player(local, online::steady_clock_ms() + 4000));
+            players.back().character_id = "ghost-test-2";
+            players.back().name = "Ghost 2";
+            players.back().avatar = avatars[1];
+        }
     }
     if (test == 2) online::ie1_ghost_test_npcs(ram, addrs, local, players);
     return true;
@@ -4164,6 +4190,13 @@ struct RemoteLooks {
     bool open_files() {
         if (tried) return ready;
         tried = true;
+        // Looks and avatars are IE1 character IDs and IE1 sprite rules: on IE2 every remote
+        // player (and the local one) keeps the leader's frames (docs/online/IE2-HOOKS.md).
+        online::Cartridge cart{};
+        if (!online::is_online_cartridge(game_version().game_code, cart, true) || online::online_game_of(cart) != 1) {
+            NTR_LOG("[online] player looks: IE1 only, every player looks like the leader\n");
+            return false;
+        }
         const RomImage& rom = rom_image();
         if (!rom.is_open()) return false;
         const std::vector<NitroFile> files = nitro_files(rom);
@@ -4190,6 +4223,36 @@ struct RemoteLooks {
         return ready;
     }
 
+    std::map<uint64_t, std::unique_ptr<online::Ie1CharacterSprite>> avatars;  // by Ie1Avatar::hash()
+
+    // An avatar's sprite (its parts and colours), null when a part is not on this cartridge.
+    const online::Ie1CharacterSprite* get_avatar(const online::Ie1Avatar& a) {
+        if (!a.present() || !open_files()) return nullptr;
+        const uint64_t key = a.hash();
+        auto it = avatars.find(key);
+        if (it == avatars.end()) {
+            if (avatars.size() >= 256) avatars.clear();  // a bounded cache: players come and go
+            auto sp = std::make_unique<online::Ie1CharacterSprite>();
+            if (!sp->load_avatar_from(wearset, heads, head_palettes, bodies, body_palettes, a)) {
+                NTR_LOG("[online] avatar %s unavailable on this cartridge: drawn with its look\n",
+                        online::format_ie1_avatar(a).c_str());
+                sp.reset();
+            }
+            it = avatars.emplace(key, std::move(sp)).first;
+        }
+        return it->second.get();
+    }
+
+    // What a player is drawn with: the avatar, else the look, else null (the leader's frames).
+    const online::Ie1CharacterSprite* get_for(const online::Ie1Avatar& a, uint16_t look, uint64_t& key) {
+        if (const online::Ie1CharacterSprite* sp = get_avatar(a)) {
+            key = a.hash() << 16;
+            return sp;
+        }
+        key = uint64_t(look) << 32;
+        return get(look);
+    }
+
     const online::Ie1CharacterSprite* get(uint16_t look) {
         if (look == 0 || !open_files()) return nullptr;
         auto it = sprites.find(look);
@@ -4205,6 +4268,10 @@ struct RemoteLooks {
     }
 } g_looks;
 
+void retexture_local_leader(const online::Ie1OverworldSnapshot& local, const std::vector<size_t>& group,
+                            const std::vector<online::Ie1SpriteLayer>& layers,
+                            const std::vector<online::Ie1SpritePoly>& spolys, const std::vector<uint8_t>& mirrored_now);
+
 void remote_players_swap_hook(bool in_between) {
     RemoteSprites& rs = g_rsprite;
     online::Arm9RamView ram;
@@ -4216,7 +4283,7 @@ void remote_players_swap_hook(bool in_between) {
         return;
     }
     uint32_t leader_entity = 0, handle = 0;
-    if (online::resolve_ie1_player_entity(ram, addrs->char_mgr_ptr_addr, leader_entity)) {
+    if (online::resolve_ie1_player_entity(ram, *addrs, leader_entity)) {
         online::ram_read_u32(ram, leader_entity + online::kIe1EntityHandleOffset, handle);
     }
     if (handle != rs.leader_handle) {  // another leader: another sprite sheet
@@ -4304,6 +4371,15 @@ void remote_players_swap_hook(bool in_between) {
         rs.have_prev = true;
         rs.tick++;
     }
+    // Last, once the remote players were copied from the leader's polygons as the game drew them.
+    struct SelfAvatar {
+        const online::Ie1OverworldSnapshot& local;
+        const std::vector<size_t>& group;
+        const std::vector<online::Ie1SpriteLayer>& layers;
+        const std::vector<online::Ie1SpritePoly>& spolys;
+        const std::vector<uint8_t>& mirrored;
+        ~SelfAvatar() { retexture_local_leader(local, group, layers, spolys, mirrored); }
+    } self_avatar{local, group, layers, spolys, mirrored_now};
     if (players.empty()) return;
     double leader_clip[4];
     if (!online::ie1_world_to_clip(ram, addrs->g3d_glb_addr, local.x, local.y, local.z, leader_clip)) return;
@@ -4318,12 +4394,13 @@ void remote_players_swap_hook(bool in_between) {
         for (char c : st.character_id) phase = phase * 31 + uint8_t(c);
         // The player's own look: one picture (body and head) on the first layer's polygons (the
         // sprite and its shadow), nothing on the others.
-        if (const online::Ie1CharacterSprite* look = g_looks.get(st.sprite_id);
+        uint64_t look_key = 0;
+        if (const online::Ie1CharacterSprite* look = g_looks.get_for(st.avatar, st.sprite_id, look_key);
             look && !layers.empty() && online::Ie1CharacterSprite::kSize == 32) {
             const int anim = online::ie1_sprite_anim_index(st.facing, st.anim);
             const uint64_t t60 = (g_clock.frame + phase % 97) * (st.anim == 2 ? 3 : 2) / 2;
             const int fid = look->frame_id(anim, t60);
-            const uint64_t key = uint64_t(st.sprite_id) << 32 | uint64_t(uint32_t(fid));
+            const uint64_t key = look_key ^ uint64_t(uint32_t(fid));
             const uint32_t teximage = layers[0].teximage;
             uint16_t tex = gpu3d_host_texture_add(teximage, nullptr, 0, key);  // already made?
             if (!tex && fid >= 0 && look->render(anim, t60, g_looks.scratch)) {
@@ -4367,6 +4444,47 @@ void remote_players_swap_hook(bool in_between) {
         }
     }
     if (drawn) rs.drawn_frame = g_clock.frame;
+}
+
+// The local player's own avatar online (docs/online/IE1-AVATAR.md): the leader's billboard
+// (sprite and shadow) is drawn with the avatar's picture instead of the game's, so the player
+// sees themself as the others see them. Only the 3D list changes, never the game's memory.
+void retexture_local_leader(const online::Ie1OverworldSnapshot& local, const std::vector<size_t>& group,
+                            const std::vector<online::Ie1SpriteLayer>& layers,
+                            const std::vector<online::Ie1SpritePoly>& spolys, const std::vector<uint8_t>& mirrored_now) {
+    // NTR_ONLINE_SELF_AVATAR=<avatar>: the same with the test flags, without a server.
+    static const online::Ie1Avatar test_self = [] {
+        online::Ie1Avatar a;
+        if (const char* v = std::getenv("NTR_ONLINE_SELF_AVATAR")) online::parse_ie1_avatar(v, a);
+        return a;
+    }();
+    const online::Ie1Avatar& self = g_online.is_active() ? g_online.local_avatar() : test_self;
+    if (!self.present() || layers.empty()) return;
+    const online::Ie1CharacterSprite* sp = g_looks.get_avatar(self);
+    if (!sp) return;
+    const int anim = online::ie1_sprite_anim_index(local.dir, local.anim);
+    const uint64_t t60 = g_clock.frame * (local.anim == 2 ? 3 : 2) / 2;
+    const int fid = sp->frame_id(anim, t60);
+    if (fid < 0) return;
+    const uint64_t key = (self.hash() << 16) ^ uint64_t(uint32_t(fid));
+    const uint32_t teximage = layers[0].teximage;
+    uint16_t tex = gpu3d_host_texture_add(teximage, nullptr, 0, key);
+    if (!tex && sp->render(anim, t60, g_looks.scratch)) {
+        tex = gpu3d_host_texture_add(teximage, g_looks.scratch.data(), g_looks.scratch.size() / 4, key);
+    }
+    static const std::vector<uint8_t> clear(32 * 32 * 4, 0);
+    const uint16_t blank = gpu3d_host_texture_add(teximage, clear.data(), clear.size() / 4, 0xB1A4Cull);
+    if (!tex || !blank) return;
+    for (size_t i = 0; i < group.size() && i < spolys.size(); i++) {
+        const online::Ie1SpritePoly& p = spolys[i];
+        float u[10], v[10], umin = 1e9f, umax = -1e9f;
+        for (int k = 0; k < p.count; k++) umin = std::min(umin, p.u[k]), umax = std::max(umax, p.u[k]);
+        for (int k = 0; k < p.count; k++) {
+            u[k] = mirrored_now[i] ? umin + umax - p.u[k] : p.u[k];
+            v[k] = p.v[k];
+        }
+        gpu3d_retexture_pending_polygon(group[i], u, v, p.count, p.layer == 0 ? tex : blank);
+    }
 }
 
 // Once per presented frame, before draw_layout: projects the remote players of the local map
@@ -6785,10 +6903,10 @@ bool host_init() {
 uint32_t host_boot_reset_parameter() {
     online::Cartridge cart{};
     if (!(g_online.is_active() || online_boot_test())) return 0;
-    if (!online::is_ie1_online_cartridge(game_version().game_code, cart)) return 0;
+    if (!online::is_online_cartridge(game_version().game_code, cart)) return 0;
     g_boot.on = true;
-    g_boot.addrs = online::ie1_boot_addresses(cart);
-    g_boot.world = online::ie1_overworld_addresses(cart);
+    g_boot.addrs = online::online_boot_addresses(cart);
+    g_boot.world = online::online_overworld_addresses(cart);
     g_boot.pilot.start();
     NTR_LOG("[online] start: straight into the world, as Continue does\n");
     start_online_autosave(cart);

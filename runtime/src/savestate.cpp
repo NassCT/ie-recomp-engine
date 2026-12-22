@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <deque>
 #include <filesystem>
@@ -167,10 +168,11 @@ void serialize_all(StateIo& io) {
     io.section("END ");
 }
 
-std::vector<uint8_t> capture_payload(size_t reserve, bool& ok, std::string& error) {
+std::vector<uint8_t> capture_payload(size_t reserve, bool& ok, std::string& error, StateIo::Marks* marks = nullptr) {
     std::vector<uint8_t> payload;
     payload.reserve(reserve);
     StateIo io(payload, false);
+    io.record_sections(marks);
     serialize_all(io);
     ok = io.ok();
     if (!ok) error = io.error();
@@ -256,14 +258,59 @@ bool apply_payload(std::vector<uint8_t>& payload, std::string& error, bool light
     return false;
 }
 
+// Test aid (NTR_STATE_VERIFY): right after a load, the state is captured again and compared byte
+// for byte with what was loaded. Nothing has run in between, so a difference is a field that a
+// module does not restore, or writes from something other than the state (padding, host data).
+// Logs "[state] roundtrip identical" or, per section that differs, how many bytes and the first.
+void verify_roundtrip(const std::vector<uint8_t>& loaded) {
+    std::vector<uint8_t> again;
+    again.reserve(loaded.size());
+    StateIo::Marks marks;
+    StateIo io(again, false);
+    io.record_sections(&marks);
+    serialize_all(io);
+    if (!io.ok()) {
+        NTR_LOG("[state] roundtrip: capture failed: %s\n", io.error().c_str());
+        return;
+    }
+    bool same = again.size() == loaded.size();
+    for (size_t i = 0; i < marks.size(); i++) {
+        const size_t from = marks[i].second;
+        const size_t to = i + 1 < marks.size() ? marks[i + 1].second : again.size();
+        size_t count = 0, first = 0;
+        for (size_t at = from; at < to; at++) {
+            if (at < loaded.size() && again[at] == loaded[at]) continue;
+            if (count++ == 0) first = at;
+        }
+        if (count == 0) continue;
+        same = false;
+        const uint32_t tag = marks[i].first;
+        NTR_LOG("[state] roundtrip: section %c%c%c%c differs in %zu of %zu bytes, first at +%zu\n", char(tag),
+                char(tag >> 8), char(tag >> 16), char(tag >> 24), count, to - from, first - from);
+    }
+    if (again.size() != loaded.size())
+        NTR_LOG("[state] roundtrip: %zu bytes loaded, %zu saved again\n", loaded.size(), again.size());
+    if (same) NTR_LOG("[state] roundtrip identical (%zu bytes)\n", again.size());
+}
+
 void save_slot(int slot) {
     bool captured = false;
     std::string error;
-    const std::vector<uint8_t> payload = capture_payload(size_t(8) << 20, captured, error);
+    StateIo::Marks marks;
+    const bool verify = std::getenv("NTR_STATE_VERIFY") != nullptr;
+    const std::vector<uint8_t> payload = capture_payload(size_t(8) << 20, captured, error, verify ? &marks : nullptr);
     if (!captured || !write_state_file(slot_file(slot), payload, error)) {
         NTR_LOG("[state] slot %d not saved: %s\n", slot, error.c_str());
         g_savestate_message = L("Error saving slot ") + std::to_string(slot);
         return;
+    }
+    if (verify && marks.size() > 1) {
+        // The emulated machine without the host stacks of the fibers (section FIBR comes first):
+        // their dead slots keep host addresses that change with each process (ASLR), so two
+        // processes replaying the same state compare by this hash, not the file.
+        Fnv1a h;
+        h.bytes(payload.data() + marks[1].second, payload.size() - marks[1].second);
+        NTR_LOG("[state] machine hash %016llx (without host stacks)\n", (unsigned long long)h.value());
     }
     NTR_LOG("[state] slot %d saved (%zu KiB, cycle %llu)\n", slot, payload.size() >> 10,
             (unsigned long long)now_cycles());
@@ -318,6 +365,7 @@ void load_slot(int slot) {
         return;
     }
     NTR_LOG("[state] slot %d loaded (cycle %llu)\n", slot, (unsigned long long)now_cycles());
+    if (std::getenv("NTR_STATE_VERIFY") != nullptr) verify_roundtrip(payload);
     g_savestate_message = label + L(" loaded");
     if (slot == 0) {  // the background state: used once
         g_savestate_message = L("Back where you left off");

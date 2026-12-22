@@ -3496,6 +3496,18 @@ bool gpu3d_clone_pending_polygon(size_t index, const int32_t clip_delta[4], cons
     return true;
 }
 
+bool gpu3d_retexture_pending_polygon(size_t index, const float* u, const float* v, int uv_count, uint16_t host_tex) {
+    if (index >= gx.building.size() || !host_tex || !u || !v) return false;
+    Polygon& p = gx.building[index];
+    if (p.host_tex || uv_count != p.count) return false;
+    for (int i = 0; i < p.count && i < 10; i++) {
+        p.vert[i].u = u[i];
+        p.vert[i].v = v[i];
+    }
+    p.host_tex = host_tex;
+    return true;
+}
+
 int gpu3d_depth_hidden(float x, float y, const int32_t clip_near[4]) {
     if (!g_front_list_valid || clip_near[3] <= 0) return -1;
     const int scale = std::max(1, g_scale);  // the depth buffer is the last render's

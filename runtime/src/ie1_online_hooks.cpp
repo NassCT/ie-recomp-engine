@@ -5,6 +5,7 @@
 // empty, no heap allocations, threads, sockets, RAM polls, or HUD overlays occur.
 #include <ntr/common.h>
 #include <ntr/ie1_online_hooks.h>
+#include <ntr/ie2_online_hooks.h>
 
 #include <algorithm>
 #include <cctype>
@@ -314,6 +315,9 @@ Ie1OverworldAddresses ie1_overworld_addresses(Cartridge cartridge) noexcept {
         case Cartridge::Ie1Es:
             shift = kYeesBssShift;
             break;
+        case Cartridge::Ie2FrFire:
+        case Cartridge::Ie2FrBlizzard:
+            break;  // not IE1: ie2_overworld_addresses (ie2_online_hooks.cpp)
     }
 
     Ie1OverworldAddresses a;
@@ -409,7 +413,16 @@ bool ram_read_ascii(const Arm9RamView& ram, uint32_t addr, size_t max_len, std::
 bool resolve_ie1_player_entity(const Arm9RamView& ram,
                                uint32_t char_mgr_ptr_addr,
                                uint32_t& out_entity_addr) noexcept {
+    Ie1OverworldAddresses addrs;
+    addrs.char_mgr_ptr_addr = char_mgr_ptr_addr;
+    return resolve_ie1_player_entity(ram, addrs, out_entity_addr);
+}
+
+bool resolve_ie1_player_entity(const Arm9RamView& ram,
+                               const Ie1OverworldAddresses& addrs,
+                               uint32_t& out_entity_addr) noexcept {
     out_entity_addr = 0;
+    const uint32_t char_mgr_ptr_addr = addrs.char_mgr_ptr_addr;
     if (char_mgr_ptr_addr == 0) return false;
 
     uint32_t mgr = 0;
@@ -418,17 +431,17 @@ bool resolve_ie1_player_entity(const Arm9RamView& ram,
     }
 
     int32_t party_count = 0;
-    if (!ram_read_i32(ram, mgr + kIe1CharMgrPartyCountOffset, party_count) || party_count <= 0) {
+    if (!ram_read_i32(ram, mgr + addrs.char_mgr_party_count_offset, party_count) || party_count <= 0) {
         return false;
     }
 
     uint32_t leader_handle = 0;
-    if (!ram_read_u32(ram, mgr + kIe1CharMgrPartyHandlesOffset, leader_handle) || leader_handle == 0) {
+    if (!ram_read_u32(ram, mgr + addrs.char_mgr_party_handles_offset, leader_handle) || leader_handle == 0) {
         return false;
     }
 
     for (uint32_t slot = 0; slot < kIe1CharMgrMaxSlots; ++slot) {
-        const uint32_t slot_offset = kIe1CharMgrEntitiesOffset + slot * kIe1CharEntityStride;
+        const uint32_t slot_offset = addrs.char_mgr_entities_offset + slot * kIe1CharEntityStride;
         if (slot_offset > kArm9MainRamEnd - mgr ||
             kIe1CharEntityStride > kArm9MainRamEnd - mgr - slot_offset) {
             break;
@@ -525,7 +538,7 @@ bool read_ie1_overworld_from_ram(const Arm9RamView& ram,
     uint32_t entity_addr = 0;
     const bool has_entity =
         (addrs.char_mgr_ptr_addr != 0) &&
-        resolve_ie1_player_entity(ram, addrs.char_mgr_ptr_addr, entity_addr);
+        resolve_ie1_player_entity(ram, addrs, entity_addr);
 
     if (std::isfinite(addrs.coord_scale) && addrs.coord_scale > 0.0f) {
         uint32_t x_addr = 0;
@@ -616,7 +629,8 @@ bool read_ie1_overworld_from_ram(const Arm9RamView& ram,
             if (ram_read_u32(ram, sm + kIe1SceneMgrDepth0Offset, depth0) &&
                 ram_read_u32(ram, sm + kIe1SceneMgrDepth1Offset, depth1) &&
                 ram_read_u32(ram, sm + kIe1SceneMgrSubSceneIdOffset, sub_id)) {
-                if (depth0 != 0u || depth1 != 0u || sub_id != addrs.field_hud_scene_id) {
+                if (depth0 != 0u || depth1 != 0u ||
+                    (sub_id != addrs.field_hud_scene_id && sub_id != addrs.field_alt_scene_id)) {
                     busy = true;
                 }
             }
@@ -800,23 +814,38 @@ std::vector<size_t> select_ie1_leader_billboard(const std::vector<Ie1FramePolygo
     std::vector<size_t> out;
     if (!(foot.w > 0.0f)) return out;
     const float foot_w = foot.w * 4096.0f;
-    std::vector<std::pair<uint32_t, uint32_t>> textures;  // (teximage, palette) of the sprite quads
-    for (const Ie1FramePolygon& p : polys) {
-        if (((p.teximage >> 26) & 7u) == 0) continue;  // untextured
-        const float w = p.max_x - p.min_x, h = p.max_y - p.min_y;
-        if (w < 4.0f || w > 72.0f || h < 4.0f || h > 96.0f) continue;
-        if (h < 0.8f * w) continue;  // standing sprites only (a shadow lies flat and wide)
-        const float cx = (p.min_x + p.max_x) * 0.5f;
-        if (std::fabs(cx - foot.x) > std::max(3.0f, w * 0.2f)) continue;
-        if (std::fabs(p.max_y - foot.y) > 4.0f) continue;  // stands on the feet
-        if (std::fabs(p.mean_w - foot_w) > 0.5f * 4096.0f) continue;
-        const std::pair<uint32_t, uint32_t> key{p.teximage, p.palette};
-        if (std::find(textures.begin(), textures.end(), key) == textures.end()) textures.push_back(key);
-    }
-    if (textures.empty() || textures.size() > 4) return out;
-    for (size_t i = 0; i < polys.size(); i++) {
-        const std::pair<uint32_t, uint32_t> key{polys[i].teximage, polys[i].palette};
-        if (std::find(textures.begin(), textures.end(), key) != textures.end()) out.push_back(i);
+    // Several characters may stand on the feet (IE2 stacks its followers on the leader when a map
+    // opens): the quads of one character share a polygon ID, and the leader is the one whose depth
+    // is nearest the projected feet.
+    int best_id = -1;
+    float best_dw = 0.0f;
+    for (int pass = 0; pass < 2; pass++) {
+        std::vector<std::pair<uint32_t, uint32_t>> textures;  // (teximage, palette) of the sprite quads
+        for (const Ie1FramePolygon& p : polys) {
+            if (((p.teximage >> 26) & 7u) == 0) continue;  // untextured
+            const float w = p.max_x - p.min_x, h = p.max_y - p.min_y;
+            if (w < 4.0f || w > 72.0f || h < 4.0f || h > 96.0f) continue;
+            if (h < 0.8f * w) continue;  // standing sprites only (a shadow lies flat and wide)
+            const float cx = (p.min_x + p.max_x) * 0.5f;
+            if (std::fabs(cx - foot.x) > std::max(3.0f, w * 0.2f)) continue;
+            if (std::fabs(p.max_y - foot.y) > 4.0f) continue;  // stands on the feet
+            if (std::fabs(p.mean_w - foot_w) > 0.5f * 4096.0f) continue;
+            const int id = int((p.attr >> 24) & 0x3Fu);
+            if (pass == 0) {
+                const float dw = std::fabs(p.mean_w - foot_w);
+                if (best_id < 0 || dw < best_dw) best_id = id, best_dw = dw;
+                continue;
+            }
+            if (id != best_id) continue;
+            const std::pair<uint32_t, uint32_t> key{p.teximage, p.palette};
+            if (std::find(textures.begin(), textures.end(), key) == textures.end()) textures.push_back(key);
+        }
+        if (pass == 0) continue;
+        if (textures.empty() || textures.size() > 4) return out;
+        for (size_t i = 0; i < polys.size(); i++) {
+            const std::pair<uint32_t, uint32_t> key{polys[i].teximage, polys[i].palette};
+            if (std::find(textures.begin(), textures.end(), key) != textures.end()) out.push_back(i);
+        }
     }
     if (out.size() > 12) out.clear();  // the same texture all over the frame: not a character
     return out;
@@ -959,10 +988,10 @@ size_t ie1_ghost_test_npcs(const Arm9RamView& ram, const Ie1OverworldAddresses& 
         return 0;
     }
     uint32_t party[4] = {};
-    for (uint32_t i = 0; i < 4; i++) ram_read_u32(ram, mgr + kIe1CharMgrPartyHandlesOffset + i * 4u, party[i]);
+    for (uint32_t i = 0; i < 4; i++) ram_read_u32(ram, mgr + addrs.char_mgr_party_handles_offset + i * 4u, party[i]);
     size_t added = 0;
     for (uint32_t slot = 0; slot < kIe1CharMgrMaxSlots; slot++) {
-        const uint32_t e = mgr + kIe1CharMgrEntitiesOffset + slot * kIe1CharEntityStride;
+        const uint32_t e = mgr + addrs.char_mgr_entities_offset + slot * kIe1CharEntityStride;
         uint32_t handle = 0;
         int32_t pos[3] = {};
         if (!ram_read_u32(ram, e + kIe1EntityHandleOffset, handle) || handle == 0) continue;
@@ -1417,7 +1446,7 @@ bool OnlineSessionController::start_from_env(std::string_view game_code_or_id,
     }
 
     Cartridge cart = Cartridge::Ie1Fr;
-    if (!is_ie1_online_cartridge(game_code_or_id, cart)) {
+    if (!is_online_cartridge(game_code_or_id, cart)) {
         NTR_LOG("[online] online session is restricted to European IE1 cartridges\n");
         return false;
     }
@@ -1448,7 +1477,7 @@ bool OnlineSessionController::start(std::string_view game_code_or_id,
     }
 
     Cartridge cart = Cartridge::Ie1Fr;
-    if (!is_ie1_online_cartridge(game_code_or_id, cart)) {
+    if (!is_online_cartridge(game_code_or_id, cart)) {
         config.clear_secret();
         NTR_LOG("[online] online session is restricted to European IE1 cartridges\n");
         return false;
@@ -1456,7 +1485,7 @@ bool OnlineSessionController::start(std::string_view game_code_or_id,
 
     reset_session_state();
     cartridge_ = cart;
-    addresses_ = options.addresses_override.value_or(ie1_overworld_addresses(cart));
+    addresses_ = options.addresses_override.value_or(online_overworld_addresses(cart));
     overworld_reader_ = std::move(options.overworld_reader);
     tracker_ = RemotePlayerTracker(
         std::max<size_t>(1, options.max_tracked_players),
@@ -1474,7 +1503,7 @@ bool OnlineSessionController::start(std::string_view game_code_or_id,
     }
 
     active_ = true;
-    NTR_LOG("[online] IE1 session started (%s)\n", cartridge_code(cartridge_));
+    NTR_LOG("[online] IE%d session started (%s)\n", online_game_of(cartridge_), cartridge_code(cartridge_));
     return true;
 }
 
@@ -1655,6 +1684,7 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
         welcomed_ = true;
         local_character_id_ = w->character_id;
         local_name_ = w->name;
+        local_avatar_ = w->avatar;
         current_map_id_ = w->map_id;
         current_channel_id_ = w->channel_id;
         online_players_ = w->online_players;
@@ -2272,6 +2302,8 @@ Ie1BootAddresses ie1_boot_addresses(Cartridge cartridge) noexcept {
         case Cartridge::Ie1En: shift = kYeepBssShift; break;
         case Cartridge::Ie1It: shift = kYeeiBssShift; break;
         case Cartridge::Ie1Es: shift = kYeesBssShift; break;
+        case Cartridge::Ie2FrFire:
+        case Cartridge::Ie2FrBlizzard: break;  // not IE1: ie2_boot_addresses
     }
     Ie1BootAddresses a;
     a.app_addr = apply_shift(kYeefAppAddr, shift);
@@ -2392,6 +2424,8 @@ Ie1SaveAddresses ie1_save_addresses(Cartridge cartridge) noexcept {
         case Cartridge::Ie1En: shift = kYeepBssShift; break;
         case Cartridge::Ie1It: shift = kYeeiBssShift; break;
         case Cartridge::Ie1Es: shift = kYeesBssShift; break;
+        case Cartridge::Ie2FrFire:
+        case Cartridge::Ie2FrBlizzard: return {};  // IE2's save routine is not mapped: no autosave
     }
     Ie1SaveAddresses a;
     a.manager_addr = apply_shift(kYeefSaveManagerAddr, shift);

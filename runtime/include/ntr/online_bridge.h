@@ -7,6 +7,7 @@
 // zero sockets. Wire types match ie-recomp-server/crates/ie-protocol v1.
 #pragma once
 
+#include "ntr/ie1_sprite_sheet.h"
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -24,7 +25,9 @@ namespace ntr::online {
 
 // --- Protocol constants (aligned 1:1 with ie-recomp-server/crates/ie-protocol) ---
 
-inline constexpr uint16_t kProtocolVersion = 1;
+// 2: IE2 cartridge codes (BEEF, BEBF) in welcome and presence; the server accepts 1..2 and asks
+// 2 for an IE2 session. Avatars are optional fields and need no new version.
+inline constexpr uint16_t kProtocolVersion = 2;
 inline constexpr size_t kMaxChatLen = 300;
 inline constexpr size_t kMaxChannelPlayers = 50;
 inline constexpr uint8_t kMinRoomPlayers = 2;
@@ -65,6 +68,10 @@ enum class Cartridge : uint8_t {
     Ie1En,  // "YEEP"
     Ie1It,  // "YEEI"
     Ie1Es,  // "YEES"
+    // IE2 (private test, NTR_ONLINE_IE2=1, docs/online/IE2-HOOKS.md): the server does not issue
+    // tickets for them yet. Tempête de Feu and Tempête de Glace share one world.
+    Ie2FrFire,      // "BEEF"
+    Ie2FrBlizzard,  // "BEBF"
 };
 
 const char* cartridge_code(Cartridge cartridge) noexcept;
@@ -87,6 +94,7 @@ struct PlayerPresence {
     uint8_t anim = 0;
     bool busy = false;
     uint16_t look = kDefaultLook;  // IE1 character ID of the player's look (server IE1_LOOKS)
+    Ie1Avatar avatar{};            // part-by-part look (IE1-AVATAR.md), drawn instead of `look` when present
 
     bool operator==(const PlayerPresence&) const = default;
 };
@@ -489,6 +497,7 @@ struct ServerWelcome {
     size_t max_players = 0;
     bool chat_restricted_by_age = false;
     uint16_t look = kDefaultLook;
+    Ie1Avatar avatar{};  // the player's own avatar (absent: none)
     bool operator==(const ServerWelcome&) const = default;
 };
 
@@ -968,6 +977,7 @@ struct RemotePlayerState {
     bool busy = false;
 
     uint16_t sprite_id = 0;
+    Ie1Avatar avatar{};  // drawn instead of sprite_id when present and on the local cartridge
     std::string club_tag;
 
     uint64_t prev_update_ms = 0;

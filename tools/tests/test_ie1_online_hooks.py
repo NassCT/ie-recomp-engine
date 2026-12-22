@@ -319,6 +319,7 @@ class Ie1OnlineHooksTest(unittest.TestCase):
             "-I", str(ROOT / "runtime" / "include"),
             str(ROOT / "runtime" / "src" / "online_bridge.cpp"),
             str(ROOT / "runtime" / "src" / "ie1_online_hooks.cpp"),
+            str(ROOT / "runtime" / "src" / "ie2_online_hooks.cpp"),
             str(ROOT / "runtime" / "src" / "ie1_sprite_sheet.cpp"),
             str(ROOT / "tools" / "tests" / "cpp" / "ie1_online_hooks_test.cpp"),
         ]
@@ -545,7 +546,8 @@ class Ie1OnlineHooksTest(unittest.TestCase):
 
         param = body(host_src, "uint32_t host_boot_reset_parameter()")
         self.assertIn("if (!(g_online.is_active() || online_boot_test())) return 0;", param)
-        self.assertIn("if (!online::is_ie1_online_cartridge(game_version().game_code, cart)) return 0;", param)
+        # A European IE1 cartridge, or a French IE2 one behind NTR_ONLINE_IE2=1 (is_online_cartridge).
+        self.assertIn("if (!online::is_online_cartridge(game_version().game_code, cart)) return 0;", param)
         self.assertLess(param.index("return 0;"), param.index("g_boot.on = true;"))
         self.assertIn("return online::kIe1OnlineBootResetParameter;", param)
         held = body(host_src, "uint16_t player_buttons()")  # the player's; native mods come after (Solo only)
@@ -555,7 +557,7 @@ class Ie1OnlineHooksTest(unittest.TestCase):
         self.assertIn("if (g_boot.on && g_boot.pilot.active()) return false;", body(host_src, "bool player_pen()"))
         tick = body(host_src, "void tick_online_boot()")
         self.assertTrue(tick.lstrip().startswith("if (!g_boot.on) return;"))
-        self.assertIn("online::kIe1TitleCursorOffset", tick)
+        self.assertIn("g_boot.addrs.title_cursor_offset", tick)
         self.assertIn("tick_online_boot();", body(host_src, "void host_present(const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom, int bottom_scale,\n                  int bottom_margin)"))
         self.assertIn('getenv("NTR_ONLINE_BOOT_TEST")', host_src)
         self.assertIn("const bool draw_loading = g_boot.on && g_boot.pilot.active();", host_src)
@@ -583,8 +585,11 @@ class Ie1OnlineHooksTest(unittest.TestCase):
         self.assertEqual(host_src.count("set_task_frame_hook("), 1)
         param = body(host_src, "uint32_t host_boot_reset_parameter()")
         self.assertIn("start_online_autosave(cart);", param)
-        self.assertLess(param.index("is_ie1_online_cartridge"), param.index("start_online_autosave(cart);"))
-        self.assertIn("set_task_frame_hook(autosave_guest_hook);", body(host_src, "void start_online_autosave(online::Cartridge cart)"))
+        self.assertLess(param.index("is_online_cartridge"), param.index("start_online_autosave(cart);"))
+        start = body(host_src, "void start_online_autosave(online::Cartridge cart)")
+        self.assertIn("set_task_frame_hook(autosave_guest_hook);", start)
+        # IE1 only: IE2's save routine is not mapped (docs/online/IE2-HOOKS.md).
+        self.assertLess(start.index("online_game_of(cart) != 1"), start.index("set_task_frame_hook(autosave_guest_hook);"))
         hook = body(host_src, "void autosave_guest_hook(Cpu& c)")
         self.assertTrue(hook.lstrip().startswith("if (!g_autosave.on) return;"))
         self.assertIn("rd32(mgr + online::kIe1SaveMgrBufferOffset) != 0", hook)

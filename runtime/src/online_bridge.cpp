@@ -836,6 +836,32 @@ bool decode_chat_channel(const JsonVal& obj, ChatChannel& out) {
     return false;
 }
 
+void write_avatar(JsonWriter& w, const Ie1Avatar& a) {
+    w.begin_obj();
+    w.key("head");
+    w.write_u64(a.head);
+    w.comma();
+    w.key("head_palette");
+    w.write_u64(a.head_palette);
+    w.comma();
+    w.key("body_type");
+    w.write_u64(a.body_type);
+    w.comma();
+    w.key("outfit");
+    w.write_u64(a.outfit);
+    w.comma();
+    w.key("body_palette");
+    w.write_u64(a.body_palette);
+    const std::pair<const char*, int32_t> colours[] = {{"hair", a.hair}, {"skin", a.skin}, {"kit1", a.kit1}, {"kit2", a.kit2}};
+    for (const auto& [key, c] : colours) {
+        if (c == Ie1Avatar::kNoColor) continue;
+        w.comma();
+        w.key(key);
+        w.write_u64(uint64_t(c));
+    }
+    w.end_obj();
+}
+
 void write_presence_fields(JsonWriter& w, const PlayerPresence& p, bool leading_comma) {
     if (leading_comma) w.comma();
     w.key("character_id");
@@ -873,6 +899,35 @@ void write_presence_fields(JsonWriter& w, const PlayerPresence& p, bool leading_
     w.comma();
     w.key("look");
     w.write_u64(p.look);
+    if (p.avatar.present()) {
+        w.comma();
+        w.key("avatar");
+        write_avatar(w, p.avatar);
+    }
+}
+
+// The avatar of a presence or a welcome (docs/online/IE1-AVATAR.md). An absent, null or invalid
+// one reads as none: the player is then drawn with `look`, the message itself stays valid.
+void decode_avatar(const JsonVal& obj, Ie1Avatar& out) {
+    out = {};
+    const JsonVal* v = obj.find("avatar");
+    if (!v || v->kind != JsonVal::Kind::Object) return;
+    Ie1Avatar a;
+    auto colour = [&](const char* key, int32_t& c) {
+        const JsonVal* x = v->find(key);
+        uint64_t n = 0;
+        if (!x || x->kind == JsonVal::Kind::Null) return true;
+        if (!val_to_u64(*x, n) || n > 0x7FFF) return false;
+        c = int32_t(n);
+        return true;
+    };
+    if (!req_uint(*v, "head", a.head) || !req_uint(*v, "head_palette", a.head_palette) ||
+        !opt_uint(*v, "body_type", uint8_t(0), a.body_type) || !req_uint(*v, "outfit", a.outfit) ||
+        !opt_uint(*v, "body_palette", uint16_t(0), a.body_palette) || !colour("hair", a.hair) ||
+        !colour("skin", a.skin) || !colour("kit1", a.kit1) || !colour("kit2", a.kit2) || !ie1_avatar_in_range(a)) {
+        return;
+    }
+    out = a;
 }
 
 bool decode_presence_fields(const JsonVal& obj, PlayerPresence& p) {
@@ -887,7 +942,7 @@ bool decode_presence_fields(const JsonVal& obj, PlayerPresence& p) {
            req_uint(obj, "dir", p.dir) &&
            req_uint(obj, "anim", p.anim) &&
            req_bool(obj, "busy", p.busy) &&
-           opt_uint(obj, "look", kDefaultLook, p.look);
+           opt_uint(obj, "look", kDefaultLook, p.look) && (decode_avatar(obj, p.avatar), true);
 }
 
 void write_trade_item(JsonWriter& w, const TradeItem& it) {
@@ -1230,6 +1285,8 @@ const char* cartridge_code(Cartridge cartridge) noexcept {
         case Cartridge::Ie1En: return "YEEP";
         case Cartridge::Ie1It: return "YEEI";
         case Cartridge::Ie1Es: return "YEES";
+        case Cartridge::Ie2FrFire: return "BEEF";
+        case Cartridge::Ie2FrBlizzard: return "BEBF";
     }
     return "YEEF";
 }
@@ -1240,6 +1297,8 @@ const char* cartridge_language(Cartridge cartridge) noexcept {
         case Cartridge::Ie1En: return "en";
         case Cartridge::Ie1It: return "it";
         case Cartridge::Ie1Es: return "es";
+        case Cartridge::Ie2FrFire:
+        case Cartridge::Ie2FrBlizzard: return "fr";
     }
     return "fr";
 }
@@ -1259,6 +1318,14 @@ bool parse_cartridge(std::string_view code, Cartridge& out) noexcept {
     }
     if (code == "YEES") {
         out = Cartridge::Ie1Es;
+        return true;
+    }
+    if (code == "BEEF") {
+        out = Cartridge::Ie2FrFire;
+        return true;
+    }
+    if (code == "BEBF") {
+        out = Cartridge::Ie2FrBlizzard;
         return true;
     }
     return false;
@@ -2065,6 +2132,11 @@ bool encode_server_message(const ServerMessage& msg, std::string& out_json) {
                 w.comma();
                 w.key("look");
                 w.write_u64(m.look);
+                if (m.avatar.present()) {
+                    w.comma();
+                    w.key("avatar");
+                    write_avatar(w, m.avatar);
+                }
             } else if constexpr (std::is_same_v<T, ServerQueued>) {
                 w.key("type");
                 w.write_string("queued");
@@ -2568,6 +2640,7 @@ bool decode_server_message(std::string_view json, ServerMessage& out_msg) {
             !opt_uint(root, "look", kDefaultLook, m.look)) {
             return false;
         }
+        decode_avatar(root, m.avatar);
         out_msg = std::move(m);
         return true;
     }
@@ -3909,6 +3982,7 @@ void RemotePlayerTracker::apply_presence_snapshot(const ServerPresenceSnapshot& 
         st.anim = p.anim;
         st.busy = p.busy;
         st.sprite_id = p.look;
+        st.avatar = p.avatar;
         st.prev_update_ms = now_ms;
         st.last_update_ms = now_ms;
         st.interp_window_ms = default_interp_ms_;
@@ -3973,6 +4047,7 @@ bool RemotePlayerTracker::apply_player_moved(const PlayerPresence& presence, uin
         st.anim = presence.anim;
         st.busy = presence.busy;
         st.sprite_id = presence.look;
+        st.avatar = presence.avatar;
         if (now_ms > st.last_update_ms) {
             const uint64_t dt = now_ms - st.last_update_ms;
             st.interp_window_ms = std::clamp<uint64_t>(dt, 50, 250);
@@ -4003,6 +4078,7 @@ bool RemotePlayerTracker::apply_player_moved(const PlayerPresence& presence, uin
     st.anim = presence.anim;
     st.busy = presence.busy;
     st.sprite_id = presence.look;
+    st.avatar = presence.avatar;
     st.prev_update_ms = now_ms;
     st.last_update_ms = now_ms;
     st.interp_window_ms = default_interp_ms_;

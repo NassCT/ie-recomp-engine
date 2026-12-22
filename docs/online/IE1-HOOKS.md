@@ -33,7 +33,8 @@ Online hooks are strictly opt-in per launch and 100% dormant in Solo mode:
   codes and build IDs (`YEEF` / `ie1`, `YEEP` / `ie1en`, `YEEI` / `ie1it`, `YEES` / `ie1es`). IE2
   (`BEEF`, `BEBF`, `BEEP`, `BEBP`, `BEEI`, `BEBI`, `BEES`, `BEBS`, `ie2fr`, `ie2en`, `ie2it`,
   `ie2es`) and Japanese IE1 (`YEEJ`, `ie1jp`) are refused cleanly and have any supplied session
-  ticket wiped from memory immediately.
+  ticket wiped from memory immediately. Exception for development: with `NTR_ONLINE_IE2=1` the French IE2
+  cartridges (`BEEF`, `BEBF`) are accepted with IE2's address table ([`IE2-HOOKS.md`](IE2-HOOKS.md)).
 
 ## 2. Version-Aware Verified ARM9 RAM Table (`Ie1OverworldAddresses`)
 

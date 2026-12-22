@@ -2181,6 +2181,123 @@ void test_online_looks() {
     }
 }
 
+// --- Online avatars: a character built part by part (docs/online/IE1-AVATAR.md) -------------
+
+void test_online_avatar() {
+    using namespace looks_test;
+    // Text form (test flags) and ranges.
+    Ie1Avatar a;
+    expect(parse_ie1_avatar("7,3,1,2,0", a) && a.head == 7 && a.head_palette == 3 && a.body_type == 1 &&
+               a.outfit == 2 && a.body_palette == 0 && a.hair == Ie1Avatar::kNoColor && a.present(),
+           "avatar: parses the five parts");
+    expect(format_ie1_avatar(a) == "7,3,1,2,0", "avatar: formats without colours");
+    expect(parse_ie1_avatar("7,3,1,2,9,7fff,-,001f,03e0", a) && a.hair == 0x7FFF && a.skin == -1 && a.kit1 == 0x1F &&
+               a.kit2 == 0x3E0 && format_ie1_avatar(a) == "7,3,1,2,9,7fff,-,001f,03e0",
+           "avatar: colours as hex BGR555 or -, round trip");
+    Ie1Avatar keep = a;
+    expect(!parse_ie1_avatar("0,3,1,2,0", a) && !parse_ie1_avatar("7,3,2,2,0", a) && !parse_ie1_avatar("7,3,1,0,0", a) &&
+               !parse_ie1_avatar("7,3,1,2,0,8000,-,-,-", a) && !parse_ie1_avatar("7,3,1,2", a) &&
+               !parse_ie1_avatar("7,3,1,2,0,1", a) && !parse_ie1_avatar("7,x,1,2,0", a) && a == keep,
+           "avatar: out of range or malformed refused, the output untouched");
+    expect(a.hash() != Ie1Avatar{}.hash() && a.hash() == keep.hash(), "avatar: stable hash");
+    Ie1Avatar b = a;
+    b.kit2 = 0x3E1;
+    expect(b.hash() != a.hash(), "avatar: a colour changes the hash");
+
+    // Ramps: the brightest shade becomes the colour, the others keep their darkness.
+    std::array<uint16_t, 16> pal{};
+    pal[10] = 5 | 5 << 5 | 5 << 10;     // luma 50
+    pal[11] = 10 | 10 << 5 | 10 << 10;  // luma 100
+    ie1_recolor_ramp(pal, kIe1HairRamp, 2, 31);  // pure red
+    expect(pal[11] == 31 && pal[10] == 16, "avatar: ramp recoloured with its shading");
+    // Outfit ramps: runs of used indices that get lighter with a close hue, most pixels first.
+    std::array<uint16_t, 16> body{};
+    std::array<uint32_t, 16> usage{};
+    body[4] = 8 | 2 << 5 | 2 << 10;    // dark red
+    body[5] = 16 | 4 << 5 | 4 << 10;   // red
+    body[6] = 2 | 2 << 5 | 16 << 10;   // blue: a new ramp
+    body[7] = 4 | 4 << 5 | 28 << 10;   // light blue
+    body[9] = 20 | 20 << 5 | 20 << 10;  // grey, after an unused index
+    usage[4] = 10, usage[5] = 10, usage[6] = 30, usage[7] = 30, usage[9] = 5, usage[2] = 999;
+    const auto ramps = ie1_kit_ramps(body, usage);
+    expect(ramps.size() == 3 && ramps[0] == std::vector<uint8_t>{6, 7} && ramps[1] == std::vector<uint8_t>{4, 5} &&
+               ramps[2] == std::vector<uint8_t>{9},
+           "avatar: outfit ramps found and sorted, the shoes (2..3) left out");
+
+    // Parts from the packs of test_online_looks: head 7, palette 3, body type 1, outfit 2 (body 5).
+    std::vector<uint8_t> wearset(12 * 3, 0);
+    wearset[12 * 2 + 4] = 5;
+    put16(wearset, 12 * 2 + 6, 9);
+    Ie1LookKeys k;
+    expect(parse_ie1_avatar("7,3,1,2,0", a) && ie1_avatar_keys(wearset, a, k) && k.head == 750 && k.head_palette == 3 &&
+               k.body == 10550 && k.body_palette == 9,
+           "avatar: keys (body palette from the outfit)");
+    a.body_palette = 4;
+    expect(ie1_avatar_keys(wearset, a, k) && k.body_palette == 4, "avatar: body palette chosen");
+    a.outfit = 1;
+    expect(!ie1_avatar_keys(wearset, a, k), "avatar: an empty outfit refused");
+
+    auto sprite_pack = [](uint32_t key, uint8_t colour, Ie1SpritePack& p) {
+        std::vector<uint8_t> h = pack_header(1), bb = lz_literal(sprite_file(colour));
+        put32(h, 0x30, key);
+        put32(h, 0x34, 0);
+        put32(h, 0x38, uint32_t(bb.size()));
+        return p.parse(h, bb, false);
+    };
+    auto palette_pack = [](uint32_t key, uint16_t base, Ie1SpritePack& p) {
+        std::vector<uint8_t> h = pack_header(2), bb(64, 0);
+        put32(h, 0x30, key - 1);
+        put32(h, 0x34, key);
+        for (int i = 0; i < 16; i++) put16(bb, 32 + 2 * i, uint16_t(base + i));
+        return p.parse(h, bb, true);
+    };
+    Ie1SpritePack heads, bodies, hpal, bpal;
+    expect(sprite_pack(750, 1, heads) && sprite_pack(10550, 4, bodies) && palette_pack(3, 0x100, hpal) &&
+               palette_pack(9, 0x200, bpal),
+           "avatar: packs parse");
+    Ie1CharacterSprite sp;
+    expect(parse_ie1_avatar("7,3,1,2,0", a) && sp.load_avatar_from(wearset, heads, hpal, bodies, bpal, a) && sp.loaded(),
+           "avatar: loads from its parts");
+    std::vector<uint8_t> px;
+    expect(sp.render(ie1_sprite_anim_index(4, 0), 0, px) && px[size_t(0 * 32 + 8) * 4 + 3] == 31 &&
+               (px[size_t(8) * 4] | px[size_t(8) * 4 + 1] << 5 | px[size_t(8) * 4 + 2] << 10) == 0x101,
+           "avatar: renders head over body");
+    a.head = 8;
+    expect(!sp.load_avatar_from(wearset, heads, hpal, bodies, bpal, a) && !sp.loaded(), "avatar: a missing head fails");
+    expect(parse_ie1_avatar("7,3,0,2,0", a) && !sp.load_avatar_from(wearset, heads, hpal, bodies, bpal, a),
+           "avatar: a body type without that body fails");
+    expect(parse_ie1_avatar("7,3,1,2,0,7fff,-,-,-", a) && sp.load_avatar_from(wearset, heads, hpal, bodies, bpal, a),
+           "avatar: colours do not stop it loading");
+
+    // With the real files of a dump (development only: IE1_EXTRACT_FILES=<.../files>): Axel's head
+    // and palette, the Raimon uniform (401), pink hair.
+    if (const char* dir = std::getenv("IE1_EXTRACT_FILES"); dir && *dir) {
+        auto read = [&](const std::string& rel, std::vector<uint8_t>& bytes) {
+            std::ifstream f(std::string(dir) + "/" + rel, std::ios::binary);
+            if (!f) return false;
+            bytes.assign(std::istreambuf_iterator<char>(f), {});
+            return true;
+        };
+        std::vector<uint8_t> ws, h, d;
+        Ie1SpritePack packs[4];
+        const char* names[4] = {"pch", "pph", "pcb", "ppb"};
+        bool ok = read("data_iz/logic/wearset.dat", ws);
+        for (int i = 0; i < 4 && ok; i++) {
+            ok = read(std::string("data_iz/spr/char/") + names[i] + ".pkh", h) &&
+                 read(std::string("data_iz/spr/char/") + names[i] + ".pkb", d) && packs[i].parse(h, d, i & 1);
+        }
+        expect(ok, "avatar (dump): files read");
+        Ie1CharacterSprite axel;
+        expect(parse_ie1_avatar("10,10,0,401,0,7c1f,-,-,-", a) &&
+                   axel.load_avatar_from(ws, packs[0], packs[1], packs[2], packs[3], a),
+               "avatar (dump): Axel's head on the uniform loads");
+        expect(axel.render(ie1_sprite_anim_index(4, 0), 0, px), "avatar (dump): renders");
+        bool pink = false;
+        for (size_t i = 0; i + 3 < px.size(); i += 4) pink |= px[i + 3] && (px[i] | px[i + 1] << 5 | px[i + 2] << 10) == 0x7C1F;
+        expect(pink, "avatar (dump): the hair's lightest shade is the chosen colour");
+    }
+}
+
 // --- Reconnection without restarting the game (docs/online/IE1-RECONNECT.md) ----------------
 
 #ifndef _WIN32
@@ -2569,6 +2686,9 @@ void test_online_autosave() {
     expect(en.manager_addr == 0x020C4C70u && en.slot_addr == 0x020CABD4u, "autosave: YEEP manager and slot");
     expect(it.manager_addr == 0x020C4FD0u && it.slot_addr == 0x020CAF34u, "autosave: YEEI manager and slot");
     expect(es.manager_addr == 0x020C50B0u && es.slot_addr == 0x020CB014u, "autosave: YEES manager and slot");
+    expect(ie1_save_addresses(Cartridge::Ie2FrFire).manager_addr == 0 &&
+               ie1_save_addresses(Cartridge::Ie2FrBlizzard).slot_addr == 0,
+           "autosave: IE2 not mapped (no automatic save)");
     expect(kIe1SaveGameFn == 0x020384E0u && kIe1SavePollFn == 0x02038D48u, "autosave: the game's routines");
 
     // The interval: 2 minutes by default, NTR_ONLINE_AUTOSAVE_SECS clamped.
@@ -2717,6 +2837,7 @@ int main(int argc, char** argv) {
     test_online_interface_state();
     test_reconnect();
     test_online_looks();
+    test_online_avatar();
     test_online_boot();
     test_online_player_prefs();
     test_online_autosave();

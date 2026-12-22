@@ -486,7 +486,13 @@ void test_protocol_codec_all_variants() {
            "proto: cartridge YEEI");
     expect(parse_cartridge("YEES", cart) && cart == Cartridge::Ie1Es && std::string(cartridge_language(cart)) == "es",
            "proto: cartridge YEES");
-    expect(!parse_cartridge("YEEJ", cart) && !parse_cartridge("BEEF", cart), "proto: reject YEEJ/BEEF");
+    // IE2 French (private test, docs/online/IE2-HOOKS.md): known on the wire, never issued yet.
+    expect(parse_cartridge("BEEF", cart) && cart == Cartridge::Ie2FrFire && std::string(cartridge_code(cart)) == "BEEF",
+           "proto: cartridge BEEF (IE2 private test)");
+    expect(parse_cartridge("BEBF", cart) && cart == Cartridge::Ie2FrBlizzard && std::string(cartridge_language(cart)) == "fr",
+           "proto: cartridge BEBF (IE2 private test)");
+    expect(!parse_cartridge("YEEJ", cart) && !parse_cartridge("BEEP", cart) && !parse_cartridge("ie2fr", cart),
+           "proto: reject YEEJ, BEEP, build IDs");
 
     expect(valid_position(12, 10.5f, 0.0f, -42.25f), "proto: valid position");
     expect(!valid_position(kMaxMapId + 1, 0, 0, 0), "proto: reject map_id > MAX_MAP_ID");
@@ -857,6 +863,79 @@ void test_protocol_codec_all_variants() {
         jude.look = 10;
         t.apply_player_moved(jude, 1100);
         expect(t.find("j") && t.find("j")->sprite_id == 10, "look: a move updates the sprite");
+    }
+
+    // Protocol 2 (server ie-protocol PROTOCOL_VERSION): IE2 cartridge codes in welcome and
+    // presence, next to the optional avatar; the hello announces 2.
+    {
+        expect(kProtocolVersion == 2, "proto2: hello announces protocol 2");
+        ServerMessage m;
+        expect(decode_server_message(
+                   R"({"type":"welcome","character_id":"c2","name":"Axel","cartridge":"BEBF","map_id":7,"channel_id":1,"online_players":2,"max_players":100,"chat_restricted_by_age":false,"look":1})",
+                   m) &&
+                   std::get<ServerWelcome>(m).cartridge == Cartridge::Ie2FrBlizzard &&
+                   !std::get<ServerWelcome>(m).avatar.present(),
+               "proto2: IE2 welcome (Glace) decodes, no avatar");
+        expect(decode_server_message(
+                   R"({"type":"player_moved","character_id":"c","name":"Axel","cartridge":"BEEF","map_id":3,"channel_id":1,"x":1,"y":0,"z":2,"dir":2,"anim":1,"busy":false,"look":1})",
+                   m) &&
+                   std::get<ServerPlayerMoved>(m).presence.cartridge == Cartridge::Ie2FrFire,
+               "proto2: IE2 presence (Feu) decodes");
+        expect(decode_server_message(
+                   R"({"type":"player_moved","character_id":"d","name":"Jude","cartridge":"YEEI","map_id":3,"channel_id":1,"x":1,"y":0,"z":2,"dir":2,"anim":1,"busy":false,"look":30,"avatar":{"head":30,"head_palette":30,"outfit":431}})",
+                   m) &&
+                   std::get<ServerPlayerMoved>(m).presence.cartridge == Cartridge::Ie1It &&
+                   std::get<ServerPlayerMoved>(m).presence.avatar.outfit == 431,
+               "proto2: IE1 presence with an avatar still decodes");
+    }
+
+    // Avatars (docs/online/IE1-AVATAR.md): optional object next to the look; an invalid one is
+    // dropped without refusing the message (the player is then drawn with the look).
+    {
+        const std::string head =
+            R"({"type":"player_moved","character_id":"c","name":"Axel","cartridge":"YEEP","map_id":3,"channel_id":1,"x":1,"y":0,"z":2,"dir":2,"anim":1,"busy":false,"look":10)";
+        ServerMessage m;
+        expect(decode_server_message(
+                   head + R"(,"avatar":{"head":10,"head_palette":10,"body_type":0,"outfit":401,"body_palette":0,"hair":31744,"kit1":31}})",
+                   m),
+               "avatar: presence with an avatar decodes");
+        const Ie1Avatar& a = std::get<ServerPlayerMoved>(m).presence.avatar;
+        expect(a.present() && a.head == 10 && a.outfit == 401 && a.hair == 31744 && a.skin == Ie1Avatar::kNoColor &&
+                   a.kit1 == 31 && a.kit2 == Ie1Avatar::kNoColor,
+               "avatar: parts and colours read, absent colours none");
+        expect(decode_server_message(head + R"(,"avatar":null})", m) && !std::get<ServerPlayerMoved>(m).presence.avatar.present(),
+               "avatar: null is none");
+        expect(decode_server_message(head + R"(,"avatar":{"head":0,"head_palette":1,"outfit":1}})", m) &&
+                   !std::get<ServerPlayerMoved>(m).presence.avatar.present() &&
+                   std::get<ServerPlayerMoved>(m).presence.look == 10,
+               "avatar: out of range dropped, the look kept");
+        expect(decode_server_message(head + R"(,"avatar":{"head":5,"head_palette":5,"outfit":1,"skin":40000}})", m) &&
+                   !std::get<ServerPlayerMoved>(m).presence.avatar.present(),
+               "avatar: a colour over 0x7FFF dropped");
+        // Round trip through the encoder (only the colours that are set are written).
+        PlayerPresence p{"j", "Jude", Cartridge::Ie1Fr, 3, 1, 0, 0, 0, 0, 0, false, 30};
+        p.avatar.head = 30;
+        p.avatar.head_palette = 30;
+        p.avatar.outfit = 431;
+        p.avatar.kit2 = 0x3E0;
+        std::string json;
+        expect(encode_server_message(ServerPlayerMoved{p}, json) &&
+                   json.find(R"("avatar":{"head":30,"head_palette":30,"body_type":0,"outfit":431,"body_palette":0,"kit2":992})") !=
+                       std::string::npos,
+               "avatar: encoded compactly");
+        expect(decode_server_message(json, m) && std::get<ServerPlayerMoved>(m).presence == p, "avatar: round trip");
+        expect(decode_server_message(
+                   R"({"type":"welcome","character_id":"c","name":"Jude","cartridge":"YEEF","map_id":1,"channel_id":1,"online_players":2,"max_players":100,"chat_restricted_by_age":false,"look":30,"avatar":{"head":30,"head_palette":30,"outfit":431}})",
+                   m) &&
+                   std::get<ServerWelcome>(m).avatar.outfit == 431,
+               "avatar: welcome carries the player's own avatar");
+        RemotePlayerTracker t;
+        t.set_local_context("me", 3, 1);
+        t.apply_server_message(ServerPresenceSnapshot{3, 1, {p}}, 1000);
+        expect(t.find("j") && t.find("j")->avatar == p.avatar, "avatar: snapshot keeps it for drawing");
+        p.avatar = {};
+        t.apply_player_moved(p, 1100);
+        expect(t.find("j") && !t.find("j")->avatar.present(), "avatar: a move without it clears it");
     }
 
     // Verify exact flattened wire layout for ServerPlayerMoved (matches Rust serde newtype variant).

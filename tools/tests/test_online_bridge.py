@@ -196,7 +196,7 @@ class _LoopbackIeProtocolServer:
                 hello = json.loads(payload.decode("utf-8"))
                 if hello.get("type") != "hello":
                     raise AssertionError(f"expected hello, got {hello}")
-                if hello.get("protocol_version") != 1:
+                if hello.get("protocol_version") != 2:
                     raise AssertionError(f"unexpected protocol_version: {hello}")
                 if hello.get("ticket") != self.expected_ticket:
                     raise AssertionError("ticket mismatch")

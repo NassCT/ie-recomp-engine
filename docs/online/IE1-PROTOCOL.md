@@ -94,7 +94,7 @@ European IE1 cartridges share the online world (Japanese `YEEJ` is excluded):
 
 | `"type"` | Fields | Notes |
 |---|---|---|
-| `"hello"` | `protocol_version` (`1`), `ticket`, `engine_version` | Must be the first frame (5 s server timeout) |
+| `"hello"` | `protocol_version` (`2`; the server accepts `1` and `2`, IE2 needs `2`), `ticket`, `engine_version` | Must be the first frame (5 s server timeout) |
 | `"ping"` | `seq` (`u64`) | Heartbeat / RTT measurement |
 | `"move"` | `map_id` (`<= 4096`), `x`, `y`, `z` (`|c| <= 100000`), `dir` (`u8`), `anim` (`u8`), `busy` (`bool`, default `false`) | ~10 Hz overworld update |
 | `"switch_channel"` | `channel_id` (`u16`) | Switch map channel (max 50 players/channel) |
@@ -137,11 +137,11 @@ European IE1 cartridges share the online world (Japanese `YEEJ` is excluded):
 
 | `"type"` | Fields | Notes |
 |---|---|---|
-| `"welcome"` | `character_id`, `name`, `cartridge`, `map_id`, `channel_id`, `online_players`, `max_players`, `chat_restricted_by_age`, `look` (IE1 character ID, `1` when absent) | Authentication succeeded; bridge transitions to `Connected` |
+| `"welcome"` | `character_id`, `name`, `cartridge`, `map_id`, `channel_id`, `online_players`, `max_players`, `chat_restricted_by_age`, `look` (IE1 character ID, `1` when absent), optional `avatar` ([`IE1-AVATAR.md`](IE1-AVATAR.md)) | Authentication succeeded; bridge transitions to `Connected` |
 | `"queued"` | `position`, `queue_len`, `online_players`, `max_players`, `estimated_wait_secs` | Server cap reached; bridge transitions to `Queued` |
 | `"pong"` | `seq`, `server_time_ms` (`i64`) | Updates `OnlineStats::last_rtt_ms` |
 | `"presence_snapshot"` | `map_id`, `channel_id`, `players` (`PlayerPresence[]`) | Full map channel roster |
-| `"player_moved"` | Flattened `PlayerPresence` (`character_id`, `name`, `cartridge`, `map_id`, `channel_id`, `x`, `y`, `z`, `dir`, `anim`, `busy`, `look`) | Incremental peer update |
+| `"player_moved"` | Flattened `PlayerPresence` (`character_id`, `name`, `cartridge`, `map_id`, `channel_id`, `x`, `y`, `z`, `dir`, `anim`, `busy`, `look`, optional `avatar`) | Incremental peer update |
 | `"player_left"` | `character_id` | Peer left map/channel or disconnected |
 | `"chat_message"` | `id`, `channel`, `from_character_id`, `from_name`, `text`, `sent_at_ms` | Filtered chat broadcast |
 | `"room_joined"` | `room_id`, `code`, `kind`, `host_character_id`, `members`, `max_players` | Room join confirmation |

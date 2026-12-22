@@ -2,6 +2,8 @@
 #include "ntr/ie1_sprite_sheet.h"
 
 #include <algorithm>
+#include <charconv>
+#include <cstdio>
 #include <cstring>
 #include <string>
 
@@ -192,6 +194,205 @@ int ie1_sprite_anim_index(uint8_t facing, uint8_t anim) noexcept {
     return (anim == 0 ? 0 : 8) + (facing & 7);
 }
 
+bool parse_ie1_avatar(std::string_view text, Ie1Avatar& out) {
+    int64_t v[9] = {0, 0, 0, 0, 0, -1, -1, -1, -1};
+    size_t n = 0;
+    while (n < 9) {
+        const size_t comma = text.find(',');
+        const std::string_view part = text.substr(0, comma);
+        if (n >= 5 && part == "-") {
+            v[n] = -1;
+        } else {
+            uint32_t x = 0;
+            const int base = n >= 5 ? 16 : 10;
+            const auto r = std::from_chars(part.data(), part.data() + part.size(), x, base);
+            if (r.ec != std::errc() || r.ptr != part.data() + part.size() || part.empty()) return false;
+            v[n] = x;
+        }
+        n++;
+        if (comma == std::string_view::npos) break;
+        text.remove_prefix(comma + 1);
+    }
+    if (n != 5 && n != 9) return false;
+    Ie1Avatar a;
+    if (v[0] > 0xFFFF || v[1] > 0xFFFF || v[2] > 0xFF || v[3] > 0xFFFF || v[4] > 0xFFFF) return false;
+    a.head = uint16_t(v[0]);
+    a.head_palette = uint16_t(v[1]);
+    a.body_type = uint8_t(v[2]);
+    a.outfit = uint16_t(v[3]);
+    a.body_palette = uint16_t(v[4]);
+    int32_t* colours[4] = {&a.hair, &a.skin, &a.kit1, &a.kit2};
+    for (int i = 0; i < 4; i++) {
+        if (v[5 + i] > 0x7FFF) return false;
+        *colours[i] = int32_t(v[5 + i]);
+    }
+    if (!ie1_avatar_in_range(a)) return false;
+    out = a;
+    return true;
+}
+
+std::string format_ie1_avatar(const Ie1Avatar& a) {
+    char buf[96];
+    std::snprintf(buf, sizeof buf, "%u,%u,%u,%u,%u", unsigned(a.head), unsigned(a.head_palette), unsigned(a.body_type),
+                  unsigned(a.outfit), unsigned(a.body_palette));
+    std::string s = buf;
+    if (a.hair != Ie1Avatar::kNoColor || a.skin != Ie1Avatar::kNoColor || a.kit1 != Ie1Avatar::kNoColor ||
+        a.kit2 != Ie1Avatar::kNoColor) {
+        for (int32_t c : {a.hair, a.skin, a.kit1, a.kit2}) {
+            if (c == Ie1Avatar::kNoColor) {
+                s += ",-";
+            } else {
+                std::snprintf(buf, sizeof buf, ",%04x", unsigned(c));
+                s += buf;
+            }
+        }
+    }
+    return s;
+}
+
+bool ie1_avatar_keys(const std::vector<uint8_t>& wearset, const Ie1Avatar& a, Ie1LookKeys& out, uint32_t variant) {
+    if (!a.present()) return false;
+    const size_t w = size_t(a.outfit) * kWearsetEntry;
+    if (w + kWearsetEntry > wearset.size() || wearset[w + 4] == 0) return false;
+    out.head = uint32_t(a.head) * 100 + variant;
+    out.head_palette = a.head_palette;
+    out.body = uint32_t(a.body_type == 2 ? 0 : a.body_type) * 10000 + uint32_t(wearset[w + 4]) * 100 + variant;
+    out.body_palette = a.body_palette ? a.body_palette : rd16(wearset, w + 6);
+    return true;
+}
+
+namespace {
+
+int colour_luma(uint16_t c) { return 3 * (c & 31) + 6 * ((c >> 5) & 31) + ((c >> 10) & 31); }
+
+// Hue in degrees (0..359), -1 for a grey (saturation under 20 %). Integer maths, so the launcher's
+// preview (src-tauri/src/avatar.rs) finds the same ramps.
+int colour_hue(uint16_t c) {
+    const int r = c & 31, g = (c >> 5) & 31, b = (c >> 10) & 31;
+    const int mx = std::max({r, g, b}), mn = std::min({r, g, b}), d = mx - mn;
+    if (mx == 0 || d * 5 < mx) return -1;
+    int h;
+    if (mx == r) {
+        h = g >= b ? 60 * (g - b) / d : 360 - 60 * (b - g) / d;
+    } else if (mx == g) {
+        h = 120 + 60 * (b - r) / d;
+    } else {
+        h = 240 + 60 * (r - g) / d;
+    }
+    return h % 360;
+}
+
+bool same_ramp(uint16_t a, uint16_t b) {
+    const int ha = colour_hue(a), hb = colour_hue(b);
+    if (ha < 0 || hb < 0) return ha < 0 && hb < 0;
+    int d = std::abs(ha - hb);
+    d = std::min(d, 360 - d);
+    return d <= 40;
+}
+
+}  // namespace
+
+std::vector<std::vector<uint8_t>> ie1_kit_ramps(const std::array<uint16_t, 16>& pal,
+                                                const std::array<uint32_t, 16>& usage) {
+    std::vector<std::vector<uint8_t>> ramps;
+    std::vector<uint8_t> cur;
+    for (uint8_t i = 4; i <= 12; i++) {
+        if (usage[i] == 0) {
+            if (!cur.empty()) ramps.push_back(std::move(cur)), cur.clear();
+            continue;
+        }
+        if (!cur.empty() && colour_luma(pal[i]) > colour_luma(pal[cur.back()]) && same_ramp(pal[i], pal[cur.back()])) {
+            cur.push_back(i);
+        } else {
+            if (!cur.empty()) ramps.push_back(std::move(cur)), cur.clear();
+            cur.push_back(i);
+        }
+    }
+    if (!cur.empty()) ramps.push_back(std::move(cur));
+    auto weight = [&](const std::vector<uint8_t>& r) {
+        uint64_t n = 0;
+        for (uint8_t i : r) n += usage[i];
+        return n;
+    };
+    std::stable_sort(ramps.begin(), ramps.end(), [&](const auto& a, const auto& b) { return weight(a) > weight(b); });
+    return ramps;
+}
+
+void ie1_recolor_ramp(std::array<uint16_t, 16>& pal, const uint8_t* idx, size_t n, uint16_t c) {
+    int ref = 0;
+    for (size_t k = 0; k < n; k++) ref = std::max(ref, colour_luma(pal[idx[k] & 15]));
+    const int cr = c & 31, cg = (c >> 5) & 31, cb = (c >> 10) & 31;
+    for (size_t k = 0; k < n; k++) {
+        uint16_t& p = pal[idx[k] & 15];
+        if (ref == 0) {
+            p = c & 0x7FFF;
+            continue;
+        }
+        const int l = colour_luma(p);
+        auto f = [&](int v) { return std::min(31, (v * l + ref / 2) / ref); };
+        p = uint16_t(f(cr) | f(cg) << 5 | f(cb) << 10);
+    }
+}
+
+std::array<uint32_t, 16> Ie1CharacterSprite::colour_usage(const Ie1SpriteSheet& s) {
+    std::array<uint32_t, 16> n{};
+    std::vector<uint8_t> seen(s.cells.size(), 0);
+    for (size_t a = 0; a < s.anims.size() && a < 16; a++) {
+        for (const auto& f : s.anims[a].frames) {
+            if (f.cell >= seen.size() || seen[f.cell]) continue;
+            seen[f.cell] = 1;
+            for (const auto& pc : s.cells[f.cell]) {
+                for (size_t i = 0; i < size_t(pc.width) * pc.height; i++) {
+                    const uint8_t byte = s.pixels[pc.offset + i / 2];
+                    n[(i & 1) ? byte >> 4 : byte & 15]++;
+                }
+            }
+        }
+    }
+    return n;
+}
+
+bool Ie1CharacterSprite::take(Ie1SpriteSheet head, Ie1SpriteSheet body, const std::array<uint16_t, 16>& hp,
+                              const std::array<uint16_t, 16>& bp) {
+    // The field's idle and walk animations (8 facings each) must be in both.
+    if (head.anims.size() < 16 || body.anims.size() < 16) return false;
+    head_ = std::move(head);
+    body_ = std::move(body);
+    head_palette_ = hp;
+    body_palette_ = bp;
+    return true;
+}
+
+bool Ie1CharacterSprite::load_avatar_from(const std::vector<uint8_t>& wearset, const Ie1SpritePack& heads,
+                                          const Ie1SpritePack& head_palettes, const Ie1SpritePack& bodies,
+                                          const Ie1SpritePack& body_palettes, const Ie1Avatar& a) {
+    head_ = {};
+    body_ = {};
+    Ie1LookKeys k;
+    Ie1SpriteSheet head, body;
+    std::array<uint16_t, 16> hp{}, bp{};
+    if (!ie1_avatar_in_range(a) || !ie1_avatar_keys(wearset, a, k) || !heads.sprite(k.head, head) ||
+        !bodies.sprite(k.body, body) || !head_palettes.palette(k.head_palette, hp) ||
+        !body_palettes.palette(k.body_palette, bp)) {
+        return false;
+    }
+    if (a.hair != Ie1Avatar::kNoColor) ie1_recolor_ramp(hp, kIe1HairRamp, 3, uint16_t(a.hair));
+    if (a.skin != Ie1Avatar::kNoColor) {
+        ie1_recolor_ramp(hp, kIe1SkinRamp, 3, uint16_t(a.skin));
+        ie1_recolor_ramp(bp, kIe1SkinRamp, 3, uint16_t(a.skin));
+    }
+    if (a.kit1 != Ie1Avatar::kNoColor || a.kit2 != Ie1Avatar::kNoColor) {
+        const auto ramps = ie1_kit_ramps(bp, colour_usage(body));
+        if (a.kit1 != Ie1Avatar::kNoColor && ramps.size() > 0) {
+            ie1_recolor_ramp(bp, ramps[0].data(), ramps[0].size(), uint16_t(a.kit1));
+        }
+        if (a.kit2 != Ie1Avatar::kNoColor && ramps.size() > 1) {
+            ie1_recolor_ramp(bp, ramps[1].data(), ramps[1].size(), uint16_t(a.kit2));
+        }
+    }
+    return take(std::move(head), std::move(body), hp, bp);
+}
+
 bool Ie1CharacterSprite::load_from(const std::vector<uint8_t>& unitbase, const std::vector<uint8_t>& wearset,
                                    const Ie1SpritePack& heads, const Ie1SpritePack& head_palettes,
                                    const Ie1SpritePack& bodies, const Ie1SpritePack& body_palettes,
@@ -206,13 +407,7 @@ bool Ie1CharacterSprite::load_from(const std::vector<uint8_t>& unitbase, const s
         !body_palettes.palette(k.body_palette, bp)) {
         return false;
     }
-    // The field's idle and walk animations (8 facings each) must be in both.
-    if (head.anims.size() < 16 || body.anims.size() < 16) return false;
-    head_ = std::move(head);
-    body_ = std::move(body);
-    head_palette_ = hp;
-    body_palette_ = bp;
-    return true;
+    return take(std::move(head), std::move(body), hp, bp);
 }
 
 bool Ie1CharacterSprite::load(const Ie1FileFinder& files, uint16_t character_id) {
