@@ -9,23 +9,6 @@ namespace ntr {
 
 namespace {
 
-// A label or hint: one string for every language, or an object with "en", "fr", "it", "ja", "es" and "de".
-ModText read_text(const Json& node) {
-    ModText text;
-    if (node.is_object()) {
-        text.en = node.get("en").as_string();
-        text.fr = node.get("fr").as_string();
-        text.it = node.get("it").as_string();
-        text.ja = node.get("ja").as_string();
-        text.es = node.get("es").as_string();
-        text.de = node.get("de").as_string();
-    } else if (node.is_string()) {
-        const std::string& same = node.as_string();
-        text.en = text.fr = text.it = text.ja = text.es = text.de = same;
-    }
-    return text;
-}
-
 // The key of an option in [mod_settings]: "<mod id> / <option id>" (formerly "<mod name> / <option id>").
 std::string settings_key(const std::string& mod, const std::string& option) {
     std::string key = mod;
@@ -60,36 +43,6 @@ bool usable_choice_id(const std::string& id) { return !id.empty() && id.find_fir
 
 }  // namespace
 
-const std::string& ModText::get() const {
-    // Preference order: the interface language, English, then any translation present.
-    const std::string* preferred = &en;
-    switch (language()) {
-    case Language::French:
-        preferred = &fr;
-        break;
-    case Language::Italian:
-        preferred = &it;
-        break;
-    case Language::Japanese:
-        preferred = &ja;
-        break;
-    case Language::Spanish:
-        preferred = &es;
-        break;
-    case Language::German:
-        preferred = &de;
-        break;
-    default:
-        break;
-    }
-    if (!preferred->empty()) return *preferred;
-    if (!en.empty()) return en;
-    for (const std::string* any : {&fr, &it, &ja, &es, &de}) {
-        if (!any->empty()) return *any;
-    }
-    return fr;
-}
-
 bool mod_settings_parse(const std::string& text, std::vector<ModSetting>& out, std::string& error) {
     out.clear();
     Json root;
@@ -97,12 +50,12 @@ bool mod_settings_parse(const std::string& text, std::vector<ModSetting>& out, s
     for (const Json& node : root.get("settings").items()) {
         ModSetting setting;
         setting.id = node.get("id").as_string();
-        setting.label = read_text(node.get("label"));
-        setting.hint = read_text(node.get("hint"));
+        setting.label = read_local_text(node.get("label"));
+        setting.hint = read_local_text(node.get("hint"));
         for (const Json& option : node.get("options").items()) {
             ModSetting::Choice choice;
             choice.id = option.get("id").as_string();
-            choice.label = read_text(option.get("label"));
+            choice.label = read_local_text(option.get("label"));
             setting.choices.push_back(std::move(choice));
         }
         setting.fallback = node.get("default").as_string();

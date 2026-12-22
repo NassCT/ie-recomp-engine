@@ -5,6 +5,7 @@
 // player's file, so keys missing from it (older versions, deleted by hand) keep their default.
 // The same text, with the comments in the game's interface language, is what gets written
 // on the first windowed run and what config_save() follows.
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <charconv>
@@ -188,8 +189,8 @@ autohide = 5
 enabled =
 
 ; Language of the launcher and of the game's pause menu: en (English), fr (French), it
-; (Italian), ja (Japanese), es (Spanish) or de (German), English by default; the launcher or the
-; pause menu's General page sets it. The game's own text does not change (translation mods do that).
+; (Italian), ja (Japanese), es (Spanish), de (German) or a community language such as pt-BR
+; (Brazilian Portuguese), English by default; the launcher or the pause menu's General page sets it. The game's own text does not change (translation mods do that).
 [ui]
 language = en
 ; A notice in the corner of the screen when an achievement is unlocked (the list is in the
@@ -508,8 +509,8 @@ autohide = 5
 enabled =
 
 ; Langue du launcher et du menu pause du jeu : en (anglais), fr (français), it (italien), ja
-; (japonais), es (espagnol) ou de (allemand), anglais par défaut ; le launcher ou la page Général
-; du menu pause la règle. Le texte du jeu ne change pas (pour cela, il y a les mods de traduction).
+; (japonais), es (espagnol), de (allemand) ou une langue de la communauté comme pt-BR (portugais
+; du Brésil), anglais par défaut ; le launcher ou la page Général du menu pause la règle. Le texte du jeu ne change pas (pour cela, il y a les mods de traduction).
 [ui]
 language = en
 ; Notification dans le coin de l'écran quand un succès est débloqué (la liste est dans le menu
@@ -944,13 +945,12 @@ void set_language(const Config& config) {
         set_language(chosen);
         return;
     }
-    // Languages of the launcher with no catalogue in lang.cpp yet: English, with no warning. A
-    // catalogue (runtime/ui/lang/<code>.tsv, tools/ui_lang.py) makes one of them a Language.
-    static const char* const kEnglishFallback[] = {"pt", "nl", "ko"};
-    bool fallback = false;
-    for (const char* code : kEnglishFallback) fallback = fallback || starts_with(value, code);
-    if (entry && !value.empty() && !fallback)
-        config.warn(*entry, "\"" + entry->value + "\" is not en, fr, it, ja, es or de");
+    // The launcher has languages this menu does not ("pl"): English, with no warning. Only what
+    // cannot be a language's code gets one.
+    const size_t base = std::min(value.find_first_of("-_"), value.size());
+    const bool code = (base == 2 || base == 3) &&
+                      std::all_of(value.begin(), value.begin() + std::ptrdiff_t(base), [](char c) { return c >= 'a' && c <= 'z'; });
+    if (entry && !value.empty() && !code) config.warn(*entry, "\"" + entry->value + "\" is not a language code (en, fr, pt-BR...)");
     set_language(Language::English);
 }
 

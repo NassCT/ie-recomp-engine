@@ -2,10 +2,10 @@
 ie-recomp-projet), with the same words as the 3DS engine's catalogue: runtime/ui/lang/*.tsv,
 and the Japanese glyphs they need are in the embedded font."""
 
-import re
-import struct
 import unittest
 from pathlib import Path
+
+from ui_lang import font_codepoints
 
 ROOT = Path(__file__).resolve().parents[2]
 LANG = ROOT / "runtime" / "ui" / "lang"
@@ -19,31 +19,6 @@ def catalogue(lang: str) -> dict[str, str]:
         en, tr = line.split("\t", 1)
         out[en] = tr.replace("’", "'")
     return out
-
-
-def font_codepoints(path: Path) -> set[int]:
-    data = path.read_bytes()
-    tables = struct.unpack(">H", data[4:6])[0]
-    cmap = next(off for i in range(tables)
-                for tag, _, off, _ in [struct.unpack(">4sIII", data[12 + i * 16:28 + i * 16])]
-                if tag == b"cmap")
-    cps: set[int] = set()
-    for i in range(struct.unpack(">H", data[cmap + 2:cmap + 4])[0]):
-        _, _, off = struct.unpack(">HHI", data[cmap + 4 + i * 8:cmap + 12 + i * 8])
-        sub = cmap + off
-        fmt = struct.unpack(">H", data[sub:sub + 2])[0]
-        if fmt == 4:
-            n = struct.unpack(">H", data[sub + 6:sub + 8])[0] // 2
-            ends = struct.unpack(f">{n}H", data[sub + 14:sub + 14 + 2 * n])
-            starts = struct.unpack(f">{n}H", data[sub + 16 + 2 * n:sub + 16 + 4 * n])
-            for start, end in zip(starts, ends):
-                if start != 0xFFFF:
-                    cps.update(range(start, end + 1))
-        elif fmt == 12:
-            for g in range(struct.unpack(">I", data[sub + 12:sub + 16])[0]):
-                start, end, _ = struct.unpack(">III", data[sub + 16 + g * 12:sub + 28 + g * 12])
-                cps.update(range(start, end + 1))
-    return cps
 
 
 # English key, then fr, it, ja, es, de (docs/glossaire-i18n.md, section 2).

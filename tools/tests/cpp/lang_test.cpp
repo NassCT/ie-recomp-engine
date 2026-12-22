@@ -6,11 +6,7 @@
 
 #include <ntr/common.h>
 
-#include "ui_lang_de.h"
-#include "ui_lang_es.h"
-#include "ui_lang_fr.h"
-#include "ui_lang_it.h"
-#include "ui_lang_ja.h"
+#include "ui_languages.h"
 
 namespace {
 
@@ -57,11 +53,9 @@ int main() {
 
     // Every entry of each catalogue is found (the binary search and the sort agree).
     size_t found = 0, total = 0;
-    for (const UiText& t : kUiFrench) found += same(translate(Language::French, t.en), t.tr), total++;
-    for (const UiText& t : kUiItalian) found += same(translate(Language::Italian, t.en), t.tr), total++;
-    for (const UiText& t : kUiJapanese) found += same(translate(Language::Japanese, t.en), t.tr), total++;
-    for (const UiText& t : kUiSpanish) found += same(translate(Language::Spanish, t.en), t.tr), total++;
-    for (const UiText& t : kUiGerman) found += same(translate(Language::German, t.en), t.tr), total++;
+    for (const Language l : languages()) {
+        for (const UiText& t : kUiLanguages[size_t(l)].texts) found += same(translate(l, t.en), t.tr), total++;
+    }
     expect(found == total, "every catalogue entry is found");
 
     expect(same(language_code(Language::English), "en") && same(language_code(Language::French), "fr") &&
@@ -88,7 +82,22 @@ int main() {
     expect(language_from_code("fr-FR", parsed) && parsed == Language::French, "fr-FR is French");
     expect(language_from_code("eN", parsed) && parsed == Language::English, "eN is case-insensitive English");
     expect(language_from_code("En_US.UTF-8", parsed) && parsed == Language::English, "En_US.UTF-8 is English");
-    expect(!language_from_code("pt", parsed), "no Portuguese catalogue");
+    expect(!language_from_code("xx", parsed) && !language_from_code("xx-YY", parsed), "a language with no file");
+
+    // A community language: found by its code or by the language alone, in English where it lacks a text.
+    for (const char* code : {"pt-BR", "pt-br", "pt_BR.UTF-8", "pt", "PT", "pt-PT"}) {
+        parsed = Language::English;
+        expect(language_from_code(code, parsed) && same(language_code(parsed), "pt-BR"), code);
+    }
+    expect(language_is_community(parsed) && !language_is_community(Language::German), "which ones are the community's");
+    expect(same(language_name(parsed), "Português (Brasil)"), "a community language's name");
+    set_language(parsed);
+    expect(same(L("Resume"), "Continuar"), "Portuguese from its catalogue");
+    expect(language_from_code("pl_PL", parsed), "Polish");
+    expect(same(translate(parsed, "Resume"), "Wznów"), "Polish from its catalogue");
+    expect(same(english_of(L("Quit")), "Quit"), "the English of a Portuguese text");
+    expect(same(L("not in the catalogue, ever"), "not in the catalogue, ever"), "English when missing (pt-BR)");
+    set_language(Language::French);
     expect(!language_from_code("english", parsed), "word without separator is rejected");
     expect(!language_from_code("french", parsed), "french without separator is rejected");
     expect(!language_from_code("itx", parsed), "3-letter code is rejected");
@@ -97,6 +106,10 @@ int main() {
     expect(ascii_fold("Écran à côté, œuvre « ça » – fin…") == "Ecran a cote, oeuvre \" ca \" - fin...", "ascii_fold");
     expect(ascii_fold("¡Español! ¿Qué tal?") == "!Espanol! ?Que tal?", "ascii_fold Spanish");
     expect(ascii_fold("„Größe“ — Überprüfung!") == "\"Grose\" - Uberprufung!", "ascii_fold German");
+    expect(ascii_fold("Conquista: configurações, não, você") == "Conquista: configuracoes, nao, voce", "ascii_fold Portuguese");
+    expect(ascii_fold("Zażółć gęślą jaźń, ŁÓDŹ") == "Zazolc gesla jazn, LODZ", "ascii_fold Polish");
+    expect(ascii_fold("Příliš žluťoučký kůň, İstanbul ığş Őű Œuvre") == "Prilis zlutoucky kun, Istanbul igs Ou OEuvre",
+           "ascii_fold Czech, Turkish, Hungarian");
     expect(ascii_fold("plain ASCII") == "plain ASCII", "ascii_fold keeps ASCII");
     expect(ascii_fold("\xC3") == "?", "ascii_fold, cut sequence");
     expect(ascii_fold("日本") == "??", "ascii_fold, outside Latin-1");

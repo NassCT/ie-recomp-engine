@@ -68,26 +68,6 @@ bool apply_op(const std::string& op, double have, double want, bool& result) {
     return true;
 }
 
-// A text that is either one string or an object of strings by language.
-std::string localized(const Json& value, const char* language) {
-    return value.is_string() ? value.as_string() : value.get(language).as_string();
-}
-
-// The text of the interface's language, English when it has none.
-const std::string& pick_language(const std::string& en, const std::string& fr, const std::string& it,
-                                 const std::string& ja, const std::string& es, const std::string& de) {
-    const std::string* chosen = &en;
-    switch (language()) {
-        case Language::French: chosen = &fr; break;
-        case Language::Italian: chosen = &it; break;
-        case Language::Japanese: chosen = &ja; break;
-        case Language::Spanish: chosen = &es; break;
-        case Language::German: chosen = &de; break;
-        default: break;
-    }
-    return chosen->empty() ? en : *chosen;
-}
-
 // The value a numeric field names; false for an unknown field.
 bool numeric_fact(const std::string& field, const GameFacts& facts, double& value) {
     if (field == "chapter") value = facts.chapter;
@@ -111,15 +91,6 @@ GameFacts game_facts(const SaveSummary& save) {
     facts.play_frames = save.play_frames;
     facts.units = save.units;
     return facts;
-}
-
-const std::string& Achievement::name() const {
-    return pick_language(name_en, name_fr, name_it, name_ja, name_es, name_de);
-}
-
-const std::string& Achievement::description() const {
-    return pick_language(description_en, description_fr, description_it, description_ja, description_es,
-                         description_de);
 }
 
 bool achievement_condition(const Json& c, const GameFacts& facts, bool& ok, std::string& error) {
@@ -242,22 +213,9 @@ bool Achievements::load_definitions(const std::string& root, std::string& error)
             continue;
         }
 
-        const Json& name = item.get("name");
-        const Json& description = item.get("description");
-        a.name_en = localized(name, "en");
-        a.name_fr = localized(name, "fr");
-        a.description_en = localized(description, "en");
-        a.description_fr = localized(description, "fr");
-        a.name_it = localized(name, "it");
-        a.name_ja = localized(name, "ja");
-        a.name_es = localized(name, "es");
-        a.name_de = localized(name, "de");
-        a.description_it = localized(description, "it");
-        a.description_ja = localized(description, "ja");
-        a.description_es = localized(description, "es");
-        a.description_de = localized(description, "de");
-        if (a.name_en.empty()) a.name_en = !a.name_fr.empty() ? a.name_fr : a.id;
-        if (a.description_en.empty()) a.description_en = a.description_fr;
+        a.name_text = read_local_text(item.get("name"));
+        a.description_text = read_local_text(item.get("description"));
+        if (a.name().empty()) a.name_text.en = a.id;
         a.icon = item.get("icon").as_string();
         a.hidden = item.get("hidden").as_bool();
         a.condition = item.get("condition");

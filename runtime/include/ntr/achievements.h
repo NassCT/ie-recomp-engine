@@ -26,6 +26,7 @@
 #include <vector>
 
 #include <ntr/json.h>
+#include <ntr/local_text.h>
 #include <ntr/savedata.h>
 
 namespace ntr {
@@ -43,15 +44,13 @@ GameFacts game_facts(const SaveSummary& save);
 
 struct Achievement {
     std::string id;
-    // The name and the description in each language of the interface (empty: English's).
-    std::string name_en, name_fr, name_it, name_ja, name_es, name_de;
-    std::string description_en, description_fr, description_it, description_ja, description_es, description_de;
+    LocalText name_text, description_text;
     std::string icon;     // path under achievements/
     bool hidden = false;  // shown as "???" while locked
     Json condition;
     // Text in the interface language (launcher and pause menu).
-    const std::string& name() const;
-    const std::string& description() const;
+    const std::string& name() const { return name_text.get(); }
+    const std::string& description() const { return description_text.get(); }
 };
 
 struct AchievementStatus {

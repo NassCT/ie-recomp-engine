@@ -1,5 +1,5 @@
-"""The interface's French (docs/decisions/0003 in ie-recomp-projet): tools/ui_lang.py, the
-catalogue runtime/ui/lang/fr.tsv and runtime/src/lang.cpp."""
+"""The interface's languages (docs/decisions/0003 in ie-recomp-projet): tools/ui_lang.py, the
+catalogues runtime/ui/lang/*.tsv and runtime/src/lang.cpp."""
 
 import os
 import shutil
@@ -90,6 +90,77 @@ class CatalogueTest(unittest.TestCase):
                     french_space = lang == "fr" and en[:1] in ":;!?" and fr[:2] == " " + en[:1]
                     self.assertEqual(en[:1] == " " or french_space, fr[:1] == " ")
                     self.assertEqual(en[-1:] == " ", fr[-1:] == " ")
+
+
+class CommunityTest(unittest.TestCase):
+    """Community languages: incomplete is fine, a file that is wrong is said."""
+
+    HEAD = "# language: Nederlands\n# authors: someone, someone-else\n"
+
+    def folder(self, text, name="nl.tsv"):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / name
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def report(self, rows):
+        path = self.folder(self.HEAD + rows)
+        header = path.with_suffix(".h")
+        header.write_text(ui_lang.render_header(ui_lang.read_catalogue(path), "nl"), encoding="utf-8")
+        return ui_lang.check(catalogue=path, header=header, lang="nl")
+
+    def test_committed_files(self):
+        self.assertLessEqual({"pl", "pt-BR"}, set(ui_lang.community_languages()))
+        for lang in ui_lang.community_languages():
+            with self.subTest(lang=lang):
+                r = ui_lang.check(lang=lang)
+                self.assertTrue(r.ok(), f"run python tools/ui_lang.py --lang {lang} check")
+                self.assertGreater(r.percent(), 0)
+                self.assertEqual(ui_lang.undrawable(ui_lang.read_meta(ui_lang.catalogue_path(lang)).name), "")
+
+    def test_language_list_up_to_date(self):
+        self.assertEqual(ui_lang.LANGUAGE_LIST.read_text(encoding="utf-8"), ui_lang.language_list(),
+                         "run python tools/ui_lang.py gen")
+
+    def test_missing_and_changed_texts_are_no_problem(self):
+        r = self.report("Resume\tHervatten\nA text whose English changed\tOud\nQuit\t\n")
+        self.assertTrue(r.ok())
+        self.assertEqual(r.unused, ["A text whose English changed"])
+        self.assertIn("Quit", r.missing)
+        self.assertNotIn("Resume", r.missing)
+
+    def test_wrong_formats_and_letters_are_said_and_stay_in_english(self):
+        r = self.report("Chapter %d\tHoofdstuk %s\nResume\tДалее\nQuit\tStoppen 100%\n"
+                        "%Y-%m-%d %H:%M:%S\t%d-%m-%Y %H:%M:%Q\n")
+        self.assertFalse(r.ok())
+        self.assertEqual(sorted(r.bad_format), ["%Y-%m-%d %H:%M:%S", "Chapter %d", "Quit"])
+        self.assertEqual(r.no_glyph, ["Resume"])
+        self.assertEqual(ui_lang.usable({"Chapter %d": "Hoofdstuk %s", "Resume": "Далее"}), {})
+
+    def test_outer_spaces_are_the_englishs(self):
+        self.assertEqual(ui_lang.usable({"Press ": "Druk op", " saved": "bewaard"}),
+                         {"Press ": "Druk op ", " saved": " bewaard"})
+
+    def test_achievements_are_in_the_file(self):
+        texts = ui_lang.texts_for("nl", [])
+        self.assertIn("Kickoff", texts)
+        self.assertEqual(ui_lang.texts_for("fr", []), [])
+
+    def test_first_lines(self):
+        meta = ui_lang.read_meta(self.folder("\ufeff" + self.HEAD))
+        self.assertEqual((meta.name, meta.authors), ("Nederlands", ["someone", "someone-else"]))
+        for text, name in ((self.HEAD, "dutch-language.tsv"), ("# language: Nederlands\n", "nl.tsv"), ("", "nl.tsv")):
+            with self.assertRaises(ValueError):
+                ui_lang.read_meta(self.folder(text, name))
+
+    def test_polish_can_be_drawn(self):
+        self.assertEqual(ui_lang.undrawable("ĄĆĘŁŃÓŚŹŻąćęłńóśźż „”–… ãõçáéíóúâêôàü"), "")
+
+    def test_one_more_file_is_one_more_language(self):
+        out = ui_lang.render_language_list({"pl": ui_lang.Meta("Polski", ["x"]), "pt-BR": ui_lang.Meta("Português (Brasil)", ["y"])})
+        self.assertIn('{"pl", "Polski", kUiPl, "x"},', out)
+        self.assertIn('#include "ui_lang_pl.h"', out)
 
 
 def _compiler():

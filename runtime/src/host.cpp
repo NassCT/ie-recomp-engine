@@ -5012,17 +5012,22 @@ bool online_ui_event(const SDL_Event& ev) {
     return true;
 }
 
+const char* online_chat_language() {
+    // The server knows the project's languages: the others talk with English.
+    return language_code(language_is_community(language()) ? Language::English : language());
+}
+
 // The chat channels the line cycles through with Tab: this map, the interface's language, and
 // everyone (closed under 16).
 online::ChatChannel online_chat_channel(int index) {
-    if (index == 1) return online::ChatChannelLanguage{language_code(language())};
+    if (index == 1) return online::ChatChannelLanguage{online_chat_language()};
     if (index == 2) return online::ChatChannelGlobal{};
     return online::ChatChannelLocal{g_online.map_id()};
 }
 
 std::string online_chat_channel_name(int index) {
     if (index == 1) {
-        std::string code = language_code(language());
+        std::string code = online_chat_language();
         for (char& c : code) c = char(std::toupper(uint8_t(c)));
         return code;
     }
@@ -7492,8 +7497,10 @@ void paint_setup(const std::vector<const char*>& lines, double progress) {
     SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
     float y = 150;
     for (const char* text : lines) {
-        // Japanese has no Latin letters to fold to: its English then.
-        const std::string ascii = ascii_fold(language() == Language::Japanese ? english_of(text) : text);
+        // Letters with no Latin ones to fold to (Japanese): the text's English then.
+        std::string ascii = ascii_fold(text);
+        if (std::count(ascii.begin(), ascii.end(), '?') > std::count(text, text + std::strlen(text), '?'))
+            ascii = ascii_fold(english_of(text));
         SDL_RenderDebugText(r, (kScreenWidth - 8.0f * float(ascii.size())) / 2, y, ascii.c_str());
         y += 14;
     }

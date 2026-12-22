@@ -10,6 +10,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <vector>
 
 // Format string checking for printf-like functions. MinGW's plain "printf" archetype means
 // the old MSVCRT dialect, so gnu_printf is requested there instead.
@@ -101,17 +102,23 @@ int config_3d_scale(const Config& cfg, int max_scale);
 // suspend_state=true in freshly generated config files (already default on __ANDROID__).
 void config_set_mobile_defaults(bool phone_layout, bool suspend_state);
 
-// Interface language of the launcher and the in-game pause menu ([ui] language): English,
-// French, Italian, Japanese, Spanish or German (lang.cpp). The game's own text is unaffected.
+// Interface language of the launcher and the in-game pause menu ([ui] language). The project's own
+// languages are named here; the community's follow by number (lang.cpp, tools/ui_lang.py), and
+// languages() has them all. The game's own text is unaffected.
 enum class Language { English, French, Italian, Japanese, Spanish, German };
+std::vector<Language> languages();
 void set_language(Language language);
 void set_language(const Config& config);  // reads [ui] language
 Language language();
-// The [ui] language value for a language: en, fr, it, ja, es or de.
+// The [ui] language value for a language: en, fr, it, ja, es, de, or a community language's (pt-BR).
 const char* language_code(Language language);
 // The language's own name, for the menu that picks it: English, Français, Italiano, 日本語, Español, Deutsch.
 const char* language_name(Language language);
-// The language of a [ui] language value (its start: "it", "it-IT", "es-ES", "de-DE"); false when none.
+// Translated by players, perhaps in part: what it lacks shows in English.
+bool language_is_community(Language language);
+// A community language's translators (GitHub names), for its credits; empty for the project's own.
+const char* language_authors(Language language);
+// The language of a [ui] language value ("it", "it-IT", "pt" for pt-BR); false when none.
 bool language_from_code(const std::string& code, Language& out);
 // Picks the string for the current language: L("Play"). The other languages are looked up
 // in a catalogue indexed by the English text (runtime/ui/lang/<lang>.tsv, tools/ui_lang.py),

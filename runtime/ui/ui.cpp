@@ -624,6 +624,20 @@ ImVec2 seg_box(const std::vector<std::string>& items) {
     const int rows = seg_rows(items, room);
     return ImVec2(rows > 1 ? room : seg_width(items), U(30) * float(rows) + U(4) * float(rows - 1));
 }
+// A round "i" beside a choice; true when pressed.
+constexpr float kInfoDot = 20;  // CSS pixels
+bool info_dot(const char* id) {
+    const ImVec2 lo = ImGui::GetCursorScreenPos(), hi(lo.x + U(kInfoDot), lo.y + U(30));
+    const bool pressed = ImGui::InvisibleButton(id, ImVec2(U(kInfoDot), U(30)), kNavButton);
+    const ImU32 ink = ImGui::IsItemHovered() || ImGui::IsItemFocused() ? kInk : kMute;
+    const ImVec2 c((lo.x + hi.x) / 2, (lo.y + hi.y) / 2);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddCircle(c, U(8), ink, 0, U(1.2f));
+    const ImVec2 size = text_size(g_fonts.label, 11.5f, "i");
+    text_at(dl, g_fonts.label, 11.5f, ImVec2(c.x - size.x / 2, c.y - size.y / 2), ink, "i");
+    focus_ring(dl, lo, hi, kSkew);
+    return pressed;
+}
 // Choices side by side, wrapped to the space left on the line (seg_rows).
 int seg(const char* id, const std::vector<std::string>& items, int chosen) {
     int pressed = -1;
@@ -909,7 +923,8 @@ void opt(const char* name, const char* desc, float cw, float ch, const std::func
 }
 
 // A confirmation, opened beforehand with ImGui::OpenPopup(id) from the same window: the
-// launcher's panel, its title, the question, then Cancel (or `no`) and the confirming button.
+// launcher's panel, its title, the question, then Cancel (or `no`) and the confirming button
+// (`yes` null: nothing to confirm, only `no`).
 // True on the frame it is confirmed; `declined`, when given, is set on the frame it is closed
 // without (Cancel, B / Circle or Escape).
 bool ask_dialog(const char* id, const char* title, const char* question, const char* yes, bool danger,
@@ -936,14 +951,17 @@ bool ask_dialog(const char* id, const char* title, const char* question, const c
     text_at(dl, g_fonts.text, 14, ImVec2(at.x, at.y + ts.y + U(6)), kSkInk, question, wrap);
     const float row_y = at.y + ts.y + U(6) + qs.y + U(22);
     const char* cancel = no ? no : L("Cancel");
-    const float w_cancel = sk_width(cancel, nullptr, SkSize::Md), w_yes = sk_width(yes, nullptr, SkSize::Md);
-    ImGui::SetCursorScreenPos(ImVec2(at.x + wrap - w_yes - U(10) - w_cancel - U(6), row_y));
+    const float w_cancel = sk_width(cancel, nullptr, SkSize::Md);
+    const float w_yes = yes ? sk_width(yes, nullptr, SkSize::Md) + U(10) : 0;
+    ImGui::SetCursorScreenPos(ImVec2(at.x + wrap - w_yes - w_cancel - U(6), row_y));
     bool closed = false;
     if (sk(cancel, nullptr, Tone::Glass, SkSize::Md)) closed = true;
-    ImGui::SetCursorScreenPos(ImVec2(at.x + wrap - w_yes - U(6), row_y));
-    if (sk(yes, nullptr, danger ? Tone::Red : Tone::On, SkSize::Md)) {
-        confirmed = true;
-        ImGui::CloseCurrentPopup();
+    if (yes) {
+        ImGui::SetCursorScreenPos(ImVec2(at.x + wrap - w_yes + U(4), row_y));
+        if (sk(yes, nullptr, danger ? Tone::Red : Tone::On, SkSize::Md)) {
+            confirmed = true;
+            ImGui::CloseCurrentPopup();
+        }
     }
     ImGui::SetItemDefaultFocus();
     if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) closed = true;
@@ -2698,19 +2716,64 @@ void general_speedrun() {
     }
 }
 
+// The pause menu's languages, each named in its own words, a community one with an "i" that opens
+// the credits. The one in use is shown, even when the file has another way to say it ("pt") or a
+// language this menu does not have.
+void language_row() {
+    const std::vector<Language> all = languages();
+    const auto width = [&](Language l) {
+        return sk_width(language_name(l), nullptr, SkSize::Sm) + (language_is_community(l) ? U(kInfoDot + 2) : 0);
+    };
+    const float room = ImGui::GetContentRegionAvail().x - U(6);
+    float natural = 0, x = 0;
+    int rows = 1;
+    for (const Language l : all) {
+        natural += width(l) + U(4);
+        if (x > 0 && x + width(l) > room) {
+            rows++;
+            x = 0;
+        }
+        x += width(l) + U(4);
+    }
+    bool credits = false;
+    opt(L("Language"), L("The pause menu's language; the game's own text stays in the cartridge's language."),
+        rows > 1 ? room : natural - U(4), U(30) * float(rows) + U(4) * float(rows - 1), [&] {
+            ImGui::PushID("language");
+            const ImVec2 start = ImGui::GetCursorScreenPos();
+            const float max_w = ImGui::GetContentRegionAvail().x;
+            float at_x = start.x, at_y = start.y;
+            for (const Language l : all) {
+                if (at_x > start.x && at_x + width(l) > start.x + max_w) {
+                    at_x = start.x;
+                    at_y += U(30) + U(4);
+                }
+                ImGui::SetCursorScreenPos(ImVec2(at_x, at_y));
+                ImGui::PushID(language_code(l));
+                if (sk(language_name(l), nullptr, l == language() ? Tone::On : Tone::Glass, SkSize::Sm, 0, false, "##item"))
+                    store("ui", "language", language_code(l));
+                if (language_is_community(l)) {
+                    ImGui::SetCursorScreenPos(ImVec2(at_x + sk_width(language_name(l), nullptr, SkSize::Sm) + U(2), at_y));
+                    credits = info_dot("##credits") || credits;
+                }
+                ImGui::PopID();
+                at_x += width(l) + U(4);
+            }
+            ImGui::PopID();
+        });
+    if (credits) ImGui::OpenPopup("##translators");
+    std::string text = L("Languages translated by players. What they lack shows in English.");
+    text += '\n';
+    for (const Language l : all) {
+        if (language_is_community(l)) text += std::string("\n") + language_name(l) + " — " + language_authors(l);
+    }
+    ask_dialog("##translators", L("Translations"), text.c_str(), nullptr, false, L("Close"));
+}
+
 void general_page() {
     // Online (fair play): fast forward and rewind are off, so their settings are not shown.
     if (!g_session.options.online) general_port_features();
     section(L("INTERFACE"), g_session.options.online);
-    // The menu's language, by default the cartridge's (ui_language of dumps.json); every
-    // language is named in its own words.
-    const std::vector<const char*> codes = {"en", "fr", "it", "ja", "es", "de"};
-    std::vector<std::string> names;
-    for (Language l : {Language::English, Language::French, Language::Italian, Language::Japanese, Language::Spanish,
-                       Language::German})
-        names.push_back(language_name(l));
-    choice_row(L("Language"), L("The pause menu's language; the game's own text stays in the cartridge's language."), "ui",
-               "language", codes, names);
+    language_row();
     static std::string applied;  // the value set_language last read
     if (get("ui", "language") != applied) {
         applied = get("ui", "language");
@@ -3248,18 +3311,20 @@ void apply_test_page() {
 // The output pixels per logical unit, between begin_overlay_frame and end_overlay_frame.
 float g_overlay_scale = 1;
 
-// An ISO 8601 time ("2026-10-29T14:03:12-03:00") as "29/10/2026 14:03" in French, Italian
-// and Spanish, "29.10.2026 14:03" in German, "2026-10-29 14:03" in English, "2026/10/29 14:03"
-// in Japanese.
+// An ISO 8601 time ("2026-10-29T14:03:12-03:00") in the language's own date format, without the
+// seconds: "29/10/2026 14:03" in French, "2026-10-29 14:03" in English.
 std::string short_date(const std::string& iso) {
     if (iso.size() < 16) return iso;
-    const std::string time = iso.substr(11, 5);
-    if (language() == Language::English) return iso.substr(0, 10) + " " + time;
-    if (language() == Language::Japanese)
-        return iso.substr(0, 4) + "/" + iso.substr(5, 2) + "/" + iso.substr(8, 2) + " " + time;
-    if (language() == Language::German)
-        return iso.substr(8, 2) + "." + iso.substr(5, 2) + "." + iso.substr(0, 4) + " " + time;
-    return iso.substr(8, 2) + "/" + iso.substr(5, 2) + "/" + iso.substr(0, 4) + " " + time;
+    const std::string format = L("%Y-%m-%d %H:%M:%S");
+    std::string out;
+    for (size_t i = 0; i < format.size() && format[i] != ' '; i++) {
+        const char next = format[i] == '%' && i + 1 < format.size() ? format[++i] : 0;
+        if (next == 'Y') out += iso.substr(0, 4);
+        else if (next == 'm') out += iso.substr(5, 2);
+        else if (next == 'd') out += iso.substr(8, 2);
+        else out += next ? next : format[i];
+    }
+    return out + " " + iso.substr(11, 5);
 }
 
 // An achievement's icon in a `size` square at `pos`, greyed out while locked; the lock icon

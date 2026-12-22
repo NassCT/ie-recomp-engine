@@ -1,0 +1,666 @@
+# language: Português (Brasil)
+# authors: Alonsojrr14
+# A community language of the pause menu: English<TAB>translation, one text per line.
+# Never change the English. Keep its %d, %s... in the same order. Nothing after the tab = still to
+# translate, shown in English. How to help: docs/development/ADDING_A_LANGUAGE.md
+Type	
+Continue	Continuar
+Next	
+Next to the ball	
+Away from the ball	
+Pass	
+Shoot	
+Go for the ball	
+Switch player	
+Back to the match	
+Replay	
+Left	Esquerda
+Middle	
+Right	Direita
+Story mode	Modo história
+In a match	Em uma partida
+Title screen	Tela de título
+Watching a cutscene	Assistindo a uma cena
+New game	Novo jogo
+Story finished	História concluída
+Chapter %d	Capítulo %d
+Team level %d · %d players	Nível do time %d · %d jogadores
+Paused	Pausado
+ — Online	
+Could not save the screenshot	Não foi possível salvar a captura de tela
+Screenshot: 	Captura de tela: 
+Screenshots: 	Capturas de tela: 
+ (empty)	 (vazio)
+ [<< rewinding]	 [<< retrocedendo]
+ [>> fast forward]	 [>> avanço rápido]
+ [A turbo]	 [A automático]
+ [benchmark]	
+Bottom screen	
+Top screen	
+Watching a match %d – %d	
+Match %d – %d	
+Channel %d · %d nearby	
+%d ms	
+In the queue: %d of %d	
+In the queue	
+Connecting…	
+Connection lost	
+You can see this sanction and appeal it in the launcher, under Settings › Account.	
+Message not sent	
+The chat filter blocked it. After 5 blocked messages in 10 minutes, the chat is muted for a while.	
+Links and invitations to other apps are not allowed in the chat. After 5 blocked messages in 10 minutes, the chat is muted for a while.	
+Chat muted	
+This mute has no end date: your messages are not sent.	
+%d days	
+%d h %02d min	
+%d min	
+You can write again in %s.	
+Your messages are not sent for now.	
+Slow down	
+Wait a few seconds before sending another message.	
+Chat unavailable	
+Global and private chat are closed to players under 16. Party and club chat stay open.	
+Global	
+Local	
+Right here	
+Close by	
+Further away	
+just now	agora mesmo
+%d min ago	
+%d h ago	
+Channel %d	
+Player	Jogador
+Busy	
+PLAYERS HERE · %d	
+A friend	
+Offline	
+Here, on your map	
+Online · channel %d	
+Online	
+Online save	Save online
+no save file	
+sent to the server	
+being sent…	
+not sent yet, the launcher tries again	
+saved by the game, the launcher sends it	
+sent each time the game saves	
+players	
+chat	
+friends	
+close	
+Game saved: your progress goes to the server.	
+A friend is online.	
+%s is online.	
+Say something…	
+Entering the world	
+Your online save is loading: you will be where you last saved.	
+ONLINE	
+Saved	Salvo
+Automatic save: every %d min and when you quit	
+REPLAY	
+Press %s to watch it again	
+GOAL!	
+Achievements	Conquistas
+Match	
+Speedrun	
+Hold L + R + Select for one second during play to start a new run.	
+Could not erase slot 	Não foi possível apagar o slot 
+Press 	Pressione 
+ to resume	 para continuar
+Mouse: drag to turn, right-drag to pan, wheel to move (Shift: zoom)	
+Keys: W A S D turn, R F move, Q E tilt, arrows pan, Page Up / Page Down zoom	
+Gamepad: sticks turn and pan, triggers move, LB / RB zoom, A save, Y reset, X panel, B back	
+Enter: save · Backspace: reset · H: hide the panel · B: touch screen · Esc: back	
+Photo saved in the screenshots folder	
+Could not save the photo	
+Photo mode: no 3D scene on screen right now	
+Not online	
+Needs rewind (General page)	
+No goal yet in this match	
+This goal is too far back to watch again	
+The replay cannot start now	
+Speed	Velocidade
+Space: pause · Up / Down or + / -: speed · C: free camera · Esc: back to the match	
+Rewind: nothing more to go back	Retroceder: não dá para voltar mais
+Choose the dump...	Escolher o dump...
+Quit	Sair
+To play, choose the dump of your cartridge of 	Para jogar, escolha o dump do seu cartucho de 
+ or 	 ou 
+ (.nds file, code 	 (arquivo .nds, código 
+It is only used now, to create the game data package (about 	Ele só é usado agora, para criar o pacote de dados do jogo (cerca de 
+ MB) in the game's folder. After that, the game no longer needs the dump.	 MB) na pasta do jogo. Depois disso, o jogo não precisa mais do dump.
+Nintendo DS dump (*.nds)	Dump de Nintendo DS (*.nds)
+All files	Todos os arquivos
+First run	Primeira inicialização
+Choose the game's dump (.nds)	Escolha o dump do jogo (.nds)
+in the window that opened.	na janela que foi aberta.
+Could not open the file chooser (	Não foi possível abrir o seletor de arquivos (
+Drag the .nds file onto the game's executable.	Arraste o arquivo .nds para cima do executável do jogo.
+Preparing the game data	Preparando os dados do jogo
+(only the first time)	(só na primeira vez)
+The game data cannot be read:	Não foi possível ler os dados do jogo:
+Delete this file and start the game again to make it again from your dump, or reinstall the game from the launcher.	Exclua este arquivo e inicie o jogo de novo para recriá-lo a partir do seu dump, ou reinstale o jogo pelo launcher.
+an option without an id or choices	uma opção sem id ou sem escolhas
+: a choice without an id	: uma escolha sem id
+ is not in the game (ignored)	 não existe no jogo (ignorado)
+ is not a valid BPS patch	 não é um patch BPS válido
+: the patch is for another version of that file	: o patch é para outra versão desse arquivo
+ is larger than 256 MiB	 tem mais de 256 MiB
+ is empty	 está vazio
+could not read 	não foi possível ler 
+: expected overlays/ovNNN.bin (ignored)	
+: the copy protection overlay cannot be replaced	: o overlay da proteção contra cópia não pode ser substituído
+: the game has no overlay 	: o jogo não tem o overlay 
+the patch is empty	o patch está vazio
+ is much larger than the original (	 é muito maior que o original (
+ bytes, the original has 	 bytes, o original tem 
+ changes the game's code at 	 altera o código do jogo em 
+ (only the overlays' data can change)	 (só os dados dos overlays podem mudar)
+not in mods/ (a folder or a .zip)	não está em mods/ (uma pasta ou um .zip)
+the name cannot have a comma	o nome não pode ter vírgula
+mod.ini is missing	falta o mod.ini
+the mod is for another game (	o mod é para outro jogo (
+ (options ignored)	 (opções ignoradas)
+a mod with code (mod.json) must be a folder, not a .zip	
+the mod's library is missing: 	
+ and 	 e 
+ replace the same file (keep only one)	 substituem o mesmo arquivo (mantenha só um)
+ is not a music/<track>.wav file (ignored)	 não é um arquivo music/<faixa>.wav (ignorado)
+ is outside files/, overlays/, hd/ and music/ (ignored)	 está fora de files/, overlays/, hd/ e music/ (ignorado)
+the mod changes nothing	o mod não muda nada
+could not read the mod (is the settings file in UTF-8?): 	não foi possível ler o mod (o arquivo de configurações está em UTF-8?): 
+ is also in 	 também está em 
+; this mod's wins	; vale o deste mod
+overlay 	overlay 
+could not open	não foi possível abrir
+not a valid BPS patch	não é um patch BPS válido
+the patch is damaged (CRC)	o patch está danificado (CRC)
+the patch is for another version of that file (the original does not match)	o patch é para outra versão desse arquivo (o original não corresponde)
+the patch is damaged	o patch está danificado
+could not read the folder (	não foi possível ler a pasta (
+could not open the file	não foi possível abrir o arquivo
+not a valid .zip	não é um .zip válido
+unsupported .zip format (zip64) or damaged file	formato de .zip não aceito (zip64) ou arquivo danificado
+the .zip is damaged (	o .zip está danificado (
+the .zip is damaged	o .zip está danificado
+the .zip has a password (	o .zip tem senha (
+ is damaged in the .zip	 está danificado no .zip
+: unsupported .zip compression (use "Deflate" or none)	: compressão do .zip não aceita (use "Deflate" ou nenhuma)
+ is damaged in the .zip (CRC)	 está danificado no .zip (CRC)
+Error saving slot 	Erro ao salvar o slot 
+ saved	 salvo
+ empty	 vazio
+: damaged file	: arquivo danificado
+: from another build of the game	: de outra compilação do jogo
+ loaded	 carregado
+Back where you left off	De volta de onde você parou
+Damaged file	Arquivo danificado
+From another build of the game or with other mods	De outra compilação do jogo ou com outros mods
+%Y-%m-%d %H:%M:%S	%d/%m/%Y %H:%M:%S
+Could not create 	Não foi possível criar 
+. Put the game in a folder you can write to.	. Coloque o jogo em uma pasta onde você possa gravar.
+Could not write 	Não foi possível gravar 
+ (is the disk full?).	 (o disco está cheio?).
+This file is not a known dump of 	Este arquivo não é um dump conhecido de 
+\nExpected: 	\nEsperado: 
+\n\nDump your cartridge without modifications.	\n\nFaça o dump do seu cartucho sem modificações.
+This dump is a modified version (	Este dump é uma versão modificada (
+) that is not supported yet.\n\nUse the dump of the original cartridge, without modifications.	) que ainda não é aceita.\n\nUse o dump do cartucho original, sem modificações.
+Could not read 	Não foi possível ler 
+Win:	
+The end	
+Cancel	Cancelar
+Enter	Enter
+Esc	Esc
+Space	Espaço
+Backspace	Backspace
+Left Shift	Shift esquerdo
+Right Shift	Shift direito
+Left Ctrl	Ctrl esquerdo
+Right Ctrl	Ctrl direito
+Delete	Delete
+Insert	Insert
+Home	Home
+End	End
+Page Up	Page Up
+Page Down	Page Down
+Caps Lock	Caps Lock
+Num 	Num 
+click	clique
+Cross	Cruz
+Circle	Círculo
+Square	Quadrado
+Triangle	Triângulo
+D-pad 	Direcional 
+ was on 	 estava em 
+: removed there.	: removida de lá.
+: it gets 	: agora recebe 
+Auto	Auto
+DS original	Original do DS
+SCREENS	TELAS
+Screen layout	Disposição das telas
+Phone fits both DS screens on the phone with the touch controls; the others are the PC layouts.	Celular encaixa as duas telas do DS no celular com os controles de toque; as outras são as disposições do PC.
+Phone	Celular
+Stacked (DS)	Empilhadas (DS)
+Side by side	Lado a lado
+Single screen	Uma tela
+Screen arrangement	Organização das telas
+Auto puts the screens one above the other, and side by side when the phone lies flat without the touch controls (a controller is connected). The button with two squares switches during the game.	Auto põe uma tela acima da outra, e lado a lado quando o celular está deitado sem os controles de toque (com um controle conectado). O botão com dois quadrados alterna durante o jogo.
+Swap the screens	Trocar as telas
+The top and bottom screens trade places.	As telas de cima e de baixo trocam de lugar.
+TOUCH CONTROLS	CONTROLES DE TOQUE
+Touch controls	Controles de toque
+The buttons drawn on the screen. Auto shows them while no controller is connected.	Os botões desenhados na tela. Auto os mostra enquanto nenhum controle está conectado.
+On	Ativado
+Off	Desativado
+Opacity	Opacidade
+How visible the touch controls are.	O quanto os controles de toque ficam visíveis.
+Size	Tamanho
+The size of the touch controls.	O tamanho dos controles de toque.
+Hide after	Ocultar após
+The touch controls fade out after this many seconds without a touch and come back at the next touch; 0 keeps them shown. The button with the eye hides them by hand.	Os controles de toque somem após esta quantidade de segundos sem toque e voltam no toque seguinte; 0 os mantém visíveis. O botão com o olho os oculta manualmente.
+Touch the bottom screen to use it as the stylus. The button with three bars opens the menu; Back does too.	Toque na tela de baixo para usá-la como a caneta. O botão com três barras abre o menu; Voltar também.
+Display mode	Modo de exibição
+Play in a window or on the whole screen (F11 switches during the game).	Jogue em uma janela ou na tela inteira (F11 alterna durante o jogo).
+Window	Janela
+Full screen	Tela cheia
+Vsync	Vsync
+Shows each frame in step with the screen, so the picture neither judders nor tears while it scrolls. Auto turns it on for 60 Hz screens, where the game then follows the screen's pace.	Mostra cada quadro em sincronia com a tela, para a imagem não tremer nem se partir ao rolar. Auto ativa em telas de 60 Hz, nas quais o jogo passa a seguir o ritmo da tela.
+One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:10, 16:9, 21:9 or Off from your screen's shape.	Uma tela grande com a outra pequena por cima e o 3D ampliado para o formato da tela (experimental: os menus continuam em 4:3); Auto escolhe 16:10, 16:9, 21:9 ou Desativado conforme o formato da sua tela.
+In use: 	Em uso: 
+Widescreen	Widescreen
+Second window	Segunda janela
+Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	Abre a tela de baixo em uma janela separada, que você pode levar para outro monitor; ao fechá-la, o jogo volta a ter uma só janela.
+How the two DS screens share the window when Widescreen is off: Stacked as on the DS, Hybrid with the bottom screen large beside both small ones.	Como as duas telas do DS dividem a janela quando o Widescreen está desativado: Empilhadas como no DS, Híbrida com a tela de baixo grande ao lado das duas pequenas.
+Hybrid	Híbrida
+The top and bottom screens trade places (F4 during the game).	As telas de cima e de baixo trocam de lugar (F4 durante o jogo).
+Pixel-perfect scaling	Escala de pixels exata
+Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest.	Amplia só por múltiplos inteiros, para que todos os pixels tenham o mesmo tamanho; faixas pretas preenchem o resto.
+Small screen	Tela pequena
+Where the small screen sits over the large one.	Onde a tela pequena fica sobre a grande.
+Small screen size	Tamanho da tela pequena
+Its height, as a share of the window's height.	A altura dela, como parte da altura da janela.
+In widescreen mode, hold the right click to place the small screen where you want, use the wheel over it to change its size, and double right-click to put it back at its default place and size.	No modo Widescreen, segure o botão direito para posicionar a tela pequena onde quiser, gire a roda sobre ela para mudar o tamanho e dê um clique duplo com o botão direito para voltar ao lugar e ao tamanho padrão.
+Side of the small screens	Lado das telas pequenas
+In Hybrid, the side of the window where the two small screens go.	Na disposição Híbrida, o lado da janela onde ficam as duas telas pequenas.
+Window size	Tamanho da janela
+The window's size in multiples of the DS screens: ×2 is twice their size.	O tamanho da janela em múltiplos das telas do DS: ×2 é o dobro do tamanho delas.
+PICTURE	IMAGEM
+3D resolution	Resolução 3D
+How detailed the 3D is. DS original draws it at the DS's own size, 256 × 192 per screen; every other choice is that size times the small number. Auto picks, while you play, the highest one your processor keeps at full speed (up to ×8). Above 1024 × 768 it needs a processor with several cores.	O nível de detalhe do 3D. Original do DS desenha no tamanho do próprio DS, 256 × 192 por tela; as outras opções são esse tamanho multiplicado pelo número pequeno. Auto escolhe, enquanto você joga, a maior que seu processador mantém em velocidade total (até ×8). Acima de 1024 × 768, é preciso um processador com vários núcleos.
+Measuring ×%d (%d/%d): warming up (%d%%). Resume the game to continue.	
+Measuring ×%d (%d/%d): %d%%. Resume the game to continue.	
+Stop	
+Performance benchmark	
+Recommended 3D resolution: ×%d (no 3D frames observed: run during a 3D scene for full accuracy).	
+Recommended 3D resolution: ×%d (average %.1f ms, p95 %.1f ms).	
+Apply ×%d	
+Run again	
+Run benchmark	
+Measures 3D resolutions from ×1 to ×4 over about a minute during gameplay and recommends the highest smooth setting for your PC.	
+Screen filter	Filtro de tela
+Not used while Upscaling (FSR 1) is on.	Não é usado enquanto o Upscaling (FSR 1) está ativado.
+How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them slightly, Sharp keeps them crisp and even at any size, LCD adds the DS screen's grid.	Como a imagem é ampliada: Pixels mantém os pixels quadrados e duros, Suave os desfoca um pouco, Nítido os mantém definidos e uniformes em qualquer tamanho, LCD adiciona a grade da tela do DS.
+Pixels	Pixels
+Soft	Suave
+Sharp	Nítido
+Frame rate	Taxa de quadros
+How many pictures per second the window shows. 30 fps shows every second frame while the game, its sound and its controls keep running at full speed: useful with frame generation tools (such as Lossless Scaling) to double 30 to 60 fps.	Quantas imagens por segundo a janela mostra. Em 30 fps, ela mostra um quadro sim, outro não, enquanto o jogo, o som e os controles continuam na velocidade normal: útil com ferramentas de geração de quadros (como o Lossless Scaling), para dobrar de 30 para 60 fps.
+60 fps	60 fps
+30 fps	30 fps
+3D at 60 fps	3D a 60 fps
+Not used while Frame rate is set to 30 fps.	Não é usado enquanto a Taxa de quadros estiver em 30 fps.
+Adds in-between frames so the 3D moves at 60 frames per second instead of 30, one frame later. Needs a 3D resolution above DS original.	Adiciona quadros intermediários para o 3D se mover a 60 quadros por segundo em vez de 30, com um quadro de atraso. Precisa de uma resolução 3D acima de Original do DS.
+Texture smoothing	Suavização de texturas
+Blends the pixels of the pictures on the 3D, which the DS did not do. Needs a 3D resolution above DS original.	Mistura os pixels das imagens aplicadas ao 3D, o que o DS não fazia. Precisa de uma resolução 3D acima de Original do DS.
+GRAPHICS CARD	PLACA DE VÍDEO
+How the game shows its picture through your graphics card; Auto picks Direct3D 12 or Vulkan when it can. Used when the game starts.	Como o jogo mostra a imagem por meio da sua placa de vídeo; Auto escolhe Direct3D 12 ou Vulkan quando possível. Aplicado quando o jogo inicia.
+Renderer	Renderizador
+Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.	Precisa de Direct3D 12 ou Vulkan: escolha um deles em Renderizador e inicie o jogo de novo.
+Edge smoothing (anti-aliasing)	Suavização de bordas (anti-aliasing)
+Removes jagged edges. SMAA is sharper, FXAA is lighter on the GPU.	Remove o serrilhado das bordas. SMAA é mais nítido, FXAA pesa menos na GPU.
+Upscaling (FSR 1)	Upscaling (FSR 1)
+AMD FSR 1: upscales a lower resolution to your window; faster, slightly softer.	AMD FSR 1: amplia uma resolução menor até o tamanho da sua janela; mais rápido, um pouco menos nítido.
+SOUND	SOM
+Volume	Volume
+The sound is muted.	O som está desativado.
+The game's volume, from 0 (silent) to 100.	O volume do jogo, de 0 (silencioso) a 100.
+Mute	Sem som
+No sound at all; the volume stays as it is.	Nenhum som; o volume continua como está.
+Mute in the background	Sem som em segundo plano
+No sound while another window is active.	Nenhum som enquanto outra janela está ativa.
+Sound smoothing	Suavização do som
+Off sounds like the DS; Linear and Cubic soften the hiss of high-pitched instruments, which the DS did not do.	Desativado soa como o DS; Linear e Cúbico suavizam o chiado dos instrumentos agudos, o que o DS não fazia.
+Off (DS)	Desativado (DS)
+Linear	Linear
+Cubic	Cúbico
+Native sound (test)	
+The music and the sound effects are played by the port's own sequencer, in high quality, instead of the DS sound chip. Voices and the videos' sound stay the same.	
+Music reverb	
+A light room reverb on the native music.	
+Press a key…	Pressione uma tecla…
+Controller	Controle
+Keyboard	Teclado
+Buttons by their place: A is the right one, whatever the controller.	
+Keys by their place: the names are those of your keyboard.	
+Keys by the letter printed on your keyboard.	
+Press a button or move a stick	Pressione um botão ou mova um analógico
+Choose a button on the DS, then press the key or button to bind.	
+DEVICE	DISPOSITIVO
+Button icons	Ícones dos botões
+The buttons shown in the menus: the same choice as in the launcher's Settings.	Os botões mostrados nos menus: a mesma escolha das Configurações do launcher.
+No controller connected	Nenhum controle conectado
+Controller detected: 	Controle detectado: 
+Device to set up	Dispositivo a configurar
+Keys by their place	Teclas pela posição
+On: a key keeps its place whatever the keyboard layout (W A S D are Z Q S D on AZERTY). Off: the letter printed on it.	Ativado: cada tecla mantém seu lugar, seja qual for o layout do teclado (W A S D viram Z Q S D em AZERTY). Desativado: vale a letra impressa na tecla.
+DS BUTTONS	BOTÕES DO DS
+TOUCH SCREEN	TELA DE TOQUE
+Stylus cursor	Cursor da caneta
+The stick that moves a cursor over the bottom screen, to play without a mouse.	O analógico que move um cursor sobre a tela de baixo, para jogar sem mouse.
+Right stick	Analógico direito
+Left stick	Analógico esquerdo
+Cursor speed	Velocidade do cursor
+How fast the cursor crosses the screen.	A velocidade com que o cursor atravessa a tela.
+Cursor acceleration	Aceleração do cursor
+Slower near the middle of the stick for aiming, faster when it stays pushed all the way.	Mais lento perto do centro do analógico, para mirar, e mais rápido quando ele fica empurrado até o fim.
+Touch: the stylus stays down at the cursor while held; moving the cursor meanwhile draws a line (passes, runs, shots in a match). Tap: a short touch at the cursor.	Tocar: a caneta fica pressionada no cursor enquanto você segura; mover o cursor enquanto isso traça uma linha (passes, corridas, chutes em uma partida). Toque rápido: um toque curto no cursor.
+Touch and Tap act at the controller's cursor; the mouse's left button is the stylus too.	Tocar e Toque rápido agem no cursor do controle; o botão esquerdo do mouse também é a caneta.
+SHORTCUTS	ATALHOS
+Click an input to change it, + to add one. Right click, Delete or the controller's X removes the chosen one.	Clique em uma entrada para alterá-la, + para adicionar uma. O botão direito, Delete ou o X do controle remove a escolhida.
+PORT FEATURES	RECURSOS DO PORT
+Fast-forward speed	Velocidade do avanço rápido
+How many times faster the game runs while fast-forward is held or switched on.	Quantas vezes mais rápido o jogo roda com o avanço rápido pressionado ou ligado.
+Rewind	Retroceder
+Hold the rewind key to go back a few seconds in time; uses a little processor and memory.	Segure a tecla de retroceder para voltar alguns segundos no tempo; usa um pouco de processador e memória.
+Rewind length	Duração do retrocesso
+How many seconds you can go back.	Quantos segundos você pode voltar.
+Match difficulty	
+Normal is the original game. Hard and Expert: the rival team presses, marks and makes runs, and its players are stronger.	
+Normal	
+Hard	
+Expert	
+ACCESSIBILITY	
+Colour filter	
+Recolours the picture so that the colours this colour vision mixes up are easier to tell apart.	
+Protanopia	
+Deuteranopia	
+Tritanopia	
+Filter strength	
+How much the colours are moved.	
+Menu size	
+Size of this menu and of the notices; larger than normal, the menu takes the whole window.	
+High contrast	
+This menu on a plain black frame, with brighter text and a thicker outline.	
+Reduce flashes	
+Softens the white flashes of the whole screen (super techniques): the brightness rises a little at a time.	
+Press instead of hold	
+The fast-forward and Auto-A keys switch on and off with a press: no key to keep held.	
+SPEEDRUN	
+Speedrun timer	
+In-game time in a corner of the screen, with splits at each chapter and each match won, and your personal best.	
+Timer corner	
+Where the timer sits on the screen.	
+Top left	
+Top right	
+Bottom left	
+Bottom right	
+Hold L + R + Select for one second to start a new run. Rewind, fast forward, savestates and cheats mark the run as assisted.	
+INTERFACE	INTERFACE
+Language	Idioma
+The pause menu's language; the game's own text stays in the cartridge's language.	O idioma do menu de pausa; o texto do próprio jogo continua no idioma do cartucho.
+Achievement notifications	Notificações de conquistas
+A notice in the corner of the screen when you unlock an achievement.	Um aviso no canto da tela quando você desbloqueia uma conquista.
+Match statistics	
+A card with the match's statistics after the final whistle; they are also in this menu during a match.	
+Text speed	
+How fast the letters of a dialogue appear. Instant shows each page at once.	
+As in the game	
+Fast	
+Instant	
+OPTIONS	OPÇÕES
+MODS IN USE	MODS EM USO
+Options	Opções
+1 option	1 opção
+%d options	%d opções
+No mod in use has options. Mods are added and turned on in the launcher.	Nenhum mod em uso tem opções. Os mods são adicionados e ativados no launcher.
+Quick save %d	Save rápido %d
+Empty	Vazio
+Nothing saved here yet	Nada salvo aqui ainda
+Save	Salvar
+Load	Carregar
+Erase this quick save	Apagar este save rápido
+A quick save keeps the game exactly as it is. It does not replace the game's own save.	Um save rápido guarda o jogo exatamente como está. Ele não substitui o save do próprio jogo.
+During the game: 	Durante o jogo: 
+saves	salva
+loads (the yellow slot).	carrega (o slot amarelo).
+These slots are the game's without mods. Mods that change the game's files have their own slots, which come back when the same mods are on again.	Estes são os slots do jogo sem mods. Mods que alteram os arquivos do jogo têm slots próprios, que voltam quando os mesmos mods são ativados de novo.
+These slots go with the mods in use: %s. Other mods have their own slots; these come back when the same mods are on again.	Estes slots são dos mods em uso: %s. Outros mods têm slots próprios; estes voltam quando os mesmos mods são ativados de novo.
+Replace the quick save in slot %d?	Substituir o save rápido do slot %d?
+Replace	Substituir
+Load the quick save in slot %d? Where you are now in the game is lost unless you saved it.	Carregar o save rápido do slot %d? O ponto em que você está agora no jogo será perdido, a menos que você o tenha salvado.
+Erase the quick save in slot %d? This cannot be undone. The game's own save is not touched.	Apagar o save rápido do slot %d? Isso não pode ser desfeito. O save do próprio jogo não é alterado.
+Erase	Apagar
+PHOTO MODE	
+The game stops and you move the camera freely around the 3D scene, then save the picture.	
+Open photo mode	
+Photo size	
+Times the 3D resolution of the Display page (at most ×16).	
+Photos go to the screenshots folder, shown in the launcher's gallery.	
+GOAL REPLAY	
+After a goal in a match, watch the last seconds again in slow motion, with the free camera; then the match goes on exactly where it was.	
+Watch the last goal again	
+Offer the replay after each goal	
+A notice for 5 seconds: press the replay shortcut to watch it.	
+Replay speed	
+Slow motion is silent.	
+Start before the goal	
+Seconds; the replay needs rewind (General page).	
+Quick saves	Saves rápidos
+Photo	
+Display	Vídeo
+Sound	Som
+Controls	Controles
+General	Geral
+Mods	Mods
+Come back to this exact moment later	Volte a este exato momento depois
+Slots of the mods in use: %s	Slots dos mods em uso: %s
+Photo & replays	
+Stop the action and see it from any angle	
+Everything applies right away	Tudo é aplicado na hora
+The game's volume	O volume do jogo
+The DS buttons and the port's shortcuts	Os botões do DS e os atalhos do port
+Port features and notifications	Recursos do port e notificações
+Settings of the mods in use	As configurações dos mods em uso
+Press a key	Pressione uma tecla
+Choose	Escolher
+Change	Alterar
+Back	Voltar
+Pages	Páginas
+Resume	Continuar
+Could not write the settings file	Não foi possível gravar o arquivo de configurações
+Saved automatically	Salvo automaticamente
+Pause	Pausa
+GAME	JOGO
+SETTINGS	CONFIGURAÇÕES
+Restart	Reiniciar
+Go back to the title screen? Progress since the last save will be lost.	Voltar à tela de título? O progresso desde o último save será perdido.
+Quit the game	Sair do jogo
+Close the game? Progress since the last save will be lost.	Fechar o jogo? O progresso desde o último save será perdido.
+Back to mods	Voltar aos mods
+Restore this page	Restaurar esta página
+Put this page's settings back to their defaults?	Voltar as configurações desta página ao padrão?
+Restore	Restaurar
+Your PC could not keep up with the 3D at ×%d: frames came late and the sound cut out. Switch the 3D resolution to ×%d? You can change it at any time on the Display page.	
+Switch to ×%d	
+Keep ×%d	
+3D resolution too high	
+rewind	
+fast forward	
+savestates	
+memory cheats	
+Next:	
+ASSISTED	
+STOPPED	
+Attempts: %d	
+Assisted run: it will not be recorded	
+Run in progress	
+No run in progress	
+New run	
+SPLITS	
+No split yet: they come by themselves, at each chapter and each match won.	
+Used during this run:	
+RULES	
+In-game time: the game's own frames, loadings included; the pause menu is not counted. The run starts when you leave the title screen.	
+Rewind, fast forward, savestates and memory cheats mark the run as assisted: it is shown in orange and never becomes your personal best.	
+Splits file (LiveSplit .lss next to it):	
+Goals	
+Possession	
+Shots	
+Saves	
+Passes	
+Balls won	
+Techniques	
+Your team	
+Rival	
+No match played since the game started. The statistics of the match in progress, or of the last one, are shown here.	
+MATCH IN PROGRESS	
+LAST MATCH	
+Only the goals are known on this cartridge for now: its match memory is not mapped yet.	
+Measured from the game's memory while you play: possession counts the time each team holds the ball, a shot is a kick that reaches the rival's goal area, a technique is a player spending TP.	
+MATCH STATISTICS	
+No achievements found (achievements/achievements.json next to the game).	Nenhuma conquista encontrada (achievements/achievements.json ao lado do jogo).
+/ %d unlocked	/ %d desbloqueadas
+Secret achievement	Conquista secreta
+Keep playing to find out.	Continue jogando para descobrir.
+ACHIEVEMENT UNLOCKED	CONQUISTA DESBLOQUEADA
+The PC is not keeping up at ×%d	
+Frames come late and the sound cuts out. Open the menu to switch the 3D resolution to ×%d.	
+Save the photo	
+Reset the camera	
+Back to the game	
+CAMERA	
+Zoom	
+Tilt	
+2D elements drawn in 3D	
+Off: only the 3D scene, without the flat marks and menus.	
+LOOK	
+Contrast	
+Saturation	
+Brightness	
+Vignette	
+None	
+Black & white	
+Sepia	
+Warm	
+Cold	
+Tone	
+PHOTO	
+Touch screen	
+The bottom screen under the photo.	
+%d × %d pixels	
+Nobody else on this map and channel right now. Players who come here appear in the game and in this list.	
+FRIENDS	
+None of your friends is online right now. Adding friends and accepting requests is done in the launcher, in Multiplayer.	
+Settings	Configurações
+Players	Jogadores
+Friends	
+QUIT THE GAME	
+Online, your progress is the game's own save: each time the game saves, it is sent to the server, and once more when you quit.	
+Close the game? Your last save is sent to the server; what you did since then is lost.	
+Nobody else here right now.	
+and %d more	
+A	A
+B	B
+X	X
+Y	Y
+L	L
+R	R
+Start	Start
+Select	Select
+Up	Cima
+Down	Baixo
+Pause menu	Menu de pausa
+Fast-forward (hold)	Avanço rápido (segurar)
+Fast-forward (toggle)	Avanço rápido (alternar)
+Auto-A (hold)	A automático (segurar)
+Auto-A (toggle)	A automático (alternar)
+Rewind (hold)	Retroceder (segurar)
+Quick save	Salvar rápido
+Quick load	Carregar rápido
+Previous slot	Slot anterior
+Next slot	Próximo slot
+Screenshot	Captura de tela
+Fullscreen	Tela cheia
+Photo mode	
+Report a problem	Relatar um problema
+Players here (hold)	
+Chat	
+Runs the game several times faster while held (the speed is on the General page).	Roda o jogo várias vezes mais rápido enquanto pressionado (a velocidade fica na página Geral).
+Switches fast-forward on or off.	Liga ou desliga o avanço rápido.
+Presses A over and over while held, to go through dialogue quickly.	Pressiona A repetidamente enquanto segurado, para passar os diálogos depressa.
+Switches Auto-A on or off.	Liga ou desliga o A automático.
+Goes back in time while held, a few seconds at most.	Volta no tempo enquanto pressionado, alguns segundos no máximo.
+Keeps the game exactly as it is in the chosen slot; the game's own save is not touched.	Guarda o jogo exatamente como está no slot escolhido; o save do próprio jogo não é alterado.
+Brings back the game kept in the chosen slot.	Traz de volta o jogo guardado no slot escolhido.
+Freezes the game without opening the menu.	Congela o jogo sem abrir o menu.
+Stops the game: move the camera around the 3D scene and save the picture.	
+In a match, plays the last goal again in slow motion, then goes back to the match.	
+Writes a report of the game's state, to join to a bug report.	Grava um relatório do estado do jogo, para anexar a um relato de bug.
+Shows the players around you while held.	
+Opens the chat line: Enter sends, Tab changes the channel, Escape closes it.	
+Opens the online menu on your friends.	
+Touch (hold)	Tocar (segurar)
+Tap	Toque rápido
+Kickoff	Pontapé inicial
+Save the game for the first time.	Salve o jogo pela primeira vez.
+Chapter 2	Capítulo 2
+Reach chapter 2 of the story.	Chegue ao capítulo 2 da história.
+Chapter 3	Capítulo 3
+Reach chapter 3 of the story.	Chegue ao capítulo 3 da história.
+Chapter 4	Capítulo 4
+Reach chapter 4 of the story.	Chegue ao capítulo 4 da história.
+Chapter 5	Capítulo 5
+Reach chapter 5 of the story.	Chegue ao capítulo 5 da história.
+Chapter 6	Capítulo 6
+Reach chapter 6 of the story.	Chegue ao capítulo 6 da história.
+Chapter 7	Capítulo 7
+Reach chapter 7 of the story.	Chegue ao capítulo 7 da história.
+Chapter 8	Capítulo 8
+Reach chapter 8 of the story.	Chegue ao capítulo 8 da história.
+Chapter 9	Capítulo 9
+Reach chapter 9 of the story.	Chegue ao capítulo 9 da história.
+Chapter 10	Capítulo 10
+Reach chapter 10 of the story.	Chegue ao capítulo 10 da história.
+Team level 10	Nível do time 10
+Raise the team's level to 10.	Leve o time ao nível 10.
+Team level 25	Nível do time 25
+Raise the team's level to 25.	Leve o time ao nível 25.
+Team level 50	Nível do time 50
+Raise the team's level to 50.	Leve o time ao nível 50.
+Team level 75	Nível do time 75
+Raise the team's level to 75.	Leve o time ao nível 75.
+Team level 99	Nível do time 99
+Raise the team's level to 99.	Leve o time ao nível 99.
+16 players	16 jogadores
+Have 16 players on your roster.	Tenha 16 jogadores no elenco.
+30 players	30 jogadores
+Have 30 players on your roster.	Tenha 30 jogadores no elenco.
+50 players	50 jogadores
+Have 50 players on your roster.	Tenha 50 jogadores no elenco.
+100 players	100 jogadores
+Have 100 players on your roster.	Tenha 100 jogadores no elenco.
+10 hours played	10 horas de jogo
+Play for 10 hours (the save's play time).	Jogue por 10 horas (o tempo de jogo do save).
+50 hours played	50 horas de jogo
+Play for 50 hours (the save's play time).	Jogue por 50 horas (o tempo de jogo do save).
+100 hours played	100 horas de jogo
+Play for 100 hours (the save's play time).	Jogue por 100 horas (o tempo de jogo do save).
+Firestorm	Firestorm
+Finish the story (the lightning bolt shows next to the chapter).	Conclua a história (o raio aparece ao lado do capítulo).
+Text font (HD)	Fonte do texto (HD)
+"The game's letters" keeps the DS's text as it is. A font draws the text again at high resolution, with the 3D resolution above ×1, in the same place.	“As letras do jogo” mantém o texto do DS como está. Uma fonte desenha o texto de novo em alta resolução, com a resolução 3D acima de ×1, no mesmo lugar.
+The game's letters (unchanged)	As letras do jogo (sem mudança)
+Languages translated by players. What they lack shows in English.	
+Translations	
+Close	

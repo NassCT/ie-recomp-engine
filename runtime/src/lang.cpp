@@ -1,4 +1,5 @@
-// The interface language (launcher and pause menu): English, French, Italian, Japanese, Spanish or German.
+// The interface language (launcher and pause menu): English, the project's other languages, or one of the
+// community's. They are data: ui_languages.h, made by tools/ui_lang.py from the files of runtime/ui/lang/.
 //
 // The code writes every text in English: L("English"). For another language, L looks the English
 // text up in that language's catalogue (runtime/ui/lang/<lang>.tsv, turned into ui_lang_<lang>.h
@@ -15,11 +16,7 @@
 
 #include <ntr/common.h>
 
-#include "ui_lang_de.h"
-#include "ui_lang_es.h"
-#include "ui_lang_fr.h"
-#include "ui_lang_it.h"
-#include "ui_lang_ja.h"
+#include "ui_languages.h"
 
 namespace ntr {
 
@@ -27,16 +24,19 @@ namespace {
 
 std::atomic<Language> g_language{Language::English};
 
-// The catalogue of a language; empty for English.
-std::span<const UiText> catalogue(Language language) {
-    switch (language) {
-        case Language::French: return kUiFrench;
-        case Language::Italian: return kUiItalian;
-        case Language::Japanese: return kUiJapanese;
-        case Language::Spanish: return kUiSpanish;
-        case Language::German: return kUiGerman;
-        default: return {};
+const UiLanguage& info(Language language) {
+    const size_t i = size_t(language);
+    return kUiLanguages[i < std::size(kUiLanguages) ? i : 0];
+}
+
+// "pt_BR.UTF-8" -> "pt-br".
+std::string plain_code(const std::string& code) {
+    std::string out;
+    for (char c : code) {
+        if (c == '.' || c == '@') break;
+        out += c == '_' ? '-' : char(std::tolower(static_cast<unsigned char>(c)));
     }
+    return out;
 }
 
 }  // namespace
@@ -45,39 +45,28 @@ void set_language(Language language) { g_language = language; }
 
 Language language() { return g_language; }
 
-const char* language_code(Language language) {
-    switch (language) {
-        case Language::French: return "fr";
-        case Language::Italian: return "it";
-        case Language::Japanese: return "ja";
-        case Language::Spanish: return "es";
-        case Language::German: return "de";
-        default: return "en";
-    }
+std::vector<Language> languages() {
+    std::vector<Language> all;
+    for (size_t i = 0; i < std::size(kUiLanguages); i++) all.push_back(Language(i));
+    return all;
 }
 
-const char* language_name(Language language) {
-    switch (language) {
-        case Language::French: return "Français";
-        case Language::Italian: return "Italiano";
-        case Language::Japanese: return "日本語";
-        case Language::Spanish: return "Español";
-        case Language::German: return "Deutsch";
-        default: return "English";
-    }
-}
+const char* language_code(Language language) { return info(language).code; }
+const char* language_name(Language language) { return info(language).name; }
+bool language_is_community(Language language) { return *info(language).authors != 0; }
+const char* language_authors(Language language) { return info(language).authors; }
 
 bool language_from_code(const std::string& code, Language& out) {
-    if (code.size() < 2) return false;
-    if (code.size() > 2 && code[2] != '-' && code[2] != '_' && code[2] != '.' && code[2] != '@') return false;
-    const char a = char(std::tolower(static_cast<unsigned char>(code[0])));
-    const char b = char(std::tolower(static_cast<unsigned char>(code[1])));
-    for (Language l : {Language::English, Language::French, Language::Italian, Language::Japanese, Language::Spanish,
-                       Language::German}) {
-        const char* tag = language_code(l);
-        if (a == tag[0] && b == tag[1]) {
-            out = l;
-            return true;
+    // The same code first, then the same language of another country ("pt" or "pt-PT" for "pt-BR").
+    const std::string wanted = plain_code(code);
+    const std::string base = wanted.substr(0, wanted.find('-'));
+    for (const bool exact : {true, false}) {
+        for (const Language l : languages()) {
+            const std::string known = plain_code(language_code(l));
+            if (exact ? known == wanted : known.substr(0, known.find('-')) == base) {
+                out = l;
+                return true;
+            }
         }
     }
     return false;
@@ -85,7 +74,7 @@ bool language_from_code(const std::string& code, Language& out) {
 
 const char* translate(Language language, const char* en) {
     // Binary search: each catalogue is sorted by its English text, compared as bytes (strcmp).
-    const std::span<const UiText> table = catalogue(language);
+    const std::span<const UiText> table = info(language).texts;
     const UiText* lo = table.data();
     size_t count = table.size();
     while (count > 0) {
@@ -112,20 +101,29 @@ const char* L(const char* en) {
 }
 
 const char* english_of(const char* text) {
-    for (const UiText& t : catalogue(language())) {
+    for (const UiText& t : info(language()).texts) {
         if (t.tr == text || std::strcmp(t.tr, text) == 0) return t.en;
     }
     return text;
 }
 
 std::string ascii_fold(const std::string& text) {
-    // Two-byte UTF-8 letters of Latin-1 (U+00C0..U+00FF), then the typographic marks French,
-    // Spanish and German use; anything else outside ASCII becomes '?'.
+    // Two-byte UTF-8 letters of Latin-1 (U+00C0..U+00FF) and Latin Extended-A (Polish, Czech, Turkish...),
+    // then the usual typographic marks; anything else outside ASCII becomes '?'.
     static const char kLatin1[] =
         "AAAAAAACEEEEIIII"  // U+00C0 ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏ (Æ -> A)
         "DNOOOOOxOUUUUYTs"  // U+00D0 ÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞß
         "aaaaaaaceeeeiiii"  // U+00E0
         "dnooooo/ouuuuyty"; // U+00F0
+    static const char kLatinA[] =
+        "AaAaAaCcCcCcCcDd"  // U+0100 ĀāĂăĄąĆćĈĉĊċČčĎď
+        "DdEeEeEeEeEeGgGg"  // U+0110 ĐđĒēĔĕĖėĘęĚěĜĝĞğ
+        "GgGgHhHhIiIiIiIi"  // U+0120 ĠġĢģĤĥĦħĨĩĪīĬĭĮį
+        "IiIiJjKkkLlLlLlL"  // U+0130 İıĲĳĴĵĶķĸĹĺĻļĽľĿ
+        "lLlNnNnNnnNnOoOo"  // U+0140 ŀŁłŃńŅņŇňŉŊŋŌōŎŏ
+        "OoOoRrRrRrSsSsSs"  // U+0150 ŐőŒœŔŕŖŗŘřŚśŜŝŞş (Œ is OE below)
+        "SsTtTtTtUuUuUuUu"  // U+0160 ŠšŢţŤťŦŧŨũŪūŬŭŮů
+        "UuUuWwYyYZzZzZzs"; // U+0170 ŰűŲųŴŵŶŷŸŹźŻżŽžſ
     std::string out;
     out.reserve(text.size());
     for (size_t i = 0; i < text.size();) {
@@ -148,6 +146,7 @@ std::string ascii_fold(const std::string& text) {
         if (ok && cp >= 0xC0 && cp <= 0xFF) out += kLatin1[cp - 0xC0];
         else if (ok && cp == 0xA1) out += '!';
         else if (ok && (cp == 0x152 || cp == 0x153)) out += cp == 0x152 ? "OE" : "oe";
+        else if (ok && cp >= 0x100 && cp <= 0x17F) out += kLatinA[cp - 0x100];
         else if (ok && (cp == 0x2018 || cp == 0x2019)) out += '\'';
         else if (ok && (cp == 0x201C || cp == 0x201D || cp == 0x201E || cp == 0xAB || cp == 0xBB)) out += '"';
         else if (ok && (cp == 0x2013 || cp == 0x2014)) out += '-';

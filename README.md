@@ -144,6 +144,8 @@ Windows builds, the kit, static analysis and the environment variables used for 
 - [FFCCEOT-Recomp](https://github.com/JonathanDC64/FFCCEOT-Recomp), a static recompilation of a DS game, and
   [melonDS](https://github.com/melonDS-emu/melonDS) and [GBATEK](https://problemkaputt.de/gbatek.htm) for the
   hardware.
+- The pause menu in Brazilian Portuguese: [Alonsojrr14](https://github.com/Alonsojrr14); in Polish:
+  [KeRio435](https://github.com/KeRio435). Yours can be next: [translate the pause menu](docs/development/ADDING_A_LANGUAGE.md).
 - Thanks to matheus2x, whose Inazuma Eleven 3 port was the starting point of this project.
 
 ## Legal notice

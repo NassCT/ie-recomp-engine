@@ -20,21 +20,17 @@
 #include <vector>
 
 #include <ntr/common.h>
+#include <ntr/local_text.h>
 
 namespace ntr {
-
-struct ModText {
-    std::string en, fr, it, ja, es, de;
-    const std::string& get() const;  // current language (ntr::language()), else English, else whatever is set
-};
 
 struct ModSetting {
     struct Choice {
         std::string id;
-        ModText label;
+        LocalText label;
     };
     std::string id;
-    ModText label, hint;
+    LocalText label, hint;
     std::vector<Choice> choices;
     std::string fallback;  // the JSON's "default": used until the player picks something
 };
