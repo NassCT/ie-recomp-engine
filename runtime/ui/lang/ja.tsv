@@ -594,6 +594,20 @@ Reduce flashes	フラッシュをやわらげる
 Softens the white flashes of the whole screen (super techniques): the brightness rises a little at a time.	画面全体のフラッシュ（ひっさつわざ）をやわらげ、画面が少しずつ変わるようにします。
 Press instead of hold	押し続けずに切り替え
 The fast-forward and Auto-A keys switch on and off with a press: no key to keep held.	早送りとA連打のキーを、押すたびにオン・オフします。押し続ける必要はありません。
+3D drawn by	3Dの描画
+Your graphics card or its driver could not do it: the processor draws the 3D. The game's log says why.	グラフィックカードかドライバーが対応できないため、プロセッサーが3Dを描画しています。くわしくはゲームのログを見てください。
+The graphics card draws the 3D sharper and leaves the processor free (being tested). When it cannot, the processor takes over by itself.	グラフィックカードが3Dをよりくっきり描画し、プロセッサーを軽くします（テスト中）。できないときは自動でプロセッサーに戻ります。
+Processor	プロセッサー
+Graphics card (test)	グラフィックカード（テスト）
+Supersampling	スーパーサンプリング
+True anti-aliasing: the 3D is drawn 2, 3 or 4 times finer each way, then averaged. The most work for the graphics card.	本当のアンチエイリアシングです。3Dを2、3、4倍細かく描画してからまとめます。グラフィックカードにはいちばん重い設定です。
+True anti-aliasing. Only when the graphics card draws the 3D.	本当のアンチエイリアシングです。グラフィックカードが3Dを描画するときだけ使えます。
+3D test: no 3D on the screen	3Dテスト：画面に3Dがありません
+3D test	3Dテスト
+To do in a scene with 3D (a town, a match): draws it with the processor and with the graphics card, and notes the times and the differences. The game stands still for some fifteen seconds, then keep playing for ten. The result is copied, ready to paste in a message, and kept in a file.	3Dが出ているとき（まちや試合）に使ってください。プロセッサーとグラフィックカードで描画し、時間とちがいを書きます。ゲームは15秒ほど止まり、そのあと10秒間そのまま遊んでください。テキストはコピーされ、メッセージに貼り付けられます。ファイルにも保存されます。
+3D test: keep playing for ten seconds	3Dテスト：そのまま10秒間遊んでください
+3D test finished: the result is copied, paste it in a message	3Dテスト終了：テキストをコピーしました。メッセージに貼り付けてください
+3D test: the file could not be written	3Dテスト：ファイルを書き込めませんでした
 Type	入力
 Continue	つぎへ
 Next	つぎへ
@@ -619,3 +633,14 @@ Your progress was not replaced. Close the game everywhere else, then start it on
 Languages translated by players. What they lack shows in English.	プレイヤーが翻訳した言語です。未翻訳の部分は英語で表示されます。
 Translations	翻訳
 Close	閉じる
+The exact moment could not be used: you are back at your last save.	中断したところからは再開できませんでした。最後のセーブから再開します。
+The server put your game back to its last save.	サーバーがゲームを最後のセーブに戻しました。
+You were away too long: you are back at your last save.	離れていた時間が長すぎたため、最後のセーブから再開します。
+kept on this PC until the connection is back	接続が戻るまでこのPCに保存されます
+up to date on the server	サーバーに保存済み
+Your session is still open	セッションがまだ開いています
+Go back to the exact moment you left?	やめたところからそのまま再開しますか？
+Yes	はい
+No	いいえ
+The server is getting your game ready.	サーバーがゲームを準備しています。
+The server keeps your game as you play	プレイ中の内容はサーバーに保存されます

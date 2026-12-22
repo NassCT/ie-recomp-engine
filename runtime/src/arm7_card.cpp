@@ -82,6 +82,7 @@ std::atomic<uint64_t> g_backup_writes{0};  // complete writes of the save file (
 // save routine has been seen, else one per write of the file, as before native saves.
 std::atomic<uint64_t> g_complete_saves{0};
 bool g_save_lost = false;  // card_save_lost
+bool g_memory_only = false;  // card_keep_in_memory
 std::atomic<bool> g_native_seen{false};  // a hooked save routine ran this session
 
 uint8_t& backup_at(uint32_t offset) { return g_backup[offset % kBackupSize]; }
@@ -448,6 +449,16 @@ void arm7_card_init(const std::string& save_path) {
 
 const std::vector<uint8_t>& card_save_data() { return g_backup; }
 
+void card_keep_in_memory(bool on) { g_memory_only = on; }
+
+void card_set_image(std::vector<uint8_t> image) {
+    image.resize(kBackupSize, 0xFF);
+    g_backup = std::move(image);
+    g_backup_dirty = false;
+    g_save_lost = false;
+    g_commit.reset();
+}
+
 uint64_t card_save_writes() { return g_backup_writes.load(std::memory_order_acquire); }
 uint64_t card_saves_complete() { return g_complete_saves.load(std::memory_order_acquire); }
 
@@ -470,6 +481,12 @@ void card_frame() {
     }
     if (!g_backup_dirty) return;
     g_backup_dirty = false;
+    if (g_memory_only) {
+        g_backup_writes.fetch_add(1, std::memory_order_release);
+        if (g_commit || !g_native_seen.load(std::memory_order_acquire)) g_complete_saves.fetch_add(1, std::memory_order_release);
+        g_commit.reset();
+        return;
+    }
     save_writer().submit(g_backup_file, g_backup, g_commit);
     g_commit.reset();
 }

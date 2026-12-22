@@ -72,6 +72,8 @@ public:
 
     // The world is being opened: the first start, then each time the game leaves for its title.
     void begin() noexcept;
+    // The exact moment the player left is back: no world to wait for.
+    void resumed() noexcept;
     // `top`, `bottom`: the screens' fade levels (kFadeBlack: black). The game lights the top one
     // first: both are waited for, but not for ever (a scene can leave one black).
     void tick(const Ie1AppState& st, int top, int bottom) noexcept;

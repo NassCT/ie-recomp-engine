@@ -2110,6 +2110,18 @@ int run_live_integration(const char* url, const char* ticket) {
 
 }  // namespace
 
+// The online state protocol goes through as it is written (ntr/online_state.h reads it).
+void test_state_messages() {
+    ServerMessage m;
+    const std::string ack = R"({"type":"state_ack","seq":418})";
+    expect(decode_server_message(ack, m) && std::holds_alternative<ServerStateMessage>(m) && std::get<ServerStateMessage>(m).json == ack,
+           "a state message, as it came");
+    std::string out;
+    const std::string batch = R"({"type":"state_batch","seq":1})";
+    expect(encode_client_message(ClientStateMessage{batch}, out) && out == batch, "a state message, as it was made");
+    expect(!encode_client_message(ClientStateMessage{std::string(kMaxWsFrameBytes + 1, 'a')}, out), "a state message too long");
+}
+
 int main(int argc, char** argv) {
     if (argc == 4 && std::strcmp(argv[1], "--live") == 0) {
         return run_live_integration(argv[2], argv[3]);
@@ -2120,6 +2132,7 @@ int main(int argc, char** argv) {
     test_crypto_and_rfc6455_handshake();
     test_ws_framing_and_caps();
     test_protocol_codec_all_variants();
+    test_state_messages();
     test_remote_player_tracker();
     test_wss_custom_transport_factory();
     test_queue_bounds_and_backpressure();

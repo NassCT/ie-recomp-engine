@@ -7,6 +7,8 @@ game exits (`PUT /v1/online/saves/current`, launcher `src-tauri/src/lib.rs`, `on
 page describes how the game **saves by itself** (section 0) and how the save is also sent
 **during** the session (sections 1 and 2).
 
+With a server that announces `state` (test only), none of this runs: see [`STATE-PROTOCOL.md`](STATE-PROTOCOL.md), section 8.
+
 ## 0. The automatic save (engine, done)
 
 Online the game saves by itself, silently, as PokeMMO does:

@@ -1801,6 +1801,29 @@ void display_page(PauseAction& action) {
     if (!active.empty()) api_desc += std::string(" ") + L("In use: ") + active;
     choice_row(L("Renderer"), api_desc.c_str(), "video", "api", values, labels);
     const char* needs = L("Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.");
+    // The native 3D renderer (docs/graphics/NATIVE-3D.md).
+    const bool gpu_3d = on_gpu && same(get("video", "renderer"), "gpu");
+    const bool refused = gpu_3d && g_session.options.native_3d_refused && g_session.options.native_3d_refused();
+    choice_row(L("3D drawn by"),
+               !on_gpu   ? needs
+               : refused ? L("Your graphics card or its driver could not do it: the processor draws the 3D. The game's log says why.")
+                         : L("The graphics card draws the 3D sharper and leaves the processor free (being tested). When it cannot, the processor takes over by itself."),
+               "video", "renderer", {"software", "gpu"}, {L("Processor"), L("Graphics card (test)")}, !on_gpu);
+    choice_row(L("Supersampling"),
+               gpu_3d ? L("True anti-aliasing: the 3D is drawn 2, 3 or 4 times finer each way, then averaged. The most work for the graphics card.")
+                      : L("True anti-aliasing. Only when the graphics card draws the 3D."),
+               "video", "supersampling", {"off", "2", "3", "4"}, {L("Off"), times(2), times(3), times(4)}, !gpu_3d);
+    if (g_session.options.test_3d) {
+        const char* start = L("Start");
+        opt(L("3D test"),
+            L("To do in a scene with 3D (a town, a match): draws it with the processor and with the graphics card, and notes the times and the differences. The game stands still for some fifteen seconds, then keep playing for ten. The result is copied, ready to paste in a message, and kept in a file."),
+            sk_width(start, "play", SkSize::Sm), U(30), [&] {
+                if (sk(start, "play", Tone::Glass, SkSize::Sm, 0, false, "##test_3d")) {
+                    g_session.options.test_3d();
+                    action = PauseAction::Resume;
+                }
+            });
+    }
     choice_row(L("Edge smoothing (anti-aliasing)"),
                on_gpu ? L("Removes jagged edges. SMAA is sharper, FXAA is lighter on the GPU.")
                       : needs,
@@ -4645,6 +4668,40 @@ void online_loading(const char* title, const char* detail, double t) {
         dl->AddCircleFilled(ImVec2(cx + (i - 1) * U(14), dots_y), U(3.5f), faded(accent, a));
     }
     g_u = saved_u;
+}
+
+// The question of the online start, over the same card: two buttons, the chosen one lit. Returns
+// 1 (yes) or 0 (no) when the mouse presses one, else -1.
+int online_question(const char* title, const char* detail, const char* yes, const char* no, bool on_yes) {
+    const ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float saved_u = g_u;
+    g_u = overlay_unit(io);
+    const ImVec2 size = io.DisplaySize;
+    dl->AddRectFilledMultiColor(ImVec2(0, 0), size, rgba(10, 24, 62), rgba(10, 24, 62), rgba(4, 10, 30), rgba(4, 10, 30));
+    const ImU32 accent = rgba(95, 211, 95);
+    const float cx = size.x / 2, cy = size.y / 2;
+    icon(dl, "globe", ImVec2(cx, cy - U(70)), U(42), accent, rgba(4, 10, 30));
+    const float wrap = std::min(U(420), size.x - U(40));
+    const ImVec2 t1 = text_size(g_fonts.heavy, 18, title, wrap);
+    text_at(dl, g_fonts.heavy, 18, ImVec2(cx - t1.x / 2, cy - U(28)), IM_COL32_WHITE, title, wrap);
+    const ImVec2 t2 = text_size(g_fonts.text, 13, detail, wrap);
+    text_at(dl, g_fonts.text, 13, ImVec2(cx - t2.x / 2, cy - U(28) + t1.y + U(8)), kSkInk, detail, wrap);
+    const float w = U(120), h = U(32), y = cy - U(28) + t1.y + t2.y + U(26);
+    int pressed = -1;
+    const auto button = [&](float x, const char* text, bool lit, int value) {
+        const ImVec2 lo(x, y), hi(x + w, y + h);
+        const bool over = io.MousePos.x >= lo.x && io.MousePos.x < hi.x && io.MousePos.y >= lo.y && io.MousePos.y < hi.y;
+        dl->AddRectFilled(lo, hi, lit ? rgba(31, 95, 232) : rgba(16, 34, 80), U(4));
+        dl->AddRect(lo, hi, lit || over ? rgba(150, 205, 255) : rgba(120, 190, 255, 0.35f), U(4), 0, lit ? U(1.6f) : U(1));
+        const ImVec2 t = text_size(g_fonts.heavy, 14, text);
+        text_at(dl, g_fonts.heavy, 14, ImVec2(x + (w - t.x) / 2, y + (h - t.y) / 2), IM_COL32_WHITE, text);
+        if (over && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) pressed = value;
+    };
+    button(cx - w - U(8), yes, on_yes, 1);
+    button(cx + U(8), no, !on_yes, 0);
+    g_u = saved_u;
+    return pressed;
 }
 
 // The automatic save's notice: a slim glass pill with the save icon, in the top corner across

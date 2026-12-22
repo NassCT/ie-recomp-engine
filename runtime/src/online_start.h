@@ -23,6 +23,7 @@ std::string host_online_name();                   // the character's name, "" un
 bool host_online_name_expected();                 // a server is there to give it
 void host_online_loading();                       // the loading card is back
 bool host_online_menu_save();                     // the field menu's « Save »: ours instead; false: the game's
+void host_online_resumed();                       // the player's exact moment is back: no card
 void host_online_check_save();                    // after the save was opened: stops on a bad one
 [[noreturn]] void host_online_refuse_save();      // the message, then the end; writes nothing
 

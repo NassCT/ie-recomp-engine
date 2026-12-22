@@ -116,6 +116,11 @@ void OnlineStart::begin() noexcept {
     timed_out_ = false;
 }
 
+void OnlineStart::resumed() noexcept {
+    begin();
+    phase_ = Phase::InWorld;
+}
+
 void OnlineStart::tick(const Ie1AppState& st, int top, int bottom) noexcept {
     if (phase_ != Phase::Loading) return;
     frames_++;

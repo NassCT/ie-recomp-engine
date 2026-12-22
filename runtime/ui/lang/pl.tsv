@@ -664,8 +664,19 @@ The game's letters (unchanged)	Litery z gry (bez zmian)
 Languages translated by players. What they lack shows in English.	
 Translations	
 Close	
-Time-out	
+The exact moment could not be used: you are back at your last save.	
+The server put your game back to its last save.	
+You were away too long: you are back at your last save.	
+kept on this PC until the connection is back	
+up to date on the server	
+Your session is still open	
+Go back to the exact moment you left?	
+Yes	
+No	
+The server is getting your game ready.	
 Your adventure begins.	
+The server keeps your game as you play	
+Time-out	
 Your online save could not be read, so the game did not start.	
 Your progress was not replaced. Close the game everywhere else, then start it online again. If this message comes back, ask for help on our Discord.	
 : the main program must keep its size	

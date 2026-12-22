@@ -1,5 +1,6 @@
-# Rebuilds runtime/src/shaders_embedded.h (the game window's post-processing shaders, compiled to
-# SPIR-V for Vulkan, DXIL for Direct3D 12, and MSL 2.3 for Metal) from runtime/shaders/ with
+# Rebuilds runtime/src/shaders_embedded.h (the game window's post-processing shaders) and
+# runtime/src/gpu3d_shaders_embedded.h (the native 3D renderer's), compiled to
+# SPIR-V for Vulkan, DXIL for Direct3D 12, and MSL 2.3 for Metal from runtime/shaders/ with
 # Microsoft's dxc and spirv-cross, then commits it to the branch it ran on when it changed.
 # Players never compile shaders: the header is part of the engine's source and of the game kit.
 #
@@ -11,7 +12,7 @@ on:
   workflow_dispatch:
   push:
     branches: [dev]
-    paths: ["runtime/shaders/**", "tools/shaders.py", ".github/workflows/shaders.yml"]
+    paths: ["runtime/shaders/**", "tools/shaders.py", "tools/gpu3d_shaders.py", ".github/workflows/shaders.yml"]
 
 permissions: {}
 
@@ -54,19 +55,19 @@ jobs:
           "$HOME/tools/dxc-release/bin/dxc" --version
 
       - name: Compile the shaders into the header
-        run: DXC="$HOME/tools/dxc-release/bin/dxc" python3 tools/shaders.py
+        run: DXC="$HOME/tools/dxc-release/bin/dxc" python3 tools/shaders.py && DXC="$HOME/tools/dxc-release/bin/dxc" python3 tools/gpu3d_shaders.py
 
       - name: Verify the generated shader header
-        run: DXC="$HOME/tools/dxc-release/bin/dxc" python3 tools/shaders.py --check
+        run: DXC="$HOME/tools/dxc-release/bin/dxc" python3 tools/shaders.py --check && python3 tools/gpu3d_shaders.py --check
 
       - name: Commit the header if it changed
         run: |
-          if git diff --quiet -- runtime/src/shaders_embedded.h; then
+          if git diff --quiet -- runtime/src/shaders_embedded.h runtime/src/gpu3d_shaders_embedded.h; then
             echo "The header is already up to date."
             exit 0
           fi
           git config user.name "NassCT"
           git config user.email "129311061+NassCT@users.noreply.github.com"
-          git add runtime/src/shaders_embedded.h
-          git commit -m "chore(shaders): rebuild shaders_embedded.h with dxc" -m "Made by the Shaders workflow from runtime/shaders/." -m "Roadmap: 6.4"
+          git add runtime/src/shaders_embedded.h runtime/src/gpu3d_shaders_embedded.h
+          git commit -m "chore(shaders): rebuild the embedded shaders with dxc" -m "Made by the Shaders workflow from runtime/shaders/." -m "Roadmap: 6.4"
           git push origin "HEAD:${GITHUB_REF_NAME}"

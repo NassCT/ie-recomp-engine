@@ -213,7 +213,7 @@ setting for the host PC.
 - **Rendering off the game's thread**: the enlarged 3D frame only feeds the window, so it could be drawn on its
   own thread while the game runs the next frame (one frame of latency), with the native copy drawn at ×1 for the
   game. The workers are already busy with the bands, so this gains the game thread's share, not a multiple.
-- **3D on the GPU** (`GRAPHICS.md`, phases after 0): the real fix for ×6 to ×10.
+- **3D on the GPU** ([`NATIVE-3D.md`](NATIVE-3D.md), `[video] renderer = gpu`, off by default): the real fix for ×6 to ×10.
 - **Sound when even light frames are too slow** (a full frame above about 4 frames' time): the game slows down
   and the sound runs dry. Time stretching (playing the sound slower without lowering its pitch) would make that
   a slow-down instead of cuts.

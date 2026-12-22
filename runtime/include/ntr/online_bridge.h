@@ -455,6 +455,12 @@ struct ClientPartySyncChannel {
     bool operator==(const ClientPartySyncChannel&) const = default;
 };
 
+// A message of the online state protocol (ntr/online_state.h), already written.
+struct ClientStateMessage {
+    std::string json;
+    bool operator==(const ClientStateMessage&) const = default;
+};
+
 using ClientMessage = std::variant<
     ClientHello,
     ClientPing,
@@ -483,7 +489,8 @@ using ClientMessage = std::variant<
     ClientPartyRespond,
     ClientPartyLeave,
     ClientPartyKick,
-    ClientPartySyncChannel>;
+    ClientPartySyncChannel,
+    ClientStateMessage>;
 
 // --- ServerMessage variants (gateway -> client) ----------------------------------
 
@@ -498,6 +505,8 @@ struct ServerWelcome {
     bool chat_restricted_by_age = false;
     uint16_t look = kDefaultLook;
     Ie1Avatar avatar{};  // the player's own avatar (absent: none)
+    // The whole message when the server holds the game (« state », ntr/online_state.h), else empty.
+    std::string state_json{};
     bool operator==(const ServerWelcome&) const = default;
 };
 
@@ -748,6 +757,12 @@ struct ServerError {
     bool operator==(const ServerError&) const = default;
 };
 
+// A message of the online state protocol, as it came (ntr/online_state.h reads it).
+struct ServerStateMessage {
+    std::string json;
+    bool operator==(const ServerStateMessage&) const = default;
+};
+
 using ServerMessage = std::variant<
     ServerWelcome,
     ServerQueued,
@@ -783,6 +798,7 @@ using ServerMessage = std::variant<
     ServerPartyUpdated,
     ServerPartyDisbanded,
     ServerFriendStatusChanged,
+    ServerStateMessage,
     ServerError>;
 
 // --- Zero-dependency JSON codec --------------------------------------------------

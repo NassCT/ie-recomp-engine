@@ -630,6 +630,10 @@ public:
     bool send_chat(ChatChannel channel, std::string text);
     bool send_ping(uint64_t seq);
     bool switch_channel(uint16_t channel_id);
+    // The online state protocol (ntr/online_state.h): each `welcome` (with or without « state »)
+    // and `state_*` message since the last call, as JSON; and a message to send.
+    std::vector<std::string> take_state_messages();
+    bool send_state(std::string json);
 
     // Real-time PvP match helpers (Roadmap 5.3; strict no-op returning false in Solo mode).
     bool join_matchmaking(MatchMode mode);
@@ -730,6 +734,7 @@ private:
     bool mute_permanent_ = false; // The last mute the server told has no end date
 
     std::vector<ServerMessage> scratch_msgs_;
+    std::vector<std::string> state_msgs_;
 
     void add_chat_line(ChatLogLine line);
     std::vector<ChatLogLine> chat_log_;

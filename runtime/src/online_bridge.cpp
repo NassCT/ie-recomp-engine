@@ -1670,6 +1670,11 @@ bool is_valid_utf8(std::string_view text) noexcept {
 // --- ClientMessage encode / decode -----------------------------------------------
 
 bool encode_client_message(const ClientMessage& msg, std::string& out_json) {
+    if (const auto* state = std::get_if<ClientStateMessage>(&msg)) {
+        if (state->json.size() > kMaxWsFrameBytes || !is_valid_utf8(state->json)) return false;
+        out_json = state->json;
+        return true;
+    }
     JsonWriter w;
     w.begin_obj();
     std::visit(
@@ -2100,6 +2105,10 @@ bool decode_client_message(std::string_view json, ClientMessage& out_msg) {
 // --- ServerMessage encode / decode -----------------------------------------------
 
 bool encode_server_message(const ServerMessage& msg, std::string& out_json) {
+    if (const auto* state = std::get_if<ServerStateMessage>(&msg)) {
+        out_json = state->json;
+        return !out_json.empty();
+    }
     JsonWriter w;
     w.begin_obj();
     std::visit(
@@ -2644,7 +2653,13 @@ bool decode_server_message(std::string_view json, ServerMessage& out_msg) {
             return false;
         }
         decode_avatar(root, m.avatar);
+        const JsonVal* held = root.find("state");
+        if (held && held->kind == JsonVal::Kind::Object) m.state_json = std::string(json);
         out_msg = std::move(m);
+        return true;
+    }
+    if (type.starts_with("state_")) {
+        out_msg = ServerStateMessage{std::string(json)};
         return true;
     }
     if (type == "queued") {

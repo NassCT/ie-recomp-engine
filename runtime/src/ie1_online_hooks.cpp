@@ -1621,6 +1621,12 @@ void OnlineSessionController::stop() {
     NTR_LOG("[online] IE1 session stopped\n");
 }
 
+std::vector<std::string> OnlineSessionController::take_state_messages() { return std::exchange(state_msgs_, {}); }
+
+bool OnlineSessionController::send_state(std::string json) {
+    return active_ && bridge_.state() == OnlineState::Connected && bridge_.send(ClientStateMessage{std::move(json)});
+}
+
 OnlineTickReport OnlineSessionController::tick(uint64_t now_ms) {
     return tick(Arm9RamView{}, now_ms);
 }
@@ -1699,6 +1705,13 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
         queue_len_ = 0;
         estimated_wait_secs_ = 0;
         tracker_.apply_server_message(msg, now_ms);
+        state_msgs_.clear();
+        state_msgs_.push_back(w->state_json.empty() ? "{\"type\":\"welcome\"}" : w->state_json);
+        return;
+    }
+
+    if (const auto* state = std::get_if<ServerStateMessage>(&msg)) {
+        state_msgs_.push_back(state->json);
         return;
     }
 

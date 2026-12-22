@@ -712,6 +712,10 @@ uint64_t card_save_writes();
 // online save signal follows.
 uint64_t card_saves_complete();
 std::string card_save_path();
+// Online with the server holding the game (online_session.cpp): the game's saves stay in memory,
+// counted as before, and no file is written; and the image the server gave.
+void card_keep_in_memory(bool on);
+void card_set_image(std::vector<uint8_t> image);
 bool card_save_lost();  // there was a save file at the start, and nothing in it or beside it could be read
 
 // The game's state by name (runtime/game/state.h), null for a game without a table (YEEJ) or when
@@ -755,6 +759,12 @@ enum class FreshState { None, Kept, Unavailable };
 FreshState fresh_state();
 void fresh_state_request_keep();
 void fresh_state_request_load();  // only when Kept
+// The session's exact moment (online_session.cpp): `kept` gets the whole game, between two of its
+// steps; loading runs `done` when the game is that one again (true) or could not be. False: another
+// request is waiting.
+bool moment_request_keep(std::function<void(std::vector<uint8_t>&&)> kept);
+bool moment_request_load(std::vector<uint8_t> moment, std::function<void(bool)> done);
+uint64_t savestate_build_id();    // the same only for the same build with the same mods
 void rtc_start_now();             // the emulated clock tells the host's time from here (arm7_rtc.cpp)
 // Deletes a slot's state with its picture and place (the pause menu). False when a file
 // could not be removed.

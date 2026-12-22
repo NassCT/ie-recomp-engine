@@ -161,13 +161,17 @@
 #include "accessibility.h"
 #include "button_play.h"
 #include "audio_pacer.h"
+#include "frame_dump.h"
 #include "frame_pacer.h"
 #include "host_helpers.h"
+#include "gpu3d_backend.h"
+#include "host_native3d.h"
 #include "perf_warning.h"
 #include "photo_camera.h"
 #include "res_auto.h"
 #include "known_dumps.h"
 #include "mods_native.h"
+#include "online_session.h"
 #include "online_start.h"
 #include "pxi.h"
 #include "game_files.h"
@@ -397,6 +401,7 @@ struct Video {
     SDL_Texture* screen[2] = {};  // top, bottom
     int screen_scale[2] = {};
     int screen_tex_w[2] = {}, screen_tex_h[2] = {};
+    bool screen_on_card[2] = {};  // screen[i] is a picture of the native 3D renderer (host_native3d.h)
     int logical[3] = {0, 0, -1};  // width, height, mode last passed to SDL
     bool wide = true;             // video.wide_layout
     bool column_right = false;    // video.wide_side = right
@@ -512,6 +517,7 @@ struct Controls {
     bool want_menu = false;
     bool want_pause = false;
     bool want_screenshot = false;
+    bool want_3d_test = false;
     bool in_menu = false;  // pause menu is open: keep focus on the main window
     int slot = 1;          // savestate slot the shortcuts use
     second_win::FocusState focus;  // primary and second window focus ([audio] mute_unfocused)
@@ -673,6 +679,14 @@ Sound g_sound;
 online::OnlineSessionController g_online;  // Strictly dormant in Solo mode
 online::FairPlayNotices g_fair_play;       // Online: the card that tells a blocked action
 
+// « Your session is still open », on the loading card.
+struct OnlineAsk {
+    bool shown = false;
+    bool yes = true;       // the choice under the cursor
+    int clicked = -1;      // the mouse: 1 yes, 0 no
+    uint16_t held = 0xFFFF;
+} g_ask;
+
 // Online (IE1, launched with a ticket): the server has the last word, so fast forward, rewind,
 // savestates, auto A, NTR_POKE and the menu's Restart are off for everyone. Solo: false.
 bool online_rules() { return g_online.is_active(); }
@@ -719,6 +733,7 @@ struct AutoSave {
     uint64_t game_writes_seen = 0;
     uint64_t shown_until_ns = 0;   // the « Saved » notice
     uint64_t shown_since_ns = 0;
+    bool quit_full = false;        // the online session: Quit waits for a full state
     std::string quit_reason;       // Quit waits for the save (at most kIe1AutoSaveQuitWaitFrames)
     uint64_t quit_deadline = 0;
     online::OnlineState last_state = online::OnlineState::Dormant;
@@ -851,6 +866,9 @@ int gamepad_button(const std::string& name) {
 // other screen is then centered on black.
 void save_bmp(const std::string& path, const uint32_t* top, int top_scale, const uint32_t* bottom, int bottom_scale,
               int scale, const int* margins) {
+    top = native3d::pixels(top);
+    bottom = native3d::pixels(bottom);
+    if (!top || !bottom) return;
     FILE* out = open_file(fs_path(path), "wb");
     if (!out) {
         NTR_LOG("[host] cannot write %s\n", path.c_str());
@@ -1049,6 +1067,7 @@ void quit_after_online_save(const char* reason);  // below: online, the game sav
 //                  "shot PATH"      a BMP of both screens, written at the end of this frame
 //                  "state save N"   save to / load from savestate slot N (1..kStateSlots) at the end
 //                  "state load N"   of this frame, like the hotkeys
+//                  "close"          the window's cross: online, what is played is sent or kept first
 //                  "quit"           exit now (as NTR_EXIT_FRAME does)
 //                then "input KEYS X Y": keys joined with '+' ('-' = none), touch point
 //                (-1 -1 = none), held until the next exchange.
@@ -1113,6 +1132,8 @@ void bot_exchange() {
                 std::string path = msg + 5;
                 while (!path.empty() && std::isspace((unsigned char)path.back())) path.pop_back();
                 g_auto.bot_bmp = path;
+            } else if (std::strncmp(msg, "close", 5) == 0) {
+                quit_after_online_save("bot close");  // as the window's cross
             } else if (std::strncmp(msg, "quit", 4) == 0) {
                 quit("bot quit");  // through the normal exit: the NTR_WAV header gets its length
             }
@@ -1343,7 +1364,7 @@ void quit(const char* reason) {
     g_online.stop();
     achievements_shutdown();
     card_flush();
-    if (was_online || (g_autosave.on && online_boot_test())) {
+    if (!online_session_on() && (was_online || (g_autosave.on && online_boot_test()))) {
         online_save_write_signal(online::OnlineSaveReason::Exit);  // the save file is written
     }
     memory_log_summary();
@@ -1702,7 +1723,8 @@ void swap_screens() {
 // One screen of the last picture scaled (nearest neighbour, any aspect) into `area`; with
 // `crop`, only its 4:3 part (without the widescreen columns).
 void paint_screen(SDL_Surface* dst, int which, const SDL_Rect& area, bool crop = false) {
-    const uint32_t* pixels = g_last.pixels[which];
+    const uint32_t* pixels = native3d::pixels(g_last.pixels[which]);
+    if (!pixels) return;
     const int s = g_last.scale[which];
     const int stride = (kScreenWidth + 2 * g_last.margin[which]) * s, src_h = kScreenHeight * s;
     const int skip = crop ? g_last.margin[which] * s : 0;
@@ -2544,6 +2566,7 @@ void handle_events() {
         } else if (online_ui_captures() && online_ui_event(ev)) {
             continue;  // online: the menu or the chat line has it, the game goes on without it
         }
+        if (g_ask.shown && ev.type >= SDL_EVENT_MOUSE_MOTION && ev.type <= SDL_EVENT_MOUSE_BUTTON_UP) ui::process_event(ev);
         switch (ev.type) {
             case SDL_EVENT_QUIT:
                 quit_after_online_save("closed the window");
@@ -2897,7 +2920,7 @@ void wait_frame() {
     // The frame's own work: subtract present duration only when vsync actually blocked presentation.
     const uint64_t raw_waited = std::exchange(g_clock.present_wait, 0);
     const uint64_t waited = g_video.vsync ? raw_waited : 0;
-    const uint64_t took = now - g_clock.work_since - std::min(waited, now - g_clock.work_since);
+    uint64_t took = now - g_clock.work_since - std::min(waited, now - g_clock.work_since);
     if (g_clock.work_since && g_app.throttle && !ff && took > g_clock.pacer.cycle_period()) {
         g_clock.late_count++;
         if (took > g_clock.late_worst_ns) {
@@ -2906,7 +2929,10 @@ void wait_frame() {
         }
     }
     bool drew_3d = false;
-    const uint64_t scaled = gpu_take_scaled_work(drew_3d);
+    uint64_t scaled = gpu_take_scaled_work(drew_3d);
+    // The graphics card works beside the processor: when it is the slower of the two, it is what
+    // the 3D resolution has to be judged by.
+    if (const uint64_t card = native3d::frame_ns(); card > took && g_clock.work_since) took = scaled = card;
     if (g_app.benchmark.running()) {
         const bool skip = ff || g_in.rewinding || g_clock.skip_present || g_clock.cap_present ||
                           g_app.background || !g_clock.work_since;
@@ -3511,13 +3537,34 @@ void upload_screens(const uint32_t* top, int top_scale, int top_margin, const ui
     const int scales[2] = {top_scale, bottom_scale};
     const int margins[2] = {top_margin, bottom_margin};
     for (int i = 0; i < 2; i++) {
-        if (scales[i] > 0 && pixels[i])
+        // The filters work in memory: a picture of the graphics card is brought back for them.
+        if (g_a11y.active()) pixels[i] = native3d::pixels(pixels[i]);
+        if (scales[i] > 0 && pixels[i] && !native3d::on_card(pixels[i]))
             pixels[i] = g_a11y.process(i, pixels[i], (kScreenWidth + 2 * margins[i]) * scales[i], kScreenHeight * scales[i]);
     }
     for (int i = 0; i < 2; i++) {
         if (scales[i] <= 0 || !pixels[i]) continue;
         const int width = (kScreenWidth + 2 * margins[i]) * scales[i];
         const int height = kScreenHeight * scales[i];
+        if (g_video.screen_on_card[i]) {  // the last one was not ours to change
+            g_video.screen[i] = nullptr;
+            g_video.screen_tex_w[i] = g_video.screen_tex_h[i] = 0;
+            g_video.screen_on_card[i] = false;
+        }
+        if (native3d::on_card(pixels[i])) {
+            int w = 0, h = 0;
+            SDL_Texture* picture = native3d::texture(pixels[i], w, h);
+            if (!picture) continue;  // it just failed: the processor's picture comes with the next frame
+            if (g_video.screen[i]) SDL_DestroyTexture(g_video.screen[i]);
+            g_video.screen[i] = picture;
+            g_video.screen_on_card[i] = true;
+            g_video.screen_tex_w[i] = w;
+            g_video.screen_tex_h[i] = h;
+            SDL_SetTextureScaleMode(picture, screen_sampling());
+            g_video.screen_scale[i] = scales[i];
+            g_video.margin[i] = margins[i];
+            continue;
+        }
         if (upload_screen_texture(g_video.renderer, g_video.screen[i], g_video.screen_tex_w[i],
                                   g_video.screen_tex_h[i], pixels[i], width, height)) {
             g_video.screen_scale[i] = scales[i];
@@ -3528,6 +3575,8 @@ void upload_screens(const uint32_t* top, int top_scale, int top_margin, const ui
         const int sub = second_win::secondary_screen(g_video.swap);
         upload_second_screen(sub, pixels[sub], scales[sub], margins[sub]);
     }
+    if (!g_video.screen_on_card[0] && !g_video.screen_on_card[1]) native3d::release();
+    native3d::tick();
 }
 
 // ===========================================================================================
@@ -3640,6 +3689,7 @@ SDL_Renderer* make_second_renderer(SDL_Window* window) {
 }
 
 void upload_second_screen(int which, const uint32_t* pixels, int scale, int margin) {
+    if (g_sub.renderer) pixels = native3d::pixels(pixels);
     if (!g_sub.renderer || !pixels || scale <= 0) return;
     const int width = (kScreenWidth + 2 * margin) * scale;
     const int height = kScreenHeight * scale;
@@ -3893,7 +3943,11 @@ void shutdown_sdl() {
             t = nullptr;
         }
     };
-    for (SDL_Texture*& t : g_video.screen) drop_tex(t);
+    for (int i = 0; i < 2; i++) {
+        if (g_video.screen_on_card[i]) g_video.screen[i] = nullptr;
+        drop_tex(g_video.screen[i]);
+    }
+    native3d::stop();
     for (SDL_Texture*& t : g_video.integer_up) drop_tex(t);
     drop_tex(g_video.lcd_mask);
     drop_tex(g_video.smaa_area_tex);
@@ -4048,6 +4102,7 @@ void autosave_guest_hook(Cpu& c) {
             c.r[13] = sp;
             call_address(c, g_autosave.addrs.save_fn);  // IE1 or IE2 SaveManager::Save
             g_autosave.started_result = int32_t(c.r[0]);
+            if (g_autosave.started_result == 0 && online_session_on()) online_session_full_started();
         }
         g_autosave.policy.on_started(g_autosave.started_result);
     }
@@ -4098,8 +4153,24 @@ bool autosave_claims_write() {
 // closes once the save is written or after kIe1AutoSaveQuitWaitFrames. Not calm (a dialogue, a
 // match, a menu): it closes at once, the last save stands. Asked again: closes at once, unless a
 // card write runs (it ends first).
+//
+// With the server holding the game, the calm world leaves with a full state; anywhere else, with
+// the last changes and the exact moment. The window closes when the server has it, or a little later.
+void quit_online_session(const char* reason) {
+    if (!g_autosave.quit_reason.empty() || !online_session_playing()) quit(reason);  // asked again, or nothing played yet
+    g_autosave.quit_reason = reason;
+    const bool calm = g_autosave.policy.safe_frames() > 0;
+    g_autosave.quit_deadline = online::steady_clock_ms() + (calm ? 5000 : 3000);  // real time here
+    g_autosave.quit_full = calm;
+    if (calm) g_autosave.policy.request(online::Ie1AutoSave::Reason::Quit);
+    else online_session_moment();
+    NTR_LOG("[online] session: closing, %s (frame %llu)\n", calm ? "a full state first" : "the exact moment is kept",
+            (unsigned long long)g_clock.frame);
+}
+
 void quit_after_online_save(const char* reason) {
     if (!g_autosave.on) quit(reason);
+    if (online_session_on()) return quit_online_session(reason);
     if (!g_autosave.quit_reason.empty()) {
         if (g_autosave.policy.writing()) return;
         quit(reason);
@@ -4111,6 +4182,42 @@ void quit_after_online_save(const char* reason) {
     NTR_LOG("[online] autosave: saving before quitting (frame %llu)\n", (unsigned long long)g_clock.frame);
 }
 
+// The online state protocol, once a frame (online_session.cpp).
+void tick_online_session() {
+    if (!g_online.is_active() || !g_boot.on) return;
+    OnlineSessionFrame f;
+    f.world = !g_boot.start.loading() && g_boot.app.valid && g_boot.app.requested_mode == 0;
+    f.calm = g_autosave.policy.safe_frames() > 0;
+    f.in_match = g_boot.app.valid && g_boot.app.current_mode == online::kIe1AppModeMatch;
+    f.versus = g_online.match_client().has_active_match();
+    if (online_session_asks()) {
+        g_boot.start.begin();  // the card waits for the answer
+        // The game's own buttons answer: left and right choose, A takes it, B is « No ».
+        const uint16_t held = g_in.buttons | g_auto.buttons;
+        const uint16_t pressed = g_ask.shown ? uint16_t(held & ~g_ask.held) : uint16_t(0);
+        g_ask.held = held;
+        g_ask.shown = true;
+        if (pressed & (bit(4) | bit(5))) g_ask.yes = !g_ask.yes;
+        if (g_ask.clicked >= 0 || (pressed & (bit(0) | bit(1) | bit(3)))) {
+            const bool yes = g_ask.clicked >= 0 ? g_ask.clicked == 1 : !(pressed & bit(1)) && g_ask.yes;
+            g_ask = OnlineAsk{};
+            online_session_answer(yes);
+        }
+    } else if (g_ask.shown) {
+        g_ask = OnlineAsk{};
+    }
+    online_session_frame(g_online, f);
+    using Notice = online::StateLink::Notice;
+    const char* text = nullptr;
+    switch (online_session_notice()) {
+        case Notice::None: break;
+        case Notice::ResumeRefused: text = L("The exact moment could not be used: you are back at your last save."); break;
+        case Notice::PutBack: text = L("The server put your game back to its last save."); break;
+        case Notice::SessionOver: text = L("You were away too long: you are back at your last save."); break;
+    }
+    if (text) g_online.add_system_chat_line(text, online::steady_clock_ms());
+}
+
 // Once a frame, after tick_online_boot (its game state and overworld snapshot).
 void tick_online_autosave() {
     if (!g_autosave.on) return;
@@ -4119,7 +4226,7 @@ void tick_online_autosave() {
         // The connection left « connected » (lost, or already reconnecting within the frame).
         const bool lost = st == online::OnlineState::Disconnected || st == online::OnlineState::Connecting ||
                           st == online::OnlineState::Authenticating;
-        if (lost && g_autosave.last_state == online::OnlineState::Connected) {
+        if (lost && g_autosave.last_state == online::OnlineState::Connected && !online_session_on()) {
             g_autosave.policy.request(online::Ie1AutoSave::Reason::Disconnect);
             NTR_LOG("[online] autosave: connection lost, saving at the next calm moment\n");
         }
@@ -4150,6 +4257,10 @@ void tick_online_autosave() {
         NTR_LOG("[online] autosave: in the world, %s at %.2f %.2f %.2f (frame %llu)\n", g_boot.overworld.map_code.c_str(),
                 g_boot.overworld.x, g_boot.overworld.y, g_boot.overworld.z, (unsigned long long)g_clock.frame);
     }
+    const bool session = online_session_on();
+    if (session && !g_autosave.policy.urgent() && !g_autosave.policy.writing() && online_session_wants_full()) {
+        g_autosave.policy.request(online::Ie1AutoSave::Reason::Interval);
+    }
     const online::Ie1AutoSave::Reason reason = g_autosave.policy.reason();
     g_autosave.start_now = g_autosave.policy.tick(in);
     switch (g_autosave.policy.take_outcome()) {
@@ -4157,6 +4268,12 @@ void tick_online_autosave() {
         case online::Ie1AutoSave::Outcome::Saved: {
             g_autosave.claim_write = !g_autosave.claimed_early;
             g_autosave.claimed_early = false;
+            if (session) {
+                g_autosave.claim_write = false;
+                g_autosave.quit_full = false;
+                online_session_full_done(reason == online::Ie1AutoSave::Reason::Quit);
+                break;  // the server has the game as it is played: nothing to tell
+            }
             const uint64_t now = SDL_GetTicksNS();
             if (now >= g_autosave.shown_until_ns) g_autosave.shown_since_ns = now;
             g_autosave.shown_until_ns = now + 2500000000ull;
@@ -4167,11 +4284,20 @@ void tick_online_autosave() {
             break;
         }
         case online::Ie1AutoSave::Outcome::Refused:
+            online_session_full_dropped();
             NTR_LOG("[online] autosave: the game declined (code %d), next try in 30 s\n", int(g_autosave.started_result));
             break;
         case online::Ie1AutoSave::Outcome::TimedOut:
+            online_session_full_dropped();
             NTR_LOG("[online] autosave: the card write took too long, next try in 30 s\n");
             break;
+    }
+    if (session && !g_autosave.quit_reason.empty()) {
+        if ((!g_autosave.quit_full && online_session_settled()) || online::steady_clock_ms() >= g_autosave.quit_deadline) {
+            const std::string why = g_autosave.quit_reason;
+            quit(why.c_str());
+        }
+        return;
     }
     if (!g_autosave.quit_reason.empty() && (!g_autosave.policy.urgent() || g_clock.frame >= g_autosave.quit_deadline)) {
         if (g_autosave.policy.writing()) return;  // never in the middle of a card write
@@ -5143,7 +5269,14 @@ ui::OnlinePanelData online_panel_data() {
     }
     // The online save, as the launcher last told it.
     d.save_title = L("Online save");
-    if (g_onl.signal_path.empty()) {
+    if (online_session_on()) {
+        const bool here = g_online.state() == online::OnlineState::Connected;
+        const bool settled = online_session_settled();
+        d.save_status = !here     ? L("kept on this PC until the connection is back")
+                        : settled ? L("up to date on the server")
+                                  : L("being sent…");
+        d.save_tone = !here ? 2 : settled ? 0 : 1;
+    } else if (g_onl.signal_path.empty()) {
         d.save_status = L("no save file");
         d.save_tone = 2;
     } else if (g_onl.save_status_known) {
@@ -5248,7 +5381,9 @@ void online_save_tick() {
     if (writes != g_onl.save_writes_seen) {
         g_onl.save_writes_seen = writes;
         g_onl.saved_this_session = true;
-        if (autosave_claims_write()) {  // the automatic save: its own small notice, no chat line
+        if (online_session_on()) {
+            // The server has the game from the engine itself: no file to send.
+        } else if (autosave_claims_write()) {  // the automatic save: its own small notice, no chat line
             online_save_write_signal(online::OnlineSaveReason::AutoSaved);
         } else {
             online_save_write_signal(online::OnlineSaveReason::GameSaved);
@@ -5522,9 +5657,13 @@ void draw_imgui_overlays() {
             else list->AddText(ImVec2(d.x, d.y), col, d.text.c_str());
         }
     }
-    if (draw_loading) {  // under the badge: the connection's state stays readable
+    if (draw_loading && g_ask.shown) {
+        const int clicked = ui::online_question(L("Your session is still open"), L("Go back to the exact moment you left?"), L("Yes"), L("No"), g_ask.yes);
+        if (clicked >= 0) g_ask.clicked = clicked;
+    } else if (draw_loading) {  // under the badge: the connection's state stays readable
         ui::online_loading(L("Entering the world"),
-                           online_save_blank(card_save_data())
+                           online_session_on() ? L("The server is getting your game ready.")
+                           : online_save_blank(card_save_data())
                                ? L("Your adventure begins.")
                                : L("Your online save is loading: you will be where you last saved."),
                            double(now) / 1e9);
@@ -5541,6 +5680,8 @@ void draw_imgui_overlays() {
         const bool left = !(g_video.wide && g_video.column_right);
         if (saved_shown > 0) {
             ui::online_saved(L("Saved"), saved_shown, left);
+        } else if (online_session_on()) {
+            ui::online_saved(L("The server keeps your game as you play"), 1, left);
         } else {  // the game's save screen: it still saves, and the game also saves by itself
             char text[160];
             std::snprintf(text, sizeof text, L("Automatic save: every %d min and when you quit"),
@@ -5782,6 +5923,7 @@ void apply_video_settings() {
     const bool was_column_right = g_video.column_right;
     read_layout_settings();
     read_accessibility_settings();
+    native3d::configure(g_video.renderer, cfg.get("video", "renderer"), cfg.get("video", "supersampling"));
     if (g_video.second_window && !g_sub.window) {
         if (!open_second_window()) {
             g_app.config.set("video", "second_window", "false");
@@ -6212,6 +6354,8 @@ ui::SettingsOptions menu_options() {
         }});
     }
     opts.active_renderer = g_video.renderer_name;
+    if (!g_app.headless) opts.test_3d = [] { g_in.want_3d_test = true; };
+    opts.native_3d_refused = [] { return *native3d::refusal() != 0; };
     opts.photo_available = !online_rules();
     opts.replay_unavailable = replay_unavailable();
     opts.widescreen_shape = [] {
@@ -7835,7 +7979,9 @@ bool host_init() {
     g_in.ff_speed = cfg.get_int("game", "fast_forward_speed", 2, 10);
     read_layout_settings();
     setup_rewind();  // done again below once the window exists
+    frame_dump_start();
     if (headless) {
+        native3d::configure(nullptr, "software", cfg.get("video", "supersampling"));
         if (benchmark_flag_enabled(std::getenv("NTR_BENCHMARK"), g_app.command_line)) {
             start_benchmark(BenchmarkConfig::from_env(), true, false);
         }
@@ -7889,6 +8035,8 @@ bool host_init() {
     check_choice("fps_cap", {"60", "30"}, "is not 60 or 30");
     check_choice("post_aa", {"off", "fxaa", "smaa"}, "is not off, fxaa or smaa");
     check_choice("upscaler", {"off", "fsr1"}, "is not off or fsr1");
+    check_choice("renderer", {"software", "gpu"}, "is not software or gpu");
+    check_choice("supersampling", {"off", "2", "3", "4"}, "is not off, 2, 3 or 4");
     if (const Config::Entry* entry = cfg.find("accessibility", "color_filter")) {
         if (a11y::color_filter_from(entry->value) == a11y::ColorFilter::Off && !same_text(entry->value, "off"))
             cfg.warn(*entry, "\"" + entry->value + "\" is not off, protanopia, deuteranopia or tritanopia");
@@ -7948,8 +8096,18 @@ void host_online_loading() {
     if (g_autosave.quit_reason.empty()) g_autosave.policy.start(g_autosave.interval_secs * 60);  // nothing under way
 }
 
+void host_online_resumed() {
+    g_boot.start.resumed();
+    if (g_autosave.on) g_autosave.policy.start(g_autosave.interval_secs * 60);
+}
+
 bool host_online_menu_save() {
     if (!g_autosave.on) return false;
+    if (online_session_on()) {
+        online_session_ask_full();
+        g_autosave.told_until_ns = SDL_GetTicksNS() + 3'000'000'000ull;
+        return true;
+    }
     g_autosave.policy.request(online::Ie1AutoSave::Reason::Interval);  // as soon as the menu is closed
     g_autosave.told_until_ns = SDL_GetTicksNS() + 3'000'000'000ull;
     return true;
@@ -7964,6 +8122,7 @@ std::string host_online_name() {
 bool host_online_name_expected() { return g_online.is_active(); }
 
 void host_online_check_save() {
+    if (g_boot.on && g_autosave.on && g_online.is_active()) online_session_begin();
     if (g_boot.on && !online_save_readable(card_save_data())) host_online_refuse_save();
 }
 
@@ -8088,6 +8247,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     }
     tick_online();
     tick_online_boot();
+    tick_online_session();
     tick_online_autosave();
     online_save_tick();
     mods_native_frame(g_clock.frame);
@@ -8101,6 +8261,26 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     if (g_in.want_screenshot) {
         g_in.want_screenshot = false;
         take_screenshot();
+    }
+    static const uint64_t test_at = env_number("NTR_3D_TEST");
+    if (g_in.want_3d_test || (test_at && g_clock.frame == test_at)) {
+        g_in.want_3d_test = false;
+        const std::string name = std::string(file_stem()) + "-3d-test.txt";
+        if (!gpu3d_shown_polygons()) {
+            toast(L("3D test: no 3D on the screen"));
+        } else {
+            const bool saved = native3d::test(host_data_path() + name, game_version().title);
+            toast(native3d::test_running() ? std::string(L("3D test: keep playing for ten seconds"))
+                  : saved                  ? std::string(L("3D test")) + ": " + name
+                                           : std::string(L("3D test: the file could not be written")));
+        }
+        restart_pacing();
+    }
+    if (std::string text; native3d::test_tick(text)) {
+        // The result is also in the clipboard: ready to paste in a message.
+        const bool copied = !g_app.headless && SDL_SetClipboardText(text.c_str());
+        toast(std::string(copied ? L("3D test finished: the result is copied, paste it in a message") : L("3D test")) +
+              " (" + file_stem() + "-3d-test.txt)");
     }
     goal_watch();
     if (g_replay.want) {

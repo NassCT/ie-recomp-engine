@@ -114,7 +114,7 @@ class RenderPolishTest(unittest.TestCase):
 
         # R-26: present_wait only recorded and subtracted when vsync is active, and cleared on restart_pacing.
         self.assertIn("g_clock.present_wait = g_video.vsync ? SDL_GetTicksNS() - before : 0;", host)
-        m_wait = re.search(r"void wait_frame\(\) \{(.*?)\n    const uint64_t took =", host, re.S)
+        m_wait = re.search(r"void wait_frame\(\) \{(.*?)\n    (?:const )?uint64_t took =", host, re.S)
         self.assertIsNotNone(m_wait)
         self.assertIn("g_video.vsync ?", m_wait.group(1))
         m_restart = re.search(r"void restart_pacing\(\) \{(.*?)\n\}", host, re.S)

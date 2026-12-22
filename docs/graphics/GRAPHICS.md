@@ -165,27 +165,16 @@ Full-screen passes over the screens, without touching the rasterizer. They need 
 
 The geometry engine stays on the CPU; only rasterization goes to the GPU.
 
-- [ ] `[video] renderer = software|gpu` and `NTR_RENDERER`
-- [ ] Polygons and vertices of `SWAP_BUFFERS` sent to the GPU every frame
-- [ ] Z and W depth with the `depth_value` formula, with the "equal" test and the DS's tolerance
-- [ ] Textures decoded to RGBA8 on upload, reusing the `decode_textures` cache; invalidate when the texture or
-  palette VRAM changes
-- [ ] Repeat/flip/clamp in the shader
-- [ ] Modulate, decal, toon and highlight in the fragment shader (toon table in a uniform)
-- [ ] Translucency in the game's submission order (`SWAP_BUFFERS` sort mode), optional depth update
-- [ ] Alpha test
-- [ ] Polygon ID and flags (opaque, edge, AA) in an integer attachment (R8UI), like the `kEdge`/`kAntialias` planes
-- [ ] Shadow polygons through the stencil (the mask with ID 0 marks; the shadow draws where marked and the ID
-  differs)
-- [ ] Edge marking, fog and the DS's AA as full-screen passes, with the same logic as the software
-- [ ] Wireframe (alpha 0) and clear colour/depth
-- [ ] Native 256×192 3D back to the CPU by asynchronous readback (one frame late, as on the hardware); the large
-  image never comes back
-- [ ] 2D + 3D composition on the GPU (2D layers as a native texture, with per-pixel priority and blending)
-- [ ] `NTR_GPU_COMPARE=1`: render with both backends and log the difference per frame
-- [ ] Reference scenes by savestate (field, match, menus, techniques with effects) within tolerance at 1×
-- [ ] Savestate, rewind and fast forward checked
-- [ ] DS screen capture (transitions) checked scene by scene with the readback delay
+Done as compute shaders rather than triangles and stencil, off by default: how it works, what is checked and how to
+measure it is in [`NATIVE-3D.md`](NATIVE-3D.md). The list below was the plan; what is left:
+
+- [x] `[video] renderer = software|gpu` and `NTR_RENDERER`, back to the processor by itself when the card cannot
+- [x] Z and W depth, textures, repeat/flip/clamp, toon/highlight, translucency, alpha test, IDs, shadows, edge marking,
+  fog, AA, wireframe: the processor renderer's arithmetic, compared pixel by pixel
+- [x] 2D and 3D put together on the GPU; what the game reads is still drawn by the processor, at the DS's size
+- [x] `NTR_GPU_COMPARE=1`, and captured frames replayed by `gpu3d_compare`
+- [ ] Measured on real graphics cards (Pause › Display › 3D test)
+- [ ] On by default
 - [ ] Scale above 10× without CPU cost
 - [ ] Optional: `color_depth = ds|full` (8 bits per channel, less banding in the fog and the translucency)
 - [ ] Optional: `texture_filter = off|bilinear|anisotropic` (the DS does not filter; the software renderer already

@@ -334,6 +334,12 @@ class PauseMenuNavCppTest(unittest.TestCase):
                      None) if (root / "build").exists() else None
         if not build:
             self.skipTest("no built libntr-ui.a under build/cmake-*")
+        # An old library with today's headers crashes instead of testing anything.
+        sources = [p for d in ("runtime/include/ntr", "runtime/ui") for p in (root / d).glob("*.[hc]*")]
+        built = min((build / "runtime" / f"libntr-{lib}.a").stat().st_mtime for lib in ("ui", "common"))
+        newer = [p.name for p in sources if p.stat().st_mtime > built]
+        if newer:
+            self.skipTest(f"{build.name} is older than {newer[0]}: rebuild ntr-ui and ntr-common")
         sdl_prefix = next((p for p in (Path.home() / ".local" / "sdl3", Path.home() / "sdl3", Path("/usr/local"), Path("/usr"))
                            if (p / "include" / "SDL3" / "SDL.h").exists()), None)
         if not sdl_prefix:

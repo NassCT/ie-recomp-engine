@@ -35,7 +35,7 @@ jobs:
       - name: Check known_dumps headers match dumps.json
         run: python tools/gen_known_dumps.py --check
       - name: Check embedded shaders match runtime/shaders/
-        run: python tools/shaders.py --check
+        run: python tools/shaders.py --check && python tools/gpu3d_shaders.py --check
       - name: Check UI translation catalogues
         run: python tools/ui_lang.py check
       - name: Check release notes parity

@@ -25,6 +25,8 @@ the characters the catalogue and the achievements use (JAPANESE_RANGES and japan
 a change of ja.tsv or of an achievements.json:
 
   python3 tools/embed_font.py --japanese path/to/NotoSansJP-Regular.ttf   # needs fontTools
+  # or, from a file of the npm package @fontsource/noto-sans-jp (fontTools and brotli):
+  python3 tools/embed_font.py --add-japanese .../noto-sans-jp-japanese-400-normal.woff2
   python3 tools/embed_font.py
 """
 
@@ -120,10 +122,52 @@ def subset_japanese(source: Path) -> Path:
     return out
 
 
+def add_japanese(source: Path) -> list[str]:
+    """Adds to NotoSansJP-Subset.ttf the characters japanese_text() uses and it lacks, taken from another file of
+    Noto Sans JP (a .ttf or .woff2 of the same version, as in the npm package @fontsource/noto-sans-jp).
+    Returns them; everything already in the font stays as it is."""
+    from fontTools.pens.recordingPen import DecomposingRecordingPen  # noqa: E402  (only needed here)
+    from fontTools.pens.ttGlyphPen import TTGlyphPen  # noqa: E402
+    from fontTools.ttLib import TTFont  # noqa: E402
+    out = FONTS / "NotoSansJP-Subset.ttf"
+    font, full = TTFont(str(out)), TTFont(str(source))
+    version = [f["name"].getDebugName(5) for f in (font, full)]
+    if version[0] != version[1] or font["head"].unitsPerEm != full["head"].unitsPerEm:
+        sys.exit(f"error: {source} is another version of the font: {version[1]}, not {version[0]}")
+    cmap, glyphs = full.getBestCmap(), full.getGlyphSet()
+    added = [c for c in japanese_text() if ord(c) not in font.getBestCmap()]
+    unknown = [c for c in added if ord(c) not in cmap]
+    if unknown:
+        sys.exit(f"error: {source} does not have {''.join(unknown)}")
+    order = font.getGlyphOrder()
+    for c in added:
+        name, old = f"uni{ord(c):04X}", cmap[ord(c)]
+        drawing = DecomposingRecordingPen(glyphs)
+        glyphs[old].draw(drawing)
+        pen = TTGlyphPen(None)
+        drawing.replay(pen)
+        order = [*order, name]
+        font.setGlyphOrder(order)
+        font["glyf"][name] = pen.glyph()
+        font["glyf"][name].recalcBounds(font["glyf"])
+        for table in ("hmtx", "vmtx"):
+            font[table][name] = full[table][old]
+        for table in font["cmap"].tables:
+            if table.isUnicode() and table.format != 14:
+                table.cmap[ord(c)] = name
+    if added:
+        font.save(str(out))
+    return added
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--japanese", type=Path, help="Noto Sans JP Regular: write NotoSansJP-Subset.ttf from it")
+    ap.add_argument("--add-japanese", type=Path, help="any Noto Sans JP Regular of the same version: only add what is missing")
     args = ap.parse_args()
+    if args.add_japanese:
+        print("added: " + ("".join(add_japanese(args.add_japanese)) or "nothing"))
+        return
     if args.japanese:
         out = subset_japanese(args.japanese)
         print(f"{out.relative_to(ROOT)}: {out.stat().st_size // 1024} KB")

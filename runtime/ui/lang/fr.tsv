@@ -593,6 +593,20 @@ Reduce flashes	Réduire les éclairs
 Softens the white flashes of the whole screen (super techniques): the brightness rises a little at a time.	Adoucit les éclairs blancs de tout l'écran (supertechniques) : la luminosité monte peu à peu.
 Press instead of hold	Appuyer au lieu de maintenir
 The fast-forward and Auto-A keys switch on and off with a press: no key to keep held.	Les touches d'accélération et de A automatique s'activent et se coupent d'un appui : plus besoin de les maintenir.
+3D drawn by	3D dessinée par
+Your graphics card or its driver could not do it: the processor draws the 3D. The game's log says why.	Ta carte graphique ou son pilote n'y arrive pas : c'est le processeur qui dessine la 3D. Le journal du jeu dit pourquoi.
+The graphics card draws the 3D sharper and leaves the processor free (being tested). When it cannot, the processor takes over by itself.	La carte graphique dessine la 3D plus finement et soulage le processeur (en test). Si elle n'y arrive pas, le processeur reprend tout seul.
+Processor	Processeur
+Graphics card (test)	Carte graphique (test)
+Supersampling	Suréchantillonnage
+True anti-aliasing: the 3D is drawn 2, 3 or 4 times finer each way, then averaged. The most work for the graphics card.	Le vrai anti-crénelage : la 3D est dessinée 2, 3 ou 4 fois plus fine dans chaque sens, puis moyennée. C'est le plus lourd pour la carte graphique.
+True anti-aliasing. Only when the graphics card draws the 3D.	Le vrai anti-crénelage. Seulement quand la carte graphique dessine la 3D.
+3D test: no 3D on the screen	Test de la 3D : pas de 3D à l'écran
+3D test	Test de la 3D
+To do in a scene with 3D (a town, a match): draws it with the processor and with the graphics card, and notes the times and the differences. The game stands still for some fifteen seconds, then keep playing for ten. The result is copied, ready to paste in a message, and kept in a file.	À faire dans une scène en 3D (une ville, un match) : la dessine avec le processeur puis avec la carte graphique, et note les temps et les différences. Le jeu s'arrête une quinzaine de secondes, puis continue à jouer dix secondes. Le résultat est copié, prêt à coller dans un message, et gardé dans un fichier.
+3D test: keep playing for ten seconds	Test de la 3D : continue à jouer dix secondes
+3D test finished: the result is copied, paste it in a message	Test de la 3D fini : le résultat est copié, colle-le dans un message
+3D test: the file could not be written	Test de la 3D : le fichier n'a pas pu être écrit
 Type	Taper
 Continue	Continuer
 Next	Suite
@@ -618,3 +632,14 @@ Your progress was not replaced. Close the game everywhere else, then start it on
 Languages translated by players. What they lack shows in English.	Langues traduites par des joueurs. Ce qui leur manque s'affiche en anglais.
 Translations	Traductions
 Close	Fermer
+The exact moment could not be used: you are back at your last save.	Le moment exact n’a pas pu être repris : tu reprends à ta dernière sauvegarde.
+The server put your game back to its last save.	Le serveur a remis ta partie à sa dernière sauvegarde.
+You were away too long: you are back at your last save.	Absence trop longue : tu reprends à ta dernière sauvegarde.
+kept on this PC until the connection is back	gardée sur ce PC jusqu’au retour de la connexion
+up to date on the server	à jour sur le serveur
+Your session is still open	Ta session est encore ouverte
+Go back to the exact moment you left?	Reprendre au moment exact où tu as quitté ?
+Yes	Oui
+No	Non
+The server is getting your game ready.	Le serveur prépare ta partie.
+The server keeps your game as you play	Le serveur garde ta partie au fil du jeu

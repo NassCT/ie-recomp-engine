@@ -21,6 +21,7 @@
 
 #include "../game/save_file.h"
 #include "mod_hooks.h"
+#include "online_session.h"
 #include "pxi.h"
 #include "runtime.h"
 
@@ -126,6 +127,8 @@ void new_character(Cpu& c) {
 
 // The game's variables from our save state, then the story mode asked for.
 void open_world(Cpu& c) {
+    // The server's state when it holds the game, else the save the launcher brought.
+    const OnlineSessionStart how = online_session_start([&] { call(c, g_at.wait_vblank_fn); });
     const std::vector<uint8_t>& image = card_save_data();
     if (!online_save_readable(image)) host_online_refuse_save();  // does not come back
     black_screens(c);
@@ -136,6 +139,7 @@ void open_world(Cpu& c) {
         if (!load_state(c)) host_online_refuse_save();
         NTR_LOG("[online] start: the save state is in place\n");
     }
+    online_session_started(how);
     black_screens(c);
     wr32(g_at.app_addr + 0x08, online::kIe1AppModeStory);
 }

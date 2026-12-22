@@ -1,0 +1,117 @@
+// What the 3D engine (gpu3d.cpp) and the 2D engines (gpu2d.cpp) hand to the native 3D renderer
+// (gpu3d_native.cpp, docs/graphics/NATIVE-3D.md), which draws on the graphics card. The two
+// engines only know this interface, so they still build without SDL's GPU API (unit tests).
+//
+// The geometry engine, its test results and everything the game can read stay on the processor;
+// the graphics card only gets finished triangles. A 3D frame is described at the start of the
+// frame that shows it, textures included (decoded from VRAM at that moment, as the DS samples
+// them), so nothing the game does to VRAM later can reach it. The big picture never comes back:
+// the 2D layers go up instead and are put together with the 3D there.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace ntr {
+
+// A decoded texture used by a frame: `texels` are r, g, b, a bytes of 5 bits each. `serial` names
+// the picture for good (a texture decoded again gets another one), so it is uploaded once.
+struct Gpu3dTexture {
+    uint64_t serial = 0;
+    const uint8_t* texels = nullptr;  // only valid during Gpu3dBackend::scene
+    const uint32_t* words = nullptr;  // instead of `texels`: ready to send, HD letters included
+    size_t count = 0;
+};
+// The word of a texel with a piece of an HD letter: this | where its block is (raster.comp.hlsl).
+constexpr uint32_t kGpu3dLetterBlock = 1u << 31;
+
+// One 3D frame, ready to draw.
+struct Gpu3dScene {
+    static constexpr uint32_t kTriWords = 48;   // a triangle in `words` (raster.comp.hlsl reads it)
+    static constexpr uint32_t kTriTexture = 43;  // the word of its texture's place
+
+    int width = 0, height = 0;  // render size: (256 + 2 * margin) x 192 times `scale`
+    int scale = 1;              // render scale: out_scale * samples
+    int out_scale = 1;          // of the picture shown
+    int samples = 1;            // supersampling, samples per side of an output pixel
+    int margin = 0;
+    uint32_t disp3d = 0, alpha_ref = 0;
+    uint32_t clear_depth = 0, clear_flags = 0, clear_color = 0, clear_alpha = 0;
+    bool smooth = false;  // bilinear textures
+    uint32_t toon[32] = {}, edge[8] = {}, fog_table[32] = {};
+    uint32_t fog_color = 0, fog_alpha = 0, fog_offset = 0, fog_shift = 0;
+
+    // Tile heads (first entry of the list, count), tile lists (triangle numbers in drawing
+    // order), triangles. A tile is 8x8 native pixels.
+    std::vector<uint32_t> words;
+    uint32_t tiles_x = 0, lists_at = 0, tris_at = 0;  // in words
+    uint32_t tris = 0;
+    std::vector<Gpu3dTexture> textures;
+    std::vector<uint32_t> tri_texture;  // per triangle: index in `textures`, or ~0u
+
+    // A finished picture instead of triangles (a frame loaded from a savestate):
+    // colour | alpha << 15 | sprite << 20 per pixel.
+    std::vector<uint32_t> pixels;
+};
+
+// The 2D side of one screen's enlarged picture (compose.comp.hlsl): per line 8 words, then 258
+// pixels of 2 words per line (the last two: the widescreen columns), then the HD letters.
+struct Gpu3dLayers {
+    static constexpr int kLineWords = 8, kLinePixels = 258;
+    int scale = 1, margin = 0;
+    bool with_3d = false;
+    std::vector<uint32_t> words;
+    uint32_t pixels_at = 0, letters_at = 0, letter_words = 0;  // in words
+};
+
+class Gpu3dBackend {
+public:
+    virtual ~Gpu3dBackend() = default;
+    // The 3D frame of a slot: 0 the game's, 1 the in-between one (interpolate_3d). False when it
+    // cannot be drawn (the processor renderer then takes over for good).
+    virtual bool scene(int slot, Gpu3dScene&& s) = 0;
+    // The 2D layers of screen `engine` (0: A, 1: B) over the 3D frame of `slot`, for this frame.
+    virtual bool layers(int engine, int slot, Gpu3dLayers&& l) = 0;
+    // What host_present gets instead of pixels for that screen; host.cpp asks for the picture.
+    virtual const uint32_t* token(int engine) const = 0;
+    // Draws a frame at once and brings its pixels back (photo mode, checks): width * height words
+    // like Gpu3dScene::pixels.
+    virtual bool draw_back(Gpu3dScene&& s, std::vector<uint32_t>& pixels) = 0;
+    // Draws a frame and waits for it: nanoseconds on the graphics card, 0 on a failure.
+    virtual uint64_t draw_timed(Gpu3dScene&&) { return 0; }
+};
+
+// gpu3d.cpp. Null: the processor renderer. `samples`: supersampling (1, 2, 3 or 4 per side).
+// Returns to the processor renderer when a frame cannot be drawn.
+void gpu3d_set_backend(Gpu3dBackend* backend);
+Gpu3dBackend* gpu3d_backend();
+void gpu3d_drop_backend();  // the program ends: without drawing the frame on screen again
+int gpu3d_shown_slot();             // the slot of the frame on screen
+uint64_t gpu3d_native_renders();    // frames the processor still drew, at native size, because it needed them
+void gpu3d_set_supersampling(int samples);
+int gpu3d_supersampling();
+// Draws a made-up frame with both renderers and returns the share of pixels that differ (1 when
+// the backend fails): whether this driver can be trusted. Called before the game starts.
+// `seed` 0: that frame; others vary the registers, depth mode, filter, size and polygons (tests).
+double gpu3d_check_backend(Gpu3dBackend& backend, uint32_t seed = 0);
+// The 3D frame on screen drawn again and again by one of the two renderers at a size, for the 3D
+// test of the pause menu: milliseconds per frame (the card's: preparing the frame on the
+// processor, then drawing it), and the pixels in a million that are not the processor's.
+struct Gpu3dMeasure {
+    double processor_ms = 0, card_ms = 0;
+    double differ_ppm = 0;
+    int runs = 0;
+};
+// `backend` null: the processor renderer. False when there is no 3D frame or the card fails.
+bool gpu3d_measure(Gpu3dBackend* backend, int scale, int samples, Gpu3dMeasure& out);
+size_t gpu3d_shown_polygons();
+// The backend failed after the frame started: the frame on screen is drawn by the processor.
+void gpu3d_backend_failed();
+
+// NTR_GPU_COMPARE: while set, every frame of the backend is also drawn by the processor, and this
+// gets the processor's picture of a screen (ARGB8888) to compare with the graphics card's.
+using Gpu3dCompare = void (*)(int engine, const std::vector<uint32_t>& picture);
+extern Gpu3dCompare g_gpu3d_compare;
+
+}  // namespace ntr

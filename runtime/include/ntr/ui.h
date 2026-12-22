@@ -51,6 +51,8 @@ struct SettingsOptions {
     std::vector<Page> extra_pages;
     // Graphics API in use by the game window, displayed with video.api.
     std::string active_renderer;
+    // video.renderer = gpu was asked for and the graphics card cannot do it.
+    std::function<bool()> native_3d_refused;
     // The widescreen shape in use ("16:10", "16:9", "21:9" or "off"): what video.widescreen = auto
     // picked for this display. Asked again after each change.
     std::function<std::string()> widescreen_shape;
@@ -74,6 +76,8 @@ struct SettingsOptions {
     std::function<BenchmarkUi()> benchmark_status;
     std::function<void()> benchmark_start;
     std::function<void()> benchmark_stop;
+    // The 3D test (docs/graphics/NATIVE-3D.md): runs once the menu is closed.
+    std::function<void()> test_3d;
     std::function<void(int)> benchmark_applied;
     // The PC did not keep up with the 3D resolution chosen by hand (the host's slowdown notice):
     // with `to` set, the menu opens on the question of switching from ×`from` to ×`to`. Yes
@@ -202,6 +206,8 @@ void online_badge(const char* title, const char* detail, int tone, bool left, co
 // into the world (docs/online/IE1-ONLINE-BOOT.md): the game behind it is hidden. `title` and
 // `detail` are already translated; `t` is a clock in seconds for the dots' animation.
 void online_loading(const char* title, const char* detail, double t);
+// « Your session is still open »: 1 yes, 0 no when the mouse presses a button, else -1.
+int online_question(const char* title, const char* detail, const char* yes, const char* no, bool on_yes);
 
 // Online session (IE1): the small « Saved » notice of the automatic save, in a top corner (`left`:
 // the top left one, across from the badge), sliding in and out with `shown` (0..1). `text` is

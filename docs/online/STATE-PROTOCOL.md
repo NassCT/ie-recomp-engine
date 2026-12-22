@@ -1,8 +1,9 @@
 # Online state protocol, `state.v1`
 
 Roadmap 5.2, step D of the saves study. The server holds the player's game; the game sends what changes. This is the
-wire format between the engine and `ie-recomp-server`. **Draft: neither side is live.** A server that does not announce
-`state.v1` gets exactly what it gets today (the save file sent by the launcher).
+wire format between the engine and `ie-recomp-server`. **Not live**: the engine speaks it
+(section 8), the server's side is on its own branch, off by default. A server that does not announce `state.v1` gets
+exactly what it gets today (the save file sent by the launcher).
 
 It travels on the existing WebSocket (`/v1/online/ws`, [`IE1-PROTOCOL.md`](IE1-PROTOCOL.md)): JSON text frames with a
 `type`, at most 16 KiB each. Numbers are whole numbers below 2^53. Hashes are SHA-256 in lower-case hexadecimal.
@@ -192,3 +193,26 @@ come from a snapshot. No snapshot is made during one; the last one before it is 
 Limits: 1 `state_batch` a second (burst 200, for a game back after a cut), 1 `state_full` every 20 s (burst 3),
 1 `state_snapshot` every 10 s (burst 3), refused with today's rate-limit error. Everything is per character, one writer at a time. The key of a snapshot is random for
 each session and erased with it.
+
+## 8. In the engine
+
+| Where | What |
+|---|---|
+| `runtime/src/online_state.cpp` (`ntr/online_state.h`) | The conversation, without socket, window or game memory: notebook, batches, full states, resume, sealed file. Tests: `tools/tests/test_online_state.py`. |
+| `runtime/src/online_session.cpp` | The game's memory (`runtime/game`), the two files, the host's requests. |
+| `runtime/src/online_start.cpp` | The world opened from the server's state; also after a lost match or the credits (`fresh` again). |
+
+- While the server announces `state`, the game's saves stay in memory (`card_keep_in_memory`): no `.sav` or `.iesave` is
+  written and the launcher gets no signal. A full state is still made by the game's own save routine and leaves as our
+  `.iesave` text.
+- Beside the save, in `session/`: `<save>.changes` (what is not confirmed yet, removed when all is) and `<save>.moment`
+  (the sealed snapshot, about 6 MB, removed once used or after « No »).
+- The snapshot is the engine's savestate, taken between two of the game's steps: every 20 s in a dialogue, a scene or a
+  match, every 60 s on the free overworld, when the connection drops and on quit. `kit` holds the build's fingerprint: any
+  other build refuses it.
+- « The story moved » is a print of the chapter, the area, the 256 event variables, the event flags and the players met
+  and joined. `NTR_LOG_ONLINE_STATE=1` logs which value moved.
+- Without an answer within 15 s of the start, the game starts from the save on this PC, as today; the server's state
+  replaces it when it comes.
+
+Not done: no snapshot before a new character's first full state (leaving during the opening starts it again).

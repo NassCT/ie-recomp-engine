@@ -56,7 +56,9 @@
 #include <emmintrin.h>
 #endif
 
+#include "frame_dump.h"
 #include "frame_pacer.h"
+#include "gpu3d_backend.h"
 #include "photo_camera.h"
 #include "pool.h"
 #include "runtime.h"
@@ -69,6 +71,8 @@
 #endif
 
 namespace ntr {
+
+Gpu3dCompare g_gpu3d_compare = nullptr;
 
 namespace {
 
@@ -1694,7 +1698,14 @@ constexpr size_t kHdPictureMaxEntries = 1024;
 constexpr size_t kNamePictureMaxBytes = 32u << 20;      // 32 MiB
 constexpr size_t kNamePictureMaxEntries = 64;
 
+// Names a decoded picture for the native renderer, which uploads each one once.
+uint64_t next_texture_serial() {
+    static uint64_t last = 0;
+    return ++last;
+}
+
 struct DecodedTexEntry {
+    uint64_t serial = 0;  // of the texels as decoded last
     uint32_t teximage = 0;
     uint32_t palette = 0;
     uint64_t tex_gen = 0;
@@ -1708,6 +1719,8 @@ struct DecodedTexEntry {
     size_t bytes = 0;
     std::vector<Texel> texels;
     TextureLetters letters;
+    std::vector<uint32_t> baked;  // with HD letters, for the native renderer (bake_letters)
+    uint64_t baked_serial = 0;
 };
 
 std::unordered_map<uint64_t, DecodedTexEntry> g_tex_cache;
@@ -1795,7 +1808,7 @@ bool texture_generations(uint32_t teximage, uint32_t palette, uint64_t& tex_gen,
 
 size_t entry_bytes(const DecodedTexEntry& e) {
     return e.texels.capacity() * sizeof(Texel) + e.letters.tags.capacity() * sizeof(uint32_t) +
-           e.letters.subst.capacity() * sizeof(Texel);
+           e.letters.subst.capacity() * sizeof(Texel) + e.baked.capacity() * sizeof(uint32_t);
 }
 
 void clear_tex_cache() {
@@ -1814,6 +1827,7 @@ void clear_tex_cache() {
 struct HdPicture {
     std::atomic<bool> ready{false};  // set by the loader once shift and texels are final
     int shift = -1;                  // -1: no picture (none, or rejected)
+    const uint64_t serial = next_texture_serial();
     uint64_t last_used = 0;          // frame stamp for LRU eviction
     std::vector<Texel> texels;
     size_t bytes() const { return texels.capacity() * sizeof(Texel); }
@@ -2118,6 +2132,29 @@ void evict_tex_cache() {
     }
 }
 
+// The pictures (HD packs, technique names) the list prepared last draws, by their texels: their
+// serial and size.
+std::unordered_map<const Texel*, std::pair<uint64_t, size_t>> g_scene_pictures;
+
+// Host textures: copies of VRAM textures kept by the host (IE1 online: the leader's sprite
+// frames, drawn again for the remote players), by content hash.
+struct HostTexture {
+    uint64_t hash = 0;
+    uint32_t teximage = 0;
+    std::vector<Texel> texels;
+    uint64_t serial = next_texture_serial();
+};
+std::vector<HostTexture> g_host_textures;  // slot k + 1
+std::unordered_map<uint64_t, uint16_t> g_host_texture_slots;
+constexpr size_t kMaxHostTextures = 512;
+
+// The polygon's host texture, when its slot still holds a picture of that size.
+const HostTexture* host_texture(const Polygon& p) {
+    if (!p.host_tex || p.host_tex > g_host_textures.size()) return nullptr;
+    const HostTexture& t = g_host_textures[p.host_tex - 1];
+    return t.texels.size() == size_t(tex_width(p.teximage)) * tex_height(p.teximage) ? &t : nullptr;
+}
+
 // Decodes every uncached or dirty texture of the list into the cache and attaches the decoded
 // texels, the HD letters and the mods' pictures to the polygons.
 void prepare_textures(std::vector<Polygon>& list, BandPool& pool, int max_bands) {
@@ -2139,7 +2176,7 @@ void prepare_textures(std::vector<Polygon>& list, BandPool& pool, int max_bands)
         p.decoded = nullptr;
         p.letters = nullptr;
         p.hd_texels = nullptr;
-        if (tex_format(p.teximage) == 0) continue;
+        if (tex_format(p.teximage) == 0 || host_texture(p)) continue;
         const uint64_t key = texture_key(p);
         auto it = g_tex_cache.find(key);
         if (it != g_tex_cache.end() && it->second.last_used == g_tex_cache_frame) {
@@ -2171,6 +2208,8 @@ void prepare_textures(std::vector<Polygon>& list, BandPool& pool, int max_bands)
         entry.name_checked = false;
         entry.name_key = 0;
         entry.last_used = g_tex_cache_frame;
+        entry.serial = next_texture_serial();
+        std::vector<uint32_t>{}.swap(entry.baked);
         entry.texels.resize(size_t(tex_width(p.teximage)) * tex_height(p.teximage));
         entry.letters = TextureLetters{};
         jobs.push_back({&entry, false});
@@ -2206,6 +2245,7 @@ void prepare_textures(std::vector<Polygon>& list, BandPool& pool, int max_bands)
     }
 
     std::unordered_map<uint64_t, const HdPicture*> pictures;  // by key
+    g_scene_pictures.clear();
     if (dump || packs) {
         for (const auto& [key, entry] : frame_entries) {
             const int32_t w = tex_width(entry->teximage), h = tex_height(entry->teximage);
@@ -2228,6 +2268,7 @@ void prepare_textures(std::vector<Polygon>& list, BandPool& pool, int max_bands)
             if (auto pic = pictures.find(key); pic != pictures.end()) {
                 p.hd_texels = pic->second->texels.data();
                 p.hd_shift = pic->second->shift;
+                g_scene_pictures[p.hd_texels] = {pic->second->serial, pic->second->texels.size()};
                 continue;  // a mod's picture brings its own letters
             }
             if (hd_drawing) {
@@ -2692,7 +2733,7 @@ void rasterize_triangle_band(const TriSetup& tri, int y_start, int y_end) {
                               double(tri.limit[i]) * abs_area;
             if (d > 0) hi = std::min(hi, kk / d);
             else if (d < 0) lo = std::max(lo, kk / d);
-            else if (kk < 0) lo = hi + 1;
+            else if (kk < 0) lo = hi + 2;  // beyond a level edge: no pixel of the row
         }
         if (lo > hi + 1) continue;
         const int xa = std::max(tri_x0, int(std::floor(lo - 0.5)) - 1);
@@ -3093,16 +3134,6 @@ bool looks_like_sprite(const Polygon& p) {
 // Renders gx.frozen into g_back using the widescreen margin baked into its polygons.
 // High-resolution scenes (scale >= 2 with >= 16 polygons) split the framebuffer into disjoint
 // contiguous horizontal scanline bands [y_start, y_end) executed in parallel by BandPool.
-// Host textures: copies of VRAM textures kept by the host (IE1 online: the leader's sprite
-// frames, drawn again for the remote players), by content hash.
-struct HostTexture {
-    uint64_t hash = 0;
-    uint32_t teximage = 0;
-    std::vector<Texel> texels;
-};
-std::vector<HostTexture> g_host_textures;  // slot k + 1
-std::unordered_map<uint64_t, uint16_t> g_host_texture_slots;
-constexpr size_t kMaxHostTextures = 512;
 bool g_last_w_depth = false;  // of the frame last rendered
 int g_scale_forced = 0;       // photo mode: the scale of its render, 0 otherwise
 constexpr int kMaxPhotoScale = 16;
@@ -3111,12 +3142,12 @@ void attach_host_textures(std::vector<Polygon>& list) {
     if (!list.empty()) g_last_w_depth = list.front().w_depth;
     for (Polygon& p : list) {
         if (!p.host_tex) continue;
-        if (p.host_tex > g_host_textures.size() ||
-            g_host_textures[p.host_tex - 1].texels.size() != size_t(tex_width(p.teximage)) * tex_height(p.teximage)) {
+        const HostTexture* t = host_texture(p);
+        if (!t) {
             p.host_tex = 0;  // a stale slot: VRAM as the game left it
             continue;
         }
-        p.decoded = g_host_textures[p.host_tex - 1].texels.data();
+        p.decoded = t->texels.data();
         p.letters = nullptr;
         p.hd_texels = nullptr;
     }
@@ -3241,6 +3272,312 @@ void render_frame(int margin) {
     }
 }
 
+// ============================================================================================
+// Frames for the native renderer (gpu3d_backend.h, docs/graphics/NATIVE-3D.md)
+// ============================================================================================
+
+Gpu3dBackend* g_backend = nullptr;
+int g_samples = 1;             // supersampling asked for
+bool g_native_stale = false;   // g_native (and g_depth) are not of the frame on screen: ensure_native
+bool g_backend_front = false;  // the frame on screen was drawn by the backend
+uint64_t g_native_renders = 0;  // times ensure_native drew
+
+uint32_t packed_texel(const Texel& t) { return uint32_t(t.r | t.g << 5 | t.b << 10 | t.a << 15); }
+
+// The texture as the graphics card reads it when it has HD letters: a word per texel, then the
+// blocks of the texels with a piece of a letter, whose word is kGpu3dLetterBlock | the block's
+// place. A block is the texel's place in the letter (column | row << 8), then its 8x8 parts: an
+// HD letter has 8 samples per game pixel (text_hd_value), so nothing sample() shows is lost.
+void bake_letters(DecodedTexEntry& entry) {
+    if (!entry.baked.empty()) return;
+    constexpr int kParts = 8;
+    const size_t count = entry.texels.size();
+    entry.baked.resize(count);
+    for (size_t at = 0; at < count; at++) {
+        entry.baked[at] = packed_texel(entry.texels[at]);
+        const uint32_t tag = entry.letters.tags[at];
+        if (!tag) continue;
+        std::array<uint32_t, kParts * kParts> parts;
+        bool changes = false;
+        for (int i = 0; i < kParts * kParts; i++) {
+            const int value = text_hd_value(tag, (float(i % kParts) + 0.5f) / kParts, (float(i / kParts) + 0.5f) / kParts);
+            const bool drawn = value >= 0 && entry.letters.subst[at * 4 + size_t(value)].a != kKeepGameTexel;
+            parts[size_t(i)] = drawn ? packed_texel(entry.letters.subst[at * 4 + size_t(value)]) : entry.baked[at];
+            changes |= parts[size_t(i)] != entry.baked[at];
+        }
+        if (!changes) continue;
+        entry.baked[at] = kGpu3dLetterBlock | uint32_t(entry.baked.size());
+        entry.baked.push_back((tag & 0x3F) | (tag & 0xFF00));
+        entry.baked.insert(entry.baked.end(), parts.begin(), parts.end());
+    }
+    entry.baked_serial = next_texture_serial();
+    g_tex_cache_bytes -= std::min(g_tex_cache_bytes, entry.bytes);
+    entry.bytes = entry_bytes(entry);
+    g_tex_cache_bytes += entry.bytes;
+}
+
+int log2_size(int32_t size) {
+    int bits = 0;
+    while ((1 << bits) < size) bits++;
+    return bits;
+}
+
+// rasterize_triangle_band rejects a row beyond a level edge in double precision, before the test of
+// each pixel in floats; the graphics card has only the latter, and they disagree on a row whose
+// pixel centres lie on the edge. The rows that count are found here, with the former.
+void trim_rows(TriSetup& t) {
+    for (int i = 0; i < 3; i++) {
+        if (t.ey[i] != 0) continue;
+        auto beyond = [&](int y) {
+            return double(t.ex[i]) * ((y + 0.5f) - t.oy[i]) * t.orient - double(t.limit[i]) * double(t.abs_area) < 0;
+        };
+        while (t.y0 <= t.y1 && beyond(t.y0)) t.y0++;
+        while (t.y0 <= t.y1 && beyond(t.y1)) t.y1--;
+    }
+}
+
+// Triangle numbers per 8x8 native-pixel tile, in drawing order, in front of the triangles.
+void bin_triangles_to_tiles(Gpu3dScene& s) {
+    const int tile = 8 * s.scale;
+    s.tiles_x = uint32_t((s.width + tile - 1) / tile);
+    const uint32_t tiles = s.tiles_x * uint32_t((s.height + tile - 1) / tile);
+    static std::vector<std::pair<uint32_t, uint32_t>> hits;  // tile, triangle
+    hits.clear();
+    std::vector<uint32_t> counts(tiles, 0);
+    for (uint32_t i = 0; i < uint32_t(g_tris.size()); i++) {
+        TriSetup& t = g_tris[i];
+        trim_rows(t);
+        if (t.y0 > t.y1) continue;
+        for (int ty = t.y0 / tile; ty <= t.y1 / tile; ty++) {
+            for (int tx = t.x0 / tile; tx <= t.x1 / tile; tx++) {
+                const float cx = (float(tx) + 0.5f) * float(tile), cy = (float(ty) + 0.5f) * float(tile);
+                bool out = false;
+                for (int e = 0; e < 3 && !out; e++) {
+                    // The largest value of the edge function over the tile, and room for rounding.
+                    const float a = t.ex[e] * (cy - t.oy[e]), b = t.ey[e] * (cx - t.ox[e]);
+                    const float reach = (std::fabs(t.ex[e]) + std::fabs(t.ey[e])) * 0.5f * float(tile) +
+                                        (std::fabs(a) + std::fabs(b)) * 1e-5f;
+                    out = (a - b) * t.inv_area + reach * std::fabs(t.inv_area) < t.limit[e];
+                }
+                if (out) continue;
+                const uint32_t at = uint32_t(ty) * s.tiles_x + uint32_t(tx);
+                hits.push_back({at, i});
+                counts[at]++;
+            }
+        }
+    }
+    s.lists_at = tiles * 2;
+    s.tris_at = s.lists_at + uint32_t(hits.size());
+    s.tris = uint32_t(g_tris.size());
+    s.words.resize(s.tris_at + size_t(s.tris) * Gpu3dScene::kTriWords);
+    uint32_t first = 0;
+    for (uint32_t i = 0; i < tiles; i++) {
+        s.words[i * 2] = first;
+        s.words[i * 2 + 1] = counts[i];
+        first += std::exchange(counts[i], first);  // from here on: where the tile's next entry goes
+    }
+    for (const auto& [at, tri] : hits) s.words[s.lists_at + counts[at]++] = tri;
+}
+
+// Supersampling that fits: the frame's buffers stay under what every graphics card allows.
+int fitting_samples(int scale, int margin) {
+    int samples = std::clamp(g_samples, 1, 4);
+    auto pixels = [&] { return double(kScreenWidth + 2 * margin) * kScreenHeight * scale * scale * samples * samples; };
+    while (samples > 1 && pixels() > 10.5e6) samples--;
+    return samples;
+}
+
+// What render_frame draws, as a frame for the backend: the same textures and triangle setup.
+Gpu3dScene build_scene(std::vector<Polygon>& list, int margin, int out_scale, int samples) {
+    Gpu3dScene s;
+    const int saved_scale = g_scale, saved_width = g_width, saved_height = g_height;
+    s.out_scale = out_scale;
+    s.samples = samples;
+    s.margin = margin;
+    s.scale = g_scale = out_scale * samples;
+    s.width = g_width = (kScreenWidth + 2 * margin) * g_scale;
+    s.height = g_height = kScreenHeight * g_scale;
+    s.disp3d = reg16(0x60);
+    s.alpha_ref = reg16(0x340) & 31;
+    const uint32_t clear = reg32(0x350), clear_depth15 = reg16(0x354) & 0x7FFF;
+    s.clear_depth = clear_depth15 * 0x200 + ((clear_depth15 + 1) / 0x8000) * 0x1FF;
+    s.clear_flags = ((clear >> 24) & 63) | (clear & 0x8000 ? kFog : 0);
+    s.clear_color = clear & 0x7FFF;
+    s.clear_alpha = (clear >> 16) & 31;
+    s.smooth = g_smooth_textures && g_scale >= kTextureCacheScale;  // as the processor renderer
+    for (uint32_t i = 0; i < 32; i++) s.toon[i] = g_toon_table[i] = reg16(0x380 + i * 2);
+    for (uint32_t i = 0; i < 8; i++) s.edge[i] = reg16(0x330 + i * 2) & 0x7FFF;
+    const uint32_t fog = reg32(0x358);
+    s.fog_color = fog & 0x7FFF;
+    s.fog_alpha = (fog >> 16) & 31;
+    s.fog_offset = reg16(0x35C) & 0x7FFF;
+    s.fog_shift = (s.disp3d >> 8) & 15;
+    for (uint32_t i = 0; i < 32; i++) s.fog_table[i] = memory().io[0x360 + i];
+
+    g_texture_vram = &vram_view(VramArea::Texture);
+    g_palette_vram = &vram_view(VramArea::TexPalette);
+    g_tris.clear();
+    if (!list.empty()) {
+        BandPool& pool = band_pool();
+        prepare_textures(list, pool, g_threads_override > 0 ? std::min(g_threads_override, pool.bands()) : pool.bands());
+        attach_host_textures(list);
+        for (Polygon& p : list) p.sprite = looks_like_sprite(p);
+        build_triangles(list, s.disp3d, s.alpha_ref);
+    }
+    if (g_tris.empty()) {  // as render_frame: nothing to mark or smooth, and fog only on a clear plane that has it
+        s.disp3d &= ~0x30u;
+        if (!(s.clear_flags & kFog)) s.disp3d &= ~0x80u;
+    }
+    bin_triangles_to_tiles(s);
+
+    // The texture of each polygon: its serial, texels and how much larger it is than the game's.
+    constexpr int kLetters = 7;  // in place of the shift: a texture with letter blocks
+    struct Source {
+        uint32_t index = ~0u;
+        int shift = 0;
+    };
+    std::unordered_map<uint64_t, uint32_t> known;
+    auto place = [&](uint64_t serial, const Texel* texels, size_t count) {
+        const auto [it, added] = known.try_emplace(serial, uint32_t(s.textures.size()));
+        if (added) s.textures.push_back({serial, reinterpret_cast<const uint8_t*>(texels), nullptr, count});
+        return it->second;
+    };
+    static_assert(sizeof(Texel) == 4);
+    auto source = [&](const Polygon& p) -> Source {
+        if (p.host_tex) {
+            const HostTexture& t = g_host_textures[p.host_tex - 1];
+            return {place(t.serial, t.texels.data(), t.texels.size()), 0};
+        }
+        // At the DS's size the processor renderer shows the game's own texels.
+        const bool enlarged = g_scale >= kTextureCacheScale;
+        if (p.hd_texels && enlarged) {
+            const auto pic = g_scene_pictures.find(p.hd_texels);
+            if (pic != g_scene_pictures.end()) return {place(pic->second.first, p.hd_texels, pic->second.second), p.hd_shift};
+        }
+        const auto it = g_tex_cache.find(texture_key(p));
+        if (it == g_tex_cache.end()) return {};
+        DecodedTexEntry& entry = it->second;
+        if (p.letters && enlarged) {
+            bake_letters(entry);
+            const auto [it, added] = known.try_emplace(entry.baked_serial, uint32_t(s.textures.size()));
+            if (added) s.textures.push_back({entry.baked_serial, nullptr, entry.baked.data(), entry.baked.size()});
+            return {it->second, kLetters};
+        }
+        return {place(entry.serial, entry.texels.data(), entry.texels.size()), 0};
+    };
+
+    s.tri_texture.resize(g_tris.size());
+    const Polygon* last = nullptr;
+    Source src;
+    for (size_t i = 0; i < g_tris.size(); i++) {
+        const TriSetup& t = g_tris[i];
+        const Polygon& p = *t.poly;
+        if (&p != last) src = t.textured ? source(p) : Source{};
+        last = &p;
+        s.tri_texture[i] = src.index;
+        uint32_t* w = s.words.data() + s.tris_at + i * Gpu3dScene::kTriWords;
+        auto put = [&w](const float* v, int n) {
+            std::memcpy(w, v, size_t(n) * 4);
+            w += n;
+        };
+        put(t.ex, 3), put(t.ey, 3), put(t.ox, 3), put(t.oy, 3), put(t.to_pixels, 3), put(t.limit, 3);
+        put(&t.inv_area, 1), put(&t.z0, 1), put(&t.dz1, 1), put(&t.dz2, 1);
+        put(t.inv_w, 3), put(&t.diw1, 1), put(&t.diw2, 1);
+        for (int v = 0; v < 3; v++) put(t.rgb_w[v], 3);
+        put(t.u_w, 3), put(t.v_w, 3);
+        const PolySetup& ps = t.ps;
+        const uint32_t tex = p.teximage;
+        *w++ = uint32_t(t.outline[0]) | uint32_t(t.outline[1]) << 1 | uint32_t(t.outline[2]) << 2 |
+               uint32_t(t.textured && src.index != ~0u) << 3 | uint32_t(p.w_depth) << 4 | uint32_t(p.sprite) << 5 |
+               uint32_t(ps.wireframe) << 6 | uint32_t(ps.depth_equal) << 7 | uint32_t(ps.update_depth) << 8 |
+               uint32_t(ps.shadow_mask) << 9 | uint32_t(ps.axis_aligned) << 10 | uint32_t(ps.shared_edges) << 11 |
+               ps.mode << 12 | ps.alpha << 14 | ps.id << 19 | uint32_t(t.fog_flag != 0) << 25;
+        *w++ = 0;  // where the texture is: the backend's
+        *w++ = uint32_t(log2_size(tex_width(tex))) | uint32_t(log2_size(tex_height(tex))) << 4 | ((tex >> 16) & 15) << 8 |
+               uint32_t(src.shift) << 12;
+        *w++ = uint32_t(t.x0) | uint32_t(t.x1) << 16;
+        *w++ = uint32_t(t.y0) | uint32_t(t.y1) << 16;
+        *w++ = t.equal_tol;
+    }
+    g_scale = saved_scale, g_width = saved_width, g_height = saved_height;
+    return s;
+}
+
+bool backend_draws() { return g_backend != nullptr && g_scale_forced == 0; }
+
+// Hands the list to the backend as the frame of `slot`; false (and no backend any more) when it
+// refuses.
+bool backend_scene(std::vector<Polygon>& list, int margin, int slot) {
+    const uint64_t since = SDL_GetTicksNS();
+    const bool ok = g_backend->scene(slot, build_scene(list, margin, g_scale_wanted, fitting_samples(g_scale_wanted, margin)));
+    if (!ok) g_backend = nullptr;
+    gpu_add_scaled_work(SDL_GetTicksNS() - since, true);
+    return ok;
+}
+
+// The native copy: one sample per native pixel, at its centre (of the 4:3 part).
+void sample_native(const Frame& from, int scale, int width, int margin) {
+    if (g_native.sprite.size() != g_native.color.size()) g_native.sprite.assign(g_native.color.size(), 0);
+    const bool has_sprite = from.sprite.size() == from.color.size();
+    const int half = scale / 2;
+    for (int y = 0; y < kScreenHeight; y++) {
+        const size_t src_row = size_t(y * scale + half) * width + size_t(margin) * scale + half;
+        for (int x = 0; x < kScreenWidth; x++) {
+            const size_t at = src_row + size_t(x) * scale;
+            const size_t dst = size_t(y) * kScreenWidth + x;
+            g_native.color[dst] = from.color[at];
+            g_native.alpha[dst] = from.alpha[at];
+            g_native.sprite[dst] = has_sprite ? from.sprite[at] : 0;
+        }
+    }
+}
+
+// The frame on screen drawn by the processor from its list, for a frame the backend had or a
+// savestate without its picture.
+void draw_front_list() {
+    std::swap(gx.frozen, g_front_list);
+    render_frame(g_front_list_margin);
+    std::swap(gx.frozen, g_front_list);
+    std::swap(g_front, g_back);
+    g_scale_shown = g_scale;
+    g_margin_shown = g_margin;
+    if (g_native_stale) sample_native(g_front, g_scale, g_width, g_margin);
+    g_backend_front = g_native_stale = false;
+}
+
+// A frame drawn by the processor, as the backend takes it (a savestate's).
+Gpu3dScene scene_of_pixels(const Frame& f, int scale, int margin) {
+    Gpu3dScene s;
+    s.scale = s.out_scale = scale;
+    s.margin = margin;
+    s.width = (kScreenWidth + 2 * margin) * scale;
+    s.height = kScreenHeight * scale;
+    s.pixels.resize(f.color.size());
+    for (size_t i = 0; i < s.pixels.size(); i++) {
+        s.pixels[i] = uint32_t(f.color[i] & 0x7FFF) | uint32_t(f.alpha[i] & 31) << 15 |
+                      uint32_t(f.sprite.size() == f.color.size() && f.sprite[i]) << 20;
+    }
+    return s;
+}
+
+// The backend's picture stays on the graphics card. When the processor needs the 3D after all
+// (display capture, an HD letter over it, a savestate), it draws the frame itself at native size:
+// what the game can read never depends on the graphics card.
+void ensure_native() {
+    if (!g_native_stale) return;
+    g_native_stale = false;
+    if (!g_front_list_valid) return;
+    const int saved_scale = g_scale, saved_margin = g_margin;
+    std::swap(gx.frozen, g_front_list);
+    g_scale_forced = 1;
+    render_frame(g_front_list_margin);
+    g_scale_forced = 0;
+    std::swap(gx.frozen, g_front_list);
+    sample_native(g_back, 1, g_width, g_margin);
+    g_scale = saved_scale, g_margin = saved_margin;
+    g_native_renders++;
+}
+
 // Renders the in-between frame right at the swap rather than at the next frame start along with
 // the real one: the frame the swap falls in renders nothing else, so the two renders land on
 // different frames.
@@ -3249,6 +3586,22 @@ void render_tween() {
     // light catch-up frame, or fast forward).
     if (!g_tween.list_ready || g_scale_wanted <= 1 || host_fast_forward() || host_light_frame()) {
         g_tween.list_ready = false;
+        return;
+    }
+    if (backend_draws()) {
+        if (!backend_scene(g_tween.list, g_tween.list_margin, 1)) {
+            g_tween.list_ready = false;
+            return;
+        }
+        g_tween_scale = g_scale_wanted;
+        g_tween_margin = g_tween.list_margin;
+        g_tween.rendered++;
+        if (g_gpu3d_compare) {
+            std::swap(gx.frozen, g_tween.list);
+            render_frame(g_tween.list_margin);
+            std::swap(gx.frozen, g_tween.list);
+            std::swap(g_tween_frame, g_back);
+        }
         return;
     }
     std::vector<Polygon> real = std::move(gx.frozen);  // rendered at the next frame start
@@ -3273,6 +3626,28 @@ void sync(StateIo& io, std::vector<T>& v) {
 template <class... T>
 void sync_all(StateIo& io, T&... v) {
     (sync(io, v), ...);
+}
+
+// Pixels of draw_back (colour in the low 15 bits) to ARGB8888, samples x samples of them per pixel.
+void average_samples(const std::vector<uint32_t>& from, int width, int height, int samples, std::vector<uint32_t>& out) {
+    out.resize(size_t(width) * size_t(height));
+    const uint32_t count = uint32_t(samples * samples);
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            uint32_t sum[3] = {};
+            for (int j = 0; j < samples; j++) {
+                const uint32_t* row = from.data() + size_t(y * samples + j) * size_t(width * samples) + size_t(x * samples);
+                for (int i = 0; i < samples; i++) {
+                    for (int c = 0; c < 3; c++) {
+                        const uint32_t v = (row[i] >> (5 * c)) & 31;
+                        sum[c] += v << 3 | v >> 2;
+                    }
+                }
+            }
+            for (uint32_t& v : sum) v = (v + count / 2) / count;
+            out[size_t(y) * size_t(width) + size_t(x)] = 0xFF000000u | sum[0] << 16 | sum[1] << 8 | sum[2];
+        }
+    }
 }
 
 // Photo mode: the last frozen frame (g_photo_frozen) seen by the free camera, drawn at `scale`
@@ -3334,6 +3709,21 @@ bool photo_render(const PhotoView& view, int scale, std::vector<uint32_t>& out, 
     for (Polygon& p : list) p.w_depth = f.w_depth;
     sort_into(list, f.manual, sorted);
 
+    if (g_backend) {
+        width = (kScreenWidth + 2 * f.margin) * scale;
+        height = kScreenHeight * scale;
+        const int samples = fitting_samples(scale, f.margin);
+        const bool w_depth = g_last_w_depth;
+        std::vector<uint32_t> drawn;
+        const bool ok = g_backend->draw_back(build_scene(sorted, f.margin, scale, samples), drawn);
+        g_last_w_depth = w_depth;
+        if (ok) {
+            average_samples(drawn, width, height, samples, out);
+            return true;
+        }
+        g_backend = nullptr;  // the processor draws this one, and the game's from the next on
+        gpu3d_backend_failed();
+    }
     // Set the planes in use aside, draw, then put them back.
     const int saved_scale = g_scale, saved_margin = g_margin, saved_w = g_width, saved_h = g_height;
     const bool saved_w_depth = g_last_w_depth;
@@ -3453,9 +3843,18 @@ void gpu3d_state(StateIo& io) {
         forget_render_pointers(gx.frozen);
     }
 
-    uint8_t redraw = io.light() && g_front_list_valid && g_scale_shown > 1;
+    uint8_t redraw = io.light() && g_front_list_valid && (g_scale_shown > 1 || g_backend_front);
     if (io.light()) io.value(redraw);
-    if (redraw) {
+    if (g_backend_front && !io.loading() && !redraw) {
+        // The picture is on the graphics card: the state gets the frame drawn at native size.
+        ensure_native();
+        int native = 1;
+        Frame f;
+        f.reset(size_t(kScreenWidth + 2 * g_margin_shown) * kScreenHeight);
+        if (g_back.color.size() == f.color.size()) f = g_back;  // as ensure_native left it
+        sync_all(io, native, f.color, f.alpha, g_native.color, g_native.alpha);
+    } else if (redraw) {
+        io.value(g_native_stale);
         sync_all(io, g_front_list_margin, g_front_list, g_native.color, g_native.alpha);
     } else {
         sync_all(io, g_scale_shown, g_front.color, g_front.alpha, g_native.color, g_native.alpha);
@@ -3464,7 +3863,11 @@ void gpu3d_state(StateIo& io) {
         g_light_front = false;
         g_light_list.clear();
         g_front_list_valid = false;
-        if (!redraw) g_front_list.clear();
+        g_backend_front = false;
+        if (!redraw) {
+            g_front_list.clear();
+            g_native_stale = false;
+        }
     }
     int scale = g_scale;
     io.value(scale);
@@ -3485,13 +3888,14 @@ void gpu3d_state(StateIo& io) {
         }
         // Drawn again at the resolution chosen now, as the game had drawn it.
         forget_render_pointers(g_front_list);
-        std::swap(gx.frozen, g_front_list);
-        render_frame(g_front_list_margin);
-        std::swap(gx.frozen, g_front_list);
-        std::swap(g_front, g_back);
         g_front_list_valid = true;
-        g_scale_shown = g_scale;
-        g_margin_shown = g_margin;
+        if (backend_draws() && backend_scene(g_front_list, g_front_list_margin, 0)) {
+            g_backend_front = true;
+            g_scale = g_scale_shown = g_scale_wanted;
+            g_margin = g_margin_shown = g_front_list_margin;
+        } else {
+            draw_front_list();
+        }
     } else {
         g_margin_shown = -1;
         for (int margin : kMargins) {
@@ -3500,6 +3904,7 @@ void gpu3d_state(StateIo& io) {
         if (g_margin_shown < 0) return io.fail("bad 3D frame sizes");
         g_scale = scale;
         g_front.sprite.assign(g_front.color.size(), 0);  // not saved: no polygon is taken for a sprite
+        if (backend_draws() && !g_backend->scene(0, scene_of_pixels(g_front, g_scale_shown, g_margin_shown))) g_backend = nullptr;
     }
     g_margin = g_margin_shown;
     g_building_margin = g_margin_shown;
@@ -3507,6 +3912,13 @@ void gpu3d_state(StateIo& io) {
     g_light_margin = g_margin_shown;
     g_native.sprite.assign(g_native.color.size(), 0);
     fit_buffers();
+}
+
+void gpu3d_frame_inputs(StateIo& io) {
+    sync_all(io, gx.frozen, g_frozen_margin);
+    if (!io.loading()) return;
+    forget_render_pointers(gx.frozen);
+    gx.render_due = true;
 }
 
 void release_spare_buffers() {
@@ -3700,7 +4112,8 @@ bool gpu3d_retexture_pending_polygon(size_t index, const float* u, const float* 
 
 int gpu3d_depth_hidden(float x, float y, const int32_t clip_near[4]) {
     if (!g_front_list_valid || clip_near[3] <= 0) return -1;
-    const int scale = std::max(1, g_scale);  // the depth buffer is the last render's
+    ensure_native();
+    const int scale = g_backend_front ? 1 : std::max(1, g_scale);  // the depth buffer is the last render's
     const int px = int(std::floor(x * scale)), py = int(std::floor(y * scale));
     if (px < 0 || py < 0 || px >= g_width || py >= g_height) return -1;
     const uint32_t* row = gpu3d_depth_row(uint32_t(py));
@@ -3762,6 +4175,16 @@ void gpu3d_init() {
 void redraw_light_front() {
     if (!g_light_front || host_light_frame() || host_fast_forward()) return;
     g_light_front = false;
+    if (backend_draws()) {  // chosen since: the kept list becomes its first frame
+        if (!backend_scene(g_light_list, g_light_margin, 0)) return;
+        std::swap(g_front_list, g_light_list);
+        g_light_list.clear();
+        g_front_list_margin = g_light_margin;
+        g_front_list_valid = g_backend_front = g_native_stale = true;
+        g_scale = g_scale_shown = g_scale_wanted;
+        g_margin = g_margin_shown = g_light_margin;
+        return;
+    }
     std::swap(gx.frozen, g_light_list);  // gx.frozen is empty between a render and the next swap
     const uint64_t since = SDL_GetTicksNS();
     render_frame(g_light_margin);
@@ -3776,10 +4199,39 @@ void redraw_light_front() {
     g_margin_shown = g_margin;
 }
 
+void (*g_frame_dump_3d)() = nullptr;  // frame_dump.h
+
+// The frame start with the backend. Nothing is drawn yet: the frame is described, with the
+// textures as they are now, and only drawn when a picture is asked for (so a light frame and the
+// frames fast forward skips cost no drawing, and there is nothing to draw again).
+static bool backend_frame_start() {
+    if (!backend_scene(gx.frozen, g_frozen_margin, 0)) return false;
+    if (g_gpu3d_compare) {
+        render_frame(g_frozen_margin);
+        std::swap(g_front, g_back);
+    }
+    std::swap(g_front_list, gx.frozen);
+    gx.frozen.clear();
+    g_front_list_margin = g_frozen_margin;
+    g_front_list_valid = true;
+    g_light_front = false;
+    g_backend_front = true;
+    g_scale = g_scale_shown = g_scale_wanted;
+    g_margin = g_margin_shown = g_frozen_margin;
+    g_tween_shown = g_tween.list_ready && g_tween_scale == g_scale_shown && g_tween_margin == g_margin_shown;
+    g_tween.list_ready = false;
+    g_native_stale = true;
+    // The display capture armed for this frame reads the 3D: drawn now, with the same textures.
+    if (reg32(0x64) & 0x80000000u) ensure_native();
+    return true;
+}
+
 void gpu3d_frame_start() {
     g_tween_shown = false;
     if (!gx.render_due) return redraw_light_front();
     gx.render_due = false;
+    if (g_frame_dump_3d) g_frame_dump_3d();
+    if (backend_draws() && backend_frame_start()) return;
     const uint64_t since = SDL_GetTicksNS();
     render_frame(g_frozen_margin);
     gpu_add_scaled_work(SDL_GetTicksNS() - since, true);
@@ -3802,20 +4254,188 @@ void gpu3d_frame_start() {
     g_tween_shown = g_tween.list_ready && g_tween_scale == g_scale_shown && g_tween_margin == g_margin_shown &&
                     g_scale_shown > 1;
     g_tween.list_ready = false;
-    // The native copy: one sample per native pixel, at its centre (of the 4:3 part).
-    if (g_native.sprite.size() != g_native.color.size()) g_native.sprite.assign(g_native.color.size(), 0);
-    const bool has_sprite = g_front.sprite.size() == g_front.color.size();
-    const int half = g_scale / 2;
-    for (int y = 0; y < kScreenHeight; y++) {
-        const size_t src_row = size_t(y * g_scale + half) * g_width + size_t(g_margin) * g_scale + half;
-        for (int x = 0; x < kScreenWidth; x++) {
-            const size_t from = src_row + size_t(x) * g_scale;
-            const size_t dst = size_t(y) * kScreenWidth + x;
-            g_native.color[dst] = g_front.color[from];
-            g_native.alpha[dst] = g_front.alpha[from];
-            g_native.sprite[dst] = has_sprite ? g_front.sprite[from] : 0;
+    g_backend_front = g_native_stale = false;
+    sample_native(g_front, g_scale, g_width, g_margin);
+}
+
+Gpu3dBackend* gpu3d_backend() { return g_backend; }
+
+void gpu3d_drop_backend() { g_backend = nullptr; }
+
+int gpu3d_shown_slot() { return g_tween_shown ? 1 : 0; }
+
+uint64_t gpu3d_native_renders() { return g_native_renders; }
+
+void gpu3d_backend_failed() {
+    g_backend = nullptr;
+    g_tween_shown = g_tween.list_ready = false;
+    if (g_backend_front) draw_front_list();
+}
+
+void gpu3d_set_backend(Gpu3dBackend* backend) {
+    if (backend == g_backend) return;
+    if (!backend) return gpu3d_backend_failed();
+    g_backend = backend;
+    g_tween_shown = g_tween.list_ready = false;
+    // The frame on screen was drawn by the processor: the backend gets its pixels.
+    if (!g_backend->scene(0, scene_of_pixels(g_front, g_scale_shown, g_margin_shown))) g_backend = nullptr;
+}
+
+void gpu3d_set_supersampling(int samples) { g_samples = std::clamp(samples, 1, 4); }
+
+int gpu3d_supersampling() { return g_samples; }
+
+size_t gpu3d_shown_polygons() { return g_front_list_valid ? g_front_list.size() : 0; }
+
+bool gpu3d_measure(Gpu3dBackend* backend, int scale, int samples, Gpu3dMeasure& out) {
+    out = {};
+    if (!gpu3d_shown_polygons()) return false;
+    constexpr int kMostRuns = 60;
+    constexpr uint64_t kLongest = 400'000'000;  // ns
+    const int margin = g_front_list_margin, saved_scale = g_scale, saved_margin = g_margin;
+    std::vector<Polygon> list = g_front_list;
+    auto by_processor = [&] {
+        std::swap(gx.frozen, list);
+        g_scale_forced = scale;
+        render_frame(margin);
+        g_scale_forced = 0;
+        std::swap(gx.frozen, list);
+    };
+    bool ok = true;
+    if (backend) {
+        std::vector<uint32_t> drawn;
+        ok = backend->draw_back(build_scene(list, margin, scale, samples), drawn);
+        if (ok && samples == 1) {
+            by_processor();
+            const Gpu3dScene right = scene_of_pixels(g_back, scale, margin);
+            size_t wrong = 0;
+            for (size_t i = 0; i < drawn.size(); i++) wrong += drawn[i] != right.pixels[i];
+            out.differ_ppm = double(wrong) * 1e6 / double(drawn.size());
+        }
+    } else {
+        by_processor();  // the textures decoded, the buffers there
+    }
+    uint64_t processor = 0, card = 0;
+    const uint64_t since = SDL_GetTicksNS();
+    while (ok && out.runs < kMostRuns && SDL_GetTicksNS() - since < kLongest) {
+        const uint64_t start = SDL_GetTicksNS();
+        if (backend) {
+            Gpu3dScene s = build_scene(list, margin, scale, samples);
+            processor += SDL_GetTicksNS() - start;
+            const uint64_t ns = backend->draw_timed(std::move(s));
+            ok = ns != 0;
+            card += ns;
+        } else {
+            by_processor();
+            processor += SDL_GetTicksNS() - start;
+        }
+        out.runs++;
+    }
+    out.processor_ms = double(processor) / 1e6 / std::max(1, out.runs);
+    out.card_ms = double(card) / 1e6 / std::max(1, out.runs);
+    g_scale = saved_scale, g_margin = saved_margin;
+    fit_buffers();
+    if (g_backend_front) g_native_stale = true;  // its depth buffer is gone
+    return ok;
+}
+
+double gpu3d_check_backend(Gpu3dBackend& backend, uint32_t seed) {
+    // Every kind of polygon over the whole screen, with made-up registers and textures. The
+    // registers, the list and the renderer's own settings are put back afterwards.
+    std::array<uint8_t, 0x400> io;
+    std::copy_n(memory().io.data(), io.size(), io.begin());
+    auto set = [](uint32_t off, uint32_t v, int bytes) {
+        for (int i = 0; i < bytes; i++) memory().io[off + uint32_t(i)] = uint8_t(v >> (8 * i));
+    };
+    set(0x60, 0x00BF | 3 << 8, 2);  // textures, alpha test, blending, anti-aliasing, edge marking, fog
+    set(0x340, 2, 2);
+    set(0x350, 0x001F0000u | 0x8000 | 0x1CE7, 4);
+    set(0x354, 0x7FFF, 2);
+    set(0x358, 0x001F0000u | 0x5294, 4);
+    set(0x35C, 0x2000, 2);
+    for (uint32_t i = 0; i < 8; i++) set(0x330 + i * 2, 0x0C63 * i, 2);
+    for (uint32_t i = 0; i < 32; i++) set(0x360 + i, i * 4, 1), set(0x380 + i * 2, i | (31 - i) << 5 | i << 10, 2);
+
+    const size_t host_textures = g_host_textures.size();
+    uint32_t random = 12345 + seed * 7919;
+    auto next = [&random](uint32_t n) {
+        random = random * 1664525u + 1013904223u;
+        return (random >> 8) % n;
+    };
+    bool w_depth = false, smooth = false;
+    int check_scale = 2, margin = 0;
+    if (seed) {
+        next(1);
+        set(0x60, (next(0x1000) & ~1u) | (next(4) != 0), 2);
+        set(0x340, next(12), 2);
+        set(0x350, next(0x8000) | next(2) << 15 | next(32) << 16 | next(64) << 24, 4);
+        set(0x354, next(3) ? 0x7FFF : next(0x8000), 2);
+        set(0x358, next(0x8000) | next(32) << 16, 4);
+        set(0x35C, next(0x8000), 2);
+        for (uint32_t i = 0; i < 32; i++) set(0x360 + i, next(128), 1), set(0x380 + i * 2, next(0x8000), 2);
+        for (uint32_t i = 0; i < 8; i++) set(0x330 + i * 2, next(0x8000), 2);
+        w_depth = next(2);
+        check_scale = 1 + int(next(4));
+        smooth = check_scale > 1 && next(3) == 0;
+        margin = next(3) == 0 ? kWideMargin : 0;
+    }
+    constexpr uint32_t kTex = 2u << 20 | 2u << 23 | 7u << 26;  // 32x32, direct colour
+    for (int k = 0; k < 2; k++) {
+        HostTexture& t = g_host_textures.emplace_back();
+        t.teximage = kTex;
+        for (int i = 0; i < 32 * 32; i++) {
+            t.texels.push_back({uint8_t(next(32)), uint8_t(next(32)), uint8_t(next(32)), uint8_t(k ? next(32) : next(4) ? 31 : 0)});
         }
     }
+    std::vector<Polygon> list;
+    for (int i = 0; i < 160; i++) {
+        Polygon& p = list.emplace_back();
+        p.count = 3 + int(next(3));
+        const uint32_t mode = next(6) == 0 ? 3 : next(3), alpha = next(3) == 0 ? next(32) : 31;
+        p.attr = mode << 4 | next(2) << 11 | (next(8) == 0 ? 1u << 14 : 0) | next(2) << 15 | alpha << 16 | next(64) << 24;
+        if (mode == 3 && i % 2) p.attr &= ~(63u << 24);  // a shadow volume
+        p.teximage = next(4) == 0 ? 0 : kTex | next(16) << 16;
+        p.host_tex = p.teximage ? uint16_t(host_textures + 1 + next(2)) : 0;
+        p.translucent = alpha > 0 && alpha < 31;
+        p.w_depth = w_depth;
+        const float cx = float(next(256)), cy = float(next(192)), r = 6 + float(next(70)), turn = float(next(628)) / 100;
+        p.y_top = 1e9f, p.y_bottom = -1e9f;
+        for (int v = 0; v < p.count; v++) {
+            Vertex& q = p.vert[v];
+            const float angle = turn + 6.2831853f * float(v) / float(p.count);
+            q.x = std::clamp(cx + r * std::cos(angle), 0.0f, 256.0f);
+            q.y = std::clamp(cy + r * std::sin(angle), 0.0f, 192.0f);
+            q.z = float(next(2000)) / 1000.0f - 1.0f;
+            q.w = 4096.0f + float(next(40000));
+            q.u = float(next(1024)) / 8.0f - 64.0f, q.v = float(next(1024)) / 8.0f - 64.0f;
+            for (float& c : q.rgb) c = float(next(32));
+            p.y_top = std::min(p.y_top, q.y), p.y_bottom = std::max(p.y_bottom, q.y);
+        }
+    }
+
+    const bool saved_smooth = std::exchange(g_smooth_textures, smooth);
+    Gpu3dBackend* const saved_backend = std::exchange(g_backend, nullptr);
+    std::vector<uint32_t> drawn;
+    double differ = 1.0;
+    if (backend.draw_back(build_scene(list, margin, check_scale, 1), drawn)) {
+        std::swap(gx.frozen, list);
+        const int saved_scale = g_scale, saved_margin = g_margin;
+        g_scale_forced = check_scale;
+        render_frame(margin);
+        g_scale_forced = 0;
+        std::swap(gx.frozen, list);
+        const Gpu3dScene right = scene_of_pixels(g_back, check_scale, margin);
+        size_t wrong = 0;
+        for (size_t i = 0; i < right.pixels.size(); i++) wrong += drawn[i] != right.pixels[i];
+        differ = double(wrong) / double(right.pixels.size());
+        g_scale = saved_scale, g_margin = saved_margin;
+        fit_buffers();
+    }
+    g_backend = saved_backend;
+    g_smooth_textures = saved_smooth;
+    g_host_textures.resize(host_textures);
+    std::copy(io.begin(), io.end(), memory().io.data());
+    return differ;
 }
 
 void gpu3d_irq_check() {
@@ -3824,9 +4444,16 @@ void gpu3d_irq_check() {
     if (reg32(0x600) >> 30 & 3) raise_irq(1u << 21);
 }
 
-const uint16_t* gpu3d_line_color(uint32_t line) { return g_native.color.data() + line * kScreenWidth; }
-const uint8_t* gpu3d_line_alpha(uint32_t line) { return g_native.alpha.data() + line * kScreenWidth; }
+const uint16_t* gpu3d_line_color(uint32_t line) {
+    ensure_native();
+    return g_native.color.data() + line * kScreenWidth;
+}
+const uint8_t* gpu3d_line_alpha(uint32_t line) {
+    ensure_native();
+    return g_native.alpha.data() + line * kScreenWidth;
+}
 const uint8_t* gpu3d_line_sprite(uint32_t line) {
+    ensure_native();
     if (g_native.sprite.size() != g_native.color.size()) return nullptr;
     return g_native.sprite.data() + line * kScreenWidth;
 }

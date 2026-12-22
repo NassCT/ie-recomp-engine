@@ -638,8 +638,11 @@ int text_hd_value(uint32_t tag, float fx, float fy) {
     const HdFont* font = g_font_for[slot].load(std::memory_order_acquire);
     const HdGlyph* hd = font ? font->glyphs[g->index].load(std::memory_order_acquire) : nullptr;
     if (!hd) return -1;
-    const int x = int((float(tag & 0x3F) + fx) * kSuper);
-    const int y = int((float((tag >> 8) & 0xFF) + fy) * kSuper);
+    // Never past the pixel's own samples: at the very end of one the sum may round up to the next
+    // (raster.comp.hlsl, sample_letters, works it out the same way).
+    const int col = int(tag & 0x3F), row = int((tag >> 8) & 0xFF);
+    const int x = std::min(int((float(col) + fx) * kSuper), col * kSuper + kSuper - 1);
+    const int y = std::min(int((float(row) + fy) * kSuper), row * kSuper + kSuper - 1);
     if (x < 0 || y < 0 || x >= hd->w || y >= hd->h) return 0;
     return hd->value[size_t(y) * hd->w + x];
 }

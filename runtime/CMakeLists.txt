@@ -84,10 +84,12 @@ add_library(ntr-runtime STATIC
     src/diag.cpp
     src/discord.cpp
     src/fiber.cpp
+    src/frame_dump.cpp
     src/game_files.cpp
     src/game_layer.cpp
     src/gpu2d.cpp
     src/gpu3d.cpp
+    src/gpu3d_native.cpp
     src/hle.cpp
     src/match_ai.cpp
     src/match_ai_hooks.cpp
@@ -95,6 +97,7 @@ add_library(ntr-runtime STATIC
     src/button_play.cpp
     src/wide_touch.cpp
     src/host.cpp
+    src/host_native3d.cpp
     src/interp.cpp
     src/io.cpp
     src/irq.cpp
@@ -107,8 +110,10 @@ add_library(ntr-runtime STATIC
     src/mods_native_manifest.cpp
     src/ie1_online_hooks.cpp
     src/ie2_online_hooks.cpp
+    src/online_session.cpp
     src/online_start.cpp
     src/online_start_state.cpp
+    src/online_state.cpp
     src/ie1_sprite_sheet.cpp
     src/online_bridge.cpp
     src/pool.cpp

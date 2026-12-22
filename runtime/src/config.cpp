@@ -106,6 +106,13 @@ upscaler = off
 ; d3d12 (Windows only).
 ; If the chosen one does not open, the game uses the default. Read when the game opens.
 api = auto
+; What draws the 3D: software (the processor, the reference) or gpu (the graphics card: any 3D
+; resolution at nearly no cost for the processor; being tested). gpu needs api = auto, vulkan
+; or d3d12; when the card or its driver cannot do it, the processor draws, and the log says why.
+renderer = software
+; True anti-aliasing with renderer = gpu: the 3D is drawn 2, 3 or 4 times finer in both
+; directions and averaged. off, 2, 3 or 4.
+supersampling = off
 ; Scale only by whole multiples, with black bars around (with layout = stacked, side-by-side,
 ; or second_window).
 integer_scale = false
@@ -422,6 +429,14 @@ upscaler = off
 ; vulkan et d3d12 (Windows seulement). Si celle choisie ne s'ouvre pas, le jeu prend celle par défaut.
 ; Pris en compte à l'ouverture du jeu.
 api = auto
+; Ce qui dessine la 3D : software (le processeur, la référence) ou gpu (la carte graphique :
+; n'importe quelle résolution 3D presque sans coût pour le processeur ; en test). gpu demande
+; api = auto, vulkan ou d3d12 ; si la carte ou son pilote n'y arrive pas, le processeur dessine
+; et le journal dit pourquoi.
+renderer = software
+; Vrai anticrénelage avec renderer = gpu : la 3D est dessinée 2, 3 ou 4 fois plus fine dans les
+; deux sens, puis moyennée. off (désactivé), 2, 3 ou 4.
+supersampling = off
 ; Agrandir seulement en multiples entiers, avec des bandes noires autour (avec
 ; layout = stacked, side-by-side ou second_window).
 integer_scale = false

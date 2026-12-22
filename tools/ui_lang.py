@@ -515,7 +515,7 @@ def check(root: Path = ROOT, catalogue: Path | None = None, header: Path | None 
         header_stale=not header.is_file() or header.read_text(encoding="utf-8") != render_header(entries, lang),
         lang=lang,
         total=len(texts),
-        no_glyph=[] if lang in LANGUAGES else [en for en, tr in entries.items() if undrawable(tr)],
+        no_glyph=[en for en, tr in entries.items() if undrawable(tr)],
     )
 
 

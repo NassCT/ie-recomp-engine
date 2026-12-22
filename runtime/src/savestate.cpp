@@ -31,7 +31,9 @@
 #include <ctime>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <system_error>
+#include <utility>
 
 #include <ntr/registry.h>
 #include <ntr/runtime.h>
@@ -63,7 +65,7 @@ bool to_local_time(std::time_t when, std::tm& out) {
 }
 
 // What the main fiber has to do at the next hand-over.
-enum class Request { None, Save, Load, RewindCapture, RewindStep, GoalReplayBegin, GoalReplaySync, GoalReplayEnd, FreshKeep, FreshLoad };
+enum class Request { None, Save, Load, RewindCapture, RewindStep, GoalReplayBegin, GoalReplaySync, GoalReplayEnd, FreshKeep, FreshLoad, MomentKeep, MomentLoad };
 Request g_request = Request::None;
 int g_request_slot = 1;
 
@@ -787,7 +789,56 @@ void fresh_load() {
     rewind_clear();
     g_savestate_loaded = true;
 }
+
+// --- the session's exact moment -------------------------------------------------------------
+std::function<void(std::vector<uint8_t>&&)> g_moment_kept;
+std::function<void(bool)> g_moment_done;
+std::vector<uint8_t> g_moment;
+
+void moment_keep() {
+    static size_t size = 0;
+    bool ok = false;
+    std::string error;
+    std::vector<uint8_t> payload = capture_payload(size + 4096, ok, error);
+    size = payload.size();
+    if (!ok) {
+        NTR_LOG("[state] this moment cannot be kept: %s\n", error.c_str());
+        payload.clear();
+    }
+    std::exchange(g_moment_kept, nullptr)(std::move(payload));
+}
+
+void moment_load() {
+    std::vector<uint8_t> payload = std::exchange(g_moment, {});
+    std::string error;
+    const bool ok = apply_payload(payload, error);
+    if (ok) {
+        rtc_start_now();
+        rewind_clear();
+        g_savestate_loaded = true;
+    } else {
+        NTR_LOG("[state] the moment cannot be loaded: %s\n", error.c_str());
+    }
+    std::exchange(g_moment_done, nullptr)(ok);
+}
 }  // namespace
+
+bool moment_request_keep(std::function<void(std::vector<uint8_t>&&)> kept) {
+    if (g_request != Request::None) return false;
+    g_moment_kept = std::move(kept);
+    post_request(Request::MomentKeep);
+    return true;
+}
+
+bool moment_request_load(std::vector<uint8_t> moment, std::function<void(bool)> done) {
+    if (g_request != Request::None) return false;
+    g_moment = std::move(moment);
+    g_moment_done = std::move(done);
+    post_request(Request::MomentLoad);
+    return true;
+}
+
+uint64_t savestate_build_id() { return build_fingerprint(); }
 
 FreshState fresh_state() { return g_fresh_status; }
 void fresh_state_request_keep() { post_request(Request::FreshKeep); }
@@ -816,6 +867,8 @@ void savestate_run(Fiber* game) {
             case Request::GoalReplayEnd: goal_replay_end(); break;
             case Request::FreshKeep: fresh_keep(); break;
             case Request::FreshLoad: fresh_load(); break;
+            case Request::MomentKeep: moment_keep(); break;
+            case Request::MomentLoad: moment_load(); break;
             case Request::None: break;
         }
     }

@@ -71,6 +71,11 @@ file(WRITE "${CMAKE_BINARY_DIR}/icon.rc"
     "// Made by CMakeLists.txt from game/icon.rc's model: the icon of NTR_GAME.\n"
     "1 ICON \"${NTR_ICON}\"\n")
 
+# The comparison of the two 3D renderers (not in the kit, which has no tools/gpu3d_compare).
+if(NOT ANDROID AND EXISTS "${CMAKE_SOURCE_DIR}/tools/gpu3d_compare/CMakeLists.txt")
+    add_subdirectory(tools/gpu3d_compare)
+endif()
+
 # Where ntr-recomp writes the generated C++ (tools/analyze.py manifest,
 # docs/development/DEVELOPMENT.md). Without generated code there is no game target.
 set(NTR_GENERATED_DIR "${CMAKE_SOURCE_DIR}/build/recomp/gen" CACHE PATH "ntr-recomp output directory")
