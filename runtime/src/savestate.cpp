@@ -270,7 +270,7 @@ void verify_roundtrip(const std::vector<uint8_t>& loaded) {
     io.record_sections(&marks);
     serialize_all(io);
     if (!io.ok()) {
-        NTR_LOG("[state] roundtrip: capture failed: %s\n", io.error().c_str());
+        NTR_LOG("[state] roundtrip: no capture (%s)\n", io.error().c_str());
         return;
     }
     bool same = again.size() == loaded.size();
