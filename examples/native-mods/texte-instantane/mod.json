@@ -1,0 +1,17 @@
+{
+  "id": "texte-instantane",
+  "version": "1.0.0",
+  "api_version": 1,
+  "name": "Texte instantané",
+  "description": "Dialogue pages appear at once instead of letter by letter.",
+  "games": ["YEEF", "YEEP", "YEEI", "YEES"],
+  "library": {
+    "windows": "native/texte_instantane.dll",
+    "linux": "native/texte_instantane.so",
+    "macos": "native/texte_instantane.dylib"
+  },
+  "hooks": {
+    "*": ["0x02057e80"]
+  },
+  "dependencies": []
+}

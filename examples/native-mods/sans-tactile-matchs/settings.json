@@ -1,0 +1,48 @@
+{
+  "settings": [
+    {
+      "id": "matches",
+      "label": {
+        "en": "Matches with the buttons",
+        "fr": "Matchs aux boutons",
+        "it": "Partite con i pulsanti",
+        "ja": "試合をボタンで操作",
+        "es": "Partidos con los botones",
+        "de": "Spiele mit den Tasten"
+      },
+      "hint": {
+        "en": "In a match: the D-pad makes the ball holder run, A passes (or sends a player at the ball), B shoots, L, X and R pick a duel command. The stylus still works.",
+        "fr": "En match : la croix fait courir le porteur du ballon, A passe (ou envoie un joueur sur le ballon), B tire, L, X et R choisissent une commande de duel. Le stylet marche toujours.",
+        "it": "In partita: la croce fa correre chi ha la palla, A passa (o manda un giocatore sulla palla), B tira, L, X e R scelgono un comando del duello. Lo stilo funziona sempre.",
+        "ja": "試合中：十字ボタンでボールを持つ選手が走り、A でパス（またはボールを取りに行く）、B でシュート、L・X・R でデュエルのコマンドを選びます。タッチペンもそのまま使えます。",
+        "es": "En un partido: la cruceta hace correr al que lleva el balón, A pasa (o manda a un jugador a por el balón), B tira, L, X y R eligen un comando del duelo. El lápiz sigue funcionando.",
+        "de": "Im Spiel: Das Steuerkreuz lässt den Ballführer laufen, A passt (oder schickt einen Spieler zum Ball), B schießt, L, X und R wählen einen Duellbefehl. Der Stift funktioniert weiterhin."
+      },
+      "default": "on",
+      "options": [
+        {
+          "id": "on",
+          "label": {
+            "en": "On",
+            "fr": "Activé",
+            "it": "Attivo",
+            "ja": "オン",
+            "es": "Activado",
+            "de": "An"
+          }
+        },
+        {
+          "id": "off",
+          "label": {
+            "en": "Off",
+            "fr": "Désactivé",
+            "it": "Disattivato",
+            "ja": "オフ",
+            "es": "Desactivado",
+            "de": "Aus"
+          }
+        }
+      ]
+    }
+  ]
+}

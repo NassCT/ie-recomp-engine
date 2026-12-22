@@ -1,0 +1,40 @@
+{
+  "id": "gains-x2",
+  "version": "1.0.0",
+  "api_version": 1,
+  "name": "Gains ×2",
+  "description": "More experience, prestige and friendship after a match (×2 or ×3, off by default).",
+  "games": [
+    "YEEF",
+    "YEEP",
+    "YEEI",
+    "YEES"
+  ],
+  "library": {
+    "windows": "native/gains_x2.dll",
+    "linux": "native/gains_x2.so",
+    "macos": "native/gains_x2.dylib"
+  },
+  "hooks": {
+    "*": [
+      "0x02082150"
+    ],
+    "YEEF": [
+      "ov059:0x021675e4",
+      "ov059:0x02169368"
+    ],
+    "YEEP": [
+      "ov059:0x02167084",
+      "ov059:0x02168e08"
+    ],
+    "YEEI": [
+      "ov059:0x021673e4",
+      "ov059:0x02169168"
+    ],
+    "YEES": [
+      "ov059:0x021674c4",
+      "ov059:0x02169248"
+    ]
+  },
+  "dependencies": []
+}

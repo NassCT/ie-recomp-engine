@@ -1,0 +1,48 @@
+{
+  "settings": [
+    {
+      "id": "instant",
+      "label": {
+        "en": "Instant text",
+        "fr": "Texte instantané",
+        "it": "Testo istantaneo",
+        "ja": "テキストを一瞬で表示",
+        "es": "Texto instantáneo",
+        "de": "Sofortiger Text"
+      },
+      "hint": {
+        "en": "Each page of a dialogue appears at once instead of letter by letter.",
+        "fr": "Chaque page d’un dialogue s’affiche d’un coup au lieu de lettre par lettre.",
+        "it": "Ogni pagina di un dialogo appare subito invece che lettera per lettera.",
+        "ja": "会話の各ページが、一文字ずつではなく一度に表示されます。",
+        "es": "Cada página de un diálogo aparece de golpe en lugar de letra por letra.",
+        "de": "Jede Seite eines Dialogs erscheint auf einmal statt Buchstabe für Buchstabe."
+      },
+      "default": "on",
+      "options": [
+        {
+          "id": "on",
+          "label": {
+            "en": "On",
+            "fr": "Activé",
+            "it": "Attivo",
+            "ja": "オン",
+            "es": "Activado",
+            "de": "An"
+          }
+        },
+        {
+          "id": "off",
+          "label": {
+            "en": "Off",
+            "fr": "Désactivé",
+            "it": "Disattivato",
+            "ja": "オフ",
+            "es": "Desactivado",
+            "de": "Aus"
+          }
+        }
+      ]
+    }
+  ]
+}

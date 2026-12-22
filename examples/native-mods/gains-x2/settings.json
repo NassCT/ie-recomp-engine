@@ -1,0 +1,114 @@
+{
+  "settings": [
+    {
+      "id": "experience",
+      "label": {
+        "en": "Experience after a match",
+        "fr": "Expérience après un match",
+        "it": "Esperienza dopo una partita",
+        "ja": "試合後の経験値",
+        "es": "Experiencia tras un partido",
+        "de": "Erfahrung nach einem Spiel"
+      },
+      "hint": {
+        "en": "Multiplies the experience the players get on the bonus screen after a match.",
+        "fr": "Multiplie l’expérience que les joueurs gagnent sur l’écran des bonus après un match.",
+        "it": "Moltiplica l’esperienza che i giocatori ottengono nella schermata dei bonus dopo una partita.",
+        "ja": "試合後のボーナス画面で選手が得る経験値を倍にします。",
+        "es": "Multiplica la experiencia que ganan los jugadores en la pantalla de bonificaciones tras un partido.",
+        "de": "Vervielfacht die Erfahrung, die die Spieler nach einem Spiel auf dem Bonusbildschirm erhalten."
+      },
+      "default": "off",
+      "options": [
+        {
+          "id": "off",
+          "label": {
+            "en": "Off",
+            "fr": "Désactivé",
+            "it": "Disattivato",
+            "ja": "オフ",
+            "es": "Desactivado",
+            "de": "Aus"
+          }
+        },
+        {
+          "id": "x2",
+          "label": {
+            "en": "×2",
+            "fr": "×2",
+            "it": "×2",
+            "ja": "×2",
+            "es": "×2",
+            "de": "×2"
+          }
+        },
+        {
+          "id": "x3",
+          "label": {
+            "en": "×3",
+            "fr": "×3",
+            "it": "×3",
+            "ja": "×3",
+            "es": "×3",
+            "de": "×3"
+          }
+        }
+      ]
+    },
+    {
+      "id": "points",
+      "label": {
+        "en": "Prestige and friendship after a match",
+        "fr": "Prestige et amitié après un match",
+        "it": "Prestigio e amicizia dopo una partita",
+        "ja": "試合後のイナズマポイントと友情ポイント",
+        "es": "Prestigio y amistad tras un partido",
+        "de": "Prestige und Freundschaft nach einem Spiel"
+      },
+      "hint": {
+        "en": "Multiplies the prestige points and the friendship points the bonus screen gives after a match.",
+        "fr": "Multiplie les points de prestige et les points d’amitié que donne l’écran des bonus après un match.",
+        "it": "Moltiplica i punti prestigio e i punti amicizia della schermata dei bonus dopo una partita.",
+        "ja": "試合後のボーナス画面でもらえるポイントと友情ポイントを倍にします。",
+        "es": "Multiplica los puntos de prestigio y de amistad que da la pantalla de bonificaciones tras un partido.",
+        "de": "Vervielfacht die Prestige- und Freundschaftspunkte, die der Bonusbildschirm nach einem Spiel gibt."
+      },
+      "default": "off",
+      "options": [
+        {
+          "id": "off",
+          "label": {
+            "en": "Off",
+            "fr": "Désactivé",
+            "it": "Disattivato",
+            "ja": "オフ",
+            "es": "Desactivado",
+            "de": "Aus"
+          }
+        },
+        {
+          "id": "x2",
+          "label": {
+            "en": "×2",
+            "fr": "×2",
+            "it": "×2",
+            "ja": "×2",
+            "es": "×2",
+            "de": "×2"
+          }
+        },
+        {
+          "id": "x3",
+          "label": {
+            "en": "×3",
+            "fr": "×3",
+            "it": "×3",
+            "ja": "×3",
+            "es": "×3",
+            "de": "×3"
+          }
+        }
+      ]
+    }
+  ]
+}

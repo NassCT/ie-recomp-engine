@@ -165,11 +165,25 @@ cmake -S examples/native-mods -B build/native-mods && cmake --build build/native
 | **Sans tactile** (`sans-tactile`) | IE1 (EU) | Le **clavier du nom** d'une nouvelle partie n'écrit qu'au toucher sur DS (la croix déplace un curseur, A ne fait rien) : le mod lit le curseur du jeu et **A touche la touche** dessous. Sur le terrain, **Select touche l'icône du sac** où que le joueur l'ait mise, trouvée par un **crochet « avant » sur `FieldMenu_OnTouch`**. Sur « Sortez votre stylet ! » avant un match, **A touche l'écran**, repéré par des crochets sur les méthodes de cet écran (overlay 66, par cartouche dans `mod.json`). Chaque partie est une option |
 | **Marche rapide** (`marche-rapide`) | IE1 (EU) | `on_frame` et la mémoire : le pas du chef d'équipe est multiplié (×1,25, ×1,5, ×2) tant qu'aucun script d'événement ne tourne ; les murs arrêtent toujours la marche |
 | **Debug overlay** (`debug-overlay`) | IE1, IE2 | un **crochet « après » sur `FS_OpenFileEx`** (les derniers fichiers ouverts, lus dans les arguments) et un crochet « avant » sur `FS_StartOverlay`, les overlays en place, la position du chef d'équipe, dessinés avec `draw_text` |
+| **Sans tactile — matchs** (`sans-tactile-matchs`) | IE1 (EU) | Un **match sans stylet**. Sur DS, chaque action d'un match est un toucher : un tracé depuis le porteur du ballon, un toucher sur un coéquipier (passe), sur le but (tir), sur le ballon, et les commandes des duels sont des boutons tactiles. Un **crochet « avant » sur une méthode de l'écran de jeu du match** (`ov001`, appelée à chaque mise à jour ; `r0` est l'écran, `+8` l'état du match) dit au mod qu'un match est en cours ; `on_input` change alors les boutons en ces touchers, calculés à chaque image à partir des joueurs, du ballon et de la caméra en mémoire : **croix** = le porteur court dans ce sens, **A** = passe au coéquipier que montre la croix (ou au meilleur vers le but ; aussi pour l'engagement, les corners et les coups francs), **B** = tir, **A** sans le ballon = notre joueur le plus proche va le chercher, **L / X / R** = commande de gauche, du milieu, de droite d'un duel ou d'un choix de tir. Le stylet marche toujours |
+| **Texte instantané** (`texte-instantane`) | IE1 (EU) | Un **crochet de remplacement** (`IE_HOOK_REPLACE`) sur la routine qui écrit les lettres d'un dialogue (`0x02057e80`) : il relance l'original (`call_original`, arguments remis avec `reg_set`) jusqu'à ce que les drapeaux de la fenêtre disent que la page est pleine ; chaque page s'affiche donc d'un coup. Le jeu écrit toujours chaque lettre ; une pause écrite dans le texte est gardée. Une option le coupe (`hook_enable`) |
+| **Gains ×2** (`gains-x2`) | IE1 (EU) | Deux options, **désactivées par défaut** (×2, ×3) : l'**expérience** de l'écran des bonus après un match (`ov059`), par un crochet « avant » sur la routine qui ajoute de l'expérience à un joueur (`0x02082150`, `r2` multiplié avec `reg_set`), et les **points de prestige et d'amitié** de cet écran, par des crochets « avant » sur sa machine à états (multipliés dans l'objet de l'écran avec `write32` juste avant que le jeu les ajoute à la sauvegarde). Le jeu plafonne toujours les totaux |
 
 Vérifié sur IE1 français (`YEEF`, `tools/tests/test_native_mods.py`) : les trois mods se chargent avec leurs 9
 crochets ; une nouvelle partie se joue jusqu'au terrain avec les seuls boutons (le clavier tapé avec A) ; Select
 ouvre le sac ; le chef d'équipe va 1,5 et 2 fois plus loin dans le même nombre d'images (mesuré : 12056 → 18234 →
 24112 unités en 40 images). La partie « stylet » de Sans tactile n'est pas encore vérifiée en match.
+
+Les trois mods plus récents, sur la même compilation :
+- **Texte instantané** : le premier dialogue du terrain montre toute sa première page (trois lignes, 89 lettres) 6 images après A,
+  contre aucune sans le mod (une lettre toutes les 2 images).
+- **Gains ×2** : un outil de test (`tools/tests/native_mods/xp_caller.c`) appelle la routine d'expérience depuis un
+  crochet, comme l'écran des bonus : 100 points en donnent 200 au premier joueur de l'équipe avec `experience = x2`, 100 avec les options
+  désactivées. La partie prestige et amitié n'est pas encore vérifiée dans un vrai match (il faut le jouer jusqu'au
+  bout).
+- **Sans tactile — matchs** (avec une sauvegarde de test locale avant un match amical, `IE1_MATCH_SAVE` ; sauté
+  sans elle) : A joue l'engagement (le ballon part ; sans le mod il attend un toucher), la croix fait courir le
+  porteur, L choisit la commande de gauche du duel qui suit.
 
 ## Écrire le sien
 
@@ -187,7 +201,16 @@ ouvre le sac ; le chef d'équipe va 1,5 et 2 fois plus loin dans le même nombre
 - Android ne charge pas encore de mods natifs (le code doit y être signé dans l'appli).
 - Un crochet se pose sur l'**entrée** d'une fonction ; changer le milieu d'une fonction veut dire la remplacer
   entière.
-- Le launcher montre un mod natif comme les autres ; un badge « code » et la liste des fonctions accrochées sont
-  prévus.
 - Un mod natif est du code qui tourne avec les droits du jeu : n'installer que des mods dont on a confiance dans
-  la source (les exemples fournissent la leur).
+  la source (les exemples fournissent la leur). La page Mods du launcher (branche `dev` du launcher, pas encore publiée) marque un mod
+  natif d'un **badge « code »**, liste les **fonctions qu'il accroche** et ses dépendances (lues dans `mod.json`),
+  refuse celui qui ne peut pas tourner sur ce PC (un `.zip`, pas de bibliothèque pour ce système, une API de mods
+  plus récente que le kit, un kit sans mods natifs) et **demande la confiance** la première fois qu'une version
+  d'un mod natif est activée (une nouvelle version de la bibliothèque redemande).
+- Adresses : les mods d'exemple nomment la plupart des fonctions par leur adresse. Elles sont mesurées sur IE1
+  français (`YEEF`) ; le programme principal est le même sur les quatre cartouches européennes et les overlays et
+  données ne bougent que d'un décalage constant (`docs/online/IE1-HOOKS.md`), que les mods appliquent, mais seul
+  `YEEF` est vérifié par les tests.
+- Sans tactile — matchs ne couvre pas encore les zones de penalty, le placement d'un joueur avant un coup de pied
+  arrêté (« Placez un joueur près du ballon »), ni les écrans après un but et à la mi-temps (les toucher, ou
+  prendre le stylet) ; les matchs d'IE2 demandent leurs propres adresses.
