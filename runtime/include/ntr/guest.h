@@ -200,6 +200,23 @@ void trace_enter(uint32_t addr);
 #define NTR_ENTER(addr) ((void)0)
 #endif
 
+// Native mods (runtime/src/mod_hooks.cpp, docs/mods/NATIVE-MODS.md). Every translated routine
+// has a slot; its entry tests the slot's byte and, while a mod hooks it, hands the call to the
+// mod dispatcher with the routine's own code (`inner`) to run as the original. Without any
+// hook this is one load and one well-predicted branch per call. Builds made with
+// NTR_NO_MOD_HOOKS compile the test away.
+extern uint8_t g_mod_hook_flags[];
+void mod_hook_dispatch(Cpu& c, uint32_t slot, GuestFn inner);
+#ifdef NTR_NO_MOD_HOOKS
+#define NTR_HOOK_GATE(slot, inner) ((void)0)
+#else
+#define NTR_HOOK_GATE(slot, inner)                         \
+    if (::ntr::g_mod_hook_flags[slot]) [[unlikely]] {      \
+        ::ntr::mod_hook_dispatch(c, slot, &inner);         \
+        return;                                            \
+    }
+#endif
+
 // Lets emulated time and interrupts advance; called on backward branches so that busy
 // loops see the hardware move.
 void poll(Cpu& c);

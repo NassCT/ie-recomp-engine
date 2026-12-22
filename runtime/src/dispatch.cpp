@@ -162,4 +162,14 @@ void call_address(Cpu& c, uint32_t target) {
 
 void call_indirect(Cpu& c, uint32_t target) { call_address(c, target); }
 
+// The entry of a routine that a native mod hooks (NTR_HOOK_GATE): the mods' dispatcher
+// (mod_hooks.cpp) when one is installed, else the routine as is.
+using ModHookDispatcher = void (*)(Cpu& c, uint32_t slot, GuestFn inner);
+ModHookDispatcher g_mod_hook_dispatcher = nullptr;
+
+void mod_hook_dispatch(Cpu& c, uint32_t slot, GuestFn inner) {
+    if (g_mod_hook_dispatcher) g_mod_hook_dispatcher(c, slot, inner);
+    else inner(c);
+}
+
 }  // namespace ntr

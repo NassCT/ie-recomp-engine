@@ -216,6 +216,8 @@ class RecompSemanticsTest(unittest.TestCase):
                 'void call_indirect(Cpu&, uint32_t) {}\n'
                 'void poll(Cpu&) {}\n'
                 'void log_printf(const char*, ...) {}\n'
+                'uint8_t g_mod_hook_flags[64];\n'  # native mod hooks (NTR_HOOK_GATE): none here
+                'void mod_hook_dispatch(Cpu& c, uint32_t, GuestFn inner) { inner(c); }\n'
                 '}\n'
                 'int main() {\n'
                 '    using namespace ntr;\n'

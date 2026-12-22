@@ -12,7 +12,7 @@ The tables (data_iz/logic/fr/, documented in docs/modding/IE2-DATA.md):
                 must have ({"technique": id}, {"element": ...} or {"list": n}); names in command.STR
   cmd_cond.dat  12 bytes a list (64): the players a technique's partners must be taken from ({"list": n})
   unitno.dat    2 bytes a player: its number in the teams ("uid")
-  team.pkb      320 bytes a team (305): name, formation, kit, equipment, captain, 32 places (uid, shirt number)
+  team.pkb      320 bytes a team (305): name, number, formation, kit, equipment, captain, 32 places (uid, shirt number)
   ../games.dat  48 bytes a match (512): the opponent (a team number), its level, the field, the rule,
                 the half it starts in, the "VS" screen, the music and the script of the match
   gamerule.dat  72 bytes a match rule (256): the length of the first half
@@ -193,7 +193,8 @@ def teams(team: bytes, unit: bytes, uids: bytes) -> list[dict]:
             uid = struct.unpack_from("<H", r, 0x40 + i * 8)[0]
             if uid:
                 members.append({"uid": uid, "number": r[0x42 + i * 8], "player": who(uid)})
-        out.append({"id": k, "name": name, "formation": struct.unpack_from("<H", r, 0x22)[0],
+        out.append({"id": k, "name": name, "number": struct.unpack_from("<H", r, 0x20)[0],
+                    "formation": struct.unpack_from("<H", r, 0x22)[0],
                     "kit": struct.unpack_from("<H", r, 0x26)[0],
                     "equipment": list(struct.unpack_from("<3H", r, 0x30)), "captain": captain,
                     "captain_name": who(captain), "members": members})
@@ -629,20 +630,25 @@ def read(image: Path, base: Path | None):
     return get, rom
 
 
+def export(get) -> dict:
+    """Every table of the game (or of a mod, through read()'s get) as the JSON document of `export`."""
+    unit, uids = get("unitbase.dat"), get("unitno.dat")
+    return {"players": players(unit, get("unitstat.dat"), uids, get("usearch.dat")),
+            "techniques": techniques(get("command.dat"), get("command.STR")),
+            "partner_lists": partner_lists(get("cmd_cond.dat"), unit, uids),
+            "teams": teams(get("team.pkb"), unit, uids),
+            "formations": formations(get("fmt.pkb", COMMON)),
+            "matches": matches(get("games.dat", COMMON), get("team.pkb")),
+            "rules": rules(get("gamerule.dat")),
+            "items": items(get("item.dat")),
+            "shops": shops(get("shop.dat"), get("shopname.dat"), get("item.dat")),
+            "transfer_prices": prices(get("HeadhuntData.dat", COMMON)),
+            "search_prices": prices(get("ScoutData.dat", COMMON))}
+
+
 def cmd_export(args) -> int:
     get, rom = read(args.image, args.mod)
-    unit, uids = get("unitbase.dat"), get("unitno.dat")
-    doc = {"players": players(unit, get("unitstat.dat"), uids, get("usearch.dat")),
-           "techniques": techniques(get("command.dat"), get("command.STR")),
-           "partner_lists": partner_lists(get("cmd_cond.dat"), unit, uids),
-           "teams": teams(get("team.pkb"), unit, uids),
-           "formations": formations(get("fmt.pkb", COMMON)),
-           "matches": matches(get("games.dat", COMMON), get("team.pkb")),
-           "rules": rules(get("gamerule.dat")),
-           "items": items(get("item.dat")),
-           "shops": shops(get("shop.dat"), get("shopname.dat"), get("item.dat")),
-           "transfer_prices": prices(get("HeadhuntData.dat", COMMON)),
-           "search_prices": prices(get("ScoutData.dat", COMMON))}
+    doc = export(get)
     args.out.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{len(doc['players'])} players, {len(doc['techniques'])} techniques, {len(doc['teams'])} teams, "
           f"{len(doc['matches'])} matches, {len(doc['items'])} items, {len(doc['shops'])} shops in {args.out}")

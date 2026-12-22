@@ -245,6 +245,7 @@ std::string header(const Image& img, const Tally& tally) {
     for (const Module& m : img.modules) {
         for (const Routine& r : m.routines) {
             h += "void " + symbol(m, r) + "(ntr::Cpu& c);\n";
+            h += "void " + std::string(r.hook.empty() ? "body_" : "hle_") + symbol(m, r) + "(ntr::Cpu& c);\n";
             if (!r.hook.empty()) h += "void orig_" + symbol(m, r) + "(ntr::Cpu& c);\n";
         }
     }
@@ -262,7 +263,14 @@ std::string registry(const Image& img) {
         if (m.routines.empty()) continue;
         s += "const ntr::FuncEntry kFuncs_" + m.name + "[] = {\n";
         for (const Routine& r : m.routines) {
-            s += "    {" + hex(r.addr) + ", " + (r.thumb ? "1" : "0") + ", &" + symbol(m, r) + "},\n";
+            // Named routines carry their name, for native mods that hook them by name
+            // (the func_<address> names of ds-decomp are found by their address instead).
+            char generic[16];
+            std::snprintf(generic, sizeof generic, "func_%08x", r.addr);
+            const bool plain = r.name.find_first_of("\"\\") == std::string::npos;
+            const std::string name = r.name.empty() || r.name == generic || !plain ? "nullptr" : "\"" + r.name + "\"";
+            s += "    {" + hex(r.addr) + ", " + (r.thumb ? "1" : "0") + ", &" + symbol(m, r) + ", " +
+                 std::to_string(r.slot) + "u, " + name + "},\n";
         }
         s += "};\nconst uint32_t kCode_" + m.name + "[] = {";
         auto spans = m.code_spans();
@@ -274,7 +282,12 @@ std::string registry(const Image& img) {
                  ", " + std::to_string(m.routines.size()) + ", kCode_" + m.name + ", " + std::to_string(spans.size()) + "},\n";
         used++;
     }
-    return s + "}  // namespace\n\n" + table + "};\nconst uint32_t ntr::kRecompModuleCount = " + std::to_string(used) + ";\n";
+    size_t slots = 0;
+    for (const Module& m : img.modules) slots += m.routines.size();
+    // One byte per routine: non-zero while a native mod hooks it (runtime/src/mod_hooks.cpp).
+    return s + "}  // namespace\n\n" + table + "};\nconst uint32_t ntr::kRecompModuleCount = " + std::to_string(used) +
+           ";\nuint8_t ntr::g_mod_hook_flags[" + std::to_string(slots + 1) + "] = {};\nconst uint32_t ntr::kModHookSlots = " +
+           std::to_string(slots) + ";\n";
 }
 
 }  // namespace
@@ -312,6 +325,12 @@ int main(int argc, char** argv) {
         fs::create_directories(out);
         if (DiscoveryResult disc = discover_entries(img); !disc.converged) {
             throw std::runtime_error("entry discovery did not converge within " + std::to_string(disc.rounds) + " passes");
+        }
+
+        // Every routine gets its slot in the native mod hook table, in a stable order.
+        uint32_t slot = 0;
+        for (Module& m : img.modules) {
+            for (Routine& r : m.routines) r.slot = slot++;
         }
 
         Tally tally;

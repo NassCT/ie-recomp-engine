@@ -98,7 +98,7 @@ class FieldsTest(unittest.TestCase):
         struct.pack_into("<H", team, 0x2E, 7)
         struct.pack_into("<HBB", team, 0x40, 7, 10, 1)
         (t,) = ie2_data.teams(bytes(team), unit, uids)
-        self.assertEqual(t, {"id": 0, "name": "Raimon", "formation": 0, "kit": 0, "equipment": [0, 0, 0], "captain": 7, "captain_name": "Jean",
+        self.assertEqual(t, {"id": 0, "name": "Raimon", "number": 0, "formation": 0, "kit": 0, "equipment": [0, 0, 0], "captain": 7, "captain_name": "Jean",
                              "members": [{"uid": 7, "number": 10, "player": "Jean"}]})
         ie2_data.apply_teams(team, [{"id": 0, "formation": 6, "kit": 37, "equipment": [151, 151, 201], "members": [{"uid": 9, "number": 4}, {"uid": 7}]}])
         (t,) = ie2_data.teams(bytes(team), unit, uids)

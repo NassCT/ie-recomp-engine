@@ -450,6 +450,8 @@ class RecompWave3Test(unittest.TestCase):
                 'void slow_write8(uint32_t, uint8_t) {} void swi(Cpu&, uint32_t) {} void poll(Cpu&) {}\n'
                 'void call_indirect(Cpu&, uint32_t) { std::abort(); }\n'
                 '[[noreturn]] void unhandled(Cpu&, uint32_t, const char*) { std::abort(); }\n'
+                'uint8_t g_mod_hook_flags[64];\n'  # native mod hooks (NTR_HOOK_GATE): none here
+                'void mod_hook_dispatch(Cpu& c, uint32_t, GuestFn inner) { inner(c); }\n'
                 '}\n'
                 'int main() {\n'
                 '    auto run1 = [](uint32_t x) { ntr::Cpu c{}; c.r[0] = x; fn_main_02000000(c); return c.r[0]; };\n'

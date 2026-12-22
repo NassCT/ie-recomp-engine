@@ -49,6 +49,8 @@ uint32_t mrc(Cpu&, uint32_t cp, uint32_t op1, uint32_t crn, uint32_t crm, uint32
     return 77;
 }
 void call_indirect(Cpu& c, uint32_t t) { mix(18); mix(t); mix_state(c); c.r[0] ^= 0x5A5A; }
+// Native mod hooks (NTR_HOOK_GATE): no mod here; g_mod_hook_flags comes with registry.cpp.
+void mod_hook_dispatch(Cpu& c, uint32_t, GuestFn inner) { inner(c); }
 void trace_enter(uint32_t a) { mix(a); if (++g_entries > 200) throw Stop{}; }
 void poll(Cpu& c) { mix(19); mix_state(c); c.budget = 3; if (++g_polls > 20) throw Stop{}; }
 void exception_return(Cpu& c) { mix(20); mix_state(c); throw Stop{}; }

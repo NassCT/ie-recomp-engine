@@ -159,6 +159,7 @@
 #include "perf_warning.h"
 #include "res_auto.h"
 #include "known_dumps.h"
+#include "mods_native.h"
 #include "pxi.h"
 #include "runtime.h"
 #include "second_window.h"
@@ -1075,7 +1076,16 @@ bool auto_a() { return !online_rules() && (g_in.turbo_held || g_in.turbo_latched
 
 // DS buttons held this frame: player, scripts/bot, and auto A (3 frames down, 3 up, so the
 // game sees a fresh press each cycle).
-uint16_t held_buttons() {
+// What the native mods' input callbacks made of this frame's inputs (mod_input_tick).
+struct ModInput {
+    bool on = false;
+    uint16_t buttons = 0;
+    bool touching = false;
+    bool moved = false;  // the touch point is the mod's, not the player's
+    int x = 0, y = 0;
+} g_mod_in;
+
+uint16_t player_buttons() {
     const uint16_t turbo = auto_a() && (g_clock.frame / 3) % 2 == 0 ? uint16_t(bit(0)) : uint16_t(0);
     const uint16_t held = g_in.buttons | g_auto.buttons | turbo;
     if (!g_boot.on) return held;
@@ -1085,10 +1095,29 @@ uint16_t held_buttons() {
     return online::ie1_online_filter_buttons(held, g_boot.app, g_boot.overworld);
 }
 
-// The online start's autopilot has the controls: the stylus does not reach the game either.
-bool pen_down() {
+// The player's stylus. The online start's autopilot has the controls: the stylus does not reach
+// the game either.
+bool player_pen() {
     if (g_boot.on && g_boot.pilot.active()) return false;
     return g_in.touching || g_auto.touch || g_stylus.pen;
+}
+
+uint16_t held_buttons() { return g_mod_in.on ? g_mod_in.buttons : player_buttons(); }
+
+bool pen_down() { return g_mod_in.on ? g_mod_in.touching : player_pen(); }
+
+// Once a frame: the native mods see the player's inputs and may change what the game gets
+// (a button that taps the touch screen, a button that does something else...).
+void mod_input_tick() {
+    g_mod_in.on = false;
+    if (!mods_native_active()) return;
+    uint16_t buttons = player_buttons();
+    bool touching = player_pen();
+    int x = 0, y = 0;
+    widescreen_clamp_touch_4_3(g_in.touch_x, g_in.touch_y, x, y);
+    const int x0 = x, y0 = y;
+    if (!mods_native_input(buttons, touching, x, y)) return;
+    g_mod_in = {true, buttons, touching, x != x0 || y != y0, x, y};
 }
 
 // How far past the 4:3 edges of the bottom screen a touch can land: the widescreen columns of
@@ -5068,6 +5097,7 @@ void draw_imgui_overlays() {
     // chat's card has the same place.
     const bool draw_badge = online_hud.visible;
     const bool draw_online = online_rules();  // the chat, the players, the online menu
+    const bool draw_mods = !mods_native_draws().empty();  // native mods' overlays (ie_mod_api.h)
     const bool draw_loading = g_boot.on && g_boot.pilot.active();  // the online start's card
     // The automatic save's « Saved » (2.5 s, sliding in and out over 0.25 s).
     float saved_shown = 0;
@@ -5077,10 +5107,18 @@ void draw_imgui_overlays() {
     }
     const bool draw_saved = saved_shown > 0 || (g_autosave.on && g_autosave.save_screen);
     if (!draw_touch && !draw_banner && !draw_notice && !draw_chat && !draw_badge && !draw_online && !draw_loading &&
-        !draw_saved)
+        !draw_saved && !draw_mods)
         return;
     ensure_ui();
     ui::begin_overlay_frame(g_video.renderer);
+    if (draw_mods) {  // first: the game's own notices go over them
+        ImDrawList* list = ImGui::GetBackgroundDrawList();
+        for (const NativeDraw& d : mods_native_draws()) {
+            const ImU32 col = IM_COL32(d.rgba >> 24, (d.rgba >> 16) & 0xFF, (d.rgba >> 8) & 0xFF, d.rgba & 0xFF);
+            if (d.rect) list->AddRectFilled(ImVec2(d.x, d.y), ImVec2(d.x + d.w, d.y + d.h), col);
+            else list->AddText(ImVec2(d.x, d.y), col, d.text.c_str());
+        }
+    }
     if (draw_loading) {  // under the badge: the connection's state stays readable
         ui::online_loading(L("Entering the world"), L("Your online save is loading: you will be where you last saved."),
                            double(now) / 1e9);
@@ -6826,11 +6864,13 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     bot_exchange();
     drive_virtual_pad();
     stylus_tick();
+    mod_input_tick();
     discord_frame(g_clock.frame);
     tick_online();
     tick_online_boot();
     tick_online_autosave();
     online_save_tick();
+    mods_native_frame(g_clock.frame);
     apply_pokes();
     log_peek();
     const int margins[2] = {top_margin, bottom_margin};
@@ -6971,13 +7011,24 @@ uint16_t host_extkeys() {
 // The point the game gets: inside the 256x192 screen (see touch_reach).
 bool host_touch(int& x, int& y) {
     widescreen_clamp_touch_4_3(g_in.touch_x, g_in.touch_y, x, y);
+    if (g_mod_in.on && g_mod_in.moved) {
+        x = g_mod_in.x;
+        y = g_mod_in.y;
+    }
     return pen_down();
 }
 
 bool host_touch_wide(int& x, int& y) {
     widescreen_clamp_touch_wide(g_in.touch_x, g_in.touch_y, touch_reach(), x, y);
+    if (g_mod_in.on && g_mod_in.moved) {
+        x = g_mod_in.x;
+        y = g_mod_in.y;
+    }
     return pen_down();
 }
+
+// The online start's test (NTR_ONLINE_BOOT_TEST) plays like an online session: no native mods.
+bool host_online_session() { return online_rules() || online_boot_test(); }
 
 int host_touch_reach() { return touch_reach(); }
 

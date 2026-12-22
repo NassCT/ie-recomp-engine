@@ -53,6 +53,7 @@
 
 #include "game.h"
 #include "known_dumps.h"
+#include "mods_native.h"
 #include "runtime.h"
 
 namespace ntr {
@@ -106,6 +107,8 @@ struct Mod {
     std::string name;      // [mod] name from mod.ini, else the folder
     ModKey key;            // keys its options: the folder, then the names they had before
     std::vector<ModSetting> settings;  // from settings.json
+    bool native = false;   // has a mod.json: a native mod (mods_native.h)
+    NativeManifest manifest;
 };
 
 // A font set of hd/fonts.json, with the text_hd_load handle of each of its game fonts.
@@ -457,6 +460,25 @@ Mod scan_mod(const std::string& folder, const std::map<std::string, const NitroF
         }
     }
 
+    // mod.json: a native mod (code in a shared library, mods_native.h). It must be a folder:
+    // the library is loaded from the disk, never from inside a .zip.
+    if (const ModPackage::Entry* e = pkg.find(kNativeManifestFile); e && pkg.read(*e, bytes, error)) {
+        mod.native = true;
+        std::string problem;
+        if (!is_folder) {
+            mod.errors.push_back(L("a mod with code (mod.json) must be a folder, not a .zip"));
+        } else if (!native_manifest_parse(std::string(bytes.begin(), bytes.end()), native_platform(), mod.manifest, problem)) {
+            mod.errors.push_back(problem);
+        } else {
+            const auto& games = mod.manifest.games;
+            if (!games.empty() && std::find(games.begin(), games.end(), game_version().game_code) == games.end()) {
+                mod.errors.push_back(L("the mod is for another game (") + mod.manifest.games.front() + ")");
+            } else if (!fs::is_regular_file(fs_path(mods_dir() + folder + "/" + mod.manifest.library), ec)) {
+                mod.errors.push_back(L("the mod's library is missing: ") + mod.manifest.library);
+            }
+        }
+    }
+
     Scan scan{mod, pkg, by_path, overlays, verify, error};
     std::map<std::string, std::string> replaced_by;  // replaced target (lower case) -> entry path
     for (const ModPackage::Entry& e : pkg.entries()) {
@@ -480,12 +502,14 @@ Mod scan_mod(const std::string& folder, const std::map<std::string, const NitroF
             if (!has_suffix(lpath, ".wav") || lpath.find('/', 6) != std::string::npos) {
                 mod.warnings.push_back(e.path + L(" is not a music/<track>.wav file (ignored)"));
             }
+        } else if (starts_with(lpath, "native/") || starts_with(lpath, "src/")) {
+            // a native mod's libraries and their sources (mod.json)
         } else if (lpath.find('/') != std::string::npos) {
             mod.warnings.push_back(e.path + L(" is outside files/, overlays/, hd/ and music/ (ignored)"));
         }
         // Files beside mod.ini (readme, pictures) are not for the game.
     }
-    if (mod.files.empty() && mod.overlays.empty() && !mod.hd && !mod.music && mod.errors.empty()) {
+    if (mod.files.empty() && mod.overlays.empty() && !mod.hd && !mod.music && !mod.native && mod.errors.empty()) {
         mod.warnings.push_back(L("the mod changes nothing"));
     }
     return mod;
@@ -967,6 +991,22 @@ AppliedMods apply_mods() {
         return changed;
     });
     mods_apply_settings(host_config());
+    std::vector<NativeModSpec> native;
+    for (const Mod& mod : g_mods) {
+        if (!mod.errors.empty() || !mod.native) continue;
+        native.push_back({mod.folder, mods_dir() + mod.folder + "/", mod.manifest, mod.key, mod.settings});
+    }
+    if (mods_native_load(native, host_online_session()) > 0) {
+        // Their code changes the game: the savestates' folder lists them too (savestate.cpp).
+        const std::vector<std::string> loaded = mods_native_loaded();
+        for (const NativeModSpec& n : native) {
+            const std::string id = n.manifest.id + " " + n.manifest.version;
+            if (std::find(loaded.begin(), loaded.end(), id) == loaded.end()) continue;
+            for (const Mod& mod : g_mods) {
+                if (mod.folder == n.folder) g_changing.push_back(mod.version.empty() ? mod.name : mod.name + " v" + mod.version);
+            }
+        }
+    }
     if (files.empty() && overlays.empty()) return applied;
 
     for (const auto& [id, f] : files) {
@@ -1082,7 +1122,10 @@ void mods_apply() {
     text_hd_names_load();  // the technique names, as the mods leave them
 }
 
-void mods_shutdown() { mods_workers().shutdown(); }
+void mods_shutdown() {
+    mods_native_shutdown();
+    mods_workers().shutdown();
+}
 
 bool mods_saved_texts_should_start(bool overrides_text) {
 #ifdef NTR_IE3_JP_TEXT_HOOKS
@@ -1181,7 +1224,11 @@ void saved_text_fix(uint32_t text, uint32_t copy, uint32_t size) {
                stored.size(), replacement.size());
 }
 
-uint64_t mods_fingerprint() { return g_fingerprint.valid() ? g_fingerprint.get() : 0; }
+uint64_t mods_fingerprint() {
+    const uint64_t files = g_fingerprint.valid() ? g_fingerprint.get() : 0;
+    const uint64_t native = mods_native_fingerprint();  // savestates hold return addresses into their code
+    return native ? fnv(files ^ 0x6E6174697665ull, &native, sizeof native) : files;
+}
 
 const std::vector<std::string>& mods_changing_files() { return g_changing; }
 

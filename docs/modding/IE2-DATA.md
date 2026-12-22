@@ -115,7 +115,7 @@ Technique names are changed with the text tool ([`IE2-TEXT.md`](IE2-TEXT.md), `c
 | Offset | Size | Field |
 |---|---|---|
 | 0x00 | 32 | Name ("Raimon", "Royal Academy") |
-| 0x20 | 2 | Team number (1 Raimon, 2 Royal Academy, 3 Occulte...) |
+| 0x20 | 2 | Team number (1 Raimon, 2 Royal Academy, 3 Occulte...): `number` in the export, what `games.dat` names as the opponent |
 | 0x22 | 2 | Formation, probably: a number of `fmt.pkb` (Raimon 1, "4-4-2"; each "Néo" team has its team's, Kirkwood and "Bon vieux Kirkwood" both 9); the special matches (4 against 4) take theirs from `gamerule.dat` (0x06: 31, "(1-1-1)"), and changing this one does not change them |
 | 0x24 | 2 | ? (0x68) |
 | 0x26 | 2 | Kits: the first of the team's records in `data_iz/logic/wearset.dat` (Raimon 1, Royal Academy 5, Zeus 37). Checked in the game: with Zeus's 37, the opponent of the first match (team 70) wears Zeus's kit, on the field and in the portraits |

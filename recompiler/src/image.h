@@ -24,6 +24,7 @@ struct Routine {
     bool inner = false;      // entry inside another routine (shares its body)
     std::string name;
     std::string hook;        // HLE hook id, or empty
+    uint32_t slot = 0;       // index in the native mod hook table (ntr::g_mod_hook_flags)
 };
 
 struct Section {

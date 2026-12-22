@@ -1,0 +1,18 @@
+{
+  "id": "debug-overlay",
+  "version": "1.0.0",
+  "api_version": 1,
+  "name": "Debug overlay",
+  "description": "A panel with the files and overlays the game loads, for modders.",
+  "games": [],
+  "library": {
+    "windows": "native/debug_overlay.dll",
+    "linux": "native/debug_overlay.so",
+    "macos": "native/debug_overlay.dylib"
+  },
+  "hooks": [
+    "FS_OpenFileEx",
+    "FS_StartOverlay"
+  ],
+  "dependencies": []
+}

@@ -366,6 +366,7 @@ bool mods_music(const std::string& name, std::vector<uint8_t>& wav);  // safe fr
 // the field's size.
 void saved_text_fix(uint32_t text, uint32_t copy, uint32_t size);
 void mods_shutdown();
+bool host_online_session();  // an online session is on (fair play: no native mods)
 bool mods_saved_texts_should_start(bool overrides_text);
 bool mods_saved_texts_started();
 

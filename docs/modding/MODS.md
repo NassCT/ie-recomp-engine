@@ -64,7 +64,7 @@ share it as patches (**Patches** below, `tools/mod.py patch`).
 
 | Cannot (for now) | Why |
 |---|---|
-| The game's code (ARM9, overlay code) | the code was recompiled for the PC; changing its bytes would have no effect. The game checks this and refuses the mod |
+| The game's code (ARM9, overlay code) by its bytes | the code was recompiled for the PC; changing its bytes would have no effect. The game checks this and refuses the mod. To change the code, write a **native mod** instead: [`NATIVE-MODS.md`](../mods/NATIVE-MODS.md) |
 | Overlay 97 (IE2) | it is the copy protection (DS Protect), encrypted in the ROM (`NTR_PROTECTED_OVERLAY`, `game_<game>.h`) |
 | The ARM7, the banner and the header | the ARM7 is reimplemented on the PC; the others are not read by the game |
 
@@ -365,6 +365,7 @@ What file replacement can already do, and what is still missing in the port for 
 | **Sprite and image replacement** | yes, by replacing the file (`data_iz/pic2d`, `obj2d`, `spr`, `face2d`, `pic3d`) in the game's format | document the formats and have PNG converters |
 | **High-resolution textures (upscaling)** | yes for the 3D: packs by hash (`hd/textures/`, **HD textures** above), with `NTR_TEXTURE_DUMP` and `tools/hd_textures.py` | the same for the 2D composition (BGs, sprites) |
 | **Music replacement** | yes: WAV files by track or stream name (`music/`, **Music** above) | following the game's own fades and tempo |
+| **Randomizer** | yes: `tools/ie_randomizer.py` makes a data mod from a seed and options (techniques, opponents, formations, kits, shops, recruitment), IE2 and IE1 ([`RANDOMIZER.md`](RANDOMIZER.md)) | its page in the launcher (Mods › Randomizer), recruitment by place |
 | **Technique manager (Mini Hack style)** | partly: players (names, position, element, FP, TP, stats, techniques) and techniques (type, TP, power, element) as JSON and back into a mod with `tools/ie2_data.py` ([`IE2-DATA.md`](IE2-DATA.md)) | the fields not yet understood, and an editor with a window |
 
 Next infrastructure steps, in order:

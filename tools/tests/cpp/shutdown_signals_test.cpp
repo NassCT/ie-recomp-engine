@@ -25,6 +25,7 @@
 #include <ntr/registry.h>
 #include <ntr/runtime.h>
 
+#include "mods_native.h"
 #include "runtime.h"
 
 namespace ntr {
@@ -75,6 +76,12 @@ void text_hd_names_load() {}
 
 static const GameVersion kStubVersion{"BEEF", "ie2firestorm", "IE2 Firestorm", "Firestorm", "", "", "fr"};
 const GameVersion& game_version() { return kStubVersion; }
+// Native mods (mods_native.cpp): none in these tests.
+size_t mods_native_load(const std::vector<NativeModSpec>&, bool) { return 0; }
+uint64_t mods_native_fingerprint() { return 0; }
+std::vector<std::string> mods_native_loaded() { return {}; }
+void mods_native_shutdown() {}
+bool host_online_session() { return false; }
 bool select_game_version(const std::string& code) { return code == "BEEF"; }
 const GameVersion* game_versions(size_t& count) {
     count = 1;

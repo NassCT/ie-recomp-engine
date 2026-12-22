@@ -36,6 +36,8 @@ an option without an id or choices	une option sans identifiant ou sans choix
 not in mods/ (a folder or a .zip)	absent de mods/ (un dossier ou un .zip)
 the name cannot have a comma	le nom ne peut pas contenir de virgule
 the mod is for another game (	le mod est pour un autre jeu (
+a mod with code (mod.json) must be a folder, not a .zip	un mod avec du code (mod.json) doit être un dossier, pas un .zip
+the mod's library is missing: 	la bibliothèque du mod est absente : 
  (options ignored)	 (options ignorées)
  and 	 et 
  replace the same file (keep only one)	 remplacent le même fichier (n'en garde qu'un)

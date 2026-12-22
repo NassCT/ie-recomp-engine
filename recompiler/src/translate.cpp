@@ -1007,11 +1007,17 @@ std::string Routine2Cpp::run() {
     tally_.functions++;
     std::string sym = symbol(mod_, rt_);
     std::string out = fmt("// {} ({})\n", rt_.name, rt_.thumb ? "thumb" : "arm");
+    // The entry every caller uses: a native mod may hook it (NTR_HOOK_GATE, ntr/guest.h); with
+    // no hook it costs one byte test, then runs the routine's own code ("body_").
+    const std::string inner = (rt_.hook.empty() ? "body_" : "hle_") + sym;
+    out += fmt("void {0}(ntr::Cpu& c) {{\n    NTR_HOOK_GATE({1}u, {2});\n    {2}(c);\n}}\n\n", sym, rt_.slot, inner);
     if (!rt_.hook.empty()) {
         // The hook gets the translated original, so it can wrap it rather than replace it.
         tally_.hooks.insert(rt_.hook);
-        out += fmt("void {0}(ntr::Cpu& c) {{\n    ntr::hle_{1}(c, &orig_{0});\n}}\n\n", sym, rt_.hook);
+        out += fmt("void {0}(ntr::Cpu& c) {{\n    ntr::hle_{1}(c, &orig_{2});\n}}\n\n", inner, rt_.hook, sym);
         sym = "orig_" + sym;
+    } else {
+        sym = inner;
     }
     out += fmt("void {}(ntr::Cpu& c) {{\n    using namespace ntr;\n    (void)c;\n    NTR_ENTER({});\n", sym, hex(rt_.addr));
     if (rt_.end <= rt_.addr) return out + "    " + unhandled(rt_.addr, "entry outside any function") + "\n}\n\n";

@@ -1,0 +1,92 @@
+{
+  "settings": [
+    {
+      "id": "show",
+      "label": {
+        "en": "Show the panel",
+        "fr": "Afficher le panneau",
+        "it": "Mostra il pannello",
+        "ja": "パネルを表示",
+        "es": "Mostrar el panel",
+        "de": "Feld anzeigen"
+      },
+      "hint": {
+        "en": "Files and overlays the game loads, and the leader's position.",
+        "fr": "Les fichiers et overlays que le jeu charge, et la position du chef d’équipe.",
+        "it": "I file e gli overlay che il gioco carica, e la posizione del capitano.",
+        "ja": "ゲームが読み込むファイルとオーバーレイ、リーダーの位置。",
+        "es": "Los archivos y overlays que carga el juego, y la posición del líder.",
+        "de": "Dateien und Overlays, die das Spiel lädt, und die Position des Anführers."
+      },
+      "default": "on",
+      "options": [
+        {
+          "id": "on",
+          "label": {
+            "en": "On",
+            "fr": "Activé",
+            "it": "Attivo",
+            "ja": "オン",
+            "es": "Activado",
+            "de": "An"
+          }
+        },
+        {
+          "id": "off",
+          "label": {
+            "en": "Off",
+            "fr": "Désactivé",
+            "it": "Disattivato",
+            "ja": "オフ",
+            "es": "Desactivado",
+            "de": "Aus"
+          }
+        }
+      ]
+    },
+    {
+      "id": "corner",
+      "label": {
+        "en": "Corner",
+        "fr": "Coin",
+        "it": "Angolo",
+        "ja": "位置",
+        "es": "Esquina",
+        "de": "Ecke"
+      },
+      "hint": {
+        "en": "Where the panel goes.",
+        "fr": "Où va le panneau.",
+        "it": "Dove va il pannello.",
+        "ja": "パネルの位置。",
+        "es": "Dónde va el panel.",
+        "de": "Wo das Feld erscheint."
+      },
+      "default": "left",
+      "options": [
+        {
+          "id": "left",
+          "label": {
+            "en": "Top left",
+            "fr": "En haut à gauche",
+            "it": "In alto a sinistra",
+            "ja": "左上",
+            "es": "Arriba a la izquierda",
+            "de": "Oben links"
+          }
+        },
+        {
+          "id": "right",
+          "label": {
+            "en": "Top right",
+            "fr": "En haut à droite",
+            "it": "In alto a destra",
+            "ja": "右上",
+            "es": "Arriba a la derecha",
+            "de": "Oben rechts"
+          }
+        }
+      ]
+    }
+  ]
+}

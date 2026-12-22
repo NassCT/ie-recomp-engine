@@ -1,0 +1,42 @@
+{
+  "settings": [
+    {
+      "id": "speed",
+      "label": {
+        "en": "Walking speed",
+        "fr": "Vitesse de marche",
+        "it": "Velocità di camminata",
+        "ja": "あるく速さ",
+        "es": "Velocidad al caminar",
+        "de": "Gehgeschwindigkeit"
+      },
+      "hint": {
+        "en": "How fast the leader walks on the field. Cutscenes keep their pace.",
+        "fr": "La vitesse du chef d’équipe sur le terrain. Les scènes gardent leur rythme.",
+        "it": "Quanto velocemente cammina il capitano sul campo. Le scene mantengono il loro ritmo.",
+        "ja": "フィールドでリーダーがあるく速さ。イベントシーンの速さは変わりません。",
+        "es": "La velocidad del líder en el mapa. Las escenas mantienen su ritmo.",
+        "de": "Wie schnell der Anführer auf dem Feld geht. Zwischensequenzen behalten ihr Tempo."
+      },
+      "default": "150",
+      "options": [
+        {
+          "id": "100",
+          "label": "×1"
+        },
+        {
+          "id": "125",
+          "label": "×1.25"
+        },
+        {
+          "id": "150",
+          "label": "×1.5"
+        },
+        {
+          "id": "200",
+          "label": "×2"
+        }
+      ]
+    }
+  ]
+}

@@ -87,7 +87,10 @@ add_library(ntr-runtime STATIC
     src/irq.cpp
     src/memory.cpp
     src/mod_music.cpp
+    src/mod_hooks.cpp
     src/mods.cpp
+    src/mods_native.cpp
+    src/mods_native_manifest.cpp
     src/ie1_online_hooks.cpp
     src/ie1_sprite_sheet.cpp
     src/online_bridge.cpp

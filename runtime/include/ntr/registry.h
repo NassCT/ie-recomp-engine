@@ -12,6 +12,8 @@ struct FuncEntry {
     uint32_t addr;
     uint32_t thumb;
     void (*fn)(Cpu&);
+    uint32_t slot = 0;           // in g_mod_hook_flags (native mods)
+    const char* name = nullptr;  // the routine's name when it has a real one (names.tsv, SDK)
 };
 
 struct ModuleEntry {
@@ -28,5 +30,6 @@ struct ModuleEntry {
 
 extern const ModuleEntry kRecompModules[];
 extern const uint32_t kRecompModuleCount;
+extern const uint32_t kModHookSlots;  // routines in all modules: the size of g_mod_hook_flags - 1
 
 }  // namespace ntr

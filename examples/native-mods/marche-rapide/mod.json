@@ -1,0 +1,20 @@
+{
+  "id": "marche-rapide",
+  "version": "1.0.0",
+  "api_version": 1,
+  "name": "Marche rapide",
+  "description": "The team leader walks faster on the field.",
+  "games": [
+    "YEEF",
+    "YEEP",
+    "YEEI",
+    "YEES"
+  ],
+  "library": {
+    "windows": "native/marche_rapide.dll",
+    "linux": "native/marche_rapide.so",
+    "macos": "native/marche_rapide.dylib"
+  },
+  "hooks": [],
+  "dependencies": []
+}
