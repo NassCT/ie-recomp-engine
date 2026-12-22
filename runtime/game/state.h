@@ -1,0 +1,114 @@
+// The state of the running game, by name: money, bag, team, story, place, match score.
+//
+//   if (game::State* game = game_state()) game->set_money(game->money() + 100);
+//
+// One class for Inazuma Eleven 1 and 2 and all their European cartridges. The addresses come from
+// the cartridge's table (layout.h), which attach() compares with the code in memory first: with a
+// wrong table there is no State at all, and a message says which address does not match.
+//
+// Writes keep the limits the game itself keeps. A change is only in memory: it is in the player's
+// save at the game's next save, like anything done in the game.
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "layout.h"
+
+namespace ntr::game {
+
+// The game's memory: rd8/wr8 and the like in the runtime, a plain array in the tests.
+class Memory {
+public:
+    virtual ~Memory() = default;
+    virtual uint32_t read(uint32_t at, int bytes) const = 0;  // 1, 2 or 4 bytes
+    virtual void write(uint32_t at, int bytes, uint32_t value) = 0;
+};
+
+inline constexpr uint32_t kMaxPoints = 999999;  // money and friendship, the game's own limit
+inline constexpr uint32_t kMaxItems = 99;
+inline constexpr uint32_t kItemCount = 1024;
+
+// A player of ours, from his entry in the live roster.
+struct Player {
+    uint32_t entry = 0;  // the entry's address, for the match
+    uint16_t uid = 0;
+    uint32_t xp = 0;
+    uint8_t level = 0;
+    uint16_t fp = 0, tp = 0;
+    std::vector<uint16_t> techniques;
+};
+
+struct Position {
+    std::string map;           // "mr01b04"
+    float x = 0, y = 0, z = 0;  // y is the height
+};
+
+class State {
+public:
+    // The game `code` in this memory. Empty, and `problem` says why, when there is no table for it
+    // or when the table is not this build's.
+    static std::optional<State> attach(std::string_view code, Memory& memory, std::string& problem);
+
+    const Cartridge& cartridge() const { return *cartridge_; }
+    bool is_ie1() const { return ie1_; }
+
+    // Points, time and story.
+    uint32_t money() const { return number("profile.money"); }
+    void set_money(uint32_t value);
+    uint32_t friendship() const { return number("profile.friendship"); }
+    void set_friendship(uint32_t value);
+    uint32_t play_frames() const { return number("profile.play_frames"); }
+    int chapter() const { return int(number("profile.chapter")); }
+    int area() const { return int(number("profile.area")); }
+    uint32_t story_step() const;                 // chapter x 1000 (IE1) or x 10000 (IE2) + step
+    uint32_t event_variable(uint32_t n) const;   // 0 to 255
+
+    // The bag.
+    int item_count(uint32_t item) const;
+    bool set_item_count(uint32_t item, int count);
+
+    // The team.
+    std::string player_name() const { return text("profile.name"); }
+    std::string team_name(int team = 0) const;   // 1: the rivals, in a match
+    std::vector<uint16_t> lineup() const;        // uids, without the empty places
+    std::vector<Player> players() const;         // all of ours, as the save keeps them
+    bool has_met(uint32_t unit) const { return flag("players_met", unit); }
+    bool has_joined(uint32_t unit) const { return flag("players_joined", unit); }
+
+    // The place.
+    std::string map() const;
+    std::string place_label() const { return text("place.label"); }
+    std::string place_name() const { return text("place.name"); }  // of the last banner shown
+    std::string objective() const { return text("place.objective"); }
+    std::optional<Position> position() const;    // of the player on the map
+
+    // The match in progress.
+    struct Score { unsigned ours = 0, theirs = 0; };
+    Score score() const;          // counted when the goal is scored
+    Score score_shown() const;    // on the top screen, a little later
+
+    // Any field copied from one place in memory, by its path in layout/<game>.tsv: 0, "" or false
+    // for a field the game gathers from live objects, or that does not exist.
+    uint32_t field_address(std::string_view path) const;
+    uint32_t number(std::string_view path) const;
+    std::string text(std::string_view path) const;
+    bool flag(std::string_view path, uint32_t bit) const;
+
+private:
+    State(const Cartridge& cartridge, Memory& memory);
+    std::string read_text(uint32_t at, uint32_t size) const;
+    uint32_t match() const { return (*cartridge_)[Symbol::match]; }
+
+    const Cartridge* cartridge_;
+    Memory* memory_;
+    bool ie1_;
+};
+
+// The letters of the game up to the first 0, in UTF-8; "" when a byte is not one of them.
+std::string game_text(const uint8_t* bytes, size_t size);
+
+}  // namespace ntr::game

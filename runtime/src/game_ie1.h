@@ -3,6 +3,11 @@
 // The code of IE1 is the same as IE2's engine; its overlays are other ones.
 #pragma once
 
+// The game's objects on this cartridge, and the places counted from them (NTR_PLACE_*, NTR_MATCH_GOALS*,
+// NTR_MATCH_TEAMS): made by tools/game_layout.py.
+#include "../game/objects/ie1.h"
+#include "../game/places.h"
+
 // DS Protect (1.28) lives in overlay 90 (config/ie1/dsprot.tsv): mods may not replace it (mods.cpp).
 #define NTR_PROTECTED_OVERLAY 90u
 
@@ -45,18 +50,12 @@
 // "<map>_mn" label at +4 (0x020D46E8) and localized place name at +0x44 (0x020D4728). Verified
 // live on YEEF across Raimon clubroom, grounds, and town transitions. IE1 takes place around
 // Inazuma Town (mr01..mr06) without Japan-wide regions, so NTR_PLACE_REGIONS is omitted.
-#define NTR_PLACE_MAP 0x020D4808u
-#define NTR_PLACE_LABEL 0x020D46E8u
-#define NTR_PLACE_NAME 0x020D4728u
 
 // The match: display goals (ours, theirs, one byte each) at MatchObj (0x020E8E00) + 0x1188C,
 // copied from the authoritative counts at NTR_MATCH_GOALS_REAL (0x020CAC40 + 0x86, read by
 // func_020841c8) by func_0206b3fc. The two teams sit at MatchObj + 0x17C (func_0206a964:
 // r0 + 0x17C + (team << 6)), 64 bytes apiece, NUL-terminated name first (32 bytes). Verified
 // live on YEEF in match overlay 1.
-#define NTR_MATCH_GOALS 0x020FA68Cu
-#define NTR_MATCH_GOALS_REAL 0x020CACC6u
-#define NTR_MATCH_TEAMS 0x020E8F7Cu
 #define NTR_MATCH_TEAM_SIZE 0x40u
 #define NTR_MATCH_TEAM_NAME 32
 

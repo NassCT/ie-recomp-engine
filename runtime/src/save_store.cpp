@@ -57,6 +57,13 @@ SaveTransaction::Frame SaveTransaction::frame() {
     return Frame::Forced;
 }
 
+bool SaveTransaction::finish() {
+    if (depth_ > 0 || !wrote_) return false;
+    reset();
+    ++commits_;
+    return true;
+}
+
 void SaveTransaction::reset() {
     depth_ = 0;
     wrote_ = false;
@@ -210,10 +217,21 @@ std::string save_store_commit(const fs::path& save_file, const std::vector<uint8
         copies.erase(copies.begin());
     }
 
+    return save_store_index(save_file, data, commit, copies);
+}
+
+std::string save_store_index(const fs::path& save_file, const std::vector<uint8_t>& data, const SaveCommit& commit,
+                             const std::vector<std::string>& copies) {
+    const fs::path dir = save_history_dir(save_file);
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    std::string error;
     const std::string index = save_index_json(data, commit, save_file.filename().string(), copies);
     if (!write_atomic(dir / "index.json", index, error)) return error;
     return {};
 }
+
+std::string save_time_text(int64_t unix_seconds) { return iso_time(unix_seconds); }
 
 size_t save_history_keep() {
     const char* text = std::getenv("NTR_SAVE_HISTORY");

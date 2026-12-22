@@ -49,7 +49,7 @@ S_MONEY, S_USER, S_TEAM_NAME, S_AREA, S_SAVES, S_FACES = 0x58, 0x5C, 0x74, 0x85,
 # The game's data.
 ITEMS, ITEM_COUNT, ITEM_MAX = 0xC0, 1024, 99  # one byte an item, by item.dat number
 B_USER, B_MONEY, B_FRIENDSHIP, B_FRAMES, B_AREA, B_CHAPTER = 0x4C0, 0x4D4, 0x4D8, 0x4DC, 0x4EC, 0x50A
-PLAYERS, PLAYER_SIZE, PLAYER_SLOTS = 0x12A8, 0x70, 103  # up to the team record
+PLAYERS, PLAYER_SIZE, PLAYER_SLOTS = 0x13F8, 0x70, 100  # up to the team record (Team_Save, 0x0206EA80 on BEEF)
 P_XP, P_UID, P_MATCHES, P_FP, P_TP, P_TECHS, P_LEVEL = 0x00, 0x04, 0x0A, 0x34, 0x36, 0x38, 0x4A
 P_TECH_COUNT = 6
 TEAM = 0x3FB8  # laid out like a team.pkb record: name, number, formation... then the players

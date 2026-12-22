@@ -1,0 +1,180 @@
+#include "../game/state.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+
+#include "../game/letters.h"
+
+namespace ntr::game {
+
+namespace {
+
+// Places counted from the objects of symbols.tsv that the save does not copy as they are (the save
+// routine gathers them: SaveFile_Write and what it calls). `ie1` then `ie2`.
+struct PerGame {
+    uint32_t ie1, ie2;
+    uint32_t operator()(bool first) const { return first ? ie1 : ie2; }
+};
+constexpr PerGame kEventVariables = {0x8C + 0x2674, 0x90 + 0x2674};  // from event_manager (EventScripts_Save)
+constexpr PerGame kStoryStep = {4, 5};                               // which variable
+constexpr PerGame kGoals = {0x86, 0x88};                             // from save_data
+constexpr PerGame kGoalsShown = {0x1188C, 0x11958};                  // from match
+constexpr PerGame kMap = {0x588, 0x958};                             // from field_place: the one kept up to date
+constexpr PerGame kEntities = {0x30, 0x40};                          // from the CharacterManager
+constexpr PerGame kHandles = {0x18, 0x28};
+constexpr uint32_t kEntityCount = 24, kEntitySize = 0xD4, kEntityHandle = 0x5C, kEntityPosition = 0x84;
+constexpr uint32_t kTeam = 0x17C, kTeamSize = 0x40, kLineup = 0x34C;  // from match (Team_Save)
+constexpr uint32_t kRosterCount = 0x84, kRosterSize = 0xFC;           // the live roster (Team_Save)
+constexpr uint32_t kRosterRecord = 0x60, kRosterFlags = 0xF0, kRosterOurs = 1;
+
+bool in_ram(uint32_t at, uint32_t size) { return at >= 0x02000000 && at < 0x02400000 - size; }
+
+}  // namespace
+
+std::string game_text(const uint8_t* bytes, size_t size) {
+    std::string out;
+    for (size_t k = 0; k < size && bytes[k]; k++) {
+        const uint8_t c = bytes[k];
+        if (c >= 0x20 && c < 0x7F) out.push_back(char(c));
+        else if (c >= 0xA1 && c <= 0xDF && kLetters[c - 0xA1]) out += kLetters[c - 0xA1];
+        else return "";
+    }
+    return out;
+}
+
+State::State(const Cartridge& cartridge, Memory& memory)
+    : cartridge_(&cartridge), memory_(&memory), ie1_(std::strcmp(cartridge.layout->id, "ie1") == 0) {}
+
+std::optional<State> State::attach(std::string_view code, Memory& memory, std::string& problem) {
+    const Cartridge* cartridge = find_cartridge(code);
+    if (!cartridge) {
+        problem = "no table for " + std::string(code);
+        return std::nullopt;
+    }
+    const Symbol wrong = cartridge->check([&](uint32_t at) { return memory.read(at, 4); });
+    if (wrong != Symbol::none) {
+        char text[120];
+        const Address& a = cartridge->address[size_t(wrong)];
+        std::snprintf(text, sizeof text, "%s: %s is not at %08X in this game's code (%08X, %08X there)", cartridge->code,
+                      symbol_name(wrong), unsigned(a.at), unsigned(memory.read(a.witness[0], 4)),
+                      unsigned(memory.read(a.witness[1], 4)));
+        problem = text;
+        return std::nullopt;
+    }
+    return State(*cartridge, memory);
+}
+
+uint32_t State::field_address(std::string_view path) const {
+    const Field* f = find_field(*cartridge_->layout, path);
+    return f ? memory_address(*cartridge_, f->at) : 0;
+}
+
+uint32_t State::number(std::string_view path) const {
+    const Field* f = find_field(*cartridge_->layout, path);
+    const uint32_t at = f ? memory_address(*cartridge_, f->at) : 0;
+    const size_t size = f ? element_size(f->type) : 0;
+    return at && size ? memory_->read(at, int(size)) : 0;
+}
+
+std::string State::read_text(uint32_t at, uint32_t size) const {
+    std::vector<uint8_t> bytes(size);
+    for (uint32_t k = 0; k < size; k++) bytes[k] = uint8_t(memory_->read(at + k, 1));
+    return game_text(bytes.data(), bytes.size());
+}
+
+std::string State::text(std::string_view path) const {
+    const Field* f = find_field(*cartridge_->layout, path);
+    const uint32_t at = f && f->type == Type::Text ? memory_address(*cartridge_, f->at) : 0;
+    return at ? read_text(at, f->count) : "";
+}
+
+bool State::flag(std::string_view path, uint32_t bit) const {
+    const Field* f = find_field(*cartridge_->layout, path);
+    const uint32_t at = f && f->type == Type::Flags && bit < f->count ? memory_address(*cartridge_, f->at) : 0;
+    return at && (memory_->read(at + bit / 8, 1) >> (bit & 7) & 1);
+}
+
+void State::set_money(uint32_t value) {
+    memory_->write(field_address("profile.money"), 4, std::min(value, kMaxPoints));
+}
+
+void State::set_friendship(uint32_t value) {
+    memory_->write(field_address("profile.friendship"), 4, std::min(value, kMaxPoints));
+}
+
+uint32_t State::event_variable(uint32_t n) const {
+    return n < 256 ? memory_->read((*cartridge_)[Symbol::event_manager] + kEventVariables(ie1_) + 4 * n, 4) : 0;
+}
+
+uint32_t State::story_step() const { return event_variable(kStoryStep(ie1_)); }
+
+int State::item_count(uint32_t item) const {
+    return item < kItemCount ? int(memory_->read(field_address("items") + item, 1)) : 0;
+}
+
+bool State::set_item_count(uint32_t item, int count) {
+    if (item >= kItemCount || count < 0 || count > int(kMaxItems)) return false;
+    memory_->write(field_address("items") + item, 1, uint32_t(count));
+    return true;
+}
+
+std::string State::team_name(int team) const { return read_text(match() + kTeam + (team ? kTeamSize : 0), 32); }
+
+std::vector<uint16_t> State::lineup() const {
+    std::vector<uint16_t> uids;
+    for (uint32_t k = 0; k < 16; k++) {
+        if (const uint32_t uid = memory_->read(match() + kLineup + 2 * k, 2)) uids.push_back(uint16_t(uid));
+    }
+    return uids;
+}
+
+std::vector<Player> State::players() const {
+    std::vector<Player> list;
+    for (uint32_t k = 0; k < kRosterCount; k++) {
+        const uint32_t entry = (*cartridge_)[Symbol::roster] + k * kRosterSize;
+        if (!(memory_->read(entry + kRosterFlags, 2) & kRosterOurs)) continue;
+        const uint32_t r = entry + kRosterRecord;  // the save's record "player", field for field
+        Player p;
+        p.entry = entry;
+        p.uid = uint16_t(memory_->read(r + 0x04, 2));
+        p.xp = memory_->read(r, 4);
+        p.level = uint8_t(memory_->read(r + 0x4A, 1));
+        p.fp = uint16_t(memory_->read(r + 0x34, 2));
+        p.tp = uint16_t(memory_->read(r + 0x36, 2));
+        for (uint32_t t = 0; t < 6; t++) {
+            if (const uint32_t id = memory_->read(r + 0x38 + 2 * t, 2)) p.techniques.push_back(uint16_t(id));
+        }
+        if (p.uid) list.push_back(std::move(p));
+    }
+    return list;
+}
+
+std::string State::map() const { return read_text((*cartridge_)[Symbol::field_place] + kMap(ie1_), 8); }
+
+std::optional<Position> State::position() const {
+    const uint32_t manager = memory_->read((*cartridge_)[Symbol::character_manager], 4);
+    if (!in_ram(manager, 0x40 + kEntityCount * kEntitySize)) return std::nullopt;
+    const uint32_t leader = memory_->read(manager + kHandles(ie1_), 4);
+    const uint32_t entities = manager + kEntities(ie1_);
+    if (!leader) return std::nullopt;
+    for (uint32_t k = 0; k < kEntityCount; k++) {
+        const uint32_t e = entities + k * kEntitySize;
+        if (memory_->read(e + kEntityHandle, 4) != leader) continue;
+        const auto axis = [&](uint32_t n) { return float(int32_t(memory_->read(e + kEntityPosition + 4 * n, 4))) / 4096.0f; };
+        return Position{map(), axis(0), axis(1), axis(2)};
+    }
+    return std::nullopt;
+}
+
+State::Score State::score() const {
+    const uint32_t at = (*cartridge_)[Symbol::save_data] + kGoals(ie1_);
+    return {memory_->read(at, 1), memory_->read(at + 1, 1)};
+}
+
+State::Score State::score_shown() const {
+    const uint32_t at = match() + kGoalsShown(ie1_);
+    return {memory_->read(at, 1), memory_->read(at + 1, 1)};
+}
+
+}  // namespace ntr::game

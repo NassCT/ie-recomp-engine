@@ -93,6 +93,7 @@ void pxi_register_service(uint32_t tag, PxiService service) {
 void pxi_reply(uint32_t, uint32_t, bool) {}
 
 void session_info(const std::string&, const std::string&) {}
+void game_layer_check_save(const std::vector<uint8_t>&) {}
 void session_game_saved() {}
 void replay_initial_save(const std::vector<uint8_t>&, bool) {}
 void achievements_init(const std::string&) {}

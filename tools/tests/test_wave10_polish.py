@@ -97,6 +97,7 @@ class Wave10CppSuiteTest(unittest.TestCase):
                     str(src / "files.cpp"),
                     str(src / "arm7_card.cpp"),
                     str(src / "save_store.cpp"),
+                    *(str(src.parent / "game" / f"{name}.cpp") for name in ("layout", "save_file", "save_vault")),
                     str(src / "package.cpp"),
                     str(src / "savedata.cpp"),
                     str(src / "mod_settings.cpp"),

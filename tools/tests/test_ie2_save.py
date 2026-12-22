@@ -13,6 +13,8 @@ The save chip is the 64 KiB EEPROM IE3 already uses (CARD_IdentifyBackup type 0 
 a 0x40-byte header ("INAZUMA2_12_EU", game code BEEF) then the game's data. The first launch
 starts on an erased chip file (all 0xFF): its first write keeps it as test.sav.bak (1.4.c).
 
+With NTR_SAVE_FORMAT=chip, the imitated save chip (our own files: test_game_saves_live.py).
+
 Integration test, like test_ie2_newgame.py: skipped without build/cmake-rel-ie2fr/game/ie2(.exe)
 and its ie2firestorm.pak. About a minute and a half: 24 500 + 5 000 frames.
 """
@@ -44,7 +46,7 @@ def reload_route() -> str:
 
 
 def play(tmp: Path, name: str, inputs: str, exit_frame: int, frames: tuple[int, ...]):
-    env = dict(os.environ, NTR_HEADLESS="1", NTR_FAST="1", NTR_MUTE="1", NTR_LOG_CARD="1",
+    env = dict(os.environ, NTR_HEADLESS="1", NTR_FAST="1", NTR_MUTE="1", NTR_LOG_CARD="1", NTR_SAVE_FORMAT="chip",
                NTR_EXIT_FRAME=str(exit_frame), NTR_INPUT=inputs,
                NTR_SCREENSHOT_FRAMES=",".join(map(str, frames)),
                NTR_SCREENSHOT=str(tmp / f"{name}-%d.bmp"), NTR_SAVE=str(tmp / "test.sav"))

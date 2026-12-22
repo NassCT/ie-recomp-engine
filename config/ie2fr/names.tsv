@@ -403,3 +403,121 @@ main	0x0209855c	Sprite3D_IsOnScreen	3D character/billboard culling: calls NNS_G3
 main	0x02083760	MatchStats_Reset	r0: a player's match stats (match roster + 0xD0): the halfwords +0, +2 back to +4, +6, then the 7 base stats (+0x0F) copied over the 7 the match uses (+0x08); the bonuses are added after it (0x0208378c); docs/modding/MATCH-AI.md
 main	0x0203838c	SaveFile_Write	the full save: serializes the game from RAM, then writes the header (0x020382c8) and the data with a verify (0x02038320) through the game's backup wrappers (0x02035f5c write, 0x02036078 verify); same routine as IE1's 0x020384e0 (BEEF: checked in the recompiled code)
 main	0x02038ab4	SaveFile_Update	reads the save back, rebuilds its data block and writes header and data the same way; same routine as IE1's 0x02038b20 (BEEF: checked in the recompiled code)
+main	0x02067504	Match_ShootOrPass	docs/modding/MATCH-AI.md
+main	0x02066260	Match_SetAction	docs/modding/MATCH-AI.md
+main	0x02064968	Match_StartKick	docs/modding/MATCH-AI.md
+main	0x02063e90	Match_ReturnToFormation	docs/modding/MATCH-AI.md
+main	0x02064470	Match_ReceivePass	docs/modding/MATCH-AI.md
+main	0x02066798	Match_ChaseBall	docs/modding/MATCH-AI.md
+main	0x02068888	Match_PassChoose	docs/modding/MATCH-AI.md
+main	0x02070180	Match_PassChance	docs/modding/MATCH-AI.md
+main	0x0206a130	Match_DuelPower	docs/modding/MATCH-AI.md
+main	0x0206b704	Match_GetTeam	the 0x40 bytes of a team, match + 0x17C + 0x40 x team
+main	0x0207a334	Match_ShotZoneOf	docs/modding/MATCH-AI.md
+main	0x0206ffcc	MatchData_ObjectiveKind	docs/modding/IE2-DATA.md
+main	0x0206ffd4	MatchData_ObjectiveValue	docs/modding/IE2-DATA.md
+main	0x0208378c	MatchStats_AddBonuses	docs/modding/MATCH-AI.md
+main	0x0203118c	Stream_Play	docs/features/NATIVE-MUSIC.md
+main	0x02041d94	SoundDriver_FindBank	docs/features/NATIVE-MUSIC.md
+main	0x02043b34	SoundDriver_Tick	docs/features/NATIVE-MUSIC.md
+main	0x020467e0	SoundDriver_ProgramChange	docs/features/NATIVE-MUSIC.md
+main	0x020476f8	SoundDriver_WriteChannels	docs/features/NATIVE-MUSIC.md
+main	0x020479f8	SoundDriver_StartRamp	docs/features/NATIVE-MUSIC.md
+main	0x02047d54	SoundDriver_StartLfo	docs/features/NATIVE-MUSIC.md
+main	0x02047f98	SoundDriver_StepLfo	docs/features/NATIVE-MUSIC.md
+main	0x02025c84	__throw	docs/ie2/rapport-technique.md
+main	0x0203e194	SceneManager_Push	docs/OVERLAYS.md
+main	0x0203e1d0	SceneManager_Pop	docs/OVERLAYS.md
+main	0x0203a140	SoundManager_SetOptionA	given options.volume_a when a save is loaded
+main	0x0203a17c	SoundManager_SetOptionB	given options.volume_b when a save is loaded
+ov015	0x02131c80	Random_Seed	docs/modding/MATCH-AI.md
+ov015	0x02131d04	Random_RangeA	docs/modding/MATCH-AI.md
+ov015	0x02131d58	Random_RangeB	docs/modding/MATCH-AI.md
+ov015	0x0214f498	DsProtect_Run	docs/ie2/rapport-technique.md
+ov094	0x0217da60	Match_ResolveDuel	docs/modding/MATCH-AI.md
+ov094	0x02180a94	Match_UpdateRadar	docs/modding/MATCH-AI.md
+ov094	0x0217bf08	Match_UpdateOrder	docs/modding/MATCH-AI.md
+ov094	0x021815c0	Match_DecideHolder	docs/modding/MATCH-AI.md
+ov094	0x0218149c	Match_IsMarked	docs/modding/MATCH-AI.md
+ov094	0x02182164	Match_RunPlayer	docs/modding/MATCH-AI.md
+ov094	0x021815f4	Match_Dribble	docs/modding/MATCH-AI.md
+main	0x02077a4c	State_GetMoney	gets profile.money and nothing else
+main	0x02077ae8	State_GetFriendship	gets profile.friendship and nothing else
+ov051	0x021692f0	State_GetSlot	gets profile.slot and nothing else
+main	0x02006ab0	OS_UnlockMutex	same function as ie1 0x02006ae8 (sequence, 82 refs, 1 calls, 2 neighbours)
+main	0x02011ae4	CARD_TryWaitBackupAsync	same function as ie1 0x02011a94 (sequence, 2 refs, 1 calls, 2 neighbours)
+main	0x02016dd0	strcpy	same function as ie1 0x02016cd8 (sequence, 60 refs, 0 calls, 2 neighbours)
+main	0x020170f8	strcmp	same function as ie1 0x02017000 (sequence, 26 refs, 0 calls, 2 neighbours)
+main	0x0202bc70	NNS_G3dWorldPosToScrPos	same function as ie1 0x0202bafc (shape, 2 refs, 4 calls, 2 neighbours)
+main	0x02035d98	SaveChip_Init	same function as ie1 0x02035c24 (shape, 1 refs, 6 calls, 2 neighbours)
+main	0x02035dec	SaveChip_IsPresent	same function as ie1 0x02035c78 (sequence, 6 refs, 1 calls, 2 neighbours)
+main	0x02035e1c	SaveChip_IsDone	same function as ie1 0x02035ca8 (sequence, 2 refs, 2 calls, 2 neighbours)
+main	0x02035e54	SaveChip_Read	same function as ie1 0x02035ce0 (shape, 6 refs, 6 calls, 2 neighbours)
+main	0x02035f5c	SaveChip_Write	same function as ie1 0x02035de8 (shape, 2 refs, 6 calls, 2 neighbours)
+main	0x02036078	SaveChip_WriteAsync	same function as ie1 0x02035f04 (shape, 2 refs, 4 calls, 2 neighbours)
+main	0x02036198	SaveChip_OnWritten	same function as ie1 0x02036024 (shape, 1 refs, 3 calls, 2 neighbours)
+main	0x02037ff8	SaveFile_Init	same function as ie1 0x0203814c (shape, 0 refs, 20 calls, 2 neighbours)
+main	0x02038270	SaveFile_IsIdle	same function as ie1 0x020383c4 (sequence, 1 refs, 1 calls, 2 neighbours)
+main	0x02038298	SaveFile_UsedSlots	same function as ie1 0x020383ec (sequence, 1 refs, 1 calls, 2 neighbours)
+main	0x020382c8	SaveFile_WriteHeader	same function as ie1 0x0203841c (shape, 6 refs, 4 calls, 2 neighbours)
+main	0x02038320	SaveFile_WriteBlock	same function as ie1 0x02038474 (shape, 1 refs, 3 calls, 2 neighbours)
+main	0x02038cdc	SaveFile_PollWrite	same function as ie1 0x02038d48 (shape, 2 refs, 3 calls, 2 neighbours)
+main	0x02038d40	SaveFile_ReadSummary	same function as ie1 0x02038dac (shape, 2 refs, 7 calls, 2 neighbours)
+main	0x02038e48	SaveFile_Load	same function as ie1 0x02038eb4 (shape, 0 refs, 10 calls, 2 neighbours)
+main	0x02038f94	SaveFile_LoadInto	same function as ie1 0x02039000 (shape, 5 refs, 8 calls, 2 neighbours)
+main	0x020390b0	SaveFile_PollLoad	same function as ie1 0x0203911c (sequence, 5 refs, 2 calls, 2 neighbours)
+main	0x02039634	SaveFile_CheckBlock	same function as ie1 0x020395a8 (shape, 0 refs, 3 calls, 2 neighbours)
+main	0x02039700	SaveFile_AllocBuffer	same function as ie1 0x02039674 (shape, 3 refs, 2 calls, 2 neighbours)
+main	0x02039734	SaveFile_FreeBuffer	same function as ie1 0x020396a8 (sequence, 6 refs, 1 calls, 2 neighbours)
+main	0x02039748	BitReverse	same function as ie1 0x020396bc (sequence, 2 refs, 0 calls, 2 neighbours)
+main	0x02039784	SaveFile_Crc32	same function as ie1 0x020396f8 (shape, 9 refs, 2 calls, 2 neighbours)
+main	0x0203980c	SaveFile_LoadThread	same function as ie1 0x02039780 (shape, 1 refs, 3 calls, 2 neighbours)
+main	0x02039888	SaveFile_LoadThreadEntry	same function as ie1 0x020397fc (sequence, 2 refs, 1 calls, 2 neighbours)
+main	0x0203989c	Replay_Load	same function as ie1 0x02039810 (sequence, 0 refs, 1 calls, 2 neighbours)
+main	0x020398dc	Replay_Save	same function as ie1 0x02039850 (sequence, 0 refs, 1 calls, 2 neighbours)
+main	0x0203b560	Sound_PlayEffect	same function as ie1 0x0203b33c (shape, 486 refs, 3 calls, 2 neighbours)
+main	0x0203e400	App_RequestMode	same function as ie1 0x0203e2fc (sequence, 10 refs, 0 calls, 2 neighbours)
+main	0x0203ebd0	App_SwitchMode	same function as ie1 0x0203ead8 (shape, 1 refs, 5 calls, 2 neighbours)
+main	0x0203ec9c	App_Start	same function as ie1 0x0203eba4 (shape, 0 refs, 1 calls, 2 neighbours)
+main	0x02052638	EventManager_Save	same function as ie1 0x02052474 (shape, 0 refs, 3 calls, 2 neighbours)
+main	0x02052674	EventManager_Load	same function as ie1 0x020524b0 (shape, 0 refs, 3 calls, 2 neighbours)
+main	0x02052798	EventManager_IsRunning	same function as ie1 0x020525d4 (sequence, 10 refs, 0 calls, 2 neighbours)
+main	0x02054f50	EventTimers_Save	same function as ie1 0x02054c24 (sequence, 1 refs, 0 calls, 2 neighbours)
+main	0x02054f98	EventTimers_Load	same function as ie1 0x02054c6c (sequence, 1 refs, 1 calls, 2 neighbours)
+main	0x020583a8	Dialogue_WriteLetters	same function as ie1 0x02057e80 (shape, 0 refs, 39 calls, 1 neighbours)
+main	0x02060e10	EventScript_SaveContext	same function as ie1 0x02060104 (sequence, 1 refs, 2 calls, 2 neighbours)
+main	0x020611a0	EventScripts_Save	same function as ie1 0x02060494 (shape, 1 refs, 3 calls, 2 neighbours)
+main	0x02061204	EventScripts_Load	same function as ie1 0x020604f8 (shape, 1 refs, 7 calls, 2 neighbours)
+main	0x02068294	Match_PassTarget	same function as ie1 0x020674f8 (shape, 2 refs, 24 calls, 2 neighbours)
+main	0x0206866c	Match_PassScore	same function as ie1 0x020678d0 (shape, 1 refs, 11 calls, 2 neighbours)
+main	0x020700a4	Match_ShotChance	same function as ie1 0x0206f09c (sequence, 2 refs, 5 calls, 2 neighbours)
+main	0x020717a0	GuestPlayers_ClearTemporary	same function as ie1 0x0207070c (sequence, 0 refs, 1 calls, 2 neighbours)
+main	0x0207b470	Match_TeamMember	same function as ie1 0x02079e90 (sequence, 24 refs, 1 calls, 2 neighbours)
+main	0x0207bb04	UnitTable_IndexOf	same function as ie1 0x0207a534 (sequence, 8 refs, 0 calls, 2 neighbours)
+main	0x0207bb90	UnitTable_Read	same function as ie1 0x0207a5c0 (shape, 21 refs, 6 calls, 1 neighbours)
+main	0x020818d0	Record_GetValue	same function as ie1 0x0207fff0 (shape, 1 refs, 13 calls, 2 neighbours)
+main	0x0208335c	PlayerFlags_SetMet	same function as ie1 0x02081740 (shape, 1 refs, 3 calls, 2 neighbours)
+main	0x0208340c	PlayerFlags_SetJoined	same function as ie1 0x020817f0 (shape, 0 refs, 3 calls, 2 neighbours)
+main	0x020834b0	PlayerFlags_Test	same function as ie1 0x02081894 (sequence, 4 refs, 0 calls, 2 neighbours)
+main	0x020834e4	PlayerFlags_SetListed	same function as ie1 0x020818c8 (shape, 2 refs, 7 calls, 2 neighbours)
+main	0x02083858	Link_DrawId	same function as ie1 0x02081c3c (shape, 3 refs, 4 calls, 2 neighbours)
+main	0x02087a74	CharacterManager_FindByHandle	same function as ie1 0x02085298 (sequence, 36 refs, 1 calls, 2 neighbours)
+main	0x02087ae8	CharacterManager_GetSlot	same function as ie1 0x0208530c (sequence, 14 refs, 0 calls, 2 neighbours)
+main	0x02087b00	CharacterManager_TakeFreeSlot	same function as ie1 0x02085324 (sequence, 0 refs, 2 calls, 2 neighbours)
+main	0x0208835c	CharacterManager_Clear	same function as ie1 0x02085b6c (sequence, 1 refs, 2 calls, 2 neighbours)
+main	0x020883a4	CharacterManager_GetEntity	same function as ie1 0x02085bb4 (sequence, 18 refs, 1 calls, 2 neighbours)
+main	0x02088e2c	CharacterManager_Load	same function as ie1 0x0208663c (shape, 0 refs, 12 calls, 2 neighbours)
+main	0x02089178	CharacterManager_Save	same function as ie1 0x02086988 (shape, 0 refs, 4 calls, 2 neighbours)
+main	0x0208a09c	Character_Load	same function as ie1 0x020878ac (shape, 12 refs, 14 calls, 2 neighbours)
+main	0x0209100c	MapObjects_Save	same function as ie1 0x0208e81c (sequence, 0 refs, 2 calls, 2 neighbours)
+main	0x02091034	MapObjects_Load	same function as ie1 0x0208e844 (sequence, 0 refs, 2 calls, 2 neighbours)
+main	0x0209db1c	FieldPlace_Save	same function as ie1 0x0209ac8c (sequence, 2 refs, 0 calls, 2 neighbours)
+main	0x0209dd00	FieldPlace_Load	same function as ie1 0x0209ae70 (shape, 0 refs, 1 calls, 2 neighbours)
+ov015	0x0215a000	EventCommand_SetMarkA	same function as ie1 0x02157b98 (sequence, 0 refs, 2 calls, 2 neighbours)
+ov015	0x0215a0b4	EventCommand_SetMarkB	same function as ie1 0x02157c4c (sequence, 0 refs, 2 calls, 2 neighbours)
+ov015	0x0215a168	EventCommand_SetFlagB	same function as ie1 0x02157d00 (sequence, 0 refs, 2 calls, 2 neighbours)
+ov015	0x0215a248	EventCommand_SetFlagA	same function as ie1 0x02157de0 (sequence, 0 refs, 2 calls, 2 neighbours)
+ov051	0x021696e4	SaveMenu_Save	same function as ie1 0x0216675c (shape, 1 refs, 4 calls, 2 neighbours)
+ov094	0x02182854	Record_AddMatch	same function as ie1 0x0217e94c (shape, 0 refs, 5 calls, 2 neighbours)
+ov094	0x02182ce8	Match_ShotZone	same function as ie1 0x0217edd8 (sequence, 2 refs, 2 calls, 2 neighbours)
+ov000	0x021189b4	RecentPlayers_Set	same function as ie1 0x021170e4 (sequence, 0 refs, 0 calls, 1 data, 2 neighbours)

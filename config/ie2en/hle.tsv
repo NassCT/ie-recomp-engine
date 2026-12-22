@@ -59,3 +59,8 @@ Sprite3D_IsOnScreen	wide_sprite_cull	widescreen: keep 3D sprites/characters visi
 SaveFile_Write	save_commit	native saves: the whole save reaches the save file at once, never half-written (save_store.cpp)
 SaveFile_Update	save_commit_update	native saves: same, for the partial rewrite of the save
 TP_GetCalibratedPoint	native_touch	native input: the stylus point is the host pixel, not a sensor reading and its calibration (arm7_input.cpp)
+SaveChip_IsPresent	save_chip_present	our own save: no save chip to look for (runtime/game/save_vault.h)
+SaveChip_IsDone	save_chip_done	our own save: a write is over at once
+SaveChip_Read	save_chip_read	our own save: the bytes come from our file, not from the CARD library
+SaveChip_Write	save_chip_write	our own save: the game hands over its buffer
+SaveChip_WriteAsync	save_chip_write	our own save: the same, there is nothing to wait for

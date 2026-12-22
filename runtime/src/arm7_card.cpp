@@ -14,6 +14,14 @@
 // Native saves (save_store.h): from the moment the game's own save routine starts
 // (hle_save_commit), the writes stay in the buffer and the file is written once the save is
 // complete, so the file never holds half a save.
+//
+// Our own save (runtime/game/save_vault.h), the default for IE1 and IE2: the functions of the
+// game that talk to the chip (SaveChip_Read, SaveChip_Write..., config/<game>/hle.tsv) are
+// answered here directly, without the CARD library, its thread and the chip's requests. The game
+// hands over the whole save in one buffer, filled at one moment; it goes to our own file
+// (.iesave), and to the .sav beside it. NTR_SAVE_FORMAT=chip goes back to the imitated chip and
+// the .sav alone. A game whose functions are not hooked (YEEJ) keeps the chip, but its save is
+// kept in the same files.
 #include <atomic>
 #include <condition_variable>
 #include <cstdio>
@@ -25,8 +33,10 @@
 #include <thread>
 #include <vector>
 
+#include <ntr/module_abi.h>  // NTR_ENGINE_VERSION
 #include <ntr/runtime.h>
 
+#include "../game/save_vault.h"
 #include "pxi.h"
 #include "runtime.h"
 #include "save_store.h"
@@ -66,6 +76,7 @@ uint32_t g_arg_block = 0;      // guest address of CARDiCommandArg
 bool g_next_is_block = false;  // the last word was request 0
 std::vector<uint8_t> g_backup(kBackupSize, 0xFF);
 fs::path g_backup_file;
+std::optional<game::SaveVault> g_vault;  // our own save; none with NTR_SAVE_FORMAT=chip
 std::atomic<uint64_t> g_backup_writes{0};  // complete writes of the save file (card_save_writes)
 // Complete saves in the save file (card_saves_complete): one per native commit once the game's
 // save routine has been seen, else one per write of the file, as before native saves.
@@ -116,6 +127,28 @@ bool write_backup_file(const fs::path& file, const std::vector<uint8_t>& data) {
     return true;
 }
 
+// The same for our own save: the .iesave, the .sav, then the history of a complete save.
+bool write_vault(const std::vector<uint8_t>& data, const std::optional<SaveCommit>& done) {
+    keep_previous_save(g_backup_file);
+    game::SaveInfo info;
+    info.saved_at = save_time_text(done ? done->unix_seconds : int64_t(std::time(nullptr)));
+    info.saved_by = done ? save_commit_kind_name(done->kind) : "chip";
+    info.engine = NTR_ENGINE_VERSION;
+    std::string error;
+    const bool ok = g_vault->commit(data, info, error);
+    if (!error.empty()) NTR_LOG("[save] %s\n", error.c_str());
+    if (ok) g_backup_writes.fetch_add(1, std::memory_order_release);
+    if (ok && done) {
+        error.clear();
+        std::string name = save_history_name(*done);
+        name.resize(name.size() - 4);  // without ".sav"
+        const std::vector<std::string> copies = g_vault->keep_copy(name, save_history_keep(), error);
+        if (error.empty()) error = save_store_index(g_backup_file, data, *done, copies);
+        if (!error.empty()) NTR_LOG("[save] history: %s\n", error.c_str());
+    }
+    return ok;
+}
+
 // The thread that writes the save file: the newest backup waits in `pending` (an older one
 // not written yet is replaced). A complete save (`commit`) also goes to the history
 // (save_store_commit). Never freed: the detached thread may outlive static destructors.
@@ -141,11 +174,11 @@ struct SaveWriter {
             has_pending = false;
             writing = true;
             guard.unlock();
-            const bool written = write_backup_file(to, data);
+            const bool written = g_vault ? write_vault(data, done) : write_backup_file(to, data);
             if (written && (done || !g_native_seen.load(std::memory_order_acquire))) {
                 g_complete_saves.fetch_add(1, std::memory_order_release);
             }
-            if (done) {
+            if (done && !g_vault) {
                 const std::string error = save_store_commit(to, data, *done, save_history_keep());
                 if (!error.empty()) NTR_LOG("[save] history: %s\n", error.c_str());
             }
@@ -304,6 +337,15 @@ fs::path default_backup_file() {
     return file;
 }
 
+void show_loaded_save(const std::string& shown) {
+    NTR_LOG("[card] loaded save %s\n", shown.c_str());
+    // The session line names the save relative to the data directory when it is inside.
+    std::error_code ec;
+    fs::path rel = fs::relative(g_backup_file, fs_path(host_data_path()), ec);
+    const bool inside = !ec && !rel.empty() && utf8_string(*rel.begin()) != "..";
+    session_info("save", inside ? utf8_string(rel) : shown);
+}
+
 }  // namespace
 
 // Only the protocol state is saved: the backup memory stays out of savestates, so
@@ -326,8 +368,35 @@ void save_routine(Cpu& c, GuestFn orig, SaveCommitKind kind) {
     g_save.begin();
     orig(c);
     g_save.end();
+    if (g_vault && g_save.finish()) commit_save(g_save_kind);
 }
 }  // namespace
+
+// The game's own chip functions (its SaveChip class: r0 the object, r1 the offset, r2 the size, r3
+// the buffer, 1 in r0 when it worked), answered from the save in memory. Nothing of the CARD
+// library runs, so its last result stays what the start of the game left: no error.
+void hle_save_chip_present(Cpu& c, GuestFn orig) {
+    if (!g_vault) return orig(c);
+    c.r[0] = 1;
+}
+
+void hle_save_chip_done(Cpu& c, GuestFn orig) { hle_save_chip_present(c, orig); }
+
+void hle_save_chip_read(Cpu& c, GuestFn orig) {
+    if (!g_vault) return orig(c);
+    const uint32_t at = c.r[1], size = c.r[2], to = c.r[3];
+    for (uint32_t i = 0; i < size; i++) wr8(to + i, backup_at(at + i));
+    c.r[0] = 1;
+}
+
+void hle_save_chip_write(Cpu& c, GuestFn orig) {
+    if (!g_vault) return orig(c);
+    const uint32_t at = c.r[1], size = c.r[2], from = c.r[3];
+    for (uint32_t i = 0; i < size; i++) backup_at(at + i) = rd8(from + i);
+    if (at != 0) game_layer_check_save(g_backup);
+    write_backup_file(true);
+    c.r[0] = 1;
+}
 
 void hle_save_commit(Cpu& c, GuestFn orig) { save_routine(c, orig, SaveCommitKind::Game); }
 void hle_save_commit_update(Cpu& c, GuestFn orig) { save_routine(c, orig, SaveCommitKind::Update); }
@@ -335,21 +404,30 @@ void hle_save_commit_update(Cpu& c, GuestFn orig) { save_routine(c, orig, SaveCo
 void arm7_card_init(const std::string& save_path) {
     g_backup_file = save_path.empty() ? default_backup_file() : fs_path(save_path);
     const std::string shown = utf8_string(g_backup_file);
-    FILE* file = open_file(g_backup_file, "rb");
+    const char* format = std::getenv("NTR_SAVE_FORMAT");
+    g_vault.reset();
+    if (!format || std::string(format) != "chip") g_vault.emplace(g_backup_file);
     bool loaded = false;
-    if (file) {
+    if (g_vault) {
+        game::SaveVault::Opened opened = g_vault->open();
+        for (const std::string& note : opened.notes) NTR_LOG("[save] %s\n", note.c_str());
+        loaded = opened.source != game::SaveVault::Source::None;
+        NTR_LOG("[save] %s: %s\n", shown.c_str(), game::source_name(opened.source));
+        if (loaded) {
+            g_backup = std::move(opened.image);
+            show_loaded_save(shown);
+        } else {
+            g_backup.assign(kBackupSize, 0xFF);
+            session_info("save", "new game");
+        }
+    } else if (FILE* file = open_file(g_backup_file, "rb")) {
         std::vector<uint8_t> buf(kBackupSize, 0xFF);
         const size_t got = std::fread(buf.data(), 1, buf.size(), file);
         std::fclose(file);
         if (got == kBackupSize) {
             g_backup = std::move(buf);
             loaded = true;
-            NTR_LOG("[card] loaded save %s\n", shown.c_str());
-            // The session line names the save relative to the data directory when it is inside.
-            std::error_code ec;
-            fs::path rel = fs::relative(g_backup_file, fs_path(host_data_path()), ec);
-            const bool inside = !ec && !rel.empty() && utf8_string(*rel.begin()) != "..";
-            session_info("save", inside ? utf8_string(rel) : shown);
+            show_loaded_save(shown);
         } else {
             g_backup.assign(kBackupSize, 0xFF);
             NTR_LOG("[card] save %s is truncated (%zu of %u bytes): new game\n", shown.c_str(), got, kBackupSize);

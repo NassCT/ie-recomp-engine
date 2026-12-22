@@ -22,6 +22,8 @@ import unittest
 from pathlib import Path
 
 from .test_ie1_boot import EXE, GAME
+import game_layout
+
 from .test_ie1_regions import new_game_and_save
 from .test_ie2_discord import FakeDiscord
 
@@ -106,7 +108,8 @@ def _supports_asan_ubsan(compiler: str) -> bool:
 
 
 def _parse_hex_macros(text: str) -> dict[str, int]:
-    out: dict[str, int] = {}
+    config = re.search(r'#include "\.\./game/objects/(\w+)\.h"', text)  # and the places counted from them
+    out: dict[str, int] = game_layout.place_macros(config[1]) if config else {}
     for m in re.finditer(r"^\s*#define\s+(NTR_[A-Z0-9_]+)\s+0x([0-9A-Fa-f]+)u?\b", text, re.MULTILINE):
         out[m.group(1)] = int(m.group(2), 16)
     return out

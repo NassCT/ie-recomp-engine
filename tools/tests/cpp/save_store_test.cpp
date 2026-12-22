@@ -70,6 +70,23 @@ void test_transaction() {
     check(!t.open(), "nothing open after a stray end");
     check(t.frame() == Frame::Nothing, "no commit without a save");
 
+    // Our own save: everything was written when the routine returned, no frame to wait for.
+    t.begin();
+    check(!t.finish(), "not over inside the routine");
+    check(!t.write(), "the buffer handed over waits");
+    t.begin();
+    t.end();
+    check(!t.finish(), "nested: the outer routine still runs");
+    t.end();
+    check(t.finish(), "complete as soon as the routine returned");
+    check(!t.open() && !t.pending() && !t.finish(), "and only once");
+    check(t.frame() == Frame::Nothing, "nothing left for the frame");
+    t.begin();
+    t.end();
+    check(!t.finish(), "a refused save writes nothing");
+    check(t.commits() == 1, "one commit");
+    t = SaveTransaction();
+
     // The routine writes and returns; the save is complete at the end of the frame.
     t.begin();
     check(t.open(), "begin opens the save");

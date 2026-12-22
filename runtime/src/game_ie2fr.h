@@ -1,6 +1,11 @@
 // Inazuma Eleven 2 - Tempete de Feu (BEEF): engine data addresses (see game.h).
 #pragma once
 
+// The game's objects on this cartridge, and the places counted from them (NTR_PLACE_*, NTR_MATCH_GOALS*,
+// NTR_MATCH_TEAMS): made by tools/game_layout.py.
+#include "../game/objects/ie2fr.h"
+#include "../game/places.h"
+
 // DS Protect lives in overlay 97 (config/ie2fr/dsprot.tsv): mods may not replace it (mods.cpp).
 #define NTR_PROTECTED_OVERLAY 97u
 
@@ -62,9 +67,6 @@
 // NTR_PLACE_MAP ("mr02b03"). The name is the current place only while the label is the map's:
 // after a change of map, until the banner, it still names the place before. Measured on
 // 2026-12-06 on the route of test_ie2_match1.py (main memory every 1 500 frames).
-#define NTR_PLACE_MAP 0x020D44B8u
-#define NTR_PLACE_LABEL 0x020D3FC8u
-#define NTR_PLACE_NAME 0x020D4008u
 // The region of the map, from its group ("mr09" of "mr09b01"), with the game's French names
 // (logic/fr/BinderData_AREA.dat); the groups from the maps' names in SCRIPTINFOMAP.TXT (mr18,
 // the caravan's trips, and mr00 have none).
@@ -78,9 +80,6 @@
 // That is the display copy (match object 0x020E8720 + 0x11958): the game refills it from
 // the real goal counts, one byte per team at NTR_MATCH_GOALS_REAL, after every goal
 // (func 0x0206C1EC), and the result of the match is decided from the real ones.
-#define NTR_MATCH_GOALS 0x020FA078u
-#define NTR_MATCH_GOALS_REAL 0x020CA408u
-#define NTR_MATCH_TEAMS 0x020E889Cu
 #define NTR_MATCH_TEAM_SIZE 0x40u
 #define NTR_MATCH_TEAM_NAME 32
 // Match statistics (speedrun_game.cpp, docs/features/SPEEDRUN-STATS.md), measured on 2026-12-22 in

@@ -1,7 +1,7 @@
 func_ov046_021660c0 kind:function(arm,size=0x14) addr:0x021660c0
 func_ov046_021660d4 kind:function(arm,size=0x7c) addr:0x021660d4
 func_ov046_02166150 kind:function(arm,size=0x20) addr:0x02166150
-func_ov046_02166170 kind:function(arm,size=0x10) addr:0x02166170
+State_GetSlot kind:function(arm,size=0x10) addr:0x02166170
 func_ov046_02166180 kind:function(arm,size=0x4c) addr:0x02166180
 func_ov046_021661cc kind:function(arm,size=0xc) addr:0x021661cc
 func_ov046_021661d8 kind:function(arm,size=0x10) addr:0x021661d8
@@ -12,7 +12,7 @@ func_ov046_02166314 kind:function(arm,size=0xec) addr:0x02166314
 func_ov046_02166400 kind:function(arm,size=0x70) addr:0x02166400
 func_ov046_02166470 kind:function(arm,size=0x18) addr:0x02166470
 func_ov046_02166488 kind:function(arm,size=0xd4) addr:0x02166488
-func_ov046_0216655c kind:function(arm,size=0xc0) addr:0x0216655c
+SaveMenu_Save kind:function(arm,size=0xc0) addr:0x0216655c
 func_ov046_0216661c kind:function(arm,size=0x110) addr:0x0216661c
 func_ov046_0216672c kind:function(arm,size=0xc4) addr:0x0216672c
 func_ov046_021667f0 kind:function(arm,size=0x24c) addr:0x021667f0

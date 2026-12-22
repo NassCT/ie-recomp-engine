@@ -75,16 +75,7 @@ class Ie1RegionConfigTest(unittest.TestCase):
             self.assertEqual(set(defines(game)), set(fr), game)
 
     def test_header_addresses_are_the_ported_ones(self):
-        # BSS struct-member macros whose ARM code loads the owning struct base from the literal pool
-        # and adds a constant offset: verify the owning base's unanimous relocation votes AND the
-        # exact BSS shift (-delta) of the field address itself.
-        struct_fields = {
-            "NTR_PLACE_MAP": 0x020D4280,     # FieldPlace + 0x588
-            "NTR_PLACE_LABEL": 0x020D46E4,   # PlaceBannerBase + 0x4
-            "NTR_PLACE_NAME": 0x020D46E4,    # PlaceBannerBase + 0x44
-            "NTR_MATCH_GOALS": 0x020E8E00,   # MatchObj + 0x1188C
-            "NTR_MATCH_TEAMS": 0x020E8E00,   # MatchObj + 0x17C
-        }
+        # The places counted from an object (runtime/game/places.h) are in test_game_layer.py.
         # Heap addresses no code names (the match's scene manager): moved by the same shift, as the
         # match bot does (tools/bot/ie1_match.py).
         heap = {"NTR_MATCH_PLAY_MANAGER"}
@@ -93,12 +84,6 @@ class Ie1RegionConfigTest(unittest.TestCase):
             ours = defines(game)
             for name, addr in port_addresses.header_addresses(ROOT / "runtime" / "src" / "game_ie1.h"):
                 if name in heap:
-                    self.assertEqual(int(ours[name].rstrip("u"), 16), addr - delta, f"{game} {name}")
-                elif name in struct_fields:
-                    base = struct_fields[name]
-                    base_votes = p.votes(base)
-                    self.assertEqual(len(base_votes), 1, f"{game} {name} base {base:#x}: {base_votes}")
-                    self.assertEqual(next(iter(base_votes)), base - delta, f"{game} {name} base shift")
                     self.assertEqual(int(ours[name].rstrip("u"), 16), addr - delta, f"{game} {name}")
                 else:
                     votes = p.votes(addr)

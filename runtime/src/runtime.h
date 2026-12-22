@@ -709,6 +709,16 @@ uint64_t card_save_writes();
 // online save signal follows.
 uint64_t card_saves_complete();
 std::string card_save_path();
+
+// The game's state by name (runtime/game/state.h), null for a game without a table (YEEJ) or when
+// the table does not match the code in memory (said once in the log). Game thread only.
+namespace game {
+class State;
+}
+game::State* game_state();
+// At each save of the game: the parts of the save the layout says are copied from one place in
+// memory are compared with that place, and a difference is said in the log (once).
+void game_layer_check_save(const std::vector<uint8_t>& save);
 void rtc_state(StateIo& io);
 
 // Runs the game on the `game` fiber while this (main) fiber performs the savestate work the

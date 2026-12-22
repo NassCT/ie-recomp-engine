@@ -1,0 +1,152 @@
+# What Inazuma Eleven 1 keeps in its save, and where the same bytes live in the game's memory.
+# The source of truth for runtime/game (layout_tables.h, made by tools/game_layout.py), for the save
+# files (docs/modding/SAVE-FILES.md) and for tools/ie_save.py. European cartridges.
+#
+# block   name, file offset, size, "ram" or "-", how the save routine fills it: "copy" (byte for byte
+#         from that place in memory) or "built" (gathered from live objects), what it is.
+# record  a structure repeated in the save: name, "-", size. Its fields are "field record.name".
+# field   path, offset, type, count, status, note.
+#         Types: u8 u16 u32 i8 i16 i32, flags (a bit field; count in bits, written as the list of the
+#         bits set), text (at most count bytes, up to a 0), counts (u8 per index, only those not 0),
+#         words (u32 per index, only those not 0), or a record's name (count records, the all-zero
+#         ones left out).
+#         Status: confirmed (read in the code or changed and checked in the game), guessed.
+# A byte no field covers is kept as it is ("unread" in a save file): nothing is lost.
+# "words", "counts" and "flags" skip the elements a field above already covers.
+# Addresses: file offsets; memory as symbol+offset (runtime/game/symbols.tsv).
+#
+# The save routine: SaveFile_Write, 0x020384E0 on YEEF; it fills one heap buffer with all of this, then
+# writes it in one go. The blocks below follow it from top to bottom.
+block	header	0x0000	0x40	save_manager+0x0	copy	kept at the start of the SaveManager
+block	summary	0x0040	0x80	-	built	what the load screen shows, made again at each save
+block	items	0x00C0	0x400	save_data+0xAC	copy	the bag
+block	profile	0x04C0	0x110	save_data+0x4AC	copy	the player's name, points, play time, chapter, counters
+block	scene_request	0x05D0	0x28	save_data+0x5BC	copy	a name (32 bytes) and 7 numbers handed to ov000 0x02115358
+block	scene_request_tail	0x05F8	0x4	save_data+0x5E4	copy	
+block	players_met	0x05FC	0x12C	save_data+0x5E8	copy	
+block	players_joined	0x0728	0x12C	save_data+0x714	copy	
+block	album	0x0854	0x176	save_data+0x840	copy	the players listed in the album, then small tables ov037 reads (not understood)
+block	options	0x09CA	0x8	save_data+0x9B6	copy	the System menu
+block	link	0x09D4	0xC	save_data+0x9C0	copy	the cartridge's wireless number (func_02081C3C draws it)
+block	shop	0x09E0	0x2A	save_data+0x9CC	copy	bit fields ov031 sets
+block	recent	0x0A0A	0xC	save_data+0x9F6	copy	the last player ids shown (ov000 0x021170E4): count in the low 3 bits, then 5 ids
+block	extra_a	0x0A18	0x1A4	save_data+0xA04	copy	
+block	guest_players	0x0BBC	0x690	save_data+0xBA8	copy	15 more player records, experience given to them by 0x02082150
+block	players	0x124C	0x2BC0	-	built	100 records, from the live roster (roster+0x60 of each entry whose flags have bit 0)
+block	team	0x3E0C	0x90	-	built	from the match object: +0x17C, +0x34C, +0x38C, +0x3AC
+block	actors	0x3E9C	0x620	-	built	the characters on the map (CharacterManager, 24 slots) and the party
+block	map_objects	0x44BC	0x600	-	built	24 records of 0x40, the moving things of the map; copied from *(map_objects)+0x1C
+block	place	0x4ABC	0x93C	field_place+0x0	copy	the FieldPlace object (all but a few of its bytes)
+block	events	0x53F8	0x290C	-	built	the event scripts: timers, variables, 17 script contexts
+block	sound	0x7D04	0xD0	-	built	the sound files loaded and the music playing
+block	tail	0x7DD4	0x30	-	built	
+block	replay	0x7E04	0x5210	-	built	an optional block, only checked and read when its checksum is not 0; 0xFF or left alone otherwise
+#
+record	player	-	0x70			one player of the team; the same bytes sit at +0x60 of his live roster entry
+field	player.xp	0x00	u32	1	confirmed	
+field	player.uid	0x04	u16	1	confirmed	his number in unitno.dat; 0: the record is free
+field	player.matches	0x0A	u8	1	guessed	one more after each match he played
+field	player.boots	0x10	u16	1	guessed	an item; 151 is "Crampons Raimon"
+field	player.fp	0x34	u16	1	confirmed	FP now
+field	player.tp	0x36	u16	1	confirmed	TP now
+field	player.techniques	0x38	u16	6	confirmed	command.dat numbers, 0: none
+field	player.technique_ranks	0x44	u8	6	guessed	a small number for each technique (nearly always 0 where there is no technique)
+field	player.level	0x4A	u8	1	confirmed	
+field	player.growth	0x61	i8	3	confirmed	added at each level gained, at most 100 (0x02082150 on YEEF)
+record	team_info	-	0x40			laid out like a record of team.pkb
+field	team_info.name	0x00	text	32	confirmed	
+field	team_info.number	0x20	u16	1	confirmed	
+field	team_info.formation	0x22	u16	1	confirmed	
+field	team_info.captain	0x2E	u16	1	confirmed	a uid
+field	team_info.boots	0x30	u16	2	confirmed	items
+field	team_info.gloves	0x34	u16	1	confirmed	an item
+record	actor	-	0x40			a character on the map, from its live entity (the offsets of the entity in the notes)
+field	actor.character	0x00	u16	1	confirmed	its id
+field	actor.target	0x04	i32	3	guessed	+0x40: 1/4096 of a unit
+field	actor.position	0x10	i32	3	confirmed	+0x84: x, height, z, in 1/4096 of a unit
+field	actor.yaw	0x2C	u16	1	confirmed	+0x6A
+field	actor.speed	0x30	u32	1	guessed	+0x9C
+field	actor.animation	0x34	u32	1	guessed	+0x60
+field	actor.facing	0x38	u8	1	guessed	+0x65
+record	timer	-	0x10			one of the 32 timers of the event scripts
+field	timer.words	0x00	u32	4	guessed	
+record	script	-	0x208			one of the 17 script contexts: all 0 when it does not run
+field	script.number	0x00	u32	1	guessed	
+field	script.place	0x04	u32	1	guessed	
+#
+field	header.magic	0x0004	text	16	confirmed	
+field	header.cartridge	0x0014	text	4	confirmed	the game code
+field	header.version	0x0018	u32	1	confirmed	checked on load
+field	header.summary_at	0x001C	u32	1	confirmed	checked on load
+field	header.link_id	0x0020	u32	1	confirmed	the wireless number at the first start (link.id)
+field	header.used	0x0024	u8	1	confirmed	1 once a game is saved
+field	summary.version	0x0048	u32	1	confirmed	
+field	summary.size	0x004C	u32	1	confirmed	of the summary and the data
+field	summary.play_frames	0x0050	u32	1	confirmed	
+field	summary.chapter	0x0054	u8	1	confirmed	
+field	summary.level	0x0055	u8	1	confirmed	the mean of the lineup
+field	summary.lineup_count	0x0056	u8	1	confirmed	
+field	summary.members	0x0057	u8	1	confirmed	
+field	summary.money	0x0058	u32	1	confirmed	
+field	summary.name	0x005C	text	24	confirmed	
+field	summary.team	0x0074	text	16	confirmed	
+field	summary.area	0x0085	u8	1	confirmed	
+field	summary.profile_word	0x0088	u32	1	confirmed	a copy of profile.word_4e4
+field	summary.replay_size	0x0090	u32	1	confirmed	checked on load
+field	summary.saves	0x0094	u32	1	confirmed	how many times the game was saved before
+field	summary.faces	0x0098	u16	4	confirmed	uids shown on the load screen
+field	items	0x00C0	counts	1024	confirmed	item.dat number -> how many
+field	profile.name	0x04C0	text	20	confirmed	
+field	profile.money	0x04D4	u32	1	confirmed	the game keeps it from 0 to 999 999
+field	profile.friendship	0x04D8	u32	1	confirmed	0 to 999 999
+field	profile.play_frames	0x04DC	u32	1	confirmed	1/60 s
+field	profile.word_4e4	0x04E4	u32	1	confirmed	copied to the summary; its meaning is not known
+field	profile.area	0x04EC	u8	1	confirmed	
+field	profile.level_rule	0x0505	u8	1	guessed	how the rivals' level is chosen (0x0206CCB8 on YEEF): 0 the team's plus level_offset, 1 level_offset itself
+field	profile.level_offset	0x0506	i8	1	guessed	
+field	profile.slot	0x0508	u8	1	confirmed	the save slot
+field	profile.chapter	0x050A	u8	1	confirmed	more than 10: the story is finished
+field	events.marks_a	0x04F4	flags	64	confirmed	set by an event script command
+field	events.marks_b	0x04FC	flags	64	confirmed	set by an event script command
+field	events.flags_a	0x050C	flags	128	confirmed	set and cleared by an event script command
+field	events.flags_b	0x051C	flags	128	confirmed	set and cleared by an event script command
+field	record.matches	0x0530	u32	1	confirmed	
+field	record.won	0x0534	u32	1	confirmed	
+field	record.lost	0x0538	u32	1	confirmed	
+field	record.other	0x053C	u32	1	guessed	counted instead of a match by the end of the short battles
+field	record.goals	0x0540	u32	1	guessed	one more with each goal of ours
+field	save_id	0x0548	u32	2	confirmed	drawn once from the play time, the clock and the console: says whether two saves are one game
+field	players_met	0x05FC	flags	2400	confirmed	unitbase.dat records the team has faced
+field	players_joined	0x0728	flags	2400	confirmed	unitbase.dat records that joined the team
+field	players_listed	0x0854	flags	2400	confirmed	unitbase.dat records in the album: set when a player is met or joins
+field	options.sound	0x09CA	u8	1	confirmed	0 speakers, 1 headphones
+field	options.b_button	0x09CB	u8	1	confirmed	0 hold to run, 1 hold to walk
+field	link.id	0x09DC	u32	1	confirmed	
+field	guest_players	0x0BBC	player	15	confirmed	
+field	players	0x124C	player	100	confirmed	
+field	team	0x3E0C	team_info	1	confirmed	
+field	lineup	0x3E4C	u16	16	confirmed	uids, the captain first; 0: empty
+field	lineup_other	0x3E6C	u16	16	guessed	a second list of uids
+field	four	0x3E8C	u16	4	guessed	uids: the four of the short battles and of the load screen
+field	actors	0x3E9C	actor	24	confirmed	the first is the player
+field	party.handles	0x449C	u32	4	confirmed	
+field	party.count	0x44B0	u8	1	confirmed	
+field	place.label	0x4F24	text	16	confirmed	the map and its banner
+field	place.name	0x4F64	text	48	confirmed	
+field	place.objective_title	0x4F96	text	16	confirmed	
+field	place.objective	0x4FA6	text	96	confirmed	
+field	place.map	0x5044	text	16	confirmed	
+field	place.previous_map	0x5064	text	16	confirmed	
+field	place.bag_x	0x53F4	i16	1	confirmed	where the bag icon is
+field	place.bag_y	0x53F6	i16	1	confirmed	
+field	timers	0x5478	timer	32	guessed	
+field	story.step	0x5688	u32	1	confirmed	how far the story is: chapter x 1 000 + step (script variable 4)
+field	story.event_file	0x5690	u32	1	guessed	the event file of the chapter (script variable 6)
+field	variables	0x5678	words	256	confirmed	the variables of the event scripts
+field	scripts	0x5A78	script	17	guessed	
+field	sound.effects_0	0x7D04	text	32	confirmed	
+field	sound.effects_1	0x7D24	text	32	confirmed	
+field	sound.effects_2	0x7D44	text	32	confirmed	
+field	sound.effects_3	0x7D64	text	32	confirmed	
+field	sound.music	0x7D84	text	32	confirmed	
+field	sound.music_other	0x7DAC	text	32	confirmed	

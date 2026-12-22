@@ -192,6 +192,8 @@ Shifted by `-0x20C` compared to IE2 (`0x5130` -> `0x4F24`):
 | Team record / active lineup (16 × `u16`) | `0x3E0C` / `0x3E4C` | `0x3FB8` / `0x3FF8` |
 | Place / objective / map strings | `0x4F24`..`0x5073` | `0x5130`..`0x527F` |
 
+The full table, with where each part lives in memory: `runtime/game/layout/ie1.tsv` ([`SAVE-FILES.md`](SAVE-FILES.md)).
+
 ## Not decoded yet
 
 - Scouting / recruitment state and story/chest bitfields (`0x510..0x9C9` and `0x9D0..0x124B`).

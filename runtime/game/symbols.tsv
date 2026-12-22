@@ -1,0 +1,14 @@
+# The game objects runtime/game uses, by their address on the two cartridges that were read and run:
+# YEEF (Inazuma Eleven 1, French) and BEEF (Inazuma Eleven 2 Firestorm, French; BEBF has the same).
+# One line per object, once: tools/game_layout.py gen finds the address on every other cartridge from
+# the code that uses it (tools/carry_names.py), and writes runtime/game/address_tables.h.
+# name	ie1 (YEEF)	ie2 (BEEF)	what it is
+save_data	0x020CAC40	0x020CA380	the state most of the save is copied from (runtime/game/layout: save_data+...)
+save_manager	0x020C51D0	0x020C4BD0	the SaveManager: the save's header at +0, the slots' bytes at +0x24, the buffer at +0x44
+field_place	0x020D4280	0x020D3B60	the FieldPlace: map, banner, objective, bag icon
+event_manager	0x020D9ED8	0x020D97B8	the event scripts (+0x8C / +0x90: their contexts and variables)
+match	0x020E8E00	0x020E8720	the match object; also the team, in and out of a match
+character_manager	0x020C4C2C	0x020C4614	pointer to the CharacterManager (24 characters on the map)
+map_objects	0x020C4BD8	0x020C458C	pointer to the object whose +0x1C points at the 24 moving things of the map
+sound_manager	0x020C63A0	0x020C5264	the sound files loaded and the music
+roster	0x020E09E0	0x020E0300	the players in memory: 0x84 entries of 0xFC bytes, ours and the rivals'

@@ -399,3 +399,127 @@ ov000	0x021058ec	FieldMenu_OnTouch	the field menu's touch handler (r0: the menu 
 main	0x02095c74	Sprite3D_IsOnScreen	3D character/billboard culling: calls NNS_G3dWorldPosToScrPos (0x0202bafc) and checks sx in [-16, 272), sy in [-32, 224)
 main	0x020384e0	SaveFile_Write	the save screen's full save (called from ov046): serializes the game from RAM, then writes the header (0x0203841c) and the data with a verify (0x02038474) through the game's backup wrappers (0x02035de8 write, 0x02035f04 verify) (YEEF: checked in the recompiled code)
 main	0x02038b20	SaveFile_Update	reads the save back (0x02035c78), rebuilds its data block (0x7D44 bytes) and writes header and data the same way; called from overlays 1, 3 and 46 (YEEF: checked in the recompiled code)
+main	0x02035c24	SaveChip_Init	CARD_Init, then CARD_IdentifyBackup with the chip's type
+main	0x02035c78	SaveChip_IsPresent	reads 4 bytes at 0 and says whether it worked
+main	0x02035ca8	SaveChip_IsDone	CARD_TryWaitBackupAsync, then gives the mutex back
+main	0x02035ce0	SaveChip_Read	(chip, offset, size, buffer): CARD read, waits for the end
+main	0x02035de8	SaveChip_Write	(chip, offset, size, buffer): CARD write and verify, waits
+main	0x02035f04	SaveChip_WriteAsync	(chip, offset, size, buffer): the same without waiting
+main	0x02036024	SaveChip_OnWritten	end of SaveChip_WriteAsync: writes again after an error
+main	0x0203814c	SaveFile_Init	opens the chip, reads the header, makes a new one when it is not right
+main	0x020383c4	SaveFile_IsIdle	no write in progress
+main	0x020383ec	SaveFile_UsedSlots	bit 0: the header says a game is saved
+main	0x0203841c	SaveFile_WriteHeader	the header's checksum, then its 0x40 bytes to the chip
+main	0x02038474	SaveFile_WriteBlock	the filled buffer to the chip, waiting or not
+main	0x02038d48	SaveFile_PollWrite	1 while the chip is written, 0 at the end, less than 0 on an error
+main	0x02038dac	SaveFile_ReadSummary	the 0x80 bytes the load screen shows, with their checksum
+main	0x02038eb4	SaveFile_Load	reads the block into a buffer of its own, then SaveFile_Apply
+main	0x02039000	SaveFile_LoadInto	the same with the caller's buffer
+main	0x0203911c	SaveFile_PollLoad	the end of the loading thread
+main	0x02039164	SaveFile_Apply	the buffer's content back to the game's objects (the reverse of SaveFile_Write)
+main	0x020395a8	SaveFile_CheckBlock	version, size and checksums of the summary, the data and the optional block
+main	0x02039674	SaveFile_AllocBuffer	a cleared buffer from the heap
+main	0x020396a8	SaveFile_FreeBuffer	named from its code
+main	0x020396bc	BitReverse	(value, bits)
+main	0x020396f8	SaveFile_Crc32	(manager, data, size): the standard CRC32
+main	0x02039780	SaveFile_LoadThread	body of the loading thread
+main	0x020397fc	SaveFile_LoadThreadEntry	named from its code
+main	0x02039850	Replay_Save	copies the optional 0x5210-byte block into the save
+main	0x02039810	Replay_Load	the reverse
+main	0x0209ac8c	FieldPlace_Save	copies the FieldPlace into the save's buffer (called by SaveFile_Write)
+main	0x0209ae70	FieldPlace_Load	the reverse (called by SaveFile_Apply)
+main	0x02052474	EventManager_Save	timers, variables and contexts of the event scripts (called by SaveFile_Write)
+main	0x020524b0	EventManager_Load	the reverse
+main	0x02054c24	EventTimers_Save	the 32 timers
+main	0x02054c6c	EventTimers_Load	the reverse
+main	0x02060494	EventScripts_Save	256 variables and 17 contexts
+main	0x020604f8	EventScripts_Load	the reverse
+main	0x02060104	EventScript_SaveContext	one context of 0x208 bytes
+main	0x0203a178	SoundManager_Save	the names of the sound files loaded and of the music
+main	0x0203a2d4	SoundManager_Load	the reverse
+main	0x0206db10	Team_Save	the team, the lineups and the 100 player records
+main	0x0206dcdc	Team_Load	the reverse
+main	0x02086988	CharacterManager_Save	the 24 characters on the map and the party
+main	0x0208663c	CharacterManager_Load	the reverse: spawns each character of the table
+main	0x0208e81c	MapObjects_Save	copies the 24 moving things of the map
+main	0x0208e844	MapObjects_Load	the reverse
+main	0x020859c0	CharacterManager_Spawn	docs/online/IE1-REMOTE-PLAYERS.md
+main	0x02085298	CharacterManager_FindByHandle	docs/online/IE1-HOOKS.md
+main	0x0208530c	CharacterManager_GetSlot	docs/online/IE1-HOOKS.md
+main	0x02085324	CharacterManager_TakeFreeSlot	docs/online/IE1-REMOTE-PLAYERS.md
+main	0x02085b6c	CharacterManager_Clear	docs/online/IE1-REMOTE-PLAYERS.md
+main	0x02085bb4	CharacterManager_GetEntity	docs/online/IE1-HOOKS.md
+main	0x020878ac	Character_Load	docs/online/IE1-AVATAR.md: the parts of a field character
+main	0x02081c3c	Link_DrawId	draws the cartridge's wireless number into the state
+main	0x02081740	PlayerFlags_SetMet	sets a player's bit in the list of the players met, and in the album
+main	0x020817f0	PlayerFlags_SetJoined	sets a player's bit in the list of the players who joined
+main	0x02081894	PlayerFlags_Test	whether bit n is set, n up to 2400
+main	0x020818c8	PlayerFlags_SetListed	sets a player's bit in the album
+main	0x0207a534	UnitTable_IndexOf	a player's record number from his uid
+main	0x0207a5c0	UnitTable_Read	a player's 0x60-byte record (docs/online/IE1-REMOTE-PLAYERS.md)
+main	0x0206e76c	Album_Count	how many players joined, by kind
+main	0x0207fff0	Record_GetValue	the numbers of the player's record page: matches, won, lost, shares, play time
+main	0x02082150	GuestPlayer_AddExperience	adds experience and the levels it gives (docs/mods/NATIVE-MODS.fr.md)
+main	0x0207070c	GuestPlayers_ClearTemporary	empties the records whose byte 0x56 is 1
+main	0x020525d4	EventManager_IsRunning	docs/online/IE1-HOOKS.md
+main	0x0203e2fc	App_RequestMode	docs/online/IE1-ONLINE-BOOT.md
+main	0x0203ead8	App_SwitchMode	docs/online/IE1-ONLINE-BOOT.md
+main	0x0203eba4	App_Start	docs/online/IE1-ONLINE-BOOT.md
+main	0x0202bafc	NNS_G3dWorldPosToScrPos	docs/graphics/GRAPHICS.md
+main	0x02057e80	Dialogue_WriteLetters	docs/mods/NATIVE-MODS.fr.md
+main	0x02011a94	CARD_TryWaitBackupAsync	jumps to the CARD library's try-wait
+main	0x02006ae8	OS_UnlockMutex	gives back what OS_LockMutex took (SaveChip_Read)
+main	0x02016cd8	strcpy	copies bytes to the first 0 and returns the destination
+main	0x02017000	strcmp	compares by words, then by bytes
+main	0x0203b33c	Sound_PlayEffect	docs/online/IE1-ONLINE-SAVE.md: the menus' jingles
+main	0x0206f09c	Match_ShotChance	docs/modding/MATCH-AI.md
+main	0x020678d0	Match_PassScore	docs/modding/MATCH-AI.md
+main	0x020674f8	Match_PassTarget	docs/modding/MATCH-AI.md
+main	0x02079e90	Match_TeamMember	docs/modding/MATCH-AI.md
+ov087	0x0217edd8	Match_ShotZone	docs/modding/MATCH-AI.md
+ov087	0x0217e94c	Record_AddMatch	one more match, won or lost, or one more short battle
+ov046	0x0216675c	SaveMenu_Save	the field menu's own save (docs/online/IE1-ONLINE-SAVE.md)
+ov015	0x02157b98	EventCommand_SetMarkA	event script command: sets a bit of events.marks_a
+ov015	0x02157c4c	EventCommand_SetMarkB	event script command: sets a bit of events.marks_b
+ov015	0x02157de0	EventCommand_SetFlagA	event script command: sets or clears a bit of events.flags_a
+ov015	0x02157d00	EventCommand_SetFlagB	event script command: sets or clears a bit of events.flags_b
+ov000	0x021170e4	RecentPlayers_Set	stores up to 5 player ids
+ov000	0x02116fc8	RecentPlayers_Get	reads them back with their records
+main	0x020767bc	State_GetMoney	gets profile.money and nothing else
+main	0x02076858	State_GetFriendship	gets profile.friendship and nothing else
+ov046	0x02166370	State_GetSlot	gets profile.slot and nothing else
+main	0x02025b10	__throw	same function as ie2fr 0x02025c84 (sequence, 5 refs, 1 calls, 2 neighbours)
+main	0x02031018	Stream_Play	same function as ie2fr 0x0203118c (shape, 1 refs, 3 calls, 2 neighbours)
+main	0x0203e090	SceneManager_Push	same function as ie2fr 0x0203e194 (sequence, 14 refs, 0 calls, 2 neighbours)
+main	0x0203e0cc	SceneManager_Pop	same function as ie2fr 0x0203e1d0 (sequence, 35 refs, 0 calls, 2 neighbours)
+main	0x02041b20	SoundDriver_FindBank	same function as ie2fr 0x02041d94 (sequence, 3 refs, 0 calls, 2 neighbours)
+main	0x020438c0	SoundDriver_Tick	same function as ie2fr 0x02043b34 (shape, 1 refs, 18 calls, 2 neighbours)
+main	0x0204656c	SoundDriver_ProgramChange	same function as ie2fr 0x020467e0 (shape, 4 refs, 2 calls, 2 neighbours)
+main	0x02047484	SoundDriver_WriteChannels	same function as ie2fr 0x020476f8 (shape, 1 refs, 10 calls, 2 neighbours)
+main	0x02047784	SoundDriver_StartRamp	same function as ie2fr 0x020479f8 (shape, 9 refs, 3 calls, 2 neighbours)
+main	0x02047ae0	SoundDriver_StartLfo	same function as ie2fr 0x02047d54 (shape, 1 refs, 5 calls, 2 neighbours)
+main	0x02047d24	SoundDriver_StepLfo	same function as ie2fr 0x02047f98 (sequence, 1 refs, 0 calls, 2 neighbours)
+main	0x0206313c	Match_ReturnToFormation	same function as ie2fr 0x02063e90 (shape, 2 refs, 14 calls, 2 neighbours)
+main	0x0206371c	Match_ReceivePass	same function as ie2fr 0x02064470 (shape, 3 refs, 38 calls, 2 neighbours)
+main	0x02063c14	Match_StartKick	same function as ie2fr 0x02064968 (shape, 1 refs, 15 calls, 2 neighbours)
+main	0x020654cc	Match_SetAction	same function as ie2fr 0x02066260 (shape, 58 refs, 9 calls, 2 neighbours)
+main	0x02065a04	Match_ChaseBall	same function as ie2fr 0x02066798 (shape, 3 refs, 4 calls, 2 neighbours)
+main	0x02066768	Match_ShootOrPass	same function as ie2fr 0x02067504 (shape, 1 refs, 70 calls, 2 neighbours)
+main	0x02067aec	Match_PassChoose	same function as ie2fr 0x02068888 (shape, 2 refs, 14 calls, 2 neighbours)
+main	0x02069394	Match_DuelPower	same function as ie2fr 0x0206a130 (shape, 6 refs, 76 calls, 2 neighbours)
+main	0x0206a964	Match_GetTeam	same function as ie2fr 0x0206b704 (sequence, 82 refs, 0 calls, 2 neighbours)
+main	0x0206efb0	MatchData_ObjectiveKind	same function as ie2fr 0x0206ffcc (reference, 3 refs, 0 calls, 2 neighbours)
+main	0x0206efb8	MatchData_ObjectiveValue	same function as ie2fr 0x0206ffd4 (reference, 1 refs, 0 calls, 2 neighbours)
+main	0x0206f178	Match_PassChance	same function as ie2fr 0x02070180 (shape, 3 refs, 7 calls, 2 neighbours)
+main	0x02078f14	Match_ShotZoneOf	same function as ie2fr 0x0207a334 (reference, 27 refs, 2 calls, 1 neighbours)
+main	0x02081b44	MatchStats_Reset	same function as ie2fr 0x02083760 (sequence, 1 refs, 1 calls, 2 neighbours)
+main	0x02081b70	MatchStats_AddBonuses	same function as ie2fr 0x0208378c (shape, 0 refs, 7 calls, 2 neighbours)
+ov015	0x02130f04	Random_RangeA	same function as ie2fr 0x02131d04 (sequence, 43 refs, 0 calls, 2 neighbours)
+ov015	0x02130f58	Random_RangeB	same function as ie2fr 0x02131d58 (sequence, 64 refs, 0 calls, 2 neighbours)
+ov087	0x02177f70	Match_UpdateOrder	same function as ie2fr 0x0217bf08 (shape, 3 refs, 30 calls, 2 neighbours)
+ov087	0x02179b58	Match_ResolveDuel	same function as ie2fr 0x0217da60 (shape, 0 refs, 25 calls, 2 neighbours)
+ov087	0x0217d594	Match_IsMarked	same function as ie2fr 0x0218149c (shape, 6 refs, 4 calls, 2 neighbours)
+ov087	0x0217d6b8	Match_DecideHolder	same function as ie2fr 0x021815c0 (shape, 1 refs, 3 calls, 2 neighbours)
+ov087	0x0217d6ec	Match_Dribble	same function as ie2fr 0x021815f4 (shape, 1 refs, 9 calls, 2 neighbours)
+ov087	0x0217e25c	Match_RunPlayer	same function as ie2fr 0x02182164 (shape, 1 refs, 26 calls, 2 neighbours)
+ov015	0x02130e80	Random_Seed	same function as ie2fr 0x02131c80 (shape, 0 refs, 0 calls, 2 data, 2 neighbours)

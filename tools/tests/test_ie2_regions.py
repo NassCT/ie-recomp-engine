@@ -61,7 +61,8 @@ LOADED_FRAME, RELOAD_EXIT = 4800, 5000
 
 
 def header_defines(path: Path) -> dict[str, int]:
-    return {m[1]: int(m[2], 16) for m in re.finditer(r"#define (NTR_\w+) (0x[0-9A-Fa-f]+)u", path.read_text(encoding="utf-8"))}
+    """The addresses of a header. NTR_BP_SHIFT is a distance (test_button_play checks its value)."""
+    return {m[1]: int(m[2], 16) for m in re.finditer(r"#define (NTR_(?!BP_SHIFT)\w+) (0x[0-9A-Fa-f]+)u", path.read_text(encoding="utf-8"))}
 
 
 class Ie2ItEsConfigTest(unittest.TestCase):

@@ -7,6 +7,8 @@ thread writes the other pages afterwards. The commit must come after the last of
 Checks that the save file is the chip image with valid checksums, that the history holds a
 byte-for-byte copy of it, and that index.json describes it (YEEF, chapter 1, no player name).
 
+With NTR_SAVE_FORMAT=chip, the imitated save chip (our own files: test_game_saves_live.py).
+
 Integration test: skipped without build/cmake-rel-ie1/game/ie1(.exe) and its ie1.pak
 (python tools/build.py --game ie1). About a minute per run.
 """
@@ -30,7 +32,7 @@ SAVED_EXIT = 9520
 def run(data: Path, exit_frame: int) -> str:
     env = dict(os.environ, NTR_HEADLESS="1", NTR_FAST="1", NTR_MUTE="1", NTR_EXIT_FRAME=str(exit_frame),
                NTR_RTC="2026-12-08 01:00:00", NTR_SAVE=str(data / "saves" / "test.sav"), NTR_DATA_DIR=str(data),
-               NTR_INPUT=new_game_and_save("ie1"), NTR_LOG_CARD="1")
+               NTR_INPUT=new_game_and_save("ie1"), NTR_LOG_CARD="1", NTR_SAVE_FORMAT="chip")
     done = subprocess.run([str(EXE)], capture_output=True, text=True, encoding="utf-8", errors="replace",
                           env=env, timeout=900, cwd=GAME)
     return f"exit {done.returncode}\n" + done.stdout + done.stderr

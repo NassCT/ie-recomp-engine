@@ -5,6 +5,11 @@
 // the same literal pools as ie2fr's (same offset in the same module), or is in the bss.
 #pragma once
 
+// The game's objects on this cartridge, and the places counted from them (NTR_PLACE_*, NTR_MATCH_GOALS*,
+// NTR_MATCH_TEAMS): made by tools/game_layout.py.
+#include "../game/objects/ie2en.h"
+#include "../game/places.h"
+
 // DS Protect lives in overlay 97 (config/ie2en/dsprot.tsv): mods may not replace it (mods.cpp).
 #define NTR_PROTECTED_OVERLAY 97u
 
@@ -65,9 +70,6 @@
 // NTR_PLACE_MAP ("mr02b03"). The name is the current place only while the label is the map's:
 // after a change of map, until the banner, it still names the place before. Measured on the
 // French cartridge on 2026-12-06; in the bss, 0x620 lower here.
-#define NTR_PLACE_MAP 0x020D3E98u
-#define NTR_PLACE_LABEL 0x020D39A8u
-#define NTR_PLACE_NAME 0x020D39E8u
 // The region of the map, from its group ("mr09" of "mr09b01"), with the game's English names
 // (logic/en/BinderData_AREA.dat); the groups from the maps' names in SCRIPTINFOMAP.TXT (mr18,
 // the caravan's trips, and mr00 have none).
@@ -82,9 +84,6 @@
 // That is the display copy (match object 0x020E8100 + 0x11958): the game refills it from
 // the real goal counts, one byte per team at NTR_MATCH_GOALS_REAL, after every goal
 // (func 0x0206C1EC), and the result of the match is decided from the real ones.
-#define NTR_MATCH_GOALS 0x020F9A58u
-#define NTR_MATCH_GOALS_REAL 0x020C9DE8u
-#define NTR_MATCH_TEAMS 0x020E827Cu
 #define NTR_MATCH_TEAM_SIZE 0x40u
 #define NTR_MATCH_TEAM_NAME 32
 

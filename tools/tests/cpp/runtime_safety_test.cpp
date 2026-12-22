@@ -203,6 +203,7 @@ bool mods_music(const std::string& name, std::vector<uint8_t>& wav) {
 const Config& host_config() { return g_host_config; }
 std::string host_data_path() { return g_data_dir; }
 void session_info(const std::string&, const std::string&) {}
+void game_layer_check_save(const std::vector<uint8_t>&) {}
 void session_event(const char*, ...) {}
 void session_game_saved() {}
 void replay_start(const std::string&) {}

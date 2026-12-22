@@ -5,6 +5,11 @@
 // BSS and the overlays sit 0x560 bytes lower. Keep this file in step with game_ie1.h.
 #pragma once
 
+// The game's objects on this cartridge, and the places counted from them (NTR_PLACE_*, NTR_MATCH_GOALS*,
+// NTR_MATCH_TEAMS): made by tools/game_layout.py.
+#include "../game/objects/ie1en.h"
+#include "../game/places.h"
+
 // DS Protect (1.28) lives in overlay 90 (config/ie1en/dsprot.tsv): mods may not replace it (mods.cpp).
 #define NTR_PROTECTED_OVERLAY 90u
 
@@ -44,15 +49,9 @@
 
 // The place on the Discord presence (BSS, 0x560 lower than game_ie1.h; FieldPlace 0x020D3D20,
 // PlaceBannerBase 0x020D4184 verified unanimously by tools/port_addresses.py).
-#define NTR_PLACE_MAP 0x020D42A8u
-#define NTR_PLACE_LABEL 0x020D4188u
-#define NTR_PLACE_NAME 0x020D41C8u
 
 // The match: goals and team names (BSS, 0x560 lower than game_ie1.h; MatchObj 0x020E88A0 and
 // NTR_MATCH_GOALS_REAL 0x020CA766 verified unanimously by tools/port_addresses.py).
-#define NTR_MATCH_GOALS 0x020FA12Cu
-#define NTR_MATCH_GOALS_REAL 0x020CA766u
-#define NTR_MATCH_TEAMS 0x020E8A1Cu
 #define NTR_MATCH_TEAM_SIZE 0x40u
 #define NTR_MATCH_TEAM_NAME 32
 

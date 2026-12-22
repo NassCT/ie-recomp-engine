@@ -137,6 +137,11 @@ DSD_LICENSE_SHA256 = "6868b9ef46509224c823cc2f80d2d0bbd37086f89bb3ce2a570c0b04f0
 SDK_SOURCES = (
     ("runtime/include/ntr", "include/ntr", ("*.h",)),
     ("runtime/src", "runtime", ("*.cpp", "*.h")),
+    # The game layer: launchers compile every .cpp of runtime/, and nothing of game/ but main.cpp.
+    # Its headers are included as "../game/...", the same place here and in the kit.
+    ("runtime/game", "runtime", ("*.cpp",)),
+    ("runtime/game", "game", ("*.h",)),
+    ("runtime/game/objects", "game/objects", ("*.h",)),
     ("game", "game", ("main.cpp", "icon.rc")),
 )
 IMGUI_SOURCES = ("imgui.cpp", "imgui_draw.cpp", "imgui_tables.cpp", "imgui_widgets.cpp", "*.h")

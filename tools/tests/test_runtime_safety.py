@@ -71,6 +71,7 @@ def _runtime_sources() -> list[Path]:
         src / "discord.cpp",
         src / "arm7_card.cpp",
         src / "save_store.cpp",
+        *(src.parent / "game" / f"{name}.cpp" for name in ("layout", "save_file", "save_vault")),
         src / "savedata.cpp",
         src / "achievements.cpp",
         src / "hash.cpp",

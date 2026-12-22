@@ -1,5 +1,9 @@
 # Files, settings, hashes, dumps and the game data package.
 add_library(ntr-common STATIC
+    game/layout.cpp
+    game/save_file.cpp
+    game/save_vault.cpp
+    game/state.cpp
     src/achievements.cpp
     src/bundle.cpp
     src/config.cpp
@@ -81,6 +85,7 @@ add_library(ntr-runtime STATIC
     src/discord.cpp
     src/fiber.cpp
     src/game_files.cpp
+    src/game_layer.cpp
     src/gpu2d.cpp
     src/gpu3d.cpp
     src/hle.cpp

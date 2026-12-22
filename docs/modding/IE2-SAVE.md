@@ -130,10 +130,12 @@ an edited save, roadmap 1.7.c-8); `ie2_save.py` keeps counts from 0 to 99.
 The bytes from 0x500 to 0x1000 that change only a few times in the series (0x617-0x680, 0x6B8-0x6FF, 0x875-0x8D7,
 0x910-0x957) look like bit fields set once (chests opened, events seen): not decoded.
 
-### Players (0x12A8)
+### Players (0x13F8)
 
-103 records of 0x70 bytes, from 0x12A8 to the team record (0x3FB8), one for each player the team has had (players
-who left stay). The count is inferred from the space; 16 were in use at most in the series. A record is free when
+100 records of 0x70 bytes, from 0x13F8 to the team record (0x3FB8), one for each player the team has had (players
+who left stay). Read in the save routine on 2026-12-22 (`Team_Save`, `0x0206EA80`: it clears 0x2BC0 bytes there and
+stops at 100); this page said 103 records from 0x12A8 before, but the 0x150 bytes at 0x12A8 are a copy of another part
+of the memory (`extra_d` in `runtime/game/layout/ie2.tsv`). 16 were in use at most in the series. A record is free when
 its uid is 0. A new player takes a record in the middle and the next ones move down (Darren, chapter 7).
 
 | Offset | Size | Field |
@@ -172,6 +174,8 @@ number (1), 0x22 the formation (1), 0x2E the captain (1, Mark), 0x30 boots (151,
 
 From 0x40D4, records of 0x40 bytes with a player uid in some: not understood. From 0x46C8, records of 0x30 bytes that
 change at almost every save (characters on the map?): not understood.
+
+The full table, with where each part lives in memory: `runtime/game/layout/ie2.tsv` ([`SAVE-FILES.md`](SAVE-FILES.md)).
 
 ## Not found yet
 

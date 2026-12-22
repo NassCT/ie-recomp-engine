@@ -1,4 +1,5 @@
-// Native saves: the game's own save routine, not the save chip, decides when a save is done.
+// Native saves, the part around the chip (the save's own format: runtime/game/save_vault.h).
+// The game's own save routine, not the save chip, decides when a save is done.
 //
 // On a DS the game writes one save as a burst of small writes to its EEPROM, spread over a
 // few frames. The engine used to copy the chip to the save file at the end of every frame
@@ -55,6 +56,9 @@ public:
     // At the end of each frame: Commit when the save is complete and goes to the file now,
     // Forced when it stayed open too long and is written anyway.
     Frame frame();
+    // For a routine that wrote everything before it returned (our own save: no thread of the CARD
+    // library): true when it wrote and is over, the save is complete now.
+    bool finish();
     // Savestate loaded: whatever was open is forgotten.
     void reset();
 
@@ -95,6 +99,13 @@ std::string save_index_json(const std::vector<uint8_t>& data, const SaveCommit& 
 // index.json. Errors are returned as text (empty when everything was written).
 std::string save_store_commit(const std::filesystem::path& save_file, const std::vector<uint8_t>& data,
                               const SaveCommit& commit, size_t keep);
+
+// index.json alone, for a history whose copies are kept elsewhere (runtime/game/save_vault.h).
+std::string save_store_index(const std::filesystem::path& save_file, const std::vector<uint8_t>& data,
+                             const SaveCommit& commit, const std::vector<std::string>& copies);
+
+// "2026-12-22T14:30:05Z"
+std::string save_time_text(int64_t unix_seconds);
 
 // How many complete saves the history keeps: NTR_SAVE_HISTORY, else 3.
 size_t save_history_keep();

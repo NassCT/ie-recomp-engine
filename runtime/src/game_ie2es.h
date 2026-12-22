@@ -5,6 +5,11 @@
 // module), or is in the BSS.
 #pragma once
 
+// The game's objects on this cartridge, and the places counted from them (NTR_PLACE_*, NTR_MATCH_GOALS*,
+// NTR_MATCH_TEAMS): made by tools/game_layout.py.
+#include "../game/objects/ie2es.h"
+#include "../game/places.h"
+
 // DS Protect lives in overlay 97 (config/ie2es/dsprot.tsv): mods may not replace it (mods.cpp).
 #define NTR_PROTECTED_OVERLAY 97u
 
@@ -49,9 +54,6 @@
 #define NTR_PRESENCE_MOVIE_OVERLAY 95
 
 // The place on the Discord presence (BSS, 0x1E0 lower than ie2fr; FieldPlace base 0x020D3980).
-#define NTR_PLACE_MAP 0x020D42D8u
-#define NTR_PLACE_LABEL 0x020D3DE8u
-#define NTR_PLACE_NAME 0x020D3E28u
 // The region of the map, from its group ("mr09" of "mr09b01"), with the game's Spanish names
 // (data_iz/logic/sp/BinderData_AREA.dat).
 #define NTR_PLACE_REGIONS {"mr01", "Tokio"}, {"mr02", "Tokio"}, {"mr03", "Tokio"}, {"mr07", "Tokio"}, \
@@ -60,9 +62,6 @@
     {"mr16", "Monte Fuji"}
 
 // The match: goals and team names (BSS, 0x1E0 lower than ie2fr; match object 0x020E8540 + 0x11958).
-#define NTR_MATCH_GOALS 0x020F9E98u
-#define NTR_MATCH_GOALS_REAL 0x020CA228u
-#define NTR_MATCH_TEAMS 0x020E86BCu
 #define NTR_MATCH_TEAM_SIZE 0x40u
 #define NTR_MATCH_TEAM_NAME 32
 
