@@ -467,6 +467,7 @@ struct Video {
     const Achievement* banner = nullptr;  // achievement currently announced
     uint64_t banner_since = 0;
     uint64_t stats_card_since = 0;  // when the match statistics card came up, 0: not shown
+    uint64_t online_world_seen = 0;  // the last frame on the overworld, online (the badge)
 };
 
 // The optional second independent window ([video] second_window, roadmap 2.5.c), displaying
@@ -5412,9 +5413,14 @@ void draw_imgui_overlays() {
     if (g_online.is_active()) online_hud = g_online.hud_state(online_now);
     const bool draw_chat = online_hud.visible && online_hud.chat_moderation != online::ChatModeration::None &&
                            online_hud.chat_moderation_shown > 0;
-    // Online: the badge (always), and the card of a blocked action (fair play) unless the
+    // Online: the badge, and the card of a blocked action (fair play) unless the
     // chat's card has the same place.
-    const bool draw_badge = online_hud.visible;
+    // The badge covers the corner of the game's own screens (a story match, the team menu): in the
+    // online start's story it shows on the overworld, in an online match, and for any news or trouble.
+    if (g_boot.overworld.in_overworld) g_video.online_world_seen = now;
+    const bool badge_quiet = g_boot.on && online_hud.state == online::OnlineState::Connected && !online_hud.in_match &&
+                             online_hud.notice_line.empty() && now - g_video.online_world_seen > 1'000'000'000;
+    const bool draw_badge = online_hud.visible && !badge_quiet;
     const bool draw_online = online_rules();  // the chat, the players, the online menu
     const bool draw_mods = !mods_native_draws().empty();  // native mods' overlays (ie_mod_api.h)
     const bool draw_loading = g_boot.on && g_boot.pilot.active();  // the online start's card

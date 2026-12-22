@@ -945,7 +945,17 @@ AppliedMods apply_mods() {
         NTR_LOG("[mods] the file table of the game could not be read; mods are off\n");
         return {};
     }
-    for (const std::string& folder : enabled) g_mods.push_back(scan(folder, game.by_path, game.overlays, false));
+    // Online, everyone plays the same game: a mod that replaces files or code of the game (the
+    // randomizer, a translation) is left out. HD text, HD textures and music stay.
+    const bool online = host_online_session();
+    for (const std::string& folder : enabled) {
+        Mod mod = scan(folder, game.by_path, game.overlays, false);
+        if (online && (!mod.files.empty() || !mod.overlays.empty())) {
+            NTR_LOG("[mods] %s is off online (fair play): it changes the game's files\n", mod.folder.c_str());
+            continue;
+        }
+        g_mods.push_back(std::move(mod));
+    }
     std::map<uint16_t, const ModFile*> files;
     std::map<size_t, const ModOverlay*> overlays;
     resolve(g_mods, files, overlays);
@@ -990,7 +1000,7 @@ AppliedMods apply_mods() {
         if (!mod.errors.empty() || !mod.native) continue;
         native.push_back({mod.folder, mods_dir() + mod.folder + "/", mod.manifest, mod.key, mod.settings});
     }
-    if (mods_native_load(native, host_online_session()) > 0) {
+    if (mods_native_load(native, online) > 0) {
         // Their code changes the game: the savestates' folder lists them too (savestate.cpp).
         const std::vector<std::string> loaded = mods_native_loaded();
         for (const NativeModSpec& n : native) {
@@ -1111,7 +1121,8 @@ void mods_apply() {
     // Loose files (NTR_GAME_FILES, game_files.h) come after the mods, then the file layer maps
     // every replaced file at once.
     std::vector<std::string> warnings;
-    if (const size_t loose = game_files_load_loose(warnings)) {
+    const size_t loose = host_online_session() ? 0 : game_files_load_loose(warnings);  // never online
+    if (loose) {
         NTR_LOG("[files] %zu loose files replace the game's (NTR_GAME_FILES)\n", loose);
         g_changing.push_back("files");
     }

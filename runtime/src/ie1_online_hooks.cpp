@@ -1699,7 +1699,6 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
         queue_len_ = 0;
         estimated_wait_secs_ = 0;
         tracker_.apply_server_message(msg, now_ms);
-        set_notice("Connected as " + w->name + " (Ch " + std::to_string(w->channel_id) + ")", now_ms);
         return;
     }
 

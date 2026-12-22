@@ -116,3 +116,10 @@ overworld, the start above puts the player back where the last automatic save wa
   card was left out (fair play guard).
 - **A dropped match**: if the connection or the game ends inside a story match, the next start is
   at the last save (before the match), which matches the game's own rules.
+
+## Mods and the game's files
+
+Online, everyone plays the same game. `apply_mods()` (`runtime/src/mods.cpp`) leaves out every mod
+that replaces a file or an overlay of the game (the randomizer, a translation), `mods_native_load`
+leaves out the native ones, and the loose files of `NTR_GAME_FILES` are not read. Mods that only
+hold HD text, HD textures or music stay on. The log names each mod left out.

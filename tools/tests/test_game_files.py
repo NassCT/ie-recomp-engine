@@ -56,6 +56,14 @@ class FileLayerUseTest(unittest.TestCase):
         self.assertIn("game_files_load_loose(", mods)
         self.assertNotIn("rom_override(fat_offset", mods)  # the FAT copy belongs to the layer
 
+    def test_mods_that_change_the_game_are_off_online(self) -> None:
+        # A randomizer changed the online game too (2026-12-22): its mod is a data mod, not a native one.
+        mods = (SRC / "mods.cpp").read_text(encoding="utf-8")
+        apply = mods[mods.index("AppliedMods apply_mods() {"):]
+        self.assertIn("if (online && (!mod.files.empty() || !mod.overlays.empty()))", apply)
+        self.assertLess(apply.index("if (online &&"), apply.index("resolve(g_mods"))
+        self.assertIn("host_online_session() ? 0 : game_files_load_loose(", apply)
+
     def test_native_mods_reach_the_layer(self) -> None:
         api = (ROOT / "runtime" / "include" / "ntr" / "ie_mod_api.h").read_text(encoding="utf-8")
         table = api[api.index("typedef struct IeModApi"):api.index("} IeModApi;")]
