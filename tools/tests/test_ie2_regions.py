@@ -18,6 +18,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from .test_ie2en import fr_header_defines
 from .test_ie2_newgame import colours, read_bmp
 from .test_ie2_save import reload_route, save_route
 
@@ -130,7 +131,7 @@ class Ie2ItEsConfigTest(unittest.TestCase):
                 self.assertEqual(hle(game), fr_hle)
 
     def test_addresses_and_dsprot_follow_ie2fr(self):
-        fr = header_defines(ROOT / "runtime/src/game_ie2fr.h")
+        fr = fr_header_defines()
 
         def dsprot_rows(game):
             return [line.split("\t") for line in

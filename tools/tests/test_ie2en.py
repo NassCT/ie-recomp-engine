@@ -40,6 +40,17 @@ def header_defines(path: Path) -> dict[str, int]:
     return {m[1]: int(m[2], 16) for m in re.finditer(r"#define (NTR_\w+) (0x[0-9A-Fa-f]+)u", path.read_text(encoding="utf-8"))}
 
 
+# Measured on the French cartridge only, left out of the other IE2 headers on purpose: the play
+# screen's heap object (the other cartridges read it through NTR_MATCH_PLAY_MANAGER_PTR, the heap
+# is not laid out the same) and the match statistics (speedrun_game.cpp: French IE2 for now).
+FR_ONLY = re.compile(r"NTR_MATCH_PLAY_MANAGER|NTR_STATS_\w+")
+
+
+def fr_header_defines() -> dict[str, int]:
+    fr = header_defines(ROOT / "runtime/src/game_ie2fr.h")
+    return {name: address for name, address in fr.items() if not FR_ONLY.fullmatch(name)}
+
+
 class Ie2enConfigTest(unittest.TestCase):
     def test_dumps(self):
         cat = json.loads((CONFIG / "dumps.json").read_text(encoding="utf-8"))
@@ -81,7 +92,7 @@ class Ie2enConfigTest(unittest.TestCase):
         self.assertEqual(hle("ie2en"), hle("ie2fr"))
 
     def test_addresses_follow_ie2fr(self):
-        fr, en = header_defines(ROOT / "runtime/src/game_ie2fr.h"), header_defines(ROOT / "runtime/src/game_ie2en.h")
+        fr, en = fr_header_defines(), header_defines(ROOT / "runtime/src/game_ie2en.h")
         self.assertEqual(set(fr), set(en))
         for name, address in fr.items():
             with self.subTest(name=name):

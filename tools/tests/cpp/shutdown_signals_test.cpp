@@ -81,6 +81,7 @@ size_t mods_native_load(const std::vector<NativeModSpec>&, bool) { return 0; }
 uint64_t mods_native_fingerprint() { return 0; }
 std::vector<std::string> mods_native_loaded() { return {}; }
 void mods_native_shutdown() {}
+void match_ai_install_hooks() {}  // match_ai_hooks.cpp: no match hooks in these tests
 bool host_online_session() { return false; }
 bool select_game_version(const std::string& code) { return code == "BEEF"; }
 const GameVersion* game_versions(size_t& count) {
