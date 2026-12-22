@@ -54,12 +54,12 @@ ntr-recomp ─► fn_main_0209b438(Cpu& c) {            every routine of the gam
 
 ```
 mods/
-  sans-tactile/
+  my-mod/
     mod.ini          name, version, description, game = YEEF, YEEP...  (what the launcher lists)
     mod.json         the native part (below)
     settings.json    options shown on the Mods page of the launcher and of the pause menu (optional)
     native/
-      sans_tactile.dll / .so / .dylib
+      my_mod.dll / .so / .dylib
     src/             the sources (optional; ignored by the game)
 ```
 
@@ -70,14 +70,14 @@ of a data mod (`files/`, `hd/`, `music/`...). Like every mod, it is installed **
 
 ```json
 {
-  "id": "sans-tactile",
+  "id": "my-mod",
   "version": "1.0.0",
   "api_version": 1,
   "games": ["YEEF", "YEEP", "YEEI", "YEES"],
   "library": {
-    "windows": "native/sans_tactile.dll",
-    "linux": "native/sans_tactile.so",
-    "macos": "native/sans_tactile.dylib"
+    "windows": "native/my_mod.dll",
+    "linux": "native/my_mod.so",
+    "macos": "native/my_mod.dylib"
   },
   "hooks": {
     "*": ["FieldMenu_OnTouch"],
@@ -158,27 +158,34 @@ cmake -S examples/native-mods -B build/native-mods && cmake --build build/native
 
 | Mod | Game | What it shows |
 |---|---|---|
-| **Sans tactile** (`sans-tactile`) | IE1 (EU) | The **name keyboard** of a new game types only with a touch on a DS (the D-pad moves a cursor, A does nothing): the mod reads the game's cursor and **A touches the key** under it. On the field, **Select touches the bag icon** wherever the player put it, found by a **pre hook on `FieldMenu_OnTouch`**. On « Sortez votre stylet ! » before a match, **A touches the screen**, seen by hooks on that screen's methods (overlay 66, per cartridge in `mod.json`). Each part is an option |
 | **Marche rapide** (`marche-rapide`) | IE1 (EU) | `on_frame` and memory: the leader's step is scaled (×1.25, ×1.5, ×2) while no event script runs; walls still stop the walk |
 | **Debug overlay** (`debug-overlay`) | IE1, IE2 | a **post hook on `FS_OpenFileEx`** (the last files opened, read from the arguments) and a pre hook on `FS_StartOverlay`, the overlays in place, the leader's position, drawn with `draw_text` |
-| **Sans tactile — matchs** (`sans-tactile-matchs`) | IE1 (EU) | A **match without the stylus**. On a DS every action of a match is a touch: a path drawn from the ball holder, a touch on a teammate (pass), on the goal (shot), on the ball, and the duel commands are touch buttons. A **pre hook on a method of the match's play screen** (`ov001`, run on each update; `r0` is the screen, `+8` the match state) tells the mod a match is on; `on_input` then turns the buttons into those touches, computed every frame from the players, the ball and the camera in memory: **D-pad** = the holder runs that way, **A** = pass to the teammate the D-pad points at (or the best one towards the goal; also the kick-off, corners and free kicks), **B** = shot, **A** without the ball = our nearest player goes for it, **L / X / R** = left, middle, right command of a duel or a shot choice. The stylus keeps working |
-| **Texte instantané** (`texte-instantane`) | IE1 (EU) | A **replacement hook** (`IE_HOOK_REPLACE`) on the dialogue's letter printer (`0x02057e80`): it runs the original again and again (`call_original`, the arguments set back with `reg_set`) until the window's flags say the page is full, so each page appears at once. The game still writes every letter; a pause written in the text is kept. An option turns it off (`hook_enable`) |
-| **Gains ×2** (`gains-x2`) | IE1 (EU) | Two options, **off by default** (×2, ×3): the **experience** of the match bonus screen (`ov059`) through a pre hook on the routine that adds experience to a player (`0x02082150`, `r2` scaled with `reg_set`), and the **prestige and friendship points** of that screen through pre hooks on its state machine (scaled in the screen object with `write32` just before the game adds them to the save). The game still clamps the totals |
+| **Texte instantané** (`texte-instantane`) | IE1, IE2 (EU) | A **replacement hook** (`IE_HOOK_REPLACE`) on the dialogue's letter printer (IE1 `0x02057e80`, IE2 `0x020583a8`): it runs the original again and again (`call_original`, the arguments set back with `reg_set`) until the window's flags say the page is full, so each page appears at once. The game still writes every letter; a pause written in the text is kept. An option turns it off (`hook_enable`) |
+| **Gains ×2** (`gains-x2`) | IE1, IE2 (EU) | Two options, **off by default** (×2, ×3): the **experience** of the match bonus screen (IE1 `ov059`, IE2 `ov064`) through a pre hook on the routine that adds experience to a player (IE1 `0x02082150`, IE2 `0x02083d7c`; `r2` scaled with `reg_set`), and the **prestige and friendship points** of that screen through pre hooks on its state machine (scaled in the screen object with `write32` just before the game adds them to the save). The game still clamps the totals |
 
-Checked on the French IE1 (`YEEF`, `tools/tests/test_native_mods.py`): the three mods load with their 9 hooks; a
-new game is played to the field with buttons only (the keyboard typed with A); Select opens the bag; the leader
-walks 1.5 and 2 times as far in the same frames (measured: 12056 → 18234 → 24112 units over 40 frames). The
-stylus-screen part of Sans tactile is not checked in a match yet.
+Playing with the buttons (the name keyboard, the bag, « Sortez votre stylet ! », the matches) and the instant text
+are part of the engine now, for every player: [`BUTTON-PLAY.md`](../features/BUTTON-PLAY.md). Texte instantané stays
+here as an example of a replacement hook.
 
-The three newer mods, on the same build:
-- **Texte instantané**: the first dialogue of the field shows its whole first page (three lines, 89 letters) 6 frames after A,
-  against none without the mod (it writes a letter every 2 frames).
+Checked on the French IE1 (`YEEF`, `tools/tests/test_native_mods.py`): Marche rapide and Debug overlay load with
+their 2 hooks on a new game played to the field with the buttons; the leader walks 1.5 and 2 times as far in the same
+frames (measured: 12056 → 18234 → 24112 units over 40 frames).
+
+- **Texte instantané**: the first dialogue of the field shows its whole first page (three lines, 89 letters) 6 frames
+  after A, against none without the mod (it writes a letter every 2 frames). On IE2 (`BEEF`), the first page of a
+  dialogue (63 letters) shows whole on the first frame it shows letters.
 - **Gains ×2**: a test helper (`tools/tests/native_mods/xp_caller.c`) calls the experience routine from a hook as
-  the bonus screen does: 100 points give the team's first player 200 with `experience = x2`, 100 with the options off. The prestige and
-  friendship part is not checked in a real match yet (it needs a match played to its end).
-- **Sans tactile — matchs** (with a local test save before a friendly match, `IE1_MATCH_SAVE`; skipped without
-  one): A takes the kick-off (the ball moves; without the mod it waits for a touch), the D-pad makes the holder run,
-  L picks the left command of the duel that follows.
+  the bonus screen does: 100 points give the team's first player 200 with `experience = x2`, 100 with the options
+  off (IE1 and IE2). On a **whole match** (a local test save before a friendly match, `IE1_MATCH_SAVE`; skipped
+  without one), played with the buttons to the « Victoire! » and the bonus screen, with the halves shortened by a
+  test helper (`tools/tests/native_mods/short_halves.c`: the rules' first half, 1 800, set to 60 through
+  `file_replace`) and the score forced to 3-0 (`NTR_POKE`, in the test only): with `points = x2` the bonus screen's
+  191 prestige and 31 friendship points become 382 and 62, and the save's totals grow by exactly that.
+
+The IE2 addresses were found by comparing the code of the two games (the same Level-5 engine: functions matched by
+their instructions, calls and relocations masked), then checked in the game; the other IE2 cartridges' by
+`tools/port_addresses.py` (every one at a constant shift: English 0x620, Italian 0x3C0, Spanish 0x1E0, Feu and Glace
+alike). IE2's message window counts its letters at `+0x1E81` (IE1 `+0x1E85`).
 
 ## Write your own
 
@@ -199,9 +206,7 @@ The three newer mods, on the same build:
   the **functions it hooks** and its dependencies (read from `mod.json`), refuses one that cannot run on this PC
   (a `.zip`, no library for this system, a newer mod API than the kit, a kit without native mods) and **asks for
   trust** the first time a build of a native mod is turned on (a new build of the library asks again).
-- Addresses: the example mods name most functions by address. They are measured on the French IE1 (`YEEF`); the
-  main program is the same on the four European cartridges and the overlays and data only move by a constant
-  (`docs/online/IE1-HOOKS.md`), which the mods apply, but only `YEEF` is checked by the tests.
-- Sans tactile — matchs does not yet cover the penalty zones, the placement of a player before a set piece
-  ("Placez un joueur près du ballon"), nor the screens after a goal and at half time (touch them, or use the
-  stylus); IE2's matches need their own addresses.
+- Addresses: the example mods name most functions by address. They are measured on the French cartridges (IE1
+  `YEEF`, IE2 `BEEF`); the main program is the same on the European cartridges of a game and the overlays and data
+  only move by a constant (`docs/online/IE1-HOOKS.md`, `tools/port_addresses.py`), which the mods apply, but only
+  `YEEF` and `BEEF` are checked by the tests.

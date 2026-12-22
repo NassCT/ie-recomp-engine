@@ -56,12 +56,12 @@ ntr-recomp ─► fn_main_0209b438(Cpu& c) {            chaque fonction du jeu
 
 ```
 mods/
-  sans-tactile/
+  mon-mod/
     mod.ini          nom, version, description, game = YEEF, YEEP...  (ce que le launcher affiche)
     mod.json         la partie native (ci-dessous)
     settings.json    options de la page Mods du launcher et du menu pause (facultatif)
     native/
-      sans_tactile.dll / .so / .dylib
+      mon_mod.dll / .so / .dylib
     src/             les sources (facultatif ; ignoré par le jeu)
 ```
 
@@ -73,14 +73,14 @@ contenir les fichiers d'un mod de données (`files/`, `hd/`, `music/`...). Comme
 
 ```json
 {
-  "id": "sans-tactile",
+  "id": "mon-mod",
   "version": "1.0.0",
   "api_version": 1,
   "games": ["YEEF", "YEEP", "YEEI", "YEES"],
   "library": {
-    "windows": "native/sans_tactile.dll",
-    "linux": "native/sans_tactile.so",
-    "macos": "native/sans_tactile.dylib"
+    "windows": "native/mon_mod.dll",
+    "linux": "native/mon_mod.so",
+    "macos": "native/mon_mod.dylib"
   },
   "hooks": {
     "*": ["FieldMenu_OnTouch"],
@@ -162,28 +162,35 @@ cmake -S examples/native-mods -B build/native-mods && cmake --build build/native
 
 | Mod | Jeu | Ce qu'il montre |
 |---|---|---|
-| **Sans tactile** (`sans-tactile`) | IE1 (EU) | Le **clavier du nom** d'une nouvelle partie n'écrit qu'au toucher sur DS (la croix déplace un curseur, A ne fait rien) : le mod lit le curseur du jeu et **A touche la touche** dessous. Sur le terrain, **Select touche l'icône du sac** où que le joueur l'ait mise, trouvée par un **crochet « avant » sur `FieldMenu_OnTouch`**. Sur « Sortez votre stylet ! » avant un match, **A touche l'écran**, repéré par des crochets sur les méthodes de cet écran (overlay 66, par cartouche dans `mod.json`). Chaque partie est une option |
 | **Marche rapide** (`marche-rapide`) | IE1 (EU) | `on_frame` et la mémoire : le pas du chef d'équipe est multiplié (×1,25, ×1,5, ×2) tant qu'aucun script d'événement ne tourne ; les murs arrêtent toujours la marche |
 | **Debug overlay** (`debug-overlay`) | IE1, IE2 | un **crochet « après » sur `FS_OpenFileEx`** (les derniers fichiers ouverts, lus dans les arguments) et un crochet « avant » sur `FS_StartOverlay`, les overlays en place, la position du chef d'équipe, dessinés avec `draw_text` |
-| **Sans tactile — matchs** (`sans-tactile-matchs`) | IE1 (EU) | Un **match sans stylet**. Sur DS, chaque action d'un match est un toucher : un tracé depuis le porteur du ballon, un toucher sur un coéquipier (passe), sur le but (tir), sur le ballon, et les commandes des duels sont des boutons tactiles. Un **crochet « avant » sur une méthode de l'écran de jeu du match** (`ov001`, appelée à chaque mise à jour ; `r0` est l'écran, `+8` l'état du match) dit au mod qu'un match est en cours ; `on_input` change alors les boutons en ces touchers, calculés à chaque image à partir des joueurs, du ballon et de la caméra en mémoire : **croix** = le porteur court dans ce sens, **A** = passe au coéquipier que montre la croix (ou au meilleur vers le but ; aussi pour l'engagement, les corners et les coups francs), **B** = tir, **A** sans le ballon = notre joueur le plus proche va le chercher, **L / X / R** = commande de gauche, du milieu, de droite d'un duel ou d'un choix de tir. Le stylet marche toujours |
-| **Texte instantané** (`texte-instantane`) | IE1 (EU) | Un **crochet de remplacement** (`IE_HOOK_REPLACE`) sur la routine qui écrit les lettres d'un dialogue (`0x02057e80`) : il relance l'original (`call_original`, arguments remis avec `reg_set`) jusqu'à ce que les drapeaux de la fenêtre disent que la page est pleine ; chaque page s'affiche donc d'un coup. Le jeu écrit toujours chaque lettre ; une pause écrite dans le texte est gardée. Une option le coupe (`hook_enable`) |
-| **Gains ×2** (`gains-x2`) | IE1 (EU) | Deux options, **désactivées par défaut** (×2, ×3) : l'**expérience** de l'écran des bonus après un match (`ov059`), par un crochet « avant » sur la routine qui ajoute de l'expérience à un joueur (`0x02082150`, `r2` multiplié avec `reg_set`), et les **points de prestige et d'amitié** de cet écran, par des crochets « avant » sur sa machine à états (multipliés dans l'objet de l'écran avec `write32` juste avant que le jeu les ajoute à la sauvegarde). Le jeu plafonne toujours les totaux |
+| **Texte instantané** (`texte-instantane`) | IE1, IE2 (EU) | Un **crochet de remplacement** (`IE_HOOK_REPLACE`) sur la routine qui écrit les lettres d'un dialogue (IE1 `0x02057e80`, IE2 `0x020583a8`) : il relance l'original (`call_original`, arguments remis avec `reg_set`) jusqu'à ce que les drapeaux de la fenêtre disent que la page est pleine ; chaque page s'affiche donc d'un coup. Le jeu écrit toujours chaque lettre ; une pause écrite dans le texte est gardée. Une option le coupe (`hook_enable`) |
+| **Gains ×2** (`gains-x2`) | IE1, IE2 (EU) | Deux options, **désactivées par défaut** (×2, ×3) : l'**expérience** de l'écran des bonus après un match (IE1 `ov059`, IE2 `ov064`), par un crochet « avant » sur la routine qui ajoute de l'expérience à un joueur (IE1 `0x02082150`, IE2 `0x02083d7c` ; `r2` multiplié avec `reg_set`), et les **points de prestige et d'amitié** de cet écran, par des crochets « avant » sur sa machine à états (multipliés dans l'objet de l'écran avec `write32` juste avant que le jeu les ajoute à la sauvegarde). Le jeu plafonne toujours les totaux |
 
-Vérifié sur IE1 français (`YEEF`, `tools/tests/test_native_mods.py`) : les trois mods se chargent avec leurs 9
-crochets ; une nouvelle partie se joue jusqu'au terrain avec les seuls boutons (le clavier tapé avec A) ; Select
-ouvre le sac ; le chef d'équipe va 1,5 et 2 fois plus loin dans le même nombre d'images (mesuré : 12056 → 18234 →
-24112 unités en 40 images). La partie « stylet » de Sans tactile n'est pas encore vérifiée en match.
+Jouer aux boutons (clavier du nom, sac, « Sortez votre stylet ! », matchs) et le texte instantané font maintenant
+partie du moteur, pour tous les joueurs : [`BUTTON-PLAY.md`](../features/BUTTON-PLAY.md). Texte instantané reste ici
+comme exemple de crochet de remplacement.
 
-Les trois mods plus récents, sur la même compilation :
-- **Texte instantané** : le premier dialogue du terrain montre toute sa première page (trois lignes, 89 lettres) 6 images après A,
-  contre aucune sans le mod (une lettre toutes les 2 images).
+Vérifié sur IE1 français (`YEEF`, `tools/tests/test_native_mods.py`) : Marche rapide et Debug overlay se chargent
+avec leurs 2 crochets sur une nouvelle partie jouée jusqu'au terrain aux boutons ; le chef d'équipe va 1,5 et 2 fois
+plus loin dans le même nombre d'images (mesuré : 12056 → 18234 → 24112 unités en 40 images).
+
+- **Texte instantané** : le premier dialogue du terrain montre toute sa première page (trois lignes, 89 lettres) 6
+  images après A, contre aucune sans le mod (une lettre toutes les 2 images). Sur IE2 (`BEEF`), la première page d'un
+  dialogue (63 lettres) s'affiche entière dès la première image qui montre des lettres.
 - **Gains ×2** : un outil de test (`tools/tests/native_mods/xp_caller.c`) appelle la routine d'expérience depuis un
-  crochet, comme l'écran des bonus : 100 points en donnent 200 au premier joueur de l'équipe avec `experience = x2`, 100 avec les options
-  désactivées. La partie prestige et amitié n'est pas encore vérifiée dans un vrai match (il faut le jouer jusqu'au
-  bout).
-- **Sans tactile — matchs** (avec une sauvegarde de test locale avant un match amical, `IE1_MATCH_SAVE` ; sauté
-  sans elle) : A joue l'engagement (le ballon part ; sans le mod il attend un toucher), la croix fait courir le
-  porteur, L choisit la commande de gauche du duel qui suit.
+  crochet, comme l'écran des bonus : 100 points en donnent 200 au premier joueur de l'équipe avec `experience = x2`,
+  100 avec les options désactivées (IE1 et IE2). Sur un **match entier** (sauvegarde de test locale avant un match
+  amical, `IE1_MATCH_SAVE` ; sauté sans elle), joué aux boutons jusqu'à « Victoire! » et l'écran des bonus, mi-temps
+  raccourcies par un outil de test (`tools/tests/native_mods/short_halves.c` : la première mi-temps des règles, 1 800,
+  passée à 60 par `file_replace`) et score forcé à 3-0 (`NTR_POKE`, seulement dans le test) : avec `points = x2`, les
+  191 points de prestige et 31 d'amitié de l'écran des bonus deviennent 382 et 62, et les totaux de la sauvegarde
+  augmentent d'autant.
+
+Les adresses d'IE2 ont été trouvées en comparant le code des deux jeux (même moteur de Level-5 : fonctions
+rapprochées par leurs instructions, appels et relocations masqués), puis vérifiées en jeu ; celles des autres
+cartouches d'IE2 avec `tools/port_addresses.py` (toutes à un décalage constant : anglaise 0x620, italienne 0x3C0,
+espagnole 0x1E0, Feu et Glace pareil). La fenêtre de dialogue d'IE2 compte ses lettres à `+0x1E81` (IE1 `+0x1E85`).
 
 ## Écrire le sien
 
@@ -207,10 +214,7 @@ Les trois mods plus récents, sur la même compilation :
   refuse celui qui ne peut pas tourner sur ce PC (un `.zip`, pas de bibliothèque pour ce système, une API de mods
   plus récente que le kit, un kit sans mods natifs) et **demande la confiance** la première fois qu'une version
   d'un mod natif est activée (une nouvelle version de la bibliothèque redemande).
-- Adresses : les mods d'exemple nomment la plupart des fonctions par leur adresse. Elles sont mesurées sur IE1
-  français (`YEEF`) ; le programme principal est le même sur les quatre cartouches européennes et les overlays et
-  données ne bougent que d'un décalage constant (`docs/online/IE1-HOOKS.md`), que les mods appliquent, mais seul
-  `YEEF` est vérifié par les tests.
-- Sans tactile — matchs ne couvre pas encore les zones de penalty, le placement d'un joueur avant un coup de pied
-  arrêté (« Placez un joueur près du ballon »), ni les écrans après un but et à la mi-temps (les toucher, ou
-  prendre le stylet) ; les matchs d'IE2 demandent leurs propres adresses.
+- Adresses : les mods d'exemple nomment la plupart des fonctions par leur adresse. Elles sont mesurées sur les
+  cartouches françaises (IE1 `YEEF`, IE2 `BEEF`) ; le programme principal est le même sur les cartouches
+  européennes d'un jeu et les overlays et données ne bougent que d'un décalage constant (`docs/online/IE1-HOOKS.md`,
+  `tools/port_addresses.py`), que les mods appliquent, mais seules `YEEF` et `BEEF` sont vérifiées par les tests.

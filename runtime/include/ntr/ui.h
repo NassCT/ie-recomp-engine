@@ -173,6 +173,10 @@ void match_stats_card(const MatchStatsView& view, float shown);
 // The PC does not keep up with the 3D resolution ×`from`: the notice in the top corner of an
 // overlay frame that tells the player to open the menu to switch to ×`to`; `shown` as above,
 // `below_popup` when the achievement's notice is on screen too.
+// Playing with the buttons: the hints (DS button key of Controls, English text) at the bottom of
+// the window, and the marker over the player the buttons move (renderer logical pixels of his feet, and of a DS pixel).
+void button_hints(Config& config, const std::vector<std::pair<std::string, std::string>>& hints);
+void player_marker(float x, float y, float scale);
 void slow_notice(int from, int to, float shown, bool below_popup);
 
 // Online chat: a message the server refused or a mute, at the top centre of an overlay frame.

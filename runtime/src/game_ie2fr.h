@@ -186,3 +186,8 @@
 #define NTR_MATCH_FN_PASS_TARGET "0x02068294"
 #define NTR_MATCH_FN_TEAM_MEMBER 0x0207B470u
 #define NTR_MATCH_ROSTER_TEAM 0xB6u
+
+// Playing with the buttons and the text speed (button_play.cpp): which game's table, and how far this
+// cartridge keeps the French one's data and overlays lower (tools/port_addresses.py).
+#define NTR_BP_GAME 2
+#define NTR_BP_SHIFT 0

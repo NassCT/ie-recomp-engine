@@ -151,6 +151,9 @@ rewind_seconds = 30
 ; rival team presses, marks and makes runs, and its players' stats are 10 or 20 % higher).
 ; Never online (fair play). Shown in the pause menu's General page.
 match_difficulty = normal
+; Dialogue text speed: game (as in the game), fast (three letters a frame) or instant (a page at
+; once). Also online. Shown in the pause menu's General page.
+text_speed = game
 ; Android: when the app goes to the background, a savestate of the moment is taken, and the
 ; next launch goes on from it if the system closed the app meanwhile.
 suspend_state = true
@@ -466,6 +469,9 @@ rewind_seconds = 30
 ; ou expert (l'équipe adverse presse, marque et fait des appels, et les stats de ses joueurs sont
 ; 10 ou 20 % plus hautes). Jamais en ligne (fair-play). Dans la page Général du menu pause.
 match_difficulty = normal
+; Vitesse du texte des dialogues : game (comme dans le jeu), fast (rapide, trois lettres par image)
+; ou instant (une page d'un coup). Aussi en ligne. Dans la page Général du menu pause.
+text_speed = game
 ; Android : quand l'appli passe en arrière-plan, une sauvegarde rapide du moment est faite, et
 ; le lancement suivant reprend à partir d'elle si le système a fermé l'appli entre-temps.
 suspend_state = true

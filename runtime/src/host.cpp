@@ -127,6 +127,7 @@
 #include <SDL3/SDL_main.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <chrono>
@@ -157,6 +158,7 @@
 #include <ntr/ui.h>
 
 #include "accessibility.h"
+#include "button_play.h"
 #include "audio_pacer.h"
 #include "frame_pacer.h"
 #include "host_helpers.h"
@@ -1174,17 +1176,47 @@ bool pen_down() {
     return g_mod_in.on ? g_mod_in.touching : player_pen();
 }
 
-// Once a frame: the native mods see the player's inputs and may change what the game gets
-// (a button that taps the touch screen, a button that does something else...).
+// Playing with the buttons (button_play.h): on for the player's own inputs; recorded inputs
+// (NTR_INPUT, the bot's pipe, a session replay) are DS inputs as recorded, so it leaves them alone
+// unless NTR_BUTTON_PLAY=1 (=0 turns it off).
+bool button_play_on() {
+    static const char* env = std::getenv("NTR_BUTTON_PLAY");
+    if (env && *env) return env[0] == '1';
+    return g_auto.spans.empty() && !g_auto.bot_in && !g_auto.bot_out && !std::getenv("NTR_REPLAY");
+}
+
+// The left stick of the gamepad pushed the furthest (-1..1, y down), 0 when the gamepad stylus
+// uses it or none is pushed.
+void left_stick(float& sx, float& sy) {
+    sx = sy = 0;
+    if (g_stylus.stick == 2) return;
+    for (SDL_Gamepad* pad : g_in.gamepads) {
+        const float px = std::clamp(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.0f, -1.0f, 1.0f);
+        const float py = std::clamp(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) / 32767.0f, -1.0f, 1.0f);
+        if (px * px + py * py > sx * sx + sy * sy) sx = px, sy = py;
+    }
+    if (sx * sx + sy * sy < 0.2f * 0.2f) sx = sy = 0;
+}
+
+// Once a frame: playing with the buttons, then the native mods, see the player's inputs and may
+// change what the game gets (a button that taps the touch screen, a button that does something else...).
 void mod_input_tick() {
     g_mod_in.on = false;
-    if (!mods_native_active()) return;
+    const bool buttons_on = button_play_on(), mods_on = mods_native_active();
+    if (!buttons_on && !mods_on) return;
     uint16_t buttons = player_buttons();
     bool touching = player_pen();
     int x = 0, y = 0;
     widescreen_clamp_touch_4_3(g_in.touch_x, g_in.touch_y, x, y);
     const int x0 = x, y0 = y;
-    if (!mods_native_input(buttons, touching, x, y)) return;
+    bool changed = false;
+    if (buttons_on) {
+        float sx, sy;
+        left_stick(sx, sy);
+        changed = button_play_input(buttons, touching, x, y, sx, sy);
+    }
+    if (mods_on) changed = mods_native_input(buttons, touching, x, y) || changed;
+    if (!changed) return;
     g_mod_in = {true, buttons, touching, x != x0 || y != y0, x, y};
 }
 
@@ -5353,11 +5385,32 @@ void draw_imgui_overlays() {
     const bool draw_card = card_shown > 0;
     // Goal replays: the offer after a goal (5 s), then the replay's own notice while it runs.
     const bool draw_replay = g_replay.active || now < g_replay.offer_until;
+    // Playing with the buttons: the hints of the screen shown now and the player they move.
+    std::vector<std::pair<std::string, std::string>> hints;
+    std::vector<std::array<float, 3>> markers;  // x, y, scale in the renderer's logical pixels, each copy of the screen
+    if (button_play_on() && !g_replay.active) {
+        ButtonHint list[4];
+        for (int i = 0, n = button_play_hints(list, 4); i < n; i++) hints.emplace_back(list[i].button, list[i].text);
+        int tx, ty;
+        if (button_play_marker(tx, ty)) {
+            for (const bool twice : {false, true}) {
+                SDL_FRect r;
+                if (!screen_rect(1, r, twice)) continue;
+                const int m = std::max(0, g_video.margin[1]);
+                const float sx = r.w / float(kScreenWidth + 2 * m), sy = r.h / float(kScreenHeight);
+                markers.push_back({r.x + (tx + m) * sx, r.y + ty * sy, sy});
+            }
+        }
+    }
+    const bool draw_marker = !markers.empty();
+    const bool draw_hints = !hints.empty();
     if (!draw_touch && !draw_banner && !draw_notice && !draw_chat && !draw_badge && !draw_online && !draw_loading &&
-        !draw_saved && !draw_mods && !draw_replay && !draw_timer && !draw_card)
+        !draw_saved && !draw_mods && !draw_replay && !draw_timer && !draw_card && !draw_hints && !draw_marker)
         return;
     ensure_ui();
     ui::begin_overlay_frame(g_video.renderer);
+    for (const auto& mk : markers) ui::player_marker(mk[0], mk[1], mk[2]);
+    if (draw_hints) ui::button_hints(g_app.config, hints);
     if (draw_mods) {  // first: the game's own notices go over them
         ImDrawList* list = ImGui::GetBackgroundDrawList();
         for (const NativeDraw& d : mods_native_draws()) {
@@ -7845,6 +7898,10 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     // Match difficulty: never online (fair play); NTR_MATCH_DIFFICULTY takes priority (tests).
     // Also during a goal replay, as when the frames were first played.
     match_ai_set_level(online_rules() ? 0 : match_difficulty_from_text(match_difficulty_setting()));
+    // Dialogue text speed: allowed online (it gives no advantage); NTR_TEXT_SPEED takes priority (tests).
+    static const char* text_speed_env = std::getenv("NTR_TEXT_SPEED");
+    text_speed_set(text_speed_from_text(text_speed_env && *text_speed_env ? text_speed_env
+                                                                            : g_app.config.get("game", "text_speed").c_str()));
     match_ai_frame();
     card_frame();
     if (!online_rules()) {  // online: no savestate (NTR_STATE_SAVE / _LOAD)

@@ -1,17 +1,65 @@
 {
   "id": "texte-instantane",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "api_version": 1,
   "name": "Texte instantané",
   "description": "Dialogue pages appear at once instead of letter by letter.",
-  "games": ["YEEF", "YEEP", "YEEI", "YEES"],
+  "games": [
+    "YEEF",
+    "YEEP",
+    "YEEI",
+    "YEES",
+    "BEEF",
+    "BEBF",
+    "BEEP",
+    "BEBP",
+    "BEEI",
+    "BEBI",
+    "BEES",
+    "BEBS"
+  ],
   "library": {
     "windows": "native/texte_instantane.dll",
     "linux": "native/texte_instantane.so",
     "macos": "native/texte_instantane.dylib"
   },
   "hooks": {
-    "*": ["0x02057e80"]
+    "YEEF": [
+      "0x02057e80"
+    ],
+    "YEEP": [
+      "0x02057e80"
+    ],
+    "YEEI": [
+      "0x02057e80"
+    ],
+    "YEES": [
+      "0x02057e80"
+    ],
+    "BEEF": [
+      "0x020583a8"
+    ],
+    "BEBF": [
+      "0x020583a8"
+    ],
+    "BEEP": [
+      "0x020583a8"
+    ],
+    "BEBP": [
+      "0x020583a8"
+    ],
+    "BEEI": [
+      "0x020583a8"
+    ],
+    "BEBI": [
+      "0x020583a8"
+    ],
+    "BEES": [
+      "0x020583a8"
+    ],
+    "BEBS": [
+      "0x020583a8"
+    ]
   },
   "dependencies": []
 }

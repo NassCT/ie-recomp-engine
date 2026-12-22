@@ -2719,6 +2719,8 @@ void general_page() {
     toggle_row(L("Match statistics"),
                L("A card with the match's statistics after the final whistle; they are also in this menu during a match."),
                "ui", "match_stats");
+    choice_row(L("Text speed"), L("How fast the letters of a dialogue appear. Instant shows each page at once."),
+               "game", "text_speed", {"game", "fast", "instant"}, {L("As in the game"), L("Fast"), L("Instant")});
     if (!g_session.options.online) general_speedrun();
     // No Discord setting: the presence is always on (the owner's choice, 2026-12-10).
     accessibility_section();
@@ -3105,7 +3107,7 @@ PageHead page_head(const SettingsOptions& options) {
         case Page::General:
             h.title = L("General");
             h.subtitle = L("Port features and notifications");
-            h.keys = {"game.fast_forward_speed", "game.rewind", "game.rewind_seconds", "game.match_difficulty",
+            h.keys = {"game.fast_forward_speed", "game.rewind", "game.rewind_seconds", "game.match_difficulty", "game.text_speed",
                       "ui.achievement_popups", "ui.match_stats", "ui.speedrun_timer", "ui.speedrun_corner"};
             break;
         case Page::Mods:
@@ -4261,6 +4263,64 @@ void achievement_popup(const Achievement& achievement, SDL_Renderer* renderer, c
 // overlay frame, drawn like the achievement's (a yellow strip for a warning), that sends the
 // player to the pause menu. `shown` runs from 0 (hidden) to 1; `below_popup` puts it under
 // the achievement's notice when both are on screen.
+// Playing with the buttons (button_play.h): what the DS buttons do on the screen shown now, at the
+// bottom of the window, each with the key or the gamepad button bound to it in Controls, as the
+// device used last shows it.
+void button_hints(Config& config, const std::vector<std::pair<std::string, std::string>>& hints) {
+    if (hints.empty()) return;
+    if (!g_session.config) g_session.config = &config;
+    const ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float saved_u = g_u;
+    g_u = overlay_unit(io);
+    const bool gamepad = gamepad_used_last();
+    const Family family = family_of(connected_pad());
+    struct Item {
+        InputView view;
+        const char* text;
+        float width;
+    };
+    std::vector<Item> items;
+    float total = 0;
+    for (const auto& [button, text] : hints) {
+        const std::vector<std::string> bound = list_items(get(binding_section(gamepad), button.c_str()));
+        if (bound.empty()) continue;
+        Item it{input_view(bound.front(), gamepad, family), L(text.c_str()), 0};
+        it.width = view_width(it.view) + U(6) + text_size(g_fonts.label, 13, it.text).x;
+        total += it.width + (items.empty() ? 0 : U(18));
+        items.push_back(it);
+    }
+    if (!items.empty()) {
+        const float pad = U(10), h = U(30);
+        const ImVec2 lo(std::floor((io.DisplaySize.x - total) / 2 - pad), io.DisplaySize.y - h - U(10));
+        const ImVec2 hi(lo.x + total + pad * 2, lo.y + h);
+        fill(dl, lo, hi, kSkew, rgba(6, 16, 44, 0.78f), rgba(6, 16, 44, 0.78f), -1, U(3));
+        outline(dl, lo, hi, kSkew, rgba(120, 190, 255, 0.28f), U(1), -1, U(3));
+        float x = lo.x + pad;
+        const float cy = lo.y + h / 2;
+        for (const Item& it : items) {
+            draw_view(dl, x, cy, it.view, family, kSkInk);
+            const float tx = x + view_width(it.view) + U(6);
+            const ImVec2 ts = text_size(g_fonts.label, 13, it.text);
+            text_at(dl, g_fonts.label, 13, ImVec2(tx, cy - ts.y / 2), IM_COL32_WHITE, it.text);
+            x += it.width + U(18);
+        }
+    }
+    g_u = saved_u;
+}
+
+// The player the buttons move in a match: a yellow arrow over his head (the renderer's logical pixels
+// of his feet, and of one DS pixel).
+void player_marker(float x, float y, float scale) {
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    x *= g_overlay_scale;  // the overlay draws in output pixels (begin_overlay_frame)
+    y *= g_overlay_scale;
+    scale *= g_overlay_scale;
+    const float s = std::max(4.0f, 5 * scale), top = y - 26 * scale;
+    dl->AddTriangleFilled(ImVec2(x - s, top - s * 1.6f), ImVec2(x + s, top - s * 1.6f), ImVec2(x, top), kYellow);
+    dl->AddTriangle(ImVec2(x - s, top - s * 1.6f), ImVec2(x + s, top - s * 1.6f), ImVec2(x, top), rgba(6, 14, 40), 1.5f);
+}
+
 void slow_notice(int from, int to, float shown, bool below_popup) {
     const ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();

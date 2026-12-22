@@ -123,3 +123,8 @@
 // Widescreen 3D sprite/character culling (wide_touch.cpp): NNS_G3dWorldPosToScrPos called
 // by Sprite3D_IsOnScreen (0x02095c74) to project 3D sprites into screen coordinates.
 #define NTR_WIDE_WORLD_TO_SCR 0x0202BAFCu
+
+// Playing with the buttons and the text speed (button_play.cpp): which game's table, and how far this
+// cartridge keeps the French one's data and overlays lower (tools/port_addresses.py).
+#define NTR_BP_GAME 1
+#define NTR_BP_SHIFT 0x200u

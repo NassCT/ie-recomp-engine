@@ -1,6 +1,6 @@
 {
   "id": "gains-x2",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "api_version": 1,
   "name": "Gains ×2",
   "description": "More experience, prestige and friendship after a match (×2 or ×3, off by default).",
@@ -8,7 +8,15 @@
     "YEEF",
     "YEEP",
     "YEEI",
-    "YEES"
+    "YEES",
+    "BEEF",
+    "BEBF",
+    "BEEP",
+    "BEBP",
+    "BEEI",
+    "BEBI",
+    "BEES",
+    "BEBS"
   ],
   "library": {
     "windows": "native/gains_x2.dll",
@@ -16,24 +24,65 @@
     "macos": "native/gains_x2.dylib"
   },
   "hooks": {
-    "*": [
-      "0x02082150"
-    ],
     "YEEF": [
+      "0x02082150",
       "ov059:0x021675e4",
       "ov059:0x02169368"
     ],
     "YEEP": [
+      "0x02082150",
       "ov059:0x02167084",
       "ov059:0x02168e08"
     ],
     "YEEI": [
+      "0x02082150",
       "ov059:0x021673e4",
       "ov059:0x02169168"
     ],
     "YEES": [
+      "0x02082150",
       "ov059:0x021674c4",
       "ov059:0x02169248"
+    ],
+    "BEEF": [
+      "0x02083d7c",
+      "ov064:0x0216a574",
+      "ov064:0x0216c33c"
+    ],
+    "BEBF": [
+      "0x02083d7c",
+      "ov064:0x0216a574",
+      "ov064:0x0216c33c"
+    ],
+    "BEEP": [
+      "0x02083d7c",
+      "ov064:0x02169f54",
+      "ov064:0x0216bd1c"
+    ],
+    "BEBP": [
+      "0x02083d7c",
+      "ov064:0x02169f54",
+      "ov064:0x0216bd1c"
+    ],
+    "BEEI": [
+      "0x02083d7c",
+      "ov064:0x0216a1b4",
+      "ov064:0x0216bf7c"
+    ],
+    "BEBI": [
+      "0x02083d7c",
+      "ov064:0x0216a1b4",
+      "ov064:0x0216bf7c"
+    ],
+    "BEES": [
+      "0x02083d7c",
+      "ov064:0x0216a394",
+      "ov064:0x0216c15c"
+    ],
+    "BEBS": [
+      "0x02083d7c",
+      "ov064:0x0216a394",
+      "ov064:0x0216c15c"
     ]
   },
   "dependencies": []

@@ -52,6 +52,7 @@
 #include <ntr/registry.h>
 #include <ntr/runtime.h>
 
+#include "button_play.h"
 #include "game.h"
 #include "game_files.h"
 #include "known_dumps.h"
@@ -1105,6 +1106,7 @@ bool lz10_decompress(const std::vector<uint8_t>& in, size_t offset, size_t size,
 
 void mods_apply() {
     match_ai_install_hooks();  // the runtime's own hooks come before the native mods'
+    button_play_install_hooks();
     const AppliedMods applied = apply_mods();
     // Loose files (NTR_GAME_FILES, game_files.h) come after the mods, then the file layer maps
     // every replaced file at once.

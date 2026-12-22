@@ -1,0 +1,177 @@
+"""Playing with the buttons and the dialogue text speed (runtime/src/button_play.cpp, docs/features/BUTTON-PLAY.md).
+
+The engine turns the DS buttons into the game's actions on the screens and in the matches that only answer the
+stylus on a DS. Recorded inputs (NTR_INPUT) are DS inputs, so the tests turn it on with NTR_BUTTON_PLAY=1; without
+it the same inputs do what they did before (a check that recorded routes are not changed).
+
+- Source checks (always): the module is in the runtime's sources, every European IE1 and IE2 header names its
+  table and shift, the host calls it before the native mods, and the text speed is a setting of the menu.
+- IE1, French cartridge (build/cmake-rel-ie1/game/ie1 and its ie1.pak): a new game is played to the field with the
+  buttons (A types the name on the keyboard; the bag is checked in test_native_mods); the first dialogue of the field shows its whole
+  first page at once with text_speed = instant, letter by letter as in the game.
+- IE1 match (IE1_MATCH_SAVE, a local save before the friendly match against Occulte; skipped without it): the
+  teams' pages and the placement with A, the kick-off pass with A, the player run by the D-pad through the game's
+  own order, a duel's command with L; without NTR_BUTTON_PLAY the kick-off still waits for a touch.
+- IE2, French Tempête de Feu (IE2_MATCH_SAVE, a local save before the match against the fake emperors; skipped
+  without it): the bag, a dialogue page at once, "Sortez votre stylet !", the teams, the placement, the kick-off,
+  a run and a duel's command, with the buttons only.
+"""
+import os
+import re
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from .test_ie1_boot import EXE, GAME
+from .test_ie2_boot import EXE as IE2_EXE, GAME as IE2_GAME
+from .test_native_mods import (IE2_ROUTE, IE2_SAVE, LETTERS, MATCH_BUTTONS, MATCH_SAVE, ROUTE_BUTTONS,
+                               ROUTE_TO_KICKOFF, TALK, TEXT_FRAME, TO_FIELD, BALL, run_game)
+
+ROOT = Path(__file__).resolve().parents[2]
+SRC = ROOT / "runtime" / "src"
+
+
+class SourceTest(unittest.TestCase):
+    def test_module_is_built_and_called(self):
+        self.assertIn("src/button_play.cpp", (ROOT / "runtime" / "CMakeLists.txt").read_text(encoding="utf-8"))
+        host = (SRC / "host.cpp").read_text(encoding="utf-8")
+        self.assertIn("button_play_input(", host)
+        self.assertLess(host.index("button_play_input("), host.index("mods_native_input(buttons"))
+        self.assertIn("text_speed_set(", host)
+        self.assertIn("button_play_install_hooks();", (SRC / "mods.cpp").read_text(encoding="utf-8"))
+
+    def test_every_european_cartridge_has_its_table(self):
+        shifts = {"ie1": ("1", "0"), "ie1en": ("1", "0x560u"), "ie1it": ("1", "0x200u"), "ie1es": ("1", "0x120u"),
+                  "ie2fr": ("2", "0"), "ie2en": ("2", "0x620u"), "ie2it": ("2", "0x3C0u"), "ie2es": ("2", "0x1E0u")}
+        for game, (table, shift) in shifts.items():
+            text = (SRC / f"game_{game}.h").read_text(encoding="utf-8")
+            self.assertIn(f"#define NTR_BP_GAME {table}\n", text, game)
+            self.assertIn(f"#define NTR_BP_SHIFT {shift}\n", text, game)
+
+    def test_text_speed_setting(self):
+        self.assertIn("text_speed = game", (SRC / "config.cpp").read_text(encoding="utf-8"))
+        ui = (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8")
+        self.assertIn('"game", "text_speed", {"game", "fast", "instant"}', ui)
+
+
+def _game(exe: Path, pak: str):
+    return exe.exists() and (exe.parent / pak).exists() and os.name != "nt"
+
+
+@unittest.skipUnless(_game(EXE, "ie1.pak"), f"{EXE} or its ie1.pak missing")
+class Ie1ButtonsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        tmp = Path(cls.tmp.name)
+        cls.runs = {}
+        for name, frames, inputs, env in (
+                ("instant", TEXT_FRAME + 1, TO_FIELD + TALK, {"NTR_BUTTON_PLAY": "1", "NTR_TEXT_SPEED": "instant"}),
+                ("game", TEXT_FRAME + 1, TO_FIELD + TALK, {"NTR_BUTTON_PLAY": "1"}),
+                ("recorded", 2100, TO_FIELD, {})):
+            data = tmp / name
+            data.mkdir()
+            cls.runs[name] = run_game(data, (), frames, inputs, env={**env, "NTR_PEEK": f"{LETTERS:X}:1"})
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_keyboard_with_buttons(self):
+        out = self.runs["instant"][0]
+        self.assertIn("A: key 2 of the keyboard at 74,71", out)
+        self.assertIn("A: key 14 of the keyboard at 82,87", out)
+        self.assertNotIn("of the keyboard", self.runs["recorded"][0])  # recorded inputs stay DS inputs
+
+    def test_field(self):
+        self.assertIn("[ovl] overlay 0 active", self.runs["instant"][0])  # the bag: test_native_mods.Ie1NativeModsTest
+
+    def test_text_speed(self):
+        self.assertEqual(self.runs["instant"][1][TEXT_FRAME][0], 89)  # the whole first page: three lines
+        self.assertLess(self.runs["game"][1][TEXT_FRAME][0], 8)  # letter by letter, as in the game
+
+
+@unittest.skipUnless(_game(EXE, "ie1.pak") and MATCH_SAVE and Path(MATCH_SAVE).is_file(),
+                     "IE1_MATCH_SAVE (a local test save) or the game missing")
+class Ie1MatchButtonsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        tmp = Path(cls.tmp.name)
+        cls.runs = {}
+        # The route's own A presses take "Sortez votre stylet !", the teams and the placement, then the kick-off (at
+        # frame 8008): up held while the receiver has the ball, then L for the duels.
+        play = "8020-8120:UP;" + "".join(f"{f}-{f + 2}:L;" for f in range(8300, 9000, 30))
+        for name, frames, inputs, env in (("with", 9000, ROUTE_BUTTONS + play, {"NTR_BUTTON_PLAY": "1"}),
+                                          ("without", 8700, ROUTE_TO_KICKOFF + MATCH_BUTTONS, {})):
+            data = tmp / name
+            data.mkdir()
+            save = tmp / f"{name}.sav"
+            shutil.copyfile(MATCH_SAVE, save)
+            cls.runs[name] = run_game(data, (), frames, inputs, save=save, env={**env, "NTR_PEEK": f"{BALL:X}:8"})
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_before_the_kickoff(self):
+        out = self.runs["with"][0]
+        self.assertIn("A: the stylus screen", out)
+        self.assertGreaterEqual(out.count("A: Suite (the teams)"), 5)  # the pages of both teams
+        self.assertIn("A: Continuer (placement)", out)
+
+    def test_play(self):
+        out = self.runs["with"][0]
+        self.assertRegex(out, r"f80\d\d A: pass 1->\d+")  # the kick-off
+        self.assertRegex(out, r"run \d+ \+0\.00,-1\.00")  # up held: the game's order for a run
+        delay = re.search(r"run answered after (\d+) frames", out)  # the player turns that way
+        self.assertIsNotNone(delay)
+        self.assertLess(int(delay[1]), 40)
+        self.assertRegex(out, r"command at 55,176 \(state 11\)")  # a duel
+
+    def test_kickoff_waits_without_buttons(self):
+        ball = self.runs["without"][1]
+        self.assertEqual(ball[8405], ball[8440])
+
+
+@unittest.skipUnless(_game(IE2_EXE, "ie2firestorm.pak") and IE2_SAVE and Path(IE2_SAVE).is_file(),
+                     "IE2_MATCH_SAVE (a local test save) or the game missing")
+class Ie2ButtonsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        data = Path(cls.tmp.name) / "data"
+        data.mkdir()
+        save = Path(cls.tmp.name) / "run.sav"
+        shutil.copyfile(IE2_SAVE, save)
+        # after the route (the kick-off is taken at frame 4373): up held, then A every 40 frames
+        cls.out, cls.peek = run_game(data, (), 4800, IE2_ROUTE + "4380-4436:UP;"
+                                     + "".join(f"{f}-{f + 1}:A;" for f in range(4500, 4800, 40)),
+                                     save=save, exe=IE2_EXE,
+                                     env={"NTR_BUTTON_PLAY": "1", "NTR_TEXT_SPEED": "instant",
+                                          "NTR_PEEK": f"{0x020DC314 + 0x1E81:X}:1"})
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_field_and_text(self):
+        self.assertIn("Select: the bag at 240,17", self.out)
+        shown = min(f for f in self.peek if f > 2239 and self.peek[f][0])
+        self.assertEqual(self.peek[shown][0], 63)  # a page at once
+
+    def test_match(self):
+        out = self.out
+        self.assertIn("A: the stylus screen", out)
+        self.assertIn("A: Suite (the teams)", out)
+        self.assertIn("A: Continuer (placement)", out)
+        self.assertRegex(out, r"A: pass \d+->\d+")
+        self.assertRegex(out, r"run \d+ \+0\.00,-1\.00")
+        delay = re.search(r"run answered after (\d+) frames", out)
+        self.assertIsNotNone(delay)
+        self.assertLess(int(delay[1]), 40)
+
+
+if __name__ == "__main__":
+    unittest.main()
