@@ -66,7 +66,12 @@ struct Harness {
         ms.id = "mode";
         ms.label.en = "Mode";
         ms.fallback = "a";
-        ms.choices = {{"a", {"Alpha", "", "", "", "", ""}}, {"b", {"Beta", "", "", "", "", ""}}};
+        for (const char* id : {"a", "b"}) {  // named fields: a new language does not break this
+            ntr::ModSetting::Choice choice;
+            choice.id = id;
+            choice.label.en = id[0] == 'a' ? "Alpha" : "Beta";
+            ms.choices.push_back(choice);
+        }
         mod.settings.push_back(ms);
         opts.mods.push_back(mod);
     }

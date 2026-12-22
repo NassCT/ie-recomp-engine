@@ -45,6 +45,8 @@ KEEPER_JUMP = 40
 # ... once both stand in their goals: after a goal the replay and the walk back move them on the way (a keeper
 # halfway up the field would give a goal in the middle of it). Mini-match keepers stand 300 apart, 11-a-side ones 680.
 KEEPERS_APART = 250
+# Positions beyond this around the field are not players' (the field is about 616 by 770).
+ON_FIELD = 500
 
 
 def use_cartridge(io):
@@ -76,7 +78,8 @@ class Layout:
         pos = {}
         for i in range(32):
             x, y = struct.unpack_from('<2i', raw, i * 0x40)
-            if x or y: pos[i] = (x / 4096, y / 4096)
+            # (a slot the match does not use may hold anything: only what is on the field)
+            if (x or y) and all(-ON_FIELD < v / 4096 < 2 * ON_FIELD for v in (x, y)): pos[i] = (x / 4096, y / 4096)
         prev, self.prev = self.prev, pos
         if self.first is not None and any(i in pos and i in prev and math.hypot(pos[i][0] - prev[i][0], pos[i][1] - prev[i][1]) > KEEPER_JUMP
                                           for i in (0, 16)):
@@ -118,6 +121,5 @@ def install():
     ie2_match.PLAY = PLAY
     ie2_match.DEFEND = True
     ie2_match.KEEPER_PLAYS = True
-    ie2_match.GREY_PANEL = True
     return ie2_match.Bot
 

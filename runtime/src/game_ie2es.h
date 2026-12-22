@@ -122,6 +122,12 @@
 // by Sprite3D_IsOnScreen (0x0209855c) to project 3D sprites into screen coordinates.
 #define NTR_WIDE_WORLD_TO_SCR 0x0202BC70u
 
+// What the closed online services gave (closed_services.cpp, docs/modding/CLOSED-SERVICES.md):
+// carried from the French cartridge with tools/port_addresses.py, every reference agrees.
+#define NTR_GIFTS 0x020CAB68u  // 4 bytes of the save's copy: items 1-8, ?, players, items 101-108
+#define NTR_FN_DOWNLOAD_STATE "ov014:0x02100544"  // (screen, state): the Nintendo WFC download screen
+#define NTR_FN_SECRET_UPDATE "ov003:0x0211e114"  // (screen): "Secret", the link with the other version
+
 // Playing with the buttons and the text speed (button_play.cpp): which game's table, and how far this
 // cartridge keeps the French one's data and overlays lower (tools/port_addresses.py).
 #define NTR_BP_GAME 2

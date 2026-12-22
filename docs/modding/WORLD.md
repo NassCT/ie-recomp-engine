@@ -1,0 +1,64 @@
+# The places of IE1 and IE2: maps, exits, chests, characters, friendly match routes
+
+`tools/ie_world.py` reads them from the player's own cartridge (`.pak` or `.nds`, every European one). It writes nothing
+to the game. The JSON has the game's names: keep it to yourself.
+
+```sh
+python3 tools/ie_world.py export build/ie2fr.pak world.json       # everything below
+python3 tools/ie_world.py path build/ie2fr.pak mr16b01 mr16b40    # the maps to cross from one to another
+```
+
+`tools/bot/world.py` uses the same maps to take the bot from place to place (`goto`, `travel`, `talk`, `chest`, `match`,
+`friendly`): the routes of the post-game were made with it.
+
+"Checked" below means seen in the running game with the French cartridges. Files are named with IE2's folders; IE1 has
+`data_iz/script/eve.pkb`, `data_iz/script/<map>obj.dat` and `data_iz/script/fr/<map>.mbld` as plain files.
+
+## Scripts (`SSD\0`)
+
+A header of 0x20 bytes (the length of the records at 0x10), the records, then the strings.
+
+| Record | |
+|---|---|
+| u16 | index |
+| u16 | size of the record |
+| u16 | opcode |
+| u8, u8 | number of arguments, ? |
+| 4 bits each | type of each argument: 1 integer, 2 fixed point (1/4096), 3 string, 4 the result of a record, 5 a variable, 6 a variable to write |
+| s32 each | the arguments, after the types (padded to 4 bytes) |
+
+A string: u16 index of the record that uses it, u16 place of the argument, u16 size, u16 0, then the text.
+
+Variables from 65536 on are the game's own, at 0x020DBEBC + 4 × (n - 65536) in RAM on the French IE2: 65541 is the
+progress of the story (chapter × 10 000: 110 200 after the call of the coaches), 65542 the script of the chapter (checked).
+
+Opcodes used here: `7003` =, `7005` <, `7006` ≤, `700e` or, `700f` and, `7001` set, `7002` not, `200c` run the event,
+`305a` place a character (uid, layer, x, y, z).
+
+## Maps: `mr_mbld.pkb` (IE1: `<map>.mbld`)
+
+| Opcode | |
+|---|---|
+| `400a` | the map's name |
+| `4027` | an exit: x, y, z, size x, y, z, ... the map it leads to (string), x, y, z of the arrival (arguments 11 to 13) |
+| `4020` | an area: kind, x, y, z, size x, y, z |
+| `4021` | what the area before it is: 4 a chest (its number in the map), 10 the way to the travel map, 16 a training spot, 6 a door (the map behind it is its string, x, y, z of the arrival are arguments 7 to 9) (checked for these) |
+
+IE2's maps are numbered 1100 + 3600 × region + the number of the map (+ 700 for the inside ones): 8302 is `mr02b02`.
+
+## Chests: `mrobj.pkb` (IE1: `<map>obj.dat`), `treasurebox.dat`
+
+An object file: u32 count, 12 bytes, then 56 bytes an object. Byte 0 is the number in the map, byte 1 the kind (3: a
+chest), the u32 at 0x28 the chest's number in `treasurebox.dat`. That file is a 16-byte header, then 16 bytes a chest,
+numbered from 1: u16 item (`item.dat`), u16 count. Item 0 is an empty record. Checked by opening the chests of the
+last cave of the forest (IE2) one by one.
+
+## Friendly match routes: `PracticeGame0` to `4` (F: Firestorm, B: Blizzard; IE1: 0 and 1)
+
+72 bytes a node (IE1: 92): u16 kind (low byte 1 a match, 2 the chest at the end of a branch, 0 the start), u16 number,
+s16 x, y on the screen, s16 ?, s16 opponent (`team.pkb`), or the reward; at the end s16 match (record of `games.dat`),
+four s16 links, u8 ?, u8 who may play (line of `ClearCondition.dat`: 1 wind, 2 wood, 3 fire, 4 earth, 5 girls, 6 boys,
+7 level 35 or less, 8 level 50 or less, 9 nobody with a shoot technique, 10 with a keeper technique, 11 two consoles).
+
+IE2: 0 the caravan, 1 Alpine's coach, 2 Mrs Hartland, 3 Mary Times' coach, 4 the secret warehouse. IE1: 0 Silvia, 1 Sonny
+Raimon.

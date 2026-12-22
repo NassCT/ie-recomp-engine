@@ -33,7 +33,6 @@ IDLE = False  # True (or a file WORKDIR/idle): answer the menus only, never play
 GOAL = (308, 22)
 DEFEND = False  # True: when we do not have the ball, drag our nearest player onto it (ie1_match)
 SHOT_RANGE = 150  # distance to the goal line from which the striker shoots
-GREY_PANEL = False  # True: a panel of greyed techniques only (IE1's shot choice) is left by its middle button
 KEEPER_PLAYS = False  # True: our keeper (slot 0) with the ball passes like a field player (ie1_match)
 FIELD = (40, 576, 40, 700)  # where a run may lead (x0, x1, y0, y1); ie1_match sets its own
 # The match's memory on the French cartridges (BEEF, BEBF); use_ie2en() moves it to the European ones'.
@@ -174,6 +173,9 @@ def screen_state(path):
     if px(im, 5, 176) == px(im, 250, 176) == RED and short_label(im): return 'shot', im  # friendly: "Choisir un tir!", Tir / Lob
     if px(im, 5, 176) == px(im, 210, 166) == RED and px(im, 250, 176) != RED: return 'power', im  # after Tir: a gauge, small OK
     if px(im, 5, 176) == px(im, 250, 176) and px(im, 5, 176) in ((74, 107, 214), RED): return 'duel', im  # blue: field duel, red: our keeper
+    m = px(im, 128, 176)  # the button between the techniques: the way back (grey) or another page (red lightning)
+    if px(im, 5, 176) == (74, 74, 74) and (px(im, 250, 176) == (74, 74, 74) or m == (66, 66, 66) or (m[0] > 200 and m[1] < 40)):
+        return 'greyed', im  # one or two techniques, too few TP for them
     if px(im, 5, 176) == (33, 57, 148) and (px(im, 250, 176) == (33, 57, 148) or px(im, 4, 166) == px(im, 50, 166) == (33, 57, 148)):
         return 'defense', im  # defensive technique choice: two buttons (Le mur...) or one on the left ("Bloquer le tir adverse!")
     zone = [y for y in range(8, 190, 2) if px(im, 128, y) == (41, 66, 181) and px(im, 100, y) in ((41, 66, 181), (33, 49, 156))]
@@ -189,7 +191,8 @@ def screen_state(path):
     b = px(im, 180, 128)  # after a goal: "Revoir" (y 63) over "Retour au match" (y 128), two blue boxes whose shade pulses
     if b == px(im, 180, 63) == px(im, 100, 118) == px(im, 100, 54) and b[2] > 100 and b[2] > b[0] + 40 and px(im, 180, 96) != b: return 'replay', im
     r, g, _ = px(im, 128, 176)
-    if r > 100 and g < 30 and px(im, 5, 176) == (66, 66, 66): return 'shot', im  # technique button blinks
+    if r > 100 and g < 30 and (px(im, 5, 176) == (66, 66, 66) or px(im, 5, 176) == RED and px(im, 250, 176) == (66, 66, 66)):
+        return 'shot', im  # technique button blinks (Tir greyed with Lob, or Lob alone)
     if blue_button(px(im, 45, 184)) and any(red_button(px(im, x, 184)) for x in (183, 215)):
         return 'buttons', im  # Début / Continuer + Menu, or Fuite + Début + Menu (IE1's random encounters)
     if px(im, 128, 170) == (33, 49, 66) and px(im, 250, 150) == (33, 49, 66): return 'dialogue', im
@@ -378,10 +381,10 @@ class Bot:
         if u in ('play', 'kick') and R and G and h in R and (h != 0 or KEEPER_PLAYS) and not (u == 'play' and (IDLE or os.path.exists(f"{io.dir}/idle"))):  # idle still kicks off  # the slots fill in after Début
             self.holder_at_plan = h
             self.field(f, pos, cam, h, u == 'kick'); return "-", -1, -1
-        if DEFEND and u == 'play' and R and G and h not in R and not (IDLE or os.path.exists(f"{io.dir}/idle")):
+        if (DEFEND or os.path.exists(f"{io.dir}/defend")) and u == 'play' and R and G and h not in R and not (IDLE or os.path.exists(f"{io.dir}/idle")):
             self.defend(f, pos, cam, ball); return "-", -1, -1
-        if GREY_PANEL and u == 'other' and px(im, 5, 176) == px(im, 250, 176) == (74, 74, 74) and px(im, 128, 176) == (66, 66, 66):
-            self.notech = f + 400; self.tap_s(128, 176); self.plan += [None] * 30  # only techniques, all greyed (too few TP):
+        if u == 'greyed':
+            self.notech = f + 400; self.tap_s(128, 176); self.plan += [None] * 30  # the next page, or Tir / Lob back:
             self.say(f"{f} techniques greyed, commands"); return "-", -1, -1        # the middle button brings Tir / Lob back
         if u == 'other' and self.frozen > 120:
             self.frozen = 0; self.plan = [('k', 'A')] * 2 + [None] * 10

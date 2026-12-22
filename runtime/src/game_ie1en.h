@@ -123,6 +123,14 @@
 // by Sprite3D_IsOnScreen (0x02095c74) to project 3D sprites into screen coordinates.
 #define NTR_WIDE_WORLD_TO_SCR 0x0202BAFCu
 
+// What the closed online services gave (closed_services.cpp, docs/modding/CLOSED-SERVICES.md):
+// carried from the French cartridge with tools/port_addresses.py, every reference agrees.
+#define NTR_GIFTS 0x020CB0A0u  // 4 bytes of the save's copy: items 1-8, ?, players, items 101-108
+#define NTR_FN_DOWNLOAD_STATE "ov014:0x02100110"  // (screen, state): the Nintendo WFC download screen
+// After a save is read: IE1's own "Save and quit?" of the download keeps only the first two bytes of
+// NTR_GIFTS, so the players and the items 101-104 are given back here (closed_services.cpp).
+#define NTR_FN_SAVE_LOAD "0x02039164"
+
 // Playing with the buttons and the text speed (button_play.cpp): which game's table, and how far this
 // cartridge keeps the French one's data and overlays lower (tools/port_addresses.py).
 #define NTR_BP_GAME 1

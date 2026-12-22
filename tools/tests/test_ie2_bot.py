@@ -111,10 +111,36 @@ class ScreenTest(unittest.TestCase):
     def test_red_duel(self):
         self.assertEqual(self.state(screen(duel)), "duel")
 
+    def test_shot_choice_with_lob_greyed(self):
+        def draw(put):
+            put(5, 176, ie2_match.RED); put(128, 176, (239, 0, 0)); put(250, 176, (66, 66, 66))
+        self.assertEqual(self.state(screen(draw)), "shot")
+
     def test_shot_choice_is_not_a_duel(self):
         self.assertEqual(self.state(screen(shot_choice)), "shot")
         self.assertEqual(self.state(screen(keeper_duel)), "duel")
         self.assertEqual(self.state(screen(power_gauge)), "power")
+
+
+    def test_greyed_techniques_are_not_a_kick_prompt(self):
+        """Too few TP for either technique, "Choisir un tir!" over the field: measured in a friendly match."""
+        def draw(put):
+            for x in range(256):
+                for y in range(166, 188): put(x, y, (66, 66, 66) if 110 < x < 146 else (74, 74, 74))
+            for x in range(80, 177, 4):
+                for y in range(5, 9): put(x, y, (255, 255, 255))
+        im = screen(draw)
+        self.assertEqual(self.state(im), "greyed")
+        im.putpixel((128, 192 + 176), (247, 8, 8))  # another page of techniques behind the middle button
+        self.assertEqual(self.state(im), "greyed")
+        im.putpixel((128, 192 + 176), (66, 66, 66))
+        for y in range(166, 188): im.putpixel((250, 192 + y), (99, 189, 66))  # the last page: one technique only
+        self.assertEqual(self.state(im), "greyed")
+        with tempfile.TemporaryDirectory() as d:
+            im.save(f"{d}/cur.bmp")
+            bot = ie2_match.Bot(io.StringIO()); bot.stop = None
+            bot(FakeIO(d), 1000)
+            self.assertEqual(bot.plan[0], ("s", 128, 176))  # the middle button: back to Tir / Lob
 
 
 class FakeIO:

@@ -23,6 +23,7 @@ Server:  python3 drive.py serve EXE WORKDIR SAV [extra env K=V ...]
                           "new": a new match,
                           "star=N": the striker is slot N (passes go to him, he shoots; default: anyone).
                           Files in WORKDIR change it while it runs: "idle" (the same), "tech" (duels and the shot choice take a technique),
+                          "defend" (IE2; always on for IE1: without the ball, our nearest player is dragged onto it),
                           "manual" (it stops on a shot, duel or defence choice and replies "stopped STATE frame N",
                           so the driver picks the technique by hand; the same screen does not stop it again for 200 frames;
                           words in the file, "shot duel defense", keep only those screens; "kick" also stops
@@ -218,7 +219,8 @@ def serve(exe, d, sav, extra):
     listen(Game(exe, d, sav, extra))
 
 
-def client(d, cmd):
+def ask(d, cmd):
+    """Sends commands to the driver of WORKDIR; its reply."""
     s = socket.socket(socket.AF_UNIX); s.connect(f"{d}/ctl")
     s.sendall(cmd.encode()); s.shutdown(socket.SHUT_WR)
     out = b""
@@ -226,7 +228,11 @@ def client(d, cmd):
         b = s.recv(65536)
         if not b: break
         out += b
-    out = out.decode()
+    return out.decode()
+
+
+def client(d, cmd):
+    out = ask(d, cmd)
     print(out)
     errors = [x for x in out.splitlines() if x.startswith("error")]
     if errors:  # also on stderr with a failing status, so a script that hides the reply still sees it

@@ -186,6 +186,11 @@
 #define NTR_MATCH_FN_TEAM_MEMBER 0x0207B470u
 #define NTR_MATCH_ROSTER_TEAM 0xB6u
 
+// What the closed online services gave (closed_services.cpp, docs/modding/CLOSED-SERVICES.md).
+#define NTR_GIFTS 0x020CAD48u  // 4 bytes of the save's copy: items 1-8, ?, players, items 101-108
+#define NTR_FN_DOWNLOAD_STATE "ov014:0x02100724"  // (screen, state): the Nintendo WFC download screen
+#define NTR_FN_SECRET_UPDATE "ov003:0x0211e2f4"  // (screen): "Secret", the link with the other version
+
 // Playing with the buttons and the text speed (button_play.cpp): which game's table, and how far this
 // cartridge keeps the French one's data and overlays lower (tools/port_addresses.py).
 #define NTR_BP_GAME 2

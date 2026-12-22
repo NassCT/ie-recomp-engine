@@ -134,7 +134,7 @@ class Ie1BotTest(unittest.TestCase):
         ie1_match.install()
 
     def tearDown(self):
-        ie2_match.DEFEND = ie2_match.KEEPER_PLAYS = ie2_match.GREY_PANEL = False
+        ie2_match.DEFEND = ie2_match.KEEPER_PLAYS = False
         ie2_match.SHOT_RANGE, ie2_match.FIELD, ie2_match.GOAL = 150, (40, 576, 40, 700), (308, 22)
         ie2_match.STYLUS, ie2_match.PLAY = IE2_STYLUS, IE2_PLAY
 
@@ -195,6 +195,12 @@ class Ie1BotTest(unittest.TestCase):
         ie2_match.snap(Mem(field, (307, 385, 0), (127, 95)))
         self.assertEqual(ie2_match.GOAL, (307, 45 - 14))
 
+    def test_a_slot_with_anything_in_it_is_not_a_player(self):
+        # Kirkwood after another match: an unused slot held 206 000 in place of a position, and became "their keeper"
+        ie2_match.snap(Mem({**KICKOFF, 29: (12, -209715)}, (255, 224, 0), (127, 95)))
+        self.assertEqual(ie2_match.GOAL, (256, 33 - 14))
+        self.assertNotIn(29, ie2_match.G)
+
     def test_after_a_goal_the_keepers_walk_back(self):
         ie2_match.snap(Mem(KICKOFF, (255, 224, 0), (127, 95)))
         self.assertEqual(ie2_match.GOAL, (256, 33 - 14))
@@ -224,7 +230,7 @@ class Ie1ScreenTest(unittest.TestCase):
         ie1_match.install()
 
     def tearDown(self):
-        ie2_match.DEFEND = ie2_match.KEEPER_PLAYS = ie2_match.GREY_PANEL = False
+        ie2_match.DEFEND = ie2_match.KEEPER_PLAYS = False
         ie2_match.SHOT_RANGE, ie2_match.FIELD, ie2_match.GOAL = 150, (40, 576, 40, 700), (308, 22)
         ie2_match.STYLUS, ie2_match.PLAY = IE2_STYLUS, IE2_PLAY
 
@@ -262,7 +268,7 @@ class Ie1MemoryScreenTest(unittest.TestCase):
         ie1_match.install()
 
     def tearDown(self):
-        ie2_match.DEFEND = ie2_match.KEEPER_PLAYS = ie2_match.GREY_PANEL = False
+        ie2_match.DEFEND = ie2_match.KEEPER_PLAYS = False
         ie2_match.SHOT_RANGE, ie2_match.FIELD, ie2_match.GOAL = 150, (40, 576, 40, 700), (308, 22)
         ie2_match.STYLUS, ie2_match.PLAY = IE2_STYLUS, IE2_PLAY
 
