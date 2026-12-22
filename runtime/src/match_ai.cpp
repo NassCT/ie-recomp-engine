@@ -185,6 +185,22 @@ struct Player {
 
 bool in_ram(uint32_t a) { return a >= 0x02000000u && a < 0x023FFF00u; }
 
+// A keeper: IE1 marks him in the roster's flags (a rival keeper is not always slot 16: Shuriken's
+// is slot 26); elsewhere the keepers are slots 0 and 16.
+bool keeper_of(uint32_t entry, int slot) {
+#ifdef NTR_MATCH_KEEPER_FLAG
+    (void)slot;
+    return (rd16(entry + NTR_MATCH_ROSTER_FLAGS) & NTR_MATCH_KEEPER_FLAG) != 0;
+#else
+    (void)entry;
+    return slot == 0 || slot == 16;
+#endif
+}
+
+// The field's length runs between the two goal lines; places sent stay a little inside them
+// (IE2: y 40 to 680, IE1's longer field: 48 to 715).
+constexpr float kInsideY = 18.0f;
+
 uint32_t play_manager() {
 #ifdef NTR_MATCH_PLAY_MANAGER_PTR
     const uint32_t mgr = rd32(NTR_MATCH_PLAY_MANAGER_PTR);
@@ -215,7 +231,7 @@ bool order_is_free(uint32_t order) {
 
 void send(const Player& p, float x, float y) {
     x = std::clamp(x, 40.0f, 576.0f);
-    y = std::clamp(y, 40.0f, 680.0f);
+    y = std::clamp(y, NTR_MATCH_GOAL_NEAR_Y + kInsideY, NTR_MATCH_GOAL_FAR_Y - kInsideY);
     wr32(p.order, uint32_t(int32_t(x * kUnit)));
     wr32(p.order + 4, uint32_t(int32_t(y * kUnit)));
 }
@@ -243,7 +259,7 @@ void match_ai_frame() {
         p.y = float(int32_t(rd32(pos + 4))) / kUnit;
         if (p.x == 0 && p.y == 0) continue;  // not on the field
         p.rival = slot >= 16;
-        p.keeper = slot == 0 || slot == 16;
+        p.keeper = keeper_of(e, slot);
         all[n++] = p;
     }
     const Player* our_keeper = nullptr;
@@ -337,7 +353,8 @@ void match_ai_frame() {
         for (int a = -2; a <= 2; a++) {
             for (int b = 1; b <= 3; b++) {
                 const float x = std::clamp(holder->x + 60.0f * float(a), 60.0f, 556.0f);
-                const float y = std::clamp(holder->y + ahead * 50.0f * float(b), 50.0f, 670.0f);
+                const float y = std::clamp(holder->y + ahead * 50.0f * float(b), NTR_MATCH_GOAL_NEAR_Y + 28.0f,
+                                           NTR_MATCH_GOAL_FAR_Y - 28.0f);
                 const float score = std::min(openness(x, y), 90.0f) + 0.4f * 50.0f * float(b) -
                                     0.2f * dist(runner->x, runner->y, x, y);
                 if (score > best) {
@@ -359,6 +376,7 @@ struct Spot {
     bool ok = false;
     float x = 0, y = 0;
     int slot = -1;
+    bool keeper = false;
 };
 
 Spot spot_of(uint32_t entry) {
@@ -372,16 +390,17 @@ Spot spot_of(uint32_t entry) {
     s.x = float(int32_t(rd32(pos))) / kUnit;
     s.y = float(int32_t(rd32(pos + 4))) / kUnit;
     s.ok = s.x != 0 || s.y != 0;
+    s.keeper = keeper_of(entry, s.slot);
     return s;
 }
 
-bool rival_field(const Spot& s) { return s.ok && s.slot > 16 && s.slot < 32; }
+bool rival_field(const Spot& s) { return s.ok && s.slot >= 16 && s.slot < 32 && !s.keeper; }
 
-// The y of the goal line our team defends: the one our keeper (slot 0) stands nearer to.
+// The y of the goal line our team defends: the one our keeper stands nearer to.
 bool our_goal(float& y) {
     for (uint32_t i = 0; i < NTR_MATCH_ROSTER_COUNT; i++) {
         const Spot s = spot_of(NTR_MATCH_ROSTER + i * NTR_MATCH_ROSTER_SIZE);
-        if (!s.ok || s.slot != 0) continue;
+        if (!s.ok || s.slot >= 16 || !s.keeper) continue;
         const float mid = 0.5f * (NTR_MATCH_GOAL_NEAR_Y + NTR_MATCH_GOAL_FAR_Y);
         y = s.y < mid ? NTR_MATCH_GOAL_NEAR_Y : NTR_MATCH_GOAL_FAR_Y;
         return true;

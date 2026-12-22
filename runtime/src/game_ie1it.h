@@ -55,6 +55,46 @@
 #define NTR_MATCH_TEAMS 0x020E8D7Cu
 #define NTR_MATCH_TEAM_SIZE 0x40u
 #define NTR_MATCH_TEAM_NAME 32
+
+// Match difficulty: the French cartridge's (game_ie1.h) moved by its bss and overlay shift
+// (0x200 lower, tools/port_addresses.py --from ie1 --to ie1it: every reference agrees; the scene
+// manager moved by the same shift, as the match bot's, not measured on this cartridge).
+// IE1 shares IE2's match engine, measured on 2026-12-22 in a friendly match against Occulte (Silvia's friendly matches, save at
+// StoryFlag 4170) with the match bot and memory reads. The roster entry is IE2's (0xFC bytes,
+// +0xD0 the match stats, +0xE8 place, +0xEC order, +0xF0 flags, +0xF4 slot, +0xB6 team), the orders
+// too (0x90 bytes, +0x1C the action: the same 0x0E, 0x2D, 0x2F, 0x02 runs, 0x18/0x19 dribbles,
+// 0x1B shots). SetAction, PassTarget, ShotChance and MatchStats_Reset read the same offsets as IE2's.
+// A rival keeper is not always slot 16 (Shuriken's is 26): flag 0x80 of +0xF0 marks both keepers.
+// The field is longer: the keepers stand at y 44 and 719 at the kick-off, the goal lines are ~14 px
+// behind them (a goal put the ball at y 746).
+#define NTR_MATCH_ROSTER 0x020E07E0u
+#define NTR_MATCH_ROSTER_SIZE 0xFCu
+#define NTR_MATCH_ROSTER_COUNT 32u
+#define NTR_MATCH_ROSTER_STATS 0xD0u
+#define NTR_MATCH_ROSTER_POS 0xE8u
+#define NTR_MATCH_ROSTER_ORDER 0xECu
+#define NTR_MATCH_ROSTER_FLAGS 0xF0u
+#define NTR_MATCH_KEEPER_FLAG 0x80u
+#define NTR_MATCH_ROSTER_SLOT 0xF4u
+#define NTR_MATCH_ROSTER_TEAM 0xB6u
+#define NTR_MATCH_ORDER_STATE 0x1Cu
+#define NTR_MATCH_BALL 0x020C4C80u
+#define NTR_MATCH_BALL_HOLDER 0x48u
+// The play screen (tools/bot/ie1_match.py PLAY): the match's scene manager (no pointer to it was
+// found in main's bss) and the class of its play object (ov001's .data).
+#define NTR_MATCH_PLAY_MANAGER 0x02197760u
+#define NTR_MATCH_PLAY_CLASS 0x021298F4u
+#define NTR_MATCH_GOAL_X 307.0f
+#define NTR_MATCH_GOAL_NEAR_Y 30.0f
+#define NTR_MATCH_GOAL_FAR_Y 733.0f
+// The routines (tools/port_addresses.py --from ie2fr --to ie1, every reference agreeing): ShotZone
+// sits in IE1's overlay 87 (IE2's 94).
+#define NTR_MATCH_FN_STATS_RESET "0x02081b44"  // MatchStats_Reset
+#define NTR_MATCH_FN_SHOT_ZONE "ov087:0x0217ebd8"
+#define NTR_MATCH_FN_SHOT_CHANCE "0x0206f09c"
+#define NTR_MATCH_FN_PASS_SCORE "0x020678d0"
+#define NTR_MATCH_FN_PASS_TARGET "0x020674f8"
+#define NTR_MATCH_FN_TEAM_MEMBER 0x02079E90u
 // The game's single-byte letters A1-DF (config/ie1it/charset.tsv, identical to ie1), in UTF-8.
 #define NTR_CHARSET_HIGH \
     "Ù", "Ú", "Û", "Ü", "¿", "Í", "Ï", "Ð", "Ñ", "Ò", "Ó", "Ô", "Õ", "Ö", "Ø", "?", \

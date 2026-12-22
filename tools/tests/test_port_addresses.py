@@ -85,11 +85,16 @@ class Ie1RegionConfigTest(unittest.TestCase):
             "NTR_MATCH_GOALS": 0x020E8E00,   # MatchObj + 0x1188C
             "NTR_MATCH_TEAMS": 0x020E8E00,   # MatchObj + 0x17C
         }
+        # Heap addresses no code names (the match's scene manager): moved by the same shift, as the
+        # match bot does (tools/bot/ie1_match.py).
+        heap = {"NTR_MATCH_PLAY_MANAGER"}
         for game, (*_, delta) in REGIONS.items():
             p = port_addresses.Porter("ie1", game)
             ours = defines(game)
             for name, addr in port_addresses.header_addresses(ROOT / "runtime" / "src" / "game_ie1.h"):
-                if name in struct_fields:
+                if name in heap:
+                    self.assertEqual(int(ours[name].rstrip("u"), 16), addr - delta, f"{game} {name}")
+                elif name in struct_fields:
                     base = struct_fields[name]
                     base_votes = p.votes(base)
                     self.assertEqual(len(base_votes), 1, f"{game} {name} base {base:#x}: {base_votes}")

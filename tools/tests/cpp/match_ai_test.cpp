@@ -1,5 +1,5 @@
 // Match difficulty (roadmap 4.1.d, runtime/src/match_ai.cpp): in a fake match laid out like IE2's
-// (game_ie2fr.h), normal changes nothing; hard and expert give the rivals' orders new places
+// (game_ie2fr.h) or IE1's (game_ie1.h: a longer field, the keepers marked by a flag), normal changes nothing; hard and expert give the rivals' orders new places
 // (pressing our holder, marking our forwards goal-side, chasing a loose ball, runs ahead when they
 // have the ball) and never touch our players, the keepers, a player in another state or a match
 // outside open play; MatchStats_Reset scales only the rivals' base stats, capped at 255; the
@@ -88,10 +88,17 @@ int32_t px(float v) { return int32_t(v * 4096.0f); }
 float tx(int i) { return float(int32_t(rd32(kOrders + uint32_t(i) * 0x90))) / 4096.0f; }
 float ty(int i) { return float(int32_t(rd32(kOrders + uint32_t(i) * 0x90 + 4))) / 4096.0f; }
 
-// Roster index i: slot, place and order (its target left at the place, state 0x0E).
-void player(int i, int slot, float x, float y, uint8_t state = 0x0E) {
+// Roster index i: slot, place and order (its target left at the place, state 0x0E). Slots 0 and 16
+// are the keepers unless `keeper` says otherwise (IE1 flags them in the roster).
+void player(int i, int slot, float x, float y, uint8_t state = 0x0E, int keeper = -1) {
     const uint32_t e = entry(i), place = kPlaces + uint32_t(i) * 0x20, order = kOrders + uint32_t(i) * 0x90;
     wr16(e + NTR_MATCH_ROSTER_SLOT, uint16_t(slot));
+#ifdef NTR_MATCH_KEEPER_FLAG
+    const bool flagged = keeper < 0 ? slot == 0 || slot == 16 : keeper == 1;
+    wr16(e + NTR_MATCH_ROSTER_FLAGS, uint16_t(flagged ? NTR_MATCH_KEEPER_FLAG | 0x5F : 0x5F));
+#else
+    (void)keeper;
+#endif
     wr32(e + NTR_MATCH_ROSTER_POS, place);
     wr32(e + NTR_MATCH_ROSTER_ORDER, order);
     wr32(place, uint32_t(px(x)));
@@ -146,7 +153,7 @@ int main() {
                match_difficulty_from_text("normal") == 0 && match_difficulty_from_text("") == 0 &&
                match_difficulty_from_text("legendary") == 0,
            "the setting's words");
-    expect(match_ai_supported(), "IE2 (French) has the match addresses");
+    expect(match_ai_supported(), "the cartridge has the match addresses");
     expect(match_scaled_stat(100, 120) == 120 && match_scaled_stat(250, 120) == 255 && match_scaled_stat(7, 100) == 7,
            "stats scale and stop at 255");
 
@@ -210,6 +217,7 @@ int main() {
     reset(entry(6) + NTR_MATCH_ROSTER_STATS);
     expect(rd8(entry(6) + NTR_MATCH_ROSTER_STATS + 8) == 100, "normal: the game's stats");
 
+#ifdef NTR_MATCH_PLAY_MANAGER_PTR
     // The scene manager found through its pointer (the European cartridges' heap differs).
     lay_out();
     match_ai_set_level(1);
@@ -221,6 +229,28 @@ int main() {
     wr32(kPlay + 4, kOtherManager);
     match_ai_frame();
     expect(near(tx(6), 300), "the manager is read through its pointer");
+#endif
+
+#ifdef NTR_MATCH_KEEPER_FLAG
+    // IE1: a rival keeper in another slot (Shuriken's is 26) is found by his flag: never moved, and
+    // slot 16 is then a field player like the others.
+    lay_out();
+    match_ai_set_level(1);
+    player(5, 16, 308, 200, 0x0E, 0);    // a field player in slot 16, nearest our holder
+    player(10, 26, 308, 40, 0x0E, 1);    // their keeper, slot 26
+    player(6, 17, 500, 600);                 // the former nearest rival, now far
+    match_ai_frame();
+    expect(near(tx(5), 300) && ty(5) < 300, "IE1: slot 16 presses when he is not the keeper");
+    expect(near(tx(10), 308) && near(ty(10), 40), "IE1: the flagged keeper is never touched");
+    // The places sent stay inside IE1's longer field (goal lines 30 and 733).
+    lay_out();
+    match_ai_set_level(2);
+    player(1, 1, 300, 728);   // our holder on our own goal line
+    player(6, 17, 300, 620);  // the rival who presses him
+    ball(300, 728, 1);
+    match_ai_frame();
+    expect(near(ty(6), NTR_MATCH_GOAL_FAR_Y - 18.0f), "IE1: a presser stays inside the far goal line (715, IE2's 680)");
+#endif
 
     // Shots (dx, dy from the middle of our goal line): near and open yes, closed angle far out no.
     expect(match_shot_verdict(0, 0, 50) == -1, "normal: the game decides every shot");
@@ -238,14 +268,14 @@ int main() {
     // A rival holder (6, slot 17) near our goal (y 680): shoot; ours or the keeper: the game's.
     lay_out();
     match_ai_set_level(2);
-    player(6, 17, 320, 600);
+    player(6, 17, 320, NTR_MATCH_GOAL_FAR_Y - 80.0f);
     expect(match_shot_decision(entry(6)) == 1, "expert: the rival near our goal shoots");
     player(6, 17, 320, 300);
     expect(match_shot_decision(entry(6)) == -1, "far from our goal the game decides");
     expect(match_shot_decision(entry(1)) == -1 && match_shot_decision(entry(5)) == -1,
            "never our player nor their keeper");
     match_ai_set_level(0);
-    player(6, 17, 320, 600);
+    player(6, 17, 320, NTR_MATCH_GOAL_FAR_Y - 80.0f);
     expect(match_shot_decision(entry(6)) == -1, "normal: never");
 
     // Pass receivers: holder 6 at (320, 300); 7 ahead and marked, 8 ahead and open, 9 behind.

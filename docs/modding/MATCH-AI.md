@@ -1,8 +1,9 @@
-# The rivals' play in a match (IE2) and the match difficulty
+# The rivals' play in a match (IE2, IE1) and the match difficulty
 
 What drives the players of a match in Inazuma Eleven 2 (French cartridges, `ie2fr`: Tempête de Feu and Tempête de
 Glace), as far as it was measured, and how the port's **match difficulty** (`[game] match_difficulty`, pause menu
-› General) builds on it. Roadmap 4.1.d.
+› General) builds on it. Roadmap 4.1.d. IE1 shares the same match engine: its addresses and measurements are in
+the "IE1" section at the end (roadmap 4.6).
 
 Everything here was measured on 2026-12-22 in the match against the fake emperors (save `story3-sav121`, 11
 against 11) with `NTR_WATCH` (who reads and writes a RAM range), `NTR_POKE` and the match bot
@@ -169,7 +170,9 @@ game's.
   - `NTR_MATCH_LOG=1` logs every answer changed.
 - **Stats:** a hook after `MatchStats_Reset` (`0x02083760`, the same in every IE2 cartridge) scales a rival's base
   stats by 110 or 120 % (at most 255) after the game's copy; the bonuses are added on top as usual. Our players are
-  never changed. (It was a generated hle hook of `config/ie2fr/hle.tsv` before; the runtime hook works on every
+  never changed. In IE1 the game calls `MatchStats_Reset` (`0x02081B44`) only while a match is set up (13 times
+  for a rival between Silvia's menu and the kick-off, never in 5 500 frames of play): a level chosen during a match
+  moves the players at once, and its stats count from the next match. (It was a generated hle hook of `config/ie2fr/hle.tsv` before; the runtime hook works on every
   cartridge without regenerating the code.)
 - **Stateless:** read again from memory every frame; savestates, rewind and scripted runs see the same thing.
 - **Online:** always normal (fair play), and the setting is not shown (it is among the port features of the General
@@ -186,7 +189,9 @@ game's.
 | IE2 Italian (`ie2it`) | 0x3C0 lower | addresses ported, not played (no dump here) |
 | IE2 Spanish (`ie2es`) | 0x1E0 lower | addresses ported, not played (no dump here) |
 | IE2 German | — | no configuration in the engine (no German IE2 cartridge supported) |
-| IE1 (`ie1` and the others) | different | not enabled; same engine (see below) |
+| IE1 French (`ie1`, YEEF) | — | **measured and enabled** (see "IE1" below) |
+| IE1 English, Italian, Spanish (`ie1en`, `ie1it`, `ie1es`) | 0x560, 0x200, 0x120 lower than IE1 French | addresses ported, not played |
+| IE1 Japanese (`ie1jp`, Preview) | — | not enabled |
 
 The addresses were carried with `tools/port_addresses.py --from ie2fr --to <cartridge>` (every code reference
 agrees: roster 35/35, ball 165/165, play class, ov094 routines); main's routines (`MatchStats_Reset`,
@@ -194,13 +199,7 @@ agrees: roster 35/35, ball 165/165, play class, ov094 routines); main's routines
 same address in every IE2 cartridge. The scene manager is reached through its pointer in main's bss
 (`NTR_MATCH_PLAY_MANAGER_PTR`, French `0x020C44F0`), moved by the same shift.
 
-**IE1 shares the match engine:** `MatchStats_Reset` is the same code at `0x02081B44` (French `ie1`; only the
-`bl` target differs), and `port_addresses.py --from ie2fr --to ie1` finds roster `0x020E09E0` (19/19), ball
-`0x020C4E80` (98/98, the match bot's), `ShotChance` `0x0206F09C`, `PassTarget` `0x020674F8`, `TeamMember`
-`0x02079E90`, the holder's decision `0x02066768`, `SetAction` `0x020654CC` and the order writer `0x02177F70`
-(ov094 `0x0217BF08`), ShotZone `0x0217EDD8` (1 reference). The play screen (`ie1_match.py` PLAY: manager
-`0x02197960`, class `0x02129AF4`) is known. Still to measure before enabling it in IE1: the roster entry's size
-and offsets (place, order, slot), the order layout and the goals (IE1's field), in one of IE1's matches.
+**IE1** (roadmap 4.6): see the "IE1" section at the end.
 
 ## Measurements
 
@@ -263,3 +262,44 @@ nothing in the run (PassScore already counts the space around the receiver, `0x0
 off by default; hard and expert are the orders and stats, as measured above. Next leads: the duel commands and
 the techniques (TP) of the rivals, and other matches than the fake emperors (a rival that attacks less).
 
+## IE1
+
+IE1 shares IE2's match engine, and the difficulty is enabled on the French cartridge (`ie1`, YEEF) since
+2026-12-22 (roadmap 4.6). `runtime/src/game_ie1.h` has the addresses; the English, Italian and Spanish cartridges'
+are the French ones moved by their shift (`tools/port_addresses.py --from ie1`: 0x560, 0x200 and 0x120 lower, every
+reference agreeing; the scene manager, on the heap, moved the same way as the match bot does), not played.
+
+Measured in a friendly match against Occulte (Silvia, in the club room, organises the friendly matches against the
+teams already met; save at `StoryFlag` 4170, 11 against 11) with the match bot and memory reads:
+
+| What | IE1 French | Notes |
+|---|---|---|
+| Match roster | `0x020E09E0`, `0xFC` bytes an entry | IE2's layout: +0xB6 team, +0xD0 the match stats, +0xE8 place, +0xEC order, +0xF0 flags, +0xF4 slot (0-15 ours, 16-31 the rivals, 32+ our bench; the rivals' bench has slots 27-31 and no place) |
+| Places, orders | ov001 bss `0x0212B0A8` (0x20 a player), `0x0212C128` (0x90 a player) | the order's +0x1C holds the same actions as IE2's (`0x0E`, `0x2D`, `0x2F`, `0x02` runs, `0x18`/`0x19` dribbles, `0x1B` a shot, `0x10`/`0x11` passes, `0x0A` our controlled player) |
+| Keepers | flag `0x80` of +0xF0 | a rival keeper is not always slot 16 (Shuriken's is 26, `tools/bot/ie1_match.py`): IE1 finds the keepers by the flag (`NTR_MATCH_KEEPER_FLAG`) |
+| Ball | `0x020C4E80` | +0x48 the holder (roster index) |
+| Play screen | scene manager `0x02197960` + 0x80, class `0x02129AF4` | as `ie1_match.py` PLAY; no pointer to the manager was found in main's bss |
+| Field | goal lines at y 30 and 733, goals' middle x 307 | the keepers stand at y 44 and 719 at the kick-off; IE1's field is longer than IE2's (22 to 698): the places sent stay 18 px inside the lines |
+| Routines | `MatchStats_Reset` `0x02081B44`, ShotChance `0x0206F09C`, PassScore `0x020678D0`, PassTarget `0x020674F8`, TeamMember `0x02079E90`, ShotZone ov087 `0x0217EDD8` | read the same roster and order offsets as IE2's (the generated code compared); the ShotZone hook was seen answering in the match |
+
+### Measurements (IE1)
+
+The protocol of the IE2 measurements: the match bot plays the friendly match against Occulte from a savestate in
+the club room (before Silvia sets the match up, so that the stats are computed under the level), 9 000 frames from
+the kick-off, started 0, 40 and 80 frames apart, at each level; every 100 frames the bot's log gives the ball's
+place and its holder (89 or 90 samples a run). "Near our goal" is the last 160 px before our goal line (733), "our
+half" past the middle of the field. Same build for every run (2026-12-22).
+
+| Level | Goals against (3 runs) | Ball near our goal | Ball in our half | Bot holds the ball | Rivals hold it |
+|---|---|---|---|---|---|
+| Normal | 1, 0, 0 | 63, 43, 41 | 78, 84, 85 | 34, 46, 43 | 23, 35, 34 |
+| Hard | 1, 1, 1 | 30, 30, 31 | 63, 63, 62 | 41, 38, 38 | 25, 32, 26 |
+| Expert | 2, 1, 1 | 48, 24, 30 | 79, 53, 61 | 26, 29, 40 | 27, 32, 17 |
+
+The bot scored in none of them. Normal is the original game (the level touches no order and no stat). Hard and expert
+concede more goals (3 and 4 in 3 runs, against 1); the ball sits less near our goal than in normal: the rivals,
+quicker and stronger with their stats, take the ball and score rather than keeping it in front of our goal.
+
+An earlier set, from a savestate taken after the match was set up (the stats were the normal ones: the orders
+alone), gave: hard 0, 0, 0 goals against (ball near our goal 62, 63, 61), expert 2, 2, 2 (55, 53, 54). The orders
+alone make expert harder; with the stats, hard concedes too.

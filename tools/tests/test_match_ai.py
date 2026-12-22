@@ -1,11 +1,11 @@
 """Match difficulty (roadmap 4.1.d, runtime/src/match_ai.cpp, docs/modding/MATCH-AI.md).
 
 tools/tests/cpp/match_ai_test.cpp compiles match_ai.cpp with memory.cpp and io.cpp against IE2's
-addresses (game_ie2fr.h) and checks, in a fake match, that normal changes nothing, that hard and
+addresses (game_ie2fr.h), then IE1's (game_ie1.h), and checks, in a fake match, that normal changes nothing, that hard and
 expert move only the rivals' orders in open play, that MatchStats_Reset scales only the rivals'
 base stats and that the rivals' decisions (shots, pass receivers) follow the level. The other
 checks are static: the setting's default, the pause menu (hidden online), the runtime's hooks,
-the European cartridges' addresses and the six languages.
+the European cartridges' addresses (IE2 and IE1) and the six languages.
 """
 import os
 import subprocess
@@ -19,12 +19,18 @@ from .test_sound_mixer import ROOT, _compiler
 @unittest.skipUnless(_compiler(), "no C++ compiler")
 class MatchAiCppTest(unittest.TestCase):
     def test_fake_match(self):
+        self.fake_match("game_ie2fr.h")
+
+    def test_fake_match_ie1(self):
+        self.fake_match("game_ie1.h")
+
+    def fake_match(self, header):
         src = ROOT / "runtime" / "src"
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / ("match_ai_test.exe" if os.name == "nt" else "match_ai_test")
             build = subprocess.run(
                 [_compiler(), "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror",
-                 "-DNTR_GAME_HEADER=\"game_ie2fr.h\"",
+                 f"-DNTR_GAME_HEADER=\"{header}\"",
                  "-I", ROOT / "runtime" / "include", "-I", src,
                  src / "memory.cpp", src / "io.cpp", src / "match_ai.cpp",
                  ROOT / "tools" / "tests" / "cpp" / "match_ai_test.cpp", "-o", exe],
@@ -77,7 +83,20 @@ class MatchAiStaticTest(unittest.TestCase):
             self.assertIn(f'#define NTR_MATCH_FN_SHOT_ZONE "ov094:0x{0x02182CE8 - shift:08x}"', text)
             for routine in ('"0x02083760"', '"0x020700a4"', '"0x0206866c"', '"0x02068294"', "0x0207B470u"):
                 self.assertIn(routine, text)
-        self.assertNotIn("NTR_MATCH_ROSTER", (ROOT / "runtime" / "src" / "game_ie1.h").read_text(encoding="utf-8"))
+
+    def test_ie1_cartridges_are_ported(self):
+        # The French IE1 (measured in a match) moved by each cartridge's bss/overlay shift
+        # (tools/port_addresses.py --from ie1, every reference agreeing); ShotZone is in overlay 87.
+        shifts = {"ie1": 0, "ie1en": 0x560, "ie1it": 0x200, "ie1es": 0x120}
+        for game, shift in shifts.items():
+            text = (ROOT / "runtime" / "src" / f"game_{game}.h").read_text(encoding="utf-8")
+            for name, address in (("NTR_MATCH_ROSTER", 0x020E09E0), ("NTR_MATCH_BALL", 0x020C4E80),
+                                  ("NTR_MATCH_PLAY_CLASS", 0x02129AF4), ("NTR_MATCH_PLAY_MANAGER", 0x02197960)):
+                self.assertIn(f"#define {name} 0x{address - shift:08X}u", text, f"{game} {name}")
+            self.assertIn(f'#define NTR_MATCH_FN_SHOT_ZONE "ov087:0x{0x0217EDD8 - shift:08x}"', text)
+            for routine in ('"0x02081b44"', '"0x0206f09c"', '"0x020678d0"', '"0x020674f8"', "0x02079E90u"):
+                self.assertIn(routine, text)
+            self.assertIn("#define NTR_MATCH_KEEPER_FLAG 0x80u", text)
 
     def test_six_languages(self):
         for lang in ("fr", "it", "ja", "es", "de"):
