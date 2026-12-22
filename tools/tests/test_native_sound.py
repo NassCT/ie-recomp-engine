@@ -6,7 +6,9 @@ IE2's sound driver: parsing (and refusing broken files), the event lengths, IMA-
 note timing at a given tempo, pitch (root key, coarse and fine tune, pitch bend, any output
 rate), the envelope stages with the driver's duration tables, volume, expression and panning,
 loops and the end of a song, band-limited interpolation against the nearest sample and linear,
-and the reverb's tail. No game data. A few seconds; needs a C++20 compiler.
+the reverb's tail, and the sound effects (an entry of a "sedl" file, a one-shot note ended with
+its sample, the call's volume and pan, the game stopping it, the driver's ticks, the DS timer's
+pitch, the split's tuning against the sample's). No game data. A few seconds; needs a C++20 compiler.
 """
 import os
 import shutil

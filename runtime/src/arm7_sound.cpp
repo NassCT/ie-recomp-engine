@@ -696,6 +696,351 @@ void sync_native(MusicPlayer& pl) {
     }
 }
 
+// --- native sound effects ([audio] native_sound) ----------------------------------------
+//
+// A sound effect is one entry of a "sedl" file (2D_000.SED: menus, SY_001.SED: system sounds,
+// 3D_xxx.SED: a scene's sounds), played with the wave bank of the same name ("swdl") that the
+// game loads next to it. The driver plays it on one of its sound effect players: 4 blocks tagged
+// "eseq" on the heap (IE2 BEEF: allocated by 0x02042e1c, listed from 0x020fa1e8 + 0x66C), which
+// 0x02043168 (the game's "play this sound": id, then options) fills in:
+//   +0x04 u8   playing (0 once its tracks ended or the game stopped it)
+//   +0x0F u8   track count;  +0x1C the "sedl" file;  +0x20 the entry;  +0x24 its channel group
+//   +0x28 u32  the id: the file's id (+0x0E of the "sedl", e.g. 0x0A00) and the entry's index << 16
+//   +0x30 u32  the driver's tick count when it started (a new start of the same sound differs)
+//   +0x3C u32  its sequence counter (microseconds; see dse::PlayerOptions::driver_ticks)
+//   +0xA8      the tracks, 0x5C bytes each: +0x18 the first event, +0x1C the next one
+//   group +0x07 the pan asked for (64: as written), +0x08 the volume (the game's volume, slid
+//   by the call's options 0x020423b8, times the sound's volume class, over 127)
+// No hook is needed: when the driver sets a channel up with a sample of a sound effect bank,
+// the channel is muted; when it starts it (the sound's first note, the very tick the driver
+// started the sound), the players are read and each new sound gets a native player from its
+// first note. Once a frame, each native sound takes the volume and pan of the game's, follows
+// its tracks (as the music, sync_native) and is released when the game's player stops.
+
+constexpr uint32_t kSedlMagic = 0x6C646573;  // "sedl"
+constexpr uint32_t kEseqMagic = 0x71657365;  // "eseq"
+constexpr uint32_t kSePlayerSize = 0x570;    // between two players' blocks
+constexpr uint32_t kSeTrackStride = 0x5C;
+constexpr int kSfxBlock = 64;                // frames rendered at a time (2 ms)
+
+struct SfxSound {
+    uint32_t player = 0;                      // the driver's player (its data, after the tag)
+    uint32_t start_tick = 0, entry = 0, sed = 0, bank_header = 0, id = 0;
+    std::shared_ptr<dse::Player> native;
+    std::vector<float> rendered;              // its next frames (interleaved), from `next`
+    size_t next = 0;
+    bool stopping = false;                    // the game's player stopped: its notes are released
+    std::vector<int32_t> mismatch;            // per track, checks in a row the positions differed
+    std::vector<uint32_t> last_seen;          // the game's position at the last check
+    uint64_t first_sample = 0;                // the output sample it started at (NTR_LOG_MUSIC)
+    int volume = 127;                         // the game's volume for it (se_mix)
+    size_t notes_logged = 0;
+};
+
+std::vector<SfxSound> g_sfx;
+std::vector<uint32_t> g_se_players;           // the driver's players found ("eseq" + 0x10)
+bool g_se_searched = false;
+uint64_t g_sfx_started = 0, g_sfx_resyncs = 0;
+
+// Which parts are native: [audio] native_sound plays both the music and the sound effects
+// natively; for the comparisons, NTR_NATIVE_SOUND=music or =sfx keeps the other part on the
+// channels, and =mute / =sfxmute play the native part silent (compare_native_sound.py).
+struct NativeParts {
+    bool music = true, sfx = true, mute_music = false, mute_sfx = false;
+};
+const NativeParts& native_parts() {
+    static const NativeParts parts = [] {
+        NativeParts p;
+        const char* e = std::getenv("NTR_NATIVE_SOUND");
+        const std::string v = e ? e : "";
+        if (v == "music") p.sfx = false;
+        if (v == "sfx" || v == "sfxmute") p.music = false;
+        if (v == "mute") p.mute_music = p.mute_sfx = true;
+        if (v == "sfxmute") p.mute_sfx = true;
+        return p;
+    }();
+    return parts;
+}
+
+bool sfx_native_on() { return g_native && native_parts().sfx; }
+
+// The driver's sound effect players: the "eseq" blocks of the heap, looked for once (and again
+// if one of them is gone).
+const std::vector<uint32_t>& se_players() {
+    bool valid = g_se_searched;
+    for (uint32_t p : g_se_players) valid &= rd32(p - 0x10) == kEseqMagic;
+    if (valid) return g_se_players;
+    g_se_searched = true;
+    g_se_players.clear();
+    for (uint32_t q = kRamStart; q + kSePlayerSize <= kRamEnd; q += 4) {
+        if (rd32(q) != kEseqMagic || rd32(q + 4) != 2) continue;  // the heap's tag, not the code's literal
+        const uint32_t sed = rd32(q + 0x10 + 0x1C);
+        if (sed != 0 && (sed < kRamStart || sed >= kRamEnd)) continue;
+        g_se_players.push_back(q + 0x10);
+        if (g_se_players.size() >= 16) break;
+    }
+    if (g_music_log) NTR_LOG("[sfx] %zu sound effect players found\n", g_se_players.size());
+    return g_se_players;
+}
+
+// The DSE file with this magic and name in main RAM (its header address), 0 when there is none.
+uint32_t dse_file_named(uint32_t magic, const std::string& name) {
+    for (uint32_t q = kRamStart; q + kBankHeaderSize <= kRamEnd; q += 4) {
+        if (rd32(q) == magic && rd32(q + 4) == 0 && dse_name(q) == name) return q;
+    }
+    return 0;
+}
+
+// The bank `name` (header at `bank`) holds sound effects: a "sedl" of the same name ends just
+// before it, as IE2 loads them (2D_000.SED, then 2D_000.SWD), or is elsewhere in main RAM (IE1
+// loads them apart: SY_001.SWD before SY_001.SED). Looked up once per bank.
+bool is_se_bank(const std::string& name, uint32_t bank) {
+    static std::map<uint32_t, std::pair<std::string, bool>> known;  // header -> name, answer
+    auto it = known.find(bank);
+    if (it != known.end() && it->second.first == name) return it->second.second;
+    bool se = false;
+    if (bank >= kRamStart + kBankHeaderSize) {
+        const uint32_t floor = (bank - std::min(bank - kRamStart, kSeqReach)) & ~3u;
+        for (uint32_t q = bank - 4; q > floor; q -= 4) {
+            if (rd32(q) == kSedlMagic && rd32(q + 4) == 0) {
+                se = rd32(q + 8) <= bank - q && dse_name(q) == name;
+                break;
+            }
+            if (rd32(q) == kSwdlMagic || rd32(q) == kSmdlMagic) break;
+        }
+        if (!se) se = dse_file_named(kSedlMagic, name) != 0;
+    }
+    known[bank] = {name, se};
+    return se;
+}
+
+// The wave bank of the "sedl" at `sed`: the "swdl" of the same name, right after it (IE2) or
+// elsewhere in main RAM (IE1; the last one found is kept while it is still there).
+uint32_t se_bank_of(uint32_t sed) {
+    if (sed < kRamStart || sed + kBankHeaderSize > kRamEnd) return 0;
+    const std::string name = dse_name(sed);
+    const uint32_t end = sed + rd32(sed + 8);
+    for (uint32_t q = (end + 3) & ~3u; q < end + 0x40 && q + kBankHeaderSize <= kRamEnd; q += 4) {
+        if (rd32(q) == kSwdlMagic && dse_name(q) == name) return q;
+    }
+    static std::map<std::string, uint32_t> found;
+    auto it = found.find(name);
+    if (it != found.end() && rd32(it->second) == kSwdlMagic && rd32(it->second + 4) == 0 && dse_name(it->second) == name)
+        return it->second;
+    const uint32_t q = dse_file_named(kSwdlMagic, name);
+    if (q) found[name] = q;
+    return q;
+}
+
+// Banks already read, by address (a bank of the same name, size and bytes is not read again).
+std::shared_ptr<const dse::Bank> se_bank(uint32_t header) {
+    struct Cached {
+        uint32_t size = 0;
+        uint64_t hash = 0;
+        std::shared_ptr<const dse::Bank> bank;
+    };
+    static std::map<uint32_t, Cached> cache;
+    const std::vector<uint8_t> bytes = ram_file(header);
+    if (bytes.empty()) return nullptr;
+    uint64_t hash = 0xcbf29ce484222325ull;
+    for (uint8_t b : bytes) hash = (hash ^ b) * 0x100000001b3ull;
+    Cached& c = cache[header];
+    if (c.bank && c.size == bytes.size() && c.hash == hash) return c.bank;
+    auto bank = std::make_shared<dse::Bank>();
+    std::string error;
+    if (!bank->parse(bytes.data(), bytes.size(), &error)) {
+        NTR_LOG("[sfx] %s: bank unreadable (%s), its sounds stay on the channels\n", dse_name(header).c_str(), error.c_str());
+        c.bank.reset();
+        return nullptr;
+    }
+    c = {uint32_t(bytes.size()), hash, bank};
+    if (g_music_log)  // for compare_native_sound.py: the samples of this bank are sound effects'
+        NTR_LOG("[sfx] bank %s at %08X, %u bytes\n", dse_name(header).c_str(), header, uint32_t(bytes.size()));
+    return c.bank;
+}
+
+// `addr` is where a sample of the sound effect bank at `header` starts (not a stream's ring buffer
+// that the game put over an old bank: IE1's title screen).
+bool is_se_sample(uint32_t header, uint32_t addr) {
+    const auto bank = se_bank(header);
+    if (!bank || addr < header) return false;
+    return bank->sample_at(addr - header) != nullptr;
+}
+
+// The game's position in track `t` of the player `p` (an offset in its events), -1 if unknown.
+int64_t se_track_position(uint32_t p, size_t t) {
+    const uint32_t tr = p + 0xA8 + uint32_t(t) * kSeTrackStride;
+    const uint32_t first = rd32(tr + 0x18), at = rd32(tr + 0x1C);
+    if (first < kRamStart || at < first || at - first > 0x10000) return -1;
+    return int64_t(at - first);
+}
+
+// A native player for the sound the driver's player `p` just started; null when it cannot be
+// read (the sound then stays on the channels).
+std::shared_ptr<dse::Player> se_native(uint32_t p, uint32_t sed, uint32_t entry, uint32_t& bank_header) {
+    bank_header = se_bank_of(sed);
+    if (bank_header == 0) return nullptr;
+    auto bank = se_bank(bank_header);
+    if (!bank) return nullptr;
+    const uint32_t sed_end = sed + rd32(sed + 8);
+    if (entry < sed || entry >= sed_end) return nullptr;
+    std::vector<uint8_t> bytes(std::min<uint32_t>(sed_end - entry, 0x4000));
+    for (size_t i = 0; i < bytes.size(); i++) bytes[i] = rd8(entry + uint32_t(i));
+    auto song = std::make_shared<dse::Song>();
+    std::string error;
+    if (!song->parse_se(bytes.data(), bytes.size(), &error) || song->tracks().size() != rd8(p + 0x0F)) {
+        if (g_music_log) NTR_LOG("[sfx] %s %08X: sound unreadable (%s)\n", dse_name(sed).c_str(), rd32(p + 0x28), error.c_str());
+        return nullptr;
+    }
+    dse::PlayerOptions opt;
+    opt.rate = kSoundHz;
+    opt.interpolation = dse::Interpolation::kSinc;
+    opt.max_voices = 16;
+    opt.tempo_scale = driver_tempo_scale();
+    opt.driver_ticks = true;
+    opt.ds_timer_pitch = true;
+    opt.keep_notes = g_music_log;  // its notes in the log (the first may play as it is made)
+    return std::make_shared<dse::Player>(song, bank, opt);
+}
+
+// The volume and pan the game gives player `p`'s sound now (its channel group).
+void se_mix(uint32_t p, int& volume, int& pan, int& pitch) {
+    const uint32_t group = rd32(p + 0x24);
+    volume = 127;
+    pan = 64;
+    pitch = 0;
+    if (group < kRamStart || group >= kRamEnd) return;
+    volume = std::clamp<int>(int8_t(rd8(group + 8)), 0, 127);
+    pan = std::clamp<int>(int8_t(rd8(group + 7)), 0, 127);
+    pitch = int16_t(rd16(group + 4));
+}
+
+// A channel of a sound effect bank starts: the sounds the driver started since are given
+// native players, from their first note (this one). Returns whether a playing sound has the
+// channel's bank (if none does, the channel is not muted: the game's own sound plays).
+bool sfx_key_on(int ch) {
+    const std::string bank = g_voice_bank[ch].substr(1);
+    bool covered = false;
+    for (uint32_t p : se_players()) {
+        if (rd8(p + 4) == 0) continue;
+        const uint32_t sed = rd32(p + 0x1C), entry = rd32(p + 0x20), tick = rd32(p + 0x30);
+        if (sed < kRamStart || sed >= kRamEnd) continue;
+        const bool same_bank = dse_name(sed) == bank;
+        bool known = false;
+        for (SfxSound& s : g_sfx) {
+            if (s.player != p) continue;
+            if (!s.stopping && s.start_tick == tick && s.entry == entry) known = true;
+            else if (!s.stopping) {  // the player started another sound: the old one is released
+                s.native->release_all();
+                s.stopping = true;
+            }
+        }
+        if (known) {
+            covered |= same_bank;
+            continue;
+        }
+        // Not sounding yet (the sound's first note is still to come): wait for its key-on.
+        bool begun = false;
+        for (size_t t = 0, n = rd8(p + 0x0F); t < n && t < 8; t++) begun |= se_track_position(p, t) > 0;
+        if (!begun) continue;
+        SfxSound s;
+        s.player = p;
+        s.start_tick = tick;
+        s.entry = entry;
+        s.sed = sed;
+        s.id = rd32(p + 0x28);
+        s.native = se_native(p, sed, entry, s.bank_header);
+        if (!s.native) continue;
+        s.native->skip_to_first_note();
+        // The driver may give it no channel (they are all taken by sounds of a higher priority):
+        // it starts when one of its first notes is the sample this channel was set up with.
+        if (same_bank) {
+            const dse::Bank* b = s.native->bank();
+            bool keyed = false;
+            for (uint16_t id : s.native->held_samples()) {
+                const dse::Sample* smp = b ? b->sample(id) : nullptr;
+                keyed |= smp && s.bank_header + smp->offset == g_voices[ch].addr;
+            }
+            if (!keyed) continue;
+        } else {
+            continue;  // its own channel's key-on starts it
+        }
+        s.native->set_driver_counter(rd32(p + 0x3C));  // the driver's own, this tick
+        s.first_sample = g_mixed_until / kBusCyclesPerSample;
+        int volume = 127, pan = 64, pitch = 0;
+        se_mix(p, volume, pan, pitch);
+        s.native->set_mix(volume, pan, pitch);
+        s.volume = volume;
+        s.mismatch.assign(s.native->track_count(), 0);
+        s.last_seen.assign(s.native->track_count(), 0);
+        if (g_music_log)
+            NTR_LOG("[sfx] %s %04X:%u native (bank at %08X, %u bytes; volume %d, pan %d, pitch %d, sample %llu)\n",
+                    dse_name(sed).c_str(), s.id & 0xFFFF, s.id >> 16, s.bank_header, rd32(s.bank_header + 8), volume, pan, pitch,
+                    (unsigned long long)(g_mixed_until / kBusCyclesPerSample));
+        g_sfx_started++;
+        covered |= same_bank;
+        g_sfx.push_back(std::move(s));
+    }
+    return covered;
+}
+
+// Once a frame: each native sound takes its volume and pan, follows the game's tracks and is
+// released when the game's player stops it (or plays another sound).
+void sfx_update() {
+    for (SfxSound& s : g_sfx) {
+        if (s.stopping) continue;
+        const uint32_t p = s.player;
+        if (rd8(p + 4) == 0 || rd32(p + 0x30) != s.start_tick || rd32(p + 0x20) != s.entry) {
+            s.native->release_all();
+            s.stopping = true;
+            continue;
+        }
+        int volume = 127, pan = 64, pitch = 0;
+        se_mix(p, volume, pan, pitch);
+        s.native->set_mix(volume, pan, pitch);
+        s.volume = volume;
+        for (size_t t = 0; t < s.native->track_count(); t++) {
+            const int64_t game = se_track_position(p, t);
+            if (game < 0) continue;
+            const uint32_t pos = uint32_t(game);
+            const bool moved = pos != s.last_seen[t];
+            s.last_seen[t] = pos;
+            if (s.native->track_position(t) == pos || !moved) {  // in step, or the game's waits
+                s.mismatch[t] = 0;
+                continue;
+            }
+            if (++s.mismatch[t] < 3) continue;
+            s.mismatch[t] = 0;
+            if (s.native->seek_track(t, pos)) g_sfx_resyncs++;
+        }
+    }
+    std::erase_if(g_sfx, [](const SfxSound& s) { return (s.stopping || s.native->finished()) && !s.native->sounding(); });
+}
+
+// Adds the native sounds' next sample to the mix (16.8 fixed point, as the channels).
+void sfx_mix(int64_t& sum_l, int64_t& sum_r) {
+    const double scale = native_parts().mute_sfx ? 0.0 : 32768.0 * 256.0;
+    for (SfxSound& s : g_sfx) {
+        if (s.next * 2 >= s.rendered.size()) {
+            s.rendered.resize(kSfxBlock * 2);
+            s.native->render(s.rendered.data(), kSfxBlock);
+            s.next = 0;
+            if (g_music_log) {  // its notes, for compare_native_sound.py
+                const std::vector<dse::NoteEvent>& notes = s.native->notes();
+                for (; s.notes_logged < notes.size(); s.notes_logged++) {
+                    const dse::NoteEvent& n = notes[s.notes_logged];
+                    const double mix = double(s.volume) * s.volume / (127.0 * 127.0);  // as set_mix
+                    NTR_LOG("[sfx] note %s %d %.3f %.4f %u @%llu\n", dse_name(s.sed).c_str(), n.sample, n.hz, n.gain * mix,
+                            unsigned(n.pan), (unsigned long long)(s.first_sample + n.frame));
+                }
+            }
+        }
+        sum_l += int64_t(std::lround(s.rendered[s.next * 2] * scale));
+        sum_r += int64_t(std::lround(s.rendered[s.next * 2 + 1] * scale));
+        s.next++;
+    }
+}
+
 // Decodes music/<name>.wav on the shared joinable music loader thread (mod_music.cpp) and
 // publishes completion through a lock-free atomic slot.
 std::shared_ptr<MusicLoadState> load_track(const std::string& name) { return music_load_track_slot(name); }
@@ -741,8 +1086,12 @@ void music_setup(int ch, uint32_t addr) {
     }
     if (!name.empty() && mods_music_exists(name) && !g_unreadable.count(name)) {
         g_voice_bank[ch] = name;
-    } else if (g_native && !name.empty() && is_music_bank(name, music, header) && !g_unreadable.count("\x02" + name)) {
+    } else if (g_native && native_parts().music && !name.empty() && is_music_bank(name, music, header) &&
+               !g_unreadable.count("\x02" + name)) {
         g_voice_bank[ch] = "\x02" + name;  // native music
+    } else if (sfx_native_on() && !name.empty() && !music && is_se_bank(name, header) && !se_players().empty() &&
+               is_se_sample(header, addr)) {
+        g_voice_bank[ch] = "\x03" + name;  // a native sound effect
     }
 }
 
@@ -751,6 +1100,10 @@ void music_setup(int ch, uint32_t addr) {
 void music_key_on(int ch) {
     const std::string& name = g_voice_bank[ch];
     if (name.empty()) return;
+    if (name[0] == '\x03') {  // a sound effect: no native sound has its bank, the game's plays
+        if (!sfx_key_on(ch)) g_voice_bank[ch].clear();
+        return;
+    }
     for (MusicPlayer& pl : g_players) {
         if (pl.name == name) {
             pl.idle = 0;
@@ -851,7 +1204,7 @@ void music_mix(int64_t& sum_l, int64_t& sum_r) {
                 const char* e = std::getenv("NTR_NATIVE_SOUND");
                 return e && std::string(e) == "mute";
             }();
-            const double scale = mute ? 0.0 : 32768.0 * 256.0 * pl.gain / kFadeOut;
+            const double scale = mute || native_parts().mute_music ? 0.0 : 32768.0 * 256.0 * pl.gain / kFadeOut;
             sum_l += int64_t(std::lround(l * scale));
             sum_r += int64_t(std::lround(r * scale));
             continue;
@@ -914,6 +1267,7 @@ void mix_sample(int16_t out[2]) {
         voice_step(v);
         if (!g_voice_bank[&v - g_voices].empty()) {  // replaced by a mod's track
             const std::string& bank = g_voice_bank[&v - g_voices];
+            if (bank[0] == '\x03') continue;  // a native sound effect
             if (v.active && (v.volume != 0 || bank[0] == '\x01')) music_heard(g_voice_bank[&v - g_voices], v);
             continue;
         }
@@ -924,6 +1278,7 @@ void mix_sample(int16_t out[2]) {
         sum_r += (level * pan) >> 10;
     }
     if (!g_players.empty()) music_mix(sum_l, sum_r);
+    if (!g_sfx.empty()) sfx_mix(sum_l, sum_r);
     // Capture 0 records the left mixer, capture 1 the right one, before the master volume.
     auto to16 = [](int64_t x) { return int16_t(std::clamp<int64_t>(x >> 8, -0x8000, 0x7FFF)); };
     capture_put(g_captures[0], to16(sum_l));
@@ -1093,6 +1448,7 @@ void sound_set_native(bool on, bool reverb) {
     g_native_reverb = reverb;
     // the tracks playing go back to the channels; the next notes pick the new way
     std::erase_if(g_players, [](const MusicPlayer& pl) { return pl.native != nullptr; });
+    g_sfx.clear();
     for (int ch = 0; ch < kVoiceCount; ch++) {
         if (g_voices[ch].format != kPsg) music_setup(ch, g_voices[ch].addr);
     }
@@ -1182,6 +1538,52 @@ void native_music_state(StateIo& io) {
     }
 }
 
+// Section NSFX: the native sound effects playing (their players' state; the sound and its bank
+// are read again from the restored main RAM at the same addresses).
+void native_sfx_state(StateIo& io) {
+    io.section("NSFX");
+    uint32_t count = uint32_t(g_sfx.size());
+    io.value(count);
+    std::vector<SfxSound> loaded;
+    for (uint32_t i = 0; io.ok() && i < count; i++) {
+        SfxSound saved;
+        SfxSound& s = io.loading() ? saved : g_sfx[i];
+        std::vector<uint8_t> player;
+        if (!io.loading()) player = s.native->save_state();
+        io.value(s.player);
+        io.value(s.start_tick);
+        io.value(s.entry);
+        io.value(s.sed);
+        io.value(s.bank_header);
+        io.value(s.id);
+        io.vector(player);
+        io.vector(s.rendered);
+        uint64_t next = s.next;
+        io.value(next);
+        uint8_t stopping = s.stopping;
+        io.value(stopping);
+        io.vector(s.mismatch);
+        io.vector(s.last_seen);
+        if (!io.loading() || !io.ok()) continue;
+        s.next = size_t(next);
+        s.stopping = stopping != 0;
+        if (!sfx_native_on() || s.next * 2 > s.rendered.size()) continue;
+        uint32_t bank = 0;
+        s.native = se_native(s.player, s.sed, s.entry, bank);
+        if (!s.native || bank != s.bank_header || s.mismatch.size() != s.native->track_count() ||
+            s.last_seen.size() != s.native->track_count() || !s.native->load_state(player.data(), player.size()))
+            continue;  // the sound is over (the game's channels are muted until its next sound)
+        loaded.push_back(std::move(s));
+    }
+    if (io.loading()) {
+        if (g_music_log && io.ok()) NTR_LOG("[sfx] %u sound(s) in the state, %zu restored\n", count, loaded.size());
+        g_sfx = std::move(loaded);
+        g_se_searched = false;  // the players are looked for again in the restored memory
+    } else if (g_music_log && count) {
+        NTR_LOG("[sfx] %u sound(s) saved in the state\n", count);
+    }
+}
+
 void sound_state(StateIo& io) {
     io.section("SND ");
     io.value(g_voices);
@@ -1190,6 +1592,7 @@ void sound_state(StateIo& io) {
     io.value(g_work_area);
     io.value(g_master_volume);
     native_music_state(io);  // before the clock and the frame's samples, which end the section
+    native_sfx_state(io);
     io.value(g_mixed_until);
     io.vector(g_frame_samples);
     if (io.loading()) {  // the channels' banks again; the mods' tracks start over
@@ -1234,6 +1637,7 @@ void sound_vblank() {
     for (MusicPlayer& pl : g_players) {
         if (pl.native) sync_native(pl);
     }
+    if (!g_sfx.empty()) sfx_update();
     publish_status();
     if (!g_frame_samples.empty()) host_audio_push(g_frame_samples.data(), g_frame_samples.size() / 2);
     g_frame_samples.clear();

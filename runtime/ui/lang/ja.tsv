@@ -292,8 +292,8 @@ No sound at all; the volume stays as it is.	音をすべて消します。音量
 No sound while another window is active.	ほかのウィンドウがアクティブな間は音を消します。
 Sound smoothing	サウンドスムージング
 Off sounds like the DS; Linear and Cubic soften the hiss of high-pitched instruments, which the DS did not do.	オフは DS と同じ音。リニアとキュービックは高音の楽器のシャーという音をやわらげます（DS にはない処理）。
-Native music (test)	ネイティブ音楽（テスト）
-The music is played by the port's own sequencer, in high quality, instead of the DS sound chip. Sound effects and voices stay the same.	DS のサウンドチップの代わりに、移植版専用のシーケンサーが高音質で音楽をかなでます。SE とボイスは変わりません。
+Native sound (test)	ネイティブサウンド（テスト）
+The music and the sound effects are played by the port's own sequencer, in high quality, instead of the DS sound chip. Voices and the videos' sound stay the same.	DS のサウンドチップの代わりに、移植版専用のシーケンサーが高音質で音楽と SE をかなでます。ボイスとムービーの音は変わりません。
 Music reverb	音楽のリバーブ
 A light room reverb on the native music.	ネイティブ音楽に軽いルームリバーブをかけます。
 The buttons shown in the menus: the same choice as in the launcher's Settings.	メニューに表示するボタン。ランチャーの設定と同じ選択です。

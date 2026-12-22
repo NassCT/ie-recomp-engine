@@ -132,9 +132,10 @@ mute_unfocused = false
 ; the faithful sound), linear or cubic (smoother, softens the hiss of instruments played above
 ; their recorded pitch; not what the DS does).
 interpolation = off
-; Native music (test): the game's music tracks are played by the port's own sequencer, mixed in
-; high quality (band-limited interpolation), instead of the DS sound channels. Sound effects,
-; voices and the videos' sound stay as they are. native_reverb adds a light room reverb to it.
+; Native sound (test): the game's music tracks and sound effects are played by the port's own
+; sequencer, mixed in high quality (band-limited interpolation), instead of the DS sound
+; channels. Voices and the videos' sound stay as they are. native_reverb adds a light room
+; reverb to the music.
 native_sound = false
 native_reverb = false
 
@@ -445,10 +446,10 @@ mute_unfocused = false
 ; tenu, le son fidèle), linear ou cubic (plus doux, adoucit le souffle des instruments joués
 ; plus haut que leur enregistrement ; la DS ne le fait pas).
 interpolation = off
-; Musique native (essai) : les musiques du jeu sont jouées par le séquenceur du portage, mixées
-; en haute qualité (interpolation à bande limitée), au lieu des canaux son de la DS. Les
-; bruitages, les voix et le son des vidéos restent tels quels. native_reverb y ajoute une
-; légère réverbération.
+; Son natif (essai) : les musiques et les bruitages du jeu sont joués par le séquenceur du
+; portage, mixés en haute qualité (interpolation à bande limitée), au lieu des canaux son de la
+; DS. Les voix et le son des vidéos restent tels quels. native_reverb ajoute une légère
+; réverbération à la musique.
 native_sound = false
 native_reverb = false
 

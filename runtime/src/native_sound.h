@@ -1,5 +1,6 @@
-// Native music (roadmap 4.9, step 4 of the native port study): IE1 and IE2's music played by
-// the engine's own sequencer and mixer instead of the DS sound channels.
+// Native music and sound effects (roadmap 4.9, step 4 of the native port study): IE1 and IE2's
+// music and sound effects played by the engine's own sequencer and mixer instead of the DS
+// sound channels (a sound effect is one entry of a "sedl" file: Song::parse_se).
 //
 // Both games play their music with the "DSE" sound driver of their sound middleware, which
 // runs on the ARM9 next to the game: a track is a sequence ("smdl", M207.SMD) and a wave bank
@@ -33,16 +34,24 @@ struct Sample {
     uint16_t id = 0;
     uint32_t rate = 0;     // Hz
     uint8_t root_key = 60; // the key at which it plays at its own rate
+    uint8_t fine_tune = 0; // +4, 1/256 semitone (unsigned), and +5 semitones: see Split
+    int8_t coarse_tune = 0;
     bool loops = false;
     uint32_t loop_start = 0;  // in samples
     std::vector<int16_t> pcm; // decoded (PCM8, PCM16 and IMA-ADPCM alike)
+    uint32_t offset = 0;      // its data in the file: the bank's address plus this is the address
+                              // the driver sets a channel up with
 };
 
 struct Split {
     uint8_t low_key = 0, high_key = 127, low_vel = 0, high_vel = 127;
     uint8_t bend_range = 2;
     uint16_t sample = 0;
-    int8_t fine_tune = 0, coarse_tune = 0;  // fine in 1/256 semitone; the driver ignores both
+    // The tuning, coarse + fine / 256 semitones (fine unsigned), counts against the sample's own
+    // (Sample::coarse_tune and fine_tune): most splits have the sample's, and sound the same;
+    // the sound effects' layered splits detune one layer so (measured against the driver).
+    uint8_t fine_tune = 0;
+    int8_t coarse_tune = 0;
     uint8_t root_key = 60;                  // informative; the pitch uses `transpose`
     int8_t transpose = 0;                   // key + transpose - the sample's root key = semitones
     uint8_t volume = 127, pan = 64;
@@ -77,6 +86,7 @@ class Bank {
 public:
     bool parse(const uint8_t* data, size_t size, std::string* error = nullptr);
     const Sample* sample(uint16_t id) const;
+    const Sample* sample_at(uint32_t offset) const;  // the sample whose data starts there
     const Program* program(uint16_t id) const;
     const std::string& name() const { return name_; }
     size_t sample_count() const { return samples_.size(); }
@@ -94,10 +104,14 @@ struct Track {
     std::vector<uint8_t> events;  // after the 4-byte preamble
 };
 
-// A sequence ("smdl").
+// A sequence ("smdl"), or one sound effect of a "sedl" file (parse_se).
 class Song {
 public:
     bool parse(const uint8_t* data, size_t size, std::string* error = nullptr);
+    // One entry of a "sedl" file (a sound effect), from its 0x30-byte header: ticks per quarter
+    // note at +2, track count at +6, then its "trk " chunks (each aligned as its +8 says) up to
+    // "eoc " (IE2 BEEF 0x02042994 reads them so). Track offsets count from the entry.
+    bool parse_se(const uint8_t* entry, size_t size, std::string* error = nullptr);
     const std::string& name() const { return name_; }
     uint16_t ticks_per_beat() const { return tpqn_; }
     const std::vector<Track>& tracks() const { return tracks_; }
@@ -126,6 +140,16 @@ struct PlayerOptions {
     // 100): its tempo is that much faster. 1 = the song's own tempo.
     double tempo_scale = 1.0;
     bool lfos = true;                        // the programs' LFOs (tremolo, vibrato, auto-pan)
+    // The sequence's ticks land on the driver's 100 Hz ticks, as the driver counts them (its
+    // sound effect players, IE2 BEEF 0x020426ac and 0x02043b34: each driver tick adds ticks per
+    // quarter note x 10 000 to a counter, and while it is over a quarter note in microseconds,
+    // one is taken off for one tick of the sequence). Off: the ticks are spread evenly (the
+    // music, as measured).
+    bool driver_ticks = false;
+    // Pitches as the DS channels play them: the driver sets a channel's timer, the bus clock / 2
+    // over the rate, cut to a whole number (a sound effect played 10 times faster than its
+    // sample is a third of a semitone off). Off: the exact pitch.
+    bool ds_timer_pitch = false;
 };
 
 // A note as the sequencer played it (for the comparisons with the emulated driver).
@@ -164,6 +188,22 @@ public:
     void set_tempo_scale(double scale);
     void set_lfos(bool on);  // on by default; off: as before the driver's LFOs were known
 
+    // A sound effect's own volume, panning and pitch, as the game asked for them when it started
+    // it (and may slide since): `volume` 0-127 multiplies every voice's level as the other volume
+    // bytes do (squared), `pan` 0-127 (64: as written) moves every voice, `pitch` in 1/256
+    // semitone moves every voice. The volume moves smoothly (a few milliseconds) against clicks.
+    void set_mix(int volume, int pan, int pitch = 0);
+    // driver_ticks: the driver's counter of the sequence (microseconds), to start in step with
+    // a sequence the driver is already playing (its sound effect player's +0x3C).
+    void set_driver_counter(double us);
+    // Releases every note (each with its envelope's release) and ends the tracks: the game
+    // stopped the sound.
+    void release_all();
+    // A voice still sounds.
+    bool sounding() const;
+    // The samples of the voices that sound and are not released yet (their ids).
+    std::vector<uint16_t> held_samples() const;
+
     // The whole playing state (tracks, voices, envelopes, LFOs, tempo), for the savestates.
     // load_state() needs a player made with the same song and bank (it refers to samples,
     // programs and splits by id and index); false when the state does not fit them.
@@ -177,6 +217,7 @@ public:
     bool seek_track(size_t track, size_t pos);
     void hold_track(size_t track);  // waits until the next seek_track
     const Song& song() const;
+    const Bank* bank() const;
 
 private:
     struct Impl;

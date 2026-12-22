@@ -292,8 +292,8 @@ No sound at all; the volume stays as it is.	Nessun suono; il volume resta com’
 No sound while another window is active.	Nessun suono quando è attiva un’altra finestra.
 Sound smoothing	Smussamento audio
 Off sounds like the DS; Linear and Cubic soften the hiss of high-pitched instruments, which the DS did not do.	Disattivo suona come il DS; Lineare e Cubico ammorbidiscono il sibilo degli strumenti acuti, cosa che il DS non faceva.
-Native music (test)	Musica nativa (prova)
-The music is played by the port's own sequencer, in high quality, instead of the DS sound chip. Sound effects and voices stay the same.	La musica è suonata dal sequencer del port, in alta qualità, invece che dal chip audio del DS. Effetti sonori e voci restano uguali.
+Native sound (test)	Suono nativo (prova)
+The music and the sound effects are played by the port's own sequencer, in high quality, instead of the DS sound chip. Voices and the videos' sound stay the same.	La musica e gli effetti sonori sono suonati dal sequencer del port, in alta qualità, invece che dal chip audio del DS. Le voci e l'audio dei video restano uguali.
 Music reverb	Riverbero della musica
 A light room reverb on the native music.	Un leggero riverbero d'ambiente sulla musica nativa.
 The buttons shown in the menus: the same choice as in the launcher's Settings.	I pulsanti mostrati nei menu: la stessa scelta delle Impostazioni del launcher.

@@ -1,9 +1,10 @@
-# Native music (roadmap 4.9, step 4 of the native port)
+# Native music and sound effects (roadmap 4.9, step 4 of the native port)
 
-`[audio] native_sound = true` (pause menu › Sound › "Native music (test)"; off by default) plays
-IE1 and IE2's **music tracks** with the port's own sequencer and mixer instead of the DS sound
-channels. Sound effects, voices, jingles and the videos' sound stay on the emulated channels.
-`[audio] native_reverb` adds a light room reverb to that music.
+`[audio] native_sound = true` (pause menu › Sound › "Native sound (test)"; off by default) plays
+IE1 and IE2's **music tracks** and **sound effects** with the port's own sequencer and mixer
+instead of the DS sound channels. Voices, the streamed jingles and the videos' sound (`.SAD`
+files) stay on the emulated channels. `[audio] native_reverb` adds a light room reverb to the
+music. The sound effects are described in [their own section](#sound-effects).
 
 ## How the games play music
 
@@ -146,7 +147,107 @@ version that used them was 5 to 7 semitones off on 5 of 39 samples). Levels are 
   the band from 16 to 24 kHz.
 - The LFO modes 2-3 (scaled by the track's modulation, events `0xE4`-`0xF1`) and the random
   shapes (the driver's random generator is not reproduced): none of the games' music uses them.
-- Sound effects (`sedl` sequences) stay on the channels.
+
+## Sound effects
+
+A sound effect is one entry of a `sedl` file, played with the wave bank (`swdl`) of the same name
+that the game loads right after it: `SY_000`/`SY_001` (system and menu sounds), `2D_xxx` (the 2D
+screens, 79 files in IE2) and `3D_xxx` (a scene's sounds, 306 files; the match's kicks, the
+techniques' cut-ins). 1 710 entries in the two games' French packs, all with 48 ticks per quarter
+note, 1 to 4 tracks, the same events as the music (mostly a program, a volume, a one-shot note
+of duration `0xFFFFFF` and `0x95`, which waits for it to end).
+
+```
+sedl file: header (id +0x0E: 0x0A00 SY, 0x1400 2D, 0x1E00 3D), entry count u16 at +0x30,
+           u16 offsets of the entries from +0x40
+entry:     +0x02 ticks per quarter note, +0x06 track count, +0x19 volume class, +0x1A..+0x1C
+           priorities (0x02043630 takes a player with them); then "trk " chunks (their +8 is
+           their alignment) up to "eoc "
+```
+
+The driver has 4 sound effect players: blocks tagged `eseq` on the heap (IE2 `BEEF`, from
+`0x020fa1e8` + 0x66C). `0x02043168` is the game's "play this sound" (r0: the id, the file's id in
+the low half and the entry's index in the high half; then options, read by `0x020423b8`: a tempo
+rate, a pitch, a volume and a pan, each with a slide time). A player keeps (offsets from the data,
+after the 16-byte tag):
+
+| offset | |
+|---|---|
+| +0x04 | playing (0 once its tracks have ended or the game stopped it) |
+| +0x0F | track count |
+| +0x1C, +0x20, +0x24 | the `sedl` file, the entry, the channel group |
+| +0x28 | the id |
+| +0x30 | the driver's tick count when it started: a new start of the same sound differs |
+| +0x3C, +0x40, +0x44 | the sequence's counter, what a driver tick adds (ticks per quarter note x 10 000) and a quarter note in microseconds |
+| +0xA8 | the tracks, 0x5C bytes each: +0x18 the first event, +0x1C the next one |
+
+and the channel group: +0x04 the pitch asked for, +0x07 the pan, +0x08 the volume (the game's
+volume, times the volume class's, over 127).
+
+**What the engine does** (no hook, no address: the players are found by their tag): a channel
+set up with the start of a sample of a sound effect bank (a bank with a `sedl` of the same name: just
+before it in IE2, elsewhere in main RAM in IE1) is muted.
+When the driver starts it, the players are read: a player with a new start whose first note is
+that very sample (bank address + the sample's offset in the file) gets a native player, from its
+first note, with the driver's own counter. A sound the driver gives no channel to (all taken by
+sounds of a higher priority) gets none, as on the DS. Once a frame, each native sound takes the
+volume, pan and pitch of its group, follows the game's tracks (as the music) and is released when
+the game's player stops (the game stopped it, or played another sound on that player). The
+native sounds are in savestates and rewind states (section `NSFX`, after `NMUS`).
+
+Four rules of the driver were found by the measures below, and the player now follows them:
+
+- **Its ticks**: the sequence advances on the driver's 100 Hz ticks, not evenly: each tick adds
+  ticks per quarter note x 10 000 to a counter, and while the counter is *over* (not equal to) a
+  quarter note in microseconds, one is taken off for one tick of the sequence (48 ticks at 120 bpm:
+  24 ticks of the sequence every 25 of the driver). Spread evenly, the notes after the first came
+  up to 10 ms late (`dse::PlayerOptions::driver_ticks`, only the sound effects for now).
+- **The DS timer**: a channel plays at the bus clock / 2 over a whole timer, cut down. A sound
+  effect played 10 to 20 times faster than its sample (some do) is up to a third of a semitone
+  higher than the exact pitch (`ds_timer_pitch`, sound effects only).
+- **The tuning of a key split** counts against the sample's: coarse + fine / 256 semitones, the fine
+  byte unsigned. The sound effects layer two splits on each key, one detuned (`-1` and `133/256`:
+  half a semitone lower) for a chorus. In the music the two tunings are equal in 2 496 of 2 532
+  splits of IE2 (1 141 of 1 192 in IE1), which is why the first rule ("tunings ignored") matched
+  it; the 36 others are now a few cents closer (not measured again).
+- **Event `0x95`** waits until the track's notes are released *or have ended*: a one-shot note
+  ends with its sample, and the sound goes on then (it waited 0xFFFFFF ticks before).
+
+### Measured
+
+The regress case `match-technique` (`tools/regress_cases.json`: the match against Epsilon, from
+its save, with the match bot; 9 400 frames, 157 s), recorded with `NTR_NATIVE_SOUND=0`, `=sfx`
+and `=sfxmute` (the music emulated in all three; the sound effects alone = a run minus the muted
+one), `tools/tests/compare_native_sound.py sfx` and `music`:
+
+| | |
+|---|---|
+| sounds started (given a native player) | 199, 11 banks (`SY_000`, `SY_001`, `2D_000`, `2D_001`, `2D_010`, `3D_000`, `3D_003_32`, `3D_0710`, `3D_770`, `3D_900`, `3D_901`) |
+| key-ons of the driver / native notes / matched | 297 / 297 / 297 (100 %, none extra) |
+| timing, mean / max | 0.01 ms / 0.12 ms |
+| pitch | exact (0.00 cents) |
+| panning within one step | 100 % |
+| key-on volume, emulated / native | 1.063 |
+| loudness (154.7 s) | -0.63 dB |
+| loudness envelope correlation (50 ms) | 0.997 |
+| spectrum correlation (50 Hz-14 kHz) | 0.990; per band -0.3 to -0.7 dB |
+| left/right correlation, emulated / native | 0.214 / 0.223 |
+
+IE1 (`YEEF`, the new game route of `test_ie1_regions.py`, 9 520 frames, 157 s): 60 sounds started
+(`SY_001`, `3D_900`, `3D_901`), 112 key-ons of sound effects, 112 native notes, all matched, none
+extra; timing 0.01 ms mean (0.09 ms max), pitch exact, panning 100 %, loudness -0.50 dB, loudness
+envelope correlation 0.995, spectrum correlation 0.996 (bands -0.2 to -0.7 dB). IE1 loads a sound
+effect file apart from its bank (`SY_001.SWD` before `SY_001.SED`): the engine pairs them by name.
+The tool also counts 6 key-ons of the title screen's streams, whose ring buffer the game puts over
+an old bank's place in memory: they are no sound effect (the engine leaves them on the channels).
+
+The first version matched 40 of 297 key-ons in 10 ms (then 297, 63 notes extra, timing 2.4 ms,
+pitch 9 cents) before the four rules above.
+
+Not done yet for the sound effects: the level is 0.6 dB low, as each volume byte counts as its
+square over 128 while the driver goes through the SDK's decibel table (`SND_CalcChannelVolume`);
+voice stealing by the music after a sound has started (the driver may take a sound's channel for
+a note of higher priority; the native sound plays on); the options' tempo rate.
 
 ## Tests
 
@@ -161,6 +262,13 @@ loaded in another player: the same samples to the last one; a state that does no
 
 `tools/tests/test_ie2_native_music_state.py` (needs the game): a state saved during M206 and
 loaded in a new process gives the same sound, sample for sample, as the run that saved it.
+`tools/tests/test_ie2_native_sfx_state.py` (needs the game): the same for a sound effect, the
+title screen's six-note jingle, saved in the middle.
+
+The sequencer test also covers the sound effects: an entry read from its header and chunks
+(broken ones refused), a one-shot note followed by `0x95` (the sound ends with its sample), the
+call's volume (squared) and pan, the game stopping it, the driver's ticks, the split's tuning
+against the sample's, and the mix in the player's state.
 
 Listening: `tools/tests/cpp/native_sound_render.cpp` renders a track of your own pack to a WAV
 file (48 kHz, sinc, optional reverb, `nolfo` to hear the LFOs' part, `SR_000_D:SR_000` for a

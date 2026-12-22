@@ -1,5 +1,5 @@
-// Native music: the DSE sequence ("smdl") and wave bank ("swdl") formats, and a player for
-// them. See native_sound.h.
+// Native music and sound effects: the DSE sequence ("smdl", "sedl") and wave bank ("swdl")
+// formats, and a player for them. See native_sound.h.
 //
 // Layouts (format version 0x415, the one both games use; all little-endian unless noted):
 //   file header (both): "smdl"/"swdl" at +0, file size at +8, version at +0x0C, name at +0x20.
@@ -21,6 +21,9 @@
 //   smdl: "song" chunk at +0x40 (ticks per quarter note +0x12, track count +0x16), then one
 //     "trk " chunk per track (data size at +0x0C, data padded to 4 bytes): a 4-byte preamble
 //     (track id, channel), then the events.
+//   sedl (sound effects): entry count u16 at +0x30, u16 offsets of the entries from +0x40; an
+//     entry: ticks per quarter note +0x02, track count +0x06 in a 0x30-byte header, then its
+//     "trk " chunks (their +8 is their alignment) up to "eoc " (Song::parse_se).
 //   events: 0x00-0x7F a note (the byte is its velocity; the next byte holds the number of
 //     duration bytes in bits 6-7, an octave change - 2 in bits 4-5 and the key in bits 0-3;
 //     then the duration, big-endian, or the last one when there is none); 0x80-0x8F a pause of
@@ -284,11 +287,14 @@ bool Bank::parse(const uint8_t* d, size_t size, std::string* error) {
         Sample s;
         s.id = le16(e + 2);
         s.root_key = e[6];
+        s.fine_tune = e[4];
+        s.coarse_tune = int8_t(e[5]);
         const uint16_t format = le16(e + 0x12);
         s.loops = e[0x15] != 0;
         s.rate = le32(e + 0x20);
         const uint32_t pos = le32(e + 0x24), loop_words = le32(e + 0x28), len_words = le32(e + 0x2C);
         const uint64_t bytes = uint64_t(loop_words + len_words) * 4;
+        if (pcmd) s.offset = uint32_t(pcmd - d) + pos;
         if (pcmd && pos + bytes <= pcmd_size && s.rate != 0) {
             const uint8_t* src = pcmd + pos;
             if (format == 0x200) {
@@ -345,7 +351,7 @@ bool Bank::parse(const uint8_t* d, size_t size, std::string* error) {
                 s.low_vel = sp[8];
                 s.high_vel = sp[9];
                 s.sample = le16(sp + 0x12);
-                s.fine_tune = int8_t(sp[0x14]);
+                s.fine_tune = sp[0x14];
                 s.coarse_tune = int8_t(sp[0x15]);
                 s.root_key = sp[0x16];
                 s.transpose = int8_t(sp[0x17]);
@@ -365,6 +371,13 @@ bool Bank::parse(const uint8_t* d, size_t size, std::string* error) {
 const Sample* Bank::sample(uint16_t id) const {
     const auto it = std::lower_bound(samples_.begin(), samples_.end(), id, [](const Sample& s, uint16_t k) { return s.id < k; });
     return it != samples_.end() && it->id == id ? &*it : nullptr;
+}
+
+const Sample* Bank::sample_at(uint32_t offset) const {
+    for (const Sample& s : samples_) {
+        if (s.offset == offset && !s.pcm.empty()) return &s;
+    }
+    return nullptr;
 }
 
 const Program* Bank::program(uint16_t id) const {
@@ -399,6 +412,34 @@ bool Song::parse(const uint8_t* d, size_t size, std::string* error) {
     return true;
 }
 
+bool Song::parse_se(const uint8_t* d, size_t size, std::string* error) {
+    tracks_.clear();
+    name_.clear();
+    if (size < 0x30) return fail(error, "sound effect shorter than its header");
+    tpqn_ = le16(d + 2);
+    if (tpqn_ == 0) tpqn_ = 48;
+    const uint32_t count = d[6];
+    size_t p = 0x30;
+    while (p + 16 <= size) {
+        if (std::memcmp(d + p, "eoc ", 4) == 0) break;
+        const uint32_t len = le32(d + p + 0x0C);
+        const uint32_t align = d[p + 8] ? d[p + 8] : 1;
+        if (len > size || p + 16 + len > size) return fail(error, "sound effect chunk past its end");
+        if (std::memcmp(d + p, "trk ", 4) == 0) {
+            if (len < 4) return fail(error, "sound effect track without its preamble");
+            Track tr;
+            tr.id = d[p + 16];
+            tr.channel = d[p + 17];
+            tr.offset = uint32_t(p + 20);
+            tr.events.assign(d + p + 20, d + p + 16 + len);
+            tracks_.push_back(std::move(tr));
+        }
+        p = (p + 16 + len + align - 1) / align * align;
+    }
+    if (tracks_.empty() || tracks_.size() > count) return fail(error, "sound effect tracks do not match its header");
+    return true;
+}
+
 // --- Player -----------------------------------------------------------------------------
 
 namespace {
@@ -415,6 +456,7 @@ struct TrackState {
     int volume = 127, expression = 127, pan = 64;
     int bend = 0;             // -8192..8191
     int bend_range = -1;      // semitones; -1: the split's
+    bool wait_release = false; // event 0x95: waits for its notes to be released or to end
 };
 
 enum class Stage { kAttack, kHold, kDecay, kSustain, kRelease, kDone };
@@ -554,6 +596,10 @@ struct Player::Impl {
     bool all_ended = false;
     double driver_frac = 0;     // driver ticks into the current frame (the LFOs)
     uint32_t seed = 1;          // the random LFO shapes
+    // set_mix: a sound effect's volume and panning; `gain` moves towards level(mix_volume)
+    int mix_volume = 127, mix_pan = 64, mix_pitch = 0;
+    float gain = 1.f;
+    double seq_acc = 0;         // driver_ticks: the driver's counter, in microseconds
 
     double frames_for_ms(double ms) const { return ms * opt.rate / 1000.0; }
 
@@ -653,9 +699,10 @@ struct Player::Impl {
             v.key = key;
             v.velocity = velocity;
             // Measured against the driver (every note of a track, tools/tests/compare_native_sound.py):
-            // the pitch is the key plus the split's transpose against the sample's root key; the
-            // split's root key and tunings do not change it.
-            const double semis = double(key) + s.transpose - smp->root_key;
+            // the pitch is the key plus the split's transpose against the sample's root key, and
+            // the split's tuning against the sample's; the split's root key does not change it.
+            const double semis = double(key) + s.transpose - smp->root_key + (s.coarse_tune + s.fine_tune / 256.0) -
+                                 (smp->coarse_tune + smp->fine_tune / 256.0);
             v.base_step = smp->rate * std::exp2(semis / 12.0) / opt.rate;
             v.hold_ticks = duration;
             v.age = next_age++;
@@ -663,7 +710,8 @@ struct Player::Impl {
                 NoteEvent e = heard;
                 e.sample = smp->id;
                 const int range = t.bend_range >= 0 ? t.bend_range : s.bend_range;
-                e.hz = smp->rate * std::exp2((semis + t.bend / 8192.0 * range) / 12.0);
+                e.hz = smp->rate * std::exp2((semis + t.bend / 8192.0 * range + mix_pitch / 256.0) / 12.0);
+                if (opt.ds_timer_pitch) e.hz = 33513982.0 / 2 / std::max(1.0, std::floor(33513982.0 / 2 / e.hz));
                 e.gain = level(velocity) * level(t.volume) * level(t.expression) * level(s.volume) * level(prog->volume);
                 e.pan = uint8_t(std::clamp(t.pan + s.pan - 64 + prog->pan - 64, 0, 127));
                 v.note = int64_t(notes.size());
@@ -780,12 +828,15 @@ struct Player::Impl {
                 case 0x92: t.last_pause = a[0]; t.wait += t.last_pause; break;
                 case 0x93: t.last_pause = uint32_t(a[0] | a[1] << 8); t.wait += t.last_pause; break;
                 case 0x94: t.last_pause = uint32_t(a[0] | a[1] << 8 | a[2] << 16); t.wait += t.last_pause; break;
-                default: {  // 0x95: until this track's notes are released
+                default: {  // 0x95: until this track's notes are released (or end)
                     double longest = 0;
                     for (const VoiceState& v : voices) {
                         if (v.on && v.track == ti && !v.released) longest = std::max(longest, v.hold_ticks);
                     }
                     t.wait += longest > 0 ? longest : a[0];
+                    // A sound effect's one-shot note (duration 0xFFFFFF) ends with its sample:
+                    // the driver goes on then (tick() looks again each tick).
+                    t.wait_release = longest > 0;
                     break;
                 }
             }
@@ -854,6 +905,14 @@ struct Player::Impl {
         for (size_t i = 0; i < tracks.size(); i++) {
             TrackState& t = tracks[i];
             if (t.ended) continue;
+            if (t.wait_release) {
+                bool held = false;
+                for (const VoiceState& v : voices) held |= v.on && v.track == int(i) && !v.released;
+                if (!held) {
+                    t.wait_release = false;
+                    t.wait = std::min(t.wait, ticks);
+                }
+            }
             t.wait -= ticks;
             run_track(int(i));
             any |= !t.ended;
@@ -892,28 +951,49 @@ struct Player::Impl {
 
     void render(float* out, size_t count, float* levels) {
         for (size_t f = 0; f < count; f++) {
-            tick_frac += tempo * opt.tempo_scale * song->ticks_per_beat() / 60.0 / opt.rate;
-            if (tick_frac >= 1) {  // whole ticks: events land on the tick grid, as in the driver
-                const double whole = std::floor(tick_frac);
-                tick_frac -= whole;
-                tick(whole);
+            if (!opt.driver_ticks) {
+                tick_frac += tempo * opt.tempo_scale * song->ticks_per_beat() / 60.0 / opt.rate;
+                if (tick_frac >= 1) {  // whole ticks: events land on the tick grid, as in the driver
+                    const double whole = std::floor(tick_frac);
+                    tick_frac -= whole;
+                    tick(whole);
+                }
             }
-            if (opt.lfos) {
+            if (opt.lfos || opt.driver_ticks) {
                 driver_frac += kDriverHz * opt.tempo_scale / opt.rate;
                 if (driver_frac >= 1) {
                     driver_frac -= 1;
-                    for (VoiceState& v : voices) {
-                        if (v.on && v.lfo_count) tick_lfos(v);
+                    if (opt.driver_ticks) {
+                        seq_acc += double(song->ticks_per_beat()) * kDriverTickUs;
+                        const double beat_us = std::floor(60e6 / std::max(1.0, tempo));
+                        int whole = 0;
+                        for (; seq_acc > beat_us && whole < 64; whole++) seq_acc -= beat_us;  // over, not equal
+                        if (whole) tick(whole);
+                    }
+                    if (opt.lfos) {
+                        for (VoiceState& v : voices) {
+                            if (v.on && v.lfo_count) tick_lfos(v);
+                        }
                     }
                 }
+            }
+            if (mix_volume != 127 || gain != 1.f) {  // set_mix: about 5 ms from one level to another
+                const float target = level(mix_volume) / level(127);
+                const float step = float(200.0 / opt.rate);
+                gain = target > gain ? std::min(target, gain + step) : std::max(target, gain - step);
             }
             float l = 0, r = 0, sum = 0;
             for (VoiceState& v : voices) {
                 if (!v.on) continue;
                 const TrackState& t = tracks[size_t(v.track)];
                 const int range = t.bend_range >= 0 ? t.bend_range : v.split->bend_range;
-                const double semis = (t.bend ? t.bend / 8192.0 * range : 0.0) + v.lfo_out[1] / 256.0;
-                const double step = v.base_step * (semis != 0 ? std::exp2(semis / 12.0) : 1.0);
+                const double semis = (t.bend ? t.bend / 8192.0 * range : 0.0) + (v.lfo_out[1] + mix_pitch) / 256.0;
+                double step = v.base_step * (semis != 0 ? std::exp2(semis / 12.0) : 1.0);
+                if (opt.ds_timer_pitch) {  // the channel's timer, a whole number of bus cycles / 2
+                    constexpr double kTimerHz = 33513982.0 / 2;
+                    const double timer = std::max(1.0, std::floor(kTimerHz / (step * opt.rate)));
+                    step = kTimerHz / timer / opt.rate;
+                }
                 const float s = voice_sample(v);
                 v.pos += step;
                 if (!v.sample->loops && v.pos >= double(v.sample->pcm.size()) + kTaps) v.stage = Stage::kDone;
@@ -931,7 +1011,7 @@ struct Player::Impl {
                     continue;
                 }
                 float amp = level(v.velocity) * level(t.volume) * level(t.expression) * level(v.split->volume) *
-                            level(v.program->volume) * level(int(std::lround(v.env)));
+                            level(v.program->volume) * level(int(std::lround(v.env))) * gain;
                 if (v.lfo_out[2] != 0) {  // the driver adds a volume LFO to the voice's volume byte
                     const int moved = std::clamp(v.combined + (v.lfo_out[2] >> 6), 0, 127);
                     amp *= v.combined > 0 ? level(moved) / level(v.combined) : 0.f;
@@ -939,7 +1019,7 @@ struct Player::Impl {
                 sum += amp;
                 if (v.note >= 0 && v.frames++ % trace_step == 0 && notes[size_t(v.note)].levels.size() < 300)
                     notes[size_t(v.note)].levels.push_back(amp);
-                const int pan = std::clamp(t.pan + v.split->pan - 64 + v.program->pan - 64 + (v.lfo_out[3] >> 6), 0, 127);
+                const int pan = std::clamp(t.pan + v.split->pan - 64 + v.program->pan - 64 + (v.lfo_out[3] >> 6) + mix_pan - 64, 0, 127);
                 const float p = pan >= 127 ? 1.f : pan / 128.f;
                 l += s * amp * (1.f - p);
                 r += s * amp * p;
@@ -984,8 +1064,41 @@ void Player::hold_track(size_t i) {
     if (i < impl_->tracks.size()) impl_->tracks[i].wait = 1e300;
 }
 const Song& Player::song() const { return *impl_->song; }
+const Bank* Player::bank() const { return impl_->bank.get(); }
 void Player::set_tempo_scale(double scale) { impl_->opt.tempo_scale = scale > 0 ? scale : 1.0; }
 void Player::set_lfos(bool on) { impl_->opt.lfos = on; }
+
+void Player::set_mix(int volume, int pan, int pitch) {
+    impl_->mix_volume = std::clamp(volume, 0, 127);
+    impl_->mix_pan = std::clamp(pan, 0, 127);
+    impl_->mix_pitch = std::clamp(pitch, -0x8000, 0x7FFF);
+}
+
+void Player::set_driver_counter(double us) { impl_->seq_acc = us; }
+
+void Player::release_all() {
+    Impl& m = *impl_;
+    for (VoiceState& v : m.voices) {
+        if (v.on) m.release(v);
+    }
+    for (TrackState& t : m.tracks) t.ended = true;
+    m.all_ended = true;
+}
+
+std::vector<uint16_t> Player::held_samples() const {
+    std::vector<uint16_t> out;
+    for (const VoiceState& v : impl_->voices) {
+        if (v.on && !v.released) out.push_back(v.sample->id);
+    }
+    return out;
+}
+
+bool Player::sounding() const {
+    for (const VoiceState& v : impl_->voices) {
+        if (v.on) return true;
+    }
+    return false;
+}
 
 void Player::skip_to_first_note() {
     Impl& m = *impl_;
@@ -1016,7 +1129,8 @@ void Player::set_interpolation(Interpolation mode) { impl_->opt.interpolation = 
 
 namespace {
 
-constexpr uint32_t kStateMagic = 0x534D4E31;  // "1NMS": bump with any change of the layout below
+constexpr uint32_t kStateMagic = 0x534D4E32;    // "2NMS": bump with any change of the layout below
+constexpr uint32_t kStateMagicV1 = 0x534D4E31;  // "1NMS": without the trailer (set_mix), still read
 
 struct StateWriter {
     std::vector<uint8_t> out;
@@ -1072,7 +1186,7 @@ std::vector<uint8_t> Player::save_state() const {
         w.put(t.last_duration);
         w.put(t.last_pause);
         w.put(t.program);
-        const int32_t ints[6] = {t.volume, t.expression, t.pan, t.bend, t.bend_range, 0};
+        const int32_t ints[6] = {t.volume, t.expression, t.pan, t.bend, t.bend_range, int32_t(t.wait_release)};
         w.put(ints);
     }
     for (const VoiceState& v : m.voices) {
@@ -1100,13 +1214,20 @@ std::vector<uint8_t> Player::save_state() const {
         w.put(v.lfos);
         w.put(v.lfo_out);
     }
+    w.put(int32_t(m.mix_volume));
+    w.put(int32_t(m.mix_pan));
+    w.put(int32_t(m.mix_pitch));
+    w.put(m.gain);
+    w.put(m.seq_acc);
     return std::move(w.out);
 }
 
 bool Player::load_state(const uint8_t* data, size_t size) {
     Impl& m = *impl_;
     StateReader r{data, size};
-    if (r.get<uint32_t>() != kStateMagic || r.get<uint32_t>() != m.tracks.size() || r.get<uint32_t>() != m.voices.size())
+    const uint32_t magic = r.get<uint32_t>();
+    if ((magic != kStateMagic && magic != kStateMagicV1) || r.get<uint32_t>() != m.tracks.size() ||
+        r.get<uint32_t>() != m.voices.size())
         return false;
     // read into copies: the player is left as it was when the state does not fit
     std::vector<TrackState> tracks = m.tracks;
@@ -1132,6 +1253,7 @@ bool Player::load_state(const uint8_t* data, size_t size) {
         t.pan = ints[2];
         t.bend = ints[3];
         t.bend_range = ints[4];
+        t.wait_release = ints[5] != 0;
         if (t.pos > t.track->events.size() || t.loop_pos > int64_t(t.track->events.size())) return false;
     }
     for (VoiceState& v : voices) {
@@ -1167,7 +1289,22 @@ bool Player::load_state(const uint8_t* data, size_t size) {
         std::copy(out.begin(), out.end(), v.lfo_out);
         v.note = -1;
     }
+    int32_t mix_volume = 127, mix_pan = 64, mix_pitch = 0;
+    float gain = 1.f;
+    double seq_acc = 0;
+    if (magic == kStateMagic) {
+        mix_volume = r.get<int32_t>();
+        mix_pan = r.get<int32_t>();
+        mix_pitch = r.get<int32_t>();
+        gain = r.get<float>();
+        seq_acc = r.get<double>();
+    }
     if (!r.ok || r.left != 0) return false;
+    m.mix_volume = std::clamp(mix_volume, 0, 127);
+    m.mix_pan = std::clamp(mix_pan, 0, 127);
+    m.mix_pitch = std::clamp(mix_pitch, -0x8000, 0x7FFF);
+    m.gain = gain;
+    m.seq_acc = seq_acc;
     m.tracks = std::move(tracks);
     m.voices = std::move(voices);
     m.tempo = tempo;

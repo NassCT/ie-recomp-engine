@@ -53,6 +53,7 @@ struct BankSpec {
     bool loops = true;
     uint8_t root = 60;          // the sample's root key
     int8_t transpose = 0, coarse = 0, fine = 0;
+    int8_t sample_coarse = 0, sample_fine = 0;  // the sample's own tuning (+4 fine, +5 coarse)
     uint8_t split_volume = 127, split_pan = 64, program_volume = 127;
     bool env_on = true;
     uint8_t mult = 1, attack_level = 0, attack = 0, hold = 0, decay = 0, sustain = 127, decay2 = 127, release = 0;
@@ -85,6 +86,7 @@ Bytes make_bank(const BankSpec& s) {
     e[0x12 + 1] = 0x01;           // format 0x100: PCM16
     e[0x15] = s.loops ? 1 : 0;
     e[6] = s.root;
+    e[4] = uint8_t(s.sample_fine), e[5] = uint8_t(s.sample_coarse);
     put32(wavi, 0x10 + 0x20, s.rate);
     put32(wavi, 0x10 + 0x24, 0);              // offset in pcmd
     put32(wavi, 0x10 + 0x28, 0);              // loop start (words)
@@ -299,16 +301,20 @@ void test_timing_and_pitch() {
     CHECK(rms(r.mix, 21000, 23500, 0) < 1e-4);
     CHECK(rms(r.mix, 5000, 15000, 0) > 0.05);
 
-    // the split's transpose moves the pitch (an octave up here); its tunings do not, as in the
-    // driver (measured on the games' tracks)
+    // the split's transpose moves the pitch (an octave up here); its tuning counts against the
+    // sample's, as in the driver (measured on the games' sound effects)
     BankSpec tuned;
     tuned.transpose = 12;
     const Rendered up = render(make_song({cat({{0xAC, 1}, {0xA0, 5}, note(127, 0, 40), {0x98}})}), make_bank(tuned), 0.3);
     CHECK(std::fabs(frequency(up.mix, 500, 12000, 48000) - 2000) < 4);
     BankSpec fine;
-    fine.fine = 42, fine.coarse = 5;
+    fine.fine = 42, fine.coarse = 5, fine.sample_fine = 42, fine.sample_coarse = 5;  // the same: no change
     const Rendered same = render(make_song({cat({{0xAC, 1}, {0xA0, 5}, note(127, 0, 40), {0x98}})}), make_bank(fine), 0.3);
     CHECK(std::fabs(frequency(same.mix, 500, 12000, 48000) - 1000) < 2);
+    BankSpec detuned;
+    detuned.fine = -123, detuned.coarse = -1;  // fine 133/256 unsigned: -0.48 semitone
+    const Rendered low = render(make_song({cat({{0xAC, 1}, {0xA0, 5}, note(127, 0, 40), {0x98}})}), make_bank(detuned), 0.3);
+    CHECK(std::fabs(frequency(low.mix, 500, 12000, 48000) - 1000 * std::exp2((-1 + 133 / 256.0) / 12)) < 2);
 
     // pitch bend: +8191 with range 2 = two semitones up
     const Rendered bent = render(make_song({cat({{0xAC, 1}, {0xA0, 5}, {0xD7, 0x1F, 0xFF}, note(127, 0, 40), {0x98}})}), make_bank({}), 0.3);
@@ -579,6 +585,116 @@ void test_state() {
     CHECK(second.frames_rendered() == 60000);
 }
 
+// A sound effect entry of a "sedl" file: the 0x30-byte header (ticks per quarter note at +2,
+// track count at +6), its "trk " chunks and "eoc ".
+Bytes make_se(const std::vector<Bytes>& tracks, uint16_t tpqn = 48) {
+    Bytes b(0x30, 0);
+    put16(b, 0, 1);
+    put16(b, 2, tpqn);
+    b[6] = uint8_t(tracks.size());
+    b[7] = uint8_t(tracks.size());
+    for (size_t i = 0; i < tracks.size(); i++) {
+        Bytes body = {uint8_t(i + 1), uint8_t(i), 0, 0};
+        body.insert(body.end(), tracks[i].begin(), tracks[i].end());
+        const size_t at = b.size();
+        chunk(b, "trk ", body);
+        b[at + 8] = 4;  // the chunk's alignment, as the games store it
+    }
+    chunk(b, "eoc ", {});
+    return b;
+}
+
+void test_sound_effects() {
+    BankSpec spec;
+    spec.loops = false;
+    spec.frames = 3200;  // 0.1 s at 32 kHz
+    spec.release = 10;
+    const Bytes bank_bytes = make_bank(spec);
+    auto bank = std::make_shared<Bank>();
+    CHECK(bank->parse(bank_bytes.data(), bank_bytes.size()));
+    // the menu sounds' shape: a one-shot note (duration 0xFFFFFF), then 0x95 waits for its end
+    const Bytes one_shot = {127, uint8_t(0xC0 | 0x20 | 0), 0xFF, 0xFF, 0xFF};
+    const Bytes se = make_se({cat({{0xE3, 0x7A}, {0xA8, 0x14, 0x00}, {0xAC, 1}, {0xE0, 0x7F}, {0xA0, 5}, one_shot,
+                                   {0x92, 1}, {0x95, 0x8B}, {0x98}})});
+    auto song = std::make_shared<Song>();
+    std::string error;
+    CHECK(song->parse_se(se.data(), se.size(), &error));
+    CHECK(song->tracks().size() == 1 && song->ticks_per_beat() == 48 && song->tracks()[0].offset == 0x30 + 20);
+    Bytes cut(se.begin(), se.begin() + 0x40);
+    CHECK(!Song().parse_se(cut.data(), cut.size()));
+    Bytes too_many = se;
+    too_many[6] = 0;  // fewer tracks than chunks
+    CHECK(!Song().parse_se(too_many.data(), too_many.size()));
+    // a sample is found by where its data starts in the file (the address the driver gives a channel)
+    const Sample* first = bank->sample(0);
+    CHECK(first && bank->sample_at(first->offset) == first && !bank->sample_at(first->offset + 2));
+    CHECK(first && first->offset >= 0x50 && first->offset < bank_bytes.size());
+    PlayerOptions opt;
+    opt.keep_notes = true;
+    Player p(song, bank, opt);
+    p.skip_to_first_note();
+    std::vector<float> a(2 * 9600);
+    p.render(a.data(), 9600);  // 0.2 s: the sample ends after 0.1 s, then the track goes on and ends
+    CHECK(p.notes().size() == 1);
+    CHECK(rms(a, 0, 4000, 0) > 0.02);
+    CHECK(rms(a, 5500, 9600, 0) < 1e-4);
+    CHECK(!p.sounding());
+    CHECK(p.finished());  // 0x95 did not wait for the 0xFFFFFF ticks of the note
+    // the call's volume (squared, as the other volume bytes) and pan, and the game stopping it
+    auto looped_bank = std::make_shared<Bank>();
+    BankSpec loops = spec;
+    loops.loops = true;
+    const Bytes looped_bytes = make_bank(loops);
+    CHECK(looped_bank->parse(looped_bytes.data(), looped_bytes.size()));
+    Player full(song, looped_bank), half(song, looped_bank), left(song, looped_bank);
+    half.set_mix(64, 64);
+    left.set_mix(127, 0);
+    std::vector<float> f(2 * 4800), h(2 * 4800), l(2 * 4800);
+    full.render(f.data(), 4800);
+    half.render(h.data(), 4800);
+    left.render(l.data(), 4800);
+    const double ratio = rms(h, 1000, 4800, 0) / rms(f, 1000, 4800, 0);
+    CHECK(std::fabs(ratio - (64.0 * 64.0) / (127.0 * 127.0)) < 0.01);
+    CHECK(rms(l, 1000, 4800, 1) < 1e-4 && rms(l, 1000, 4800, 0) > rms(f, 1000, 4800, 0));
+    CHECK(full.sounding());
+    full.release_all();
+    full.render(f.data(), 4800);
+    CHECK(!full.sounding() && full.finished());
+    // the driver's ticks: 24 ticks of the sequence after the first note come with the driver's
+    // 100 Hz ticks, the counter taking a quarter note (500 000 us) off while it is over one
+    PlayerOptions drv;
+    drv.driver_ticks = true;
+    drv.ds_timer_pitch = true;
+    drv.keep_notes = true;
+    drv.lfos = false;
+    const Bytes two = make_se({cat({{0xAC, 1}, {0xA0, 5}, note(127, 0, 4), {0x92, 24}, note(127, 9, 4), {0x92, 4}, {0x98}})});
+    auto two_song = std::make_shared<Song>();
+    CHECK(two_song->parse_se(two.data(), two.size()));
+    Player ticks(two_song, looped_bank, drv);
+    std::vector<float> t(2 * 48000);
+    ticks.render(t.data(), 48000);
+    int driver = 0, seq = 0;
+    for (long acc = 0; seq < 24; driver++) {
+        acc += 480000;
+        while (acc > 500000) acc -= 500000, seq++;
+    }
+    CHECK(ticks.notes().size() == 2);
+    if (ticks.notes().size() == 2) CHECK(std::llabs(int64_t(ticks.notes()[1].frame) - driver * 480) <= 1);
+    // the DS timer: key 69 (A) plays the 32 kHz sample at 32 000 x 2^(9/12), cut to a whole timer
+    if (ticks.notes().size() == 2) {
+        const double exact = 32000 * std::exp2(9 / 12.0), timer = std::floor(33513982.0 / 2 / exact);
+        CHECK(std::fabs(ticks.notes()[1].hz - 33513982.0 / 2 / timer) < 1e-6);
+    }
+    // the mix is in the state
+    std::vector<uint8_t> state = half.save_state();
+    Player again(song, looped_bank);
+    CHECK(again.load_state(state.data(), state.size()));
+    std::vector<float> h2(2 * 2000), a2(2 * 2000);
+    half.render(h2.data(), 2000);
+    again.render(a2.data(), 2000);
+    CHECK(h2 == a2);
+}
+
 }  // namespace
 
 int main() {
@@ -591,6 +707,7 @@ int main() {
     test_following_the_game();
     test_lfos();
     test_state();
+    test_sound_effects();
     if (g_failures) {
         std::printf("%d failed\n", g_failures);
         return 1;
