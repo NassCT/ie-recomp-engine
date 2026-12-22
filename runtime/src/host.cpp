@@ -1182,7 +1182,7 @@ bool pen_down() {
 bool button_play_on() {
     static const char* env = std::getenv("NTR_BUTTON_PLAY");
     if (env && *env) return env[0] == '1';
-    return g_auto.spans.empty() && !g_auto.bot_in && !g_auto.bot_out && !std::getenv("NTR_REPLAY");
+    return g_auto.spans.empty() && !g_auto.bot_in && !g_auto.bot_out && !SDL_getenv("NTR_REPLAY");
 }
 
 // The left stick of the gamepad pushed the furthest (-1..1, y down), 0 when the gamepad stylus
@@ -7134,7 +7134,7 @@ bool api_is(const std::string& api, const char* name) { return same_text(api, na
 // The renderer for video.api (or NTR_GPU_API). auto = SDL's GPU renderer on the API SDL picks
 // (Direct3D 12 or Vulkan), so that post_aa and upscaler work, else SDL's default renderer
 // (Direct3D 11 on Windows, OpenGL on Linux); d3d11 / opengl = SDL's renderer on that API;
-// vulkan / d3d12 = SDL's GPU renderer on that API. If the requested one does not start
+// vulkan / d3d12 / metal = SDL's GPU renderer on that API (metal: macOS, the launcher offers it). If the requested one does not start
 // (missing driver, old GPU), SDL's default is used.
 SDL_Renderer* make_renderer(SDL_Window* window, const std::string& api) {
 #ifdef __ANDROID__
@@ -7154,8 +7154,8 @@ SDL_Renderer* make_renderer(SDL_Window* window, const std::string& api) {
         }
         NTR_LOG("[host] api = auto: no GPU renderer; using SDL's default\n");
         log_sdl_fallback_detail("api = auto");
-    } else if (api_is(api, "vulkan") || api_is(api, "d3d12")) {
-        SDL_SetHint(SDL_HINT_GPU_DRIVER, api_is(api, "vulkan") ? "vulkan" : "direct3d12");
+    } else if (api_is(api, "vulkan") || api_is(api, "d3d12") || api_is(api, "metal")) {
+        SDL_SetHint(SDL_HINT_GPU_DRIVER, api_is(api, "vulkan") ? "vulkan" : api_is(api, "metal") ? "metal" : "direct3d12");
         if (SDL_Renderer* r = SDL_CreateGPURenderer(nullptr, window)) {
             g_video.renderer_name = std::string("SDL_GPU (") + SDL_GetGPUDeviceDriver(SDL_GetGPURendererDevice(r)) + ")";
             return r;
@@ -7755,7 +7755,7 @@ bool host_init() {
     int win_w, win_h;
     initial_window_size(scale, win_w, win_h);
     std::string api = cfg.get("video", "api");
-    check_choice("api", {"auto", "d3d11", "opengl", "vulkan", "d3d12"}, "is not auto, d3d11, opengl, vulkan or d3d12");
+    check_choice("api", {"auto", "d3d11", "opengl", "vulkan", "d3d12", "metal"}, "is not auto, d3d11, opengl, vulkan, d3d12 or metal");
     if (const char* env = std::getenv("NTR_GPU_API")) api = env;
     g_video.window = SDL_CreateWindow(window_title().c_str(), win_w, win_h, SDL_WINDOW_RESIZABLE | (fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
     if (g_video.window) g_video.renderer = make_renderer(g_video.window, api);

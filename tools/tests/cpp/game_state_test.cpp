@@ -2,6 +2,8 @@
 // checked before anything is read, the same call reads both games, writes keep the game's limits.
 #include <cstdio>
 #include <cstring>
+#include <optional>
+#include <string>
 #include <vector>
 
 #include <ntr/common.h>

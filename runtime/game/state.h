@@ -10,6 +10,7 @@
 // save at the game's next save, like anything done in the game.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>

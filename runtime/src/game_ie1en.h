@@ -126,4 +126,4 @@
 // Playing with the buttons and the text speed (button_play.cpp): which game's table, and how far this
 // cartridge keeps the French one's data and overlays lower (tools/port_addresses.py).
 #define NTR_BP_GAME 1
-#define NTR_BP_SHIFT 0x560u
+#define NTR_BP_SHIFT (0x560u)

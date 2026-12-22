@@ -82,6 +82,7 @@ uint64_t mods_native_fingerprint() { return 0; }
 std::vector<std::string> mods_native_loaded() { return {}; }
 void mods_native_shutdown() {}
 void match_ai_install_hooks() {}  // match_ai_hooks.cpp: no match hooks in these tests
+void button_play_install_hooks() {}  // button_play.cpp: no buttons in these tests
 bool host_online_session() { return false; }
 bool select_game_version(const std::string& code) { return code == "BEEF"; }
 const GameVersion* game_versions(size_t& count) {

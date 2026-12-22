@@ -1571,6 +1571,9 @@ void display_page(PauseAction& action) {
     apis.push_back({"d3d11", "Direct3D 11"});
     apis.push_back({"d3d12", "Direct3D 12"});
 #endif
+#ifdef __APPLE__
+    apis.push_back({"metal", "Metal"});
+#endif
     apis.push_back({"vulkan", "Vulkan"});
 #ifdef __ANDROID__
     apis.push_back({"opengl", "OpenGL ES"});

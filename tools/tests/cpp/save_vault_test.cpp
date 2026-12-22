@@ -1,11 +1,14 @@
 // The player's save on disk (runtime/game/save_vault.cpp): which of the two files the game gets,
 // what a cut, a crash or a hand-made change leaves, and that nothing is lost on the way.
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <string>
+#include <vector>
 
 #include <ntr/common.h>
 

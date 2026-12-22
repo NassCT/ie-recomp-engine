@@ -5,13 +5,16 @@
 //   save_file_test roundtrip FILE  one real .sav, there and back; prints what is known of it
 //   save_file_test encode FILE     the .iesave of a .sav, on standard output
 //   save_file_test decode FILE     the .sav of a .iesave, on standard output
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <random>
 #include <sstream>
+#include <string>
 
 #include <ntr/common.h>
 #include <ntr/json.h>
@@ -96,7 +99,8 @@ void odd_images_come_back() {
     CHECK(image_health(image) == Health::Broken);
     CHECK(round_trip(image));
     Image blank(kImageSize, 0xFF);  // the header alone, nothing saved
-    std::copy_n(synthetic("YEEF", 1, false).begin(), 0x40, blank.begin());
+    const Image source = synthetic("YEEF", 1, false);
+    std::copy_n(source.begin(), 0x40, blank.begin());
     blank[0x24] = 0;
     store32(&blank[0], crc32_bytes(&blank[4], 0x3C));
     CHECK(image_layout(blank) == nullptr);
