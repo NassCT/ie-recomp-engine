@@ -215,7 +215,11 @@ def matches(games: bytes, team: bytes) -> list[dict]:
     straight to the field; bits 1, 5 and 6 change nothing there), the music (0x12, u16:
     sequence P<n> of the sound archive, P11 "Vifs comme l'éclair" for most 11-a-side matches; 18 instead of
     11 plays P18) and the script (0x14, u32: an id of data_iz/script/fr/mch.pkb and of its texts mcht.pkb,
-    what is said before the kick-off; record 65's instead of its own makes Mark say record 65's line)."""
+    what is said before the kick-off; record 65's instead of its own makes Mark say record 65's line). The
+    opponent filter (0x0D, "opponent_filter": true for 0, the story matches; false for 1, the friendly matches
+    and encounters) is read once when the opposing team is built (ITCM 0x01FFC738): with it, the opposing players
+    you already have in your team, and their other versions, are taken out of the opposing team (read in the
+    code, not yet checked in the game)."""
     names = {struct.unpack_from("<H", team, k * TEAM_SIZE + 0x20)[0]: decode(team[k * TEAM_SIZE:k * TEAM_SIZE + 32])
              for k in range(len(team) // TEAM_SIZE)}
     out = []
@@ -228,35 +232,76 @@ def matches(games: bytes, team: bytes) -> list[dict]:
                         "field": struct.unpack_from("<H", games, k * MATCH_SIZE + 4)[0],
                         "rule": games[k * MATCH_SIZE + 0x0A] * RULE_STEP, "start_half": games[k * MATCH_SIZE + 0x0C],
                         "vs_screen": not games[k * MATCH_SIZE + 0x10] & NO_VS_SCREEN,
+                        "opponent_filter": games[k * MATCH_SIZE + 0x0D] == 0,
                         "music": music, "music_track": f"P{music:02d}",
                         "script": struct.unpack_from("<I", games, k * MATCH_SIZE + 0x14)[0]})
     return out
 
 
+# gamerule.dat 0x00-0x03: what each side must do to win, a kind and a count, the player's side (team 0) first.
+# Read by the match code with 0x0206FFCC (kind: byte 2 * team) and 0x0206FFD4 (count: signed byte 2 * team + 1);
+# the meaning of each kind comes from the objective texts of the 4 against 4 rules (0x20) that use it. Checked in the
+# game: rule 92 ("Interceptez le ballon!", steal 1 against hold) turned round to hold against steal 99 makes a random
+# match where Raimon never touches the ball end in "Défi remporté!" when time is up instead of "Défi perdu!".
+OBJECTIVES = {1: "goals",  # the 11-a-side matches and the training match: the most goals at the end (count 1)
+              6: "lead",   # lead by <count> goals: "Marquez 1 but en premier!", "Gagnez avec 2 buts d'écart!"
+              7: "hold",   # still standing when time runs out: the other side of "Défendez le but jusqu'au bout!"
+              8: "steal"}  # take the ball <count> times: "Interceptez le ballon!", the other side of "Conservez le ballon!"
+OBJECTIVE_KINDS = {name: kind for kind, name in OBJECTIVES.items()}
+RULE_TEXT = 0x20  # gamerule.dat: the objective's text in the 4 against 4 rules, to the end of the record
+
+
 def rules(gamerule: bytes) -> list[dict]:
-    """The match rules of data_iz/logic/fr/gamerule.dat (72 bytes each) that are used: the length of the first
-    half (0x08, u16: 1 800 in the 11-a-side rules; checked in the game: the friendly match against the
-    Services secrets uses rule 4, and at 600 its half time comes at 11:30 on the clock), 0x0A (u16, 900; not
-    yet checked) and 0x0C, 0x0D (11 and 11, 4 and 4; not the players on the field: 9 and 7 in rule 4 leave the
-    friendly match as it was)."""
+    """The match rules of data_iz/logic/fr/gamerule.dat (72 bytes each) that are used. A match names a
+    rule (games.dat 0x0A times 4), and the game copies that record and the three after it (288 bytes, all
+    zero after the first in the retail tables) to 0x020E894C. Exported: the objectives (0x00-0x03, see
+    OBJECTIVES), the flags (0x06, u16: tested bit by bit by the match code, functions 0x0206FEC4 to 0x0206FFB8;
+    0x23 in most 11-a-side rules, 0x73A1 in "Marquez 1 but en premier!"), the length of the first half (0x08,
+    u16: 1 800 in the 11-a-side rules; checked in the game: the friendly match against the Services secrets
+    uses rule 4, and at 600 its half time comes at 11:30 on the clock), 0x0A (u16, 900; not yet checked),
+    0x0C, 0x0D (11 and 11, 4 and 4; not the players on the field: 9 and 7 in rule 4 leave the friendly match as
+    it was; never read during an 11-a-side match, NTR_WATCH) and the objective's text (0x20)."""
     out = []
     for k in range(len(gamerule) // RULE_SIZE):
         r = gamerule[k * RULE_SIZE:(k + 1) * RULE_SIZE]
         if any(r):
-            out.append({"id": k, "first_half": struct.unpack_from("<H", r, 0x08)[0],
-                        "time_0a": struct.unpack_from("<H", r, 0x0A)[0], "bytes_0c": [r[0x0C], r[0x0D]]})
+            sides = [{"kind": OBJECTIVES.get(r[2 * t], r[2 * t]), "count": struct.unpack_from("<b", r, 2 * t + 1)[0]}
+                     for t in (0, 1)]
+            out.append({"id": k, "objectives": sides, "flags": struct.unpack_from("<H", r, 0x06)[0],
+                        "first_half": struct.unpack_from("<H", r, 0x08)[0],
+                        "time_0a": struct.unpack_from("<H", r, 0x0A)[0], "bytes_0c": [r[0x0C], r[0x0D]],
+                        "text": decode(r[RULE_TEXT:])})
     return out
 
 
 def apply_rules(gamerule: bytearray, items: list[dict]):
+    """The first half (60 to 65 535) and the objectives: for the player's side and the opponent's, a kind of
+    OBJECTIVES (or its number) and a count from 0 to 99; the text (0x20) is not changed: a mod that changes the
+    objective of a 4 against 4 rule changes its text with tools/ie2_text.py."""
     for r in items:
+        if not 0 <= r["id"] < len(gamerule) // RULE_SIZE:
+            raise SystemExit(f"error: no rule {r['id']}")
+        at = r["id"] * RULE_SIZE
         if "first_half" in r:
-            if not 0 <= r["id"] < len(gamerule) // RULE_SIZE:
-                raise SystemExit(f"error: no rule {r['id']}")
-            old = struct.unpack_from("<H", gamerule, r["id"] * RULE_SIZE + 0x08)[0]
+            old = struct.unpack_from("<H", gamerule, at + 0x08)[0]
             if r["first_half"] != old and not 60 <= r["first_half"] <= 0xFFFF:
                 raise SystemExit(f"error: rule {r['id']}: the first half is 60 to 65 535")
-            struct.pack_into("<H", gamerule, r["id"] * RULE_SIZE + 0x08, r["first_half"])
+            struct.pack_into("<H", gamerule, at + 0x08, r["first_half"])
+        if "objectives" in r:
+            if not any(gamerule[at:at + RULE_SIZE]):
+                raise SystemExit(f"error: rule {r['id']} is empty: no match uses it")
+            if len(r["objectives"]) != 2:
+                raise SystemExit(f"error: rule {r['id']}: two objectives, the player's side then the opponent's")
+            for side, o in enumerate(r["objectives"]):
+                kind = OBJECTIVE_KINDS.get(o["kind"], o["kind"])
+                old_kind, old_count = gamerule[at + 2 * side], struct.unpack_from("<b", gamerule, at + 2 * side + 1)[0]
+                if kind not in OBJECTIVES and kind != old_kind:
+                    raise SystemExit(f"error: rule {r['id']}: objective {o['kind']!r} is not one of {', '.join(OBJECTIVES.values())}")
+                count = o.get("count", old_count)
+                if count != old_count and not 0 <= count <= 99:
+                    raise SystemExit(f"error: rule {r['id']}: an objective's count is 0 to 99")
+                gamerule[at + 2 * side] = kind
+                struct.pack_into("<b", gamerule, at + 2 * side + 1, count)
 
 
 def items(item: bytes) -> list[dict]:
@@ -391,21 +436,69 @@ def apply_matches(games: bytearray, items: list[dict], gamerule: bytes = b""):
                 raise SystemExit(f"error: match {m['id']}: vs_screen is true or false")
             games[m["id"] * MATCH_SIZE + 0x10] &= ~NO_VS_SCREEN & 0xFF
             games[m["id"] * MATCH_SIZE + 0x10] |= 0 if m["vs_screen"] else NO_VS_SCREEN
+        if "opponent_filter" in m:
+            if not 0 <= m["id"] < count:
+                raise SystemExit(f"error: no match {m['id']}")
+            if not isinstance(m["opponent_filter"], bool):
+                raise SystemExit(f"error: match {m['id']}: opponent_filter is true or false")
+            games[m["id"] * MATCH_SIZE + 0x0D] = 0 if m["opponent_filter"] else 1
         field(m, "music", 0x12, "<H", music)
         field(m, "script", 0x14, "<I", script)
 
 
+FORMATION_POINTS = 14  # fmt.pkb: the (x, y) points of a player's block that differ; the last 2 are the same everywhere
+FIELD_SIZE = 4096  # fmt.pkb: x and y of a point, 0 to 4 095 (the goalkeeper of "4-4-2" at y 3 930 to 4 083);
+POINT_RANGE = (-1024, FIELD_SIZE + 1023)  # a few points of the game are off the field (x -1 001, 4 106): a margin
+
+
 def formations(fmt: bytes) -> list[dict]:
     """The formations of data_iz/logic/fmt.pkb (1 568 bytes each, numbered from 1, as team.pkb 0x22 names
-    them): their names, "4-4-2" (the minigames' are in Japanese)."""
+    them): their names, "4-4-2" (the minigames' are in Japanese), the roles of the 11 places and each place's
+    14 (x, y) points (s32, mostly 0 to 4 095; the two after them are the same in every block and not exported). Checked
+    in the game: the points of formation 24 (the Empereurs noirs') moved 1 300 nearer their goal leave the last
+    match of the story the same up to the kick-off, image for image, and change the play from its first
+    minute, so the game places the players with them during play."""
     out = []
     for k in range(len(fmt) // FORMATION_SIZE):
         r = fmt[k * FORMATION_SIZE:(k + 1) * FORMATION_SIZE]
         raw = r[5:0x30].split(b"\0")[0]
         roles = [r[FORMATION_PLAYERS + i * FORMATION_PLAYER] for i in range(11)]
+        places = [{"role": ROLES.get(roles[i], roles[i]),
+                   "points": [list(struct.unpack_from("<ii", r, FORMATION_PLAYERS + i * FORMATION_PLAYER + 8 + 8 * j))
+                              for j in range(FORMATION_POINTS)]}
+                  for i in range(11) if roles[i]]
         out.append({"id": k + 1, "name": unicodedata.normalize("NFKC", raw.decode("cp932", "replace")).replace("−", "-"),
-                    "roles": [ROLES.get(x, x) for x in roles if x]})
+                    "roles": [ROLES.get(x, x) for x in roles if x], "places": places})
     return out
+
+
+def apply_formations(fmt: bytearray, items: list[dict]):
+    """The points of a formation's places: "places", in the order of the export, each with its 14 [x, y]
+    points; a point that changes is from -1 024 to 5 119 (the field is 0 to 4 095, and the game has a few
+    points a little off it). A place left out or without "points" keeps its own. The roles and names are not
+    changed."""
+    count = len(fmt) // FORMATION_SIZE
+    for f in items:
+        if "places" not in f:
+            continue
+        if not 1 <= f["id"] <= count:
+            raise SystemExit(f"error: no formation {f['id']}")
+        base = (f["id"] - 1) * FORMATION_SIZE + FORMATION_PLAYERS
+        used = [i for i in range(11) if fmt[base + i * FORMATION_PLAYER]]
+        if len(f["places"]) > len(used):
+            raise SystemExit(f"error: formation {f['id']} has {len(used)} places")
+        for place, i in zip(f["places"], used):
+            points = place.get("points")
+            if points is None:
+                continue
+            if len(points) != FORMATION_POINTS or any(len(p) != 2 for p in points):
+                raise SystemExit(f"error: formation {f['id']}: a place has {FORMATION_POINTS} [x, y] points")
+            for j, (x, y) in enumerate(points):
+                at = base + i * FORMATION_PLAYER + 8 + 8 * j
+                if (x, y) != struct.unpack_from("<ii", fmt, at) and not all(POINT_RANGE[0] <= v <= POINT_RANGE[1] for v in (x, y)):
+                    raise SystemExit(f"error: formation {f['id']}: a point is from {POINT_RANGE[0]} to {POINT_RANGE[1]}")
+            for j, (x, y) in enumerate(points):
+                struct.pack_into("<ii", fmt, base + i * FORMATION_PLAYER + 8 + 8 * j, x, y)
 
 
 def apply_teams(team: bytearray, items: list[dict]):
@@ -576,6 +669,8 @@ def cmd_apply(args) -> int:
     apply_search(usearch, unit, get("unitno.dat"), doc.get("players", []))
     apply_techniques(cmd, doc.get("techniques", []))
     apply_teams(team, doc.get("teams", []))
+    fmt = bytearray(get("fmt.pkb", COMMON))
+    apply_formations(fmt, doc.get("formations", []))
     args.out.mkdir(parents=True, exist_ok=True)
     ini = args.out / "mod.ini"
     if not ini.exists():
@@ -586,7 +681,7 @@ def cmd_apply(args) -> int:
                                ("team.pkb", team, LOGIC), ("games.dat", games, COMMON), ("item.dat", item, LOGIC),
                                ("shop.dat", shop, LOGIC), ("usearch.dat", usearch, LOGIC),
                                ("gamerule.dat", gamerule, LOGIC), ("HeadhuntData.dat", headhunt, COMMON),
-                               ("ScoutData.dat", scout, COMMON)):
+                               ("ScoutData.dat", scout, COMMON), ("fmt.pkb", fmt, COMMON)):
         folder = localize(folder, language(rom.header.game_code))
         retail = modtool.original(rom, f"files/{folder}/{name}")
         dst = args.out / "files" / folder / name

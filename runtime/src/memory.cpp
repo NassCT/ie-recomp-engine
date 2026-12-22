@@ -1,7 +1,12 @@
 // ARM9 address space. RAM-like regions are reached through 4 KiB page tables; anything
 // without a page (MMIO, 2 KiB palette/OAM, unmapped areas) goes through the slow_* functions below.
 #include <cassert>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <map>
+#include <tuple>
+#include <unordered_map>
 
 #include "runtime.h"
 
@@ -32,6 +37,66 @@ void map_region(uint32_t first, uint32_t last, std::vector<uint8_t>& backing) {
     }
 }
 
+// --- NTR_WATCH: logs the guest accesses to a range of RAM (modding research) ----------
+//
+// NTR_WATCH=hexaddr:size (several separated by commas) takes the 4 KiB pages holding the range out
+// of the page tables, so every access to them goes through the slow_* functions below, which
+// do the access on the page's memory and log the ones inside a range: "[watch] R16 020E8954 = 0384
+// lr 021043A8". Each (access, address, lr) is logged once, with how many times it happened at the
+// end (memory_log_summary). lr is the return address of the guest function doing the access,
+// which names the function and its caller in the generated code (build/recomp-<game>/gen). A
+// developer tool: off unless set, and it slows the watched pages only.
+struct WatchRange {
+    uint32_t first, end;
+};
+std::vector<WatchRange> g_watch_ranges;
+std::unordered_map<uint32_t, uint8_t*> g_watch_pages;  // page number -> its host memory
+std::map<std::tuple<char, uint32_t, uint32_t>, uint64_t> g_watch_seen;
+
+void watch_parse() {
+    static bool parsed = false;
+    if (parsed) return;
+    parsed = true;
+    const char* text = std::getenv("NTR_WATCH");
+    if (!text) return;
+    for (const char* p = text; *p;) {
+        unsigned addr = 0, size = 0;
+        if (std::sscanf(p, "%x:%u", &addr, &size) == 2 && size > 0) g_watch_ranges.push_back({addr, addr + size});
+        const char* comma = std::strchr(p, ',');
+        if (!comma) break;
+        p = comma + 1;
+    }
+    for (const WatchRange& r : g_watch_ranges) NTR_LOG("[watch] %08X, %u bytes\n", r.first, r.end - r.first);
+}
+
+// Takes the watched pages out of the tables (after every memory_init and vram_remap).
+void watch_unmap() {
+    watch_parse();
+    for (const WatchRange& r : g_watch_ranges) {
+        for (uint32_t page = r.first >> kPageShift; page <= (r.end - 1) >> kPageShift; ++page) {
+            if (uint8_t* host = g_read_pages[page]) g_watch_pages[page] = host;
+            g_read_pages[page] = g_write_pages[page] = nullptr;
+        }
+    }
+}
+
+uint8_t* watched(uint32_t addr) {
+    if (g_watch_pages.empty()) return nullptr;
+    const auto it = g_watch_pages.find(addr >> kPageShift);
+    return it == g_watch_pages.end() ? nullptr : it->second + (addr & (kPageSize - 1));
+}
+
+void watch_note(char kind, int bits, uint32_t addr, uint32_t value) {
+    for (const WatchRange& r : g_watch_ranges) {
+        if (addr + bits / 8 <= r.first || addr >= r.end) continue;
+        const uint32_t lr = cpu().r[14];
+        if (g_watch_seen[{char(kind + bits), addr, lr}]++ == 0) {
+            NTR_LOG("[watch] %c%d %08X = %0*X lr %08X\n", kind, bits, addr, bits / 4, value, lr);
+        }
+        return;
+    }
+}
+
 }  // namespace
 
 Memory& memory() { return g_memory; }
@@ -49,6 +114,7 @@ void memory_init() {
     // Palette RAM (0x05xxxxxx, 2 KiB) and OAM (0x07xxxxxx, 2 KiB) are smaller than a 4 KiB
     // page, so their pages stay null and accesses mirror through the slow_* helpers below.
     vram_remap();  // no VRAM bank is enabled yet
+    watch_unmap();
 }
 
 // Saves the buffer contents only; the page tables are derived and rebuilt on load.
@@ -127,6 +193,11 @@ uint32_t read_word_slow(uint32_t addr) {
 }  // namespace
 
 void memory_log_summary() {
+    for (const auto& [key, count] : g_watch_seen) {
+        const auto& [kind, addr, lr] = key;
+        const bool read = kind == 'R' + 8 || kind == 'R' + 16 || kind == 'R' + 32;
+        NTR_LOG("[watch] %s %08X lr %08X: %llu times\n", read ? "read" : "write", addr, lr, (unsigned long long)count);
+    }
     if (g_unmapped_reads.suppressed || g_unmapped_writes.suppressed) {
         NTR_LOG("[mem] unmapped accesses this session: %llu reads (%llu suppressed), %llu writes (%llu suppressed)\n",
                 (unsigned long long)g_unmapped_reads.total, (unsigned long long)g_unmapped_reads.suppressed,
@@ -135,12 +206,22 @@ void memory_log_summary() {
 }
 
 uint32_t slow_read32(uint32_t addr) {
+    if (uint8_t* host = watched(addr & ~3u)) {
+        const uint32_t value = load32(host);
+        watch_note('R', 32, addr & ~3u, value);
+        return value;
+    }
     if (uint8_t* mem = small_region_data(addr)) return load32(mem + ((addr & ~3u) & kSmallRegionMask));
     if (in_io(addr)) return io_read32(addr);
     return read_unmapped(addr);
 }
 
 uint16_t slow_read16(uint32_t addr) {
+    if (uint8_t* host = watched(addr & ~1u)) {
+        const uint16_t value = uint16_t(host[0] | (host[1] << 8));
+        watch_note('R', 16, addr & ~1u, value);
+        return value;
+    }
     if (uint8_t* mem = small_region_data(addr)) {
         const uint32_t off = (addr & ~1u) & kSmallRegionMask;
         return uint16_t(mem[off] | (uint16_t(mem[off + 1]) << 8));
@@ -149,11 +230,20 @@ uint16_t slow_read16(uint32_t addr) {
 }
 
 uint8_t slow_read8(uint32_t addr) {
+    if (uint8_t* host = watched(addr)) {
+        watch_note('R', 8, addr, *host);
+        return *host;
+    }
     if (uint8_t* mem = small_region_data(addr)) return mem[addr & kSmallRegionMask];
     return uint8_t(read_word_slow(addr) >> byte_lane_shift(addr));
 }
 
 void slow_write32(uint32_t addr, uint32_t value) {
+    if (uint8_t* host = watched(addr & ~3u)) {
+        watch_note('W', 32, addr & ~3u, value);
+        store32(host, value);
+        return;
+    }
     if (uint8_t* mem = small_region_data(addr)) {
         store32(mem + ((addr & ~3u) & kSmallRegionMask), value);
         return;
@@ -163,6 +253,12 @@ void slow_write32(uint32_t addr, uint32_t value) {
 }
 
 void slow_write16(uint32_t addr, uint16_t value) {
+    if (uint8_t* host = watched(addr & ~1u)) {
+        watch_note('W', 16, addr & ~1u, value);
+        host[0] = uint8_t(value);
+        host[1] = uint8_t(value >> 8);
+        return;
+    }
     if (uint8_t* mem = small_region_data(addr)) {
         const uint32_t off = (addr & ~1u) & kSmallRegionMask;
         mem[off] = uint8_t(value);
@@ -175,6 +271,11 @@ void slow_write16(uint32_t addr, uint16_t value) {
 }
 
 void slow_write8(uint32_t addr, uint8_t value) {
+    if (uint8_t* host = watched(addr)) {
+        watch_note('W', 8, addr, value);
+        *host = value;
+        return;
+    }
     if (uint8_t* mem = small_region_data(addr)) {
         mem[addr & kSmallRegionMask] = value;
         return;

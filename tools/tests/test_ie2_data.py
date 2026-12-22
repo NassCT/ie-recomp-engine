@@ -164,11 +164,68 @@ class FieldsTest(unittest.TestCase):
         self.assertFalse(ie2_data.matches(bytes(games), bytes(team))[0]["vs_screen"])
         ie2_data.apply_matches(games, [{"id": 1, "vs_screen": True}])
         self.assertEqual(games[48 + 0x10], 0x80)
+        self.assertTrue(ie2_data.matches(bytes(games), bytes(team))[0]["opponent_filter"])  # 0x0D = 0: a story match
+        ie2_data.apply_matches(games, [{"id": 1, "opponent_filter": False}])
+        self.assertEqual(games[48 + 0x0D], 1)
+        self.assertFalse(ie2_data.matches(bytes(games), bytes(team))[0]["opponent_filter"])
         self.assertEqual(struct.unpack_from("<HI", games, 48 + 0x12), (18, 0x016E5D51))
-        for bad in ({"rule": 6}, {"rule": 0}, {"rule": 48}, {"start_half": 3}, {"vs_screen": 0}, {"music": 15}, {"script": 5}):
+        for bad in ({"rule": 6}, {"rule": 0}, {"rule": 48}, {"start_half": 3}, {"vs_screen": 0}, {"opponent_filter": 1},
+                    {"music": 15}, {"script": 5}):
             with self.assertRaises(SystemExit, msg=bad):
                 ie2_data.apply_matches(games, [{"id": 1, **bad}], gamerule)
         ie2_data.apply_matches(games, [{"id": 1, "rule": 8, "music": 18}], b"")  # unchanged: nothing to check
+
+    def test_rules(self):
+        """gamerule.dat: the objectives of each side (0x00-0x03, kind and signed count), the flags (0x06) and the
+        text (0x20) are exported; apply changes the objectives, refusing an unknown kind, a count out of 0-99
+        and an empty rule."""
+        gamerule = bytearray(ie2_data.RULE_SIZE * 2)
+        gamerule[0:4] = bytes([6, 1, 7, 0])
+        struct.pack_into("<HHH", gamerule, 6, 0x73A1, 900, 900)
+        gamerule[0x20:0x26] = b"Score!"
+        r = ie2_data.rules(bytes(gamerule))
+        self.assertEqual(len(r), 1)  # the empty record 1 is left out
+        self.assertEqual((r[0]["objectives"], r[0]["flags"], r[0]["first_half"], r[0]["text"]),
+                         ([{"kind": "lead", "count": 1}, {"kind": "hold", "count": 0}], 0x73A1, 900, "Score!"))
+        ie2_data.apply_rules(gamerule, [{"id": 0, "objectives": [{"kind": "steal", "count": 3}, {"kind": 1, "count": 1}]}])
+        self.assertEqual(bytes(gamerule[0:4]), bytes([8, 3, 1, 1]))
+        self.assertEqual(ie2_data.rules(bytes(gamerule))[0]["objectives"][1], {"kind": "goals", "count": 1})
+        for bad in ([{"kind": "win"}, {"kind": "hold"}], [{"kind": 5}, {"kind": "hold"}], [{"kind": "lead", "count": 100}, {"kind": "hold"}],
+                    [{"kind": "lead", "count": -1}, {"kind": "hold"}], [{"kind": "lead"}]):
+            with self.assertRaises(SystemExit, msg=bad):
+                ie2_data.apply_rules(gamerule, [{"id": 0, "objectives": bad}])
+        with self.assertRaises(SystemExit):
+            ie2_data.apply_rules(gamerule, [{"id": 1, "objectives": [{"kind": "lead"}, {"kind": "hold"}]}])
+        with self.assertRaises(SystemExit):
+            ie2_data.apply_rules(gamerule, [{"id": 2, "first_half": 600}])
+        self.assertEqual(bytes(gamerule[0:4]), bytes([8, 3, 1, 1]))  # the refused edits changed nothing
+
+    def test_formations(self):
+        """fmt.pkb: each place's role and its 14 (x, y) points are exported; apply moves the points of the places
+        it names, in the export's order, and refuses a point off the field or a wrong count."""
+        fmt = bytearray(ie2_data.FORMATION_SIZE)
+        fmt[5:5 + 10] = "４－４－２".encode("cp932")
+        for i, role in enumerate([1, 2, 3, 4]):
+            at = ie2_data.FORMATION_PLAYERS + i * ie2_data.FORMATION_PLAYER
+            fmt[at] = role
+            for j in range(16):
+                struct.pack_into("<ii", fmt, at + 8 + 8 * j, 100 * i + j, 4000 - j)
+        f = ie2_data.formations(bytes(fmt))[0]
+        self.assertEqual((f["id"], f["name"], f["roles"]), (1, "4-4-2", ["GK", "DF", "MF", "FW"]))
+        self.assertEqual([len(p["points"]) for p in f["places"]], [14] * 4)
+        self.assertEqual((f["places"][2]["role"], f["places"][2]["points"][1]), ("MF", [201, 3999]))
+        moved = [[x, min(4095, y + 1300)] for x, y in f["places"][3]["points"]]
+        ie2_data.apply_formations(fmt, [{"id": 1, "places": [{}, {}, {}, {"points": moved}]}])
+        self.assertEqual(ie2_data.formations(bytes(fmt))[0]["places"][3]["points"], moved)
+        self.assertEqual(ie2_data.formations(bytes(fmt))[0]["places"][1:3], f["places"][1:3])
+        self.assertEqual(struct.unpack_from("<ii", fmt, ie2_data.FORMATION_PLAYERS + 3 * ie2_data.FORMATION_PLAYER + 8 + 8 * 15),
+                         (315, 3985))  # the last two points are kept
+        ie2_data.apply_formations(fmt, [{"id": 1, "places": [{"points": [[-1000, 5000]] * 14}]}])  # a little off the field
+        for bad in ([{"points": [[0, 5120]] * 14}], [{"points": [[0, 0]] * 13}], [{"points": [[-1025, 0]] * 14}], [{}] * 5):
+            with self.assertRaises(SystemExit, msg=bad):
+                ie2_data.apply_formations(fmt, [{"id": 1, "places": bad}])
+        with self.assertRaises(SystemExit):
+            ie2_data.apply_formations(fmt, [{"id": 2, "places": []}])
 
 
 @unittest.skipUnless(PAK.exists(), "build/ie2fr.pak is missing")
@@ -193,6 +250,7 @@ class GameTest(unittest.TestCase):
             self.assertEqual(royal["members"][0], {"uid": doc["players"][20]["uid"], "number": 1, "player": "Joseph King"})
             self.assertEqual(len(doc["formations"]), 42)
             self.assertEqual(doc["formations"][0]["roles"], ["GK"] + ["DF"] * 4 + ["MF"] * 4 + ["FW"] * 2)  # 4-4-2
+            self.assertEqual(doc["formations"][0]["places"][0]["points"][:2], [[2048, 3985], [2027, 3930]])  # its goalkeeper
             for f in doc["formations"][:20]:  # "3-5-2": 3 DF, 5 MF, 2 FW
                 parts = f["name"].split("-")
                 if len(parts) == 3:
@@ -204,11 +262,19 @@ class GameTest(unittest.TestCase):
             self.assertEqual((secrets["rule"], secrets["start_half"], secrets["vs_screen"], secrets["music_track"], secrets["script"]),
                              (4, 1, True, "P11", 0x016E5D4F))
             self.assertFalse(next(m for m in doc["matches"] if m["id"] == 101)["vs_screen"])  # a 4 against 4 match
+            self.assertEqual((first["opponent_filter"], secrets["opponent_filter"]), (True, False))  # story, friendly
             ursus = next(x for x in doc["players"] if x["name"] == "Martin Ursus")
             self.assertEqual((ursus["price"], doc["transfer_prices"][ursus["price"] - 1]), (20, {"id": 20, "level": 8, "cost": 90}))
             pourer = next(x for x in doc["players"] if x["name"] == "Gerald Pourer")
             self.assertEqual(doc["search_prices"][pourer["price"] - 1], {"id": 222, "level": 14, "cost": 50})
-            self.assertEqual(next(r for r in doc["rules"] if r["id"] == 4), {"id": 4, "first_half": 1800, "time_0a": 900, "bytes_0c": [11, 11]})
+            self.assertEqual(next(r for r in doc["rules"] if r["id"] == 4),
+                             {"id": 4, "objectives": [{"kind": "goals", "count": 1}] * 2, "flags": 0x23, "first_half": 1800,
+                              "time_0a": 900, "bytes_0c": [11, 11], "text": ""})
+            first_goal = next(r for r in doc["rules"] if r["id"] == 104)  # the most used 4 against 4 rule
+            self.assertEqual((first_goal["objectives"], first_goal["text"]),
+                             ([{"kind": "lead", "count": 1}] * 2, "Marquez 1 but en premier!"))
+            defend = next(r for r in doc["rules"] if r["id"] == 88)
+            self.assertEqual(defend["objectives"], [{"kind": "hold", "count": 0}, {"kind": "lead", "count": 1}])
             self.assertEqual(doc["formations"][doc["teams"][0]["formation"] - 1]["name"], "4-4-2")  # Raimon
             self.assertEqual((doc["teams"][0]["kit"], doc["teams"][9]["kit"]), (1, 37))  # Raimon, Zeus
             names = {x["id"]: x["name"] for x in doc["items"]}
@@ -226,14 +292,16 @@ class GameTest(unittest.TestCase):
                                                      "matches": [{"id": 35, "opponent": 10},
                                                                  {"id": 63, "level": 60, "field": 0x78, "rule": 8, "start_half": 2,
                                                                   "music": 18, "script": 0x016E5D51}],
-                                                     "rules": [{"id": 4, "first_half": 600}],
+                                                     "rules": [{"id": 4, "first_half": 600},
+                                                               {"id": 104, "objectives": [{"kind": "lead", "count": 2}, {"kind": "hold"}]}],
                                                      "transfer_prices": [{"id": 20, "cost": 11}],
+                                                     "formations": [{"id": 24, "places": [{}, {"points": [[2048, 3000]] * 14}]}],
                                                      "items": [{"id": 1, "price": 5}],
                                                      "shops": [{"id": 3, "items": [1, 3]}]}))
             self.run_tool("apply", PAK, t / "edit.json", t / "mod")
             self.assertEqual(sorted(f.name for f in (t / "mod" / "files" / ie2_data.LOGIC).iterdir()),
                              ["command.dat.bps", "gamerule.dat.bps", "item.dat.bps", "shop.dat.bps", "unitbase.dat.bps"])
-            self.assertEqual(sorted(f.name for f in (t / "mod" / "files" / ie2_data.COMMON).glob("*.bps")), ["HeadhuntData.dat.bps", "games.dat.bps"])
+            self.assertEqual(sorted(f.name for f in (t / "mod" / "files" / ie2_data.COMMON).glob("*.bps")), ["HeadhuntData.dat.bps", "fmt.pkb.bps", "games.dat.bps"])
             self.run_tool("export", PAK, t / "e.json", "--mod", t / "mod")
             doc = json.loads((t / "e.json").read_text(encoding="utf-8"))
             self.assertEqual(doc["players"][1]["short"], "Marco")
@@ -243,7 +311,11 @@ class GameTest(unittest.TestCase):
             edited = next(m for m in doc["matches"] if m["id"] == 63)
             self.assertEqual((edited["rule"], edited["start_half"], edited["music"], edited["script"]), (8, 2, 18, 0x016E5D51))
             self.assertEqual(next(r for r in doc["rules"] if r["id"] == 4)["first_half"], 600)
+            self.assertEqual(next(r for r in doc["rules"] if r["id"] == 104)["objectives"],
+                             [{"kind": "lead", "count": 2}, {"kind": "hold", "count": 1}])
             self.assertEqual(doc["transfer_prices"][19], {"id": 20, "level": 8, "cost": 11})
+            emperors = doc["formations"][23]  # the Empereurs noirs' (team.pkb 0x22: 24)
+            self.assertEqual((len(emperors["places"]), emperors["places"][1]["points"][0]), (11, [2048, 3000]))
             self.assertEqual(next(x for x in doc["techniques"] if x["id"] == god_hand["id"])["power"], 99)
             self.assertEqual(next(x for x in doc["items"] if x["id"] == 1)["price"], 5)
             self.assertEqual([i["name"] for i in next(x for x in doc["shops"] if x["id"] == 3)["items"]], ["Eau minérale", "Cocktail vitaminé"])

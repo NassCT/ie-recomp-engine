@@ -163,6 +163,8 @@ def cmd_apply(args) -> int:
     d.apply_search(usearch, unit, get("unitno.dat"), doc.get("players", []))
     d.apply_techniques(cmd, doc.get("techniques", []))
     d.apply_teams(team, doc.get("teams", []))
+    fmt = bytearray(get("fmt.pkb", COMMON))
+    d.apply_formations(fmt, doc.get("formations", []))
     args.out.mkdir(parents=True, exist_ok=True)
     ini = args.out / "mod.ini"
     if not ini.exists():
@@ -173,7 +175,7 @@ def cmd_apply(args) -> int:
                                ("team.pkb", team, LOGIC), ("games.dat", games, LOGIC), ("item.dat", item, LOGIC),
                                ("shop.dat", shop, LOGIC), ("usearch.dat", usearch, LOGIC),
                                ("gamerule.dat", gamerule, LOGIC), ("HeadhuntData.dat", headhunt, COMMON),
-                               ("ScoutData.dat", scout, COMMON)):
+                               ("ScoutData.dat", scout, COMMON), ("fmt.pkb", fmt, COMMON)):
         retail = modtool.original(rom, f"files/{folder}/{name}")
         dst = args.out / "files" / folder / name
         dst.with_name(name + modtool.PATCH).unlink(missing_ok=True)

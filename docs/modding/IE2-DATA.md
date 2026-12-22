@@ -147,7 +147,13 @@ minigames' formations have 4 blocks, the rest empty.
 
 Tried in the game: moving every point of formation 2 (the opponent's of the first match) or 1 (Raimon's) 900
 nearer the other goal changes nothing in that match (same images at the kick-off and 2 000 frames later), so the
-story's first match does not place its players from `fmt.pkb`; to try again in a later match.
+story's first match does not place its players from `fmt.pkb`. In a later match they are used: the points of
+formation 24 (the Empereurs noirs', `team.pkb` 0x22) moved 1 300 nearer their own goal (all places but the
+goalkeeper, the first 14 points) leave the last match of the story the same up to the kick-off, image for image,
+and change the play from its first minute (the same inputs; without the mod, two runs give the same images all
+through the match). Which point serves when is not known yet. `ie2_data.py` and `ie1_data.py` export each place's
+role and 14 points (`formations[].places`) and apply the points of the places a JSON gives (a changed point from
+-1 024 to 5 119: a few points of the game are a little off the field, as x -1 001 or 4 106).
 `data_iz/logic/fmtsm.dat` (200 × 96 bytes) holds 11 small (x, y) byte pairs a record (the goalkeeper at (80, 160)),
 perhaps the drawings of the formations screen; not checked.
 
@@ -195,7 +201,7 @@ does not open).
 The game copies the record of the match being played to 0x020E891C (RAM), just before its rule (0x020E894C).
 `ie2_data.py` exports, for every match with an opponent, `opponent`, `level`, `field`, `rule` (the number of the
 `gamerule.dat` record, so a multiple of 4), `start_half` (1 or 2), `vs_screen` (true or false: bit 0 of 0x10),
-`music` (with `music_track`, "P11") and `script`, and applies them;
+`music` (with `music_track`, "P11"), `script` and `opponent_filter` (true when 0x0D is 0), and applies them;
 a field, a rule, a music or a script must be one that the game has (a rule record that is not empty; the field,
 music and script of another match), so that a mod never points the game at nothing.
 
@@ -203,18 +209,46 @@ music and script of another match), so that a mod never points the game at nothi
 
 256 records of 72 bytes. Records 0 to 52 (every 4th) are 11-a-side rules; 80 to 124 are the 4 against 4
 rules, with their objective: a match names its rule in `games.dat` 0x0A, a quarter of the record's number. The
-game copies the record of the match being played to 0x020E894C (RAM).
+game copies that record and the three after it (288 bytes; the three are empty in every rule of the cartridge) to
+0x020E894C (RAM), the match's work area 0x020E8720 + 0x22C (ITCM 0x01FFBA40, `0x120 * n` from the file). IE1's
+`gamerule.dat` has the same records and values.
 
 | Offset | Size | Field |
 |---|---|---|
-| 0x00 | 4 | ? (1, 1, 1, 1 in the 11-a-side rules; the kind of objective in the others) |
-| 0x06 | 2 | ? (0x1F to 0x3F, 0x23 most often; 31 in the 4 against 4 rules, perhaps their formation) |
-| 0x08 | 2 | The length of the first half: 1 800 in the 11-a-side rules. Checked in the game: the friendly match against the Services secrets (games.dat record 63) uses rule 4 (records 4 and 44 are the same; changing them to two different values shows rule 4 copied); at 600 its half time comes at 11:30 on the clock |
-| 0x0A | 2 | ? (900: perhaps the second half or extra time; not yet checked) |
-| 0x0C, 0x0D | 1, 1 | ? (11 and 11, 4 and 4). Not the players on the field: 9 and 7 in rule 4 leave the friendly match with the same players |
-| 0x20 | | The objective's text in the 4 against 4 rules |
+| 0x00 | 1 + 1 | The player's side's objective: a kind and a count (signed) |
+| 0x02 | 1 + 1 | The opponent's objective, the same way |
+| 0x04, 0x05 | 1, 1 | ? (0 or 1; 0, 4 or 6) |
+| 0x06 | 2 | Flags, tested bit by bit by the match code (getters 0x0206FEC4 to 0x0206FFB8: bits 0x02, 0x04, 0x08, 0x10, 0x20, 0x1000 and 0x4000 are "on" when set, 0x80, 0x100, 0x200 and 0x2000 when clear; 0x400 for the player's side and 0x800 for the opponent's; the game sets and clears 0x0C, 0x10 and 0x20 during a match). 0x23 in most 11-a-side rules, 0x3F, 0x323, 0x21 in others; 0x6361 in the training match, 0x73A1 in "Marquez 1 but en premier!", 0x7F81 in "Interceptez le ballon!". Read in many places of the match code, not yet named bit by bit |
+| 0x08 | 2 | The length of the first half: 1 800 in the 11-a-side rules. Checked in the game: the friendly match against the Services secrets (games.dat record 63) uses rule 4 (records 4 and 44 are the same; changing them to two different values shows rule 4 copied); at 600 its half time comes at 11:30 on the clock. In the 4 against 4 matches it is the time on their clock, in seconds: 900 is "Temps 15:00"; checked in the game, 60 in rule 92 starts a random match at "Temps 01:00" |
+| 0x0A | 2 | ? (900 in the 11-a-side rules; the same as 0x08 in the 4 against 4 ones). Not the second half: checked in the game on the last match of the story (Empereurs noirs, rule 4) with a first half of 600, the second half ends at the same time on the clock with 300 and with 900 here, every image of the match the same |
+| 0x0C, 0x0D | 1, 1 | ? (11 and 11, 4 and 4). Not the players on the field: 9 and 7 in rule 4 leave the friendly match with the same players. Never read during an 11-a-side match, from its loading to the end of the first half (`NTR_WATCH`, below) |
+| 0x0E | 1 | ? (7 in the 11-a-side rules, 0 in the others); never read during an 11-a-side match either |
+| 0x0F | 1 | ? (2 in the rules where both sides have the kind `lead`, else 0); read by the code that checks the objectives (0x0206E0E8 returns from it) |
+| 0x10 | 1 | ? (0 to 4 in the 4 against 4 rules, one value per objective text) |
+| 0x20 | | The objective's text in the 4 against 4 rules, shown under "Condition de victoire" |
 
-`ie2_data.py` exports the rules in use (`rules`: `first_half`, `time_0a`, `bytes_0c`) and applies `first_half`.
+The kinds of objectives, read by the match code with 0x0206FFCC (the kind, byte `2 * side`) and 0x0206FFD4 (the
+count, signed byte `2 * side + 1`), named here from the texts of the rules that use them. Checked in the game: a random
+4 against 4 match in the forest of Mount Fuji (rule 92, "Interceptez le ballon!": `steal` 1 against `hold`), first half
+set to 60 ("Temps 01:00"), Raimon not touching the ball: "Défi perdu!" at 00:00; with the objectives turned round
+(`hold` against `steal` 99) and everything else the same, "Défi remporté!" and "Victoire!" at 00:00.
+
+| Kind | Name in `ie2_data.py` | Rules |
+|---|---|---|
+| 1 | `goals` | count 1 on both sides: the 11-a-side matches and the training match (the most goals when time is up) |
+| 6 | `lead` | lead by *count* goals: "Marquez 1 but en premier!" (1 and 1), "Gagnez avec 2 buts d'écart!" (2 and 2), "Marquez 1 but avant la fin!" (the player's side) |
+| 7 | `hold` | count 0: still standing when time runs out; the other side of "Marquez 1 but avant la fin!", "Interceptez le ballon!", and the player's side of "Défendez le but jusqu'au bout!" and "Conservez le ballon!" |
+| 8 | `steal` | take the ball *count* times: "Interceptez le ballon!" (the player's side), the opponent of "Conservez le ballon!" |
+
+How the readers were found: `NTR_WATCH=020E891C:336` (DEVELOPMENT.md) logs every read and write of the match's record
+and rule. During the match against the false Empereurs noirs (record of the story with rule 4), from its loading to
+9 minutes of play, the game read 0x00-0x03 (through 0x0206FFCC), 0x04, 0x05, 0x06 (in more than forty places), 0x08
+and 0x0A, and never 0x0C, 0x0D or 0x0E; to the end of a first half shortened by a mod, 0x0F once as well.
+
+`ie2_data.py` (and `ie1_data.py`) exports the rules in use (`rules`: `objectives`, two `{"kind", "count"}`, the
+player's side first; `flags`; `first_half`; `time_0a`; `bytes_0c`; `text`) and applies `first_half` and
+`objectives` (a kind of the table, or its number, and a count from 0 to 99). The text is not changed with them: a
+mod that gives a rule another objective changes its text with `tools/ie2_text.py`.
 
 ## Items: `data_iz/logic/fr/item.dat`
 

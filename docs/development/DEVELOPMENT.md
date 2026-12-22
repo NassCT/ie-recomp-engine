@@ -619,6 +619,12 @@ Environment variables:
     (polygons, GX `BOX_TEST` and `Sprite3D_IsOnScreen` widescreen stats every 60 buffer swaps);
   - `NTR_LOG_DETAIL` / `NTR_DIAGNOSTIC` (also enabled when `NTR_PACING_LOG` is set): record raw `SDL_GetError()` details for non-fatal fallback paths (`host.cpp` via `log_detail`, `ui.cpp`, `gpu3d.cpp`), kept off by default so normal session logs stay free of RecompLauncher Troubleshoot false positives;
   - `NTR_PEEK=address:size` prints game memory every frame;
+  - `NTR_WATCH=address:size,...` (hex address, size in bytes; any build) logs who reads and writes that RAM:
+    `[watch] R16 020E8954 = 0708 lr 0210A3B4`, once per access, address and `lr`, with the counts when the game
+    quits. `lr` is the return address of the guest function doing the access (the caller of a small getter), to look
+    up in the generated code (`build/recomp-<game>/gen`); a function that uses `r14` for something else shows a
+    meaningless `lr`. Only the 4 KiB pages of the range are slowed. This is how the readers of a table copied in
+    memory (a match's rule, `docs/modding/IE2-DATA.md`) are found;
   - `NTR_POKE=first-last:address=byte;...` (hex address and byte) writes that byte every frame of the range, to test a
     hypothesis without recompiling;
   - `NTR_PROFILE=start-end` (only in the `--trace` build) counts the functions called in those frames.

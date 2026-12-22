@@ -39,6 +39,22 @@ class MemoryLogCapTest(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertIn("ok", run.stdout)
 
+    def test_watch(self):
+        """NTR_WATCH logs the accesses to a range of RAM, once per place, and keeps the RAM working."""
+        src = ROOT / "runtime" / "src"
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / ("memory_watch_test.exe" if os.name == "nt" else "memory_watch_test")
+            build = subprocess.run(
+                [_compiler(), "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror",
+                 "-I", ROOT / "runtime" / "include", "-I", src,
+                 src / "memory.cpp", src / "io.cpp",
+                 ROOT / "tools" / "tests" / "cpp" / "memory_watch_test.cpp", "-o", exe],
+                capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            run = subprocess.run([exe], capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok", run.stdout)
+
     def test_session_log_file_ceiling(self):
         src = ROOT / "runtime" / "src"
         with tempfile.TemporaryDirectory() as tmp:

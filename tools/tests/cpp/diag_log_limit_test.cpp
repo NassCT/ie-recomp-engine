@@ -1,12 +1,19 @@
 // Session log file size ceiling in runtime/src/diag.cpp (roadmap 1.7.c-23), compiled and
 // run by tools/tests/test_memory_log.py with NTR_LOG_FILE and NTR_LOG_MAX_BYTES set.
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <string>
 
 #include <ntr/runtime.h>
 
 #include "runtime.h"
+
+// diag.cpp reads its variables with SDL_getenv when SDL3's headers are installed; the test is
+// linked without SDL, so it gets the C library's getenv under that name.
+#if __has_include(<SDL3/SDL_stdinc.h>)
+extern "C" const char* SDL_getenv(const char* name) { return std::getenv(name); }
+#endif
 
 namespace ntr {
 
