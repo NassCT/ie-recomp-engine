@@ -65,6 +65,19 @@ std::vector<NitroOverlay> nitro_overlays(const RomImage& rom);
 // The overlay's contents as they are in RAM once loaded (decompressed); empty on error.
 std::vector<uint8_t> nitro_overlay_image(const RomImage& rom, const NitroOverlay& ov);
 
+// --- ARM9 main program -------------------------------------------------------------------
+
+// The main program as it is in RAM before the start code runs: decompressed, with the blocks it
+// copies elsewhere (autoload: ITCM, DTCM) and their list behind it.
+struct NitroProgram {
+    std::vector<uint8_t> image;
+    uint32_t ram_address = 0;
+    uint32_t packed_end_at = 0;  // where the image keeps the end of the compressed part (0: nothing to decompress)
+    uint32_t data_end = 0;       // where the program ends and the autoload blocks begin
+};
+// False when the program cannot be read (no module parameters, bad compression).
+bool nitro_main_program(const RomImage& rom, NitroProgram& program);
+
 // Decompresses backwards-LZ data in place. Returns false if the data is not valid BLZ.
 bool blz_decompress(std::vector<uint8_t>& data);
 

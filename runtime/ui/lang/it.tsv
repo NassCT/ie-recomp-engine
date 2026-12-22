@@ -611,6 +611,12 @@ How fast the letters of a dialogue appear. Instant shows each page at once.	La v
 As in the game	Come nel gioco
 Fast	Veloce
 Instant	Istantaneo
+Your adventure begins.	La tua avventura comincia.
+Your online save could not be read, so the game did not start.	Non è stato possibile leggere il tuo salvataggio online: il gioco non è partito.
+Your progress was not replaced. Close the game everywhere else, then start it online again. If this message comes back, ask for help on our Discord.	I tuoi progressi non sono stati sostituiti. Chiudi il gioco ovunque altro, poi avvialo di nuovo online. Se questo messaggio ritorna, chiedi aiuto sul nostro Discord.
+: the main program must keep its size	: il programma principale deve mantenere la sua dimensione
+ (only the main program's data can change)	 (possono cambiare solo i dati del programma principale)
+ is the game's own program, which a mod cannot contain: ship arm9.bin.bps	 è il programma del gioco, che una mod non può contenere: distribuisci arm9.bin.bps
 Languages translated by players. What they lack shows in English.	Lingue tradotte dai giocatori. Ciò che manca appare in inglese.
 Translations	Traduzioni
 Close	Chiudi

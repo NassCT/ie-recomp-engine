@@ -23,8 +23,6 @@ constexpr uint32_t kIe2EventRunningOffset = 0x6A88u;        // IsRunning 0x02052
 constexpr uint32_t kIe2EventStateOffset = 0x6A9Cu;          // (IE1 +0x6A78)
 constexpr uint32_t kBeefAppAddr = 0x020C44C0u;              // g_app, IE1 0x020C4B00 (0x0203E400)
 constexpr uint32_t kBeefSceneMgrPtrAddr = kBeefAppAddr + 0x30u;
-constexpr uint32_t kBeefTitleFlagsAddr = 0x020C4A14u;       // IE1 0x020C5014 (start 0x0203EC9C)
-constexpr uint32_t kIe2TitleCursorOffset = 0xC2u;           // IE1 +0xC0 (the start writes 6 there)
 constexpr uint32_t kBeefG3dGlbAddr = 0x020BF338u;           // NNS_G3dGlb, IE1 0x020BF978 (0x0202BC70)
 // CharacterManager: GetEntity 0x020883A4 reads the count at +0x38 and the handles at +0x28,
 // GetSlot 0x02087AE8 the entities at +0x40 (IE1: +0x28, +0x18, +0x30); stride 0xD4 and the
@@ -113,8 +111,6 @@ Ie1OverworldAddresses ie2_overworld_addresses(Cartridge cartridge) noexcept {
 Ie1BootAddresses ie2_boot_addresses(Cartridge) noexcept {
     Ie1BootAddresses a;
     a.app_addr = kBeefAppAddr;
-    a.title_flags_addr = kBeefTitleFlagsAddr;
-    a.title_cursor_offset = kIe2TitleCursorOffset;
     return a;
 }
 

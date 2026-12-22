@@ -155,6 +155,7 @@ int run_game_main(const std::vector<std::string>& args, const std::string& expli
         return 1;
     }
     ntr::host_set_cartridge_icon();
+    ntr::online_start_install_hooks();
     ntr::mods_apply();
     ntr::boot();
 }

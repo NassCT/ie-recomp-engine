@@ -1,11 +1,12 @@
 // Starts the game the way the DS firmware boots a cartridge: the ARM9 binary (left
-// compressed; the game's crt0 unpacks it) and the ROM header go to main RAM, the system
+// compressed; the game's crt0 unpacks it, or already unpacked when a mod changes its data) and the ROM header go to main RAM, the system
 // area the firmware fills in is set up, and execution begins at the ARM9 entry point.
 #include <cstdlib>
 #include <vector>
 
 #include "fiber.h"
 #include "pxi.h"
+#include "online_start.h"
 #include "runtime.h"
 
 namespace ntr {
@@ -100,17 +101,23 @@ void arm9_main(void* arg) {
     const uint32_t arm9_rom_offset = rom_read32(0x20);
     const uint32_t arm9_entry = rom_read32(0x24);
     const uint32_t arm9_load_addr = rom_read32(0x28);
-    const uint32_t arm9_size = rom_read32(0x2C);
+    uint32_t arm9_size = rom_read32(0x2C);
 
     memory_init();
     gpu_init();
     gpu3d_init();
-    load_from_rom(arm9_rom_offset, arm9_load_addr, arm9_size);
+    if (const std::vector<uint8_t>* program = mods_main_program()) {
+        arm9_size = uint32_t(program->size());
+        guest_copy_in(arm9_load_addr, program->data(), arm9_size);
+    } else {
+        load_from_rom(arm9_rom_offset, arm9_load_addr, arm9_size);
+    }
     load_from_rom(0, kHeaderCopyAddr, kHeaderCopySize);
     write_firmware_leftovers();
 
     trace_install();
     arm7_boot();
+    host_online_check_save();
     fiber_init_main();
 
     cpu_reset(0x1F);  // System mode with IRQ and FIQ masked

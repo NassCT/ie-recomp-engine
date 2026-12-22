@@ -63,7 +63,7 @@ bool to_local_time(std::time_t when, std::tm& out) {
 }
 
 // What the main fiber has to do at the next hand-over.
-enum class Request { None, Save, Load, RewindCapture, RewindStep, GoalReplayBegin, GoalReplaySync, GoalReplayEnd };
+enum class Request { None, Save, Load, RewindCapture, RewindStep, GoalReplayBegin, GoalReplaySync, GoalReplayEnd, FreshKeep, FreshLoad };
 Request g_request = Request::None;
 int g_request_slot = 1;
 
@@ -759,6 +759,40 @@ std::string savestate_describe(int slot) {
     return text;
 }
 
+// --- the freshly started game ---------------------------------------------------------------
+//
+// Online, a return to the title or a console reset goes back to the game as it was once started,
+// kept in memory: nothing of the match, the scene or the threads that asked for it is left.
+namespace {
+std::vector<uint8_t> g_fresh;
+FreshState g_fresh_status = FreshState::None;
+
+void fresh_keep() {
+    StateIo io(g_fresh, false, true);
+    serialize_all(io);
+    g_fresh_status = io.ok() ? FreshState::Kept : FreshState::Unavailable;
+    if (io.ok()) NTR_LOG("[state] the started game is kept (%zu KiB)\n", g_fresh.size() >> 10);
+    else NTR_LOG("[state] the started game cannot be kept: %s\n", io.error().c_str());
+}
+
+void fresh_load() {
+    std::vector<uint8_t> payload = g_fresh;
+    std::string error;
+    if (!apply_payload(payload, error, true)) {
+        NTR_LOG("[state] the started game cannot be loaded: %s\n", error.c_str());
+        g_fresh_status = FreshState::Unavailable;
+        return;
+    }
+    rtc_start_now();  // the game's clock goes back with it: it tells the time of today again
+    rewind_clear();
+    g_savestate_loaded = true;
+}
+}  // namespace
+
+FreshState fresh_state() { return g_fresh_status; }
+void fresh_state_request_keep() { post_request(Request::FreshKeep); }
+void fresh_state_request_load() { post_request(Request::FreshLoad); }
+
 void savestate_poll() {
     g_resume_fiber = fiber_current();
     fiber_switch(g_main_fiber);
@@ -780,6 +814,8 @@ void savestate_run(Fiber* game) {
             case Request::GoalReplayBegin: goal_replay_begin(); break;
             case Request::GoalReplaySync: goal_replay_sync(); break;
             case Request::GoalReplayEnd: goal_replay_end(); break;
+            case Request::FreshKeep: fresh_keep(); break;
+            case Request::FreshLoad: fresh_load(); break;
             case Request::None: break;
         }
     }

@@ -77,6 +77,10 @@ Health image_health(const Image& image);
 // match replay's sum may be wrong. True as well for a blank chip and for a game without a layout.
 bool image_usable(const Image& image);
 
+// Nothing was ever saved: a blank chip, or the header alone. A save marked as unused while its data
+// is there is not blank (the game itself marks a save it finds damaged that way).
+bool image_blank(const Image& image);
+
 // The checksums of the game inside an image, computed again (after a change of its fields).
 void fix_checksums(Image& image, const SaveLayout& layout);
 

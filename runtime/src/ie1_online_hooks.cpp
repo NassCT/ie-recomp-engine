@@ -2284,11 +2284,10 @@ bool parse_online_save_status(std::string_view json, OnlineSaveStatus& out) {
     return true;
 }
 
-// --- Online boot (docs/online/IE1-ONLINE-BOOT.md) -----------------------------------------
+// --- Online start (docs/online/IE1-ONLINE-BOOT.md) -----------------------------------------
 
 namespace {
 constexpr uint32_t kYeefAppAddr = 0x020C4B00u;         // g_app (literal at 0x0203ECC0)
-constexpr uint32_t kYeefTitleFlagsAddr = 0x020C5014u;  // title flags (literal at 0x0203ECD0)
 constexpr uint32_t kIe1AppRequestedOffset = 0x08u;
 constexpr uint32_t kIe1AppCurrentOffset = 0x0Cu;
 constexpr uint32_t kIe1AppSceneMgrOffset = 0x30u;
@@ -2311,7 +2310,6 @@ Ie1BootAddresses ie1_boot_addresses(Cartridge cartridge) noexcept {
     }
     Ie1BootAddresses a;
     a.app_addr = apply_shift(kYeefAppAddr, shift);
-    a.title_flags_addr = apply_shift(kYeefTitleFlagsAddr, shift);
     return a;
 }
 
@@ -2334,64 +2332,6 @@ bool read_ie1_app_state(const Arm9RamView& ram, const Ie1BootAddresses& addrs, I
     return true;
 }
 
-void Ie1OnlineBoot::start() noexcept {
-    phase_ = Phase::Starting;
-    frames_ = 0;
-    pressed_at_ = 0;
-}
-
-Ie1OnlineBoot::Step Ie1OnlineBoot::tick(const Ie1AppState& st) noexcept {
-    Step step;
-    if (phase_ == Phase::Off) return step;
-    if (!active()) {
-        // In the world (or handed back): the game going back to its title screen by itself
-        // (end credits, a game over, its own restart) starts the way back into the world.
-        if (phase_ == Phase::InWorld && st.valid && st.requested_mode == 0 &&
-            (st.current_mode == kIe1AppModeTitle || st.current_mode == kIe1AppModeStartup)) {
-            start();
-        } else {
-            return step;
-        }
-    }
-    frames_++;
-    if (!st.valid) return step;
-    if (st.current_mode == kIe1AppModeStory || st.requested_mode == kIe1AppModeStory ||
-        st.current_mode == kIe1AppModeMatch) {
-        phase_ = Phase::InWorld;
-        entries_++;
-        return step;
-    }
-    if (frames_ > kIe1OnlineBootTimeoutFrames) {
-        phase_ = Phase::GaveUp;
-        return step;
-    }
-    if (st.requested_mode != 0) return step;  // switching modes
-    if (st.current_mode == kIe1AppModeStartup) {
-        // Started without the reset parameter (or after the end credits): A skips the intro
-        // movie and « Press Start » (the publisher logos cannot be skipped).
-    } else if (st.current_mode != kIe1AppModeTitle) {
-        return step;
-    } else if (st.top_scene == kIe1TitleSceneMenu) {
-        // The menu reads its cursor once, when it appears: « Continue » (the game keeps « New
-        // game » when there is no save).
-        step.write_cursor = true;
-        step.cursor = kIe1TitleCursorContinue;
-    } else if (st.top_scene == kIe1TitleSceneFiles) {
-        phase_ = Phase::Continuing;
-    } else if (st.top_scene == kIe1TitleSceneNameEntry) {
-        phase_ = Phase::NewGame;  // no save: the player names the save file and plays the opening
-        return step;
-    } else if (phase_ == Phase::Continuing) {
-        phase_ = Phase::GaveUp;  // a screen the autopilot does not know: the player has the controls
-        return step;
-    } else {
-        return step;  // the title's own animations
-    }
-    if (frames_ - pressed_at_ >= kIe1OnlineBootPressEvery) pressed_at_ = frames_;
-    if (frames_ - pressed_at_ < kIe1OnlineBootPressFrames) step.buttons = kDsButtonA;
-    return step;
-}
-
 uint16_t ie1_online_filter_buttons(uint16_t buttons, const Ie1AppState& app,
                                    const Ie1OverworldSnapshot& overworld) noexcept {
     if ((buttons & kDsButtonStart) && app.valid && app.current_mode == kIe1AppModeStory && overworld.in_overworld &&
@@ -2399,18 +2339,6 @@ uint16_t ie1_online_filter_buttons(uint16_t buttons, const Ie1AppState& app,
         buttons = static_cast<uint16_t>(buttons & ~kDsButtonStart);
     }
     return buttons;
-}
-
-const char* ie1_online_boot_phase_name(Ie1OnlineBoot::Phase phase) noexcept {
-    switch (phase) {
-        case Ie1OnlineBoot::Phase::Off: return "off";
-        case Ie1OnlineBoot::Phase::Starting: return "starting";
-        case Ie1OnlineBoot::Phase::Continuing: return "continuing";
-        case Ie1OnlineBoot::Phase::InWorld: return "in the world";
-        case Ie1OnlineBoot::Phase::NewGame: return "new game";
-        case Ie1OnlineBoot::Phase::GaveUp: return "handed back";
-    }
-    return "?";
 }
 
 // --- Automatic save (docs/online/IE1-ONLINE-SAVE.md) ---------------------------------------

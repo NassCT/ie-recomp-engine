@@ -138,7 +138,9 @@ void rtc_state(StateIo& io) {
     g_origin.text = loaded;
 }
 
-void arm7_rtc_init() {
+namespace {
+
+void set_origin() {
     const char* env = std::getenv("NTR_RTC");
     const std::string requested = env ? std::string(env) : g_origin.from_replay;
     bool parsed = false;
@@ -163,6 +165,17 @@ void arm7_rtc_init() {
     std::strftime(formatted, sizeof formatted, "%Y-%m-%d %H:%M:%S", &g_origin.when);
     g_origin.text = formatted;
     NTR_LOG("[rtc] clock starts at %s\n", formatted);
+}
+
+}  // namespace
+
+void rtc_start_now() {
+    set_origin();
+    store_reading(true, true);
+}
+
+void arm7_rtc_init() {
+    set_origin();
     replay_start(g_origin.text);
 
     // The firmware leaves a reading in place before the game starts.

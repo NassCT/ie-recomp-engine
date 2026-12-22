@@ -154,6 +154,7 @@
 #include <ntr/ie1_sprite_sheet.h>
 #include <ntr/ie2_online_hooks.h>
 #include <ntr/nitro.h>
+#include <ntr/online_start.h>
 #include <ntr/runtime.h>
 #include <ntr/ui.h>
 
@@ -167,6 +168,7 @@
 #include "res_auto.h"
 #include "known_dumps.h"
 #include "mods_native.h"
+#include "online_start.h"
 #include "pxi.h"
 #include "game_files.h"
 #include "runtime.h"
@@ -674,19 +676,19 @@ online::FairPlayNotices g_fair_play;       // Online: the card that tells a bloc
 // savestates, auto A, NTR_POKE and the menu's Restart are off for everyone. Solo: false.
 bool online_rules() { return g_online.is_active(); }
 
-// The online start (docs/online/IE1-ONLINE-BOOT.md): straight into the world, without the logos,
-// the intro movie, the title screen or the file menu, and START on the overworld does not open
-// the game's « Quit? » box. On for an online session of a European IE1 cartridge, and with
-// NTR_ONLINE_BOOT_TEST=1 without a server (development only). Solo: off, the game is untouched.
+// The online start (docs/online/IE1-ONLINE-BOOT.md): the world is opened from our save state by
+// online_start.cpp, with none of the game's title or file screens; here, the loading card, and
+// START on the overworld does not open the game's « Quit? » box. On for an online session of a
+// cartridge it knows, and with NTR_ONLINE_BOOT_TEST=1 without a server (development only). Solo:
+// off, the game is untouched.
 struct OnlineBoot {
     bool on = false;
-    online::Ie1OnlineBoot pilot;
+    online::OnlineStart start;
     online::Ie1BootAddresses addrs;
     online::Ie1OverworldAddresses world;
     online::Ie1AppState app;
     online::Ie1OverworldSnapshot overworld;
-    uint16_t buttons = 0;  // the autopilot's buttons this frame
-    online::Ie1OnlineBoot::Phase logged = online::Ie1OnlineBoot::Phase::Off;
+    online::OnlineStart::Phase logged = online::OnlineStart::Phase::Off;
 } g_boot;
 
 bool online_boot_test() {
@@ -711,6 +713,7 @@ struct AutoSave {
     bool claimed_early = false;    // its write was seen while the card write was still running
     bool logged_place = false;     // the first calm frame in the world is logged (map, position)
     bool save_screen = false;      // the game's own save screen is open (a notice says it saves by itself)
+    uint64_t told_until_ns = 0;    // the same notice, after a press on the field menu's « Save »
     uint64_t interval_secs = 0;
     uint64_t game_writes_seen = 0;
     uint64_t shown_until_ns = 0;   // the « Saved » notice
@@ -1154,16 +1157,15 @@ uint16_t player_buttons() {
     const uint16_t turbo = auto_a() && (g_clock.frame / 3) % 2 == 0 ? uint16_t(bit(0)) : uint16_t(0);
     const uint16_t held = g_in.buttons | g_auto.buttons | turbo;
     if (!g_boot.on) return held;
-    // Online start: the autopilot has the controls until the player is in the world; then START
-    // on the free overworld does nothing (the game's « Quit? » box).
-    if (g_boot.pilot.active()) return g_boot.buttons;
+    // Behind the loading card the game sees no button; then START on the free overworld does
+    // nothing (the game's « Quit? » box).
+    if (g_boot.start.loading()) return 0;
     return online::ie1_online_filter_buttons(held, g_boot.app, g_boot.overworld);
 }
 
-// The player's stylus. The online start's autopilot has the controls: the stylus does not reach
-// the game either.
+// The player's stylus. It does not reach the game behind the online start's loading card either.
 bool player_pen() {
-    if (g_boot.on && g_boot.pilot.active()) return false;
+    if (g_boot.on && g_boot.start.loading()) return false;
     return g_in.touching || g_auto.touch || g_stylus.pen;
 }
 
@@ -3978,8 +3980,7 @@ void tick_online() {
 }
 
 // The online start, once a frame (docs/online/IE1-ONLINE-BOOT.md): the game's application state,
-// the autopilot's step (the title menu's cursor, the buttons) and, in the world, the overworld
-// state that START is filtered with.
+// the loading card and, in the world, the overworld state that START is filtered with.
 void tick_online_boot() {
     if (!g_boot.on) return;
     online::Arm9RamView ram;
@@ -3987,20 +3988,20 @@ void tick_online_boot() {
     ram.main_ram = main_ram.data();
     ram.main_ram_size = main_ram.size();
     online::read_ie1_app_state(ram, g_boot.addrs, g_boot.app);
-    const online::Ie1OnlineBoot::Step step = g_boot.pilot.tick(g_boot.app);
-    if (step.write_cursor) wr8(g_boot.addrs.title_flags_addr + g_boot.addrs.title_cursor_offset, step.cursor);
-    g_boot.buttons = step.buttons;
+    g_boot.start.tick(g_boot.app, online_start_fade(0), online_start_fade(1));
+    online_start_name_tick();
     g_boot.overworld = online::Ie1OverworldSnapshot{};
-    if (!g_boot.pilot.active() && g_boot.app.current_mode == online::kIe1AppModeStory) {
+    if (!g_boot.start.loading() && g_boot.app.current_mode == online::kIe1AppModeStory) {
         ram.active_main_overlay = g_boot.world.presence_overlay_area ? overlay_at(g_boot.world.presence_overlay_area) : -1;
         ram.active_movie_overlay = g_boot.world.movie_overlay_area ? overlay_at(g_boot.world.movie_overlay_area) : -1;
         online::read_ie1_overworld_from_ram(ram, g_boot.world, g_boot.overworld);
     }
-    const online::Ie1OnlineBoot::Phase phase = g_boot.pilot.phase();
+    const online::OnlineStart::Phase phase = g_boot.start.phase();
     if (phase != g_boot.logged) {
         g_boot.logged = phase;
-        NTR_LOG("[online] start: %s (frame %llu, %llu frames since the start)\n", online::ie1_online_boot_phase_name(phase),
-                (unsigned long long)g_clock.frame, (unsigned long long)g_boot.pilot.frames());
+        NTR_LOG("[online] start: %s (frame %llu, %llu frames%s)\n", online::online_start_phase_name(phase),
+                (unsigned long long)g_clock.frame, (unsigned long long)g_boot.start.frames(),
+                g_boot.start.timed_out() ? ", the time limit" : "");
     }
 }
 
@@ -4101,7 +4102,7 @@ void tick_online_autosave() {
         g_autosave.last_state = st;
     }
     online::Ie1AutoSaveInput in;
-    in.story_mode = !g_boot.pilot.active() && g_boot.app.valid && g_boot.app.current_mode == online::kIe1AppModeStory &&
+    in.story_mode = !g_boot.start.loading() && g_boot.app.valid && g_boot.app.current_mode == online::kIe1AppModeStory &&
                     g_boot.app.requested_mode == 0;
     in.in_overworld = g_boot.overworld.in_overworld;
     in.busy = g_boot.overworld.busy;
@@ -5186,6 +5187,7 @@ std::vector<ui::OnlineChatLine> online_chat_lines(uint64_t now_ms) {
 // launcher uploads it), and the launcher's answer read back once a second for the menu.
 void online_save_write_signal(online::OnlineSaveReason reason) {
     if (g_onl.signal_path.empty()) return;
+    if (online_save_blank(card_save_data())) return;  // a new character that has saved nothing yet
     const std::string body = online::online_save_signal_json(++g_onl.save_seq, reason, unix_now_ms(), g_onl.map_id,
                                                              card_save_writes());
     const std::string tmp = g_onl.signal_path + ".tmp";
@@ -5428,14 +5430,14 @@ void draw_imgui_overlays() {
     const bool draw_badge = online_hud.visible && !badge_quiet;
     const bool draw_online = online_rules();  // the chat, the players, the online menu
     const bool draw_mods = !mods_native_draws().empty();  // native mods' overlays (ie_mod_api.h)
-    const bool draw_loading = g_boot.on && g_boot.pilot.active();  // the online start's card
+    const bool draw_loading = g_boot.on && g_boot.start.loading();  // the online start's card
     // The automatic save's « Saved » (2.5 s, sliding in and out over 0.25 s).
     float saved_shown = 0;
     if (g_autosave.on && now < g_autosave.shown_until_ns) {
         const double in = (now - g_autosave.shown_since_ns) / 1e9, out = (g_autosave.shown_until_ns - now) / 1e9;
         saved_shown = float(std::clamp(std::min(in, out) / 0.25, 0.0, 1.0));
     }
-    const bool draw_saved = saved_shown > 0 || (g_autosave.on && g_autosave.save_screen);
+    const bool draw_saved = saved_shown > 0 || (g_autosave.on && (g_autosave.save_screen || now < g_autosave.told_until_ns));
     // The speedrun timer (Solo) and the card of the last match's statistics (12 s, sliding).
     const bool draw_timer = !online_rules() && g_app.config.get_bool("ui", "speedrun_timer");
     constexpr double kCardS = 12;
@@ -5486,7 +5488,10 @@ void draw_imgui_overlays() {
         }
     }
     if (draw_loading) {  // under the badge: the connection's state stays readable
-        ui::online_loading(L("Entering the world"), L("Your online save is loading: you will be where you last saved."),
+        ui::online_loading(L("Entering the world"),
+                           online_save_blank(card_save_data())
+                               ? L("Your adventure begins.")
+                               : L("Your online save is loading: you will be where you last saved."),
                            double(now) / 1e9);
     }
     if (draw_badge) {  // first: the other notices go over it
@@ -7664,6 +7669,12 @@ uint32_t g_reset_parameter = 0;
 }  // namespace
 
 void host_request_reset(uint32_t parameter) {
+    if (g_boot.on && fresh_state() == FreshState::Kept) {  // online: the world again, the window stays
+        NTR_LOG("[online] start: the game starts again in the world\n");
+        host_online_loading();
+        fresh_state_request_load();
+        return;
+    }
     NTR_LOG("[host] the game resets the system (parameter %08X)\n", parameter);
     // Stored in host state and forwarded to the relaunched child via SDL_Environment (no
     // parent-process environment mutation while worker threads are active).
@@ -7879,19 +7890,64 @@ bool host_init() {
     return true;
 }
 
+// This session starts straight in the world (docs/online/IE1-ONLINE-BOOT.md).
+bool host_online_start(online::Cartridge& cart) {
+    return host_online_session() && online::is_online_cartridge(game_version().game_code, cart);
+}
+
 // The reset parameter of the first start when the launcher gave none (boot.cpp): online, the one
-// the game's wireless mode leaves, so that it opens on its title menu (docs/online/IE1-ONLINE-BOOT.md).
+// the game's wireless mode leaves, so that its startup mode is never asked for.
 uint32_t host_boot_reset_parameter() {
     online::Cartridge cart{};
-    if (!(g_online.is_active() || online_boot_test())) return 0;
-    if (!online::is_online_cartridge(game_version().game_code, cart)) return 0;
+    if (!host_online_start(cart) || !online_start_ready()) return 0;
     g_boot.on = true;
     g_boot.addrs = online::online_boot_addresses(cart);
     g_boot.world = online::online_overworld_addresses(cart);
-    g_boot.pilot.start();
-    NTR_LOG("[online] start: straight into the world, as Continue does\n");
+    g_boot.start.begin();
     start_online_autosave(cart);
     return online::kIe1OnlineBootResetParameter;
+}
+
+void host_online_loading() {
+    g_boot.start.begin();
+    if (g_autosave.quit_reason.empty()) g_autosave.policy.start(g_autosave.interval_secs * 60);  // nothing under way
+}
+
+bool host_online_menu_save() {
+    if (!g_autosave.on) return false;
+    g_autosave.policy.request(online::Ie1AutoSave::Reason::Interval);  // as soon as the menu is closed
+    g_autosave.told_until_ns = SDL_GetTicksNS() + 3'000'000'000ull;
+    return true;
+}
+
+std::string host_online_name() {
+    if (g_online.is_active()) return g_online.local_name();
+    const char* name = online_boot_test() ? std::getenv("NTR_ONLINE_BOOT_NAME") : nullptr;
+    return name ? name : "";
+}
+
+bool host_online_name_expected() { return g_online.is_active(); }
+
+void host_online_check_save() {
+    if (g_boot.on && !online_save_readable(card_save_data())) host_online_refuse_save();
+}
+
+// The save cannot be used: the player is told, and nothing is played, written or sent.
+void host_online_refuse_save() {
+    NTR_LOG("[online] start: the online save cannot be read: the game stops, nothing is written\n");
+    g_autosave.on = false;
+    g_online.stop();
+    if (!g_app.headless) {
+        const std::string text = std::string(L("Your online save could not be read, so the game did not start.")) + "\n\n" +
+                                 L("Your progress was not replaced. Close the game everywhere else, then start it online again. If this "
+                                   "message comes back, ask for help on our Discord.");
+        setup_alert(SDL_MESSAGEBOX_ERROR, text);
+    }
+    session_end("online save unreadable");
+    log_close();
+    shutdown_runtime_workers();
+    if (!g_app.headless) shutdown_sdl();
+    std::exit(3);
 }
 
 bool host_first_run(const std::string& nds_path, const std::string& dir, std::string& pak_path) {

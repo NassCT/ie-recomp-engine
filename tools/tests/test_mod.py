@@ -166,6 +166,87 @@ class CheckTest(ModTest):
         self.assertEqual(mod.original(rom, "files/DATA/two.bin"), b"second file")
 
 
+class Arm9Test(ModTest):
+    """arm9.bin.bps: the data of the main program, only as a patch."""
+    def setUp(self):
+        super().setUp()
+        self.folder = self.root / "arm9"
+        mod.cmd_new(ns(dir=self.folder))
+        self.original = self.rom().arm9_decompressed()
+        patcher = mock.patch.object(mod, "_START_AREA", 16)  # the synthetic program is tiny
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def changed(self, at: int) -> bytes:
+        data = bytearray(self.original)
+        data[at] ^= 0xFF
+        return bytes(data)
+
+    def check(self, data: bytes) -> list[str]:
+        (self.folder / "arm9.bin").write_bytes(data)
+        mod.cmd_patch(ns(dir=self.folder, image=self.retail))
+        errors, _ = mod.check(self.folder, self.rom())
+        return errors
+
+    def test_a_whole_arm9_is_refused(self):
+        for rel in ("arm9.bin", "ARM9.BIN", "extra/arm9.bin", "files/arm9.bin"):
+            whole = self.folder / rel
+            whole.parent.mkdir(exist_ok=True)
+            whole.write_bytes(self.changed(-1))
+            with self.assertRaises(ValueError):
+                mod.pack(self.folder, self.root / "arm9.zip")
+            self.assertFalse((self.root / "arm9.zip").exists())
+            if not rel.startswith("extra"):
+                errors, _ = mod.check(self.folder, self.rom())
+                self.assertEqual(errors, [f"{rel} {mod.WHOLE_ARM9}"])
+            whole.unlink()
+
+    def test_data_change_as_a_patch_and_back(self):
+        self.assertEqual(self.check(self.changed(-1)), [])
+        self.assertIn("arm9.bin.bps", self.files_in(self.folder))
+        self.assertNotIn("arm9.bin", self.files_in(self.folder))
+        mod.pack(self.folder, self.root / "arm9.zip")
+        mod.cmd_expand(ns(dir=self.folder, image=self.retail, out=self.root / "whole"))
+        self.assertEqual((self.root / "whole" / "arm9.bin").read_bytes(), self.changed(-1))
+
+    def test_unpack_gives_the_main_program(self):
+        mod.cmd_unpack(ns(image=self.retail, out=self.root / "original", only=["none"], overlays=False, arm9=True))
+        self.assertEqual((self.root / "original" / "arm9.bin").read_bytes(), self.original)
+
+    def test_code_change_and_other_size_are_refused(self):
+        errors = self.check(self.changed(4))
+        self.assertEqual(errors, ["arm9.bin.bps changes code at 0x02000004"])
+        errors = self.check(self.original + b"\0")
+        self.assertEqual(errors, ["arm9.bin.bps: the main program must keep its size"])
+
+    def test_functions_and_their_addresses_are_refused(self):
+        original = bytearray(0x3000)
+        original[0x2000:0x2004] = (0x02001101).to_bytes(4, "little")
+        config = self.root / "config" / "ie2fr"
+        (config / "dsd" / "arm9").mkdir(parents=True)
+        (config / "dsd" / "arm9" / "symbols.txt").write_text(
+            "f kind:function(thumb,size=0x10) addr:0x02001100\n")
+        (config / "code_blobs.tsv").write_text("# module\taddress\nmain\t0x02001200\t0x10\tarm\tblob\tx\n"
+                                               "ov001\t0x02001300\t0x10\tarm\tblob\tx\n")
+        rom = mock.Mock()
+        rom.header.game_code, rom.header.arm9_ram = "BEEF", 0x02000000
+        rom.module_params.return_value.autoload_start = 0x02002C00
+        with mock.patch.object(mod, "ROOT", self.root):
+            for at, refused in ((0x10FF, False), (0x1100, True), (0x110F, True), (0x1110, False), (0x120F, True),
+                                (0x1300, False), (0x2001, True), (0x2004, False), (0x2BFF, False), (0x2C00, True)):
+                image = bytearray(original)
+                image[at] ^= 0x10
+                found = mod.arm9_change(rom, bytes(original), bytes(image))
+                self.assertEqual(found, 0x02000000 + (at & ~3 if at == 0x2001 else at) if refused else None, hex(at))
+
+    def test_patch_for_another_version_is_refused(self):
+        self.check(self.changed(-1))
+        other = mod.load_image(self.retail)
+        with mock.patch.object(type(other), "arm9_decompressed", return_value=self.changed(0)):
+            errors, _ = mod.check(self.folder, other)
+        self.assertTrue(len(errors) == 1 and "another version" in errors[0], errors)
+
+
 class CodeChangeTest(unittest.TestCase):
     def setUp(self):
         self.ov = Overlay(id=3, ram_address=0x02200000, ram_size=16, bss_size=0, sinit_start=0, sinit_end=0,

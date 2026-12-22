@@ -362,6 +362,9 @@ void rom_override_lazy(uint32_t offset, uint32_t size, std::function<const uint8
 uint64_t mods_fingerprint();
 // The active mods that change the game's files ("name v1.0"), in load order.
 const std::vector<std::string>& mods_changing_files();
+// The main program with its data as a mod leaves it (arm9.bin.bps, mod_program.h), for boot() to
+// put in RAM in place of the cartridge's; null when no mod in use changes it.
+const std::vector<uint8_t>* mods_main_program();
 // Applies the player's mod options ([mod_settings] in the .ini): once the mods are loaded,
 // then after every change made in the pause menu (an HD text font switch is immediate).
 void mods_apply_settings(const Config& config);
@@ -709,6 +712,7 @@ uint64_t card_save_writes();
 // online save signal follows.
 uint64_t card_saves_complete();
 std::string card_save_path();
+bool card_save_lost();  // there was a save file at the start, and nothing in it or beside it could be read
 
 // The game's state by name (runtime/game/state.h), null for a game without a table (YEEJ) or when
 // the table does not match the code in memory (said once in the log). Game thread only.
@@ -746,6 +750,12 @@ int presence_screen();
 std::string presence_team_name(int team);
 void savestate_request_save(int slot);  // slot 1..kStateSlots
 void savestate_request_load(int slot);
+// The game as it was once started, kept in memory for the online start (online_start.cpp).
+enum class FreshState { None, Kept, Unavailable };
+FreshState fresh_state();
+void fresh_state_request_keep();
+void fresh_state_request_load();  // only when Kept
+void rtc_start_now();             // the emulated clock tells the host's time from here (arm7_rtc.cpp)
 // Deletes a slot's state with its picture and place (the pause menu). False when a file
 // could not be removed.
 bool savestate_delete(int slot);

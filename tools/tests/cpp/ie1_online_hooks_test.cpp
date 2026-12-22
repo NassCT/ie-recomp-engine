@@ -6,6 +6,7 @@
 //   ie1_online_hooks_test --live <url> <ticket>  -> runs live loopback WS session test
 #include <ntr/common.h>
 #include <ntr/ie1_online_hooks.h>
+#include <ntr/online_start.h>
 #include <ntr/ie1_sprite_sheet.h>
 
 #include <atomic>
@@ -2579,16 +2580,16 @@ Ie1AppState app_state(uint32_t current, uint32_t requested, uint32_t scene) {
 }
 
 void test_online_boot() {
-    // g_app and the title flags, shifted like the rest of the BSS (relocations of 0x0203ECC0 and
-    // 0x0203ECD0 in config/ie1*/dsd/arm9/relocs.txt).
+    // g_app, shifted like the rest of the BSS (relocations of 0x0203ECC0 in
+    // config/ie1*/dsd/arm9/relocs.txt).
     const Ie1BootAddresses fr = ie1_boot_addresses(Cartridge::Ie1Fr);
     const Ie1BootAddresses en = ie1_boot_addresses(Cartridge::Ie1En);
     const Ie1BootAddresses it = ie1_boot_addresses(Cartridge::Ie1It);
     const Ie1BootAddresses es = ie1_boot_addresses(Cartridge::Ie1Es);
-    expect(fr.app_addr == 0x020C4B00u && fr.title_flags_addr == 0x020C5014u, "boot: YEEF g_app and title flags");
-    expect(en.app_addr == 0x020C45A0u && en.title_flags_addr == 0x020C4AB4u, "boot: YEEP g_app and title flags");
-    expect(it.app_addr == 0x020C4900u && it.title_flags_addr == 0x020C4E14u, "boot: YEEI g_app and title flags");
-    expect(es.app_addr == 0x020C49E0u && es.title_flags_addr == 0x020C4EF4u, "boot: YEES g_app and title flags");
+    expect(fr.app_addr == 0x020C4B00u, "boot: YEEF g_app");
+    expect(en.app_addr == 0x020C45A0u, "boot: YEEP g_app");
+    expect(it.app_addr == 0x020C4900u, "boot: YEEI g_app");
+    expect(es.app_addr == 0x020C49E0u, "boot: YEES g_app");
     expect(kIe1OnlineBootResetParameter == 0x15u, "boot: the wireless mode's reset parameter");
 
     // The application state, as measured live on YEEF (title menu: mode 1, scene 0xA).
@@ -2613,72 +2614,59 @@ void test_online_boot() {
     outside.app_addr = 0x01000000u;
     expect(!read_ie1_app_state(ram.view(), outside, st) && !st.valid, "boot: g_app out of RAM is refused");
 
-    // Solo: never started, never presses anything.
-    Ie1OnlineBoot solo;
-    expect(!solo.active() && solo.phase() == Ie1OnlineBoot::Phase::Off && solo.tick(app_state(1, 0, 0x0A)).buttons == 0,
-           "boot: Solo is untouched");
+    // The game's own steps: the same code in the four cartridges, data and overlay 15 shifted
+    // (relocations of config/ie1*/dsd); IE2 has its own table.
+    const OnlineStartAddresses sf = online_start_addresses(Cartridge::Ie1Fr);
+    const OnlineStartAddresses se = online_start_addresses(Cartridge::Ie1En);
+    const OnlineStartAddresses ss = online_start_addresses(Cartridge::Ie1Es);
+    const OnlineStartAddresses s2 = online_start_addresses(Cartridge::Ie2FrFire);
+    expect(sf.mapped() && se.mapped() && ss.mapped() && s2.mapped() && !OnlineStartAddresses{}.mapped(), "start: mapped");
+    expect(sf.save_data_addr == 0x020CAC40u && se.save_data_addr == 0x020CA6E0u && s2.save_data_addr == 0x020CA380u,
+           "start: the save data, from the slot byte");
+    expect(sf.set_black_fn == 0x02132994u && se.set_black_fn == 0x02132434u && ss.set_black_fn == 0x02132874u,
+           "start: overlay 15 moves with the BSS");
+    expect(se.fade_addr == 0x020C48A0u && ss.field_place_addr == 0x020D4160u && se.main_init_fn == sf.main_init_fn,
+           "start: shifted data, same main code");
+    expect(s2.ie2 && !sf.ie2 && s2.name_offset == 0x4B0 && sf.name_offset == 0x4AC, "start: IE2's own offsets");
 
-    // With a save: menu -> files -> the game asks for the story mode.
-    Ie1OnlineBoot pilot;
-    pilot.start();
-    expect(pilot.active() && pilot.phase() == Ie1OnlineBoot::Phase::Starting, "boot: started");
-    Ie1OnlineBoot::Step step = pilot.tick(app_state(0, 1, 0));  // the startup switching to the title
-    expect(step.buttons == 0 && !step.write_cursor, "boot: nothing while modes switch");
-    int presses = 0, cursor_writes = 0;
-    for (int f = 0; f < 60; f++) {
-        step = pilot.tick(app_state(1, 0, 0x0A));
-        if (step.buttons == kDsButtonA) presses++;
-        if (step.write_cursor && step.cursor == kIe1TitleCursorContinue) cursor_writes++;
-        expect((step.buttons & ~kDsButtonA) == 0, "boot: only A is pressed");
-    }
-    expect(cursor_writes == 60, "boot: the menu's cursor is « Continue » every frame of the menu");
-    expect(presses == 10, "boot: A held 2 frames out of 12 on the menu");
-    pilot.tick(app_state(1, 0, 0x0D));
-    expect(pilot.phase() == Ie1OnlineBoot::Phase::Continuing && pilot.active(), "boot: the file screen");
-    step = pilot.tick(app_state(1, 3, 0x0D));
-    expect(pilot.phase() == Ie1OnlineBoot::Phase::InWorld && !pilot.active() && step.buttons == 0 &&
-               pilot.entries() == 1,
-           "boot: the story mode asked for: in the world");
-    expect(pilot.tick(app_state(3, 0, 0x83)).buttons == 0 && pilot.phase() == Ie1OnlineBoot::Phase::InWorld,
-           "boot: the player plays");
-    // The game going back to its title by itself (credits, game over): back into the world.
-    pilot.tick(app_state(0, 0, 0));  // its own restart clears g_app first
-    expect(pilot.phase() == Ie1OnlineBoot::Phase::InWorld, "boot: a cleared g_app is not the title");
-    pilot.tick(app_state(1, 0, 0x0A));
-    expect(pilot.active() && pilot.phase() == Ie1OnlineBoot::Phase::Starting, "boot: back to the title: restarted");
-    pilot.tick(app_state(1, 3, 0x0D));
-    expect(pilot.entries() == 2, "boot: second entry");
-    pilot.tick(app_state(4, 0, 1));  // the end credits ask for the startup mode
-    expect(pilot.active(), "boot: the startup mode after the credits restarts it");
-    presses = 0;
-    for (int f = 0; f < 24; f++) presses += pilot.tick(app_state(4, 0, 1)).buttons == kDsButtonA;
-    expect(presses == 4, "boot: A skips the movie and « Press Start »");
+    // The character's name in the game's letters.
+    const auto text = [](const std::vector<uint8_t>& v) { return std::string(v.begin(), v.end()); };
+    expect(text(online_player_name("Axel")) == "Axel", "start: a plain name");
+    expect(text(online_player_name("Ren\xC3\xA9")) == "Ren\xBA", "start: an accent the cartridge has");
+    expect(text(online_player_name(" \xE5\x86\x86" "Bo b ")) == "Bo b", "start: other letters and outer spaces left out");
+    expect(online_player_name("\xE5\x86\x86\xE5\xA0\x82").empty() && online_player_name("").empty(), "start: no letter left");
+    expect(online_player_name(std::string(40, 'a')).size() == kPlayerNameBytes, "start: the name's length");
 
-    // No save: the game keeps « New game »; its name entry hands the controls back.
-    Ie1OnlineBoot fresh;
-    fresh.start();
-    fresh.tick(app_state(1, 0, 0x0A));
-    step = fresh.tick(app_state(1, 0, 0x0B));
-    expect(fresh.phase() == Ie1OnlineBoot::Phase::NewGame && !fresh.active() && step.buttons == 0,
-           "boot: a new game's name entry is the player's");
-    expect(fresh.tick(app_state(1, 0, 0x0B)).buttons == 0, "boot: nothing pressed in the name entry");
-
-    // An unknown screen after the file screen, and the time limit: the player gets the controls.
-    Ie1OnlineBoot odd;
-    odd.start();
-    odd.tick(app_state(1, 0, 0x0D));
-    odd.tick(app_state(1, 0, 0x19));
-    expect(odd.phase() == Ie1OnlineBoot::Phase::GaveUp && !odd.active(), "boot: an unknown screen hands back");
-    Ie1OnlineBoot slow;
-    slow.start();
-    for (uint64_t f = 0; f <= kIe1OnlineBootTimeoutFrames; f++) slow.tick(app_state(1, 0, 0x0E));
-    expect(slow.phase() == Ie1OnlineBoot::Phase::GaveUp && !slow.active(), "boot: the time limit hands back");
-    expect(std::string(ie1_online_boot_phase_name(Ie1OnlineBoot::Phase::InWorld)) == "in the world",
-           "boot: phase names for the log");
+    // The loading card: Solo never; on until the story mode lights the screens; on again when the
+    // game leaves for its title; never for ever.
+    OnlineStart card;
+    card.tick(app_state(3, 0, 0x83), 0, 0);
+    expect(card.phase() == OnlineStart::Phase::Off && !card.loading(), "start: Solo is untouched");
+    card.begin();
+    card.tick(app_state(0, 1, 0), kFadeBlack, kFadeBlack);
+    card.tick(app_state(3, 0, 0x83), kFadeBlack, kFadeBlack);
+    expect(card.loading(), "start: the card stays while the screens are black");
+    card.tick(app_state(1, 0, 0x0A), 0, 0);
+    expect(card.loading(), "start: no title behind the card is « in the world »");
+    card.tick(app_state(3, 0, 0x83), kFadeBlack + 16, kFadeBlack);
+    expect(card.loading(), "start: the other screen is waited for");
+    card.tick(app_state(3, 0, 0x83), 0, kFadeBlack + 16);
+    expect(card.phase() == OnlineStart::Phase::InWorld && card.entries() == 1, "start: in the world with the first light");
+    card.begin();
+    expect(card.loading() && card.entries() == 1, "start: the world opened again");
+    for (uint64_t f = 1; f < OnlineStart::kOneScreenFrames; f++) card.tick(app_state(3, 0, 0x83), 0, kFadeBlack);
+    expect(card.loading(), "start: one screen still black");
+    card.tick(app_state(3, 0, 0x83), 0, kFadeBlack);
+    expect(!card.loading() && !card.timed_out(), "start: a scene that keeps one screen black is not waited for");
+    card.begin();
+    for (uint64_t f = 0; f <= OnlineStart::kTimeoutFrames; f++) card.tick(app_state(3, 0, 0x83), kFadeBlack, kFadeBlack);
+    expect(!card.loading() && card.timed_out(), "start: the card has a time limit");
+    expect(std::string(online_start_phase_name(OnlineStart::Phase::InWorld)) == "in the world", "start: phase names");
 
     // START on the free overworld does nothing; anywhere else it reaches the game.
     Ie1OverworldSnapshot free_ow;
     free_ow.in_overworld = true;
+    constexpr uint16_t kDsButtonA = 1;
     const uint16_t start_a = kDsButtonStart | kDsButtonA;
     expect(ie1_online_filter_buttons(start_a, app_state(3, 0, 0x83), free_ow) == kDsButtonA,
            "boot: START on the free overworld is dropped, A kept");

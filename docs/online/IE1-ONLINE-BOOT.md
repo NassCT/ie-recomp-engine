@@ -1,20 +1,18 @@
-# IE1 online start: straight into the world (roadmap 5.2)
+# Online start: straight into the world (roadmap 5.2)
 
-Online, like in PokeMMO, the game does not show the publisher logos, the intro movie, the title
-screen or the file menu: the save the launcher gave for the session is loaded as « Continue » does,
-and the player is in the world about two seconds after the window opens, behind a loading card.
-Solo is unchanged (logos, movie, title, menus: the game as on a DS).
+Online, like in PokeMMO, the player is in the world a second or two after the window opens, behind
+a loading card. The game's logos, movie, title, file menu, save screen and « Chargement effectué »
+box do not run at all: the engine puts our own save state in the game's variables and opens the
+story mode. No button is pressed for the player and the backup chip is not read. Solo is unchanged
+(logos, movie, title, menus: the game as on a DS).
 
-- Code: `Ie1OnlineBoot`, `read_ie1_app_state`, `ie1_online_filter_buttons`
-  (`runtime/include/ntr/ie1_online_hooks.h`, `runtime/src/ie1_online_hooks.cpp`); host wiring in
-  `runtime/src/host.cpp` (`host_boot_reset_parameter`, `tick_online_boot`, `held_buttons`,
-  `pen_down`, the card in `draw_imgui_overlays`) and `runtime/src/boot.cpp`; the card is
-  `ui::online_loading` (`runtime/ui/ui.cpp`).
-- On for an online session of a European IE1 cartridge (`NTR_ONLINE_SERVER` + `NTR_ONLINE_TICKET`,
-  `YEEF`, `YEEP`, `YEEI`, `YEES`); `NTR_ONLINE_BOOT_TEST=1` turns it on without a server
-  (development only, like `NTR_ONLINE_GHOST_TEST`).
-- Nothing of the game's code is changed and nothing is written in its memory but one byte (the
-  title menu's cursor, below).
+- Code: `runtime/src/online_start.cpp` (guest side), `runtime/src/online_start_state.cpp` and
+  `runtime/include/ntr/online_start.h` (addresses, name, the card's life; pure), the kept game in
+  `runtime/src/savestate.cpp` (`fresh_state`), host wiring in `runtime/src/host.cpp`
+  (`host_online_start`, `host_boot_reset_parameter`, `host_request_reset`, `tick_online_boot`).
+- On for an online session of a European IE1 cartridge or of IE2 French (`NTR_ONLINE_SERVER` +
+  `NTR_ONLINE_TICKET`; IE2 also needs `NTR_ONLINE_IE2=1`). `NTR_ONLINE_BOOT_TEST=1` turns it on
+  without a server (development only), `NTR_ONLINE_BOOT_NAME` then gives a new character's name.
 
 ## 1. How the game starts (found in `arm9.bin` and `ov003`, live on `YEEF`)
 
@@ -32,9 +30,7 @@ switcher `0x0203EAD8` changes mode when `+0x08` is set (`0x0203E2FC` is the sett
 At start (`0x0203EBA4`) the game reads the console's reset parameter (`OS_GetResetParameter`,
 `0x027FFC20`): `0` opens mode 4; `0x15` or `0x16`, the parameter the wireless mode (`ov014`) leaves
 when it restarts the console, opens **mode 1 directly**, with the title flags (`0x020C5014`)
-`+0xBE = 1` and `+0xC0 = 6` (the menu's cursor on « Multijoueur »). The title menu (`ov003`,
-`0x02104450`) reads its cursor once, when it appears: `flags + 0xC0` if not zero, else `5`
-(« Continuer ») when there is a save, else `4` (« Nouvelle partie », its only entry then).
+`+0xBE = 1` and `+0xC0 = 6` (the menu's cursor on « Multijoueur »).
 
 The scene manager keeps a stack per screen (depth at `+0x18`, entries of `0x18` bytes from `+0x20`,
 the current scene of the top screen at `+0x20 + depth * 0x18 + 4`). Title scenes measured live:
@@ -47,79 +43,80 @@ The same code is at the same addresses in the four European cartridges; only the
 `0x020C5014`, `0x020C4AB4`, `0x020C4E14`, `0x020C4EF4`: the shifts `-0x560`, `-0x200`, `-0x120` of
 `IE1-HOOKS.md`). Only `YEEF` was run (the other dumps are not on the test machine).
 
-## 2. What the engine does online
+## 2. What « Continuer » and « Nouvelle partie » do once their screens are done
 
-1. **No logos, no movie, no « Press Start »**: when the launcher gives no reset parameter,
-   `boot.cpp` writes `0x15` (`host_boot_reset_parameter`). A parameter the game left for itself
-   (its own restart, `NTR_RESET_PARAMETER` from `relaunch`) is kept.
-2. **« Continuer » by itself** (`tick_online_boot`, every frame): while the title menu is on
-   screen the cursor byte `flags + 0xC0` is set to `5`; the autopilot (`Ie1OnlineBoot`) holds A
-   2 frames out of 12 on the menu (`0x0A`) and on the file screen (`0x0D`) until the game asks for
-   the story mode. Measured on `YEEF`: in the world at frame 121 (2 s), « Continuer » → file →
-   « Chargement effectué » → overworld, the save's own place.
-3. While it runs, the player's buttons, the stylus and the bot's input do not reach the game
-   (`held_buttons`, `pen_down`), and the window shows the loading card « Entrée dans le monde » (6
-   languages) over the game; the online badge stays readable. No fast forward (fair play).
-4. **No save yet** (first online start): the game shows only « Nouvelle partie »; A opens the name
-   entry (`0x0B`) and the autopilot hands the controls back: the player names the save and plays
-   the opening; the first in-game save goes to the server (`IE1-ONLINE-SAVE.md`).
-5. **Without the parameter** (another path into mode 4, e.g. the end credits ask for it): A also
-   skips the movie and « Press Start » (measured: in the world at frame 526, the logos included).
-6. **Never stuck**: an unknown title screen after the file screen, or 40 s without reaching the
-   world, hands the controls back (log `[online] start: handed back`).
-7. **No return to the title screen**: START on the free overworld opens the game's « Quitter ?
-   Voulez-vous quitter la partie et retourner à l'écran titre ? » box (measured on `YEEF`; Select
-   alone does nothing, Start + Select and L + R + Start + Select open the same box through Start). Online, START is dropped there
-   (`ie1_online_filter_buttons`: story mode, on the overworld, not busy); in menus, events and
-   matches it reaches the game as usual. The game's own menu (X) has no « back to title » entry
-   (Système: Aide, Paramètres).
-8. **Back into the world**: if the game still goes back to its title or startup mode by itself
-   (end credits, a game over, its own restart: `g_app` is cleared then the title opens), the
-   autopilot starts again and loads the save, as the first time.
+| Step | IE1 (`YEEF`) | IE2 French |
+|---|---|---|
+| start of the application (asks for the first mode, opens it) | `0x0203F500` | `0x0203F600` |
+| mode switch | `0x0203EAD8` | `0x0203EBD0` |
+| save manager: give me a buffer | `0x02039674` | `0x02039700` |
+| save manager: put the buffer in the game's variables (`Apply`) | `0x02039164` | `0x020390F8` |
+| the field places the player (8: where the save says) | `0x0209AC74` | `0x0209DB04` |
+| new game: characters, objects, field, own team, opening script | `0x02085934`, `0x0208E870`, ov015 `0x02131034`, `0x01FFCB50`, `0x020526CC` | `0x02088110`, `0x02091060`, ov015 `0x02131E34`, `0x01FFC738`, `0x02052890` |
+| field menu: the item chosen (6: « Sauvegarde ») | ov000 `0x020FFA78` | ov000 `0x020FFD08` |
 
-Log lines (no word read as a failure by RecompLauncher): `[online] start: straight into the world,
-as Continue does`, then `[online] start: starting | continuing | in the world | new game | handed
-back (frame N, M frames since the start)`.
+`Apply` takes the save's 0xFFC0 bytes after the header, at `manager + 0x44`. The main program's code
+is at the same addresses in the four European IE1 cartridges; overlays 0 and 15 and the data move
+with the BSS shift (`online_start_addresses`). Only `YEEF` and IE2 `BEEF` were run.
 
-## 3. The in-game Save
+## 3. What the engine does online
 
-The game's « Sauvegarde » stays, and every write is sent to the server at once (signal file of
-`IE1-ONLINE-SAVE.md`); the chat log says « Partie sauvegardée : ta progression part au serveur. ».
-Next to it the game now saves by itself online (every 2 minutes on the free overworld, on Quit and
-when the connection drops: `IE1-ONLINE-SAVE.md`, section 0), and its save screen shows « Sauvegarde
-automatique : toutes les 2 min et en quittant ». As the automatic save is always on the free
-overworld, the start above puts the player back where the last automatic save was.
+1. **The save is checked before the game runs** (`host_online_check_save`): a save that is
+   damaged, shortened or unknown stops the start with a message. Nothing is written, sent or
+   replaced (exit code 3, no save signal). An empty save (all `0xFF`, or a header with nothing
+   used) is a new character.
+2. **The application starts** with the reset parameter `0x15` (no logos). The mode it asks for is
+   not opened. At that point the whole machine is kept in memory (`fresh_state`).
+3. **The state goes in**: the image's bytes in the manager's buffer, `Apply`, the player's place,
+   then the story mode is asked for. The screens stay black under the card.
+4. **A new character**: the same steps as « Nouvelle partie » after its name screen, with the name
+   the server gave (20 letters of the game's alphabet; up to 15 s are given to the server, then
+   « Player » until the name comes). The opening then plays as in Solo. Nothing is sent to the
+   server until something was saved.
+5. **The card** « Entrée dans le monde » stays until the story mode lights both screens again (or
+   one, for a second). Buttons, stylus and bot input do not reach the game meanwhile. After 40 s
+   it goes away whatever happens.
+6. **Back into the world**: when the game asks for its title or startup mode (credits), or resets
+   the console (a lost match: `OS_ResetSystem`, after the game's own fade), the machine goes back to
+   the moment kept in step 2 and the world is opened from the last save. The window, the connection
+   and the badge stay, and nothing of the match is left in memory. The game's clock is set to the
+   time of day again. Closing the mode by hand was tried first: from the middle of a match, scenes
+   left pointers behind and the field did not open.
+7. **START on the free overworld** (« Quitter ? ... retourner à l'écran titre ? ») is dropped
+   (`ie1_online_filter_buttons`); in menus, events and matches it reaches the game.
 
-## 4. Tests
+## 4. The in-game Save
 
-- C++ (`tools/tests/cpp/ie1_online_hooks_test.cpp`, `test_online_boot`): the four address sets,
-  the reader (depth, broken pointer, out of RAM), Solo never pressing anything, the whole path
-  with a save (cursor, A rhythm, file screen, story mode), re-entry after a return to the title,
-  the startup mode, the new game hand-back, the unknown screen and the time limit, the START
-  filter (free overworld only).
-- Static guards (`tools/tests/test_ie1_online_hooks.py`, `test_online_boot_static_guards`): only
-  online or with the test variable, European IE1 only, the game's own reset parameter first, no
-  fast forward.
-- Live on `YEEF` (headless with `tools/bot/drive.py serve ... NTR_ONLINE_BOOT_TEST=1`, and with
-  `NTR_ONLINE_SERVER`/`NTR_ONLINE_TICKET` pointing to a closed port): with a save, without a save,
-  without the parameter (`NTR_RESET_PARAMETER=0`), a forced return to the title (`poke` of
-  `g_app + 8`), START on the overworld (nothing), START in the X menu (menu stays), a stylus held
-  during the start (ignored), Solo (logos as before). Windowed on Xvfb for the card.
+« Sauvegarde » in the field menu opens nothing online: the menu closes, our automatic save is asked
+for at once and the notice « Automatic save: every 2 min and when you quit » shows for 3 s. The automatic save
+itself is in [`IE1-ONLINE-SAVE.md`](IE1-ONLINE-SAVE.md), section 0.
 
-## 5. Ideas not done yet (PokeMMO model)
+## 5. Tests
 
-- **Resume at the exact last online position** rather than the last automatic save (at most 2
-  minutes old): the server knows the last `map_id` and coordinates (`client_move`); a warp needs the
-  game's map-change routine. Done for the common case by the automatic save (`IE1-ONLINE-SAVE.md`).
-- **Shorter start**: answer the « Chargement effectué » box without waiting for its animation, or
-  load the save without the file screen (the loader behind « Continuer »); fast forward behind the
-  card was left out (fair play guard).
-- **A dropped match**: if the connection or the game ends inside a story match, the next start is
-  at the last save (before the match), which matches the game's own rules.
+- C++ (`tools/tests/cpp/ie1_online_hooks_test.cpp`, `ie2_online_hooks_test.cpp`): the addresses of
+  each cartridge, the name's letters, the card's life, the START filter; static guards in
+  `tools/tests/test_ie1_online_hooks.py`.
+- Live, headless (`tools/bot/drive.py`, `NTR_ONLINE_BOOT_TEST=1`), **every frame of the start
+  captured**: with a save, without one, and each return to the world. Seen on `YEEF` and `BEEF`: black or white
+  screens, then the world (or the opening of a new game) lighting up; the title's overlay (3) and
+  the logos' (4) are never loaded. Returns: the title and startup modes asked for from the field and
+  from a match (`poke` of `g_app + 8`), the console reset called in a match (IE1), 12 returns in a row
+  then a save and a walk, a new character before its first save. Damaged, shortened and empty
+  files: the game stops and the file is unchanged. Windowed on Xvfb for the card. Solo: logos,
+  movie and title as before.
+- Not tried: a match really lost, the end credits, IE1 English, Italian and Spanish (addresses from
+  the relocations only), a start against a real server.
+
+## 6. Not done
+
+- **Provisional**: only the way in is ours. The automatic save still calls the game's own
+  `SaveManager::Save` and the whole image is sent; [`STATE-PROTOCOL.md`](STATE-PROTOCOL.md) replaces
+  that (the server keeps the state, batches of changes).
+- Returning to the exact dialogue, scene or match: [`STATE-PROTOCOL.md`](STATE-PROTOCOL.md).
 
 ## Mods and the game's files
 
 Online, everyone plays the same game. `apply_mods()` (`runtime/src/mods.cpp`) leaves out every mod
-that replaces a file or an overlay of the game (the randomizer, a translation), `mods_native_load`
+that replaces a file or an overlay of the game or changes its main program's data (the randomizer, a translation), `mods_native_load`
 leaves out the native ones, and the loose files of `NTR_GAME_FILES` are not read. Mods that only
 hold HD text, HD textures or music stay on. The log names each mod left out.

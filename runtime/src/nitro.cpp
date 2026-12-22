@@ -246,6 +246,35 @@ std::vector<uint8_t> nitro_overlay_image(const RomImage& rom, const NitroOverlay
     return image;
 }
 
+// NitroSDK's module parameters, just before the NitroCode marker: autoload list start and end,
+// autoload start, bss start and end, compressed_static_end, SDK version (tools/ntr/rom.py).
+bool nitro_main_program(const RomImage& rom, NitroProgram& program) {
+    constexpr uint8_t kNitroCode[8] = {0x21, 0x06, 0xC0, 0xDE, 0xDE, 0xC0, 0x06, 0x21};
+    constexpr uint32_t kParamsSize = 28, kMainRamSize = 4u << 20;
+    program = {};
+    const uint32_t ram = rom.read32(0x28), stored = rom.read32(0x2C);
+    if (stored > kMainRamSize) return false;
+    std::vector<uint8_t> image = rom.bytes(rom.read32(0x20), stored);
+    const auto marker = std::search(image.begin(), image.end(), std::begin(kNitroCode), std::end(kNitroCode));
+    if (marker == image.end() || marker - image.begin() < std::ptrdiff_t(kParamsSize)) return false;
+    const size_t params = size_t(marker - image.begin()) - kParamsSize;
+    const uint32_t autoload_start = load32(&image[params + 8]);
+    const size_t packed_end_at = params + 20;
+    if (const uint32_t packed_end = load32(&image[packed_end_at]); packed_end != 0) {
+        if (packed_end < ram || packed_end - ram > image.size()) return false;
+        const std::vector<uint8_t> rest(image.begin() + std::ptrdiff_t(packed_end - ram), image.end());
+        image.resize(packed_end - ram);
+        if (!blz_decompress(image) || packed_end_at + 4 > image.size()) return false;
+        image.insert(image.end(), rest.begin(), rest.end());
+    }
+    if (image.size() > kMainRamSize || autoload_start < ram || autoload_start - ram > image.size()) return false;
+    program.image = std::move(image);
+    program.ram_address = ram;
+    program.packed_end_at = uint32_t(packed_end_at);
+    program.data_end = autoload_start - ram;
+    return true;
+}
+
 // BLZ is decoded back to front, in place. The last 8 bytes are the footer:
 // u32 at -8 = compressed span (bits 0-23) and footer length (bits 24-31),
 // u32 at -4 = number of bytes the data grows by. Bytes before the compressed span are

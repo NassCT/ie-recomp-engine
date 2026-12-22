@@ -19,7 +19,7 @@ Online the game saves by itself, silently, as PokeMMO does:
   same reading as the presence, `IE1-HOOKS.md`), the player's entity found, a known map, and the
   game not writing a save already (`SaveManager + 0x44 == 0`); and that for
   `kIe1AutoSaveSettleFrames` (30 frames) in a row on the same map. A match, a cutscene, the title
-  and the online start's autopilot are never saved. A wanted save waits for the next calm moment.
+  and the online start are never saved. A wanted save waits for the next calm moment.
 - **How**: the engine calls the game's own routine, the one the field menu's « Sauvegarde » calls
   (`ov046` `0x02166780`): `SaveManager::Save(manager, slot, async = 1)` at `0x020384E0` writes the
   whole game into a heap buffer (team, items, flags, play time, the save counter, and the map and
@@ -44,9 +44,10 @@ Online the game saves by itself, silently, as PokeMMO does:
   chat log stays quiet (the « Game saved » line is for the player's own saves). While the game's
   own save screen is open online (scene `0x60` on the bottom lane of the SceneManager,
   `ie1_save_screen_open`), the pill says « Automatic save: every 2 min and when you quit »: the
-  game's « Sauvegarde » still works and still sends the save.
+  field menu's « Sauvegarde » asks for this automatic save instead of opening the game's screen
+  (`IE1-ONLINE-BOOT.md`, section 4); the screen can only come from a script of the game.
 - **Resume at the last online position**: the automatic save is always made on the free overworld,
-  so the online start (`IE1-ONLINE-BOOT.md`, « Continue ») puts the player back where the last
+  so the online start (`IE1-ONLINE-BOOT.md`) puts the player back where the last
   automatic save was, at most 2 minutes of play earlier (checked: a save made after a walk
   reloads at the same coordinates). No warp is needed.
 - **Interval**: the player's own save restarts it; a refused save (the game's answer is not 0, or
@@ -145,5 +146,4 @@ save read before the launch):
 - The other European cartridges (`YEEP`, `YEEI`, `YEES`) use the same routines at the same
   addresses (relocations) but were not run (their dumps are not on the test machine).
 - The quick save of the touch controls and the Android resume slot stay off online (fair play).
-- The online start loads this save by itself, as « Continue » does, and the in-game « Sauvegarde »
-  still works next to the automatic save: [`IE1-ONLINE-BOOT.md`](IE1-ONLINE-BOOT.md).
+- The online start puts this save in the game by itself: [`IE1-ONLINE-BOOT.md`](IE1-ONLINE-BOOT.md).

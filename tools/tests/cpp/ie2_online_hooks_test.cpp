@@ -85,15 +85,14 @@ void test_tables() {
                "tables: addresses in main RAM, aligned");
     }
     const Ie1BootAddresses boot = ie2_boot_addresses(Cartridge::Ie2FrFire);
-    expect(boot.app_addr == 0x020C44C0u && boot.title_flags_addr == 0x020C4A14u && boot.title_cursor_offset == 0xC2u,
-           "tables: boot (g_app, title flags, cursor +0xC2)");
+    expect(boot.app_addr == 0x020C44C0u, "tables: boot (g_app)");
     // The generic forms pick the right game; IE1's tables are untouched.
     expect(online_overworld_addresses(Cartridge::Ie2FrFire).char_mgr_ptr_addr == a.char_mgr_ptr_addr, "tables: generic IE2");
     const Ie1OverworldAddresses ie1 = online_overworld_addresses(Cartridge::Ie1Fr);
     expect(ie1.char_mgr_ptr_addr == 0x020C4C2Cu && ie1.char_mgr_entities_offset == kIe1CharMgrEntitiesOffset &&
                ie1.field_alt_scene_id == kIe1FieldHudSceneId,
            "tables: generic IE1 unchanged");
-    expect(online_boot_addresses(Cartridge::Ie1Fr).title_cursor_offset == kIe1TitleCursorOffset, "tables: IE1 cursor +0xC0");
+    expect(online_boot_addresses(Cartridge::Ie1Fr).app_addr == 0x020C4B00u, "tables: IE1 g_app");
 }
 
 // A RAM image laid out as on the Ehime street (live, BEEF): leader Mark (handle 0x100) in slot 0,

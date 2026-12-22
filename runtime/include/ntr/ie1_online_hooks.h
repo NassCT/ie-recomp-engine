@@ -820,49 +820,28 @@ struct OnlineSaveStatus {
 // "state" is missing or unknown.
 bool parse_online_save_status(std::string_view json, OnlineSaveStatus& out);
 
-// --- Online boot: straight into the world (Roadmap 5.2, docs/online/IE1-ONLINE-BOOT.md) -----
+// --- Online start: the game's application (Roadmap 5.2, docs/online/IE1-ONLINE-BOOT.md) ------
 //
-// Online, the game starts as PokeMMO does: no publisher logos, no intro movie, no title screen
-// and no file menu; the save the launcher gave for the session is loaded as « Continue » would,
-// and the player is in the world. Nothing of the game's code is changed:
-//   1. the game is started with the reset parameter its own wireless mode leaves when it
-//      restarts the console (kIe1OnlineBootResetParameter): the application then skips the
-//      startup mode (logos, movie, « Press Start ») and opens the title menu (mode 1);
-//   2. the title menu's cursor (title flags + 0xC0, read when the menu appears) is set to
-//      « Continue » (5); with no save the game itself keeps « New game » (4), its only entry;
-//   3. Ie1OnlineBoot presses A on the menu (scene 0xA) and on the file screen (scene 0xD,
-//      then its « Load complete » box) until the game asks for the story mode (3).
-// Any other title scene (the name entry of a new game, 0xB) hands the controls back.
+// Online, the player's world is opened from our own save state, without the game's logos, movie,
+// title or file screens (ntr/online_start.h). What follows reads which mode the game is in.
 //
 // The application object g_app (FR 0x020C4B00, shifted like the rest of the BSS): +0x08 the
 // mode asked for (0 none), +0x0C the current mode, +0x30 the mode's SceneManager, whose top
 // screen scene is at +0x20 + depth * 0x18 + 4 (depth at +0x18). Read in the game's switcher
-// (0x0203EAD8), its start (0x0203EBA4: reset parameter 0x15/0x16 -> mode 1 with flags + 0xBE = 1
-// and + 0xC0 = 6, the Multiplayer entry) and the title menu (ov003 0x02104450: cursor = flags
-// + 0xC0, else 5 with a save, else 4). Same code in YEEF/YEEP/YEEI/YEES (relocations of
-// config/ie1*/dsd: 0x0203ECC0 -> g_app, 0x0203ECD0 -> title flags, shifted by the BSS shift).
+// (0x0203EAD8). Same code in YEEF/YEEP/YEEI/YEES (relocations of config/ie1*/dsd: 0x0203ECC0 ->
+// g_app, shifted by the BSS shift).
 
+// The reset parameter the game's wireless mode leaves for itself: the application then skips its
+// startup mode, whose overlay is not even loaded.
 inline constexpr uint32_t kIe1OnlineBootResetParameter = 0x15;
 inline constexpr uint32_t kIe1AppModeTitle = 1;
 inline constexpr uint32_t kIe1AppModeMatch = 2;
 inline constexpr uint32_t kIe1AppModeStory = 3;
 inline constexpr uint32_t kIe1AppModeStartup = 4;
-inline constexpr uint32_t kIe1TitleSceneMenu = 0x0A;
-inline constexpr uint32_t kIe1TitleSceneNameEntry = 0x0B;
-inline constexpr uint32_t kIe1TitleSceneFiles = 0x0D;
-inline constexpr uint8_t kIe1TitleCursorNewGame = 4;
-inline constexpr uint8_t kIe1TitleCursorContinue = 5;
-inline constexpr uint32_t kIe1TitleCursorOffset = 0xC0;
-inline constexpr uint64_t kIe1OnlineBootTimeoutFrames = 60 * 40;  // 40 s: the player gets the controls
-inline constexpr uint64_t kIe1OnlineBootPressEvery = 12;         // A held 2 frames out of 12
-inline constexpr uint64_t kIe1OnlineBootPressFrames = 2;
-inline constexpr uint16_t kDsButtonA = 1u << 0;
 inline constexpr uint16_t kDsButtonStart = 1u << 3;
 
 struct Ie1BootAddresses {
-    uint32_t app_addr = 0;          // g_app
-    uint32_t title_flags_addr = 0;  // the title's flags (+0xBE, +0xC0 cursor, +0xC1)
-    uint32_t title_cursor_offset = kIe1TitleCursorOffset;  // IE2: +0xC2 (docs/online/IE2-HOOKS.md)
+    uint32_t app_addr = 0;  // g_app
 };
 
 Ie1BootAddresses ie1_boot_addresses(Cartridge cartridge) noexcept;
@@ -877,47 +856,10 @@ struct Ie1AppState {
 // Reads g_app and its SceneManager, bounds-checked; false when g_app is out of RAM.
 bool read_ie1_app_state(const Arm9RamView& ram, const Ie1BootAddresses& addrs, Ie1AppState& out) noexcept;
 
-// The boot autopilot, one step per frame. Pure: the host applies its decision (the cursor
-// byte to write, the buttons the game sees instead of the player's).
-class Ie1OnlineBoot {
-public:
-    enum class Phase : uint8_t {
-        Off,         // never started (Solo)
-        Starting,    // startup or title mode: waiting for the menu
-        Continuing,  // A on the menu, the file screen and its box
-        InWorld,     // the story mode is reached: the player plays
-        NewGame,     // no save: the game asks for a name, the player has the controls
-        GaveUp,      // nothing happened for kIe1OnlineBootTimeoutFrames: the player has the controls
-    };
-    struct Step {
-        uint16_t buttons = 0;     // DS buttons held this frame (only while active())
-        bool write_cursor = false;
-        uint8_t cursor = 0;       // the byte for title flags + 0xC0
-    };
-
-    void start() noexcept;
-    Step tick(const Ie1AppState& st) noexcept;
-    // The autopilot has the controls (the host hides the game behind its loading card).
-    bool active() const noexcept { return phase_ == Phase::Starting || phase_ == Phase::Continuing; }
-    Phase phase() const noexcept { return phase_; }
-    uint64_t frames() const noexcept { return frames_; }
-    // How many times the world was entered (the first boot, then each time the game went back
-    // to its title screen by itself: end credits, a game over).
-    uint32_t entries() const noexcept { return entries_; }
-
-private:
-    Phase phase_ = Phase::Off;
-    uint64_t frames_ = 0;
-    uint64_t pressed_at_ = 0;
-    uint32_t entries_ = 0;
-};
-
 // Online, START on the free overworld opens the game's « Quit? Back to the title screen » box:
 // it does nothing (the box never opens). Anywhere else START reaches the game as usual.
 uint16_t ie1_online_filter_buttons(uint16_t buttons, const Ie1AppState& app,
                                    const Ie1OverworldSnapshot& overworld) noexcept;
-
-const char* ie1_online_boot_phase_name(Ie1OnlineBoot::Phase phase) noexcept;
 
 // --- Automatic save (Roadmap 5.2, docs/online/IE1-ONLINE-SAVE.md) --------------------------
 //

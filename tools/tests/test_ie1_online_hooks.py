@@ -320,6 +320,7 @@ class Ie1OnlineHooksTest(unittest.TestCase):
             str(ROOT / "runtime" / "src" / "online_bridge.cpp"),
             str(ROOT / "runtime" / "src" / "ie1_online_hooks.cpp"),
             str(ROOT / "runtime" / "src" / "ie2_online_hooks.cpp"),
+            str(ROOT / "runtime" / "src" / "online_start_state.cpp"),
             str(ROOT / "runtime" / "src" / "ie1_sprite_sheet.cpp"),
             str(ROOT / "tools" / "tests" / "cpp" / "ie1_online_hooks_test.cpp"),
         ]
@@ -533,8 +534,8 @@ class Ie1OnlineHooksTest(unittest.TestCase):
     def test_online_boot_static_guards(self) -> None:
         """Online start (docs/online/IE1-ONLINE-BOOT.md): straight into the world only for an
         online session (or NTR_ONLINE_BOOT_TEST) of a European IE1 cartridge; a reset parameter
-        the game left for itself is kept; the autopilot's buttons replace the player's only while
-        it runs; START is filtered online only. Solo is untouched."""
+        the game left for itself is kept; no button is ever pressed for the player; START is
+        filtered online only. Solo is untouched (no hook at all)."""
         host_src = (ROOT / "runtime" / "src" / "host.cpp").read_text(encoding="utf-8")
         boot_src = (ROOT / "runtime" / "src" / "boot.cpp").read_text(encoding="utf-8")
 
@@ -545,22 +546,28 @@ class Ie1OnlineHooksTest(unittest.TestCase):
             return m.group(1)
 
         param = body(host_src, "uint32_t host_boot_reset_parameter()")
-        self.assertIn("if (!(g_online.is_active() || online_boot_test())) return 0;", param)
+        self.assertIn("if (!host_online_start(cart) || !online_start_ready()) return 0;", param)
         # A European IE1 cartridge, or a French IE2 one behind NTR_ONLINE_IE2=1 (is_online_cartridge).
-        self.assertIn("if (!online::is_online_cartridge(game_version().game_code, cart)) return 0;", param)
+        self.assertIn("return host_online_session() && online::is_online_cartridge(game_version().game_code, cart);",
+                      body(host_src, "bool host_online_start(online::Cartridge& cart)"))
+        start_src = (ROOT / "runtime" / "src" / "online_start.cpp").read_text(encoding="utf-8")
+        install = body(start_src, "void online_start_install_hooks()")
+        self.assertLess(install.index("!host_online_start(cart)) return;"), install.index("hook("))
+        # A bad save stops before the game runs (its own start would write a new header over it).
+        self.assertLess(boot_src.index("host_online_check_save();"), boot_src.index("fiber_create(arm9_main"))
         self.assertLess(param.index("return 0;"), param.index("g_boot.on = true;"))
         self.assertIn("return online::kIe1OnlineBootResetParameter;", param)
         held = body(host_src, "uint16_t player_buttons()")  # the player's; native mods come after (Solo only)
         self.assertIn("if (!g_boot.on) return held;", held)
-        self.assertLess(held.index("if (!g_boot.on) return held;"), held.index("g_boot.pilot.active()"))
+        self.assertLess(held.index("if (!g_boot.on) return held;"), held.index("g_boot.start.loading()"))
         self.assertIn("online::ie1_online_filter_buttons(held, g_boot.app, g_boot.overworld)", held)
-        self.assertIn("if (g_boot.on && g_boot.pilot.active()) return false;", body(host_src, "bool player_pen()"))
+        self.assertIn("if (g_boot.on && g_boot.start.loading()) return false;", body(host_src, "bool player_pen()"))
         tick = body(host_src, "void tick_online_boot()")
         self.assertTrue(tick.lstrip().startswith("if (!g_boot.on) return;"))
-        self.assertIn("g_boot.addrs.title_cursor_offset", tick)
+        self.assertNotIn("wr8(", tick)
         self.assertIn("tick_online_boot();", body(host_src, "void host_present(const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom, int bottom_scale,\n                  int bottom_margin)"))
         self.assertIn('getenv("NTR_ONLINE_BOOT_TEST")', host_src)
-        self.assertIn("const bool draw_loading = g_boot.on && g_boot.pilot.active();", host_src)
+        self.assertIn("const bool draw_loading = g_boot.on && g_boot.start.loading();", host_src)
         # The online start never speeds the game up (fair play).
         self.assertNotIn("g_boot", body(host_src, "bool fast_forward()"))
         # boot.cpp: the launcher's or the game's own reset parameter first, the online one otherwise.
@@ -585,7 +592,7 @@ class Ie1OnlineHooksTest(unittest.TestCase):
         self.assertEqual(host_src.count("set_task_frame_hook("), 1)
         param = body(host_src, "uint32_t host_boot_reset_parameter()")
         self.assertIn("start_online_autosave(cart);", param)
-        self.assertLess(param.index("is_online_cartridge"), param.index("start_online_autosave(cart);"))
+        self.assertLess(param.index("host_online_start(cart)"), param.index("start_online_autosave(cart);"))
         start = body(host_src, "void start_online_autosave(online::Cartridge cart)")
         self.assertIn("set_task_frame_hook(autosave_guest_hook);", start)
         # Only a cartridge whose save routine is mapped (IE1 Europe, IE2 France: IE2-HOOKS.md).

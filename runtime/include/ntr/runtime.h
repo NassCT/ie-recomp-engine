@@ -15,6 +15,10 @@ bool rom_load(const std::string& path);
 // Applies the mods enabled in <stem>.ini on top of the image. Call after rom_load and before boot.
 void mods_apply();
 
+// Online, the game opens straight in the world (src/online_start.cpp). Call after rom_load and
+// before mods_apply: the engine's own hooks come before the native mods'. Solo: does nothing.
+void online_start_install_hooks();
+
 // <stem> --check-mods: opens the package and reports, for the launcher, what each folder in
 // mods/ would change (output format in mods.cpp). Returns the process exit code.
 int mods_check(const std::string& pak_path);

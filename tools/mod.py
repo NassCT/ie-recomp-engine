@@ -13,14 +13,16 @@ Usage:
 Layout of a mod: mod.ini, files/<NitroFS path> for replaced game files and
 overlays/ovNNN.bin for replaced ARM9 overlays (decompressed, as loaded in RAM). Any of
 those may instead be shipped as <path>.bps, a BPS patch against the retail bytes, so the
-mod itself contains no game data.
+mod itself contains no game data. The data of the main program (the main menu's text) goes in
+arm9.bin.bps, only as a patch: a whole arm9.bin is the game's own program, which a mod never
+contains (patch turns it into arm9.bin.bps; check and pack refuse it).
 
   new        empty mod skeleton with a mod.ini
-  unpack     retail files (and optionally overlays) to start editing from
+  unpack     retail files (and optionally overlays or the main program) to start editing from
   from-dump  turn a modified dump with the retail ARM9 into a mod (only what differs)
   patch      replace the whole files of a mod by BPS patches
   expand     the reverse: a copy of the mod with every patch applied
-  check      unknown paths, duplicates, broken patches, overlays whose code changed
+  check      unknown paths, duplicates, broken patches, a whole arm9.bin, changed code
              (the game runs the same check when it loads mods: ie2 --check-mods)
   pack       the .zip the launcher installs
 
@@ -43,7 +45,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ntr import bps  # noqa: E402
-from ntr.games import game_codes, mod_games  # noqa: E402
+from ntr.games import game_codes, game_of_code, mod_games  # noqa: E402
 from ntr.pak import MAGIC, PakReader  # noqa: E402
 from ntr.rom import Overlay, Rom  # noqa: E402
 
@@ -57,6 +59,9 @@ PROTECTED = {"ie2fr": frozenset({97}), "ie2en": frozenset({97}), "ie2it": frozen
 GAMES = {code: (game, PROTECTED[game]) for game in PROTECTED for code in game_codes(game)}
 DEFAULT_GAME_CODE = "BEEF"  # the canonical version (code ranges)
 PATCH = ".bps"
+ARM9 = "arm9.bin"  # the main program, decompressed; in a mod, only as arm9.bin.bps
+WHOLE_ARM9 = (f"is the game's own program, which a mod cannot contain: ship {ARM9}{PATCH} "
+              "(tools/mod.py patch makes it)")
 
 MOD_INI = """\
 ; Mod d'Inazuma Eleven (format dans docs/modding/MODS.md).
@@ -71,6 +76,7 @@ game = {game}
 _OVERLAY_NAME = re.compile(r"ov(\d{3})\.bin")
 _FUNCTION_SYMBOL = re.compile(r"kind:function\(\w+,size=(0x[0-9a-f]+)\) addr:(0x[0-9a-f]+)")
 _MAX_OVERLAY_GROWTH = 0x10000
+_START_AREA = 0x1000  # of the main program: secure area, start code, module parameters (mod_program.cpp)
 
 
 # --- reading mods and images ----------------------------------------------------------
@@ -118,7 +124,12 @@ def code_ranges(ov: Overlay, game_code: str = DEFAULT_GAME_CODE) -> list[tuple[i
     """
     folder = _overlay_symbols(game_code)
     symbols = folder / f"ov{ov.id:03d}" / "symbols.txt" if folder else None
-    if symbols is None or not symbols.exists():
+    return _function_ranges(symbols) if symbols else []
+
+
+def _function_ranges(symbols: Path) -> list[tuple[int, int]]:
+    """Sorted [start, end) of the functions of a symbols.txt (none when there is no such file)."""
+    if not symbols.exists():
         return []
     ranges = []
     for line in symbols.read_text().splitlines():
@@ -131,6 +142,47 @@ def code_ranges(ov: Overlay, game_code: str = DEFAULT_GAME_CODE) -> list[tuple[i
     return ranges
 
 
+def arm9_change(rom: Rom, retail: bytes, image: bytes) -> int | None:
+    """RAM address of the first byte of the main program that a mod may not change and does: the
+    start area, the functions, the addresses of functions, and what follows the program (ITCM,
+    DTCM, autoload list). The game's own check is runtime/src/mod_program.cpp."""
+    base = rom.header.arm9_ram
+    params = rom.module_params()
+    game = game_of_code(rom.header.game_code)
+    ranges = [(base, base + _START_AREA)]
+    if params.autoload_start:
+        ranges.append((params.autoload_start, base + len(retail)))
+    functions: set[int] = set()
+    if game:
+        config = ROOT / "config" / game
+        ranges += _function_ranges(config / "dsd" / "arm9" / "symbols.txt")
+        ranges += _code_blobs(config / "code_blobs.tsv", "main")
+        for symbols in (config / "dsd" / "arm9").rglob("symbols.txt"):
+            functions.update(start for start, _ in _function_ranges(symbols))
+    changed = [at for start, end in ranges
+               if (at := _first_difference(retail, image, start - base, end - base)) is not None]
+    for at in range(0, len(retail) - 3, 4):
+        if retail[at:at + 4] != image[at:at + 4] and int.from_bytes(retail[at:at + 4], "little") & ~1 in functions:
+            changed.append(at)
+            break
+    return base + min(changed) if changed else None
+
+
+def _code_blobs(path: Path, module: str) -> list[tuple[int, int]]:
+    """The code of a module that ds-decomp takes for data (config/<game>/code_blobs.tsv)."""
+    if not path.exists():
+        return []
+    rows = [line.split("\t") for line in path.read_text(encoding="utf-8").splitlines() if not line.startswith("#")]
+    return [(int(row[1], 16), int(row[1], 16) + int(row[2], 16)) for row in rows if row[0] == module]
+
+
+def _first_difference(old: bytes, new: bytes, start: int, end: int) -> int | None:
+    start, end = max(start, 0), min(end, len(old))
+    if start >= end or old[start:end] == new[start:end]:
+        return None
+    return next(at for at in range(start, end) if old[at] != new[at])
+
+
 def code_change(ov: Overlay, retail: bytes, image: bytes, game_code: str = DEFAULT_GAME_CODE) -> int | None:
     """RAM address of the first byte of code that differs between retail and image.
 
@@ -140,15 +192,9 @@ def code_change(ov: Overlay, retail: bytes, image: bytes, game_code: str = DEFAU
         image = image + retail[len(image):]
     base = ov.ram_address
     for start, end in code_ranges(ov, game_code):
-        lo, hi = max(start - base, 0), min(end - base, len(retail))
-        if lo >= hi:
-            continue
-        old, new = retail[lo:hi], image[lo:hi]
-        if old == new:
-            continue
-        for offset, (a, b) in enumerate(zip(old, new)):
-            if a != b:
-                return base + lo + offset
+        at = _first_difference(retail, image, start - base, end - base)
+        if at is not None:
+            return base + at
     return None
 
 
@@ -173,7 +219,9 @@ def _overlay_by_name(rom: Rom, name: str) -> Overlay | None:
 
 
 def original(rom: Rom, rel: str) -> bytes | None:
-    """Retail content replaced by a mod path ("files/<path>" or "overlays/ovNNN.bin")."""
+    """Retail content replaced by a mod path ("files/<path>", "overlays/ovNNN.bin" or "arm9.bin")."""
+    if rel.lower() == ARM9:
+        return rom.arm9_decompressed()
     top, _, rest = rel.partition("/")
     if top == "files":
         fid = file_ids(rom).get(rest.lower())
@@ -185,8 +233,11 @@ def original(rom: Rom, rel: str) -> bytes | None:
 
 
 def game_files(mod: Path) -> Iterator[tuple[str, Path]]:
-    """Every file under files/ and overlays/ of a mod folder, patches included, as
-    (posix path relative to the mod, path on disk)."""
+    """Every file under files/ and overlays/ of a mod folder and its arm9.bin, patches included,
+    as (posix path relative to the mod, path on disk)."""
+    for path in sorted(mod.iterdir()):
+        if path.is_file() and path.name.lower() in (ARM9, ARM9 + PATCH):
+            yield path.name, path
     for top in ("files", "overlays"):
         folder = mod / top
         if not folder.is_dir():
@@ -251,6 +302,10 @@ def cmd_unpack(args) -> int:
             if ov.id not in protected_overlays(rom.header.game_code):
                 (ov_dir / f"ov{ov.id:03d}.bin").write_bytes(rom.overlay_decompressed(ov))
         print(f"overlays in {ov_dir} (only data may change, see docs/modding/MODS.md)")
+    if getattr(args, "arm9", False):
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / ARM9).write_bytes(rom.arm9_decompressed())
+        print(f"main program in {dest / ARM9} (only data may change; a mod ships it as {ARM9}{PATCH})")
     return 0
 
 
@@ -349,7 +404,7 @@ def cmd_expand(args) -> int:
         rel = path.relative_to(args.dir).as_posix()
         data = path.read_bytes()
         target = dest / rel
-        if rel.endswith(PATCH) and rel.startswith(("files/", "overlays/")):
+        if rel.endswith(PATCH) and (rel.startswith(("files/", "overlays/")) or rel.lower() == ARM9 + PATCH):
             plain = rel[:-len(PATCH)]
             target = dest / plain
             base = original(rom, plain)
@@ -383,10 +438,15 @@ def check(mod: Path, rom: Rom) -> tuple[list[str], list[str]]:
             errors.append(f"{claimed[key]} and {rel} change the same file (keep one)")
             continue
         claimed[key] = rel
+        if key.rpartition("/")[2] == ARM9 and not rel.endswith(PATCH):
+            errors.append(f"{rel} {WHOLE_ARM9}")
+            continue
 
         top, _, rest = target.partition("/")
         ov: Overlay | None = None
-        if top == "files":
+        if key == ARM9:
+            pass
+        elif top == "files":
             if rest.lower() not in known_files:
                 warnings.append(f"{rel} is not a file of the game (ignored)")
                 continue
@@ -411,6 +471,15 @@ def check(mod: Path, rom: Rom) -> tuple[list[str], list[str]]:
         if not data:
             errors.append(f"{rel} is empty")
             continue
+        if key == ARM9:
+            retail = rom.arm9_decompressed()
+            if len(data) != len(retail):
+                errors.append(f"{rel}: the main program must keep its size")
+                continue
+            changed_at = arm9_change(rom, retail, data)
+            if changed_at is not None:
+                errors.append(f"{rel} changes code at {changed_at:#010x}")
+                continue
         if ov is not None:
             retail = rom.overlay_decompressed(ov)
             if len(data) > len(retail) + _MAX_OVERLAY_GROWTH:
@@ -461,7 +530,11 @@ def cmd_check(args) -> int:
 
 
 def pack(mod: Path, out: Path):
-    """Zip a mod for the launcher: everything inside one top folder named after the mod."""
+    """Zip a mod for the launcher: everything inside one top folder named after the mod. A whole
+    arm9.bin (the game's own program) is refused."""
+    for path in sorted(mod.rglob("*")):
+        if path.is_file() and path.name.lower() == ARM9:
+            raise ValueError(f"{path.relative_to(mod).as_posix()} {WHOLE_ARM9}")
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(mod.rglob("*")):
             if path.is_file():
@@ -473,7 +546,10 @@ def cmd_pack(args) -> int:
     if not (folder / "mod.ini").exists():
         sys.exit(f"error: {folder} has no mod.ini")
     out: Path = args.out or folder.with_suffix(".zip")
-    pack(folder, out)
+    try:
+        pack(folder, out)
+    except ValueError as exc:
+        sys.exit(f"error: {exc}")
     print(f"{out} ({out.stat().st_size} bytes): put it in the mods folder next to the game")
     return 0
 
@@ -510,6 +586,7 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--only", action="append",
                      help="NitroFS glob such as 'data_iz/logic/*' (may be repeated)")
     sub.add_argument("--overlays", action="store_true", help="also write the decompressed overlays")
+    sub.add_argument("--arm9", action="store_true", help="also write the decompressed main program")
 
     sub = command("from-dump", cmd_from_dump, "make a mod from what a modified dump changes")
     sub.add_argument("retail", type=Path, help=_IMAGE_HELP)

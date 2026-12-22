@@ -590,6 +590,15 @@ bool image_usable(const Image& image) {
            load32(&image[kDataCrc]) == crc32_bytes(&image[kSummaryEnd], end - kSummaryEnd);
 }
 
+bool image_blank(const Image& image) {
+    if (image.size() != kImageSize) return false;
+    const auto all = [&](size_t from, uint8_t value) {
+        return std::all_of(image.begin() + std::ptrdiff_t(from), image.end(), [value](uint8_t b) { return b == value; });
+    };
+    if (all(0, 0xFF)) return true;
+    return image_health(image) == Health::Good && image[kUsed] == 0 && (all(kHeaderEnd, 0xFF) || all(kHeaderEnd, 0));
+}
+
 std::string encode(const Image& image, const SaveInfo& info) {
     Json root = Json::object();
     root.set("format", "ie-recomp-save");

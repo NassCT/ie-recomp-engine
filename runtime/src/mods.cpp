@@ -8,6 +8,9 @@
 //   files/<path>         replaces the NitroFS file <path> (data_iz/...)
 //   overlays/ovNNN.bin   replaces overlay NNN, given as loaded in RAM (decompressed); only
 //                        bytes outside the recompiled code may differ from the original
+//   arm9.bin.bps         a BPS patch over the main program (decompressed), for the texts that are
+//                        only there; only its data may change (mod_program.h). Only as a patch: a
+//                        whole arm9.bin is the game's own program, and a mod with one is refused
 //   <either>.bps         a BPS patch over the original file (ntr/package.h), so a mod can ship
 //                        its changes without the game's data
 //   hd/fonts.json        TrueType fonts used to draw the game's letters above native
@@ -56,6 +59,7 @@
 #include "game.h"
 #include "game_files.h"
 #include "known_dumps.h"
+#include "mod_program.h"
 #include "mods_native.h"
 #include "runtime.h"
 
@@ -101,6 +105,7 @@ struct Mod {
     std::shared_ptr<ModPackage> package;
     std::vector<ModFile> files;
     std::vector<ModOverlay> overlays;
+    std::vector<uint8_t> program;  // the main program with its data changed (arm9.bin.bps); empty: the game's
     std::vector<std::string> errors, warnings;
     std::string version;  // from mod.ini, for the log
     std::string description;  // from mod.ini, shown in the pause menu
@@ -145,6 +150,7 @@ std::map<std::string, ModAsset> g_music;
 // Kept for the whole run at namespace scope so background workers (joined in ~ModsWorkers,
 // constructed lazily during runtime) are always joined before g_mods is destroyed.
 std::deque<Mod> g_mods;
+const Mod* g_program_mod = nullptr;  // the mod whose main program is used, in g_mods
 // Fingerprint of what the mods change (mods_fingerprint), worked out in the background from
 // the start: reading every replaced file takes a moment and only savestates need it.
 std::shared_future<uint64_t> g_fingerprint;
@@ -404,6 +410,32 @@ void scan_overlay(Scan& s, const ModPackage::Entry& e, bool is_patch) {
     mod.overlays.push_back({size_t(ov - s.overlays.begin()), id, std::move(image), ram_size});
 }
 
+// arm9.bin.bps, or a whole arm9.bin, which is refused.
+void scan_program(Scan& s, const ModPackage::Entry& e, bool is_patch) {
+    Mod& mod = s.mod;
+    if (!is_patch) {
+        mod.errors.push_back(e.path + L(" is the game's own program, which a mod cannot contain: ship arm9.bin.bps"));
+        return;
+    }
+    if (e.size > kProgramPatchMaxSize) {
+        mod.errors.push_back(e.path + L(" is not a valid BPS patch"));
+        return;
+    }
+    std::vector<uint8_t> patch;
+    if (!s.pkg.read(e, patch, s.error)) {
+        mod.errors.push_back(s.error);
+        return;
+    }
+    static const NitroProgram original = [] {
+        NitroProgram program;
+        nitro_main_program(rom_image(), program);
+        return program;
+    }();
+    if (!mod_program_patch(original, patch, kRecompModules, kRecompModuleCount, mod.program, s.error)) {
+        mod.errors.push_back(e.path + s.error);
+    }
+}
+
 // Reads a mod; problems are collected in its errors and warnings. With `verify` (the
 // --check-mods report), every zipped file is inflated and every patch applied now; otherwise
 // that happens when the game reads them.
@@ -493,7 +525,9 @@ Mod scan_mod(const std::string& folder, const std::map<std::string, const NitroF
                                  L(" replace the same file (keep only one)"));
             continue;
         }
-        if (starts_with(lpath, "files/")) {
+        if (target == "arm9.bin" || (!is_patch && has_suffix(target, "/arm9.bin"))) {
+            scan_program(scan, e, is_patch);
+        } else if (starts_with(lpath, "files/")) {
             scan_file(scan, e, is_patch);
         } else if (starts_with(lpath, "overlays/")) {
             scan_overlay(scan, e, is_patch);
@@ -511,7 +545,7 @@ Mod scan_mod(const std::string& folder, const std::map<std::string, const NitroF
         }
         // Files beside mod.ini (readme, pictures) are not for the game.
     }
-    if (mod.files.empty() && mod.overlays.empty() && !mod.hd && !mod.music && !mod.native && mod.errors.empty()) {
+    if (mod.files.empty() && mod.overlays.empty() && mod.program.empty() && !mod.hd && !mod.music && !mod.native && mod.errors.empty()) {
         mod.warnings.push_back(L("the mod changes nothing"));
     }
     return mod;
@@ -552,11 +586,11 @@ std::vector<std::string> enabled_list(const Config& config) {
     return split_list(config.get("mods", "enabled"));
 }
 
-// Decides which mod provides each file and overlay (the later mod wins) and warns the mod
+// Decides which mod provides each file, each overlay and the main program (the later mod wins) and warns the mod
 // that overrides an earlier one.
 template <typename ModContainer>
 void resolve(ModContainer& mods, std::map<uint16_t, const ModFile*>& files,
-             std::map<size_t, const ModOverlay*>& overlays) {
+             std::map<size_t, const ModOverlay*>& overlays, const Mod*& program) {
     std::map<uint16_t, std::string> file_owner;
     std::map<size_t, std::string> overlay_owner;
     for (Mod& mod : mods) {
@@ -578,6 +612,10 @@ void resolve(ModContainer& mods, std::map<uint16_t, const ModFile*>& files,
             }
             overlay_owner[o.index] = mod.folder;
             overlays[o.index] = &o;
+        }
+        if (!mod.program.empty()) {
+            if (program) mod.warnings.push_back(std::string("arm9.bin") + L(" is also in ") + program->folder + L("; this mod's wins"));
+            program = &mod;
         }
     }
 }
@@ -872,15 +910,15 @@ uint64_t content_key(const ModFile& f, const ModPackage& package) {
     return uint64_t(f.patch ? 1 : 0) << 63 | uint64_t(f.size) << 32 | crc;
 }
 
-// Starts working out mods_fingerprint: each replaced file and overlay with what it holds, so
+// Starts working out mods_fingerprint: each replaced file and overlay and the main program with what they hold, so
 // the same game files give the same fingerprint, whatever the order of the list, the names of
 // the mods' folders or the dates of their files. Mods that only bring HD fonts, textures or
 // music do not count. Also notes the mods that change the game's files (g_changing).
 void start_fingerprint(const std::deque<Mod>& mods, const std::map<uint16_t, const ModFile*>& files,
-                       const std::map<size_t, const ModOverlay*>& overlays) {
+                       const std::map<size_t, const ModOverlay*>& overlays, const Mod* program) {
     std::vector<std::pair<const ModFile*, std::shared_ptr<ModPackage>>> winners;
     for (const Mod& mod : mods) {
-        bool changes = false;
+        bool changes = &mod == program;
         for (const ModFile& f : mod.files) {
             const auto w = files.find(f.id);
             if (w == files.end() || w->second != &f) continue;
@@ -904,7 +942,7 @@ void start_fingerprint(const std::deque<Mod>& mods, const std::map<uint16_t, con
         std::lock_guard lock(workers.mutex);
         prev = std::move(workers.fingerprint_thread);
         workers.fingerprint_thread = std::thread(
-            [winners = std::move(winners), images = std::move(images), promise, &stop = workers.stop] {
+            [winners = std::move(winners), images = std::move(images), program, promise, &stop = workers.stop] {
                 uint64_t fingerprint = kFnvOffset;
                 for (const auto& [f, package] : winners) {
                     if (stop.load(std::memory_order_acquire)) {
@@ -923,6 +961,11 @@ void start_fingerprint(const std::deque<Mod>& mods, const std::map<uint16_t, con
                     const uint64_t at = index;
                     fingerprint = fnv(fingerprint, &at, sizeof at);
                     fingerprint = fnv(fingerprint, o->image.data(), o->image.size());
+                }
+                if (program) {
+                    const uint32_t crc = crc32(program->program.data(), program->program.size());
+                    fingerprint = fnv(fingerprint, "arm9", 4);
+                    fingerprint = fnv(fingerprint, &crc, sizeof crc);
                 }
                 promise->set_value(fingerprint == 0 ? 1 : fingerprint);  // 0 means the game's own files
             });
@@ -950,7 +993,7 @@ AppliedMods apply_mods() {
     const bool online = host_online_session();
     for (const std::string& folder : enabled) {
         Mod mod = scan(folder, game.by_path, game.overlays, false);
-        if (online && (!mod.files.empty() || !mod.overlays.empty())) {
+        if (online && (!mod.files.empty() || !mod.overlays.empty() || !mod.program.empty())) {
             NTR_LOG("[mods] %s is off online (fair play): it changes the game's files\n", mod.folder.c_str());
             continue;
         }
@@ -958,7 +1001,7 @@ AppliedMods apply_mods() {
     }
     std::map<uint16_t, const ModFile*> files;
     std::map<size_t, const ModOverlay*> overlays;
-    resolve(g_mods, files, overlays);
+    resolve(g_mods, files, overlays, g_program_mod);
 
     std::string summary;
     AppliedMods applied;
@@ -1011,7 +1054,8 @@ AppliedMods apply_mods() {
             }
         }
     }
-    if (files.empty() && overlays.empty()) return applied;
+    if (files.empty() && overlays.empty() && !g_program_mod) return applied;
+    if (g_program_mod) NTR_LOG("[mods] the main program's data comes from %s\n", g_program_mod->folder.c_str());
 
     for (const auto& [id, f] : files) {
         (void)id;
@@ -1080,7 +1124,7 @@ AppliedMods apply_mods() {
         store32(entry + 28, 0);  // stored uncompressed
     }
     rom_override(ovt_offset, ovt.data(), ovt_size);
-    start_fingerprint(g_mods, files, overlays);
+    start_fingerprint(g_mods, files, overlays, g_program_mod);
     NTR_LOG("[mods] %zu files and %zu overlays replaced\n", files.size(), overlays.size());
     return applied;
 }
@@ -1234,6 +1278,8 @@ void saved_text_fix(uint32_t text, uint32_t copy, uint32_t size) {
                stored.size(), replacement.size());
 }
 
+const std::vector<uint8_t>* mods_main_program() { return g_program_mod ? &g_program_mod->program : nullptr; }
+
 uint64_t mods_fingerprint() {
     uint64_t files = g_fingerprint.valid() ? g_fingerprint.get() : 0;
     // Loose files (NTR_GAME_FILES, game_files.h) change what the game reads too.
@@ -1284,7 +1330,8 @@ int mods_check(const std::string& pak_path) {
     std::vector<Mod> enabled_mods(mods.begin(), mods.begin() + std::ptrdiff_t(enabled.size()));
     std::map<uint16_t, const ModFile*> files;
     std::map<size_t, const ModOverlay*> overlays;
-    resolve(enabled_mods, files, overlays);
+    const Mod* program = nullptr;
+    resolve(enabled_mods, files, overlays, program);
     std::copy(enabled_mods.begin(), enabled_mods.end(), mods.begin());
 
     for (size_t i = 0; i < mods.size(); ++i) {

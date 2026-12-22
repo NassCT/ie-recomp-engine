@@ -27,8 +27,7 @@ rules and the online menu; since roadmap 5.8 also the automatic save and the pla
   (both games hash map names of the same form, `mr12b03`, into the same ID space).
 - `Ie1OverworldAddresses` carries the CharacterManager header offsets (`char_mgr_party_handles_offset`,
   `char_mgr_party_count_offset`, `char_mgr_entities_offset`) and a second field scene ID
-  (`field_alt_scene_id`); IE1's defaults keep IE1's behaviour. `Ie1BootAddresses::title_cursor_offset`
-  likewise (`0xC0` IE1, `0xC2` IE2).
+  (`field_alt_scene_id`); IE1's defaults keep IE1's behaviour.
 - `Cartridge` (`online_bridge.h`) has `Ie2FrFire` (`BEEF`) and `Ie2FrBlizzard` (`BEBF`), language `fr`; the
   protocol parser accepts these two codes (the server never sends them today).
 - `select_ie1_leader_billboard` picks the leader among characters standing on the same spot: IE2 stacks the
@@ -58,8 +57,8 @@ differ), so one table serves both. Each address was found by matching IE1's func
 | overlays: story / title / video | `0` / `3` / `88` | `0` / `3` / `95` | `game_ie2fr.h` (`0x020FCE40`, `0x02178740`) |
 | field scene at SceneManager `+0x30` | `0x83` | `0x83`, also **`0x82`** | live: after some loads `0x82` (the field's other scene, registered by ov000 `0x020FCF44`) stays there while the player walks freely; the X menu is `0x8D` |
 
-The title scenes (`0x0A` menu, `0x0D` files), the modes (`1` title, `3` story, `4` startup), the reset parameter
-`0x15` and the « Continuer » cursor value `5` are IE1's. The IE2 save mirror (area byte, chapter, player name) is
+The title scenes (`0x0A` menu, `0x0D` files), the modes (`1` title, `3` story, `4` startup), and the reset
+parameter `0x15` are IE1's; the direct start's addresses are in `IE1-ONLINE-BOOT.md`, section 2. The IE2 save mirror (area byte, chapter, player name) is
 not mapped: the map comes from its name only.
 
 Only the French cartridges are mapped. The other European IE2 builds (`ie2en`, `ie2it`, `ie2es`: BSS moved by
@@ -68,8 +67,8 @@ Only the French cartridges are mapped. The other European IE2 builds (`ie2en`, `
 
 ## 3. Verified live (BEEF, headless, Ehime west street save, screenshots kept outside the repository)
 
-- `NTR_ONLINE_IE2=1 NTR_ONLINE_BOOT_TEST=1`: logos, movie and title skipped; « Continuer », file screen, in the
-  world at frame 118 (`[online] start: in the world (frame 118 …)`), as on IE1.
+- `NTR_ONLINE_IE2=1 NTR_ONLINE_BOOT_TEST=1`: straight into the world, no title nor file screen (frame 63 on
+  the « allez à Kyoto » save), as on IE1.
 - Overworld reader: map `mr12b03`, leader in slot 0 (handle `0x100`), three followers; walking east moves `x`
   from `0x5330` to `0x6950` with anim `0xC351` and speed `0x140`; facing 2 then 4 after turning south.
 - Busy: the X menu (scene `0x8D`) and a dialogue with an NPC (`event_running` 1, `event_state` 2).

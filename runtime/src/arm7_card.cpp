@@ -81,6 +81,7 @@ std::atomic<uint64_t> g_backup_writes{0};  // complete writes of the save file (
 // Complete saves in the save file (card_saves_complete): one per native commit once the game's
 // save routine has been seen, else one per write of the file, as before native saves.
 std::atomic<uint64_t> g_complete_saves{0};
+bool g_save_lost = false;  // card_save_lost
 std::atomic<bool> g_native_seen{false};  // a hooked save routine ran this session
 
 uint8_t& backup_at(uint32_t offset) { return g_backup[offset % kBackupSize]; }
@@ -408,6 +409,8 @@ void arm7_card_init(const std::string& save_path) {
     g_vault.reset();
     if (!format || std::string(format) != "chip") g_vault.emplace(g_backup_file);
     bool loaded = false;
+    std::error_code there_ec;
+    const bool there = fs::exists(g_backup_file, there_ec);
     if (g_vault) {
         game::SaveVault::Opened opened = g_vault->open();
         for (const std::string& note : opened.notes) NTR_LOG("[save] %s\n", note.c_str());
@@ -437,6 +440,7 @@ void arm7_card_init(const std::string& save_path) {
         NTR_LOG("[card] no save at %s: new game\n", shown.c_str());
         session_info("save", "new game");
     }
+    g_save_lost = there && !loaded;
     replay_initial_save(g_backup, loaded);
     achievements_init(utf8_string(g_backup_file));
     pxi_register_service(kCardTag, on_card_word);
@@ -446,6 +450,8 @@ const std::vector<uint8_t>& card_save_data() { return g_backup; }
 
 uint64_t card_save_writes() { return g_backup_writes.load(std::memory_order_acquire); }
 uint64_t card_saves_complete() { return g_complete_saves.load(std::memory_order_acquire); }
+
+bool card_save_lost() { return g_save_lost; }
 
 std::string card_save_path() { return g_backup_file.empty() ? std::string() : utf8_string(g_backup_file); }
 

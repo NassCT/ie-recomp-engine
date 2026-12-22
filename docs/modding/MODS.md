@@ -58,13 +58,14 @@ share it as patches (**Patches** below, `tools/mod.py patch`).
 |---|---|
 | Any NitroFS file (`data_iz/...`): text, fonts, images, models, sounds, videos, tables | `files/<path in the game>`, the whole file; its size may change |
 | Overlay data (text and tables kept inside the code, like the menus) | `overlays/ovNNN.bin`, the overlay as it sits in RAM (decompressed) |
+| The main program's data: the text of the main menu, the status screen, many messages | `arm9.bin.bps`, only as a patch: see **Main program** below |
 | The 3D textures, at a higher resolution | `hd/textures/<name>.png`: see **HD textures** below |
 | The music: tracks of the game's sequencer (maps, matches, menus) and streams (title theme, jingles) | `music/<track>.wav`: see **Music** below |
 | The same, only the difference | `files/<path>.bps` or `overlays/ovNNN.bin.bps`: a BPS patch over the original file (see **Patches** below) |
 
 | Cannot (for now) | Why |
 |---|---|
-| The game's code (ARM9, overlay code) by its bytes | the code was recompiled for the PC; changing its bytes would have no effect. The game checks this and refuses the mod. To change the code, write a **native mod** instead: [`NATIVE-MODS.md`](../mods/NATIVE-MODS.md) |
+| The game's code (main program, overlay code) by its bytes | the code was recompiled for the PC; changing its bytes would have no effect. The game checks this and refuses the mod. To change the code, write a **native mod** instead: [`NATIVE-MODS.md`](../mods/NATIVE-MODS.md) |
 | Overlay 97 (IE2) | it is the copy protection (DS Protect), encrypted in the ROM (`NTR_PROTECTED_OVERLAY`, `game_<game>.h`) |
 | The ARM7, the banner and the header | the ARM7 is reimplemented on the PC; the others are not read by the game |
 
@@ -82,6 +83,7 @@ mods/
     overlays/
       ov022.bin                          the whole overlay 22, decompressed
       ov023.bin.bps                      patch over the decompressed overlay 23
+    arm9.bin.bps                         patch over the decompressed main program (data only)
     hd/
       fonts.json                         HD text: the TrueType fonts the mod offers
       MyFont.ttf                         the font (under a free licence)
@@ -133,6 +135,26 @@ change: the game compares the mod with the original overlay in the ranges the re
 (function bodies, literal pools and jump tables, recorded by `ntr-recomp` in `registry.cpp`) and refuses the mod
 if any byte there changed, saying the address. An overlay smaller than the original is completed with the
 original bytes; a larger one grows the overlay's space (up to 64 KiB more).
+
+**Main program.** Some texts are only in the game's main program (the ARM9 binary): the main menu (players,
+techniques, inventory...), the status screen, many messages. `arm9.bin.bps`, next to `mod.ini`, changes them: a BPS
+patch over the main program decompressed. To make one:
+
+```sh
+python3 tools/mod.py unpack ie2firestorm.pak build/original --only none --arm9   # build/original/arm9.bin
+# copy arm9.bin next to mod.ini, change its texts, then:
+python3 tools/mod.py patch mods/my-translation ie2firestorm.pak                  # arm9.bin.bps, without arm9.bin
+```
+
+- Only as a patch: a whole `arm9.bin` is the game's own program. The game and `tools/mod.py check` refuse a mod that
+  has one, and `tools/mod.py pack` does not zip it.
+- Only the data, and the size stays the same: a text fits in its place, or goes where there is room, with the
+  pointers to it changed. The game refuses the mod, saying the address, if the patch changes the first 4 KiB (the
+  start code), a function, the address of a function in a table, or what follows the program (the ITCM's code, the DTCM).
+- One patch is for **one cartridge**: the main programs of Firestorm and Blizzard differ by a few bytes, so a mod with
+  `arm9.bin.bps` is made for each, with its own `game =`. On another version, the mod is off and the log says why.
+- When two mods have one, the later one wins, whole; the launcher shows the conflict.
+- Online, a mod with an `arm9.bin.bps` is left out, like every mod that changes the game. Versions of the game before this feature ignore the file.
 
 **Patches.** A `<path>.bps` file in place of the whole file is a [BPS](https://www.romhacking.net/documents/746/)
 patch (the format of beat and Floating IPS) applied over the game's original file; for an overlay, over it
@@ -296,7 +318,7 @@ python3 tools/mod.py new mods/my-translation --name "My translation" --author "M
 
 # original files to edit (the retail can be ie2firestorm.pak or the .nds)
 python3 tools/mod.py unpack ie2firestorm.pak build/original --only 'data_iz/logic/*'
-python3 tools/mod.py unpack ie2firestorm.pak build/original --overlays
+python3 tools/mod.py unpack ie2firestorm.pak build/original --overlays --arm9
 
 # mod from a modified dump; --patch: only .bps patches
 python3 tools/mod.py from-dump ie2firestorm.pak hack.nds mods/hack --name "Hack" --patch
@@ -392,7 +414,9 @@ Next infrastructure steps, in order:
 and hands each file to the game's file layer (`runtime/src/game_files.h`: `game_file_find`, `game_file_replace`,
 `game_file_read`...), which places the files at ROM addresses after the end of the image and points a copy of the
 FAT at them; for overlays, a copy of the overlay table marks them as not compressed (`rom_override` in `rom.cpp`).
-The loose files of `NTR_GAME_FILES` go through the same layer, after the mods. The game reads the mod's files through the usual paths, without knowing they came from outside.
+The main program is not a file of the game's: `runtime/src/mod_program.cpp` applies `arm9.bin.bps`, checks what it
+changes, and `boot.cpp` puts the result in RAM in place of the cartridge's; the cartridge image and its header are
+unchanged. The loose files of `NTR_GAME_FILES` go through the same layer, after the mods. The game reads the mod's files through the usual paths, without knowing they came from outside.
 Folders and zips go through `ModPackage` (`runtime/src/package.cpp`, with its own zip reader and inflate, checked
 by CRC-32). BPS patches are applied by `bps_apply` (same file) over the original bytes of `ie2firestorm.pak`;
 `tools/ntr/bps.py` makes and applies the same patches in Python. The files of a folder and the ones stored

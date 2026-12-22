@@ -60,7 +60,7 @@ class FileLayerUseTest(unittest.TestCase):
         # A randomizer changed the online game too (2026-12-22): its mod is a data mod, not a native one.
         mods = (SRC / "mods.cpp").read_text(encoding="utf-8")
         apply = mods[mods.index("AppliedMods apply_mods() {"):]
-        self.assertIn("if (online && (!mod.files.empty() || !mod.overlays.empty()))", apply)
+        self.assertIn("if (online && (!mod.files.empty() || !mod.overlays.empty() || !mod.program.empty()))", apply)
         self.assertLess(apply.index("if (online &&"), apply.index("resolve(g_mods"))
         self.assertIn("host_online_session() ? 0 : game_files_load_loose(", apply)
 
