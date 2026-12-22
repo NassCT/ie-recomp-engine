@@ -19,6 +19,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -1965,18 +1966,33 @@ void test_online_interface_state() {
            "online ui: the chat log keeps the last lines only");
 
     // Friends: presence events, names found on the map, online first.
-    ctrl.apply_server_message(ServerFriendStatusChanged{"char-zed", false, std::nullopt, std::nullopt}, 4000);
-    ctrl.apply_server_message(ServerFriendStatusChanged{"char-axel", true, 4u, uint16_t(1)}, 4100);
+    ctrl.apply_server_message(ServerFriendStatusChanged{"char-zed", false, std::nullopt, std::nullopt, std::nullopt}, 4000);
+    ctrl.apply_server_message(ServerFriendStatusChanged{"char-axel", true, 4u, uint16_t(1), std::nullopt}, 4100);
     std::vector<FriendPresence> friends = ctrl.friends();
     expect(friends.size() == 2 && friends[0].character_id == "char-axel" && friends[0].online && friends[0].name == "Axel" &&
                friends[0].map_id == 4u,
            "online ui: online friend first, named from the map");
     expect(!friends[1].online && friends[1].name.empty() && !friends[1].map_id, "online ui: offline friend without a place");
-    ctrl.apply_server_message(ServerFriendStatusChanged{"char-axel", false, 4u, uint16_t(1)}, 4200);
+    ctrl.apply_server_message(ServerFriendStatusChanged{"char-axel", false, 4u, uint16_t(1), std::nullopt}, 4200);
     friends = ctrl.friends();
     expect(friends.size() == 2 && !friends[0].online && !friends[0].map_id, "online ui: a friend who leaves has no place");
-    ctrl.apply_server_message(ServerFriendStatusChanged{"", true, std::nullopt, std::nullopt}, 4300);
+    ctrl.apply_server_message(ServerFriendStatusChanged{"", true, std::nullopt, std::nullopt, std::nullopt}, 4300);
     expect(ctrl.friends().size() == 2, "online ui: an event without a character is ignored");
+
+    // A friend coming online: one notice, with the server's name when it sends one; a map change
+    // is not a new arrival; none at all when the player turned the notice off.
+    std::vector<std::string> notices = ctrl.take_friend_online_notices();
+    expect(notices.size() == 1 && notices[0] == "Axel", "friend notice: Axel's arrival, named from the map");
+    expect(ctrl.take_friend_online_notices().empty(), "friend notice: taken once");
+    ctrl.apply_server_message(ServerFriendStatusChanged{"char-zed", true, 2u, uint16_t(1), std::string("Zed\x1b[1m")}, 4400);
+    ctrl.apply_server_message(ServerFriendStatusChanged{"char-zed", true, 3u, uint16_t(1), std::nullopt}, 4500);
+    notices = ctrl.take_friend_online_notices();
+    expect(notices.size() == 1 && notices[0] == "Zed", "friend notice: the server's name, cleaned; a map change says nothing");
+    OnlinePlayerPrefs quiet;
+    quiet.friend_notify = false;
+    ctrl.set_player_prefs(quiet);
+    ctrl.apply_server_message(ServerFriendStatusChanged{"char-axel", true, 4u, uint16_t(1), std::nullopt}, 4600);
+    expect(ctrl.take_friend_online_notices().empty(), "friend notice: off when the player chose so");
     ctrl.stop();
     expect(ctrl.chat_log().empty() && ctrl.friends().empty(), "online ui: a new session starts without chat or friends");
 
@@ -2520,6 +2536,28 @@ void test_online_boot() {
            "boot: START outside the overworld");
 }
 
+void test_online_player_prefs() {
+    std::map<std::string, std::string> env;
+    const OnlineEnvLookup get = [&](const char* name) -> const char* {
+        auto it = env.find(name);
+        return it == env.end() ? nullptr : it->second.c_str();
+    };
+    expect(parse_online_player_prefs(get) == OnlinePlayerPrefs{}, "prefs: defaults without the launcher's variables");
+    expect(parse_online_player_prefs(nullptr) == OnlinePlayerPrefs{}, "prefs: defaults without a lookup");
+    env = {{"NTR_ONLINE_SHOW_NAMES", "0"},
+           {"NTR_ONLINE_CHAT_BUBBLES", "off"},
+           {"NTR_ONLINE_FRIEND_NOTIFY", " FALSE "},
+           {"NTR_ONLINE_CHAT_CHANNEL", "global"}};
+    OnlinePlayerPrefs p = parse_online_player_prefs(get);
+    expect(!p.show_names && !p.chat_bubbles && !p.friend_notify && p.chat_channel == OnlineChatDefault::Global,
+           "prefs: every value read");
+    env = {{"NTR_ONLINE_SHOW_NAMES", "yes"}, {"NTR_ONLINE_CHAT_CHANNEL", "lang"}};
+    p = parse_online_player_prefs(get);
+    expect(p.show_names && p.chat_channel == OnlineChatDefault::Language, "prefs: yes and the language channel");
+    env = {{"NTR_ONLINE_SHOW_NAMES", "maybe"}, {"NTR_ONLINE_CHAT_BUBBLES", ""}, {"NTR_ONLINE_CHAT_CHANNEL", "party"}};
+    expect(parse_online_player_prefs(get) == OnlinePlayerPrefs{}, "prefs: unknown values keep the defaults");
+}
+
 int main(int argc, char** argv) {
     if (argc == 4 && std::strcmp(argv[1], "--live") == 0) {
         return run_live_integration(argv[2], argv[3]);
@@ -2539,6 +2577,7 @@ int main(int argc, char** argv) {
     test_reconnect();
     test_online_looks();
     test_online_boot();
+    test_online_player_prefs();
     verify_log_hygiene("iet_NEVER_LEAK_RECONNECT_SECRET");
     verify_log_hygiene("iet_NEVER_LEAK_MOCK_SECRET_1");
     verify_log_hygiene("iet_NEVER_LEAK_MOCK_SECRET_2");

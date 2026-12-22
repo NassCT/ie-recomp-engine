@@ -4214,7 +4214,8 @@ void prepare_remote_players() {
 // is printable ASCII (sanitize_hud_text), whatever the interface's language.
 void draw_name_tag(SDL_Renderer* rr, const std::string& name, float fx, float head_y, float ky, const SDL_Rect& clip,
                    const SDL_FRect& rect) {
-    if (name.empty()) return;
+    if (name.empty() || !g_online.player_prefs().show_names) return;  // NTR_ONLINE_SHOW_NAMES
+
     const float zoom = std::max(1.0f, std::floor(ky * 0.5f));
     const float tw = 8.0f * float(name.size()) * zoom;
     const float ty = head_y - 11.0f * zoom;
@@ -4410,6 +4411,7 @@ struct OnlineUi {
     bool chat_focus = false;                  // its first frame: the keyboard goes to it
     uint64_t chat_opened_frame = 0;           // the key that opened it types nothing
     int chat_channel = 0;                     // 0 local, 1 the interface's language, 2 global
+    bool chat_channel_chosen = false;         // the player's default (NTR_ONLINE_CHAT_CHANNEL) applied
     bool players_held = false;                // the players key is held
     bool settings_dirty = false;              // a setting changed in the menu: applied after the frame
     bool opts_stale = true;                   // the menu's options are read again (it opened)
@@ -4492,6 +4494,14 @@ void online_close_panel() {
 
 void online_open_chat() {
     if (!online_rules() || g_onl.chat || g_onl.panel) return;
+    if (!g_onl.chat_channel_chosen) {  // the first time: the channel chosen in the launcher
+        g_onl.chat_channel_chosen = true;
+        switch (g_online.player_prefs().chat_channel) {
+            case online::OnlineChatDefault::Local: g_onl.chat_channel = 0; break;
+            case online::OnlineChatDefault::Language: g_onl.chat_channel = 1; break;
+            case online::OnlineChatDefault::Global: g_onl.chat_channel = g_online.chat_restricted_by_age() ? 0 : 2; break;
+        }
+    }
     g_onl.chat = true;
     g_onl.chat_focus = true;
     g_onl.chat_opened_frame = g_clock.frame;
@@ -4783,7 +4793,19 @@ void online_ui_frame_end() {
 // Draws the online interface in the overlay frame (badge excepted): the chat log, the players
 // while held, the online menu and the chat line.
 void draw_online_ui(uint64_t now_ms) {
-    const std::vector<ui::OnlineChatLine> lines = online_chat_lines(now_ms);
+    // A friend came online (NTR_ONLINE_FRIEND_NOTIFY): a line in the chat log.
+    for (const std::string& name : g_online.take_friend_online_notices()) {
+        char line[160];
+        if (name.empty()) std::snprintf(line, sizeof line, "%s", L("A friend is online."));
+        else std::snprintf(line, sizeof line, L("%s is online."), name.c_str());
+        g_online.add_system_chat_line(line, now_ms);
+    }
+    std::vector<ui::OnlineChatLine> lines = online_chat_lines(now_ms);
+    // Chat over the game off (NTR_ONLINE_CHAT_BUBBLES=0): the players' lines show only while the
+    // chat line is open; the game's own lines (saved, a friend online) still show.
+    if (!g_online.player_prefs().chat_bubbles && !g_onl.chat) {
+        std::erase_if(lines, [](const ui::OnlineChatLine& l) { return !l.tag.empty(); });
+    }
     if (!g_onl.panel) ui::online_chat_log(lines, g_onl.chat);
     if (g_onl.players_held && !g_onl.panel && !g_onl.chat) ui::online_players_overlay(online_panel_data());
     if (g_onl.panel) {

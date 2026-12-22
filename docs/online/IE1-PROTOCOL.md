@@ -31,6 +31,9 @@ Online multiplayer is opt-in per launch and completely dormant in Solo mode:
     `match_reconnect` immediately after `welcome`.
   - `NTR_ONLINE_TICKET_URL` and `NTR_ONLINE_TICKET_KEY` *(optional)*: the launcher's loopback endpoint for fresh
     tickets, used to reconnect without restarting the game ([`IE1-RECONNECT.md`](IE1-RECONNECT.md)).
+  - `NTR_ONLINE_SHOW_NAMES`, `NTR_ONLINE_CHAT_BUBBLES`, `NTR_ONLINE_FRIEND_NOTIFY`,
+    `NTR_ONLINE_CHAT_CHANNEL` *(optional)*: the player's preferences
+    ([`IE1-PREFERENCES.md`](IE1-PREFERENCES.md)).
 - **URL policy (`parse_and_validate_server_url`)**:
   - Remote connections **MUST** use `wss://`.
   - Plaintext `ws://` is accepted **exclusively** for exact loopback hosts (`127.0.0.1`,
@@ -167,7 +170,7 @@ European IE1 cartridges share the online world (Japanese `YEEJ` is excluded):
 | `"party_invited"` | `party_id`, `from_character_id`, `from_name` | Incoming party invite |
 | `"party_updated"` | `party_id`, `leader_character_id`, `members` (`{character_id, name, cartridge, map_id, channel_id}[]`) | Party roster update |
 | `"party_disbanded"` | `party_id`, `reason` | Party dissolved |
-| `"friend_status_changed"` | `character_id`, `online`, `map_id` (`u32\|null`), `channel_id` (`u16\|null`) | Real-time friend presence |
+| `"friend_status_changed"` | `character_id`, `online`, `map_id` (`u32\|null`), `channel_id` (`u16\|null`), `name` (optional) | Real-time friend presence; never sent for a friend who appears offline |
 | `"error"` | `code`, `message` | Gateway rejection notice |
 
 ## 4. Overworld Presence & Interpolation (`RemotePlayerTracker`)

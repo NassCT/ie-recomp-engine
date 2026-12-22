@@ -724,6 +724,7 @@ struct ServerFriendStatusChanged {
     bool online = false;
     std::optional<uint32_t> map_id;
     std::optional<uint16_t> channel_id;
+    std::optional<std::string> name;  // The friend's character name (absent from older servers)
     bool operator==(const ServerFriendStatusChanged&) const = default;
 };
 

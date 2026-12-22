@@ -40,6 +40,7 @@ inline constexpr size_t kMaxChatLineChars = 300;      // The server's limit for 
 inline constexpr size_t kMaxChatNameChars = 24;
 inline constexpr size_t kMaxChatLogLines = 60;        // Lines kept for the chat log
 inline constexpr size_t kMaxFriendEntries = 200;
+inline constexpr size_t kMaxFriendOnlineNotices = 8;  // "X is online" lines waiting for the host
 inline constexpr size_t kDefaultMaxMessagesPerTick = 64;
 
 // Monotonic wall-clock time in milliseconds (std::chrono::steady_clock).
@@ -483,6 +484,27 @@ struct OnlineHudState {
     bool mute_permanent = false;         // The server said the mute has no end date
 };
 
+// --- Player preferences (docs/online/IE1-PREFERENCES.md) -------------------------
+//
+// Saved on the player's account (GET/PATCH /v1/online/preferences) and passed by the launcher
+// at launch. The server applies its own (appear offline, who may send friend requests); these
+// are the game's. The chat filter is always on and has no setting.
+enum class OnlineChatDefault : uint8_t { Local, Language, Global };
+
+struct OnlinePlayerPrefs {
+    bool show_names = true;      // NTR_ONLINE_SHOW_NAMES: name tags above the other players
+    bool chat_bubbles = true;    // NTR_ONLINE_CHAT_BUBBLES: chat lines shown over the game
+    bool friend_notify = true;   // NTR_ONLINE_FRIEND_NOTIFY: a line when a friend comes online
+    OnlineChatDefault chat_channel = OnlineChatDefault::Local;  // NTR_ONLINE_CHAT_CHANNEL
+    bool operator==(const OnlinePlayerPrefs&) const = default;
+};
+
+// Reads the variables through `get` (name -> value or nullptr). Booleans: 1/0, true/false,
+// on/off, yes/no; the channel: local, lang, global. Anything else keeps the default.
+using OnlineEnvLookup = std::function<const char*(const char*)>;
+OnlinePlayerPrefs parse_online_player_prefs(const OnlineEnvLookup& get);
+OnlinePlayerPrefs load_online_player_prefs_from_env();
+
 // --- OnlineSessionController -----------------------------------------------------
 
 struct OnlineSessionOptions {
@@ -641,6 +663,13 @@ public:
     // Appends a line written by the host (no channel tag, no sender): "Game saved"...
     void add_system_chat_line(std::string text, uint64_t now_ms);
 
+    // The player's preferences (start_from_env reads them from the launcher's variables).
+    const OnlinePlayerPrefs& player_prefs() const noexcept { return prefs_; }
+    void set_player_prefs(const OnlinePlayerPrefs& prefs) noexcept { prefs_ = prefs; }
+    // The names of the friends who came online since the last call (empty name: not known),
+    // when friend_notify is on; the host writes the translated line.
+    std::vector<std::string> take_friend_online_notices();
+
 private:
     void set_notice(std::string text, uint64_t now_ms);
     void reset_session_state() noexcept;
@@ -686,6 +715,8 @@ private:
     uint64_t chat_seq_ = 0;
     bool notice_is_chat_ = false;
     std::vector<FriendPresence> friends_;
+    OnlinePlayerPrefs prefs_;
+    std::vector<std::string> friend_online_notices_;
 
     // Reconnection (NTR_ONLINE_TICKET_URL / NTR_ONLINE_TICKET_KEY from the launcher).
     void tick_reconnect(uint64_t now_ms);

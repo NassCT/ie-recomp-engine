@@ -1233,6 +1233,7 @@ void OnlineSessionController::reset_session_state() noexcept {
     chat_seq_ = 0;
     notice_is_chat_ = false;
     friends_.clear();
+    friend_online_notices_.clear();
     friends_.shrink_to_fit();
 }
 
@@ -1329,6 +1330,48 @@ void OnlineSessionController::add_system_chat_line(std::string text, uint64_t no
     add_chat_line(std::move(line));
 }
 
+std::vector<std::string> OnlineSessionController::take_friend_online_notices() {
+    std::vector<std::string> out;
+    out.swap(friend_online_notices_);
+    return out;
+}
+
+namespace {
+
+// 1/0, true/false, on/off, yes/no (any case); anything else: nullopt.
+std::optional<bool> parse_pref_bool(const char* raw) {
+    if (!raw) return std::nullopt;
+    std::string v;
+    for (const char* p = raw; *p && v.size() < 8; ++p) {
+        if (*p == ' ' || *p == '\t') continue;
+        v.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(*p))));
+    }
+    if (v == "1" || v == "true" || v == "on" || v == "yes") return true;
+    if (v == "0" || v == "false" || v == "off" || v == "no") return false;
+    return std::nullopt;
+}
+
+}  // namespace
+
+OnlinePlayerPrefs parse_online_player_prefs(const OnlineEnvLookup& get) {
+    OnlinePlayerPrefs p;
+    if (!get) return p;
+    if (auto v = parse_pref_bool(get("NTR_ONLINE_SHOW_NAMES"))) p.show_names = *v;
+    if (auto v = parse_pref_bool(get("NTR_ONLINE_CHAT_BUBBLES"))) p.chat_bubbles = *v;
+    if (auto v = parse_pref_bool(get("NTR_ONLINE_FRIEND_NOTIFY"))) p.friend_notify = *v;
+    if (const char* raw = get("NTR_ONLINE_CHAT_CHANNEL")) {
+        const std::string_view v(raw);
+        if (v == "local") p.chat_channel = OnlineChatDefault::Local;
+        else if (v == "lang" || v == "language") p.chat_channel = OnlineChatDefault::Language;
+        else if (v == "global") p.chat_channel = OnlineChatDefault::Global;
+    }
+    return p;
+}
+
+OnlinePlayerPrefs load_online_player_prefs_from_env() {
+    return parse_online_player_prefs([](const char* name) -> const char* { return std::getenv(name); });
+}
+
 std::vector<FriendPresence> OnlineSessionController::friends() const {
     std::vector<FriendPresence> out = friends_;
     for (FriendPresence& f : out) {
@@ -1384,6 +1427,7 @@ bool OnlineSessionController::start_from_env(std::string_view game_code_or_id,
         return false;
     }
     if (!start(game_code_or_id, std::move(cfg), std::move(options))) return false;
+    prefs_ = load_online_player_prefs_from_env();
     // The launcher's local ticket endpoint: reconnection without restarting the game.
     const char* raw_url = std::getenv("NTR_ONLINE_TICKET_URL");
     const char* raw_key = std::getenv("NTR_ONLINE_TICKET_KEY");
@@ -1681,12 +1725,17 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
             it = friends_.end() - 1;
             it->character_id = fr->character_id;
         }
+        const bool came_online = fr->online && !it->online;
+        if (fr->name && !fr->name->empty()) it->name = sanitize_chat_text(*fr->name, kMaxChatNameChars);
         it->online = fr->online;
         it->map_id = fr->online ? fr->map_id : std::nullopt;
         it->channel_id = fr->online ? fr->channel_id : std::nullopt;
         it->changed_ms = now_ms;
         if (it->name.empty()) {
             if (const RemotePlayerState* p = tracker_.find(fr->character_id)) it->name = sanitize_chat_text(p->name, kMaxChatNameChars);
+        }
+        if (came_online && prefs_.friend_notify && friend_online_notices_.size() < kMaxFriendOnlineNotices) {
+            friend_online_notices_.push_back(it->name);
         }
         return;
     }

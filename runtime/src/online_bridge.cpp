@@ -2508,6 +2508,11 @@ bool encode_server_message(const ServerMessage& msg, std::string& out_json) {
                 } else {
                     w.write_null();
                 }
+                if (m.name.has_value()) {  // Same as ie-protocol: only when set.
+                    w.comma();
+                    w.key("name");
+                    w.write_string(*m.name);
+                }
             } else if constexpr (std::is_same_v<T, ServerError>) {
                 w.key("type");
                 w.write_string("error");
@@ -2913,7 +2918,8 @@ bool decode_server_message(std::string_view json, ServerMessage& out_msg) {
         if (!req_string(root, "character_id", m.character_id) ||
             !req_bool(root, "online", m.online) ||
             !opt_nullable_uint(root, "map_id", m.map_id) ||
-            !opt_nullable_uint(root, "channel_id", m.channel_id)) {
+            !opt_nullable_uint(root, "channel_id", m.channel_id) ||
+            !opt_nullable_string(root, "name", m.name)) {
             return false;
         }
         out_msg = std::move(m);
