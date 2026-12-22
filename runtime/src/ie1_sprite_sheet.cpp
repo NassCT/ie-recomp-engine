@@ -2,8 +2,10 @@
 #include "ntr/ie1_sprite_sheet.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 

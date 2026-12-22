@@ -5,6 +5,7 @@
 // a stamp of what it holds (.bundle). Plain zip reading (ModPackage), so the PC tests check it.
 #include <algorithm>
 #include <cstdio>
+#include <functional>
 #include <system_error>
 
 #include <ntr/bundle.h>

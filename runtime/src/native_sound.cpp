@@ -39,6 +39,7 @@
 #include <cmath>
 #include <cstring>
 #include <iterator>
+#include <memory>
 #include <type_traits>
 
 namespace ntr::dse {

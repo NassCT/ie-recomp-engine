@@ -56,6 +56,8 @@ jobs:
         run: python3 tools/release.py --platform windows --game ie2fr,ie2en,ie2it,ie2es,ie1,ie1en,ie1it,ie1es,ie1jp --kit
       - name: Check the kit (no game data, no game code)
         run: python3 tools/check_package.py build/release/ie-recomp-kit-*-windows.zip
+      - name: The kit compiles with the players' compiler
+        run: python3 tools/check_kit_compile.py build/release/ie-recomp-kit-*-windows.zip
       - name: The kit holds IE2 and IE1
         run: |
           unzip -p build/release/ie-recomp-kit-*-windows.zip ie-recomp-kit/game.txt | tee /dev/stderr | grep -q '^games=ie2fr,ie2en,ie2it,ie2es,ie1,ie1en,ie1it,ie1es,ie1jp$'

@@ -6,6 +6,7 @@
 #include <ntr/online_bridge.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <charconv>
@@ -73,6 +74,8 @@ inline NTSTATUS BCryptGenRandom(BCRYPT_ALG_HANDLE a, PUCHAR b, ULONG n, ULONG f)
 }  // namespace ntr_w32
 #else
 #include <cerrno>
+#include <memory>
+#include <optional>
 #include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>

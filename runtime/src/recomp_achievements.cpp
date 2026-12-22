@@ -31,6 +31,7 @@
 #else
 #include <arpa/inet.h>
 #include <cerrno>
+#include <mutex>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
