@@ -1,0 +1,83 @@
+# Code quality: SonarQube Cloud analysis of the hand-written code (sonar-project.properties).
+# Runs only on the public repository (free minutes) and only once the SONAR_TOKEN secret exists;
+# without it the job ends at once with a notice. No game data: the generated game code needs the
+# player's own cartridge and is never built here, so CMake only configures the runtime.
+name: Sonar
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev, main]
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SDL3_VERSION: 3.4.18
+  SDL3_SHA256: 9c75cf16330322c217dedd2e0609f1124f1b54b8633e763467b4684d0f4334a3
+
+jobs:
+  sonar:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check for the SONAR_TOKEN secret
+        id: token
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -n "$SONAR_TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::SONAR_TOKEN is not set: the Sonar analysis is skipped."
+          fi
+      - uses: actions/checkout@v4
+        if: steps.token.outputs.present == 'true'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install the build dependencies
+        if: steps.token.outputs.present == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build g++ libx11-dev libxext-dev libxcursor-dev libxi-dev \
+            libxrandr-dev libxss-dev libxfixes-dev libxtst-dev libwayland-dev libxkbcommon-dev \
+            wayland-protocols libegl-dev libgl-dev libasound2-dev libpulse-dev libdrm-dev libgbm-dev \
+            libudev-dev libdbus-1-dev
+      - name: Cache SDL3
+        id: sdl3
+        if: steps.token.outputs.present == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/sdl3
+          key: sdl3-${{ env.SDL3_VERSION }}-ubuntu-24.04
+      - name: Build SDL3
+        if: steps.token.outputs.present == 'true' && steps.sdl3.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSLO https://github.com/libsdl-org/SDL/releases/download/release-$SDL3_VERSION/SDL3-$SDL3_VERSION.tar.gz
+          echo "$SDL3_SHA256  SDL3-$SDL3_VERSION.tar.gz" | sha256sum -c -
+          tar xzf SDL3-$SDL3_VERSION.tar.gz
+          cmake -S SDL3-$SDL3_VERSION -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX=$HOME/sdl3
+          cmake --build sdl-build
+          cmake --install sdl-build
+          rm -rf SDL3-$SDL3_VERSION SDL3-$SDL3_VERSION.tar.gz sdl-build
+      - name: Export the compile commands (runtime, recompiler, Android host)
+        if: steps.token.outputs.present == 'true'
+        run: |
+          CMAKE_PREFIX_PATH=$HOME/sdl3 cmake -S . -B build/sonar -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DNTR_GAME=ie2fr
+          test -f build/sonar/compile_commands.json
+      - name: SonarQube Cloud scan
+        if: steps.token.outputs.present == 'true'
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

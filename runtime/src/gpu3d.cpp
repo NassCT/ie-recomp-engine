@@ -3226,6 +3226,7 @@ uint32_t gpu3d_read(uint32_t addr, uint32_t stored) {
     if (addr >= 0x04000620 && addr < 0x04000630) return uint32_t(gx.pos_out[(addr - 0x04000620) >> 2]);
     if (addr >= 0x04000630 && addr < 0x04000638) {  // VEC_RESULT, 16 bits each
         const uint32_t i = (addr - 0x04000630) >> 1;
+        if (i >= 3) return 0;  // 0x04000636: past the three results, nothing to read
         const uint32_t high = i + 1 < 3 ? uint32_t(uint16_t(gx.vec_out[i + 1])) << 16 : 0;
         return uint16_t(gx.vec_out[i]) | high;
     }
