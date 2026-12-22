@@ -27,6 +27,7 @@
 #include <set>
 #include <vector>
 
+#include "native_sound.h"
 #include "pxi.h"
 #include "runtime.h"
 
@@ -355,6 +356,13 @@ int32_t channel_level(const Voice& v) { return factor(v.volume) >> kShift[v.shif
 // way, by file name (music/title.wav): the game opens the file, then plays it through its ring
 // buffer on two channels (PCM16, looped) until it stops them. The mod's track plays from the
 // start with them, loops only if the game's stream loops, and fades out at once when they stop.
+//
+// Native music ([audio] native_sound, native_sound.cpp) uses the same path: a channel set up
+// with a sample of a music track's bank is muted, and the track's sequence and bank, read from
+// main RAM where the game loaded them, are played by the native sequencer from the bank's first
+// note (its first note too: the silence before it is skipped). A mod's WAV wins over it.
+// Unlike a mod's track, it is saved in savestates and rewind states (native_music_state): after
+// a load it goes on where it was, notes held and envelopes included.
 
 constexpr uint32_t kSwdlMagic = 0x6C647773;  // "swdl"
 constexpr uint32_t kSmdlMagic = 0x6C646D73;  // "smdl"
@@ -367,6 +375,8 @@ constexpr int kIdleBeforeFade = 32728;       // 1 s without a note of the bank
 constexpr int kFadeOut = 16364;              // 0.5 s
 constexpr int kIdleBeforeForget = 3 * 32728; // then the track starts over at the bank's next note
 constexpr int kStreamFadeOut = 4091;         // a stream's channels stopped: 0.125 s
+constexpr int kFollowBlock = 655;            // native music: 20 ms blocks to follow the game's volume
+constexpr double kFollowStep = 1.0 / 655;    // the gain moves by at most this much a sample (20 ms full range)
 
 struct MusicPlayer {
     std::string name;
@@ -380,10 +390,36 @@ struct MusicPlayer {
     bool stream = false;   // a .SAD stream (else a sequenced track)
     bool loops = true;     // false: plays once (a stream that does not loop)
     int32_t start_volume = 0, volume = 0, level = 0;  // a stream's channels: level at the start, this sample, last heard
+    std::shared_ptr<dse::Player> native;  // native music: the sequencer playing the track
+    uint32_t bank_header = 0, seq_header = 0;  // its bank and sequence in main RAM
+    std::vector<float> rendered;          // its next frames (interleaved), from `next`
+    std::vector<float> levels;            // their voices' summed volume (dse::Player::render)
+    size_t next = 0;
+    // The game's own fades: the bank's channel volumes against the native voices' over a block
+    // (kFollowBlock samples), and the gain that follows them.
+    double game_sum = 0, native_sum = 0, follow = 1, follow_target = 1;
+    int follow_count = 0;
+    // The game's sequencer: the words of main RAM that point into each track's events (found
+    // when the track starts, kept once they move), to keep the native tracks where the game's
+    // are (sync_native).
+    struct Pointer {
+        uint32_t addr = 0, value = 0;
+        int track = -1;
+        bool moved = false;
+    };
+    std::vector<Pointer> pointers;
+    std::vector<uint32_t> track_start, track_end;  // each track's events in main RAM
+    std::vector<int> mismatch;                     // checks in a row the positions differed
+    std::vector<uint8_t> held;                     // a track waiting for the game's to move
+    std::vector<uint32_t> last_seen;               // the game's position at the last check
+    uint32_t resyncs = 0;
 };
 
 bool g_music_on = false;                // a mod replaces music (or NTR_LOG_MUSIC asks for the names)
 bool g_music_log = false;
+bool g_native = false;                  // [audio] native_sound
+bool g_native_reverb = false;           // [audio] native_reverb
+std::map<std::string, bool> g_is_music; // bank name -> a music track's (its sequence is in RAM)
 std::string g_voice_bank[kVoiceCount];  // the replaced bank each channel plays a sample of ("": none)
 std::vector<MusicPlayer> g_players;
 std::map<std::string, bool> g_unreadable;  // tracks whose WAV could not be read: the game's plays
@@ -395,7 +431,7 @@ std::vector<uint32_t> g_stream_ring;   // the ring buffer's addresses, as the ch
 // The wave bank whose samples hold `addr`: its "swdl" header is the last one before `addr`.
 // Returns the bank's name in lower case without its extension ("m207"), and whether its
 // sequence ("smdl", same name) lies just before it, which makes it a music track.
-std::string bank_at(uint32_t addr, bool& music) {
+std::string bank_at(uint32_t addr, bool& music, uint32_t* header = nullptr) {
     music = false;
     if (addr < kRamStart || addr >= kRamEnd) return {};
     const uint32_t max_header = (kRamEnd - kBankHeaderSize) & ~3u;
@@ -428,6 +464,7 @@ std::string bank_at(uint32_t addr, bool& music) {
                     if (q <= seq_floor || q - kRamStart < 4) break;
                 }
             }
+            if (header) *header = p;
             return name;
         }
         if (p <= floor || p - kRamStart < 4) break;
@@ -453,6 +490,212 @@ bool sequence_in_ram(const std::string& name) {
     return false;
 }
 
+// The "smdl" named `name` in main RAM (its header address), 0 when there is none.
+uint32_t sequence_address(const std::string& name) {
+    for (uint32_t q = kRamStart; q + kBankHeaderSize <= kRamEnd; q += 4) {
+        if (rd32(q) != kSmdlMagic) continue;
+        std::string seq;
+        for (uint32_t k = 0; k < 16; k++) {
+            const char ch = char(rd8(q + 0x20 + k));
+            if (ch == '\0' || ch == '.') break;
+            seq += char(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        if (seq == name) return q;
+    }
+    return 0;
+}
+
+// The name of the DSE file whose header is at `q` (lower case, without its extension).
+std::string dse_name(uint32_t q) {
+    std::string out;
+    for (uint32_t k = 0; k < 16; k++) {
+        const char ch = char(rd8(q + 0x20 + k));
+        if (ch == '\0' || ch == '.') break;
+        out += char(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    return out;
+}
+
+// The sequence the driver plays with the bank `name` whose header is at `bank` (0 when there is
+// none in main RAM). Most have the bank's name (M206.SMD with M206.SWD). The driver itself does
+// not go by names: it keeps a list of the banks loaded, each with the id at +0x0E of its file
+// (IE2 BEEF 0x02041d94; the list at 0x020fa1e8 + 0x664), and a sequence plays with the bank of
+// its own id (+0x0E too). So a sequence of another name is the one with the bank's id: IE2's
+// SR_000_D with SR_000, IE1's E01_EDIT with E01. Ids are shared within a group (every SR_ file
+// has 0x0002), so one whose name starts with the bank's is taken first, else the only one.
+uint32_t sequence_for_bank(uint32_t bank, const std::string& name) {
+    if (const uint32_t q = sequence_address(name)) return q;
+    if (bank < kRamStart || bank + kBankHeaderSize > kRamEnd) return 0;
+    const uint16_t link = rd16(bank + 0x0E);
+    uint32_t prefixed = 0, any = 0;
+    int prefixed_count = 0, count = 0;
+    for (uint32_t q = kRamStart; q + kBankHeaderSize <= kRamEnd; q += 4) {
+        if (rd32(q) != kSmdlMagic || rd16(q + 0x0E) != link || rd32(q + 4) != 0) continue;
+        count++;
+        any = q;
+        if (dse_name(q).rfind(name, 0) == 0) {
+            prefixed_count++;
+            prefixed = q;
+        }
+    }
+    if (prefixed_count == 1) return prefixed;
+    return count == 1 ? any : 0;
+}
+
+// Whether the bank `name` (header at `bank`) is a music track's: its sequence lies just before
+// it (IE2), or is anywhere in main RAM (IE1), or has its id (sequence_for_bank). Looked up once
+// per bank name.
+bool is_music_bank(const std::string& name, bool next_to_it, uint32_t bank) {
+    auto it = g_is_music.find(name);
+    if (it != g_is_music.end()) return it->second;
+    const bool music = next_to_it || sequence_for_bank(bank, name) != 0;
+    g_is_music[name] = music;
+    return music;
+}
+
+// A copy of the DSE file whose header is at `addr` in main RAM (its size is at +8).
+std::vector<uint8_t> ram_file(uint32_t addr) {
+    std::vector<uint8_t> out;
+    if (addr < kRamStart || addr + 16 > kRamEnd) return out;
+    const uint32_t size = rd32(addr + 8);
+    if (size < 0x40 || size > kRamEnd - addr) return out;
+    out.resize(size);
+    for (uint32_t i = 0; i < size; i++) out[i] = rd8(addr + i);
+    return out;
+}
+
+// The driver's tick timer: SND alarm 0, every `period` OS ticks (64 bus cycles each). The
+// driver counts it as 100 Hz; on the DS it runs at 33513982 / 64 / period Hz (period 0x1474:
+// 100.0106 Hz), so the game's music is that much faster than its tempo says. Measured: without
+// this, the native music falls behind by about 1 ms every 10 s.
+double driver_tempo_scale() {
+    const SndAlarm& al = g_alarms[0];
+    if (!al.armed || al.period < 3000 || al.period > 8000) return 1.0;
+    return 33513982.0 / 64.0 / double(al.period) / 100.0;
+}
+
+// The player for the bank at `header` and the sequence at `seq` in main RAM; `from_first_note`:
+// starts at the song's first note (else as the state given to load_state will say).
+std::shared_ptr<dse::Player> native_player_at(uint32_t header, uint32_t seq, const std::string& name, uint32_t* seq_at,
+                                              bool from_first_note) {
+    const std::vector<uint8_t> bank_bytes = ram_file(header), song_bytes = ram_file(seq);
+    auto bank = std::make_shared<dse::Bank>();
+    auto song = std::make_shared<dse::Song>();
+    std::string error;
+    if (!bank->parse(bank_bytes.data(), bank_bytes.size(), &error) || !song->parse(song_bytes.data(), song_bytes.size(), &error)) {
+        NTR_LOG("[music] %s: native music unavailable (%s), the game's track plays\n", name.c_str(), error.c_str());
+        return nullptr;
+    }
+    dse::PlayerOptions opt;
+    opt.rate = kSoundHz;
+    opt.interpolation = dse::Interpolation::kSinc;
+    opt.reverb = g_native_reverb ? 0.25f : 0.f;
+    opt.tempo_scale = driver_tempo_scale();
+    if (seq_at) *seq_at = seq;
+    auto player = std::make_shared<dse::Player>(song, bank, opt);
+    if (from_first_note) player->skip_to_first_note();
+    return player;
+}
+
+// Native music: the sequencer for the track whose bank holds the sample at `addr`, from the
+// sequence and bank the game loaded in main RAM; null when they cannot be read. `seq_at` gets
+// the sequence's address.
+// `bank_header` and `seq_at` get the addresses of the bank and the sequence.
+std::shared_ptr<dse::Player> native_player(uint32_t addr, const std::string& name, uint32_t* seq_at = nullptr,
+                                           uint32_t* bank_header = nullptr) {
+    bool music = false;
+    uint32_t header = 0;
+    if (bank_at(addr, music, &header) != name || header == 0) return nullptr;
+    const uint32_t seq = sequence_for_bank(header, name);
+    if (seq == 0) return nullptr;
+    if (bank_header) *bank_header = header;
+    auto player = native_player_at(header, seq, name, seq_at, true);
+    if (player) {
+        NTR_LOG("[music] %s: native music, sequence %s (%zu tracks; bank at %08X, sequence at %08X, sample %08X, mixed sample %llu)\n",
+                name.c_str(), dse_name(seq).c_str(), player->song().tracks().size(), header, seq, addr,
+                (unsigned long long)(g_mixed_until / kBusCyclesPerSample));
+    }
+    return player;
+}
+
+// The words of main RAM that point into the native track's events: the game's track pointers
+// are among them (the others never move and are dropped).
+void find_pointers(MusicPlayer& pl, uint32_t seq, const dse::Song& song) {
+    const size_t n = song.tracks().size();
+    pl.track_start.assign(n, 0);
+    pl.track_end.assign(n, 0);
+    pl.mismatch.assign(n, 0);
+    pl.held.assign(n, 0);
+    pl.last_seen.assign(n, 0);
+    for (size_t i = 0; i < n; i++) {
+        pl.track_start[i] = seq + song.tracks()[i].offset;
+        pl.track_end[i] = pl.track_start[i] + uint32_t(song.tracks()[i].events.size());
+    }
+    const uint32_t lo = pl.track_start.empty() ? 0 : pl.track_start.front();
+    const uint32_t hi = pl.track_end.empty() ? 0 : pl.track_end.back();
+    const uint32_t seq_end = seq + rd32(seq + 8);
+    for (uint32_t q = kRamStart; q < kRamEnd; q += 4) {
+        if (q >= seq && q < seq_end) continue;  // the sequence's own bytes
+        const uint32_t v = rd32(q);
+        if (v < lo || v > hi) continue;
+        for (size_t i = 0; i < n; i++) {
+            if (v >= pl.track_start[i] && v <= pl.track_end[i]) {
+                pl.pointers.push_back({q, v, int(i), false});
+                break;
+            }
+        }
+        if (pl.pointers.size() >= 512) break;
+    }
+}
+
+// Once a frame: each native track where the game's is. A track whose position differs for 3
+// checks in a row (50 ms; the driver's 10 ms ticks and ours only differ briefly) is moved to the
+// game's; if the game's track did not move meanwhile (the game paused its music), the native one
+// waits for it.
+void sync_native(MusicPlayer& pl) {
+    std::vector<int32_t> game(pl.track_start.size(), -1);
+    for (MusicPlayer::Pointer& ptr : pl.pointers) {
+        if (ptr.track < 0) continue;
+        const uint32_t v = rd32(ptr.addr);
+        const size_t t = size_t(ptr.track);
+        if (v != ptr.value) {
+            if (v < pl.track_start[t] || v > pl.track_end[t]) {  // not this track's pointer
+                ptr.track = -1;
+                continue;
+            }
+            ptr.moved = true;
+            ptr.value = v;
+        }
+        if (ptr.moved && game[t] < 0) game[t] = int32_t(v - pl.track_start[t]);
+    }
+    for (size_t t = 0; t < game.size(); t++) {
+        if (game[t] < 0) continue;
+        const uint32_t pos = uint32_t(game[t]);
+        const bool game_moved = pos != pl.last_seen[t];
+        pl.last_seen[t] = pos;
+        if (pl.held[t]) {
+            if (!game_moved) continue;
+            pl.held[t] = 0;  // the game's track goes on: the native one from there
+            pl.native->seek_track(t, pos);
+            continue;
+        }
+        if (pl.native->track_position(t) == pos) {
+            pl.mismatch[t] = 0;
+            continue;
+        }
+        if (++pl.mismatch[t] < 3) continue;
+        pl.mismatch[t] = 0;
+        if (pl.native->seek_track(t, pos)) {
+            pl.resyncs++;
+            if (!game_moved) {
+                pl.held[t] = 1;
+                pl.native->hold_track(t);
+            }
+            if (g_music_log) NTR_LOG("[music] %s: track %zu follows the game's (event %u)\n", pl.name.c_str() + 1, t, pos);
+        }
+    }
+}
+
 // Decodes music/<name>.wav on the shared joinable music loader thread (mod_music.cpp) and
 // publishes completion through a lock-free atomic slot.
 std::shared_ptr<MusicLoadState> load_track(const std::string& name) { return music_load_track_slot(name); }
@@ -470,9 +713,10 @@ bool plays_stream(const Voice& v) {
 // Channel `ch` is set up to play the sample at `addr`.
 void music_setup(int ch, uint32_t addr) {
     g_voice_bank[ch].clear();
-    if (!g_music_on) return;
+    if (!g_music_on && !g_native) return;
     bool music = false;
-    const std::string name = bank_at(addr, music);
+    uint32_t header = 0;
+    const std::string name = bank_at(addr, music, &header);
     if (name.empty() && plays_stream(g_voices[ch])) {
         if (mods_music_exists(g_stream) && !g_unreadable.count("\x01" + g_stream)) g_voice_bank[ch] = "\x01" + g_stream;
         return;
@@ -495,7 +739,11 @@ void music_setup(int ch, uint32_t addr) {
             if (music) g_last_logged = name;
         }
     }
-    if (!name.empty() && mods_music_exists(name) && !g_unreadable.count(name)) g_voice_bank[ch] = name;
+    if (!name.empty() && mods_music_exists(name) && !g_unreadable.count(name)) {
+        g_voice_bank[ch] = name;
+    } else if (g_native && !name.empty() && is_music_bank(name, music, header) && !g_unreadable.count("\x02" + name)) {
+        g_voice_bank[ch] = "\x02" + name;  // native music
+    }
 }
 
 // Channel `ch` starts: the mod's track starts too, or comes back. A stream's track is named
@@ -511,6 +759,22 @@ void music_key_on(int ch) {
     }
     MusicPlayer pl;
     pl.name = name;
+    if (name[0] == '\x02') {  // native music
+        uint32_t seq = 0;
+        pl.native = native_player(g_voices[ch].addr, name.substr(1), &seq, &pl.bank_header);
+        pl.seq_header = seq;
+        if (pl.native) find_pointers(pl, seq, pl.native->song());
+        if (!pl.native) {
+            g_unreadable[name] = true;
+            for (std::string& bank : g_voice_bank) {
+                if (bank == name) bank.clear();
+            }
+            return;
+        }
+        pl.loaded = true;
+        g_players.push_back(std::move(pl));
+        return;
+    }
     pl.stream = name[0] == '\x01';
     pl.loops = !pl.stream || g_stream_loops;
     pl.start_volume = channel_level(g_voices[ch]);
@@ -524,7 +788,7 @@ void music_key_on(int ch) {
 // avoiding any synchronization inside the 32,728 Hz sample loop.
 void music_poll_pending() {
     for (MusicPlayer& pl : g_players) {
-        if (pl.loaded || !pl.pending) continue;
+        if (pl.loaded || !pl.pending || pl.native) continue;
         if (!music_slot_ready(*pl.pending)) continue;
         pl.ready = music_slot_take(*pl.pending);
         pl.pending.reset();
@@ -536,6 +800,7 @@ void music_poll_pending() {
 void music_mix(int64_t& sum_l, int64_t& sum_r) {
     for (size_t i = 0; i < g_players.size();) {
         MusicPlayer& pl = g_players[i];
+        const int32_t game_volume = pl.heard ? pl.volume : 0;  // native music: the bank's channels this sample
         pl.idle = pl.heard ? 0 : pl.idle + 1;
         if (pl.heard) pl.level = pl.volume;  // stopped: the fade goes on from the last volume
         pl.heard = false;
@@ -553,6 +818,44 @@ void music_mix(int64_t& sum_l, int64_t& sum_r) {
         const bool fading = pl.idle >= (pl.stream ? 1 : kIdleBeforeFade);
         if (fading && pl.gain == 0) continue;  // silent: keeps its place
         if (!pl.loaded) continue;
+        if (pl.native) {
+            pl.gain = fading ? std::max(0, pl.gain - 1) : kFadeOut;  // starts with its first note: no fade-in
+            if (pl.next * 2 >= pl.rendered.size()) {
+                pl.rendered.resize(256 * 2);
+                pl.levels.resize(256);
+                pl.native->render(pl.rendered.data(), 256, pl.levels.data());
+                pl.next = 0;
+            }
+            float l = pl.rendered[pl.next * 2], r = pl.rendered[pl.next * 2 + 1];
+            // The game fades or stops its music by lowering its channels: over each block, the
+            // channels' volume against the native voices' gives the share to keep. Measured equal
+            // within a few percent while the game plays normally (compare_native_sound.py), so
+            // only a clear drop is followed; the gain moves smoothly towards it.
+            pl.game_sum += game_volume / 128.0;
+            pl.native_sum += pl.levels[pl.next];
+            if (++pl.follow_count >= kFollowBlock) {
+                if (pl.native_sum > 0.02 * kFollowBlock || pl.game_sum < 0.002 * kFollowBlock) {
+                    const double ratio = pl.native_sum > 1e-9 ? pl.game_sum / pl.native_sum : 0.0;
+                    pl.follow_target = ratio < 0.85 ? std::max(0.0, ratio) : 1.0;
+                }  // both near silent: the last share stays
+                pl.game_sum = pl.native_sum = 0;
+                pl.follow_count = 0;
+            }
+            pl.follow += std::clamp(pl.follow_target - pl.follow, -kFollowStep, kFollowStep);
+            l *= float(pl.follow);
+            r *= float(pl.follow);
+            pl.next++;
+            // full scale (1.0) is a full-scale channel's level (16.8 fixed point); NTR_NATIVE_SOUND=mute
+            // (comparisons) keeps the music silent: the rest of the sound alone
+            static const bool mute = [] {
+                const char* e = std::getenv("NTR_NATIVE_SOUND");
+                return e && std::string(e) == "mute";
+            }();
+            const double scale = mute ? 0.0 : 32768.0 * 256.0 * pl.gain / kFadeOut;
+            sum_l += int64_t(std::lround(l * scale));
+            sum_r += int64_t(std::lround(r * scale));
+            continue;
+        }
         const std::shared_ptr<const MusicTrack>& track = pl.ready;
         if (!track || track->loop_end == 0) {  // unreadable: the game's track again
             g_unreadable[pl.name] = true;
@@ -587,7 +890,8 @@ void music_heard(const std::string& name, const Voice& v) {
     for (MusicPlayer& pl : g_players) {
         if (pl.name != name) continue;
         pl.heard = true;
-        pl.volume = std::max(pl.volume, channel_level(v));
+        // native music follows the bank's channels together; a stream its loudest one
+        pl.volume = pl.native ? pl.volume + channel_level(v) : std::max(pl.volume, channel_level(v));
     }
 }
 
@@ -783,6 +1087,17 @@ void arm7_sound_init() {
 
 void sound_set_interpolation(SoundInterpolation mode) { g_interpolation = mode; }
 
+void sound_set_native(bool on, bool reverb) {
+    if (on == g_native && reverb == g_native_reverb) return;
+    g_native = on;
+    g_native_reverb = reverb;
+    // the tracks playing go back to the channels; the next notes pick the new way
+    std::erase_if(g_players, [](const MusicPlayer& pl) { return pl.native != nullptr; });
+    for (int ch = 0; ch < kVoiceCount; ch++) {
+        if (g_voices[ch].format != kPsg) music_setup(ch, g_voices[ch].addr);
+    }
+}
+
 void sound_stream_opened(const std::string& name, bool loops) {
     if (!g_music_on) return;
     std::string lower;
@@ -796,6 +1111,77 @@ void sound_stream_opened(const std::string& name, bool loops) {
     std::erase_if(g_players, [&](const MusicPlayer& pl) { return pl.name == key; });
 }
 
+// Section NMUS: the native music players, so that a savestate or a rewind goes on with the
+// music where it was (the sequence and bank are read again from the restored main RAM at the
+// same addresses). Loading replaces g_players with them: the mods' tracks start over.
+void native_music_state(StateIo& io) {
+    io.section("NMUS");
+    uint32_t count = 0;
+    if (!io.loading()) {
+        for (const MusicPlayer& pl : g_players) count += pl.native ? 1 : 0;
+    }
+    io.value(count);
+    if (io.loading()) g_players.clear();
+    for (size_t i = 0, k = 0; io.ok() && k < count; i++) {
+        MusicPlayer saved;
+        MusicPlayer& pl = io.loading() ? saved : g_players[i];
+        if (!io.loading() && !pl.native) continue;
+        k++;
+        std::vector<char> name(pl.name.begin(), pl.name.end());
+        std::vector<uint8_t> player;
+        if (!io.loading()) player = pl.native->save_state();
+        io.vector(name);
+        io.value(pl.bank_header);
+        io.value(pl.seq_header);
+        io.vector(player);
+        uint8_t heard = pl.heard;
+        io.value(heard);
+        io.value(pl.gain);
+        io.value(pl.idle);
+        io.value(pl.volume);
+        io.value(pl.level);
+        io.value(pl.start_volume);
+        uint64_t next = pl.next;
+        io.value(next);
+        io.value(pl.game_sum);
+        io.value(pl.native_sum);
+        io.value(pl.follow);
+        io.value(pl.follow_target);
+        io.value(pl.follow_count);
+        io.value(pl.resyncs);
+        io.vector(pl.rendered);
+        io.vector(pl.levels);
+        std::vector<uint32_t> ptr_words;
+        for (const MusicPlayer::Pointer& p : pl.pointers)
+            ptr_words.insert(ptr_words.end(), {p.addr, p.value, uint32_t(p.track), uint32_t(p.moved)});
+        io.vector(ptr_words);
+        io.vector(pl.track_start);
+        io.vector(pl.track_end);
+        io.vector(pl.mismatch);
+        io.vector(pl.held);
+        io.vector(pl.last_seen);
+        if (!io.loading() || !io.ok()) continue;
+        pl.name.assign(name.begin(), name.end());
+        pl.heard = heard != 0;
+        pl.next = size_t(next);
+        pl.pointers.clear();
+        for (size_t w = 0; w + 4 <= ptr_words.size(); w += 4)
+            pl.pointers.push_back({ptr_words[w], ptr_words[w + 1], int32_t(ptr_words[w + 2]), ptr_words[w + 3] != 0});
+        if (!g_native || pl.name.size() < 2 || pl.name[0] != '\x02') continue;  // switched off since
+        const size_t tracks = pl.track_start.size();
+        if (pl.track_end.size() != tracks || pl.mismatch.size() != tracks || pl.held.size() != tracks ||
+            pl.last_seen.size() != tracks || pl.next * 2 > pl.rendered.size() || pl.levels.size() * 2 != pl.rendered.size())
+            continue;
+        pl.native = native_player_at(pl.bank_header, pl.seq_header, pl.name.substr(1), nullptr, false);
+        if (!pl.native || pl.native->track_count() != tracks || !pl.native->load_state(player.data(), player.size())) {
+            NTR_LOG("[music] %s: the native music could not be restored, it starts again with its next note\n", pl.name.c_str() + 1);
+            continue;
+        }
+        pl.loaded = true;
+        g_players.push_back(std::move(pl));
+    }
+}
+
 void sound_state(StateIo& io) {
     io.section("SND ");
     io.value(g_voices);
@@ -805,8 +1191,8 @@ void sound_state(StateIo& io) {
     io.value(g_master_volume);
     io.value(g_mixed_until);
     io.vector(g_frame_samples);
+    native_music_state(io);
     if (io.loading()) {  // the channels' banks again; the mods' tracks start over
-        g_players.clear();
         g_stream.clear();  // the stream playing is the game's until the next one
         g_stream_ring.clear();
         for (int ch = 0; ch < kVoiceCount; ch++) {
@@ -845,6 +1231,9 @@ void sound_advance() {
 
 void sound_vblank() {
     sound_advance();
+    for (MusicPlayer& pl : g_players) {
+        if (pl.native) sync_native(pl);
+    }
     publish_status();
     if (!g_frame_samples.empty()) host_audio_push(g_frame_samples.data(), g_frame_samples.size() / 2);
     g_frame_samples.clear();

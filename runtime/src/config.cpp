@@ -132,6 +132,11 @@ mute_unfocused = false
 ; the faithful sound), linear or cubic (smoother, softens the hiss of instruments played above
 ; their recorded pitch; not what the DS does).
 interpolation = off
+; Native music (test): the game's music tracks are played by the port's own sequencer, mixed in
+; high quality (band-limited interpolation), instead of the DS sound channels. Sound effects,
+; voices and the videos' sound stay as they are. native_reverb adds a light room reverb to it.
+native_sound = false
+native_reverb = false
 
 [game]
 ; Fast-forward speed: 2 to 10 (times the normal one). If the processor cannot keep up, it stays
@@ -440,6 +445,12 @@ mute_unfocused = false
 ; tenu, le son fidèle), linear ou cubic (plus doux, adoucit le souffle des instruments joués
 ; plus haut que leur enregistrement ; la DS ne le fait pas).
 interpolation = off
+; Musique native (essai) : les musiques du jeu sont jouées par le séquenceur du portage, mixées
+; en haute qualité (interpolation à bande limitée), au lieu des canaux son de la DS. Les
+; bruitages, les voix et le son des vidéos restent tels quels. native_reverb y ajoute une
+; légère réverbération.
+native_sound = false
+native_reverb = false
 
 [game]
 ; Vitesse de l'avance rapide : 2 à 10 (fois la normale). Si le processeur ne suit pas, elle

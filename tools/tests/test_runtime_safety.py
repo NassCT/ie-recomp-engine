@@ -64,6 +64,7 @@ def _runtime_sources() -> list[Path]:
         src / "dispatch.cpp",
         src / "mod_music.cpp",
         src / "arm7_sound.cpp",
+        src / "native_sound.cpp",
         src / "fiber.cpp",
         src / "json.cpp",
         src / "android.cpp",

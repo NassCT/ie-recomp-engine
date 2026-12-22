@@ -292,6 +292,10 @@ No sound at all; the volume stays as it is.	Kein Ton; die eingestellte Lautstär
 No sound while another window is active.	Kein Ton, solange ein anderes Fenster aktiv ist.
 Sound smoothing	Tonglättung
 Off sounds like the DS; Linear and Cubic soften the hiss of high-pitched instruments, which the DS did not do.	Aus klingt wie der DS; Linear und Kubisch mildern das Rauschen hoher Instrumente, was der DS nicht tat.
+Native music (test)	Native Musik (Test)
+The music is played by the port's own sequencer, in high quality, instead of the DS sound chip. Sound effects and voices stay the same.	Die Musik wird vom eigenen Sequenzer der Portierung in hoher Qualität gespielt statt vom Soundchip des DS. Soundeffekte und Stimmen bleiben gleich.
+Music reverb	Musik-Hall
+A light room reverb on the native music.	Ein leichter Raumhall auf der nativen Musik.
 The buttons shown in the menus: the same choice as in the launcher's Settings.	Die in den Menüs angezeigten Tasten: dieselbe Auswahl wie in den Einstellungen des Launchers.
 On: a key keeps its place whatever the keyboard layout (W A S D are Z Q S D on AZERTY). Off: the letter printed on it.	Ein: Eine Taste behält ihre Position unabhängig vom Tastaturlayout (W A S D sind Z Q S D auf AZERTY). Aus: der aufgedruckte Buchstabe.
 The stick that moves a cursor over the bottom screen, to play without a mouse.	Der Stick, der einen Zeiger über den unteren Bildschirm bewegt, zum Spielen ohne Maus.

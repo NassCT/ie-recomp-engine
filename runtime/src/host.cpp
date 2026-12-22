@@ -1352,6 +1352,12 @@ void apply_interpolation() {
     sound_set_interpolation(same_text(mode, "linear")  ? kInterpolationLinear
                             : same_text(mode, "cubic") ? kInterpolationCubic
                                                        : kInterpolationOff);
+    // [audio] native_sound / native_reverb: the music played by the native sequencer
+    // (NTR_NATIVE_SOUND=1/0 overrides the first; =mute plays it silent, for the comparisons of
+    // tools/tests/compare_native_sound.py).
+    const char* native_env = std::getenv("NTR_NATIVE_SOUND");
+    const bool native = native_env ? std::string(native_env) != "0" : g_app.config.get_bool("audio", "native_sound");
+    sound_set_native(native, g_app.config.get_bool("audio", "native_reverb"));
 }
 
 void restart_audio_queue();  // below

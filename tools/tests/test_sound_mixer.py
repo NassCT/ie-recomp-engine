@@ -36,7 +36,7 @@ class SoundMixerTest(unittest.TestCase):
             build = subprocess.run(
                 [_compiler(), "-std=c++20", "-O1", "-Wall", "-Wextra", "-I", ROOT / "runtime" / "include",
                  "-I", ROOT / "runtime" / "src", ROOT / "runtime" / "src" / "arm7_sound.cpp",
-                 ROOT / "runtime" / "src" / "mod_music.cpp",
+                 ROOT / "runtime" / "src" / "mod_music.cpp", ROOT / "runtime" / "src" / "native_sound.cpp",
                  ROOT / "tools" / "tests" / "cpp" / "sound_test.cpp", "-pthread", "-o", exe],
                 capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)

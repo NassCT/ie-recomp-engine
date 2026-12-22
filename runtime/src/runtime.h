@@ -277,6 +277,11 @@ void sound_advance();  // mixes up to the current emulated time and fires the SN
 // samples played higher (an improvement the DS does not have). [audio] interpolation.
 enum SoundInterpolation { kInterpolationOff = 0, kInterpolationLinear = 1, kInterpolationCubic = 2 };
 void sound_set_interpolation(SoundInterpolation mode);
+// Native music (roadmap 4.9, step 4): the game's sequenced music tracks are played by the
+// engine's own sequencer (native_sound.cpp) instead of the DS channels, which stay programmed
+// but muted; sound effects, voices and streams stay on the channels. `reverb`: a light room
+// reverb on that music. [audio] native_sound and native_reverb; off by default.
+void sound_set_native(bool on, bool reverb);
 // The game opened the stream <name>.SAD (FS_OpenFileEx, hle.cpp); `loops` is its loop flag.
 // For the music mods, which may replace it (music/<name>.wav).
 void sound_stream_opened(const std::string& name, bool loops);

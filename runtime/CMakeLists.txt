@@ -70,6 +70,7 @@ add_library(ntr-runtime STATIC
     src/arm7_pm.cpp
     src/arm7_rtc.cpp
     src/arm7_sound.cpp
+    src/native_sound.cpp
     src/arm7_wm.cpp
     src/benchmark.cpp
     src/boot.cpp

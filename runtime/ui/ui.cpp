@@ -1807,6 +1807,11 @@ void sound_page() {
     choice_row(L("Sound smoothing"),
                L("Off sounds like the DS; Linear and Cubic soften the hiss of high-pitched instruments, which the DS did not do."),
                "audio", "interpolation", {"off", "linear", "cubic"}, {L("Off (DS)"), L("Linear"), L("Cubic")});
+    toggle_row(L("Native music (test)"),
+               L("The music is played by the port's own sequencer, in high quality, instead of the DS sound chip. Sound effects and voices stay the same."),
+               "audio", "native_sound");
+    toggle_row(L("Music reverb"), L("A light room reverb on the native music."), "audio", "native_reverb",
+               !get_bool("audio", "native_sound"));
 }
 
 // --- Controls --------------------------------------------------------------------------------
