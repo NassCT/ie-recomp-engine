@@ -105,6 +105,39 @@ void one_game(const char* code) {
     CHECK(s.score().ours == 2 && s.score().theirs == 1 && s.score_shown().ours == 0);
     CHECK(s.number("no.such.field") == 0 && s.field_address("players") == 0 && s.text("profile.money").empty());
 
+    // The dialogue window: closed, a line at the bottom, two answers over it, in the middle.
+    const uint32_t events = c[Symbol::event_manager], window = events + (ie1 ? 0x2B58 : 0x2B5C);
+    const uint32_t place = window + (ie1 ? 0x48 : 0x44), answers = window + (ie1 ? 0x1E98 : 0x1E94);
+    CHECK(!s.dialogue().open && !s.event_running());
+    ram.write(place + 4, 4, 119 << 12);
+    ram.write(window + 0x10, 4, 0xA0);
+    CHECK(!s.dialogue().open);
+    ram.write(window + 0x10, 4, 7);
+    State::Dialogue d = s.dialogue();
+    CHECK(d.open && !d.choosing && d.text.x0 == 0 && d.text.x1 == 256 && d.text.y0 == 112 && d.text.y1 == 192);
+    ram.write(answers, 1, 2);
+    ram.write(answers + 2, 2, 80);
+    ram.write(answers + 4, 2, 24);
+    CHECK(!s.dialogue().choosing);
+    ram.write(window + 0x10, 4, 0x107);
+    d = s.dialogue();
+    CHECK(d.choosing && d.answers.x0 == 168 && d.answers.x1 == 248 && d.answers.y0 == 80 && d.answers.y1 == 128);
+    ram.write(place, 4, 26 << 12);
+    ram.write(place + 4, 4, 55 << 12);
+    d = s.dialogue();
+    CHECK(d.text.x0 == 26 && d.text.x1 == 230 && d.text.y0 == 48 && d.text.y1 == 128);
+    ram.write(events + (ie1 ? 0x6A64 : 0x6A88), 4, 1);
+    CHECK(!s.event_running());
+    ram.write(events + (ie1 ? 0x6A78 : 0x6A9C), 4, 2);
+    CHECK(s.event_running());
+    CHECK(!s.field_menu_open());  // no SceneManager yet
+    const uint32_t scenes = 0x02201000;
+    ram.write(c[Symbol::app] + 0x30, 4, scenes);
+    ram.write(scenes + 0x30, 4, 0x83);
+    CHECK(!s.field_menu_open());
+    ram.write(scenes + 0x30, 4, 0x8D);
+    CHECK(s.field_menu_open());
+
     ram.write(c.address[0].witness[1], 4, 0);  // another build
     CHECK(!State::attach(code, ram, problem) && problem.find("save_data") != std::string::npos);
 }

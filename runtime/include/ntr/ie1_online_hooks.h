@@ -671,6 +671,11 @@ public:
     // and `state_*` message since the last call, as JSON; and a message to send.
     std::vector<std::string> take_state_messages();
     bool send_state(std::string json);
+    // What the other player of the match (or the room) relayed since the last call, decoded, and a
+    // relay to send (at most kMaxRoomRelayB64 once encoded). versus_online.h.
+    std::vector<std::vector<uint8_t>> take_relays();
+    bool send_relay(const std::vector<uint8_t>& payload);
+    bool leave_room();
 
     // Real-time PvP match helpers (Roadmap 5.3; strict no-op returning false in Solo mode).
     bool join_matchmaking(MatchMode mode);
@@ -788,6 +793,7 @@ private:
 
     std::vector<ServerMessage> scratch_msgs_;
     std::vector<std::string> state_msgs_;
+    std::vector<std::vector<uint8_t>> relays_;
 
     void add_chat_line(ChatLogLine line);
     std::vector<ChatLogLine> chat_log_;

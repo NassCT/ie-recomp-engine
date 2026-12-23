@@ -747,6 +747,69 @@ The game's data is not the one of the original cartridge, so the game did not st
 The game package was changed or is damaged. Delete it, then prepare the game again from your cartridge. Your online progress is safe.	ゲームのパッケージが変更されているか、壊れています。削除してから、カートリッジからもう一度ゲームを準備してください。オンラインの進行状況はそのまま残っています。
 This version of the game is too old to play online. Update it in the launcher.	このバージョンではオンラインで遊べません。ランチャーでゲームを更新してください。
 the .zip holds too much (over 2 GB unpacked)	.zipが大きすぎます（2 GBを超えています）
+The match waits	試合は待機中です
+The connection with the other player is lost for now.	相手との接続が一時的に切れています。
+Match between players	プレイヤー対戦
+The other player is on the way.	相手のプレイヤーを待っています。
+Moving	移動
+Run with {MOVE}: a yellow arrow marks the player you control.	{MOVE}でダッシュ。黄色いやじるしが操作中の選手だ。
+Hold {Y} and use {MOVE} to look around the pitch.	{Y}を押しながら{MOVE}でフィールドを見わたせる。
+Tip!	ポイント！
+Cut off a pass: run into its path with {MOVE}, or go for the ball with {A}.	パスをカットしよう。{MOVE}でコースに入るか、{A}でボールを追う。
+{X} gives you the next player.	{X}で次の選手に切り替わる。
+Hold {MOVE} towards a teammate and press {A}.	{MOVE}で仲間のほうをねらって{A}を押す。
+Without a direction, the ball goes to the best placed one.	ねらわなければ、一番よい位置の選手へ。
+Keep running with {MOVE} and pass with {A} to keep the ball moving.	{MOVE}でダッシュ、{A}でパスして、ボールを回そう。
+One step ahead	つぎの一手
+The match waits while you choose with {MOVE} and {A}: take your time.	{MOVE}と{A}で選ぶあいだ、試合は待ってくれる。あせらずに。
+At a time-out, hold {R} and use {MOVE} to place a teammate.	タイムアウト中は{R}を押しながら{MOVE}で仲間を動かせる。
+Shot	シュート
+Close to the goal, shoot with {B}!	ゴールの近くで{B}を押してシュート！
+Dribble	ドリブル
+An opponent sticks to you? Turn away with {MOVE} or pass with {A}.	相手がはりついてきたら、{MOVE}でかわすか{A}でパス。
+Sprint	ダッシュ
+When a pass with {A} lands a little too far, your player runs to get it.	{A}のパスが少しズレても、選手がダッシュでひろいに行く。
+Special techniques	ひっさつワザ
+In a duel, {X} opens the techniques: choose with {MOVE}, then {A}.	バトル中は{X}でひっさつワザを開き、{MOVE}で選んで{A}。
+They use up TP.	TPを使う。
+{SELECT} stops the match so you can give orders.	{SELECT}で試合を止めてさくせんを出せる。
+Hold {R} and use {MOVE} to move a player, {X} for the next one.	{R}を押しながら{MOVE}で選手を動かし、{X}で次の選手へ。
+Walking around	移動
+Walk with {MOVE}.	{MOVE}で移動。
+Hold {B} at the same time to run.	{B}を押しながらだとダッシュ。
+The menu	メニュー
+{X} opens the menu: your players, your items, your formation, the save.	{X}でメニューを開く。選手、アイテム、フォーメーション、セーブ。
+Talk and examine	話す・しらべる
+Walk up to someone and press {A} to talk.	人に近づいて{A}を押すと話せる。
+{A} also examines some of the things around you.	{A}でまわりのものをしらべることもできる。
+In short	まとめ
+In a match: {MOVE} to run, {A} to pass, {B} to shoot.	試合では{MOVE}でダッシュ、{A}でパス、{B}でシュート。
+Everywhere else: {MOVE} to walk or choose, {A} to confirm, {B} to go back.	それ以外では{MOVE}で移動や選択、{A}でOK、{B}でもどる。
+Two faces	ふたつのタイプ
+In the formation, pick the player with the arrow sign, then press {L} or {R}: his attitude changes.	フォーメーションでやじるしマークの選手を選び、{L}か{R}を押すとタイプが変わる。
+The T sign	Tのマーク
+When the T shows, {B} shoots from anywhere on the pitch.	Tが出ているとき、{B}でどこからでもシュートできる。
+Techniques with the T sign are made for it.	Tマークのワザはそのためのものだ。
+Burning phase	イケイケタイム
+Hold {L} or {R} to start the burning phase!	{L}か{R}を押しつづけて使おう！
+Only once a match!	1試合に1回だけ！
+Match time!	キックオフ！
+Run	ダッシュ
+Pass, go for the ball	パス、ボールを追う
+Next player, techniques	次の選手、ひっさつワザ
+Hold: burning phase	長押し：イケイケタイム
+{A} to continue	{A}で進む
+the stick	スティック
+the arrow keys	やじるしキー
+Aim with {MOVE}, {A} sends the ball	{MOVE}でねらって{A}でボールを出す
+{B} cancels the pass	{B}でパスをやめる
+Loading...	ロード中…
+Saving... Do not close the game.	セーブ中… ゲームを閉じないで。
+The save could not be read. Restart the game.	セーブデータを読みこめない。ゲームを再起動しよう。
+The save could not be written. Restart the game.	セーブできなかった。ゲームを再起動しよう。
+With {B}:	{B}を押すと
+Change the sound and what {B} does.	サウンドと{B}の動きを変える。
+the D-pad	十字キー
 The connection does not answer…	サーバーとの通信がとぎれています…
 starts once you can walk around	動けるようになってから
 Your game is kept on the server as you play. Next time, you can go on from where you quit.	ゲームの進行は、プレイ中サーバーに保存されます。次は、終了したところから続けられます。

@@ -48,6 +48,7 @@
 #include <thread>
 
 #include <SDL3/SDL_stdinc.h>
+#include <ntr/control_words.h>
 #include <ntr/json.h>
 #include <ntr/mod_settings.h>
 #include <ntr/nitro.h>
@@ -1167,6 +1168,7 @@ void mods_apply() {
     match_ai_install_hooks();  // the runtime's own hooks come before the native mods'
     closed_services_install_hooks();
     button_play_install_hooks();
+    control_words_install_hooks();
     const AppliedMods applied = apply_mods();
     // Loose files (NTR_GAME_FILES, game_files.h) come after the mods, then the file layer maps
     // every replaced file at once.

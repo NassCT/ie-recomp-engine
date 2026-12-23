@@ -27,6 +27,16 @@ constexpr uint32_t kEntityCount = 24, kEntitySize = 0xD4, kEntityHandle = 0x5C, 
 constexpr uint32_t kTeam = 0x17C, kTeamSize = 0x40, kLineup = 0x34C;  // from match (Team_Save)
 constexpr uint32_t kRosterCount = 0x84, kRosterSize = 0xFC;           // the live roster (Team_Save)
 constexpr uint32_t kRosterRecord = 0x60, kRosterFlags = 0xF0, kRosterOurs = 1;
+// The dialogue window, from event_manager. In it, +0x10: bit 0 while it is on the screen, 0x100 while an
+// answer is chosen.
+constexpr PerGame kWindow = {0x2B58, 0x2B5C};
+constexpr uint32_t kWindowFlags = 0x10, kWindowShown = 1, kWindowChoosing = 0x100;
+constexpr PerGame kWindowPlace = {0x48, 0x44};    // x, y (20.12): 0, 119 at the bottom; 26, 55 in the middle
+constexpr PerGame kAnswers = {0x1E98, 0x1E94};    // u8 count, u8 chosen, u16 width, u16 height of one
+constexpr int kWindowRise = 7, kWindowHeight = 73;  // the name's tab over its place; the rows from its place
+constexpr int kAnswersRight = 0xF8, kAnswersBottom = 0x80;
+constexpr PerGame kEventRunning = {0x6A64, 0x6A88}, kEventState = {0x6A78, 0x6A9C};  // EventScriptManager::IsRunning
+constexpr uint32_t kAppScenes = 0x30, kSceneField = 0x30, kFieldMenu = 0x8D;  // the scene over the field
 
 bool in_ram(uint32_t at, uint32_t size) { return at >= 0x02000000 && at < 0x02400000 - size; }
 
@@ -175,6 +185,37 @@ State::Score State::score() const {
 State::Score State::score_shown() const {
     const uint32_t at = match() + kGoalsShown(ie1_);
     return {memory_->read(at, 1), memory_->read(at + 1, 1)};
+}
+
+State::Dialogue State::dialogue() const {
+    Dialogue out;
+    const uint32_t window = (*cartridge_)[Symbol::event_manager] + kWindow(ie1_);
+    const uint32_t flags = memory_->read(window + kWindowFlags, 4);
+    out.open = flags & kWindowShown;
+    if (!out.open) return out;
+    const int x = int32_t(memory_->read(window + kWindowPlace(ie1_), 4)) >> 12;
+    const int y = int32_t(memory_->read(window + kWindowPlace(ie1_) + 4, 4)) >> 12;
+    out.text = {std::clamp(x, 0, 256), std::clamp(y - kWindowRise, 0, 192), std::clamp(256 - x, 0, 256),
+                std::clamp(y + kWindowHeight, 0, 192)};
+    const uint32_t answers = window + kAnswers(ie1_);
+    const int count = int(memory_->read(answers, 1));
+    out.choosing = (flags & kWindowChoosing) && count > 0;
+    if (out.choosing) {
+        const int w = int(memory_->read(answers + 2, 2)), h = int(memory_->read(answers + 4, 2)) * count;
+        out.answers = {std::clamp(kAnswersRight - w, 0, 256), std::clamp(kAnswersBottom - h, 0, 192), kAnswersRight,
+                       kAnswersBottom};
+    }
+    return out;
+}
+
+bool State::event_running() const {
+    const uint32_t events = (*cartridge_)[Symbol::event_manager];
+    return memory_->read(events + kEventRunning(ie1_), 4) && memory_->read(events + kEventState(ie1_), 4);
+}
+
+bool State::field_menu_open() const {
+    const uint32_t scenes = memory_->read((*cartridge_)[Symbol::app] + kAppScenes, 4);
+    return in_ram(scenes, 0x100) && !(scenes & 3) && memory_->read(scenes + kSceneField, 4) == kFieldMenu;
 }
 
 }  // namespace ntr::game

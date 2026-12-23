@@ -25,6 +25,7 @@ void arm7_nvram_init();  // firmware flash: Wi-Fi connection settings
 void arm7_pm_init();     // power management: LEDs, backlights, power switch
 void arm7_wm_init();     // wireless manager, answering as a console with nobody around
 void arm7_wm_vblank();   // once per frame: sends the wireless answers that are due
+void arm7_wm_line(uint32_t line);  // at each scanline: what the other console sent, if there is one
 void arm7_vblank();  // once per frame: refreshes the buttons and touch state in shared memory
 void arm7_card_init(const std::string& save_path);
 // OS_ResetSystem: at the end of this frame the host restarts the game as a new process (as "Restart"

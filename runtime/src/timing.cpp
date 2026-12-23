@@ -100,6 +100,7 @@ void on_line_start(uint32_t vcount, uint32_t dispstat, uint32_t vmatch) {
     if (vcount == 0) gpu3d_frame_start();  // the 3D frame is drawn here, as on hardware
     if (vcount < kVisibleLines) gpu_render_line(vcount);
     gpu3d_irq_check();
+    arm7_wm_line(vcount);
     if (vcount == kVisibleLines) {
         gpu_vblank();
         arm7_vblank();

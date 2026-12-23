@@ -92,6 +92,18 @@ public:
     Score score() const;          // counted when the goal is scored
     Score score_shown() const;    // on the top screen, a little later
 
+    // What the game shows on the lower screen (pixels of its 256x192).
+    struct Box { int x0 = 0, y0 = 0, x1 = 0, y1 = 0; };  // x1 and y1 past the end
+    struct Dialogue {
+        bool open = false;      // the story's window of text
+        Box text;               // with the speaker's name over it
+        bool choosing = false;  // its list of answers, above the right of the window
+        Box answers;
+    };
+    Dialogue dialogue() const;
+    bool event_running() const;    // a scene or a dialogue: the script has the controls
+    bool field_menu_open() const;  // the menu of X, and what is opened from it
+
     // Any field copied from one place in memory, by its path in layout/<game>.tsv: 0, "" or false
     // for a field the game gathers from live objects, or that does not exist.
     uint32_t field_address(std::string_view path) const;

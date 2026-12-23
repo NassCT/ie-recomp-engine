@@ -61,6 +61,9 @@ int button_play_hints(ButtonHint* out, int max);
 bool button_play_marker(int& x, int& y);
 // The command under the cursor in a duel, a shot, a confirmation (bottom-screen pixels), false when none.
 bool button_play_cursor(int& x, int& y, int& w, int& h);
+// The commands to choose from in a match stopped for that (a duel, a shot, a defence, after a goal), as
+// one rectangle (x1 and y1 past the end); false in open play, whose icons stay out of the corners.
+bool button_play_commands(int& x0, int& y0, int& x1, int& y1);
 
 // Dialogue text speed ([game] text_speed): 0 as in the game, 1 fast (three letters a frame), 2
 // instant (a page at once). The game still writes every letter; a pause written in the text stays.

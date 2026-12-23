@@ -37,6 +37,8 @@
 #include <memory>
 #include <vector>
 
+#include <ntr/control_words.h>
+
 #include "art2d.h"
 #include "frame_dump.h"
 #include "gpu3d_backend.h"
@@ -972,6 +974,13 @@ void draw_big_letters(const BigLine& line, int scale, uint32_t* rows, int width)
     }
 }
 
+// A side column beside a full page is black; beside a menu it keeps what is behind the 3D engine's 2D,
+// not the end of a line that goes on past the DS's screen.
+void clear_side(BigPixel& side) {
+    if (gpu3d_page_shown()) side = kBlackSide;
+    else if (gpu3d_menu_shown()) side.window &= uint8_t(~1u);
+}
+
 // The `scale` rows of native line y in the enlarged picture. `margin` widescreen columns
 // (native) come on each side of the 256 of the line (see gpu3d_set_widescreen). `keep_overlay`
 // is true only for full-screen uniform 2D fades or top/bottom black letterbox bars
@@ -1010,6 +1019,7 @@ void build_big_line(Engine& e, uint32_t y, int scale, int fine, int margin, bool
             sides[0].window = e.side_window[y][0];
             sides[1].window = e.side_window[y][1];
         }
+        for (BigPixel& side : sides) clear_side(side);
     }
     for (int sy = 0; sy < scale; sy++) {
         const uint32_t row3d = y * scale3d + sy / fine;
@@ -1359,6 +1369,7 @@ Gpu3dLayers pack_layers(const Engine& e, int scale, int margin, const bool* keep
                                      side_pixel(line.px[kWidth - 1], line.bg0_key, backdrop, keep_overlay[y])};
                 for (int i = 0; i < 2; i++) {
                     if (e.side_window_valid[y]) sides[i].window = e.side_window[y][i];
+                    clear_side(sides[i]);
                     put(kWidth + i, sides[i]);
                 }
             }
@@ -1442,6 +1453,7 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
     std::memset(s.top3d, 0, sizeof s.top3d);
     if (!powered) {
         std::memset(s.composed, 0, sizeof s.composed);
+        control_words_line(engine_a, y, s.composed, 0);
         emit(r.h(kMasterBright), s.composed, s.top3d, kWidth, out);
         if (noting(engine_a)) note_line(e, r, y, s, shown, false);
         if (g_redraw) keep_layers(e, r, y, s, shown, false);
@@ -1503,6 +1515,7 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
         }
         capture(y, source_a);
     }
+    control_words_line(engine_a, y, s.composed, r.h(kMasterBright));
     emit(r.h(kMasterBright), s.composed, s.top3d, kWidth, out);
     if (noting(engine_a)) note_line(e, r, y, s, shown, layered);
     if (g_redraw) keep_layers(e, r, y, s, shown, layered);
@@ -1555,6 +1568,7 @@ void gpu_render_line(uint32_t line) {
 void gpu_vblank() {
     g_capture_on = false;
     if (g_frame_dump_2d) g_frame_dump_2d();
+    control_words_vblank(load32(memory().io.data() + kPowCnt1) & 0x8000);
     // Built now, while the 3D frame these lines showed is still the current one.
     const int scale = gpu3d_scale();
     // A frame the window will not show (catching up) builds no enlarged picture.

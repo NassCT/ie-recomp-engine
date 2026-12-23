@@ -1755,6 +1755,18 @@ bool OnlineSessionController::send_state(std::string json) {
     return active_ && bridge_.state() == OnlineState::Connected && bridge_.send(ClientStateMessage{std::move(json)});
 }
 
+std::vector<std::vector<uint8_t>> OnlineSessionController::take_relays() { return std::exchange(relays_, {}); }
+
+bool OnlineSessionController::send_relay(const std::vector<uint8_t>& payload) {
+    if (!active_ || !welcomed_ || bridge_.state() != OnlineState::Connected) return false;
+    std::string text = base64_encode(payload.data(), payload.size());
+    return text.size() <= kMaxRoomRelayB64 && bridge_.send(ClientRoomRelay{std::move(text)});
+}
+
+bool OnlineSessionController::leave_room() {
+    return active_ && bridge_.state() == OnlineState::Connected && bridge_.send(ClientLeaveRoom{});
+}
+
 OnlineTickReport OnlineSessionController::tick(uint64_t now_ms) {
     return tick(Arm9RamView{}, now_ms);
 }
@@ -1844,6 +1856,13 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
 
     if (const auto* state = std::get_if<ServerStateMessage>(&msg)) {
         state_msgs_.push_back(state->json);
+        return;
+    }
+
+    if (const auto* relay = std::get_if<ServerRoomRelayed>(&msg)) {
+        constexpr size_t kMaxRelaysKept = 256;
+        std::vector<uint8_t> bytes;
+        if (relays_.size() < kMaxRelaysKept && base64_decode(relay->payload_b64, bytes)) relays_.push_back(std::move(bytes));
         return;
     }
 

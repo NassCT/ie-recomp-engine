@@ -1,0 +1,9 @@
+// For the tests that build the 2D engine without the words of the games (control_words.cpp).
+#include <ntr/control_words.h>
+
+namespace ntr {
+
+void control_words_line(bool, uint32_t, const uint16_t*, uint16_t) {}
+void control_words_vblank(bool) {}
+
+}  // namespace ntr

@@ -5,7 +5,8 @@ tools/tests/cpp/wireless_test.cpp compiles runtime/src/arm7_wm.cpp (PXI tag 10),
 ARM9 libraries do. WM answers as a DS with nobody around: Initialize leaves it IDLE with channels
 allowed, a parent starts and MP finds no child, Reset and End bring it back, scans (StartScan and
 StartScanEx, whose parameters are copied into the buffer) report "parent not found" after their
-scan time, connections fail, answers come at V-Blanks in request order. NVRAM serves an
+scan time, connections fail, answers come at V-Blanks in request order. With a link the test plays
+the other console, as a child then as a parent (docs/online/VERSUS.md). NVRAM serves an
 unconfigured firmware flash (user settings from RAM with valid CRCs, access points erased, writes
 only after WREN). PM answers every command. A few seconds; needs a C++20 compiler.
 """
@@ -26,13 +27,25 @@ class WirelessServicesTest(unittest.TestCase):
             exe = Path(tmp) / ("wireless_test.exe" if os.name == "nt" else "wireless_test")
             build = subprocess.run(
                 [_compiler(), "-std=c++20", "-O1", "-Wall", "-Wextra", "-I", ROOT / "runtime" / "include",
-                 "-I", src, src / "arm7_wm.cpp", src / "arm7_nvram.cpp", src / "arm7_pm.cpp",
+                 "-I", src, src / "arm7_wm.cpp", src / "wm_link.cpp", src / "arm7_nvram.cpp", src / "arm7_pm.cpp",
                  ROOT / "tools" / "tests" / "cpp" / "wireless_test.cpp", "-o", exe],
                 capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
             run = subprocess.run([exe], capture_output=True, text=True, timeout=60)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertIn("ok", run.stdout)
+
+    def test_relay(self):
+        """The same link over the online server's relay: packets lost, late, a connection cut for five seconds."""
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / ("wm_relay_test.exe" if os.name == "nt" else "wm_relay_test")
+            build = subprocess.run(
+                [_compiler(), "-std=c++20", "-O1", "-Wall", "-Wextra", "-I", ROOT / "runtime" / "include",
+                 ROOT / "runtime" / "src" / "wm_relay.cpp", ROOT / "tools" / "tests" / "cpp" / "wm_relay_test.cpp",
+                 "-o", exe], capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            run = subprocess.run([exe], capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 
 if __name__ == "__main__":

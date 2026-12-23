@@ -64,6 +64,7 @@ bool g_savestate_pending = false;
 void savestate_poll() {}
 void check_interrupts(Cpu&) {}
 void arm7_vblank() {}
+void arm7_wm_line(uint32_t) {}
 void irq_leave_for_switch() {}
 void irq_resume_after_switch() {}
 

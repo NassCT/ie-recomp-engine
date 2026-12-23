@@ -20,7 +20,9 @@
 //     black band beside the large one. The right mouse button drags it (the left one too when it shows the top screen),
 //     the mouse wheel over it resizes it; let go near a corner or the middle of an edge, it
 //     snaps there; a double click (with a button that drags it) puts it back at its default
-//     place and size. Saved in [video] pip_*. widescreen = auto picks 16:10, 16:9, 21:9 or
+//     place and size. Saved in [video] pip_*. It keeps out of the way by itself: hidden while
+//     it shows nothing, up while a dialogue is under it, the large picture beside it when that
+//     one has no wide 3D (small_screen.h). widescreen = auto picks 16:10, 16:9, 21:9 or
 //     off from the display's shape (auto_widescreen).
 // The old video.wide_layout (true: hybrid, false: stacked) is read as layout, and the old
 // layout = wide / ultrawide (with widescreen = true or false) as widescreen = 16:9 / 21:9
@@ -150,6 +152,7 @@
 
 #include <imgui.h>
 #include <ntr/benchmark.h>
+#include <ntr/control_words.h>
 #include <ntr/ie1_online_hooks.h>
 #include <ntr/ie1_sprite_sheet.h>
 #include <ntr/ie2_online_hooks.h>
@@ -179,10 +182,14 @@
 #include "game_digest.h"
 #include "game_files.h"
 #include "runtime.h"
+#include "../game/state.h"
 #include "second_window.h"
 #include "shaders_embedded.h"
 #include "shader_select.h"
+#include "small_screen.h"
 #include "touch_pad.h"
+#include "versus.h"
+#include "versus_online.h"
 #include "widescreen.h"
 
 namespace ntr {
@@ -221,6 +228,8 @@ constexpr OverlaySpot kOverlaySpots[] = {
     {"middle-right", 1, 0.5f}, {"bottom-left", 0, 1},   {"bottom-center", 0.5f, 1}, {"bottom-right", 1, 1},
 };
 constexpr int kCustomSpot = -1;  // video.pip_spot = custom: video.pip_x / _y
+// The field's menu: the money, the friendship and the motivation, at the bottom right of the lower screen.
+constexpr game::State::Box kFieldMenuTotals = {116, 156, 256, 192};
 
 enum class Layout { Hybrid, Stacked, SideBySide, Single, Wide, Ultrawide, Phone, Wide1610 };
 // video.layout values, in Layout's order (Wide1610 comes only from video.widescreen = 16:10).
@@ -469,6 +478,7 @@ struct Video {
     ShaderPass easu = {&kEasuShader, "upscaler", "fsr1 (easu)"};
     ShaderPass rcas = {&kRcasShader, "upscaler", "fsr1 (rcas)"};
     SDL_Texture* post[2] = {};
+    SDL_Texture* small_fading = nullptr;  // the small screen while it fades (draw_small_fading)
     uint64_t post_frame[2] = {};
     SDL_Texture* easu_out[3] = {};  // per place, like integer_up
     SDL_Texture* rcas_out[3] = {};
@@ -512,6 +522,7 @@ struct Controls {
     bool touch_twice = false;       // hybrid layout: active drag started on the enlarged bottom screen
     int touch_x = 0, touch_y = 0;   // also set by scripted input
     bool dragging_small = false;    // overlay layout: the small screen follows the mouse
+    bool moved_small = false;       // ... and it has moved since the button went down
     float grab_x = 0, grab_y = 0;   // where it was grabbed, from its top-left corner
     bool ff_held = false, ff_latched = false;
     bool turbo_held = false, turbo_latched = false;
@@ -1370,6 +1381,7 @@ void quit(const char* reason) {
     }
     replay_finish(g_clock.frame);
     const bool was_online = online_rules();
+    versus_online_quit(g_online);
     g_online.stop();
     achievements_shutdown();
     card_flush();
@@ -2026,7 +2038,45 @@ SDL_FRect overlay_small_at(int spot, float w, float h) {
     return {std::round(x), std::round(y), sw, sh};
 }
 
-SDL_FRect overlay_small_rect(float w, float h) { return overlay_small_at(g_video.overlay_spot, w, h); }
+// How the small screen keeps out of the way (small_screen.h), and how far the large picture has
+// moved beside it: that one stays still while the stylus is down.
+small_screen::Motion g_small;
+float g_beside = 0;
+
+small_screen::Rect plain(const SDL_FRect& r) { return {r.x, r.y, r.w, r.h}; }
+SDL_FRect drawn(const small_screen::Rect& r) { return {r.x, r.y, r.w, r.h}; }
+
+// Where the small screen is drawn now. When it is the one played on (swap_screens), always its place.
+SDL_FRect overlay_small_rect(float w, float h) {
+    const SDL_FRect home = overlay_small_at(g_video.overlay_spot, w, h);
+    if (overlay_main() != 1 || g_small.up() <= 0) return home;
+    const small_screen::Rect top = small_screen::raised(plain(home), overlay_pad(w, h), g_small.limit());
+    return drawn(small_screen::between(plain(home), top, g_small.up()));
+}
+
+// Whether that point of the window is on the small screen, as the player sees it.
+bool on_small_screen(float w, float h, float x, float y) {
+    return g_video.overlay && (overlay_main() != 1 || g_small.visible()) && inside(overlay_small_rect(w, h), x, y);
+}
+
+// The large screen's place in the middle, moved beside `small` when nothing is on its sides (a menu,
+// the name's keyboard, the teams: a 4:3 picture between two bands, its own or the window's).
+small_screen::Rect beside_small(const SDL_FRect& middle, const SDL_FRect& small, float w, float h) {
+    const int margin = g_video.margin[1];
+    if (margin > 0 && !gpu3d_sides_empty()) return plain(middle);
+    const float columns = float(kScreenWidth + 2 * margin), part = float(kScreenWidth) / columns;
+    const small_screen::Rect full = {middle.x + middle.w * float(margin) / columns, middle.y, middle.w * part, middle.h};
+    const small_screen::Rect at = small_screen::beside(full, plain(small), w, overlay_pad(w, h));
+    return {at.x - at.w / part * float(margin) / columns, at.y, at.w / part, at.h};
+}
+
+// The large screen now.
+SDL_FRect overlay_main_rect(float w, float h) {
+    const int which = overlay_main();
+    const SDL_FRect middle = fit_rect(overlay_main_area(w, h), screen_aspect(which));
+    if (!g_video.overlay || which != 1 || g_beside <= 0) return middle;
+    return drawn(small_screen::between(plain(middle), beside_small(middle, overlay_small_rect(w, h), w, h), g_beside));
+}
 
 // The touch controls show in the phone layout with touch.controls = on, or auto while there is
 // a touch screen and no gamepad.
@@ -2065,7 +2115,7 @@ bool screen_rect(int which, SDL_FRect& r, bool twice = false) {
     if (g_video.free_shape) {
         int w, h;
         logical_size(w, h);
-        if (which == overlay_main()) r = fit_rect(overlay_main_area(float(w), float(h)), screen_aspect(which));
+        if (which == overlay_main()) r = overlay_main_rect(float(w), float(h));
         else if (g_video.overlay) r = overlay_small_rect(float(w), float(h));
         else return false;  // single: not shown
         return !twice;
@@ -2120,8 +2170,8 @@ bool window_to_touch(float wx, float wy, int& tx, int& ty, bool* started_twice =
     if (g_video.overlay) {
         int w, h;
         logical_size(w, h);
-        const SDL_FRect small = overlay_small_rect(float(w), float(h));
-        if (inside(small, x, y)) {
+        if (on_small_screen(float(w), float(h), x, y)) {
+            const SDL_FRect small = overlay_small_rect(float(w), float(h));
             if (started_twice) *started_twice = false;
             return overlay_main() == 0 && point_in_screen(small, 1, x, y, tx, ty);
         }
@@ -2232,6 +2282,7 @@ void reset_overlay() {
     g_video.overlay_x = std::clamp(std::strtof(config_default("video", "pip_x").c_str(), nullptr), 0.0f, 100.0f) / 100;
     g_video.overlay_y = std::clamp(std::strtof(config_default("video", "pip_y").c_str(), nullptr), 0.0f, 100.0f) / 100;
     g_video.overlay_size = std::clamp(std::strtof(config_default("video", "pip_size").c_str(), nullptr), 10.0f, 60.0f) / 100;
+    g_small.let_go();
     save_overlay_settings();
     NTR_LOG("[host] small screen back at its default place and size\n");
 }
@@ -2248,7 +2299,7 @@ bool overlay_mouse(const SDL_Event& ev) {
     switch (ev.type) {
         case SDL_EVENT_MOUSE_BUTTON_DOWN: {
             SDL_RenderCoordinatesFromWindow(g_video.renderer, ev.button.x, ev.button.y, &x, &y);
-            if (!inside(small, x, y)) return false;
+            if (!on_small_screen(w, h, x, y)) return false;
             // The left button touches the small screen when it is the bottom one.
             const bool grab = ev.button.button == SDL_BUTTON_RIGHT ||
                               (ev.button.button == SDL_BUTTON_LEFT && overlay_main() == 1);
@@ -2260,6 +2311,7 @@ bool overlay_mouse(const SDL_Event& ev) {
                 return true;
             }
             g_in.dragging_small = true;
+            g_in.moved_small = false;
             g_in.grab_x = x - small.x;
             g_in.grab_y = y - small.y;
             return true;
@@ -2267,6 +2319,9 @@ bool overlay_mouse(const SDL_Event& ev) {
         case SDL_EVENT_MOUSE_MOTION:
             if (!g_in.dragging_small) return false;
             SDL_RenderCoordinatesFromWindow(g_video.renderer, ev.motion.x, ev.motion.y, &x, &y);
+            // From here on it is where the player holds it, even if a dialogue had moved it.
+            g_small.keep_here();
+            g_in.moved_small = true;
             g_video.overlay_spot = kCustomSpot;
             g_video.overlay_x = std::clamp((x - g_in.grab_x) / w, 0.0f, 1.0f);
             g_video.overlay_y = std::clamp((y - g_in.grab_y) / h, 0.0f, 1.0f);
@@ -2275,6 +2330,7 @@ bool overlay_mouse(const SDL_Event& ev) {
             if (!g_in.dragging_small) return false;
             if (ev.button.button != SDL_BUTTON_LEFT && ev.button.button != SDL_BUTTON_RIGHT) return true;
             g_in.dragging_small = false;
+            if (!g_in.moved_small) return true;  // a click: its place does not change
             // Let go near a snap spot: it goes there.
             const float reach = std::min(w, h) * 0.06f;
             for (int i = 0; i < int(std::size(kOverlaySpots)); i++) {
@@ -2293,7 +2349,7 @@ bool overlay_mouse(const SDL_Event& ev) {
         }
         case SDL_EVENT_MOUSE_WHEEL: {
             SDL_RenderCoordinatesFromWindow(g_video.renderer, ev.wheel.mouse_x, ev.wheel.mouse_y, &x, &y);
-            if (!inside(small, x, y) || ev.wheel.y == 0) return false;
+            if (!on_small_screen(w, h, x, y) || ev.wheel.y == 0) return false;
             g_video.overlay_size = std::clamp(g_video.overlay_size + (ev.wheel.y > 0 ? 0.02f : -0.02f), 0.1f, 0.6f);
             schedule_overlay_save();
             return true;
@@ -2606,6 +2662,7 @@ void handle_events() {
             case SDL_EVENT_FINGER_MOTION:
             case SDL_EVENT_FINGER_UP:
             case SDL_EVENT_FINGER_CANCELED:
+                ui::stylus_used(true);  // the stylus, or the on-screen buttons: named as on a DS
                 touch_event(ev);
                 break;
             case SDL_EVENT_KEY_DOWN:
@@ -2662,6 +2719,7 @@ void handle_events() {
                     g_in.touching = window_to_touch_for(ev.button.windowID, ev.button.x, ev.button.y, g_in.touch_x,
                                                         g_in.touch_y, &g_in.touch_twice);
                     g_in.touch_window = g_in.touching ? ev.button.windowID : 0;
+                    if (g_in.touching) ui::stylus_used(true);
                 }
                 break;
             case SDL_EVENT_MOUSE_BUTTON_UP:
@@ -3443,6 +3501,57 @@ void draw_stylus_cursor_in(SDL_Renderer* renderer, const SDL_FRect& r);  // belo
 void draw_remote_players_in(int which, const SDL_FRect& rect);         // below, with the online HUD
 void upload_second_screen(int which, const uint32_t* pixels, int scale, int margin);
 
+// The small screen's frame, in the units of `r`.
+float small_edge(const SDL_FRect& r) { return std::max(1.0f, std::round(r.h / 160)); }
+
+// The small screen while it fades: put together with its frame in a picture of its own, then drawn
+// over the large one. The screens keep the 3D mask in their alpha (upload_screen_texture), so that
+// picture's alpha is made whole first; a renderer that cannot do it shows the screen, or not.
+void draw_small_fading(int which, const SDL_FRect& r, float shown) {
+    SDL_Renderer* ren = g_video.renderer;
+    SDL_Texture*& picture = g_video.small_fading;
+    const float edge = small_edge(r);
+    const SDL_FRect frame = {r.x - edge, r.y - edge, r.w + 2 * edge, r.h + 2 * edge};
+    const SDL_BlendMode whole_alpha =
+        SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD,
+                                   SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ZERO, SDL_BLENDOPERATION_ADD);
+    SDL_BlendMode before = SDL_BLENDMODE_NONE;
+    SDL_GetRenderDrawBlendMode(ren, &before);
+    ensure_target(picture, int(std::ceil(frame.w)), int(std::ceil(frame.h)), SDL_BLENDMODE_BLEND);
+    if (!picture || !SDL_SetRenderDrawBlendMode(ren, whole_alpha)) {
+        SDL_SetRenderDrawBlendMode(ren, before);
+        if (shown >= 0.5f) draw_one(which, which, r);
+        return;
+    }
+    SDL_Texture* target = SDL_GetRenderTarget(ren);
+    SDL_SetRenderTarget(ren, picture);
+    SDL_SetRenderDrawColor(ren, 24, 24, 28, 255);
+    SDL_RenderClear(ren);
+    draw_one(which, which, {edge, edge, r.w, r.h});
+    SDL_SetRenderDrawBlendMode(ren, whole_alpha);
+    SDL_RenderFillRect(ren, nullptr);
+    SDL_SetRenderTarget(ren, target);
+    SDL_SetRenderDrawBlendMode(ren, before);
+    SDL_SetTextureAlphaModFloat(picture, shown);
+    SDL_RenderTexture(ren, picture, nullptr, &frame);
+}
+
+// The large picture moved beside the small screen (overlay_main_rect): the band it leaves takes the
+// colour its side columns have there, line by line.
+void draw_beside_band(int which, const SDL_FRect& r, float ox, float k) {
+    if (which != 1 || g_video.margin[1] <= 0 || !gpu3d_sides_empty()) return;
+    SDL_Texture* src = screen_source(which);
+    float tw = 0, th = 0;
+    if (!src || !SDL_GetTextureSize(src, &tw, &th)) return;
+    int w, h;
+    logical_size(w, h);
+    const float from = ox, to = ox + float(w) * k;
+    const SDL_FRect last = {tw - 1, 0, 1, th}, first = {0, 0, 1, th};
+    const SDL_FRect right = {r.x + r.w, r.y, to - r.x - r.w, r.h}, left = {from, r.y, r.x - from, r.h};
+    if (right.w > 0) SDL_RenderTexture(g_video.renderer, src, &last, &right);
+    if (left.w > 0) SDL_RenderTexture(g_video.renderer, src, &first, &left);
+}
+
 // Draws the layout with its logical origin at (ox, oy), scaled by k. When `with_stylus` is
 // true, draws the gamepad stylus cursor over the active bottom screen in exact z-order (under
 // a top-screen PiP so the PiP cleanly occludes the cursor, and clipped to the bottom screen).
@@ -3473,11 +3582,15 @@ void draw_layout(float ox, float oy, float k, bool with_stylus = false) {
     if (g_video.free_shape) {
         const int big = overlay_main(), small = 1 - big;
         if (screen_rect(big, r)) {
+            draw_beside_band(big, scaled(r), ox, k);
             place(big, big, r);
             if (with_stylus && big == 1) draw_stylus_cursor_in(g_video.renderer, scaled(r));
         }
-        if (screen_rect(small, r)) {  // a thin dark frame sets it apart from the large one
-            const float edge = std::max(1.0f, std::round(r.h / 160)) * k;
+        const float shown = big == 1 ? g_small.shown() : 1;
+        if (g_video.overlay && shown < 1) {
+            if (shown > 0 && screen_rect(small, r)) draw_small_fading(small, scaled(r), shown);
+        } else if (screen_rect(small, r)) {  // a thin dark frame sets it apart from the large one
+            const float edge = small_edge(r) * k;
             const SDL_FRect frame = {ox + r.x * k - edge, oy + r.y * k - edge, r.w * k + 2 * edge, r.h * k + 2 * edge};
             SDL_SetRenderDrawColor(g_video.renderer, 24, 24, 28, 255);
             SDL_RenderFillRect(g_video.renderer, &frame);
@@ -3589,6 +3702,51 @@ void upload_screens(const uint32_t* top, int top_scale, int top_margin, const ui
     native3d::tick();
 }
 
+// Once a shown frame, after upload_screens: what the small screen shows and hides now (small_screen.h).
+// `pixels`: its picture, null when the graphics card has it (then it has 3D: never empty).
+void small_screen_tick(const uint32_t* pixels, size_t count) {
+    static uint64_t last = 0;
+    const uint64_t now = SDL_GetTicksNS();
+    const float dt = last ? float(double(now - last) / 1e9) : 0;
+    last = now;
+    if (!g_video.overlay || overlay_main() != 1) {
+        g_small.restart();
+        g_beside = 0;
+        return;
+    }
+    static const std::string default_spot = config_default("video", "pip_spot");
+    const bool automatic =
+        g_video.overlay_spot != kCustomSpot && same_text(default_spot, kOverlaySpots[g_video.overlay_spot].name);
+    small_screen::Seen seen;
+    seen.empty = !g_in.dragging_small && pixels && count && small_screen::one_colour(pixels, count);
+    if (const game::State* game = game_state()) {
+        int iw, ih;
+        logical_size(iw, ih);
+        const float w = float(iw), h = float(ih);
+        const small_screen::Rect home = plain(overlay_small_at(g_video.overlay_spot, w, h));
+        const small_screen::Rect big =
+            beside_small(fit_rect(overlay_main_area(w, h), screen_aspect(1)), drawn(home), w, h);
+        const float unit = big.h / kScreenHeight;
+        const auto under = [&](const game::State::Box& b) {  // the text there would be under the small screen
+            const small_screen::Rect at = {big.x + float(b.x0 + g_video.margin[1]) * unit, big.y + float(b.y0) * unit,
+                                           float(b.x1 - b.x0) * unit, float(b.y1 - b.y0) * unit};
+            if (at.x >= home.x + home.w || at.x + at.w <= home.x) return false;
+            seen.limit = seen.limit > 0 ? std::min(seen.limit, at.y) : at.y;
+            return small_screen::overlap(at, home);
+        };
+        const game::State::Dialogue talk = game->dialogue();
+        const bool menu = game->field_menu_open();
+        if (talk.open && under(talk.text)) seen.covers = true;
+        if (talk.open && talk.choosing && under(talk.answers)) seen.covers = true;
+        if (menu && under(kFieldMenuTotals)) seen.covers = true;
+        seen.goes_on = talk.open || menu || game->event_running();
+        game::State::Box commands;
+        if (button_play_commands(commands.x0, commands.y0, commands.x1, commands.y1) && under(commands)) seen.covers = true;
+    }
+    g_small.frame(dt, seen, automatic);
+    if (!g_in.touching) g_beside = g_small.shown();
+}
+
 // ===========================================================================================
 // Overlays: the gamepad stylus's cursor, toasts, achievement popups
 // ===========================================================================================
@@ -3626,7 +3784,7 @@ void draw_stylus_cursor_in(SDL_Renderer* renderer, const SDL_FRect& r) {
     if (renderer == g_video.renderer && g_video.overlay && overlay_main() == 1) {
         int lw = 0, lh = 0;
         logical_size(lw, lh);
-        if (inside(overlay_small_rect(float(lw), float(lh)), x, y)) return;
+        if (on_small_screen(float(lw), float(lh), x, y)) return;
     }
     const float left = float(g_stylus.seen_until - now) / kSecondNs;  // 3 .. 0
     const float alpha = std::min(1.0f, left / 0.5f);
@@ -3964,6 +4122,7 @@ void shutdown_sdl() {
     drop_tex(g_video.smaa_search_tex);
     for (SDL_Texture*& t : g_video.smaa_edges) drop_tex(t);
     for (SDL_Texture*& t : g_video.smaa_weights) drop_tex(t);
+    drop_tex(g_video.small_fading);
     for (SDL_Texture*& t : g_video.post) drop_tex(t);
     for (SDL_Texture*& t : g_video.easu_out) drop_tex(t);
     for (SDL_Texture*& t : g_video.rcas_out) drop_tex(t);
@@ -4245,6 +4404,9 @@ bool autosave_claims_write() {
 // With the server holding the game, the calm world leaves with a full state; anywhere else, with
 // the last changes and the exact moment. The window closes when the server has it, or a little later.
 void quit_online_session(const char* reason) {
+    if (versus_away()) {  // the world is the one saved before the match
+        quit(reason);  // and the match is given up
+    }
     if (!g_autosave.quit_reason.empty() || !online_session_playing()) quit(reason);  // asked again, or nothing played yet
     g_autosave.quit_reason = reason;
     const bool calm = g_autosave.policy.safe_frames() > 0;
@@ -4270,11 +4432,65 @@ void quit_after_online_save(const char* reason) {
     NTR_LOG("[online] autosave: saving before quitting (frame %llu)\n", (unsigned long long)g_clock.frame);
 }
 
+void draw_dimmed_frame();  // below, with the pause
+
+// A match over the server while nothing comes from the other console: this one stops too, or the
+// game's own time-out (10 s) would end the match before the server's (a player may come back).
+void wait_for_other_console() {
+    if (!versus_online_waits()) return;
+    NTR_LOG("[versus] the other console is silent: the match waits (frame %llu)\n", (unsigned long long)g_clock.frame);
+    if (!g_app.headless) audio_pause();
+    while (versus_online_waits()) {
+        if (diag_termination_requested()) quit("terminated by signal");
+        diag_frame(g_clock.frame);  // waiting is not hung
+        if (g_app.headless) {
+            SDL_DelayPrecise(16666667);
+        } else {
+            handle_events();
+            draw_dimmed_frame();
+            ui::begin_overlay_frame(g_video.renderer);
+            ui::online_loading(L("The match waits"), L("The connection with the other player is lost for now."),
+                               double(SDL_GetTicksNS()) / 1e9);
+            ui::end_overlay_frame(g_video.renderer);
+            SDL_RenderPresent(g_video.renderer);
+            idle_wait();
+        }
+        tick_online();
+        versus_online_frame(g_online);
+    }
+    if (!g_app.headless) {
+        if (!g_app.background) audio_resume();
+        restart_pacing();
+    }
+    if (versus_in_match()) NTR_LOG("[versus] the match goes on\n");
+}
+
+// A match between players (versus.h, docs/online/VERSUS.md), once a frame.
+void tick_versus() {
+    if (!g_boot.on) return;
+    // Tests, without a server: NTR_VERSUS=host or join, with the wireless link of NTR_WM_LINK
+    // (with one: versus_online.cpp).
+    static const char* test = std::getenv("NTR_VERSUS");
+    if (test && !g_online.is_active() && !versus_on() && g_autosave.policy.safe_frames() > 0) {
+        versus_request(std::string_view(test) == "host" ? VersusRole::Host : VersusRole::Join);
+        test = nullptr;
+    }
+    versus_frame(g_autosave.policy.safe_frames() > 0 && !g_autosave.policy.writing(), g_autosave.policy.saves(),
+                 [] { g_autosave.policy.request(online::Ie1AutoSave::Reason::Interval); });
+    if (g_online.is_active()) {
+        versus_online_frame(g_online);
+        wait_for_other_console();
+    } else if (VersusResult result; versus_take_result(result)) {
+        NTR_LOG("[versus] back in the world, %s, %d - %d (frame %llu)\n", result.played ? "played" : "not played",
+                result.mine, result.theirs, (unsigned long long)g_clock.frame);
+    }
+}
+
 // The online state protocol, once a frame (online_session.cpp).
 void tick_online_session() {
     if (!g_online.is_active() || !g_boot.on) return;
     OnlineSessionFrame f;
-    f.world = !g_boot.start.loading() && g_boot.app.valid && g_boot.app.requested_mode == 0;
+    f.world = !versus_away() && !g_boot.start.loading() && g_boot.app.valid && g_boot.app.requested_mode == 0;
     f.calm = g_autosave.policy.safe_frames() > 0;
     f.in_match = g_boot.app.valid && g_boot.app.current_mode == online::kIe1AppModeMatch;
     f.versus = g_online.match_client().has_active_match();
@@ -5372,7 +5588,7 @@ bool online_world_click(const SDL_Event& ev) {
     }
     int iw, ih;
     logical_size(iw, ih);
-    if (g_video.overlay && inside(overlay_small_rect(float(iw), float(ih)), x, y)) return false;
+    if (on_small_screen(float(iw), float(ih), x, y)) return false;
     for (size_t i = g_remote.tags.size(); i-- > 0;) {  // the nearest is drawn last
         const auto& t = g_remote.tags[i];
         if (!inside(t.body, x, y)) continue;
@@ -6046,9 +6262,8 @@ void draw_online_ui(uint64_t now_ms) {
     if (g_online.player_prefs().show_names) {
         int iw, ih;
         logical_size(iw, ih);
-        const SDL_FRect small = g_video.overlay ? overlay_small_rect(float(iw), float(ih)) : SDL_FRect{};
         for (const auto& t : g_remote.tags) {
-            if (g_video.overlay && inside(small, t.x, t.head_y)) continue;
+            if (on_small_screen(float(iw), float(ih), t.x, t.head_y)) continue;
             bool friendly = false;
             for (const online::SocialFriend& f : g_onl.social.state().friends) friendly = friendly || f.character_id == t.id;
             for (const online::PartyMember& m : g_online.party().members) friendly = friendly || m.character_id == t.id;
@@ -6202,6 +6417,12 @@ bool button_hints_area(SDL_FRect& out) {
     candidates.push_back({0, y1, float(w), float(h) - y1});
     candidates.push_back({0, 0, x0, float(h)});
     candidates.push_back({x1, 0, float(w) - x1, float(h)});
+    if (g_video.overlay && screen_rect(overlay_main(), a) && screen_rect(1 - overlay_main(), b)) {
+        // The large picture beside the small screen: the band that one is in, over it and under it.
+        const float from = b.x > a.x ? a.x + a.w : 0, width = b.x > a.x ? float(w) - from : a.x;
+        candidates.push_back({from, 0, width, b.y});
+        candidates.push_back({from, b.y + b.h, width, float(h) - b.y - b.h});
+    }
     float best = 0;
     for (const SDL_FRect& c : candidates) {
         if (c.w < 40 || c.h < 16) continue;
@@ -6310,13 +6531,48 @@ void draw_imgui_overlays() {
         }
     }
     const bool draw_marker = !markers.empty() || !cursors.empty();
+    // The game's own pictures that speak of the DS's controls, covered by the player's (control_words.h).
+    struct ControlDraw {
+        const ControlMark* mark;
+        SDL_FRect at, clip;
+    };
+    std::vector<ControlDraw> pictures;
+    if (!g_replay.active) {
+        // The small screen of the picture in picture hides what is under it on the large one.
+        SDL_FRect small{};
+        const int main = overlay_main();
+        const bool over = g_video.free_shape && g_video.overlay && !g_video.phone && !g_video.second_window && screen_rect(1 - main, small);
+        for (const int which : {0, 1}) {
+            for (const ControlMark& mark : control_marks(which)) {
+                for (const bool twice : {false, true}) {
+                    SDL_FRect r;
+                    if (!screen_rect(which, r, twice)) continue;
+                    const int m = std::max(0, g_video.margin[which]);
+                    const float sx = r.w / float(kScreenWidth + 2 * m), sy = r.h / float(kScreenHeight);
+                    const SDL_FRect at{r.x + float(mark.x + m) * sx, r.y + float(mark.y) * sy, float(mark.w) * sx, float(mark.h) * sy};
+                    if (!over || which != main || !SDL_HasRectIntersectionFloat(&at, &small)) {
+                        pictures.push_back({&mark, at, at});
+                        continue;
+                    }
+                    const float right = small.x + small.w, below = small.y + small.h, x1 = at.x + at.w, y1 = at.y + at.h;
+                    const float y0 = std::max(at.y, small.y), y2 = std::min(y1, below);
+                    if (at.y < small.y) pictures.push_back({&mark, at, {at.x, at.y, at.w, small.y - at.y}});
+                    if (below < y1) pictures.push_back({&mark, at, {at.x, below, at.w, y1 - below}});
+                    if (at.x < small.x) pictures.push_back({&mark, at, {at.x, y0, small.x - at.x, y2 - y0}});
+                    if (right < x1) pictures.push_back({&mark, at, {right, y0, x1 - right, y2 - y0}});
+                }
+            }
+        }
+    }
     SDL_FRect hints_area{};
     const bool draw_hints = !hints.empty() && button_hints_area(hints_area);
     if (!draw_touch && !draw_banner && !draw_notice && !draw_chat && !draw_badge && !draw_online && !draw_loading &&
-        !draw_saved && !draw_mods && !draw_replay && !draw_timer && !draw_card && !draw_hints && !draw_marker)
+        !draw_saved && !draw_mods && !draw_replay && !draw_timer && !draw_card && !draw_hints && !draw_marker &&
+        pictures.empty())
         return;
     ensure_ui();
     ui::begin_overlay_frame(g_video.renderer);
+    for (const ControlDraw& d : pictures) ui::control_picture(g_app.config, *d.mark, d.at, d.clip);
     for (const auto& mk : markers) ui::player_marker(mk[0], mk[1], mk[2]);
     for (const auto& c : cursors) ui::command_cursor(c[0], c[1], c[2], c[3], c[4]);
     if (draw_hints) ui::button_hints(g_app.config, hints, hints_area.x, hints_area.y, hints_area.w, hints_area.h);
@@ -6332,8 +6588,10 @@ void draw_imgui_overlays() {
         const int clicked = ui::online_question(L("Your session is still open"), L("Go back to the exact moment you left?"), L("Yes"), L("No"), g_ask.yes);
         if (clicked >= 0) g_ask.clicked = clicked;
     } else if (draw_loading) {  // under the badge: the connection's state stays readable
-        ui::online_loading(L("Entering the world"),
-                           online_session_on() ? L("The server is getting your game ready.")
+        const bool versus = versus_away();
+        ui::online_loading(versus ? L("Match between players") : L("Entering the world"),
+                           versus ? L("The other player is on the way.")
+                           : online_session_on() ? L("The server is getting your game ready.")
                            : online_save_blank(card_save_data())
                                ? L("Your adventure begins.")
                                : L("Your online save is loading: you will be where you last saved."),
@@ -6702,7 +6960,8 @@ void apply_video_settings() {
         }
     }
     if (g_video.post_aa == PostAa::Off) {
-        for (SDL_Texture*& t : g_video.post) drop_tex(t);
+        drop_tex(g_video.small_fading);
+    for (SDL_Texture*& t : g_video.post) drop_tex(t);
     }
     if (g_video.upscaler != Upscaler::Fsr1) {
         for (SDL_Texture*& t : g_video.easu_out) drop_tex(t);
@@ -8203,6 +8462,7 @@ void read_test_environment() {
 void after_savestate() {
     if (g_savestate_loaded) {
         g_savestate_loaded = false;
+        g_small.restart();
         // The game jumped elsewhere: queued sound would play over it, and the recording can no
         // longer be replayed from boot.
         fade_out_audio_queue();
@@ -8524,6 +8784,10 @@ uint32_t g_reset_parameter = 0;
 }  // namespace
 
 void host_request_reset(uint32_t parameter) {
+    if (versus_away()) {  // the wireless mode restarts the console when it is done
+        versus_takes_exit(0);
+        return;
+    }
     if (g_boot.on && fresh_state() == FreshState::Kept) {  // online: the world again, the window stays
         NTR_LOG("[online] start: the game starts again in the world\n");
         host_online_loading();
@@ -8773,6 +9037,15 @@ void host_online_loading() {
     if (g_autosave.quit_reason.empty()) g_autosave.policy.start(g_autosave.interval_secs * 60);  // nothing under way
 }
 
+void host_versus_arrived() { g_boot.start.resumed(); }
+
+void host_versus_world_back(bool ok) {
+    // The server holding the game keeps its saves in memory; else the file follows again.
+    card_keep_in_memory(online_session_on());
+    if (ok) host_online_resumed();
+    else host_request_reset(online::kIe1OnlineBootResetParameter);
+}
+
 void host_online_resumed() {
     g_boot.start.resumed();
     if (g_autosave.on) g_autosave.policy.start(g_autosave.interval_secs * 60);
@@ -8893,6 +9166,18 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     // Match difficulty: never online (fair play); NTR_MATCH_DIFFICULTY takes priority (tests).
     // Also during a goal replay, as when the frames were first played.
     match_ai_set_level(online_rules() ? 0 : match_difficulty_from_text(match_difficulty_setting()));
+    // The player's controls in the game's words and pictures; recorded inputs keep the DS's (button_play_on).
+    if (!g_control_words_on) {
+        if (g_video.phone) ui::stylus_used(true);
+        g_control_words_on = [] { return button_play_on() && !ui::stylus_used_last(); };
+        g_control_word = [](const char* button) {  // in the language of the sentences: the French cartridges'
+            const Language menus = language();
+            set_language(Language::French);
+            const std::string name = ui::control_word(g_app.config, button);
+            set_language(menus);
+            return name;
+        };
+    }
     // Dialogue text speed: allowed online (it gives no advantage); NTR_TEXT_SPEED takes priority (tests).
     static const char* text_speed_env = std::getenv("NTR_TEXT_SPEED");
     text_speed_set(text_speed_from_text(text_speed_env && *text_speed_env ? text_speed_env
@@ -8924,6 +9209,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     }
     tick_online();
     tick_online_boot();
+    tick_versus();
     tick_online_session();
     tick_online_autosave();
     online_save_tick();
@@ -8999,6 +9285,8 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
         return;
     }
     upload_screens(top, top_scale, top_margin, bottom, bottom_scale, bottom_margin);
+    small_screen_tick(native3d::on_card(top) ? nullptr : top,
+                      size_t(kScreenWidth + 2 * top_margin) * top_scale * kScreenHeight * top_scale);
     SDL_SetRenderDrawColor(g_video.renderer, 0, 0, 0, 255);
     SDL_RenderClear(g_video.renderer);
     prepare_remote_players();

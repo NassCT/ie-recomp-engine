@@ -1007,6 +1007,23 @@ bool button_play_cursor(int& x, int& y, int& w, int& h) {
     return true;
 }
 
+bool button_play_commands(int& x0, int& y0, int& x1, int& y1) {
+    const uint32_t play = screen_of(kFrench.play_class, 1);
+    if (!play || rd32(play + 8) == kStatePlay) return false;
+    Area all[kMaxAreas];
+    const int count = read_areas(all);
+    x0 = 256, y0 = 192, x1 = y1 = 0;
+    for (int i = 0; i < count; i++) {
+        const Area& a = all[i];
+        if (a.id == 1 || a.id == kAreaTimeout || a.id == kAreaShoot || (a.id >= kCellFirst && a.id <= kCellLast)) continue;
+        x0 = std::min(x0, std::max(a.x0, 0));
+        y0 = std::min(y0, std::max(a.y0, 0));
+        x1 = std::max(x1, std::min(a.x1, 255) + 1);
+        y1 = std::max(y1, std::min(a.y1, 191) + 1);
+    }
+    return x1 > x0 && y1 > y0;
+}
+
 ButtonAct button_play_act() { return g_act_frame == g_frame ? g_act : ButtonAct{}; }
 
 void button_play_replay(ButtonAct a) {
@@ -1023,6 +1040,7 @@ bool button_play_input(uint16_t&, bool, float, float) { return false; }
 int button_play_hints(ButtonHint*, int) { return 0; }
 bool button_play_marker(int&, int&) { return false; }
 bool button_play_cursor(int&, int&, int&, int&) { return false; }
+bool button_play_commands(int&, int&, int&, int&) { return false; }
 ButtonAct button_play_act() { return {}; }
 void button_play_replay(ButtonAct) {}
 void text_speed_set(int) {}

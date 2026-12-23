@@ -1067,8 +1067,11 @@ void test_remote_player_tracker() {
 
 class MockTlsTransport final : public OnlineTransport {
 public:
-    explicit MockTlsTransport(bool send_queued_state, bool stall_after_handshake = false)
-        : send_queued_state_(send_queued_state), stall_after_handshake_(stall_after_handshake) {}
+    explicit MockTlsTransport(bool send_queued_state, bool stall_after_handshake = false,
+                              std::shared_ptr<std::atomic<size_t>> backlog = nullptr,
+                              std::shared_ptr<std::atomic<size_t>> sent = nullptr)
+        : send_queued_state_(send_queued_state), stall_after_handshake_(stall_after_handshake),
+          backlog_(std::move(backlog)), sent_(std::move(sent)) {}
 
     bool connect(const ParsedServerUrl& url, uint32_t) override {
         if (!url.use_tls || url.host != "online.example.org") return false;
@@ -1088,6 +1091,7 @@ public:
         std::memcpy(buf, s2c_.data() + s2c_off_, n);
         s2c_off_ += n;
         out_bytes = n;
+        if (backlog_ && handshake_done_) *backlog_ = s2c_.size() - s2c_off_;
         return TransportIoResult::Ok;
     }
 
@@ -1098,6 +1102,7 @@ public:
         if (handshake_done_ && stall_after_handshake_) return TransportIoResult::WouldBlock;
 
         out_bytes = len;
+        if (handshake_done_ && sent_) *sent_ += len;
         if (!handshake_done_) {
             c2s_hdr_.append(reinterpret_cast<const char*>(buf), len);
             const size_t sep = c2s_hdr_.find("\r\n\r\n");
@@ -1128,6 +1133,12 @@ public:
                                     nullptr,
                                     s2c_);
                 }
+                // What a network holds back during a cut: much more than the decoder keeps.
+                for (int i = 0; backlog_ && i < 8000; i++) {
+                    const std::string error = "{\"type\":\"error\",\"code\":\"rate_limited\",\"message\":\"backlog\"}";
+                    ws_encode_frame(WsOpcode::Text, reinterpret_cast<const uint8_t*>(error.data()), error.size(),
+                                    false, nullptr, s2c_);
+                }
                 handshake_done_ = true;
             }
             return TransportIoResult::Ok;
@@ -1147,6 +1158,8 @@ public:
 private:
     bool send_queued_state_ = false;
     bool stall_after_handshake_ = false;
+    std::shared_ptr<std::atomic<size_t>> backlog_;
+    std::shared_ptr<std::atomic<size_t>> sent_;
     std::atomic<bool> connected_{false};
     std::mutex mu_;
     bool handshake_done_ = false;
@@ -1190,6 +1203,53 @@ void test_wss_custom_transport_factory() {
         expect(bridge.state() == OnlineState::Connected, "wss mock: state is Connected");
         bridge.stop();
         expect(!bridge.is_active(), "wss mock: dormant after stop");
+    }
+
+    // Half a megabyte of messages at once, as after a cut: read in passes, the link holds.
+    {
+        OnlineBridge bridge;
+        OnlineConfig cfg;
+        cfg.server_url = "wss://online.example.org/v1/online/ws";
+        cfg.ticket = "iet_NEVER_LEAK_THIS_SECRET_TICKET_XYZ";
+        OnlineBridgeOptions opts;
+        opts.keepalive_interval_ms = 0;
+        const auto left = std::make_shared<std::atomic<size_t>>(size_t(-1));
+        opts.transport_factory = [left](const ParsedServerUrl&) {
+            return std::make_unique<MockTlsTransport>(false, false, left);
+        };
+        expect(bridge.start(cfg, opts), "backlog: start succeeds");
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (std::chrono::steady_clock::now() < deadline && *left != 0) {
+            ServerMessage m;
+            while (bridge.poll_message(m)) {}
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        expect(*left == 0, "backlog: read to the end");
+        expect(bridge.state() == OnlineState::Connected, "backlog: still connected");
+        bridge.stop();
+    }
+
+    // Stopped just after messages were given (a match given up as the window closes): they leave.
+    {
+        OnlineBridge bridge;
+        OnlineConfig cfg;
+        cfg.server_url = "wss://online.example.org/v1/online/ws";
+        cfg.ticket = "iet_NEVER_LEAK_THIS_SECRET_TICKET_XYZ";
+        OnlineBridgeOptions opts;
+        opts.keepalive_interval_ms = 0;
+        const auto sent = std::make_shared<std::atomic<size_t>>(0);
+        opts.transport_factory = [sent](const ParsedServerUrl&) {
+            return std::make_unique<MockTlsTransport>(false, false, nullptr, sent);
+        };
+        expect(bridge.start(cfg, opts), "last words: start succeeds");
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (std::chrono::steady_clock::now() < deadline && bridge.state() != OnlineState::Connected) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        const std::string text(200, 'x');
+        for (int i = 0; i < 20; i++) expect(bridge.send_chat(ChatChannelLocal{}, text), "last words: queued");
+        bridge.stop();
+        expect(*sent > 20 * text.size(), "last words: sent before the close");
     }
 
     // 2. A server that goes silent: counted, then the connection is closed (a cable pulled out).
@@ -1405,6 +1465,18 @@ void test_match_session_client_state_machine() {
     expect(client.has_active_match() && client.is_participant() && !client.is_spectator(),
            "match_client: active participant role");
     expect(!client.latest_challenge().has_value(), "match_client: challenges cleared on match start");
+
+    // Back after the server has closed the match: it is over here too.
+    {
+        MatchSessionClient late;
+        late.apply_server_message(ServerMatchSessionStarted{snap, MatchSide::Home});
+        ServerError error;
+        error.code = "chat_too_fast";
+        late.apply_server_message(error);
+        expect(late.has_active_match(), "match_client: another refusal leaves the match open");
+        error.code = "match_not_found";
+        expect(late.apply_server_message(error) && !late.has_active_match(), "match_client: too late, the match is closed");
+    }
 
     // 3. Build local frames: stylus clamping, non-checkpoint omits hash, tick 60 auto-hashes.
     const uint8_t ram_slice[4] = {1, 2, 3, 4};

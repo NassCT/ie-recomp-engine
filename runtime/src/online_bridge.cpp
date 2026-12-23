@@ -4461,6 +4461,18 @@ bool MatchSessionClient::apply_server_message(const ServerMessage& msg) {
         return true;
     }
 
+    // Back too late: the server has closed the match without this console.
+    if (const auto* error = std::get_if<ServerError>(&msg);
+        error && state_.active && (error->code == "match_not_found" || error->code == "match_finished" ||
+                                   error->code == "reconnect_expired")) {
+        state_.active = false;
+        state_.completed = true;
+        state_.reconnect_pending = false;
+        state_.phase = MatchPhase::Finished;
+        unacked_frames_.clear();
+        return true;
+    }
+
     return false;
 }
 
@@ -4929,11 +4941,14 @@ struct OnlineBridge::Impl {
             // 4. Read available bytes non-blockingly into decoder.
             bool read_any = false;
             bool read_eof = false;
-            while (true) {
+            // A pass takes less than the decoder holds: after a cut, seconds of messages come at once.
+            size_t pass = 0;
+            while (pass + sizeof(rx_chunk) <= kMaxWsFrameBytes) {
                 size_t got = 0;
                 const TransportIoResult rr = transport->read_nonblocking(rx_chunk, sizeof(rx_chunk), got);
                 if (rr == TransportIoResult::Ok && got > 0) {
                     read_any = true;
+                    pass += got;
                     bytes_received.fetch_add(got, std::memory_order_relaxed);
                     last_heard_ms.store(monotonic_ms(), std::memory_order_relaxed);
                     if (!decoder.append(rx_chunk, got)) {
@@ -5084,13 +5099,32 @@ struct OnlineBridge::Impl {
             }
         }
 
-        // Send clean Close (1000) when stopped locally while still connected.
+        // Stopped here while still connected: what was already asked to be sent (a match given up) leaves
+        // first, for at most half a second, then a clean Close (1000).
         if (stop_requested.load(std::memory_order_acquire) && !peer_closed && transport->is_connected()) {
+            for (;;) {
+                ClientMessage outbound;
+                {
+                    std::lock_guard<std::mutex> lk(send_mu);
+                    if (send_queue.empty()) break;
+                    outbound = std::move(send_queue.front());
+                    send_queue.pop_front();
+                }
+                queue_client_msg(outbound);
+            }
             std::vector<uint8_t> close_frame;
             const uint8_t code[2] = {0x03, 0xE8};  // 1000 Normal Closure
             if (ws_encode_client_frame(WsOpcode::Close, code, sizeof(code), close_frame)) {
+                tx_buf.insert(tx_buf.end(), close_frame.begin(), close_frame.end());
+            }
+            const uint64_t deadline = monotonic_ms() + 500;
+            while (tx_off < tx_buf.size() && transport->is_connected() && monotonic_ms() < deadline) {
                 size_t wrote = 0;
-                transport->write_nonblocking(close_frame.data(), close_frame.size(), wrote);
+                const TransportIoResult wr =
+                    transport->write_nonblocking(tx_buf.data() + tx_off, tx_buf.size() - tx_off, wrote);
+                if (wr == TransportIoResult::Ok) tx_off += wrote;
+                else if (wr == TransportIoResult::WouldBlock) transport->poll_ready(25, true);
+                else break;
             }
         }
 

@@ -60,7 +60,8 @@ class Gpu3dMultiThreadTest(unittest.TestCase):
         build = subprocess.run(
             [_compiler(), "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror",
              "-I", mock_inc, "-I", ROOT / "runtime" / "include", "-I", src,
-             src / "gpu3d.cpp", src / "gpu2d.cpp", src / "art2d.cpp", src / "pool.cpp",
+             src / "gpu3d.cpp", src / "gpu2d.cpp",
+             ROOT / "tools" / "tests" / "cpp" / "no_control_words.cpp", src / "art2d.cpp", src / "pool.cpp",
              ROOT / "tools" / "tests" / "cpp" / "gpu3d_mt_test.cpp",
              "-pthread", "-o", cls.exe],
             capture_output=True, text=True)

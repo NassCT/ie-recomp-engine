@@ -72,6 +72,7 @@ class RenderPolishTest(unittest.TestCase):
                     str(src),
                     str(src / "gpu3d.cpp"),
                     str(src / "gpu2d.cpp"),
+                    str(ROOT / "tools" / "tests" / "cpp" / "no_control_words.cpp"),
                     str(src / "art2d.cpp"),
                     str(src / "wide_touch.cpp"),
                     str(src / "pool.cpp"),

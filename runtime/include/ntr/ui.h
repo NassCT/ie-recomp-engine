@@ -11,6 +11,7 @@
 #include <SDL3/SDL.h>
 
 #include <ntr/common.h>
+#include <ntr/control_words.h>
 #include <ntr/mod_settings.h>
 
 struct ImFont;
@@ -187,6 +188,14 @@ void match_stats_card(const MatchStatsView& view, float shown);
 void button_hints(Config& config, const std::vector<std::pair<std::string, std::string>>& hints, float x, float y,
                   float w, float h);
 void player_marker(float x, float y, float scale);
+// The player's controls in the game's own pictures (control_words.h): one of them covered by ours, over
+// the rectangle it has in the renderer's logical pixels, drawn inside `clip` only; behind the other overlays.
+void control_picture(Config& config, const ControlMark& mark, const SDL_FRect& at, const SDL_FRect& clip);
+// The name of a DS button ("A", "MOVE" for the directions) in the words of a dialogue: "" when unbound.
+std::string control_word(Config& config, const char* button);
+// The stylus (a click in the game, a finger) was the last device used: set by the host, cleared by a key or a button.
+void stylus_used(bool used);
+bool stylus_used_last();
 // The command under the cursor of the buttons (a duel, a shot...): a yellow frame around it.
 void command_cursor(float x, float y, float w, float h, float scale);
 void slow_notice(int from, int to, float shown, bool below_popup);

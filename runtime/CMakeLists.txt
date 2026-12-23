@@ -77,6 +77,10 @@ add_library(ntr-runtime STATIC
     src/arm7_sound.cpp
     src/native_sound.cpp
     src/arm7_wm.cpp
+    src/versus.cpp
+    src/versus_online.cpp
+    src/wm_link.cpp
+    src/wm_relay.cpp
     src/benchmark.cpp
     src/boot.cpp
     src/cpu.cpp
@@ -97,6 +101,7 @@ add_library(ntr-runtime STATIC
     src/match_ai_hooks.cpp
     src/closed_services.cpp
     src/button_play.cpp
+    src/control_words.cpp
     src/wide_touch.cpp
     src/host.cpp
     src/host_native3d.cpp

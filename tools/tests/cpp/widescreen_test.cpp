@@ -1111,6 +1111,67 @@ void test_flipped_sprite_dialogue_edges() {
     g_test_vram[int(VramArea::Texture)] = {};
 }
 
+// The games' 2D drawn with the 3D engine: a page over the place behind it, a menu on its own, a match.
+void test_pages_and_menus() {
+    gpu3d_init();
+    gx_viewport(0, 0, 255, 191);
+    load_identity_camera();
+    auto& vram = memory().vram;
+    std::fill(vram.begin(), vram.end(), uint8_t(0xFF));  // opaque white, 64x64
+    VramView tex_view{};
+    tex_view.size = 0x4000;
+    tex_view.granule[0] = vram.data();
+    g_test_vram[int(VramArea::Texture)] = tex_view;
+    std::memset(memory().io.data(), 0, memory().io.size());
+    store32(memory().io.data() + 0x060u, 0x001Du);
+    store32(memory().io.data() + 0x354u, 0x7FFFu);
+    constexpr uint32_t kTexture = (7u << 26) | (3u << 20) | (3u << 23) | (1u << 16) | (1u << 17);
+    constexpr int16_t kPage = -2048, kPlace = 1024, kEdge = 4096, kBeyond = 7168;
+    auto quad = [](int16_t x0, int16_t y0, int16_t x1, int16_t y1, int16_t z, uint32_t texture = 0, uint32_t alpha = 31) {
+        gx_cmd(0x29, 0x3F0000C0u | alpha << 16);
+        gx_cmd(0x2A, texture);
+        gx_cmd(0x20, 0x7FFFu);
+        gx_cmd(0x40, 1u);
+        const int16_t corner[4][2] = {{x0, y0}, {x0, y1}, {x1, y1}, {x1, y0}};
+        for (const auto& c : corner) {
+            gx_cmd(0x22, pack16(c[0] == x0 ? 0 : 64 * 16, c[1] == y0 ? 0 : 64 * 16));
+            gx_cmd(0x23, pack16(c[0], c[1]), pack16(z, 0));
+        }
+        gx_cmd(0x41);
+    };
+    auto shown = [](bool page, bool empty, const char* what) {
+        gx_cmd(0x50, 0);
+        gpu3d_frame_start();
+        expect(gpu3d_page_shown() == page, what);
+        expect(gpu3d_sides_empty() == empty, what);
+    };
+    gpu3d_set_scale(1);
+    for (int margin : {kWide1610Margin, kWideMargin, kUltrawideMargin}) {
+        gpu3d_set_widescreen(margin);
+        auto place = [&] { quad(-kBeyond, kEdge, kBeyond, -kEdge, kPlace); };
+        place();
+        shown(false, false, "a place alone fills the sides");
+        place(), quad(-kEdge, kEdge, kEdge, -kEdge, kPage, kTexture);
+        shown(true, true, "a page over a place");
+        place(), quad(-kEdge, kEdge, kEdge, -kEdge, kPage, kTexture, 20);
+        shown(false, false, "a veil lets the place through");
+        place(), quad(-kEdge, kEdge, kEdge, -3000, kPage, kTexture);
+        shown(false, false, "a page that is not whole");
+        quad(-kBeyond, kEdge, kBeyond, -kEdge, -3000), quad(-kEdge, kEdge, kEdge, -kEdge, kPage, kTexture);
+        shown(false, false, "a place in front of the page");
+        quad(-kEdge, kEdge, kEdge, 0, kPage), quad(2000, 500, kBeyond, 0, kPage, kTexture);
+        shown(false, true, "a menu with a line going on past the right edge");
+    }
+    vram[2 * (64 * 20 + 30) + 1] = 0;  // a hole
+    gpu3d_set_widescreen(kWideMargin);
+    quad(-kBeyond, kEdge, kBeyond, -kEdge, kPlace), quad(-kEdge, kEdge, kEdge, -kEdge, kPage, kTexture);
+    shown(false, false, "a frame with a hole is no page");
+    gpu3d_set_widescreen(0);
+    quad(-kEdge, kEdge, kEdge, -kEdge, kPage);
+    shown(false, false, "4:3 has no sides");
+    g_test_vram[int(VramArea::Texture)] = {};
+}
+
 }  // namespace
 
 int main() {
@@ -1121,6 +1182,7 @@ int main() {
     test_wide_touch_hooks();
     test_wide_sprite_cull();
     test_flipped_sprite_dialogue_edges();
+    test_pages_and_menus();
     if (g_failures) return 1;
     std::printf("ok\n");
     return 0;

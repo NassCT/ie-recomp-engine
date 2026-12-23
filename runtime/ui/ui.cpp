@@ -842,6 +842,7 @@ void draw_dpad(ImDrawList* dl, ImVec2 c, int direction) {
     if (direction < 0) {
         arrow(0);
         arrow(1);
+        if (direction == -2) arrow(2), arrow(3);
     } else {
         arrow(direction);
     }
@@ -1172,6 +1173,8 @@ struct LastDevice {
     SDL_JoystickID pad = 0;
 };
 LastDevice g_last_device;
+// The stylus (a click in the game, a finger) used after any key or button: the game's own pictures and words stay.
+bool g_stylus_last = false;
 
 bool pad_connected() {
     int count = 0;
@@ -3483,15 +3486,17 @@ void track_input_device(const SDL_Event& ev) {
     switch (ev.type) {
         case SDL_EVENT_KEY_DOWN:
             g_last_device = {true, false, 0};
+            g_stylus_last = false;
             break;
         case SDL_EVENT_GAMEPAD_ADDED:
             g_last_device = {true, true, ev.gdevice.which};
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
             g_last_device = {true, true, ev.gbutton.which};
+            g_stylus_last = false;
             break;
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-            if (std::abs(int(ev.gaxis.value)) > kPushed) g_last_device = {true, true, ev.gaxis.which};
+            if (std::abs(int(ev.gaxis.value)) > kPushed) g_last_device = {true, true, ev.gaxis.which}, g_stylus_last = false;
             break;
         case SDL_EVENT_GAMEPAD_REMOVED:
             // Unplugged: another gamepad if one is left (followed_pad), else the keyboard.
@@ -4463,6 +4468,490 @@ void command_cursor(float x, float y, float w, float h, float scale) {
     const ImVec2 lo(x * k + t / 2, y * k + t / 2), hi((x + w) * k - t / 2, (y + h) * k - t / 2);
     dl->AddRect(lo, hi, rgba(6, 14, 40), r, 0, t + 2);
     dl->AddRect(lo, hi, kYellow, r, 0, t);
+}
+
+// ---- The player's controls in the game's own pictures (control_words.h) ------------------------------
+
+namespace {
+
+struct ControlCard {
+    const char* title;
+    const char* shown;     // the controls drawn large
+    const char* lines[2];  // sentences with {A}, {MOVE}..., nullptr for none
+    bool burst = false;    // red, as the game's burning phase
+};
+
+// What each card says: true for the buttons (docs/features/BUTTON-PLAY.md).
+ControlCard control_card(ControlPicture what) {
+    switch (what) {
+        case ControlPicture::Move:
+            return {L("Moving"), "{MOVE}", {L("Run with {MOVE}: a yellow arrow marks the player you control."),
+                                            L("Hold {Y} and use {MOVE} to look around the pitch.")}};
+        case ControlPicture::Intercept:
+            return {L("Tip!"), "{MOVE}{A}", {L("Cut off a pass: run into its path with {MOVE}, or go for the ball with {A}."),
+                                             L("{X} gives you the next player.")}};
+        case ControlPicture::Pass:
+            return {L("Pass"), "{MOVE}{A}", {L("Hold {MOVE} towards a teammate and press {A}."),
+                                             L("Without a direction, the ball goes to the best placed one.")}};
+        case ControlPicture::PassAndGo:
+            return {L("Tip!"), "{MOVE}{A}", {L("Keep running with {MOVE} and pass with {A} to keep the ball moving."), nullptr}};
+        case ControlPicture::Plan:
+            return {L("One step ahead"), "{MOVE}{A}", {L("The match waits while you choose with {MOVE} and {A}: take your time."),
+                                                       L("At a time-out, hold {R} and use {MOVE} to place a teammate.")}};
+        case ControlPicture::Shoot:
+            return {L("Shot"), "{B}", {L("Close to the goal, shoot with {B}!"), nullptr}};
+        case ControlPicture::Force:
+            return {L("Dribble"), "{MOVE}{A}", {L("An opponent sticks to you? Turn away with {MOVE} or pass with {A}."), nullptr}};
+        case ControlPicture::Sprint:
+            return {L("Sprint"), "{A}", {L("When a pass with {A} lands a little too far, your player runs to get it."), nullptr}};
+        case ControlPicture::Special:
+            return {L("Special techniques"), "{X}", {L("In a duel, {X} opens the techniques: choose with {MOVE}, then {A}."),
+                                                     L("They use up TP.")}};
+        case ControlPicture::TimeOut:
+            return {L("Time-out"), "{SELECT}", {L("{SELECT} stops the match so you can give orders."),
+                                                L("Hold {R} and use {MOVE} to move a player, {X} for the next one.")}};
+        case ControlPicture::Walk:
+            return {L("Walking around"), "{MOVE}{B}", {L("Walk with {MOVE}."), L("Hold {B} at the same time to run.")}};
+        case ControlPicture::Menu:
+            return {L("The menu"), "{X}", {L("{X} opens the menu: your players, your items, your formation, the save."), nullptr}};
+        case ControlPicture::Talk:
+            return {L("Talk and examine"), "{A}", {L("Walk up to someone and press {A} to talk."),
+                                                   L("{A} also examines some of the things around you.")}};
+        case ControlPicture::Recap:
+            return {L("In short"), "{MOVE}{A}{B}", {L("In a match: {MOVE} to run, {A} to pass, {B} to shoot."),
+                                                    L("Everywhere else: {MOVE} to walk or choose, {A} to confirm, {B} to go back.")}};
+        case ControlPicture::Swap:
+            return {L("Two faces"), "{L}{R}", {L("In the formation, pick the player with the arrow sign, then press {L} or {R}: his attitude changes."),
+                                               nullptr}};
+        case ControlPicture::LongShot:
+            return {L("The T sign"), "{B}", {L("When the T shows, {B} shoots from anywhere on the pitch."),
+                                             L("Techniques with the T sign are made for it.")}};
+        case ControlPicture::Burst:
+            return {L("Burning phase"), "{L}{R}", {L("Hold {L} or {R} to start the burning phase!"), L("Only once a match!")}, true};
+        default: return {};
+    }
+}
+
+// A control of the player, by the name of its DS button; "MOVE": the four directions.
+struct ControlGlyph {
+    std::vector<InputView> views;  // MOVE on a keyboard: left to right, up, left, down, right
+    bool pad = false, move = false;
+    bool stick = false;  // MOVE on a gamepad: a stick, not only the d-pad
+};
+
+ControlGlyph control_glyph(const char* button) {
+    ControlGlyph g;
+    g.pad = pad_hints();
+    g.move = std::strcmp(button, "MOVE") == 0;
+    const Family family = family_of(connected_pad());
+    static const char* const kDirections[] = {"UP", "LEFT", "DOWN", "RIGHT"};
+    for (int i = 0; i < (g.move ? 4 : 1); i++) {
+        const std::vector<std::string> bound = list_items(get(binding_section(g.pad), g.move ? kDirections[i] : button));
+        if (bound.empty()) return {{}, g.pad, g.move};
+        for (const std::string& b : bound) g.stick |= b.starts_with("lefty") || b.starts_with("righty");
+        g.views.push_back(input_view(bound.front(), g.pad, family));
+    }
+    return g;
+}
+
+// A sign for the keys whose name is long, drawn in a square of `r` around c. False: write the name.
+bool key_sign(ImDrawList* dl, ImVec2 c, float r, const std::string& name, ImU32 ink) {
+    const float w = std::max(1.0f, r * 0.24f);
+    if (name == L("Enter")) {
+        const ImVec2 p[3] = {{c.x + r * 0.7f, c.y - r * 0.6f}, {c.x + r * 0.7f, c.y + r * 0.2f}, {c.x - r * 0.3f, c.y + r * 0.2f}};
+        dl->AddPolyline(p, 3, ink, 0, w);
+        dl->AddTriangleFilled(ImVec2(c.x - r * 0.8f, c.y + r * 0.2f), ImVec2(c.x - r * 0.2f, c.y - r * 0.3f), ImVec2(c.x - r * 0.2f, c.y + r * 0.7f), ink);
+        return true;
+    }
+    if (name == L("Space")) {
+        const ImVec2 p[4] = {{c.x - r * 0.75f, c.y}, {c.x - r * 0.75f, c.y + r * 0.45f}, {c.x + r * 0.75f, c.y + r * 0.45f}, {c.x + r * 0.75f, c.y}};
+        dl->AddPolyline(p, 4, ink, 0, w);
+        return true;
+    }
+    if (name == L("Left Shift") || name == L("Right Shift")) {
+        const ImVec2 p[7] = {{c.x, c.y - r * 0.8f}, {c.x + r * 0.8f, c.y}, {c.x + r * 0.35f, c.y}, {c.x + r * 0.35f, c.y + r * 0.7f},
+                             {c.x - r * 0.35f, c.y + r * 0.7f}, {c.x - r * 0.35f, c.y}, {c.x - r * 0.8f, c.y}};
+        dl->AddPolyline(p, 7, ink, ImDrawFlags_Closed, w * 0.8f);
+        return true;
+    }
+    if (name == L("Backspace")) {
+        dl->AddLine(ImVec2(c.x - r * 0.4f, c.y), ImVec2(c.x + r * 0.8f, c.y), ink, w);
+        dl->AddTriangleFilled(ImVec2(c.x - r * 0.85f, c.y), ImVec2(c.x - r * 0.25f, c.y - r * 0.5f), ImVec2(c.x - r * 0.25f, c.y + r * 0.5f), ink);
+        return true;
+    }
+    return false;
+}
+
+// A key, or a shoulder button, filling a box: its name made smaller until it fits.
+void control_box(ImDrawList* dl, ImVec2 lo, ImVec2 hi, const InputView& v, bool pad) {
+    const float h = hi.y - lo.y, t = std::max(1.0f, h * 0.07f);
+    dl->AddRectFilled(lo, hi, pad ? rgba(17, 24, 46) : rgba(22, 36, 74), h * 0.22f);
+    dl->AddRect(lo, hi, pad ? rgba(255, 255, 255, 0.45f) : rgba(140, 175, 240), h * 0.22f, 0, t);
+    const ImVec2 c((lo.x + hi.x) / 2, (lo.y + hi.y) / 2);
+    if (!pad && key_sign(dl, c, h * 0.36f, v.text, IM_COL32_WHITE)) return;
+    const std::string text = v.text.empty() ? v.caption : v.caption.empty() ? v.text : v.text + v.caption;
+    ImFont* font = has_arrow(text.c_str()) ? g_fonts.label : g_fonts.bold;
+    const ImVec2 unit = text_size(font, 10, text.c_str());
+    const float room = hi.x - lo.x - 4 * t;
+    const float css = 10 * std::min(h * 0.92f / std::max(1.0f, unit.y), room / std::max(1.0f, unit.x));
+    const ImVec2 ts = text_size(font, css, text.c_str());
+    text_at(dl, font, css, ImVec2(c.x - ts.x / 2, c.y - ts.y / 2), IM_COL32_WHITE, text.c_str());
+}
+
+void stick_glyph(ImDrawList* dl, ImVec2 c, float r) {
+    dl->AddCircleFilled(c, r, rgba(17, 24, 46), 28);
+    dl->AddCircle(c, r, rgba(255, 255, 255, 0.45f), 28, std::max(1.0f, r * 0.1f));
+    const float a = r * 0.82f, b = r * 0.6f, d = r * 0.18f;
+    dl->AddTriangleFilled(ImVec2(c.x, c.y - a), ImVec2(c.x + d, c.y - b), ImVec2(c.x - d, c.y - b), IM_COL32_WHITE);
+    dl->AddTriangleFilled(ImVec2(c.x, c.y + a), ImVec2(c.x - d, c.y + b), ImVec2(c.x + d, c.y + b), IM_COL32_WHITE);
+    dl->AddTriangleFilled(ImVec2(c.x - a, c.y), ImVec2(c.x - b, c.y - d), ImVec2(c.x - b, c.y + d), IM_COL32_WHITE);
+    dl->AddTriangleFilled(ImVec2(c.x + a, c.y), ImVec2(c.x + b, c.y + d), ImVec2(c.x + b, c.y - d), IM_COL32_WHITE);
+    dl->AddCircleFilled(c, r * 0.42f, rgba(70, 90, 140), 24);
+    dl->AddCircle(c, r * 0.42f, rgba(255, 255, 255, 0.6f), 24, std::max(1.0f, r * 0.07f));
+}
+
+// The width of a control `h` high, and drawing it from x on the line cy.
+float control_width(const ControlGlyph& g, float h) {
+    if (g.move) return g.pad ? h : 4 * h + 3 * h * 0.12f;
+    if (g.views.empty()) return h;
+    const InputView& v = g.views[0];
+    if (v.kind == InputView::Kind::Face || v.kind == InputView::Kind::Dpad) return h;
+    const std::string text = v.text + v.caption;
+    const ImVec2 unit = text_size(g_fonts.bold, 10, text.c_str());
+    const bool sign = !g.pad && (text == L("Enter") || text == L("Space") || text == L("Left Shift") || text == L("Right Shift") || text == L("Backspace"));
+    return std::max(h, sign ? h * 1.5f : unit.x * h * 0.75f / std::max(1.0f, unit.y) + h * 0.5f);
+}
+
+void draw_control(ImDrawList* dl, float x, float cy, float h, const ControlGlyph& g) {
+    if (g.views.empty()) return;
+    const float saved = g_u;
+    if (g.move && g.pad) {
+        if (g.stick) stick_glyph(dl, ImVec2(x + h / 2, cy), h / 2);
+        else g_u = h / 22, draw_dpad(dl, ImVec2(x + h / 2, cy), -2);
+    } else if (g.move) {
+        for (size_t i = 0; i < g.views.size(); i++) {
+            const float left = x + float(i) * h * 1.12f;
+            control_box(dl, ImVec2(left, cy - h / 2), ImVec2(left + h, cy + h / 2), g.views[i], false);
+        }
+    } else if (g.views[0].kind == InputView::Kind::Face) {
+        g_u = h / 20;
+        draw_face(dl, ImVec2(x + h / 2, cy), family_of(connected_pad()), g.views[0].position);
+    } else if (g.views[0].kind == InputView::Kind::Dpad) {
+        g_u = h / 22;
+        draw_dpad(dl, ImVec2(x + h / 2, cy), g.views[0].position);
+    } else {
+        control_box(dl, ImVec2(x, cy - h / 2), ImVec2(x + control_width(g, h), cy + h / 2), g.views[0], g.pad);
+    }
+    g_u = saved;
+}
+
+// A sentence with its controls, in rows `w` wide from (x, y); measured only without `dl`. Its height.
+float control_text(ImDrawList* dl, float x, float y, float w, float css, float row, const char* text, ImU32 ink, float* widest = nullptr) {
+    struct Piece {
+        std::string word;
+        ControlGlyph glyph;
+        bool control = false;
+        float width = 0;
+        bool space = false;  // before it
+    };
+    std::vector<Piece> pieces;
+    const float glyph_h = row * 0.82f, blank = text_size(g_fonts.label, css, "n").x * 0.55f;
+    bool space = false;
+    // Japanese has no spaces: a row may be cut before any of its characters but these.
+    static constexpr const char* const kNeverFirst[] = {"、", "。", "！", "ー", "ッ", "ャ", "ュ", "ョ", "っ", "ゃ", "ゅ", "ょ"};
+    const auto never_first = [&](const char* at) {
+        return std::any_of(std::begin(kNeverFirst), std::end(kNeverFirst), [&](const char* c) { return std::strncmp(at, c, 3) == 0; });
+    };
+    for (const char* p = text; *p;) {
+        if (*p == ' ') {
+            space = true, p++;
+            continue;
+        }
+        Piece piece;
+        piece.space = space;
+        space = false;
+        const char* end = *p == '{' ? std::strchr(p, '}') : nullptr;
+        if (end) {
+            piece.control = true;
+            piece.glyph = control_glyph(std::string(p + 1, end).c_str());
+            piece.width = control_width(piece.glyph, glyph_h);
+            p = end + 1;
+        } else {
+            const char* from = p;
+            if (uint8_t(*p) >= 0xE3 && uint8_t(*p) <= 0xE9) {
+                p += 3;
+                while (never_first(p)) p += 3;
+            } else {
+                while (*p && *p != ' ' && *p != '{' && !(uint8_t(*p) >= 0xE3 && uint8_t(*p) <= 0xE9)) p++;
+                if (p == from) p++;
+            }
+            piece.word.assign(from, p);
+            piece.width = text_size(g_fonts.label, css, piece.word.c_str()).x;
+        }
+        pieces.push_back(std::move(piece));
+    }
+    float pen = 0;
+    int rows = 1;
+    for (size_t i = 0; i < pieces.size(); i++) {
+        const float gap = pieces[i].space && pen > 0 ? blank : 0;
+        // A mark glued to a control ("{A}.") goes with it.
+        float need = pieces[i].width;
+        if (i + 1 < pieces.size() && !pieces[i + 1].space && pieces[i + 1].word.size() <= 3) need += pieces[i + 1].width;
+        if (pen > 0 && pen + gap + need > w && (pieces[i].space || pieces[i].control || pieces[i].word.size() >= 3)) {
+            pen = 0, rows++;
+        } else {
+            pen += gap;
+        }
+        if (dl) {
+            const float cy = y + (float(rows) - 0.5f) * row;
+            if (pieces[i].control) {
+                draw_control(dl, x + pen, cy, glyph_h, pieces[i].glyph);
+            } else {
+                const ImVec2 ts = text_size(g_fonts.label, css, pieces[i].word.c_str());
+                text_at(dl, g_fonts.label, css, ImVec2(x + pen, cy - ts.y / 2), ink, pieces[i].word.c_str());
+            }
+        }
+        pen += pieces[i].width;
+        if (widest) *widest = std::max(*widest, pen);
+    }
+    return float(rows) * row;
+}
+
+// Our card's ground: the menus' navy, a pitch and a ball in thin lines.
+void card_ground(ImDrawList* dl, ImVec2 lo, ImVec2 hi, ImVec2 o, float s, bool burst) {
+    const auto at = [&](float x, float y) { return ImVec2(o.x + x * s, o.y + y * s); };
+    const ImU32 top = burst ? rgba(96, 16, 26) : rgba(14, 38, 98), bottom = burst ? rgba(40, 6, 14) : rgba(5, 13, 40);
+    dl->AddRectFilledMultiColor(lo, hi, top, top, bottom, bottom);
+    const ImU32 line = burst ? rgba(255, 150, 110, 0.20f) : rgba(120, 190, 255, 0.20f);
+    const float t = std::max(1.0f, s);
+    // The pitch seen from behind the goal.
+    dl->AddLine(at(-10, 192), at(70, 62), line, t);
+    dl->AddLine(at(266, 192), at(186, 62), line, t);
+    dl->AddLine(at(70, 62), at(186, 62), line, t);
+    dl->AddLine(at(36, 118), at(220, 118), line, t);
+    dl->AddEllipse(at(128, 118), ImVec2(38 * s, 17 * s), line, 0, 40, t);
+    dl->AddLine(at(98, 62), at(92, 76), line, t);
+    dl->AddLine(at(158, 62), at(164, 76), line, t);
+    dl->AddLine(at(92, 76), at(164, 76), line, t);
+}
+
+void card_ball(ImDrawList* dl, ImVec2 c, float r) {
+    dl->AddCircleFilled(c, r, rgba(240, 246, 255), 36);
+    const auto on = [&](float angle, float d) { return ImVec2(c.x + std::cos(angle) * d * r, c.y + std::sin(angle) * d * r); };
+    ImVec2 five[5];
+    for (int i = 0; i < 5; i++) five[i] = on(-1.5708f + float(i) * 1.2566f, 0.36f);
+    dl->AddConvexPolyFilled(five, 5, rgba(18, 34, 82));
+    const float t = std::max(1.0f, r * 0.09f);
+    for (int i = 0; i < 5; i++) {
+        const float a = -1.5708f + float(i) * 1.2566f;
+        dl->AddLine(five[i], on(a, 0.72f), rgba(18, 34, 82), t);
+        const ImVec2 edge[3] = {on(a - 0.34f, 0.94f), on(a, 0.70f), on(a + 0.34f, 0.94f)};
+        dl->AddTriangleFilled(edge[0], edge[1], edge[2], rgba(18, 34, 82));
+    }
+    dl->AddCircle(c, r, rgba(18, 34, 82), 36, t);
+}
+
+void card_title(ImDrawList* dl, ImVec2 o, float s, const char* title, int page, int pages, bool burst) {
+    const auto at = [&](float x, float y) { return ImVec2(o.x + x * s, o.y + y * s); };
+    const ImU32 left = burst ? rgba(190, 34, 34) : rgba(24, 78, 210), right = burst ? rgba(232, 84, 40) : rgba(42, 139, 255);
+    dl->AddRectFilledMultiColor(at(0, 0), at(256, 30), left, right, right, left);
+    dl->AddRectFilled(at(0, 30), at(256, 32), kYellow);
+    char number[16] = "";
+    if (pages > 0) std::snprintf(number, sizeof number, "%d/%d", page, pages);
+    g_u = s;
+    const ImVec2 ns = text_size(g_fonts.heavy, 12, number);
+    const float room = (pages > 0 ? 236 - ns.x / s : 244) * s;
+    ImVec2 ts = text_size(g_fonts.heavy, 17, title);
+    const float css = 17 * std::min(1.0f, room / std::max(1.0f, ts.x));
+    ts = text_size(g_fonts.heavy, css, title);
+    const float x = pages > 0 ? std::min((256 * s - ts.x) / 2, room + 4 * s - ts.x) : (256 * s - ts.x) / 2;
+    text_at(dl, g_fonts.heavy, css, ImVec2(o.x + std::max(6 * s, x) + s, o.y + 15 * s - ts.y / 2 + s), rgba(5, 13, 40, 0.7f), title);
+    text_at(dl, g_fonts.heavy, css, ImVec2(o.x + std::max(6 * s, x), o.y + 15 * s - ts.y / 2), IM_COL32_WHITE, title);
+    if (pages > 0) text_at(dl, g_fonts.heavy, 12, ImVec2(o.x + 248 * s - ns.x, o.y + 15 * s - ns.y / 2), kSkInk, number);
+}
+
+// "Match time!": what each of the player's controls does, instead of "take out your stylus".
+void announce_card(ImDrawList* dl, ImVec2 o, float s) {
+    const auto at = [&](float x, float y) { return ImVec2(o.x + x * s, o.y + y * s); };
+    card_ball(dl, at(222, 60), 20 * s);
+    card_title(dl, o, s, L("Match time!"), 0, 0, false);
+    const struct {
+        const char* button;
+        const char* text;
+    } rows[] = {{"MOVE", L("Run")},          {"A", L("Pass, go for the ball")}, {"B", L("Shoot")},
+                {"X", L("Next player, techniques")}, {"SELECT", L("Time-out")},         {"L", L("Hold: burning phase")}};
+    g_u = s;
+    const float h = 15 * s, step = 20.5f * s;
+    float column = 0;
+    ControlGlyph glyphs[6];
+    for (int i = 0; i < 6; i++) glyphs[i] = control_glyph(rows[i].button), column = std::max(column, control_width(glyphs[i], h));
+    const float x = o.x + 12 * s;
+    for (int i = 0; i < 6; i++) {
+        const float cy = o.y + 47 * s + float(i) * step;
+        draw_control(dl, x + (column - control_width(glyphs[i], h)) / 2, cy, h, glyphs[i]);
+        const float room = o.x + (i == 0 || i == 1 ? 196 : 250) * s - x - column - 9 * s;
+        ImVec2 ts = text_size(g_fonts.label, 12.5f, rows[i].text);
+        const float css = 12.5f * std::min(1.0f, room / std::max(1.0f, ts.x));
+        ts = text_size(g_fonts.label, css, rows[i].text);
+        text_at(dl, g_fonts.label, css, ImVec2(x + column + 9 * s, cy - ts.y / 2), IM_COL32_WHITE, rows[i].text);
+    }
+    const char* go = L("{A} to continue");
+    control_text(dl, x, o.y + 170 * s, 160 * s, 12, 17 * s, go, kYellow);
+}
+
+void lesson_card(ImDrawList* dl, ImVec2 o, float s, const ControlCard& card, int page, int pages) {
+    card_title(dl, o, s, card.title, page, pages, card.burst);
+    g_u = s;
+    // The controls, large, in the middle of the pitch.
+    std::vector<ControlGlyph> glyphs;
+    for (const char* p = card.shown; *p; p = std::strchr(p, '}') + 1) glyphs.push_back(control_glyph(std::string(p + 1, std::strchr(p, '}')).c_str()));
+    const float h = 34 * s, gap = 12 * s;
+    float width = -gap;
+    for (const ControlGlyph& g : glyphs) width += control_width(g, h) + gap;
+    const float k = std::min(1.0f, 232 * s / width);
+    if (!card.lines[1] && width < 140 * s) card_ball(dl, ImVec2(o.x + 224 * s, o.y + 60 * s), 15 * s);
+    float x = o.x + (256 * s - width * k) / 2;
+    for (const ControlGlyph& g : glyphs) {
+        draw_control(dl, x, o.y + 60 * s, h * k, g);
+        x += (control_width(g, h) + gap) * k;
+    }
+    // The sentences in a panel below, smaller when a language needs more rows.
+    constexpr float kTop = 86, kBottom = 186;
+    for (float css = 13; css >= 8; css -= 0.5f) {
+        // The letters have a smallest size: on a very small screen, the first sentence only.
+        const float row = std::max(css * 1.42f * s, text_size(g_fonts.label, css, "Ag").y * 1.05f), w = 224 * s;
+        const float h1 = control_text(nullptr, 0, 0, w, css, row, card.lines[0], 0);
+        float h2 = card.lines[1] ? control_text(nullptr, 0, 0, w, css, row, card.lines[1], 0) + 5 * s : 0;
+        if (h1 + h2 > (kBottom - kTop - 12) * s) {
+            if (css > 8) continue;
+            h2 = 0;
+        }
+        const float top = o.y + (kTop + (kBottom - kTop) / 2) * s - (h1 + h2) / 2;
+        dl->AddRectFilled(ImVec2(o.x + 8 * s, top - 7 * s), ImVec2(o.x + 248 * s, top + h1 + h2 + 7 * s), rgba(4, 12, 38, 0.72f), 5 * s);
+        control_text(dl, o.x + 16 * s, top, w, css, row, card.lines[0], IM_COL32_WHITE);
+        if (h2 > 0) control_text(dl, o.x + 16 * s, top + h1 + 5 * s, w, css, row, card.lines[1], kSkInk);
+        break;
+    }
+}
+
+// A message of the game that names the DS, in our words: over the field on a dark strip, else on its own ground.
+void control_note(ImDrawList* dl, ImVec2 lo, ImVec2 hi, const ControlMark& mark) {
+    if (mark.what == ControlPicture::Hand) {  // "touch here": an arrow towards the words
+        const int c = mark.ground;
+        dl->AddRectFilled(lo, hi, rgba((c & 31) * 255 / 31, (c >> 5 & 31) * 255 / 31, (c >> 10 & 31) * 255 / 31));
+        const float x = lo.x + (hi.x - lo.x) * 0.3f, cy = (lo.y + hi.y) / 2, r = (hi.y - lo.y) * 0.32f;
+        dl->AddTriangleFilled(ImVec2(x, cy - r), ImVec2(x + r * 1.5f, cy), ImVec2(x, cy + r), kYellow);
+        return;
+    }
+    const char* text = "";
+    bool strip = false, yellow = false;
+    switch (mark.what) {
+        case ControlPicture::Kick: text = L("Aim with {MOVE}, {A} sends the ball"), strip = true; break;
+        case ControlPicture::CancelPass: text = L("{B} cancels the pass"), strip = true; break;
+        case ControlPicture::Loading: text = L("Loading..."); break;
+        case ControlPicture::Saving: text = L("Saving... Do not close the game."); break;
+        case ControlPicture::LoadFailed: text = L("The save could not be read. Restart the game."); break;
+        case ControlPicture::SaveFailed: text = L("The save could not be written. Restart the game."); break;
+        case ControlPicture::RunButton: text = L("With {B}:"), yellow = true; break;
+        case ControlPicture::Settings: text = L("Change the sound and what {B} does."); break;
+        default: return;
+    }
+    const float px = (hi.y - lo.y) / float(std::max<int>(1, mark.h));
+    const int c = mark.ground;
+    if (strip) dl->AddRectFilled(ImVec2(lo.x, lo.y - px), ImVec2(hi.x, hi.y + px), rgba(8, 18, 50, 0.92f), 4 * px);
+    else dl->AddRectFilled(lo, hi, rgba((c & 31) * 255 / 31, (c >> 5 & 31) * 255 / 31, (c >> 10 & 31) * 255 / 31));
+    g_u = px;
+    const float room = hi.x - lo.x - 8 * px;
+    for (float css = 11.5f; css >= 6; css -= 0.5f) {
+        const float row = css * 1.42f * px;
+        float widest = 0;
+        const float height = control_text(nullptr, 0, 0, room, css, row, text, 0, &widest);
+        if (css > 6 && (height > hi.y - lo.y + 2 * px || widest > room || (strip && height > row * 1.5f))) continue;
+        control_text(dl, (lo.x + hi.x - widest) / 2, (lo.y + hi.y - height) / 2, room, css, row, text, yellow ? kYellow : IM_COL32_WHITE);
+        break;
+    }
+}
+
+const char* control_letter(ControlPicture what) {
+    static const char* const kNames[] = {"A", "B", "X", "Y", "L", "R"};
+    const int i = int(what) - int(ControlPicture::A);
+    return i >= 0 && i < 6 ? kNames[i] : "";
+}
+
+}  // namespace
+
+std::string control_word(Config& config, const char* button) {
+    if (!g_session.config) g_session.config = &config;
+    const ControlGlyph g = control_glyph(button);
+    if (g.views.empty()) return {};
+    if (g.move) {
+        if (g.pad) return g.stick ? L("the stick") : L("the D-pad");
+        if (g.views[0].text == kArrows[0]) return L("the arrow keys");
+        std::string out;
+        for (const InputView& v : g.views) out += (out.empty() ? "" : " ") + v.text;
+        return out;
+    }
+    const InputView& v = g.views[0];
+    if (v.kind == InputView::Kind::Face) {
+        static const char* const kNames[3][4] = {{"A", "B", "X", "Y"}, {"×", "○", "□", "△"}, {"B", "A", "Y", "X"}};
+        return kNames[int(family_of(connected_pad()))][v.position];
+    }
+    if (v.kind == InputView::Kind::Dpad) return std::string(L("D-pad ")) + kArrows[v.position];
+    return v.caption.empty() ? v.text : v.text.empty() ? v.caption : v.text + " " + v.caption;
+}
+
+void stylus_used(bool used) { g_stylus_last = used; }
+bool stylus_used_last() { return g_stylus_last; }
+
+void control_picture(Config& config, const ControlMark& mark, const SDL_FRect& at, const SDL_FRect& clip) {
+    if (!g_session.config) g_session.config = &config;
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    const float saved_u = g_u;
+    const float k = g_overlay_scale;
+    const ImVec2 lo(at.x * k, at.y * k), hi((at.x + at.w) * k, (at.y + at.h) * k);
+    // A button may pass its place by a pixel, except where another screen covers it.
+    const bool whole = clip.x == at.x && clip.y == at.y && clip.w == at.w && clip.h == at.h;
+    const float out = whole && mark.what < ControlPicture::Announce ? 2 * (hi.y - lo.y) / float(mark.h) : 0;
+    dl->PushClipRect(ImVec2(clip.x * k - out, clip.y * k - out), ImVec2((clip.x + clip.w) * k + out, (clip.y + clip.h) * k + out));
+    if (mark.what >= ControlPicture::Announce) {
+        // Some layouts stretch a screen: our card keeps its shape, from the top, and its ground fills the rest.
+        const float s = std::min((hi.x - lo.x) / 256, (hi.y - lo.y) / 192);
+        const ImVec2 o((lo.x + hi.x) / 2 - 128 * s, lo.y);
+        const ControlCard card = control_card(mark.what);
+        card_ground(dl, lo, hi, o, s, card.burst);
+        if (mark.what == ControlPicture::Announce) announce_card(dl, o, s);
+        else lesson_card(dl, o, s, card, mark.page, mark.pages);
+        if (mark.light < 0.97f) dl->AddRectFilled(lo, hi, rgba(0, 0, 0, 1 - std::max(0.0f, mark.light)));
+    } else if (mark.what >= ControlPicture::Kick) {
+        control_note(dl, lo, hi, mark);
+    } else {
+        const ControlGlyph g = control_glyph(control_letter(mark.what));
+        const bool tab = mark.what == ControlPicture::L || mark.what == ControlPicture::R;
+        if (tab) {  // on the tab's own ground, with its arrow
+            const int c = mark.ground;
+            const float px = (hi.y - lo.y) / float(mark.h), side = (hi.y - lo.y) * 0.55f;
+            dl->AddRectFilled(lo, hi, rgba((c & 31) * 255 / 31, (c >> 5 & 31) * 255 / 31, (c >> 10 & 31) * 255 / 31));
+            const float cy = (lo.y + hi.y) / 2, a = side * 0.7f;
+            const bool left = mark.what == ControlPicture::L;
+            const float tip = left ? lo.x : hi.x, base = left ? lo.x + a : hi.x - a;
+            if (left) dl->AddTriangleFilled(ImVec2(tip, cy), ImVec2(base, cy - a), ImVec2(base, cy + a), IM_COL32_WHITE);
+            else dl->AddTriangleFilled(ImVec2(tip, cy), ImVec2(base, cy + a), ImVec2(base, cy - a), IM_COL32_WHITE);
+            const float bx = left ? base + px : lo.x, ex = left ? hi.x : base - px;
+            if (!g.views.empty()) control_box(dl, ImVec2(bx, lo.y - px), ImVec2(ex, hi.y + px), g.views[0], g.pad);
+        } else if (!g.views.empty()) {
+            const float r = (hi.x - lo.x) / 2;
+            const ImVec2 c((lo.x + hi.x) / 2, (lo.y + hi.y) / 2);
+            if (g.views[0].kind == InputView::Kind::Face || g.views[0].kind == InputView::Kind::Dpad) {
+                dl->AddCircleFilled(c, r * 1.04f, rgba(17, 24, 46), 28);
+                draw_control(dl, c.x - r, c.y, 2 * r, g);
+            } else {
+                control_box(dl, lo, hi, g.views[0], g.pad);
+            }
+            if (mark.light < 0.97f) dl->AddRectFilled(lo, hi, rgba(0, 0, 0, std::min(0.55f, 1.6f * (1 - mark.light))), r * 0.6f);
+        }
+    }
+    dl->PopClipRect();
+    g_u = saved_u;
 }
 
 void slow_notice(int from, int to, float shown, bool below_popup) {

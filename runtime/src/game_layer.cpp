@@ -31,11 +31,15 @@ game::State* game_state() {
     static GuestMemory memory;
     static std::optional<game::State> state;
     static std::string tried;  // the version it was looked for on
+    static int refusals = 0;
     const std::string code = game_version().game_code;
     if (code == tried) return state ? &*state : nullptr;
-    tried = code;
     std::string problem;
     state = game::State::attach(code, memory, problem);
+    // The game unpacks its own code in its first frames: the table cannot match before that.
+    if (!state && ++refusals < 600) return nullptr;
+    refusals = 0;
+    tried = code;
     if (state) NTR_LOG("[game] %s: state found, table checked in the code\n", code.c_str());
     else NTR_LOG("[game] state not used: %s\n", problem.c_str());
     return state ? &*state : nullptr;

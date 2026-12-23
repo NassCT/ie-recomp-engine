@@ -224,6 +224,8 @@ struct BigPixel {
     uint8_t obj_blend;  // as Scanline::obj_blend
 };
 static_assert(sizeof(BigPixel) == 10, "BigPixel is stored in savestates");
+// The columns past the edges beside a full page (gpu3d_page_shown): neither 3D nor effect there.
+inline constexpr BigPixel kBlackSide = {{0, 0}, {kSideBackdrop, kSideBackdrop}, {kBackdropKey, kBackdropKey}, 0, 0};
 
 // The line's backdrop color, taken from any pixel that recorded it, else `fallback`.
 template <class Line>

@@ -1407,6 +1407,8 @@ bool g_light_front = false;
 // after a savestate file is loaded (those frames come whole).
 std::vector<Polygon> g_front_list;
 int g_front_list_margin = 0;
+bool g_page_shown = false;  // a page of 2D hides the whole 4:3 part of it (page_over_scene)
+bool g_nothing_beside = false;  // it has 2D only (nothing_beside)
 bool g_front_list_valid = false;
 
 // Per-pixel attributes, kept in separate planes: above native size the buffers exceed the
@@ -4328,11 +4330,16 @@ static bool backend_frame_start() {
     return true;
 }
 
+static bool page_over_scene(const std::vector<Polygon>& list);
+static bool nothing_beside(const std::vector<Polygon>& list);
+
 void gpu3d_frame_start() {
     g_tween_shown = false;
     if (!gx.render_due) return redraw_light_front();
     gx.render_due = false;
     if (g_frame_dump_3d) g_frame_dump_3d();
+    g_page_shown = g_frozen_margin > 0 && page_over_scene(gx.frozen);  // its textures are the game's now
+    g_nothing_beside = g_frozen_margin > 0 && nothing_beside(gx.frozen);
     if (backend_draws() && backend_frame_start()) return;
     const uint64_t since = SDL_GetTicksNS();
     render_frame(g_frozen_margin);
@@ -4359,6 +4366,59 @@ void gpu3d_frame_start() {
     g_backend_front = g_native_stale = false;
     sample_native(g_front, g_scale, g_width, g_margin);
 }
+
+// The games draw their 2D with the 3D engine too. A page of it (the notices of the start, the prologue's
+// panel) is one opaque rectangle over exactly the DS's screen, in front of a place already loaded.
+static bool page_over_scene(const std::vector<Polygon>& list) {
+    const auto near = [](float a, float b) { return std::fabs(a - b) < 0.01f; };
+    for (size_t i = list.size(); i-- > 0;) {
+        const Polygon& p = list[i];
+        if (p.count != 4 || p.translucent || p.host_tex || ((p.attr >> 16) & 31) != 31 || p.y_top > 0.01f ||
+            !near(p.y_bottom, kScreenHeight) || !is_axis_aligned_screen_poly(p))
+            continue;
+        const auto [left, right] = std::minmax_element(p.vert, p.vert + 4, [](const Vertex& a, const Vertex& b) { return a.x < b.x; });
+        if (!near(left->x, float(g_frozen_margin)) || !near(right->x, float(g_frozen_margin + kScreenWidth))) continue;
+        const bool behind = std::any_of(list.begin(), list.end(), [&](const Polygon& q) {  // the place is in front of it
+            return std::all_of(q.vert, q.vert + q.count, [&](const Vertex& v) { return v.z < p.vert[0].z; }) &&
+                   std::any_of(q.vert, q.vert + q.count, [&](const Vertex& v) { return v.x < left->x || v.x > right->x; });
+        });
+        if (behind) continue;
+        if (!tex_format(p.teximage)) return true;
+        const auto [u0, u1] = std::minmax({p.vert[0].u, p.vert[1].u, p.vert[2].u, p.vert[3].u});
+        const auto [v0, v1] = std::minmax({p.vert[0].v, p.vert[1].v, p.vert[2].v, p.vert[3].v});
+        Polygon bare = p;  // without what only holds while the list renders
+        bare.decoded = bare.hd_texels = nullptr;
+        bare.letters = nullptr;
+        bool whole = u1 - u0 <= 1024 && v1 - v0 <= 1024;
+        for (float v = std::floor(v0) + 0.5f; whole && v < v1; v++)
+            for (float u = std::floor(u0) + 0.5f; whole && u < u1; u++) whole = sample(bare, u, v).a == 31;
+        if (whole) return true;
+    }
+    return false;
+}
+
+// A menu: everything at the same distance, as an orthographic projection puts it, and only the end of a
+// line or two past the DS's screen. A match is drawn that way too, but its pitch fills both sides.
+static bool nothing_beside(const std::vector<Polygon>& list) {
+    const float w = list.empty() ? 1 : list[0].vert[0].w;
+    const float from = float(g_frozen_margin), to = from + kScreenWidth;
+    float left = 0, right = 0;  // how much of each side the polygons cover, in pixels
+    for (const Polygon& p : list) {
+        float x0 = p.vert[0].x, x1 = x0;
+        for (int i = 0; i < p.count; i++) {
+            if (std::fabs(p.vert[i].w - w) > w * 1e-3f) return false;
+            x0 = std::min(x0, p.vert[i].x);
+            x1 = std::max(x1, p.vert[i].x);
+        }
+        left += std::max(0.0f, from - x0) * (p.y_bottom - p.y_top);
+        right += std::max(0.0f, x1 - to) * (p.y_bottom - p.y_top);
+    }
+    return std::min(left, right) < from * kScreenHeight / 2;
+}
+
+bool gpu3d_page_shown() { return g_page_shown; }
+bool gpu3d_menu_shown() { return g_nothing_beside && !gx.frozen.empty(); }
+bool gpu3d_sides_empty() { return g_page_shown || g_nothing_beside; }
 
 Gpu3dBackend* gpu3d_backend() { return g_backend; }
 

@@ -26,6 +26,7 @@
 #include "online_session.h"
 #include "pxi.h"
 #include "runtime.h"
+#include "versus.h"
 
 namespace ntr {
 
@@ -129,6 +130,12 @@ void new_character(Cpu& c) {
 
 // The game's variables from our save state, then the story mode asked for.
 void open_world(Cpu& c) {
+    if (versus_opening()) {  // a match between players: the lobby, from the same save (versus.h)
+        black_screens(c);
+        if (!load_state(c)) return versus_leave("the save cannot be read");
+        versus_open_lobby(c);
+        return;
+    }
     // The server's state when it holds the game, else the save the launcher brought.
     const OnlineSessionStart how = online_session_start([&] { call(c, g_at.wait_vblank_fn); });
     const std::vector<uint8_t>& image = card_save_data();
@@ -166,6 +173,14 @@ int on_switch_mode(IeHookCall* hook, void*) {
     if (g_deferred) return IE_HOOK_CONTINUE;
     Cpu& c = *reinterpret_cast<Cpu*>(hook->cpu);
     const uint32_t asked = rd32(g_at.app_addr + 0x08);
+    if (asked != 0 && versus_on()) {
+        if (!versus_takes_exit(asked)) {
+            modhooks::call_original(hook);
+            return IE_HOOK_CONTINUE;
+        }
+        black_screens(c);
+        for (;;) call(c, g_at.wait_vblank_fn);  // replaced by the kept world
+    }
     const bool fading = rd32(g_at.fade_addr) != 0 || rd32(g_at.fade_addr + 0x0C) != 0;
     if ((asked == online::kIe1AppModeTitle || asked == online::kIe1AppModeStartup) && !fading) {
         NTR_LOG("[online] start: the game goes back to its title: the world is opened again\n");
@@ -234,6 +249,7 @@ void online_start_install_hooks() {
     g_at = online::online_start_addresses(cart);
     if (hook(g_at.main_init_fn, "", on_main_init) && hook(g_at.switch_mode_fn, "", on_switch_mode) &&
         hook(g_at.menu_item_fn, "ov000:", on_menu_item)) {
+        versus_install_hooks();
         if (g_at.event_run_fn != 0) hook(g_at.event_run_fn, "ov015:", on_event_command);
         return;
     }

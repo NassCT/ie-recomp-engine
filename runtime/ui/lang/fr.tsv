@@ -746,6 +746,69 @@ The game's data is not the one of the original cartridge, so the game did not st
 The game package was changed or is damaged. Delete it, then prepare the game again from your cartridge. Your online progress is safe.	Le paquet du jeu a été modifié ou est abîmé. Supprime-le, puis prépare à nouveau le jeu avec ta cartouche. Ta progression en ligne est intacte.
 This version of the game is too old to play online. Update it in the launcher.	Cette version du jeu est trop ancienne pour jouer en ligne. Mets-la à jour dans le launcher.
 the .zip holds too much (over 2 GB unpacked)	le .zip contient trop de données (plus de 2 Go une fois ouvert)
+The match waits	Le match attend
+The connection with the other player is lost for now.	La connexion avec l'autre joueur est coupée pour l'instant.
+Match between players	Match entre joueurs
+The other player is on the way.	L'autre joueur arrive.
+Moving	Déplacements
+Run with {MOVE}: a yellow arrow marks the player you control.	Cours avec {MOVE} : une flèche jaune montre le joueur que tu contrôles.
+Hold {Y} and use {MOVE} to look around the pitch.	Garde {Y} enfoncé et utilise {MOVE} pour regarder le terrain.
+Tip!	Astuce !
+Cut off a pass: run into its path with {MOVE}, or go for the ball with {A}.	Coupe une passe : cours sur sa trajectoire avec {MOVE}, ou va au ballon avec {A}.
+{X} gives you the next player.	{X} te donne le joueur suivant.
+Hold {MOVE} towards a teammate and press {A}.	Maintiens {MOVE} vers un coéquipier et appuie sur {A}.
+Without a direction, the ball goes to the best placed one.	Sans direction, le ballon part vers le mieux placé.
+Keep running with {MOVE} and pass with {A} to keep the ball moving.	Cours avec {MOVE} et passe avec {A} pour faire circuler le ballon.
+One step ahead	Un temps d'avance
+The match waits while you choose with {MOVE} and {A}: take your time.	Le match attend pendant que tu choisis avec {MOVE} et {A} : prends ton temps.
+At a time-out, hold {R} and use {MOVE} to place a teammate.	Pendant un temps mort, garde {R} et place un coéquipier avec {MOVE}.
+Shot	Tir
+Close to the goal, shoot with {B}!	Près du but, tire avec {B} !
+Dribble	Dribble
+An opponent sticks to you? Turn away with {MOVE} or pass with {A}.	Un adversaire te colle ? Change de direction avec {MOVE} ou passe avec {A}.
+Sprint	Sprint
+When a pass with {A} lands a little too far, your player runs to get it.	Si une passe avec {A} tombe un peu trop loin, ton joueur court la chercher.
+Special techniques	Techniques spéciales
+In a duel, {X} opens the techniques: choose with {MOVE}, then {A}.	Dans un duel, {X} ouvre les techniques : choisis avec {MOVE}, puis {A}.
+They use up TP.	Elles consomment des PT.
+{SELECT} stops the match so you can give orders.	{SELECT} arrête le match pour donner tes consignes.
+Hold {R} and use {MOVE} to move a player, {X} for the next one.	Garde {R} et déplace un joueur avec {MOVE}, {X} pour le suivant.
+Walking around	Se déplacer
+Walk with {MOVE}.	Marche avec {MOVE}.
+Hold {B} at the same time to run.	Garde {B} enfoncé en même temps pour courir.
+The menu	Le menu
+{X} opens the menu: your players, your items, your formation, the save.	{X} ouvre le menu : tes joueurs, tes objets, ta formation, la sauvegarde.
+Talk and examine	Parler et examiner
+Walk up to someone and press {A} to talk.	Approche-toi de quelqu'un et appuie sur {A} pour lui parler.
+{A} also examines some of the things around you.	{A} examine aussi certains éléments du décor.
+In short	En résumé
+In a match: {MOVE} to run, {A} to pass, {B} to shoot.	En match : {MOVE} pour courir, {A} pour passer, {B} pour tirer.
+Everywhere else: {MOVE} to walk or choose, {A} to confirm, {B} to go back.	Partout ailleurs : {MOVE} pour marcher ou choisir, {A} pour valider, {B} pour revenir.
+Two faces	Double visage
+In the formation, pick the player with the arrow sign, then press {L} or {R}: his attitude changes.	Dans la formation, choisis le joueur au signe de flèche, puis appuie sur {L} ou {R} : son attitude change.
+The T sign	Le signe T
+When the T shows, {B} shoots from anywhere on the pitch.	Quand le T s'affiche, {B} tire de n'importe où sur le terrain.
+Techniques with the T sign are made for it.	Les techniques marquées d'un T sont faites pour ça.
+Burning phase	Frénésie
+Hold {L} or {R} to start the burning phase!	Garde {L} ou {R} enfoncé pour lancer la frénésie !
+Only once a match!	Une seule fois par match !
+Match time!	Place au match !
+Run	Courir
+Pass, go for the ball	Passer, aller au ballon
+Next player, techniques	Joueur suivant, techniques
+Hold: burning phase	Maintenir : frénésie
+{A} to continue	{A} pour continuer
+the stick	le stick
+the arrow keys	les flèches
+Aim with {MOVE}, {A} sends the ball	Vise avec {MOVE}, {A} envoie le ballon
+{B} cancels the pass	{B} annule la passe
+Loading...	Chargement...
+Saving... Do not close the game.	Sauvegarde... Ne ferme pas le jeu.
+The save could not be read. Restart the game.	La sauvegarde n'a pas pu être lue. Relance le jeu.
+The save could not be written. Restart the game.	La sauvegarde n'a pas pu être écrite. Relance le jeu.
+With {B}:	Avec {B} :
+Change the sound and what {B} does.	Change le son et ce que fait {B}.
+the D-pad	la croix
 The connection does not answer…	La connexion ne répond plus…
 starts once you can walk around	commence dès que tu peux te déplacer
 Your game is kept on the server as you play. Next time, you can go on from where you quit.	Ta partie est gardée sur le serveur pendant que tu joues. La prochaine fois, tu pourras reprendre là où tu as quitté.

@@ -4,7 +4,8 @@ Part of the DS engine (IE1 and IE2, European cartridges), always on, with no set
 screens and the whole of a match only answer the stylus; on a PC the keyboard and the gamepad play them too.
 The mouse and touch keep working at the same time: while the stylus is down the buttons do nothing, so whichever
 the player used last wins. Code: `runtime/src/button_play.cpp` (`button_play.h`), called by the host once a frame
-before the native mods. Roadmap 4.8.
+before the native mods. Roadmap 4.8. The game's own texts and pictures name these buttons too:
+[`CONTROL-WORDS.md`](CONTROL-WORDS.md).
 
 The buttons are the DS buttons of **Settings › Controls** (keyboard and gamepad, by key position by default: W A S D
 on a QWERTY keyboard are Z Q S D on an AZERTY one). A small strip shows what the buttons do on

@@ -11,3 +11,4 @@
 #define NTR_OBJ_MAP_OBJECTS 0x020c3f6cu
 #define NTR_OBJ_SOUND_MANAGER 0x020c4c44u
 #define NTR_OBJ_ROSTER 0x020dfce0u
+#define NTR_OBJ_APP 0x020c3ea0u

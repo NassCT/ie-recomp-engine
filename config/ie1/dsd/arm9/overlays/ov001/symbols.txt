@@ -1,8 +1,8 @@
 func_ov001_020fcd40 kind:function(arm,size=0x90) addr:0x020fcd40
 func_ov001_020fcdd0 kind:function(arm,size=0x64) addr:0x020fcdd0
-func_ov001_020fce34 kind:function(arm,size=0x3b8) addr:0x020fce34
+MatchNet_Receive kind:function(arm,size=0x3b8) addr:0x020fce34
 func_ov001_020fd1ec kind:function(arm,size=0x64) addr:0x020fd1ec
-func_ov001_020fd250 kind:function(arm,size=0x80) addr:0x020fd250
+MatchNet_Send kind:function(arm,size=0x80) addr:0x020fd250
 func_ov001_020fd2d0 kind:function(arm,size=0x1f4) addr:0x020fd2d0
 func_ov001_020fd4c4 kind:function(arm,size=0x2c) addr:0x020fd4c4
 func_ov001_020fd4f0 kind:function(arm,size=0x1a4) addr:0x020fd4f0

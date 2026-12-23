@@ -25,6 +25,7 @@
 #include "online_start.h"
 #include "pxi.h"
 #include "runtime.h"
+#include "versus.h"
 
 namespace ntr {
 
@@ -310,7 +311,8 @@ void online_session_frame(online::OnlineSessionController& link, const OnlineSes
         // Another state came while the player plays (the server put the game back, or it answered
         // after the start): the world is opened again from it.
         const StateLink::Ask ask = g_s.link.ask();
-        if (g_s.world && ask != StateLink::Ask::Nothing && ask != StateLink::Ask::Wait && !g_s.moment_pending) {
+        if (g_s.world && ask != StateLink::Ask::Nothing && ask != StateLink::Ask::Wait && !g_s.moment_pending &&
+            !versus_on()) {
             g_s.world = false;
             host_request_reset(online::kIe1OnlineBootResetParameter);
         }

@@ -1,0 +1,68 @@
+// The player's own controls in the words and the pictures of the game (roadmap 4.8, IE1 and IE2,
+// docs/features/CONTROL-WORDS.md). The two games speak of a stylus, a touch screen and the A, B, X and Y
+// of a DS; played with a keyboard or a gamepad (button_play.h), these words are wrong. Always on:
+//  - a dialogue that names them is replaced by a sentence of ours as the game starts to show it;
+//  - a picture that shows them (a tutorial, "Sortez votre stylet !", the round A B X Y and the L and R of
+//    the menus) is covered, on the picture going to the window, by one of ours.
+// Both are recognised by a fingerprint of the original (control_words_data.inc: no text or picture of the
+// game), so a mod or a translation that changes one is never covered. Nothing is written in the game's
+// data. While the stylus (mouse, touch) is the last device used, the originals show.
+//
+// The pictures' part is free of SDL and of the rest of the runtime: tools/tests/cpp/control_words_test.cpp.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace ntr {
+
+// What is found on a screen: a button's letter, a message, or one of our cards.
+enum class ControlPicture : uint8_t {
+    None, A, B, X, Y, L, R,
+    // Messages: a part of the screen.
+    Kick, CancelPass, Hand, Loading, Saving, LoadFailed, SaveFailed, RunButton, Settings,
+    // Cards: the whole screen.
+    Announce, Move, Intercept, Pass, PassAndGo, Plan, Shoot, Force, Sprint, Special, TimeOut, Walk, Menu, Talk,
+    Recap, Swap, LongShot, Burst,
+};
+
+struct ControlMark {
+    ControlPicture what = ControlPicture::None;
+    uint8_t page = 0, pages = 0;     // the "1/6" of a tutorial, 0 without
+    int16_t x = 0, y = 0, w = 0, h = 0;  // in the DS screen's 256 x 192 pixels
+    uint16_t ground = 0;             // L, R and the messages: the colour behind (RGB15)
+    float light = 1;                 // 0 (black) to 1: the original as shown (a grey button, a fade)
+};
+
+// One screen's picture (RGB15, before the master brightness). Finds the marks in it.
+void control_marks_in(const uint16_t* pixels, std::vector<ControlMark>& out);
+
+// The fingerprint of a w x h part of a picture `stride` pixels wide: its colours numbered in the order they
+// appear, so a fade or another palette gives the same one (tools/control_words.py makes the same).
+uint64_t control_fingerprint(const uint16_t* pixels, int stride, int w, int h);
+uint64_t control_text_fingerprint(const uint8_t* text, size_t size);
+
+// From gpu2d.cpp: the lines of the two engines, then the end of the frame (engine A on the top screen?).
+void control_words_line(bool engine_a, uint32_t line, const uint16_t* pixels, uint16_t master_bright);
+void control_words_vblank(bool a_on_top);
+// The marks of the frame shown now: 0 the top screen, 1 the bottom one.
+const std::vector<ControlMark>& control_marks(int screen);
+
+// Before the native mods' hooks (mods_apply), as button_play_install_hooks.
+void control_words_install_hooks();
+// The host: our words are for this player (never while the stylus is the last device used or the inputs are
+// recorded ones), and the name of a DS button ("A", "L", "MOVE" for the directions) as the player has it,
+// in UTF-8, "" when nothing is bound to it.
+extern bool (*g_control_words_on)();
+extern std::string (*g_control_word)(const char* button);
+
+// Our sentence with its {A}, {MOVE}... replaced; "" when one of them has no name. For tests too.
+std::string control_sentence(const char* text, std::string (*word)(const char*));
+// UTF-8 in the bytes of the game's European fonts, "" when they lack a letter.
+std::string control_game_bytes(const std::string& utf8);
+// One of our French sentences for this original, nullptr when it is not one.
+const char* control_text_for(uint64_t fingerprint);
+
+}  // namespace ntr

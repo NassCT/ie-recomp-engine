@@ -2,16 +2,19 @@
 // (tag 4) and arm7_pm.cpp (tag 8), compiled and run by tools/tests/test_wireless.py.
 // Requests are written to a fake main RAM and sent as the NitroSDK ARM9 libraries send them; the
 // answers are checked against what those libraries wait for, as a DS with nobody around.
+// With a link (wm_link.h) the test plays the other console, first as a child, then as a parent.
 // Prints one line per failed check and exits with 1 if any failed.
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
 #include <map>
+#include <memory>
 #include <vector>
 
 #include "pxi.h"
 #include "runtime.h"
+#include "wm_link.h"
 
 namespace ntr {
 
@@ -170,6 +173,163 @@ void test_wm() {
     expect(rd16(kCmd + 8) == 11 && rd16(kCmd + 0xA) == 0, "MeasureChannel: that channel, the air is free");
 }
 
+// --- WM with a partner --------------------------------------------------------------------------
+
+// The other console, played by the test: what the game sent, and what it will receive.
+struct FakeLink final : WmLink {
+    void send(const std::vector<uint8_t>& m) override { sent.push_back(m); }
+    bool receive(std::vector<uint8_t>& m) override {
+        if (incoming.empty()) return false;
+        m = incoming.front();
+        incoming.erase(incoming.begin());
+        return true;
+    }
+    uint8_t side() const override { return 1; }
+    std::vector<std::vector<uint8_t>> sent, incoming;
+    // The last message of a type; empty when none was sent.
+    std::vector<uint8_t> last(uint8_t type) const {
+        std::vector<uint8_t> found;
+        for (const auto& m : sent) if (m[0] == type) found = m;
+        return found;
+    }
+};
+
+void frame() {
+    for (uint32_t line = 0; line < 263; line++) {
+        arm7_wm_line(line);
+        if (line == 192) arm7_wm_vblank();
+    }
+}
+
+// Frames until the next answer or notification; its address, consumed as the ARM9 does.
+uint32_t next_note(int frames) {
+    auto& r = g_replies[10];
+    for (int i = 0; r.empty() && i < frames; i++) frame();
+    if (r.empty()) return 0;
+    const uint32_t at = r.front();
+    r.erase(r.begin());
+    if (at != kCmd) wr16(at, rd16(at) | 0x8000);
+    return at;
+}
+
+uint16_t id(uint32_t note) { return rd16(note) & 0x7FFF; }
+
+void test_link() {
+    constexpr uint32_t kWork = 0x02100200, kParam = 0x02102000, kInfo = 0x02102100, kRecv = 0x02104000,
+                       kData = 0x02106000, kScanBuf = 0x02103000, kGgid = 0x00400123;
+    auto owned = std::make_unique<FakeLink>();
+    FakeLink& link = *owned;
+    wm_link_set(std::move(owned));
+    g_replies[10].clear();
+    const std::vector<uint8_t> mac = {0, 9, 0xBF, 1, 2, 4};
+    std::vector<uint8_t> connect = {2, 0x34, 0x12};
+    connect.insert(connect.end(), mac.begin(), mac.end());
+    connect.resize(3 + 6 + 24, 0x55);
+
+    // Parent: the beacon carries the game's group and its own information, a child joins, the data
+    // of both sides crosses with its port and sequence number, the child leaves.
+    wm_send(0, {kWork, kStatus, 0x02100D00, 0});
+    expect(next_note(2) == kCmd, "Initialize answered");
+    expect((rd8(0x027FFCF9) & 1) == 1, "the two consoles have different addresses");
+    for (uint32_t i = 0; i < 0x40; i += 4) wr32(kParam + i, 0);
+    wr32(kParam, kInfo), wr16(kParam + 4, 8), wr32(kParam + 8, kGgid), wr16(kParam + 0xC, 0x1234);
+    wr16(kParam + 0xE, 1), wr16(kParam + 0x10, 3), wr16(kParam + 0x32, 7);
+    wr16(kParam + 0x34, 0x1E4), wr16(kParam + 0x36, 0x78);
+    wr32(kInfo, 0x44434241);
+    wm_send(7, {kParam});
+    next_note(2);
+    wm_send(8, {});
+    expect(next_note(2) == kCmd && rd16(kCmd + 8) == 0, "PARENT_START");
+    frame();
+    const std::vector<uint8_t> beacon = link.last(1);
+    expect(beacon.size() == 4 + 0xC0 && beacon[3] == 1, "a parent shows itself, entries allowed");
+    if (beacon.size() == 4 + 0xC0) {
+        const uint8_t* d = beacon.data() + 4;
+        expect(d[0x36] == 7 && d[0x44] == 0x23 && d[0x48] == 0x34 && d[0x4A] == 8 && d[0x50] == 'A',
+               "the beacon has the channel, the groups and the game's information");
+    }
+    wm_send(14, {kRecv, 0x400, 0x02105000, 0x200});
+    expect(next_note(2) == kCmd && rd16(kCmd + 4) == 10, "MP_START");
+    link.incoming.push_back(connect);
+    uint32_t n = next_note(2);
+    expect(n != 0 && id(n) == 8 && rd16(n + 8) == 7 && rd16(n + 0x10) == 1 && rd8(n + 0xF) == 4,
+           "StartParent reports the child, its number and its address");
+    expect(link.last(3).size() == 13, "the child is accepted");
+    expect(rd16(kStatus + 0x182) == 2 && rd32(kStatus + 0xC) == 1, "WMStatus shows the child and MP");
+    link.incoming.push_back(connect);
+    frame();
+    expect(link.last(4).size() == 3, "a second child is refused");
+
+    wr32(kData, 0x04030201);
+    wm_send(15, {kData, 4, 0xFFFF, 14, 2, 0x02001234, 0x77});
+    expect((rd16(kCmd) & 0x8000) != 0, "SetMPData frees its command at once");
+    n = next_note(2);
+    expect(n != 0 && id(n) == 0x81 && rd16(n + 2) == 0 && rd32(n + 0x1C) == 0x02001234 && rd32(n + 0x20) == 0x77,
+           "the data counts as sent, with the game's callback");
+    const std::vector<uint8_t> data = link.last(6);
+    expect(data.size() == 10 && data[3] == 14 && data[6] == 1 && data[9] == 4, "the data crosses the link");
+    for (uint8_t i = 0; i < 10; i++) link.incoming.push_back({6, 0x34, 0x12, 13, i, 0, i, 0xEE});
+    link.incoming.push_back({6, 0x35, 0x12, 13, 99, 0, 99, 0xEE});  // another session's
+    for (uint8_t i = 0; i < 10; i++) {
+        n = next_note(2);
+        expect(n != 0 && id(n) == 0x82 && rd16(n + 4) == 21 && rd16(n + 6) == 13 && rd16(n + 0x10) == 2 &&
+                   rd16(n + 0x12) == 1 && rd16(n + 0x1A) == i && rd8(rd32(n + 0xC)) == i,
+               "more data than there are buffers arrives whole and in order");
+    }
+    expect(next_note(3) == 0, "data of another session is dropped");
+    link.incoming.push_back({5, 0x34, 0x12});
+    n = next_note(2);
+    expect(n != 0 && id(n) == 8 && rd16(n + 8) == 9, "the child left");
+    wm_send(15, {kData, 4, 0xFFFF, 14, 2, 0x02001234, 0x77});
+    n = next_note(2);
+    expect(n != 0 && id(n) == 0x81 && rd16(n + 2) == 7, "data for nobody: NO_CHILD");
+    wm_send(2, {});
+    next_note(2);
+
+    // Child: the scan finds the parent on its channel only, the connection waits for its word.
+    wm_send(0, {kWork, kStatus, 0x02100D00, 0});
+    next_note(2);
+    link.incoming.push_back(beacon);
+    frame();
+    auto scan = [&](uint16_t channels) {
+        std::memset(g_ram.data() + (kCmd & 0x3FFFFF), 0, 0x100);
+        wr16(kCmd, 38), wr16(kCmd + 2, channels), wr32(kCmd + 4, kScanBuf), wr16(kCmd + 8, 0x400), wr16(kCmd + 0xA, 30);
+        g_services[10](kCmd, false);
+        next_note(20);
+        return rd16(kCmd + 8);
+    };
+    expect(scan(1) == 4, "nobody on channel 1");
+    expect(scan(1 << 6) == 5 && rd16(kCmd + 0xE) == 1 && rd32(kCmd + 0x10) == kScanBuf &&
+               rd32(kScanBuf + 0x44) == kGgid, "the parent is found on channel 7");
+    wm_send(11, {});
+    next_note(2);
+    wm_send(12, {kScanBuf});
+    expect(next_note(2) == 0 && link.last(2).size() == 33, "StartConnect asks the parent");
+    link.incoming.push_back({3, 0x34, 0x12, 0, 9, 0xBF, 1, 2, 4, 0xE4, 1, 0x78, 0});
+    expect(next_note(2) == kCmd && rd16(kCmd + 2) == 0 && rd16(kCmd + 8) == 7 && rd16(kCmd + 0xA) == 1 && state() == 8,
+           "connected as child 1");
+    expect(rd16(kStatus + 0x3C) == 0x78 && rd16(kStatus + 0x3E) == 0x1E4 && rd16(kStatus + 0x188) == 1,
+           "WMStatus has the sizes of the parent and our number");
+    link.sent.clear();
+    wm_send(13, {});
+    next_note(2);
+    expect(link.last(5).size() == 3, "Disconnect tells the parent");
+    wm_send(12, {kScanBuf});
+    expect(next_note(100) == 0 && next_note(100) == kCmd && rd16(kCmd + 2) == 1, "no word from the parent: failed");
+
+    // A slow connection holds messages back.
+    auto slow_owned = std::make_unique<FakeLink>();
+    slow_owned->incoming.push_back({9});
+    auto slow = wm_link_delayed(std::move(slow_owned), 3);
+    std::vector<uint8_t> m;
+    expect(!slow->receive(m), "held back");
+    wm_link_tick(), wm_link_tick();
+    expect(!slow->receive(m), "still held back");
+    wm_link_tick();
+    expect(slow->receive(m) && m.size() == 1 && m[0] == 9, "then received");
+    wm_link_set(nullptr);
+}
+
 // --- NVRAM and PM -------------------------------------------------------------------------------
 
 constexpr uint32_t kStart = 0x02000000, kEnd = 0x01000000;
@@ -251,6 +411,7 @@ int main() {
     arm7_nvram_init();
     arm7_pm_init();
     test_wm();
+    test_link();
     test_nvram();
     test_pm();
     if (g_failures) return 1;

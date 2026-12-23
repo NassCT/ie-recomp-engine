@@ -255,6 +255,26 @@ top/bottom black letterbox bars still carry across the full width (`compute_keep
 a widescreen frame only repeat uniform lines and leave non-uniform 2D lines with black margins. A frame without 3D
 stays 4:3, drawn centred in the widescreen area. HD text, effects and master brightness apply as usual.
 
+**The small screen keeps out of the way** (`small_screen.h`, `small_screen_tick` in `host.cpp`; no setting, only in
+the widescreen layout and while the bottom screen is the large one):
+- *Nothing on it* (one colour for 0.25 s: films, prologue, fades): it fades out, clicks go through to the large screen,
+  and it fades back in once the game draws there for 0.05 s.
+- *Something to read under its place*: it goes to the top of the window on the same side, smaller if it would still
+  reach the text, and comes back 0.6 s after the end. What is there is read from the game, not from the picture: the
+  dialogue window and its answers (`game::State::dialogue`), the field's menu (`field_menu_open`), the commands of a
+  stopped match (`button_play_commands`). While a story script runs (`event_running`) it stays up, so it does not move
+  between two lines. In open play it keeps its place (the time-out and shot icons are at the top right).
+- *A picture with nothing on its sides* (menus, the name's keyboard, the teams): the large picture moves over to the
+  other side instead, whole at 16:9 and up to 15 % smaller at 16:10; at 21:9 both already fit. These menus are 2D drawn
+  with the 3D engine: `gpu3d_sides_empty` knows them by their polygons, all at the same distance and not filling both
+  sides (a match is drawn that way too, but its pitch does).
+- *The player's choice wins*: a place other than the default is never left; taken with the mouse during a dialogue, it
+  stays where it is put until the end of that dialogue. A change of size keeps the automatic moves.
+
+**A full page of 2D over a place** (the notices of the start, IE2's prologue panel): one opaque polygon over exactly the
+DS's screen, in front of a room already loaded. `page_over_scene` (`gpu3d.cpp`) finds it and the side columns are
+black, instead of showing the room.
+
 **Touch** (`host.cpp`, `point_in_screen`, `touch_reach`, `host_touch`, `host_touch_wide`; game hooks in
 `wide_touch.cpp`): the whole picture of the bottom screen is the touch screen, widened columns included, for the
 mouse, the gamepad stylus (its cursor goes into them) and the scripts (`drive.py t -40 100`). The DS only gives

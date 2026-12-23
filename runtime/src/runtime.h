@@ -137,6 +137,9 @@ uint64_t gpu_take_scaled_work(bool& drew_3d);
 // screen (0 when not widescreen).
 void gpu3d_set_widescreen(int margin);
 int gpu3d_margin();
+bool gpu3d_page_shown();  // a page of 2D hides the whole 4:3 part of that frame: nothing to see on its sides either
+bool gpu3d_menu_shown();  // 2D drawn with the 3D engine, whose lines may go on past the edges; not an empty scene, a plain sky
+bool gpu3d_sides_empty();  // that, or only 2D drawn with the 3D engine: a menu
 int gpu3d_widescreen();  // the margin asked for (video.widescreen), whatever the frame shows
 int gpu3d_wide_perspective_margin();  // active widescreen margin for full-width perspective 3D, else 0
 void gpu3d_note_sprite_cull(bool wide_kept);

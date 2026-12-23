@@ -17,6 +17,7 @@ const char* symbol_name(Symbol s) {
         case Symbol::map_objects: return "map_objects";
         case Symbol::sound_manager: return "sound_manager";
         case Symbol::roster: return "roster";
+        case Symbol::app: return "app";
         case Symbol::none: break;
     }
     return "none";
