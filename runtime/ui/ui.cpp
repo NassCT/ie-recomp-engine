@@ -1798,9 +1798,9 @@ void display_page(PauseAction& action) {
     const bool fsr = on_gpu && same(get("video", "upscaler"), "fsr1");
     choice_row(L("Screen filter"),
                fsr ? L("Not used while Upscaling (FSR 1) is on.")
-                   : L("How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them slightly, Sharp keeps them crisp and even at any size, LCD adds the DS screen's grid."),
-               "video", "filter", {"nearest", "linear", "sharp", "lcd"},
-               {L("Pixels"), L("Soft"), L("Sharp"), "LCD"}, fsr);
+                   : L("How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them slightly, Sharp keeps them crisp and even at any size, LCD adds the DS screen's grid, Redrawn draws the menus, icons and letters again with smooth outlines."),
+               "video", "filter", {"nearest", "linear", "sharp", "lcd", "redrawn"},
+               {L("Pixels"), L("Soft"), L("Sharp"), "LCD", L("Redrawn")}, fsr);
     const bool cap_30 = same(get("video", "fps_cap"), "30");
     choice_row(L("Frame rate"),
                L("How many pictures per second the window shows. 30 fps shows every second frame while the game, its sound and its controls keep running at full speed: useful with frame generation tools (such as Lossless Scaling) to double 30 to 60 fps."),

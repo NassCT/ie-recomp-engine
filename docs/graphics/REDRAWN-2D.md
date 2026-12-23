@@ -1,0 +1,56 @@
+# The 2D redrawn at a higher resolution
+
+`[video] filter = redrawn` (Pause › Display › **Screen filter** › *Redrawn*, 6 languages; `filter` stays `nearest`
+by default). Roadmap 4.9, IE1 and IE2, every cartridge: nothing in it depends on the game.
+
+The menus, frames, icons, sprites and letters of the DS are 256×192 pictures. The other values of the filter choose
+how those pixels are enlarged; this one draws the picture again. The outline of a letter or an icon is a staircase of
+pixels that stands for a line: the line is found and drawn at the size of the picture shown, with the exact part of
+each new pixel it covers. Flat colours, straight lines and the square corners of the frames do not change. Nothing is
+stored or shipped: the outlines are found in what the player's own cartridge draws, each time it draws it.
+
+## How it works
+
+`runtime/src/art2d.cpp` (the outlines) and `runtime/src/gpu2d.cpp` (the picture).
+
+1. While the DS draws its lines, the engine keeps every layer apart: the four backgrounds and the sprites, with their
+   priorities, windows, blending and brightness, line by line.
+2. At the end of the picture, each layer is looked at on its own. For each corner of each pixel, the colours along the
+   two diagonals say whether an outline cuts it (the rule of the xBR family of enlargers, written here from its
+   description), at 45°, flatter or steeper. Transparent counts as a colour, so the outline of a sprite is found in the
+   sprite, whatever is behind it: this is what a filter on the finished picture cannot do.
+3. The picture is enlarged as before, then the pixels with a cut corner are drawn again: what each layer shows on both
+   sides of the line is put together with the layers under it, by the same rules as the DS (priorities, windows,
+   blending, the 3D behind or in front, brightness), and mixed by the part covered.
+
+The picture is at least four times finer than the DS's (3D ×1 and ×4: ×4; ×2: ×4; ×3: ×6; ×5 and more: the 3D's
+size); the 3D keeps its own resolution. Then it is fitted to the window as *Sharp* does. Rows whose layers did not
+change since the last picture are kept: a still menu costs almost nothing.
+
+The games also draw flat pictures with their **3D engine**: the portraits and boxes of the dialogues, the characters of
+the field maps, the players of a match. The 3D engine already knows them (`looks_like_sprite`); their textures get the
+same outlines, four times larger, once, and are kept with the decoded texture (`redraw_texture` in `gpu3d.cpp`). A pixel
+there is drawn or not, as in the game: the edge of a character is moved, never made translucent. This needs the 3D at ×2
+or more (×2 is the default); what the game reads back from the 3D (a capture) can then differ at an outline.
+
+What does not go through it: letters drawn from the player's HD font (they are already drawn at that size), the
+scenery and the 3D models, a line the game shows from memory (videos).
+With `renderer = gpu` the graphics card puts the pictures with 3D together itself: only the screens without 3D are
+redrawn then.
+
+`docs/modding/MODS.md` (HD textures) still wins where a player installs better pictures.
+
+## Tests
+
+`tools/tests/test_render_polish.py` (`cpp/render_polish_test.cpp`): square corners and straight lines stay, a
+diagonal is the same in its four mirrors, the covers are the areas of the cuts; a scene of 128 sprites with blending,
+windows and priorities keeps the colour of every DS pixel in its middle, and keeping the unchanged rows gives the
+picture made from nothing. `test_gpu3d_mt.py` (`cpp/gpu3d_mt_test.cpp`): a sprite of the 3D engine is drawn again, the
+other polygons do not change, 1 and 4 threads give the same picture.
+
+## Cost, and why it is not the default
+
+Measured headless on a shared 4-core machine at 3D ×2, processor time of all the threads: IE1, 8000 frames to a match,
+17 ms a frame instead of 11. IE2 in widescreen, 3950 frames, 23 ms on average from one frame to the next instead of 11.
+Pixels are the project's default look, and the owner has not seen this one yet. Seen in both games (French cartridges), in
+a real window in widescreen too; not tried on a phone nor on a slow PC.

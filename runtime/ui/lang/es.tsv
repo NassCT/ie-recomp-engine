@@ -272,8 +272,9 @@ Enlarges only by whole multiples so every pixel has the same size; black bands f
 How detailed the 3D is. DS original draws it at the DS's own size, 256 × 192 per screen; every other choice is that size times the small number. Auto picks, while you play, the highest one your processor keeps at full speed (up to ×8). Above 1024 × 768 it needs a processor with several cores.	Nivel de detalle del 3D. «DS original» lo dibuja al tamaño de la DS, 256 × 192 por pantalla; cada otra opción multiplica ese tamaño por el número pequeño. «Auto» elige mientras juegas la más alta que tu procesador mantiene a velocidad completa (hasta ×8). Por encima de 1024 × 768 necesita un procesador de varios núcleos.
 Screen filter	Filtro de pantalla
 Not used while Upscaling (FSR 1) is on.	No se usa mientras el reescalado (FSR 1) está activado.
-How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them slightly, Sharp keeps them crisp and even at any size, LCD adds the DS screen's grid.	Cómo se amplía la imagen: Píxel mantiene píxeles cuadrados y marcados, Suave los difumina ligeramente, Nítido los mantiene claros y uniformes a cualquier tamaño, LCD añade la rejilla de la pantalla de la DS.
+How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them slightly, Sharp keeps them crisp and even at any size, LCD adds the DS screen's grid, Redrawn draws the menus, icons and letters again with smooth outlines.	Cómo se amplía la imagen: Píxel mantiene píxeles cuadrados y marcados, Suave los difumina ligeramente, Nítido los mantiene claros y uniformes a cualquier tamaño, LCD añade la rejilla de la pantalla de la DS, Redibujado vuelve a dibujar los menús, los iconos y las letras con contornos lisos.
 Pixels	Píxel
+Redrawn	Redibujado
 Soft	Suave
 3D at 60 fps	3D a 60 fps
 Adds in-between frames so the 3D moves at 60 frames per second instead of 30, one frame later. Needs a 3D resolution above DS original.	Añade fotogramas intermedios para que el 3D funcione a 60 fotogramas por segundo en lugar de 30, con un fotograma de retraso. Requiere una resolución 3D superior a DS original.
@@ -616,6 +617,8 @@ Pass	Pase
 Shoot	Tiro
 Go for the ball	Ir a por el balón
 Switch player	Cambiar de jugador
+Move a player	Mover a un jugador
+Team info	Información del equipo
 Replay	Repetición
 Text speed	Velocidad del texto
 How fast the letters of a dialogue appear. Instant shows each page at once.	La velocidad con la que aparecen las letras de un diálogo. Instantáneo muestra cada página de golpe.

@@ -93,6 +93,7 @@ class Wave10CppSuiteTest(unittest.TestCase):
                     "-I",
                     str(src),
                     str(src / "gpu3d.cpp"),
+                    str(src / "art2d.cpp"),
                     str(src / "pool.cpp"),
                     str(src / "files.cpp"),
                     str(src / "arm7_card.cpp"),

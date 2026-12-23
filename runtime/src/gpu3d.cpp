@@ -56,6 +56,7 @@
 #include <emmintrin.h>
 #endif
 
+#include "art2d.h"
 #include "frame_dump.h"
 #include "frame_pacer.h"
 #include "gpu3d_backend.h"
@@ -1721,6 +1722,9 @@ struct DecodedTexEntry {
     TextureLetters letters;
     std::vector<uint32_t> baked;  // with HD letters, for the native renderer (bake_letters)
     uint64_t baked_serial = 0;
+    std::vector<Texel> redrawn;  // kRedrawShift times larger, its outlines drawn again (redraw_texture); empty: as it is
+    uint64_t redrawn_serial = 0;
+    bool redraw_checked = false;
 };
 
 std::unordered_map<uint64_t, DecodedTexEntry> g_tex_cache;
@@ -1808,7 +1812,8 @@ bool texture_generations(uint32_t teximage, uint32_t palette, uint64_t& tex_gen,
 
 size_t entry_bytes(const DecodedTexEntry& e) {
     return e.texels.capacity() * sizeof(Texel) + e.letters.tags.capacity() * sizeof(uint32_t) +
-           e.letters.subst.capacity() * sizeof(Texel) + e.baked.capacity() * sizeof(uint32_t);
+           e.letters.subst.capacity() * sizeof(Texel) + e.baked.capacity() * sizeof(uint32_t) +
+           e.redrawn.capacity() * sizeof(Texel);
 }
 
 void clear_tex_cache() {
@@ -2161,6 +2166,87 @@ const HostTexture* host_texture(const Polygon& p) {
     return t.texels.size() == size_t(tex_width(p.teximage)) * tex_height(p.teximage) ? &t : nullptr;
 }
 
+// [video] filter = redrawn (art2d.h): the pictures the 3D engine draws like 2D sprites (dialogue boxes, portraits,
+// the characters of the field maps) are drawn again four times larger, as the 2D engines' are. A pixel is drawn or
+// not, as in the game: an outline against nothing is only moved, never made translucent.
+constexpr int kRedrawShift = 2;
+bool g_redraw_sprites = false;
+
+void redraw_texture(DecodedTexEntry& entry) {
+    entry.redraw_checked = true;
+    const int32_t w = tex_width(entry.teximage), h = tex_height(entry.teximage);
+    const Texel* texels = entry.texels.data();
+    std::vector<uint16_t> pixels(size_t(w) * h);
+    for (size_t i = 0; i < pixels.size(); i++)
+        pixels[i] = texels[i].a ? uint16_t(art2d::kDrawn | texels[i].r | texels[i].g << 5 | texels[i].b << 10) : uint16_t(0);
+    constexpr int kZoom = 1 << kRedrawShift;
+    for (int32_t y = 0; y < h; y++) {
+        for (int32_t x = 0; x < w; x++) {
+            const size_t at = size_t(y) * w + x;
+            const art2d::Corners cuts = art2d::find_corners(&pixels[at], x, y, w, h);
+            if (!cuts) continue;
+            if (entry.redrawn.empty()) {  // the first one: the picture enlarged
+                entry.redrawn.resize(pixels.size() << (2 * kRedrawShift));
+                Texel* out = entry.redrawn.data();
+                for (int32_t v = 0; v < h * kZoom; v++)
+                    for (int32_t u = 0; u < w * kZoom; u++) *out++ = texels[size_t(v / kZoom) * w + u / kZoom];
+            }
+            for (int q = 0; q < 4; q++) {
+                const uint32_t cut = art2d::cut_of(cuts, q);
+                if (!cut) continue;
+                const uint16_t* cover = art2d::cover(kZoom, cut, q);
+                const Texel& in = texels[art2d::from_row(cuts, q) ? at + size_t(ptrdiff_t(art2d::side_y(q)) * w)
+                                                                 : at + size_t(ptrdiff_t(art2d::side_x(q)))];
+                for (int k = 0; k < kZoom * kZoom; k++) {
+                    const uint32_t part = cover[k];
+                    Texel& t = entry.redrawn[(size_t(y) * kZoom + k / kZoom) * w * kZoom + x * kZoom + k % kZoom];
+                    if (!t.a || !in.a) {
+                        if (part >= 128) t = in;
+                        continue;
+                    }
+                    const auto mix = [part](uint32_t a, uint32_t b) { return uint8_t((a * (256 - part) + b * part + 128) >> 8); };
+                    t = {mix(t.r, in.r), mix(t.g, in.g), mix(t.b, in.b), mix(t.a, in.a)};
+                }
+            }
+        }
+    }
+    if (!entry.redrawn.empty()) entry.redrawn_serial = next_texture_serial();
+}
+
+// The redrawn pictures of the list's sprites that have neither a mod's picture nor HD letters.
+void redraw_sprites(std::vector<Polygon>& list, BandPool& pool, int max_bands) {
+    std::vector<DecodedTexEntry*> jobs;
+    const auto entry_of = [](const Polygon& p) -> DecodedTexEntry* {
+        if (!p.sprite || !p.decoded || p.host_tex || p.hd_texels || p.letters) return nullptr;
+        const auto it = g_tex_cache.find(texture_key(p));
+        return it != g_tex_cache.end() ? &it->second : nullptr;
+    };
+    for (const Polygon& p : list) {
+        DecodedTexEntry* entry = entry_of(p);
+        if (!entry || entry->redraw_checked) continue;
+        entry->redraw_checked = true;
+        jobs.push_back(entry);
+    }
+    if (!jobs.empty()) {
+        const int bands = std::min<int>(max_bands, int(jobs.size()));
+        pool.run(bands, [&](int band) {
+            for (size_t i = size_t(band); i < jobs.size(); i += size_t(bands)) redraw_texture(*jobs[i]);
+        });
+        for (DecodedTexEntry* entry : jobs) {
+            g_tex_cache_bytes -= std::min(g_tex_cache_bytes, entry->bytes);
+            entry->bytes = entry_bytes(*entry);
+            g_tex_cache_bytes += entry->bytes;
+        }
+    }
+    for (Polygon& p : list) {
+        const DecodedTexEntry* entry = entry_of(p);
+        if (!entry || entry->redrawn.empty()) continue;
+        p.hd_texels = entry->redrawn.data();
+        p.hd_shift = kRedrawShift;
+        g_scene_pictures[p.hd_texels] = {entry->redrawn_serial, entry->redrawn.size()};
+    }
+}
+
 // Decodes every uncached or dirty texture of the list into the cache and attaches the decoded
 // texels, the HD letters and the mods' pictures to the polygons.
 void prepare_textures(std::vector<Polygon>& list, BandPool& pool, int max_bands) {
@@ -2216,6 +2302,8 @@ void prepare_textures(std::vector<Polygon>& list, BandPool& pool, int max_bands)
         entry.last_used = g_tex_cache_frame;
         entry.serial = next_texture_serial();
         std::vector<uint32_t>{}.swap(entry.baked);
+        std::vector<Texel>{}.swap(entry.redrawn);
+        entry.redraw_checked = false;
         entry.texels.resize(size_t(tex_width(p.teximage)) * tex_height(p.teximage));
         entry.letters = TextureLetters{};
         jobs.push_back({&entry, false});
@@ -3193,6 +3281,7 @@ void render_frame(int margin) {
         }
         attach_host_textures(gx.frozen);
         for (Polygon& p : gx.frozen) p.sprite = looks_like_sprite(p);
+        if (g_redraw_sprites && g_scale >= kTextureCacheScale) redraw_sprites(gx.frozen, pool, max_bands);
         build_triangles(gx.frozen, disp3d, alpha_ref);
     }
 
@@ -3428,6 +3517,7 @@ Gpu3dScene build_scene(std::vector<Polygon>& list, int margin, int out_scale, in
         prepare_textures(list, pool, g_threads_override > 0 ? std::min(g_threads_override, pool.bands()) : pool.bands());
         attach_host_textures(list);
         for (Polygon& p : list) p.sprite = looks_like_sprite(p);
+        if (g_redraw_sprites) redraw_sprites(list, pool, pool.bands());
         build_triangles(list, s.disp3d, s.alpha_ref);
     }
     if (g_tris.empty()) {  // as render_frame: nothing to mark or smooth, and fog only on a clear plane that has it
@@ -3967,6 +4057,8 @@ void gpu3d_set_smooth_textures(bool on) {
     static const char* forced = std::getenv("NTR_SMOOTH_TEXTURES");
     g_smooth_textures = forced && forced[0] ? forced[0] == '1' : on;
 }
+
+void gpu3d_set_redraw(bool on) { g_redraw_sprites = on; }
 
 void gpu3d_set_scale(int scale) {
     const int wanted = std::clamp(scale, 1, kMax3dScale);

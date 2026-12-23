@@ -271,8 +271,9 @@ Enlarges only by whole multiples so every pixel has the same size; black bands f
 How detailed the 3D is. DS original draws it at the DS's own size, 256 × 192 per screen; every other choice is that size times the small number. Auto picks, while you play, the highest one your processor keeps at full speed (up to ×8). Above 1024 × 768 it needs a processor with several cores.	Le niveau de détail de la 3D. « DS d’origine » la dessine à la taille de la DS, 256 × 192 par écran ; les autres choix multiplient cette taille par le petit nombre. « Auto » choisit pendant la partie la plus haute que ton processeur tient à pleine vitesse (jusqu’à ×8). Au-delà de 1024 × 768, il faut un processeur à plusieurs cœurs.
 Screen filter	Filtre d’écran
 Not used while Upscaling (FSR 1) is on.	Inutilisé tant que la mise à l’échelle (FSR 1) est activée.
-How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them slightly, Sharp keeps them crisp and even at any size, LCD adds the DS screen's grid.	Comment l’image est agrandie : Pixels garde des pixels carrés et nets, Doux les adoucit un peu, Net les garde nets et réguliers à toute taille, LCD ajoute la grille de l’écran de la DS.
+How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them slightly, Sharp keeps them crisp and even at any size, LCD adds the DS screen's grid, Redrawn draws the menus, icons and letters again with smooth outlines.	Comment l’image est agrandie : Pixels garde des pixels carrés et nets, Doux les adoucit un peu, Net les garde nets et réguliers à toute taille, LCD ajoute la grille de l’écran de la DS, Redessiné retrace les menus, les icônes et les lettres avec des contours lisses.
 Pixels	Pixels
+Redrawn	Redessiné
 Soft	Doux
 3D at 60 fps	3D à 60 i/s
 Adds in-between frames so the 3D moves at 60 frames per second instead of 30, one frame later. Needs a 3D resolution above DS original.	Ajoute des images intermédiaires pour que la 3D tourne à 60 images par seconde au lieu de 30, avec une image de retard. Il faut une résolution 3D au-dessus de DS d’origine.
@@ -615,6 +616,8 @@ Pass	Passe
 Shoot	Tir
 Go for the ball	Aller au ballon
 Switch player	Changer de joueur
+Move a player	Déplacer un joueur
+Team info	Infos de l'équipe
 Replay	Revoir
 Text speed	Vitesse du texte
 How fast the letters of a dialogue appear. Instant shows each page at once.	La vitesse d'apparition des lettres d'un dialogue. Instantané affiche chaque page d'un coup.
@@ -696,9 +699,9 @@ Something else	Autre chose
 Friend	Ami
 In your group	Dans ton groupe
 Not on your map	Pas sur ta carte
-You will no longer see each other or receive messages from each other. You can undo this in the launcher.	Vous ne vous verrez plus et ne recevrez plus vos messages. Tu peux revenir en arrière dans le launcher.
+You will no longer see each other or receive messages from each other. You can undo this in the launcher.	Chacun disparaît pour l'autre, messages compris. Tu peux revenir en arrière dans le launcher.
 Block this player	Bloquer ce joueur
-You will no longer be friends.	Vous ne serez plus amis.
+You will no longer be friends.	Ce joueur ne sera plus dans tes amis.
 Remove from friends	Retirer des amis
 What happened? A person reads each report; their last message is sent with it.	Que s'est-il passé ? Une personne lit chaque signalement ; son dernier message est joint.
 Send a message	Envoyer un message

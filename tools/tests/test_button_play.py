@@ -7,12 +7,12 @@ it the same inputs do what they did before (a check that recorded routes are not
 - Source checks (always): the module is in the runtime's sources, every European IE1 and IE2 header names its
   table and shift, the host calls it before the native mods, and the text speed is a setting of the menu.
 - IE1, French cartridge (build/cmake-rel-ie1/game/ie1 and its ie1.pak): a new game is played to the field with the
-  buttons (A types the name on the keyboard; the bag is checked in test_native_mods); the first dialogue of the field shows its whole
+  buttons (the bag is checked in test_native_mods); the first dialogue of the field shows its whole
   first page at once with text_speed = instant, letter by letter as in the game.
 - IE1 match (IE1_MATCH_SAVE, a local save before the friendly match against Occulte; skipped without it): the
   teams' pages and the placement with A, the kick-off pass with A, the player run by the D-pad through the game's
-  own order, a duel's command under the cursor with A, a penalty (every foul is one with the
-  helper mod all_penalties.c); L held reaches the game (its burning phase); without NTR_BUTTON_PLAY the kick-off still waits for a touch.
+  own order, a duel's command under the cursor with A, any player moved at the placement with R, a penalty (every foul
+  is one with the helper mod all_penalties.c); L held reaches the game (its burning phase); without NTR_BUTTON_PLAY the kick-off still waits for a touch.
 - IE2, French Tempête de Feu (IE2_MATCH_SAVE, a local save before the match against the fake emperors; skipped
   without it): the bag, a dialogue page at once, "Sortez votre stylet !", the teams, the placement, the kick-off,
   a run and a duel's command, with the buttons only.
@@ -20,6 +20,7 @@ it the same inputs do what they did before (a check that recorded routes are not
 import os
 import re
 import shutil
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -33,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "runtime" / "src"
 
 
+ROSTER = 0x020E09E0  # IE1 (YEEF): the match's players, 0xFC bytes each; +0xE8 points to the place on the field
 BURNING = 0x020FA5D4  # IE1 (YEEF): the burning phase ("Frénésie") asked for with L or R
 
 
@@ -83,11 +85,10 @@ class Ie1ButtonsTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def test_keyboard_with_buttons(self):
-        out = self.runs["instant"][0]
-        self.assertIn("A: key 2 of the keyboard at 74,71", out)
-        self.assertIn("A: key 14 of the keyboard at 82,87", out)
-        self.assertNotIn("of the keyboard", self.runs["recorded"][0])  # recorded inputs stay DS inputs
+    def test_no_simulated_touch(self):
+        # Every action is one of the game's own: the module has no way to touch the screen for the player.
+        self.assertIn("bool button_play_input(uint16_t& buttons, bool pen, float stick_x, float stick_y);", (SRC / "button_play.h").read_text(encoding="utf-8"))
+        self.assertNotIn("[buttons]", self.runs["recorded"][0])  # recorded inputs stay DS inputs
 
     def test_field(self):
         self.assertIn("[ovl] overlay 0 active", self.runs["instant"][0])  # the bag: test_native_mods.Ie1NativeModsTest
@@ -129,9 +130,27 @@ class Ie1MatchButtonsTest(unittest.TestCase):
             cls.runs[name] = run_game(data, mods, frames, inputs, save=save,
                                       env={"NTR_BUTTON_PLAY": "1", "NTR_PEEK": f"{BURNING:X}:1"})
 
+        # The placement: R held, X takes the player at the left (roster index 4), left moves him. His place is found
+        # through the roster, then read in a second run.
+        address = ROSTER + 0xFC * 4 + 0xE8
+        for name in ("place", "moved"):
+            data = tmp / name
+            data.mkdir()
+            save = tmp / f"{name}.sav"
+            shutil.copyfile(MATCH_SAVE, save)
+            peek = run_game(data, (), 7440, ROUTE_BUTTONS + "7350-7375:R;7376-7377:R+X;7378-7380:R;7381-7400:R+LEFT;",
+                            save=save, env={"NTR_BUTTON_PLAY": "1", "NTR_PEEK": f"{address:X}:8"})[1]
+            address = int.from_bytes(peek[7430][:4], "little")
+        cls.moved = [struct.unpack("<ii", peek[f]) for f in (7379, 7430)]
+
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
+
+    def test_any_player_moved_at_the_placement(self):
+        (x0, y0), (x1, y1) = self.moved
+        self.assertTrue(15 <= (x0 - x1) / 4096 <= 45, self.moved)
+        self.assertLess(abs(y0 - y1), 4096)
 
     def test_before_the_kickoff(self):
         out = self.runs["with"][0]
@@ -171,8 +190,9 @@ class Ie2ButtonsTest(unittest.TestCase):
         data.mkdir()
         save = Path(cls.tmp.name) / "run.sav"
         shutil.copyfile(IE2_SAVE, save)
-        # the route's A presses take the kick-off at frame 3961: up held after it, then A every 40 frames
-        cls.out, cls.peek = run_game(data, (), 4800, IE2_ROUTE + "3965-4002:UP;"
+        # the route's A presses take the kick-off at frame 3919: up held after it, then A every 40 frames
+        route = ";".join(e for e in IE2_ROUTE.split(";") if e and not 3930 < int(e.split("-")[0]) < 4200) + ";"
+        cls.out, cls.peek = run_game(data, (), 4800, route + "3923-3990:UP;"
                                      + "".join(f"{f}-{f + 1}:A;" for f in range(4500, 4800, 40)),
                                      save=save, exe=IE2_EXE,
                                      env={"NTR_BUTTON_PLAY": "1", "NTR_TEXT_SPEED": "instant",
@@ -183,7 +203,7 @@ class Ie2ButtonsTest(unittest.TestCase):
         cls.tmp.cleanup()
 
     def test_field_and_text(self):
-        self.assertIn("Select: the bag at 240,17", self.out)
+        self.assertIn("Select: the bag", self.out)
         shown = min(f for f in self.peek if f > 2239 and self.peek[f][0])
         self.assertEqual(self.peek[shown][0], 63)  # a page at once
 

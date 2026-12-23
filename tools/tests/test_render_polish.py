@@ -72,6 +72,7 @@ class RenderPolishTest(unittest.TestCase):
                     str(src),
                     str(src / "gpu3d.cpp"),
                     str(src / "gpu2d.cpp"),
+                    str(src / "art2d.cpp"),
                     str(src / "wide_touch.cpp"),
                     str(src / "pool.cpp"),
                     str(ROOT / "tools" / "tests" / "cpp" / "render_polish_test.cpp"),
@@ -132,6 +133,7 @@ class RenderPolishTest(unittest.TestCase):
         files = [
             ROOT / "runtime" / "src" / "gpu3d.cpp",
             ROOT / "runtime" / "src" / "gpu2d.cpp",
+            ROOT / "runtime" / "src" / "art2d.cpp",
             ROOT / "runtime" / "src" / "wide_touch.cpp",
             ROOT / "runtime" / "src" / "savestate.cpp",
         ]

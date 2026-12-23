@@ -70,6 +70,7 @@ add_library(ntr-runtime STATIC
     src/arm7_card.cpp
     src/save_store.cpp
     src/arm7_input.cpp
+    src/art2d.cpp
     src/arm7_nvram.cpp
     src/arm7_pm.cpp
     src/arm7_rtc.cpp

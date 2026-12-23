@@ -20,6 +20,10 @@
 // (text_hd.cpp). The enlarged picture draws them from the HD glyph, in the colors the native
 // pixels of the same letter have on that line.
 //
+// Redrawn 2D ([video] filter = redrawn, art2d.h): the layers of every line are kept apart, and at VBlank the
+// pixels whose outline is a step are drawn again over the enlarged picture, with the line in its place, the
+// layers and the color effects put together as the line did.
+//
 // The alpha byte of every presented pixel is the 3D mask: 0xFF where the 3D frame is the top
 // layer, 0 elsewhere. The host's post-processing passes only touch those pixels, so the HUD
 // and the text are left as they are. In the enlarged picture, 3D polygons drawn like 2D
@@ -30,8 +34,10 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <memory>
 #include <vector>
 
+#include "art2d.h"
 #include "frame_dump.h"
 #include "gpu3d_backend.h"
 #include "pool.h"
@@ -107,6 +113,29 @@ struct BigLine {
 static_assert(sizeof(BigPixel) == 10 && sizeof(BigLetter) == 12 && sizeof(BigLine) == 5668,
               "BigLine is stored in savestates");
 
+// --- the layers kept for the redrawn picture --------------------------------------------
+
+struct Redraw {
+    static constexpr int kLayers = 5;  // BG0-3 (BG0 empty when it shows the 3D), the sprites
+
+    // What a line is put together with.
+    struct Line {
+        Effects fx;
+        uint16_t bright, backdrop;
+        uint8_t shown;  // backgrounds shown, a bit each
+        uint8_t prio[4];
+        bool layered, bg0_3d;
+        int32_t bg0_hofs;
+        uint8_t obj_prio[kWidth], obj_blend[kWidth], window[kWidth];
+    };
+
+    art2d::Layer layer[kLayers];
+    std::vector<Line> lines{size_t(kHeight)}, before{size_t(kHeight)};
+    bool dirty[kHeight] = {};
+    bool whole = true;       // nothing of the last picture can be kept
+    int factor = 0, margin = 0;  // of the last picture
+};
+
 // --- engines ---------------------------------------------------------------------------
 
 struct Engine {
@@ -130,6 +159,7 @@ struct Engine {
     // savestates; reset on load so BigLine layout remains unchanged).
     uint8_t side_window[kHeight][2] = {};
     bool side_window_valid[kHeight] = {};
+    std::unique_ptr<Redraw> redraw;  // while the 2D is redrawn
 
     bool is_a() const { return io_base == 0; }
 };
@@ -946,7 +976,8 @@ void draw_big_letters(const BigLine& line, int scale, uint32_t* rows, int width)
 // (native) come on each side of the 256 of the line (see gpu3d_set_widescreen). `keep_overlay`
 // is true only for full-screen uniform 2D fades or top/bottom black letterbox bars
 // (widescreen.h, compute_keep_overlay); other 2D layers in front of 3D stay 4:3.
-void build_big_line(Engine& e, uint32_t y, int scale, int margin, bool keep_overlay) {
+// The 3D frame has `fine` times fewer pixels each way than the picture (1 but when the 2D is redrawn).
+void build_big_line(Engine& e, uint32_t y, int scale, int fine, int margin, bool keep_overlay) {
     const int width = (kWidth + 2 * margin) * scale;
     const int left = margin * scale;  // first column of the 4:3 part
     uint32_t* rows = e.big.data() + size_t(y) * scale * width;
@@ -965,7 +996,8 @@ void build_big_line(Engine& e, uint32_t y, int scale, int margin, bool keep_over
         return;
     }
 
-    const int32_t scroll = line.bg0_hofs * scale;
+    const int scale3d = scale / fine, width3d = width / fine;
+    const int32_t scroll = line.bg0_hofs * scale3d;
     constexpr int kMaxWidth = (kWidth + 2 * kUltrawideMargin) * kMax3dScale;
     uint16_t colors[kMaxWidth];
     bool top3d[kMaxWidth];
@@ -980,9 +1012,10 @@ void build_big_line(Engine& e, uint32_t y, int scale, int margin, bool keep_over
         }
     }
     for (int sy = 0; sy < scale; sy++) {
-        const uint16_t* color3d = gpu3d_hi_row_color(y * scale + sy);
-        const uint8_t* alpha3d = gpu3d_hi_row_alpha(y * scale + sy);
-        const uint8_t* sprite3d = gpu3d_hi_row_sprite(y * scale + sy);
+        const uint32_t row3d = y * scale3d + sy / fine;
+        const uint16_t* color3d = gpu3d_hi_row_color(row3d);
+        const uint8_t* alpha3d = gpu3d_hi_row_alpha(row3d);
+        const uint8_t* sprite3d = gpu3d_hi_row_sprite(row3d);
         int out = 0;
         for (int x = -margin; x < kWidth + margin; x++) {
             const BigPixel& p = x < 0 ? sides[0] : x >= kWidth ? sides[1] : line.px[x];
@@ -1000,10 +1033,10 @@ void build_big_line(Engine& e, uint32_t y, int scale, int margin, bool keep_over
             for (int sx = 0; sx < scale; sx++, out++) {
                 uint16_t color[2] = {p.color[0], p.color[1]};
                 int layer[2] = {p.layer[0], p.layer[1]};
-                const int32_t src = out + scroll;
+                const int32_t src = out / fine + scroll;
                 uint32_t alpha = 31;
                 bool sprite = false;
-                if (src >= 0 && src < width && alpha3d[src]) {
+                if (src >= 0 && src < width3d && alpha3d[src]) {
                     alpha = alpha3d[src];
                     sprite = sprite3d && sprite3d[src];
                     const uint16_t c = color3d[src] & kRgb;
@@ -1038,6 +1071,242 @@ void build_big_line(Engine& e, uint32_t y, int scale, int margin, bool keep_over
         }
         emit(line.bright, colors, top3d, width, rows + size_t(sy) * width);
     }
+}
+
+// --- the 2D redrawn (art2d.h) ---------------------------------------------------------------
+
+bool g_redraw = false;
+
+// How many pixels of the redrawn picture make one of the 3D frame, each way: the outlines need at least 4 for one
+// of the DS to look like lines.
+int redraw_fine(int scale3d) { return g_redraw ? (scale3d + 3) / scale3d : 1; }
+
+// Keeps the layers of a line.
+void keep_layers(Engine& e, const Regs& r, uint32_t y, const Scanline& s, const bool* shown, bool layered) {
+    if (!e.redraw) e.redraw = std::make_unique<Redraw>();
+    Redraw& d = *e.redraw;
+    Redraw::Line& line = d.lines[y];
+    e.big_frame = true;
+    std::memset(static_cast<void*>(&line), 0, sizeof line);  // compared as bytes
+    line.layered = layered;
+    line.bright = r.h(kMasterBright);
+    for (int bg = 0; bg < 4; bg++) {
+        if (layered && shown[bg] && !(bg == 0 && s.bg0_3d)) std::memcpy(d.layer[bg].row(int(y)), s.bg[bg], sizeof s.bg[bg]);
+        else std::memset(d.layer[bg].row(int(y)), 0, sizeof s.bg[bg]);
+    }
+    if (!layered) {
+        std::memset(d.layer[kSprites].row(int(y)), 0, sizeof s.obj);
+        return;
+    }
+    line.fx = read_effects(r);
+    line.backdrop = palette_at(e.pal_base) & kRgb;
+    line.bg0_3d = s.bg0_3d;
+    line.bg0_hofs = int32_t(uint32_t(r.h(kBgHofs)) << 23) >> 23;
+    for (int bg = 0; bg < 4; bg++) line.shown |= uint8_t(shown[bg] << bg);
+    read_bg_priorities(r, line.prio);
+    std::memcpy(d.layer[kSprites].row(int(y)), s.obj, sizeof s.obj);
+    for (int x = 0; x < kWidth; x++) line.obj_prio[x] = s.obj[x] ? s.obj_prio[x] : 0;  // stale where nothing is drawn
+    std::memcpy(line.obj_blend, s.obj_blend, sizeof s.obj_blend);
+    std::memcpy(line.window, s.window, sizeof s.window);
+}
+
+// What a layer shows at a pixel: its own, or what comes in from a neighbour.
+struct Shown {
+    uint16_t color;  // kDrawn | color, or 0
+    uint8_t prio, blend;
+};
+
+// The pixels of the picture that a cut crosses, drawn again: rows of native line y, `left` columns of margin.
+void redraw_line(const Engine& e, int y, int scale, int fine, uint32_t* rows, int width) {
+    const Redraw& d = *e.redraw;
+    const Redraw::Line& line = d.lines[size_t(y)];
+    if (!line.layered) return;
+    bool some = false;
+    for (const art2d::Layer& layer : d.layer) some |= layer.any(y);
+    if (!some) return;
+    const BigLine& big = e.big_lines[size_t(y)];
+
+    bool shown[4];
+    for (int bg = 0; bg < 4; bg++) shown[bg] = line.shown >> bg & 1;
+    const DrawOrder order(shown, line.prio, false);
+    const int scale3d = scale / fine, width3d = width / fine, left3d = (width - kWidth * scale) / 2 / fine;
+    const uint32_t bright = std::min<uint32_t>(line.bright & 31u, 16), bright_mode = bright ? line.bright >> 14 : 0;
+
+    // One pixel of the line put together: `at` holds what each layer shows there.
+    auto put_together = [&](const Shown (&at)[Redraw::kLayers], uint8_t allowed, uint32_t alpha3d, bool sprite3d) -> uint32_t {
+        uint16_t color[2] = {line.backdrop, line.backdrop};
+        int layer[2] = {kBackdrop, kBackdrop};
+        int n = 0;
+        int sprite = at[kSprites].color && (allowed & 0x10) ? at[kSprites].prio : 4;
+        for (int i = 0; i <= order.count && n < 2; i++) {
+            const int p = i < order.count ? order.prio[i] : 4;
+            if (sprite <= p && sprite < 4) {
+                color[n] = at[kSprites].color & kRgb;
+                layer[n++] = kSprites;
+                sprite = 4;
+                if (n == 2) break;
+            }
+            if (i == order.count) break;
+            const int bg = order.bg[i];
+            if (!at[bg].color || !(allowed >> bg & 1)) continue;
+            color[n] = at[bg].color & kRgb;
+            layer[n++] = bg;
+        }
+        uint16_t c = apply_effects(line.fx, color, layer, allowed, line.bg0_3d, alpha3d, at[kSprites].blend);
+        if (bright_mode == 1) c = lighten(c & kRgb, bright);
+        else if (bright_mode == 2) c = dim(c & kRgb, bright);
+        return expand(c, line.bg0_3d && layer[0] == 0 && !sprite3d);
+    };
+    // `w` of 256 of b over a; the 3D mask of the larger share.
+    auto blend = [](uint32_t a, uint32_t b, uint32_t w) -> uint32_t {
+        const uint32_t rb = ((a & 0xFF00FF) * (256 - w) + (b & 0xFF00FF) * w + 0x800080) >> 8 & 0xFF00FF;
+        const uint32_t g = ((a & 0x00FF00) * (256 - w) + (b & 0x00FF00) * w + 0x008000) >> 8 & 0x00FF00;
+        return ((w >= 128 ? b : a) & 0xFF000000u) | rb | g;
+    };
+
+    for (int x = 0; x < kWidth; x++) {
+        const uint8_t allowed = line.window[x];
+        if (big.with_text && big.letters[x].tag) continue;  // drawn from the player's HD font
+        Shown at[Redraw::kLayers];
+        art2d::Corners corners[Redraw::kLayers];
+        uint32_t cut = 0;
+        for (int l = 0; l < Redraw::kLayers; l++) {
+            const bool on = l == kSprites ? (allowed & 0x10) != 0 : shown[l] && (allowed >> l & 1);
+            at[l] = {uint16_t(on ? d.layer[l].row(y)[x] : 0), 0, 0};
+            corners[l] = on && d.layer[l].any(y) ? d.layer[l].corners(y)[x] : art2d::Corners(0);
+            if (corners[l]) cut |= 1u << l;
+        }
+        if (!cut) continue;
+        at[kSprites].prio = line.obj_prio[x];
+        at[kSprites].blend = line.obj_blend[x];
+        const bool with_3d = line.bg0_3d && shown[0] && (allowed & 1);
+
+        // What comes in at each corner of a layer.
+        auto coming = [&](int l, int corner) -> Shown {
+            const bool row = art2d::from_row(corners[l], corner);
+            const int nx = row ? x : x + art2d::side_x(corner), ny = row ? y + art2d::side_y(corner) : y;
+            const Redraw::Line& there = d.lines[size_t(ny)];
+            return {d.layer[l].row(ny)[nx], l == kSprites ? there.obj_prio[nx] : uint8_t(0),
+                    l == kSprites ? there.obj_blend[nx] : uint8_t(0)};
+        };
+        // The cut layers that can show, the highest two. One under a drawn pixel of a whole layer is hidden, unless
+        // the two are mixed.
+        int pick[2], picked = 0;
+        {
+            const bool mixing = line.fx.mode == 1 || at[kSprites].blend;
+            int over = 0;  // whole pixels above
+            bool sprite_done = false;
+            auto visit = [&](int l) {
+                if (cut >> l & 1) {
+                    if (picked < 2 && over <= (mixing ? 1 : 0)) pick[picked++] = l;
+                } else if (at[l].color) {
+                    over++;
+                }
+            };
+            // The sprites' place: their priority, or the neighbour's where nothing is drawn.
+            int sprite = 4;
+            if (allowed & 0x10) {
+                if (at[kSprites].color) sprite = at[kSprites].prio;
+                else if (cut >> kSprites & 1)
+                    for (int q = 0; q < 4; q++)
+                        if (art2d::cut_of(corners[kSprites], q)) sprite = std::min<int>(sprite, coming(kSprites, q).prio);
+            }
+            for (int i = 0; i < order.count; i++) {
+                if (!sprite_done && sprite <= order.prio[i]) visit(kSprites), sprite_done = true;
+                if (!(order.bg[i] == 0 && line.bg0_3d)) visit(order.bg[i]);
+            }
+            if (!sprite_done && sprite < 4) visit(kSprites);
+        }
+        if (!picked) continue;
+
+        // The choices of a cut layer: its own pixel, then its corners.
+        struct Side {
+            int layer = 0, count = 1;
+            Shown shows[5];
+            const uint16_t* cover[5] = {};
+        } side[2];
+        for (int i = 0; i < picked; i++) {
+            Side& t = side[i];
+            t.layer = pick[i];
+            t.shows[0] = at[t.layer];
+            for (int q = 0; q < 4; q++) {
+                const uint32_t k = art2d::cut_of(corners[t.layer], q);
+                if (!k) continue;
+                t.cover[t.count] = art2d::cover(scale, k, q);
+                t.shows[t.count++] = coming(t.layer, q);
+            }
+        }
+        uint32_t made[5][5];
+        auto make = [&](uint32_t alpha3d, bool sprite3d) {
+            Shown now[Redraw::kLayers];
+            std::copy(std::begin(at), std::end(at), now);
+            for (int j = 0; j < side[1].count; j++) {
+                if (picked == 2) now[side[1].layer] = side[1].shows[j];
+                for (int i = 0; i < side[0].count; i++) {
+                    now[side[0].layer] = side[0].shows[i];
+                    made[j][i] = put_together(now, allowed, alpha3d, sprite3d);
+                }
+            }
+        };
+        if (!with_3d) make(31, false);
+        uint32_t last3d = 0xFFFFFFFFu;
+        for (int sy = 0; sy < scale; sy++) {
+            uint32_t* dst = rows + size_t(sy) * size_t(width) + x * scale;
+            const uint16_t* color3d = nullptr;
+            const uint8_t *alpha3d = nullptr, *sprite3d = nullptr;
+            if (with_3d) {
+                const uint32_t row3d = uint32_t(y * scale3d + sy / fine);
+                color3d = gpu3d_hi_row_color(row3d);
+                alpha3d = gpu3d_hi_row_alpha(row3d);
+                sprite3d = gpu3d_hi_row_sprite(row3d);
+            }
+            for (int sx = 0; sx < scale; sx++) {
+                const int k = sy * scale + sx;
+                if (with_3d) {
+                    const int src = left3d + (x * scale + sx) / fine + line.bg0_hofs * scale3d;
+                    const bool in = src >= 0 && src < width3d && alpha3d[src];
+                    const bool is_sprite = in && sprite3d && sprite3d[src];
+                    const uint32_t key = in ? uint32_t(color3d[src] & kRgb) | uint32_t(alpha3d[src]) << 16 | uint32_t(is_sprite) << 24 : 0;
+                    if (key != last3d) {
+                        last3d = key;
+                        at[0].color = in ? uint16_t(color3d[src] | kDrawn) : uint16_t(0);
+                        make(in ? alpha3d[src] : 31, is_sprite);
+                    }
+                }
+                uint32_t out = 0;
+                for (int j = 0; j < side[1].count; j++) {
+                    if (j && !side[1].cover[j][k]) continue;
+                    uint32_t c = made[j][0];
+                    for (int i = 1; i < side[0].count; i++)
+                        if (const uint32_t w = side[0].cover[i][k]) c = blend(c, made[j][i], w);
+                    out = j ? blend(out, c, side[1].cover[j][k]) : c;
+                }
+                dst[sx] = out;
+            }
+        }
+    }
+}
+
+// Which lines of the redrawn picture must be built: those whose layers, effects or 3D changed.
+void find_dirty(Engine& e, int scale, int margin) {
+    Redraw& d = *e.redraw;
+    d.whole |= d.factor != scale || d.margin != margin;
+    d.factor = scale;
+    d.margin = margin;
+    for (int y = 0; y < kHeight; y++) {
+        bool dirty = d.whole || e.big_lines[size_t(y)].with_3d || e.big_lines[size_t(y)].with_text || !d.lines[size_t(y)].layered;
+        for (int n = std::max(y - 1, 0); n <= std::min(y + 1, kHeight - 1) && !dirty; n++)
+            dirty = std::memcmp(&d.lines[size_t(n)], &d.before[size_t(n)], sizeof(Redraw::Line)) != 0;
+        for (const art2d::Layer& layer : d.layer) dirty |= layer.changed(y);
+        d.dirty[y] = dirty;
+    }
+}
+
+void keep_picture(Redraw& d) {
+    for (art2d::Layer& layer : d.layer) layer.keep();
+    std::swap(d.lines, d.before);
+    // A line that was not layered may hold anything once enlarged: it is built again next time.
+    d.whole = false;
 }
 
 // --- the same picture, described for the graphics card (gpu3d_backend.h) -------------------
@@ -1147,7 +1416,7 @@ bool letters_need_3d(const Regs& r, const Scanline& s, const bool* shown, uint16
 // The native 3D renderer always needs them for engine A: its picture is put together on the
 // graphics card, and the native lines drawn here do not have the 3D.
 bool noting(bool engine_a) {
-    return gpu3d_scale() > 1 || (engine_a && (gpu3d_margin() > 0 || gpu3d_backend() != nullptr));
+    return g_redraw || gpu3d_scale() > 1 || (engine_a && (gpu3d_margin() > 0 || gpu3d_backend() != nullptr));
 }
 
 // The widescreen columns of an engine's enlarged picture this frame: only engine A's, and only
@@ -1175,6 +1444,7 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
         std::memset(s.composed, 0, sizeof s.composed);
         emit(r.h(kMasterBright), s.composed, s.top3d, kWidth, out);
         if (noting(engine_a)) note_line(e, r, y, s, shown, false);
+        if (g_redraw) keep_layers(e, r, y, s, shown, false);
         return;
     }
 
@@ -1235,6 +1505,7 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
     }
     emit(r.h(kMasterBright), s.composed, s.top3d, kWidth, out);
     if (noting(engine_a)) note_line(e, r, y, s, shown, layered);
+    if (g_redraw) keep_layers(e, r, y, s, shown, layered);
 
     // The BG2/BG3 reference points move by (PB, PD) after each line.
     for (int i = 0; i < 2; i++) {
@@ -1263,8 +1534,16 @@ void gpu_init() {
         std::vector<uint32_t>{}.swap(e.big);
         std::vector<BigLine>{}.swap(e.big_lines);
         std::memset(e.side_window_valid, 0, sizeof e.side_window_valid);
+        e.redraw.reset();
     }
     reload_ref_points();
+}
+
+void gpu2d_set_redraw(bool on) {
+    g_redraw = on;
+    gpu3d_set_redraw(on);
+    if (on) return;
+    for (Engine& e : g_engines) e.redraw.reset();
 }
 
 void gpu_render_line(uint32_t line) {
@@ -1280,17 +1559,24 @@ void gpu_vblank() {
     const int scale = gpu3d_scale();
     // A frame the window will not show (catching up) builds no enlarged picture.
     const bool light = host_light_frame();
-    int margins[2] = {};
+    int margins[2] = {}, factors[2] = {scale, scale};
     bool on_card[2] = {};
     for (int i = 0; i < 2; i++) {
         Engine& e = g_engines[i];
         const int margin = e.big_frame ? frame_margin(e) : 0;
-        if ((scale == 1 && margin == 0 && !gpu3d_backend() && !g_big_at_native) || !e.big_frame || e.big_lines.size() != size_t(kHeight) || light) {
+        // The native 3D renderer puts its own pictures together: only those without 3D are redrawn then.
+        bool on_processor = gpu3d_backend() == nullptr;
+        if (!on_processor && e.redraw && e.big_lines.size() == size_t(kHeight))
+            on_processor = std::none_of(e.big_lines.begin(), e.big_lines.end(), [](const BigLine& l) { return l.with_3d; });
+        const bool redraw = e.redraw && on_processor;
+        if ((scale == 1 && margin == 0 && !gpu3d_backend() && !g_big_at_native && !redraw) || !e.big_frame || e.big_lines.size() != size_t(kHeight) || light) {
             e.big_frame = false;
             continue;
         }
         margins[i] = margin;
-        if (gpu3d_backend()) {
+        const int fine = redraw ? redraw_fine(scale) : 1, factor = scale * fine;
+        factors[i] = factor;
+        if (gpu3d_backend() && !redraw) {
             bool keep[kHeight] = {};
             if (margin > 0) compute_keep_overlay(e.big_lines.data(), kHeight, kWidth, keep);
             const auto since = std::chrono::steady_clock::now();
@@ -1306,7 +1592,7 @@ void gpu_vblank() {
                 continue;
             }
         }
-        const size_t pixels = size_t(kWidth + 2 * margin) * kHeight * scale * scale;
+        const size_t pixels = size_t(kWidth + 2 * margin) * kHeight * factor * factor;
         if (e.big.size() != pixels || (e.big.capacity() > pixels && !host_fast_forward())) {
             if (e.big.capacity() > pixels && !host_fast_forward()) {
                 std::vector<uint32_t>(pixels, 0).swap(e.big);
@@ -1320,11 +1606,23 @@ void gpu_vblank() {
         BandPool& pool = band_pool();
         const int bands = pool.bands();
         const auto since = std::chrono::steady_clock::now();
+        if (redraw) {
+            pool.run(bands, [&](int band) {
+                for (art2d::Layer& layer : e.redraw->layer) layer.find((band * kHeight) / bands, ((band + 1) * kHeight) / bands);
+            });
+            find_dirty(e, factor, margin);
+        }
         pool.run(bands, [&](int band) {
             const int y_start = (band * kHeight) / bands;
             const int y_end = ((band + 1) * kHeight) / bands;
-            for (int y = y_start; y < y_end; y++) build_big_line(e, y, scale, margin, keep_overlay[y]);
+            const int width = (kWidth + 2 * margin) * factor;
+            for (int y = y_start; y < y_end; y++) {
+                if (redraw && !e.redraw->dirty[y]) continue;
+                build_big_line(e, y, factor, fine, margin, keep_overlay[y]);
+                if (redraw) redraw_line(e, y, factor, fine, e.big.data() + size_t(y) * factor * width + margin * factor, width);
+            }
         });
+        if (redraw) keep_picture(*e.redraw);
         if (on_card[i]) g_gpu3d_compare(i, e.big);
         gpu_add_scaled_work(
             uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - since)
@@ -1340,7 +1638,7 @@ void gpu_vblank() {
         if (on_card[i]) return gpu3d_backend()->token(i);  // host.cpp asks the renderer for the picture
         return e.big_frame ? e.big.data() : e.screen;
     };
-    auto factor = [scale](const Engine& e) { return e.big_frame ? scale : 1; };
+    auto factor = [&factors](const Engine& e) { return e.big_frame ? factors[&e - g_engines] : 1; };
     const Engine& top = g_engines[top_i];
     const Engine& bottom = g_engines[bottom_i];
     host_present(pixels(top), factor(top), margins[top_i], pixels(bottom), factor(bottom), margins[bottom_i]);
@@ -1373,6 +1671,7 @@ void gpu2d_state(StateIo& io) {
                 e.big_lines.clear();
             }
             for (BigLine& line : e.big_lines) line.with_text = false;
+            e.redraw.reset();  // the lines drawn before the savestate are not known: made again from the next one
             std::memset(e.side_window_valid, 0, sizeof e.side_window_valid);
         }
     }

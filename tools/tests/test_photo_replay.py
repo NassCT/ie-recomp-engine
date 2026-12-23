@@ -79,7 +79,7 @@ class PhotoCppTest(unittest.TestCase):
             build = subprocess.run(
                 [_compiler(), "-std=c++20", "-O1", "-g", "-Wall", "-Wextra", "-Werror", *flags,
                  '-DNTR_GAME_HEADER="game_ie2fr.h"', "-I", mock, "-I", ROOT / "runtime" / "include", "-I", src,
-                 src / "gpu3d.cpp", src / "wide_touch.cpp", src / "pool.cpp",
+                 src / "gpu3d.cpp", src / "art2d.cpp", src / "wide_touch.cpp", src / "pool.cpp",
                  ROOT / "tools" / "tests" / "cpp" / "photo_test.cpp", "-pthread", "-o", exe],
                 capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)

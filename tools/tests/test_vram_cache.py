@@ -82,6 +82,7 @@ class VramCacheAndWave9Test(unittest.TestCase):
                 str(src / "memory.cpp"),
                 str(src / "io.cpp"),
                 str(src / "gpu3d.cpp"),
+                str(src / "art2d.cpp"),
                 str(src / "gpu2d.cpp"),
                 str(src / "pool.cpp"),
                 str(ROOT / "tools" / "tests" / "cpp" / "vram_cache_test.cpp"),
@@ -154,6 +155,7 @@ class VramCacheAndWave9Test(unittest.TestCase):
             ROOT / "runtime" / "src" / "vram.cpp",
             ROOT / "runtime" / "src" / "gpu3d.cpp",
             ROOT / "runtime" / "src" / "gpu2d.cpp",
+            ROOT / "runtime" / "src" / "art2d.cpp",
             ROOT / "runtime" / "src" / "text_hd.cpp",
             ROOT / "runtime" / "ui" / "ui.cpp",
         ]

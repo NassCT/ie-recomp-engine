@@ -19,15 +19,16 @@ In a match a yellow arrow marks the player the buttons move.
 
 | Where | Button | What happens | How |
 |---|---|---|---|
-| Name keyboard (new game) | A | types the key under the cursor (the D-pad moves it, as on a DS) | a touch on the key |
-| Field | Select | opens the bag, wherever its icon was put | a touch on the icon (found by a hook on `FieldMenu_OnTouch`) |
-| « Sortez votre stylet ! » | A | goes on | a touch |
-| The teams before a match | A | « Suite » | a touch |
+| Name keyboard (new game) | A | types the key under the cursor (the D-pad moves it, as on a DS) | the game's own |
+| Field | Select | opens the bag | the game's own button for it, X |
+| « Sortez votre stylet ! » | A | goes on | the story's script is told that a touch ended (below) |
+| The teams before a match | A / X | « Suite » / « Infos » | the game's own routine |
 | Placement before a kick-off or a set piece, time-out (« Temps mort ») | D-pad, A | a cursor on « Début », « Continuer », « Menu »; A presses it | **the game's own routine** (below) |
-| | X | our player nearest to the ball goes next to it (« Placez un joueur près du ballon ») | a drag |
-| | Y | he goes 56 px away from it (« trop près du ballon ») | a drag |
+| | X | our player nearest to the ball goes next to it (« Placez un joueur près du ballon ») | the game's own routine for a player held |
+| | Y | he goes 56 px away from it (« trop près du ballon ») | the same |
+| | R held | **any of our players is moved with the stick or the D-pad**; X picks the next one, the view follows him | the same |
 | | L held | the D-pad moves the view | the game's own |
-| Statistics (half time, full time) | A | « Continuer » | a touch |
+| Statistics (half time, full time) | A | « Continuer » | the game's own button for it, B |
 | After a goal | D-pad, A / Y | « Retour au match » or « Revoir » / « Revoir » | the game's own routine |
 | Match, open play | stick or D-pad | **the player we control runs that way** (360° on the stick, 8 ways on the D-pad and the keys) | **the game's own order** (below) |
 | | A (our ball) | pass to the teammate in the direction held (else the best one towards the goal) | the game's kick routine |
@@ -42,7 +43,7 @@ In a match a yellow arrow marks the player the buttons move.
 | | B / X | back / the techniques, when the screen has them | the game's own routine |
 | **Penalty**, in the match and the shoot-out, for the shooter and the keeper | D-pad, A | the cursor on the goal's five cells, lit by the game itself; A takes the cell | the game's own routine |
 | Order of the shoot-out's shooters | D-pad, A | (the game answers the buttons there) | the game's own |
-| A line of text over the field (« Tir adverse! Que faire? ») | A | goes on | a touch in the middle |
+| A line of text over the field (« Tir adverse! Que faire? ») | A | goes on | the game's own routine |
 
 The player we control: ours with the ball; else the one picked with X; else our field player nearest to the ball.
 
@@ -84,15 +85,34 @@ It does nothing while a dialogue has the screen, as the game's own handler. A pe
 screen (step `0x34`: the choice of the cell, areas `0x1E` to `0x22`), in the match and in the shoot-out, which has its
 own class with the same routines. The routine that lights the cell under the stylus is given the cursor's cell.
 
-### Still a touch, and what still needs a stylus
+### No touch is simulated
 
-Given to the game as a touch: a line of text over the field, « Suite », the statistics, the key of the name keyboard,
-the bag, « Sortez votre stylet ! », and the drags of X and Y at the placement.
+The module never touches the screen for the player: `button_play_input` only reads whether the player's own stylus is
+down. Where no button of the game does it, the game's own routine is called, or its own state is given what the
+stylus would have left there:
 
-Nothing met so far needs the mouse. Gone through with the buttons only (French cartridges of IE1 and IE2, 2026-12-22):
-title, files, the field's whole menu with its sub-menus, transfers (IE1), Multiplayer menu, its name keyboard, the
-crest (IE1). At the placement the players can still only be put exactly where one wants with the stylus. Not gone
-through: shops, training, trades, Contact Mode and wireless play.
+- **A player held at the placement.** The game's routine for a player held (IE1 `0x02168294`, IE2 `0x0216B3B0`) takes
+  a place of the screen; it keeps the game's limits (the halfway line, the distances to the others and to the ball), so
+  a player stops where the stylus would have stopped him.
+- **A message at the placement** (state 7): the change of state the end of a touch does (IE1 `0x02167814`, IE2
+  `0x0216A924`, state 8).
+- **« Suite » and « Infos »**: the routine the end of a touch calls (IE1 `0x021671FC`, IE2 `0x0216A180`) with the area
+  9 or 8. The game takes A itself only while the players come in.
+- **« Sortez votre stylet ! »**: the screen has no handler; the story's script waits. It is given the buttons
+  pressed once a frame (IE1 `0x02054858`, IE2 `0x02054B90`), where the end of a touch is the bit `0x4000`: A sets it.
+- **A dialogue over the match** (half time, the end): the script takes A itself. Outside open play, with no choice on
+  the screen, A is therefore left to the game as well.
+
+### What was gone through with the buttons only
+
+French cartridges, 2026-12-23. **IE1 and IE2**: the way to a match (stylus screen, dialogues, teams, placement,
+kick-off, passes, runs, duels); in IE1 a whole match with it, shortened by a test mod (half time, statistics, end,
+back on the field). The shop, the choice of a player for training and its result, friendly matches, scout,
+transfers, rules, club search, player index, order of the members, technique passing and tutorial answer the game's
+own buttons (most of these screens name them); they were opened by putting their scene on the game's stack, so the
+shop was empty and no purchase was made. **IE1**: the Multiplayer menu, its keyboard, Contact Mode with its warnings and
+settings. Not gone through: what needs a second console. English, Italian and Spanish cartridges use the same code with
+the shifts below and were not played.
 
 ## Text speed
 

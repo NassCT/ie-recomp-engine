@@ -4,8 +4,7 @@
 // those screens. The stylus (mouse, touch) keeps working at the same time: while it is down, the
 // module does nothing. docs/features/BUTTON-PLAY.md.
 //
-// Where the game's own action is understood, the module calls it; elsewhere it gives the game the
-// touch a player would make (listed in the doc):
+// The module calls the game's own routines or gives it the buttons it reads; it never makes a touch:
 //  - match, open play: the player we control runs where the stick or the D-pad points, through the
 //    game's own order (the action the game gives the player drawn by the stylus, written every
 //    frame, so the run follows the stick at 360 degrees); without the ball, X picks another
@@ -17,9 +16,11 @@
 //    the techniques, Y replays a goal, all through the screen's own routine for the end of a touch;
 //  - penalties, in the match and the shoot-out, shooter and keeper: the cursor on the goal's cells,
 //    lit by the game itself, A takes the cell;
-//  - touches: a line of text over the field, the teams ("Suite"), the statistics, X and Y of the
-//    placement (they drag our player nearest to the ball); outside a match the name keyboard (A
-//    types the key under the cursor), Select opens the bag, A on "Sortez votre stylet !".
+//  - placement: X and Y put our player nearest to the ball next to it or away from it, R held moves
+//    any of them, through the routine that moves the player held by the stylus;
+//  - the game's own buttons, which nothing on its screens tells: the name keyboard and the teams with A,
+//    the statistics with B (A does it too), the bag with X (Select does it too);
+//  - "Sortez votre stylet !": A is given to the story's script as the end of a touch.
 //
 // Recorded inputs (NTR_INPUT, the bot's pipe) are DS inputs, as recorded: the module leaves them
 // alone unless NTR_BUTTON_PLAY=1 (the tests of this module).
@@ -35,7 +36,7 @@ void button_play_install_hooks();
 // An action of the game asked for by the buttons (button_play.cpp runs it inside the play screen's
 // update). A goal replay keeps them with the inputs and asks for them again.
 struct ButtonAct {
-    enum Kind : uint8_t { None, Run, Kick, Press, Aim, Cell };
+    enum Kind : uint8_t { None, Run, Kick, Press, Aim, Cell, Move };
     Kind kind = None;
     int32_t v[5] = {};
 };
@@ -44,9 +45,9 @@ void button_play_replay(ButtonAct act);  // once a frame of a goal replay, inste
 
 // Once a frame, before the native mods' input callbacks. `buttons`: the DS buttons held; the
 // stick (-1..1, y down) of the gamepad, 0 when none is pushed (the D-pad then gives the
-// direction); `pen`: the player's own stylus is down. May change the buttons the game sees and
-// put the stylus down; true when it changed something.
-bool button_play_input(uint16_t& buttons, bool& touching, int& x, int& y, float stick_x, float stick_y);
+// direction); `pen`: the player's own stylus is down. May change the buttons the game sees (never the
+// stylus: nothing is played by a simulated touch); true when it did.
+bool button_play_input(uint16_t& buttons, bool pen, float stick_x, float stick_y);
 
 // What the buttons do on the screen shown now, for the on-screen hints: up to `max` pairs of a DS
 // button ("A", "B", "X", "Y", "L", "R", "SELECT") and an English text (L() translates it).

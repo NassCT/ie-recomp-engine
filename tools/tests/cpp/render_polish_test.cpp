@@ -5,6 +5,7 @@
 // - R-29/R-30: 3D rasterizer bit-for-bit identity across 1T/3T/4T, highlight/decal/toon/shadow/
 //   translucent/W-buffer/Z-buffer coverage, zero-polygon & off-screen-polygon fast paths
 // - AUD-DS-5: AudioPacer fast-forward exit fade-in continuity
+// - The 2D redrawn ([video] filter = redrawn, art2d.cpp)
 //
 // Compiled directly against runtime/src/gpu3d.cpp, runtime/src/gpu2d.cpp,
 // runtime/src/wide_touch.cpp, and runtime/src/pool.cpp by tools/tests/test_render_polish.py.
@@ -18,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "art2d.h"
 #include "audio_pacer.h"
 #include "game.h"
 #include "pool.h"
@@ -688,6 +690,156 @@ void test_aud_ds5_fast_forward_exit_fade() {
     }
 }
 
+// --- 6. The 2D redrawn at a higher resolution ------------------------------------------------
+
+void test_art2d_outlines() {
+    using namespace art2d;
+    constexpr uint16_t kInk = 0x8000 | 0x001F, kInk2 = 0x8000 | 0x7C00;
+    Layer layer;
+    auto fill = [&](auto&& f) {
+        for (int y = 0; y < kHeight; y++)
+            for (int x = 0; x < kWidth; x++) layer.row(y)[x] = f(x, y);
+        layer.find(0, kHeight);
+        layer.keep();
+    };
+    auto cuts = [&] {
+        int n = 0;
+        for (int y = 0; y < kHeight; y++)
+            for (int x = 0; x < kWidth; x++)
+                for (int q = 0; q < 4; q++) n += cut_of(layer.corners(y)[x], q) != 0;
+        return n;
+    };
+    // A frame keeps its square corners, whatever is behind it, and a straight line stays straight.
+    fill([&](int x, int y) { return uint16_t(x >= 40 && x < 90 && y >= 30 && y < 60 ? kInk : 0); });
+    expect(cuts() == 0, "art2d: a rectangle keeps its corners");
+    fill([&](int x, int y) { return uint16_t(x == 40 || y == 30 ? kInk : kInk2); });
+    expect(cuts() == 0, "art2d: thin straight lines stay as they are");
+    // A diagonal: each step becomes a 45 degree line, on both of its sides, the same in its four mirrors.
+    int first = -1;
+    for (int m = 0; m < 4; m++) {
+        fill([&](int x, int y) { return uint16_t((m & 1 ? 255 - x : x) > (m & 2 ? 191 - y : y) ? kInk : kInk2); });
+        bool slants = true;
+        for (int i = 10; i < 180; i++) {
+            const Corners c = layer.corners(m & 2 ? 191 - i : i)[m & 1 ? 255 - i : i];
+            slants &= cut_of(c, m ^ 2) == kSlant || cut_of(c, m) == kSlant || cut_of(c, m ^ 1) == kSlant || cut_of(c, m ^ 3) == kSlant;
+        }
+        expect(slants, "art2d: every step of a diagonal is a slant");
+        if (first < 0) first = cuts();
+        expect(cuts() == first && first > 300, "art2d: a diagonal is the same in its mirrors");
+    }
+    // Two pixels along for one down: flatter lines.
+    fill([&](int x, int y) { return uint16_t(x / 2 > y ? kInk : kInk2); });
+    int flat = 0, steep = 0;
+    for (int y = 10; y < 100; y++)
+        for (int x = 0; x < kWidth; x++)
+            for (int q = 0; q < 4; q++) {
+                const uint32_t k = cut_of(layer.corners(y)[x], q);
+                flat += k == kFlat;
+                steep += k == kSteep;
+            }
+    expect(flat > 100 && steep == 0, "art2d: a gentle slope is drawn with flat cuts");
+
+    // The part of a pixel a cut takes: an eighth for the slant, a quarter for the others, whatever the size.
+    for (int scale : {2, 4, 5, 8}) {
+        for (int q = 0; q < 4; q++) {
+            const double part[5] = {0, 0.125, 0.25, 0.25, 1.0 / 3};
+            for (uint32_t k = 0; k < 5; k++) {
+                double sum = 0;
+                for (int i = 0; i < scale * scale; i++) sum += cover(scale, k, q)[i] / 256.0;
+                expect(std::fabs(sum / (scale * scale) - part[k]) < 0.02, "art2d: the cover of a cut is its area");
+            }
+        }
+    }
+}
+
+// A picture of the 2D with sprites of every sort over a clear 3D, `seed` moving some of them.
+void draw_redraw_scene(uint32_t seed) {
+    auto& vram = memory().vram;
+    uint32_t rnd = 12345;
+    auto next = [&rnd] { return rnd = rnd * 1664525u + 1013904223u, rnd >> 16; };
+    for (int i = 0; i < 64 * 32; i++) {  // tiles with large areas and ragged edges
+        const uint32_t v = next();
+        vram[size_t(0x20000 + i)] = uint8_t((v & 3) == 0 ? 0 : (v & 3) == 1 ? 0x11 : (v & 0x33));
+    }
+    for (int i = 1; i < 0x200; i++) {
+        const uint16_t c = uint16_t(next() & 0x7FFF);
+        memory().palette[size_t(i * 2)] = uint8_t(c);
+        memory().palette[size_t(i * 2 + 1)] = uint8_t(c >> 8);
+    }
+    for (int i = 0; i < 128; i++) {
+        uint8_t* o = memory().oam.data() + i * 8;
+        const uint32_t v = next(), w = next();
+        const uint32_t mode = i % 9 == 0 ? 1 : i % 13 == 0 ? 2 : 0;  // translucent, window
+        const uint16_t a0 = uint16_t(((v & 0xFF) + (i < 20 ? seed : 0)) & 0xFF) | uint16_t(mode << 10);
+        const uint16_t a1 = uint16_t((w & 0x1FF) | (1u << 14));  // 16x16
+        const uint16_t a2 = uint16_t((v >> 8 & 0x1F) | (w & 3) << 10 | (w >> 4 & 7) << 12);
+        const uint16_t entry[3] = {a0, a1, a2};
+        for (int k = 0; k < 3; k++) o[k * 2] = uint8_t(entry[k]), o[k * 2 + 1] = uint8_t(entry[k] >> 8);
+    }
+    write_io32(0x304, 0x820Fu);
+    write_io32(0x000, (1u << 16) | (1u << 15) | (1u << 12) | (1u << 8) | (1u << 4) | (1u << 3));
+    write_io16(0x048, 0x3F3F);
+    write_io16(0x04A, 0x2F3F);
+    write_io16(0x050, 0x3F50);  // sprites over everything
+    write_io16(0x052, 0x0808);
+    write_io32(0x350, (31u << 16) | 0x2108u);
+    write_io16(0x354, 0x7FFFu);
+    set_identity_matrices();
+    gx_cmd(0x50, 0);
+    gpu3d_frame_start();
+    for (uint32_t y = 0; y < kScreenHeight; y++) gpu_render_line(y);
+    gpu_vblank();
+}
+
+void test_redrawn_picture() {
+    auto start = [](bool redraw, int scale, int margin) {
+        gpu_init();
+        gpu3d_init();
+        std::fill(memory().io.begin(), memory().io.end(), 0);
+        gpu3d_set_scale(scale);
+        gpu3d_set_widescreen(margin);
+        gpu2d_set_redraw(redraw);
+    };
+    start(false, 1, 0);
+    draw_redraw_scene(0);
+    const std::vector<uint32_t> native = g_presented.top;
+    expect(g_presented.top_scale == 1, "redrawn: the native picture is native");
+
+    // The middle of each redrawn pixel keeps the colour of the DS's pixel, some of the rest changes.
+    start(true, 5, 0);
+    draw_redraw_scene(0);
+    expect(g_presented.top_scale == 5, "redrawn: the picture is enlarged");
+    size_t wrong = 0, changed = 0;
+    for (int y = 0; y < kScreenHeight; y++)
+        for (int x = 0; x < kScreenWidth; x++) {
+            const uint32_t want = native[size_t(y * kScreenWidth + x)] & 0xFFFFFF;
+            for (int k = 0; k < 25; k++) {
+                const uint32_t got = g_presented.top[size_t((y * 5 + k / 5) * kScreenWidth * 5 + x * 5 + k % 5)] & 0xFFFFFF;
+                if (k == 12) wrong += got != want;
+                else changed += got != want;
+            }
+        }
+    expect(wrong == 0, "redrawn: the middle of every pixel keeps its colour");
+    expect(changed > 1000, "redrawn: outlines are redrawn");
+
+    // At the DS's 3D resolution the 2D is still redrawn, four times finer; also in widescreen.
+    start(true, 1, 0);
+    draw_redraw_scene(0);
+    expect(g_presented.top_scale == 4 && g_presented.top_margin == 0, "redrawn: four times finer over a native 3D");
+    start(true, 2, kWideMargin);
+    draw_redraw_scene(0);
+    expect(g_presented.top_scale == 4 && g_presented.top_margin == kWideMargin, "redrawn: with the widescreen columns");
+
+    // Keeping what did not change gives the picture made from nothing.
+    draw_redraw_scene(3);
+    const std::vector<uint32_t> kept = g_presented.top;
+    start(true, 2, kWideMargin);
+    draw_redraw_scene(3);
+    expect(kept == g_presented.top, "redrawn: the kept rows are the ones that did not change");
+    gpu2d_set_redraw(false);
+    start(false, 1, 0);
+}
+
 }  // namespace
 
 int main() {
@@ -697,6 +849,8 @@ int main() {
     test_r15_big_lines_reset_and_bounds();
     test_r29_r30_empty_offscreen_and_bit_identical();
     test_aud_ds5_fast_forward_exit_fade();
+    test_art2d_outlines();
+    test_redrawn_picture();
 
     if (g_failures == 0) {
         std::printf("ok\n");

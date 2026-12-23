@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "art2d.h"
 #include "pool.h"
 #include "runtime.h"
 #include "widescreen.h"
@@ -508,6 +509,26 @@ void test_sprite_mask_1x_and_hires() {
     }
 }
 
+// [video] filter = redrawn: the polygon drawn like a sprite gets its outlines drawn again, nothing else changes.
+void test_redrawn_sprite() {
+    const Snapshot plain = capture_scene(4, 0, 4, 24, false, false);
+    gpu3d_set_redraw(true);
+    const Snapshot one = capture_scene(4, 0, 1, 24, false, false);
+    const Snapshot four = capture_scene(4, 0, 4, 24, false, false);
+    gpu3d_set_redraw(false);
+    const Snapshot after = capture_scene(4, 0, 4, 24, false, false);
+    expect(one.hi_color == four.hi_color, "redrawn: the same picture with 1 and 4 threads");
+    expect(plain.hi_color == after.hi_color, "redrawn: off again, the picture is the game's");
+    size_t inside = 0, outside = 0;
+    for (size_t i = 0; i < plain.hi_color.size(); i++) {
+        if (plain.hi_color[i] == four.hi_color[i]) continue;
+        const size_t x = i % (kScreenWidth * 4) / 4, y = i / (kScreenWidth * 4) / 4;
+        (x >= 112 && x < 144 && y >= 80 && y < 112 ? inside : outside)++;
+    }
+    expect(inside > 0, "redrawn: the sprite's outlines are drawn again");
+    expect(outside == 0, "redrawn: the other polygons do not change");
+}
+
 void test_w_buffer_depth_equal_tolerance() {
     // R-24: W-buffer DEPTH_TEST_EQUAL tolerance is +/-0xFF (not 0x200).
     // Render base opaque quad at w = 0x1000 (depth 4096), then a second quad with DEPTH_TEST_EQUAL
@@ -704,6 +725,7 @@ int main(int argc, char** argv) {
 
     test_bit_identical_modes();
     test_sprite_mask_1x_and_hires();
+    test_redrawn_sprite();
     test_w_buffer_depth_equal_tolerance();
     test_engine_b_bit22_and_savestate_big_lines();
     test_vram_mutation_bit_identical();

@@ -4,6 +4,7 @@ add_executable(gpu3d_compare EXCLUDE_FROM_ALL
     gpu3d_compare.cpp
     ${CMAKE_SOURCE_DIR}/runtime/src/frame_dump.cpp
     ${CMAKE_SOURCE_DIR}/runtime/src/gpu2d.cpp
+    ${CMAKE_SOURCE_DIR}/runtime/src/art2d.cpp
     ${CMAKE_SOURCE_DIR}/runtime/src/gpu3d.cpp
     ${CMAKE_SOURCE_DIR}/runtime/src/gpu3d_native.cpp
     ${CMAKE_SOURCE_DIR}/runtime/src/pool.cpp)

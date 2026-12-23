@@ -160,6 +160,7 @@
 #include <ntr/ui.h>
 
 #include "accessibility.h"
+#include "art2d.h"
 #include "button_play.h"
 #include "audio_pacer.h"
 #include "frame_dump.h"
@@ -334,7 +335,10 @@ struct ShaderPass {
     bool broken = false;                         // logged once; the pass stays off
 };
 
-enum class Filter { Nearest, Linear, Sharp, Lcd };
+// Redrawn: the outlines of the 2D are drawn again at a higher resolution (gpu2d.cpp, art2d.h), and the picture is
+// then enlarged as Sharp does.
+enum class Filter { Nearest, Linear, Sharp, Lcd, Redrawn };
+bool whole_pixels(Filter f) { return f == Filter::Sharp || f == Filter::Lcd || f == Filter::Redrawn; }
 enum class PostAa { Off, Fxaa, Smaa };
 enum class Upscaler { Off, Fsr1 };
 
@@ -1242,7 +1246,7 @@ void mod_input_tick() {
     if (buttons_on) {
         float sx, sy;
         left_stick(sx, sy);
-        changed = button_play_input(buttons, touching, x, y, sx, sy);
+        changed = button_play_input(buttons, touching, sx, sy);
     }
     if (mods_on) changed = mods_native_input(buttons, touching, x, y) || changed;
     if (!changed) return;
@@ -3431,7 +3435,7 @@ void draw_integer_scaled(int place, int which, const SDL_FRect& dst) {
 // One screen into `dst` with the configured upscaler or filter.
 void draw_one(int place, int which, const SDL_FRect& dst) {
     if (g_video.upscaler == Upscaler::Fsr1 && draw_fsr1(place, which, dst)) return;
-    if (g_video.filter == Filter::Sharp || g_video.filter == Filter::Lcd) draw_integer_scaled(place, which, dst);
+    if (whole_pixels(g_video.filter)) draw_integer_scaled(place, which, dst);
     else if (SDL_Texture* src = screen_source(which)) SDL_RenderTexture(g_video.renderer, src, nullptr, &dst);
 }
 
@@ -3833,7 +3837,7 @@ void draw_second_window(bool dimmed) {
     SDL_RenderClear(r);
     if (g_sub.tex) {
         const SDL_FRect dst = second_window_screen_rect(which);
-        if (dst.w > 0.0f && dst.h > 0.0f && (g_video.filter == Filter::Sharp || g_video.filter == Filter::Lcd)) {
+        if (dst.w > 0.0f && dst.h > 0.0f && whole_pixels(g_video.filter)) {
             float sw = 0, sh = 0;
             SDL_GetTextureSize(g_sub.tex, &sw, &sh);
             const int isw = std::max(1, int(sw)), ish = std::max(1, int(sh));
@@ -6401,6 +6405,7 @@ Filter filter_setting(const std::string& v) {
     if (same_text(v, "linear")) return Filter::Linear;
     if (same_text(v, "sharp")) return Filter::Sharp;
     if (same_text(v, "lcd")) return Filter::Lcd;
+    if (same_text(v, "redrawn")) return Filter::Redrawn;
     return Filter::Nearest;
 }
 
@@ -6586,6 +6591,7 @@ void apply_video_settings() {
         std::copy(std::begin(want), std::end(want), g_video.logical);
     }
     g_video.filter = filter_setting(cfg.get("video", "filter"));
+    gpu2d_set_redraw(g_video.filter == Filter::Redrawn);
     for (SDL_Texture* tex : g_video.screen) {
         if (tex) SDL_SetTextureScaleMode(tex, screen_sampling());
     }
@@ -6615,10 +6621,10 @@ void apply_video_settings() {
         }
     };
     // Release intermediate render targets once the option or layout slot that uses them is turned off.
-    if ((g_video.filter != Filter::Sharp && g_video.filter != Filter::Lcd) || g_video.upscaler == Upscaler::Fsr1) {
+    if (!whole_pixels(g_video.filter) || g_video.upscaler == Upscaler::Fsr1) {
         for (SDL_Texture*& t : g_video.integer_up) drop_tex(t);
     }
-    if (g_video.filter != Filter::Sharp && g_video.filter != Filter::Lcd) drop_tex(g_sub.integer_up);
+    if (!whole_pixels(g_video.filter)) drop_tex(g_sub.integer_up);
     if (g_video.filter != Filter::Lcd) {
         drop_tex(g_video.lcd_mask);
         drop_tex(g_sub.lcd_mask);
@@ -8614,6 +8620,7 @@ bool host_init() {
     setup_rewind();  // done again below once the window exists
     frame_dump_start();
     if (headless) {
+        gpu2d_set_redraw(filter_setting(cfg.get("video", "filter")) == Filter::Redrawn);
         native3d::configure(nullptr, "software", cfg.get("video", "supersampling"));
         if (benchmark_flag_enabled(std::getenv("NTR_BENCHMARK"), g_app.command_line)) {
             start_benchmark(BenchmarkConfig::from_env(), true, false);
@@ -8663,7 +8670,7 @@ bool host_init() {
         return false;
     }
     NTR_LOG("[host] renderer: %s\n", g_video.renderer_name.c_str());
-    check_choice("filter", {"nearest", "linear", "sharp", "lcd"}, "is not nearest, linear, sharp or lcd");
+    check_choice("filter", {"nearest", "linear", "sharp", "lcd", "redrawn"}, "is not nearest, linear, sharp, lcd or redrawn");
     check_choice("vsync", {"auto", "on", "off"}, "is not auto, on or off");
     check_choice("fps_cap", {"60", "30"}, "is not 60 or 30");
     check_choice("post_aa", {"off", "fxaa", "smaa"}, "is not off, fxaa or smaa");

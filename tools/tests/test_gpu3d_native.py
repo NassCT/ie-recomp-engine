@@ -36,7 +36,7 @@ class Gpu3dBackendTest(unittest.TestCase):
             exe = Path(tmp) / "gpu3d_backend_test.exe"
             build = subprocess.run(
                 [_compiler(), "-std=c++20", "-O1", "-Wall", "-Wextra", "-Wno-unused-function", "-Werror", "-I", mock,
-                 "-I", ROOT / "runtime" / "include", "-I", SRC, SRC / "gpu3d.cpp", SRC / "gpu2d.cpp", SRC / "pool.cpp",
+                 "-I", ROOT / "runtime" / "include", "-I", SRC, SRC / "gpu3d.cpp", SRC / "gpu2d.cpp", SRC / "art2d.cpp", SRC / "pool.cpp",
                  ROOT / "tools" / "tests" / "cpp" / "gpu3d_backend_test.cpp", "-pthread", "-o", exe],
                 capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
@@ -52,7 +52,7 @@ class Gpu3dPixelsTest(unittest.TestCase):
         flags = subprocess.run(["pkg-config", "--cflags", "--libs", "sdl3"], capture_output=True, text=True).stdout.split()
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "gpu3d_compare"
-            sources = [SRC / f"{n}.cpp" for n in ("gpu3d", "gpu2d", "gpu3d_native", "frame_dump", "pool")]
+            sources = [SRC / f"{n}.cpp" for n in ("gpu3d", "gpu2d", "art2d", "gpu3d_native", "frame_dump", "pool")]
             build = subprocess.run(
                 [_compiler(), "-std=c++20", "-O2", "-I", ROOT / "runtime" / "include", "-I", SRC, *sources,
                  ROOT / "tools" / "gpu3d_compare" / "gpu3d_compare.cpp", *flags, "-pthread", "-o", exe],

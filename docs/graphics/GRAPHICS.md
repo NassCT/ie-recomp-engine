@@ -55,6 +55,7 @@ phases. This replaced the `Presenter` interface and `imgui_impl_sdlgpu3`, which 
 - [x] `sharp` filter (sharp-bilinear: integer nearest upscaling into a render target, then linear up to the screen
   size), without a shader, on any API
 - [x] `lcd` filter: `sharp` with the DS screen grid multiplied on top (one cell per DS pixel)
+- [x] `redrawn` filter: the menus, sprites and portraits drawn again at a higher resolution ([`REDRAWN-2D.md`](REDRAWN-2D.md))
 - [x] Option in the launcher and the pause menu (Video → Graphics API, Upscaling filter); the API applies when the
   game opens
 - [x] **Done when:** window captures come out the same with the default renderer and with SDL_GPU. On Windows,

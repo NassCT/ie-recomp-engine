@@ -272,8 +272,9 @@ Enlarges only by whole multiples so every pixel has the same size; black bands f
 How detailed the 3D is. DS original draws it at the DS's own size, 256 × 192 per screen; every other choice is that size times the small number. Auto picks, while you play, the highest one your processor keeps at full speed (up to ×8). Above 1024 × 768 it needs a processor with several cores.	3D の細かさ。「DSオリジナル」は DS と同じ、画面ごとに 256 × 192 で描きます。ほかの選択肢はこの大きさを小さな数字の倍にします。「自動」はプレイ中に、プロセッサーが全速で動かせる一番高い解像度を選びます（最大 ×8）。1024 × 768 を超えるとマルチコアのプロセッサーが必要です。
 Screen filter	画面フィルター
 Not used while Upscaling (FSR 1) is on.	アップスケーリング（FSR 1）がオンの間は使われません。
-How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them slightly, Sharp keeps them crisp and even at any size, LCD adds the DS screen's grid.	画像の拡大方法：ピクセルはくっきりした四角いピクセル、ソフトは少しぼかし、シャープはどの大きさでもくっきり均一、LCD は DS 画面の格子を加えます。
+How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them slightly, Sharp keeps them crisp and even at any size, LCD adds the DS screen's grid, Redrawn draws the menus, icons and letters again with smooth outlines.	画像の拡大方法：ピクセルはくっきりした四角いピクセル、ソフトは少しぼかし、シャープはどの大きさでもくっきり均一、LCD は DS 画面の格子を加え、描き直しはメニュー・アイコン・文字の輪郭をなめらかに描き直します。
 Pixels	ピクセル
+Redrawn	描き直し
 Soft	ソフト
 3D at 60 fps	3D を 60 fps で
 Adds in-between frames so the 3D moves at 60 frames per second instead of 30, one frame later. Needs a 3D resolution above DS original.	中間フレームを加えて、3D を毎秒30ではなく60フレームで動かします（1フレーム遅れ）。3D 解像度が DSオリジナルより上のときだけ。
@@ -616,6 +617,8 @@ Pass	パス
 Shoot	シュート
 Go for the ball	ボールをうばう
 Switch player	プレイヤーをかえる
+Move a player	プレイヤーを動かす
+Team info	チームのデータ
 Replay	リプレイ
 Text speed	テキストのはやさ
 How fast the letters of a dialogue appear. Instant shows each page at once.	かいわのもじが出るはやさです。「すぐ」はページをいっきに出します。

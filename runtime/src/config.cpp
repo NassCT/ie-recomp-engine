@@ -91,7 +91,8 @@ smooth_textures = false
 ; Open in full screen (the "fullscreen" shortcut switches).
 fullscreen = true
 ; Image scaling: nearest (sharp pixels), linear (smoothed), sharp (sharp pixels without uneven
-; sizes, for non-integer scales) or lcd (sharp with the DS screen's grid).
+; sizes, for non-integer scales), lcd (sharp with the DS screen's grid) or redrawn (the outlines
+; of the menus, icons and letters drawn again at a higher resolution).
 filter = nearest
 ; Anti-aliasing of the 3D, on the finished image: off, fxaa or smaa (smooth the jagged edges;
 ; SMAA touches the rest of the image less; the HUD and the texts do not change). Not with
@@ -413,7 +414,8 @@ smooth_textures = false
 ; Ouvrir en plein écran (le raccourci "fullscreen" bascule).
 fullscreen = true
 ; Agrandissement de l'image : nearest (pixels nets), linear (lissé), sharp (pixels nets sans
-; tailles inégales, pour les échelles non entières) ou lcd (sharp avec la grille de l'écran DS).
+; tailles inégales, pour les échelles non entières), lcd (sharp avec la grille de l'écran DS) ou
+; redrawn (les contours des menus, des icônes et des lettres redessinés en plus haute résolution).
 filter = nearest
 ; Anticrénelage de la 3D, sur l'image finie : off (désactivé), fxaa ou smaa (lissent les
 ; escaliers ; le SMAA touche moins au reste de l'image ; le HUD et les textes ne changent pas).

@@ -169,10 +169,9 @@ class Ie1NativeModsTest(unittest.TestCase):
         self.assertIn("post hook on FS_OpenFileEx", self.with_mods)
 
     def test_field_reached_with_buttons(self):
-        # the engine's playing with the buttons (test_button_play.py): A types the name, Select opens the bag
-        self.assertIn("A: key 2 of the keyboard at 74,71", self.with_mods)
+        # the engine's playing with the buttons (test_button_play.py): Select opens the bag
         self.assertIn("[ovl] overlay 0 active", self.with_mods)
-        self.assertIn("Select: the bag at 240,17", self.with_mods)  # the icon's place in a new game
+        self.assertIn("Select: the bag", self.with_mods)
 
 
 # After the field is reached: down and right to the boy in front of the clubhouse, A talks to him.

@@ -79,6 +79,7 @@ def _runtime_sources() -> list[Path]:
         src / "vram.cpp",
         src / "memory.cpp",
         src / "gpu2d.cpp",
+        src / "art2d.cpp",
         src / "gpu3d.cpp",
         src / "pool.cpp",
         src / "arm7_sound.cpp",

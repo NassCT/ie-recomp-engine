@@ -315,9 +315,11 @@ void test_package_zip_and_inflate(const fs::path& tmp) {
         ModPackage pkg;
         std::string err;
         expect(!pkg.open(p.string(), err) && err.find("2 GB") != std::string::npos, "package: ZIP bomb refused");
-        write_bytes(p, make_single_zip("mod.ini", data, 8, uint32_t(data.size()), 0));
+        // Another file: Windows does not let anyone write over the one that is still open.
+        const fs::path small = tmp / "small.zip";
+        write_bytes(small, make_single_zip("mod.ini", data, 8, uint32_t(data.size()), 0));
         ModPackage honest;
-        expect(honest.open(p.string(), err), "package: small ZIP still opens");
+        expect(honest.open(small.string(), err), "package: small ZIP still opens");
     }
     // 3. inflate() enforces max_size cap and start_size back-reference boundary.
     {
