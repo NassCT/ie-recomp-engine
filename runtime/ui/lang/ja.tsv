@@ -673,3 +673,8 @@ Match resumed (%s-%s)	試合再開 (%s-%s)
 Party invite from %s	%s からグループへの招待
 Trade completed	交換しました
 Trade cancelled	交換は中止されました
+Mods off online: %s. Everyone plays the same game.	オンラインでは使えないMOD：%s（みんな同じゲームで遊びます）
+The game's data is not the one of the original cartridge, so the game did not start online.	ゲームデータが元のカートリッジのものではないため、オンラインで起動しませんでした。
+The game package was changed or is damaged. Delete it, then prepare the game again from your cartridge. Your online progress is safe.	ゲームのパッケージが変更されているか、壊れています。削除してから、カートリッジからもう一度ゲームを準備してください。オンラインの進行状況はそのまま残っています。
+This version of the game is too old to play online. Update it in the launcher.	このバージョンではオンラインで遊べません。ランチャーでゲームを更新してください。
+the .zip holds too much (over 2 GB unpacked)	.zipが大きすぎます（2 GBを超えています）

@@ -71,6 +71,8 @@ void rom_override_lazy(uint32_t offset, uint32_t size, std::function<const uint8
     g_patches.insert(where, Patch{offset, size, nullptr, std::move(load)});
 }
 
+bool rom_overridden() { return !g_patches.empty(); }
+
 void rom_read(uint32_t offset, void* dst, uint32_t size) {
     g_cartridge.read(offset, dst, size);
     if (g_patches.empty()) return;

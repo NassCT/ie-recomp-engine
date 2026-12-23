@@ -91,6 +91,19 @@ private:
     bool timed_out_ = false;
 };
 
+// A press that answered or passed the loading card is not one for the game: what is held behind
+// the card reaches it only after a release (« Yes » turned the page of the dialogue it came back
+// to). The directions go through at once: a player may walk on.
+class HeldBehindCard {
+public:
+    uint16_t buttons(bool loading, uint16_t held) noexcept;
+    bool pen(bool loading, bool down) noexcept;
+
+private:
+    uint16_t buttons_ = 0;
+    bool pen_ = false;
+};
+
 const char* online_start_phase_name(OnlineStart::Phase phase) noexcept;
 
 }  // namespace ntr::online

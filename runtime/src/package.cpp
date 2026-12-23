@@ -524,6 +524,14 @@ bool ModPackage::open_zip(const std::string& path, std::string& error) {
         files.push_back(std::move(e));
     }
 
+    // What it holds once unpacked, before anything is unpacked (the launcher has the same limit).
+    uint64_t unpacked = 0;
+    for (const Entry& e : files) unpacked += e.size;
+    if (unpacked > kMaxZipContents) {
+        error = L("the .zip holds too much (over 2 GB unpacked)");
+        return false;
+    }
+
     // The mod's root: the top of the zip when mod.ini or module.json is there, otherwise the
     // one folder all files are in (if there is one).
     const bool ini_at_top = std::any_of(files.begin(), files.end(), [](const Entry& e) {

@@ -725,3 +725,8 @@ Supersampling
 True anti-aliasing: the 3D is drawn 2, 3 or 4 times finer each way, then averaged. The most work for the graphics card.	
 True anti-aliasing. Only when the graphics card draws the 3D.	
 To do in a scene with 3D (a town, a match): draws it with the processor and with the graphics card, and notes the times and the differences. The game stands still for some fifteen seconds, then keep playing for ten. The result is copied, ready to paste in a message, and kept in a file.	
+Mods off online: %s. Everyone plays the same game.	
+The game's data is not the one of the original cartridge, so the game did not start online.	
+The game package was changed or is damaged. Delete it, then prepare the game again from your cartridge. Your online progress is safe.	
+This version of the game is too old to play online. Update it in the launcher.	
+the .zip holds too much (over 2 GB unpacked)	

@@ -23,6 +23,10 @@ void online_start_install_hooks();
 // mods/ would change (output format in mods.cpp). Returns the process exit code.
 int mods_check(const std::string& pak_path);
 
+// <stem> --game-digest: prints the game code and the digest an online server knows the original
+// data by (src/game_digest.h). Returns the process exit code.
+int game_digest_print(const std::string& pak_path);
+
 // Logging (log_printf in ntr/common.h) goes to the terminal and to the session log in the
 // logs/ folder of the data directory (host_data_path, diag.cpp).
 

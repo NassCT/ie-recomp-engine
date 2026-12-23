@@ -111,6 +111,11 @@ int run_game_main(const std::vector<std::string>& args, const std::string& expli
             choose_version(pak);
             return ntr::mods_check(pak);
         }
+        if (args.size() >= 2 && args.size() <= 3 && args[1] == "--game-digest") {
+            const std::string pak = args.size() == 3 ? args[2] : existing_pak();
+            choose_version(pak);
+            return ntr::game_digest_print(pak);
+        }
         for (size_t i = 1; i < args.size(); ++i) {
             if (args[i] == "--benchmark") continue;
             if (!positional_data.empty()) {

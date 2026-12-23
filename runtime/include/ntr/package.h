@@ -63,6 +63,9 @@ bool bps_sizes(const std::vector<uint8_t>& patch, uint64_t& source_size, uint64_
 bool bps_apply(const std::vector<uint8_t>& patch, const uint8_t* source, size_t source_size,
                std::vector<uint8_t>& out, std::string& error);
 
+// The most a mod's .zip may hold once unpacked.
+inline constexpr uint64_t kMaxZipContents = uint64_t(2) << 30;
+
 // Decodes a raw DEFLATE stream (RFC 1951), appending up to `max_size` bytes to `out`.
 // Returns false on corrupt data or if output would exceed `max_size`.
 bool inflate(const uint8_t* data, size_t size, std::vector<uint8_t>& out, size_t max_size = size_t(512) << 20);

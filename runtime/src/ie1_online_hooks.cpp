@@ -1252,6 +1252,8 @@ void OnlineSessionController::reset_session_state() noexcept {
     bridge_options_ = OnlineBridgeOptions{};
     told_disconnected_ = false;
     welcomed_ = false;
+    dev_tools_ = false;
+    final_error_.clear();
     chat_restricted_by_age_ = false;
     overworld_reader_ = nullptr;
     tracker_.clear();
@@ -1570,7 +1572,7 @@ bool OnlineSessionController::start(std::string_view game_code_or_id,
 
 bool OnlineReconnectPolicy::is_final_error(std::string_view code) noexcept {
     return code == "session_replaced" || code == "account_banned" || code == "unsupported_protocol" ||
-           code == "bad_engine_version";
+           code == "bad_engine_version" || code == "game_data_modified" || code == "game_update_required";
 }
 
 void OnlineReconnectPolicy::on_connected() noexcept {
@@ -1747,6 +1749,7 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
         reconnect_.on_connected();
         told_disconnected_ = false;
         welcomed_ = true;
+        dev_tools_ = w->dev_tools;
         // A new session (first or after a reconnection): the server knows the map but not the
         // position yet, so the next overworld snapshot is sent at once, even standing still.
         throttle_.reset();
@@ -1924,6 +1927,7 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
     if (const auto* srv_notice = std::get_if<ServerError>(&msg);
         srv_notice && OnlineReconnectPolicy::is_final_error(srv_notice->code)) {
         reconnect_.stop_for_good();
+        final_error_ = srv_notice->code;
     }
     if (const auto* srv_notice = std::get_if<ServerError>(&msg)) {
         if (const ChatModeration kind = chat_moderation_of(srv_notice->code); kind != ChatModeration::None) {

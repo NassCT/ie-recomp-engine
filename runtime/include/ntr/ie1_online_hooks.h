@@ -617,6 +617,10 @@ public:
         return active_ ? bridge_.state() : OnlineState::Dormant;
     }
     bool is_welcomed() const noexcept { return welcomed_; }
+    // The server is a test one: the developer inputs stay on (`dev_tools` of `welcome`).
+    bool dev_tools() const noexcept { return dev_tools_; }
+    // The code of the error that ended the session for good, empty when none did.
+    const std::string& final_error() const noexcept { return final_error_; }
 
     // Per-frame pump: drains bounded inbound messages, updates RemotePlayerTracker + HUD state,
     // reads IE1 overworld state, and publishes throttled ClientMove frames when connected.
@@ -706,6 +710,8 @@ private:
 
     bool active_ = false;
     bool welcomed_ = false;
+    bool dev_tools_ = false;
+    std::string final_error_;
     bool chat_restricted_by_age_ = false;
 
     Cartridge cartridge_ = Cartridge::Ie1Fr;

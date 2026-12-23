@@ -347,6 +347,7 @@ void rom_override(uint32_t offset, const uint8_t* data, uint32_t size);
 // Same, but the bytes are produced on the first read that needs them (e.g. a file inside a
 // zipped mod).
 void rom_override_lazy(uint32_t offset, uint32_t size, std::function<const uint8_t*()> load);
+bool rom_overridden();  // something replaces the cartridge's data
 
 // =====================================================================================
 // Mods (mods.cpp)
@@ -368,6 +369,8 @@ const std::vector<uint8_t>* mods_main_program();
 // Applies the player's mod options ([mod_settings] in the .ini): once the mods are loaded,
 // then after every change made in the pause menu (an HD text font switch is immediate).
 void mods_apply_settings(const Config& config);
+// The names of the enabled mods left out of this online session (fair play), in load order.
+const std::vector<std::string>& mods_left_out_online();
 std::vector<ModSettings> mods_settings();  // active mods that expose options, in load order
 // HD texture packs (roadmap 3.6): active mods may ship hd/textures/<name>.png, where <name>
 // is the identifier NTR_TEXTURE_DUMP gives the game's texture (gpu3d.cpp). False when no

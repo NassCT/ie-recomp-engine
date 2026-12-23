@@ -104,6 +104,20 @@ to watch it (on WSL, WSLg shows it).
 A session is recorded in `~/bot-work/commands.txt` and `inputs.txt`; replay it with
 `python3 tools/bot/drive.py replay <exe> ~/bot-work <sav> ~/bot-work/commands.txt`.
 
+## One check per story chapter
+
+```sh
+python3 tools/bot/chapters.py --saves ~/chapter-saves --jobs 2     # or IE_CHAPTER_SAVES
+python3 tools/bot/chapters.py --saves ~/chapter-saves --only ie2-ch07
+```
+
+French cartridges, games already built. Give it a folder of your own in-game saves (never in a repository): the
+game and the chapter are read in each one. For every chapter it loads the save, plays the scene that follows,
+walks, opens the menu, saves, starts the game again and compares, then talks to someone nearby and, when
+`chapters.json` in the folder gives the way to a match, plays it up to the first duel (the format is at the top of
+the script). A match often asks for a given team: the steps in `chapters.json` are each save's own. Chapters
+without a save are listed; screenshots of a failure are in the work folder.
+
 ## Rules for story matches
 
 When the bot plays a story match: try 1 is played by the bot as is; try 2 with a fix; only then may the score be

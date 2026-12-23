@@ -1935,6 +1935,12 @@ void dump_texture(const Texel* texels, int32_t w, int32_t h, const std::string& 
 void load_hd_picture(HdPicture& out, int32_t w, int32_t h, const std::string& name) {
     std::vector<uint8_t> png;
     if (!mods_hd_texture(name, png)) return;
+    // At most 16 times the texture (below): a picture that says more would only fill the memory.
+    const auto side = [&](size_t at) { return uint32_t(png[at]) << 24 | png[at + 1] << 16 | png[at + 2] << 8 | png[at + 3]; };
+    if (png.size() >= 24 && (side(16) > uint32_t(w) * 16 || side(20) > uint32_t(h) * 16)) {
+        NTR_LOG("[hd] hd/textures/%s.png: too large, left out\n", name.c_str());
+        return;
+    }
     SDL_Surface* decoded = SDL_LoadPNG_IO(SDL_IOFromConstMem(png.data(), png.size()), true);
     SDL_Surface* rgba = decoded ? SDL_ConvertSurface(decoded, SDL_PIXELFORMAT_RGBA32) : nullptr;
     if (decoded) SDL_DestroySurface(decoded);

@@ -58,6 +58,7 @@
 #include "closed_services.h"
 #include "button_play.h"
 #include "game.h"
+#include "game_digest.h"
 #include "game_files.h"
 #include "known_dumps.h"
 #include "mod_program.h"
@@ -133,6 +134,7 @@ struct ActiveMod {
     std::vector<HdSet> hd;
 };
 std::vector<ActiveMod> g_active_mods;
+std::vector<std::string> g_left_out;  // mods_left_out_online
 
 // A file of a mod in use that the runtime reads itself, when it needs it.
 struct ModAsset {
@@ -996,6 +998,7 @@ AppliedMods apply_mods() {
         Mod mod = scan(folder, game.by_path, game.overlays, false);
         if (online && (!mod.files.empty() || !mod.overlays.empty() || !mod.program.empty())) {
             NTR_LOG("[mods] %s is off online (fair play): it changes the game's files\n", mod.folder.c_str());
+            g_left_out.push_back(mod.name);
             continue;
         }
         g_mods.push_back(std::move(mod));
@@ -1042,6 +1045,7 @@ AppliedMods apply_mods() {
     std::vector<NativeModSpec> native;
     for (const Mod& mod : g_mods) {
         if (!mod.errors.empty() || !mod.native) continue;
+        if (online) g_left_out.push_back(mod.name);
         native.push_back({mod.folder, mods_dir() + mod.folder + "/", mod.manifest, mod.key, mod.settings});
     }
     if (mods_native_load(native, online) > 0) {
@@ -1176,7 +1180,10 @@ void mods_apply() {
     game_files_commit();
     saved_texts_start(applied.in_use, applied.overrides_text);
     text_hd_names_load();  // the technique names, as the mods leave them
+    if (host_online_session()) game_digest_start();
 }
+
+const std::vector<std::string>& mods_left_out_online() { return g_left_out; }
 
 void mods_shutdown() {
     mods_native_shutdown();

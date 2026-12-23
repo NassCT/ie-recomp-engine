@@ -306,6 +306,19 @@ void test_package_zip_and_inflate(const fs::path& tmp) {
             expect(pkg.direct(oob) == nullptr, "package: direct() rejects overflow offset");
         }
     }
+    // 2b. A bomb: a small file that says it holds 3 GB once unpacked is refused before anything is
+    // unpacked; the same file with an honest size opens.
+    {
+        const fs::path p = tmp / "bomb.zip";
+        const std::vector<uint8_t> data = {0x03, 0x00};
+        write_bytes(p, make_single_zip("mod.ini", data, 8, uint32_t(data.size()), 3u << 30));
+        ModPackage pkg;
+        std::string err;
+        expect(!pkg.open(p.string(), err) && err.find("2 GB") != std::string::npos, "package: ZIP bomb refused");
+        write_bytes(p, make_single_zip("mod.ini", data, 8, uint32_t(data.size()), 0));
+        ModPackage honest;
+        expect(honest.open(p.string(), err), "package: small ZIP still opens");
+    }
     // 3. inflate() enforces max_size cap and start_size back-reference boundary.
     {
         // Stored DEFLATE block of 10 'A' bytes: final=1 type=00 (0x01), len=10, ~len=0xFFF5, 10*'A'.

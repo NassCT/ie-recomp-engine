@@ -1692,6 +1692,11 @@ bool encode_client_message(const ClientMessage& msg, std::string& out_json) {
                 w.comma();
                 w.key("engine_version");
                 w.write_string(m.engine_version);
+                if (!m.game_data.empty()) {
+                    w.comma();
+                    w.key("game_data");
+                    w.write_string(m.game_data);
+                }
             } else if constexpr (std::is_same_v<T, ClientPing>) {
                 w.key("type");
                 w.write_string("ping");
@@ -1912,6 +1917,7 @@ bool decode_client_message(std::string_view json, ClientMessage& out_msg) {
             !req_string(root, "engine_version", m.engine_version)) {
             return false;
         }
+        if (root.find("game_data") && !req_string(root, "game_data", m.game_data)) return false;
         out_msg = std::move(m);
         return true;
     }
@@ -2649,7 +2655,8 @@ bool decode_server_message(std::string_view json, ServerMessage& out_msg) {
             !req_uint(root, "online_players", m.online_players) ||
             !req_uint(root, "max_players", m.max_players) ||
             !req_bool(root, "chat_restricted_by_age", m.chat_restricted_by_age) ||
-            !opt_uint(root, "look", kDefaultLook, m.look)) {
+            !opt_uint(root, "look", kDefaultLook, m.look) ||
+            !opt_bool(root, "dev_tools", false, m.dev_tools)) {
             return false;
         }
         decode_avatar(root, m.avatar);
@@ -4772,6 +4779,16 @@ struct OnlineBridge::Impl {
         }
 
         NTR_LOG("[online] connecting to %s:%u%s\n", url.host.c_str(), unsigned(url.port), url.path.c_str());
+        // Before connecting: the server gives a new connection a few seconds to say hello.
+        std::string game_data;
+        if (options.game_data) {
+            const uint64_t since = monotonic_ms();
+            while (!options.game_data(game_data) && !stop_requested.load(std::memory_order_acquire) &&
+                   monotonic_ms() - since < options.game_data_wait_ms) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+        }
+
         if (!transport->connect(url, options.connect_timeout_ms)) {
             NTR_LOG("[online] transport connect timed out or refused\n");
             if (match_client) match_client->mark_transport_disconnected();
@@ -4834,6 +4851,7 @@ struct OnlineBridge::Impl {
             hello.ticket = config.ticket;
             hello.engine_version =
                 config.engine_version.empty() ? std::string(kDefaultEngineVersion) : config.engine_version;
+            hello.game_data = game_data;
             const bool queued = queue_client_msg(hello);
             // Wipe ticket immediately after framing Hello so it does not remain in memory.
             secure_zero(hello.ticket.data(), hello.ticket.size());

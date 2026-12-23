@@ -20,7 +20,8 @@ once the WebSocket is open: it cannot replace the ticket inside `hello` without 
   zeroed after use and never logged.
 - `OnlineReconnectPolicy` ([`ie1_online_hooks.h`](../../runtime/include/ntr/ie1_online_hooks.h)): after a drop,
   tries after 1, 2, 4, 8, 15 then every 30 s, 24 tries at most (about 10 minutes); a `welcome` starts over. It stops
-  for good on `session_replaced`, `account_banned`, `unsupported_protocol`, `bad_engine_version`, or when the
+  for good on `session_replaced`, `account_banned`, `unsupported_protocol`, `bad_engine_version`, `game_data_modified`,
+  `game_update_required`, or when the
   launcher refuses a ticket.
 - `OnlineSessionController::tick` runs it while the bridge is `Disconnected`: the ticket is fetched on a worker
   thread (the game never waits), then `reconnect_session` opens the new connection to the same server URL and

@@ -673,3 +673,8 @@ Match resumed (%s-%s)	Partita ripresa (%s-%s)
 Party invite from %s	%s ti invita nel suo gruppo
 Trade completed	Scambio completato
 Trade cancelled	Scambio annullato
+Mods off online: %s. Everyone plays the same game.	Mod disattivate online: %s. Tutti giocano allo stesso gioco.
+The game's data is not the one of the original cartridge, so the game did not start online.	I dati del gioco non sono quelli della cartuccia originale: il gioco non è partito online.
+The game package was changed or is damaged. Delete it, then prepare the game again from your cartridge. Your online progress is safe.	Il pacchetto del gioco è stato modificato o è danneggiato. Eliminalo, poi prepara di nuovo il gioco dalla tua cartuccia. I tuoi progressi online sono al sicuro.
+This version of the game is too old to play online. Update it in the launcher.	Questa versione del gioco è troppo vecchia per giocare online. Aggiornala nel launcher.
+the .zip holds too much (over 2 GB unpacked)	il file .zip contiene troppi dati (oltre 2 GB una volta estratto)

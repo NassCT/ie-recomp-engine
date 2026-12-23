@@ -889,6 +889,27 @@ void test_protocol_codec_all_variants() {
                "proto2: IE1 presence with an avatar still decodes");
     }
 
+    // What the game says it plays (docs/online/FAIR-PLAY.md): an optional digest in the hello, never
+    // sent empty; whether the server lets test tools play (`dev_tools`), off unless it says so.
+    {
+        std::string out;
+        ClientHello hello{kProtocolVersion, "iet_t", "0.1.65"};
+        expect(encode_client_message(hello, out) && out.find("game_data") == std::string::npos,
+               "fair play: no digest, no field");
+        hello.game_data = std::string(64, 'a');
+        expect(encode_client_message(hello, out) &&
+                   out.find("\"game_data\":\"" + std::string(64, 'a') + "\"") != std::string::npos,
+               "fair play: the digest is sent");
+        const std::string welcome =
+            R"({"type":"welcome","character_id":"c","name":"Axel","cartridge":"YEEF","map_id":7,"channel_id":1,"online_players":2,"max_players":100,"chat_restricted_by_age":false)";
+        ServerMessage m;
+        expect(decode_server_message(welcome + "}", m) && !std::get<ServerWelcome>(m).dev_tools,
+               "fair play: test tools off by default");
+        expect(decode_server_message(welcome + R"(,"dev_tools":true})", m) && std::get<ServerWelcome>(m).dev_tools,
+               "fair play: a test server allows them");
+        expect(!decode_server_message(welcome + R"(,"dev_tools":"yes"})", m), "fair play: dev_tools is a boolean");
+    }
+
     // Avatars (docs/online/IE1-AVATAR.md): optional object next to the look; an invalid one is
     // dropped without refusing the message (the player is then drawn with the look).
     {

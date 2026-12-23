@@ -305,6 +305,7 @@ struct ClientHello {
     uint16_t protocol_version = kProtocolVersion;
     std::string ticket;
     std::string engine_version;
+    std::string game_data{};  // digest of the cartridge data the game reads (empty: not sent)
     bool operator==(const ClientHello&) const = default;
 };
 
@@ -507,6 +508,7 @@ struct ServerWelcome {
     Ie1Avatar avatar{};  // the player's own avatar (absent: none)
     // The whole message when the server holds the game (« state », ntr/online_state.h), else empty.
     std::string state_json{};
+    bool dev_tools = false;  // a test server: scripts, NTR_FAST and the benchmark stay on
     bool operator==(const ServerWelcome&) const = default;
 };
 
@@ -1225,6 +1227,10 @@ struct OnlineBridgeOptions {
     uint32_t handshake_timeout_ms = 5000;
     uint32_t keepalive_interval_ms = 15000;  // 0 disables periodic ClientPing
     OnlineTransportFactory transport_factory;
+    // The digest of the game's data for `hello` (game_digest.h): false while it is being worked
+    // out. Asked before connecting, on the bridge's thread, for game_data_wait_ms at most.
+    std::function<bool(std::string&)> game_data{};
+    uint32_t game_data_wait_ms = 30000;
 };
 
 struct OnlineStats {

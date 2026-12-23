@@ -2455,6 +2455,8 @@ void test_reconnect() {
         expect(q.gave_up(), "reconnect: stopped for good");
         expect(OnlineReconnectPolicy::is_final_error("session_replaced") &&
                    OnlineReconnectPolicy::is_final_error("account_banned") &&
+                   OnlineReconnectPolicy::is_final_error("game_data_modified") &&
+                   OnlineReconnectPolicy::is_final_error("game_update_required") &&
                    !OnlineReconnectPolicy::is_final_error("invalid_ticket") &&
                    !OnlineReconnectPolicy::is_final_error("rate_limited"),
                "reconnect: final server errors");
@@ -2652,6 +2654,13 @@ void test_online_boot() {
 
     // The loading card: Solo never; on until the story mode lights the screens; on again when the
     // game leaves for its title; never for ever.
+    HeldBehindCard card_inputs;
+    expect(card_inputs.buttons(false, 0x0011) == 0x0011 && card_inputs.pen(false, true), "card: nothing held behind it");
+    expect(card_inputs.buttons(true, 0x0011) == 0 && !card_inputs.pen(true, true), "card: the game sees no input");
+    expect(card_inputs.buttons(false, 0x0013) == 0x0012, "card: A held from behind it waits, B and right go");
+    expect(!card_inputs.pen(false, true) && !card_inputs.pen(false, true), "card: so does the click on « Yes »");
+    expect(card_inputs.buttons(false, 0) == 0 && !card_inputs.pen(false, false), "card: let go");
+    expect(card_inputs.buttons(false, 0x0001) == 0x0001 && card_inputs.pen(false, true), "card: the next press counts");
     OnlineStart card;
     card.tick(app_state(3, 0, 0x83), 0, 0);
     expect(card.phase() == OnlineStart::Phase::Off && !card.loading(), "start: Solo is untouched");

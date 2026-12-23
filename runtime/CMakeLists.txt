@@ -85,6 +85,7 @@ add_library(ntr-runtime STATIC
     src/discord.cpp
     src/fiber.cpp
     src/frame_dump.cpp
+    src/game_digest.cpp
     src/game_files.cpp
     src/game_layer.cpp
     src/gpu2d.cpp

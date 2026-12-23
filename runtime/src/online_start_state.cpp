@@ -133,6 +133,25 @@ void OnlineStart::tick(const Ie1AppState& st, int top, int bottom) noexcept {
     entries_++;
 }
 
+uint16_t HeldBehindCard::buttons(bool loading, uint16_t held) noexcept {
+    constexpr uint16_t kDirections = 0x00F0;
+    if (loading) {
+        buttons_ = uint16_t(held & ~kDirections);
+        return 0;
+    }
+    buttons_ &= held;  // let go: the next press counts
+    return uint16_t(held & ~buttons_);
+}
+
+bool HeldBehindCard::pen(bool loading, bool down) noexcept {
+    if (loading) {
+        pen_ = down;
+        return false;
+    }
+    pen_ = pen_ && down;
+    return down && !pen_;
+}
+
 const char* online_start_phase_name(OnlineStart::Phase phase) noexcept {
     switch (phase) {
         case OnlineStart::Phase::Off: return "off";

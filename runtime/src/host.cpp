@@ -174,6 +174,7 @@
 #include "online_session.h"
 #include "online_start.h"
 #include "pxi.h"
+#include "game_digest.h"
 #include "game_files.h"
 #include "runtime.h"
 #include "second_window.h"
@@ -699,6 +700,7 @@ bool online_rules() { return g_online.is_active(); }
 struct OnlineBoot {
     bool on = false;
     online::OnlineStart start;
+    online::HeldBehindCard card_inputs;  // a press behind the card is not one for the game
     online::Ie1BootAddresses addrs;
     online::Ie1OverworldAddresses world;
     online::Ie1AppState app;
@@ -1181,14 +1183,14 @@ uint16_t player_buttons() {
     if (!g_boot.on) return held;
     // Behind the loading card the game sees no button; then START on the free overworld does
     // nothing (the game's « Quit? » box).
-    if (g_boot.start.loading()) return 0;
-    return online::ie1_online_filter_buttons(held, g_boot.app, g_boot.overworld);
+    const uint16_t fresh = g_boot.card_inputs.buttons(g_boot.start.loading(), held);
+    return online::ie1_online_filter_buttons(fresh, g_boot.app, g_boot.overworld);
 }
 
 // The player's stylus. It does not reach the game behind the online start's loading card either.
 bool player_pen() {
-    if (g_boot.on && g_boot.start.loading()) return false;
-    return g_in.touching || g_auto.touch || g_stylus.pen;
+    const bool down = g_in.touching || g_auto.touch || g_stylus.pen;
+    return g_boot.on ? g_boot.card_inputs.pen(g_boot.start.loading(), down) : down;
 }
 
 uint16_t held_buttons() {
@@ -1332,6 +1334,7 @@ void shutdown_sdl();  // below, tears down audio, UI, GPU passes, textures, rend
 // music_loader reads from mods, and all workers may write through diag logging.
 void shutdown_runtime_workers() {
     music_loader_shutdown();
+    game_digest_shutdown();
     mods_shutdown();
     discord_shutdown();
     diag_shutdown();
@@ -4035,7 +4038,9 @@ void remote_players_swap_hook(bool in_between);
 
 void start_online_if_enabled() {
     g_fair_play.reset();
-    const bool online = g_online.start_from_env(game_version().game_code);
+    online::OnlineSessionOptions options;
+    options.bridge_options.game_data = game_digest_ready;
+    const bool online = g_online.start_from_env(game_version().game_code, std::move(options));
     // Remote players are drawn into the game's 3D frame (docs/online/IE1-REMOTE-PLAYERS.md); in
     // Solo mode no hook is installed.
     if (online || ghost_test_mode()) gpu3d_set_swap_hook(remote_players_swap_hook);
@@ -4043,6 +4048,71 @@ void start_online_if_enabled() {
     NTR_LOG("[online] fair play: fast forward, rewind, savestates, auto A and restart are off\n");
     g_in.ff_latched = g_in.turbo_latched = false;
     if (g_video.window) SDL_SetWindowTitle(g_video.window, window_title().c_str());
+}
+
+// The developer inputs of read_test_environment give what fair play takes away (more speed, a
+// script that plays): only a test server keeps them. What only looks (captures, logs, NTR_PEEK) stays.
+void online_drop_dev_inputs() {
+    if (g_online.dev_tools()) {
+        NTR_LOG("[online] test server: developer inputs stay on\n");
+        return;
+    }
+    const bool any = !g_auto.spans.empty() || g_auto.bot_out || g_auto.stall_ms || !g_app.throttle || g_app.benchmark.running();
+    g_auto.spans.clear();
+    for (FILE** f : {&g_auto.bot_in, &g_auto.bot_out}) {
+        if (*f) std::fclose(*f);
+        *f = nullptr;
+    }
+    g_auto.bot_buttons = 0;
+    g_auto.bot_touch = false;
+    g_auto.stall_ms = 0;
+    g_app.throttle = true;
+    if (any) {
+        stop_benchmark();
+        restart_pacing();
+        NTR_LOG("[online] fair play: scripted inputs, NTR_FAST, NTR_STALL and the benchmark are off\n");
+    }
+}
+
+// Which of the player's mods are not in this session: said once, when the world can be seen.
+void online_tell_left_out_mods() {
+    const std::vector<std::string>& mods = mods_left_out_online();
+    if (mods.empty()) return;
+    constexpr size_t kNamed = 3;
+    std::string names;
+    for (size_t i = 0; i < mods.size() && i < kNamed; i++) names += (i ? ", " : "") + online::sanitize_chat_text(mods[i], 40);
+    if (mods.size() > kNamed) names += " +" + std::to_string(mods.size() - kNamed);
+    char text[320];
+    std::snprintf(text, sizeof text, L("Mods off online: %s. Everyone plays the same game."), names.c_str());
+    g_online.add_system_chat_line(text, online::steady_clock_ms());
+}
+
+void setup_alert(SDL_MessageBoxFlags flags, const std::string& text);  // below, with the first run
+
+// The server refused this game itself, not the player: a clear message, and nothing is played.
+void online_refused_game(const std::string& code) {
+    const bool modified = code == "game_data_modified";
+    NTR_LOG("[online] start: %s: the game stops, nothing is written\n",
+            modified ? "the game's data is not the original one" : "this version is too old");
+    g_autosave.on = false;
+    g_online.stop();
+    if (!g_app.headless) {
+        std::string text =
+            modified ? std::string(L("The game's data is not the one of the original cartridge, so the game did not start online.")) + "\n\n" +
+                           L("The game package was changed or is damaged. Delete it, then prepare the game again from your cartridge. "
+                             "Your online progress is safe.")
+                     : std::string(L("This version of the game is too old to play online. Update it in the launcher."));
+        // Some systems' boxes do not wrap their text: a new line at the first space past 60 bytes.
+        for (size_t i = 0, line = 0; i < text.size(); i++) {
+            if (text[i] == '\n' || (text[i] == ' ' && i - line > 60)) text[i] = '\n', line = i;
+        }
+        setup_alert(SDL_MESSAGEBOX_ERROR, text);
+    }
+    session_end(modified ? "game data refused online" : "game too old for the server");
+    log_close();
+    shutdown_runtime_workers();
+    if (!g_app.headless) shutdown_sdl();
+    std::exit(3);
 }
 
 void tick_online() {
@@ -4055,6 +4125,17 @@ void tick_online() {
     ram.active_main_overlay = addrs.presence_overlay_area ? overlay_at(addrs.presence_overlay_area) : -1;
     ram.active_movie_overlay = addrs.movie_overlay_area ? overlay_at(addrs.movie_overlay_area) : -1;
     g_online.tick(ram, online::steady_clock_ms());
+    const std::string refused = g_online.final_error();
+    if (refused == "game_data_modified" || refused == "game_update_required") online_refused_game(refused);
+    static bool dropped = false, told = false;
+    if (!dropped && g_online.is_welcomed()) {
+        dropped = true;
+        online_drop_dev_inputs();
+    }
+    if (!told && g_online.is_welcomed() && !(g_boot.on && g_boot.start.loading())) {
+        told = true;
+        online_tell_left_out_mods();
+    }
 }
 
 // The online start, once a frame (docs/online/IE1-ONLINE-BOOT.md): the game's application state,
