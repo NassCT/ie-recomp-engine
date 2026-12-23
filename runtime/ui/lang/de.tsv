@@ -838,6 +838,53 @@ The match did not take place	Das Spiel fand nicht statt
 Rematch	Revanche
 %s wants a rematch!	%s will eine Revanche!
 Your match starts as soon as you finish here.	Dein Spiel beginnt, sobald du hier fertig bist.
+Goalkeeper	Torwart
+GK	TW
+Defender	Verteidiger
+DF	ABW
+Midfielder	Mittelfeldspieler
+MF	MIT
+Forward	Stürmer
+FW	ST
+Kick	Schuss
+Body	Körper
+Control	Kontrolle
+Guard	Abwehr
+Stamina	Ausdauer
+Guts	Mumm
+Lv.	Lv.
+Wind	Wind
+Wood	Wald
+Fire	Feuer
+Earth	Erde
+No. %d	Nr. %d
+FP	FP
+TP	TP
+DRIBBLE	DRIBBLING
+BLOCK	ABWEHR
+SHOT	SCHUSS
+CATCH	PARADE
+SKILL	TALENT
+To learn	Noch zu lernen
+Experience	Erfahrung
+OK	OK
+Team	Team
+Reserve	Reserve
+Usual order	Übliche Reihenfolge
+Leave	Verlassen
+Swap	Tauschen
+Put here	Hier einsetzen
+Sort	Sortieren
+Exclude	Entfernen
+Equipment	Ausrüstung
+Items	Items
+Name	Name
+Nickname	Spitzname
+Level	Level
+Stats	Werte
+Do you really want to exclude %s from the team?	Willst du %s wirklich aus dem Team entfernen?
+%s cannot be moved for now.	Du kannst %s im Moment nicht verschieben.
+The team needs at least 11 players.	Das Team braucht mindestens 11 Spieler.
 The match goes on in %d s	Das Spiel geht in %d s weiter
 The other player has %d s left	Der andere Spieler hat noch %d s
 Waiting for the other player	Warten auf den anderen Spieler

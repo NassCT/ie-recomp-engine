@@ -25,8 +25,10 @@ constexpr PerGame kEntities = {0x30, 0x40};                          // from the
 constexpr PerGame kHandles = {0x18, 0x28};
 constexpr uint32_t kEntityCount = 24, kEntitySize = 0xD4, kEntityHandle = 0x5C, kEntityPosition = 0x84;
 constexpr uint32_t kTeam = 0x17C, kTeamSize = 0x40, kLineup = 0x34C;  // from match (Team_Save)
-constexpr uint32_t kRosterCount = 0x84, kRosterSize = 0xFC;           // the live roster (Team_Save)
-constexpr uint32_t kRosterRecord = 0x60, kRosterFlags = 0xF0, kRosterOurs = 1;
+constexpr uint32_t kRosterCount = State::kRosterEntries, kRosterSize = 0xFC;  // the live roster (Team_Save)
+constexpr uint32_t kRosterPlaces = 0x81F0;                            // from roster: a pointer to an entry per place
+constexpr uint32_t kTechniques = 0xC1C, kItemTable = 0xC20;           // from match: pointers (IE2)
+constexpr uint32_t kRosterRecord = 0x60, kRosterFlags = 0xF0, kRosterOurs = 1;  // the entry is taken
 // The dialogue window, from event_manager. In it, +0x10: bit 0 while it is on the screen, 0x100 while an
 // answer is chosen.
 constexpr PerGame kWindow = {0x2B58, 0x2B5C};
@@ -160,6 +162,77 @@ std::vector<Player> State::players() const {
     return list;
 }
 
+uint32_t State::roster_entry(uint32_t uid) const {
+    for (uint32_t k = 0; k < kRosterCount; k++) {
+        const uint32_t e = (*cartridge_)[Symbol::roster] + k * kRosterSize;
+        if ((memory_->read(e + kRosterFlags, 2) & kRosterOurs) && memory_->read(e + 0x42, 2) == uid) return e;
+    }
+    return 0;
+}
+
+uint32_t State::roster_place(uint32_t place) const {
+    const uint32_t e = place < kRosterCount ? memory_->read((*cartridge_)[Symbol::roster] + kRosterPlaces + 4 * place, 4) : 0;
+    return in_ram(e, kRosterSize) && (memory_->read(e + kRosterFlags, 2) & kRosterOurs) ? e : 0;
+}
+
+std::optional<Person> State::person(uint32_t entry) const {
+    if (ie1_ || !in_ram(entry, kRosterSize)) return std::nullopt;
+    const auto u8 = [&](uint32_t at) { return uint8_t(memory_->read(entry + at, 1)); };
+    const auto u16 = [&](uint32_t at) { return uint16_t(memory_->read(entry + at, 2)); };
+    const uint16_t flags = u16(kRosterFlags);
+    if (!(flags & kRosterOurs)) return std::nullopt;
+    Person p;
+    p.entry = p.name_at = entry;
+    p.nickname_at = entry + 0x20;
+    p.uid = u16(0x42);
+    p.head = u16(0x44);
+    p.build = u8(0x46);
+    p.girl = u8(0x52) == 2;
+    p.neck = u8(0x54);
+    p.position = u8(0x55) >> 5;
+    p.element = u8(0x5A);
+    p.profile = u16(0x5E);
+    p.xp = memory_->read(entry + 0x60, 4);
+    p.outfit = u16(0x6E);
+    p.boots = u16(0x70);
+    p.accessories[0] = u16(0x72), p.accessories[1] = u16(0x74);
+    p.fp = u16(0x94), p.tp = u16(0x96);
+    for (uint32_t t = 0; t < 6; t++) p.techniques[t] = u16(0x98 + 2 * t);
+    p.spot = u8(0xB7);
+    p.number = u8(0xB8);
+    p.fp_max = u16(0xD0), p.tp_max = u16(0xD2);
+    p.ours = flags & 0x20;
+    p.other_shirt = flags & 0x80;
+    p.captain = flags & 0x400;
+    return p;
+}
+
+std::optional<Technique> State::technique(uint32_t id) const {
+    const uint32_t table = ie1_ ? 0 : memory_->read(match() + kTechniques, 4);
+    if (!id || id >= 0x200 || !in_ram(table, 0x200 * 28)) return std::nullopt;
+    const uint32_t at = table + id * 28;
+    const uint32_t nature = memory_->read(at, 1), effect = memory_->read(at + 0xF, 1);
+    Technique t;
+    t.kind = uint8_t(nature >= 5 && nature <= 9 ? nature - 4 : 0);
+    t.cost = uint16_t(memory_->read(at + 4, 2));
+    t.element = uint8_t(memory_->read(at + 8, 1));
+    t.blocks = effect == 2 || effect == 4;
+    t.growth = uint8_t(memory_->read(at + 0x10, 1));
+    t.line = uint16_t(memory_->read(at + 0x14, 2));
+    return t;
+}
+
+uint32_t State::item_name_at(uint32_t item) const {
+    const uint32_t table = ie1_ ? 0 : memory_->read(match() + kItemTable, 4);
+    return item && item < kItemCount && in_ram(table, kItemCount * 0x30) ? table + item * 0x30 : 0;
+}
+
+Shirt State::shirt(int team) const {
+    const uint32_t at = match() + kTeam + (team ? kTeamSize : 0);
+    const uint32_t chosen = memory_->read(at + 0x28, 2);  // for this match; else the team's own
+    return {uint16_t(chosen ? chosen : memory_->read(at + 0x26, 2)), memory_->read(at + 0x2C, 1) != 0};
+}
+
 std::string State::map() const { return read_text((*cartridge_)[Symbol::field_place] + kMap(ie1_), 8); }
 
 std::optional<Position> State::position() const {
@@ -216,9 +289,14 @@ bool State::event_running() const {
     return memory_->read(events + kEventRunning(ie1_), 4) && memory_->read(events + kEventState(ie1_), 4);
 }
 
+uint32_t State::scenes() const {
+    const uint32_t at = memory_->read((*cartridge_)[Symbol::app] + kAppScenes, 4);
+    return in_ram(at, 0x100) && !(at & 3) ? at : 0;
+}
+
 bool State::field_menu_open() const {
-    const uint32_t scenes = memory_->read((*cartridge_)[Symbol::app] + kAppScenes, 4);
-    return in_ram(scenes, 0x100) && !(scenes & 3) && memory_->read(scenes + kSceneField, 4) == kFieldMenu;
+    const uint32_t at = scenes();
+    return at && memory_->read(at + kSceneField, 4) == kFieldMenu;
 }
 
 }  // namespace ntr::game

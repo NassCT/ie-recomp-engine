@@ -838,6 +838,53 @@ The match did not take place	El partido no se ha jugado
 Rematch	Revancha
 %s wants a rematch!	¡%s quiere la revancha!
 Your match starts as soon as you finish here.	Tu partido empieza en cuanto termines aquí.
+Goalkeeper	Portero
+GK	POR
+Defender	Defensa
+DF	DEF
+Midfielder	Centrocampista
+MF	CEN
+Forward	Delantero
+FW	DEL
+Kick	Tiro
+Body	Físico
+Control	Control
+Guard	Defensa
+Stamina	Resistencia
+Guts	Valor
+Lv.	Niv.
+Wind	Viento
+Wood	Bosque
+Fire	Fuego
+Earth	Montaña
+No. %d	n.º %d
+FP	PE
+TP	PT
+DRIBBLE	REGATE
+BLOCK	BLOQUEO
+SHOT	TIRO
+CATCH	PARADA
+SKILL	TALENTO
+To learn	Por aprender
+Experience	Experiencia
+OK	OK
+Team	Equipo
+Reserve	Reserva
+Usual order	Orden habitual
+Leave	Salir
+Swap	Intercambiar
+Put here	Poner aquí
+Sort	Ordenar
+Exclude	Excluir
+Equipment	Equipamiento
+Items	Objetos
+Name	Nombre
+Nickname	Apodo
+Level	Nivel
+Stats	Aptitudes
+Do you really want to exclude %s from the team?	¿De verdad quieres excluir a %s del equipo?
+%s cannot be moved for now.	De momento no puedes mover a %s.
+The team needs at least 11 players.	El equipo necesita al menos 11 jugadores.
 The match goes on in %d s	El partido sigue en %d s
 The other player has %d s left	Al otro jugador le quedan %d s
 Waiting for the other player	Esperando al otro jugador

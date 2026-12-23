@@ -12,7 +12,8 @@ Server:  python3 drive.py serve EXE WORKDIR SAV [extra env K=V ...]
     path N W X0 Y0 X1 Y1 ...  touch held on X0,Y0 for 3 frames, then dragged through every point,
                           N frames per segment, then released for W frames (a stylus path in a match)
     w N                   wait N frames with nothing held
-    shot NAME             BMP of both screens -> WORKDIR/shots/NAME.bmp (end of this frame)
+    shot NAME             BMP of both screens -> WORKDIR/shots/NAME.bmp (end of this frame); with NTR_WINDOW=1, of the
+                          page that replaces them when one is open (docs/features/NATIVE-SCREENS.md)
     r ADDR N              read memory (hex address)
     poke ADDR HEX         write bytes to memory (hex address, hex bytes: "poke 20fa078 0a00")
     ss N / sl N           save to / load from savestate slot N (1-6; files in NTR_DATA_DIR/savestates;

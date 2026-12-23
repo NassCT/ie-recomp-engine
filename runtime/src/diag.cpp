@@ -115,6 +115,7 @@ struct PadState {
     uint16_t keys = 0;
     bool touching = false;
     int tx = 0, ty = 0;
+    int area = -1;  // clicked on a page of the window (ntr/native_page.h)
     bool operator==(const PadState&) const = default;
 };
 struct Recorder {
@@ -356,7 +357,7 @@ void write_start_line() {
 void flush_input(uint64_t end_frame) {
     Recorder& r = g_recorder;
     if (!r.out || end_frame <= r.held_from) return;
-    if (r.held.keys == 0 && !r.held.touching) return;
+    if (r.held.keys == 0 && !r.held.touching && r.held.area < 0) return;
     std::fprintf(r.out, "%llu-%llu:", (unsigned long long)r.held_from, (unsigned long long)(end_frame - 1));
     const char* sep = "";
     for (int bit = 0; bit < 12; ++bit) {
@@ -365,7 +366,11 @@ void flush_input(uint64_t end_frame) {
             sep = "+";
         }
     }
-    if (r.held.touching) std::fprintf(r.out, "%sTOUCH@%d,%d", sep, r.held.tx, r.held.ty);
+    if (r.held.touching) {
+        std::fprintf(r.out, "%sTOUCH@%d,%d", sep, r.held.tx, r.held.ty);
+        sep = "+";
+    }
+    if (r.held.area >= 0) std::fprintf(r.out, "%sPAGE@%d", sep, r.held.area);
     std::fputc('\n', r.out);
     std::fflush(r.out);
 }
@@ -734,12 +739,13 @@ void replay_initial_save(const std::vector<uint8_t>& data, bool existed) {
     }
 }
 
-void replay_record(uint64_t frame, uint16_t keys, bool touch, int x, int y) {
+void replay_record(uint64_t frame, uint16_t keys, bool touch, int x, int y, int area) {
     Recorder& r = g_recorder;
     if (!r.out) return;
     PadState now;
     now.keys = keys;
     now.touching = touch;
+    now.area = area;
     if (touch) {
         now.tx = x;
         now.ty = y;

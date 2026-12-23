@@ -838,6 +838,53 @@ The match did not take place	La partita non si è giocata
 Rematch	Rivincita
 %s wants a rematch!	%s vuole la rivincita!
 Your match starts as soon as you finish here.	La tua partita comincia appena hai finito qui.
+Goalkeeper	Portiere
+GK	POR
+Defender	Difensore
+DF	DIF
+Midfielder	Centrocampista
+MF	CEN
+Forward	Attaccante
+FW	ATT
+Kick	Tiro
+Body	Fisico
+Control	Controllo
+Guard	Difesa
+Stamina	Resistenza
+Guts	Grinta
+Lv.	Liv.
+Wind	Vento
+Wood	Legno
+Fire	Fuoco
+Earth	Terra
+No. %d	n. %d
+FP	PE
+TP	PT
+DRIBBLE	DRIBBLING
+BLOCK	DIFESA
+SHOT	TIRO
+CATCH	PARATA
+SKILL	ABILITÀ
+To learn	Da imparare
+Experience	Esperienza
+OK	OK
+Team	Squadra
+Reserve	Riserve
+Usual order	Ordine normale
+Leave	Esci
+Swap	Scambia
+Put here	Metti qui
+Sort	Ordina
+Exclude	Escludi
+Equipment	Equipaggiamento
+Items	Oggetti
+Name	Nome
+Nickname	Soprannome
+Level	Livello
+Stats	Statistiche
+Do you really want to exclude %s from the team?	Vuoi davvero escludere %s dalla squadra?
+%s cannot be moved for now.	Per ora non puoi spostare %s.
+The team needs at least 11 players.	La squadra deve avere almeno 11 giocatori.
 The match goes on in %d s	La partita continua tra %d s
 The other player has %d s left	All'altro giocatore restano %d s
 Waiting for the other player	In attesa dell'altro giocatore

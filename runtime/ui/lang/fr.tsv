@@ -837,6 +837,53 @@ The match did not take place	Le match n'a pas eu lieu
 Rematch	Revanche
 %s wants a rematch!	%s veut sa revanche !
 Your match starts as soon as you finish here.	Ton match commence dès que tu as fini ici.
+Goalkeeper	Gardien
+GK	GAR
+Defender	Défenseur
+DF	DÉF
+Midfielder	Milieu
+MF	MIL
+Forward	Attaquant
+FW	ATT
+Kick	Frappe
+Body	Puissance
+Control	Précision
+Guard	Défense
+Stamina	Endurance
+Guts	Hargne
+Lv.	Niv.
+Wind	Vent
+Wood	Bois
+Fire	Feu
+Earth	Terre
+No. %d	n° %d
+FP	PE
+TP	PT
+DRIBBLE	DRIBBLE
+BLOCK	DÉFENSE
+SHOT	TIR
+CATCH	ARRÊT
+SKILL	TALENT
+To learn	À apprendre
+Experience	Expérience
+OK	OK
+Team	Équipe
+Reserve	Réserve
+Usual order	Ordre habituel
+Leave	Quitter
+Swap	Permuter
+Put here	Placer ici
+Sort	Trier
+Exclude	Exclure
+Equipment	Équipement
+Items	Objets
+Name	Nom
+Nickname	Surnom
+Level	Niveau
+Stats	Aptitudes
+Do you really want to exclude %s from the team?	Tu veux vraiment exclure %s de l'équipe ?
+%s cannot be moved for now.	Tu ne peux pas déplacer %s pour le moment.
+The team needs at least 11 players.	Il faut au moins 11 joueurs dans l'équipe.
 The match goes on in %d s	Le match continue dans %d s
 The other player has %d s left	Il reste %d s à l'autre joueur
 Waiting for the other player	En attente de l'autre joueur

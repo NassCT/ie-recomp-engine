@@ -1,0 +1,33 @@
+// The game's screens replaced by pages of the window (roadmap 4.9, docs/features/NATIVE-SCREENS.md): what the host
+// does with all of them. The pages: native_team.h.
+//
+// Off unless [video] native_screens or NTR_NATIVE_SCREENS=1 asks for them. IE2, French cartridges only.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+
+namespace ntr {
+
+struct TeamPlayer;
+
+// Before the native mods' hooks (mods_apply), as button_play_install_hooks.
+void native_pages_install_hooks();
+void native_pages_enable(bool on);  // off until asked; a page that is open goes back to the DS screen
+
+// The areas every page has: the wheel turns to the page before or after.
+enum : int { kPagePrevious = 0x0B, kPageNext = 0x0C };
+
+// A click on one of the areas of the open page, for its next frame.
+void native_page_press(int area);
+// The click since the last call, -1 for none: recorded with the frame's inputs, and played back with native_page_press.
+int native_page_clicked();
+
+// The one reader of the faces and the texts, for every screen drawn from the game's data: the portrait of a roster
+// entry in the shirt of one of the match's teams, and a text of one of the cartridge's files.
+enum class PageTeam { Ours, Rivals };
+void native_portrait(uint32_t entry, PageTeam team, TeamPlayer& out);
+std::string native_text(const char* path, size_t offset, size_t size);
+
+}  // namespace ntr

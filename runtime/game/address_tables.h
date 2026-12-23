@@ -18,6 +18,7 @@ inline constexpr Cartridge kCartridges[] = {
         {0x020c63a0, {0x02037af4, 0x0209eef8}},  // sound_manager: read in the code
         {0x020e09e0, {0x02035c10, 0x02082f34}},  // roster: read in the code
         {0x020c4b00, {0x0203e308, 0x0203f780}},  // app: read in the code
+        {0x020c5014, {0x0203ecd0, 0x0207c71c}},  // screen_asked: read in the code
     }}},
     {"YEEP", "ie1en", &kIe1Layout, {{
         {0x020ca6e0, {0x020383b0, 0x0209dea8}},  // save_data: 424 references agree
@@ -30,6 +31,7 @@ inline constexpr Cartridge kCartridges[] = {
         {0x020c5e40, {0x02037af4, 0x0209eefc}},  // sound_manager: 428 references agree
         {0x020e0480, {0x02035c10, 0x02082f34}},  // roster: 34 references agree
         {0x020c45a0, {0x0203e308, 0x0203f780}},  // app: 11 references agree
+        {0x020c4ab4, {0x0203ecd0, 0x0207c71c}},  // screen_asked: 178 references agree
     }}},
     {"YEEI", "ie1it", &kIe1Layout, {{
         {0x020caa40, {0x020383b0, 0x0209dea4}},  // save_data: 424 references agree
@@ -42,6 +44,7 @@ inline constexpr Cartridge kCartridges[] = {
         {0x020c61a0, {0x02037af4, 0x0209eef8}},  // sound_manager: 428 references agree
         {0x020e07e0, {0x02035c10, 0x02082f34}},  // roster: 34 references agree
         {0x020c4900, {0x0203e308, 0x0203f780}},  // app: 11 references agree
+        {0x020c4e14, {0x0203ecd0, 0x0207c71c}},  // screen_asked: 178 references agree
     }}},
     {"YEES", "ie1es", &kIe1Layout, {{
         {0x020cab20, {0x020383b0, 0x0209dea4}},  // save_data: 424 references agree
@@ -54,6 +57,7 @@ inline constexpr Cartridge kCartridges[] = {
         {0x020c6280, {0x02037af4, 0x0209eef8}},  // sound_manager: 428 references agree
         {0x020e08c0, {0x02035c10, 0x02082f34}},  // roster: 34 references agree
         {0x020c49e0, {0x0203e308, 0x0203f780}},  // app: 11 references agree
+        {0x020c4ef4, {0x0203ecd0, 0x0207c71c}},  // screen_asked: 178 references agree
     }}},
     {"BEEF", "ie2fr", &kIe2Layout, {{
         {0x020ca380, {0x0203825c, 0x020a0cc0}},  // save_data: read in the code
@@ -66,6 +70,7 @@ inline constexpr Cartridge kCartridges[] = {
         {0x020c5264, {0x020379a0, 0x020a296c}},  // sound_manager: read in the code
         {0x020e0300, {0x02035d84, 0x02084c04}},  // roster: read in the code
         {0x020c44c0, {0x0203e40c, 0x0203f95c}},  // app: read in the code
+        {0x020c4a14, {0x0203edc8, 0x0207ddb4}},  // screen_asked: read in the code
     }}},
     {"BEBF", "ie2fr", &kIe2Layout, {{
         {0x020ca380, {0x0203825c, 0x020a0cc0}},  // save_data: read in the code
@@ -78,6 +83,7 @@ inline constexpr Cartridge kCartridges[] = {
         {0x020c5264, {0x020379a0, 0x020a296c}},  // sound_manager: read in the code
         {0x020e0300, {0x02035d84, 0x02084c04}},  // roster: read in the code
         {0x020c44c0, {0x0203e40c, 0x0203f95c}},  // app: read in the code
+        {0x020c4a14, {0x0203edc8, 0x0207ddb4}},  // screen_asked: read in the code
     }}},
     {"BEEP", "ie2en", &kIe2Layout, {{
         {0x020c9d60, {0x0203825c, 0x020a0cc4}},  // save_data: 451 references agree
@@ -90,6 +96,7 @@ inline constexpr Cartridge kCartridges[] = {
         {0x020c4c44, {0x020379a0, 0x020a2970}},  // sound_manager: 470 references agree
         {0x020dfce0, {0x02035d84, 0x02084c04}},  // roster: 35 references agree
         {0x020c3ea0, {0x0203e40c, 0x0203f95c}},  // app: 11 references agree
+        {0x020c43f4, {0x0203edc8, 0x0207ddb4}},  // screen_asked: 185 references agree
     }}},
     {"BEBP", "ie2en", &kIe2Layout, {{
         {0x020c9d60, {0x0203825c, 0x020a0cc4}},  // save_data: 451 references agree
@@ -102,6 +109,7 @@ inline constexpr Cartridge kCartridges[] = {
         {0x020c4c44, {0x020379a0, 0x020a2970}},  // sound_manager: 470 references agree
         {0x020dfce0, {0x02035d84, 0x02084c04}},  // roster: 35 references agree
         {0x020c3ea0, {0x0203e40c, 0x0203f95c}},  // app: 11 references agree
+        {0x020c43f4, {0x0203edc8, 0x0207ddb4}},  // screen_asked: 185 references agree
     }}},
     {"BEEI", "ie2it", &kIe2Layout, {{
         {0x020c9fc0, {0x0203825c, 0x020a0cc0}},  // save_data: 451 references agree
@@ -114,6 +122,7 @@ inline constexpr Cartridge kCartridges[] = {
         {0x020c4ea4, {0x020379a0, 0x020a296c}},  // sound_manager: 470 references agree
         {0x020dff40, {0x02035d84, 0x02084c04}},  // roster: 35 references agree
         {0x020c4100, {0x0203e40c, 0x0203f95c}},  // app: 11 references agree
+        {0x020c4654, {0x0203edc8, 0x0207ddb4}},  // screen_asked: 185 references agree
     }}},
     {"BEBI", "ie2it", &kIe2Layout, {{
         {0x020c9fc0, {0x0203825c, 0x020a0cc0}},  // save_data: 451 references agree
@@ -126,6 +135,7 @@ inline constexpr Cartridge kCartridges[] = {
         {0x020c4ea4, {0x020379a0, 0x020a296c}},  // sound_manager: 470 references agree
         {0x020dff40, {0x02035d84, 0x02084c04}},  // roster: 35 references agree
         {0x020c4100, {0x0203e40c, 0x0203f95c}},  // app: 11 references agree
+        {0x020c4654, {0x0203edc8, 0x0207ddb4}},  // screen_asked: 185 references agree
     }}},
     {"BEES", "ie2es", &kIe2Layout, {{
         {0x020ca1a0, {0x0203825c, 0x020a0cc0}},  // save_data: 451 references agree
@@ -138,6 +148,7 @@ inline constexpr Cartridge kCartridges[] = {
         {0x020c5084, {0x020379a0, 0x020a296c}},  // sound_manager: 470 references agree
         {0x020e0120, {0x02035d84, 0x02084c04}},  // roster: 35 references agree
         {0x020c42e0, {0x0203e40c, 0x0203f95c}},  // app: 11 references agree
+        {0x020c4834, {0x0203edc8, 0x0207ddb4}},  // screen_asked: 185 references agree
     }}},
     {"BEBS", "ie2es", &kIe2Layout, {{
         {0x020ca1a0, {0x0203825c, 0x020a0cc0}},  // save_data: 451 references agree
@@ -150,6 +161,7 @@ inline constexpr Cartridge kCartridges[] = {
         {0x020c5084, {0x020379a0, 0x020a296c}},  // sound_manager: 470 references agree
         {0x020e0120, {0x02035d84, 0x02084c04}},  // roster: 35 references agree
         {0x020c42e0, {0x0203e40c, 0x0203f95c}},  // app: 11 references agree
+        {0x020c4834, {0x0203edc8, 0x0207ddb4}},  // screen_asked: 185 references agree
     }}},
 };
 

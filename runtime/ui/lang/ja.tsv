@@ -838,6 +838,53 @@ The match did not take place	試合は行われませんでした
 Rematch	再戦
 %s wants a rematch!	%sが再戦を申し込んでいます！
 Your match starts as soon as you finish here.	ここが終わるとすぐに試合が始まります。
+Goalkeeper	ゴールキーパー
+GK	GK
+Defender	ディフェンダー
+DF	DF
+Midfielder	ミッドフィールダー
+MF	MF
+Forward	フォワード
+FW	FW
+Kick	キック
+Body	ボディ
+Control	コントロール
+Guard	ガード
+Stamina	スタミナ
+Guts	ガッツ
+Lv.	Lv.
+Wind	かぜ
+Wood	はやし
+Fire	ひ
+Earth	やま
+No. %d	No.%d
+FP	GP
+TP	TP
+DRIBBLE	ドリブル
+BLOCK	ブロック
+SHOT	シュート
+CATCH	キャッチ
+SKILL	スキル
+To learn	まだ使えない
+Experience	EXP
+OK	OK
+Team	チーム
+Reserve	ベンチ
+Usual order	元の並び
+Leave	戻る
+Swap	入れ替え
+Put here	ここに入れる
+Sort	並べ替え
+Exclude	外す
+Equipment	そうび
+Items	アイテム
+Name	名前
+Nickname	ニックネーム
+Level	レベル
+Stats	能力
+Do you really want to exclude %s from the team?	本当に%sをチームから外しますか？
+%s cannot be moved for now.	%sは今は動かせません。
+The team needs at least 11 players.	チームには最低11人必要です。
 The match goes on in %d s	試合再開まで %d 秒
 The other player has %d s left	相手の残り時間 %d 秒
 Waiting for the other player	相手を待っています

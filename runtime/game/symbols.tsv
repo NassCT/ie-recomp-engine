@@ -13,3 +13,4 @@ map_objects	0x020C4BD8	0x020C458C	pointer to the object whose +0x1C points at th
 sound_manager	0x020C63A0	0x020C5264	the sound files loaded and the music
 roster	0x020E09E0	0x020E0300	the players in memory: 0x84 entries of 0xFC bytes, ours and the rivals'
 app	0x020C4B00	0x020C44C0	the main object (+0x30: pointer to the SceneManager, the stack of menus over the field or the match)
+screen_asked	0x020C5014	0x020C4A14	what a screen over the field was asked for (+0x70, +0x71, +0x74, +0x7A: by the story or a match) and what it leaves to the next one

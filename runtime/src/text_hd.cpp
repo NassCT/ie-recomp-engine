@@ -44,6 +44,7 @@
 
 #include "game.h"
 #include "game_files.h"
+#include "game_text.h"
 #include "runtime.h"
 
 #define STB_TRUETYPE_IMPLEMENTATION
@@ -469,42 +470,6 @@ uint64_t name_key(const uint8_t* bytes, size_t size) {
 // A file of the cartridge as the game reads it (mods included: game_files.h).
 std::vector<uint8_t> game_file(const NitroFile& f) { return game_file_read(f.id); }
 
-// One character of a name in the game's encoding at `at`: its length in bytes (0 at the end or
-// on a character this does not know: the name is then left as the game's picture).
-size_t name_char(const uint8_t* at, size_t left, char32_t& out) {
-    static const char* const kHigh[] = {NTR_CHARSET_HIGH};
-    const uint8_t b = at[0];
-    if (b >= 0x20 && b < 0x7F) {
-        out = b;
-        return 1;
-    }
-    if (b >= 0xA1 && b <= 0xDF) {  // the game's own letters, in UTF-8
-        const auto* u = reinterpret_cast<const uint8_t*>(kHigh[b - 0xA1]);
-        if (u[0] < 0x80) out = u[0];
-        else if ((u[0] & 0xE0) == 0xC0) out = char32_t(u[0] & 0x1F) << 6 | (u[1] & 0x3F);
-        else out = char32_t(u[0] & 0x0F) << 12 | char32_t(u[1] & 0x3F) << 6 | (u[2] & 0x3F);
-        return out == '?' ? 0 : 1;
-    }
-    if (left < 2) return 0;
-    // Shift-JIS full-width forms of ASCII (fan translations write some names with them), and °.
-    const uint16_t sj = uint16_t(b << 8 | at[1]);
-    static constexpr struct { uint16_t code; char32_t ascii; } kPunctuation[] = {
-        {0x8140, ' '}, {0x8143, ','}, {0x8144, '.'}, {0x8146, ':'}, {0x8147, ';'}, {0x8148, '?'}, {0x8149, '!'},
-        {0x815E, '/'}, {0x8166, '\''}, {0x8168, '"'}, {0x8169, '('}, {0x816A, ')'}, {0x817B, '+'}, {0x817C, '-'},
-        {0x8181, '='}, {0x818B, U'\u00B0'}, {0x8195, '&'}, {0x8196, '*'}};  // and the degree sign of n°
-    if (sj >= 0x824F && sj <= 0x8258) out = char32_t('0' + sj - 0x824F);
-    else if (sj >= 0x8260 && sj <= 0x8279) out = char32_t('A' + sj - 0x8260);
-    else if (sj >= 0x8281 && sj <= 0x829A) out = char32_t('a' + sj - 0x8281);
-    else {
-        out = 0;
-        for (const auto& p : kPunctuation) {
-            if (p.code == sj) out = p.ascii;
-        }
-        if (!out) return 0;
-    }
-    return 2;
-}
-
 // Name `index` of a .STR table (32-byte grid, at most 128 bytes read, like the game).
 std::u32string str_name(const std::vector<uint8_t>& table, size_t index) {
     std::u32string out;
@@ -513,7 +478,7 @@ std::u32string str_name(const std::vector<uint8_t>& table, size_t index) {
     const size_t end = std::min(table.size(), start + 128);
     for (size_t at = start; at < end && table[at];) {
         char32_t c;
-        const size_t used = name_char(&table[at], end - at, c);
+        const size_t used = game_char(&table[at], end - at, c);
         if (!used) return {};
         out.push_back(c);
         at += used;

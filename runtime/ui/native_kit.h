@@ -1,0 +1,223 @@
+// The parts of the native screens (native_team.h and those to come), drawn over the whole window in Solo's blue: the
+// frame of a page, its tabs, lines, gauges, menus and questions, and the keys of the last line. A screen that shows
+// over the game (the match) uses the same texts, tags, pictures and places to click.
+// Included by ui.cpp only, for its fonts, shapes and key pictures. The host gives the mouse and gets back the area of
+// the page that was clicked: numbers of the page's own.
+
+namespace {
+
+constexpr ImU32 kKitDark = rgba(8, 18, 46);
+
+struct KitState {
+    std::map<uint32_t, SDL_Texture*> pictures;
+    PageMouse mouse;
+    int clicked = -1;
+} g_kit;
+
+// The text at its size, smaller when it is wider than `room`, vertically centred on cy. Returns its width.
+float kit_text(ImDrawList* dl, ImFont* font, float css, float x, float cy, ImU32 col, const char* text, float room, float align = 0) {
+    ImVec2 ts = text_size(font, css, text);
+    float px = text_px(font, css);
+    if (ts.x > room && ts.x > 0) {
+        px *= std::max(0.5f, room / ts.x);
+        ts = font->CalcTextSizeA(px, FLT_MAX, 0, text);
+    }
+    dl->AddText(font, px, ImVec2(std::floor(x + (room - ts.x) * align), std::floor(cy - ts.y / 2)), col, text);
+    return ts.x;
+}
+
+bool kit_hovered(ImVec2 lo, ImVec2 hi) {
+    const PageMouse& m = g_kit.mouse;
+    return m.inside && m.x >= lo.x && m.x < hi.x && m.y >= lo.y && m.y < hi.y;
+}
+
+// A place to click: `area` is given back to the game.
+bool kit_zone(ImVec2 lo, ImVec2 hi, int area) {
+    if (!kit_hovered(lo, hi)) return false;
+    if (g_kit.mouse.clicked) g_kit.clicked = area;
+    return true;
+}
+
+// The ground of a line, a tab or a key: lit when it is the chosen one (`chosen`: how much, 0 to 1), paler under the mouse.
+void kit_ground(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float lean, float chosen, bool hover) {
+    const ImU32 pale = rgba(120, 190, 255, 0.16f);
+    if (chosen > 0) fill(dl, lo, hi, lean, faded(kOnLeft, chosen), faded(kOnRight, chosen), -1, U(3));
+    else if (hover) fill(dl, lo, hi, lean, pale, pale, -1, U(3));
+}
+
+// A slanted coloured tag with a dark word, `w` wide.
+void kit_tag(ImDrawList* dl, float x, float cy, float w, float css, ImU32 col, const char* text) {
+    const float h = U(css * 1.5f);
+    fill(dl, ImVec2(x, cy - h / 2), ImVec2(x + w, cy + h / 2), kSkew, col, col, -1, U(2));
+    kit_text(dl, g_fonts.label, css, x + U(3), cy, kKitDark, text, w - U(6), 0.5f);
+}
+
+SDL_Texture* kit_picture(SDL_Renderer* renderer, const TeamPlayer& p) {
+    if (!p.picture) return nullptr;
+    SDL_Texture*& t = g_kit.pictures[p.picture_id];
+    if (!t) {
+        t = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, kTeamPictureSize, kTeamPictureSize);
+        if (!t) return nullptr;
+        SDL_UpdateTexture(t, nullptr, p.picture->data(), kTeamPictureSize * 4);
+        SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR);
+    }
+    return t;
+}
+
+void kit_gauge(ImDrawList* dl, float x, float y, float w, const char* label, int now, int most, ImU32 col) {
+    char text[16], of[16];
+    std::snprintf(text, sizeof text, "%d", now);
+    std::snprintf(of, sizeof of, "/ %d", most);
+    const float cy = y + U(11);
+    float at = x + kit_text(dl, g_fonts.label, 15, x, cy, col, label, w * 0.3f) + U(6);
+    at += kit_text(dl, g_fonts.heavy, 21, at, cy, IM_COL32_WHITE, text, w * 0.4f) + U(5);
+    kit_text(dl, g_fonts.text, 15, at, cy + U(1), kMute, of, x + w - at);
+    const ImVec2 lo(x, y + U(26));
+    fill(dl, lo, ImVec2(x + w, lo.y + U(6)), kSkew, rgba(255, 255, 255, 0.10f), rgba(255, 255, 255, 0.10f));
+    if (now > 0 && most > 0) fill(dl, lo, ImVec2(x + w * float(now) / float(most), lo.y + U(6)), kSkew, col, col);
+}
+
+// A small menu of the game (the options, the sorts) or its question, in the middle of the list.
+void kit_menu(ImDrawList* dl, const char* title, const char* const* items, int n, int chosen, int first_area, const bool* on, ImVec2 center) {
+    const float item_h = U(40);
+    float w = text_size(g_fonts.heavy, 19, title).x + U(20);
+    for (int i = 0; i < n; i++) w = std::max(w, text_size(g_fonts.label, 17, items[i]).x + U(56));
+    w = std::max(w, U(230));
+    const float h = U(52) + item_h * float(n) + U(12);
+    const ImVec2 lo(std::floor(center.x - w / 2 - U(14)), std::floor(center.y - h / 2)), hi(lo.x + w + U(28), lo.y + h);
+    glow(dl, lo, hi, 0, rgba(0, 0, 0, 0.6f), U(24), U(6));
+    panel_back(dl, lo, hi);
+    kit_text(dl, g_fonts.heavy, 19, lo.x + U(20), lo.y + U(27), IM_COL32_WHITE, title, w);
+    for (int i = 0; i < n; i++) {
+        const ImVec2 a(lo.x + U(14), lo.y + U(52) + item_h * float(i)), b(hi.x - U(14), a.y + item_h - U(3));
+        const bool can = !on || on[i], hover = can && kit_zone(a, b, first_area + i);
+        kit_ground(dl, a, b, kSkew, i == chosen, hover);
+        if (i == chosen) outline(dl, a, b, kSkew, kYellow, U(2), -1, U(3));
+        kit_text(dl, g_fonts.label, 17, a.x + U(22), (a.y + b.y) / 2, can ? IM_COL32_WHITE : faded(kMute, 0.5f), items[i], w - U(44));
+    }
+}
+
+// A question (Yes and No) or something said (OK alone): the areas of the answers, -1 for one that is not there.
+struct KitAnswers {
+    int yes = -1, no = -1, ok = -1;
+};
+void kit_question(ImDrawList* dl, const std::string& text, bool yes, KitAnswers areas, ImVec2 center, float most) {
+    const float w = std::min(most, U(440)), wrap = w - U(48);
+    const ImVec2 ts = text_size(g_fonts.bold, 19, text.c_str(), wrap);
+    const float h = ts.y + U(112);
+    const ImVec2 lo(std::floor(center.x - w / 2), std::floor(center.y - h / 2)), hi(lo.x + w, lo.y + h);
+    glow(dl, lo, hi, 0, rgba(0, 0, 0, 0.6f), U(24), U(6));
+    panel_back(dl, lo, hi);
+    text_at(dl, g_fonts.bold, 19, ImVec2(lo.x + (w - ts.x) / 2, lo.y + U(26)), IM_COL32_WHITE, text.c_str(), wrap);
+    const float bw = U(130), by = hi.y - U(58);
+    auto button = [&](float x, const char* label, bool on, int area) {
+        const ImVec2 a(x, by), b(x + bw, by + U(38));
+        const bool hover = kit_zone(a, b, area);
+        fill(dl, a, b, kSkew, on ? kOnLeft : rgba(6, 16, 44, 0.9f), on ? kOnRight : rgba(6, 16, 44, 0.9f), -1, U(3));
+        outline(dl, a, b, kSkew, on ? kYellow : rgba(120, 190, 255, hover ? 0.7f : 0.3f), U(on ? 2 : 1), -1, U(3));
+        kit_text(dl, g_fonts.label, 17, x + U(8), by + U(19), IM_COL32_WHITE, label, bw - U(16), 0.5f);
+    };
+    const float mid = (lo.x + hi.x) / 2;
+    if (areas.ok < 0) {
+        button(mid - bw - U(10), L("Yes"), yes, areas.yes);
+        button(mid + U(10), L("No"), !yes, areas.no);
+    } else {
+        button(mid - bw / 2, L("OK"), true, areas.ok);
+    }
+}
+
+// What every page has: the ground, the proportions, the keys of the player and the actions of the last line.
+struct KitFrame {
+    Config& config;
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    const float W = ImGui::GetIO().DisplaySize.x, H = ImGui::GetIO().DisplaySize.y, saved_u = g_u;
+    // The page keeps its proportions from 4:3 to 21:9, and the menu size of the settings makes its texts larger or
+    // smaller; what no longer fits its place is drawn smaller.
+    const float fit = std::min(H / 720, W / 960);
+    const float cw = std::min(W - 2 * 28 * fit, H * 1.85f), x0 = std::floor((W - cw) / 2), x1 = x0 + cw;
+    const bool gamepad = gamepad_used_last();
+    const Family family = family_of(connected_pad());
+    float right = x1;  // where the next action ends
+
+    KitFrame(Config& c, const PageMouse& mouse) : config(c) {
+        if (!g_session.config) g_session.config = &config;
+        g_kit.mouse = mouse;
+        g_kit.clicked = -1;
+        // Many players seen: their pictures are made again when shown. Before drawing, never between that and the frame.
+        if (g_kit.pictures.size() > 160) native_kit_forget();
+        g_u = fit * std::clamp(g_ui_scale, 0.85f, 1.25f);
+        if (g_high_contrast) {
+            dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), IM_COL32_BLACK);
+            return;
+        }
+        dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(W, H), rgba(16, 44, 112), rgba(10, 26, 72), rgba(8, 18, 50), rgba(9, 22, 62));
+        for (int i = 0; i < 3; i++) {  // the kit's slanted light, far back
+            const float x = W * (0.52f + 0.17f * float(i));
+            fill(dl, ImVec2(x, 0), ImVec2(x + W * 0.11f, H), kSkew, rgba(90, 160, 255, 0.05f), rgba(90, 160, 255, 0.015f));
+        }
+    }
+
+    // The player's own key for a button of the DS; its width.
+    float key(const char* button, float x, float cy) const {
+        const std::vector<std::string> bound = list_items(get(binding_section(gamepad), button));
+        if (bound.empty()) return 0;
+        const InputView view = input_view(bound.front(), gamepad, family);
+        draw_view(dl, x, cy, view, family, kSkInk);
+        return view_width(view);
+    }
+
+    // A tab of the title's line, `open` while the mouse can choose it; where the next one starts.
+    float tab(float x, float cy, const char* label, float css, bool on, bool open, int area) const {
+        const float w = text_size(g_fonts.label, css, label).x + U(18);
+        const ImVec2 lo(x, cy - U(15)), hi(x + w, cy + U(15));
+        kit_ground(dl, lo, hi, kSkew, on, open && kit_zone(lo, hi, area));
+        kit_text(dl, g_fonts.label, css, x + U(9), cy, on ? IM_COL32_WHITE : kSkInk, label, w - U(18));
+        return x + w + U(2);
+    }
+
+    // What a key does now, clickable: from the right of the last line.
+    void action(const char* button, const char* label, int area, bool on) {
+        const std::vector<std::string> bound = list_items(get(binding_section(gamepad), button));
+        const float fy = H - 30 * fit, lw = text_size(g_fonts.label, 16, label).x;
+        const float kw = bound.empty() ? 0 : view_width(input_view(bound.front(), gamepad, family)) + U(8);
+        const float ax = right - lw - kw;
+        const ImVec2 lo(ax - U(10), fy - U(18)), hi(right + U(10), fy + U(18));
+        kit_ground(dl, lo, hi, kSkew, 0, on && kit_zone(lo, hi, area));
+        if (kw > 0) key(button, ax, fy);
+        kit_text(dl, g_fonts.label, 16, ax + kw, fy, on ? IM_COL32_WHITE : faded(kMute, 0.6f), label, lw);
+        right = ax - U(30);
+    }
+
+    int end(float dark) const {  // the area clicked
+        if (dark > 0) dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), rgba(0, 0, 0, dark));
+        g_u = saved_u;
+        return g_kit.clicked;
+    }
+};
+
+// The names every screen gives to the same things.
+constexpr ImU32 kKitPosition[5] = {rgba(120, 140, 180), rgba(255, 181, 46), rgba(79, 208, 106), rgba(58, 176, 255), rgba(255, 98, 112)};
+constexpr ImU32 kKitKind[6] = {rgba(120, 140, 180), rgba(58, 176, 255), rgba(79, 208, 106),
+                                rgba(255, 98, 112),  rgba(255, 181, 46), rgba(190, 150, 255)};
+const char* kit_position(int position, bool whole) {
+    switch (position) {
+        case 1: return whole ? L("Goalkeeper") : L("GK");
+        case 2: return whole ? L("Defender") : L("DF");
+        case 3: return whole ? L("Midfielder") : L("MF");
+        case 4: return whole ? L("Forward") : L("FW");
+        default: return "";
+    }
+}
+
+const char* kit_stat(int i) {
+    const char* const names[7] = {L("Kick"), L("Body"), L("Control"), L("Guard"), L("Speed"), L("Stamina"), L("Guts")};
+    return names[i];
+}
+
+}  // namespace
+
+void native_kit_forget() {
+    for (auto& [id, texture] : g_kit.pictures) SDL_DestroyTexture(texture);
+    g_kit.pictures.clear();
+}

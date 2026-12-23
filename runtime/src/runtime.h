@@ -613,7 +613,7 @@ void session_end(const char* reason);           // the closing line; written onc
 void replay_enable();  // called by the host before boot; otherwise the others do nothing
 void replay_start(const std::string& rtc_start);
 void replay_initial_save(const std::vector<uint8_t>& data, bool existed);
-void replay_record(uint64_t frame, uint16_t keys, bool touch, int x, int y);
+void replay_record(uint64_t frame, uint16_t keys, bool touch, int x, int y, int area);  // area: clicked on a page, or -1
 void replay_finish(uint64_t frame);
 void log_close();  // before a restarted game takes over the log files
 const std::string& rtc_start_text();  // "YYYY-MM-DD HH:MM:SS" the RTC started at (arm7_rtc.cpp)

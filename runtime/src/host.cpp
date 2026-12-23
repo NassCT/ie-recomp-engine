@@ -150,6 +150,7 @@
 #include <string>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <imgui.h>
@@ -158,6 +159,7 @@
 #include <ntr/ie1_online_hooks.h>
 #include <ntr/ie1_sprite_sheet.h>
 #include <ntr/ie2_online_hooks.h>
+#include <ntr/native_page.h>
 #include <ntr/nitro.h>
 #include <ntr/online_social.h>
 #include <ntr/online_start.h>
@@ -314,6 +316,7 @@ struct InputSpan {
     uint16_t buttons;
     bool touch;
     int x, y;
+    int area = -1;  // a click on a page (ntr/native_page.h)
 };
 
 // One NTR_VIRTUAL_PAD entry: an SDL gamepad button held from `from` to `to`, or an axis
@@ -980,6 +983,7 @@ void add_input_spans(const std::string& text) {
         span.to = to;
         for_each_piece(list, '+', [&](const std::string& name) {
             if (std::sscanf(name.c_str(), "TOUCH@%d,%d", &span.x, &span.y) == 2) span.touch = true;
+            else if (std::sscanf(name.c_str(), "PAGE@%d", &span.area) == 1) return;
             else span.buttons |= ds_button(name);
         });
         g_auto.spans.push_back(span);
@@ -1085,6 +1089,7 @@ void play_spans() {
             g_in.touch_x = s.x;
             g_in.touch_y = s.y;
         }
+        if (s.area >= 0) native_page_press(s.area);
     }
 }
 
@@ -1096,7 +1101,8 @@ void quit_after_online_save(const char* reason);  // below: online, the game sav
 //   bot -> host  any number of:
 //                  "read ADDR LEN"  (hex address, decimal length) -> host: "data <hex bytes>"
 //                  "poke ADDR HEX"  write those bytes (hex, two digits each) from ADDR on
-//                  "shot PATH"      a BMP of both screens, written at the end of this frame
+//                  "shot PATH"      a BMP of both screens, written at the end of this frame (with a window: of the
+//                                   page that replaces them, when one is open)
 //                  "state save N"   save to / load from savestate slot N (1..kStateSlots) at the end
 //                  "state load N"   of this frame, like the hotkeys
 //                  "close"          the window's cross: online, what is played is sent or kept first
@@ -1211,6 +1217,14 @@ struct ModInput {
     int x = 0, y = 0;
 } g_mod_in;
 
+// The page of the window that takes the place of one of the game's screens (ntr/native_page.h): whether one was in the
+// last picture, and the mouse for it, in output pixels.
+struct {
+    bool shown = false;
+    ui::PageMouse mouse;
+    SDL_Texture* behind = nullptr;  // the page while the game is stopped
+} g_page;
+
 // The loading card: from the start to the world, then from the world to the pitch of a match.
 bool card_over_game() { return g_boot.on && (g_boot.start.loading() || versus_opens()); }
 
@@ -1226,6 +1240,7 @@ uint16_t player_buttons() {
 
 // The player's stylus. It does not reach the game behind the online start's loading card either.
 bool player_pen() {
+    if (g_page.shown) return false;  // the page has the mouse, the DS screen under it cannot be touched
     const bool down = g_in.touching || g_auto.touch || g_stylus.pen;
     return g_boot.on ? g_boot.card_inputs.pen(card_over_game(), down) : down;
 }
@@ -1346,7 +1361,7 @@ void stylus_tick() {
 
 // The input the game gets until the next frame, for the session recording.
 void record_frame_input() {
-    replay_record(g_clock.frame, held_buttons(), pen_down(), g_in.touch_x, g_in.touch_y);
+    replay_record(g_clock.frame, held_buttons(), pen_down(), g_in.touch_x, g_in.touch_y, native_page_clicked());
     // Goal replays: the inputs of the game's frames (not of replayed ones), kept two minutes.
     if (g_replay.active) return;
     constexpr size_t kReplayInputFrames = 121 * 60;
@@ -1457,6 +1472,14 @@ void apply_interpolation() {
     const char* native_env = std::getenv("NTR_NATIVE_SOUND");
     const bool native = native_env ? std::string(native_env) != "0" : g_app.config.get_bool("audio", "native_sound");
     sound_set_native(native, g_app.config.get_bool("audio", "native_reverb"));
+}
+
+// [video] native_screens (a test, not in the menus): the game's screens the port draws itself; NTR_NATIVE_SCREENS=1/0
+// overrides it. The online game and the phone (its on-screen buttons) keep the game's.
+void apply_native_screens() {
+    static const char* const env = std::getenv("NTR_NATIVE_SCREENS");
+    const bool asked = env ? std::string(env) != "0" : g_app.config.get_bool("video", "native_screens");
+    native_pages_enable(asked && !g_video.phone && !online_rules());
 }
 
 void restart_audio_queue();  // below
@@ -1793,6 +1816,8 @@ void write_top_screen(const std::string& path, int width, int height) {
     SDL_DestroySurface(s);
 }
 
+SDL_Surface* page_surface(int w, int h);  // the open page, below; nullptr when there is none
+
 // The screenshot shortcut. Writes the two screens stacked, at the 3D resolution (as the test
 // BMPs), as <shots dir>/<game>-<date>-<time>.png ("-2", "-3", ... when the second is taken).
 // In the wide layout two more files share that name: "-ampliada" (the enlarged bottom
@@ -1809,14 +1834,18 @@ void take_screenshot() {
     };
     const int sh = kScreenHeight * scale;
     const int sw = std::max(last_width(0), last_width(1)) * scale;
-    if (SDL_Surface* both = add("", sw, sh * 2)) {
+    int page_w = 0, page_h = 0;
+    if (g_page.shown) SDL_GetRenderOutputSize(g_video.renderer, &page_w, &page_h);
+    SDL_Surface* const page = page_surface(page_w, page_h);
+    if (page) files.emplace_back("", page);  // the page is alone in the window: alone in the screenshot
+    else if (SDL_Surface* both = add("", sw, sh * 2)) {
         SDL_FillSurfaceRect(both, nullptr, 0);
         for (int i = 0; i < 2; i++) {
             const int w = last_width(i) * scale;
             paint_screen(both, i, {(sw - w) / 2, sh * i, w, sh});
         }
     }
-    if (g_video.wide && !g_video.overlay) {
+    if (!page && g_video.wide && !g_video.overlay) {
         const int k = std::max(scale, 5);  // output pixels = layout units * k / 6
         const int col_w = int(kColumnW) * k / 6;
         const int big_w = (kWideW - int(kColumnW)) * k / 6;
@@ -2530,6 +2559,7 @@ void touch_event(const SDL_Event& ev) {
 }
 
 void ensure_ui();  // below, with the overlays
+bool page_event(const SDL_Event& ev);  // the same: a page in the place of one of the game's screens
 
 // Collects the touch controls to draw into `out`; returns false when hidden/faded out.
 bool gather_touch_controls(std::vector<ui::TouchButton>& buttons, float& opacity_out, bool& to_stacked_out) {
@@ -2654,6 +2684,7 @@ void handle_events() {
         } else if (online_ui_captures() && online_ui_event(ev)) {
             continue;  // online: the menu or the chat line has it, the game goes on without it
         }
+        if (g_page.shown && page_event(ev)) continue;
         if (g_ask.shown && ev.type >= SDL_EVENT_MOUSE_MOTION && ev.type <= SDL_EVENT_MOUSE_BUTTON_UP) ui::process_event(ev);
         switch (ev.type) {
             case SDL_EVENT_QUIT:
@@ -6684,7 +6715,113 @@ bool button_hints_area(SDL_FRect& out) {
     return best > 0;
 }
 
+// The page takes the main window's mouse: a click, and the wheel for the page before or after.
+bool page_event(const SDL_Event& ev) {
+    const bool button = ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_MOUSE_BUTTON_UP;
+    if (!button && ev.type != SDL_EVENT_MOUSE_MOTION && ev.type != SDL_EVENT_MOUSE_WHEEL) return false;
+    const SDL_WindowID window = button ? ev.button.windowID : ev.type == SDL_EVENT_MOUSE_WHEEL ? ev.wheel.windowID : ev.motion.windowID;
+    if (!g_video.window || window != SDL_GetWindowID(g_video.window)) return false;
+    if (ev.type == SDL_EVENT_MOUSE_WHEEL) {
+        if (ev.wheel.y != 0) native_page_press(ev.wheel.y > 0 ? kPagePrevious : kPageNext);
+        return true;
+    }
+    const float density = SDL_GetWindowPixelDensity(g_video.window);
+    g_page.mouse.x = (button ? ev.button.x : ev.motion.x) * density;
+    g_page.mouse.y = (button ? ev.button.y : ev.motion.y) * density;
+    g_page.mouse.inside = true;
+    if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT) g_page.mouse.clicked = true;
+    if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP) g_in.touching = g_in.dragging_small = false;  // begun before the page
+    return true;
+}
+
+// What each page shows: one line per page here, in read_page and in show_page.
+using PageView = std::variant<std::monostate, TeamView>;
+
+bool read_page(PageView& view) {
+    if (native_team_view(view.emplace<TeamView>())) return true;
+    return false;
+}
+
+// Draws it, and returns the area clicked, -1 for none.
+int show_page(const PageView& view) {
+    if (const TeamView* team = std::get_if<TeamView>(&view)) return ui::team_page(g_app.config, g_video.renderer, *team, g_page.mouse);
+    return -1;
+}
+
+// The page the game has opened instead of its own screen: alone in the window, whatever the layout of the screens.
+bool page_view(PageView& view) {
+    apply_native_screens();
+    const bool on = !g_replay.active && !card_over_game() && read_page(view);
+    if (!on) g_page.mouse = {};
+    g_page.shown = on;
+    return on;
+}
+
+void draw_page(const PageView& view) {
+    int w = 0, h = 0;
+    SDL_RendererLogicalPresentation mode = SDL_LOGICAL_PRESENTATION_DISABLED;
+    SDL_GetRenderLogicalPresentation(g_video.renderer, &w, &h, &mode);
+    SDL_SetRenderLogicalPresentation(g_video.renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+    ensure_ui();
+    ui::begin_overlay_frame(g_video.renderer);
+    const int area = show_page(view);
+    ui::end_overlay_frame(g_video.renderer);
+    SDL_SetRenderLogicalPresentation(g_video.renderer, w, h, mode);
+    g_page.mouse.clicked = false;
+    if (area >= 0) native_page_press(area);
+}
+
+// The page as a picture, for what shows the game while it is stopped (the pauses, a savestate's picture): nullptr
+// when it is not open. The caller destroys it.
+SDL_Texture* page_picture(int w, int h) {
+    PageView view;
+    if (!g_page.shown || g_app.headless || w <= 0 || h <= 0 || !page_view(view)) return nullptr;
+    SDL_Renderer* r = g_video.renderer;
+    SDL_Texture* picture = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, w, h);
+    if (!picture) return nullptr;
+    SDL_Texture* const before = SDL_GetRenderTarget(r);
+    const ui::PageMouse mouse = std::exchange(g_page.mouse, {});
+    SDL_SetRenderTarget(r, picture);
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+    SDL_RenderClear(r);
+    draw_page(view);
+    SDL_SetRenderTarget(r, before);
+    g_page.mouse = mouse;
+    SDL_SetTextureBlendMode(picture, SDL_BLENDMODE_NONE);
+    return picture;
+}
+
+SDL_Surface* page_surface(int w, int h) {
+    SDL_Texture* page = page_picture(w, h);
+    if (!page) return nullptr;
+    SDL_Renderer* r = g_video.renderer;
+    SDL_Texture* const before = SDL_GetRenderTarget(r);
+    SDL_SetRenderTarget(r, page);
+    SDL_Surface* out = SDL_RenderReadPixels(r, nullptr);
+    SDL_SetRenderTarget(r, before);
+    SDL_DestroyTexture(page);
+    return out;
+}
+
+// Taken when the game stops, shown under the pause and its menu instead of the DS screens.
+void keep_page() {
+    int w = 0, h = 0;
+    SDL_GetRenderOutputSize(g_video.renderer, &w, &h);
+    if (g_page.behind) SDL_DestroyTexture(g_page.behind);
+    g_page.behind = page_picture(w, h);
+}
+
+bool draw_kept_page() {
+    if (!g_page.behind) return false;
+    SDL_SetRenderLogicalPresentation(g_video.renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+    SDL_RenderTexture(g_video.renderer, g_page.behind, nullptr, nullptr);
+    return true;
+}
+
 void draw_imgui_overlays() {
+    PageView view;
+    const bool page = page_view(view);
+    if (page) draw_page(view);  // the notices go over it, the pictures and hints of the DS screens do not show
     constexpr double kVisibleS = 4.5, kSlideS = 0.35;
     const uint64_t now = SDL_GetTicksNS();
     if (g_video.banner && (now - g_video.banner_since) / 1e9 > kVisibleS) g_video.banner = nullptr;
@@ -6762,7 +6899,7 @@ void draw_imgui_overlays() {
     // Playing with the buttons: the hints of the screen shown now and the player they move.
     std::vector<std::pair<std::string, std::string>> hints;
     std::vector<std::array<float, 3>> markers;  // x, y, scale in the renderer's logical pixels, each copy of the screen
-    if (button_play_on() && !g_replay.active) {
+    if (button_play_on() && !g_replay.active && !page) {
         ButtonHint list[4];
         for (int i = 0, n = button_play_hints(list, 4); i < n; i++) hints.emplace_back(list[i].button, list[i].text);
         int tx, ty;
@@ -6777,7 +6914,7 @@ void draw_imgui_overlays() {
         }
     }
     std::vector<std::array<float, 5>> cursors;  // x, y, width, height, scale: the command under the cursor
-    if (int cx, cy, cw, ch; button_play_on() && !g_replay.active && button_play_cursor(cx, cy, cw, ch)) {
+    if (int cx, cy, cw, ch; button_play_on() && !g_replay.active && !page && button_play_cursor(cx, cy, cw, ch)) {
         for (const bool twice : {false, true}) {
             SDL_FRect r;
             if (!screen_rect(1, r, twice)) continue;
@@ -6793,7 +6930,7 @@ void draw_imgui_overlays() {
         SDL_FRect at, clip;
     };
     std::vector<ControlDraw> pictures;
-    if (!g_replay.active) {
+    if (!g_replay.active && !page) {
         // The small screen of the picture in picture hides what is under it on the large one.
         SDL_FRect small{};
         const int main = overlay_main();
@@ -7485,7 +7622,7 @@ void draw_dimmed_frame() {
     SDL_RenderClear(r);
     int ow = 0, oh = 0;
     SDL_GetRenderOutputSize(r, &ow, &oh);
-    if (g_video.screen[0] && ow > 0 && oh > 0) {
+    if (g_video.screen[0] && ow > 0 && oh > 0 && !draw_kept_page()) {
         int lw, lh;
         logical_size(lw, lh);
         if (lw > 0 && lh > 0) {
@@ -7618,6 +7755,7 @@ bool open_menu(bool over_pause = false) {
     g_in.in_menu = true;
     if (g_sub.window && g_in.focus.secondary && !g_in.focus.primary) SDL_RaiseWindow(g_video.window);
     ensure_ui();
+    if (!over_pause) keep_page();
     audio_pause();
     session_event("pause menu opened");
     DiscordPausedScope discord;
@@ -8460,6 +8598,7 @@ void run_pause() {
     constexpr uint64_t kDoubleTapNs = 350000000;
     g_in.want_pause = false;
     ensure_ui();
+    keep_page();
     audio_pause();
     session_event("game paused");
     DiscordPausedScope discord;
@@ -8531,7 +8670,7 @@ void run_pause() {
             apply_video_settings();
             SDL_SetRenderDrawColor(g_video.renderer, 0, 0, 0, 255);
             SDL_RenderClear(g_video.renderer);
-            draw_layout(0, 0, 1);
+            if (!draw_kept_page()) draw_layout(0, 0, 1);
         }
         ui::begin_frame();
         if (dimmed) draw_pause_label();
@@ -8729,6 +8868,7 @@ void read_test_environment() {
         g_sound.wav = open_file(fs_path(p), "wb");
         if (g_sound.wav) wav_header(g_sound.wav, 0);
     }
+    apply_native_screens();
     apply_interpolation();  // headless too (start_audio is only for a window)
 }
 
@@ -8826,22 +8966,45 @@ void dump_main_ram(const char* pattern) {
     std::fclose(f);
 }
 
+// The page of the window (native_page.h) in place of a BMP of the DS screens, at the window's size. False when none is
+// open: the screens are then what the game shows. Read afresh, since frames that are not presented do not update g_page.
+bool save_page_bmp(const std::string& path) {
+    PageView view;
+    if (g_app.headless || !g_video.renderer) {
+        if (read_page(view)) NTR_LOG("[host] %s: a page is open, only a window can draw it; these are the DS screens\n", path.c_str());
+        return false;
+    }
+    if (!page_view(view)) return false;
+    int w = 0, h = 0;
+    SDL_GetRenderOutputSize(g_video.renderer, &w, &h);
+    SDL_Surface* const page = page_surface(w, h);
+    if (!page) {
+        NTR_LOG("[host] %s: the open page could not be drawn; these are the DS screens\n", path.c_str());
+        return false;
+    }
+    if (!SDL_SaveBMP(page, path.c_str())) NTR_LOG("[host] cannot write %s\n", path.c_str());
+    SDL_DestroySurface(page);
+    return true;
+}
+
 // BMP captures asked for by the tests, the bot and F8.
 void write_captures(const uint32_t* top, int top_scale, const uint32_t* bottom, int bottom_scale,
                     const int* margins) {
     // As large as the 3D resolution, whatever each screen comes at.
     const int scale = std::max({top_scale, bottom_scale, gpu3d_scale()});
     if (g_auto.bmp_frames.count(g_clock.frame)) {  // the picture plus a state dump, like F8
-        save_bmp(with_frame(g_auto.bmp_pattern), top, top_scale, bottom, bottom_scale, scale, margins);
+        const std::string path = with_frame(g_auto.bmp_pattern);
+        if (!save_page_bmp(path)) save_bmp(path, top, top_scale, bottom, bottom_scale, scale, margins);
         debug_dump("screenshot");
         if (const char* ram = SDL_getenv("NTR_RAM_DUMP")) dump_main_ram(ram);
     }
     if (!g_auto.bot_bmp.empty()) {
-        save_bmp(g_auto.bot_bmp, top, top_scale, bottom, bottom_scale, 1, margins);
+        if (!save_page_bmp(g_auto.bot_bmp)) save_bmp(g_auto.bot_bmp, top, top_scale, bottom, bottom_scale, 1, margins);
         g_auto.bot_bmp.clear();
     }
     if (g_clock.frame == g_auto.dump_bmp_frame) {
-        save_bmp(with_frame(NTR_FILE_STEM "-%d.bmp"), top, top_scale, bottom, bottom_scale, scale, margins);
+        const std::string path = with_frame(NTR_FILE_STEM "-%d.bmp");
+        if (!save_page_bmp(path)) save_bmp(path, top, top_scale, bottom, bottom_scale, scale, margins);
     }
 }
 
@@ -9037,7 +9200,16 @@ void apply_cartridge_icon(SDL_Window* window) {
 
 }  // namespace
 
-void host_write_top_screen(const std::string& path, int width, int height) { write_top_screen(path, width, height); }
+void host_write_top_screen(const std::string& path, int width, int height) {
+    if (SDL_Surface* large = page_surface(width * 3, height * 3)) {
+        SDL_Surface* small = SDL_ScaleSurface(large, width, height, SDL_SCALEMODE_LINEAR);
+        const bool written = small && SDL_SavePNG(small, path.c_str());
+        SDL_DestroySurface(small);
+        SDL_DestroySurface(large);
+        if (written) return;
+    }
+    write_top_screen(path, width, height);
+}
 
 // ===========================================================================================
 // Public entry points

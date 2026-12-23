@@ -1,0 +1,389 @@
+// What the native screens share (native_game.h): the cartridge's files, the portraits, a player's sheet, and the hooks
+// that open a page in the place of a scene.
+#include "native_game.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <optional>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include <ntr/common.h>
+#include <ntr/ie1_sprite_sheet.h>
+#include <ntr/ie_mod_api.h>
+
+#include "art2d.h"
+#include "game_files.h"
+#include "game_text.h"
+#include "mod_hooks.h"
+
+namespace ntr {
+
+#ifdef NTR_NATIVE_SCREENS
+
+namespace native {
+
+namespace {
+
+const Page* const kPages[] = {&kTeamPage};
+
+// The scene manager: two stacks, one per screen (an entry per level: the scene before, now, next), the scenes' objects.
+constexpr uint32_t kSet = 0x0203E150u, kPush = 0x0203E194u, kPop = 0x0203E1D0u;
+constexpr uint32_t kSceneNow = 0x0203E290u, kSceneNext = 0x0203E2C0u;  // the first screen's scene: shown, to come
+// Where the scene manager itself looks for a scene to load: the return address of its call to the second routine, its
+// call to the first comes 12 bytes later. One copy in each overlay of a mode (0 the field, 1 the match, 2, 3 the
+// multiplayer menus, 4, 5, 14), all at the same place of memory; none has another such call at another's address.
+constexpr uint32_t kLoads[] = {0x020FE4E4u, 0x020FECC0u, 0x020FCF54u, 0x021026CCu, 0x020FCFA0u, 0x020FCFF8u, 0x020FE408u};
+constexpr uint32_t kKeys = 0x0203DE0Cu;  // the buttons given to the scene (manager, pressed, held), once a frame
+constexpr uint32_t kRepeated = 0x020C4758u;
+constexpr uint32_t kOurs = 0x100;        // a page's scene is the cartridge's with this
+// The looks of the shirts (12 bytes each) and the shirts with a cut for girls, 4 further.
+constexpr uint32_t kShirts = 0x020C45DCu, kGirlShirts = 0x02167B64u;
+// The level a technique has grown to (tables, roster entry, technique), 0 for one that does not grow.
+constexpr uint32_t kTechniqueLevel = 0x01FFEC40u;
+
+const int kOwner = 0;         // the hooks' owner in the registry (the runtime)
+bool g_on = false;            // [video] native_screens
+bool g_ready = false;         // the hooks are in place: without them the DS screens stay
+int g_area = -1;              // the area clicked, for the page's next frame
+int g_unrecorded = -1;        // the same, for the recording of the session
+const game::State* g_state = nullptr;
+
+struct Levels {  // the techniques' levels, asked of the game in the page's frame
+    uint32_t entry = 0;
+    uint16_t id[6] = {};
+    int level[6] = {};
+} g_levels;
+
+// Pages can be shown: asked for, hooked, and the game layer knows this cartridge.
+bool pages_on() {
+    if (!g_on || !g_ready) return false;
+    if (!g_state) g_state = game_state();
+    return g_state != nullptr;
+}
+
+uint32_t scenes() {
+    if (!g_state) g_state = game_state();
+    return g_state ? g_state->scenes() : 0;
+}
+
+uint32_t scene_entry(uint32_t screen) {  // the entry of the scene shown: +4 its number; 0 when there is none
+    const uint32_t manager = scenes(), depth = manager ? rd32(manager + 0x18u + 4 * screen) : 4;
+    return depth < 4 ? manager + 0x20u + depth * 0x18u + screen * 0xCu : 0;
+}
+
+// --- Files -------------------------------------------------------------------------------------------------------
+
+const std::vector<uint8_t>& file(const char* path) {
+    static std::unordered_map<std::string, std::vector<uint8_t>> files;
+    auto [at, fresh] = files.try_emplace(path);
+    if (fresh) {
+        if (const NitroFile* f = game_file_find(path)) at->second = game_file_read(f->id);
+        else NTR_LOG("[pages] no %s in the cartridge\n", path);
+    }
+    return at->second;
+}
+
+uint32_t le32(const uint8_t* p) { return p[0] | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
+uint16_t le16(const uint8_t* p) { return uint16_t(p[0] | p[1] << 8); }
+
+// An entry of a Level-5 pack (<name>.pkh the sorted ids, <name>.pkb the data): kind 0 has offset and size, kind 3 a
+// fixed size.
+std::vector<uint8_t> packed(const char* name, uint32_t id) {
+    const std::string base = std::string("/data_iz/face2d/") + name;
+    const std::vector<uint8_t>&head = file((base + ".pkh").c_str()), &data = file((base + ".pkb").c_str());
+    if (head.size() < 0x30) return {};
+    const uint16_t kind = le16(&head[0x12]), count = le16(&head[0x16]);
+    const size_t fixed = le32(&head[0x1C]), step = kind == 0 ? 12 : 4;
+    if ((kind != 0 && kind != 3) || head.size() < 0x30 + count * step) return {};
+    for (size_t lo = 0, hi = count; lo < hi;) {
+        const size_t mid = (lo + hi) / 2;
+        const uint8_t* e = &head[0x30 + mid * step];
+        const uint32_t here = le32(e);
+        if (here < id) lo = mid + 1;
+        else if (here > id) hi = mid;
+        else {
+            const size_t offset = kind == 0 ? le32(e + 4) : mid * fixed, size = kind == 0 ? le32(e + 8) : fixed;
+            if (offset > data.size() || size > data.size() - offset) return {};
+            return {data.begin() + ptrdiff_t(offset), data.begin() + ptrdiff_t(offset + size)};
+        }
+    }
+    return {};
+}
+
+// --- Portraits ---------------------------------------------------------------------------------------------------
+
+constexpr int kSide = 64;
+
+// A 64x64 picture of 16 colours (palette, tile map, tiles, sizes) laid over `out`, colour 0 clear.
+void lay(std::vector<uint16_t>& out, const std::vector<uint8_t>& packed_picture, const std::vector<uint8_t>& other_palette) {
+    std::vector<uint8_t> pac;
+    if (packed_picture.empty() || !online::ie1_lz10_decompress(packed_picture.data(), packed_picture.size(), pac)) return;
+    if (pac.size() < 0x24 || le32(&pac[0]) < 3) return;
+    const uint32_t palette = le32(&pac[4]), tiles = le32(&pac[0x14]), bytes = le32(&pac[0x18]);
+    if (bytes != kSide * kSide / 2 || tiles > pac.size() || bytes > pac.size() - tiles || palette + 32u > pac.size()) return;
+    const uint8_t* colours = other_palette.size() >= 32 ? other_palette.data() : &pac[palette];
+    for (int i = 0; i < kSide * kSide; i++) {
+        const uint8_t v = pac[tiles + size_t(i / 2)] >> (i & 1 ? 4 : 0) & 15;
+        const int x = i / 64 % 8 * 8 + i % 8, y = i / 512 * 8 + i / 8 % 8;
+        if (v) out[size_t(y * kSide + x)] = uint16_t((le16(colours + v * 2) & 0x7FFF) | art2d::kDrawn);
+    }
+}
+
+// The picture six times larger, its outlines redrawn (art2d.h), RGBA with the edges' cover in the alpha.
+TeamPicture enlarge(const std::vector<uint16_t>& in) {
+    constexpr int k = kTeamPictureSize / kSide;
+    auto out = std::make_shared<std::vector<uint32_t>>(size_t(kTeamPictureSize) * kTeamPictureSize);
+    struct Colour {
+        float r, g, b, a;
+    };
+    auto of = [](uint16_t c) {
+        auto part = [&](int s) { return float(c >> s & 31) * 255.0f / 31.0f; };
+        return c & art2d::kDrawn ? Colour{part(0), part(5), part(10), 1} : Colour{0, 0, 0, 0};
+    };
+    for (int y = 0; y < kSide; y++) {
+        for (int x = 0; x < kSide; x++) {
+            const uint16_t* p = &in[size_t(y * kSide + x)];
+            const art2d::Corners cuts = art2d::find_corners(p, x, y, kSide, kSide);
+            for (int i = 0; i < k * k; i++) {
+                Colour c = of(*p);
+                for (int q = 0; cuts && q < 4; q++) {
+                    const uint32_t cut = art2d::cut_of(cuts, q);
+                    if (!cut) continue;
+                    const Colour n = of(art2d::from_row(cuts, q) ? p[art2d::side_y(q) * kSide] : p[art2d::side_x(q)]);
+                    const float w = float(art2d::cover(k, cut, q)[i]) / 256.0f, a = c.a * (1 - w) + n.a * w;
+                    if (a <= 0) continue;
+                    auto mix = [&](float u, float v) { return (u * c.a * (1 - w) + v * n.a * w) / a; };
+                    c = {mix(c.r, n.r), mix(c.g, n.g), mix(c.b, n.b), a};
+                }
+                auto byte = [](float v) { return uint32_t(std::clamp(v + 0.5f, 0.0f, 255.0f)); };
+                (*out)[size_t((y * k + i / k) * kTeamPictureSize + x * k + i % k)] =
+                    byte(c.r) | byte(c.g) << 8 | byte(c.b) << 16 | byte(c.a * 255) << 24;
+            }
+        }
+    }
+    return out;
+}
+
+// --- The hooks ---------------------------------------------------------------------------------------------------
+
+// The scene manager gives the buttons to the scene: a page has no object there, it takes them here.
+int keys_before(IeHookCall* call, void*) {
+    const uint32_t manager = scenes();
+    if (!manager || call->args[0] != manager || rd8(manager + 0x88u)) return IE_HOOK_CONTINUE;
+    for (const Page* page : kPages) {
+        if (!page_open(page->scene)) continue;
+        if (rd8(manager + 4) || rd8(manager + 5)) return IE_HOOK_CONTINUE;  // on its way to another scene
+        const Game game{*reinterpret_cast<Cpu*>(call->cpu)};
+        const int area = std::exchange(g_area, -1);
+        if (pages_on()) {
+            page->frame(game, {uint16_t(call->args[1]), rd16(kRepeated), area});
+        } else {  // a savestate of the page, with the DS screens asked for now
+            page->off(game);
+            wr32(kKept, 0);
+            leave_page(game, page->scene, page->scene);
+        }
+        break;
+    }
+    return IE_HOOK_CONTINUE;
+}
+
+// The game asks for a scene that has a page: the page instead.
+int scene_before(IeHookCall* call, void*) {
+    if (!pages_on() || call->args[0] != scenes()) return IE_HOOK_CONTINUE;
+    for (const Page* page : kPages)
+        if (call->args[2] == page->scene && page->wanted()) reinterpret_cast<Cpu*>(call->cpu)->r[2] = page->scene | kOurs;
+    return IE_HOOK_CONTINUE;
+}
+
+// The game asks which scene shows or comes: the cartridge's. The field looks it up as it ends in the list of the menus
+// it comes back from; with a scene it does not know it would start over as on a new map, and close its menu. The scene
+// manager asks with the same routines: it gets the page's own number, or it would load the cartridge's screen.
+int scene_asked(IeHookCall* call, void*) {
+    Cpu& c = *reinterpret_cast<Cpu*>(call->cpu);
+    for (const uint32_t loads : kLoads)
+        if (c.r[14] == loads || c.r[14] == loads + 12) return IE_HOOK_CONTINUE;  // neither routine changes r14
+    uint32_t& scene = c.r[0];
+    for (const Page* page : kPages)
+        if (scene == (page->scene | kOurs)) scene = page->scene;
+    return IE_HOOK_CONTINUE;
+}
+
+}  // namespace
+
+const game::State& state() { return *g_state; }
+uint32_t at(game::Symbol symbol) { return g_state->cartridge()[symbol]; }
+
+bool page_open(uint32_t scene) {
+    const uint32_t manager = scenes(), top = scene_entry(0), bottom = scene_entry(1);
+    return top && bottom && rd32(top + 4) == (scene | kOurs) && rd32(bottom + 4) == (scene | kOurs) && !rd32(manager + 0x80u) &&
+           !rd32(manager + 0x84u);
+}
+
+bool page_shown(uint32_t scene) { return pages_on() && page_open(scene); }
+
+void leave_page(const Game& game, uint32_t scene, uint32_t to) {
+    // To the rest of the game the scene that ends is the cartridge's: the field's menu asks which was the last to know
+    // where its own list was.
+    const uint32_t manager = scenes();
+    for (uint32_t screen = 0; screen < 2; screen++) wr32(scene_entry(screen) + 4, scene);
+    for (uint32_t screen = 0; screen < 2; screen++) {
+        if (to) game(kSet, {manager, screen, to});
+        else game(kPop, {manager, screen});
+    }
+}
+
+void fade_out(const Game& game) { game(0x02133A24u, {kFadeFrames}); }
+
+void sound(const Game& game, uint32_t number) {
+    if (number) game(0x0203B560u, {at(game::Symbol::sound_manager), number});
+}
+
+void refresh_team(const Game& game) { game(0x0207DD4Cu, {tables(), rd8(asked() + 0x68u), 0, 0}); }
+
+void read_stats(const Game& game, uint32_t entry, int16_t (&stats)[8]) {
+    constexpr uint32_t kinds[8] = {0x25, 0x1E, 0x1F, 0x21, 0x20, 0x22, 0x24, 0x23};
+    for (int k = 0; k < 8; k++) stats[k] = int16_t(game(0x020810A0u, {tables(), entry, kinds[k], 0}));
+}
+
+std::string letters_at(uint32_t address, size_t size) {
+    uint8_t bytes[64];
+    size = std::min(size, sizeof bytes);
+    for (size_t i = 0; i < size; i++) bytes[i] = rd8(address + uint32_t(i));
+    return game_text(bytes, size);
+}
+
+std::string item_name(uint32_t item) {
+    const uint32_t name = state().item_name_at(item);
+    return name ? letters_at(name, 32) : std::string();
+}
+
+void read_sheet(uint32_t entry, TeamView& v) {
+    const std::optional<game::Person> who = state().person(entry);
+    if (!who) return;
+    v.full_name = letters_at(who->name_at, 32);
+    v.girl = who->girl;
+    v.element = who->element;
+    v.number = who->number;
+    v.experience = who->xp;
+    v.fp_max = who->fp_max, v.tp_max = who->tp_max;
+    v.fp = std::min<int>(who->fp, v.fp_max), v.tp = std::min<int>(who->tp, v.tp_max);
+    v.boots = item_name(who->boots);
+    for (int i = 0; i < 2; i++) v.accessories[i] = item_name(who->accessories[i]);
+    v.profile = native_text("/data_iz/logic/fr/unitbase.STR", size_t(who->profile) * 128, 160);
+    for (int i = 0; i < 6; i++) {
+        const uint16_t id = who->techniques[i];
+        const std::optional<game::Technique> known = state().technique(id);
+        if (!known) {
+            v.unknown += i < 4;
+            continue;
+        }
+        TeamTechnique t;
+        t.name = native_text("/data_iz/logic/fr/command.STR", size_t(known->line) * 32, 32);
+        t.kind = known->kind;
+        t.cost = known->cost;
+        t.blocks = known->blocks;
+        if (known->growth >= 1 && known->growth <= 3 && g_levels.entry == entry && g_levels.id[i] == id) t.level = g_levels.level[i];
+        v.techniques.push_back(std::move(t));
+    }
+}
+
+void ask_levels(const Game& game, uint32_t entry) {
+    const std::optional<game::Person> who = state().person(entry);
+    Levels now;
+    if (who) {
+        now.entry = entry;
+        std::copy(std::begin(who->techniques), std::end(who->techniques), now.id);
+    }
+    if (now.entry == g_levels.entry && std::memcmp(now.id, g_levels.id, sizeof now.id) == 0) return;
+    for (int i = 0; i < 6; i++)
+        if (now.id[i]) now.level[i] = int(game(kTechniqueLevel, {tables(), entry, now.id[i]}));
+    g_levels = now;
+}
+
+}  // namespace native
+
+using namespace native;
+
+void native_pages_enable(bool on) { g_on = on; }
+void native_page_press(int area) { g_area = g_unrecorded = area; }
+int native_page_clicked() { return std::exchange(g_unrecorded, -1); }
+
+void native_pages_install_hooks() {
+    static bool done = false;
+    if (done || modhooks::locked()) return;
+    done = true;
+    g_ready = true;
+    struct Hook {
+        uint32_t address;
+        int kind;
+        IeHookFn fn;
+    };
+    const Hook hooks[] = {{kKeys, IE_HOOK_PRE, keys_before},        {kPush, IE_HOOK_PRE, scene_before},
+                          {kSet, IE_HOOK_PRE, scene_before},        {kSceneNow, IE_HOOK_POST, scene_asked},
+                          {kSceneNext, IE_HOOK_POST, scene_asked}};
+    for (const auto& [address, kind, fn] : hooks) {
+        char where[16];
+        std::snprintf(where, sizeof where, "0x%08x", unsigned(address));
+        modhooks::Target target;
+        std::string error;
+        if (modhooks::resolve(where, target, error) && modhooks::add(&kOwner, target, kind, fn, nullptr) >= 0) continue;
+        NTR_LOG("[pages] no hook on %s %s\n", where, error.c_str());
+        g_ready = false;
+    }
+}
+
+std::string native_text(const char* path, size_t offset, size_t size) {
+    const std::vector<uint8_t>& f = file(path);
+    return offset < f.size() ? game_text(f.data() + offset, std::min(size, f.size() - offset)) : std::string();
+}
+
+// The shirt of the team in its colours, the head over it, as overlay 86 finds them.
+void native_portrait(uint32_t entry, PageTeam team, TeamPlayer& out) {
+    const game::State* game = game_state();
+    const std::optional<game::Person> who = game ? game->person(entry) : std::nullopt;
+    const uint32_t shirts = rd32(kShirts);
+    if (!who || !valid(shirts)) return;
+    const game::Shirt worn = game->shirt(team == PageTeam::Ours ? 0 : 1);
+    uint32_t shirt = worn.line, variant = 0;
+    if (rd8(shirts + shirt * 12 + 0xAu)) variant = (worn.home ? 0u : 2u) + (who->other_shirt ? 1u : 0u);
+    if (who->girl) {
+        for (uint32_t i = 0; i < 8; i++) {
+            if (rd32(kGirlShirts + 4 * i) != shirt) continue;
+            shirt += 4;
+            break;
+        }
+    }
+    const uint32_t look = shirts + (shirt + variant) * 12;
+    const uint32_t head = who->head * 100u, colours = rd16(look + 2);
+    const uint32_t body = rd8(look) * 1000000u + rd8(look + 1) * 10000u + who->neck * 100u + who->build;
+    static std::unordered_map<uint64_t, std::pair<uint32_t, TeamPicture>> made;  // by head, body and colours
+    const uint64_t key = uint64_t(head) << 40 ^ uint64_t(body) << 12 ^ colours;
+    auto kept = made.find(key);
+    if (kept == made.end()) {
+        if (made.size() >= 128) made.clear();  // 75 MB at most; what is shown is made again
+        std::vector<uint16_t> picture(size_t(kSide) * kSide);
+        lay(picture, packed("fab", body), packed("ppu", colours));
+        lay(picture, packed("fac", head), {});
+        static uint32_t ids = 0;
+        kept = made.emplace(key, std::pair{++ids, enlarge(picture)}).first;
+    }
+    out.picture_id = kept->second.first;
+    out.picture = kept->second.second;
+}
+
+#else
+
+void native_pages_enable(bool) {}
+void native_pages_install_hooks() {}
+void native_page_press(int) {}
+int native_page_clicked() { return -1; }
+void native_portrait(uint32_t, PageTeam, TeamPlayer&) {}
+std::string native_text(const char*, size_t, size_t) { return {}; }
+
+#endif
+
+}  // namespace ntr

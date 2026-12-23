@@ -26,6 +26,7 @@
 
 #include <ntr/achievements.h>
 #include <ntr/match_stats.h>
+#include <ntr/native_team.h>
 #include <ntr/speedrun.h>
 #include <ntr/ui.h>
 
@@ -3473,6 +3474,7 @@ void shutdown() {
         if (texture) SDL_DestroyTexture(texture);
     }
     g_png_textures.clear();
+    native_kit_forget();
     ImGui_ImplSDLRenderer3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();
@@ -6525,5 +6527,8 @@ SDL_Joystick* attach_virtual_gamepad(const std::string& type_name) {
     const SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
     return id ? SDL_OpenJoystick(id) : nullptr;
 }
+
+#include "native_kit.h"
+#include "team_page.h"
 
 }  // namespace ntr::ui

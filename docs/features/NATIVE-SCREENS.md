@@ -1,0 +1,106 @@
+# Native screens
+
+A screen of the game drawn as **one page of the window**, at its real resolution, instead of two enlarged 256 × 192
+pictures. The first one is the team's **Players** screen of IE2 (French cartridges).
+
+Off by default and not in the menus: `native_screens = true` under `[video]` in the game's settings file
+(`ie2firestorm.ini`), or the environment variable `NTR_NATIVE_SCREENS=1` (`0` turns it off whatever the file says).
+Without it nothing changes. Once finished it will be on for everyone, without a setting.
+
+## What it is
+
+The DS screen (overlays 34 and 86) **does not run**: when the game asks for that scene, the scene manager gets a scene
+number no table knows, no overlay is loaded, and the page opens in its place. It has its own rules
+(`runtime/src/team_rules.h`: who may change place, the swap, the sorts, the exclusion, what each button does), keeps its
+state in the game's memory (savestates and the rewind have it) and, on closing, writes the places back with the game's
+own library of the roster and the team. That library is the game's, not a screen.
+
+While the page is open, the pause menu, the pause, the picture of a savestate, the screenshot shortcut and the
+captures of the bot and the tests (`shot`, `NTR_SCREENSHOT`, F8) show the page, not the DS screens. Only a window draws it: run
+without one (`drive.py` without `NTR_WINDOW=1`), a capture still holds the DS screens, and the log says that a page was
+open.
+
+Still the DS's screens: Equipment, Techniques and Items (opened from Options, they come back to the page). The DS
+"Players" screen also stays when the game opens it for another use (choose a player...), on the phone layout and online.
+Tried on French Firestorm only; French Blizzard is built from the same code but was not tried. IE1 and the other
+languages: not done.
+
+## Compared with the cartridge
+
+`tools/bot/team_compare.py` plays the same random buttons on the DS screen and on the page, from the same savestate
+(swaps, sorts, exclusions, the reserve, the options' screens and back; every other sequence also draws the flags that
+forbid to move a player), compares after each button what the screen holds, then, back on the field, the roster, the
+team's tables and the game's flags byte by byte.
+
+What always differs, page or not: the play time (`020CA84C`, and `0x46D1` of the save with the header's checksums) and a
+counter of the field (`020FA214`). The cartridge sorts a few places a frame, several seconds for a full club: the tool
+waits for it, the page sorts at once.
+
+`tools/bot/players_page.py` is the short check, half a minute: the page opens in the place of the DS screen, its sounds
+are found, B goes back to the menu; pictures of both.
+
+## The parts
+
+Shared by every screen:
+
+| File | Role |
+|---|---|
+| `runtime/src/native_game.h`, `.cpp` | the list of the pages, the hooks that open one in the place of a scene, the state a page keeps in the game's memory (with a version number), calls of the game's library, faces, texts, a player's sheet |
+| `runtime/include/ntr/native_page.h` | what the host and the other screens use: on or off, a click, `native_portrait`, `native_text` |
+| `runtime/ui/native_kit.h` | the drawing: `KitFrame` (ground, tabs, keys of the last line), `kit_ground`, `kit_gauge`, `kit_menu`, `kit_question`, `kit_tag`, `kit_picture`, `kit_text`, `kit_zone` |
+| `runtime/game/state.h` | where the data is, on each cartridge: `roster_entry`, `person`, `technique`, `shirt`... |
+| `runtime/src/game_text.h` | the game's letters to Unicode |
+| `host.cpp`: `page_view`, `page_event`, `draw_page` | the whole window, the mouse, the wheel, the pause |
+| `tools/bot/team_compare.py` | the comparison with the DS screen |
+
+Each screen's own (Players here):
+
+| File | Role |
+|---|---|
+| `runtime/src/team_rules.h` | the rules, no memory of the game: tested alone |
+| `runtime/src/native_team.cpp` | `wanted`, `frame` and `off` of its line in the list; reading, writing back |
+| `runtime/include/ntr/native_team.h` | the data of the page (`TeamView`), the areas |
+| `runtime/ui/team_page.h` | the drawing, with the kit |
+
+A new page: those four files, its `native::Page` in the list of `native_game.cpp`, and its line in `read_page` and
+`show_page` (`host.cpp`). A page's state goes up one version when its structure changes: a savestate made before then
+opens the page afresh.
+
+A click is part of a recorded session: `PAGE@<area>` beside the buttons and `TOUCH@x,y`, also accepted by `NTR_INPUT`.
+
+Method: read the overlay's create, keys and destroy routines; write the rules as a header without the game; replay the
+DS screen's traces through it; only then open the page instead of the scene.
+
+## Measured (Linux, Xeon 2.1 GHz, release build, 1280 × 720 window without a graphics card)
+
+| What | Value |
+|---|---|
+| Reading the game, each picture | 0.02 to 0.03 ms on average |
+| Laying out the page, each picture | 0.18 to 0.26 ms on average (the graphics card's work is not counted) |
+| First picture, 12 portraits to unpack | 35 ms, once: two pictures late |
+| A page of the reserve seen for the first time | 6 ms, once |
+| Code | 891 lines, and 58 in `host.cpp` |
+| Texts | 47 new, in 6 languages |
+| Work | about 1 h 40, of which 50 minutes to understand the DS screen |
+
+If the first picture ever feels late: unpack one portrait per picture, or start when the field menu opens.
+
+## What the next screens would cost
+
+The part that costs is understanding a screen's rules, and that follows the size of its own program. Measured: which
+overlay each entry of the field menu loads, and its size (overlays 94, 97 and 86, or 85 for the index, are shared).
+
+| Screen | Overlay | Size | Beside Players | Already there | To write |
+|---|---|---|---|---|---|
+| **Players** (done) | 34 | 36.5 KB | 1 | | |
+| Items | 49 | 20.2 KB | 0.55 | list, tabs, footer | the item pictures, use on a player |
+| Equipment | 46 | 27.4 KB | 0.75 | the player's sheet, gear names | the choice of an item, the change of statistics |
+| Player index | 42 | 33.2 KB | 0.9 | list, portraits, sheet | searches by letter and by place |
+| Techniques | 53 | 40.1 KB | 1.1 | tags, costs, levels | the order, what a technique does |
+| Formation | 47 | 43.5 KB | 1.2 | portraits, sheet, swap | the pitch, the bench, the saved formations |
+
+"Beside Players" is the ratio of the sizes, not a promise of hours. Items and Equipment first: they are the smallest, and
+with Techniques they complete the Options menu, so a player no longer meets a DS screen from this page.
+
+Another language of the same game costs its addresses (`NTR_BP_SHIFT` moves the main program; the overlays have to be
+checked one by one) and its letters (`game_text.h`).

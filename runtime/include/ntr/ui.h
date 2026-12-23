@@ -13,6 +13,7 @@
 #include <ntr/common.h>
 #include <ntr/control_words.h>
 #include <ntr/mod_settings.h>
+#include <ntr/native_team.h>
 
 struct ImFont;
 
@@ -198,6 +199,15 @@ void stylus_used(bool used);
 bool stylus_used_last();
 // The command under the cursor of the buttons (a duel, a shot...): a yellow frame around it.
 void command_cursor(float x, float y, float w, float h, float scale);
+
+// The game's "Players" screen as one page over the whole window (native_team.h), between begin_overlay_frame and
+// end_overlay_frame, with the mouse in output pixels. Returns the game's touch area that was clicked, -1 for none.
+struct PageMouse {
+    float x = 0, y = 0;
+    bool inside = false, clicked = false;
+};
+int team_page(Config& config, SDL_Renderer* renderer, const TeamView& view, const PageMouse& mouse);
+void native_kit_forget();  // its textures (made again when needed)
 void slow_notice(int from, int to, float shown, bool below_popup);
 
 // Online chat: a message the server refused or a mute, at the top centre of an overlay frame.

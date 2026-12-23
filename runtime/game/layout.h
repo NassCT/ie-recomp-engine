@@ -29,6 +29,7 @@ enum class Symbol : uint8_t {
     sound_manager,
     roster,
     app,
+    screen_asked,
     none,
 };
 inline constexpr size_t kSymbolCount = size_t(Symbol::none);
