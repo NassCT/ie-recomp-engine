@@ -141,7 +141,8 @@ class Wave10StaticAndHygieneTest(unittest.TestCase):
         self.assertIn("plan_vsync(", body)
         self.assertIn("plan.cadence_sync", body)
         self.assertIn("g_clock.pacer.configure(plan.period_ns, plan.locked, div, plan.cadence_sync, plan.refresh_ns)", body)
-        self.assertIn("g_clock.pacer.pre_present_sleep_ns(before, fast_forward())", host)
+        self.assertIn("g_clock.pacer.pre_present_sleep_ns(before, runs_free())", host)
+        self.assertIn("bool runs_free() { return fast_forward() ||", host)
 
     def test_dsm02_pip_wheel_debounce_and_cached_getenv(self) -> None:
         host = (ROOT / "runtime" / "src" / "host.cpp").read_text(encoding="utf-8")
