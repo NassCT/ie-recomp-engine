@@ -2671,8 +2671,8 @@ void test_online_boot() {
            "start: shifted data, same main code");
     expect(s2.ie2 && !sf.ie2 && s2.name_offset == 0x4B0 && sf.name_offset == 0x4AC, "start: IE2's own offsets");
 
-    expect(sf.event_run_fn == 0x0214A11Cu && se.event_run_fn == 0x02149BBCu && ss.event_skip_fn == 0x0214BD60u && s2.event_run_fn == 0,
-           "start: the event commands, in overlay 15; not in IE2");
+    expect(sf.event_run_fn == 0x0214A11Cu && se.event_run_fn == 0x02149BBCu && ss.event_skip_fn == 0x0214BD60u && s2.event_run_fn == 0x0214BA0Cu && s2.event_skip_fn == 0x0214D874u,
+           "start: the event commands, in overlay 15");
 
     // The cartridge's notices before the opening's movie (script 92010100), and nothing else.
     const auto notice = [](std::vector<uint16_t> ops) {
@@ -2680,6 +2680,9 @@ void test_online_boot() {
     };
     const std::vector<uint16_t> opening = {0x2001, 0x3002, 0x3002, 0x2002, 0x2001, 0x3002, 0x2002, 0x3010, 0x3011};
     for (size_t k = 0; k < 7; k++) expect(notice({opening.begin() + long(k), opening.end()}), "start: each command of the notices is passed over");
+    const std::vector<uint16_t> opening2 = {0x202C, 0x3002, 0x3002, 0x202D, 0x202C, 0x3002, 0x3002, 0x202D, 0x3010, 0x40B8};
+    for (size_t k = 0; k < 8; k++) expect(notice({opening2.begin() + long(k), opening2.end()}), "start: IE2's notices too");
+    expect(!notice({0x202C, 0x3002, 0x202D, 0x3004}), "start: a small scene of the story stays");
     expect(!notice({0x3010, 0x3011}) && !notice({0x3011}), "start: the movie and the scene play");
     expect(!notice({0x3002, 0x3010}), "start: a wait before a movie stays");
     expect(!notice({0x2001, 0x3002, 0x2002, 0x301D}) && !notice({0x2001, 0x3002}), "start: a picture of a scene stays");

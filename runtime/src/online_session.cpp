@@ -322,6 +322,7 @@ void online_session_frame(online::OnlineSessionController& link, const OnlineSes
 
 bool online_session_on() { return g_s.link.active(); }
 bool online_session_playing() { return g_s.link.playing(); }
+bool online_session_server_empty() { return g_s.link.server_empty(); }
 bool online_session_settled() { return g_s.link.settled() && !g_s.moment_pending && !g_s.moment_wanted; }
 bool online_session_wants_full() { return g_s.link.wants_full(now_ms()) && !g_s.moment_pending; }
 void online_session_ask_full() { g_s.link.want_full(); }

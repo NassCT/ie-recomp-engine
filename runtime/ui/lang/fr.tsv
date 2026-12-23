@@ -746,3 +746,9 @@ The game's data is not the one of the original cartridge, so the game did not st
 The game package was changed or is damaged. Delete it, then prepare the game again from your cartridge. Your online progress is safe.	Le paquet du jeu a été modifié ou est abîmé. Supprime-le, puis prépare à nouveau le jeu avec ta cartouche. Ta progression en ligne est intacte.
 This version of the game is too old to play online. Update it in the launcher.	Cette version du jeu est trop ancienne pour jouer en ligne. Mets-la à jour dans le launcher.
 the .zip holds too much (over 2 GB unpacked)	le .zip contient trop de données (plus de 2 Go une fois ouvert)
+The connection does not answer…	La connexion ne répond plus…
+starts once you can walk around	commence dès que tu peux te déplacer
+Your game is kept on the server as you play. Next time, you can go on from where you quit.	Ta partie est gardée sur le serveur pendant que tu joues. La prochaine fois, tu pourras reprendre là où tu as quitté.
+Your game is kept on the server once you can walk around. If you quit before that, the opening starts again.	Ta partie est gardée sur le serveur dès que tu peux te déplacer. Si tu quittes avant, l'ouverture recommence.
+Close the game? Next time, you can go on from this moment.	Fermer le jeu ? La prochaine fois, tu pourras reprendre à ce moment.
+Close the game? The opening will start again next time.	Fermer le jeu ? L'ouverture recommencera la prochaine fois.

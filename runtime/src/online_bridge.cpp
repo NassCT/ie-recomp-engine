@@ -4646,6 +4646,7 @@ struct OnlineBridge::Impl {
     std::atomic<uint64_t> recv_dropped{0};
     std::atomic<uint64_t> decode_rejected{0};
     std::atomic<int64_t> last_rtt_ms{-1};
+    std::atomic<uint64_t> last_heard_ms{0};  // monotonic_ms of the last bytes read, 0 before
 
     explicit Impl(std::atomic<OnlineState>& st,
                   std::unique_ptr<MatchSessionClient> existing_match = nullptr)
@@ -4817,6 +4818,7 @@ struct OnlineBridge::Impl {
             state.store(OnlineState::Disconnected, std::memory_order_release);
             return;
         }
+        last_heard_ms.store(monotonic_ms(), std::memory_order_relaxed);  // its answer; the first messages may be in it
 
         state.store(OnlineState::Authenticating, std::memory_order_release);
         NTR_LOG("[online] authenticating with gateway\n");
@@ -4933,6 +4935,7 @@ struct OnlineBridge::Impl {
                 if (rr == TransportIoResult::Ok && got > 0) {
                     read_any = true;
                     bytes_received.fetch_add(got, std::memory_order_relaxed);
+                    last_heard_ms.store(monotonic_ms(), std::memory_order_relaxed);
                     if (!decoder.append(rx_chunk, got)) {
                         NTR_LOG("[online] oversized frame rejected; closing transport\n");
                         const uint8_t code[2] = {0x03, 0xF1};  // 1009 Message Too Big
@@ -4945,6 +4948,13 @@ struct OnlineBridge::Impl {
                 if (rr == TransportIoResult::WouldBlock) break;
                 read_eof = true;
                 break;
+            }
+
+            if (options.keepalive_interval_ms > 0 && options.dead_peer_ms > 0 &&
+                state.load(std::memory_order_acquire) == OnlineState::Connected &&
+                monotonic_ms() - last_heard_ms.load(std::memory_order_relaxed) > options.dead_peer_ms) {
+                NTR_LOG("[online] nothing from the gateway for %u s: connection closed\n", options.dead_peer_ms / 1000);
+                read_eof = true;
             }
 
             // 5. Decode and dispatch any complete WebSocket frames.
@@ -5387,6 +5397,11 @@ OnlineStats OnlineBridge::stats() const noexcept {
     s.recv_dropped = impl_->recv_dropped.load(std::memory_order_relaxed);
     s.decode_rejected = impl_->decode_rejected.load(std::memory_order_relaxed);
     s.last_rtt_ms = impl_->last_rtt_ms.load(std::memory_order_relaxed);
+    if (const uint64_t heard = impl_->last_heard_ms.load(std::memory_order_relaxed);
+        heard != 0 && impl_->options.keepalive_interval_ms > 0) {
+        const uint64_t now = monotonic_ms();
+        s.quiet_ms = now > heard ? now - heard : 0;
+    }
     return s;
 }
 
@@ -5499,6 +5514,7 @@ bool parse_social_state(std::string_view json, SocialState& out) {
         if (req_string(e, "id", f.id) && req_string(e, "character_id", f.character_id) && req_string(e, "name", f.name) &&
             opt_bool(e, "online", false, f.online) && opt_nullable_uint(e, "map_id", f.map_id) &&
             opt_nullable_uint(e, "channel_id", f.channel_id)) {
+            req_string(e, "game", f.game);
             st.friends.push_back(std::move(f));
         }
     });

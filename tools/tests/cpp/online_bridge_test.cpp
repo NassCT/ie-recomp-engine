@@ -1192,7 +1192,31 @@ void test_wss_custom_transport_factory() {
         expect(!bridge.is_active(), "wss mock: dormant after stop");
     }
 
-    // 2. wss:// Queued path (server capacity full).
+    // 2. A server that goes silent: counted, then the connection is closed (a cable pulled out).
+    {
+        OnlineBridge bridge;
+        OnlineConfig cfg;
+        cfg.server_url = "wss://online.example.org/v1/online/ws";
+        cfg.ticket = "iet_NEVER_LEAK_THIS_SECRET_TICKET_XYZ";
+        OnlineBridgeOptions opts;
+        opts.keepalive_interval_ms = 50;
+        opts.dead_peer_ms = 600;
+        opts.transport_factory = [](const ParsedServerUrl&) { return std::make_unique<MockTlsTransport>(false, false); };
+        expect(bridge.start(cfg, opts), "silent server: start succeeds");
+        bool connected = false, silent = false, closed = false;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(6);
+        while (std::chrono::steady_clock::now() < deadline && !closed) {
+            const OnlineState st = bridge.state();
+            connected = connected || st == OnlineState::Connected;
+            silent = silent || (st == OnlineState::Connected && bridge.stats().quiet_ms > 200);
+            closed = connected && st == OnlineState::Disconnected;
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        expect(connected && silent && closed, "silent server: seen, then closed so that the game reconnects");
+        bridge.stop();
+    }
+
+    // 3. wss:// Queued path (server capacity full).
     {
         OnlineBridge bridge;
         OnlineConfig cfg;
@@ -2146,13 +2170,13 @@ void test_state_messages() {
 // Friends, blocks and reports asked to the launcher (docs/online/IE1-SOCIAL.md).
 void test_social_messages() {
     SocialState st;
-    expect(parse_social_state(R"({"friends":[{"id":"f1","character_id":"c1","name":"Axel","online":true,"map_id":4,"channel_id":2},)"
+    expect(parse_social_state(R"({"friends":[{"id":"f1","character_id":"c1","name":"Axel","online":true,"map_id":4,"channel_id":2,"game":"ie2"},)"
                               R"({"id":"f2","name":"no character"},{"id":"f3","character_id":"c3","name":"Nelly","online":false,"map_id":null}],)"
                               R"("incoming_requests":[{"id":"r1","character_id":"c4","name":"Jude"}],"outgoing_requests":[],)"
                               R"("club":{"id":"k","name":"Raimon","tag":"RAI"},"blocked":["c9",7]})", st),
            "social: the lists are read");
     expect(st.friends.size() == 2 && st.friends[0].map_id == 4u && st.friends[0].channel_id == uint16_t(2) && st.friends[0].online &&
-               !st.friends[1].map_id && st.friends[1].name == "Nelly",
+               !st.friends[1].map_id && st.friends[1].name == "Nelly" && st.friends[0].game == "ie2" && st.friends[1].game.empty(),
            "social: an incomplete friend is left out");
     expect(st.incoming.size() == 1 && st.incoming[0].id == "r1" && st.outgoing.empty(), "social: requests");
     expect(st.club && st.club->tag == "RAI" && st.blocked == std::vector<std::string>{"c9"}, "social: club and blocked characters");

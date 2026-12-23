@@ -4850,14 +4850,17 @@ void retexture_local_leader(const online::Ie1OverworldSnapshot& local, const std
         return a;
     }();
     const online::Ie1Avatar& self = g_online.is_active() ? g_online.local_avatar() : test_self;
-    if (!self.present() || layers.empty()) return;
-    const online::Ie1CharacterSprite* sp = g_looks.get_avatar(self);
+    // The look the others see too; the leader of the story is drawn as the game does.
+    const uint16_t look = g_online.is_active() && g_online.local_look() != online::kDefaultLook ? g_online.local_look() : 0;
+    if ((!self.present() && look == 0) || layers.empty()) return;
+    uint64_t look_key = 0;
+    const online::Ie1CharacterSprite* sp = g_looks.get_for(self, look, look_key);
     if (!sp) return;
     const int anim = online::ie1_sprite_anim_index(local.dir, local.anim);
     const uint64_t t60 = g_clock.frame * (local.anim == 2 ? 3 : 2) / 2;
     const int fid = sp->frame_id(anim, t60);
     if (fid < 0) return;
-    const uint64_t key = (self.hash() << 16) ^ uint64_t(uint32_t(fid));
+    const uint64_t key = look_key ^ uint64_t(uint32_t(fid));
     const uint32_t teximage = layers[0].teximage;
     uint16_t tex = gpu3d_host_texture_add(teximage, nullptr, 0, key);
     if (!tex && sp->render(anim, t60, g_looks.scratch)) {
@@ -4985,6 +4988,11 @@ void draw_remote_players_in(int which, const SDL_FRect& rect) {
     }
 }
 
+// The badge's corner: top left. The game keeps its bag at the top right of the field and the
+// achievements appear there. Right when the two small screens (hybrid) or the touch controls
+// (phone) are on the left.
+bool online_badge_left() { return !(g_video.wide && !g_video.column_right) && !g_video.phone; }
+
 // The online badge's details and colour (ui::online_badge): channel, players nearby and ping
 // once connected; the score in a match; the queue; or the connection's state.
 std::string online_badge_detail(const online::OnlineHudState& hud, int& tone) {
@@ -4992,6 +5000,7 @@ std::string online_badge_detail(const online::OnlineHudState& hud, int& tone) {
     tone = 1;
     switch (hud.state) {
         case online::OnlineState::Connected:
+            if (hud.silent) return L("The connection does not answer…");
             tone = 0;
             if (hud.in_match) {
                 std::snprintf(text, sizeof text, hud.match_spectating ? L("Watching a match %d – %d") : L("Match %d – %d"),
@@ -5100,6 +5109,7 @@ struct OnlineUi {
     bool chat_kind_chosen = false;            // the player's default (NTR_ONLINE_CHAT_CHANNEL) applied
     std::array<uint64_t, 7> chat_seen{};      // per ChatKind: the last line read (its seq)
     std::string private_id, private_name;     // who a private message goes to
+    bool players_by_pad = false;              // the players' button is held on a gamepad
     bool players_held = false;                // the players key is held
     uint64_t players_since_ms = 0;            // since when: a short press opens the list
     // Friends, blocks and reports, through the launcher.
@@ -5138,12 +5148,21 @@ OnlineUi g_onl;
 bool online_ui_captures() { return online_rules() && (g_onl.panel || g_onl.chat || g_onl.card); }
 
 // Held, the players key shows who is here over the game; a short press opens the list.
+bool pad_bound(int b) {
+    return std::any_of(g_in.pad.begin(), g_in.pad.end(), [b](const PadBind& p) { return p.bind == b; });
+}
+
 void online_set_players_held(bool held) {
     if (held == g_onl.players_held) return;
+    if (held) g_onl.players_by_pad = (g_in.from_pads & bit(kBindOnlinePlayers)) != 0;
     g_onl.players_held = held;
     const uint64_t now = online::steady_clock_ms();
     if (held) g_onl.players_since_ms = now;
-    else if (now - g_onl.players_since_ms < 250) online_open_panel(ui::OnlineTab::Players);
+    else if (now - g_onl.players_since_ms >= 250) return;
+    // A gamepad has no button left for the chat: a short press opens it, held the button still
+    // shows who is here (and the players' list is the first tab of the online menu).
+    else if (g_onl.players_by_pad && !pad_bound(kBindOnlineChat)) online_open_chat();
+    else online_open_panel(ui::OnlineTab::Players);
 }
 void forget_held_keys();  // below, with the pause
 void settings_changed();  // below, with the settings
@@ -5151,6 +5170,7 @@ void settings_changed();  // below, with the settings
 // The name of the first key (or controller input) bound to `b`, for the hints: the device used last first.
 std::string bound_name(int b) {
     const bool pad_first = ui::last_input_is_gamepad();
+    if (pad_first && b == kBindOnlineChat && !pad_bound(b)) b = kBindOnlinePlayers;  // a short press
     for (const bool pad : {pad_first, !pad_first}) {
         for (const KeyBind& k : g_in.keys) {
             if (!pad && k.bind == b) return ui::input_name(SDL_GetScancodeName(k.key), false);
@@ -5498,14 +5518,21 @@ std::vector<online::FriendPresence> online_friend_list() {
             p.channel_id = f.channel_id;
         }
         p.name = online::sanitize_chat_text(f.name, online::kMaxChatNameChars);
+        p.game = f.game;
         out.push_back(std::move(p));
     }
     std::stable_sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.online > b.online; });
     return out;
 }
 
+// A friend in the other game: friends and messages go across, a group does not.
+bool online_other_game(const online::FriendPresence& f) {
+    return !f.game.empty() && f.game != "ie" NTR_GAME_NUMBER;
+}
+
 std::string online_friend_where(const online::FriendPresence& f) {
     if (!f.online) return L("Offline");
+    if (online_other_game(f)) return std::string(L("Online")) + " · " + (f.game == "ie2" ? "Inazuma Eleven 2" : "Inazuma Eleven");
     if (f.map_id && *f.map_id == g_online.map_id() && f.channel_id && *f.channel_id == g_online.channel_id()) return L("Here, on your map");
     if (!f.channel_id) return L("Online");
     char where[64];
@@ -5591,10 +5618,13 @@ ui::OnlinePanelData online_panel_data() {
     if (online_session_on()) {
         const bool here = g_online.state() == online::OnlineState::Connected;
         const bool settled = online_session_settled();
+        const bool soon = online_session_server_empty();  // the opening of a new character
+        d.keeper = soon ? ui::OnlinePanelData::Keeper::ServerSoon : ui::OnlinePanelData::Keeper::Server;
         d.save_status = !here     ? L("kept on this PC until the connection is back")
+                        : soon    ? L("starts once you can walk around")
                         : settled ? L("up to date on the server")
                                   : L("being sent…");
-        d.save_tone = !here ? 2 : settled ? 0 : 1;
+        d.save_tone = !here ? 2 : settled && !soon ? 0 : 1;
     } else if (g_onl.signal_path.empty()) {
         d.save_status = L("no save file");
         d.save_tone = 2;
@@ -5633,7 +5663,7 @@ ui::OnlinePanelData online_panel_data() {
         if (!keys.empty()) keys += "   ";
         keys += name + " " + what;
     };
-    hint(kBindOnlinePlayers, L("players"));
+    if (const std::string chat = bound_name(kBindOnlineChat); chat != bound_name(kBindOnlinePlayers)) hint(kBindOnlinePlayers, L("players"));
     hint(kBindOnlineChat, L("chat"));
     hint(kBindOnlineFriends, L("friends"));
     hint(kBindMenu, L("close"));
@@ -5740,7 +5770,7 @@ ui::OnlineCard online_card_view() {
     const online::SocialState& social = g_onl.social.state();
     const online::PartyState& party = g_online.party();
     c.name = g_onl.card_name;
-    bool here = false, reachable = false, friend_already = false;
+    bool here = false, reachable = false, friend_already = false, other_game = false;
     for (const online::RemotePlayerState& p : g_online.tracker().players()) {
         if (p.character_id != id) continue;
         here = reachable = true;
@@ -5753,6 +5783,7 @@ ui::OnlineCard online_card_view() {
         if (f.character_id != id) continue;
         friend_already = true;
         reachable = reachable || f.online;
+        other_game = online_other_game(f);
         const std::string where = here ? c.where : online_friend_where(f);
         c.where = std::string(L("Friend")) + " · " + where;
     }
@@ -5794,7 +5825,7 @@ ui::OnlineCard online_card_view() {
         else add(kCardAdd, L("Add to friends"), "check");
     }
     const bool leader = party.leader_character_id == g_online.local_character_id();
-    if (reachable && !in_group && (!party.active() || (leader && int(party.members.size()) < int(online::kMaxPartyMembers)))) {
+    if (reachable && !other_game && !in_group && (!party.active() || (leader && int(party.members.size()) < int(online::kMaxPartyMembers)))) {
         add(kCardInvite, L("Invite to my group"), "play");
     }
     if (in_group && leader) add(kCardKick, L("Remove from the group"));
@@ -5819,6 +5850,7 @@ void online_card_do(int action) {
     if (action == kCardRemove) return page(Page::Remove);
     if (action == kCardReport) return page(Page::Report);
     if (action == kCardMessage) {
+        if (g_onl.chat_kind != online::ChatKind::Private || g_onl.private_id != id) ui::online_chat_forget();
         g_onl.private_id = id;
         g_onl.private_name = name;
         g_onl.panel = false;
@@ -5891,6 +5923,11 @@ void online_social_tick(uint64_t now_ms) {
     }
     g_onl.social.tick(now_ms);
     for (const online::SocialDone& d : g_onl.social.take_done()) online_social_done(d);
+    // Once the list has a player just blocked, the list alone speaks: unblocked in the launcher, they
+    // are seen again.
+    std::erase_if(g_onl.blocked_now, [&list = g_onl.social.state().blocked](const std::string& id) {
+        return std::find(list.begin(), list.end(), id) != list.end();
+    });
 
     constexpr uint64_t kShownMs = 30000;
     g_onl.ask_id.clear();
@@ -6000,6 +6037,7 @@ void draw_online_ui(uint64_t now_ms) {
     // A friend came online (NTR_ONLINE_FRIEND_NOTIFY): a line in the chat log.
     for (const std::string& name : g_online.take_friend_online_notices()) {
         char line[160];
+        g_onl.social.refresh();  // which of their characters it is
         if (name.empty()) std::snprintf(line, sizeof line, "%s", L("A friend is online."));
         else std::snprintf(line, sizeof line, L("%s is online."), name.c_str());
         g_online.add_system_chat_line(line, now_ms);
@@ -6308,12 +6346,11 @@ void draw_imgui_overlays() {
         const std::string notice = online_hud.notice_is_chat ? std::string()
                                    : online_hud.notice_text ? online::fill_notice(L(online_hud.notice_text), online_hud.notice_args)
                                                             : online_hud.notice_line;
-        ui::online_badge(L("ONLINE"), detail.c_str(), tone, g_video.wide && g_video.column_right,
-                         notice.c_str());
+        ui::online_badge(L("ONLINE"), detail.c_str(), tone, online_badge_left(), notice.c_str());
     }
     if (draw_online) draw_online_ui(online_now);
-    if (draw_saved) {  // across from the badge
-        const bool left = !(g_video.wide && g_video.column_right);
+    if (draw_saved) {  // under the badge
+        const bool left = online_badge_left();
         if (saved_shown > 0) {
             ui::online_saved(L("Saved"), saved_shown, left);
         } else if (online_session_on()) {

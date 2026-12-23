@@ -24,7 +24,8 @@ channel can be used: no world nor private before 16, group and club when the pla
 Each keeps its own last 60 lines (`kMaxChatLogLines`), so a busy channel never pushes a private
 message out. Private, group and club messages not read yet are counted on the tab and beside
 the chat key. A private message answers the last player who wrote or the one chosen on a card.
-With a gamepad the chat offers ready-made sentences.
+With a gamepad the chat offers ready-made sentences. A short press of the players' button (LT) opens it, when no
+button of the gamepad is set for the chat; held, LT shows the players.
 
 ## Other players during a dialogue
 
@@ -52,6 +53,12 @@ its loopback address, with this launch's key.
 
 `POST` `{"action":"friend|accept|decline|remove|block|report","id":"","character_id":"","category":"","excerpt":"","channel":""}`:
 200, or the server's status with `{"error":{"code":""}}`.
+
+A block works both ways: the server tells neither player anything about the other (place, chat). A player just
+blocked is hidden at once; when the lists no longer have them (unblocked in the launcher), they are seen again.
+
+A friend's `game` (`ie1`, `ie2`) tells where they are when it is not this one: messages go across, a group does
+not, so the card does not offer it.
 
 Without the variable (an older launcher, or a test) the friend, block and report actions are not
 shown; messages and groups go through the game's own connection and stay.

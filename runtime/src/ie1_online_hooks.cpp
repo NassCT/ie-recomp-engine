@@ -1825,6 +1825,7 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
         local_character_id_ = w->character_id;
         local_name_ = w->name;
         local_avatar_ = w->avatar;
+        local_look_ = w->look;
         current_map_id_ = w->map_id;
         current_channel_id_ = w->channel_id;
         online_players_ = w->online_players;
@@ -2101,7 +2102,9 @@ OnlineHudState OnlineSessionController::hud_state(uint64_t now_ms) const {
     hud.queue_position = queue_position_;
     hud.queue_len = queue_len_;
     hud.estimated_wait_secs = estimated_wait_secs_;
-    hud.rtt_ms = bridge_.stats().last_rtt_ms;
+    const OnlineStats stats = bridge_.stats();
+    hud.rtt_ms = stats.last_rtt_ms;
+    hud.silent = st == OnlineState::Connected && stats.quiet_ms > kSilentMs;
 
     const RealtimeMatchState ms = match_client_.state();
     hud.in_match = ms.active;

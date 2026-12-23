@@ -747,3 +747,9 @@ The game's data is not the one of the original cartridge, so the game did not st
 The game package was changed or is damaged. Delete it, then prepare the game again from your cartridge. Your online progress is safe.	ゲームのパッケージが変更されているか、壊れています。削除してから、カートリッジからもう一度ゲームを準備してください。オンラインの進行状況はそのまま残っています。
 This version of the game is too old to play online. Update it in the launcher.	このバージョンではオンラインで遊べません。ランチャーでゲームを更新してください。
 the .zip holds too much (over 2 GB unpacked)	.zipが大きすぎます（2 GBを超えています）
+The connection does not answer…	サーバーとの通信がとぎれています…
+starts once you can walk around	動けるようになってから
+Your game is kept on the server as you play. Next time, you can go on from where you quit.	ゲームの進行は、プレイ中サーバーに保存されます。次は、終了したところから続けられます。
+Your game is kept on the server once you can walk around. If you quit before that, the opening starts again.	動けるようになると、進行がサーバーに保存されます。その前に終了すると、最初からになります。
+Close the game? Next time, you can go on from this moment.	ゲームを終了しますか？次は、ここから続けられます。
+Close the game? The opening will start again next time.	ゲームを終了しますか？次は、最初からになります。

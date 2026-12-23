@@ -861,6 +861,7 @@ struct SocialFriend {
     bool online = false;
     std::optional<uint32_t> map_id;
     std::optional<uint16_t> channel_id;
+    std::string game;  // "ie1", "ie2": the game of that character; empty from an older launcher
     bool operator==(const SocialFriend&) const = default;
 };
 struct SocialRequest {
@@ -1278,7 +1279,10 @@ enum class OnlineState : uint8_t {
 struct OnlineBridgeOptions {
     uint32_t connect_timeout_ms = 5000;
     uint32_t handshake_timeout_ms = 5000;
-    uint32_t keepalive_interval_ms = 15000;  // 0 disables periodic ClientPing
+    uint32_t keepalive_interval_ms = 5000;  // 0 disables periodic ClientPing
+    // A connected server that says nothing for this long (not even to a ping) is gone: the
+    // connection is closed and the reconnection starts. TCP alone would wait for many minutes.
+    uint32_t dead_peer_ms = 30000;          // 0, or no ping: never
     OnlineTransportFactory transport_factory;
     // The digest of the game's data for `hello` (game_digest.h): false while it is being worked
     // out. Asked before connecting, on the bridge's thread, for game_data_wait_ms at most.
@@ -1295,6 +1299,7 @@ struct OnlineStats {
     uint64_t recv_dropped = 0;
     uint64_t decode_rejected = 0;
     int64_t last_rtt_ms = -1;
+    uint64_t quiet_ms = 0;  // connected: since the server's last word
 };
 
 class OnlineBridge {

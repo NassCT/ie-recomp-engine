@@ -102,6 +102,7 @@ public:
     bool reopen(uint64_t now_ms);
 
     bool active() const { return active_; }    // the server of this session speaks the protocol
+    bool server_empty() const { return base_ == 0; }  // a new character: no full state there yet
     bool playing() const { return playing_; }  // the game in memory is the session's
     bool settled() const { return queue_.empty() && !full_ && unsent_snapshot_.empty() && !snapshot_sent_ms_; }
     int64_t closes_in_secs() const { return closes_in_; }

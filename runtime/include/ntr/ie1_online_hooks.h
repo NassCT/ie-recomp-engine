@@ -497,7 +497,12 @@ struct FriendPresence {
     std::optional<uint32_t> map_id;
     std::optional<uint16_t> channel_id;
     uint64_t changed_ms = 0;
+    std::string game;          // "ie1", "ie2"; empty when nothing told it
 };
+
+// A connected server is asked for an answer every few seconds: past this long without one, the
+// badge says so instead of « online ».
+inline constexpr uint64_t kSilentMs = 9000;
 
 struct OnlineHudState {
     bool visible = false;               // Strictly false in Solo / Dormant mode
@@ -511,6 +516,7 @@ struct OnlineHudState {
     size_t queue_len = 0;
     uint64_t estimated_wait_secs = 0;
     int64_t rtt_ms = -1;
+    bool silent = false;  // connected, but the server has not answered for kSilentMs
     bool in_match = false;
     bool match_spectating = false;
     bool match_opponent_disconnected = false;
@@ -709,6 +715,8 @@ public:
     const std::string& local_character_id() const noexcept { return local_character_id_; }
     // The player's own avatar from `welcome` (none when the server sent none).
     const Ie1Avatar& local_avatar() const noexcept { return local_avatar_; }
+    // The player's own look from `welcome` (a character ID of the game), 0 before.
+    uint16_t local_look() const noexcept { return local_look_; }
     size_t online_players() const noexcept { return online_players_; }
 
     // The chat log: the last kMaxChatLogLines messages, oldest first.
@@ -757,6 +765,7 @@ private:
     std::string local_character_id_;
     std::string local_name_;
     Ie1Avatar local_avatar_;
+    uint16_t local_look_ = 0;
     uint32_t current_map_id_ = 0;
     uint16_t current_channel_id_ = 0;
     size_t online_players_ = 0;

@@ -61,22 +61,26 @@ inline constexpr int kFadeBlack = -0x100;
 std::vector<uint8_t> online_player_name(std::string_view utf8);
 
 // The event script commands of the cartridge's notices, which the opening of a new game (IE1's
-// script 92010100) shows before its movie: pictures, waits for a button, then the movie.
+// script 92010100, IE2's 21010000) shows before its movie: pictures (IE1) or small scenes with one
+// sprite (IE2), waits for a button, then the movie.
 inline constexpr uint16_t kEventShowPicture = 0x2001, kEventHidePicture = 0x2002, kEventWait = 0x3002, kEventMovie = 0x3010;
+inline constexpr uint16_t kEventShowScene = 0x202C, kEventHideScene = 0x202D;  // IE2
+inline constexpr bool event_shows(uint16_t op) { return op == kEventShowPicture || op == kEventShowScene; }
+inline constexpr bool event_hides(uint16_t op) { return op == kEventHidePicture || op == kEventHideScene; }
 
 // True when the command `at` and those after it are only pictures and waits up to a movie: the
 // notices. `opcode(k)`: the opcode k commands further, 0 when there is none.
 template <class Opcode>
 bool online_start_notice(Opcode&& opcode) {
-    constexpr int kMost = 16;  // the game has 7
+    constexpr int kMost = 16;  // IE1 has 7, IE2 8
     const uint16_t first = opcode(0);
-    if (first != kEventShowPicture && first != kEventHidePicture && first != kEventWait) return false;
+    if (!event_shows(first) && !event_hides(first) && first != kEventWait) return false;
     bool hidden = false;  // a wait alone before a movie is not a notice
     for (int k = 0; k < kMost; k++) {
         const uint16_t op = opcode(k);
         if (op == kEventMovie) return hidden;
-        if (op == kEventHidePicture) hidden = true;
-        else if (op != kEventShowPicture && op != kEventWait) return false;
+        if (event_hides(op)) hidden = true;
+        else if (!event_shows(op) && op != kEventWait) return false;
     }
     return false;
 }

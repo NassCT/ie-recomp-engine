@@ -236,5 +236,5 @@ IE2 builds its field characters the same way (same files, records and keys), so 
 on IE2 too, from IE2's own files: [`IE2-HOOKS.md`](IE2-HOOKS.md) section 6.
 
 A player can also build a character part by part (head, outfit, colours): see [`IE1-AVATAR.md`](IE1-AVATAR.md).
-The avatar is drawn instead of the look when the local cartridge has its parts, and the local player sees
-themself with it too.
+The avatar is drawn instead of the look when the local cartridge has its parts. The local player sees themself as
+the others do: with their avatar, else with the look `welcome` gave.

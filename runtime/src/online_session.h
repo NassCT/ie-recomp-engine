@@ -28,6 +28,7 @@ void online_session_frame(online::OnlineSessionController& link, const OnlineSes
 // The server holds the game: the game's saves stay in memory, the launcher is not told.
 bool online_session_on();
 bool online_session_playing();  // ... and the game in memory is the session's
+bool online_session_server_empty();  // the server holds nothing of this character yet
 bool online_session_settled();  // everything is at the server
 bool online_session_wants_full();
 void online_session_ask_full();

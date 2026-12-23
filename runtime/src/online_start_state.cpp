@@ -21,6 +21,8 @@ OnlineStartAddresses online_start_addresses(Cartridge cartridge) noexcept {
         a.main_init_fn = 0x0203F600;
         a.switch_mode_fn = 0x0203EBD0;
         a.menu_item_fn = 0x020FFD08;
+        a.event_run_fn = 0x0214BA0C;
+        a.event_skip_fn = 0x0214D874;
         a.set_black_fn = 0x02133820;
         a.alloc_buffer_fn = 0x02039700;
         a.apply_fn = 0x020390F8;

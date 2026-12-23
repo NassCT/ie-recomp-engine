@@ -26,6 +26,10 @@ once the WebSocket is open: it cannot replace the ticket inside `hello` without 
 - `OnlineSessionController::tick` runs it while the bridge is `Disconnected`: the ticket is fetched on a worker
   thread (the game never waits), then `reconnect_session` opens the new connection to the same server URL and
   channel. Notices: "Reconnecting...", "Reconnected", or "Disconnected" when it stops.
+- **A server that goes silent** (cable pulled out, Wi-Fi lost without an error): TCP alone would wait for many
+  minutes. The game pings every 5 s (`keepalive_interval_ms`); after 9 s without a word the badge says « The
+  connection does not answer… » in yellow, after 30 s (`dead_peer_ms`) the connection is closed and the tries
+  above start. Seen with two IE2 games and a relay that stops passing bytes: back by itself after 36 s of silence.
 - Without `NTR_ONLINE_TICKET_URL`/`NTR_ONLINE_TICKET_KEY` (an older launcher) nothing changes: a drop stays a drop.
 - Test: `test_reconnect` in `tools/tests/cpp/ie1_online_hooks_test.cpp` (the policy's timing, the HTTP answers
   against a local endpoint, and a full loop: welcomed, dropped, new ticket, welcomed again on a new connection).

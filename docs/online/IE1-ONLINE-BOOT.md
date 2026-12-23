@@ -74,8 +74,11 @@ with the BSS shift (`online_start_addresses`). Only `YEEF` and IE2 `BEEF` were r
    « Player » until the name comes). The opening then plays as in Solo, without the cartridge's two
    notices (« Ce jeu est une œuvre de fiction », « N'essayez pas de les reproduire »): the event
    script 92010100 shows them as pictures with a wait for a button before its movie, and those
-   commands do nothing online (`on_event_command`; no other script of IE1 has such a group). IE2: not done. Nothing is sent to the
-   server until something was saved.
+   commands do nothing online (`on_event_command`; no other script of IE1 has such a group). IE2 (script 21010000) shows
+   them as small scenes with one sprite (commands `0x202C`/`0x202D` instead of `0x2001`/`0x2002`): they are
+   passed over the same way, and it is the only one of the 3,459 event scripts read with such a group before a
+   movie. Nothing is sent to the server until the player can walk around: whoever quits during the opening sees it
+   again, and the online menu says so.
 5. **The card** « Entrée dans le monde » stays until the story mode lights both screens again (or
    one, for a second). Buttons, stylus and bot input do not reach the game meanwhile. After 40 s
    it goes away whatever happens.

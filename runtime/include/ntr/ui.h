@@ -265,6 +265,7 @@ struct OnlinePanelData {
     bool can_add = false;      // the launcher answers friend requests and blocks
     std::string save_title;    // "Online save"
     std::string save_status;   // "Sent to the server 2 min ago"...
+    enum class Keeper { SaveFile, Server, ServerSoon } keeper = Keeper::SaveFile;  // what holds the game once closed
     int save_tone = 0;         // 0 fine (green), 1 waiting (yellow), 2 a problem (red)
     std::string shortcuts;     // "Tab: players · T: chat · F: friends"
 };
@@ -337,6 +338,8 @@ struct OnlineChatResult {
 // change the tab, a click on a name opens that player's card, Escape or B closes. `keyboard`: the
 // line has the keyboard (false while a card is over it).
 OnlineChatResult online_chat(const OnlineChatView& view, bool focus_now, bool keyboard);
+// Forgets the line being written: it was meant for somebody else.
+void online_chat_forget();
 // Forgets the keys and buttons ImGui saw held (the online menu or the chat input closed: their
 // releases go to the game).
 void release_inputs();

@@ -253,7 +253,8 @@ hold_toggles = false
 ; bottom screen at the gamepad's cursor) and touch_tap (a short touch there). Screenshots go to
 ; the screenshots folder, as PNG. Online only (IE1): online_players (hold: the players here),
 ; online_chat (the chat line) and online_friends (the online menu on the friends); they may use
-; the keys of fast_forward and turbo, which do nothing online. Solo only: photo_mode (photo mode)
+; the keys of fast_forward and turbo, which do nothing online. On a gamepad without an
+; online_chat button, a short press of online_players opens the chat. Solo only: photo_mode (photo mode)
 ; and goal_replay (the last goal again, see [photo]).
 [keyboard]
 by_position = true
@@ -585,7 +586,8 @@ hold_toggles = false
 ; (screenshot) vont dans le dossier screenshots, en PNG. En ligne seulement (IE1) :
 ; online_players (maintenir : les joueurs ici), online_chat (la ligne du chat) et online_friends
 ; (le menu en ligne sur les amis) ; ils peuvent prendre les touches de fast_forward et de turbo,
-; qui ne font rien en ligne. En solo seulement : photo_mode (mode photo) et goal_replay (revoir
+; qui ne font rien en ligne. Sur une manette sans bouton online_chat, un appui court sur
+; online_players ouvre le chat. En solo seulement : photo_mode (mode photo) et goal_replay (revoir
 ; le dernier but, voir [photo]).
 [keyboard]
 by_position = true

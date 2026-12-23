@@ -4630,6 +4630,11 @@ PhotoPanelAction photo_panel(PhotoPanelData& d) {
 
 // The online badge: a slim glass strip with a globe, the word in the tone's colour and the
 // details, like the other notices but always on screen while the session lasts.
+// Where the next notice under the online badge goes (its foot, this frame).
+static float g_badge_foot = 0;
+static int g_badge_frame = -1;
+static bool g_badge_left = true;
+
 void online_badge(const char* title, const char* detail, int tone, bool left, const char* notice) {
     const ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
@@ -4653,6 +4658,9 @@ void online_badge(const char* title, const char* detail, int tone, bool left, co
     text_at(dl, g_fonts.heavy, 12, ImVec2(x, cy - t1.y / 2), accent, title);
     text_at(dl, g_fonts.text, 12, ImVec2(x + t1.x + U(8), cy - t2.y / 2), kInk, detail);
     dl->PopClipRect();
+    g_badge_foot = hi.y;
+    g_badge_frame = ImGui::GetFrameCount();
+    g_badge_left = left;
     if (notice && *notice) {  // the latest chat line or server notice, under the badge
         const float wrap = std::min(U(360), io.DisplaySize.x - margin * 2 - pad * 2);
         const ImVec2 t3 = text_size(g_fonts.text, 12, notice, wrap);
@@ -4662,6 +4670,7 @@ void online_badge(const char* title, const char* detail, int tone, bool left, co
         dl->AddRectFilled(lo3, hi3, rgba(6, 14, 40, 0.85f));
         dl->AddRect(lo3, hi3, rgba(120, 190, 255, 0.25f));
         text_at(dl, g_fonts.text, 12, ImVec2(lo3.x + pad, lo3.y + pad / 2), kSkInk, notice, wrap);
+        g_badge_foot = hi3.y;
     }
     g_u = saved_u;
 }
@@ -4740,8 +4749,10 @@ void online_saved(const char* text, float shown, bool left) {
     const ImVec2 t1 = text_size(g_fonts.label, 12, text);
     const float width = std::min(pad * 3 + icon_size + t1.x, io.DisplaySize.x - margin * 2);
     const float height = std::max(icon_size, t1.y) + pad * 1.25f;
-    const float slide = (1 - shown) * (height + margin);
-    const ImVec2 lo(left ? margin : io.DisplaySize.x - width - margin, margin - slide);
+    const bool under = g_badge_frame == ImGui::GetFrameCount();
+    const float top = under ? g_badge_foot + U(4) : margin;
+    const float slide = (1 - shown) * (under ? U(6) : height + margin);
+    const ImVec2 lo(left ? margin : io.DisplaySize.x - width - margin, top - slide);
     const ImVec2 hi(lo.x + width, lo.y + height);
     dl->AddRectFilledMultiColor(lo, hi, faded(rgba(10, 24, 62), 0.88f * shown), faded(rgba(10, 24, 62), 0.88f * shown),
                                 faded(rgba(6, 14, 40), 0.92f * shown), faded(rgba(6, 14, 40), 0.92f * shown));
@@ -5065,11 +5076,18 @@ OnlinePanelResult online_panel(Config& config, const std::string& path, const Se
         case OnlineTab::Friends: friends_page(data, result); break;
         case OnlineTab::Quit: {
             section(L("QUIT THE GAME"), true);
-            note(L("Online, your progress is the game's own save: each time the game saves, it is sent to the server, and once more when you quit."));
+            using Keeper = OnlinePanelData::Keeper;
+            const Keeper keeper = data.keeper;
+            note(keeper == Keeper::Server ? L("Your game is kept on the server as you play. Next time, you can go on from where you quit.")
+                 : keeper == Keeper::ServerSoon
+                     ? L("Your game is kept on the server once you can walk around. If you quit before that, the opening starts again.")
+                     : L("Online, your progress is the game's own save: each time the game saves, it is sent to the server, and once more when you quit."));
             ImGui::Dummy(ImVec2(1, U(14)));
             if (sk(L("Quit the game"), nullptr, Tone::Red, SkSize::Md)) ImGui::OpenPopup("##online_quit_q");
             if (ask_dialog("##online_quit_q", L("Quit the game"),
-                           L("Close the game? Your last save is sent to the server; what you did since then is lost."),
+                           keeper == Keeper::Server       ? L("Close the game? Next time, you can go on from this moment.")
+                           : keeper == Keeper::ServerSoon ? L("Close the game? The opening will start again next time.")
+                                                          : L("Close the game? Your last save is sent to the server; what you did since then is lost."),
                            L("Quit"), true)) {
                 action = OnlinePanelAction::Quit;
             }
@@ -5165,12 +5183,13 @@ void online_chat_log(const std::vector<OnlineChatLine>& lines, int unread, const
     const float width = std::min(U(400), io.DisplaySize.x - margin * 2);
     const float wrap = width - pad * 2;
     float bottom = io.DisplaySize.y - margin, pill_h = 0;
+    const float head = g_badge_left && g_badge_frame == ImGui::GetFrameCount() ? g_badge_foot + U(4) : margin;
     if (unread > 0) {  // messages for this player: how many, and the key that opens the chat
         char text[96];
         std::snprintf(text, sizeof text, unread == 1 ? L("%d new message") : L("%d new messages"), unread);
         const ImVec2 ks = text_size(g_fonts.heavy, 11, key.c_str()), ts = text_size(g_fonts.label, 13, text);
         const float h = U(24);
-        if (top) bottom = margin + h;
+        if (top) bottom = head + h;
         pill_h = h + U(4);
         const float key_w = key.empty() ? 0 : ks.x + U(12);
         const ImVec2 lo(margin, bottom - h), hi(margin + key_w + ts.x + U(18), bottom);
@@ -5212,7 +5231,7 @@ void online_chat_log(const std::vector<OnlineChatLine>& lines, int unread, const
         total += l.h;
         laid.push_back(std::move(l));
     }
-    float y = top ? margin + pill_h + total + U(2) : bottom - pad;
+    float y = top ? head + pill_h + total + U(2) : bottom - pad;
     for (const Laid& l : laid) {
         y -= l.h;
         const float a = std::clamp(l.line->alpha, 0.0f, 1.0f);
@@ -5238,6 +5257,8 @@ void online_chat_log(const std::vector<OnlineChatLine>& lines, int unread, const
     }
     g_u = saved_u;
 }
+
+void online_chat_forget() { g_chat_draft[0] = 0; }
 
 OnlineChatResult online_chat(const OnlineChatView& view, bool focus_now, bool keyboard) {
     const OnlineAccent green;
