@@ -18,13 +18,14 @@ stored or shipped: the outlines are found in what the player's own cartridge dra
 2. At the end of the picture, each layer is looked at on its own. For each corner of each pixel, the colours along the
    two diagonals say whether an outline cuts it (the rule of the xBR family of enlargers, written here from its
    description), at 45°, flatter or steeper. Transparent counts as a colour, so the outline of a sprite is found in the
-   sprite, whatever is behind it: this is what a filter on the finished picture cannot do.
+   sprite, whatever is behind it: this is what a filter on the finished picture cannot do. Where thin strokes meet (the
+   bar of a t, the foot of an I), the corners stay square: filled in, they made blobs of the letters.
 3. The picture is enlarged as before, then the pixels with a cut corner are drawn again: what each layer shows on both
    sides of the line is put together with the layers under it, by the same rules as the DS (priorities, windows,
    blending, the 3D behind or in front, brightness), and mixed by the part covered.
 
 The picture is at least four times finer than the DS's (3D ×1 and ×4: ×4; ×2: ×4; ×3: ×6; ×5 and more: the 3D's
-size); the 3D keeps its own resolution. Then it is fitted to the window as *Sharp* does. Rows whose layers did not
+size); the 3D keeps its own resolution. Then it is fitted to the window in whole pixels (the last step smoothed). Rows whose layers did not
 change since the last picture are kept: a still menu costs almost nothing.
 
 The games also draw flat pictures with their **3D engine**: the portraits and boxes of the dialogues, the characters of

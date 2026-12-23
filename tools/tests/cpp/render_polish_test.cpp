@@ -714,6 +714,13 @@ void test_art2d_outlines() {
     expect(cuts() == 0, "art2d: a rectangle keeps its corners");
     fill([&](int x, int y) { return uint16_t(x == 40 || y == 30 ? kInk : kInk2); });
     expect(cuts() == 0, "art2d: thin straight lines stay as they are");
+    // The letters' thin strokes: the bar of a t and the foot of an I meet the stem at square corners.
+    fill([&](int x, int y) {
+        const bool t = (x == 40 && y >= 30 && y < 38) || (y == 32 && x >= 39 && x <= 41);
+        const bool foot = (x == 60 && y >= 30 && y < 38) || (y == 37 && x >= 59 && x <= 61);
+        return uint16_t(t || foot ? kInk : kInk2);
+    });
+    expect(cuts() == 0, "art2d: where thin strokes meet stays square");
     // A diagonal: each step becomes a 45 degree line, on both of its sides, the same in its four mirrors.
     int first = -1;
     for (int m = 0; m < 4; m++) {

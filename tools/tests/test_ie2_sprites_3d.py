@@ -3,7 +3,7 @@
 The characters on the field maps, the portraits and the text boxes are drawn by the game with the
 3D engine, as textured quads facing the screen with one texel per native pixel. gpu3d.cpp tells
 them apart (looks_like_sprite): texture smoothing (video.smooth_textures) leaves them alone, and
-they stay out of the 3D mask the host's FSR 1, FXAA and SMAA read. Played to the first map (the
+they stay out of the 3D mask the host's edge smoothing (SMAA) reads. Played to the first map (the
 route of test_ie2_newgame.py, Andy's first words) with the 3D at 2x, with and without smoothing:
 the text box, drawn in 3D, is the same pixel for pixel; the street behind it is smoothed.
 Integration test: skipped without build/cmake-rel-ie2fr/game/ie2(.exe) and its ie2firestorm.pak.

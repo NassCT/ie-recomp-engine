@@ -44,9 +44,9 @@ inline int far_apart(uint16_t a, uint16_t b) {
 //        b  c
 //     d  e  f  f2
 //     g  h  i  i2
-//        h2 i3
+//     g2 h2 i3
 inline uint32_t find_cut(uint16_t e, uint16_t f, uint16_t h, uint16_t i, uint16_t b, uint16_t c, uint16_t d, uint16_t g,
-                         uint16_t f2, uint16_t i2, uint16_t h2, uint16_t i3) {
+                         uint16_t f2, uint16_t i2, uint16_t h2, uint16_t i3, uint16_t g2) {
     // The two diagonals: along f-h (the outline cuts the corner of e) or along e-i.
     const int along = far_apart(e, c) + far_apart(e, g) + far_apart(i, h2) + far_apart(i, f2) + 4 * far_apart(h, f);
     const int across = far_apart(h, d) + far_apart(h, i3) + far_apart(f, i2) + far_apart(f, b) + 4 * far_apart(e, i);
@@ -54,6 +54,10 @@ inline uint32_t find_cut(uint16_t e, uint16_t f, uint16_t h, uint16_t i, uint16_
     // The square corners of a frame, and the end of a thin line, stay square.
     if (!((f != b && f != c) || (h != d && h != g) || (e == i && ((f != f2 && f != i2) || (h != h2 && h != i3))) || e == g || e == c))
         return 0;
+    // Where thin strokes meet (the bar of a t, the foot of an I): filled in, the meeting would be a blob.
+    if (f == i && h == i && f2 != i && h2 != i && (i2 == i || i3 == i)) return 0;
+    // And the ends of a bar or a foot that is one pixel out of its stem.
+    if (d == e && g == e && g2 == e && f == h && h == i && i == b && b == c && h2 == h) return 0;
     const int flat = far_apart(f, g), steep = far_apart(h, c);
     const bool is_flat = flat * 2 <= steep && e != g && d != g, is_steep = flat >= steep * 2 && e != c && b != c;
     const uint32_t cut = is_flat && is_steep ? kBoth : is_flat ? kFlat : is_steep ? kSteep : kSlant;
@@ -78,7 +82,7 @@ Corners find_corners(const uint16_t* p, int x, int y, int w, int h) {
         const uint16_t f = sx > 0 ? right : left, v = sy > 0 ? down : up;
         if (f == e || v == e) continue;
         const uint32_t cut = find_cut(e, f, v, at(sx, sy), at(0, -sy), at(sx, -sy), at(-sx, 0), at(-sx, sy), at(2 * sx, 0),
-                                      at(2 * sx, sy), at(0, 2 * sy), at(sx, 2 * sy));
+                                      at(2 * sx, sy), at(0, 2 * sy), at(sx, 2 * sy), at(-sx, 2 * sy));
         out = Corners(out | cut << (4 * corner));
     }
     return out;

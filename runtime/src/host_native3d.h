@@ -22,6 +22,7 @@ bool active();
 // Why the graphics card is not used although it was asked for; empty when it is, or was not.
 const char* refusal();
 uint64_t frame_ns();  // what a frame costs the graphics card; 0: unknown or not in use
+void measure_next();  // frame_ns() will be the next frame's with new 3D
 
 // The 3D test of the pause menu (NTR_3D_TEST=<frame> in the tests): draws the 3D on screen with
 // both renderers at every size, compares the pictures and writes the times to `path` and to the

@@ -41,6 +41,8 @@ public:
     // that is waited for (every 64 3D frames, about two seconds, then rarer while it is quick);
     // 0 before the first one.
     virtual uint64_t frame_ns() const = 0;
+    // The next frame with new 3D is measured, whatever the last one was.
+    virtual void measure_next() = 0;
 };
 
 }  // namespace ntr

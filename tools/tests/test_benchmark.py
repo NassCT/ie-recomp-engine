@@ -83,7 +83,7 @@ class BenchmarkTest(unittest.TestCase):
         """RecompLauncher Troubleshoot scans session logs for missing/not found/error/failed."""
         host_src = (ROOT / "runtime" / "src" / "host.cpp").read_text(encoding="utf-8")
         bench_lines = re.findall(r'NTR_LOG\([^;]*\[bench\][^;]*\);', host_src)
-        self.assertGreaterEqual(len(bench_lines), 4, "expected [bench] NTR_LOG calls in host.cpp")
+        self.assertGreaterEqual(len(bench_lines), 3, "expected [bench] NTR_LOG calls in host.cpp")
         for line in bench_lines:
             lower = line.lower()
             for word in FORBIDDEN_LOG_WORDS:

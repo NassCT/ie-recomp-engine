@@ -92,18 +92,12 @@ interpolate_3d = false
 smooth_textures = false
 ; Open in full screen (the "fullscreen" shortcut switches).
 fullscreen = true
-; Image scaling: nearest (sharp pixels), linear (smoothed), sharp (sharp pixels without uneven
-; sizes, for non-integer scales), lcd (sharp with the DS screen's grid) or redrawn (the outlines
-; of the menus, icons and letters drawn again at a higher resolution).
+; Image scaling: nearest (the DS's pixels), lcd (with the DS screen's grid) or redrawn (the
+; outlines of the menus, icons and letters drawn again at a higher resolution).
 filter = nearest
-; Anti-aliasing of the 3D, on the finished image: off, fxaa or smaa (smooth the jagged edges;
-; SMAA touches the rest of the image less; the HUD and the texts do not change). Not with
-; api = d3d11 or opengl.
+; Smoothed edges of the 3D, on the finished image: off or smaa (the HUD and the texts do not
+; change). Not with api = d3d11 or opengl.
 post_aa = off
-; 3D scaling by the graphics card up to the window size: off or fsr1 (AMD FSR 1: with the 3D at
-; 2x or 3x, close to a much higher resolution without the processor cost). Replaces the scaling
-; filter. Not with api = d3d11 or opengl.
-upscaler = off
 ; Graphics API of the window: auto (Direct3D 12 or Vulkan through SDL_GPU, else Direct3D 11 on
 ; Windows and OpenGL on Linux), d3d11 (Windows only), opengl, or, through SDL_GPU, vulkan and
 ; d3d12 (Windows only).
@@ -421,19 +415,12 @@ interpolate_3d = false
 smooth_textures = false
 ; Ouvrir en plein écran (le raccourci "fullscreen" bascule).
 fullscreen = true
-; Agrandissement de l'image : nearest (pixels nets), linear (lissé), sharp (pixels nets sans
-; tailles inégales, pour les échelles non entières), lcd (sharp avec la grille de l'écran DS) ou
+; Agrandissement de l'image : nearest (les pixels de la DS), lcd (avec la grille de l'écran DS) ou
 ; redrawn (les contours des menus, des icônes et des lettres redessinés en plus haute résolution).
 filter = nearest
-; Anticrénelage de la 3D, sur l'image finie : off (désactivé), fxaa ou smaa (lissent les
-; escaliers ; le SMAA touche moins au reste de l'image ; le HUD et les textes ne changent pas).
-; Pas avec api = d3d11 ou opengl.
+; Contours de la 3D lissés, sur l'image finie : off (désactivé) ou smaa (le HUD et les textes ne
+; changent pas). Pas avec api = d3d11 ou opengl.
 post_aa = off
-; Agrandissement de la 3D par la carte graphique jusqu'à la taille de la fenêtre : off ou fsr1
-; (AMD FSR 1 : avec la 3D en 2x ou 3x, proche d'une résolution bien plus haute, sans le coût
-; pour le processeur). Remplace le filtre d'agrandissement. Pas avec api = d3d11 ou
-; opengl.
-upscaler = off
 ; API graphique de la fenêtre : auto (Direct3D 12 ou Vulkan par SDL_GPU, sinon Direct3D 11
 ; sous Windows et OpenGL sous Linux), d3d11 (Windows seulement), opengl, ou, par SDL_GPU,
 ; vulkan et d3d12 (Windows seulement). Si celle choisie ne s'ouvre pas, le jeu prend celle par défaut.
@@ -851,6 +838,16 @@ void migrate_widescreen(Config& config) {
     }
 }
 
+// Display choices taken away because nobody could tell them from another (docs/graphics/GRAPHICS.md):
+// an older file, or a launcher that still writes them, gets the nearest one left, without a word.
+void migrate_display(Config& config) {
+    Config::Entry& filter = config.entries["video.filter"];
+    if (const std::string v = to_lower(filter.value); v == "linear" || v == "sharp") filter.value = "nearest";
+    Config::Entry& edges = config.entries["video.post_aa"];
+    if (to_lower(edges.value) == "fxaa") edges.value = "smaa";
+    config.entries.erase("video.upscaler");  // fsr1: no choice comes near it, the picture is the default one
+}
+
 }  // namespace
 
 bool config_load(const std::string& path, Config& out) {
@@ -872,6 +869,7 @@ bool config_load(const std::string& path, Config& out) {
         out.entries.erase(old);
     }
     migrate_widescreen(out);
+    migrate_display(out);
     NTR_LOG("[config] settings from %s\n", path.c_str());
     return true;
 }

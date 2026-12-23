@@ -640,8 +640,8 @@ class Ie1OnlineHooksTest(unittest.TestCase):
         self.assertIn("if (online_rules()) {  // the game never stops online", tail)
         self.assertIn("online_open_panel(ui::OnlineTab::Players);", tail)
         self.assertNotIn("online_save_tick();", tail)  # once a frame in host_present (headless too)
-        # Solo: the pause and the pause menu exactly as before, in the other branch.
-        self.assertRegex(tail, r"\} else \{\s*if \(g_in.want_pause\) run_pause\(\);\s*if \(g_in.want_menu\) open_menu\(\);\s*\}")
+        # Solo: the pause and the pause menu, in the other branch (once the frame for the Display page is kept).
+        self.assertRegex(tail, r"\} else if \(\(g_in.want_pause \|\| g_in.want_menu\) && preview_ready\(\)\) \{\s*if \(g_in.want_pause\) run_pause\(\);\s*if \(g_in.want_menu\) open_menu\(\);\s*preview_end\(\);\s*\}")
         self.assertTrue(body("void run_pause()").lstrip().startswith("if (online_rules()) {  // the game never stops online"))
         refresh = body("void refresh_input()")
         self.assertTrue(refresh.lstrip().startswith("if (online_ui_captures()) {"))

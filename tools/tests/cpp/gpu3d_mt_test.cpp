@@ -632,6 +632,90 @@ void test_engine_b_bit22_and_savestate_big_lines() {
     expect(g_presented.top_scale == 1, "R-15: native presentation cleanly restored after load");
 }
 
+// The pause menu's preview (display_preview.h): the frame the window has, drawn again with other settings
+// while the game stands still, is the one the game would have drawn with them; going back gives the first one
+// again, and the game goes on as if the menu had not been opened.
+struct Look {
+    int scale;
+    bool smooth, redraw;
+};
+Look g_from, g_to;
+PresentedFrame g_again, g_back;
+bool g_again_ok = false;
+
+void apply_look(const Look& k) {
+    gpu3d_set_scale(k.scale);
+    gpu3d_set_smooth_textures(k.smooth);
+    gpu2d_set_redraw(k.redraw);
+}
+
+PresentedFrame scene_frame(int margin) {
+    gpu3d_set_widescreen(margin);
+    setup_3d_registers(true);
+    setup_2d_engine_a_3d();
+    submit_complex_scene(24);
+    gpu3d_frame_start();
+    for (uint32_t y = 0; y < kScreenHeight; y++) gpu_render_line(y);
+    gpu_vblank();
+    return g_presented;
+}
+
+bool same_frame(const PresentedFrame& a, const PresentedFrame& b) {
+    return a.top_scale == b.top_scale && a.top_margin == b.top_margin && a.top == b.top && a.bottom_scale == b.bottom_scale &&
+           a.bottom_margin == b.bottom_margin && a.bottom == b.bottom;
+}
+
+void preview_in_the_menu() {
+    g_while_presenting = nullptr;  // `show` below is host_present
+    const PresentedFrame window = g_presented;
+    g_again_ok = gpu2d_frame_kept() && gpu2d_shows_3d() && gpu2d_3d_on_top();
+    apply_look(g_to);
+    g_again_ok = g_again_ok && gpu3d_draw_again() && gpu2d_show_again(host_present);
+    g_again = g_presented;
+    apply_look(g_from);
+    g_again_ok = g_again_ok && gpu3d_draw_again() && gpu2d_show_again(host_present);
+    g_back = g_presented;
+    g_presented = window;
+}
+
+void test_preview_draws_the_frame_again() {
+    gpu3d_set_threads(4);
+    expect(!gpu2d_frame_kept() && !gpu2d_show_again(host_present), "preview: nothing kept, nothing shown");
+    const Look looks[] = {{1, false, false}, {2, false, false}, {2, true, false}, {4, false, false}, {1, false, true}, {2, true, true}};
+    // The second round: in widescreen, with the pictures in between of Smooth 3D (nothing moves here).
+    for (const int margin : {0, kWideMargin}) {
+        gpu3d_set_interpolate(margin > 0);
+        for (const Look& from : looks) {
+            if (margin && &from != &looks[1] && &from != &looks[5]) continue;
+            for (const Look& to : looks) {
+                char what[160];
+                std::snprintf(what, sizeof what, "preview: margin %d, x%d%s%s to x%d%s%s", margin, from.scale, from.smooth ? " smooth" : "",
+                              from.redraw ? " redrawn" : "", to.scale, to.smooth ? " smooth" : "", to.redraw ? " redrawn" : "");
+                apply_look(to);
+                const PresentedFrame wanted = scene_frame(margin);
+                apply_look(from);
+                const PresentedFrame first = scene_frame(margin);
+                g_from = from, g_to = to;
+                gpu2d_keep_frame(true);
+                g_while_presenting = preview_in_the_menu;
+                const PresentedFrame window = scene_frame(margin);
+                gpu2d_keep_frame(false);
+                const PresentedFrame next = scene_frame(margin);
+                const std::string name = what;
+                expect(same_frame(first, window), (name + ": the frame is the same while it is kept").c_str());
+                expect(g_again_ok, (name + ": drawn again").c_str());
+                expect(&from == &to || !same_frame(wanted, first), (name + ": the setting changes the picture").c_str());
+                expect(same_frame(wanted, g_again), (name + ": as the game would draw it").c_str());
+                expect(same_frame(first, g_back), (name + ": and back").c_str());
+                expect(same_frame(first, next), (name + ": the game goes on").c_str());
+            }
+        }
+    }
+    apply_look({1, false, false});
+    gpu3d_set_interpolate(false);
+    gpu3d_set_widescreen(0);
+}
+
 void benchmark_4x() {
     // Benchmark 1-thread vs 4-thread rasterization at 4x (1024x768) with ~280 polygons + post-processing.
     constexpr int kPolys = 256;
@@ -731,6 +815,7 @@ int main(int argc, char** argv) {
     test_w_buffer_depth_equal_tolerance();
     test_engine_b_bit22_and_savestate_big_lines();
     test_vram_mutation_bit_identical();
+    test_preview_draws_the_frame_again();
     benchmark_4x();
 
     if (g_failures == 0) {

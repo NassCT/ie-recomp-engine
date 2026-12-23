@@ -97,6 +97,7 @@ public:
     uint64_t generation(int engine) const override { return screens_[engine & 1].generation; }
 
     uint64_t frame_ns() const override { return frame_ns_; }
+    void measure_next() override { next_probe_ = 0; }
 
     SDL_GPUTexture* picture(int engine, int& width, int& height) override {
         Screen& screen = screens_[engine & 1];

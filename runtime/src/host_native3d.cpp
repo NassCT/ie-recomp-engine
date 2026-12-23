@@ -139,6 +139,10 @@ const char* refusal() { return g.refusal.c_str(); }
 
 uint64_t frame_ns() { return active() ? g.renderer->frame_ns() : 0; }
 
+void measure_next() {
+    if (active()) g.renderer->measure_next();
+}
+
 void tick() {
     if (g.renderer && !active() && g.tried && g.refusal.empty()) refuse("the graphics card stopped answering");
     if (!active() || g.forced || test_running()) return;

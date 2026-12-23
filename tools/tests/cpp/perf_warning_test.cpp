@@ -27,6 +27,7 @@ struct Second {
     int late = 0, starves = 0;
     double rest_ms = 4, cost_ms = 0.4;  // per shown frame: rest + cost * scale²
     int shown = 20;                     // shown frames in the second
+    int speed = 1000;                   // the game's, per thousand
     bool restart = false;               // the pause menu was opened during it
 };
 
@@ -47,7 +48,7 @@ Result simulate(int seconds, int scale, const std::function<Second(int)>& at) {
         if (s.restart) w.restart(now - kSecond / 2);
         const double scaled = s.cost_ms * scale * scale;
         for (int i = 0; i < s.shown; i++) w.frame(uint64_t((s.rest_ms + scaled) * 1e6), uint64_t(scaled * 1e6));
-        if (w.second(now, scale, s.late, s.starves, kFrameNs)) {
+        if (w.second(now, scale, s.late, s.starves, kFrameNs, s.speed)) {
             r.offers++;
             if (r.at_s < 0) r.at_s = t;
             r.from = w.from();
@@ -126,13 +127,34 @@ int main() {
                return s;
            }).offers == 0,
            "menu every 8 s: not told");
-    // Too few frames shown to judge (a hang): not told.
+    // No frame shown (a hang): not told.
     expect(simulate(300, 10, [](int) {
                Second s = slow();
-               s.shown = 2;
+               s.shown = 0;
                return s;
            }).offers == 0,
-           "almost no frames: not told");
+           "no frames: not told");
+    // ×10 far beyond the processor: two frames of 330 ms shown a second, both late, the game at half its
+    // speed, a sound gap at most. Told as soon as the others.
+    {
+        auto crawl = [](int) {
+            Second s = slow(6, 3.24);
+            s.late = s.shown = 2;
+            s.starves = 1;
+            s.speed = 500;
+            return s;
+        };
+        const Result r = simulate(120, 10, crawl);
+        expect(r.offers == 1 && r.from == 10 && r.to == 2, "x10 crawling: told");
+        expect(r.at_s <= 35, "x10 crawling: told after ten seconds");
+    }
+    // Slow for another reason than the frames (a window the system holds back): not told.
+    expect(simulate(300, 10, [](int) {
+               Second s = fine();
+               s.speed = 500;
+               return s;
+           }).offers == 0,
+           "held back, frames on time: not told");
     // A change of scale starts the window over; after the offer, never again, whatever the scale.
     {
         SlowWarning w;

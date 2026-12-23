@@ -939,4 +939,29 @@ The team needs at least 11 players.
 The match goes on in %d s	
 The other player has %d s left	
 Waiting for the other player	
+Light	
+Strong	
+Softens the jagged edges of the 3D; Strong does it best and asks the most of the graphics card.	
+Softens the jagged edges of the 3D.	
+Edge smoothing	
+How sharp the 3D is. A larger size asks more of your PC; Auto takes the largest one it keeps at full speed.	
+Both draw the same picture: the processor works on every PC, the graphics card keeps the large sizes smooth (being tested).	
+Needs a 3D resolution above DS original.	
+Blends the pixels of the faces, shirts and grounds of the 3D instead of showing them.	
+Redrawn leaves out the screen that shows 3D while the graphics card draws it.	
+Pixels shows the DS's own, DS grid adds the lines of its screen, Redrawn draws the menus and the letters again with smooth outlines.	
+DS grid	
+ADVANCED	
+PREVIEW	
+Too much for your processor in this scene: the game would slow down. Choose a smaller 3D resolution, or let the graphics card draw the 3D.	
+Too much for your PC in this scene: the game would slow down. Choose a smaller 3D resolution.	
+Too much for your processor in this scene, even at the smallest size: the game would slow down. Let the graphics card draw the 3D.	
+Too much for your PC in this scene, even at the smallest size: the game would slow down.	
+No 3D in this scene: open this page in a town or a match to judge the 3D.	
+Your game, at its real size. The right stick shows another part.	
+Your game, at its real size. Drag the picture to see another part.	
+Hold to compare with before	
+Before	
+Now	
 This cartridge cannot be played online yet. Your own game is untouched: start it in Solo.	
+Run the test	

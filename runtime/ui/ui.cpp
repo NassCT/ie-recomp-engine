@@ -25,6 +25,7 @@
 #include <vector>
 
 #include <ntr/achievements.h>
+#include <ntr/display_preview.h>
 #include <ntr/match_stats.h>
 #include <ntr/native_team.h>
 #include <ntr/speedrun.h>
@@ -921,18 +922,32 @@ void tip(const char* text) {
     ImGui::Dummy(ImVec2(1, 0));
 }
 
-// A setting (.opt): its name and description on the left, its control on the right (under them
-// on a narrow panel), and a faint line below. `control` draws a control of cw x ch screen
+// A setting (.opt): its name and description on the left, its control on the right (under them on a
+// narrow panel, or when a long description would make a tall thin column), and a faint line below. `control` draws a control of cw x ch screen
 // pixels from the cursor.
 void opt(const char* name, const char* desc, float cw, float ch, const std::function<void()>& control, bool dim = false) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const float width = ImGui::GetContentRegionAvail().x;
-    const bool stacked = cw > width * 0.6f;
-    const float text_w = std::max(U(40), stacked ? width : width - cw - U(24));
-    const ImVec2 ns = text_size(g_fonts.label, 14.5f, name, text_w);
-    const ImVec2 ds = desc && *desc ? text_size(g_fonts.text, 12, desc, text_w) : ImVec2(0, 0);
-    const float text_h = ns.y + (ds.y > 0 ? ds.y : 0);
+    bool stacked = cw > width * 0.6f;
+    float text_w = 0, text_h = 0;
+    ImVec2 ns, ds;
+    auto measure = [&] {
+        text_w = std::max(U(40), stacked ? width : width - cw - U(24));
+        ns = text_size(g_fonts.label, 14.5f, name, text_w);
+        ds = desc && *desc ? text_size(g_fonts.text, 12, desc, text_w) : ImVec2(0, 0);
+        text_h = ns.y + ds.y;
+    };
+    measure();
+    if (!stacked && text_h > ch) {
+        const float beside = text_h;
+        stacked = true;
+        measure();
+        if (text_h + U(8) + ch >= beside) {
+            stacked = false;
+            measure();
+        }
+    }
     const float pad = U(8);
     const float height = stacked ? pad + text_h + U(8) + ch + pad : pad + std::max(text_h, ch) + pad;
     const float a = dim ? 0.55f : 1;
@@ -1599,7 +1614,82 @@ std::vector<std::string> resolution_names(int auto_scale) {
     return out;
 }
 
-void display_page(PauseAction& action) {
+// Whether the window runs on SDL_GPU this session (Vulkan, Direct3D 12 or Metal): what edge smoothing and the 3D
+// drawn by the graphics card need (host.cpp, shader_code).
+bool on_sdl_gpu() { return g_session.options.active_renderer.rfind("SDL_GPU", 0) == 0; }
+
+// Edge smoothing: one choice over two settings. Light is SMAA, on the finished picture ([video] post_aa); Strong is
+// the 3D drawn finer than shown, then averaged ([video] supersampling), which only the graphics card does. A
+// supersampling of 2, 3 or 4 set by hand in the file counts as Strong.
+void edges_row(bool on_gpu, bool gpu_3d, const char* needs) {
+    const bool strong = gpu_3d && !same(get("video", "supersampling"), "off");
+    const bool light = same(get("video", "post_aa"), "smaa");
+    std::vector<std::string> labels = {L("Off"), gpu_3d ? L("Light") : L("On")};
+    if (gpu_3d) labels.push_back(L("Strong"));
+    const std::string desc = !on_gpu  ? std::string(needs)
+                             : gpu_3d ? std::string(L("Softens the jagged edges of the 3D; Strong does it best and asks the most of the graphics card."))
+                                      : std::string(L("Softens the jagged edges of the 3D."));
+    const ImVec2 box = seg_box(labels);
+    opt(L("Edge smoothing"), desc.c_str(), box.x, box.y, [&] {
+        ImGui::BeginDisabled(!on_gpu);
+        const int pressed = seg("##edges", labels, strong ? 2 : light ? 1 : 0);
+        ImGui::EndDisabled();
+        if (pressed < 0) return;
+        if (gpu_3d) store("video", "supersampling", pressed == 2 ? "2" : "off");
+        store("video", "post_aa", pressed == 1 ? "smaa" : "off");
+    }, !on_gpu);
+}
+
+// What changes the picture itself, beside its preview (preview_panel).
+void picture_rows() {
+    section(L("PICTURE"), true);
+    const bool on_gpu = on_sdl_gpu();
+    const char* needs = L("Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.");
+    // The sizes a display this high can show, and the one in use.
+    const int auto_3d = g_session.options.auto_3d_scale ? g_session.options.auto_3d_scale() : 0;
+    const int scale = same(get("video", "resolution_3d"), "auto") ? 0 : g_session.config->get_int("video", "resolution_3d", 1, 10);
+    const std::vector<std::string> all = resolution_names(auto_3d);
+    std::vector<const char*> sizes = {"auto"};
+    std::vector<std::string> names = {all[0]};
+    const char* const kSizes[] = {"1", "2", "3", "4", "6", "8", "10"};
+    for (size_t i = 0; i < std::size(kSizes); i++) {
+        if (!preview::size_useful(std::atoi(kSizes[i]), g_session.options.display_height, scale)) continue;
+        sizes.push_back(kSizes[i]);
+        names.push_back(all[i + 1]);
+    }
+    choice_row(L("3D resolution"),
+               L("How sharp the 3D is. A larger size asks more of your PC; Auto takes the largest one it keeps at full speed."),
+               "video", "resolution_3d", sizes, names);
+    // The native 3D renderer (docs/graphics/NATIVE-3D.md).
+    const bool gpu_3d = on_gpu && same(get("video", "renderer"), "gpu");
+    const bool refused = gpu_3d && g_session.options.native_3d_refused && g_session.options.native_3d_refused();
+    choice_row(L("3D drawn by"),
+               !on_gpu   ? needs
+               : refused ? L("Your graphics card or its driver could not do it: the processor draws the 3D. The game's log says why.")
+                         : L("Both draw the same picture: the processor works on every PC, the graphics card keeps the large sizes smooth (being tested)."),
+               "video", "renderer", {"software", "gpu"}, {L("Processor"), L("Graphics card (test)")}, !on_gpu);
+    edges_row(on_gpu, gpu_3d && !refused, needs);
+    // It works on the enlarged 3D: at x1 (the DS's own) it does nothing.
+    const bool ds_3d = scale == 1;
+    toggle_row(L("Texture smoothing"),
+               ds_3d ? L("Needs a 3D resolution above DS original.")
+                     : L("Blends the pixels of the faces, shirts and grounds of the 3D instead of showing them."),
+               "video", "smooth_textures", ds_3d);
+    const bool redrawn = same(get("video", "filter"), "redrawn");
+    choice_row(L("Screen filter"),
+               redrawn && gpu_3d && !refused
+                   ? L("Redrawn leaves out the screen that shows 3D while the graphics card draws it.")
+                   : L("Pixels shows the DS's own, DS grid adds the lines of its screen, Redrawn draws the menus and the letters again with smooth outlines."),
+               "video", "filter", {"nearest", "lcd", "redrawn"}, {L("Pixels"), L("DS grid"), L("Redrawn")});
+    const bool cap_30 = same(get("video", "fps_cap"), "30");
+    toggle_row(L("Smooth 3D"),
+               cap_30 ? L("Not used while Frame rate is set to 30 fps.")
+                      : L("Adds in-between pictures so the 3D moves at your screen's refresh rate (60, 120, 144 Hz) instead of 30 times a second, a moment later. Needs a 3D resolution above DS original."),
+               "video", "interpolate_3d", ds_3d || cap_30);
+}
+
+// Which screens, where and how large.
+void screens_rows() {
     const std::string layout = get("video", "layout");
     // Auto: the shape it picked for this display (host.cpp auto_widescreen).
     const bool auto_wide = same(get("video", "widescreen"), "auto");
@@ -1607,35 +1697,8 @@ void display_page(PauseAction& action) {
                                                                                   : get("video", "widescreen");
     const bool pip = same(widescreen, "16:10") || same(widescreen, "16:9") || same(widescreen, "21:9");
     const bool second_win = get_bool("video", "second_window") && !same(layout, "phone");
-    const bool hybrid = !pip && !second_win && same(layout, "hybrid");
     const bool scaled = !pip && !second_win && (same(layout, "stacked") || same(layout, "side-by-side"));
-    // The graphics APIs offered; shader passes (anti-aliasing and FSR 1) depend on the active
-    // renderer actually running on SDL_GPU this session.
-    std::vector<GraphicsApi> apis = {{"auto", L("Auto")}};
-#ifdef _WIN32
-    apis.push_back({"d3d11", "Direct3D 11"});
-    apis.push_back({"d3d12", "Direct3D 12"});
-#endif
-#ifdef __APPLE__
-    apis.push_back({"metal", "Metal"});
-#endif
-    apis.push_back({"vulkan", "Vulkan"});
-#ifdef __ANDROID__
-    apis.push_back({"opengl", "OpenGL ES"});
-#else
-    apis.push_back({"opengl", "OpenGL"});
-#endif
-    std::vector<const char*> values;
-    std::vector<std::string> labels;
-    for (const GraphicsApi& a : apis) {
-        values.push_back(a.value);
-        labels.push_back(a.label);
-    }
-    const std::string& active = g_session.options.active_renderer;
-    // SDL_GPU covers Vulkan (SPIR-V), Direct3D 12 (DXIL) and Metal (MSL); anti-aliasing and FSR 1
-    // run on all three once SDL_GPU is active this session (host.cpp, shader_code).
-    const bool on_gpu = active.rfind("SDL_GPU", 0) == 0;
-    section(L("SCREENS"), true);
+    section(L("SCREENS"));
 #ifdef __ANDROID__
     // A phone: always full screen, no mouse for the small screen of Widescreen. Phone puts both
     // screens on it with the touch controls (host.cpp, touch_pad.h).
@@ -1674,13 +1737,13 @@ void display_page(PauseAction& action) {
     choice_row(L("Display mode"),
                L("Play in a window or on the whole screen (F11 switches during the game)."),
                "video", "fullscreen", {"false", "true"}, {L("Window"), L("Full screen")});
-    choice_row(L("Vsync"),
-               L("Shows each frame in step with the screen, so the picture neither judders nor tears while it scrolls. Auto turns it on for 60 Hz screens, where the game then follows the screen's pace."),
-               "video", "vsync", {"auto", "on", "off"}, {L("Auto"), L("On"), L("Off")});
     std::string wide_desc = L("One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:10, 16:9, 21:9 or Off from your screen's shape.");
     if (auto_wide) wide_desc += std::string(" ") + L("In use: ") + (pip ? widescreen : std::string(L("Off")));
     choice_row(L("Widescreen"), wide_desc.c_str(), "video", "widescreen", {"auto", "16:10", "16:9", "21:9", "off"},
                {L("Auto"), "16:10", "16:9", "21:9", L("Off")});
+    // The small screen has no setting here: the player puts it where they want with the mouse in the game (host.cpp,
+    // remembered in pip_spot and pip_size). By itself it goes away from what is worth seeing.
+    if (pip && !second_win) tip(L("In widescreen mode, hold the right click to place the small screen where you want, use the wheel over it to change its size, and double right-click to put it back at its default place and size."));
     toggle_row(L("Second window"),
                L("Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window."),
                "video", "second_window");
@@ -1697,23 +1760,6 @@ void display_page(PauseAction& action) {
         toggle_row(L("Pixel-perfect scaling"),
                    L("Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest."), "video",
                    "integer_scale");
-    } else if (pip) {
-        // The eight snap spots, as arrows; "custom" (dragged with the mouse) selects none.
-        choice_row(L("Small screen"),
-                   L("Where the small screen sits over the large one."),
-                   "video", "pip_spot",
-                   {"top-left", "top-center", "top-right", "middle-left", "middle-right", "bottom-left",
-                    "bottom-center", "bottom-right"},
-                   {"↖", "↑", "↗", "←", "→", "↙", "↓", "↘"});
-        opt(L("Small screen size"), L("Its height, as a share of the window's height."), U(kSliderW), U(20), [] {
-            int size = g_session.config->get_int("video", "pip_size", 10, 60);
-            if (slider("##pip_size", size, 10, 60, 2, " %")) store("video", "pip_size", std::to_string(size));
-        });
-        tip(L("In widescreen mode, hold the right click to place the small screen where you want, use the wheel over it to change its size, and double right-click to put it back at its default place and size."));
-    } else if (hybrid) {
-        choice_row(L("Side of the small screens"),
-                   L("In Hybrid, the side of the window where the two small screens go."),
-                   "video", "wide_side", {"left", "right"}, {L("Left"), L("Right")});
     } else if (scaled) {
         choice_row(L("Window size"),
                    L("The window's size in multiples of the DS screens: ×2 is twice their size."), "video",
@@ -1726,122 +1772,46 @@ void display_page(PauseAction& action) {
 #ifdef __ANDROID__
     }
 #endif
+}
 
-    section(L("PICTURE"));
-    const int auto_3d = g_session.options.auto_3d_scale ? g_session.options.auto_3d_scale() : 0;
-    choice_row(L("3D resolution"),
-               L("How detailed the 3D is. DS original draws it at the DS's own size, 256 × 192 per screen; every other choice is that size times the small number. Auto picks, while you play, the highest one your processor keeps at full speed (up to ×8). Above 1024 × 768 it needs a processor with several cores."),
-               "video", "resolution_3d", {"auto", "1", "2", "3", "4", "6", "8", "10"}, resolution_names(auto_3d));
-    if (g_session.options.benchmark_status) {
-        const SettingsOptions::BenchmarkUi bench = g_session.options.benchmark_status();
-        if (bench.available) {
-            if (bench.running) {
-                char desc[256];
-                const int pct = int(std::lround(std::clamp(bench.progress, 0.0f, 1.0f) * 100.0f));
-                if (bench.in_warmup) {
-                    std::snprintf(desc, sizeof desc,
-                                  L("Measuring ×%d (%d/%d): warming up (%d%%). Resume the game to continue."),
-                                  bench.current_scale, bench.phase_index, bench.total_phases, pct);
-                } else {
-                    std::snprintf(desc, sizeof desc,
-                                  L("Measuring ×%d (%d/%d): %d%%. Resume the game to continue."),
-                                  bench.current_scale, bench.phase_index, bench.total_phases, pct);
-                }
-                const char* stop_label = L("Stop");
-                const float stop_w = sk_width(stop_label, nullptr, SkSize::Sm);
-                opt(L("Performance benchmark"), desc, stop_w, U(30), [&] {
-                    if (sk(stop_label, nullptr, Tone::Red, SkSize::Sm, 0, false, "##bench_stop") &&
-                        g_session.options.benchmark_stop) {
-                        g_session.options.benchmark_stop();
-                    }
-                });
-            } else if (bench.completed && bench.recommended_scale >= 1) {
-                char desc[320];
-                if (bench.limited_3d) {
-                    std::snprintf(desc, sizeof desc,
-                                  L("Recommended 3D resolution: ×%d (no 3D frames observed: run during a 3D scene for full accuracy)."),
-                                  bench.recommended_scale);
-                } else {
-                    std::snprintf(desc, sizeof desc,
-                                  L("Recommended 3D resolution: ×%d (average %.1f ms, p95 %.1f ms)."),
-                                  bench.recommended_scale, bench.recommended_mean_ms, bench.recommended_p95_ms);
-                }
-                char apply_label[64];
-                std::snprintf(apply_label, sizeof apply_label, L("Apply ×%d"), bench.recommended_scale);
-                const char* rerun_label = L("Run again");
-                const float apply_w = sk_width(apply_label, "check", SkSize::Sm);
-                const float rerun_w = sk_width(rerun_label, "refresh", SkSize::Sm);
-                const float gap = U(8);
-                const std::string rec_str = std::to_string(bench.recommended_scale);
-                const bool already_applied = same(get("video", "resolution_3d"), rec_str.c_str());
-                opt(L("Performance benchmark"), desc, apply_w + gap + rerun_w, U(30), [&] {
-                    const ImVec2 pos = ImGui::GetCursorScreenPos();
-                    if (sk(apply_label, "check", already_applied ? Tone::Glass : Tone::On, SkSize::Sm, 0, false, "##bench_apply")) {
-                        store("video", "resolution_3d", rec_str);
-                        if (g_session.options.benchmark_applied) g_session.options.benchmark_applied(bench.recommended_scale);
-                    }
-                    ImGui::SetCursorScreenPos(ImVec2(pos.x + apply_w + gap, pos.y));
-                    if (sk(rerun_label, "refresh", Tone::Glass, SkSize::Sm, 0, false, "##bench_rerun") &&
-                        g_session.options.benchmark_start) {
-                        g_session.options.benchmark_start();
-                        action = PauseAction::Resume;
-                    }
-                });
-            } else {
-                const char* run_label = L("Run benchmark");
-                const float run_w = sk_width(run_label, "play", SkSize::Sm);
-                opt(L("Performance benchmark"),
-                    L("Measures 3D resolutions from ×1 to ×4 over about a minute during gameplay and recommends the highest smooth setting for your PC."),
-                    run_w, U(30), [&] {
-                        if (sk(run_label, "play", Tone::Glass, SkSize::Sm, 0, false, "##bench_start") &&
-                            g_session.options.benchmark_start) {
-                            g_session.options.benchmark_start();
-                            action = PauseAction::Resume;
-                        }
-                    });
-            }
-        }
-    }
-    // FSR 1 enlarges the screens itself: the filter is not used while it is on.
-    const bool fsr = on_gpu && same(get("video", "upscaler"), "fsr1");
-    choice_row(L("Screen filter"),
-               fsr ? L("Not used while Upscaling (FSR 1) is on.")
-                   : L("How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them slightly, Sharp keeps them crisp and even at any size, LCD adds the DS screen's grid, Redrawn draws the menus, icons and letters again with smooth outlines."),
-               "video", "filter", {"nearest", "linear", "sharp", "lcd", "redrawn"},
-               {L("Pixels"), L("Soft"), L("Sharp"), "LCD", L("Redrawn")}, fsr);
-    const bool cap_30 = same(get("video", "fps_cap"), "30");
+// What most players never need.
+void advanced_rows(PauseAction& action) {
+    section(L("ADVANCED"));
+#ifndef __ANDROID__
+    choice_row(L("Vsync"),
+               L("Shows each frame in step with the screen, so the picture neither judders nor tears while it scrolls. Auto turns it on for 60 Hz screens, where the game then follows the screen's pace."),
+               "video", "vsync", {"auto", "on", "off"}, {L("Auto"), L("On"), L("Off")});
+#endif
     choice_row(L("Frame rate"),
                L("How many pictures per second the window shows. 30 fps shows every second frame while the game, its sound and its controls keep running at full speed: useful with frame generation tools (such as Lossless Scaling) to double 30 to 60 fps."),
                "video", "fps_cap", {"60", "30"}, {L("60 fps"), L("30 fps")});
-    // Both work on the enlarged 3D: at ×1 (the DS's own) they do nothing.
-    const bool ds_3d = !same(get("video", "resolution_3d"), "auto") && g_session.config->get_int("video", "resolution_3d", 1, 10) <= 1;
-    toggle_row(L("Smooth 3D"),
-               cap_30 ? L("Not used while Frame rate is set to 30 fps.")
-                      : L("Adds in-between pictures so the 3D moves at your screen's refresh rate (60, 120, 144 Hz) instead of 30 times a second, a moment later. Needs a 3D resolution above DS original."),
-               "video", "interpolate_3d", ds_3d || cap_30);
-    toggle_row(L("Texture smoothing"),
-               L("Blends the pixels of the pictures on the 3D, which the DS did not do. Needs a 3D resolution above DS original."),
-               "video", "smooth_textures", ds_3d);
-
-    section(L("GRAPHICS CARD"));
+    // The graphics APIs offered.
+    std::vector<GraphicsApi> apis = {{"auto", L("Auto")}};
+#ifdef _WIN32
+    apis.push_back({"d3d11", "Direct3D 11"});
+    apis.push_back({"d3d12", "Direct3D 12"});
+#endif
+#ifdef __APPLE__
+    apis.push_back({"metal", "Metal"});
+#endif
+    apis.push_back({"vulkan", "Vulkan"});
+#ifdef __ANDROID__
+    apis.push_back({"opengl", "OpenGL ES"});
+#else
+    apis.push_back({"opengl", "OpenGL"});
+#endif
+    std::vector<const char*> values;
+    std::vector<std::string> labels;
+    for (const GraphicsApi& a : apis) {
+        values.push_back(a.value);
+        labels.push_back(a.label);
+    }
+    const std::string& active = g_session.options.active_renderer;
     std::string api_desc = L("How the game shows its picture through your graphics card; Auto picks Direct3D 12 or Vulkan when it can. Used when the game starts.");
     if (!active.empty()) api_desc += std::string(" ") + L("In use: ") + active;
     choice_row(L("Renderer"), api_desc.c_str(), "video", "api", values, labels);
-    const char* needs = L("Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.");
-    // The native 3D renderer (docs/graphics/NATIVE-3D.md).
-    const bool gpu_3d = on_gpu && same(get("video", "renderer"), "gpu");
-    const bool refused = gpu_3d && g_session.options.native_3d_refused && g_session.options.native_3d_refused();
-    choice_row(L("3D drawn by"),
-               !on_gpu   ? needs
-               : refused ? L("Your graphics card or its driver could not do it: the processor draws the 3D. The game's log says why.")
-                         : L("The graphics card draws the 3D sharper and leaves the processor free (being tested). When it cannot, the processor takes over by itself."),
-               "video", "renderer", {"software", "gpu"}, {L("Processor"), L("Graphics card (test)")}, !on_gpu);
-    choice_row(L("Supersampling"),
-               gpu_3d ? L("True anti-aliasing: the 3D is drawn 2, 3 or 4 times finer each way, then averaged. The most work for the graphics card.")
-                      : L("True anti-aliasing. Only when the graphics card draws the 3D."),
-               "video", "supersampling", {"off", "2", "3", "4"}, {L("Off"), times(2), times(3), times(4)}, !gpu_3d);
     if (g_session.options.test_3d) {
-        const char* start = L("Start");
+        const char* start = L("Run the test");
         opt(L("3D test"),
             L("To do in a scene with 3D (a town, a match): draws it with the processor and with the graphics card, and notes the times and the differences. The game stands still for some fifteen seconds, then keep playing for ten. The result is copied, ready to paste in a message, and kept in a file."),
             sk_width(start, "play", SkSize::Sm), U(30), [&] {
@@ -1851,14 +1821,12 @@ void display_page(PauseAction& action) {
                 }
             });
     }
-    choice_row(L("Edge smoothing (anti-aliasing)"),
-               on_gpu ? L("Removes jagged edges. SMAA is sharper, FXAA is lighter on the GPU.")
-                      : needs,
-               "video", "post_aa", {"off", "fxaa", "smaa"}, {L("Off"), "FXAA", "SMAA"}, !on_gpu);
-    choice_row(L("Upscaling (FSR 1)"),
-               on_gpu ? L("AMD FSR 1: upscales a lower resolution to your window; faster, slightly softer.")
-                      : needs,
-               "video", "upscaler", {"off", "fsr1"}, {L("Off"), "FSR 1"}, !on_gpu);
+}
+
+void display_page(PauseAction& action) {
+    picture_rows();
+    screens_rows();
+    advanced_rows(action);
 }
 
 // --- Sound -----------------------------------------------------------------------------------
@@ -3616,6 +3584,100 @@ void capture_event(const SDL_Event& ev) {
 // The pause menu
 // ===========================================================================================
 
+// The Display page's preview: a part of the game's main screen as the window shows it, pixel for pixel, with the
+// settings of the moment; those of when the menu was opened while C, Y / Triangle or the button is held. Drag it, or
+// push the right stick, or I J K L, to look elsewhere. It takes no part in the menu's navigation.
+struct PreviewView {
+    preview::Point at;
+    bool placed = false;  // `at` is the player's or the middle of the 3D
+};
+PreviewView g_view;
+
+// `wide`: over the settings, where the height is scarce: the button goes beside the title.
+void preview_panel(ImDrawList* dl, ImVec2 lo, ImVec2 hi, const SettingsOptions::Preview& p, bool keys, bool wide) {
+    panel_back(dl, lo, hi);
+    const float pad = U(16), inner = hi.x - lo.x - 2 * pad;
+    const char* title = L("PREVIEW");
+    const ImVec2 ts = text_size(g_fonts.heavy, 12.5f, title);
+    text_at(dl, g_fonts.heavy, 12.5f, ImVec2(lo.x + pad, lo.y + U(12)), kYellow, title);
+
+    // Under the picture: what to know about it, then how to compare.
+    const bool pad_used = pad_hints();
+    const bool by_processor = on_sdl_gpu() && !same(get("video", "renderer"), "gpu");
+    const bool smallest = same(get("video", "resolution_3d"), "1");
+    const char* heavy = by_processor
+                            ? smallest ? L("Too much for your processor in this scene, even at the smallest size: the game would slow down. Let the graphics card draw the 3D.")
+                                       : L("Too much for your processor in this scene: the game would slow down. Choose a smaller 3D resolution, or let the graphics card draw the 3D.")
+                        : smallest ? L("Too much for your PC in this scene, even at the smallest size: the game would slow down.")
+                                   : L("Too much for your PC in this scene: the game would slow down. Choose a smaller 3D resolution.");
+    const char* remark = p.heavy ? heavy
+                         : p.now && !p.has_3d
+                             ? L("No 3D in this scene: open this page in a town or a match to judge the 3D.")
+                         : pad_used ? L("Your game, at its real size. The right stick shows another part.")
+                                    : L("Your game, at its real size. Drag the picture to see another part.");
+    ImFont* remark_font = p.heavy ? g_fonts.label : g_fonts.text;
+    const float remark_size = p.heavy ? 13.5f : 12;
+    const ImVec2 rs = text_size(remark_font, remark_size, remark, inner);
+    const char* hold = L("Hold to compare with before");
+    const float key_w = pad_used ? U(22) : key_width("C");
+    const float bottom = hi.y - pad - rs.y;
+    text_at(dl, remark_font, remark_size, ImVec2(lo.x + pad, bottom), p.heavy ? kYellow : kMute, remark, inner);
+    const float button_w = std::min(inner - key_w - U(8) - (wide ? ts.x + U(20) : 0), sk_width(hold, nullptr, SkSize::Sm));
+    const float hold_x = wide ? hi.x - pad - key_w - U(8) - button_w : lo.x + pad;
+    const float hold_y = wide ? lo.y + U(8) : bottom - U(8) - U(30);
+
+    const ImVec2 box_lo(std::floor(lo.x + pad), std::floor(wide ? hold_y + U(30) + U(8) : lo.y + U(12) + ts.y + U(8)));
+    const int view_w = std::max(1, int(inner)), view_h = std::max(1, int((wide ? bottom - U(8) : hold_y - U(10)) - box_lo.y));
+    if (!g_view.placed && p.now) {
+        g_view.at = {p.x, p.y};
+        g_view.placed = true;
+    }
+    const preview::Box part = preview::part(p.w, p.h, view_w, view_h, g_view.at);
+    const ImVec2 at(box_lo.x + float((view_w - part.w) / 2), box_lo.y + float((view_h - part.h) / 2));
+    const ImVec2 end(at.x + float(part.w), at.y + float(part.h));
+
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+    ImGui::SetCursorScreenPos(ImVec2(hold_x, hold_y));
+    ImGui::BeginDisabled(!p.before);
+    sk(hold, nullptr, Tone::Glass, SkSize::Sm, button_w, false, "##compare");
+    bool compare = ImGui::IsItemActive();
+    ImGui::EndDisabled();
+    const float key_x = hold_x + button_w + U(8), key_y = hold_y + U(15);
+    if (pad_used) draw_face(dl, ImVec2(key_x + U(11), key_y), family_of(connected_pad()), 3);
+    else draw_key(dl, key_x, key_y, "C");
+    if (keys) compare |= ImGui::IsKeyDown(ImGuiKey_C) || ImGui::IsKeyDown(ImGuiKey_GamepadFaceUp);
+    compare = compare && p.before;
+
+    if (p.now && part.w > 0 && part.h > 0) {
+        SDL_Texture* shown = compare ? p.before : p.now;
+        const ImVec2 uv0(float(part.x) / float(p.w), float(part.y) / float(p.h));
+        const ImVec2 uv1(float(part.x + part.w) / float(p.w), float(part.y + part.h) / float(p.h));
+        dl->AddImage(as_texture_ref(shown), at, end, uv0, uv1);
+        ImGui::SetCursorScreenPos(at);
+        ImGui::InvisibleButton("##preview", ImVec2(float(part.w), float(part.h)));
+        ImVec2 move(0, 0);
+        if (ImGui::IsItemActive()) move = ImVec2(-ImGui::GetIO().MouseDelta.x, -ImGui::GetIO().MouseDelta.y);
+        if (keys) {
+            const float step = U(700) * ImGui::GetIO().DeltaTime;
+            auto held = [](ImGuiKey pad_key, ImGuiKey key) {
+                return ImGui::IsKeyDown(key) ? 1.0f : ImGui::GetKeyData(pad_key)->AnalogValue;
+            };
+            move.x += step * (held(ImGuiKey_GamepadRStickRight, ImGuiKey_L) - held(ImGuiKey_GamepadRStickLeft, ImGuiKey_J));
+            move.y += step * (held(ImGuiKey_GamepadRStickDown, ImGuiKey_K) - held(ImGuiKey_GamepadRStickUp, ImGuiKey_I));
+        }
+        if (move.x != 0 || move.y != 0) g_view.at = preview::moved(p.w, p.h, part.w, part.h, g_view.at, move.x, move.y);
+        if (p.before) {
+            const char* tag = compare ? L("Before") : L("Now");
+            const ImVec2 size = text_size(g_fonts.label, 12.5f, tag);
+            const ImVec2 t_lo(at.x + U(6), at.y + U(6)), t_hi(t_lo.x + size.x + U(14), t_lo.y + size.y + U(6));
+            dl->AddRectFilled(t_lo, t_hi, rgba(6, 14, 40, 0.85f), U(3));
+            text_at(dl, g_fonts.label, 12.5f, ImVec2(t_lo.x + U(7), t_lo.y + U(3)), compare ? kYellow : kInk, tag);
+        }
+    }
+    dl->AddRect(ImVec2(at.x - 1, at.y - 1), ImVec2(end.x + 1, end.y + 1), rgba(120, 190, 255, 0.35f));
+    ImGui::PopItemFlag();
+}
+
 PauseAction pause_menu(Config& config, const std::string& path, const SettingsOptions& options, const std::vector<StateSlot>& slots,
                        int& slot) {
     g_session.config = &config;
@@ -3946,7 +4008,22 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
             }
         }
     }
-    const ImVec2 panel_lo(page_lo.x, page_lo.y + head_h), panel_hi(area_hi.x, area_hi.y);
+    ImVec2 panel_lo(page_lo.x, page_lo.y + head_h), panel_hi(area_hi.x, area_hi.y);
+    // The Display page beside its preview, or under it on a narrow window.
+    if (ImGui::IsWindowAppearing()) g_view.placed = false;
+    if (g_panel.page == Page::Display && options.preview) {
+        if (const SettingsOptions::Preview p = options.preview(); p.available) {
+            ImVec2 view_lo = panel_lo, view_hi = panel_hi;
+            if (rail) {
+                view_hi.y = panel_lo.y + std::floor((panel_hi.y - panel_lo.y) * 0.45f);
+                panel_lo.y = view_hi.y + U(10);
+            } else {
+                view_lo.x = panel_hi.x - std::floor((panel_hi.x - panel_lo.x) * 0.46f);
+                panel_hi.x = view_lo.x - U(12);
+            }
+            preview_panel(dl, view_lo, view_hi, p, !popup_open && !g_pending.active, rail);
+        }
+    }
     panel_back(dl, panel_lo, panel_hi);
     ImGui::SetCursorScreenPos(ImVec2(panel_lo.x, panel_lo.y + U(3)));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(U(24), U(16)));

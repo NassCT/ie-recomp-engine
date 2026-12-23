@@ -3219,6 +3219,7 @@ void render_frame(int margin) {
 
 Gpu3dBackend* g_backend = nullptr;
 int g_samples = 1;             // supersampling asked for
+bool g_back_native = false;    // with g_backend_front: g_back is that frame at native size (draw_native_back)
 bool g_native_stale = false;   // g_native (and g_depth) are not of the frame on screen: ensure_native
 bool g_backend_front = false;  // the frame on screen was drawn by the backend
 uint64_t g_native_renders = 0;  // times ensure_native drew
@@ -3502,6 +3503,19 @@ Gpu3dScene scene_of_pixels(const Frame& f, int scale, int margin) {
     return s;
 }
 
+// The frame on screen drawn by the processor at native size, into g_back.
+void draw_native_back() {
+    const int saved_scale = g_scale, saved_margin = g_margin;
+    std::swap(gx.frozen, g_front_list);
+    g_scale_forced = 1;
+    render_frame(g_front_list_margin);
+    g_scale_forced = 0;
+    std::swap(gx.frozen, g_front_list);
+    g_scale = saved_scale, g_margin = saved_margin;
+    g_back_native = true;
+    g_native_renders++;
+}
+
 // The backend's picture stays on the graphics card. When the processor needs the 3D after all
 // (display capture, an HD letter over it, a savestate), it draws the frame itself at native size:
 // what the game can read never depends on the graphics card.
@@ -3509,15 +3523,8 @@ void ensure_native() {
     if (!g_native_stale) return;
     g_native_stale = false;
     if (!g_front_list_valid) return;
-    const int saved_scale = g_scale, saved_margin = g_margin;
-    std::swap(gx.frozen, g_front_list);
-    g_scale_forced = 1;
-    render_frame(g_front_list_margin);
-    g_scale_forced = 0;
-    std::swap(gx.frozen, g_front_list);
-    sample_native(g_back, 1, g_width, g_margin);
-    g_scale = saved_scale, g_margin = saved_margin;
-    g_native_renders++;
+    draw_native_back();
+    sample_native(g_back, 1, g_width, (g_width - kScreenWidth) / 2);
 }
 
 bool tween_shown() { return g_tween_shown; }
@@ -3841,10 +3848,11 @@ void gpu3d_state(StateIo& io) {
     if (g_backend_front && !io.loading() && !redraw) {
         // The picture is on the graphics card: the state gets the frame drawn at native size.
         ensure_native();
+        if (!g_back_native && g_front_list_valid) draw_native_back();  // the preview's: only the picture was drawn again
         int native = 1;
         Frame f;
         f.reset(size_t(kScreenWidth + 2 * g_margin_shown) * kScreenHeight);
-        if (g_back.color.size() == f.color.size()) f = g_back;  // as ensure_native left it
+        if (g_back.color.size() == f.color.size()) f = g_back;  // as draw_native_back left it
         sync_all(io, native, f.color, f.alpha, g_native.color, g_native.alpha);
     } else if (redraw) {
         io.value(g_native_stale);
@@ -3884,6 +3892,7 @@ void gpu3d_state(StateIo& io) {
         g_front_list_valid = true;
         if (backend_draws() && backend_scene(g_front_list, g_front_list_margin, 0)) {
             g_backend_front = true;
+            g_back_native = false;
             g_scale = g_scale_shown = g_scale_wanted;
             g_margin = g_margin_shown = g_front_list_margin;
         } else {
@@ -4223,6 +4232,7 @@ static bool backend_frame_start() {
     g_front_list_valid = true;
     g_light_front = false;
     g_backend_front = true;
+    g_back_native = false;
     g_scale = g_scale_shown = g_scale_wanted;
     g_margin = g_margin_shown = g_frozen_margin;
     g_native_stale = true;
@@ -4377,6 +4387,25 @@ void gpu3d_set_backend(Gpu3dBackend* backend) {
     g_tween.drawn_at = -1;
     // The frame on screen was drawn by the processor: the backend gets its pixels.
     if (!g_backend->scene(0, scene_of_pixels(g_front, g_scale_shown, g_margin_shown))) g_backend = nullptr;
+}
+
+bool gpu3d_draw_again() {
+    if (!g_front_list_valid) return false;
+    g_light_front = false;  // it was waiting for the size asked for: that is what is drawn here
+    g_light_list.clear();
+    g_tween_shown = false;
+    if (backend_draws() && backend_scene(g_front_list, g_front_list_margin, 0)) {
+        g_backend_front = true;
+        g_back_native = false;
+        g_scale = g_scale_shown = g_scale_wanted;
+        g_margin = g_margin_shown = g_front_list_margin;
+        return true;
+    }
+    // Also when fast forward is held: this picture is for the player to judge.
+    g_scale_forced = g_scale_wanted;
+    draw_front_list();
+    g_scale_forced = 0;
+    return true;
 }
 
 void gpu3d_set_supersampling(int samples) { g_samples = std::clamp(samples, 1, 4); }

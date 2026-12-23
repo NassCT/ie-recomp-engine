@@ -32,8 +32,8 @@ ship.
 - [x] Internal resolution from 1× to 10× (`resolution_3d`, `NTR_3D_SCALE`, `kMax3dScale`); the game reads
   `g_native` and the window uses the large frame (`gpu3d_hi_row_color/alpha`)
 - [x] 2D + 3D composition on the CPU (`runtime/src/gpu2d.cpp`), 2D layers stretched
-- [x] Presentation through SDL_Renderer (`host.cpp`: `SDL_UpdateTexture` + `SDL_RenderTexture`), `nearest`/`linear`
-  filter, ImGui through `imgui_impl_sdlrenderer3`
+- [x] Presentation through SDL_Renderer (`host.cpp`: `SDL_UpdateTexture` + `SDL_RenderTexture`), with the
+  `nearest` filter, ImGui through `imgui_impl_sdlrenderer3`
 
 Today's limits: above 4× the 3D asks for a strong processor; 5-bit colour per channel (RGB555); uploading and
 composing large frames costs memory bandwidth. Measurements, and what the window does when a frame takes too long:
@@ -52,9 +52,8 @@ phases. This replaced the `Presenter` interface and `imgui_impl_sdlgpu3`, which 
 - [x] Fallback: if the chosen API does not open, the log says why and the game uses the default renderer
 - [x] Log of the API in use (`[host] renderer: SDL_GPU (vulkan)`), also shown in the pause menu
 - [x] ImGui (pause menu, achievement notices) working over SDL_GPU on D3D12 and Vulkan
-- [x] `sharp` filter (sharp-bilinear: integer nearest upscaling into a render target, then linear up to the screen
-  size), without a shader, on any API
-- [x] `lcd` filter: `sharp` with the DS screen grid multiplied on top (one cell per DS pixel)
+- [x] `lcd` filter: whole pixels (integer nearest upscaling into a render target, then linear up to the screen size)
+  with the DS screen grid multiplied on top (one cell per DS pixel), without a shader, on any API
 - [x] `redrawn` filter: the menus, sprites and portraits drawn again at a higher resolution ([`REDRAWN-2D.md`](REDRAWN-2D.md))
 - [x] Option in the launcher and the pause menu (Video → Graphics API, Upscaling filter); the API applies when the
   game opens
@@ -69,7 +68,7 @@ phases. This replaced the `Presenter` interface and `imgui_impl_sdlgpu3`, which 
 - [x] `[video] interpolate_3d` (4.9, off by default): "Smooth 3D", up to one picture per refresh of the display.
   See "Smooth 3D" below
 - [x] `[video] second_window = false|true` (2.5.c): opens the bottom screen (or top with `swap_screens`) in a second
-  independent SDL3 window with `nearest`/`linear`/`sharp`/`lcd` filters and `integer_scale`, keeping vsync on the main
+  independent SDL3 window with the `nearest`/`lcd`/`redrawn` filters and `integer_scale`, keeping vsync on the main
   window only
 - [x] `[video] layout = phone` and `[video] phone_screens = auto|stacked|side-by-side` (2.7.e): mobile touch layout
   (`runtime/src/touch_pad.h`, [`ANDROID.md`](../development/ANDROID.md)); `widescreen` and `second_window` do not
@@ -78,7 +77,7 @@ phases. This replaced the `Presenter` interface and `imgui_impl_sdlgpu3`, which 
   unavailable
 - [x] Metal: on macOS (roadmap 2.7.c), `api = auto` takes SDL_GPU on Metal and loads the embedded MSL 2.3 fragment
   shaders (`runtime/src/shaders_embedded.h`, generated with `spirv-cross --msl --msl-version 20300 --msl-decoration-binding`,
-  entrypoint `main0`), unlocking FXAA, SMAA and AMD FSR 1 in the pause menu (`runtime/ui/ui.cpp`)
+  entrypoint `main0`), unlocking SMAA in the pause menu (`runtime/ui/ui.cpp`)
 
 ### Presentation and pacing (1.7.c-16)
 
@@ -122,23 +121,13 @@ Full-screen passes over the screens, without touching the rasterizer. They need 
 - [x] 3D mask in the frame's alpha byte (`gpu2d.cpp`: 0xFF where the 3D is the top layer, 0 elsewhere), so the
   passes do not blur the HUD and the 2D text. In this game part of the HUD is 3D (the field backpack) and is in
   the mask
-- [x] FXAA (`runtime/shaders/fxaa.frag.hlsl`), one pass per screen at the frame size, before the upscaling filter.
-  Vulkan and D3D12 give the same image (0.001% of the pixels differ, from rounding)
-- [ ] Decide whether FXAA stays: the game's textures are pixel art, and it takes the texel steps for aliasing and
-  softens the characters. Even with subpixel 0.25 and threshold 0.166 the loss shows. SMAA now does the same job
-  with smoother geometry edges
+- [x] FXAA: taken away (2026-12-23), see "What was taken away" below
 - [x] SMAA 1x (`runtime/shaders/smaa_edges`, `smaa_weights` and `smaa_blend.frag.hlsl` over the unmodified
   `smaa/SMAA.hlsl` from iryoku/smaa, MIT, high preset): luma edges, blending weights (with the area and search
   textures, embedded in `shaders_embedded.h`) and blending, one set per screen at the frame size. An edge only
   counts between two pixels of the mask, so the 2D is never blended. Vulkan and D3D12 give identical images. On
-  the field it smooths the field lines, the slanted wall and the shadow better than FXAA; it also softens the
-  characters' pixel art about as much as FXAA does
-- [x] FSR 1 (EASU + RCAS, `runtime/shaders/easu.frag.hlsl` and `rcas.frag.hlsl`, from AMD's FidelityFX FSR 1, MIT):
-  each place where a screen shows is upscaled to the pixels it takes in the window, instead of the filter. Only the
-  3D of the mask goes through EASU and RCAS; the 2D goes through sharp bilinear. Places smaller than the frame (the
-  small screens of the wide layout with the 3D above 2×) keep the filter. Vulkan and D3D12 give the same image
-- [ ] Decide what to do with FSR 1 on the textures: like FXAA, it was made for natural images; on pixel art it
-  rounds the blocks (an oil-painting look on faces). It improves the geometry edges
+  the field it smooths the field lines, the slanted wall and the shadow better than FXAA did
+- [x] FSR 1: taken away (2026-12-23), see "What was taken away" below
 - [ ] Sharpening (CAS) alone
 - [x] Own shaders through SDL_Renderer's `SDL_GPURenderState` over SDL_GPU, in HLSL, kept precompiled in
   `runtime/src/shaders_embedded.h` (`tools/shaders.py`; `--update-msl` regenerates MSL while keeping SPIR-V/DXIL
@@ -147,22 +136,54 @@ Full-screen passes over the screens, without touching the rasterizer. They need 
   `.github/workflows/shaders.yml`), and MSL 2.3 by `spirv-cross --msl --msl-version 20300 --msl-decoration-binding`
   (entrypoint `main0`). The fragment shader inputs are `TEXCOORD0` (colour, `[[user(locn0)]]`) and `TEXCOORD1`
   (uv, `[[user(locn1)]]`), as in SDL's vertex shader
-- [x] `[video] post_aa = off|fxaa|smaa`, in the launcher and the pause menu (Video → Anti-aliasing). With `d3d11` or
-  `opengl` (or `auto` without SDL_GPU), the log says the pass stayed off
-- [x] `[video] upscaler = off|fsr1`, in the launcher and the pause menu (Video → 3D upscaling); FXAA or SMAA may
-  come first (they keep the mask in the alpha)
-- [x] `post_aa = smaa`
+- [x] `[video] post_aa = off|smaa`, in the pause menu (Display › Edge smoothing). With `d3d11` or `opengl` (or `auto`
+  without SDL_GPU), the log says the pass stayed off
 - [x] 3D polygons drawn like 2D sprites (textured, the same w at every vertex, the texture straight with each texel
   on 1 to 4 whole native pixels: characters on the field maps, portraits, text boxes and menus the game draws in
-  3D) stay out of the 3D mask of the enlarged picture (`gpu3d_hi_row_sprite`) and of `smooth_textures`: FSR 1,
-  FXAA and SMAA leave their pixel art sharp (roadmap 1.7.c-20, 1.7.c-21)
-- [x] Display page of the pause menu (the launcher no longer has it: each setting in one place): the 3D
-  resolution, the scaling filter (dimmed while FSR 1 replaces it), the graphics API, anti-aliasing and 3D
-  upscaling. Until 2026-12, the launcher's Video page hid some of them under "Advanced settings"
-  (`[ui] video_advanced`, gone). Under the anti-aliasing and upscaling dropdowns, a short
-  note on the option chosen. Anti-aliasing and FSR 1 can be chosen on any `SDL_GPU` backend (`auto` on D3D12, Vulkan
-  or Metal, plus explicit `vulkan` and `d3d12`); choosing `d3d11` or `opengl` turns them off. Until 0.1.60, `auto`
-  was SDL's default renderer, so the two stayed off without a word for players who never touched the API (1.7.c-11)
+  3D) stay out of the 3D mask of the enlarged picture (`gpu3d_hi_row_sprite`) and of `smooth_textures`:
+  SMAA leaves their pixel art sharp (roadmap 1.7.c-20, 1.7.c-21)
+- [x] Display page of the pause menu (the launcher no longer has it: each setting in one place), see below
+
+### The Display page and its preview (2026-12-23)
+
+Three parts: **Picture** (3D resolution, who draws the 3D, edge smoothing, texture smoothing, screen filter, smooth 3D),
+**Screens** (window, widescreen, second window, layout, swap, scaling) and **Advanced** (vsync, frame rate, renderer, 3D test).
+
+Beside them (above them on a narrow window), the **preview**: the scene the menu was opened on, drawn again with the
+settings of the moment and shown pixel for pixel, so what is seen is what the game will show. Holding C, Y / Triangle
+or the button shows it as it was when the menu was opened. Drag the picture, or push the right stick, or press I J K
+L, to look elsewhere; it starts on the middle of the 3D.
+
+- `gpu2d.cpp` keeps the lines of the last frame shown (`gpu2d_keep_frame`, only while the menu is about to open);
+  `gpu2d_show_again` makes the picture again from them, after `gpu3d_draw_again` drew the 3D list again at the new
+  size. The game does not run and none of its memory changes: nothing is drawn, read back or kept for it.
+- `host.cpp` ("The Display page's preview") uploads it and draws it as the window would, filter and edge smoothing
+  included, into a texture; once per change of a setting, not per menu frame.
+- The time it took is compared with a frame's (`preview::too_heavy`): a size the PC cannot follow says so in yellow at
+  once, before the player leaves the page, and names the way out. The notice during the game stays
+  ([PERFORMANCE.md](PERFORMANCE.md)).
+- A scene without 3D says where to look for some; a size with more pixels than the display can show is not offered
+  (`preview::size_useful`; the one in use stays).
+- `[video] supersampling` and `post_aa` are one row, **Edge smoothing**: Off, Light (SMAA) and, when the graphics card
+  draws the 3D, Strong (supersampling ×2; ×3 and ×4 can still be written in the settings file).
+
+The small screen of widescreen has no setting: its place and size are changed with the mouse in the game (right click
+held, wheel, double right-click to put it back), remembered in `pip_spot`, `pip_x`, `pip_y` and `pip_size`; the page
+says so under Widescreen. The side of the small screens in Hybrid (`wide_side`) stays in the settings file only.
+
+### What was taken away
+
+The owner tried every choice on their PC: too many looked alike or served nothing. Compared on the same frames of both
+games; an old settings file (or launcher) that still has one gets the nearest left, without a message
+(`migrate_display`, `config.cpp`).
+
+| Gone | Why | Now |
+|---|---|---|
+| `filter = linear` (Soft) | only a blur | `nearest` |
+| `filter = sharp` | the same picture as Pixels but for the width of a few pixels | `nearest` |
+| `post_aa = fxaa` | the same edges as SMAA, and it also softens the drawings | `smaa` |
+| `upscaler = fsr1` | made for natural images: on pixel art, a slight sharpening nobody noticed | nothing |
+| Performance benchmark (menu) | the Auto 3D resolution does it while playing | `--benchmark` stays |
 
 ## Phase 2 — 3D rasterizer on the GPU
 

@@ -156,6 +156,7 @@
 #include <imgui.h>
 #include <ntr/benchmark.h>
 #include <ntr/control_words.h>
+#include <ntr/display_preview.h>
 #include <ntr/ie1_online_hooks.h>
 #include <ntr/ie1_sprite_sheet.h>
 #include <ntr/ie2_online_hooks.h>
@@ -219,8 +220,6 @@ constexpr uint64_t kSecondNs = 1000000000ull;
 // and runs one frame from it, so rewinding moves roughly three times faster than play.
 constexpr int kRewindEvery = 4;
 
-// FSR 1 RCAS sharpness: 0.2 stops below maximum, i.e. exp2(-0.2).
-constexpr float kRcasSharpness = 0.87f;
 
 // The overlay layout's snap spots for the small screen (video.overlay_spot), as fractions of
 // the free room along each axis: 0 = left / top, 0.5 = middle, 1 = right / bottom.
@@ -351,11 +350,10 @@ struct ShaderPass {
 };
 
 // Redrawn: the outlines of the 2D are drawn again at a higher resolution (gpu2d.cpp, art2d.h), and the picture is
-// then enlarged as Sharp does.
-enum class Filter { Nearest, Linear, Sharp, Lcd, Redrawn };
-bool whole_pixels(Filter f) { return f == Filter::Sharp || f == Filter::Lcd || f == Filter::Redrawn; }
-enum class PostAa { Off, Fxaa, Smaa };
-enum class Upscaler { Off, Fsr1 };
+// then enlarged by whole pixels, as for the LCD one (draw_integer_scaled).
+enum class Filter { Nearest, Lcd, Redrawn };
+bool whole_pixels(Filter f) { return f == Filter::Lcd || f == Filter::Redrawn; }
+enum class PostAa { Off, Smaa };
 
 // Overall run mode and settings.
 struct App {
@@ -373,10 +371,8 @@ struct App {
     AutoResolution res;
     // Built-in performance benchmark (benchmark.h, roadmap 1.8.b).
     BenchmarkRunner benchmark;
-    bool bench_cli_mode = false;      // started via --benchmark or NTR_BENCHMARK
-    bool bench_from_menu = false;     // started interactively from the Display pause menu
     int bench_orig_config_scale = 2;  // configured_3d_scale() at start (0 = auto)
-    int bench_skip_frames = 0;        // frames skipped after pacing restart / menu resume
+    int bench_skip_frames = 0;        // frames skipped after the pacing restarts
     // The PC does not keep up with the 3D resolution chosen by hand (perf_warning.h): the player
     // is told once (a notice over the game, then a question in the pause menu) and offered a
     // lower one. Nothing changes without their answer.
@@ -459,7 +455,7 @@ struct Video {
     bool cadence_sync = false;
     int sync_interval = 0;
 
-    // video.filter. Sharp and LCD first enlarge each screen by an integer factor into a
+    // video.filter. LCD and Redrawn first enlarge each screen by an integer factor into a
     // texture of their own, one per place a screen is drawn, then draw that linearly.
     Filter filter = Filter::Nearest;
     SDL_Texture* integer_up[3] = {};  // top, bottom, enlarged bottom (wide layout)
@@ -467,13 +463,10 @@ struct Video {
     SDL_Texture* lcd_mask = nullptr;
 
     // Shader passes (SDL GPU renderer only). post_aa runs on each screen at its own size
-    // before any enlargement; its output (post[i]) then stands in for screen[i]. The
-    // upscaler (FSR 1: EASU then RCAS) enlarges a screen straight to its size on the window
-    // and replaces the filter. SMAA 1x is three passes: edges, blend weights (reading SMAA's
-    // two lookup tables), and the final blend (reading that screen's weights).
+    // before any enlargement; its output (post[i]) then stands in for screen[i]. SMAA 1x is
+    // three passes: edges, blend weights (reading SMAA's two lookup tables), and the final blend
+    // (reading that screen's weights).
     PostAa post_aa = PostAa::Off;
-    Upscaler upscaler = Upscaler::Off;
-    ShaderPass fxaa = {&kFxaaShader, "post_aa", "fxaa"};
     ShaderPass smaa_edge = {&kSmaaEdgesShader, "post_aa", "smaa (edges)"};
     ShaderPass smaa_weight = {&kSmaaWeightsShader, "post_aa", "smaa (weights)", 3};
     ShaderPass smaa_mix[2] = {{&kSmaaBlendShader, "post_aa", "smaa (blend)", 2},
@@ -486,14 +479,9 @@ struct Video {
     SDL_Texture* smaa_edges[2] = {};
     SDL_Texture* smaa_weights[2] = {};
     uint64_t smaa_edges_frame[2] = {}, smaa_weights_frame[2] = {};
-    ShaderPass easu = {&kEasuShader, "upscaler", "fsr1 (easu)"};
-    ShaderPass rcas = {&kRcasShader, "upscaler", "fsr1 (rcas)"};
     SDL_Texture* post[2] = {};
     SDL_Texture* small_fading = nullptr;  // the small screen while it fades (draw_small_fading)
     uint64_t post_frame[2] = {};
-    SDL_Texture* easu_out[3] = {};  // per place, like integer_up
-    SDL_Texture* rcas_out[3] = {};
-    uint64_t easu_frame[3] = {}, rcas_frame[3] = {};
 
     // On-screen messages.
     std::string toast;  // ASCII only: drawn with SDL's debug font
@@ -706,6 +694,36 @@ Controls g_in;
 PadStylus g_stylus;
 Automation g_auto;
 LastFrame g_last;
+
+// The picture handed to host_present, for the pause menu and screenshots (g_last).
+void remember_last(const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom, int bottom_scale,
+                   int bottom_margin) {
+    g_last.pixels[0] = top;
+    g_last.pixels[1] = bottom;
+    g_last.scale[0] = top_scale;
+    g_last.scale[1] = bottom_scale;
+    g_last.margin[0] = top_margin;
+    g_last.margin[1] = bottom_margin;
+}
+
+// The Display page's preview (display_preview.h): the frame the menu opened on, drawn again with
+// the settings chosen.
+struct DisplayPreview {
+    bool armed = false;    // the frames keep what it takes (gpu2d_keep_frame)
+    int waited = 0;        // frames the menu waited for a whole one
+    bool asked = false;    // the page is on screen: set by the menu, cleared once a picture
+    std::string look;      // the settings and the size of `now`; empty: not drawn yet
+    int which = 0;         // the screen shown
+    bool has_3d = false;
+    preview::Point middle;
+    int w = 0, h = 0;                // of the pictures: the screen's size in the window
+    SDL_Texture* now = nullptr;      // with the settings of the moment
+    SDL_Texture* before = nullptr;   // with those of when the menu was opened
+    std::string first_look;
+    uint64_t draw_ns = 0;            // what one frame's picture took the processor, or the graphics card
+    bool heavy = false;
+};
+DisplayPreview g_preview;
 Sound g_sound;
 online::OnlineSessionController g_online;  // Strictly dormant in Solo mode
 online::FairPlayNotices g_fair_play;       // Online: the card that tells a blocked action
@@ -2889,7 +2907,7 @@ void slow_offer_answered(bool lowered) {
 
 // Once a second, before the second's counters start over: judges it, ends an offer that can no
 // longer be answered, and tells the player when the PC does not keep up.
-void perf_warning_second(uint64_t now) {
+void perf_warning_second(uint64_t now, double fps) {
     if (!g_app.slow_started) {
         g_app.slow.configure(now);
         g_app.slow_started = true;
@@ -2919,7 +2937,8 @@ void perf_warning_second(uint64_t now) {
         g_app.slow.stop();
         if (to) NTR_LOG("[perf] NTR_SLOW_NOTICE: the notice is shown for the tests\n");
     } else if (g_app.slow.second(now, judged ? configured : 0, int(g_clock.late_count), int(g_sound.starves),
-                                 g_clock.pacer.cycle_period())) {
+                                 g_clock.pacer.cycle_period(),
+                                 int(fps * double(g_clock.pacer.cycle_period()) / g_clock.pacer.present_div() / 1e6))) {
         from = g_app.slow.from();
         to = g_app.slow.to();
         NTR_LOG("[perf] the PC is not keeping up with the 3D resolution x%d (%d of the last %d seconds with late "
@@ -2965,13 +2984,11 @@ void restore_benchmark_scale(int scale, bool was_auto) {
     }
 }
 
-void start_benchmark(const BenchmarkConfig& cfg, bool cli_mode, bool from_menu) {
+void start_benchmark(const BenchmarkConfig& cfg) {
     const bool was_auto = g_app.res_auto;
     const int orig_scale = std::max(1, gpu3d_scale());
-    g_app.bench_cli_mode = cli_mode;
-    g_app.bench_from_menu = from_menu;
     g_app.bench_orig_config_scale = configured_3d_scale(g_app.config);
-    g_app.bench_skip_frames = from_menu ? 1 : 0;
+    g_app.bench_skip_frames = 0;
     const int first_scale = g_app.benchmark.start(cfg, orig_scale, was_auto);
     g_app.benchmark.set_metadata(g_app.headless ? std::string("headless") : g_video.renderer_name, screen_now());
     gpu3d_set_scale(first_scale);
@@ -2985,7 +3002,6 @@ void stop_benchmark() {
     const bool was_auto = g_app.benchmark.original_was_auto();
     const int orig_scale = g_app.benchmark.cancel();
     restore_benchmark_scale(orig_scale, was_auto);
-    g_app.bench_from_menu = false;
     NTR_LOG("[bench] performance benchmark stopped early; original 3D resolution restored (x%d)\n", orig_scale);
 }
 
@@ -3002,13 +3018,7 @@ void finish_benchmark(const BenchmarkStep& step) {
             NTR_LOG("[bench] skipped report output for path '%s'\n", out_path.c_str());
         }
     }
-    if (g_app.bench_from_menu) {
-        g_app.bench_from_menu = false;
-        toast("Benchmark complete: recommended x" + std::to_string(report.recommended_scale));
-        g_in.want_menu = true;
-    } else if (g_app.bench_cli_mode) {
-        quit("benchmark complete");
-    }
+    quit("benchmark complete");
 }
 
 void benchmark_frame(uint64_t took_ns, uint64_t scaled_ns, bool drew_3d, bool skip_sample) {
@@ -3142,7 +3152,7 @@ void wait_frame() {
         g_clock.fps_since = now;
         g_clock.fps_count = 0;
         if (g_app.benchmark.running()) g_app.slow_skip = true;
-        perf_warning_second(now);
+        perf_warning_second(now, fps);
         // A late frame starves the audio queue (a click); the log tells where it happened.
         if (g_clock.late_count) {
             NTR_LOG("[perf] %u frames took longer than %.1f ms in the last second (worst %.1f ms, frame %llu)\n",
@@ -3262,11 +3272,8 @@ void overlay_lcd_mask(const SDL_FRect& dst, int which) {
     overlay_lcd_mask_in(g_video.renderer, g_video.lcd_mask, dst, g_video.margin[which]);
 }
 
-// Only the linear filter filters the screen textures themselves; sharp and LCD enlarge them
-// by whole pixels first.
-SDL_ScaleMode screen_sampling() {
-    return g_video.filter == Filter::Linear ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST;
-}
+// The screen textures themselves are never blended: LCD and Redrawn enlarge them by whole pixels first.
+constexpr SDL_ScaleMode kScreenSampling = SDL_SCALEMODE_NEAREST;
 
 void remember_extra(ShaderPass& pass, const SDL_GPUTextureSamplerBinding* extra, int w, int h) {
     std::copy(extra, extra + (pass.samplers - 1), pass.extra);
@@ -3365,8 +3372,6 @@ int renderer_max_texture_size(SDL_Renderer* r) {
 
 void invalidate_screen_caches() {
     std::fill(std::begin(g_video.integer_up_frame), std::end(g_video.integer_up_frame), 0);
-    std::fill(std::begin(g_video.easu_frame), std::end(g_video.easu_frame), 0);
-    std::fill(std::begin(g_video.rcas_frame), std::end(g_video.rcas_frame), 0);
     std::fill(std::begin(g_video.post_frame), std::end(g_video.post_frame), 0);
     std::fill(std::begin(g_video.smaa_edges_frame), std::end(g_video.smaa_edges_frame), 0);
     std::fill(std::begin(g_video.smaa_weights_frame), std::end(g_video.smaa_weights_frame), 0);
@@ -3507,54 +3512,21 @@ bool smaa(int which, SDL_Texture* src, int w, int h, const float* metrics, size_
            apply_pass(mix, src, g_video.post[which], w, h, g_video.post_frame[which], metrics, bytes);
 }
 
-// A screen as it should be drawn: the raw screen texture, or its post_aa output (FXAA and
-// SMAA both keep the 3D mask in alpha). Falls back to the raw texture when the pass fails.
+// A screen as it should be drawn: the raw screen texture, or its post_aa output (SMAA keeps
+// the 3D mask in alpha). Falls back to the raw texture when the pass fails.
 SDL_Texture* screen_source(int which) {
     SDL_Texture* raw = g_video.screen[which];
     if (!raw || g_video.post_aa == PostAa::Off) return raw;
-    if (g_video.post_aa == PostAa::Fxaa && !ready_pass(g_video.fxaa)) return raw;
     float w = 0, h = 0;
     SDL_GetTextureSize(raw, &w, &h);
     if (w <= 0.0f || h <= 0.0f) return raw;
     const float metrics[4] = {1 / w, 1 / h, w, h};
-    const bool ok = g_video.post_aa == PostAa::Smaa
-                        ? smaa(which, raw, int(w), int(h), metrics, sizeof metrics)
-                        : apply_pass(g_video.fxaa, raw, g_video.post[which], int(w), int(h), g_video.post_frame[which],
-                                     metrics, sizeof metrics);
-    if (!ok || !g_video.post[which]) return raw;
-    SDL_SetTextureScaleMode(g_video.post[which], screen_sampling());
+    if (!smaa(which, raw, int(w), int(h), metrics, sizeof metrics) || !g_video.post[which]) return raw;
+    SDL_SetTextureScaleMode(g_video.post[which], kScreenSampling);
     return g_video.post[which];
 }
 
-// FSR 1: EASU enlarges the screen to the window pixels `dst` covers, RCAS sharpens the
-// result, which is then drawn pixel for pixel. False when it does not apply (no shaders, or
-// `dst` is not larger than the picture, as with the small wide-layout screens at high 3D
-// resolutions; the regular filter shrinks those).
-bool draw_fsr1(int place, int which, const SDL_FRect& dst) {
-    if (!ready_pass(g_video.easu) || !ready_pass(g_video.rcas)) return false;
-    SDL_Texture* src = screen_source(which);
-    if (!src || dst.w <= 0.0f || dst.h <= 0.0f) return false;
-    float sw = 0, sh = 0;
-    SDL_GetTextureSize(src, &sw, &sh);
-    if (sw <= 0.0f || sh <= 0.0f) return false;
-    const float px = output_scale();
-    const int ow = int(std::lround(dst.w * px)), oh = int(std::lround(dst.h * px));
-    const int max_tex = renderer_max_texture_size(g_video.renderer);
-    if (ow <= 0 || oh <= 0 || ow <= int(sw) || oh <= int(sh) || ow > max_tex || oh > max_tex) return false;
-    const float easu_args[8] = {sw, sh, 1 / sw, 1 / sh, float(ow), float(oh), 1.0f / ow, 1.0f / oh};
-    const float rcas_args[8] = {float(ow), float(oh), 1.0f / ow, 1.0f / oh, kRcasSharpness, 0, 0, 0};
-    if (!apply_pass(g_video.easu, src, g_video.easu_out[place], ow, oh, g_video.easu_frame[place], easu_args,
-                    sizeof easu_args))
-        return false;
-    if (!apply_pass(g_video.rcas, g_video.easu_out[place], g_video.rcas_out[place], ow, oh, g_video.rcas_frame[place],
-                    rcas_args, sizeof rcas_args))
-        return false;
-    SDL_SetTextureScaleMode(g_video.rcas_out[place], SDL_SCALEMODE_NEAREST);
-    SDL_RenderTexture(g_video.renderer, g_video.rcas_out[place], nullptr, &dst);
-    return true;
-}
-
-// Sharp bilinear (and LCD): enlarge by the smallest whole factor reaching the drawn size
+// LCD and Redrawn: enlarge by the smallest whole factor reaching the drawn size
 // (nearest), then shrink to it linearly. All pixels end up the same size; only their
 // borders get blended.
 void draw_integer_scaled(int place, int which, const SDL_FRect& dst) {
@@ -3601,9 +3573,8 @@ void draw_integer_scaled(int place, int which, const SDL_FRect& dst) {
     if (g_video.filter == Filter::Lcd) overlay_lcd_mask(dst, which);
 }
 
-// One screen into `dst` with the configured upscaler or filter.
+// One screen into `dst` with the configured filter.
 void draw_one(int place, int which, const SDL_FRect& dst) {
-    if (g_video.upscaler == Upscaler::Fsr1 && draw_fsr1(place, which, dst)) return;
     if (whole_pixels(g_video.filter)) draw_integer_scaled(place, which, dst);
     else if (SDL_Texture* src = screen_source(which)) SDL_RenderTexture(g_video.renderer, src, nullptr, &dst);
 }
@@ -3742,7 +3713,7 @@ bool upload_screen_texture(SDL_Renderer* r, SDL_Texture*& tex, int& cur_w, int& 
             return false;
         }
         SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_NONE);
-        SDL_SetTextureScaleMode(tex, screen_sampling());
+        SDL_SetTextureScaleMode(tex, kScreenSampling);
         cur_w = dst_w;
         cur_h = dst_h;
     }
@@ -3794,7 +3765,7 @@ void upload_screens(const uint32_t* top, int top_scale, int top_margin, const ui
             g_video.screen_on_card[i] = true;
             g_video.screen_tex_w[i] = w;
             g_video.screen_tex_h[i] = h;
-            SDL_SetTextureScaleMode(picture, screen_sampling());
+            SDL_SetTextureScaleMode(picture, kScreenSampling);
             g_video.screen_scale[i] = scales[i];
             g_video.margin[i] = margins[i];
             continue;
@@ -4200,12 +4171,9 @@ void shutdown_sdl() {
         g_video.ui_started = false;
     }
     SDL_GPUDevice* device = g_video.renderer ? SDL_GetGPURendererDevice(g_video.renderer) : nullptr;
-    destroy_shader_pass(device, g_video.fxaa);
     destroy_shader_pass(device, g_video.smaa_edge);
     destroy_shader_pass(device, g_video.smaa_weight);
     for (ShaderPass& p : g_video.smaa_mix) destroy_shader_pass(device, p);
-    destroy_shader_pass(device, g_video.easu);
-    destroy_shader_pass(device, g_video.rcas);
     if (device) {
         if (g_video.sampler_linear) {
             SDL_ReleaseGPUSampler(device, g_video.sampler_linear);
@@ -4235,8 +4203,6 @@ void shutdown_sdl() {
     for (SDL_Texture*& t : g_video.smaa_weights) drop_tex(t);
     drop_tex(g_video.small_fading);
     for (SDL_Texture*& t : g_video.post) drop_tex(t);
-    for (SDL_Texture*& t : g_video.easu_out) drop_tex(t);
-    for (SDL_Texture*& t : g_video.rcas_out) drop_tex(t);
     if (g_video.renderer) {
         SDL_DestroyRenderer(g_video.renderer);
         g_video.renderer = nullptr;
@@ -7097,18 +7063,12 @@ void initial_window_size(int scale, int& w, int& h) {
 }
 
 Filter filter_setting(const std::string& v) {
-    if (same_text(v, "linear")) return Filter::Linear;
-    if (same_text(v, "sharp")) return Filter::Sharp;
     if (same_text(v, "lcd")) return Filter::Lcd;
     if (same_text(v, "redrawn")) return Filter::Redrawn;
     return Filter::Nearest;
 }
 
-PostAa post_aa_setting(const std::string& v) {
-    if (same_text(v, "fxaa")) return PostAa::Fxaa;
-    if (same_text(v, "smaa")) return PostAa::Smaa;
-    return PostAa::Off;
-}
+PostAa post_aa_setting(const std::string& v) { return same_text(v, "smaa") ? PostAa::Smaa : PostAa::Off; }
 
 // A percentage setting as a fraction, within [lo, hi] percent.
 float percent_setting(const char* key, float lo, float hi) {
@@ -7117,6 +7077,25 @@ float percent_setting(const char* key, float lo, float hi) {
     const float f = std::strtof(v.c_str(), &end);
     if (end == v.c_str()) return lo / 100;
     return std::clamp(f, lo, hi) / 100;
+}
+
+// The size of the display the window is on (the primary one before the window exists). False without
+// one. NTR_DISPLAY_SIZE stands in for it.
+bool display_size(int& w, int& h) {
+    if (!SDL_WasInit(SDL_INIT_VIDEO)) return false;
+    const SDL_DisplayID display = g_video.window ? SDL_GetDisplayForWindow(g_video.window) : SDL_GetPrimaryDisplay();
+    const char* env = std::getenv("NTR_DISPLAY_SIZE");
+    if (env && std::sscanf(env, "%dx%d", &w, &h) == 2) return true;
+    if (const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(display)) {
+        w = mode->w;
+        h = mode->h;
+        return true;
+    }
+    SDL_Rect bounds;
+    if (!SDL_GetDisplayBounds(display, &bounds)) return false;
+    w = bounds.w;
+    h = bounds.h;
+    return true;
 }
 
 // video.widescreen = auto: the shape that suits the display the window is on (the primary
@@ -7128,20 +7107,8 @@ float percent_setting(const char* key, float lo, float hi) {
 // (headless runs, the tests): off. NTR_DISPLAY_SIZE (e.g. 2560x1080) stands in for the
 // display's size (tests: SDL's offscreen driver has a 1024x768 display).
 const char* auto_widescreen() {
-    if (!SDL_WasInit(SDL_INIT_VIDEO)) return "off";
-    const SDL_DisplayID display = g_video.window ? SDL_GetDisplayForWindow(g_video.window) : SDL_GetPrimaryDisplay();
     int w = 0, h = 0;
-    const char* env = std::getenv("NTR_DISPLAY_SIZE");
-    if (!env || std::sscanf(env, "%dx%d", &w, &h) != 2) {
-        if (const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(display)) {
-            w = mode->w;
-            h = mode->h;
-        } else if (SDL_Rect bounds; SDL_GetDisplayBounds(display, &bounds)) {
-            w = bounds.w;
-            h = bounds.h;
-        }
-    }
-    return auto_widescreen_for_size(w, h);
+    return display_size(w, h) ? auto_widescreen_for_size(w, h) : "off";
 }
 
 // video.widescreen (16:10, 16:9 or 21:9: the overlay layout of that shape, with the 3D widened
@@ -7288,14 +7255,12 @@ void apply_video_settings() {
     g_video.filter = filter_setting(cfg.get("video", "filter"));
     gpu2d_set_redraw(g_video.filter == Filter::Redrawn);
     for (SDL_Texture* tex : g_video.screen) {
-        if (tex) SDL_SetTextureScaleMode(tex, screen_sampling());
+        if (tex) SDL_SetTextureScaleMode(tex, kScreenSampling);
     }
-    if (g_sub.tex) SDL_SetTextureScaleMode(g_sub.tex, screen_sampling());
+    if (g_sub.tex) SDL_SetTextureScaleMode(g_sub.tex, kScreenSampling);
     const PostAa aa = post_aa_setting(cfg.get("video", "post_aa"));
-    const Upscaler up = same_text(cfg.get("video", "upscaler"), "fsr1") ? Upscaler::Fsr1 : Upscaler::Off;
-    const bool pass_changed = aa != g_video.post_aa || up != g_video.upscaler;
+    const bool pass_changed = aa != g_video.post_aa;
     g_video.post_aa = aa;
-    g_video.upscaler = up;
     if (pass_changed || was_swap != g_video.swap || was_layout != g_video.layout || was_filter != g_video.filter ||
         was_second_window != g_video.second_window || was_widescreen != g_video.widescreen ||
         was_column_right != g_video.column_right) {
@@ -7316,7 +7281,7 @@ void apply_video_settings() {
         }
     };
     // Release intermediate render targets once the option or layout slot that uses them is turned off.
-    if (!whole_pixels(g_video.filter) || g_video.upscaler == Upscaler::Fsr1) {
+    if (!whole_pixels(g_video.filter)) {
         for (SDL_Texture*& t : g_video.integer_up) drop_tex(t);
     }
     if (!whole_pixels(g_video.filter)) drop_tex(g_sub.integer_up);
@@ -7326,15 +7291,11 @@ void apply_video_settings() {
     }
     if (!g_video.wide || g_video.overlay) {
         drop_tex(g_video.integer_up[2]);
-        drop_tex(g_video.easu_out[2]);
-        drop_tex(g_video.rcas_out[2]);
     }
     if (g_video.second_window) {
         const int sub = second_win::secondary_screen(g_video.swap);
         drop_pass_state(g_video.smaa_mix[sub]);
         drop_tex(g_video.integer_up[sub]);
-        drop_tex(g_video.easu_out[sub]);
-        drop_tex(g_video.rcas_out[sub]);
         drop_tex(g_video.post[sub]);
         drop_tex(g_video.smaa_edges[sub]);
         drop_tex(g_video.smaa_weights[sub]);
@@ -7362,10 +7323,6 @@ void apply_video_settings() {
     if (g_video.post_aa == PostAa::Off) {
         drop_tex(g_video.small_fading);
     for (SDL_Texture*& t : g_video.post) drop_tex(t);
-    }
-    if (g_video.upscaler != Upscaler::Fsr1) {
-        for (SDL_Texture*& t : g_video.easu_out) drop_tex(t);
-        for (SDL_Texture*& t : g_video.rcas_out) drop_tex(t);
     }
 }
 
@@ -7640,6 +7597,160 @@ void draw_dimmed_frame() {
     SDL_RenderFillRect(r, nullptr);
 }
 
+// --- The Display page's preview -----------------------------------------------------------------
+//
+// The menu stands on a frame of the game: nothing runs, so its 3D polygons, its 2D and its textures
+// are still where the frame left them. When a setting changes, that frame is drawn again, put in the
+// screen textures (the game behind the menu follows too), and the screen with the 3D is drawn as the
+// window would show it, at the same size, in a picture of its own. No picture is stored anywhere.
+
+// Before the pause or the menu: one frame drawn whole with everything kept (it is asked for when the
+// player asks for the menu, so the frames of the game never pay for it). A few frames at most, when
+// the PC is late or a rewind is on: the menu then opens without a preview.
+bool preview_ready() {
+    constexpr int kMostFrames = 6;
+    if (!g_preview.armed) {
+        g_preview = {};
+        g_preview.armed = true;
+        gpu2d_keep_frame(true);
+        return false;
+    }
+    return (gpu2d_frame_kept() && !host_light_frame()) || ++g_preview.waited >= kMostFrames;
+}
+
+void preview_end() {
+    if (!g_preview.armed) return;
+    if (g_preview.now) SDL_DestroyTexture(g_preview.now);
+    if (g_preview.before) SDL_DestroyTexture(g_preview.before);
+    g_preview = {};
+    gpu2d_keep_frame(false);
+}
+
+// The menu opens (again, over the pause): the picture to compare with is the one of now.
+void preview_restart() {
+    if (g_preview.before) SDL_DestroyTexture(g_preview.before);
+    g_preview.before = nullptr;
+    g_preview.look.clear();
+}
+
+// The size the window shows a screen at (its largest place), in window pixels.
+void preview_size(int which, int& w, int& h) {
+    int ow = 0, oh = 0, lw = 0, lh = 0;
+    SDL_GetRenderOutputSize(g_video.renderer, &ow, &oh);
+    logical_size(lw, lh);
+    if (g_video.free_shape) lw = ow, lh = oh;
+    float k = lw > 0 && lh > 0 ? std::min(float(ow) / float(lw), float(oh) / float(lh)) : 1;
+    if (g_video.integer_scale && k >= 1 && (g_video.layout == Layout::Stacked || g_video.layout == Layout::SideBySide))
+        k = std::floor(k);  // as draw_dimmed_frame
+    SDL_FRect best = {}, r;
+    for (const bool twice : {false, true}) {
+        if (screen_rect(which, r, twice) && r.h > best.h) best = r;
+    }
+    if (best.h <= 0) {  // not in this window: as large as it would go
+        best = fit_rect({0, 0, float(ow), float(oh)}, screen_aspect(which));
+        best.w /= k;
+        best.h /= k;
+    }
+    w = std::max(1, int(std::lround(best.w * k)));
+    h = std::max(1, int(std::lround(best.h * k)));
+}
+
+// What the pictures depend on.
+std::string preview_look() {
+    const Config& cfg = g_app.config;
+    std::string look;
+    for (const char* key : {"renderer", "supersampling", "smooth_textures", "filter", "post_aa"}) look += cfg.get("video", key) + "|";
+    for (const char* key : {"color_filter", "color_strength", "reduce_flashes"}) look += cfg.get("accessibility", key) + "|";
+    look += std::to_string(g_app.res_auto ? g_app.res.scale() : configured_3d_scale(cfg)) + "|" + native3d::refusal();
+    return look;
+}
+
+// The frame drawn again and handed to the window; what it took goes to draw_ns.
+bool preview_draw_frame() {
+    static uint64_t since, took;
+    since = SDL_GetTicksNS();
+    native3d::measure_next();
+    if (!gpu3d_draw_again() && gpu2d_shows_3d()) return false;
+    const bool shown = gpu2d_show_again([](const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom,
+                                           int bottom_scale, int bottom_margin) {
+        took = SDL_GetTicksNS() - since;
+        remember_last(top, top_scale, top_margin, bottom, bottom_scale, bottom_margin);
+        upload_screens(top, top_scale, top_margin, bottom, bottom_scale, bottom_margin, true);
+    });
+    bool drew_3d = false;
+    gpu_take_scaled_work(drew_3d);  // not the next frame's
+    g_preview.draw_ns = !native3d::active() ? took : g_preview.has_3d ? native3d::frame_ns() : 0;
+    return shown;
+}
+
+// Each picture of the menu, before it is drawn: draws the preview again when something changed.
+void preview_tick() {
+    if (!std::exchange(g_preview.asked, false) || !gpu2d_frame_kept()) return;
+    DisplayPreview& p = g_preview;
+    p.has_3d = gpu2d_shows_3d();
+    p.which = p.has_3d ? (gpu2d_3d_on_top() ? 0 : 1) : g_video.free_shape && !g_video.phone ? overlay_main() : g_video.swap ? 0 : 1;
+    int w, h;
+    preview_size(p.which, w, h);
+    const std::string look = preview_look();
+    const bool same_size = w == p.w && h == p.h;
+    if (look == p.look && same_size && p.now) return;
+    const bool first = p.look.empty();
+    p.look = look;
+    if (!preview_draw_frame()) return;
+    const uint64_t frame = g_clock.pacer.cycle_period();
+    if (preview::too_heavy(p.draw_ns, frame) && !native3d::active()) {  // the first time also reads the textures again
+        const uint64_t once = p.draw_ns;
+        preview_draw_frame();
+        p.draw_ns = std::min(p.draw_ns, once);
+    }
+    p.heavy = !g_app.res_auto && preview::too_heavy(p.draw_ns, frame);
+    if (first) {
+        p.first_look = look;
+        const LastFrame& l = g_last;
+        if (const uint32_t* pixels = p.has_3d ? native3d::pixels(l.pixels[p.which]) : nullptr) {
+            const int scale = std::max(1, l.scale[p.which]);
+            p.middle = preview::middle_of_3d(pixels, (kScreenWidth + 2 * l.margin[p.which]) * scale, kScreenHeight * scale, scale);
+        }
+    }
+    // The picture until now is the one to compare with, when it was drawn with the first settings.
+    if (!first && same_size && !p.before) std::swap(p.now, p.before);
+    if (!same_size && p.before) {
+        SDL_DestroyTexture(p.before);
+        p.before = nullptr;
+        p.first_look = look;
+    }
+    p.w = w;
+    p.h = h;
+    ensure_target(p.now, w, h, SDL_BLENDMODE_NONE);
+    if (!p.now) return;
+    invalidate_screen_caches();
+    SDL_Renderer* r = g_video.renderer;
+    SDL_Texture* old_target = SDL_GetRenderTarget(r);
+    SDL_SetRenderTarget(r, p.now);
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+    SDL_RenderClear(r);
+    draw_one(p.which, p.which, {0, 0, float(w), float(h)});
+    SDL_SetRenderTarget(r, old_target);
+    invalidate_screen_caches();
+}
+
+ui::SettingsOptions::Preview preview_for_menu() {
+    g_preview.asked = true;
+    ui::SettingsOptions::Preview out;
+    const DisplayPreview& p = g_preview;
+    out.available = gpu2d_frame_kept() && (p.look.empty() || p.now);
+    out.now = p.now;
+    out.before = p.look != p.first_look ? p.before : nullptr;
+    out.w = p.w;
+    out.h = p.h;
+    out.x = p.middle.x;
+    out.y = p.middle.y;
+    out.has_3d = p.has_3d;
+    out.heavy = p.heavy;
+    out.ms = float(double(p.draw_ns) / 1e6);
+    return out;
+}
+
 // Shows "paused" on the Discord profile for as long as it exists.
 class DiscordPausedScope {
 public:
@@ -7696,6 +7807,7 @@ ui::SettingsOptions menu_options() {
         }});
     }
     opts.active_renderer = g_video.renderer_name;
+    if (int w = 0; !display_size(w, opts.display_height)) opts.display_height = 0;
     if (!g_app.headless) opts.test_3d = [] { g_in.want_3d_test = true; };
     opts.native_3d_refused = [] { return *native3d::refusal() != 0; };
     opts.photo_available = !online_rules();
@@ -7707,32 +7819,6 @@ ui::SettingsOptions menu_options() {
                                                                 : "off");
     };
     opts.auto_3d_scale = [] { return g_app.res_auto ? g_app.res.scale() : 0; };
-    opts.benchmark_status = [] {
-        ui::SettingsOptions::BenchmarkUi b;
-        b.available = !g_app.headless;
-        b.running = g_app.benchmark.running();
-        b.in_warmup = g_app.benchmark.in_warmup();
-        b.completed = g_app.benchmark.completed();
-        b.current_scale = g_app.benchmark.current_scale();
-        b.phase_index = int(g_app.benchmark.current_phase_index()) + 1;
-        b.total_phases = int(g_app.benchmark.total_phases());
-        b.progress = float(g_app.benchmark.progress());
-        if (b.completed) {
-            const BenchmarkReport& rep = g_app.benchmark.report();
-            b.recommended_scale = rep.recommended_scale;
-            b.limited_3d = rep.observed_3d_frames == 0;
-            if (const BenchmarkScaleStats* s = rep.find_scale(rep.recommended_scale)) {
-                b.recommended_mean_ms = s->mean_ms;
-                b.recommended_p95_ms = s->p95_ms;
-            }
-        }
-        return b;
-    };
-    opts.benchmark_start = [] { start_benchmark(BenchmarkConfig::from_env(), false, true); };
-    opts.benchmark_stop = [] { stop_benchmark(); };
-    opts.benchmark_applied = [](int scale) {
-        NTR_LOG("[bench] applied recommended 3D resolution: x%d\n", scale);
-    };
     opts.mods = mods_settings();
     for (const std::string& name : mods_changing_files()) opts.state_mods += (opts.state_mods.empty() ? "" : ", ") + name;
     opts.online = online_rules();  // online: savestates, mods, Restart... are not in the menu
@@ -7761,6 +7847,8 @@ bool open_menu(bool over_pause = false) {
     DiscordPausedScope discord;
     MenuVsyncScope menu_vsync;
     ui::SettingsOptions opts = menu_options();
+    opts.preview = preview_for_menu;
+    preview_restart();
     // The slowdown offer, while it can be answered (and the resolution is still the one judged).
     if (g_app.slow_from && configured_3d_scale(g_app.config) == g_app.slow_from) {
         g_app.slow_notice = false;
@@ -7831,6 +7919,7 @@ bool open_menu(bool over_pause = false) {
             }
         }
         diag_frame(g_clock.frame);  // paused is not hung: keep the watchdog quiet
+        preview_tick();
         draw_dimmed_frame();
         ui::begin_frame();
         int slot = g_in.slot;
@@ -8703,9 +8792,10 @@ void end_windowed_frame() {
             else online_open_panel(ui::OnlineTab::Players);
         }
         online_ui_frame_end();
-    } else {
+    } else if ((g_in.want_pause || g_in.want_menu) && preview_ready()) {
         if (g_in.want_pause) run_pause();
         if (g_in.want_menu) open_menu();
+        preview_end();
     }
     wait_frame();
 }
@@ -8727,7 +8817,7 @@ std::string env_folder(const char* name) {
 bool api_is(const std::string& api, const char* name) { return same_text(api, name); }
 
 // The renderer for video.api (or NTR_GPU_API). auto = SDL's GPU renderer on the API SDL picks
-// (Direct3D 12 or Vulkan), so that post_aa and upscaler work, else SDL's default renderer
+// (Direct3D 12 or Vulkan), so that post_aa works, else SDL's default renderer
 // (Direct3D 11 on Windows, OpenGL on Linux); d3d11 / opengl = SDL's renderer on that API;
 // vulkan / d3d12 / metal = SDL's GPU renderer on that API (metal: macOS, the launcher offers it). If the requested one does not start
 // (missing driver, old GPU), SDL's default is used.
@@ -9376,7 +9466,7 @@ bool host_init() {
         gpu2d_set_redraw(filter_setting(cfg.get("video", "filter")) == Filter::Redrawn);
         native3d::configure(nullptr, "software", cfg.get("video", "supersampling"));
         if (benchmark_flag_enabled(std::getenv("NTR_BENCHMARK"), g_app.command_line)) {
-            start_benchmark(BenchmarkConfig::from_env(), true, false);
+            start_benchmark(BenchmarkConfig::from_env());
         }
         start_online_if_enabled();
         return true;
@@ -9423,11 +9513,10 @@ bool host_init() {
         return false;
     }
     NTR_LOG("[host] renderer: %s\n", g_video.renderer_name.c_str());
-    check_choice("filter", {"nearest", "linear", "sharp", "lcd", "redrawn"}, "is not nearest, linear, sharp, lcd or redrawn");
+    check_choice("filter", {"nearest", "lcd", "redrawn"}, "is not nearest, lcd or redrawn");
     check_choice("vsync", {"auto", "on", "off"}, "is not auto, on or off");
     check_choice("fps_cap", {"60", "30"}, "is not 60 or 30");
-    check_choice("post_aa", {"off", "fxaa", "smaa"}, "is not off, fxaa or smaa");
-    check_choice("upscaler", {"off", "fsr1"}, "is not off or fsr1");
+    check_choice("post_aa", {"off", "smaa"}, "is not off or smaa");
     check_choice("renderer", {"software", "gpu"}, "is not software or gpu");
     check_choice("supersampling", {"off", "2", "3", "4"}, "is not off, 2, 3 or 4");
     if (const Config::Entry* entry = cfg.find("accessibility", "color_filter")) {
@@ -9460,7 +9549,7 @@ bool host_init() {
     g_clock.fps_since = SDL_GetTicksNS();
     restart_pacing();
     if (benchmark_flag_enabled(std::getenv("NTR_BENCHMARK"), g_app.command_line)) {
-        start_benchmark(BenchmarkConfig::from_env(), true, false);
+        start_benchmark(BenchmarkConfig::from_env());
     }
     start_online_if_enabled();
     return true;
@@ -9577,17 +9666,6 @@ void host_data_error(const std::string& path) {
     if (g_app.headless || !g_video.window) return;
     setup_alert(SDL_MESSAGEBOX_ERROR, L("The game data cannot be read:") + std::string("\n") + path + "\n\n" +
                                           L("Delete this file and start the game again to make it again from your dump, or reinstall the game from the launcher."));
-}
-
-// The picture handed to host_present, for the pause menu and screenshots (g_last).
-void remember_last(const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom, int bottom_scale,
-                   int bottom_margin) {
-    g_last.pixels[0] = top;
-    g_last.pixels[1] = bottom;
-    g_last.scale[0] = top_scale;
-    g_last.scale[1] = bottom_scale;
-    g_last.margin[0] = top_margin;
-    g_last.margin[1] = bottom_margin;
 }
 
 // The match difficulty chosen ([game] match_difficulty, or NTR_MATCH_DIFFICULTY): normal, hard or expert.

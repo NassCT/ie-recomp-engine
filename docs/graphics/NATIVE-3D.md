@@ -59,7 +59,7 @@ The automatic 3D resolution and the « the PC does not keep up » notice take th
 | `[video]` | Environment | |
 |---|---|---|
 | `renderer = software \| gpu` | `NTR_RENDERER` (also without a window, with `SDL_VIDEO_DRIVER=offscreen`; never judged too slow) | who draws the 3D |
-| `supersampling = off \| 2 \| 3 \| 4` | `NTR_SUPERSAMPLING` | the 3D drawn 2, 3 or 4 times finer each way, then averaged: true anti-aliasing, of edges and of textures seen from afar. Lowered by itself when the frame would be larger than 10 million pixels |
+| `supersampling = off \| 2 \| 3 \| 4` | `NTR_SUPERSAMPLING` | the 3D drawn 2, 3 or 4 times finer each way, then averaged: true anti-aliasing, of edges and of textures seen from afar. In the pause menu: Edge smoothing › Strong (×2). Lowered by itself when the frame would be larger than 10 million pixels |
 
 ## Test frames and comparison
 

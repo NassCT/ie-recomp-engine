@@ -168,8 +168,6 @@ Window	Finestra
 Full screen	Schermo intero
 Screen layout	Disposizione degli schermi
 PICTURE	IMMAGINE
-Sharp	Nitido
-GRAPHICS CARD	SCHEDA GRAFICA
 SOUND	AUDIO
 Press a key…	Premi un tasto…
 DEVICE	DISPOSITIVO
@@ -226,8 +224,6 @@ Cubic	Cubico
  is outside files/, overlays/, hd/ and music/ (ignored)	 è fuori da files/, overlays/, hd/ e music/ (ignorato)
 Port features and notifications	Funzioni del port e notifiche
 Swap the screens	Scambia gli schermi
-Small screen	Schermo piccolo
-Small screen size	Dimensione dello schermo piccolo
 Stacked (DS)	Sovrapposti (DS)
 Side by side	Affiancati
 Single screen	Schermo singolo
@@ -263,30 +259,18 @@ Language	Lingua
 DS original	DS originale
 Play in a window or on the whole screen (F11 switches during the game).	Gioca in una finestra o a schermo intero (F11 cambia durante la partita).
 The top and bottom screens trade places (F4 during the game).	Lo schermo superiore e quello inferiore si scambiano di posto (F4 durante la partita).
-Its height, as a share of the window's height.	La sua altezza, in proporzione all’altezza della finestra.
-Side of the small screens	Lato degli schermi piccoli
-In Hybrid, the side of the window where the two small screens go.	In Ibrido, il lato della finestra dove vanno i due schermi piccoli.
 The window's size in multiples of the DS screens: ×2 is twice their size.	La dimensione della finestra in multipli degli schermi del DS: ×2 è il doppio.
 Pixel-perfect scaling	Ingrandimento al pixel
 Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest.	Ingrandisce solo per multipli interi, così ogni pixel ha la stessa dimensione; bande nere riempiono il resto.
-How detailed the 3D is. DS original draws it at the DS's own size, 256 × 192 per screen; every other choice is that size times the small number. Auto picks, while you play, the highest one your processor keeps at full speed (up to ×8). Above 1024 × 768 it needs a processor with several cores.	Quanto è dettagliato il 3D. «DS originale» lo disegna alla dimensione del DS, 256 × 192 per schermo; le altre scelte moltiplicano questa dimensione per il numero piccolo. «Auto» sceglie durante il gioco la più alta che il processore regge a piena velocità (fino a ×8). Oltre 1024 × 768 serve un processore con più core.
 Screen filter	Filtro schermo
-Not used while Upscaling (FSR 1) is on.	Non usato mentre l’upscaling (FSR 1) è attivo.
-How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them slightly, Sharp keeps them crisp and even at any size, LCD adds the DS screen's grid, Redrawn draws the menus, icons and letters again with smooth outlines.	Come viene ingrandita l’immagine: Pixel mantiene pixel quadrati e netti, Morbido li ammorbidisce un po’, Nitido li tiene netti e regolari a ogni dimensione, LCD aggiunge la griglia dello schermo del DS, Ridisegnato ritraccia i menu, le icone e le lettere con contorni lisci.
 Pixels	Pixel
 Redrawn	Ridisegnato
-Soft	Morbido
 Smooth 3D	3D fluida
 Adds in-between pictures so the 3D moves at your screen's refresh rate (60, 120, 144 Hz) instead of 30 times a second, a moment later. Needs a 3D resolution above DS original.	Aggiunge immagini intermedie perché il 3D si muova alla frequenza del tuo schermo (60, 120, 144 Hz) invece di 30 volte al secondo, con un lievissimo ritardo. Serve una risoluzione 3D sopra DS originale.
 Texture smoothing	Filtro texture
-Blends the pixels of the pictures on the 3D, which the DS did not do. Needs a 3D resolution above DS original.	Ammorbidisce i pixel delle immagini sul 3D, cosa che il DS non faceva. Serve una risoluzione 3D sopra DS originale.
 How the game shows its picture through your graphics card; Auto picks Direct3D 12 or Vulkan when it can. Used when the game starts.	Come il gioco mostra l’immagine tramite la tua scheda grafica; Auto sceglie Direct3D 12 o Vulkan quando può. Usato all’avvio del gioco.
 Renderer	Motore di rendering
 Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.	Serve Direct3D 12 o Vulkan: scegline uno in Motore di rendering, poi riavvia il gioco.
-Edge smoothing (anti-aliasing)	Bordi levigati (anti-aliasing)
-Removes jagged edges. SMAA is sharper, FXAA is lighter on the GPU.	Elimina i bordi seghettati. SMAA è più nitido, FXAA pesa meno sulla GPU.
-Upscaling (FSR 1)	Upscaling (FSR 1)
-AMD FSR 1: upscales a lower resolution to your window; faster, slightly softer.	AMD FSR 1: ingrandisce una risoluzione più bassa fino alla tua finestra; più veloce, un po’ più morbido.
 The sound is muted.	L’audio è disattivato.
 The game's volume, from 0 (silent) to 100.	Il volume del gioco, da 0 (muto) a 100.
 No sound at all; the volume stays as it is.	Nessun suono; il volume resta com’è.
@@ -325,7 +309,6 @@ Slots of the mods in use: %s	Slot delle mod attive: %s
 These slots are the game's without mods. Mods that change the game's files have their own slots, which come back when the same mods are on again.	Questi slot sono quelli del gioco senza mod. Le mod che cambiano i file del gioco hanno i propri slot, che tornano quando le stesse mod sono di nuovo attive.
 These slots go with the mods in use: %s. Other mods have their own slots; these come back when the same mods are on again.	Questi slot vanno con le mod attive: %s. Altre mod hanno i propri slot; questi tornano quando le stesse mod sono di nuovo attive.
 One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:10, 16:9, 21:9 or Off from your screen's shape.	Uno schermo grande, l’altro piccolo sopra, e il 3D allargato alla forma dello schermo (sperimentale: i menu restano in 4:3); Auto sceglie 16:10, 16:9, 21:9 o Disattivo in base alla forma del tuo schermo.
-Where the small screen sits over the large one.	Dove si trova lo schermo piccolo sopra quello grande.
 The game data cannot be read:	Impossibile leggere i dati del gioco:
 Delete this file and start the game again to make it again from your dump, or reinstall the game from the launcher.	Elimina questo file e riavvia il gioco per ricrearlo dal tuo dump, oppure reinstalla il gioco dal launcher.
 Back where you left off	Ripresa da dove eri rimasto
@@ -355,16 +338,6 @@ Second window	Seconda finestra
 Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	Apre lo schermo inferiore in una finestra separata, da spostare su un altro monitor; chiudendola si torna a una sola finestra.
 : expected overlays/ovNNN.bin (ignored)	: atteso overlays/ovNNN.bin (ignorato)
  [benchmark]	 [benchmark]
-Measuring ×%d (%d/%d): warming up (%d%%). Resume the game to continue.	Misurazione di ×%d (%d/%d): preparazione (%d%%). Riprendi il gioco per continuare.
-Measuring ×%d (%d/%d): %d%%. Resume the game to continue.	Misurazione di ×%d (%d/%d): %d%%. Riprendi il gioco per continuare.
-Stop	Ferma
-Performance benchmark	Benchmark delle prestazioni
-Recommended 3D resolution: ×%d (no 3D frames observed: run during a 3D scene for full accuracy).	Risoluzione 3D consigliata: ×%d (nessun fotogramma 3D rilevato: esegui durante una scena 3D per un risultato preciso).
-Recommended 3D resolution: ×%d (average %.1f ms, p95 %.1f ms).	Risoluzione 3D consigliata: ×%d (media %.1f ms, p95 %.1f ms).
-Apply ×%d	Applica ×%d
-Run again	Riprova
-Run benchmark	Avvia benchmark
-Measures 3D resolutions from ×1 to ×4 over about a minute during gameplay and recommends the highest smooth setting for your PC.	Misura le risoluzioni 3D da ×1 a ×4 per circa un minuto durante il gioco e consiglia l'impostazione più alta fluida sul tuo PC.
 Buttons by their place: A is the right one, whatever the controller.	Pulsanti per posizione: A è quello a destra, qualunque sia il controller.
 Keys by their place: the names are those of your keyboard.	Tasti per posizione: i nomi sono quelli della tua tastiera.
 Keys by the letter printed on your keyboard.	Tasti per la lettera stampata sulla tua tastiera.
@@ -596,12 +569,8 @@ Press instead of hold	Premi invece di tenere premuto
 The fast-forward and Auto-A keys switch on and off with a press: no key to keep held.	I tasti di avanzamento rapido e Auto-A si attivano e disattivano con una pressione: nessun tasto da tenere premuto.
 3D drawn by	3D disegnato da
 Your graphics card or its driver could not do it: the processor draws the 3D. The game's log says why.	La tua scheda grafica o il suo driver non ci riesce: il 3D lo disegna il processore. Il registro del gioco dice perché.
-The graphics card draws the 3D sharper and leaves the processor free (being tested). When it cannot, the processor takes over by itself.	La scheda grafica disegna il 3D più nitido e alleggerisce il processore (in prova). Se non ci riesce, il processore riprende da solo.
 Processor	Processore
 Graphics card (test)	Scheda grafica (prova)
-Supersampling	Supersampling
-True anti-aliasing: the 3D is drawn 2, 3 or 4 times finer each way, then averaged. The most work for the graphics card.	Il vero anti-aliasing: il 3D è disegnato 2, 3 o 4 volte più fine in ogni direzione, poi se ne fa la media. È il lavoro più pesante per la scheda grafica.
-True anti-aliasing. Only when the graphics card draws the 3D.	Il vero anti-aliasing. Solo quando è la scheda grafica a disegnare il 3D.
 3D test: no 3D on the screen	Test del 3D: nessun 3D sullo schermo
 3D test	Test del 3D
 To do in a scene with 3D (a town, a match): draws it with the processor and with the graphics card, and notes the times and the differences. The game stands still for some fifteen seconds, then keep playing for ten. The result is copied, ready to paste in a message, and kept in a file.	Da fare in una scena in 3D (una città, una partita): la disegna con il processore e poi con la scheda grafica, e annota i tempi e le differenze. Il gioco si ferma per una quindicina di secondi, poi continua a giocare per dieci. Il risultato viene copiato, pronto da incollare in un messaggio, e salvato in un file.
@@ -888,3 +857,28 @@ The team needs at least 11 players.	La squadra deve avere almeno 11 giocatori.
 The match goes on in %d s	La partita continua tra %d s
 The other player has %d s left	All'altro giocatore restano %d s
 Waiting for the other player	In attesa dell'altro giocatore
+Light	Leggeri
+Strong	Forti
+Softens the jagged edges of the 3D; Strong does it best and asks the most of the graphics card.	Ammorbidisce i bordi a scaletta del 3D; Forti lo fa meglio e chiede di più alla scheda grafica.
+Softens the jagged edges of the 3D.	Ammorbidisce i bordi a scaletta del 3D.
+Edge smoothing	Bordi levigati
+How sharp the 3D is. A larger size asks more of your PC; Auto takes the largest one it keeps at full speed.	Quanto è nitido il 3D. Una dimensione più grande chiede di più al tuo PC; Auto prende la più grande che regge a piena velocità.
+Both draw the same picture: the processor works on every PC, the graphics card keeps the large sizes smooth (being tested).	Entrambi disegnano la stessa immagine: il processore funziona su ogni PC, la scheda grafica tiene fluide le dimensioni grandi (in prova).
+Needs a 3D resolution above DS original.	Serve una risoluzione 3D superiore a DS originale.
+Blends the pixels of the faces, shirts and grounds of the 3D instead of showing them.	Sfuma i pixel di volti, maglie e terreni del 3D invece di mostrarli.
+Redrawn leaves out the screen that shows 3D while the graphics card draws it.	Ridisegnato non tocca lo schermo che mostra il 3D finché lo disegna la scheda grafica.
+Pixels shows the DS's own, DS grid adds the lines of its screen, Redrawn draws the menus and the letters again with smooth outlines.	Pixel mostra quelli del DS, Griglia DS aggiunge le linee del suo schermo, Ridisegnato rifà i menu e le lettere con contorni lisci.
+DS grid	Griglia DS
+ADVANCED	AVANZATE
+PREVIEW	ANTEPRIMA
+Too much for your processor in this scene: the game would slow down. Choose a smaller 3D resolution, or let the graphics card draw the 3D.	Troppo per il tuo processore in questa scena: il gioco rallenterebbe. Scegli una risoluzione 3D più piccola, o lascia disegnare il 3D alla scheda grafica.
+Too much for your PC in this scene: the game would slow down. Choose a smaller 3D resolution.	Troppo per il tuo PC in questa scena: il gioco rallenterebbe. Scegli una risoluzione 3D più piccola.
+Too much for your processor in this scene, even at the smallest size: the game would slow down. Let the graphics card draw the 3D.	Troppo per il tuo processore in questa scena, anche con la dimensione più piccola: il gioco rallenterebbe. Lascia che la scheda grafica disegni il 3D.
+Too much for your PC in this scene, even at the smallest size: the game would slow down.	Troppo per il tuo PC in questa scena, anche con la dimensione più piccola: il gioco rallenterebbe.
+No 3D in this scene: open this page in a town or a match to judge the 3D.	Niente 3D in questa scena: apri questa pagina in città o in partita per giudicare il 3D.
+Your game, at its real size. The right stick shows another part.	Il tuo gioco, a grandezza reale. La levetta destra mostra un altro punto.
+Your game, at its real size. Drag the picture to see another part.	Il tuo gioco, a grandezza reale. Trascina l'immagine per vedere un altro punto.
+Hold to compare with before	Tieni premuto per confrontare con prima
+Before	Prima
+Now	Adesso
+Run the test	Avvia il test

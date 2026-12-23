@@ -60,27 +60,8 @@ struct SettingsOptions {
     std::function<std::string()> widescreen_shape;
     // The 3D resolution video.resolution_3d = auto has chosen (its scale), or 0 when not auto.
     std::function<int()> auto_3d_scale;
-    // Built-in performance benchmark (Display page, roadmap 1.8.b).
-    struct BenchmarkUi {
-        bool available = false;
-        bool running = false;
-        bool in_warmup = false;
-        bool completed = false;
-        bool limited_3d = false;
-        int current_scale = 0;
-        int phase_index = 0;
-        int total_phases = 0;
-        float progress = 0.0f;
-        int recommended_scale = 0;
-        double recommended_mean_ms = 0.0;
-        double recommended_p95_ms = 0.0;
-    };
-    std::function<BenchmarkUi()> benchmark_status;
-    std::function<void()> benchmark_start;
-    std::function<void()> benchmark_stop;
     // The 3D test (docs/graphics/NATIVE-3D.md): runs once the menu is closed.
     std::function<void()> test_3d;
-    std::function<void(int)> benchmark_applied;
     // The PC did not keep up with the 3D resolution chosen by hand (the host's slowdown notice):
     // with `to` set, the menu opens on the question of switching from ×`from` to ×`to`. Yes
     // stores video.resolution_3d like the Display page; `answer` then gets true, or false when
@@ -90,6 +71,22 @@ struct SettingsOptions {
         std::function<void(bool)> answer;
     };
     Lower3d lower_3d;
+    // The Display page's preview: the frame the menu opened on, as the window would show its main screen
+    // with the settings of the moment, and with those of when the menu was opened. Asked for each picture
+    // of the page: the next ones follow the settings.
+    struct Preview {
+        bool available = false;         // a frame of the game was kept; its picture comes at once, or nearly
+        SDL_Texture* now = nullptr;
+        SDL_Texture* before = nullptr;  // null until something changes the picture
+        int w = 0, h = 0;               // their size, in window pixels
+        float x = 0.5f, y = 0.5f;       // the part to look at first (the middle of the 3D)
+        bool has_3d = false;            // the frame has 3D in it
+        bool heavy = false;             // the processor takes too long for the game to keep its speed
+        float ms = 0;                   // what one frame's picture takes, in milliseconds
+    };
+    std::function<Preview()> preview;
+    // The display's height in pixels, for the 3D sizes worth offering; 0: unknown.
+    int display_height = 0;
     // The active mods that have options (settings.json), for the Mods page.
     std::vector<ModSettings> mods;
     // The mods the savestate slots go with ("A v1.0, B"): those that change the game's files;

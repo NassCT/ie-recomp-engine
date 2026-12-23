@@ -109,6 +109,18 @@ void gpu_vblank();                    // VBlank begins: the frame is presented
 void gpu_io_written(uint32_t addr);   // a write to an affine reference point reloads its latch
 size_t gpu2d_big_capacity_bytes();    // current RAM capacity of 2D enlarged frame buffers
 
+// The frame on screen drawn again with other settings while the game stands still (the pause menu's
+// preview, display_preview.h). gpu2d_keep_frame(true) makes the next frames keep all that takes;
+// gpu2d_frame_kept() once one was drawn whole. gpu2d_show_again puts the pictures together again, with
+// the 3D as gpu3d_draw_again just drew it, and hands them to `show`, which gets what host_present does.
+using HostPresent = void (*)(const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom,
+                             int bottom_scale, int bottom_margin);
+void gpu2d_keep_frame(bool on);
+bool gpu2d_frame_kept();
+bool gpu2d_show_again(HostPresent show);
+bool gpu2d_shows_3d();         // the kept frame has 3D in it...
+bool gpu2d_3d_on_top();        // ...and this is the screen it is on
+
 void gpu3d_init();
 void gpu3d_write(uint32_t addr, uint32_t value);     // geometry FIFO and command ports
 void gpu3d_write_gxstat(uint32_t value);
@@ -215,6 +227,7 @@ struct Gpu3dTexCacheStats {
 void gpu3d_invalidate_textures();
 Gpu3dTexCacheStats gpu3d_tex_cache_stats();
 void gpu3d_tex_cache_set_limit(size_t max_bytes, size_t max_entries);  // 0 restores defaults
+bool gpu3d_draw_again();  // the frame on screen, at the resolution and with the renderer asked for now
 size_t gpu3d_buffer_capacity_bytes();  // current RAM capacity of 3D render/depth/tween buffers
 // In-between 3D frame interpolation diagnostics (R-27).
 struct Gpu3dTweenStats {

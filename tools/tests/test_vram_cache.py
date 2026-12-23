@@ -124,8 +124,6 @@ class VramCacheAndWave9Test(unittest.TestCase):
             "drop_tex(g_video.smaa_area_tex);",
             "drop_tex(g_video.smaa_search_tex);",
             "drop_tex(g_video.integer_up[2]);",
-            "drop_tex(g_video.easu_out[2]);",
-            "drop_tex(g_video.rcas_out[2]);",
             "drop_pass_state(g_video.smaa_mix[sub]);",
         ):
             self.assertIn(token, body)

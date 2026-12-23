@@ -5,7 +5,9 @@
 // Once a second the host gives the frames that took longer than a frame and the times the
 // sound ran out during that second; each shown frame at full speed gives its work and the part
 // of it drawn at the 3D resolution (as for res_auto.h). A second is slow with kLateFrames late
-// frames or kStarves sound gaps. The PC does not keep up when kSlowNeeded of the last kWindow
+// frames or kStarves sound gaps, or when the game runs under kSpeedPermille of its speed with most of
+// the frames shown late: far too high a resolution (×10 on the processor) shows only two or three
+// frames a second, too few to count as many late ones. The PC does not keep up when kSlowNeeded of the last kWindow
 // seconds were slow, and the 3D resolution is a real part of the work (kSharePermille of it):
 // otherwise a lower resolution would not help. A scene load or a short heavy moment (a few
 // seconds) is left alone, as are the first kStartSettleNs (the game loading) and the first
@@ -33,7 +35,8 @@ public:
     static constexpr int kStarves = 2;          // times the sound ran out in a second: slow
     static constexpr int kWindow = 10;          // the last seconds judged...
     static constexpr int kSlowNeeded = 8;       // ...of which this many slow: the PC does not keep up
-    static constexpr int kMinFrames = 30;       // shown frames measured over the window, at least
+    static constexpr int kSpeedPermille = 900;  // the game under this part of its speed: slow
+    static constexpr int kMinFrames = 5;        // shown frames measured over the window, at least
     static constexpr int kSharePermille = 250;  // the share of the work drawn at the 3D resolution
     static constexpr int kTargetPermille = 700; // the predicted work aimed at, per thousand of a frame
     static constexpr uint64_t kStartSettleNs = 20 * kSecond;  // after the start: not judged
@@ -63,9 +66,11 @@ public:
     }
 
     // Once a second, at `now`: the 3D resolution in use (chosen by hand), the frames over a
-    // frame's time and the times the sound ran out during the second, and a frame's time (ns).
+    // frame's time and the times the sound ran out during the second, a frame's time (ns) and the
+    // game's speed over the second (1000: full).
     // True once, when the player is to be told; then from() and to().
-    bool second(uint64_t now, int scale, int late_frames, int starves, uint64_t period_ns) {
+    bool second(uint64_t now, int scale, int late_frames, int starves, uint64_t period_ns,
+                int speed_permille = 1000) {
         if (done_) return false;
         if (now < settle_until_ || scale != scale_) {
             const bool changed = scale != scale_;
@@ -76,7 +81,8 @@ public:
             return false;
         }
         Second& s = window_[size_t(next_)];
-        s = {late_frames >= kLateFrames || starves >= kStarves, frames_, work_, scaled_};
+        const bool crawls = speed_permille < kSpeedPermille && frames_ && late_frames * 2 >= frames_;
+        s = {late_frames >= kLateFrames || starves >= kStarves || crawls, frames_, work_, scaled_};
         next_ = (next_ + 1) % kWindow;
         if (seconds_ < kWindow) seconds_++;
         frames_ = 0;

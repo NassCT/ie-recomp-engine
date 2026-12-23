@@ -35,6 +35,7 @@
 #include <chrono>
 #include <cstring>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include <ntr/control_words.h>
@@ -1101,6 +1102,8 @@ void build_big_line(Engine& e, uint32_t y, int scale, int fine, int margin, bool
 // --- the 2D redrawn (art2d.h) ---------------------------------------------------------------
 
 bool g_redraw = false;
+bool g_keep_all = false;  // gpu2d_keep_frame: every line writes down all a picture can be made from
+uint32_t g_kept_lines = 0;  // of the frame being drawn, since its line 0, while g_keep_all
 
 // How many pixels of the redrawn picture make one of the 3D frame, each way: the outlines need at least 4 for one
 // of the DS to look like lines.
@@ -1111,7 +1114,7 @@ void keep_layers(Engine& e, const Regs& r, uint32_t y, const Scanline& s, const 
     if (!e.redraw) e.redraw = std::make_unique<Redraw>();
     Redraw& d = *e.redraw;
     Redraw::Line& line = d.lines[y];
-    e.big_frame = true;
+    if (g_redraw) e.big_frame = true;
     std::memset(static_cast<void*>(&line), 0, sizeof line);  // compared as bytes
     line.layered = layered;
     line.bright = r.h(kMasterBright);
@@ -1442,7 +1445,7 @@ bool letters_need_3d(const Regs& r, const Scanline& s, const bool* shown, uint16
 // The native 3D renderer always needs them for engine A: its picture is put together on the
 // graphics card, and the native lines drawn here do not have the 3D.
 bool noting(bool engine_a) {
-    return g_redraw || gpu3d_scale() > 1 || (engine_a && (gpu3d_margin() > 0 || gpu3d_backend() != nullptr));
+    return g_redraw || g_keep_all || gpu3d_scale() > 1 || (engine_a && (gpu3d_margin() > 0 || gpu3d_backend() != nullptr));
 }
 
 // The widescreen columns of an engine's enlarged picture this frame: only engine A's, and only
@@ -1472,7 +1475,7 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
         control_words_line(engine_a, y, s.composed, nullptr, nullptr, 0);
         emit(r.h(kMasterBright), s.composed, s.top3d, kWidth, out);
         if (noting(engine_a)) note_line(e, r, y, s, shown, false);
-        if (g_redraw) keep_layers(e, r, y, s, shown, false);
+        if (g_redraw || g_keep_all) keep_layers(e, r, y, s, shown, false);
         return;
     }
 
@@ -1534,7 +1537,7 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
     control_words_line(engine_a, y, s.composed, s.mixed ? s.plain : nullptr, s.plain_weight, r.h(kMasterBright));
     emit(r.h(kMasterBright), s.composed, s.top3d, kWidth, out);
     if (noting(engine_a)) note_line(e, r, y, s, shown, layered);
-    if (g_redraw) keep_layers(e, r, y, s, shown, layered);
+    if (g_redraw || g_keep_all) keep_layers(e, r, y, s, shown, layered);
 
     // The BG2/BG3 reference points move by (PB, PD) after each line.
     for (int i = 0; i < 2; i++) {
@@ -1571,11 +1574,19 @@ void gpu_init() {
 void gpu2d_set_redraw(bool on) {
     g_redraw = on;
     gpu3d_set_redraw(on);
-    if (on) return;
+    if (on || g_keep_all) return;
     for (Engine& e : g_engines) e.redraw.reset();
 }
 
+void gpu2d_keep_frame(bool on) {
+    g_keep_all = on;
+    g_kept_lines = 0;
+    if (!on && !g_redraw)
+        for (Engine& e : g_engines) e.redraw.reset();
+}
+
 void gpu_render_line(uint32_t line) {
+    if (g_keep_all) g_kept_lines = line == 0 ? 1 : g_kept_lines + 1;
     if (line == 0) g_capture_on = load32(memory().io.data() + kDispCapCnt) & 0x80000000;
     draw_line(g_engines[0], true, line);
     draw_line(g_engines[1], false, line);
@@ -1653,16 +1664,8 @@ const uint32_t* picture_pixels(int i) {
 
 int top_engine() { return load32(memory().io.data() + kPowCnt1) & 0x8000 ? 0 : 1; }  // POWCNT1 bit 15: engine A on top
 
-}  // namespace
-
-void gpu_vblank() {
-    g_capture_on = false;
-    if (g_frame_dump_2d) g_frame_dump_2d();
-    control_words_vblank(load32(memory().io.data() + kPowCnt1) & 0x8000);
-    // Built now, while the 3D frame these lines showed is still the current one.
-    const int scale = gpu3d_scale();
-    // A frame the window will not show (catching up) builds no enlarged picture.
-    const bool light = host_light_frame();
+// The pictures of the two engines, from the lines written down and the 3D frame.
+void build_pictures(int scale, bool light) {
     for (int i = 0; i < 2; i++) {
         Engine& e = g_engines[i];
         Picture& p = g_pictures[i];
@@ -1672,7 +1675,7 @@ void gpu_vblank() {
         bool on_processor = gpu3d_backend() == nullptr;
         if (!on_processor && e.redraw && e.big_lines.size() == size_t(kHeight))
             on_processor = std::none_of(e.big_lines.begin(), e.big_lines.end(), [](const BigLine& l) { return l.with_3d; });
-        p.redraw = e.redraw && on_processor;
+        p.redraw = g_redraw && e.redraw && on_processor;
         if ((scale == 1 && margin == 0 && !gpu3d_backend() && !g_big_at_native && !p.redraw) || !e.big_frame || e.big_lines.size() != size_t(kHeight) || light) {
             e.big_frame = false;
             continue;
@@ -1685,10 +1688,28 @@ void gpu_vblank() {
         build_picture(i, scale, false);
         e.big_frame = p.big;
     }
-    reload_ref_points();
+}
+
+// Hands them to `show`, which gets what host_present does.
+void show_pictures(HostPresent show) {
     const int top = top_engine(), bottom = 1 - top;
-    host_present(picture_pixels(top), g_pictures[top].factor, g_pictures[top].margin, picture_pixels(bottom),
-                 g_pictures[bottom].factor, g_pictures[bottom].margin);
+    show(picture_pixels(top), g_pictures[top].factor, g_pictures[top].margin, picture_pixels(bottom),
+         g_pictures[bottom].factor, g_pictures[bottom].margin);
+}
+
+}  // namespace
+
+void gpu_vblank() {
+    g_capture_on = false;
+    if (g_frame_dump_2d) g_frame_dump_2d();
+    control_words_vblank(load32(memory().io.data() + kPowCnt1) & 0x8000);
+    // Built now, while the 3D frame these lines showed is still the current one.
+    const int scale = gpu3d_scale();
+    // A frame the window will not show (catching up) builds no enlarged picture.
+    const bool light = host_light_frame();
+    build_pictures(scale, light);
+    reload_ref_points();
+    show_pictures(host_present);  // the pause menu opens in there: gpu2d_show_again may have built them again
     for (int i = 0; i < 2; i++) {
         Engine& e = g_engines[i];
         Picture& p = g_pictures[i];
@@ -1717,6 +1738,33 @@ void gpu_between_pictures(const uint32_t*& top, const uint32_t*& bottom) {
     top = pixels[on_top];
     bottom = pixels[1 - on_top];
 }
+
+bool gpu2d_frame_kept() { return g_keep_all && g_kept_lines == uint32_t(kHeight); }
+
+bool gpu2d_show_again(HostPresent show) {
+    if (!gpu2d_frame_kept()) return false;
+    for (Engine& e : g_engines) {
+        const auto needs_big = [](const BigLine& line) { return line.with_3d || line.with_text; };
+        e.big_frame = g_redraw || std::any_of(e.big_lines.begin(), e.big_lines.end(), needs_big);
+        if (!e.redraw) continue;
+        Redraw& d = *e.redraw;
+        d.whole = true;
+        for (art2d::Layer& layer : d.layer) layer.forget();
+    }
+    // The kept lines may not have the 3D in their native picture (the graphics card drew it).
+    const bool at_native = std::exchange(g_big_at_native, true);
+    build_pictures(gpu3d_scale(), false);
+    show_pictures(show);
+    g_big_at_native = at_native;
+    return true;
+}
+
+bool gpu2d_shows_3d() {
+    const Engine& e = g_engines[0];
+    return gpu2d_frame_kept() && std::any_of(e.big_lines.begin(), e.big_lines.end(), [](const BigLine& l) { return l.with_3d; });
+}
+
+bool gpu2d_3d_on_top() { return top_engine() == 0; }
 
 // The lines drawn so far in this frame, and what the enlarged picture needs of them.
 void gpu2d_state(StateIo& io) {

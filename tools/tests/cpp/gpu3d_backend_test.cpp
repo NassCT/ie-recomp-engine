@@ -118,6 +118,25 @@ int main() {
     gpu3d_state(load);
     expect(load.ok() && gpu3d_scale() == 1 && native_copy() == right, "a savestate made with the backend loads without it");
 
+    // The pause menu goes from the processor to the backend and draws the frame again (the Display page's preview); a
+    // savestate made from there has its picture all the same, and what the game can read does not change.
+    gpu3d_set_scale(2);
+    for (int i = 0; i < 2; i++) {  // both of the processor's pictures at x2: nothing older to find
+        submit(0x001F);
+        frame();
+    }
+    const std::vector<uint32_t> before_menu = native_copy();
+    gpu3d_set_backend(&backend);
+    expect(gpu3d_draw_again(), "the frame on screen is drawn again by the backend");
+    std::vector<uint8_t> from_menu;
+    StateIo save_menu(from_menu, false);
+    gpu3d_state(save_menu);
+    expect(native_copy() == before_menu, "drawn again, the 3D the game can read stays");
+    gpu3d_set_backend(nullptr);
+    StateIo load_menu(from_menu, true);
+    gpu3d_state(load_menu);
+    expect(load_menu.ok() && gpu3d_hi_row_alpha(100)[128] == 31, "a savestate made then has the picture");
+
     // The backend stops: the processor draws the frame on screen, then the next ones.
     gpu3d_set_backend(&backend);
     submit(0x001F);

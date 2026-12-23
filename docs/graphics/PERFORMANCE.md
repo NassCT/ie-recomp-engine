@@ -6,7 +6,7 @@ was measured, what changed, and what is left (roadmap 1.8.b, 1.7.c-17).
 ## The cause
 
 - The 3D is drawn by the **software rasterizer** (`runtime/src/gpu3d.cpp`) at every resolution. The GPU (SDL_GPU,
-  D3D11, OpenGL) only presents the finished picture and runs the optional AA/FSR passes. Nothing of the 3D moves
+  D3D11, OpenGL) only presents the finished picture and runs the optional edge smoothing. Nothing of the 3D moves
   to the GPU at ×4 or ×10.
 - The rasterizer runs **on the game's thread**: `gpu3d_frame_start` (line 0 of each frame) calls `render_frame`,
   which builds triangles once (`TriSetup` with pre-filtered `y_top`/`y_bottom`), bins them into disjoint **16-row
@@ -155,8 +155,10 @@ minutes), the game tells the player and offers a lower one; nothing changes with
 alone, so it is left out.
 
 - **When** (`runtime/src/perf_warning.h`, pure logic): once a second, a second is slow with 6 frames or more over a
-  frame's time, or the sound running out twice or more. Told when 8 of the last 10 seconds were slow, at a scale
-  above ×2, with at least 30 frames shown in them, and when the work drawn at the 3D resolution is at least a
+  frame's time, or the sound running out twice or more, or the game under 90 % of its speed with most of the frames
+  shown late (at ×10 a slow processor shows two or three frames a second: too few to count as many late ones, and
+  until 2026-12-23 the player was never told). Told when 8 of the last 10 seconds were slow, at a scale
+  above ×2, with at least 5 frames shown in them, and when the work drawn at the 3D resolution is at least a
   quarter of a frame's work (otherwise a lower scale would not help). Not judged: the first 20 s (loading), 2 s
   after the pacing starts over (pause menu, pause, savestate, change of scale), and the seconds with fast forward,
   rewinding, the benchmark, Auto or `NTR_3D_SCALE`.
@@ -180,11 +182,6 @@ The built-in benchmark (`runtime/include/ntr/benchmark.h`, `runtime/src/benchmar
 setting for the host PC.
 
 - **How to run**:
-  - **Pause menu**: open **Display -> Performance benchmark** and select **Run benchmark**. The menu closes
-    and the game runs through ×1 -> ×2 -> ×3 -> ×4 with a lightweight corner indicator (`Benchmark: xN (i/n) P%`).
-    Opening Display mid-run offers **Stop** (which cancels and restores the original 3D resolution). When all
-    phases complete, the original resolution is restored and the Display page reopens with the measured result
-    and an **Apply ×N** button.
   - **Command line / environment**: launch with `--benchmark` or `NTR_BENCHMARK=1` (works both windowed and
     headless). When launched via `--benchmark` or `NTR_BENCHMARK=1`, the process restores the original scale,
     writes the `[bench]` summary (and optional JSON), and exits cleanly on completion.

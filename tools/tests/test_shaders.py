@@ -138,7 +138,8 @@ class HostAndUiMetalWiringTest(unittest.TestCase):
 
     def test_ui_unlocks_post_processing_on_metal(self) -> None:
         ui = (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8")
-        self.assertIn('const bool on_gpu = active.rfind("SDL_GPU", 0) == 0;', ui)
+        self.assertIn('active_renderer.rfind("SDL_GPU", 0) == 0;', ui)
+        self.assertIn("const bool on_gpu = on_sdl_gpu();", ui)
         self.assertNotIn('active.find("metal")', ui)
 
 

@@ -6,7 +6,7 @@
 - R-19: swap_screens() preserves PiP geometry (commits active drag, keeps pip_* settings).
 - R-20: draw_dimmed_frame() honours integer_scale and integer-snapped origin.
 - R-25: draw_stylus_cursor_in() clips strictly to active touch rect and never paints over PiP.
-- R-35: ui.cpp drives post_aa, upscaler, and Screen filter from active renderer (on_gpu).
+- R-35: ui.cpp drives edge smoothing and the 3D's renderer from the active renderer (on_sdl_gpu).
 - R-38: ui.cpp clamps every wrapped text width to a positive minimum (U(40)).
 - DS-D02: host.cpp header comment matches config.cpp default keyboard/gamepad shortcuts.
 - I18N-34: tools/embed_font.py scans both mods/*/settings.json and config/*/mods/*/settings.json.
@@ -142,14 +142,14 @@ int main() {
         self.assertGreater(lbody.index("if (with_stylus && small == 1)"), lbody.index("place(small, small, r);"))
 
     def test_r35_ui_gpu_controls_follow_active_renderer(self) -> None:
-        m = re.search(r"void display_page\([^)]*\) \{(.*?)\n\}", self.ui, re.S)
+        # Without SDL_GPU (Direct3D 11, OpenGL), what needs it is greyed and says what to choose.
+        self.assertIn('bool on_sdl_gpu() { return g_session.options.active_renderer.rfind("SDL_GPU", 0) == 0; }', self.ui)
+        m = re.search(r"void picture_rows\([^)]*\) \{(.*?)\n\}", self.ui, re.S)
         self.assertIsNotNone(m)
         body = m.group(1)
-        self.assertIn('const bool on_gpu = active.rfind("SDL_GPU", 0) == 0;', body)
-        self.assertNotIn('active.find("metal")', body)
-        self.assertIn('const bool fsr = on_gpu && same(get("video", "upscaler"), "fsr1");', body)
-        self.assertIn('"video", "post_aa", {"off", "fxaa", "smaa"}, {L("Off"), "FXAA", "SMAA"}, !on_gpu);', body)
-        self.assertIn('"video", "upscaler", {"off", "fsr1"}, {L("Off"), "FSR 1"}, !on_gpu);', body)
+        self.assertIn("const bool on_gpu = on_sdl_gpu();", body)
+        self.assertIn('{"software", "gpu"}, {L("Processor"), L("Graphics card (test)")}, !on_gpu);', body)
+        self.assertIn("edges_row(on_gpu, gpu_3d && !refused, needs);", body)
 
     def test_r38_ui_wrap_widths_have_positive_floor(self) -> None:
         # Check ask_dialog and sidebar subtitle (previously unclamped) plus note/tip/opt/mods/achievements.
@@ -157,7 +157,7 @@ int main() {
         self.assertIsNotNone(m_ask)
         self.assertIn("const float wrap = std::max(U(40), ImGui::GetContentRegionAvail().x);", m_ask.group(0))
         self.assertIn("const float sub_w = std::max(U(40), left_w);", self.ui)
-        self.assertIn("const float text_w = std::max(U(40), stacked ? width : width - cw - U(24));", self.ui)
+        self.assertIn("text_w = std::max(U(40), stacked ? width : width - cw - U(24));", self.ui)
         self.assertIn("const float text_w = std::max(U(40), width - (text_x - p.x) - button_w - U(24));", self.ui)
         self.assertIn("const float text_w = std::max(U(40), width - (text_x - p.x) - when_w);", self.ui)
 
