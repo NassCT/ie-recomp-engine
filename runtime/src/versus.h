@@ -14,6 +14,8 @@
 #include <functional>
 #include <string>
 
+#include <ntr/online_bridge.h>
+
 namespace ntr {
 
 struct Cpu;
@@ -24,8 +26,12 @@ struct VersusResult {
     bool played = false;   // the match reached its end: the goals are final
     bool gave_up = false;  // it did not, and by this side's choice (or it never began)
     int mine = 0, theirs = 0;
+    bool shootout = false;  // equal goals, then these
+    int my_kicks = 0, their_kicks = 0;
 };
 
+// This cartridge and the other player's have the match mapped.
+bool versus_supported(online::Cartridge other);
 // Asks for the match at the next calm moment of the overworld. False when one is already on or
 // when this cartridge has no lobby mapped.
 bool versus_request(VersusRole role);
@@ -34,7 +40,11 @@ bool versus_request(VersusRole role);
 void versus_leave(const char* why, bool by_choice = true);
 // From versus_request until the world is back. While away(), the overworld is not there.
 bool versus_on();
+// The match waits for the end of a dialogue or a menu.
+bool versus_waits_for_player();
 bool versus_away();
+// From the world to the pitch: behind the loading card.
+bool versus_opens();
 bool versus_in_match();
 bool versus_finished();  // the final whistle has gone
 VersusResult versus_score(bool gave_up);  // as it stands

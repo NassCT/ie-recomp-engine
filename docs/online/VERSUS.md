@@ -2,8 +2,8 @@
 
 Two players leave the world of the online game, play a real match of the game against each other
 with their own story teams, and come back to the exact place they left. Works with *Tempête de Feu*
-and *Tempête de Glace* (`BEEF`, `BEBF`; only Feu has been tried). Nothing of it is reachable
-without a server that opens matches: no button exists yet (section 6).
+and *Tempête de Glace* (`BEEF`, `BEBF`; only Feu has been tried). A player challenges another one from
+their card (section 6).
 
 ## 1. The route: the cartridge's own wireless match
 
@@ -40,8 +40,13 @@ data addresses are still to be mapped (`lobby_addresses` in `versus.cpp`).
 3. **Lobby.** The machine goes back to the game as it was once started, the save's state is put in
    as for the online start, and the multiplayer mode is opened on its lobby (scene 15) instead of the
    story. The states of the lobby are set by its own functions: host for one, search and
-   join for the other. No menu is shown and no button is pressed for the player.
-4. **Match.** The players confirm the opponent, the rules, the field and their formation on the game's screens.
+   join for the other. Once the guest is there, the host's lobby is given the states its player's answers would
+   lead to: entry closed, options kept, sides, start. The guest's follows the packets by itself; the host waits
+   for it at each step.
+4. **Match.** The rules (scene 0x77) and the two teams (0x34) are answered with the routine their "OK" calls
+   (`MatchRules_SetState`, `MatchTeams_SetState`), with the rules of the cartridge: two halves of 30 min, extra time,
+   shoot-out. Our loading card covers all of it until the pitch (0x37): the players place their team and
+   start with "Début", as before any match of the story.
 5. **Over.** At the final whistle and after "Victoire !" or "Défaite", the game wants to show records and to
    save: we leave there. The kept moment and the save memory are put back.
 
@@ -59,6 +64,7 @@ All of that is gone when the moment comes back.
 | `0x020CA406` | not 0 on the console of the second team |
 | `0x020CA408` | goals, a byte per team |
 | `0x020C4A78` | not 0 from the page after the match |
+| `0x020E8CD4` | the shoot-out: goals of each team (two words), then the round |
 | `0x020E8A6C` | member lists, 0x20 bytes each: 0 story team, 2 the one that plays, 3 to 5 the saved teams |
 | `0x020CDC20` | consoles connected, a bit each |
 | mode object `+0x1D14` | the lobby: `+0x0C` state, `+0x10` next state, `+0x18` state after the team, `+0x40` cursor |
@@ -79,9 +85,9 @@ numbered, acknowledged, and sent again when the relay drops them.
 - **A player closes the game.** The other one hears it at once and goes back to the world; it is a forfeit.
   A game that dies without a word is a cut: the other one waits the server's 30 s.
 - **The lobby is left** (only the host has "Annuler" there): both go back to the world. Both report that they gave up,
-  so the server files the match as `disputed`.
-- **The result.** Both games report the goals; the server records a match when the two agree. A match decided by the shoot-out is
-  reported with the goals of the match, so as a draw.
+  so the server files the match as `cancelled`.
+- **The result.** Both games report the goals, and those of the shoot-out when there was one; the server records a match
+  when the two agree. With equal goals the shoot-out gives the winner.
 
 ## 4. Trying it
 
@@ -114,22 +120,40 @@ Checked with two real games on one PC (Tempête de Feu, French, two story saves)
 - with 6 and 12 frames of delay each way (`NTR_WM_LINK_DELAY`, about 0.1 and 0.2 s) the match starts and its clock runs on both sides; how it feels
   to play was not judged.
 
-Not checked: two PCs over the Internet; Blizzard; the English, Italian and Spanish cartridges (not mapped);
+- in two real windows through a local server: the challenge from the card, refused, not answered, accepted with the mouse and with
+  the keyboard, accepted during a dialogue; the pitch with no input of either player; a match to its end, the result, the
+  rematch asked and accepted; the other player's window closed on the pitch;
+- a match of two bots through that server, goals never written (the clock was, once a period): extra time, then a shoot-out
+  of six rounds, 5 - 4 reported by both;
+- about 5 minutes of play without the clock written: it was the same on both sides or within 1.6 s of it, and each game sent
+  30 KB/s (host) or 15 KB/s (guest) to the server.
+
+Not checked: a full match without the clock written; the answers "not available" and "cannot play this match" on screen (the
+server's tests cover them); a real gamepad; two PCs over the Internet; Blizzard; the English, Italian and Spanish cartridges (not mapped);
 Feu against Glace; a person playing instead of the bot.
 
 Provisional:
 
-- the lobby, rules, field and formation screens are still the DS game's own. The aim is to go from the
-  challenge straight to the kick-off;
-- the goals of the shoot-out are not read;
+- behind the loading card the DS lobby and its two screens still run, for about 12 s (the exchange of the two teams takes
+  most of it). Nothing is pressed for the player, but it is still the cartridge's way in, not ours;
+- the rules cannot be chosen;
+- a player who never presses "Début" keeps the other one waiting;
 - IE1 has no match between players.
 
-## 6. For the interface
+## 6. The interface (`runtime/src/host.cpp`, "A match between players")
 
-Nothing else is needed to start a match than, on the session controller:
+- **Challenge.** The button is on a player's card (a click on them, or their name in the lists for the keyboard and the
+  pad). It is there only when both games have the match (`versus_supported`), nobody has blocked the other and no match is
+  under way.
+- **The request.** At the top centre, with the time left (30 s, as on the server). Mouse: its two buttons. Keyboard and
+  pad: the friends' key (F, RT) opens it as a card. It is also the first line of the online menu's Friends tab.
+- **The answer.** Refused, gone, not available (already in a room or a match), a game that cannot play it, no answer:
+  each has its sentence. A game without the match refuses by itself (`other_version`). When two players challenge each other,
+  the match starts.
+- **Accepted during a dialogue or a menu.** The match waits for the end of it (60 s at most) and says so.
+- **On the pitch.** The badge shows only when the connection has something to say; the chat stays between the scores and
+  the answers of a duel (`online_chat_area`), and above the text during a dialogue in the world.
+- **The end.** Back in the world: the result, the goals, the shoot-out, "Rematch" (the card says when the other player has already asked for it). A player who left gives the other one the win.
 
-- `challenge_player(character_id)`; `pending_match_challenge()` gives the one received;
-- `respond_match_challenge(challenge_id, accept)`.
-
-The rest follows from the server's answer. To show the button, wait for these two: the
-player is on the same game (IE2 only for now) and is not already in a match.
+On the session controller: `challenge_player`, `take_challenge_refusal`, `pending_match_challenge`,
+`respond_match_challenge`; then `versus_online_take_end`.

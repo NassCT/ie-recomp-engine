@@ -1380,8 +1380,21 @@ void test_realtime_pvp_hooks_and_ram_checkpoint() {
                return ctrl.is_welcomed() && ctrl.pending_match_challenge().has_value();
            }),
            "pvp_hooks: welcomed and received challenge");
-    expect(ctrl.hud_state(sim_ms).notice_line == "Challenge from Axel",
-           "pvp_hooks: HUD shows incoming challenge notice");
+    // Each answer to a challenge is given once; a message about somebody else's is not one.
+    expect(ctrl.challenge_player("char-away"), "pvp_hooks: challenge sent");
+    ctrl.apply_server_message(ServerMatchChallengeDeclined{"ch-other", "char-else", "left"}, sim_ms);
+    expect(!ctrl.take_challenge_refusal().has_value(), "pvp_hooks: another player's challenge is not an answer");
+    ctrl.apply_server_message(ServerMatchChallengeDeclined{"ch-mine", "char-away", std::nullopt}, sim_ms);
+    expect(ctrl.take_challenge_refusal() == "", "pvp_hooks: refused");
+    expect(!ctrl.take_challenge_refusal().has_value(), "pvp_hooks: said once");
+    ctrl.apply_server_message(ServerMatchChallengeDeclined{"ch-mine", "char-away", "left"}, sim_ms);
+    expect(!ctrl.take_challenge_refusal().has_value(), "pvp_hooks: no challenge, no answer");
+    expect(ctrl.challenge_player("char-away"), "pvp_hooks: challenge sent again");
+    ServerError busy;
+    busy.code = "player_busy";
+    ctrl.apply_server_message(busy, sim_ms);
+    expect(ctrl.take_challenge_refusal() == "player_busy", "pvp_hooks: the server's refusal is the answer");
+    expect(ctrl.hud_state(sim_ms).notice_line.empty(), "pvp_hooks: and not a notice of the badge as well");
 
     // Verify all 6 language channel tags (en, fr, it, es, de, ja).
     const char* langs[] = {"en", "fr", "it", "es", "de", "ja"};

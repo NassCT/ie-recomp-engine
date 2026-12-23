@@ -661,8 +661,6 @@ Reconnecting...	再接続中...
 Reconnected	再接続しました
 Room %s joined	ルーム %s に入りました
 Match vs %s (%s)	対戦相手: %s (%s)
-Challenge from %s	%s からの挑戦
-Match challenge declined	挑戦は断られました
 Match live: %s vs %s	試合中: %s 対 %s
 GOAL! %s-%s	ゴール！ %s-%s
 Match aborted: sync mismatch	試合中止: 同期がずれました
@@ -816,3 +814,26 @@ Your game is kept on the server as you play. Next time, you can go on from where
 Your game is kept on the server once you can walk around. If you quit before that, the opening starts again.	動けるようになると、進行がサーバーに保存されます。その前に終了すると、最初からになります。
 Close the game? Next time, you can go on from this moment.	ゲームを終了しますか？次は、ここから続けられます。
 Close the game? The opening will start again next time.	ゲームを終了しますか？次は、最初からになります。
+Challenge	試合を申し込む
+challenges you to a match	試合を申し込んでいます
+Challenge sent to %s	%sに試合を申し込みました
+Your challenge is waiting for an answer.	試合の申し込みは返事待ちです。
+%s refused your challenge	%sに試合を断られました
+%s is no longer online	%sはもうオンラインではありません
+%s is not available right now	%sは今は試合できません
+%s cannot play this match with their game	%sのゲームではこの試合はできません
+%s did not answer	%sから返事がありませんでした
+Match against %s: here we go!	%sとの試合が始まります！
+Match against %s	%sとの試合
+Do you want to play? The match starts right away, with your story team.	試合をしますか？ストーリーのチームですぐに始まります。
+Victory!	勝利！
+Defeat	敗北
+Draw	引き分け
+Match stopped	試合中断
+Shoot-out: %s	PK戦：%s
+%s left the match.	%sが試合をやめました。
+The connection was lost before the end.	終わる前に接続が切れました。
+The match did not take place	試合は行われませんでした
+Rematch	再戦
+%s wants a rematch!	%sが再戦を申し込んでいます！
+Your match starts as soon as you finish here.	ここが終わるとすぐに試合が始まります。

@@ -3,6 +3,7 @@
 
 #include <cstdlib>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -28,8 +29,11 @@ struct Match {
     std::string id;
     std::shared_ptr<WmRelay> relay;
     bool reported = false;
+    VersusEnd end;
 };
 Match g_m;
+VersusEnd g_end;
+bool g_end_ready = false;
 std::string g_done;  // the match last left: its session may still be open while the other plays on
 
 class RelayLink final : public WmLink {
@@ -53,7 +57,9 @@ void open(online::OnlineSessionController& link, const online::RealtimeMatchStat
         g_done = match.match_id;
         return;
     }
-    g_m = Match{match.match_id, std::make_shared<WmRelay>(match.match_id), false};
+    g_m = Match{match.match_id, std::make_shared<WmRelay>(match.match_id), false, {}};
+    g_m.end.opponent_id = host ? match.away_character_id : match.home_character_id;
+    g_m.end.opponent_name = host ? match.away_name : match.home_name;
     wm_link_set(std::make_unique<RelayLink>(g_m.relay, host ? 0 : 1));
 }
 
@@ -62,10 +68,15 @@ void close(online::OnlineSessionController& link, const VersusResult& result) {
     for (int i = 0; i < kGoodbyes; i++) link.send_relay(g_m.relay->goodbye());  // before the session closes
     if (!g_m.reported) {
         g_m.reported = true;
-        link.submit_match_result(uint8_t(result.mine), uint8_t(result.theirs), result.gave_up);
+        std::optional<std::pair<uint8_t, uint8_t>> shootout;
+        if (result.played && result.shootout) shootout.emplace(uint8_t(result.my_kicks), uint8_t(result.their_kicks));
+        link.submit_match_result(uint8_t(result.mine), uint8_t(result.theirs), result.gave_up, shootout);
         link.leave_room();
     }
     wm_link_set(nullptr);
+    g_m.end.result = result;
+    g_end = std::move(g_m.end);
+    g_end_ready = true;
     g_done = std::exchange(g_m, Match{}).id;
 }
 
@@ -99,9 +110,15 @@ void versus_online_frame(online::OnlineSessionController& link) {
     if (VersusResult result; versus_take_result(result)) return close(link, result);
     const std::vector<uint8_t> packet = g_m.relay->tick(link.is_welcomed() && link.state() == online::OnlineState::Connected);
     if (!packet.empty()) link.send_relay(packet);
-    if (g_m.relay->closed()) versus_leave("the other player has left", false);
+    if (g_m.relay->closed()) g_m.end.opponent_left = true, versus_leave("the other player has left", false);
     else if (g_m.relay->lost()) versus_leave("the link is too far behind", false);
     else if (!client.has_active_match()) versus_leave("the server has closed the match", false);
+}
+
+bool versus_online_take_end(VersusEnd& out) {
+    if (!std::exchange(g_end_ready, false)) return false;
+    out = std::move(g_end);
+    return true;
 }
 
 bool versus_online_waits() {

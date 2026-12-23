@@ -373,6 +373,7 @@ struct ClientMatchChallenge {
 struct ClientMatchChallengeRespond {
     std::string challenge_id;
     bool accept = false;
+    std::optional<std::string> reason = std::nullopt;  // a refusal's: "other_version", this game cannot play the match
     bool operator==(const ClientMatchChallengeRespond&) const = default;
 };
 
@@ -415,6 +416,7 @@ struct ClientSubmitMatchResult {
     uint8_t my_score = 0;
     uint8_t opponent_score = 0;
     bool forfeited = false;
+    std::optional<uint8_t> my_shootout = std::nullopt, opponent_shootout = std::nullopt;  // when the match went to one
     bool operator==(const ClientSubmitMatchResult&) const = default;
 };
 
@@ -608,6 +610,7 @@ struct ServerMatchChallenged {
 struct ServerMatchChallengeDeclined {
     std::string challenge_id;
     std::string by_character_id;
+    std::optional<std::string> reason = std::nullopt;  // "left", "other_version"; none: refused
     bool operator==(const ServerMatchChallengeDeclined&) const = default;
 };
 
@@ -1345,7 +1348,7 @@ public:
     bool send_join_matchmaking(MatchMode mode);
     bool send_leave_matchmaking();
     bool send_match_challenge(std::string target_character_id);
-    bool send_match_challenge_respond(std::string challenge_id, bool accept);
+    bool send_match_challenge_respond(std::string challenge_id, bool accept, std::optional<std::string> reason = std::nullopt);
     bool send_match_frame(uint32_t tick,
                           uint32_t input_bits,
                           uint16_t stylus_x,

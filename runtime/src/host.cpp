@@ -773,6 +773,8 @@ bool online_ui_captures();
 bool online_ui_event(const SDL_Event& ev);
 void online_open_panel(ui::OnlineTab tab);
 void online_open_chat();
+bool online_open_duel();
+void online_duel_tick();
 void online_set_players_held(bool held);
 bool online_world_click(const SDL_Event& ev);
 void online_save_write_signal(online::OnlineSaveReason reason);
@@ -1194,20 +1196,23 @@ struct ModInput {
     int x = 0, y = 0;
 } g_mod_in;
 
+// The loading card: from the start to the world, then from the world to the pitch of a match.
+bool card_over_game() { return g_boot.on && (g_boot.start.loading() || versus_opens()); }
+
 uint16_t player_buttons() {
     const uint16_t turbo = auto_a() && (g_clock.frame / 3) % 2 == 0 ? uint16_t(bit(0)) : uint16_t(0);
     const uint16_t held = g_in.buttons | g_auto.buttons | turbo;
     if (!g_boot.on) return held;
     // Behind the loading card the game sees no button; then START on the free overworld does
     // nothing (the game's « Quit? » box).
-    const uint16_t fresh = g_boot.card_inputs.buttons(g_boot.start.loading(), held);
+    const uint16_t fresh = g_boot.card_inputs.buttons(card_over_game(), held);
     return online::ie1_online_filter_buttons(fresh, g_boot.app, g_boot.overworld);
 }
 
 // The player's stylus. It does not reach the game behind the online start's loading card either.
 bool player_pen() {
     const bool down = g_in.touching || g_auto.touch || g_stylus.pen;
-    return g_boot.on ? g_boot.card_inputs.pen(g_boot.start.loading(), down) : down;
+    return g_boot.on ? g_boot.card_inputs.pen(card_over_game(), down) : down;
 }
 
 uint16_t held_buttons() {
@@ -1906,7 +1911,7 @@ void refresh_input() {
         g_in.ff_latched = g_in.turbo_latched = false;
         online_set_players_held((held & bit(kBindOnlinePlayers)) != 0);
         if (just(kBindOnlineChat)) online_open_chat();
-        if (just(kBindOnlineFriends)) online_open_panel(ui::OnlineTab::Friends);
+        if (just(kBindOnlineFriends) && !online_open_duel()) online_open_panel(ui::OnlineTab::Friends);
     } else {
         if (just(kBindFastForwardToggle)) g_in.ff_latched = !g_in.ff_latched;
         if (just(kBindTurboToggle)) g_in.turbo_latched = !g_in.turbo_latched;
@@ -4298,7 +4303,7 @@ void tick_online() {
         dropped = true;
         online_drop_dev_inputs();
     }
-    if (!told && g_online.is_welcomed() && !(g_boot.on && g_boot.start.loading())) {
+    if (!told && g_online.is_welcomed() && !card_over_game()) {
         told = true;
         online_tell_left_out_mods();
     }
@@ -4479,6 +4484,7 @@ void tick_versus() {
                  [] { g_autosave.policy.request(online::Ie1AutoSave::Reason::Interval); });
     if (g_online.is_active()) {
         versus_online_frame(g_online);
+        online_duel_tick();
         wait_for_other_console();
     } else if (VersusResult result; versus_take_result(result)) {
         NTR_LOG("[versus] back in the world, %s, %d - %d (frame %llu)\n", result.played ? "played" : "not played",
@@ -5218,7 +5224,9 @@ std::string online_badge_detail(const online::OnlineHudState& hud, int& tone) {
         case online::OnlineState::Connected:
             if (hud.silent) return L("The connection does not answer…");
             tone = 0;
-            if (hud.in_match) {
+            if (versus_on()) {  // the game has its own scoreboard
+                std::snprintf(text, sizeof text, "%s", L("Match between players"));
+            } else if (hud.in_match) {
                 std::snprintf(text, sizeof text, hud.match_spectating ? L("Watching a match %d – %d") : L("Match %d – %d"),
                               int(hud.match_score_home), int(hud.match_score_away));
             } else {
@@ -5339,8 +5347,15 @@ struct OnlineUi {
     // A player's card.
     bool card = false;
     bool card_new = false;                    // its first frame, or another page
-    enum class CardPage { Main, Block, Remove, Report } card_page = CardPage::Main;
+    enum class CardPage { Main, Block, Remove, Report, Duel, Result } card_page = CardPage::Main;
     std::string card_id, card_name;
+    // A match challenge: the one received (still waiting), the one sent (since when), how the last
+    // match went.
+    online::PendingMatchChallenge duel;
+    std::string duel_to_id, duel_to_name;
+    uint64_t duel_to_ms = 0;
+    bool duel_started = false;                // the match under way has been said
+    VersusEnd duel_end;
     // What an action did, at the top centre.
     std::string toast;
     int toast_tone = 0;
@@ -5543,7 +5558,8 @@ void online_close_card() {
 
 // Back: from a page of the card to its first one, then closed.
 void online_card_back() {
-    if (g_onl.card_page == OnlineUi::CardPage::Main) return online_close_card();
+    using Page = OnlineUi::CardPage;
+    if (g_onl.card_page == Page::Main || g_onl.card_page == Page::Duel || g_onl.card_page == Page::Result) return online_close_card();
     g_onl.card_page = OnlineUi::CardPage::Main;
     g_onl.card_new = true;
 }
@@ -5556,7 +5572,10 @@ bool online_blocked(const std::string& id) {
 }
 
 void online_answer(const std::string& id, bool group, bool yes) {
-    if (group) {
+    if (id == g_onl.duel.challenge_id) {
+        g_online.respond_match_challenge(id, yes);
+        g_onl.duel = {};
+    } else if (group) {
         g_online.respond_party_invite(id, yes);
     } else {
         for (const online::SocialRequest& r : g_onl.social.state().incoming) {
@@ -5566,6 +5585,100 @@ void online_answer(const std::string& id, bool group, bool yes) {
     }
     if (g_onl.ask_id == id) g_onl.ask_id.clear();
     g_onl.asks_shown[id] = 0;  // never at the top again
+}
+
+// --- A match between players (docs/online/VERSUS.md): challenge, answers, result -----------------
+
+constexpr uint64_t kDuelMs = 30000;  // the time to answer, as on the server
+
+// Both games must have the match: the button is not there otherwise.
+bool online_can_duel(const std::string& id) {
+    if (versus_on() || g_online.match_client().has_active_match() || online_blocked(id)) return false;
+    const auto& players = g_online.tracker().players();
+    return std::any_of(players.begin(), players.end(), [&](const online::RemotePlayerState& p) {
+        return p.character_id == id && versus_supported(p.cartridge);
+    });
+}
+
+void online_challenge(const std::string& id, const std::string& name) {
+    // They have asked already: this is a yes.
+    if (g_onl.duel.from_character_id == id) return online_answer(std::string(g_onl.duel.challenge_id), false, true);
+    if (!g_online.challenge_player(id)) return online_toast(L("That did not work. Try again in a moment."), 2);
+    g_onl.duel_to_id = id;
+    g_onl.duel_to_name = name;
+    g_onl.duel_to_ms = online::steady_clock_ms();
+    online_toast(online_text1(L("Challenge sent to %s"), name), 0);
+}
+
+// The request at the top, opened with the friends' key: its two buttons for the keyboard and the pad.
+bool online_open_duel() {
+    if (g_onl.duel.challenge_id.empty() || online_ui_captures()) return false;
+    online_open_card(g_onl.duel.from_character_id, online::sanitize_chat_text(g_onl.duel.from_name, online::kMaxChatNameChars));
+    if (g_onl.card) g_onl.card_page = OnlineUi::CardPage::Duel;
+    return g_onl.card;
+}
+
+void online_duel_refused(const std::string& code) {
+    const std::string name = std::exchange(g_onl.duel_to_name, {});
+    g_onl.duel_to_id.clear();
+    NTR_LOG("[versus] no match: %s\n", code.empty() ? "refused" : code.c_str());
+    if (code.empty()) return online_toast(online_text1(L("%s refused your challenge"), name), 1);
+    if (code == "left" || code == "player_offline" || code == "player_not_found") return online_toast(online_text1(L("%s is no longer online"), name), 1);
+    if (code == "player_busy" || code == "already_in_match") return online_toast(online_text1(L("%s is not available right now"), name), 1);
+    if (code == "other_version" || code == "wrong_game" || code == "pvp_unavailable") return online_toast(online_text1(L("%s cannot play this match with their game"), name), 1);
+    if (code == "no_answer") return online_toast(online_text1(L("%s did not answer"), name), 1);
+    if (code == "blocked") return online_toast(L("You cannot contact this player"), 2);
+    online_toast(L("That did not work. Try again in a moment."), 2);
+}
+
+void online_duel_end(VersusEnd end) {
+    const VersusResult& r = end.result;
+    NTR_LOG("[versus] back in the world, %s, %d - %d (frame %llu)\n", r.played ? "played" : "not played", r.mine, r.theirs,
+            (unsigned long long)g_clock.frame);
+    end.opponent_name = online::sanitize_chat_text(end.opponent_name, online::kMaxChatNameChars);
+    if (!r.played && r.gave_up) return online_toast(L("The match did not take place"), 1);
+    g_onl.duel_end = std::move(end);
+    if (g_app.headless) return;
+    online_open_card(g_onl.duel_end.opponent_id, g_onl.duel_end.opponent_name);
+    g_onl.card_page = OnlineUi::CardPage::Result;
+}
+
+void online_duel_tick() {
+    using Page = OnlineUi::CardPage;
+    const uint64_t now = online::steady_clock_ms();
+    const auto asked = online_rules() ? g_online.pending_match_challenge() : std::nullopt;
+    g_onl.duel = {};
+    if (asked) {
+        const std::string &id = asked->challenge_id, &from = asked->from_character_id;
+        const uint64_t since = g_onl.asks_shown.try_emplace(id, now).first->second;
+        if (!versus_supported(asked->from_cartridge)) {
+            g_online.respond_match_challenge(id, false, "other_version");
+        } else if (online_blocked(from)) {
+            g_online.respond_match_challenge(id, false);
+        } else if (since != 0 && now - since >= kDuelMs) {
+            g_online.forget_match_challenge(id);
+        } else if (from == g_onl.duel_to_id) {  // each has challenged the other: one of the two says yes
+            if (g_online.local_character_id() > from) g_online.respond_match_challenge(id, true);
+        } else {
+            g_onl.duel = *asked;
+        }
+    }
+    if (g_onl.card && g_onl.card_page == Page::Duel && g_onl.duel.from_character_id != g_onl.card_id) online_close_card();
+    if (const auto refusal = g_online.take_challenge_refusal()) online_duel_refused(*refusal);
+    if (!g_onl.duel_to_id.empty() && now - g_onl.duel_to_ms >= kDuelMs + 2000) online_duel_refused("no_answer");
+    const auto& match = g_online.match_client();
+    const bool playing = match.has_active_match() && match.is_participant();
+    if (playing && !g_onl.duel_started) {
+        const online::RealtimeMatchState st = match.state();
+        const bool home = st.local_role == online::MatchLocalRole::Home;
+        g_onl.duel_to_id.clear();
+        online_close_card();
+        online_close_panel();
+        online_toast(online_text1(L("Match against %s: here we go!"), online::sanitize_chat_text(home ? st.away_name : st.home_name, online::kMaxChatNameChars)), 0);
+    }
+    g_onl.duel_started = playing;
+    if (versus_waits_for_player() && g_onl.toast.empty()) online_toast(L("Your match starts as soon as you finish here."), 0);
+    if (VersusEnd end; versus_online_take_end(end)) online_duel_end(std::move(end));
 }
 
 // A left click in the game's window: the request shown at the top, or a player on the map. True
@@ -5802,10 +5915,15 @@ ui::OnlinePanelData online_panel_data() {
         d.players_title = title;
     }
     d.can_add = g_onl.social.on();
-    for (const online::PartyInvite& i : g_online.party_invites()) {
-        if (!online_blocked(i.from_character_id)) d.requests.push_back({i.party_id, i.from_name, L("invites you to their group"), true});
+    if (!g_onl.duel.challenge_id.empty()) {
+        const uint64_t since = g_onl.asks_shown[g_onl.duel.challenge_id], now = online::steady_clock_ms();
+        d.requests.push_back({g_onl.duel.challenge_id, online::sanitize_chat_text(g_onl.duel.from_name, online::kMaxChatNameChars),
+                              L("challenges you to a match"), false, 1.0f - float(double(now - since) / kDuelMs)});
     }
-    for (const online::SocialRequest& r : g_onl.social.state().incoming) d.requests.push_back({r.id, r.name, L("wants to be your friend"), false});
+    for (const online::PartyInvite& i : g_online.party_invites()) {
+        if (!online_blocked(i.from_character_id)) d.requests.push_back({i.party_id, i.from_name, L("invites you to their group"), true, -1});
+    }
+    for (const online::SocialRequest& r : g_onl.social.state().incoming) d.requests.push_back({r.id, r.name, L("wants to be your friend"), false, -1});
     if (const online::PartyState& party = g_online.party(); party.active()) {
         for (const online::PartyMember& m : party.members) {
             if (m.character_id == g_online.local_character_id()) continue;
@@ -5911,6 +6029,14 @@ ui::OnlineChatLine online_chat_view_line(const online::ChatLogLine& l) {
 }
 
 // The chat log while the chat is closed: each line stays 12 s, then fades out.
+// The chat leaves the game its text and its choices: at the top during a dialogue; in a match, between
+// the scores of a duel (the top fifth) and its two answers (from three quarters down).
+ui::OnlineChatArea online_chat_area() {
+    if (versus_in_match()) return {0.19f, 0.74f, true};
+    if (g_online.last_snapshot().busy) return {0, 0.68f, true};
+    return {};
+}
+
 std::vector<ui::OnlineChatLine> online_chat_lines(uint64_t now_ms) {
     constexpr uint64_t kStayMs = 12000, kFadeMs = 1500;
     std::vector<ui::OnlineChatLine> out;
@@ -5965,6 +6091,7 @@ ui::OnlineChatView online_chat_view(const std::vector<online::ChatKind>& kinds) 
 
 enum OnlineCardDo : int {
     kCardMessage, kCardAdd, kCardAccept, kCardInvite, kCardKick, kCardRemove, kCardBlock, kCardReport,
+    kCardDuel, kCardDuelYes, kCardDuelNo, kCardDone,
     kCardBack, kCardBlockYes, kCardRemoveYes, kCardReason  // + the reason's index
 };
 struct ReportReason {
@@ -5980,7 +6107,30 @@ const std::array<ReportReason, 6>& report_reasons() {
     return list;
 }
 
+// How the match went (Page::Result).
+ui::OnlineCard online_result_view() {
+    ui::OnlineCard c;
+    const VersusEnd& end = g_onl.duel_end;
+    const VersusResult& r = end.result;
+    const auto count = [](int a, int b) { return std::to_string(a) + " - " + std::to_string(b); };
+    const bool shootout = r.played && r.shootout && r.mine == r.theirs;
+    if (r.played) c.result = r.mine != r.theirs ? (r.mine > r.theirs ? 1 : -1) : shootout ? (r.my_kicks > r.their_kicks ? 1 : -1) : 0;
+    else if (end.opponent_left) c.result = 1;
+    c.name = !r.played && !end.opponent_left ? L("Match stopped") : c.result > 0 ? L("Victory!") : c.result < 0 ? L("Defeat") : L("Draw");
+    c.where = online_text1(L("Match against %s"), end.opponent_name);
+    c.mine = online::sanitize_chat_text(g_online.local_name(), online::kMaxChatNameChars);
+    c.theirs = end.opponent_name;
+    c.score = count(r.mine, r.theirs);
+    if (shootout) c.text = online_text1(L("Shoot-out: %s"), count(r.my_kicks, r.their_kicks));
+    else if (!r.played) c.text = end.opponent_left ? online_text1(L("%s left the match."), end.opponent_name) : std::string(L("The connection was lost before the end."));
+    if (g_onl.duel.from_character_id == end.opponent_id) c.text = online_text1(L("%s wants a rematch!"), end.opponent_name);
+    if (r.played) c.buttons.push_back({kCardDuel, L("Rematch"), "play", false});
+    c.buttons.push_back({kCardDone, L("Continue"), "check", false});
+    return c;
+}
+
 ui::OnlineCard online_card_view() {
+    if (g_onl.card_page == OnlineUi::CardPage::Result) return online_result_view();
     ui::OnlineCard c;
     const std::string& id = g_onl.card_id;
     const online::SocialState& social = g_onl.social.state();
@@ -6013,6 +6163,12 @@ ui::OnlineCard online_card_view() {
     auto add = [&](int action, const char* label, const char* icon = nullptr, bool danger = false) {
         c.buttons.push_back({action, label, icon, danger});
     };
+    if (g_onl.card_page == Page::Duel) {
+        c.text = L("Do you want to play? The match starts right away, with your story team.");
+        add(kCardDuelYes, L("Accept"), "check");
+        add(kCardDuelNo, L("Decline"));
+        return c;
+    }
     if (g_onl.card_page == Page::Block) {
         c.text = L("You will no longer see each other or receive messages from each other. You can undo this in the launcher.");
         add(kCardBack, L("Cancel"));
@@ -6032,6 +6188,10 @@ ui::OnlineCard online_card_view() {
         return c;
     }
     if (!g_online.chat_restricted_by_age()) add(kCardMessage, L("Send a message"), "globe");
+    if (online_can_duel(id)) {
+        if (g_onl.duel_to_id == id) c.text = L("Your challenge is waiting for an answer.");
+        else add(kCardDuel, L("Challenge"), "play");
+    }
     if (g_onl.social.known() && !friend_already) {
         const auto asked = [&](const std::vector<online::SocialRequest>& list) {
             return std::any_of(list.begin(), list.end(), [&](const auto& r) { return r.character_id == id; });
@@ -6065,6 +6225,8 @@ void online_card_do(int action) {
     if (action == kCardBlock) return page(Page::Block);
     if (action == kCardRemove) return page(Page::Remove);
     if (action == kCardReport) return page(Page::Report);
+    if (action == kCardDuel) online_challenge(id, name);
+    if (action == kCardDuelYes || action == kCardDuelNo) online_answer(std::string(g_onl.duel.challenge_id), false, action == kCardDuelYes);
     if (action == kCardMessage) {
         if (g_onl.chat_kind != online::ChatKind::Private || g_onl.private_id != id) ui::online_chat_forget();
         g_onl.private_id = id;
@@ -6214,7 +6376,7 @@ void online_save_tick() {
         } else {
             online_save_write_signal(online::OnlineSaveReason::GameSaved);
             // Behind the loading card the file is only being set up: the player saved nothing.
-            if (online_rules() && !g_boot.start.loading()) {
+            if (online_rules() && !card_over_game()) {
                 g_online.add_system_chat_line(L("Game saved: your progress goes to the server."), online::steady_clock_ms());
             }
         }
@@ -6287,7 +6449,7 @@ void draw_online_ui(uint64_t now_ms) {
         for (const online::ChatKind kind : {online::ChatKind::Private, online::ChatKind::Group, online::ChatKind::Club}) {
             if (online_chat_has(kind)) unread += online_unread(kind);
         }
-        if (!g_onl.panel) ui::online_chat_log(lines, unread, bound_name(kBindOnlineChat), g_online.last_snapshot().busy);
+        if (!g_onl.panel) ui::online_chat_log(lines, unread, bound_name(kBindOnlineChat), online_chat_area());
     }
     if (g_onl.players_held && now_ms - g_onl.players_since_ms >= 150 && !online_ui_captures()) ui::online_players_overlay(online_panel_data());
     if (g_onl.panel && !g_onl.card) {
@@ -6327,7 +6489,8 @@ void draw_online_ui(uint64_t now_ms) {
     if (g_onl.chat) {
         const std::vector<online::ChatKind> kinds = online_chat_kinds();
         if (!online_chat_has(g_onl.chat_kind)) g_onl.chat_kind = online::ChatKind::Local;  // the group is over
-        const ui::OnlineChatView view = online_chat_view(kinds);
+        ui::OnlineChatView view = online_chat_view(kinds);
+        view.area = online_chat_area();
         const ui::OnlineChatResult r = ui::online_chat(view, g_onl.chat_focus && !g_onl.card, !g_onl.card);
         if (!g_onl.card) g_onl.chat_focus = false;
         switch (r.kind) {
@@ -6478,10 +6641,13 @@ void draw_imgui_overlays() {
     if (g_boot.overworld.in_overworld) g_video.online_world_seen = now;
     const bool badge_quiet = g_boot.on && online_hud.state == online::OnlineState::Connected && !online_hud.in_match &&
                              online_hud.notice_line.empty() && now - g_video.online_world_seen > 1'000'000'000;
-    const bool draw_badge = online_hud.visible && !badge_quiet;
+    // In a match between players it would cover the game's scores: only when the connection has something to say.
+    const bool badge_match = versus_in_match() && !card_over_game() && online_hud.state == online::OnlineState::Connected &&
+                             !online_hud.silent && online_hud.notice_line.empty();
+    const bool draw_badge = online_hud.visible && !badge_quiet && !badge_match;
     const bool draw_online = online_rules();  // the chat, the players, the online menu
     const bool draw_mods = !mods_native_draws().empty();  // native mods' overlays (ie_mod_api.h)
-    const bool draw_loading = g_boot.on && g_boot.start.loading();  // the online start's card
+    const bool draw_loading = card_over_game();  // the online start's card
     // The automatic save's « Saved » (2.5 s, sliding in and out over 0.25 s).
     float saved_shown = 0;
     if (g_autosave.on && now < g_autosave.shown_until_ns) {
@@ -6623,7 +6789,7 @@ void draw_imgui_overlays() {
     if (draw_timer) ui::speedrun_overlay(speedrun_timer(), speedrun_corner());
     if (draw_card) {
         ui::MatchStatsView view;
-        if (match_stats_view(view)) ui::match_stats_card(view, card_shown);
+        if (match_stats_view(view) && !g_onl.card) ui::match_stats_card(view, card_shown);
     }
     if (draw_touch) ui::touch_controls(buttons, g_touch.pad.unit(), touch_opacity, to_stacked);
     if (draw_banner) {
@@ -9170,9 +9336,11 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     if (!g_control_words_on) {
         if (g_video.phone) ui::stylus_used(true);
         g_control_words_on = [] { return button_play_on() && !ui::stylus_used_last(); };
-        g_control_word = [](const char* button) {  // in the language of the sentences: the French cartridges'
+        g_control_word = [](const char* button, const char* code) {  // in the language of the sentence, the cartridge's
             const Language menus = language();
-            set_language(Language::French);
+            Language words = Language::English;
+            language_from_code(code, words);
+            set_language(words);
             const std::string name = ui::control_word(g_app.config, button);
             set_language(menus);
             return name;

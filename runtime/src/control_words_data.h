@@ -1,6 +1,6 @@
 // Fingerprints of the originals and our sentences (control_words.cpp). Made with tools/control_words.py,
-// which says how to add a language: only the French cartridges were read. No text and no picture of the
-// games here, only 64-bit numbers.
+// which says how to add a language: the French, English and Italian (IE1) cartridges were read, both versions
+// of IE2. No text and no picture of the games here, only 64-bit numbers.
 
 // The round buttons of the menus, 13 and 11 pixels wide (the square inside, two pixels in), by drawing.
 constexpr Letter kLetters[] = {
@@ -20,7 +20,7 @@ constexpr Tab kTabs[] = {
     {0x6D2FE5EA5AB0B335ull, R, 12, 7, 1, 0},
 };
 
-// Messages that name the stylus, a DS button or the DS card, the same picture in both games but for one.
+// Messages that name the stylus, a DS button or the DS card, most of them the same picture in both games.
 constexpr Note kNotes[] = {
     {0x580ED856CC9C25C0ull, 13, 11, 3, 3, 0x0055, Hand, -1, -1, 0, 0, 13, 11},  // wudn_w01: the finger that touches
     {0x6B009EDD442D0C63ull, 13, 11, 3, 3, 0x0055, Hand, -1, -1, 0, 0, 13, 11},  // indn_bg00: the finger that touches
@@ -36,6 +36,29 @@ constexpr Note kNotes[] = {
     {0x900FB9967BAA82A5ull, 163, 12, 44, 5, 0x9111, Settings, 32, 109, -2, -25, 196, 44},  // syup_bg02
     {0x8D1A16EA6963F5D9ull, 100, 14, 0, 0, 0x0000, RunButton, 80, 102, -20, -1, 136, 16},  // sydn_bg01 (IE1)
     {0x9928EF3AB5C6847Dull, 60, 9, 0, 0, 0x0000, RunButton, 95, 6, -25, 0, 116, 10},  // sydn_bg01 (IE2)
+    {0x288ECA5B94F86FF1ull, 25, 7, 1, 1, 0xB6DB, Kick, -1, -1, -39, -8, 176, 16},  // mbd_c13 (English)
+    {0x6296F2DF9C37EFCDull, 29, 7, 2, 1, 0xB6D9, Kick, -1, -1, -26, -8, 176, 16},  // mbd_c14 (English)
+    {0x3BA956BE4015DDECull, 39, 5, 21, 0, 0xB6D9, CancelPass, -1, -1, -42, -8, 176, 16},  // mbd_c10 (English)
+    {0xFB5372DCA43F4565ull, 144, 12, 86, 7, 0x9115, Loading, -1, -1, -38, -42, 228, 58},  // sfdn_w00 (English)
+    {0xA428983F9FF76093ull, 148, 12, 1, 4, 0xA18D, Saving, -1, -1, -45, -41, 228, 58},  // sfdn_w05 (English)
+    {0x4FCBF7826CC041ECull, 104, 13, 81, 7, 0xA491, LoadFailed, -1, -1, -20, -41, 184, 56},  // sfdn_w02 (English)
+    {0x6630851397B9A212ull, 60, 11, 13, 5, 0x9449, SaveFailed, -1, -1, -24, -42, 184, 56},  // sfdn_w08 (English)
+    {0x839D363F730D34B5ull, 148, 12, 1, 4, 0xA18D, Saving, -1, -1, -38, -40, 212, 52},  // save_w00 (English)
+    {0xDF6AB83F35DB53E1ull, 141, 14, 48, 4, 0xBC89, Settings, 41, 109, -11, -25, 196, 44},  // syup_bg02 (English)
+    {0x0B897A3B7DC88484ull, 100, 14, 0, 0, 0x0000, RunButton, 80, 102, -20, -1, 136, 16},  // sydn_bg01 (IE1, English)
+    {0xC3385EA0FA4814D6ull, 26, 4, 2, 0, 0x9B6D, Kick, -1, -1, -61, -8, 176, 16},  // mbd_c13 (Italian)
+    {0xE4249ADEBD51F044ull, 38, 5, 1, 0, 0xB6DB, Kick, -1, -1, -114, -8, 176, 16},  // mbd_c14 (Italian)
+    {0x2B8B02C81FD4C26Bull, 52, 6, 28, 0, 0xB6DB, CancelPass, -1, -1, -114, -8, 176, 16},  // mbd_c10 (Italian)
+    {0x1DC9491D0E0B54E8ull, 209, 14, 51, 4, 0x9AF1, Loading, -1, -1, -11, -40, 228, 58},  // sfdn_w00 (Italian)
+    {0x40DA8FD8318A56CEull, 166, 14, 134, 6, 0xA151, Saving, -1, -1, -42, -41, 228, 58},  // sfdn_w05 (Italian)
+    {0xD31A59B2E081F479ull, 162, 13, 5, 5, 0x9245, LoadFailed, -1, -1, -17, -40, 184, 56},  // sfdn_w02 (Italian)
+    {0xBE809CA3C4DA0A85ull, 180, 14, 6, 5, 0x9245, SaveFailed, -1, -1, -3, -41, 184, 56},  // sfdn_w08 (Italian)
+    {0xB88FD4EA67CBAE50ull, 165, 14, 133, 6, 0xA151, Saving, -1, -1, -36, -40, 212, 52},  // save_w00 (Italian)
+    {0x54CD2DFDD25C39D0ull, 125, 15, 57, 5, 0x488D, Settings, 65, 108, -35, -24, 196, 44},  // syup_bg02 (Italian)
+    {0x590BA9717396007Dull, 100, 14, 0, 0, 0x0000, RunButton, 80, 102, -20, -1, 136, 16},  // sydn_bg01 (IE1, Italian)
+    {0xF8C89A2EF23B8079ull, 147, 12, 87, 7, 0xA225, Saving, -1, -1, -38, -40, 212, 52},  // save_w00 (IE2, English)
+    {0x20E6AC4C5646DDAFull, 60, 9, 0, 0, 0x0000, RunButton, 95, 6, -25, 0, 116, 10},  // sydn_bg01 (IE2, English)
+    {0xC1A4DA2D8B911E72ull, 62, 11, 13, 5, 0x9449, SaveFailed, -1, -1, -24, -42, 184, 56},  // svdn_i03 (English)
 };
 
 // Whole screens: our card, its page and number of pages, the light of the original. The comment is the
@@ -89,30 +112,145 @@ constexpr Card kCards[] = {
     {0xC840DC6902C81572ull, Swap, 0, 0, 118},  // tt85
     {0x51E9139B43FEAB70ull, LongShot, 0, 0, 121},  // tt88
     {0x1ABCB6246CB88679ull, Burst, 1, 3, 124},  // tt91
+    // Inazuma Eleven 1, English
+    {0x4F1CE60C9EA0D984ull, Burst, 1, 2, 123},  // mbd_tutorial_21
+    {0x2A2F31B34BF67306ull, Burst, 0, 0, 123},  // mbd_tutorial_21a
+    {0x07D6DF779C99449Bull, Announce, 0, 0, 136},  // mpd_m01
+    {0x97514DE688681E9Bull, Move, 1, 6, 151},  // tt10
+    {0xCDFDE306BA863D17ull, Move, 0, 0, 150},  // tt10a
+    {0xA27DA5897197A697ull, Intercept, 1, 3, 147},  // tt11
+    {0x30202975EA346CCFull, Intercept, 0, 0, 147},  // tt11a
+    {0x69EBD066D98622A3ull, Pass, 2, 6, 149},  // tt20
+    {0x1466B3A218FDF1EDull, Pass, 0, 0, 148},  // tt20a
+    {0xBA9368E6ECFECE28ull, PassAndGo, 2, 3, 148},  // tt21
+    {0x05D69E393D890F58ull, PassAndGo, 0, 0, 148},  // tt21a
+    {0xEA8E535886EE62A8ull, Plan, 3, 3, 141},  // tt22
+    {0x85F620E9013CD6FFull, Plan, 0, 0, 141},  // tt22a
+    {0x2061777A2CB2D3ACull, Shoot, 3, 6, 146},  // tt23
+    {0x0B43E16F12D664CFull, Shoot, 0, 0, 146},  // tt23a
+    {0x6068203DD09ACCB6ull, Force, 1, 3, 155},  // tt27
+    {0x19DB0D51045203C7ull, Force, 0, 0, 155},  // tt27a
+    {0x6DBF9E830E0906E6ull, Sprint, 2, 3, 155},  // tt28
+    {0x82394C2CB9085EA6ull, Sprint, 0, 0, 155},  // tt28a
+    {0xF1F143C8674FAEEDull, Special, 0, 0, 135},  // tt30
+    {0x74AA6CD91650FDC4ull, TimeOut, 0, 0, 154},  // tt31
+    {0xD997C9B1D1B321DAull, Walk, 4, 6, 162},  // tt80
+    {0x6D08EB95DABF869Cull, Walk, 0, 0, 162},  // tt80a
+    {0x35F0E92541220908ull, Menu, 5, 6, 119},  // tt81
+    {0xAF112EE2C863741Full, Menu, 0, 0, 119},  // tt81a
+    {0x36363940349DA7CDull, Talk, 6, 6, 105},  // tt82
+    {0xAD55EEA7505475B5ull, Talk, 0, 0, 104},  // tt82a
+    {0x8FE7D6E48302C8E5ull, Recap, 0, 0, 102},  // tt83a
+    {0x859CAC432E4746EEull, Swap, 0, 0, 114},  // tt85
+    {0xDB2A42E8B8EBA17Cull, LongShotS, 0, 0, 116},  // tt88
+    // Inazuma Eleven 2, English
+    {0x10A22AF8A7B00F70ull, Move, 1, 3, 151},  // tt10
+    {0x295ECA000A1B8F24ull, Pass, 2, 3, 149},  // tt20
+    {0x21E3ED37D36F5D50ull, PassAndGo, 3, 3, 148},  // tt21
+    {0xD4F3B2016AB24899ull, Plan, 3, 3, 141},  // tt22
+    {0x248CCBFBE8634BDBull, Shoot, 2, 3, 146},  // tt23
+    {0xFF65FF35A7430B32ull, Force, 1, 3, 155},  // tt27
+    {0x02176B8505583941ull, Sprint, 2, 3, 156},  // tt28
+    {0x5EC4A073FB793415ull, Special, 1, 6, 135},  // tt30
+    {0x712C9B52DC6A7CC8ull, TimeOut, 3, 3, 154},  // tt31
+    {0x8DD79606C5EF5B42ull, Walk, 1, 4, 142},  // tt80
+    {0x94F83A9E98BDCEC1ull, Menu, 2, 4, 121},  // tt81
+    {0x8485106F6AE4B05Aull, Talk, 3, 4, 110},  // tt82
+    {0xC889FCE0CED5389Cull, Swap, 0, 0, 120},  // tt85
+    {0xEED8CD5F281A594Full, LongShotS, 0, 0, 119},  // tt88
+    {0x19739DC7570303BFull, Burst, 1, 3, 124},  // tt91
+    // Inazuma Eleven 1, Italian
+    {0x48D8E4DAE1486D14ull, Burst, 1, 2, 122},  // mbd_tutorial_21
+    {0x203D6E0AB7553A2Dull, Burst, 0, 0, 122},  // mbd_tutorial_21a
+    {0xE88AFA4F81686938ull, Announce, 0, 0, 136},  // mpd_m01
+    {0x7A6EFEB64A4D163Cull, Move, 1, 6, 151},  // tt10
+    {0xC8780FD1AD4C36B2ull, Move, 0, 0, 151},  // tt10a
+    {0xF3635AB78E5908E7ull, Intercept, 1, 3, 149},  // tt11
+    {0xC7F36D41AD419A2Bull, Intercept, 0, 0, 149},  // tt11a
+    {0x9E839001AF073CD7ull, Pass, 2, 6, 149},  // tt20
+    {0x10383DD6BE27CDBAull, Pass, 0, 0, 149},  // tt20a
+    {0x440B871EA8D88444ull, PassAndGo, 2, 3, 150},  // tt21
+    {0x7F340ED0809EE01Cull, PassAndGo, 0, 0, 150},  // tt21a
+    {0x0610758FDFABB90Dull, Plan, 3, 3, 140},  // tt22
+    {0xF818C12DB01D6EFDull, Plan, 0, 0, 140},  // tt22a
+    {0x4D1D83325310A31Full, Shoot, 3, 6, 145},  // tt23
+    {0x9D532ACA726A2479ull, Shoot, 0, 0, 145},  // tt23a
+    {0xB63B01E1785951BFull, Force, 1, 3, 156},  // tt27
+    {0x25ED42047A4BC3C5ull, Force, 0, 0, 156},  // tt27a
+    {0x16E3BDFDCE154EF5ull, Sprint, 2, 3, 156},  // tt28
+    {0xFE5069AA5C89AE3Dull, Sprint, 0, 0, 155},  // tt28a
+    {0x4A728FFF2E1D174Aull, Special, 0, 0, 134},  // tt30
+    {0x34CE92966F571CFBull, TimeOut, 0, 0, 153},  // tt31
+    {0xA40581554A3737A6ull, Walk, 4, 6, 162},  // tt80
+    {0x4286B7BBB5B2B986ull, Walk, 0, 0, 162},  // tt80a
+    {0x6F915F65999CC5DBull, Menu, 5, 6, 119},  // tt81
+    {0x967F7DD10FE028B2ull, Menu, 0, 0, 119},  // tt81a
+    {0xD3E7D3067E9A0846ull, Talk, 6, 6, 102},  // tt82
+    {0x8A7AEAD4B631D09Dull, Talk, 0, 0, 102},  // tt82a
+    {0x8D11BB45E32AD1ABull, Recap, 0, 0, 101},  // tt83a
+    {0x0FAD590BB06F79A4ull, Swap, 0, 0, 118},  // tt85
+    {0x5369CA98B0066AE1ull, LongShotS, 0, 0, 119},  // tt88
 };
 
 // Lines of dialogue. {A}, {B}, {X}, {Y}: the player's key or button; {MOVE}: the stick, the arrows or
 // the four keys. "\f" starts a page of the box: as many as the original. The rows are cut in the game.
 constexpr Sentence kSentences[] = {
-    // Inazuma Eleven 1
-    {0xA269759AA03A9B69ull, "Ouvre le menu avec {X}.\fLà, va dans Inventaire, puis dans Objets."},
-    {0x3FE2B28EE99D0DD4ull, "Choisis un objet dans la liste, puis valide avec {A}: il est utilisé!"},
-    {0x5135431D9F53B7D5ull, "Ouvre encore le menu avec {X}, puis va dans Inventaire et dans Equipement."},
-    {0x0C36DC840260EF45ull, "Place-toi sur la pièce à changer, puis valide avec {A}."},
-    {0xDBBD2DDC0C965C51ull, "Pour enlever un objet porté, place-toi dessus, fais {Y} et choisis Retirer!"},
-    {0x9DC98B209DFDBA9Full, "D'abord, une astuce pour aller plus vite.\fMarche en gardant {B} enfoncé: tu te mets à courir!\fCela se règle aussi: ouvre le menu avec {X}, puis va dans Système et Paramètres.\fPrends ce que tu préfères."},
-    {0x438FACF0BC4CA169ull, "Envie de changer l'équipe? Ouvre le menu avec {X} et choisis Joueurs."},
-    {0x2D660CC48E432B26ull, "Jette un œil à ta formation: ouvre le menu avec {X} et choisis Formation!"},
-    // Inazuma Eleven 2
-    {0xAB5D2E48B16D8FE8ull, "Eh bien, quelle hâte! Pour aller plus vite, garde {B} enfoncé et avance avec {MOVE}."},
-    {0xDD73F343265A71ABull, "Garde {B} enfoncé et avance avec {MOVE}!"},
-    {0x98F023FDAE3CC2F9ull, "Vas-y, garde {B} enfoncé et cours!"},
-    {0xA66929711435FF60ull, "En retard? Garde {B} enfoncé et avance avec {MOVE}: tu iras bien plus vite."},
-    {0x7F5F1136322D8D1Full, "Si tu lâches {B}, tu te remets à marcher."},
-    {0x4AD65E3B407653E0ull, "Ton prochain objectif est écrit sous la carte."},
-    {0x6EEB2557CE990DB5ull, "Pour marcher tranquillement, avance juste avec {MOVE}."},
-    {0xC1F1BAB7A6E4966Cull, "Et si tu gardes {B} enfoncé en même temps, tu cours."},
-    {0x40919F2DA5EE525Full, "Un trou de mémoire? Ouvre le menu avec {X}, puis va dans Système et dans Aide."},
-    {0x57B615D01AC99F99ull, "Des matchs amicaux? C'est possible dès maintenant! D'autres équipes n'attendent que vous!"},
-    {0x1ADFDE0B7BF98807ull, "Dans quelle équipe cherches-tu un joueur? Pour revenir en arrière, fais {B}."},
+    // Inazuma Eleven 1, French
+    {0xA269759AA03A9B69ull, "fr", "Ouvre le menu avec {X}.\fLà, va dans Inventaire, puis dans Objets."},
+    {0x3FE2B28EE99D0DD4ull, "fr", "Choisis un objet dans la liste, puis valide avec {A}: il est utilisé!"},
+    {0x5135431D9F53B7D5ull, "fr", "Ouvre encore le menu avec {X}, puis va dans Inventaire et dans Equipement."},
+    {0x0C36DC840260EF45ull, "fr", "Place-toi sur la pièce à changer, puis valide avec {A}."},
+    {0xDBBD2DDC0C965C51ull, "fr", "Pour enlever un objet porté, place-toi dessus, fais {Y} et choisis Retirer!"},
+    {0x9DC98B209DFDBA9Full, "fr", "D'abord, une astuce pour aller plus vite.\fMarche en gardant {B} enfoncé: tu te mets à courir!\fCela se règle aussi: ouvre le menu avec {X}, puis va dans Système et Paramètres.\fPrends ce que tu préfères."},
+    {0x438FACF0BC4CA169ull, "fr", "Envie de changer l'équipe? Ouvre le menu avec {X} et choisis Joueurs."},
+    {0x2D660CC48E432B26ull, "fr", "Jette un œil à ta formation: ouvre le menu avec {X} et choisis Formation!"},
+    // Inazuma Eleven 2, French
+    {0xAB5D2E48B16D8FE8ull, "fr", "Eh bien, quelle hâte! Pour aller plus vite, garde {B} enfoncé et avance avec {MOVE}."},
+    {0xDD73F343265A71ABull, "fr", "Garde {B} enfoncé et avance avec {MOVE}!"},
+    {0x98F023FDAE3CC2F9ull, "fr", "Vas-y, garde {B} enfoncé et cours!"},
+    {0xA66929711435FF60ull, "fr", "En retard? Garde {B} enfoncé et avance avec {MOVE}: tu iras bien plus vite."},
+    {0x7F5F1136322D8D1Full, "fr", "Si tu lâches {B}, tu te remets à marcher."},
+    {0x4AD65E3B407653E0ull, "fr", "Ton prochain objectif est écrit sous la carte."},
+    {0x6EEB2557CE990DB5ull, "fr", "Pour marcher tranquillement, avance juste avec {MOVE}."},
+    {0xC1F1BAB7A6E4966Cull, "fr", "Et si tu gardes {B} enfoncé en même temps, tu cours."},
+    {0x40919F2DA5EE525Full, "fr", "Un trou de mémoire? Ouvre le menu avec {X}, puis va dans Système et dans Aide."},
+    {0x57B615D01AC99F99ull, "fr", "Des matchs amicaux? C'est possible dès maintenant! D'autres équipes n'attendent que vous!"},
+    {0x1ADFDE0B7BF98807ull, "fr", "Dans quelle équipe cherches-tu un joueur? Pour revenir en arrière, fais {B}."},
+    // Inazuma Eleven 1, English
+    {0xC32F6D2AA19982E7ull, "en", "Open the menu with {X}.\fSelect Inventory, then Items."},
+    {0x6EC343E0FC6207E9ull, "en", "Choose an item in the list, then use it with {A}!"},
+    {0x5B90EBBFCB2662B6ull, "en", "Open the menu with {X} again, then select Inventory and Equip..."},
+    {0x876D1E43BCFF82D0ull, "en", "To change something you wear, select it and press {A}: pick what takes its place!"},
+    {0x5013A21C7BA119A5ull, "en", "To take something off, select it, press {Y} and choose Unequip!"},
+    {0x892EB69C7328C82Eull, "en", "First, a tip to get around faster.\fHold {B} while you move and you start to run!\fYou can choose what {B} does: open the menu with {X}, then select System and Settings."},
+    {0xAD923883CEBE6108ull, "en", "Want to change the team? Open the menu with {X}, then select Friends and Swap."},
+    {0x74694BB7C30D6540ull, "en", "Open the menu with {X}, then select Formation and Match to check your team."},
+    {0x8FA0D4B1589A5156ull, "en", "Take a look at your team: open the menu with {X}, then select Formation and Match."},
+    {0xB524122D2FEE19E7ull, "en", "You can read all this again: open the menu with {X}, then select System and Help!\fHave a look there when in doubt. Good luck!"},
+    {0xD606F1B22AB22CC0ull, "en", "The menu you open with {X} has a Save option.\fIt records everything you've done so far.\fUse it whenever you want to take a break."},
+    {0x6368C859A26F6AFEull, "en", "Have you seen Save in the menu you open with {X}?\fIt records everything you've done so far."},
+    {0x0A18B17720251A95ull, "en", "To choose a partner, open the menu with {X}, then select Inventory and Special Moves.\fNext, pick the move that needs a partner."},
+    // Inazuma Eleven 2, English
+    {0x5C5D83634B35E3BAull, "en", "My, what a hurry! To go faster, hold {B} and move with {MOVE}."},
+    {0x149D62A5DD74B40Dull, "en", "Hold {B} and move with {MOVE}!"},
+    {0x883F5C0C2DD7DACCull, "en", "That's it, keep holding {B} and run!"},
+    {0x9CE180341FF96EEAull, "en", "Running late? Hold {B} and move with {MOVE}: you'll get there much faster."},
+    {0x1BE990E166566507ull, "en", "Let go of {B} and you walk again."},
+    {0x258BA4065C74F33Cull, "en", "Your next destination is written under the map."},
+    {0xF1B3AD43E4A734E0ull, "en", "To take it easy, just move with {MOVE}."},
+    {0xF1E3E181E36B9578ull, "en", "Hold {B} at the same time and you run."},
+    {0xE8BB1C1876C46225ull, "en", "Forgotten something? Open the menu with {X}, then select System and Help."},
+    {0xDC523295966C153Aull, "en", "Friendly matches? You can play them from now on! Other teams are waiting for you!"},
+    {0x9ED9FB75F5374C8Bull, "en", "Which team do you want to recruit from? Press {B} to go back."},
+    // Inazuma Eleven 1, Italian
+    {0x13D31C46ECF71F9Dull, "it", "Apri il menu con {X}.\fPoi seleziona CARTELLA e OGGETTI."},
+    {0xC6E6DC91FA3FDC95ull, "it", "Scegli un oggetto dall'elenco e usalo con {A}."},
+    {0xCBE2A52DB858BAAAull, "it", "Apri di nuovo il menu con {X}, poi seleziona CARTELLA e EQUIP."},
+    {0x022A1F8EA4C561A4ull, "it", "Per cambiare un oggetto che indossi, selezionalo e conferma con {A}."},
+    {0x90B2A18C4CAD8509ull, "it", "Per togliere un oggetto che indossi, selezionalo e usa {Y}."},
+    {0x284D6A8FF2B67DB9ull, "it", "Prima di tutto, un trucco per andare più veloce.\fCammina tenendo premuto {B}: inizierai a correre!\fPuoi scegliere cosa fa {B}: apri il menu con {X}, poi seleziona SISTEMA e IMPOSTAZIONI."},
+    {0x62ED17F0490966CCull, "it", "Vuoi cambiare i giocatori? Apri il menu con {X} e seleziona AMICI."},
+    {0x854D7105089B44B1ull, "it", "Dai un'occhiata allo schema di gioco: apri il menu con {X} e seleziona TATTICHE."},
+    {0x31E5C4A137DF1E7Full, "it", "Puoi rileggere tutto questo: apri il menu con {X}, poi seleziona SISTEMA e AIUTO.\fÈ utile quando hai un dubbio. In bocca al lupo!"},
+    {0xD53266FFDA72589Dull, "it", "Nel menu che apri con {X} c'è l'opzione SALVA.\fRegistra tutti i progressi che hai fatto finora."},
 };

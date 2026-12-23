@@ -205,6 +205,9 @@ struct Scanline {
     bool obj_window[kWidth];         // inside the sprite window
     uint8_t window[kWidth];          // layers (bits 0-4) and effects (bit 5) enabled
     uint16_t composed[kWidth];       // before master brightness
+    uint16_t plain[kWidth];          // the same, with the pixels mixed with the layer below left whole (control_words.h)
+    uint8_t plain_weight[kWidth];    // their part in the mix, 16: all
+    bool mixed;                      // one of them at least
     uint8_t alpha3d[kWidth];         // BG0 in 3D mode: 0-31
     bool sprite3d[kWidth];           // BG0 in 3D mode: pixel belongs to a 2D-like 3D sprite
     bool top3d[kWidth];              // the 3D frame is the top layer (excluding 3D sprites)
@@ -762,6 +765,13 @@ inline uint16_t apply_effects(const Effects& fx, const uint16_t* color, const in
     return color[0];
 }
 
+// The part (of 16) of the top layer in a pixel that apply_effects mixes with the one below; 16: not mixed.
+inline uint32_t mix_weight(const Effects& fx, const int* layer, uint8_t allowed, uint8_t obj_blend) {
+    if (!(fx.targets2 >> layer[1] & 1)) return 16;
+    if (layer[0] == kSprites && obj_blend) return obj_blend == 0xFF ? fx.eva : obj_blend;
+    return (allowed & 0x20) && fx.mode == 1 && (fx.targets1 >> layer[0] & 1) ? fx.eva : 16;
+}
+
 void compose_line(const Engine& e, const Regs& r, Scanline& s, const bool* shown) {
     const Effects fx = read_effects(r);
     const uint16_t backdrop = palette_at(e.pal_base) & kRgb;
@@ -775,6 +785,11 @@ void compose_line(const Engine& e, const Regs& r, Scanline& s, const bool* shown
         top_two(s, order, backdrop, x, color, layer, key);
         s.composed[x] = apply_effects(fx, color, layer, s.window[x], s.bg0_3d, s.alpha3d[x], s.obj_blend[x]);
         s.top3d[x] = s.bg0_3d && layer[0] == 0 && !s.sprite3d[x];
+        const uint32_t weight = mix_weight(fx, layer, s.window[x], s.obj_blend[x]);
+        const bool mixed = weight > 0 && weight < 16;  // 0: the top layer does not show at all
+        s.plain[x] = mixed ? color[0] : s.composed[x];
+        s.plain_weight[x] = uint8_t(mixed ? weight : 16);
+        s.mixed |= mixed;
     }
     if (text_hd_debug()) {  // tagged pixels: red with ink value 1, green with 2/3, tinted without ink
         for (int x = 0; x < kWidth; x++) {
@@ -1451,9 +1466,10 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
     bool shown[4] = {};
     bool layered = false;
     std::memset(s.top3d, 0, sizeof s.top3d);
+    s.mixed = false;
     if (!powered) {
         std::memset(s.composed, 0, sizeof s.composed);
-        control_words_line(engine_a, y, s.composed, 0);
+        control_words_line(engine_a, y, s.composed, nullptr, nullptr, 0);
         emit(r.h(kMasterBright), s.composed, s.top3d, kWidth, out);
         if (noting(engine_a)) note_line(e, r, y, s, shown, false);
         if (g_redraw) keep_layers(e, r, y, s, shown, false);
@@ -1515,7 +1531,7 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
         }
         capture(y, source_a);
     }
-    control_words_line(engine_a, y, s.composed, r.h(kMasterBright));
+    control_words_line(engine_a, y, s.composed, s.mixed ? s.plain : nullptr, s.plain_weight, r.h(kMasterBright));
     emit(r.h(kMasterBright), s.composed, s.top3d, kWidth, out);
     if (noting(engine_a)) note_line(e, r, y, s, shown, layered);
     if (g_redraw) keep_layers(e, r, y, s, shown, layered);

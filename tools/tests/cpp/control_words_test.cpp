@@ -23,6 +23,25 @@ static bool g_on = true;
 int main(int argc, char** argv) {
     std::vector<uint16_t> px(256 * 192);
     std::vector<ControlMark> marks;
+    if (argc > 2 && std::strcmp(argv[1], "--mixed") == 0) {
+        // The picture as a quarter of what the screen shows (an appearing message): found, and by how much it shows.
+        std::ifstream(argv[2], std::ios::binary).read(reinterpret_cast<char*>(px.data()), std::streamsize(px.size() * 2));
+        g_control_words_on = [] { return true; };
+        std::vector<uint16_t> shown = px;
+        for (size_t i = 0; i < shown.size(); i++) shown[i] = uint16_t((i * 7919) & 0x7FFF);
+        const std::vector<uint8_t> weight(256, 4);
+        for (const bool mixed : {false, true}) {
+            for (uint32_t y = 0; y < 192; y++) {
+                const uint16_t* plain = mixed ? px.data() + y * 256 : nullptr;
+                control_words_line(true, y, shown.data() + y * 256, plain, weight.data(), 0);
+            }
+            control_words_vblank(true);
+            std::printf("%zu", control_marks(0).size());
+            for (const ControlMark& m : control_marks(0)) std::printf(" %.2f", double(m.shown));
+            std::printf("\n");
+        }
+        return 0;
+    }
     if (argc > 1) {
         for (int i = 1; i < argc; i++) {
             std::ifstream(argv[i], std::ios::binary).read(reinterpret_cast<char*>(px.data()), std::streamsize(px.size() * 2));
@@ -58,17 +77,17 @@ int main(int argc, char** argv) {
     std::printf("longest scan %.2f ms\n", worst);
 
     // Our sentences: the player's words in them, and nothing at all when a button has no key.
-    const auto word = [](const char* b) -> std::string { return std::strcmp(b, "A") == 0 ? "Entrée" : std::strcmp(b, "MOVE") == 0 ? "Z Q S D" : ""; };
-    CHECK(control_sentence("Fais {A} avec {MOVE}.", word) == "Fais Entrée avec Z Q S D.");
-    CHECK(control_sentence("Fais {B}.", word).empty());
-    CHECK(control_sentence("Fais {A}.", nullptr).empty());
+    const auto word = [](const char* b, const char* language) -> std::string { return std::strcmp(language, "fr") != 0 ? "?" : std::strcmp(b, "A") == 0 ? "Entrée" : std::strcmp(b, "MOVE") == 0 ? "Z Q S D" : ""; };
+    CHECK(control_sentence("Fais {A} avec {MOVE}.", "fr", word) == "Fais Entrée avec Z Q S D.");
+    CHECK(control_sentence("Fais {B}.", "fr", word).empty());
+    CHECK(control_sentence("Fais {A}.", "fr", nullptr).empty());
     CHECK(control_game_bytes("été ○") == "\xBAt\xBA \x81\x9B");
     CHECK(control_game_bytes("\nа").empty());  // a Cyrillic letter
     CHECK(control_text_for(control_text_fingerprint(reinterpret_cast<const uint8_t*>("Bonjour!"), 8)) == nullptr);
 
     // Another device: the marks go at once and come back.
     g_control_words_on = [] { return g_on; };
-    for (uint32_t y = 0; y < 192; y++) control_words_line(true, y, px.data() + y * 256, 0);
+    for (uint32_t y = 0; y < 192; y++) control_words_line(true, y, px.data() + y * 256, nullptr, nullptr, 0);
     control_words_vblank(true);
     CHECK(control_marks(0).empty() && control_marks(1).empty());
     std::printf("ok\n");

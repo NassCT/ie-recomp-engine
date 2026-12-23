@@ -30,27 +30,37 @@ drawing in `runtime/ui/ui.cpp` (`control_picture`). Roadmap 4.8.
 Nothing is changed in the game's data and no text or picture of the game is in the repository: an original is
 recognised by a **64-bit fingerprint**.
 
-- **Dialogues**: a hook on the routine that receives a whole message (IE1 `0x020569E4`, IE2 `0x02056EC0`). Its bytes
+- **Dialogues**: a hook on the routine that receives a whole message (IE1 `0x020569E4`, IE2 `0x02056EC0`, the same on every
+  European cartridge). Its bytes
   are hashed; when one of our sentences has that fingerprint it takes its place, with its rows cut by the game's own
   measure of the letters. A button without a key, or a letter the game's font has not, leaves the original.
 - **Pictures**: each frame of a screen (before the fade) is looked at when it has changed: a whole-screen card, the
   buttons and tabs, and the messages, by an opaque part of them. Colours are numbered in the order they appear, so a
-  fade or another palette gives the same fingerprint. The overlay then draws ours at the window's resolution. Measured
+  fade or another palette gives the same fingerprint. A message that appears mixed with the picture under it is looked
+  for as it was before the mix, and ours takes its place at once: the original never shows during a fade. The overlay then draws ours at the window's resolution. Measured
   on one core of the development machine: 0.2 to 0.8 ms for a real frame that changed, nothing for one that did not.
 - **Mods and translations win**: a text or a picture changed by a mod has another fingerprint, so it is shown as is.
 
 ## Languages
 
-Only the French cartridges were read (IE1 `YEEF`, IE2 `BEEF`; IE2's two versions share these texts). On another
-cartridge the round buttons and the tabs are replaced where the picture is the same; the dialogues, the cards and the
-messages with words stay original until their fingerprints are added. With your own dump:
+| Cartridge | Read | Seen in the game |
+|---|---|---|
+| IE1 France, IE2 France (Tempête de Feu, Tempête de Glace) | texts, cards, messages | yes |
+| IE1 Europe, IE2 Europe (Firestorm, Blizzard), in English | texts, cards, messages | yes (Blizzard and Firestorm hold the same texts: only Firestorm was played) |
+| IE1 Italy | texts, cards, messages | yes |
+| IE2 Italy, IE1 and IE2 Spain | no: only the round buttons and the tabs with the same picture | no |
+| IE1 Japan | no: this game is not played with buttons yet, so its stylus is still true | no |
 
-    python tools/image.py export <rom.nds> <folder>
-    python tools/control_words.py cards <folder>                    # kCards
+The two versions of IE2 share these texts and pictures. In the English and Italian games the sign on a long shot is
+an S, not a T: the same card says so. To add a cartridge, with your own dump:
+
+    python tools/image.py export <rom.nds> <empty folder> <folder> --retail
+    python tools/control_words.py cards <folder> --like "Inazuma Eleven 2, French"   # kCards, with its page numbers
     python tools/control_words.py note <picture.png> <x> <y> <w> <h>  # kNotes
     python tools/control_words.py texts <evet.pkh> <evet.pkb>       # the lines to replace, for kSentences
 
-A sentence of ours uses `{A}`, `{B}`, `{X}`, `{Y}` and, after a word such as « avec », `{MOVE}`.
+A line has the same place (`key:n`) in every language, which gives the one that a sentence of ours replaces. A
+sentence uses `{A}`, `{B}`, `{X}`, `{Y}` and, after a word such as « avec », "with" or "con", `{MOVE}`.
 
 ## Not replaced
 
@@ -61,5 +71,5 @@ A sentence of ours uses `{A}`, `{B}`, `{X}`, `{Y}` and, after a word such as « 
 
 ## Tests
 
-`python -m unittest tools.tests.test_control_words`. With `NTR_GAME_PICTURES=<folder>` (the export of your own French
+`python -m unittest tools.tests.test_control_words`. With `NTR_GAME_PICTURES=<folder>` (the export of your own
 cartridge) it also checks that each card is found, and no longer is once one pixel is changed.

@@ -595,3 +595,8 @@ ov003	0x0210e2b0	Lobby_Open	same function as ie2fr 0x0210e490 (shape, 0 refs, 40
 ov003	0x0210e788	Lobby_Frame	same function as ie2fr 0x0210e968 (shape, 0 refs, 36 calls, 4 data, 2 neighbours)
 ov015	0x02131c68	Characters_At	same function as ie2fr 0x02131e48 (sequence, 453 refs, 1 calls, 1 data, 2 neighbours)
 ov015	0x02132b4c	Match_IsAway	same function as ie2fr 0x02132d2c (sequence, 249 refs, 1 calls, 0 data, 2 neighbours)
+ov003	0x02105290	Lobby_TeamSides	same function as ie2fr 0x02105470 (shape, 3 refs, 2 calls, 2 data, 2 neighbours)
+ov030	0x0216930c	MatchRules_SetState	same function as ie2fr 0x021694ec (sequence, 5 refs, 3 calls, 2 data, 2 neighbours)
+ov030	0x0216aa1c	MatchRules_Frame	same function as ie2fr 0x0216abfc (shape, 0 refs, 25 calls, 5 data, 2 neighbours)
+ov069	0x021692a0	MatchTeams_SetState	same function as ie2fr 0x02169480 (shape, 11 refs, 17 calls, 6 data, 2 neighbours)
+ov069	0x0216bc24	MatchTeams_Frame	same function as ie2fr 0x0216be04 (shape, 0 refs, 19 calls, 2 data, 2 neighbours)

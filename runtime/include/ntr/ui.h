@@ -254,6 +254,7 @@ struct OnlineRequestRow {
     std::string name;
     std::string detail;  // "wants to be your friend"... translated
     bool group = false;
+    float left = -1;     // what is left of the time to answer, 0 to 1; < 0: no limit
 };
 struct OnlineChatLine {
     std::string from_id;  // the character who wrote, "" for the player and the game itself
@@ -303,6 +304,10 @@ struct OnlineCard {
     std::string name, club;
     std::string where;   // "Close by", "Online · channel 1"...
     std::string text;    // a sentence above the buttons, "" for none
+    // The end of a match: the two names and the goals between them ("" for none), the title in the
+    // colour of the result (1 won, 0 drawn, -1 lost).
+    std::string mine, theirs, score;
+    int result = 0;
     std::vector<OnlineCardButton> buttons;
 };
 inline constexpr int kOnlineCardNone = -1, kOnlineCardClose = -2;
@@ -323,7 +328,12 @@ void online_name_tag(const char* name, float x, float head_y, float unit, bool f
 // The chat log in the bottom left corner while the chat is closed, oldest first, each line fading.
 // `unread`: how many messages meant for the player wait, `key`: the key that opens the chat; `top`:
 // in the top left corner instead (a dialogue has the bottom of the picture).
-void online_chat_log(const std::vector<OnlineChatLine>& lines, int unread, const std::string& key, bool top);
+// The part of the window's height the chat may take, where the game shows nothing to read or to answer.
+struct OnlineChatArea {
+    float from = 0, to = 1;
+    bool top = false;  // at the top of it, under the badge
+};
+void online_chat_log(const std::vector<OnlineChatLine>& lines, int unread, const std::string& key, const OnlineChatArea& area);
 struct OnlineChatTab {
     std::string name;
     int unread = 0;
@@ -336,6 +346,7 @@ struct OnlineChatView {
     std::string hint;                   // the grey text of an empty line
     std::string empty;                  // the sentence of a tab without a line
     bool can_write = true;              // false: only `hint` shows (nobody to write to yet)
+    OnlineChatArea area;
     std::vector<std::string> quick;     // with a gamepad: ready sentences, D-pad and A
 };
 struct OnlineChatResult {

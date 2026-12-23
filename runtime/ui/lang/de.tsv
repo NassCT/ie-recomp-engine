@@ -661,8 +661,6 @@ Reconnecting...	Verbindung wird wiederhergestellt...
 Reconnected	Wieder verbunden
 Room %s joined	Raum %s beigetreten
 Match vs %s (%s)	Spiel gegen %s (%s)
-Challenge from %s	Herausforderung von %s
-Match challenge declined	Herausforderung abgelehnt
 Match live: %s vs %s	Spiel läuft: %s gegen %s
 GOAL! %s-%s	TOR! %s-%s
 Match aborted: sync mismatch	Spiel abgebrochen: Die beiden Spiele sind nicht mehr synchron
@@ -816,3 +814,26 @@ Your game is kept on the server as you play. Next time, you can go on from where
 Your game is kept on the server once you can walk around. If you quit before that, the opening starts again.	Dein Spiel wird auf dem Server bewahrt, sobald du dich bewegen kannst. Wenn du vorher aufhörst, beginnt der Anfang von vorn.
 Close the game? Next time, you can go on from this moment.	Spiel schließen? Beim nächsten Mal kannst du an dieser Stelle weitermachen.
 Close the game? The opening will start again next time.	Spiel schließen? Der Anfang beginnt beim nächsten Mal von vorn.
+Challenge	Herausfordern
+challenges you to a match	fordert dich zu einem Spiel heraus
+Challenge sent to %s	Herausforderung an %s gesendet
+Your challenge is waiting for an answer.	Deine Herausforderung wartet auf eine Antwort.
+%s refused your challenge	%s hat deine Herausforderung abgelehnt
+%s is no longer online	%s ist nicht mehr online
+%s is not available right now	%s ist gerade nicht verfügbar
+%s cannot play this match with their game	Das Spiel von %s lässt dieses Match nicht zu
+%s did not answer	%s hat nicht geantwortet
+Match against %s: here we go!	Spiel gegen %s: Los geht's!
+Match against %s	Spiel gegen %s
+Do you want to play? The match starts right away, with your story team.	Möchtest du spielen? Das Spiel beginnt sofort, mit deinem Team aus der Geschichte.
+Victory!	Sieg!
+Defeat	Niederlage
+Draw	Unentschieden
+Match stopped	Spiel abgebrochen
+Shoot-out: %s	Elfmeterschießen: %s
+%s left the match.	%s hat das Spiel verlassen.
+The connection was lost before the end.	Die Verbindung ging vor dem Ende verloren.
+The match did not take place	Das Spiel fand nicht statt
+Rematch	Revanche
+%s wants a rematch!	%s will eine Revanche!
+Your match starts as soon as you finish here.	Dein Spiel beginnt, sobald du hier fertig bist.

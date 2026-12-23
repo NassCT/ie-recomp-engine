@@ -5,8 +5,9 @@ The engine replaces them by the player's keys or gamepad buttons (docs/features/
 runtime/src/control_words_data.h holds the fingerprints of the originals: no text, no picture. To add
 a cartridge language, with your own dump:
 
-  python tools/image.py export <rom.nds> <build/folder>                    # the game's pictures, as PNG
-  python tools/control_words.py cards <build/folder>                       # the lines of kCards
+  python tools/image.py export <rom.nds> <empty folder> <build/folder> --retail  # the game's pictures, as PNG
+  python tools/control_words.py cards <build/folder> --like "Inazuma Eleven 2, French"  # the lines of kCards,
+                                                     # with the page numbers of a cartridge already there
   python tools/control_words.py part <picture.png> <x> <y> <w> <h>         # one part: a letter, a tab
   python tools/control_words.py note <picture.png> <x> <y> <w> <h>         # a line of kNotes: a part of a message
   python tools/control_words.py texts <evet.pkh> <evet.pkb> [--grep WORDS] # the lines that name controls
@@ -66,7 +67,21 @@ def luma(c: int) -> int:
     return ((c & 31) * 77 + (c >> 5 & 31) * 150 + (c >> 10 & 31) * 29) * 255 // (31 * 256)
 
 
-def card_lines(folder: Path) -> list[str]:
+def pages_like(title: str) -> dict[str, tuple[str, str, str]]:
+    """Of the cards of a cartridge in control_words_data.h: name -> card, page, number of pages."""
+    data = (Path(__file__).resolve().parents[1] / "runtime/src/control_words_data.h").read_text(encoding="utf-8")
+    part = data.split("kCards[]")[1].split("};")[0].split(f"// {title}\n")[1]
+    out = {}
+    for line in part.splitlines():
+        m = re.match(r"\s*\{0x\w+, (\w+), (\d+), (\d+), \d+\},\s*// (\w+)", line)
+        if not m:
+            break  # the next cartridge
+        out[m[4]] = m.group(1, 2, 3)
+    return out
+
+
+def card_lines(folder: Path, like: str = "") -> list[str]:
+    pages = pages_like(like) if like else {}
     out = {}
     for path in sorted(folder.rglob("*.png")):
         name = path.name.split(".")[0].lower()
@@ -76,7 +91,8 @@ def card_lines(folder: Path) -> list[str]:
         px = rgb15(path)
         print_ = picture_fingerprint(px)
         light = sum(luma(p) for p in px[::7]) // len(px[::7])
-        out.setdefault(print_, f"    {{0x{print_:016X}ull, {card}, 0, 0, {light}}},  // {name}")
+        what, page, count = pages.get(name, (card, 0, 0))
+        out.setdefault(print_, f"    {{0x{print_:016X}ull, {what}, {page}, {count}, {light}}},  // {name}")
     return list(out.values())
 
 
@@ -103,6 +119,7 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("cards")
     c.add_argument("folder", type=Path)
+    c.add_argument("--like", default="", help="the cartridge whose page numbers to take, as written in kCards")
     p = sub.add_parser("part")
     p.add_argument("picture", type=Path)
     p.add_argument("box", type=int, nargs=4)
@@ -115,7 +132,7 @@ def main() -> int:
     t.add_argument("--grep", default=WORDS)
     args = ap.parse_args()
     if args.cmd == "cards":
-        print("\n".join(card_lines(args.folder)))
+        print("\n".join(card_lines(args.folder, args.like)))
     elif args.cmd == "part":
         x, y, w, h = args.box
         print(f"0x{picture_fingerprint(rgb15(args.picture, (x, y, x + w, y + h))):016X}ull")

@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -4481,6 +4482,16 @@ struct ControlCard {
     bool burst = false;    // red, as the game's burning phase
 };
 
+// A sentence that names the T sign, with the letter of another cartridge: a T that is not part of a word.
+std::string with_sign(const char* text, char letter) {
+    std::string out = text;
+    const auto in_word = [&](size_t i) { return i < out.size() && (std::isalnum(static_cast<unsigned char>(out[i])) || out[i] == '{'); };
+    for (size_t i = 0; i < out.size(); i++) {
+        if (out[i] == 'T' && !in_word(i + 1) && (i == 0 || !in_word(i - 1))) out[i] = letter;
+    }
+    return out;
+}
+
 // What each card says: true for the buttons (docs/features/BUTTON-PLAY.md).
 ControlCard control_card(ControlPicture what) {
     switch (what) {
@@ -4526,6 +4537,12 @@ ControlCard control_card(ControlPicture what) {
         case ControlPicture::LongShot:
             return {L("The T sign"), "{B}", {L("When the T shows, {B} shoots from anywhere on the pitch."),
                                              L("Techniques with the T sign are made for it.")}};
+        case ControlPicture::LongShotS: {  // the same card: an S on the pitch, an L on the techniques
+            static std::string texts[3];
+            const ControlCard t = control_card(ControlPicture::LongShot);
+            texts[0] = with_sign(t.title, 'S'), texts[1] = with_sign(t.lines[0], 'S'), texts[2] = with_sign(t.lines[1], 'L');
+            return {texts[0].c_str(), t.shown, {texts[1].c_str(), texts[2].c_str()}};
+        }
         case ControlPicture::Burst:
             return {L("Burning phase"), "{L}{R}", {L("Hold {L} or {R} to start the burning phase!"), L("Only once a match!")}, true};
         default: return {};
@@ -4858,7 +4875,7 @@ void control_note(ImDrawList* dl, ImVec2 lo, ImVec2 hi, const ControlMark& mark)
     }
     const float px = (hi.y - lo.y) / float(std::max<int>(1, mark.h));
     const int c = mark.ground;
-    if (strip) dl->AddRectFilled(ImVec2(lo.x, lo.y - px), ImVec2(hi.x, hi.y + px), rgba(8, 18, 50, 0.92f), 4 * px);
+    if (strip) dl->AddRectFilled(ImVec2(lo.x, lo.y - px), ImVec2(hi.x, hi.y + px), rgba(8, 18, 50), 4 * px);
     else dl->AddRectFilled(lo, hi, rgba((c & 31) * 255 / 31, (c >> 5 & 31) * 255 / 31, (c >> 10 & 31) * 255 / 31));
     g_u = px;
     const float room = hi.x - lo.x - 8 * px;
@@ -4912,6 +4929,7 @@ void control_picture(Config& config, const ControlMark& mark, const SDL_FRect& a
     // A button may pass its place by a pixel, except where another screen covers it.
     const bool whole = clip.x == at.x && clip.y == at.y && clip.w == at.w && clip.h == at.h;
     const float out = whole && mark.what < ControlPicture::Announce ? 2 * (hi.y - lo.y) / float(mark.h) : 0;
+    const int first = dl->VtxBuffer.Size;
     dl->PushClipRect(ImVec2(clip.x * k - out, clip.y * k - out), ImVec2((clip.x + clip.w) * k + out, (clip.y + clip.h) * k + out));
     if (mark.what >= ControlPicture::Announce) {
         // Some layouts stretch a screen: our card keeps its shape, from the top, and its ground fills the rest.
@@ -4951,6 +4969,18 @@ void control_picture(Config& config, const ControlMark& mark, const SDL_FRect& a
         }
     }
     dl->PopClipRect();
+    // A message goes to black with the screen, and appears or goes faster than the original, never seen under it.
+    const bool note = mark.what >= ControlPicture::Kick && mark.what < ControlPicture::Announce;
+    if (mark.shown < 1 || (note && mark.light < 1)) {
+        const uint32_t part = uint32_t(256 * std::min(1.0f, 3 * mark.shown));
+        const uint32_t light = note ? uint32_t(256 * std::clamp(mark.light, 0.0f, 1.0f)) : 256;
+        for (int i = first; i < dl->VtxBuffer.Size; i++) {
+            const ImU32 c = dl->VtxBuffer[i].col;
+            const auto scaled = [&](int shift, uint32_t by) { return ((c >> shift & 255) * by >> 8) << shift; };
+            dl->VtxBuffer[i].col = scaled(IM_COL32_R_SHIFT, light) | scaled(IM_COL32_G_SHIFT, light) |
+                                   scaled(IM_COL32_B_SHIFT, light) | scaled(IM_COL32_A_SHIFT, part);
+        }
+    }
     g_u = saved_u;
 }
 
@@ -5662,7 +5692,8 @@ void online_players_overlay(const OnlinePanelData& data) {
     g_u = saved_u;
 }
 
-void online_chat_log(const std::vector<OnlineChatLine>& lines, int unread, const std::string& key, bool top) {
+void online_chat_log(const std::vector<OnlineChatLine>& lines, int unread, const std::string& key, const OnlineChatArea& area) {
+    const bool top = area.top;
     if (lines.empty() && unread <= 0) return;
     const ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
@@ -5672,7 +5703,7 @@ void online_chat_log(const std::vector<OnlineChatLine>& lines, int unread, const
     const float width = std::min(U(400), io.DisplaySize.x - margin * 2);
     const float wrap = width - pad * 2;
     float bottom = io.DisplaySize.y - margin, pill_h = 0;
-    const float head = g_badge_left && g_badge_frame == ImGui::GetFrameCount() ? g_badge_foot + U(4) : margin;
+    const float head = g_badge_left && g_badge_frame == ImGui::GetFrameCount() ? g_badge_foot + U(4) : std::max(margin, io.DisplaySize.y * area.from);
     if (unread > 0) {  // messages for this player: how many, and the key that opens the chat
         char text[96];
         std::snprintf(text, sizeof text, unread == 1 ? L("%d new message") : L("%d new messages"), unread);
@@ -5759,8 +5790,12 @@ OnlineChatResult online_chat(const OnlineChatView& view, bool focus_now, bool ke
     const float width = std::min(U(430), io.DisplaySize.x - margin * 2);
     const bool quick = !view.quick.empty();
     const float quick_h = quick ? U(18) * float(view.quick.size()) + pad : 0;
-    const float height = std::min(U(250) + quick_h, io.DisplaySize.y - margin * 2);
-    const ImVec2 lo(margin, io.DisplaySize.y - margin - height), hi(margin + width, io.DisplaySize.y - margin);
+    const float head = view.area.top && g_badge_left && g_badge_frame >= ImGui::GetFrameCount() - 1 ? g_badge_foot + U(4) : 0;
+    const float from = std::max({margin, io.DisplaySize.y * view.area.from, head});
+    const float to = std::min(io.DisplaySize.y - margin, io.DisplaySize.y * view.area.to);
+    const float height = std::min(U(250) + quick_h, to - from);
+    const float at = view.area.top ? from : to - height;
+    const ImVec2 lo(margin, at), hi(margin + width, at + height);
     ImGuiStyle& style = ImGui::GetStyle();
     const float saved_font = style.FontScaleMain, saved_bar = style.ScrollbarSize;
     style.FontScaleMain = 13 * 1.2f * g_u / (style.FontSizeBase * std::max(0.01f, style.FontScaleDpi));
@@ -5955,7 +5990,8 @@ int online_card(const OnlineCard& card, bool opened) {
     int pressed = kOnlineCardNone;
     const float width = std::min(U(300), io.DisplaySize.x * 0.94f), pad = U(16);
     const float text_h = card.text.empty() ? 0 : text_size(g_fonts.text, 13, card.text.c_str(), width - pad * 2).y + U(10);
-    const float height = U(58) + text_h + float(card.buttons.size()) * U(36) + pad * 0.7f;
+    const float score_h = card.score.empty() ? 0 : U(58);
+    const float height = U(58) + score_h + text_h + float(card.buttons.size()) * U(36) + pad * 0.7f;
     const ImVec2 lo(std::floor((io.DisplaySize.x - width) / 2), std::floor((io.DisplaySize.y - height) / 2)), hi(lo.x + width, lo.y + height);
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(io.DisplaySize);
@@ -5974,12 +6010,25 @@ int online_card(const OnlineCard& card, bool opened) {
     const std::string club = card.club.empty() ? "" : "[" + card.club + "]";
     const float club_w = club.empty() ? 0 : text_size(g_fonts.heavy, 13, club.c_str()).x + U(8);
     const std::string name = fitted(g_fonts.heavy, 20, with_glyphs(card.name, g_fonts.heavy), width - pad * 2 - close_w - U(8) - club_w);
-    text_at(dl, g_fonts.heavy, 20, ImVec2(lo.x + pad, lo.y + U(10)), kInk, name.c_str());
+    const ImU32 title = card.score.empty() || card.result == 0 ? kInk : card.result > 0 ? rgba(120, 230, 120) : rgba(255, 140, 130);
+    text_at(dl, g_fonts.heavy, 20, ImVec2(lo.x + pad, lo.y + U(10)), title, name.c_str());
     if (!club.empty()) {
         text_at(dl, g_fonts.heavy, 13, ImVec2(lo.x + pad + text_size(g_fonts.heavy, 20, name.c_str()).x + U(8), lo.y + U(16)), kYellow, club.c_str());
     }
     text_at(dl, g_fonts.text, 12.5f, ImVec2(lo.x + pad, lo.y + U(35)), kMute, fitted(g_fonts.text, 12.5f, card.where, width - pad * 2).c_str());
     float y = lo.y + U(58);
+    if (!card.score.empty()) {
+        dl->AddRectFilled(ImVec2(lo.x + pad, y), ImVec2(hi.x - pad, y + U(46)), rgba(4, 10, 30, 0.7f), U(3));
+        const ImVec2 ss = text_size(g_fonts.heavy, 28, card.score.c_str());
+        const float cx = (lo.x + hi.x) / 2, side = (width - pad * 2 - ss.x) / 2 - U(20);
+        text_at(dl, g_fonts.heavy, 28, ImVec2(cx - ss.x / 2, y + (U(46) - ss.y) / 2), IM_COL32_WHITE, card.score.c_str());
+        const std::string left = fitted(g_fonts.label, 13, with_glyphs(card.mine, g_fonts.label), side);
+        const std::string right = fitted(g_fonts.label, 13, with_glyphs(card.theirs, g_fonts.label), side);
+        const ImVec2 rs = text_size(g_fonts.label, 13, right.c_str());
+        text_at(dl, g_fonts.label, 13, ImVec2(lo.x + pad + U(10), y + (U(46) - rs.y) / 2), rgba(120, 190, 255), left.c_str());
+        text_at(dl, g_fonts.label, 13, ImVec2(hi.x - pad - U(10) - rs.x, y + (U(46) - rs.y) / 2), kSkInk, right.c_str());
+        y += score_h;
+    }
     if (!card.text.empty()) {
         text_at(dl, g_fonts.text, 13, ImVec2(lo.x + pad, y), kSkInk, card.text.c_str(), width - pad * 2);
         y += text_h;
@@ -6024,6 +6073,9 @@ void online_request_card(const OnlineRequestRow& row, const std::string& key_hin
     dl->AddRect(lo, hi, rgba(95, 211, 95, 0.6f));
     text_at(dl, g_fonts.heavy, 16, ImVec2(lo.x + pad, lo.y + U(8)), kInk, fitted(g_fonts.heavy, 16, with_glyphs(row.name, g_fonts.heavy), room).c_str());
     text_at(dl, g_fonts.text, 13, ImVec2(lo.x + pad, lo.y + U(29)), kSkInk, fitted(g_fonts.text, 13, row.detail, room).c_str());
+    if (row.left >= 0) {
+        dl->AddRectFilled(ImVec2(lo.x, hi.y - U(3)), ImVec2(lo.x + width * std::min(row.left, 1.0f), hi.y), rgba(95, 211, 95));
+    }
     const char* labels[2] = {L("Accept"), L("Decline")};
     float x = lo.x + pad;
     const float y = lo.y + U(54), bh = U(28);

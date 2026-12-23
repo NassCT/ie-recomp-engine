@@ -594,6 +594,11 @@ ov003	0x02106d08	Lobby_PressA	the lobby scene (15) of the multiplayer mode, vtab
 ov003	0x02108eb8	Lobby_PressB	the lobby scene (15) of the multiplayer mode, vtable 0x02122434 (docs/online/VERSUS.md)
 ov003	0x02105ce8	Lobby_Receive	the lobby scene (15) of the multiplayer mode, vtable 0x02122434 (docs/online/VERSUS.md)
 ov003	0x02104c44	Lobby_StartMatch	the lobby scene (15) of the multiplayer mode, vtable 0x02122434 (docs/online/VERSUS.md)
+ov003	0x02105470	Lobby_TeamSides	the lobby scene (15): the host takes the first side, the guest the second (docs/online/VERSUS.md)
+ov030	0x0216abfc	MatchRules_Frame	the rules before a wireless match (scene 0x77): +0x04 its state, 5 takes the host's choice (docs/online/VERSUS.md)
+ov030	0x021694ec	MatchRules_SetState	the rules before a wireless match (scene 0x77): state 6 is the host's OK (docs/online/VERSUS.md)
+ov069	0x0216be04	MatchTeams_Frame	the two teams before a match (scene 0x34): +0x08 its state, 4 takes an answer (docs/online/VERSUS.md)
+ov069	0x02169480	MatchTeams_SetState	the two teams before a match (scene 0x34): 6 when seen, wireless, 8 opens the pitch (docs/online/VERSUS.md)
 ov001	0x020fcf34	MatchNet_Receive	the wireless match, followed with two consoles joined (docs/online/VERSUS.md): gives up after 600 frames without a packet
 ov001	0x020fd350	MatchNet_Send	the wireless match, followed with two consoles joined (docs/online/VERSUS.md)
 ov001	0x02118ff0	MatchNet_SetStep	the wireless match, followed with two consoles joined (docs/online/VERSUS.md): step 6 takes the teams received

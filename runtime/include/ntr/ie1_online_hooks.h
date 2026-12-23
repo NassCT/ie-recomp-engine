@@ -22,6 +22,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ntr::online {
@@ -681,7 +682,7 @@ public:
     bool join_matchmaking(MatchMode mode);
     bool leave_matchmaking();
     bool challenge_player(std::string target_character_id);
-    bool respond_match_challenge(std::string challenge_id, bool accept);
+    bool respond_match_challenge(std::string challenge_id, bool accept, std::optional<std::string> reason = std::nullopt);
     bool send_match_frame(uint32_t tick,
                           uint32_t input_bits,
                           uint16_t stylus_x,
@@ -696,10 +697,17 @@ public:
     bool spectate_match(std::string match_id);
     bool leave_spectate();
     bool reconnect_match(std::string match_id = {});
-    bool submit_match_result(uint8_t my_score, uint8_t opponent_score, bool forfeited = false);
+    // `shootout`: its goals (mine, theirs) when the match went to one.
+    bool submit_match_result(uint8_t my_score, uint8_t opponent_score, bool forfeited = false,
+                             std::optional<std::pair<uint8_t, uint8_t>> shootout = std::nullopt);
 
     RealtimeMatchState match_state() const;
     std::optional<PendingMatchChallenge> pending_match_challenge() const;
+    // The challenge of another player goes away without an answer (its time is over).
+    void forget_match_challenge(const std::string& challenge_id);
+    // Why the last challenge_player will not become a match, once: "" refused, else the server's
+    // reason or error code ("left", "other_version", "player_busy", "player_offline"...).
+    std::optional<std::string> take_challenge_refusal();
     bool poll_relayed_match_frame(RelayedMatchFrame& out);
     size_t drain_relayed_match_frames(std::vector<RelayedMatchFrame>& out, size_t max_count = 64);
     const MatchSessionClient& match_client() const noexcept { return match_client_; }
@@ -765,6 +773,10 @@ private:
     RemotePlayerTracker tracker_;
     MoveThrottle throttle_;
     MatchSessionClient match_client_;
+    void refuse_challenge(std::string reason);
+    bool challenge_sent_ = false;  // an answer is due
+    std::string challenged_id_;
+    std::optional<std::string> challenge_refusal_;
     Ie1OverworldSnapshot last_snapshot_;
 
     std::string local_character_id_;

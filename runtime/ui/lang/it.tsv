@@ -661,8 +661,6 @@ Reconnecting...	Riconnessione...
 Reconnected	Riconnesso
 Room %s joined	Entrato nella stanza %s
 Match vs %s (%s)	Partita contro %s (%s)
-Challenge from %s	Sfida da %s
-Match challenge declined	Sfida rifiutata
 Match live: %s vs %s	Partita in corso: %s contro %s
 GOAL! %s-%s	GOL! %s-%s
 Match aborted: sync mismatch	Partita interrotta: i due giochi non sono più sincronizzati
@@ -816,3 +814,26 @@ Your game is kept on the server as you play. Next time, you can go on from where
 Your game is kept on the server once you can walk around. If you quit before that, the opening starts again.	La tua partita è conservata sul server appena puoi muoverti. Se esci prima, l'apertura ricomincia.
 Close the game? Next time, you can go on from this moment.	Chiudere il gioco? La prossima volta potrai riprendere da questo momento.
 Close the game? The opening will start again next time.	Chiudere il gioco? La prossima volta l'apertura ricomincerà.
+Challenge	Sfida
+challenges you to a match	ti sfida a una partita
+Challenge sent to %s	Sfida inviata a %s
+Your challenge is waiting for an answer.	La tua sfida aspetta una risposta.
+%s refused your challenge	%s ha rifiutato la tua sfida
+%s is no longer online	%s non è più online
+%s is not available right now	%s non è disponibile in questo momento
+%s cannot play this match with their game	Il gioco di %s non permette questa partita
+%s did not answer	%s non ha risposto
+Match against %s: here we go!	Partita contro %s: si comincia!
+Match against %s	Partita contro %s
+Do you want to play? The match starts right away, with your story team.	Vuoi giocare? La partita comincia subito, con la tua squadra della storia.
+Victory!	Vittoria!
+Defeat	Sconfitta
+Draw	Pareggio
+Match stopped	Partita interrotta
+Shoot-out: %s	Rigori: %s
+%s left the match.	%s ha lasciato la partita.
+The connection was lost before the end.	La connessione si è persa prima della fine.
+The match did not take place	La partita non si è giocata
+Rematch	Rivincita
+%s wants a rematch!	%s vuole la rivincita!
+Your match starts as soon as you finish here.	La tua partita comincia appena hai finito qui.

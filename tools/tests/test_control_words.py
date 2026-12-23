@@ -3,7 +3,7 @@ docs/features/CONTROL-WORDS.md).
 
 - tools/tests/cpp/control_words_test.cpp: the fingerprints, the sentences, nothing found in noise.
 - The data: fingerprints only, our sentences free of the DS's words and in the game's font.
-- With NTR_GAME_PICTURES (a folder made by `tools/image.py export` from the player's own French cartridge; no
+- With NTR_GAME_PICTURES (a folder made by `tools/image.py export` from the player's own cartridge; no
   picture is in the repository): every card is found, in the same place of the enum, darker too, and not any
   more once a mod changes one pixel.
 """
@@ -37,15 +37,17 @@ class ControlWordsDataTest(unittest.TestCase):
         self.assertIn("ui::control_picture", (SRC / "host.cpp").read_text(encoding="utf-8"))
 
     def test_sentences(self):
-        sentences = re.findall(r'\{0x[0-9A-F]{16}ull, "(.*)"\}', DATA)
-        self.assertGreater(len(sentences), 15)
-        for s in sentences:
+        sentences = re.findall(r'\{0x[0-9A-F]{16}ull, "(\w\w)", "(.*)"\}', DATA)
+        self.assertEqual({lang for lang, _ in sentences}, {"fr", "en", "it"})
+        self.assertGreater(len(sentences), 45)
+        for lang, s in sentences:
             with self.subTest(s):
-                self.assertNotRegex(s, r"(?i)stylet|tactile|écran|touche[rz]?\b|manette|bouton")
+                self.assertNotRegex(s, r"(?i)stylet|tactile|écran|touche[rz]?\b|manette|bouton|stylus|touch|screen|"
+                                       r"button|stilo|schermo|tocca|pulsant")
                 self.assertTrue(set(re.findall(r"\{(\w+)\}", s)) <= {"A", "B", "X", "Y", "MOVE"}, s)
                 self.assertLess(len(s) + 60, 0x200)
-                # "{MOVE}" is "le stick" or the names of four keys: only after "avec"
-                self.assertEqual(s.count("{MOVE}"), s.count("avec {MOVE}"))
+                # "{MOVE}" is "the stick" or the names of four keys: only after "with"
+                self.assertEqual(s.count("{MOVE}"), s.count({"fr": "avec", "en": "with", "it": "con"}[lang] + " {MOVE}"))
 
     def test_no_double_fingerprint(self):
         prints = re.findall(r"\{(0x[0-9A-F]{16})ull", DATA)
@@ -105,6 +107,9 @@ class ControlWordsCppTest(unittest.TestCase):
                 self.assertEqual(len(same), 1)
                 self.assertIn("@0,0,256x192", same[0])
                 self.assertFalse([m for m in modded if "256x192" in m])
+                mixed = subprocess.run([str(self.exe), "--mixed", str(Path(self.tmp.name) / "0.bin")], capture_output=True,
+                                       text=True, timeout=60, check=True).stdout.split()
+                self.assertEqual(mixed, ["0", "1", "0.25"])
         self.assertGreater(seen, 10)
 
 

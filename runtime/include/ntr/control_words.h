@@ -25,7 +25,7 @@ enum class ControlPicture : uint8_t {
     Kick, CancelPass, Hand, Loading, Saving, LoadFailed, SaveFailed, RunButton, Settings,
     // Cards: the whole screen.
     Announce, Move, Intercept, Pass, PassAndGo, Plan, Shoot, Force, Sprint, Special, TimeOut, Walk, Menu, Talk,
-    Recap, Swap, LongShot, Burst,
+    Recap, Swap, LongShot, LongShotS, Burst,  // LongShotS: the cartridges where the sign is an S, not a T
 };
 
 struct ControlMark {
@@ -34,6 +34,7 @@ struct ControlMark {
     int16_t x = 0, y = 0, w = 0, h = 0;  // in the DS screen's 256 x 192 pixels
     uint16_t ground = 0;             // L, R and the messages: the colour behind (RGB15)
     float light = 1;                 // 0 (black) to 1: the original as shown (a grey button, a fade)
+    float shown = 1;                 // 0 to 1: how much of the original is in the picture (it appears or goes)
 };
 
 // One screen's picture (RGB15, before the master brightness). Finds the marks in it.
@@ -45,7 +46,10 @@ uint64_t control_fingerprint(const uint16_t* pixels, int stride, int w, int h);
 uint64_t control_text_fingerprint(const uint8_t* text, size_t size);
 
 // From gpu2d.cpp: the lines of the two engines, then the end of the frame (engine A on the top screen?).
-void control_words_line(bool engine_a, uint32_t line, const uint16_t* pixels, uint16_t master_bright);
+// `plain`: the same line with the pixels that the engine mixes with what is under them left whole, and `weight`
+// their part in the mix (16: all); nullptr when nothing is mixed.
+void control_words_line(bool engine_a, uint32_t line, const uint16_t* pixels, const uint16_t* plain, const uint8_t* weight,
+                        uint16_t master_bright);
 void control_words_vblank(bool a_on_top);
 // The marks of the frame shown now: 0 the top screen, 1 the bottom one.
 const std::vector<ControlMark>& control_marks(int screen);
@@ -56,13 +60,14 @@ void control_words_install_hooks();
 // recorded ones), and the name of a DS button ("A", "L", "MOVE" for the directions) as the player has it,
 // in UTF-8, "" when nothing is bound to it.
 extern bool (*g_control_words_on)();
-extern std::string (*g_control_word)(const char* button);
+// `language` is the sentence's: "fr", "en", "it".
+extern std::string (*g_control_word)(const char* button, const char* language);
 
 // Our sentence with its {A}, {MOVE}... replaced; "" when one of them has no name. For tests too.
-std::string control_sentence(const char* text, std::string (*word)(const char*));
+std::string control_sentence(const char* text, const char* language, std::string (*word)(const char*, const char*));
 // UTF-8 in the bytes of the game's European fonts, "" when they lack a letter.
 std::string control_game_bytes(const std::string& utf8);
-// One of our French sentences for this original, nullptr when it is not one.
-const char* control_text_for(uint64_t fingerprint);
+// Our sentence for this original, in its language; nullptr when it is not one we know.
+const char* control_text_for(uint64_t fingerprint, const char** language = nullptr);
 
 }  // namespace ntr

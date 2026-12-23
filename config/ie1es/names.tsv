@@ -586,3 +586,6 @@ ov001	0x020fd130	MatchNet_Send	same function as ie1 0x020fd250 (shape, 0 refs, 2
 ov003	0x02104590	Lobby_StartMatch	same function as ie1 0x021046b0 (shape, 1 refs, 3 calls, 0 data, 2 neighbours)
 ov015	0x02130f28	Characters_At	same function as ie1 0x02131048 (sequence, 435 refs, 1 calls, 1 data, 2 neighbours)
 ov015	0x02131dfc	Match_IsAway	same function as ie1 0x02131f1c (sequence, 243 refs, 1 calls, 0 data, 2 neighbours)
+ov025	0x0216644c	MatchRules_SetState	same function as ie1 0x0216656c (sequence, 5 refs, 3 calls, 2 data, 2 neighbours)
+ov025	0x02167b5c	MatchRules_Frame	same function as ie1 0x02167c7c (shape, 0 refs, 25 calls, 5 data, 2 neighbours)
+ov064	0x02168d60	MatchTeams_Frame	same function as ie1 0x02168e80 (shape, 0 refs, 19 calls, 2 data, 2 neighbours)

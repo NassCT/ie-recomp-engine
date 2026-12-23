@@ -1790,6 +1790,11 @@ bool encode_client_message(const ClientMessage& msg, std::string& out_json) {
                 w.comma();
                 w.key("accept");
                 w.write_bool(m.accept);
+                if (m.reason) {
+                    w.comma();
+                    w.key("reason");
+                    w.write_string(*m.reason);
+                }
             } else if constexpr (std::is_same_v<T, ClientMatchFrame>) {
                 w.key("type");
                 w.write_string("match_frame");
@@ -1851,6 +1856,16 @@ bool encode_client_message(const ClientMessage& msg, std::string& out_json) {
                 w.comma();
                 w.key("forfeited");
                 w.write_bool(m.forfeited);
+                if (m.my_shootout) {
+                    w.comma();
+                    w.key("my_shootout");
+                    w.write_u64(*m.my_shootout);
+                }
+                if (m.opponent_shootout) {
+                    w.comma();
+                    w.key("opponent_shootout");
+                    w.write_u64(*m.opponent_shootout);
+                }
             } else if constexpr (std::is_same_v<T, ClientTradeSetOffer>) {
                 w.key("type");
                 w.write_string("trade_set_offer");
@@ -1999,7 +2014,8 @@ bool decode_client_message(std::string_view json, ClientMessage& out_msg) {
     if (type == "match_challenge_respond") {
         ClientMatchChallengeRespond m;
         if (!req_string(root, "challenge_id", m.challenge_id) ||
-            !req_bool(root, "accept", m.accept)) {
+            !req_bool(root, "accept", m.accept) ||
+            !opt_nullable_string(root, "reason", m.reason)) {
             return false;
         }
         out_msg = std::move(m);
@@ -2054,7 +2070,9 @@ bool decode_client_message(std::string_view json, ClientMessage& out_msg) {
         if (!req_string(root, "match_id", m.match_id) ||
             !req_uint(root, "my_score", m.my_score) ||
             !req_uint(root, "opponent_score", m.opponent_score) ||
-            !opt_bool(root, "forfeited", false, m.forfeited)) {
+            !opt_bool(root, "forfeited", false, m.forfeited) ||
+            !opt_nullable_uint(root, "my_shootout", m.my_shootout) ||
+            !opt_nullable_uint(root, "opponent_shootout", m.opponent_shootout)) {
             return false;
         }
         out_msg = std::move(m);
@@ -2341,6 +2359,11 @@ bool encode_server_message(const ServerMessage& msg, std::string& out_json) {
                 w.comma();
                 w.key("by_character_id");
                 w.write_string(m.by_character_id);
+                if (m.reason) {
+                    w.comma();
+                    w.key("reason");
+                    w.write_string(*m.reason);
+                }
             } else if constexpr (std::is_same_v<T, ServerMatchSessionStarted>) {
                 w.key("type");
                 w.write_string("match_session_started");
@@ -2806,7 +2829,8 @@ bool decode_server_message(std::string_view json, ServerMessage& out_msg) {
     if (type == "match_challenge_declined") {
         ServerMatchChallengeDeclined m;
         if (!req_string(root, "challenge_id", m.challenge_id) ||
-            !req_string(root, "by_character_id", m.by_character_id)) {
+            !req_string(root, "by_character_id", m.by_character_id) ||
+            !opt_nullable_string(root, "reason", m.reason)) {
             return false;
         }
         out_msg = std::move(m);
@@ -5291,13 +5315,13 @@ bool OnlineBridge::send_match_challenge(std::string target_character_id) {
     return send(ClientMatchChallenge{std::move(target_character_id)});
 }
 
-bool OnlineBridge::send_match_challenge_respond(std::string challenge_id, bool accept) {
+bool OnlineBridge::send_match_challenge_respond(std::string challenge_id, bool accept, std::optional<std::string> reason) {
     if (!impl_ || !is_active()) return false;
     if (challenge_id.empty() || !is_valid_utf8(challenge_id)) return false;
     if (impl_->match_client) {
         impl_->match_client->dismiss_challenge(challenge_id);
     }
-    return send(ClientMatchChallengeRespond{std::move(challenge_id), accept});
+    return send(ClientMatchChallengeRespond{std::move(challenge_id), accept, std::move(reason)});
 }
 
 bool OnlineBridge::send_match_frame(uint32_t tick,
@@ -5376,7 +5400,7 @@ bool OnlineBridge::send_submit_match_result(uint8_t my_score, uint8_t opponent_s
     if (my_score > kMaxMatchScore || opponent_score > kMaxMatchScore) return false;
     const RealtimeMatchState st = impl_->match_client->state();
     if (!st.is_participant() || st.match_id.empty()) return false;
-    return send(ClientSubmitMatchResult{st.match_id, my_score, opponent_score, forfeited});
+    return send(ClientSubmitMatchResult{st.match_id, my_score, opponent_score, forfeited, {}, {}});
 }
 
 bool OnlineBridge::poll_message(ServerMessage& out) {

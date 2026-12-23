@@ -2,15 +2,26 @@
 // match session (a challenge accepted, the queue), both games go to the cartridge's match
 // (versus.h) with the wireless link carried by the server's relay, then report the result.
 //
-// This is all that the interface needs to start one: OnlineSessionController::challenge_player and
-// respond_match_challenge.
+// The interface (host.cpp) starts one with OnlineSessionController::challenge_player and
+// respond_match_challenge, and shows how it ended (versus_online_take_end).
 #pragma once
 
 #include <cstdint>
+#include <string>
+
+#include "versus.h"
 
 namespace ntr {
 
 namespace online { class OnlineSessionController; }
+
+// How the last match went, once the player is back in the world.
+struct VersusEnd {
+    std::string opponent_id, opponent_name;
+    VersusResult result;
+    bool opponent_left = false;
+};
+bool versus_online_take_end(VersusEnd& out);
 
 // Once a frame, after the session's own tick.
 void versus_online_frame(online::OnlineSessionController& link);

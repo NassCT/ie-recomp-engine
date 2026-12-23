@@ -1531,6 +1531,13 @@ const char* refusal_notice(std::string_view code) {
     return nullptr;
 }
 
+// The errors that answer a match challenge.
+bool challenge_refused(std::string_view code) {
+    static constexpr std::string_view kCodes[] = {"player_offline", "player_not_found", "player_busy", "already_in_match",
+                                                  "already_in_room", "wrong_game", "pvp_unavailable", "blocked"};
+    return std::find(std::begin(kCodes), std::end(kCodes), code) != std::end(kCodes);
+}
+
 const char* result_notice(MatchStatus status) {
     switch (status) {
         case MatchStatus::Active:
@@ -1949,13 +1956,18 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
     }
 
     if (match_client_.apply_server_message(msg)) {
-        if (const auto* ch = std::get_if<ServerMatchChallenged>(&msg)) {
-            set_notice_text(L("Challenge from %s"), {ch->from_name}, now_ms);
-        } else if (std::holds_alternative<ServerMatchChallengeDeclined>(msg)) {
-            set_notice_text(L("Match challenge declined"), {}, now_ms);
+        // A challenge and its answers: shown by the interface (host.cpp).
+        if (const auto* declined = std::get_if<ServerMatchChallengeDeclined>(&msg)) {
+            // From the player challenged; else one who had challenged this one is gone.
+            if (challenge_sent_ && declined->by_character_id == challenged_id_) refuse_challenge(declined->reason.value_or(""));
         } else if (const auto* started = std::get_if<ServerMatchSessionStarted>(&msg)) {
-            set_notice_text(L("Match live: %s vs %s"), {started->session.home_name, started->session.away_name},
-                            now_ms);
+            challenge_sent_ = false;
+            if (match_client_.is_participant()) {
+                notice_text_.clear();  // its room is no news
+                notice_expires_ms_ = 0;
+            } else {
+                set_notice_text(L("Match live: %s vs %s"), {started->session.home_name, started->session.away_name}, now_ms);
+            }
         } else if (const auto* score = std::get_if<ServerMatchScoreUpdated>(&msg)) {
             set_notice_text(L("GOAL! %s-%s"),
                             {std::to_string(score->score_home), std::to_string(score->score_away)}, now_ms);
@@ -2084,6 +2096,7 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
             moderation_since_ms_ = now_ms;
             return;
         }
+        if (challenge_sent_ && challenge_refused(srv_notice->code)) return refuse_challenge(srv_notice->code);
         if (const char* text = refusal_notice(srv_notice->code)) {
             NTR_LOG("[online] server refusal: %s\n", sanitize_hud_text(srv_notice->code, 48).c_str());
             set_notice_text(text, {}, now_ms);
@@ -2247,13 +2260,28 @@ bool OnlineSessionController::leave_matchmaking() {
 
 bool OnlineSessionController::challenge_player(std::string target_character_id) {
     if (!active_) return false;
-    return bridge_.send_match_challenge(std::move(target_character_id));
+    challenge_refusal_.reset();
+    challenged_id_ = target_character_id;
+    return challenge_sent_ = bridge_.send_match_challenge(std::move(target_character_id));
 }
 
-bool OnlineSessionController::respond_match_challenge(std::string challenge_id, bool accept) {
+void OnlineSessionController::refuse_challenge(std::string reason) {
+    challenge_sent_ = false;
+    challenge_refusal_ = std::move(reason);
+}
+
+std::optional<std::string> OnlineSessionController::take_challenge_refusal() {
+    return std::exchange(challenge_refusal_, std::nullopt);
+}
+
+void OnlineSessionController::forget_match_challenge(const std::string& challenge_id) {
+    match_client_.dismiss_challenge(challenge_id);
+}
+
+bool OnlineSessionController::respond_match_challenge(std::string challenge_id, bool accept, std::optional<std::string> reason) {
     if (!active_) return false;
     match_client_.dismiss_challenge(challenge_id);
-    return bridge_.send_match_challenge_respond(std::move(challenge_id), accept);
+    return bridge_.send_match_challenge_respond(std::move(challenge_id), accept, std::move(reason));
 }
 
 bool OnlineSessionController::send_match_frame(uint32_t tick,
@@ -2339,12 +2367,15 @@ bool OnlineSessionController::reconnect_match(std::string match_id) {
 
 bool OnlineSessionController::submit_match_result(uint8_t my_score,
                                                   uint8_t opponent_score,
-                                                  bool forfeited) {
+                                                  bool forfeited,
+                                                  std::optional<std::pair<uint8_t, uint8_t>> shootout) {
     if (!active_) return false;
     if (my_score > kMaxMatchScore || opponent_score > kMaxMatchScore) return false;
     const RealtimeMatchState st = match_client_.state();
     if (!st.is_participant() || st.match_id.empty()) return false;
-    return bridge_.send(ClientSubmitMatchResult{st.match_id, my_score, opponent_score, forfeited});
+    ClientSubmitMatchResult result{st.match_id, my_score, opponent_score, forfeited, {}, {}};
+    if (shootout) result.my_shootout = shootout->first, result.opponent_shootout = shootout->second;
+    return bridge_.send(std::move(result));
 }
 
 RealtimeMatchState OnlineSessionController::match_state() const {

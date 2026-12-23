@@ -50,6 +50,7 @@ struct Card {
 };
 struct Sentence {
     uint64_t print;
+    const char* language;
     const char* text;
 };
 
@@ -84,7 +85,10 @@ bool ring(const uint16_t* p, int n) {
 }
 
 struct Screen {
-    uint16_t now[kW * kH] = {}, before[kW * kH] = {};
+    uint16_t now[kW * kH] = {}, before[kW * kH] = {};  // the picture, before the master brightness
+    uint16_t plain[kW * kH] = {};                      // the same without the mixes between layers
+    uint8_t weight[kW * kH] = {}, weight_before[kW * kH] = {};
+    bool mixed = false;                                // one of them at least in this frame
     uint16_t bright = 0;
     std::vector<ControlMark> found;
 };
@@ -94,7 +98,7 @@ std::vector<ControlMark> g_marks[2];  // top, bottom
 }  // namespace
 
 bool (*g_control_words_on)() = nullptr;
-std::string (*g_control_word)(const char* button) = nullptr;
+std::string (*g_control_word)(const char* button, const char* language) = nullptr;
 
 uint64_t control_fingerprint(const uint16_t* pixels, int stride, int w, int h) {
     // `seen` says for which call a colour has its number: nothing to clear between two calls.
@@ -194,9 +198,20 @@ void control_marks_in(const uint16_t* px, std::vector<ControlMark>& out) {
     }
 }
 
-void control_words_line(bool engine_a, uint32_t line, const uint16_t* pixels, uint16_t master_bright) {
+void control_words_line(bool engine_a, uint32_t line, const uint16_t* pixels, const uint16_t* plain, const uint8_t* weight,
+                        uint16_t master_bright) {
     Screen& s = g_screens[engine_a ? 0 : 1];
-    for (int x = 0; x < kW; x++) s.now[line * kW + uint32_t(x)] = pixels[x] & 0x7FFF;
+    if (line == 0) s.mixed = false;
+    uint16_t* now = s.now + line * kW;
+    for (int x = 0; x < kW; x++) now[x] = pixels[x] & 0x7FFF;
+    if (plain) {
+        s.mixed = true;
+        for (int x = 0; x < kW; x++) s.plain[line * kW + uint32_t(x)] = plain[x] & 0x7FFF;
+        std::memcpy(s.weight + line * kW, weight, kW);
+    } else {
+        std::memcpy(s.plain + line * kW, now, kW * sizeof *now);
+        std::memset(s.weight + line * kW, 16, kW);
+    }
     s.bright = master_bright;
 }
 
@@ -207,9 +222,14 @@ void control_words_vblank(bool a_on_top) {
         std::vector<ControlMark>& out = g_marks[(i == 0) == a_on_top ? 0 : 1];
         out.clear();
         if (!on) continue;
-        if (std::memcmp(s.now, s.before, sizeof s.now) != 0) {
+        if (std::memcmp(s.now, s.before, sizeof s.now) != 0 || std::memcmp(s.weight, s.weight_before, sizeof s.weight) != 0) {
             std::memcpy(s.before, s.now, sizeof s.now);
-            control_marks_in(s.now, s.found);
+            std::memcpy(s.weight_before, s.weight, sizeof s.weight);
+            // A message that appears or goes is mixed with the picture under it: it is looked for as it was drawn.
+            control_marks_in(s.mixed ? s.plain : s.now, s.found);
+            if (s.mixed) {
+                for (ControlMark& m : s.found) m.shown = float(s.weight[(m.y + m.h / 2) * kW + m.x + m.w / 2]) / 16;
+            }
         }
         out = s.found;
         // A fade of the whole screen: darker (mode 2), or whiter, where our picture goes with the original's.
@@ -221,9 +241,11 @@ void control_words_vblank(bool a_on_top) {
 
 const std::vector<ControlMark>& control_marks(int screen) { return g_marks[screen == 0 ? 0 : 1]; }
 
-const char* control_text_for(uint64_t fingerprint) {
+const char* control_text_for(uint64_t fingerprint, const char** language) {
     for (const Sentence& s : kSentences) {
-        if (s.print == fingerprint) return s.text;
+        if (s.print != fingerprint) continue;
+        if (language) *language = s.language;
+        return s.text;
     }
     return nullptr;
 }
@@ -235,7 +257,8 @@ std::string control_game_bytes(const std::string& utf8) {
         const char* game;
     } kMap[] = {{"à", "\xB1"}, {"â", "\xB3"}, {"ç", "\xB8"}, {"è", "\xB9"}, {"é", "\xBA"}, {"ê", "\xBB"}, {"ë", "\xBC"},
                 {"î", "\xBF"}, {"ï", "\xC0"}, {"ô", "\xC5"}, {"ö", "\xC7"}, {"ù", "\xC9"}, {"û", "\xCB"}, {"ü", "\xCC"},
-                {"ä", "\xB5"}, {"ñ", "\xC2"}, {"œ", "\xB6"}, {"É", "\xD9"}, {"È", "\xD8"}, {"À", "\xD0"}, {"Ç", "\xD7"},
+                {"ä", "\xB5"}, {"ñ", "\xC2"}, {"ì", "\xBD"}, {"ò", "\xC3"}, {"á", "\xB2"}, {"í", "\xBE"}, {"ó", "\xC4"},
+                {"ú", "\xCA"}, {"œ", "\xB6"}, {"É", "\xD9"}, {"È", "\xD8"}, {"À", "\xD0"}, {"Ç", "\xD7"},
                 {"Ä", "\xD4"}, {"Ö", "\xAE"}, {"Ü", "\xA4"}, {"Ñ", "\xA9"}, {"○", "\x81\x9B"}, {"×", "\x81\x7E"},
                 {"□", "\x81\xA0"}, {"△", "\x81\xA2"}, {"↑", "\x81\xAA"}, {"↓", "\x81\xAB"}, {"←", "\x81\xA9"}, {"→", "\x81\xA8"}};
     std::string out;
@@ -253,7 +276,7 @@ std::string control_game_bytes(const std::string& utf8) {
     return out;
 }
 
-std::string control_sentence(const char* text, std::string (*word)(const char*)) {
+std::string control_sentence(const char* text, const char* language, std::string (*word)(const char*, const char*)) {
     std::string out;
     for (const char* p = text; *p;) {
         const char* end = *p == '{' ? std::strchr(p, '}') : nullptr;
@@ -261,7 +284,7 @@ std::string control_sentence(const char* text, std::string (*word)(const char*))
             out += *p++;
             continue;
         }
-        const std::string name = word ? word(std::string(p + 1, end).c_str()) : std::string();
+        const std::string name = word ? word(std::string(p + 1, end).c_str(), language) : std::string();
         if (name.empty()) return {};
         out += name;
         p = end + 1;
@@ -344,9 +367,10 @@ int text_before(IeHookCall* call, void*) {
     size_t size = 0;
     while (size < kTextRoom && (text[size] = rd8(at + uint32_t(size))) != 0) size++;
     if (size == 0 || size == kTextRoom) return IE_HOOK_CONTINUE;
-    const char* ours = control_text_for(control_text_fingerprint(text, size));
+    const char* language = "";
+    const char* ours = control_text_for(control_text_fingerprint(text, size), &language);
     if (!ours) return IE_HOOK_CONTINUE;
-    const std::string bytes = control_game_bytes(control_sentence(ours, g_control_word));
+    const std::string bytes = control_game_bytes(control_sentence(ours, language, g_control_word));
     if (bytes.empty()) return IE_HOOK_CONTINUE;  // a button without a key, a letter the font has not
     const std::string shown = cut_rows(call, bytes, int(rd16(call->args[0] + kRowWidth)));
     const bool fits = shown.size() < kTextRoom;

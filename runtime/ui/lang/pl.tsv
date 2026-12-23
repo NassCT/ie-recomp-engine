@@ -702,8 +702,6 @@ Reconnecting...
 Reconnected	
 Room %s joined	
 Match vs %s (%s)	
-Challenge from %s	
-Match challenge declined	
 Match live: %s vs %s	
 GOAL! %s-%s	
 Match aborted: sync mismatch	
@@ -868,3 +866,26 @@ Your game is kept on the server as you play. Next time, you can go on from where
 Your game is kept on the server once you can walk around. If you quit before that, the opening starts again.	Twoja gra jest zapisywana na serwerze, gdy będziesz móc chodzić. Jeśli wyjdziesz wcześniej, początek zacznie się od nowa.
 Close the game? Next time, you can go on from this moment.	Zamknąć grę? Następnym razem możesz kontynuować od tego momentu.
 Close the game? The opening will start again next time.	Zamknąć grę? Następnym razem początek zacznie się od nowa.
+Challenge	
+challenges you to a match	
+Challenge sent to %s	
+Your challenge is waiting for an answer.	
+%s refused your challenge	
+%s is no longer online	
+%s is not available right now	
+%s cannot play this match with their game	
+%s did not answer	
+Match against %s: here we go!	
+Match against %s	
+Do you want to play? The match starts right away, with your story team.	
+Victory!	
+Defeat	
+Draw	
+Match stopped	
+Shoot-out: %s	
+%s left the match.	
+The connection was lost before the end.	
+The match did not take place	
+Rematch	
+%s wants a rematch!	
+Your match starts as soon as you finish here.	

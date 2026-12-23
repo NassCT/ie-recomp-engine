@@ -661,8 +661,6 @@ Reconnecting...	Reconectando...
 Reconnected	Reconectado
 Room %s joined	Has entrado en la sala %s
 Match vs %s (%s)	Partido contra %s (%s)
-Challenge from %s	Desafío de %s
-Match challenge declined	Desafío rechazado
 Match live: %s vs %s	Partido en curso: %s contra %s
 GOAL! %s-%s	¡GOL! %s-%s
 Match aborted: sync mismatch	Partido cancelado: los dos juegos ya no están sincronizados
@@ -816,3 +814,26 @@ Your game is kept on the server as you play. Next time, you can go on from where
 Your game is kept on the server once you can walk around. If you quit before that, the opening starts again.	Tu partida se guarda en el servidor en cuanto puedas moverte. Si sales antes, el principio vuelve a empezar.
 Close the game? Next time, you can go on from this moment.	¿Cerrar el juego? La próxima vez podrás seguir desde este momento.
 Close the game? The opening will start again next time.	¿Cerrar el juego? La próxima vez, el principio volverá a empezar.
+Challenge	Retar
+challenges you to a match	te reta a un partido
+Challenge sent to %s	Reto enviado a %s
+Your challenge is waiting for an answer.	Tu reto espera una respuesta.
+%s refused your challenge	%s ha rechazado tu reto
+%s is no longer online	%s ya no está en línea
+%s is not available right now	%s no está disponible ahora mismo
+%s cannot play this match with their game	El juego de %s no permite este partido
+%s did not answer	%s no ha respondido
+Match against %s: here we go!	Partido contra %s: ¡allá vamos!
+Match against %s	Partido contra %s
+Do you want to play? The match starts right away, with your story team.	¿Quieres jugar? El partido empieza enseguida, con tu equipo de la historia.
+Victory!	¡Victoria!
+Defeat	Derrota
+Draw	Empate
+Match stopped	Partido interrumpido
+Shoot-out: %s	Tanda de penaltis: %s
+%s left the match.	%s ha abandonado el partido.
+The connection was lost before the end.	La conexión se perdió antes del final.
+The match did not take place	El partido no se ha jugado
+Rematch	Revancha
+%s wants a rematch!	¡%s quiere la revancha!
+Your match starts as soon as you finish here.	Tu partido empieza en cuanto termines aquí.
