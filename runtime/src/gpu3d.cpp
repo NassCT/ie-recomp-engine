@@ -4078,7 +4078,7 @@ bool gpu3d_pending_polygon(size_t index, Gpu3dPolygonView& out) {
 }
 
 bool gpu3d_clone_pending_polygon(size_t index, const int32_t clip_delta[4], const float* u, const float* v,
-                                 int uv_count, uint16_t host_tex, uint32_t teximage) {
+                                 int uv_count, uint16_t host_tex, uint32_t teximage, int alpha) {
     if (index >= gx.building.size()) return false;
     const Polygon src = gx.building[index];  // a copy: emitting may grow the list
     if (src.host_tex) return false;          // never a copy of a copy
@@ -4098,7 +4098,11 @@ bool gpu3d_clone_pending_polygon(size_t index, const int32_t clip_delta[4], cons
     }
     const uint32_t tex = host_tex && teximage ? teximage : src.teximage;
     const size_t before = gx.building.size();
-    emit_polygon_as(verts, n, src.attr, tex, src.palette);
+    // Fainter than the original: the polygon's own alpha (attribute bits 16-20), never 0 (wireframe).
+    const uint32_t a = (src.attr >> 16) & 31;
+    const uint32_t faint = std::max<uint32_t>(1, a * uint32_t(std::clamp(alpha, 1, 31)) / 31);
+    const uint32_t attr = a ? (src.attr & ~(31u << 16)) | faint << 16 : src.attr;
+    emit_polygon_as(verts, n, attr, tex, src.palette);
     if (gx.building.size() == before) return false;
     gx.building.back().host_tex = host_tex;
     return true;

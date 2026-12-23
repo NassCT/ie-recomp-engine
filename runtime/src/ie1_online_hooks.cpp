@@ -766,7 +766,8 @@ size_t layout_ie1_remote_markers(const Arm9RamView& ram,
         m.depth = foot.w;
         m.anim = st.anim;
         m.busy = st.busy;
-        m.name = sanitize_hud_text(st.name, 16);
+        m.character_id = st.character_id;
+        m.name = sanitize_chat_text(st.name, kMaxChatNameChars);
         m.world_x = st.render_x;
         m.world_y = st.render_y;
         m.world_z = st.render_z;
@@ -1284,6 +1285,8 @@ void OnlineSessionController::reset_session_state() noexcept {
     notice_is_chat_ = false;
     friends_.clear();
     friend_online_notices_.clear();
+    party_ = {};
+    party_invites_.clear();
     friends_.shrink_to_fit();
 }
 
@@ -1364,9 +1367,50 @@ std::string sanitize_chat_text(std::string_view input, size_t max_chars) {
     return out;
 }
 
+ChatKind chat_kind_of(const ChatLogLine& line) noexcept {
+    if (line.tag.empty()) return ChatKind::System;
+    switch (line.channel.index()) {
+        case 1: return ChatKind::Language;
+        case 2: return ChatKind::World;
+        case 3: return ChatKind::Private;
+        case 5: return ChatKind::Group;
+        case 6: return ChatKind::Club;
+        default: return ChatKind::Local;  // the map, and a room (nothing opens one yet)
+    }
+}
+
+bool OnlineSessionController::invite_to_party(std::string character_id) {
+    if (!active_ || character_id.empty()) return false;
+    return bridge_.send(ClientPartyInvite{std::move(character_id)});
+}
+
+bool OnlineSessionController::respond_party_invite(const std::string& party_id, bool accept) {
+    if (!active_) return false;
+    const auto it = std::find_if(party_invites_.begin(), party_invites_.end(),
+                                 [&](const PartyInvite& i) { return i.party_id == party_id; });
+    if (it == party_invites_.end()) return false;
+    const bool sent = bridge_.send(ClientPartyRespond{party_id, accept});
+    if (sent) party_invites_.erase(it);
+    return sent;
+}
+
+bool OnlineSessionController::kick_from_party(std::string character_id) {
+    if (!active_ || !party_.active() || party_.leader_character_id != local_character_id_) return false;
+    return bridge_.send(ClientPartyKick{std::move(character_id)});
+}
+
+bool OnlineSessionController::leave_party() {
+    if (!active_ || !party_.active()) return false;
+    return bridge_.send(ClientPartyLeave{});
+}
+
 void OnlineSessionController::add_chat_line(ChatLogLine line) {
     line.seq = ++chat_seq_;
-    if (chat_log_.size() >= kMaxChatLogLines) chat_log_.erase(chat_log_.begin());
+    const ChatKind kind = chat_kind_of(line);
+    const auto same = [kind](const ChatLogLine& l) { return chat_kind_of(l) == kind; };
+    if (size_t(std::count_if(chat_log_.begin(), chat_log_.end(), same)) >= kMaxChatLogLines) {
+        chat_log_.erase(std::find_if(chat_log_.begin(), chat_log_.end(), same));
+    }
     chat_log_.push_back(std::move(line));
 }
 
@@ -1460,6 +1504,31 @@ const char* phase_notice(MatchPhase phase) {
         case MatchPhase::Finished: return L("Full time");
     }
     return L("Warm-up");
+}
+
+// What the player reads for a server refusal; null: the server's own text (English).
+const char* refusal_notice(std::string_view code) {
+    struct Entry {
+        std::string_view code;
+        const char* text;
+    };
+    static const Entry kTexts[] = {
+        {"player_offline", L("This player is no longer online")},
+        {"player_not_found", L("This player is no longer online")},
+        {"blocked", L("You cannot contact this player")},
+        {"wrong_game", L("This player plays another game")},
+        {"party_full", L("The group is full")},
+        {"target_already_in_party", L("This player is already in a group")},
+        {"already_in_party", L("Leave your group first")},
+        {"not_party_leader", L("Only the group's leader can do that")},
+        {"party_invite_not_found", L("This invitation is over")},
+        {"not_in_party", L("You are no longer in the group")},
+        {"not_in_club", L("You are no longer in this club")},
+    };
+    for (const Entry& e : kTexts) {
+        if (e.code == code) return e.text;
+    }
+    return nullptr;
 }
 
 const char* result_notice(MatchStatus status) {
@@ -1765,6 +1834,8 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
         queue_len_ = 0;
         estimated_wait_secs_ = 0;
         tracker_.apply_server_message(msg, now_ms);
+        party_ = {};  // the server sends the group again when there is one
+        party_invites_.clear();
         state_msgs_.clear();
         state_msgs_.push_back(w->state_json.empty() ? "{\"type\":\"welcome\"}" : w->state_json);
         return;
@@ -1908,7 +1979,43 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
     }
 
     if (const auto* invite = std::get_if<ServerPartyInvited>(&msg)) {
-        set_notice_text(L("Party invite from %s"), {invite->from_name}, now_ms);
+        // Answered on its card (host.cpp); the same group asking again keeps one invitation.
+        if (invite->party_id.empty() || invite->party_id.size() > 64) return;
+        std::erase_if(party_invites_, [&](const PartyInvite& i) { return i.party_id == invite->party_id; });
+        if (party_invites_.size() >= kMaxPartyInvites) party_invites_.erase(party_invites_.begin());
+        party_invites_.push_back({invite->party_id, invite->from_character_id.substr(0, 64),
+                                  sanitize_chat_text(invite->from_name, kMaxChatNameChars), now_ms});
+        return;
+    }
+
+    if (const auto* party = std::get_if<ServerPartyUpdated>(&msg)) {
+        const bool joined = party_.party_id != party->party_id;
+        // Out of the members: this player left it.
+        const bool in = std::any_of(party->members.begin(), party->members.end(),
+                                    [&](const PartyMember& m) { return m.character_id == local_character_id_; });
+        if (!in) {
+            party_ = {};
+            return;
+        }
+        if (!joined) {
+            for (const PartyMember& m : party->members) {
+                const auto same = [&](const PartyMember& o) { return o.character_id == m.character_id; };
+                if (std::none_of(party_.members.begin(), party_.members.end(), same)) {
+                    set_notice_text(L("%s joined your group"), {m.name}, now_ms);
+                }
+            }
+        }
+        party_ = {party->party_id, party->leader_character_id, party->members};
+        std::erase_if(party_invites_, [&](const PartyInvite& i) { return i.party_id == party->party_id; });
+        return;
+    }
+
+    if (const auto* gone = std::get_if<ServerPartyDisbanded>(&msg)) {
+        std::erase_if(party_invites_, [&](const PartyInvite& i) { return i.party_id == gone->party_id; });
+        if (party_.party_id == gone->party_id && party_.active()) {
+            party_ = {};
+            set_notice_text(gone->reason == "left_party" ? L("You are no longer in the group") : L("Your group is over"), {}, now_ms);
+        }
         return;
     }
 
@@ -1957,7 +2064,10 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
             moderation_since_ms_ = now_ms;
             return;
         }
-        if (!srv_notice->message.empty()) {
+        if (const char* text = refusal_notice(srv_notice->code)) {
+            NTR_LOG("[online] server refusal: %s\n", sanitize_hud_text(srv_notice->code, 48).c_str());
+            set_notice_text(text, {}, now_ms);
+        } else if (!srv_notice->message.empty()) {
             set_notice("Notice: " + srv_notice->message, now_ms);
         } else if (!srv_notice->code.empty()) {
             set_notice("Notice: " + srv_notice->code, now_ms);

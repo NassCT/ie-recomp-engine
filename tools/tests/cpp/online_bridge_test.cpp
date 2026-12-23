@@ -2143,6 +2143,36 @@ void test_state_messages() {
     expect(!encode_client_message(ClientStateMessage{std::string(kMaxWsFrameBytes + 1, 'a')}, out), "a state message too long");
 }
 
+// Friends, blocks and reports asked to the launcher (docs/online/IE1-SOCIAL.md).
+void test_social_messages() {
+    SocialState st;
+    expect(parse_social_state(R"({"friends":[{"id":"f1","character_id":"c1","name":"Axel","online":true,"map_id":4,"channel_id":2},)"
+                              R"({"id":"f2","name":"no character"},{"id":"f3","character_id":"c3","name":"Nelly","online":false,"map_id":null}],)"
+                              R"("incoming_requests":[{"id":"r1","character_id":"c4","name":"Jude"}],"outgoing_requests":[],)"
+                              R"("club":{"id":"k","name":"Raimon","tag":"RAI"},"blocked":["c9",7]})", st),
+           "social: the lists are read");
+    expect(st.friends.size() == 2 && st.friends[0].map_id == 4u && st.friends[0].channel_id == uint16_t(2) && st.friends[0].online &&
+               !st.friends[1].map_id && st.friends[1].name == "Nelly",
+           "social: an incomplete friend is left out");
+    expect(st.incoming.size() == 1 && st.incoming[0].id == "r1" && st.outgoing.empty(), "social: requests");
+    expect(st.club && st.club->tag == "RAI" && st.blocked == std::vector<std::string>{"c9"}, "social: club and blocked characters");
+    expect(parse_social_state("{}", st) && st.friends.empty() && !st.club, "social: nothing yet");
+    expect(!parse_social_state("[]", st) && !parse_social_state("{", st), "social: not an object");
+
+    SocialAsk ask;
+    ask.action = SocialAction::Report;
+    ask.character_id = "c1";
+    ask.name = "Axel";
+    ask.category = "chat";
+    ask.excerpt = "\"quoted\"\n";
+    ask.channel = "local";
+    const std::string body = social_ask_json(ask);
+    expect(body.find(R"("action":"report")") != std::string::npos && body.find(R"("character_id":"c1")") != std::string::npos &&
+               body.find(R"(\"quoted\"\n)") != std::string::npos && body.find(R"("channel":"local")") != std::string::npos,
+           "social: a report, escaped");
+    expect(body.find("Axel") == std::string::npos, "social: the name shown is never sent");
+}
+
 int main(int argc, char** argv) {
     if (argc == 4 && std::strcmp(argv[1], "--live") == 0) {
         return run_live_integration(argv[2], argv[3]);
@@ -2154,6 +2184,7 @@ int main(int argc, char** argv) {
     test_ws_framing_and_caps();
     test_protocol_codec_all_variants();
     test_state_messages();
+    test_social_messages();
     test_remote_player_tracker();
     test_wss_custom_transport_factory();
     test_queue_bounds_and_backpressure();

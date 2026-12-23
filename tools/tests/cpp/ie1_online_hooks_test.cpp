@@ -919,16 +919,34 @@ void test_session_controller_mock_wss_and_hud() {
                        fill_notice("Salon %s rejoint", hud.notice_args) == "Salon ABC123 rejoint",
                    "ctrl u16: a notice can be shown in another language");
         }
-        ctrl.apply_server_message(ServerPartyInvited{"p1", "char-peer", "Ax%s\x1b[31mel"}, 3150);
-        expect(fill_notice("%s t'invite", ctrl.hud_state(3151).notice_args) == "Ax%sel t'invite",
+        // A name with %s stays a name (the notice of a new member of the group).
+        ctrl.apply_server_message(ServerPartyUpdated{"p1", "char-u16", {{"char-u16", "Local"}}}, 3150);
+        ctrl.apply_server_message(ServerPartyUpdated{"p1", "char-u16", {{"char-u16", "Local"}, {"char-peer", "Ax%sel"}}}, 3155);
+        expect(fill_notice("%s est l\xC3\xA0", ctrl.hud_state(3156).notice_args) == "Ax%sel est l\xC3\xA0",
                "ctrl u16: a name with %s stays a name");
         expect(fill_notice("%s et %s", {"A"}) == "A et ", "fill_notice: missing argument");
         ctrl.apply_server_message(ServerError{"rate_limit", "Slow down"}, 3160);
         expect(!ctrl.hud_state(3161).notice_text && ctrl.hud_state(3161).notice_args.empty(),
                "ctrl u16: the server's own text has no translation");
 
-        ctrl.apply_server_message(ServerPartyInvited{"p1", "char-peer", "Axel"}, 3200);
-        expect(ctrl.hud_state(3201).notice_line == "Party invite from Axel", "ctrl u16: party invite notice");
+        // An invitation waits for its answer (a card, not a line that goes away); the same group
+        // asking again keeps one, and only the last few groups are kept.
+        ctrl.apply_server_message(ServerPartyInvited{"p2", "char-peer", "Ax\x1b[31mel"}, 3200);
+        ctrl.apply_server_message(ServerPartyInvited{"p2", "char-peer", "Axel"}, 3210);
+        expect(ctrl.party_invites().size() == 1 && ctrl.party_invites()[0].from_name == "Axel" &&
+                   ctrl.party_invites()[0].at_ms == 3210,
+               "ctrl u16: one invitation per group");
+        for (int i = 0; i < 9; i++) ctrl.apply_server_message(ServerPartyInvited{"q" + std::to_string(i), "char-peer", "Axel"}, 3220);
+        expect(ctrl.party_invites().size() == kMaxPartyInvites && ctrl.party_invites().back().party_id == "q8",
+               "ctrl u16: the oldest invitations go first");
+        ctrl.apply_server_message(ServerPartyDisbanded{"q8", "disbanded"}, 3230);
+        expect(ctrl.party_invites().size() == kMaxPartyInvites - 1, "ctrl u16: the invitation of a group that is over goes away");
+        expect(ctrl.party().active() && ctrl.party().members.size() == 2, "ctrl u16: another group's end leaves mine");
+        ctrl.apply_server_message(ServerPartyUpdated{"p1", "char-peer", {{"char-peer", "Axel"}}}, 3240);
+        expect(!ctrl.party().active(), "ctrl u16: no longer a member, no longer a group");
+        ctrl.apply_server_message(ServerError{"party_full", "The party is full"}, 3250);
+        expect(ctrl.hud_state(3251).notice_text && std::string(ctrl.hud_state(3251).notice_text) == "The group is full",
+               "ctrl u16: a refusal with a text of ours is translated");
 
         ctrl.apply_server_message(ServerTradeCompleted{"t1", {}}, 3300);
         expect(ctrl.hud_state(3301).notice_line == "Trade completed", "ctrl u16: trade completed notice");
@@ -1991,11 +2009,20 @@ void test_online_interface_state() {
     expect(hud.notice_is_chat, "online ui: the badge's strip knows the latest notice is chat");
     ctrl.add_system_chat_line("Partie sauvegard\xC3\xA9" "e", 2200);
     expect(ctrl.chat_log().back().from_name.empty() && ctrl.chat_log().back().tag.empty(), "online ui: a line of the game itself");
+    const auto of_kind = [&](ChatKind kind) {
+        size_t n = 0;
+        for (const ChatLogLine& l : ctrl.chat_log()) n += chat_kind_of(l) == kind;
+        return n;
+    };
+    const size_t others = ctrl.chat_log().size() - of_kind(ChatKind::World);
+    ctrl.apply_server_message(ServerChatMessage{"w", ChatChannelPrivate{"char-me"}, "char-axel", "Axel", "psst", 3}, 2900);
     for (int i = 0; i < int(kMaxChatLogLines) + 5; i++) {
         ctrl.apply_server_message(ServerChatMessage{"x", ChatChannelGlobal{}, "char-axel", "Axel", "spam " + std::to_string(i), 3}, 3000);
     }
-    expect(ctrl.chat_log().size() == kMaxChatLogLines && ctrl.chat_log().back().text == "spam " + std::to_string(kMaxChatLogLines + 4),
-           "online ui: the chat log keeps the last lines only");
+    expect(of_kind(ChatKind::World) == kMaxChatLogLines && ctrl.chat_log().back().text == "spam " + std::to_string(kMaxChatLogLines + 4),
+           "online ui: a channel keeps its last lines only");
+    expect(of_kind(ChatKind::Private) == 1 && ctrl.chat_log().size() == kMaxChatLogLines + others + 1,
+           "online ui: a busy channel never pushes another one's lines out");
 
     // Friends: presence events, names found on the map, online first.
     ctrl.apply_server_message(ServerFriendStatusChanged{"char-zed", false, std::nullopt, std::nullopt, std::nullopt}, 4000);
@@ -2643,6 +2670,20 @@ void test_online_boot() {
     expect(se.fade_addr == 0x020C48A0u && ss.field_place_addr == 0x020D4160u && se.main_init_fn == sf.main_init_fn,
            "start: shifted data, same main code");
     expect(s2.ie2 && !sf.ie2 && s2.name_offset == 0x4B0 && sf.name_offset == 0x4AC, "start: IE2's own offsets");
+
+    expect(sf.event_run_fn == 0x0214A11Cu && se.event_run_fn == 0x02149BBCu && ss.event_skip_fn == 0x0214BD60u && s2.event_run_fn == 0,
+           "start: the event commands, in overlay 15; not in IE2");
+
+    // The cartridge's notices before the opening's movie (script 92010100), and nothing else.
+    const auto notice = [](std::vector<uint16_t> ops) {
+        return online_start_notice([&](int k) { return size_t(k) < ops.size() ? ops[size_t(k)] : uint16_t(0); });
+    };
+    const std::vector<uint16_t> opening = {0x2001, 0x3002, 0x3002, 0x2002, 0x2001, 0x3002, 0x2002, 0x3010, 0x3011};
+    for (size_t k = 0; k < 7; k++) expect(notice({opening.begin() + long(k), opening.end()}), "start: each command of the notices is passed over");
+    expect(!notice({0x3010, 0x3011}) && !notice({0x3011}), "start: the movie and the scene play");
+    expect(!notice({0x3002, 0x3010}), "start: a wait before a movie stays");
+    expect(!notice({0x2001, 0x3002, 0x2002, 0x301D}) && !notice({0x2001, 0x3002}), "start: a picture of a scene stays");
+    expect(!notice(std::vector<uint16_t>(40, 0x2002)), "start: never a long search");
 
     // The character's name in the game's letters.
     const auto text = [](const std::vector<uint8_t>& v) { return std::string(v.begin(), v.end()); };

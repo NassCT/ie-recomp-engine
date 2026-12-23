@@ -154,6 +154,7 @@
 #include <ntr/ie1_sprite_sheet.h>
 #include <ntr/ie2_online_hooks.h>
 #include <ntr/nitro.h>
+#include <ntr/online_social.h>
 #include <ntr/online_start.h>
 #include <ntr/runtime.h>
 #include <ntr/ui.h>
@@ -758,6 +759,7 @@ bool online_ui_event(const SDL_Event& ev);
 void online_open_panel(ui::OnlineTab tab);
 void online_open_chat();
 void online_set_players_held(bool held);
+bool online_world_click(const SDL_Event& ev);
 void online_save_write_signal(online::OnlineSaveReason reason);
 
 // ===========================================================================================
@@ -2650,6 +2652,7 @@ void handle_events() {
                 break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
                 if (g_video.phone && ev.button.which == SDL_TOUCH_MOUSEID) break;  // read as fingers
+                if (online_world_click(ev)) break;  // online: another player, or a request to answer
                 if (g_video.window && ev.button.windowID == SDL_GetWindowID(g_video.window) && overlay_mouse(ev)) break;
                 if (ev.button.button == SDL_BUTTON_LEFT) {
                     g_in.touching = window_to_touch_for(ev.button.windowID, ev.button.x, ev.button.y, g_in.touch_x,
@@ -4470,10 +4473,21 @@ struct RemoteMarkers {
     int margin = 0;
     std::vector<online::Ie1RemoteMarker> markers;
     std::vector<uint8_t> hidden;  // per marker: behind the scenery (its name tag is not drawn)
+    // What the last frame showed, in the renderer's logical pixels: the name tags to draw with the
+    // interface's font, and where a click opens the player's card.
+    struct Tag {
+        std::string id, name;
+        float x = 0, head_y = 0, unit = 1;
+        SDL_FRect body{};
+    };
+    std::vector<Tag> tags;
 } g_remote;
 
+bool online_blocked(const std::string& character_id);  // below, with the online interface
+
 // The remote players of the local map this frame, when the local player is on the overworld and
-// free (no event, dialogue or menu). False otherwise: remote players are then not drawn.
+// not in a match. During an event or a dialogue `local.busy` is set: they are then drawn faintly,
+// without a name. False otherwise: nobody is drawn.
 bool gather_remote_players(online::Arm9RamView& ram, const online::Ie1OverworldAddresses*& addrs_out,
                            online::Ie1OverworldSnapshot& local, std::vector<online::RemotePlayerState>& players) {
     players.clear();
@@ -4489,9 +4503,10 @@ bool gather_remote_players(online::Arm9RamView& ram, const online::Ie1OverworldA
     ram.main_ram_size = main_ram.size();
     ram.active_main_overlay = addrs.presence_overlay_area ? overlay_at(addrs.presence_overlay_area) : -1;
     ram.active_movie_overlay = addrs.movie_overlay_area ? overlay_at(addrs.movie_overlay_area) : -1;
-    if (!online::read_ie1_overworld_from_ram(ram, addrs, local) || !local.in_overworld || local.busy) return false;
+    if (!online::read_ie1_overworld_from_ram(ram, addrs, local) || !local.in_overworld) return false;
     if (g_online.is_active()) {
         for (const online::RemotePlayerState& st : g_online.tracker().players()) {
+            if (online_blocked(st.character_id)) continue;
             // Same map, same game (IE1 and IE2 map IDs come from the same kind of map names).
             if (st.map_id == local.map_id && online::online_game_of(st.cartridge) == online::online_game_of(cart)) {
                 players.push_back(st);
@@ -4754,6 +4769,8 @@ void remote_players_swap_hook(bool in_between) {
     double leader_clip[4];
     if (!online::ie1_world_to_clip(ram, addrs->g3d_glb_addr, local.x, local.y, local.z, leader_clip)) return;
     bool drawn = false;
+    // During a dialogue or an event the others stay, faintly, so the scene reads first.
+    const int alpha = local.busy ? 14 : 31;
     for (const online::RemotePlayerState& st : players) {
         double clip[4];
         if (!online::ie1_world_to_clip(ram, addrs->g3d_glb_addr, st.render_x, st.render_y, st.render_z, clip) || clip[3] < 0.5) continue;
@@ -4788,7 +4805,7 @@ void remote_players_swap_hook(bool in_between) {
                         v[k] = sp.v[k];
                     }
                     drawn |= gpu3d_clone_pending_polygon(group[i], delta, u, v, sp.count, sp.layer == 0 ? tex : blank,
-                                                         layers[sp.layer].teximage);
+                                                         layers[sp.layer].teximage, alpha);
                 }
                 continue;
             }
@@ -4798,7 +4815,7 @@ void remote_players_swap_hook(bool in_between) {
         if (frame && frame->polys.size() != group.size()) frame = nullptr;
         for (size_t i = 0; i < group.size(); i++) {
             if (!frame) {
-                drawn |= gpu3d_clone_pending_polygon(group[i], delta, nullptr, nullptr, 0, 0, 0);
+                drawn |= gpu3d_clone_pending_polygon(group[i], delta, nullptr, nullptr, 0, 0, 0, alpha);
                 continue;
             }
             const online::Ie1SpritePoly& sp = frame->polys[i];
@@ -4810,7 +4827,7 @@ void remote_players_swap_hook(bool in_between) {
                 u[k] = mirrored ? umin + umax - sp.u[k] : sp.u[k];
                 v[k] = sp.v[k];
             }
-            drawn |= gpu3d_clone_pending_polygon(group[i], delta, u, v, sp.count, layer.host_tex, layer.teximage);
+            drawn |= gpu3d_clone_pending_polygon(group[i], delta, u, v, sp.count, layer.host_tex, layer.teximage, alpha);
         }
     }
     if (drawn) rs.drawn_frame = g_clock.frame;
@@ -4861,11 +4878,12 @@ void retexture_local_leader(const online::Ie1OverworldSnapshot& local, const std
 // (for their name tags, and the fallback marker when their sprite could not be drawn).
 void prepare_remote_players() {
     g_remote.which = -1;
+    g_remote.tags.clear();
     online::Arm9RamView ram;
     const online::Ie1OverworldAddresses* addrs = nullptr;
     online::Ie1OverworldSnapshot local;
     static std::vector<online::RemotePlayerState> players;
-    if (!gather_remote_players(ram, addrs, local, players) || players.empty()) return;
+    if (!gather_remote_players(ram, addrs, local, players) || players.empty() || local.busy) return;
 
     // The 3D engine is engine A: on the top screen when POWCNT1 bit 15 is set.
     const int which = (load32(memory().io.data() + 0x304) & 0x8000) ? 0 : 1;
@@ -4896,28 +4914,6 @@ void prepare_remote_players() {
     }
 }
 
-// A player's name above `head_y` (window pixels), centred on fx: small, on a dark band. The name
-// is printable ASCII (sanitize_hud_text), whatever the interface's language.
-void draw_name_tag(SDL_Renderer* rr, const std::string& name, float fx, float head_y, float ky, const SDL_Rect& clip,
-                   const SDL_FRect& rect) {
-    if (name.empty() || !g_online.player_prefs().show_names) return;  // NTR_ONLINE_SHOW_NAMES
-
-    const float zoom = std::max(1.0f, std::floor(ky * 0.5f));
-    const float tw = 8.0f * float(name.size()) * zoom;
-    const float ty = head_y - 11.0f * zoom;
-    const SDL_FRect tag = {fx - tw / 2 - 2 * zoom, ty - 2 * zoom, tw + 4 * zoom, 12 * zoom};
-    SDL_SetRenderDrawColor(rr, 10, 20, 40, 170);
-    SDL_RenderFillRect(rr, &tag);
-    SDL_SetRenderScale(rr, zoom, zoom);
-    const SDL_Rect text_clip = {int(std::floor(rect.x / zoom)), int(std::floor(rect.y / zoom)), int(std::ceil(rect.w / zoom)),
-                                int(std::ceil(rect.h / zoom))};
-    SDL_SetRenderClipRect(rr, &text_clip);
-    SDL_SetRenderDrawColor(rr, 220, 245, 255, 255);
-    SDL_RenderDebugText(rr, (fx - tw / 2) / zoom, ty / zoom, name.c_str());
-    SDL_SetRenderScale(rr, 1, 1);
-    SDL_SetRenderClipRect(rr, &clip);
-}
-
 // Draws the markers over one placed copy of the 3D screen (called by draw_layout right after the
 // screen, so a picture-in-picture screen drawn later covers them).
 void draw_remote_players_in(int which, const SDL_FRect& rect) {
@@ -4942,11 +4938,12 @@ void draw_remote_players_in(int which, const SDL_FRect& rect) {
             const online::Ie1RemoteMarker& m = g_remote.markers[mi];
             const float fx = X(m.foot_x), fy = Y(m.foot_y);
             const float h = std::max(6.0f, Y(m.foot_y) - Y(m.head_y));  // window pixels, feet to head
-            if (as_sprites) {
-                if (mi < g_remote.hidden.size() && g_remote.hidden[mi]) continue;
-                draw_name_tag(rr, m.name, fx, Y(m.head_y) - 2.0f * ky, ky, clip, rect);
-                continue;
+            const bool behind = mi < g_remote.hidden.size() && g_remote.hidden[mi];
+            if (!behind && fx >= rect.x && fx <= rect.x + rect.w && fy >= rect.y && Y(m.head_y) <= rect.y + rect.h) {
+                const SDL_FRect body = {fx - h * 0.4f, Y(m.head_y) - h * 0.35f, h * 0.8f, h * 1.4f};
+                g_remote.tags.push_back({m.character_id, m.name, fx, Y(m.head_y) - 2.0f * ky, ky, body});
             }
+            if (as_sprites) continue;
             const float bob = m.anim ? std::fabs(std::sin(t * (m.anim == 2 ? 16.0f : 11.0f))) * h * 0.05f : 0.0f;
             // Shadow, then a translucent figure: body and head.
             fill_ellipse(rr, fx, fy, h * 0.26f, h * 0.09f, SDL_FColor{0, 0, 0, 0.35f});
@@ -4979,7 +4976,6 @@ void draw_remote_players_in(int which, const SDL_FRect& rect) {
                     SDL_RenderGeometry(rr, nullptr, v, 3, nullptr, 0);
                 }
             }
-            draw_name_tag(rr, m.name, fx, head_cy - hr, ky, clip, rect);
         }
         SDL_SetRenderClipRect(rr, nullptr);
     }
@@ -5092,13 +5088,33 @@ ui::SettingsOptions menu_options();  // below, with the pause menu
 
 struct OnlineUi {
     bool panel = false;                       // the online menu is open
-    ui::OnlineTab tab = ui::OnlineTab::Settings;
-    bool chat = false;                        // the chat line is open
+    ui::OnlineTab tab = ui::OnlineTab::Players;
+    bool chat = false;                        // the chat is open
     bool chat_focus = false;                  // its first frame: the keyboard goes to it
     uint64_t chat_opened_frame = 0;           // the key that opened it types nothing
-    int chat_channel = 0;                     // 0 local, 1 the interface's language, 2 global
-    bool chat_channel_chosen = false;         // the player's default (NTR_ONLINE_CHAT_CHANNEL) applied
+    online::ChatKind chat_kind = online::ChatKind::Local;  // the chosen tab
+    bool chat_kind_chosen = false;            // the player's default (NTR_ONLINE_CHAT_CHANNEL) applied
+    std::array<uint64_t, 7> chat_seen{};      // per ChatKind: the last line read (its seq)
+    std::string private_id, private_name;     // who a private message goes to
     bool players_held = false;                // the players key is held
+    uint64_t players_since_ms = 0;            // since when: a short press opens the list
+    // Friends, blocks and reports, through the launcher.
+    online::SocialLink social;
+    bool social_ready = false;
+    std::vector<std::string> blocked_now;     // blocked in this session, before the lists say so
+    std::map<std::string, uint64_t> asks_shown;  // requests already shown at the top, since when
+    std::string ask_id;                       // the request shown at the top now, "" for none
+    bool ask_group = false;
+    float ask_hit[8] = {};                    // its two buttons (ui::online_request_card)
+    // A player's card.
+    bool card = false;
+    bool card_new = false;                    // its first frame, or another page
+    enum class CardPage { Main, Block, Remove, Report } card_page = CardPage::Main;
+    std::string card_id, card_name;
+    // What an action did, at the top centre.
+    std::string toast;
+    int toast_tone = 0;
+    uint64_t toast_ms = 0;
     bool settings_dirty = false;              // a setting changed in the menu: applied after the frame
     bool opts_stale = true;                   // the menu's options are read again (it opened)
     bool quit = false;                        // Quit was chosen in the menu
@@ -5115,22 +5131,31 @@ struct OnlineUi {
 };
 OnlineUi g_onl;
 
-bool online_ui_captures() { return online_rules() && (g_onl.panel || g_onl.chat); }
-void online_set_players_held(bool held) { g_onl.players_held = held; }
+bool online_ui_captures() { return online_rules() && (g_onl.panel || g_onl.chat || g_onl.card); }
+
+// Held, the players key shows who is here over the game; a short press opens the list.
+void online_set_players_held(bool held) {
+    if (held == g_onl.players_held) return;
+    g_onl.players_held = held;
+    const uint64_t now = online::steady_clock_ms();
+    if (held) g_onl.players_since_ms = now;
+    else if (now - g_onl.players_since_ms < 250) online_open_panel(ui::OnlineTab::Players);
+}
 void forget_held_keys();  // below, with the pause
 void settings_changed();  // below, with the settings
 
-// The names of the first key (or else the first controller input) bound to `b`, for the hints.
+// The name of the first key (or controller input) bound to `b`, for the hints: the device used last first.
 std::string bound_name(int b) {
-    for (const KeyBind& k : g_in.keys) {
-        if (k.bind == b) return SDL_GetKeyName(SDL_GetKeyFromScancode(k.key, SDL_KMOD_NONE, false));
-    }
-    for (const PadBind& p : g_in.pad) {
-        if (p.bind != b) continue;
-        if (p.button != SDL_GAMEPAD_BUTTON_INVALID) {
-            if (const char* name = SDL_GetGamepadStringForButton(SDL_GamepadButton(p.button))) return name;
-        } else if (const char* name = SDL_GetGamepadStringForAxis(SDL_GamepadAxis(p.axis))) {
-            return name;
+    const bool pad_first = ui::last_input_is_gamepad();
+    for (const bool pad : {pad_first, !pad_first}) {
+        for (const KeyBind& k : g_in.keys) {
+            if (!pad && k.bind == b) return ui::input_name(SDL_GetScancodeName(k.key), false);
+        }
+        for (const PadBind& p : g_in.pad) {
+            if (!pad || p.bind != b) continue;
+            const char* name = p.button != SDL_GAMEPAD_BUTTON_INVALID ? SDL_GetGamepadStringForButton(SDL_GamepadButton(p.button))
+                                                                      : SDL_GetGamepadStringForAxis(SDL_GamepadAxis(p.axis));
+            if (name) return ui::input_name(name, true);
         }
     }
     return "";
@@ -5151,7 +5176,7 @@ void online_capture_begin() {
 
 // ... and back to the game; ImGui forgets what it saw held (the releases go to the game).
 void online_capture_end() {
-    if (g_onl.panel || g_onl.chat) return;
+    if (g_onl.panel || g_onl.chat || g_onl.card) return;
     ui::release_inputs();
     if (g_video.window) SDL_StopTextInput(g_video.window);
     forget_held_keys();
@@ -5167,6 +5192,7 @@ void online_open_panel(ui::OnlineTab tab) {
     g_onl.panel = true;
     g_onl.tab = tab;
     g_onl.opts_stale = true;
+    g_onl.social.refresh();  // the friends and requests of now
     if (!was) online_capture_begin();
     session_event("online menu opened");
 }
@@ -5178,16 +5204,61 @@ void online_close_panel() {
     session_event("online menu closed");
 }
 
+// The chat's tabs for this player now: World and Private are closed under 16 (the server refuses
+// them too), Group and Club show only to a member.
+std::vector<online::ChatKind> online_chat_kinds() {
+    using online::ChatKind;
+    std::vector<ChatKind> kinds = {ChatKind::Local, ChatKind::Language};
+    if (!g_online.chat_restricted_by_age()) {
+        kinds.push_back(ChatKind::World);
+        kinds.push_back(ChatKind::Private);
+    }
+    if (g_online.party().active()) kinds.push_back(ChatKind::Group);
+    if (g_onl.social.state().club) kinds.push_back(ChatKind::Club);
+    return kinds;
+}
+
+bool online_chat_has(online::ChatKind kind) {
+    const auto kinds = online_chat_kinds();
+    return std::find(kinds.begin(), kinds.end(), kind) != kinds.end();
+}
+
+// A line the player reads: the game's own ones, and everyone not blocked.
+bool online_line_visible(const online::ChatLogLine& l) { return l.own || !online_blocked(l.from_character_id); }
+
+int online_unread(online::ChatKind kind) {
+    int n = 0;
+    for (const online::ChatLogLine& l : g_online.chat_log()) {
+        n += online::chat_kind_of(l) == kind && !l.own && l.seq > g_onl.chat_seen[size_t(kind)] && online_line_visible(l);
+    }
+    return n;
+}
+
+void online_mark_read(online::ChatKind kind) {
+    for (const online::ChatLogLine& l : g_online.chat_log()) {
+        if (online::chat_kind_of(l) == kind) g_onl.chat_seen[size_t(kind)] = std::max(g_onl.chat_seen[size_t(kind)], l.seq);
+    }
+}
+
 void online_open_chat() {
-    if (!online_rules() || g_onl.chat || g_onl.panel) return;
-    if (!g_onl.chat_channel_chosen) {  // the first time: the channel chosen in the launcher
-        g_onl.chat_channel_chosen = true;
+    if (!online_rules() || g_onl.chat || g_onl.panel || g_onl.card) return;
+    using online::ChatKind;
+    if (!g_onl.chat_kind_chosen) {  // the first time: the channel chosen in the launcher
+        g_onl.chat_kind_chosen = true;
         switch (g_online.player_prefs().chat_channel) {
-            case online::OnlineChatDefault::Local: g_onl.chat_channel = 0; break;
-            case online::OnlineChatDefault::Language: g_onl.chat_channel = 1; break;
-            case online::OnlineChatDefault::Global: g_onl.chat_channel = g_online.chat_restricted_by_age() ? 0 : 2; break;
+            case online::OnlineChatDefault::Local: g_onl.chat_kind = ChatKind::Local; break;
+            case online::OnlineChatDefault::Language: g_onl.chat_kind = ChatKind::Language; break;
+            case online::OnlineChatDefault::Global: g_onl.chat_kind = ChatKind::World; break;
         }
     }
+    // Messages meant for this player first.
+    for (const ChatKind kind : {ChatKind::Private, ChatKind::Group, ChatKind::Club}) {
+        if (online_chat_has(kind) && online_unread(kind) > 0) {
+            g_onl.chat_kind = kind;
+            break;
+        }
+    }
+    if (!online_chat_has(g_onl.chat_kind)) g_onl.chat_kind = ChatKind::Local;
     g_onl.chat = true;
     g_onl.chat_focus = true;
     g_onl.chat_opened_frame = g_clock.frame;
@@ -5199,6 +5270,92 @@ void online_close_chat() {
     if (!g_onl.chat) return;
     g_onl.chat = false;
     online_capture_end();
+}
+
+void online_toast(std::string text, int tone) {
+    g_onl.toast = std::move(text);
+    g_onl.toast_tone = tone;
+    g_onl.toast_ms = online::steady_clock_ms();
+}
+
+std::string online_text1(const char* format, const std::string& value) { return online::fill_notice(format, {value}); }
+
+// A player's card (its buttons: online_card_view). Over the menu or the chat, which stay as they
+// were and come back when it closes.
+void online_open_card(const std::string& character_id, const std::string& name) {
+    if (!online_rules() || character_id.empty() || character_id == g_online.local_character_id()) return;
+    const bool was = online_ui_captures();
+    g_onl.card = g_onl.card_new = true;
+    g_onl.card_page = OnlineUi::CardPage::Main;
+    g_onl.card_id = character_id;
+    g_onl.card_name = name.empty() ? std::string(L("Player")) : name;
+    if (!was) online_capture_begin();
+    ui::release_inputs();
+}
+
+void online_close_card() {
+    if (!g_onl.card) return;
+    g_onl.card = false;
+    g_onl.chat_focus = g_onl.chat;
+    ui::release_inputs();
+    online_capture_end();
+}
+
+// Back: from a page of the card to its first one, then closed.
+void online_card_back() {
+    if (g_onl.card_page == OnlineUi::CardPage::Main) return online_close_card();
+    g_onl.card_page = OnlineUi::CardPage::Main;
+    g_onl.card_new = true;
+}
+
+bool online_blocked(const std::string& id) {
+    if (id.empty()) return false;
+    const auto& list = g_onl.social.state().blocked;
+    return std::find(list.begin(), list.end(), id) != list.end() ||
+           std::find(g_onl.blocked_now.begin(), g_onl.blocked_now.end(), id) != g_onl.blocked_now.end();
+}
+
+void online_answer(const std::string& id, bool group, bool yes) {
+    if (group) {
+        g_online.respond_party_invite(id, yes);
+    } else {
+        for (const online::SocialRequest& r : g_onl.social.state().incoming) {
+            if (r.id != id) continue;
+            g_onl.social.ask({yes ? online::SocialAction::Accept : online::SocialAction::Decline, id, {}, r.name, {}, {}, {}});
+        }
+    }
+    if (g_onl.ask_id == id) g_onl.ask_id.clear();
+    g_onl.asks_shown[id] = 0;  // never at the top again
+}
+
+// A left click in the game's window: the request shown at the top, or a player on the map. True
+// when it was for them; it is then not a touch.
+bool online_world_click(const SDL_Event& ev) {
+    if (!online_rules() || ev.button.button != SDL_BUTTON_LEFT || !g_video.window ||
+        ev.button.windowID != SDL_GetWindowID(g_video.window)) {
+        return false;
+    }
+    float x = 0, y = 0;
+    SDL_RenderCoordinatesFromWindow(g_video.renderer, ev.button.x, ev.button.y, &x, &y);
+    if (!g_onl.ask_id.empty()) {
+        for (int i = 0; i < 2; i++) {
+            const float* r = g_onl.ask_hit + i * 4;
+            if (r[2] > 0 && inside(SDL_FRect{r[0], r[1], r[2], r[3]}, x, y)) {
+                online_answer(std::string(g_onl.ask_id), g_onl.ask_group, i == 0);
+                return true;
+            }
+        }
+    }
+    int iw, ih;
+    logical_size(iw, ih);
+    if (g_video.overlay && inside(overlay_small_rect(float(iw), float(ih)), x, y)) return false;
+    for (size_t i = g_remote.tags.size(); i-- > 0;) {  // the nearest is drawn last
+        const auto& t = g_remote.tags[i];
+        if (!inside(t.body, x, y)) continue;
+        online_open_card(std::string(t.id), std::string(t.name));
+        return true;
+    }
+    return false;
 }
 
 // An input event while the online menu or the chat line is open: it goes to them, never to the
@@ -5225,6 +5382,15 @@ bool online_ui_event(const SDL_Event& ev) {
     }
     // The key that opened the chat line would type its letter in it.
     if (ev.type == SDL_EVENT_TEXT_INPUT && g_onl.chat && g_clock.frame == g_onl.chat_opened_frame) return true;
+    if (g_onl.card && ((ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat && ev.key.scancode == SDL_SCANCODE_ESCAPE) ||
+                       event_is(ev, kBindMenu) || is_back_button(ev))) {
+        online_card_back();
+        return true;
+    }
+    if (g_onl.card) {
+        if (!is_second_window_ui_event(ev)) ui::process_event(ev);
+        return true;
+    }
     const bool bindable = ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
                           ev.type == SDL_EVENT_GAMEPAD_AXIS_MOTION;
     if (g_onl.panel && ui::capturing() && bindable) {
@@ -5234,6 +5400,21 @@ bool online_ui_event(const SDL_Event& ev) {
     if (g_onl.panel && (event_is(ev, kBindMenu) || is_back_button(ev))) {
         online_close_panel();
         return true;
+    }
+    // The keys named at the foot of the window work in it too; the key of the tab shown closes it.
+    if (g_onl.panel && ev.type == SDL_EVENT_KEY_DOWN && !SDL_TextInputActive(g_video.window)) {
+        const bool players = event_is(ev, kBindOnlinePlayers), friends = event_is(ev, kBindOnlineFriends);
+        if (players || friends) {
+            const ui::OnlineTab tab = players ? ui::OnlineTab::Players : ui::OnlineTab::Friends;
+            if (g_onl.tab == tab) online_close_panel();
+            else online_open_panel(tab);
+            return true;
+        }
+        if (event_is(ev, kBindOnlineChat)) {
+            online_close_panel();
+            online_open_chat();
+            return true;
+        }
     }
     if (g_onl.chat && ((ev.type == SDL_EVENT_KEY_DOWN && ev.key.scancode == SDL_SCANCODE_ESCAPE) ||
                        (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event_is(ev, kBindMenu)) || is_back_button(ev))) {
@@ -5249,21 +5430,29 @@ const char* online_chat_language() {
     return language_code(language_is_community(language()) ? Language::English : language());
 }
 
-// The chat channels the line cycles through with Tab: this map, the interface's language, and
-// everyone (closed under 16).
-online::ChatChannel online_chat_channel(int index) {
-    if (index == 1) return online::ChatChannelLanguage{online_chat_language()};
-    if (index == 2) return online::ChatChannelGlobal{};
-    return online::ChatChannelLocal{g_online.map_id()};
+// The channel a message of this tab goes to.
+online::ChatChannel online_chat_channel(online::ChatKind kind) {
+    using online::ChatKind;
+    switch (kind) {
+        case ChatKind::Language: return online::ChatChannelLanguage{online_chat_language()};
+        case ChatKind::World: return online::ChatChannelGlobal{};
+        case ChatKind::Private: return online::ChatChannelPrivate{g_onl.private_id};
+        case ChatKind::Group: return online::ChatChannelParty{g_online.party().party_id};
+        case ChatKind::Club: return online::ChatChannelClub{g_onl.social.state().club ? g_onl.social.state().club->id : ""};
+        default: return online::ChatChannelLocal{g_online.map_id()};
+    }
 }
 
-std::string online_chat_channel_name(int index) {
-    if (index == 1) {
-        std::string code = online_chat_language();
-        for (char& c : code) c = char(std::toupper(uint8_t(c)));
-        return code;
+std::string online_chat_name(online::ChatKind kind) {
+    using online::ChatKind;
+    switch (kind) {
+        case ChatKind::Language: return language_name(language_is_community(language()) ? Language::English : language());
+        case ChatKind::World: return L("World");
+        case ChatKind::Private: return L("Private");
+        case ChatKind::Group: return L("Group");
+        case ChatKind::Club: return L("Club");
+        default: return L("Local");
     }
-    return index == 2 ? L("Global") : L("Local");
 }
 
 // "Close by", "Further away"... for a player at `d` (the game's world units) from the leader.
@@ -5286,6 +5475,38 @@ int64_t unix_now_ms() {
     return int64_t(std::chrono::duration_cast<std::chrono::milliseconds>(
                        std::chrono::system_clock::now().time_since_epoch())
                        .count());
+}
+
+// The friends: the launcher's list (offline ones too) with the presence the server announces.
+std::vector<online::FriendPresence> online_friend_list() {
+    std::vector<online::FriendPresence> live = g_online.friends();
+    if (!g_onl.social.known()) return live;
+    std::vector<online::FriendPresence> out;
+    for (const online::SocialFriend& f : g_onl.social.state().friends) {
+        online::FriendPresence p;
+        const auto it = std::find_if(live.begin(), live.end(), [&](const auto& l) { return l.character_id == f.character_id; });
+        if (it != live.end()) {
+            p = *it;
+        } else {
+            p.character_id = f.character_id;
+            p.online = f.online;
+            p.map_id = f.map_id;
+            p.channel_id = f.channel_id;
+        }
+        p.name = online::sanitize_chat_text(f.name, online::kMaxChatNameChars);
+        out.push_back(std::move(p));
+    }
+    std::stable_sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.online > b.online; });
+    return out;
+}
+
+std::string online_friend_where(const online::FriendPresence& f) {
+    if (!f.online) return L("Offline");
+    if (f.map_id && *f.map_id == g_online.map_id() && f.channel_id && *f.channel_id == g_online.channel_id()) return L("Here, on your map");
+    if (!f.channel_id) return L("Online");
+    char where[64];
+    std::snprintf(where, sizeof where, L("Online · channel %d"), int(*f.channel_id));
+    return where;
 }
 
 // What the online menu and the players overlay show.
@@ -5313,7 +5534,9 @@ ui::OnlinePanelData online_panel_data() {
     std::vector<Near> rows;
     auto add = [&](const online::RemotePlayerState& p) {
         if (local.has_coordinates && p.map_id != local.map_id && local.map_id != 0) return;
+        if (online_blocked(p.character_id)) return;
         Near n;
+        n.row.id = p.character_id;
         const float dx = p.render_x - local.x, dz = p.render_z - local.z;
         n.dist = local.has_coordinates ? std::sqrt(dx * dx + dz * dz) : 0;
         n.row.name = online::sanitize_chat_text(p.name, online::kMaxChatNameChars);
@@ -5331,21 +5554,32 @@ ui::OnlinePanelData online_panel_data() {
         std::snprintf(title, sizeof title, L("PLAYERS HERE · %d"), int(d.players.size()));
         d.players_title = title;
     }
-    for (const online::FriendPresence& f : g_online.friends()) {
+    d.can_add = g_onl.social.on();
+    for (const online::PartyInvite& i : g_online.party_invites()) {
+        if (!online_blocked(i.from_character_id)) d.requests.push_back({i.party_id, i.from_name, L("invites you to their group"), true});
+    }
+    for (const online::SocialRequest& r : g_onl.social.state().incoming) d.requests.push_back({r.id, r.name, L("wants to be your friend"), false});
+    if (const online::PartyState& party = g_online.party(); party.active()) {
+        for (const online::PartyMember& m : party.members) {
+            if (m.character_id == g_online.local_character_id()) continue;
+            ui::OnlinePlayerRow r;
+            r.id = m.character_id;
+            r.name = online::sanitize_chat_text(m.name, online::kMaxChatNameChars);
+            r.detail = m.character_id == party.leader_character_id ? L("Leader")
+                       : m.map_id == g_online.map_id() && m.channel_id == g_online.channel_id() ? L("Here, on your map") : "";
+            r.nearness = m.map_id == g_online.map_id() && m.channel_id == g_online.channel_id() ? 1.0f : 0.3f;
+            d.group.push_back(std::move(r));
+        }
+        char title[96];
+        std::snprintf(title, sizeof title, L("YOUR GROUP · %d of %d"), int(party.members.size()), int(online::kMaxPartyMembers));
+        d.group_title = title;
+    }
+    for (const online::FriendPresence& f : online_friend_list()) {
         ui::OnlineFriendRow r;
+        r.id = f.character_id;
         r.name = f.name.empty() ? L("A friend") : f.name;
         r.online = f.online;
-        if (!f.online) {
-            r.where = L("Offline");
-        } else if (f.map_id && *f.map_id == g_online.map_id() && f.channel_id && *f.channel_id == g_online.channel_id()) {
-            r.where = L("Here, on your map");
-        } else if (f.channel_id) {
-            char where[64];
-            std::snprintf(where, sizeof where, L("Online · channel %d"), int(*f.channel_id));
-            r.where = where;
-        } else {
-            r.where = L("Online");
-        }
+        r.where = online_friend_where(f);
         d.friends.push_back(std::move(r));
     }
     // The online save, as the launcher last told it.
@@ -5403,22 +5637,276 @@ ui::OnlinePanelData online_panel_data() {
     return d;
 }
 
-// The chat log as drawn: each line stays 12 s, then fades out.
+// A line as the chat shows it; the names of the private ones say who is on the other side.
+ui::OnlineChatLine online_chat_view_line(const online::ChatLogLine& l) {
+    ui::OnlineChatLine line;
+    if (const online::ChatKind kind = online::chat_kind_of(l); kind == online::ChatKind::Language) line.tag = l.tag;  // [FR]
+    else if (kind != online::ChatKind::System) line.tag = "[" + online_chat_name(kind) + "]";
+    line.name = l.from_name.empty() && !l.tag.empty() ? std::string(L("Player")) : l.from_name;
+    line.text = l.text;
+    line.own = l.own;
+    if (!l.own) line.from_id = l.from_character_id;
+    if (const auto* to = std::get_if<online::ChatChannelPrivate>(&l.channel); to && l.own) {
+        std::string name;
+        if (to->to_character_id == g_onl.private_id) name = g_onl.private_name;
+        for (const online::ChatLogLine& o : g_online.chat_log()) {
+            if (name.empty() && o.from_character_id == to->to_character_id) name = o.from_name;
+        }
+        for (const online::FriendPresence& f : online_friend_list()) {
+            if (name.empty() && f.character_id == to->to_character_id) name = f.name;
+        }
+        if (!name.empty()) line.name = online_text1(L("To %s"), name);
+    }
+    return line;
+}
+
+// The chat log while the chat is closed: each line stays 12 s, then fades out.
 std::vector<ui::OnlineChatLine> online_chat_lines(uint64_t now_ms) {
     constexpr uint64_t kStayMs = 12000, kFadeMs = 1500;
     std::vector<ui::OnlineChatLine> out;
     for (const online::ChatLogLine& l : g_online.chat_log()) {
         const uint64_t age = now_ms > l.at_ms ? now_ms - l.at_ms : 0;
-        ui::OnlineChatLine line;
-        line.alpha = age < kStayMs ? 1.0f : age < kStayMs + kFadeMs ? 1.0f - float(age - kStayMs) / kFadeMs : 0.0f;
-        if (line.alpha <= 0 && !g_onl.chat) continue;
-        line.tag = l.tag;
-        line.name = l.from_name.empty() && !l.tag.empty() ? std::string(L("Player")) : l.from_name;
-        line.text = l.text;
-        line.own = l.own;
+        if (age >= kStayMs + kFadeMs || !online_line_visible(l)) continue;
+        ui::OnlineChatLine line = online_chat_view_line(l);
+        line.alpha = age < kStayMs ? 1.0f : 1.0f - float(age - kStayMs) / kFadeMs;
         out.push_back(std::move(line));
     }
     return out;
+}
+
+// The open chat: its tabs, the chosen one's lines and who a private message goes to.
+ui::OnlineChatView online_chat_view(const std::vector<online::ChatKind>& kinds) {
+    using online::ChatKind;
+    ui::OnlineChatView v;
+    const ChatKind kind = g_onl.chat_kind;
+    if (kind == ChatKind::Private && g_onl.private_id.empty()) {  // whoever wrote last
+        for (const online::ChatLogLine& l : g_online.chat_log()) {
+            if (online::chat_kind_of(l) == kind && !l.own && online_line_visible(l)) {
+                g_onl.private_id = l.from_character_id;
+                g_onl.private_name = l.from_name;
+            }
+        }
+    }
+    for (const online::ChatLogLine& l : g_online.chat_log()) {
+        const ChatKind k = online::chat_kind_of(l);
+        // The game's own lines (saved, a friend online) show in the first tab.
+        if (k != kind && !(k == ChatKind::System && kind == ChatKind::Local)) continue;
+        if (online_line_visible(l)) v.lines.push_back(online_chat_view_line(l));
+    }
+    online_mark_read(kind);
+    for (const ChatKind k : kinds) {
+        if (k == kind) v.chosen = int(v.tabs.size());
+        v.tabs.push_back({online_chat_name(k), online_unread(k)});
+    }
+    v.hint = L("Say something…");
+    v.empty = L("No message here yet.");
+    if (kind == ChatKind::Private) {
+        if (g_onl.private_id.empty()) {
+            v.empty = L("Choose a player on the map or in the lists, then Message.");
+            v.can_write = false;
+            v.hint = L("Nobody chosen yet");
+        } else {
+            v.to = online_text1(L("To %s"), g_onl.private_name);
+        }
+    }
+    if (ui::last_input_is_gamepad()) v.quick = {L("Hello!"), L("Good game!"), L("Shall we play together?"), L("Thank you!"), L("See you later!")};
+    return v;
+}
+
+enum OnlineCardDo : int {
+    kCardMessage, kCardAdd, kCardAccept, kCardInvite, kCardKick, kCardRemove, kCardBlock, kCardReport,
+    kCardBack, kCardBlockYes, kCardRemoveYes, kCardReason  // + the reason's index
+};
+struct ReportReason {
+    const char *id, *text;
+};
+const std::array<ReportReason, 6>& report_reasons() {
+    static const std::array<ReportReason, 6> list = {{{"harassment", L("Insults or harassment")},
+                                                      {"chat", L("Spam or bad messages")},
+                                                      {"cheating", L("Cheating")},
+                                                      {"username", L("Offensive name")},
+                                                      {"impersonation", L("Pretends to be someone else")},
+                                                      {"other", L("Something else")}}};
+    return list;
+}
+
+ui::OnlineCard online_card_view() {
+    ui::OnlineCard c;
+    const std::string& id = g_onl.card_id;
+    const online::SocialState& social = g_onl.social.state();
+    const online::PartyState& party = g_online.party();
+    c.name = g_onl.card_name;
+    bool here = false, reachable = false, friend_already = false;
+    for (const online::RemotePlayerState& p : g_online.tracker().players()) {
+        if (p.character_id != id) continue;
+        here = reachable = true;
+        c.club = online::sanitize_chat_text(p.club_tag, 6);
+        const online::Ie1OverworldSnapshot& me = g_online.last_snapshot();
+        const float dx = p.render_x - me.x, dz = p.render_z - me.z;
+        c.where = p.busy ? L("Busy") : me.has_coordinates && p.map_id == me.map_id ? online_distance_text(std::sqrt(dx * dx + dz * dz)) : L("Online");
+    }
+    for (const online::FriendPresence& f : online_friend_list()) {
+        if (f.character_id != id) continue;
+        friend_already = true;
+        reachable = reachable || f.online;
+        const std::string where = here ? c.where : online_friend_where(f);
+        c.where = std::string(L("Friend")) + " · " + where;
+    }
+    bool in_group = false;
+    for (const online::PartyMember& m : party.members) in_group = in_group || m.character_id == id;
+    reachable = reachable || in_group;
+    if (in_group) c.where = c.where.empty() ? std::string(L("In your group")) : std::string(L("In your group")) + " · " + c.where;
+    if (c.where.empty()) c.where = L("Not on your map");
+
+    using Page = OnlineUi::CardPage;
+    auto add = [&](int action, const char* label, const char* icon = nullptr, bool danger = false) {
+        c.buttons.push_back({action, label, icon, danger});
+    };
+    if (g_onl.card_page == Page::Block) {
+        c.text = L("You will no longer see each other or receive messages from each other. You can undo this in the launcher.");
+        add(kCardBack, L("Cancel"));
+        add(kCardBlockYes, L("Block this player"), "lock", true);
+        return c;
+    }
+    if (g_onl.card_page == Page::Remove) {
+        c.text = L("You will no longer be friends.");
+        add(kCardBack, L("Cancel"));
+        add(kCardRemoveYes, L("Remove from friends"), "trash", true);
+        return c;
+    }
+    if (g_onl.card_page == Page::Report) {
+        c.text = L("What happened? A person reads each report; their last message is sent with it.");
+        for (size_t i = 0; i < report_reasons().size(); i++) add(kCardReason + int(i), report_reasons()[i].text);
+        add(kCardBack, L("Cancel"));
+        return c;
+    }
+    if (!g_online.chat_restricted_by_age()) add(kCardMessage, L("Send a message"), "globe");
+    if (g_onl.social.known() && !friend_already) {
+        const auto asked = [&](const std::vector<online::SocialRequest>& list) {
+            return std::any_of(list.begin(), list.end(), [&](const auto& r) { return r.character_id == id; });
+        };
+        if (asked(social.incoming)) add(kCardAccept, L("Accept the friend request"), "check");
+        else if (asked(social.outgoing)) c.text = L("Your friend request is waiting for an answer.");
+        else add(kCardAdd, L("Add to friends"), "check");
+    }
+    const bool leader = party.leader_character_id == g_online.local_character_id();
+    if (reachable && !in_group && (!party.active() || (leader && int(party.members.size()) < int(online::kMaxPartyMembers)))) {
+        add(kCardInvite, L("Invite to my group"), "play");
+    }
+    if (in_group && leader) add(kCardKick, L("Remove from the group"));
+    if (friend_already) add(kCardRemove, L("Remove from friends"), "trash");
+    if (g_onl.social.on()) {
+        add(kCardBlock, L("Block"), "lock");
+        add(kCardReport, L("Report"), "info");
+    }
+    if (c.buttons.empty()) c.text = L("Nothing to do with this player right now.");
+    return c;
+}
+
+void online_card_do(int action) {
+    using Page = OnlineUi::CardPage;
+    using online::SocialAction;
+    const std::string id = g_onl.card_id, name = g_onl.card_name;
+    auto page = [](Page p) { g_onl.card_page = p, g_onl.card_new = true; };
+    if (action == ui::kOnlineCardNone) return;
+    if (action == ui::kOnlineCardClose) return online_card_back();
+    if (action == kCardBack) return page(Page::Main);
+    if (action == kCardBlock) return page(Page::Block);
+    if (action == kCardRemove) return page(Page::Remove);
+    if (action == kCardReport) return page(Page::Report);
+    if (action == kCardMessage) {
+        g_onl.private_id = id;
+        g_onl.private_name = name;
+        g_onl.panel = false;
+        g_onl.chat = false;
+        g_onl.card = false;
+        ui::release_inputs();
+        g_onl.chat_kind_chosen = true;
+        online_open_chat();
+        g_onl.chat_kind = online::ChatKind::Private;
+        return;
+    }
+    if (action == kCardAdd) g_onl.social.ask({SocialAction::AddFriend, {}, id, name, {}, {}, {}});
+    if (action == kCardAccept) {
+        for (const online::SocialRequest& r : g_onl.social.state().incoming) {
+            if (r.character_id == id) return online_answer(std::string(r.id), false, true), online_close_card();
+        }
+    }
+    if (action == kCardInvite && g_online.invite_to_party(id)) online_toast(online_text1(L("Invitation sent to %s"), name), 0);
+    if (action == kCardKick) g_online.kick_from_party(id);
+    if (action == kCardRemoveYes) {
+        for (const online::SocialFriend& f : g_onl.social.state().friends) {
+            if (f.character_id == id) g_onl.social.ask({SocialAction::RemoveFriend, f.id, {}, name, {}, {}, {}});
+        }
+    }
+    if (action == kCardBlockYes) {
+        g_onl.blocked_now.push_back(id);
+        g_onl.social.ask({SocialAction::Block, {}, id, name, {}, {}, {}});
+        if (g_onl.private_id == id) g_onl.private_id.clear(), g_onl.private_name.clear();
+    }
+    if (action >= kCardReason && action < kCardReason + int(report_reasons().size())) {
+        online::SocialAsk ask{SocialAction::Report, {}, id, name, report_reasons()[size_t(action - kCardReason)].id, {}, {}};
+        static const char* const kNames[] = {"local", "language", "global", "private", "party", "club", ""};
+        for (const online::ChatLogLine& l : g_online.chat_log()) {  // the last one stays
+            if (l.from_character_id == id) ask.excerpt = l.text, ask.channel = kNames[size_t(online::chat_kind_of(l))];
+        }
+        g_onl.social.ask(std::move(ask));
+    }
+    online_close_card();
+}
+
+// What the launcher answered to an action, in the player's words.
+void online_social_done(const online::SocialDone& d) {
+    using online::SocialAction;
+    if (d.ok) {
+        switch (d.ask.action) {
+            case SocialAction::AddFriend: return online_toast(online_text1(L("Friend request sent to %s"), d.ask.name), 0);
+            case SocialAction::Accept: return online_toast(online_text1(L("You and %s are now friends"), d.ask.name), 0);
+            case SocialAction::Decline: return;
+            case SocialAction::RemoveFriend: return online_toast(online_text1(L("%s is no longer your friend"), d.ask.name), 1);
+            case SocialAction::Block: return online_toast(online_text1(L("%s is blocked"), d.ask.name), 1);
+            case SocialAction::Report: return online_toast(L("Report sent. Thank you."), 0);
+        }
+    }
+    NTR_LOG("[online] social action refused: %s\n", d.code.empty() ? "no answer" : d.code.c_str());
+    if (d.ask.action == SocialAction::Block) std::erase(g_onl.blocked_now, d.ask.character_id);
+    if (d.code == "rate_limited") return online_toast(L("Too many requests: wait a little, then try again."), 2);
+    if (d.code == "already_friends") return online_toast(online_text1(L("You and %s are now friends"), d.ask.name), 0);
+    if (d.code == "request_pending" || d.code == "already_requested") return online_toast(L("Your friend request is waiting for an answer."), 1);
+    if (d.code == "blocked") return online_toast(L("You cannot contact this player"), 2);
+    online_toast(L("That did not work. Try again in a moment."), 2);
+}
+
+// Friends, blocks and requests: read from the launcher, and the newest request put at the top.
+void online_social_tick(uint64_t now_ms) {
+    if (!g_onl.social_ready) {
+        g_onl.social_ready = true;
+        const char *url = std::getenv("NTR_ONLINE_SOCIAL_URL"), *key = std::getenv("NTR_ONLINE_TICKET_KEY");
+        if (url && key) g_onl.social.configure(url, key);
+        else NTR_LOG("[online] friends and blocks are managed in the launcher only\n");
+    }
+    g_onl.social.tick(now_ms);
+    for (const online::SocialDone& d : g_onl.social.take_done()) online_social_done(d);
+
+    constexpr uint64_t kShownMs = 30000;
+    g_onl.ask_id.clear();
+    for (const ui::OnlineRequestRow& r : online_panel_data().requests) {
+        const auto [it, fresh] = g_onl.asks_shown.try_emplace(r.id, now_ms);
+        if (!g_onl.ask_id.empty()) {  // one at a time: the next one waits its turn
+            if (fresh) g_onl.asks_shown.erase(it);
+            continue;
+        }
+        if (it->second == 0 || now_ms - it->second >= kShownMs) continue;
+        g_onl.ask_id = r.id;
+        g_onl.ask_group = r.group;
+        const double in = double(now_ms - it->second) / 250, out = double(it->second + kShownMs - now_ms) / 250;
+        const std::string key = bound_name(kBindOnlineFriends);
+        if (!g_onl.panel && !g_onl.card) {
+            ui::online_request_card(r, key.empty() ? "" : online_text1(L("or %s to answer"), key), float(std::clamp(std::min(in, out), 0.0, 1.0)), g_onl.ask_hit);
+        } else {
+            std::fill(std::begin(g_onl.ask_hit), std::end(g_onl.ask_hit), 0.0f);
+        }
+    }
 }
 
 // The automatic online save: a signal file each time the game has written its save (the
@@ -5468,7 +5956,8 @@ void online_save_tick() {
             online_save_write_signal(online::OnlineSaveReason::AutoSaved);
         } else {
             online_save_write_signal(online::OnlineSaveReason::GameSaved);
-            if (online_rules()) {
+            // Behind the loading card the file is only being set up: the player saved nothing.
+            if (online_rules() && !g_boot.start.loading()) {
                 g_online.add_system_chat_line(L("Game saved: your progress goes to the server."), online::steady_clock_ms());
             }
         }
@@ -5511,15 +6000,40 @@ void draw_online_ui(uint64_t now_ms) {
         else std::snprintf(line, sizeof line, L("%s is online."), name.c_str());
         g_online.add_system_chat_line(line, now_ms);
     }
-    std::vector<ui::OnlineChatLine> lines = online_chat_lines(now_ms);
-    // Chat over the game off (NTR_ONLINE_CHAT_BUBBLES=0): the players' lines show only while the
-    // chat line is open; the game's own lines (saved, a friend online) still show.
-    if (!g_online.player_prefs().chat_bubbles && !g_onl.chat) {
-        std::erase_if(lines, [](const ui::OnlineChatLine& l) { return !l.tag.empty(); });
+    // The other players' names, over the picture and under everything else.
+    if (g_online.player_prefs().show_names) {
+        int iw, ih;
+        logical_size(iw, ih);
+        const SDL_FRect small = g_video.overlay ? overlay_small_rect(float(iw), float(ih)) : SDL_FRect{};
+        for (const auto& t : g_remote.tags) {
+            if (g_video.overlay && inside(small, t.x, t.head_y)) continue;
+            bool friendly = false;
+            for (const online::SocialFriend& f : g_onl.social.state().friends) friendly = friendly || f.character_id == t.id;
+            for (const online::PartyMember& m : g_online.party().members) friendly = friendly || m.character_id == t.id;
+            ui::online_name_tag(t.name.c_str(), t.x, t.head_y, t.unit, friendly);
+        }
     }
-    if (!g_onl.panel) ui::online_chat_log(lines, g_onl.chat);
-    if (g_onl.players_held && !g_onl.panel && !g_onl.chat) ui::online_players_overlay(online_panel_data());
-    if (g_onl.panel) {
+    online_social_tick(now_ms);
+    if (!g_onl.toast.empty() && g_onl.ask_id.empty()) {
+        const double age = double(now_ms - g_onl.toast_ms) / 1000;
+        if (age > 4) g_onl.toast.clear();
+        else ui::online_toast(g_onl.toast.c_str(), g_onl.toast_tone, float(std::clamp(std::min(age, 4 - age) / 0.25, 0.0, 1.0)));
+    }
+    if (!g_onl.chat) {
+        std::vector<ui::OnlineChatLine> lines = online_chat_lines(now_ms);
+        // Chat over the game off (NTR_ONLINE_CHAT_BUBBLES=0): the players' lines show only while
+        // the chat is open; the game's own lines (saved, a friend online) still show.
+        if (!g_online.player_prefs().chat_bubbles) {
+            std::erase_if(lines, [](const ui::OnlineChatLine& l) { return !l.tag.empty(); });
+        }
+        int unread = 0;
+        for (const online::ChatKind kind : {online::ChatKind::Private, online::ChatKind::Group, online::ChatKind::Club}) {
+            if (online_chat_has(kind)) unread += online_unread(kind);
+        }
+        if (!g_onl.panel) ui::online_chat_log(lines, unread, bound_name(kBindOnlineChat), g_online.last_snapshot().busy);
+    }
+    if (g_onl.players_held && now_ms - g_onl.players_since_ms >= 150 && !online_ui_captures()) ui::online_players_overlay(online_panel_data());
+    if (g_onl.panel && !g_onl.card) {
         static ui::SettingsOptions opts;
         static uint64_t opts_frame = 0;
         if (g_onl.opts_stale || g_clock.frame - opts_frame > 30) {
@@ -5529,32 +6043,66 @@ void draw_online_ui(uint64_t now_ms) {
             opts.online = true;
             opts_frame = g_clock.frame;
         }
-        const ui::OnlinePanelAction act = ui::online_panel(g_app.config, g_app.config_path, opts, online_panel_data(), g_onl.tab);
-        if (act == ui::OnlinePanelAction::Close) online_close_panel();
-        if (act == ui::OnlinePanelAction::Quit) g_onl.quit = true;
-    }
-    if (g_onl.chat) {
-        std::string text;
-        const std::string channel = online_chat_channel_name(g_onl.chat_channel);
-        const ui::ChatInputResult r = ui::online_chat_input(channel.c_str(), L("Say something…"), text, g_onl.chat_focus);
-        g_onl.chat_focus = false;
-        switch (r) {
-            case ui::ChatInputResult::Send: {
-                const std::string clean = online::sanitize_chat_text(text);
-                if (!clean.empty()) g_online.send_chat(online_chat_channel(g_onl.chat_channel), clean);
-                online_close_chat();
+        const ui::OnlinePanelData data = online_panel_data();
+        const ui::OnlinePanelResult r = ui::online_panel(g_app.config, g_app.config_path, opts, data, g_onl.tab);
+        switch (r.action) {
+            case ui::OnlinePanelAction::None: break;
+            case ui::OnlinePanelAction::Close: online_close_panel(); break;
+            case ui::OnlinePanelAction::Quit: g_onl.quit = true; break;
+            case ui::OnlinePanelAction::Accept:
+            case ui::OnlinePanelAction::Decline: online_answer(r.id, r.group, r.action == ui::OnlinePanelAction::Accept); break;
+            case ui::OnlinePanelAction::LeaveGroup: g_online.leave_party(); break;
+            case ui::OnlinePanelAction::OpenPlayer: {
+                std::string name;
+                for (const auto* rows : {&data.players, &data.group}) {
+                    for (const ui::OnlinePlayerRow& p : *rows) {
+                        if (p.id == r.id) name = p.name;
+                    }
+                }
+                for (const ui::OnlineFriendRow& f : data.friends) {
+                    if (f.id == r.id) name = f.name;
+                }
+                online_open_card(r.id, name);
                 break;
             }
-            case ui::ChatInputResult::NextChannel:
-                g_onl.chat_channel = (g_onl.chat_channel + 1) % 3;
-                if (g_onl.chat_channel == 2 && g_online.chat_restricted_by_age()) g_onl.chat_channel = 0;
-                break;
-            case ui::ChatInputResult::Cancel:
-                online_close_chat();
-                break;
-            case ui::ChatInputResult::None:
-                break;
         }
+    }
+    if (g_onl.chat) {
+        const std::vector<online::ChatKind> kinds = online_chat_kinds();
+        if (!online_chat_has(g_onl.chat_kind)) g_onl.chat_kind = online::ChatKind::Local;  // the group is over
+        const ui::OnlineChatView view = online_chat_view(kinds);
+        const ui::OnlineChatResult r = ui::online_chat(view, g_onl.chat_focus && !g_onl.card, !g_onl.card);
+        if (!g_onl.card) g_onl.chat_focus = false;
+        switch (r.kind) {
+            case ui::OnlineChatResult::Kind::Send: {
+                const std::string clean = online::sanitize_chat_text(r.text);
+                if (clean.empty()) {  // Enter on an empty line: back to the game
+                    online_close_chat();
+                } else {
+                    g_online.send_chat(online_chat_channel(g_onl.chat_kind), clean);
+                    g_onl.chat_focus = true;  // the conversation goes on; Escape gives the game back
+                }
+                break;
+            }
+            case ui::OnlineChatResult::Kind::Tab:
+                g_onl.chat_kind = kinds[size_t(std::clamp(r.tab, 0, int(kinds.size()) - 1))];
+                g_onl.chat_focus = true;
+                break;
+            case ui::OnlineChatResult::Kind::OpenPlayer: {
+                std::string name;
+                for (const online::ChatLogLine& l : g_online.chat_log()) {
+                    if (l.from_character_id == r.text) name = l.from_name;
+                }
+                online_open_card(r.text, name);
+                break;
+            }
+            case ui::OnlineChatResult::Kind::Cancel: online_close_chat(); break;
+            case ui::OnlineChatResult::Kind::None: break;
+        }
+    }
+    if (g_onl.card) {
+        const bool fresh = std::exchange(g_onl.card_new, false);
+        online_card_do(ui::online_card(online_card_view(), fresh));
     }
 }
 
@@ -7437,9 +7985,10 @@ void end_windowed_frame() {
         g_in.want_pause = false;
         if (g_in.want_menu) {
             g_in.want_menu = false;
-            if (g_onl.panel) online_close_panel();
+            if (g_onl.card) online_card_back();
+            else if (g_onl.panel) online_close_panel();
             else if (g_onl.chat) online_close_chat();
-            else online_open_panel(ui::OnlineTab::Settings);
+            else online_open_panel(ui::OnlineTab::Players);
         }
         online_ui_frame_end();
     } else {

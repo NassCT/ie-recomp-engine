@@ -24,7 +24,9 @@ struct OnlineStartAddresses {
     uint32_t main_init_fn = 0;
     uint32_t switch_mode_fn = 0;
     uint32_t menu_item_fn = 0;   // overlay 0: the field menu's item under the stylus, 0 for none
+    uint32_t event_run_fn = 0;   // overlay 15, IE1: runs one command of an event script (vm, step, result), 0 for none
     // Called.
+    uint32_t event_skip_fn = 0;  // overlay 15, IE1: what a command it does not know does: nothing, done
     uint32_t set_black_fn = 0;  // overlay 15: (screen)
     uint32_t alloc_buffer_fn = 0, apply_fn = 0;
     uint32_t place_mode_fn = 0;    // how the field places the player: 8, where the save says
@@ -57,6 +59,27 @@ inline constexpr int kFadeBlack = -0x100;
 // A character's name in the game's one-byte letters: at most kPlayerNameBytes, a letter the
 // cartridge's font does not have is left out (é, ñ, ü... are there). Empty when nothing is left.
 std::vector<uint8_t> online_player_name(std::string_view utf8);
+
+// The event script commands of the cartridge's notices, which the opening of a new game (IE1's
+// script 92010100) shows before its movie: pictures, waits for a button, then the movie.
+inline constexpr uint16_t kEventShowPicture = 0x2001, kEventHidePicture = 0x2002, kEventWait = 0x3002, kEventMovie = 0x3010;
+
+// True when the command `at` and those after it are only pictures and waits up to a movie: the
+// notices. `opcode(k)`: the opcode k commands further, 0 when there is none.
+template <class Opcode>
+bool online_start_notice(Opcode&& opcode) {
+    constexpr int kMost = 16;  // the game has 7
+    const uint16_t first = opcode(0);
+    if (first != kEventShowPicture && first != kEventHidePicture && first != kEventWait) return false;
+    bool hidden = false;  // a wait alone before a movie is not a notice
+    for (int k = 0; k < kMost; k++) {
+        const uint16_t op = opcode(k);
+        if (op == kEventMovie) return hidden;
+        if (op == kEventHidePicture) hidden = true;
+        else if (op != kEventShowPicture && op != kEventWait) return false;
+    }
+    return false;
+}
 
 // The loading card: from the moment the world is asked for until the story mode lights the
 // screens again. Pure, one step a frame.

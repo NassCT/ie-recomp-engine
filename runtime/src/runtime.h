@@ -162,7 +162,8 @@ bool gpu3d_pending_polygon(size_t index, Gpu3dPolygonView& out);
 // host_tex is non-zero, the texture taken from that host texture (with `teximage` for its size
 // and format). Clipped and culled like a polygon of the game. False when nothing was added.
 bool gpu3d_clone_pending_polygon(size_t index, const int32_t clip_delta[4], const float* u, const float* v,
-                                 int uv_count, uint16_t host_tex, uint32_t teximage);
+                                 int uv_count, uint16_t host_tex, uint32_t teximage,
+                                 int alpha = 31);
 // Draws polygon `index` itself (not a copy) with a host texture and these texture coordinates
 // (uv_count must be its vertex count): the local player's online avatar. False when refused.
 bool gpu3d_retexture_pending_polygon(size_t index, const float* u, const float* v, int uv_count, uint16_t host_tex);

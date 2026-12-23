@@ -41,7 +41,7 @@ inline constexpr size_t kMaxHudNoticeChars = 72;     // Single-line SDL debug te
 inline constexpr uint64_t kDefaultNoticeTtlMs = 5000;
 inline constexpr size_t kMaxChatLineChars = 300;      // The server's limit for one message
 inline constexpr size_t kMaxChatNameChars = 24;
-inline constexpr size_t kMaxChatLogLines = 60;        // Lines kept for the chat log
+inline constexpr size_t kMaxChatLogLines = 60;        // Lines kept for the chat log, per kind of channel
 inline constexpr size_t kMaxFriendEntries = 200;
 inline constexpr size_t kMaxFriendOnlineNotices = 8;  // "X is online" lines waiting for the host
 inline constexpr size_t kDefaultMaxMessagesPerTick = 64;
@@ -244,7 +244,8 @@ struct Ie1RemoteMarker {
     float facing_dy = 0.0f;
     uint8_t anim = 0;          // 0 idle, 1 walk, 2 run
     bool busy = false;
-    std::string name;          // Printable ASCII (sanitize_hud_text)
+    std::string character_id;  // whose card a click on the player opens
+    std::string name;          // as the chat shows it (sanitize_chat_text)
     float world_x = 0.0f, world_y = 0.0f, world_z = 0.0f;  // feet, world units
 };
 
@@ -464,6 +465,28 @@ struct ChatLogLine {
     std::string from_name;
     std::string text;
     bool own = false;          // Sent by this player (the server routes it back to its sender)
+};
+
+// The chat's tabs (docs/online/IE1-SOCIAL.md): each kind of channel keeps its own last lines, so a
+// busy world chat never pushes a private message out. System: the game's own lines.
+enum class ChatKind : uint8_t { Local, Language, World, Private, Group, Club, System };
+ChatKind chat_kind_of(const ChatLogLine& line) noexcept;
+
+// A group invitation not answered yet.
+struct PartyInvite {
+    std::string party_id;
+    std::string from_character_id;
+    std::string from_name;
+    uint64_t at_ms = 0;
+};
+inline constexpr size_t kMaxPartyInvites = 5;
+
+// The player's group, from the server's party_updated events (no members: not in a group).
+struct PartyState {
+    std::string party_id;
+    std::string leader_character_id;
+    std::vector<PartyMember> members;
+    bool active() const noexcept { return !party_id.empty(); }
 };
 
 // A friend's presence, from the server's friend_status_changed events.
@@ -692,6 +715,13 @@ public:
     const std::vector<ChatLogLine>& chat_log() const noexcept { return chat_log_; }
     // The friends the server told about (online first, then by name); at most kMaxFriendEntries.
     std::vector<FriendPresence> friends() const;
+    // The group (server party_* messages; docs/online/IE1-SOCIAL.md).
+    const PartyState& party() const noexcept { return party_; }
+    const std::vector<PartyInvite>& party_invites() const noexcept { return party_invites_; }
+    bool invite_to_party(std::string character_id);
+    bool respond_party_invite(const std::string& party_id, bool accept);
+    bool leave_party();
+    bool kick_from_party(std::string character_id);  // the leader only
     // Appends a line written by the host (no channel tag, no sender): "Game saved"...
     void add_system_chat_line(std::string text, uint64_t now_ms);
 
@@ -757,6 +787,8 @@ private:
     std::vector<FriendPresence> friends_;
     OnlinePlayerPrefs prefs_;
     std::vector<std::string> friend_online_notices_;
+    PartyState party_;
+    std::vector<PartyInvite> party_invites_;
 
     // Reconnection (NTR_ONLINE_TICKET_URL / NTR_ONLINE_TICKET_KEY from the launcher).
     void tick_reconnect(uint64_t now_ms);

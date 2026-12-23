@@ -5392,24 +5392,24 @@ OnlineStats OnlineBridge::stats() const noexcept {
 
 // --- Fresh tickets from the launcher (reconnection without a restart) ---------------------
 
-TicketFetchResult fetch_launcher_ticket(std::string_view url, std::string_view key, std::string& ticket_out,
-                                        uint32_t timeout_ms) {
-    ticket_out.clear();
-    // Loopback http:// only (the launcher's own tunnel): the key and the ticket never leave the PC.
+LauncherAnswer launcher_request(std::string_view url, std::string_view key, std::string_view body, uint32_t timeout_ms,
+                                size_t max_answer) {
+    LauncherAnswer out;
+    // Loopback http:// only (the launcher's own tunnel): the key and the answer never leave the PC.
     constexpr std::string_view kHttp = "http://";
-    if (url.substr(0, kHttp.size()) != kHttp || key.empty() || key.size() > 256 || !is_printable_ascii(key)) {
-        return TicketFetchResult::Unavailable;
-    }
+    if (url.substr(0, kHttp.size()) != kHttp || key.empty() || key.size() > 256 || !is_printable_ascii(key)) return out;
     ParsedServerUrl parsed;
     if (!parse_and_validate_server_url(std::string("ws://").append(url.substr(kHttp.size())), parsed) ||
         parsed.use_tls || !parsed.is_loopback) {
-        return TicketFetchResult::Unavailable;
+        return out;
     }
     PlainSocketTransport t;
-    if (!t.connect(parsed, timeout_ms)) return TicketFetchResult::Unavailable;
-    std::string req = "GET " + parsed.path + " HTTP/1.1\r\nHost: " + parsed.host_header +
-                      "\r\nAuthorization: Bearer " + std::string(key) +
-                      "\r\nAccept: application/json\r\nConnection: close\r\n\r\n";
+    if (!t.connect(parsed, timeout_ms)) return out;
+    std::string req = std::string(body.empty() ? "GET " : "POST ") + parsed.path + " HTTP/1.1\r\nHost: " + parsed.host_header +
+                      "\r\nAuthorization: Bearer " + std::string(key) + "\r\nAccept: application/json\r\n";
+    if (!body.empty()) req += "Content-Type: application/json\r\nContent-Length: " + std::to_string(body.size()) + "\r\n";
+    req += "Connection: close\r\n\r\n";
+    req += body;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
     auto left_ms = [&]() -> uint32_t {
         const auto now = std::chrono::steady_clock::now();
@@ -5423,11 +5423,11 @@ TicketFetchResult fetch_launcher_ticket(std::string_view url, std::string_view k
                                                         req.size() - sent, n);
         if (r == TransportIoResult::Ok) {
             sent += n;
-        } else if (r == TransportIoResult::WouldBlock) {
-            if (left_ms() == 0) return TicketFetchResult::Unavailable;
+        } else if (r == TransportIoResult::WouldBlock && left_ms() > 0) {
             t.poll_ready(std::min<uint32_t>(left_ms(), 100), true);
         } else {
-            return TicketFetchResult::Unavailable;
+            secure_zero(req.data(), req.size());
+            return out;
         }
     }
     secure_zero(req.data(), req.size());
@@ -5438,9 +5438,9 @@ TicketFetchResult fetch_launcher_ticket(std::string_view url, std::string_view k
         const TransportIoResult r = t.read_nonblocking(buf, sizeof buf, n);
         if (r == TransportIoResult::Ok) {
             resp.append(reinterpret_cast<const char*>(buf), n);
-            if (resp.size() > 16 * 1024) return TicketFetchResult::Unavailable;
+            if (resp.size() > max_answer) return out;
         } else if (r == TransportIoResult::WouldBlock) {
-            if (left_ms() == 0) return TicketFetchResult::Unavailable;
+            if (left_ms() == 0) return out;
             t.poll_ready(std::min<uint32_t>(left_ms(), 100), false);
         } else {
             break;  // closed: the whole answer is in
@@ -5448,19 +5448,27 @@ TicketFetchResult fetch_launcher_ticket(std::string_view url, std::string_view k
     }
     t.close();
     const size_t head_end = resp.find("\r\n\r\n");
-    if (head_end == std::string::npos || resp.compare(0, 9, "HTTP/1.1 ") != 0 || resp.size() < 12) {
-        return TicketFetchResult::Unavailable;
+    if (head_end != std::string::npos && resp.compare(0, 9, "HTTP/1.1 ") == 0 && resp.size() >= 12) {
+        out.status = std::atoi(resp.substr(9, 3).c_str());
+        out.body = resp.substr(head_end + 4);
     }
-    const int status = std::atoi(resp.substr(9, 3).c_str());
-    const std::string_view body = std::string_view(resp).substr(head_end + 4);
+    secure_zero(resp.data(), resp.size());
+    secure_zero(buf, sizeof buf);
+    return out;
+}
+
+TicketFetchResult fetch_launcher_ticket(std::string_view url, std::string_view key, std::string& ticket_out,
+                                        uint32_t timeout_ms) {
+    ticket_out.clear();
+    LauncherAnswer answer = launcher_request(url, key, {}, timeout_ms, 16 * 1024);
     TicketFetchResult result = TicketFetchResult::Unavailable;
-    if (status == 202) {
+    if (answer.status == 202) {
         result = TicketFetchResult::Queued;  // the server is full: the launcher keeps the place
-    } else if (status == 401 || status == 403) {
+    } else if (answer.status == 401 || answer.status == 403) {
         result = TicketFetchResult::Refused;  // signed out, banned, or a wrong key
-    } else if (status == 200) {
+    } else if (answer.status == 200) {
         JsonVal root;
-        JsonParser parser(body);
+        JsonParser parser(answer.body);
         std::string ticket;
         if (parser.parse(root) && root.kind == JsonVal::Kind::Object && req_string(root, "ticket", ticket) &&
             is_valid_ticket(ticket)) {
@@ -5468,8 +5476,87 @@ TicketFetchResult fetch_launcher_ticket(std::string_view url, std::string_view k
             result = TicketFetchResult::Ok;
         }
     }
-    secure_zero(resp.data(), resp.size());
+    if (!answer.body.empty()) secure_zero(answer.body.data(), answer.body.size());
     return result;
+}
+
+bool parse_social_state(std::string_view json, SocialState& out) {
+    JsonVal root;
+    JsonParser parser(json);
+    if (!parser.parse(root) || root.kind != JsonVal::Kind::Object) return false;
+    SocialState st;
+    auto list = [&](const char* key, auto&& each) {
+        const JsonVal* v = root.find(key);
+        if (!v || v->kind != JsonVal::Kind::Array) return;
+        size_t n = 0;
+        for (const JsonVal& e : v->arr) {
+            if (n++ >= kMaxSocialEntries) break;
+            each(e);
+        }
+    };
+    list("friends", [&](const JsonVal& e) {
+        SocialFriend f;
+        if (req_string(e, "id", f.id) && req_string(e, "character_id", f.character_id) && req_string(e, "name", f.name) &&
+            opt_bool(e, "online", false, f.online) && opt_nullable_uint(e, "map_id", f.map_id) &&
+            opt_nullable_uint(e, "channel_id", f.channel_id)) {
+            st.friends.push_back(std::move(f));
+        }
+    });
+    auto requests = [&](const char* key, std::vector<SocialRequest>& to) {
+        list(key, [&](const JsonVal& e) {
+            SocialRequest r;
+            if (req_string(e, "id", r.id) && req_string(e, "character_id", r.character_id) && req_string(e, "name", r.name)) {
+                to.push_back(std::move(r));
+            }
+        });
+    };
+    requests("incoming_requests", st.incoming);
+    requests("outgoing_requests", st.outgoing);
+    if (const JsonVal* c = root.find("club"); c && c->kind == JsonVal::Kind::Object) {
+        SocialClub club;
+        if (req_string(*c, "id", club.id) && req_string(*c, "name", club.name) && req_string(*c, "tag", club.tag)) {
+            st.club = std::move(club);
+        }
+    }
+    list("blocked", [&](const JsonVal& e) {
+        if (e.kind == JsonVal::Kind::String) st.blocked.push_back(e.str);
+    });
+    out = std::move(st);
+    return true;
+}
+
+std::string social_error_code(std::string_view json) {
+    JsonVal root;
+    JsonParser parser(json);
+    if (!parser.parse(root) || root.kind != JsonVal::Kind::Object) return {};
+    const JsonVal* e = root.find("error");
+    std::string code;
+    if (e && e->kind == JsonVal::Kind::Object && req_string(*e, "code", code)) return code;
+    req_string(root, "code", code);
+    return code;
+}
+
+std::string social_ask_json(const SocialAsk& ask) {
+    static constexpr const char* kActions[] = {"friend", "accept", "decline", "remove", "block", "report"};
+    JsonWriter w;
+    w.begin_obj();
+    w.key("action");
+    w.write_string(kActions[size_t(ask.action)]);
+    auto field = [&](const char* key, const std::string& value) {
+        if (value.empty()) return;
+        w.comma();
+        w.key(key);
+        w.write_string(value);
+    };
+    field("id", ask.id);
+    field("character_id", ask.character_id);
+    if (ask.action == SocialAction::Report) {
+        field("category", ask.category);
+        field("excerpt", ask.excerpt);
+        field("channel", ask.channel);
+    }
+    w.end_obj();
+    return w.ok() ? w.str() : std::string();
 }
 
 }  // namespace ntr::online

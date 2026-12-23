@@ -71,7 +71,10 @@ with the BSS shift (`online_start_addresses`). Only `YEEF` and IE2 `BEEF` were r
    then the story mode is asked for. The screens stay black under the card.
 4. **A new character**: the same steps as « Nouvelle partie » after its name screen, with the name
    the server gave (20 letters of the game's alphabet; up to 15 s are given to the server, then
-   « Player » until the name comes). The opening then plays as in Solo. Nothing is sent to the
+   « Player » until the name comes). The opening then plays as in Solo, without the cartridge's two
+   notices (« Ce jeu est une œuvre de fiction », « N'essayez pas de les reproduire »): the event
+   script 92010100 shows them as pictures with a wait for a button before its movie, and those
+   commands do nothing online (`on_event_command`; no other script of IE1 has such a group). IE2: not done. Nothing is sent to the
    server until something was saved.
 5. **The card** « Entrée dans le monde » stays until the story mode lights both screens again (or
    one, for a second). Buttons, stylus and bot input do not reach the game meanwhile. After 40 s

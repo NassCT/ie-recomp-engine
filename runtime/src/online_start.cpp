@@ -1,6 +1,6 @@
 // The online start, guest side (ntr/online_start.h, docs/online/IE1-ONLINE-BOOT.md).
 //
-// Three of the game's routines are hooked (mod_hooks.h), online only, before any mod:
+// Four of the game's routines are hooked (mod_hooks.h), online only, before any mod:
 //  - the application's start: it sets everything up as usual, but the mode it would open (the
 //    title) is not opened. The game is kept as it is then (savestate.cpp, fresh_state), our save
 //    state is put in the game's variables and the story mode is opened: no title code has run.
@@ -9,6 +9,8 @@
 //    console reset (a lost match) does the same (host_request_reset): the window and the
 //    connection stay, and nothing of the match is left in memory.
 //  - the field menu's choice: « Save » asks for our own automatic save.
+//  - the event scripts' commands (IE1): the cartridge's notices (« This game is a work of
+//    fiction »), which the opening of a new game shows before its movie, are passed over.
 // The save is read from our own copy in memory (card_save_data): the game's file screens, its
 // « load » routine and the backup chip have no part in it.
 #include "online_start.h"
@@ -184,6 +186,25 @@ int on_menu_item(IeHookCall* hook, void*) {
     return IE_HOOK_CONTINUE;
 }
 
+// One command of an event script. The notices' commands do nothing: the card stays until the movie.
+int on_event_command(IeHookCall* hook, void*) {
+    Cpu& c = *reinterpret_cast<Cpu*>(hook->cpu);
+    const uint32_t vm = c.r[0], step = c.r[1], result = c.r[2];
+    uint32_t record = rd32(step);
+    int at = 0;
+    const bool notice = online::online_start_notice([&](int k) -> uint16_t {
+        for (; at < k; at++) {
+            const uint32_t size = rd16(record + 2);
+            if (size < 8 || size > 0x100) return 0;
+            record += size;
+        }
+        return rd16(record + 4);
+    });
+    if (notice) c.r[0] = call(c, g_at.event_skip_fn, vm, step, result);
+    else modhooks::call_original(hook);
+    return IE_HOOK_CONTINUE;
+}
+
 bool hook(uint32_t address, const char* module, IeHookFn fn) {
     char where[32];
     std::snprintf(where, sizeof where, "%s0x%08x", module, address);
@@ -213,6 +234,7 @@ void online_start_install_hooks() {
     g_at = online::online_start_addresses(cart);
     if (hook(g_at.main_init_fn, "", on_main_init) && hook(g_at.switch_mode_fn, "", on_switch_mode) &&
         hook(g_at.menu_item_fn, "ov000:", on_menu_item)) {
+        if (g_at.event_run_fn != 0) hook(g_at.event_run_fn, "ov015:", on_event_command);
         return;
     }
     NTR_LOG("[online] start: this version of the game cannot open straight in the world\n");

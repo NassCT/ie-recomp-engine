@@ -60,7 +60,6 @@ Slow down
 Wait a few seconds before sending another message.	
 Chat unavailable	
 Global and private chat are closed to players under 16. Party and club chat stay open.	
-Global	
 Local	
 Right here	
 Close by	
@@ -713,7 +712,6 @@ Spectating ended
 Player disconnected: %s s to come back	
 Player reconnected	
 Match resumed (%s-%s)	
-Party invite from %s	
 Trade completed	
 Trade cancelled	
 3D drawn by	
@@ -725,6 +723,74 @@ Supersampling
 True anti-aliasing: the 3D is drawn 2, 3 or 4 times finer each way, then averaged. The most work for the graphics card.	
 True anti-aliasing. Only when the graphics card draws the 3D.	
 To do in a scene with 3D (a town, a match): draws it with the processor and with the graphics card, and notes the times and the differences. The game stands still for some fifteen seconds, then keep playing for ten. The result is copied, ready to paste in a message, and kept in a file.	
+World	
+Private	
+Group	
+Club	
+invites you to their group	
+wants to be your friend	
+Leader	
+YOUR GROUP · %d of %d	
+To %s	
+No message here yet.	
+Choose a player on the map or in the lists, then Message.	
+Nobody chosen yet	
+Hello!	
+Good game!	
+Shall we play together?	
+Thank you!	
+See you later!	
+Insults or harassment	
+Spam or bad messages	
+Cheating	
+Offensive name	
+Pretends to be someone else	
+Something else	
+Friend	
+In your group	
+Not on your map	
+You will no longer see each other or receive messages from each other. You can undo this in the launcher.	
+Block this player	
+You will no longer be friends.	
+Remove from friends	
+What happened? A person reads each report; their last message is sent with it.	
+Send a message	
+Accept the friend request	
+Your friend request is waiting for an answer.	
+Add to friends	
+Invite to my group	
+Remove from the group	
+Block	
+Report	
+Nothing to do with this player right now.	
+Invitation sent to %s	
+Friend request sent to %s	
+You and %s are now friends	
+%s is no longer your friend	
+%s is blocked	
+Report sent. Thank you.	
+Too many requests: wait a little, then try again.	
+You cannot contact this player	
+That did not work. Try again in a moment.	
+or %s to answer	
+This player is no longer online	
+This player plays another game	
+The group is full	
+This player is already in a group	
+Leave your group first	
+Only the group's leader can do that	
+This invitation is over	
+You are no longer in the group	
+You are no longer in this club	
+%s joined your group	
+Your group is over	
+WAITING FOR YOUR ANSWER	
+Accept	
+Decline	
+Leave the group	
+No friend yet. Choose a player on the map or in the Players tab to add them; you can also add a friend by name in the launcher.	
+%d new message	
+%d new messages	
 Mods off online: %s. Everyone plays the same game.	
 The game's data is not the one of the original cartridge, so the game did not start online.	
 The game package was changed or is damaged. Delete it, then prepare the game again from your cartridge. Your online progress is safe.	

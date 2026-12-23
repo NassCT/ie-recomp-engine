@@ -112,6 +112,7 @@ add_library(ntr-runtime STATIC
     src/ie1_online_hooks.cpp
     src/ie2_online_hooks.cpp
     src/online_session.cpp
+    src/online_social.cpp
     src/online_start.cpp
     src/online_start_state.cpp
     src/online_state.cpp

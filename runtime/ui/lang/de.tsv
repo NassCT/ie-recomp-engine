@@ -399,7 +399,6 @@ In the queue	In der Warteschlange
 Connecting…	Verbinden…
 Connection lost	Verbindung verloren
 ONLINE	ONLINE
-Global	Global
 Local	Lokal
 Right here	Direkt hier
 Close by	In der Nähe
@@ -670,9 +669,76 @@ Spectating ended	Zuschauen beendet
 Player disconnected: %s s to come back	Spieler getrennt: %s s zum Zurückkehren
 Player reconnected	Spieler wieder verbunden
 Match resumed (%s-%s)	Spiel fortgesetzt (%s-%s)
-Party invite from %s	%s lädt dich in die Gruppe ein
 Trade completed	Tausch abgeschlossen
 Trade cancelled	Tausch abgebrochen
+World	Welt
+Private	Privat
+Group	Gruppe
+Club	Club
+invites you to their group	lädt dich in die Gruppe ein
+wants to be your friend	möchte mit dir befreundet sein
+Leader	Anführer
+YOUR GROUP · %d of %d	DEINE GRUPPE · %d von %d
+To %s	An %s
+No message here yet.	Hier gibt es noch keine Nachricht.
+Choose a player on the map or in the lists, then Message.	Wähle jemanden auf der Karte oder in den Listen und dann „Nachricht senden“.
+Nobody chosen yet	Noch niemand ausgewählt
+Hello!	Hallo!
+Good game!	Gutes Spiel!
+Shall we play together?	Spielen wir zusammen?
+Thank you!	Danke!
+See you later!	Bis später!
+Insults or harassment	Beleidigung oder Belästigung
+Spam or bad messages	Spam oder üble Nachrichten
+Cheating	Schummeln
+Offensive name	Anstößiger Name
+Pretends to be someone else	Gibt sich als jemand anderes aus
+Something else	Etwas anderes
+Friend	Befreundet
+In your group	In deiner Gruppe
+Not on your map	Nicht auf deiner Karte
+You will no longer see each other or receive messages from each other. You can undo this in the launcher.	Ihr seht euch nicht mehr und bekommt keine Nachrichten voneinander. Im Launcher kannst du das rückgängig machen.
+Block this player	Spieler blockieren
+You will no longer be friends.	Ihr seid dann nicht mehr befreundet.
+Remove from friends	Aus Freunden entfernen
+What happened? A person reads each report; their last message is sent with it.	Was ist passiert? Jede Meldung wird von einem Menschen gelesen; die letzte Nachricht wird mitgeschickt.
+Send a message	Nachricht senden
+Accept the friend request	Freundschaftsanfrage annehmen
+Your friend request is waiting for an answer.	Deine Freundschaftsanfrage wartet auf eine Antwort.
+Add to friends	Als Freund hinzufügen
+Invite to my group	In meine Gruppe einladen
+Remove from the group	Aus der Gruppe entfernen
+Block	Blockieren
+Report	Melden
+Nothing to do with this player right now.	Mit dieser Person ist gerade nichts möglich.
+Invitation sent to %s	Einladung an %s gesendet
+Friend request sent to %s	Freundschaftsanfrage an %s gesendet
+You and %s are now friends	Du und %s seid jetzt befreundet
+%s is no longer your friend	%s ist nicht mehr mit dir befreundet
+%s is blocked	%s ist blockiert
+Report sent. Thank you.	Meldung gesendet. Danke.
+Too many requests: wait a little, then try again.	Zu viele Anfragen: Warte kurz und versuch es noch einmal.
+You cannot contact this player	Du kannst diese Person nicht kontaktieren
+That did not work. Try again in a moment.	Das hat nicht geklappt. Versuch es gleich noch einmal.
+or %s to answer	oder %s zum Antworten
+This player is no longer online	Diese Person ist nicht mehr online
+This player plays another game	Diese Person spielt ein anderes Spiel
+The group is full	Die Gruppe ist voll
+This player is already in a group	Diese Person ist schon in einer Gruppe
+Leave your group first	Verlass zuerst deine Gruppe
+Only the group's leader can do that	Das kann nur der Anführer der Gruppe
+This invitation is over	Diese Einladung gilt nicht mehr
+You are no longer in the group	Du bist nicht mehr in der Gruppe
+You are no longer in this club	Du bist nicht mehr in diesem Club
+%s joined your group	%s ist jetzt in deiner Gruppe
+Your group is over	Deine Gruppe ist aufgelöst
+WAITING FOR YOUR ANSWER	WARTEN AUF DEINE ANTWORT
+Accept	Annehmen
+Decline	Ablehnen
+Leave the group	Gruppe verlassen
+No friend yet. Choose a player on the map or in the Players tab to add them; you can also add a friend by name in the launcher.	Noch keine Freunde. Wähle jemanden auf der Karte oder unter Spieler aus; im Launcher kannst du auch nach Namen hinzufügen.
+%d new message	%d neue Nachricht
+%d new messages	%d neue Nachrichten
 Mods off online: %s. Everyone plays the same game.	Mods online aus: %s. Alle spielen dasselbe Spiel.
 The game's data is not the one of the original cartridge, so the game did not start online.	Die Spieldaten sind nicht die des Originalmoduls, deshalb wurde das Spiel nicht online gestartet.
 The game package was changed or is damaged. Delete it, then prepare the game again from your cartridge. Your online progress is safe.	Das Spielpaket wurde verändert oder ist beschädigt. Lösche es und bereite das Spiel dann erneut mit deinem Modul vor. Dein Online-Fortschritt ist sicher.

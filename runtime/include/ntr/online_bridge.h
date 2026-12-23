@@ -851,6 +851,59 @@ enum class TicketFetchResult : uint8_t {
 TicketFetchResult fetch_launcher_ticket(std::string_view url, std::string_view key, std::string& ticket_out,
                                         uint32_t timeout_ms = 5000);
 
+// Friends, blocks and reports from the game (docs/online/IE1-SOCIAL.md). They belong to the
+// account, which only the launcher holds: GET <NTR_ONLINE_SOCIAL_URL> gives the lists below, POST
+// asks for one action, both on the launcher's loopback address with NTR_ONLINE_TICKET_KEY.
+struct SocialFriend {
+    std::string id;            // the friendship, to remove it
+    std::string character_id;  // the character shown for that friend
+    std::string name;
+    bool online = false;
+    std::optional<uint32_t> map_id;
+    std::optional<uint16_t> channel_id;
+    bool operator==(const SocialFriend&) const = default;
+};
+struct SocialRequest {
+    std::string id;
+    std::string character_id;
+    std::string name;
+    bool operator==(const SocialRequest&) const = default;
+};
+struct SocialClub {
+    std::string id, name, tag;
+    bool operator==(const SocialClub&) const = default;
+};
+struct SocialState {
+    std::vector<SocialFriend> friends;
+    std::vector<SocialRequest> incoming, outgoing;
+    std::optional<SocialClub> club;
+    std::vector<std::string> blocked;  // character IDs
+    bool operator==(const SocialState&) const = default;
+};
+inline constexpr size_t kMaxSocialEntries = 200;  // per list
+
+enum class SocialAction : uint8_t { AddFriend, Accept, Decline, RemoveFriend, Block, Report };
+struct SocialAsk {
+    SocialAction action = SocialAction::AddFriend;
+    std::string id;            // Accept, Decline, RemoveFriend: the friendship
+    std::string character_id;  // AddFriend, Block, Report
+    std::string name;          // for the message shown afterwards; never sent
+    std::string category;      // Report: harassment, chat, cheating, username, impersonation, other
+    std::string excerpt;       // Report: what the player wrote last ("" when nothing)
+    std::string channel;       // Report: where ("" when not from the chat)
+};
+bool parse_social_state(std::string_view json, SocialState& out);
+std::string social_ask_json(const SocialAsk& ask);
+
+struct LauncherAnswer {
+    int status = 0;     // 0: the launcher did not answer
+    std::string body;
+};
+// One HTTP request to the launcher's tunnel (loopback http:// only, any other address is refused):
+// GET when `body` is empty, else POST with that JSON.
+LauncherAnswer launcher_request(std::string_view url, std::string_view key, std::string_view body, uint32_t timeout_ms,
+                                size_t max_answer = 256 * 1024);
+
 // Validates server_url: accepts wss:// to any valid host and ws:// strictly to
 // loopback (127.0.0.1, localhost, [::1]). Rejects remote ws://, localhost.evil.*,
 // userinfo (@), control characters, and malformed ports.

@@ -128,6 +128,11 @@ void capture_event(const SDL_Event& ev);
 // menu goes through here (a key press: the keyboard; a gamepad button, a trigger or a stick
 // pushed well past its middle, or a gamepad plugged in: that gamepad).
 void track_input_device(const SDL_Event& ev);
+// Whether the last input came from a gamepad.
+bool last_input_is_gamepad();
+// A saved input in words: the key as printed ("Esc" in the player's language), or the button as
+// that gamepad names it ("LT", "L2", "ZL").
+std::string input_name(const std::string& input, bool gamepad);
 
 // A savestate slot as the pause menu shows it.
 struct StateSlot {
@@ -222,17 +227,27 @@ void online_saved(const char* text, float shown, bool left);
 // translated (L()) or are the players' own (UTF-8, sanitize_chat_text).
 
 struct OnlinePlayerRow {
+    std::string id;      // the character, given back when the row is chosen
     std::string name;
     std::string club;    // club tag, "" when none
     std::string detail;  // "Close by", "Further away", "Busy"... translated
     float nearness = 0;  // 1 right here, 0 far away (the bar beside the name)
 };
 struct OnlineFriendRow {
+    std::string id;      // the character shown for that friend
     std::string name;
     bool online = false;
     std::string where;  // "Channel 1 · here", "Offline"... translated
 };
+// A friend request or a group invitation waiting for an answer.
+struct OnlineRequestRow {
+    std::string id;      // the friendship or the group
+    std::string name;
+    std::string detail;  // "wants to be your friend"... translated
+    bool group = false;
+};
 struct OnlineChatLine {
+    std::string from_id;  // the character who wrote, "" for the player and the game itself
     std::string tag;   // "[L]", "[FR]"..., "" for a line of the game itself
     std::string name;  // "" for a line of the game itself
     std::string text;
@@ -244,27 +259,84 @@ struct OnlinePanelData {
     std::string players_title; // "Players here · 3"
     std::vector<OnlinePlayerRow> players;
     std::vector<OnlineFriendRow> friends;
+    std::vector<OnlineRequestRow> requests;
+    std::string group_title;   // "Your group · 2 of 4"
+    std::vector<OnlinePlayerRow> group;  // without the player; empty: no group
+    bool can_add = false;      // the launcher answers friend requests and blocks
     std::string save_title;    // "Online save"
     std::string save_status;   // "Sent to the server 2 min ago"...
     int save_tone = 0;         // 0 fine (green), 1 waiting (yellow), 2 a problem (red)
     std::string shortcuts;     // "Tab: players · T: chat · F: friends"
 };
-enum class OnlineTab { Settings, Players, Friends, Quit };
-enum class OnlinePanelAction { None, Close, Quit };
+enum class OnlineTab { Players, Friends, Settings, Quit };
+enum class OnlinePanelAction { None, Close, Quit, OpenPlayer, Accept, Decline, LeaveGroup };
+struct OnlinePanelResult {
+    OnlinePanelAction action = OnlinePanelAction::None;
+    std::string id;      // OpenPlayer: the character; Accept, Decline: the request
+    bool group = false;  // Accept, Decline: a group invitation
+};
 // One frame of the online menu, between begin_overlay_frame and end_overlay_frame. The settings
 // pages are the pause menu's (Display, Sound, Controls, General), without what is off online.
-OnlinePanelAction online_panel(Config& config, const std::string& path, const SettingsOptions& options,
+OnlinePanelResult online_panel(Config& config, const std::string& path, const SettingsOptions& options,
                                const OnlinePanelData& data, OnlineTab& tab);
 // While the players key is held: who is here, at the top of the screen.
 void online_players_overlay(const OnlinePanelData& data);
-// The chat log in the bottom left corner, oldest first; `input_open` draws it on a backdrop,
-// fully visible, above the input line.
-void online_chat_log(const std::vector<OnlineChatLine>& lines, bool input_open);
-enum class ChatInputResult { None, Send, Cancel, NextChannel };
-// The chat's input line at the bottom left. `channel` is the channel's name ("Local"), `hint`
-// the grey text of an empty line; Send gives the text in `out` (UTF-8, may be empty).
-// `focus_now` the first frame. Enter sends, Tab changes the channel, Escape cancels.
-ChatInputResult online_chat_input(const char* channel, const char* hint, std::string& out, bool focus_now);
+// A player's card: what can be done with them, over the game, the menu or the chat. Escape or B:
+// back to the first page, then closed.
+struct OnlineCardButton {
+    int action = 0;  // the host's own number, >= 0
+    std::string label;
+    const char* icon = nullptr;
+    bool danger = false;
+};
+struct OnlineCard {
+    std::string name, club;
+    std::string where;   // "Close by", "Online · channel 1"...
+    std::string text;    // a sentence above the buttons, "" for none
+    std::vector<OnlineCardButton> buttons;
+};
+inline constexpr int kOnlineCardNone = -1, kOnlineCardClose = -2;
+int online_card(const OnlineCard& card, bool opened);
+
+// A request that has just arrived, at the top centre: who, what they ask, two buttons for the
+// mouse and the key that opens the menu to answer. `hit` gets the two buttons' rectangles in the
+// renderer's logical pixels (accept, decline: x, y, w, h), so a click never reaches the game.
+void online_request_card(const OnlineRequestRow& row, const std::string& key_hint, float shown, float hit[8]);
+
+// A short message at the top centre: what an action did. `tone` as the badge's.
+void online_toast(const char* text, int tone, float shown);
+
+// A player's name above their head: `x`, `head_y` and `unit` (the height of one DS pixel) in the
+// renderer's logical pixels; `friendly`: a friend or someone of the group, in green.
+void online_name_tag(const char* name, float x, float head_y, float unit, bool friendly);
+
+// The chat log in the bottom left corner while the chat is closed, oldest first, each line fading.
+// `unread`: how many messages meant for the player wait, `key`: the key that opens the chat; `top`:
+// in the top left corner instead (a dialogue has the bottom of the picture).
+void online_chat_log(const std::vector<OnlineChatLine>& lines, int unread, const std::string& key, bool top);
+struct OnlineChatTab {
+    std::string name;
+    int unread = 0;
+};
+struct OnlineChatView {
+    std::vector<OnlineChatTab> tabs;
+    int chosen = 0;
+    std::vector<OnlineChatLine> lines;  // the chosen tab's, oldest first
+    std::string to;                     // who a private message goes to, "" elsewhere
+    std::string hint;                   // the grey text of an empty line
+    std::string empty;                  // the sentence of a tab without a line
+    bool can_write = true;              // false: only `hint` shows (nobody to write to yet)
+    std::vector<std::string> quick;     // with a gamepad: ready sentences, D-pad and A
+};
+struct OnlineChatResult {
+    enum class Kind { None, Send, Cancel, Tab, OpenPlayer } kind = Kind::None;
+    int tab = 0;
+    std::string text;  // Send: UTF-8, may be empty; OpenPlayer: the character
+};
+// One frame of the open chat at the bottom left. Enter sends, Tab / Shift+Tab / LB / RB or a click
+// change the tab, a click on a name opens that player's card, Escape or B closes. `keyboard`: the
+// line has the keyboard (false while a card is over it).
+OnlineChatResult online_chat(const OnlineChatView& view, bool focus_now, bool keyboard);
 // Forgets the keys and buttons ImGui saw held (the online menu or the chat input closed: their
 // releases go to the game).
 void release_inputs();

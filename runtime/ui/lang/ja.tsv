@@ -399,7 +399,6 @@ In the queue	待機中
 Connecting…	接続中…
 Connection lost	接続が切れました
 ONLINE	オンライン
-Global	グローバル
 Local	ローカル
 Right here	すぐそば
 Close by	近く
@@ -670,9 +669,76 @@ Spectating ended	観戦が終わりました
 Player disconnected: %s s to come back	プレイヤーが切断: あと %s 秒
 Player reconnected	プレイヤーが再接続しました
 Match resumed (%s-%s)	試合再開 (%s-%s)
-Party invite from %s	%s からグループへの招待
 Trade completed	交換しました
 Trade cancelled	交換は中止されました
+World	ワールド
+Private	個人
+Group	グループ
+Club	クラブ
+invites you to their group	からグループへの招待です
+wants to be your friend	からフレンド申請です
+Leader	リーダー
+YOUR GROUP · %d of %d	グループ · %d / %d人
+To %s	%sへ
+No message here yet.	まだメッセージはありません。
+Choose a player on the map or in the lists, then Message.	マップか一覧でプレイヤーを選んで「メッセージを送る」を押してください。
+Nobody chosen yet	相手が選ばれていません
+Hello!	こんにちは！
+Good game!	ナイスゲーム！
+Shall we play together?	いっしょに遊びませんか？
+Thank you!	ありがとう！
+See you later!	またね！
+Insults or harassment	暴言・いやがらせ
+Spam or bad messages	迷惑なメッセージ
+Cheating	不正行為
+Offensive name	不適切な名前
+Pretends to be someone else	なりすまし
+Something else	その他
+Friend	フレンド
+In your group	グループの仲間
+Not on your map	同じマップにいません
+You will no longer see each other or receive messages from each other. You can undo this in the launcher.	お互いの姿もメッセージも表示されなくなります。ランチャーで元に戻せます。
+Block this player	このプレイヤーをブロック
+You will no longer be friends.	フレンドではなくなります。
+Remove from friends	フレンドから外す
+What happened? A person reads each report; their last message is sent with it.	何がありましたか？ 報告は人が確認します。相手の最後のメッセージもいっしょに送られます。
+Send a message	メッセージを送る
+Accept the friend request	フレンド申請を受ける
+Your friend request is waiting for an answer.	フレンド申請の返事を待っています。
+Add to friends	フレンドに追加
+Invite to my group	グループに招待
+Remove from the group	グループから外す
+Block	ブロック
+Report	報告する
+Nothing to do with this player right now.	今このプレイヤーにできることはありません。
+Invitation sent to %s	%sを招待しました
+Friend request sent to %s	%sにフレンド申請を送りました
+You and %s are now friends	%sとフレンドになりました
+%s is no longer your friend	%sをフレンドから外しました
+%s is blocked	%sをブロックしました
+Report sent. Thank you.	報告を送りました。ありがとうございます。
+Too many requests: wait a little, then try again.	回数が多すぎます。少し待ってからもう一度ためしてください。
+You cannot contact this player	このプレイヤーには連絡できません
+That did not work. Try again in a moment.	うまくいきませんでした。少ししてからもう一度ためしてください。
+or %s to answer	または %s で返事
+This player is no longer online	このプレイヤーはオンラインではありません
+This player plays another game	このプレイヤーは別のゲームで遊んでいます
+The group is full	グループは満員です
+This player is already in a group	このプレイヤーはもうグループに入っています
+Leave your group first	先に今のグループを抜けてください
+Only the group's leader can do that	グループのリーダーだけができます
+This invitation is over	この招待は終わっています
+You are no longer in the group	グループから抜けました
+You are no longer in this club	もうこのクラブのメンバーではありません
+%s joined your group	%sがグループに入りました
+Your group is over	グループは解散しました
+WAITING FOR YOUR ANSWER	返事を待っています
+Accept	受ける
+Decline	ことわる
+Leave the group	グループを抜ける
+No friend yet. Choose a player on the map or in the Players tab to add them; you can also add a friend by name in the launcher.	フレンドはまだいません。マップか「プレイヤー」タブで選ぶと追加できます。ランチャーでは名前で追加できます。
+%d new message	新しいメッセージ %d件
+%d new messages	新しいメッセージ %d件
 Mods off online: %s. Everyone plays the same game.	オンラインでは使えないMOD：%s（みんな同じゲームで遊びます）
 The game's data is not the one of the original cartridge, so the game did not start online.	ゲームデータが元のカートリッジのものではないため、オンラインで起動しませんでした。
 The game package was changed or is damaged. Delete it, then prepare the game again from your cartridge. Your online progress is safe.	ゲームのパッケージが変更されているか、壊れています。削除してから、カートリッジからもう一度ゲームを準備してください。オンラインの進行状況はそのまま残っています。

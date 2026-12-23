@@ -31,11 +31,11 @@ Read once by `OnlineSessionController::start_from_env` (`load_online_player_pref
 
 ## In the game (`host.cpp`)
 
-- **Names**: `draw_name_tag` draws nothing when names are off (the players are still drawn).
+- **Names**: `ui::online_name_tag` draws nothing when names are off (the players are still drawn).
 - **Chat over the game**: when off, the players' lines are drawn only while the chat line is
-  open (Enter); the game's own lines (game saved, a friend online) still show.
-- **Chat channel**: the first time the chat line opens, it starts on the chosen channel
-  (Tab still cycles). `global` falls back to `local` under 16 (the server refuses it anyway).
+  open (T); the game's own lines (game saved, a friend online) still show.
+- **Chat channel**: the first time the chat line opens, it starts on the chosen channel's
+  tab (Tab, or a click, goes to the next). `global` falls back to `local` under 16 (the server refuses it anyway).
 - **Friend online**: `friend_status_changed` with `online: true` for a friend not known online
   gives one translated line in the chat log, « Axel est en ligne. » (the server sends `name`; the
   game falls back to the name seen on the map, then to « Un ami est en ligne. »). A friend

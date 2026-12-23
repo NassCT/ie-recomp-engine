@@ -638,7 +638,7 @@ class Ie1OnlineHooksTest(unittest.TestCase):
 
         tail = body("void end_windowed_frame()")
         self.assertIn("if (online_rules()) {  // the game never stops online", tail)
-        self.assertIn("online_open_panel(ui::OnlineTab::Settings);", tail)
+        self.assertIn("online_open_panel(ui::OnlineTab::Players);", tail)
         self.assertNotIn("online_save_tick();", tail)  # once a frame in host_present (headless too)
         # Solo: the pause and the pause menu exactly as before, in the other branch.
         self.assertRegex(tail, r"\} else \{\s*if \(g_in.want_pause\) run_pause\(\);\s*if \(g_in.want_menu\) open_menu\(\);\s*\}")
@@ -648,7 +648,7 @@ class Ie1OnlineHooksTest(unittest.TestCase):
         self.assertIn("if (just(kBindPause) && !online) g_in.want_pause = true;", refresh)
         self.assertIn("if (just(kBindOnlineChat)) online_open_chat();", refresh)
         self.assertIn("if (just(kBindOnlineFriends)) online_open_panel(ui::OnlineTab::Friends);", refresh)
-        self.assertIn("bool online_ui_captures() { return online_rules() && (g_onl.panel || g_onl.chat); }", host_src)
+        self.assertIn("bool online_ui_captures() { return online_rules() && (g_onl.panel || g_onl.chat || g_onl.card); }", host_src)
         self.assertIn("if (!online_rules() && !(g_autosave.on && online_boot_test())) return;", body("void online_save_tick()"))
         self.assertIn("else if (online_ui_captures() && online_ui_event(ev)) {", body("void handle_events()"))
         # No "not available online" card any more: the blocked keys simply do nothing.
