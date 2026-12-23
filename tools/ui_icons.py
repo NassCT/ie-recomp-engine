@@ -186,6 +186,13 @@ def attr(tag, name, default=None):
     return m.group(1) if m else default
 
 
+def clockwise(points):
+    """The polygon turning the way Dear ImGui expects: the other way, its smoothed edge is drawn outside the
+    shape, too thick (the globe's right half looked filled in)."""
+    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1]))
+    return points if area > 0 else points[::-1]
+
+
 def shapes(svg):
     """(layer, polygon) in drawing order."""
     out = []
@@ -202,7 +209,7 @@ def shapes(svg):
         else:
             x, y, w, h = (float(attr(tag, k, 0)) for k in ("x", "y", "width", "height"))
             out.append((layer, [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]))
-    return out
+    return [(layer, clockwise(points)) for layer, points in out]
 
 
 def main():
