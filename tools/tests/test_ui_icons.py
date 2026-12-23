@@ -3,6 +3,8 @@ import re
 import unittest
 from pathlib import Path
 
+from ui_icons import shapes
+
 HEADER = Path(__file__).resolve().parents[2] / "runtime" / "ui" / "icons_embedded.h"
 
 
@@ -15,6 +17,12 @@ class IconOutlinesTest(unittest.TestCase):
             points = list(zip(v[::2], v[1::2]))
             area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1]))
             self.assertGreater(area, 0, name)
+
+    def test_every_shape_of_an_icon_is_drawn(self):
+        self.assertEqual([layer for layer, _ in shapes('<path d="M0 0H9V9z"/><ellipse fill="var(--i2)" cx="4" cy="4" rx="1" ry="2"/>')], [0, 1])
+        with self.assertRaises(SystemExit):
+            shapes('<polygon points="0,0 1,0 1,1"/>')
+        self.assertIn('{"discord", kDiscord, 3}', HEADER.read_text(encoding="utf-8"))  # the face and its two eyes
 
 
 if __name__ == "__main__":

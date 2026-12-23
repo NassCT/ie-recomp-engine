@@ -196,16 +196,19 @@ def clockwise(points):
 def shapes(svg):
     """(layer, polygon) in drawing order."""
     out = []
-    for tag in re.findall(r"<(?:path|circle|rect)\b[^>]*>", svg):
+    for tag in re.findall(r"<[a-z][^>]*>", svg):
         layer = layer_of(attr(tag, "fill", "currentColor"))
         if tag.startswith("<path"):
             for p in path_polys(attr(tag, "d")):
                 out.append((layer, p))
-        elif tag.startswith("<circle"):
-            cx, cy, r = (float(attr(tag, k)) for k in ("cx", "cy", "r"))
-            n = max(16, int(r * 6))
-            out.append((layer, [(cx + r * math.cos(2 * math.pi * k / n), cy + r * math.sin(2 * math.pi * k / n))
+        elif tag.startswith(("<circle", "<ellipse")):
+            r = attr(tag, "r")
+            cx, cy, rx, ry = (float(v) for v in (attr(tag, "cx"), attr(tag, "cy"), r or attr(tag, "rx"), r or attr(tag, "ry")))
+            n = max(16, int(max(rx, ry) * 6))
+            out.append((layer, [(cx + rx * math.cos(2 * math.pi * k / n), cy + ry * math.sin(2 * math.pi * k / n))
                                 for k in range(n)]))
+        elif not tag.startswith("<rect"):
+            raise SystemExit(f"a shape this tool does not draw: {tag}")
         else:
             x, y, w, h = (float(attr(tag, k, 0)) for k in ("x", "y", "width", "height"))
             out.append((layer, [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]))
