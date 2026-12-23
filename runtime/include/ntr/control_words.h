@@ -4,7 +4,7 @@
 //  - a dialogue that names them is replaced by a sentence of ours as the game starts to show it;
 //  - a picture that shows them (a tutorial, "Sortez votre stylet !", the round A B X Y and the L and R of
 //    the menus) is covered, on the picture going to the window, by one of ours.
-// Both are recognised by a fingerprint of the original (control_words_data.inc: no text or picture of the
+// Both are recognised by a fingerprint of the original (control_words_data.h: no text or picture of the
 // game), so a mod or a translation that changes one is never covered. Nothing is written in the game's
 // data. While the stylus (mouse, touch) is the last device used, the originals show.
 //

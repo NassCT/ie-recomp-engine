@@ -2,7 +2,7 @@
 """Fingerprints of the texts and pictures of IE1 and IE2 that speak of the DS's own controls.
 
 The engine replaces them by the player's keys or gamepad buttons (docs/features/CONTROL-WORDS.md).
-runtime/src/control_words_data.inc holds the fingerprints of the originals: no text, no picture. To add
+runtime/src/control_words_data.h holds the fingerprints of the originals: no text, no picture. To add
 a cartridge language, with your own dump:
 
   python tools/image.py export <rom.nds> <build/folder>                    # the game's pictures, as PNG

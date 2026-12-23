@@ -129,7 +129,7 @@ int main() {
         self.assertIsNotNone(m)
         body = m.group(1)
         self.assertIn("if (!inside(r, x, y)) return;", body)
-        self.assertIn("if (inside(overlay_small_rect(float(lw), float(lh)), x, y)) return;", body)
+        self.assertIn("if (on_small_screen(float(lw), float(lh), x, y)) return;", body)
         self.assertIn("SDL_SetRenderClipRect(renderer, &clip);", body)
         self.assertIn("SDL_SetRenderClipRect(renderer, had_clip ? &prev_clip : nullptr);", body)
 

@@ -3,7 +3,7 @@
 Part of the DS engine (IE1 and IE2), always on, with no setting. The two games are played with buttons
 ([`BUTTON-PLAY.md`](BUTTON-PLAY.md)), but their dialogues, tutorials and menus still speak of a stylus, a touch
 screen and the A, B, X, Y, L, R of a DS. The engine replaces these words and pictures by the player's own keys or
-gamepad buttons. Code: `runtime/src/control_words.cpp` (`ntr/control_words.h`), its data `control_words_data.inc`, the
+gamepad buttons. Code: `runtime/src/control_words.cpp` (`ntr/control_words.h`), its data `control_words_data.h`, the
 drawing in `runtime/ui/ui.cpp` (`control_picture`). Roadmap 4.8.
 
 ## What the player sees

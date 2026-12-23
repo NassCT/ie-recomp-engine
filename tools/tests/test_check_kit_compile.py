@@ -1,6 +1,7 @@
 """tools/check_kit_compile.py: the flags of the launcher and the sources it reads (roadmap 2.7.d)."""
 import sys
 import tempfile
+import re
 import unittest
 from pathlib import Path
 
@@ -31,6 +32,17 @@ class CheckKitCompileTest(unittest.TestCase):
     def test_the_build_runs_it(self):
         workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
         self.assertIn("tools/check_kit_compile.py build/release/ie-recomp-kit-*-windows.zip", workflow)
+
+
+class KitFilesTest(unittest.TestCase):
+    """The kit only takes *.cpp and *.h of the runtime (release.py)."""
+
+    def test_the_runtime_includes_only_files_the_kit_takes(self):
+        runtime = Path(__file__).resolve().parents[2] / "runtime"
+        for path in sorted([*runtime.glob("**/*.cpp"), *runtime.glob("**/*.h")]):
+            for name in re.findall(r'^\s*#\s*include\s+"([^"]+)"', path.read_text(encoding="utf-8"), re.M):
+                with self.subTest(file=path.name):
+                    self.assertTrue(name.endswith((".h", ".cpp")), name)
 
 
 if __name__ == "__main__":

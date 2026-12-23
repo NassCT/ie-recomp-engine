@@ -22,7 +22,7 @@ import control_words as cw  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "runtime" / "src"
-DATA = (SRC / "control_words_data.inc").read_text(encoding="utf-8")
+DATA = (SRC / "control_words_data.h").read_text(encoding="utf-8")
 PICTURES = os.environ.get("NTR_GAME_PICTURES", "")
 
 

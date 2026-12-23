@@ -54,7 +54,7 @@ struct Sentence {
 };
 
 using enum ControlPicture;
-#include "control_words_data.inc"
+#include "control_words_data.h"
 
 // Classes of colours, for a scan that looks closely at very few pixels.
 constexpr uint8_t kOrange = 1, kLight = 2;
