@@ -79,6 +79,10 @@ private:
 
 }  // namespace
 
+static WmTap g_tap = nullptr;
+void wm_tap_set(WmTap tap) { g_tap = tap; }
+WmTap wm_tap() { return g_tap; }
+
 WmLink* wm_link() { return g_link.get(); }
 void wm_link_set(std::unique_ptr<WmLink> link) { g_link = std::move(link); }
 void wm_link_tick() { g_tick++; }

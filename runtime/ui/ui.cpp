@@ -5194,6 +5194,24 @@ void online_badge(const char* title, const char* detail, int tone, bool left, co
     g_u = saved_u;
 }
 
+void match_clock(const char* text, bool hurry, bool left) {
+    const ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float saved_u = g_u;
+    g_u = overlay_unit(io);
+    const ImU32 accent = hurry ? rgba(255, 120, 110) : kYellow;
+    const float pad = U(9), margin = U(10);
+    const ImVec2 t = text_size(g_fonts.heavy, 13, text);
+    const float top = g_badge_frame == ImGui::GetFrameCount() ? g_badge_foot + U(4) : margin;
+    const ImVec2 lo(left ? margin : io.DisplaySize.x - t.x - pad * 2 - U(3) - margin, top);
+    const ImVec2 hi(lo.x + t.x + pad * 2 + U(3), lo.y + t.y + pad);
+    dl->AddRectFilled(lo, hi, rgba(6, 14, 40, 0.92f));
+    dl->AddRect(lo, hi, faded(accent, 0.6f));
+    dl->AddRectFilled(lo, ImVec2(lo.x + U(3), hi.y), accent);
+    text_at(dl, g_fonts.heavy, 13, ImVec2(lo.x + pad + U(3), lo.y + pad / 2), hurry ? accent : kInk, text);
+    g_u = saved_u;
+}
+
 // The loading card of the online start: the game is hidden behind the project's navy glass, the
 // globe in the middle, the title and a line under it, three dots going round.
 void online_loading(const char* title, const char* detail, double t) {

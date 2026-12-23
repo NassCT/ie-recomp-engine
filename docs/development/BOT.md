@@ -108,7 +108,7 @@ A session is recorded in `~/bot-work/commands.txt` and `inputs.txt`; replay it w
 
 `tools/bot/pair.py` runs two games side by side, joined by the wireless link or by a local server, and drives both with
 the same commands (`a …`, `b …`, or both). It is how the match between two players is tested: see
-[`docs/online/VERSUS.md`](../online/VERSUS.md), section 4.
+[`docs/online/VERSUS.md`](../online/VERSUS.md), section 5.
 
 ## One check per story chapter
 

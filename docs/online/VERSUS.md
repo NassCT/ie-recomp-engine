@@ -3,7 +3,7 @@
 Two players leave the world of the online game, play a real match of the game against each other
 with their own story teams, and come back to the exact place they left. Works with *Tempête de Feu*
 and *Tempête de Glace* (`BEEF`, `BEBF`; only Feu has been tried). A player challenges another one from
-their card (section 6).
+their card (section 7).
 
 ## 1. The route: the cartridge's own wireless match
 
@@ -34,20 +34,24 @@ data addresses are still to be mapped (`lobby_addresses` in `versus.cpp`).
 
 ## 2. The way there and back (`runtime/src/versus.cpp`)
 
-1. **Calm.** The match waits for the free overworld (no dialogue, no menu), 60 s at most.
-2. **Saved, kept.** The normal online save, then the exact moment (a savestate in memory) and the
-   save memory.
-3. **Lobby.** The machine goes back to the game as it was once started, the save's state is put in
+1. **Calm, saved, kept.** On the free overworld: the normal online save, then the exact moment (a savestate in memory)
+   and the save memory. After 3 s without a calm moment (a dialogue, a menu, a scene) the moment is kept as it is, and the
+   team that plays is the one of the last save: the player finds the dialogue again after the match.
+2. **Lobby.** The machine goes back to the game as it was once started, the save's state is put in
    as for the online start, and the multiplayer mode is opened on its lobby (scene 15) instead of the
    story. The states of the lobby are set by its own functions: host for one, search and
    join for the other. Once the guest is there, the host's lobby is given the states its player's answers would
    lead to: entry closed, options kept, sides, start. The guest's follows the packets by itself; the host waits
    for it at each step.
-4. **Match.** The rules (scene 0x77) and the two teams (0x34) are answered with the routine their "OK" calls
+3. **Match.** The rules (scene 0x77) and the two teams (0x34) are answered with the routine their "OK" calls
    (`MatchRules_SetState`, `MatchTeams_SetState`), with the rules of the cartridge: two halves of 30 min, extra time,
-   shoot-out. Our loading card covers all of it until the pitch (0x37): the players place their team and
-   start with "Début", as before any match of the story.
-5. **Over.** At the final whistle and after "Victoire !" or "Défaite", the game wants to show records and to
+   shoot-out. Our loading card covers all of it until the pitch (0x37) is drawn and its fade is over: the players place
+   their team and start with "Début", as before any match of the story. Behind the card the game runs up to four times
+   faster and draws nothing. The exchange of the teams (scene 0x49) is
+   about 190 pieces. The cartridge sends one when the other console has said it has the one before: 190 round trips. Our
+   link loses nothing and keeps the order, so the next piece leaves as soon as the one before has left (`on_exchange`), and
+   every packet that comes is read, not only the newest of the frame. The teams received are the same, byte for byte.
+4. **Over.** At the final whistle and after "Victoire !" or "Défaite", the game wants to show records and to
    save: we leave there. The kept moment and the save memory are put back.
 
 The story team plays. The match reads other fields than the story does: the member list goes into
@@ -89,7 +93,27 @@ numbered, acknowledged, and sent again when the relay drops them.
 - **The result.** Both games report the goals, and those of the shoot-out when there was one; the server records a match
   when the two agree. With equal goals the shoot-out gives the winner.
 
-## 4. Trying it
+## 4. Nobody waits for ever
+
+The cartridge has no time limit: it waits for each player's answer for as long as it takes, and only gives up after 600
+frames without a packet. `button_play_wait()` says what the match waits for on this console, `versus.cpp` counts, and when
+the time is up `button_play_answer()` answers with the game's own routines (another answer every 40 frames if one is refused).
+
+| The match waits for | Time | Once the other has answered | Answer when the time is up |
+|---|---|---|---|
+| « Début », first kick-off (and its text, and the Menu opened from it) | 60 s | 15 s | « Début »; a player is moved if the ball needs one |
+| « Début », later kick-offs | 30 s | 15 s | the same |
+| « Temps mort » | 45 s | 15 s | « Continuer » |
+| the statistics (half time, the end) | 30 s | 10 s | on |
+| the order of the shoot-out | 45 s | | the order as it is |
+| a kick (kick-off, throw-in, corner, free kick) | 15 s | | a pass to the best placed |
+| a duel, a shot, a block, a penalty, after a goal | 20 s | | the first command (penalty: a cell at random) |
+| a line of text that stops the play | 25 s | | on |
+
+The time left is shown at the top (`ui::match_clock`): always on the screens that stop the match, the last ten seconds in
+play. The one who has answered sees the other's time. Taking an answer back, or opening the Menu, does not give time back.
+
+## 5. Trying it
 
 Two games without a server, step by step (`tools/bot/pair.py`):
 
@@ -104,7 +128,7 @@ Two games without a server, step by step (`tools/bot/pair.py`):
 Tests: `tools/tests/test_wireless.py` (the wireless manager on a link, and the relay stream with
 losses, delay and cuts).
 
-## 5. What was checked, and what was not
+## 6. What was checked, and what was not
 
 Checked with two real games on one PC (Tempête de Feu, French, two story saves):
 
@@ -128,19 +152,32 @@ Checked with two real games on one PC (Tempête de Feu, French, two story saves)
 - about 5 minutes of play without the clock written: it was the same on both sides or within 1.6 s of it, and each game sent
   30 KB/s (host) or 15 KB/s (guest) to the server.
 
-Not checked: a full match without the clock written; the answers "not available" and "cannot play this match" on screen (the
+- an honest match in two windows (bots; neither goals nor clock written) through a local server at a ping of 60 ms, ± 5 ms,
+  1 % of losses: the whole normal time, 2 - 2, the goals equal in every sample and the clocks within 0.1 match minute.
+  The machine only drew about 15 frames a second: this says nothing of how it feels at full speed. Extra time was hurried;
+- two rematches in a row, so three matches, the last one accepted with the game's menu open;
+- the teams' exchange with 0 to 9 frames of delay each way (12 starts out of 12), the players' records identical on both
+  sides; through the server at a ping of 120 ms, the pitch 18 to 19 s after the challenge;
+- two players who never press anything: placement, kick-off, choices, half-time, extra time and the first shots of the
+  shoot-out go by. That pair was not followed to the end.
+
+Not checked: a full match at full speed; the answers "not available" and "cannot play this match" on screen (the
 server's tests cover them); a real gamepad; two PCs over the Internet; Blizzard; the English, Italian and Spanish cartridges (not mapped);
 Feu against Glace; a person playing instead of the bot.
 
+Known fault, cause not found: once, in two windows at a ping of 60 ms, the last shot of a shoot-out went in on one side and not
+on the other (4 - 3 and 3 - 4). Both players read "Defeat" and the server marked the match disputed. That build still misread
+the wait of a shoot-out and pressed buttons there; with the corrected one, the first five rounds of another shoot-out (4 - 4, not followed further) were the same
+on both sides at a ping of 120 ms. That is not enough to call it fixed.
+
 Provisional:
 
-- behind the loading card the DS lobby and its two screens still run, for about 12 s (the exchange of the two teams takes
-  most of it). Nothing is pressed for the player, but it is still the cartridge's way in, not ours;
+- behind the loading card the DS lobby and its two screens still run (the exchange of the two teams, then
+  a few screens that wait for each other). Nothing is pressed for the player, but it is still the cartridge's way in, not ours;
 - the rules cannot be chosen;
-- a player who never presses "Début" keeps the other one waiting;
 - IE1 has no match between players.
 
-## 6. The interface (`runtime/src/host.cpp`, "A match between players")
+## 7. The interface (`runtime/src/host.cpp`, "A match between players")
 
 - **Challenge.** The button is on a player's card (a click on them, or their name in the lists for the keyboard and the
   pad). It is there only when both games have the match (`versus_supported`), nobody has blocked the other and no match is

@@ -4,6 +4,7 @@
 // a room, which is the normal game. See docs/online/VERSUS.md.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -24,6 +25,12 @@ public:
 // The link in use, or null. Game thread only.
 WmLink* wm_link();
 void wm_link_set(std::unique_ptr<WmLink> link);
+
+// Hears every packet of the two games, as they leave and as they are given to the game: it only keeps the newest of
+// those that came between two of its frames.
+using WmTap = void (*)(bool sent, const uint8_t* data, size_t size);
+void wm_tap_set(WmTap tap);
+WmTap wm_tap();
 
 // Two games on this machine, for tests: "<my port>:<the other's port>" on the loopback interface.
 // Null when the text is not valid or the port is taken. Not built on Windows (returns null).

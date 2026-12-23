@@ -40,8 +40,9 @@ PLAYERS, BALL, CAMERA = 0x02269F00, 0x020C4940, 0x020C476C
 # The European cartridges (BEEP, BEBP, config/ie2en) load the bss and the heap 0x620 lower.
 IE2EN_SHIFT = 0x620
 # A pointer to the players (main bss), read at every snap() when set: the heap is not laid out the same
-# on every cartridge (the European ones' players are at 0x02269CE0, 0x220 lower than the French ones').
-PLAYERS_PTR = None
+# on every cartridge (the European ones' players are at 0x02269CE0, 0x220 lower than the French ones') nor in a
+# match between two players.
+PLAYERS_PTR = 0x020E9378
 
 
 # "Sortez votre stylet !": before some matches (IE2's story, IE1's friendly matches) the game shows this picture
@@ -62,11 +63,21 @@ SCENE_SCAN = 0x8000
 # without a move (SET_PIECE_STILL) while the state says play. PLAY = (scene manager, class of the play screen).
 PLAY = (0x0219B920, 0x0212A908)  # IE2, French cartridges
 SET_PIECE_STILL = 8
+# A pointer to the scene manager (main bss), read when set: a match between two players opens it at another place of
+# the heap than a story match (0x0219B7C0 instead of 0x0219B920).
+MANAGER_PTR = 0x020C44F0
+
+
+def manager(io, known):
+    """The scene manager: where MANAGER_PTR says, else the place `known`."""
+    p = struct.unpack('<I', io.read(MANAGER_PTR, 4))[0] if MANAGER_PTR else 0
+    return p if 0x02000000 <= p < 0x02400000 - SCENE_SCAN else known
 
 
 def use_ie2en():
     """Read the European cartridges' memory (drive.py "bot N ie2en")."""
-    global PLAYERS, BALL, CAMERA, PLAYERS_PTR, STYLUS, PLAY
+    global PLAYERS, BALL, CAMERA, PLAYERS_PTR, STYLUS, PLAY, MANAGER_PTR
+    MANAGER_PTR = 0x020C44F0 - IE2EN_SHIFT
     PLAYERS, BALL, CAMERA = 0x02269CE0, 0x020C4940 - IE2EN_SHIFT, 0x020C476C - IE2EN_SHIFT
     PLAYERS_PTR = 0x020E9378 - IE2EN_SHIFT  # 0x020E9378 on the French cartridges
     STYLUS = tuple(a - IE2EN_SHIFT for a in STYLUS)  # not measured on these cartridges: the shift of the rest
@@ -88,7 +99,7 @@ class SceneWatch:
 
     def stylus(self, io, f):
         if STYLUS is None: return False
-        mgr, cls = STYLUS[:2]
+        mgr, cls = manager(io, STYLUS[0]), STYLUS[1]
         if self.at is not None:
             if struct.unpack('<2I', io.read(self.at, 8)) == (cls, mgr) and self.loaded(io): return True
             self.at = None
@@ -104,7 +115,7 @@ class SceneWatch:
 def play_state(io):
     """(state, started) of the match's play screen (PLAY), or None when it is not the current screen."""
     if PLAY is None: return None
-    mgr, cls = PLAY
+    mgr, cls = manager(io, PLAY[0]), PLAY[1]
     obj = struct.unpack('<I', io.read(mgr + 0x80, 4))[0]
     if not 0x02000000 <= obj < 0x02400000 - 0x24: return None
     head = io.read(obj, 0x24)
@@ -119,13 +130,36 @@ def players(io):
     return PLAYERS
 
 
-def snap(io):
-    global GOAL
-    raw = io.read(players(io), 32 * 0x40)
+# A match between two players (pair.py): the radar above is empty on the guest's console, so the places come from the
+# roster (32 entries of 0xFC bytes: +0xE8 the place, +0xF4 the slot), and the guest's own team has the slots 16 to 31:
+# they are swapped, so that slots 0 to 15 are always the bot's team. (roster, places, 1 when this console is the guest's)
+VERSUS = None  # (0x020E0300, 0x0212BEA8, 0x020CA406) for IE2, set by pair.py
+
+
+def versus_places(io):
+    roster, places, away = VERSUS
+    raw, at = io.read(roster, 32 * 0xFC), io.read(places, 0x60 * 0x20)
+    swap = 16 if io.read(away, 1)[0] else 0
     pos = {}
     for i in range(32):
-        x, y = struct.unpack_from('<2i', raw, i * 0x40)
-        if x or y: pos[i] = (x / 4096, y / 4096)
+        place, = struct.unpack_from('<I', raw, i * 0xFC + 0xE8)
+        slot, = struct.unpack_from('<H', raw, i * 0xFC + 0xF4)
+        if slot >= 32 or not 0 <= place - places < len(at): continue
+        x, y = struct.unpack_from('<2i', at, place - places)
+        if x or y: pos[slot ^ swap] = (x / 4096, y / 4096)
+    return pos
+
+
+def snap(io):
+    global GOAL
+    pos = {}
+    if VERSUS:
+        pos = versus_places(io)
+    else:
+        raw = io.read(players(io), 32 * 0x40)
+        for i in range(32):
+            x, y = struct.unpack_from('<2i', raw, i * 0x40)
+            if x or y: pos[i] = (x / 4096, y / 4096)
     R[:] = [i for i in pos if i < 16]; G[:] = [i for i in pos if i >= 16]
     if R and G:  # attack the side the opponents' keeper (the one deepest in their half) stands on
         up = sum(pos[i][1] for i in G) / len(G) < sum(pos[i][1] for i in R) / len(R)
@@ -170,6 +204,8 @@ def screen_state(path):
     if not os.path.exists(path): return None, None
     try: im = Image.open(path).convert('RGB')
     except Exception: return None, None
+    if im.width > 256:  # in a wide window: the middle is what a DS shows
+        side = (im.width - 256) // 2; im = im.crop((side, 0, side + 256, im.height))
     if px(im, 5, 176) == px(im, 250, 176) == RED and short_label(im): return 'shot', im  # friendly: "Choisir un tir!", Tir / Lob
     if px(im, 5, 176) == px(im, 210, 166) == RED and px(im, 250, 176) != RED: return 'power', im  # after Tir: a gauge, small OK
     if px(im, 5, 176) == px(im, 250, 176) and px(im, 5, 176) in ((74, 107, 214), RED): return 'duel', im  # blue: field duel, red: our keeper

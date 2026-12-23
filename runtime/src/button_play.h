@@ -65,6 +65,25 @@ bool button_play_cursor(int& x, int& y, int& w, int& h);
 // one rectangle (x1 and y1 past the end); false in open play, whose icons stay out of the corners.
 bool button_play_commands(int& x0, int& y0, int& x1, int& y1);
 
+// A match between two consoles (docs/online/VERSUS.md, « Nobody waits for ever »): what it waits for now.
+enum class MatchWait : uint8_t {
+    None,                    // nothing: the play goes on, or a scene
+    Place, PlaceReady,       // the placement: this player has not pressed « Début », or has and waits
+    Timeout, TimeoutReady,   // « Temps mort »
+    Pause, PauseReady,       // the statistics (half time, the end)
+    Menu,                    // a screen opened from the placement or the time-out
+    Order,                   // the shoot-out: the order of the shooters
+    Kick, KickTheirs,        // a set piece: this side's kick, or the other's
+    Choice, ChoiceMade,      // a duel, a shot, a penalty, after a goal
+    Text,                    // the play is stopped with nothing to choose: a line to read, or a scene
+};
+MatchWait button_play_wait(MatchWait before);  // `before`: the last answer
+bool button_play_other_ready(MatchWait wait);  // the other player has answered it
+// The answer when the time is up, asked again with the next `tries` while the wait lasts; the DS buttons
+// to press for it, 0 when the game's own routine is called.
+uint16_t button_play_answer(MatchWait wait, int tries);
+void button_play_wait_tick();  // once a frame of such a match
+
 // Dialogue text speed ([game] text_speed): 0 as in the game, 1 fast (three letters a frame), 2
 // instant (a page at once). The game still writes every letter; a pause written in the text stays.
 void text_speed_set(int speed);

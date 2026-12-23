@@ -14,6 +14,7 @@ Client:  python3 pair.py c WORKDIR CMD [; CMD...]
 FREE=60 (extra env): the games are not joined by the script. Each runs on its own at 60 frames a
 second, as two players' computers do: for two games on a server (a game may wait for the other one).
 """
+import importlib.util
 import os
 import shutil
 import struct
@@ -21,7 +22,8 @@ import sys
 import threading
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 import drive
 
 
@@ -42,6 +44,9 @@ def frames(cmd):
     return None
 
 
+PAGE = 1024  # bytes read from a game at once
+
+
 class Pair:
     def __init__(self, exe, d, sav_a, sav_b, extra):
         port = 20000 + os.getpid() % 20000
@@ -58,7 +63,7 @@ class Pair:
             self.games[name] = drive.Game(exe, g, f"{g}/game.sav", {**link, **env})
         self.d = d
         self.bots = {}
-        self.idle = {}
+        self.stats = {}
         self.ended = set()
 
     def step(self, inputs):
@@ -129,25 +134,40 @@ class Pair:
         for t in threads: t.join()
 
     def bot(self, name):
-        import ie2_match
         g = self.games[name]
         if name not in self.bots:
+            # The bot keeps the match in its module's globals: one copy of it a game.
+            spec = importlib.util.spec_from_file_location(f"ie2_match_{name}", os.path.join(HERE, "ie2_match.py"))
+            ie2_match = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(ie2_match)
+            ie2_match.VERSUS, ie2_match.STAR = (0x020E0300, 0x0212BEA8, 0x020CA406), None
             class IO:
                 dir = g.d
-                def read(_, addr, n): return g.read(addr, n)
-                def shot(_, path): g.send(f"shot {path}")
+                at, pages = -1, {}
+                def read(io, addr, n):  # by pages, once a frame: an exchange for each of the 24 players takes too long
+                    if io.at != g.frame: io.at, io.pages = g.frame, {}
+                    first, last = addr // PAGE, (addr + n - 1) // PAGE
+                    for i in range(first, last + 1):
+                        if i not in io.pages: io.pages[i] = g.read(i * PAGE, PAGE)
+                    data = b"".join(io.pages[i] for i in range(first, last + 1))
+                    return data[addr - first * PAGE:][:n]
+                def shot(_, path):  # not at each frame asked for: the two games have to run at full speed
+                    if g.frame % 12 < 2: g.send(f"shot {path}")
             self.bots[name] = (ie2_match.Bot(open(f"{g.d}/botlog", "a")), IO())
         b, io = self.bots[name]
+        if g.frame % 30 == 0: self.stats[name] = self.statistics(io)
+        if self.stats.get(name): return ("B" if g.frame % 60 < 6 else "-"), -1, -1
         keys, x, y = b(io, g.frame)
-        # Against a person the kicker of a set piece may be on either side, and the bot does not always
-        # see that the game waits for it: after four idle seconds, a touch somewhere on the field.
-        still = self.idle.get(name, 0) + 1 if (keys, x) == ("-", -1) else 0
-        self.idle[name] = still
-        if still >= 240:
-            if still >= 246: self.idle[name] = 0
-            n = g.frame // 250
-            return "-", 48 + n * 37 % 160, 56 + n * 23 % 96
         return keys, x, y
+
+
+    @staticmethod
+    def statistics(io):
+        """The statistics at half time and at the end: B goes on."""
+        mgr, = struct.unpack("<I", io.read(0x020C44F0, 4))
+        if not 0x02000000 <= mgr < 0x023F0000: return False
+        at, = struct.unpack("<I", io.read(mgr + 0x80, 4))
+        return 0x02000000 <= at < 0x023F0000 and struct.unpack("<I", io.read(at, 4))[0] == 0x0216C0F8
 
 
 class Server(Pair):

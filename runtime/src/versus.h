@@ -45,15 +45,27 @@ bool versus_waits_for_player();
 bool versus_away();
 // From the world to the pitch: behind the loading card.
 bool versus_opens();
+bool versus_in_lobby();  // the consoles look for each other
 bool versus_in_match();
 bool versus_finished();  // the final whistle has gone
 VersusResult versus_score(bool gave_up);  // as it stands
+// The match waits for a player's answer (docs/online/VERSUS.md): the seconds left before it is given for them.
+struct VersusClock {
+    bool mine = false;  // for this side's answer, else the other's
+    int seconds = 0;
+};
+bool versus_clock(VersusClock& out);  // false: nothing to show
+uint16_t versus_keys();               // the DS buttons to press for this side, its time is up
 // The end of the last versus, once.
 bool versus_take_result(VersusResult& out);
 
-// Once a frame, on the game's thread. `calm`: the free overworld, nothing under way. `saved`: how
-// many saves this session has made; `save` asks for one.
-void versus_frame(bool calm, uint32_t saved, const std::function<void()>& save);
+// Once a frame, on the game's thread; `save` asks for a save.
+struct VersusWorld {
+    bool calm = false;        // the free overworld, nothing under way
+    bool saved_game = false;  // the game goes on (a dialogue, a menu...), and its last save can be played
+    uint32_t saves = 0;       // made in this session
+};
+void versus_frame(const VersusWorld& world, const std::function<void()>& save);
 
 // --- for online_start.cpp ---
 void versus_install_hooks();

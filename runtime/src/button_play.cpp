@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <random>
 #include <string>
 
 #include <ntr/guest.h>
@@ -47,7 +48,7 @@ struct Table {
     uint32_t keyboard_class;
     int keyboard_overlay, stylus_overlay;
     uint32_t intro_class, place_class, stats_class, timeout_class;
-    int intro_overlay, place_overlay, stats_overlay, timeout_overlay;
+    int intro_overlay, place_overlay, stats_overlay, timeout_overlay, order_overlay;  // the last: the order of the shoot-out
     // The match's play screen (ov001) and the shoot-out's, the same but for its end: +8 the match state.
     uint32_t play_class, shootout_class;
     // The match: the roster (32 entries of 0xFC bytes: +0xE8 place, +0xEC order, +0xF4 slot), the
@@ -71,30 +72,37 @@ struct Table {
     uint32_t intro_update, intro_press;
     uint32_t kick, cell, light, busy;
     uint32_t layout;  // the bottom screen's pictures and touch areas (48 of 0x3C bytes at +0x24)
+    // The match between two consoles (0: not mapped, IE1): a byte that is not 0 in one, a byte that is not 0 for
+    // the console of the second team, whose players have the slots 16 to 31, and what each console says of itself
+    // (0xF0 bytes each: +2 its bottom scene, +3 its state). `order`: (play, 1, away, slot) forgets a player's path,
+    // `order_at`: (play, 2, away, x, y, slot) adds a place to it.
+    uint32_t wireless, away, said, order, order_at;
 };
 
 #if NTR_BP_GAME == 1
 // Inazuma Eleven 1, French cartridge (YEEF): docs/OVERLAYS-IE1.md, docs/modding/MATCH-AI.md ("IE1").
 constexpr Table kFrench = {0x02197960u, 0,           0x021662C0u, 0x02169B44u, 40,          66,
-                           0x02169354u, 0x0216A600u, 0x021690F8u, 0x02168CD0u, 64, 61, 62, 60,
+                           0x02169354u, 0x0216A600u, 0x021690F8u, 0x02168CD0u, 64, 61, 62, 60, 63,
                            0x02129AF4u, 0x0212A27Cu, 0x020E09E0u, 0x020C4E80u, 0x020C4D98u, false,       "0x02057e80",
                            0x1E85u,     "0x02054858",
                            {0x02106F64u, {{0, 0x02107A20u}, {}}},
                            {0x021680F8u, {{9, 0x021683C4u}, {0xB, 0x021684E8u}}},
                            {0x02167170u, {{7, 0x0216729Cu}, {9, 0x021674A8u}}},
                            0x02167814u, 0x02168294u, 0x02167194u, 0x021671FCu,
-                           0x0210782Cu, 0x0210D140u, 0x0210D278u, 0x020C4FA0u, 0x020C9BC0u};
+                           0x0210782Cu, 0x0210D140u, 0x0210D278u, 0x020C4FA0u, 0x020C9BC0u,
+                           0, 0, 0, 0, 0};
 #else
 // Inazuma Eleven 2, French cartridges (BEEF, BEBF): docs/OVERLAYS.md, docs/modding/MATCH-AI.md.
 constexpr Table kFrench = {0x0219B920u, 0x020C44F0u, 0x02169240u, 0x0216CAC4u, 45,          71,
-                           0x0216C2D4u, 0x0216D7E0u, 0x0216C0F8u, 0x0216BC90u, 69, 66, 67, 65,
+                           0x0216C2D4u, 0x0216D7E0u, 0x0216C0F8u, 0x0216BC90u, 69, 66, 67, 65, 68,
                            0x0212A908u, 0x0212B090u, 0x020E0300u, 0x020C4940u, 0x020C476Cu, true,        "0x020583a8",
                            0x1E81u,     "0x02054b90",
                            {0x021075F8u, {{0, 0x021080B4u}, {}}},
                            {0x0216B214u, {{9, 0x0216B4E0u}, {0xB, 0x0216B604u}}},
                            {0x0216A0F4u, {{7, 0x0216A220u}, {9, 0x0216A42Cu}}},
                            0x0216A924u, 0x0216B3B0u, 0x0216A118u, 0x0216A180u,
-                           0x02107EC0u, 0x0210D79Cu, 0x0210D8D4u, 0x020C49A0u, 0x020C9300u};
+                           0x02107EC0u, 0x0210D79Cu, 0x0210D8D4u, 0x020C49A0u, 0x020C9300u,
+                           0x020CA39Au, 0x020CA406u, 0x020C7500u, 0x0210E094u, 0x0210E148u};
 #endif
 
 constexpr uint32_t kShift = NTR_BP_SHIFT;
@@ -110,7 +118,8 @@ constexpr uint16_t kDpad = kRight | kLeft | kUp | kDown;
 
 // States of the play screen (+8) and their steps (+0xC).
 constexpr uint32_t kStatePlay = 4, kStatePenalty = 0xF, kStateGoal = 0x3D;
-constexpr uint32_t kPlaceFree = 9, kPlaceText = 7, kPlaceTextDone = 8;  // the placement: free, a message to read
+constexpr uint32_t kPlaceFree = 9, kPlaceText = 7, kPlaceTextDone = 8,  // the placement: free, a message to read,
+                   kPlaceReady = 0xB;  // « Début » pressed, waiting for the other console
 constexpr uint32_t kStepCells = 0x34;  // a penalty: "Choisir la zone où tirer!" / "à protéger!"
 // Touch areas (their ids in the layout): "OK" and "back" of a confirmation, a duel's technique list, the
 // time-out (the hand) and the shot at the goal ("T") of open play, "Retour au match" and "Revoir" after a
@@ -221,6 +230,10 @@ struct Field {
     int cx = 0, cy = 0;
 };
 
+// A match between two consoles, and this one plays its second team.
+bool wireless() { return kFrench.wireless && rd8(at(kFrench.wireless)) != 0; }
+bool second_team() { return wireless() && rd8(at(kFrench.away)) != 0; }
+
 void read_field(Field& f) {
     const uint32_t roster = at(kFrench.roster);
     for (int i = 0; i < kSlots; i++) {
@@ -237,20 +250,26 @@ void read_field(Field& f) {
             p.on = p.x != 0 || p.y != 0;  // a player of the roster who is not on the field
         }
     }
+    // The ball names a slot. A match between two consoles lists the local team first: the places differ from the slots.
+    const auto player = [&](int slot) {
+        if (slot < 0 || slot >= kSlots) return -1;
+        if (!wireless()) return f.p[slot].on ? slot : -1;
+        for (int i = 0; i < kSlots; i++)
+            if (f.p[i].on && f.p[i].slot == slot) return i;
+        return -1;
+    };
     const uint32_t ball = at(kFrench.ball);
     f.bx = int32_t(rd32(ball)) / 4096.0;
     f.by = int32_t(rd32(ball + 4)) / 4096.0;
-    f.holder = int32_t(rd32(ball + 0x48u));
-    if (f.holder < 0 || f.holder >= kSlots || !f.p[f.holder].on) f.holder = -1;
-    f.receiver = int32_t(rd32(ball + 0x4Cu));
-    if (f.holder >= 0 || f.receiver < 0 || f.receiver >= kSlots || !f.p[f.receiver].on) f.receiver = -1;
+    f.holder = player(int32_t(rd32(ball + 0x48u)));
+    f.receiver = f.holder >= 0 ? -1 : player(int32_t(rd32(ball + 0x4Cu)));
     const uint32_t cam = at(kFrench.camera);
     const int a = int32_t(rd32(cam)), b = int32_t(rd32(cam + 4));
     f.cx = kFrench.camera_x_first ? a : b;
     f.cy = kFrench.camera_x_first ? b : a;
 }
 
-bool ours(const Field& f, int i) { return i >= 0 && f.p[i].on && f.p[i].slot < kOurs; }
+bool ours(const Field& f, int i) { return i >= 0 && f.p[i].on && (f.p[i].slot >= kOurs) == second_team(); }
 bool keeper(const Field& f, int i) { return f.p[i].keeper; }
 double dist(double ax, double ay, double bx, double by) { return std::hypot(ax - bx, ay - by); }
 
@@ -262,7 +281,7 @@ bool goal(const Field& f, double& gx, double& gy) {
         if (ours(f, i) && keeper(f, i)) mine = i;
     if (mine < 0) return false;
     for (int i = 0; i < kSlots; i++) {
-        if (!f.p[i].on || f.p[i].slot < kOurs) continue;
+        if (!f.p[i].on || ours(f, i)) continue;
         const double d = std::fabs(f.p[i].y - f.p[mine].y) + (keeper(f, i) ? 1000 : 0);  // their keeper first
         if (d > best) best = d, far = i;
     }
@@ -540,6 +559,17 @@ int update_before(IeHookCall* call, void*) {
         case ButtonAct::Run: {
             const uint32_t order = rd32(at(kFrench.roster) + 0xFCu * v(0) + 0xECu);
             if (v(0) >= uint32_t(kSlots) || !valid(order)) break;
+            if (wireless()) {
+                // The host's game moves everybody: the run is asked for as the stylus does, a path of one place.
+                // It goes with the packets, so not every frame.
+                static uint64_t sent = 0;
+                if (g_frame - sent < 6) break;
+                sent = g_frame;
+                const uint32_t slot = rd16(at(kFrench.roster) + 0xFCu * v(0) + 0xF4u) & 0xFF, away = second_team();
+                call_game(call, at(kFrench.order), {play, 1, away, slot, 0, 0});
+                call_game(call, at(kFrench.order_at), {play, 2, away, v(1), v(2), slot});
+                break;
+            }
             wr32(order, v(1));
             wr32(order + 4, v(2));
             wr8(order + 0x1Cu, kOrderControlled);
@@ -551,6 +581,10 @@ int update_before(IeHookCall* call, void*) {
             break;
         }
         case ButtonAct::Press:
+            if (placing && a.v[2]) {  // the time is up and the game refuses the places: it starts with them
+                call_game(call, at(kFrench.place_state), {play, kPlaceReady, 0, 0, 0, 0});
+                break;
+            }
             if (placing && rd32(play + 8) == kPlaceText) {
                 call_game(call, at(kFrench.place_state), {play, kPlaceTextDone, 0, 0, 0, 0});
                 break;
@@ -565,7 +599,7 @@ int update_before(IeHookCall* call, void*) {
             // +0x14: the player held, +0x10: the stylus is down (its handler sets both, and clears them after).
             if (v(0) >= uint32_t(kSlots) || rd32(play + 8) != kPlaceFree || rd8(play + 0x10u)) break;
             const uint32_t held = rd32(play + 0x14u);
-            wr32(play + 0x14u, v(0));
+            wr32(play + 0x14u, rd16(at(kFrench.roster) + 0xFCu * v(0) + 0xF4u));  // by his slot
             call_game(call, at(kFrench.place_move), {play, v(1), v(2), 0, 0, 0});
             wr32(play + 0x14u, held);
             break;
@@ -938,6 +972,174 @@ bool button_play_input(uint16_t& buttons, bool touching, float stick_x, float st
     return buttons != before;
 }
 
+// --- A match between two consoles: who the match waits for -----------------------------------------
+//
+// The cartridge waits without limit for each player's answer. versus.cpp counts the time of each, with what
+// follows: what the match waits for on this console, and the answer given when the time is up.
+
+namespace {
+
+int64_t g_wait_places = 0;
+int g_wait_still = 0;
+
+// What this console has said last, and what the other one has.
+uint32_t said(bool other) {
+    const uint32_t console = second_team() != other ? 1 : 0;  // the host plays the first team
+    return at(kFrench.said) + 0xF0u * console;
+}
+
+// The steps of a choice once it is made, the player may still take it back; the step after it shows « OK ».
+bool choice_made(uint32_t state, uint32_t step) {
+    return (state == 0xB && step == 0xD) || (state == 0xD && step == 0x25) || (state == kStatePenalty && step == 0x35) ||
+           (state == 0x11 && step == 0x3C) || (state == 0x13 && step == 0x4A);
+}
+
+int64_t places_of(const Field& f) {
+    int64_t places = int64_t(f.bx * 16) * 31 + int64_t(f.by * 16);
+    for (const Player& p : f.p)
+        if (p.on) places = places * 1000003 + int64_t(p.x * 16) * 31 + int64_t(p.y * 16);
+    return places;
+}
+
+// The commands a player could take now (a duel, a shot, after a goal), the best first.
+int commands(uint32_t play, Area (&out)[kMaxAreas]) {
+    Area all[kMaxAreas];
+    const int count = read_areas(all);
+    const bool cells = rd32(play + 8) == kStatePenalty && rd32(play + 0xCu) == kStepCells;
+    int n = 0;
+    for (int i = 0; i < count; i++) {
+        const int id = all[i].id;
+        const bool cell = id >= kCellFirst && id <= kCellLast;
+        if (cells ? cell : !cell && id != 1 && id != kAreaTimeout && id != kAreaShoot) out[n++] = all[i];
+    }
+    const auto rank = [](const Area& a) {
+        return a.id == kAreaOk || a.id == kAreaGoalBack ? -1 : a.cx() + 4 * a.cy() + (a.id == kAreaTechniques || a.id == kAreaBack ? 2000 : 0);
+    };
+    std::sort(out, out + n, [&](const Area& a, const Area& b) { return rank(a) < rank(b); });
+    return n;
+}
+
+}  // namespace
+
+MatchWait button_play_wait(MatchWait before) {
+    if (!wireless()) return MatchWait::None;
+    const bool stopped = before == MatchWait::Place || before == MatchWait::PlaceReady || before == MatchWait::Timeout ||
+                         before == MatchWait::TimeoutReady || before == MatchWait::Menu;
+    uint32_t obj;
+    if ((obj = screen_of(kFrench.place_class, kFrench.place_overlay)) != 0) {
+        const uint32_t state = rd32(obj + 8);
+        return state == kPlaceFree || state == kPlaceText ? MatchWait::Place : state < kPlaceFree ? before : MatchWait::PlaceReady;
+    }
+    if ((obj = screen_of(kFrench.timeout_class, kFrench.timeout_overlay)) != 0) {
+        const uint32_t state = rd32(obj + 8);
+        return state == 7 ? MatchWait::Timeout : state < 7 ? before : MatchWait::TimeoutReady;
+    }
+    if ((obj = screen_of(kFrench.stats_class, kFrench.stats_overlay)) != 0)
+        return rd32(obj + 8) >= 7 ? MatchWait::PauseReady : MatchWait::Pause;
+    const uint32_t bottom = rd32(scenes() + 0x80u);  // the overlay of the order stays loaded during the shots
+    if (valid(bottom) && overlay_at(rd32(bottom)) == kFrench.order_overlay) return MatchWait::Order;
+    if ((obj = screen_of(kFrench.play_class, 1)) != 0 || (obj = screen_of(kFrench.shootout_class, 1)) != 0) {
+        const uint32_t state = rd32(obj + 8), step = rd32(obj + 0xCu);
+        if (rd32(at(kFrench.busy) + 4)) return MatchWait::None;
+        if (state == kStatePlay) {
+            Field f;
+            read_field(f);
+            const int64_t places = places_of(f);
+            g_wait_still = places == g_wait_places ? g_wait_still + 1 : 0;
+            g_wait_places = places;
+            if (g_wait_still < 60) return MatchWait::None;
+            return ours(f, f.holder) || ours(f, f.receiver) ? MatchWait::Kick : MatchWait::KickTheirs;
+        }
+        if (choice_made(state, step)) return MatchWait::ChoiceMade;
+        Area list[kMaxAreas];
+        return commands(obj, list) ? MatchWait::Choice : MatchWait::Text;
+    }
+    return stopped && valid(bottom) && overlay_at(rd32(bottom)) != 1 ? MatchWait::Menu : MatchWait::None;
+}
+
+bool button_play_other_ready(MatchWait wait) {
+    const uint32_t me = said(false), them = said(true);
+    if (rd8(me + 2) != rd8(them + 2)) return false;
+    const uint8_t state = rd8(them + 3);
+    switch (wait) {
+        case MatchWait::Place: case MatchWait::PlaceReady: return state >= 0xA;
+        case MatchWait::Timeout: case MatchWait::TimeoutReady: return state >= 9;
+        case MatchWait::Pause: case MatchWait::PauseReady: return state >= 7;
+        default: return false;
+    }
+}
+
+uint16_t button_play_answer(MatchWait wait, int tries) {
+    uint32_t obj;
+    Field f;
+    char text[64];
+    std::snprintf(text, sizeof text, "the time is up: wait %d, try %d", int(wait), tries);
+    say(text);
+    switch (wait) {
+        case MatchWait::Place: {
+            obj = screen_of(kFrench.place_class, kFrench.place_overlay);
+            if (!obj) break;
+            if (rd32(obj + 8) == kPlaceText || tries >= 5) {
+                act(ButtonAct::Press, 128, 96, tries >= 5);
+                break;
+            }
+            read_field(f);
+            if (tries == 1 || tries == 3) {
+                place(f, tries == 3);
+                break;
+            }
+            [[fallthrough]];
+        }
+        case MatchWait::Timeout: {
+            Area all[kMaxAreas];
+            const int count = read_areas(all);
+            if (const Area* go = find_area(all, count, 1)) act(ButtonAct::Press, go->cx(), go->cy());
+            break;
+        }
+        case MatchWait::Kick: {
+            read_field(f);
+            const int kicker = ours(f, f.holder) ? f.holder : f.receiver;
+            if (!ours(f, kicker)) break;
+            if (tries % 2 == 0) {
+                pass(f, kicker, 0, 0, false);
+                break;
+            }
+            int mates[kSlots], n = 0;  // refused: someone else, the nearest first
+            for (int i = 0; i < kSlots; i++)
+                if (i != kicker && ours(f, i)) mates[n++] = i;
+            const auto far = [&](int i) { return dist(f.p[i].x, f.p[i].y, f.p[kicker].x, f.p[kicker].y); };
+            std::sort(mates, mates + n, [&](int a, int b) { return far(a) < far(b); });
+            if (n) order_kick(f, f.p[mates[tries / 2 % n]].x, f.p[mates[tries / 2 % n]].y, false);
+            break;
+        }
+        case MatchWait::Choice: {
+            if (!(obj = screen_of(kFrench.play_class, 1)) && !(obj = screen_of(kFrench.shootout_class, 1))) break;
+            Area list[kMaxAreas];
+            const int n = commands(obj, list);
+            if (!n) break;
+            if (list[0].id >= kCellFirst && list[0].id <= kCellLast) {
+                static std::minstd_rand rand{std::random_device{}()};
+                act(ButtonAct::Cell, list[rand() % unsigned(n)].id);
+            } else {
+                act(ButtonAct::Press, list[tries % n].cx(), list[tries % n].cy());
+            }
+            break;
+        }
+        case MatchWait::Text: act(ButtonAct::Press, 128, 96); break;
+        case MatchWait::Pause: case MatchWait::Menu: return kB;
+        case MatchWait::Order: return tries % 2 ? uint16_t(IE_BUTTON_START) : kA;
+        default: break;
+    }
+    return 0;
+}
+
+void button_play_wait_tick() {  // a player on his way to the ball (button_play_answer), when the buttons are not on
+    if (g_move.left <= 0 || g_act.kind != ButtonAct::None || !screen_of(kFrench.place_class, kFrench.place_overlay)) return;
+    Field f;
+    read_field(f);
+    step_move(f);
+}
+
 // The hints' texts, listed for tools/ui_lang.py: the interface translates them (L()) when it draws them.
 [[maybe_unused]] constexpr const char* kHintTexts[][2] = {  // ui_lang: en=2
     {"keyboard", "Type"},        {"continue", "Continue"},  {"intro", "Next"},
@@ -1042,6 +1244,10 @@ bool button_play_marker(int&, int&) { return false; }
 bool button_play_cursor(int&, int&, int&, int&) { return false; }
 bool button_play_commands(int&, int&, int&, int&) { return false; }
 ButtonAct button_play_act() { return {}; }
+MatchWait button_play_wait(MatchWait) { return MatchWait::None; }
+bool button_play_other_ready(MatchWait) { return false; }
+uint16_t button_play_answer(MatchWait, int) { return 0; }
+void button_play_wait_tick() {}
 void button_play_replay(ButtonAct) {}
 void text_speed_set(int) {}
 

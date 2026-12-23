@@ -378,6 +378,11 @@ bool partner_command(uint16_t api, uint32_t buffer) {
             Bytes b(kMsgData, p.session);
             b.u8(uint8_t(port)), b.u16(p.sequence), b.guest(data, size);
             link_send(b);
+            if (WmTap tap = wm_tap()) {
+                std::vector<uint8_t> payload(size);
+                for (uint32_t i = 0; i < size; i++) payload[i] = rd8(data + i);
+                tap(true, payload.data(), payload.size());
+            }
         }
         if (log_partner()) NTR_LOG("[wm] frame %llu: send port %u size %u to %04X %s, seq %u\n",
                                    (unsigned long long)g_frame, port, size, dest, sent ? "ok" : "nobody", p.sequence);
@@ -477,6 +482,7 @@ void partner_deliver() {
                 continue;
             }
             write_guest(at, m, 6);
+            if (WmTap tap = wm_tap()) tap(false, m.data() + 6, size);
             std::vector<uint8_t> n = note(kIdPortRecv);
             put16(n, 4, kPortRecv);
             put16(n, 6, m[3]);

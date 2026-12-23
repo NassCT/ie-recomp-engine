@@ -1183,6 +1183,10 @@ bool fast_forward() {
     return g_in.ff_held || g_in.ff_latched || (g_auto.ff_to && in_span(g_clock.frame, g_auto.ff_from, g_auto.ff_to));
 }
 
+// Not held to the DS rate: the player's fast forward (never online), or the loading of a match behind its card. That one
+// is not a choice of the player's: both games do it, and nothing is played until the pitch.
+bool runs_free() { return fast_forward() || (g_boot.on && versus_opens()); }
+
 bool auto_a() { return !online_rules() && (g_in.turbo_held || g_in.turbo_latched); }
 
 // DS buttons held this frame: player, scripts/bot, and auto A (3 frames down, 3 up, so the
@@ -1206,7 +1210,7 @@ uint16_t player_buttons() {
     // Behind the loading card the game sees no button; then START on the free overworld does
     // nothing (the game's « Quit? » box).
     const uint16_t fresh = g_boot.card_inputs.buttons(card_over_game(), held);
-    return online::ie1_online_filter_buttons(fresh, g_boot.app, g_boot.overworld);
+    return online::ie1_online_filter_buttons(fresh, g_boot.app, g_boot.overworld) | versus_keys();
 }
 
 // The player's stylus. It does not reach the game behind the online start's loading card either.
@@ -2989,7 +2993,7 @@ void benchmark_frame(uint64_t took_ns, uint64_t scaled_ns, bool drew_3d, bool sk
 // updates the title once a second and reports late frames and sound that ran out.
 void wait_frame() {
     const uint64_t now = SDL_GetTicksNS();
-    const bool ff = fast_forward();
+    const bool ff = runs_free();
     // The frame's own work: subtract present duration only when vsync actually blocked presentation.
     const uint64_t raw_waited = std::exchange(g_clock.present_wait, 0);
     const uint64_t waited = g_video.vsync ? raw_waited : 0;
@@ -4480,7 +4484,12 @@ void tick_versus() {
         versus_request(std::string_view(test) == "host" ? VersusRole::Host : VersusRole::Join);
         test = nullptr;
     }
-    versus_frame(g_autosave.policy.safe_frames() > 0 && !g_autosave.policy.writing(), g_autosave.policy.saves(),
+    VersusWorld world;
+    world.calm = g_autosave.policy.safe_frames() > 0 && !g_autosave.policy.writing();
+    world.saved_game = versus_on() && !versus_away() && !g_autosave.policy.writing() && !g_boot.start.loading() && g_boot.app.valid &&
+                       g_boot.app.requested_mode == 0 && online_save_readable(card_save_data());
+    world.saves = g_autosave.policy.saves();
+    versus_frame(world,
                  [] { g_autosave.policy.request(online::Ie1AutoSave::Reason::Interval); });
     if (g_online.is_active()) {
         versus_online_frame(g_online);
@@ -6645,6 +6654,8 @@ void draw_imgui_overlays() {
     const bool badge_match = versus_in_match() && !card_over_game() && online_hud.state == online::OnlineState::Connected &&
                              !online_hud.silent && online_hud.notice_line.empty();
     const bool draw_badge = online_hud.visible && !badge_quiet && !badge_match;
+    VersusClock clock;  // what the match waits for, and for how long
+    const bool draw_clock = !card_over_game() && versus_clock(clock);
     const bool draw_online = online_rules();  // the chat, the players, the online menu
     const bool draw_mods = !mods_native_draws().empty();  // native mods' overlays (ie_mod_api.h)
     const bool draw_loading = card_over_game();  // the online start's card
@@ -6733,7 +6744,7 @@ void draw_imgui_overlays() {
     SDL_FRect hints_area{};
     const bool draw_hints = !hints.empty() && button_hints_area(hints_area);
     if (!draw_touch && !draw_banner && !draw_notice && !draw_chat && !draw_badge && !draw_online && !draw_loading &&
-        !draw_saved && !draw_mods && !draw_replay && !draw_timer && !draw_card && !draw_hints && !draw_marker &&
+        !draw_saved && !draw_mods && !draw_replay && !draw_timer && !draw_card && !draw_hints && !draw_marker && !draw_clock &&
         pictures.empty())
         return;
     ensure_ui();
@@ -6771,6 +6782,13 @@ void draw_imgui_overlays() {
                                    : online_hud.notice_text ? online::fill_notice(L(online_hud.notice_text), online_hud.notice_args)
                                                             : online_hud.notice_line;
         ui::online_badge(L("ONLINE"), detail.c_str(), tone, online_badge_left(), notice.c_str());
+    }
+    if (draw_clock) {
+        char text[128];
+        if (clock.mine) std::snprintf(text, sizeof text, L("The match goes on in %d s"), clock.seconds);
+        else if (clock.seconds > 0) std::snprintf(text, sizeof text, L("The other player has %d s left"), clock.seconds);
+        else std::snprintf(text, sizeof text, "%s", L("Waiting for the other player"));
+        ui::match_clock(text, clock.mine && clock.seconds <= 10, online_badge_left());
     }
     if (draw_online) draw_online_ui(online_now);
     if (draw_saved) {  // under the badge
@@ -8931,16 +8949,17 @@ void host_write_top_screen(const std::string& path, int width, int height) { wri
 // Public entry points
 // ===========================================================================================
 
-bool host_fast_forward() { return fast_forward(); }
+bool host_fast_forward() { return runs_free(); }
 // A screenshot asked for is taken from a frame that is drawn in full.
 bool host_light_frame() {
     // g_clock.frame counts the frames presented: the one being emulated is the next.
     const bool forced = g_auto.light_to && in_span(g_clock.frame + 1, g_auto.light_from, g_auto.light_to);
-    return (g_clock.skip_present || g_clock.cap_present || forced) && !g_in.want_screenshot;
+    const bool hidden = g_boot.on && versus_opens();  // behind the loading card
+    return (g_clock.skip_present || g_clock.cap_present || forced || hidden) && !g_in.want_screenshot;
 }
 
 double host_frame_load() {
-    if (!g_app.throttle || fast_forward() || !g_clock.pacer.cycle_period()) return 0;
+    if (!g_app.throttle || runs_free() || !g_clock.pacer.cycle_period()) return 0;
     return std::max(0.0, g_clock.pacer.cycle_work_ns()) / double(g_clock.pacer.cycle_period());
 }
 
@@ -9446,7 +9465,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     // fps_cap = 30 every second frame is skipped from presentation while simulation keeps 60 Hz;
     // locked to the display, a frame after a missed refresh is not shown either (catching up).
     const uint64_t ff_step = uint64_t(g_in.ff_speed) * uint64_t(g_clock.pacer.present_div());
-    if ((fast_forward() && g_clock.frame % ff_step != 0) || g_clock.skip_present || g_clock.cap_present ||
+    if ((runs_free() && g_clock.frame % ff_step != 0) || g_clock.skip_present || g_clock.cap_present ||
         g_app.background) {
         if (g_clock.skip_present) g_clock.skipped++;
         end_windowed_frame();
@@ -9481,7 +9500,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     }
     draw_second_window(false);
     const uint64_t before = SDL_GetTicksNS();
-    if (const uint64_t hold = g_clock.pacer.pre_present_sleep_ns(before, fast_forward())) SDL_DelayPrecise(hold);
+    if (const uint64_t hold = g_clock.pacer.pre_present_sleep_ns(before, runs_free())) SDL_DelayPrecise(hold);
     SDL_RenderPresent(g_video.renderer);
     // Only attribute present duration to display wait when vsync is actually enabled.
     g_clock.present_wait = g_video.vsync ? SDL_GetTicksNS() - before : 0;
@@ -9512,7 +9531,7 @@ void host_audio_push(const int16_t* frames, size_t count) {
     // the queue, so no silence is queued for it (AudioPacer::next).
     const int behind = g_app.throttle ? g_clock.pacer.frames_behind(SDL_GetTicksNS()) : 0;
     const uint32_t prev_underruns = g_sound.pacer.stats().underruns;
-    const AudioPacer::Decision d = g_sound.pacer.next(queued, int(count), fast_forward(), effective_missing,
+    const AudioPacer::Decision d = g_sound.pacer.next(queued, int(count), runs_free(), effective_missing,
                                                       behind * int(count), silent_frame);
     if (g_sound.pacer.stats().underruns > prev_underruns) g_sound.starves++;
     SDL_SetAudioStreamFrequencyRatio(g_sound.stream, float(d.ratio));

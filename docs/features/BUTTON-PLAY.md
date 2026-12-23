@@ -126,6 +126,11 @@ frame; a pause written in the text is kept. The window counts its letters at `+0
 
 Both are allowed online: they give no advantage in the shared world. (Native mods stay refused online.)
 
+In a match between two players (IE2, [`VERSUS.md`](../online/VERSUS.md)), the guest plays the second team: its players
+have the slots 16 to 31 of the roster, the host's 0 to 15. A run is asked for as the stylus asks for one there, by the two
+messages "forget this player's path" (type 1) and "add this place" (type 2): the host's game moves everybody. The same
+module gives the answer of a player whose time is up.
+
 ## Addresses
 
 IE1 and IE2 differ only by the two tables of `button_play.cpp` (French cartridges); each `game_<game>.h` names the

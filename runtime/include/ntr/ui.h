@@ -220,6 +220,9 @@ void online_badge(const char* title, const char* detail, int tone, bool left, co
 // into the world (docs/online/IE1-ONLINE-BOOT.md): the game behind it is hidden. `title` and
 // `detail` are already translated; `t` is a clock in seconds for the dots' animation.
 void online_loading(const char* title, const char* detail, double t);
+// A match between players: the time left to answer, on the online badge's side of the window (under it when
+// it is shown). `hurry`: in red.
+void match_clock(const char* text, bool hurry, bool left);
 // « Your session is still open »: 1 yes, 0 no when the mouse presses a button, else -1.
 int online_question(const char* title, const char* detail, const char* yes, const char* no, bool on_yes);
 

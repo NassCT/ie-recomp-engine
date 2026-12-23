@@ -55,6 +55,7 @@ def use_cartridge(io):
     code = io.read(GAME_CODE, 4).decode("ascii", "replace")
     PLAYERS, BALL, CAMERA = ADDRESSES.get(code, ADDRESSES["YEEF"])
     shift = ADDRESSES["YEEF"][1] - BALL
+    ie2_match.MANAGER_PTR = None
     ie2_match.STYLUS = tuple(a - shift for a in STYLUS)
     ie2_match.PLAY = tuple(a - shift for a in PLAY)
     return code
@@ -117,6 +118,7 @@ LAY = Layout()
 def install():
     """Point ie2_match at IE1's memory; returns the Bot class to use. LAY.__init__() before a new match."""
     ie2_match.snap = LAY.snap
+    ie2_match.MANAGER_PTR = None
     ie2_match.STYLUS = STYLUS  # the cartridge's own once snap() has read its code
     ie2_match.PLAY = PLAY
     ie2_match.DEFEND = True

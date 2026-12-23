@@ -108,6 +108,12 @@ void versus_online_frame(online::OnlineSessionController& link) {
     }
     for (const auto& packet : packets) g_m.relay->on_packet(packet.data(), packet.size());
     if (VersusResult result; versus_take_result(result)) return close(link, result);
+    // Behind the loading card the game runs faster than the clock; the packets less so: the server counts them (7200 a minute),
+    // and the relay's delays are in frames.
+    static uint64_t last = 0;
+    const uint64_t now = online::steady_clock_ms();
+    if (versus_opens() && now - last < 9) return;
+    last = now;
     const std::vector<uint8_t> packet = g_m.relay->tick(link.is_welcomed() && link.state() == online::OnlineState::Connected);
     if (!packet.empty()) link.send_relay(packet);
     if (g_m.relay->closed()) g_m.end.opponent_left = true, versus_leave("the other player has left", false);
@@ -122,7 +128,7 @@ bool versus_online_take_end(VersusEnd& out) {
 }
 
 bool versus_online_waits() {
-    return g_m.relay && g_m.relay->heard() && !g_m.relay->closed() && versus_in_match() && !versus_finished() &&
+    return g_m.relay && g_m.relay->heard() && !g_m.relay->closed() && (versus_in_match() || versus_in_lobby()) && !versus_finished() &&
            g_m.relay->silence() > kSilentFrames;
 }
 
