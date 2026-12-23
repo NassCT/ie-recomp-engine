@@ -744,6 +744,7 @@ Mods off online: %s. Everyone plays the same game.	オンラインでは使え�
 The game's data is not the one of the original cartridge, so the game did not start online.	ゲームデータが元のカートリッジのものではないため、オンラインで起動しませんでした。
 The game package was changed or is damaged. Delete it, then prepare the game again from your cartridge. Your online progress is safe.	ゲームのパッケージが変更されているか、壊れています。削除してから、カートリッジからもう一度ゲームを準備してください。オンラインの進行状況はそのまま残っています。
 This version of the game is too old to play online. Update it in the launcher.	このバージョンではオンラインで遊べません。ランチャーでゲームを更新してください。
+This cartridge cannot be played online yet. Your own game is untouched: start it in Solo.	このカートリッジはまだオンラインで遊べません。セーブデータはそのままです。ソロで起動してください。
 the .zip holds too much (over 2 GB unpacked)	.zipが大きすぎます（2 GBを超えています）
 The match waits	試合は待機中です
 The connection with the other player is lost for now.	相手との接続が一時的に切れています。

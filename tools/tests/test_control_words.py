@@ -38,16 +38,49 @@ class ControlWordsDataTest(unittest.TestCase):
 
     def test_sentences(self):
         sentences = re.findall(r'\{0x[0-9A-F]{16}ull, "(\w\w)", "(.*)"\}', DATA)
-        self.assertEqual({lang for lang, _ in sentences}, {"fr", "en", "it"})
+        self.assertEqual({lang for lang, _ in sentences}, {"fr", "en", "it", "ja"})
         self.assertGreater(len(sentences), 45)
         for lang, s in sentences:
             with self.subTest(s):
                 self.assertNotRegex(s, r"(?i)stylet|tactile|écran|touche[rz]?\b|manette|bouton|stylus|touch|screen|"
-                                       r"button|stilo|schermo|tocca|pulsant")
+                                       r"button|stilo|schermo|tocca|pulsant|タッチ|ボタン|画面")
                 self.assertTrue(set(re.findall(r"\{(\w+)\}", s)) <= {"A", "B", "X", "Y", "MOVE"}, s)
-                self.assertLess(len(s) + 60, 0x200)
+                self.assertLess(len(s.encode("cp932" if lang == "ja" else "utf-8")) + 60, 0x200)
+                if lang == "ja":
+                    self.assertEqual(s.count("{MOVE}"), s.count("{MOVE}で"))
+                    continue
                 # "{MOVE}" is "the stick" or the names of four keys: only after "with"
                 self.assertEqual(s.count("{MOVE}"), s.count({"fr": "avec", "en": "with", "it": "con"}[lang] + " {MOVE}"))
+
+    def test_japanese_letters(self):
+        """Every letter of the Japanese sentences and of the names of the keys has its bytes, the right ones."""
+        code = (SRC / "control_words.cpp").read_text(encoding="utf-8").split("std::string control_japanese_bytes")[1].split("\n}\n")[0]
+        table = {}
+        for utf8, game in re.findall(r'\{"([^"]+)", "((?:\\x[0-9A-F]{2})+)"\}', code):
+            table[utf8] = bytes.fromhex(game.replace("\\x", "")).decode("cp932")
+        words = {"×": "バツ", "○": "まる", "□": "しかく", "△": "さんかく"}  # the font has not these shapes
+        for utf8, game in table.items():
+            self.assertEqual(game, words.get(utf8, utf8))
+        kana = {chr(c) for c in [*range(0x3041, 0x3094), *range(0x30A1, 0x30F7)]}
+        names = dict(line.split("\t") for line in (ROOT / "runtime/ui/lang/ja.tsv").read_text(encoding="utf-8").splitlines()
+                     if line.count("\t") == 1)
+        keys = [names[k] for k in ("Enter", "Space", "Left Shift", "Right Shift", "Left Ctrl", "Right Ctrl", "D-pad ", "the stick",
+                                   "the D-pad", "the arrow keys", "click")]
+        lines = [re.sub(r"\{\w+\}|\\f", "", s) for s in re.findall(r'ull, "ja", "(.*)"\}', DATA)]
+        self.assertEqual(len(lines), 14)
+        for text in keys + lines:
+            unknown = {c for c in text if ord(c) >= 0x80 and c not in kana and c not in table}
+            self.assertEqual(unknown, set(), text)
+        for text in lines:  # [kanji|furigana]
+            for kanji, ruby in re.findall(r"\[(.*?)\|(.*?)\]", text):
+                self.assertTrue(kanji and ruby and set(ruby) <= kana and len(ruby.encode("cp932")) < 0x20, text)
+            self.assertLessEqual(text.count("["), 16)
+            self.assertFalse(re.search(r"[一-龠]", re.sub(r"\[.*?\]", "", text)), text)  # every kanji has its furigana
+
+    def test_lines_of_a_japanese_script(self):
+        text = "%2F画面を".encode("cp932")
+        record = b"\x31\x02\x01" + bytes([4 + len(text) + 2]) + text + b"\0\0"
+        self.assertEqual([shown for _, shown in cw.script_lines(b"\0" * 4 + record + b"\0" * 8)], ["画面を"])
 
     def test_no_double_fingerprint(self):
         prints = re.findall(r"\{(0x[0-9A-F]{16})ull", DATA)

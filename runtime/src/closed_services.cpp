@@ -46,18 +46,33 @@ bool gifts_add(uint8_t (&gifts)[4]) {
 namespace {
 
 const int kOwner = 0;  // the hooks' owner in the registry (the runtime, not a mod)
+#ifdef NTR_GIFTS_2008
+constexpr uint32_t kGiftBytes = 3;
+#else
+constexpr uint32_t kGiftBytes = 4;
+#endif
 
-// The download screen: its state, the library's last two results.
-constexpr uint32_t kDownloadResult = 0x3E0, kDownloadLastResult = 0x3E4;
+// The download screen: the library's last two results, or the only one of IE1 Japan.
 constexpr uint32_t kConnecting = 1, kResultShown = 2;
+#ifdef NTR_GIFTS_2008
+constexpr uint32_t kDownloadResult = 0xE4, kDownloadLastResult = kDownloadResult;
+constexpr uint32_t kNewData = 4, kNoNewData = 5;
+#else
+constexpr uint32_t kDownloadResult = 0x3E0, kDownloadLastResult = 0x3E4;
 constexpr uint32_t kNewData = 7, kNoNewData = 8;
+#endif
+
+void read_gifts(uint8_t gifts[4]) {
+    gifts[3] = 0xFF;  // IE1 Japan has no items 101 to 104: nothing to add
+    for (uint32_t i = 0; i < kGiftBytes; i++) gifts[i] = rd8(NTR_GIFTS + i);
+}
 
 int download_state_before(IeHookCall* call, void*) {
     if (host_online_session() || call->args[1] != kConnecting) return IE_HOOK_CONTINUE;
     uint8_t gifts[4];
-    for (uint32_t i = 0; i < 4; i++) gifts[i] = rd8(NTR_GIFTS + i);
+    read_gifts(gifts);
     const bool added = gifts_add(gifts);
-    for (uint32_t i = 0; i < 4; i++) wr8(NTR_GIFTS + i, gifts[i]);
+    for (uint32_t i = 0; i < kGiftBytes; i++) wr8(NTR_GIFTS + i, gifts[i]);
     const uint32_t screen = call->args[0], result = added ? kNewData : kNoNewData;
     wr32(screen + kDownloadResult, result);
     wr32(screen + kDownloadLastResult, result);
@@ -72,9 +87,9 @@ int download_state_before(IeHookCall* call, void*) {
 int save_loaded_after(IeHookCall*, void*) {
     if (host_online_session() || rd8(NTR_GIFTS) != 0xFF || rd8(NTR_GIFTS + 1) < kWeeklyPlayers) return IE_HOOK_CONTINUE;
     uint8_t gifts[4];
-    for (uint32_t i = 0; i < 4; i++) gifts[i] = rd8(NTR_GIFTS + i);
+    read_gifts(gifts);
     if (!gifts_add(gifts)) return IE_HOOK_CONTINUE;
-    for (uint32_t i = 0; i < 4; i++) wr8(NTR_GIFTS + i, gifts[i]);
+    for (uint32_t i = 0; i < kGiftBytes; i++) wr8(NTR_GIFTS + i, gifts[i]);
     NTR_LOG("[services] downloaded gifts completed in the loaded save\n");
     return IE_HOOK_CONTINUE;
 }

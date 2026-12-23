@@ -45,7 +45,7 @@ class FakeGame:
 class WalkerTest(unittest.TestCase):
     def setUp(self):
         self.game = FakeGame()
-        self.walker = walk.Walker("/nonexistent", SimpleNamespace(game="ie2", maps=MAPS), self.game.send)
+        self.walker = walk.Walker("/nonexistent", SimpleNamespace(game="ie2", code="BEEF", maps=MAPS), self.game.send)
 
     def test_way_skips_the_placeholder_exits(self):
         self.assertEqual(walk.way(MAPS, "mr01b01", "mr01b03"), ["mr01b01", "mr01b02", "mr01b03"])
@@ -75,7 +75,7 @@ class WalkerTest(unittest.TestCase):
             address = int(command.split()[1], 16)
             return struct.pack("<3i", 4096 * (address in (ram["target"], there)), 0, 0).hex()
 
-        walker = walk.Walker("/nonexistent", SimpleNamespace(game="ie1", maps=MAPS), send)
+        walker = walk.Walker("/nonexistent", SimpleNamespace(game="ie1", code="YEEF", maps=MAPS), send)
         self.assertEqual(walker.place(), (1, 0, 0))
         walker.put(2, 0)
         self.assertTrue(sent[-1].startswith(f"poke {there:x} "))

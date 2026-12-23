@@ -171,6 +171,13 @@ uint8_t match_scaled_stat(uint8_t base, int percent) {
 
 #ifdef NTR_MATCH_ROSTER
 
+#ifndef NTR_MATCH_STATS_USED
+#define NTR_MATCH_STATS_USED 8u
+#endif
+#ifndef NTR_MATCH_PLAYING  // in the play screen: 1 once the ball is in play
+#define NTR_MATCH_PLAYING 0x20u
+#endif
+
 namespace {
 
 constexpr float kUnit = 4096.0f;  // positions are in 1/4096 of a pixel
@@ -197,6 +204,22 @@ bool keeper_of(uint32_t entry, int slot) {
 #endif
 }
 
+// A player's place on the field, his order (where he runs and his action) and his slot. IE1 Japan keeps the
+// first two in the player himself, and marks the players of the match and of our team instead of numbering them.
+#ifdef NTR_MATCH_ROSTER_OURS
+uint32_t place_of(uint32_t entry) { return entry + NTR_MATCH_ROSTER_POS; }
+uint32_t order_of(uint32_t entry) { return entry + NTR_MATCH_ROSTER_ORDER; }
+int slot_of(uint32_t entry) {
+    const uint16_t flags = rd16(entry + NTR_MATCH_ROSTER_FLAGS);
+    if (!(flags & 1)) return -1;
+    return int((entry - NTR_MATCH_ROSTER) / NTR_MATCH_ROSTER_SIZE % 16) + (flags & NTR_MATCH_ROSTER_OURS ? 0 : 16);
+}
+#else
+uint32_t place_of(uint32_t entry) { return rd32(entry + NTR_MATCH_ROSTER_POS); }
+uint32_t order_of(uint32_t entry) { return rd32(entry + NTR_MATCH_ROSTER_ORDER); }
+int slot_of(uint32_t entry) { return int16_t(rd16(entry + NTR_MATCH_ROSTER_SLOT)); }
+#endif
+
 // The field's length runs between the two goal lines; places sent stay a little inside them
 // (IE2: y 40 to 680, IE1's longer field: 48 to 715).
 constexpr float kInsideY = 18.0f;
@@ -213,13 +236,29 @@ uint32_t play_manager() {
 #endif
 }
 
+// The field of the match on now: where a player may be sent, the goals' middle, the goal lines.
+struct Pitch {
+    float left, right, goal_x, near_y, far_y;
+    bool near_half(float y) const { return y < 0.5f * (near_y + far_y); }
+};
+
+Pitch pitch() {
+#ifdef NTR_MATCH_FIELD  // the game's own record: the field of the school is smaller than a stadium's
+    const auto line = [](uint32_t i) { return float(int32_t(rd32(NTR_MATCH_FIELD + 4 * i))) / kUnit; };
+    const float left = line(0), top = line(1), right = line(2), bottom = line(3);
+    if (right - left > 100 && bottom - top > 100)
+        return {left + 10, right - 10, 0.5f * (left + right), top, bottom};
+#endif
+    return {40.0f, 576.0f, NTR_MATCH_GOAL_X, NTR_MATCH_GOAL_NEAR_Y, NTR_MATCH_GOAL_FAR_Y};
+}
+
 bool in_play() {
     const uint32_t mgr = play_manager();
     if (!in_ram(mgr)) return false;
     const uint32_t obj = rd32(mgr + 0x80);
     if (!in_ram(obj)) return false;
     if (rd32(obj) != NTR_MATCH_PLAY_CLASS || rd32(obj + 4) != mgr) return false;
-    return rd32(obj + 8) == 4 && rd8(obj + 0x20) == 1;
+    return rd32(obj + 8) == 4 && rd8(obj + NTR_MATCH_PLAYING) == 1;
 }
 
 bool order_is_free(uint32_t order) {
@@ -230,8 +269,9 @@ bool order_is_free(uint32_t order) {
 }
 
 void send(const Player& p, float x, float y) {
-    x = std::clamp(x, 40.0f, 576.0f);
-    y = std::clamp(y, NTR_MATCH_GOAL_NEAR_Y + kInsideY, NTR_MATCH_GOAL_FAR_Y - kInsideY);
+    const Pitch f = pitch();
+    x = std::clamp(x, f.left, f.right);
+    y = std::clamp(y, f.near_y + kInsideY, f.far_y - kInsideY);
     wr32(p.order, uint32_t(int32_t(x * kUnit)));
     wr32(p.order + 4, uint32_t(int32_t(y * kUnit)));
 }
@@ -247,9 +287,8 @@ void match_ai_frame() {
     int n = 0;
     for (int i = 0; i < int(NTR_MATCH_ROSTER_COUNT); i++) {
         const uint32_t e = NTR_MATCH_ROSTER + uint32_t(i) * NTR_MATCH_ROSTER_SIZE;
-        const uint32_t pos = rd32(e + NTR_MATCH_ROSTER_POS);
-        const uint32_t order = rd32(e + NTR_MATCH_ROSTER_ORDER);
-        const int slot = int16_t(rd16(e + NTR_MATCH_ROSTER_SLOT));
+        const uint32_t pos = place_of(e), order = order_of(e);
+        const int slot = slot_of(e);
         if (!in_ram(pos) || !in_ram(order) || slot < 0 || slot >= 32) continue;
         Player p;
         p.index = i;
@@ -269,10 +308,11 @@ void match_ai_frame() {
     }
     if (!our_keeper || !their_keeper) return;
     // The goal each team defends: the one its keeper stands nearer to.
-    const float mid = 0.5f * (NTR_MATCH_GOAL_NEAR_Y + NTR_MATCH_GOAL_FAR_Y);
-    const float their_goal_y = their_keeper->y < mid ? NTR_MATCH_GOAL_NEAR_Y : NTR_MATCH_GOAL_FAR_Y;
-    const float our_goal_y = their_goal_y == NTR_MATCH_GOAL_NEAR_Y ? NTR_MATCH_GOAL_FAR_Y : NTR_MATCH_GOAL_NEAR_Y;
-    const float goal_x = NTR_MATCH_GOAL_X;
+    const Pitch field = pitch();
+    const bool at_near = field.near_half(their_keeper->y);
+    const float their_goal_y = at_near ? field.near_y : field.far_y;
+    const float our_goal_y = at_near ? field.far_y : field.near_y;
+    const float goal_x = field.goal_x;
     const float ball_x = float(int32_t(rd32(NTR_MATCH_BALL))) / kUnit;
     const float ball_y = float(int32_t(rd32(NTR_MATCH_BALL + 4))) / kUnit;
     const int holder_index = int32_t(rd32(NTR_MATCH_BALL + NTR_MATCH_BALL_HOLDER));
@@ -353,8 +393,8 @@ void match_ai_frame() {
         for (int a = -2; a <= 2; a++) {
             for (int b = 1; b <= 3; b++) {
                 const float x = std::clamp(holder->x + 60.0f * float(a), 60.0f, 556.0f);
-                const float y = std::clamp(holder->y + ahead * 50.0f * float(b), NTR_MATCH_GOAL_NEAR_Y + 28.0f,
-                                           NTR_MATCH_GOAL_FAR_Y - 28.0f);
+                const float y = std::clamp(holder->y + ahead * 50.0f * float(b), field.near_y + 28.0f,
+                                           field.far_y - 28.0f);
                 const float score = std::min(openness(x, y), 90.0f) + 0.4f * 50.0f * float(b) -
                                     0.2f * dist(runner->x, runner->y, x, y);
                 if (score > best) {
@@ -384,8 +424,8 @@ Spot spot_of(uint32_t entry) {
     const uint32_t first = NTR_MATCH_ROSTER;
     const uint32_t end = first + NTR_MATCH_ROSTER_COUNT * NTR_MATCH_ROSTER_SIZE;
     if (entry < first || entry >= end || (entry - first) % NTR_MATCH_ROSTER_SIZE) return s;
-    const uint32_t pos = rd32(entry + NTR_MATCH_ROSTER_POS);
-    s.slot = int16_t(rd16(entry + NTR_MATCH_ROSTER_SLOT));
+    const uint32_t pos = place_of(entry);
+    s.slot = slot_of(entry);
     if (!in_ram(pos) || s.slot < 0 || s.slot >= 32) return s;
     s.x = float(int32_t(rd32(pos))) / kUnit;
     s.y = float(int32_t(rd32(pos + 4))) / kUnit;
@@ -401,8 +441,8 @@ bool our_goal(float& y) {
     for (uint32_t i = 0; i < NTR_MATCH_ROSTER_COUNT; i++) {
         const Spot s = spot_of(NTR_MATCH_ROSTER + i * NTR_MATCH_ROSTER_SIZE);
         if (!s.ok || s.slot >= 16 || !s.keeper) continue;
-        const float mid = 0.5f * (NTR_MATCH_GOAL_NEAR_Y + NTR_MATCH_GOAL_FAR_Y);
-        y = s.y < mid ? NTR_MATCH_GOAL_NEAR_Y : NTR_MATCH_GOAL_FAR_Y;
+        const Pitch f = pitch();
+        y = f.near_half(s.y) ? f.near_y : f.far_y;
         return true;
     }
     return false;
@@ -415,7 +455,7 @@ int match_shot_decision(uint32_t entry) {
     const Spot s = spot_of(entry);
     float gy = 0;
     if (!rival_field(s) || !our_goal(gy)) return -1;
-    return match_shot_verdict(g_level, s.x - NTR_MATCH_GOAL_X, s.y - gy);
+    return match_shot_verdict(g_level, s.x - pitch().goal_x, s.y - gy);
 }
 
 // NTR_MATCH_PASSES: 2 (default) the PassTarget order only, 1 also the PassScore bonus of
@@ -440,7 +480,8 @@ int match_pass_receiver_bonus(uint32_t holder, uint32_t receiver) {
         const Spot s = spot_of(NTR_MATCH_ROSTER + i * NTR_MATCH_ROSTER_SIZE);
         if (s.ok && s.slot < 16) open = std::min(open, dist(s.x, s.y, t.x, t.y));
     }
-    const float forward = dist(h.x, h.y, NTR_MATCH_GOAL_X, gy) - dist(t.x, t.y, NTR_MATCH_GOAL_X, gy);
+    const float gx = pitch().goal_x;
+    const float forward = dist(h.x, h.y, gx, gy) - dist(t.x, t.y, gx, gy);
     if (mode == 3) return open < 20.0f ? -3 : open < 35.0f ? -2 : 0;  // experiment: avoid marked receivers
     if (mode == 4) return open >= 90.0f ? 2 : open >= 55.0f ? 1 : 0;  // experiment: openness alone
     return match_pass_bonus(g_level, forward, open);
@@ -458,7 +499,8 @@ bool match_pass_order(uint32_t holder, const uint32_t members[11], uint8_t order
         const Spot s = spot_of(NTR_MATCH_ROSTER + i * NTR_MATCH_ROSTER_SIZE);
         if (s.ok && s.slot < 16) ours[n++] = s;
     }
-    const float holder_d = dist(h.x, h.y, NTR_MATCH_GOAL_X, gy);
+    const float gx = pitch().goal_x;
+    const float holder_d = dist(h.x, h.y, gx, gy);
     float score[11];
     for (int i = 0; i < 11; i++) {
         order[i] = uint8_t(i);
@@ -469,14 +511,14 @@ bool match_pass_order(uint32_t holder, const uint32_t members[11], uint8_t order
         }
         float open = 1e9f;
         for (int k = 0; k < n; k++) open = std::min(open, dist(ours[k].x, ours[k].y, t.x, t.y));
-        score[i] = match_pass_score(holder_d - dist(t.x, t.y, NTR_MATCH_GOAL_X, gy), open);
+        score[i] = match_pass_score(holder_d - dist(t.x, t.y, gx, gy), open);
     }
     std::stable_sort(order, order + 11, [&](uint8_t a, uint8_t b) { return score[a] > score[b]; });
     return true;
 }
 
-// After MatchStats_Reset (match_ai_hooks.cpp): `stats` is a player's match stats (+0x08: the 7
-// stats the match uses, +0x0F: the 7 base ones); the game has copied the base ones over and adds
+// After MatchStats_Reset (match_ai_hooks.cpp): `stats` is a player's match stats (+0x08, or
+// NTR_MATCH_STATS_USED: the 7 stats the match uses, 7 bytes after: the 7 base ones); the game has copied the base ones over and adds
 // the bonuses later. A rival's base stats are scaled here, after the copy.
 void match_stats_after_reset(uint32_t stats) {
     if (g_level == 0) return;
@@ -484,10 +526,11 @@ void match_stats_after_reset(uint32_t stats) {
     const uint32_t end = first + NTR_MATCH_ROSTER_COUNT * NTR_MATCH_ROSTER_SIZE;
     if (stats < first || stats >= end || (stats - first) % NTR_MATCH_ROSTER_SIZE) return;
     const uint32_t entry = stats - NTR_MATCH_ROSTER_STATS;
-    const int slot = int16_t(rd16(entry + NTR_MATCH_ROSTER_SLOT));
+    const int slot = slot_of(entry);
     if (slot < 16 || slot >= 32) return;  // ours, or the bench
     const int percent = match_tuning(g_level).stat_percent;
-    for (uint32_t k = 0; k < 7; k++) wr8(stats + 8 + k, match_scaled_stat(rd8(stats + 0xF + k), percent));
+    const uint32_t used = stats + NTR_MATCH_STATS_USED;
+    for (uint32_t k = 0; k < 7; k++) wr8(used + k, match_scaled_stat(rd8(used + 7 + k), percent));
 }
 
 #else

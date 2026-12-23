@@ -1,6 +1,6 @@
 // Fingerprints of the originals and our sentences (control_words.cpp). Made with tools/control_words.py,
-// which says how to add a language: the French, English and Italian (IE1) cartridges were read, both versions
-// of IE2. No text and no picture of the games here, only 64-bit numbers.
+// which says how to add a language: the French, English, Italian (IE1) and Japanese (IE1) cartridges were read, both
+// versions of IE2. No text and no picture of the games here, only 64-bit numbers.
 
 // The round buttons of the menus, 13 and 11 pixels wide (the square inside, two pixels in), by drawing.
 constexpr Letter kLetters[] = {
@@ -9,6 +9,7 @@ constexpr Letter kLetters[] = {
     {0x8F90A3178B5A711Eull, B},
     {0x54DD5D77FE6D8C13ull, X}, {0x57E86A936B26C1BDull, X}, {0x80F2B0E93A1C7BC2ull, X}, {0xF48CFCBE1DB63886ull, X},
     {0x7877B0F844078D53ull, X}, {0xED149E3DF21C0CE5ull, X},
+    {0x9E163900BBA95175ull, A}, {0xDEE80C9CA9E3D597ull, B},  // grey (IE1 Japan)
     {0x6AAAA50DEABFDE56ull, Y}, {0xBE09C70C484B1446ull, Y}, {0x40AED84315A34240ull, Y},
 };
 
@@ -59,6 +60,9 @@ constexpr Note kNotes[] = {
     {0xF8C89A2EF23B8079ull, 147, 12, 87, 7, 0xA225, Saving, -1, -1, -38, -40, 212, 52},  // save_w00 (IE2, English)
     {0x20E6AC4C5646DDAFull, 60, 9, 0, 0, 0x0000, RunButton, 95, 6, -25, 0, 116, 10},  // sydn_bg01 (IE2, English)
     {0xC1A4DA2D8B911E72ull, 62, 11, 13, 5, 0x9449, SaveFailed, -1, -1, -24, -42, 184, 56},  // svdn_i03 (English)
+    {0xE365E81D3AD7B7D9ull, 84, 13, 7, 9, 0xAA8F, Saving, -1, -1, -64, -20, 212, 52},  // save_w00 (IE1, Japanese)
+    {0x2B398DF36E104457ull, 126, 13, 32, 0, 0xA105, LoadFailed, -1, -1, -29, -6, 184, 56},  // sfdn_i09 (IE1, Japanese)
+    {0x9402E320785C5D8Dull, 126, 13, 33, 0, 0x5085, SaveFailed, -1, -1, -29, -6, 184, 56},  // svdn_i03 (IE1, Japanese)
 };
 
 // Whole screens: our card, its page and number of pages, the light of the original. The comment is the
@@ -190,6 +194,34 @@ constexpr Card kCards[] = {
     {0x8D11BB45E32AD1ABull, Recap, 0, 0, 101},  // tt83a
     {0x0FAD590BB06F79A4ull, Swap, 0, 0, 118},  // tt85
     {0x5369CA98B0066AE1ull, LongShotS, 0, 0, 119},  // tt88
+    // Inazuma Eleven 1, Japanese: tt81 shows how to walk with the stylus. Its burning phase starts by itself (three
+    // players have shot), so its page is true as it is.
+    {0xCC3E2BC0DF3E63E7ull, AnnounceAuto, 0, 0, 136},  // mpd_m01
+    {0xC6E818E660DCBB32ull, Move, 1, 6, 151},  // tt10
+    {0x8F5EE2187764925Full, Move, 0, 0, 150},  // tt10a
+    {0xE9BBCA122192F90Cull, Intercept, 1, 3, 149},  // tt11
+    {0x939743D2600BF71Bull, Intercept, 0, 0, 148},  // tt11a
+    {0x18744912366634DEull, Pass, 2, 6, 150},  // tt20
+    {0xF31FD4B6572C5325ull, Pass, 0, 0, 150},  // tt20a
+    {0xE7C7FD077842D314ull, PassAndGo, 2, 3, 149},  // tt21
+    {0xE3DA750291F5AEC0ull, PassAndGo, 0, 0, 149},  // tt21a
+    {0xBF2BDEE7ECA19591ull, Plan, 3, 3, 136},  // tt22
+    {0x1FC4BEAF144497B0ull, Plan, 0, 0, 136},  // tt22a
+    {0xB7AF4710186A8701ull, Shoot, 3, 6, 145},  // tt23
+    {0xBF8B21F5362507D1ull, Shoot, 0, 0, 145},  // tt23a
+    {0xB8E9B3D9B2445A15ull, Force, 1, 3, 156},  // tt27
+    {0x5732250691F5D82Full, Force, 0, 0, 156},  // tt27a
+    {0x0D041693A8A934ECull, Sprint, 2, 3, 157},  // tt28
+    {0x9B3928113C6F2CFCull, Sprint, 0, 0, 156},  // tt28a
+    {0xC1149920315B2CD2ull, Special, 0, 0, 136},  // tt30
+    {0xBC8CE37D81286AE0ull, TimeOut, 0, 0, 156},  // tt31
+    {0x8BC13E7274772D8Dull, Walk, 4, 6, 160},  // tt80
+    {0x201A517EE9F41A66ull, Walk, 0, 0, 159},  // tt80a
+    {0x3D97980FF20951AAull, Menu, 5, 6, 122},  // tt81
+    {0x5704F3158F1B4D4Cull, Menu, 0, 0, 122},  // tt81a
+    {0x4D0932DA42B0DC12ull, Talk, 6, 6, 108},  // tt82
+    {0x912A5D846385A316ull, Talk, 0, 0, 107},  // tt82a
+    {0xCDB843A9A2E0401Full, Recap, 0, 0, 105},  // tt83a
 };
 
 // Lines of dialogue. {A}, {B}, {X}, {Y}: the player's key or button; {MOVE}: the stick, the arrows or
@@ -253,4 +285,20 @@ constexpr Sentence kSentences[] = {
     {0x854D7105089B44B1ull, "it", "Dai un'occhiata allo schema di gioco: apri il menu con {X} e seleziona TATTICHE."},
     {0x31E5C4A137DF1E7Full, "it", "Puoi rileggere tutto questo: apri il menu con {X}, poi seleziona SISTEMA e AIUTO.\fÈ utile quando hai un dubbio. In bocca al lupo!"},
     {0xD53266FFDA72589Dull, "it", "Nel menu che apri con {X} c'è l'opzione SALVA.\fRegistra tutti i progressi che hai fatto finora."},
+    // Inazuma Eleven 1, Japanese: [kanji|furigana], as in the game; a row may be cut at a space, which is not shown,
+    // or at a wide one, which is.
+    {0x9C45E5035BEF29A5ull, "ja", "いまの [説明|せつめい]は　【{X}】で メニューを ひらいて 【システム】に すすめば いつでも [見|み]られるぜ！\fまよったら のぞいてみな。　じゃあ がんばれよ！"},
+    {0xE6D939EE51A4E72Dull, "ja", "メニューは　【{X}】で ひらくんだ。\fその なかに　【アイテム】って のが あるだろ？"},
+    {0xFB179ACE1CA37F5Full, "ja", "つかいたい アイテムに あわせて　【{A}】を [押|お]せば いいんだぜ！"},
+    {0x237E7A83197CC04Eull, "ja", "もういちど　【{X}】で メニューを ひらいて　【なかま】の 【そうび】に すすんだら"},
+    {0xAC8FCEACA75200C3ull, "ja", "とりかえたい そうびに あわせて　【{A}】で べつの そうびを えらぶんだ！"},
+    {0x0D7110944F21409Aull, "ja", "つけている そうびを　はずすなら 【{X}】だぜ！"},
+    {0xE84C0468B885C22Cull, "ja", "さいしょに　はやく [走|はし]る コツね。\f【{B}】を おしたまま　{MOVE}で [動|うご]くと ダッシュに なるのさ。\fおくれそうな [時|とき]は　ほんとに たすかるんだよね。"},
+    {0xF50EA9F8CCC06E50ull, "ja", "さいしょに　はやく [走|はし]る コツね。\f【{B}】を おしたまま　{MOVE}で [動|うご]くと ダッシュに なるのさ。\fおくれそうな [時|とき]は　ほんとに たすかるんだよね。"},
+    {0xB297BEFBB8593D2Bull, "ja", "それから　【{X}】で メニューを ひらくと　【セーブ】が あるでしょ？\fここまでの できごとを　[記録|きろく]して おけるんだ。\fあそびを やめる まえに　わすれずに やっておくのさ。"},
+    {0x7F23CACC57C873FEull, "ja", "それから　【{X}】で メニューを ひらくと　【セーブ】が あるでしょ？\fここまでの できごとを　[記録|きろく]して おけるんだ。"},
+    {0x72C51579BEC290EEull, "ja", "だれを だすか きめるなら　【{X}】で メニューを ひらいて　「なかま」の 「いれかえ」に すすんでね。"},
+    {0x8824226F9D051DE8ull, "ja", "だれを だすか きめるなら　【{X}】で メニューを ひらいて　「なかま」の 「いれかえ」に すすんでね。"},
+    {0xFB9C3DCDABB2820Dull, "ja", "【{X}】で メニューを ひらいて　【せんじゅつ】を えらべば　フォーメーションを [確認|かくにん]できるぞい。"},
+    {0x4ADBC48E56947E93ull, "ja", "【{X}】で メニューを ひらいて　【せんじゅつ】を えらべば　フォーメーションを [確認|かくにん]できるよ！"},
 };

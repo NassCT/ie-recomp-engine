@@ -191,7 +191,7 @@ game's.
 | IE2 German | — | no configuration in the engine (no German IE2 cartridge supported) |
 | IE1 French (`ie1`, YEEF) | — | **measured and enabled** (see "IE1" below) |
 | IE1 English, Italian, Spanish (`ie1en`, `ie1it`, `ie1es`) | 0x560, 0x200, 0x120 lower than IE1 French | addresses ported, not played |
-| IE1 Japanese (`ie1jp`, Preview) | — | not enabled |
+| IE1 Japanese (`ie1jp`, Preview) | another build | own addresses, see "IE1 Japan" below; not measured |
 
 The addresses were carried with `tools/port_addresses.py --from ie2fr --to <cartridge>` (every code reference
 agrees: roster 35/35, ball 165/165, play class, ov094 routines); main's routines (`MatchStats_Reset`,
@@ -303,3 +303,18 @@ quicker and stronger with their stats, take the ball and score rather than keepi
 An earlier set, from a savestate taken after the match was set up (the stats were the normal ones: the orders
 alone), gave: hard 0, 0, 0 goals against (ball near our goal 62, 63, 61), expert 2, 2, 2 (55, 53, 54). The orders
 alone make expert harder; with the stats, hard concedes too.
+
+### The field of the match (every cartridge)
+
+The game keeps the field of the match on now, in 1/4096 of a pixel: left, top, right, bottom, then its goals, boxes and
+penalty spots. IE1 `0x020C541C`, IE2 `0x020C4E1C` (the ball `+0x59C` and `+0x4DC`), IE1 Japan `0x020F0C1C`
+(`NTR_MATCH_FIELD`). Read in the games on 2026-12-23: a stadium 76, 30, 538, 738 (IE2), the school's field 64, 25, 447,
+614 (IE1 Japan), a street battle 64, 25, 448, 375 (IE1 French). The difficulty uses it for the goals and the limits of a run;
+before, it took a stadium's goals everywhere, so on a smaller field the rivals ran and shot towards a wrong place.
+
+### IE1 Japan
+
+A player of the match is 0x188 bytes, with his place (`+0xC0`), order (`+0xE8`), flags (`+0x17C`: `0x20` ours, `0x80`
+keeper) and team (`+0xAA`) in himself. The play screen says that the ball is in play at `+0x1C` (Europe `+0x20`). The
+rival's shot is decided in one roll (`0x0205DA08`): there is no ShotChance to hook, only the shot zone, the pass score and
+the pass target.

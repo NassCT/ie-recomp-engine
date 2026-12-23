@@ -237,6 +237,7 @@ main	0x02072fa8	PlayerFlags_SetMet	same function as ie1 0x02081740 (shape, 1 ref
 main	0x020730f8	PlayerFlags_Test	same function as ie1 0x02081894 (reference, 2 refs, 0 calls, 1 neighbours)
 main	0x020774a4	CharacterManager_GetEntity	same function as ie1 0x02085bb4 (sequence, 0 refs, 1 calls, 2 neighbours)
 main	0x020880e8	SaveFile_PollLoad	same function as ie1 0x0203911c (sequence, 0 refs, 2 calls, 1 neighbours)
+main	0x02088130	SaveFile_Apply	same place and calls as ie1 0x02039164, copies the gifts back (0x020CA050)
 main	0x0208855c	SaveFile_FreeBuffer	same function as ie1 0x020396a8 (reference, 2 refs, 0 calls, 1 neighbours)
 main	0x02088630	SaveFile_LoadThread	same function as ie1 0x02039780 (shape, 1 refs, 3 calls, 1 neighbours)
 main	0x020886ac	SaveFile_LoadThreadEntry	same function as ie1 0x020397fc (sequence, 0 refs, 1 calls, 2 neighbours)
@@ -252,3 +253,5 @@ main	0x02010644	WM_Initialize	same function as ie1 0x020136b4 (reference, 1 refs
 main	0x0201072c	WM_SetParentParameter	same function as ie1 0x020137ac (shape, 1 refs, 6 calls, 0 data, 2 neighbours)
 main	0x02011ee0	WM_GetSharedDataAddress	same function as ie1 0x02014ee0 (reference, 2 refs, 1 calls, 0 data, 1 neighbours)
 main	0x02011f64	WM_StartKeySharing	same function as ie1 0x02014f64 (reference, 1 refs, 1 calls, 0 data, 2 neighbours)
+ov000	0x021048fc	FieldMenu_Init	places the field menu's icons; the bag, button 0x18, at (224, 0) (YEEJ: read)
+ov000	0x02105dc4	FieldMenu_OnTouch	the field menu's touch handler, called every frame on the field; the 2008 build only takes a tap, no drag of the bag (YEEJ: read, ie1 0x021058ec)

@@ -80,27 +80,49 @@ void expect(bool ok, const char* what) {
 }
 
 constexpr uint32_t kPlay = 0x02300000;    // the play screen object
-constexpr uint32_t kPlaces = 0x0212BEA8;  // 0x20 bytes a player
-constexpr uint32_t kOrders = 0x0212CF28;  // 0x90 bytes a player
+#ifdef NTR_MATCH_PLAY_MANAGER
+constexpr uint32_t kManager = NTR_MATCH_PLAY_MANAGER;
+#else
+constexpr uint32_t kManager = 0x02320000;
+#endif
+[[maybe_unused]] constexpr uint32_t kPlaces = 0x0212BEA8;  // 0x20 bytes a player
+[[maybe_unused]] constexpr uint32_t kOrders = 0x0212CF28;  // 0x90 bytes a player
 
 uint32_t entry(int i) { return NTR_MATCH_ROSTER + uint32_t(i) * NTR_MATCH_ROSTER_SIZE; }
 int32_t px(float v) { return int32_t(v * 4096.0f); }
-float tx(int i) { return float(int32_t(rd32(kOrders + uint32_t(i) * 0x90))) / 4096.0f; }
-float ty(int i) { return float(int32_t(rd32(kOrders + uint32_t(i) * 0x90 + 4))) / 4096.0f; }
+#ifdef NTR_MATCH_ROSTER_OURS  // IE1 Japan: the place and the order are in the player
+uint32_t place_of(int i) { return entry(i) + NTR_MATCH_ROSTER_POS; }
+uint32_t order_of(int i) { return entry(i) + NTR_MATCH_ROSTER_ORDER; }
+#else
+uint32_t place_of(int i) { return kPlaces + uint32_t(i) * 0x20; }
+uint32_t order_of(int i) { return kOrders + uint32_t(i) * 0x90; }
+#endif
+#ifndef NTR_MATCH_STATS_USED
+#define NTR_MATCH_STATS_USED 8
+#endif
+constexpr uint32_t kUsed = NTR_MATCH_ROSTER_STATS + NTR_MATCH_STATS_USED, kBase = kUsed + 7;  // in a player
+float tx(int i) { return float(int32_t(rd32(order_of(i)))) / 4096.0f; }
+float ty(int i) { return float(int32_t(rd32(order_of(i) + 4))) / 4096.0f; }
 
 // Roster index i: slot, place and order (its target left at the place, state 0x0E). Slots 0 and 16
 // are the keepers unless `keeper` says otherwise (IE1 flags them in the roster).
 void player(int i, int slot, float x, float y, uint8_t state = 0x0E, int keeper = -1) {
-    const uint32_t e = entry(i), place = kPlaces + uint32_t(i) * 0x20, order = kOrders + uint32_t(i) * 0x90;
-    wr16(e + NTR_MATCH_ROSTER_SLOT, uint16_t(slot));
+    const uint32_t e = entry(i), place = place_of(i), order = order_of(i);
 #ifdef NTR_MATCH_KEEPER_FLAG
     const bool flagged = keeper < 0 ? slot == 0 || slot == 16 : keeper == 1;
+#endif
+#ifdef NTR_MATCH_ROSTER_OURS
+    wr16(e + NTR_MATCH_ROSTER_FLAGS, uint16_t(slot >= 32 ? 0 : 1 | (slot < 16 ? NTR_MATCH_ROSTER_OURS : 0) | (flagged ? NTR_MATCH_KEEPER_FLAG : 0)));
+#elif defined NTR_MATCH_KEEPER_FLAG
     wr16(e + NTR_MATCH_ROSTER_FLAGS, uint16_t(flagged ? NTR_MATCH_KEEPER_FLAG | 0x5F : 0x5F));
 #else
     (void)keeper;
 #endif
+#ifndef NTR_MATCH_ROSTER_OURS
+    wr16(e + NTR_MATCH_ROSTER_SLOT, uint16_t(slot));
     wr32(e + NTR_MATCH_ROSTER_POS, place);
     wr32(e + NTR_MATCH_ROSTER_ORDER, order);
+#endif
     wr32(place, uint32_t(px(x)));
     wr32(place + 4, uint32_t(px(y)));
     wr32(order, uint32_t(px(x)));
@@ -117,11 +139,18 @@ void ball(float x, float y, int holder) {
 // Our team defends the far goal (keeper slot 0 at y 680), the rivals the near one (slot 16, y 40).
 void lay_out() {
     std::memset(memory().main_ram.data(), 0, memory().main_ram.size());
-    wr32(NTR_MATCH_PLAY_MANAGER + 0x80, kPlay);
+#ifndef NTR_MATCH_PLAY_MANAGER
+    wr32(NTR_MATCH_PLAY_MANAGER_PTR, kManager);
+#endif
+    wr32(kManager + 0x80, kPlay);
     wr32(kPlay, NTR_MATCH_PLAY_CLASS);
-    wr32(kPlay + 4, NTR_MATCH_PLAY_MANAGER);
+    wr32(kPlay + 4, kManager);
     wr32(kPlay + 8, 4);
+#ifdef NTR_MATCH_PLAYING
+    wr8(kPlay + NTR_MATCH_PLAYING, 1);
+#else
     wr8(kPlay + 0x20, 1);
+#endif
     player(0, 0, 308, 680);      // our keeper
     player(1, 1, 300, 300);      // our holder
     player(2, 2, 200, 150);      // our forward, nearest their goal
@@ -200,22 +229,22 @@ int main() {
     match_ai_set_level(2);
     for (int i : {1, 6}) {
         const uint32_t stats = entry(i) + NTR_MATCH_ROSTER_STATS;
-        for (uint32_t k = 0; k < 7; k++) wr8(stats + 0xF + k, uint8_t(100 + k * 25));
+        for (uint32_t k = 0; k < 7; k++) wr8(stats + NTR_MATCH_STATS_USED + 7 + k, uint8_t(100 + k * 25));
     }
     // The game's MatchStats_Reset copies the base stats over, then the hook runs.
     auto reset = [](uint32_t stats) {
-        for (uint32_t k = 0; k < 7; k++) wr8(stats + 8 + k, rd8(stats + 0xF + k));
+        for (uint32_t k = 0; k < 7; k++) wr8(stats + NTR_MATCH_STATS_USED + k, rd8(stats + NTR_MATCH_STATS_USED + 7 + k));
         match_stats_after_reset(stats);
     };
     reset(entry(6) + NTR_MATCH_ROSTER_STATS);
-    expect(rd8(entry(6) + NTR_MATCH_ROSTER_STATS + 8) == 120, "expert: a rival's stat +20 %");
-    expect(rd8(entry(6) + NTR_MATCH_ROSTER_STATS + 8 + 6) == 255, "capped at 255");
-    expect(rd8(entry(6) + NTR_MATCH_ROSTER_STATS + 0xF) == 100, "the base stats stay as they are");
+    expect(rd8(entry(6) + kUsed) == 120, "expert: a rival's stat +20 %");
+    expect(rd8(entry(6) + kUsed + 6) == 255, "capped at 255");
+    expect(rd8(entry(6) + kBase) == 100, "the base stats stay as they are");
     reset(entry(1) + NTR_MATCH_ROSTER_STATS);
-    expect(rd8(entry(1) + NTR_MATCH_ROSTER_STATS + 8) == 100, "our player's stats are the game's");
+    expect(rd8(entry(1) + kUsed) == 100, "our player's stats are the game's");
     match_ai_set_level(0);
     reset(entry(6) + NTR_MATCH_ROSTER_STATS);
-    expect(rd8(entry(6) + NTR_MATCH_ROSTER_STATS + 8) == 100, "normal: the game's stats");
+    expect(rd8(entry(6) + kUsed) == 100, "normal: the game's stats");
 
 #ifdef NTR_MATCH_PLAY_MANAGER_PTR
     // The scene manager found through its pointer (the European cartridges' heap differs).
@@ -250,6 +279,18 @@ int main() {
     ball(300, 728, 1);
     match_ai_frame();
     expect(near(ty(6), NTR_MATCH_GOAL_FAR_Y - 18.0f), "IE1: a presser stays inside the far goal line (715, IE2's 680)");
+#endif
+#ifdef NTR_MATCH_FIELD
+    // The game says how large the field is: the same press on the school's smaller one.
+    const uint32_t school[4] = {64, 25, 447, 614};
+    lay_out();
+    for (uint32_t i = 0; i < 4; i++) wr32(NTR_MATCH_FIELD + 4 * i, school[i] * 4096);
+    match_ai_set_level(2);
+    player(1, 1, 300, 610);
+    player(6, 17, 300, 560);
+    ball(300, 610, 1);
+    match_ai_frame();
+    expect(near(ty(6), 614 - 18.0f), "a presser stays inside the goal line of the match's own field");
 #endif
 
     // Shots (dx, dy from the middle of our goal line): near and open yes, closed angle far out no.

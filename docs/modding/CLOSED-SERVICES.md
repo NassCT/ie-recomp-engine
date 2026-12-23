@@ -2,7 +2,7 @@
 
 The Nintendo Wi-Fi Connection closed in 2014, and Inazuma Eleven 2 keeps a match for those who link its two versions with
 two consoles. Since nobody can reach that content any more the way it was meant, the engine answers in the service's place
-(`runtime/src/closed_services.cpp`), for the European cartridges of IE1 and IE2. No option, no mod: the player asks for it
+(`runtime/src/closed_services.cpp`), for the European cartridges of IE1 and IE2 and the Japanese IE1. No option, no mod: the player asks for it
 where the games always did, and may refuse.
 
 | Where in the game | What it gives |
@@ -54,6 +54,12 @@ Checked in the game: the French IE2 (`BEEF`), both screens with their messages, 
 shop of the station, the secret warehouse, the Chaos scene and match; the French IE1 (`YEEF`), the download screen and the
 save made by the game. The other cartridges' addresses are carried with
 `tools/port_addresses.py` (every reference agrees). `tools/tests/test_closed_services.py` runs the hooks on fake screens.
+
+**The Japanese IE1** (`YEEJ`, `NTR_GIFTS_2008`) has the same download with fewer things: three bytes at 0x020CA050 (the items 1
+to 8, the weekly players, the 8 players; no items 101 to 108). Its download screen (overlay 14, 0x021019B8) has five states (0 the
+question, 1 connecting, 2 the result) and one result, +0xE4: 4 « データが更新されました。 », then the game saves; 5 « 新しいデータはありませんでした。 ».
+That save leaves the 8 players out, as the European one: they are given back when it is loaded (0x02088130). The menu opens
+in chapter 2.
 
 ## Not a closed service: the player codes
 

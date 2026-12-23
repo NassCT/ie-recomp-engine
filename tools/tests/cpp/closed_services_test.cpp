@@ -113,6 +113,14 @@ uint32_t run(const char* where, uint32_t arg) {
 
 uint32_t gifts() { return rd32(NTR_GIFTS); }
 
+#ifdef NTR_GIFTS_2008
+constexpr uint32_t kResult = kScreen + 0xE4, kResultLast = kResult, kNew = 4, kNothing = 5;
+constexpr uint32_t kEvery = 0x00FF34FF, kPart = 0x00FF05FE;  // no fourth byte
+#else
+constexpr uint32_t kResult = kScreen + 0x3E0, kResultLast = kScreen + 0x3E4, kNew = 7, kNothing = 8;
+constexpr uint32_t kEvery = 0x0FFF34FF, kPart = 0x0FFF05FE;
+#endif
+
 void download() {
     wr32(NTR_GIFTS, 0x00000500);  // the byte between the gifts is something else
     expect(run(NTR_FN_DOWNLOAD_STATE, 0) == 0 && gifts() == 0x500, "the question: nothing yet");
@@ -120,11 +128,11 @@ void download() {
     expect(run(NTR_FN_DOWNLOAD_STATE, 1) == 1 && gifts() == 0x500, "online: left to the game");
     g_online = false;
     expect(run(NTR_FN_DOWNLOAD_STATE, 1) == 2, "connecting becomes the result");
-    expect(gifts() == 0x0FFF34FF, "every gift");
-    expect(rd32(kScreen + 0x3E0) == 7 && rd32(kScreen + 0x3E4) == 7, "new data");
-    expect(run(NTR_FN_DOWNLOAD_STATE, 1) == 2 && rd32(kScreen + 0x3E0) == 8, "the second time: no new data");
-    wr32(NTR_GIFTS, 0x0FFF05FE);  // all but one item
-    expect(run(NTR_FN_DOWNLOAD_STATE, 1) == 2 && rd32(kScreen + 0x3E0) == 7 && gifts() == 0x0FFF34FF, "the last one");
+    expect(gifts() == kEvery, "every gift");
+    expect(rd32(kResult) == kNew && rd32(kResultLast) == kNew, "new data");
+    expect(run(NTR_FN_DOWNLOAD_STATE, 1) == 2 && rd32(kResult) == kNothing, "the second time: no new data");
+    wr32(NTR_GIFTS, kPart);  // all but one item
+    expect(run(NTR_FN_DOWNLOAD_STATE, 1) == 2 && rd32(kResult) == kNew && gifts() == kEvery, "the last one");
 }
 
 #ifdef NTR_FN_SAVE_LOAD
@@ -138,7 +146,7 @@ void loaded() {
     expect(gifts() == 0x34FF, "online: left alone");
     g_online = false;
     run(NTR_FN_SAVE_LOAD, 0);
-    expect(gifts() == 0x0FFF34FF, "the players and items are back");
+    expect(gifts() == kEvery, "the players and items are back");
 }
 #endif
 

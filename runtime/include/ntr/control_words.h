@@ -26,6 +26,7 @@ enum class ControlPicture : uint8_t {
     // Cards: the whole screen.
     Announce, Move, Intercept, Pass, PassAndGo, Plan, Shoot, Force, Sprint, Special, TimeOut, Walk, Menu, Talk,
     Recap, Swap, LongShot, LongShotS, Burst,  // LongShotS: the cartridges where the sign is an S, not a T
+    AnnounceAuto,                             // Announce where the burning phase starts by itself (IE1 Japan)
 };
 
 struct ControlMark {
@@ -60,13 +61,27 @@ void control_words_install_hooks();
 // recorded ones), and the name of a DS button ("A", "L", "MOVE" for the directions) as the player has it,
 // in UTF-8, "" when nothing is bound to it.
 extern bool (*g_control_words_on)();
-// `language` is the sentence's: "fr", "en", "it".
+// `language` is the sentence's: "fr", "en", "it", "ja".
 extern std::string (*g_control_word)(const char* button, const char* language);
 
 // Our sentence with its {A}, {MOVE}... replaced; "" when one of them has no name. For tests too.
 std::string control_sentence(const char* text, const char* language, std::string (*word)(const char*, const char*));
 // UTF-8 in the bytes of the game's European fonts, "" when they lack a letter.
 std::string control_game_bytes(const std::string& utf8);
+// The same for the Japanese cartridge (Shift-JIS). Its sentences also have [kanji|furigana] and spaces where a row
+// may be cut: both stay, for control_line.
+std::string control_japanese_bytes(const std::string& utf8);
+// A Japanese message as the game takes it: its letters, and beside them the furigana by the letter they start at.
+struct ControlLine {
+    struct Ruby {
+        int at = 0, letters = 0;
+        std::string text;
+    };
+    std::string text;
+    std::vector<Ruby> rubies;
+    int letters = 0;  // without the ends of rows and of pages
+};
+ControlLine control_line(const std::string& marked);
 // Our sentence for this original, in its language; nullptr when it is not one we know.
 const char* control_text_for(uint64_t fingerprint, const char** language = nullptr);
 

@@ -31,7 +31,7 @@ Nothing is changed in the game's data and no text or picture of the game is in t
 recognised by a **64-bit fingerprint**.
 
 - **Dialogues**: a hook on the routine that receives a whole message (IE1 `0x020569E4`, IE2 `0x02056EC0`, the same on every
-  European cartridge). Its bytes
+  European cartridge; IE1 Japan `0x02040360`). Its bytes
   are hashed; when one of our sentences has that fingerprint it takes its place, with its rows cut by the game's own
   measure of the letters. A button without a key, or a letter the game's font has not, leaves the original.
 - **Pictures**: each frame of a screen (before the fade) is looked at when it has changed: a whole-screen card, the
@@ -41,6 +41,11 @@ recognised by a **64-bit fingerprint**.
   on one core of the development machine: 0.2 to 0.8 ms for a real frame that changed, nothing for one that did not.
 - **Mods and translations win**: a text or a picture changed by a mod has another fingerprint, so it is shown as is.
 
+- **IE1 Japan** (`YEEJ`): the same, with its own letters. The text is Shift-JIS; its font has no Latin letters but the
+  wide ones, so « C » is written « Ｃ », and the names of the PlayStation's shapes are written in kana. A sentence is written
+  with its furigana, `[記録|きろく]`: the game gets the kanji in the text and the kana in the table beside it, as its own
+  lines do. This version starts the burning phase by itself, so its card of a match has no line for it.
+
 ## Languages
 
 | Cartridge | Read | Seen in the game |
@@ -49,7 +54,7 @@ recognised by a **64-bit fingerprint**.
 | IE1 Europe, IE2 Europe (Firestorm, Blizzard), in English | texts, cards, messages | yes (Blizzard and Firestorm hold the same texts: only Firestorm was played) |
 | IE1 Italy | texts, cards, messages | yes |
 | IE2 Italy, IE1 and IE2 Spain | no: only the round buttons and the tabs with the same picture | no |
-| IE1 Japan | no: this game is not played with buttons yet, so its stylus is still true | no |
+| IE1 Japan | texts, messages, cards | dialogues of a new game and the first matches; the other cards only by their picture |
 
 The two versions of IE2 share these texts and pictures. In the English and Italian games the sign on a long shot is
 an S, not a T: the same card says so. To add a cartridge, with your own dump:
@@ -58,6 +63,7 @@ an S, not a T: the same card says so. To add a cartridge, with your own dump:
     python tools/control_words.py cards <folder> --like "Inazuma Eleven 2, French"   # kCards, with its page numbers
     python tools/control_words.py note <picture.png> <x> <y> <w> <h>  # kNotes
     python tools/control_words.py texts <evet.pkh> <evet.pkb>       # the lines to replace, for kSentences
+    python tools/control_words.py scripts <eve.pkh> <eve.pkb>       # the same on IE1 Japan, whose lines are in the scripts
 
 A line has the same place (`key:n`) in every language, which gives the one that a sentence of ours replaces. A
 sentence uses `{A}`, `{B}`, `{X}`, `{Y}` and, after a word such as « avec », "with" or "con", `{MOVE}`.

@@ -1363,6 +1363,8 @@ inline constexpr UiText kUiJapanese[] = {
      "このスロットは使用中のMOD（%s）と結びついています。他のMODには専用のスロットがあり、同じMODを再び有効にするとこのスロットが戻ってきます。"},
     {"They use up TP.",
      "TPを使う。"},
+    {"This cartridge cannot be played online yet. Your own game is untouched: start it in Solo.",
+     "このカートリッジはまだオンラインで遊べません。セーブデータはそのままです。ソロで起動してください。"},
     {"This dump is a modified version (",
      "このダンプは改造版です ("},
     {"This file is not a known dump of ",

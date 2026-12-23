@@ -1,4 +1,4 @@
-// Playing with the buttons (roadmap 4.8, IE1 and IE2, European cartridges): on a DS, a few screens
+// Playing with the buttons (roadmap 4.8, IE1 and IE2, Japanese IE1 included): on a DS, a few screens
 // and the whole of a match only answer the stylus. This module, always on, turns the DS buttons
 // (so the player's keyboard and gamepad, through the Controls bindings) into the game's actions on
 // those screens. The stylus (mouse, touch) keeps working at the same time: while it is down, the

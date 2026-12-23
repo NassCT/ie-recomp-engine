@@ -167,6 +167,7 @@
 // the same on every cartridge.
 #define NTR_MATCH_PLAY_MANAGER_PTR 0x020C44F0u
 // The goals (pixels): x of their middle, y of the two goal lines.
+#define NTR_MATCH_FIELD (NTR_MATCH_BALL + 0x4DCu)  // the field of the match: left, top, right, bottom
 #define NTR_MATCH_GOAL_X 308.0f
 #define NTR_MATCH_GOAL_NEAR_Y 22.0f
 #define NTR_MATCH_GOAL_FAR_Y 698.0f

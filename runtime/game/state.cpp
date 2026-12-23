@@ -188,20 +188,23 @@ State::Score State::score_shown() const {
 }
 
 State::Dialogue State::dialogue() const {
+    return dialogue_at(*memory_, (*cartridge_)[Symbol::event_manager] + kWindow(ie1_), kWindowPlace(ie1_), kAnswers(ie1_));
+}
+
+State::Dialogue State::dialogue_at(const Memory& memory, uint32_t window, uint32_t place, uint32_t answers) {
     Dialogue out;
-    const uint32_t window = (*cartridge_)[Symbol::event_manager] + kWindow(ie1_);
-    const uint32_t flags = memory_->read(window + kWindowFlags, 4);
+    const uint32_t flags = memory.read(window + kWindowFlags, 4);
     out.open = flags & kWindowShown;
     if (!out.open) return out;
-    const int x = int32_t(memory_->read(window + kWindowPlace(ie1_), 4)) >> 12;
-    const int y = int32_t(memory_->read(window + kWindowPlace(ie1_) + 4, 4)) >> 12;
+    const int x = int32_t(memory.read(window + place, 4)) >> 12;
+    const int y = int32_t(memory.read(window + place + 4, 4)) >> 12;
     out.text = {std::clamp(x, 0, 256), std::clamp(y - kWindowRise, 0, 192), std::clamp(256 - x, 0, 256),
                 std::clamp(y + kWindowHeight, 0, 192)};
-    const uint32_t answers = window + kAnswers(ie1_);
-    const int count = int(memory_->read(answers, 1));
+    answers += window;
+    const int count = int(memory.read(answers, 1));
     out.choosing = (flags & kWindowChoosing) && count > 0;
     if (out.choosing) {
-        const int w = int(memory_->read(answers + 2, 2)), h = int(memory_->read(answers + 4, 2)) * count;
+        const int w = int(memory.read(answers + 2, 2)), h = int(memory.read(answers + 4, 2)) * count;
         out.answers = {std::clamp(kAnswersRight - w, 0, 256), std::clamp(kAnswersBottom - h, 0, 192), kAnswersRight,
                        kAnswersBottom};
     }

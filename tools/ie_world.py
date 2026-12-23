@@ -57,14 +57,19 @@ def records(d: bytes):
 
 def strings(d: bytes) -> dict[tuple[int, int], str]:
     """The strings after the records: (record index, place of the argument in the record / 4) -> text."""
-    pos, out = 0x20 + struct.unpack_from("<I", d, 0x10)[0], {}
-    while pos + 8 <= len(d):
-        index, arg, size, _ = struct.unpack_from("<HHHH", d, pos)
-        if size < 8 or pos + size > len(d):
-            break
-        out[index, arg] = d[pos + 8:pos + size].split(b"\0")[0].decode("latin1")
-        pos += size
-    return out
+    start, best = 0x20 + struct.unpack_from("<I", d, 0x10)[0], {}
+    for head, form in ((8, "<HHHH"), (4, "<HBB")):  # (the Japanese IE1 of 2008 has the shorter header)
+        pos, out = start, {}
+        while pos + head <= len(d):
+            index, arg, size = struct.unpack_from(form, d, pos)[:3]
+            if size < head or pos + size > len(d):
+                break
+            out[index, arg] = d[pos + head:pos + size].split(b"\0")[0].decode("latin1")
+            pos += size
+        if pos == len(d):
+            return out
+        best = best or out
+    return best
 
 
 def map_name(number: int) -> str:
@@ -149,9 +154,10 @@ class World:
 
     def map_scripts(self) -> list[bytes]:
         if self.game == "ie1":
-            folder = "files/" + localize("data_iz/script/fr", self.lang)
+            folder = "files/" + ("data_iz/script" if self.lang == "ja" else localize("data_iz/script/fr", self.lang))
             names = sorted(f for f in self.files if f.startswith((folder + "/mr", folder[6:] + "/mr")) and f.endswith(".mbld"))
-            return [self.get(n.removeprefix("files/")) for n in names]
+            scripts = [self.get(n.removeprefix("files/")) for n in names]
+            return [d for d in scripts if d[:4] == b"SSD\0"]  # (the Japanese cartridge keeps a few empty ones)
         return [self.script(d) for _, d in self.pack("data_iz/script/fr/mr_mbld")]
 
     def objects(self) -> dict[str, bytes]:

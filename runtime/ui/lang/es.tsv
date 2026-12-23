@@ -744,6 +744,7 @@ Mods off online: %s. Everyone plays the same game.	Mods desactivados en línea: 
 The game's data is not the one of the original cartridge, so the game did not start online.	Los datos del juego no son los del cartucho original: el juego no se ha iniciado en línea.
 The game package was changed or is damaged. Delete it, then prepare the game again from your cartridge. Your online progress is safe.	El paquete del juego se ha modificado o está dañado. Elimínalo y vuelve a preparar el juego con tu cartucho. Tu progreso en línea está a salvo.
 This version of the game is too old to play online. Update it in the launcher.	Esta versión del juego es demasiado antigua para jugar en línea. Actualízala en el launcher.
+This cartridge cannot be played online yet. Your own game is untouched: start it in Solo.	Este cartucho aún no se puede jugar en línea. Tu partida está intacta: iníciala en Solo.
 the .zip holds too much (over 2 GB unpacked)	el .zip contiene demasiados datos (más de 2 GB una vez abierto)
 The match waits	El partido está en espera
 The connection with the other player is lost for now.	La conexión con el otro jugador se ha cortado por ahora.

@@ -1363,6 +1363,8 @@ inline constexpr UiText kUiItalian[] = {
      "Questi slot vanno con le mod attive: %s. Altre mod hanno i propri slot; questi tornano quando le stesse mod sono di nuovo attive."},
     {"They use up TP.",
      "Consumano PT."},
+    {"This cartridge cannot be played online yet. Your own game is untouched: start it in Solo.",
+     "Questa cartuccia non si può ancora giocare online. La tua partita è intatta: avviala in Solo."},
     {"This dump is a modified version (",
      "Questo dump è una versione modificata ("},
     {"This file is not a known dump of ",

@@ -729,8 +729,11 @@ bool card_save_lost();  // there was a save file at the start, and nothing in it
 // the table does not match the code in memory (said once in the log). Game thread only.
 namespace game {
 class State;
+struct Shown;
 }
 game::State* game_state();
+// The dialogue, the menu or the scene on the lower screen, also on a cartridge without a table (NTR_SHOWN_WINDOW).
+bool game_shown(game::Shown& shown);
 // At each save of the game: the parts of the save the layout says are copied from one place in
 // memory are compared with that place, and a difference is said in the log (once).
 void game_layer_check_save(const std::vector<uint8_t>& save);

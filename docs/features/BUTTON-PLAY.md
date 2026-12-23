@@ -1,6 +1,6 @@
 # Playing with the buttons, and the text speed
 
-Part of the DS engine (IE1 and IE2, European cartridges), always on, with no setting and no mod: on a DS some
+Part of the DS engine (IE1 and IE2, European cartridges, and the Japanese IE1), always on, with no setting and no mod: on a DS some
 screens and the whole of a match only answer the stylus; on a PC the keyboard and the gamepad play them too.
 The mouse and touch keep working at the same time: while the stylus is down the buttons do nothing, so whichever
 the player used last wins. Code: `runtime/src/button_play.cpp` (`button_play.h`), called by the host once a frame
@@ -115,11 +115,27 @@ shop was empty and no purchase was made. **IE1**: the Multiplayer menu, its keyb
 settings. Not gone through: what needs a second console. English, Italian and Spanish cartridges use the same code with
 the shifts below and were not played.
 
+**Japanese IE1** (`YEEJ`, 2026-12-23), a new game with the buttons only: name, first dialogues, walk, menus, stylus
+screens, the small battles, the practice match, then the 11-a-side match against 帝国 to the next chapter: placement,
+kick-off, passes, runs, duels (command and technique), shots, time-out, half time, replay menu, statistics. The shop
+and the travel map take the game's own buttons. Penalties, for the shooter and the keeper, were seen with the test
+mod `all_penalties.c`. Not met: a shoot-out, extra time.
+
+What the Japanese build does differently, handled by the module:
+
+- There is no kick routine apart from the play screen's press: a pass or a shot goes through that press, with a place
+  of the field.
+- After a goal the first button is もう一度見る (the replay, area `0xE`) and the second 試合再開 (`0xF`): the direction
+  starts on the second one, as on the European cartridges.
+- The statistics take A themselves; the European ones are given B.
+- There is no « T » on a long shot, and the technique the story asks for is the only one the game accepts in the match
+  against 帝国 (its buttons refuse the stylus too).
+
 ## Text speed
 
 Pause › General › **Text speed**: *As in the game* (default), *Fast* (three letters a frame) or *Instant* (each page
 at once). `[game] text_speed = game | fast | instant`; `NTR_TEXT_SPEED` for tests. The game still writes every
-letter: a replacement hook on its letter printer (IE1 `0x02057e80`, IE2 `0x020583a8`) runs it again within the
+letter: a replacement hook on its letter printer (IE1 `0x02057e80`, Japan `0x020418d0`, IE2 `0x020583a8`) runs it again within the
 frame; a pause written in the text is kept. The window counts its letters at `+0x1E85` on IE1 and `+0x1E81` on IE2.
 
 ## Online
@@ -133,7 +149,7 @@ module gives the answer of a player whose time is up.
 
 ## Addresses
 
-IE1 and IE2 differ only by the two tables of `button_play.cpp` (French cartridges); each `game_<game>.h` names the
+IE1 and IE2 differ only by the tables of `button_play.cpp` (French cartridges, and a third one for the Japanese IE1); each `game_<game>.h` names the
 table (`NTR_BP_GAME`) and the shift of its cartridge (`NTR_BP_SHIFT`: IE1 English 0x560, Italian 0x200, Spanish 0x120;
 IE2 English 0x620, Italian 0x3C0, Spanish 0x1E0). The IE2 addresses were found by comparing the code of the two
 games (functions matched by their instructions, calls and relocations masked) and checked in the game; the other
@@ -154,6 +170,11 @@ the scene manager's current screen nor updated every frame, so it is recognised 
 | Play screen of the shoot-out (the same routines) | ov001, `0x0212A27C` | ov001, `0x0212B090` |
 | Order of the shoot-out's shooters | ov063, `0x02168198` | ov068, `0x0216B118` |
 | Roster, ball, camera | `0x020E09E0`, `0x020C4E80`, `0x020C4D98` | `0x020E0300`, `0x020C4940`, `0x020C476C` |
+
+The Japanese IE1 (`YEEJ`) is another build: the scene manager through the pointer `0x020FB630`, the name keyboard ov029
+`0x0215A15C`, the teams ov050 `0x0215AC20`, the placement ov047 `0x0215B2E8`, the statistics ov048 `0x0215A1C8`, the
+time-out ov046 `0x02159BF8`, the play screen ov001 `0x0212DBB8` (shoot-out `0x0212E12C`), the roster `0x020F5400` (0x188
+bytes a player), the ball `0x020F0920`, the camera `0x020F0850`, the stylus screen ov051.
 
 ## Tests
 

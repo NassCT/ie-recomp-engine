@@ -59,6 +59,37 @@
 #define NTR_MATCH_TEAM_SIZE 0x40u
 #define NTR_MATCH_TEAM_NAME 32
 
+// Match difficulty (match_ai.cpp, docs/modding/MATCH-AI.md "IE1 Japan"). A player of the match is 0x188 bytes, with
+// his place and his order in himself, and a flag for the players of the match and those of our team.
+#define NTR_MATCH_ROSTER 0x020F5400u
+#define NTR_MATCH_ROSTER_SIZE 0x188u
+#define NTR_MATCH_ROSTER_COUNT 64u
+#define NTR_MATCH_ROSTER_STATS 0xE8u
+#define NTR_MATCH_STATS_USED 0x32u
+#define NTR_MATCH_ROSTER_POS 0xC0u
+#define NTR_MATCH_ROSTER_ORDER 0xE8u
+#define NTR_MATCH_ROSTER_FLAGS 0x17Cu
+#define NTR_MATCH_ROSTER_OURS 0x20u
+#define NTR_MATCH_KEEPER_FLAG 0x80u
+#define NTR_MATCH_ROSTER_TEAM 0xAAu
+#define NTR_MATCH_ORDER_STATE 0x14u
+#define NTR_MATCH_BALL 0x020F0920u
+#define NTR_MATCH_BALL_HOLDER 0x48u
+#define NTR_MATCH_PLAY_MANAGER_PTR 0x020FB630u  // the main object + 0x30
+#define NTR_MATCH_PLAY_CLASS 0x0212DBB8u
+#define NTR_MATCH_PLAYING 0x1Cu
+#define NTR_MATCH_FIELD 0x020F0C1Cu  // the field: left, top, right, bottom (the school's: 64, 25, 447, 614)
+#define NTR_MATCH_GOAL_X 307.0f
+#define NTR_MATCH_GOAL_NEAR_Y 30.0f
+#define NTR_MATCH_GOAL_FAR_Y 733.0f
+// The routines, found by comparing the code with IE1 Europe's (tools/carry_names.py). The rival's shot is decided in one
+// roll here (0x0205DA08): there is no ShotChance.
+#define NTR_MATCH_FN_STATS_RESET "0x020733ac"  // MatchStats_Reset
+#define NTR_MATCH_FN_SHOT_ZONE "ov001:0x0212c608"
+#define NTR_MATCH_FN_PASS_SCORE "0x0205e814"
+#define NTR_MATCH_FN_PASS_TARGET "0x0205e444"
+#define NTR_MATCH_FN_TEAM_MEMBER 0x0206CBD8u
+
 // Widescreen 3D sprite/character culling (wide_touch.cpp): NNS_G3dWorldPosToScrPos called
 // by Sprite3D_IsOnScreen (0x0207eee8) to project 3D sprites into screen coordinates.
 #define NTR_WIDE_WORLD_TO_SCR 0x0208CE60u
@@ -69,3 +100,26 @@
 // FieldMenu_Init (ov000 0x021048FC) places button 0x18 at fixed (224, 0) with no Bag_GetPlace,
 // and FieldMenu_OnTouch (ov000 0x02105DC4) only handles tap (event == 2) with no drag branch
 // or Bag_SetPlace. Keeping NTR_WIDE_TOUCH_* / NTR_WIDE_BAG_* undefined avoids field regressions.
+
+// The small screen of the wide layout keeps clear of these (game_layer.cpp game_shown): the story's window of text, the
+// event scripts (0x020D5A18: EventManager_IsRunning 0x0204F2EC), the scene over the field.
+#define NTR_SHOWN_WINDOW 0x020D82B4u
+#define NTR_SHOWN_WINDOW_PLACE 0x48u
+#define NTR_SHOWN_WINDOW_ANSWERS 0x1328u
+#define NTR_SHOWN_EVENTS 0x020DB650u
+#define NTR_SHOWN_EVENTS_STATE 0x020DB660u
+#define NTR_SHOWN_SCENES 0x020FB630u
+#define NTR_SHOWN_FIELD_MENU 0x8Du
+
+// What the closed online services gave (closed_services.cpp, docs/modding/CLOSED-SERVICES.md): 3 bytes here (items
+// 1-8, ?, players), and a download screen whose state and result have other numbers.
+#define NTR_GIFTS 0x020CA050u
+#define NTR_GIFTS_2008 1
+// The end of a save's loading (SaveFile_Apply): the save made after a download leaves the 8 players out, as in Europe.
+#define NTR_FN_SAVE_LOAD "0x02088130"
+#define NTR_FN_DOWNLOAD_STATE "ov014:0x021019b8"  // (screen, state)
+
+// Playing with the buttons, the text speed (button_play.cpp) and the player's controls in the dialogues
+// (control_words.cpp): this cartridge has its own table in both.
+#define NTR_BP_GAME 3
+#define NTR_BP_SHIFT 0

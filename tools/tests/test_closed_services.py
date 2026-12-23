@@ -1,7 +1,7 @@
 """What the closed online services gave (roadmap 1.7.d, runtime/src/closed_services.cpp).
 
 tools/tests/cpp/closed_services_test.cpp runs the two hooks on fake screens with the addresses of every
-European cartridge (the French, English, Italian and Spanish IE1 and IE2). Also checked here: those
+European cartridge (the French, English, Italian and Spanish IE1 and IE2) and of the Japanese IE1. Also checked here: those
 cartridges all have the addresses, and an address is the French one's lowered by the cartridge's shift.
 """
 import os
@@ -35,11 +35,16 @@ class AddressesTest(unittest.TestCase):
             self.assertEqual(len(french), 2 if game.startswith("ie1") else 3)
             self.assertEqual(addresses(game), [a - SHIFT[game] for a in french], game)
 
+    def test_japanese_cartridge(self):
+        """The first version of IE1 has its own places (read in its code): 3 gift bytes, another download screen."""
+        self.assertEqual(addresses("ie1jp"), [0x020CA050, 0x021019B8])
+        self.assertIn("NTR_GIFTS_2008", (SRC / "game_ie1jp.h").read_text(encoding="utf-8"))
+
 
 @unittest.skipUnless(compiler() and os.name != "nt", "no C++ compiler")
 class HooksTest(unittest.TestCase):
     def test_hooks(self):
-        for game in ("ie2fr", "ie2en", "ie1", "ie1es"):
+        for game in ("ie2fr", "ie2en", "ie1", "ie1es", "ie1jp"):
             with self.subTest(game), tempfile.TemporaryDirectory() as tmp:
                 exe = Path(tmp) / "test"
                 build = subprocess.run(

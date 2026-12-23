@@ -7,6 +7,7 @@
 
 #include "../game/save_file.h"
 #include "../game/state.h"
+#include "game.h"
 #include "runtime.h"
 
 namespace ntr {
@@ -26,6 +27,22 @@ public:
 };
 
 }  // namespace
+
+bool game_shown(game::Shown& shown) {
+#ifdef NTR_SHOWN_WINDOW
+    const GuestMemory memory;
+    shown.talk = game::State::dialogue_at(memory, NTR_SHOWN_WINDOW, NTR_SHOWN_WINDOW_PLACE, NTR_SHOWN_WINDOW_ANSWERS);
+    shown.scene = rd32(NTR_SHOWN_EVENTS) && rd32(NTR_SHOWN_EVENTS_STATE);
+    const uint32_t scenes = rd32(NTR_SHOWN_SCENES);
+    shown.menu = scenes >= 0x02000000u && scenes < 0x023FFF00u && rd32(scenes + 0x30) == NTR_SHOWN_FIELD_MENU;
+    return true;
+#else
+    const game::State* game = game_state();
+    if (!game) return false;
+    shown = {game->dialogue(), game->field_menu_open(), game->event_running()};
+    return true;
+#endif
+}
 
 game::State* game_state() {
     static GuestMemory memory;

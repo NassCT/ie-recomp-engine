@@ -4788,7 +4788,7 @@ void card_title(ImDrawList* dl, ImVec2 o, float s, const char* title, int page, 
 }
 
 // "Match time!": what each of the player's controls does, instead of "take out your stylus".
-void announce_card(ImDrawList* dl, ImVec2 o, float s) {
+void announce_card(ImDrawList* dl, ImVec2 o, float s, bool burst) {
     const auto at = [&](float x, float y) { return ImVec2(o.x + x * s, o.y + y * s); };
     card_ball(dl, at(222, 60), 20 * s);
     card_title(dl, o, s, L("Match time!"), 0, 0, false);
@@ -4801,9 +4801,10 @@ void announce_card(ImDrawList* dl, ImVec2 o, float s) {
     const float h = 15 * s, step = 20.5f * s;
     float column = 0;
     ControlGlyph glyphs[6];
-    for (int i = 0; i < 6; i++) glyphs[i] = control_glyph(rows[i].button), column = std::max(column, control_width(glyphs[i], h));
+    const int count = burst ? 6 : 5;
+    for (int i = 0; i < count; i++) glyphs[i] = control_glyph(rows[i].button), column = std::max(column, control_width(glyphs[i], h));
     const float x = o.x + 12 * s;
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < count; i++) {
         const float cy = o.y + 47 * s + float(i) * step;
         draw_control(dl, x + (column - control_width(glyphs[i], h)) / 2, cy, h, glyphs[i]);
         const float room = o.x + (i == 0 || i == 1 ? 196 : 250) * s - x - column - 9 * s;
@@ -4937,7 +4938,8 @@ void control_picture(Config& config, const ControlMark& mark, const SDL_FRect& a
         const ImVec2 o((lo.x + hi.x) / 2 - 128 * s, lo.y);
         const ControlCard card = control_card(mark.what);
         card_ground(dl, lo, hi, o, s, card.burst);
-        if (mark.what == ControlPicture::Announce) announce_card(dl, o, s);
+        const bool match_time = mark.what == ControlPicture::Announce || mark.what == ControlPicture::AnnounceAuto;
+        if (match_time) announce_card(dl, o, s, mark.what == ControlPicture::Announce);
         else lesson_card(dl, o, s, card, mark.page, mark.pages);
         if (mark.light < 0.97f) dl->AddRectFilled(lo, hi, rgba(0, 0, 0, 1 - std::max(0.0f, mark.light)));
     } else if (mark.what >= ControlPicture::Kick) {

@@ -83,6 +83,14 @@ int main(int argc, char** argv) {
     CHECK(control_sentence("Fais {A}.", "fr", nullptr).empty());
     CHECK(control_game_bytes("été ○") == "\xBAt\xBA \x81\x9B");
     CHECK(control_game_bytes("\nа").empty());  // a Cyrillic letter
+    // The Japanese cartridge: Shift-JIS, wide letters, and the furigana beside the message.
+    CHECK(control_japanese_bytes("Aで ァヶん") == "\x82\x60\x82\xC5 \x83\x40\x83\x96\x82\xF1");
+    CHECK(control_japanese_bytes("ムメ") == "\x83\x80\x83\x81");  // on both sides of the byte left out
+    CHECK(control_japanese_bytes("鬱").empty());
+    const ControlLine line = control_line(control_japanese_bytes("あ\n[見|み]る\f[記録|きろく]"));
+    CHECK(line.text == control_japanese_bytes("あ\n見る\f記録") && line.letters == 5 && line.rubies.size() == 2);
+    CHECK(line.rubies[0].at == 1 && line.rubies[0].letters == 1 && line.rubies[0].text == control_japanese_bytes("み"));
+    CHECK(line.rubies[1].at == 3 && line.rubies[1].letters == 2 && line.rubies[1].text == control_japanese_bytes("きろく"));
     CHECK(control_text_for(control_text_fingerprint(reinterpret_cast<const uint8_t*>("Bonjour!"), 8)) == nullptr);
 
     // Another device: the marks go at once and come back.

@@ -3728,7 +3728,7 @@ void small_screen_tick(const uint32_t* pixels, size_t count) {
         g_video.overlay_spot != kCustomSpot && same_text(default_spot, kOverlaySpots[g_video.overlay_spot].name);
     small_screen::Seen seen;
     seen.empty = !g_in.dragging_small && pixels && count && small_screen::one_colour(pixels, count);
-    if (const game::State* game = game_state()) {
+    if (game::Shown shown; game_shown(shown)) {
         int iw, ih;
         logical_size(iw, ih);
         const float w = float(iw), h = float(ih);
@@ -3743,12 +3743,12 @@ void small_screen_tick(const uint32_t* pixels, size_t count) {
             seen.limit = seen.limit > 0 ? std::min(seen.limit, at.y) : at.y;
             return small_screen::overlap(at, home);
         };
-        const game::State::Dialogue talk = game->dialogue();
-        const bool menu = game->field_menu_open();
+        const game::State::Dialogue& talk = shown.talk;
+        const bool menu = shown.menu;
         if (talk.open && under(talk.text)) seen.covers = true;
         if (talk.open && talk.choosing && under(talk.answers)) seen.covers = true;
         if (menu && under(kFieldMenuTotals)) seen.covers = true;
-        seen.goes_on = talk.open || menu || game->event_running();
+        seen.goes_on = talk.open || menu || shown.scene;
         game::State::Box commands;
         if (button_play_commands(commands.x0, commands.y0, commands.x1, commands.y1) && under(commands)) seen.covers = true;
     }
@@ -4210,9 +4210,16 @@ void draw_benchmark_hud() {
 // Strictly dormant (single-branch no-op) in Solo mode.
 int ghost_test_mode();
 void remote_players_swap_hook(bool in_between);
+void online_refused_game(const std::string& code);  // below
 
 void start_online_if_enabled() {
     g_fair_play.reset();
+    // Asked to play online with a game the online world has not (IE1 Japan): said, never played alone instead.
+    const char *server = std::getenv("NTR_ONLINE_SERVER"), *ticket = std::getenv("NTR_ONLINE_TICKET");
+    online::Cartridge cart{};
+    if (server && *server && ticket && *ticket && !online::is_online_cartridge(game_version().game_code, cart)) {
+        online_refused_game("wrong_game");
+    }
     online::OnlineSessionOptions options;
     options.bridge_options.game_data = game_digest_ready;
     const bool online = g_online.start_from_env(game_version().game_code, std::move(options));
@@ -4266,9 +4273,9 @@ void setup_alert(SDL_MessageBoxFlags flags, const std::string& text);  // below,
 
 // The server refused this game itself, not the player: a clear message, and nothing is played.
 void online_refused_game(const std::string& code) {
-    const bool modified = code == "game_data_modified";
+    const bool modified = code == "game_data_modified", other = code == "wrong_game";
     NTR_LOG("[online] start: %s: the game stops, nothing is written\n",
-            modified ? "the game's data is not the original one" : "this version is too old");
+            modified ? "the game's data is not the original one" : other ? "this cartridge is not played online" : "this version is too old");
     g_autosave.on = false;
     g_online.stop();
     if (!g_app.headless) {
@@ -4276,14 +4283,15 @@ void online_refused_game(const std::string& code) {
             modified ? std::string(L("The game's data is not the one of the original cartridge, so the game did not start online.")) + "\n\n" +
                            L("The game package was changed or is damaged. Delete it, then prepare the game again from your cartridge. "
                              "Your online progress is safe.")
-                     : std::string(L("This version of the game is too old to play online. Update it in the launcher."));
+            : other ? std::string(L("This cartridge cannot be played online yet. Your own game is untouched: start it in Solo."))
+                    : std::string(L("This version of the game is too old to play online. Update it in the launcher."));
         // Some systems' boxes do not wrap their text: a new line at the first space past 60 bytes.
         for (size_t i = 0, line = 0; i < text.size(); i++) {
             if (text[i] == '\n' || (text[i] == ' ' && i - line > 60)) text[i] = '\n', line = i;
         }
         setup_alert(SDL_MESSAGEBOX_ERROR, text);
     }
-    session_end(modified ? "game data refused online" : "game too old for the server");
+    session_end(modified ? "game data refused online" : other ? "cartridge not played online" : "game too old for the server");
     log_close();
     shutdown_runtime_workers();
     if (!g_app.headless) shutdown_sdl();

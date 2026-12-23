@@ -4,7 +4,7 @@ The engine turns the DS buttons into the game's actions on the screens and in th
 stylus on a DS. Recorded inputs (NTR_INPUT) are DS inputs, so the tests turn it on with NTR_BUTTON_PLAY=1; without
 it the same inputs do what they did before (a check that recorded routes are not changed).
 
-- Source checks (always): the module is in the runtime's sources, every European IE1 and IE2 header names its
+- Source checks (always): the module is in the runtime's sources, every IE1 and IE2 header names its
   table and shift, the host calls it before the native mods, and the text speed is a setting of the menu.
 - IE1, French cartridge (build/cmake-rel-ie1/game/ie1 and its ie1.pak): a new game is played to the field with the
   buttons (the bag is checked in test_native_mods); the first dialogue of the field shows its whole
@@ -47,9 +47,10 @@ class SourceTest(unittest.TestCase):
         self.assertIn("text_speed_set(", host)
         self.assertIn("button_play_install_hooks();", (SRC / "mods.cpp").read_text(encoding="utf-8"))
 
-    def test_every_european_cartridge_has_its_table(self):
+    def test_every_cartridge_has_its_table(self):
         # (the shift in parentheses: the address checks of test_ie2en.py read every "NTR_x 0x...u" as an address)
         shifts = {"ie1": ("1", "0"), "ie1en": ("1", "(0x560u)"), "ie1it": ("1", "(0x200u)"), "ie1es": ("1", "(0x120u)"),
+                  "ie1jp": ("3", "0"),  # the 2008 build: a table of its own
                   "ie2fr": ("2", "0"), "ie2en": ("2", "(0x620u)"), "ie2it": ("2", "(0x3C0u)"), "ie2es": ("2", "(0x1E0u)")}
         for game, (table, shift) in shifts.items():
             text = (SRC / f"game_{game}.h").read_text(encoding="utf-8")

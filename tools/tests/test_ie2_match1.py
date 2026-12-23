@@ -11,7 +11,10 @@ Route, from a new game (each segment was played from a savestate: frame f of it 
   56646-       A: "Chapitre 1 Raimon en ruines", the walking tutorial, the match briefing
   62144-       the match: start, kick-off, tutorial pages, a tackle, then touches on the
                duel buttons and up the field until the opponent shoots
-  65742        the keeper duel; Arrêt (55,175) is touched 100 frames later
+  63863        the keeper duel: the opponent has its command, ours waits 590 frames for the touch of
+               64442 (200,175, Coup de poing). Measured on 2026-12-23, the same with the builds of
+               the 22nd and the 23rd and with two console dates; on 2026-12-06 it came at 65742
+  65742-       the end of the recorded route, one more touch on Arrêt (55,175) 100 frames later
   65920-       a "bot" touches the duel buttons and the field in turn, every 40 frames, until
                the time is up (about 70 150); the game then loads overlays 67 and 0 and the
                story goes on in the school courtyard (overlay 66 is the match)
@@ -34,6 +37,9 @@ HOSPITAL = 50700
 KEEPER = 65742
 TOUCH = KEEPER + 100
 EXIT_FRAME = KEEPER + 5200
+DUEL_OPENS = 63863
+DUEL_TOUCH = 64442  # the route's touch that answers it
+SHOT = 0x14  # the opponent's command: a shot
 # The bot: the four places it touches in turn, one every 40 frames (Arrêt / Feinte, Dribble /
 # Tacle, up the field, the middle of the field).
 BOT = [(128, 20), (128, 60), (55, 175), (200, 175)]
@@ -110,17 +116,15 @@ class Ie2Match1Test(unittest.TestCase):
         self.assertIn(f"exit at frame {EXIT_FRAME}", self.out)
 
     def test_the_keeper_duel_waits_for_us(self):
-        # The opponent has chosen its shot; ours is still open until the touch.
-        ours, theirs = self.commands.get(TOUCH - 10, (None, None))
-        self.assertEqual(ours, 0, self.out[-2000:])
-        self.assertNotEqual(theirs, 0)
+        # The opponent has chosen its shot; ours stays open, frame after frame, until the touch.
+        waiting = [self.commands.get(f) for f in range(DUEL_OPENS + 10, DUEL_TOUCH)]
+        self.assertEqual(set(waiting), {(0, SHOT)}, self.out[-2000:])
 
     def test_the_touch_gives_our_command(self):
-        # Measured on 2026-12-06: our command is set a few frames after the touch, then the
-        # duel plays out and clears both slots. Without the fix it stays 0 to the end.
-        after = [ours for frame, (ours, _) in self.commands.items() if TOUCH <= frame <= TOUCH + 120]
-        self.assertTrue(after, self.out[-2000:])
-        self.assertTrue(any(after), "our command never set: the keeper duel ignores the touch")
+        # Our command is set 11 frames after the touch, then the duel plays out and clears both slots.
+        after = [self.commands.get(f, (0, 0)) for f in range(DUEL_TOUCH, DUEL_TOUCH + 121)]
+        self.assertTrue([ours for ours, theirs in after if ours and theirs == SHOT],
+                        "our command never set: the keeper duel ignores the touch")
 
     def test_the_match_ends(self):
         # Measured on 2026-12-06: overlay 66 (the match) at 61 797, overlay 0 at 70 202.

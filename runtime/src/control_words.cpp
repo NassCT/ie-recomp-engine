@@ -276,6 +276,81 @@ std::string control_game_bytes(const std::string& utf8) {
     return out;
 }
 
+std::string control_japanese_bytes(const std::string& utf8) {
+    // The game's font has no half-width letters, nor the shapes of a PlayStation pad but the cross. The kanji are
+    // those of our sentences and of the names of the keys (tools/tests/test_control_words.py checks both).
+    static constexpr struct {
+        const char* utf8;
+        const char* game;
+    } kMap[] = {{"、", "\x81\x41"}, {"。", "\x81\x42"}, {"・", "\x81\x45"}, {"？", "\x81\x48"}, {"！", "\x81\x49"}, {"ー", "\x81\x5B"},
+                {"～", "\x81\x60"}, {"…", "\x81\x63"}, {"「", "\x81\x75"}, {"」", "\x81\x76"}, {"【", "\x81\x79"}, {"】", "\x81\x7A"},
+                {"　", "\x81\x40"}, {"→", "\x81\xA8"}, {"←", "\x81\xA9"}, {"↑", "\x81\xAA"}, {"↓", "\x81\xAB"},
+                {"×", "\x83\x6F\x83\x63"}, {"○", "\x82\xDC\x82\xE9"}, {"□", "\x82\xB5\x82\xA9\x82\xAD"},  // バツ, まる, しかく,
+                {"△", "\x82\xB3\x82\xF1\x82\xA9\x82\xAD"},                                              // さんかく
+                {"押", "\x89\x9F"}, {"下", "\x89\xBA"}, {"確", "\x8A\x6D"}, {"記", "\x8B\x4C"}, {"見", "\x8C\xA9"}, {"左", "\x8D\xB6"},
+                {"字", "\x8E\x9A"}, {"時", "\x8E\x9E"}, {"十", "\x8F\x5C"}, {"上", "\x8F\xE3"}, {"説", "\x90\xE0"}, {"走", "\x91\x96"},
+                {"動", "\x93\xAE"}, {"認", "\x94\x46"}, {"明", "\x96\xBE"}, {"右", "\x89\x45"}, {"録", "\x98\x5E"}};
+    std::string out;
+    const auto put = [&](int code) { out += char(code >> 8), out += char(code & 0xFF); };
+    for (size_t i = 0; i < utf8.size();) {
+        const uint8_t c = uint8_t(utf8[i]);
+        if (c < 0x80) {
+            i++;
+            if (c >= '0' && c <= '9') put(0x824F + c - '0');
+            else if (c >= 'A' && c <= 'Z') put(0x8260 + c - 'A');
+            else if (c >= 'a' && c <= 'z') put(0x8281 + c - 'a');
+            else if (c == '+') put(0x817B);
+            else if (c == '-') put(0x817C);
+            else if (c == '/') put(0x815E);
+            else if (c == '.') put(0x8144);
+            else if (c < 0x21 || c == '[' || c == '|' || c == ']') out += char(c);  // the marks of our sentences
+            else return {};
+            continue;
+        }
+        if ((c & 0xF0) == 0xE0 && i + 2 < utf8.size()) {
+            const int code = (c & 0xF) << 12 | (uint8_t(utf8[i + 1]) & 0x3F) << 6 | (uint8_t(utf8[i + 2]) & 0x3F);
+            if (code >= 0x3041 && code <= 0x3093) {
+                put(0x829F + code - 0x3041), i += 3;
+                continue;
+            }
+            if (code >= 0x30A1 && code <= 0x30F6) {
+                const int k = code - 0x30A1;
+                put(0x8340 + k + (k >= 0x3F)), i += 3;  // 0x837F is not a letter
+                continue;
+            }
+        }
+        const auto* found = std::find_if(std::begin(kMap), std::end(kMap),
+                                         [&](const auto& m) { return utf8.compare(i, std::strlen(m.utf8), m.utf8) == 0; });
+        if (found == std::end(kMap)) return {};
+        out += found->game;
+        i += std::strlen(found->utf8);
+    }
+    return out;
+}
+
+ControlLine control_line(const std::string& marked) {
+    ControlLine line;
+    int count = 0;  // the letters so far, without the ends of rows and of pages
+    for (size_t i = 0; i < marked.size();) {
+        const uint8_t c = uint8_t(marked[i]);
+        if (c == '[') {
+            line.rubies.push_back({count, 0, {}}), i++;
+        } else if (c == '|') {
+            const size_t end = marked.find(']', i);
+            if (end == std::string::npos || line.rubies.empty()) return {};
+            line.rubies.back().letters = count - line.rubies.back().at;
+            line.rubies.back().text = marked.substr(i + 1, end - i - 1);
+            i = end + 1;
+        } else {
+            const size_t n = c >= 0x80 && i + 1 < marked.size() ? 2 : 1;
+            line.text.append(marked, i, n), i += n;
+            if (c != '\n' && c != '\f') count++;
+        }
+    }
+    line.letters = count;
+    return line;
+}
+
 std::string control_sentence(const char* text, const char* language, std::string (*word)(const char*, const char*)) {
     std::string out;
     for (const char* p = text; *p;) {
@@ -299,7 +374,13 @@ namespace {
 
 // The French cartridges; the functions of main have the same address on the other European ones, its data
 // moves by NTR_BP_SHIFT (button_play.cpp).
-#if NTR_BP_GAME == 1
+#if NTR_BP_GAME == 3
+constexpr const char* kShowText = "0x02040360";
+constexpr uint32_t kGlyphWidth = 0x0204DBE0u;
+constexpr uint32_t kFont = 0x020C8314u;
+constexpr uint32_t kRowWidth = 0x131Eu;
+constexpr bool kJapanese = true;
+#elif NTR_BP_GAME == 1
 constexpr const char* kShowText = "0x020569e4";  // (window, text, ...): copies the whole line, cut in rows and pages
 constexpr uint32_t kGlyphWidth = 0x02034168u;    // (font, a character) -> pixels
 constexpr uint32_t kFont = 0x020C4C08u;          // the dialogue's font
@@ -309,6 +390,9 @@ constexpr const char* kShowText = "0x02056ec0";
 constexpr uint32_t kGlyphWidth = 0x020342DCu;
 constexpr uint32_t kFont = 0x020C45ECu;
 constexpr uint32_t kRowWidth = 0x1E8Au;
+#endif
+#if NTR_BP_GAME != 3
+constexpr bool kJapanese = false;
 #endif
 constexpr uint32_t kTextRoom = 0x200;  // the caller's buffer
 
@@ -325,7 +409,8 @@ uint32_t guest_call(IeHookCall* call, uint32_t address, uint32_t r0, uint32_t r1
     return result;
 }
 
-// Each word of the sentence measured with the game's font, and the rows cut between words.
+// Each word of the sentence measured with the game's font, and the rows cut between words. In Japanese, a word is
+// what stands between two spaces, wide (shown) or not (only a place to cut), and [kanji|furigana] is as wide as its kanji.
 std::string cut_rows(IeHookCall* call, const std::string& text, int row) {
     const uint32_t font = rd32(kFont - uint32_t(NTR_BP_SHIFT)), scratch = call->args[1];
     std::string out, word;
@@ -333,6 +418,7 @@ std::string cut_rows(IeHookCall* call, const std::string& text, int row) {
     const auto flush = [&] {
         if (pen && pen + word_w >= row && !word.empty()) {
             while (!out.empty() && out.back() == ' ') out.pop_back();
+            while (kJapanese && out.ends_with("\x81\x40")) out.resize(out.size() - 2);
             out += '\n', pen = 0;
         }
         out += word, pen += word_w;
@@ -345,12 +431,22 @@ std::string cut_rows(IeHookCall* call, const std::string& text, int row) {
             out += char(c), pen = 0;
             continue;
         }
+        if (kJapanese && (c == '[' || c == '|')) {
+            const size_t end = c == '|' ? std::min(text.find(']', i), text.size() - 1) : i;
+            word.append(text, i, end - i + 1), i = end;
+            continue;
+        }
         const size_t n = ((c >= 0x81 && c <= 0x9F) || (c >= 0xE0 && c <= 0xFC)) && i + 1 < text.size() ? 2 : 1;
+        if (kJapanese && c == ' ') {
+            flush();
+            continue;
+        }
         for (size_t k = 0; k < 3; k++) wr8(scratch + uint32_t(k), k < n ? uint8_t(text[i + k]) : 0);
         const int w = int(int8_t(guest_call(call, kGlyphWidth, font, scratch))) + 1;
-        if (c == ' ') {
+        if (c == ' ' || (kJapanese && n == 2 && c == 0x81 && text[i + 1] == 0x40)) {
             flush();
-            out += ' ', pen += w;
+            if (!kJapanese || pen) out.append(text, i, n), pen += w;
+            i += n - 1;
             continue;
         }
         word.append(text, i, n), word_w += w;
@@ -358,6 +454,26 @@ std::string cut_rows(IeHookCall* call, const std::string& text, int row) {
     }
     flush();
     return out;
+}
+
+// Beside a Japanese message: its colours (r2, from a letter: u16, colour u16, then the end of the message) and its
+// furigana (r3, 16 of 0x2A bytes: the first letter u16, how many u8, +0xA the kana; 0xFF after the last).
+void write_beside(IeHookCall* call, const ControlLine& line) {
+    if (const uint32_t at = call->args[2]; at >= 0x02000000u && at < 0x02800000u - 8) {
+        wr16(at + 4, uint16_t(line.letters));
+        wr16(at + 6, 0x7FFF);
+    }
+    constexpr uint32_t kRubies = 16, kRubySize = 0x2A;
+    const uint32_t at = call->args[3];
+    if (at < 0x02000000u || at + kRubies * kRubySize > 0x02800000u) return;
+    for (uint32_t i = 0; i < kRubies * kRubySize; i++) wr8(at + i, 0xFF);
+    for (uint32_t i = 0; i < std::min<size_t>(kRubies, line.rubies.size()); i++) {
+        const ControlLine::Ruby& ruby = line.rubies[i];
+        const uint32_t one = at + i * kRubySize;
+        wr16(one, uint16_t(ruby.at));
+        wr8(one + 2, uint8_t(ruby.letters));
+        for (uint32_t k = 0; k <= ruby.text.size() && k < 0x20; k++) wr8(one + 0xA + k, k < ruby.text.size() && k < 0x1F ? uint8_t(ruby.text[k]) : 0);
+    }
 }
 
 int text_before(IeHookCall* call, void*) {
@@ -370,13 +486,18 @@ int text_before(IeHookCall* call, void*) {
     const char* language = "";
     const char* ours = control_text_for(control_text_fingerprint(text, size), &language);
     if (!ours) return IE_HOOK_CONTINUE;
-    const std::string bytes = control_game_bytes(control_sentence(ours, language, g_control_word));
+    const std::string words = control_sentence(ours, language, g_control_word);
+    const std::string bytes = kJapanese ? control_japanese_bytes(words) : control_game_bytes(words);
     if (bytes.empty()) return IE_HOOK_CONTINUE;  // a button without a key, a letter the font has not
-    const std::string shown = cut_rows(call, bytes, int(rd16(call->args[0] + kRowWidth)));
+    ControlLine line;
+    line.text = cut_rows(call, bytes, int(rd16(call->args[0] + kRowWidth)));
+    if (kJapanese) line = control_line(line.text);
+    const std::string& shown = line.text;
     const bool fits = shown.size() < kTextRoom;
     for (size_t i = 0; i <= (fits ? shown.size() : size); i++) {
         wr8(at + uint32_t(i), fits ? (i < shown.size() ? uint8_t(shown[i]) : 0) : (i < size ? text[i] : 0));
     }
+    if (fits && kJapanese) write_beside(call, line);
     if (fits) NTR_LOG("[controls] a line of dialogue in the player's controls (%016llX)\n", static_cast<unsigned long long>(control_text_fingerprint(text, size)));
     return IE_HOOK_CONTINUE;
 }

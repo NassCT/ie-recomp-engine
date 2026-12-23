@@ -57,7 +57,7 @@ int shot_zone_after(IeHookCall* call, void*) {
     return IE_HOOK_CONTINUE;
 }
 
-int shot_chance_after(IeHookCall* call, void*) {
+[[maybe_unused]] int shot_chance_after(IeHookCall* call, void*) {
     if (!match_ai_decisions()) return IE_HOOK_CONTINUE;
     Cpu& c = cpu_of(call);
     const int verdict = match_shot_decision(call->args[1]);
@@ -138,7 +138,9 @@ void match_ai_install_hooks() {
     std::snprintf(member, sizeof member, "0x%08x", unsigned(NTR_MATCH_FN_TEAM_MEMBER));
     add(NTR_MATCH_FN_STATS_RESET, IE_HOOK_POST, stats_reset_after);
     add(NTR_MATCH_FN_SHOT_ZONE, IE_HOOK_POST, shot_zone_after);
+#ifdef NTR_MATCH_FN_SHOT_CHANCE  // the 2008 build of IE1 has not this second roll
     add(NTR_MATCH_FN_SHOT_CHANCE, IE_HOOK_POST, shot_chance_after);
+#endif
     add(NTR_MATCH_FN_PASS_SCORE, IE_HOOK_POST, pass_score_after);
     add(NTR_MATCH_FN_PASS_TARGET, IE_HOOK_REPLACE, pass_target_instead);
     add(member, IE_HOOK_REPLACE, team_member_instead);

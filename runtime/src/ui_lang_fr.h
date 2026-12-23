@@ -1363,6 +1363,8 @@ inline constexpr UiText kUiFrench[] = {
      "Ces emplacements vont avec les mods actifs : %s. D’autres mods ont leurs propres emplacements ; ceux-ci reviennent quand les mêmes mods sont de nouveau activés."},
     {"They use up TP.",
      "Elles consomment des PT."},
+    {"This cartridge cannot be played online yet. Your own game is untouched: start it in Solo.",
+     "Cette cartouche ne se joue pas encore en ligne. Ta partie n'a pas été touchée : lance-la en Solo."},
     {"This dump is a modified version (",
      "Ce dump est une version modifiée ("},
     {"This file is not a known dump of ",

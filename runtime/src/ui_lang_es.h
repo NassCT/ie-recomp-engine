@@ -1363,6 +1363,8 @@ inline constexpr UiText kUiSpanish[] = {
      "Estas ranuras corresponden a los mods activos: %s. Otros mods tienen sus propias ranuras; estas vuelven al activar los mismos mods de nuevo."},
     {"They use up TP.",
      "Gastan PT."},
+    {"This cartridge cannot be played online yet. Your own game is untouched: start it in Solo.",
+     "Este cartucho aún no se puede jugar en línea. Tu partida está intacta: iníciala en Solo."},
     {"This dump is a modified version (",
      "Este dump es una versión modificada ("},
     {"This file is not a known dump of ",

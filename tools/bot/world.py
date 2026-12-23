@@ -12,7 +12,7 @@
                                                           # does each of these matches start? (nothing is kept)
   python3 tools/bot/world.py WORKDIR build/ie2fr.pak where              # map, place, progress of the story
 
-The French cartridges (IE1, IE2). To save time the leader is put next to each exit instead of walking there: what is
+The French cartridges (IE1, IE2); the Japanese IE1 for goto, talk and where. To save time the leader is put next to each exit instead of walking there: what is
 checked is the exits, the characters, the scenes and the matches, not the steps between them. "ahead" (and the second
 attempt of "friendly") puts Raimon one goal ahead in the second half when it is level or behind, and says so: note it
 in the journal. The places are in docs/modding/WORLD.md, the maps come from the player's own game (ie_world.py).
@@ -39,8 +39,11 @@ RAM = {
     "ie1": {"map": 0x020D4BD8, "pos": 0x02183994, "flag": 0x020DC5E8, "area": 0x020FCD40,
             "field": bytes.fromhex("10402de90040b0e10000000a34ff2fe1"), "inventory": 0x020CACEC,
             "goals": 0x020CACC6, "shown": 0x020FA68C, "target": 0x02182BC0},
+    # The Japanese IE1: walking about only (goto, talk, where).
+    "ie1jp": {"map": 0x020D07C0, "pos": 0x021642B0, "area": 0x020FE6C0,
+              "field": bytes.fromhex("10402de90040a0e154019fe538f8fceb")},
 }
-CODES = {"YEEF": "ie1", "BEEF": "ie2", "BEBF": "ie2"}
+CODES = {"YEEF": "ie1", "YEEJ": "ie1jp", "BEEF": "ie2", "BEBF": "ie2"}
 # The regions of IE2's travel map, on the bottom screen.
 REGIONS = {"okinawa": (55, 53), "hokkaido": (200, 37), "kyoto": (124, 122), "osaka": (116, 146), "nara": (124, 170),
            "fuji": (165, 146), "tokyo": (205, 153), "ehime": (77, 162), "fukuoka": (28, 154)}
@@ -78,17 +81,17 @@ def approaches(e: dict) -> list[tuple[float, float, str]]:
 
 class Walker:
     def __init__(self, workdir: str, world, send=None):
-        self.dir, self.world, self.ram = workdir, world, RAM[world.game]
+        self.dir, self.world, self.ram = workdir, world, RAM[CODES[world.code]]
         self.send = send or (lambda c: drive.ask(workdir, c))
 
     def read(self, addr: int, n: int) -> bytes:
         return bytes.fromhex(self.send(f"r {addr:x} {n}").strip())
 
     def map(self) -> str:
-        return self.read(self.ram["map"], 8).split(b"\0")[0].decode("latin1")
+        return self.read(self.ram["map"], 7).split(b"\0")[0].decode("latin1")
 
     def flag(self) -> int:
-        return struct.unpack("<i", self.read(self.ram["flag"], 4))[0]
+        return struct.unpack("<i", self.read(self.ram["flag"], 4))[0] if "flag" in self.ram else -1
 
     def leader(self) -> int:
         """Address of the leader's place: the object the camera looks at, else the first one."""
@@ -319,7 +322,7 @@ def main() -> int:
         return 2
     world = ie_world.World(Path(sys.argv[2]))
     if world.code not in CODES:
-        print(f"error: {world.code}: the addresses are known for the French cartridges only", file=sys.stderr)
+        print(f"error: {world.code}: the addresses are known for the French cartridges and the Japanese IE1 only", file=sys.stderr)
         return 1
     w, cmd, args = Walker(sys.argv[1], world), sys.argv[3], sys.argv[4:]
     if cmd == "goto":

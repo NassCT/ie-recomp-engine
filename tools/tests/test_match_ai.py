@@ -1,7 +1,7 @@
 """Match difficulty (roadmap 4.1.d, runtime/src/match_ai.cpp, docs/modding/MATCH-AI.md).
 
 tools/tests/cpp/match_ai_test.cpp compiles match_ai.cpp with memory.cpp and io.cpp against IE2's
-addresses (game_ie2fr.h), then IE1's (game_ie1.h), and checks, in a fake match, that normal changes nothing, that hard and
+addresses (game_ie2fr.h), then IE1's (game_ie1.h) and IE1 Japan's (game_ie1jp.h), and checks, in a fake match, that normal changes nothing, that hard and
 expert move only the rivals' orders in open play, that MatchStats_Reset scales only the rivals'
 base stats and that the rivals' decisions (shots, pass receivers) follow the level. The other
 checks are static: the setting's default, the pause menu (hidden online), the runtime's hooks,
@@ -23,6 +23,9 @@ class MatchAiCppTest(unittest.TestCase):
 
     def test_fake_match_ie1(self):
         self.fake_match("game_ie1.h")
+
+    def test_fake_match_ie1_japan(self):
+        self.fake_match("game_ie1jp.h")
 
     def fake_match(self, header):
         src = ROOT / "runtime" / "src"

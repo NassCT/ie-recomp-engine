@@ -83,6 +83,7 @@
 // found in main's bss) and the class of its play object (ov001's .data).
 #define NTR_MATCH_PLAY_MANAGER 0x02197760u
 #define NTR_MATCH_PLAY_CLASS 0x021298F4u
+#define NTR_MATCH_FIELD (NTR_MATCH_BALL + 0x59Cu)  // the field of the match: left, top, right, bottom
 #define NTR_MATCH_GOAL_X 307.0f
 #define NTR_MATCH_GOAL_NEAR_Y 30.0f
 #define NTR_MATCH_GOAL_FAR_Y 733.0f

@@ -1363,6 +1363,8 @@ inline constexpr UiText kUiGerman[] = {
      "Diese Plätze gehören zu den aktiven Mods: %s. Andere Mods haben eigene Plätze; diese kehren wieder, sobald dieselben Mods wieder aktiv sind."},
     {"They use up TP.",
      "Sie verbrauchen TP."},
+    {"This cartridge cannot be played online yet. Your own game is untouched: start it in Solo.",
+     "Dieses Modul lässt sich noch nicht online spielen. Dein Spielstand ist unberührt: Starte es im Solo-Modus."},
     {"This dump is a modified version (",
      "Dieser Dump ist eine veränderte Version ("},
     {"This file is not a known dump of ",

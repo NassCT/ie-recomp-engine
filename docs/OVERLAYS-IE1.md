@@ -211,3 +211,9 @@ Live-verified on compiled `ie1jp` (`ie1jp.pak`) through the Mobiclip intro video
 (`overlay 3`), hiragana name entry, opening cutscene, chapter 1 field (`overlay 0`), exploration, in-game menu,
 save/reload (`YEEJ` + `first_save` achievement), widescreen `16:10`/`16:9` and pause menu in all 6 languages. It remains
 tagged **Preview** (`Q2=B`) until a full playthrough and owner test confirm end-to-end story completion.
+
+Its overlays against the French cartridge's, for the screens the engine knows: name keyboard 40 → 29, time-out 60 → 46,
+placement 61 → 47, statistics 62 → 48, shoot-out order 63 → 49, teams 64 → 50, stylus screen 66 → 51; 87 is part of
+ov001. The scene manager is reached through `0x020FB630`, its `+0x80` is the bottom screen's object. In the field the
+leader's place is `0x021642B0` (the other characters every 0xD0 bytes) and the map's name `0x020D07C0`
+(`tools/bot/world.py`, `goto` and `talk`). The script strings have a header of 4 bytes instead of 8 (`tools/ie_world.py`).

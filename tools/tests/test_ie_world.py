@@ -25,12 +25,13 @@ def record(index: int, op: int, args: list) -> bytes:
     return struct.pack("<HHHBB", index, 8 + len(body), op, len(args), 1) + body
 
 
-def script(recs: list[bytes], texts: dict[tuple[int, int], str]) -> bytes:
+def script(recs: list[bytes], texts: dict[tuple[int, int], str], short: bool = False) -> bytes:
     body, tail = b"".join(recs), b""
     for (index, arg), text in texts.items():
         raw = text.encode() + b"\0"
         raw += bytes(-len(raw) % 4)
-        tail += struct.pack("<HHHH", index, arg, 8 + len(raw), 0) + raw
+        tail += (struct.pack("<HBB", index, arg, 4 + len(raw)) if short
+                 else struct.pack("<HHHH", index, arg, 8 + len(raw), 0)) + raw
     return b"SSD\0" + bytes(12) + struct.pack("<I", len(body)) + bytes(12) + body + tail
 
 
@@ -51,6 +52,12 @@ class ReaderTest(unittest.TestCase):
                     record(3, w.AREA_USE, [w.DOOR, 5, 8, 0, 6, 0, 0, -3.5, 0.0, 7.5])], {(1, 5): "mr02b07", (3, 8): "mr02i13"})
         self.assertEqual(w.read_map(d)[1]["exits"], [{"to": "mr02i13", "at": [-19.5, 1, -25.5], "size": [2, 4, 3],
                                                       "arrive": [-3.5, 0, 7.5], "door": True}])
+
+    def test_short_strings(self):
+        """The Japanese IE1 (2008) has a header of 4 bytes before each string."""
+        texts = {(1, 5): "mr01b01", (1, 6): "mr01b02", (300, 12): "mr01i01"}
+        for short in (False, True):
+            self.assertEqual(w.strings(script([record(1, w.MAP_NAME, [0])], texts, short)), texts)
 
     def test_bad_script(self):
         with self.assertRaises(ValueError):

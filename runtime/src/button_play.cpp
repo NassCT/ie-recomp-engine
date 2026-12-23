@@ -6,6 +6,8 @@
 // The addresses were found by comparing the code of the two games (functions matched by their
 // instructions, calls and relocations masked), then checked in the game; tools/port_addresses.py
 // gives the same shift for every one of them on the English, Italian and Spanish cartridges.
+// IE1 Japan (YEEJ) is the first version of the game, of 2008: the same screens and the same routines, in
+// a table of their own, with a few numbers and places that Europe changed (kSlots to kPressedAt below).
 #include "button_play.h"
 
 #include <algorithm>
@@ -91,6 +93,19 @@ constexpr Table kFrench = {0x02197960u, 0,           0x021662C0u, 0x02169B44u, 4
                            0x02167814u, 0x02168294u, 0x02167194u, 0x021671FCu,
                            0x0210782Cu, 0x0210D140u, 0x0210D278u, 0x020C4FA0u, 0x020C9BC0u,
                            0, 0, 0, 0, 0};
+#elif NTR_BP_GAME == 3
+// Inazuma Eleven 1, Japanese cartridge (YEEJ): docs/OVERLAYS-IE1.md ("The Japanese cartridge"). It has no kick
+// routine apart from the play screen's press (0).
+constexpr Table kFrench = {0u,          0x020FB630u, 0x02158100u, 0x0215A15Cu, 29,          51,
+                           0x0215AC20u, 0x0215B2E8u, 0x0215A1C8u, 0x02159BF8u, 50, 47, 48, 46, -2,
+                           0x0212DBB8u, 0x0212E12Cu, 0x020F5400u, 0x020F0920u, 0x020F0850u, true,        "0x020418d0",
+                           0x1315u,     "0x0203e3e0",
+                           {0x021083DCu, {{0, 0x02108CA4u}, {}}},
+                           {0x02159808u, {{8, 0x02159AA4u}, {}}},
+                           {0x02158818u, {{7, 0x02158938u}, {}}},
+                           0x021591B0u, 0x0215999Cu, 0x02158DB4u, 0x02158E20u,
+                           0u,          0x02109AD8u, 0x02109C20u, 0x020C8540u, 0x020CA0C4u,
+                           0, 0, 0, 0, 0};
 #else
 // Inazuma Eleven 2, French cartridges (BEEF, BEBF): docs/OVERLAYS.md, docs/modding/MATCH-AI.md.
 constexpr Table kFrench = {0x0219B920u, 0x020C44F0u, 0x02169240u, 0x0216CAC4u, 45,          71,
@@ -118,18 +133,32 @@ constexpr uint16_t kDpad = kRight | kLeft | kUp | kDown;
 
 // States of the play screen (+8) and their steps (+0xC).
 constexpr uint32_t kStatePlay = 4, kStatePenalty = 0xF, kStateGoal = 0x3D;
-constexpr uint32_t kPlaceFree = 9, kPlaceText = 7, kPlaceTextDone = 8,  // the placement: free, a message to read,
-                   kPlaceReady = 0xB;  // « Début » pressed, waiting for the other console
 constexpr uint32_t kStepCells = 0x34;  // a penalty: "Choisir la zone où tirer!" / "à protéger!"
 // Touch areas (their ids in the layout): "OK" and "back" of a confirmation, a duel's technique list, the
 // time-out (the hand) and the shot at the goal ("T") of open play, "Retour au match" and "Revoir" after a
 // goal, the five cells of a penalty.
-constexpr int kAreaOk = 2, kAreaBack = 3, kAreaTechniques = 4, kAreaTimeout = 0x10, kAreaShoot = 0x11,
-              kAreaGoalBack = 0x15, kAreaGoalReplay = 0x16, kCellFirst = 0x1E, kCellLast = 0x22;
+constexpr int kAreaOk = 2, kAreaBack = 3, kAreaTechniques = 4;
 constexpr int kIntroInfo = 8, kIntroNext = 9;  // the teams: "Infos" and "Suite"
 constexpr uint32_t kIntroShown = 4;            // their state once the players are in place
 constexpr uint32_t kTouched = 0x4000;
-constexpr int kSlots = 32, kOurs = 16;
+constexpr int kOurs = 16;
+#if NTR_BP_GAME == 3
+constexpr uint32_t kPlaceFree = 8, kPlaceText = 6, kPlaceTextDone = 7,  // the placement: free, a message to read,
+                   kPlaceReady = 0xFF;  // the match between two consoles: not mapped
+constexpr int kAreaTimeout = 0xA, kAreaShoot = -1, kAreaGoalBack = 0xF, kAreaGoalReplay = 0xE, kCellFirst = 0x17,
+              kCellLast = 0x1B;  // no "T"
+constexpr int kSlots = 64;                  // of the roster
+constexpr uint32_t kPlayerSize = 0x188;     // one of them
+constexpr uint32_t kActionAt = 0x14;        // in a player's order: the action
+constexpr uint32_t kCameraStep = 0xC;       // from one of the camera's two numbers to the other
+constexpr uint32_t kPressedAt = 0x24, kPressedNow = 3;  // the play screen's touch: its state, the area it began on, the one under it
+#else
+constexpr uint32_t kPlaceFree = 9, kPlaceText = 7, kPlaceTextDone = 8,
+                   kPlaceReady = 0xB;  // « Début » pressed, waiting for the other console
+constexpr int kAreaTimeout = 0x10, kAreaShoot = 0x11, kAreaGoalBack = 0x15, kAreaGoalReplay = 0x16, kCellFirst = 0x1E, kCellLast = 0x22;
+constexpr int kSlots = 32;
+constexpr uint32_t kPlayerSize = 0xFC, kActionAt = 0x1C, kCameraStep = 4, kPressedAt = 0x28, kPressedNow = 4;
+#endif
 constexpr uint8_t kOrderControlled = 0x0A;  // the game's action for the player the stylus drew a run for
 
 bool valid(uint32_t p) { return p >= 0x02000000u && p < 0x023F0000u; }
@@ -196,6 +225,7 @@ bool g_kicking = false;  // or is about to get it
 void say(const char* text) { NTR_LOG("[buttons] f%llu %s\n", (unsigned long long)g_frame, text); }
 
 uint32_t scenes() {
+    if (!kFrench.scenes && !kFrench.scenes_ptr) return 0;
     if (kFrench.scenes_ptr) {
         const uint32_t p = rd32(at(kFrench.scenes_ptr));
         if (valid(p)) return p;
@@ -234,15 +264,29 @@ struct Field {
 bool wireless() { return kFrench.wireless && rd8(at(kFrench.wireless)) != 0; }
 bool second_team() { return wireless() && rd8(at(kFrench.away)) != 0; }
 
+uint32_t player_at(int i) { return at(kFrench.roster) + kPlayerSize * uint32_t(i); }
+
+#if NTR_BP_GAME == 3
+uint32_t order_of(int i) { return player_at(i) + 0xE8u; }
+#else
+uint32_t order_of(int i) { return rd32(player_at(i) + 0xECu); }
+#endif
+
 void read_field(Field& f) {
-    const uint32_t roster = at(kFrench.roster);
     for (int i = 0; i < kSlots; i++) {
-        const uint32_t e = roster + 0xFCu * uint32_t(i);
+        const uint32_t e = player_at(i);
         Player& p = f.p[i];
+        p.order = order_of(i);
+#if NTR_BP_GAME == 3
+        // The place in the player itself; flags: 1 in the match, 0x20 our team, 0x80 the keeper.
+        const uint32_t place = e + 0xC0u, flags = rd16(e + 0x17Cu);
+        p.slot = !(flags & 1) ? kSlots : flags & 0x20 ? i % kOurs : kOurs + i % kOurs;
+        p.keeper = flags & 0x80u;
+#else
         const uint32_t place = rd32(e + 0xE8u);
-        p.order = rd32(e + 0xECu);
         p.slot = rd16(e + 0xF4u);
         p.keeper = rd32(e + 0xF0u) & 0x80u;
+#endif
         p.on = valid(place) && valid(p.order) && p.slot < kSlots;
         if (p.on) {
             p.x = int32_t(rd32(place)) / 4096.0;
@@ -264,7 +308,7 @@ void read_field(Field& f) {
     f.holder = player(int32_t(rd32(ball + 0x48u)));
     f.receiver = f.holder >= 0 ? -1 : player(int32_t(rd32(ball + 0x4Cu)));
     const uint32_t cam = at(kFrench.camera);
-    const int a = int32_t(rd32(cam)), b = int32_t(rd32(cam + 4));
+    const int a = int32_t(rd32(cam)), b = int32_t(rd32(cam + kCameraStep));
     f.cx = kFrench.camera_x_first ? a : b;
     f.cy = kFrench.camera_x_first ? b : a;
 }
@@ -506,15 +550,16 @@ uint32_t call_game(IeHookCall* call, uint32_t address, const uint32_t (&args)[6]
 int light_before(IeHookCall* call, void*) {
     g_lit = g_aim && g_frame - g_aim_frame <= 1 && valid(call->args[0]);
     if (!g_lit) return IE_HOOK_CONTINUE;
-    for (int i = 0; i < 3; i++) g_pressed[i] = rd32(call->args[0] + 0x28u + 4 * i);
-    wr32(call->args[0] + 0x28u, 4);
-    wr32(call->args[0] + 0x2Cu, g_aim);
-    wr32(call->args[0] + 0x30u, g_aim);
+    const uint32_t touch = call->args[0] + kPressedAt;
+    for (uint32_t i = 0; i < 3; i++) g_pressed[i] = rd32(touch + 4 * i);
+    wr32(touch, kPressedNow);
+    wr32(touch + 4, g_aim);
+    wr32(touch + 8, g_aim);
     return IE_HOOK_CONTINUE;
 }
 
 int light_after(IeHookCall* call, void*) {
-    for (int i = 0; g_lit && i < 3; i++) wr32(call->args[0] + 0x28u + 4 * i, g_pressed[i]);
+    for (uint32_t i = 0; g_lit && i < 3; i++) wr32(call->args[0] + kPressedAt + 4 * i, g_pressed[i]);
     g_lit = false;
     return IE_HOOK_CONTINUE;
 }
@@ -557,25 +602,30 @@ int update_before(IeHookCall* call, void*) {
     const auto v = [&](int i) { return uint32_t(a.v[i]); };
     switch (a.kind) {
         case ButtonAct::Run: {
-            const uint32_t order = rd32(at(kFrench.roster) + 0xFCu * v(0) + 0xECu);
-            if (v(0) >= uint32_t(kSlots) || !valid(order)) break;
+            if (v(0) >= uint32_t(kSlots)) break;
+            const uint32_t order = order_of(a.v[0]);
+            if (!valid(order)) break;
             if (wireless()) {
                 // The host's game moves everybody: the run is asked for as the stylus does, a path of one place.
                 // It goes with the packets, so not every frame.
                 static uint64_t sent = 0;
                 if (g_frame - sent < 6) break;
                 sent = g_frame;
-                const uint32_t slot = rd16(at(kFrench.roster) + 0xFCu * v(0) + 0xF4u) & 0xFF, away = second_team();
+                const uint32_t slot = rd16(player_at(a.v[0]) + 0xF4u) & 0xFF, away = second_team();
                 call_game(call, at(kFrench.order), {play, 1, away, slot, 0, 0});
                 call_game(call, at(kFrench.order_at), {play, 2, away, v(1), v(2), slot});
                 break;
             }
             wr32(order, v(1));
             wr32(order + 4, v(2));
-            wr8(order + 0x1Cu, kOrderControlled);
+            wr8(order + kActionAt, kOrderControlled);
             break;
         }
         case ButtonAct::Kick: {
+            if (!kFrench.kick) {  // YEEJ: what a touch of the field does while the ball is ours
+                call_game(call, at(kFrench.play.on[0].press), {play, v(0), v(1), 0, 0, 0});
+                break;
+            }
             const uint32_t done = call_game(call, at(kFrench.kick), {play, v(0), v(1), v(2), v(3), v(4)});
             if (!done) NTR_LOG("[buttons] f%llu kick refused by the game\n", (unsigned long long)g_frame);
             break;
@@ -599,7 +649,7 @@ int update_before(IeHookCall* call, void*) {
             // +0x14: the player held, +0x10: the stylus is down (its handler sets both, and clears them after).
             if (v(0) >= uint32_t(kSlots) || rd32(play + 8) != kPlaceFree || rd8(play + 0x10u)) break;
             const uint32_t held = rd32(play + 0x14u);
-            wr32(play + 0x14u, rd16(at(kFrench.roster) + 0xFCu * v(0) + 0xF4u));  // by his slot
+            wr32(play + 0x14u, rd16(at(kFrench.roster) + kPlayerSize * v(0) + 0xF4u));  // by his slot
             call_game(call, at(kFrench.place_move), {play, v(1), v(2), 0, 0, 0});
             wr32(play + 0x14u, held);
             break;
@@ -684,6 +734,8 @@ bool choose(uint16_t pressed, bool aimed, double dx, double dy, uint32_t play) {
     const Area* techniques = match ? find_area(list, n, kAreaTechniques) : nullptr;
     const Area* back = match ? find_area(list, n, kAreaBack) : nullptr;
     const Area* ok = match ? find_area(list, n, kAreaOk) : nullptr;
+    // After a goal: back to the match first (the Japanese IE1 lists the replay above it).
+    if (match && state == kStateGoal) ok = find_area(list, n, kAreaGoalBack);
     const Area* chosen = key == g_choices_key ? find_area(list, n, g_choice) : nullptr;
     if (!chosen) {  // new areas: OK, the first command, the middle cell
         chosen = ok;
@@ -765,7 +817,7 @@ void match_input(uint16_t& buttons, uint16_t pressed, float sx, float sy, uint32
     if (trace && me >= 0) {
         NTR_LOG("[buttons] f%llu state %u holder %d me %d at %.1f,%.1f dir %+.2f,%+.2f order %u\n",
                 (unsigned long long)g_frame, unsigned(state), f.holder, me, f.p[me].x, f.p[me].y, dx, dy,
-                unsigned(rd8(f.p[me].order + 0x1Cu)));
+                unsigned(rd8(f.p[me].order + kActionAt)));
     }
     bool a_goes_on = false;  // A is for the game too: a dialogue of the story over the match (half time)
     {
@@ -950,9 +1002,10 @@ bool button_play_input(uint16_t& buttons, bool touching, float stick_x, float st
             say(pressed & kA ? "A: Suite (the teams)" : "X: Infos (the teams)");
         }
     } else if (screen_of(kFrench.stats_class, kFrench.stats_overlay)) {
-        // The game goes on with B, which nothing on the screen says: A does it too.
+        // The game goes on with B, which nothing on the screen says: A does it too. (YEEJ takes A itself, with
+        // the D-pad for the scorers' lists.)
         g_screen = Screen::Stats;
-        if (buttons & kA) buttons = uint16_t((buttons & ~kA) | kB);
+        if (NTR_BP_GAME != 3 && (buttons & kA)) buttons = uint16_t((buttons & ~kA) | kB);
         if (pressed & kA) say("A: Continuer (statistics)");
     } else if ((obj = screen_of(kFrench.place_class, kFrench.place_overlay)) != 0 ||
                (obj = screen_of(kFrench.timeout_class, kFrench.timeout_overlay)) != 0) {

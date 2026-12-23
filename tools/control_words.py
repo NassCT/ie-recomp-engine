@@ -11,6 +11,7 @@ a cartridge language, with your own dump:
   python tools/control_words.py part <picture.png> <x> <y> <w> <h>         # one part: a letter, a tab
   python tools/control_words.py note <picture.png> <x> <y> <w> <h>         # a line of kNotes: a part of a message
   python tools/control_words.py texts <evet.pkh> <evet.pkb> [--grep WORDS] # the lines that name controls
+  python tools/control_words.py scripts <eve.pkh> <eve.pkb>                # the same in IE1 Japan's scripts
 
 `texts` prints the game's text: keep its output out of the repository.
 """
@@ -46,6 +47,24 @@ def fnv(numbers) -> int:
 def text_fingerprint(text: bytes) -> int:
     """Of a line of dialogue as the game shows it: its "\\n" and "\\f" are one byte."""
     return fnv(text.replace(b"\\n", b"\n").replace(b"\\f", b"\f"))
+
+
+def script_lines(data: bytes):
+    """The lines written in a script of IE1 Japan: [u16 step][u8 kind][u8 size with these 4][text, two NUL or more, to
+    a multiple of 4], without their "%2F" (a furigana) and "%1C" (a colour), which the game takes out before it
+    shows them."""
+    at = 4
+    while at < len(data) - 4:
+        size, end = data[at - 1], data.find(b"\0", at)
+        if end - at < 4 or not 6 <= size - (end - at) <= 9 or any(data[end:at + size - 4]):
+            at += 4
+            continue
+        line = re.sub(rb"%\d+[FC]", b"", data[at:end])
+        try:
+            yield line, line.decode("cp932")
+        except UnicodeDecodeError:
+            pass
+        at += size
 
 
 def picture_fingerprint(pixels: list[int]) -> int:
@@ -130,6 +149,10 @@ def main() -> int:
     t.add_argument("index", type=Path)
     t.add_argument("pack", type=Path)
     t.add_argument("--grep", default=WORDS)
+    j = sub.add_parser("scripts")
+    j.add_argument("index", type=Path)
+    j.add_argument("pack", type=Path)
+    j.add_argument("--grep", default="ボタン|タッチ[しペ]")
     args = ap.parse_args()
     if args.cmd == "cards":
         print("\n".join(card_lines(args.folder, args.like)))
@@ -138,6 +161,14 @@ def main() -> int:
         print(f"0x{picture_fingerprint(rgb15(args.picture, (x, y, x + w, y + h))):016X}ull")
     elif args.cmd == "note":
         print(note_line(args.picture, *args.box))
+    elif args.cmd == "scripts":
+        from ntr import lz10
+        from ntr.text import read_pack
+
+        for key, data in read_pack(args.index.read_bytes(), args.pack.read_bytes()):
+            for text, shown in script_lines(lz10.decompress(data) if data[:1] == b"\x10" else data or b""):
+                if re.search(args.grep, shown):
+                    print(f"0x{text_fingerprint(text):016X}ull  {key}  {shown}")
     else:
         import ie2_text
         from ntr.text import read_pack

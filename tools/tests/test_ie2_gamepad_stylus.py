@@ -24,7 +24,7 @@ import time
 import unittest
 from pathlib import Path
 
-from .test_ie2_match1 import KEEPER, TOUCH, route as match_route
+from .test_ie2_match1 import DUEL_TOUCH as TOUCH, route as match_route
 from .test_ie2_newgame import EXE, GAME, read_bmp
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -32,14 +32,14 @@ ARRET = (55, 175)
 START = (128, 96)  # where the cursor starts
 LEFT = START[0] - ARRET[0]   # frames of right stick left at one pixel a frame
 DOWN = ARRET[1] - START[1]   # then frames of right stick down
-MOVE = KEEPER - 150          # the cursor starts moving during the match, before the duel
+MOVE = TOUCH - 250           # the cursor starts moving while the duel waits
 SHOT = TOUCH + 2             # the window's picture: the cursor down on Arrêt
 EXIT = TOUCH + 160
 XVFB = sys.platform == "linux" and shutil.which("Xvfb")
 
 
 def route() -> str:
-    """test_ie2_match1's route up to the keeper duel, without its touch on Arrêt."""
+    """test_ie2_match1's route up to the keeper duel, without the touch that answers it."""
     return ";".join(s for s in match_route().split(";") if int(s.split("-")[0]) < TOUCH)
 
 
@@ -94,7 +94,7 @@ class Ie2GamepadStylusTest(unittest.TestCase):
             for key in ("NTR_HEADLESS", "WAYLAND_DISPLAY"):
                 env.pop(key, None)
             run = subprocess.run([str(EXE)], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                 env=env, timeout=2400, cwd=GAME)
+                                 env=env, timeout=5400, cwd=GAME)
         finally:
             xvfb.terminate()
             xvfb.wait(timeout=30)

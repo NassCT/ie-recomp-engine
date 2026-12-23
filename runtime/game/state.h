@@ -101,6 +101,9 @@ public:
         Box answers;
     };
     Dialogue dialogue() const;
+    // The same from the window's own address, for a cartridge without a table (IE1 Japan): where its place
+    // and its answers are in it.
+    static Dialogue dialogue_at(const Memory& memory, uint32_t window, uint32_t place, uint32_t answers);
     bool event_running() const;    // a scene or a dialogue: the script has the controls
     bool field_menu_open() const;  // the menu of X, and what is opened from it
 
@@ -119,6 +122,13 @@ private:
     const Cartridge* cartridge_;
     Memory* memory_;
     bool ie1_;
+};
+
+// What is shown on the lower screen that must stay readable (host.cpp, the small screen of the wide layout).
+struct Shown {
+    State::Dialogue talk;
+    bool menu = false;   // State::field_menu_open()
+    bool scene = false;  // State::event_running()
 };
 
 // The letters of the game up to the first 0, in UTF-8; "" when a byte is not one of them.
