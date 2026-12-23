@@ -1492,11 +1492,10 @@ void apply_interpolation() {
     sound_set_native(native, g_app.config.get_bool("audio", "native_reverb"));
 }
 
-// [video] native_screens (a test, not in the menus): the game's screens the port draws itself; NTR_NATIVE_SCREENS=1/0
-// overrides it. The online game and the phone (its on-screen buttons) keep the game's.
+// [video] native_screens (a test, Display page): the game's screens the port draws itself. The online game and the
+// phone (its on-screen buttons) keep the game's.
 void apply_native_screens() {
-    static const char* const env = std::getenv("NTR_NATIVE_SCREENS");
-    const bool asked = env ? std::string(env) != "0" : g_app.config.get_bool("video", "native_screens");
+    const bool asked = g_app.config.get_bool("video", "native_screens");
     native_pages_enable(asked && !g_video.phone && !online_rules());
 }
 
@@ -8958,7 +8957,6 @@ void read_test_environment() {
         g_sound.wav = open_file(fs_path(p), "wb");
         if (g_sound.wav) wav_header(g_sound.wav, 0);
     }
-    apply_native_screens();
     apply_interpolation();  // headless too (start_audio is only for a window)
 }
 
@@ -9444,6 +9442,11 @@ bool host_init() {
     } else {
         config_load("", g_app.config);  // defaults only
     }
+    // Replaces the settings file's choice; the menu then changes it as usual.
+    if (const char* env = std::getenv("NTR_NATIVE_SCREENS")) {
+        g_app.config.set("video", "native_screens", std::string(env) != "0" ? "true" : "false");
+    }
+    apply_native_screens();
     const Config& cfg = g_app.config;
     set_language(cfg);  // language of the menu and on-screen messages
     // NTR_DISCORD_TEST enables presence in scripted runs too (against a fake Discord).

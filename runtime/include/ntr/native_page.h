@@ -15,6 +15,7 @@ struct TeamPlayer;
 // Before the native mods' hooks (mods_apply), as button_play_install_hooks.
 void native_pages_install_hooks();
 void native_pages_enable(bool on);  // off until asked; a page that is open goes back to the DS screen
+bool native_pages_exist();          // whether this game has any
 
 // The areas every page has: the wheel turns to the page before or after.
 enum : int { kPagePrevious = 0x0B, kPageNext = 0x0C };

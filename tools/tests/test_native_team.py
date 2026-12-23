@@ -30,7 +30,8 @@ class NativeTeamTest(unittest.TestCase):
         self.assertEqual(config.count("native_screens = false"), 2)  # the English and the French settings file
         self.assertIn("bool g_on = false;", (SRC / "native_game.cpp").read_text(encoding="utf-8"))
         self.assertIn('get_bool("video", "native_screens")', HOST)
-        self.assertNotIn("native_screens", (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8"))  # not in the menus
+        # In the menus, where a game without a page says so instead of offering a switch that does nothing.
+        self.assertIn('"video", "native_screens", !pages);', (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8"))
 
     def test_wired(self):
         self.assertIn("native_pages_install_hooks();", (SRC / "mods.cpp").read_text(encoding="utf-8"))

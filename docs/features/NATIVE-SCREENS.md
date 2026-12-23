@@ -3,8 +3,9 @@
 A screen of the game drawn as **one page of the window**, at its real resolution, instead of two enlarged 256 × 192
 pictures. The first one is the team's **Players** screen of IE2 (French cartridges).
 
-Off by default and not in the menus: `native_screens = true` under `[video]` in the game's settings file
-(`ie2firestorm.ini`), or the environment variable `NTR_NATIVE_SCREENS=1` (`0` turns it off whatever the file says).
+Off by default: Pause › Display › Advanced › « New screens (test) », at once and without a restart (`native_screens` under
+`[video]` in `ie2firestorm.ini`). A game that has no page yet shows the row greyed, with the reason. The environment
+variable `NTR_NATIVE_SCREENS=1` or `0` replaces the file's choice as the game starts.
 Without it nothing changes. Once finished it will be on for everyone, without a setting.
 
 ## What it is

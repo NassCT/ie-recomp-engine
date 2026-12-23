@@ -309,6 +309,7 @@ void ask_levels(const Game& game, uint32_t entry) {
 using namespace native;
 
 void native_pages_enable(bool on) { g_on = on; }
+bool native_pages_exist() { return true; }
 void native_page_press(int area) { g_area = g_unrecorded = area; }
 int native_page_clicked() { return std::exchange(g_unrecorded, -1); }
 
@@ -378,6 +379,7 @@ void native_portrait(uint32_t entry, PageTeam team, TeamPlayer& out) {
 #else
 
 void native_pages_enable(bool) {}
+bool native_pages_exist() { return false; }
 void native_pages_install_hooks() {}
 void native_page_press(int) {}
 int native_page_clicked() { return -1; }

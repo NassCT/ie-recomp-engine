@@ -27,6 +27,7 @@
 #include <ntr/achievements.h>
 #include <ntr/display_preview.h>
 #include <ntr/match_stats.h>
+#include <ntr/native_page.h>
 #include <ntr/native_team.h>
 #include <ntr/speedrun.h>
 #include <ntr/ui.h>
@@ -1785,6 +1786,12 @@ void advanced_rows(PauseAction& action) {
     choice_row(L("Frame rate"),
                L("How many pictures per second the window shows. 30 fps shows every second frame while the game, its sound and its controls keep running at full speed: useful with frame generation tools (such as Lossless Scaling) to double 30 to 60 fps."),
                "video", "fps_cap", {"60", "30"}, {L("60 fps"), L("30 fps")});
+    const bool pages = native_pages_exist();
+    // Not on the phone's layout, which keeps the game's screens.
+    if (!same(get("video", "layout"), "phone")) toggle_row(L("New screens (test)"),
+               pages ? L("Replaces some of the game's screens with one page drawn for the whole window. For now: the team's Players screen, when you play solo.")
+                     : L("This game has none yet: for now, only the French versions of Inazuma Eleven 2 do."),
+               "video", "native_screens", !pages);
     // The graphics APIs offered.
     std::vector<GraphicsApi> apis = {{"auto", L("Auto")}};
 #ifdef _WIN32
