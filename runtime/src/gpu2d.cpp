@@ -1630,6 +1630,7 @@ void gpu_vblank() {
                 if (e.big.capacity() < pixels) e.big.reserve(pixels);
                 e.big.resize(pixels);
             }
+            if (e.redraw) e.redraw->whole = true;  // the kept rows were in the old one
         }
         bool keep_overlay[kHeight] = {};
         if (margin > 0) compute_keep_overlay(e.big_lines.data(), kHeight, kWidth, keep_overlay);

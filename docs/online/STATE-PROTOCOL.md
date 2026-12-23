@@ -207,7 +207,7 @@ each session and erased with it.
   `.iesave` text.
 - Beside the save, in `session/`: `<save>.changes` (what is not confirmed yet, removed when all is) and `<save>.moment`
   (the sealed snapshot, about 6 MB, removed once used or after « No »).
-- The snapshot is the engine's savestate, taken between two of the game's steps: every 20 s in a dialogue, a scene or a
+- The snapshot is the save on the card, then the engine's savestate, taken between two of the game's steps: every 20 s in a dialogue, a scene or a
   match, every 60 s on the free overworld, when the connection drops and on quit. `kit` holds the build's fingerprint: any
   other build refuses it.
 - « The story moved » is a print of the chapter, the area, the 256 event variables, the event flags and the players met

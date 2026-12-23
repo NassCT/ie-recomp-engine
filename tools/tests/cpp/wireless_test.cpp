@@ -330,6 +330,48 @@ void test_link() {
     wm_link_set(nullptr);
 }
 
+// A match between two players ends anywhere: the console's memory is replaced by the world the player left
+// (savestate.cpp), whose own data is now where the wireless library had its buffers.
+void test_forget() {
+    constexpr uint32_t kWork = 0x02100200, kParam = 0x02102000, kInfo = 0x02102100, kRecv = 0x02104000;
+    auto owned = std::make_unique<FakeLink>();
+    FakeLink& link = *owned;
+    wm_link_set(std::move(owned));
+    g_replies[10].clear();
+    std::vector<uint8_t> connect = {2, 0x34, 0x12, 0, 9, 0xBF, 1, 2, 4};
+    connect.resize(3 + 6 + 24, 0x55);
+    wm_send(0, {kWork, kStatus, 0x02100D00, 0});
+    next_note(2);
+    for (uint32_t i = 0; i < 0x40; i += 4) wr32(kParam + i, 0);
+    wr32(kParam, kInfo), wr16(kParam + 4, 8), wr16(kParam + 0xC, 0x1234), wr16(kParam + 0xE, 1);
+    wr16(kParam + 0x32, 7), wr16(kParam + 0x34, 0x1E4), wr16(kParam + 0x36, 0x78);
+    wm_send(7, {kParam});
+    next_note(2);
+    wm_send(8, {});
+    next_note(2);
+    wm_send(14, {kRecv, 0x400, 0x02105000, 0x200});
+    next_note(2);
+    link.incoming.push_back(connect);
+    next_note(2);
+    link.incoming.push_back({6, 0x34, 0x12, 13, 0, 0, 1, 0xEE});
+    expect(id(next_note(4)) == 0x82, "the two consoles play");
+    wm_send(8, {});  // a request still waiting for its answer
+
+    std::memset(g_ram.data(), 0xFF, g_ram.size());  // the world
+    arm7_wm_forget();
+    g_replies[10].clear();
+    link.sent.clear();
+    for (uint8_t i = 0; i < 4; i++) link.incoming.push_back({6, 0x34, 0x12, 13, i, 0, i, 0xEE});
+    link.incoming.push_back({5, 0x34, 0x12});
+    for (int i = 0; i < 20; i++) frame();
+    size_t written = 0;
+    for (uint8_t b : g_ram) written += b != 0xFF;
+    expect(written == 0, "what the other console still sends is not written in the world");
+    expect(g_replies[10].empty(), "the world gets no answer of the match");
+    expect(link.sent.empty(), "nothing is sent for a console that is gone");
+    wm_link_set(nullptr);
+}
+
 // --- NVRAM and PM -------------------------------------------------------------------------------
 
 constexpr uint32_t kStart = 0x02000000, kEnd = 0x01000000;
@@ -412,6 +454,7 @@ int main() {
     arm7_pm_init();
     test_wm();
     test_link();
+    test_forget();
     test_nvram();
     test_pm();
     if (g_failures) return 1;

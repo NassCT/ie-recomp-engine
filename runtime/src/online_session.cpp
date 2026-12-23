@@ -160,6 +160,24 @@ std::string kit() {
     return text;
 }
 
+// The moment is the game's memory; the save that is on the card goes before it: the next run has it too when the
+// world has to be opened again without the server.
+void add_card(std::vector<uint8_t>& state) {
+    const std::vector<uint8_t>& card = card_save_data();
+    uint8_t size[4];
+    store32(size, uint32_t(card.size()));
+    state.insert(state.begin(), card.begin(), card.end());
+    state.insert(state.begin(), size, size + sizeof size);
+}
+
+bool take_card(std::vector<uint8_t>& state, std::vector<uint8_t>& card) {
+    if (state.size() < 4 || load32(state.data()) > state.size() - 4) return false;
+    const auto from = state.begin() + 4, to = from + std::ptrdiff_t(load32(state.data()));
+    card.assign(from, to);
+    state.erase(state.begin(), to);
+    return true;
+}
+
 // Between two of the game's steps: the last changes leave, then this very moment is sealed.
 void moment_kept(std::vector<uint8_t>&& payload) {
     online::GameView view;
@@ -176,6 +194,7 @@ void moment_kept(std::vector<uint8_t>&& payload) {
         g_s.moment_pending = false;
         return;
     }
+    add_card(payload);
     if (g_s.writer.thread.joinable()) g_s.writer.thread.join();
     g_s.writer.running = true;
     g_s.writer.thread = std::thread([key = g_s.link.snapshot_key(), meta, path = g_s.moment, state = std::move(payload)] {
@@ -234,21 +253,22 @@ void save_changes() {
 // The file is used once, whatever comes of it.
 void restore(const std::function<void()>& wait) {
     std::string meta;
-    std::vector<uint8_t> state;
-    const bool opened = online::open_snapshot(g_s.link.resume_key(), read_file(g_s.moment), meta, state);
+    std::vector<uint8_t> state, card;
+    const bool opened = online::open_snapshot(g_s.link.resume_key(), read_file(g_s.moment), meta, state) && take_card(state, card);
     remove_file(g_s.moment);
     if (!opened) {
         NTR_LOG("[online] session: the kept moment cannot be opened\n");
         return g_s.link.not_restored(now_ms());
     }
     auto failed = std::make_shared<std::atomic<bool>>(false);
-    const auto done = [meta, failed](bool ok) {
+    const auto done = [meta, card, failed](bool ok) {
         online::Notebook book;
         if (!ok || !read_notebook(book)) {
             *failed = true;
             return;
         }
         NTR_LOG("[online] session: back at the exact moment\n");
+        card_set_image(card);
         g_s.link.restored(meta, book, now_ms());
         g_s.world = true;
         host_online_resumed();

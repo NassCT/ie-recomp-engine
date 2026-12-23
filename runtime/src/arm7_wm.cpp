@@ -639,6 +639,13 @@ void arm7_wm_vblank() {
     partner_vblank();
 }
 
+void arm7_wm_forget() {
+    // The buffers the link writes into and the answers under way were in the memory that is gone.
+    g_status = 0;
+    g_answers.clear();
+    g_partner = {};
+}
+
 // Several times per frame, so that data and its answer can cross within one.
 void arm7_wm_line(uint32_t line) {
     if (line % 16 != 8 || wm_link() == nullptr) return;

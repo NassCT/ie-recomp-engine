@@ -39,6 +39,7 @@
 #include <ntr/runtime.h>
 
 #include "fiber.h"
+#include "pxi.h"
 #include "runtime.h"
 
 namespace ntr {
@@ -785,6 +786,7 @@ void fresh_load() {
         g_fresh_status = FreshState::Unavailable;
         return;
     }
+    arm7_wm_forget();
     rtc_start_now();  // the game's clock goes back with it: it tells the time of today again
     rewind_clear();
     g_savestate_loaded = true;
@@ -813,6 +815,7 @@ void moment_load() {
     std::string error;
     const bool ok = apply_payload(payload, error);
     if (ok) {
+        arm7_wm_forget();  // a match between two players may have ended here: its link still speaks
         rtc_start_now();
         rewind_clear();
         g_savestate_loaded = true;

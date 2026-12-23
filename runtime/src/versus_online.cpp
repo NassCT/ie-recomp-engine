@@ -119,6 +119,8 @@ void versus_online_frame(online::OnlineSessionController& link) {
     if (g_m.relay->closed()) g_m.end.opponent_left = true, versus_leave("the other player has left", false);
     else if (g_m.relay->lost()) versus_leave("the link is too far behind", false);
     else if (!client.has_active_match()) versus_leave("the server has closed the match", false);
+    // The server cannot say it any more, and the match would wait for ever (host.cpp, wait_for_other_console).
+    else if (link.connection_over()) versus_leave("the connection is lost for good", false);
 }
 
 bool versus_online_take_end(VersusEnd& out) {

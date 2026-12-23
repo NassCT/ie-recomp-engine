@@ -1,5 +1,6 @@
 """The game's side of the online state protocol (docs/online/STATE-PROTOCOL.md): the notebook and its
 sum, batches, full states, cuts, the sealed exact moment. No game file, no server."""
+import os
 import shutil
 import subprocess
 import tempfile
@@ -24,6 +25,24 @@ class OnlineState(unittest.TestCase):
             self.assertEqual(built.returncode, 0, built.stderr)
             run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    @unittest.skipIf(os.name == "nt", "POSIX paths")
+    def test_moment_and_card(self):
+        """An exact moment taken back brings the save of its session too: without the server, a lost match does not
+        open a new game over the character."""
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "online_session_test"
+            src, game, cpp = ROOT / "runtime" / "src", ROOT / "runtime" / "game", ROOT / "tools" / "tests" / "cpp"
+            built = subprocess.run(
+                [CXX, "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror", "-I", str(cpp / "session_link"),
+                 "-I", str(ROOT / "runtime" / "include"), "-I", str(src), str(cpp / "online_session_test.cpp"),
+                 *(str(src / n) for n in ("online_session.cpp", "online_state.cpp", "json.cpp", "hash.cpp")),
+                 *(str(game / n) for n in ("save_file.cpp", "layout.cpp")), "-pthread", "-o", str(exe)],
+                capture_output=True, text=True)
+            self.assertEqual(built.returncode, 0, built.stderr)
+            for step in ("keep", "resume"):
+                run = subprocess.run([str(exe), step, tmp], capture_output=True, text=True, timeout=60)
+                self.assertEqual((run.returncode, run.stdout.strip()), (0, "ok"), step + ": " + run.stdout + run.stderr)
 
 
 if __name__ == "__main__":

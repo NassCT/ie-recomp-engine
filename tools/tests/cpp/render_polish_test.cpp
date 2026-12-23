@@ -753,7 +753,7 @@ void test_art2d_outlines() {
 }
 
 // A picture of the 2D with sprites of every sort over a clear 3D, `seed` moving some of them.
-void draw_redraw_scene(uint32_t seed) {
+void draw_redraw_scene(uint32_t seed, bool with_3d = true) {
     auto& vram = memory().vram;
     uint32_t rnd = 12345;
     auto next = [&rnd] { return rnd = rnd * 1664525u + 1013904223u, rnd >> 16; };
@@ -777,7 +777,7 @@ void draw_redraw_scene(uint32_t seed) {
         for (int k = 0; k < 3; k++) o[k * 2] = uint8_t(entry[k]), o[k * 2 + 1] = uint8_t(entry[k] >> 8);
     }
     write_io32(0x304, 0x820Fu);
-    write_io32(0x000, (1u << 16) | (1u << 15) | (1u << 12) | (1u << 8) | (1u << 4) | (1u << 3));
+    write_io32(0x000, (1u << 16) | (1u << 15) | (1u << 12) | (1u << 4) | (with_3d ? (1u << 8) | (1u << 3) : 0u));
     write_io16(0x048, 0x3F3F);
     write_io16(0x04A, 0x2F3F);
     write_io16(0x050, 0x3F50);  // sprites over everything
@@ -836,6 +836,16 @@ void test_redrawn_picture() {
     start(true, 2, kWideMargin);
     draw_redraw_scene(3);
     expect(kept == g_presented.top, "redrawn: the kept rows are the ones that did not change");
+
+    // From the field to a still menu (narrower) during the fast-forward: its end gives memory back, not a black picture.
+    g_test_ff = true;
+    draw_redraw_scene(3);
+    draw_redraw_scene(3, false);
+    const std::vector<uint32_t> menu = g_presented.top;
+    expect(g_presented.top_margin == 0, "redrawn: no widescreen columns without 3D");
+    g_test_ff = false;
+    draw_redraw_scene(3, false);
+    expect(menu == g_presented.top, "redrawn: a still picture stays when the fast-forward ends");
     gpu2d_set_redraw(false);
     start(false, 1, 0);
 }

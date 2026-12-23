@@ -48,7 +48,11 @@ void fn_seven(ntr::Cpu& c) {
     NTR_HOOK_GATE(2u, body_seven);
     body_seven(c);
 }
-void body_unnamed(ntr::Cpu& c) { c.r[0] = 1; }
+void (*g_inside)() = nullptr;
+void body_unnamed(ntr::Cpu& c) {
+    c.r[0] = 1;
+    if (g_inside) g_inside();
+}
 void fn_unnamed(ntr::Cpu& c) {
     NTR_HOOK_GATE(3u, body_unnamed);
     body_unnamed(c);
@@ -199,6 +203,28 @@ void test_replace_chain_and_disable() {
     CHECK(ntr::modhooks::add(&mod_a, t, IE_HOOK_PRE, pre_record, nullptr) == IE_ERR_TOO_LATE);
 }
 
+// A savestate can be taken inside a hooked routine and loaded by another run of the game: the stack of the call comes
+// back, the hooks behind it are those of the new run, elsewhere on the heap (savestate.cpp).
+void hook_unnamed() {
+    ntr::modhooks::reset();
+    ntr::modhooks::Target t;
+    std::string error;
+    CHECK(ntr::modhooks::resolve("func_02000200", t, error));
+    const int owner = 0;
+    ntr::modhooks::add(&owner, t, IE_HOOK_REPLACE, replace_plus100, nullptr);
+    ntr::modhooks::add(&owner, t, IE_HOOK_POST, post_record, nullptr);
+}
+
+void test_another_run_inside_a_call() {
+    hook_unnamed();
+    g_inside = hook_unnamed;
+    g_post_r0 = 0;
+    ntr::Cpu c = cpu_with(0, 0);
+    fn_unnamed(c);
+    g_inside = nullptr;
+    CHECK(c.r[0] == 101 && g_post_r0 == 101);
+}
+
 void test_overlay_hook_is_per_overlay() {
     ntr::modhooks::reset();
     ntr::modhooks::Target t;
@@ -276,6 +302,7 @@ int main() {
     test_pre_post();
     test_skip();
     test_replace_chain_and_disable();
+    test_another_run_inside_a_call();
     test_overlay_hook_is_per_overlay();
     test_bad_arguments();
     test_manifest();

@@ -36,10 +36,11 @@ std::vector<std::unique_ptr<Hook>> g_hooks;  // index = hook id; null once remov
 std::vector<std::unique_ptr<Slot>> g_slots;  // index = slot, sized kModHookSlots on the first hook
 bool g_locked = false;
 
-// What call_original needs, on the stack of the hooked call.
+// What call_original needs, on the stack of the hooked call. That stack is part of the savestates, which another run
+// of the game loads: nothing on it points into the heap (savestate.cpp), the slot is found again after each call.
 struct CallState {
     Cpu* cpu;
-    Slot* slot;
+    uint32_t slot;
     GuestFn inner;
     size_t next_replace;
 };
@@ -89,10 +90,12 @@ void update_flag(uint32_t slot) {
     g_mod_hook_flags[slot] = any ? 1 : 0;
 }
 
+Slot* slot_at(uint32_t slot) { return slot < g_slots.size() ? g_slots[slot].get() : nullptr; }
+
 void run_replacements(IeHookCall& call, CallState& state) {
-    Slot& s = *state.slot;
-    while (state.next_replace < s.replace.size()) {
-        Hook* h = s.replace[state.next_replace++];
+    const Slot* s = slot_at(state.slot);
+    while (s && state.next_replace < s->replace.size()) {
+        Hook* h = s->replace[state.next_replace++];
         if (!h->on) continue;
         h->fn(&call, h->user);
         return;
@@ -234,12 +237,12 @@ void call_original(IeHookCall* call) {
 }
 
 void dispatch(Cpu& c, uint32_t slot, GuestFn inner) {
-    Slot* s = slot < g_slots.size() ? g_slots[slot].get() : nullptr;
+    const Slot* s = slot_at(slot);
     if (!s) {
         inner(c);
         return;
     }
-    CallState state{&c, s, inner, 0};
+    CallState state{&c, slot, inner, 0};
     IeHookCall call{};
     call.cpu = reinterpret_cast<IeCpu*>(&c);
     call.address = s->target.address;
@@ -248,14 +251,16 @@ void dispatch(Cpu& c, uint32_t slot, GuestFn inner) {
     call.return_address = c.r[14];
     call.internal = &state;
     bool skip = false;
-    for (Hook* h : s->pre) {
+    for (size_t i = 0; (s = slot_at(slot)) && i < s->pre.size(); i++) {
+        const Hook* h = s->pre[i];
         if (h->on && h->fn(&call, h->user) == IE_HOOK_SKIP) {
             skip = true;
             break;
         }
     }
     if (!skip) run_replacements(call, state);
-    for (Hook* h : s->post) {
+    for (size_t i = 0; (s = slot_at(slot)) && i < s->post.size(); i++) {
+        const Hook* h = s->post[i];
         if (h->on) h->fn(&call, h->user);
     }
 }

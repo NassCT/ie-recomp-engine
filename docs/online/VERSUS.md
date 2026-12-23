@@ -86,6 +86,8 @@ numbered, acknowledged, and sent again when the relay drops them.
   does not end the match before the server's 30 s. When the player is back, the match goes on where it was.
 - **Too long.** The server closes the match; the one who stayed goes back to the world, and so does the other one when
   they are back.
+- **Lost for good.** The last try to come back has failed, or another PC has taken the session: this side goes back to the
+  world by itself.
 - **A player closes the game.** The other one hears it at once and goes back to the world; it is a forfeit.
   A game that dies without a word is a cut: the other one waits the server's 30 s.
 - **The lobby is left** (only the host has "Annuler" there): both go back to the world. Both report that they gave up,

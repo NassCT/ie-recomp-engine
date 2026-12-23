@@ -47,6 +47,19 @@ class WirelessServicesTest(unittest.TestCase):
             run = subprocess.run([exe], capture_output=True, text=True, timeout=60)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
+    def test_connection_lost_for_good(self):
+        """A match that waits for the other player ends when our own connection cannot come back."""
+        src, cpp = ROOT / "runtime" / "src", ROOT / "tools" / "tests" / "cpp"
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / ("versus_online_test.exe" if os.name == "nt" else "versus_online_test")
+            build = subprocess.run(
+                [_compiler(), "-std=c++20", "-O1", "-Wall", "-Wextra", "-I", cpp / "session_link",
+                 "-I", ROOT / "runtime" / "include", "-I", src, src / "versus_online.cpp", src / "wm_relay.cpp",
+                 cpp / "versus_online_test.cpp", "-o", exe], capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            run = subprocess.run([exe], capture_output=True, text=True, timeout=60)
+            self.assertEqual((run.returncode, run.stdout.strip()), (0, "ok"), run.stdout + run.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

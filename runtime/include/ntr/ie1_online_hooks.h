@@ -651,6 +651,8 @@ public:
     bool dev_tools() const noexcept { return dev_tools_; }
     // The code of the error that ended the session for good, empty when none did.
     const std::string& final_error() const noexcept { return final_error_; }
+    // The connection is lost and nothing brings it back: no more tries, or the server ended the session for good.
+    bool connection_over() const noexcept;
 
     // Per-frame pump: drains bounded inbound messages, updates RemotePlayerTracker + HUD state,
     // reads IE1 overworld state, and publishes throttled ClientMove frames when connected.

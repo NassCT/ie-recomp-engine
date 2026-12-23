@@ -1677,9 +1677,13 @@ void OnlineSessionController::set_ticket_source(std::string url, std::string key
     ticket_key_ = std::move(key);
 }
 
+bool OnlineSessionController::connection_over() const noexcept {
+    return active_ && bridge_.state() == OnlineState::Disconnected && (ticket_url_.empty() || reconnect_.gave_up());
+}
+
 void OnlineSessionController::tick_reconnect(uint64_t now_ms) {
     if (!active_ || bridge_.state() != OnlineState::Disconnected) return;
-    if (ticket_url_.empty() || reconnect_.gave_up()) {
+    if (connection_over()) {
         if (!told_disconnected_) {
             told_disconnected_ = true;
             const bool no_endpoint = ticket_url_.empty();
