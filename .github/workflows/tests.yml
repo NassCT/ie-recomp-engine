@@ -17,7 +17,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025]
+        # Linux in two halves: with a slow package mirror the whole suite went past the time limit.
+        include:
+          - os: ubuntu-24.04
+            part: "1/2"
+          - os: ubuntu-24.04
+            part: "2/2"
+          - os: windows-2025
+            part: "1/1"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
@@ -45,7 +52,7 @@ jobs:
           cmake -S recompiler -B build/ci/recompiler -DCMAKE_BUILD_TYPE=Release
           cmake --build build/ci/recompiler --config Release --target ntr-recomp
       - name: Run the test suite
-        run: python -m unittest discover -s tools/tests -t tools -v
+        run: python tools/run_tests.py --part ${{ matrix.part }}
 
   asan-ubsan:
     if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
