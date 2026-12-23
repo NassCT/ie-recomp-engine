@@ -103,6 +103,8 @@
 //   NTR_RESTART_EXIT_CODE given by the launcher: Restart (pause menu) exits with this code
 //                         and the launcher starts the game again (otherwise: a new process)
 //   NTR_GPU_API           overrides video.api
+//   NTR_PRESENT_DUMP=dir  each picture the window shows during the frames NTR_PRESENT_FRAMES=a-b, on an ideal
+//                         display (tools/smooth_check.py)
 //   NTR_DISPLAY_HZ        the display's refresh rate, for video.vsync (SDL's offscreen driver has none)
 //   NTR_DISPLAY_SIZE      the display's size (e.g. 2560x1080), for video.widescreen = auto
 //   NTR_PACING_LOG        logs the frame pacing and the audio queue every second
@@ -187,6 +189,7 @@
 #include "shaders_embedded.h"
 #include "shader_select.h"
 #include "small_screen.h"
+#include "smooth_clock.h"
 #include "touch_pad.h"
 #include "versus.h"
 #include "versus_online.h"
@@ -397,7 +400,12 @@ struct Clock {
     // Windowed: frames whose work took longer than one DS frame, over the last second.
     uint64_t work_since = 0, late_worst_ns = 0, late_worst_frame = 0;
     uint32_t late_count = 0;
+    uint64_t picture = 0;       // pictures shown: the frames, and the ones in between
     FramePacer pacer;           // kDsFrameNs, or the display's pace with vsync (frame_pacer.h)
+    SmoothClock smooth;         // a picture at every refresh of a faster display (smooth_clock.h)
+    bool smooth_on = false;     // it paces the game instead of `pacer`
+    uint64_t smooth_waited = 0, smooth_extra = 0;  // this frame: spent waiting, and on the pictures in between
+    uint32_t between = 0;       // pictures in between shown, this second
     bool skip_present = false;  // locked to the display, catching up: this frame is not shown
     bool cap_present = false;   // video.fps_cap = 30: this frame is not shown (simulation keeps 60 Hz)
     uint64_t last_cap_work = 0; // CPU work (ns) of the last capped frame, for AutoResolution
@@ -554,6 +562,9 @@ struct PadStylus {
 
 // Everything the tests drive through the environment.
 struct Automation {
+    bool present_dump = false;  // NTR_PRESENT_DUMP: every picture shown, on an ideal display
+    std::string present_folder;
+    uint64_t present_from = 0, present_to = 0;
     std::vector<InputSpan> spans;
     uint16_t buttons = 0;  // this frame, scripts and bot together
     bool touch = false;
@@ -2451,6 +2462,9 @@ double touch_now() {
 
 void read_layout_settings();  // below, with the settings
 void restart_pacing();  // below
+uint64_t present_now();
+void smooth_stop();
+void smooth_update();
 
 // The menu button opens the pause menu; the layout button switches between stacked and side
 // by side (saved as video.phone_screens).
@@ -2989,15 +3003,63 @@ void benchmark_frame(uint64_t took_ns, uint64_t scaled_ns, bool drew_3d, bool sk
     }
 }
 
+// Whether the pictures between two 3D frames are shown at every refresh of a display faster than the
+// game (smooth_clock.h): [video] interpolate_3d, with vsync, on a display from 70 Hz up. Elsewhere, and
+// when the PC does not follow, the option shows its one picture halfway, as at 60 Hz.
+bool smooth_wanted() {
+    return g_video.renderer && (g_app.throttle || g_auto.present_dump) && gpu3d_between_on() &&
+           g_video.refresh_hz >= SmoothClock::kFromHz && g_video.fps_cap != 30 && !same_text(g_app.config.get("video", "vsync"), "off") && !g_sub.renderer &&
+           !g_app.benchmark.running() && !runs_free() && !g_in.rewinding && !g_replay.active && !g_app.background &&
+           !g_auto.light_to;
+}
+
+// The time presents are planned with: the display's own when they are dumped (NTR_PRESENT_DUMP).
+uint64_t present_now() { return g_auto.present_dump ? g_clock.smooth.due() : SDL_GetTicksNS(); }
+
+void smooth_off() {
+    if (!g_clock.smooth_on) return;
+    g_clock.smooth_on = false;
+    gpu3d_set_between_step(1, 0, 0);
+    apply_vsync();
+}
+
+// The PC does not follow: one picture per frame again, for a while.
+void smooth_stop() {
+    NTR_LOG("[3d] a picture at every refresh: paused for %llu s (all the work takes %.0f %% of a frame)\n",
+            (unsigned long long)(g_clock.smooth.rest_ns() / 1000000000), g_clock.smooth.load() * 100);
+    smooth_off();
+}
+
+// Once a frame, before it is paced: goes to one picture per refresh, or back.
+void smooth_update() {
+    const bool wanted = smooth_wanted();
+    if (!wanted) return smooth_off();
+    if (g_clock.smooth_on || g_clock.smooth.resting(SDL_GetTicksNS())) return;
+    if (host_frame_load() > 0.6) return;  // no room for more pictures
+    if (!g_auto.present_dump) SDL_SetRenderVSync(g_video.renderer, 1);
+    g_video.vsync = 1;
+    g_clock.smooth_on = true;
+    g_clock.smooth.configure(SDL_GetTicksNS(), g_clock.pacer.period(), g_video.refresh_hz);
+    restart_pacing();
+    NTR_LOG("[3d] a picture at every refresh (%.3f Hz, %.2f per game frame)\n", g_video.refresh_hz, 1 / g_clock.smooth.step());
+}
+
 // Waits for the next frame's slot (FramePacer: the DS rate, or the display's with vsync),
 // updates the title once a second and reports late frames and sound that ran out.
 void wait_frame() {
+    smooth_update();
     const uint64_t now = SDL_GetTicksNS();
     const bool ff = runs_free();
     // The frame's own work: subtract present duration only when vsync actually blocked presentation.
     const uint64_t raw_waited = std::exchange(g_clock.present_wait, 0);
     const uint64_t waited = g_video.vsync ? raw_waited : 0;
     uint64_t took = now - g_clock.work_since - std::min(waited, now - g_clock.work_since);
+    if (g_clock.smooth_on) {
+        took -= std::min(took, std::exchange(g_clock.smooth_waited, 0));
+        if (!g_auto.present_dump && !g_clock.smooth.keep(now, took)) smooth_stop();
+        // The 3D resolution and the late frames are judged by the frame itself: the pictures in between go first.
+        took -= std::min(took, std::exchange(g_clock.smooth_extra, 0));
+    }
     if (g_clock.work_since && g_app.throttle && !ff && took > g_clock.pacer.cycle_period()) {
         g_clock.late_count++;
         if (took > g_clock.late_worst_ns) {
@@ -3020,7 +3082,11 @@ void wait_frame() {
     }
     g_clock.skip_present = false;
     g_clock.cap_present = false;
-    if (g_app.throttle) {
+    if (g_clock.smooth_on) {
+        const SmoothClock::Next& next = g_clock.smooth.next();
+        g_clock.skip_present = next.what == SmoothClock::Next::RunUnseen;
+        gpu3d_set_between_step(g_clock.smooth.step(), next.offset, next.next_offset);
+    } else if (g_app.throttle) {
         const FramePacer::Step step = g_clock.pacer.next(now, ff, g_in.ff_speed, waited);
         // Keep full frames during benchmark so every tested scale measures real full-resolution cost.
         g_clock.skip_present = step.skip_present && !g_app.benchmark.running();
@@ -3061,6 +3127,9 @@ void wait_frame() {
         }
         if (g_app.pacing_log) {
             const AudioPacer::Stats& a = g_sound.pacer.stats();
+            if (g_clock.smooth_on)
+                NTR_LOG("[pacing] a picture at every refresh: %u in between, all the work %.0f %% of a frame\n", g_clock.between,
+                        g_clock.smooth.load() * 100);
             NTR_LOG("[pacing] %.2f fps, %u shown, %u caught up, shown frame work %.1f ms, audio queue min %.1f ms, "
                     "target %.1f ms, underruns %u (total %u, %.0f ms of silence), refills %u, dropped %u, device events %u\n",
                     fps, g_clock.shown, g_clock.skipped, std::max(0.0, g_clock.pacer.shown_work_ns()) / 1e6,
@@ -3070,7 +3139,7 @@ void wait_frame() {
         }
         g_sound.starves = 0;
         g_sound.queue_min = 1 << 30;
-        g_clock.shown = g_clock.skipped = 0;
+        g_clock.shown = g_clock.skipped = g_clock.between = 0;
     }
     g_clock.work_since = SDL_GetTicksNS();
 }
@@ -3093,6 +3162,8 @@ void idle_wait() {
 void restart_pacing() {
     g_clock.work_since = SDL_GetTicksNS();
     g_clock.pacer.restart(g_clock.work_since);
+    g_clock.smooth.restart(present_now());
+    g_clock.smooth_waited = g_clock.smooth_extra = 0;
     g_clock.present_wait = 0;
     g_clock.skip_present = false;
     g_clock.cap_present = false;
@@ -3304,7 +3375,7 @@ bool ensure_target(SDL_Texture*& tex, int w, int h, SDL_BlendMode blend) {
 }
 
 // Draws `src` through a pass into `dst` (a w x h target, recreated when the size changes).
-// Runs at most once per emulated frame: the paused screen redraws the same picture. `src`
+// Runs at most once per picture: the paused screen redraws the same one. `src`
 // is sampled linearly during the pass. `clear_first` for shaders that discard pixels.
 // False when the target cannot be created.
 bool apply_pass(ShaderPass& pass, SDL_Texture* src, SDL_Texture*& dst, int w, int h, uint64_t& done_frame,
@@ -3315,7 +3386,7 @@ bool apply_pass(ShaderPass& pass, SDL_Texture* src, SDL_Texture*& dst, int w, in
         done_frame = 0;
     }
     if (!dst) return false;
-    if (done_frame != 0 && done_frame == g_clock.frame) return true;
+    if (done_frame != 0 && done_frame == g_clock.picture) return true;
     SDL_Renderer* r = g_video.renderer;
     SDL_SetGPURenderStateFragmentUniforms(pass.state, 0, uniforms, Uint32(uniform_bytes));
     SDL_Texture* old_target = SDL_GetRenderTarget(r);
@@ -3332,7 +3403,7 @@ bool apply_pass(ShaderPass& pass, SDL_Texture* src, SDL_Texture*& dst, int w, in
     SDL_SetGPURenderState(r, nullptr);
     SDL_SetTextureScaleMode(src, old_mode);
     SDL_SetRenderTarget(r, old_target);
-    done_frame = g_clock.frame;
+    done_frame = g_clock.picture;
     return true;
 }
 
@@ -3488,12 +3559,12 @@ void draw_integer_scaled(int place, int which, const SDL_FRect& dst) {
         SDL_SetTextureScaleMode(big, SDL_SCALEMODE_LINEAR);
         g_video.integer_up_frame[place] = 0;
     }
-    if (g_video.integer_up_frame[place] == 0 || g_video.integer_up_frame[place] != g_clock.frame) {
+    if (g_video.integer_up_frame[place] == 0 || g_video.integer_up_frame[place] != g_clock.picture) {
         SDL_Texture* old_target = SDL_GetRenderTarget(r);
         SDL_SetRenderTarget(r, big);
         SDL_RenderTexture(r, src, nullptr, nullptr);
         SDL_SetRenderTarget(r, old_target);
-        g_video.integer_up_frame[place] = g_clock.frame;
+        g_video.integer_up_frame[place] = g_clock.picture;
     }
     SDL_RenderTexture(r, big, nullptr, &dst);
     if (g_video.filter == Filter::Lcd) overlay_lcd_mask(dst, which);
@@ -3664,7 +3735,7 @@ bool upload_screen_texture(SDL_Renderer* r, SDL_Texture*& tex, int& cur_w, int& 
 a11y::ScreenFilters g_a11y;
 
 void upload_screens(const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom, int bottom_scale,
-                    int bottom_margin) {
+                    int bottom_margin, bool again = false) {
     const uint32_t* pixels[2] = {top, bottom};
     const int scales[2] = {top_scale, bottom_scale};
     const int margins[2] = {top_margin, bottom_margin};
@@ -3672,7 +3743,7 @@ void upload_screens(const uint32_t* top, int top_scale, int top_margin, const ui
         // The filters work in memory: a picture of the graphics card is brought back for them.
         if (g_a11y.active()) pixels[i] = native3d::pixels(pixels[i]);
         if (scales[i] > 0 && pixels[i] && !native3d::on_card(pixels[i]))
-            pixels[i] = g_a11y.process(i, pixels[i], (kScreenWidth + 2 * margins[i]) * scales[i], kScreenHeight * scales[i]);
+            pixels[i] = g_a11y.process(i, pixels[i], (kScreenWidth + 2 * margins[i]) * scales[i], kScreenHeight * scales[i], again);
     }
     for (int i = 0; i < 2; i++) {
         if (scales[i] <= 0 || !pixels[i]) continue;
@@ -4209,7 +4280,7 @@ void draw_benchmark_hud() {
 // IE1 Online Mode lifecycle helpers and corner HUD badge + chat/server notice toast.
 // Strictly dormant (single-branch no-op) in Solo mode.
 int ghost_test_mode();
-void remote_players_swap_hook(bool in_between);
+void remote_players_swap_hook();
 void online_refused_game(const std::string& code);  // below
 
 void start_online_if_enabled() {
@@ -4900,14 +4971,15 @@ void retexture_local_leader(const online::Ie1OverworldSnapshot& local, const std
                             const std::vector<online::Ie1SpriteLayer>& layers,
                             const std::vector<online::Ie1SpritePoly>& spolys, const std::vector<uint8_t>& mirrored_now);
 
-void remote_players_swap_hook(bool in_between) {
+void remote_players_swap_hook() {
     RemoteSprites& rs = g_rsprite;
     online::Arm9RamView ram;
     const online::Ie1OverworldAddresses* addrs = nullptr;
     online::Ie1OverworldSnapshot local;
     static std::vector<online::RemotePlayerState> players;
     if (!gather_remote_players(ram, addrs, local, players)) {
-        if (!in_between) rs.cache.interrupt(), rs.have_prev = false;
+        rs.cache.interrupt();
+        rs.have_prev = false;
         return;
     }
     uint32_t leader_entity = 0, handle = 0;
@@ -4948,7 +5020,8 @@ void remote_players_swap_hook(bool in_between) {
     }
     const std::vector<size_t> group = online::select_ie1_leader_billboard(rs.polys, foot);
     if (group.empty()) {
-        if (!in_between) rs.cache.interrupt(), rs.have_prev = false;
+        rs.cache.interrupt();
+        rs.have_prev = false;
         return;
     }
     // The billboard as drawn this swap: its layers and texture coordinates.
@@ -4972,33 +5045,31 @@ void remote_players_swap_hook(bool in_between) {
         for (int k = 0; k < pv.count; k++) cov += (pv.x[k] - mx) * (pv.u[k] - mu);
         mirrored_now.push_back(cov < 0);
     }
-    if (!in_between) {
-        // Texture VRAM holds the picture of the previous swap's list (uploaded at the VBlank after it).
-        if (rs.have_prev && rs.prev_layers.size() == layers.size()) {
-            online::Ie1SpriteFrame frame;
-            frame.layers = rs.prev_layers;
-            frame.polys = rs.prev_polys;
-            frame.id = 1469598103934665603ull;
-            bool ok = true;
-            for (online::Ie1SpriteLayer& l : frame.layers) {
-                uint64_t hash = 0;
-                l.host_tex = gpu3d_host_texture_capture(l.teximage, l.palette, &hash);
-                ok = ok && l.host_tex != 0;
-                frame.id = (frame.id ^ hash) * 1099511628211ull;
-            }
-            // East and west share their pictures, drawn mirrored: the orientation is part of the frame.
-            for (const online::Ie1SpritePoly& sp : frame.polys) {
-                frame.id = (frame.id ^ uint64_t(sp.u[0] < sp.u[sp.count > 2 ? 2 : 0])) * 1099511628211ull;
-            }
-            if (ok) rs.cache.observe(rs.prev_facing, rs.prev_anim, frame);
+    // Texture VRAM holds the picture of the previous swap's list (uploaded at the VBlank after it).
+    if (rs.have_prev && rs.prev_layers.size() == layers.size()) {
+        online::Ie1SpriteFrame frame;
+        frame.layers = rs.prev_layers;
+        frame.polys = rs.prev_polys;
+        frame.id = 1469598103934665603ull;
+        bool ok = true;
+        for (online::Ie1SpriteLayer& l : frame.layers) {
+            uint64_t hash = 0;
+            l.host_tex = gpu3d_host_texture_capture(l.teximage, l.palette, &hash);
+            ok = ok && l.host_tex != 0;
+            frame.id = (frame.id ^ hash) * 1099511628211ull;
         }
-        rs.prev_layers = layers;
-        rs.prev_polys = spolys;
-        rs.prev_facing = local.dir;
-        rs.prev_anim = local.anim;
-        rs.have_prev = true;
-        rs.tick++;
+        // East and west share their pictures, drawn mirrored: the orientation is part of the frame.
+        for (const online::Ie1SpritePoly& sp : frame.polys) {
+            frame.id = (frame.id ^ uint64_t(sp.u[0] < sp.u[sp.count > 2 ? 2 : 0])) * 1099511628211ull;
+        }
+        if (ok) rs.cache.observe(rs.prev_facing, rs.prev_anim, frame);
     }
+    rs.prev_layers = layers;
+    rs.prev_polys = spolys;
+    rs.prev_facing = local.dir;
+    rs.prev_anim = local.anim;
+    rs.have_prev = true;
+    rs.tick++;
     // Last, once the remote players were copied from the leader's polygons as the game drew them.
     struct SelfAvatar {
         const online::Ie1OverworldSnapshot& local;
@@ -7184,10 +7255,15 @@ int fps_cap_setting() { return same_text(g_app.config.get("video", "fps_cap"), "
 // video drivers report none).
 void apply_vsync() {
     if (!g_video.renderer) return;
+    if (g_clock.smooth_on) {  // taken up again by the next frame, if still wanted
+        g_clock.smooth_on = false;
+        gpu3d_set_between_step(1, 0, 0);
+    }
     const std::string mode_str = g_app.config.get("video", "vsync");
     const VsyncMode mode = same_text(mode_str, "off")  ? VsyncMode::Off
                            : same_text(mode_str, "on") ? VsyncMode::On
                                                        : VsyncMode::Auto;
+    const bool paced = g_app.throttle || g_auto.present_dump;
     const int cap = fps_cap_setting();
     const int div = cap == 30 ? 2 : 1;
     double hz = 0;
@@ -7198,16 +7274,17 @@ void apply_vsync() {
                  ? double(dm->refresh_rate_numerator) / dm->refresh_rate_denominator
                  : double(dm->refresh_rate);
     }
-    const int desired = (!g_app.throttle || mode == VsyncMode::Off) ? 0 : lock_interval(hz, 4 * div, div);
+    const int desired = (!paced || mode == VsyncMode::Off) ? 0 : lock_interval(hz, 4 * div, div);
     bool hw_multi = false;
     bool hw_vsync1 = false;
     if (desired > 1 && desired <= 4 && SDL_SetRenderVSync(g_video.renderer, desired)) {
         hw_multi = true;
         hw_vsync1 = true;
-    } else if (desired > 0 || (mode == VsyncMode::On && g_app.throttle)) {
+    } else if (desired > 0 || (mode == VsyncMode::On && paced)) {
         hw_vsync1 = SDL_SetRenderVSync(g_video.renderer, 1);
     }
-    const VsyncPlan plan = plan_vsync(mode, hz, div, g_app.throttle, hw_multi, hw_vsync1);
+    if (g_auto.present_dump) hw_vsync1 = true;  // an ideal display
+    const VsyncPlan plan = plan_vsync(mode, hz, div, paced, hw_multi, hw_vsync1);
     if (!plan.hw_vsync) SDL_SetRenderVSync(g_video.renderer, 0);
     // While paused or in the pause menu, keep hardware vsync at 1 so the UI stays at 60 fps.
     if (g_video.menu_depth > 0 && plan.hw_vsync > 1) SDL_SetRenderVSync(g_video.renderer, 1);
@@ -7261,6 +7338,7 @@ void display_changed() {
         SDL_SetWindowSize(g_video.window, w, h);
         SDL_SetWindowPosition(g_video.window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     }
+    g_clock.smooth.forget();
     apply_vsync();
 }
 
@@ -7282,6 +7360,7 @@ void settings_changed() {
         SDL_SetWindowFullscreen(g_video.window, fullscreen);
         g_video.fullscreen_applied = fullscreen;
     }
+    g_clock.smooth.forget();  // paused because the PC did not follow: a lighter setting may do
     apply_vsync();
     const int scale = cfg.get_int("video", "window_scale", 1, 16);
     const bool layout_changed = g_video.layout != was || (g_video.second_window != was_second && !g_video.widescreen);
@@ -8581,6 +8660,13 @@ void read_test_environment() {
         }
     }
     if (const char* p = SDL_getenv("NTR_SCREENSHOT")) g_auto.bmp_pattern = p;
+    if (const char* p = SDL_getenv("NTR_PRESENT_FRAMES")) {
+        g_auto.present_folder = env_folder("NTR_PRESENT_DUMP");
+        unsigned long long from = 0, to = 0;
+        g_auto.present_dump = !g_auto.present_folder.empty() && std::sscanf(p, "%llu-%llu", &from, &to) == 2;
+        g_auto.present_from = from;
+        g_auto.present_to = to;
+    }
     // Photo mode without a window (tests): the photo of the frame at NTR_PHOTO_FRAME, written to
     // NTR_PHOTO_OUT (NTR_PHOTO_YAW: the free camera turned by that many degrees).
     if (const char* p = SDL_getenv("NTR_PHOTO_OUT"); p && *p && SDL_getenv("NTR_PHOTO_FRAME")) {
@@ -8967,7 +9053,8 @@ bool host_light_frame() {
 }
 
 double host_frame_load() {
-    if (!g_app.throttle || runs_free() || !g_clock.pacer.cycle_period()) return 0;
+    // At every refresh, SmoothClock judges by itself: the pictures in between go before anything else.
+    if (!g_app.throttle || runs_free() || g_clock.smooth_on || !g_clock.pacer.cycle_period()) return 0;
     return std::max(0.0, g_clock.pacer.cycle_work_ns()) / double(g_clock.pacer.cycle_period());
 }
 
@@ -9338,6 +9425,70 @@ std::string match_difficulty_setting() {
     return g_app.config.get("game", "match_difficulty");
 }
 
+namespace {
+
+// NTR_PRESENT_DUMP: the window as shown, one BMP per picture: <frame>-<ten-thousandths of a frame>-<how far on the
+// way between two 3D frames, %>.bmp.
+void dump_present(double offset) {
+    if (!in_span(g_clock.frame, g_auto.present_from, g_auto.present_to)) return;
+    SDL_Surface* s = SDL_RenderReadPixels(g_video.renderer, nullptr);
+    if (!s) return;
+    char name[64];
+    std::snprintf(name, sizeof name, "%07llu-%04d-%03d.bmp", (unsigned long long)g_clock.frame, int(std::lround(offset * 10000)),
+                  int(std::lround(gpu3d_between_shown() * 100)));
+    SDL_SaveBMP(s, (g_auto.present_folder + name).c_str());
+    SDL_DestroySurface(s);
+}
+
+// At every refresh of a faster display: presents the frame's first picture, then draws and presents the
+// ones that follow until the refresh the next frame is for.
+void present_pictures(int top_scale, int top_margin, int bottom_scale, int bottom_margin) {
+    SmoothClock& clock = g_clock.smooth;
+    auto present = [&]() -> const SmoothClock::Next& {
+        if (g_auto.present_dump) {  // an ideal display
+            const uint64_t due = clock.due();
+            return clock.shown(due, SmoothClock::kWaitedNs);
+        }
+        const uint64_t before = SDL_GetTicksNS();
+        if (const uint64_t hold = clock.hold_ns(before)) SDL_DelayPrecise(hold);
+        const uint64_t held = SDL_GetTicksNS();
+        SDL_RenderPresent(g_video.renderer);
+        const uint64_t after = SDL_GetTicksNS();
+        g_clock.smooth_waited += after - before;
+        return clock.shown(after, after - held);
+    };
+    bool drew_3d = false;
+    const uint64_t scaled = gpu_take_scaled_work(drew_3d);  // of the frame itself
+    SmoothClock::Next next = present();
+    double on_screen = gpu3d_between_shown();
+    while (next.what == SmoothClock::Next::Between) {
+        const uint64_t since = SDL_GetTicksNS();
+        gpu3d_show_between(next.offset);
+        if (const double shown = gpu3d_between_shown(); shown != on_screen) {
+            on_screen = shown;
+            const uint32_t *top = nullptr, *bottom = nullptr;
+            gpu_between_pictures(top, bottom);
+            g_clock.picture++;
+            upload_screens(top, top_scale, top_margin, bottom, bottom_scale, bottom_margin, true);
+            g_clock.between++;
+        }
+        SDL_SetRenderDrawColor(g_video.renderer, 0, 0, 0, 255);
+        SDL_RenderClear(g_video.renderer);
+        draw_layout(0, 0, 1, true);
+        draw_imgui_overlays();
+        draw_toast();
+        draw_online_hud();
+        if (g_auto.present_dump) dump_present(next.offset);
+        g_clock.smooth_extra += SDL_GetTicksNS() - since;
+        next = present();
+    }
+    bool ignored = false;
+    gpu_take_scaled_work(ignored);
+    gpu_add_scaled_work(scaled, drew_3d);
+}
+
+}  // namespace
+
 void host_present(const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom, int bottom_scale,
                   int bottom_margin) {
     const bool light = host_light_frame();  // of this frame (before it is counted)
@@ -9476,9 +9627,11 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     if ((runs_free() && g_clock.frame % ff_step != 0) || g_clock.skip_present || g_clock.cap_present ||
         g_app.background) {
         if (g_clock.skip_present) g_clock.skipped++;
+        if (g_clock.smooth_on) g_clock.smooth.unseen(present_now());
         end_windowed_frame();
         return;
     }
+    g_clock.picture++;
     upload_screens(top, top_scale, top_margin, bottom, bottom_scale, bottom_margin);
     small_screen_tick(native3d::on_card(top) ? nullptr : top,
                       size_t(kScreenWidth + 2 * top_margin) * top_scale * kScreenHeight * top_scale);
@@ -9507,11 +9660,16 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
         g_auto.menu_shot_frame = 0;
     }
     draw_second_window(false);
-    const uint64_t before = SDL_GetTicksNS();
-    if (const uint64_t hold = g_clock.pacer.pre_present_sleep_ns(before, runs_free())) SDL_DelayPrecise(hold);
-    SDL_RenderPresent(g_video.renderer);
-    // Only attribute present duration to display wait when vsync is actually enabled.
-    g_clock.present_wait = g_video.vsync ? SDL_GetTicksNS() - before : 0;
+    if (g_auto.present_dump) dump_present(g_clock.smooth_on ? g_clock.smooth.next().offset : 0);
+    if (g_clock.smooth_on) {
+        present_pictures(top_scale, top_margin, bottom_scale, bottom_margin);
+    } else {
+        const uint64_t before = SDL_GetTicksNS();
+        if (const uint64_t hold = g_clock.pacer.pre_present_sleep_ns(before, runs_free())) SDL_DelayPrecise(hold);
+        SDL_RenderPresent(g_video.renderer);
+        // Only attribute present duration to display wait when vsync is actually enabled.
+        g_clock.present_wait = g_video.vsync ? SDL_GetTicksNS() - before : 0;
+    }
     g_clock.shown++;
     replay_after_present();
     photo_frame();

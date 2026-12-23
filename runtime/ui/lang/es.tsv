@@ -276,8 +276,8 @@ How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them sl
 Pixels	Píxel
 Redrawn	Redibujado
 Soft	Suave
-3D at 60 fps	3D a 60 fps
-Adds in-between frames so the 3D moves at 60 frames per second instead of 30, one frame later. Needs a 3D resolution above DS original.	Añade fotogramas intermedios para que el 3D funcione a 60 fotogramas por segundo en lugar de 30, con un fotograma de retraso. Requiere una resolución 3D superior a DS original.
+Smooth 3D	3D fluido
+Adds in-between pictures so the 3D moves at your screen's refresh rate (60, 120, 144 Hz) instead of 30 times a second, a moment later. Needs a 3D resolution above DS original.	Añade imágenes intermedias para que el 3D se mueva a la frecuencia de tu pantalla (60, 120, 144 Hz) en lugar de 30 veces por segundo, con un retraso mínimo. Requiere una resolución 3D superior a DS original.
 Texture smoothing	Filtrado de texturas
 Blends the pixels of the pictures on the 3D, which the DS did not do. Needs a 3D resolution above DS original.	Suaviza los píxeles de las texturas sobre el 3D, algo que la DS no hacía. Requiere una resolución 3D superior a DS original.
 How the game shows its picture through your graphics card; Auto picks Direct3D 12 or Vulkan when it can. Used when the game starts.	Cómo muestra el juego la imagen a través de tu tarjeta gráfica; Auto elige Direct3D 12 o Vulkan cuando puede. Se aplica al iniciar el juego.

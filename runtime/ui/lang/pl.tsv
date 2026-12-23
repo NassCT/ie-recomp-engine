@@ -308,9 +308,9 @@ Frame rate
 How many pictures per second the window shows. 30 fps shows every second frame while the game, its sound and its controls keep running at full speed: useful with frame generation tools (such as Lossless Scaling) to double 30 to 60 fps.	
 60 fps	
 30 fps	
-3D at 60 fps	3D przy 60 fps
+Smooth 3D	Płynne 3D
 Not used while Frame rate is set to 30 fps.	
-Adds in-between frames so the 3D moves at 60 frames per second instead of 30, one frame later. Needs a 3D resolution above DS original.	Dodaje klatki pośrednie, dzięki czemu obraz 3D wyświetla się z prędkością 60 klatek na sekundę zamiast 30, z opóźnieniem o jedną klatkę. Wymaga rozdzielczości 3D wyższej niż w oryginalnej wersji na DS.
+Adds in-between pictures so the 3D moves at your screen's refresh rate (60, 120, 144 Hz) instead of 30 times a second, a moment later. Needs a 3D resolution above DS original.	Dodaje obrazy pośrednie, dzięki czemu 3D porusza się z częstotliwością odświeżania ekranu (60, 120, 144 Hz) zamiast 30 razy na sekundę, z minimalnym opóźnieniem. Wymaga rozdzielczości 3D wyższej niż w oryginalnej wersji na DS.
 Texture smoothing	Wygładzanie tekstur
 Blends the pixels of the pictures on the 3D, which the DS did not do. Needs a 3D resolution above DS original.	Łączy piksele obrazów w trybie 3D, czego nie robiła konsola DS. Wymaga rozdzielczości 3D wyższej niż w oryginalnej wersji na DS.
 GRAPHICS CARD	KARTA GRAFICZNA

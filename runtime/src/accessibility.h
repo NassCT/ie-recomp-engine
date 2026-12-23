@@ -193,13 +193,15 @@ public:
     bool active() const { return flashes_ || !color_.identity(); }
     ColorFilter filter() const { return filter_; }
 
-    const uint32_t* process(int screen, const uint32_t* px, int w, int h) {
+    // `again`: another picture of the same frame (in between), which the flash limiter does not count.
+    const uint32_t* process(int screen, const uint32_t* px, int w, int h, bool again = false) {
         if (!active() || !px || w <= 0 || h <= 0 || screen < 0 || screen > 1) return px;
         const size_t count = size_t(w) * size_t(h);
         std::vector<uint32_t>& out = buffer_[size_t(screen)];
         out.resize(count);
-        uint32_t factor = 256;
-        if (flashes_) factor = uint32_t(std::lround(limiter_[size_t(screen)].feed(mean_luma(px, count)) * 256));
+        uint32_t& factor = factor_[size_t(screen)];
+        if (!flashes_) factor = 256;
+        else if (!again) factor = uint32_t(std::lround(limiter_[size_t(screen)].feed(mean_luma(px, count)) * 256));
         if (color_.identity()) {
             if (factor >= 256) return px;
             for (size_t i = 0; i < count; i++) out[i] = scale_argb(px[i], factor);
@@ -216,6 +218,7 @@ private:
     ColorMatrixFilter color_;
     bool flashes_ = false;
     std::array<FlashLimiter, 2> limiter_{};
+    std::array<uint32_t, 2> factor_{256, 256};
     std::array<std::vector<uint32_t>, 2> buffer_{};
 };
 

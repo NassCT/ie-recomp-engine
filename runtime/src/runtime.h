@@ -123,6 +123,19 @@ const uint8_t* gpu3d_line_sprite(uint32_t line);     // 1 where the top native 3
 constexpr int kMax3dScale = 10;
 void gpu3d_set_scale(int scale);
 void gpu3d_set_interpolate(bool on);  // video.interpolate_3d (overridden by NTR_INTERPOLATE)
+// The pictures between two 3D frames on a display faster than the game (smooth_clock.h). A 3D frame is
+// reached at the last refresh before the next one, so each picture is one `step` (a display refresh, in
+// DS frames) further on the way; the default, 1, is a 60 Hz display. `offset`: when the first picture of
+// the DS frame about to run is shown, in DS frames from its start; `next_offset`: of the one after it.
+void gpu3d_set_between_step(double step, double offset, double next_offset);
+// Between two DS frames: the rows below become those of the picture `offset` into the DS frame just run.
+// False when that is the game's own frame (already there, another scene, nothing to move).
+bool gpu3d_show_between(double offset);
+bool gpu3d_between_on();       // the pictures in between are wanted, and the 3D is above native size
+double gpu3d_between_shown();  // how far on the way the picture shown is (1: the game's own frame)
+// Puts the enlarged pictures together again after gpu3d_show_between, within host_present: null for a
+// screen that shows no 3D (unchanged).
+void gpu_between_pictures(const uint32_t*& top, const uint32_t*& bottom);
 void gpu3d_set_smooth_textures(bool on);  // video.smooth_textures (overridden by NTR_SMOOTH_TEXTURES)
 int gpu3d_scale();
 // The time spent drawing at the 3D resolution (the 3D, the enlarged pictures) since the last
@@ -145,9 +158,9 @@ int gpu3d_wide_perspective_margin();  // active widescreen margin for full-width
 void gpu3d_note_sprite_cull(bool wide_kept);
 // Host polygons drawn in the game's 3D frame (IE1 online: remote players, see
 // docs/online/IE1-REMOTE-PLAYERS.md). The hook runs at every SWAP_BUFFERS, before the list is
-// sorted and frozen (also for the in-between frames, `in_between` true); inside it the host reads
-// the polygons the game sent this frame and may copy some of them, moved in clip space.
-using Gpu3dSwapHook = void (*)(bool in_between);
+// sorted and frozen; inside it the host reads the polygons the game sent this frame and may copy
+// some of them, moved in clip space. The in-between frames move the copies like the game's.
+using Gpu3dSwapHook = void (*)();
 void gpu3d_set_swap_hook(Gpu3dSwapHook hook);
 struct Gpu3dPolygonView {
     int count = 0;

@@ -66,6 +66,8 @@ phases. This replaced the `Presenter` interface and `imgui_impl_sdlgpu3`, which 
 - [x] `[video] fps_cap = 60|30` (2.5.b): presents every second frame at a steady 30 fps while keeping game logic,
   sound and controls at full 60 Hz DS speed (intended for frame-generation tools; skips display of non-shown frames
   via light frames and disables `interpolate_3d` while active)
+- [x] `[video] interpolate_3d` (4.9, off by default): "Smooth 3D", up to one picture per refresh of the display.
+  See "Smooth 3D" below
 - [x] `[video] second_window = false|true` (2.5.c): opens the bottom screen (or top with `swap_screens`) in a second
   independent SDL3 window with `nearest`/`linear`/`sharp`/`lcd` filters and `integer_scale`, keeping vsync on the main
   window only
@@ -211,7 +213,9 @@ every frame, with nothing saying which is which.
 - [ ] Native mode (FSR/DLAA with input equal to output) as AA only
 - [ ] `[video] upscaler = off|fsr1|taa|fsr|dlss|xess`, `upscaler_quality = native|quality|balanced|performance` and
   `NTR_UPSCALER`
-- [ ] Out of scope: frame generation. The logic runs locked at 60 Hz and extra frames would only add latency.
+- [ ] Out of scope: frame generation, made from finished pictures. The game's own 3D (30 pictures/s) is drawn at the
+  display's rate from its polygons instead: see "Smooth 3D" below. Its matching of objects by texture and
+  palette (`frame_between.h`) is what per-polygon vectors would need.
 
 ## Widescreen (`video.widescreen`)
 
@@ -357,6 +361,53 @@ while keeping diagonal 3D anti-aliasing intact (`tools/tests/cpp/widescreen_test
   matches and 2D menus), the game sees a touch beside the 4:3 part as one on its border (above). On the field, the
   dropped bag icon reaches 30 columns into the right side (up to x 254); extending it further right or into the left
   margin requires locating the ARM visibility test that hides the dropped sprite at x >= 255 and x <= -39.
+
+## Smooth 3D (`video.interpolate_3d`)
+
+Both games send a new 3D picture every second DS frame: 30 a second, while they run (buttons, movement, sound) at 60.
+In town and on the field nearly everything on the screen is 3D, the characters included (textured quads), so a camera
+that follows the player moves 30 times a second, whatever the display. The option (Pause › Display › "Smooth 3D", off
+by default) draws the pictures between two of them:
+
+- **from their polygons, never by mixing pictures**: every polygon is kept in clip space as the game sent it
+  (`frame_between.h`), and each picture in between is culled, clipped, sorted and drawn like a real one, by the same
+  code, at the size chosen. The game itself sees none of it: its state, savestates and rewind do not change;
+- **each object on its own way**: an object is what the game draws between `BEGIN_VTXS` and `END_VTXS`. It is found
+  again by what it is (polygons, texture, palette, place in the texture), not by its rank in the list, which changes
+  when two characters pass each other. A character that takes a step has another picture: that new picture, moved, never
+  half of each. Alike objects (shadows, fence posts) are paired by the way that agrees with the scenery's;
+- **when in doubt, nothing**: an object that is new, or that was elsewhere, is drawn where it is; when less than half of
+  the polygons are recognized, when the whole picture jumps (a camera cut) or when too many objects do, that 3D picture
+  gets none in between and is shown as the game made it;
+- **textures as they were**: the games upload a character's next picture at the VBlank after the swap, so textures,
+  palettes and 3D registers are copied with each 3D frame, and a picture in between uses those of the frame it goes to.
+
+**How many**: from 70 Hz up with vsync, one picture for each refresh of the display (`smooth_clock.h`): at 120 Hz a
+quarter, a half and three quarters of the way, then the game's picture; at 144 Hz, wherever each refresh falls. At
+60 Hz, or with `vsync = off`, a second window, `fps_cap = 30`, fast forward, rewind or a goal replay: one, halfway.
+The 2D (dialogues, menus, minimap) keeps the game's pace: only the 3D under it moves.
+
+**When the PC does not follow**, the pictures in between go first: if all the work takes more than 85 % of a frame, or
+more than one refresh in ten is late for two seconds, the display goes back to one picture per frame and it is tried
+again after 10 s, then 20 s, up to 5 minutes (`[3d] a picture at every refresh: paused`), or at once when a setting
+or the display changes.
+
+**The price is delay.** A picture between two others can only be drawn once the second is known. The motion starts at the
+same refresh as without the option, and reaches the game's own picture 25 ms later at 120 Hz (17 ms at 60 Hz): on average
+12.5 ms later at 120 Hz, 8 ms at 60 Hz. At 75, 144 or 165 Hz the refreshes fall anywhere in a DS frame; even steps then
+need one refresh more: 17 ms on average (computed and tested in `frame_between_test.cpp`, not measured in the game yet). Only the 3D picture is late: buttons, sounds and the 2D are not.
+
+**Measured** with `tools/smooth_check.py` (the pictures presented to an ideal 120 Hz display; walking in IE1's town, 3.7 DS
+pixels per 3D picture):
+
+| | the picture moves on | at each move | mean delay measured |
+|---|---|---|---|
+| without | one refresh in four | 3.68 px | |
+| as at 60 Hz | one in two | 1.84 px | 7 ms |
+| one per refresh | every refresh | 0.92 px (0.90 to 0.94) | 12 ms |
+
+Known limits: scenes where the whole picture is 2D stay at the game's pace, as does the 2D over the 3D; a few new pieces
+of scenery can appear at the edge of the picture one 3D frame early when the camera turns fast in a cutscene.
 
 ## Open decisions
 

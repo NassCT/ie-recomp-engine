@@ -60,8 +60,8 @@ class HostAndUiPolishTest(unittest.TestCase):
         self.assertIn("invalidate_screen_caches();", m_apply.group(1))
 
         # Invalidated marker 0 must never match frame 0.
-        self.assertIn("if (done_frame != 0 && done_frame == g_clock.frame) return true;", self.host)
-        self.assertIn("if (g_video.integer_up_frame[place] == 0 || g_video.integer_up_frame[place] != g_clock.frame)",
+        self.assertIn("if (done_frame != 0 && done_frame == g_clock.picture) return true;", self.host)
+        self.assertIn("if (g_video.integer_up_frame[place] == 0 || g_video.integer_up_frame[place] != g_clock.picture)",
                       self.host)
 
     def test_r13_draw_toast_uses_active_viewport_and_clamps_x(self) -> None:

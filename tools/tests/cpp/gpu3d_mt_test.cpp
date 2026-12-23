@@ -77,6 +77,7 @@ struct PresentedFrame {
     int bottom_scale = 0, bottom_margin = 0;
 };
 PresentedFrame g_presented;
+void (*g_while_presenting)() = nullptr;  // called while the window has the frame
 
 void host_present(const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom, int bottom_scale,
                   int bottom_margin) {
@@ -88,6 +89,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     g_presented.bottom.assign(bottom, bottom + bot_n);
     g_presented.bottom_scale = bottom_scale;
     g_presented.bottom_margin = bottom_margin;
+    if (g_while_presenting) g_while_presenting();
 }
 
 }  // namespace ntr

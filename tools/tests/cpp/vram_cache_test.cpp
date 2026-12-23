@@ -483,7 +483,7 @@ void test_r50_persistent_lcs_and_release() {
         gx_cmd(0x2A, 0);
         for (int i = 0; i < count; i++) {
             if (include_extra && i == 4) {
-                // Inserted segment with a different command shape to force blend_segments() LCS.
+                // An object of another shape in the middle of the list.
                 gx_cmd(0x11);
                 gx_cmd(0x29, 0x001F10C0u | (9u << 24));
                 gx_cmd(0x40, 0);  // triangle (different shape from quads)
@@ -508,18 +508,19 @@ void test_r50_persistent_lcs_and_release() {
         }
         gx_cmd(0x50, 0);
         gpu3d_frame_start();
+        gpu3d_frame_start();  // shown for two DS frames, as the games do
     };
 
     submit_objects(12, 0, false);
-    submit_objects(12, 40, true);   // triggers blend_segments() (12 -> 13 objects)
-    submit_objects(12, 80, false);  // triggers blend_segments() again (13 -> 12 objects)
+    submit_objects(12, 40, true);   // an object more
+    submit_objects(12, 80, false);  // and gone again
     const size_t cap_with_interp = gpu3d_buffer_capacity_bytes();
-    expect(cap_with_interp > 0, "R-50: interpolation allocates tween + persistent LCS buffers");
+    expect(cap_with_interp > 0, "R-50: interpolation allocates the frame in between");
 
     gpu3d_set_interpolate(false);
     const size_t cap_without_interp = gpu3d_buffer_capacity_bytes();
     expect(cap_without_interp < cap_with_interp,
-           "R-50/R-32: disabling interpolate_3d releases tween frame and persistent LCS buffers");
+           "R-50/R-32: disabling interpolate_3d releases it and the kept frames");
 }
 
 // --- 5. R-21: clip_to_plane int64_t safety with extreme INT32_MIN/INT32_MAX under UBSan -----

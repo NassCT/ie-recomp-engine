@@ -1,8 +1,8 @@
 """Frames in between: IE2's 3D shown at 60 frames a second (roadmap 3.4.b, prototype).
 
-IE2 draws its 3D 30 times a second. With NTR_INTERPOLATE=1 the engine (runtime/src/gpu3d.cpp)
-replays each 3D frame's commands with the matrices halfway to the next one and shows that frame
-in between, one frame late, in the high-resolution picture (3D scale 2 here).
+IE2 draws its 3D 30 times a second. With NTR_INTERPOLATE=1 the engine (runtime/src/gpu3d.cpp,
+frame_between.h) draws the polygons of each 3D frame halfway from the one before and shows that
+picture in between, one frame late, in the high-resolution picture (3D scale 2 here).
 
 The route of test_ie2_newgame.py to the street walk (frames 18 200 to 18 206, the camera scrolls):
 without the option the bottom screen changes every other frame; with it, the frames where the

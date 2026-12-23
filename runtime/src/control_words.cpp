@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <limits>
 
 #ifndef NTR_CONTROL_WORDS_ALONE
 #include <ntr/guest.h>
@@ -403,6 +404,9 @@ uint32_t guest_call(IeHookCall* call, uint32_t address, uint32_t r0, uint32_t r1
     const Cpu saved = c;
     c.r[13] -= 16;
     c.r[0] = r0, c.r[1] = r1, c.r[14] = 0;
+    // No savestate can be taken before it returns (poll): cut_rows has strings on this stack, and what they hold is
+    // not in a savestate.
+    c.budget = std::numeric_limits<int32_t>::max();
     call_address(c, address);
     const uint32_t result = c.r[0];
     c = saved;

@@ -83,8 +83,10 @@ window_scale = 2
 ; keeps at full speed, up to 8, chosen while playing). Above 4 it needs a processor with
 ; several cores.
 resolution_3d = 2
-; In-between frames: the 3D at 60 frames/s instead of 30 (prototype; only with resolution_3d
-; above 1, one frame behind).
+; Pictures in between: the 3D moves at every refresh of the screen instead of 30 times a second
+; (60, 75, 120, 144 Hz...; above 60 Hz not with vsync = off or second_window). Only with
+; resolution_3d above 1; the picture comes 8 to 17 thousandths of a second later on average.
+; When the PC does not follow, there are fewer of them, or none, for a while.
 interpolate_3d = false
 ; Smoothed 3D textures (bilinear filter; the DS does not filter). Only with resolution_3d above 1.
 smooth_textures = false
@@ -406,8 +408,10 @@ window_scale = 2
 ; processeur tient à pleine vitesse, jusqu'à 8, choisie pendant la partie). Au-dessus de 4, il
 ; faut un processeur à plusieurs cœurs.
 resolution_3d = 2
-; Images intermédiaires : la 3D à 60 images/s au lieu de 30 (prototype ; seulement avec
-; resolution_3d au-dessus de 1, avec une image de retard).
+; Images intermédiaires : la 3D bouge à chaque rafraîchissement de l'écran au lieu de 30 fois par
+; seconde (60, 75, 120, 144 Hz... ; au-dessus de 60 Hz, pas avec vsync = off ni second_window).
+; Seulement avec resolution_3d au-dessus de 1 ; l'image arrive en moyenne 8 à 17 millièmes de
+; seconde plus tard. Si le PC ne suit pas, il y en a moins, ou aucune, pendant un moment.
 interpolate_3d = false
 ; Textures de la 3D lissées (filtre bilinéaire ; la DS ne filtre pas). Seulement avec
 ; resolution_3d au-dessus de 1.

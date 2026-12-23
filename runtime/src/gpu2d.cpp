@@ -1581,6 +1581,80 @@ void gpu_render_line(uint32_t line) {
     draw_line(g_engines[1], false, line);
 }
 
+namespace {
+
+// The enlarged picture of an engine, as handed to the window.
+struct Picture {
+    int margin = 0, factor = 1, fine = 1;
+    bool big = false, on_card = false, redraw = false;
+    bool keep_overlay[kHeight] = {};
+};
+Picture g_pictures[2];
+
+// Builds the enlarged picture of engine `i` with the 3D frame on screen now. `again`: the 3D alone changed.
+void build_picture(int i, int scale, bool again) {
+    Engine& e = g_engines[i];
+    Picture& p = g_pictures[i];
+    const int margin = p.margin, factor = p.factor;
+    p.on_card = false;
+    if (gpu3d_backend() && !p.redraw) {
+        const auto since = std::chrono::steady_clock::now();
+        p.on_card = gpu3d_backend()->layers(i, gpu3d_shown_slot(), pack_layers(e, scale, margin, p.keep_overlay));
+        gpu_add_scaled_work(uint64_t(std::chrono::nanoseconds(std::chrono::steady_clock::now() - since).count()), false);
+        if (p.on_card && !(g_gpu3d_compare && gpu3d_supersampling() == 1 && !host_fast_forward())) return;
+        // Refused: the processor draws the 3D of this frame again, and the pictures from here on.
+        const int shown = gpu3d_scale();
+        if (!p.on_card) gpu3d_backend_failed();
+        if (gpu3d_scale() != shown || gpu3d_margin() != (margin ? margin : gpu3d_margin())) {
+            p = {};  // the DS's own picture, at its size
+            return;
+        }
+    }
+    const size_t pixels = size_t(kWidth + 2 * margin) * kHeight * factor * factor;
+    if (e.big.size() != pixels || (e.big.capacity() > pixels && !host_fast_forward())) {
+        if (e.big.capacity() > pixels && !host_fast_forward()) {
+            std::vector<uint32_t>(pixels, 0).swap(e.big);
+        } else {
+            if (e.big.capacity() < pixels) e.big.reserve(pixels);
+            e.big.resize(pixels);
+        }
+        again = false;
+        if (e.redraw) e.redraw->whole = true;  // the kept rows were in the old one
+    }
+    BandPool& pool = band_pool();
+    const int bands = pool.bands();
+    const auto since = std::chrono::steady_clock::now();
+    if (p.redraw && !again) {
+        pool.run(bands, [&](int band) {
+            for (art2d::Layer& layer : e.redraw->layer) layer.find((band * kHeight) / bands, ((band + 1) * kHeight) / bands);
+        });
+        find_dirty(e, factor, margin);
+    }
+    pool.run(bands, [&](int band) {
+        const int y_start = (band * kHeight) / bands;
+        const int y_end = ((band + 1) * kHeight) / bands;
+        const int width = (kWidth + 2 * margin) * factor;
+        for (int y = y_start; y < y_end; y++) {
+            if (again ? !e.big_lines[size_t(y)].with_3d : p.redraw && !e.redraw->dirty[y]) continue;
+            build_big_line(e, y, factor, p.fine, margin, p.keep_overlay[y]);
+            if (p.redraw) redraw_line(e, y, factor, p.fine, e.big.data() + size_t(y) * factor * width + margin * factor, width);
+        }
+    });
+    if (p.on_card) g_gpu3d_compare(i, e.big);
+    gpu_add_scaled_work(
+        uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - since).count()),
+        false);
+}
+
+const uint32_t* picture_pixels(int i) {
+    if (g_pictures[i].on_card) return gpu3d_backend()->token(i);  // host.cpp asks the renderer for the picture
+    return g_pictures[i].big ? g_engines[i].big.data() : g_engines[i].screen;
+}
+
+int top_engine() { return load32(memory().io.data() + kPowCnt1) & 0x8000 ? 0 : 1; }  // POWCNT1 bit 15: engine A on top
+
+}  // namespace
+
 void gpu_vblank() {
     g_capture_on = false;
     if (g_frame_dump_2d) g_frame_dump_2d();
@@ -1589,99 +1663,59 @@ void gpu_vblank() {
     const int scale = gpu3d_scale();
     // A frame the window will not show (catching up) builds no enlarged picture.
     const bool light = host_light_frame();
-    int margins[2] = {}, factors[2] = {scale, scale};
-    bool on_card[2] = {};
     for (int i = 0; i < 2; i++) {
         Engine& e = g_engines[i];
+        Picture& p = g_pictures[i];
+        p = {};
         const int margin = e.big_frame ? frame_margin(e) : 0;
         // The native 3D renderer puts its own pictures together: only those without 3D are redrawn then.
         bool on_processor = gpu3d_backend() == nullptr;
         if (!on_processor && e.redraw && e.big_lines.size() == size_t(kHeight))
             on_processor = std::none_of(e.big_lines.begin(), e.big_lines.end(), [](const BigLine& l) { return l.with_3d; });
-        const bool redraw = e.redraw && on_processor;
-        if ((scale == 1 && margin == 0 && !gpu3d_backend() && !g_big_at_native && !redraw) || !e.big_frame || e.big_lines.size() != size_t(kHeight) || light) {
+        p.redraw = e.redraw && on_processor;
+        if ((scale == 1 && margin == 0 && !gpu3d_backend() && !g_big_at_native && !p.redraw) || !e.big_frame || e.big_lines.size() != size_t(kHeight) || light) {
             e.big_frame = false;
             continue;
         }
-        margins[i] = margin;
-        const int fine = redraw ? redraw_fine(scale) : 1, factor = scale * fine;
-        factors[i] = factor;
-        if (gpu3d_backend() && !redraw) {
-            bool keep[kHeight] = {};
-            if (margin > 0) compute_keep_overlay(e.big_lines.data(), kHeight, kWidth, keep);
-            const auto since = std::chrono::steady_clock::now();
-            on_card[i] = gpu3d_backend()->layers(i, gpu3d_shown_slot(), pack_layers(e, scale, margin, keep));
-            gpu_add_scaled_work(uint64_t(std::chrono::nanoseconds(std::chrono::steady_clock::now() - since).count()), false);
-            if (on_card[i] && !(g_gpu3d_compare && gpu3d_supersampling() == 1 && !host_fast_forward())) continue;
-            // Refused: the processor draws the 3D of this frame again, and the pictures from here on.
-            const int shown = gpu3d_scale();
-            if (!on_card[i]) gpu3d_backend_failed();
-            if (gpu3d_scale() != shown || gpu3d_margin() != (margin ? margin : gpu3d_margin())) {
-                e.big_frame = false;
-                margins[i] = 0;
-                continue;
-            }
-        }
-        const size_t pixels = size_t(kWidth + 2 * margin) * kHeight * factor * factor;
-        if (e.big.size() != pixels || (e.big.capacity() > pixels && !host_fast_forward())) {
-            if (e.big.capacity() > pixels && !host_fast_forward()) {
-                std::vector<uint32_t>(pixels, 0).swap(e.big);
-            } else {
-                if (e.big.capacity() < pixels) e.big.reserve(pixels);
-                e.big.resize(pixels);
-            }
-            if (e.redraw) e.redraw->whole = true;  // the kept rows were in the old one
-        }
-        bool keep_overlay[kHeight] = {};
-        if (margin > 0) compute_keep_overlay(e.big_lines.data(), kHeight, kWidth, keep_overlay);
-        BandPool& pool = band_pool();
-        const int bands = pool.bands();
-        const auto since = std::chrono::steady_clock::now();
-        if (redraw) {
-            pool.run(bands, [&](int band) {
-                for (art2d::Layer& layer : e.redraw->layer) layer.find((band * kHeight) / bands, ((band + 1) * kHeight) / bands);
-            });
-            find_dirty(e, factor, margin);
-        }
-        pool.run(bands, [&](int band) {
-            const int y_start = (band * kHeight) / bands;
-            const int y_end = ((band + 1) * kHeight) / bands;
-            const int width = (kWidth + 2 * margin) * factor;
-            for (int y = y_start; y < y_end; y++) {
-                if (redraw && !e.redraw->dirty[y]) continue;
-                build_big_line(e, y, factor, fine, margin, keep_overlay[y]);
-                if (redraw) redraw_line(e, y, factor, fine, e.big.data() + size_t(y) * factor * width + margin * factor, width);
-            }
-        });
-        if (redraw) keep_picture(*e.redraw);
-        if (on_card[i]) g_gpu3d_compare(i, e.big);
-        gpu_add_scaled_work(
-            uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - since)
-                         .count()),
-            false);
+        p.big = true;
+        p.margin = margin;
+        p.fine = p.redraw ? redraw_fine(scale) : 1;
+        p.factor = scale * p.fine;
+        if (margin > 0) compute_keep_overlay(e.big_lines.data(), kHeight, kWidth, p.keep_overlay);
+        build_picture(i, scale, false);
+        e.big_frame = p.big;
     }
     reload_ref_points();
-    // POWCNT1 bit 15 set: engine A on the top screen.
-    const bool a_top = load32(memory().io.data() + kPowCnt1) & 0x8000;
-    const int top_i = a_top ? 0 : 1, bottom_i = 1 - top_i;
-    auto pixels = [&on_card](const Engine& e) -> const uint32_t* {
-        const int i = int(&e - g_engines);
-        if (on_card[i]) return gpu3d_backend()->token(i);  // host.cpp asks the renderer for the picture
-        return e.big_frame ? e.big.data() : e.screen;
-    };
-    auto factor = [&factors](const Engine& e) { return e.big_frame ? factors[&e - g_engines] : 1; };
-    const Engine& top = g_engines[top_i];
-    const Engine& bottom = g_engines[bottom_i];
-    host_present(pixels(top), factor(top), margins[top_i], pixels(bottom), factor(bottom), margins[bottom_i]);
+    const int top = top_engine(), bottom = 1 - top;
+    host_present(picture_pixels(top), g_pictures[top].factor, g_pictures[top].margin, picture_pixels(bottom),
+                 g_pictures[bottom].factor, g_pictures[bottom].margin);
     for (int i = 0; i < 2; i++) {
         Engine& e = g_engines[i];
+        Picture& p = g_pictures[i];
+        if (p.big && p.redraw && e.redraw) keep_picture(*e.redraw);
         // Release enlarged buffers once native 4:3 presentation is active (not on transient light frames).
-        if (scale == 1 && margins[i] == 0 && !light && !e.big_frame) {
+        if (scale == 1 && p.margin == 0 && !light && !p.big) {
             if (!e.big.empty()) std::vector<uint32_t>{}.swap(e.big);
             if (!e.big_lines.empty()) std::vector<BigLine>{}.swap(e.big_lines);
         }
         e.big_frame = false;
+        p = {};
     }
+}
+
+void gpu_between_pictures(const uint32_t*& top, const uint32_t*& bottom) {
+    const uint32_t* pixels[2] = {};
+    for (int i = 0; i < 2; i++) {
+        const Engine& e = g_engines[i];
+        if (!g_pictures[i].big || std::none_of(e.big_lines.begin(), e.big_lines.end(), [](const BigLine& l) { return l.with_3d; }))
+            continue;
+        build_picture(i, gpu3d_scale(), true);
+        if (!g_pictures[i].big) continue;  // refused, at another size: the picture on screen stays until the next frame
+        pixels[i] = picture_pixels(i);
+    }
+    const int on_top = top_engine();
+    top = pixels[on_top];
+    bottom = pixels[1 - on_top];
 }
 
 // The lines drawn so far in this frame, and what the enlarged picture needs of them.

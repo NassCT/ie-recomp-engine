@@ -257,7 +257,8 @@ What changed:
    shown frames take more than 90 % of a frame (the pacer's overload), no in-between frame is made until they
    are under 60 %; nor on a light frame or in fast forward (their 3D is native and an in-between frame was never
    shown there). Before, an in-between frame cost a full ×4 render and was often thrown away because the next
-   frame was light. Pacer simulation: shown frames of 12 ms plus 12 ms of in-between frame, 36 pictures/s before,
+   frame was light. (Since then, on a display of 70 Hz or more there can be several, judged together: "Smooth 3D"
+   in [`GRAPHICS.md`](GRAPHICS.md).) Pacer simulation: shown frames of 12 ms plus 12 ms of in-between frame, 36 pictures/s before,
    60 after (`frame_pacer_test.cpp`). The `[3d] frames in between` line counts the paused ones.
 2. **No more trembling picture after light frames** (owner, Windows and Linux, from ×2): the game draws its 3D
    at 30 frames/s, so a frame that is shown without a new 3D frame shows the one drawn by the previous frame. When

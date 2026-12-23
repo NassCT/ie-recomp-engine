@@ -109,6 +109,16 @@ class ControlWordsCppTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
+    def test_no_savestate_while_measuring(self):
+        exe = Path(self.tmp.name) / "control_words_measure_test"
+        build = subprocess.run([compiler(), "-std=c++20", "-O1", "-Wall", "-Wextra", '-DNTR_GAME_HEADER="game_ie2fr.h"',
+                                "-I", str(ROOT / "runtime" / "include"), "-I", str(SRC),
+                                str(ROOT / "tools/tests/cpp/control_words_measure_test.cpp"), "-o", str(exe)],
+                               capture_output=True, text=True)
+        self.assertEqual(build.returncode, 0, build.stderr)
+        run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+        self.assertEqual((run.returncode, run.stdout.strip()), (0, "ok"), run.stdout + run.stderr)
+
     def test_unit(self):
         run = subprocess.run([str(self.exe)], capture_output=True, text=True, timeout=60)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)

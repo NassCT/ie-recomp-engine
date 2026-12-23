@@ -378,7 +378,10 @@ void glow(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t, ImU32 col, float blur, 
 constexpr ImGuiButtonFlags kNavButton = ImGuiButtonFlags_EnableNav;
 constexpr size_t kChatDraftBytes = 300 * 4 + 1;  // the server's 300 characters, in UTF-8
 
-bool nav_focused() { return ImGui::IsItemFocused() && GImGui->NavCursorVisible; }
+// The cursor shows only to who moves it: after an arrow, Tab or a gamepad, until the mouse is used. A menu opened
+// with Esc, F or T has none (it was on every menu at once: owner, 2026-12-23).
+bool g_nav_ring = false;
+bool nav_focused() { return ImGui::IsItemFocused() && GImGui->NavCursorVisible && g_nav_ring; }
 void draw_focus_ring(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t) {
     // A whole number of output pixels (at least 2): a fractional width left the slanted sides and
     // the bends unevenly covered, some rows fainter than others.
@@ -1811,9 +1814,9 @@ void display_page(PauseAction& action) {
                "video", "fps_cap", {"60", "30"}, {L("60 fps"), L("30 fps")});
     // Both work on the enlarged 3D: at ×1 (the DS's own) they do nothing.
     const bool ds_3d = !same(get("video", "resolution_3d"), "auto") && g_session.config->get_int("video", "resolution_3d", 1, 10) <= 1;
-    toggle_row(L("3D at 60 fps"),
+    toggle_row(L("Smooth 3D"),
                cap_30 ? L("Not used while Frame rate is set to 30 fps.")
-                      : L("Adds in-between frames so the 3D moves at 60 frames per second instead of 30, one frame later. Needs a 3D resolution above DS original."),
+                      : L("Adds in-between pictures so the 3D moves at your screen's refresh rate (60, 120, 144 Hz) instead of 30 times a second, a moment later. Needs a 3D resolution above DS original."),
                "video", "interpolate_3d", ds_3d || cap_30);
     toggle_row(L("Texture smoothing"),
                L("Blends the pixels of the pictures on the 3D, which the DS did not do. Needs a 3D resolution above DS original."),
@@ -2122,7 +2125,7 @@ void ds_controls_diagram(bool gamepad, Family family) {
         }
         if (ImGui::IsItemFocused()) {
             g_panel.ds_chosen = c.key;
-            if (GImGui->NavCursorVisible) ctrl_nav_focus[size_t(i)] = true;
+            if (nav_focused()) ctrl_nav_focus[size_t(i)] = true;
         }
         if (clicked) {
             g_panel.ds_chosen = c.key;
@@ -3488,6 +3491,16 @@ void track_input_device(const SDL_Event& ev) {
         case SDL_EVENT_KEY_DOWN:
             g_last_device = {true, false, 0};
             g_stylus_last = false;
+            if (ev.key.key == SDLK_UP || ev.key.key == SDLK_DOWN || ev.key.key == SDLK_LEFT || ev.key.key == SDLK_RIGHT ||
+                ev.key.key == SDLK_TAB)
+                g_nav_ring = true;
+            break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_WHEEL:
+            g_nav_ring = false;
+            break;
+        case SDL_EVENT_MOUSE_MOTION:
+            if (std::abs(ev.motion.xrel) + std::abs(ev.motion.yrel) > 2) g_nav_ring = false;
             break;
         case SDL_EVENT_GAMEPAD_ADDED:
             g_last_device = {true, true, ev.gdevice.which};
@@ -3495,9 +3508,10 @@ void track_input_device(const SDL_Event& ev) {
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
             g_last_device = {true, true, ev.gbutton.which};
             g_stylus_last = false;
+            g_nav_ring = true;
             break;
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-            if (std::abs(int(ev.gaxis.value)) > kPushed) g_last_device = {true, true, ev.gaxis.which}, g_stylus_last = false;
+            if (std::abs(int(ev.gaxis.value)) > kPushed) g_last_device = {true, true, ev.gaxis.which}, g_stylus_last = false, g_nav_ring = true;
             break;
         case SDL_EVENT_GAMEPAD_REMOVED:
             // Unplugged: another gamepad if one is left (followed_pad), else the keyboard.
@@ -3675,7 +3689,10 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
     // focused item on that row. Gamepad B / Circle goes back one level: out of a mod's
     // options to the Mods list, from the page to the active sidebar tab, and from the sidebar
     // back to the game.
-    if (ImGui::IsWindowAppearing()) g_panel.focus_page = false;
+    if (ImGui::IsWindowAppearing()) {
+        g_panel.focus_page = false;
+        g_nav_ring = gamepad_used_last();
+    }
     ImGuiContext& g = *GImGui;
     const bool popup_open = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
     const float split_x = area_lo.x + left_w + gap / 2;
@@ -5497,6 +5514,7 @@ OnlinePanelResult online_panel(Config& config, const std::string& path, const Se
     ImDrawList* dl = ImGui::GetWindowDrawList();
     backdrop(dl, origin, size);
     const bool appearing = ImGui::IsWindowAppearing();
+    if (appearing) g_nav_ring = gamepad_used_last();
     if (appearing) g_online_focus_tab = 2;
     const bool popup_open = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
 
@@ -6058,6 +6076,7 @@ int online_card(const OnlineCard& card, bool opened) {
         ImGui::PushID(int(i));
         ImGui::SetCursorScreenPos(ImVec2(lo.x + pad, y));
         if (opened && i == 0) {
+            g_nav_ring = gamepad_used_last();
             ImGui::SetKeyboardFocusHere();
             ImGui::SetNavCursorVisible(true);
         }

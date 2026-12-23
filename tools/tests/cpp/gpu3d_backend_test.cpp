@@ -37,8 +37,9 @@ void io32(uint32_t off, uint32_t v) {
     for (int i = 0; i < 4; i++) memory().io[off + uint32_t(i)] = uint8_t(v >> (8 * i));
 }
 
-// One triangle over the middle of the screen, through the geometry engine.
-void submit(uint32_t color) {
+// One triangle over the middle of the screen, `dx` to the right (4096: half the screen), through the geometry engine.
+void submit(uint32_t color, int dx = 0) {
+    const auto xy = [dx](int x, uint32_t y) { return y << 16 | uint16_t(x + dx); };
     auto port = [](uint32_t id, std::initializer_list<uint32_t> args) {
         for (uint32_t a : args) gpu3d_write(0x04000400 + id * 4, a);
     };
@@ -48,7 +49,7 @@ void submit(uint32_t color) {
     port(0x2A, {0});
     port(0x40, {0});
     port(0x20, {color});
-    port(0x23, {0xF800F800, 0}), port(0x23, {0xF8000800, 0}), port(0x23, {0x08000000, 0});
+    port(0x23, {xy(-0x800, 0xF800), 0}), port(0x23, {xy(0x800, 0xF800), 0}), port(0x23, {xy(0, 0x0800), 0});
     port(0x41, {0});
     port(0x50, {0});
 }
@@ -129,6 +130,79 @@ int main() {
     submit(0x001F);
     frame();
     expect(gpu3d_backend() == nullptr && native_copy() == right_x2, "a refused 3D frame too");
+
+    // Pictures in between (smooth 3D). The backend stops at one of them while the 3D changes size (the
+    // automatic resolution): the DS's own small picture must not go out as one at x2.
+    gpu3d_set_interpolate(true);
+    backend.refuse_layers = backend.refuse_scene = false;
+    gpu3d_set_backend(&backend);
+    submit(0x001F);
+    frame();
+    static FakeBackend* card = &backend;
+    static const uint32_t *with[2] = {}, *without[2] = {};
+    g_while_presenting = [] {
+        gpu_between_pictures(with[0], with[1]);
+        gpu3d_set_scale(3);
+        card->refuse_layers = true;
+        gpu_between_pictures(without[0], without[1]);
+    };
+    submit(0x001F);
+    frame();
+    g_while_presenting = nullptr;
+    expect(with[0] == backend.token(0) && !with[1], "a picture in between comes from the backend");
+    expect(gpu3d_backend() == nullptr && !without[0] && !without[1], "refused at another size, the one on screen stays");
+
+    // The same refusal at the frame's own picture, smooth 3D or not: it goes out at the DS's size.
+    gpu3d_set_interpolate(false);
+    gpu3d_set_scale(2);
+    backend.refuse_layers = false;
+    submit(0x001F);
+    frame();
+    gpu3d_set_backend(&backend);
+    submit(0x001F);
+    gpu3d_frame_start();
+    for (uint32_t y = 0; y < 192; y++) gpu_render_line(y);
+    gpu3d_set_scale(3);
+    backend.refuse_layers = true;
+    gpu_vblank();
+    expect(gpu3d_backend() == nullptr && g_presented.top_scale == 1 && g_presented.top_margin == 0,
+           "a frame's picture refused at another size goes out at the DS's");
+
+    // The backend refuses the 3D of a picture in between: the frame on screen was its own, at x2, and the
+    // processor's last one is smaller. It draws the frame again before anything reads it.
+    gpu3d_set_scale(1);
+    submit(0x001F);
+    frame();
+    backend.refuse_layers = backend.refuse_scene = false;
+    gpu3d_set_backend(&backend);
+    gpu3d_set_scale(2);
+    gpu3d_set_interpolate(true);
+    gpu3d_set_between_step(0.5, 0, 0);
+    for (int dx : {0, 128}) {
+        submit(0x001F, dx);
+        frame(), frame();  // shown for two DS frames, as the games do
+    }
+    static bool between = true;
+    static int solid = 0;
+    static uint32_t middle = 0;
+    submit(0x001F, 256);
+    static bool before = false;
+    g_while_presenting = [] {
+        before = gpu3d_between_shown() == 0.25 && gpu3d_backend() == card;
+        card->refuse_scene = true;
+        between = gpu3d_show_between(0.5);
+        const uint8_t* row = gpu3d_hi_row_alpha(200);
+        solid = int(std::count(row + 220, row + 300, uint8_t(31)));
+        const uint32_t *top = nullptr, *bottom = nullptr;
+        gpu_between_pictures(top, bottom);
+        middle = top ? top[200 * 512 + 256] & 0xFFFFFF : 0;
+    };
+    frame();
+    g_while_presenting = nullptr;
+    gpu3d_set_between_step(1, 0, 0);
+    expect(before, "a picture in between is on screen, the backend's");
+    expect(gpu3d_backend() == nullptr && !between && solid == 80, "a refused 3D in between: the frame on screen is drawn again");
+    expect(middle != 0, "and its picture has the 3D");
 
     if (g_failures) return 1;
     std::printf("ok\n");

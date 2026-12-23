@@ -136,7 +136,7 @@ share their pictures, drawn with mirrored texture coordinates.
 What the runtime does (no write to the game's memory):
 
 - `gpu3d.cpp`: a **swap hook** (`gpu3d_set_swap_hook`) called at every `SWAP_BUFFERS` before the list is sorted
-  and frozen (also for the in-between frames of `interpolate_3d`); `gpu3d_pending_polygon` lets the host read the
+  and frozen (the pictures in between of `interpolate_3d` are made from the list it completed); `gpu3d_pending_polygon` lets the host read the
   polygons of the frame; `gpu3d_clone_pending_polygon` emits a copy moved in clip space (clipped, culled and
   widened for widescreen like a game polygon, sorted with the others); `gpu3d_host_texture_capture` keeps a
   copy of a VRAM texture by content hash (at most 512, a few KB each), drawn instead of VRAM through the

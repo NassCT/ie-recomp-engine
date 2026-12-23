@@ -1,0 +1,300 @@
+// The pictures between two 3D frames (runtime/src/frame_between.h) and when they are shown on a display
+// faster than the game (runtime/src/smooth_clock.h). Run by tools/tests/test_frame_between.py.
+#include "frame_between.h"
+#include "frame_pacer.h"
+#include "smooth_clock.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <random>
+
+using namespace ntr;
+using namespace ntr::between;
+
+namespace {
+
+int g_failed = 0;
+#define CHECK(x) \
+    do { \
+        if (!(x)) std::printf("line %d: %s\n", __LINE__, #x), g_failed++; \
+    } while (0)
+
+constexpr int32_t kW = 4096;
+
+// A rectangle around (x, y) in native pixels from the centre of the screen, y up.
+void quad(Frame& f, float x, float y, float w, float h, uint32_t texture, float u = 0, bool mirrored = false, float shear = 0) {
+    f.objects.push_back({uint32_t(f.polys.size()), 1});
+    Poly p;
+    p.first = uint32_t(f.verts.size());
+    p.count = 4;
+    p.attr = 0x1F00C0;
+    p.teximage = 3u << 26 | texture;
+    p.palette = texture;
+    p.vp[2] = 255, p.vp[3] = 191;
+    f.polys.push_back(p);
+    const float sx[4] = {-1, 1, 1, -1}, sy[4] = {1, 1, -1, -1};
+    for (int i = 0; i < 4; i++) {
+        Vertex v{};
+        const float at = x + sx[i] * w / 2 * (mirrored ? -1 : 1) + sy[i] * shear;
+        v.clip[0] = int32_t(at / 128 * kW), v.clip[1] = int32_t((y + sy[i] * h / 2) / 96 * kW), v.clip[3] = kW;
+        v.u = u + (sx[i] > 0 ? 32.0f : 0.0f), v.v = sy[i] > 0 ? 0.0f : 32.0f;
+        f.verts.push_back(v);
+    }
+}
+
+float centre(const Frame& from, const Frame& to, const Plan& plan, size_t object, double t) {
+    float x = 0;
+    for (int v = 0; v < 4; v++) x += float(between_vertex(from, to, plan, object, 0, v, t).clip[0]) / kW * 128 / 4;
+    return x;
+}
+
+bool near(double a, double b, double by = 0.1) { return std::fabs(a - b) <= by; }
+
+// A place: the ground and its scenery, moved by `dx`.
+void place(Frame& f, float dx, uint32_t first = 100) {
+    for (int i = 0; i < 8; i++) quad(f, float(i * 30 - 105) + dx, 40, 28, 40, first + uint32_t(i));
+}
+
+void test_plan() {
+    Planner planner;
+    Plan plan;
+    {  // the camera moves: everything halfway, at any point of the way
+        Frame a, b;
+        place(a, 0), place(b, -4);
+        planner.plan(a, b, plan);
+        CHECK(plan.usable && plan.vertices == 8 && plan.stayed == 0);
+        CHECK(near(centre(a, b, plan, 3, 0.25), -15 - 1) && near(centre(a, b, plan, 3, 0.75), -15 - 3) && near(centre(a, b, plan, 3, 1), -19));
+    }
+    {  // two characters passing each other change places in the list: each keeps its own way
+        Frame a, b;
+        place(a, 0), place(b, 0);
+        quad(a, -3, 0, 16, 24, 1), quad(a, 3, 0, 16, 24, 2);
+        quad(b, 1, 0, 16, 24, 2), quad(b, -1, 0, 16, 24, 1);
+        planner.plan(a, b, plan);
+        CHECK(plan.usable && near(centre(a, b, plan, 8, 0.5), 2) && near(centre(a, b, plan, 9, 0.5), -2));
+    }
+    {  // alike (their shadows): the nearest ways
+        Frame a, b;
+        place(a, 0), place(b, -2);
+        for (int i = 0; i < 5; i++) quad(a, float(i * 12), 0, 8, 4, 9);
+        for (int i = 4; i >= 0; i--) quad(b, float(i * 12) - 2, 0, 8, 4, 9);
+        planner.plan(a, b, plan);
+        CHECK(plan.usable && plan.stayed == 0);
+        for (size_t i = 0; i < 5; i++) CHECK(near(centre(a, b, plan, 8 + i, 0.5), double(4 - int(i)) * 12 - 1));
+    }
+    {  // a step of the walk: another picture, on the same way; turned round: never squeezed flat
+        Frame a, b;
+        place(a, 0), place(b, 0);
+        quad(a, 0, 0, 16, 24, 1, 0), quad(b, 3, 0, 16, 24, 1, 32);
+        quad(a, 40, 0, 16, 24, 2), quad(b, 42, 0, 16, 24, 2, 0, true);
+        planner.plan(a, b, plan);
+        CHECK(plan.usable && near(centre(a, b, plan, 8, 0.5), 1.5) && near(centre(a, b, plan, 9, 0.5), 41));
+        CHECK(plan.motions[9].kind == Motion::Shift);
+        const float left = float(between_vertex(a, b, plan, 9, 0, 0, 0.5).clip[0]) / kW * 128;
+        CHECK(near(left, 41 + 8));  // still 16 wide
+    }
+    {  // a new one stays where it is; one that is gone is not drawn; one sent elsewhere does not slide there
+        Frame a, b;
+        place(a, 0), place(b, 0);
+        quad(a, -90, 0, 16, 24, 5), quad(b, 60, 0, 16, 24, 6);
+        quad(a, -60, -50, 16, 24, 7), quad(b, 50, 50, 16, 24, 7);
+        planner.plan(a, b, plan);
+        CHECK(plan.usable && plan.motions.size() == b.objects.size() && near(centre(a, b, plan, 8, 0.5), 60) && near(centre(a, b, plan, 9, 0.5), 50) && plan.jumped == 1);
+    }
+    {  // another place; a camera cut in the same one
+        Frame a, b, c;
+        place(a, 0), place(b, 0, 300), place(c, 60);
+        planner.plan(a, b, plan);
+        CHECK(!plan.usable);
+        planner.plan(a, c, plan);
+        CHECK(!plan.usable);
+    }
+    {  // a ball in three pieces that share vertices: a small turn is followed, a big one never tears or shrinks it
+        const auto ball = [](Frame& f, float x, double turned) {
+            for (int piece = 0; piece < 3; piece++) {
+                f.objects.push_back({uint32_t(f.polys.size()), 1});
+                Poly& p = f.polys.emplace_back();
+                p.first = uint32_t(f.verts.size()), p.count = 3, p.attr = 0x1F0080, p.teximage = 0x2A330000, p.palette = 7;
+                p.vp[2] = 255, p.vp[3] = 191;
+                for (int v = 0; v < 3; v++) {
+                    const double at = turned + (piece + (v == 2 ? 1 : 0)) * 2.0943951;
+                    Vertex& vert = f.verts.emplace_back();
+                    const double out = v == 0 ? 0 : 20;
+                    vert.clip[0] = int32_t(std::lround((x + out * std::cos(at)) / 128 * kW));
+                    vert.clip[1] = int32_t(std::lround(out * std::sin(at) / 96 * kW));
+                    vert.clip[3] = int32_t(kW);
+                }
+            }
+        };
+        Frame a, b, c;
+        place(a, 0), place(b, 0), place(c, 0);
+        ball(a, 10, 0), ball(b, 14, 0.2), ball(c, 14, 1.9);
+        planner.plan(a, b, plan);
+        CHECK(plan.usable && plan.motions[8].kind == Motion::Vertices && plan.motions[10].kind == Motion::Vertices);
+        planner.plan(a, c, plan);
+        CHECK(plan.usable);
+        for (size_t i = 8; i < 11; i++) {
+            CHECK(plan.motions[i].kind == Motion::Shift);
+            const Vertex hub = between_vertex(a, c, plan, i, 0, 0, 0.5), rim = between_vertex(a, c, plan, i, 0, 1, 0.5);
+            CHECK(near(double(hub.clip[0]) / kW * 128, 12));  // together, halfway
+            CHECK(std::fabs(std::hypot(double(rim.clip[0] - hub.clip[0]) / kW * 128, double(rim.clip[1] - hub.clip[1]) / kW * 96) - 20) < 0.1);
+        }
+    }
+    {  // a fast camera that was already fast is followed
+        Planner running;
+        Frame f[4];
+        for (int i = 0; i < 4; i++) place(f[i], float(i * (i + 1)) * 2.5f);  // 5, 10, 15 pixels
+        for (int i = 0; i < 3; i++) {
+            running.plan(f[i], f[i + 1], plan);
+            CHECK(plan.usable);
+        }
+    }
+    {  // nothing, and behind the camera: no division, nothing out of place
+        Frame a, b;
+        planner.plan(a, b, plan);
+        CHECK(!plan.usable);
+        place(a, 0), place(b, 0);
+        quad(a, 0, 0, 16, 24, 1), quad(b, 0, 0, 16, 24, 1);
+        a.verts[a.verts.size() - 2].clip[3] = 0;
+        b.verts[b.verts.size() - 2].clip[3] = -5;
+        planner.plan(a, b, plan);
+        CHECK(plan.usable && between_vertex(a, b, plan, 8, 0, 3, 1).clip[0] == b.verts.back().clip[0]);
+    }
+}
+
+// A display of `true_hz` that says `hz`, a game whose frames take `work_ms` and whose pictures in between take
+// `extra_ms`, both a little irregular. The display queues one picture.
+struct Run {
+    uint64_t frames = 0, unseen = 0, refreshes = 0, repeated = 0;
+    double worst_step = 0;  // how far from even the motion on two refreshes in a row is, in DS frames of motion
+    bool kept = true;
+};
+Run play(double hz, double true_hz, uint64_t period, double work_ms, double extra_ms, double seconds, double hiccup_ms = 0) {
+    std::mt19937 rng(7);
+    std::uniform_real_distribution<double> noise(0.8, 1.2);
+    const double refresh = 1e9 / true_hz;
+    SmoothClock clock;
+    double now = 1e9, free_at = now;
+    clock.configure(uint64_t(now), period, hz);
+    Run r;
+    double last_shown = -1, last_refresh = -1, game = 0;
+    const double end = now + seconds * 1e9, settled = now + 0.5e9;
+    double work = 0;
+    // Something moving evenly, drawn by the game at every second DS frame: where it is shown.
+    auto place = [&](double offset) {
+        const double came = std::floor(game / 2) * 2;
+        return came - 2 + 2 * std::min(1.0, progress(game + offset - came, clock.step(), 2));
+    };
+    auto present = [&](double moment) {
+        now += double(clock.hold_ns(uint64_t(now)));
+        const double before = now;
+        now = std::max(now, free_at);  // the queue holds one: waits until the one before is on screen
+        const double on = std::floor(now / refresh + 1 + 1e-6) * refresh;
+        free_at = on;
+        if (now > settled) {
+            if (last_refresh >= 0) {
+                const double gone = std::round((on - last_refresh) / refresh);
+                r.refreshes += uint64_t(gone);
+                r.repeated += uint64_t(gone) - 1;
+                if (gone == 1) r.worst_step = std::max(r.worst_step, std::fabs(moment - last_shown - clock.step()));
+            }
+            last_refresh = on;
+        }
+        last_shown = moment;
+        return clock.shown(uint64_t(now), uint64_t(now - before));
+    };
+    SmoothClock::Next next = clock.next();
+    while (now < end && r.kept) {
+        const bool unseen = next.what == SmoothClock::Next::RunUnseen;
+        const double offset = next.offset, start = now;
+        double cost = work_ms * 1e6 * noise(rng);
+        if (hiccup_ms > 0 && r.frames % 300 == 299) cost += hiccup_ms * 1e6;
+        now += cost;
+        work = cost;
+        r.frames++;
+        if (unseen) {
+            r.unseen++;
+            next = clock.unseen(uint64_t(now));
+        } else {
+            next = present(place(offset));
+            while (next.what == SmoothClock::Next::Between) {
+                const double extra = extra_ms * 1e6 * noise(rng);
+                now += extra;
+                work += extra;
+                next = present(place(next.offset));
+            }
+        }
+        game += 1;
+        r.kept = clock.keep(uint64_t(now), uint64_t(work));
+        (void)start;
+    }
+    r.refreshes = std::max<uint64_t>(r.refreshes, 1);
+    return r;
+}
+
+void test_clock() {
+    const struct {
+        double hz;
+        uint64_t period;
+    } displays[] = {{120, uint64_t(2e9 / 120)}, {144, kDsFrameNs}, {165, kDsFrameNs}, {75, kDsFrameNs}, {90, kDsFrameNs}, {240, uint64_t(4e9 / 240)}};
+    for (const auto& d : displays) {
+        for (double off : {1.0, 1.0007, 0.9993}) {
+            const Run r = play(d.hz, d.hz * off, d.period, 4, 0.5, 60);
+            const double rate = double(r.frames) / 60, wanted = 1e9 / double(d.period) * off;
+            if (!r.kept || !near(rate, wanted, 0.3) || r.repeated > 3 || r.worst_step > 1e-3)
+                std::printf("%.0f Hz (x%.4f): kept %d, %.2f frames/s, %llu refreshes, %llu repeated, step off by %.4f\n", d.hz, off, r.kept, rate,
+                            (unsigned long long)r.refreshes, (unsigned long long)r.repeated, r.worst_step), g_failed++;
+        }
+    }
+    {  // hiccups: the time is made up, nothing is left behind
+        const Run r = play(120, 120, uint64_t(2e9 / 120), 4, 0.5, 60, 40);
+        CHECK(r.kept && near(double(r.frames) / 60, 60, 0.3));
+    }
+    {  // too slow for the pictures in between
+        CHECK(!play(120, 120, uint64_t(2e9 / 120), 11, 6, 20).kept);
+        CHECK(!play(144, 144, kDsFrameNs, 15, 2, 20).kept);
+    }
+    {  // it rests longer each time
+        SmoothClock c;
+        c.configure(0, kDsFrameNs, 144);
+        uint64_t now = 0, rest[3] = {};
+        for (uint64_t& r : rest) {
+            while (c.keep(now, kDsFrameNs)) now += kDsFrameNs;
+            CHECK(c.resting(now));
+            r = c.rest_ns();
+            now += r;
+            CHECK(!c.resting(now));
+            c.configure(now, kDsFrameNs, 144);
+        }
+        CHECK(rest[0] == SmoothClock::kFirstRestNs && rest[1] == 2 * rest[0] && rest[2] == 2 * rest[1]);
+        while (c.keep(now, kDsFrameNs)) now += kDsFrameNs;
+        CHECK(c.resting(now) && c.rest_ns() == 2 * rest[2]);
+        c.forget();  // another setting: at once, and the next rest is short again
+        CHECK(!c.resting(now));
+        c.configure(now, kDsFrameNs, 144);
+        while (c.keep(now, kDsFrameNs)) now += kDsFrameNs;
+        CHECK(c.rest_ns() == SmoothClock::kFirstRestNs);
+    }
+    {  // where the first picture of the next frame falls is known a frame before
+        SmoothClock c;
+        c.configure(0, kDsFrameNs, 144);
+        SmoothClock::Next next = c.next();
+        for (int i = 0; i < 200; i++) {
+            CHECK(next.what == SmoothClock::Next::Run && next.offset >= 0 && next.offset < c.step() + 1e-6);
+            const double after = next.next_offset;
+            do next = c.shown(c.due(), SmoothClock::kWaitedNs);
+            while (next.what == SmoothClock::Next::Between);
+            CHECK(near(next.offset, after, 1e-4));
+        }
+    }
+}
+
+}  // namespace
+
+int main() {
+    test_plan();
+    test_clock();
+    if (g_failed) return std::printf("%d checks failed\n", g_failed), 1;
+    std::puts("ok");
+    return 0;
+}

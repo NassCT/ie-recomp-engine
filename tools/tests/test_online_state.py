@@ -44,6 +44,20 @@ class OnlineState(unittest.TestCase):
                 run = subprocess.run([str(exe), step, tmp], capture_output=True, text=True, timeout=60)
                 self.assertEqual((run.returncode, run.stdout.strip()), (0, "ok"), step + ": " + run.stdout + run.stderr)
 
+    def test_match_called_off_while_opening(self):
+        """The other player leaves in the frame between the kept game and the lobby: the world is not opened anew."""
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "online_start_test"
+            src, cpp = ROOT / "runtime" / "src", ROOT / "tools" / "tests" / "cpp"
+            built = subprocess.run(
+                [CXX, "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror", '-DNTR_GAME_HEADER="game_ie2fr.h"',
+                 "-I", str(ROOT / "runtime" / "include"), "-I", str(src), str(cpp / "online_start_test.cpp"),
+                 str(src / "online_start.cpp"), "-o", str(exe)],
+                capture_output=True, text=True)
+            self.assertEqual(built.returncode, 0, built.stderr)
+            run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+            self.assertEqual((run.returncode, run.stdout.strip()), (0, "ok"), run.stdout + run.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

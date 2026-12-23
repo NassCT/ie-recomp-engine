@@ -181,10 +181,12 @@ void test_r27_interpolate_3d_x1_short_circuit() {
         expect(!gpu3d_tween_stats().shown, "R-27 x1: tween is never shown at native scale");
     }
 
-    // Switch to x2: two consecutive frames build, rasterize, and display an in-between frame.
+    // Switch to x2: two consecutive 3D frames, each shown for two DS frames as the games do, build,
+    // rasterize, and display an in-between frame.
     gpu3d_set_widescreen(0);
     gpu3d_set_scale(2);
     submit_triangle_frame(0);
+    gpu3d_frame_start();
     gpu3d_frame_start();
     expect(gpu3d_tween_stats().rendered == 0, "R-27 x2 frame 1: no prior frame yet, zero rendered");
 
@@ -194,7 +196,20 @@ void test_r27_interpolate_3d_x1_short_circuit() {
     expect(after_swap.rendered == 1, "R-27 x2 frame 2: one tween frame rasterized");
     expect(after_swap.frame_bytes > 0, "R-27 x2 frame 2: tween framebuffer allocated");
     gpu3d_frame_start();
-    expect(gpu3d_tween_stats().shown, "R-27 x2 frame 2: tween frame is shown");
+    expect(gpu3d_tween_stats().shown && gpu3d_between_shown() == 0.5, "R-27 x2 frame 2: tween frame is shown, halfway");
+    expect(gpu3d_tween_stats().rendered == 1, "R-27 x2 frame 2: not drawn again");
+    gpu3d_frame_start();
+    expect(!gpu3d_tween_stats().shown && gpu3d_between_shown() == 1, "R-27 x2 frame 2: then the frame itself");
+    // A display twice as fast: a quarter, half, three quarters of the way, then the frame itself.
+    gpu3d_set_between_step(0.5, 0, 0);
+    submit_triangle_frame(256);
+    gpu3d_frame_start();
+    expect(gpu3d_between_shown() == 0.25, "120 Hz: a quarter of the way");
+    expect(gpu3d_show_between(0.5) && gpu3d_between_shown() == 0.5, "120 Hz: halfway");
+    gpu3d_frame_start();
+    expect(gpu3d_between_shown() == 0.75, "120 Hz: three quarters of the way");
+    expect(!gpu3d_show_between(0.5) && gpu3d_between_shown() == 1, "120 Hz: the frame itself");
+    gpu3d_set_between_step(1, 0, 0);
 
     // Light frames and fast forward at x2 must never rasterize a tween.
     const uint64_t rendered_before_light = gpu3d_tween_stats().rendered;

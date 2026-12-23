@@ -61,6 +61,7 @@
 #include "frame_pacer.h"
 #include "gpu3d_backend.h"
 #include "photo_camera.h"
+#include "frame_between.h"
 #include "pool.h"
 #include "runtime.h"
 #include "widescreen.h"
@@ -603,10 +604,8 @@ bool g_photo_armed = false;
 PhotoFrame g_photo_building, g_photo_frozen;
 uint64_t g_photo_generation = 0;  // frames frozen since the start
 
-bool tween_replaying();
-
 void photo_record(const Vertex* verts, int n, uint32_t attr, uint32_t teximage, uint32_t palette) {
-    if (!g_photo_armed || n > 4 || tween_replaying()) return;
+    if (!g_photo_armed || n > 4) return;
     PhotoFrame& f = g_photo_building;
     if (f.projs.empty() || std::memcmp(f.projs.back().data(), gx.proj, sizeof(Mat4)) != 0) {
         size_t found = f.projs.size();
@@ -636,12 +635,39 @@ void photo_record(const Vertex* verts, int n, uint32_t attr, uint32_t teximage, 
     p.vp = {gx.vp_x1, gx.vp_y1, gx.vp_x2, gx.vp_y2};
 }
 
+bool tween_enabled();
+between::Frame g_between_new;             // the 3D frame the game is sending (frame_between.h)
+std::vector<uint32_t> g_between_of;       // its polygon each one of gx.building came from
+
+void between_record(const Vertex* verts, int n, uint32_t attr, uint32_t teximage, uint32_t palette) {
+    if (!tween_enabled()) return;
+    between::Frame& f = g_between_new;
+    if (!f.open) f.objects.push_back({uint32_t(f.polys.size()), 0});
+    f.open = true;
+    f.objects.back().count++;
+    between::Poly& p = f.polys.emplace_back();
+    p.first = uint32_t(f.verts.size());
+    p.count = uint8_t(n);
+    p.attr = attr;
+    p.teximage = teximage;
+    p.palette = palette;
+    p.vp[0] = gx.vp_x1, p.vp[1] = gx.vp_y1, p.vp[2] = gx.vp_x2, p.vp[3] = gx.vp_y2;
+    for (int i = 0; i < n; i++) {
+        between::Vertex& v = f.verts.emplace_back();
+        std::copy(verts[i].clip, verts[i].clip + 4, v.clip);
+        std::copy(verts[i].rgb, verts[i].rgb + 3, v.rgb);
+        v.u = verts[i].u;
+        v.v = verts[i].v;
+    }
+}
+
 void emit_polygon_as(const Vertex* verts, int n, uint32_t attr, uint32_t teximage, uint32_t palette) {
     if (gx.building.empty()) g_building_margin = g_margin_wanted;
     const int margin = g_building_margin;
     const size_t max_polys = margin > 0 ? kMaxPolygonsWide : kMaxPolygons;
     if (gx.building.size() >= max_polys) return;
     photo_record(verts, n, attr, teximage, palette);
+    between_record(verts, n, attr, teximage, palette);
     Dropped why = Dropped::Culled;
     if (!clip_and_project(gx.building, verts, n, attr, teximage, palette, {gx.vp_x1, gx.vp_y1, gx.vp_x2, gx.vp_y2}, margin,
                           why)) {
@@ -649,6 +675,8 @@ void emit_polygon_as(const Vertex* verts, int n, uint32_t attr, uint32_t teximag
         if (why == Dropped::Clipped) gx.n_clipped++;
         return;
     }
+    g_between_of.resize(gx.building.size());
+    g_between_of.back() = uint32_t(g_between_new.polys.size());  // one past it; 0: not kept
     gx.vertex_total += gx.building.back().count;
 }
 
@@ -738,8 +766,7 @@ void cmd_box_test(const uint32_t* args) {
 // ============================================================================================
 
 void execute(uint32_t id, const uint32_t* args);
-bool build_tween(uint32_t swap_arg);
-void render_tween();
+void tween_swap(bool manual, bool w_depth);
 
 // The order the hardware draws in: opaque polygons first, then translucent ones, each group by
 // bottom screen line and then top line, ties in submission order; translucent polygons keep
@@ -765,14 +792,11 @@ void sort_into(std::vector<Polygon>& from, bool manual, std::vector<Polygon>& to
     from.clear();
 }
 
-bool tween_enabled();
-bool tween_replaying();
-
 Gpu3dSwapHook g_swap_hook = nullptr;  // gpu3d_set_swap_hook
 
 void cmd_swap_buffers(uint32_t arg) {
     // Extra polygons of the host (online remote players) join the list before it is frozen.
-    if (g_swap_hook && !gx.building.empty()) g_swap_hook(tween_replaying());
+    if (g_swap_hook && !gx.building.empty()) g_swap_hook();
     gx.render_due = true;
     if (gx.building.empty()) g_building_margin = g_margin_wanted;
     g_frozen_margin = g_building_margin;
@@ -797,7 +821,7 @@ void cmd_swap_buffers(uint32_t arg) {
     gx.n_box_tests = gx.n_box_wide_kept = 0;
     gx.n_sprite_culls = gx.n_sprite_wide_kept = 0;
     std::fill(std::begin(gx.n_by_command), std::end(gx.n_by_command), 0u);
-    if (g_photo_armed && !tween_replaying()) {
+    if (g_photo_armed) {
         if (!g_photo_building.polys.empty()) {
             g_photo_building.margin = g_frozen_margin;
             g_photo_building.w_depth = arg & 2;
@@ -811,13 +835,7 @@ void cmd_swap_buffers(uint32_t arg) {
     sort_into(gx.building, arg & 1, gx.frozen);
     g_building_margin = g_margin_wanted;
     gx.vertex_total = 0;
-    if (tween_enabled() && !tween_replaying()) {
-        if (build_tween(arg)) {
-            const uint64_t since = SDL_GetTicksNS();
-            render_tween();
-            gpu_add_scaled_work(SDL_GetTicksNS() - since, false);
-        }
-    }
+    if (tween_enabled()) tween_swap(arg & 1, arg & 2);
 }
 
 void set_position(int32_t x, int32_t y, int32_t z) {
@@ -917,6 +935,7 @@ void execute(uint32_t id, const uint32_t* args) {
             gx.pending.clear();
             gx.strip_emitted = 0;
             gx.attr = gx.attr_written;
+            g_between_new.open = false;
             break;
         case 0x41:  // END_VTXS
             gx.in_list = false;
@@ -955,44 +974,33 @@ void execute(uint32_t id, const uint32_t* args) {
 // ============================================================================================
 // In-between frames (NTR_INTERPOLATE, video.interpolate_3d)
 // ============================================================================================
-// The game renders its 3D at 30 frames a second, and two consecutive 3D frames nearly always
-// send the same commands in the same order, only the matrices being different. So every
-// frame's commands are logged; at SWAP_BUFFERS, when the log lines up with the previous one,
-// the previous frame is replayed from the state it started from, with every matrix (and, in
-// matches, every vertex) halfway between the two frames. The resulting list is rendered right
-// away and shown, one frame late, in place of the first of the two displays of the real frame.
-// Only the host's large picture (scale > 1) shows it: the native copy read by the 2D engine
-// and display capture is always the game's own.
-
-// A frame's commands split at each MTX_PUSH and after each MTX_POP. The game draws every object
-// between a push and the pop that restores the stack, objects nesting inside objects, and skips
-// the ones out of view: when the camera moves, objects appear and disappear from one 3D frame to
-// the next while the rest stays the same.
-struct Segment {
-    size_t start, len;
-    uint64_t shape;  // FNV-1a hash of the command ids, parameters left out
-    int depth;       // the change the segment makes to the matrix stack depth
-};
-
+// The games send a 3D frame every other DS frame, 30 a second. The polygons of the last ones are
+// kept as they came (frame_between.h says how the objects of two frames are recognized), and
+// the pictures shown until the next 3D frame are drawn between the previous one and the last:
+//   - on a 60 Hz display, one picture halfway, then the last frame itself. The halfway one is drawn
+//     at SWAP_BUFFERS: the DS frame the swap falls in draws no other 3D;
+//   - on a faster display, one per refresh (host.cpp, SmoothClock: gpu3d_set_between_step and
+//     gpu3d_show_between).
+// Only the host's large picture (scale > 1) shows them: the native copy read by the 2D engine and
+// display capture is always the game's own frame, at once.
 struct Tween {
-    // Commands of this 3D frame and of the previous one: each id followed by its
-    // arg_count(id) parameters.
-    std::vector<uint32_t> log, prev_log;
-    GxState log_start, prev_start;  // the geometry state each log started from
-    bool has_prev = false;
-    bool replaying = false;
-    std::vector<Polygon> list;  // the sorted list of the in-between frame
-    int list_margin = 0;        // margin baked into `list`
-    bool list_ready = false;
-    std::vector<uint32_t> blended;  // the in-between frame's commands
-    // Persistent scratch buffers for blend_segments() (reused across frames; freed on release).
-    std::vector<Segment> seg_old, seg_cur;
-    std::unordered_map<uint64_t, int> seg_balance;
-    std::vector<uint8_t> seg_pairable;
-    std::vector<uint16_t> lcs;
+    between::Frame frames[3];  // the pair being shown, and the next one between its swap and its first line
+    between::Plan plan, next_plan;
+    between::Planner planner;
+    int from = 0, to = 1, next = 2;
+    bool has_to = false;     // frames[to] is on screen
+    bool pending = false;    // frames[next] is frozen, for the next frame start
+    uint64_t clock = 0;      // DS frames started
+    uint64_t since = 0;      // the one frames[to] is first shown at
+    int span = 0;            // DS frames the pair takes: as long as frames[from] was shown; 0: nothing in between
+    double step = 1;         // one display refresh, in DS frames
+    double offset = 0, next_offset = 0;  // when the first picture of this DS frame, and of the next, is shown
+    double drawn_at = -1;    // how far on the way the picture in g_tween_frame is (-1: none of this pair)
+    uint64_t drawn_textures = 0, drawn_palettes = 0;  // the VRAM it was drawn with
+    std::vector<Polygon> list, sorted;
     uint64_t made = 0, rendered = 0, skipped = 0, partial = 0;  // partial: made with objects that came or went
-    uint64_t paused = 0;    // not made: the machine is too slow for them (tween_paused)
-    bool slow = false;      // tween_paused: paused until the shown frames are cheap again
+    uint64_t paused = 0;     // not made: the machine is too slow for them (tween_paused)
+    bool slow = false;       // tween_paused: paused until the shown frames are cheap again
     unsigned slow_logs = 0;
 };
 Tween g_tween;
@@ -1007,209 +1015,14 @@ bool tween_enabled() {
     return g_tween_setting;
 }
 
-bool tween_replaying() { return g_tween.replaying; }
-
 void tween_restart() {
-    g_tween.has_prev = false;
-    g_tween.list_ready = false;
-    g_tween.log.clear();
-}
-
-int64_t env_limit(const char* name, int64_t fallback) {
-    const char* e = std::getenv(name);
-    return e && e[0] ? std::atoll(e) : fallback;
-}
-
-// A vertex moving further than this (in 1/32768 of a model unit) between two 3D frames is not
-// the same vertex (the objects were drawn in another order): no in-between frame.
-int64_t max_vertex_step() {
-    static const int64_t limit = env_limit("NTR_INTERP_VJUMP", int64_t(1) << 15);
-    return limit;
-}
-
-// Averaging two rotation matrices shrinks the model by cos(angle / 2). It becomes visible past
-// roughly 60 degrees between two 3D frames (a rotation element changing by more than 1.0), so
-// such fast turns get no in-between frame.
-int64_t max_rotation_step() {
-    static const int64_t limit = env_limit("NTR_INTERP_TURN", int64_t(1) << 12);
-    return limit;
-}
-
-// A loaded matrix whose translation moves further than this (20.12) is a camera cut.
-constexpr int64_t kMaxTranslationStep = int64_t(64) << 12;
-
-bool is_matrix_command(uint32_t id) { return id >= 0x16 && id <= 0x1C; }
-
-// How parameter `index` of a vertex command packs coordinates: number of fields, field width,
-// and the size of one step in 1/32768 of a model unit. count 0: not a coordinate.
-struct CoordPacking {
-    int count, bits, unit;
-};
-CoordPacking coord_packing(uint32_t id, size_t index) {
-    switch (id) {
-        case 0x23: return {index == 0 ? 2 : 1, 16, 8};  // VTX_16: x y, then z
-        case 0x24: return {3, 10, 64 * 8};              // VTX_10
-        case 0x25:                                      // VTX_XY
-        case 0x26:                                      // VTX_XZ
-        case 0x27: return {2, 16, 8};                   // VTX_YZ
-        case 0x28: return {3, 10, 1};                   // VTX_DIFF
-        default: return {0, 0, 0};
-    }
-}
-
-// Every packed field halfway from `from` to `to`; `step` grows to the largest field change.
-uint32_t midpoint_fields(CoordPacking pk, uint32_t from, uint32_t to, int64_t& step) {
-    const uint32_t mask = (1u << pk.bits) - 1;
-    uint32_t out = 0;
-    for (int f = 0; f < pk.count; f++) {
-        const int shift = f * pk.bits;
-        const int32_t x = sign_extend((from >> shift) & mask, pk.bits);
-        const int32_t y = sign_extend((to >> shift) & mask, pk.bits);
-        step = std::max(step, int64_t(std::abs(x - y)) * pk.unit);
-        out |= (uint32_t((x + y) / 2) & mask) << shift;
-    }
-    return out;
-}
-
-// Blends old[o, o + len) with cur[c, c + len), which must be the same commands with other
-// parameters, appending the result to `out`: matrices and vertex coordinates halfway, anything
-// else as in `cur`. False when the commands differ, at a camera cut or a fast turn.
-bool blend_commands(const std::vector<uint32_t>& old, size_t o, const std::vector<uint32_t>& cur, size_t c, size_t len,
-                    std::vector<uint32_t>& out, int64_t& step) {
-    auto change = [&](size_t k) { return std::llabs(int64_t(int32_t(old[o + k])) - int64_t(int32_t(cur[c + k]))); };
-    size_t i = 0;
-    while (i < len) {
-        const uint32_t id = cur[c + i];
-        if (old[o + i] != id) return false;
-        const size_t n = size_t(arg_count(id));
-        if (i + 1 + n > len) return false;
-        const size_t first = i + 1;  // offset of the first parameter
-        if (id == 0x16 || id == 0x17) {  // MTX_LOAD: the translation row
-            const size_t row = first + (id == 0x16 ? 12 : 9);
-            for (size_t k = row; k < row + 3; k++) {
-                if (change(k) > kMaxTranslationStep) return false;
-            }
-        }
-        if (id >= 0x16 && id <= 0x1A) {  // the 3x3 rotation part (rows of 4 in the 4x4 forms)
-            const size_t stride = (id == 0x16 || id == 0x18) ? 4 : 3;
-            for (size_t r = 0; r < 3; r++) {
-                for (size_t col = 0; col < 3; col++) {
-                    if (change(first + r * stride + col) > max_rotation_step()) return false;
-                }
-            }
-        }
-        out.push_back(id);
-        const bool matrix = is_matrix_command(id);
-        for (size_t k = 0; k < n; k++) {
-            const uint32_t from = old[o + first + k], to = cur[c + first + k];
-            if (matrix) {
-                out.push_back(uint32_t(int32_t((int64_t(int32_t(from)) + int64_t(int32_t(to))) / 2)));
-            } else if (const CoordPacking pk = coord_packing(id, k); pk.count) {
-                out.push_back(midpoint_fields(pk, from, to, step));
-            } else {
-                out.push_back(to);
-            }
-        }
-        i = first + n;
-    }
-    return true;
-}
-
-constexpr uint64_t kFnvBasis = 0xCBF29CE484222325ull, kFnvPrime = 0x100000001B3ull;
-
-bool split_segments(const std::vector<uint32_t>& cmds, std::vector<Segment>& out) {
-    out.clear();
-    Segment seg{0, 0, kFnvBasis, 0};
-    auto finish = [&](size_t end) {
-        if (end > seg.start) out.push_back({seg.start, end - seg.start, seg.shape, seg.depth});
-        seg = {end, 0, kFnvBasis, 0};
-    };
-    size_t i = 0;
-    while (i < cmds.size()) {
-        const uint32_t id = cmds[i];
-        const size_t next = i + 1 + size_t(arg_count(id));
-        if (next > cmds.size()) return false;
-        if (id == 0x11) {  // MTX_PUSH opens a segment
-            finish(i);
-            seg.depth++;
-        }
-        seg.shape = (seg.shape ^ id) * kFnvPrime;
-        if (id == 0x12) {  // MTX_POP closes one; its count is signed
-            seg.depth -= sign_extend(cmds[i + 1], 6);
-            finish(next);
-        }
-        i = next;
-    }
-    finish(cmds.size());
-    return true;
-}
-
-// The in-between frame when objects came or went. The segments of both frames are paired in
-// order (longest common subsequence): paired ones are blended, one found only in the new frame
-// is drawn as it is, one found only in the old frame is dropped. Every run of unpaired
-// segments must leave the matrix stack as it found it (whole objects only). False otherwise,
-// or when less than half of the new frame is paired (another scene).
-bool blend_segments(const std::vector<uint32_t>& old, const std::vector<uint32_t>& cur, std::vector<uint32_t>& out,
-                    int64_t& step) {
-    std::vector<Segment>& so = g_tween.seg_old;
-    std::vector<Segment>& sc = g_tween.seg_cur;
-    if (!split_segments(old, so) || !split_segments(cur, sc)) return false;
-    const size_t n = so.size(), m = sc.size();
-    if (n == 0 || m == 0 || n * m > (size_t(1) << 22) || std::max(n, m) > 65000) return false;
-
-    // A segment occurring a different number of times in the two frames (an object drawn one
-    // more time each frame, like a trail) cannot be told from its copies: it is never paired.
-    auto key = [](const Segment& s) { return s.shape ^ (uint64_t(s.len) << 40); };
-    std::unordered_map<uint64_t, int>& balance = g_tween.seg_balance;  // occurrences in old minus in cur
-    balance.clear();
-    for (const Segment& s : so) balance[key(s)]++;
-    for (const Segment& s : sc) balance[key(s)]--;
-    std::vector<uint8_t>& pairable = g_tween.seg_pairable;
-    pairable.resize(n);
-    for (size_t i = 0; i < n; i++) pairable[i] = balance[key(so[i])] == 0;
-    auto pairs = [&](size_t i, size_t j) { return pairable[i] && so[i].shape == sc[j].shape && so[i].len == sc[j].len; };
-
-    // lcs[i][j]: the longest common subsequence of so[i..] and sc[j..]. Reuse persistent buffer
-    // and zero only the bottom row and right sentinel column read before write.
-    const size_t cols = m + 1;
-    const size_t need = (n + 1) * cols;
-    std::vector<uint16_t>& lcs = g_tween.lcs;
-    if (lcs.size() < need) lcs.resize(need);
-    std::fill_n(&lcs[n * cols], cols, uint16_t(0));
-    for (size_t i = n; i-- > 0;) {
-        uint16_t* row = &lcs[i * cols];
-        const uint16_t* below = row + cols;
-        row[m] = 0;
-        for (size_t j = m; j-- > 0;) {
-            row[j] = pairs(i, j) ? uint16_t(below[j + 1] + 1) : std::max(below[j], row[j + 1]);
-        }
-    }
-    auto at = [&](size_t i, size_t j) { return lcs[i * cols + j]; };
-
-    out.clear();
-    size_t i = 0, j = 0, paired_words = 0;
-    // Running stack depth through the unpaired segments so far, and its lowest point.
-    int depth_old = 0, depth_cur = 0, low_old = 0, low_cur = 0;
-    auto balanced = [&] { return depth_old == 0 && depth_cur == 0 && low_old >= 0 && low_cur >= 0; };
-    while (i < n || j < m) {
-        if (i < n && j < m && pairs(i, j) && at(i, j) == at(i + 1, j + 1) + 1) {
-            if (!balanced()) return false;
-            if (!blend_commands(old, so[i].start, cur, sc[j].start, sc[j].len, out, step)) return false;
-            paired_words += sc[j].len;
-            i++;
-            j++;
-        } else if (j < m && (i == n || at(i, j + 1) >= at(i + 1, j))) {  // new object: as drawn
-            depth_cur += sc[j].depth;
-            low_cur = std::min(low_cur, depth_cur);
-            out.insert(out.end(), cur.begin() + sc[j].start, cur.begin() + sc[j].start + sc[j].len);
-            j++;
-        } else {  // object gone: dropped
-            depth_old += so[i].depth;
-            low_old = std::min(low_old, depth_old);
-            i++;
-        }
-    }
-    return balanced() && paired_words * 2 >= cur.size();
+    Tween& tw = g_tween;
+    tw.has_to = tw.pending = false;
+    tw.span = 0;
+    tw.drawn_at = -1;
+    tw.plan.usable = tw.next_plan.usable = false;
+    tw.planner.restart();
+    g_between_new.clear();
 }
 
 // Overloaded, the in-between frames go first. They draw a second full-size 3D frame every
@@ -1233,55 +1046,48 @@ bool tween_paused() {
     return tw.slow || host_light_frame() || host_fast_forward();
 }
 
-// Called at SWAP_BUFFERS (after the real list is frozen): builds the in-between list when the
-// last two 3D frames line up, then rolls the logs over.
-bool build_tween(uint32_t swap_arg) {
+// A 3D frame shown longer than this was a still picture: the next one is not on its way from it.
+constexpr int kLongestSpan = 4;
+
+// How far on the way the picture shown `offset` into the DS frame is.
+double tween_progress(uint64_t since, uint64_t clock, double offset, int span) {
+    return between::progress(double(clock) - double(since) + offset, g_tween.step, span);
+}
+
+bool render_tween(const between::Frame& from, const between::Frame& to, const between::Plan& plan, double at);
+bool tween_shown();
+
+// Called at SWAP_BUFFERS (after the real list is frozen).
+void tween_swap(bool manual, bool w_depth) {
     Tween& tw = g_tween;
-    tw.list_ready = false;
-    bool usable = false;
-    const bool paused = tween_paused();
-    if (paused) {
+    between::Frame& f = tw.frames[tw.next];
+    std::swap(f, g_between_new);
+    g_between_new.clear();
+    f.margin = g_frozen_margin;
+    f.manual = manual;
+    f.w_depth = w_depth;
+    tw.pending = true;
+    tw.next_plan.usable = false;
+    const int span = int(std::min<uint64_t>(tw.clock + 1 - tw.since, 1000));
+    if (tween_paused()) {
         tw.paused++;
-    } else if (tw.has_prev) {
-        int64_t step = 0;
-        tw.blended.clear();
-        usable = tw.prev_log.size() == tw.log.size() &&
-                 blend_commands(tw.prev_log, 0, tw.log, 0, tw.log.size(), tw.blended, step);
-        if (!usable) {
-            step = 0;
-            usable = blend_segments(tw.prev_log, tw.log, tw.blended, step);
-            if (usable) tw.partial++;
+    } else if (f.objects.empty() && tw.frames[tw.to].objects.empty()) {  // no 3D at all
+    } else if (tw.has_to && span >= 1 && span <= kLongestSpan) {
+        tw.planner.plan(tw.frames[tw.to], f, tw.next_plan);
+        if (!tw.next_plan.usable) {
+            tw.skipped++;
+        } else {
+            tw.made++;
+            tw.partial += tw.next_plan.stayed || tw.next_plan.scenery || tw.next_plan.shifted;
+            const double at = tween_progress(tw.clock + 1, tw.clock + 1, tw.next_offset, span);
+            // Not while the picture of the pair on screen is still to be shown (this DS frame's come at its end).
+            if (at < 1 && tw.step == 1 && !tween_shown()) {
+                const uint64_t start = SDL_GetTicksNS();
+                render_tween(tw.frames[tw.to], f, tw.next_plan, at);
+                gpu_add_scaled_work(SDL_GetTicksNS() - start, false);
+            }
         }
-        if (step > max_vertex_step()) usable = false;
-    }
-    if (usable) {
-        // Replay on a copy of the previous frame's starting state, then put the real state back.
-        GxState real = std::move(gx);
-        const int real_building_margin = g_building_margin;
-        const int real_frozen_margin = g_frozen_margin;
-        gx = tw.prev_start;
-        g_building_margin = g_margin_wanted;
-        tw.replaying = true;
-        uint32_t args[32];
-        for (size_t i = 0; i < tw.blended.size();) {
-            const uint32_t id = tw.blended[i];
-            const size_t n = size_t(arg_count(id));
-            std::fill(std::begin(args), std::end(args), 0u);
-            std::copy_n(tw.blended.begin() + i + 1, n, args);
-            execute(id, args);
-            i += 1 + n;
-        }
-        uint32_t swap_args[32] = {swap_arg};
-        execute(0x50, swap_args);  // freezes and sorts the list like the game's swap
-        tw.list = std::move(gx.frozen);
-        tw.list_margin = g_frozen_margin;
-        tw.replaying = false;
-        gx = std::move(real);
-        g_building_margin = real_building_margin;
-        g_frozen_margin = real_frozen_margin;
-        tw.list_ready = true;
-        tw.made++;
-    } else if (!paused) {
+    } else {
         tw.skipped++;
     }
     if ((tw.made + tw.skipped + tw.paused) % 600 == 1) {
@@ -1290,15 +1096,6 @@ bool build_tween(uint32_t swap_arg) {
                 (unsigned long long)tw.made, (unsigned long long)tw.partial, (unsigned long long)tw.skipped,
                 (unsigned long long)tw.paused);
     }
-    std::swap(tw.prev_log, tw.log);
-    tw.log.clear();  // keeps its capacity
-    std::swap(tw.prev_start, tw.log_start);
-    // The next log starts from the current state, without the frozen list.
-    std::vector<Polygon> frozen = std::move(gx.frozen);
-    tw.log_start = gx;
-    gx.frozen = std::move(frozen);
-    tw.has_prev = true;
-    return tw.list_ready;
 }
 
 // ============================================================================================
@@ -1307,11 +1104,6 @@ bool build_tween(uint32_t swap_arg) {
 
 void run_command(uint32_t id, std::vector<uint32_t>& args) {
     gx.n_by_command[id & 255]++;
-    if (tween_enabled() && id != 0x50) {
-        const size_t n = size_t(arg_count(id));
-        g_tween.log.push_back(id);
-        for (size_t k = 0; k < n; k++) g_tween.log.push_back(k < args.size() ? args[k] : 0);
-    }
     args.resize(std::max<size_t>(args.size(), 32));  // a command may read up to 32 words
     execute(id, args.data());
     args.clear();
@@ -1430,6 +1222,7 @@ struct Coverage {
 std::vector<uint32_t> g_depth;
 std::vector<uint16_t> g_flags;
 std::vector<Coverage> g_coverage;
+std::vector<uint32_t> g_tween_depth;     // of the pictures in between, so that g_depth stays the game's frame's
 std::vector<uint8_t> g_translucent_id;  // only read where kTranslucent is set
 // The planes of the other size (fit_buffers).
 std::vector<uint32_t> g_spare_depth;
@@ -1488,6 +1281,55 @@ void fit_buffers() {
 const VramView* g_texture_vram = nullptr;
 const VramView* g_palette_vram = nullptr;
 uint16_t g_toon_table[32];
+
+// What a frame is drawn with beside its polygons: the textures, and the registers of the 3D engine. The
+// pictures in between are drawn while the game already prepares the next frame, so they
+// are drawn with what was there when the game's own frame was (hold_inputs).
+struct HeldInputs {
+    std::vector<uint8_t> storage[2];
+    VramView view[2];
+    uint8_t io[0x400] = {};
+    bool valid = false;
+};
+HeldInputs g_held;
+bool g_use_held = false;
+
+uint32_t draw_reg16(uint32_t off) {
+    if (!g_use_held) return reg16(off);
+    return uint32_t(g_held.io[off] | g_held.io[off + 1] << 8);
+}
+uint32_t draw_reg32(uint32_t off) { return g_use_held ? draw_reg16(off) | draw_reg16(off + 2) << 16 : reg32(off); }
+const uint8_t* draw_io(uint32_t off) { return (g_use_held ? g_held.io : memory().io.data()) + off; }
+
+const VramView& draw_vram(VramArea area) {
+    if (g_use_held) return g_held.view[area == VramArea::TexPalette];
+    return vram_view(area);
+}
+
+void hold_inputs() {
+    for (int i = 0; i < 2; i++) {
+        const VramView& live = vram_view(i ? VramArea::TexPalette : VramArea::Texture);
+        VramView& held = g_held.view[i];
+        const bool fresh = !g_held.valid || held.size != live.size || !live.generation;
+        if (!fresh && held.generation == live.generation) continue;
+        const VramView was = held;
+        held = live;
+        g_held.storage[i].resize(32 * 0x4000);
+        for (int k = 0; k < 32; k++) {
+            if (!live.granule[k]) continue;
+            held.granule[k] = g_held.storage[i].data() + k * 0x4000;
+            if (!fresh && was.granule[k] && live.granule_gen[k] && was.granule_gen[k] == live.granule_gen[k]) continue;
+            std::memcpy(held.granule[k], live.granule[k], 0x4000);
+        }
+    }
+    for (uint32_t off = 0; off < 0x400; off += 2) {
+        if (off != 0x60 && (off < 0x330 || off >= 0x3C0)) continue;
+        const uint32_t v = reg16(off);
+        g_held.io[off] = uint8_t(v);
+        g_held.io[off + 1] = uint8_t(v >> 8);
+    }
+    g_held.valid = true;
+}
 
 uint8_t vram_tex8(uint32_t off) { return g_texture_vram->read8(off); }
 uint16_t vram_tex16(uint32_t off) { return g_texture_vram->read16(off); }
@@ -1728,6 +1570,8 @@ struct DecodedTexEntry {
     uint64_t redrawn_serial = 0;
     bool redraw_checked = false;
 };
+
+constexpr uint64_t kFnvBasis = 0xCBF29CE484222325ull, kFnvPrime = 0x100000001B3ull;
 
 std::unordered_map<uint64_t, DecodedTexEntry> g_tex_cache;
 uint64_t g_tex_cache_frame = 0;
@@ -3133,11 +2977,11 @@ void fog_row(int y, const FogParams& fp) {
 void post_process_band(int y_start, int y_end, uint32_t disp3d) {
     uint16_t edge_colors[8];
     if (disp3d & 0x20u) {
-        for (int i = 0; i < 8; i++) edge_colors[i] = reg16(0x330u + uint32_t(i) * 2u) & 0x7FFFu;
+        for (int i = 0; i < 8; i++) edge_colors[i] = draw_reg16(0x330u + uint32_t(i) * 2u) & 0x7FFFu;
     }
-    const uint32_t fog_reg = reg32(0x358);
-    const FogParams fog{fog_reg, (fog_reg >> 16) & 31, reg16(0x35C) & 0x7FFFu, (disp3d >> 8) & 15, (disp3d & 0x40) != 0,
-                        memory().io.data() + 0x360};
+    const uint32_t fog_reg = draw_reg32(0x358);
+    const FogParams fog{fog_reg, (fog_reg >> 16) & 31, draw_reg16(0x35C) & 0x7FFFu, (disp3d >> 8) & 15, (disp3d & 0x40) != 0,
+                        draw_io(0x360)};
     for (int y = y_start; y < y_end; y++) {
         if (disp3d & 0x20u) edge_mark_row(y, (disp3d & 0x10u) != 0, edge_colors);
         if (disp3d & 0x10u) antialias_row(y);
@@ -3255,17 +3099,17 @@ void render_frame(int margin) {
     g_scale = g_scale_forced > 0 ? g_scale_forced : host_fast_forward() || host_light_frame() ? 1 : g_scale_wanted;
     g_margin = margin;
     fit_buffers();
-    const uint32_t clear = reg32(0x350);
-    const uint32_t clear_depth15 = reg16(0x354) & 0x7FFF;
+    const uint32_t clear = draw_reg32(0x350);
+    const uint32_t clear_depth15 = draw_reg16(0x354) & 0x7FFF;
     const uint32_t clear_depth = clear_depth15 * 0x200 + ((clear_depth15 + 1) / 0x8000) * 0x1FF;
     const uint16_t clear_flags = uint16_t((clear >> 24) & 63) | (clear & 0x8000 ? kFog : 0);
     const uint16_t clear_color = uint16_t(clear & 0x7FFF);
     const uint8_t clear_alpha = uint8_t((clear >> 16) & 31);
-    const uint32_t disp3d = reg16(0x60);
-    const uint32_t alpha_ref = reg16(0x340) & 31;
-    g_texture_vram = &vram_view(VramArea::Texture);
-    g_palette_vram = &vram_view(VramArea::TexPalette);
-    for (int i = 0; i < 32; i++) g_toon_table[i] = reg16(0x380 + i * 2);
+    const uint32_t disp3d = draw_reg16(0x60);
+    const uint32_t alpha_ref = draw_reg16(0x340) & 31;
+    g_texture_vram = &draw_vram(VramArea::Texture);
+    g_palette_vram = &draw_vram(VramArea::TexPalette);
+    for (int i = 0; i < 32; i++) g_toon_table[i] = draw_reg16(0x380 + i * 2);
 
     constexpr size_t kMinMtPolygons = 16;
     constexpr int kStripRows = 16;
@@ -3494,25 +3338,25 @@ Gpu3dScene build_scene(std::vector<Polygon>& list, int margin, int out_scale, in
     s.scale = g_scale = out_scale * samples;
     s.width = g_width = (kScreenWidth + 2 * margin) * g_scale;
     s.height = g_height = kScreenHeight * g_scale;
-    s.disp3d = reg16(0x60);
-    s.alpha_ref = reg16(0x340) & 31;
-    const uint32_t clear = reg32(0x350), clear_depth15 = reg16(0x354) & 0x7FFF;
+    s.disp3d = draw_reg16(0x60);
+    s.alpha_ref = draw_reg16(0x340) & 31;
+    const uint32_t clear = draw_reg32(0x350), clear_depth15 = draw_reg16(0x354) & 0x7FFF;
     s.clear_depth = clear_depth15 * 0x200 + ((clear_depth15 + 1) / 0x8000) * 0x1FF;
     s.clear_flags = ((clear >> 24) & 63) | (clear & 0x8000 ? kFog : 0);
     s.clear_color = clear & 0x7FFF;
     s.clear_alpha = (clear >> 16) & 31;
     s.smooth = g_smooth_textures && g_scale >= kTextureCacheScale;  // as the processor renderer
-    for (uint32_t i = 0; i < 32; i++) s.toon[i] = g_toon_table[i] = reg16(0x380 + i * 2);
-    for (uint32_t i = 0; i < 8; i++) s.edge[i] = reg16(0x330 + i * 2) & 0x7FFF;
-    const uint32_t fog = reg32(0x358);
+    for (uint32_t i = 0; i < 32; i++) s.toon[i] = g_toon_table[i] = draw_reg16(0x380 + i * 2);
+    for (uint32_t i = 0; i < 8; i++) s.edge[i] = draw_reg16(0x330 + i * 2) & 0x7FFF;
+    const uint32_t fog = draw_reg32(0x358);
     s.fog_color = fog & 0x7FFF;
     s.fog_alpha = (fog >> 16) & 31;
-    s.fog_offset = reg16(0x35C) & 0x7FFF;
+    s.fog_offset = draw_reg16(0x35C) & 0x7FFF;
     s.fog_shift = (s.disp3d >> 8) & 15;
-    for (uint32_t i = 0; i < 32; i++) s.fog_table[i] = memory().io[0x360 + i];
+    std::copy_n(draw_io(0x360), 32, s.fog_table);
 
-    g_texture_vram = &vram_view(VramArea::Texture);
-    g_palette_vram = &vram_view(VramArea::TexPalette);
+    g_texture_vram = &draw_vram(VramArea::Texture);
+    g_palette_vram = &draw_vram(VramArea::TexPalette);
     g_tris.clear();
     if (!list.empty()) {
         BandPool& pool = band_pool();
@@ -3676,40 +3520,91 @@ void ensure_native() {
     g_native_renders++;
 }
 
-// Renders the in-between frame right at the swap rather than at the next frame start along with
-// the real one: the frame the swap falls in renders nothing else, so the two renders land on
-// different frames.
-void render_tween() {
-    // Never rasterize an in-between frame when its result cannot be consumed (native x1 scale,
-    // light catch-up frame, or fast forward).
-    if (!g_tween.list_ready || g_scale_wanted <= 1 || host_fast_forward() || host_light_frame()) {
-        g_tween.list_ready = false;
-        return;
+bool tween_shown() { return g_tween_shown; }
+
+// The polygons of the picture `at` of the way (0 to 1), drawn into g_tween_frame or the backend's slot 1.
+// Culled, clipped and sorted as the game's own are.
+bool render_tween(const between::Frame& from, const between::Frame& to, const between::Plan& plan, double at) {
+    Tween& tw = g_tween;
+    // Never drawn when it cannot be shown (native x1 scale, light catch-up frame, or fast forward).
+    if (g_scale_wanted <= 1 || host_fast_forward() || host_light_frame()) return false;
+    tw.list.clear();
+    for (size_t i = 0; i < to.objects.size(); i++) {
+        const between::Object& object = to.objects[i];
+        for (uint32_t k = 0; k < object.count; k++) {
+            const between::Poly& p = to.polys[object.first + k];
+            Vertex verts[10];
+            for (int v = 0; v < p.count; v++) {
+                const between::Vertex b = between::between_vertex(from, to, plan, i, k, v, at);
+                std::copy(b.clip, b.clip + 4, verts[v].clip);
+                std::copy(b.rgb, b.rgb + 3, verts[v].rgb);
+                verts[v].u = b.u;
+                verts[v].v = b.v;
+            }
+            Dropped why;
+            if (!clip_and_project(tw.list, verts, p.count, p.attr, p.teximage, p.palette, {p.vp[0], p.vp[1], p.vp[2], p.vp[3]},
+                                  to.margin, why))
+                continue;
+            tw.list.back().host_tex = p.host_tex;
+            tw.list.back().w_depth = to.w_depth;
+        }
     }
+    sort_into(tw.list, to.manual, tw.sorted);
+    g_tween_shown = false;
+    tw.drawn_textures = draw_vram(VramArea::Texture).generation;
+    tw.drawn_palettes = draw_vram(VramArea::TexPalette).generation;
+    tw.drawn_at = at;
+    tw.rendered++;
     if (backend_draws()) {
-        if (!backend_scene(g_tween.list, g_tween.list_margin, 1)) {
-            g_tween.list_ready = false;
-            return;
+        if (!backend_scene(tw.sorted, to.margin, 1)) {
+            gpu3d_backend_failed();  // the frame on screen was the backend's: the processor draws it again
+            return false;
         }
         g_tween_scale = g_scale_wanted;
-        g_tween_margin = g_tween.list_margin;
-        g_tween.rendered++;
-        if (g_gpu3d_compare) {
-            std::swap(gx.frozen, g_tween.list);
-            render_frame(g_tween.list_margin);
-            std::swap(gx.frozen, g_tween.list);
-            std::swap(g_tween_frame, g_back);
-        }
-        return;
+        g_tween_margin = to.margin;
+        if (!g_gpu3d_compare) return true;
     }
-    std::vector<Polygon> real = std::move(gx.frozen);  // rendered at the next frame start
-    gx.frozen = std::move(g_tween.list);
-    render_frame(g_tween.list_margin);
+    // The size and the depth of the game's own frame are put back: the marks of the players online are hidden by it.
+    const int scale = g_scale, margin = g_margin, width = g_width, height = g_height;
+    const bool w_depth = g_last_w_depth;
+    std::swap(g_depth, g_tween_depth);
+    std::vector<Polygon> real = std::move(gx.frozen);
+    gx.frozen = std::move(tw.sorted);
+    render_frame(to.margin);
+    tw.sorted = std::move(gx.frozen);
     gx.frozen = std::move(real);
     std::swap(g_tween_frame, g_back);
     g_tween_scale = g_scale;
     g_tween_margin = g_margin;
-    g_tween.rendered++;
+    std::swap(g_depth, g_tween_depth);
+    g_scale = scale, g_margin = margin, g_width = width, g_height = height;
+    g_last_w_depth = w_depth;
+    return true;
+}
+
+// The 3D frame that was frozen is on screen from this DS frame on: its pair takes over.
+void tween_frame_start() {
+    Tween& tw = g_tween;
+    if (!tw.pending) {  // sent while the option was off
+        tw.has_to = false;
+        tw.span = 0;
+        return;
+    }
+    tw.pending = false;
+    std::swap(tw.plan, tw.next_plan);
+    const int was = tw.from;
+    tw.from = tw.to;
+    tw.to = tw.next;
+    tw.next = was;
+    const uint64_t span = tw.clock - tw.since;
+    tw.span = tw.has_to && tw.plan.usable && span <= uint64_t(kLongestSpan) ? int(span) : 0;
+    tw.since = tw.clock;
+    tw.has_to = true;
+    // Drawn at the swap, before the textures or the way there changed: drawn again.
+    if (tw.drawn_at >= 0 && (tw.drawn_textures != vram_view(VramArea::Texture).generation ||
+                             tw.drawn_palettes != vram_view(VramArea::TexPalette).generation))
+        tw.drawn_at = -1;
+    if (tw.span && !(tw.span == 1 && tw.step == 1)) hold_inputs();
 }
 
 // Savestate helpers: plain values and vectors of plain values, in order.
@@ -4032,19 +3927,19 @@ void release_tween_frame() {
     g_tween_shown = false;
     g_tween_scale = 0;
     g_tween_margin = 0;
+    g_tween.drawn_at = -1;
 }
 
 void release_tween_buffers() {
     release_tween_frame();
-    std::vector<Polygon>{}.swap(g_tween.list);
-    std::vector<uint32_t>{}.swap(g_tween.blended);
-    std::vector<uint32_t>{}.swap(g_tween.log);
-    std::vector<uint32_t>{}.swap(g_tween.prev_log);
-    std::vector<Segment>{}.swap(g_tween.seg_old);
-    std::vector<Segment>{}.swap(g_tween.seg_cur);
-    std::unordered_map<uint64_t, int>{}.swap(g_tween.seg_balance);
-    std::vector<uint8_t>{}.swap(g_tween.seg_pairable);
-    std::vector<uint16_t>{}.swap(g_tween.lcs);
+    Tween& tw = g_tween;
+    std::vector<uint32_t>{}.swap(g_tween_depth);
+    std::vector<Polygon>{}.swap(tw.list);
+    std::vector<Polygon>{}.swap(tw.sorted);
+    for (between::Frame& f : tw.frames) f = {};
+    g_between_new = {};
+    tw.planner = {};
+    g_held = {};
 }
 
 void gpu3d_set_interpolate(bool on) {
@@ -4108,8 +4003,8 @@ void gpu3d_set_swap_hook(Gpu3dSwapHook hook) { g_swap_hook = hook; }
 uint16_t gpu3d_host_texture_capture(uint32_t teximage, uint32_t palette, uint64_t* hash_out) {
     const uint32_t format = tex_format(teximage);
     if (format == 0 || format == 5) return 0;  // none, or 4x4-compressed (not needed)
-    g_texture_vram = &vram_view(VramArea::Texture);
-    g_palette_vram = &vram_view(VramArea::TexPalette);
+    g_texture_vram = &draw_vram(VramArea::Texture);
+    g_palette_vram = &draw_vram(VramArea::TexPalette);
     const int32_t w = tex_width(teximage), h = tex_height(teximage);
     if (w * h > 64 * 64) return 0;
     std::vector<Texel> texels(size_t(w) * h);
@@ -4199,6 +4094,7 @@ bool gpu3d_clone_pending_polygon(size_t index, const int32_t clip_delta[4], cons
     emit_polygon_as(verts, n, attr, tex, src.palette);
     if (gx.building.size() == before) return false;
     gx.building.back().host_tex = host_tex;
+    if (const uint32_t of = g_between_of.back(); of && of <= g_between_new.polys.size()) g_between_new.polys[of - 1].host_tex = host_tex;
     return true;
 }
 
@@ -4211,6 +4107,13 @@ bool gpu3d_retexture_pending_polygon(size_t index, const float* u, const float* 
         p.vert[i].v = v[i];
     }
     p.host_tex = host_tex;
+    if (const uint32_t of = index < g_between_of.size() ? g_between_of[index] : 0; of && of <= g_between_new.polys.size()) {
+        between::Poly& kept = g_between_new.polys[of - 1];
+        if (kept.count == p.count) {  // not clipped: the same corners
+            for (uint32_t i = 0; i < kept.count; i++) g_between_new.verts[kept.first + i].u = u[i], g_between_new.verts[kept.first + i].v = v[i];
+            kept.host_tex = host_tex;
+        }
+    }
     return true;
 }
 
@@ -4322,20 +4225,55 @@ static bool backend_frame_start() {
     g_backend_front = true;
     g_scale = g_scale_shown = g_scale_wanted;
     g_margin = g_margin_shown = g_frozen_margin;
-    g_tween_shown = g_tween.list_ready && g_tween_scale == g_scale_shown && g_tween_margin == g_margin_shown;
-    g_tween.list_ready = false;
     g_native_stale = true;
     // The display capture armed for this frame reads the 3D: drawn now, with the same textures.
     if (reg32(0x64) & 0x80000000u) ensure_native();
     return true;
 }
 
+static void draw_front(bool due);
 static bool page_over_scene(const std::vector<Polygon>& list);
 static bool nothing_beside(const std::vector<Polygon>& list);
 
 void gpu3d_frame_start() {
     g_tween_shown = false;
-    if (!gx.render_due) return redraw_light_front();
+    g_tween.clock++;
+    const bool due = gx.render_due;
+    if (due && tween_enabled()) tween_frame_start();
+    draw_front(due);
+    if (tween_enabled()) gpu3d_show_between(g_tween.offset);
+}
+
+void gpu3d_set_between_step(double step, double offset, double next_offset) {
+    g_tween.step = step;
+    g_tween.offset = offset;
+    g_tween.next_offset = next_offset;
+}
+
+bool gpu3d_show_between(double offset) {
+    Tween& tw = g_tween;
+    g_tween_shown = false;
+    if (!tw.span || !tw.has_to || g_scale_shown <= 1 || !tween_enabled() || host_light_frame() || host_fast_forward()) return false;
+    const double at = tween_progress(tw.since, tw.clock, offset, tw.span);
+    if (at > 0.995) return false;
+    if (std::fabs(at - tw.drawn_at) > 0.005 || g_tween_scale != g_scale_shown || g_tween_margin != g_margin_shown) {
+        const uint64_t start = SDL_GetTicksNS();
+        g_use_held = g_held.valid;
+        const bool drawn = render_tween(tw.frames[tw.from], tw.frames[tw.to], tw.plan, at);
+        g_use_held = false;
+        gpu_add_scaled_work(SDL_GetTicksNS() - start, false);
+        if (!drawn) return false;
+    }
+    g_tween_shown = g_tween_scale == g_scale_shown && g_tween_margin == g_margin_shown;
+    return g_tween_shown;
+}
+
+bool gpu3d_between_on() { return tween_enabled(); }
+
+double gpu3d_between_shown() { return g_tween_shown ? g_tween.drawn_at : 1; }
+
+static void draw_front(bool due) {
+    if (!due) return redraw_light_front();
     gx.render_due = false;
     if (g_frame_dump_3d) g_frame_dump_3d();
     g_page_shown = g_frozen_margin > 0 && page_over_scene(gx.frozen);  // its textures are the game's now
@@ -4359,10 +4297,6 @@ void gpu3d_frame_start() {
     std::swap(g_front, g_back);  // the next render clears and redraws the whole back buffer
     g_scale_shown = g_scale;
     g_margin_shown = g_margin;
-    // The in-between frame (rendered at the swap, render_tween) is shown first.
-    g_tween_shown = g_tween.list_ready && g_tween_scale == g_scale_shown && g_tween_margin == g_margin_shown &&
-                    g_scale_shown > 1;
-    g_tween.list_ready = false;
     g_backend_front = g_native_stale = false;
     sample_native(g_front, g_scale, g_width, g_margin);
 }
@@ -4430,7 +4364,8 @@ uint64_t gpu3d_native_renders() { return g_native_renders; }
 
 void gpu3d_backend_failed() {
     g_backend = nullptr;
-    g_tween_shown = g_tween.list_ready = false;
+    g_tween_shown = false;
+    g_tween.drawn_at = -1;
     if (g_backend_front) draw_front_list();
 }
 
@@ -4438,7 +4373,8 @@ void gpu3d_set_backend(Gpu3dBackend* backend) {
     if (backend == g_backend) return;
     if (!backend) return gpu3d_backend_failed();
     g_backend = backend;
-    g_tween_shown = g_tween.list_ready = false;
+    g_tween_shown = false;
+    g_tween.drawn_at = -1;
     // The frame on screen was drawn by the processor: the backend gets its pixels.
     if (!g_backend->scene(0, scene_of_pixels(g_front, g_scale_shown, g_margin_shown))) g_backend = nullptr;
 }
@@ -4665,7 +4601,7 @@ size_t gpu3d_buffer_capacity_bytes() {
            g_coverage.capacity() * sizeof(Coverage) + g_translucent_id.capacity() +
            g_spare_depth.capacity() * sizeof(uint32_t) + g_spare_flags.capacity() * sizeof(uint16_t) +
            g_spare_coverage.capacity() * sizeof(Coverage) + g_spare_translucent_id.capacity() +
-           g_tween.lcs.capacity() * sizeof(uint16_t);
+           g_tween_depth.capacity() * sizeof(uint32_t);
 }
 
 Gpu3dTweenStats gpu3d_tween_stats() {
@@ -4673,7 +4609,7 @@ Gpu3dTweenStats gpu3d_tween_stats() {
             g_tween.rendered,
             g_tween.skipped,
             g_tween.paused,
-            g_tween.log.size() + g_tween.prev_log.size(),
+            g_tween.frames[0].verts.size() + g_tween.frames[1].verts.size() + g_tween.frames[2].verts.size(),
             g_tween_frame.capacity_bytes(),
             g_tween_shown};
 }

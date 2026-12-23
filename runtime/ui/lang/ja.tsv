@@ -276,8 +276,8 @@ How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them sl
 Pixels	ピクセル
 Redrawn	描き直し
 Soft	ソフト
-3D at 60 fps	3D を 60 fps で
-Adds in-between frames so the 3D moves at 60 frames per second instead of 30, one frame later. Needs a 3D resolution above DS original.	中間フレームを加えて、3D を毎秒30ではなく60フレームで動かします（1フレーム遅れ）。3D 解像度が DSオリジナルより上のときだけ。
+Smooth 3D	なめらかな 3D
+Adds in-between pictures so the 3D moves at your screen's refresh rate (60, 120, 144 Hz) instead of 30 times a second, a moment later. Needs a 3D resolution above DS original.	中間フレームを加えて、3D を毎秒30回ではなく画面のリフレッシュレート（60、120、144 Hz）で動かします（わずかに遅れます）。3D 解像度が DSオリジナルより上のときだけ。
 Texture smoothing	テクスチャスムージング
 Blends the pixels of the pictures on the 3D, which the DS did not do. Needs a 3D resolution above DS original.	3D に貼られた画像のピクセルをなめらかにします（DS にはない処理）。3D 解像度が DSオリジナルより上のときだけ。
 How the game shows its picture through your graphics card; Auto picks Direct3D 12 or Vulkan when it can. Used when the game starts.	グラフィックカードでの画像の表示方法。自動は可能ならDirect3D 12かVulkanを選びます。ゲーム起動時に使われます。

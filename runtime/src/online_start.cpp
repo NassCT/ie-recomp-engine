@@ -136,6 +136,10 @@ void open_world(Cpu& c) {
         versus_open_lobby(c);
         return;
     }
+    if (versus_away()) {  // the match was called off since this game was put back: the player's own moment comes, not a new start
+        black_screens(c);
+        for (;;) call(c, g_at.wait_vblank_fn);
+    }
     // The server's state when it holds the game, else the save the launcher brought.
     const OnlineSessionStart how = online_session_start([&] { call(c, g_at.wait_vblank_fn); });
     const std::vector<uint8_t>& image = card_save_data();

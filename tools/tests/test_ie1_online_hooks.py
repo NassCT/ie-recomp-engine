@@ -470,7 +470,7 @@ class Ie1OnlineHooksTest(unittest.TestCase):
         self.assertIn("if (online || ghost_test_mode()) gpu3d_set_swap_hook(remote_players_swap_hook);", body)
         self.assertEqual(host_src.count("gpu3d_set_swap_hook("), 1)
         gpu_src = (ROOT / "runtime" / "src" / "gpu3d.cpp").read_text(encoding="utf-8")
-        self.assertIn("if (g_swap_hook && !gx.building.empty()) g_swap_hook(tween_replaying());", gpu_src)
+        self.assertIn("if (g_swap_hook && !gx.building.empty()) g_swap_hook();", gpu_src)
 
 
     def test_host_online_fair_play_static_guards(self) -> None:
