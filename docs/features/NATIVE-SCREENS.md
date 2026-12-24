@@ -102,7 +102,12 @@ the field, at the window's resolution, and the small screen goes away:
   shoot-out (state 0x29 of the play screen: which one is told by the parts the match has, `kMatch` + 0x232, `next_part`) or
   full time (0x2B). Then « Victory! », « Defeat » or « Draw », for as long as the DS draws its own (a picture of 192×64);
   the score tells which.
-  When the ball is out, the score and the map stay instead of the DS's board; the choice of a penalty is still the DS's.
+  When the ball is out, the score and the map stay instead of the DS's board;
+- at a **penalty** and in the **shoot-out** (`kPensClass`, the same steps in a match: state 0xF): the goal in perspective with its five
+  zones, taken with the direction and A or with the mouse, the shooter and the goalkeeper on their plates, and at the top
+  left the kicks of both teams, scored or not. The board of the DS (`kKicksClass`) counts a goal only once the scene has faded:
+  the display adds it as soon as the scene writes it, never before. The DS's goal, its zones and its board are left out
+  (`hide_goal`);
 
 - at the **placement** before a kick and at the **time-out**: the score, the map and ours who are tired as in play, what the
   game says under the score (red when the match cannot start yet: nobody near the ball, someone too close to it, or in the penalty
@@ -121,14 +126,19 @@ the arrow at the edge is only for those further out.
 
 The match itself is the game's: the display reads its memory each picture and writes nothing. The direction, A, B or a
 click choose, and the game's own button is then pressed, on its page of techniques if need be (`button_play.cpp`). What
-the DS does not tell is not shown: the rival's command, the odds, a result before its scene. Penalties
-stay the DS's, as does everything online or in a saved goal watched again. The DS's band of crests and advantages is left out during a choice: the plates have it,
+the DS does not tell is not shown: the rival's command, the odds, a result before its scene. What stays
+the DS's: everything online or in a saved goal watched again. The DS's band of crests and advantages is left out during a choice: the plates have it,
 from its first picture on: the DS's screen changes its board for the two players half a second later, so the plates take them
 from the game's own list of duels and shots until then.
 
 The placement is another screen (class `0x0216A600` in IE1, `0x0216D7E0` in IE2; +8 its state: 7 the view of the two teams, 9
 free; +0x14 the player held), and so is the time-out (`0x02168CD0`, `0x0216BC90`; 7 free). Their texts are pictures, told by their
 numbers in the bottom screen's layout (0x11 to 0x13 the three reasons).
+
+**The order of the shooters** is a page of its own (`native_order.cpp`, `order_page.h`; class `0x02168198` in IE1, `0x0216B118`
+in IE2): the first five as large cards, the six others, who shoot only while the scores stay level, below. A or a click takes a
+player and the next one changes places with him, B lets him go, the mouse can also drag him, Start begins. The page
+calls the DS screen's own routines (its keys `0x02167988`, `0x0216A908`), so the order is the one the game keeps (+0x70).
 
 `native_match.cpp` reads, `match_choice.h` knows the states, `match_hud.h` draws with the pages' kit, `match_plan.h`
 places. With a window, `shot` and the tests' BMPs show the display over the field.

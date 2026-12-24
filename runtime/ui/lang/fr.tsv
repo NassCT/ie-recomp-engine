@@ -1225,6 +1225,12 @@ Map of the town	Plan de la ville
 Stay here	Rester ici
 Go there	Y aller
 Alpine	Alpin
+Choose where to dive	Choisis où plonger
+Choose where to shoot	Choisis où tirer
+Choose the order of the shooters.	Choisis l'ordre des tireurs.
+The first five	Les cinq premiers
+If the scores are still level	En cas d'égalité ensuite
+Start the shoot-out	Commencer les tirs au but
 The team's crest	L'écusson de l'équipe
 Team's name	Nom de l'équipe
 Use this name and this crest?	Utiliser ce nom et cet écusson ?
@@ -1257,10 +1263,10 @@ Nobody has asked you for a friendly match yet.	Personne ne t'a encore proposé d
 Beaten: %d of %d	Battues : %d sur %d
 Free place	Place libre
 New member	Nouveau membre
-Your club	Votre club
-The club is full: choose who leaves	Le club est plein : choisissez qui part
+Your club	Ton club
+The club is full: choose who leaves	Le club est plein : choisis qui part
 Cannot leave the club	Ne peut pas quitter le club
-Plays in your team	Joue dans votre équipe
+Plays in your team	Joue dans ton équipe
 In the reserve	Dans la réserve
 There is room in the club: nobody has to leave.	Il y a de la place dans le club : personne ne doit partir.
 Add to the club	Ajouter au club

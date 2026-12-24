@@ -30,6 +30,7 @@ enum class MatchScene {
     Place,    // before a kick: our players can be moved
     Timeout,  // the game waits for instructions
     Scene,    // a 3D scene or a goal's replay: only what comes out of it, and the DS's small screen is not over it
+    Pens,     // the shoot-out: the kicks, whose turn it is, the zone to choose
 };
 
 // Why a command cannot be taken now, from the game's own check.
@@ -89,6 +90,21 @@ struct MatchGoal {
     StatsGoal by;
 };
 
+// A penalty: the goal to aim at or to protect and its zones, on the bottom screen (pixels), and the kicks of a shoot-out.
+struct MatchZone {
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    bool lit = false;  // the one under the stylus or the cursor
+};
+struct MatchPens {
+    bool on = false;       // the shoot-out: the kicks are known
+    int kicks[2][5] = {};  // 0 to come, 1 scored, 2 missed
+    int scored[2] = {};
+    int turn = -1;  // whose kick it is now, -1 between two of them
+    bool choosing = false, protect = false;
+    MatchZone goal;
+    std::vector<MatchZone> zones;
+};
+
 // What is written across the picture: at a whistle what follows, or that the match is over; then how it ends.
 enum class MatchBanner { None, HalfTime, NormalTime, ExtraHalf, ShootOut, FullTime, Won, Lost, Drawn };
 
@@ -132,6 +148,7 @@ struct MatchView {
     MatchTag says;  // what a player says in play (`name`; empty: nobody speaks), x and y the top of his head
     MatchResult result;
     MatchGoal goal;
+    MatchPens pens;
 };
 
 void native_match_enable(bool on);
@@ -139,6 +156,7 @@ bool native_match_enabled();
 void native_match_install_hooks();
 // The display to draw now; false: the DS's own screens stay.
 bool native_match_view(MatchView& out);
+void native_match_forget();  // another state of the game was loaded
 // Areas: the first command, those of the confirmation, the first of the four powers.
 constexpr int kMatchFirst = 0x27, kMatchOk = 2, kMatchBack = 3, kMatchPower = 0x23;
 void native_match_press(int area);  // a click on a command

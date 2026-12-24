@@ -87,6 +87,7 @@ void button_play_install_hooks() {}  // button_play.cpp: no buttons in these tes
 void native_match_install_hooks() {}  // native_match.cpp: the same
 void native_prematch_install_hooks() {}  // native_prematch.cpp: the same
 void native_stats_install_hooks() {}  // native_stats.cpp: the same
+void native_order_install_hooks() {}  // native_order.cpp: the same
 void native_gains_install_hooks() {}  // native_gains.cpp: the same
 void native_pages_install_hooks() {}  // native_game.cpp: no screen of the game in these tests
 void control_words_install_hooks() {}  // control_words.cpp: no words of the games in these tests

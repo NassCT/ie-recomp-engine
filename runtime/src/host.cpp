@@ -6970,7 +6970,7 @@ bool page_event(const SDL_Event& ev) {
 }
 
 // What each page shows: one line per page here, in read_page and in show_page.
-using PageView = std::variant<std::monostate, TeamView, ItemsView, EquipView, TechView, ShopView, TrainView, ScoutView, FormationView, PrematchView, AnnounceView, StatsView, GainsView, IndexView, BlogView, RecordsView, TallyView, BinderView, BracketView, SaveView, RelationsView, EmblemView, ShirtsView, FriendlyView, JoinView, NameView, TitleView, GalleryView, TravelView, HelpView, FieldMenuView, ExtrasView, OsakaView>;
+using PageView = std::variant<std::monostate, TeamView, ItemsView, EquipView, TechView, ShopView, TrainView, ScoutView, FormationView, PrematchView, AnnounceView, StatsView, OrderView, GainsView, IndexView, BlogView, RecordsView, TallyView, BinderView, BracketView, SaveView, RelationsView, EmblemView, ShirtsView, FriendlyView, JoinView, NameView, TitleView, GalleryView, TravelView, HelpView, FieldMenuView, ExtrasView, OsakaView>;
 
 bool read_page(PageView& view) {
     if (native_team_view(view.emplace<TeamView>())) return true;
@@ -6984,6 +6984,7 @@ bool read_page(PageView& view) {
     if (native_prematch_view(view.emplace<PrematchView>())) return true;
     if (native_announce_view(view.emplace<AnnounceView>())) return true;
     if (native_stats_view(view.emplace<StatsView>())) return true;
+    if (native_order_view(view.emplace<OrderView>())) return true;
     if (native_gains_view(view.emplace<GainsView>())) return true;
     if (native_index_view(view.emplace<IndexView>())) return true;
     if (native_blog_view(view.emplace<BlogView>())) return true;
@@ -7035,6 +7036,7 @@ int show_page(const PageView& view) {
     if (const PrematchView* teams = std::get_if<PrematchView>(&view)) return ui::prematch_page(g_app.config, g_video.renderer, *teams, g_page.mouse);
     if (const AnnounceView* announce = std::get_if<AnnounceView>(&view)) return ui::announce_page(g_app.config, *announce, g_page.mouse);
     if (const StatsView* stats = std::get_if<StatsView>(&view)) return ui::stats_page(g_app.config, g_video.renderer, *stats, g_page.mouse);
+    if (const OrderView* order = std::get_if<OrderView>(&view)) return ui::order_page(g_app.config, g_video.renderer, *order, g_page.mouse);
     if (const GainsView* gains = std::get_if<GainsView>(&view)) return ui::gains_page(g_app.config, g_video.renderer, *gains, g_page.mouse);
     if (const IndexView* index = std::get_if<IndexView>(&view)) return ui::index_page(g_app.config, g_video.renderer, *index, g_page.mouse);
     if (const BlogView* blog = std::get_if<BlogView>(&view)) return ui::blog_page(g_app.config, g_video.renderer, *blog, g_page.mouse);
@@ -7323,7 +7325,7 @@ void match_tick() {
     g_match.shown = !g_app.headless && native_match_view(view) && !card_over_game();
     g_match.view = std::move(view);
     DialogueView talk;  // the story speaks during a match: its box is where the two plates go
-    if (g_match.shown && g_match.view.scene == MatchScene::Play && dialogue_view(talk)) g_match.view.side[0].clear(), g_match.view.side[1].clear();
+    if (g_match.shown && (g_match.view.scene == MatchScene::Play || g_match.view.scene == MatchScene::Pens) && dialogue_view(talk)) g_match.view.side[0].clear(), g_match.view.side[1].clear();
     if (!g_match.shown) g_match.mouse = {};
 }
 
@@ -7376,6 +7378,12 @@ void draw_match_hud() {
             b.x0 = place.x + (b.x0 + margin) * sx, b.x1 = place.x + (b.x1 + margin) * sx;
             b.y0 = place.y + b.y0 * sy, b.y1 = place.y + b.y1 * sy;
         }
+        const auto placed = [&](MatchZone& z) {
+            z.x0 = place.x + (z.x0 + margin) * sx, z.x1 = place.x + (z.x1 + margin) * sx;
+            z.y0 = place.y + z.y0 * sy, z.y1 = place.y + z.y1 * sy;
+        };
+        placed(view.pens.goal);
+        for (MatchZone& z : view.pens.zones) placed(z);
         if (view.field_w > 0) {
             const float more = float(std::max(0, g_video.margin[1])) / view.field_w;
             view.seen[0] -= more, view.seen[2] += more;
@@ -7533,10 +7541,11 @@ void draw_imgui_overlays() {
     if (button_play_on() && !g_replay.active && !page && !choosing) {
         ButtonHint list[4];
         // Our dialogue box shows its own key, where they would be.
-        const bool told = g_match.shown && g_match.view.told;  // the match's display has them
+        const bool told = g_match.shown && (g_match.view.told || g_match.view.scene == MatchScene::Pens || g_match.view.pens.on || gpu2d_light() <= 0);  // the match's display has them, or nothing is on the screen
         for (int i = 0, n = g_dialogue.shown || told ? 0 : button_play_hints(list, 4); i < n; i++) hints.emplace_back(list[i].button, list[i].text);
         int tx, ty;
-        if (button_play_marker(tx, ty)) {
+        const bool pens = g_match.shown && g_match.view.scene == MatchScene::Pens;  // the game marks the shooter
+        if (!pens && button_play_marker(tx, ty)) {
             for (const bool twice : {false, true}) {
                 SDL_FRect r;
                 if (!screen_rect(1, r, twice)) continue;
@@ -7546,8 +7555,8 @@ void draw_imgui_overlays() {
             }
         }
     }
-    // The match's display lights its own button.
-    const bool chosen = g_match.shown && std::any_of(g_match.view.buttons.begin(), g_match.view.buttons.end(), [](const MatchButton& b) { return b.chosen; });
+    // The match's display lights its own button; nothing is lit on a black picture.
+    const bool chosen = g_match.shown && (gpu2d_light() <= 0 || std::any_of(g_match.view.buttons.begin(), g_match.view.buttons.end(), [](const MatchButton& b) { return b.chosen; }));
     std::vector<std::array<float, 5>> cursors;  // x, y, width, height, scale: the command under the cursor
     if (int cx, cy, cw, ch; button_play_on() && !g_replay.active && !page && !choosing && !chosen && button_play_cursor(cx, cy, cw, ch)) {
         for (const bool twice : {false, true}) {
@@ -9686,6 +9695,8 @@ void after_savestate() {
         native_pages_forget();
         native_prematch_forget();
         native_gains_forget();
+        native_match_forget();
+        native_order_forget();
         lose_page_mouse();
         g_small.restart();
         // The game jumped elsewhere: queued sound would play over it, and the recording can no

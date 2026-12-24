@@ -119,7 +119,8 @@ the shifts below and were not played.
 screens, the small battles, the practice match, then the 11-a-side match against 帝国 to the next chapter: placement,
 kick-off, passes, runs, duels (command and technique), shots, time-out, half time, replay menu, statistics. The shop
 and the travel map take the game's own buttons. Penalties, for the shooter and the keeper, were seen with the test
-mod `all_penalties.c`. Not met: a shoot-out, extra time.
+mod `all_penalties.c`. In the shoot-out the state 4 is not the ball in play but the wait before a kick: a kick asked for
+there blocked the game for good, so the buttons do nothing then. Not met: extra time.
 
 What the Japanese build does differently, handled by the module:
 

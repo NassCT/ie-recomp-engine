@@ -260,19 +260,30 @@ int keys_before(IeHookCall* call, void*) {
 
 uint32_t second_scene(const Page& page) { return page.second == ~0u ? page.scene : page.second; }
 
-// The game asks for a scene that has a page: the page instead. It asks for the first screen, then for the second, where
-// a page only follows its own: some screens of the menu are also the second one of a scene that has no page.
+// Where the manager keeps the scene asked for on a screen; 0: none.
+uint32_t scene_coming(uint32_t manager, uint32_t screen) {
+    const uint32_t way = rd32(manager + 8 + 4 * screen);  // 1: a level more, 2: a level less
+    const uint32_t depth = rd32(manager + 0x18u + 4 * screen) + (way == 1) - (way == 2);
+    return depth < 4 ? manager + 0x28u + depth * 0x18u + 12 * screen : 0;
+}
+
+// The game asks for a scene that has a page: the page instead. It asks for the first screen, then for the second, or
+// the other way round. The second screen only follows its own page: some screens of the menu are also the second one of a
+// scene that has no page.
 int scene_before(IeHookCall* call, void*) {
     const uint32_t manager = scenes();
     if (!pages_on() || call->args[0] != manager) return IE_HOOK_CONTINUE;
     uint32_t& asked_for = reinterpret_cast<Cpu*>(call->cpu)->r[2];
     if (call->args[1] == 0) {
-        for (const Page* page : kPages)
-            if (call->args[2] == page->scene && page->wanted()) asked_for = page->scene | kOurs;
+        for (const Page* page : kPages) {
+            if (call->args[2] != page->scene || !page->wanted()) continue;
+            asked_for = page->scene | kOurs;
+            const uint32_t other = scene_coming(manager, 1);  // IE1's recruiting menu asks for the second screen before the first
+            if (!page->alone && rd8(manager + 5) && other && rd32(other) == second_scene(*page)) wr32(other, asked_for);
+        }
         return IE_HOOK_CONTINUE;
     }
-    const uint32_t way = rd32(manager + 8), depth = rd32(manager + 0x18u) + (way == 1) - (way == 2);  // a level more, a level less
-    const uint32_t first = depth < 4 ? rd32(manager + 0x28u + depth * 0x18u) : 0;
+    const uint32_t coming = scene_coming(manager, 0), first = coming ? rd32(coming) : 0;
     for (const Page* page : kPages)
         if (first == (page->scene | kOurs) && !page->alone && call->args[2] == second_scene(*page)) asked_for = first;
     return IE_HOOK_CONTINUE;

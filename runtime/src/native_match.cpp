@@ -55,8 +55,14 @@ constexpr int kPlaceOverlay = per_game(61, 66), kTimeoutOverlay = per_game(60, 6
 constexpr uint32_t kPlaceShows = 7, kPlaceFree = 9, kPlaceHeld = 0x14, kTimeoutFree = 7;
 // The 3D scene after a choice. The DS's other screen still has the players, or the board after a goal.
 constexpr uint32_t kSceneClass = per_game(0x0212A048u, 0x0212AE5Cu);
+// The shoot-out: the field under the stylus, another class than the play screen's with the same states, and the board of
+// the kicks: +0x10 what each side has scored, +0x1C five bytes for ours then theirs, 0 to come, 1 scored, 2 missed.
+constexpr uint32_t kPensClass = per_game(0x0212A27Cu, 0x0212B090u), kKicksClass = per_game(0x02171330u, 0x02174A50u);
+constexpr int kKicksOverlay = per_game(85, 92);
+constexpr uint32_t kKicksScored = 0x10, kKicksFirst = 0x1C;
 constexpr uint32_t kBusy = per_game(0x020C4FA0u, 0x020C49A0u) + 4;      // the story's box has the screen
 constexpr uint32_t kLayout = per_game(0x020C9BC0u, 0x020C9300u) + 0x24;  // the bottom screen's pictures: 48 of 0x3C bytes
+constexpr int kGoal = 0x1D;      // the goal of a penalty; its five zones follow
 constexpr int kPlaceWhy = 0x11;  // the first of the three pictures that say why the match cannot start
 constexpr uint32_t kChosen = per_game(0x42C, 0x42E), kPower = kChosen + 2;  // in the play screen's object: the command to confirm, the power of the shot (1 to 4)
 constexpr uint32_t kPlayUpdate = per_game(0x02106F64u, 0x021075F8u);
@@ -302,9 +308,15 @@ struct Scene {
 } g_scene;
 // « Victory! », « Defeat » or « Draw » after the last whistle, one picture that the display puts on its own band.
 struct End {
-    bool own = false;
+    bool own = false, over = false;  // over: the last whistle has gone
     int left = 0;  // as for `g_scene`
 } g_end;
+// The kick being taken in the shoot-out: whose place, and how many kicks his side had taken and scored before it.
+struct Kick {
+    int place = -1, side = 0, taken = 0, scored = 0;
+    bool goal = false;  // « GOAL » has been written; the board counts it once the scene is over
+    bool scene = false;  // it is being shown: once the field is back it is over, the board says nothing of a sixth one missed
+} g_kick;
 constexpr int kSceneStays = 5, kGoalWaits = 60;  // the game writes down who scored a little after « GOAL »
 // How long the display stays between two screens of a match, while the game fades out and loads the next (frames).
 constexpr int kBetween = 60;
@@ -315,6 +327,11 @@ uint32_t top_object(bool& players) {
     const uint32_t top = object(1), cls = top ? rd32(top) : 0;
     players = cls == kPlayersClass || cls == kShotClass || cls == kBlockClass;
     return players || cls == kBoardClass ? top : 0;
+}
+
+uint32_t kicks_board() {
+    const uint32_t top = object(1);
+    return top && rd32(top) == kKicksClass && overlay_at(kKicksClass) == kKicksOverlay ? top : 0;
 }
 
 // The display shows the commands now: the only time the DS's own are left out of the picture.
@@ -355,8 +372,29 @@ MatchBanner whistle(uint32_t state) {
     }
     return MatchBanner::None;
 }
+// The shoot-out's field, updated by the play screen's own routine; whether its goal and its line of text are up.
+uint32_t pens_object() {
+    const uint32_t o = object(0);
+    return o && rd32(o) == kPensClass && overlay_at(kPensClass) == 1 && !rd8(kClock + 0x1Au) ? o : 0;
+}
+// As `view_pens` and `view_penalty` do: the DS's own is never left out with nothing in its place.
+bool aiming(uint32_t pens) {
+    bool players;
+    if (rd32(pens + 8) != match_choice::kPenalty || !player_at(int32_t(rd32(kBall + 0x4Cu)))) return false;
+    if (!kicks_board() && (rd32(kBusy) || !top_object(players))) return false;
+    for (uint32_t i = 0, e = kLayout; i < 48; i++, e += 0x3C)
+        if (!rd8(e) && rd8(e + 1) == kGoal && rd8(e + 3) < 4) return true;
+    return false;
+}
+bool pens_over(uint32_t pens) { return rd32(pens) == kPensClass && rd32(pens + 8) == match_choice::kOver && kicks_board(); }
+void hide_goal(uint32_t pens) {
+    gpu2d_hide_layers(pens && pens_over(pens) ? kWhistleLayer : pens && aiming(pens) ? kBoxLayers : 0);
+    g_end.own = pens && rd32(pens) == kPensClass && rd32(pens + 8) == match_choice::kTold && kicks_board();  // the winner, once all have shot
+}
 void hide_shown(uint32_t state) {
     bool players;
+    g_no_band = false;
+    if (state == match_choice::kPenalty) return hide_goal(g_on && !rd8(kClock + 0x1Au) ? play_object() : 0);
     g_no_band = g_on && match_choice::of_state(state) && !rd8(kClock + 0x1Au) && top_object(players);
     gpu2d_hide_layers(choosing(state) || confirming(state) ? kBoxLayers : whistle(state) != MatchBanner::None ? kWhistleLayer : 0);
 }
@@ -416,6 +454,7 @@ int play_before(IeHookCall* call, void*) {
     } else {
         g_asked = {};
         show_all();
+        if (const uint32_t pens = g_on ? pens_object() : 0) hide_goal(pens);
     }
     return IE_HOOK_CONTINUE;
 }
@@ -423,8 +462,9 @@ int play_before(IeHookCall* call, void*) {
 // The update may have left the choice, or the match: its last picture is drawn whole.
 int play_after(IeHookCall*, void*) {
     const uint32_t play = play_object();
-    if (g_on && play) hide_shown(rd32(play + 8));
-    else show_all();
+    if (g_on && play) return hide_shown(rd32(play + 8)), IE_HOOK_CONTINUE;
+    show_all();
+    if (const uint32_t pens = g_on ? pens_object() : 0) hide_goal(pens);
     return IE_HOOK_CONTINUE;
 }
 
@@ -552,9 +592,11 @@ bool view_around(MatchView& v) {
     g_between = kBetween;
     read_score(v, false);
     read_field(v);
-    v.told = !rd32(kBusy);
-    if (!v.told) return true;
+    const bool opens = state < (placing ? kPlaceShows : kTimeoutFree) || gpu2d_light() <= 0;  // black: the score and the map alone
+    v.told = !rd32(kBusy) && !opens;
+    if (rd32(kBusy)) return true;
     g_no_names = placing;
+    if (opens) return true;
     v.shown = placing && state <= kPlaceShows;
     const bool free = state == (placing ? kPlaceFree : kTimeoutFree);
     int held = -1;
@@ -585,27 +627,143 @@ bool view_around(MatchView& v) {
     return true;
 }
 
+// The kicks so far, and the one being taken until the board has it.
+void read_kicks(MatchView& v, uint32_t board) {
+    int taken[2] = {};
+    v.pens.on = true;
+    for (uint32_t side = 0; side < 2; side++) {
+        v.pens.scored[side] = std::min<int>(rd8(board + kKicksScored + 4 * side), 99);
+        for (uint32_t i = 0; i < 5; i++) {
+            v.pens.kicks[side][i] = rd8(board + kKicksFirst + 5 * side + i);
+            taken[side] += v.pens.kicks[side][i] != 0;
+        }
+    }
+    const int side = g_kick.side;
+    if (g_kick.place >= 0 && g_kick.taken == taken[side] && g_kick.scored == v.pens.scored[side]) {
+        if (!g_kick.goal) v.pens.turn = side;
+        else if (v.pens.scored[side]++; g_kick.taken < 5) v.pens.kicks[side][g_kick.taken] = 1;
+    }
+    read_match_score(v.tally);
+    for (int i = 0; i < 2; i++) v.tally.score[i] = v.pens.scored[i];
+}
+
+void read_kicker(uint32_t board) {
+    const int kicker = int32_t(rd32(kBall + 0x4Cu));
+    const uint32_t e = player_at(kicker);
+    if (!e) return;
+    const uint32_t side = ours(e) ? 0 : 1;
+    int taken = 0;
+    for (uint32_t i = 0; i < 5; i++) taken += rd8(board + kKicksFirst + 5 * side + i) != 0;
+    g_kick = {kicker, int(side), taken, rd8(board + kKicksScored + 4 * side)};
+}
+
+// Who shoots and who keeps the goal, ours on the left as everywhere.
+void read_kick(MatchView& v, int kicker) {
+    const uint32_t e = player_at(kicker);
+    if (!e) return;
+    const bool mine = ours(e);
+    v.side[mine ? 0 : 1].push_back(fighter(e, kicker));
+    for (int i = 0; i < 32; i++) {
+        const uint32_t k = player_at(i), at = k ? rd32(k + 0xE8u) : 0;
+        if (!valid(at) || (!rd32(at) && !rd32(at + 4)) || !(rd16(k + 0xF0u) & 0x80u) || ours(k) == mine) continue;
+        v.side[mine ? 1 : 0].push_back(fighter(k, -1));
+        return;
+    }
+}
+
+// The goal to aim at or to protect, where the DS draws its own: the stylus still touches the game's zones.
+void read_goal(MatchPens& pens, bool protect) {
+    for (uint32_t i = 0, e = kLayout; i < 48; i++, e += 0x3C) {
+        const int id = rd8(e + 1) - kGoal;
+        if (rd8(e) || rd8(e + 3) >= 4 || id < 0 || id > 5) continue;
+        const float x = float(int32_t(rd32(e + 0xCu))) * 8, y = float(int32_t(rd32(e + 0x10u))) * 8;
+        if (!id) {
+            pens.goal = {x, y, x + float(rd32(e + 0x14u)) * 8, y + float(rd32(e + 0x18u)) * 8};
+            pens.choosing = true, pens.protect = protect;
+            continue;
+        }
+        const auto at = [&](uint32_t o) { return float(int32_t(rd32(e + o))); };
+        pens.zones.push_back({x + at(0x1C), y + at(0x20), x + at(0x24) + 1, y + at(0x28) + 1, rd8(e + 5) != 0});
+    }
+}
+
+// The shoot-out on the field: the kicks, then the choice of a zone. Its update is the game's, all of it is in memory.
+bool view_pens(MatchView& v) {
+    const uint32_t o = pens_object();
+    if (!o) return false;
+    button_play_show(nullptr, 0);
+    show_all();
+    v.scene = MatchScene::Pens, v.dark = rd32(o + 8) < 2 ? 1 : 1 - gpu2d_light();  // 0 and 1: it opens
+    g_between = kBetween;
+    const uint32_t board = kicks_board();
+    if (!board) return true;  // the first kick: the field opens before it
+    const int kicker = int32_t(rd32(kBall + 0x4Cu));
+    if (rd32(o + 8) == match_choice::kPenalty && player_at(kicker)) {
+        read_goal(v.pens, !ours(player_at(kicker)));
+        read_kicker(board);
+        hide_goal(o);
+    } else if (g_kick.scene) {
+        g_kick = {};
+    }
+    read_kicks(v, board);
+    if (v.pens.turn >= 0 && !rd32(kBusy)) read_kick(v, g_kick.place);
+    if (pens_over(o)) v.banner = MatchBanner::FullTime, hide_goal(o);
+    else if (rd32(o + 8) == match_choice::kTold) hide_goal(o);
+    if (!g_end.own) return true;
+    const int ours = v.pens.scored[0], theirs = v.pens.scored[1];
+    if (g_end.left > 0 && !rd32(kBusy)) v.banner = ours > theirs ? MatchBanner::Won : ours < theirs ? MatchBanner::Lost : MatchBanner::Drawn;
+    return true;
+}
+
+// A penalty of the match: the same choice under the score.
+bool view_penalty(MatchView& v, uint32_t play) {
+    const int kicker = int32_t(rd32(kBall + 0x4Cu));
+    if (!player_at(kicker)) return false;
+    v.scene = MatchScene::Pens, v.dark = 1 - gpu2d_light();
+    g_between = kBetween;
+    read_score(v, false);
+    if (rd32(kBusy)) return true;
+    read_goal(v.pens, !ours(player_at(kicker)));
+    if (v.pens.choosing) read_kick(v, kicker);
+    hide_goal(play);
+    return true;
+}
+
 // The 3D scene has the whole window: the DS's small screen hid what it shows in the corner, the rival's figures in a duel.
 bool view_scene(MatchView& v) {
     const uint32_t o = object(0);
     bool players;
     const uint32_t top = o && rd32(o) == kSceneClass && overlay_at(kSceneClass) == 1 ? top_object(players) : 0;
-    if (!top || rd8(kClock + 0x1Au)) return false;
+    const uint32_t board = o && !top && rd32(o) == kSceneClass && overlay_at(kSceneClass) == 1 ? kicks_board() : 0;
+    if ((!top && !board) || rd8(kClock + 0x1Au)) return false;
     button_play_show(nullptr, 0);
     show_all();
     g_between = kBetween;
     v.scene = MatchScene::Scene;
     g_scene.own = true, v.dark = 1 - gpu2d_light();
+    if (board) {
+        if (g_kick.place < 0) read_kicker(board);  // a save state loaded in the scene
+        g_kick.scene = true, g_kick.goal |= g_scene.goal_left > 0;
+        read_kicks(v, board);
+    }
     if (g_scene.result_left > 0) {
         g_scene.result_left--;
         v.result = g_scene.result, v.result.shown = true;
-        if (players) read_shown(v, top, -1);
+        if (board) read_kick(v, g_kick.place);
+        else if (players) read_shown(v, top, -1);
     }
     if (g_scene.goal_left > 0) {
         g_scene.goal_left--;
-        v.goal.known = read_last_goal(v.goal.by);
+        if (const uint32_t e = board ? player_at(g_kick.place) : 0) {
+            v.goal.known = true, v.goal.by.side = g_kick.side;
+            v.goal.by.who = fighter(e, -1).face, v.goal.by.who.name = name_of(e);
+        } else if (board) {
+            v.goal.known = false;
+        } else {
+            v.goal.known = read_last_goal(v.goal.by);
+            read_match_score(v.tally);
+        }
         v.goal.shown = v.goal.known || ++g_scene.goal_waits > kGoalWaits;
-        read_match_score(v.tally);
     } else {
         g_scene.goal_waits = 0;
     }
@@ -619,9 +777,15 @@ bool view_between(MatchView& v) {
     if (o && !(play_object() && match_choice::passing(rd32(o + 8)))) g_between = 0;  // a screen of the DS: a goal, half time
     if (!g_between) return false;
     bool players;
-    if (!top_object(players) || rd8(kClock + 0x1Au)) return false;
+    const uint32_t board = kicks_board();
+    if ((!top_object(players) && !board) || rd8(kClock + 0x1Au)) return false;
     button_play_show(nullptr, 0);
     show_all();
+    if (board) {
+        v.scene = MatchScene::Pens, v.dark = 1;  // nothing is on the screen
+        read_kicks(v, board);
+        return true;
+    }
     v.scene = MatchScene::Play;
     read_score(v, false);
     read_field(v);
@@ -637,9 +801,11 @@ void read_banner(MatchView& v) {
     if (!play || v.scene != MatchScene::Play || period >= match_choice::kShootOut) return;
     v.banner = whistle(state);
     if (v.banner != MatchBanner::None) hide_shown(state);
-    if (state == match_choice::kTold && period > 2) {
+    // A friendly match may have one half only: the last whistle tells, not the period.
+    g_end.over = state == match_choice::kOver || (g_end.over && state == match_choice::kTold);
+    if (state == match_choice::kTold && (period > 2 || g_end.over)) {
         g_end.own = true;
-        if (g_end.left) v.banner = v.score[0] > v.score[1] ? MatchBanner::Won : v.score[0] < v.score[1] ? MatchBanner::Lost : MatchBanner::Drawn;
+        if (g_end.left && !rd32(kBusy)) v.banner = v.score[0] > v.score[1] ? MatchBanner::Won : v.score[0] < v.score[1] ? MatchBanner::Lost : MatchBanner::Drawn;
     }
     if (v.banner == MatchBanner::None) return;
     read_match_score(v.tally);
@@ -673,7 +839,7 @@ void native_match_install_hooks() {
 namespace {
 bool view_match(MatchView& v) {
     bool players = false;
-    if (g_on && g_ready && (view_around(v) || view_scene(v) || view_between(v))) return true;
+    if (g_on && g_ready && (view_around(v) || view_scene(v) || view_pens(v) || view_between(v))) return true;
     const uint32_t play = g_on && g_ready ? play_object() : 0, top = top_object(players);
     if (!play || !top || rd8(kClock + 0x1Au)) {
         button_play_show(nullptr, 0);
@@ -684,8 +850,9 @@ bool view_match(MatchView& v) {
     if (!match_choice::shown(state)) {
         button_play_show(nullptr, 0);
         show_all();
-        // The ball is out: the DS has its board, which says no more than the score. A penalty stays the DS's.
-        if (players || rd8(kPeriod) >= match_choice::kShootOut || state == match_choice::kPenalty) return false;
+        // The ball is out: the DS has its board, which says no more than the score.
+        if (state == match_choice::kPenalty) return view_penalty(v, play);
+        if (players || rd8(kPeriod) >= match_choice::kShootOut) return false;
         g_between = kBetween;
         if (match_choice::replay(state)) {  // the game writes what it is at the top
             v.scene = MatchScene::Scene;
@@ -749,8 +916,11 @@ bool view_match(MatchView& v) {
 
 }  // namespace
 
+void native_match_forget() { g_kick = {}, g_scene = {}, g_end = {}, g_between = 0; }
+
 bool native_match_view(MatchView& v) {
     const bool shown = view_match(v);
+    if (!shown || !(v.scene == MatchScene::Pens || v.pens.on)) g_kick = {};
     if (!g_scene.own) g_scene = {};  // nothing of a scene is left for the next
     if (!shown) return false;
     read_banner(v);
@@ -765,6 +935,7 @@ void native_match_enable(bool) {}
 bool native_match_enabled() { return false; }
 void native_match_install_hooks() {}
 bool native_match_view(MatchView&) { return false; }
+void native_match_forget() {}
 void native_match_press(int) {}
 
 #endif

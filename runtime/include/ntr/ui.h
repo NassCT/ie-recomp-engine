@@ -26,6 +26,7 @@
 #include <ntr/native_formation.h>
 #include <ntr/native_prematch.h>
 #include <ntr/native_gains.h>
+#include <ntr/native_order.h>
 #include <ntr/native_stats.h>
 #include <ntr/native_index.h>
 #include <ntr/native_blog.h>
@@ -265,6 +266,7 @@ int prematch_page(Config& config, SDL_Renderer* renderer, const PrematchView& vi
 int announce_page(Config& config, const AnnounceView& view, const PageMouse& mouse);  // the controls, before the kick-off (native_prematch.h)
 int gains_page(Config& config, SDL_Renderer* renderer, const GainsView& view, const PageMouse& mouse);  // a match won (native_gains.h)
 int stats_page(Config& config, SDL_Renderer* renderer, const StatsView& view, const PageMouse& mouse);  // half time, full time (native_stats.h)
+int order_page(Config& config, SDL_Renderer* renderer, const OrderView& view, const PageMouse& mouse);  // the shoot-out (native_order.h)
 int index_page(Config& config, SDL_Renderer* renderer, const IndexView& view, const PageMouse& mouse);  // the players index (native_index.h)
 int blog_page(Config& config, SDL_Renderer* renderer, const BlogView& view, const PageMouse& mouse);  // the blog (native_blog.h)
 int help_page(Config& config, SDL_Renderer* renderer, const HelpView& view, const PageMouse& mouse);  // the game's help (native_help.h)

@@ -134,7 +134,7 @@ constexpr uint16_t kA = IE_BUTTON_A, kB = IE_BUTTON_B, kSelect = IE_BUTTON_SELEC
 constexpr uint16_t kDpad = kRight | kLeft | kUp | kDown;
 
 // States of the play screen (+8) and their steps (+0xC).
-constexpr uint32_t kStatePlay = 4, kStatePenalty = 0xF, kStateGoal = 0x3D;
+constexpr uint32_t kStatePlay = 4, kStateLeaving = 5, kStatePenalty = 0xF, kStateGoal = 0x3D;
 constexpr uint32_t kStepCells = 0x34;  // a penalty: "Choisir la zone où tirer!" / "à protéger!"
 // Touch areas (their ids in the layout): "OK" and "back" of a confirmation, a duel's technique list, the
 // time-out (the hand) and the shot at the goal ("T") of open play, "Retour au match" and "Revoir" after a
@@ -232,6 +232,7 @@ uint64_t g_want_until = 0;
 enum class Screen { None, Keyboard, Stylus, Field, Intro, Place, Stats, Play };
 Screen g_screen = Screen::None;
 uint32_t g_play_state = 0;
+bool g_open_play = false;  // the ball in play: in the shoot-out the same number is the wait before a kick, and a kick there blocks the game
 bool g_holding = false;  // our team has the ball
 bool g_kicking = false;  // or is about to get it
 
@@ -857,6 +858,7 @@ void match_input(uint16_t& buttons, uint16_t pressed, float sx, float sy, uint32
     read_field(f);
     const uint32_t state = rd32(play + 8);
     g_play_state = state;
+    g_open_play = state == kStatePlay && rd32(play) == at(kFrench.play_class);
     g_holding = ours(f, f.holder);
     // Our player with the ball, or about to get it: the game takes his next kick before the ball is there.
     const int kicker = g_holding ? f.holder : ours(f, f.receiver) ? f.receiver : -1;
@@ -875,7 +877,7 @@ void match_input(uint16_t& buttons, uint16_t pressed, float sx, float sy, uint32
     // The bottom screen fades to black around the actions shown in 3D: no marker then.
     const uint16_t bright = rd16(rd16(0x04000304u) & 0x8000u ? 0x0400106Cu : 0x0400006Cu);
     const bool dark = bright >> 14 == 2 && (bright & 31) >= 8;
-    if (me >= 0 && state == kStatePlay && !dark) {
+    if (me >= 0 && g_open_play && !dark) {
         g_marker = true;
         g_marker_x = int(f.p[me].x - f.cx);
         g_marker_y = int(f.p[me].y - f.cy);
@@ -890,7 +892,7 @@ void match_input(uint16_t& buttons, uint16_t pressed, float sx, float sy, uint32
     }
     bool a_goes_on = false;  // A is for the game too: a dialogue of the story over the match (half time)
     {
-        if (state == kStatePlay) {
+        if (g_open_play) {
             const bool set_piece = g_still >= 4;  // the game waits for the kick's target: no run order then
             const bool look = buttons & kY;       // Y held: the D-pad moves the view, as on a DS
             Area areas[kMaxAreas];
@@ -959,7 +961,7 @@ void match_input(uint16_t& buttons, uint16_t pressed, float sx, float sy, uint32
                     g_run_since = -1;
                 }
             }
-        } else if (!choose(pressed, aimed, dx, dy, play)) {
+        } else if (state != kStatePlay && !choose(pressed, aimed, dx, dy, play)) {
             // a line of text over the field outside play ("Tir adverse! Que faire?") waits for a press anywhere
             a_goes_on = true;
             if (pressed & kA) {
@@ -1166,6 +1168,7 @@ MatchWait button_play_wait(MatchWait before) {
         const uint32_t state = rd32(obj + 8), step = rd32(obj + 0xCu);
         if (rd32(at(kFrench.busy) + 4)) return MatchWait::None;
         if (state == kStatePlay) {
+            if (rd32(obj) != at(kFrench.play_class)) return MatchWait::None;  // before a kick of the shoot-out
             Field f;
             read_field(f);
             const int64_t places = places_of(f);
@@ -1338,7 +1341,7 @@ int button_play_hints(ButtonHint* out, int max) {
             hint("R", "Move a player");
             break;
         case Screen::Play:
-            if (g_play_state == kStatePlay) {
+            if (g_open_play) {
                 if (g_kicking) {
                     hint("A", "Pass");
                     hint("B", "Shoot");
@@ -1347,7 +1350,7 @@ int button_play_hints(ButtonHint* out, int max) {
                     hint("X", "Switch player");
                 }
                 if (g_can_stop) hint("SELECT", "Time-out");
-            } else if (g_choices_key) {
+            } else if (g_choices_key && g_play_state != kStateLeaving) {
                 hint("A", "Choose");
                 if (g_has_back) hint("B", "Back");
                 if (g_has_techniques) hint("X", "Techniques");

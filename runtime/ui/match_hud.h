@@ -538,8 +538,8 @@ void hud_banner(ImDrawList* dl, SDL_Renderer* renderer, const char* title, ImU32
         kit_text(dl, g_fonts.text, 24, x + U(3), line + U(42), kTheme.ink, (score.team[0] + " - " + score.team[1]).c_str(), room - U(3));
         return;
     }
-    char when[16];
-    std::snprintf(when, sizeof when, "%02d:%02d", by->seconds / 60, by->seconds % 60);
+    char when[16] = "";  // a kick of the shoot-out has no minute
+    if (by->half) std::snprintf(when, sizeof when, "%02d:%02d", by->seconds / 60, by->seconds % 60);
     const std::string who = by->own ? by->who.name + " (" + L("own goal") + ")" : by->who.name;
     const float used = kit_text(dl, g_fonts.heavy, 26, x, line + U(42), IM_COL32_WHITE, who.c_str(), room - U(90));
     kit_text(dl, g_fonts.text, 22, x + used + U(16), line + U(42), kTheme.ink, when, U(70));
@@ -556,6 +556,93 @@ void hud_whistle(ImDrawList* dl, SDL_Renderer* renderer, const MatchView& v, con
     hud_banner(dl, renderer, titles[int(v.banner)], lost ? kTheme.soft : kTheme.accent, lost ? 1 : 0, v.tally, nullptr, at, p);
 }
 
+// The kicks of the shoot-out: a row for each team, the one being taken in the accent colour. `most`: the room it has.
+void hud_kicks(ImDrawList* dl, SDL_Renderer* renderer, const MatchView& v, ImVec2 lo, float most) {
+    const float k = std::min(1.0f, most / U(320)), crest = U(42) * k, cell = U(34) * k, gap = U(6) * k, pad = U(11) * k, title = U(30) * k, row = U(48) * k;
+    const float x0 = lo.x + pad + crest + U(10) * k, number = U(40) * k;
+    const ImVec2 hi(x0 + 5 * cell + 4 * gap + U(8) * k + number + pad, lo.y + title + 2 * row + U(3) * k);
+    glow(dl, lo, hi, 0, kTheme.shadow, U(12), U(4), U(6));
+    theme_box(dl, lo, hi, kTheme.round_line, kTheme.panel_top, kTheme.panel_bottom, kTheme.edge, 1);
+    kit_text(dl, g_fonts.label, 17 * k, lo.x + pad, lo.y + title / 2 + U(1), kTheme.accent, L("Penalty shoot-out"), hi.x - lo.x - 2 * pad);
+    for (int side = 0; side < 2; side++) {
+        const float y = lo.y + title + float(side) * row, cy = y + row / 2;
+        hud_quad(dl, {ImVec2(lo.x + 1, y), ImVec2(hi.x - 1, y), ImVec2(hi.x - 1, y + row - U(2)), ImVec2(lo.x + 1, y + row - U(2))}, kHudTeam[side][0], kHudTeam[side][1], false);
+        if (SDL_Texture* t = kit_picture(renderer, v.tally.crest[side]))
+            dl->AddImage(as_texture_ref(t), ImVec2(lo.x + pad, cy - crest / 2 - U(1)), ImVec2(lo.x + pad + crest, cy + crest / 2 - U(1)));
+        const int next = int(std::find(v.pens.kicks[side], v.pens.kicks[side] + 5, 0) - v.pens.kicks[side]);
+        for (int i = 0; i < 5; i++) {
+            const ImVec2 a(std::floor(x0 + float(i) * (cell + gap)), std::floor(cy - cell / 2 - U(1))), b(a.x + std::floor(cell), a.y + std::floor(cell)), c((a.x + b.x) / 2, (a.y + b.y) / 2);
+            const int kick = v.pens.kicks[side][i];
+            const bool now = v.pens.turn == side && i == next;
+            const ImU32 ground = kick == 1 ? rgba(30, 150, 78) : kick ? rgba(150, 26, 40) : rgba(6, 14, 38, now ? 0.9f : 0.55f);
+            dl->AddRectFilled(a, b, ground, U(6) * k);
+            dl->AddRect(a, b, now ? kTheme.accent : faded(IM_COL32_WHITE, kick ? 0.5f : 0.22f), U(6) * k, 0, U(now ? 3.0f : 1.2f));
+            const float r = cell * 0.22f, thick = std::max(2.0f, U(3.6f) * k);
+            if (kick == 1) {
+                const ImVec2 tick[3] = {ImVec2(c.x - r * 1.1f, c.y), ImVec2(c.x - r * 0.25f, c.y + r * 0.85f), ImVec2(c.x + r * 1.2f, c.y - r * 0.9f)};
+                dl->AddPolyline(tick, 3, IM_COL32_WHITE, 0, thick);
+            } else if (kick) {
+                dl->AddLine(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), IM_COL32_WHITE, thick);
+                dl->AddLine(ImVec2(c.x - r, c.y + r), ImVec2(c.x + r, c.y - r), IM_COL32_WHITE, thick);
+            } else if (now) {
+                hud_ball(dl, c, r * 1.25f, 1);
+            }
+        }
+        char text[8];
+        std::snprintf(text, sizeof text, "%d", v.pens.scored[side]);
+        kit_text(dl, g_fonts.heavy, 34 * k, hi.x - pad - number, cy - U(1), IM_COL32_WHITE, text, number, 1.0f);
+    }
+}
+
+// The goal of a penalty, where the DS has its own, and what to do with it. The zone under the cursor or the stylus is lit.
+void hud_aim(ImDrawList* dl, const MatchView& v, const MatchPlace& at, const HudKey& key) {
+    const MatchZone& g = v.pens.goal;
+    const float post = U(9), cx = (g.x0 + g.x1) / 2;
+    const bool top = g.y0 < at.y + at.h / 2;
+    glow(dl, ImVec2(g.x0, g.y0), ImVec2(g.x1, g.y1), 0, kTheme.shadow, U(16), U(4), U(8));
+    dl->AddRectFilled(ImVec2(g.x0, g.y0), ImVec2(g.x1, g.y1), rgba(8, 20, 56, 0.93f), U(8));
+    dl->PushClipRect(ImVec2(g.x0 + post, g.y0 + post), ImVec2(g.x1 - post, g.y1 - post), true);
+    const float tall = g.y1 - g.y0;  // the net
+    for (float x = g.x0 - tall; x < g.x1 + tall; x += U(15)) {
+        dl->AddLine(ImVec2(x, g.y0), ImVec2(x + tall, g.y1), rgba(255, 255, 255, 0.10f), U(1.2f));
+        dl->AddLine(ImVec2(x + tall, g.y0), ImVec2(x, g.y1), rgba(255, 255, 255, 0.10f), U(1.2f));
+    }
+    dl->PopClipRect();
+    for (const MatchZone& z : v.pens.zones) {
+        const ImVec2 a(std::floor(z.x0 + U(3)), std::floor(z.y0 + U(3))), b(std::floor(z.x1 - U(3)), std::floor(z.y1 - U(3))), c((a.x + b.x) / 2, (a.y + b.y) / 2);
+        dl->AddRectFilled(a, b, z.lit ? kTheme.accent : rgba(70, 120, 230, 0.34f), U(6));
+        dl->AddRect(a, b, z.lit ? IM_COL32_WHITE : rgba(255, 255, 255, 0.45f), U(6), 0, U(z.lit ? 2.5f : 1.4f));
+        const float r = U(z.lit ? 15 : 8);
+        if (!z.lit) {
+            dl->AddCircle(c, r, rgba(255, 255, 255, 0.55f), 0, U(1.8f));
+        } else if (v.pens.protect) {
+            const ImVec2 shield[6] = {ImVec2(c.x - r, c.y - r * 0.8f), ImVec2(c.x, c.y - r * 1.15f), ImVec2(c.x + r, c.y - r * 0.8f), ImVec2(c.x + r * 0.9f, c.y + r * 0.35f), ImVec2(c.x, c.y + r * 1.2f), ImVec2(c.x - r * 0.9f, c.y + r * 0.35f)};
+            dl->AddConvexPolyFilled(shield, 6, kKitDark);
+        } else {
+            hud_ball(dl, c, r, 1);
+        }
+    }
+    dl->AddRect(ImVec2(g.x0 + post / 2, g.y0 + post / 2), ImVec2(g.x1 - post / 2, g.y1 - post / 2), IM_COL32_WHITE, U(5), 0, post);
+    const char* const what = v.pens.protect ? L("Choose where to dive") : L("Choose where to shoot");
+    const float h = U(46), size = 24, tw = text_size(g_fonts.heavy, size, what).x, y = top ? g.y1 + U(10) : g.y0 - U(10) - h, button = U(58);
+    const float w = std::min(tw + button + U(38), at.w - U(40));
+    const ImVec2 lo(cx - w / 2, y), hi(cx + w / 2, y + h);
+    theme_box(dl, lo, hi, kTheme.round_line, kTheme.panel_top, kTheme.panel_bottom, kTheme.edge, 1);
+    const float used = key("a", hi.x - U(12), y + h / 2);
+    kit_text(dl, g_fonts.heavy, size, lo.x + U(18), y + h / 2, IM_COL32_WHITE, what, hi.x - lo.x - U(36) - used);
+}
+
+// A penalty, or the shoot-out.
+void hud_pens(ImDrawList* dl, SDL_Renderer* renderer, const MatchView& v, const MatchPlace& at, const HudPlan& p, const HudKey& key) {
+    const float goal = at.x + at.w / 2 - at.h * 0.375f;  // the left of the DS's goal
+    if (v.pens.on) hud_kicks(dl, renderer, v, ImVec2(p.x0, p.y0), goal - U(12) - p.x0);
+    else if (!v.team[0].empty() && (!v.pens.choosing || !v.pens.protect)) hud_score(dl, v, at.x + at.w / 2, at.y);  // the goal to protect is there
+    const float w = std::min(U(320), goal - U(14) - p.x0), h = U(88);
+    for (int side = 0; side < 2; side++)
+        if (!v.side[side].empty()) hud_card(dl, renderer, v.side[side][0], side, ImVec2(side ? p.x1 - w : p.x0, p.y1 - h), ImVec2(side ? p.x1 : p.x0 + w, p.y1), 1);
+    if (v.pens.choosing) hud_aim(dl, v, at, key);
+}
+
 }  // namespace
 
 int match_hud(Config& config, SDL_Renderer* renderer, const MatchView& v, const MatchPlace& at, const PageMouse& mouse) {
@@ -570,8 +657,21 @@ int match_hud(Config& config, SDL_Renderer* renderer, const MatchView& v, const 
     g_u = p.unit * std::clamp(g_ui_scale, 0.85f, 1.15f);
     const float cx = at.x + at.w / 2;
     dl->PushClipRect(ImVec2(at.x, at.y), ImVec2(at.x + at.w, at.y + at.h));
-    if (v.scene == MatchScene::Scene || v.banner != MatchBanner::None) {
+    const bool gamepad = gamepad_used_last();
+    const Family family = family_of(connected_pad());
+    const auto bound = [&](const char* button) { return list_items(get(binding_section(gamepad), button)); };
+    const HudKey key = [&](const char* button, float right, float cy) {
+        const std::vector<std::string> keys = bound(button);
+        if (keys.empty()) return 0.0f;
+        const InputView view = input_view(keys.front(), gamepad, family);
+        const float kw = view_width(view);
+        draw_view(dl, right - kw, cy, view, family, kSkInk);
+        return kw + U(10);
+    };
+    if (v.scene == MatchScene::Scene || v.scene == MatchScene::Pens || v.banner != MatchBanner::None) {
         const int first = dl->VtxBuffer.Size;
+        if (v.scene == MatchScene::Pens) hud_pens(dl, renderer, v, at, p, key);
+        else if (v.pens.on) hud_kicks(dl, renderer, v, ImVec2(p.x0, p.y0), at.x + at.w / 2 - at.h * 0.375f - U(12) - p.x0);
         if (v.result.shown) hud_result(dl, renderer, v, at, p);
         if (v.goal.shown || v.banner != MatchBanner::None) {
             const float there = hud_enter(v.goal.shown ? -1 : int(v.banner));
@@ -586,17 +686,6 @@ int match_hud(Config& config, SDL_Renderer* renderer, const MatchView& v, const 
         g_u = saved_u;
         return -1;
     }
-    const bool gamepad = gamepad_used_last();
-    const Family family = family_of(connected_pad());
-    const auto bound = [&](const char* button) { return list_items(get(binding_section(gamepad), button)); };
-    const HudKey key = [&](const char* button, float right, float cy) {
-        const std::vector<std::string> keys = bound(button);
-        if (keys.empty()) return 0.0f;
-        const InputView view = input_view(keys.front(), gamepad, family);
-        const float kw = view_width(view);
-        draw_view(dl, right - kw, cy, view, family, kSkInk);
-        return kw + U(10);
-    };
     const bool around = v.scene == MatchScene::Place || v.scene == MatchScene::Timeout;
     if (around) hud_tags(dl, v, p.x0, p.x1, p.y1);
     if (v.scene == MatchScene::Play || around) {

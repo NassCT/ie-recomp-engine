@@ -31,6 +31,8 @@ class NativeMatch(unittest.TestCase):
         self.assertIn("native_prematch_install_hooks();", (SRC / "mods.cpp").read_text(encoding="utf-8"))
         self.assertIn("src/native_stats.cpp", (ROOT / "runtime" / "CMakeLists.txt").read_text(encoding="utf-8"))
         self.assertIn("native_stats_install_hooks();", (SRC / "mods.cpp").read_text(encoding="utf-8"))
+        self.assertIn("src/native_order.cpp", (ROOT / "runtime" / "CMakeLists.txt").read_text(encoding="utf-8"))
+        self.assertIn("native_order_install_hooks();", (SRC / "mods.cpp").read_text(encoding="utf-8"))
         self.assertIn("src/native_gains.cpp", (ROOT / "runtime" / "CMakeLists.txt").read_text(encoding="utf-8"))
         self.assertIn("native_gains_install_hooks();", (SRC / "mods.cpp").read_text(encoding="utf-8"))
         self.assertIn("native_match_install_hooks();", (SRC / "mods.cpp").read_text(encoding="utf-8"))
@@ -64,7 +66,7 @@ class NativeMatch(unittest.TestCase):
                     [compiler(), "-std=c++20", "-fsyntax-only", "-Wall", "-Wextra", "-Werror",
                      f'-DNTR_GAME_HEADER="game_{game}.h"', "-I", str(ROOT / "runtime" / "include"), "-I", str(SRC),
                      str(SRC / "native_match.cpp"), str(SRC / "native_prematch.cpp"),
-                     str(SRC / "native_stats.cpp"), str(SRC / "native_gains.cpp")], capture_output=True, text=True)
+                     str(SRC / "native_stats.cpp"), str(SRC / "native_order.cpp"), str(SRC / "native_gains.cpp")], capture_output=True, text=True)
                 self.assertEqual(done.returncode, 0, done.stderr)
 
     @unittest.skipUnless(compiler(), "no C++ compiler")

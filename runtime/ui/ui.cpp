@@ -6910,6 +6910,7 @@ SDL_Joystick* attach_virtual_gamepad(const std::string& type_name) {
 #include "match_hud.h"
 #include "prematch_page.h"
 #include "stats_page.h"
+#include "order_page.h"
 #include "gains_page.h"
 #include "dialogue_box.h"
 #include "field_map.h"

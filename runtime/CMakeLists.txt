@@ -111,6 +111,7 @@ add_library(ntr-runtime STATIC
     src/native_formation.cpp
     src/native_prematch.cpp
     src/native_stats.cpp
+    src/native_order.cpp
     src/native_gains.cpp
     src/native_index.cpp
     src/native_blog.cpp
