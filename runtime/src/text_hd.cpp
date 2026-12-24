@@ -1140,8 +1140,10 @@ int text_hd_value(uint32_t tag, float fx, float fy) {
         col += int(id % 2) * kPictureHalf;
     } else if (slot > 0 && slot < kFontSlots) {
         const HdFont* font = g_font_for[slot].load(std::memory_order_acquire);
+        // Our own font is only drawn over the window: where it cannot be, the letter keeps the game's pixels.
+        const bool sharp = g_window_sharp.load(std::memory_order_relaxed);
         hd = !font             ? nullptr
-             : font->own_shape ? static_cast<const HdGlyph*>(g->strokes)
+             : font->own_shape ? (sharp ? nullptr : static_cast<const HdGlyph*>(g->strokes))
                                : font->glyphs[g->index].load(std::memory_order_acquire);
     }
     if (!hd || hd->value.empty()) return -1;
@@ -1204,6 +1206,8 @@ void text_hd_window(bool on) {
 void text_hd_window_font(bool sharp) {
     if (g_window_sharp.exchange(sharp, std::memory_order_relaxed) != sharp) gpu3d_invalidate_textures();
 }
+
+bool text_hd_traces() { return g_window.load(std::memory_order_relaxed) && !g_window_sharp.load(std::memory_order_relaxed); }
 
 const TracedLetter* text_game_letter(char32_t c) {
     static std::unordered_map<char32_t, TracedLetter> letters;

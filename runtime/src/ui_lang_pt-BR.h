@@ -777,8 +777,6 @@ inline constexpr UiText kUiPtBr[] = {
      "Configurações"},
     {"Settings of the mods in use",
      "As configurações dos mods em uso"},
-    {"Sharp",
-     "Nítido"},
     {"Shirts",
      "Uniformes"},
     {"Shows each frame in step with the screen, so the picture neither judders nor tears while it scrolls. Auto turns it on for 60 Hz screens, where the game then follows the screen's pace.",

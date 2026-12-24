@@ -55,6 +55,7 @@ bool mods_hd_texture(const std::string&, std::vector<uint8_t>& png) {
 
 bool text_hd_drawing() { return false; }
 bool text_hd_window() { return false; }
+bool text_hd_traces() { return false; }
 bool gpu2d_captures() { return false; }
 bool text_hd_followed(uint32_t tag) { return text_hd_value(tag, 0.5f, 0.5f) >= 0; }
 bool text_window_glyph(const TextGlyph&, WindowGlyph&) { return false; }

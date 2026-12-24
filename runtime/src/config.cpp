@@ -130,8 +130,8 @@ fps_cap = 60
 ; The game's screens: original (the DS's own) or native (the port's own dialogues, menus and pages,
 ; for the whole window; European versions of IE1 and IE2, solo).
 interface = original
-; What the game's text is written in, with interface = original: ds (the DS's pixels), traced (the
-; same letters drawn again, at the window's resolution) or modern (another font, simpler).
+; What the game's text is written in, with interface = original: ds (the DS's pixels) or modern (another
+; font, not the game's, at the window's resolution).
 text_font = ds
 
 [audio]
@@ -464,8 +464,8 @@ fps_cap = 60
 ; Les écrans du jeu : original (ceux de la DS) ou native (les dialogues, menus et pages du portage,
 ; sur toute la fenêtre ; versions européennes d'IE1 et IE2, en solo).
 interface = original
-; L'écriture du jeu, avec interface = original : ds (les pixels de la DS), traced (les mêmes
-; lettres redessinées, à la résolution de la fenêtre) ou modern (une autre police, plus simple).
+; L'écriture du jeu, avec interface = original : ds (les pixels de la DS) ou modern (une autre
+; police, qui n'est pas celle du jeu, à la résolution de la fenêtre).
 text_font = ds
 
 [audio]
@@ -879,8 +879,9 @@ void migrate_display(Config& config) {
         if (!plain && size.value == "2") size.value = "auto";  // the old start's, where the text looks rough
     }
     // "sharp", then "game_hd", were written in every file while each was the start, chosen or not (a choice is now
-    // "modern" or "traced"): both follow the start, the DS's letters.
-    if (const std::string v = to_lower(font.value); v == "sharp" || v == "game_hd") font.value = "ds";
+    // "modern"): both follow the start, the DS's letters. So does "traced", a choice taken away: the owner found that it
+    // bends the game's letters.
+    if (const std::string v = to_lower(font.value); v == "sharp" || v == "game_hd" || v == "traced") font.value = "ds";
     if (old != "native") screens.value = "original";
     config.entries.erase("video.native_screens");  // the switch before video.interface
     config.entries.erase("video.upscaler");  // fsr1: no choice comes near it, the picture is the default one

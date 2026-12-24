@@ -424,7 +424,7 @@ main	0x020396bc	BitReverse	(value, bits)
 main	0x020396f8	SaveFile_Crc32	(manager, data, size): the standard CRC32
 main	0x02039780	SaveFile_LoadThread	body of the loading thread
 main	0x020397fc	SaveFile_LoadThreadEntry	named from its code
-main	0x02039850	Replay_Save	copies the optional 0x5210-byte block into the save
+main	0x02039850	Replay_Save	copies the 0x5210 bytes of the teams received in Contact Mode into the save (docs/modding/SHARED-TEAMS.md)
 main	0x02039810	Replay_Load	the reverse
 main	0x0209ac8c	FieldPlace_Save	copies the FieldPlace into the save's buffer (called by SaveFile_Write)
 main	0x0209ae70	FieldPlace_Load	the reverse (called by SaveFile_Apply)

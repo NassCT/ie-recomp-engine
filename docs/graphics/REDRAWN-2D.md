@@ -36,10 +36,11 @@ or more (Auto starts there); what the game reads back from the 3D (a capture) ca
 
 The textures of the scenery and the models are drawn again the same way (`g_redraw_scenery`).
 
-The text is another setting, **Game font** (`[video] text_font`, [`NATIVE-SCREENS.md`](../features/NATIVE-SCREENS.md)). Unless it is `ds`, the start,
+The text is another setting, **Game font** (`[video] text_font`, [`NATIVE-SCREENS.md`](../features/NATIVE-SCREENS.md)). It is `ds` at the start. With `modern`,
+or with `traced`, which only `NTR_INTERFACE=original_hd` shows since 2026-12-24,
 **the game's text is not in the picture any more** (`text_hd_window`): the renderers put what is under a letter in its
 place and say where each one is, in which colours and what covers it (`gpu2d_window_letters`, `gpu3d_window_letters`);
-`window_text.cpp` then draws them over the window, at its resolution, **in the game's own font**: the cartridge has it only
+`window_text.cpp` then draws them over the window, at its resolution. With `traced`, **in the game's own font**: the cartridge has it only
 as small bitmaps of strokes one pixel wide, and `traced_letter.cpp` makes lines of them, through the middle of their
 pixels, with the slopes and the curves evened out and the straight strokes and square corners kept. Each letter is where
 the game puts it. The small font has too few pixels to show its shapes: its letters are drawn as those of the large one.
@@ -48,7 +49,7 @@ The dialogue box writes with the same letters. No letter is stored or shipped: t
 A text takes the brightness and the blending of the screen. A letter the game has partly drawn over is not one any more.
 A mod's HD font stays in the picture.
 
-The words that are part of a picture (« Retour » on a button) are found by their shape in `word_pictures.h`
+With `traced`, the words that are part of a picture (« Retour » on a button) are found by their shape in `word_pictures.h`
 (`word_picture.cpp`, made with `tools/word_pictures.py`, IE1 and IE2 in French and IE1 in English) and drawn as lines in a
 larger copy of it. The grey dots that soften them on a DS go; an outline stays. The table has a number per word, nothing of
 the games. The 2D layers, and the words too thick, clipped or shaded, keep their pixels. The other words that the game keeps as pictures (the names

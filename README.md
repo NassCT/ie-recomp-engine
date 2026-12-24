@@ -117,7 +117,7 @@ Windows builds, the kit, static analysis and the environment variables used for 
 | [Android](docs/development/ANDROID.md) | single 6-language Android host app (`io.github.nassct.ierecomp`), `.iemod` game modules, SAF backups and touch controls |
 | [Match bot](docs/development/BOT.md) | setting up and running the headless match bot |
 | [Mods](docs/modding/MODS.md) | the mod format, BPS patches, HD text and textures, tools |
-| [IE2's text](docs/modding/IE2-TEXT.md), [data](docs/modding/IE2-DATA.md) and [save](docs/modding/IE2-SAVE.md); [IE1's data](docs/modding/IE1-DATA.md) and [save](docs/modding/IE1-SAVE.md) | translating the game, exporting players, techniques, teams and items as JSON, and reading/editing save files |
+| [IE2's text](docs/modding/IE2-TEXT.md), [data](docs/modding/IE2-DATA.md) and [save](docs/modding/IE2-SAVE.md); [IE1's data](docs/modding/IE1-DATA.md) and [save](docs/modding/IE1-SAVE.md); [teams shared between saves](docs/modding/SHARED-TEAMS.md) | translating the game, exporting players, techniques, teams and items as JSON, and reading/editing save files |
 | [Graphics](docs/graphics/GRAPHICS.md) & [Performance](docs/graphics/PERFORMANCE.md) | GPU renderers, Metal MSL shaders, anti-aliasing, upscalers, widescreen, frame pacing, multi-core 3D and benchmark |
 | [Recomp Achievements](docs/recomp-achievements/README.md) | `RL_SESSION` event lists and local test mode |
 | [The IE2 port](docs/ie2/README.md) | technical report, build notes, multilingual interface (in French) |

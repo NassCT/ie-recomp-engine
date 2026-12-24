@@ -35,7 +35,8 @@ The cartridge's 64 KiB EEPROM (the engine's `.sav`, decision 0004: the chip's ra
 | 0x0000-0x003F | Header (CRC32 at 0x00) |
 | 0x0040-0x00BF | Summary: what the load screen shows (CRC32 at 0x40) |
 | 0x00C0-0x7F4B | The game's data (CRC32 at 0x44) |
-| 0x7F4C-0xFFFF | Not used: 0xFF (one sample had zeros up to 0xD2EC; the game does not read it) |
+| 0x7F4C-0xD2EB | The teams received in Contact Mode ([`SHARED-TEAMS.md`](SHARED-TEAMS.md); CRC32 at 0x8C, not read when that is 0) |
+| 0xD2EC-0xFFFF | Not used: 0xFF |
 
 There is one game a cartridge (no second copy, no slots). A cartridge where no game was saved yet has the header
 (0x24 = 0) and 0xFF from 0x40.

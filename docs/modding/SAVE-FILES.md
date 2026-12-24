@@ -47,7 +47,7 @@ JSON in UTF-8. Numbers are whole numbers; `0x...` texts are hexadecimal.
 | `cartridge` | the game code, `"YEEF"` |
 | `saved_at`, `saved_by`, `engine` | when (UTC), by what (`game`, `update`, `import`, `repair`...), engine version |
 | `checksum` | CRC32 of the 65 536-byte image the file stands for |
-| `replay` | the game's optional block is there |
+| `replay` | the game's optional block is there: the teams received in Contact Mode ([`SHARED-TEAMS.md`](SHARED-TEAMS.md)), not a match replay as its name says |
 | `wrong_checksums` | only for a save whose own checksums were already wrong: kept as they were |
 | `state` | the fields, by name: `state.profile.money`, `state.story.step`, `state.players[]`... |
 | `unread` | the bytes no field covers: `{"at", "in", "bytes"}` or `{"at", "in", "fill", "count"}` |

@@ -1600,7 +1600,7 @@ Interface interface_setting() {
 }
 
 // [video] text_font: what the letters of the DS's screens are written in. Our own screens have their fonts.
-// GameHd: the game's font, traced from the cartridge.
+// GameHd: the game's font, traced from the cartridge; not in the menu any more, NTR_INTERFACE=original_hd shows it.
 enum class TextFont { Ds, GameHd, Sharp };
 
 TextFont text_font_setting() {
@@ -10352,7 +10352,7 @@ bool host_init() {
     }
     NTR_LOG("[host] renderer: %s\n", g_video.renderer_name.c_str());
     check_choice("interface", {"original", "native"}, "is not original or native");
-    check_choice("text_font", {"ds", "traced", "modern"}, "is not ds, traced or modern");
+    check_choice("text_font", {"ds", "traced", "modern"}, "is not ds or modern");
     check_choice("filter", {"nearest", "lcd"}, "is not nearest or lcd");
     check_choice("vsync", {"auto", "on", "off"}, "is not auto, on or off");
     check_choice("fps_cap", {"60", "30"}, "is not 60 or 30");

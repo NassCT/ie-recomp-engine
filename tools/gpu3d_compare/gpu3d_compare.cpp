@@ -67,6 +67,7 @@ bool mods_hd_texture(const std::string&, std::vector<uint8_t>&) { return false; 
 bool g_letters = false;  // --letters
 bool text_hd_drawing() { return g_letters; }
 bool text_hd_window() { return false; }
+bool text_hd_traces() { return false; }
 bool text_hd_followed(uint32_t tag) { return text_hd_value(tag, 0.5f, 0.5f) >= 0; }
 bool text_window_glyph(const TextGlyph&, WindowGlyph&) { return false; }
 bool text_hd_debug() { return false; }

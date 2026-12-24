@@ -123,8 +123,8 @@ void test_old_settings(const char* folder) {
     // Written in every file while they were the start: nobody can tell a choice from it, they follow the start.
     expect(value("interface = original\ntext_font = game_hd\n", "text_font") == "ds", "the traced font was the start");
     expect(value("interface = original\ntext_font = sharp\n", "text_font") == "ds", "so was the simpler one");
-    expect(value("interface = original\ntext_font = traced\n", "text_font") == "traced", "unless a font is chosen");
-    expect(value("text_font = modern\n", "text_font") == "modern", "or the other");
+    expect(value("interface = original\ntext_font = traced\n", "text_font") == "ds", "and the traced one when it was a choice");
+    expect(value("text_font = modern\n", "text_font") == "modern", "a chosen font stays");
     expect(value("interface = new\nresolution_3d = 2\n", "resolution_3d") == "auto", "with the 3D's size its outlines need");
     expect(value("interface = new\nresolution_3d = 6\n", "resolution_3d") == "6", "a chosen size stays");
     expect(value("resolution_3d = 2\n", "resolution_3d") == "auto", "the same without the setting");

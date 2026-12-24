@@ -41,7 +41,7 @@ The cartridge's 64 KiB EEPROM (raw chip image, decision 0004), 65 536 bytes (`0x
 | 0x0000-0x003F | Header (CRC32 at 0x00) |
 | 0x0040-0x00BF | Summary: what the load screen shows (CRC32 at 0x40) |
 | 0x00C0-0x7E03 | The game's data, `0x7D44` bytes (CRC32 at 0x44; size from 0x40 at 0x4C is `0x7DC4`) |
-| 0x7E04-0xD013 | Optional extra block (`0x5210` bytes, CRC32 at 0x8C when non-zero; `0xFF` when unused) |
+| 0x7E04-0xD013 | The teams received in Contact Mode ([`SHARED-TEAMS.md`](SHARED-TEAMS.md); `0x5210` bytes, CRC32 at 0x8C when non-zero; `0xFF` when unused) |
 | 0xD014-0xFFFF | Unused: `0xFF` |
 
 There is one save per cartridge (no second copy, no slots). A blank cartridge with no saved game yet has the header
@@ -198,5 +198,4 @@ The full table, with where each part lives in memory: `runtime/game/layout/ie1.t
 
 - Scouting / recruitment state and story/chest bitfields (`0x510..0x9C9` and `0x9D0..0x124B`).
 - Per-player training stat bonuses and equipped items beyond the team defaults.
-- Contents of the optional `0x5210`-byte extra block (`0x7E04..0xD013`).
 - Japanese IE1 (`YEEJ`) per-slot body fields beyond the three `0x5540`-byte header/summary blocks (`0x0040`, `0x5580`, `0xAAC0`) read by `runtime/src/savedata.cpp`.

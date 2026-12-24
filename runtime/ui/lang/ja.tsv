@@ -1312,11 +1312,10 @@ Only the team's players swap here.	ここではチームの選手だけ入れ替
 Original: the DS's screens. New: our own screens. Change at any time, your game stays the same.	オリジナル：DSの画面。新しい画面：オリジナルのDS画面とは別の画面。いつでも変えられ、ゲームの内容は変わりません。
 Game font	ゲームの文字
 The new interface has its own font.	新しい画面には専用の文字があります。
-Sharp	くっきり
 HD textures	HDテクスチャ
 Leaves out the menus and icons of the screen that shows 3D while the graphics card draws it.	グラフィックカードが3Dを描いている間、3Dのある画面のメニューとアイコンには効きません。
 Draws the pictures and textures again with smooth outlines. They are guessed: small faces change.	絵とテクスチャの輪郭をなめらかに描き直します。元のデータにない線なので、小さな顔は変わります。
 Not used while HD textures is on.	HDテクスチャがオンの間は効きません。
 Choose where to send the ball	ボールをける場所を選ぼう
-Original: the DS's letters. Original HD: the same ones, sharp at your screen's resolution. Sharp: another font, simpler.	オリジナル：DSの文字。オリジナルHD：同じ文字を画面の解像度でくっきり。くっきり：もっとシンプルな別の文字。
-Original HD	オリジナルHD
+Original: the game's own letters, pixel for pixel as on the DS. Modern: another font, not the game's, sharp at your screen's resolution.	オリジナル：DSと同じドットのままのゲームの文字。モダン：ゲームの文字ではない別の文字で、画面の解像度でくっきり。
+Modern	モダン

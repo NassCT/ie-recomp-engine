@@ -40,7 +40,7 @@ block	place	0x4ABC	0x93C	field_place+0x0	copy	the FieldPlace object (all but a f
 block	events	0x53F8	0x290C	-	built	the event scripts: timers, variables, 17 script contexts
 block	sound	0x7D04	0xD0	-	built	the sound files loaded and the music playing
 block	tail	0x7DD4	0x30	-	built	
-block	replay	0x7E04	0x5210	-	built	an optional block, only checked and read when its checksum is not 0; 0xFF or left alone otherwise
+block	replay	0x7E04	0x5210	-	built	the teams received in Contact Mode (docs/modding/SHARED-TEAMS.md); only checked and read when its checksum is not 0; 0xFF or left alone otherwise
 #
 record	player	-	0x70			one player of the team; the same bytes sit at +0x60 of his live roster entry
 field	player.xp	0x00	u32	1	confirmed	

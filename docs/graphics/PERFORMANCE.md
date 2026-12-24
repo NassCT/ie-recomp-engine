@@ -37,13 +37,24 @@ and does the rest pixel by pixel as before. Same operations in the same order, s
 are only left out at once where they do nothing: not in a shadow volume, a depth-equal polygon, on a shared edge, or
 over an outline that keeps a second layer.
 
-Processor time of the whole game per frame (IE1 chapter 11 and IE2 chapter 5, no window, 3D ×4, `NTR_3D_THREADS=1`, 1200 frames):
+Milliseconds per frame, whole game, no window (IE1 chapter 11 and IE2 chapter 5, before and after). ×1 and ×4 on one core
+(`NTR_3D_THREADS=1`) are processor time; ×4 on four threads is the time that passes, of which 16.7 ms is full speed:
 
-| | IE1 before | IE1 after | IE2 before | IE2 after |
-|---|---|---|---|---|
-| Place | 8.9 ms | 5.6 ms | 8.2 ms | 4.1 ms |
-| Menu open | 11.1 ms | 5.8 ms | 10.4 ms | 5.0 ms |
-| Players page | 10.4 ms | 4.5 ms | 9.5 ms | 3.7 ms |
+| | IE1 ×1 | IE1 ×4, 1 core | IE1 ×4, 4 cores | IE2 ×1 | IE2 ×4, 1 core | IE2 ×4, 4 cores |
+|---|---|---|---|---|---|---|
+| Place | 8.9 → 4.5 | 88 → 27 | 32 → 12 | 8.2 → 4.1 | 91 → 26 | 29 → 11 |
+| Menu open | 11.1 → 5.4 | 115 → 36 | 39 → 16 | 10.4 → 5.0 | 120 → 34 | 38 → 14 |
+| Players page | 10.4 → 4.1 | 118 → 26 | 39 → 13 | 9.5 → 3.7 | 112 → 24 | 34 → 10 |
+
+In a story match (6,100 frames of play with its duels and techniques, ×4, 4 cores, 2D included): IE1 24.4 → 8.7 ms, IE2 22.3 → 8.8 ms. 48
+windows of 1920 x 1080 taken in those matches are the same before and after, but for what follows the clock (the small screen's
+place and fade, the goal's message).
+
+The 2D was then a third of the time at ×1: `TopTwo` works out the two highest layers of a whole line at once, and
+`draw_text_bg` goes by tile rows and skips the empty ones. Per frame at ×1, one core: IE1 4.5 / 5.4 / 4.1 → 4.0 / 4.7 / 3.3 ms,
+IE2 4.1 / 5.0 / 3.7 → 3.5 / 4.2 / 3.0 ms.
+
+Without a window `resolution_3d` is not read: set `NTR_3D_SCALE`, or everything is measured at ×1.
 
 ## Measurements
 

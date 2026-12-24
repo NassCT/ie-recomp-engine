@@ -46,7 +46,7 @@ class DisplayPageTest(unittest.TestCase):
     def test_the_choices_left(self):
         self.assertIn('"video", "filter", {"nearest", "lcd"}', self.ui)
         self.assertIn('"video", "hd_textures"', self.ui)  # apart from the interface and the filter (owner, 2026-12-24)
-        self.assertIn('"video", "text_font", {"ds", "traced", "modern"}', self.ui)
+        self.assertIn('"video", "text_font", {"ds", "modern"}', self.ui)
         for gone in ('"upscaler"', '"fxaa"', '"redrawn"', '"original_hd"', '"fsr1"', "Performance benchmark"):
             self.assertNotIn(gone, self.ui)
         self.assertIn('check_choice("filter", {"nearest", "lcd"}', self.host)

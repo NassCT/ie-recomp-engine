@@ -277,7 +277,6 @@ PICTURE	IMAGEM
 Stop	
 Screen filter	Filtro de tela
 Pixels	Pixels
-Sharp	Nítido
 Frame rate	Taxa de quadros
 How many pictures per second the window shows. 30 fps shows every second frame while the game, its sound and its controls keep running at full speed: useful with frame generation tools (such as Lossless Scaling) to double 30 to 60 fps.	Quantas imagens por segundo a janela mostra. Em 30 fps, ela mostra um quadro sim, outro não, enquanto o jogo, o som e os controles continuam na velocidade normal: útil com ferramentas de geração de quadros (como o Lossless Scaling), para dobrar de 30 para 60 fps.
 60 fps	60 fps
@@ -1368,5 +1367,5 @@ Leaves out the menus and icons of the screen that shows 3D while the graphics ca
 Draws the pictures and textures again with smooth outlines. They are guessed: small faces change.	
 Not used while HD textures is on.	
 Choose where to send the ball	
-Original: the DS's letters. Original HD: the same ones, sharp at your screen's resolution. Sharp: another font, simpler.	
-Original HD	
+Original: the game's own letters, pixel for pixel as on the DS. Modern: another font, not the game's, sharp at your screen's resolution.	
+Modern	

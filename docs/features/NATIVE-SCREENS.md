@@ -10,13 +10,14 @@ without a restart (`interface` under `[video]` in the game's settings file, `ori
 
 | Choice | Value | What it shows |
 |---|---|---|
-| Original | `original` | the DS's own dialogues, menus and pages, in its pixels (or behind the lines of its screen); its text in the DS's letters, in the same ones drawn as lines, or in a sharp font |
+| Original | `original` | the DS's own dialogues, menus and pages, in its pixels (or behind the lines of its screen); its text in the DS's letters or in a modern font |
 | New | `native` | our dialogue box, map card, menu, match display and the pages below |
 
 The text of the DS's screens has its own setting beside it, **Game font** (`text_font`): `ds` (« Original »),
-the start since the owner's word of 2026-12-24 evening, keeps the DS's letters, pixel for pixel, with the words of the buttons; `traced`
-(« Original HD ») writes it in the game's own font traced from the cartridge, at the window's resolution, and draws the dialogue
-box to match; `modern` (« Sharp ») is another font (Barlow). Pictures and textures redrawn with smooth
+the start since the owner's word of 2026-12-24 evening, keeps the DS's letters, pixel for pixel, with the words of the buttons;
+`modern` (« Modern ») is another font (Barlow), at the window's resolution, with the dialogue box to match; the words that are part of a
+picture stay the game's. `traced`, the game's font drawn as lines, is not a choice any more (owner, 2026-12-24: it bends the letters and
+looks handwritten); its code stays, seen with `NTR_INTERFACE=original_hd` only. Pictures and textures redrawn with smooth
 outlines are a third setting, **HD textures** (`hd_textures`, off by default, [`REDRAWN-2D.md`](../graphics/REDRAWN-2D.md)).
 The three were one choice, « Original HD » (`original_hd`), for a day; the owner asked for them apart on 2026-12-24.
 
@@ -28,7 +29,7 @@ starts; a run without a window or a settings file of its own reads the DS's.
 
 Older files (`migrate_display` in `config.cpp`): `original_hd`, `new` and a file without the setting become `original` with
 the DS's letters and the game's own pictures; a `text_font` of `game_hd` or `sharp`, which every file had while each was the start,
-chosen or not, becomes `ds` (a choice is written `traced` or `modern`); `filter = redrawn` becomes `hd_textures = true`. `native_screens` is forgotten.
+chosen or not, and the former choice `traced` become `ds` (a choice is written `modern`); `filter = redrawn` becomes `hd_textures = true`. `native_screens` is forgotten.
 With the DS's screens our dialogue box, menu, map card, match display and pages
 never show; what stays over the game is what has its own switch in Pause › General (achievement notices, match statistics,
 speedrun timer), and with the keyboard or gamepad the marker, the framed command and the small list of keys in a match.

@@ -517,6 +517,7 @@ bool text_hd_drawing();
 void text_hd_window(bool on);
 bool text_hd_window();
 void text_hd_window_font(bool sharp);  // that text in our own font instead of the game's, drawn as lines
+bool text_hd_traces();                 // that text is in the game's font drawn as lines, so its pictures' words are too
 const struct TracedLetter* text_game_letter(char32_t c);  // of the game's large font; null: not known, or our font is asked for
 bool text_window_glyph(const TextGlyph& g, WindowGlyph& out);  // all but its place and colours; false: it stays in the picture
 bool text_window_ink(const TextGlyph& g, int column, int row);

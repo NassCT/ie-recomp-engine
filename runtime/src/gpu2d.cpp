@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cstring>
 #include <memory>
@@ -363,6 +364,29 @@ void draw_text_bg(const Engine& e, const Regs& r, int bg, uint32_t line, uint16_
     // 512-wide map side by side.
     const uint32_t map_row = map + (y >> 8) * ((wmask + 1) >> 8) * 0x800 + ((y & 255) >> 3) * 64;
     const uint32_t tile_bytes = c256 ? 64 : 32, row_bytes = c256 ? 8 : 4;
+
+    // Without letters to look for: a tile's row at a time, `dst` and `tags` being 0 already.
+    if (!g_find_letters.load(std::memory_order_relaxed)) {
+        for (int x = -int(hofs & 7); x < kWidth; x += 8) {
+            const uint32_t u = uint32_t(x + int(hofs)) & wmask;
+            const uint16_t entry = vram.read16(map_row + (u >> 8) * 0x800 + ((u & 255) >> 3) * 2);
+            const uint32_t ty = (entry & 0x800) ? 7 - (y & 7) : y & 7;
+            const uint8_t* row = vram.ptr(chars + (entry & 0x3FFu) * tile_bytes + ty * row_bytes);
+            if (!row) continue;
+            uint64_t dots = 0;  // the first dot in the lowest bits
+            for (uint32_t i = 0; i < row_bytes; i++) dots |= uint64_t(row[i]) << (8 * i);
+            const uint32_t bits = c256 ? 8 : 4, bank = entry >> 12;
+            for (int at = (entry & 0x400) ? 7 : 0, step = at ? -1 : 1; dots; dots >>= bits, at += step) {
+                const uint32_t index = uint32_t(dots) & (c256 ? 255u : 15u);
+                if (!index || x + at < 0 || x + at >= kWidth) continue;
+                const uint16_t color = !c256 ? palette_at(e.pal_base + (bank * 16 + index) * 2)
+                                       : xpal ? bg_xpal_color(e, slot, bank * 256 + index)
+                                              : palette_at(e.pal_base + index * 2);
+                dst[x + at] = color | kDrawn;
+            }
+        }
+        return;
+    }
 
     // Map entry state, refreshed at every tile boundary: a tile row lies within one 16 KiB
     // granule, so a pointer to it serves all 8 pixels.
@@ -811,23 +835,71 @@ inline uint32_t mix_weight(const Effects& fx, const int* layer, uint8_t allowed,
     return (allowed & 0x20) && fx.mode == 1 && (fx.targets1 >> layer[0] & 1) ? fx.eva : 16;
 }
 
+// The two highest layers of every pixel of a line, as top_two finds them; `layer` holds 1 << layer.
+struct TopTwo {
+    uint16_t color[2][kWidth], layer[2][kWidth];
+
+    TopTwo(const Scanline& s, const DrawOrder& order, uint16_t backdrop) {
+        for (int x = 0; x < kWidth; x++) {
+            color[0][x] = color[1][x] = backdrop;
+            layer[0][x] = layer[1][x] = 1u << kBackdrop;
+        }
+        uint32_t sprites = 0;  // the priorities the line has sprites at
+        for (int p = 0; p < 4; p++) {
+            uint32_t some = 0;
+            for (int x = 0; x < kWidth; x++) some |= uint32_t(s.obj_prio[x] == p) & (s.obj[x] >> 15);
+            sprites |= some << p;
+        }
+        // From the lowest layer up: each one covers those before it.
+        for (int p = 3, i = order.count - 1; p >= 0; p--) {
+            for (; i >= 0 && order.prio[i] == p; i--) {
+                const uint16_t* bg = s.bg[order.bg[i]];
+                const uint16_t bit = uint16_t(1u << order.bg[i]);
+                for (int x = 0; x < kWidth; x++) cover(x, bg[x], (bg[x] >> 15) && (s.window[x] & bit), bit);
+            }
+            if (!(sprites >> p & 1)) continue;
+            constexpr uint16_t bit = 1u << kSprites;
+            for (int x = 0; x < kWidth; x++) cover(x, s.obj[x], (s.obj[x] >> 15) && s.obj_prio[x] == p && (s.window[x] & bit), bit);
+        }
+    }
+
+    void cover(int x, uint16_t c, bool there, uint16_t bit) {
+        const uint16_t all = uint16_t(-int(there));
+        color[1][x] = uint16_t((color[0][x] & all) | (color[1][x] & ~all));
+        layer[1][x] = uint16_t((layer[0][x] & all) | (layer[1][x] & ~all));
+        color[0][x] = uint16_t((c & kRgb & all) | (color[0][x] & ~all));
+        layer[0][x] = uint16_t((bit & all) | (layer[0][x] & ~all));
+    }
+};
+
 void compose_line(const Engine& e, const Regs& r, Scanline& s, const bool* shown) {
     const Effects fx = read_effects(r);
     const uint16_t backdrop = palette_at(e.pal_base) & kRgb;
     uint8_t prio[4];
     read_bg_priorities(r, prio);
     const DrawOrder order(shown, prio, false);
-    bool dimmed = fx.mode == 3 && fx.evy > 0 && fx.evy < 16;
-    uint16_t before[kWidth];
+    const TopTwo top(s, order, backdrop);
+    const uint16_t* before = top.color[0];
+    std::memcpy(s.composed, before, sizeof s.composed);
+    std::memcpy(s.plain, before, sizeof s.plain);
+    std::memset(s.plain_weight, 16, sizeof s.plain_weight);
+    const uint16_t targets1 = uint16_t(fx.mode ? fx.targets1 : 0);
+    bool effect[kWidth];  // where apply_effects may do something
     for (int x = 0; x < kWidth; x++) {
-        uint16_t color[2];
-        int layer[2];
-        uint8_t key[2];
-        top_two(s, order, backdrop, x, color, layer, key);
-        before[x] = color[0];
-        dimmed = dimmed && (color[0] == 0 || ((s.window[x] & 0x20) && (fx.targets1 >> layer[0] & 1)));
+        const uint16_t layer = top.layer[0][x];
+        s.top3d[x] = s.bg0_3d & (layer == 1) & !s.sprite3d[x];
+        effect[x] = (s.bg0_3d & (layer == 1) & (s.alpha3d[x] < 31)) | ((layer == 1u << kSprites) & (s.obj_blend[x] != 0)) |
+                    (((s.window[x] & 0x20) != 0) & ((targets1 & layer) != 0));
+    }
+    bool dimmed = fx.mode == 3 && fx.evy > 0 && fx.evy < 16;
+    for (int x = 0; x < kWidth && dimmed; x++) {
+        dimmed = before[x] == 0 || ((s.window[x] & 0x20) && (fx.targets1 & top.layer[0][x]));
+    }
+    for (int x = 0; x < kWidth; x++) {
+        if (!effect[x]) continue;
+        const uint16_t color[2] = {top.color[0][x], top.color[1][x]};
+        const int layer[2] = {std::countr_zero(top.layer[0][x]), std::countr_zero(top.layer[1][x])};
         s.composed[x] = apply_effects(fx, color, layer, s.window[x], s.bg0_3d, s.alpha3d[x], s.obj_blend[x]);
-        s.top3d[x] = s.bg0_3d && layer[0] == 0 && !s.sprite3d[x];
         const uint32_t weight = mix_weight(fx, layer, s.window[x], s.obj_blend[x]);
         const bool mixed = weight > 0 && weight < 16;  // 0: the top layer does not show at all
         s.plain[x] = mixed ? color[0] : s.composed[x];

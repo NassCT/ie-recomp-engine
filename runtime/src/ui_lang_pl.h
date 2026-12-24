@@ -757,8 +757,6 @@ inline constexpr UiText kUiPl[] = {
      "Ustawienia"},
     {"Settings of the mods in use",
      "Ustawienia używanych modów"},
-    {"Sharp",
-     "Ostry"},
     {"Shirts",
      "Koszulki"},
     {"Shows each frame in step with the screen, so the picture neither judders nor tears while it scrolls. Auto turns it on for 60 Hz screens, where the game then follows the screen's pace.",

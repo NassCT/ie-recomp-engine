@@ -1423,6 +1423,28 @@ Texel read_texel(uint32_t teximage, uint32_t palette, int32_t s, int32_t t) {
     }
 }
 
+// All of its texels, row after row; the colors of the paletted formats are read once.
+void read_texels(uint32_t teximage, uint32_t palette, Texel* out) {
+    const uint32_t base = (teximage & 0xFFFF) << 3;
+    const uint32_t count = uint32_t(tex_width(teximage) * tex_height(teximage));
+    const uint32_t format = tex_format(teximage);
+    if (format < 2 || format > 4) {
+        const int32_t w = tex_width(teximage), h = tex_height(teximage);
+        for (int32_t t = 0; t < h; t++) {
+            for (int32_t s = 0; s < w; s++) *out++ = read_texel(teximage, palette, s, t);
+        }
+        return;
+    }
+    const uint32_t bits = 1u << (format - 1), colors = 1u << bits, each = 8 / bits;  // 2, 4 or 8 bits a texel
+    Texel table[256];
+    for (uint32_t k = 0; k < colors; k++) table[k] = texel_from(vram_pal16((palette << (format == 2 ? 3 : 4)) + k * 2), 31);
+    if (teximage & (1u << 29)) table[0] = kClearTexel;
+    for (uint32_t i = 0; i < count; i += each) {
+        uint32_t byte = vram_tex8(base + i / each);
+        for (uint32_t n = 0; n < each; n++, byte >>= bits) *out++ = table[byte & (colors - 1)];
+    }
+}
+
 // HD letters in a texture (16- and 256-color formats). For each texel the game drew part of a
 // letter into, `tags` holds the letter's tag with its bitmap value there (as in gpu2d.cpp), and
 // `subst` the texel each value of the HD letter turns into at that spot (0: what lies under the
@@ -2158,9 +2180,9 @@ uint64_t quick_hash(const std::vector<Texel>& texels) {
 
 constexpr size_t kMaxWordsBytes = 96u << 20;  // of enlarged pictures
 
-// The words written in the game's pictures (« Retour » on a button), as sharp as the text over the window.
+// The words written in the game's pictures (« Retour » on a button), traced as the text over the window is.
 void draw_words(std::vector<Polygon>& list, BandPool& pool, int max_bands) {
-    if (!text_hd_window() || g_scale < kTextureCacheScale) return;
+    if (!text_hd_traces() || g_scale < kTextureCacheScale) return;
     int shift = 0;
     while ((1 << shift) < g_scale && shift < 3) shift++;
     const auto entry_of = [](const Polygon& p) -> DecodedTexEntry* {
@@ -2300,10 +2322,7 @@ void prepare_textures(std::vector<Polygon>& list, BandPool& pool, int max_bands)
                 DecodedTexEntry& entry = *jobs[i].entry;
                 const int32_t w = tex_width(entry.teximage), h = tex_height(entry.teximage);
                 if (!jobs[i].hash_only) {
-                    Texel* out = entry.texels.data();
-                    for (int32_t t = 0; t < h; t++) {
-                        for (int32_t s = 0; s < w; s++) *out++ = read_texel(entry.teximage, entry.palette, s, t);
-                    }
+                    read_texels(entry.teximage, entry.palette, entry.texels.data());
                     entry.has_letters = find_letters(entry.teximage, entry.texels.data(), entry.letters);
                     if (!entry.has_letters) entry.letters = TextureLetters{};
                 }
