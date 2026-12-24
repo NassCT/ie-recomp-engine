@@ -107,6 +107,9 @@ void gpu_init();
 void gpu_render_line(uint32_t line);  // the LCD is about to draw this visible line
 void gpu_vblank();                    // VBlank begins: the frame is presented
 void gpu_io_written(uint32_t addr);   // a write to an affine reference point reloads its latch
+// Background layers of engine A left out of its picture, a bit each (0: none): what the port draws itself instead
+// (native_match.cpp). The game's memory and its captures are as without it.
+void gpu2d_hide_layers(uint8_t layers);
 size_t gpu2d_big_capacity_bytes();    // current RAM capacity of 2D enlarged frame buffers
 
 // The frame on screen drawn again with other settings while the game stands still (the pause menu's

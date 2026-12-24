@@ -65,6 +65,15 @@ bool button_play_cursor(int& x, int& y, int& w, int& h);
 // one rectangle (x1 and y1 past the end); false in open play, whose icons stay out of the corners.
 bool button_play_commands(int& x0, int& y0, int& x1, int& y1);
 
+// The port's own display of the match (ntr/native_match.h) shows the commands of a choice all at once: their touch
+// areas, in two columns, every frame it does (0: the game's own buttons). The direction and A then choose there, the
+// focus is the one under the cursor, and a click takes one the same way.
+void button_play_show(const int* areas, int n);
+int button_play_focus();
+void button_play_take(int area);
+bool button_play_taking();  // a command is on its way: the game turns to its page, whose areas come later
+int button_play_match_areas(int* out, int max);  // the ids of the touch areas laid out now
+
 // A match between two consoles (docs/online/VERSUS.md, « Nobody waits for ever »): what it waits for now.
 enum class MatchWait : uint8_t {
     None,                    // nothing: the play goes on, or a scene

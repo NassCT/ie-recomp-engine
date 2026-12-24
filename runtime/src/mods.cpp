@@ -52,6 +52,7 @@
 #include <ntr/dialogue_box.h>
 #include <ntr/json.h>
 #include <ntr/mod_settings.h>
+#include <ntr/native_match.h>
 #include <ntr/native_page.h>
 #include <ntr/nitro.h>
 #include <ntr/package.h>
@@ -1171,6 +1172,7 @@ void mods_apply() {
     closed_services_install_hooks();
     button_play_install_hooks();
     native_pages_install_hooks();
+    native_match_install_hooks();
     control_words_install_hooks();
     dialogue_view_install_hooks();
     const AppliedMods applied = apply_mods();

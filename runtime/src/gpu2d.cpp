@@ -230,6 +230,7 @@ bool g_capture_on = false;
 // Whether the lines drawn now look up letters (text_hd_drawing or the debug view), set at each
 // line: without an HD font no letter can be drawn again, and the lookups cost a few percent.
 std::atomic<bool> g_find_letters{false};
+std::atomic<uint8_t> g_hidden_layers{0};  // gpu2d_hide_layers
 
 uint32_t letter_tag(const uint8_t* src, int high_nibble, uint32_t index) {
     if (!g_find_letters.load(std::memory_order_relaxed)) return 0;
@@ -1507,6 +1508,8 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
             std::memset(s.bg[bg], 0, sizeof s.bg[bg]);
             const BgType type = bg_type(dispcnt, bg);
             if (!(dispcnt & (0x100u << bg)) || type == BgType::Off) continue;
+            // Left out of the picture; never of a capture, which the game can read back.
+            if (engine_a && (g_hidden_layers.load(std::memory_order_relaxed) >> bg & 1) && !g_capture_on) continue;
             shown[bg] = true;
             if (bg == 0 && without_3d) std::memset(s.alpha3d, 31, sizeof s.alpha3d), std::memset(s.sprite3d, 0, sizeof s.sprite3d);
             else if (bg == 0 && bg0_3d) draw_3d_bg(r, y, s);
@@ -1560,6 +1563,8 @@ void reload_ref_points() {
 }
 
 }  // namespace
+
+void gpu2d_hide_layers(uint8_t layers) { g_hidden_layers.store(layers, std::memory_order_relaxed); }
 
 void (*g_frame_dump_2d)() = nullptr;
 bool g_big_at_native = false;

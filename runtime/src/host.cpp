@@ -1254,6 +1254,15 @@ struct {
     SDL_Texture* behind = nullptr;  // the page while the game is stopped
 } g_page;
 
+// The match's own display (ntr/native_match.h), over the large screen: what it shows now, and the mouse for it. While
+// it is there the small screen is not, and the DS's own command boxes are left out of the picture (gpu2d.cpp).
+struct {
+    bool shown = false;
+    MatchView view;
+    ui::PageMouse mouse;
+    SDL_Texture* behind = nullptr;  // the display while the game is stopped, transparent around it
+} g_match;
+
 // Our dialogue box (ntr/dialogue_box.h), as in the last picture.
 struct {
     bool shown = false;
@@ -1519,6 +1528,9 @@ void apply_interpolation() {
 void apply_native_screens() {
     const bool asked = g_app.config.get_bool("video", "native_screens");
     native_pages_enable(asked && !g_video.phone && !online_rules());
+    // The match's display takes the place of the small screen of widescreen; everywhere else the DS's two screens stay.
+    native_match_enable(asked && !g_video.phone && !online_rules() && !g_replay.active && g_video.overlay && g_video.widescreen > 0 &&
+                        !g_video.swap);
 }
 
 // The phone, the online game, a second window and a replay keep the game's own dialogue box, and without a window
@@ -1864,6 +1876,7 @@ void write_top_screen(const std::string& path, int width, int height) {
 
 SDL_Surface* dialogue_surface();  // the window with our dialogue box, below; nullptr when there is none
 SDL_Surface* page_surface(int w, int h);  // the open page, below; nullptr when there is none
+SDL_Surface* match_surface();  // the field with the match's display, below; nullptr when it is not there
 
 // The screenshot shortcut. Writes the two screens stacked, at the 3D resolution (as the test
 // BMPs), as <shots dir>/<game>-<date>-<time>.png ("-2", "-3", ... when the second is taken).
@@ -1884,6 +1897,7 @@ void take_screenshot() {
     int page_w = 0, page_h = 0;
     if (g_page.shown) SDL_GetRenderOutputSize(g_video.renderer, &page_w, &page_h);
     SDL_Surface* page = page_surface(page_w, page_h);
+    if (!page) page = match_surface();
     if (!page) page = dialogue_surface();
     if (page) files.emplace_back("", page);  // the page is alone in the window: alone in the screenshot
     else if (SDL_Surface* both = add("", sw, sh * 2)) {
@@ -2153,7 +2167,7 @@ SDL_FRect overlay_small_rect(float w, float h) {
 
 // Whether that point of the window is on the small screen, as the player sees it.
 bool on_small_screen(float w, float h, float x, float y) {
-    return g_video.overlay && (overlay_main() != 1 || g_small.visible()) && inside(overlay_small_rect(w, h), x, y);
+    return g_video.overlay && !g_match.shown && (overlay_main() != 1 || g_small.visible()) && inside(overlay_small_rect(w, h), x, y);
 }
 
 // The large screen's place in the middle, moved beside `small` when nothing is on its sides (a menu,
@@ -2648,6 +2662,7 @@ void touch_event(const SDL_Event& ev) {
 void ensure_ui();  // below, with the overlays
 void lose_page_mouse();  // below, with the pages
 bool page_event(const SDL_Event& ev);  // the same: a page in the place of one of the game's screens
+bool match_event(const SDL_Event& ev);  // the same: the commands of the match's display
 
 // Collects the touch controls to draw into `out`; returns false when hidden/faded out.
 bool gather_touch_controls(std::vector<ui::TouchButton>& buttons, float& opacity_out, bool& to_stacked_out) {
@@ -2773,6 +2788,7 @@ void handle_events() {
             continue;  // online: the menu or the chat line has it, the game goes on without it
         }
         if (g_page.shown && page_event(ev)) continue;
+        if (g_match.shown && match_event(ev)) continue;
         if (g_ask.shown && ev.type >= SDL_EVENT_MOUSE_MOTION && ev.type <= SDL_EVENT_MOUSE_BUTTON_UP) ui::process_event(ev);
         switch (ev.type) {
             case SDL_EVENT_QUIT:
@@ -3748,7 +3764,7 @@ void draw_layout(float ox, float oy, float k, bool with_stylus = false) {
             place(big, big, r);
             if (with_stylus && big == 1) draw_stylus_cursor_in(g_video.renderer, scaled(r));
         }
-        const float shown = big == 1 ? g_small.shown() : 1;
+        const float shown = g_match.shown ? 0 : big == 1 ? g_small.shown() : 1;
         if (g_video.overlay && shown < 1) {
             if (shown > 0 && screen_rect(small, r)) draw_small_fading(small, scaled(r), shown);
         } else if (screen_rect(small, r)) {  // a thin dark frame sets it apart from the large one
@@ -3906,7 +3922,7 @@ void small_screen_tick(const uint32_t* pixels, size_t count) {
         if (button_play_commands(commands.x0, commands.y0, commands.x1, commands.y1) && under(commands)) seen.covers = true;
     }
     g_small.frame(dt, seen, automatic);
-    if (!g_in.touching) g_beside = g_small.shown();
+    if (!g_in.touching) g_beside = g_match.shown ? 0 : g_small.shown();
 }
 
 // ===========================================================================================
@@ -6950,8 +6966,7 @@ SDL_Texture* page_picture(int w, int h) {
     return picture;
 }
 
-SDL_Surface* page_surface(int w, int h) {
-    SDL_Texture* page = page_picture(w, h);
+SDL_Surface* read_and_free(SDL_Texture* page) {
     if (!page) return nullptr;
     SDL_Renderer* r = g_video.renderer;
     SDL_Texture* const before = SDL_GetRenderTarget(r);
@@ -6962,12 +6977,119 @@ SDL_Surface* page_surface(int w, int h) {
     return out;
 }
 
+SDL_Surface* page_surface(int w, int h) { return read_and_free(page_picture(w, h)); }
+
+// --- The match's display --------------------------------------------------------------------------------------------
+
+// Once a shown frame, before the screens are drawn: whether the display is there, and what it says.
+void match_tick() {
+    apply_native_screens();
+    MatchView view;
+    g_match.shown = !g_app.headless && native_match_view(view) && !card_over_game();
+    g_match.view = std::move(view);
+    DialogueView talk;  // the story speaks during a match: its box is where the two plates go
+    if (g_match.shown && g_match.view.scene == MatchScene::Play && dialogue_view(talk)) g_match.view.side[0].clear(), g_match.view.side[1].clear();
+    if (!g_match.shown) g_match.mouse = {};
+}
+
+// The clicks of a choice are the display's: the DS's buttons under it are not seen. In play the stylus is the player's.
+bool match_event(const SDL_Event& ev) {
+    const bool button = ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_MOUSE_BUTTON_UP;
+    if (!button && ev.type != SDL_EVENT_MOUSE_MOTION) return false;
+    if (!g_video.window || (button ? ev.button.windowID : ev.motion.windowID) != SDL_GetWindowID(g_video.window)) return false;
+    const float density = SDL_GetWindowPixelDensity(g_video.window);
+    g_match.mouse.x = (button ? ev.button.x : ev.motion.x) * density;
+    g_match.mouse.y = (button ? ev.button.y : ev.motion.y) * density;
+    g_match.mouse.inside = true;
+    if (!button || ev.button.button != SDL_BUTTON_LEFT || !g_match.view.choosing) return false;
+    if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) g_match.mouse.clicked = true;
+    else g_in.touching = g_in.dragging_small = false;  // begun before the choice
+    return true;
+}
+
+// The logical layout in a picture of w x h: its scale and its corner.
+void layout_place(int w, int h, float& ox, float& oy, float& k) {
+    int lw = 0, lh = 0;
+    logical_size(lw, lh);
+    k = lw > 0 && lh > 0 ? std::min(float(w) / float(lw), float(h) / float(lh)) : 1;
+    ox = (float(w) - float(lw) * k) / 2, oy = (float(h) - float(lh) * k) / 2;
+}
+
+void draw_match_hud() {
+    SDL_Renderer* r = g_video.renderer;
+    int w = 0, h = 0;
+    SDL_RendererLogicalPresentation mode = SDL_LOGICAL_PRESENTATION_DISABLED;
+    SDL_GetRenderLogicalPresentation(r, &w, &h, &mode);
+    SDL_SetRenderLogicalPresentation(r, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+    ensure_ui();
+    int ow = 0, oh = 0;
+    SDL_GetCurrentRenderOutputSize(r, &ow, &oh);
+    float ox, oy, k;
+    layout_place(ow, oh, ox, oy, k);
+    SDL_FRect at;
+    if (screen_rect(1, at)) {
+        const ui::MatchPlace place = {ox + at.x * k, oy + at.y * k, at.w * k, at.h * k};
+        MatchView view = g_match.view;
+        const float columns = float(kScreenWidth + 2 * std::max(0, g_video.margin[1]));
+        view.ball_x = place.x + (view.ball_x + float(std::max(0, g_video.margin[1]))) * place.w / columns;
+        view.ball_y = place.y + view.ball_y * place.h / kScreenHeight;
+        ui::begin_overlay_frame(r);
+        const int area = ui::match_hud(g_app.config, r, view, place, g_match.mouse);
+        ui::end_overlay_frame(r);
+        if (area >= 0) native_match_press(area);
+    }
+    SDL_SetRenderLogicalPresentation(r, w, h, mode);
+    g_match.mouse.clicked = false;
+}
+
+// The display as a picture: alone and transparent around it, or over the field (`field`). The caller destroys it.
+SDL_Texture* match_picture(bool field) {
+    if (!g_match.shown || g_app.headless) return nullptr;
+    SDL_Renderer* r = g_video.renderer;
+    int w = 0, h = 0;
+    SDL_GetRenderOutputSize(r, &w, &h);
+    SDL_Texture* picture = w > 0 && h > 0 ? SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, w, h) : nullptr;
+    if (!picture) return nullptr;
+    SDL_Texture* const before = SDL_GetRenderTarget(r);
+    const ui::PageMouse mouse = std::exchange(g_match.mouse, {});
+    SDL_SetRenderTarget(r, picture);
+    SDL_SetRenderDrawColor(r, 0, 0, 0, field ? 255 : 0);
+    SDL_RenderClear(r);
+    if (field) {
+        if (g_dialogue.shown && !g_dialogue.behind) keep_dialogue();
+        float ox, oy, k;
+        layout_place(w, h, ox, oy, k);
+        draw_layout(ox, oy, k);
+    }
+    draw_match_hud();
+    SDL_SetRenderTarget(r, before);
+    g_match.mouse = mouse;
+    SDL_SetTextureBlendMode(picture, field ? SDL_BLENDMODE_NONE : SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+    return picture;
+}
+
+SDL_Surface* match_surface() { return read_and_free(match_picture(true)); }
+
+// Before the screens are drawn while the game is stopped: a layout changed in the menu may have no place for the display.
+void check_kept_match() {
+    apply_native_screens();
+    if (!native_match_enabled()) g_match.shown = false;
+}
+
+void draw_kept_match_picture() {
+    if (!g_match.behind || !g_match.shown) return;
+    SDL_SetRenderLogicalPresentation(g_video.renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+    SDL_RenderTexture(g_video.renderer, g_match.behind, nullptr, nullptr);
+}
+
 // Taken when the game stops, shown under the pause and its menu instead of the DS screens.
 void keep_page() {
     int w = 0, h = 0;
     SDL_GetRenderOutputSize(g_video.renderer, &w, &h);
     if (g_page.behind) SDL_DestroyTexture(g_page.behind);
     g_page.behind = page_picture(w, h);
+    if (g_match.behind) SDL_DestroyTexture(g_match.behind);
+    g_match.behind = match_picture(false);
     keep_dialogue();
 }
 
@@ -6982,6 +7104,8 @@ void draw_imgui_overlays() {
     PageView view;
     const bool page = page_view(view);
     if (page) draw_page(view);  // the notices go over it, the pictures and hints of the DS screens do not show
+    else if (g_match.shown) draw_match_hud();  // the same
+    const bool choosing = g_match.shown && g_match.view.choosing;
     constexpr double kVisibleS = 4.5, kSlideS = 0.35;
     const uint64_t now = SDL_GetTicksNS();
     if (g_video.banner && (now - g_video.banner_since) / 1e9 > kVisibleS) g_video.banner = nullptr;
@@ -7059,7 +7183,7 @@ void draw_imgui_overlays() {
     // Playing with the buttons: the hints of the screen shown now and the player they move.
     std::vector<std::pair<std::string, std::string>> hints;
     std::vector<std::array<float, 3>> markers;  // x, y, scale in the renderer's logical pixels, each copy of the screen
-    if (button_play_on() && !g_replay.active && !page) {
+    if (button_play_on() && !g_replay.active && !page && !choosing) {
         ButtonHint list[4];
         for (int i = 0, n = button_play_hints(list, 4); i < n; i++) hints.emplace_back(list[i].button, list[i].text);
         int tx, ty;
@@ -7074,7 +7198,7 @@ void draw_imgui_overlays() {
         }
     }
     std::vector<std::array<float, 5>> cursors;  // x, y, width, height, scale: the command under the cursor
-    if (int cx, cy, cw, ch; button_play_on() && !g_replay.active && !page && button_play_cursor(cx, cy, cw, ch)) {
+    if (int cx, cy, cw, ch; button_play_on() && !g_replay.active && !page && !choosing && button_play_cursor(cx, cy, cw, ch)) {
         for (const bool twice : {false, true}) {
             SDL_FRect r;
             if (!screen_rect(1, r, twice)) continue;
@@ -7783,7 +7907,9 @@ void draw_dimmed_frame() {
             if (integer && k >= 1.0f) k = std::floor(k);
             const float ox = integer ? std::floor((ow - lw * k) * 0.5f) : (ow - lw * k) * 0.5f;
             const float oy = integer ? std::floor((oh - lh * k) * 0.5f) : (oh - lh * k) * 0.5f;
+            check_kept_match();
             draw_layout(ox, oy, k);
+            draw_kept_match_picture();
         }
     }
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
@@ -8954,7 +9080,11 @@ void run_pause() {
             apply_video_settings();
             SDL_SetRenderDrawColor(g_video.renderer, 0, 0, 0, 255);
             SDL_RenderClear(g_video.renderer);
-            if (!draw_kept_page()) draw_layout(0, 0, 1);
+            if (!draw_kept_page()) {
+                check_kept_match();
+                draw_layout(0, 0, 1);
+                draw_kept_match_picture();
+            }
         }
         ui::begin_frame();
         if (dimmed) draw_pause_label();
@@ -9164,6 +9294,7 @@ void read_test_environment() {
 void after_savestate() {
     if (g_savestate_loaded) {
         g_savestate_loaded = false;
+        button_play_take(0);  // a command taken before the load is not pressed after it
         native_pages_forget();
         lose_page_mouse();
         g_small.restart();
@@ -9274,23 +9405,41 @@ bool save_page_bmp(const std::string& path) {
 }
 
 // BMP captures asked for by the tests, the bot and F8.
+void save_shown_bmp(const std::string& path, const uint32_t* top, int top_scale, const uint32_t* bottom, int bottom_scale, int scale,
+                    const int* margins) {
+    if (save_page_bmp(path)) return;
+    if (!g_app.headless && g_video.renderer) {  // the match's display is over this frame's field
+        apply_native_screens();
+        if (native_match_enabled()) {
+            upload_screens(top, top_scale, margins[0], bottom, bottom_scale, margins[1]);
+            match_tick();
+        }
+        if (SDL_Surface* const match = native_match_enabled() ? match_surface() : nullptr) {
+            if (!SDL_SaveBMP(match, path.c_str())) NTR_LOG("[host] cannot write %s\n", path.c_str());
+            SDL_DestroySurface(match);
+            return;
+        }
+    }
+    save_bmp(path, top, top_scale, bottom, bottom_scale, scale, margins);
+}
+
 void write_captures(const uint32_t* top, int top_scale, const uint32_t* bottom, int bottom_scale,
                     const int* margins) {
     // As large as the 3D resolution, whatever each screen comes at.
     const int scale = std::max({top_scale, bottom_scale, gpu3d_scale()});
     if (g_auto.bmp_frames.count(g_clock.frame)) {  // the picture plus a state dump, like F8
         const std::string path = with_frame(g_auto.bmp_pattern);
-        if (!save_page_bmp(path)) save_bmp(path, top, top_scale, bottom, bottom_scale, scale, margins);
+        save_shown_bmp(path, top, top_scale, bottom, bottom_scale, scale, margins);
         debug_dump("screenshot");
         if (const char* ram = SDL_getenv("NTR_RAM_DUMP")) dump_main_ram(ram);
     }
     if (!g_auto.bot_bmp.empty()) {
-        if (!save_page_bmp(g_auto.bot_bmp)) save_bmp(g_auto.bot_bmp, top, top_scale, bottom, bottom_scale, 1, margins);
+        save_shown_bmp(g_auto.bot_bmp, top, top_scale, bottom, bottom_scale, 1, margins);
         g_auto.bot_bmp.clear();
     }
     if (g_clock.frame == g_auto.dump_bmp_frame) {
         const std::string path = with_frame(NTR_FILE_STEM "-%d.bmp");
-        if (!save_page_bmp(path)) save_bmp(path, top, top_scale, bottom, bottom_scale, scale, margins);
+        save_shown_bmp(path, top, top_scale, bottom, bottom_scale, scale, margins);
     }
 }
 
@@ -10086,6 +10235,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     }
     g_clock.picture++;
     upload_screens(top, top_scale, top_margin, bottom, bottom_scale, bottom_margin);
+    match_tick();
     small_screen_tick(native3d::on_card(top) ? nullptr : top,
                       size_t(kScreenWidth + 2 * top_margin) * top_scale * kScreenHeight * top_scale);
     SDL_SetRenderDrawColor(g_video.renderer, 0, 0, 0, 255);

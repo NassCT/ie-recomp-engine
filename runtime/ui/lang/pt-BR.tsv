@@ -935,6 +935,20 @@ The team needs at least 11 players.
 The match goes on in %d s	
 The other player has %d s left	
 Waiting for the other player	
+TIME LEFT	
+1ST HALF	
+2ND HALF	
+Stronger element	
+Not enough TP	
+Partners not available	
+Keeper in the box	
+Not possible now	
+Take the ball!	
+Get past the rival!	
+Shoot!	
+Block the shot!	
+Save the shot!	
+Advantage	
 Light	
 Strong	
 Softens the jagged edges of the 3D; Strong does it best and asks the most of the graphics card.	
@@ -962,7 +976,7 @@ Now
 This cartridge cannot be played online yet. Your own game is untouched: start it in Solo.	
 Run the test	
 New screens (test)	
-Replaces some of the game's screens with one page drawn for the whole window. For now: the team's Players screen, when you play solo.	
+Replaces some of the game's screens with ones drawn for the whole window. For now, when you play solo: the team's Players screen and, in widescreen, the match.	
 This game has none yet: for now, only the French versions of Inazuma Eleven 2 do.	
 Usual	
 Position	

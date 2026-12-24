@@ -125,8 +125,8 @@ vsync = auto
 ; DS speed). Useful with frame generation tools (such as Lossless Scaling) to double 30 to
 ; 60 fps without slowing down gameplay; disables interpolate_3d while active.
 fps_cap = 60
-; Test: the game's screens that the port already draws itself, one page over the whole window
-; (IE2, French cartridges, solo: Players).
+; Test: the game's screens that the port already draws itself, drawn for the whole window
+; (IE2, French cartridges, solo: Players and, in widescreen, the match).
 native_screens = false
 
 [audio]
@@ -450,8 +450,8 @@ vsync = auto
 ; (comme Lossless Scaling) pour doubler de 30 à 60 i/s sans ralentir le jeu ; désactive
 ; interpolate_3d tant qu'elle est active.
 fps_cap = 60
-; Test : les écrans du jeu que le portage dessine déjà lui-même, une page sur toute la fenêtre
-; (IE2, cartouches françaises, en solo : Joueurs).
+; Test : les écrans du jeu que le portage dessine déjà lui-même, dessinés pour toute la fenêtre
+; (IE2, cartouches françaises, en solo : Joueurs et, en écran large, le match).
 native_screens = false
 
 [audio]

@@ -44,8 +44,11 @@ class NativeTeamTest(unittest.TestCase):
         """The bot's "shot" and the tests' BMPs: the page when it is open, never the DS screens it replaces unsaid."""
         captures = HOST[HOST.index("void write_captures("):HOST.index("// A screenshot asked for is taken")]
         captures = captures[:captures.index("\n}\n")]
-        self.assertEqual(captures.count(" save_bmp("), 3)
-        self.assertEqual(captures.count("if (!save_page_bmp("), 3)
+        self.assertEqual(captures.count("save_shown_bmp("), 3)
+        self.assertNotIn(" save_bmp(", captures)
+        shown = HOST[HOST.index("void save_shown_bmp("):HOST.index("void write_captures(")]
+        self.assertLess(shown.index("if (save_page_bmp(path)) return;"), shown.index(" save_bmp("))
+        self.assertLess(shown.index("match_surface()"), shown.index(" save_bmp("))
         page = HOST[HOST.index("bool save_page_bmp("):HOST.index("void write_captures(")]
         self.assertIn("page_view(view)", page)  # not g_page.shown alone: a frame that is not presented leaves it behind
         self.assertIn("only a window can draw it", page)

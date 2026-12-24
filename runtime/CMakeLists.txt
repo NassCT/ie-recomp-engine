@@ -101,6 +101,7 @@ add_library(ntr-runtime STATIC
     src/match_ai_hooks.cpp
     src/closed_services.cpp
     src/button_play.cpp
+    src/native_match.cpp
     src/native_game.cpp
     src/native_team.cpp
     src/control_words.cpp

@@ -1,0 +1,65 @@
+"""The match shown by the port's own display (runtime/src/native_match.cpp, runtime/ui/match_hud.h,
+docs/features/NATIVE-SCREENS.md): off unless the settings file asks for it, only in widescreen, wired in the engine.
+
+- tools/tests/cpp/match_hud_test.cpp: the states with a choice, the elements, the place of each part of the display.
+"""
+import re
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests.test_native_team import HOST, ROOT, SRC, compiler
+
+MATCH = (SRC / "native_match.cpp").read_text(encoding="utf-8")
+
+
+class NativeMatch(unittest.TestCase):
+    def test_wired(self):
+        self.assertIn("src/native_match.cpp", (ROOT / "runtime" / "CMakeLists.txt").read_text(encoding="utf-8"))
+        self.assertIn("native_match_install_hooks();", (SRC / "mods.cpp").read_text(encoding="utf-8"))
+        self.assertIn('#include "match_hud.h"', (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8"))
+
+    def test_only_in_widescreen_when_asked(self):
+        self.assertIn("bool g_on = false;", MATCH)
+        enable = re.search(r"native_match_enable\((.*?)\);", HOST, re.S).group(1)
+        for needed in ("asked", "!g_video.phone", "!online_rules()", "!g_replay.active", "g_video.overlay",
+                       "g_video.widescreen > 0", "!g_video.swap"):
+            self.assertIn(needed, enable)
+
+    def test_nothing_the_ds_hides(self):
+        """The commands both sides have chosen and the results worked out before their scene are not read."""
+        for secret in ("0x021319C8", "0x021319CA"):
+            self.assertNotIn(secret, MATCH)
+        for offset in ("0x13u", "0x14u"):  # a duel's results
+            self.assertNotIn(f"rd8(at + {offset})", MATCH)
+            self.assertNotIn(f"rd8(duel + {offset})", MATCH)
+
+    def test_writes_only_its_own_stack(self):
+        body = MATCH[MATCH.index("class Question"):MATCH.index("MatchBar bar_of")]
+        outside = MATCH.replace(body, "")
+        self.assertEqual(re.findall(r"\bwr(?:8|16|32)\([^;]*;", outside), ["wr32(why, 0);"])
+
+    @unittest.skipUnless(compiler(), "no C++ compiler")
+    def test_compiles(self):
+        for game in ("ie1", "ie2fr", "ie2en"):
+            with self.subTest(game):
+                done = subprocess.run(
+                    [compiler(), "-std=c++20", "-fsyntax-only", "-Wall", "-Wextra", "-Werror",
+                     f'-DNTR_GAME_HEADER="game_{game}.h"', "-I", str(ROOT / "runtime" / "include"), "-I", str(SRC),
+                     str(SRC / "native_match.cpp")], capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stderr)
+
+    @unittest.skipUnless(compiler(), "no C++ compiler")
+    def test_logic(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "match_hud_test.exe"
+            done = subprocess.run([compiler(), "-std=c++20", "-Wall", "-Wextra", "-Werror",
+                                   str(ROOT / "tools/tests/cpp/match_hud_test.cpp"), "-o", str(exe)], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

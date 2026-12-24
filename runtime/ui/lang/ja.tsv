@@ -853,6 +853,20 @@ The team needs at least 11 players.	チームには最低11人必要です。
 The match goes on in %d s	試合再開まで %d 秒
 The other player has %d s left	相手の残り時間 %d 秒
 Waiting for the other player	相手を待っています
+TIME LEFT	残り時間
+1ST HALF	前半
+2ND HALF	後半
+Stronger element	エレメントが有利
+Not enough TP	TPがたりない
+Partners not available	仲間がいない
+Keeper in the box	キーパーがエリア内
+Not possible now	今は使えない
+Take the ball!	ボールをうばえ！
+Get past the rival!	相手をぬけ！
+Shoot!	シュートだ！
+Block the shot!	シュートを止めろ！
+Save the shot!	ゴールをまもれ！
+Advantage	アドバンテージ
 Light	弱め
 Strong	強め
 Softens the jagged edges of the 3D; Strong does it best and asks the most of the graphics card.	3Dの輪郭のギザギザをなめらかにします。「強め」は一番きれいですが、グラフィックカードの負担も一番大きくなります。
@@ -879,7 +893,7 @@ Before	変更前
 Now	現在
 Run the test	テストを開始
 New screens (test)	新しい画面（テスト）
-Replaces some of the game's screens with one page drawn for the whole window. For now: the team's Players screen, when you play solo.	ゲームの一部の画面を、ウィンドウ全体に描いた1ページに変えます。今はソロのチームの選手画面だけです。
+Replaces some of the game's screens with ones drawn for the whole window. For now, when you play solo: the team's Players screen and, in widescreen, the match.	ゲームの一部の画面を、ウィンドウ全体に描いた画面に変えます。今はソロのチームの選手画面と、ワイドスクリーンの試合です。
 This game has none yet: for now, only the French versions of Inazuma Eleven 2 do.	このゲームにはまだありません。今はフランス語版のイナズマイレブン2だけです。
 Usual	元の並び
 Position	ポジション

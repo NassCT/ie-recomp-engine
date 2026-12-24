@@ -14,6 +14,7 @@
 #include <ntr/control_words.h>
 #include <ntr/dialogue_box.h>
 #include <ntr/mod_settings.h>
+#include <ntr/native_match.h>
 #include <ntr/native_team.h>
 
 struct ImFont;
@@ -214,6 +215,12 @@ void dialogue_box(Config& config, SDL_Renderer* renderer, const DialogueView& vi
                   std::vector<SDL_FRect>& answers);
 void dialogue_box_forget();  // their textures
 void native_kit_forget();  // its textures (made again when needed)
+// The match's display (native_match.h) over the game's picture, at `at` in output pixels, where the ball of the view
+// is too. Returns the command that was clicked, -1 for none.
+struct MatchPlace {
+    float x = 0, y = 0, w = 0, h = 0;
+};
+int match_hud(Config& config, SDL_Renderer* renderer, const MatchView& view, const MatchPlace& at, const PageMouse& mouse);
 void slow_notice(int from, int to, float shown, bool below_popup);
 
 // Online chat: a message the server refused or a mute, at the top centre of an overlay frame.

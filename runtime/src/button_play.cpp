@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <random>
 #include <string>
 
@@ -215,6 +216,15 @@ uint32_t g_choices_key = 0;  // which areas it was chosen among
 bool g_cursor = false, g_has_back = false, g_has_techniques = false, g_can_stop = false;
 Area g_cursor_area{};
 bool g_steered = false;     // a direction was held last frame (the cursor moves once a press)
+
+// The commands the port's own display shows (button_play_show), all at once where a DS shows two a page: the
+// commands and the techniques have the ids 0x27 to 0x2E. `g_want`: the one taken, until the game has its page up.
+constexpr int kCommandFirst = 0x27, kCommandLast = 0x2E;
+constexpr int kAreaKindFirst = 0x23, kAreaKindLast = 0x26;  // the kinds of shots
+int g_shown[8] = {}, g_shown_count = 0;
+int g_focus = 0, g_want = 0, g_want_rest = 0;
+uint32_t g_want_state = 0;  // the choice it was taken in: never pressed in another one
+uint64_t g_want_until = 0;
 
 enum class Screen { None, Keyboard, Stylus, Field, Intro, Place, Stats, Play };
 Screen g_screen = Screen::None;
@@ -709,6 +719,47 @@ void text_speed_set(int speed) {
 
 namespace {
 
+// The choice made on the port's own display. The direction moves over its two columns, A or a click takes the
+// command; the game's own button is pressed once it is there, after its list of techniques has turned to that page.
+bool take_shown(const Area* all, int count, uint32_t state, uint16_t pressed, bool aimed, double dx, double dy) {
+    if (g_want) {
+        if (state != g_want_state || g_frame > g_want_until) g_want = 0;
+        if (g_want_rest > 0) g_want_rest--;
+        if (!g_want || g_want_rest > 0 || g_act.kind != ButtonAct::None) return g_shown_count > 0;
+        const Area* a = find_area(all, count, g_want);
+        const Area* turn = !a && g_want >= kCommandFirst && g_want <= kCommandLast ? find_area(all, count, kAreaTechniques) : nullptr;
+        if (const Area* now = a ? a : turn) act(ButtonAct::Press, now->cx(), now->cy());
+        if (a) {
+            char text[64];
+            std::snprintf(text, sizeof text, "command %02x (the display)", unsigned(g_want));
+            say(text);
+            g_want = 0;
+        } else {
+            g_want_rest = 3;  // the areas of the new page are laid out in the next frames
+        }
+        return true;
+    }
+    // The game is already past the list the display last showed (pictures are skipped when it runs fast): its own buttons.
+    for (int i = 0; i < count; i++)
+        if (all[i].id == kAreaOk || (all[i].id >= kAreaKindFirst && all[i].id <= kAreaKindLast)) return false;
+    if (!g_shown_count) return false;
+    int at = 0;
+    while (at < g_shown_count && g_shown[at] != g_focus) at++;
+    if (at == g_shown_count) at = 0;
+    if (aimed && !g_steered) {
+        const int column = std::fabs(dx) > 0.5 ? (dx > 0 ? 1 : 0) : at % 2;
+        const int row = at / 2 + (std::fabs(dy) > 0.5 ? (dy > 0 ? 1 : -1) : 0);
+        const int next = row * 2 + column;
+        if (row >= 0 && next < g_shown_count) at = next;
+        else if (row >= 0 && row * 2 < g_shown_count) at = row * 2;  // a last row of one
+    }
+    if ((pressed & kX) && g_shown_count > 2) at = at < 2 ? 2 : 0;
+    g_focus = g_shown[at];
+    if (pressed & kA) button_play_take(g_focus);
+    else if ((pressed & kB) && find_area(all, count, kAreaBack)) button_play_take(kAreaBack);
+    return true;
+}
+
 // A screen of the match with touch areas (the placement, the time-out, a duel's commands and
 // techniques, a shot, a block, a confirmation, a penalty's cells, after a goal): the direction moves a cursor over them, A takes the
 // one under it, B goes back, X opens or closes the techniques. False when nothing is shown.
@@ -730,7 +781,7 @@ bool choose(uint16_t pressed, bool aimed, double dx, double dy, uint32_t play) {
         min_y = std::min(min_y, all[i].cy());
         max_y = std::max(max_y, all[i].cy());
     }
-    if (n == 0) return false;
+    if (n == 0) return match && button_play_taking();  // between two pages of the display's choice: nothing else to press
     const Area* techniques = match ? find_area(list, n, kAreaTechniques) : nullptr;
     const Area* back = match ? find_area(list, n, kAreaBack) : nullptr;
     const Area* ok = match ? find_area(list, n, kAreaOk) : nullptr;
@@ -746,6 +797,12 @@ bool choose(uint16_t pressed, bool aimed, double dx, double dy, uint32_t play) {
                                    : a.cx() + 4.0 * a.cy() + (&a == techniques || &a == back ? 2000 : 0);
             if (d < best) best = d, chosen = &a;
         }
+    }
+    if (match && take_shown(all, count, state, pressed, aimed, dx, dy)) {
+        g_choices_key = key;
+        g_has_back = back != nullptr;
+        g_has_techniques = false;
+        return true;
     }
     g_choices_key = key;
     if (aimed && !g_steered) {
@@ -977,6 +1034,7 @@ bool button_play_input(uint16_t& buttons, bool touching, float stick_x, float st
         g_act = {};
         g_move = {};
         g_chase = 0;
+        g_want = 0;
         return false;
     }
     uint32_t obj;
@@ -1186,6 +1244,32 @@ uint16_t button_play_answer(MatchWait wait, int tries) {
     return 0;
 }
 
+void button_play_show(const int* areas, int n) {
+    n = std::clamp(n, 0, int(std::size(g_shown)));
+    if (n != g_shown_count || !std::equal(areas, areas + n, g_shown)) g_focus = 0;
+    std::copy(areas, areas + n, g_shown);
+    g_shown_count = n;
+}
+
+int button_play_focus() { return g_shown_count ? (g_focus ? g_focus : g_shown[0]) : 0; }
+
+void button_play_take(int area) {
+    g_want = area;
+    g_want_state = g_play_state;
+    g_want_until = g_frame + 60;
+    g_want_rest = 0;
+}
+
+bool button_play_taking() { return g_want != 0 && g_play_state == g_want_state && g_frame <= g_want_until; }
+
+int button_play_match_areas(int* out, int max) {
+    Area all[kMaxAreas];
+    const int count = read_areas(all);
+    int n = 0;
+    for (int i = 0; i < count && n < max; i++) out[n++] = all[i].id;
+    return n;
+}
+
 void button_play_wait_tick() {  // a player on his way to the ball (button_play_answer), when the buttons are not on
     if (g_move.left <= 0 || g_act.kind != ButtonAct::None || !screen_of(kFrench.place_class, kFrench.place_overlay)) return;
     Field f;
@@ -1301,6 +1385,11 @@ MatchWait button_play_wait(MatchWait) { return MatchWait::None; }
 bool button_play_other_ready(MatchWait) { return false; }
 uint16_t button_play_answer(MatchWait, int) { return 0; }
 void button_play_wait_tick() {}
+void button_play_show(const int*, int) {}
+int button_play_focus() { return 0; }
+void button_play_take(int) {}
+bool button_play_taking() { return false; }
+int button_play_match_areas(int*, int) { return 0; }
 void button_play_replay(ButtonAct) {}
 void text_speed_set(int) {}
 

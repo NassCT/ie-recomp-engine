@@ -853,6 +853,20 @@ The team needs at least 11 players.	La squadra deve avere almeno 11 giocatori.
 The match goes on in %d s	La partita continua tra %d s
 The other player has %d s left	All'altro giocatore restano %d s
 Waiting for the other player	In attesa dell'altro giocatore
+TIME LEFT	TEMPO RIMASTO
+1ST HALF	1º TEMPO
+2ND HALF	2º TEMPO
+Stronger element	Elemento più forte
+Not enough TP	PT insufficienti
+Partners not available	Compagni non disponibili
+Keeper in the box	Portiere nella sua area
+Not possible now	Non possibile ora
+Take the ball!	Prendi la palla!
+Get past the rival!	Supera l'avversario!
+Shoot!	Tira!
+Block the shot!	Blocca il tiro!
+Save the shot!	Para il tiro!
+Advantage	Vantaggio
 Light	Leggeri
 Strong	Forti
 Softens the jagged edges of the 3D; Strong does it best and asks the most of the graphics card.	Ammorbidisce i bordi a scaletta del 3D; Forti lo fa meglio e chiede di più alla scheda grafica.
@@ -879,7 +893,7 @@ Before	Prima
 Now	Adesso
 Run the test	Avvia il test
 New screens (test)	Nuove schermate (prova)
-Replaces some of the game's screens with one page drawn for the whole window. For now: the team's Players screen, when you play solo.	Sostituisce alcune schermate del gioco con una pagina disegnata per tutta la finestra. Per ora: la schermata Giocatori della squadra, in solitaria.
+Replaces some of the game's screens with ones drawn for the whole window. For now, when you play solo: the team's Players screen and, in widescreen, the match.	Sostituisce alcune schermate del gioco con altre disegnate per tutta la finestra. Per ora, in solitaria: la schermata Giocatori della squadra e, a schermo largo, la partita.
 This game has none yet: for now, only the French versions of Inazuma Eleven 2 do.	Questo gioco non ne ha ancora: per ora, solo le versioni francesi di Inazuma Eleven 2.
 Usual	Abituale
 Position	Ruolo

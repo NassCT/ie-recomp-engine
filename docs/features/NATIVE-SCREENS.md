@@ -43,6 +43,27 @@ Still the DS's screens: Equipment, Techniques and Items (opened from Options, th
 Tried on French Firestorm only; French Blizzard is built from the same code but was not tried. IE1 and the other
 languages: not done.
 
+## The match
+
+Same switch, IE2's French cartridges. Seen in a real match of French Firestorm (`tools/bot/match_display.py`): the open play,
+a duel, our shot, a save, a technique taken, one refused for lack of TP, a command clicked with the mouse. Not seen yet: a
+block, French Blizzard, Windows. In widescreen with the small screen over the large one, a match gets a display drawn over
+the field, at the window's resolution, and the small screen goes away:
+
+- in play: the score, the clock, the half, a burning phase, and in the lower corners our player and the one he faces
+  (portrait, element, FP, TP), faint while the ball goes behind them;
+- in a duel, a shot, a block or a save: the same two, larger, with the advantage the game gives them, and **every command
+  at once** instead of two a page. One that cannot be taken says why, from the game's own check.
+
+The match itself is the game's: the display reads its memory each picture and writes nothing. The direction, A, B or a
+click choose, and the game's own button is then pressed, on its page of techniques if need be (`button_play.cpp`). What
+the DS does not tell is not shown: the rival's command, the odds, a result before its scene. Goals, penalties, half time,
+the confirmation of a command, the power and the kinds of shots stay the DS's, under the players' plates, as does everything
+online or in a goal's replay. The DS's band of crests and advantages is left out during a choice: the plates have it.
+
+`native_match.cpp` reads, `match_choice.h` knows the states, `match_hud.h` draws with the pages' kit, `match_plan.h`
+places. With a window, `shot` and the tests' BMPs show the display over the field.
+
 ## Compared with the cartridge
 
 `tools/bot/team_compare.py` makes the same random changes of the team on both, each in its own way, from the same savestate:

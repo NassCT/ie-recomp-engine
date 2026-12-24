@@ -27,12 +27,14 @@
 #include <ntr/achievements.h>
 #include <ntr/display_preview.h>
 #include <ntr/match_stats.h>
+#include <ntr/native_match.h>
 #include <ntr/native_page.h>
 #include <ntr/native_team.h>
 #include <ntr/speedrun.h>
 #include <ntr/ui.h>
 
 #include "ds_diagram.h"
+#include "match_plan.h"
 #include "fonts_embedded.h"
 #include "icons_embedded.h"
 
@@ -1789,7 +1791,7 @@ void advanced_rows(PauseAction& action) {
     const bool pages = native_pages_exist();
     // Not on the phone's layout, which keeps the game's screens.
     if (!same(get("video", "layout"), "phone")) toggle_row(L("New screens (test)"),
-               pages ? L("Replaces some of the game's screens with one page drawn for the whole window. For now: the team's Players screen, when you play solo.")
+               pages ? L("Replaces some of the game's screens with ones drawn for the whole window. For now, when you play solo: the team's Players screen and, in widescreen, the match.")
                      : L("This game has none yet: for now, only the French versions of Inazuma Eleven 2 do."),
                "video", "native_screens", !pages);
     // The graphics APIs offered.
@@ -6615,6 +6617,7 @@ SDL_Joystick* attach_virtual_gamepad(const std::string& type_name) {
 
 #include "native_kit.h"
 #include "team_page.h"
+#include "match_hud.h"
 #include "dialogue_box.h"
 
 }  // namespace ntr::ui
