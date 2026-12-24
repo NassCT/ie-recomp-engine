@@ -368,14 +368,12 @@ void field_menu_install_hooks() {
     }
 }
 
-bool field_menu_exists() { return true; }
 bool field_menu_settings_asked() { return std::exchange(g_settings, false); }
 
 std::string points_word(int which) { return word(kPointWords[which]); }
 std::string challenge_word() { return word(kFormation[1].word); }
 std::string multiplayer_word(int which) { return word(kFormation[std::clamp(which + 2, 2, int(std::size(kFormation)) - 1)].word); }
 
-bool field_menu_ready() { return bag_shown() || known(); }
 bool field_menu_open() { return known(); }
 
 bool field_menu_view(FieldMenuView& out) {
@@ -405,14 +403,12 @@ bool field_menu_view(FieldMenuView& out) {
 
 void field_menu_install_hooks() {}
 void field_menu_frame(bool, bool, bool) {}
-bool field_menu_ready() { return false; }
 bool field_menu_open() { return false; }
 bool field_menu_settings_asked() { return false; }
 bool field_menu_view(FieldMenuView&) { return false; }
 std::string points_word(int) { return {}; }
 std::string challenge_word() { return {}; }
 std::string multiplayer_word(int) { return {}; }
-bool field_menu_exists() { return false; }
 
 #endif
 

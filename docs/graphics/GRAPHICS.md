@@ -52,9 +52,9 @@ phases. This replaced the `Presenter` interface and `imgui_impl_sdlgpu3`, which 
 - [x] Fallback: if the chosen API does not open, the log says why and the game uses the default renderer
 - [x] Log of the API in use (`[host] renderer: SDL_GPU (vulkan)`), also shown in the pause menu
 - [x] ImGui (pause menu, achievement notices) working over SDL_GPU on D3D12 and Vulkan
-- [x] `lcd` filter: whole pixels (integer nearest upscaling into a render target, then linear up to the screen size)
+- [x] `lcd` filter (out of the menu since 2026-12-24): whole pixels (integer nearest upscaling into a render target, then linear up to the screen size)
   with the DS screen grid multiplied on top (one cell per DS pixel), without a shader, on any API
-- [x] `hd_textures`: the menus, sprites and portraits drawn again at a higher resolution ([`REDRAWN-2D.md`](REDRAWN-2D.md))
+- [x] `hd_textures` (out of the menu since 2026-12-24): the menus, sprites and portraits drawn again at a higher resolution ([`REDRAWN-2D.md`](REDRAWN-2D.md))
 - [x] Option in the launcher and the pause menu (Video → Graphics API, Upscaling filter); the API applies when the
   game opens
 - [x] **Done when:** window captures come out the same with the default renderer and with SDL_GPU. On Windows,
@@ -146,8 +146,10 @@ Full-screen passes over the screens, without touching the rasterizer. They need 
 
 ### The Display page and its preview (2026-12-23)
 
-Three parts: **Picture** (3D resolution, who draws the 3D, edge smoothing, texture smoothing, screen filter, smooth 3D),
-**Screens** (window, widescreen, second window, layout, swap, scaling) and **Advanced** (vsync, frame rate, renderer, 3D test).
+Three parts: **Picture** (3D resolution, who draws the 3D, edge smoothing, texture smoothing, pictures per second, game font),
+**Screens** (window, widescreen, layout, scaling) and **Advanced** (vsync, renderer, 3D test). A choice of three or more is a
+list that opens (`choice_row`, `list_box` in `ui.cpp`). **Pictures per second** is one setting for `interpolate_3d` and
+`fps_cap`: Original, Smooth (the 3D at the display's rate) or 30 at most.
 
 Beside them (above them on a narrow window), the **preview**: the scene the menu was opened on, drawn again with the
 settings of the moment and shown pixel for pixel, so what is seen is what the game will show. Holding C, Y / Triangle
@@ -182,6 +184,9 @@ games; an old settings file (or launcher) that still has one gets the nearest le
 | `filter = linear` (Soft) | only a blur | `nearest` |
 | `filter = sharp` | the same picture as Pixels but for the width of a few pixels | `nearest` |
 | `post_aa = fxaa` | the same edges as SMAA, and it also softens the drawings | `smaa` |
+| `filter = lcd` (DS grid), `hd_textures`, `interface = native` | the owner does not want them (2026-12-24) | the DS's pixels and screens; keys forgotten |
+| `second_window`, `swap_screens` (menu rows) | the owner does not want them (2026-12-24) | the keys and F4 stay |
+| `resolution_3d = 9` and `10` | the same largest size in the three games | `8` |
 | `upscaler = fsr1` | made for natural images: on pixel art, a slight sharpening nobody noticed | nothing |
 | Performance benchmark (menu) | the Auto 3D resolution does it while playing | `--benchmark` stays |
 

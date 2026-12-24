@@ -253,28 +253,17 @@ Erase	Borrar
 Language	Idioma
 DS original	DS original
 Play in a window or on the whole screen (F11 switches during the game).	Juega en una ventana o a pantalla completa (F11 cambia durante la partida).
-The top and bottom screens trade places (F4 during the game).	Las pantallas superior e inferior intercambian su posición (F4 durante la partida).
 The window's size in multiples of the DS screens: ×2 is twice their size.	El tamaño de la ventana en múltiplos de las pantallas de la DS: ×2 es el doble de su tamaño.
 Pixel-perfect scaling	Escalado exacto de píxeles
 Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest.	Agranda solo por múltiplos enteros para que todos los píxeles tengan el mismo tamaño; las bandas negras rellenan el resto.
-Screen filter	Filtro de pantalla
-Pixels	Píxel
-Smooth 3D	3D fluido
-Adds in-between pictures so the 3D moves at your screen's refresh rate (60, 120, 144 Hz) instead of 30 times a second, a moment later. Needs a 3D resolution above DS original.	Añade imágenes intermedias para que el 3D se mueva a la frecuencia de tu pantalla (60, 120, 144 Hz) en lugar de 30 veces por segundo, con un retraso mínimo. Requiere una resolución 3D superior a DS original.
-Texture smoothing	Filtrado de texturas
 How the game shows its picture through your graphics card; Auto picks Direct3D 12 or Vulkan when it can. Used when the game starts.	Cómo muestra el juego la imagen a través de tu tarjeta gráfica; Auto elige Direct3D 12 o Vulkan cuando puede. Se aplica al iniciar el juego.
 Renderer	Motor de renderizado
 Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.	Necesita Direct3D 12 o Vulkan: elige uno en Motor de renderizado y reinicia el juego.
 The sound is muted.	El sonido está silenciado.
 The game's volume, from 0 (silent) to 100.	El volumen del juego, de 0 (silencio) a 100.
-No sound at all; the volume stays as it is.	Sin sonido; el volumen se mantiene igual.
 No sound while another window is active.	Sin sonido cuando otra ventana está activa.
 Sound smoothing	Suavizado de audio
 Off sounds like the DS; Linear and Cubic soften the hiss of high-pitched instruments, which the DS did not do.	Desactivado suena como la DS; Lineal y Cúbico suavizan el siseo de los instrumentos agudos, algo que la DS no hacía.
-Native sound (test)	Sonido nativo (prueba)
-The music and the sound effects are played by the port's own sequencer, in high quality, instead of the DS sound chip. Voices and the videos' sound stay the same.	La música y los efectos los toca el secuenciador propio del port, en alta calidad, en lugar del chip de sonido de la DS. Las voces y el sonido de los vídeos no cambian.
-Music reverb	Reverberación de la música
-A light room reverb on the native music.	Una ligera reverberación de sala en la música nativa.
 The buttons shown in the menus: the same choice as in the launcher's Settings.	Los botones mostrados en los menús: la misma opción que en los Ajustes del lanzador.
 On: a key keeps its place whatever the keyboard layout (W A S D are Z Q S D on AZERTY). Off: the letter printed on it.	Activado: una tecla mantiene su posición sea cual sea la distribución del teclado (W A S D son Z Q S D en AZERTY). Desactivado: la letra impresa en ella.
 The stick that moves a cursor over the bottom screen, to play without a mouse.	El stick que mueve un cursor por la pantalla inferior, para jugar sin ratón.
@@ -321,15 +310,8 @@ The size of the touch controls.	El tamaño de los controles táctiles.
 Hide after	Ocultar tras
 The touch controls fade out after this many seconds without a touch and come back at the next touch; 0 keeps them shown. The button with the eye hides them by hand.	Los controles táctiles se atenúan tras este número de segundos sin tocar la pantalla y vuelven con el siguiente toque; 0 los mantiene visibles. El botón del ojo los oculta manualmente.
 Touch the bottom screen to use it as the stylus. The button with three bars opens the menu; Back does too.	Toca la pantalla inferior para usarla como lápiz táctil. El botón de tres barras abre el menú, y Atrás también.
-Frame rate	Frecuencia de fotogramas
-How many pictures per second the window shows. 30 fps shows every second frame while the game, its sound and its controls keep running at full speed: useful with frame generation tools (such as Lossless Scaling) to double 30 to 60 fps.	Cuántas imágenes por segundo muestra la ventana. 30 fps muestra un fotograma de cada dos mientras el juego, el sonido y los controles siguen a velocidad completa: útil con herramientas de generación de fotogramas (como Lossless Scaling) para duplicar de 30 a 60 fps.
-60 fps	60 fps
-30 fps	30 fps
-Not used while Frame rate is set to 30 fps.	No se usa mientras Frecuencia de fotogramas está en 30 fps.
 Bottom screen	Pantalla inferior
 Top screen	Pantalla superior
-Second window	Segunda ventana
-Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	Abre la pantalla inferior en una ventana independiente que puedes mover a otro monitor; al cerrarla se vuelve a una sola ventana.
 : expected overlays/ovNNN.bin (ignored)	: se esperaba overlays/ovNNN.bin (ignorado)
  [benchmark]	 [prueba de rendimiento]
 Buttons by their place: A is the right one, whatever the controller.	Botones por posición: A es el de la derecha, sea cual sea el mando.
@@ -596,9 +578,6 @@ Your progress was not replaced. Close the game everywhere else, then start it on
 : the main program must keep its size	: el programa principal debe conservar su tamaño
  (only the main program's data can change)	 (solo pueden cambiar los datos del programa principal)
  is the game's own program, which a mod cannot contain: ship arm9.bin.bps	 es el programa del juego, que un mod no puede contener: distribuye arm9.bin.bps
-Languages translated by players. What they lack shows in English.	Idiomas traducidos por jugadores. Lo que les falta se muestra en inglés.
-Translations	Traducciones
-Close	Cerrar
 The exact moment could not be used: you are back at your last save.	No se ha podido recuperar el momento exacto: vuelves a tu última partida guardada.
 The server put your game back to its last save.	El servidor ha devuelto tu partida a su último guardado.
 You were away too long: you are back at your last save.	Has estado fuera demasiado tiempo: vuelves a tu última partida guardada.
@@ -853,16 +832,8 @@ Partners not available	Compañeros no disponibles
 Keeper in the box	Portero en su área
 Not possible now	No es posible ahora
 Advantage	Ventaja
-Light	Suave
-Strong	Fuerte
-Softens the jagged edges of the 3D; Strong does it best and asks the most of the graphics card.	Suaviza los bordes dentados del 3D; Fuerte lo hace mejor y exige más a la tarjeta gráfica.
-Softens the jagged edges of the 3D.	Suaviza los bordes dentados del 3D.
-Edge smoothing	Suavizado de bordes
 How sharp the 3D is. A larger size asks more of your PC; Auto takes the largest one it keeps at full speed.	La nitidez del 3D. Un tamaño mayor exige más a tu PC; Auto toma el más grande que mantiene a plena velocidad.
 Both draw the same picture: the processor works on every PC, the graphics card keeps the large sizes smooth (being tested).	Los dos dibujan la misma imagen: el procesador funciona en cualquier PC, la tarjeta gráfica mantiene fluidos los tamaños grandes (en prueba).
-Needs a 3D resolution above DS original.	Necesita una resolución 3D superior a DS original.
-Blends the pixels of the faces, shirts and grounds of the 3D instead of showing them.	Funde los píxeles de las caras, las camisetas y los suelos del 3D en lugar de mostrarlos.
-DS grid	Rejilla DS
 ADVANCED	AVANZADO
 PREVIEW	VISTA PREVIA
 Too much for your processor in this scene: the game would slow down. Choose a smaller 3D resolution, or let the graphics card draw the 3D.	Demasiado para tu procesador en esta escena: el juego iría lento. Elige una resolución 3D menor o deja que la tarjeta gráfica dibuje el 3D.
@@ -893,11 +864,7 @@ Bench	Banquillo
 Menu	Menú
 Objective	Objetivo
 Open	Abrir
-Game	Partida
-Common settings	Ajustes habituales
-New: one screen with the game's own menu, in three tabs. Classic: the frame over the game.	Nuevo: una sola pantalla con el menú del juego, en tres pestañas. Clásico: el marco sobre el juego.
 New	Nuevo
-Classic	Clásico
 All FP	Todos los PE
 All TP	Todos los PT
 All FP and TP	Todos los PE y PT
@@ -1293,9 +1260,6 @@ This player has no technique to pass on.	Este jugador no tiene supertécnicas qu
 Teach %s to %s for %d points? They will forget %s.	¿Enseñar %s a %s por %d puntos? Olvidará %s.
 Teach %s to %s for %d points?	¿Enseñar %s a %s por %d puntos?
 Original	Original
-Game interface	Interfaz del juego
-New interface	Nueva
-Pixels shows the DS's own, DS grid adds the lines of its screen.	Píxel muestra los de la DS, Rejilla DS añade las líneas de su pantalla.
 With you and in challenges	Contigo y en los desafíos
 The rest of the team	El resto del equipo
 Nobody in the reserve.	No hay nadie en la reserva.
@@ -1309,13 +1273,32 @@ Run away	Huir
 Challenge won!	¡Desafío superado!
 Challenge lost	Desafío perdido
 Only the team's players swap here.	Aquí solo se intercambian los jugadores del equipo.
-Original: the DS's screens. New: our own screens. Change at any time, your game stays the same.	Original: las pantallas de la DS. Nueva: nuestras propias pantallas. Cambia cuando quieras, tu partida sigue igual.
 Game font	Fuente del juego
-The new interface has its own font.	La nueva interfaz tiene su propia fuente.
-HD textures	Texturas HD
-Leaves out the menus and icons of the screen that shows 3D while the graphics card draws it.	No toca los menús ni los iconos de la pantalla que muestra 3D mientras lo dibuja la tarjeta gráfica.
-Draws the pictures and textures again with smooth outlines. They are guessed: small faces change.	Redibuja las imágenes y texturas con contornos lisos. Son una suposición: las caras pequeñas cambian.
-Not used while HD textures is on.	Sin efecto mientras Texturas HD está activado.
 Choose where to send the ball	Elige adónde enviar el balón
 Original: the game's own letters, pixel for pixel as on the DS. Modern: another font, not the game's, sharp at your screen's resolution.	Original: las letras del juego, píxel a píxel como en la DS. Moderna: otra fuente, que no es la del juego, nítida a la resolución de tu pantalla.
 Modern	Moderna
+Edges	Contornos
+Edges, stronger	Contornos, más fuerte
+Textures	Texturas
+Edges and textures	Contornos y texturas
+Edges, stronger, and textures	Contornos, más fuerte, y texturas
+Edges softens the jagged outlines, Textures the pixels of the faces, shirts and grounds.	Contornos suaviza los bordes dentados, Texturas los píxeles de las caras, las camisetas y los suelos.
+The edges need Direct3D 12 or Vulkan (Renderer, below).	Los contornos necesitan Direct3D 12 o Vulkan (Motor de renderizado, más abajo).
+The textures need a 3D resolution above DS original.	Las texturas necesitan una resolución 3D mayor que la original de la DS.
+3D smoothing	Suavizado del 3D
+Pictures per second	Imágenes por segundo
+Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. 30 at most: for tools such as Lossless Scaling.	Fluido: el 3D sigue tu pantalla (60, 120, 144 Hz) en vez de moverse 30 veces por segundo. Máximo 30: para herramientas como Lossless Scaling.
+Smooth	Fluido
+30 at most	Máximo 30
+Turn the sound back on	Volver a activar el sonido
+Music and effects	Música y efectos
+DS: the console's sound chip. High quality: the port plays the same notes itself; voices and videos stay the same.	DS: el chip de sonido de la consola. Alta calidad: el port toca las mismas notas por su cuenta; las voces y los vídeos no cambian.
+High quality (test)	Alta calidad (prueba)
+High quality with reverb (test)	Alta calidad con reverberación (prueba)
+Play with the buttons	Jugar con los botones
+On: the buttons do what the stylus does, matches included (move, pass, shoot). Off: as on the DS, a match is played with the stylus or the mouse.	Activado: los botones hacen lo que hace el lápiz, también en los partidos (correr, pasar, tirar). Desactivado: como en la DS, un partido se juega con el lápiz o el ratón.
+QUICK SAVES	GUARDADOS RÁPIDOS
+SCREEN AND PICTURES	PANTALLA E IMÁGENES
+EXTRAS	EXTRAS
+ACHIEVEMENTS UNLOCKED	LOGROS DESBLOQUEADOS
+%d achievements, listed in the pause menu	%d logros, en la lista del menú de pausa

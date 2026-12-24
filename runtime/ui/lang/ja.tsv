@@ -253,28 +253,17 @@ Erase	消去
 Language	言語
 DS original	DSオリジナル
 Play in a window or on the whole screen (F11 switches during the game).	ウィンドウまたは全画面でプレイします（プレイ中は F11 で切り替え）。
-The top and bottom screens trade places (F4 during the game).	上画面と下画面の位置を入れ替えます（プレイ中は F4）。
 The window's size in multiples of the DS screens: ×2 is twice their size.	DS の画面の倍数で表したウィンドウの大きさ：×2 は2倍です。
 Pixel-perfect scaling	ピクセルパーフェクト拡大
 Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest.	整数倍だけで拡大し、すべてのピクセルを同じ大きさにします。残りは黒い帯になります。
-Screen filter	画面フィルター
-Pixels	ピクセル
-Smooth 3D	なめらかな 3D
-Adds in-between pictures so the 3D moves at your screen's refresh rate (60, 120, 144 Hz) instead of 30 times a second, a moment later. Needs a 3D resolution above DS original.	中間フレームを加えて、3D を毎秒30回ではなく画面のリフレッシュレート（60、120、144 Hz）で動かします（わずかに遅れます）。3D 解像度が DSオリジナルより上のときだけ。
-Texture smoothing	テクスチャスムージング
 How the game shows its picture through your graphics card; Auto picks Direct3D 12 or Vulkan when it can. Used when the game starts.	グラフィックカードでの画像の表示方法。自動は可能ならDirect3D 12かVulkanを選びます。ゲーム起動時に使われます。
 Renderer	レンダラー
 Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.	Direct3D 12かVulkanが必要です。レンダラーで選び、ゲームを再起動してください。
 The sound is muted.	サウンドはミュート中です。
 The game's volume, from 0 (silent) to 100.	ゲームの音量。0（無音）〜100。
-No sound at all; the volume stays as it is.	音をすべて消します。音量はそのままです。
 No sound while another window is active.	ほかのウィンドウがアクティブな間は音を消します。
 Sound smoothing	サウンドスムージング
 Off sounds like the DS; Linear and Cubic soften the hiss of high-pitched instruments, which the DS did not do.	オフは DS と同じ音。リニアとキュービックは高音の楽器のシャーという音をやわらげます（DS にはない処理）。
-Native sound (test)	ネイティブサウンド（テスト）
-The music and the sound effects are played by the port's own sequencer, in high quality, instead of the DS sound chip. Voices and the videos' sound stay the same.	DS のサウンドチップの代わりに、移植版専用のシーケンサーが高音質で音楽と SE をかなでます。ボイスとムービーの音は変わりません。
-Music reverb	音楽のリバーブ
-A light room reverb on the native music.	ネイティブ音楽に軽いルームリバーブをかけます。
 The buttons shown in the menus: the same choice as in the launcher's Settings.	メニューに表示するボタン。ランチャーの設定と同じ選択です。
 On: a key keeps its place whatever the keyboard layout (W A S D are Z Q S D on AZERTY). Off: the letter printed on it.	オン：キーボード配列に関係なくキーの位置で割り当てます（AZERTY では W A S D が Z Q S D）。オフ：キーに印字された文字。
 The stick that moves a cursor over the bottom screen, to play without a mouse.	下画面のカーソルを動かすスティック。マウスなしで遊べます。
@@ -321,15 +310,8 @@ The size of the touch controls.	タッチ操作の大きさです。
 Hide after	自動で隠す
 The touch controls fade out after this many seconds without a touch and come back at the next touch; 0 keeps them shown. The button with the eye hides them by hand.	画面に触れないままこの秒数がたつとタッチ操作が消え、次に触れると戻ります。0 なら常に表示します。目のボタンで手動で隠せます。
 Touch the bottom screen to use it as the stylus. The button with three bars opens the menu; Back does too.	下画面に触れるとタッチペンとして使えます。メニューのボタンか「戻る」でメニューを開きます。
-Frame rate	フレームレート
-How many pictures per second the window shows. 30 fps shows every second frame while the game, its sound and its controls keep running at full speed: useful with frame generation tools (such as Lossless Scaling) to double 30 to 60 fps.	ウィンドウが毎秒表示するフレーム数。30 fps は 1 フレームおきに表示し、ゲーム、音、操作は全速のまま動きます。Lossless Scaling などのツールで 30 から 60 fps へ倍にするときに使えます。
-60 fps	60 fps
-30 fps	30 fps
-Not used while Frame rate is set to 30 fps.	フレームレートが 30 fps の間は使われません。
 Bottom screen	下画面
 Top screen	上画面
-Second window	別ウィンドウ
-Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	下画面を別ウィンドウで開き、ほかのモニターへ移動できます。とじると1つのウィンドウに戻ります。
 : expected overlays/ovNNN.bin (ignored)	: overlays/ovNNN.bin が必要です (無視)
  [benchmark]	 [ベンチマーク]
 Buttons by their place: A is the right one, whatever the controller.	ボタンは位置で割り当てます。どのコントローラーでも右がAです。
@@ -596,9 +578,6 @@ Your progress was not replaced. Close the game everywhere else, then start it on
 : the main program must keep its size	: メインプログラムのサイズは変更できません
  (only the main program's data can change)	 (変更できるのはメインプログラムのデータだけです)
  is the game's own program, which a mod cannot contain: ship arm9.bin.bps	 はゲーム本体のプログラムなので、MODには入れられません。arm9.bin.bps を使ってください
-Languages translated by players. What they lack shows in English.	プレイヤーが翻訳した言語です。未翻訳の部分は英語で表示されます。
-Translations	翻訳
-Close	閉じる
 The exact moment could not be used: you are back at your last save.	中断したところからは再開できませんでした。最後のセーブから再開します。
 The server put your game back to its last save.	サーバーがゲームを最後のセーブに戻しました。
 You were away too long: you are back at your last save.	離れていた時間が長すぎたため、最後のセーブから再開します。
@@ -853,16 +832,8 @@ Partners not available	仲間がいない
 Keeper in the box	キーパーがエリア内
 Not possible now	今は使えない
 Advantage	アドバンテージ
-Light	弱め
-Strong	強め
-Softens the jagged edges of the 3D; Strong does it best and asks the most of the graphics card.	3Dの輪郭のギザギザをなめらかにします。「強め」は一番きれいですが、グラフィックカードの負担も一番大きくなります。
-Softens the jagged edges of the 3D.	3Dの輪郭のギザギザをなめらかにします。
-Edge smoothing	輪郭のなめらかさ
 How sharp the 3D is. A larger size asks more of your PC; Auto takes the largest one it keeps at full speed.	3Dの細かさです。大きいほどPCの負担が増えます。自動は、フルスピードを保てる一番大きいサイズを選びます。
 Both draw the same picture: the processor works on every PC, the graphics card keeps the large sizes smooth (being tested).	どちらも同じ絵を描きます。プロセッサーはどのPCでも動き、グラフィックカードは大きいサイズでもなめらかに動きます（テスト中）。
-Needs a 3D resolution above DS original.	DSオリジナルより高い3D解像度が必要です。
-Blends the pixels of the faces, shirts and grounds of the 3D instead of showing them.	3Dの顔、ユニフォーム、地面のピクセルを見せずに、ぼかしてなじませます。
-DS grid	DSグリッド
 ADVANCED	詳細
 PREVIEW	プレビュー
 Too much for your processor in this scene: the game would slow down. Choose a smaller 3D resolution, or let the graphics card draw the 3D.	この場面はプロセッサーには重すぎて、ゲームが遅くなります。3D解像度を下げるか、3Dの描画をグラフィックカードにしてください。
@@ -893,11 +864,7 @@ Bench	ベンチ
 Menu	メニュー
 Objective	もくてき
 Open	ひらく
-Game	ゲーム
-Common settings	よく使う設定
-New: one screen with the game's own menu, in three tabs. Classic: the frame over the game.	新しい：ゲームのメニューと一つの画面、3つのタブ。クラシック：ゲームの上に重なるウィンドウ。
 New	新しい
-Classic	クラシック
 All FP	GPまんたん
 All TP	TPまんたん
 All FP and TP	GP・TPまんたん
@@ -1293,9 +1260,6 @@ This player has no technique to pass on.	つたえるわざがない。
 Teach %s to %s for %d points? They will forget %s.	%sを%sに%dポイントでおしえる？ %sはわすれてしまう。
 Teach %s to %s for %d points?	%sを%sに%dポイントでおしえる？
 Original	オリジナル
-Game interface	ゲームの画面
-New interface	新しい画面
-Pixels shows the DS's own, DS grid adds the lines of its screen.	ピクセルはDSのまま、DSグリッドは画面の線を加えます。
 With you and in challenges	いっしょにあるく・バトルの4人
 The rest of the team	のこりのメンバー
 Nobody in the reserve.	ひかえのせんしゅはいません。
@@ -1309,13 +1273,32 @@ Run away	にげる
 Challenge won!	チャレンジクリア！
 Challenge lost	チャレンジ失敗
 Only the team's players swap here.	ここではチームの選手だけ入れ替えられます。
-Original: the DS's screens. New: our own screens. Change at any time, your game stays the same.	オリジナル：DSの画面。新しい画面：オリジナルのDS画面とは別の画面。いつでも変えられ、ゲームの内容は変わりません。
 Game font	ゲームの文字
-The new interface has its own font.	新しい画面には専用の文字があります。
-HD textures	HDテクスチャ
-Leaves out the menus and icons of the screen that shows 3D while the graphics card draws it.	グラフィックカードが3Dを描いている間、3Dのある画面のメニューとアイコンには効きません。
-Draws the pictures and textures again with smooth outlines. They are guessed: small faces change.	絵とテクスチャの輪郭をなめらかに描き直します。元のデータにない線なので、小さな顔は変わります。
-Not used while HD textures is on.	HDテクスチャがオンの間は効きません。
 Choose where to send the ball	ボールをける場所を選ぼう
 Original: the game's own letters, pixel for pixel as on the DS. Modern: another font, not the game's, sharp at your screen's resolution.	オリジナル：DSと同じドットのままのゲームの文字。モダン：ゲームの文字ではない別の文字で、画面の解像度でくっきり。
 Modern	モダン
+Edges	輪郭
+Edges, stronger	輪郭(強)
+Textures	テクスチャ
+Edges and textures	輪郭とテクスチャ
+Edges, stronger, and textures	輪郭(強)とテクスチャ
+Edges softens the jagged outlines, Textures the pixels of the faces, shirts and grounds.	「輪郭」はギザギザのふちを、「テクスチャ」は顔やユニフォーム、地面のドットをなめらかにします。
+The edges need Direct3D 12 or Vulkan (Renderer, below).	輪郭にはDirect3D 12かVulkanが必要です(下の「レンダラー」)。
+The textures need a 3D resolution above DS original.	テクスチャにはDSオリジナルより高い3D解像度が必要です。
+3D smoothing	3Dのスムージング
+Pictures per second	1秒あたりの画像数
+Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. 30 at most: for tools such as Lossless Scaling.	なめらか:3Dは1秒に30回ではなく、画面に合わせて動きます(60、120、144 Hz)。最大30:Lossless Scalingなどのツール用です。
+Smooth	なめらか
+30 at most	最大30
+Turn the sound back on	音を戻す
+Music and effects	音楽と効果音
+DS: the console's sound chip. High quality: the port plays the same notes itself; voices and videos stay the same.	DS:本体の音。高音質:同じ音をPCがきれいに出します。ボイスと動画の音は変わりません。
+High quality (test)	高音質(テスト)
+High quality with reverb (test)	高音質+リバーブ(テスト)
+Play with the buttons	ボタンで遊ぶ
+On: the buttons do what the stylus does, matches included (move, pass, shoot). Off: as on the DS, a match is played with the stylus or the mouse.	オン:試合でも、タッチペンの操作をボタンで行えます(移動、パス、シュート)。オフ:DSと同じく、試合はタッチペンかマウスで遊びます。
+QUICK SAVES	クイックセーブ
+SCREEN AND PICTURES	画面と画像
+EXTRAS	その他
+ACHIEVEMENTS UNLOCKED	実績を解除
+%d achievements, listed in the pause menu	実績%d個。一覧はポーズメニューにあります

@@ -262,11 +262,8 @@ Shows each frame in step with the screen, so the picture neither judders nor tea
 One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:10, 16:9, 21:9 or Off from your screen's shape.	Uma tela grande com a outra pequena por cima e o 3D ampliado para o formato da tela (experimental: os menus continuam em 4:3); Auto escolhe 16:10, 16:9, 21:9 ou Desativado conforme o formato da sua tela.
 In use: 	Em uso: 
 Widescreen	Widescreen
-Second window	Segunda janela
-Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	Abre a tela de baixo em uma janela separada, que você pode levar para outro monitor; ao fechá-la, o jogo volta a ter uma só janela.
 How the two DS screens share the window when Widescreen is off: Stacked as on the DS, Hybrid with the bottom screen large beside both small ones.	Como as duas telas do DS dividem a janela quando o Widescreen está desativado: Empilhadas como no DS, Híbrida com a tela de baixo grande ao lado das duas pequenas.
 Hybrid	Híbrida
-The top and bottom screens trade places (F4 during the game).	As telas de cima e de baixo trocam de lugar (F4 durante o jogo).
 Pixel-perfect scaling	Escala de pixels exata
 Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest.	Amplia só por múltiplos inteiros, para que todos os pixels tenham o mesmo tamanho; faixas pretas preenchem o resto.
 In widescreen mode, hold the right click to place the small screen where you want, use the wheel over it to change its size, and double right-click to put it back at its default place and size.	No modo Widescreen, segure o botão direito para posicionar a tela pequena onde quiser, gire a roda sobre ela para mudar o tamanho e dê um clique duplo com o botão direito para voltar ao lugar e ao tamanho padrão.
@@ -275,16 +272,6 @@ The window's size in multiples of the DS screens: ×2 is twice their size.	O tam
 PICTURE	IMAGEM
 3D resolution	Resolução 3D
 Stop	
-Screen filter	Filtro de tela
-Pixels	Pixels
-Frame rate	Taxa de quadros
-How many pictures per second the window shows. 30 fps shows every second frame while the game, its sound and its controls keep running at full speed: useful with frame generation tools (such as Lossless Scaling) to double 30 to 60 fps.	Quantas imagens por segundo a janela mostra. Em 30 fps, ela mostra um quadro sim, outro não, enquanto o jogo, o som e os controles continuam na velocidade normal: útil com ferramentas de geração de quadros (como o Lossless Scaling), para dobrar de 30 para 60 fps.
-60 fps	60 fps
-30 fps	30 fps
-Smooth 3D	3D fluido
-Not used while Frame rate is set to 30 fps.	Não é usado enquanto a Taxa de quadros estiver em 30 fps.
-Adds in-between pictures so the 3D moves at your screen's refresh rate (60, 120, 144 Hz) instead of 30 times a second, a moment later. Needs a 3D resolution above DS original.	Adiciona imagens intermediárias para o 3D se mover na frequência da sua tela (60, 120, 144 Hz) em vez de 30 vezes por segundo, com um atraso mínimo. Precisa de uma resolução 3D acima de Original do DS.
-Texture smoothing	Suavização de texturas
 How the game shows its picture through your graphics card; Auto picks Direct3D 12 or Vulkan when it can. Used when the game starts.	Como o jogo mostra a imagem por meio da sua placa de vídeo; Auto escolhe Direct3D 12 ou Vulkan quando possível. Aplicado quando o jogo inicia.
 Renderer	Renderizador
 Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.	Precisa de Direct3D 12 ou Vulkan: escolha um deles em Renderizador e inicie o jogo de novo.
@@ -293,7 +280,6 @@ Volume	Volume
 The sound is muted.	O som está desativado.
 The game's volume, from 0 (silent) to 100.	O volume do jogo, de 0 (silencioso) a 100.
 Mute	Sem som
-No sound at all; the volume stays as it is.	Nenhum som; o volume continua como está.
 Mute in the background	Sem som em segundo plano
 No sound while another window is active.	Nenhum som enquanto outra janela está ativa.
 Sound smoothing	Suavização do som
@@ -301,10 +287,6 @@ Off sounds like the DS; Linear and Cubic soften the hiss of high-pitched instrum
 Off (DS)	Desativado (DS)
 Linear	Linear
 Cubic	Cúbico
-Native sound (test)	
-The music and the sound effects are played by the port's own sequencer, in high quality, instead of the DS sound chip. Voices and the videos' sound stay the same.	
-Music reverb	
-A light room reverb on the native music.	
 Press a key…	Pressione uma tecla…
 Controller	Controle
 Keyboard	Teclado
@@ -629,9 +611,6 @@ Finish the story (the lightning bolt shows next to the chapter).	Conclua a hist�
 Text font (HD)	Fonte do texto (HD)
 "The game's letters" keeps the DS's text as it is. A font draws the text again at high resolution, with the 3D resolution above ×1, in the same place.	“As letras do jogo” mantém o texto do DS como está. Uma fonte desenha o texto de novo em alta resolução, com a resolução 3D acima de ×1, no mesmo lugar.
 The game's letters (unchanged)	As letras do jogo (sem mudança)
-Languages translated by players. What they lack shows in English.	
-Translations	
-Close	
 The exact moment could not be used: you are back at your last save.	
 The server put your game back to its last save.	
 You were away too long: you are back at your last save.	
@@ -904,16 +883,8 @@ Partners not available
 Keeper in the box	
 Not possible now	
 Advantage	
-Light	
-Strong	
-Softens the jagged edges of the 3D; Strong does it best and asks the most of the graphics card.	
-Softens the jagged edges of the 3D.	
-Edge smoothing	
 How sharp the 3D is. A larger size asks more of your PC; Auto takes the largest one it keeps at full speed.	
 Both draw the same picture: the processor works on every PC, the graphics card keeps the large sizes smooth (being tested).	
-Needs a 3D resolution above DS original.	
-Blends the pixels of the faces, shirts and grounds of the 3D instead of showing them.	
-DS grid	
 ADVANCED	
 PREVIEW	
 Too much for your processor in this scene: the game would slow down. Choose a smaller 3D resolution, or let the graphics card draw the 3D.	
@@ -945,11 +916,7 @@ Bench
 Menu	Menu
 Objective	Objetivo
 Open	Abrir
-Game	Jogo
-Common settings	Ajustes comuns
-New: one screen with the game's own menu, in three tabs. Classic: the frame over the game.	Novo: uma só tela com o menu do jogo, em três abas. Clássico: a moldura sobre o jogo.
 New	Novo
-Classic	Clássico
 All FP	
 All TP	
 All FP and TP	
@@ -1344,9 +1311,6 @@ This player has no technique to pass on.
 Teach %s to %s for %d points? They will forget %s.	
 Teach %s to %s for %d points?	
 Original	
-Game interface	
-New interface	
-Pixels shows the DS's own, DS grid adds the lines of its screen.	
 With you and in challenges	
 The rest of the team	
 Nobody in the reserve.	
@@ -1359,13 +1323,32 @@ Run away
 Challenge won!	
 Challenge lost	
 Only the team's players swap here.	
-Original: the DS's screens. New: our own screens. Change at any time, your game stays the same.	
 Game font	
-The new interface has its own font.	
-HD textures	
-Leaves out the menus and icons of the screen that shows 3D while the graphics card draws it.	
-Draws the pictures and textures again with smooth outlines. They are guessed: small faces change.	
-Not used while HD textures is on.	
 Choose where to send the ball	
 Original: the game's own letters, pixel for pixel as on the DS. Modern: another font, not the game's, sharp at your screen's resolution.	
 Modern	
+Edges	Contornos
+Edges, stronger	Contornos, mais forte
+Textures	Texturas
+Edges and textures	Contornos e texturas
+Edges, stronger, and textures	Contornos, mais forte, e texturas
+Edges softens the jagged outlines, Textures the pixels of the faces, shirts and grounds.	Contornos suaviza as bordas serrilhadas, Texturas os pixels dos rostos, camisas e gramados.
+The edges need Direct3D 12 or Vulkan (Renderer, below).	Os contornos precisam de Direct3D 12 ou Vulkan (Renderizador, abaixo).
+The textures need a 3D resolution above DS original.	As texturas precisam de uma resolução 3D acima da original do DS.
+3D smoothing	Suavização do 3D
+Pictures per second	Imagens por segundo
+Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. 30 at most: for tools such as Lossless Scaling.	Fluido: o 3D acompanha a sua tela (60, 120, 144 Hz) em vez de se mover 30 vezes por segundo. No máximo 30: para ferramentas como o Lossless Scaling.
+Smooth	Fluido
+30 at most	No máximo 30
+Turn the sound back on	Ligar o som de novo
+Music and effects	Música e efeitos
+DS: the console's sound chip. High quality: the port plays the same notes itself; voices and videos stay the same.	DS: o chip de som do console. Alta qualidade: o port toca as mesmas notas por conta própria; vozes e vídeos não mudam.
+High quality (test)	Alta qualidade (teste)
+High quality with reverb (test)	Alta qualidade com reverberação (teste)
+Play with the buttons	Jogar com os botões
+On: the buttons do what the stylus does, matches included (move, pass, shoot). Off: as on the DS, a match is played with the stylus or the mouse.	Ligado: os botões fazem o que a caneta faz, inclusive nas partidas (correr, passar, chutar). Desligado: como no DS, a partida é jogada com a caneta ou o mouse.
+QUICK SAVES	SAVES RÁPIDOS
+SCREEN AND PICTURES	TELA E IMAGENS
+EXTRAS	EXTRAS
+ACHIEVEMENTS UNLOCKED	CONQUISTAS DESBLOQUEADAS
+%d achievements, listed in the pause menu	%d conquistas, listadas no menu de pausa

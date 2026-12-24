@@ -1,8 +1,8 @@
 # The field's menu
 
 The menu of the X button on one page, and a « Menu » button in place of the bag, drawn by us over the window. IE1 and
-IE2, European cartridges. It is also the first tab of the pause menu (`PAUSE-TABS.md`). Only with the interface **New** (Pause ›
-Display › Game interface, `NATIVE-SCREENS.md`); the DS's screens keep the game's own bag and menu. Colours, corners and slant are in
+IE2, European cartridges. Only with our own interface, off since 2026-12-24
+(`NTR_INTERFACE=native`, `NATIVE-SCREENS.md`); the DS's screens keep the game's own bag and menu. Colours, corners and slant are in
 `runtime/ui/theme.h`, shared with the other screens drawn by us. A
 screenshot of the field has neither the bag nor the button.
 
@@ -39,8 +39,8 @@ the level, the wins and the title of the team for the wireless games (`FieldMenu
 `teamtitle.dat` whose conditions are met). With the new screens on, A does nothing there; else it opens the DS screen,
 which says the same.
 
-**Paramètres**: with the new screens on, the line opens the settings of the pause menu, which have the game's own
-(PAUSE-TABS.md); else its DS screen. Neither line changes where the DS's menu stays (`whole` in `field_menu_frame`).
+**Paramètres**: with the new screens on, the line opens the settings of the pause menu, which have the game's own;
+else its DS screen. Neither line changes where the DS's menu stays (`whole` in `field_menu_frame`).
 
 | | IE1 | IE2 |
 |---|---|---|

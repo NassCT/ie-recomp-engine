@@ -40,9 +40,9 @@ class SecondWindowSettingTest(unittest.TestCase):
             self.assertIn("\nsecond_window = false\n", video, lang)
 
     def test_pause_menu(self):
+        # Out of the menu (owner, 2026-12-24): the settings file alone has it.
         ui = (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8")
-        self.assertIn('toggle_row(L("Second window")', ui)
-        self.assertIn('"video", "second_window"', ui)
+        self.assertNotIn('toggle_row(L("Second window")', ui)
 
 
 @unittest.skipUnless(_compiler(), "no C++ compiler")

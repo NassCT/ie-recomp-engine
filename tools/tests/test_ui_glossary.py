@@ -30,7 +30,6 @@ CANONICAL = [
     ("Off", "Désactivé", "Disattivo", "オフ", "Desactivado", "Aus"),
     ("3D resolution", "Résolution 3D", "Risoluzione 3D", "3D解像度", "Resolución 3D", "3D-Auflösung"),
     ("DS original", "DS d'origine", "DS originale", "DSオリジナル", "DS original", "Original-DS"),
-    ("Screen filter", "Filtre d'écran", "Filtro schermo", "画面フィルター", "Filtro de pantalla", "Bildschirmfilter"),
     ("Renderer", "Moteur de rendu", "Motore di rendering", "レンダラー", "Motor de renderizado", "Renderer"),
     ("Screen layout", "Disposition des écrans", "Disposizione degli schermi", "画面レイアウト", "Disposición de pantallas", "Bildschirmanordnung"),
     ("Hybrid", "Hybride", "Ibrido", "ハイブリッド", "Híbrido", "Hybrid"),

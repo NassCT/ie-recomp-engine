@@ -565,8 +565,10 @@ void read_totals(uint32_t play, MatchView& v) {
 }
 
 void read_score(MatchView& v, bool countdown) {
+    int real[2] = {rd8(kScore), rd8(kScore + 1)}, shown[2] = {real[0], real[1]};
+    match_goals_now(real, shown);  // the one the DS writes: the other tells the end of a shot as it leaves
     for (int i = 0; i < 2; i++) {
-        v.team[i] = presence_team_name(i), v.score[i] = rd8(kScore + uint32_t(i));
+        v.team[i] = presence_team_name(i), v.score[i] = shown[i];
         v.burning[i] = rd8(kTeamFlags + uint32_t(i)) & 1;
         v.flames[i] = std::clamp((int32_t(rd32(kBurning + 4 + 4 * uint32_t(i))) + kFlame - 1) / kFlame, 0, 7);
     }

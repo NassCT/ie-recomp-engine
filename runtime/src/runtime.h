@@ -679,9 +679,11 @@ void discord_overlay_loaded();                    // the player's activity may h
 void discord_frame(uint64_t frame);               // every frame: the location may have changed
 void discord_paused(bool paused);                 // pause and pause menu; calls nest
 void discord_shutdown();                          // at exit: signals and joins the IPC thread
-// The goals of the match in progress (the game's team, then the rival), from the counts the game
-// decides the result with; false outside a match or in a game without them (goal replays).
-bool match_goals_now(int& ours, int& theirs);
+// The goals of the match in progress (the game's team, then the rival); false outside a match or in
+// a game without them. `real`: the counts the game decides the result with, which change as the shot
+// leaves. `shown`: the score it writes, 4 to 11 seconds later, with the ball in the net. Whatever the
+// player sees goes by `shown`: anything earlier tells them the end of the shot (goal replays).
+bool match_goals_now(int (&real)[2], int (&shown)[2]);
 
 // =====================================================================================
 // Logging

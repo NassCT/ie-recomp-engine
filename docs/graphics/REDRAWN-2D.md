@@ -1,7 +1,7 @@
 # The 2D redrawn at a higher resolution
 
-`[video] hd_textures = true` (Pause › Display › **HD textures**, 6 languages; off by default: the outlines are guessed, and
-the owner does not want small faces changed unasked). It takes the place of the screen filter. Roadmap 4.9, IE1 and IE2, every cartridge: nothing in it depends on the game.
+**Off since 2026-12-24** (owner: the outlines are guessed and small faces change). It left the menu and the settings file
+(`hd_textures` is forgotten); the code stays, and the texture packs of mods still work. Roadmap 4.9, IE1 and IE2, every cartridge: nothing in it depends on the game.
 
 The menus, frames, icons, sprites and letters of the DS are 256×192 pictures. The values of the filter choose
 how those pixels are enlarged; this one draws the picture again. The outline of a letter or an icon is a staircase of

@@ -6,6 +6,7 @@ Without the game:
   identity, the pivot stays put, turns are rigid, dolly, pan, zoom, a game camera folded into the
   projection), the filters, and the photo render of the last frame (nothing kept while not armed,
   4x the 3D resolution, the game's own frame untouched, a turned / panned / zoomed camera).
+- both are off in the game (owner, 2026-12-24), NTR_PHOTO_REPLAY=1 turns them on here;
 - the shortcuts photo_mode (F10) and goal_replay (G) in the defaults and the pause menu, and the
   [photo] settings.
 
@@ -102,13 +103,17 @@ class PhotoSettingsTest(unittest.TestCase):
             self.assertIn("[photo]\nsize = 4\nreplay_offer = true\nreplay_seconds = 10\nreplay_speed = 50\n", part)
         for key in ("photo_mode", "goal_replay"):
             self.assertIn('{"%s", "' % key, ui)  # listed in Controls, with a help sentence
+        # Off for the players: no page, no shortcut, no inputs kept, no notice.
+        self.assertIn("opts.photo_available = photo_and_replays_on() && !online_rules();", host)
+        self.assertIn("(b == kBindPhoto || b == kBindGoalReplay) && !photo_and_replays_on()", host)
+        self.assertIn("if (g_replay.active || !photo_and_replays_on()) return;", host)
         self.assertRegex(ui, r'kHidden\[\] = \{[^}]*"photo_mode", "goal_replay"\}')  # not online
 
 
 def run_game(tmp: Path, env: dict, exit_frame: int) -> str:
     sav = tmp / "game.sav"
     shutil.copyfile(SAVE, sav)
-    full = dict(os.environ, NTR_HEADLESS="1", NTR_FAST="1", NTR_MUTE="1", NTR_SAVE=str(sav), NTR_INPUT=ROUTE,
+    full = dict(os.environ, NTR_PHOTO_REPLAY="1", NTR_HEADLESS="1", NTR_FAST="1", NTR_MUTE="1", NTR_SAVE=str(sav), NTR_INPUT=ROUTE,
                 NTR_EXIT_FRAME=str(exit_frame), **env)
     run = subprocess.run([str(EXE)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=full,
                          timeout=600, cwd=GAME)

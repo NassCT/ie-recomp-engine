@@ -287,7 +287,6 @@ enum Bind : int {
 };
 static_assert(kBindCount <= 64, "Bind bits are kept in 64-bit words");
 constexpr uint32_t kDsButtonBits = 0xFFF;
-constexpr int kBindR = 8, kBindL = 9, kBindX = 10;  // places in kBindNames
 
 // Names used in the [keyboard] / [gamepad] sections and, for the DS buttons, in NTR_INPUT.
 const char* const kBindNames[kBindCount] = {
@@ -494,7 +493,9 @@ struct Video {
     std::string toast;  // translated
     uint64_t toast_since = 0, toast_end = 0;
     const Achievement* banner = nullptr;  // achievement currently announced
+    int banner_others = 0;                // those announced with it
     uint64_t banner_since = 0;
+    std::vector<const Achievement*> unlocked;  // to announce after it
     uint64_t stats_card_since = 0;  // when the match statistics card came up, 0: not shown
     uint64_t online_world_seen = 0;  // the last frame on the overworld, online (the badge)
 };
@@ -540,9 +541,6 @@ struct Controls {
     bool rewind_at_end = false;  // nothing left: told once until the key is released
     bool want_menu = false;
     int next_line = 0;  // a click on what someone says over a page: frames A is still held
-    int team_menu = 0;  // the game's menu is asked for from the pause menu: frames X is still held; below 0: it is being closed
-    bool team_wanted = false;  // asked for just now, X from the next frame on
-    uint16_t stale = 0;        // held since before the pause menu closed: not for the game until they are released
     bool want_pause = false;
     bool want_screenshot = false;
     bool want_3d_test = false;
@@ -623,8 +621,11 @@ struct ReplayInput {
 struct GoalReplayHost {
     uint64_t game_frame = 0;
     std::deque<std::pair<uint64_t, ReplayInput>> inputs;  // game frame -> input for the frame after it
-    int goals = -1;               // both teams' goals at the last look, -1 outside a match
-    uint64_t goal_frame = 0;      // game frame of the last goal, 0 for none
+    int goals = -1;               // both teams' goals as the game shows them, -1 outside a match
+    int decided = -1;             // the same, as the game has decided them: some seconds ahead
+    uint64_t shot_frame = 0;      // game frame a goal not shown yet was decided at (its shot), 0 for none
+    uint64_t goal_frame = 0;      // game frame the last goal was shown at, 0 for none
+    uint64_t goal_shot = 0;       // game frame of its shot
     uint64_t offer_until = 0;     // SDL ticks (ns): the notice and the shortcut offer it until then
     bool want = false;            // the shortcut or the menu asked for it
     bool active = false;          // replaying (the game runs the past again)
@@ -1320,7 +1321,7 @@ bool card_over_game() { return g_boot.on && (g_boot.start.loading() || versus_op
 
 uint16_t player_buttons() {
     const uint16_t turbo = auto_a() && (g_clock.frame / 3) % 2 == 0 ? uint16_t(bit(0)) : uint16_t(0);
-    const uint16_t held = g_in.buttons | g_auto.buttons | turbo | (g_in.team_menu > 0 ? uint16_t(bit(kBindX)) : uint16_t(0)) | (g_in.next_line > 0 ? uint16_t(bit(0)) : uint16_t(0));
+    const uint16_t held = g_in.buttons | g_auto.buttons | turbo | (g_in.next_line > 0 ? uint16_t(bit(0)) : uint16_t(0));
     if (!g_boot.on) return held;
     // Behind the loading card the game sees no button; then START on the free overworld does
     // nothing (the game's « Quit? » box).
@@ -1328,29 +1329,13 @@ uint16_t player_buttons() {
     return online::ie1_online_filter_buttons(fresh, g_boot.app, g_boot.overworld) | versus_keys();
 }
 
-// The pause menu in tabs and the game's own menu are one screen: L and R go from this one to the others, and what the
-// pause menu asked of it is done. Once a frame, before its inputs are recorded.
-bool pause_tabs_exist() { return !g_video.phone && !g_video.second_window && !online_rules(); }
-bool pause_tabs_on() { return pause_tabs_exist() && same_text(g_app.config.get("ui", "pause_menu"), "tabs"); }
-void team_tab_tick() {
+// The line of the settings in the game's own menu, drawn by us, opens the pause menu there. Once a frame, before its
+// inputs are recorded.
+void field_menu_tick() {
     if (g_in.next_line > 0) g_in.next_line--;
-    static uint16_t before = 0;
-    const uint16_t now = g_in.buttons | g_auto.buttons, just = now & ~std::exchange(before, now);
-    if (field_menu_settings_asked()) {
-        ui::pause_open_on(ui::PauseTab::Settings, true);
-        g_in.want_menu = true;
-        return;
-    }
-    if (std::exchange(g_in.team_wanted, false)) g_in.team_menu = 6;
-    if (!g_in.team_menu && !g_page.menu) return;
-    const bool open = field_menu_open();
-    if (g_in.team_menu > 0) g_in.team_menu = open ? 0 : g_in.team_menu - 1;
-    else if (g_in.team_menu < 0 && (!open || --g_in.team_menu < -120)) g_in.team_menu = 0;  // two seconds at most
-    else if (g_in.team_menu < 0) field_menu_press(field_menu_area({}));
-    else if (g_page.menu && pause_tabs_on() && (just & (bit(kBindL) | bit(kBindR)))) {
-        ui::pause_open_on((just & bit(kBindR)) ? ui::PauseTab::Game : ui::PauseTab::Settings);
-        g_in.want_menu = true;
-    }
+    if (!field_menu_settings_asked()) return;
+    ui::pause_open_general();
+    g_in.want_menu = true;
 }
 
 // The player's stylus. It does not reach the game behind the online start's loading card either.
@@ -1372,11 +1357,11 @@ bool pen_down() {
 
 // Playing with the buttons (button_play.h): on for the player's own inputs; recorded inputs
 // (NTR_INPUT, the bot's pipe, a session replay) are DS inputs as recorded, so it leaves them alone
-// unless NTR_BUTTON_PLAY=1 (=0 turns it off).
+// unless NTR_BUTTON_PLAY=1 (=0 turns it off). [game] button_play = false: the DS's own way, with the stylus.
 bool button_play_on() {
     static const char* env = std::getenv("NTR_BUTTON_PLAY");
     if (env && *env) return env[0] == '1';
-    return g_auto.spans.empty() && !g_auto.bot_in && !g_auto.bot_out && !SDL_getenv("NTR_REPLAY");
+    return g_auto.spans.empty() && !g_auto.bot_in && !g_auto.bot_out && !SDL_getenv("NTR_REPLAY") && g_app.config.get_bool("game", "button_play");
 }
 
 // The left stick of the gamepad pushed the furthest (-1..1, y down), 0 when the gamepad stylus
@@ -1397,6 +1382,9 @@ void left_stick(float& sx, float& sy) {
 void mod_input_tick() {
     g_mod_in.on = false;
     const bool buttons_on = button_play_on(), mods_on = mods_native_active();
+    static bool were_on = false;
+    if (were_on && !buttons_on) button_play_stop();
+    were_on = buttons_on;
     if (!buttons_on && !mods_on) return;
     uint16_t buttons = player_buttons();
     bool touching = player_pen();
@@ -1476,11 +1464,21 @@ void stylus_tick() {
     }
 }
 
+// Photo mode and the goal replays are off in every game (the owner's choice, 2026-12-24): no page, no shortcut, nothing kept
+// for them. Their code stays (docs/features/PHOTO-REPLAY.md); NTR_PHOTO_REPLAY=1 turns them on, for their tests.
+bool photo_and_replays_on() {
+    static const bool on = [] {
+        const char* env = std::getenv("NTR_PHOTO_REPLAY");
+        return env && *env == '1';
+    }();
+    return on;
+}
+
 // The input the game gets until the next frame, for the session recording.
 void record_frame_input() {
     replay_record(g_clock.frame, held_buttons(), pen_down(), g_in.touch_x, g_in.touch_y, page_clicked());
     // Goal replays: the inputs of the game's frames (not of replayed ones), kept two minutes.
-    if (g_replay.active) return;
+    if (g_replay.active || !photo_and_replays_on()) return;
     constexpr size_t kReplayInputFrames = 121 * 60;
     while (!g_replay.inputs.empty() && g_replay.inputs.back().first >= g_replay.game_frame) g_replay.inputs.pop_back();
     const bool mod_point = g_mod_in.on && g_mod_in.moved;
@@ -1898,6 +1896,7 @@ void read_bindings() {
     g_stylus.accelerate = cfg.get_bool("gamepad", "cursor_acceleration");
     const bool by_position = cfg.get_bool("keyboard", "by_position");
     for (int b = 0; b < kBindCount; b++) {
+        if ((b == kBindPhoto || b == kBindGoalReplay) && !photo_and_replays_on()) continue;
         if (const Config::Entry* entry = cfg.find("keyboard", kBindNames[b])) {
             for (const std::string& name : setting_list(entry->value)) {
                 const SDL_Scancode key = key_place(name, by_position);
@@ -2114,8 +2113,7 @@ void refresh_input() {
     const uint64_t held = g_in.from_keys | g_in.from_pads | touch_held();
     const uint64_t pressed = held & ~g_in.held;
     g_in.held = held;
-    g_in.stale &= uint16_t(held & kDsButtonBits);
-    g_in.buttons = uint16_t(held & kDsButtonBits & ~uint64_t(g_in.stale));
+    g_in.buttons = uint16_t(held & kDsButtonBits);
     g_in.ff_held = held & bit(kBindFastForward);
     g_in.turbo_held = held & bit(kBindTurbo);
     g_in.rewind_held = held & bit(kBindRewind);
@@ -2162,17 +2160,6 @@ void refresh_input() {
     if (just(kBindSwapScreens)) swap_screens();
     if (just(kBindTouchTap)) g_stylus.tap_left = 6;  // long enough for every touch the game reads
     touch_buttons_pressed();
-}
-
-// L and R bound to an axis (a trigger) and pushed.
-uint16_t shoulder_axes() {
-    uint16_t out = 0;
-    for (SDL_Gamepad* pad : g_in.gamepads) {
-        for (const PadBind& b : g_in.pad) {
-            if (b.button == SDL_GAMEPAD_BUTTON_INVALID && (b.bind == kBindL || b.bind == kBindR) && pad_bind_active(pad, b)) out |= uint16_t(bit(b.bind));
-        }
-    }
-    return out;
 }
 
 // A non-repeat key press or a gamepad button press bound to `b` (used while paused and in
@@ -2281,7 +2268,6 @@ SDL_FRect overlay_small_at(int spot, float w, float h) {
 // How the small screen keeps out of the way (small_screen.h), and how far the large picture has
 // moved beside it: that one stays still while the stylus is down.
 small_screen::Motion g_small;
-bool g_under_tabs = false;  // drawn behind the pause menu in tabs: the small screen is left out
 float g_beside = 0;
 
 small_screen::Rect plain(const SDL_FRect& r) { return {r.x, r.y, r.w, r.h}; }
@@ -3909,7 +3895,7 @@ void draw_layout(float ox, float oy, float k, bool with_stylus = false) {
             place(big, big, r);
             if (with_stylus && big == 1) draw_stylus_cursor_in(g_video.renderer, scaled(r));
         }
-        const bool menu = g_page.menu || g_under_tabs;  // ours says more than the small screen under it
+        const bool menu = g_page.menu;  // ours says more than the small screen under it
         const float shown = g_match.shown || menu ? 0 : big == 1 ? g_small.shown() : 1;
         if (g_video.overlay && shown < 1) {
             if (shown > 0 && screen_rect(small, r)) {
@@ -4763,7 +4749,7 @@ void quit_after_online_save(const char* reason) {
     NTR_LOG("[online] autosave: saving before quitting (frame %llu)\n", (unsigned long long)g_clock.frame);
 }
 
-void draw_dimmed_frame(bool dim = true);  // below, with the pause
+void draw_dimmed_frame();  // below, with the pause
 
 // A match over the server while nothing comes from the other console: this one stops too, or the
 // game's own time-out (10 s) would end the match before the server's (a player may come back).
@@ -6082,7 +6068,7 @@ bool online_ui_event(const SDL_Event& ev) {
         return true;
     }
     if (g_onl.panel && (event_is(ev, kBindMenu) || is_back_button(ev))) {
-        online_close_panel();
+        if (!ui::close_list()) online_close_panel();
         return true;
     }
     // The keys named at the foot of the window work in it too; the key of the tab shown closes it.
@@ -7067,7 +7053,7 @@ void talk_over_page() {
 
 int show_page(const PageView& view) {
     if (const TeamView* team = std::get_if<TeamView>(&view)) return ui::team_page(g_app.config, g_video.renderer, *team, g_page.mouse);
-    if (const FieldMenuView* menu = std::get_if<FieldMenuView>(&view)) return ui::field_menu(g_app.config, g_video.renderer, *menu, g_page.mouse, pause_tabs_on());
+    if (const FieldMenuView* menu = std::get_if<FieldMenuView>(&view)) return ui::field_menu(g_app.config, g_video.renderer, *menu, g_page.mouse);
     if (const ItemsView* items = std::get_if<ItemsView>(&view)) return ui::items_page(g_app.config, g_video.renderer, *items, g_page.mouse);
     if (const EquipView* worn = std::get_if<EquipView>(&view)) return ui::equipment_page(g_app.config, g_video.renderer, *worn, g_page.mouse);
     if (const TechView* known = std::get_if<TechView>(&view)) return ui::techniques_page(g_app.config, g_video.renderer, *known, g_page.mouse);
@@ -7149,7 +7135,6 @@ bool page_view(PageView& view) {
 void draw_menu_button_in(const SDL_FRect& area, bool live) {
     FieldMenuView view;
     if (g_app.headless || !field_menu_view(view) || !view.bag || view.open) return;
-    if (!live && g_in.in_menu && pause_tabs_on()) return;  // the menu it opens is there
     SDL_Renderer* r = g_video.renderer;
     float unit = std::min(area.h / 720, area.w / 960);
     if (live) {
@@ -7331,14 +7316,9 @@ void draw_page(const PageView& view) {
     SDL_Texture* const player = std::holds_alternative<ShirtsView>(view) ? screen_source(1) : nullptr;
     if (player) SDL_SetTextureBlendMode(player, SDL_BLENDMODE_BLEND);
     ui::begin_overlay_frame(g_video.renderer);
-    int area = show_page(view);
+    const int area = show_page(view);
     ui::end_overlay_frame(g_video.renderer);
     if (player) SDL_SetTextureBlendMode(player, SDL_BLENDMODE_NONE);
-    if (area >= kFieldMenuTabs && area < kFieldMenuTabs + 3) {  // not the game's
-        ui::pause_open_on(ui::PauseTab(area - kFieldMenuTabs));
-        g_in.want_menu = area != kFieldMenuTabs;
-        area = -1;
-    }
     SDL_SetRenderLogicalPresentation(g_video.renderer, w, h, mode);
     g_page.mouse.clicked = g_page.mouse.menu = g_page.mouse.lost = false;
     if (area >= 0) press_page(area);
@@ -7501,11 +7481,11 @@ void draw_kept_match_picture() {
 }
 
 // Taken when the game stops, shown under the pause and its menu instead of the DS screens.
-void keep_page(bool with_menu = true) {  // the game's own menu is not behind the pause menu in tabs: it is one of them
+void keep_page() {
     int w = 0, h = 0;
     SDL_GetRenderOutputSize(g_video.renderer, &w, &h);
     if (g_page.behind) SDL_DestroyTexture(g_page.behind);
-    g_page.behind = g_page.menu && !with_menu ? nullptr : page_picture(w, h);
+    g_page.behind = page_picture(w, h);
     if (g_match.behind) SDL_DestroyTexture(g_match.behind);
     g_match.behind = match_picture(false);
     keep_overlays();
@@ -7527,13 +7507,17 @@ void draw_imgui_overlays() {
     constexpr double kVisibleS = 4.5, kSlideS = 0.35;
     const uint64_t now = SDL_GetTicksNS();
     if (g_video.banner && (now - g_video.banner_since) / 1e9 > kVisibleS) g_video.banner = nullptr;
-    if (!g_video.banner) {
-        if (const Achievement* next = achievements_take_unlocked()) {
-            g_video.banner_since = now;
-            if (g_app.config.get_bool("ui", "achievement_popups") && !achievements_quiet_toasts()) {
-                g_video.banner = next;
-            }
-        }
+    while (const Achievement* next = achievements_take_unlocked()) {
+        if (g_app.config.get_bool("ui", "achievement_popups") && !achievements_quiet_toasts()) g_video.unlocked.push_back(next);
+    }
+    if (!g_video.banner && !g_video.unlocked.empty()) {
+        // An advanced save unlocks many at its first start: told once, not one after the other.
+        constexpr size_t kOneByOne = 3;
+        const size_t told = g_video.unlocked.size() > kOneByOne ? g_video.unlocked.size() : 1;
+        g_video.banner = g_video.unlocked.front();
+        g_video.banner_others = int(told) - 1;
+        g_video.banner_since = now;
+        g_video.unlocked.erase(g_video.unlocked.begin(), g_video.unlocked.begin() + std::ptrdiff_t(told));
     }
     std::vector<ui::TouchButton> buttons;
     float touch_opacity = 0;
@@ -7739,7 +7723,7 @@ void draw_imgui_overlays() {
         const double t = (now - g_video.banner_since) / 1e9;
         const float linear = float(std::clamp(std::min(t, kVisibleS - t) / kSlideS, 0.0, 1.0));
         const float eased = 1 - (1 - linear) * (1 - linear);
-        ui::achievement_popup(*g_video.banner, g_video.renderer, achievements().icon_path(*g_video.banner), eased);
+        ui::achievement_popup(g_video.banner->name(), g_video.banner_others, g_video.renderer, achievements().icon_path(*g_video.banner), eased);
     }
     if (draw_notice) ui::slow_notice(g_app.slow_from, g_app.slow_to, notice_shown, draw_banner);
     if (draw_chat) draw_chat_notice(online_hud);
@@ -8316,7 +8300,7 @@ void relaunch(std::optional<uint32_t> reset_parameter = std::nullopt) {
 
 // The last picture, dimmed, behind the menu or the "Paused" text. Drawn without the logical
 // presentation (apply_video_settings restores it afterwards).
-void draw_dimmed_frame(bool dim) {
+void draw_dimmed_frame() {
     SDL_Renderer* r = g_video.renderer;
     SDL_SetRenderLogicalPresentation(r, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
     g_video.logical[2] = -1;
@@ -8335,13 +8319,10 @@ void draw_dimmed_frame(bool dim) {
             const float ox = integer ? std::floor((ow - lw * k) * 0.5f) : (ow - lw * k) * 0.5f;
             const float oy = integer ? std::floor((oh - lh * k) * 0.5f) : (oh - lh * k) * 0.5f;
             check_kept_match();
-            g_under_tabs = g_in.in_menu && pause_tabs_on();
             draw_layout(ox, oy, k);
-            g_under_tabs = false;
             draw_kept_match_picture();
         }
     }
-    if (!dim) return;
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(r, 0, 0, 0, 170);
     SDL_RenderFillRect(r, nullptr);
@@ -8543,8 +8524,7 @@ ui::SettingsOptions menu_options() {
     opts.on_change = settings_changed;
     opts.subtitle = std::string(game_version().title);
     if (const std::string place = discord_place(); !place.empty()) opts.subtitle += " \xC2\xB7 " + place;
-    opts.extra_pages.push_back({L("Achievements"), "trophy", [] { ui::achievements_list(achievements(), g_video.renderer); },
-                                std::to_string(achievements().unlocked_count()) + " / " + std::to_string(achievements().list().size())});
+    opts.extra_pages.push_back({L("Achievements"), "trophy", [] { ui::achievements_list(achievements(), g_video.renderer); }});
     // The match in progress or the last one, and the speedrun's splits (Solo, timer on).
     if (ui::MatchStatsView view; match_stats_view(view)) {
         opts.extra_pages.push_back({L("Match"), "info", [] {
@@ -8561,10 +8541,9 @@ ui::SettingsOptions menu_options() {
         }});
     }
     opts.active_renderer = g_video.renderer_name;
-    if (int w = 0; !display_size(w, opts.display_height)) opts.display_height = 0;
     if (!g_app.headless) opts.test_3d = [] { g_in.want_3d_test = true; };
     opts.native_3d_refused = [] { return *native3d::refusal() != 0; };
-    opts.photo_available = !online_rules();
+    opts.photo_available = photo_and_replays_on() && !online_rules();
     opts.replay_unavailable = replay_unavailable();
     opts.widescreen_shape = [] {
         return std::string(g_video.layout == Layout::Ultrawide  ? "21:9"
@@ -8575,9 +8554,6 @@ ui::SettingsOptions menu_options() {
     opts.auto_3d_scale = [] { return g_app.res_auto ? g_app.res.scale() : 0; };
     opts.mods = mods_settings();
     for (const std::string& name : mods_changing_files()) opts.state_mods += (opts.state_mods.empty() ? "" : ", ") + name;
-    opts.tabs_exist = pause_tabs_exist();
-    opts.team_exists = field_menu_exists();
-    opts.team_ready = field_menu_ready();
     opts.game_settings = game_settings();
     opts.online = online_rules();  // online: savestates, mods, Restart... are not in the menu
     opts.match_duels = match_ai_duels_supported();
@@ -8600,13 +8576,12 @@ bool open_menu(bool over_pause = false) {
     g_in.in_menu = true;
     if (g_sub.window && g_in.focus.secondary && !g_in.focus.primary) SDL_RaiseWindow(g_video.window);
     ensure_ui();
-    if (!over_pause) keep_page(!pause_tabs_on());
+    if (!over_pause) keep_page();
     audio_pause();
     session_event("pause menu opened");
     DiscordPausedScope discord;
     MenuVsyncScope menu_vsync;
     ui::SettingsOptions opts = menu_options();
-    const bool over_team = g_page.menu;  // opened from the game's own menu
     opts.preview = preview_for_menu;
     opts.game_settings_changed = [&opts](const GameSettings& wanted) {
         opts.game_settings = wanted;
@@ -8640,7 +8615,6 @@ bool open_menu(bool over_pause = false) {
     int menu_frames = 0;  // for NTR_MENU_SHOT
     bool savestate_chosen = false;
     bool open = true;
-    uint16_t shoulders = shoulder_axes();
     while (open) {
         if (diag_termination_requested()) quit("terminated by signal");
         g_auto.menu_frame++;
@@ -8678,22 +8652,14 @@ bool open_menu(bool over_pause = false) {
             if (ui::capturing() && bindable) {
                 ui::capture_event(ev);  // the menu is waiting for a new binding
             } else if (event_is(ev, kBindMenu) || is_back_button(ev)) {
-                open = false;
-                if (over_team && opts.tabs && !over_pause) g_in.team_menu = -1;
-            } else if (opts.tabs && (event_is(ev, kBindL) || event_is(ev, kBindR))) {
-                ui::pause_turn_tab(event_is(ev, kBindR) ? 1 : -1);
+                if (!ui::close_list()) open = false;
             } else if (!is_second_window_ui_event(ev)) {
                 ui::process_event(ev);
             }
         }
         diag_frame(g_clock.frame);  // paused is not hung: keep the watchdog quiet
-        // L and R on the triggers: they come as axes.
-        if (const uint16_t now = shoulder_axes(), just = now & ~std::exchange(shoulders, now); just && opts.tabs && !ui::capturing())
-            ui::pause_turn_tab(just & bit(kBindR) ? 1 : -1);
         preview_tick();
-        opts.tabs_exist = pause_tabs_exist();
-        opts.tabs = pause_tabs_on();
-        draw_dimmed_frame(!opts.tabs);
+        draw_dimmed_frame();
         ui::begin_frame();
         int slot = g_in.slot;
         const ui::PauseAction act = ui::pause_menu(g_app.config, g_app.config_path, opts, slots, slot);
@@ -8711,12 +8677,6 @@ bool open_menu(bool over_pause = false) {
         switch (act) {
             case ui::PauseAction::Resume:
                 open = false;
-                if (over_team && opts.tabs && !over_pause) g_in.team_menu = -1;
-                break;
-            case ui::PauseAction::Team:
-                open = false;
-                if (!over_team) g_in.team_wanted = true;
-                savestate_chosen = true;  // the game runs, even over the pause
                 break;
             case ui::PauseAction::SaveState:
             case ui::PauseAction::LoadState:
@@ -8764,10 +8724,6 @@ bool open_menu(bool over_pause = false) {
     drive_virtual_pad();  // the menu's presses are released
     apply_video_settings();
     forget_held_keys();
-    if (opts.tabs) {  // the press that closed it does nothing in the game's menu
-        g_in.stale = g_in.buttons & uint16_t(bit(0) | bit(1) | bit(kBindX) | bit(kBindL) | bit(kBindR));
-        refresh_input();
-    }
     const bool must_run = savestate_chosen || g_app.benchmark.running();
     if (over_pause && !must_run) {
         session_event("pause menu closed; still paused");
@@ -9156,6 +9112,7 @@ void run_photo() {
 
 // After each frame: photo mode when asked for and a frame of polygons came, or the test photo.
 void photo_frame() {
+    if (!photo_and_replays_on()) return;
     if (g_photo.auto_frame && g_clock.frame == g_photo.auto_frame) photo_request();
     if (!g_photo.want) return;
     if (online_rules()) {
@@ -9235,7 +9192,9 @@ bool replay_start() {
     }
     const uint64_t seconds = uint64_t(g_app.config.get_int("photo", "replay_seconds", 4, 15));
     const uint64_t goal = g_replay.goal_frame;
-    uint64_t lowest = goal > seconds * 60 ? goal - seconds * 60 : 0;
+    // From two seconds before the shot at the latest: its film can last longer than `seconds`.
+    const auto before = [](uint64_t frame, uint64_t frames) { return frame > frames ? frame - frames : 0; };
+    uint64_t lowest = std::min(before(goal, seconds * 60), before(g_replay.goal_shot, 120));
     if (!g_replay.inputs.empty()) lowest = std::max(lowest, g_replay.inputs.front().first);
     uint64_t start = 0;
     bool found = false;
@@ -9314,8 +9273,12 @@ void replay_frame_start() {
     if (!g_replay.active) {
         if (g_in.rewinding) {  // the state of the last step back, one frame on
             g_replay.game_frame = rewind_newest_tag() + 1;
-            if (g_replay.goal_frame >= g_replay.game_frame) g_replay.goal_frame = 0;
-            g_replay.goals = -1;
+            if (g_replay.goal_frame >= g_replay.game_frame) {  // back before it, maybe with its shot already gone
+                g_replay.goal_frame = 0;
+                g_replay.shot_frame = g_replay.goal_shot;
+            }
+            if (g_replay.shot_frame >= g_replay.game_frame) g_replay.shot_frame = 0;
+            g_replay.goals = g_replay.decided = -1;
         } else {
             g_replay.game_frame++;
         }
@@ -9346,24 +9309,32 @@ void replay_frame_start() {
     }
 }
 
-// After each frame of the match: a goal when the two teams' goals add up to one more.
+// After each frame of the match: a goal when the two teams' goals add up to one more. The game
+// decides it as the shot leaves, 4 to 11 seconds before the ball is in the net: that moment is only
+// kept for the replay, and nothing is said until the game itself writes the new score.
 void goal_watch() {
-    if (g_replay.active || online_rules()) return;
+    if (g_replay.active || online_rules() || !photo_and_replays_on()) return;
     if (const char* at = SDL_getenv("NTR_REPLAY_GOAL"); at && g_clock.frame == uint64_t(std::atoll(at))) {
-        g_replay.goal_frame = g_replay.game_frame;  // tests: a goal here
+        g_replay.goal_frame = g_replay.goal_shot = g_replay.game_frame;  // tests: a goal here
         NTR_LOG("[replay] test goal at game frame %llu\n", (unsigned long long)g_replay.goal_frame);
         if (rewind_enabled() && g_app.config.get_bool("photo", "replay_offer")) g_replay.offer_until = SDL_GetTicksNS() + 5000000000ull;
     }
     if (const char* at = SDL_getenv("NTR_REPLAY_AT"); at && g_clock.frame == uint64_t(std::atoll(at))) g_replay.want = true;
-    int ours = 0, theirs = 0;
-    if (!match_goals_now(ours, theirs)) {
-        g_replay.goals = -1;
+    int real[2] = {0, 0}, shown[2] = {0, 0};
+    if (!match_goals_now(real, shown)) {
+        g_replay.goals = g_replay.decided = -1;
+        g_replay.shot_frame = 0;
         return;
     }
-    const int goals = ours + theirs;
+    const int decided = real[0] + real[1], goals = shown[0] + shown[1];
+    if (g_replay.decided >= 0 && decided == g_replay.decided + 1) g_replay.shot_frame = g_replay.game_frame;
+    g_replay.decided = decided;
     if (g_replay.goals >= 0 && goals == g_replay.goals + 1) {
         g_replay.goal_frame = g_replay.game_frame;
-        NTR_LOG("[replay] goal at game frame %llu (%d - %d)\n", (unsigned long long)g_replay.goal_frame, ours, theirs);
+        g_replay.goal_shot = g_replay.shot_frame ? g_replay.shot_frame : g_replay.game_frame;
+        g_replay.shot_frame = 0;
+        NTR_LOG("[replay] goal shown at game frame %llu, shot at %llu (%d - %d)\n", (unsigned long long)g_replay.goal_frame,
+                (unsigned long long)g_replay.goal_shot, shown[0], shown[1]);
         if (rewind_enabled() && g_app.config.get_bool("photo", "replay_offer")) {
             g_replay.offer_until = SDL_GetTicksNS() + 5000000000ull;
         }
@@ -9568,7 +9539,7 @@ void run_pause() {
 void end_windowed_frame() {
     handle_events();
     flush_overlay_save_if_due();
-    team_tab_tick();
+    field_menu_tick();
     record_frame_input();
     if (online_rules()) {  // the game never stops online: the menu key opens the online menu
         g_in.want_pause = false;
@@ -9775,8 +9746,8 @@ void after_savestate() {
         replay_finish(g_clock.frame);
         if (!g_in.rewinding) {  // a quick save loaded: the goal replay's inputs and goal are of before
             g_replay.inputs.clear();
-            g_replay.goal_frame = 0;
-            g_replay.goals = -1;
+            g_replay.goal_frame = g_replay.shot_frame = 0;
+            g_replay.goals = g_replay.decided = -1;
         }
     }
     if (!g_savestate_message.empty()) {
@@ -10351,9 +10322,7 @@ bool host_init() {
         return false;
     }
     NTR_LOG("[host] renderer: %s\n", g_video.renderer_name.c_str());
-    check_choice("interface", {"original", "native"}, "is not original or native");
     check_choice("text_font", {"ds", "traced", "modern"}, "is not ds or modern");
-    check_choice("filter", {"nearest", "lcd"}, "is not nearest or lcd");
     check_choice("vsync", {"auto", "on", "off"}, "is not auto, on or off");
     check_choice("fps_cap", {"60", "30"}, "is not 60 or 30");
     check_choice("post_aa", {"off", "smaa"}, "is not off or smaa");

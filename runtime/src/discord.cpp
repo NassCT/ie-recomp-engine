@@ -782,16 +782,18 @@ void update(Change&& change) {
 
 }  // namespace
 
-bool match_goals_now(int& ours, int& theirs) {
+bool match_goals_now(int (&real)[2], int (&shown)[2]) {
 #if defined(NTR_MATCH_GOALS) && defined(NTR_MATCH_GOALS_REAL)
     if (activity_now() != Activity::Match) return false;
-    // The real counts, which change when the goal is scored (the display copy follows later).
-    ours = rd8(NTR_MATCH_GOALS_REAL);
-    theirs = rd8(NTR_MATCH_GOALS_REAL + 1);
-    return ours <= 99 && theirs <= 99;
+    for (int t = 0; t < 2; ++t) {
+        real[t] = rd8(NTR_MATCH_GOALS_REAL + t);
+        shown[t] = rd8(NTR_MATCH_GOALS + t);
+        if (real[t] > 99 || shown[t] > 99) return false;
+    }
+    return true;
 #else
-    (void)ours;
-    (void)theirs;
+    (void)real;
+    (void)shown;
     return false;
 #endif
 }

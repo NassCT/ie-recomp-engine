@@ -136,7 +136,6 @@ int main(int argc, char** argv) {
     // 2. Navigate to Display tab, select it, enter Display page with Right; first B returns to
     //    Display tab (does not resume), second B resumes.
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // Savestates
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // Achievements
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // Display
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);      // select Display
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT); // enter Display page
@@ -145,55 +144,69 @@ int main(int argc, char** argv) {
     check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::Resume,
           "second B on Display sidebar tab resumes the game");
 
-    // 3. RB -> Sound page (Volume slider): Left/Right adjust Volume without leaving page;
-    //    B from slider returns to Sound tab; Right re-enters Volume; Down -> Mute; A toggles;
-    //    Left from Mute returns reliably to Sound tab (not Volume), so B resumes.
-    h.tap(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);  // Sound page, focus on Volume (35)
+    // 3. RB -> Sound page (the mute button, then the volume slider beside it): Left/Right adjust Volume without
+    //    leaving the page; B returns to the Sound tab; A on the button cuts the sound; Left from it returns to the tab.
+    h.tap(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);  // Sound page, focus on the mute button
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);      // Volume (35)
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);      // 40
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);      // 45
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);       // 40
     check(h.config.get("audio", "volume") == "40", "Left/Right on Volume slider adjust value to 40");
     check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::None,
           "B from Volume slider returns to Sound sidebar tab");
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);  // Volume
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);   // Mute toggle
-    h.tap(SDL_GAMEPAD_BUTTON_SOUTH);       // Mute = true
-    check(h.config.get("audio", "mute") == "true", "Down + A on Sound page toggles Mute");
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);  // the mute button
+    h.tap(SDL_GAMEPAD_BUTTON_SOUTH);
+    check(h.config.get("audio", "mute") == "true" && h.config.get("audio", "volume") == "40", "A on the speaker mutes and keeps the volume");
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);   // returns to Sound tab
     check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::Resume,
-          "Left from Mute returned to sidebar tab, so B resumes");
+          "Left from the mute button returned to sidebar tab, so B resumes");
 
-    // 4. LB -> Display page: pick Widescreen 16:10 via gamepad; Left steps across same-row
-    //    choices (16:10 -> Auto) and then exits to the Display sidebar tab.
+    // 4. LB -> Display page: a list opens with A on its choice, Down + A take the next one, B closes it alone.
     h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Display page (3D resolution)
-    for (int i = 0; i < 6; i++) h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // past the picture's settings, to Widescreen -> Auto
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);     // 16:10
-    h.tap(SDL_GAMEPAD_BUTTON_SOUTH);          // select 16:10
+    for (int i = 0; i < 5; i++) h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // smoothing, pictures, font, display mode, Widescreen
+    h.tap(SDL_GAMEPAD_BUTTON_SOUTH);          // the list, on Auto
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // 16:10
+    h.tap(SDL_GAMEPAD_BUTTON_SOUTH);
     check(h.config.get("video", "widescreen") == "16:10", "Gamepad can pick Widescreen 16:10");
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);      // Auto (same row)
-    check(h.tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT) == ntr::ui::PauseAction::None,
-          "Left from Auto exits cleanly to sidebar tab");
+    h.tap(SDL_GAMEPAD_BUTTON_SOUTH);
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::None, "B closes the list alone");
+    check(h.config.get("video", "widescreen") == "16:10", "and nothing was chosen");
+    h.tap(SDL_GAMEPAD_BUTTON_SOUTH);
+    check(ntr::ui::close_list(), "the key of the menu finds the list open");
+    h.settle();
+    check(!ntr::ui::close_list(), "and closes it");
+    check(h.tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT) == ntr::ui::PauseAction::None, "Left from the row exits cleanly to sidebar tab");
     check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::Resume,
-          "after Left from Auto, B resumes from sidebar tab");
+          "after Left from Widescreen, B resumes from sidebar tab");
 
-    // 5. Left from Swap the screens toggle (below the wider Widescreen row) returns to tab.
+    // 5. The merged lists write the settings they stand for.
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);  // 3D resolution
-    for (int i = 0; i < 8; i++) h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // Second window, Swap the screens
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);   // returns to Display tab
-    check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::Resume,
-          "Left from Swap the screens toggle returns to sidebar tab");
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);   // Pictures per second
+    h.tap(SDL_GAMEPAD_BUTTON_SOUTH);
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    h.tap(SDL_GAMEPAD_BUTTON_SOUTH);       // Smooth
+    check(h.config.get("video", "interpolate_3d") == "true" && h.config.get("video", "fps_cap") == "60", "Smooth: pictures in between");
+    h.tap(SDL_GAMEPAD_BUTTON_SOUTH);
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    h.tap(SDL_GAMEPAD_BUTTON_SOUTH);       // 30 at most
+    check(h.config.get("video", "interpolate_3d") == "false" && h.config.get("video", "fps_cap") == "30", "30 at most: the cap, nothing in between");
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+    check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::Resume, "Left from a list returns to sidebar tab");
 
     // 6. Empty page (Achievements): focus lands cleanly on Achievements sidebar tab.
-    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Achievements (empty)
+    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Savestates
+    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Achievements (empty), the last one
     check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::Resume,
           "empty Achievements page falls back to sidebar tab so B resumes");
 
-    // 7. Mods page -> open Test Mod options (focuses Alpha), Right + A selects Beta,
+    // 7. Mods page -> open Test Mod options (focuses its list), A opens it on Alpha, Down + A take Beta,
     //    first B returns to Mods list, second B returns to Mods tab, third B resumes.
-    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Savestates
     h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Mods (focus on Options button)
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);          // open Test Mod options (focus on Alpha)
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);     // Beta
+    h.tap(SDL_GAMEPAD_BUTTON_SOUTH);          // its list
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // Beta
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);          // select Beta
     check(h.config.get(ntr::kModSettingsSection, "TestMod / mode") == "b",
           "opening mod options focuses its first choice so gamepad can edit it");
@@ -206,6 +219,7 @@ int main(int argc, char** argv) {
 
     // 8. Confirmation popup (Restart): B closes only the modal (never leaks to resume);
     //    Right from Restart reaches Quit on the same row in the sidebar.
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);   // Achievements
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);   // Restart
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);       // opens ##restart_q confirmation modal
     check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::None,
@@ -215,11 +229,12 @@ int main(int argc, char** argv) {
           "Right from Restart moves to Quit in sidebar so B resumes");
 
     // 9. Controls page (with Nintendo DS visual diagram): LB x2 from Mods -> Controls;
-    //    Down from Button icons -> Device -> DS diagram callout badge; A starts capture,
+    //    Down from Button icons -> Device -> Play with the buttons -> DS diagram callout badge; A starts capture,
     //    Escape cancels, Left reaches Controls tab from left-column badge, B resumes.
     h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // General
     h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Controls (focus on Button icons -> Auto)
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // Device to set up
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // Play with the buttons
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // DS diagram callout badge (L or R)
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);          // start binding capture on focused DS button
     check(ntr::ui::capturing(), "A on DS diagram callout badge enters binding capture");
@@ -236,38 +251,6 @@ int main(int argc, char** argv) {
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
     check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::Resume,
           "Left from DS diagram left-column badge returns cleanly to Controls sidebar tab");
-
-    // 10. In tabs (docs/features/PAUSE-TABS.md): the menu opens on the game's tab and Resume; the page follows the cursor;
-    //     L and R change the tab, over the team's while the game cannot open its menu.
-    using ntr::ui::PauseAction;
-    h.opts.tabs = h.opts.tabs_exist = true;
-    ntr::ui::begin_frame();  // the menu closed for a frame: it opens again
-    ntr::ui::end_frame(h.renderer);
-    h.settle();
-    check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == PauseAction::Resume, "in tabs, B on Resume resumes");
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);   // Quick saves, its page at once
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);  // slot 1, Save
-    check(h.tap(SDL_GAMEPAD_BUTTON_SOUTH) == PauseAction::SaveState, "in tabs, the page of a line shows under the cursor");
-    check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == PauseAction::None, "in tabs, B in a page goes back to its line");
-    h.config.set("audio", "mute", "false");
-    ntr::ui::pause_turn_tab(1);  // the settings
-    h.settle();
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_UP);
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_UP);
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_UP);
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_UP);     // Display
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);   // Sound
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);  // its volume, 40
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
-    check(h.config.get("audio", "volume") == "45", "in tabs, the settings' lines lead to their pages");
-    check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == PauseAction::None, "in tabs, B in a setting goes back to its line");
-    ntr::ui::pause_turn_tab(1);
-    check(h.step() == PauseAction::None, "the team's tab is passed over while the game cannot open its menu");
-    h.settle();
-    check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == PauseAction::Resume, "and the next one is the game's, on Resume");
-    h.opts.team_exists = h.opts.team_ready = true;
-    ntr::ui::pause_turn_tab(-1);
-    check(h.step() == PauseAction::Team, "L from the game's tab asks for the game's own menu");
 
     h.shutdown();
     if (g_failed) return 1;

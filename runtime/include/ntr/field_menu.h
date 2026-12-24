@@ -54,8 +54,6 @@ struct FieldMenuView {
     float light = 1;  // the screen's own fade, over both: 0 when the game's picture is all black or white
 };
 
-// The cartridge's menu is known here (its language included).
-bool field_menu_exists();
 // With the native mods' hooks, before the game runs.
 void field_menu_install_hooks();
 // Once a frame of the game: whether the window draws ours; off, the DS's are back in the picture. `jumped`: a savestate
@@ -66,7 +64,6 @@ bool field_menu_settings_asked();  // the line of the settings was chosen: the p
 // What the game has now; false: neither the bag nor the menu, or a layout that is not known (another game or language).
 bool field_menu_view(FieldMenuView& out);
 // Whoever draws them, ours or the DS's: the bag that opens the menu, and the menu itself.
-bool field_menu_ready();
 bool field_menu_open();
 // What the cartridge calls its points: 0 the motivation, 1 the friendship.
 std::string points_word(int which);
@@ -76,7 +73,6 @@ std::string multiplayer_word(int which);
 
 // A click on a line: the lines that lead to it, the main list's first. An empty path: back.
 constexpr int kFieldMenuArea = 0x200000, kFieldMenuAreas = 0x1000;  // past those of the other pages, letters included (native_team.h)
-constexpr int kFieldMenuTabs = kFieldMenuArea + kFieldMenuAreas;  // + a tab of the pause menu (ui.h): for the host alone
 int field_menu_area(const std::vector<int>& path);
 void field_menu_press(int area);  // for the game's next frame
 int field_menu_clicked();         // the click since the last call, -1 for none: recorded with the frame's inputs

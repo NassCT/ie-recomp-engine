@@ -56,7 +56,7 @@ match afterwards. Read from the game's memory every frame of the match, never wr
 
 | Statistic | What is counted |
 |---|---|
-| Goals | The real score (`NTR_MATCH_GOALS_REAL`), the one the result is decided from. |
+| Goals | The real score (`NTR_MATCH_GOALS_REAL`), the one the result is decided from. It changes as the shot leaves: during the match the pause menu's page holds its numbers until the game shows the goal (`match_goals_now`). |
 | Possession | The frames of open play (the play screen in state 4) where a player of each team holds the ball (the ball's holder), as a share. |
 | Shots | A kick (the holder lets the ball go) that comes within 64 pixels of the rival's keeper before anybody holds it again, or that ends in a goal. |
 | Saves | A shot of the rival that the keeper ends up holding. |

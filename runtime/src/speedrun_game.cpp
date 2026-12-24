@@ -29,6 +29,7 @@ namespace {
 constexpr int kScreenStory = 1, kScreenMatch = 2, kScreenTitle = 3;  // presence_screen()
 constexpr int kResetHold = 60;                     // frames of L + R + Select for a new run
 constexpr uint16_t kResetCombo = (1u << 9) | (1u << 8) | (1u << 2);  // L, R, Select (KEYINPUT bits)
+constexpr int kHoldMost = 1800;  // the longest the statistics page is held for a goal not shown yet (30 s; 4 to 11 seen)
 [[maybe_unused]] constexpr int kFullTeam = 8;  // at least this many players a side: an 11-a-side match, not a 4-a-side duel
 
 struct Game {
@@ -48,6 +49,10 @@ struct Game {
     bool in_match = false;
     bool have_match = false;
     MatchStatsTracker stats;
+    // What the pause menu's page shows during the match: `stats`, held from the moment the game decides
+    // a goal to the one it shows it, or the page would tell the end of the shot.
+    MatchStatsTracker page;
+    int held = 0;  // frames it has been held for
     std::string home, away;
     int goals[2] = {0, 0};
     int players[2] = {0, 0};  // the most players seen on the field per side
@@ -135,6 +140,8 @@ void match_started() {
     g.in_match = true;
     g.have_match = true;
     g.stats.reset();
+    g.page.reset();
+    g.held = 0;
     g.goals[0] = g.goals[1] = 0;
     g.players[0] = g.players[1] = 0;
     g.home = g.away = "";
@@ -171,6 +178,11 @@ void match_frame() {
     MatchSample s;
     read_sample(s);
     g.stats.sample(s);
+    // Never for good: a score written another way (a shoot-out) goes through after kHoldMost frames.
+    int real[2], shown[2];
+    const bool ahead = match_goals_now(real, shown) && real[0] + real[1] > shown[0] + shown[1];
+    g.held = ahead ? g.held + 1 : 0;
+    if (!ahead || g.held > kHoldMost) g.page = g.stats;
     if (s.open_play) g.told = false;  // a state of this match was loaded after its end
     // NTR_STATS_LOG=n: a [stats] line every n frames of the match (measurements, tests).
     static const int log_every = [] {
@@ -283,7 +295,7 @@ const std::string& speedrun_file() { return g.file; }
 
 bool match_stats_view(ui::MatchStatsView& view) {
     if (!g.have_match) return false;
-    view.stats = &g.stats;
+    view.stats = g.in_match ? &g.page : &g.stats;
     view.home = g.home;
     view.away = g.away;
 #ifdef NTR_MATCH_ROSTER_TP

@@ -1,5 +1,5 @@
-// The cartridge's own two settings ("Paramètres": what the sound goes to, what holding B does), in the pause menu
-// (docs/features/PAUSE-TABS.md). They are in its save data: a save of the game keeps them, as after its own screen.
+// The cartridge's own two settings ("Paramètres": what the sound goes to, what holding B does), in the pause menu.
+// They are in its save data: a save of the game keeps them, as after its own screen.
 #pragma once
 
 namespace ntr {

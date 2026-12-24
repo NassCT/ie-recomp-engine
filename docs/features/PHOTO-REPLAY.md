@@ -1,5 +1,8 @@
 # Photo mode and goal replays
 
+**Off since 2026-12-24 in the three games** (owner): no page in the menu, no shortcut, no notice after a goal, and nothing is
+recorded for a replay. The code stays; `NTR_PHOTO_REPLAY=1` switches it on for tests. What follows describes it when on.
+
 Two Solo features of the DS engine (IE1 and IE2), added on 2026-12-22. Neither changes the game:
 photo mode draws a copy of the last 3D frame again, and a goal replay always ends by loading back
 the exact state it started from. Both are off online (fair play): their shortcuts do nothing and the
@@ -74,11 +77,14 @@ Settings (`.ini`, section `[photo]`): `size = 4`, `replay_offer = true`, `replay
   `rewind_tags`): the host counts the game's frames apart from replayed ones, and goes back with a
   rewind (`rewind_newest_tag() + 1`). The host also logs the input of each game frame (keys, pen,
   touch point), two minutes of them, from `record_frame_input`.
-- A goal is the two teams' real goal counts (`NTR_MATCH_GOALS_REAL`, read by
-  `match_goals_now` in `discord.cpp`) adding up to one more during a match (IE1 and IE2, every
-  cartridge with those addresses).
-- `replay_start` picks the first rewind state at or after `replay_seconds` before the goal (and
-  inside the input log). `goal_replay_request_begin` then, on the main fiber: rebuilds **copies**
+- A goal is the score the game **shows** (`NTR_MATCH_GOALS`, read by `match_goals_now` in
+  `discord.cpp`) adding up to one more during a match (IE1 and IE2, every cartridge with those
+  addresses). The game decides it as the shot leaves (`NTR_MATCH_GOALS_REAL`), 4 to 11 seconds
+  earlier: that moment is kept for the replay only. Until 2026-12-24 the notice came then, and told
+  the end of the shot.
+- `replay_start` picks the first rewind state at or after `replay_seconds` before the goal, or two
+  seconds before the shot when its film is longer than that (and inside the input log).
+  The replay ends 2.5 seconds after the goal is shown. `goal_replay_request_begin` then, on the main fiber: rebuilds **copies**
   of the states from there (the rewind memory is not touched), keeps one every 60 frames as
   checkpoints, serializes the current state (to come back to), and loads the first one.
 - While replaying, `held_buttons`, `pen_down`, `host_touch` and `host_touch_wide` give the game the
@@ -93,7 +99,7 @@ Settings (`.ini`, section `[photo]`): `size = 4`, `replay_offer = true`, `replay
 ### Logs
 
 - `[photo] open at frame F (N polygons)`, `[photo] WxH saved to PATH`, `[photo] no 3D picture at frame F`.
-- `[replay] goal at game frame F (a - b)`, `[replay] goal replay from game frame S to E (goal at G)`,
+- `[replay] goal shown at game frame F, shot at S (a - b)`, `[replay] goal replay from game frame S to E (goal at G)`,
   `[replay] from game frame S (K checkpoints), memory H`, `[replay] back: memory H (same); N checkpoint(s) out of step`,
   `[replay] back to the match at frame F`. None of them uses a word RecompLauncher reads as a failure.
 
@@ -112,7 +118,7 @@ Settings (`.ini`, section `[photo]`): `size = 4`, `replay_offer = true`, `replay
 
 IE2, the Epsilon match (11 against 11, `story3-epsilon-match.sav`, the route of
 `tools/regress_cases.json`'s `match-kickoff` played by the match bot): a real goal by Epsilon was
-seen (`[replay] goal at game frame 8804 (5 - 1)`); its replay from 10 s before (the bot's inputs of
+seen (at game frame 8804, 5 - 1); its replay from 10 s before (the bot's inputs of
 then) showed the shot again, ran with 0 checkpoints out of step, and main memory was the same after
 it. A photo of the technique cut-in at 4× the 3D resolution, from another point of view, was taken
 in the same match.

@@ -108,8 +108,7 @@ float menu_under_list(ImDrawList* dl, const FieldMenuLine& of, std::vector<int> 
 
 // Over the whole window, the game's picture darker behind it. The list of the chosen line shows before it is open, and
 // a click beside the lines goes back.
-// `tabs`: it is the first tab of the pause menu.
-int field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuView& v, const PageMouse& mouse, bool tabs) {
+int field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuView& v, const PageMouse& mouse) {
     if (!g_session.config) g_session.config = &config;
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     const ImVec2 size = ImGui::GetIO().DisplaySize;
@@ -123,15 +122,7 @@ int field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuView& v, c
 
     const float width = std::min(size.x, U(1360)), left = std::floor((size.x - width) / 2 + width * 0.035f), right = std::ceil((size.x + width) / 2 - width * 0.035f);
     const float top = U(104), bottom = size.y - U(62), split = left + (right - left) * 0.54f, column = split + U(34);
-    if (tabs) {
-        const TabBar bar = tab_bar(left, U(47));
-        int hover = -1;
-        for (int i = 0; i < 3; i++)
-            if (kit_zone(bar.lo[i], bar.hi[i], kFieldMenuTabs + i)) hover = i;
-        draw_tabs(dl, bar, PauseTab::Team, hover, true);
-    } else {
-        kit_text(dl, g_fonts.heavy, 40, left, U(58), kTheme.title, L("Menu"), split - left);
-    }
+    kit_text(dl, g_fonts.heavy, 40, left, U(58), kTheme.title, L("Menu"), split - left);
     menu_main(dl, v, ImVec2(left, top), ImVec2(split, bottom));
 
     // Beside it: the lists of the lines chosen, then what is left of the height for the team.

@@ -5,10 +5,10 @@ pictures: the team's **Players**, **Items**, **Equipment**, **Techniques** and *
 index**, the **blog**, the **shirts**, the **shops**, the **training spots**, the **techniques passed on**, the **players found** to recruit, the **name entry**, the **title's menu**, its **gallery** and its **extras**, the **friendly matches** and the **map to travel by** of IE1 and IE2, the **tournament** and the **friendly matches** of IE1, and the **records** and the **index of
 techniques** of IE2 (European cartridges).
 
-Whose screens the game shows is the player's choice (owner, 2026-12-24): Pause › Display › **Game interface**, at once and
-without a restart (`interface` under `[video]` in the game's settings file, `original` by default since the owner's test of 2026-12-24; our own screens are put aside, not removed).
+**Off since 2026-12-24** (owner): the games show the DS's own screens and the menu has no choice of interface any more. Our
+screens are put aside, not removed: `NTR_INTERFACE=native` shows them.
 
-| Choice | Value | What it shows |
+| Interface | `NTR_INTERFACE` | What it shows |
 |---|---|---|
 | Original | `original` | the DS's own dialogues, menus and pages, in its pixels (or behind the lines of its screen); its text in the DS's letters or in a modern font |
 | New | `native` | our dialogue box, map card, menu, match display and the pages below |
@@ -18,18 +18,16 @@ the start since the owner's word of 2026-12-24 evening, keeps the DS's letters, 
 `modern` (« Modern ») is another font (Barlow), at the window's resolution, with the dialogue box to match; the words that are part of a
 picture stay the game's. `traced`, the game's font drawn as lines, is not a choice any more (owner, 2026-12-24: it bends the letters and
 looks handwritten); its code stays, seen with `NTR_INTERFACE=original_hd` only. Pictures and textures redrawn with smooth
-outlines are a third setting, **HD textures** (`hd_textures`, off by default, [`REDRAWN-2D.md`](../graphics/REDRAWN-2D.md)).
-The three were one choice, « Original HD » (`original_hd`), for a day; the owner asked for them apart on 2026-12-24.
+outlines ([`REDRAWN-2D.md`](../graphics/REDRAWN-2D.md)) left the menu the same day.
 
-The rest of the port is there with both: controls, mouse, wide screen, pause menu (its Team tab opens the DS's menu),
+The rest of the port is there with both: controls, mouse, wide screen, pause menu,
 quick saves, rewind, text speed. Nothing of the choice is in the game's save. A game without pages of ours offers only the
 font. The phone and the online game keep the DS's screens. The environment variable `NTR_INTERFACE=original` (the DS's
 letters and pictures), `original_hd` (the same screens in `traced`) or `native` (`new` too) replaces the file's choice as the game
 starts; a run without a window or a settings file of its own reads the DS's.
 
-Older files (`migrate_display` in `config.cpp`): `original_hd`, `new` and a file without the setting become `original` with
-the DS's letters and the game's own pictures; a `text_font` of `game_hd` or `sharp`, which every file had while each was the start,
-chosen or not, and the former choice `traced` become `ds` (a choice is written `modern`); `filter = redrawn` becomes `hd_textures = true`. `native_screens` is forgotten.
+Older files (`migrate_display` in `config.cpp`): `interface`, `native_screens`, `hd_textures` and `filter` are forgotten; a `text_font` of `game_hd` or `sharp`, which every file had while each was the start,
+chosen or not, and the former choice `traced` become `ds` (a choice is written `modern`).
 With the DS's screens our dialogue box, menu, map card, match display and pages
 never show; what stays over the game is what has its own switch in Pause › General (achievement notices, match statistics,
 speedrun timer), and with the keyboard or gamepad the marker, the framed command and the small list of keys in a match.

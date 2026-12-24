@@ -86,7 +86,6 @@ struct SettingsOptions {
         std::string name;
         std::string icon;  // a launcher icon name (icons_embedded.h), e.g. "trophy"
         std::function<void()> draw;
-        std::string more = {};  // beside its name, in tabs (« 12 / 40 »)
     };
     std::vector<Page> extra_pages;
     // Graphics API in use by the game window, displayed with video.api.
@@ -123,8 +122,6 @@ struct SettingsOptions {
         float ms = 0;                   // what one frame's picture takes, in milliseconds
     };
     std::function<Preview()> preview;
-    // The display's height in pixels, for the 3D sizes worth offering; 0: unknown.
-    int display_height = 0;
     // The active mods that have options (settings.json), for the Mods page.
     std::vector<ModSettings> mods;
     // The mods the savestate slots go with ("A v1.0, B"): those that change the game's files;
@@ -139,9 +136,6 @@ struct SettingsOptions {
     bool photo_available = false;
     std::string replay_unavailable;
     bool match_duels = false;  // on Hard and Expert the rivals choose their duels too (not IE1 Japan)
-    // The pause menu and the field's menu as one screen in three tabs (docs/features/PAUSE-TABS.md): possible here, chosen
-    // ([ui] pause_menu), and whether there is a tab of the team, the game's own menu, and it can open now (grey otherwise).
-    bool tabs_exist = false, tabs = false, team_exists = false, team_ready = false;
     // The cartridge's own settings (ntr/game_settings.h), on the General page; a change is told, and shown at once.
     GameSettings game_settings;
     std::function<void(const GameSettings&)> game_settings_changed;
@@ -186,12 +180,10 @@ struct StateSlot {
     std::string place;      // where it was saved, "" when unknown
 };
 
-enum class PauseAction { None, Resume, Restart, Quit, SaveState, LoadState, DeleteState, PhotoMode, GoalReplay,
-                         Team };  // in tabs: the game's own menu
-enum class PauseTab { Team, Game, Settings };
-// In tabs: the one the menu opens on the next time (else the game's), and L or R: -1 the tab before, 1 the next.
-void pause_open_on(PauseTab tab, bool general = false);  // `general`: on that page of the settings, which has the game's own
-void pause_turn_tab(int by);
+enum class PauseAction { None, Resume, Restart, Quit, SaveState, LoadState, DeleteState, PhotoMode, GoalReplay };
+void pause_open_general();  // the menu opens on the General page, which has the game's own settings
+// Closes the list of choices open in the menu; false when there is none (the key of the menu then closes the menu).
+bool close_list();
 // One frame of the in-game pause menu, settings included, filling the window over the
 // dimmed game. For SaveState, LoadState and DeleteState, `slot` receives the chosen slot (1 is the first).
 PauseAction pause_menu(Config& config, const std::string& path, const SettingsOptions& options,
@@ -204,7 +196,8 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
 void achievements_list(const Achievements& achievements, SDL_Renderer* renderer);
 // The "achievement unlocked" notice in the top corner of an overlay frame; `shown` runs
 // from 0 (hidden) to 1 (fully visible).
-void achievement_popup(const Achievement& achievement, SDL_Renderer* renderer, const std::string& icon_path, float shown);
+// `others`: how many more came with it, then told together.
+void achievement_popup(const std::string& name, int others, SDL_Renderer* renderer, const std::string& icon_path, float shown);
 
 // --- speedrun timer and match statistics (docs/features/SPEEDRUN-STATS.md) ------------------
 
@@ -299,7 +292,7 @@ void dialogue_sharp(Config& config, SDL_Renderer* renderer, const DialogueView& 
 void dialogue_box_forget();  // their textures
 // The field's menu (field_menu.h) over the whole window, between begin_overlay_frame and end_overlay_frame, with the
 // mouse in output pixels. Returns the area of the line clicked, -1 for none.
-int field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuView& view, const PageMouse& mouse, bool tabs);
+int field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuView& view, const PageMouse& mouse);
 // The button in place of the game's bag, on the top right corner of a picture of `size` pixels, `unit` of them for one of
 // a 720 lines high screen. Returns the part of the picture it takes, from that corner.
 SDL_FPoint field_button(Config& config, SDL_FPoint size, float unit);

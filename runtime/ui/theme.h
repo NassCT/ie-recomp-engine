@@ -17,8 +17,7 @@ struct Theme {
     ImU32 face_top = rgba(236, 153, 30), face_bottom = rgba(168, 92, 12);  // behind the face of who speaks
     ImU32 band = rgba(120, 190, 255, 0.1f), on_band = rgba(10, 26, 66), hover = rgba(120, 190, 255, 0.18f);
     ImU32 shadow = rgba(0, 0, 0, 0.4f);
-    ImU32 set = rgba(32, 92, 232), unset = rgba(120, 190, 255, 0.14f), level = rgba(58, 208, 255);  // of a setting: its choice, the others, a bar
-    ImU32 leave = rgba(104, 24, 36);  // what ends the game
+    ImU32 set = rgba(32, 92, 232), level = rgba(58, 208, 255);  // of a setting: its choice, a bar
     ImU32 light = rgba(20, 52, 140, 0.55f);  // far back on the ground, where nothing of the game shows
     ImU32 element[5] = {rgba(60, 76, 120), rgba(30, 167, 236), rgba(47, 174, 75), rgba(241, 81, 44), rgba(217, 148, 42)};  // none, wind, wood, fire, earth
     ImU32 fp = rgba(255, 210, 30), tp = rgba(61, 220, 106), gauge = rgba(255, 255, 255, 0.2f);

@@ -79,8 +79,8 @@ swap_screens = false
 second_window = false
 ; Window size, in multiples of 256x384 (only with layout = stacked or side-by-side).
 window_scale = 2
-; Internal resolution of the 3D: 1 (the DS's) to 10, or auto (the highest one the processor
-; keeps at full speed, up to 8, chosen while playing). Above 4 it needs a processor with
+; Internal resolution of the 3D: 1 (the DS's) to 8, or auto (the highest one the processor
+; keeps at full speed, chosen while playing). Above 4 it needs a processor with
 ; several cores.
 resolution_3d = auto
 ; Pictures in between: the 3D moves at every refresh of the screen instead of 30 times a second
@@ -92,11 +92,6 @@ interpolate_3d = false
 smooth_textures = false
 ; Open in full screen (the "fullscreen" shortcut switches).
 fullscreen = true
-; Image scaling: nearest (the DS's pixels) or lcd (with the DS screen's grid).
-filter = nearest
-; The game's pictures and textures drawn again with smooth outlines (menus, icons, faces, scenery).
-; Those outlines are guessed: small faces change. Better with resolution_3d above 2.
-hd_textures = false
 ; Smoothed edges of the 3D, on the finished image: off or smaa (the HUD and the texts do not
 ; change). Not with api = d3d11 or opengl.
 post_aa = off
@@ -127,10 +122,7 @@ vsync = auto
 ; DS speed). Useful with frame generation tools (such as Lossless Scaling) to double 30 to
 ; 60 fps without slowing down gameplay; disables interpolate_3d while active.
 fps_cap = 60
-; The game's screens: original (the DS's own) or native (the port's own dialogues, menus and pages,
-; for the whole window; European versions of IE1 and IE2, solo).
-interface = original
-; What the game's text is written in, with interface = original: ds (the DS's pixels) or modern (another
+; What the game's text is written in: ds (the DS's pixels) or modern (another
 ; font, not the game's, at the window's resolution).
 text_font = ds
 
@@ -168,12 +160,16 @@ match_difficulty = normal
 ; Dialogue text speed: game (as in the game), fast (three letters a frame) or instant (a page at
 ; once). Also online. Shown in the pause menu's General page.
 text_speed = game
+; Playing with the buttons: true (the buttons do what the stylus does, matches included) or false (as on the DS: a
+; match is played with the stylus or the mouse). Shown in the pause menu's Controls page.
+button_play = true
 ; Android: when the app goes to the background, a savestate of the moment is taken, and the
 ; next launch goes on from it if the system closed the app meanwhile.
 suspend_state = true
 ; The game's save: a file of the saves/ folder (the launcher picks it in Play).
 save = )" NTR_FILE_STEM R"(.sav
 
+; Off in this version: photo mode, the goal replays and their two shortcuts; these settings do nothing.
 ; Photo mode (the photo_mode shortcut, or the pause menu's Photo page): the game stops, the 3D
 ; scene can be seen from anywhere and saved as a PNG. size: the photo, 1 to 4 times the 3D
 ; resolution (x16 at most). Goal replays (the goal_replay shortcut, or the Photo page): the last
@@ -225,9 +221,6 @@ speedrun_corner = top_left
 ; team level) is always on: it only works with the Discord app open on this PC, nothing goes
 ; online. Older files' discord_presence is no longer read.
 button_icons = auto
-; The pause menu: tabs (one screen with the game's own menu, L and R go from a tab to the other) or classic
-; (the frame over the game).
-pause_menu = tabs
 
 ; Accessibility (the pause menu's General page). color_filter: off, protanopia, deuteranopia or
 ; tritanopia: recolours the finished picture so that the colours that colour vision mixes up
@@ -262,7 +255,7 @@ hold_toggles = false
 ; the screenshots folder, as PNG. Online only (IE1): online_players (hold: the players here),
 ; online_chat (the chat line) and online_friends (the online menu on the friends); they may use
 ; the keys of fast_forward and turbo, which do nothing online. On a gamepad without an
-; online_chat button, a short press of online_players opens the chat. Solo only: photo_mode (photo mode)
+; online_chat button, a short press of online_players opens the chat. Off in this version: photo_mode (photo mode)
 ; and goal_replay (the last goal again, see [photo]).
 [keyboard]
 by_position = true
@@ -410,8 +403,8 @@ swap_screens = false
 second_window = false
 ; Taille de la fenêtre, en multiples de 256x384 (seulement avec layout = stacked ou side-by-side).
 window_scale = 2
-; Résolution interne de la 3D : 1 (celle de la DS) à 10, ou auto (la plus haute que le
-; processeur tient à pleine vitesse, jusqu'à 8, choisie pendant la partie). Au-dessus de 4, il
+; Résolution interne de la 3D : 1 (celle de la DS) à 8, ou auto (la plus haute que le
+; processeur tient à pleine vitesse, choisie pendant la partie). Au-dessus de 4, il
 ; faut un processeur à plusieurs cœurs.
 resolution_3d = auto
 ; Images intermédiaires : la 3D bouge à chaque rafraîchissement de l'écran au lieu de 30 fois par
@@ -424,11 +417,6 @@ interpolate_3d = false
 smooth_textures = false
 ; Ouvrir en plein écran (le raccourci "fullscreen" bascule).
 fullscreen = true
-; Agrandissement de l'image : nearest (les pixels de la DS) ou lcd (avec la grille de l'écran DS).
-filter = nearest
-; Les images et les textures du jeu redessinées avec des contours lisses (menus, icônes, visages,
-; décor). Ces contours sont approximatifs : les petits visages changent. Mieux avec resolution_3d au-dessus de 2.
-hd_textures = false
 ; Contours de la 3D lissés, sur l'image finie : off (désactivé) ou smaa (le HUD et les textes ne
 ; changent pas). Pas avec api = d3d11 ou opengl.
 post_aa = off
@@ -461,10 +449,7 @@ vsync = auto
 ; (comme Lossless Scaling) pour doubler de 30 à 60 i/s sans ralentir le jeu ; désactive
 ; interpolate_3d tant qu'elle est active.
 fps_cap = 60
-; Les écrans du jeu : original (ceux de la DS) ou native (les dialogues, menus et pages du portage,
-; sur toute la fenêtre ; versions européennes d'IE1 et IE2, en solo).
-interface = original
-; L'écriture du jeu, avec interface = original : ds (les pixels de la DS) ou modern (une autre
+; L'écriture du jeu : ds (les pixels de la DS) ou modern (une autre
 ; police, qui n'est pas celle du jeu, à la résolution de la fenêtre).
 text_font = ds
 
@@ -502,12 +487,16 @@ match_difficulty = normal
 ; Vitesse du texte des dialogues : game (comme dans le jeu), fast (rapide, trois lettres par image)
 ; ou instant (une page d'un coup). Aussi en ligne. Dans la page Général du menu pause.
 text_speed = game
+; Jouer avec les boutons : true (les boutons font ce que fait le stylet, matchs compris) ou false (comme sur
+; DS : un match se joue au stylet ou à la souris). Dans la page Commandes du menu pause.
+button_play = true
 ; Android : quand l'appli passe en arrière-plan, une sauvegarde rapide du moment est faite, et
 ; le lancement suivant reprend à partir d'elle si le système a fermé l'appli entre-temps.
 suspend_state = true
 ; La sauvegarde du jeu : un fichier du dossier saves/ (le launcher le choisit dans Jouer).
 save = )" NTR_FILE_STEM R"(.sav
 
+; Éteints dans cette version : le mode photo, le ralenti des buts et leurs deux raccourcis ; ces réglages ne font rien.
 ; Mode photo (raccourci photo_mode, ou la page Photo du menu pause) : le jeu s'arrête, on voit la
 ; scène 3D de n'importe où et on l'enregistre en PNG. size : la photo, 1 à 4 fois la résolution
 ; 3D (x16 au plus). Ralenti des buts (raccourci goal_replay, ou la page Photo) : le dernier but
@@ -561,9 +550,6 @@ speedrun_corner = top_left
 ; de l'équipe) est toujours active : elle ne marche qu'avec l'application Discord ouverte sur
 ; ce PC, rien ne part sur Internet. Le discord_presence des anciens fichiers n'est plus lu.
 button_icons = auto
-; Le menu pause : tabs (un seul écran avec le menu du jeu, L et R passent d'un onglet à l'autre) ou
-; classic (le cadre par-dessus le jeu).
-pause_menu = tabs
 
 ; Accessibilité (page Général du menu pause). color_filter : off, protanopia, deuteranopia ou
 ; tritanopia (protanopie, deutéranopie, tritanopie) : recolore l'image finale pour que les
@@ -601,7 +587,7 @@ hold_toggles = false
 ; online_players (maintenir : les joueurs ici), online_chat (la ligne du chat) et online_friends
 ; (le menu en ligne sur les amis) ; ils peuvent prendre les touches de fast_forward et de turbo,
 ; qui ne font rien en ligne. Sur une manette sans bouton online_chat, un appui court sur
-; online_players ouvre le chat. En solo seulement : photo_mode (mode photo) et goal_replay (revoir
+; online_players ouvre le chat. Éteints dans cette version : photo_mode (mode photo) et goal_replay (revoir
 ; le dernier but, voir [photo]).
 [keyboard]
 by_position = true
@@ -855,36 +841,29 @@ void migrate_widescreen(Config& config) {
     }
 }
 
-// Display choices taken away because nobody could tell them from another (docs/graphics/GRAPHICS.md):
-// an older file, or a launcher that still writes them, gets the nearest one left, without a word.
+// Display choices taken away: an older file, or a launcher that still writes them, gets the nearest one left, without a word.
 void migrate_display(Config& config) {
-    Config::Entry& filter = config.entries["video.filter"];
-    if (const std::string v = to_lower(filter.value); v == "linear" || v == "sharp") filter.value = "nearest";
     Config::Entry& edges = config.entries["video.post_aa"];
     if (to_lower(edges.value) == "fxaa") edges.value = "smaa";
-    // The game's screens. "new" was written in every file while our own were the start, chosen or not (a choice is now
-    // "native"), and older files say nothing: both follow the start.
-    Config::Entry& screens = config.entries["video.interface"];
     Config::Entry& size = config.entries["video.resolution_3d"];
     Config::Entry& font = config.entries["video.text_font"];
-    Config::Entry& textures = config.entries["video.hd_textures"];
-    const std::string old = screens.line == 0 ? "" : to_lower(screens.value);
-    // Redrawn was a filter, which "original" left out.
-    if (to_lower(filter.value) == "redrawn") {
-        if (textures.line == 0 && old != "original") textures.value = "true";
-        filter.value = "nearest";
+    // Our own interface: "new" was written in every file while it was the start, chosen or not. The size of the 3D that
+    // came with it is not a choice either: the text looks rough there.
+    const auto screens = config.entries.find("video.interface"), filter = config.entries.find("video.filter");
+    if (screens != config.entries.end() && to_lower(screens->second.value) == "new") {
+        const bool plain = to_lower(config.entries["video.layout"].value) == "phone" ||
+                           (filter != config.entries.end() && to_lower(filter->second.value) == "lcd");
+        if (!plain && size.value == "2") size.value = "auto";
     }
-    if (old.empty() || old == "new") {
-        const bool plain = to_lower(config.entries["video.layout"].value) == "phone" || to_lower(filter.value) == "lcd" || size.value == "1";
-        if (!plain && size.value == "2") size.value = "auto";  // the old start's, where the text looks rough
-    }
+    if (size.value == "9" || size.value == "10") size.value = "8";
     // "sharp", then "game_hd", were written in every file while each was the start, chosen or not (a choice is now
     // "modern"): both follow the start, the DS's letters. So does "traced", a choice taken away: the owner found that it
     // bends the game's letters.
     if (const std::string v = to_lower(font.value); v == "sharp" || v == "game_hd" || v == "traced") font.value = "ds";
-    if (old != "native") screens.value = "original";
-    config.entries.erase("video.native_screens");  // the switch before video.interface
-    config.entries.erase("video.upscaler");  // fsr1: no choice comes near it, the picture is the default one
+    // Taken out of the menus (the owner's choice, 2026-12-24): our own interface, redrawn pictures, the screen filters. The
+    // code reads a missing entry as the DS's own, and NTR_INTERFACE still turns the interface on.
+    for (const char* gone : {"video.interface", "video.native_screens", "video.hd_textures", "video.filter", "video.upscaler", "ui.pause_menu"})
+        config.entries.erase(gone);
 }
 
 }  // namespace

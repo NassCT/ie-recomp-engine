@@ -262,11 +262,8 @@ Shows each frame in step with the screen, so the picture neither judders nor tea
 One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:10, 16:9, 21:9 or Off from your screen's shape.	Jeden duży ekran z drugim, mniejszym, nałożonym na niego, a obraz 3D poszerzony do kształtu ekranu (funkcja eksperymentalna: menu pozostają w formacie 4:3); Auto wybiera 16:10, 16:9, 21:9 lub Wyłączone na podstawie kształtu ekranu.
 In use: 	Używane: 
 Widescreen	Ekran panoramiczny
-Second window	
-Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	
 How the two DS screens share the window when Widescreen is off: Stacked as on the DS, Hybrid with the bottom screen large beside both small ones.	Jak dwa ekrany DS dzielą okno, gdy tryb panoramiczny jest wyłączony: ułożone jeden nad drugim, tak jak na konsoli DS, lub w trybie hybrydowym, gdzie dolny ekran jest duży, a obok niego znajdują się dwa małe.
 Hybrid	Hybrydowy
-The top and bottom screens trade places (F4 during the game).	Górny i dolny ekran zamieniają się miejscami (klawisz F4 w trakcie gry).
 Pixel-perfect scaling	Skalowanie z zachowaniem dokładności co do piksela
 Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest.	Powiększa wyłącznie o całkowite wielokrotności, dzięki czemu każdy piksel ma ten sam rozmiar; pozostałą przestrzeń wypełniają czarne pasy.
 In widescreen mode, hold the right click to place the small screen where you want, use the wheel over it to change its size, and double right-click to put it back at its default place and size.	W trybie panoramicznym przytrzymaj prawy przycisk myszy, aby umieścić mały ekran w dowolnym miejscu, obróć nad nim kółko myszy, aby zmienić jego rozmiar, i kliknij dwukrotnie prawym przyciskiem, aby przywrócić domyślne położenie i rozmiar.
@@ -275,16 +272,6 @@ The window's size in multiples of the DS screens: ×2 is twice their size.	Rozmi
 PICTURE	OBRAZ
 3D resolution	Rozdzielczość 3D
 Stop	
-Screen filter	Filtr ekranu
-Pixels	Pikselowy
-Frame rate	
-How many pictures per second the window shows. 30 fps shows every second frame while the game, its sound and its controls keep running at full speed: useful with frame generation tools (such as Lossless Scaling) to double 30 to 60 fps.	
-60 fps	
-30 fps	
-Smooth 3D	Płynne 3D
-Not used while Frame rate is set to 30 fps.	
-Adds in-between pictures so the 3D moves at your screen's refresh rate (60, 120, 144 Hz) instead of 30 times a second, a moment later. Needs a 3D resolution above DS original.	Dodaje obrazy pośrednie, dzięki czemu 3D porusza się z częstotliwością odświeżania ekranu (60, 120, 144 Hz) zamiast 30 razy na sekundę, z minimalnym opóźnieniem. Wymaga rozdzielczości 3D wyższej niż w oryginalnej wersji na DS.
-Texture smoothing	Wygładzanie tekstur
 How the game shows its picture through your graphics card; Auto picks Direct3D 12 or Vulkan when it can. Used when the game starts.	Sposób, w jaki gra wyświetla obraz za pośrednictwem karty graficznej; Auto wybiera w miarę możliwości Direct3D 12 lub Vulkan. Używane podczas uruchamiania gry.
 Renderer	Renderer
 Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.	Wymaga Direct3D 12 lub Vulkan: wybierz jedną z tych opcji w sekcji Renderer, a następnie uruchom grę ponownie.
@@ -293,7 +280,6 @@ Volume	Głośność
 The sound is muted.	Dźwięk jest wyciszony.
 The game's volume, from 0 (silent) to 100.	Poziom głośności w grze, od 0 (cisza) do 100.
 Mute	Wycisz
-No sound at all; the volume stays as it is.	Całkowity brak dźwięku; głośność pozostaje bez zmian.
 Mute in the background	Wycisz w tle
 No sound while another window is active.	Brak dźwięku, gdy aktywne jest inne okno.
 Sound smoothing	Wygładzanie dźwięku
@@ -301,10 +287,6 @@ Off sounds like the DS; Linear and Cubic soften the hiss of high-pitched instrum
 Off (DS)	Wyłączone (DS)
 Linear	Liniowe
 Cubic	Kubiczne
-Native sound (test)	
-The music and the sound effects are played by the port's own sequencer, in high quality, instead of the DS sound chip. Voices and the videos' sound stay the same.	
-Music reverb	
-A light room reverb on the native music.	
 Press a key…	Naciśnij klawisz…
 Controller	Kontroler
 Keyboard	Klawiatura
@@ -629,9 +611,6 @@ Finish the story (the lightning bolt shows next to the chapter).	Ukończ fabuł�
 Text font (HD)	Czcionka tekstu (HD)
 "The game's letters" keeps the DS's text as it is. A font draws the text again at high resolution, with the 3D resolution above ×1, in the same place.	„Litery z gry” pozostawia tekst z DS bez zmian. Czcionka rysuje tekst od nowa w wysokiej rozdzielczości, w tym samym miejscu, gdy rozdzielczość 3D jest wyższa niż ×1.
 The game's letters (unchanged)	Litery z gry (bez zmian)
-Languages translated by players. What they lack shows in English.	
-Translations	
-Close	
 The exact moment could not be used: you are back at your last save.	
 The server put your game back to its last save.	
 You were away too long: you are back at your last save.	
@@ -904,16 +883,8 @@ Partners not available
 Keeper in the box	
 Not possible now	
 Advantage	
-Light	
-Strong	
-Softens the jagged edges of the 3D; Strong does it best and asks the most of the graphics card.	
-Softens the jagged edges of the 3D.	
-Edge smoothing	
 How sharp the 3D is. A larger size asks more of your PC; Auto takes the largest one it keeps at full speed.	
 Both draw the same picture: the processor works on every PC, the graphics card keeps the large sizes smooth (being tested).	
-Needs a 3D resolution above DS original.	
-Blends the pixels of the faces, shirts and grounds of the 3D instead of showing them.	
-DS grid	
 ADVANCED	
 PREVIEW	
 Too much for your processor in this scene: the game would slow down. Choose a smaller 3D resolution, or let the graphics card draw the 3D.	
@@ -945,11 +916,7 @@ Bench
 Menu	Menu
 Objective	Cel
 Open	Otwórz
-Game	Gra
-Common settings	Częste ustawienia
-New: one screen with the game's own menu, in three tabs. Classic: the frame over the game.	Nowe: jeden ekran z menu gry, w trzech kartach. Klasyczne: ramka nad grą.
 New	Nowe
-Classic	Klasyczne
 All FP	
 All TP	
 All FP and TP	
@@ -1344,9 +1311,6 @@ This player has no technique to pass on.
 Teach %s to %s for %d points? They will forget %s.	
 Teach %s to %s for %d points?	
 Original	
-Game interface	
-New interface	
-Pixels shows the DS's own, DS grid adds the lines of its screen.	
 With you and in challenges	
 The rest of the team	
 Nobody in the reserve.	
@@ -1359,13 +1323,32 @@ Run away
 Challenge won!	
 Challenge lost	
 Only the team's players swap here.	
-Original: the DS's screens. New: our own screens. Change at any time, your game stays the same.	
 Game font	
-The new interface has its own font.	
-HD textures	
-Leaves out the menus and icons of the screen that shows 3D while the graphics card draws it.	
-Draws the pictures and textures again with smooth outlines. They are guessed: small faces change.	
-Not used while HD textures is on.	
 Choose where to send the ball	
 Original: the game's own letters, pixel for pixel as on the DS. Modern: another font, not the game's, sharp at your screen's resolution.	
 Modern	
+Edges	Krawędzie
+Edges, stronger	Krawędzie, mocniej
+Textures	Tekstury
+Edges and textures	Krawędzie i tekstury
+Edges, stronger, and textures	Krawędzie, mocniej, i tekstury
+Edges softens the jagged outlines, Textures the pixels of the faces, shirts and grounds.	Krawędzie wygładza poszarpane kontury, Tekstury piksele twarzy, koszulek i boisk.
+The edges need Direct3D 12 or Vulkan (Renderer, below).	Krawędzie wymagają Direct3D 12 lub Vulkan (Renderer, niżej).
+The textures need a 3D resolution above DS original.	Tekstury wymagają rozdzielczości 3D wyższej niż oryginalna DS.
+3D smoothing	Wygładzanie 3D
+Pictures per second	Obrazy na sekundę
+Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. 30 at most: for tools such as Lossless Scaling.	Płynnie: 3D podąża za ekranem (60, 120, 144 Hz) zamiast poruszać się 30 razy na sekundę. Najwyżej 30: dla narzędzi takich jak Lossless Scaling.
+Smooth	Płynnie
+30 at most	Najwyżej 30
+Turn the sound back on	Włącz dźwięk z powrotem
+Music and effects	Muzyka i efekty
+DS: the console's sound chip. High quality: the port plays the same notes itself; voices and videos stay the same.	DS: układ dźwiękowy konsoli. Wysoka jakość: port sam gra te same nuty; głosy i filmy się nie zmieniają.
+High quality (test)	Wysoka jakość (test)
+High quality with reverb (test)	Wysoka jakość z pogłosem (test)
+Play with the buttons	Gra przyciskami
+On: the buttons do what the stylus does, matches included (move, pass, shoot). Off: as on the DS, a match is played with the stylus or the mouse.	Wł.: przyciski robią to, co rysik, także w meczach (bieg, podanie, strzał). Wył.: jak na DS, mecz rozgrywa się rysikiem lub myszą.
+QUICK SAVES	SZYBKIE ZAPISY
+SCREEN AND PICTURES	EKRAN I OBRAZY
+EXTRAS	DODATKI
+ACHIEVEMENTS UNLOCKED	ODBLOKOWANO OSIĄGNIĘCIA
+%d achievements, listed in the pause menu	Osiągnięcia: %d, lista w menu pauzy

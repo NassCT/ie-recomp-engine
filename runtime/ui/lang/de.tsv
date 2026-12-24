@@ -253,28 +253,17 @@ Erase	Löschen
 Language	Sprache
 DS original	Original-DS
 Play in a window or on the whole screen (F11 switches during the game).	Im Fenster oder im Vollbild spielen (F11 wechselt während des Spiels).
-The top and bottom screens trade places (F4 during the game).	Oberer und unterer Bildschirm tauschen die Plätze (F4 während des Spiels).
 The window's size in multiples of the DS screens: ×2 is twice their size.	Die Fenstergröße als Vielfaches der DS-Bildschirme: ×2 ist die doppelte Größe.
 Pixel-perfect scaling	Pixelgenaue Skalierung
 Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest.	Vergrößert nur in ganzen Vielfachen, sodass alle Pixel gleich groß sind; schwarze Ränder füllen den Rest.
-Screen filter	Bildschirmfilter
-Pixels	Pixel
-Smooth 3D	Flüssiges 3D
-Adds in-between pictures so the 3D moves at your screen's refresh rate (60, 120, 144 Hz) instead of 30 times a second, a moment later. Needs a 3D resolution above DS original.	Fügt Zwischenbilder ein, damit sich das 3D mit der Bildrate deines Bildschirms (60, 120, 144 Hz) statt 30-mal pro Sekunde bewegt, minimal verzögert. Erfordert eine 3D-Auflösung über Original-DS.
-Texture smoothing	Texturfilterung
 How the game shows its picture through your graphics card; Auto picks Direct3D 12 or Vulkan when it can. Used when the game starts.	Wie das Spiel sein Bild über deine Grafikkarte ausgibt; Auto wählt wenn möglich Direct3D 12 oder Vulkan. Wird beim Spielstart übernommen.
 Renderer	Renderer
 Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.	Erfordert Direct3D 12 oder Vulkan: Wähle einen Eintrag unter Renderer und starte das Spiel neu.
 The sound is muted.	Der Ton ist stummgeschaltet.
 The game's volume, from 0 (silent) to 100.	Die Lautstärke des Spiels von 0 (stumm) bis 100.
-No sound at all; the volume stays as it is.	Kein Ton; die eingestellte Lautstärke bleibt erhalten.
 No sound while another window is active.	Kein Ton, solange ein anderes Fenster aktiv ist.
 Sound smoothing	Tonglättung
 Off sounds like the DS; Linear and Cubic soften the hiss of high-pitched instruments, which the DS did not do.	Aus klingt wie der DS; Linear und Kubisch mildern das Rauschen hoher Instrumente, was der DS nicht tat.
-Native sound (test)	Nativer Sound (Test)
-The music and the sound effects are played by the port's own sequencer, in high quality, instead of the DS sound chip. Voices and the videos' sound stay the same.	Musik und Soundeffekte werden vom eigenen Sequenzer der Portierung in hoher Qualität gespielt statt vom Soundchip des DS. Stimmen und der Ton der Videos bleiben gleich.
-Music reverb	Musik-Hall
-A light room reverb on the native music.	Ein leichter Raumhall auf der nativen Musik.
 The buttons shown in the menus: the same choice as in the launcher's Settings.	Die in den Menüs angezeigten Tasten: dieselbe Auswahl wie in den Einstellungen des Launchers.
 On: a key keeps its place whatever the keyboard layout (W A S D are Z Q S D on AZERTY). Off: the letter printed on it.	Ein: Eine Taste behält ihre Position unabhängig vom Tastaturlayout (W A S D sind Z Q S D auf AZERTY). Aus: der aufgedruckte Buchstabe.
 The stick that moves a cursor over the bottom screen, to play without a mouse.	Der Stick, der einen Zeiger über den unteren Bildschirm bewegt, zum Spielen ohne Maus.
@@ -321,15 +310,8 @@ The size of the touch controls.	Die Größe der Touch-Steuerung.
 Hide after	Ausblenden nach
 The touch controls fade out after this many seconds without a touch and come back at the next touch; 0 keeps them shown. The button with the eye hides them by hand.	Die Touch-Steuerung blendet nach dieser Anzahl Sekunden ohne Berührung aus und erscheint bei der nächsten Berührung wieder; 0 hält sie sichtbar. Die Augen-Taste blendet sie manuell aus.
 Touch the bottom screen to use it as the stylus. The button with three bars opens the menu; Back does too.	Berühre den unteren Bildschirm, um ihn als Touchpen zu nutzen. Die Taste mit drei Balken öffnet das Menü; Zurück ebenfalls.
-Frame rate	Bildrate
-How many pictures per second the window shows. 30 fps shows every second frame while the game, its sound and its controls keep running at full speed: useful with frame generation tools (such as Lossless Scaling) to double 30 to 60 fps.	Wie viele Bilder pro Sekunde das Fenster zeigt. 30 fps zeigt jedes zweite Bild, während Spiel, Ton und Steuerung mit voller Geschwindigkeit weiterlaufen: nützlich für Frame-Generation-Tools (wie Lossless Scaling), um 30 auf 60 fps zu verdoppeln.
-60 fps	60 fps
-30 fps	30 fps
-Not used while Frame rate is set to 30 fps.	Wird nicht verwendet, solange Bildrate auf 30 fps steht.
 Bottom screen	Unterer Bildschirm
 Top screen	Oberer Bildschirm
-Second window	Zweites Fenster
-Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	Öffnet den unteren Bildschirm in einem eigenen Fenster, das du auf einen anderen Monitor ziehen kannst; beim Schließen kehrt es zu einem Fenster zurück.
 : expected overlays/ovNNN.bin (ignored)	: erwartet wurde overlays/ovNNN.bin (ignoriert)
  [benchmark]	 [Benchmark]
 Buttons by their place: A is the right one, whatever the controller.	Tasten nach Position: A ist immer rechts, unabhängig vom Controller.
@@ -596,9 +578,6 @@ Your progress was not replaced. Close the game everywhere else, then start it on
 : the main program must keep its size	: Das Hauptprogramm muss seine Größe behalten
  (only the main program's data can change)	 (nur die Daten des Hauptprogramms dürfen sich ändern)
  is the game's own program, which a mod cannot contain: ship arm9.bin.bps	 ist das Programm des Spiels, das eine Mod nicht enthalten darf: liefere arm9.bin.bps
-Languages translated by players. What they lack shows in English.	Von Spielern übersetzte Sprachen. Was fehlt, erscheint auf Englisch.
-Translations	Übersetzungen
-Close	Schließen
 The exact moment could not be used: you are back at your last save.	Der genaue Moment konnte nicht wiederhergestellt werden: Du bist wieder bei deinem letzten Spielstand.
 The server put your game back to its last save.	Der Server hat dein Spiel auf den letzten Spielstand zurückgesetzt.
 You were away too long: you are back at your last save.	Du warst zu lange weg: Du bist wieder bei deinem letzten Spielstand.
@@ -853,16 +832,8 @@ Partners not available	Partner nicht verfügbar
 Keeper in the box	Torwart im Strafraum
 Not possible now	Jetzt nicht möglich
 Advantage	Vorteil
-Light	Leicht
-Strong	Stark
-Softens the jagged edges of the 3D; Strong does it best and asks the most of the graphics card.	Glättet die stufigen Kanten des 3D; Stark macht es am besten und fordert die Grafikkarte am meisten.
-Softens the jagged edges of the 3D.	Glättet die stufigen Kanten des 3D.
-Edge smoothing	Kantenglättung
 How sharp the 3D is. A larger size asks more of your PC; Auto takes the largest one it keeps at full speed.	Wie fein das 3D ist. Eine größere Auflösung fordert deinen PC mehr; Auto nimmt die größte, die er mit voller Geschwindigkeit schafft.
 Both draw the same picture: the processor works on every PC, the graphics card keeps the large sizes smooth (being tested).	Beide zeichnen dasselbe Bild: Der Prozessor funktioniert auf jedem PC, die Grafikkarte hält große Auflösungen flüssig (im Test).
-Needs a 3D resolution above DS original.	Erfordert eine 3D-Auflösung über Original-DS.
-Blends the pixels of the faces, shirts and grounds of the 3D instead of showing them.	Lässt die Pixel der Gesichter, Trikots und Böden im 3D ineinander übergehen, statt sie zu zeigen.
-DS grid	DS-Raster
 ADVANCED	ERWEITERT
 PREVIEW	VORSCHAU
 Too much for your processor in this scene: the game would slow down. Choose a smaller 3D resolution, or let the graphics card draw the 3D.	Zu viel für deinen Prozessor in dieser Szene: Das Spiel würde langsamer. Wähle eine kleinere 3D-Auflösung oder lass die Grafikkarte das 3D zeichnen.
@@ -893,11 +864,7 @@ Bench	Bank
 Menu	Menü
 Objective	Ziel
 Open	Öffnen
-Game	Spiel
-Common settings	Häufige Einstellungen
-New: one screen with the game's own menu, in three tabs. Classic: the frame over the game.	Neu: ein Bildschirm mit dem Menü des Spiels, in drei Reitern. Klassisch: der Rahmen über dem Spiel.
 New	Neu
-Classic	Klassisch
 All FP	Alle FP
 All TP	Alle TP
 All FP and TP	Alle FP und TP
@@ -1293,9 +1260,6 @@ This player has no technique to pass on.	Dieser Spieler kann keine Technik weite
 Teach %s to %s for %d points? They will forget %s.	%s an %s weitergeben für %d Punkte? %s wird vergessen.
 Teach %s to %s for %d points?	%s an %s weitergeben für %d Punkte?
 Original	Original
-Game interface	Spieloberfläche
-New interface	Neu
-Pixels shows the DS's own, DS grid adds the lines of its screen.	Pixel zeigt die des DS, DS-Raster fügt die Linien seines Bildschirms hinzu.
 With you and in challenges	Mit dir und bei Herausforderungen
 The rest of the team	Der Rest des Teams
 Nobody in the reserve.	Niemand in der Reserve.
@@ -1309,13 +1273,32 @@ Run away	Fliehen
 Challenge won!	Duell gewonnen!
 Challenge lost	Duell verloren
 Only the team's players swap here.	Hier tauschen nur die Spieler des Teams.
-Original: the DS's screens. New: our own screens. Change at any time, your game stays the same.	Original: die Bildschirme des DS. Neu: unsere eigenen Bildschirme. Wechsle jederzeit, dein Spielstand bleibt gleich.
 Game font	Schrift des Spiels
-The new interface has its own font.	Die neue Oberfläche hat ihre eigene Schrift.
-HD textures	HD-Texturen
-Leaves out the menus and icons of the screen that shows 3D while the graphics card draws it.	Lässt die Menüs und Symbole des Bildschirms mit 3D aus, solange die Grafikkarte es zeichnet.
-Draws the pictures and textures again with smooth outlines. They are guessed: small faces change.	Zeichnet Bilder und Texturen mit glatten Umrissen neu. Sie sind geraten: Kleine Gesichter ändern sich.
-Not used while HD textures is on.	Ohne Wirkung, solange HD-Texturen an ist.
 Choose where to send the ball	Wähle, wohin der Ball geht
 Original: the game's own letters, pixel for pixel as on the DS. Modern: another font, not the game's, sharp at your screen's resolution.	Original: die Buchstaben des Spiels, Pixel für Pixel wie auf dem DS. Modern: eine andere Schrift, nicht die des Spiels, scharf in der Auflösung deines Bildschirms.
 Modern	Modern
+Edges	Kanten
+Edges, stronger	Kanten, stärker
+Textures	Texturen
+Edges and textures	Kanten und Texturen
+Edges, stronger, and textures	Kanten, stärker, und Texturen
+Edges softens the jagged outlines, Textures the pixels of the faces, shirts and grounds.	Kanten glättet die treppigen Umrisse, Texturen die Pixel von Gesichtern, Trikots und Böden.
+The edges need Direct3D 12 or Vulkan (Renderer, below).	Die Kanten brauchen Direct3D 12 oder Vulkan (Renderer, weiter unten).
+The textures need a 3D resolution above DS original.	Die Texturen brauchen eine 3D-Auflösung über DS-Original.
+3D smoothing	3D-Glättung
+Pictures per second	Bilder pro Sekunde
+Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. 30 at most: for tools such as Lossless Scaling.	Flüssig: Das 3D folgt deinem Bildschirm (60, 120, 144 Hz), statt sich 30-mal pro Sekunde zu bewegen. Höchstens 30: für Werkzeuge wie Lossless Scaling.
+Smooth	Flüssig
+30 at most	Höchstens 30
+Turn the sound back on	Ton wieder einschalten
+Music and effects	Musik und Effekte
+DS: the console's sound chip. High quality: the port plays the same notes itself; voices and videos stay the same.	DS: der Soundchip der Konsole. Hohe Qualität: Der Port spielt dieselben Noten selbst; Stimmen und Videos bleiben gleich.
+High quality (test)	Hohe Qualität (Test)
+High quality with reverb (test)	Hohe Qualität mit Hall (Test)
+Play with the buttons	Mit den Tasten spielen
+On: the buttons do what the stylus does, matches included (move, pass, shoot). Off: as on the DS, a match is played with the stylus or the mouse.	An: Die Tasten tun, was der Stift tut, auch in Spielen (laufen, passen, schießen). Aus: Wie auf dem DS wird ein Spiel mit dem Stift oder der Maus gespielt.
+QUICK SAVES	SCHNELLSPEICHERSTÄNDE
+SCREEN AND PICTURES	BILDSCHIRM UND BILDER
+EXTRAS	EXTRAS
+ACHIEVEMENTS UNLOCKED	ERFOLGE FREIGESCHALTET
+%d achievements, listed in the pause menu	%d Erfolge, im Pausemenü aufgelistet

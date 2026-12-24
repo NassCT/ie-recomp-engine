@@ -1,6 +1,7 @@
 # Playing with the buttons, and the text speed
 
-Part of the DS engine (IE1 and IE2, European cartridges, and the Japanese IE1), always on, with no setting and no mod: on a DS some
+Part of the DS engine (IE1 and IE2, European cartridges, and the Japanese IE1), on by default, without a mod; Pause › Controls ›
+« Play with the buttons » (`[game] button_play = false`) turns it off, matches included. On a DS some
 screens and the whole of a match only answer the stylus; on a PC the keyboard and the gamepad play them too.
 The mouse and touch keep working at the same time: while the stylus is down the buttons do nothing, so whichever
 the player used last wins. Code: `runtime/src/button_play.cpp` (`button_play.h`), called by the host once a frame

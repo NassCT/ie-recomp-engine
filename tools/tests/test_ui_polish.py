@@ -121,7 +121,7 @@ int main() {
         self.assertIn("g_in.touching = false;", body)
 
     def test_r20_draw_dimmed_frame_respects_integer_scale(self) -> None:
-        m = re.search(r"void draw_dimmed_frame\(bool dim\) \{(.*?)\n\}", self.host, re.S)
+        m = re.search(r"void draw_dimmed_frame\(\) \{(.*?)\n\}", self.host, re.S)
         self.assertIsNotNone(m)
         body = m.group(1)
         self.assertIn("g_video.integer_scale", body)
@@ -153,9 +153,7 @@ int main() {
         m = re.search(r"void picture_rows\([^)]*\) \{(.*?)\n\}", self.ui, re.S)
         self.assertIsNotNone(m)
         body = m.group(1)
-        self.assertIn("const bool on_gpu = on_sdl_gpu();", body)
-        self.assertIn('{"software", "gpu"}, {L("Processor"), L("Graphics card (test)")}, !on_gpu);', body)
-        self.assertIn("edges_row(on_gpu, gpu_3d && !refused, needs);", body)
+        self.assertIn("smoothing_row(on_sdl_gpu(), gpu_draws_3d(), scale == 1);", body)
 
     def test_r38_ui_wrap_widths_have_positive_floor(self) -> None:
         # Check ask_dialog and sidebar subtitle (previously unclamped) plus note/tip/opt/mods/achievements.

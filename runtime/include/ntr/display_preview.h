@@ -67,16 +67,4 @@ inline Point moved(int width, int height, int view_w, int view_h, Point at, floa
 // kTargetPermille): the game, which has to run in the same time, would slow down.
 inline bool too_heavy(uint64_t draw_ns, uint64_t frame_ns) { return frame_ns && draw_ns * 10 > frame_ns * 7; }
 
-// The 3D sizes worth offering on a display this high: up to the first that has a pixel for each of the
-// display's (a larger one is thrown away when the picture is made to fit), and the one in use.
-inline bool size_useful(int scale, int display_height, int chosen) {
-    if (scale == chosen || display_height <= 0) return true;
-    constexpr int kSizes[] = {1, 2, 3, 4, 6, 8, 10};
-    for (int n : kSizes) {
-        if (scale <= n) return true;
-        if (n * 192 >= display_height) return false;
-    }
-    return true;
-}
-
 }  // namespace ntr::preview

@@ -44,14 +44,19 @@ class DisplayPageTest(unittest.TestCase):
         self.host = (SRC / "host.cpp").read_text(encoding="utf-8")
 
     def test_the_choices_left(self):
-        self.assertIn('"video", "filter", {"nearest", "lcd"}', self.ui)
-        self.assertIn('"video", "hd_textures"', self.ui)  # apart from the interface and the filter (owner, 2026-12-24)
         self.assertIn('"video", "text_font", {"ds", "modern"}', self.ui)
-        for gone in ('"upscaler"', '"fxaa"', '"redrawn"', '"original_hd"', '"fsr1"', "Performance benchmark"):
+        # Taken out (owner, 2026-12-24): our own interface, HD textures, the screen filter, the second window.
+        for gone in ('"upscaler"', '"fxaa"', '"redrawn"', '"original_hd"', '"fsr1"', "Performance benchmark", '"video", "filter"',
+                     '"video", "hd_textures"', '"video", "interface"', 'L("Second window")', '"pause_menu"'):
             self.assertNotIn(gone, self.ui)
-        self.assertIn('check_choice("filter", {"nearest", "lcd"}', self.host)
         self.assertIn('check_choice("post_aa", {"off", "smaa"}', self.host)
-        self.assertNotIn('check_choice("upscaler"', self.host)
+
+    def test_the_choices_are_lists(self):
+        # Rows of buttons are for the photo's panel and the online window's own tabs.
+        body = re.search(r"int list_row\(.*?\n\}", self.ui, re.S).group(0)
+        self.assertIn("list_box(", body)
+        for name in ("choice_row", "smoothing_row", "frame_rate_row", "language_row"):
+            self.assertIn("list_row(", re.search(r"void %s\(.*?\n\}" % name, self.ui, re.S).group(0), name)
 
     def test_the_small_screen_is_placed_with_the_mouse(self):
         # Owner, 2026-12-23: no setting for its place, size or side; the page says how under Widescreen.
@@ -59,16 +64,16 @@ class DisplayPageTest(unittest.TestCase):
             self.assertNotIn(gone, self.ui)
         body = re.search(r"void screens_rows\(.*?\n\}", self.ui, re.S).group(0)
         self.assertLess(body.index('"video", "widescreen"'), body.index("hold the right click"))
-        self.assertLess(body.index("hold the right click"), body.index('toggle_row(L("Second window")'))
         # What the player chose, by mouse or in an older file, is still read.
         for kept in ("pip_spot", "pip_size", "wide_side"):
             self.assertIn(kept, self.host)
 
-    def test_edge_smoothing_is_one_choice(self):
-        body = re.search(r"void edges_row\(.*?\n\}", self.ui, re.S).group(0)
-        # Strong only where the graphics card draws the 3D; without it, the player's supersampling is left alone.
+    def test_smoothing_is_one_choice(self):
+        body = re.search(r"void smoothing_row\(.*?\n\}", self.ui, re.S).group(0)
+        # What the PC cannot do now is left as the player had it.
         self.assertIn('if (gpu_3d) store("video", "supersampling"', body)
-        self.assertIn('store("video", "post_aa"', body)
+        self.assertIn('if (on_gpu) store("video", "post_aa"', body)
+        self.assertIn('if (!ds_3d) store("video", "smooth_textures"', body)
 
     def test_the_preview_stays_out_of_the_way(self):
         body = re.search(r"void preview_panel\(.*?\n\}", self.ui, re.S).group(0)

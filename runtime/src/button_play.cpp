@@ -1049,6 +1049,14 @@ void place_input(uint16_t& buttons, uint16_t pressed, float sx, float sy, uint32
 
 }  // namespace
 
+void button_play_stop() {
+    uint16_t none = 0;
+    button_play_input(none, true, 0, 0);  // as when the stylus takes over: nothing of ours goes on
+    g_aim = 0;
+    g_selected = g_placed = -1;
+    g_last_buttons = 0;
+}
+
 bool button_play_input(uint16_t& buttons, bool touching, float stick_x, float stick_y) {
     g_frame++;
     const uint16_t pressed = uint16_t(buttons & ~g_last_buttons);
@@ -1421,6 +1429,7 @@ void button_play_replay(ButtonAct a) {
 
 void button_play_install_hooks() {}
 bool button_play_input(uint16_t&, bool, float, float) { return false; }
+void button_play_stop() {}
 int button_play_hints(ButtonHint*, int) { return 0; }
 bool button_play_marker(int&, int&) { return false; }
 bool button_play_cursor(int&, int&, int&, int&) { return false; }

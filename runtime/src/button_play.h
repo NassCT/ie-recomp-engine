@@ -48,6 +48,8 @@ void button_play_replay(ButtonAct act);  // once a frame of a goal replay, inste
 // direction); `pen`: the player's own stylus is down. May change the buttons the game sees (never the
 // stylus: nothing is played by a simulated touch); true when it did.
 bool button_play_input(uint16_t& buttons, bool pen, float stick_x, float stick_y);
+// Turned off while playing: nothing started with the buttons goes on.
+void button_play_stop();
 
 // What the buttons do on the screen shown now, for the on-screen hints: up to `max` pairs of a DS
 // button ("A", "B", "X", "Y", "L", "R", "SELECT") and an English text (L() translates it).
