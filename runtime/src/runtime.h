@@ -588,7 +588,8 @@ int match_pass_receiver_bonus(uint32_t holder, uint32_t receiver);  // the same 
 int match_shot_decision(uint32_t entry);  // match_shot_verdict for a rival holder (roster entry), -1 otherwise
 // A player of the match on the field, for the statistics (speedrun_game.cpp).
 struct MatchOnField {
-    int index = 0;  // his entry in the roster
+    int index = 0;  // his slot (IE1 Japan: his entry in the roster)
+    int rank = 0;   // his entry in the roster: he keeps it, a substitution changes the slots
     bool rival = false, keeper = false, holder = false;
     float x = 0, y = 0;  // pixels
     int tp = 0;          // TP now

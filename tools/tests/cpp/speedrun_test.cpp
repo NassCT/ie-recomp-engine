@@ -182,6 +182,10 @@ void test_match() {
     tech.tp[3] = 31;  // TP coming back is not a technique
     m.sample(tech);
     expect(us.techniques == 1 && them.techniques == 0, "one technique");
+    tech.who[3] = 14;  // a substitution: another player there, with less TP
+    tech.tp[3] = 12;
+    m.sample(tech);
+    expect(us.techniques == 1, "a substitution is not a technique");
     // Out of open play (a set piece): no possession counted.
     const int64_t before = us.possession_frames;
     ntr::MatchSample set = sample(3, 0, 300, 300);

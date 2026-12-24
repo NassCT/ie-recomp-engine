@@ -130,9 +130,9 @@ fps_cap = 60
 ; The game's screens: original (the DS's own) or native (the port's own dialogues, menus and pages,
 ; for the whole window; European versions of IE1 and IE2, solo).
 interface = original
-; What the game's text is written in, with interface = original: ds (the DS's pixels), game_hd (the
-; same letters drawn again, at the window's resolution) or sharp (another font, simpler).
-text_font = game_hd
+; What the game's text is written in, with interface = original: ds (the DS's pixels), traced (the
+; same letters drawn again, at the window's resolution) or modern (another font, simpler).
+text_font = ds
 
 [audio]
 ; Volume from 0 to 100 (0 = no sound).
@@ -464,9 +464,9 @@ fps_cap = 60
 ; Les écrans du jeu : original (ceux de la DS) ou native (les dialogues, menus et pages du portage,
 ; sur toute la fenêtre ; versions européennes d'IE1 et IE2, en solo).
 interface = original
-; L'écriture du jeu, avec interface = original : ds (les pixels de la DS), game_hd (les mêmes
-; lettres redessinées, à la résolution de la fenêtre) ou sharp (une autre police, plus simple).
-text_font = game_hd
+; L'écriture du jeu, avec interface = original : ds (les pixels de la DS), traced (les mêmes
+; lettres redessinées, à la résolution de la fenêtre) ou modern (une autre police, plus simple).
+text_font = ds
 
 [audio]
 ; Volume de 0 à 100 (0 = sans son).
@@ -724,7 +724,6 @@ std::string for_version(const char* text) {
         // size, which keeps 60 frames/s and the battery on every phone (the menu offers more).
         replace("\nlayout = hybrid\n", "\nlayout = phone\n");
         replace("\nresolution_3d = auto\n", "\nresolution_3d = 1\n");
-        replace("\ntext_font = game_hd\n", "\ntext_font = ds\n");  // the window's text is not drawn there
     }
     if (!g_mobile_suspend_state) {
         replace("\nsuspend_state = true\n", "\nsuspend_state = false\n");
@@ -864,9 +863,7 @@ void migrate_display(Config& config) {
     Config::Entry& edges = config.entries["video.post_aa"];
     if (to_lower(edges.value) == "fxaa") edges.value = "smaa";
     // The game's screens. "new" was written in every file while our own were the start, chosen or not (a choice is now
-    // "native"), and older files say nothing: both follow the start. The sharp text was then part of "original_hd", the
-    // DS's screens redrawn; "original" alone had the DS's letters. A phone, the DS grid and the DS's own 3D size keep
-    // those too: the player asked for the DS's picture.
+    // "native"), and older files say nothing: both follow the start.
     Config::Entry& screens = config.entries["video.interface"];
     Config::Entry& size = config.entries["video.resolution_3d"];
     Config::Entry& font = config.entries["video.text_font"];
@@ -879,11 +876,11 @@ void migrate_display(Config& config) {
     }
     if (old.empty() || old == "new") {
         const bool plain = to_lower(config.entries["video.layout"].value) == "phone" || to_lower(filter.value) == "lcd" || size.value == "1";
-        if (font.line == 0 && plain) font.value = "ds";
         if (!plain && size.value == "2") size.value = "auto";  // the old start's, where the text looks rough
-    } else if (old == "original" && font.line == 0) {
-        font.value = "ds";
     }
+    // "sharp", then "game_hd", were written in every file while each was the start, chosen or not (a choice is now
+    // "modern" or "traced"): both follow the start, the DS's letters.
+    if (const std::string v = to_lower(font.value); v == "sharp" || v == "game_hd") font.value = "ds";
     if (old != "native") screens.value = "original";
     config.entries.erase("video.native_screens");  // the switch before video.interface
     config.entries.erase("video.upscaler");  // fsr1: no choice comes near it, the picture is the default one

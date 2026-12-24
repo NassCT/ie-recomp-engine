@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "game.h"
+#include "match_roster.h"
 #include "pxi.h"
 #include "runtime.h"
 
@@ -88,7 +89,11 @@ constexpr uint32_t kManager = 0x02320000;
 [[maybe_unused]] constexpr uint32_t kPlaces = 0x0212BEA8;  // 0x20 bytes a player
 [[maybe_unused]] constexpr uint32_t kOrders = 0x0212CF28;  // 0x90 bytes a player
 
+#ifdef NTR_MATCH_ROSTER_OURS
 uint32_t entry(int i) { return NTR_MATCH_ROSTER + uint32_t(i) * NTR_MATCH_ROSTER_SIZE; }
+#else  // after some matches: from index 5 on, the players are past the 32nd entry
+uint32_t entry(int i) { return NTR_MATCH_ROSTER + uint32_t(i < 5 ? i : i + 58) * NTR_MATCH_ROSTER_SIZE; }
+#endif
 int32_t px(float v) { return int32_t(v * 4096.0f); }
 #ifdef NTR_MATCH_ROSTER_OURS  // IE1 Japan: the place and the order are in the player
 uint32_t place_of(int i) { return entry(i) + NTR_MATCH_ROSTER_POS; }
@@ -119,6 +124,11 @@ void player(int i, int slot, float x, float y, uint8_t state = 0x0E, int keeper 
     (void)keeper;
 #endif
 #ifndef NTR_MATCH_ROSTER_OURS
+    for (uint32_t k = 0; k < kRosterEntries; k++) {
+        const uint32_t at = kRosterBySlot + 4 * k;
+        if (rd32(at) == e) wr32(at, 0);
+    }
+    wr32(kRosterBySlot + 4 * uint32_t(slot), e);
     wr16(e + NTR_MATCH_ROSTER_SLOT, uint16_t(slot));
     wr32(e + NTR_MATCH_ROSTER_POS, place);
     wr32(e + NTR_MATCH_ROSTER_ORDER, order);
@@ -255,11 +265,11 @@ int main() {
         const MatchOnField& p = field[i];
         if (p.holder) {
             holders++;
-            expect(p.index == 6 && p.rival && p.tp == 93 && near(p.x, 320), "the holder is the player of that slot");
+            expect(p.index == named(6, 17) && p.rival && p.tp == 93 && near(p.x, 320), "the holder is the player of that slot");
         }
         if (p.keeper) {
             keepers++;
-            expect(p.index == (p.rival ? 10 : 0), "a keeper is known by his flag");
+            expect(p.index == (p.rival ? named(10, 26) : 0), "a keeper is known by his flag");
         }
     }
     expect(holders == 1 && keepers == 2, "one holder, two keepers");

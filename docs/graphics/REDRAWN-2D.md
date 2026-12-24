@@ -36,7 +36,7 @@ or more (Auto starts there); what the game reads back from the 3D (a capture) ca
 
 The textures of the scenery and the models are drawn again the same way (`g_redraw_scenery`).
 
-The text is another setting, **Game font** (`[video] text_font`, [`NATIVE-SCREENS.md`](../features/NATIVE-SCREENS.md)). Unless it is `ds`,
+The text is another setting, **Game font** (`[video] text_font`, [`NATIVE-SCREENS.md`](../features/NATIVE-SCREENS.md)). Unless it is `ds`, the start,
 **the game's text is not in the picture any more** (`text_hd_window`): the renderers put what is under a letter in its
 place and say where each one is, in which colours and what covers it (`gpu2d_window_letters`, `gpu3d_window_letters`);
 `window_text.cpp` then draws them over the window, at its resolution, **in the game's own font**: the cartridge has it only
@@ -44,7 +44,7 @@ as small bitmaps of strokes one pixel wide, and `traced_letter.cpp` makes lines 
 pixels, with the slopes and the curves evened out and the straight strokes and square corners kept. Each letter is where
 the game puts it. The small font has too few pixels to show its shapes: its letters are drawn as those of the large one.
 The dialogue box writes with the same letters. No letter is stored or shipped: they are traced from the player's cartridge.
-`sharp` (`text_hd_window_font`) writes in Barlow Semi Condensed instead, a word starting and ending where the game's does.
+`modern` (`text_hd_window_font`) writes in Barlow Semi Condensed instead, a word starting and ending where the game's does.
 A text takes the brightness and the blending of the screen. A letter the game has partly drawn over is not one any more.
 A mod's HD font stays in the picture.
 

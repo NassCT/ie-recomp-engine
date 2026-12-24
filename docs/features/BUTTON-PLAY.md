@@ -39,7 +39,7 @@ In a match a yellow arrow marks the player the buttons move.
 | | Select | time-out, when the game offers it | the game's own routine |
 | | Y held | the D-pad moves the view | the game's own |
 | | L or R held (2 s) | the burning phase (« Frénésie »), as on a DS | the game's own |
-| Set piece (kick-off, corner, free kick) | A | the kick, to the teammate in the direction held | the game's kick routine |
+| Set piece (kick-off, corner, free kick) | A | the kick, to the teammate in the direction held; nobody that way: to the one A alone gives | the game's kick routine |
 | Duel, shot choice, defensive choice, techniques | D-pad, A | a yellow cursor on the commands; A takes it | the game's own routine |
 | | B / X | back / the techniques, when the screen has them | the game's own routine |
 | **Penalty**, in the match and the shoot-out, for the shooter and the keeper | D-pad, A | the cursor on the goal's five cells, lit by the game itself; A takes the cell | the game's own routine |
@@ -56,6 +56,17 @@ control runs ») through `SetAction`. While a direction is held, the module writ
 action `0x0A` and a point 48 px ahead of the player in that direction. The game then runs him there with its own
 animation, speed and ball control (a holder keeps dribbling), so the run follows the stick at any angle; when the
 direction is released the game's own AI takes him back. No touch is made for a run.
+
+One order is not touched. The kicker of a **penalty** gets the action `0x24` from the game (IE1 `0x02065A90`, IE2
+`0x02066824`): he goes to the ball and shoots by himself. A run written over it, by a direction held or by A at that
+moment, took the kick away, and the match stayed there for good: the kick routine refuses every other kick of a
+penalty (the Japanese IE1 was not read for it).
+
+The players are read **by slot**, through the table of pointers after the roster (`+0x81F0`, the one the
+game's own routine reads), because the ball names a slot. The ranks in the roster are not the slots, and each
+match played without leaving the game puts its rivals 11 entries further (IE1: the 15th, the 26th, ... the 70th).
+Read by rank among 32, the rivals were lost from the third match on: B did nothing any more, and a player with another
+slot than his rank could not take a free kick.
 
 ### Measured: how fast a run answers
 

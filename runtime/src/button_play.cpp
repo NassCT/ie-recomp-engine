@@ -55,8 +55,8 @@ struct Table {
     int intro_overlay, place_overlay, stats_overlay, timeout_overlay, order_overlay;  // the last: the order of the shoot-out
     // The match's play screen (ov001) and the shoot-out's, the same but for its end: +8 the match state.
     uint32_t play_class, shootout_class;
-    // The match: the roster (32 entries of 0xFC bytes: +0xE8 place, +0xEC order, +0xF4 slot), the
-    // ball (+0x48 the holder, a roster index), the camera of the bottom screen (screen = world - camera).
+    // The match: the roster (0xFC bytes an entry: +0xE8 place, +0xEC order, +0xF4 slot; kPlayersAt after it, its
+    // entries by slot), the ball (+0x48 the holder, a slot), the camera of the bottom screen (screen = world - camera).
     uint32_t roster, ball, camera;
     bool camera_x_first;
     // Dialogue: the letter printer (window, page, flag) and the window's count of letters shown.
@@ -160,9 +160,10 @@ constexpr uint32_t kPlaceFree = 9, kPlaceText = 7, kPlaceTextDone = 8,
                    kPlaceReady = 0xB;  // « Début » pressed, waiting for the other console
 constexpr int kAreaTimeout = 0x10, kAreaShoot = 0x11, kAreaGoalReplay = 0x15, kAreaGoalBack = 0x16, kCellFirst = 0x1E, kCellLast = 0x22;
 constexpr int kSlots = 32;
-constexpr uint32_t kPlayerSize = 0xFC, kActionAt = 0x1C, kCameraStep = 4, kPressedAt = 0x28, kPressedNow = 4;
+constexpr uint32_t kPlayersAt = 0x81F0, kActionAt = 0x1C, kCameraStep = 4, kPressedAt = 0x28, kPressedNow = 4;
 #endif
 constexpr uint8_t kOrderControlled = 0x0A;  // the game's action for the player the stylus drew a run for
+constexpr uint8_t kOrderPenalty = 0x24;     // its action for the player who takes a penalty: he goes to the ball and shoots by himself
 
 bool valid(uint32_t p) { return p >= 0x02000000u && p < 0x023F0000u; }
 
@@ -173,7 +174,7 @@ uint16_t g_last_buttons = 0;
 uint32_t g_field_menu = 0;  // the field menu (FieldMenu_OnTouch's r0) and the frame it last ran
 uint64_t g_field_seen = 0;
 
-// The placement: the player being moved (roster index) and where to (world pixels), `left` frames to go.
+// The placement: the player being moved (his slot) and where to (world pixels), `left` frames to go.
 struct Move {
     int player = -1, left = 0;
     double x = 0, y = 0;
@@ -183,7 +184,7 @@ int g_placed = -1;  // R held: the player the direction moves
 bool g_moving = false, g_placing = false;  // `g_placing`: our players can be moved now
 
 // The match.
-int g_selected = -1;     // the player the buttons move (roster index), -1: the module picks
+int g_selected = -1;     // the player the buttons move (his slot), -1: the module picks
 int g_chase = 0;         // frames left of "go for the ball"
 int g_still = 0;         // frames nobody has moved: a set piece waits for its kick (in play somebody always moves)
 int64_t g_last_places = 0;
@@ -270,7 +271,7 @@ struct Player {
 struct Field {
     Player p[kSlots];
     double bx = 0, by = 0;
-    int holder = -1;    // roster index
+    int holder = -1;
     int receiver = -1;  // the player a kicked ball goes to
     int cx = 0, cy = 0;
 };
@@ -279,18 +280,24 @@ struct Field {
 bool wireless() { return kFrench.wireless && rd8(at(kFrench.wireless)) != 0; }
 bool second_team() { return wireless() && rd8(at(kFrench.away)) != 0; }
 
-uint32_t player_at(int i) { return at(kFrench.roster) + kPlayerSize * uint32_t(i); }
-
+// The players by slot (0-15 one team, 16-31 the other; YEEJ: by index, the only number it knows). The ranks in the
+// roster itself are not these: match_roster.h.
 #if NTR_BP_GAME == 3
+uint32_t player_at(int i) { return at(kFrench.roster) + kPlayerSize * uint32_t(i); }
 uint32_t order_of(int i) { return player_at(i) + 0xE8u; }
 #else
-uint32_t order_of(int i) { return rd32(player_at(i) + 0xECu); }
+uint32_t player_at(int i) { return rd32(at(kFrench.roster) + kPlayersAt + 4 * uint32_t(i)); }
+uint32_t order_of(int i) {
+    const uint32_t e = player_at(i);
+    return valid(e) ? rd32(e + 0xECu) : 0;
+}
 #endif
 
 void read_field(Field& f) {
     for (int i = 0; i < kSlots; i++) {
         const uint32_t e = player_at(i);
         Player& p = f.p[i];
+        if (!valid(e)) continue;
         p.order = order_of(i);
 #if NTR_BP_GAME == 3
         // The place in the player itself; flags: 1 in the match, 0x20 our team, 0x80 the keeper.
@@ -309,14 +316,8 @@ void read_field(Field& f) {
             p.on = p.x != 0 || p.y != 0;  // a player of the roster who is not on the field
         }
     }
-    // The ball names a slot. A match between two consoles lists the local team first: the places differ from the slots.
-    const auto player = [&](int slot) {
-        if (slot < 0 || slot >= kSlots) return -1;
-        if (!wireless()) return f.p[slot].on ? slot : -1;
-        for (int i = 0; i < kSlots; i++)
-            if (f.p[i].on && f.p[i].slot == slot) return i;
-        return -1;
-    };
+    // The ball names a slot.
+    const auto player = [&](int slot) { return slot >= 0 && slot < kSlots && f.p[slot].on ? slot : -1; };
     const uint32_t ball = at(kFrench.ball);
     f.bx = int32_t(rd32(ball)) / 4096.0;
     f.by = int32_t(rd32(ball + 4)) / 4096.0;
@@ -436,7 +437,12 @@ void pass(const Field& f, int h, double dx, double dy, bool aimed) {
         }
         if (score > best) best = score, to = i;
     }
-    if (to < 0) return;
+    if (to < 0) {
+        // Nobody that way. The ball in play, nothing happens; a set piece waits for this kick alone (up held at a
+        // kick-off, where everybody is behind the ball): it goes to the teammate A alone gives.
+        if (aimed && g_still >= 4) pass(f, h, 0, 0, false);
+        return;
+    }
     order_kick(f, f.p[to].x, f.p[to].y, false);
     char text[64];
     std::snprintf(text, sizeof text, "A: pass %d->%d", f.p[h].slot, f.p[to].slot);
@@ -620,6 +626,8 @@ int update_before(IeHookCall* call, void*) {
             if (v(0) >= uint32_t(kSlots)) break;
             const uint32_t order = order_of(a.v[0]);
             if (!valid(order)) break;
+            // A run instead of it, and nobody ever takes the penalty: the match stays there for good.
+            if (NTR_BP_GAME != 3 && rd8(order + kActionAt) == kOrderPenalty) break;  // (YEEJ: that action not read)
             if (wireless()) {
                 // The host's game moves everybody: the run is asked for as the stylus does, a path of one place.
                 // It goes with the packets, so not every frame.
@@ -664,7 +672,7 @@ int update_before(IeHookCall* call, void*) {
             // +0x14: the player held, +0x10: the stylus is down (its handler sets both, and clears them after).
             if (v(0) >= uint32_t(kSlots) || rd32(play + 8) != kPlaceFree || rd8(play + 0x10u)) break;
             const uint32_t held = rd32(play + 0x14u);
-            wr32(play + 0x14u, rd16(at(kFrench.roster) + kPlayerSize * v(0) + 0xF4u));  // by his slot
+            wr32(play + 0x14u, NTR_BP_GAME == 3 ? rd16(player_at(a.v[0]) + 0xF4u) : v(0));  // by his slot
             call_game(call, at(kFrench.place_move), {play, v(1), v(2), 0, 0, 0});
             wr32(play + 0x14u, held);
             break;

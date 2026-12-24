@@ -15,7 +15,7 @@ against 11) with `NTR_WATCH` (who reads and writes a RAM range), `NTR_POKE` and 
 | What | Where | Notes |
 |---|---|---|
 | Match code | overlay 1 (`0x020FCE40`–`0x0212BD40`) and overlay 94 (`0x02178740`–`0x021868E0`), plus main | Overlay 94 holds the per-player updates: the order of each player (`0x0217BF08`, called by `0x02180DA4`) and the radar (`0x02180A94`) |
-| Match roster | `0x020E0300`, `0xFC` bytes an entry, up to 32 | One entry per player of both teams, bench included. Our bench stands between the two teams, so a player's rank in it is not his slot |
+| Match roster | `0x020E0300`, `0xFC` bytes an entry, up to 132 | One entry per player of both teams, bench included. Our bench stands between the two teams (and each match played without leaving the game puts its rivals 11 entries further: the 15th, the 26th, ... the 70th), so a player's rank in it is not his slot: the pointers at +`0x81F0` go by slot |
 | Places | ov001 bss `0x0212BEA8`, `0x20` bytes a player | x, y, z (1/4096 of a pixel); +0x0C an angle (probably where he faces) |
 | Orders | ov001 bss `0x0212CF28`, `0x90` bytes a player | +0x00 x, +0x04 y: **where the player runs to**; +0x1C the state of the order |
 | Ball | `0x020C4940` | x, y, z; +0x0C–0x14 the previous place; +0x48 the holder: a **slot** (+0xF4 of his entry, -1: none), not a rank in the roster |

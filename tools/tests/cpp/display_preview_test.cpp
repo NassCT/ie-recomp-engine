@@ -115,12 +115,16 @@ void test_old_settings(const char* folder) {
     expect(value("upscaler = fsr1\n", "upscaler").empty(), "FSR 1 is gone");
     // The game's screens: what was written while our own were the start, or before the setting, follows the start.
     expect(value("interface = new\nresolution_3d = 2\n", "interface") == "original", "the old start becomes the DS's screens");
-    expect(value("interface = new\n", "text_font") == "game_hd", "in the game's font");
+    expect(value("interface = new\n", "text_font") == "ds", "in its letters");
     expect(value("interface = original_hd\n", "interface") == "original", "Original HD is the DS's screens");
-    expect(value("interface = original_hd\n", "text_font") == "game_hd", "in the game's font");
+    expect(value("interface = original_hd\n", "text_font") == "ds", "in its letters");
     expect(value("interface = original_hd\n", "hd_textures") == "false", "and the game's own pictures");
     expect(value("interface = original\n", "text_font") == "ds", "Original keeps the DS's letters");
-    expect(value("interface = original\ntext_font = sharp\n", "text_font") == "sharp", "unless a font is chosen");
+    // Written in every file while they were the start: nobody can tell a choice from it, they follow the start.
+    expect(value("interface = original\ntext_font = game_hd\n", "text_font") == "ds", "the traced font was the start");
+    expect(value("interface = original\ntext_font = sharp\n", "text_font") == "ds", "so was the simpler one");
+    expect(value("interface = original\ntext_font = traced\n", "text_font") == "traced", "unless a font is chosen");
+    expect(value("text_font = modern\n", "text_font") == "modern", "or the other");
     expect(value("interface = new\nresolution_3d = 2\n", "resolution_3d") == "auto", "with the 3D's size its outlines need");
     expect(value("interface = new\nresolution_3d = 6\n", "resolution_3d") == "6", "a chosen size stays");
     expect(value("resolution_3d = 2\n", "resolution_3d") == "auto", "the same without the setting");
@@ -135,7 +139,7 @@ void test_old_settings(const char* folder) {
     const Config fresh = read(folder, "");
     expect(fresh.get("video", "filter") == "nearest" && fresh.get("video", "post_aa") == "off" &&
                fresh.get("video", "resolution_3d") == "auto" && fresh.get("video", "interface") == "original" &&
-               fresh.get("video", "text_font") == "game_hd" && fresh.get("video", "hd_textures") == "false" && fresh.get("video", "renderer") == "software" &&
+               fresh.get("video", "text_font") == "ds" && fresh.get("video", "hd_textures") == "false" && fresh.get("video", "renderer") == "software" &&
                fresh.get("video", "supersampling") == "off" && fresh.get("video", "smooth_textures") == "false",
            "the defaults");
     for (const std::string& line : g_logs) {

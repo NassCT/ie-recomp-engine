@@ -16,6 +16,8 @@ it the same inputs do what they did before (a check that recorded routes are not
 - IE2, French Tempête de Feu (IE2_MATCH_SAVE, a local save before the match against the fake emperors; skipped
   without it): the bag, a dialogue page at once, "Sortez votre stylet !", the teams, the placement, the kick-off,
   a run and a duel's command, with the buttons only.
+- IE2 penalty (IE2_PENALTY_SAVE, a local save before the match of chapter 9; skipped without it): up held and A
+  again and again while the kicker goes to the ball (every foul is one in the box with the helper mod box_fouls.c).
 """
 import os
 import re
@@ -66,6 +68,13 @@ class SourceTest(unittest.TestCase):
     def test_the_placement_starts_on_begin(self):
         # A small match has « Fuite » first: A ran away from it.
         self.assertIn("find_area(list, n, match ? kAreaOk : kAreaGo)", (SRC / "button_play.cpp").read_text(encoding="utf-8"))
+
+    def test_players_are_found_by_slot(self):
+        # The ball names a slot. By rank in the roster, the rivals were lost after two matches without leaving the
+        # game (each match puts them further): no shot, and a free kick that never left.
+        text = (SRC / "button_play.cpp").read_text(encoding="utf-8")
+        self.assertIn("uint32_t player_at(int i) { return rd32(at(kFrench.roster) + kPlayersAt + 4 * uint32_t(i)); }", text)
+        self.assertIn("kPlaces = kRoster + 0x81F0u", (SRC / "native_match.cpp").read_text(encoding="utf-8"))
 
     def test_text_speed_setting(self):
         self.assertIn("text_speed = game", (SRC / "config.cpp").read_text(encoding="utf-8"))
@@ -228,6 +237,27 @@ class Ie2ButtonsTest(unittest.TestCase):
         delay = re.search(r"run answered after (\d+) frames", out)
         self.assertIsNotNone(delay)
         self.assertLess(int(delay[1]), 40)
+
+
+PENALTY_SAVE = os.environ.get("IE2_PENALTY_SAVE", "")
+
+
+@unittest.skipUnless(_game(IE2_EXE, "ie2firestorm.pak") and PENALTY_SAVE and Path(PENALTY_SAVE).is_file(),
+                     "IE2_PENALTY_SAVE (a local test save) or the game missing")
+class Ie2PenaltyTest(unittest.TestCase):
+    def test_the_kicker_is_left_alone(self):
+        # A run asked for while he goes to the ball took his kick away: the match stayed there for good.
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp) / "data"
+            (data / "mods").mkdir(parents=True)
+            build_helper_mod(data / "mods", "box-fouls", "box_fouls.c", '["0x01ff85cc"]')
+            save = Path(tmp) / "run.sav"
+            shutil.copyfile(PENALTY_SAVE, save)
+            route = ";".join(e for e in IE2_ROUTE.split(";") if e and not 3930 < int(e.split("-")[0]) < 4200) + ";"
+            play = "".join(f"{f}-{f + 20}:UP;{f + 21}-{f + 23}:UP+A;{f + 24}-{f + 29}:UP;" for f in range(3960, 5200, 30))
+            out = run_game(data, ("box-fouls",), 5200, route + play, save=save, exe=IE2_EXE,
+                           env={"NTR_BUTTON_PLAY": "1", "NTR_TEXT_SPEED": "instant"})[0]
+        self.assertRegex(out, r"penalty cell [0-9a-f]+ \(state f\)")
 
 
 if __name__ == "__main__":

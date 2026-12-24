@@ -26,6 +26,7 @@
 #include <ntr/guest.h>
 
 #include "game.h"
+#include "match_roster.h"
 #include "mod_hooks.h"
 #include "runtime.h"
 
@@ -152,12 +153,8 @@ uint32_t ask(Cpu& c, uint32_t address, uint32_t r0, uint32_t r1, uint32_t r2 = 0
 }
 
 uint32_t entry_of_slot(int slot) {
-    if (slot < 0) return 0;
-    for (uint32_t i = 0; i < NTR_MATCH_ROSTER_COUNT; i++) {
-        const uint32_t e = NTR_MATCH_ROSTER + i * NTR_MATCH_ROSTER_SIZE;
-        if (int16_t(rd16(e + NTR_MATCH_ROSTER_SLOT)) == slot && rd32(e + NTR_MATCH_ROSTER_ORDER)) return e;
-    }
-    return 0;
+    const uint32_t e = slot >= 0 && slot < int(NTR_MATCH_ROSTER_COUNT) ? roster_entry(uint32_t(slot)) : 0;
+    return e && rd32(e + NTR_MATCH_ROSTER_ORDER) ? e : 0;
 }
 
 uint32_t command_record(uint32_t match, uint32_t id) { return rd32(match + NTR_MATCH_COMMANDS) + id * 0x1C; }
@@ -254,7 +251,7 @@ uint32_t best_command(Cpu& c, uint32_t match, int level, uint32_t me, uint32_t o
 }
 
 // Before the routines, which may clear what they read: the players whose command the story imposes, a bit for
-// each roster entry, kept with the call (modhooks::memo) rather than in a variable of ours: a savestate keeps the
+// each slot, kept with the call (modhooks::memo) rather than in a variable of ours: a savestate keeps the
 // call with the game's stacks.
 constexpr uint32_t kAllImposed = 0xFFFFFFFFu;
 static_assert(NTR_MATCH_ROSTER_COUNT <= 32);
@@ -262,7 +259,9 @@ static_assert(NTR_MATCH_ROSTER_COUNT <= 32);
 uint32_t imposed_players() {
     uint32_t mask = 0;
     for (uint32_t i = 0; i < NTR_MATCH_ROSTER_COUNT; i++) {
-        const uint32_t order = rd32(NTR_MATCH_ROSTER + i * NTR_MATCH_ROSTER_SIZE + NTR_MATCH_ROSTER_ORDER);
+        const uint32_t e = roster_entry(i);
+        if (!e) continue;
+        const uint32_t order = rd32(e + NTR_MATCH_ROSTER_ORDER);
         if (order >= 0x02000000u && order < 0x023FFF00u && rd16(order + NTR_MATCH_ORDER_COMMAND) != 0) mask |= 1u << i;
     }
     return mask;
@@ -280,10 +279,10 @@ int shot_command_before(IeHookCall* call, void*) {
 
 // A rival the game plays, whose command the story does not impose.
 bool free_rival(uint32_t entry, uint32_t imposed) {
-    if (!entry || (imposed >> ((entry - NTR_MATCH_ROSTER) / NTR_MATCH_ROSTER_SIZE) & 1)) return false;
+    if (!entry) return false;
     const int slot = int16_t(rd16(entry + NTR_MATCH_ROSTER_SLOT));
     const uint32_t order = rd32(entry + NTR_MATCH_ROSTER_ORDER);
-    return slot >= 16 && slot < 32 && (rd16(entry + NTR_MATCH_ROSTER_FLAGS) & 0x40) != 0 && order != 0 &&
+    return slot >= 16 && slot < 32 && !(imposed >> slot & 1) && (rd16(entry + NTR_MATCH_ROSTER_FLAGS) & 0x40) != 0 && order != 0 &&
            rd16(order + NTR_MATCH_ORDER_COMMAND) == 0;
 }
 
@@ -402,8 +401,9 @@ void trial(Cpu& c, uint32_t match) {
         for (int good = 0; good < 2; good++) {
             TrialSum sums[4];
             for (uint32_t i = 0; i < NTR_MATCH_ROSTER_COUNT * NTR_MATCH_ROSTER_COUNT; i++) {
-                const uint32_t me = NTR_MATCH_ROSTER + i / NTR_MATCH_ROSTER_COUNT * NTR_MATCH_ROSTER_SIZE;
-                const uint32_t him = NTR_MATCH_ROSTER + i % NTR_MATCH_ROSTER_COUNT * NTR_MATCH_ROSTER_SIZE;
+                const uint32_t me = roster_entry(i / NTR_MATCH_ROSTER_COUNT);
+                const uint32_t him = roster_entry(i % NTR_MATCH_ROSTER_COUNT);
+                if (!me || !him) continue;
                 const int mine = int16_t(rd16(me + NTR_MATCH_ROSTER_SLOT)), his = int16_t(rd16(him + NTR_MATCH_ROSTER_SLOT));
                 if (mine < 16 || mine >= 32 || his < 0 || his >= 16) continue;
                 if (!rd32(me + NTR_MATCH_ROSTER_ORDER) || !rd32(him + NTR_MATCH_ROSTER_ORDER)) continue;

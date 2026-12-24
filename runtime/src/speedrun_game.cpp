@@ -112,6 +112,7 @@ void read_sample(MatchSample& s) {
         const int team = p.rival ? 1 : 0;
         s.team[p.index] = team;
         s.tp[p.index] = p.tp;
+        s.who[p.index] = p.rank;
         ++on_field[team];
         if (p.keeper) {  // where each goal is
             s.keeper_x[team] = p.x;

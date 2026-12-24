@@ -21,8 +21,9 @@ struct MatchSample {
     bool have_keepers = false;      // keeper[] is known
     float keeper_x[2] = {0, 0}, keeper_y[2] = {0, 0};  // each team's keeper (the goal he guards)
     static constexpr int kPlayers = 32;
-    int tp[kPlayers];               // TP now per roster index, -1 when not on the field
-    int team[kPlayers];             // 0 or 1 per roster index, -1 when not on the field
+    int tp[kPlayers];               // TP now per slot, -1 when not on the field
+    int team[kPlayers];             // 0 or 1 per slot, -1 when not on the field
+    int who[kPlayers] = {};         // the player there (a substitution changes him)
     MatchSample() {
         for (int i = 0; i < kPlayers; ++i) tp[i] = team[i] = -1;
     }
@@ -64,10 +65,12 @@ public:
         }
         // Techniques: a player of the field spending TP (TP never goes down otherwise).
         for (int i = 0; i < MatchSample::kPlayers; ++i) {
-            if (s.team[i] >= 0 && last_tp_[i] >= 0 && s.tp[i] >= 0 && s.tp[i] < last_tp_[i] && s.team[i] == last_team_[i])
+            if (s.team[i] >= 0 && last_tp_[i] >= 0 && s.tp[i] >= 0 && s.tp[i] < last_tp_[i] && s.team[i] == last_team_[i] &&
+                s.who[i] == last_who_[i])
                 ++team_[s.team[i]].techniques;
             last_tp_[i] = s.tp[i];
             last_team_[i] = s.team[i];
+            last_who_[i] = s.who[i];
         }
         if (s.holder_team >= 0 && s.open_play) ++team_[s.holder_team].possession_frames;
         if (scored) {  // the goal ends the ball's story: the kick-off starts a new one
@@ -143,6 +146,7 @@ private:
     int loose_from_ = -1;    // the team that held the ball last
     int last_tp_[MatchSample::kPlayers] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
                                            -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+    int last_who_[MatchSample::kPlayers] = {};
     int last_team_[MatchSample::kPlayers] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
                                              -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
 };

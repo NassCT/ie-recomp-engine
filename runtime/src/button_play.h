@@ -79,7 +79,7 @@ int button_play_match_areas(int* out, int max);  // the ids of the touch areas l
 // The time-out's button of open play (0), the shot's (1), and at the placement and the time-out the one that goes on
 // (2) and the menu's (3): left, top, right, bottom on the bottom screen; false: not there.
 bool button_play_field_button(int which, int out[4]);
-int button_play_placed();  // our player the buttons move at the placement (roster index), -1: none
+int button_play_placed();  // our player the buttons move at the placement (his slot), -1: none
 
 // A match between two consoles (docs/online/VERSUS.md, « Nobody waits for ever »): what it waits for now.
 enum class MatchWait : uint8_t {

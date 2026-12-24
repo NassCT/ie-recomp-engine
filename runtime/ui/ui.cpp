@@ -1738,7 +1738,7 @@ void interface_row() {
     }
     const bool ours = native_pages_exist() && same(get("video", "interface"), "native"), was_ds = same(get("video", "text_font"), "ds");
     choice_row(L("Game font"), ours ? L("The new interface has its own font.") : L("Original: the DS's letters. Original HD: the same ones, sharp at your screen's resolution. Sharp: another font, simpler."),
-               "video", "text_font", {"ds", "game_hd", "sharp"}, {L("Original"), L("Original HD"), L("Sharp")}, ours, 1);
+               "video", "text_font", {"ds", "traced", "modern"}, {L("Original"), L("Original HD"), L("Sharp")}, ours, 0);
     // Many letters are drawn with the 3D: at the DS's own size they stay its pixels.
     if (was_ds && !same(get("video", "text_font"), "ds") && config_3d_scale(*g_session.config, 10) == 1) store("video", "resolution_3d", "auto");
 }

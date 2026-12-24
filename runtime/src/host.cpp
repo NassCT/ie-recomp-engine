@@ -1605,8 +1605,8 @@ enum class TextFont { Ds, GameHd, Sharp };
 
 TextFont text_font_setting() {
     const std::string v = g_app.config.get("video", "text_font");
-    if (interface_setting() == Interface::New || same_text(v, "ds")) return TextFont::Ds;
-    return same_text(v, "sharp") ? TextFont::Sharp : TextFont::GameHd;
+    if (interface_setting() == Interface::New) return TextFont::Ds;
+    return same_text(v, "modern") ? TextFont::Sharp : same_text(v, "traced") ? TextFont::GameHd : TextFont::Ds;
 }
 
 void apply_native_screens() {
@@ -10272,7 +10272,7 @@ bool host_init() {
     if (const char* env = std::getenv("NTR_INTERFACE")) {
         g_app.config.set("video", "interface", same_text(env, "new") || same_text(env, "native") ? "native" : "original");
         const bool ds = same_text(env, "original");
-        g_app.config.set("video", "text_font", ds ? "ds" : "game_hd");  // original_hd: the DS's screens and font, sharp
+        g_app.config.set("video", "text_font", same_text(env, "original_hd") ? "traced" : "ds");  // original_hd: the DS's screens and font, sharp
         if (ds) g_app.config.set("video", "hd_textures", "false");
     } else if (headless) {  // a scripted run reads the game's own screens
         for (const auto& [key, value] : {std::pair{"interface", "original"}, std::pair{"text_font", "ds"}}) {
@@ -10352,7 +10352,7 @@ bool host_init() {
     }
     NTR_LOG("[host] renderer: %s\n", g_video.renderer_name.c_str());
     check_choice("interface", {"original", "native"}, "is not original or native");
-    check_choice("text_font", {"ds", "game_hd", "sharp"}, "is not ds, game_hd or sharp");
+    check_choice("text_font", {"ds", "traced", "modern"}, "is not ds, traced or modern");
     check_choice("filter", {"nearest", "lcd"}, "is not nearest or lcd");
     check_choice("vsync", {"auto", "on", "off"}, "is not auto, on or off");
     check_choice("fps_cap", {"60", "30"}, "is not 60 or 30");

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "game.h"
+#include "match_roster.h"
 #include "mod_hooks.h"
 #include "pxi.h"
 #include "runtime.h"
@@ -35,7 +36,8 @@ constexpr uint32_t kTechnique = 0x40;
 void expect(bool ok, const char* what) {
     if (!ok) std::printf("FAIL: %s\n", what), ++g_failures;
 }
-uint32_t entry(int i) { return NTR_MATCH_ROSTER + uint32_t(i) * NTR_MATCH_ROSTER_SIZE; }
+// The rivals (12, 13) come after those of earlier matches: past the 32nd entry.
+uint32_t entry(int i) { return NTR_MATCH_ROSTER + uint32_t(i < 12 ? i : i + 58) * NTR_MATCH_ROSTER_SIZE; }
 uint32_t order(int i) { return kOrders + uint32_t(i) * 0x90; }
 }  // namespace
 
@@ -124,6 +126,7 @@ namespace {
 
 void player(int i, int slot, float x, float y, uint16_t flags) {
     const uint32_t e = entry(i), place = kPlaces + uint32_t(i) * 0x20;
+    wr32(kRosterBySlot + 4 * uint32_t(slot), e);
     wr16(e + NTR_MATCH_ROSTER_SLOT, uint16_t(slot));
     wr16(e + NTR_MATCH_ROSTER_FLAGS, flags);
     wr8(e + NTR_MATCH_ROSTER_TEAM, slot >= 16 ? 1 : 0);

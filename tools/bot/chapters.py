@@ -27,6 +27,7 @@ crops the picture) with the screens the port draws itself ("Nouveaux écrans"), 
 FOLDER/chapters.json may give, for a chapter, the commands of tools/bot/drive.py that lead from a loaded
 save to the next story match, and that save when it is not the chapter's (a file of the folder):
 {"ie2-ch07": {"match_save": "match-ie2-ch07.sav", "match": ["k UP 4 4;k A 6 90"]}}
+"match_screens" replaces "match" with --screens, when these commands touch a screen the port draws itself.
 
 Exit status: 0 all passed, 1 a chapter failed, 2 something needed is missing.
 The work folder (screenshots of the game, copies of the saves) stays on your PC.
@@ -476,7 +477,7 @@ def check(name: str, save: dict, steps: dict, exe: Path, pak: Path, work: Path, 
         step = "reload"
         phase("again", sav, second)
         given = steps.get(name, {})
-        commands, at = given.get("match"), save
+        commands, at = given.get("match_screens" if screens and "match_screens" in given else "match"), save
         if "match_save" in given:
             path = save["path"].parent / given["match_save"]
             at = read_save(path) if path.exists() else None

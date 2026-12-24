@@ -27,6 +27,7 @@
 #include <ntr/guest.h>
 
 #include "game.h"
+#include "match_roster.h"
 #include "mod_hooks.h"
 #include "runtime.h"
 
@@ -350,13 +351,15 @@ int match_on_field(MatchOnField* out, int room) {
 #ifdef NTR_MATCH_ROSTER_TP
     const int holder = int32_t(rd32(NTR_MATCH_BALL + NTR_MATCH_BALL_HOLDER));
     for (int i = 0; i < int(NTR_MATCH_ROSTER_COUNT) && n < room; i++) {
-        const uint32_t e = NTR_MATCH_ROSTER + uint32_t(i) * NTR_MATCH_ROSTER_SIZE;
+        const uint32_t e = roster_entry(uint32_t(i));
+        if (!e) continue;
         const uint32_t pos = place_of(e);
         const int slot = slot_of(e);
         if (!in_ram(pos) || slot < 0 || slot >= 32) continue;  // the bench, an empty entry
         if (rd32(pos) == 0 && rd32(pos + 4) == 0) continue;      // not on the field
         MatchOnField& p = out[n++];
         p.index = i;
+        p.rank = int((e - NTR_MATCH_ROSTER) / NTR_MATCH_ROSTER_SIZE);
         p.rival = slot >= 16;
         p.keeper = keeper_of(e, slot);
         p.holder = ball_name_of(i, slot) == holder;
@@ -377,7 +380,8 @@ void match_ai_frame() {
     Player all[NTR_MATCH_ROSTER_COUNT];
     int n = 0;
     for (int i = 0; i < int(NTR_MATCH_ROSTER_COUNT); i++) {
-        const uint32_t e = NTR_MATCH_ROSTER + uint32_t(i) * NTR_MATCH_ROSTER_SIZE;
+        const uint32_t e = roster_entry(uint32_t(i));
+        if (!e) continue;
         const uint32_t pos = place_of(e), order = order_of(e);
         const int slot = slot_of(e);
         if (!in_ram(pos) || !in_ram(order) || slot < 0 || slot >= 32) continue;
@@ -513,7 +517,7 @@ struct Spot {
 Spot spot_of(uint32_t entry) {
     Spot s;
     const uint32_t first = NTR_MATCH_ROSTER;
-    const uint32_t end = first + NTR_MATCH_ROSTER_COUNT * NTR_MATCH_ROSTER_SIZE;
+    const uint32_t end = first + kRosterEntries * NTR_MATCH_ROSTER_SIZE;
     if (entry < first || entry >= end || (entry - first) % NTR_MATCH_ROSTER_SIZE) return s;
     const uint32_t pos = place_of(entry);
     s.slot = slot_of(entry);
@@ -530,7 +534,7 @@ bool rival_field(const Spot& s) { return s.ok && s.slot >= 16 && s.slot < 32 && 
 // The y of the goal line our team defends: the one our keeper stands nearer to.
 bool our_goal(float& y) {
     for (uint32_t i = 0; i < NTR_MATCH_ROSTER_COUNT; i++) {
-        const Spot s = spot_of(NTR_MATCH_ROSTER + i * NTR_MATCH_ROSTER_SIZE);
+        const Spot s = spot_of(roster_entry(i));
         if (!s.ok || s.slot >= 16 || !s.keeper) continue;
         const Pitch f = pitch();
         y = f.near_half(s.y) ? f.near_y : f.far_y;
@@ -546,7 +550,7 @@ bool match_in_own_area(uint32_t entry) {
     const Spot s = spot_of(entry);
     if (!s.ok) return false;
     for (uint32_t i = 0; i < NTR_MATCH_ROSTER_COUNT; i++) {
-        const Spot k = spot_of(NTR_MATCH_ROSTER + i * NTR_MATCH_ROSTER_SIZE);
+        const Spot k = spot_of(roster_entry(i));
         if (!k.ok || !k.keeper || (k.slot >= 16) != (s.slot >= 16)) continue;
         const Pitch f = pitch();
         const float line = f.near_half(k.y) ? f.near_y : f.far_y;
@@ -582,7 +586,7 @@ int match_pass_receiver_bonus(uint32_t holder, uint32_t receiver) {
     if (!rival_field(h) || !rival_field(t) || !our_goal(gy)) return 0;
     float open = 1e9f;
     for (uint32_t i = 0; i < NTR_MATCH_ROSTER_COUNT; i++) {
-        const Spot s = spot_of(NTR_MATCH_ROSTER + i * NTR_MATCH_ROSTER_SIZE);
+        const Spot s = spot_of(roster_entry(i));
         if (s.ok && s.slot < 16) open = std::min(open, dist(s.x, s.y, t.x, t.y));
     }
     const float gx = pitch().goal_x;
@@ -601,7 +605,7 @@ bool match_pass_order(uint32_t holder, const uint32_t members[11], uint8_t order
     Spot ours[NTR_MATCH_ROSTER_COUNT];
     int n = 0;
     for (uint32_t i = 0; i < NTR_MATCH_ROSTER_COUNT; i++) {
-        const Spot s = spot_of(NTR_MATCH_ROSTER + i * NTR_MATCH_ROSTER_SIZE);
+        const Spot s = spot_of(roster_entry(i));
         if (s.ok && s.slot < 16) ours[n++] = s;
     }
     const float gx = pitch().goal_x;
@@ -628,7 +632,7 @@ bool match_pass_order(uint32_t holder, const uint32_t members[11], uint8_t order
 void match_stats_after_reset(uint32_t stats) {
     if (g_level == 0) return;
     const uint32_t first = NTR_MATCH_ROSTER + NTR_MATCH_ROSTER_STATS;
-    const uint32_t end = first + NTR_MATCH_ROSTER_COUNT * NTR_MATCH_ROSTER_SIZE;
+    const uint32_t end = first + kRosterEntries * NTR_MATCH_ROSTER_SIZE;
     if (stats < first || stats >= end || (stats - first) % NTR_MATCH_ROSTER_SIZE) return;
     const uint32_t entry = stats - NTR_MATCH_ROSTER_STATS;
     const int slot = slot_of(entry);

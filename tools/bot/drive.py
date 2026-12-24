@@ -190,6 +190,8 @@ class Game:
                     import ie1_match
                     Bot = ie1_match.install()
                 self.bot = Bot(open(f"{self.d}/botlog", "a"))
+            elif "new" in a[2:]:  # nothing kept from the last match: its waits are frame numbers, which a restart puts back to 0
+                self.bot = type(self.bot)(self.bot.log)
             if "new" in a[2:]:  # a new match: IE1's layout learns the field again from the kick-off
                 import ie1_match
                 ie1_match.LAY.__init__()

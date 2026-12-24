@@ -2,7 +2,7 @@
 
 The story's dialogues in a box of ours, drawn over the window at its real resolution: who speaks, their face, the text
 and the answers. IE1 and IE2, European cartridges. Only with the interface **New**
-(Pause › Display › Game interface, `NATIVE-SCREENS.md`). With the DS's screens, a Game font (`text_font`) other than the
+(Pause › Display › Game interface, `NATIVE-SCREENS.md`). With the DS's screens, a chosen Game font (`text_font`) other than the
 DS's lifts the game's box the same way, but draws that
 same box again (`dialogue_sharp`): the cartridge's frame, colours, tabs and answers at their places, with the game's own
 font drawn as lines (`text_game_letter`), or a sharp one. The DS's letters leave it to the DS's picture.
