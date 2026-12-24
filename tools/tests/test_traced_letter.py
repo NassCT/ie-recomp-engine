@@ -36,7 +36,7 @@ class TracedLetterTest(unittest.TestCase):
 
     def test_the_table_is_sorted(self):
         """The engine searches it by halves."""
-        keys = [int(line.rstrip("ul,"), 16) for line in (SRC / "word_pictures.inc").read_text(encoding="utf-8").split()]
+        keys = [int(line.rstrip("ul,"), 16) for line in (SRC / "word_pictures.h").read_text(encoding="utf-8").split()]
         self.assertGreater(len(keys), 500)
         self.assertEqual(keys, sorted(set(keys)))
 

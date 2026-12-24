@@ -1,4 +1,4 @@
-"""Finds the words written in the games' pictures (« Retour » on a button) for runtime/src/word_pictures.inc.
+"""Finds the words written in the games' pictures (« Retour » on a button) for runtime/src/word_pictures.h.
 
     python3 tools/image.py export GAME.nds WORK PICTURES --retail     the pictures of a game
     python3 tools/word_pictures.py sheet PICTURES OUT.png [START]     what may be words, not in the table: numbered,
@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "runtime" / "src"
-TABLE = SRC / "word_pictures.inc"
+TABLE = SRC / "word_pictures.h"
 ZOOM = 8
 HEAD = struct.Struct("<6iQ")  # x, y, w, h, known, colour; key
 

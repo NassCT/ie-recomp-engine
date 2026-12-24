@@ -48,7 +48,7 @@ The dialogue box writes with the same letters. No letter is stored or shipped: t
 A text takes the brightness and the blending of the screen. A letter the game has partly drawn over is not one any more.
 A mod's HD font stays in the picture.
 
-The words that are part of a picture (« Retour » on a button) are found by their shape in `word_pictures.inc`
+The words that are part of a picture (« Retour » on a button) are found by their shape in `word_pictures.h`
 (`word_picture.cpp`, made with `tools/word_pictures.py`, IE1 and IE2 in French and IE1 in English) and drawn as lines in a
 larger copy of it. The grey dots that soften them on a DS go; an outline stays. The table has a number per word, nothing of
 the games. The 2D layers, and the words too thick, clipped or shaded, keep their pixels. The other words that the game keeps as pictures (the names

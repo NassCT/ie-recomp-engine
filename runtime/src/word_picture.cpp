@@ -11,7 +11,7 @@ namespace ntr::word_picture {
 namespace {
 
 constexpr uint64_t kKnown[] = {
-#include "word_pictures.inc"
+#include "word_pictures.h"
 };
 
 struct Part {

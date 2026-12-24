@@ -38,9 +38,15 @@
 #include "match_plan.h"
 #include "fonts_embedded.h"
 #include "icons_embedded.h"
+#if __has_include("../src/runtime.h")
 #include "../src/runtime.h"
 #include "../src/traced_letter.h"
 #include "../src/window_text.h"
+#else  // the player's kit, where src/ is runtime/ (tools/release.py)
+#include "../runtime/runtime.h"
+#include "../runtime/traced_letter.h"
+#include "../runtime/window_text.h"
+#endif
 
 namespace ntr::ui {
 

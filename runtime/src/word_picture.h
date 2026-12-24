@@ -20,7 +20,7 @@ struct Word {
 
 // What looks like a word: letters of one colour side by side. Not all are: known() says which.
 std::vector<Word> find(const uint32_t* pixels, int w, int h);
-// The words seen in the games' pictures (word_pictures.inc, made by tools/word_pictures.py).
+// The words seen in the games' pictures (word_pictures.h, made by tools/word_pictures.py).
 bool known(uint64_t key);
 // Those of the picture that are words, without the shapes of their shadow or outline at the same place.
 std::vector<Word> find_known(const uint32_t* pixels, int w, int h);
