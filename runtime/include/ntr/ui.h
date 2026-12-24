@@ -20,6 +20,8 @@
 #include <ntr/native_match.h>
 #include <ntr/native_equipment.h>
 #include <ntr/native_shop.h>
+#include <ntr/native_train.h>
+#include <ntr/native_scout.h>
 #include <ntr/native_techniques.h>
 #include <ntr/native_formation.h>
 #include <ntr/native_prematch.h>
@@ -36,6 +38,7 @@
 #include <ntr/native_relations.h>
 #include <ntr/native_save.h>
 #include <ntr/native_friendly.h>
+#include <ntr/native_join.h>
 #include <ntr/native_name.h>
 #include <ntr/native_title.h>
 #include <ntr/native_extras.h>
@@ -255,6 +258,8 @@ int items_page(Config& config, SDL_Renderer* renderer, const ItemsView& view, co
 int equipment_page(Config& config, SDL_Renderer* renderer, const EquipView& view, const PageMouse& mouse);  // "Equipment" (native_equipment.h)
 int techniques_page(Config& config, SDL_Renderer* renderer, const TechView& view, const PageMouse& mouse);  // "Techniques" (native_techniques.h)
 int shop_page(Config& config, SDL_Renderer* renderer, const ShopView& view, const PageMouse& mouse);             // a shop, to buy and to sell (native_shop.h)
+int train_page(Config& config, SDL_Renderer* renderer, const TrainView& view, const PageMouse& mouse);           // a training spot, before and after (native_train.h)
+int scout_page(Config& config, SDL_Renderer* renderer, const ScoutView& view, const PageMouse& mouse);           // the players found, to recruit (native_scout.h)
 int formation_page(Config& config, SDL_Renderer* renderer, const FormationView& view, const PageMouse& mouse);  // "Formation" (native_formation.h)
 int prematch_page(Config& config, SDL_Renderer* renderer, const PrematchView& view, const PageMouse& mouse);  // the teams before a match (native_prematch.h)
 int announce_page(Config& config, const AnnounceView& view, const PageMouse& mouse);  // the controls, before the kick-off (native_prematch.h)
@@ -272,6 +277,7 @@ int save_page(Config& config, SDL_Renderer* renderer, const SaveView& view, cons
 int relations_page(Config& config, SDL_Renderer* renderer, const RelationsView& view, const PageMouse& mouse);  // who can join the club (native_relations.h)
 int shirts_page(Config& config, SDL_Renderer* renderer, const ShirtsView& view, const PageMouse& mouse);  // the friendlies' shirt (native_shirts.h)
 int friendly_page(Config& config, SDL_Renderer* renderer, const FriendlyView& view, const PageMouse& mouse);  // the friendly matches (native_friendly.h)
+int join_page(Config& config, SDL_Renderer* renderer, const JoinView& view, const PageMouse& mouse);  // the new member (native_join.h)
 int name_page(Config& config, SDL_Renderer* renderer, const NameView& view, const PageMouse& mouse);  // the name entry (native_name.h)
 int title_page(Config& config, SDL_Renderer* renderer, const TitleView& view, const PageMouse& mouse);  // the title's menu (native_title.h)
 int extras_page(Config& config, SDL_Renderer* renderer, const ExtrasView& view, const PageMouse& mouse);  // the gifts of the closed services (native_extras.h)

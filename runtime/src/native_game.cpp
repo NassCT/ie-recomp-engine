@@ -16,6 +16,7 @@
 #include <ntr/ie1_sprite_sheet.h>
 #include <ntr/ie_mod_api.h>
 #include <ntr/native_friendly.h>
+#include <ntr/native_join.h>
 #include <ntr/native_name.h>
 #include <ntr/native_title.h>
 #include <ntr/native_gallery.h>
@@ -37,7 +38,7 @@ namespace native {
 
 namespace {
 
-const Page* const kPages[] = {&kTeamPage, &kItemsPage, &kEquipmentPage, &kFormationPage, &kTechniquesPage, &kShopPage, &kIndexPage, &kBlogPage, &kRecordsPage, &kTallyPage, &kBinderPage, &kBracketPage, &kSavePage, &kHelpPage, &kRelationsPage, &kEmblemPage, &kEmblemQuestionPage};
+const Page* const kPages[] = {&kTeamPage, &kItemsPage, &kEquipmentPage, &kFormationPage, &kTechniquesPage, &kShopPage, &kTrainPage, &kTrainedPage, &kScoutPage, &kTransferPage, &kIndexPage, &kBlogPage, &kRecordsPage, &kTallyPage, &kBinderPage, &kBracketPage, &kSavePage, &kHelpPage, &kRelationsPage, &kEmblemPage, &kEmblemQuestionPage};
 
 // The scene manager: two stacks, one per screen (an entry per level: the scene before, now, next), the scenes' objects.
 constexpr uint32_t kSet = per_game(0x0203E04Cu, 0x0203E150u), kPush = per_game(0x0203E090u, 0x0203E194u), kPop = per_game(0x0203E0CCu, 0x0203E1D0u);
@@ -197,6 +198,13 @@ int keys_before(IeHookCall* call, void*) {
     if (native_friendly_open()) {
         Cpu& c = *reinterpret_cast<Cpu*>(call->cpu);
         c.r[1] = friendly_frame({c}, uint16_t(call->args[1]), std::exchange(g_area, -1));
+        c.r[2] &= ~0x300u;  // L and R held turn the DS screen's two halves
+        return IE_HOOK_CONTINUE;
+    }
+    if (native_join_open()) {
+        Cpu& c = *reinterpret_cast<Cpu*>(call->cpu);
+        c.r[1] = join_frame({c}, {uint16_t(call->args[1]), rd16(kRepeated), std::exchange(g_area, -1)});
+        wr16(kRepeated, 0);  // the scene reads the arrows there
         return IE_HOOK_CONTINUE;
     }
     if (native_name_open()) {
@@ -250,11 +258,23 @@ int keys_before(IeHookCall* call, void*) {
     return IE_HOOK_CONTINUE;
 }
 
-// The game asks for a scene that has a page: the page instead.
+uint32_t second_scene(const Page& page) { return page.second == ~0u ? page.scene : page.second; }
+
+// The game asks for a scene that has a page: the page instead. It asks for the first screen, then for the second, where
+// a page only follows its own: some screens of the menu are also the second one of a scene that has no page.
 int scene_before(IeHookCall* call, void*) {
-    if (!pages_on() || call->args[0] != scenes()) return IE_HOOK_CONTINUE;
+    const uint32_t manager = scenes();
+    if (!pages_on() || call->args[0] != manager) return IE_HOOK_CONTINUE;
+    uint32_t& asked_for = reinterpret_cast<Cpu*>(call->cpu)->r[2];
+    if (call->args[1] == 0) {
+        for (const Page* page : kPages)
+            if (call->args[2] == page->scene && page->wanted()) asked_for = page->scene | kOurs;
+        return IE_HOOK_CONTINUE;
+    }
+    const uint32_t way = rd32(manager + 8), depth = rd32(manager + 0x18u) + (way == 1) - (way == 2);  // a level more, a level less
+    const uint32_t first = depth < 4 ? rd32(manager + 0x28u + depth * 0x18u) : 0;
     for (const Page* page : kPages)
-        if (call->args[2] == page->scene && page->wanted()) reinterpret_cast<Cpu*>(call->cpu)->r[2] = page->scene | kOurs;
+        if (first == (page->scene | kOurs) && !page->alone && call->args[2] == second_scene(*page)) asked_for = first;
     return IE_HOOK_CONTINUE;
 }
 
@@ -318,9 +338,11 @@ void leave_page(const Game& game, uint32_t scene, uint32_t to, bool first) {
     // To the rest of the game the scene that ends is the cartridge's: the field's menu asks which was the last to know
     // where its own list was.
     const uint32_t manager = scenes(), screens = screens_of(scene);
-    for (uint32_t screen = 0; screen < screens; screen++) wr32(scene_entry(screen) + 4, scene);
+    const auto page = std::find_if(std::begin(kPages), std::end(kPages), [&](const Page* one) { return one->scene == scene; });
+    const uint32_t second = page != std::end(kPages) ? second_scene(**page) : scene;
+    for (uint32_t screen = 0; screen < screens; screen++) wr32(scene_entry(screen) + 4, screen ? second : scene);
     for (uint32_t screen = 0; screen < screens; screen++) {
-        if (to && !(first && screen)) game(kSet, {manager, screen, to});
+        if (to && !(first && screen)) game(kSet, {manager, screen, screen && to == scene ? second : to});
         else game(kPop, {manager, screen});
     }
 }
@@ -584,6 +606,7 @@ void native_pages_forget() {
     for (const Page* page : kPages) page->forget();
     shirts_forget();
     friendly_forget();
+    join_forget();
     name_forget();
     title_forget();
     travel_forget();

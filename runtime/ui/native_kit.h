@@ -113,6 +113,7 @@ void kit_menu(ImDrawList* dl, const char* title, const char* const* items, int n
 // A question (Yes and No) or something said (OK alone): the areas of the answers, -1 for one that is not there.
 struct KitAnswers {
     int yes = -1, no = -1, ok = -1;
+    bool ready = true;  // OK can be pressed
 };
 void kit_question(ImDrawList* dl, const std::string& text, bool yes, KitAnswers areas, ImVec2 center, float most) {
     // A little wider when that keeps the sentence on one line.
@@ -135,7 +136,7 @@ void kit_question(ImDrawList* dl, const std::string& text, bool yes, KitAnswers 
         button(mid - bw - U(10), L("Yes"), yes, areas.yes);
         button(mid + U(10), L("No"), !yes, areas.no);
     } else {
-        button(mid - bw / 2, L("OK"), true, areas.ok);
+        button(mid - bw / 2, L("OK"), areas.ready, areas.ready ? areas.ok : -1);
     }
 }
 

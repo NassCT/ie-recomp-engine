@@ -1162,6 +1162,25 @@ The game does not accept this name.	Das Spiel nimmt diesen Namen nicht an.
 Type it on your keyboard.	Tippe ihn auf der Tastatur.
 Confirm	Bestätigen
 Capitals	Großbuchstaben
+Level %d	Level %d
+At their best	Am Maximum
+up to +%d	bis zu +%d
+This stat cannot go any higher.	Dieser Wert kann nicht weiter steigen.
+Hard training: dearer, it gives more.	Hartes Training: teurer, bringt aber mehr.
+Train	Trainieren
+Train %s's %s for %d?	%s trainieren (%s) für %d?
+Gallery	Galerie
+Videos	Videos
+%d h %02d of play	%d h %02d Spielzeit
+In the team	Im Team
+Recruitment	Rekrutierung
+Nobody was found.	Niemand wurde gefunden.
+Recruit	Anwerben
+Find others	Andere suchen
+Change the search	Suche ändern
+Already in the team	Schon im Team
+Recruit %s for %d?	%s für %d anwerben?
+Find other players? These ones will no longer be on the list.	Andere Spieler suchen? Diese stehen dann nicht mehr auf der Liste.
 Unknown player	Unbekannter Spieler
 The way is open	Der Weg ist frei
 The way is closed	Der Weg ist versperrt
@@ -1171,16 +1190,12 @@ Has left the club, and can come back.	Hat den Club verlassen und kann zurückkom
 %d friendship points	%d Freundschaftspunkte
 Is already on the way.	Ist schon unterwegs.
 Not enough friendship points.	Nicht genug Freundschaftspunkte.
-Recruit	Anwerben
 Relations	Beziehungen
 Can join now: %d	Jetzt verfügbar: %d
 Recruit %s for %d friendship points?	%s für %d Freundschaftspunkte anwerben?
 Closer	Näher
 The whole tree	Der ganze Baum
 Is ready to join the club.	Würde dem Club beitreten.
-Gallery	Galerie
-Videos	Videos
-%d h %02d of play	%d h %02d Spielzeit
 End of normal time	Ende der regulären Spielzeit
 Half-time of extra time	Halbzeit der Verlängerung
 Tokyo	Tokio
@@ -1236,8 +1251,18 @@ Add and save	Hinzufügen und speichern
 Technique	Technik
 Physique	Physis
 Mystery	Mysterium
-Train	Trainieren
+Multiplayer team %d	Mehrspieler-Team %d
 Friendly matches won	Gewonnene Freundschaftsspiele
 Not met yet	Noch nicht getroffen
 Nobody has asked you for a friendly match yet.	Noch hat dich niemand zu einem Freundschaftsspiel eingeladen.
 Beaten: %d of %d	Besiegt: %d von %d
+Free place	Freier Platz
+New member	Neues Mitglied
+Your club	Dein Klub
+The club is full: choose who leaves	Der Klub ist voll: Wer geht?
+Cannot leave the club	Kann den Klub nicht verlassen
+Plays in your team	Spielt in deinem Team
+In the reserve	In der Reserve
+There is room in the club: nobody has to leave.	Im Klub ist Platz: Niemand muss gehen.
+Add to the club	In den Klub aufnehmen
+Refuse	Ablehnen

@@ -1162,6 +1162,25 @@ The game does not accept this name.	この名前は使えません。
 Type it on your keyboard.	キーボードで入力できます。
 Confirm	かくてい
 Capitals	大文字
+Level %d	レベル %d
+At their best	これがさいこう
+up to +%d	あと +%d まで
+This stat cannot go any higher.	この能力はもう上がりません。
+Hard training: dearer, it gives more.	きびしいトレーニング：ポイントは多いが、よくのびる。
+Train	トレーニングする
+Train %s's %s for %d?	%sをトレーニングしますか？（%s、%d）
+Gallery	ギャラリー
+Videos	ムービー
+%d h %02d of play	プレイ時間 %d時間%02d分
+In the team	チームにいる
+Recruitment	スカウト
+Nobody was found.	だれも見つからなかった。
+Recruit	スカウトする
+Find others	ほかの選手をさがす
+Change the search	さがしかたをかえる
+Already in the team	もうチームにいる
+Recruit %s for %d?	%sを%dでスカウトしますか？
+Find other players? These ones will no longer be on the list.	ほかの選手をさがしますか？　いまの選手はリストから消えます。
 Unknown player	まだ知らない選手
 The way is open	とおれる
 The way is closed	まだとおれない
@@ -1171,16 +1190,12 @@ Has left the club, and can come back.	チームを離れたが、また呼べる
 %d friendship points	ゆうじょうポイント %d
 Is already on the way.	もうすぐ来る。
 Not enough friendship points.	ゆうじょうポイントがたりない。
-Recruit	スカウト
 Relations	つながり
 Can join now: %d	スカウト可能: %d
 Recruit %s for %d friendship points?	%sをスカウトする？ ゆうじょうポイント: %d
 Closer	近くを見る
 The whole tree	全体を見る
 Is ready to join the club.	チームに入れる。
-Gallery	ギャラリー
-Videos	ムービー
-%d h %02d of play	プレイ時間 %d時間%02d分
 End of normal time	後半終了
 Half-time of extra time	延長ハーフタイム
 Tokyo	トウキョウ
@@ -1236,8 +1251,18 @@ Add and save	もらってセーブする
 Technique	テクニック
 Physique	フィジカル
 Mystery	ミステリー
-Train	トレーニング
+Multiplayer team %d	たいせんチーム%d
 Friendly matches won	勝ったれんしゅう試合
 Not met yet	まだ会っていない
 Nobody has asked you for a friendly match yet.	まだれんしゅう試合にさそわれていない。
 Beaten: %d of %d	勝利: %d / %d
+Free place	あき
+New member	あたらしいメンバー
+Your club	クラブのメンバー
+The club is full: choose who leaves	クラブがいっぱいです。だれをはずしますか
+Cannot leave the club	はずせません
+Plays in your team	チームのメンバー
+In the reserve	ひかえ
+There is room in the club: nobody has to leave.	クラブにあきがあります。だれもはずしません。
+Add to the club	クラブにいれる
+Refuse	ことわる

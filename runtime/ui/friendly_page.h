@@ -1,4 +1,4 @@
-// The friendly matches of IE1 as one page (native_friendly.h), in the look of theme.h: the whole tree of the teams, then
+// The friendly matches as one page (native_friendly.h), in the look of theme.h: the whole tree of the teams, then
 // the chosen match and who plays it. Included by ui.cpp only, after page_parts.h.
 
 int friendly_page(Config& config, SDL_Renderer* renderer, const FriendlyView& v, const PageMouse& mouse) {
@@ -13,20 +13,34 @@ int friendly_page(Config& config, SDL_Renderer* renderer, const FriendlyView& v,
     const float panel_bottom = f.H - 66 * fit, panel_top = panel_bottom - 168 * fit, top = 92 * fit, bottom = panel_top - 14 * fit;
 
     // The tree, at the size its closest teams allow.
-    int left = 9999, right = 0, high = 9999, low = 0, step = 9999, row = 9999;
+    int left = 9999, right = 0, high = 9999, low = 0, step = 9999;
+    std::vector<int> heights;
     for (const FriendlySpot& a : v.spots) {
         if (a.kind == FriendlyKind::None) continue;
         left = std::min(left, a.x), right = std::max(right, a.x), high = std::min(high, a.y), low = std::max(low, a.y);
-        for (const FriendlySpot& b : v.spots) {
-            if (a.kind == FriendlyKind::Start || b.kind == FriendlyKind::None || b.kind == FriendlyKind::Start) continue;
-            if (b.y == a.y && b.x > a.x) step = std::min(step, b.x - a.x);
-            if (b.y > a.y) row = std::min(row, b.y - a.y);
-        }
+        heights.push_back(a.y);
+        for (const FriendlySpot& b : v.spots)
+            if (a.kind != FriendlyKind::Start && b.kind != FriendlyKind::None && b.kind != FriendlyKind::Start && b.y == a.y && b.x > a.x) step = std::min(step, b.x - a.x);
     }
-    if (right <= left || low <= high || step > right || row > low) return f.end(v.dark);
-    const float name = 30 * fit, rows = float(low - high) / float(row), columns = float(right - left) / float(step);
-    const float side = std::min({104 * fit, (f.cw - 40 * fit) / (columns * 1.2f + 1), (bottom - top - name * (rows + 1)) / (rows + 1)});
-    const float wide = f.cw - side - 40 * fit, room_below = bottom - top - side - name, tall = std::min(room_below, side * rows * 3), first = top + (room_below - tall) / 2;
+    if (right <= left || low <= high || step > right) return f.end(v.dark);
+    std::sort(heights.begin(), heights.end());
+    int rows = 0;
+    for (size_t i = 1; i < heights.size(); i++) rows += heights[i] - heights[i - 1] > 20;  // some of IE2's are a little out of their row
+    const float name = 30 * fit, across = f.cw - 40 * fit, down = bottom - top - name;
+    auto fits = [&](float side) {
+        for (size_t i = 0; i < v.spots.size(); i++) {
+            for (size_t j = 0; j < i; j++) {
+                const FriendlySpot &a = v.spots[i], &b = v.spots[j];
+                if (a.kind == FriendlyKind::None || b.kind == FriendlyKind::None) continue;
+                const float x = (across - side) * float(std::abs(a.x - b.x)) / float(right - left), y = (down - side) * float(std::abs(a.y - b.y)) / float(low - high);
+                if (x < side * 1.2f && y < side + name) return false;
+            }
+        }
+        return true;
+    };
+    float side = 104 * fit;
+    while (side > 40 * fit && !fits(side)) side -= 2 * fit;
+    const float wide = across - side, room_below = down - side, tall = std::min(room_below, side * float(std::max(rows, 1)) * 3), first = top + (room_below - tall) / 2;
     auto center = [&](const FriendlySpot& s) {
         return ImVec2(x0 + 20 * fit + side / 2 + wide * float(s.x - left) / float(right - left), first + side / 2 + tall * float(s.y - high) / float(low - high));
     };
@@ -70,10 +84,11 @@ int friendly_page(Config& config, SDL_Renderer* renderer, const FriendlyView& v,
             if (!s.open) icon(dl, "lock", c, side * 0.3f, rgba(205, 220, 255), kTheme.plate_bottom, 0);
             const float room = std::min(wide * float(step) / float(right - left) - 8 * fit, side * 1.9f);
             const char* const word = s.kind == FriendlyKind::Chest ? L("Reward") : s.open ? s.name.c_str() : "";
-            const float cy = hi.y + name * 0.55f, w2 = *word ? std::min(text_size(g_fonts.heavy, 17, word).x, room) / 2 + U(5) : 0;
+            const float wide_as = text_size(g_fonts.heavy, 17, word).x;  // kit_text stops at half the size
+            const float cy = hi.y + name * 0.55f, w2 = *word ? std::min(wide_as, room) / 2 + U(5) : 0;
             const bool crossed = std::any_of(std::begin(s.links), std::end(s.links), [&](int to) { return to >= 0 && v.spots[size_t(to)].y > s.y && v.spots[size_t(to)].x == s.x; });
             if (w2 > 0 && crossed) dl->AddRectFilled(ImVec2(c.x - w2, cy - U(11)), ImVec2(c.x + w2, cy + U(11)), kTheme.ground, U(6));
-            kit_text(dl, g_fonts.heavy, 17, c.x - room / 2, cy, here ? kTheme.accent : s.open ? kTheme.title : kTheme.off_ink, word, room, 0.5f);
+            kit_text(dl, g_fonts.heavy, wide_as > 2 * room ? 34 * room / wide_as : 17, c.x - room / 2, cy, here ? kTheme.accent : s.open ? kTheme.title : kTheme.off_ink, word, room, 0.5f);
         }
         if (here || hover) outline(dl, ImVec2(lo.x - 2, lo.y - 2), ImVec2(hi.x + 2, hi.y + 2), kTheme.lean, here ? kTheme.on : kTheme.edge, U(3), -1, round);
         badge(s.rank, ImVec2(hi.x - U(5), hi.y - U(5)), std::min(U(15), side * 0.2f));
@@ -106,18 +121,25 @@ int friendly_page(Config& config, SDL_Renderer* renderer, const FriendlyView& v,
                 kit_text(dl, g_fonts.text, 20, words + column, cy, kTheme.ink, at.prizes[i].empty() ? "?????" : at.prizes[i].c_str(), room - column);
             }
         }
-        const char* const names[] = {L("Play with my team"), L("With the multiplayer team"), L("Together")};
-        const float gap = 8 * fit, half = (panel_bottom - panel_top - 2 * pad - gap) / 2, end = x1 - pad;
-        for (int i = 0; match && i < 3; i++) {
-            const float w = (end - ways - gap) / 2, y = panel_top + pad + (i ? half + gap : 0);
-            const ImVec2 lo(i == 2 ? ways + w + gap : ways, y), hi(i ? lo.x + w : end, y + half);
-            const bool on = i == v.way, hover = !on && !asked && kit_zone(lo, hi, kFriendlyWay + i);
-            if (on && !asked) kit_zone(lo, hi, kFriendlyWay + i);
-            theme_plate(dl, lo, hi, on ? Plate::Chosen : hover ? Plate::Hover : Plate::Normal);
-            const char* const note = i == 2 ? L("Two consoles") : "";
-            const float side_note = i == 2 ? std::min(text_size(g_fonts.label, 15, note).x, w * 0.4f) : 0;
-            if (i == 2) kit_text(dl, g_fonts.label, 15, hi.x - U(14) - side_note, (lo.y + hi.y) / 2, on ? kTheme.on_ink : kTheme.off_ink, note, side_note);
-            kit_text(dl, g_fonts.heavy, i ? 18.0f : 21.0f, lo.x + U(16), (lo.y + hi.y) / 2, on ? kTheme.on_ink : kTheme.title, names[i], hi.x - lo.x - U(32) - (side_note > 0 ? side_note + U(10) : 0));
+        // Ours, then the multiplayer's: IE1 has one team of it, under ours beside the two consoles; IE2 three, under both.
+        const float gap = 8 * fit, half = (panel_bottom - panel_top - 2 * pad - gap) / 2, end = x1 - pad, all = end - ways;
+        const int together = v.teams + 1;
+        const bool one = v.teams == 1;
+        for (int i = 0; match && i <= together; i++) {
+            const bool upper = i == 0 || (i == together && !one);
+            const float w = one ? (i ? (all - gap) / 2 : all) : upper ? (all - gap) / 2 : (all - gap * float(v.teams - 1)) / float(v.teams);
+            const int column = i == together ? 1 : i ? i - 1 : 0;
+            const ImVec2 lo(ways + (w + gap) * float(column), panel_top + pad + (upper ? 0 : half + gap)), hi(lo.x + w, lo.y + half);
+            const bool mine = i == v.way || (v.with && i == together), off = v.with && i == 0, hover = !mine && !off && !asked && kit_zone(lo, hi, kFriendlyWay + i);
+            if (mine && !asked) kit_zone(lo, hi, kFriendlyWay + i);
+            theme_plate(dl, lo, hi, mine ? Plate::Chosen : off ? Plate::Off : hover ? Plate::Hover : Plate::Normal);
+            const char* const note = i == together ? L("Two consoles") : "";
+            const float side_note = *note ? std::min(text_size(g_fonts.label, 15, note).x, w * 0.4f) : 0;
+            if (*note) kit_text(dl, g_fonts.label, 15, hi.x - U(14) - side_note, (lo.y + hi.y) / 2, mine ? kTheme.on_ink : kTheme.off_ink, note, side_note);
+            char team[64];
+            std::snprintf(team, sizeof team, L("Multiplayer team %d"), i);
+            const char* const words_here = i == 0 ? L("Play with my team") : i == together ? L("Together") : one ? L("With the multiplayer team") : team;
+            kit_text(dl, g_fonts.heavy, i ? 18.0f : 21.0f, lo.x + U(16), (lo.y + hi.y) / 2, mine ? kTheme.on_ink : off ? kTheme.off_ink : kTheme.title, words_here, w - U(32) - (side_note > 0 ? side_note + U(10) : 0));
         }
     }
 
@@ -132,7 +154,7 @@ int friendly_page(Config& config, SDL_Renderer* renderer, const FriendlyView& v,
             default: text = L("The game will be saved. Go on?"); break;
         }
         KitAnswers answers{kFriendlyYes, kFriendlyNo, -1};
-        if (v.word != FriendlyWord::Save) answers = {-1, -1, kFriendlyOk};
+        if (v.word != FriendlyWord::Save) answers = {-1, -1, kFriendlyOk, !v.wait};
         dl->AddRectFilled(ImVec2(0, 0), ImVec2(f.W, f.H), faded(kTheme.ground, 0.5f));
         kit_question(dl, text, v.yes, answers, ImVec2(f.W / 2, (top + bottom) / 2), f.cw * 0.6f);
     } else {

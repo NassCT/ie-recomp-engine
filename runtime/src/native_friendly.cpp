@@ -1,6 +1,6 @@
-// The page of IE1's friendly matches (native_friendly.h). Like the shirts' page it does not take the place of the cartridge's
-// scenes: the tree (overlay 32), then who plays (overlay 34). It reads their objects, answers their two questions that
-// only ask again, and gives them the buttons. IE2 has no such screen.
+// The page of the friendly matches (native_friendly.h). Like the shirts' page it does not take the place of the cartridge's
+// scenes: the tree (overlay 32 of IE1, 37 of IE2), then who plays (34, 39). It reads their objects, answers their two
+// questions that only ask again, and gives them the buttons.
 // What it shares with the other pages is native_game.h, docs/features/NATIVE-SCREENS.md.
 #include <ntr/native_friendly.h>
 
@@ -17,32 +17,43 @@ namespace ntr {
 
 using namespace native;
 
-#if NTR_BP_GAME == 1
-
 namespace {
 
 // The tables of functions of the scenes: the small screen's, there from the first to the last, and the two of the large one.
-constexpr uint32_t kTop = moved(0x021716E0u), kTree = moved(0x0216B560u), kChoice = moved(0x02168044u);
-constexpr uint32_t kTap = moved(0x02169C60u);     // (tree, spot): as the stylus on it
-constexpr uint32_t kScroll = moved(0x02169D48u);  // (tree, screen, 0): the arrows only work on the screen shown
-constexpr uint32_t kRoute = moved(0x020C4B98u), kProgress = moved(0x020CB644u);
+constexpr uint32_t kTop = per_game(0x021716E0u, 0x02174E00u), kTree = per_game(0x0216B560u, 0x0216E6C4u), kChoice = per_game(0x02168044u, 0x0216BAE8u);
+constexpr uint32_t kTap = per_game(0x02169C60u, 0x0216CE18u);     // (tree, spot): as the stylus on it
+constexpr uint32_t kScroll = per_game(0x02169D48u, 0x0216CF00u);  // (tree, screen, 0): the arrows only work on the screen shown
+constexpr uint32_t kRoute = per_game(0x020C4B98u, 0x020C456Cu), kProgress = per_game(0x020CB644u, 0x020CAD8Cu);
 constexpr uint32_t kProgressSize = 0x54, kKnown = 0x44, kOpen = 0x4C;  // a word for each number, then two sets of 64 bits by spot
-constexpr uint32_t kRoutes = 2;
+constexpr uint32_t kRoutes = kIe1 ? 2 : 5;
+constexpr uint32_t kGameCode = 0x027FFE0Cu;  // BEE. is Firestorm, BEB. Blizzard
 
 constexpr uint32_t kReady = 5;  // of a scene's state: it takes the buttons
-// The tree: its state, what it asks (1 leave? 2 play? 3 a prize), the answer (0 yes), the spot, the screen shown, what it closes for (1: the field).
-constexpr uint32_t kTreeState = 0x60, kTreeMode = 0x64, kTreeAnswer = 0x278, kTreeSpot = 0x3E7, kTreeScreen = 0x3E8, kTreeEnd = 0x15B4;
-// Who plays: its state, what it says (1 start? 2 it cannot, 3 save?), the answer, the way, what it closes for (1: the tree), why it cannot.
-constexpr uint32_t kChoiceState = 0x08, kChoiceMode = 0x0C, kAnswer = 0x110, kChoiceEnd = 0x1C8, kWay = 0x1CC, kWhy = 0x1D8;
+// The tree: its state, what it asks (1 leave? 2 play? 3 a prize), the answer (0 yes), the spot, the screen shown, what it closes for (1: the field),
+// whether the tune of a prize still plays.
+constexpr uint32_t kTreeState = 0x60, kTreeMode = 0x64, kTreeAnswer = kIe1 ? 0x278 : 0x274, kTreeSpot = kIe1 ? 0x3E7 : 0x3E3,
+                   kTreeScreen = kIe1 ? 0x3E8 : 0x3E4, kTreeEnd = kIe1 ? 0x15B4 : 0x131C, kTune = kIe1 ? 0x15BC : 0x1324;
+// Who plays: its state, what it says (1 start? 2 it cannot, 3 save? 4, IE2: together, with which team?), the answer, the way,
+// what it closes for (1: the tree), why it cannot, the team of 4 (3: none).
+constexpr uint32_t kChoiceState = 0x08, kChoiceMode = 0x0C, kAnswer = kIe1 ? 0x110 : 0x134, kChoiceEnd = kIe1 ? 0x1C8 : 0x1EC, kWay = kIe1 ? 0x1CC : 0x1F0,
+                   kWhy = kIe1 ? 0x1D8 : 0x1FC, kWithTeam = 0x200;
 constexpr uint32_t kTopSpot = 0x0E;
 constexpr uint16_t kFirstPrize = 0x1000, kSecondPrize = 0x800;  // of a chest's word: taken
-constexpr uint16_t kShoulders = 0x300;
 constexpr uint32_t kSoundMove = 8;
-constexpr int kWays = int(FriendlyWay::kCount);
+constexpr int kTeams = kIe1 ? 1 : 3, kTogether = kTeams + 1, kWays = kTogether + 1;  // of the multiplayer; the ways: ours, these, two consoles
 
-// A line of PracticeGame<route>.dat; the tree has a copy of it.
-constexpr size_t kSpotLine = 92, kSpots = 33;
-constexpr const char* kRouteFile[kRoutes] = {"/data_iz/logic/" NTR_LANGUAGE "/PracticeGame0.dat", "/data_iz/logic/" NTR_LANGUAGE "/PracticeGame1.dat"};
+// A line of the route's file; the tree has a copy of it.
+constexpr size_t kSpotLine = kIe1 ? 92 : 72, kSpots = 33, kSecondItem = kIe1 ? 0x2E : 0x24, kLinks = kIe1 ? 0x52 : 0x3E, kAsks = kIe1 ? 0x5B : 0x47;
+#define NTR_ROUTE "/data_iz/logic/" NTR_LANGUAGE "/PracticeGame"
+constexpr const char* kRouteFile[2][5] = {
+    {NTR_ROUTE "0F.dat", NTR_ROUTE "1F.dat", NTR_ROUTE "2F.dat", NTR_ROUTE "3F.dat", NTR_ROUTE "4F.dat"},
+    {NTR_ROUTE "0B.dat", NTR_ROUTE "1B.dat", NTR_ROUTE "2B.dat", NTR_ROUTE "3B.dat", NTR_ROUTE "4B.dat"},
+};
+constexpr const char* kFirstGame[2] = {NTR_ROUTE "0.dat", NTR_ROUTE "1.dat"};
+const char* route_file() {
+    const uint32_t route = rd8(kRoute);
+    return kIe1 ? kFirstGame[route & 1] : kRouteFile[rd8(kGameCode + 2) == 'B'][route];
+}
 
 int g_frames = 0, g_leaving = 0;  // of the picture only
 int g_way = -1, g_spot = -1;      // clicked, for when the scene that takes it is there
@@ -56,7 +67,7 @@ uint32_t tree() { return object(0, kTree); }
 uint32_t choice() { return object(0, kChoice); }
 
 std::optional<Line> spot_line(uint32_t spot) {
-    const std::optional<Line> l = spot < kSpots ? cartridge_line(kRouteFile[rd8(kRoute)], kSpotLine, spot) : std::nullopt;
+    const std::optional<Line> l = spot < kSpots ? cartridge_line(route_file(), kSpotLine, spot) : std::nullopt;
     return l && l->u8(0) <= 2 && l->u8(1) < 2 ? l : std::nullopt;
 }
 uint32_t progress() { return kProgress + kProgressSize * rd8(kRoute); }
@@ -92,7 +103,7 @@ uint16_t tree_keys(const Game& game, uint32_t scene, uint16_t pressed, int area)
         return kA;
     }
     if (mode == 3) return area == kFriendlyOk || pressed & (kA | kB) ? kA : 0;
-    if (const int spot = std::exchange(g_spot, -1); spot >= 0) choose(game, scene, uint32_t(spot));
+    if (const int spot = std::exchange(g_spot, -1); spot >= 0 && spot != rd8(scene + kTreeSpot)) choose(game, scene, uint32_t(spot));
     if (pressed || area >= 0) g_way = -1;
     if (area == kFriendlyBack) return kB;
     if (area >= kFriendlyWay && area < kFriendlyWay + kWays) {
@@ -104,7 +115,7 @@ uint16_t tree_keys(const Game& game, uint32_t scene, uint16_t pressed, int area)
         choose(game, scene, uint32_t(area - kFriendlySpot));
         return 0;
     }
-    return pressed & ~kShoulders;  // they turn the DS screen's two halves
+    return pressed;
 }
 
 uint16_t choice_keys(const Game& game, uint32_t scene, uint16_t pressed, int area) {
@@ -120,12 +131,31 @@ uint16_t choice_keys(const Game& game, uint32_t scene, uint16_t pressed, int are
         if (area == kFriendlyYes) wr32(scene + kAnswer, 0);
         return area == kFriendlyYes ? uint16_t(kA) : area == kFriendlyNo ? uint16_t(kB) : pressed;
     }
+    if (mode == 4) {
+        const uint32_t with = std::min(rd32(scene + kWithTeam), uint32_t(kTeams - 1));
+        if (rd32(scene + kWithTeam) != with) wr32(scene + kWithTeam, with);
+        const int clicked = area - kFriendlyWay - 1;
+        if (clicked >= 0 && clicked < kTeams) {
+            wr32(scene + kWithTeam, uint32_t(clicked));
+            return kA;
+        }
+        if (area == kFriendlyBack || (area >= 0 && area != kFriendlyWay + kTogether)) return kB;
+        const uint32_t to = pressed & kLeft && with ? with - 1 : pressed & kRight && with + 1 < uint32_t(kTeams) ? with + 1 : with;
+        if (to != with) {
+            wr32(scene + kWithTeam, to);
+            sound(game, kSoundMove);
+        }
+        return pressed & (kA | kB);
+    }
     if (pressed || area >= 0) g_way = -1;
     if (g_way >= 0) {  // until the scene takes it: it does not while it opens
         wr32(scene + kWay, uint32_t(g_way));
         return kA;
     }
-    if (area == kFriendlyBack) return kB;
+    if (area == kFriendlyBack || pressed & kB) {
+        g_spot = rd8(top() + kTopSpot);  // IE2's tree opens on its start again
+        return kB;
+    }
     if (area >= kFriendlyWay && area < kFriendlyWay + kWays) {
         wr32(scene + kWay, uint32_t(area - kFriendlyWay));
         return kA;
@@ -134,18 +164,26 @@ uint16_t choice_keys(const Game& game, uint32_t scene, uint16_t pressed, int are
         g_spot = area - kFriendlySpot;
         return kB;
     }
-    // One large button over two small ones.
     const uint32_t way = rd32(scene + kWay);
     uint32_t next = way;
-    if (pressed & kUp) next = 0;
-    else if (pressed & kDown) next = way ? way : 1;
-    else if (pressed & kLeft) next = way == 2 ? 1 : way;
-    else if (pressed & kRight) next = way == 1 ? 2 : way;
+    if (kIe1) {  // one large button over two small ones
+        if (pressed & kUp) next = 0;
+        else if (pressed & kDown) next = way ? way : 1;
+        else if (pressed & kLeft) next = way == 2 ? 1 : way;
+        else if (pressed & kRight) next = way == 1 ? 2 : way;
+    } else if (way == 0 || way == uint32_t(kTogether)) {  // ours and together, over the three teams
+        if (pressed & kDown) next = way ? uint32_t(kTeams) : 1;
+        else if (pressed & (kLeft | kRight)) next = pressed & kLeft ? 0 : uint32_t(kTogether);
+    } else {
+        if (pressed & kUp) next = way == uint32_t(kTeams) ? uint32_t(kTogether) : 0;
+        else if (pressed & kLeft) next = std::max(way - 1, 1u);
+        else if (pressed & kRight) next = std::min(way + 1, uint32_t(kTeams));
+    }
     if (next != way) {
         wr32(scene + kWay, next);
         sound(game, kSoundMove);
     }
-    return pressed & (kA | kB);
+    return pressed & kA;
 }
 
 }  // namespace
@@ -180,7 +218,8 @@ bool native_friendly_view(FriendlyView& v) {
     v.ready = true;
     v.dark = darkness(g_frames, g_leaving);
     v.spot = std::min(int(first ? rd8(first + kTreeSpot) : rd8(top() + kTopSpot)), int(kSpots) - 1);
-    v.summit = rd8(kRoute) == 1;
+    v.summit = kIe1 && rd8(kRoute) == 1;
+    v.teams = kTeams;
     v.spots.resize(kSpots);
     for (uint32_t i = 0; i < kSpots; i++) {
         const std::optional<Line> l = spot_line(i);
@@ -192,7 +231,7 @@ bool native_friendly_view(FriendlyView& v) {
         s.x = l->u16(4) + 256 * l->u8(1), s.y = l->u16(6);
         s.known = in_set(kKnown, i), s.open = s.known && in_set(kOpen, i);
         for (size_t n = 0; n < std::size(s.links); n++) {
-            const int to = int16_t(l->u16(0x52 + 2 * n));
+            const int to = int16_t(l->u16(kLinks + 2 * n));
             s.links[n] = to >= 0 && spot_line(uint32_t(to)) ? to : -1;
         }
         if (s.kind == FriendlyKind::Match) {
@@ -202,39 +241,31 @@ bool native_friendly_view(FriendlyView& v) {
             if (s.known) crest(who, s.crest, false);
         } else if (s.kind == FriendlyKind::Chest) {
             if (word & kFirstPrize) s.prizes[0] = item_name(who);
-            if (word & kSecondPrize) s.prizes[1] = item_name(uint32_t(l->u16(46)));
+            if (word & kSecondPrize) s.prizes[1] = item_name(uint32_t(l->u16(kSecondItem)));
         }
     }
     const std::optional<Line> here = spot_line(uint32_t(v.spot));
     if (!here) return true;
-    if (const std::optional<Line> asks = cartridge_line("/data_iz/logic/" NTR_LANGUAGE "/ClearCondition.dat", 81, size_t(here->u8(0x5B)))) {
+    if (const std::optional<Line> asks = cartridge_line("/data_iz/logic/" NTR_LANGUAGE "/ClearCondition.dat", 81, size_t(here->u8(kAsks)))) {
         v.condition = asks->text(1, 80);
         std::replace(v.condition.begin(), v.condition.end(), '\n', ' ');
     }
     if (first && rd32(first + kTreeState) >= kReady && rd32(first + kTreeMode) == 3) {
-        v.word = FriendlyWord::Prize;
-        v.prize = item_name(uint32_t(here->u16(word_of(*here) & kFirstPrize ? 46 : 10)));
+        v.word = FriendlyWord::Prize, v.wait = rd8(first + kTune);
+        v.prize = item_name(uint32_t(here->u16(word_of(*here) & kFirstPrize ? kSecondItem : size_t(10))));
     }
     if (second) {
         v.way = std::clamp(int(rd32(second + kWay)), 0, kWays - 1);
         const uint32_t mode = rd32(second + kChoiceState) >= kReady ? rd32(second + kChoiceMode) : 0;
         constexpr FriendlyWord kWhys[4] = {FriendlyWord::Condition, FriendlyWord::MultiEmpty, FriendlyWord::MultiCrest, FriendlyWord::TooFew};
         if (mode == 2) v.word = kWhys[rd8(second + kWhy) & 3];
+        if (mode == 4) v.with = true, v.way = 1 + std::min(int(rd32(second + kWithTeam)), kTeams - 1);
         if (mode == 3) v.word = FriendlyWord::Save, v.yes = rd32(second + kAnswer) == 0;
     }
     return true;
 }
 
 #else
-
-void native::friendly_forget() {}
-uint16_t native::friendly_frame(const Game&, uint16_t pressed, int) { return pressed; }
-
-#endif
-
-#endif
-
-#if !defined(NTR_NATIVE_SCREENS) || NTR_BP_GAME != 1
 
 bool native_friendly_view(FriendlyView&) { return false; }
 bool native_friendly_open() { return false; }

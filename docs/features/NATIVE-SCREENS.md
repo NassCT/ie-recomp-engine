@@ -2,7 +2,7 @@
 
 A screen of the game drawn as **one page of the window**, at its real resolution, instead of two enlarged 256 × 192
 pictures: the team's **Players**, **Items**, **Equipment**, **Techniques** and **Formation** screens, the **players
-index**, the **blog**, the **shirts**, the **shops**, the **name entry**, the **title's menu** its **gallery** and its **extras**, and the **map to travel by** of IE1 and IE2, the **tournament** and the **friendly matches** of IE1, and the **records** and the **index of
+index**, the **blog**, the **shirts**, the **shops**, the **training spots**, the **players found** to recruit, the **name entry**, the **title's menu**, its **gallery** and its **extras**, the **friendly matches** and the **map to travel by** of IE1 and IE2, the **tournament** and the **friendly matches** of IE1, and the **records** and the **index of
 techniques** of IE2 (European cartridges).
 
 Off by default: Pause › Display › Advanced › « New screens (test) », at once and without a restart (`native_screens` under
@@ -289,8 +289,56 @@ the event's command puts them. Putting a thing on from the shop is IE2's, which 
 in both games and never asks. Rules: `shop_rules.h`; page: `native_shop.cpp`, `shop_page.h`.
 
 `tools/bot/shop_compare.py` opens shops from the field without their clerk and makes the same random deals on the page
-and on the DS screens: 1196 states of chapters 4 and 10 of IE1, 6 and 10 of IE2, no difference. After a "No" the page keeps the
+and on the DS screens: 1196 states of chapters 4 and 10 of IE1 and 6 and 10 of IE2. After a "No" the page keeps the
 amount, where the DS goes back to one.
+
+## The training spots
+
+A spot that trains a stat opens two screens: who trains (overlay 50 in IE1, 55 in IE2, scene 0x6C), then, after the
+scene, what it gave (49 and 54, scene 0x6B). The first page shows for each of the team the spot's stat, what training can
+still add to it and the price; the DS screen only has names and levels, and says that a player cannot go further once they
+are chosen. The second shows the seven stats before and after: past a player's total, one stat goes up at the cost of another.
+
+| To | Mouse and keyboard | Buttons of the DS |
+|---|---|---|
+| choose who trains | click, then "Yes" | the arrows, A |
+| leave without training | "Leave" | B |
+
+The spot is the scene's argument: 1 to 7 a stat each, in the sheet's order, 8 to 14 the same ones, dearer. The prices and
+the gains are in `TokkunData.dat`: lines of twenty numbers, one for each time the player has trained (`train_rules.h`). The
+game's library says what a player can still gain and trains them (`kStatRoom`, `kRaiseStat`); one of three gains is drawn,
+at 70, 20 and 10 %. As on the DS the training is done while the second screen opens: the page keeps the two entries it
+changes (the player, and their other form), puts them back when the DS screens are asked for while it is open, and the DS
+screen trains in its turn. Page: `native_train.cpp`, `train_page.h`.
+
+`tools/bot/train_compare.py` opens the two scenes from the field and trains the same random players on the page and on the
+DS screens: 384 states of chapters 4 and 10 of IE1 and 6 and 10 of IE2, no difference (chapter 6 has Shawn in his second form).
+
+## The players found: recruiting and transfers
+
+The two screens that list who a search found (scenes 0x86 and 0x89: overlays 35 with 75 and 19 with 70 in IE1, 40 with 82
+and 19 with 75 in IE2). One page for both: up to five players with their level and what they ask for, and the whole sheet
+of the one shown. The screens where the conditions are chosen (0x85, 0x88) are still the cartridge's.
+
+| To do | Mouse | Keys (DS buttons) |
+| --- | --- | --- |
+| look at a player | click | the arrows |
+| recruit | click the player shown, then "Yes" | A, A |
+| others, with the same conditions | "Find others", then "Yes" | Y, A |
+| other conditions | "Change the search" | X |
+| leave | "Leave" | B |
+
+The game finds the players and keeps the list. As the DS screen does, the page puts them on the other side's team while it
+shows them, at the level of their line in `ScoutData.dat` or `HeadhuntData.dat`, and takes them away as it closes. IE2
+gives those who left our team their own level and techniques back. Whoever is recruited is paid for once the page has
+closed, so the DS screens can be asked for at any time before. Page: `native_scout.cpp`, `scout_rules.h`, `scout_page.h`.
+
+Once something is chosen, whoever found the players has a last word: the page stays, without its buttons, with our dialogue
+box over it (a click goes on, like A), until the story darkens the screen as it does over the DS one. Where nobody speaks
+it closes by itself after a second. The DS screens are lit under the page for that: the box is as dark as they are.
+
+`tools/bot/scout_compare.py` makes the same searches with the same luck on the page and on the DS screens. 192 states,
+no difference.
 
 ## The players index
 
@@ -421,22 +469,30 @@ the scene's place: only the cartridge's scene can draw the player in 3D, so it g
 
 ## The friendly matches
 
-`native_friendly.cpp`, IE1 only: the tree of the teams (scene 0x8A, overlay 32) then who plays (scene 0x8E, overlay 34), on one
-page. As for the shirts, the cartridge's scenes go on running under it; the small screen's object (overlay 74) is there from
-the first to the last, so the page is over both and over the change between them.
+`native_friendly.cpp`: the tree of the teams (scene 0x8A, overlay 32 of IE1, 37 of IE2) then who plays (scene 0x8E, overlays 34
+and 39), on one page. As for the shirts, the cartridge's scenes go on running under it; the small screen's object (overlays 74 and
+81) is there from the first to the last, so the page is over both and over the change between them.
 
 - **Where it opens.** On the first open match not won yet, else on the first open one: the DS opens on the start of the tree, where
-  there is nothing to do.
-- **What it reads.** The tree itself in the cartridge, `PracticeGame0.dat` (Friendly matches) and `PracticeGame1.dat` (Summit
+  there is nothing to do. Back from who plays, on the team it was on: IE2 would go to the start again.
+- **What it reads.** On IE1, the tree itself in the cartridge, `PracticeGame0.dat` (Friendly matches) and `PracticeGame1.dat` (Summit
   matches), 34 lines of 92 bytes: kind and half (+0: start, match, chest), number (+2), place on the DS screen (+4, +6), team or
   first prize (+0x0A), second prize (+0x2E), four links (+0x52), condition (+0x5B, a line of `ClearCondition.dat`). The
   progress, 0x54 bytes a tree (`kProgress`): a word a number (match: rank in bits 2 to 4, 1 B, 2 A, 3 S, and the wins above;
   chest: 0x1000 and 0x800 for the prizes taken, what was reached above), then which spots are known and which can be chosen.
+- **IE2** has five trees (0x020C456C: which one), in `PracticeGame0F.dat` to `4F.dat` for Firestorm and `0B.dat` to `4B.dat` for
+  Blizzard, with lines of 72 bytes (second prize +0x24, links +0x3E, condition +0x47). One page draws them all, whatever their
+  shape. It has three multiplayer teams: who plays has five ways (0 ours, 1 to 3 these, 4 two consoles), and two consoles
+  then ask which team (mode 4).
 - **What it does.** The buttons go to the scenes; a click on a team calls the stylus's routine, then turns the DS screen to
   that team's half, without which the arrows no longer work. « Leave? », « Play the match? » and « Start? » are answered at once:
   the page has a button for each.
-- **What it says itself.** A prize, a match that cannot start (its condition, the multiplayer team, fewer than eleven
+- **What it says itself.** A prize (its OK waits for the end of the tune, as the cartridge does), a match that cannot start (its condition, the multiplayer team, fewer than eleven
   players), and the save before a match with two consoles.
+
+On IE2, seen in the French Firestorm: the trees, a match started from M. Veteran in the caravan and the way back to him, the
+prizes (with a progress written in memory) and the refusal of an empty multiplayer team. The team asked for two consoles and
+the save before the match were not seen.
 
 ## The friendly matches won (IE2)
 
@@ -452,6 +508,28 @@ beaten, and the teams of the chosen one, that the DS only has in the tree. IE1 h
 Counted as the DS screen with the same progress written in memory on both (1, 4, 7, 10 and 12 wins); the known teams are those of the DS's tree.
 
 Its parts: `native_tally.cpp`, `native_tally.h` and `tally_page.h`.
+
+## The new member
+
+`native_join.cpp`, scene 0x61 (overlay 45 of IE1, 50 of IE2), « Ajout de membre »: the scripts open it when a player joins (order 6
+of their 0x307E). As for the shirts, the cartridge's scene goes on running under the page.
+
+- **Who joins**, their number and level: 0x5BF4 after the game's flags (0x020D4280, 0x020D3B60). The scene puts them on the other
+  side for as long as it is open, which is where their sheet is read.
+- **The scene**, the same in both games: its state (+0x0C: 6 takes the buttons), what it shows (+0x10: 0 the list, 1 « exclude this
+  member? », 2 « refuse the new one? », 3 its first words), the members (+0x40, 0x3C bytes each: +0x20 level, +0x24 number, +0x34 flags;
+  how many at +0x3E20), the page of eight and the line (+0x3E94, +0x3F58), the two answers (+0x3F7C, +0x3FA0: 1 yes), and a byte that
+  says the new member cannot be refused (+0x3E2C, the story's variable 0x28).
+- **What the page does.** It writes the cursor and the answer, then gives A or B: who comes, who leaves, the techniques known and
+  what the story learns are the scene's. The free place is the empty line after the last member; with a hundred members there is
+  none. Who has one of the flags 0x14A0 cannot be replaced.
+- **What it adds.** Everything of the new member at once (the DS has two pages of it), and their stats beside those of the member
+  under the cursor. The first words of the DS screen are left out.
+
+`tools/bot/join_compare.py` makes players join on both (add, replace, refuse, change one's mind, a member who cannot leave, a full
+club with `--full`) and compares the roster, the team and the save's state.
+
+Its parts: `native_join.cpp`, `native_join.h` and `join_page.h`.
 
 ## The name entry
 

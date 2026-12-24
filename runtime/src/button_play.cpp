@@ -158,7 +158,7 @@ constexpr uint32_t kPressedAt = 0x24, kPressedNow = 3;  // the play screen's tou
 #else
 constexpr uint32_t kPlaceFree = 9, kPlaceText = 7, kPlaceTextDone = 8,
                    kPlaceReady = 0xB;  // « Début » pressed, waiting for the other console
-constexpr int kAreaTimeout = 0x10, kAreaShoot = 0x11, kAreaGoalBack = 0x15, kAreaGoalReplay = 0x16, kCellFirst = 0x1E, kCellLast = 0x22;
+constexpr int kAreaTimeout = 0x10, kAreaShoot = 0x11, kAreaGoalReplay = 0x15, kAreaGoalBack = 0x16, kCellFirst = 0x1E, kCellLast = 0x22;
 constexpr int kSlots = 32;
 constexpr uint32_t kPlayerSize = 0xFC, kActionAt = 0x1C, kCameraStep = 4, kPressedAt = 0x28, kPressedNow = 4;
 #endif
@@ -797,7 +797,7 @@ bool choose(uint16_t pressed, bool aimed, double dx, double dy, uint32_t play) {
     const Area* techniques = match ? find_area(list, n, kAreaTechniques) : nullptr;
     const Area* back = match ? find_area(list, n, kAreaBack) : nullptr;
     const Area* ok = match ? find_area(list, n, kAreaOk) : nullptr;
-    // After a goal: back to the match first (the Japanese IE1 lists the replay above it).
+    // After a goal: back to the match first, though the game lists the replay above it.
     if (match && state == kStateGoal) ok = find_area(list, n, kAreaGoalBack);
     const Area* chosen = key == g_choices_key ? find_area(list, n, g_choice) : nullptr;
     if (!chosen) {  // new areas: OK, the first command, the middle cell

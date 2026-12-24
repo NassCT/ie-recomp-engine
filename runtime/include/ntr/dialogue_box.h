@@ -43,7 +43,9 @@ struct DialogueView {
 void dialogue_view_frame(bool on, bool jumped);
 void dialogue_view_install_hooks();  // with the native mods', before the game runs
 // What the box shows in the last 3D picture; false when it is closed, or its layout is not known (another game).
-// The pictures belong to the reader, until the next call.
-bool dialogue_view(DialogueView& out);
+// The pictures belong to the reader, until the next call. `page`: the box is drawn over one of our pages, where the game
+// draws neither the name nor the letters: they are read from its memory alone.
+bool dialogue_view(DialogueView& out, bool page = false);
+bool dialogue_open();  // in the game's memory, with or without a window
 
 }  // namespace ntr

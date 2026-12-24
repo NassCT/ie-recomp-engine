@@ -1161,6 +1161,25 @@ The game does not accept this name.	Le jeu n'accepte pas ce nom.
 Type it on your keyboard.	Écris-le au clavier.
 Confirm	Valider
 Capitals	Majuscules
+Level %d	Niveau %d
+At their best	Au maximum
+up to +%d	jusqu'à +%d
+This stat cannot go any higher.	Cette capacité ne peut plus monter.
+Hard training: dearer, it gives more.	Exercice intensif : plus cher, il rapporte plus.
+Train	Entraîner
+Train %s's %s for %d?	Entraîner %s (%s) pour %d ?
+Gallery	Galerie
+Videos	Vidéos
+%d h %02d of play	%d h %02d de jeu
+In the team	Dans l'équipe
+Recruitment	Recrutement
+Nobody was found.	Personne n'a été trouvé.
+Recruit	Recruter
+Find others	En chercher d'autres
+Change the search	Changer la recherche
+Already in the team	Déjà dans l'équipe
+Recruit %s for %d?	Recruter %s pour %d ?
+Find other players? These ones will no longer be on the list.	Chercher d'autres joueurs ? Ceux-ci ne seront plus dans la liste.
 Unknown player	Joueur inconnu
 The way is open	La voie est ouverte
 The way is closed	La voie est fermée
@@ -1170,16 +1189,12 @@ Has left the club, and can come back.	A quitté le club et peut revenir.
 %d friendship points	%d points d'amitié
 Is already on the way.	Arrive déjà.
 Not enough friendship points.	Pas assez de points d'amitié.
-Recruit	Recruter
 Relations	Relations
 Can join now: %d	Disponibles : %d
 Recruit %s for %d friendship points?	Recruter %s pour %d points d'amitié ?
 Closer	De plus près
 The whole tree	Tout l'arbre
 Is ready to join the club.	Peut rejoindre le club.
-Gallery	Galerie
-Videos	Vidéos
-%d h %02d of play	%d h %02d de jeu
 End of normal time	Fin du temps réglementaire
 Half-time of extra time	Mi-temps des prolongations
 Tokyo	Tokyo
@@ -1235,8 +1250,18 @@ Add and save	Ajouter et sauvegarder
 Technique	Technique
 Physique	Physique
 Mystery	Mystère
-Train	S'entraîner
+Multiplayer team %d	Équipe multi %d
 Friendly matches won	Matchs amicaux gagnés
 Not met yet	Pas encore rencontré
 Nobody has asked you for a friendly match yet.	Personne ne t'a encore proposé de match amical.
 Beaten: %d of %d	Battues : %d sur %d
+Free place	Place libre
+New member	Nouveau membre
+Your club	Votre club
+The club is full: choose who leaves	Le club est plein : choisissez qui part
+Cannot leave the club	Ne peut pas quitter le club
+Plays in your team	Joue dans votre équipe
+In the reserve	Dans la réserve
+There is room in the club: nobody has to leave.	Il y a de la place dans le club : personne ne doit partir.
+Add to the club	Ajouter au club
+Refuse	Refuser

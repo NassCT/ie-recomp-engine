@@ -57,6 +57,12 @@ class SourceTest(unittest.TestCase):
             self.assertIn(f"#define NTR_BP_GAME {table}\n", text, game)
             self.assertIn(f"#define NTR_BP_SHIFT {shift}\n", text, game)
 
+    def test_after_a_goal_a_goes_back_to_the_match(self):
+        # The game lists the replay first: seen in both European games, A showed it again and again.
+        text = (SRC / "button_play.cpp").read_text(encoding="utf-8")
+        self.assertIn("kAreaGoalReplay = 0x15, kAreaGoalBack = 0x16", text)
+        self.assertIn("kAreaGoalBack = 0xF, kAreaGoalReplay = 0xE", text)
+
     def test_text_speed_setting(self):
         self.assertIn("text_speed = game", (SRC / "config.cpp").read_text(encoding="utf-8"))
         ui = (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8")

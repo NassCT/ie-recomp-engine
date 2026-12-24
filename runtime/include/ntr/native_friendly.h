@@ -1,4 +1,4 @@
-// The friendly matches of IE1 ("Matchs amicaux") as one page of the window (native_page.h): the whole tree of the teams, and
+// The friendly matches ("Matchs amicaux") as one page of the window (native_page.h): the whole tree of the teams, and
 // how to play the chosen match. The cartridge's two screens go on running under it, one after the other, and do what the
 // buttons ask. The game's side is native_friendly.cpp, the drawing runtime/ui/friendly_page.h.
 #pragma once
@@ -13,7 +13,6 @@ namespace ntr {
 
 enum FriendlyArea : int { kFriendlyBack = 1, kFriendlyOk, kFriendlyYes, kFriendlyNo, kFriendlyWay = 0x10, kFriendlySpot = 0x100 };
 enum class FriendlyKind { None, Start, Match, Chest };
-enum class FriendlyWay { Ours, Multi, Together, kCount };  // who plays, in the cartridge's order
 // What the cartridge says over the page: a prize, a match that cannot start, or a question.
 enum class FriendlyWord { None, Prize, Condition, MultiEmpty, MultiCrest, TooFew, Save };
 
@@ -36,10 +35,13 @@ struct FriendlyView {
     std::vector<FriendlySpot> spots;
     int spot = 0;           // under the cursor
     std::string condition;  // what the match asks for
-    int way = -1;           // FriendlyWay, -1: still choosing the match
+    int teams = 1;          // of the multiplayer, three in IE2
+    int way = -1;           // who plays: 0 our team, then these, then two consoles; -1: still choosing the match
+    bool with = false;      // two consoles, `way` is the team they take
     FriendlyWord word = FriendlyWord::None;
     bool yes = true;    // the answer lit
     std::string prize;  // the one just won
+    bool wait = false;  // its tune still plays: the cartridge does not go on before
 };
 
 bool native_friendly_view(FriendlyView& out);

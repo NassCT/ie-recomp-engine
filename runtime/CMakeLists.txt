@@ -105,6 +105,8 @@ add_library(ntr-runtime STATIC
     src/native_game.cpp
     src/native_equipment.cpp
     src/native_shop.cpp
+    src/native_train.cpp
+    src/native_scout.cpp
     src/native_techniques.cpp
     src/native_formation.cpp
     src/native_prematch.cpp
@@ -122,6 +124,7 @@ add_library(ntr-runtime STATIC
     src/native_relations.cpp
     src/native_shirts.cpp
     src/native_friendly.cpp
+    src/native_join.cpp
     src/native_name.cpp
     src/native_title.cpp
     src/native_travel.cpp

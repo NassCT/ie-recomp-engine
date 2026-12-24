@@ -538,6 +538,7 @@ struct Controls {
     bool rewinding = false;      // stepped back this frame
     bool rewind_at_end = false;  // nothing left: told once until the key is released
     bool want_menu = false;
+    int next_line = 0;  // a click on what someone says over a page: frames A is still held
     int team_menu = 0;  // the game's menu is asked for from the pause menu: frames X is still held; below 0: it is being closed
     bool team_wanted = false;  // asked for just now, X from the next frame on
     uint16_t stale = 0;        // held since before the pause menu closed: not for the game until they are released
@@ -1260,6 +1261,7 @@ struct ModInput {
 struct {
     bool shown = false;
     bool menu = false;  // it is the field's menu (ntr/field_menu.h): the game's picture stays behind it
+    bool talking = false;  // someone has a last word over it: a click goes on, like A
     bool typing = false;  // the keyboard writes in the page's search
     bool naming = false;  // the same for a name: its Enter and its Escape are the page's too
     std::set<SDL_Scancode> kept;  // the keys pressed for it, still down
@@ -1317,7 +1319,7 @@ bool card_over_game() { return g_boot.on && (g_boot.start.loading() || versus_op
 
 uint16_t player_buttons() {
     const uint16_t turbo = auto_a() && (g_clock.frame / 3) % 2 == 0 ? uint16_t(bit(0)) : uint16_t(0);
-    const uint16_t held = g_in.buttons | g_auto.buttons | turbo | (g_in.team_menu > 0 ? uint16_t(bit(kBindX)) : uint16_t(0));
+    const uint16_t held = g_in.buttons | g_auto.buttons | turbo | (g_in.team_menu > 0 ? uint16_t(bit(kBindX)) : uint16_t(0)) | (g_in.next_line > 0 ? uint16_t(bit(0)) : uint16_t(0));
     if (!g_boot.on) return held;
     // Behind the loading card the game sees no button; then START on the free overworld does
     // nothing (the game's « Quit? » box).
@@ -1330,6 +1332,7 @@ uint16_t player_buttons() {
 bool pause_tabs_exist() { return !g_video.phone && !g_video.second_window && !online_rules(); }
 bool pause_tabs_on() { return pause_tabs_exist() && same_text(g_app.config.get("ui", "pause_menu"), "tabs"); }
 void team_tab_tick() {
+    if (g_in.next_line > 0) g_in.next_line--;
     static uint16_t before = 0;
     const uint16_t now = g_in.buttons | g_auto.buttons, just = now & ~std::exchange(before, now);
     FieldMenuView view;
@@ -6956,7 +6959,10 @@ bool page_event(const SDL_Event& ev) {
     g_page.mouse.x = (button ? ev.button.x : ev.motion.x) * density;
     g_page.mouse.y = (button ? ev.button.y : ev.motion.y) * density;
     g_page.mouse.inside = true;
-    if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT) g_page.mouse.clicked = g_page.mouse.held = true;
+    if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT) {
+        if (g_page.talking) g_in.next_line = 6;
+        else g_page.mouse.clicked = g_page.mouse.held = true;
+    }
     if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_RIGHT) g_page.mouse.menu = true;
     if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP && ev.button.button == SDL_BUTTON_LEFT) g_page.mouse.held = false;
     if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP) g_in.touching = g_in.dragging_small = false;  // begun before the page
@@ -6964,7 +6970,7 @@ bool page_event(const SDL_Event& ev) {
 }
 
 // What each page shows: one line per page here, in read_page and in show_page.
-using PageView = std::variant<std::monostate, TeamView, ItemsView, EquipView, TechView, ShopView, FormationView, PrematchView, AnnounceView, StatsView, GainsView, IndexView, BlogView, RecordsView, TallyView, BinderView, BracketView, SaveView, RelationsView, EmblemView, ShirtsView, FriendlyView, NameView, TitleView, GalleryView, TravelView, HelpView, FieldMenuView, ExtrasView, OsakaView>;
+using PageView = std::variant<std::monostate, TeamView, ItemsView, EquipView, TechView, ShopView, TrainView, ScoutView, FormationView, PrematchView, AnnounceView, StatsView, GainsView, IndexView, BlogView, RecordsView, TallyView, BinderView, BracketView, SaveView, RelationsView, EmblemView, ShirtsView, FriendlyView, JoinView, NameView, TitleView, GalleryView, TravelView, HelpView, FieldMenuView, ExtrasView, OsakaView>;
 
 bool read_page(PageView& view) {
     if (native_team_view(view.emplace<TeamView>())) return true;
@@ -6972,6 +6978,8 @@ bool read_page(PageView& view) {
     if (native_equipment_view(view.emplace<EquipView>())) return true;
     if (native_techniques_view(view.emplace<TechView>())) return true;
     if (native_shop_view(view.emplace<ShopView>())) return true;
+    if (native_train_view(view.emplace<TrainView>())) return true;
+    if (native_scout_view(view.emplace<ScoutView>())) return true;
     if (native_formation_view(view.emplace<FormationView>())) return true;
     if (native_prematch_view(view.emplace<PrematchView>())) return true;
     if (native_announce_view(view.emplace<AnnounceView>())) return true;
@@ -6989,6 +6997,7 @@ bool read_page(PageView& view) {
     if (native_relations_view(view.emplace<RelationsView>())) return true;
     if (native_shirts_view(view.emplace<ShirtsView>())) return true;
     if (native_friendly_view(view.emplace<FriendlyView>())) return true;
+    if (native_join_view(view.emplace<JoinView>())) return true;
     if (native_name_view(view.emplace<NameView>())) return true;
     if (native_gallery_view(view.emplace<GalleryView>())) return true;
     if (native_extras_view(view.emplace<ExtrasView>())) return true;
@@ -7000,6 +7009,15 @@ bool read_page(PageView& view) {
 }
 
 // Draws it, and returns the area clicked, -1 for none.
+// What someone says while a page shows, over it: it covers the box of the bottom screen.
+void talk_over_page() {
+    DialogueView talk;
+    int w = 0, h = 0;
+    if (!dialogue_view(talk, true) || !SDL_GetCurrentRenderOutputSize(g_video.renderer, &w, &h)) return;
+    std::vector<SDL_FRect> answers;  // nothing is asked there
+    ui::dialogue_box(g_app.config, g_video.renderer, talk, {0, 0, float(w), float(h)}, answers);
+}
+
 int show_page(const PageView& view) {
     if (const TeamView* team = std::get_if<TeamView>(&view)) return ui::team_page(g_app.config, g_video.renderer, *team, g_page.mouse);
     if (const FieldMenuView* menu = std::get_if<FieldMenuView>(&view)) return ui::field_menu(g_app.config, g_video.renderer, *menu, g_page.mouse, pause_tabs_on());
@@ -7007,6 +7025,12 @@ int show_page(const PageView& view) {
     if (const EquipView* worn = std::get_if<EquipView>(&view)) return ui::equipment_page(g_app.config, g_video.renderer, *worn, g_page.mouse);
     if (const TechView* known = std::get_if<TechView>(&view)) return ui::techniques_page(g_app.config, g_video.renderer, *known, g_page.mouse);
     if (const ShopView* shop = std::get_if<ShopView>(&view)) return ui::shop_page(g_app.config, g_video.renderer, *shop, g_page.mouse);
+    if (const TrainView* training = std::get_if<TrainView>(&view)) return ui::train_page(g_app.config, g_video.renderer, *training, g_page.mouse);
+    if (const ScoutView* found = std::get_if<ScoutView>(&view)) {
+        const int area = ui::scout_page(g_app.config, g_video.renderer, *found, g_page.mouse);
+        if (found->ending) talk_over_page();
+        return area;
+    }
     if (const FormationView* shape = std::get_if<FormationView>(&view)) return ui::formation_page(g_app.config, g_video.renderer, *shape, g_page.mouse);
     if (const PrematchView* teams = std::get_if<PrematchView>(&view)) return ui::prematch_page(g_app.config, g_video.renderer, *teams, g_page.mouse);
     if (const AnnounceView* announce = std::get_if<AnnounceView>(&view)) return ui::announce_page(g_app.config, *announce, g_page.mouse);
@@ -7023,6 +7047,7 @@ int show_page(const PageView& view) {
     if (const SaveView* save = std::get_if<SaveView>(&view)) return ui::save_page(g_app.config, g_video.renderer, *save, g_page.mouse);
     if (const RelationsView* relations = std::get_if<RelationsView>(&view)) return ui::relations_page(g_app.config, g_video.renderer, *relations, g_page.mouse);
     if (const FriendlyView* friendly = std::get_if<FriendlyView>(&view)) return ui::friendly_page(g_app.config, g_video.renderer, *friendly, g_page.mouse);
+    if (const JoinView* join = std::get_if<JoinView>(&view)) return ui::join_page(g_app.config, g_video.renderer, *join, g_page.mouse);
     if (const NameView* name = std::get_if<NameView>(&view)) return ui::name_page(g_app.config, g_video.renderer, *name, g_page.mouse);
     if (const TitleView* title = std::get_if<TitleView>(&view)) return ui::title_page(g_app.config, g_video.renderer, *title, g_page.mouse);
     if (const ExtrasView* extras = std::get_if<ExtrasView>(&view)) return ui::extras_page(g_app.config, g_video.renderer, *extras, g_page.mouse);
@@ -7044,6 +7069,8 @@ bool page_view(PageView& view) {
     if (!on) g_page.mouse = {};
     g_page.shown = on;
     g_page.menu = on && std::holds_alternative<FieldMenuView>(view);
+    const ScoutView* const found = on ? std::get_if<ScoutView>(&view) : nullptr;
+    g_page.talking = found && found->ending;
     native_shirts_drawn(on && std::holds_alternative<ShirtsView>(view));
     const TeamView* const team = on ? std::get_if<TeamView>(&view) : nullptr;
     const IndexView* const index = on ? std::get_if<IndexView>(&view) : nullptr;

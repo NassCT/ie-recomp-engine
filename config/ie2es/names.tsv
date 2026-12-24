@@ -430,6 +430,7 @@ main	0x02038d40	SaveFile_ReadSummary	same function as ie2fr 0x02038d40 (shape, 6
 main	0x02038e48	SaveFile_Load	same function as ie2fr 0x02038e48 (shape, 1 refs, 10 calls, 2 neighbours)
 main	0x02038f94	SaveFile_LoadInto	same function as ie2fr 0x02038f94 (shape, 7 refs, 8 calls, 2 neighbours)
 main	0x020390b0	SaveFile_PollLoad	same function as ie2fr 0x020390b0 (sequence, 6 refs, 2 calls, 2 neighbours)
+main	0x020390f8	SaveFile_Apply	same function as ie2fr 0x020390f8 (same place, same size, called by SaveFile_Load)
 main	0x02039634	SaveFile_CheckBlock	same function as ie2fr 0x02039634 (shape, 1 refs, 3 calls, 2 neighbours)
 main	0x02039700	SaveFile_AllocBuffer	same function as ie2fr 0x02039700 (shape, 4 refs, 2 calls, 2 neighbours)
 main	0x02039734	SaveFile_FreeBuffer	same function as ie2fr 0x02039734 (sequence, 10 refs, 1 calls, 2 neighbours)

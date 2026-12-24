@@ -44,7 +44,7 @@ constexpr uint32_t kWindow = 0x2B5C;
 constexpr uint32_t kLater = 0;
 constexpr uint32_t kTextureSize = 0x34, kTexturePlace = 0x1C;
 #endif
-constexpr uint32_t kFlags = 0x10;  // 1 shown, 0x100 choosing
+constexpr uint32_t kFlags = 0x10;  // 1 there is one, 2 it is shown, 0x100 choosing
 constexpr uint32_t kYesNo = 0x2C;  // the texture of « Oui / Non »
 constexpr uint32_t kMainSprite = 0x36 + kLater, kBoxSprite = 0x38 + kLater;
 constexpr uint32_t kRubySprite = 0x1C68 + kLater, kTextSprite = 0x1C6C + kLater;
@@ -280,6 +280,7 @@ void put(DialoguePicture& out, const DialoguePicture& in, bool mirrored) {
 // The window keeps the name as a picture only: its letters are read when the game gives them, then known again by the
 // picture (a savestate brings the picture back, not the letters).
 std::string g_name;
+bool g_name_known = false;  // it is the one of the line said now: not after a savestate
 int g_name_age = -1;  // frames of the game since; -1: long ago
 std::unordered_map<uint64_t, std::string> g_names;
 const int kOwner = 0;
@@ -291,6 +292,7 @@ int name_given(IeHookCall* call, void*) {
         while (size < sizeof letters && (letters[size] = rd8(at + uint32_t(size))) != 0) size++;
         g_name = game_text(letters, size);
         g_name_age = 0;
+        g_name_known = true;
     }
     return IE_HOOK_CONTINUE;
 }
@@ -383,7 +385,7 @@ DialoguePicture g_face;
 
 void dialogue_view_frame(bool on, bool jumped) {
     gpu3d_set_lift(on ? lift_places : nullptr);
-    if (jumped) g_name_age = -1;  // the name given last is not the one of this line
+    if (jumped) g_name_age = -1, g_name_known = false;  // the name given last is not the one of this line
     else if (g_name_age >= 0) g_name_age++;
 }
 
@@ -397,7 +399,12 @@ void dialogue_view_install_hooks() {
         NTR_LOG("[dialogue] the names are the game's pictures: %s\n", error.c_str());
 }
 
-bool dialogue_view(DialogueView& out) {
+bool dialogue_open() {
+    const uint32_t w = window();
+    return w && rd32(w + kFlags) & 2;
+}
+
+bool dialogue_view(DialogueView& out, bool page) {
     out = {};
     const uint32_t w = window();
     const uint32_t flags = w ? rd32(w + kFlags) : 0;
@@ -433,7 +440,7 @@ bool dialogue_view(DialogueView& out) {
     out.open = std::clamp(right / 256, 0.0f, 1.0f);
     out.light = gpu2d_light();
     read_text(w, s, out);
-    if (!letters) out.shown = 0;  // while the box opens, the count is still that of the page before
+    if (!letters && !page) out.shown = 0;  // while the box opens, the count is still that of the page before
 
     // Who speaks: the brightest face, the other one is dimmed. A face is two pictures at the same place.
     const Piece* best = nullptr;
@@ -449,6 +456,7 @@ bool dialogue_view(DialogueView& out) {
             best = &p;
         }
     }
+    if (page && out.name.empty() && !out.name_picture && g_name_known) out.name = g_name;
     if (best) {
         const auto part = [&](const Piece& p) { return p.kind == Piece::Face && std::fabs(p.x0 - best->x0) < 2 && p.light > best->light - unit; };
         uint64_t id = 0;
@@ -476,7 +484,8 @@ bool dialogue_view(DialogueView& out) {
 
 void dialogue_view_frame(bool, bool) {}
 void dialogue_view_install_hooks() {}
-bool dialogue_view(DialogueView&) { return false; }
+bool dialogue_view(DialogueView&, bool) { return false; }
+bool dialogue_open() { return false; }
 
 #endif
 

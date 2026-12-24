@@ -126,7 +126,7 @@ What the Japanese build does differently, handled by the module:
 - There is no kick routine apart from the play screen's press: a pass or a shot goes through that press, with a place
   of the field.
 - After a goal the first button is もう一度見る (the replay, area `0xE`) and the second 試合再開 (`0xF`): the direction
-  starts on the second one, as on the European cartridges.
+  starts on the second one, as on the European cartridges (« Revoir » `0x15`, « Retour au match » `0x16`).
 - The statistics take A themselves; the European ones are given B.
 - There is no « T » on a long shot, and the technique the story asks for is the only one the game accepts in the match
   against 帝国 (its buttons refuse the stylus too).

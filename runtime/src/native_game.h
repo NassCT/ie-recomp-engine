@@ -104,6 +104,13 @@ constexpr uint32_t kShopGoods = per_game(0x02076A7Cu, 0x02077D0Cu);  // (tables,
 constexpr uint32_t kOwned = per_game(0x020766E8u, 0x02077978u);  // (tables, item): in the bag and worn
 constexpr uint32_t kBuy = per_game(0x02076620u, 0x020778B0u);  // (tables, item, how many); 0: done
 constexpr uint32_t kSell = per_game(0x02076F50u, 0x02078220u);  // the same
+// The training spots.
+constexpr uint32_t kStatRoom = per_game(0x0207DAC0u, 0x0207F334u);  // (tables, entry, stat): what training can still add
+constexpr uint32_t kRaiseStat = per_game(0x0207D830u, 0x0207EF50u);  // (tables, entry, stat, by, 1 to do it): by how much it goes up
+constexpr uint32_t kRoleOf = per_game(0x02078F14u, 0x0207A334u);  // (tables, entry): in the match's formation, 1 the goalkeeper
+constexpr uint32_t kGiveMoney = per_game(0x020767CCu, 0x02077A5Cu);  // (tables, how much, with its sign)
+constexpr uint32_t kTellStory = per_game(0x0209B7B0u, 0x0209E684u);  // (its flags, what happened, a number)
+constexpr uint32_t kRandom = per_game(0x02130F04u, 0x02131D04u);  // (under how much)
 // The techniques.
 constexpr uint32_t kLoadLearning = per_game(0x01FFDBB0u, 0x01FFD81Cu);  // (tables): what the manuals ask of a player (cmd_cond.dat)
 constexpr uint32_t kDropLearning = per_game(0x01FFDCC4u, 0x01FFD930u);
@@ -275,8 +282,9 @@ struct Page {
     void (*forget)();               // another state of the game was loaded: what the page keeps outside it is dropped
     void (*off)(const Game& game);  // the DS screens are asked for while the page is open: its state is put in order
     bool alone = false;             // the cartridge's scene is on the first screen only: the other one keeps its own
+    uint32_t second = ~0u;          // what the game asks for on the second screen when it opens this one, ~0: the same scene
 };
-extern const Page kTeamPage, kItemsPage, kEquipmentPage, kFormationPage, kTechniquesPage, kShopPage, kIndexPage, kBlogPage, kRecordsPage, kTallyPage, kBinderPage, kBracketPage, kSavePage, kHelpPage, kRelationsPage, kEmblemPage, kEmblemQuestionPage;  // native_<page>.cpp; native_game.cpp has the list
+extern const Page kTeamPage, kItemsPage, kEquipmentPage, kFormationPage, kTechniquesPage, kShopPage, kTrainPage, kTrainedPage, kScoutPage, kTransferPage, kIndexPage, kBlogPage, kRecordsPage, kTallyPage, kBinderPage, kBracketPage, kSavePage, kHelpPage, kRelationsPage, kEmblemPage, kEmblemQuestionPage;  // native_<page>.cpp; native_game.cpp has the list
 
 bool pages_on();         // asked for, hooked, and the game layer knows this cartridge: state() can be used
 int take_page_area();    // the area clicked, for a page over a screen of the game's: -1 for none
@@ -287,6 +295,9 @@ void shirts_forget();
 // The same for the page of the friendly matches (native_friendly.cpp).
 uint16_t friendly_frame(const Game& game, uint16_t pressed, int area);
 void friendly_forget();
+// And for the new member's (native_join.cpp), which has all the buttons.
+uint16_t join_frame(const Game& game, PageInput in);
+void join_forget();
 // And for the name entry's (native_name.cpp), which has all the buttons.
 uint16_t name_frame(const Game& game, PageInput in);
 void name_forget();

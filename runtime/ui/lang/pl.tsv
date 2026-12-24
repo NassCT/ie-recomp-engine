@@ -1246,6 +1246,25 @@ The game does not accept this name.	Gra nie przyjmuje tego imienia.
 Type it on your keyboard.	Wpisz je na klawiaturze.
 Confirm	Zatwierdź
 Capitals	Wielkie litery
+Level %d	
+At their best	
+up to +%d	
+This stat cannot go any higher.	
+Hard training: dearer, it gives more.	
+Train	
+Train %s's %s for %d?	
+Gallery	Galeria
+Videos	Filmy
+%d h %02d of play	%d h %02d gry
+In the team	
+Recruitment	
+Nobody was found.	
+Recruit	
+Find others	
+Change the search	
+Already in the team	
+Recruit %s for %d?	
+Find other players? These ones will no longer be on the list.	
 Unknown player	
 The way is open	
 The way is closed	
@@ -1255,16 +1274,12 @@ Has left the club, and can come back.
 %d friendship points	
 Is already on the way.	
 Not enough friendship points.	
-Recruit	
 Relations	
 Can join now: %d	
 Recruit %s for %d friendship points?	
 Closer	
 The whole tree	
 Is ready to join the club.	
-Gallery	Galeria
-Videos	Filmy
-%d h %02d of play	%d h %02d gry
 End of normal time	
 Half-time of extra time	
 Tokyo	
@@ -1319,9 +1334,18 @@ Add and save
 Technique	
 Physique	
 Mystery	
-Train	
+Multiplayer team %d	
 Friendly matches won	
 Not met yet	
-%d of %d beaten	
 Nobody has asked you for a friendly match yet.	
 Beaten: %d of %d	
+Free place	
+New member	
+Your club	
+The club is full: choose who leaves	
+Cannot leave the club	
+Plays in your team	
+In the reserve	
+There is room in the club: nobody has to leave.	
+Add to the club	
+Refuse	
