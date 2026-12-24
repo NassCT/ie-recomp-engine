@@ -84,6 +84,7 @@ struct Page {
     uint32_t scene;                                     // the cartridge's
     bool (*wanted)();                                   // false: this time the DS screen (a use the page does not have)
     void (*frame)(const Game& game, const PageInput&);  // once a frame of the game
+    void (*forget)();               // another state of the game was loaded: what the page keeps outside it is dropped
     void (*off)(const Game& game);  // the DS screens are asked for while the page is open: its state is put in order
 };
 extern const Page kTeamPage;  // native_team.cpp; native_game.cpp has the list

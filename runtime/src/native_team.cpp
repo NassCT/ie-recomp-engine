@@ -22,7 +22,7 @@ using namespace native;
 namespace {
 
 constexpr uint32_t kPlayers = 0x71;                 // the scene
-constexpr uint32_t kMark = kept_mark(kPlayers, 1);  // the version goes up when team::Page changes
+constexpr uint32_t kMark = kept_mark(kPlayers, 2);  // the version goes up when team::Page changes
 constexpr uint32_t kRosterEntries = game::State::kRosterEntries;
 constexpr uint32_t kLooks = 0x020C45B4u;  // a pointer: the pictures of who stands on the field
 
@@ -35,11 +35,27 @@ bool wanted() {
     return !rd8(a + 0x70u) && !rd8(a + 0x71u) && !rd8(a + 0x74u) && !rd8(a + 0x7Au);
 }
 
-std::array<uint8_t, 16> sort_name(uint32_t uid, int kind) {
-    std::array<uint8_t, 16> out{};
-    if (const uint32_t e = state().roster_entry(uid))
-        for (uint32_t i = 0; i < 16; i++) out[i] = rd8(e + (kind == 2 ? 0x20u : 0u) + i);
-    return out;
+// What the sorts, the filters and the search look at (team_rules.h).
+team::Info info(uint32_t uid) {
+    const std::optional<game::Person> who = state().person(state().roster_entry(uid));
+    if (!who) return {};
+    return {who->position, who->element, who->fp_max, who->tp_max, team::plain(letters_at(who->nickname_at, 16)),
+            team::plain(letters_at(who->name_at, 32))};
+}
+
+// How the reserve was shown when one of the menu's screens was opened: found again on coming back from it.
+struct {
+    uint8_t sort = 0, reversed = 0, position = 0, element = 0, scroll = 0;
+    uint16_t search[kTeamSearchMost] = {};
+    uint16_t uid = 0;  // the player it was opened for
+} g_shown;
+
+void forget() { g_shown = {}; }
+
+team::Page kept() {
+    team::Page p = load_kept<team::Page>();
+    team::keep_in_range(p);  // the memory may come from a savestate
+    return p;
 }
 
 void open_page(const Game& game, team::Page& p) {
@@ -80,23 +96,29 @@ void open_page(const Game& game, team::Page& p) {
         who.walking = i < team::kTeamSize && std::find(walking, walking + p.walkers, who.uid) != walking + p.walkers;
         read_stats(game, e, who.stats);
     }
-    if (rd8(asked() + 0x75u)) {  // back from one of the options' screens
-        if (const int kind = rd8(asked() + 0x76u)) team::sort_by(p, std::min(kind, 10), sort_name);
-        p.page = uint8_t(rd8(asked() + 0x77u) % team::kPages);
-        p.cell = uint8_t(rd8(asked() + 0x78u) % team::kCells);
-        p.first_option = uint8_t(rd8(asked() + 0x79u) % 5);
+    if (rd8(asked() + 0x75u)) {  // back from one of the menu's screens, or from the cartridge's own
+        const uint32_t place = rd8(asked() + 0x77u) * 16u + rd8(asked() + 0x78u);
+        if (place < uint32_t(team::kPlaces)) p.place = uint8_t(place);
+        for (int i = 0; i < team::kPlaces && g_shown.uid; i++)  // the reserve has closed up since, if someone left it
+            if (p.at[i].uid == g_shown.uid) p.place = uint8_t(i);
+        p.sort = g_shown.sort, p.reversed = g_shown.reversed, p.position = g_shown.position, p.element = g_shown.element;
+        p.scroll = g_shown.scroll;
+        std::copy(std::begin(g_shown.search), std::end(g_shown.search), p.search);
         wr8(asked() + 0x78u, 0);
     }
+    g_shown = {};
+    team::arrange(p, info);
+    if (!team::in_team(p.place) && !team::chosen(p).uid) p.place = 0;
+    team::show_place(p);
     wr8(asked() + 0x75u, 1);
-    wr8(save_data() + 0x535u, p.sorted);
+    wr8(save_data() + 0x535u, 0);  // the cartridge's own sort: none, its screen opens on the usual order
 }
 
 // Two players have changed places: who keeps the goal, for each of the two.
 void swapped(const Game& game, const team::Page& p) {
-    const team::Player* both[2] = {&p.at[team::place_of(p, p.carried_page, p.carried_cell)], &team::chosen(p)};
-    for (const team::Player* who : both)
-        if (const uint32_t e = who->uid ? entry_by_uid(game, who->uid) : 0)
-            game(0x0207FBC8u, {tables(), e, who->spot == 1, 0, 3, 1, 1});
+    for (const uint8_t place : p.swapped)
+        if (const uint32_t e = p.at[place].uid ? entry_by_uid(game, p.at[place].uid) : 0)
+            game(0x0207FBC8u, {tables(), e, p.at[place].spot == 1, 0, 3, 1, 1});
 }
 
 // A character no longer walks with the hero.
@@ -158,7 +180,7 @@ void commit(const Game& game, const team::Page& p) {
     const uint32_t hero = game(0x020883A4u, {characters(), 0});
     const uint32_t stands = game(0x020874CCu, {hero}), facing = rd16(hero + 0x6Au);
     const uint32_t x = rd32(stands), y = rd32(stands + 4), z = rd32(stands + 8);
-    wr8(save_data() + 0x535u, p.sorted);
+    wr8(save_data() + 0x535u, 0);
     for (int i = 0; i < p.walkers; i++) {
         const uint32_t uid = p.start[i];
         if (!uid) continue;
@@ -229,16 +251,21 @@ void close_page(const Game& game, team::Page& p) {
         }
     if (!away) wr8(asked() + 0x75u, 0);
     wr16(asked() + 0x6Cu, uint16_t(uid));
-    wr8(asked() + 0x76u, away ? p.sorted : 0);
-    wr8(asked() + 0x77u, away ? p.page : 0);
-    wr8(asked() + 0x78u, away ? p.cell : 0);
-    wr8(asked() + 0x79u, away ? p.option : 0);
+    // The cartridge's own words: the sort, the page of 16, the place in it, the line of its menu.
+    wr8(asked() + 0x76u, 0);
+    wr8(asked() + 0x77u, away ? p.place / 16 : 0);
+    wr8(asked() + 0x78u, away ? p.place % 16 : 0);
+    wr8(asked() + 0x79u, away ? uint8_t(uint32_t(to) - uint32_t(team::Leave::Equipment) + 2) : 0);
+    if (away) {
+        g_shown = {p.sort, p.reversed, p.position, p.element, p.scroll, {}, team::chosen(p).uid};
+        std::copy(std::begin(p.search), std::end(p.search), g_shown.search);
+    }
     if (to == team::Leave::Excluded) game(0x020FEE68u, {});
     wr32(asked() + 0xC4u, to == team::Leave::Excluded ? 0x83u : rd8(asked() + 0x6Au) ? 0x8Du : 0u);
     commit(game, p);
     p.mark = 0;
     store_kept(p);
-    // The screens of the options, in their order from the third line.
+    // The screens of the player's menu, in its order.
     constexpr uint32_t kOthers[3] = {0x5D, 0x5C, 0x5B};
     leave_page(game, kPlayers, away ? kOthers[uint32_t(to) - uint32_t(team::Leave::Equipment)] : 0);
 }
@@ -249,12 +276,10 @@ void step(const Game& game, team::Page& p, const PageInput& in) {
         if (--p.leaving == 0) close_page(game, p);
         return;
     }
-    if (p.moved && --p.moved == 0) p.mode = uint8_t(TeamMode::List);
-    if (p.moved || p.frames < kFadeFrames) return;
-    team::Result r = in.area >= 0 ? team::click(p, in.area, sort_name) : team::press(p, in.pressed, in.repeated, sort_name);
+    if (p.moved) --p.moved;
+    if (p.frames < kFadeFrames) return;
+    team::Result r = in.area >= 0 ? team::click(p, in.area, info) : team::press(p, in.pressed, in.repeated, info);
     if (r.swapped) swapped(game, p);
-    if (TeamMode(p.mode) == TeamMode::Options) wr8(asked() + 0x79u, 0);
-    wr8(save_data() + 0x535u, p.sorted);
     if (r.leave != team::Leave::No && r.leave != team::Leave::Menu && rd8(asked() + 0x69u)) r = {team::Sound::No};
     sound(game, uint32_t(r.sound));
     if (r.leave == team::Leave::No) return;
@@ -265,7 +290,7 @@ void step(const Game& game, team::Page& p, const PageInput& in) {
 }
 
 void frame(const Game& game, const PageInput& in) {
-    team::Page p = load_kept<team::Page>();
+    team::Page p = kept();
     if (p.mark != kMark) open_page(game, p);
     step(game, p, in);
     store_kept(p);
@@ -273,47 +298,76 @@ void frame(const Game& game, const PageInput& in) {
 }
 
 void off(const Game& game) {
-    if (const team::Page p = load_kept<team::Page>(); p.mark == kMark) commit(game, p);
+    if (const team::Page p = kept(); p.mark == kMark) commit(game, p);
 }
 
 }  // namespace
 
-const Page native::kTeamPage = {kPlayers, wanted, frame, off};
+const Page native::kTeamPage = {kPlayers, wanted, frame, forget, off};
 
 bool native_team_view(TeamView& v) {
     if (!page_shown(kPlayers)) return false;
     v = {};
     v.dark = 1;
-    const team::Page p = load_kept<team::Page>();
+    const team::Page p = kept();
     if (p.mark != kMark) return true;  // opening, or closed: the game's next screen comes from black too
     v.ready = true;
     v.dark = darkness(p.frames, p.leaving);
     v.mode = TeamMode(p.mode);
-    v.page = p.page;
-    v.cell = p.cell;
-    if (v.mode == TeamMode::Carry || v.mode == TeamMode::Swapping) v.carried_cell = p.carried_cell, v.carried_page = p.carried_page;
-    v.option = p.option, v.sort = p.sort_line, v.stat = p.stat_line;
+    v.place = p.place;
+    if (team::carrying(p)) v.carried = p.carried;
+    v.dragged = v.carried >= 0 && p.dragged;
+    v.option = p.option, v.line = p.line;
     v.yes = p.yes != 0;
-    v.sorted = p.sorted != 0;
+    v.sort = p.sort, v.position = p.position, v.element_shown = p.element, v.reversed = p.reversed != 0;
+    v.search = team::search_text(p);
     v.can_exclude = team::can_exclude(p);
-    v.can_move = team::can_carry(p);
-    for (int i = 0; i < team::kCells; i++) {
-        const team::Player& who = p.at[team::place_of(p, p.page, i)];
-        TeamPlayer& out = v.cells[i];
+    v.can_move = team::can_carry(p, p.place);
+    if (p.moved) v.swapped[0] = p.swapped[0], v.swapped[1] = p.swapped[1], v.fresh = float(p.moved) / team::kSwapFrames;
+    for (int i = team::kTeamSize; i < team::kPlaces; i++) v.reserve += p.at[i].uid != 0;
+    v.found = p.shown, v.scroll = p.scroll, v.rows = team::rows(p);
+
+    int unpacked = 0;  // faces drawn for the first time: a few in each picture, so that scrolling never waits
+    auto show = [&](int place, TeamPlayer& out) {
+        const team::Player& who = p.at[place];
         const std::optional<game::Person> person = who.uid ? state().person(state().roster_entry(who.uid)) : std::nullopt;
-        if (!person) continue;
+        if (!person) return;
         out.uid = who.uid;
         out.name = letters_at(person->nickname_at, 16);
         out.position = person->position;
+        out.element = person->element;
         out.level = who.stats[0];
         out.captain = who.captain != 0;
         out.walking = who.walking != 0;
         out.key = (who.flags & team::kStory) != 0;
-        native_portrait(person->entry, PageTeam::Ours, out);
+        out.locked = !team::can_carry(p, place);
+        out.refuses = v.carried >= 0 && place != v.carried && !team::can_swap(p, v.carried, place);
+        if (!team::in_team(place) && p.sort >= kTeamByFp)
+            out.value = p.sort == kTeamByFp ? person->fp_max : p.sort == kTeamByTp ? person->tp_max : who.stats[1 + p.sort - kTeamByStat];
+        unpacked += native_portrait(person->entry, PageTeam::Ours, out, unpacked < 3);
+    };
+    show(p.place, v.chosen);
+    for (int i = 0; i < kTeamPlayers; i++) {
+        show(i, v.team[i]);
+        if (!v.team[i].uid) v.team[i].refuses = v.carried >= 0 && !team::can_swap(p, v.carried, i);
     }
+    for (int i = 0; i < kTeamShown; i++) {
+        const int at = p.scroll * kTeamColumns + i;
+        if (at >= p.shown) break;
+        v.shown_place[i] = p.order[at];
+        show(p.order[at], v.shown[i]);
+    }
+    if (v.carried >= 0)
+        if (const std::optional<game::Person> who = state().person(state().roster_entry(p.at[p.carried].uid)))
+            v.carried_name = letters_at(who->nickname_at, 16);
     if (const team::Player& who = team::chosen(p); who.uid) {
         for (int i = 0; i < 7; i++) v.stats[i] = who.stats[i + 1];
         read_sheet(state().roster_entry(who.uid), v);
+        if (v.carried >= 0 && v.carried != p.place) {
+            const team::Player& other = p.at[v.carried];
+            v.compared = true;
+            for (int i = 0; i < 7; i++) v.other[i] = other.stats[i + 1];
+        }
     }
     return true;
 }

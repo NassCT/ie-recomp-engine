@@ -1,15 +1,15 @@
-"""The "Players" page against the cartridge's screen (runtime/src/native_team.cpp): the same random buttons on both,
-then the game's memory compared. Needs a game built from your own cartridge and a savestate of the field; nothing of
-the game is written to the repository.
+"""The "Players" page against the cartridge's screen (runtime/src/native_team.cpp): the same changes of the team made on
+both, each in its own way (the arrows and the buttons there, the page's areas here), then the game's memory compared.
+Needs a game built from your own cartridge and a savestate of the field; nothing of the game is written to the repository.
 
     python3 tools/bot/team_compare.py play EXE WORKDIR SAV STATE OUT [--native] [--window] [--save]
-                                                                          [--seeds 0-99] [--keys 40]
+                                                                          [--seeds 0-99] [--changes 12]
     python3 tools/bot/team_compare.py diff OUT_DS OUT_PAGE
 
 play: loads the savestate STATE (slot file of this very build, taken on the field with the menu closed), and for each
-seed opens the menu and the screen, presses the buttons drawn from the seed, notes after each one what the screen
-holds (mode, page, cell, and the 128 places with who is there), comes back to the field and keeps the roster, the
-team's tables and the flags; --save then saves from the menu and keeps the save file. diff: where the two differ, by seed, first by button, then by address.
+seed opens the menu and the screen, makes the changes drawn from the seed (a swap, one of the options' screens and back, an
+exclusion), notes after each one the 128 places with who is there, comes back to the field and keeps the roster, the
+team's tables and the flags; --save then saves from the menu and keeps the save file. diff: where the two differ, by seed, first by change, then by address.
 """
 import argparse, ctypes, os, pickle, random, shutil, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -17,7 +17,7 @@ from drive import Game
 
 SCENES = 0x0219B920
 MODEL = 0x02172C00
-MARK = 0x50071001  # the page 0x71 and the version of what it keeps (native_team.cpp, kMark)
+MARK = 0x50071002  # the page 0x71 and the version of what it keeps (native_team.cpp, kMark)
 PLAY_FRAMES = 0x020CA84C  # 1/60 s, in the profile
 MEMORY = {"roster": (0x020E0300, 0x8420), "tables": (0x020E8720, 0x11B00), "asked": (0x020C4A14, 0x100), "state": (0x020CA380, 0x1400)}
 
@@ -29,10 +29,11 @@ class Player(ctypes.LittleEndianStructure):  # team_rules.h
 
 class Page(ctypes.LittleEndianStructure):
     _fields_ = [("mark", ctypes.c_uint32)] + [(n, ctypes.c_uint8) for n in (
-        "mode", "page", "cell", "option", "sort_line", "stat_line", "yes", "sorted", "shown_other", "carried_page",
-        "carried_cell", "walkers", "leave", "forms", "first_option", "unused0", "unused1", "unused2")] + [(n, ctypes.c_int16) for n in ("count", "gaps", "frames", "leaving", "moved")] + [
-        ("form", ctypes.c_uint16 * 36),
-        ("start", ctypes.c_uint16 * 128), ("at", Player * 128), ("order", ctypes.c_uint8 * 128)]
+        "mode", "under", "place", "carried", "dragged", "option", "line", "yes", "sort", "reversed", "position", "element", "scroll",
+        "shown", "walkers", "leave", "forms", "swapped0", "swapped1", "unused")] + [
+        (n, ctypes.c_int16) for n in ("count", "gaps", "frames", "leaving", "moved", "unused2")] + [
+        ("form", ctypes.c_uint16 * 36), ("search", ctypes.c_uint16 * 12), ("start", ctypes.c_uint16 * 128), ("at", Player * 128),
+        ("order", ctypes.c_uint8 * 112)]
 
 
 def u32(g, a): return int.from_bytes(g.read(a, 4), "little")
@@ -52,9 +53,7 @@ def held(g):
     if s == 0:
         p = Page.from_buffer_copy(g.read(MODEL, ctypes.sizeof(Page)))
         if p.mark != MARK: return None
-        at = [p.at[i] for i in p.order]
-        return ((p.mode, p.page, p.cell, p.option, p.sort_line, p.stat_line, p.sorted),
-                tuple((w.uid, w.spot, w.walk, w.walking, w.captain, w.flags & 0x1FE0, *w.stats) if w.uid else (0,) for w in at))
+        return (p.mode, tuple((w.uid, w.spot, w.walk, w.walking, w.captain, w.flags & 0x1FE0, *w.stats) if w.uid else (0,) for w in p.at))
     word = lambda a: u32(g, s + a)
     grid, places = g.read(s + 0x40, 0x3400), []
     for i in range(128):
@@ -62,23 +61,57 @@ def held(g):
         w = lambda a: int.from_bytes(r[a:a + 4], "little")
         uid = w(0) & 0xFFFF
         places.append((uid, w(8), w(12), r[0x12], r[0x10], w(0x14), *(w(0x48 + 4 * k) for k in range(8))) if uid else (0,))
-    return (tuple(word(a) for a in (0x10, 0x9E04, 0x9E60, 0x9E84, 0x9EA8, 0x9ECC, 0x9E08)), tuple(places))
+    return (word(0x10), tuple(places))
 
 
-def buttons(seed, count):
-    """COUNT buttons: drawn one by one, and the longer gestures a player does (a swap, a sort, an exclusion)."""
-    r, out = random.Random(seed), []
-    walk = lambda n: [r.choice(["UP", "DOWN", "LEFT", "RIGHT", "DOWN", "R", "L"]) for _ in range(n)]
-    while len(out) < count:
-        x = r.random()
-        if x < 0.45: out += ["A"] + walk(r.randint(1, 5)) + ["A"]
-        elif x < 0.60: out += ["Y", "A"] + ["DOWN"] * r.randint(0, 3) + ["A"] + ["DOWN"] * r.randint(0, 6) + ["A"]
-        elif x < 0.66: out += ["Y", "DOWN", "A", "LEFT", "A"]
-        elif x < 0.69: out += [r.choice("LR"), "A", r.choice("LR")] + ["RIGHT"] + walk(2) + ["A"]
-        elif x < 0.72: out += ["Y"] + ["DOWN"] * r.randint(2, 4) + ["A"]
-        elif x < 0.80: out += ["B"]
-        else: out += [r.choice(["A", "B", "X", "Y", "UP", "DOWN", "LEFT", "RIGHT", "L", "R", "Y+B", "A+Y", "UP+R"]) for _ in range(3)]
-    return out[:count]
+LIST, CANNOT_MOVE = 0, 6  # the modes that both have by the same number
+PICK, MENU, OPTION, YES = 0x1000, 0x1100, 0x40, 0x1A  # native_team.h, TeamArea
+
+
+def choose(g, place):
+    """The cartridge's marker on a place: its page, then its line."""
+    s = u32(g, SCENES + 0x80)
+    now = lambda: (u32(g, s + 0x9E04), u32(g, s + 0x9E60))
+    while now()[0] != place // 16: tap(g, "R" if (place // 16 - now()[0]) % 7 < 4 else "L")
+    while now()[1] != place % 16: tap(g, "DOWN" if now()[1] < place % 16 else "UP")
+
+
+def change(g, what, a, b):
+    """One change of the team, from the list and back to it unless the screen leaves."""
+    ds = u32(g, SCENES + 0x80) != 0
+    if what == "swap":
+        if ds: choose(g, a)
+        else: tap(g, f"PAGE@{PICK + a}")
+        tap(g, "A")
+        if held(g)[0] != LIST and held(g)[0] != CANNOT_MOVE:
+            if ds: choose(g, b)
+            else: tap(g, f"PAGE@{PICK + b}")
+            if ds: tap(g, "A")
+    else:  # the line of the menu: 0 to 2 the other screens, 3 exclude
+        if ds:
+            choose(g, a)
+            tap(g, "Y")
+            s = u32(g, SCENES + 0x80)  # the menu opens on its last line after one of its screens
+            while held(g)[0] == 1 and u32(g, s + 0x9E84) != (1 if b == 3 else 2 + b): tap(g, "DOWN")
+            tap(g, "A")
+        else:
+            tap(g, f"PAGE@{MENU + a}")
+            tap(g, f"PAGE@{OPTION + b}")
+        if b == 3 and held(g) and held(g)[0] == 4: tap(g, "LEFT"), tap(g, "A")
+    for _ in range(4):
+        if scene(g) != (0x71, 0x71) or not held(g) or held(g)[0] == LIST: break
+        tap(g, "A" if held(g)[0] >= CANNOT_MOVE else "B")
+
+
+def draw(r, places):
+    """The next change, from who is where: both sides draw the same one as long as they agree."""
+    people = [i for i, p in enumerate(places) if p[0]]
+    x = r.random()
+    if x < 0.90:
+        team = [i for i in people if i < 16]
+        a = r.choice(team if r.random() < 0.5 else people)
+        return "swap", a, r.choice(range(16) if r.random() < 0.6 else people)
+    return "menu", r.choice(people), 3 if x > 0.97 else r.randint(0, 2)
 
 
 def busy(g):
@@ -86,20 +119,19 @@ def busy(g):
     s = u32(g, SCENES + 0x80)
     if s == 0:
         p = Page.from_buffer_copy(g.read(MODEL, ctypes.sizeof(Page)))
-        return p.mark != MARK or p.mode == 7 or p.leaving != 0 or p.frames < 6
+        return p.mark != MARK or p.leaving != 0 or p.frames < 6
     return u32(g, s + 0xC) != 7 or u32(g, s + 0x10) == 7 or any(u32(g, s + a) for a in (0x9DF8, 0x9DFC, 0x9E54, *range(0x9E7C, 0x9E7C + 6 * 0x24, 0x24)))
 
 
 def tap(g, keys):
-    s = u32(g, SCENES + 0x80)  # the cartridge sorts a few places a frame, several seconds for a full team: wait for it
-    mode, line = (u32(g, s + 0x10), u32(g, s + 0x9EA8)) if s else (0, 0)
-    sorts = "A" in keys.split("+") and (mode == 3 or (mode == 2 and line < 3))
-    for _ in range(4): g.step(keys)
+    if "PAGE@" in keys: g.step(keys)  # a click is one frame
+    else:
+        for _ in range(4): g.step(keys)
     idle = 0
-    for _ in range(1500 if sorts else 250):
+    for _ in range(250):
         g.step()
         if scene(g) != (0x71, 0x71): break
-        idle = 0 if busy(g) or (sorts and u32(g, s + 0x10) != 0) else idle + 1
+        idle = 0 if busy(g) else idle + 1
         if idle == 8: break
 
 
@@ -124,10 +156,13 @@ def play(g, seed, count):
     press(g, "X", 90)
     press(g, "A", 150)
     out = {"seen": [(None, scene(g), held(g))]}
-    for keys in buttons(seed, count):
+    r = random.Random(seed)
+    for _ in range(count):
         before = scene(g)
-        if before != (0x71, 0x71): break
-        tap(g, keys)
+        if before != (0x71, 0x71) or not held(g): break
+        todo = draw(r, held(g)[1])
+        keys = "{} {} {}".format(*todo)
+        change(g, *todo)
         now = scene(g)
         if now != before:  # leaving: let the next screen come
             for _ in range(150): g.step()
@@ -136,7 +171,7 @@ def play(g, seed, count):
                 if now[0] in (0x71, 0x82, 0x83): break
                 press(g, "B", 200)
                 now = scene(g)
-            for _ in range(1500):  # back on a sorted list, the cartridge sorts it again before the second screen
+            for _ in range(300):
                 if now[0] == now[1] and not (now[0] == 0x71 and busy(g)): break
                 g.step()
                 now = scene(g)
@@ -170,12 +205,12 @@ def diff(a, b):
         lines = []
         for n, (p, q) in enumerate(zip(x["seen"], y["seen"])):
             if p != q:
-                keys = " ".join(k or "" for k, _, _ in x["seen"][:n + 1])
-                lines.append(f"button {n} {p[0]}: scenes {p[1]} {q[1]}, held {p[2] and p[2][0]} {q[2] and q[2][0]}; places "
+                keys = ", ".join(k or "" for k, _, _ in x["seen"][:n + 1])
+                lines.append(f"change {n} {p[0]}: scenes {p[1]} {q[1]}, mode {p[2] and p[2][0]} {q[2] and q[2][0]}; places "
                              + str([(i, u, v) for i, (u, v) in enumerate(zip(p[2][1], q[2][1])) if u != v][:4] if p[2] and q[2] else "-")
                              + f"\n    {keys}")
                 break
-        if len(x["seen"]) != len(y["seen"]): lines.append(f"{len(x['seen'])} and {len(y['seen'])} buttons")
+        if len(x["seen"]) != len(y["seen"]): lines.append(f"{len(x['seen'])} and {len(y['seen'])} changes")
         if x["end"] != y["end"]: lines.append(f"ends on {x['end']} {y['end']}")
         for name in x["memory"]:
             u, v = x["memory"][name], y["memory"][name]
@@ -187,7 +222,7 @@ def diff(a, b):
         if lines: bad += 1; print(f"seed {seed}: " + "\n  ".join(lines))
     presses = sum(len(v["seen"]) - 1 for v in b.values())
     kinds = [len({s[2][1] for s in v["seen"] if s[2]}) - 1 for v in b.values()]
-    print(f"{len(set(a) & set(b))} sequences, {presses} buttons, {sum(kinds)} changes of the places shown, {bad} sequences differ on the screen")
+    print(f"{len(set(a) & set(b))} sequences, {presses} changes asked for, {sum(kinds)} arrangements seen, {bad} sequences differ on the screen")
     if saves: print(f"{len(saves)} saves compared, {sum(map(bool, saves))} differ")
     print("addresses that differ at the end:", len(places))
     for at, seeds in sorted(places.items())[:60]: print(f"  {at:08x} in {len(seeds)}: {seeds[:6]}")
@@ -201,7 +236,7 @@ def main():
     for a in ("cmd", "exe", "dir", "sav", "state", "out"): p.add_argument(a)
     p.add_argument("--native", action="store_true"); p.add_argument("--window", action="store_true")
     p.add_argument("--save", action="store_true")
-    p.add_argument("--seeds", default="0-99"); p.add_argument("--keys", type=int, default=40)
+    p.add_argument("--seeds", default="0-99"); p.add_argument("--changes", type=int, default=12)
     o = p.parse_args()
     shutil.rmtree(o.dir, ignore_errors=True)
     os.makedirs(f"{o.dir}/savestates")
@@ -212,7 +247,7 @@ def main():
     done = {}
     first, last = map(int, o.seeds.split("-"))
     for seed in range(first, last + 1):
-        done[seed] = play(g, seed, o.keys)
+        done[seed] = play(g, seed, o.changes)
         if o.save: done[seed]["save"] = save(g, f"{o.dir}/run.sav")
         print(seed, [s[0] for s in done[seed]["seen"]][1:], done[seed]["end"], flush=True)
         with open(o.out, "wb") as f: pickle.dump(done, f)

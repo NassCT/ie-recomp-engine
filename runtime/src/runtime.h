@@ -183,6 +183,27 @@ struct Gpu3dPolygonView {
     bool translucent = false;
     int margin = 0;  // widescreen margin baked into x
 };
+// The story's dialogue box, drawn by the host over the window (docs/features/DIALOGUE-BOX.md): the flat polygons whose
+// texture is at one of these places (TEXIMAGE_PARAM's low 16 bits) are left out of the picture and listed instead.
+struct Gpu3dPicture {
+    uint64_t serial = 0;  // another one: another picture
+    int w = 0, h = 0;
+    std::vector<uint8_t> rgba;
+};
+struct Gpu3dLifted {
+    uint32_t teximage = 0, palette = 0;
+    float x0 = 0, x1 = 0;                  // in native pixels of the 4:3 part
+    float u0 = 0, v0 = 0, u1 = 0, v1 = 0;  // texels; u0 > u1 in a mirrored one
+    float depth = 0;                       // further away when larger
+    uint8_t rgb[3] = {}, alpha = 0;        // the colour that tints it, 0 to 31
+    std::shared_ptr<const Gpu3dPicture> replaced;  // a mod's picture for it
+};
+// Asked for the places each time a 3D frame is drawn, so that a texture just loaded is known; null: nothing is lifted.
+// The first `frames` places are the box itself: without one of them in the picture, everything stays in it.
+using Gpu3dLiftKeys = void (*)(std::vector<uint16_t>& places, size_t& frames);
+void gpu3d_set_lift(Gpu3dLiftKeys keys);
+const std::vector<Gpu3dLifted>& gpu3d_lifted();  // of the 3D frame drawn last
+void gpu3d_read_texture(uint32_t teximage, uint32_t palette, std::vector<uint8_t>& rgba, int& w, int& h);
 size_t gpu3d_pending_polygons();
 bool gpu3d_pending_polygon(size_t index, Gpu3dPolygonView& out);
 // Emits a copy of polygon `index` with clip_delta (20.12 clip space) added to every vertex, the

@@ -839,18 +839,14 @@ Experience	EXP
 OK	OK
 Team	チーム
 Reserve	ベンチ
-Usual order	元の並び
 Leave	戻る
 Swap	入れ替え
 Put here	ここに入れる
-Sort	並べ替え
 Exclude	外す
 Equipment	そうび
 Items	アイテム
 Name	名前
-Nickname	ニックネーム
 Level	レベル
-Stats	能力
 Do you really want to exclude %s from the team?	本当に%sをチームから外しますか？
 %s cannot be moved for now.	%sは今は動かせません。
 The team needs at least 11 players.	チームには最低11人必要です。
@@ -885,3 +881,16 @@ Run the test	テストを開始
 New screens (test)	新しい画面（テスト）
 Replaces some of the game's screens with one page drawn for the whole window. For now: the team's Players screen, when you play solo.	ゲームの一部の画面を、ウィンドウ全体に描いた1ページに変えます。今はソロのチームの選手画面だけです。
 This game has none yet: for now, only the French versions of Inazuma Eleven 2 do.	このゲームにはまだありません。今はフランス語版のイナズマイレブン2だけです。
+Usual	元の並び
+Position	ポジション
+Element	ぞくせい
+Search a name	名前をさがす
+Sort the reserve	ベンチを並べ替え
+Show everyone	全員を表示
+compared with %s	%s とくらべて
+walks with you	フィールドの仲間
+No player matches.	選手が見つかりません。
+Sort and filter	並べ替え・しぼりこみ
+%s: choose who to swap with	%s：入れ替える相手を選ぼう
+Drag a player onto another to swap them.	選手を別の選手にドラッグすると入れ替わります。
+Sort: %s	並べ替え：%s

@@ -85,6 +85,7 @@ void match_ai_install_hooks() {}  // match_ai_hooks.cpp: no match hooks in these
 void button_play_install_hooks() {}  // button_play.cpp: no buttons in these tests
 void native_pages_install_hooks() {}  // native_game.cpp: no screen of the game in these tests
 void control_words_install_hooks() {}  // control_words.cpp: no words of the games in these tests
+void dialogue_view_install_hooks() {}  // dialogue_view.cpp: the same
 void closed_services_install_hooks() {}  // closed_services.cpp: no download screen in these tests
 bool host_online_session() { return false; }
 bool select_game_version(const std::string& code) { return code == "BEEF"; }

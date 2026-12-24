@@ -6,6 +6,7 @@
 //   translucent/W-buffer/Z-buffer coverage, zero-polygon & off-screen-polygon fast paths
 // - AUD-DS-5: AudioPacer fast-forward exit fade-in continuity
 // - The 2D redrawn ([video] filter = redrawn, art2d.cpp)
+// - The town map's sides in widescreen, and smooth 3D over a menu drawn with the 3D engine
 //
 // Compiled directly against runtime/src/gpu3d.cpp, runtime/src/gpu2d.cpp,
 // runtime/src/wide_touch.cpp, and runtime/src/pool.cpp by tools/tests/test_render_polish.py.
@@ -857,6 +858,196 @@ void test_redrawn_picture() {
     start(false, 1, 0);
 }
 
+// --- The town map (a picture behind an empty or flat 3D) in widescreen --------------------------
+
+// BG3 as a 256x256 picture of direct colors behind the 3D, `color(x, y)`; `scene` sends the 3D.
+// `registers` changes how it is shown.
+template <class Color, class Scene>
+void draw_picture_scene(Color color, Scene scene, void (*registers)() = nullptr) {
+    auto& vram = memory().vram;
+    VramView bg{};
+    bg.size = 0x20000;
+    for (int i = 0; i < 8; i++) bg.granule[i] = vram.data() + 0x40000 + i * 0x4000;
+    g_test_vram[int(VramArea::ABg)] = bg;
+    for (int y = 0; y < 256; y++) {
+        for (int x = 0; x < 256; x++) {
+            const uint16_t c = uint16_t(0x8000u | color(x, y));
+            vram[size_t(0x40000 + (y * 256 + x) * 2)] = uint8_t(c);
+            vram[size_t(0x40000 + (y * 256 + x) * 2 + 1)] = uint8_t(c >> 8);
+        }
+    }
+    gpu_init();
+    gpu3d_init();
+    std::fill(memory().io.begin(), memory().io.end(), 0);
+    std::fill(memory().oam.begin(), memory().oam.end(), 0);
+    gpu3d_set_scale(2);
+    gpu3d_set_widescreen(kWideMargin);
+    write_io32(0x304, 0x820Fu);
+    write_io32(0x000, (1u << 16) | (1u << 11) | (1u << 8) | (1u << 3) | 5u);  // mode 5, BG0 the 3D, BG3
+    write_io16(0x00E, 3u | (1u << 2) | (1u << 7) | (1u << 14));               // BG3: direct colors, 256x256, last
+    write_io16(0x030, 0x100), write_io16(0x036, 0x100);                       // BG3 as it is
+    write_io32(0x350, 0);                                                     // the 3D is clear where nothing is drawn
+    write_io16(0x354, 0x7FFFu);
+    if (registers) registers();
+    gpu_vblank();  // takes BG3's reference point
+    set_identity_matrices();
+    scene();
+    gx_cmd(0x50, 0);
+    gpu3d_frame_start();
+    for (uint32_t y = 0; y < kScreenHeight; y++) gpu_render_line(y);
+    gpu_vblank();
+}
+
+// Pixels of the side columns that are not black, and whether the 4:3 part shows the picture.
+template <class Color>
+int lit_sides(Color color) {
+    const int stride = (kScreenWidth + 2 * kWideMargin) * 2;
+    expect(g_presented.top_scale == 2 && g_presented.top_margin == kWideMargin, "picture: widescreen 2x");
+    int lit = 0;
+    for (int y = 0; y < kScreenHeight * 2; y++) {
+        for (int x = 0; x < stride; x++) {
+            const bool side = x < kWideMargin * 2 || x >= (kWideMargin + kScreenWidth) * 2;
+            lit += side && (g_presented.top[size_t(y * stride + x)] & 0xFFFFFFu) != 0;
+        }
+    }
+    const uint32_t red = g_presented.top[size_t(150 * 2 * stride + (kWideMargin + 20) * 2)] >> 19 & 31;
+    expect(red == uint32_t(color(20, 150) & 31), "picture: the 4:3 part is not touched");
+    return lit;
+}
+
+void test_picture_sides() {
+    constexpr int kAll = kWideMargin * 2 * 2 * kScreenHeight * 2;
+    auto quad = [](int16_t x0, int16_t x1) {
+        gx_cmd(0x29, 0x001F00C0u);
+        gx_cmd(0x2A, 0u);
+        gx_cmd(0x20, 0x7FFFu);
+        gx_cmd(0x40, 1u);
+        vtx16(x0, 2000, 0), vtx16(x0, 1000, 0), vtx16(x1, 1000, 0), vtx16(x1, 2000, 0);
+        gx_cmd(0x41);
+    };
+    auto map = [](int x, int y) { return uint16_t(((x * 7 + y * 13) % 23 + 4) | ((x * y) % 19 + 6) << 5 | 9 << 10); };
+    auto sky = [](int x, int y) { return uint16_t((8 + y / 16 + ((x ^ y) & 1)) | 12 << 5 | 20 << 10); };  // dithered
+    auto nothing = [] {};
+    auto labels = [&] { quad(-3000, -1000), quad(500, 2500); };
+    auto place = [&] {
+        quad(-7168, 7168);
+        gx_cmd(0x29, 0x001F00C0u), gx_cmd(0x20, 0x7FFFu), gx_cmd(0x40, 1u);
+        vtx16(-7168, 900, 0), vtx16(-7168, -4096, 0), vtx16(7168, -4096, 0), vtx16(7168, 900, 0);
+        gx_cmd(0x41);
+    };
+    draw_picture_scene(map, nothing);
+    expect(lit_sides(map) == 0, "picture: a map with no 3D over it has black sides");
+    draw_picture_scene(map, labels);
+    expect(lit_sides(map) == 0, "picture: a map with names drawn by the 3D engine has black sides");
+    draw_picture_scene(sky, nothing);
+    expect(lit_sides(sky) == kAll, "picture: a plain sky goes on over the sides");
+    draw_picture_scene(sky, labels);
+    expect(lit_sides(sky) == kAll, "picture: a plain sky goes on beside a menu");
+    draw_picture_scene(map, place);
+    expect(gpu3d_sides_empty() == false, "picture: a place fills the sides");
+    const int stride = (kScreenWidth + 2 * kWideMargin) * 2;
+    expect((g_presented.top[size_t(150 * 2 * stride + 10)] & 0xFFFFFFu) == 0xFFFFFFu, "picture: the 3D of a place keeps its sides");
+
+    // A fade to white goes over the black sides too, and so does a curtain in front of the map.
+    auto sides_are = [&](uint32_t want, const char* what) {
+        bool all = true;
+        for (int y : {0, 90, 191}) {
+            for (int x : {0, kWideMargin * 2 - 1, (kWideMargin + kScreenWidth) * 2, stride - 1})
+                all &= (g_presented.top[size_t(y * 2 * stride + x)] & 0xFFFFFFu) == want;
+        }
+        expect(all, what);
+    };
+    draw_picture_scene(map, nothing, [] {
+        write_io16(0x050, 0x00BFu);  // every layer brighter
+        write_io16(0x054, 16u);      // to white
+    });
+    sides_are(0xFFFFFFu, "picture: a fade to white covers the black sides");
+    draw_picture_scene(map, nothing, [] {
+        // BG2 in front of the 3D: one pixel of the map's last row, never on the screen, enlarged over all of it.
+        memory().vram[0x40000 + 255 * 512] = 0x1F, memory().vram[0x40000 + 255 * 512 + 1] = 0x80;
+        write_io32(0x000, load32(memory().io.data()) | (1u << 10));
+        write_io16(0x008, 1u);                                                    // the 3D after BG2
+        write_io16(0x00C, (1u << 2) | (1u << 7) | (1u << 14));  // BG2: 256x256, first
+        write_io16(0x020, 0), write_io16(0x026, 0);
+        write_io32(0x028, 0), write_io32(0x02C, 255u << 8);
+    });
+    sides_are(0xFF0000u, "picture: a curtain in front of the map covers its sides");
+    g_test_vram[int(VramArea::ABg)] = {};
+}
+
+// --- Smooth 3D over a menu drawn with the 3D engine ---------------------------------------------
+
+// The course list of the training place: choosing another line changes the order the game draws its parts in.
+// The picture in between shows each part at its new place, never on its way from another one's.
+void test_menu_between() {
+    gpu_init();
+    gpu3d_init();
+    std::fill(memory().io.begin(), memory().io.end(), 0);
+    write_io32(0x350, 0);
+    write_io16(0x354, 0x7FFFu);
+    write_io16(0x060, 1u);  // textures
+    for (int i = 0; i < 40 * 64; i++) {  // 40 textures of 8x8, one color each
+        const uint16_t c = uint16_t(0x8000u | (i / 64 * 823 + 77));
+        memory().vram[size_t(i * 2)] = uint8_t(c);
+        memory().vram[size_t(i * 2 + 1)] = uint8_t(c >> 8);
+    }
+    gpu3d_set_scale(2);
+    gpu3d_set_widescreen(0);
+    gpu3d_set_interpolate(true);
+    auto part = [](int x, int y, int w, int h, int texture) {  // native pixels from the centre
+        gx_cmd(0x10, 1);
+        gx_cmd(0x11);
+        gx_cmd(0x1C, uint32_t(x * 32));
+        gx_cmd(0x1C, uint32_t(y * 4096 / 96), 0);
+        gx_cmd(0x29, 0x001F00C0u);
+        gx_cmd(0x2A, 7u << 26 | uint32_t(texture * 16));
+        gx_cmd(0x20, 0x7FFFu);
+        gx_cmd(0x40, 1u);
+        const int cx[4] = {-1, -1, 1, 1}, cy[4] = {1, -1, -1, 1};
+        for (int i = 0; i < 4; i++) {
+            texcoord(int16_t(cx[i] < 0 ? 0 : 128), int16_t(cy[i] > 0 ? 0 : 128));
+            vtx16(int16_t(cx[i] * w * 16), int16_t(cy[i] * h * 4096 / 192), 0);
+        }
+        gx_cmd(0x41);
+        gx_cmd(0x12, 1);
+    };
+    auto menu = [&](int chosen) {
+        set_identity_matrices();
+        part(-70, 40, 80, 70, chosen);  // its picture
+        for (int i = 0; i < 6; i++) {
+            if (i != chosen) part(60, 70 - i * 24, 90, 16, 10 + i);
+        }
+        part(60, 70 - chosen * 24, 90, 16, 20 + chosen);  // the chosen line, last
+        part(-70, -50, 80, 30, 30 + chosen);              // its words
+        gx_cmd(0x50, 0);
+    };
+    auto shown = [] {
+        std::vector<uint16_t> out;
+        for (uint32_t y = 0; y < kScreenHeight * 2; y++) {
+            const uint16_t* color = gpu3d_hi_row_color(y);
+            const uint8_t* alpha = gpu3d_hi_row_alpha(y);
+            for (int x = 0; x < kScreenWidth * 2; x++) out.push_back(alpha[x] ? color[x] | 0x8000u : 0);
+        }
+        return out;
+    };
+    menu(0);
+    gpu3d_frame_start();
+    gpu3d_frame_start();
+    for (int chosen : {1, 2, 5, 0, 4}) {
+        menu(chosen);
+        gpu3d_frame_start();
+        const std::vector<uint16_t> between = shown();
+        expect(gpu3d_between_shown() < 1, "menu: a picture in between is shown");
+        gpu3d_frame_start();
+        const std::vector<uint16_t> after = shown();
+        expect(std::count(after.begin(), after.end(), 0) == 512 * 384 - 66560, "menu: all its parts are drawn");
+        expect(between == after, "menu: nothing slides when another line is chosen");
+    }
+    gpu3d_set_interpolate(false);
+    gpu3d_set_scale(1);
+    setup_vram();
+}
+
 }  // namespace
 
 int main() {
@@ -868,6 +1059,8 @@ int main() {
     test_aud_ds5_fast_forward_exit_fade();
     test_art2d_outlines();
     test_redrawn_picture();
+    test_picture_sides();
+    test_menu_between();
 
     if (g_failures == 0) {
         std::printf("ok\n");

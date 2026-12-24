@@ -49,6 +49,7 @@
 
 #include <SDL3/SDL_stdinc.h>
 #include <ntr/control_words.h>
+#include <ntr/dialogue_box.h>
 #include <ntr/json.h>
 #include <ntr/mod_settings.h>
 #include <ntr/native_page.h>
@@ -1171,6 +1172,7 @@ void mods_apply() {
     button_play_install_hooks();
     native_pages_install_hooks();
     control_words_install_hooks();
+    dialogue_view_install_hooks();
     const AppliedMods applied = apply_mods();
     // Loose files (NTR_GAME_FILES, game_files.h) come after the mods, then the file layer maps
     // every replaced file at once.

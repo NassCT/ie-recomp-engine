@@ -14,6 +14,7 @@ Server:  python3 drive.py serve EXE WORKDIR SAV [extra env K=V ...]
     w N                   wait N frames with nothing held
     shot NAME             BMP of both screens -> WORKDIR/shots/NAME.bmp (end of this frame); with NTR_WINDOW=1, of the
                           page that replaces them when one is open (docs/features/NATIVE-SCREENS.md)
+    window NAME           BMP of the whole window as the player sees it (NTR_WINDOW=1), overlays and our dialogue box included
     r ADDR N              read memory (hex address)
     poke ADDR HEX         write bytes to memory (hex address, hex bytes: "poke 20fa078 0a00")
     ss N / sl N           save to / load from savestate slot N (1-6; files in NTR_DATA_DIR/savestates;
@@ -149,6 +150,8 @@ class Game:
             for _ in range(int(a[1])): self.step()
         elif c == "shot":
             self.send(f"shot {self.d}/shots/{a[1]}.bmp"); self.step()
+        elif c == "window":
+            self.send(f"window {self.d}/shots/{a[1]}.bmp"); self.step()
         elif c == "r":
             return self.read(int(a[1], 16), int(a[2])).hex()
         elif c == "poke":

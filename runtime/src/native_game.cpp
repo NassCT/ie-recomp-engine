@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -49,7 +50,7 @@ const int kOwner = 0;         // the hooks' owner in the registry (the runtime)
 bool g_on = false;            // [video] native_screens
 bool g_ready = false;         // the hooks are in place: without them the DS screens stay
 int g_area = -1;              // the area clicked, for the page's next frame
-int g_unrecorded = -1;        // the same, for the recording of the session
+std::deque<int> g_areas;      // those after it
 const game::State* g_state = nullptr;
 
 struct Levels {  // the techniques' levels, asked of the game in the page's frame
@@ -226,6 +227,8 @@ bool page_open(uint32_t scene) {
 bool page_shown(uint32_t scene) { return pages_on() && page_open(scene); }
 
 void leave_page(const Game& game, uint32_t scene, uint32_t to) {
+    g_areas.clear();  // the mouse was on this page
+    g_area = -1;
     // To the rest of the game the scene that ends is the cartridge's: the field's menu asks which was the last to know
     // where its own list was.
     const uint32_t manager = scenes();
@@ -310,8 +313,20 @@ using namespace native;
 
 void native_pages_enable(bool on) { g_on = on; }
 bool native_pages_exist() { return true; }
-void native_page_press(int area) { g_area = g_unrecorded = area; }
-int native_page_clicked() { return std::exchange(g_unrecorded, -1); }
+void native_page_press(int area) {
+    if (g_areas.size() < 64) g_areas.push_back(area);
+}
+void native_pages_forget() {
+    g_areas.clear();
+    g_area = -1;
+    for (const Page* page : kPages) page->forget();
+}
+int native_page_clicked() {
+    if (g_area >= 0 || g_areas.empty()) return -1;  // the game has not taken the last one yet
+    g_area = g_areas.front();
+    g_areas.pop_front();
+    return g_area;
+}
 
 void native_pages_install_hooks() {
     static bool done = false;
@@ -343,11 +358,11 @@ std::string native_text(const char* path, size_t offset, size_t size) {
 }
 
 // The shirt of the team in its colours, the head over it, as overlay 86 finds them.
-void native_portrait(uint32_t entry, PageTeam team, TeamPlayer& out) {
+bool native_portrait(uint32_t entry, PageTeam team, TeamPlayer& out, bool unpack) {
     const game::State* game = game_state();
     const std::optional<game::Person> who = game ? game->person(entry) : std::nullopt;
     const uint32_t shirts = rd32(kShirts);
-    if (!who || !valid(shirts)) return;
+    if (!who || !valid(shirts)) return false;
     const game::Shirt worn = game->shirt(team == PageTeam::Ours ? 0 : 1);
     uint32_t shirt = worn.line, variant = 0;
     if (rd8(shirts + shirt * 12 + 0xAu)) variant = (worn.home ? 0u : 2u) + (who->other_shirt ? 1u : 0u);
@@ -364,7 +379,9 @@ void native_portrait(uint32_t entry, PageTeam team, TeamPlayer& out) {
     static std::unordered_map<uint64_t, std::pair<uint32_t, TeamPicture>> made;  // by head, body and colours
     const uint64_t key = uint64_t(head) << 40 ^ uint64_t(body) << 12 ^ colours;
     auto kept = made.find(key);
-    if (kept == made.end()) {
+    const bool fresh = kept == made.end();
+    if (fresh) {
+        if (!unpack) return false;
         if (made.size() >= 128) made.clear();  // 75 MB at most; what is shown is made again
         std::vector<uint16_t> picture(size_t(kSide) * kSide);
         lay(picture, packed("fab", body), packed("ppu", colours));
@@ -374,6 +391,7 @@ void native_portrait(uint32_t entry, PageTeam team, TeamPlayer& out) {
     }
     out.picture_id = kept->second.first;
     out.picture = kept->second.second;
+    return fresh;
 }
 
 #else
@@ -383,7 +401,8 @@ bool native_pages_exist() { return false; }
 void native_pages_install_hooks() {}
 void native_page_press(int) {}
 int native_page_clicked() { return -1; }
-void native_portrait(uint32_t, PageTeam, TeamPlayer&) {}
+void native_pages_forget() {}
+bool native_portrait(uint32_t, PageTeam, TeamPlayer&, bool) { return false; }
 std::string native_text(const char*, size_t, size_t) { return {}; }
 
 #endif

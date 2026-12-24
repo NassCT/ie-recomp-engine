@@ -280,6 +280,12 @@ top/bottom black letterbox bars still carry across the full width (`compute_keep
 a widescreen frame only repeat uniform lines and leave non-uniform 2D lines with black margins. A frame without 3D
 stays 4:3, drawn centred in the widescreen area. HD text, effects and master brightness apply as usual.
 
+**A picture with no 3D beside it** (the town map, issue #12 of the launcher): when the 3D shows nothing on the
+sides (`gpu3d_sides_empty`: empty, or only 2D drawn with it) and the 2D behind it is a picture, the side columns are
+black instead of streaks of its edges. `picture_behind` (`widescreen.h`) tells a picture from a plain sky, which still
+goes on sideways: more than one line in eight changes color within 16 columns of an edge, by more than 2 of 31 (a
+dithered gradient stays plain).
+
 **The small screen keeps out of the way** (`small_screen.h`, `small_screen_tick` in `host.cpp`; no setting, only in
 the widescreen layout and while the bottom screen is the large one):
 - *Nothing on it* (one colour for 0.25 s: films, prologue, fades): it fades out, clicks go through to the large screen,

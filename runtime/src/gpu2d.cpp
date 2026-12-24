@@ -991,8 +991,12 @@ void draw_big_letters(const BigLine& line, int scale, uint32_t* rows, int width)
 }
 
 // A side column beside a full page is black; beside a menu it keeps what is behind the 3D engine's 2D,
-// not the end of a line that goes on past the DS's screen.
-void clear_side(BigPixel& side) {
+// not the end of a line that goes on past the DS's screen. `black`: what is behind is a picture, black there;
+// a curtain in front of it and the fades still go over the sides.
+void clear_side(BigPixel& side, uint8_t bg0_key, bool black) {
+    for (int i = 0; i < 2 && black; i++) {
+        if (side.key[i] > bg0_key) side.color[i] = 0;
+    }
     if (gpu3d_page_shown()) side = kBlackSide;
     else if (gpu3d_menu_shown()) side.window &= uint8_t(~1u);
 }
@@ -1002,7 +1006,7 @@ void clear_side(BigPixel& side) {
 // is true only for full-screen uniform 2D fades or top/bottom black letterbox bars
 // (widescreen.h, compute_keep_overlay); other 2D layers in front of 3D stay 4:3.
 // The 3D frame has `fine` times fewer pixels each way than the picture (1 but when the 2D is redrawn).
-void build_big_line(Engine& e, uint32_t y, int scale, int fine, int margin, bool keep_overlay) {
+void build_big_line(Engine& e, uint32_t y, int scale, int fine, int margin, bool keep_overlay, bool black_sides) {
     const int width = (kWidth + 2 * margin) * scale;
     const int left = margin * scale;  // first column of the 4:3 part
     uint32_t* rows = e.big.data() + size_t(y) * scale * width;
@@ -1035,7 +1039,7 @@ void build_big_line(Engine& e, uint32_t y, int scale, int fine, int margin, bool
             sides[0].window = e.side_window[y][0];
             sides[1].window = e.side_window[y][1];
         }
-        for (BigPixel& side : sides) clear_side(side);
+        for (BigPixel& side : sides) clear_side(side, line.bg0_key, black_sides);
     }
     for (int sy = 0; sy < scale; sy++) {
         const uint32_t row3d = y * scale3d + sy / fine;
@@ -1340,7 +1344,7 @@ void keep_picture(Redraw& d) {
 // --- the same picture, described for the graphics card (gpu3d_backend.h) -------------------
 
 // What build_big_line works from, packed for compose.comp.hlsl.
-Gpu3dLayers pack_layers(const Engine& e, int scale, int margin, const bool* keep_overlay) {
+Gpu3dLayers pack_layers(const Engine& e, int scale, int margin, const bool* keep_overlay, bool black_sides) {
     using L = Gpu3dLayers;
     L l;
     l.scale = scale;
@@ -1387,7 +1391,7 @@ Gpu3dLayers pack_layers(const Engine& e, int scale, int margin, const bool* keep
                                      side_pixel(line.px[kWidth - 1], line.bg0_key, backdrop, keep_overlay[y])};
                 for (int i = 0; i < 2; i++) {
                     if (e.side_window_valid[y]) sides[i].window = e.side_window[y][i];
-                    clear_side(sides[i]);
+                    clear_side(sides[i], line.bg0_key, black_sides);
                     put(kWidth + i, sides[i]);
                 }
             }
@@ -1599,6 +1603,7 @@ struct Picture {
     int margin = 0, factor = 1, fine = 1;
     bool big = false, on_card = false, redraw = false;
     bool keep_overlay[kHeight] = {};
+    bool black_sides = false;  // picture_behind (widescreen.h), and no 3D on the sides
 };
 Picture g_pictures[2];
 
@@ -1610,7 +1615,7 @@ void build_picture(int i, int scale, bool again) {
     p.on_card = false;
     if (gpu3d_backend() && !p.redraw) {
         const auto since = std::chrono::steady_clock::now();
-        p.on_card = gpu3d_backend()->layers(i, gpu3d_shown_slot(), pack_layers(e, scale, margin, p.keep_overlay));
+        p.on_card = gpu3d_backend()->layers(i, gpu3d_shown_slot(), pack_layers(e, scale, margin, p.keep_overlay, p.black_sides));
         gpu_add_scaled_work(uint64_t(std::chrono::nanoseconds(std::chrono::steady_clock::now() - since).count()), false);
         if (p.on_card && !(g_gpu3d_compare && gpu3d_supersampling() == 1 && !host_fast_forward())) return;
         // Refused: the processor draws the 3D of this frame again, and the pictures from here on.
@@ -1647,7 +1652,7 @@ void build_picture(int i, int scale, bool again) {
         const int width = (kWidth + 2 * margin) * factor;
         for (int y = y_start; y < y_end; y++) {
             if (again ? !e.big_lines[size_t(y)].with_3d : p.redraw && !e.redraw->dirty[y]) continue;
-            build_big_line(e, y, factor, p.fine, margin, p.keep_overlay[y]);
+            build_big_line(e, y, factor, p.fine, margin, p.keep_overlay[y], p.black_sides);
             if (p.redraw) redraw_line(e, y, factor, p.fine, e.big.data() + size_t(y) * factor * width + margin * factor, width);
         }
     });
@@ -1684,7 +1689,10 @@ void build_pictures(int scale, bool light) {
         p.margin = margin;
         p.fine = p.redraw ? redraw_fine(scale) : 1;
         p.factor = scale * p.fine;
-        if (margin > 0) compute_keep_overlay(e.big_lines.data(), kHeight, kWidth, p.keep_overlay);
+        if (margin > 0) {
+            compute_keep_overlay(e.big_lines.data(), kHeight, kWidth, p.keep_overlay);
+            p.black_sides = gpu3d_sides_empty() && picture_behind(e.big_lines.data(), kHeight, kWidth);
+        }
         build_picture(i, scale, false);
         e.big_frame = p.big;
     }

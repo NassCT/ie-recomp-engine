@@ -350,6 +350,49 @@ inline void compute_keep_overlay(const Line* lines, int height, int width, bool*
     }
 }
 
+// Whether the 2D behind the 3D is a picture (the town map) rather than a plain sky, a gradient or a
+// solid color: many of its lines change color close to the edges. Carried on sideways, a picture is only
+// streaks. Asked when the 3D itself shows nothing on the sides.
+template <class Line>
+inline bool picture_behind(const Line* lines, int height, int width) {
+    constexpr int kBand = 16;     // native columns looked at on each side
+    constexpr int kAlike = 2;     // of 31, per channel: a dithered gradient is still plain
+    constexpr int kShare = 8;     // one line in this many is enough
+    auto far_apart = [](uint16_t a, uint16_t b) {
+        for (int shift = 0; shift < 15; shift += 5) {
+            const int d = int(a >> shift & 31) - int(b >> shift & 31);
+            if (d > kAlike || d < -kAlike) return true;
+        }
+        return false;
+    };
+    int with_3d = 0, busy = 0;
+    for (int y = 0; y < height; y++) {
+        const Line& line = lines[y];
+        if (!line.with_3d) continue;
+        with_3d++;
+        // The highest background behind the 3D at x, as side_pixel would carry it on.
+        auto behind = [&](int x, uint16_t& color) {
+            const BigPixel& p = line.px[x];
+            for (int i = 0; i < 2; i++) {
+                if (p.layer[i] == kSideSprites || p.key[i] <= line.bg0_key) continue;
+                color = p.color[i];
+                return true;
+            }
+            return false;
+        };
+        auto changes = [&](int edge, int step) {
+            uint16_t first = 0, color = 0;
+            if (!behind(edge, first)) return false;
+            for (int i = 1; i < kBand && i < width; i++) {
+                if (behind(edge + i * step, color) && far_apart(first, color)) return true;
+            }
+            return false;
+        };
+        busy += changes(0, 1) || changes(width - 1, -1);
+    }
+    return busy * kShare > with_3d;
+}
+
 // For a scanline without 3D inside a widescreen frame: carry a uniform color (e.g. a solid
 // black bar or fade) across the side columns; leave non-uniform 2D lines with black margins
 // instead of smearing their edge pixel across the sides.

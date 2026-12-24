@@ -3450,6 +3450,7 @@ void shutdown() {
     }
     g_png_textures.clear();
     native_kit_forget();
+    dialogue_box_forget();
     ImGui_ImplSDLRenderer3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();
@@ -6614,5 +6615,6 @@ SDL_Joystick* attach_virtual_gamepad(const std::string& type_name) {
 
 #include "native_kit.h"
 #include "team_page.h"
+#include "dialogue_box.h"
 
 }  // namespace ntr::ui

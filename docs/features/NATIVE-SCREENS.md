@@ -12,9 +12,26 @@ Without it nothing changes. Once finished it will be on for everyone, without a 
 
 The DS screen (overlays 34 and 86) **does not run**: when the game asks for that scene, the scene manager gets a scene
 number no table knows, no overlay is loaded, and the page opens in its place. It has its own rules
-(`runtime/src/team_rules.h`: who may change place, the swap, the sorts, the exclusion, what each button does), keeps its
+(`runtime/src/team_rules.h`: who may change place, the swap, the exclusion, what each button and the mouse do), keeps its
 state in the game's memory (savestates and the rewind have it) and, on closing, writes the places back with the game's
 own library of the roster and the team. That library is the game's, not a screen.
+
+**Players is a page of our own, not a copy of the DS screen.** The team's 16 are above, the reserve under them (eight cards a
+row, three rows at once), the chosen player's sheet on the right. An element is always shown by its icon, drawn for the
+project (`ELEMENTS` in `tools/ui_icons.py`), not by the cartridge's.
+
+| To | Mouse and keyboard | Buttons of the DS |
+|---|---|---|
+| choose a player | click | the arrows; L and R go through the reserve by three rows |
+| swap two players | drag one onto the other | A, the arrows, A |
+| open the player's menu (equipment, techniques, items, exclude) | right click | Y |
+| sort and filter the reserve | the line above it, or its panel | X |
+| search a name | the box above, or Ctrl F; Enter, Down or Escape goes to the first one found | |
+| scroll the reserve | the wheel, its bar, or a player held over its edge | the arrows |
+
+The sorts and the filters only change how the reserve is shown, never who is where, so a player can be moved while they
+are on. During a swap the sheet shows the statistics of the player under the marker, and how far they are from those of the
+player being moved. What may be moved is still the cartridge's decision (the story's players, the team's minimum).
 
 While the page is open, the pause menu, the pause, the picture of a savestate, the screenshot shortcut and the
 captures of the bot and the tests (`shot`, `NTR_SCREENSHOT`, F8) show the page, not the DS screens. Only a window draws it: run
@@ -28,14 +45,13 @@ languages: not done.
 
 ## Compared with the cartridge
 
-`tools/bot/team_compare.py` plays the same random buttons on the DS screen and on the page, from the same savestate
-(swaps, sorts, exclusions, the reserve, the options' screens and back; every other sequence also draws the flags that
-forbid to move a player), compares after each button what the screen holds, then, back on the field, the roster, the
-team's tables and the game's flags byte by byte.
+`tools/bot/team_compare.py` makes the same random changes of the team on both, each in its own way, from the same savestate:
+swaps, exclusions, the menu's screens and back; every other sequence also draws the flags that forbid to move a player. It
+compares after each change who is in the 128 places, then, back on the field, the roster, the team's tables and the game's
+flags byte by byte.
 
 What always differs, page or not: the play time (`020CA84C`, and `0x46D1` of the save with the header's checksums) and a
-counter of the field (`020FA214`). The cartridge sorts a few places a frame, several seconds for a full club: the tool
-waits for it, the page sorts at once.
+counter of the field (`020FA214`).
 
 `tools/bot/players_page.py` is the short check, half a minute: the page opens in the place of the DS screen, its sounds
 are found, B goes back to the menu; pictures of both.
@@ -67,24 +83,16 @@ A new page: those four files, its `native::Page` in the list of `native_game.cpp
 `show_page` (`host.cpp`). A page's state goes up one version when its structure changes: a savestate made before then
 opens the page afresh.
 
-A click is part of a recorded session: `PAGE@<area>` beside the buttons and `TOUCH@x,y`, also accepted by `NTR_INPUT`.
+What the mouse does, and each letter of the search, is part of a recorded session: `PAGE@<area>` beside the buttons and `TOUCH@x,y`, one a frame, also accepted by `NTR_INPUT` and by the bot.
 
 Method: read the overlay's create, keys and destroy routines; write the rules as a header without the game; replay the
 DS screen's traces through it; only then open the page instead of the scene.
 
 ## Measured (Linux, Xeon 2.1 GHz, release build, 1280 × 720 window without a graphics card)
 
-| What | Value |
-|---|---|
-| Reading the game, each picture | 0.02 to 0.03 ms on average |
-| Laying out the page, each picture | 0.18 to 0.26 ms on average (the graphics card's work is not counted) |
-| First picture, 12 portraits to unpack | 35 ms, once: two pictures late |
-| A page of the reserve seen for the first time | 6 ms, once |
-| Code | 891 lines, and 58 in `host.cpp` |
-| Texts | 47 new, in 6 languages |
-| Work | about 1 h 40, of which 50 minutes to understand the DS screen |
-
-If the first picture ever feels late: unpack one portrait per picture, or start when the field menu opens.
+The first version of the page: reading the game took 0.02 to 0.03 ms a picture and laying it out 0.18 to 0.26 ms (the
+graphics card's work is not counted). Not measured again since the page was redone. A face seen for the first time has to be
+unpacked, about 3 ms: at most three or so a picture, the others come with the next ones.
 
 ## What the next screens would cost
 

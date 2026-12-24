@@ -3,7 +3,7 @@ import re
 import unittest
 from pathlib import Path
 
-from ui_icons import shapes
+from ui_icons import ELEMENTS, shapes
 
 HEADER = Path(__file__).resolve().parents[2] / "runtime" / "ui" / "icons_embedded.h"
 
@@ -23,6 +23,13 @@ class IconOutlinesTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             shapes('<polygon points="0,0 1,0 1,1"/>')
         self.assertIn('{"discord", kDiscord, 3}', HEADER.read_text(encoding="utf-8"))  # the face and its two eyes
+
+    def test_the_elements_have_their_icons(self):
+        header, page = HEADER.read_text(encoding="utf-8"), (HEADER.parent / "team_page.h").read_text(encoding="utf-8")
+        self.assertEqual(list(ELEMENTS), ["wind", "wood", "fire", "earth"])  # the game's own order, from 1
+        self.assertIn('{"", "wind", "wood", "fire", "earth"}', page)
+        for name, body in ELEMENTS.items():
+            self.assertIn('{"%s", k%s, %d}' % (name, name.capitalize(), len(shapes(body))), header)
 
 
 if __name__ == "__main__":

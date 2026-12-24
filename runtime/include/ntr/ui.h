@@ -12,6 +12,7 @@
 
 #include <ntr/common.h>
 #include <ntr/control_words.h>
+#include <ntr/dialogue_box.h>
 #include <ntr/mod_settings.h>
 #include <ntr/native_team.h>
 
@@ -201,9 +202,17 @@ void command_cursor(float x, float y, float w, float h, float scale);
 // end_overlay_frame, with the mouse in output pixels. Returns the game's touch area that was clicked, -1 for none.
 struct PageMouse {
     float x = 0, y = 0;
-    bool inside = false, clicked = false;
+    bool inside = false;
+    bool clicked = false, menu = false;  // the left and the right button, just pressed
+    bool held = false;                   // the left one
+    bool lost = false;                   // what it was doing is over without an end: a pause, another window
 };
 int team_page(Config& config, SDL_Renderer* renderer, const TeamView& view, const PageMouse& mouse);
+// The story's dialogue (dialogue_box.h), between begin_overlay_frame and end_overlay_frame, in `area` (the renderer's
+// logical pixels). Adds where its answers are to `answers`.
+void dialogue_box(Config& config, SDL_Renderer* renderer, const DialogueView& view, const SDL_FRect& area,
+                  std::vector<SDL_FRect>& answers);
+void dialogue_box_forget();  // their textures
 void native_kit_forget();  // its textures (made again when needed)
 void slow_notice(int from, int to, float shown, bool below_popup);
 

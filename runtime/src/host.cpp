@@ -156,6 +156,7 @@
 #include <imgui.h>
 #include <ntr/benchmark.h>
 #include <ntr/control_words.h>
+#include <ntr/dialogue_box.h>
 #include <ntr/display_preview.h>
 #include <ntr/ie1_online_hooks.h>
 #include <ntr/ie1_sprite_sheet.h>
@@ -518,6 +519,7 @@ struct Controls {
     uint16_t buttons = 0;                              // DS buttons held (12 bits)
     bool touching = false;
     SDL_WindowID touch_window = 0;  // window where the current mouse touch started
+    bool touch_answer = false;      // the press is on an answer of our dialogue box: it stays there until it is released
     bool touch_twice = false;       // hybrid layout: active drag started on the enlarged bottom screen
     int touch_x = 0, touch_y = 0;   // also set by scripted input
     bool dragging_small = false;    // overlay layout: the small screen follows the mouse
@@ -1164,7 +1166,11 @@ void bot_exchange() {
                 g_auto.bot_buttons = 0;
                 const std::string names = keys;
                 if (names != "-") {
-                    for_each_piece(names, '+', [](const std::string& n) { g_auto.bot_buttons |= ds_button(n); });
+                    for_each_piece(names, '+', [](const std::string& n) {
+                        int area = 0;
+                        if (std::sscanf(n.c_str(), "PAGE@%d", &area) == 1) native_page_press(area);  // as in NTR_INPUT
+                        else g_auto.bot_buttons |= ds_button(n);
+                    });
                 }
                 // x may be below 0 or past 255 in the widescreen columns (touch_reach); the
                 // game gets the nearest point of the 4:3 edge (host_touch).
@@ -1184,7 +1190,11 @@ void bot_exchange() {
                 else savestate_request_load(slot);
                 continue;
             }
-            if (std::strncmp(msg, "shot ", 5) == 0) {
+            if (std::strncmp(msg, "window ", 7) == 0) {  // the whole window, with what is drawn over the screens
+                g_auto.window_bmp_path = msg + 7;
+                while (!g_auto.window_bmp_path.empty() && std::isspace((unsigned char)g_auto.window_bmp_path.back())) g_auto.window_bmp_path.pop_back();
+                g_auto.window_bmp_frame = 1;
+            } else if (std::strncmp(msg, "shot ", 5) == 0) {
                 std::string path = msg + 5;
                 while (!path.empty() && std::isspace((unsigned char)path.back())) path.pop_back();
                 g_auto.bot_bmp = path;
@@ -1239,9 +1249,19 @@ struct ModInput {
 // last picture, and the mouse for it, in output pixels.
 struct {
     bool shown = false;
+    bool typing = false;  // the keyboard writes in the page's search
     ui::PageMouse mouse;
     SDL_Texture* behind = nullptr;  // the page while the game is stopped
 } g_page;
+
+// Our dialogue box (ntr/dialogue_box.h), as in the last picture.
+struct {
+    bool shown = false;
+    std::vector<SDL_FRect> answers;  // where they are, in the renderer's logical pixels: all of them on each copy of the screen
+    int answer_count = 0;            // on one copy
+    SDL_FRect area{};                // the largest it was drawn in
+    SDL_Texture* behind = nullptr;   // the box alone, while the game is stopped
+} g_dialogue;
 
 // The loading card: from the start to the world, then from the world to the pitch of a match.
 bool card_over_game() { return g_boot.on && (g_boot.start.loading() || versus_opens()); }
@@ -1329,6 +1349,7 @@ int touch_reach() { return g_last.margin[1]; }
 // puts the stylus down at it. The cursor moves `speed` bottom-screen pixels a frame with the
 // stick all the way; with the acceleration, slower near the middle (finer aiming) and up to
 // 2.5 times faster after being held all the way for a while.
+bool stylus_off_answers(float x, float y, int& tx, int& ty);  // below, with the mouse
 void stylus_tick() {
     PadStylus& st = g_stylus;
     float ax = 0, ay = 0;
@@ -1372,7 +1393,8 @@ void stylus_tick() {
         const int max_reach = touch_reach();
         g_in.touch_x = widescreen_stylus_pixel(st.x, -max_reach, kScreenWidth - 1 + max_reach);
         g_in.touch_y = widescreen_stylus_pixel(st.y, 0, kScreenHeight - 1);
-        if (!was) NTR_LOG("[host] gamepad touch at %d,%d (frame %llu)\n", g_in.touch_x, g_in.touch_y,
+        if (stylus_off_answers(st.x, st.y, g_in.touch_x, g_in.touch_y)) st.pen = false;
+        if (!was && st.pen) NTR_LOG("[host] gamepad touch at %d,%d (frame %llu)\n", g_in.touch_x, g_in.touch_y,
                           (unsigned long long)g_clock.frame);
     }
 }
@@ -1497,6 +1519,13 @@ void apply_interpolation() {
 void apply_native_screens() {
     const bool asked = g_app.config.get_bool("video", "native_screens");
     native_pages_enable(asked && !g_video.phone && !online_rules());
+}
+
+// The phone, the online game, a second window and a replay keep the game's own dialogue box, and without a window
+// there is nothing to draw ours on.
+void apply_dialogue_box(bool jumped) {
+    dialogue_view_frame(!g_app.headless && g_video.renderer && !g_video.phone && !g_video.second_window && !g_replay.active && !online_rules(),
+                        jumped);
 }
 
 void restart_audio_queue();  // below
@@ -1833,6 +1862,7 @@ void write_top_screen(const std::string& path, int width, int height) {
     SDL_DestroySurface(s);
 }
 
+SDL_Surface* dialogue_surface();  // the window with our dialogue box, below; nullptr when there is none
 SDL_Surface* page_surface(int w, int h);  // the open page, below; nullptr when there is none
 
 // The screenshot shortcut. Writes the two screens stacked, at the 3D resolution (as the test
@@ -1853,7 +1883,8 @@ void take_screenshot() {
     const int sw = std::max(last_width(0), last_width(1)) * scale;
     int page_w = 0, page_h = 0;
     if (g_page.shown) SDL_GetRenderOutputSize(g_video.renderer, &page_w, &page_h);
-    SDL_Surface* const page = page_surface(page_w, page_h);
+    SDL_Surface* page = page_surface(page_w, page_h);
+    if (!page) page = dialogue_surface();
     if (page) files.emplace_back("", page);  // the page is alone in the window: alone in the screenshot
     else if (SDL_Surface* both = add("", sw, sh * 2)) {
         SDL_FillSurfaceRect(both, nullptr, 0);
@@ -2225,13 +2256,40 @@ bool point_in_screen(const SDL_FRect& r, int which, float x, float y, int& tx, i
     return widescreen_map_touch(r.x, r.y, r.w, r.h, g_video.margin[which], x, y, clamp_outside, tx, ty);
 }
 
+// Our dialogue box has its answers elsewhere than the DS: a press on one of ours is given to the game where it has it,
+// one where the game has its own, which are not seen, is refused.
+enum class AnswerPress { None, Ours, Hidden };
+AnswerPress press_answer(float x, float y, int& tx, int& ty) {
+    game::Shown shown;
+    if (!g_dialogue.shown || !g_dialogue.answer_count || !game_shown(shown) || !shown.talk.choosing) return AnswerPress::None;
+    const game::State::Box& box = shown.talk.answers;
+    for (size_t i = 0; i < g_dialogue.answers.size(); i++) {
+        if (!inside(g_dialogue.answers[i], x, y)) continue;
+        const int answer = int(i) % g_dialogue.answer_count;
+        tx = (box.x0 + box.x1) / 2;
+        ty = box.y0 + (box.y1 - box.y0) * (2 * answer + 1) / (2 * g_dialogue.answer_count);
+        return AnswerPress::Ours;
+    }
+    return tx >= box.x0 && tx < box.x1 && ty >= box.y0 && ty < box.y1 ? AnswerPress::Hidden : AnswerPress::None;
+}
+
+// The gamepad stylus at (x, y) of the bottom screen, on each copy of it; true when it may not touch there.
+bool stylus_off_answers(float x, float y, int& tx, int& ty) {
+    AnswerPress press = AnswerPress::None;
+    for (const bool twice : {true, false}) {
+        SDL_FRect r;
+        if (press == AnswerPress::Ours || !screen_rect(1, r, twice)) continue;
+        const float margin = float(g_video.margin[1]);
+        press = press_answer(r.x + (x + 0.5f + margin) * r.w / (kScreenWidth + 2 * margin), r.y + (y + 0.5f) * r.h / kScreenHeight, tx, ty);
+    }
+    return press == AnswerPress::Hidden;
+}
+
 // A main-window position as a bottom-screen pixel; false when it is not over the bottom screen
 // (either copy of it in the wide layout). The small screen of the overlay layout comes
 // first: it is drawn over the large one. When `started_twice` is given, records whether the
 // enlarged second copy (hybrid layout) received the press.
-bool window_to_touch(float wx, float wy, int& tx, int& ty, bool* started_twice = nullptr) {
-    float x, y;
-    if (!SDL_RenderCoordinatesFromWindow(g_video.renderer, wx, wy, &x, &y)) return false;
+bool point_to_touch(float x, float y, int& tx, int& ty, bool* started_twice) {
     SDL_FRect r;
     if (g_video.overlay) {
         int w, h;
@@ -2248,6 +2306,18 @@ bool window_to_touch(float wx, float wy, int& tx, int& ty, bool* started_twice =
     }
     if (started_twice) *started_twice = false;
     return screen_rect(1, r) && point_in_screen(r, 1, x, y, tx, ty);
+}
+
+bool window_to_touch(float wx, float wy, int& tx, int& ty, bool* started_twice = nullptr) {
+    float x, y;
+    if (!SDL_RenderCoordinatesFromWindow(g_video.renderer, wx, wy, &x, &y)) return false;
+    int px = -1000, py = -1000;
+    const bool on = point_to_touch(x, y, px, py, started_twice);
+    const AnswerPress press = press_answer(x, y, px, py);
+    g_in.touch_answer = press == AnswerPress::Ours;
+    if ((!on && !g_in.touch_answer) || press == AnswerPress::Hidden) return false;
+    tx = px, ty = py;
+    return true;
 }
 
 // A second-window position as a bottom-screen pixel (false when swapped: it shows the top screen).
@@ -2576,6 +2646,7 @@ void touch_event(const SDL_Event& ev) {
 }
 
 void ensure_ui();  // below, with the overlays
+void lose_page_mouse();  // below, with the pages
 bool page_event(const SDL_Event& ev);  // the same: a page in the place of one of the game's screens
 
 // Collects the touch controls to draw into `out`; returns false when hidden/faded out.
@@ -2787,6 +2858,7 @@ void handle_events() {
                 if (online_world_click(ev)) break;  // online: another player, or a request to answer
                 if (g_video.window && ev.button.windowID == SDL_GetWindowID(g_video.window) && overlay_mouse(ev)) break;
                 if (ev.button.button == SDL_BUTTON_LEFT) {
+                    g_in.touch_answer = false;
                     g_in.touching = window_to_touch_for(ev.button.windowID, ev.button.x, ev.button.y, g_in.touch_x,
                                                         g_in.touch_y, &g_in.touch_twice);
                     g_in.touch_window = g_in.touching ? ev.button.windowID : 0;
@@ -2807,7 +2879,7 @@ void handle_events() {
             case SDL_EVENT_MOUSE_MOTION:
                 if (g_video.phone && ev.motion.which == SDL_TOUCH_MOUSEID) break;
                 if (g_in.dragging_small && overlay_mouse(ev)) break;
-                if (g_in.touching && ev.motion.windowID == g_in.touch_window) {
+                if (g_in.touching && !g_in.touch_answer && ev.motion.windowID == g_in.touch_window) {
                     int tx, ty;
                     if (window_to_touch_drag_for(ev.motion.windowID, ev.motion.x, ev.motion.y, g_in.touch_twice, tx,
                                                  ty)) {
@@ -3633,13 +3705,22 @@ void draw_beside_band(int which, const SDL_FRect& r, float ox, float k) {
     if (left.w > 0) SDL_RenderTexture(g_video.renderer, src, &first, &left);
 }
 
+void draw_dialogue_in(const SDL_FRect& area, bool live);  // below, with the overlays
+
 // Draws the layout with its logical origin at (ox, oy), scaled by k. When `with_stylus` is
-// true, draws the gamepad stylus cursor over the active bottom screen in exact z-order (under
+// true, the game runs: draws our dialogue box as it is now, and the gamepad stylus cursor over the active bottom screen in exact z-order (under
 // a top-screen PiP so the PiP cleanly occludes the cursor, and clipped to the bottom screen).
 void draw_layout(float ox, float oy, float k, bool with_stylus = false) {
     auto scaled = [&](const SDL_FRect& r) -> SDL_FRect { return {ox + r.x * k, oy + r.y * k, r.w * k, r.h * k}; };
+    if (with_stylus) g_dialogue.shown = false, g_dialogue.answers.clear(), g_dialogue.area = {};
     auto place = [&](int slot, int which, const SDL_FRect& r) {
         draw_one(slot, which, scaled(r));
+        if (which == 1) {
+            int w, h;
+            logical_size(w, h);  // it may go beside the large 4:3 picture, never above or below it
+            const bool wide = g_video.free_shape && overlay_main() == 1;
+            draw_dialogue_in(wide ? SDL_FRect{ox, scaled(r).y, float(w) * k, r.h * k} : scaled(r), with_stylus);
+        }
         if (with_stylus) draw_remote_players_in(which, scaled(r));  // online: other players
     };
     SDL_FRect r;
@@ -6680,8 +6761,44 @@ bool button_hints_area(SDL_FRect& out) {
     return best > 0;
 }
 
-// The page takes the main window's mouse: a click, and the wheel for the page before or after.
+// The letters typed in a page's search, one area each.
+void page_letters(const char* text) {
+    while (const uint32_t letter = SDL_StepUTF8(&text, nullptr))
+        if (letter <= 0xFFFF && letter != SDL_INVALID_UNICODE_CODEPOINT) native_page_press(kTeamType + int(letter));
+}
+
+// The keyboard while a page's search is open: none of it reaches the game, but the keys let go.
+bool page_key_event(const SDL_Event& ev) {
+    if (ev.type == SDL_EVENT_TEXT_INPUT && g_page.typing) {
+        page_letters(ev.text.text);
+        return true;
+    }
+    if (ev.type != SDL_EVENT_KEY_DOWN) return false;
+    if (ev.key.repeat && !g_in.down.count(ev.key.scancode)) return true;  // held since the search: still its own
+    if (!g_page.typing) {
+        if (ev.key.key != SDLK_F || !(ev.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) || ev.key.repeat) return false;
+        native_page_press(kTeamSearch);
+        return true;
+    }
+    switch (ev.key.key) {
+        case SDLK_BACKSPACE: native_page_press(kTeamErase); break;
+        case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_ESCAPE: case SDLK_DOWN: native_page_press(kTeamSearchEnd); break;
+        default: break;
+    }
+    return true;
+}
+
+// A release that will not be seen (another window, a pause, a savestate): a player held by the mouse is let go where
+// they were, not put down.
+void lose_page_mouse() {
+    g_page.mouse.clicked = g_page.mouse.menu = g_page.mouse.held = false;
+    g_page.mouse.lost = true;
+}
+
+// The page takes the main window's mouse (its buttons, and the wheel) and, in its search, the keyboard.
 bool page_event(const SDL_Event& ev) {
+    if (page_key_event(ev)) return true;
+    if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST) lose_page_mouse();
     const bool button = ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_MOUSE_BUTTON_UP;
     if (!button && ev.type != SDL_EVENT_MOUSE_MOTION && ev.type != SDL_EVENT_MOUSE_WHEEL) return false;
     const SDL_WindowID window = button ? ev.button.windowID : ev.type == SDL_EVENT_MOUSE_WHEEL ? ev.wheel.windowID : ev.motion.windowID;
@@ -6694,7 +6811,9 @@ bool page_event(const SDL_Event& ev) {
     g_page.mouse.x = (button ? ev.button.x : ev.motion.x) * density;
     g_page.mouse.y = (button ? ev.button.y : ev.motion.y) * density;
     g_page.mouse.inside = true;
-    if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT) g_page.mouse.clicked = true;
+    if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT) g_page.mouse.clicked = g_page.mouse.held = true;
+    if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_RIGHT) g_page.mouse.menu = true;
+    if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP && ev.button.button == SDL_BUTTON_LEFT) g_page.mouse.held = false;
     if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP) g_in.touching = g_in.dragging_small = false;  // begun before the page
     return true;
 }
@@ -6719,7 +6838,82 @@ bool page_view(PageView& view) {
     const bool on = !g_replay.active && !card_over_game() && read_page(view);
     if (!on) g_page.mouse = {};
     g_page.shown = on;
+    const TeamView* const team = on ? std::get_if<TeamView>(&view) : nullptr;
+    const bool typing = team && team->ready && team->mode == TeamMode::Typing;
+    if (typing && !SDL_TextInputActive(g_video.window)) SDL_StartTextInput(g_video.window);
+    if (!typing && g_page.typing) SDL_StopTextInput(g_video.window);
+    g_page.typing = typing;
     return on;
+}
+
+// Our dialogue box over a copy of the bottom screen, in `area`. Drawing it takes a frame of the interface, which the
+// menus need for their own clicks and keys: while the game is stopped, the picture kept then is shown (keep_dialogue).
+void draw_dialogue_in(const SDL_FRect& area, bool live) {
+    if (!live) {
+        if (g_dialogue.behind) SDL_RenderTexture(g_video.renderer, g_dialogue.behind, nullptr, &area);
+        return;
+    }
+    if (g_dialogue.behind) SDL_DestroyTexture(std::exchange(g_dialogue.behind, nullptr));
+    DialogueView view;
+    if (g_app.headless || g_video.phone || g_video.second_window || !dialogue_view(view)) return;
+    ensure_ui();
+    ui::begin_overlay_frame(g_video.renderer);
+    ui::dialogue_box(g_app.config, g_video.renderer, view, area, g_dialogue.answers);
+    ui::end_overlay_frame(g_video.renderer);
+    g_dialogue.answer_count = view.answer_count;
+    g_dialogue.shown = true;
+    if (area.w > g_dialogue.area.w) g_dialogue.area = area;
+}
+
+// Taken when the game stops, for the pause and its menu, and for a screenshot.
+void keep_dialogue() {
+    if (g_dialogue.behind) SDL_DestroyTexture(std::exchange(g_dialogue.behind, nullptr));
+    DialogueView view;
+    int w = 0, h = 0, lw = 0, lh = 0;
+    logical_size(lw, lh);
+    SDL_Renderer* r = g_video.renderer;
+    if (!g_dialogue.shown || g_app.headless || !SDL_GetRenderOutputSize(r, &w, &h) || lw <= 0 || lh <= 0 || !dialogue_view(view)) return;
+    const float k = std::min(float(w) / float(lw), float(h) / float(lh));
+    const SDL_FRect area = {0, 0, std::floor(g_dialogue.area.w * k), std::floor(g_dialogue.area.h * k)};
+    SDL_Texture* picture = area.w >= 1 && area.h >= 1 ? SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, int(area.w), int(area.h)) : nullptr;
+    if (!picture) return;
+    SDL_Texture* const before = SDL_GetRenderTarget(r);
+    std::vector<SDL_FRect> answers;
+    SDL_SetRenderTarget(r, picture);
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 0);
+    SDL_RenderClear(r);
+    ensure_ui();
+    ui::begin_overlay_frame(r);
+    ui::dialogue_box(g_app.config, r, view, area, answers);
+    ui::end_overlay_frame(r);
+    SDL_SetRenderTarget(r, before);
+    SDL_SetTextureBlendMode(picture, SDL_BLENDMODE_BLEND_PREMULTIPLIED);  // what was blended over nothing
+    g_dialogue.behind = picture;
+}
+
+// The window with our dialogue box, for a screenshot; nullptr when there is none.
+SDL_Surface* dialogue_surface() {
+    if (!g_dialogue.shown || g_app.headless) return nullptr;
+    if (!g_dialogue.behind) keep_dialogue();
+    SDL_Renderer* r = g_video.renderer;
+    int w = 0, h = 0, lw = 0, lh = 0;
+    SDL_GetRenderOutputSize(r, &w, &h);
+    logical_size(lw, lh);
+    SDL_Texture* picture = w > 0 && h > 0 ? SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, w, h) : nullptr;
+    if (!picture) return nullptr;
+    SDL_Texture* const before = SDL_GetRenderTarget(r);
+    SDL_SetRenderTarget(r, picture);
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+    SDL_RenderClear(r);
+    const float k = lw > 0 && lh > 0 ? std::min(float(w) / float(lw), float(h) / float(lh)) : 1;
+    draw_layout((float(w) - float(lw) * k) / 2, (float(h) - float(lh) * k) / 2, k);
+    SDL_Surface* read = SDL_RenderReadPixels(r, nullptr);
+    SDL_SetRenderTarget(r, before);
+    SDL_DestroyTexture(picture);
+    // The DS's pictures carry a mask in their alpha: a screenshot has none.
+    SDL_Surface* out = read ? SDL_ConvertSurface(read, SDL_PIXELFORMAT_XRGB8888) : nullptr;
+    SDL_DestroySurface(read);
+    return out;
 }
 
 void draw_page(const PageView& view) {
@@ -6732,7 +6926,7 @@ void draw_page(const PageView& view) {
     const int area = show_page(view);
     ui::end_overlay_frame(g_video.renderer);
     SDL_SetRenderLogicalPresentation(g_video.renderer, w, h, mode);
-    g_page.mouse.clicked = false;
+    g_page.mouse.clicked = g_page.mouse.menu = g_page.mouse.lost = false;
     if (area >= 0) native_page_press(area);
 }
 
@@ -6774,6 +6968,7 @@ void keep_page() {
     SDL_GetRenderOutputSize(g_video.renderer, &w, &h);
     if (g_page.behind) SDL_DestroyTexture(g_page.behind);
     g_page.behind = page_picture(w, h);
+    keep_dialogue();
 }
 
 bool draw_kept_page() {
@@ -7780,6 +7975,7 @@ public:
 void forget_held_keys() {
     g_in.down.clear();
     refresh_input();
+    lose_page_mouse();
 }
 
 // What the pause menu and the online menu show: the game, the pages, the settings' helpers.
@@ -8968,6 +9164,8 @@ void read_test_environment() {
 void after_savestate() {
     if (g_savestate_loaded) {
         g_savestate_loaded = false;
+        native_pages_forget();
+        lose_page_mouse();
         g_small.restart();
         // The game jumped elsewhere: queued sound would play over it, and the recording can no
         // longer be replayed from boot.
@@ -9746,6 +9944,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
                   int bottom_margin) {
     const bool light = host_light_frame();  // of this frame (before it is counted)
     g_clock.frame++;
+    const bool jumped = g_savestate_loaded;
     after_savestate();
     replay_frame_start();
     const bool replaying = g_replay.active;
@@ -9763,6 +9962,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     // Match difficulty: never online (fair play); NTR_MATCH_DIFFICULTY takes priority (tests).
     // Also during a goal replay, as when the frames were first played.
     match_ai_set_level(online_rules() ? 0 : match_difficulty_from_text(match_difficulty_setting()));
+    apply_dialogue_box(jumped);
     // The player's controls in the game's words and pictures; recorded inputs keep the DS's (button_play_on).
     if (!g_control_words_on) {
         if (g_video.phone) ui::stylus_used(true);

@@ -838,18 +838,14 @@ Experience	Expérience
 OK	OK
 Team	Équipe
 Reserve	Réserve
-Usual order	Ordre habituel
 Leave	Quitter
 Swap	Permuter
 Put here	Placer ici
-Sort	Trier
 Exclude	Exclure
 Equipment	Équipement
 Items	Objets
 Name	Nom
-Nickname	Surnom
 Level	Niveau
-Stats	Aptitudes
 Do you really want to exclude %s from the team?	Tu veux vraiment exclure %s de l'équipe ?
 %s cannot be moved for now.	Tu ne peux pas déplacer %s pour le moment.
 The team needs at least 11 players.	Il faut au moins 11 joueurs dans l'équipe.
@@ -884,3 +880,16 @@ Run the test	Lancer le test
 New screens (test)	Nouveaux écrans (essai)
 Replaces some of the game's screens with one page drawn for the whole window. For now: the team's Players screen, when you play solo.	Remplace des écrans du jeu par une page dessinée pour toute la fenêtre. Pour l'instant : l'écran Joueurs de l'équipe, en solo.
 This game has none yet: for now, only the French versions of Inazuma Eleven 2 do.	Ce jeu n'en a pas encore : pour l'instant, seulement les versions françaises d'Inazuma Eleven 2.
+Usual	Habituel
+Position	Poste
+Element	Élément
+Search a name	Chercher un nom
+Sort the reserve	Trier la réserve
+Show everyone	Tout afficher
+compared with %s	comparé à %s
+walks with you	marche avec toi
+No player matches.	Aucun joueur trouvé.
+Sort and filter	Trier et filtrer
+%s: choose who to swap with	%s : choisis avec qui échanger
+Drag a player onto another to swap them.	Fais glisser un joueur sur un autre pour les échanger.
+Sort: %s	Tri : %s

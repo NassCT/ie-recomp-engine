@@ -156,6 +156,7 @@ struct Polygon {
     const Texel* hd_texels = nullptr;         // a mod's replacement picture, 2^hd_shift times larger
     int hd_shift = 0;
     bool sprite = false;  // drawn like a 2D sprite (looks_like_sprite), in the padding of the layout
+    bool lifted = false;  // left out of the picture: the host draws it over the window (gpu3d_set_lift)
 };
 
 struct Light {
@@ -2511,7 +2512,7 @@ void build_triangles(const std::vector<Polygon>& list, uint32_t disp3d, uint32_t
     if (list.empty()) return;
     g_tris.reserve(list.size() * 2);
     for (const Polygon& p : list) {
-        if (p.count < 3) continue;
+        if (p.count < 3 || p.lifted) continue;
         const PolySetup ps = setup_polygon(p, disp3d, alpha_ref);
         const float reach = ps.shared_edges ? 0.5f * ps.scale : 0.0f;
         // Filter polygons completely outside [0, g_height - 1] before per-triangle setup.
@@ -3093,6 +3094,67 @@ void attach_host_textures(std::vector<Polygon>& list) {
     }
 }
 
+// The textures whose polygons are left out of the picture, and those polygons, for the host to draw them itself.
+Gpu3dLiftKeys g_lift = nullptr;
+std::vector<uint16_t> g_lift_places;
+std::vector<Gpu3dLifted> g_lifted;
+std::vector<std::shared_ptr<const Gpu3dPicture>> g_lift_replaced;  // the mods' pictures copied last: a face stays for a while
+
+uint8_t wide5(uint8_t v) { return uint8_t(v << 3 | v >> 2); }
+
+std::shared_ptr<const Gpu3dPicture> lift_replaced(const Polygon& p) {
+    const auto known = g_scene_pictures.find(p.hd_texels);
+    if (!p.hd_texels || known == g_scene_pictures.end()) return nullptr;
+    const uint64_t serial = known->second.first;
+    for (const auto& kept : g_lift_replaced)
+        if (kept->serial == serial) return kept;
+    auto out = std::make_shared<Gpu3dPicture>();
+    out->serial = serial, out->w = tex_width(p.teximage) << p.hd_shift, out->h = tex_height(p.teximage) << p.hd_shift;
+    const size_t size = size_t(out->w) * size_t(out->h);
+    if (size > known->second.second) return nullptr;
+    out->rgba.reserve(size * 4);
+    for (size_t i = 0; i < size; i++) {
+        const Texel& x = p.hd_texels[i];
+        out->rgba.insert(out->rgba.end(), {wide5(x.r), wide5(x.g), wide5(x.b), wide5(x.a)});
+    }
+    if (g_lift_replaced.size() >= 16) g_lift_replaced.erase(g_lift_replaced.begin());
+    return g_lift_replaced.emplace_back(std::move(out));
+}
+
+void lift_polygons(std::vector<Polygon>& list, int margin) {
+    g_lifted.clear();
+    g_lift_places.clear();
+    size_t frames = 0;
+    if (g_lift) g_lift(g_lift_places, frames);
+    const auto at = [&](const Polygon& p, size_t count) {
+        const auto end = g_lift_places.begin() + ptrdiff_t(count);
+        return tex_format(p.teximage) != 0 && p.count >= 3 && std::find(g_lift_places.begin(), end, uint16_t(p.teximage)) != end;
+    };
+    const bool open = frames && std::any_of(list.begin(), list.end(), [&](const Polygon& p) { return at(p, frames); });
+    for (Polygon& p : list) {
+        p.lifted = open && at(p, g_lift_places.size());
+        if (!p.lifted) continue;
+        Gpu3dLifted& out = g_lifted.emplace_back();
+        out.teximage = p.teximage;
+        out.palette = p.palette;
+        out.alpha = uint8_t((p.attr >> 16) & 31);
+        out.depth = p.vert[0].z;
+        for (int k = 0; k < 3; k++) out.rgb[k] = uint8_t(std::clamp(p.vert[0].rgb[k], 0.0f, 31.0f));
+        // Each texture coordinate goes with the side its corner is on: a mirrored picture has u0 > u1.
+        const Vertex *left = &p.vert[0], *right = left, *top = left, *bottom = left;
+        for (int i = 1; i < p.count; i++) {
+            const Vertex& v = p.vert[i];
+            if (v.x < left->x) left = &v;
+            if (v.x > right->x) right = &v;
+            if (v.y < top->y) top = &v;
+            if (v.y > bottom->y) bottom = &v;
+        }
+        out.x0 = left->x - float(margin), out.x1 = right->x - float(margin);
+        out.u0 = left->u, out.u1 = right->u, out.v0 = top->v, out.v1 = bottom->v;
+        out.replaced = lift_replaced(p);
+    }
+}
+
 void render_frame(int margin) {
     // Fast forward shows few frames, and a light frame none: drawing them at native size keeps
     // the game at its speed (the game reads the same native picture at any size).
@@ -3119,6 +3181,7 @@ void render_frame(int margin) {
 
     if (gx.frozen.empty()) {
         g_tris.clear();
+        g_lifted.clear();
     } else {
         if (g_scale >= kTextureCacheScale) {
             prepare_textures(gx.frozen, pool, max_bands);
@@ -3127,6 +3190,7 @@ void render_frame(int margin) {
         }
         attach_host_textures(gx.frozen);
         for (Polygon& p : gx.frozen) p.sprite = looks_like_sprite(p);
+        lift_polygons(gx.frozen, margin);  // before the sprites are redrawn: only a mod's picture is not the game's
         if (g_redraw_sprites && g_scale >= kTextureCacheScale) redraw_sprites(gx.frozen, pool, max_bands);
         build_triangles(gx.frozen, disp3d, alpha_ref);
     }
@@ -3359,11 +3423,13 @@ Gpu3dScene build_scene(std::vector<Polygon>& list, int margin, int out_scale, in
     g_texture_vram = &draw_vram(VramArea::Texture);
     g_palette_vram = &draw_vram(VramArea::TexPalette);
     g_tris.clear();
-    if (!list.empty()) {
+    if (list.empty()) g_lifted.clear();
+    else {
         BandPool& pool = band_pool();
         prepare_textures(list, pool, g_threads_override > 0 ? std::min(g_threads_override, pool.bands()) : pool.bands());
         attach_host_textures(list);
         for (Polygon& p : list) p.sprite = looks_like_sprite(p);
+        lift_polygons(list, margin);
         if (g_redraw_sprites) redraw_sprites(list, pool, pool.bands());
         build_triangles(list, s.disp3d, s.alpha_ref);
     }
@@ -3505,11 +3571,13 @@ Gpu3dScene scene_of_pixels(const Frame& f, int scale, int margin) {
 
 // The frame on screen drawn by the processor at native size, into g_back.
 void draw_native_back() {
+    std::vector<Gpu3dLifted> shown = std::move(g_lifted);  // with the mods' pictures, which a native one has not
     const int saved_scale = g_scale, saved_margin = g_margin;
     std::swap(gx.frozen, g_front_list);
     g_scale_forced = 1;
     render_frame(g_front_list_margin);
     g_scale_forced = 0;
+    g_lifted = std::move(shown);
     std::swap(gx.frozen, g_front_list);
     g_scale = saved_scale, g_margin = saved_margin;
     g_back_native = true;
@@ -4052,6 +4120,24 @@ uint16_t gpu3d_host_texture_add(uint32_t teximage, const uint8_t* rgba5, size_t 
     const uint16_t slot = uint16_t(g_host_textures.size());
     g_host_texture_slots.emplace(key, slot);
     return slot;
+}
+
+void gpu3d_set_lift(Gpu3dLiftKeys keys) { g_lift = keys; }
+
+const std::vector<Gpu3dLifted>& gpu3d_lifted() { return g_lifted; }
+
+void gpu3d_read_texture(uint32_t teximage, uint32_t palette, std::vector<uint8_t>& rgba, int& w, int& h) {
+    g_texture_vram = &draw_vram(VramArea::Texture);
+    g_palette_vram = &draw_vram(VramArea::TexPalette);
+    w = tex_width(teximage), h = tex_height(teximage);
+    rgba.resize(size_t(w) * size_t(h) * 4);
+    uint8_t* out = rgba.data();
+    for (int t = 0; t < h; t++) {
+        for (int s = 0; s < w; s++) {
+            const Texel x = read_texel(teximage, palette, s, t);
+            *out++ = wide5(x.r), *out++ = wide5(x.g), *out++ = wide5(x.b), *out++ = wide5(x.a);
+        }
+    }
 }
 
 size_t gpu3d_pending_polygons() { return gx.building.size(); }

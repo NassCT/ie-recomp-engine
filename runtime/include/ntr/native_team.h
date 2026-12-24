@@ -2,8 +2,9 @@
 // players, their portraits, stats and techniques, drawn at the window's resolution (ui::team_page).
 //
 // The game's own screen (overlays 34 and 86) does not run: when the game asks for that scene the page opens in its
-// place, follows its own rules (runtime/src/team_rules.h: moving, sorting, excluding) and, on closing, writes the
-// places back with the game's own library of the roster and the team.
+// place. It is a page of our own, made for a window and a mouse: the team above, the reserve under it, sorted, filtered
+// and searched as the player likes, and a player changes place by being dragged there. What may be done to the team is
+// the game's (runtime/src/team_rules.h), and closing the page writes the places back with the game's own library.
 #pragma once
 
 #include <cstdint>
@@ -15,19 +16,39 @@
 
 namespace ntr {
 
-// The page's areas, by the numbers of the game's own touch areas.
+constexpr int kTeamPlaces = 128, kTeamPlayers = 16;     // places: the team's, then the reserve's
+constexpr int kTeamColumns = 8, kTeamRows = 3;          // the grid, and the rows of the reserve shown at once
+constexpr int kTeamShown = kTeamColumns * kTeamRows;
+constexpr int kTeamSearchMost = 12;                     // letters
+
+// How the reserve is sorted: its usual order, then the lines of the panel. The stats follow kTeamByStat in the sheet's
+// order.
+enum TeamSort : uint8_t { kTeamUsual, kTeamByName, kTeamByLevel, kTeamByPosition, kTeamByElement, kTeamByFp, kTeamByTp, kTeamByStat, kTeamSorts = kTeamByStat + 7 };
+
+// The panel that sorts and filters: the sorts, the four positions, the four elements, then everything shown again.
+enum TeamArrange { kTeamArrangePosition = kTeamSorts, kTeamArrangeElement = kTeamArrangePosition + 4, kTeamArrangeAll = kTeamArrangeElement + 4, kTeamArranges };
+
+// The page's areas.
 enum TeamArea {
-    kTeamPrevious = kPagePrevious, kTeamNext = kPageNext, kTeamOptions = 0x0D,
-    kTeamPage = 3,         // + page
-    kTeamOption = 0x0E,    // + line of the options
-    kTeamListBack = 0x14,  // "back" of the options, then of the sort menus
-    kTeamSort = 0x16, kTeamYes = 0x1A, kTeamNo = 0x1B, kTeamStat = 0x1C,
-    kTeamCell = 0x23,      // + cell
+    kTeamPrevious = kPagePrevious, kTeamNext = kPageNext,  // the wheel: a row of the reserve
+    kTeamYes = 0x1A, kTeamNo = 0x1B,
     kTeamBack = 0x34, kTeamOk = 0x36,
+    kTeamOption = 0x40,         // + line of the player's menu
+    kTeamArrangeOpen = 0x4F,
+    kTeamArrangeItem = 0x50,    // + TeamSort or TeamArrange
+    kTeamSearch = 0x70, kTeamSearchEnd, kTeamSearchClear, kTeamErase,
+    kTeamCarry = 0x78, kTeamLetGo,
+    kTeamScroll = 0x100,        // + the first row shown
+    kTeamPick = 0x1000,         // + place: chosen, or where the carried player goes
+    kTeamMenu = 0x1100,         // + place: its menu
+    kTeamDrag = 0x1200,         // + place: the mouse takes it, goes over another one, lets it go there
+    kTeamOver = 0x1300,
+    kTeamDrop = 0x1400,
+    kTeamType = 0x10000,        // + a letter typed in the search (Unicode)
 };
 
 // What the page is doing.
-enum class TeamMode { List, Options, Sort, SortStat, Confirm, Carry, CannotMove, Swapping, TooFew };
+enum class TeamMode { List, Options, Arrange, Typing, Confirm, Carry, CannotMove, TooFew };
 
 using TeamPicture = std::shared_ptr<const std::vector<uint32_t>>;  // kTeamPictureSize squared, RGBA bytes
 constexpr int kTeamPictureSize = 64 * 6;
@@ -39,6 +60,10 @@ struct TeamPlayer {
     int level = 0;
     bool captain = false, walking = false;  // on the field with the hero
     bool key = false;                       // needed by the story: cannot be excluded
+    bool locked = false;                    // cannot be moved for now
+    bool refuses = false;                   // while another one is carried: cannot go here
+    int element = 0;                        // 1 wind, 2 wood, 3 fire, 4 earth
+    int value = 0;                          // what the reserve is sorted by, when it is a number
     uint32_t picture_id = 0;                // changes with the picture
     TeamPicture picture;
 };
@@ -54,11 +79,22 @@ struct TeamView {
     bool ready = false;  // false: the screen is opening, only the ground is drawn
     float dark = 0;      // opening or closing, 1: black
     TeamMode mode = TeamMode::List;
-    int page = 0, pages = 7, cell = 0;
-    int carried_page = -1, carried_cell = -1;
-    int option = 0, sort = 0, stat = 0;
-    bool yes = false, sorted = false, can_move = false, can_exclude = false;
-    TeamPlayer cells[16];
+    int place = 0, carried = -1;  // -1: nobody is carried
+    bool dragged = false;         // by the mouse
+    int option = 0, line = 0;     // of the player's menu, of the panel
+    int sort = 0, position = 0, element_shown = 0;  // the filters: 0 all
+    bool reversed = false, yes = false, can_move = false, can_exclude = false;
+    std::string search;
+    int swapped[2] = {-1, -1};  // two places that have just changed players
+    float fresh = 0;            // how lately, 1 to 0
+    TeamPlayer team[kTeamPlayers];
+    int reserve = 0, found = 0, scroll = 0, rows = 0;  // players of the reserve, those the filters keep, in rows
+    TeamPlayer shown[kTeamShown];                      // from the row `scroll`
+    int shown_place[kTeamShown] = {};
+    TeamPlayer chosen;
+    bool compared = false;  // with the carried player: `other` holds their stats
+    int other[7] = {};
+    std::string carried_name;
     // The chosen player.
     std::string full_name, profile, boots, accessories[2];
     int element = 0;  // 1 wind, 2 wood, 3 fire, 4 earth
