@@ -318,7 +318,7 @@ void gallery_forget();
 // And for its extras (native_extras.cpp).
 uint16_t extras_frame(const Game& game, PageInput in);
 void extras_forget();
-// And for IE2's training centre (native_osaka.cpp).
+// And for the training centre (native_osaka.cpp).
 uint16_t osaka_frame(const Game& game, PageInput in);
 void osaka_forget();
 // The cartridge's own settings (game_settings.cpp): an area from kSettingsArea on, whatever screen is shown. Past those of

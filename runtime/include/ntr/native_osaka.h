@@ -1,5 +1,5 @@
-// IE2's training centre of Osaka as pages of the window (native_page.h): the choice of a section, then what the team gained
-// there. The first game has the code of it and no way in. The game's side is native_osaka.cpp, the drawing
+// The training centre as pages of the window (native_page.h), Inabikari's in IE1 and Osaka's in IE2: the choice of a section,
+// then what the team gained there. The game's side is native_osaka.cpp, the drawing
 // runtime/ui/osaka_page.h.
 #pragma once
 
@@ -22,7 +22,7 @@ struct OsakaStats {
 constexpr OsakaStats kOsakaRaises[kOsakaSections] = {{0, 1}, {3, -1}, {4, -1}, {1, 2}, {6, 5}, {kOsakaFp, kOsakaTp}};
 
 struct OsakaView {
-    bool ready = false;
+    bool ready = false, ie1 = false;
     float dark = 0;
     bool done = false;  // the result
     struct Section {

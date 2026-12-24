@@ -1,5 +1,5 @@
-// IE2's training centre of Osaka (native_osaka.h), in the look of theme.h: the six sections with what each one raises, then
-// the team with what it gained. Included by ui.cpp only, after page_parts.h.
+// The training centre, Inabikari's or Osaka's (native_osaka.h), in the look of theme.h: the six sections with what each one
+// raises, then the team with what it gained. Included by ui.cpp only, after page_parts.h.
 
 namespace {
 
@@ -64,7 +64,7 @@ void osaka_player(ImDrawList* dl, SDL_Renderer* renderer, const OsakaView& v, co
 int osaka_page(Config& config, SDL_Renderer* renderer, const OsakaView& v, const PageMouse& mouse) {
     KitFrame f(config, mouse);
     ImDrawList* const dl = f.dl;
-    page_title(f, L("Osaka centre"));
+    page_title(f, v.ie1 ? L("Inabikari centre") : L("Osaka centre"));
     if (!v.ready) return f.end(v.dark);
     const float fit = f.fit, top = 96 * fit, bottom = f.H - 74 * fit, gap = 14 * fit;
     if (v.done) {

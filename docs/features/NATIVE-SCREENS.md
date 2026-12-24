@@ -723,15 +723,16 @@ link with its other version, once the game lists it. The DS menu is there with t
 
 Its parts: `native_extras.cpp`, `native_extras.h` and `extras_page.h`.
 
-## The training centre of Osaka
+## The training centre: Inabikari and Osaka
 
-`native_osaka.cpp`, IE2 only: overlay 35 holds the choice of a section (scene 139, table 0x0216D100) and what the team gained
-(scene 140, table 0x0216D22C); IE1 has the same code and no way in. The scenes go on under the pages, which press their buttons.
+`native_osaka.cpp`: overlay 30 of IE1 and 35 of IE2, the same code, hold the choice of a section (scene 139, table 0x0216A260 or
+0x0216D100) and what the team gained (scene 140, table 0x0216A38C or 0x0216D22C). The scripts of the centre's floors open them
+(0x307E, 17 and 18: 97130000 to 97130600 of IE1's `eve`). The scenes go on under the pages, which press their buttons.
 
 - **Both**: the state at +0x10 (5 takes the buttons, 6 is done and waits for the script to darken the screen, 7 goes dark).
 - **The choice**: six lines at +0x94 {u16 section, u8 open, u8}, their number at +0xAC, the cursor at +0xB0. A gives the script
   0x162 with the section, B 0x160. The arrows go over three columns, so the page moves the cursor with the game's own routines
-  (0x021379E0, then 0x02169DC0 that draws it) and the scene does not see them.
+  (IE2: 0x021379E0, then 0x02169DC0 that draws it) and the scene does not see them.
 - **The result** has given everything when it opens: the section (+0x1C), the team (+0x28, u16, +0x48 of them), 16 values before
   (+0x4C) then those of the second stat, the same for the gains (+0xCC). The DS shows one stat after the other (+0x24: there is
   a second one); the page shows both, and clears that byte so that one press leaves.

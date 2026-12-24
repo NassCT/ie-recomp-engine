@@ -1,6 +1,6 @@
-// The pages of the training centre of Osaka (native_osaka.h). The scenes of the cartridge go on under them (overlay 35 of
-// IE2): the choice answers the script with the section, the result has given the stats when it opens. The pages press their
-// buttons. docs/features/NATIVE-SCREENS.md.
+// The pages of the training centre (native_osaka.h). The scenes of the cartridge go on under them (overlay 30 of IE1, 35 of
+// IE2, the same code): the choice answers the script with the section, the result has given the stats when it opens. The
+// pages press their buttons. docs/features/NATIVE-SCREENS.md.
 #include <ntr/native_osaka.h>
 
 #include <algorithm>
@@ -17,7 +17,7 @@ using namespace native;
 
 namespace {
 
-constexpr uint32_t kChoice = kIe1 ? 0 : moved(0x0216D100u), kResult = kIe1 ? 0 : moved(0x0216D22Cu);  // their functions
+constexpr uint32_t kChoice = per_game(0x0216A260u, 0x0216D100u), kResult = per_game(0x0216A38Cu, 0x0216D22Cu);  // their functions
 
 // Both: where the scene is (5: it takes the buttons, 6: it is done and waits for the script, 7: it goes dark), something over it.
 constexpr uint32_t kState = 0x10, kOver = 0x14, kReady = 5, kGoesDark = 7;
@@ -26,7 +26,7 @@ constexpr uint32_t kLines = 0x94, kCount = 0xAC, kCursor = 0xB0;
 // The result: the section, whether it has a second stat to show, the team (u16), how many, then for each of the two stats
 // 16 values before and 16 gains.
 constexpr uint32_t kSection = 0x1C, kSecond = 0x24, kTeam = 0x28, kPlayers = 0x48, kBefore = 0x4C, kGains = 0xCC, kMost = 16;
-constexpr uint32_t kMoveCursor = kIe1 ? 0 : moved(0x021379E0u), kShowCursor = kIe1 ? 0 : moved(0x02169DC0u);  // (cursor, line), then (scene, cursor, 8)
+constexpr uint32_t kMoveCursor = per_game(0x02136484u, 0x021379E0u), kShowCursor = per_game(0x02166F0Cu, 0x02169DC0u);  // (cursor, line), then (scene, cursor, 8)
 constexpr uint32_t kSoundMove = 8;
 constexpr int kAcross = 3;
 
@@ -37,7 +37,6 @@ struct State {  // of the pages: nothing of the game
 } g;
 
 uint32_t scene() {
-    if (kIe1) return 0;
     const uint32_t object = scene_object_of(0);
     if (!valid(object)) return 0;
     const uint32_t table = rd32(object);
@@ -100,7 +99,7 @@ uint16_t choice_frame(const Game& game, uint32_t object, const PageInput& in) {
 
 }  // namespace
 
-bool native_osaka_open() { return !kIe1 && pages_on() && scene(); }
+bool native_osaka_open() { return pages_on() && scene(); }
 
 void native::osaka_forget() { g = {}; }
 
@@ -134,6 +133,7 @@ bool native_osaka_view(OsakaView& v) {
         return false;
     }
     v = g.view;
+    v.ie1 = kIe1;
     v.dark = !v.ready ? 1.0f : darkness(g.frames, g.leaving);
     return true;
 }
