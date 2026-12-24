@@ -21,10 +21,11 @@ bool marks(uint id, uint depth, int x, int y) {
     return ((q.y >> 16) & kIdMask) != id && depth < (q.x & 0xFFFFFF);
 }
 
-bool outside(uint id, int x, int y) {
+bool outside(uint id, uint depth, int x, int y) {
     if (x < 0 || y < 0 || x >= int(size.x) || y >= int(size.y)) return false;
-    const uint f = raster.Load((uint(y) * size.x + uint(x)) * kRasterWords * 4 + 4) >> 16;
-    return (f & kIdMask) != id || (f & kOpaque) == 0;
+    const uint2 q = raster.Load2((uint(y) * size.x + uint(x)) * kRasterWords * 4);
+    const uint f = q.y >> 16;
+    return (f & kOpaque) == 0 || ((f & kIdMask) != id && (q.x & 0xFFFFFF) >= depth);
 }
 
 uint fog_density(uint depth) {
@@ -56,7 +57,7 @@ void main(uint3 pixel : SV_DispatchThreadID) {
     const uint under_color = v.z & 0x7FFF;
     uint under_alpha = (v.z >> 15) & 31, amount = (v.z >> 20) & 31;
 
-    if ((disp3d & 0x20) != 0 && (flags & kOpaque) != 0 &&
+    if ((disp3d & 0x20) != 0 && (flags & kOpaque) != 0 && (flags & kBorder) != 0 &&
         (marks(id, depth, x + step, y) || marks(id, depth, x - step, y) || marks(id, depth, x, y + step) ||
          marks(id, depth, x, y - step))) {
         const uint mark = edge[id >> 5][(id >> 3) & 3];
@@ -70,7 +71,8 @@ void main(uint3 pixel : SV_DispatchThreadID) {
         }
     }
     if ((disp3d & 0x10) != 0 && (flags & kAntialias) != 0 &&
-        (outside(id, x + 1, y) || outside(id, x - 1, y) || outside(id, x, y + 1) || outside(id, x, y - 1))) {
+        (outside(id, depth, x + 1, y) || outside(id, depth, x - 1, y) || outside(id, depth, x, y + 1) ||
+         outside(id, depth, x, y - 1))) {
         if (under_alpha == 0) alpha = amount;
         else color = alpha_blend(color, under_color, amount);
     }

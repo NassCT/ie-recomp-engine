@@ -1223,7 +1223,8 @@ struct Coverage {
     uint16_t under_color;  // what the top opaque pixel was drawn over
     uint8_t under_alpha;
     uint8_t amount;  // 0-31 share of the pixel the polygon covers
-    uint32_t under_depth;
+    uint32_t under_depth : 24;
+    uint32_t under_id : 8;  // of the translucent polygon drawn last on it, plus one; 0: none
 };
 std::vector<uint32_t> g_depth;
 std::vector<uint16_t> g_flags;
@@ -2760,15 +2761,15 @@ void rasterize_triangle_band(const TriSetup& tri, int y_start, int y_end) {
             const auto fits_beneath = [&](uint32_t under) {
                 return ps.depth_equal ? (depth >= under ? depth - under : under - depth) <= equal_tol : depth < under;
             };
-            const bool beneath = !passes && ps.antialias && (flags & kBorder) && ps.alpha == 31 && ps.mode != 3 &&
-                                 fits_beneath(cov_row[x].under_depth);
+            const bool two_layers = ps.antialias && (flags & kBorder) && ps.mode != 3;
+            const bool beneath = !passes && two_layers && fits_beneath(cov_row[x].under_depth);
             if (!passes && !beneath) continue;
             if (ps.mode == 3) {  // shadow: only inside the mask, not over its own ID
                 if (!(flags & kShadowMask) || (flags & kIdMask) == ps.id) continue;
                 flags &= ~kShadowMask;
             }
             // A translucent polygon (alpha < 31 always yields out.a < 31) never draws twice over its own ID.
-            if (ps.alpha < 31 && (flags & kTranslucent) && tid_row[x] == ps.id) continue;
+            if (ps.alpha < 31 && !beneath && (flags & kTranslucent) && tid_row[x] == ps.id) continue;
 
             float sb0 = b0, sb1 = b1, sb2 = b2;
             if (shared_edge) {
@@ -2822,33 +2823,48 @@ void rasterize_triangle_band(const TriSetup& tri, int y_start, int y_end) {
             if (out.a == 0 || (shared_edge && out.a < 31)) continue;
             if (ps.alpha_test && out.a <= ps.alpha_ref) continue;
             uint16_t color = pack555(out);
+            // The same pixel on the layer underneath: a shadow darkens the ground that shows through an outline too.
+            const auto draw_beneath = [&] {
+                Coverage& c = cov_row[x];
+                if (out.a == 31) {
+                    c = {color, 31, c.amount, depth, 0};
+                    return;
+                }
+                if (c.under_id == ps.id + 1u) return;
+                const bool mixed = ps.blending && c.under_alpha > 0;
+                c = {mixed ? alpha_blend(color, c.under_color, out.a) : color,
+                     mixed ? std::max(out.a, c.under_alpha) : out.a, c.amount, ps.update_depth ? depth : c.under_depth,
+                     ps.id + 1u};
+            };
             if (beneath) {
-                if (out.a == 31) cov_row[x] = {color, 31, cov_row[x].amount, depth};
+                draw_beneath();
                 continue;
             }
             if (out.a < 31) {
                 // A translucent polygon never draws twice over its own ID.
                 if ((flags & kTranslucent) && tid_row[x] == ps.id) continue;
+                if (two_layers) draw_beneath();
                 const uint8_t under_a = alpha_row[x];
                 if (ps.blending && under_a > 0) {
                     color = alpha_blend(color, color_row[x], out.a);
                     out.a = uint8_t(std::max<uint32_t>(out.a, under_a));
                 }
-                flags = uint16_t((flags | kTranslucent) & ~kAntialias);  // fully covered
+                flags = uint16_t((flags | kTranslucent) & (two_layers ? 0xFFFF : ~kAntialias));
                 tid_row[x] = uint8_t(ps.id);
             } else {
                 // Pixel centres within half a pixel of an outline edge are partly covered: 0.5
                 // on the edge, 1 half a pixel inside, 0 half a pixel outside (shared edges).
                 uint8_t amount = 31;
                 bool border = false;
-                if (ps.antialias) {
+                if (ps.disp3d & 0x30) {  // anti-aliasing or edge marking
                     const float ed = calc_edge_dist();
                     border = ed < ps.scale;
-                    if (!ps.axis_aligned && ed < half_scale) {
+                    if (ps.antialias && !ps.axis_aligned && ed < half_scale) {
                         const float cover = std::clamp(0.5f + ed / ps.scale, 0.0f, 1.0f);
                         amount = uint8_t(cover * 31 + 0.5f);
                     }
-                    cov_row[x] = {color_row[x], alpha_row[x], amount, depth_px};
+                    if (ps.antialias)
+                        cov_row[x] = {color_row[x], alpha_row[x], amount, depth_px, flags & kTranslucent ? tid_row[x] + 1u : 0u};
                 }
                 // Edge marking and shadows compare opaque IDs only: a translucent polygon
                 // leaves the one underneath in place.
@@ -2872,7 +2888,8 @@ void rasterize_triangle_band(const TriSetup& tri, int y_start, int y_end) {
 
 constexpr uint32_t kEdgeCoverage = 16;  // edge pixels with anti-aliasing: 17/32 edge color
 
-// Opaque pixels next to a different ID that lies farther away take the ID's edge color. The
+// Opaque pixels along the sides of their polygon, next to a different ID that lies farther away,
+// take the ID's edge color (the outline of a picture inside its polygon has none). The
 // pass runs once every polygon is drawn, so the color replaces a translucent one drawn over the
 // edge (GBATEK: "the edge-color is probably drawn as is"). With anti-aliasing on, the hardware
 // also gives edge pixels a coverage of about half (GBATEK: "making the edges of Edge-Marked
@@ -2895,7 +2912,7 @@ void edge_mark_row(int y, bool antialias, const uint16_t edge_colors[8]) {
 
     for (int x = 0; x < width; x++) {
         const uint16_t f = flags_row[x];
-        if (!(f & kOpaque)) continue;
+        if (!(f & kOpaque) || !(f & kBorder)) continue;
         const uint16_t id = f & kIdMask;
         // Neighbors one native pixel away: check ID mismatch first so interior pixels skip depth loads.
         bool mark = false;
@@ -2924,7 +2941,8 @@ void edge_mark_row(int y, bool antialias, const uint16_t edge_colors[8]) {
 }
 
 // Partly covered pixels are blended with what lies under them, on silhouettes only (where the
-// polygon meets something other than its own model), so shared sides inside a model stay solid.
+// polygon meets something other than its own model, not in front of it), so shared sides inside a
+// model stay solid, also where a nearer thing hides a part of them.
 void antialias_row(int y) {
     const int width = g_width, height = g_height;
     const uint16_t* const flags_base = g_flags.data();
@@ -2932,6 +2950,7 @@ void antialias_row(int y) {
     const uint16_t* const flags_row = flags_base + row;
     const uint16_t* const flags_dn = (y + 1 < height) ? flags_row + size_t(width) : nullptr;
     const uint16_t* const flags_up = (y > 0) ? flags_row - size_t(width) : nullptr;
+    const uint32_t* const depth_row = g_depth.data() + row;
     uint16_t* const color_row = g_back.color.data() + row;
     uint8_t* const alpha_row = g_back.alpha.data() + row;
     const Coverage* const cov_row = g_coverage.data() + row;
@@ -2940,10 +2959,12 @@ void antialias_row(int y) {
         const uint16_t f = flags_row[x];
         if (!(f & kAntialias)) continue;
         const uint16_t id = f & kIdMask;
-        auto diff_or_bg = [id](uint16_t q) { return (q & kIdMask) != id || !(q & kOpaque); };
-        const bool silhouette = (x + 1 < width && diff_or_bg(flags_row[x + 1])) ||
-                                (x > 0 && diff_or_bg(flags_row[x - 1])) || (flags_dn && diff_or_bg(flags_dn[x])) ||
-                                (flags_up && diff_or_bg(flags_up[x]));
+        const uint32_t* const own = depth_row + x;
+        auto beyond = [&](const uint16_t* q, ptrdiff_t at) {
+            return !(q[x] & kOpaque) || ((q[x] & kIdMask) != id && own[at] >= *own);
+        };
+        const bool silhouette = (x + 1 < width && beyond(flags_row + 1, 1)) || (x > 0 && beyond(flags_row - 1, -1)) ||
+                                (flags_dn && beyond(flags_dn, width)) || (flags_up && beyond(flags_up, -ptrdiff_t(width)));
         if (!silhouette) continue;
         const Coverage& c = cov_row[x];
         if (c.under_alpha == 0) {
