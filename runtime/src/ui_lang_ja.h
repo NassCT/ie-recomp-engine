@@ -1570,7 +1570,7 @@ inline constexpr UiText kUiJapanese[] = {
     {"This file is not a known dump of ",
      "このファイルは既知のダンプではありません: "},
     {"This game has none yet: for now, only the European versions of Inazuma Eleven 1 and 2 do.",
-     "このゲームにはまだありません。今は欧州版のイナズマイレブン1と2だけです。"},
+     "このゲームにはまだありません。今はヨーロッパ版のイナズマイレブン1と2だけです。"},
     {"This goal is too far back to watch again",
      "このゴールは前すぎてもう一度見られません"},
     {"This invitation is over",
