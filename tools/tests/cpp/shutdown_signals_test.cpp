@@ -54,6 +54,7 @@ uint16_t slow_read16(uint32_t) { return 0; }
 uint32_t slow_read32(uint32_t) { return 0; }
 void slow_write8(uint32_t, uint8_t) {}
 void slow_write16(uint32_t, uint16_t) {}
+void text_hd_names_read(uint32_t, uint32_t, uint32_t) {}
 void slow_write32(uint32_t, uint32_t) {}
 void guest_copy_in(uint32_t, const void*, uint32_t) {}
 void wait_for_interrupt(Cpu&) {}

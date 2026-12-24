@@ -40,11 +40,19 @@ struct MatchFighter {
 };
 
 struct MatchCommand {
-    int area = 0;  // the game's touch area, for native_match_press
+    int area = 0;     // the game's touch area, for native_match_press
+    uint32_t id = 0;  // the game's number of it
     std::string name;
     int kind = 0;  // 0 a plain command, 1 dribble, 2 block, 3 shot, 4 save
     int element = 0, cost = 0, level = 0;
     MatchBar bar = MatchBar::None;
+};
+
+// Someone on the field, for the small map: 0 to 1 from the left and from the top of the field.
+struct MatchDot {
+    float x = 0, y = 0;
+    int side = 0;  // 0 ours, 1 theirs, 2 the ball alone
+    bool ball = false;
 };
 
 struct MatchView {
@@ -54,13 +62,23 @@ struct MatchView {
     int half = 0;  // 1 or 2; 0: not one of them
     bool countdown = false;
     bool burning[2] = {};  // the burning phase of each team
+    int flames[2] = {};    // what is left of it, 0 to 7, counted as the game does
     std::vector<MatchFighter> side[2];
     bool advantage = false;
     int total[2] = {};
     bool choosing = false;  // the commands are shown
-    bool boxes = false;     // the DS's own boxes are at the bottom: OK, the power or the kind of a shot
+    bool boxes = false;     // the DS's own boxes are at the bottom instead
+    // What comes after a command: `commands` has it alone, with OK, back and the power of a shot (1 to 4, 0: none).
+    bool confirm = false, back = false;
+    int power = 0;
     std::vector<MatchCommand> commands;
     int focus = 0;  // the area under the cursor
+    // In play: everyone on the field, the part of it on the bottom screen (left, top, right, bottom, in the same
+    // measure) and ours who are tired, the game's own word: less than half of their FP.
+    std::vector<MatchDot> map;
+    float field_w = 0, field_h = 0;  // the field, in pixels
+    float seen[4] = {};
+    std::vector<MatchFighter> tired;
     float dark = 0;
     // The ball and the player who has it or the buttons move, on the bottom screen (pixels).
     bool ball_seen = false;
@@ -72,6 +90,8 @@ bool native_match_enabled();
 void native_match_install_hooks();
 // The display to draw now; false: the DS's own screens stay.
 bool native_match_view(MatchView& out);
+// Areas: the first command, those of the confirmation, the first of the four powers.
+constexpr int kMatchFirst = 0x27, kMatchOk = 2, kMatchBack = 3, kMatchPower = 0x23;
 void native_match_press(int area);  // a click on a command
 
 }  // namespace ntr

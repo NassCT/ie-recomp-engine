@@ -1,28 +1,30 @@
-// The match shown by the port's own display (native_match.h), drawn over the field at the window's resolution.
-// Included by ui.cpp only, after native_kit.h, whose texts, tags, portraits and mouse it uses. In play: the score, the
-// clock and, in the lower corners, our player and the one he faces. In a duel or a shot: the same two, larger, with the
-// advantage the game gives them, and every command of the choice between them.
+// The match shown by the port's own display (native_match.h), drawn over the field at the window's resolution, in the
+// colours of theme.h. Included by ui.cpp only, after native_kit.h and team_page.h. In play: the score with what is left
+// of each team's burning phase, a small map, ours who are tired and, in the lower corners, our player and the one he
+// faces. In a duel or a shot: a band at the bottom, the two players at its ends, the advantage the game gives them as a
+// bar they pull, and every command of the choice between them.
 
 namespace {
 
-constexpr ImU32 kHudElement[5] = {rgba(120, 140, 180), rgba(143, 211, 255), rgba(126, 220, 126), rgba(255, 130, 80), rgba(232, 178, 92)};
-constexpr ImU32 kHudTp = rgba(110, 224, 130);
+constexpr ImU32 kHudElement[5] = {rgba(116, 132, 180), rgba(36, 166, 232), rgba(47, 174, 75), rgba(240, 72, 38), rgba(214, 148, 46)};
+constexpr ImU32 kHudSide[5][2] = {{rgba(96, 112, 164), rgba(38, 50, 92)}, {rgba(20, 150, 240), rgba(8, 70, 190)},  // at the end, near the commands
+                                  {rgba(36, 170, 70), rgba(8, 96, 44)}, {rgba(255, 96, 40), rgba(205, 34, 20)}, {rgba(236, 156, 34), rgba(160, 88, 10)}};
+constexpr ImU32 kHudTeam[2][2] = {{rgba(18, 49, 127), rgba(10, 26, 74)}, {rgba(118, 26, 30), rgba(56, 12, 18)}};  // from the top down
+constexpr ImU32 kHudPull[2] = {rgba(21, 87, 224), rgba(216, 52, 31)};
+constexpr ImU32 kHudDot[2] = {rgba(255, 210, 30), rgba(255, 74, 58)};
+constexpr ImU32 kHudFp = rgba(255, 210, 30), kHudTp = rgba(110, 236, 130), kHudLow = rgba(255, 74, 46), kHudFlame = rgba(255, 138, 30);
+constexpr ImU32 kHudWhy = rgba(255, 156, 146);
+constexpr int kHudFlames = 7;
 
-const char* hud_element(int element) {
-    const char* const names[5] = {"", L("Wind"), L("Wood"), L("Fire"), L("Earth")};
-    return names[element >= 1 && element <= 4 ? element : 0];
-}
+int hud_element(int element) { return element >= 1 && element <= 4 ? element : 0; }
 
-ImU32 hud_ink(int side) { return side == 0 ? kHomeInk : kAwayInk; }
-
-// The dark plate everything stands on, with the side's colour on its outer edge (side < 0: both ends, 2: none).
-void hud_plate(ImDrawList* dl, ImVec2 lo, ImVec2 hi, int side, float alpha) {
-    const float solid = g_high_contrast ? 1.0f : 0.88f;
-    fill(dl, lo, hi, kSkew, rgba(10, 24, 62, solid * alpha), rgba(6, 14, 40, solid * alpha), -1, U(4));
-    outline(dl, lo, hi, kSkew, rgba(120, 190, 255, (g_high_contrast ? 0.9f : 0.22f) * alpha), U(1), -1, U(4));
-    const float edge = U(5);
-    if (side <= 0) fill(dl, lo, ImVec2(lo.x + edge, hi.y), kSkew, faded(kHomeInk, alpha), faded(kHomeInk, alpha), (lo.y + hi.y) / 2, 0);
-    if (side == 1 || side < 0) fill(dl, ImVec2(hi.x - edge, lo.y), hi, kSkew, faded(kAwayInk, alpha), faded(kAwayInk, alpha), (lo.y + hi.y) / 2, 0);
+// Four corners, clockwise from the top left, shaded from one end to the other.
+void hud_quad(ImDrawList* dl, const ImVec2 (&at)[4], ImU32 from, ImU32 to, bool down) {
+    const int first = dl->VtxBuffer.Size;
+    dl->AddConvexPolyFilled(at, 4, from);
+    if (from == to) return;
+    const ImVec2 end = down ? ImVec2(at[0].x, at[2].y) : ImVec2(at[1].x, at[0].y);
+    ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size, at[0], end, from, to);
 }
 
 void hud_ball(ImDrawList* dl, ImVec2 c, float r, float alpha) {
@@ -31,92 +33,168 @@ void hud_ball(ImDrawList* dl, ImVec2 c, float r, float alpha) {
     dl->AddCircle(c, r, faded(kKitDark, alpha), 0, U(1));
 }
 
-void hud_score(ImDrawList* dl, const MatchView& v, const HudPlan& p) {
-    const float cx = (p.x0 + p.x1) / 2, h = U(42), cy = p.y0 + h / 2;
-    const float clock_w = U(92), score_w = U(44);
-    float name_w = U(70);
-    for (const std::string& t : v.team) name_w = std::max(name_w, text_size(g_fonts.label, 17, t.c_str()).x);
-    name_w = std::min(name_w, U(200));
-    const float half = clock_w / 2 + score_w + name_w + U(30);
-    hud_plate(dl, ImVec2(cx - half, p.y0), ImVec2(cx + half, p.y0 + h), -1, 1);
+void hud_score(ImDrawList* dl, const MatchView& v, float cx, float y) {
+    const float h = U(62), clock = U(46), score = U(46), wide = U(198), cut = U(14);
+    glow(dl, ImVec2(cx - clock - score - wide, y), ImVec2(cx + clock + score + wide, y + h - U(6)), 0, kTheme.shadow, U(14), U(4), U(4));
     for (int side = 0; side < 2; side++) {
-        const float dir = side ? 1.0f : -1.0f;
-        const float sx = cx + dir * (clock_w / 2 + score_w / 2);
-        const ImVec2 lo(sx - score_w / 2, p.y0 + U(4)), hi(sx + score_w / 2, p.y0 + h - U(4));
-        fill(dl, lo, hi, kSkew, faded(hud_ink(side), 0.30f), faded(hud_ink(side), 0.30f), cy, U(2));
-        char score[8];
-        std::snprintf(score, sizeof score, "%d", v.score[side]);
-        kit_text(dl, g_fonts.heavy, 26, lo.x, cy, IM_COL32_WHITE, score, score_w, 0.5f);
-        const float nx = side ? cx + clock_w / 2 + score_w + U(12) : cx - clock_w / 2 - score_w - U(12) - name_w;
-        kit_text(dl, g_fonts.label, 17, nx, cy, IM_COL32_WHITE, v.team[side].c_str(), name_w, side ? 0.0f : 1.0f);
-    }
-    for (int side = 0; side < 2; side++) {  // under the name of the team that burns
-        if (!v.burning[side]) continue;
-        const char* what = L("Burning phase");
-        const float w = std::min(name_w + U(20), text_size(g_fonts.label, 13, what).x + U(20));
-        const float x = side ? cx + half - w - U(8) : cx - half + U(8);
-        kit_tag(dl, x, p.y0 + h + U(13), w, 13, kOrange, what);
-    }
-    char clock[16];
-    std::snprintf(clock, sizeof clock, "%02d:%02d", v.seconds / 60, v.seconds % 60);
-    const char* half_name = v.countdown ? L("TIME LEFT") : v.half == 1 ? L("1ST HALF") : v.half == 2 ? L("2ND HALF") : "";
-    const bool two = half_name[0] != 0;
-    kit_text(dl, g_fonts.heavy, 21, cx - clock_w / 2 + U(4), two ? cy + U(6) : cy, v.countdown ? kYellow : IM_COL32_WHITE, clock,
-              clock_w - U(8), 0.5f);
-    if (two) kit_text(dl, g_fonts.label, 10.5f, cx - clock_w / 2 + U(6), cy - U(13), kIconBlue, half_name, clock_w - U(12), 0.5f);
-}
-
-// FP or TP: its letters, the bar, the number.
-void hud_gauge(ImDrawList* dl, float x, float cy, float w, float css, const char* label, int now, int most, ImU32 col, float alpha) {
-    char text[16];
-    std::snprintf(text, sizeof text, "%d", now);
-    const float label_w = U(css * 1.75f), number_w = U(css * 2.5f);
-    kit_text(dl, g_fonts.label, css * 0.86f, x, cy, faded(col, alpha), label, label_w);
-    const ImVec2 lo(x + label_w, cy - U(css * 0.22f)), hi(x + w - number_w, cy + U(css * 0.22f));
-    if (hi.x > lo.x + U(8)) {
-        fill(dl, lo, hi, kSkew, rgba(255, 255, 255, 0.14f * alpha), rgba(255, 255, 255, 0.14f * alpha));
-        if (now > 0 && most > 0)
-            fill(dl, lo, ImVec2(lo.x + (hi.x - lo.x) * std::clamp(float(now) / float(most), 0.03f, 1.0f), hi.y), kSkew, faded(col, alpha), faded(col, alpha));
-    }
-    kit_text(dl, g_fonts.heavy, css, x + w - number_w, cy, faded(IM_COL32_WHITE, alpha), text, number_w, 1);
-}
-
-// A player on his plate: the face at the outer end, then the name, the element, FP and TP.
-void hud_card(ImDrawList* dl, SDL_Renderer* renderer, const MatchFighter& f, int side, ImVec2 lo, ImVec2 hi, bool large, float alpha) {
-    hud_plate(dl, lo, hi, side, alpha);
-    const float h = hi.y - lo.y, w = hi.x - lo.x, face = h + U(large ? 14 : 6);
-    const float fx = side ? hi.x - face - U(8) : lo.x + U(8);
-    if (SDL_Texture* t = kit_picture(renderer, f.face)) {
-        // Both look towards the middle.
-        const ImVec2 u0(side ? 1.0f : 0.0f, 0), u1(side ? 0.0f : 1.0f, 1);
-        dl->AddImage(as_texture_ref(t), ImVec2(fx, hi.y - face - U(2)), ImVec2(fx + face, hi.y - U(2)), u0, u1, faded(IM_COL32_WHITE, alpha));
-    }
-    const float x = side ? lo.x + U(18) : lo.x + face + U(14), room = w - face - U(large ? 34 : 30);
-    const float css = large ? 21 : 16, y0 = lo.y + h * (large ? 0.20f : 0.24f);
-    const float mark = f.ball ? U(css * 1.1f) : 0;
-    const float used = kit_text(dl, g_fonts.heavy, css, x, y0, faded(IM_COL32_WHITE, alpha), f.name.c_str(), room - mark);
-    if (f.ball) hud_ball(dl, ImVec2(x + std::min(used, room - mark) + U(css * 0.62f), y0), U(css * 0.36f), alpha);
-    const int element = f.element >= 1 && f.element <= 4 ? f.element : 0;
-    if (large) {
-        const float y = lo.y + h * 0.445f;
-        float at = x;
-        if (element) {
-            const float tag = std::min(room * 0.5f, text_size(g_fonts.label, 12.5f, hud_element(element)).x + U(16));
-            kit_tag(dl, at, y, tag, 12.5f, faded(kHudElement[element], alpha), hud_element(element));
-            at += tag + U(8);
+        const float dir = side ? 1.0f : -1.0f, in = cx + dir * (clock + score), out = in + dir * wide;
+        const bool on = v.burning[side];
+        const ImVec2 plate[4] = {ImVec2(side ? in : out, y), ImVec2(side ? out : in, y),
+                                 ImVec2(side ? out - cut : in, y + h), ImVec2(side ? in : out + cut, y + h)};
+        hud_quad(dl, plate, on ? rgba(214, 92, 14) : kHudTeam[side][0], on ? rgba(120, 34, 8) : kHudTeam[side][1], true);
+        const float x0 = side ? in + U(13) : out + U(24), x1 = side ? out - U(24) : in - U(13);
+        const bool any = v.flames[side] > 0 || on;  // none left, or none yet: the name alone
+        kit_text(dl, g_fonts.heavy, 22, x0, any ? y + U(22) : y + h / 2, kTheme.title, v.team[side].c_str(), x1 - x0, side ? 1.0f : 0.0f);
+        const float gap = U(4), w = (x1 - x0 - gap * (kHudFlames - 1)) / kHudFlames;
+        for (int i = 0; any && i < kHudFlames; i++) {
+            const float at = x0 + float(i) * (w + gap);
+            const bool lit = side ? i >= kHudFlames - v.flames[side] : i < v.flames[side];
+            dl->AddRectFilled(ImVec2(at, y + U(42)), ImVec2(at + w, y + U(49)), lit ? (on ? kTheme.accent : kHudFlame) : rgba(255, 255, 255, 0.2f), U(2));
         }
-        if (f.strong) kit_text(dl, g_fonts.label, 12.5f, at, y, faded(kYellow, alpha), L("Stronger element"), x + room - at);
-        hud_gauge(dl, x, lo.y + h * 0.67f, room, 15, L("FP"), f.fp, f.fp_max, kYellow, alpha);
-        hud_gauge(dl, x, lo.y + h * 0.86f, room, 15, L("TP"), f.tp, f.tp_max, kHudTp, alpha);
-    } else {
-        if (element) dl->AddCircleFilled(ImVec2(x + room - U(5), y0), U(5), faded(kHudElement[element], alpha));
-        const float half = (room - U(10)) / 2, y = lo.y + h * 0.70f;
-        hud_gauge(dl, x, y, half, 13.5f, L("FP"), f.fp, f.fp_max, kYellow, alpha);
-        hud_gauge(dl, x + half + U(10), y, half, 13.5f, L("TP"), f.tp, f.tp_max, kHudTp, alpha);
+        const ImVec2 lo(side ? cx + clock : cx - clock - score, y);
+        dl->AddRectFilled(lo, ImVec2(lo.x + score, y + h), kTheme.ground);
+        char text[8];
+        std::snprintf(text, sizeof text, "%d", v.score[side]);
+        kit_text(dl, g_fonts.heavy, 38, lo.x + U(3), y + h / 2, IM_COL32_WHITE, text, score - U(6), 0.5f);
+        if (on) {  // under the name of the team that burns
+            const char* what = L("Burning phase");
+            const float tag = std::min(wide - U(20), text_size(g_fonts.label, 14, what).x + U(22));
+            kit_tag(dl, side ? out - cut - tag - U(4) : out + cut + U(4), y + h + U(14), tag, 14, kHudFlame, what);
+        }
+    }
+    dl->AddRectFilled(ImVec2(cx - clock, y), ImVec2(cx + clock, y + h), rgba(10, 24, 62));
+    char text[16];
+    std::snprintf(text, sizeof text, "%02d:%02d", v.seconds / 60, v.seconds % 60);
+    const char* half = v.countdown ? L("Time left") : v.half == 1 ? L("1st half") : v.half == 2 ? L("2nd half") : "";
+    kit_text(dl, g_fonts.heavy, 23, cx - clock + U(3), y + (half[0] ? U(40) : h / 2), v.countdown ? kTheme.accent : IM_COL32_WHITE, text, clock * 2 - U(6), 0.5f);
+    if (half[0]) kit_text(dl, g_fonts.text, 14, cx - clock + U(4), y + U(17), kTheme.soft, half, clock * 2 - U(8), 0.5f);
+}
+
+// Something of ours in the way of the ball lets it show.
+float hud_clear(const MatchView& v, ImVec2 lo, ImVec2 hi) {
+    const float near = U(26);
+    return v.ball_seen && v.ball_x > lo.x - near && v.ball_x < hi.x + near && v.ball_y > lo.y - near && v.ball_y < hi.y + near ? 0.25f : 1.0f;
+}
+
+// Everyone on the field, and what the screen shows of it. Returns where it ends.
+ImVec2 hud_map(ImDrawList* dl, const MatchView& v, ImVec2 lo) {
+    const float pad = U(9), h = U(168), w = h * std::clamp(v.field_w / v.field_h, 0.5f, 0.8f);
+    const ImVec2 hi(lo.x + w + 2 * pad, lo.y + h + 2 * pad), a(lo.x + pad, lo.y + pad), b(a.x + w, a.y + h);
+    const float alpha = hud_clear(v, lo, hi) * 0.94f;
+    theme_box(dl, lo, hi, kTheme.round_line, faded(kTheme.panel_top, alpha), kTheme.panel_bottom, faded(kTheme.edge, alpha), 1);
+    dl->AddRectFilled(a, b, faded(rgba(38, 132, 62), alpha), U(2));
+    const ImU32 line = faded(IM_COL32_WHITE, 0.7f * alpha);
+    const float thin = std::max(1.0f, U(1.3f)), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+    dl->AddRect(a, b, line, U(2), 0, thin);
+    dl->AddLine(ImVec2(a.x, cy), ImVec2(b.x, cy), line, thin);
+    dl->AddCircle(ImVec2(cx, cy), w * 0.15f, line, 0, thin);
+    dl->AddRect(ImVec2(cx - w * 0.23f, a.y), ImVec2(cx + w * 0.23f, a.y + h * 0.13f), line, 0, 0, thin);
+    dl->AddRect(ImVec2(cx - w * 0.23f, b.y - h * 0.13f), ImVec2(cx + w * 0.23f, b.y), line, 0, 0, thin);
+    dl->PushClipRect(lo, hi, true);
+    const auto on = [&](float x, float y) { return ImVec2(a.x + x * w, a.y + y * h); };
+    const ImVec2 s0 = on(std::max(v.seen[0], 0.0f), std::max(v.seen[1], 0.0f)), s1 = on(std::min(v.seen[2], 1.0f), std::min(v.seen[3], 1.0f));
+    if (s1.x > s0.x && s1.y > s0.y) {
+        dl->AddRectFilled(s0, s1, faded(IM_COL32_WHITE, 0.16f * alpha), U(3));
+        dl->AddRect(s0, s1, faded(IM_COL32_WHITE, alpha), U(3), 0, U(2));
+    }
+    for (const bool ball : {false, true}) {  // the one with the ball over the others
+        for (const MatchDot& d : v.map) {
+            if (d.ball != ball) continue;
+            const ImVec2 at = on(d.x, d.y);
+            if (d.side > 1) {
+                hud_ball(dl, at, U(5), alpha);
+                continue;
+            }
+            if (ball) dl->AddCircleFilled(at, U(8), faded(IM_COL32_WHITE, alpha));
+            dl->AddCircleFilled(at, U(ball ? 5.5f : 4.6f), faded(kKitDark, alpha));
+            dl->AddCircleFilled(at, U(ball ? 5.0f : 3.6f), faded(kHudDot[d.side], alpha));
+        }
+    }
+    dl->PopClipRect();
+    return hi;
+}
+
+void hud_face(ImDrawList* dl, SDL_Renderer* renderer, const MatchFighter& f, ImVec2 at, float size, bool mirrored, float alpha) {
+    if (SDL_Texture* t = kit_picture(renderer, f.face))
+        dl->AddImage(as_texture_ref(t), at, ImVec2(at.x + size, at.y + size), ImVec2(mirrored ? 1.0f : 0.0f, 0), ImVec2(mirrored ? 0.0f : 1.0f, 1), faded(IM_COL32_WHITE, alpha));
+}
+
+void hud_bar(ImDrawList* dl, ImVec2 lo, ImVec2 hi, int now, int most, ImU32 col, float alpha) {
+    const float round = (hi.y - lo.y) / 2;
+    dl->AddRectFilled(lo, hi, faded(IM_COL32_WHITE, 0.2f * alpha), round);
+    if (now > 0 && most > 0)
+        dl->AddRectFilled(lo, ImVec2(lo.x + std::max((hi.x - lo.x) * std::min(float(now) / float(most), 1.0f), 2 * round), hi.y), faded(col, alpha), round);
+}
+
+// Ours who are tired, side by side from `lo`.
+void hud_tired(ImDrawList* dl, SDL_Renderer* renderer, const MatchView& v, ImVec2 lo) {
+    const float w = U(58), h = U(66), gap = U(7), title = U(26);
+    const float alpha = hud_clear(v, lo, ImVec2(lo.x + float(v.tired.size()) * (w + gap), lo.y + title + h));
+    const char* what = L("Tired");
+    const float tw = text_size(g_fonts.label, 14, what).x + U(18);
+    dl->AddRectFilled(lo, ImVec2(lo.x + tw, lo.y + U(23)), faded(rgba(10, 24, 62), alpha), U(5));
+    kit_text(dl, g_fonts.label, 14, lo.x + U(9), lo.y + U(11.5f), faded(kTheme.ink, alpha), what, tw - U(18));
+    for (size_t i = 0; i < v.tired.size(); i++) {
+        const MatchFighter& f = v.tired[i];
+        const ImVec2 a(lo.x + float(i) * (w + gap), lo.y + title), b(a.x + w, a.y + h);
+        const ImU32* const ground = kHudSide[hud_element(f.element)];
+        theme_box(dl, a, b, kTheme.round_button, faded(ground[0], alpha), ground[1], faded(kTheme.edge, alpha), 1);
+        dl->PushClipRect(a, b, true);
+        hud_face(dl, renderer, f, ImVec2(a.x, a.y + U(2)), w, false, alpha);
+        dl->PopClipRect();
+        dl->AddRectFilled(ImVec2(a.x + U(4), b.y - U(13)), ImVec2(b.x - U(4), b.y - U(4)), faded(rgba(0, 0, 0, 0.6f), alpha), U(4));
+        hud_bar(dl, ImVec2(a.x + U(5), b.y - U(12)), ImVec2(b.x - U(5), b.y - U(5)), f.fp, f.fp_max, kHudLow, alpha);
     }
 }
 
-const char* hud_bar(MatchBar bar) {
+// FP and TP: their letters, the bar, the number.
+void hud_gauges(ImDrawList* dl, const MatchFighter& f, float x, float y, float w, float step, float alpha) {
+    const float label = std::max(text_size(g_fonts.label, 14, L("FP")).x, text_size(g_fonts.label, 14, L("TP")).x) + U(8);
+    const float number = std::max(text_size(g_fonts.label, 15, "888").x, U(26));
+    for (int i = 0; i < 2; i++) {
+        const int now = i ? f.tp : f.fp, most = i ? f.tp_max : f.fp_max;
+        const float cy = y + float(i) * step;
+        char text[16];
+        std::snprintf(text, sizeof text, "%d", now);
+        kit_text(dl, g_fonts.label, 14, x, cy, faded(IM_COL32_WHITE, alpha), i ? L("TP") : L("FP"), label);
+        const ImU32 col = i ? kHudTp : now * 2 < most ? kHudLow : kHudFp;
+        if (w - label - number > U(20)) hud_bar(dl, ImVec2(x + label, cy - U(4.5f)), ImVec2(x + w - number - U(6), cy + U(4.5f)), now, most, col, alpha);
+        kit_text(dl, g_fonts.label, 15, x + w - number, cy, faded(IM_COL32_WHITE, alpha), text, number);
+    }
+}
+
+// A player in play: his face at the outer end, his element and his name, FP and TP.
+void hud_card(ImDrawList* dl, SDL_Renderer* renderer, const MatchFighter& f, int side, ImVec2 lo, ImVec2 hi, float alpha) {
+    theme_box(dl, lo, hi, kTheme.round_line, faded(kTheme.panel_top, alpha), kTheme.panel_bottom, faded(kTheme.edge, alpha), 1);
+    const float h = hi.y - lo.y, face = h * 1.14f;
+    hud_face(dl, renderer, f, ImVec2(side ? hi.x - face - U(2) : lo.x + U(2), hi.y - face - U(1)), face, side, alpha);
+    float x = side ? lo.x + U(16) : lo.x + face + U(10);
+    const float room = hi.x - lo.x - face - U(26), y = lo.y + h * 0.27f;
+    float at = x;
+    if (const int element = hud_element(f.element)) {
+        team_element_icon(dl, element, ImVec2(at + U(11), y), U(22), faded(kHudElement[element], alpha), faded(kKitDark, alpha));
+        at += U(30);
+    }
+    const float mark = f.ball ? U(24) : 0;
+    const float used = kit_text(dl, g_fonts.heavy, 23, at, y, faded(IM_COL32_WHITE, alpha), f.name.c_str(), x + room - at - mark);
+    if (f.ball) hud_ball(dl, ImVec2(at + std::min(used, x + room - at - mark) + U(15), y), U(8), alpha);
+    hud_gauges(dl, f, x, lo.y + h * 0.60f, room, h * 0.23f, alpha);
+}
+
+// One more player of a side, over the band: his face, his element and his name.
+void hud_more(ImDrawList* dl, SDL_Renderer* renderer, const MatchFighter& f, ImVec2 lo, ImVec2 hi) {
+    theme_box(dl, lo, hi, kTheme.round_line, kTheme.panel_top, kTheme.panel_bottom, kTheme.edge, 1);
+    const float h = hi.y - lo.y, cy = (lo.y + hi.y) / 2;
+    hud_face(dl, renderer, f, ImVec2(lo.x + U(4), lo.y), h, false, 1);
+    float x = lo.x + h + U(12);
+    if (const int element = hud_element(f.element)) {
+        team_element_icon(dl, element, ImVec2(x + U(9), cy), U(19), kHudElement[element], kKitDark);
+        x += U(26);
+    }
+    kit_text(dl, g_fonts.heavy, 18, x, cy, IM_COL32_WHITE, f.name.c_str(), hi.x - U(10) - x);
+}
+
+const char* hud_why(MatchBar bar) {
     switch (bar) {
         case MatchBar::Energy: return L("Not enough TP");
         case MatchBar::Partners: return L("Partners not available");
@@ -126,49 +204,143 @@ const char* hud_bar(MatchBar bar) {
     }
 }
 
-const char* hud_title(MatchScene scene) {
-    switch (scene) {
-        case MatchScene::Take: return L("Take the ball!");
-        case MatchScene::Keep: return L("Get past the rival!");
-        case MatchScene::Shoot: return L("Shoot!");
-        case MatchScene::Block: return L("Block the shot!");
-        case MatchScene::Save: return L("Save the shot!");
-        default: return "";
+// The icon of a command that is not a technique: the first and the second of each choice.
+void hud_plain(ImDrawList* dl, MatchScene scene, int i, ImVec2 c, float size, ImU32 cut) {
+    if (scene == MatchScene::Shoot) {
+        if (i % 2 == 0) return hud_ball(dl, c, size * 0.42f, 1);
+        const float r = size * 0.42f;  // over the keeper
+        dl->PathArcTo(ImVec2(c.x, c.y + r * 0.7f), r, IM_PI, 2 * IM_PI, 16);
+        dl->PathStroke(IM_COL32_WHITE, 0, U(3));
+        return hud_ball(dl, ImVec2(c.x + r, c.y + r * 0.7f), size * 0.2f, 1);
+    }
+    const char* name = "technique";
+    if (scene == MatchScene::Take) name = i % 2 ? "fist" : "boot";
+    if (scene == MatchScene::Keep) name = i % 2 ? "boot" : "speed";
+    if (scene == MatchScene::Block) name = i % 2 ? "fist" : "shield";
+    if (scene == MatchScene::Save) name = i % 2 ? "fist" : "glove";
+    icon(dl, name, c, size, IM_COL32_WHITE, cut, 0);
+}
+
+struct HudChoice {
+    MatchScene scene;
+    int focus = 0, tp = 0;
+    std::function<float(const char*, float, float)> key;  // the player's own key for a button, its width and the space before it
+};
+
+void hud_command(ImDrawList* dl, const MatchCommand& c, int index, ImVec2 lo, ImVec2 hi, const HudChoice& choice) {
+    const bool barred = c.bar != MatchBar::None, chosen = c.area == choice.focus, hover = choice.focus && kit_zone(lo, hi, c.area);
+    theme_plate(dl, lo, hi, barred && !chosen ? Plate::Off : chosen ? Plate::Chosen : hover ? Plate::Hover : Plate::Normal);
+    // Its element, or what it is, on the left end.
+    const int element = hud_element(c.element);
+    const float band = U(43), h = hi.y - lo.y, cy = (lo.y + hi.y) / 2, in = std::max(1.0f, U(1)), size = std::min(U(26), h * 0.6f);
+    const ImU32 ground = barred ? mix(kHudElement[element], kTheme.off, 0.5f) : kHudElement[element];
+    dl->AddRectFilled(ImVec2(lo.x + in, lo.y + in), ImVec2(lo.x + band, hi.y - in), ground, U(kTheme.round_line) - in, ImDrawFlags_RoundCornersLeft);
+    const ImVec2 center(lo.x + band / 2, cy);
+    if (element) team_element_icon(dl, element, center, size, IM_COL32_WHITE, ground);
+    else hud_plain(dl, choice.scene, index, center, size, ground);
+
+    const float x = lo.x + band + U(10), right = hi.x - U(10), room = right - x - (chosen ? choice.key("a", right, lo.y + h * 0.32f) : 0);
+    char grown[24] = "";
+    if (c.level > 0) std::snprintf(grown, sizeof grown, "%s%d", L("Lv."), c.level);
+    const bool small = h < U(50);
+    const float gw = grown[0] ? text_size(g_fonts.label, 14, grown).x + U(8) : 0, y = lo.y + h * (small ? 0.31f : 0.33f);
+    const ImU32 ink = chosen ? kTheme.on_ink : barred ? kTheme.off_ink : IM_COL32_WHITE;
+    const float used = kit_text(dl, g_fonts.heavy, small ? 16.5f : 18.5f, x, y, ink, c.name.c_str(), room - gw);
+    if (gw > 0) kit_text(dl, g_fonts.label, 14, x + std::min(used, room - gw) + U(7), y, chosen ? kTheme.on_soft : barred ? kTheme.off_ink : kTheme.accent, grown, gw);
+    char under[96];
+    if (c.bar == MatchBar::Energy && c.cost > choice.tp) std::snprintf(under, sizeof under, L("%d TP short"), c.cost - choice.tp);
+    else if (barred) std::snprintf(under, sizeof under, "%s", hud_why(c.bar));
+    else if (c.cost > 0) std::snprintf(under, sizeof under, "%d %s", c.cost, L("TP"));
+    else std::snprintf(under, sizeof under, "%s", L("Free"));
+    kit_text(dl, barred ? g_fonts.bold : g_fonts.text, small ? 14 : 15.5f, x, lo.y + h * 0.73f, chosen ? (barred ? rgba(163, 32, 13) : kTheme.on_soft) : barred ? kHudWhy : kTheme.soft, under, right - x);
+}
+
+// What follows a command: the power of a shot, back and OK.
+void hud_confirm(ImDrawList* dl, const MatchView& v, ImVec2 at, float col, float cell, float gap, const HudChoice& choice) {
+    const float x1 = at.x + col + gap, y1 = at.y + cell + gap, end = x1 + col;
+    if (!v.commands.empty()) hud_command(dl, v.commands[0], v.commands[0].area - kMatchFirst, at, ImVec2(v.power ? at.x + col : end, at.y + cell), choice);
+    if (v.power) {
+        const ImVec2 lo(x1, at.y), hi(end, at.y + cell);
+        theme_plate(dl, lo, hi, Plate::Normal);
+        const float bars = (hi.x - lo.x) * 0.46f, left = hi.x - U(24) - bars, step = bars / 4, base = hi.y - U(10), high = cell - U(20);
+        kit_text(dl, g_fonts.heavy, 18, lo.x + U(14), lo.y + cell * 0.33f, IM_COL32_WHITE, L("Power"), left - U(26) - lo.x - U(14));
+        char text[16];
+        std::snprintf(text, sizeof text, "%d / 4", v.power);
+        kit_text(dl, g_fonts.label, 15, lo.x + U(14), lo.y + cell * 0.73f, kTheme.accent, text, left - U(26) - lo.x - U(14));
+        for (int i = 0; i < 4; i++) {
+            const float x = left + float(i) * step, tall = high * (0.40f + 0.20f * float(i));
+            const bool hover = kit_zone(ImVec2(x, lo.y), ImVec2(x + step, hi.y), kMatchPower + i), lit = i < v.power;
+            const ImU32 col_on = mix(kHudFp, kHudLow, float(i) / 3), off = rgba(120, 190, 255, hover ? 0.45f : 0.2f);
+            fill(dl, ImVec2(x + U(2), base - tall), ImVec2(x + step - U(2), base), 0.16f, lit ? col_on : off, lit ? col_on : off, -1, U(3));
+        }
+        for (int side = 0; side < 2; side++) {  // left and right change it
+            const float r = U(5), d = side ? 1.0f : -1.0f, x = side ? hi.x - U(11) : left - U(9), cy = (lo.y + hi.y) / 2;
+            const ImVec2 tip[3] = {ImVec2(x - d * r * 0.5f, cy - r), ImVec2(x + d * r * 0.5f, cy), ImVec2(x - d * r * 0.5f, cy + r)};
+            dl->AddPolyline(tip, 3, (side ? v.power < 4 : v.power > 1) ? IM_COL32_WHITE : kTheme.off_ink, 0, U(2.6f));
+        }
+    }
+    const char* const words[2] = {L("Back"), L("OK")};
+    const char* const buttons[2] = {"b", "a"};
+    for (int i = v.back ? 0 : 1; i < 2; i++) {
+        const ImVec2 lo(i && v.back ? x1 : at.x, y1), hi(i ? end : at.x + col, y1 + cell);
+        const bool hover = kit_zone(lo, hi, i ? kMatchOk : kMatchBack);
+        theme_plate(dl, lo, hi, i ? Plate::Chosen : hover ? Plate::Hover : Plate::Normal);
+        const float cy = (lo.y + hi.y) / 2, room = hi.x - U(14) - lo.x - U(18) - choice.key(buttons[i], hi.x - U(12), cy);
+        kit_text(dl, g_fonts.heavy, 20, lo.x + U(18), cy, i ? kTheme.on_ink : IM_COL32_WHITE, words[i], room);
     }
 }
 
-void hud_command(ImDrawList* dl, const MatchCommand& c, ImVec2 lo, ImVec2 hi, bool focus, const std::function<float(float, float)>& key) {
-    const float cy = (lo.y + hi.y) / 2;
-    const bool barred = c.bar != MatchBar::None;
-    const bool hover = kit_zone(lo, hi, c.area);
-    const ImU32 kind = kKitKind[std::clamp(c.kind, 0, 5)];
-    if (focus) fill(dl, lo, hi, kSkew, barred ? rgba(60, 74, 110) : kOnLeft, barred ? rgba(70, 84, 122) : kOnRight, -1, U(3));
-    else fill(dl, lo, hi, kSkew, rgba(10, 24, 62, g_high_contrast ? 1.0f : 0.90f), rgba(8, 18, 50, g_high_contrast ? 1.0f : 0.90f), -1, U(3));
-    if (hover && !focus) fill(dl, lo, hi, kSkew, rgba(120, 190, 255, 0.18f), rgba(120, 190, 255, 0.18f), -1, U(3));
-    outline(dl, lo, hi, kSkew, focus ? kYellow : rgba(120, 190, 255, hover ? 0.6f : 0.25f), U(focus ? 2 : 1), -1, U(3));
-    const float ink = barred ? 0.5f : 1.0f;
-    fill(dl, ImVec2(lo.x + U(8), lo.y + U(7)), ImVec2(lo.x + U(13), hi.y - U(7)), kSkew, faded(kind, ink), faded(kind, ink), cy);
-    float x = lo.x + U(24), right = hi.x - U(14);
-    if (focus) right -= key(right, cy);
-    if (c.cost > 0) {
-        char cost[24];
-        std::snprintf(cost, sizeof cost, "%d", c.cost);
-        const float w = text_size(g_fonts.heavy, 17, cost).x, l = text_size(g_fonts.label, 12, L("TP")).x;
-        kit_text(dl, g_fonts.heavy, 17, right - w, cy, faded(IM_COL32_WHITE, ink), cost, w);
-        kit_text(dl, g_fonts.label, 12, right - w - l - U(5), cy + U(1), faded(kHudTp, ink), L("TP"), l);
-        right -= w + l + U(15);
+// The advantage the game gives each of the two: a bar they pull (between `from` and `to`), and who beats whom over it.
+void hud_pull(ImDrawList* dl, const MatchView& v, float x0, float x1, float y, float h, float text_x0, float text_x1, float from, float to) {
+    const bool two = !v.side[0].empty() && !v.side[1].empty();
+    if (!v.advantage) {
+        dl->AddRectFilled(ImVec2(x0, y), ImVec2(x1, y + h), rgba(14, 30, 78));
+    } else {
+        const float cut = std::floor(from + (to - from) * std::clamp(float(v.total[0]) / float(v.total[0] + v.total[1]), 0.24f, 0.76f)), lean = h * 0.13f;
+        dl->AddRectFilled(ImVec2(x0, y), ImVec2(cut, y + h), kHudPull[0]);
+        dl->AddRectFilled(ImVec2(cut, y), ImVec2(x1, y + h), kHudPull[1]);
+        const ImVec2 edge[4] = {ImVec2(cut - U(3) + lean, y), ImVec2(cut + U(3) + lean, y), ImVec2(cut + U(3) - lean, y + h), ImVec2(cut - U(3) - lean, y + h)};
+        dl->AddConvexPolyFilled(edge, 4, IM_COL32_WHITE);
+        for (int side = 0; side < 2; side++) {
+            char total[16];
+            std::snprintf(total, sizeof total, "%d", v.total[side]);
+            const float w = text_size(g_fonts.heavy, 26, total).x, x = side ? text_x1 - w : text_x0;
+            kit_text(dl, g_fonts.heavy, 26, x, y + h / 2, IM_COL32_WHITE, total, w);
+            if (v.total[side] <= v.total[1 - side]) continue;
+            const float lw = std::min(text_size(g_fonts.label, 15, L("Advantage")).x, U(130));
+            kit_text(dl, g_fonts.label, 15, side ? x - U(9) - lw : x + w + U(9), y + h / 2, IM_COL32_WHITE, L("Advantage"), lw);
+        }
     }
-    if (c.element >= 1 && c.element <= 4) {
-        dl->AddCircleFilled(ImVec2(x + U(5), cy), U(5), faded(kHudElement[c.element], ink));
-        x += U(18);
+    if (!two) return;
+    const MatchFighter &a = v.side[0][0], &b = v.side[1][0];
+    const bool same = hud_element(a.element) && a.element == b.element;
+    if (!same && !a.strong && !b.strong) return;
+    const MatchFighter &best = b.strong ? b : a, &other = b.strong ? a : b;
+    char what[128];
+    if (same) std::snprintf(what, sizeof what, "%s", L("Same element"));
+    else std::snprintf(what, sizeof what, L("Stronger element: %s"), best.name.c_str());
+    const float mark = U(20), arrow = same ? 0 : U(20), tw = std::min(text_size(g_fonts.label, 15, what).x, U(300));
+    const float w = tw + 2 * mark + arrow + U(same ? 42 : 40), cx = (x0 + x1) / 2, cy = y - U(1), half = U(14);
+    const ImVec2 lo(cx - w / 2, cy - half), hi(cx + w / 2, cy + half);
+    dl->AddRectFilled(lo, hi, rgba(10, 24, 62), half);
+    dl->AddRect(lo, hi, kTheme.edge, half, 0, U(1));
+    float x = lo.x + U(12);
+    const auto put = [&](int element) {
+        team_element_icon(dl, element, ImVec2(x + mark / 2, cy), mark, kHudElement[element], rgba(10, 24, 62));
+        x += mark;
+    };
+    put(best.element);
+    if (!same) {
+        const float r = U(5), ax = x + arrow / 2;
+        const ImVec2 tip[3] = {ImVec2(ax - r * 0.6f, cy - r), ImVec2(ax + r * 0.6f, cy), ImVec2(ax - r * 0.6f, cy + r)};
+        dl->AddPolyline(tip, 3, kTheme.soft, 0, U(2.4f));
+        x += arrow;
+        put(other.element);
     }
-    const float line = barred ? cy - U(8) : cy;  // why it cannot be taken goes under its name
-    if (barred) kit_text(dl, g_fonts.label, 12.5f, x, cy + U(11), kOrange, hud_bar(c.bar), right - x);
-    char grown[24] = "";
-    if (c.level > 0) std::snprintf(grown, sizeof grown, "%s%d", L("Lv."), c.level);
-    const float gw = grown[0] ? text_size(g_fonts.label, 12.5f, grown).x + U(8) : 0;
-    const float used = kit_text(dl, g_fonts.bold, barred ? 16 : 18, x, line, faded(IM_COL32_WHITE, ink), c.name.c_str(), right - x - gw);
-    if (gw > 0) kit_text(dl, g_fonts.label, 12.5f, x + std::min(used, right - x - gw) + U(7), line + U(1), faded(kYellow, ink), grown, gw);
+    x += U(9);
+    kit_text(dl, g_fonts.label, 15, x, cy, IM_COL32_WHITE, what, tw);
+    x += tw + U(9);
+    if (same) put(other.element);
 }
 
 }  // namespace
@@ -182,72 +354,87 @@ int match_hud(Config& config, SDL_Renderer* renderer, const MatchView& v, const 
     if (g_kit.pictures.size() > 160) native_kit_forget();  // before drawing, never between that and the frame
     const HudPlan p = hud_plan(at.x, at.y, at.w, at.h);
     g_u = p.unit * std::clamp(g_ui_scale, 0.85f, 1.15f);
-    hud_score(dl, v, p);
+    const float cx = at.x + at.w / 2;
+    dl->PushClipRect(ImVec2(at.x, at.y), ImVec2(at.x + at.w, at.y + at.h));
     if (v.scene == MatchScene::Play) {
-        // Two small plates in the lower corners, faint while the ball goes behind them.
-        const float w = std::min(p.card_w, U(300)), h = U(58);
+        ImVec2 next(p.x0, p.y0);
+        if (!v.map.empty()) {
+            const ImVec2 end = hud_map(dl, v, next);
+            next = ImVec2(end.x + U(8), p.y0);
+            if (next.x + U(3 * 65 - 7) > cx - U(292)) next = ImVec2(p.x0, end.y + U(10));  // no room before the score
+        }
+        if (!v.tired.empty()) hud_tired(dl, renderer, v, next);
+        const float w = std::min(U(320), (p.x1 - p.x0) * 0.36f), h = U(88);
         for (int side = 0; side < 2; side++) {
             if (v.side[side].empty()) continue;
             const ImVec2 lo(side ? p.x1 - w : p.x0, p.y1 - h), hi(lo.x + w, p.y1);
-            const float near = U(26);
-            const bool behind = v.ball_seen && v.ball_x > lo.x - near && v.ball_x < hi.x + near && v.ball_y > lo.y - near;
-            hud_card(dl, renderer, v.side[side][0], side, lo, hi, false, behind ? 0.25f : 1.0f);
+            hud_card(dl, renderer, v.side[side][0], side, lo, hi, hud_clear(v, lo, hi));
         }
-        g_u = saved_u;
-        return g_kit.clicked;
-    }
-    const float card_h = U(116), bottom = v.boxes ? p.above : p.y1;
-    for (int side = 0; side < 2; side++) {
-        const float x = side ? p.x1 - p.card_w : p.x0;
-        float y = bottom - card_h;
-        for (size_t i = 0; i < v.side[side].size(); i++) {
-            const bool first = i == 0;
-            const float h = first ? card_h : U(54);
-            if (!first) y -= h + U(8);
-            hud_card(dl, renderer, v.side[side][i], side, ImVec2(x, y), ImVec2(x + p.card_w, y + h), first, 1);
-            if (first && v.advantage) {  // the game's own total, on a tab above the player it is for
-                y -= U(44);
-                const float w = p.card_w * 0.62f, tx = side ? x + U(34) : x + p.card_w - w - U(6);  // clear of the commands
-                const ImVec2 lo(tx, y + U(4)), hi(tx + w, y + U(40));
-                hud_plate(dl, lo, hi, side, 1);
-                char total[16];
-                std::snprintf(total, sizeof total, "%d", v.total[side]);
-                const float tw = text_size(g_fonts.heavy, 29, total).x;
-                const float cy = (lo.y + hi.y) / 2, nx = side ? lo.x + U(16) : hi.x - U(16) - tw;
-                kit_text(dl, g_fonts.heavy, 29, nx, cy, hud_ink(side), total, tw);
-                const float lx = side ? nx + tw + U(10) : lo.x + U(14), room = side ? hi.x - U(14) - lx : nx - U(10) - lx;
-                kit_text(dl, g_fonts.label, 13.5f, lx, cy, kSkInk, L("Advantage"), room, side ? 0.0f : 1.0f);
+    } else {
+        const int n = v.choosing ? int(v.commands.size()) : 0, rows = std::max(2, (n + 1) / 2);  // the band is never lower than for two
+        const float gap = U(7), pull = U(36), cell = U(rows > 2 ? 46 : 57), h = U(48) + float(rows) * (cell + gap) - gap + U(10);
+        // Over the DS's own boxes (OK, the power of a shot) only the two players and the bar stay, higher up.
+        const float bottom = v.boxes ? p.above : at.y + at.h, top = bottom - h, slant = U(44);
+        const ImVec2 middle[4] = {ImVec2(at.x, top), ImVec2(at.x + at.w, top), ImVec2(at.x + at.w, bottom), ImVec2(at.x, bottom)};
+        if (!v.boxes) hud_quad(dl, middle, rgba(10, 24, 62), kTheme.ground, true);
+        float text_x[2] = {};
+        for (int side = 0; side < 2; side++) {
+            const float in = side ? p.middle_x1 + U(4) : p.middle_x0 - U(4), dir = side ? 1.0f : -1.0f;
+            const int element = v.side[side].empty() ? 0 : hud_element(v.side[side][0].element);
+            const ImU32 light = kHudSide[element][0], dark = kHudSide[element][1];
+            const float edge = in + dir * p.side_w, out = side ? at.x + at.w : at.x;
+            if (side) {
+                hud_quad(dl, {ImVec2(in, top), ImVec2(edge, top), ImVec2(edge, bottom), ImVec2(in + slant, bottom)}, dark, light, false);
+                dl->AddRectFilled(ImVec2(edge - 1, top), ImVec2(out, bottom), light);
+            } else {
+                hud_quad(dl, {ImVec2(edge, top), ImVec2(in, top), ImVec2(in - slant, bottom), ImVec2(edge, bottom)}, light, dark, false);
+                dl->AddRectFilled(ImVec2(out, top), ImVec2(edge + 1, bottom), light);
+            }
+            const float face = std::min(U(204), p.side_w * 0.61f);
+            text_x[side] = edge - dir * (face - U(20));
+        }
+        hud_pull(dl, v, at.x, at.x + at.w, top, pull, text_x[0], text_x[1], p.middle_x0 - p.side_w, p.middle_x1 + p.side_w);
+        for (int side = 0; side < 2; side++) {
+            const float dir = side ? 1.0f : -1.0f, edge = (side ? p.middle_x1 + U(4) : p.middle_x0 - U(4)) + dir * p.side_w;
+            const float face = std::min(U(204), p.side_w * 0.61f), info = p.side_w - face - U(12);
+            for (size_t i = 0; i < v.side[side].size(); i++) {
+                const MatchFighter& f = v.side[side][i];
+                if (i > 0) {
+                    const float mw = p.side_w * 0.72f, my = top - U(34) - U(50) * float(i);
+                    const float mx = side ? std::min(edge, p.x1) - mw : std::max(edge, p.x0);
+                    hud_more(dl, renderer, f, ImVec2(mx, my), ImVec2(mx + mw, my + U(44)));
+                    continue;
+                }
+                hud_face(dl, renderer, f, ImVec2(side ? edge - face + U(4) : edge - U(4), bottom - face), face, side, 1);
+                const float x = side ? text_x[side] - info : text_x[side], y = top + pull;
+                kit_text(dl, g_fonts.heavy, 25, x, y + U(27), IM_COL32_WHITE, f.name.c_str(), info, side ? 1.0f : 0.0f);
+                hud_gauges(dl, f, x, y + U(60), std::min(info, U(160)), U(24), 1);
+            }
+        }
+        if (n > 0 || v.confirm) {
+            const bool gamepad = gamepad_used_last();
+            const Family family = family_of(connected_pad());
+            HudChoice choice;
+            choice.scene = v.scene, choice.focus = v.choosing ? v.focus : 0, choice.tp = v.side[0].empty() ? 0 : v.side[0][0].tp;
+            choice.key = [&](const char* button, float right, float cy) {
+                const std::vector<std::string> bound = list_items(get(binding_section(gamepad), button));
+                if (bound.empty()) return 0.0f;
+                const InputView view = input_view(bound.front(), gamepad, family);
+                const float kw = view_width(view);
+                draw_view(dl, right - kw, cy, view, family, kSkInk);
+                return kw + U(10);
+            };
+            const float w = p.middle_x1 - p.middle_x0, col = (w - gap) / 2;
+            if (v.confirm) hud_confirm(dl, v, ImVec2(p.middle_x0, top + U(48)), col, cell, gap, choice);
+            const float down = n > 2 ? 0 : (cell + gap) / 2;  // one line of commands stays in the middle
+            for (int i = 0; i < n; i++) {
+                const ImVec2 lo(p.middle_x0 + float(i % 2) * (col + gap), top + U(48) + down + float(i / 2) * (cell + gap));
+                hud_command(dl, v.commands[size_t(i)], i, lo, ImVec2(lo.x + col, lo.y + cell), choice);
             }
         }
     }
-    if (v.choosing) {
-        const int n = int(v.commands.size()), rows = (n + 1) / 2;
-        const float gap = U(8), h = U(42), title = U(30);
-        const float w = p.middle_x1 - p.middle_x0, col = (w - gap) / 2;
-        const float top = p.y1 - float(rows) * (h + gap) + gap;
-        const bool gamepad = gamepad_used_last();
-        const Family family = family_of(connected_pad());
-        auto key = [&](float right, float cy) {  // the player's own key for A, its width and the space before it
-            const std::vector<std::string> bound = list_items(get(binding_section(gamepad), "a"));
-            if (bound.empty()) return 0.0f;
-            const InputView view = input_view(bound.front(), gamepad, family);
-            const float kw = view_width(view);
-            draw_view(dl, right - kw, cy, view, family, kSkInk);
-            return kw + U(10);
-        };
-        const char* what = hud_title(v.scene);
-        const float tw = std::min(w, text_size(g_fonts.heavy, 21, what).x + U(44)), cx = (p.middle_x0 + p.middle_x1) / 2;
-        const float ty = top - U(12) - title / 2;
-        hud_plate(dl, ImVec2(cx - tw / 2, ty - title / 2), ImVec2(cx + tw / 2, ty + title / 2), 2, 1);
-        kit_text(dl, g_fonts.heavy, 21, cx - tw / 2 + U(14), ty, IM_COL32_WHITE, what, tw - U(28), 0.5f);
-        for (int i = 0; i < n; i++) {
-            const float y = top + float(i / 2) * (h + gap);
-            // The lines follow the slant of the two players' plates, so the space on both sides stays the same.
-            const float lean = kSkew * (p.y1 - card_h / 2 - (y + h / 2));
-            const float x = p.middle_x0 + lean + float(i % 2) * (col + gap);
-            hud_command(dl, v.commands[size_t(i)], ImVec2(x, y), ImVec2(x + col, y + h), v.commands[size_t(i)].area == v.focus, key);
-        }
-    }
+    hud_score(dl, v, cx, at.y);
+    dl->PopClipRect();
     g_u = saved_u;
     return g_kit.clicked;
 }

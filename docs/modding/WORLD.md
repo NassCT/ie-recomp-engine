@@ -8,7 +8,7 @@ python3 tools/ie_world.py export build/ie2fr.pak world.json       # everything b
 python3 tools/ie_world.py path build/ie2fr.pak mr16b01 mr16b40    # the maps to cross from one to another
 ```
 
-`tools/bot/world.py` uses the same maps to take the bot from place to place (`goto`, `travel`, `talk`, `chest`, `match`,
+`tools/bot/world.py` uses the same maps to take the bot from place to place (`goto`, `visit`, `travel`, `talk`, `who`, `chest`, `match`,
 `friendly`): the routes of the post-game were made with it.
 
 "Checked" below means seen in the running game with the French cartridges. Files are named with IE2's folders; IE1 has
@@ -62,3 +62,30 @@ four s16 links, u8 ?, u8 who may play (line of `ClearCondition.dat`: 1 wind, 2 w
 
 IE2: 0 the caravan, 1 Alpine's coach, 2 Mrs Hartland, 3 Mary Times' coach, 4 the secret warehouse. IE1: 0 Silvia, 1 Sonny
 Raimon.
+
+## What the event scripts say (IE1, read in `eve.pkb` and checked in the game)
+
+The texts are in `data_iz/script/fr/evet.pkb` (LZ10): from byte 4, records of `u16` record index, `u16` argument,
+`u16` size, `u16` 0, then the text. The arguments of the opcodes below are in the order of the script.
+
+| Opcode | What |
+|---|---|
+| `0x3001` | a function or an event: number, then its type (`4119` when a map is set up, `4116` when one talks to somebody) |
+| `0x6012` | the condition of the event it follows |
+| `0x4027`, `0x7011` | the current map, a comparison of names |
+| `0x4041`, `0x409D` | is this player in the team, how many of this item are in the bag |
+| `0x4015`, `0x4020` | the character one speaks to, the answer to a yes or no question |
+| `0x7010` | a random number between two bounds: many hidden players are there one visit in two |
+| `0x4047` | runs another script: `(2, number)` |
+| `0x4046` | the match that follows |
+| `0x307E` | a screen: `(10, shop)` buys, `(16, shop)` sells |
+
+A script chosen by map: `80000NN0` places the characters of the map, `81000NN0` holds what they say, `62000NN0` its
+counter. `91CC0000` is the layer of chapter CC, `92xxxxxx` the story, `97xxxxxx` the special meetings.
+
+The first argument of a map's area: 4 a chest, 6 a locked door (the last argument is the item that opens it), 8 a
+counter, 10 the town map, 16 a training spot. IE1's spots 137 to 144 only give the team its strength back; 148 to 155
+train one attribute.
+
+Some of IE1's exits are 1 or 1.5 wide and far outside the map: nobody walks on them, a script uses them when one goes
+through the real door. That door is where one arrives when coming back from the other map (`doors()` in `world.py`).

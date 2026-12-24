@@ -46,6 +46,7 @@ class WalkerTest(unittest.TestCase):
     def setUp(self):
         self.game = FakeGame()
         self.walker = walk.Walker("/nonexistent", SimpleNamespace(game="ie2", code="BEEF", maps=MAPS), self.game.send)
+        self.walker.walking = lambda: True  # (the real one takes a picture of the screen)
 
     def test_way_skips_the_placeholder_exits(self):
         self.assertEqual(walk.way(MAPS, "mr01b01", "mr01b03"), ["mr01b01", "mr01b02", "mr01b03"])
@@ -66,19 +67,50 @@ class WalkerTest(unittest.TestCase):
         self.assertAlmostEqual(self.game.pos[0], 7.6, 2)
         self.assertEqual(self.game.log.count("k A 5 40"), 2)
 
-    def test_the_leader_is_the_object_the_camera_looks_at(self):
-        ram, sent = walk.RAM["ie1"], []
-        there = ram["pos"] + 3 * walk.OBJECT
+    def memory(self, at: dict[int, bytes]):
+        """An IE1 walker on a memory made of these bytes, zero elsewhere, and the commands it sent."""
+        sent = []
 
         def send(command):
             sent.append(command)
-            address = int(command.split()[1], 16)
-            return struct.pack("<3i", 4096 * (address in (ram["target"], there)), 0, 0).hex()
+            word, address, *rest = command.split()
+            return at.get(int(address, 16), b"").ljust(int(rest[0]), b"\0")[:int(rest[0])].hex() if word == "r" else ""
 
-        walker = walk.Walker("/nonexistent", SimpleNamespace(game="ie1", code="YEEF", maps=MAPS), send)
+        return walk.Walker("/nonexistent", SimpleNamespace(game="ie1", code="YEEF", maps=MAPS), send), sent
+
+    def test_the_leader_is_the_object_that_stands_where_he_does(self):
+        ram = walk.RAM["ie1"]
+        pointer, first, party = ram["characters"]
+        manager, stranger, leader = 0x02200000, 2, 3
+        here, there = struct.pack("<3i", 4096, 0, 0), struct.pack("<3i", 8192, 0, 0)
+        slot = lambda i: manager + first + i * 0xD4 + 0x5C  # noqa: E731
+        at = {pointer: struct.pack("<I", manager), manager + party: struct.pack("<I", 0x100),
+              slot(0): struct.pack("<I", 1755 << 8).ljust(0x28, b"\0") + there,
+              slot(1): struct.pack("<I", 1755 << 8 | 1).ljust(0x28, b"\0") + here,
+              slot(9): struct.pack("<I", 0x100).ljust(0x28, b"\0") + here,
+              ram["target"]: there,  # the camera looks at somebody else during a dialogue
+              ram["pos"] + stranger * walk.OBJECT: there, ram["pos"] + leader * walk.OBJECT: here}
+        walker, sent = self.memory(at)
         self.assertEqual(walker.place(), (1, 0, 0))
-        walker.put(2, 0)
-        self.assertTrue(sent[-1].startswith(f"poke {there:x} "))
+        self.assertEqual(walker.characters(), {1755: (2, 0, 0), 1: (1, 0, 0)})
+        walker.put(3, 0)
+        self.assertTrue(sent[-1].startswith(f"poke {ram['pos'] + leader * walk.OBJECT:x} "))
+        at[slot(9)] = b""  # not among the characters: what the camera looks at
+        self.assertEqual(walker.place(), (2, 0, 0))
+
+    def test_a_scripted_way_is_its_real_door(self):
+        def leave(to, size, arrive):
+            return {"to": to, "at": [20, 0, -30], "size": size, "arrive": arrive}
+
+        maps = {"hall": {"exits": [leave("yard", [1.0, 1.0, 1.0], [0, 0, 0]), leave("attic", [1.5, 1.5, 1.5], [0, 0, 0])]},
+                "yard": {"exits": [leave("hall", [4, 4, 1], [4.5, 0, 11])]}, "attic": {"exits": []}}
+        self.assertEqual(walk.way(maps, "hall", "yard"), ["hall", "yard"])
+        self.assertEqual(walk.doors(maps, "hall", maps["hall"]["exits"][0]), [[4.5, 0, 11]])
+        self.assertEqual(walk.way(maps, "hall", "attic"), [])  # nobody comes back from there: a placeholder
+
+    def test_way_to_the_nearest_and_around_what_is_closed(self):
+        self.assertEqual(walk.way(MAPS, "mr01b01", {"mr01b03", "mr01b02"}), ["mr01b01", "mr01b02"])
+        self.assertEqual(walk.way(MAPS, "mr01b01", "mr01b03", {("mr01b02", "mr01b03")}), [])
 
     def test_no_such_chest(self):
         self.game.map = "mr01b03"

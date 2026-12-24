@@ -134,7 +134,7 @@ uint32_t text_tag(const uint8_t*, int) { return 0; }
 const TextGlyph* text_glyph(uint32_t) { return nullptr; }
 int text_glyph_value(const TextGlyph&, uint32_t) { return 0; }
 int text_hd_value(uint32_t, float, float) { return -1; }
-uint32_t text_hd_names_font() { return 0; }
+uint32_t text_hd_names_font(int) { return 0; }
 bool text_hd_name_size(size_t) { return false; }
 uint64_t text_hd_name_key(const uint8_t*, size_t) { return 0; }
 bool text_hd_name_picture(uint64_t, uint32_t, const uint8_t*, int, int, int, std::vector<uint8_t>&) { return false; }

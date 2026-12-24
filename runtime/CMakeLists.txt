@@ -103,6 +103,9 @@ add_library(ntr-runtime STATIC
     src/button_play.cpp
     src/native_match.cpp
     src/native_game.cpp
+    src/native_equipment.cpp
+    src/native_formation.cpp
+    src/native_items.cpp
     src/native_team.cpp
     src/formations.cpp
     src/control_words.cpp

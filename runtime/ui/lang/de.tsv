@@ -854,19 +854,10 @@ The team needs at least 11 players.	Das Team braucht mindestens 11 Spieler.
 The match goes on in %d s	Das Spiel geht in %d s weiter
 The other player has %d s left	Der andere Spieler hat noch %d s
 Waiting for the other player	Warten auf den anderen Spieler
-TIME LEFT	RESTZEIT
-1ST HALF	1. HALBZEIT
-2ND HALF	2. HALBZEIT
-Stronger element	Stärkeres Element
 Not enough TP	Zu wenig TP
 Partners not available	Partner nicht verfügbar
 Keeper in the box	Torwart im Strafraum
 Not possible now	Jetzt nicht möglich
-Take the ball!	Hol dir den Ball!
-Get past the rival!	Geh am Gegner vorbei!
-Shoot!	Schieß!
-Block the shot!	Blocke den Schuss!
-Save the shot!	Halte den Schuss!
 Advantage	Vorteil
 Light	Leicht
 Strong	Stark
@@ -916,6 +907,46 @@ In whose place?	An wessen Stelle?
 Menu	Menü
 Objective	Ziel
 Open	Öffnen
+All FP	Alle FP
+All TP	Alle TP
+All FP and TP	Alle FP und TP
+FP and TP	FP und TP
+Full	Voll
+To use	Zum Benutzen
+Important	Wichtig
+Nothing here.	Hier ist nichts.
+Give it to whom?	Wem geben?
+Give	Geben
+Choose a player	Spieler wählen
+Throw away	Wegwerfen
+Formation	Formation
+Throw away one %s?	Einmal %s wegwerfen?
+Boots	Schuhe
+Accessory 1	Zubehör 1
+Accessory 2	Zubehör 2
+Gloves	Handschuhe
+Gloves (the whole team's)	Handschuhe (ganzes Team)
+Nothing	Nichts
+Nothing in the bag for this place.	Nichts Passendes in der Tasche.
+Put on	Anlegen
+Take off	Ablegen
+Formations	Formationen
+Move	Bewegen
+Key player	Schlüsselspieler
+This team cannot play like this.	Dieses Team kann so nicht spielen.
+Worn	Angelegt
+Drinks	Getränke
+Food	Essen
+Meals	Mahlzeiten
+Time left	Restzeit
+1st half	1. Halbzeit
+2nd half	2. Halbzeit
+Tired	Erschöpft
+%d TP short	%d TP fehlen
+Free	Gratis
+Same element	Gleiches Element
+Stronger element: %s	Stärkeres Element: %s
+Power	Stärke
 Best team	Bestes Team
 Your line-ups	Deine Aufstellungen
 Balanced	Ausgewogen

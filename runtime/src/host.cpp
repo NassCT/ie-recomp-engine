@@ -1555,8 +1555,8 @@ void apply_native_screens() {
     text_hd_names_own(asked && !online_rules());
     native_pages_enable(asked && !g_video.phone && !online_rules());
     // The match's display takes the place of the small screen of widescreen; everywhere else the DS's two screens stay.
-    native_match_enable(asked && !g_video.phone && !online_rules() && !g_replay.active && g_video.overlay && g_video.widescreen > 0 &&
-                        !g_video.swap);
+    native_match_enable(asked && button_play_on() && !g_video.phone && !online_rules() && !g_replay.active && g_video.overlay &&
+                        g_video.widescreen > 0 && !g_video.swap);
 }
 
 // The phone, the online game, a second window and a replay keep the game's own dialogue box and field menu, and without
@@ -6872,10 +6872,13 @@ bool page_event(const SDL_Event& ev) {
 }
 
 // What each page shows: one line per page here, in read_page and in show_page.
-using PageView = std::variant<std::monostate, TeamView, FieldMenuView>;
+using PageView = std::variant<std::monostate, TeamView, ItemsView, EquipView, FormationView, FieldMenuView>;
 
 bool read_page(PageView& view) {
     if (native_team_view(view.emplace<TeamView>())) return true;
+    if (native_items_view(view.emplace<ItemsView>())) return true;
+    if (native_equipment_view(view.emplace<EquipView>())) return true;
+    if (native_formation_view(view.emplace<FormationView>())) return true;
     FieldMenuView& menu = view.emplace<FieldMenuView>();
     return field_menu_view(menu) && menu.open;
 }
@@ -6883,6 +6886,9 @@ bool read_page(PageView& view) {
 // Draws it, and returns the area clicked, -1 for none.
 int show_page(const PageView& view) {
     if (const TeamView* team = std::get_if<TeamView>(&view)) return ui::team_page(g_app.config, g_video.renderer, *team, g_page.mouse);
+    if (const ItemsView* items = std::get_if<ItemsView>(&view)) return ui::items_page(g_app.config, g_video.renderer, *items, g_page.mouse);
+    if (const EquipView* worn = std::get_if<EquipView>(&view)) return ui::equipment_page(g_app.config, g_video.renderer, *worn, g_page.mouse);
+    if (const FormationView* shape = std::get_if<FormationView>(&view)) return ui::formation_page(g_app.config, g_video.renderer, *shape, g_page.mouse);
     if (const FieldMenuView* menu = std::get_if<FieldMenuView>(&view)) return ui::field_menu(g_app.config, *menu, g_page.mouse);
     return -1;
 }
@@ -7100,7 +7106,7 @@ bool match_event(const SDL_Event& ev) {
     g_match.mouse.x = (button ? ev.button.x : ev.motion.x) * density;
     g_match.mouse.y = (button ? ev.button.y : ev.motion.y) * density;
     g_match.mouse.inside = true;
-    if (!button || ev.button.button != SDL_BUTTON_LEFT || !g_match.view.choosing) return false;
+    if (!button || ev.button.button != SDL_BUTTON_LEFT || !(g_match.view.choosing || g_match.view.confirm)) return false;
     if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) g_match.mouse.clicked = true;
     else g_in.touching = g_in.dragging_small = false;  // begun before the choice
     return true;
@@ -7132,6 +7138,10 @@ void draw_match_hud() {
         const float columns = float(kScreenWidth + 2 * std::max(0, g_video.margin[1]));
         view.ball_x = place.x + (view.ball_x + float(std::max(0, g_video.margin[1]))) * place.w / columns;
         view.ball_y = place.y + view.ball_y * place.h / kScreenHeight;
+        if (view.field_w > 0) {
+            const float more = float(std::max(0, g_video.margin[1])) / view.field_w;
+            view.seen[0] -= more, view.seen[2] += more;
+        }
         ui::begin_overlay_frame(r);
         const int area = ui::match_hud(g_app.config, r, view, place, g_match.mouse);
         ui::end_overlay_frame(r);
@@ -7204,7 +7214,7 @@ void draw_imgui_overlays() {
     const bool page = page_view(view);
     if (page) draw_page(view);  // the notices go over it, the pictures and hints of the DS screens do not show
     else if (g_match.shown) draw_match_hud();  // the same
-    const bool choosing = g_match.shown && g_match.view.choosing;
+    const bool choosing = g_match.shown && (g_match.view.choosing || g_match.view.confirm);
     constexpr double kVisibleS = 4.5, kSlideS = 0.35;
     const uint64_t now = SDL_GetTicksNS();
     if (g_video.banner && (now - g_video.banner_since) / 1e9 > kVisibleS) g_video.banner = nullptr;
@@ -7342,6 +7352,7 @@ void draw_imgui_overlays() {
     }
     SDL_FRect hints_area{};
     const bool draw_hints = !hints.empty() && button_hints_area(hints_area);
+    if (g_match.shown && g_match.view.scene == MatchScene::Play) hints_area.h *= 0.83f;  // over the players' plates
     if (!draw_touch && !draw_banner && !draw_notice && !draw_chat && !draw_badge && !draw_online && !draw_loading &&
         !draw_saved && !draw_mods && !draw_replay && !draw_timer && !draw_card && !draw_hints && !draw_marker && !draw_clock &&
         pictures.empty())

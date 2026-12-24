@@ -263,6 +263,12 @@ mod that gives a rule another objective changes its text with `tools/ie2_text.py
 | 0x21 | 1 | Kind: 1 drink, 2 food, 3 meal, 11 a thing of the story, 12 a key, 14 a formation, 15 a manual of a technique, 17 a tactic, 21 shirt, 22 boots, 23 gloves, 24 bracelet, 25 pendant |
 | 0x22 | 2 | What it does: the technique a manual teaches (`command.dat`; 262 of the 273 manuals carry the technique's name), how much a drink or food gives back (999: all), the equipment's own number (0x4001...) |
 | 0x24 | 2 | The price: 25 for the mineral water, 1 300 for the manual of "Tornade noire"; the shops hold no price of their own. Checked in the game: with 5 for the mineral water, the Goal-Marché of Inazuma sells it at 5 |
+| 0x2A | 2 | Its number among those of its kind: for a formation, the line of `fmtsm.dat` (IE1) |
+| 0x2E | 2 | The line of `item.STR` (32 bytes a line): what the game says of it (IE1) |
+
+What a worn thing gives, in IE1: the last ten bits of 0x22 are its line in `i_detail.dat` (16 bytes a line): FP and TP
+(2 bytes each), then one signed byte for each of kick, body, guard, control, speed, guts and stamina, from 0x04. Checked by putting
+the 86 pairs of boots, gloves and accessories of the lists on a player: each stat moved by exactly that.
 
 ## Shops: `data_iz/logic/fr/shop.dat`
 

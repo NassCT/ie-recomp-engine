@@ -3,6 +3,7 @@
   python3 tools/bot/drive.py serve EXE WORKDIR SAV &        # the game, a save loaded ("Continue") to a field
   python3 tools/bot/world.py WORKDIR build/ie2fr.pak goto mr16b40       # through the exits, map by map
   python3 tools/bot/world.py WORKDIR build/ie2fr.pak travel hokkaido 185 137   # the travel map: a region, a place on it
+  python3 tools/bot/world.py WORKDIR build/ie1.pak visit mr02i04        # IE1: school and town, by the town map when needed
   python3 tools/bot/world.py WORKDIR build/ie2fr.pak talk 24.6 8.4      # next to a character, A until the dialogue opens
   python3 tools/bot/world.py WORKDIR build/ie2fr.pak chest 2            # a chest of this map, what it gave
   python3 tools/bot/world.py WORKDIR build/ie2fr.pak match TAG [ahead]  # after "talk": A until the match, the bot plays it
@@ -10,10 +11,12 @@
                                                           # an organiser's matches, node by node (two attempts each)
   python3 tools/bot/world.py WORKDIR build/ie2fr.pak starts PracticeGame3F mr15b01 0 -5.8 19 20
                                                           # does each of these matches start? (nothing is kept)
+  python3 tools/bot/world.py WORKDIR build/ie2fr.pak who                # the characters of this map, by number, and where
   python3 tools/bot/world.py WORKDIR build/ie2fr.pak where              # map, place, progress of the story
 
-The French cartridges (IE1, IE2); the Japanese IE1 for goto, talk and where. To save time the leader is put next to each exit instead of walking there: what is
-checked is the exits, the characters, the scenes and the matches, not the steps between them. "ahead" (and the second
+The French cartridges (IE1, IE2); the Japanese IE1 for goto, talk and where. To save time the leader is put next to
+each exit instead of walking there: what is checked is the exits, the characters, the scenes and the matches, not the
+steps between them. "ahead" (and the second
 attempt of "friendly") puts Raimon one goal ahead in the second half when it is level or behind, and says so: note it
 in the journal. The places are in docs/modding/WORLD.md, the maps come from the player's own game (ie_world.py).
 """
@@ -30,15 +33,17 @@ import ie_world  # noqa: E402
 # field: code of the overlay loaded when one walks about (its first 16 bytes); inventory: counts by item number;
 # target: where the camera looks, needed in IE1 after the credits, when the leader is no longer the first object.
 # goals: Raimon's and theirs, shown: the same on the scoreboard; roster: 252 bytes a player.
+# characters: the pointer to the 24 characters of the map, where the first one starts behind it, and the leader's handle.
 RAM = {
     "ie2": {"map": 0x020D44B8, "pos": 0x02187944, "flag": 0x020DBED0, "area": 0x020FCE40,
             "field": bytes.fromhex("08402de96a76fceb1c209fe5a01fa0e1"), "inventory": 0x020CA430,
             "goals": 0x020CA408, "shown": 0x020FA078,
-            # IE2's friendly routes: 2 bytes a node (0 not played), 0x54 bytes a route, then its "seen" bits.
-            "routes": 0x020CAD8C, "roster": 0x020E0360},
+            # The friendly routes: 2 bytes a node (0 not played), 0x54 bytes a route, then its "seen" bits.
+            "routes": 0x020CAD8C, "roster": 0x020E0360, "characters": (0x020C4614, 0x40, 0x28)},
     "ie1": {"map": 0x020D4BD8, "pos": 0x02183994, "flag": 0x020DC5E8, "area": 0x020FCD40,
             "field": bytes.fromhex("10402de90040b0e10000000a34ff2fe1"), "inventory": 0x020CACEC,
-            "goals": 0x020CACC6, "shown": 0x020FA68C, "target": 0x02182BC0},
+            "goals": 0x020CACC6, "shown": 0x020FA68C, "target": 0x02182BC0,
+            "routes": 0x020CB644, "roster": 0x020E0A40, "characters": (0x020C4C2C, 0x30, 0x18)},
     # The Japanese IE1: walking about only (goto, talk, where).
     "ie1jp": {"map": 0x020D07C0, "pos": 0x021642B0, "area": 0x020FE6C0,
               "field": bytes.fromhex("10402de90040a0e154019fe538f8fceb")},
@@ -47,24 +52,43 @@ CODES = {"YEEF": "ie1", "YEEJ": "ie1jp", "BEEF": "ie2", "BEBF": "ie2"}
 # The regions of IE2's travel map, on the bottom screen.
 REGIONS = {"okinawa": (55, 53), "hokkaido": (200, 37), "kyoto": (124, 122), "osaka": (116, 146), "nara": (124, 170),
            "fuji": (165, 146), "tokyo": (205, 153), "ehime": (77, 162), "fukuoka": (28, 154)}
+# The places of IE1's town map: where to touch it, and the map one arrives on.
+TOWN = {"raimon": (121, 101, "mr01b01"), "tower": (221, 176, "mr02b02"), "river": (35, 171, "mr02b04"),
+        "home": (35, 101, "mr02b05"), "station": (99, 57, "mr02b07"), "shops": (200, 100, "mr02b08"),
+        "royal": (200, 20, "mr03b01")}
 OBJECT, OBJECTS = 0x848, 40  # bytes of an object of the map (its place first, at "pos" for object 0), how many
-PLACEHOLDER = [1.5, 1.5, 1.5]  # an exit of this size is never used
+# Exits of these sizes are not walked on: a script uses some of them (IE1) when one goes through the real door, which is
+# where one arrives from the other side; the others lead nowhere.
+PLACEHOLDERS = [1.5, 1.5, 1.5], [1.0, 1.0, 1.0]
+ROUTE_PAGE = (20, 230), (222, 222, 140)  # the paper of IE1's page of friendly matches, on the bottom screen
 LABEL = (30, 173)  # the red "Objectif" label of the top screen: there when one walks about, gone in a scene
 PANEL, PANEL_AT = (33, 49, 66), ((128, 362), (200, 367))  # the dialogue's panel
 ACROSS = {"UP": (0, 1), "DOWN": (0, -1), "LEFT": (1, 0), "RIGHT": (-1, 0)}  # where to stand to walk that way
 
 
-def way(maps: dict, start: str, end: str) -> list[str]:
-    """The shortest list of maps from one to another, [] when there is none."""
+def doors(maps: dict, here: str, e: dict) -> list[list[float]]:
+    """The real doors behind an exit nobody walks on: where one arrives here from its other side."""
+    if e["size"] not in PLACEHOLDERS:
+        return []
+    return [b["arrive"] for b in maps.get(e["to"], {"exits": []})["exits"] if b["to"] == here and b["size"] not in PLACEHOLDERS]
+
+
+def way(maps: dict, start: str, end: str | set[str], closed: set = frozenset()) -> list[str]:
+    """The shortest list of maps from one to another (or to one of several), [] when there is none; "closed" are the
+    ways (from, to) that did not open."""
+    ends = {end} if isinstance(end, str) else end
     queue, seen = collections.deque([[start]]), {start}
     while queue:
         path = queue.popleft()
-        if path[-1] == end:
+        here = path[-1]
+        if here in ends:
             return path
-        for e in maps.get(path[-1], {"exits": []})["exits"]:
-            if e["to"] not in seen and e["size"] != PLACEHOLDER:
-                seen.add(e["to"])
-                queue.append(path + [e["to"]])
+        for e in maps.get(here, {"exits": []})["exits"]:
+            unused = e["size"] in PLACEHOLDERS and not doors(maps, here, e)
+            if e["to"] in seen or (here, e["to"]) in closed or unused:
+                continue
+            seen.add(e["to"])
+            queue.append([*path, e["to"]])
     return []
 
 
@@ -94,17 +118,38 @@ class Walker:
         return struct.unpack("<i", self.read(self.ram["flag"], 4))[0] if "flag" in self.ram else -1
 
     def leader(self) -> int:
-        """Address of the leader's place: the object the camera looks at, else the first one."""
+        """Address of the leader's place: the object that stands where he does, else the one the camera looks at,
+        else the first one."""
         first = self.ram["pos"]
         if "target" in self.ram:
-            target = self.read(self.ram["target"], 12)
-            for i in range(OBJECTS):
-                if self.read(first + i * OBJECT, 12) == target:
-                    return first + i * OBJECT
+            objects = [self.read(first + i * OBJECT, 12) for i in range(OBJECTS)]
+            for place in (self.leader_place(), self.read(self.ram["target"], 12)):
+                if place in objects:
+                    return first + objects.index(place) * OBJECT
         return first
+
+    def everyone(self) -> list[tuple[int, bytes]]:
+        """The characters of the map: handle (number << 8, and which one of its kind), place."""
+        pointer, first, _ = self.ram["characters"]
+        manager = struct.unpack("<I", self.read(pointer, 4))[0]
+        slots = [self.read(manager + first + i * 0xD4 + 0x5C, 0x34) for i in range(24)]
+        return [(h, b[0x28:]) for b in slots if (h := struct.unpack_from("<I", b)[0])]
+
+    def leader_place(self) -> bytes:
+        pointer, _, party = self.ram["characters"]
+        manager = struct.unpack("<I", self.read(pointer, 4))[0]
+        handle = struct.unpack("<I", self.read(manager + party, 4))[0]
+        return next((p for h, p in self.everyone() if h == handle), b"")
 
     def place(self) -> tuple[float, ...]:
         return tuple(v / 4096 for v in struct.unpack("<3i", self.read(self.leader(), 12)))
+
+    def characters(self) -> dict[int, tuple[float, ...]]:
+        """Who stands on the map: the place of each character by its number (of unitbase.dat), the first of its kind."""
+        found = {}
+        for handle, place in self.everyone():
+            found.setdefault(handle >> 8, tuple(v / 4096 for v in struct.unpack("<3i", place)))
+        return found
 
     def on_field(self) -> bool:
         return self.read(self.ram["area"], 16) == self.ram["field"]
@@ -130,11 +175,14 @@ class Walker:
         return self.on_field() and r > 140 and g < 90 and b < 90
 
     def flee(self) -> None:
-        """A random match on the way: "Fuite"."""
+        """A random match on the way: "Fuite", then the message that says so."""
+        if self.on_field():
+            return
         for _ in range(8):
-            if self.on_field():
-                return
             self.send("w 40;t 40 175 6 140;k A 3 20")
+            if self.on_field():
+                self.send("w 60;k A 4 40;k A 4 40")
+                return
 
     def leave_menus(self) -> bool:
         """Back to walking about from any menu: B, then A for "Do you want to leave?"."""
@@ -150,27 +198,39 @@ class Walker:
         before, door = self.map(), e.get("door")
         ways = approaches(e)
         # (at the exit's own height first; some, up a flight of steps, are only reached from the ground)
-        for x, z, key, y in [(*w, e["at"][1]) for w in ways] + [(x, z + (6 if k == "UP" else 0), k, None) for x, z, k in ways[:1]]:
+        tries = [(*w, e["at"][1]) for w in ways] + [(x, z + (6 if k == "UP" else 0), k, None) for x, z, k in ways[:1]]
+        if e["size"] in PLACEHOLDERS:
+            tries = [(x, z, k, y) for x, y, z in doors(self.world.maps, before, e) for k in ACROSS]
+        for x, z, key, y in tries:
             self.put(x, z, y)
-            self.send(f"w 4;k {key} 30 10;k A 4 90" if door else f"k {key} {40 if y is not None else 90} 30")
+            self.send(f"w 4;k {key} 30 10;k A 4 90" if door
+                      else f"k {key} {90 if y is None or e['size'] in PLACEHOLDERS else 40} 30")
+            if self.map() == before and not self.walking():  # the next map is being loaded: nothing may be written now
+                self.send("w 200")
             if self.map() != before:
                 self.send("w 120")
                 return True
         return False
 
-    def goto(self, end: str) -> bool:
-        while (here := self.map()) != end:
-            path = way(self.world.maps, here, end)
+    def goto(self, end: str | set[str]) -> bool:
+        """On foot to a map, or to the nearest of several. A way that does not open (another variant of the map is
+        there at this point of the story, a key is missing) is left out and the next one is tried."""
+        closed = set()
+        while (here := self.map()) not in ({end} if isinstance(end, str) else end):
+            path = way(self.world.maps, here, end, closed)
             if not path:
-                print(f"no way from {here} to {end} on foot: use travel")
+                print(f"no way from {here} to {end if isinstance(end, str) else 'the outside'} on foot")
                 return False
             if not any(self.cross(e) for e in self.world.maps[here]["exits"] if e["to"] == path[1]):
                 if not self.on_field():  # a random match started
                     self.flee()
                     continue
                 print(f"could not go from {here} to {path[1]}")
-                return False
-            print(self.map(), self.place(), flush=True)
+                closed.add((here, path[1]))
+                continue
+            if (there := self.map()) != path[1]:  # another variant of that map
+                closed.add((here, path[1]))
+            print(there, self.place(), flush=True)
             self.flee()
         return True
 
@@ -187,15 +247,20 @@ class Walker:
         return False
 
     def travel_map(self) -> bool:
-        for a in self.world.maps[self.map()]["areas"]:
-            if a["use"][0] != ie_world.TRAVEL:
-                continue
+        ways = [a for a in self.world.maps[self.map()]["areas"] if a["use"][0] == ie_world.TRAVEL]
+        for a in ways * 2:  # (twice: coming down from a roof, the first try only brings the leader to the ground)
             (x, y, z), (sx, _, sz) = a["at"], a["size"]
             key = ("DOWN" if z > 0 else "UP") if sx > sz else ("RIGHT" if x > 0 else "LEFT")
             dx, dz = ACROSS[key]
             self.put(x + dx * (sx + 1.5), z + dz * (sz + 1.5), max(y, 0.2))
-            self.send(f"k {key} 40 90;k A 4 120")
-            if self.pixel((128, 96), (20, 60)) == [(0, 0, 0)] * 2:
+            for _ in range(12):  # small steps: held once the question is there, the key would move its cursor to "Non"
+                self.send(f"k {key} 8 8")
+                if self.dialogue():
+                    break
+            self.send("w 60;k A 4 120")
+            if not self.on_field():  # a random match instead
+                self.flee()
+            elif self.pixel((128, 96), (20, 60)) == [(0, 0, 0)] * 2:
                 self.send("w 60")
                 return True
             self.send("k B 4 60;k B 4 40")
@@ -212,23 +277,53 @@ class Walker:
         print(self.map(), self.place())
         return True
 
+    def town(self, place: str) -> bool:
+        """IE1: the town map from an outside map, then one of its places."""
+        x, y, _ = TOWN[place]
+        if not self.travel_map():
+            print(f"no town map from {self.map()}: go outside first")
+            return False
+        self.send(f"t {x} {y} 6 60;t {x} {y} 6 420")
+        self.flee()
+        print(self.map(), self.place(), flush=True)
+        return True
+
+    def visit(self, end: str) -> bool:
+        """IE1: to a map of the school or the town, on foot when it can be, else by the town map."""
+        if way(self.world.maps, self.map(), end) and self.goto(end):
+            return True
+        outside = {m for m, v in self.world.maps.items() if any(a["use"][0] == ie_world.TRAVEL for a in v["areas"])}
+        places = [k for k, (_, _, m) in TOWN.items() if way(self.world.maps, m, end)]
+        if not places:
+            print(f"no place of the town map leads to {end}")
+        # (a place may still be shut at this point of the story: the town map then stays where it was)
+        return any(self.goto(outside) and self.town(k) and self.goto(end) for k in places)
+
     def chest(self, number: int) -> dict[int, int] | None:
-        """Opens a chest: what changed in the inventory (item number: count), None when it would not open."""
+        """Opens a chest: what changed in the inventory (item number: count); None when nothing answered. Empty when
+        something was said and nothing came in: points, which are not in the bag, or somebody standing there."""
         a = next((a for a in self.world.maps[self.map()]["areas"] if a["use"][:2] == [ie_world.CHEST, number]), None)
         if a is None:
             print("no such chest on this map")
             return None
-        before = self.read(self.ram["inventory"], 1024)
-        for key, (dx, dz) in ACROSS.items():
-            self.put(a["at"][0] + dx * 2.9, a["at"][2] + dz * 2.9)
-            self.send(f"w 8;k {key} 30 6;k A 4 140")
-            opened = self.dialogue()
-            if opened:
-                self.send(";".join(["k A 3 27"] * 6))
-            after = self.read(self.ram["inventory"], 1024)
-            if opened or after != before:
-                return {i: after[i] - before[i] for i in range(1024) if after[i] != before[i]}
-        return None
+        before, here = self.read(self.ram["inventory"], 1024), self.map()
+        spoke = False
+        for far in (2.9, 2.2, 1.6):
+            for key, (dx, dz) in ACROSS.items():
+                self.flee()
+                self.put(a["at"][0] + dx * far, a["at"][2] + dz * far)
+                self.send(f"w 8;k {key} 30 6;k A 4 140")
+                if self.map() != here:  # that side of the chest was a way out
+                    if not self.goto(here):
+                        return None
+                    continue
+                if self.dialogue():
+                    spoke = True
+                    self.send(";".join(["k A 3 27"] * 6))
+                after = self.read(self.ram["inventory"], 1024)
+                if after != before:
+                    return {i: after[i] - before[i] for i in range(1024) if after[i] != before[i]}
+        return {} if spoke else None
 
     def match(self, tag: str, ahead: bool = False, turns: int = 90) -> tuple[int, int] | None:
         """A until a match loads, then the bot until it is over; the score, Raimon's goals first."""
@@ -260,6 +355,19 @@ class Walker:
         print(f"{tag}: {score[0]}-{score[1]}", flush=True)
         return score
 
+    def choose_match(self, kind: int, nx: int, ny: int) -> None:
+        """The organiser just spoken to: his page, the node touched on it, "OK", the team as it is."""
+        self.send("w 60")
+        if self.world.game == "ie1":  # his words take a different number of A each time: until his page is there
+            for _ in range(40):
+                if self.pixel(ROUTE_PAGE[0]) == [ROUTE_PAGE[1]]:
+                    break
+                self.send("k A 4 60")
+        else:
+            self.send("k A 4 90;k A 4 120")
+        self.send(("t 247 95 4 60;" if kind >> 8 else "")  # the second page
+                  + f"t {nx + 21} {ny + 20} 4 60;k A 4 90;k A 4 120;k A 4 120;k A 4 260")
+
     def friendly(self, route: str, x: float, z: float, nodes: list[int]) -> None:
         """An organiser's matches: the node touched on his page, "OK", the team as it is; stops at the first not won."""
         size = 92 if self.world.game == "ie1" else 72
@@ -272,8 +380,7 @@ class Walker:
                 if not self.talk(x, z):
                     print("nobody answers there")
                     return
-                self.send("w 60;k A 4 90;k A 4 120" + (";t 247 95 4 60" if kind >> 8 else "")  # the second page
-                          + f";t {nx + 21} {ny + 20} 4 60;k A 4 90;k A 4 120;k A 4 120;k A 4 260")
+                self.choose_match(kind, nx, ny)
                 score = self.match(f"{route} {k}, attempt {attempt}", ahead=attempt == 2)
                 if score is None:
                     return
@@ -284,32 +391,37 @@ class Walker:
                 return
 
     def starts(self, route: str, x: float, z: float, nodes: list[int]) -> dict[int, bool]:
-        """IE2: does each match of an organiser's route start? Every node is marked as won, so all are open, levels
-        are capped for the matches that ask for it, and a savestate (slot 6) is reloaded before each match and at the
-        end: nothing is kept. A screenshot (shots/ROUTE_NODE.bmp) shows the match or the refusal."""
+        """Does each match of an organiser's route start? Every node is marked as won, so all are open,
+        the levels and elements are changed for the matches that ask for it, and a savestate (slot 6) is reloaded before
+        each match and at the end: nothing is kept. A screenshot (shots/ROUTE_NODE.bmp) shows the match or the refusal."""
+        size = 92 if self.world.game == "ie1" else 72
         data = self.world.get(f"data_iz/logic/fr/{route}.dat")
         results = self.ram["routes"] + 0x54 * int(route[12])
-        for k in range(1, len(data) // 72):
+        for k in range(1, len(data) // size):
             if self.read(results + 2 * k, 2) == bytes(2):
                 self.send(f"poke {results + 2 * k:x} 2400")
         self.send(f"poke {results + 0x40:x} {'ff' * 16};w 2;ss 6")
         started = {}
         for k in nodes:
-            kind, _, nx, ny = struct.unpack_from("<4h", data, 72 * k)
-            cap = {7: 35, 8: 50}.get(data[72 * k + 71])
+            kind, _, nx, ny = struct.unpack_from("<4h", data, size * k)
+            who = data[size * k + size - 1]  # ie_world.CONDITIONS
+            cap = {7: 35, 8: 50}.get(who)
             self.send("sl 6;w 30")
             if cap:
                 self.send(";".join(f"poke {self.ram['roster'] + i * 0xFC + 0x4A:x} {cap:02x}" for i in range(18)))
+            if 1 <= who <= 4:  # one element only: every player gets it
+                self.send(";".join(f"poke {self.ram['roster'] + i * 0xFC - 6:x} {who:02x}" for i in range(18)))
             started[k] = False
             if self.talk(x, z):
-                self.send("w 60;k A 4 90;k A 4 120" + (";t 247 95 4 60" if kind >> 8 else "")
-                          + f";t {nx + 21} {ny + 20} 4 60;k A 4 90;k A 4 120;k A 4 120;k A 4 260")
+                self.choose_match(kind, nx, ny)
                 for _ in range(12):
                     if not self.on_field():
                         started[k] = True
                         break
                     self.send("k A 4 60")
                 self.send("w 900" if started[k] else "w 10")
+                if started[k] and self.world.game == "ie1":
+                    self.send("t 128 96 6 400")  # "Sortez votre stylet !": then the scoreboard, with the opponent's name
                 self.send(f"shot {route}_{k:02d};w 1")
             print(f"{route} {k}: {'starts' if started[k] else 'does not start'}", flush=True)
         self.send("sl 6;w 30")
@@ -327,6 +439,12 @@ def main() -> int:
     w, cmd, args = Walker(sys.argv[1], world), sys.argv[3], sys.argv[4:]
     if cmd == "goto":
         return 0 if w.goto(args[0]) else 1
+    if cmd == "visit" and world.game == "ie1":
+        return 0 if w.visit(args[0]) else 1
+    if cmd == "who" and "characters" in w.ram:
+        for number, place in w.characters().items():
+            print(number, [round(v, 2) for v in place])
+        return 0
     if cmd == "travel":
         return 0 if w.travel(args[0], int(args[1]), int(args[2])) else 1
     if cmd == "talk":

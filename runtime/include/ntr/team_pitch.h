@@ -27,6 +27,10 @@ struct PitchBox {  // where the plates' middles may be, and the size kept free a
     float left = 0, right = 0, top = 0, bottom = 0, wide = 0, high = 0;
 };
 
+// Where the parts of the page are for the arrows, on a page 1280 wide and 720 high (what is drawn follows the window's
+// shape, in the same order).
+constexpr PitchBox kArrowBox = {180, 930, 172, 392, 166, 55};
+
 // Each line of the formation keeps its order and its shape, spread so that no plate hides another.
 inline std::array<PitchSpot, kEleven> lay_pitch(const Formation& f, const PitchBox& box) {
     std::array<PitchSpot, kEleven> out;

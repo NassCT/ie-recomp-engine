@@ -37,11 +37,11 @@ int main() {
         const ui::HudPlan p = ui::hud_plan(s[0], s[1], s[2], s[3]);
         check(p.unit > 0, "a size");
         check(p.x0 >= s[0] && p.x1 <= s[0] + s[2] && p.y0 >= s[1] && p.y1 <= s[1] + s[3], "inside the picture");
-        check(p.middle_x0 > p.x0 + p.card_w && p.middle_x1 < p.x1 - p.card_w, "the commands clear of the players");
+        check(p.middle_x0 - p.side_w >= s[0] && p.middle_x1 + p.side_w <= s[0] + s[2], "the players in the picture, clear of the commands");
         check(p.middle_x1 - p.middle_x0 >= 420 * p.unit, "room for two columns of commands");
-        check(p.card_w >= 240 * p.unit, "room for a player");
-        // Above the DS's boxes, still on the lower half: two plates and the advantage fit under the score.
-        check(p.above < p.y1 && p.above - 230 * p.unit * 1.15f > p.y0 + 42 * p.unit, "room above the DS's boxes");
+        check(p.side_w >= 240 * p.unit, "room for a player");
+        // Above the DS's boxes the band and two more plates still fit under the score.
+        check(p.above < p.y1 && p.above - (179 + 134) * p.unit * 1.15f > s[1] + 62 * p.unit * 1.15f, "room above the DS's boxes");
         check(p.x0 - s[0] - (s[0] + s[2] - p.x1) < 0.5f && s[0] + s[2] - p.x1 - (p.x0 - s[0]) < 0.5f, "in the middle");
     }
     // A very wide picture keeps it near its middle.

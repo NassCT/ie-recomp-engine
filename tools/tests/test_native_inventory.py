@@ -1,0 +1,51 @@
+"""The menu's "Items", "Equipment" and "Formation" screens as pages of the window (runtime/src/native_items.cpp,
+native_equipment.cpp, native_formation.cpp, runtime/ui/items_page.h, equipment_page.h, formation_page.h, docs/features/NATIVE-SCREENS.md): compiling for every game, and their rules.
+
+- tools/tests/cpp/items_rules_test.cpp: who can take what, the order of the players, the buttons (items_rules.h).
+- tools/tests/cpp/equipment_rules_test.cpp: what each place takes, what comes off, the buttons (equipment_rules.h).
+- tools/tests/cpp/formation_rules_test.cpp: who changes place with whom, the arrows on the pitch (formation_rules.h).
+"""
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_native_team import ROOT, SRC, compiler
+
+PAGES = ("items", "equipment", "formation")
+FLAGS = ["-std=c++20", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "runtime" / "include"), "-I", str(SRC)]
+
+
+class NativeInventoryTest(unittest.TestCase):
+    def test_wired(self):
+        cmake = (ROOT / "runtime" / "CMakeLists.txt").read_text(encoding="utf-8")
+        ui = (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8")
+        for page in PAGES:
+            self.assertIn(f"src/native_{page}.cpp", cmake)
+            self.assertIn(f'#include "{page}_page.h"', ui)
+
+    @unittest.skipUnless(compiler(), "no C++ compiler")
+    def test_compiles(self):
+        for game, page in ((g, p) for g in ("ie1", "ie2fr", "ie2en") for p in PAGES):
+            with self.subTest(game=game, page=page):
+                done = subprocess.run([compiler(), *FLAGS, "-fsyntax-only", f'-DNTR_GAME_HEADER="game_{game}.h"',
+                                       str(SRC / f"native_{page}.cpp")], capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stderr)
+
+    @unittest.skipUnless(compiler(), "no C++ compiler")
+    def test_rules(self):
+        for page in PAGES:
+            with self.subTest(page=page), tempfile.TemporaryDirectory() as tmp:
+                exe = Path(tmp) / "test.exe"
+                done = subprocess.run([compiler(), *FLAGS, '-DNTR_GAME_HEADER="game_ie2fr.h"',
+                                       str(ROOT / f"tools/tests/cpp/{page}_rules_test.cpp"), "-o", str(exe)],
+                                      capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

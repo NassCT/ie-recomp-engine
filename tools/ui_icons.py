@@ -59,6 +59,9 @@ MENUS = {
     "star": '<path fill="currentColor" d="M12 1.2l3.2 7 7.6.9-5.6 5.2 1.5 7.5L12 18l-6.7 3.8 1.5-7.5L1.2 9.1l7.6-.9z"/>',
     "search": '<circle fill="currentColor" cx="10" cy="10" r="8.1"/><circle fill="var(--i2)" cx="10" cy="10" r="5.1"/><path fill="currentColor" d="M14.2 16.4l2.2-2.2 6.3 6.3a1.55 1.55 0 0 1-2.2 2.2z"/>',
     "sort": '<path fill="currentColor" d="M7 21.5 1.5 15H5V3h4v12h3.5zM17 2.5 22.5 9H19v12h-4V9h-3.5z"/>',
+    "snack": '<path fill="currentColor" d="M5.2 13.2 13.2 5.2c1-1 2.3-1 3.2-.2a2.6 2.6 0 0 0 2.8 2.9c.9 1 .8 2.1-.2 3.1L10.9 18.9c-1 1-2.5 1-3.5 0l-2.2-2.2c-1-1-1-2.5 0-3.5z"/><path fill="var(--i2)" d="M8.3 12.3 11.9 15.9 10.8 17 7.2 13.4zM11.5 9.1 15.1 12.7 14 13.8 10.4 10.2z"/><path fill="currentColor" d="M1.8 16.4 7.6 22.2 5.2 22.6 1.4 18.8zM16.5 1.8 22.2 7.5 22.6 5.1 18.9 1.4z"/>',
+    "pendant": '<path fill="currentColor" d="M3 1.5h2.7C6.3 6.2 8.6 8.8 12 8.8s5.7-2.6 6.3-7.3H21c-.6 6-3.9 9.7-9 9.7S3.6 7.5 3 1.5z"/><path fill="currentColor" d="M12 9.5 17.5 15.2 12 22.5 6.5 15.2z"/><path fill="var(--i2)" d="M12 12.6 14.7 15.4 12 19 9.3 15.4z"/>',
+    "bracelet": '<ellipse fill="currentColor" cx="12" cy="12" rx="10.5" ry="8"/><ellipse fill="var(--i2)" cx="12" cy="10.3" rx="7.5" ry="4.7"/><path fill="currentColor" d="M9 14.5h6v6.5H9z"/><path fill="var(--i2)" d="M10.7 16.2h2.6v3h-2.6z"/>',
     "swap": '<path fill="currentColor" d="M7 3.5 1 9l6 5.5V11h9V7H7z"/><path fill="currentColor" d="M17 9.5V13H8v4h9v3.5l6-5.5z"/>',
     "heart": '<path fill="currentColor" d="M12 21.8C4.9 16.6 1.5 12.8 1.5 8.4 1.5 5 4.1 2.6 7.1 2.6c2 0 3.9 1.1 4.9 2.9 1-1.8 2.9-2.9 4.9-2.9 3 0 5.6 2.4 5.6 5.8 0 4.4-3.4 8.2-10.5 13.4z"/>',
 }

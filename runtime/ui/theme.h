@@ -16,7 +16,9 @@ struct Theme {
     ImU32 face_top = rgba(236, 153, 30), face_bottom = rgba(168, 92, 12);  // behind the face of who speaks
     ImU32 band = rgba(120, 190, 255, 0.1f), on_band = rgba(10, 26, 66), hover = rgba(120, 190, 255, 0.18f);
     ImU32 shadow = rgba(0, 0, 0, 0.4f);
+    ImU32 light = rgba(20, 52, 140, 0.55f);  // far back on the ground, where nothing of the game shows
     ImU32 element[5] = {rgba(60, 76, 120), rgba(30, 167, 236), rgba(47, 174, 75), rgba(241, 81, 44), rgba(217, 148, 42)};  // none, wind, wood, fire, earth
+    ImU32 fp = rgba(255, 210, 30), tp = rgba(61, 220, 106), gauge = rgba(255, 255, 255, 0.2f);
     ImU32 more = rgba(109, 255, 140), less = rgba(255, 156, 146), more_ground = rgba(17, 129, 60), less_ground = rgba(192, 42, 36);
     ImU32 same = rgba(70, 86, 128);
     ImU32 grass[2] = {rgba(10, 98, 50), rgba(8, 86, 44)}, chalk = rgba(255, 255, 255, 0.55f), rule = rgba(58, 208, 255, 0.55f);
@@ -51,6 +53,12 @@ void theme_plate(ImDrawList* dl, ImVec2 lo, ImVec2 hi, Plate state, float round 
         theme_box(dl, lo, hi, round, kTheme.plate_top, kTheme.plate_bottom, kTheme.edge, 1);
         if (state == Plate::Hover) fill(dl, lo, hi, kTheme.lean, kTheme.hover, kTheme.hover, -1, U(round));
     }
+}
+
+// Behind a page with nothing of the game under it.
+void theme_ground(ImDrawList* dl, ImVec2 size) {
+    dl->AddRectFilled(ImVec2(0, 0), size, kTheme.ground);
+    dl->AddRectFilledMultiColor(ImVec2(size.x * 0.3f, 0), ImVec2(size.x, size.y * 0.7f), faded(kTheme.light, 0.1f), kTheme.light, faded(kTheme.light, 0), faded(kTheme.light, 0));
 }
 
 // Over the game's picture, behind a page that lets it show.

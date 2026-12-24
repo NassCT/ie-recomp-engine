@@ -220,9 +220,10 @@ bool g_steered = false;     // a direction was held last frame (the cursor moves
 // The commands the port's own display shows (button_play_show), all at once where a DS shows two a page: the
 // commands and the techniques have the ids 0x27 to 0x2E. `g_want`: the one taken, until the game has its page up.
 constexpr int kCommandFirst = 0x27, kCommandLast = 0x2E;
-constexpr int kAreaKindFirst = 0x23, kAreaKindLast = 0x26;  // the kinds of shots
+constexpr int kAreaKindFirst = 0x23, kAreaKindLast = 0x26;  // the power of a shot, 1 to 4
 int g_shown[8] = {}, g_shown_count = 0;
 int g_focus = 0, g_want = 0, g_want_rest = 0;
+int g_power = -1;  // the display also shows the confirmation: the power of the shot, 1 to 4, 0 when there is none; -1: not now
 uint32_t g_want_state = 0;  // the choice it was taken in: never pressed in another one
 uint64_t g_want_until = 0;
 
@@ -725,7 +726,7 @@ bool take_shown(const Area* all, int count, uint32_t state, uint16_t pressed, bo
     if (g_want) {
         if (state != g_want_state || g_frame > g_want_until) g_want = 0;
         if (g_want_rest > 0) g_want_rest--;
-        if (!g_want || g_want_rest > 0 || g_act.kind != ButtonAct::None) return g_shown_count > 0;
+        if (!g_want || g_want_rest > 0 || g_act.kind != ButtonAct::None) return g_shown_count > 0 || g_power >= 0;
         const Area* a = find_area(all, count, g_want);
         const Area* turn = !a && g_want >= kCommandFirst && g_want <= kCommandLast ? find_area(all, count, kAreaTechniques) : nullptr;
         if (const Area* now = a ? a : turn) act(ButtonAct::Press, now->cx(), now->cy());
@@ -737,6 +738,15 @@ bool take_shown(const Area* all, int count, uint32_t state, uint16_t pressed, bo
         } else {
             g_want_rest = 3;  // the areas of the new page are laid out in the next frames
         }
+        return true;
+    }
+    if (g_power >= 0 && find_area(all, count, kAreaOk)) {  // left and right for the power, OK, back to the list
+        if (aimed && !g_steered && g_power > 0 && std::fabs(dx) > 0.5) {
+            const int next = std::clamp(g_power + (dx > 0 ? 1 : -1), 1, kAreaKindLast - kAreaKindFirst + 1);
+            if (next != g_power) button_play_take(kAreaKindFirst + next - 1);
+        }
+        if (pressed & kA) button_play_take(kAreaOk);
+        else if ((pressed & kB) && find_area(all, count, kAreaBack)) button_play_take(kAreaBack);
         return true;
     }
     // The game is already past the list the display last showed (pictures are skipped when it runs fast): its own buttons.
@@ -1253,7 +1263,10 @@ void button_play_show(const int* areas, int n) {
 
 int button_play_focus() { return g_shown_count ? (g_focus ? g_focus : g_shown[0]) : 0; }
 
+void button_play_confirm(int power) { g_power = power; }
+
 void button_play_take(int area) {
+    if (std::find(g_shown, g_shown + g_shown_count, area) != g_shown + g_shown_count) g_focus = area;
     g_want = area;
     g_want_state = g_play_state;
     g_want_until = g_frame + 60;
@@ -1387,6 +1400,7 @@ uint16_t button_play_answer(MatchWait, int) { return 0; }
 void button_play_wait_tick() {}
 void button_play_show(const int*, int) {}
 int button_play_focus() { return 0; }
+void button_play_confirm(int) {}
 void button_play_take(int) {}
 bool button_play_taking() { return false; }
 int button_play_match_areas(int*, int) { return 0; }

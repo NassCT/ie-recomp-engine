@@ -155,16 +155,16 @@ void one_game(const char* code) {
     ram.write(entry + 0x9A, 2, 77);
     CHECK(s.roster_entry(0x1A2) == entry && s.roster_place(0x21) == entry && !s.roster_place(0x84));
     const std::optional<ntr::game::Person> who = s.person(entry);
-    CHECK(who.has_value() == !ie1);  // read on IE2 only
+    CHECK(who.has_value());
     if (who) CHECK(who->uid == 0x1A2 && who->position == 3 && who->girl && who->ours && who->captain && !who->other_shirt);
     if (who) CHECK(who->techniques[1] == 77 && who->nickname_at == entry + 0x20);
     const uint32_t techniques = 0x02210000;
-    ram.write(c[Symbol::match] + 0xC1C, 4, techniques);
+    ram.write(c[Symbol::match] + (ie1 ? 0xBB8 : 0xC1C), 4, techniques);
     ram.write(techniques + 77 * 28, 1, 7);
     ram.write(techniques + 77 * 28 + 4, 2, 30);
     ram.write(techniques + 77 * 28 + 0xF, 1, 2);
     const std::optional<ntr::game::Technique> shot = s.technique(77);
-    CHECK(shot.has_value() == !ie1 && !s.technique(0) && !s.technique(0x200));
+    CHECK(shot.has_value() && !s.technique(0) && !s.technique(0x200));
     if (shot) CHECK(shot->kind == 3 && shot->cost == 30 && shot->blocks);
     CHECK(!s.item_name_at(0));
 

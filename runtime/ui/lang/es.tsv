@@ -854,19 +854,10 @@ The team needs at least 11 players.	El equipo necesita al menos 11 jugadores.
 The match goes on in %d s	El partido sigue en %d s
 The other player has %d s left	Al otro jugador le quedan %d s
 Waiting for the other player	Esperando al otro jugador
-TIME LEFT	TIEMPO RESTANTE
-1ST HALF	1.ª PARTE
-2ND HALF	2.ª PARTE
-Stronger element	Elemento más fuerte
 Not enough TP	PT insuficientes
 Partners not available	Compañeros no disponibles
 Keeper in the box	Portero en su área
 Not possible now	No es posible ahora
-Take the ball!	¡Roba el balón!
-Get past the rival!	¡Supera al rival!
-Shoot!	¡Dispara!
-Block the shot!	¡Bloquea el tiro!
-Save the shot!	¡Para el tiro!
 Advantage	Ventaja
 Light	Suave
 Strong	Fuerte
@@ -916,6 +907,46 @@ In whose place?	¿En lugar de quién?
 Menu	Menú
 Objective	Objetivo
 Open	Abrir
+All FP	Todos los PE
+All TP	Todos los PT
+All FP and TP	Todos los PE y PT
+FP and TP	PE y PT
+Full	Lleno
+To use	Para usar
+Important	Importantes
+Nothing here.	No hay nada aquí.
+Give it to whom?	¿A quién dárselo?
+Give	Dar
+Choose a player	Elegir un jugador
+Throw away	Tirar
+Formation	Formación
+Throw away one %s?	¿Tirar una unidad de %s?
+Boots	Botas
+Accessory 1	Accesorio 1
+Accessory 2	Accesorio 2
+Gloves	Guantes
+Gloves (the whole team's)	Guantes (de todo el equipo)
+Nothing	Nada
+Nothing in the bag for this place.	No hay nada en la bolsa para este hueco.
+Put on	Poner
+Take off	Quitar
+Formations	Formaciones
+Move	Mover
+Key player	Jugador clave
+This team cannot play like this.	Este equipo no puede jugar así.
+Worn	Puesto
+Drinks	Bebidas
+Food	Comida
+Meals	Platos
+Time left	Tiempo restante
+1st half	1.ª parte
+2nd half	2.ª parte
+Tired	Cansados
+%d TP short	Faltan %d PT
+Free	Gratis
+Same element	Mismo elemento
+Stronger element: %s	Elemento más fuerte: %s
+Power	Potencia
 Best team	Mejor equipo
 Your line-ups	Tus alineaciones
 Balanced	Equilibrado

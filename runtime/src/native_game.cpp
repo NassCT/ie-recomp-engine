@@ -29,7 +29,7 @@ namespace native {
 
 namespace {
 
-const Page* const kPages[] = {&kTeamPage};
+const Page* const kPages[] = {&kTeamPage, &kItemsPage, &kEquipmentPage, &kFormationPage};
 
 // The scene manager: two stacks, one per screen (an entry per level: the scene before, now, next), the scenes' objects.
 constexpr uint32_t kSet = per_game(0x0203E04Cu, 0x0203E150u), kPush = per_game(0x0203E090u, 0x0203E194u), kPop = per_game(0x0203E0CCu, 0x0203E1D0u);
@@ -156,7 +156,10 @@ TeamPicture enlarge(const std::vector<uint16_t>& in) {
                     if (!cut) continue;
                     const Colour n = of(art2d::from_row(cuts, q) ? p[art2d::side_y(q) * kSide] : p[art2d::side_x(q)]);
                     const float w = float(art2d::cover(k, cut, q)[i]) / 256.0f, a = c.a * (1 - w) + n.a * w;
-                    if (a <= 0) continue;
+                    if (a <= 0) {  // cut away whole: clear, or the outline keeps its steps
+                        c.a = 0;
+                        continue;
+                    }
                     auto mix = [&](float u, float v) { return (u * c.a * (1 - w) + v * n.a * w) / a; };
                     c = {mix(c.r, n.r), mix(c.g, n.g), mix(c.b, n.b), a};
                 }
@@ -262,6 +265,43 @@ std::string letters_at(uint32_t address, size_t size) {
 std::string item_name(uint32_t item) {
     const uint32_t name = state().item_name_at(item);
     return name ? letters_at(name, 32) : std::string();
+}
+
+Item item_at(uint32_t item) {
+    const uint32_t at = state().item_name_at(item);
+    if (!at) return {};
+    return {rd8(at + 0x21u), rd16(at + 0x22u), rd16(at + 0x24u), rd16(at + 0x2Eu), rd16(at + 0x2Au)};
+}
+
+std::string item_words(uint32_t item) {
+    const Item it = item_at(item);
+    return it.kind ? native_text("/data_iz/logic/fr/item.STR", size_t(it.line) * 32, 128) : std::string();
+}
+
+ItemBonus item_bonus(const Item& item) {
+    const std::vector<uint8_t>& f = file("/data_iz/logic/fr/i_detail.dat");  // 16 bytes a line
+    const size_t at = size_t(item.effect & 0x3FF) * 16;
+    if (!item.worn() || at + 16 > f.size()) return {};
+    ItemBonus out{le16(&f[at]), le16(&f[at + 2]), {}};
+    constexpr int kPlace[7] = {4, 5, 7, 6, 8, 10, 9};  // kick, body, control, guard, speed, stamina, guts
+    for (int i = 0; i < 7; i++) out.stats[i] = int8_t(f[at + size_t(kPlace[i])]);
+    return out;
+}
+
+const std::vector<uint16_t>& items_sorted() {
+    static const std::vector<uint16_t> sorted = [] {
+        const std::vector<uint8_t>& f = file("/data_iz/logic/fr/itemsortlist.dat");
+        std::vector<uint16_t> out;
+        for (size_t i = 0; i + 1 < f.size(); i += 2) out.push_back(le16(&f[i]));
+        return out;
+    }();
+    return sorted;
+}
+
+FormationPlace formation_place(uint32_t number, int place) {
+    const std::vector<uint8_t>& f = file("/data_iz/logic/fmtsm.dat");  // 96 bytes a formation: 16 places, then the arrows
+    const size_t at = size_t(number) * 96 + size_t(place) * 2;
+    return place >= 0 && place < 16 && at + 1 < f.size() ? FormationPlace{f[at], f[at + 1]} : FormationPlace{};
 }
 
 void read_sheet(uint32_t entry, TeamView& v) {

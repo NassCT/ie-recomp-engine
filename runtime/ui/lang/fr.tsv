@@ -821,7 +821,7 @@ Control	Précision
 Guard	Défense
 Stamina	Endurance
 Guts	Hargne
-Lv.	Niv.
+Lv.	Nv
 Wind	Vent
 Wood	Bois
 Fire	Feu
@@ -853,19 +853,10 @@ The team needs at least 11 players.	Il faut au moins 11 joueurs dans l'équipe.
 The match goes on in %d s	Le match continue dans %d s
 The other player has %d s left	Il reste %d s à l'autre joueur
 Waiting for the other player	En attente de l'autre joueur
-TIME LEFT	TEMPS RESTANT
-1ST HALF	1RE MI-TEMPS
-2ND HALF	2E MI-TEMPS
-Stronger element	Élément plus fort
 Not enough TP	Pas assez de PT
 Partners not available	Partenaires indisponibles
 Keeper in the box	Gardien dans sa surface
 Not possible now	Pas possible maintenant
-Take the ball!	Prends le ballon !
-Get past the rival!	Passe l'adversaire !
-Shoot!	Tire !
-Block the shot!	Contre le tir !
-Save the shot!	Arrête le tir !
 Advantage	Avantage
 Light	Léger
 Strong	Fort
@@ -915,6 +906,46 @@ In whose place?	À la place de qui ?
 Menu	Menu
 Objective	Objectif
 Open	Ouvrir
+All FP	Tous les PE
+All TP	Tous les PT
+All FP and TP	Tous les PE et PT
+FP and TP	PE et PT
+Full	Plein
+To use	À utiliser
+Important	Importants
+Nothing here.	Rien ici.
+Give it to whom?	À qui le donner ?
+Give	Donner
+Choose a player	Choisir un joueur
+Throw away	Jeter
+Formation	Formation
+Throw away one %s?	Jeter un exemplaire de %s ?
+Boots	Chaussures
+Accessory 1	Accessoire 1
+Accessory 2	Accessoire 2
+Gloves	Gants
+Gloves (the whole team's)	Gants (toute l'équipe)
+Nothing	Rien
+Nothing in the bag for this place.	Rien dans le sac pour cet emplacement.
+Put on	Mettre
+Take off	Enlever
+Formations	Formations
+Move	Déplacer
+Key player	Joueur clé
+This team cannot play like this.	Cette équipe ne peut pas jouer comme ça.
+Worn	Porté
+Drinks	Boissons
+Food	Nourriture
+Meals	Repas
+Time left	Temps restant
+1st half	1re mi-temps
+2nd half	2e mi-temps
+Tired	Fatigués
+%d TP short	Il manque %d PT
+Free	Gratuit
+Same element	Même élément
+Stronger element: %s	Élément plus fort : %s
+Power	Puissance
 Best team	Meilleure équipe
 Your line-ups	Tes compos
 Balanced	Équilibrée

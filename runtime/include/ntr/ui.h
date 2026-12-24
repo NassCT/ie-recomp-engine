@@ -16,6 +16,9 @@
 #include <ntr/field_menu.h>
 #include <ntr/mod_settings.h>
 #include <ntr/native_match.h>
+#include <ntr/native_equipment.h>
+#include <ntr/native_formation.h>
+#include <ntr/native_items.h>
 #include <ntr/native_team.h>
 
 struct ImFont;
@@ -211,6 +214,9 @@ struct PageMouse {
     bool lost = false;                   // what it was doing is over without an end: a pause, another window
 };
 int team_page(Config& config, SDL_Renderer* renderer, const TeamView& view, const PageMouse& mouse);
+int items_page(Config& config, SDL_Renderer* renderer, const ItemsView& view, const PageMouse& mouse);  // "Items" (native_items.h)
+int equipment_page(Config& config, SDL_Renderer* renderer, const EquipView& view, const PageMouse& mouse);  // "Equipment" (native_equipment.h)
+int formation_page(Config& config, SDL_Renderer* renderer, const FormationView& view, const PageMouse& mouse);  // "Formation" (native_formation.h)
 // The story's dialogue (dialogue_box.h), between begin_overlay_frame and end_overlay_frame, in `area` (the renderer's
 // logical pixels). Adds where its answers are to `answers`.
 void dialogue_box(Config& config, SDL_Renderer* renderer, const DialogueView& view, const SDL_FRect& area,

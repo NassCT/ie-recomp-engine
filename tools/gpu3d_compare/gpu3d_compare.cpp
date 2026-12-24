@@ -91,7 +91,7 @@ int text_hd_value(uint32_t tag, float fx, float fy) {
     const uint32_t mix = ((tag >> 16) * 31 ^ uint32_t(x) * 7919 ^ uint32_t(y) * 104729) * 0x9E3779B1u;
     return int(mix >> 29) - 1 > 3 ? -1 : int(mix >> 29) - 1;
 }
-uint32_t text_hd_names_font() { return 0; }
+uint32_t text_hd_names_font(int) { return 0; }
 bool text_hd_name_size(size_t) { return false; }
 uint64_t text_hd_name_key(const uint8_t*, size_t) { return 0; }
 bool text_hd_name_picture(uint64_t, uint32_t, const uint8_t*, int, int, int, std::vector<uint8_t>&) { return false; }

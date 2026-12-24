@@ -508,6 +508,34 @@ void team_stadium(ImDrawList* dl, float W, float top, float bottom, float fit) {
     dl->PopClipRect();
 }
 
+// The strength of the defense, the midfield and the attack, under each: our own reckoning, and what a change does to it.
+void team_strengths(ImDrawList* dl, const std::array<team::PitchSpot, kTeamEleven>& spots, const int (&before)[3], const int (&after)[3], float plate,
+                    float bottom, float fit) {
+    const char* const lines[3] = {L("Defense"), L("Midfield"), L("Attack")};
+    for (int k = 0; k < 3; k++) {
+        float sum = 0;
+        int n = 0;
+        for (const team::PitchSpot& at : spots)
+            if (at.role == k + 2) sum += at.x, n++;
+        if (!n) continue;
+        const float w = plate * 1.02f, x = std::floor(sum / float(n) - w / 2), cy = bottom - 17 * fit;
+        dl->AddRectFilled(ImVec2(x, cy - 13 * fit), ImVec2(x + w, cy + 13 * fit), faded(kTheme.ground, 0.78f), U(kTheme.round_player));
+        const int now = after[k], more = now - before[k];
+        char text[16];
+        std::snprintf(text, sizeof text, "%d", now);
+        float right = x + w - U(9);
+        if (more) {
+            char by[16];
+            std::snprintf(by, sizeof by, "%+d", more);
+            const float bw = text_size(g_fonts.heavy, 15, by).x;
+            kit_text(dl, g_fonts.heavy, 15, right - bw, cy, more > 0 ? kTheme.more : kTheme.less, by, bw), right -= bw + U(5);
+        }
+        const float nw = text_size(g_fonts.heavy, 17, text).x;
+        kit_text(dl, g_fonts.heavy, 17, right - nw, cy, IM_COL32_WHITE, text, nw), right -= nw + U(8);
+        kit_text(dl, g_fonts.label, 15, x + U(9), cy, kTheme.ink, lines[k], right - x - U(9));
+    }
+}
+
 constexpr const char* kTeamStatIcons[7] = {"boot", "power", "target", "shield", "speed", "battery", "fist"};
 constexpr const char* kTeamKindIcons[6] = {"", "speed", "shield", "technique", "glove", "star"};
 
@@ -714,28 +742,7 @@ int team_page(Config& config, SDL_Renderer* renderer, const TeamView& v, const P
             const ImVec2 lo(std::floor(at.x - plate / 2), std::floor(at.y - plate_h / 2));
             team_plate(dl, renderer, v, v.slot[i], lo, ImVec2(lo.x + plate, lo.y + plate_h), free);
         }
-        const char* const lines[3] = {L("Defense"), L("Midfield"), L("Attack")};
-        for (int k = 0; k < 3; k++) {
-            float sum = 0;
-            int n = 0;
-            for (const team::PitchSpot& at : spots)
-                if (at.role == k + 2) sum += at.x, n++;
-            if (!n) continue;
-            const float w = plate * 1.02f, x = std::floor(sum / float(n) - w / 2), cy = bottom - 17 * fit;
-            dl->AddRectFilled(ImVec2(x, cy - 13 * fit), ImVec2(x + w, cy + 13 * fit), faded(kTheme.ground, 0.78f), U(kTheme.round_player));
-            const int now = v.strength_after[k], more = now - v.strength[k];
-            std::snprintf(text, sizeof text, "%d", now);
-            float right = x + w - U(9);
-            if (more) {
-                char by[16];
-                std::snprintf(by, sizeof by, "%+d", more);
-                const float bw = text_size(g_fonts.heavy, 15, by).x;
-                kit_text(dl, g_fonts.heavy, 15, right - bw, cy, more > 0 ? kTheme.more : kTheme.less, by, bw), right -= bw + U(5);
-            }
-            const float nw = text_size(g_fonts.heavy, 17, text).x;
-            kit_text(dl, g_fonts.heavy, 17, right - nw, cy, IM_COL32_WHITE, text, nw), right -= nw + U(8);
-            kit_text(dl, g_fonts.label, 15, x + U(9), cy, kTheme.ink, lines[k], right - x - U(9));
-        }
+        team_strengths(dl, spots, v.strength, v.strength_after, plate, bottom, fit);
         const ImVec2 bench_lo(bench_x, top + 6 * fit), bench_hi(x1, bottom - 6 * fit);
         theme_panel(dl, bench_lo, bench_hi, kTheme.round_line);
         team_heading(dl, "shirt", L("Bench"), bench_x + 12 * fit, bench_lo.y + 18 * fit, bench_w - 24 * fit);

@@ -854,19 +854,10 @@ The team needs at least 11 players.	チームには最低11人必要です。
 The match goes on in %d s	試合再開まで %d 秒
 The other player has %d s left	相手の残り時間 %d 秒
 Waiting for the other player	相手を待っています
-TIME LEFT	残り時間
-1ST HALF	前半
-2ND HALF	後半
-Stronger element	エレメントが有利
 Not enough TP	TPがたりない
 Partners not available	仲間がいない
 Keeper in the box	キーパーがエリア内
 Not possible now	今は使えない
-Take the ball!	ボールをうばえ！
-Get past the rival!	相手をぬけ！
-Shoot!	シュートだ！
-Block the shot!	シュートを止めろ！
-Save the shot!	ゴールをまもれ！
 Advantage	アドバンテージ
 Light	弱め
 Strong	強め
@@ -916,6 +907,46 @@ In whose place?	だれと交代？
 Menu	メニュー
 Objective	もくてき
 Open	ひらく
+All FP	GPまんたん
+All TP	TPまんたん
+All FP and TP	GP・TPまんたん
+FP and TP	GP・TP
+Full	まんたん
+To use	つかう
+Important	たいせつなもの
+Nothing here.	なにもありません。
+Give it to whom?	だれにあげる？
+Give	あげる
+Choose a player	選手をえらぶ
+Throw away	すてる
+Formation	フォーメーション
+Throw away one %s?	%sを1つすてますか？
+Boots	シューズ
+Accessory 1	アクセサリー1
+Accessory 2	アクセサリー2
+Gloves	グローブ
+Gloves (the whole team's)	グローブ（チーム全員）
+Nothing	なし
+Nothing in the bag for this place.	つけられるものがありません。
+Put on	つける
+Take off	はずす
+Formations	フォーメーション
+Move	移動
+Key player	キープレイヤー
+This team cannot play like this.	このチームでは試合ができません。
+Worn	そうび中
+Drinks	ドリンク
+Food	フード
+Meals	ごはん
+Time left	残り時間
+1st half	前半
+2nd half	後半
+Tired	おつかれ
+%d TP short	TPが%dたりない
+Free	TPなし
+Same element	おなじぞくせい
+Stronger element: %s	エレメントが有利：%s
+Power	いりょく
 Best team	ベストメンバー
 Your line-ups	マイメンバー
 Balanced	バランス

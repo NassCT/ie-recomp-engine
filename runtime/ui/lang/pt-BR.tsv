@@ -936,19 +936,10 @@ The team needs at least 11 players.
 The match goes on in %d s	
 The other player has %d s left	
 Waiting for the other player	
-TIME LEFT	
-1ST HALF	
-2ND HALF	
-Stronger element	
 Not enough TP	
 Partners not available	
 Keeper in the box	
 Not possible now	
-Take the ball!	
-Get past the rival!	
-Shoot!	
-Block the shot!	
-Save the shot!	
 Advantage	
 Light	
 Strong	
@@ -999,6 +990,46 @@ In whose place?
 Menu	Menu
 Objective	Objetivo
 Open	Abrir
+All FP	
+All TP	
+All FP and TP	
+FP and TP	
+Full	
+To use	
+Important	
+Nothing here.	
+Give it to whom?	
+Give	
+Choose a player	
+Throw away	
+Formation	
+Throw away one %s?	
+Boots	
+Accessory 1	
+Accessory 2	
+Gloves	
+Gloves (the whole team's)	
+Nothing	
+Nothing in the bag for this place.	
+Put on	
+Take off	
+Formations	
+Move	
+Key player	
+This team cannot play like this.	
+Worn	
+Drinks	
+Food	
+Meals	
+Time left	
+1st half	
+2nd half	
+Tired	
+%d TP short	
+Free	
+Same element	
+Stronger element: %s	
+Power	
 Best team	
 Your line-ups	
 Balanced	

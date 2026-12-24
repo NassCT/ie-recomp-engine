@@ -664,9 +664,6 @@ inline Result back(Page& p) {
     return {};
 }
 
-// Where the parts of the page are for the arrows, on a page 1280 wide and 720 high (what is drawn follows the window's
-// shape, in the same order).
-constexpr PitchBox kArrowBox = {180, 930, 172, 392, 166, 55};
 struct Dot {
     int x = 0, y = 0;
 };

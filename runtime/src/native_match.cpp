@@ -10,6 +10,8 @@
 #include <array>
 #include <cstdio>
 #include <initializer_list>
+#include <utility>
+#include <vector>
 
 #include <ntr/common.h>
 #include <ntr/guest.h>
@@ -42,6 +44,7 @@ const int kOwner = 0;  // the hooks' owner in the registry (the runtime)
 constexpr uint32_t kScenes = per_game(0x02197960u, 0x0219B920u);
 constexpr uint32_t kPlayClass = per_game(0x02129AF4u, 0x0212A908u), kPlayersClass = per_game(0x0212ABD8u, 0x0212B9D0u),
                    kShotClass = per_game(0x0212ACB4u, 0x0212BAC8u), kBoardClass = per_game(0x0212A80Cu, 0x0212B620u);
+constexpr uint32_t kChosen = per_game(0x42C, 0x42E), kPower = kChosen + 2;  // in the play screen's object: the command to confirm, the power of the shot (1 to 4)
 constexpr uint32_t kPlayUpdate = per_game(0x02106F64u, 0x021075F8u);
 // Draws one picture of the 3D layer: r1 its group (+0 the pictures), r2 the picture (+8 its width, +0xA its height).
 constexpr uint32_t kDrawPicture = per_game(0x02091634u, 0x02093E24u);
@@ -65,7 +68,11 @@ constexpr uint32_t kHalf = kMatch + per_game(0xB8F, 0xBF0);        // 0 the firs
 constexpr uint32_t kTechniques = kMatch + per_game(0xBB8, 0xC1C);  // a pointer: 28 bytes each
 // The places of the one with the ball, of the other.
 constexpr uint32_t kDuelists[2] = {per_game(0x02130BA4u, 0x021319A4u), per_game(0x02130BA0u, 0x021319A0u)};
-constexpr uint32_t kTeamFlags = kMatch + per_game(0x117D6, 0x118A2);  // a byte a team, bit 0: its burning phase
+// The burning phases: +4 what is left of each team's, in frames; +0x16 flags, bit 0:
+// it is on.
+constexpr uint32_t kBurning = kMatch + per_game(0x117C0, 0x1188C), kTeamFlags = kBurning + 0x16u;
+constexpr int kFlame = 3600;  // frames of each of the 7 flames the game counts
+constexpr uint32_t kField = kBall + per_game(0x59C, 0x4DC);  // the field's lines: left, top, right, bottom
 
 // The game's routines: the commands of a player for a choice, whether one can be taken and why not, its cost in TP and
 // the level it has grown to.
@@ -89,6 +96,8 @@ uint32_t player_at(int place) {
     const uint32_t e = rd32(kPlaces + 4 * uint32_t(place));
     return valid(e) && (rd16(e + 0xF0u) & 1) ? e : 0;
 }
+
+float place(uint32_t a) { return float(int32_t(rd32(a))) / 4096.0f; }
 
 bool ours(uint32_t entry) { return rd16(entry + 0xF0u) & 0x20u; }
 
@@ -198,7 +207,7 @@ void ask(Cpu& c, uint32_t play) {
         if (!ids[i] || ids[i] >= 0x200) continue;
         const uint32_t record = table + ids[i] * 28;
         MatchCommand command;
-        command.area = match_choice::kFirstArea + int(i);
+        command.area = match_choice::kFirstArea + int(i), command.id = ids[i];
         command.name = native_text("/data_iz/logic/fr/command.STR", size_t(rd16(record + 0x14u)) * 32, 32);
         const int nature = rd8(record);
         command.kind = nature >= 5 && nature <= 8 ? nature - 4 : 0;
@@ -222,8 +231,8 @@ void ask(Cpu& c, uint32_t play) {
 
 // What the game's own buttons are at now.
 struct Buttons {
-    bool list = false, ok = false, other = false;
-    bool choice() const { return (list || button_play_taking()) && !ok && !other; }  // the list, or on its way to a page
+    bool list = false, ok = false, back = false, power = false;
+    bool choice() const { return (list || button_play_taking()) && !ok && !power; }  // the list, or on its way to a page
 };
 Buttons buttons() {
     int areas[48];
@@ -231,14 +240,15 @@ Buttons buttons() {
     Buttons b;
     for (int i = 0; i < n; i++) {
         b.list |= areas[i] >= match_choice::kFirstArea && areas[i] < match_choice::kFirstArea + 8;
-        b.ok |= areas[i] == 2;
-        b.other |= areas[i] >= 0x23 && areas[i] <= 0x26;  // a kind of shot
+        b.ok |= areas[i] == kMatchOk, b.back |= areas[i] == kMatchBack;
+        b.power |= areas[i] >= kMatchPower && areas[i] < kMatchPower + 4;
     }
     return b;
 }
 
+static_assert(kMatchFirst == match_choice::kFirstArea);
 // The layers with the DS's line of text and its command boxes (1 to 3; 0 is the field), left out while the display has
-// all of them. Its confirmation, the power of a shot and the kinds of shots stay the DS's.
+// all of them.
 constexpr uint8_t kBoxLayers = 0xE;
 // The band at the top of a choice, in the field's own layer (the crests, the advantages, the elements), left out for
 // the whole choice: the players' plates have them.
@@ -257,14 +267,27 @@ bool choosing(uint32_t state) {
     return g_on && match_choice::of_state(state) && g_asked.state == state && !g_asked.commands.empty() && top_object(players) &&
            buttons().choice();
 }
+// The command the game asks to confirm.
+const MatchCommand* chosen() {
+    const uint32_t play = play_object();
+    for (const MatchCommand& c : g_asked.commands)
+        if (play && c.id == rd16(play + kChosen)) return &c;
+    return nullptr;
+}
+// The same for what follows: OK, back, the power of a shot.
+bool confirming(uint32_t state) {
+    bool players;
+    return g_on && match_choice::of_state(state) && g_asked.state == state && chosen() && top_object(players) && buttons().ok;
+}
 void show_all() {
     g_no_band = false;
+    button_play_confirm(-1);
     gpu2d_hide_layers(0);
 }
 void hide_shown(uint32_t state) {
     bool players;
     g_no_band = g_on && match_choice::of_state(state) && !rd8(kClock + 0x1Au) && top_object(players) && players;
-    gpu2d_hide_layers(choosing(state) ? kBoxLayers : 0);
+    gpu2d_hide_layers(choosing(state) || confirming(state) ? kBoxLayers : 0);
 }
 
 // The band's pictures are one group, told by its first one, which is as wide as the screen: no other group of a match
@@ -328,6 +351,32 @@ void read_totals(uint32_t play, MatchView& v) {
     v.total[0] = ours(first) ? a : b, v.total[1] = ours(first) ? b : a;
 }
 
+// Everyone on the field and ours who are tired. Weakest first, three at most.
+void read_field(MatchView& v) {
+    const int ball = int32_t(rd32(kBall + 0x48u));  // who has it now, not who had it last
+    const float left = place(kField), top = place(kField + 4), w = place(kField + 8) - left, h = place(kField + 12) - top;
+    if (!(w > 100 && h > 100 && w < 4000 && h < 4000)) return;
+    std::vector<std::pair<float, uint32_t>> tired;
+    for (int i = 0; i < 32; i++) {
+        const uint32_t e = player_at(i), at = e ? rd32(e + 0xE8u) : 0;
+        if (!valid(at) || (!rd32(at) && !rd32(at + 4))) continue;  // on the bench
+        MatchDot dot;
+        dot.x = (place(at) - left) / w, dot.y = (place(at + 4) - top) / h;
+        dot.side = ours(e) ? 0 : 1, dot.ball = i == ball;
+        if (dot.x < -0.2f || dot.x > 1.2f || dot.y < -0.2f || dot.y > 1.2f) continue;
+        v.map.push_back(dot);
+        const int fp = int16_t(rd16(e + 0x94u)), most = rd16(e + 0xD0u);
+        if (dot.side == 0 && !v.burning[0] && most > 0 && fp * 2 < most) tired.push_back({float(fp) / float(most), e});
+    }
+    if (std::none_of(v.map.begin(), v.map.end(), [](const MatchDot& d) { return d.ball; }))
+        v.map.push_back({(place(kBall) - left) / w, (place(kBall + 4) - top) / h, 2, true});
+    v.field_w = w, v.field_h = h;
+    const float x = float(int32_t(rd32(kCameraX))), y = float(int32_t(rd32(kCameraY)));
+    v.seen[0] = (x - left) / w, v.seen[1] = (y - top) / h, v.seen[2] = (x + 256 - left) / w, v.seen[3] = (y + 192 - top) / h;
+    std::sort(tired.begin(), tired.end());
+    for (size_t i = 0; i < tired.size() && i < 3; i++) v.tired.push_back(fighter(tired[i].second, ball));
+}
+
 }  // namespace
 
 void native_match_enable(bool on) { g_on = on; }
@@ -361,7 +410,11 @@ bool native_match_view(MatchView& v) {
         show_all();
         return false;
     }
-    for (int i = 0; i < 2; i++) v.team[i] = presence_team_name(i), v.score[i] = rd8(kScore + uint32_t(i)), v.burning[i] = rd8(kTeamFlags + uint32_t(i)) & 1;
+    for (int i = 0; i < 2; i++) v.team[i] = presence_team_name(i), v.score[i] = rd8(kScore + uint32_t(i));
+    for (int i = 0; i < 2; i++) {
+        v.burning[i] = rd8(kTeamFlags + uint32_t(i)) & 1;
+        v.flames[i] = std::clamp((int32_t(rd32(kBurning + 4 + 4 * uint32_t(i))) + kFlame - 1) / kFlame, 0, 7);
+    }
     const uint32_t half = rd8(kHalf);
     v.half = half < 2 ? int(half) + 1 : 0;
     v.countdown = players && rd8(top + kShownCountdown);
@@ -386,12 +439,17 @@ bool native_match_view(MatchView& v) {
         const Buttons b = buttons();
         if (g_asked.state == state) v.scene = g_asked.scene;
         v.choosing = choosing(state);
-        v.boxes = !v.choosing && (b.list || b.ok || b.other);
+        v.confirm = !v.choosing && confirming(state);
+        v.boxes = !v.choosing && !v.confirm && (b.list || b.ok || b.power);
         if (v.choosing) v.commands = g_asked.commands;
+        if (v.confirm) v.commands = {*chosen()}, v.back = b.back, v.power = b.power ? std::clamp<int>(rd8(play + kPower), 1, 4) : 0;
     }
+    if (v.scene == MatchScene::Play) read_field(v);
     int ids[8], count = 0;
-    for (const MatchCommand& c : v.commands) ids[count++] = c.area;
+    if (v.choosing)
+        for (const MatchCommand& c : v.commands) ids[count++] = c.area;
     button_play_show(ids, count);
+    button_play_confirm(v.confirm ? v.power : -1);
     v.focus = button_play_focus();
     v.ball_x = float(int32_t(rd32(kBall)) / 4096.0 - int32_t(rd32(kCameraX)));
     v.ball_y = float(int32_t(rd32(kBall + 4)) / 4096.0 - int32_t(rd32(kCameraY)));

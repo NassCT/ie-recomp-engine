@@ -70,6 +70,9 @@ bool button_play_commands(int& x0, int& y0, int& x1, int& y1);
 // focus is the one under the cursor, and a click takes one the same way.
 void button_play_show(const int* areas, int n);
 int button_play_focus();
+// It also shows what comes after a command (OK, back and the power of a shot): that power, 1 to 4, 0 for a command
+// that has none, every frame; -1 when it does not. Left and right then change it, A is OK, B goes back.
+void button_play_confirm(int power);
 void button_play_take(int area);
 bool button_play_taking();  // a command is on its way: the game turns to its page, whose areas come later
 int button_play_match_areas(int* out, int max);  // the ids of the touch areas laid out now
