@@ -7,6 +7,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 from unittest import mock
 
@@ -45,6 +46,22 @@ class ChaptersTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.folder = Path(self.tmp.name)
         self.addCleanup(self.tmp.cleanup)
+
+    def test_a_save_changes_language(self):
+        for language, codes in C.LANGUAGES.items():
+            for french, code in codes.items():
+                with self.subTest(code=code):
+                    source = made_up(self.folder / "fr.sav", 4, 1000, code=french)
+                    to = self.folder / "other.sav"
+                    C.copy_save(source, to, language)
+                    data = to.read_bytes()
+                    self.assertEqual(data[0x14:0x18].decode(), code)
+                    self.assertEqual(struct.unpack_from("<I", data)[0], zlib.crc32(data[4:0x40]))
+                    self.assertEqual(data[0x18:], source.read_bytes()[0x18:])
+                    self.assertIsNone(C.read_save(to))  # not one of the French cartridges
+                    self.assertEqual(C.read_save(to, C.CARTRIDGES | C.OTHERS)["chapter"], 4)
+                    C.copy_save(source, to)
+                    self.assertEqual(to.read_bytes(), source.read_bytes())
 
     def test_reads_what_a_save_says(self):
         for code in C.CARTRIDGES:

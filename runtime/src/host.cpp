@@ -1651,7 +1651,7 @@ void apply_dialogue_box(bool jumped) {
     const bool sharp = sharp_text();
     text_hd_window(sharp);
     text_hd_window_font(text_font_setting() == TextFont::Sharp);
-    dialogue_view_frame(ours ? DialogueStyle::Ours : sharp ? DialogueStyle::Sharp : DialogueStyle::None, jumped);
+    dialogue_view_frame(ours ? DialogueStyle::Ours : sharp ? DialogueStyle::Sharp : DialogueStyle::None, jumped, g_video.filter == Filter::Redrawn);
     field_menu_frame(ours, whole, jumped);
     field_map_frame(ours && g_video.overlay && overlay_main() == 1);
 }

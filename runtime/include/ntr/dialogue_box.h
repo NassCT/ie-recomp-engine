@@ -13,7 +13,8 @@ struct DialoguePicture {
     uint64_t id = 0;
     int w = 0, h = 0;
     std::vector<uint8_t> rgba;
-    int zoom = 1;  // how many times larger than the game's it was drawn again
+    int zoom = 1;         // how many times larger than the game's it is
+    bool smooth = false;  // drawn again or a mod's; false: the game's own dots, shown as they are
 };
 
 // One letter of the line, in Unicode, with the game's colour for it, and where the game puts it: DS pixels from the
@@ -59,7 +60,7 @@ enum class DialogueStyle : uint8_t { None, Sharp, Ours };
 
 // The reader (dialogue_view.cpp), told once a frame of the game: with a style, the pieces of the box are left out of
 // the game's picture. `jumped`: a savestate was just loaded.
-void dialogue_view_frame(DialogueStyle style, bool jumped);
+void dialogue_view_frame(DialogueStyle style, bool jumped, bool redrawn);
 std::pair<int, int> sprite_picture_size(uint32_t part);  // of the texture of a part of a sprite (96 bytes), 0 when it has none
 void dialogue_view_install_hooks();  // with the native mods', before the game runs
 // What the box shows in the last 3D picture; false when it is closed, or its layout is not known (another game).

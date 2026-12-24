@@ -2,6 +2,7 @@
 
   python3 tools/bot/chapters.py --saves FOLDER              # or IE_CHAPTER_SAVES=FOLDER
   python3 tools/bot/chapters.py --saves FOLDER --only ie2-ch07 --jobs 2 --work DIR
+  python3 tools/bot/chapters.py --saves FOLDER --language es   # on the Spanish cartridges (en, es, it), from the same saves
   python3 tools/bot/chapters.py --saves FOLDER --list       # which save stands for which chapter
 
 FOLDER holds in-game saves (.sav, any names); they are never changed and never belong in a repository.
@@ -42,6 +43,7 @@ import sys
 import tempfile
 import threading
 import traceback
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -55,6 +57,10 @@ ROOT = HERE.parents[1]
 ENV = "IE_CHAPTER_SAVES"
 # cartridge: game, build, the save module (its offsets)
 CARTRIDGES = {"YEEF": ("ie1", "ie1", ie1_save), "BEEF": ("ie2", "ie2fr", ie2_save)}
+# The same story on the cartridges of another language, played from the French saves (--language).
+LANGUAGES = {"en": {"YEEF": "YEEP", "BEEF": "BEEP"}, "es": {"YEEF": "YEES", "BEEF": "BEES"}, "it": {"YEEF": "YEEI", "BEEF": "BEEI"}}
+OTHERS = {code: (CARTRIDGES[fr][0], CARTRIDGES[fr][0] + lang, CARTRIDGES[fr][2])
+          for lang, codes in LANGUAGES.items() for fr, code in codes.items()}
 MAGIC = {"ie1": b"INAZUMA_11_EU", "ie2": b"INAZUMA2_12_EU"}
 # From the title to the loaded save (tools/regress_cases.json).
 BOOT = "w 600;k START 6 200;k A 6 200;t 128 96 6 200;k A 6 200;k A 6 300"
@@ -73,15 +79,15 @@ class Failed(Exception):
 
 # --- the saves ----------------------------------------------------------------------------------
 
-def read_save(path: Path) -> dict | None:
-    """What a .sav says of itself; None when it is not a save of a supported cartridge."""
+def read_save(path: Path, cartridges: dict = CARTRIDGES) -> dict | None:
+    """What a .sav says of itself; None when it is not a save of one of these cartridges."""
     data = path.read_bytes()[:0x10000]
     if len(data) != 0x10000:
         return None
     code = data[0x14:0x18].decode("latin1")
-    if code not in CARTRIDGES:
+    if code not in cartridges:
         return None
-    game, _, mod = CARTRIDGES[code]
+    game, _, mod = cartridges[code]
     if not data[4:].startswith(MAGIC[game]):
         return None
     word = lambda at: struct.unpack_from("<I", data, at)[0]  # noqa: E731
@@ -90,6 +96,16 @@ def read_save(path: Path) -> dict | None:
             "map": data[mod.MAP:mod.MAP + 16].split(b"\0")[0].decode("latin1"),
             "items": data[mod.ITEMS:mod.ITEMS + mod.ITEM_COUNT],
             "players": data[mod.PLAYERS:mod.PLAYERS + mod.PLAYER_SIZE * mod.PLAYER_SLOTS]}
+
+
+def copy_save(source: Path, to: Path, language: str = "") -> None:
+    """The save, as a cartridge of this language takes it: its code in the header, and the header's checksum. What the
+    game wrote in words (the player's name, the place, the objective) stays as it was."""
+    data = bytearray(source.read_bytes())
+    if language:
+        data[0x14:0x18] = LANGUAGES[language][data[0x14:0x18].decode("latin1")].encode()
+        struct.pack_into("<I", data, 0, zlib.crc32(data[4:0x40]))
+    to.write_bytes(data)
 
 
 def key(save: dict) -> str:
@@ -290,7 +306,7 @@ def save_game(w: "walk.Walker", run: Run, sav: Path, start: dict, scene: bool,
     run.shot("saved")
     if sav.read_bytes() == before:
         raise Failed("nothing was written from the Save menu (shots/saved.bmp)")
-    new = read_save(sav)
+    new = read_save(sav, CARTRIDGES | OTHERS)
     if new is None:
         raise Failed("the written .sav is not a save")
     wrong = differences(now, new, ("chapter", "money", "map", "items"))
@@ -376,9 +392,9 @@ def to_first_duel(w: "walk.Walker", run: Run, commands: list[str]) -> None:
         raise Failed("no match started")
     w.send("w 200")
     (run.dir / "manual").write_text("shot duel defense", encoding="utf-8")
-    ie1 = " ie1" if w.world.game == "ie1" else ""
+    words = w.bot()
     for turn in range(40):
-        reply = run.send(f"bot 600{ie1}" + (" new" if turn == 0 else ""))
+        reply = run.send(f"bot 600{words}" + (" new" if turn == 0 else ""))
         if reply.startswith("stopped"):
             run.shot("duel")
             return
@@ -388,7 +404,8 @@ def to_first_duel(w: "walk.Walker", run: Run, commands: list[str]) -> None:
     raise Failed("the match gave no first duel (shots/duel.bmp)")
 
 
-def check(name: str, save: dict, steps: dict, exe: Path, pak: Path, work: Path, screens: bool = False) -> dict:
+def check(name: str, save: dict, steps: dict, exe: Path, pak: Path, work: Path, screens: bool = False,
+          language: str = "") -> dict:
     """The result of one chapter: every step "ok", "skip: why", or "FAIL: why" (the later ones not run)."""
     import ie_world
 
@@ -397,7 +414,7 @@ def check(name: str, save: dict, steps: dict, exe: Path, pak: Path, work: Path, 
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     sav = folder / "game.sav"
-    shutil.copyfile(save["path"], sav)
+    copy_save(save["path"], sav, language)
     step = "load"
 
     late = 0  # the time a run was given, when it was not enough
@@ -475,7 +492,7 @@ def check(name: str, save: dict, steps: dict, exe: Path, pak: Path, work: Path, 
         else:
             step = "match"
             copy = folder / "match.sav"
-            shutil.copyfile((at if story else save)["path"], copy)
+            copy_save((at if story else save)["path"], copy, language)
 
             def third(run, w):
                 load(run, at if story else save)
@@ -510,7 +527,7 @@ def line_of(result: dict) -> str:
 
 def game_of(build: Path, name: str) -> tuple[Path, Path]:
     folder = build / f"cmake-rel-{name}" / "game"
-    return folder / (name[:3] + (".exe" if os.name == "nt" else "")), build / f"{name}.pak"
+    return folder / (("ie2" if name == "ie2fr" else name) + (".exe" if os.name == "nt" else "")), build / f"{name}.pak"
 
 
 def main(argv=None) -> int:
@@ -521,6 +538,7 @@ def main(argv=None) -> int:
     ap.add_argument("--only", action="append", help="chapters to run, as ie2-ch07 (may repeat; a regex)")
     ap.add_argument("--jobs", type=int, default=1, help="chapters run at once")
     ap.add_argument("--screens", action="store_true", help="in the game's window, with the screens the port draws")
+    ap.add_argument("--language", choices=sorted(LANGUAGES), default="", help="the same saves on the cartridges of this language")
     ap.add_argument("--list", action="store_true", help="only say which save stands for which chapter")
     args = ap.parse_args(argv)
     if not args.saves or not Path(args.saves).is_dir():
@@ -547,12 +565,13 @@ def main(argv=None) -> int:
     work = args.work or Path(tempfile.mkdtemp(prefix="chapters-"))
     todo = []
     for name, save in chosen.items():
-        build = CARTRIDGES[save["code"]][1]
+        code = LANGUAGES[args.language][save["code"]] if args.language else save["code"]
+        build = (CARTRIDGES | OTHERS)[code][1]
         exe, pak = game_of(args.build, build)
         if not exe.exists() or not pak.exists():
             print(f"error: {exe} or {pak.name} is missing (tools/build.py --game {build})", file=sys.stderr)
             return 2
-        todo.append((name, save, steps, exe, pak, work, args.screens))
+        todo.append((name, save, steps, exe, pak, work, args.screens, args.language))
     results = []
     # A process for each chapter: the match bot keeps the addresses of its game in its module (ie2_match, ie1_match).
     with concurrent.futures.ProcessPoolExecutor(max(1, args.jobs), multiprocessing.get_context("spawn"), max_tasks_per_child=1) as pool:

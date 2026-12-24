@@ -54,6 +54,24 @@ RAM = {
               "field": bytes.fromhex("10402de90040a0e154019fe538f8fceb")},
 }
 CODES = {"YEEF": "ie1", "YEEJ": "ie1jp", "BEEF": "ie2", "BEBF": "ie2"}
+# The other European cartridges: the same memory, this much lower from MOVED_FROM on (runtime/src/game_address.h).
+SHIFTS = {"YEEP": ("ie1", 0x560), "YEES": ("ie1", 0x120), "YEEI": ("ie1", 0x200),
+          "BEEP": ("ie2", 0x620), "BEES": ("ie2", 0x1E0), "BEEI": ("ie2", 0x3C0)}
+MOVED_FROM = 0x020B8000
+
+
+def memory(code: str) -> dict:
+    """RAM, for the cartridge with this game code."""
+    if code not in SHIFTS:
+        return RAM[CODES[code]]
+    game, shift = SHIFTS[code]
+    moved = lambda v: v - shift if isinstance(v, int) and v >= MOVED_FROM else v  # noqa: E731
+    ram = {k: tuple(map(moved, v)) if isinstance(v, tuple) else moved(v) for k, v in RAM[game].items()}
+    # The overlay calls the program's code, which has not moved: from lower, its calls (bl) go that much farther.
+    words = struct.unpack("<4I", ram["field"])
+    return ram | {"field": struct.pack("<4I", *(w + shift // 4 if w >> 24 == 0xEB else w for w in words))}
+
+
 # The regions of IE2's travel map, on the bottom screen.
 REGIONS = {"okinawa": (55, 53), "hokkaido": (200, 37), "kyoto": (124, 122), "osaka": (116, 146), "nara": (124, 170),
            "fuji": (165, 146), "tokyo": (205, 153), "ehime": (77, 162), "fukuoka": (28, 154)}
@@ -121,7 +139,8 @@ def approaches(e: dict) -> list[tuple[float, float, str]]:
 
 class Walker:
     def __init__(self, workdir: str, world, send=None):
-        self.dir, self.world, self.ram = workdir, world, RAM[CODES[world.code]]
+        self.dir, self.world, self.ram = workdir, world, memory(world.code)
+        self.shift = SHIFTS.get(world.code, ("", 0))[1]
         self.send = send or (lambda c: drive.ask(workdir, c))
 
     def read(self, addr: int, n: int) -> bytes:
@@ -427,6 +446,15 @@ class Walker:
                     return {i: after[i] - before[i] for i in range(1024) if after[i] != before[i]}
         return {} if spoke else None
 
+    def bot(self) -> str:
+        """The words of drive.py's "bot" for this cartridge's memory."""
+        if self.world.game == "ie1":
+            return " ie1"
+        if self.shift:
+            import ie2_match
+            ie2_match.IE2EN_SHIFT = self.shift
+        return " ie2en" if self.shift else ""
+
     def match(self, tag: str, ahead: bool = False, turns: int = 90) -> tuple[int, int] | None:
         """A until a match loads, then the bot until it is over; the score, Raimon's goals first."""
         for _ in range(24):
@@ -437,11 +465,11 @@ class Walker:
             print(f"{tag}: no match started")
             return None
         self.send("w 200")
-        ie1, half, score = " ie1" if self.world.game == "ie1" else "", 0, (0, 0)
+        words, half, score = self.bot(), 0, (0, 0)
         log = Path(self.dir) / "botlog"
         start = log.stat().st_size if log.exists() else 0
         for turn in range(turns):
-            self.send(f"bot 600{ie1}" + (" new" if turn == 0 else ""))
+            self.send(f"bot 600{words}" + (" new" if turn == 0 else ""))
             if self.on_field():
                 break
             score = tuple(self.read(self.ram["goals"], 2))

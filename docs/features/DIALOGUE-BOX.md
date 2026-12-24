@@ -16,7 +16,7 @@ cartridge's. Only the drawing changes.
   (`runtime/src/gpu3d.cpp`) takes the places in video memory of the box's textures, asked again at each 3D frame,
   leaves their polygons out and lists them, only when the frame of the box is one of them.
 - **Read.** `runtime/src/dialogue_view.cpp` reads the window's object: the page (rows, colours, letters shown so far),
-  the answers and the one chosen. The face is the game's picture, enlarged with straight outlines (`art2d.h`), or a mod's. The name
+  the answers and the one chosen. The face is the game's picture with its own pixels, a mod's, or, with `[video] hd_textures`, enlarged with straight outlines (`art2d.h`). The name
   is only a picture in the game: its letters are noted when the game sets it (a hook), and known again by the picture
   after a savestate. A name never heard is shown as the game's picture.
 - **Drawn.** `runtime/ui/dialogue_box.h`, in the colours of `runtime/ui/theme.h`, over each copy of the bottom screen. The rows are cut where the game cuts them,

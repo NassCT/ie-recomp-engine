@@ -96,6 +96,7 @@ using Piece = DialoguePiece;
 using Kinds = std::map<uint16_t, Piece::Kind>;
 
 DialogueStyle g_style = DialogueStyle::None;
+bool g_redrawn = false;  // the pictures' outlines are straightened ([video] hd_textures)
 
 Kinds read_kinds() {
     Kinds out;
@@ -146,10 +147,10 @@ uint64_t hash_of(const std::vector<uint8_t>& bytes) {
     return hash ? hash : 1;
 }
 
-// The picture drawn again four times larger, its outlines straightened (art2d.h); here the edge against nothing is
-// smoothed too, since it goes over the finished picture.
+// The picture four times larger: the game's own dots or, with g_redrawn, its outlines straightened (art2d.h); then the
+// edge against nothing is smoothed too, since it goes over the finished picture.
 DialoguePicture enlarge(const DialoguePicture& in) {
-    DialoguePicture out{in.id, in.w * kZoom, in.h * kZoom, {}, kZoom};
+    DialoguePicture out{in.id, in.w * kZoom, in.h * kZoom, {}, kZoom, g_redrawn};
     out.rgba.resize(size_t(out.w) * size_t(out.h) * 4);
     std::vector<uint16_t> pixels(size_t(in.w) * size_t(in.h));
     for (size_t i = 0; i < pixels.size(); i++) {
@@ -161,6 +162,7 @@ DialoguePicture enlarge(const DialoguePicture& in) {
             const size_t at = size_t(y) * size_t(in.w) + size_t(x);
             const auto pixel = [&](int k) { return &out.rgba[(size_t(y * kZoom + k / kZoom) * size_t(out.w) + size_t(x * kZoom + k % kZoom)) * 4]; };
             for (int k = 0; k < kZoom * kZoom; k++) std::memcpy(pixel(k), &in.rgba[at * 4], 4);
+            if (!g_redrawn) continue;
             const art2d::Corners cuts = art2d::find_corners(&pixels[at], x, y, in.w, in.h);
             for (int q = 0; q < 4; q++) {
                 const uint32_t cut = art2d::cut_of(cuts, q);
@@ -218,7 +220,7 @@ const DialoguePicture* keep(DialoguePicture&& large) {
 
 // A mod's picture at the size of the game's own once enlarged: the two can be parts of the same face.
 DialoguePicture resized(const Gpu3dPicture& in, uint64_t id, int w, int h) {
-    DialoguePicture out{id, w, h, {}, kZoom};
+    DialoguePicture out{id, w, h, {}, kZoom, true};
     out.rgba.resize(size_t(w) * size_t(h) * 4);
     const int step = std::max(1, in.w / w);  // both are a power of two times the game's
     for (int y = 0; y < h; y++) {
@@ -248,6 +250,7 @@ const DialoguePicture* picture_of(const Gpu3dLifted& p, bool replaced) {
     DialoguePicture picture;
     gpu3d_read_texture(p.teximage, p.palette, picture.rgba, picture.w, picture.h);
     picture.id = hash_of(picture.rgba);
+    if (g_redrawn) picture.id = (picture.id ^ 1) * 0x9E3779B97F4A7C15ull | 1;
     if (const auto it = g_pictures.find(picture.id); it != g_pictures.end()) return &it->second;
     return keep(enlarge(picture));
 }
@@ -256,6 +259,7 @@ const DialoguePicture* picture_of(const Gpu3dLifted& p, bool replaced) {
 void put(DialoguePicture& out, const DialoguePicture& in, bool mirrored) {
     if (out.rgba.empty()) out.w = in.w, out.h = in.h, out.zoom = in.zoom, out.rgba.resize(in.rgba.size());
     if (out.w != in.w || out.h != in.h) return;
+    out.smooth |= in.smooth;
     for (int y = 0; y < in.h; y++) {
         for (int x = 0; x < in.w; x++) {
             const uint8_t* from = &in.rgba[(size_t(y) * size_t(in.w) + size_t(mirrored ? in.w - 1 - x : x)) * 4];
@@ -384,8 +388,9 @@ DialoguePicture g_face;
 
 }  // namespace
 
-void dialogue_view_frame(DialogueStyle style, bool jumped) {
+void dialogue_view_frame(DialogueStyle style, bool jumped, bool redrawn) {
     g_style = style;
+    g_redrawn = redrawn;
     gpu3d_set_lift(style != DialogueStyle::None ? lift_places : nullptr);
     if (jumped) g_name_age = -1, g_name_known = false;  // the name given last is not the one of this line
     else if (g_name_age >= 0) g_name_age++;
@@ -496,7 +501,7 @@ bool dialogue_view(DialogueView& out, bool page) {
 
 #else
 
-void dialogue_view_frame(DialogueStyle, bool) {}
+void dialogue_view_frame(DialogueStyle, bool, bool) {}
 void dialogue_view_install_hooks() {}
 std::pair<int, int> sprite_picture_size(uint32_t) { return {}; }
 bool dialogue_view(DialogueView&, bool) { return false; }

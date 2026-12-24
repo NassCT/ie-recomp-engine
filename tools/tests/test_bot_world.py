@@ -209,6 +209,19 @@ class FriendlyPageTest(unittest.TestCase):
         words[scene + 4] = 6  # the map closes
         self.assertFalse(walker.travel_scene())
 
+    def test_the_other_cartridges_memory(self):
+        for code, (game, shift) in walk.SHIFTS.items():
+            with self.subTest(code=code):
+                french, ram = walk.RAM[game], walk.memory(code)
+                self.assertEqual(set(ram), set(french))
+                for name, value in french.items():
+                    if isinstance(value, int):
+                        self.assertEqual(ram[name], value - shift if value >= walk.MOVED_FROM else value, name)
+                for old, new in zip(struct.unpack("<4I", french["field"]), struct.unpack("<4I", ram["field"])):
+                    # a call from the moved overlay still lands on the same address
+                    self.assertEqual(new - old, shift // 4 if old >> 24 == 0xEB else 0)
+        self.assertIs(walk.memory("BEEF"), walk.RAM["ie2"])
+
 
 if __name__ == "__main__":
     unittest.main()

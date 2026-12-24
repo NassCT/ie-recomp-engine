@@ -2139,6 +2139,20 @@ void redraw_sprites(std::vector<Polygon>& list, BandPool& pool, int max_bands) {
     }
 }
 
+// Of the texels as decoded, for draw_words: some are decoded again at every frame. Four lanes, which the processor runs at once.
+uint64_t quick_hash(const std::vector<Texel>& texels) {
+    static_assert(sizeof(Texel) == 4);
+    uint64_t lanes[4] = {kFnvBasis, kFnvBasis + 1, kFnvBasis + 2, kFnvBasis + 3};
+    for (size_t k = 0; k + 8 <= texels.size(); k += 8) {  // the smallest texture has 64
+        uint64_t part[4];
+        std::memcpy(part, &texels[k], sizeof part);
+        for (int i = 0; i < 4; i++) lanes[i] = (lanes[i] ^ part[i]) * kFnvPrime, lanes[i] ^= lanes[i] >> 32;
+    }
+    uint64_t hash = kFnvBasis;
+    for (const uint64_t lane : lanes) hash = (hash ^ lane) * kFnvPrime, hash ^= hash >> 32;
+    return hash;
+}
+
 constexpr size_t kMaxWordsBytes = 96u << 20;  // of enlarged pictures
 
 // The words written in the game's pictures (« Retour » on a button), as sharp as the text over the window.
@@ -2163,12 +2177,7 @@ void draw_words(std::vector<Polygon>& list, BandPool& pool, int max_bands) {
             for (size_t i = size_t(band); i < jobs.size(); i += size_t(bands)) {
                 DecodedTexEntry& entry = *jobs[i];
                 const int w = tex_width(entry.teximage), h = tex_height(entry.teximage);
-                uint64_t hash = kFnvBasis;  // quick: at each decoding
-                for (size_t k = 0; k + 1 < entry.texels.size(); k += 2) {
-                    uint64_t two;
-                    std::memcpy(&two, &entry.texels[k], sizeof two);
-                    hash = (hash ^ two) * kFnvPrime, hash ^= hash >> 32;
-                }
+                uint64_t hash = quick_hash(entry.texels);
                 hash |= 1;
                 entry.words_changes = hash == entry.words_seen ? 0 : entry.words_changes + 1;
                 entry.words_seen = hash;

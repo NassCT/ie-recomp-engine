@@ -12,7 +12,7 @@ SDL_Texture* dialogue_texture(SDL_Renderer* renderer, const DialoguePicture& p) 
     if (!t) return nullptr;
     SDL_UpdateTexture(t, nullptr, p.rgba.data(), p.w * 4);
     SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
-    SDL_SetTextureScaleMode(t, p.zoom > 1 ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+    SDL_SetTextureScaleMode(t, p.smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
     return t;
 }
 

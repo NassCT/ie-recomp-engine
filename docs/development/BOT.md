@@ -116,9 +116,11 @@ the same commands (`a …`, `b …`, or both). It is how the match between two p
 python3 tools/bot/chapters.py --saves ~/chapter-saves --jobs 2     # or IE_CHAPTER_SAVES
 python3 tools/bot/chapters.py --saves ~/chapter-saves --only ie2-ch07
 python3 tools/bot/chapters.py --saves ~/chapter-saves --screens    # the game's window, with "Nouveaux écrans"
+python3 tools/bot/chapters.py --saves ~/chapter-saves --language es  # on the Spanish cartridges (en, es, it)
 ```
 
-French cartridges, games already built. Give it a folder of your own in-game saves (never in a repository): the
+Saves of the French cartridges, games already built. With `--language`, the copies of the saves get the other cartridge's
+code: the story goes on there, only the words the save holds (the player's name, the place) stay French. Give it a folder of your own in-game saves (never in a repository): the
 game and the chapter are read in each one. For every chapter it loads the save, plays the scene that follows,
 walks, opens the menu, saves, starts the game again and compares, then talks to someone nearby and plays a match up
 to the first duel: the story's when `chapters.json` in the folder gives the way to it (the format is at the top of

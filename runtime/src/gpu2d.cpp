@@ -936,6 +936,10 @@ void emit(uint16_t bright, const uint16_t* colors, const bool* top3d, int count,
 // the letter shows here is left undrawn (kNoColor): a letter the game hides by its colors,
 // the HD glyph overhanging the game's by a row. True when the line has any.
 bool note_letters(Engine& e, const Regs& r, const Scanline& s, const bool* shown, BigLine& line) {
+    uint32_t tags = 0;  // most lines have no letter at all
+    for (const auto& of_layer : s.letter)
+        for (const uint32_t tag : of_layer) tags |= tag;
+    if (!tags) return false;
     uint8_t prio[4];
     read_bg_priorities(r, prio);
     const DrawOrder order(shown, prio, false);
