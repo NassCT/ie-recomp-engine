@@ -166,7 +166,10 @@ void team_card(ImDrawList* dl, SDL_Renderer* renderer, const TeamView& v, const 
     const float nw = text_size(g_fonts.heavy, 14, number).x + U(7);
     dl->AddRectFilled(ImVec2(hi.x - nw - U(1), lo.y + U(1)), ImVec2(hi.x - U(1), lo.y + mark + U(1)), kTheme.plate_bottom, U(4));
     kit_text(dl, g_fonts.heavy, 14, hi.x - nw - U(1), lo.y + U(1) + mark / 2, sorted ? kTheme.accent : IM_COL32_WHITE, number, nw, 0.5f);
-    dl->AddRectFilled(ImVec2(lo.x, hi.y - strip - U(2)), ImVec2(hi.x, hi.y - strip), faded(kKitPosition[std::clamp(p.position, 0, 4)], fade));
+    const char* const where = kit_position(p.position, false);
+    const float where_w = std::min(text_size(g_fonts.label, 14, where).x + U(6), w * 0.55f), foot = hi.y - strip;
+    dl->AddRectFilled(ImVec2(lo.x, foot - U(17)), ImVec2(lo.x + where_w, foot), faded(kTheme.plate_bottom, 0.85f), U(4), ImDrawFlags_RoundCornersTopRight);
+    kit_text(dl, g_fonts.label, 14, lo.x + U(3), foot - U(8.5f), faded(kKitPosition[std::clamp(p.position, 0, 4)], fade), where, where_w - U(5));
     if (p.locked) icon(dl, "lock", ImVec2(hi.x - U(9), hi.y - strip - U(12)), U(14), faded(IM_COL32_WHITE, fade), kTheme.plate_bottom, 0);
     team_marks(dl, v, p, place, lo, hi, hover);
     if (p.rated && !carried) team_gain(dl, hi.x - U(1), hi.y - strip - U(11), p.gain, 14);
@@ -751,6 +754,12 @@ int team_page(Config& config, SDL_Renderer* renderer, const TeamView& v, const P
             team_plate(dl, renderer, v, v.slot[kTeamEleven + i], lo, ImVec2(x1 - 10 * fit, lo.y + 41 * fit), free);
         }
 
+        if (walking && !wide) {  // no room for it at the top
+            const float cy = bottom - 17 * fit;
+            dl->AddRectFilled(ImVec2(x0, cy - U(1.5f)), ImVec2(x0 + U(18), cy + U(1.5f)), kCyan, U(1));
+            kit_text(dl, g_fonts.text, 15, x0 + U(24), cy, kTheme.ink, L("walks with you"), U(130));
+        }
+
         // The keys on the right, then the filters in what is left.
         const float cy = bottom + bar / 2;
         dl->AddRectFilled(ImVec2(0, bottom), ImVec2(f.W, tray), kTheme.plate_bottom);
@@ -759,13 +768,13 @@ int team_page(Config& config, SDL_Renderer* renderer, const TeamView& v, const P
         switch (v.mode) {
             case TeamMode::List:
                 f.action("b", L("Leave"), kTeamBack, true);
-                f.action("x", L("Sort and filter"), kTeamArrangeOpen, true);
+                if (wide) f.action("x", L("Sort and filter"), kTeamArrangeOpen, true);  // the sort's own button says it too
                 f.action("y", L("Options"), kTeamMenu + v.place, v.chosen.uid != 0);
                 f.action("a", L("Swap"), kTeamCarry, v.can_move);
                 break;
             case TeamMode::Carry:
                 f.action("b", L("Cancel"), kTeamLetGo, true);
-                f.action("x", L("Sort and filter"), kTeamArrangeOpen, !v.dragged);
+                if (wide) f.action("x", L("Sort and filter"), kTeamArrangeOpen, !v.dragged);
                 f.action("a", L("Put here"), kTeamPick + v.place, v.place != v.carried);
                 break;
             case TeamMode::Lineups:

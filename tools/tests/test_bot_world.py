@@ -23,6 +23,7 @@ class FakeGame:
 
     def __init__(self):
         self.map, self.pos, self.log = "mr01b01", [0, 0, 0], []
+        self.door = "LEFT"  # the way to walk to go through the door of mr01b02
 
     def send(self, commands: str) -> str:
         out = ""
@@ -37,7 +38,7 @@ class FakeGame:
                 self.pos = [v / 4096 for v in struct.unpack("<3i", bytes.fromhex(args[1]))]
             elif word == "k" and self.map == "mr01b01" and args[0] == "UP" and self.pos[2] > -10:
                 self.map = "mr01b02"
-            elif word == "k" and self.map == "mr01b02" and args[0] == "LEFT" and self.pos[0] > 3:
+            elif word == "k" and self.map == "mr01b02" and args[0] == self.door and self.pos[0] > 3:
                 self.map = "mr01b03"
         return out
 
@@ -66,6 +67,33 @@ class WalkerTest(unittest.TestCase):
         self.assertTrue(self.walker.talk(10, 0))
         self.assertAlmostEqual(self.game.pos[0], 7.6, 2)
         self.assertEqual(self.game.log.count("k A 5 40"), 2)
+
+    def test_a_door_on_a_slant_is_taken_from_its_corner(self):
+        self.game.map, self.game.door = "mr01b02", "UP+LEFT"
+        self.assertTrue(self.walker.goto("mr01b03"))
+        self.assertGreater(self.game.pos[2], 4)
+
+    def test_talk_to_somebody_on_a_ledge(self):
+        self.walker.dialogue = lambda: self.game.pos[1] > 1
+        self.walker.characters = lambda: {1: (10, 0, 0), 1347: (10, 3, 0)}
+        self.assertFalse(self.walker.talk(20, 0))  # nobody there
+        self.walker.characters = lambda: {1347: (10, 3, 0)}
+        self.assertTrue(self.walker.talk(10, 0))
+        self.assertAlmostEqual(self.game.pos[1], 3.2, 2)
+
+    def test_visit_by_the_travel_map(self):
+        maps = {"mr02b07": {"exits": [], "areas": [{"use": [walk.ie_world.TRAVEL, 0]}]}, "mr10b03": {"exits": [], "areas": []}}
+        self.walker.world.maps, self.game.map, taken = maps, "mr02b07", []
+
+        def travel(region, x, y):
+            taken.append(region)
+            self.game.map = "mr10b03"
+            return True
+
+        self.walker.travel = travel
+        self.assertTrue(self.walker.visit("mr10b03"))
+        self.assertEqual(taken, ["hokkaido"])
+        self.assertFalse(self.walker.visit("mr99b99"))
 
     def memory(self, at: dict[int, bytes]):
         """An IE1 walker on a memory made of these bytes, zero elsewhere, and the commands it sent."""
