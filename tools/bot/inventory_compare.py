@@ -271,7 +271,7 @@ def differences(a, b):
     the cartridge's screens open. IE2's Equipment screen also puts one more pair of the plain boots in the bag as it opens,
     which no list shows."""
     clocks = {at + i for at in (team.GAME.play_frames, *(tables() + c for c in team.GAME.clocks)) for i in range(4)}
-    if team.GAME is team.Ie2: clocks.add(team.GAME.bag + PLAIN[0])
+    if issubclass(team.GAME, team.Ie2): clocks.add(team.GAME.bag + PLAIN[0])
     out = []
     for name, (start, _) in team.GAME.memory.items():
         if name in a and a[name] != b[name]:

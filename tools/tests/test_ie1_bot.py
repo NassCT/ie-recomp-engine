@@ -32,9 +32,10 @@ import ie2_match  # noqa: E402
 
 
 class Mem:
-    def __init__(self, players, ball, cam, code="YEEF", d="/nonexistent", blocks=None):
+    def __init__(self, players, ball, cam, code="YEEF", d="/nonexistent", blocks=None, moved=0):
         self.dir = d
         self.players, self.ball, self.cam, self.code = players, ball, cam, code
+        self.moved = moved  # how much lower than the known address the heap has the players
         self.blocks = blocks or {}  # address: bytes, more of the memory (the screens' objects)
 
     def read(self, addr, n):
@@ -45,7 +46,9 @@ class Mem:
             return bytes(n)  # the scene manager and the heap after it: no screen
         if addr == ie1_match.GAME_CODE:
             return self.code.encode()[:n]
-        if addr == ie1_match.PLAYERS:
+        if addr == ie1_match.PLAYERS_PTR - (ie1_match.ADDRESSES["YEEF"][1] - ie1_match.BALL):
+            return struct.pack('<I', ie1_match.PLAYERS - self.moved)
+        if addr == ie1_match.PLAYERS - self.moved:
             raw = bytearray(32 * 0x40)
             for i, (x, y) in self.players.items():
                 struct.pack_into('<2i', raw, i * 0x40, int(x * 4096), int(y * 4096))
@@ -211,6 +214,12 @@ class Ie1BotTest(unittest.TestCase):
         swapped = dict(KICKOFF); swapped[0], swapped[16] = (256, 33), (256, 333)  # back in their goals (sides changed)
         ie2_match.snap(Mem(swapped, (255, 224, 0), (127, 95)))
         self.assertEqual(ie2_match.GOAL, (256, 333 + 14))
+
+    def test_the_players_are_where_the_game_says(self):
+        # On the Spanish cartridge, 0x20 lower than the other addresses tell: read elsewhere, there is nobody.
+        pos, _, _ = ie2_match.snap(Mem(KICKOFF, (255, 224, 0), (127, 95), code="YEES", moved=0x20))
+        self.assertIn(0, pos)
+        self.assertIn(16, pos)
 
     def test_a_keeper_running_does_not_start_again(self):
         ie2_match.snap(Mem(KICKOFF, (255, 224, 0), (127, 95)))

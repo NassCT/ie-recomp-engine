@@ -21,6 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chapters  # noqa: E402
 import drive  # noqa: E402
+import ie2_match  # noqa: E402
 import team_compare  # noqa: E402
 
 # Of each game: its scenes, the class of the play screen, its settings file, the bot's word for it.
@@ -159,7 +160,9 @@ def main() -> int:
     SCENES, PLAY_CLASS, SETTINGS, BOT = GAMES[chapter[:3]]
     team_compare.choose_game(exe)  # another language's cartridge: lower
     SCENES, PLAY_CLASS = SCENES - team_compare.SHIFT, PLAY_CLASS - team_compare.SHIFT
-    if team_compare.SHIFT: SETTINGS = Path(exe).stem + ".ini"
+    if team_compare.SHIFT and BOT: SETTINGS = Path(exe).stem + ".ini"
+    elif team_compare.SHIFT:  # IE2: the bot's other memory, and the settings named after the cartridge's stem
+        SETTINGS, BOT, ie2_match.IE2EN_SHIFT = f"ie2firestorm-{team_compare.LANGUAGE}.ini", " ie2en", team_compare.SHIFT
     entry = json.loads((saves / "chapters.json").read_text(encoding="utf-8"))[chapter]
     sav = saves / entry["match_save"]
     kept = work / "ds" / "found.json"  # made once: the display can then be looked at again in seconds

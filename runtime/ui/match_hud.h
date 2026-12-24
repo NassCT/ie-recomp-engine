@@ -62,14 +62,18 @@ void hud_score(ImDrawList* dl, const MatchView& v, float cx, float y) {
     if (half[0]) kit_text(dl, g_fonts.text, 14, cx - clock + U(4), y + U(17), kTheme.soft, half, clock * 2 - U(8), 0.5f);
 }
 
-// Where the score ends: under it, the tag of a team that burns, then how a match of four is won.
-float hud_score_foot(const MatchView& v) { return U((v.burning[0] || v.burning[1] ? 88 : 68) + (v.asks.empty() ? 0 : 36)); }
+// The line under the score: what a kick waits for, or how a match of four is won.
+const char* hud_line(const MatchView& v) { return v.kick ? L("Choose where to send the ball") : v.asks.c_str(); }
+
+// Where the score ends: under it, the tag of a team that burns, then that line.
+float hud_score_foot(const MatchView& v) { return U((v.burning[0] || v.burning[1] ? 88 : 68) + (hud_line(v)[0] ? 36 : 0)); }
 
 void hud_asks(ImDrawList* dl, const MatchView& v, float cx, float y) {
-    if (v.asks.empty()) return;
-    const float text = std::min(text_size(g_fonts.label, 17, v.asks.c_str()).x, U(460)), w = text + U(32), h = U(30), y1 = y + hud_score_foot(v) - U(2);
+    const char* const line = hud_line(v);
+    if (!line[0]) return;
+    const float text = std::min(text_size(g_fonts.label, 17, line).x, U(460)), w = text + U(32), h = U(30), y1 = y + hud_score_foot(v) - U(2);
     theme_box(dl, ImVec2(cx - w / 2, y1 - h), ImVec2(cx + w / 2, y1), kTheme.round_button, kTheme.plate_top, kTheme.plate_bottom, kTheme.edge, 1);
-    kit_text(dl, g_fonts.label, 17, cx - text / 2, y1 - h / 2, kTheme.accent, v.asks.c_str(), text + U(1));
+    kit_text(dl, g_fonts.label, 17, cx - text / 2, y1 - h / 2, kTheme.accent, line, text + U(1));
 }
 
 // Something of ours in the way of the ball lets it show.

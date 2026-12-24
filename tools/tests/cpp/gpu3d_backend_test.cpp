@@ -72,6 +72,22 @@ void submit_uneven() {
     port(0x50, {0});
 }
 
+// A white polygon folded inwards, its corners given in order.
+void submit_folded(std::initializer_list<uint32_t> corners) {
+    auto port = [](uint32_t id, std::initializer_list<uint32_t> args) {
+        for (uint32_t a : args) gpu3d_write(0x04000400 + id * 4, a);
+    };
+    port(0x10, {0}), port(0x15, {0}), port(0x10, {2}), port(0x15, {0});
+    port(0x60, {0xBFFF0000});
+    port(0x29, {0x001F00C0});
+    port(0x2A, {0});
+    port(0x40, {1});
+    port(0x20, {0x7FFF});
+    for (uint32_t corner : corners) port(0x23, {corner, 0});
+    port(0x41, {0});
+    port(0x50, {0});
+}
+
 std::vector<uint32_t> native_copy() {
     std::vector<uint32_t> out;
     for (uint32_t y = 0; y < 192; y++) {
@@ -127,6 +143,23 @@ int main() {
         }
     }
     expect(left_out == 0 && off == 0, "a square lit unevenly is filled row by row, without a gap");
+
+    // A polygon folded inwards keeps its notch: a fan of triangles would fill it.
+    submit_folded({0x0800F800, 0x0000FC00, 0xF800F800, 0x00000800});  // an arrowhead pointing right
+    frame();
+    const std::vector<uint32_t> folded = native_copy();
+    auto in_folded = [&](int x, int y) { return folded[size_t(y) * 256 + size_t(x)] >> 16 != 0; };
+    expect(!in_folded(70, 95) && !in_folded(90, 95), "the notch stays empty");
+    expect(in_folded(100, 95) && in_folded(180, 95) && in_folded(70, 54) && in_folded(70, 136), "the rest is drawn");
+    // Its level side halfway down has an outline (edge marking) like the others.
+    io32(0x60, 0x38);
+    io32(0x330, 0x03E0);
+    submit_folded({0x0800F800, 0x00000800, 0x00000000, 0xF800F800});
+    frame();
+    const std::vector<uint32_t> step = native_copy();
+    auto color = [&](int x, int y) { return step[size_t(y) * 256 + size_t(x)] & 0x7FFF; };
+    expect(color(160, 95) == 0x03E0 && color(100, 95) == 0x7FFF, "a level side in the middle is outlined");
+    io32(0x60, 0x18);
 
     gpu3d_set_scale(2);
     g_test_ff = true;  // drawn at the DS's size, where the picture at x2 has it

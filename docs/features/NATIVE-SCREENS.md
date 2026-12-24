@@ -133,6 +133,8 @@ the field, at the window's resolution, and the small screen goes away:
   waits for the game to write down the scorer, a second at most. A goal seen again has « REPLAY » at the top left instead of
   the DS's blinking word, then on the field its two buttons once A is pressed. While a technique takes its TP, a gauge at the
   top left shows what is left of them and, in red, what goes (`mbd_g01`, `mbd_g02`: their widths are out of 100);
+- when a **kick-off, a corner or a free kick** waits for its target: « Choose where to send the ball » under the score. The DS
+  writes it at the top of the field (picture 6 of the layout, layer 2), where the score hid all but its ends (`kick_waits`);
 - at a **whistle**, the same band says what the DS's says: half-time, end of normal time, half-time of extra time, penalty
   shoot-out (state 0x29 of the play screen: which one is told by the parts the match has, `kMatch` + 0x232, `next_part`) or
   full time (0x2B). Then « Victory! », « Defeat » or « Draw », for as long as the DS draws its own (a picture of 192×64);

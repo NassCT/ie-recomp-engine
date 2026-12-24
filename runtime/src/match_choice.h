@@ -29,7 +29,7 @@ inline bool passing(uint32_t state) { return state <= 2 || state == 5 || state =
 
 // After a goal: its replay, then the game's two buttons (go on, see it again).
 inline bool replay(uint32_t state) { return state == 0x3C || state == 0x3D; }
-constexpr uint32_t kPenalty = 0xF;
+constexpr uint32_t kPlay = 4, kPenalty = 0xF;
 
 // At the whistle the game writes what follows across the field, or that the match is over; then someone speaks.
 constexpr uint32_t kBreak = 0x29, kOver = 0x2B, kTold = 5;

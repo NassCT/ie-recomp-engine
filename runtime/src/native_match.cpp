@@ -65,6 +65,7 @@ constexpr uint32_t kKicksScored = 0x10, kKicksFirst = 0x1C;
 constexpr uint32_t kBusy = per_game(0x020C4FA0u, 0x020C49A0u) + 4;      // the story's box has the screen
 constexpr uint32_t kLayout = per_game(0x020C9BC0u, 0x020C9300u) + 0x24;  // the bottom screen's pictures: 48 of 0x3C bytes
 constexpr int kGoal = 0x1D;      // the goal of a penalty; its five zones follow
+constexpr int kKickAsks = 6;     // « Touch where to kick the ball », while a kick-off, a corner or a free kick waits for its target
 constexpr int kPlaceWhy = 0x11;  // the first of the three pictures that say why the match cannot start
 constexpr uint32_t kChosen = per_game(0x42C, 0x42E), kPower = kChosen + 2;  // in the play screen's object: the command to confirm, the power of the shot (1 to 4)
 constexpr uint32_t kPlayUpdate = per_game(0x02106F64u, 0x021075F8u);
@@ -289,7 +290,7 @@ static_assert(kMatchFirst == match_choice::kFirstArea);
 // The layers with the DS's line of text and its command boxes (1 to 3; 0 is the field), left out while the display has
 // all of them.
 constexpr uint8_t kBoxLayers = 0xE;
-constexpr uint8_t kWhistleLayer = 4;  // « Half-time », « Full time »
+constexpr uint8_t kWhistleLayer = 4;  // « Half-time », « Full time », what a kick waits for
 // A goal is seen again, or its last picture fades: the DS still writes « Video » over it then.
 bool g_replayed = false;
 // The band at the top of a choice, in the field's own layer (the crests, the advantages, the elements), left out for
@@ -411,14 +412,22 @@ void hide_goal(uint32_t pens) {
     gpu2d_hide_layers(pens && pens_over(pens) ? kWhistleLayer : pens && aiming(pens) ? kBoxLayers : 0);
     g_end.own = pens && rd32(pens) == kPensClass && rd32(pens + 8) == match_choice::kTold && kicks_board();  // the winner, once all have shot
 }
+// The match waits for the target of our kick: the DS says so at the top of the field, where the display has its score.
+bool kick_waits(uint32_t state) {
+    if (state != match_choice::kPlay) return false;
+    for (uint32_t i = 0, e = kLayout; i < 48; i++, e += 0x3C)
+        if (!rd8(e) && rd8(e + 1) == kKickAsks && rd8(e + 3) == 2) return true;
+    return false;
+}
 void hide_shown(uint32_t state) {
     bool players;
     g_no_band = false;
     if (state == match_choice::kPenalty) return hide_goal(g_on && !rd8(kClock + 0x1Au) ? play_object() : 0);
     g_no_band = g_on && match_choice::of_state(state) && !rd8(kClock + 0x1Au) && top_object(players);
     g_replayed = match_choice::replay(state) || (g_replayed && state == match_choice::kTold && !rd32(kBusy) && gpu2d_light() > 0);
-    const bool replay = g_on && g_replayed && !rd8(kClock + 0x1Au) && top_object(players);
-    gpu2d_hide_layers(replay || choosing(state) || confirming(state) ? kBoxLayers : whistle(state) != MatchBanner::None ? kWhistleLayer : 0);
+    const bool known = g_on && !rd8(kClock + 0x1Au) && top_object(players), replay = known && g_replayed;
+    const bool line = whistle(state) != MatchBanner::None || (known && kick_waits(state));
+    gpu2d_hide_layers(replay || choosing(state) || confirming(state) ? kBoxLayers : line ? kWhistleLayer : 0);
 }
 
 // Whether a group is one of those: a side's plate with its three digits (a digit is 24 lines of the picture, the marked ones
@@ -969,6 +978,7 @@ bool view_match(MatchView& v) {
     if (v.scene == MatchScene::Play) {
         read_field(v);
         read_says(v);
+        v.kick = kick_waits(state);
         // The DS shows its board, not the players: ours with the ball, or the last who had it, keeps his card.
         const uint32_t holder = v.side[0].empty() && v.side[1].empty() ? player_at(ball) : 0;
         if (holder && ours(holder)) v.side[0].push_back(fighter(holder, int32_t(rd32(kBall + 0x48u))));

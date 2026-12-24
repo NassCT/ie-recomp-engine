@@ -459,6 +459,8 @@ inline constexpr UiText kUiFrench[] = {
      "Choisis l'ordre des tireurs."},
     {"Choose where to dive",
      "Choisis où plonger"},
+    {"Choose where to send the ball",
+     "Choisis où envoyer le ballon"},
     {"Choose where to shoot",
      "Choisis où tirer"},
     {"Choose who receives it",

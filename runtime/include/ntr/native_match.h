@@ -122,6 +122,7 @@ struct MatchView {
     int half = 0;  // 1 or 2, 3 extra time; 0: not one of them
     bool countdown = false;
     std::string asks;  // a match of four: how to win it
+    bool kick = false;  // the match waits for the player to choose where his kick goes
     bool burning[2] = {};  // the burning phase of each team
     int flames[2] = {};    // what is left of it, 0 to 7, counted as the game does
     std::vector<MatchFighter> side[2];

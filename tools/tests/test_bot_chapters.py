@@ -10,6 +10,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+try:
+    from PIL import Image
+except ImportError:  # Pillow is not installed (the GitHub runners): the bot's tools need it
+    raise unittest.SkipTest("Pillow (PIL) is not installed")
+
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / "bot")]
 import chapters as C  # noqa: E402
 
@@ -134,7 +139,6 @@ class ChaptersTest(unittest.TestCase):
         self.assertTrue((work / "report.json").exists())
 
     def test_a_page_is_another_picture(self):
-        from PIL import Image
         (self.folder / "shots").mkdir()
         menu = Image.new("RGB", (40, 30), (10, 20, 60))
         menu.save(self.folder / "shots" / "menu.bmp")

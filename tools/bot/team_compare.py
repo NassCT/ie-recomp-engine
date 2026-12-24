@@ -60,6 +60,9 @@ def choose_game(exe):
                 | {"memory": {k: (at - SHIFT, size) for k, (at, size) in GAME.memory.items()}})
 
 
+def base(): return Ie1 if issubclass(GAME, Ie1) else Ie2  # the game, whatever the cartridge's language
+
+
 class Player(ctypes.LittleEndianStructure):  # team_rules.h
     _fields_ = [("uid", ctypes.c_uint16), ("flags", ctypes.c_uint16), ("spot", ctypes.c_uint8), ("walk", ctypes.c_uint8),
                 ("walking", ctypes.c_uint8), ("captain", ctypes.c_uint8), ("stats", ctypes.c_int16 * 8)]

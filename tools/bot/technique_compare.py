@@ -29,7 +29,7 @@ class Hand:
     """What is common to the two ways, over inventory_compare's."""
 
     def setup(self):
-        table = team.u32(self.g, tables() + COMMANDS[team.GAME])
+        table = team.u32(self.g, tables() + COMMANDS[team.base()])
         rows = self.g.read(table, 28 * 128) + self.g.read(table + 28 * 128, 28 * 128) + self.g.read(table + 28 * 256, 28 * 128) + self.g.read(table + 28 * 384, 28 * 128)
         self.needs = [rows[i * 28 + 10] for i in range(512)]
         self.asks = [rows[i * 28 + 11] for i in range(512)]
@@ -48,7 +48,7 @@ class Hand:
 
     def open(self):
         self.tap("X", 90)
-        for key in KEYS[team.GAME]: self.tap(key, 40)
+        for key in KEYS[team.base()]: self.tap(key, 40)
         self.tap("A", 100)
         self.until(lambda: self.scene() == (TECHNIQUES,) * 2, "the screen did not open")
         for _ in range(40): self.g.step()

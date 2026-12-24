@@ -219,6 +219,7 @@ def screen_state(path):
     if len(zone) >= 4 and (min(zone) > 130 or max(zone) < 60): return 'zone', im  # penalty: "Choisir la zone où tirer!" / "à protéger!"
     e = px(im, 20, 176)
     if e == px(im, 236, 176) and e[0] > 200 and e[1] > 200: return 'next', im  # "Continuer" at half time and full time
+    if all(px(im, x, 176) == (57, 57, 57) for x in (5, 20, 236, 250)): return 'next', im  # the line-up, its dark "Next" on the English, Spanish and Italian cartridges
     # half time / full time statistics: dark green panel, orange "(B) Continuer" or "(B) Quitter" button
     orange = any(q[0] > 200 and 90 < q[1] < 130 and q[2] < 30 for q in (px(im, x, 170) for x in range(104, 118)))
     if e == px(im, 236, 176) and e[1] > e[0] + 20 and e[1] < 120 and orange: return 'stats', im

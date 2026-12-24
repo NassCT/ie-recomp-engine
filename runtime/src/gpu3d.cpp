@@ -2654,7 +2654,8 @@ int row_fill_pieces(const PolyShared& s, const Corner* carried) {
     }
     constexpr float kPiece = 4.0f;  // none smaller than this
     const float size = std::min(x1 - x0, y1 - y0);
-    if (turns == 3 || size < kPiece) return 1;
+    if (size < kPiece) return 1;
+    const int least = turns == 3 ? 2 : 1;  // a fan covers more than a folded polygon (the end of a ribbon)
     // The widest triangle of the fan says what the other corners would carry, were it all straight.
     int best = 1;
     float best_area = 0.0f;
@@ -2663,7 +2664,7 @@ int row_fill_pieces(const PolyShared& s, const Corner* carried) {
                                      (at[k + 1].x - at[0].x) * (at[k].y - at[0].y));
         if (area > best_area) best_area = area, best = k;
     }
-    if (best_area < 1.0f) return 1;
+    if (best_area < 1.0f) return least;
     const Corner &a = at[0], &b = at[best], &c = at[best + 1];
     const float inv = 1.0f / ((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y));
     float bend = 0.0f;  // in color steps
@@ -2681,7 +2682,7 @@ int row_fill_pieces(const PolyShared& s, const Corner* carried) {
             bend = std::max({bend, off(a.u_w, b.u_w, c.u_w, d.u_w), off(a.v_w, b.v_w, c.v_w, d.v_w)});
         }
     }
-    if (bend < 1.5f) return 1;
+    if (bend < 1.5f) return least;
     // A piece's own fan is off by a quarter of its share of the bend at most.
     return std::clamp(int(std::ceil(std::sqrt(std::min(bend, 64.0f)))), 2, std::clamp(int(std::ceil(size / kPiece)), 2, 8));
 }
@@ -2706,6 +2707,14 @@ bool add_row_filled(const PolyShared& s, const Corner* at, int n, int pieces) {
             (found++ == 0 ? left : right) = c;
         }
         return found == 2;
+    };
+    // Whether a level side of the outline passes at (x, y): a polygon folded inwards has some between its ends.
+    auto level_side = [&](float x, float y) {
+        for (int i = 0; i < n; i++) {
+            const Corner &a = at[i], &b = at[(i + 1) % n];
+            if (std::fabs(a.y - y) < 1e-2f && std::fabs(b.y - y) < 1e-2f && (a.x <= x) != (b.x <= x)) return true;
+        }
+        return false;
     };
     bool swapped[9] = {};  // which side comes first shows in the middle of a band: both may meet at its ends
     for (int band = 0; band + 1 < n; band++) {
@@ -2733,7 +2742,10 @@ bool add_row_filled(const PolyShared& s, const Corner* at, int n, int pieces) {
             if (row == 0) continue;
             for (int i = 0; i < pieces; i++) {
                 const uint32_t first = i == 0, last = i == pieces - 1;
-                const uint32_t above = row == 1 && y0 - top < 1e-2f, below = row == rows && bottom - y1 < 1e-2f;
+                const uint32_t above =
+                    row == 1 && (y0 - top < 1e-2f || level_side((before[i].x + before[i + 1].x) * 0.5f, y0));
+                const uint32_t below =
+                    row == rows && (bottom - y1 < 1e-2f || level_side((now[i].x + now[i + 1].x) * 0.5f, y1));
                 add_triangle(s, before[i], before[i + 1], now[i + 1], above << 2 | last);
                 add_triangle(s, before[i], now[i + 1], now[i], below | first << 1);
             }

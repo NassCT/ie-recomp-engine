@@ -32,6 +32,9 @@ ADDRESSES = {"YEEF": (PLAYERS, BALL, CAMERA),
              "YEEI": (0x0225E660, 0x020C4C80, 0x020C4B98),
              "YEES": (0x0225E740, 0x020C4D60, 0x020C4C78)}
 GAME_CODE = 0x027FFE0C
+# Where the game keeps the address of the players (main bss, French cartridge), read at every snap(): the heap is not
+# laid out the same on every cartridge, nor in every match. The addresses above are only used when it points nowhere.
+PLAYERS_PTR = 0x020E99F4
 # "Sortez votre stylet !" (ie2_match.STYLUS) on the French cartridge: the match's scene manager, the class of the
 # stylus screen (ov066) and ov066's code. The other cartridges keep the same memory lower, as the players and the
 # ball (their delta; not measured there).
@@ -61,6 +64,11 @@ def use_cartridge(io):
     return code
 
 
+def players(io):
+    p = struct.unpack("<I", io.read(PLAYERS_PTR - (ADDRESSES["YEEF"][1] - BALL), 4))[0]
+    return p if 0x02000000 <= p < 0x02400000 - 32 * 0x40 else PLAYERS
+
+
 def their_keeper(pos):
     """The opponents' keeper: the opponent farthest up or down the field from ours (slot 16 in most matches, not
     in all: Shuriken's is slot 26)."""
@@ -75,7 +83,7 @@ class Layout:
     def snap(self, io):
         if self.code is None:
             self.code = use_cartridge(io)
-        raw = io.read(PLAYERS, 32 * 0x40)
+        raw = io.read(players(io), 32 * 0x40)
         pos = {}
         for i in range(32):
             x, y = struct.unpack_from('<2i', raw, i * 0x40)

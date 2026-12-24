@@ -215,6 +215,7 @@ the pictures pixel by pixel. The 2D screens seen (maps, menus, team pages, the m
 - **Rows, not triangles** (every size): the DS fills a polygon row by row from its left side to its right one. A fan of
   triangles gives the same picture only when colors and texture coordinates go straight across it; a floor whose corners
   are lit differently showed a crease along its diagonal. Such a polygon is cut into 2x2 to 8x8 pieces along its rows.
+  So is a polygon folded inwards on one side (the trail of IE2's « Tourbillon vivant »): a fan would fill its notch.
 - **15 bits of depth** (every size): a corner's depth is cut as on the DS. Of two characters at nearly the same depth, the
   first drawn stays in front.
 - **Whole pixels** (x1 only): corners are cut down to a whole pixel and read at the pixel's top left. A native picture drawn

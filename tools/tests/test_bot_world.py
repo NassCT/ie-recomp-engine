@@ -7,7 +7,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from PIL import Image
+try:
+    from PIL import Image
+except ImportError:  # Pillow is not installed (the GitHub runners): the bot's tools need it
+    raise unittest.SkipTest("Pillow (PIL) is not installed")
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / "bot")]
 import world as walk  # noqa: E402

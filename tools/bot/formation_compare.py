@@ -83,7 +83,7 @@ class Cartridge(Pitch):
     def __init__(self, g, files):
         super().__init__(g, files)
         with open(files + "/data_iz/logic/fmtsm.dat", "rb") as f: self.places = f.read()
-        two = team.GAME is team.Ie2  # where its screen keeps its mode, the chosen place, the formation, the menu's line
+        two = issubclass(team.GAME, team.Ie2)  # where its screen keeps its mode, the chosen place, the formation, the menu's line
         self.at_mode, self.at_place, self.at_shape, self.at_option = (0x2C, 0x57C, 0x584, 0xEE4) if two else (0x28, 0x578, 0x580, 0xEDC)
         self.shape_line = int(two)  # of the menu, then the key player: IE2's first line goes to "Players"
 
@@ -189,7 +189,7 @@ def prepare(h, seed):
         people = [e for i in range(0x84) if (e := team.u32(h.g, roster() + 0x81F0 + 4 * i)) and h.g.read(e + 0xF0, 1)[0] & 1]
         people = r.sample(people, min(16, len(people)))
         uids = b"".join(h.g.read(e + 0x42, 2) for e in people) + bytes(32 - 2 * len(people))
-        poke(tables() + (0x34C + 32 * (3 if team.GAME is team.Ie2 else 2)), uids)
+        poke(tables() + (0x34C + 32 * (3 if issubclass(team.GAME, team.Ie2) else 2)), uids)
         for i, e in enumerate(people): poke(e + 0xC5, bytes([i + 1]))
 
 

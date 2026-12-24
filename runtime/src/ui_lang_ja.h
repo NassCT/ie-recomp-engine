@@ -459,6 +459,8 @@ inline constexpr UiText kUiJapanese[] = {
      "キッカーをならべよう。"},
     {"Choose where to dive",
      "止めるコースを選ぼう"},
+    {"Choose where to send the ball",
+     "ボールをける場所を選ぼう"},
     {"Choose where to shoot",
      "シュートのコースを選ぼう"},
     {"Choose who receives it",
