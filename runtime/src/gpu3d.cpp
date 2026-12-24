@@ -31,6 +31,7 @@
 // in game ARM code outside BOX_TEST still requires per-game analysis).
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
@@ -2914,6 +2915,103 @@ void bin_triangles_to_strips(int strip_rows, int num_strips) {
     }
 }
 
+// Four neighbouring pixels of a row of a triangle, in the same operations as one at a time and in the same order: to the
+// bit, what they would each get.
+struct Four {
+    alignas(16) float b0[4], b1[4], b2[4];  // the weights of the corners
+    alignas(16) float w[4], s[4], t[4];
+    alignas(16) uint32_t depth[4];
+    alignas(16) int32_t si[4], ti[4];  // s and t rounded down
+
+#if defined(__SSE2__) && !defined(NTR_PLAIN_FOUR)  // the test draws with both
+    static inline __m128 sum(__m128 a, __m128 b, __m128 c) { return _mm_add_ps(_mm_add_ps(a, b), c); }
+    static inline __m128i floor4(__m128 f) {
+        const __m128i i = _mm_cvttps_epi32(f);
+        return _mm_add_epi32(i, _mm_castps_si128(_mm_cmplt_ps(f, _mm_cvtepi32_ps(i))));
+    }
+    static inline __m128i depth_from(__m128 d) {
+        return _mm_cvttps_epi32(_mm_min_ps(_mm_max_ps(d, _mm_setzero_ps()), _mm_set1_ps(float(0xFFFFFF))));
+    }
+    inline __m128 inv_w(const TriSetup& tri) const {
+        return sum(_mm_set1_ps(tri.inv_w[0]), _mm_mul_ps(_mm_load_ps(b1), _mm_set1_ps(tri.diw1)),
+                   _mm_mul_ps(_mm_load_ps(b2), _mm_set1_ps(tri.diw2)));
+    }
+    // A bit for each of the pixels from x on inside the three edges.
+    GPU3D_INLINE int edges(const TriSetup& tri, int x, float row0, float row1, float row2) {
+        const __m128 px = _mm_add_ps(_mm_cvtepi32_ps(_mm_setr_epi32(x, x + 1, x + 2, x + 3)), _mm_set1_ps(0.5f));
+        const auto edge = [&](int i, float row, float* to) {
+            const __m128 b = _mm_mul_ps(_mm_sub_ps(_mm_set1_ps(row), _mm_mul_ps(_mm_set1_ps(tri.ey[i]), _mm_sub_ps(px, _mm_set1_ps(tri.ox[i])))),
+                                        _mm_set1_ps(tri.inv_area));
+            _mm_store_ps(to, b);
+            return _mm_cmpnlt_ps(b, _mm_set1_ps(tri.limit[i]));
+        };
+        return _mm_movemask_ps(_mm_and_ps(_mm_and_ps(edge(0, row0, b0), edge(1, row1, b1)), edge(2, row2, b2)));
+    }
+    GPU3D_INLINE void depths(const TriSetup& tri, bool w_depth) {
+        if (w_depth) {
+            const __m128 far = _mm_div_ps(_mm_set1_ps(1.0f), inv_w(tri));
+            _mm_store_ps(w, far);
+            _mm_store_si128(reinterpret_cast<__m128i*>(depth), depth_from(far));
+            return;
+        }
+        const __m128 z = sum(_mm_set1_ps(tri.z0), _mm_mul_ps(_mm_load_ps(b1), _mm_set1_ps(tri.dz1)),
+                             _mm_mul_ps(_mm_load_ps(b2), _mm_set1_ps(tri.dz2)));
+        const __m128 d = _mm_mul_ps(_mm_add_ps(_mm_mul_ps(z, _mm_set1_ps(0x4000)), _mm_set1_ps(0x3FFF)), _mm_set1_ps(0x200));
+        _mm_store_si128(reinterpret_cast<__m128i*>(depth), depth_from(d));
+    }
+    // A bit for each of them closer than what the picture has (both under 2^31).
+    GPU3D_INLINE int in_front(const uint32_t* there) const {
+        const __m128i now = _mm_loadu_si128(reinterpret_cast<const __m128i*>(there));
+        return _mm_movemask_ps(_mm_castsi128_ps(_mm_cmplt_epi32(_mm_load_si128(reinterpret_cast<const __m128i*>(depth)), now)));
+    }
+    GPU3D_INLINE void places(const TriSetup& tri, bool w_depth, bool textured) {
+        __m128 far;
+        if (w_depth) far = _mm_load_ps(w);
+        else _mm_store_ps(w, far = _mm_div_ps(_mm_set1_ps(1.0f), inv_w(tri)));
+        if (!textured) return;
+        const auto along = [&](const float (&of)[3], float* to, int32_t* down) {
+            const __m128 v = _mm_mul_ps(sum(_mm_mul_ps(_mm_load_ps(b0), _mm_set1_ps(of[0])), _mm_mul_ps(_mm_load_ps(b1), _mm_set1_ps(of[1])),
+                                            _mm_mul_ps(_mm_load_ps(b2), _mm_set1_ps(of[2]))), far);
+            _mm_store_ps(to, v);
+            _mm_store_si128(reinterpret_cast<__m128i*>(down), floor4(v));
+        };
+        along(tri.u_w, s, si), along(tri.v_w, t, ti);
+    }
+#else
+    GPU3D_INLINE int edges(const TriSetup& tri, int x, float row0, float row1, float row2) {
+        int inside = 0;
+        for (int k = 0; k < 4; k++) {
+            const float px = float(x + k) + 0.5f;
+            b0[k] = (row0 - tri.ey[0] * (px - tri.ox[0])) * tri.inv_area;
+            b1[k] = (row1 - tri.ey[1] * (px - tri.ox[1])) * tri.inv_area;
+            b2[k] = (row2 - tri.ey[2] * (px - tri.ox[2])) * tri.inv_area;
+            inside |= int(!(b0[k] < tri.limit[0]) && !(b1[k] < tri.limit[1]) && !(b2[k] < tri.limit[2])) << k;
+        }
+        return inside;
+    }
+    GPU3D_INLINE void depths(const TriSetup& tri, bool w_depth) {
+        for (int k = 0; k < 4; k++) {
+            if (w_depth) w[k] = 1.0f / (tri.inv_w[0] + b1[k] * tri.diw1 + b2[k] * tri.diw2);
+            depth[k] = w_depth ? depth_of_w(w[k]) : depth_of_z(tri.z0 + b1[k] * tri.dz1 + b2[k] * tri.dz2);
+        }
+    }
+    GPU3D_INLINE int in_front(const uint32_t* there) const {
+        int front = 0;
+        for (int k = 0; k < 4; k++) front |= int(depth[k] < there[k]) << k;
+        return front;
+    }
+    GPU3D_INLINE void places(const TriSetup& tri, bool w_depth, bool textured) {
+        for (int k = 0; k < 4; k++) {
+            if (!w_depth) w[k] = 1.0f / (tri.inv_w[0] + b1[k] * tri.diw1 + b2[k] * tri.diw2);
+            if (!textured) continue;
+            s[k] = (b0[k] * tri.u_w[0] + b1[k] * tri.u_w[1] + b2[k] * tri.u_w[2]) * w[k];
+            t[k] = (b0[k] * tri.v_w[0] + b1[k] * tri.v_w[1] + b2[k] * tri.v_w[2]) * w[k];
+            si[k] = floor_to_int(s[k]), ti[k] = floor_to_int(t[k]);
+        }
+    }
+#endif
+};
+
 // Rasterizes one precomputed fan triangle exclusively within the horizontal band [y_start, y_end).
 // Every pixel write targets rows in [y_start, y_end), so bands never share rows or need atomics.
 void rasterize_triangle_band(const TriSetup& tri, int y_start, int y_end) {
@@ -2925,21 +3023,15 @@ void rasterize_triangle_band(const TriSetup& tri, int y_start, int y_end) {
 
     // Local copies keep hot geometry/texture fields in registers across uint8_t framebuffer stores.
     const float ex0 = tri.ex[0], ex1 = tri.ex[1], ex2 = tri.ex[2];
-    const float ey0 = tri.ey[0], ey1 = tri.ey[1], ey2 = tri.ey[2];
-    const float ox0 = tri.ox[0], ox1 = tri.ox[1], ox2 = tri.ox[2];
     const float oy0 = tri.oy[0], oy1 = tri.oy[1], oy2 = tri.oy[2];
-    const float lim0 = tri.limit[0], lim1 = tri.limit[1], lim2 = tri.limit[2];
     const float tp0 = tri.to_pixels[0], tp1 = tri.to_pixels[1], tp2 = tri.to_pixels[2];
     const bool ol0 = tri.outline[0], ol1 = tri.outline[1], ol2 = tri.outline[2];
-    const float inv_area = tri.inv_area;
     const double abs_area = double(tri.abs_area);
     const int orient = tri.orient;
     const int tri_x0 = tri.x0, tri_x1 = tri.x1;
     const uint32_t fog_flag = tri.fog_flag;
     const uint32_t equal_tol = tri.equal_tol;
-    const float z0 = tri.z0, dz1 = tri.dz1, dz2 = tri.dz2;
     const float inv_w0 = tri.inv_w[0], inv_w1 = tri.inv_w[1], inv_w2 = tri.inv_w[2];
-    const float diw1 = tri.diw1, diw2 = tri.diw2;
     const float rw00 = tri.rgb_w[0][0], rw10 = tri.rgb_w[1][0], rw20 = tri.rgb_w[2][0];
     const float rw01 = tri.rgb_w[0][1], rw11 = tri.rgb_w[1][1], rw21 = tri.rgb_w[2][1];
     const float rw02 = tri.rgb_w[0][2], rw12 = tri.rgb_w[1][2], rw22 = tri.rgb_w[2][2];
@@ -2959,6 +3051,10 @@ void rasterize_triangle_band(const TriSetup& tri, int y_start, int y_end) {
     const Texel* const decoded = p.decoded;
     const bool fast_nearest = textured && decoded && !p.hd_texels && !p.letters && !(g_smooth_textures && !p.sprite);
     const bool fast_repeat = fast_nearest && repeat_s && repeat_t && !flip_s && !flip_t;
+
+    // What is behind draws nothing, unless it marks a volume, goes on a neighbour's edge or shows through an outline.
+    const bool hides = !ps.shadow_mask && !ps.shared_edges && !ps.depth_equal;
+    const bool outlines = ps.antialias && ps.mode != 3;
 
     uint32_t* const depth_base = g_depth.data();
     uint16_t* const flags_base = g_flags.data();
@@ -2998,166 +3094,159 @@ void rasterize_triangle_band(const TriSetup& tri, int y_start, int y_end) {
         Coverage* const cov_row = cov_base + row_at;
         uint8_t* const tid_row = tid_base + row_at;
 
-        for (int x = xa; x <= xb; x++) {
-            const float px = x + 0.5f;
-            const float b0 = (row_part0 - ey0 * (px - ox0)) * inv_area;
-            if (b0 < lim0) continue;
-            const float b1 = (row_part1 - ey1 * (px - ox1)) * inv_area;
-            if (b1 < lim1) continue;
-            const float b2 = (row_part2 - ey2 * (px - ox2)) * inv_area;
-            if (b2 < lim2) continue;
-            const bool shared_edge = ps.shared_edges && (b0 < 0 || b1 < 0 || b2 < 0);  // centre outside the outline
+        Four four;
+        for (int at = xa; at <= xb; at += 4) {
+            int inside = four.edges(tri, at, row_part0, row_part1, row_part2) & ((1 << std::min(xb - at + 1, 4)) - 1);
+            if (!inside) continue;
+            four.depths(tri, w_depth);
+            if (hides && at + 3 < width && !(outlines && ((flags_row[at] | flags_row[at + 1] | flags_row[at + 2] | flags_row[at + 3]) & kBorder)))
+                inside &= four.in_front(depth_row + at);
+            if (!inside) continue;
+            four.places(tri, w_depth, textured);
+            for (; inside; inside &= inside - 1) {
+                const int k = std::countr_zero(uint32_t(inside)), x = at + k;
+                const float b0 = four.b0[k], b1 = four.b1[k], b2 = four.b2[k];
+                const bool shared_edge = ps.shared_edges && (b0 < 0 || b1 < 0 || b2 < 0);  // centre outside the outline
 
-            auto calc_edge_dist = [&] {
-                float d = ol0 ? b0 * tp0 : 1e9f;
-                if (ol1) d = std::min(d, b1 * tp1);
-                if (ol2) d = std::min(d, b2 * tp2);
-                return d;
-            };
-            if (ps.wireframe && calc_edge_dist() >= ps.scale) continue;
+                auto calc_edge_dist = [&] {
+                    float d = ol0 ? b0 * tp0 : 1e9f;
+                    if (ol1) d = std::min(d, b1 * tp1);
+                    if (ol2) d = std::min(d, b2 * tp2);
+                    return d;
+                };
+                if (ps.wireframe && calc_edge_dist() >= ps.scale) continue;
 
-            uint32_t& depth_px = depth_row[x];
-            uint16_t& flags = flags_row[x];
-            // Depth relative to the first vertex, so a flat polygon gets exactly its depth
-            // whatever the rounding of b. In Z-buffer mode, defer the 1/w division until the
-            // pixel passes depth, shadow, and translucent-ID tests.
-            float w = 0.0f;
-            uint32_t depth;
-            if (w_depth) {
-                const float iw = inv_w0 + b1 * diw1 + b2 * diw2;
-                w = 1.0f / iw;
-                depth = depth_of_w(w);
-            } else {
-                const float z = z0 + b1 * dz1 + b2 * dz2;
-                depth = depth_of_z(z);
-            }
-            const uint32_t depth_gap = depth >= depth_px ? depth - depth_px : depth_px - depth;
-            if (shared_edge && (!(flags & kOpaque) || (flags & kTranslucent) || depth_gap > kSharedEdgeDepth)) continue;
-            const bool passes = shared_edge || (ps.depth_equal ? depth_gap <= equal_tol : depth < depth_px);
-            if (ps.shadow_mask) {  // shadow volume: marks where it fails the depth test
-                if (!passes) flags |= kShadowMask;
-                continue;
-            }
-            // With anti-aliasing the hardware keeps two opaque pixels along the sides of a polygon: what fails the depth
-            // test there is tried again on the one underneath, which shows through the outline.
-            const auto fits_beneath = [&](uint32_t under) {
-                return ps.depth_equal ? (depth >= under ? depth - under : under - depth) <= equal_tol : depth < under;
-            };
-            const bool two_layers = ps.antialias && (flags & kBorder) && ps.mode != 3;
-            const bool beneath = !passes && two_layers && fits_beneath(cov_row[x].under_depth);
-            if (!passes && !beneath) continue;
-            if (ps.mode == 3) {  // shadow: only inside the mask, not over its own ID
-                if (!(flags & kShadowMask) || (flags & kIdMask) == ps.id) continue;
-                flags &= ~kShadowMask;
-            }
-            // A translucent polygon (alpha < 31 always yields out.a < 31) never draws twice over its own ID.
-            if (ps.alpha < 31 && !beneath && (flags & kTranslucent) && tid_row[x] == ps.id) continue;
+                uint32_t& depth_px = depth_row[x];
+                uint16_t& flags = flags_row[x];
+                const uint32_t depth = four.depth[k];
+                float w = four.w[k];
+                const uint32_t depth_gap = depth >= depth_px ? depth - depth_px : depth_px - depth;
+                if (shared_edge && (!(flags & kOpaque) || (flags & kTranslucent) || depth_gap > kSharedEdgeDepth)) continue;
+                const bool passes = shared_edge || (ps.depth_equal ? depth_gap <= equal_tol : depth < depth_px);
+                if (ps.shadow_mask) {  // shadow volume: marks where it fails the depth test
+                    if (!passes) flags |= kShadowMask;
+                    continue;
+                }
+                // With anti-aliasing the hardware keeps two opaque pixels along the sides of a polygon: what fails the depth
+                // test there is tried again on the one underneath, which shows through the outline.
+                const auto fits_beneath = [&](uint32_t under) {
+                    return ps.depth_equal ? (depth >= under ? depth - under : under - depth) <= equal_tol : depth < under;
+                };
+                const bool two_layers = ps.antialias && (flags & kBorder) && ps.mode != 3;
+                const bool beneath = !passes && two_layers && fits_beneath(cov_row[x].under_depth);
+                if (!passes && !beneath) continue;
+                if (ps.mode == 3) {  // shadow: only inside the mask, not over its own ID
+                    if (!(flags & kShadowMask) || (flags & kIdMask) == ps.id) continue;
+                    flags &= ~kShadowMask;
+                }
+                // A translucent polygon (alpha < 31 always yields out.a < 31) never draws twice over its own ID.
+                if (ps.alpha < 31 && !beneath && (flags & kTranslucent) && tid_row[x] == ps.id) continue;
 
-            float sb0 = b0, sb1 = b1, sb2 = b2;
-            if (shared_edge) {
-                // Colors and texels from the closest point of the outline: past it, the texture
-                // coordinates leave the polygon's part of the texture.
-                sb0 = std::max(sb0, 0.0f);
-                sb1 = std::max(sb1, 0.0f);
-                sb2 = std::max(sb2, 0.0f);
-                const float sum = sb0 + sb1 + sb2;
-                if (sum > 0.0f) {
-                    const float inv_sum = 1.0f / sum;
-                    sb0 *= inv_sum;
-                    sb1 *= inv_sum;
-                    sb2 *= inv_sum;
-                    w = 1.0f / (sb0 * inv_w0 + sb1 * inv_w1 + sb2 * inv_w2);
-                } else if (!w_depth) {
-                    w = 1.0f / (inv_w0 + b1 * diw1 + b2 * diw2);
-                }
-            } else if (!w_depth) {
-                w = 1.0f / (inv_w0 + b1 * diw1 + b2 * diw2);
-            }
-            Texel tx{31, 31, 31, 31};
-            if (textured) {
-                const float s = (sb0 * uw0 + sb1 * uw1 + sb2 * uw2) * w;
-                const float t = (sb0 * vw0 + sb1 * vw1 + sb2 * vw2) * w;
-                if (fast_repeat) {
-                    const int32_t ts = floor_to_int(s) & tex_w_mask;
-                    const int32_t tt = floor_to_int(t) & tex_h_mask;
-                    tx = decoded[(size_t(tt) << tex_w_shift) | size_t(ts)];
-                } else if (fast_nearest) {
-                    bool dummy_s = false, dummy_t = false;
-                    const int32_t ts = wrap_coord(floor_to_int(s), tex_w, repeat_s, flip_s, dummy_s);
-                    const int32_t tt = wrap_coord(floor_to_int(t), tex_h, repeat_t, flip_t, dummy_t);
-                    tx = decoded[(size_t(tt) << tex_w_shift) | size_t(ts)];
-                } else {
-                    tx = texture_at(p, s, t);
-                }
-            }
-            Texel out;
-            if (textured && ps.mode == 1 && tx.a == 31) {
-                out = {tx.r, tx.g, tx.b, uint8_t(ps.alpha)};
-            } else {
-                const uint32_t vr = uint32_t((sb0 * rw00 + sb1 * rw10 + sb2 * rw20) * w);
-                uint32_t vg = 0, vb = 0;
-                if (ps.mode != 2) {
-                    vg = uint32_t((sb0 * rw01 + sb1 * rw11 + sb2 * rw21) * w);
-                    vb = uint32_t((sb0 * rw02 + sb1 * rw12 + sb2 * rw22) * w);
-                }
-                out = shade_texel(ps.mode, textured, vr, vg, vb, tx, ps.alpha, ps.disp3d);
-            }
-            if (out.a == 0 || (shared_edge && out.a < 31)) continue;
-            if (ps.alpha_test && out.a <= ps.alpha_ref) continue;
-            uint16_t color = pack555(out);
-            // The same pixel on the layer underneath: a shadow darkens the ground that shows through an outline too.
-            const auto draw_beneath = [&] {
-                Coverage& c = cov_row[x];
-                if (out.a == 31) {
-                    c = {color, 31, c.amount, depth, 0};
-                    return;
-                }
-                if (c.under_id == ps.id + 1u) return;
-                const bool mixed = ps.blending && c.under_alpha > 0;
-                c = {mixed ? alpha_blend(color, c.under_color, out.a) : color,
-                     mixed ? std::max(out.a, c.under_alpha) : out.a, c.amount, ps.update_depth ? depth : c.under_depth,
-                     ps.id + 1u};
-            };
-            if (beneath) {
-                draw_beneath();
-                continue;
-            }
-            if (out.a < 31) {
-                // A translucent polygon never draws twice over its own ID.
-                if ((flags & kTranslucent) && tid_row[x] == ps.id) continue;
-                if (two_layers) draw_beneath();
-                const uint8_t under_a = alpha_row[x];
-                if (ps.blending && under_a > 0) {
-                    color = alpha_blend(color, color_row[x], out.a);
-                    out.a = uint8_t(std::max<uint32_t>(out.a, under_a));
-                }
-                flags = uint16_t((flags | kTranslucent) & (two_layers ? 0xFFFF : ~kAntialias));
-                tid_row[x] = uint8_t(ps.id);
-            } else {
-                // Pixel centres within half a pixel of an outline edge are partly covered: 0.5
-                // on the edge, 1 half a pixel inside, 0 half a pixel outside (shared edges).
-                uint8_t amount = 31;
-                bool border = false;
-                if (ps.disp3d & 0x30) {  // anti-aliasing or edge marking
-                    const float ed = calc_edge_dist();
-                    border = ed < ps.scale;
-                    if (ps.antialias && !ps.axis_aligned && ed < half_scale) {
-                        const float cover = std::clamp(0.5f + ed / ps.scale, 0.0f, 1.0f);
-                        amount = uint8_t(cover * 31 + 0.5f);
+                float sb0 = b0, sb1 = b1, sb2 = b2;
+                if (shared_edge) {
+                    // Colors and texels from the closest point of the outline: past it, the texture
+                    // coordinates leave the polygon's part of the texture.
+                    sb0 = std::max(sb0, 0.0f);
+                    sb1 = std::max(sb1, 0.0f);
+                    sb2 = std::max(sb2, 0.0f);
+                    const float sum = sb0 + sb1 + sb2;
+                    if (sum > 0.0f) {
+                        const float inv_sum = 1.0f / sum;
+                        sb0 *= inv_sum;
+                        sb1 *= inv_sum;
+                        sb2 *= inv_sum;
+                        w = 1.0f / (sb0 * inv_w0 + sb1 * inv_w1 + sb2 * inv_w2);
                     }
-                    if (ps.antialias)
-                        cov_row[x] = {color_row[x], alpha_row[x], amount, depth_px, flags & kTranslucent ? tid_row[x] + 1u : 0u};
                 }
-                // Edge marking and shadows compare opaque IDs only: a translucent polygon
-                // leaves the one underneath in place.
-                flags = uint16_t(((flags & ~(kTranslucent | kAntialias | kBorder | kIdMask)) | kOpaque | ps.id) |
-                                 (amount < 31 ? kAntialias : 0) | (border ? kBorder : 0));
+                Texel tx{31, 31, 31, 31};
+                if (textured) {
+                    float s = four.s[k], t = four.t[k];
+                    int32_t si = four.si[k], ti = four.ti[k];
+                    if (shared_edge) {
+                        s = (sb0 * uw0 + sb1 * uw1 + sb2 * uw2) * w;
+                        t = (sb0 * vw0 + sb1 * vw1 + sb2 * vw2) * w;
+                        si = floor_to_int(s), ti = floor_to_int(t);
+                    }
+                    if (fast_repeat) {
+                        tx = decoded[(size_t(ti & tex_h_mask) << tex_w_shift) | size_t(si & tex_w_mask)];
+                    } else if (fast_nearest) {
+                        bool dummy_s = false, dummy_t = false;
+                        const int32_t ts = wrap_coord(si, tex_w, repeat_s, flip_s, dummy_s);
+                        const int32_t tt = wrap_coord(ti, tex_h, repeat_t, flip_t, dummy_t);
+                        tx = decoded[(size_t(tt) << tex_w_shift) | size_t(ts)];
+                    } else {
+                        tx = texture_at(p, s, t);
+                    }
+                }
+                Texel out;
+                if (textured && ps.mode == 1 && tx.a == 31) {
+                    out = {tx.r, tx.g, tx.b, uint8_t(ps.alpha)};
+                } else {
+                    const uint32_t vr = uint32_t((sb0 * rw00 + sb1 * rw10 + sb2 * rw20) * w);
+                    uint32_t vg = 0, vb = 0;
+                    if (ps.mode != 2) {
+                        vg = uint32_t((sb0 * rw01 + sb1 * rw11 + sb2 * rw21) * w);
+                        vb = uint32_t((sb0 * rw02 + sb1 * rw12 + sb2 * rw22) * w);
+                    }
+                    out = shade_texel(ps.mode, textured, vr, vg, vb, tx, ps.alpha, ps.disp3d);
+                }
+                if (out.a == 0 || (shared_edge && out.a < 31)) continue;
+                if (ps.alpha_test && out.a <= ps.alpha_ref) continue;
+                uint16_t color = pack555(out);
+                // The same pixel on the layer underneath: a shadow darkens the ground that shows through an outline too.
+                const auto draw_beneath = [&] {
+                    Coverage& c = cov_row[x];
+                    if (out.a == 31) {
+                        c = {color, 31, c.amount, depth, 0};
+                        return;
+                    }
+                    if (c.under_id == ps.id + 1u) return;
+                    const bool mixed = ps.blending && c.under_alpha > 0;
+                    c = {mixed ? alpha_blend(color, c.under_color, out.a) : color,
+                         mixed ? std::max(out.a, c.under_alpha) : out.a, c.amount, ps.update_depth ? depth : c.under_depth,
+                         ps.id + 1u};
+                };
+                if (beneath) {
+                    draw_beneath();
+                    continue;
+                }
+                if (out.a < 31) {
+                    // A translucent polygon never draws twice over its own ID.
+                    if ((flags & kTranslucent) && tid_row[x] == ps.id) continue;
+                    if (two_layers) draw_beneath();
+                    const uint8_t under_a = alpha_row[x];
+                    if (ps.blending && under_a > 0) {
+                        color = alpha_blend(color, color_row[x], out.a);
+                        out.a = uint8_t(std::max<uint32_t>(out.a, under_a));
+                    }
+                    flags = uint16_t((flags | kTranslucent) & (two_layers ? 0xFFFF : ~kAntialias));
+                    tid_row[x] = uint8_t(ps.id);
+                } else {
+                    // Pixel centres within half a pixel of an outline edge are partly covered: 0.5
+                    // on the edge, 1 half a pixel inside, 0 half a pixel outside (shared edges).
+                    uint8_t amount = 31;
+                    bool border = false;
+                    if (ps.disp3d & 0x30) {  // anti-aliasing or edge marking
+                        const float ed = calc_edge_dist();
+                        border = ed < ps.scale;
+                        if (ps.antialias && !ps.axis_aligned && ed < half_scale) {
+                            const float cover = std::clamp(0.5f + ed / ps.scale, 0.0f, 1.0f);
+                            amount = uint8_t(cover * 31 + 0.5f);
+                        }
+                        if (ps.antialias)
+                            cov_row[x] = {color_row[x], alpha_row[x], amount, depth_px, flags & kTranslucent ? tid_row[x] + 1u : 0u};
+                    }
+                    // Edge marking and shadows compare opaque IDs only: a translucent polygon
+                    // leaves the one underneath in place.
+                    flags = uint16_t(((flags & ~(kTranslucent | kAntialias | kBorder | kIdMask)) | kOpaque | ps.id) |
+                                     (amount < 31 ? kAntialias : 0) | (border ? kBorder : 0));
+                }
+                color_row[x] = color;
+                alpha_row[x] = out.a;
+                sprite_row[x] = poly_sprite;
+                if (ps.update_depth && !shared_edge) depth_px = depth;
+                flags = uint16_t((flags & ~kFog) | fog_flag);
             }
-            color_row[x] = color;
-            alpha_row[x] = out.a;
-            sprite_row[x] = poly_sprite;
-            if (ps.update_depth && !shared_edge) depth_px = depth;
-            flags = uint16_t((flags & ~kFog) | fog_flag);
         }
     }
 }

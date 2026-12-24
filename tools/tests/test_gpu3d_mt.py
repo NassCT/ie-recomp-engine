@@ -13,6 +13,7 @@ runtime/src/gpu2d.cpp, and runtime/src/pool.cpp:
 - Prints single-thread vs 4-thread rasterization timings at 4x (1024x768).
 """
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -56,15 +57,19 @@ class Gpu3dMultiThreadTest(unittest.TestCase):
         (mock_inc / "SDL3").mkdir(parents=True)
         (mock_inc / "SDL3" / "SDL.h").write_text(MOCK_SDL3_H, encoding="utf-8")
         cls.exe = tmp / ("gpu3d_mt_test.exe" if os.name == "nt" else "gpu3d_mt_test")
-        src = ROOT / "runtime" / "src"
+        cls.build(cls.exe, tmp)
+
+    @classmethod
+    def build(cls, exe, tmp, *options):
+        mock_inc, src = tmp / "mock", ROOT / "runtime" / "src"
         build = subprocess.run(
-            [_compiler(), "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror",
+            [_compiler(), "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", *options,
              "-I", mock_inc, "-I", ROOT / "runtime" / "include", "-I", src,
              src / "gpu3d.cpp", src / "gpu2d.cpp",
              ROOT / "tools" / "tests" / "cpp" / "no_control_words.cpp", src / "art2d.cpp", src / "traced_letter.cpp",
                  src / "word_picture.cpp", src / "pool.cpp",
              ROOT / "tools" / "tests" / "cpp" / "gpu3d_mt_test.cpp",
-             "-pthread", "-o", cls.exe],
+             "-pthread", "-o", exe],
             capture_output=True, text=True)
         if build.returncode != 0:
             raise AssertionError(f"build failed:\n{build.stderr}")
@@ -97,6 +102,15 @@ class Gpu3dMultiThreadTest(unittest.TestCase):
         # All three thread settings must produce the exact same pixel + depth + mask hash.
         self.assertEqual(outputs["1"][0], outputs["4"][0])
         self.assertEqual(outputs["1"][0], outputs["0"][0])
+
+    @unittest.skipUnless(platform.machine().lower() in ("x86_64", "amd64"), "no other lanes here")
+    def test_four_pixels_at_once_or_not(self):
+        """The processor's four lanes and the plain loop that other processors use draw the same."""
+        plain = Path(self.tmp.name) / "gpu3d_plain"
+        self.build(plain, Path(self.tmp.name), "-DNTR_PLAIN_FOUR", "-ffp-contract=off")
+        hashes = {re.search(r"hash=([0-9a-f]{16})", subprocess.run([exe, "--hash"], capture_output=True, text=True, timeout=60).stdout)[1]
+                  for exe in (self.exe, plain)}
+        self.assertEqual(len(hashes), 1)
 
 
 if __name__ == "__main__":

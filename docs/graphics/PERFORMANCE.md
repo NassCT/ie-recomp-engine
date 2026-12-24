@@ -28,6 +28,23 @@ Callgrind, walking in Ehime, 3D ×6 in 16:9, one thread (`NTR_3D_THREADS=1`), 20
 per frame, **81 % in `draw_fan_triangle`** (per-pixel rasterizing), 14 % in `build_big_line` (enlarged 2D
 picture), 1 % in `post_process`; the game's own code and the sound are below 2 %.
 
+## Four pixels at once (2026-12-24)
+
+`rasterize_triangle_band` computes the edges, the depth, 1/w and the place in the texture of four pixels of a row together
+(`struct Four`: SSE2 on x86-64, which has it always; a plain loop elsewhere), leaves out those that are outside or behind,
+and does the rest pixel by pixel as before. Same operations in the same order, so the picture is the same to the bit:
+`test_gpu3d_mt.py` draws with both, and six 1920 x 1080 windows of IE2 were compared with the version before. Pixels behind
+are only left out at once where they do nothing: not in a shadow volume, a depth-equal polygon, on a shared edge, or
+over an outline that keeps a second layer.
+
+Processor time of the whole game per frame (IE1 chapter 11 and IE2 chapter 5, no window, 3D ×4, `NTR_3D_THREADS=1`, 1200 frames):
+
+| | IE1 before | IE1 after | IE2 before | IE2 after |
+|---|---|---|---|---|
+| Place | 8.9 ms | 5.6 ms | 8.2 ms | 4.1 ms |
+| Menu open | 11.1 ms | 5.8 ms | 10.4 ms | 5.0 ms |
+| Players page | 10.4 ms | 4.5 ms | 9.5 ms | 3.7 ms |
+
 ## Measurements
 
 Machine: the development container, 4 virtual CPUs shared with other jobs (load average 10 to 18 during the

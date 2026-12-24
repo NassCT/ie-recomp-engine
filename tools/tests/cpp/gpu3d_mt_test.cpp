@@ -241,7 +241,7 @@ void submit_complex_scene(int extra_grid_polys, uint32_t swap_arg = 0) {
             const int16_t z0 = int16_t(-1200 + row * 400 + col * 150);
             const int16_t z1 = int16_t(z0 + 500);
             color555(uint16_t(31 | ((col * 7) << 5) | ((row * 7) << 10)));
-            texcoord(0, 0);
+            texcoord(-5 * 16 - 7, -3 * 16 - 5);  // before the texture's start: it repeats
             vtx16(x0, y0, z0);
             color555(uint16_t((col * 6) | (31 << 5) | ((31 - row * 6) << 10)));
             texcoord(32 * 16, 0);
@@ -815,7 +815,11 @@ int main(int argc, char** argv) {
     if (argc > 1 && std::strcmp(argv[1], "--hash") == 0) {
         // threads = 0 -> honors NTR_3D_THREADS env var (or auto clamp(hw, 1, 4)).
         const Snapshot s = capture_scene(4, kWideMargin, 0, 24, true, true, 0);
-        std::printf("hash=%016llx bands=%d pool=%d\n", static_cast<unsigned long long>(snapshot_hash(s)),
+        uint64_t hash = snapshot_hash(s);
+        // The textures' own texels, the depth by w, and the DS's size.
+        for (const auto& [scale, swap_arg] : {std::pair(3, 0u), std::pair(3, 2u), std::pair(1, 0u), std::pair(1, 2u)})
+            hash = hash * 0x100000001B3ull ^ snapshot_hash(capture_scene(scale, 0, 0, 24, true, false, swap_arg));
+        std::printf("hash=%016llx bands=%d pool=%d\n", static_cast<unsigned long long>(hash),
                     s.active_threads, band_pool().bands());
         return 0;
     }
