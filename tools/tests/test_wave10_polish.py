@@ -94,6 +94,8 @@ class Wave10CppSuiteTest(unittest.TestCase):
                     str(src),
                     str(src / "gpu3d.cpp"),
                     str(src / "art2d.cpp"),
+                    str(src / "traced_letter.cpp"),
+                    str(src / "word_picture.cpp"),
                     str(src / "pool.cpp"),
                     str(src / "files.cpp"),
                     str(src / "arm7_card.cpp"),

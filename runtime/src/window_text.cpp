@@ -1,5 +1,7 @@
 #include "window_text.h"
 
+#include "traced_letter.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -28,7 +30,6 @@ struct Picture {
     uint64_t used = 0;
 };
 std::unordered_map<std::string, Picture> g_pictures;
-uint64_t g_draws = 0;
 
 void destroy(Picture& p) {
     if (p.fill) SDL_DestroyTexture(p.fill);
@@ -48,20 +49,82 @@ SDL_Texture* texture_of(SDL_Renderer* renderer, const std::vector<uint8_t>& cove
     return t;
 }
 
+// The outline of the letters: every pixel `reach` away from them at most.
+std::vector<uint8_t> grown(const std::vector<uint8_t>& from, int w, int h, float reach) {
+    std::vector<uint8_t> out = from;
+    const int most = int(std::ceil(reach));
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            const uint8_t cover = from[size_t(y) * size_t(w) + size_t(x)];
+            if (!cover) continue;
+            for (int dy = -most; dy <= most; dy++) {
+                for (int dx = -most; dx <= most; dx++) {
+                    if (x + dx < 0 || y + dy < 0 || x + dx >= w || y + dy >= h) continue;
+                    uint8_t& to = out[size_t(y + dy) * size_t(w) + size_t(x + dx)];
+                    if (to < cover) to = std::max(to, uint8_t(float(cover) * std::clamp(reach + 0.5f - std::hypot(float(dx), float(dy)), 0.0f, 1.0f)));
+                }
+            }
+        }
+    }
+    return out;
+}
+
+// Forgets the pictures not drawn for a while when there are many.
+void make_room() {
+    if (g_pictures.size() <= 1500) return;
+    for (const uint64_t age : {10000, 1000}) {  // never those of the picture being made: they are in its list
+        if (g_pictures.size() <= 1500) return;
+        std::erase_if(g_pictures, [&](auto& kept) {
+            const bool old = kept.second.used + age < SDL_GetTicks();
+            if (old) destroy(kept.second);
+            return old;
+        });
+    }
+}
+
+// Letters of the game, each at its place (in DS pixels from the first): the picture's corner is x, y before it.
+const Picture& traced_picture(SDL_Renderer* renderer, const std::vector<std::pair<const TracedLetter*, float>>& letters, float unit, float bold, bool edged) {
+    std::string key(sizeof(int32_t) * 2 + letters.size() * (sizeof(void*) + sizeof(int32_t)), '\0');
+    char* to = key.data();
+    const auto write = [&](const auto& v) { std::memcpy(to, &v, sizeof v), to += sizeof v; };
+    write(int32_t(std::lround(unit * 64)));
+    write(int32_t(std::lround(bold * 64)) * 2 + edged);
+    float left = 1e9f, top = 1e9f, right = -1e9f, bottom = -1e9f;
+    for (const auto& [letter, x] : letters) {
+        write(letter), write(int32_t(std::lround(x * 64)));
+        left = std::min(left, x + float(letter->left)), right = std::max(right, x + float(letter->right + 1));
+        top = std::min(top, float(letter->top)), bottom = std::max(bottom, float(letter->bottom + 1));
+    }
+    make_room();
+    const auto [it, added] = g_pictures.try_emplace(std::move(key));
+    Picture& p = it->second;
+    p.used = SDL_GetTicks();
+    if (!added || right <= left) return p;
+    const float room = 1.5f + bold + (edged ? 1 : 0);  // around, in DS pixels
+    p.x = std::ceil((room - left) * unit), p.y = std::ceil((room - top) * unit);
+    const int w = int(std::ceil((right + room) * unit + p.x)), h = int(std::ceil((bottom + room) * unit + p.y));
+    if (w <= 0 || h <= 0 || w > 4096 || h > 1024) return p;
+    std::vector<uint8_t> cover(size_t(w) * size_t(h), 0);
+    for (const auto& [letter, x] : letters) draw_letter(cover, w, h, *letter, p.x + x * unit, p.y, unit, letter->radius + bold);
+    p.fill = texture_of(renderer, cover, w, h);
+    if (edged) p.edge = texture_of(renderer, grown(cover, w, h, unit), w, h);
+    p.w = float(w), p.h = float(h);
+    return p;
+}
+
 const Picture& picture_of(SDL_Renderer* renderer, const Word& word, float unit) {
+    if (word.letters[0].traced) {
+        std::vector<std::pair<const TracedLetter*, float>> letters;
+        const WindowGlyph& first = word.letters[0];
+        for (const WindowGlyph& g : word.letters) letters.emplace_back(g.traced, (g.x - first.x) / first.zoom);
+        return traced_picture(renderer, letters, unit * first.zoom, 0, first.edged);
+    }
     const float cap = word.cap * unit, width = (word.x1 - word.x0) * unit, reach = word.letters[0].edged ? word.letters[0].zoom * unit : 0;
     const int32_t numbers[] = {int32_t(std::lround(cap * 16)), int32_t(std::lround(width * 4)), int32_t(std::lround(reach * 16)), int32_t(word.letters[0].bold)};
     std::string key(sizeof numbers + word.text.size() * sizeof(char32_t), '\0');
     std::memcpy(key.data(), numbers, sizeof numbers);
     std::memcpy(key.data() + sizeof numbers, word.text.data(), word.text.size() * sizeof(char32_t));
-    if (g_pictures.size() > 1500) {
-        std::erase_if(g_pictures, [](auto& kept) {
-            const bool old = kept.second.used + 600 < g_draws;
-            if (old) destroy(kept.second);
-            return old;
-        });
-        if (g_pictures.size() > 1500) forget();
-    }
+    make_room();
     const auto [it, added] = g_pictures.try_emplace(std::move(key));
     Picture& p = it->second;
     if (added) {
@@ -72,7 +135,7 @@ const Picture& picture_of(SDL_Renderer* renderer, const Word& word, float unit) 
             p.x = made.x, p.y = made.y, p.w = float(made.w), p.h = float(made.h);
         }
     }
-    p.used = g_draws;
+    p.used = SDL_GetTicks();
     return p;
 }
 
@@ -86,6 +149,11 @@ bool covered(const Word& word, float x, float y) {
 
 }  // namespace
 
+Letter letter(SDL_Renderer* renderer, const TracedLetter& of, float unit, float bold) {
+    const Picture& p = traced_picture(renderer, {{&of, 0.0f}}, unit, bold, false);
+    return {p.fill, p.x, p.y, p.w, p.h};
+}
+
 void take(int screen, const std::vector<WindowGlyph>& letters) {
     std::vector<Word>& words = g_words[screen];
     words.clear();
@@ -98,7 +166,7 @@ void take(int screen, const std::vector<WindowGlyph>& letters) {
             const WindowGlyph& last = words.back().letters.back();
             const float gap = (g.x - last.x) / last.zoom - float(last.columns);
             follows = last.y == g.y && std::fabs(last.zoom - g.zoom) < 0.01f && last.cap == g.cap && last.rgb == g.rgb && last.edge == g.edge &&
-                      last.edged == g.edged && last.alpha == g.alpha && last.bold == g.bold && gap > -1.5f && gap < 2;
+                      last.edged == g.edged && last.alpha == g.alpha && last.bold == g.bold && !last.traced == !g.traced && gap > -1.5f && gap < 2;
         }
         if (!follows) {
             Word& word = words.emplace_back();
@@ -118,7 +186,6 @@ bool any() { return !g_words[0].empty() || !g_words[1].empty(); }
 
 void draw(SDL_Renderer* renderer, int screen, const SDL_FRect& r, int margin, float dense) {
     if (g_words[screen].empty() || r.h <= 0) return;
-    g_draws++;
     const float unit = r.h / float(kScreenHeight), left = r.x + float(margin) * (r.w / float(kScreenWidth + 2 * margin));
     // The renderer's units may be larger than the window's pixels.
     float dense_x = 1, dense_y = 1;
@@ -128,7 +195,8 @@ void draw(SDL_Renderer* renderer, int screen, const SDL_FRect& r, int margin, fl
         const Picture& p = picture_of(renderer, word, unit * dense_y);
         if (!p.fill) continue;
         const WindowGlyph& like = word.letters[0];
-        const SDL_FRect whole = {std::round((left + word.x0 * unit) * dense_x - p.x) / dense_x, std::round((r.y + word.base * unit) * dense_y - p.y) / dense_y,
+        const float at_x = like.traced ? like.x : word.x0, at_y = like.traced ? like.y : word.base;
+        const SDL_FRect whole = {std::round((left + at_x * unit) * dense_x - p.x) / dense_x, std::round((r.y + at_y * unit) * dense_y - p.y) / dense_y,
                                  p.w / dense_x, p.h / dense_y};
         const auto pass = [&](SDL_Texture* t, uint32_t rgb) {
             if (!t) return;

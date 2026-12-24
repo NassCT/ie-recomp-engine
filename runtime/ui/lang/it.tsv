@@ -259,7 +259,6 @@ Pixel-perfect scaling	Ingrandimento al pixel
 Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest.	Ingrandisce solo per multipli interi, così ogni pixel ha la stessa dimensione; bande nere riempiono il resto.
 Screen filter	Filtro schermo
 Pixels	Pixel
-Redrawn	Ridisegnato
 Smooth 3D	3D fluida
 Adds in-between pictures so the 3D moves at your screen's refresh rate (60, 120, 144 Hz) instead of 30 times a second, a moment later. Needs a 3D resolution above DS original.	Aggiunge immagini intermedie perché il 3D si muova alla frequenza del tuo schermo (60, 120, 144 Hz) invece di 30 volte al secondo, con un lievissimo ritardo. Serve una risoluzione 3D sopra DS originale.
 Texture smoothing	Filtro texture
@@ -863,8 +862,6 @@ How sharp the 3D is. A larger size asks more of your PC; Auto takes the largest 
 Both draw the same picture: the processor works on every PC, the graphics card keeps the large sizes smooth (being tested).	Entrambi disegnano la stessa immagine: il processore funziona su ogni PC, la scheda grafica tiene fluide le dimensioni grandi (in prova).
 Needs a 3D resolution above DS original.	Serve una risoluzione 3D superiore a DS originale.
 Blends the pixels of the faces, shirts and grounds of the 3D instead of showing them.	Sfuma i pixel di volti, maglie e terreni del 3D invece di mostrarli.
-Redrawn leaves out the screen that shows 3D while the graphics card draws it.	Ridisegnato non tocca lo schermo che mostra il 3D finché lo disegna la scheda grafica.
-Pixels shows the DS's own, DS grid adds the lines of its screen, Redrawn draws the menus and the letters again with smooth outlines.	Pixel mostra quelli del DS, Griglia DS aggiunge le linee del suo schermo, Ridisegnato rifà i menu e le lettere con contorni lisci.
 DS grid	Griglia DS
 ADVANCED	AVANZATE
 PREVIEW	ANTEPRIMA
@@ -1296,12 +1293,8 @@ This player has no technique to pass on.	Questo giocatore non ha tecniche da ins
 Teach %s to %s for %d points? They will forget %s.	Insegnare %s a %s per %d punti? Dimenticherà %s.
 Teach %s to %s for %d points?	Insegnare %s a %s per %d punti?
 Original	Originale
-Original HD	Originale HD
 Game interface	Interfaccia del gioco
 New interface	Nuova
-Original: the DS's screens. Original HD: the same ones, smoothed. New: our own screens. Change at any time, your game stays the same.	Originale: gli schermi del DS. Originale HD: gli stessi, levigati. Nuova: i nostri schermi. Cambia quando vuoi, la tua partita resta uguale.
-Original: the DS's screens. Original HD: the same ones, smoothed. Change at any time, your game stays the same.	Originale: gli schermi del DS. Originale HD: gli stessi, levigati. Cambia quando vuoi, la tua partita resta uguale.
-Original HD always draws the menus and the letters again with smooth outlines.	Originale HD ridisegna sempre i menu e le lettere con contorni lisci.
 Pixels shows the DS's own, DS grid adds the lines of its screen.	Pixel mostra quelli del DS, Griglia DS aggiunge le linee del suo schermo.
 With you and in challenges	Con te e nelle sfide
 The rest of the team	Il resto della squadra
@@ -1316,4 +1309,14 @@ Run away	Fuggi
 Challenge won!	Sfida vinta!
 Challenge lost	Sfida persa
 Only the team's players swap here.	Qui si scambiano solo i giocatori della squadra.
+Original: the DS's screens. New: our own screens. Change at any time, your game stays the same.	Originale: gli schermi del DS. Nuova: i nostri schermi. Cambia quando vuoi, la tua partita resta uguale.
+Game font	Carattere del gioco
+The new interface has its own font.	La nuova interfaccia ha il suo carattere.
+Sharp	Nitido
+HD textures	Texture HD
+Leaves out the menus and icons of the screen that shows 3D while the graphics card draws it.	Non tocca i menu e le icone dello schermo che mostra il 3D finché lo disegna la scheda grafica.
+Draws the pictures and textures again with smooth outlines. They are guessed: small faces change.	Ridisegna immagini e texture con contorni lisci. Sono una stima: i visi piccoli cambiano.
+Not used while HD textures is on.	Senza effetto finché Texture HD è attivo.
 Choose where to send the ball	Scegli dove mandare il pallone
+Original: the DS's letters. Original HD: the same ones, sharp at your screen's resolution. Sharp: another font, simpler.	Originale: le lettere del DS. Originale HD: le stesse, nitide alla risoluzione del tuo schermo. Nitido: un altro carattere, più semplice.
+Original HD	Originale HD

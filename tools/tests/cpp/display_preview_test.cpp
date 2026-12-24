@@ -105,27 +105,37 @@ void test_old_settings(const char* folder) {
     expect(value("filter = linear\n", "filter") == "nearest", "Soft becomes Pixels");
     expect(value("filter = Sharp\n", "filter") == "nearest", "Sharp becomes Pixels");
     expect(value("filter = lcd\n", "filter") == "lcd", "the DS grid stays");
-    expect(value("filter = redrawn\n", "filter") == "redrawn", "Redrawn stays");
+    expect(value("filter = redrawn\n", "filter") == "nearest", "Redrawn is not a filter any more");
+    expect(value("filter = redrawn\n", "hd_textures") == "true", "but its own switch");
+    expect(value("filter = redrawn\nhd_textures = false\n", "hd_textures") == "false", "which wins");
+    expect(value("interface = original\nfilter = redrawn\n", "hd_textures") == "false", "and was not used with the DS's screens");
     expect(value("post_aa = FXAA\n", "post_aa") == "smaa", "FXAA becomes SMAA");
     expect(value("post_aa = smaa\n", "post_aa") == "smaa", "SMAA stays");
     expect(value("supersampling = 4\n", "supersampling") == "4", "a supersampling set by hand stays");
     expect(value("upscaler = fsr1\n", "upscaler").empty(), "FSR 1 is gone");
     // The game's screens: what was written while our own were the start, or before the setting, follows the start.
-    expect(value("interface = new\nresolution_3d = 2\n", "interface") == "original_hd", "the old start becomes Original HD");
+    expect(value("interface = new\nresolution_3d = 2\n", "interface") == "original", "the old start becomes the DS's screens");
+    expect(value("interface = new\n", "text_font") == "game_hd", "in the game's font");
+    expect(value("interface = original_hd\n", "interface") == "original", "Original HD is the DS's screens");
+    expect(value("interface = original_hd\n", "text_font") == "game_hd", "in the game's font");
+    expect(value("interface = original_hd\n", "hd_textures") == "false", "and the game's own pictures");
+    expect(value("interface = original\n", "text_font") == "ds", "Original keeps the DS's letters");
+    expect(value("interface = original\ntext_font = sharp\n", "text_font") == "sharp", "unless a font is chosen");
     expect(value("interface = new\nresolution_3d = 2\n", "resolution_3d") == "auto", "with the 3D's size its outlines need");
     expect(value("interface = new\nresolution_3d = 6\n", "resolution_3d") == "6", "a chosen size stays");
     expect(value("resolution_3d = 2\n", "resolution_3d") == "auto", "the same without the setting");
     expect(value("interface = native\nresolution_3d = 2\n", "interface") == "native", "a choice stays");
     expect(value("interface = native\nresolution_3d = 2\n", "resolution_3d") == "2", "and its size too");
     expect(value("interface = original\nresolution_3d = 2\n", "resolution_3d") == "2", "so does the DS's");
-    expect(value("filter = lcd\n", "interface") == "original", "the DS grid keeps the DS's screens");
-    expect(value("resolution_3d = 1\n", "interface") == "original", "so does the DS's size");
-    expect(value("layout = phone\ninterface = new\n", "interface") == "original", "and the phone");
+    expect(value("filter = lcd\n", "text_font") == "ds", "the DS grid keeps the DS's letters");
+    expect(value("resolution_3d = 1\n", "text_font") == "ds", "so does the DS's size");
+    expect(value("layout = phone\ninterface = new\n", "text_font") == "ds", "and the phone");
     expect(value("native_screens = false\n", "native_screens").empty(), "the first switch is gone");
     // An empty file: the defaults.
     const Config fresh = read(folder, "");
     expect(fresh.get("video", "filter") == "nearest" && fresh.get("video", "post_aa") == "off" &&
-               fresh.get("video", "resolution_3d") == "auto" && fresh.get("video", "interface") == "original_hd" && fresh.get("video", "renderer") == "software" &&
+               fresh.get("video", "resolution_3d") == "auto" && fresh.get("video", "interface") == "original" &&
+               fresh.get("video", "text_font") == "game_hd" && fresh.get("video", "hd_textures") == "false" && fresh.get("video", "renderer") == "software" &&
                fresh.get("video", "supersampling") == "off" && fresh.get("video", "smooth_textures") == "false",
            "the defaults");
     for (const std::string& line : g_logs) {

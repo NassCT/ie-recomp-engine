@@ -497,6 +497,7 @@ struct WindowGlyph {
     uint8_t left = 0, right = 0, top = 0, bottom = 0;  // its ink in the cell, ends included; right < left: none
     uint8_t columns = 0;                               // of the cell, up to the next letter
     uint8_t cap = 0, base = 0;                         // of its font: a capital's height, the row under it
+    const struct TracedLetter* traced = nullptr;  // the game's letter as lines; null: written in our font
     bool bold = false;
     bool edged = false;
     uint32_t rgb = 0, edge = 0;
@@ -515,6 +516,8 @@ bool text_hd_drawing();
 // The letters that have a character go over the window; the pictures then have only what is under them.
 void text_hd_window(bool on);
 bool text_hd_window();
+void text_hd_window_font(bool sharp);  // that text in our own font instead of the game's, drawn as lines
+const struct TracedLetter* text_game_letter(char32_t c);  // of the game's large font; null: not known, or our font is asked for
 bool text_window_glyph(const TextGlyph& g, WindowGlyph& out);  // all but its place and colours; false: it stays in the picture
 bool text_window_ink(const TextGlyph& g, int column, int row);
 // A word as wide as the game's (`width`, for its ink) with capitals `cap` tall, in pixels: how much of each pixel its
@@ -536,7 +539,7 @@ bool text_hd_followed(uint32_t tag);  // drawn again, in the picture or over the
 int text_hd_load(const std::string& font, std::vector<uint8_t> ttf, std::vector<uint32_t> codepoints);
 // Selects the HD font used for one of the game's fonts from now on (-1 = none: the game's own letters).
 void text_hd_use(const std::string& font, int handle);
-// The letters of the game's own fonts with smooth strokes, where no mod gives a font ([video] interface = original_hd).
+// The letters of the game's own fonts with smooth strokes, where no mod gives a font ([video] text_font).
 void text_hd_own_strokes(bool on);
 // Technique names (roadmap 1.7.c-22). The name shown big in a technique's 3D cut-in is no
 // letter of a font but a picture, one per technique (data_iz/pic3d/script/<language>/mbv_c.pkb,

@@ -38,6 +38,9 @@
 #include "match_plan.h"
 #include "fonts_embedded.h"
 #include "icons_embedded.h"
+#include "../src/runtime.h"
+#include "../src/traced_letter.h"
+#include "../src/window_text.h"
 
 namespace ntr::ui {
 
@@ -1718,22 +1721,20 @@ void edges_row(bool on_gpu, bool gpu_3d, const char* needs) {
     }, !on_gpu);
 }
 
-// Whose screens the game shows. The phone's layout keeps the game's; so does a game we have drawn none for.
+// Whose screens the game shows, and what its text is written in. The phone's layout keeps the game's screens and
+// letters; a game we have drawn no screens for has only the second choice.
 void interface_row() {
+    if (same(get("video", "layout"), "phone")) return;
     section(L("INTERFACE"), true);
-    const bool ours = native_pages_exist() && !same(get("video", "layout"), "phone");
-    const bool was_hd = same(get("video", "interface"), "original_hd");
-    std::vector<const char*> values = {"original", "original_hd"};
-    std::vector<std::string> labels = {L("Original"), L("Original HD")};
-    if (ours) values.push_back("native"), labels.push_back(L("New interface"));
-    choice_row(L("Game interface"),
-               ours ? L("Original: the DS's screens. Original HD: the same ones, smoothed. New: our own screens. Change at any time, your game stays the same.")
-                    : L("Original: the DS's screens. Original HD: the same ones, smoothed. Change at any time, your game stays the same."),
-               "video", "interface", values, labels, false, ours ? 1 : 0);
-    // Its boxes, faces and letters are drawn with the 3D: at twice the DS's size there is no room for smooth outlines.
-    if (!was_hd && same(get("video", "interface"), "original_hd") && !same(get("video", "resolution_3d"), "auto") &&
-        g_session.config->get_int("video", "resolution_3d", 1, 10) <= 2)
-        store("video", "resolution_3d", "auto");
+    if (native_pages_exist()) {
+        choice_row(L("Game interface"), L("Original: the DS's screens. New: our own screens. Change at any time, your game stays the same."),
+                   "video", "interface", {"original", "native"}, {L("Original"), L("New interface")}, false, 0);
+    }
+    const bool ours = native_pages_exist() && same(get("video", "interface"), "native"), was_ds = same(get("video", "text_font"), "ds");
+    choice_row(L("Game font"), ours ? L("The new interface has its own font.") : L("Original: the DS's letters. Original HD: the same ones, sharp at your screen's resolution. Sharp: another font, simpler."),
+               "video", "text_font", {"ds", "game_hd", "sharp"}, {L("Original"), L("Original HD"), L("Sharp")}, ours, 1);
+    // Many letters are drawn with the 3D: at the DS's own size they stay its pixels.
+    if (was_ds && !same(get("video", "text_font"), "ds") && config_3d_scale(*g_session.config, 10) == 1) store("video", "resolution_3d", "auto");
 }
 
 // What changes the picture itself, beside its preview (preview_panel).
@@ -1771,18 +1772,17 @@ void picture_rows() {
                ds_3d ? L("Needs a 3D resolution above DS original.")
                      : L("Blends the pixels of the faces, shirts and grounds of the 3D instead of showing them."),
                "video", "smooth_textures", ds_3d);
-    const bool hd = same(get("video", "interface"), "original_hd"), original = same(get("video", "interface"), "original");
-    const bool redrawn = hd || (!original && same(get("video", "filter"), "redrawn"));
-    std::vector<const char*> filters = {"nearest", "lcd"};
-    std::vector<std::string> filter_names = {L("Pixels"), L("DS grid")};
-    if (!original) filters.push_back("redrawn"), filter_names.push_back(L("Redrawn"));
-    choice_row(L("Screen filter"),
-               redrawn && gpu_3d && !refused
-                   ? L("Redrawn leaves out the screen that shows 3D while the graphics card draws it.")
-               : hd       ? L("Original HD always draws the menus and the letters again with smooth outlines.")
-               : original ? L("Pixels shows the DS's own, DS grid adds the lines of its screen.")
-                          : L("Pixels shows the DS's own, DS grid adds the lines of its screen, Redrawn draws the menus and the letters again with smooth outlines."),
-               "video", "filter", filters, filter_names, hd, 0);
+    const bool was_hd = get_bool("video", "hd_textures");
+    toggle_row(L("HD textures"),
+               was_hd && gpu_3d && !refused ? L("Leaves out the menus and icons of the screen that shows 3D while the graphics card draws it.")
+                         : L("Draws the pictures and textures again with smooth outlines. They are guessed: small faces change."),
+               "video", "hd_textures");
+    const bool hd = get_bool("video", "hd_textures");
+    // They are drawn with the 3D: at twice the DS's size there is no room for smooth outlines.
+    if (!was_hd && hd && !same(get("video", "resolution_3d"), "auto") && g_session.config->get_int("video", "resolution_3d", 1, 10) <= 2)
+        store("video", "resolution_3d", "auto");
+    choice_row(L("Screen filter"), hd ? L("Not used while HD textures is on.") : L("Pixels shows the DS's own, DS grid adds the lines of its screen."),
+               "video", "filter", {"nearest", "lcd"}, {L("Pixels"), L("DS grid")}, hd, 0);
     const bool cap_30 = same(get("video", "fps_cap"), "30");
     toggle_row(L("Smooth 3D"),
                cap_30 ? L("Not used while Frame rate is set to 30 fps.")

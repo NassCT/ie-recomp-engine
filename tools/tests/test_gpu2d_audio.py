@@ -81,6 +81,8 @@ def _runtime_sources() -> list[Path]:
         src / "gpu2d.cpp",
         ROOT / "tools" / "tests" / "cpp" / "no_control_words.cpp",
         src / "art2d.cpp",
+        src / "traced_letter.cpp",
+        src / "word_picture.cpp",
         src / "gpu3d.cpp",
         src / "pool.cpp",
         src / "arm7_sound.cpp",

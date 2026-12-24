@@ -54,7 +54,7 @@ phases. This replaced the `Presenter` interface and `imgui_impl_sdlgpu3`, which 
 - [x] ImGui (pause menu, achievement notices) working over SDL_GPU on D3D12 and Vulkan
 - [x] `lcd` filter: whole pixels (integer nearest upscaling into a render target, then linear up to the screen size)
   with the DS screen grid multiplied on top (one cell per DS pixel), without a shader, on any API
-- [x] `redrawn` filter: the menus, sprites and portraits drawn again at a higher resolution ([`REDRAWN-2D.md`](REDRAWN-2D.md))
+- [x] `hd_textures`: the menus, sprites and portraits drawn again at a higher resolution ([`REDRAWN-2D.md`](REDRAWN-2D.md))
 - [x] Option in the launcher and the pause menu (Video → Graphics API, Upscaling filter); the API applies when the
   game opens
 - [x] **Done when:** window captures come out the same with the default renderer and with SDL_GPU. On Windows,
@@ -68,7 +68,7 @@ phases. This replaced the `Presenter` interface and `imgui_impl_sdlgpu3`, which 
 - [x] `[video] interpolate_3d` (4.9, off by default): "Smooth 3D", up to one picture per refresh of the display.
   See "Smooth 3D" below
 - [x] `[video] second_window = false|true` (2.5.c): opens the bottom screen (or top with `swap_screens`) in a second
-  independent SDL3 window with the `nearest`/`lcd`/`redrawn` filters and `integer_scale`, keeping vsync on the main
+  independent SDL3 window with the `nearest`/`lcd` filters, `hd_textures` and `integer_scale`, keeping vsync on the main
   window only
 - [x] `[video] layout = phone` and `[video] phone_screens = auto|stacked|side-by-side` (2.7.e): mobile touch layout
   (`runtime/src/touch_pad.h`, [`ANDROID.md`](../development/ANDROID.md)); `widescreen` and `second_window` do not

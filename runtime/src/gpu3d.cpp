@@ -64,6 +64,7 @@
 #include "frame_between.h"
 #include "pool.h"
 #include "runtime.h"
+#include "word_picture.h"
 #include "widescreen.h"
 
 #if defined(__GNUC__)
@@ -1607,6 +1608,12 @@ struct DecodedTexEntry {
     std::vector<Texel> redrawn;  // kRedrawShift times larger, its outlines drawn again (redraw_texture); empty: as it is
     uint64_t redrawn_serial = 0;
     bool redraw_checked = false;
+    std::vector<Texel> words;  // words_shift times larger, the words in it drawn as lines (draw_words); empty: none
+    uint64_t words_serial = 0;
+    int words_shift = 0;
+    bool words_checked = false;
+    uint64_t words_of = 0, words_seen = 0;  // the hash of the texels they were drawn from, and of the last ones looked at
+    int words_changes = 0;                  // looked at and different, in a row
 };
 
 constexpr uint64_t kFnvBasis = 0xCBF29CE484222325ull, kFnvPrime = 0x100000001B3ull;
@@ -1697,7 +1704,7 @@ bool texture_generations(uint32_t teximage, uint32_t palette, uint64_t& tex_gen,
 size_t entry_bytes(const DecodedTexEntry& e) {
     return e.texels.capacity() * sizeof(Texel) + e.letters.tags.capacity() * sizeof(uint32_t) +
            (e.letters.subst.capacity() + e.letters.bare.capacity()) * sizeof(Texel) + e.baked.capacity() * sizeof(uint32_t) +
-           e.redrawn.capacity() * sizeof(Texel);
+           e.redrawn.capacity() * sizeof(Texel);  // the words have their own limit (draw_words)
 }
 
 void clear_tex_cache() {
@@ -2050,12 +2057,12 @@ const HostTexture* host_texture(const Polygon& p) {
     return t.texels.size() == size_t(tex_width(p.teximage)) * tex_height(p.teximage) ? &t : nullptr;
 }
 
-// [video] filter = redrawn (art2d.h): the pictures the 3D engine draws like 2D sprites (dialogue boxes, portraits,
+// [video] hd_textures (art2d.h): the pictures the 3D engine draws like 2D sprites (dialogue boxes, portraits,
 // the characters of the field maps) are drawn again four times larger, as the 2D engines' are. A pixel is drawn or
 // not, as in the game: an outline against nothing is only moved, never made translucent.
 constexpr int kRedrawShift = 2;
 bool g_redraw_sprites = false;
-bool g_redraw_scenery = false;  // the textures of the scenery and the models too ([video] interface = original_hd)
+bool g_redraw_scenery = false;  // the textures of the scenery and the models too
 
 void redraw_texture(DecodedTexEntry& entry) {
     entry.redraw_checked = true;
@@ -2132,6 +2139,83 @@ void redraw_sprites(std::vector<Polygon>& list, BandPool& pool, int max_bands) {
     }
 }
 
+constexpr size_t kMaxWordsBytes = 96u << 20;  // of enlarged pictures
+
+// The words written in the game's pictures (« Retour » on a button), as sharp as the text over the window.
+void draw_words(std::vector<Polygon>& list, BandPool& pool, int max_bands) {
+    if (!text_hd_window() || g_scale < kTextureCacheScale) return;
+    int shift = 0;
+    while ((1 << shift) < g_scale && shift < 3) shift++;
+    const auto entry_of = [](const Polygon& p) -> DecodedTexEntry* {
+        if (!p.decoded || p.host_tex || p.hd_texels || p.letters) return nullptr;
+        const auto it = g_tex_cache.find(texture_key(p));
+        return it != g_tex_cache.end() ? &it->second : nullptr;
+    };
+    std::vector<DecodedTexEntry*> jobs;
+    for (const Polygon& p : list) {
+        DecodedTexEntry* entry = entry_of(p);
+        if (!entry || (entry->words_checked && (entry->words.empty() || entry->words_shift == shift))) continue;
+        jobs.push_back(entry);
+    }
+    if (!jobs.empty()) {
+        const int bands = std::min<int>(max_bands, int(jobs.size()));
+        pool.run(bands, [&](int band) {
+            for (size_t i = size_t(band); i < jobs.size(); i += size_t(bands)) {
+                DecodedTexEntry& entry = *jobs[i];
+                const int w = tex_width(entry.teximage), h = tex_height(entry.teximage);
+                uint64_t hash = kFnvBasis;  // quick: at each decoding
+                for (size_t k = 0; k + 1 < entry.texels.size(); k += 2) {
+                    uint64_t two;
+                    std::memcpy(&two, &entry.texels[k], sizeof two);
+                    hash = (hash ^ two) * kFnvPrime, hash ^= hash >> 32;
+                }
+                hash |= 1;
+                entry.words_changes = hash == entry.words_seen ? 0 : entry.words_changes + 1;
+                entry.words_seen = hash;
+                entry.words_checked = entry.words_changes < 4;  // one that changes every frame waits until it stops
+                if (entry.words_checked && hash == entry.words_of && shift == entry.words_shift) continue;
+                entry.words_of = entry.words_checked ? hash : 0, entry.words_shift = shift, entry.words_serial = 0;
+                if (!entry.words_checked) {
+                    entry.words.clear();
+                    continue;
+                }
+                std::vector<uint32_t> pixels(entry.texels.size());
+                std::vector<uint8_t> alpha(pixels.size());
+                for (size_t k = 0; k < pixels.size(); k++) {
+                    const Texel& t = entry.texels[k];
+                    alpha[k] = t.a;
+                    pixels[k] = t.a ? uint32_t(t.r | t.g << 5 | t.b << 10) : word_picture::kClear;
+                }
+                const std::vector<word_picture::Word> words = word_picture::find_known(pixels.data(), w, h);
+                entry.words.clear();
+                if (words.empty()) continue;
+                const std::vector<uint8_t> drawn = word_picture::draw(pixels.data(), alpha.data(), w, h, shift, words);
+                entry.words.resize(drawn.size() / 4);
+                for (size_t k = 0; k < entry.words.size(); k++)
+                    entry.words[k] = {drawn[k * 4], drawn[k * 4 + 1], drawn[k * 4 + 2], drawn[k * 4 + 3]};
+            }
+        });
+        for (DecodedTexEntry* entry : jobs)
+            if (!entry->words.empty() && !entry->words_serial) entry->words_serial = next_texture_serial();
+        size_t kept = 0;
+        for (const auto& [key, entry] : g_tex_cache) kept += entry.words.size() * sizeof(Texel);
+        if (kept > kMaxWordsBytes) {
+            for (auto& [key, entry] : g_tex_cache) {
+                if (entry.last_used == g_tex_cache_frame || entry.words.empty()) continue;
+                std::vector<Texel>{}.swap(entry.words);
+                entry.words_checked = false, entry.words_of = 0;
+            }
+        }
+    }
+    for (Polygon& p : list) {
+        const DecodedTexEntry* entry = entry_of(p);
+        if (!entry || entry->words.empty()) continue;
+        p.hd_texels = entry->words.data();
+        p.hd_shift = entry->words_shift;
+        g_scene_pictures[p.hd_texels] = {entry->words_serial, entry->words.size()};
+    }
+}
+
 // Decodes every uncached or dirty texture of the list into the cache and attaches the decoded
 // texels, the HD letters and the mods' pictures to the polygons.
 void prepare_textures(std::vector<Polygon>& list, BandPool& pool, int max_bands) {
@@ -2189,6 +2273,7 @@ void prepare_textures(std::vector<Polygon>& list, BandPool& pool, int max_bands)
         std::vector<uint32_t>{}.swap(entry.baked);
         std::vector<Texel>{}.swap(entry.redrawn);
         entry.redraw_checked = false;
+        entry.words_checked = false;  // often the same texels again: the game wrote elsewhere in that memory
         entry.texels.resize(size_t(tex_width(p.teximage)) * tex_height(p.teximage));
         entry.letters = TextureLetters{};
         jobs.push_back({&entry, false});
@@ -3491,6 +3576,30 @@ bool inside_polygon(const Polygon& p, float x, float y) {
     return !(left && right);
 }
 
+// The games darken the scene behind a menu with one plain polygon over the DS's screen: in widescreen it goes over the
+// sides too. An opaque one only when black, as at the end of a fade: another colour is the bottom of a page.
+void widen_veils(std::vector<Polygon>& list, int margin) {
+    if (margin <= 0 || g_page_shown || g_nothing_beside) return;
+    const float left = float(margin), right = float(margin + kScreenWidth), whole = float(kScreenWidth + 2 * margin);
+    for (Polygon& p : list) {
+        const uint32_t alpha = p.attr >> 16 & 31;
+        if (p.count != 4 || tex_format(p.teximage) != 0 || !alpha || (p.attr >> 4 & 3) == 3) continue;
+        if (p.y_top > 0.5f || p.y_bottom < float(kScreenHeight) - 0.5f) continue;
+        bool veil = true;
+        int beside[2] = {};
+        for (int k = 0; k < 4 && veil; k++) {
+            const Vertex& v = p.vert[k];
+            const bool on_left = std::fabs(v.x - left) < 0.5f, on_right = std::fabs(v.x - right) < 0.5f;
+            const bool on_edge = v.y < 0.5f || v.y > float(kScreenHeight) - 0.5f;
+            beside[on_right]++;
+            veil = (on_left || on_right) && on_edge;
+            for (int c = 0; c < 3; c++) veil = veil && v.rgb[c] == p.vert[0].rgb[c] && (alpha < 31 || v.rgb[c] < 0.5f);
+        }
+        if (!veil || beside[0] != 2 || beside[1] != 2) continue;
+        for (int k = 0; k < 4; k++) p.vert[k].x = p.vert[k].x > whole / 2 ? whole : 0;
+    }
+}
+
 // Takes the letters of the flat polygons out of the picture, each with the pixels that a nearer polygon covers.
 void lift_letters(std::vector<Polygon>& list, int margin) {
     g_window_letters.clear();
@@ -3623,9 +3732,11 @@ void render_frame(int margin) {
             for (Polygon& p : gx.frozen) p.decoded = nullptr, p.letters = nullptr, p.hd_texels = nullptr;
         }
         attach_host_textures(gx.frozen);
+        widen_veils(gx.frozen, margin);
         for (Polygon& p : gx.frozen) p.sprite = looks_like_sprite(p);
         lift_polygons(gx.frozen, margin);  // before the sprites are redrawn: only a mod's picture is not the game's
         lift_letters(gx.frozen, margin);
+        draw_words(gx.frozen, pool, max_bands);
         if (g_redraw_sprites && g_scale >= kTextureCacheScale) redraw_sprites(gx.frozen, pool, max_bands);
         build_triangles(gx.frozen, disp3d, alpha_ref);
     }
@@ -3863,9 +3974,11 @@ Gpu3dScene build_scene(std::vector<Polygon>& list, int margin, int out_scale, in
         BandPool& pool = band_pool();
         prepare_textures(list, pool, g_threads_override > 0 ? std::min(g_threads_override, pool.bands()) : pool.bands());
         attach_host_textures(list);
+        widen_veils(list, margin);
         for (Polygon& p : list) p.sprite = looks_like_sprite(p);
         lift_polygons(list, margin);
         lift_letters(list, margin);
+        draw_words(list, pool, pool.bands());
         if (g_redraw_sprites) redraw_sprites(list, pool, pool.bands());
         build_triangles(list, s.disp3d, s.alpha_ref);
     }

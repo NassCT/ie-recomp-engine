@@ -44,11 +44,12 @@ class DisplayPageTest(unittest.TestCase):
         self.host = (SRC / "host.cpp").read_text(encoding="utf-8")
 
     def test_the_choices_left(self):
-        self.assertIn('filters = {"nearest", "lcd"}', self.ui)
-        self.assertIn('filters.push_back("redrawn")', self.ui)
-        for gone in ('"upscaler"', '"fxaa"', '"sharp"', '"fsr1"', "Performance benchmark"):
+        self.assertIn('"video", "filter", {"nearest", "lcd"}', self.ui)
+        self.assertIn('"video", "hd_textures"', self.ui)  # apart from the interface and the filter (owner, 2026-12-24)
+        self.assertIn('"video", "text_font", {"ds", "game_hd", "sharp"}', self.ui)
+        for gone in ('"upscaler"', '"fxaa"', '"redrawn"', '"original_hd"', '"fsr1"', "Performance benchmark"):
             self.assertNotIn(gone, self.ui)
-        self.assertIn('check_choice("filter", {"nearest", "lcd", "redrawn"}', self.host)
+        self.assertIn('check_choice("filter", {"nearest", "lcd"}', self.host)
         self.assertIn('check_choice("post_aa", {"off", "smaa"}', self.host)
         self.assertNotIn('check_choice("upscaler"', self.host)
 

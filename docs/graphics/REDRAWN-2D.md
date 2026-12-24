@@ -1,9 +1,9 @@
 # The 2D redrawn at a higher resolution
 
-`[video] filter = redrawn` (Pause › Display › **Screen filter** › *Redrawn*, 6 languages; `filter` stays `nearest`,
-but the interface **Original HD**, the start since 2026-12-24, draws the same way). Roadmap 4.9, IE1 and IE2, every cartridge: nothing in it depends on the game.
+`[video] hd_textures = true` (Pause › Display › **HD textures**, 6 languages; off by default: the outlines are guessed, and
+the owner does not want small faces changed unasked). It takes the place of the screen filter. Roadmap 4.9, IE1 and IE2, every cartridge: nothing in it depends on the game.
 
-The menus, frames, icons, sprites and letters of the DS are 256×192 pictures. The other values of the filter choose
+The menus, frames, icons, sprites and letters of the DS are 256×192 pictures. The values of the filter choose
 how those pixels are enlarged; this one draws the picture again. The outline of a letter or an icon is a staircase of
 pixels that stands for a line: the line is found and drawn at the size of the picture shown, with the exact part of
 each new pixel it covers. Flat colours, straight lines and the square corners of the frames do not change. Nothing is
@@ -34,18 +34,27 @@ same outlines, four times larger, once, and are kept with the decoded texture (`
 there is drawn or not, as in the game: the edge of a character is moved, never made translucent. This needs the 3D at ×2
 or more (Auto starts there); what the game reads back from the 3D (a capture) can then differ at an outline.
 
-With the interface **Original HD** (`[video] interface = original_hd`, [`NATIVE-SCREENS.md`](../features/NATIVE-SCREENS.md))
-this filter is always on, and the textures of the scenery and the models are drawn again the same way (`g_redraw_scenery`).
-**The game's text is not in the picture any more** (`text_hd_window`): the renderers put what is under a letter in its
+The textures of the scenery and the models are drawn again the same way (`g_redraw_scenery`).
+
+The text is another setting, **Game font** (`[video] text_font`, [`NATIVE-SCREENS.md`](../features/NATIVE-SCREENS.md)). Unless it is `ds`,
+**the game's text is not in the picture any more** (`text_hd_window`): the renderers put what is under a letter in its
 place and say where each one is, in which colours and what covers it (`gpu2d_window_letters`, `gpu3d_window_letters`);
-`window_text.cpp` then writes whole words over the window, at its resolution, in the font of the dialogues (Barlow Semi
-Condensed). A word starts and ends where the game's does, its capitals are as high, and it takes the brightness and the
-blending of the screen. A letter the game has partly drawn over is not one any more. A letter outside the font (Japanese),
-a mod's HD font and the letters without a character code stay in the picture, drawn as strokes with round ends
-(`own_strokes` in `text_hd.cpp`). The words that the game keeps as pictures (« Joueurs », the names of the techniques)
-are not text: they go through this filter. A picture taken from the game's memory (the bot's `shot`) does not have the
+`window_text.cpp` then draws them over the window, at its resolution, **in the game's own font**: the cartridge has it only
+as small bitmaps of strokes one pixel wide, and `traced_letter.cpp` makes lines of them, through the middle of their
+pixels, with the slopes and the curves evened out and the straight strokes and square corners kept. Each letter is where
+the game puts it. The small font has too few pixels to show its shapes: its letters are drawn as those of the large one.
+The dialogue box writes with the same letters. No letter is stored or shipped: they are traced from the player's cartridge.
+`sharp` (`text_hd_window_font`) writes in Barlow Semi Condensed instead, a word starting and ending where the game's does.
+A text takes the brightness and the blending of the screen. A letter the game has partly drawn over is not one any more.
+A mod's HD font stays in the picture.
+
+The words that are part of a picture (« Retour » on a button) are found by their shape in `word_pictures.inc`
+(`word_picture.cpp`, made with `tools/word_pictures.py`, IE1 and IE2 in French and IE1 in English) and drawn as lines in a
+larger copy of it. The grey dots that soften them on a DS go; an outline stays. The table has a number per word, nothing of
+the games. The 2D layers, and the words too thick, clipped or shaded, keep their pixels. The other words that the game keeps as pictures (the names
+of the techniques) go through this filter. A picture taken from the game's memory (the bot's `shot`) does not have the
 window's text; a screenshot (F12) does.
-Choosing it in the menu sets a 3D resolution of ×1 or ×2 to Auto: the DS draws its dialogue boxes, faces and letters with
+Turning HD textures on in the menu sets a 3D resolution of ×1 or ×2 to Auto: the DS draws its dialogue boxes, faces and letters with
 the 3D engine, and at ×2 there is no room for a smooth outline.
 Measured headless on IE2's deer park, with the software renderer: 13.5 ms a frame instead of 9.9 at 3D ×2, 34 instead
 of 27 at ×4.
@@ -71,5 +80,5 @@ other polygons do not change, 1 and 4 threads give the same picture.
 
 Measured headless on a shared 4-core machine at 3D ×2, processor time of all the threads: IE1, 8000 frames to a match,
 17 ms a frame instead of 11. IE2 in widescreen, 3950 frames, 23 ms on average from one frame to the next instead of 11.
-It is the start on a PC, with the 3D's resolution on Auto, which lowers it when the processor does not follow. Seen in both games (French cartridges), in
+With the 3D's resolution on Auto, it is lowered when the processor does not follow. Seen in both games (French cartridges), in
 a real window in widescreen too; not tried on a phone nor on a slow PC.

@@ -27,11 +27,11 @@ class NativeTeamTest(unittest.TestCase):
         for file in ("src/native_game.cpp", "src/native_team.cpp"):
             self.assertIn(file, cmake)
         config = (SRC / "config.cpp").read_text(encoding="utf-8")
-        self.assertEqual(config.count("\ninterface = original_hd\n"), 2)  # the English and the French settings file
+        self.assertEqual(config.count("\ninterface = original\n"), 2)  # the English and the French settings file
         self.assertIn("bool g_on = false;", (SRC / "native_game.cpp").read_text(encoding="utf-8"))
         self.assertIn("interface_setting() == Interface::New", HOST)
         # In the menus, where a game without a page is not offered ours.
-        self.assertIn('if (ours) values.push_back("native")', (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8"))
+        self.assertIn('if (native_pages_exist()) {', (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8"))
 
     def test_wired(self):
         self.assertIn("native_pages_install_hooks();", (SRC / "mods.cpp").read_text(encoding="utf-8"))

@@ -1591,18 +1591,27 @@ void apply_interpolation() {
     sound_set_native(native, g_app.config.get_bool("audio", "native_reverb"));
 }
 
-// [video] interface (Display page): the DS's own screens, the same ones redrawn, or the port's. The online game and the
-// phone (its on-screen buttons) keep the game's.
-enum class Interface { Original, OriginalHd, New };
+// [video] interface (Display page): the DS's own screens or the port's. The online game and the phone (its on-screen
+// buttons) keep the game's.
+enum class Interface { Original, New };
 
 Interface interface_setting() {
-    const std::string v = g_app.config.get("video", "interface");
-    return same_text(v, "original") ? Interface::Original : same_text(v, "native") ? Interface::New : Interface::OriginalHd;
+    return native_pages_exist() && same_text(g_app.config.get("video", "interface"), "native") ? Interface::New : Interface::Original;
+}
+
+// [video] text_font: what the letters of the DS's screens are written in. Our own screens have their fonts.
+// GameHd: the game's font, traced from the cartridge.
+enum class TextFont { Ds, GameHd, Sharp };
+
+TextFont text_font_setting() {
+    const std::string v = g_app.config.get("video", "text_font");
+    if (interface_setting() == Interface::New || same_text(v, "ds")) return TextFont::Ds;
+    return same_text(v, "sharp") ? TextFont::Sharp : TextFont::GameHd;
 }
 
 void apply_native_screens() {
     const bool asked = interface_setting() == Interface::New;
-    text_hd_own_strokes(interface_setting() == Interface::OriginalHd && !online_rules());
+    text_hd_own_strokes(text_font_setting() != TextFont::Ds && !online_rules());
     text_hd_names_own(asked && !online_rules());  // redrawn, the DS's keep their shape
     native_pages_enable(asked && !g_video.phone && !online_rules());
     // The match's display takes the place of the small screen of widescreen; everywhere else the DS's two screens stay.
@@ -1612,10 +1621,23 @@ void apply_native_screens() {
 
 int overlay_main();  // below
 
+// The PC's language when it is one of the project's six, else nothing (English stays).
+std::string pc_language() {
+    std::string found;
+    int count = 0;
+    if (SDL_Locale** list = SDL_GetPreferredLocales(&count)) {
+        const std::string first = count > 0 && list[0]->language ? list[0]->language : "";
+        for (const char* ours : {"en", "fr", "it", "ja", "es", "de"})
+            if (same_text(first, ours)) found = ours;
+        SDL_free(list);
+    }
+    return found;
+}
+
 // The phone, the online game, a second window and a replay keep the game's own dialogue box and field menu, and without
 // a window there is nothing to draw ours on.
 bool sharp_text() {
-    return !g_video.phone && !g_video.second_window && !online_rules() && interface_setting() == Interface::OriginalHd && !g_app.headless &&
+    return !g_video.phone && !g_video.second_window && !online_rules() && text_font_setting() != TextFont::Ds && !g_app.headless &&
            g_video.renderer && !g_replay.active;
 }
 
@@ -1628,6 +1650,7 @@ void apply_dialogue_box(bool jumped) {
     const bool ours = whole && interface_setting() == Interface::New && !g_app.headless && g_video.renderer && !g_replay.active;
     const bool sharp = sharp_text();
     text_hd_window(sharp);
+    text_hd_window_font(text_font_setting() == TextFont::Sharp);
     dialogue_view_frame(ours ? DialogueStyle::Ours : sharp ? DialogueStyle::Sharp : DialogueStyle::None, jumped);
     field_menu_frame(ours, whole, jumped);
     field_map_frame(ours && g_video.overlay && overlay_main() == 1);
@@ -4048,7 +4071,7 @@ void small_screen_tick(const uint32_t* pixels, size_t count) {
         const game::State::Dialogue& talk = shown.talk;
         const bool menu = shown.menu;
         if (talk.open && under(talk.text)) seen.covers = true;
-        if (talk.open && talk.choosing && under(talk.answers)) seen.covers = true, automatic |= interface_setting() == Interface::OriginalHd;
+        if (talk.open && talk.choosing && under(talk.answers)) seen.covers = true, automatic |= text_font_setting() != TextFont::Ds;
         // Ours are elsewhere than the DS's (where they were in the last picture): never hidden, wherever the player put it.
         if (g_dialogue.shown && talk.open && talk.choosing) {
             for (const SDL_FRect& answer : g_dialogue.answers)
@@ -7783,14 +7806,10 @@ void initial_window_size(int scale, int& w, int& h) {
     }
 }
 
-// The filter in use: the interface says whether the DS's screens are redrawn, ours leave the choice.
+// The filter in use: redrawn pictures ([video] hd_textures) take the place of the other two.
 Filter filter_setting() {
-    const std::string v = g_app.config.get("video", "filter");
-    const Interface screens = interface_setting();
-    if (screens == Interface::OriginalHd) return Filter::Redrawn;
-    if (same_text(v, "lcd")) return Filter::Lcd;
-    if (same_text(v, "redrawn") && screens == Interface::New) return Filter::Redrawn;
-    return Filter::Nearest;
+    if (g_app.config.get_bool("video", "hd_textures")) return Filter::Redrawn;
+    return same_text(g_app.config.get("video", "filter"), "lcd") ? Filter::Lcd : Filter::Nearest;
 }
 
 PostAa post_aa_setting(const std::string& v) { return same_text(v, "smaa") ? PostAa::Smaa : PostAa::Off; }
@@ -7979,7 +7998,7 @@ void apply_video_settings() {
     }
     g_video.filter = filter_setting();
     gpu2d_set_redraw(g_video.filter == Filter::Redrawn);
-    gpu3d_set_redraw_scenery(interface_setting() == Interface::OriginalHd);
+    gpu3d_set_redraw_scenery(filter_setting() == Filter::Redrawn);
     for (SDL_Texture* tex : g_video.screen) {
         if (tex) SDL_SetTextureScaleMode(tex, kScreenSampling);
     }
@@ -8390,7 +8409,7 @@ void preview_size(int which, int& w, int& h) {
 std::string preview_look() {
     const Config& cfg = g_app.config;
     std::string look;
-    for (const char* key : {"renderer", "supersampling", "smooth_textures", "filter", "interface", "post_aa"}) look += cfg.get("video", key) + "|";
+    for (const char* key : {"renderer", "supersampling", "smooth_textures", "filter", "hd_textures", "interface", "text_font", "post_aa"}) look += cfg.get("video", key) + "|";
     for (const char* key : {"color_filter", "color_strength", "reduce_flashes"}) look += cfg.get("accessibility", key) + "|";
     look += std::to_string(g_app.res_auto ? g_app.res.scale() : configured_3d_scale(cfg)) + "|" + native3d::refusal();
     return look;
@@ -8402,6 +8421,7 @@ bool preview_draw_frame() {
     since = SDL_GetTicksNS();
     native3d::measure_next();
     text_hd_window(sharp_text());
+    text_hd_window_font(text_font_setting() == TextFont::Sharp);
     if (!gpu3d_draw_again() && gpu2d_shows_3d()) return false;
     const bool shown = gpu2d_show_again([](const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom,
                                            int bottom_scale, int bottom_margin) {
@@ -10237,15 +10257,28 @@ bool host_init() {
     g_app.env_scale = env_number("NTR_SCALE") > 0;
     g_app.env_scale_3d = env_number("NTR_3D_SCALE") > 0;
     if (config_env || !headless) {
-        if (!config_load(g_app.config_path, g_app.config) && !headless) config_write_default(g_app.config_path);
+        if (!config_load(g_app.config_path, g_app.config) && !headless) {
+            config_write_default(g_app.config_path);
+            // The very first start without the launcher (which chooses the language, and gives its data folder): the PC's.
+            if (const std::string pc = config_env || SDL_getenv("NTR_DATA_DIR") ? std::string() : pc_language(); !pc.empty()) {
+                g_app.config.set("ui", "language", pc);
+                config_save(g_app.config_path, g_app.config);
+            }
+        }
     } else {
         config_load("", g_app.config);  // defaults only
     }
     // Replaces the settings file's choice; the menu then changes it as usual.
     if (const char* env = std::getenv("NTR_INTERFACE")) {
-        g_app.config.set("video", "interface", same_text(env, "new") ? "native" : env);
-    } else if (const Config::Entry* screens = g_app.config.find("video", "interface"); headless && !(screens && screens->line)) {
-        g_app.config.set("video", "interface", "original");  // a scripted run reads the game's own screens
+        g_app.config.set("video", "interface", same_text(env, "new") || same_text(env, "native") ? "native" : "original");
+        const bool ds = same_text(env, "original");
+        g_app.config.set("video", "text_font", ds ? "ds" : "game_hd");  // original_hd: the DS's screens and font, sharp
+        if (ds) g_app.config.set("video", "hd_textures", "false");
+    } else if (headless) {  // a scripted run reads the game's own screens
+        for (const auto& [key, value] : {std::pair{"interface", "original"}, std::pair{"text_font", "ds"}}) {
+            const Config::Entry* chosen = g_app.config.find("video", key);
+            if (!chosen || !chosen->line) g_app.config.set("video", key, value);
+        }
     }
     apply_native_screens();
     const Config& cfg = g_app.config;
@@ -10268,7 +10301,7 @@ bool host_init() {
     frame_dump_start();
     if (headless) {
         gpu2d_set_redraw(filter_setting() == Filter::Redrawn);
-        gpu3d_set_redraw_scenery(interface_setting() == Interface::OriginalHd);
+        gpu3d_set_redraw_scenery(filter_setting() == Filter::Redrawn);
         native3d::configure(nullptr, "software", cfg.get("video", "supersampling"));
         if (benchmark_flag_enabled(std::getenv("NTR_BENCHMARK"), g_app.command_line)) {
             start_benchmark(BenchmarkConfig::from_env());
@@ -10318,8 +10351,9 @@ bool host_init() {
         return false;
     }
     NTR_LOG("[host] renderer: %s\n", g_video.renderer_name.c_str());
-    check_choice("interface", {"original", "original_hd", "native"}, "is not original, original_hd or native");
-    check_choice("filter", {"nearest", "lcd", "redrawn"}, "is not nearest, lcd or redrawn");
+    check_choice("interface", {"original", "native"}, "is not original or native");
+    check_choice("text_font", {"ds", "game_hd", "sharp"}, "is not ds, game_hd or sharp");
+    check_choice("filter", {"nearest", "lcd"}, "is not nearest or lcd");
     check_choice("vsync", {"auto", "on", "off"}, "is not auto, on or off");
     check_choice("fps_cap", {"60", "30"}, "is not 60 or 30");
     check_choice("post_aa", {"off", "smaa"}, "is not off or smaa");

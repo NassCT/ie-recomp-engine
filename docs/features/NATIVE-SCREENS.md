@@ -6,22 +6,29 @@ index**, the **blog**, the **shirts**, the **shops**, the **training spots**, th
 techniques** of IE2 (European cartridges).
 
 Whose screens the game shows is the player's choice (owner, 2026-12-24): Pause › Display › **Game interface**, at once and
-without a restart (`interface` under `[video]` in the game's settings file, `original_hd` by default since the owner's test of 2026-12-24; our own screens are put aside, not removed).
+without a restart (`interface` under `[video]` in the game's settings file, `original` by default since the owner's test of 2026-12-24; our own screens are put aside, not removed).
 
 | Choice | Value | What it shows |
 |---|---|---|
-| Original | `original` | the DS's own dialogues, menus and pages, in its pixels (or behind the lines of its screen) |
-| Original HD | `original_hd` | the same ones, at the same places: the text in a real font at the window's resolution, the dialogue box drawn again; the other frames, pictures, characters and the textures of the scenery with smooth outlines ([`REDRAWN-2D.md`](../graphics/REDRAWN-2D.md)) |
+| Original | `original` | the DS's own dialogues, menus and pages, in its pixels (or behind the lines of its screen); its text in the DS's letters, in the same ones drawn as lines, or in a sharp font |
 | New | `native` | our dialogue box, map card, menu, match display and the pages below |
 
-The rest of the port is there with all three: controls, mouse, wide screen, pause menu (its Team tab opens the DS's menu),
-quick saves, rewind, text speed. Nothing of the choice is in the game's save. A game without pages of ours offers the first
-two. The phone and the online game keep the DS's screens. The environment variable `NTR_INTERFACE=original`,
-`original_hd` or `native` (`new` too) replaces the file's choice as the game starts; a run without a window or a settings file of its own
-reads the DS's. `native_screens`, the switch this one replaced, is forgotten when a file has it.
-A file that says `new`, written whether chosen or not while our screens were the start, or that says nothing, is read as
-`original_hd`, with a 3D resolution of ×2 (the old start) turned to Auto; as `original` for a phone, the LCD filter or a 3D
-at ×1, which Original HD would take away. In the first two choices our dialogue box, menu, map card, match display and pages
+The text of the DS's screens has its own setting beside it, **Game font** (`text_font`): `game_hd` (« Original HD »),
+the start, writes it in the game's own font traced from the cartridge, at the window's resolution, and draws the dialogue
+box to match; `ds` keeps the DS's letters; `sharp` is another font (Barlow). Pictures and textures redrawn with smooth
+outlines are a third setting, **HD textures** (`hd_textures`, off by default, [`REDRAWN-2D.md`](../graphics/REDRAWN-2D.md)).
+The three were one choice, « Original HD » (`original_hd`), for a day; the owner asked for them apart on 2026-12-24.
+
+The rest of the port is there with both: controls, mouse, wide screen, pause menu (its Team tab opens the DS's menu),
+quick saves, rewind, text speed. Nothing of the choice is in the game's save. A game without pages of ours offers only the
+font. The phone and the online game keep the DS's screens. The environment variable `NTR_INTERFACE=original` (the DS's
+letters and pictures), `original_hd` (the same screens in `game_hd`) or `native` (`new` too) replaces the file's choice as the game
+starts; a run without a window or a settings file of its own reads the DS's.
+
+Older files (`migrate_display` in `config.cpp`): `original_hd`, `new` and a file without the setting become `original` with
+`game_hd` and the game's own pictures; `original` keeps the DS's letters, and so do the phone, the DS grid and a 3D at
+×1 where nothing was chosen; `filter = redrawn` becomes `hd_textures = true`. `native_screens` is forgotten.
+With the DS's screens our dialogue box, menu, map card, match display and pages
 never show; what stays over the game is what has its own switch in Pause › General (achievement notices, match statistics,
 speedrun timer), and with the keyboard or gamepad the marker, the framed command and the small list of keys in a match.
 

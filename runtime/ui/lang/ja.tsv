@@ -259,7 +259,6 @@ Pixel-perfect scaling	ピクセルパーフェクト拡大
 Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest.	整数倍だけで拡大し、すべてのピクセルを同じ大きさにします。残りは黒い帯になります。
 Screen filter	画面フィルター
 Pixels	ピクセル
-Redrawn	描き直し
 Smooth 3D	なめらかな 3D
 Adds in-between pictures so the 3D moves at your screen's refresh rate (60, 120, 144 Hz) instead of 30 times a second, a moment later. Needs a 3D resolution above DS original.	中間フレームを加えて、3D を毎秒30回ではなく画面のリフレッシュレート（60、120、144 Hz）で動かします（わずかに遅れます）。3D 解像度が DSオリジナルより上のときだけ。
 Texture smoothing	テクスチャスムージング
@@ -863,8 +862,6 @@ How sharp the 3D is. A larger size asks more of your PC; Auto takes the largest 
 Both draw the same picture: the processor works on every PC, the graphics card keeps the large sizes smooth (being tested).	どちらも同じ絵を描きます。プロセッサーはどのPCでも動き、グラフィックカードは大きいサイズでもなめらかに動きます（テスト中）。
 Needs a 3D resolution above DS original.	DSオリジナルより高い3D解像度が必要です。
 Blends the pixels of the faces, shirts and grounds of the 3D instead of showing them.	3Dの顔、ユニフォーム、地面のピクセルを見せずに、ぼかしてなじませます。
-Redrawn leaves out the screen that shows 3D while the graphics card draws it.	グラフィックカードが3Dを描いている間、「描き直し」は3Dのある画面には効きません。
-Pixels shows the DS's own, DS grid adds the lines of its screen, Redrawn draws the menus and the letters again with smooth outlines.	ピクセルはDSのまま、DSグリッドはDSの画面の線を加え、描き直しはメニューと文字の輪郭をなめらかに描き直します。
 DS grid	DSグリッド
 ADVANCED	詳細
 PREVIEW	プレビュー
@@ -1296,12 +1293,8 @@ This player has no technique to pass on.	つたえるわざがない。
 Teach %s to %s for %d points? They will forget %s.	%sを%sに%dポイントでおしえる？ %sはわすれてしまう。
 Teach %s to %s for %d points?	%sを%sに%dポイントでおしえる？
 Original	オリジナル
-Original HD	オリジナルHD
 Game interface	ゲームの画面
 New interface	新しい画面
-Original: the DS's screens. Original HD: the same ones, smoothed. New: our own screens. Change at any time, your game stays the same.	オリジナル：DSの画面。オリジナルHD：同じ画面をなめらかに。新しい画面：オリジナルのDS画面とは別の、新しいデザイン。いつでも変えられ、ゲームの内容は変わりません。
-Original: the DS's screens. Original HD: the same ones, smoothed. Change at any time, your game stays the same.	オリジナル：DSの画面。オリジナルHD：同じ画面をなめらかに。いつでも変えられ、ゲームの内容は変わりません。
-Original HD always draws the menus and the letters again with smooth outlines.	オリジナルHDはいつもメニューと文字をなめらかに描き直します。
 Pixels shows the DS's own, DS grid adds the lines of its screen.	ピクセルはDSのまま、DSグリッドは画面の線を加えます。
 With you and in challenges	いっしょにあるく・バトルの4人
 The rest of the team	のこりのメンバー
@@ -1316,4 +1309,14 @@ Run away	にげる
 Challenge won!	チャレンジクリア！
 Challenge lost	チャレンジ失敗
 Only the team's players swap here.	ここではチームの選手だけ入れ替えられます。
+Original: the DS's screens. New: our own screens. Change at any time, your game stays the same.	オリジナル：DSの画面。新しい画面：オリジナルのDS画面とは別の画面。いつでも変えられ、ゲームの内容は変わりません。
+Game font	ゲームの文字
+The new interface has its own font.	新しい画面には専用の文字があります。
+Sharp	くっきり
+HD textures	HDテクスチャ
+Leaves out the menus and icons of the screen that shows 3D while the graphics card draws it.	グラフィックカードが3Dを描いている間、3Dのある画面のメニューとアイコンには効きません。
+Draws the pictures and textures again with smooth outlines. They are guessed: small faces change.	絵とテクスチャの輪郭をなめらかに描き直します。元のデータにない線なので、小さな顔は変わります。
+Not used while HD textures is on.	HDテクスチャがオンの間は効きません。
 Choose where to send the ball	ボールをける場所を選ぼう
+Original: the DS's letters. Original HD: the same ones, sharp at your screen's resolution. Sharp: another font, simpler.	オリジナル：DSの文字。オリジナルHD：同じ文字を画面の解像度でくっきり。くっきり：もっとシンプルな別の文字。
+Original HD	オリジナルHD

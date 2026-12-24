@@ -106,7 +106,7 @@ the host's queue (late frames, the silence refill above), not from the mixer or 
 ## Automatic 3D resolution
 
 `[video] resolution_3d = auto` (« Auto », first in the menu's list; the default on a PC since
-Original HD is, 2026-12-24: at ×2 its outlines have no room; an option before) picks, while the game runs, the highest 3D resolution the processor keeps at full speed,
+2026-12-24: at ×1 the sharp font has no room for the letters the 3D engine draws; an option before) picks, while the game runs, the highest 3D resolution the processor keeps at full speed,
 from ×1 to ×8. The pause menu shows the scale it chose in small (« Auto ×3 »), and the log says each change
 (`[video] 3D resolution (auto): x2 -> x3 (a frame's work ... ms, ... ms of it at the 3D resolution ...)`).
 

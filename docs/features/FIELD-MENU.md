@@ -2,7 +2,7 @@
 
 The menu of the X button on one page, and a « Menu » button in place of the bag, drawn by us over the window. IE1 and
 IE2, European cartridges. It is also the first tab of the pause menu (`PAUSE-TABS.md`). Only with the interface **New** (Pause ›
-Display › Game interface, `NATIVE-SCREENS.md`); Original and Original HD keep the game's own bag and menu. Colours, corners and slant are in
+Display › Game interface, `NATIVE-SCREENS.md`); the DS's screens keep the game's own bag and menu. Colours, corners and slant are in
 `runtime/ui/theme.h`, shared with the other screens drawn by us. A
 screenshot of the field has neither the bag nor the button.
 

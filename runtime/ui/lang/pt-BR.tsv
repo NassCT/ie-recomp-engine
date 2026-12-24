@@ -15,7 +15,6 @@ Switch player
 Back to the match	
 Replay	
 Left	Esquerda
-Middle	
 Right	Direita
 Story mode	Modo história
 In a match	Em uma partida
@@ -270,35 +269,15 @@ Hybrid	Híbrida
 The top and bottom screens trade places (F4 during the game).	As telas de cima e de baixo trocam de lugar (F4 durante o jogo).
 Pixel-perfect scaling	Escala de pixels exata
 Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest.	Amplia só por múltiplos inteiros, para que todos os pixels tenham o mesmo tamanho; faixas pretas preenchem o resto.
-Small screen	Tela pequena
-Where the small screen sits over the large one.	Onde a tela pequena fica sobre a grande.
-Small screen size	Tamanho da tela pequena
-Its height, as a share of the window's height.	A altura dela, como parte da altura da janela.
 In widescreen mode, hold the right click to place the small screen where you want, use the wheel over it to change its size, and double right-click to put it back at its default place and size.	No modo Widescreen, segure o botão direito para posicionar a tela pequena onde quiser, gire a roda sobre ela para mudar o tamanho e dê um clique duplo com o botão direito para voltar ao lugar e ao tamanho padrão.
-Side of the small screens	Lado das telas pequenas
-In Hybrid, the side of the window where the two small screens go.	Na disposição Híbrida, o lado da janela onde ficam as duas telas pequenas.
 Window size	Tamanho da janela
 The window's size in multiples of the DS screens: ×2 is twice their size.	O tamanho da janela em múltiplos das telas do DS: ×2 é o dobro do tamanho delas.
 PICTURE	IMAGEM
 3D resolution	Resolução 3D
-How detailed the 3D is. DS original draws it at the DS's own size, 256 × 192 per screen; every other choice is that size times the small number. Auto picks, while you play, the highest one your processor keeps at full speed (up to ×8). Above 1024 × 768 it needs a processor with several cores.	O nível de detalhe do 3D. Original do DS desenha no tamanho do próprio DS, 256 × 192 por tela; as outras opções são esse tamanho multiplicado pelo número pequeno. Auto escolhe, enquanto você joga, a maior que seu processador mantém em velocidade total (até ×8). Acima de 1024 × 768, é preciso um processador com vários núcleos.
-Measuring ×%d (%d/%d): warming up (%d%%). Resume the game to continue.	
-Measuring ×%d (%d/%d): %d%%. Resume the game to continue.	
 Stop	
-Performance benchmark	
-Recommended 3D resolution: ×%d (no 3D frames observed: run during a 3D scene for full accuracy).	
-Recommended 3D resolution: ×%d (average %.1f ms, p95 %.1f ms).	
-Apply ×%d	
-Run again	
-Run benchmark	
-Measures 3D resolutions from ×1 to ×4 over about a minute during gameplay and recommends the highest smooth setting for your PC.	
 Screen filter	Filtro de tela
-Not used while Upscaling (FSR 1) is on.	Não é usado enquanto o Upscaling (FSR 1) está ativado.
-How the picture is enlarged: Pixels keeps hard square pixels, Soft blurs them slightly, Sharp keeps them crisp and even at any size, LCD adds the DS screen's grid, Redrawn draws the menus, icons and letters again with smooth outlines.	Como a imagem é ampliada: Pixels mantém os pixels quadrados e duros, Suave os desfoca um pouco, Nítido os mantém definidos e uniformes em qualquer tamanho, LCD adiciona a grade da tela do DS, Redesenhado desenha de novo os menus, ícones e letras com contornos lisos.
 Pixels	Pixels
-Soft	Suave
 Sharp	Nítido
-Redrawn	Redesenhado
 Frame rate	Taxa de quadros
 How many pictures per second the window shows. 30 fps shows every second frame while the game, its sound and its controls keep running at full speed: useful with frame generation tools (such as Lossless Scaling) to double 30 to 60 fps.	Quantas imagens por segundo a janela mostra. Em 30 fps, ela mostra um quadro sim, outro não, enquanto o jogo, o som e os controles continuam na velocidade normal: útil com ferramentas de geração de quadros (como o Lossless Scaling), para dobrar de 30 para 60 fps.
 60 fps	60 fps
@@ -307,15 +286,9 @@ Smooth 3D	3D fluido
 Not used while Frame rate is set to 30 fps.	Não é usado enquanto a Taxa de quadros estiver em 30 fps.
 Adds in-between pictures so the 3D moves at your screen's refresh rate (60, 120, 144 Hz) instead of 30 times a second, a moment later. Needs a 3D resolution above DS original.	Adiciona imagens intermediárias para o 3D se mover na frequência da sua tela (60, 120, 144 Hz) em vez de 30 vezes por segundo, com um atraso mínimo. Precisa de uma resolução 3D acima de Original do DS.
 Texture smoothing	Suavização de texturas
-Blends the pixels of the pictures on the 3D, which the DS did not do. Needs a 3D resolution above DS original.	Mistura os pixels das imagens aplicadas ao 3D, o que o DS não fazia. Precisa de uma resolução 3D acima de Original do DS.
-GRAPHICS CARD	PLACA DE VÍDEO
 How the game shows its picture through your graphics card; Auto picks Direct3D 12 or Vulkan when it can. Used when the game starts.	Como o jogo mostra a imagem por meio da sua placa de vídeo; Auto escolhe Direct3D 12 ou Vulkan quando possível. Aplicado quando o jogo inicia.
 Renderer	Renderizador
 Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.	Precisa de Direct3D 12 ou Vulkan: escolha um deles em Renderizador e inicie o jogo de novo.
-Edge smoothing (anti-aliasing)	Suavização de bordas (anti-aliasing)
-Removes jagged edges. SMAA is sharper, FXAA is lighter on the GPU.	Remove o serrilhado das bordas. SMAA é mais nítido, FXAA pesa menos na GPU.
-Upscaling (FSR 1)	Upscaling (FSR 1)
-AMD FSR 1: upscales a lower resolution to your window; faster, slightly softer.	AMD FSR 1: amplia uma resolução menor até o tamanho da sua janela; mais rápido, um pouco menos nítido.
 SOUND	SOM
 Volume	Volume
 The sound is muted.	O som está desativado.
@@ -711,12 +684,8 @@ Trade completed
 Trade cancelled	
 3D drawn by	
 Your graphics card or its driver could not do it: the processor draws the 3D. The game's log says why.	
-The graphics card draws the 3D sharper and leaves the processor free (being tested). When it cannot, the processor takes over by itself.	
 Processor	
 Graphics card (test)	
-Supersampling	
-True anti-aliasing: the 3D is drawn 2, 3 or 4 times finer each way, then averaged. The most work for the graphics card.	
-True anti-aliasing. Only when the graphics card draws the 3D.	
 To do in a scene with 3D (a town, a match): draws it with the processor and with the graphics card, and notes the times and the differences. The game stands still for some fifteen seconds, then keep playing for ten. The result is copied, ready to paste in a message, and kept in a file.	
 Move a player	
 Team info	
@@ -945,8 +914,6 @@ How sharp the 3D is. A larger size asks more of your PC; Auto takes the largest 
 Both draw the same picture: the processor works on every PC, the graphics card keeps the large sizes smooth (being tested).	
 Needs a 3D resolution above DS original.	
 Blends the pixels of the faces, shirts and grounds of the 3D instead of showing them.	
-Redrawn leaves out the screen that shows 3D while the graphics card draws it.	
-Pixels shows the DS's own, DS grid adds the lines of its screen, Redrawn draws the menus and the letters again with smooth outlines.	
 DS grid	
 ADVANCED	
 PREVIEW	
@@ -962,7 +929,6 @@ Before
 Now	
 This cartridge cannot be played online yet. Your own game is untouched: start it in Solo.	
 Run the test	
-This game has none yet: for now, only the French versions of Inazuma Eleven 1 and 2 do.	
 Usual	
 Position	
 Element	
@@ -1379,12 +1345,8 @@ This player has no technique to pass on.
 Teach %s to %s for %d points? They will forget %s.	
 Teach %s to %s for %d points?	
 Original	
-Original HD	
 Game interface	
 New interface	
-Original: the DS's screens. Original HD: the same ones, smoothed. New: our own screens. Change at any time, your game stays the same.	
-Original: the DS's screens. Original HD: the same ones, smoothed. Change at any time, your game stays the same.	
-Original HD always draws the menus and the letters again with smooth outlines.	
 Pixels shows the DS's own, DS grid adds the lines of its screen.	
 With you and in challenges	
 The rest of the team	
@@ -1398,4 +1360,13 @@ Run away
 Challenge won!	
 Challenge lost	
 Only the team's players swap here.	
+Original: the DS's screens. New: our own screens. Change at any time, your game stays the same.	
+Game font	
+The new interface has its own font.	
+HD textures	
+Leaves out the menus and icons of the screen that shows 3D while the graphics card draws it.	
+Draws the pictures and textures again with smooth outlines. They are guessed: small faces change.	
+Not used while HD textures is on.	
 Choose where to send the ball	
+Original: the DS's letters. Original HD: the same ones, sharp at your screen's resolution. Sharp: another font, simpler.	
+Original HD	

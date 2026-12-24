@@ -12,7 +12,7 @@ SDL_Texture* dialogue_texture(SDL_Renderer* renderer, const DialoguePicture& p) 
     if (!t) return nullptr;
     SDL_UpdateTexture(t, nullptr, p.rgba.data(), p.w * 4);
     SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
-    SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR);
+    SDL_SetTextureScaleMode(t, p.zoom > 1 ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
     return t;
 }
 
@@ -136,9 +136,36 @@ bool dialogue_ball(const DialogueSharp& s, const DialoguePiece& p) {
     return true;
 }
 
+void dialogue_game_letter(const DialogueSharp& s, SDL_Renderer* renderer, const TracedLetter& of, float x, float y, float size, float bold, ImU32 c) {
+    const window_text::Letter l = window_text::letter(renderer, of, size * s.k, bold);
+    if (!l.picture) return;
+    const ImVec2 at = s.to(x, y), lo(std::round(at.x - l.x), std::round(at.y - l.y));
+    s.dl->AddImage(ImTextureRef(l.picture), lo, ImVec2(lo.x + l.w, lo.y + l.h), ImVec2(0, 0), ImVec2(1, 1), c);
+}
+
+// Text in the game's own font (text_game_letter), its first letter's bitmap at x, y, in DS pixels `size` times larger.
+// False when a letter is not known. The width goes to `wide`; without a colour nothing is drawn.
+bool dialogue_game_text(const DialogueSharp& s, SDL_Renderer* renderer, const std::string& text, float x, float y, float size, float bold, ImU32 c, float* wide = nullptr) {
+    float pen = 0;
+    for (const char *at = text.c_str(), *end = at + text.size(); at < end;) {
+        unsigned int code = 0;
+        at += std::max(1, ImTextCharFromUtf8(&code, at, end));
+        if (code == ' ') {
+            pen += 4 * size;
+            continue;
+        }
+        const TracedLetter* letter = text_game_letter(code);
+        if (!letter) return false;
+        if (c) dialogue_game_letter(s, renderer, *letter, x + pen - float(letter->left) * size, y, size, bold, c);
+        pen += (float(letter->right - letter->left + 2) + bold) * size;
+    }
+    if (wide) *wide = pen - size;
+    return true;
+}
+
 // The orange buttons of « Oui » and « Non », the chosen one in its white edge: the game's picture is redrawn when its
 // words are known (80 x 24 pixels a button).
-void dialogue_buttons(const DialogueSharp& s, const DialogueView& view, const DialoguePiece& p) {
+void dialogue_buttons(const DialogueSharp& s, SDL_Renderer* renderer, const DialogueView& view, const DialoguePiece& p) {
     const ImU32 maroon = rgba(132, 41, 16), brown = rgba(181, 74, 8), orange = rgba(239, 115, 0), bright = rgba(239, 148, 0);
     const float row = (p.y1 - p.y0) / float(view.answers.size());
     const auto box = [&](float x0, float y0, float x1, float y1, float round, ImU32 c) { s.dl->AddRectFilled(s.to(x0, y0), s.to(x1, y1), c, round * s.k); };
@@ -169,6 +196,13 @@ void dialogue_buttons(const DialogueSharp& s, const DialogueView& view, const Di
                 box(side, top, side + large, top + large, 1.2f, brown);
                 box(side + 2, top + 2, side + large - 2, top + large - 2, 0.2f, orange);
             }
+            float wide = 0;
+            if (dialogue_game_text(s, renderer, view.answers[i], 0, 0, 1, 0.3f, 0, &wide)) {
+                const float size = std::min(1.0f, (x1 - 6 - side - large) / wide), left = side + large + (x1 - 6 - side - large - wide * size) / 2;
+                dialogue_game_text(s, renderer, view.answers[i], left - 0.7f, middle - 6.2f * size - 0.4f, size, 0.3f, chosen ? brown : maroon);
+                dialogue_game_text(s, renderer, view.answers[i], left, middle - 6.2f * size, size, 0.3f, IM_COL32_WHITE);
+                continue;
+            }
             const char* text = view.answers[i].c_str();
             const float x = s.to(side + large, 0).x, room = s.to(x1 - 6, 0).x - x, y = s.to(0, middle).y, css = 13 * s.k / g_u;
             kit_text(s.dl, g_fonts.bold, css, x - 0.7f * s.k, y - 0.5f * s.k, chosen ? brown : maroon, text, room, 0.5f);
@@ -179,7 +213,18 @@ void dialogue_buttons(const DialogueSharp& s, const DialogueView& view, const Di
 
 // The words of a page where the game puts them: each word begins at its own place and takes the same width, so a row
 // ends where the game ends it.
-void dialogue_words(const DialogueSharp& s, const DialogueView& view) {
+void dialogue_words(const DialogueSharp& s, SDL_Renderer* renderer, const DialogueView& view) {
+    int shown = 0;
+    bool known = true;
+    for (const auto& row : view.rows)
+        for (const DialogueLetter& l : row) known = known && (l.c == ' ' || text_game_letter(l.c));
+    if (known) {
+        for (const auto& row : view.rows)
+            for (const DialogueLetter& l : row)
+                if (shown++ < view.shown && l.c != ' ')
+                    dialogue_game_letter(s, renderer, *text_game_letter(l.c), view.text_x + l.x, view.text_y + l.y, 1, 0, dialogue_ink(l.rgb));
+        return;
+    }
     ImFont* font = g_fonts.text;
     const float px = 13.6f * s.k;  // capital letters as tall as the game's, 8 pixels
     int before = 0;
@@ -232,7 +277,11 @@ void dialogue_sharp(Config& config, SDL_Renderer* renderer, const DialogueView& 
         for (const DialoguePiece& p : view.pieces) {
             if (p.kind != kind) continue;
             if (kind == DialoguePiece::Letters) {
-                if (!std::exchange(words, true)) dialogue_words(s, view);
+                if (!std::exchange(words, true)) dialogue_words(s, renderer, view);
+            } else if (kind == DialoguePiece::Name && !view.name.empty() &&
+                       dialogue_game_text(s, renderer, view.name, 0, 0, 0.82f, 0.18f, 0) &&  // every letter known
+                       dialogue_game_text(s, renderer, view.name, p.x0 + 0.4f, p.y0 + 4.6f - 6 * 0.82f, 0.82f, 0.18f, IM_COL32_WHITE)) {
+                continue;
             } else if (kind == DialoguePiece::Name && !view.name.empty()) {
                 kit_text(dl, g_fonts.bold, 7.6f * s.k / g_u, s.to(p.x0, 0).x, s.to(0, p.y0 + 4.6f).y, IM_COL32_WHITE, view.name.c_str(), 48 * s.k);
             } else if (!p.picture) {
@@ -240,7 +289,7 @@ void dialogue_sharp(Config& config, SDL_Renderer* renderer, const DialogueView& 
             } else if (kind == DialoguePiece::Tab) {
                 dialogue_tab(s, p);
             } else if (kind == DialoguePiece::Answers && !view.answers.empty()) {
-                if (!std::exchange(buttons, true)) dialogue_buttons(s, view, p);
+                if (!std::exchange(buttons, true)) dialogue_buttons(s, renderer, view, p);
             } else if (kind == DialoguePiece::Arrow && dialogue_ball(s, p)) {
                 continue;
             } else if (SDL_Texture* t = dialogue_texture(renderer, *p.picture)) {

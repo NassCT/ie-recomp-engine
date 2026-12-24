@@ -20,7 +20,7 @@
 // (text_hd.cpp). The enlarged picture draws them from the HD glyph, in the colors the native
 // pixels of the same letter have on that line.
 //
-// Redrawn 2D ([video] filter = redrawn, art2d.h): the layers of every line are kept apart, and at VBlank the
+// Redrawn 2D ([video] hd_textures, art2d.h): the layers of every line are kept apart, and at VBlank the
 // pixels whose outline is a step are drawn again over the enlarged picture, with the line in its place, the
 // layers and the color effects put together as the line did.
 //

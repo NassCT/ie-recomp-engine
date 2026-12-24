@@ -46,6 +46,7 @@
 #include "game_files.h"
 #include "game_text.h"
 #include "runtime.h"
+#include "traced_letter.h"
 #include "../ui/fonts_embedded.h"
 
 #define STB_TRUETYPE_IMPLEMENTATION
@@ -270,6 +271,7 @@ struct StrokeGlyph : HdGlyph {
     bool plain = false;   // strokes too thick: the game's own pixels
     uint8_t left = 1, right = 0, top = 0, bottom = 0, cap = 0, base = 0;
     uint16_t ink[WindowGlyph::kCell] = {};  // by row
+    TracedLetter traced;  // empty when plain
 };
 
 struct HdFont {
@@ -568,6 +570,26 @@ const stbtt_fontinfo* window_font(bool bold) {
     return ok ? &font[bold] : nullptr;
 }
 
+// The large font of the game, once it has drawn a letter: the small ones are drawn as its letters, whose bitmaps have the
+// room to show what they are.
+uint32_t g_large_font = 0;
+constexpr int kLargeCell = 11;
+
+TextGlyph large_glyph(char32_t c) {
+    TextGlyph g{};
+    if (!g_large_font || !c) return g;
+    const FontMap& map = font_map(g_large_font);
+    const auto at = std::find(map.chars.begin(), map.chars.end(), c);
+    if (at == map.chars.end()) return g;
+    g.cell_w = rd8(g_large_font), g.cell_h = rd8(g_large_font + 1), g.bpp = rd8(g_large_font + 6);
+    g.bitmap = g_large_font + 8 + uint32_t(at - map.chars.begin()) * rd16(g_large_font + 2);
+    return g;
+}
+
+TracedLetter trace_glyph(const TextGlyph& g) {
+    return trace_letter(g.cell_w, g.cell_h, [&](int x, int y) { return bitmap_value(g.bitmap, g.cell_w, g.bpp, x, y) == 1; });
+}
+
 std::unique_ptr<StrokeGlyph> stroke_letter(const TextGlyph& g, char32_t c, const FontMap& map) {
     auto out = std::make_unique<StrokeGlyph>();
     if (HdGlyph* strokes = own_strokes(g)) {
@@ -585,6 +607,17 @@ std::unique_ptr<StrokeGlyph> stroke_letter(const TextGlyph& g, char32_t c, const
             for (int x = 0; x < g.cell_w; ++x)
                 if (bitmap_value(g.bitmap, g.cell_w, g.bpp, x, y) == 1) out->ink[y] |= uint16_t(1u << x);
     }
+    if (!out->plain) {
+        const TextGlyph large = g.cell_h < kLargeCell ? large_glyph(c) : TextGlyph{};
+        out->traced = trace_glyph(large.bitmap ? large : g);
+        if (large.bitmap) {
+            const InkBox ink = measure_ink(g);
+            out->traced = fit_letter(out->traced, ink.left, ink.top, ink.right, ink.bottom);
+        }
+        if (g.cell_h < kLargeCell) out->traced.radius = 0.43f;
+        const InkBox ink = measure_ink(g);
+        if (ink.left >= 0) out->left = uint8_t(ink.left), out->right = uint8_t(ink.right), out->top = uint8_t(ink.top), out->bottom = uint8_t(ink.bottom);
+    }
     if (out->plain && !out->c) return nullptr;
     return out;
 }
@@ -592,6 +625,7 @@ std::unique_ptr<StrokeGlyph> stroke_letter(const TextGlyph& g, char32_t c, const
 // By character and shape, never freed: a renderer may still read them. Null for a letter own_strokes() leaves alone.
 std::unordered_map<uint64_t, std::unique_ptr<StrokeGlyph>> g_stroke_letters;
 std::atomic<bool> g_window{false};  // text_hd_window
+std::atomic<bool> g_window_sharp{false};  // text_hd_window_font
 
 // Builds the HD version of a letter just drawn, once per glyph. Runs on the CPU thread; the
 // 2D and 3D engines only read the result.
@@ -605,8 +639,9 @@ void prepare(TextGlyph& g, uint32_t cglp) {
     HdFont& f = *font;
     if (f.own_shape) {
         const FontMap& map = font_map(cglp);
+        if (g.cell_h >= kLargeCell && g.cell_h < 16 && g.bpp == 1 && map.cap) g_large_font = cglp;
         const char32_t c = g.index < map.chars.size() ? map.chars[g.index] : 0;
-        const auto [known, added] = g_stroke_letters.try_emplace(uint64_t(c) << 32 | g.shape);
+        const auto [known, added] = g_stroke_letters.try_emplace(uint64_t(g_large_font != 0) << 63 | uint64_t(c) << 32 | g.shape);
         if (added) known->second = stroke_letter(g, c, map);
         g.strokes = known->second.get();
         return;
@@ -1166,6 +1201,21 @@ void text_hd_window(bool on) {
     if (g_window.exchange(on, std::memory_order_relaxed) != on) gpu3d_invalidate_textures();
 }
 
+void text_hd_window_font(bool sharp) {
+    if (g_window_sharp.exchange(sharp, std::memory_order_relaxed) != sharp) gpu3d_invalidate_textures();
+}
+
+const TracedLetter* text_game_letter(char32_t c) {
+    static std::unordered_map<char32_t, TracedLetter> letters;
+    if (g_window_sharp.load(std::memory_order_relaxed) || !g_large_font) return nullptr;
+    const auto [known, added] = letters.try_emplace(c);
+    if (added) {
+        const TextGlyph g = large_glyph(c);
+        if (g.bitmap) known->second = trace_glyph(g);
+    }
+    return known->second.lines.empty() ? nullptr : &known->second;
+}
+
 bool text_hd_window() { return g_window.load(std::memory_order_relaxed) && on(); }
 
 const StrokeGlyph* window_letter(const TextGlyph& g) {
@@ -1173,7 +1223,8 @@ const StrokeGlyph* window_letter(const TextGlyph& g) {
     if (slot <= 0 || slot >= kFontSlots || !text_hd_window()) return nullptr;
     const HdFont* font = g_font_for[slot].load(std::memory_order_acquire);
     const auto* letter = font && font->own_shape ? static_cast<const StrokeGlyph*>(g.strokes) : nullptr;
-    return letter && letter->c ? letter : nullptr;
+    const bool drawn = letter && (g_window_sharp.load(std::memory_order_relaxed) ? letter->c != 0 : !letter->traced.lines.empty());
+    return drawn && letter->bottom < WindowGlyph::kCell && letter->right < WindowGlyph::kCell ? letter : nullptr;
 }
 
 bool text_window_glyph(const TextGlyph& g, WindowGlyph& out) {
@@ -1182,6 +1233,7 @@ bool text_window_glyph(const TextGlyph& g, WindowGlyph& out) {
     out.c = letter->c;
     out.left = letter->left, out.right = letter->right, out.top = letter->top, out.bottom = letter->bottom;
     out.columns = g.columns, out.cap = letter->cap, out.base = letter->base;
+    out.traced = g_window_sharp.load(std::memory_order_relaxed) ? nullptr : &letter->traced;
     out.edged = g.bpp == 2, out.bold = letter->bold;
     return true;
 }
