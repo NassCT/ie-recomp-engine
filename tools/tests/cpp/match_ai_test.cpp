@@ -200,8 +200,12 @@ int main() {
                match_difficulty_from_text("legendary") == 0,
            "the setting's words");
     expect(match_ai_supported(), "the cartridge has the match addresses");
-    expect(match_scaled_stat(100, 120) == 120 && match_scaled_stat(250, 120) == 255 && match_scaled_stat(7, 100) == 7,
+    expect(match_rival_stat(100, 120, 0, 0, 0) == 120 && match_rival_stat(250, 120, 0, 0, 0) == 255 &&
+               match_rival_stat(7, 100, 0, 0, 0) == 7,
            "stats scale and stop at 255");
+    expect(match_rival_stat(18, 120, 115, 66, 18) == 76 && match_rival_stat(9, 120, 115, 66, 18) == 38,
+           "a weak team is brought to ours, its best players first");
+    expect(match_rival_stat(64, 120, 115, 35, 64) == 77, "a team stronger than ours gets its percentage alone");
 
     // Normal: nothing moves.
     lay_out();
@@ -282,7 +286,7 @@ int main() {
     // MatchStats_Reset: the game's copy, then the rivals' base stats scaled; ours untouched.
     lay_out();
     match_ai_set_level(2);
-    for (int i : {1, 6}) {
+    for (int i : {0, 1, 2, 3, 5, 6, 7, 8, 9}) {
         const uint32_t stats = entry(i) + NTR_MATCH_ROSTER_STATS;
         for (uint32_t k = 0; k < 7; k++) wr8(stats + NTR_MATCH_STATS_USED + 7 + k, uint8_t(100 + k * 25));
     }
@@ -292,7 +296,7 @@ int main() {
         match_stats_after_reset(stats);
     };
     reset(entry(6) + NTR_MATCH_ROSTER_STATS);
-    expect(rd8(entry(6) + kUsed) == 120, "expert: a rival's stat +20 %");
+    expect(rd8(entry(6) + kUsed) == 140, "expert: a rival's stat +40 %");
     expect(rd8(entry(6) + kUsed + 6) == 255, "capped at 255");
     expect(rd8(entry(6) + kBase) == 100, "the base stats stay as they are");
     reset(entry(1) + NTR_MATCH_ROSTER_STATS);
@@ -300,6 +304,36 @@ int main() {
     match_ai_set_level(0);
     reset(entry(6) + NTR_MATCH_ROSTER_STATS);
     expect(rd8(entry(6) + kUsed) == 100, "normal: the game's stats");
+
+#ifndef NTR_MATCH_ROSTER_OURS
+    // Our players of level 99 against a small team: at least a share of our stats. While the match is set up, with
+    // the rivals not all there, the percentage alone; the first frame of play completes it.
+    lay_out();
+    const uint32_t rival = entry(6) + NTR_MATCH_ROSTER_STATS;
+    for (int i : {0, 1, 2, 3, 5, 6, 7, 8, 9})
+        for (uint32_t k = 0; k < 7; k++) wr8(entry(i) + kBase + k, i < 5 ? 60 : 20);
+    match_ai_set_level(2);
+    wr32(kPlay, 0);  // another screen
+    reset(rival);
+    expect(rd8(entry(6) + kUsed) == 28, "being set up: the percentage alone");
+    wr8(entry(6) + kUsed, 28 + 5);  // the game adds a bonus
+    wr32(kPlay, NTR_MATCH_PLAY_CLASS);
+    match_ai_frame();
+    expect(rd8(entry(6) + kUsed) == 72 + 5, "in play: brought to our team, the bonus kept");
+    match_ai_frame();
+    expect(rd8(entry(6) + kUsed) == 72 + 5, "once only");
+    // The level changed during the match: the stats follow at once, both ways.
+    match_ai_set_level(1);
+    match_ai_frame();
+    expect(rd8(entry(6) + kUsed) == 54 + 5, "hard, chosen during the match");
+    match_ai_set_level(0);
+    match_ai_frame();
+    expect(rd8(entry(6) + kUsed) == 20 + 5, "back to normal: the game's own stats");
+    expect(rd8(rival + 0x16) == 0 && rd8(entry(1) + NTR_MATCH_ROSTER_STATS + 0x16) == 0, "and nothing left behind");
+    match_ai_set_level(2);
+    reset(rival);
+    expect(rd8(entry(6) + kUsed) == 72, "a reset during the match");
+#endif
 
 #ifdef NTR_MATCH_PLAY_MANAGER_PTR
     // The scene manager found through its pointer (the European cartridges' heap differs).

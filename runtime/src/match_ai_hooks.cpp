@@ -398,6 +398,14 @@ void trial(Cpu& c, uint32_t match) {
     const uint32_t ball = rd32(NTR_MATCH_BALL + NTR_MATCH_BALL_HOLDER);
     static const char* const kNames[4] = {"attack", "defence", "shot", "save"};
     for (int l = 0; l < 3; l++) {
+        match_ai_set_level(l);
+        for (uint32_t i = 16; i < 32; i++) {  // each level with its own stats
+            const uint32_t e = roster_entry(i);
+            if (!e) continue;
+            const uint32_t stats = e + NTR_MATCH_ROSTER_STATS;
+            for (uint32_t k = 0; k < 7; k++) wr8(stats + 8 + k, rd8(stats + 15 + k));
+            match_stats_after_reset(stats);
+        }
         for (int good = 0; good < 2; good++) {
             TrialSum sums[4];
             for (uint32_t i = 0; i < NTR_MATCH_ROSTER_COUNT * NTR_MATCH_ROSTER_COUNT; i++) {

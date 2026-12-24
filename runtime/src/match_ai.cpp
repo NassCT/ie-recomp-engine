@@ -143,22 +143,23 @@ struct MatchTuning {
     int chasers;         // rivals sent to a loose ball
     int runners;         // rival forwards running into space when they have the ball
     int stat_percent;    // the rivals' base stats, in percent
+    int share;           // what they are worth at least against our team's own, in percent (0: no matter ours)
 };
 
 const MatchTuning& match_tuning(int level) {
     static const MatchTuning kTuning[3] = {
-        {0, 0, 0.0f, 0, 0, 100},
-        {1, 3, 26.0f, 1, 1, 110},
-        {2, 4, 18.0f, 2, 2, 120},
+        {0, 0, 0.0f, 0, 0, 100, 0},
+        {1, 3, 26.0f, 1, 1, 110, 90},
+        {2, 4, 18.0f, 2, 2, 140, 120},
     };
     level = std::clamp(level, 0, 2);
-    // NTR_MATCH_TUNING="pressers,markers,gap,chasers,runners,percent" replaces hard's and
+    // NTR_MATCH_TUNING="pressers,markers,gap,chasers,runners,percent,share" replaces hard's and
     // expert's tuning (a developer knob, to measure variants without rebuilding).
     static MatchTuning custom;
     static const bool has_custom = [] {
         const char* text = std::getenv("NTR_MATCH_TUNING");
-        return text && std::sscanf(text, "%d,%d,%f,%d,%d,%d", &custom.pressers, &custom.markers, &custom.mark_gap,
-                                   &custom.chasers, &custom.runners, &custom.stat_percent) == 6;
+        return text && std::sscanf(text, "%d,%d,%f,%d,%d,%d,%d", &custom.pressers, &custom.markers, &custom.mark_gap,
+                                   &custom.chasers, &custom.runners, &custom.stat_percent, &custom.share) == 7;
     }();
     return level > 0 && has_custom ? custom : kTuning[level];
 }
@@ -219,9 +220,12 @@ int match_pass_bonus(int level, float forward, float open) {
     return bonus;
 }
 
-// The stats a reset gives: base * percent / 100, at most 255.
-uint8_t match_scaled_stat(uint8_t base, int percent) {
-    const int v = (int(base) * percent + 50) / 100;
+// The stat a rival plays with: his base stat by `percent`, and with a `share`, at least what brings his team's
+// mean (`theirs`) to that percentage of ours: a team of level 9 is no harder with 40 % more against players of
+// level 99. The differences between the rivals stay; at most 255.
+uint8_t match_rival_stat(uint8_t base, int percent, int share, int ours, int theirs) {
+    int v = (int(base) * percent + 50) / 100;
+    if (share > 0 && ours > 0 && theirs > 0) v = std::max(v, (int(base) * ours * share + 50 * theirs) / (100 * theirs));
     return uint8_t(std::clamp(v, 0, 255));
 }
 
@@ -316,13 +320,17 @@ Pitch pitch() {
     return {40.0f, 576.0f, NTR_MATCH_GOAL_X, NTR_MATCH_GOAL_NEAR_Y, NTR_MATCH_GOAL_FAR_Y};
 }
 
-bool in_play() {
+// The screen a match is played on, 0 when it is not the one shown.
+uint32_t play_screen() {
     const uint32_t mgr = play_manager();
-    if (!in_ram(mgr)) return false;
+    if (!in_ram(mgr)) return 0;
     const uint32_t obj = rd32(mgr + 0x80);
-    if (!in_ram(obj)) return false;
-    if (rd32(obj) != NTR_MATCH_PLAY_CLASS || rd32(obj + 4) != mgr) return false;
-    return rd32(obj + 8) == 4 && rd8(obj + NTR_MATCH_PLAYING) == 1;
+    return in_ram(obj) && rd32(obj) == NTR_MATCH_PLAY_CLASS && rd32(obj + 4) == mgr ? obj : 0;
+}
+
+bool in_play() {
+    const uint32_t obj = play_screen();
+    return obj && rd32(obj + 8) == 4 && rd8(obj + NTR_MATCH_PLAYING) == 1;
 }
 
 bool order_is_free(uint32_t order) {
@@ -341,6 +349,8 @@ void send(const Player& p, float x, float y) {
 }
 
 float dist(float ax, float ay, float bx, float by) { return std::hypot(ax - bx, ay - by); }
+
+void follow_level();  // the rivals' stats, below
 
 }  // namespace
 
@@ -375,7 +385,9 @@ int match_on_field(MatchOnField* out, int room) {
 }
 
 void match_ai_frame() {
-    if (g_level == 0 || !in_play()) return;
+    if (!in_play()) return;
+    follow_level();
+    if (g_level == 0) return;
     const MatchTuning& t = match_tuning(g_level);
     Player all[NTR_MATCH_ROSTER_COUNT];
     int n = 0;
@@ -626,20 +638,92 @@ bool match_pass_order(uint32_t holder, const uint32_t members[11], uint8_t order
     return true;
 }
 
-// After MatchStats_Reset (match_ai_hooks.cpp): `stats` is a player's match stats (+0x08, or
-// NTR_MATCH_STATS_USED: the 7 stats the match uses, 7 bytes after: the 7 base ones); the game has copied the base ones over and adds
-// the bonuses later. A rival's base stats are scaled here, after the copy.
+// --- The rivals' stats -----------------------------------------------------------------------
+// A player's match stats: the 7 the match uses (+0x08, or NTR_MATCH_STATS_USED), then his 7 base ones. The game
+// copies the base ones over (MatchStats_Reset) and adds the bonuses later. IE1 does it only while a match is set
+// up, IE2 also during it.
+
+namespace {
+
+struct TeamStats {
+    int ours[7] = {}, theirs[7] = {};  // the means of the base stats, of the eleven who start
+};
+
+TeamStats team_stats() {
+    TeamStats t;
+#ifndef NTR_MATCH_ROSTER_OURS  // IE1 Japan: by rank, and never measured
+    for (int side = 0; side < 2; side++) {
+        int* const sum = side ? t.theirs : t.ours;
+        int n = 0;
+        for (uint32_t i = 0; i < 11; i++) {
+            const uint32_t e = roster_entry(uint32_t(side) * 16 + i);
+            if (!e) continue;
+            for (uint32_t k = 0; k < 7; k++) sum[k] += rd8(e + NTR_MATCH_ROSTER_STATS + NTR_MATCH_STATS_USED + 7 + k);
+            n++;
+        }
+        for (int k = 0; n && k < 7; k++) sum[k] /= n;
+    }
+#endif
+    return t;
+}
+
+// How the stats a rival plays with were made: his base ones, by a level (1 or 2), or by its percentage alone (3 or
+// 4) while the match is being set up: his team is not all there yet.
+int rival_stat(int made, const TeamStats& t, uint32_t base, uint32_t k) {
+    if (made == 0) return rd8(base + k);
+    const MatchTuning& m = match_tuning(made > 2 ? made - 2 : made);
+    return match_rival_stat(rd8(base + k), m.stat_percent, made > 2 ? 0 : m.share, t.ours[k], t.theirs[k]);
+}
+
+#ifndef NTR_MATCH_ROSTER_OURS
+#define NTR_MATCH_STATS_MARK 0x16u  // a byte the game leaves at 0: how they were made (rival_stat)
+#endif
+
+// A level chosen during a match (or a savestate of another level): the stats follow, the bonuses stay.
+void follow_level() {
+#ifdef NTR_MATCH_STATS_MARK
+    bool read = false;
+    TeamStats t;
+    for (uint32_t i = 16; i < 32; i++) {
+        const uint32_t e = roster_entry(i);
+        if (!e) continue;
+        const uint32_t stats = e + NTR_MATCH_ROSTER_STATS, used = stats + NTR_MATCH_STATS_USED;
+        const int made = rd8(stats + NTR_MATCH_STATS_MARK);
+        if (made == g_level || made > 4) continue;
+        if (!read) t = team_stats(), read = true;
+        for (uint32_t k = 0; k < 7; k++) {
+            const int bonus = int(rd8(used + k)) - rival_stat(made, t, used + 7, k);
+            wr8(used + k, uint8_t(std::clamp(rival_stat(g_level, t, used + 7, k) + bonus, 0, 255)));
+        }
+        wr8(stats + NTR_MATCH_STATS_MARK, uint8_t(g_level));
+    }
+    if (read) NTR_LOG("[match] the rivals' stats follow the level (%s)\n", match_difficulty_name(g_level));
+#endif
+}
+
+}  // namespace
+
+// After MatchStats_Reset (match_ai_hooks.cpp): `stats` is a player's match stats.
 void match_stats_after_reset(uint32_t stats) {
-    if (g_level == 0) return;
     const uint32_t first = NTR_MATCH_ROSTER + NTR_MATCH_ROSTER_STATS;
     const uint32_t end = first + kRosterEntries * NTR_MATCH_ROSTER_SIZE;
     if (stats < first || stats >= end || (stats - first) % NTR_MATCH_ROSTER_SIZE) return;
+#ifdef NTR_MATCH_STATS_MARK
+    if (rd8(stats + NTR_MATCH_STATS_MARK) != 0) wr8(stats + NTR_MATCH_STATS_MARK, 0);  // his base stats now
+#endif
+    if (g_level == 0) return;
     const uint32_t entry = stats - NTR_MATCH_ROSTER_STATS;
     const int slot = slot_of(entry);
     if (slot < 16 || slot >= 32) return;  // ours, or the bench
-    const int percent = match_tuning(g_level).stat_percent;
     const uint32_t used = stats + NTR_MATCH_STATS_USED;
-    for (uint32_t k = 0; k < 7; k++) wr8(used + k, match_scaled_stat(rd8(used + 7 + k), percent));
+    const TeamStats t = team_stats();
+#ifdef NTR_MATCH_STATS_MARK
+    const int made = play_screen() ? g_level : g_level + 2;  // the first frame of play completes them (follow_level)
+    wr8(stats + NTR_MATCH_STATS_MARK, uint8_t(made));
+#else
+    const int made = g_level;
+#endif
+    for (uint32_t k = 0; k < 7; k++) wr8(used + k, uint8_t(rival_stat(made, t, used + 7, k)));
 }
 
 #else

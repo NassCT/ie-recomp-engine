@@ -578,7 +578,8 @@ int match_difficulty_from_text(const std::string& text);  // "normal" 0, "hard" 
 const char* match_difficulty_name(int level);
 void match_ai_set_level(int level);  // 0 normal (the original game), 1 hard, 2 expert
 int match_ai_level();
-uint8_t match_scaled_stat(uint8_t base, int percent);  // base * percent / 100, at most 255
+// A rival's stat: base * percent / 100, at least what brings his team's mean to `share` % of ours; at most 255.
+uint8_t match_rival_stat(uint8_t base, int percent, int share, int ours, int theirs);
 // The rivals' decisions in hard and expert (match_ai_hooks.cpp hooks the game's routines).
 float match_shot_range(int level);   // pixels from our goal a rival may shoot from (0: normal)
 // 1: shoot from there (dx, dy from the middle of our goal line), 0: rather not, -1: the game decides

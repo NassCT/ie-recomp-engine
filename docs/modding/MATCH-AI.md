@@ -162,8 +162,8 @@ game's.
 | Level | `match_difficulty` | What changes |
 |---|---|---|
 | Normal | `normal` (default) | Nothing: the original game |
-| Hard | `hard` | Pressing (1 rival on our holder), marking (3 of our forwards), 1 rival on a loose ball, 1 run ahead when they have the ball; base stats +10 % |
-| Expert | `expert` | Pressing by 2, marking of 4 (closer, 18 px goal-side instead of 26), 2 on a loose ball, 2 runs ahead; base stats +20 % |
+| Hard | `hard` | Pressing (1 rival on our holder), marking (3 of our forwards), 1 rival on a loose ball, 1 run ahead when they have the ball; base stats +10 %, and at least 90 % of our team's |
+| Expert | `expert` | Pressing by 2, marking of 4 (closer, 18 px goal-side instead of 26), 2 on a loose ball, 2 runs ahead; base stats +40 %, and at least 120 % of our team's |
 
 - **Orders:** every frame of open play (the play screen in state 4), some rivals get a new place in their order. The
   game moves them there itself, at their speed: nobody teleports, no rule changes. Only rivals whose order is an ordinary run are touched (never a duel, a kick,
@@ -200,10 +200,15 @@ game's.
   the field (hard 15 and 30 %), 2 % when the game's roll already asked for one. Left alone: a command the story
   imposes, the story's shots, the players the game does not play. `NTR_MATCH_DUELS=0` gives the game's choice back.
 - **Stats:** a hook after `MatchStats_Reset` (`0x02083760`, the same in every IE2 cartridge) scales a rival's base
-  stats by 110 or 120 % (at most 255) after the game's copy; the bonuses are added on top as usual. Our players are
-  never changed. In IE1 the game calls `MatchStats_Reset` (`0x02081B44`) only while a match is set up (13 times
-  for a rival between Silvia's menu and the kick-off, never in 5 500 frames of play): a level chosen during a match
-  moves the players at once, and its stats count from the next match. (It was a generated hle hook of `config/ie2fr/hle.tsv` before; the runtime hook works on every
+  stats by 110 or 140 % (at most 255) after the game's copy; the bonuses are added on top as usual. Our players are
+  never changed. A percentage of a small team is nothing for players of level 99 (18 becomes 21, against 66), so the
+  rivals' stats are also scaled, stat by stat, until the mean of their eleven is at least 90 or 120 % of ours (base
+  stats, without the bonuses); the gaps between them stay. Not in the Japanese IE1: the percentage alone there, and a level chosen during a match counts from the next one. In IE1 the game calls `MatchStats_Reset` (`0x02081B44`) only while a match is set up (13 times
+  for a rival between Silvia's menu and the kick-off, never in 5 500 frames of play): the
+  rivals' team is not all there yet, so the first frame of play completes the stats. The byte at +0x16 of the stats, 0
+  in the game, says how they were made: a level chosen during a match counts at once, both ways, bonuses kept, and
+  normal gives the game's bytes back (a few points off at most, for that match, if a substitution changed a team's
+  mean in between or a stat was at 255). (It was a generated hle hook of `config/ie2fr/hle.tsv` before; the runtime hook works on every
   cartridge without regenerating the code.)
 - **Stateless:** read again from memory every frame; savestates, rewind and scripted runs see the same thing.
 - **Online, or with a second player linked (`wm_link`):** always normal (fair play). Online the setting is not shown (it is among the port features of the General
@@ -251,7 +256,7 @@ conceded 1 goal in each of 3 runs (ball near our goal 20, 20, 21) and normal non
 rival holder away from our players conceded 1 goal with the ball near our goal only 14 to 16 times, against 27 for
 the same expert without it: the steering was left out.
 
-`NTR_MATCH_TUNING=pressers,markers,gap,chasers,runners,percent` replaces the tuning of hard and expert, to measure
+`NTR_MATCH_TUNING=pressers,markers,gap,chasers,runners,percent,share` replaces the tuning of hard and expert, to measure
 variants without rebuilding.
 
 ### The rivals' decisions (2026-12-22, roadmap 4.6)
@@ -322,6 +327,33 @@ One friendly match on IE1 French (Occulte, a team much weaker than the save's):
 
 Hard and expert choose nearly alike: they differ in when TP is spent, and in the orders and the stats. A duel in a
 trial costs no TP, so a real match, where the TP run out, gives a smaller gain for the techniques.
+
+### Against a strong team, and even matches (2026-12-24)
+
+The levels could not be felt with a strong team: 10 or 20 % of the rivals' own stats, whatever ours. Stretches of
+12 000 frames from the kick-off, our side as in the next section, IE1 French, chapter 11, our players at level 99 (kick
+66 against 18), 6 runs a level:
+
+| Level | Rivals' kick | Goals for-against | Ball held by the rivals | Rivals' attack duels won |
+|---|---|---|---|---|
+| Normal | 18 | 10-0 | 35 % | 2 of 31 |
+| Hard, before | 20 | 7-1 | 38 % | |
+| Hard | 54 | 3-4 | 54 % | 14 of 34 |
+| Expert, before | 21 | 3-1 | 45 % | |
+| Expert | 72 | 0-8 | 70 % | 24 of 28 |
+
+Even matches (IE1 chapter 2, IE2 chapters 5 and 8), trials of duels of at least 1 350 attacks and defences a level in each match, each level now with its own
+stats. Won by the rivals, %, mean of the three matches:
+
+| Rivals' duel | Coin toss: normal | hard | expert +20 % | expert +40 % | Good: normal | hard | expert +20 % | expert +40 % |
+|---|---|---|---|---|---|---|---|---|
+| Attack | 41 | 53 | 57 | 62 | 29 | 40 | 42 | 45 |
+| Defence | 75 | 83 | 86 | 88 | 58 | 67 | 71 | 74 |
+| Shot | 28 | 54 | 56 | 61 | 10 | 14 | 19 | 20 |
+| Save | 97 | 99 | 100 | 100 | 82 | 90 | 91 | 92 |
+
+Expert at +20 % was too close to hard: it is +40 % since. **Normal**: the 4 MB of RAM after 12 000 frames are the same
+before and after, in 4 runs (IE1 chapter 11 and IE2 chapter 5, two seeds each).
 
 ### Whole stretches of match, before and after (2026-12-23)
 
