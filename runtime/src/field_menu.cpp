@@ -20,6 +20,7 @@
 #include "game_address.h"
 #include "game_text.h"
 #include "mod_hooks.h"
+#include "native_game.h"
 #include "runtime.h"
 
 namespace ntr {
@@ -161,7 +162,7 @@ bool bag_shown() {
 // --- The hooks ---------------------------------------------------------------------------------------------------
 
 const int kOwner = 0;
-bool g_on = false;
+bool g_on = false, g_whole = false;
 
 // A routine of the game, called from a hook: the registers are kept.
 void call_game(Cpu& c, uint32_t address, std::initializer_list<uint32_t> args) {
@@ -196,6 +197,49 @@ bool go_to(Cpu& c, const std::vector<int>& path) {
 
 constexpr uint16_t kA = 1, kB = 2, kRight = 0x10, kLeft = 0x20, kUpDown = 0xC0;
 
+// The line under the cursor of the last list.
+const Line* line_now() {
+    const uint32_t level = depth() - 1;
+    const List* list = list_of(kind_at(level));
+    const int line = chosen_at(level);
+    return line >= 0 && line < list->count ? &list->lines[line] : nullptr;
+}
+
+// The team of the wireless games, as its DS screen reads it (scene 0x68).
+constexpr uint32_t kTeamLevel = native::per_game(0x0206B4B8u, 0x0206C2A8u);  // (tables, side): the average
+constexpr uint32_t kTeamRecord = NTR_BP_GAME == 1 ? 0x4CC : 0x4D0;             // from the save's data: matches played, won, all together
+constexpr uint32_t kCrest = 0x2D;
+uint32_t g_team = 0;
+int g_team_level = 0;
+bool g_settings = false;  // that line was chosen
+
+// The window shows what a screen of the game would: that screen stays closed.
+bool ours_instead() { return g_whole && native::pages_on(); }
+
+// The title of a record, teamtitle.dat: 20 lines of 32 bytes, a name and three conditions (a number, how to compare with
+// it). The first line whose conditions are all met: the matches won as a percentage, how many were played, then the third number for each win.
+std::string team_title(uint32_t played, uint32_t won, uint32_t third) {
+    auto met = [](int how, uint64_t value, uint64_t limit) {
+        switch (how) {
+            case 1: return value == limit;
+            case 2: return value < limit;
+            case 3: return value <= limit;
+            case 4: return value >= limit;
+            case 5: return value > limit;
+            default: return true;
+        }
+    };
+    for (size_t i = 0; i < 20; i++) {
+        const std::optional<native::Line> l = native::cartridge_line("/data_iz/logic/" NTR_LANGUAGE "/teamtitle.dat", 32, i);
+        if (!l) break;
+        const auto limit = [&](size_t at) { return uint64_t(l->u8(at)); };
+        if (met(l->u8(0x1B), uint64_t(won) * 100, played ? limit(0x1A) * played : limit(0x1A)) && met(l->u8(0x1D), played, limit(0x1C)) &&
+            met(l->u8(0x1F), won ? uint64_t(third) * 100 : 0, won ? limit(0x1E) * won : limit(0x1E)))
+            return l->text(0, 25);
+    }
+    return {};
+}
+
 // The menu's frame, with the buttons just pressed: a click becomes the line chosen and A, or B to go back. Right opens
 // the list of a line and Left leaves it: on a DS they do nothing here. Whoever draws the menu: a replay, which shows the
 // DS's, has to play the same.
@@ -214,11 +258,23 @@ int menu_before(IeHookCall* call, void*) {
         for (int left = area - kFieldMenuArea; left & 15; left >>= 4) path.push_back((left & 15) - 1);
         c.r[0] = path.empty() ? kB : go_to(c, path) ? kA : 0;
     } else {
-        const uint32_t level = depth() - 1;
-        const List* list = list_of(kind_at(level));
-        const int line = chosen_at(level);
-        if (c.r[0] & kRight && line >= 0 && line < list->count && list->lines[line].list) c.r[0] |= kA;
-        if (c.r[0] & kLeft && level > 0) c.r[0] |= kB;
+        const Line* line = line_now();
+        if (c.r[0] & kRight && line && line->list) c.r[0] |= kA;
+        if (c.r[0] & kLeft && depth() > 1) c.r[0] |= kB;
+    }
+    const Line* const line = line_now();
+    if (line && line->item == Item::Results && given(*line)) {
+        const native::Game game{c};
+        const uint32_t side = game(native::code::kSide, {});
+        g_team = game(native::code::kGetTeam, {native::tables(), side});
+        g_team_level = int(game(kTeamLevel, {native::tables(), side}));
+        if (ours_instead()) c.r[0] &= ~uint32_t(kA);  // the menu shows it all
+    } else {
+        g_team = 0;
+    }
+    if (line && line->item == Item::Settings && given(*line) && c.r[0] & kA && ours_instead()) {
+        c.r[0] &= ~uint32_t(kA);
+        g_settings = true;
     }
     return IE_HOOK_CONTINUE;
 }
@@ -289,9 +345,9 @@ std::vector<FieldMenuLine> read_lines(uint32_t kind) {
 
 }  // namespace
 
-void field_menu_frame(bool on, bool jumped) {
-    g_on = on;
-    if (jumped) g_bag = 0, g_area = -1;
+void field_menu_frame(bool on, bool whole, bool jumped) {
+    g_on = on, g_whole = whole;
+    if (jumped) g_bag = g_team = 0, g_area = -1, g_settings = false;
 }
 
 void field_menu_install_hooks() {
@@ -313,6 +369,9 @@ void field_menu_install_hooks() {
 }
 
 bool field_menu_exists() { return true; }
+bool field_menu_settings_asked() { return std::exchange(g_settings, false); }
+
+std::string points_word(int which) { return word(kPointWords[which]); }
 
 bool field_menu_view(FieldMenuView& out) {
     out = {};
@@ -327,7 +386,12 @@ bool field_menu_view(FieldMenuView& out) {
     out.open = true;
     out.lines = read_lines(kMainList);
     for (uint32_t level = 0; level < depth(); level++) out.cursor.push_back(chosen_at(level));
-    for (int i = 0; i < 2; i++) out.points[i] = word(kPointWords[i]);
+    for (int i = 0; i < 2; i++) out.points[i] = points_word(i);
+    if (in_ram(g_team) && line_now() && line_now()->item == Item::Results) {
+        const uint32_t record = native::save_data() + kTeamRecord, won = rd32(record + 4);
+        out.team = {true, native::letters_at(g_team, 32), team_title(rd32(record), won, rd32(record + 8)), g_team_level, int(std::min(won, 999u)), {}, !ours_instead()};
+        native::crest(rd8(g_team + kCrest), out.team.crest);
+    }
     if (state) out.motivation = state->money(), out.friendship = state->friendship(), out.objective = state->objective();
     return true;
 }
@@ -335,8 +399,10 @@ bool field_menu_view(FieldMenuView& out) {
 #else
 
 void field_menu_install_hooks() {}
-void field_menu_frame(bool, bool) {}
+void field_menu_frame(bool, bool, bool) {}
+bool field_menu_settings_asked() { return false; }
 bool field_menu_view(FieldMenuView&) { return false; }
+std::string points_word(int) { return {}; }
 bool field_menu_exists() { return false; }
 
 #endif

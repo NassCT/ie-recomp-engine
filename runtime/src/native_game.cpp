@@ -15,6 +15,8 @@
 #include <ntr/common.h>
 #include <ntr/ie1_sprite_sheet.h>
 #include <ntr/ie_mod_api.h>
+#include <ntr/native_friendly.h>
+#include <ntr/native_name.h>
 #include <ntr/native_shirts.h>
 
 #include "art2d.h"
@@ -30,7 +32,7 @@ namespace native {
 
 namespace {
 
-const Page* const kPages[] = {&kTeamPage, &kItemsPage, &kEquipmentPage, &kFormationPage, &kTechniquesPage, &kIndexPage, &kBlogPage, &kRecordsPage, &kBinderPage, &kBracketPage};
+const Page* const kPages[] = {&kTeamPage, &kItemsPage, &kEquipmentPage, &kFormationPage, &kTechniquesPage, &kShopPage, &kIndexPage, &kBlogPage, &kRecordsPage, &kBinderPage, &kBracketPage, &kSavePage, &kHelpPage};
 
 // The scene manager: two stacks, one per screen (an entry per level: the scene before, now, next), the scenes' objects.
 constexpr uint32_t kSet = per_game(0x0203E04Cu, 0x0203E150u), kPush = per_game(0x0203E090u, 0x0203E194u), kPop = per_game(0x0203E0CCu, 0x0203E1D0u);
@@ -114,25 +116,26 @@ std::vector<uint8_t> packed(const std::string& base, uint32_t id) {
 
 constexpr int kSide = 64;
 
-// A 64x64 picture of 16 colours (palette, tile map, tiles, sizes) laid over `out`, colour 0 clear.
-void lay(std::vector<uint16_t>& out, const std::vector<uint8_t>& packed_picture, const std::vector<uint8_t>& other_palette) {
+// A square picture of 16 colours (palette, tile map, tiles, sizes) laid over `out`, colour 0 clear.
+void lay(std::vector<uint16_t>& out, const std::vector<uint8_t>& packed_picture, const std::vector<uint8_t>& other_palette, int side = kSide) {
     std::vector<uint8_t> pac;
     if (packed_picture.empty() || !online::ie1_lz10_decompress(packed_picture.data(), packed_picture.size(), pac)) return;
     if (pac.size() < 0x24 || le32(&pac[0]) < 3) return;
     const uint32_t palette = le32(&pac[4]), tiles = le32(&pac[0x14]), bytes = le32(&pac[0x18]);
-    if (bytes != kSide * kSide / 2 || tiles > pac.size() || bytes > pac.size() - tiles || palette + 32u > pac.size()) return;
+    if (bytes != uint32_t(side * side / 2) || tiles > pac.size() || bytes > pac.size() - tiles || palette + 32u > pac.size()) return;
     const uint8_t* colours = other_palette.size() >= 32 ? other_palette.data() : &pac[palette];
-    for (int i = 0; i < kSide * kSide; i++) {
+    for (int i = 0; i < side * side; i++) {
         const uint8_t v = pac[tiles + size_t(i / 2)] >> (i & 1 ? 4 : 0) & 15;
-        const int x = i / 64 % 8 * 8 + i % 8, y = i / 512 * 8 + i / 8 % 8;
-        if (v) out[size_t(y * kSide + x)] = uint16_t((le16(colours + v * 2) & 0x7FFF) | art2d::kDrawn);
+        const int x = i / 64 % (side / 8) * 8 + i % 8, y = i / (side * 8) * 8 + i / 8 % 8;
+        if (v) out[size_t(y * side + x)] = uint16_t((le16(colours + v * 2) & 0x7FFF) | art2d::kDrawn);
     }
 }
 
-// The picture six times larger, its outlines redrawn (art2d.h), RGBA with the edges' cover in the alpha.
-TeamPicture enlarge(const std::vector<uint16_t>& in) {
-    constexpr int k = kTeamPictureSize / kSide;
-    auto out = std::make_shared<std::vector<uint32_t>>(size_t(kTeamPictureSize) * kTeamPictureSize);
+// A picture `k` times larger, its outlines redrawn (art2d.h), RGBA with the edges' cover in the alpha; then each of its
+// pixels `twice` times.
+TeamPicture enlarged(const std::vector<uint16_t>& in, int width, int height, int k, int twice) {
+    const size_t wide = size_t(width * k * twice);
+    auto out = std::make_shared<std::vector<uint32_t>>(wide * size_t(height * k * twice));
     struct Colour {
         float r, g, b, a;
     };
@@ -140,16 +143,16 @@ TeamPicture enlarge(const std::vector<uint16_t>& in) {
         auto part = [&](int s) { return float(c >> s & 31) * 255.0f / 31.0f; };
         return c & art2d::kDrawn ? Colour{part(0), part(5), part(10), 1} : Colour{0, 0, 0, 0};
     };
-    for (int y = 0; y < kSide; y++) {
-        for (int x = 0; x < kSide; x++) {
-            const uint16_t* p = &in[size_t(y * kSide + x)];
-            const art2d::Corners cuts = art2d::find_corners(p, x, y, kSide, kSide);
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            const uint16_t* p = &in[size_t(y * width + x)];
+            const art2d::Corners cuts = art2d::find_corners(p, x, y, width, height);
             for (int i = 0; i < k * k; i++) {
                 Colour c = of(*p);
                 for (int q = 0; cuts && q < 4; q++) {
                     const uint32_t cut = art2d::cut_of(cuts, q);
                     if (!cut) continue;
-                    const Colour n = of(art2d::from_row(cuts, q) ? p[art2d::side_y(q) * kSide] : p[art2d::side_x(q)]);
+                    const Colour n = of(art2d::from_row(cuts, q) ? p[art2d::side_y(q) * width] : p[art2d::side_x(q)]);
                     const float w = float(art2d::cover(k, cut, q)[i]) / 256.0f, a = c.a * (1 - w) + n.a * w;
                     if (a <= 0) {  // cut away whole: clear, or the outline keeps its steps
                         c.a = 0;
@@ -159,13 +162,17 @@ TeamPicture enlarge(const std::vector<uint16_t>& in) {
                     c = {mix(c.r, n.r), mix(c.g, n.g), mix(c.b, n.b), a};
                 }
                 auto byte = [](float v) { return uint32_t(std::clamp(v + 0.5f, 0.0f, 255.0f)); };
-                (*out)[size_t((y * k + i / k) * kTeamPictureSize + x * k + i % k)] =
-                    byte(c.r) | byte(c.g) << 8 | byte(c.b) << 16 | byte(c.a * 255) << 24;
+                const uint32_t made = byte(c.r) | byte(c.g) << 8 | byte(c.b) << 16 | byte(c.a * 255) << 24;
+                for (int n = 0; n < twice * twice; n++)
+                    (*out)[size_t((y * k + i / k) * twice + n / twice) * wide + size_t((x * k + i % k) * twice + n % twice)] = made;
             }
         }
     }
     return out;
 }
+
+// A portrait, or a smaller picture shown at a portrait's size.
+TeamPicture enlarge(const std::vector<uint16_t>& in, int side = kSide) { return enlarged(in, side, side, kTeamPictureSize / kSide, kSide / side); }
 
 // --- The hooks ---------------------------------------------------------------------------------------------------
 
@@ -173,9 +180,24 @@ TeamPicture enlarge(const std::vector<uint16_t>& in) {
 int keys_before(IeHookCall* call, void*) {
     const uint32_t manager = scenes();
     if (!manager || call->args[0] != manager || rd8(manager + 0x88u)) return IE_HOOK_CONTINUE;
+    if (g_area >= kSettingsArea && g_area < kSettingsArea + kSettingsAreas) {
+        take_settings({*reinterpret_cast<Cpu*>(call->cpu)}, take_page_area() - kSettingsArea);
+        return IE_HOOK_CONTINUE;
+    }
     if (native_shirts_open()) {
         Cpu& c = *reinterpret_cast<Cpu*>(call->cpu);
         c.r[1] = shirts_frame({c}, uint16_t(call->args[1]), std::exchange(g_area, -1));
+        return IE_HOOK_CONTINUE;
+    }
+    if (native_friendly_open()) {
+        Cpu& c = *reinterpret_cast<Cpu*>(call->cpu);
+        c.r[1] = friendly_frame({c}, uint16_t(call->args[1]), std::exchange(g_area, -1));
+        return IE_HOOK_CONTINUE;
+    }
+    if (native_name_open()) {
+        Cpu& c = *reinterpret_cast<Cpu*>(call->cpu);
+        c.r[1] = name_frame({c}, {uint16_t(call->args[1]), rd16(kRepeated), std::exchange(g_area, -1)});
+        wr16(kRepeated, 0);  // the scene reads the arrows there
         return IE_HOOK_CONTINUE;
     }
     for (const Page* page : kPages) {
@@ -372,14 +394,33 @@ team::Formation pitch_shape(uint32_t number) {
     return f;
 }
 
-void crest(uint32_t team, TeamPlayer& out) {
+bool whole_screen(const std::string& path, std::vector<uint16_t>& out) {
+    constexpr size_t kPixels = 256 * 192;
+    const std::vector<uint8_t>& f = file(path.c_str());
+    std::vector<uint8_t> pac;
+    if (f.empty() || !online::ie1_lz10_decompress(f.data(), f.size(), pac) || pac.size() < 0x20) return false;
+    const size_t pixels = le32(&pac[4]), colours = le32(&pac[0xC]);
+    if (le32(&pac[8]) != kPixels || pixels > pac.size() || kPixels > pac.size() - pixels || colours > pac.size() || 512 > pac.size() - colours) return false;
+    out.resize(kPixels);
+    for (size_t i = 0; i < kPixels; i++) out[i] = le16(&pac[colours + pac[pixels + i] * 2u]) & 0x7FFF;
+    return true;
+}
+
+TeamPicture enlarge_screen(std::vector<uint16_t> screen, uint32_t& id) {
+    for (uint16_t& p : screen) p |= art2d::kDrawn;
+    id = ++g_pictures;
+    return enlarged(screen, 256, 192, 4, 1);
+}
+
+void crest(uint32_t team, TeamPlayer& out, bool large) {
     static std::unordered_map<uint32_t, std::pair<uint32_t, TeamPicture>> made;
-    auto [kept, fresh] = made.try_emplace(team);
+    if (made.size() > 64) made.clear();  // what is shown is made again
+    auto [kept, fresh] = made.try_emplace(team | uint32_t(large) << 31);
     if (fresh) {
-        if (made.size() > 16) made.clear(), kept = made.try_emplace(team).first;
-        std::vector<uint16_t> picture(size_t(kSide) * kSide);
-        lay(picture, packed("/data_iz/pic2d/team/" NTR_LANGUAGE "/po_e", team), {});
-        kept->second = {++g_pictures, enlarge(picture)};
+        const int side = large ? kSide : kSide / 2;
+        std::vector<uint16_t> picture(size_t(side) * size_t(side));
+        lay(picture, packed(large ? "/data_iz/pic2d/team/" NTR_LANGUAGE "/po_e" : "/data_iz/pic2d/team/" NTR_LANGUAGE "/mgu_tu", team), {}, side);
+        kept->second = {++g_pictures, enlarge(picture, side)};
     }
     out.picture_id = kept->second.first;
     out.picture = kept->second.second;
@@ -468,6 +509,8 @@ void native_pages_forget() {
     drop_page_areas();
     for (const Page* page : kPages) page->forget();
     shirts_forget();
+    friendly_forget();
+    name_forget();
 }
 int native_page_clicked() {
     if (g_area >= 0 || g_areas.empty()) return -1;  // the game has not taken the last one yet

@@ -315,6 +315,17 @@ class CiAndDocsAlignmentTest(unittest.TestCase):
         for token in ("16-row", "NTR_3D_THREADS", "--benchmark", "NTR_BENCHMARK"):
             self.assertIn(token, perf, f"PERFORMANCE.md missing {token}")
 
+    def test_no_array_chosen_then_indexed(self):
+        """GCC 13 miscompiles « (a ? x : b ? y : z)[i] » on local arrays (the help's twelve equal names)."""
+        chosen = re.compile(r"\([^()?]*\?[^()?:]*:[^()?]*\?[^()]*\)\[")
+        for folder in ("runtime/ui", "runtime/src", "runtime/include"):
+            for path in sorted((ROOT / folder).rglob("*")):
+                if path.suffix not in (".h", ".cpp") or "third_party" in path.parts:
+                    continue
+                for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                    code = line.split("//")[0]
+                    self.assertIsNone(chosen.search(code), f"{path.relative_to(ROOT)}:{number}: choose a pointer first")
+
 
 if __name__ == "__main__":
     unittest.main()

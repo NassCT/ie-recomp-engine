@@ -209,6 +209,7 @@ def screen_state(path):
     if px(im, 5, 176) == px(im, 250, 176) == RED and short_label(im): return 'shot', im  # friendly: "Choisir un tir!", Tir / Lob
     if px(im, 5, 176) == px(im, 210, 166) == RED and px(im, 250, 176) != RED: return 'power', im  # after Tir: a gauge, small OK
     if px(im, 5, 176) == px(im, 250, 176) and px(im, 5, 176) in ((74, 107, 214), RED): return 'duel', im  # blue: field duel, red: our keeper
+    if px(im, 5, 176) == (74, 74, 74) and px(im, 250, 176) == LIST_ON: return 'right', im  # only the right technique can be used
     m = px(im, 128, 176)  # the button between the techniques: the way back (grey) or another page (red lightning)
     if px(im, 5, 176) == (74, 74, 74) and (px(im, 250, 176) == (74, 74, 74) or m == (66, 66, 66) or (m[0] > 200 and m[1] < 40)):
         return 'greyed', im  # one or two techniques, too few TP for them
@@ -361,6 +362,8 @@ class Bot:
             self.tap_s(55, 176); self.plan += [None] * 20; self.say(f"{f} duel"); return "-", -1, -1
         if u == 'defense':  # left idle, the game waits: take the first technique
             self.tap_s(40, 176); self.plan += [None] * 40; self.say(f"{f} defensive technique"); return "-", -1, -1
+        if u == 'right':  # the left technique is greyed (too few TP), the right one is not
+            self.tap_s(200, 176); self.plan += [None] * 40; self.say(f"{f} technique on the right"); return "-", -1, -1
         if u == 'next':
             self.tap_s(228, 176); self.plan += [None] * 60; self.say(f"{f} continue"); return "-", -1, -1
         if u == 'stats':

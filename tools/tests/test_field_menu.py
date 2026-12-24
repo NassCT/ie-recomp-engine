@@ -26,7 +26,7 @@ class FieldMenuTest(unittest.TestCase):
     def test_wired(self):
         self.assertIn("src/field_menu.cpp", (ROOT / "runtime" / "CMakeLists.txt").read_text(encoding="utf-8"))
         self.assertIn("field_menu_install_hooks();", (SRC / "mods.cpp").read_text(encoding="utf-8"))
-        self.assertIn("field_menu_frame(ours, jumped);", body(HOST, "void apply_dialogue_box("))
+        self.assertIn("field_menu_frame(ours, whole, jumped);", body(HOST, "void apply_dialogue_box("))
 
     def test_a_click_is_recorded_with_the_frame(self):
         self.assertIn("field_menu_clicked()", body(HOST, "int page_clicked()"))

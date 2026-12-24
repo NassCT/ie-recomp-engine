@@ -1054,3 +1054,102 @@ Play the match	試合をはじめる
 For friendly matches and multiplayer	しんぜんじあいと たいせんよう
 Wear	きる
 Player or goalkeeper	せんしゅかキーパー
+Team level	チームのレベル
+This game	このゲーム
+%d h %02d of play since	その後 %d時間%02d分プレイ
+Last save	前回のセーブ
+Your game is saved.	セーブしました。
+Saving...	セーブ中…
+The game could not be saved. Try again.	セーブできませんでした。もう一度お試しください。
+The save is another player's game: it would be replaced.	別のプレイヤーのセーブデータです。上書きされます。
+The save is further than this game: it would be replaced.	セーブデータのほうが進んでいます。上書きされます。
+Replace it	上書きする
+%d in the bag	バッグに%d
+Never had	はじめて
+Knows it	おぼえている
+Can learn it	おぼえられる
+Shop	ショップ
+Sell	うる
+Buy	かう
+Nothing to sell.	うるものがありません。
+What it would give them	かいふくするりょう
+If they wear it	そうびすると
+Who can learn it	おぼえられる選手
+Sold: %d x %s	うった：%d x %s
+Bought: %d x %s	かった：%d x %s
+Put on: %s	そうびした：%s
+99 already: no more of it	もう99こ：これ以上もてません
+Not enough points	ポイントがたりません
+You will have	とりひき後
+You will have left	のこり
+Quantity	こすう
+Sell %d x %s for %d?	%d x %sを%dポイントでうりますか？
+Buy %d x %s for %d?	%d x %sを%dポイントでかいますか？
+Friendly matches	しんぜんじあい
+Win a match to open the next one	かつと つぎの しあいが ひらく
+Kick-off	スタート
+Reward	ごほうび
+Choose a team	チームを えらんでね
+Wins	かった かず
+To win	かつ じょうけん
+Play with my team	じぶんの チームで あそぶ
+With the multiplayer team	たいせんチームで
+Together	きょうりょく
+Two consoles	ほんたい 2だい
+You win:	てにいれた：
+Your team does not meet the condition of this match.	チームが じょうけんに あっていないよ。
+There is nobody in the multiplayer team.	たいせんチームに だれも いないよ。
+The multiplayer team has no crest yet.	たいせんチームの エンブレムが まだ ないよ。
+You need eleven players.	せんしゅが 11にん ひつようだよ。
+The game will be saved. Go on?	セーブするよ。いい？
+Play	あそぶ
+Summit matches	ちょうじょう けっせん
+Every match won	ぜんぶ かつ
+An S everywhere	ぜんぶ S
+GAME SETTINGS	ゲームの設定
+You listen with	音の出力
+The game sets its stereo sound for it.	ステレオの音を合わせます。
+Speakers	スピーカー
+Headphones	ヘッドホン
+Hold B to	Bボタンで
+Without B, you do the other one. These two are kept when you save in the game.	Bを押さないときは、もう一方になります。この2つはゲームでセーブすると残ります。
+Walk	あるく
+First steps	はじめに
+Duels	デュエル
+Elements	エレメント
+Learning	わざをおぼえる
+Nice play bonus	ナイスプレーボーナス
+Tips 1	ヒント1
+Tips 2	ヒント2
+Match 1	試合1
+Match 2	試合2
+Match 3	試合3
+Blocks	ブロック
+Tips	ヒント
+Recovery	ひとやすみ
+Multiplayer	通信
+Downloads	ダウンロード
+Recruiting	スカウト
+Transfers	引き抜き
+Connections	つながり
+Passing on	わざをつたえる
+Training	トレーニング
+Inabikari centre	イナビカリセンター
+Osaka centre	オオサカセンター
+Glossary 1	用語1
+Glossary 2	用語2
+The elements	エレメント
+Every player and every technique has an element. Each one beats the next:	選手とわざにはエレメントがあります。それぞれ、次のものに強いです：
+Help	ヘルプ
+System	システム
+The story has not explained this yet.	ストーリーでまだ出てきていません。
+Next page	次のページ
+The last save cannot be read.	前回のセーブデータを読み込めません。
+Your name	きみの名前
+Team name	チーム名
+On your save and in multiplayer	セーブデータとマルチプレイで表示
+In multiplayer	マルチプレイで表示
+The game does not accept this name.	この名前は使えません。
+Type it on your keyboard.	キーボードで入力できます。
+Confirm	かくてい
+Capitals	大文字

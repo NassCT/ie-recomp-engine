@@ -519,7 +519,7 @@ class Ie1OnlineHooksTest(unittest.TestCase):
         self.assertIn("if (options.online) {  // fair play: no Restart online, Quit alone", ui_src)
         self.assertIn("if (!options.online && ask_dialog(\"##restart_q\"", ui_src)
         self.assertIn("if (g_session.options.online && online_hidden_shortcut(actions[i].key)) continue;", ui_src)
-        self.assertIn("if (!g_session.options.online) general_port_features();", ui_src)
+        self.assertIn("if (!g_session.options.online) general_port_features(!game);", ui_src)
         hidden = re.search(r"bool online_hidden_shortcut\(const char\* key\) \{(.*?)\n\}", ui_src, flags=re.DOTALL)
         self.assertIsNotNone(hidden)
         assert hidden is not None

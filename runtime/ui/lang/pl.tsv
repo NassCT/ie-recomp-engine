@@ -94,7 +94,7 @@ Say something…
 Entering the world	
 Your online save is loading: you will be where you last saved.	
 ONLINE	
-Saved	
+Saved	Zapisano
 Automatic save: every %d min and when you quit	
 REPLAY	
 Press %s to watch it again	
@@ -840,7 +840,7 @@ Burning phase
 Hold {L} or {R} to start the burning phase!	
 Only once a match!	
 Match time!	
-Run	
+Run	Biegać
 Pass, go for the ball	
 Next player, techniques	
 Hold: burning phase	
@@ -1138,3 +1138,102 @@ Play the match	Rozegraj mecz
 For friendly matches and multiplayer	Na mecze towarzyskie i tryb wieloosobowy
 Wear	Załóż
 Player or goalkeeper	Zawodnik lub bramkarz
+Team level	Poziom drużyny
+This game	Ta gra
+%d h %02d of play since	%d h %02d gry od tego czasu
+Last save	Ostatni zapis
+Your game is saved.	Gra została zapisana.
+Saving...	Zapisywanie...
+The game could not be saved. Try again.	Nie udało się zapisać gry. Spróbuj ponownie.
+The save is another player's game: it would be replaced.	To zapis innego gracza: zostałby zastąpiony.
+The save is further than this game: it would be replaced.	Zapis jest dalej niż ta gra: zostałby zastąpiony.
+Replace it	Zastąp
+%d in the bag	
+Never had	
+Knows it	
+Can learn it	
+Shop	
+Sell	
+Buy	
+Nothing to sell.	
+What it would give them	
+If they wear it	
+Who can learn it	
+Sold: %d x %s	
+Bought: %d x %s	
+Put on: %s	
+99 already: no more of it	
+Not enough points	
+You will have	
+You will have left	
+Quantity	
+Sell %d x %s for %d?	
+Buy %d x %s for %d?	
+Friendly matches	Mecze towarzyskie
+Win a match to open the next one	Wygraj mecz, aby odblokować następny
+Kick-off	Start
+Reward	Nagroda
+Choose a team	Wybierz drużynę
+Wins	Zwycięstwa
+To win	Aby wygrać
+Play with my team	Graj moją drużyną
+With the multiplayer team	Drużyną wieloosobową
+Together	Razem
+Two consoles	Dwie konsole
+You win:	Wygrywasz:
+Your team does not meet the condition of this match.	Twoja drużyna nie spełnia warunku tego meczu.
+There is nobody in the multiplayer team.	W drużynie wieloosobowej nikogo nie ma.
+The multiplayer team has no crest yet.	Drużyna wieloosobowa nie ma jeszcze herbu.
+You need eleven players.	Potrzebujesz jedenastu zawodników.
+The game will be saved. Go on?	Gra zostanie zapisana. Kontynuować?
+Play	Graj
+Summit matches	Mecze na szczycie
+Every match won	Wszystkie mecze wygrane
+An S everywhere	Wszędzie S
+GAME SETTINGS	USTAWIENIA GRY
+You listen with	Słuchasz przez
+The game sets its stereo sound for it.	Gra dopasowuje do tego dźwięk stereo.
+Speakers	Głośniki
+Headphones	Słuchawki
+Hold B to	Przytrzymaj B, aby
+Without B, you do the other one. These two are kept when you save in the game.	Bez B jest odwrotnie. Oba ustawienia zostają, gdy zapiszesz grę.
+Walk	Chodzić
+First steps	Pierwsze kroki
+Duels	Pojedynki
+Elements	Żywioły
+Learning	Nauka
+Nice play bonus	Premia za ładną grę
+Tips 1	Porady 1
+Tips 2	Porady 2
+Match 1	Mecz 1
+Match 2	Mecz 2
+Match 3	Mecz 3
+Blocks	Bloki
+Tips	Porady
+Recovery	Odpoczynek
+Multiplayer	Gra wieloosobowa
+Downloads	Pobieranie
+Recruiting	Rekrutacja
+Transfers	Transfery
+Connections	Znajomości
+Passing on	Przekazywanie
+Training	Trening
+Inabikari centre	Centrum Inabikari
+Osaka centre	Centrum w Osace
+Glossary 1	Słownik 1
+Glossary 2	Słownik 2
+The elements	Żywioły
+Every player and every technique has an element. Each one beats the next:	Każdy zawodnik i każda technika ma żywioł. Każdy pokonuje następny:
+Help	Pomoc
+System	System
+The story has not explained this yet.	Fabuła jeszcze tego nie wyjaśniła.
+Next page	Następna strona
+The last save cannot be read.	Nie można odczytać ostatniego zapisu.
+Your name	Twoje imię
+Team name	Nazwa drużyny
+On your save and in multiplayer	W twoim zapisie i w grze wieloosobowej
+In multiplayer	W grze wieloosobowej
+The game does not accept this name.	Gra nie przyjmuje tego imienia.
+Type it on your keyboard.	Wpisz je na klawiaturze.
+Confirm	Zatwierdź
+Capitals	Wielkie litery

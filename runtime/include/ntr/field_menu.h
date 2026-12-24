@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include <ntr/native_team.h>
+
 namespace ntr {
 
 // What a line is, whatever the game calls it: for its picture.
@@ -27,6 +29,15 @@ struct FieldMenuLine {
     std::vector<FieldMenuLine> lines;  // the list it opens; none: a screen of the game
 };
 
+// The team of the wireless games, "Perf. Multi.": shown in the menu while its line has the cursor.
+struct FieldMenuTeam {
+    bool shown = false;
+    std::string name, title;
+    int level = 0, wins = 0;
+    TeamPlayer crest;    // its picture alone
+    bool opens = false;  // the line still opens the DS screen, which says the same
+};
+
 struct FieldMenuView {
     // The bag, while the game shows it: where its 32 x 32 picture, that a touch opens the menu on, is on the bottom screen,
     // in DS pixels of the 4:3 part.
@@ -39,6 +50,7 @@ struct FieldMenuView {
     std::string points[2];             // the words for the two below: « Motivation », « Amitié »
     uint32_t motivation = 0, friendship = 0;
     std::string objective;  // of the story, as below the map
+    FieldMenuTeam team;
     float light = 1;  // the screen's own fade, over both: 0 when the game's picture is all black or white
 };
 
@@ -47,10 +59,14 @@ bool field_menu_exists();
 // With the native mods' hooks, before the game runs.
 void field_menu_install_hooks();
 // Once a frame of the game: whether the window draws ours; off, the DS's are back in the picture. `jumped`: a savestate
-// was just loaded.
-void field_menu_frame(bool on, bool jumped);
+// was just loaded. `whole`: with this window's settings ours is the one a player sees, a replay aside: with the new
+// screens on, the lines whose screen the window shows itself (Results, Settings) then open nothing in the game.
+void field_menu_frame(bool on, bool whole, bool jumped);
+bool field_menu_settings_asked();  // the line of the settings was chosen: the pause menu has them
 // What the game has now; false: neither the bag nor the menu, or a layout that is not known (another game or language).
 bool field_menu_view(FieldMenuView& out);
+// What the cartridge calls its points: 0 the motivation, 1 the friendship.
+std::string points_word(int which);
 
 // A click on a line: the lines that lead to it, the main list's first. An empty path: back.
 constexpr int kFieldMenuArea = 0x200000, kFieldMenuAreas = 0x1000;  // past those of the other pages, letters included (native_team.h)

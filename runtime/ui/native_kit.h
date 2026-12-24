@@ -61,17 +61,21 @@ void kit_tag(ImDrawList* dl, float x, float cy, float w, float css, ImU32 col, c
     kit_text(dl, g_fonts.label, css, x + U(3), cy, kKitDark, text, w - U(6), 0.5f);
 }
 
-SDL_Texture* kit_picture(SDL_Renderer* renderer, const TeamPlayer& p) {
-    if (!p.picture) return nullptr;
-    SDL_Texture*& t = g_kit.pictures[p.picture_id];
+// A picture of the game's data, by its number: its texture, made once.
+SDL_Texture* kit_texture(SDL_Renderer* renderer, uint32_t id, const TeamPicture& picture, int w, int h) {
+    if (!picture) return nullptr;
+    SDL_Texture*& t = g_kit.pictures[id];
     if (!t) {
-        t = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, kTeamPictureSize, kTeamPictureSize);
+        t = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w, h);
         if (!t) return nullptr;
-        SDL_UpdateTexture(t, nullptr, p.picture->data(), kTeamPictureSize * 4);
+        SDL_UpdateTexture(t, nullptr, picture->data(), w * 4);
         SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
         SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR);
     }
     return t;
+}
+SDL_Texture* kit_picture(SDL_Renderer* renderer, const TeamPlayer& p) {
+    return kit_texture(renderer, p.picture_id, p.picture, kTeamPictureSize, kTeamPictureSize);
 }
 
 void kit_gauge(ImDrawList* dl, float x, float y, float w, const char* label, int now, int most, ImU32 col) {
@@ -185,12 +189,17 @@ struct KitFrame {
     // What a key does now, clickable: from the right of the last line.
     void action(const char* button, const char* label, int area, bool on) {
         const std::vector<std::string> bound = list_items(get(binding_section(gamepad), button));
+        action_of(bound.empty() ? nullptr : bound.front().c_str(), label, area, on);
+    }
+    // The same for a key by its name, nullptr: none.
+    void action_of(const char* name, const char* label, int area, bool on = true) {
         const float fy = action_y, lw = text_size(g_fonts.label, 16, label).x;
-        const float kw = bound.empty() ? 0 : view_width(input_view(bound.front(), gamepad, family)) + U(8);
+        const InputView view = name ? input_view(name, gamepad, family) : InputView{};
+        const float kw = name ? view_width(view) + U(8) : 0;
         const float ax = right - lw - kw;
         const ImVec2 lo(ax - U(10), fy - U(18)), hi(right + U(10), fy + U(18));
         kit_ground(dl, lo, hi, kSkew, 0, on && kit_zone(lo, hi, area));
-        if (kw > 0) key(button, ax, fy);
+        if (name) draw_view(dl, ax, fy, view, family, kSkInk);
         kit_text(dl, g_fonts.label, 16, ax + kw, fy, on ? IM_COL32_WHITE : faded(kMute, 0.6f), label, lw);
         right = ax - U(30);
     }

@@ -81,6 +81,7 @@ std::atomic<uint64_t> g_backup_writes{0};  // complete writes of the save file (
 // Complete saves in the save file (card_saves_complete): one per native commit once the game's
 // save routine has been seen, else one per write of the file, as before native saves.
 std::atomic<uint64_t> g_complete_saves{0};
+std::atomic<uint64_t> g_failed_writes{0};  // card_saves_failed
 bool g_save_lost = false;  // card_save_lost
 bool g_memory_only = false;  // card_keep_in_memory
 std::atomic<bool> g_native_seen{false};  // a hooked save routine ran this session
@@ -180,6 +181,7 @@ struct SaveWriter {
             if (written && (done || !g_native_seen.load(std::memory_order_acquire))) {
                 g_complete_saves.fetch_add(1, std::memory_order_release);
             }
+            if (!written) g_failed_writes.fetch_add(1, std::memory_order_release);
             if (done && !g_vault) {
                 const std::string error = save_store_commit(to, data, *done, save_history_keep());
                 if (!error.empty()) NTR_LOG("[save] history: %s\n", error.c_str());
@@ -461,6 +463,7 @@ void card_set_image(std::vector<uint8_t> image) {
 
 uint64_t card_save_writes() { return g_backup_writes.load(std::memory_order_acquire); }
 uint64_t card_saves_complete() { return g_complete_saves.load(std::memory_order_acquire); }
+uint64_t card_saves_failed() { return g_failed_writes.load(std::memory_order_acquire); }
 
 bool card_save_lost() { return g_save_lost; }
 

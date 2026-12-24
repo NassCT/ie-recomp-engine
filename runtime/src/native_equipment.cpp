@@ -11,6 +11,7 @@
 
 #include "equipment_rules.h"
 #include "native_game.h"
+#include "native_worn.h"
 
 namespace ntr {
 
@@ -22,20 +23,9 @@ namespace {
 
 constexpr uint32_t kScene = 0x5D;
 constexpr uint32_t kMark = kept_mark(kScene, 2);  // the version goes up when equipment::Page changes
-constexpr uint32_t kTeamGloves = 0x17C + 0x34;    // from the tables: our team's own
 
 bool wanted() { return field_menu_asks(); }
 void forget() {}
-
-equipment::Thing thing(uint32_t item, int count) {
-    if (!item) return {};
-    const Item it = item_at(item);
-    equipment::Thing t{uint16_t(item), it.kind, uint8_t(count), {}};
-    const ItemBonus bonus = item_bonus(it);
-    std::copy(std::begin(bonus.stats), std::end(bonus.stats), t.gives);
-    t.gives[7] = bonus.fp, t.gives[8] = bonus.tp;
-    return t;
-}
 
 bool in_team(uint32_t uid) {
     for (uint32_t i = 0; i < uint32_t(kEquipPlayers); i++)
@@ -51,9 +41,7 @@ equipment::Facts look(const equipment::Page& p) {
         if (const uint32_t e = state().roster_place(i)) f.players[f.count++] = rd16(e + 0x42u);
     const uint32_t e = p.uid ? state().roster_entry(p.uid) : 0;
     if (!e) return f;
-    f.keeper = rd16(e + 0xF0u) & 0x80u;
-    for (uint32_t i = 0; i < 3; i++) f.worn[i] = thing(rd16(e + 0x70u + 2 * i), 1);
-    if (f.keeper) f.worn[equipment::kGloves] = thing(rd16(tables() + kTeamGloves), 1);
+    f.keeper = read_worn(e, f.worn);
     if (const std::optional<game::Person> who = state().person(e)) f.position = uint8_t(who->position);
     const int slot = std::min<int>(p.slot, kEquipSlots - 1);
     for (const uint16_t id : items_sorted()) {
@@ -61,9 +49,9 @@ equipment::Facts look(const equipment::Page& p) {
         if (!count) continue;
         const uint8_t kind = item_at(id).kind;
         if (kind < equipment::kBootsKind || kind > equipment::kPendant) continue;
-        equipment::offer(f, thing(id, count));
+        equipment::offer(f, worn_thing(id, count));
         if (slot == equipment::kGloves && !f.keeper) continue;
-        if (f.lines_count < equipment::kMostLines && equipment::fits(slot, id, kind, f.worn)) f.lines[f.lines_count++] = thing(id, count);
+        if (f.lines_count < equipment::kMostLines && equipment::fits(slot, id, kind, f.worn)) f.lines[f.lines_count++] = worn_thing(id, count);
     }
     return f;
 }
@@ -80,18 +68,6 @@ void close_page(const Game& game, equipment::Page& p) {
     p.mark = 0;
     store_kept(p);
     leave_page(game, kScene, scene);
-}
-
-// As the cartridge's screen does it: what is worn goes back to the bag first.
-void change(const Game& game, const equipment::Page& p, uint32_t slot, uint32_t item) {
-    if (slot == equipment::kGloves) {
-        game(code::kWearGloves, {tables(), rd8(asked() + 0x68u), item ? item : equipment::kPlainGloves});
-        return;
-    }
-    const bool put_on = item != 0;  // the stats are worked out once, by the last of the two calls
-    if (!item && slot == equipment::kBoots) item = equipment::kPlainBoots;
-    game(code::kTakeOff, {tables(), p.uid, slot, !put_on});
-    if (item) game(code::kWear, {tables(), p.uid, item, slot, 1});
 }
 
 void frame(const Game& game, const PageInput& in) {
@@ -125,12 +101,12 @@ void frame(const Game& game, const PageInput& in) {
         if (r.leave != equipment::Leave::No && r.leave != equipment::Leave::Back && rd8(asked() + 0x69u)) r = {equipment::kSoundNo};
         sound(game, uint32_t(r.sound));
         if (r.wear || r.take_off) {
-            change(game, p, p.slot, r.wear);
+            put_on(game, p.uid, p.slot, r.wear);
             p.fresh = equipment::kFreshFrames;
         }
         if (r.best) {
             for (uint32_t i = 0; i < uint32_t(kEquipSlots); i++)
-                if (f.best[i].item) change(game, p, i, f.best[i].item);
+                if (f.best[i].item) put_on(game, p.uid, i, f.best[i].item);
             p.fresh = equipment::kFreshFrames;
         }
         if (r.leave != equipment::Leave::No) {

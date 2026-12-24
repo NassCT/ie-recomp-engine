@@ -805,6 +805,7 @@ uint64_t card_save_writes();
 // own save routine, save_store.h) where it is hooked, else one per write of the file. What the
 // online save signal follows.
 uint64_t card_saves_complete();
+uint64_t card_saves_failed();  // writes of the save file the disk refused
 std::string card_save_path();
 // Online with the server holding the game (online_session.cpp): the game's saves stay in memory,
 // counted as before, and no file is written; and the image the server gave.

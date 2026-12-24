@@ -98,6 +98,11 @@ constexpr uint32_t kFormationCheck = per_game(0x021822ACu, 0x02186220u);  // (ta
 constexpr uint32_t kMembersBySpot = per_game(0x02182070u, 0x02185FE4u);  // (tables, side, 0): the team's list follows the places
 constexpr uint32_t kKeepsGoal = per_game(0x0207E334u, 0x0207FBC8u);
 constexpr uint32_t kGetTeam = per_game(0x0206A964u, 0x0206B704u);  // (tables, side)
+// The shops.
+constexpr uint32_t kShopGoods = per_game(0x02076A7Cu, 0x02077D0Cu);  // (tables, u16s written, how many, 0): of the shop asked for
+constexpr uint32_t kOwned = per_game(0x020766E8u, 0x02077978u);  // (tables, item): in the bag and worn
+constexpr uint32_t kBuy = per_game(0x02076620u, 0x020778B0u);  // (tables, item, how many); 0: done
+constexpr uint32_t kSell = per_game(0x02076F50u, 0x02078220u);  // the same
 // The techniques.
 constexpr uint32_t kLoadLearning = per_game(0x01FFDBB0u, 0x01FFD81Cu);  // (tables): what the manuals ask of a player (cmd_cond.dat)
 constexpr uint32_t kDropLearning = per_game(0x01FFDCC4u, 0x01FFD930u);
@@ -226,7 +231,11 @@ void read_stats(const Game& game, uint32_t entry, int16_t (&stats)[8]);  // the 
 // Everything of a player's sheet but the stats. The techniques' levels are the game's to work out: ask_levels in the
 // page's frame, for the player shown.
 void read_sheet(uint32_t entry, TeamView& v);
-void crest(uint32_t team, TeamPlayer& out);  // the picture of a team's crest, by the number in the team's line
+// A picture of the cartridge that fills a screen: its 256 x 192 pixels (RGB15), false when it is not one. Then four times
+// larger for the window, with a new number.
+bool whole_screen(const std::string& path, std::vector<uint16_t>& out);
+TeamPicture enlarge_screen(std::vector<uint16_t> screen, uint32_t& id);
+void crest(uint32_t team, TeamPlayer& out, bool large = true);  // `large`: 64 pixels a side; else the 32 of IE1's trees
 void ask_levels(const Game& game, uint32_t entry);
 // A technique of the cartridge's table, at the level of the player whose levels were asked; false: none.
 bool read_technique(uint32_t id, uint32_t entry, TeamTechnique& t);
@@ -256,7 +265,7 @@ struct Page {
     void (*off)(const Game& game);  // the DS screens are asked for while the page is open: its state is put in order
     bool alone = false;             // the cartridge's scene is on the first screen only: the other one keeps its own
 };
-extern const Page kTeamPage, kItemsPage, kEquipmentPage, kFormationPage, kTechniquesPage, kIndexPage, kBlogPage, kRecordsPage, kBinderPage, kBracketPage;  // native_<page>.cpp; native_game.cpp has the list
+extern const Page kTeamPage, kItemsPage, kEquipmentPage, kFormationPage, kTechniquesPage, kShopPage, kIndexPage, kBlogPage, kRecordsPage, kBinderPage, kBracketPage, kSavePage, kHelpPage;  // native_<page>.cpp; native_game.cpp has the list
 
 bool pages_on();         // asked for, hooked, and the game layer knows this cartridge: state() can be used
 int take_page_area();    // the area clicked, for a page over a screen of the game's: -1 for none
@@ -264,6 +273,16 @@ void drop_page_areas();  // what was clicked and not taken
 // The shirts' page is over the cartridge's scene (native_shirts.cpp): the buttons the scene gets, once a frame.
 uint16_t shirts_frame(const Game& game, uint16_t pressed, int area);
 void shirts_forget();
+// The same for the page of the friendly matches (native_friendly.cpp).
+uint16_t friendly_frame(const Game& game, uint16_t pressed, int area);
+void friendly_forget();
+// And for the name entry's (native_name.cpp), which has all the buttons.
+uint16_t name_frame(const Game& game, PageInput in);
+void name_forget();
+// The cartridge's own settings (game_settings.cpp): an area from kSettingsArea on, whatever screen is shown. Past those of
+// the pages and of the field's menu (ntr/field_menu.h).
+constexpr int kSettingsArea = 0x202000, kSettingsAreas = 4;
+void take_settings(const Game& game, int area);
 uint32_t scene_object_of(uint32_t screen);  // 0: none, or it is another page's
 
 uint32_t scene_now();             // the first screen's, 0: none

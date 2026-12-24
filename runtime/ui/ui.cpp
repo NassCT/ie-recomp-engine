@@ -2774,8 +2774,8 @@ void text_speed_row(bool brief = false) {
 }
 
 // Fast forward and rewind: shown in Solo only.
-void general_port_features() {
-    section(L("PORT FEATURES"), true);
+void general_port_features(bool first) {
+    section(L("PORT FEATURES"), first);
     choice_row(L("Fast-forward speed"),
                L("How many times faster the game runs while fast-forward is held or switched on."),
                "game", "fast_forward_speed", {"2", "3", "4", "6", "8", "10"},
@@ -2884,10 +2884,29 @@ void language_row() {
     ask_dialog("##translators", L("Translations"), text.c_str(), nullptr, false, L("Close"));
 }
 
+// The game's own two settings, which its menu has in « Paramètres ».
+void general_game_settings() {
+    GameSettings now = g_session.options.game_settings;
+    const auto row = [&](const char* id, const char* name, const char* desc, bool& value, const char* off, const char* on) {
+        const std::vector<std::string> labels = {off, on};
+        opt(name, desc, seg_width(labels), U(30), [&] {
+            const int pressed = seg(id, labels, value ? 1 : 0);
+            if (pressed < 0 || value == (pressed == 1)) return;
+            value = pressed == 1;
+            g_session.options.game_settings_changed(now);
+        });
+    };
+    section(L("GAME SETTINGS"), true);
+    row("listen", L("You listen with"), L("The game sets its stereo sound for it."), now.headphones, L("Speakers"), L("Headphones"));
+    row("b_button", L("Hold B to"), L("Without B, you do the other one. These two are kept when you save in the game."), now.b_walks, L("Run"), L("Walk"));
+}
+
 void general_page() {
+    const bool game = g_session.options.game_settings.known && g_session.options.game_settings_changed;
+    if (game) general_game_settings();
     // Online (fair play): fast forward and rewind are off, so their settings are not shown.
-    if (!g_session.options.online) general_port_features();
-    section(L("INTERFACE"), g_session.options.online);
+    if (!g_session.options.online) general_port_features(!game);
+    section(L("INTERFACE"), g_session.options.online && !game);
     language_row();
     static std::string applied;  // the value set_language last read
     if (get("ui", "language") != applied) {
@@ -3799,7 +3818,10 @@ void preview_panel(ImDrawList* dl, ImVec2 lo, ImVec2 hi, const SettingsOptions::
     ImGui::PopItemFlag();
 }
 
-void pause_open_on(PauseTab tab) { g_panel.open_on = tab; }
+void pause_open_on(PauseTab tab, bool general) {
+    g_panel.open_on = tab;
+    if (general) g_panel.page = g_panel.settings = Page::General;
+}
 void pause_turn_tab(int by) { g_panel.turn = by; }
 
 PauseAction pause_menu(Config& config, const std::string& path, const SettingsOptions& options, const std::vector<StateSlot>& slots,
@@ -3884,6 +3906,7 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
 
     size_t settings_start = 0;
     std::vector<NavEntry> entries = nav_entries(options, settings_start);
+    if (!tabs) g_panel.open_on = PauseTab::Game;  // what was asked for the tabs is not for the next time
     if (tabs) {
         if (ImGui::IsWindowAppearing() && !std::getenv("NTR_UI_PAGE")) {
             if (g_panel.open_on == PauseTab::Settings) g_panel.page = options.online && g_panel.settings == Page::Mods ? Page::Display : g_panel.settings;
@@ -6861,13 +6884,18 @@ SDL_Joystick* attach_virtual_gamepad(const std::string& type_name) {
 #include "items_page.h"
 #include "equipment_page.h"
 #include "techniques_page.h"
+#include "shop_page.h"
 #include "formation_page.h"
 #include "index_page.h"
 #include "blog_page.h"
 #include "records_page.h"
+#include "help_page.h"
 #include "binder_page.h"
 #include "bracket_page.h"
+#include "save_page.h"
 #include "shirts_page.h"
+#include "friendly_page.h"
+#include "name_page.h"
 #include "match_hud.h"
 #include "prematch_page.h"
 #include "dialogue_box.h"

@@ -62,9 +62,9 @@ int shirts_page(Config& config, SDL_Renderer*, const ShirtsView& v, const PageMo
     for (int i = 0; i < 2; i++) {
         const ImVec2 lo(words + (wide + gap) / 2 * float(i), y), hi(lo.x + (wide - gap) / 2, y + U(34));
         const bool on = v.keeper == (i == 1), hover = !on && kit_zone(lo, hi, kShirtsKeeper);
-        if (on) dl->AddRectFilled(lo, hi, kTheme.on, U(kTheme.round_button));
+        if (on) dl->AddRectFilled(lo, hi, kTheme.set, U(kTheme.round_button));
         else theme_plate(dl, lo, hi, hover ? Plate::Hover : Plate::Normal, kTheme.round_button);
-        kit_text(dl, g_fonts.heavy, 16, lo.x + U(6), (lo.y + hi.y) / 2, on ? kTheme.on_ink : kTheme.ink, kinds[i], hi.x - lo.x - U(12), 0.5f);
+        kit_text(dl, g_fonts.heavy, 16, lo.x + U(6), (lo.y + hi.y) / 2, on ? kTheme.title : kTheme.ink, kinds[i], hi.x - lo.x - U(12), 0.5f);
     }
     f.action("b", L("Leave"), kShirtsBack, true);
     f.action("a", L("Wear"), kShirtsWear, true);

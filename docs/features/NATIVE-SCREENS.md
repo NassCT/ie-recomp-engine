@@ -2,7 +2,7 @@
 
 A screen of the game drawn as **one page of the window**, at its real resolution, instead of two enlarged 256 × 192
 pictures: the team's **Players**, **Items**, **Equipment**, **Techniques** and **Formation** screens, the **players
-index**, the **blog** and the **shirts** of IE1 and IE2, the **tournament** of IE1, and the **records** and the **index of
+index**, the **blog**, the **shirts**, the **shops** and the **name entry** of IE1 and IE2, the **tournament** and the **friendly matches** of IE1, and the **records** and the **index of
 techniques** of IE2 (European cartridges).
 
 Off by default: Pause › Display › Advanced › « New screens (test) », at once and without a restart (`native_screens` under
@@ -208,6 +208,29 @@ left the club; the page leaves them.
 Each page has the same parts as Players: `items_rules.h`, `native_items.cpp`, `native_items.h` and `items_page.h`, and
 the same names for `equipment`, `techniques` and `formation`; `runtime/ui/page_parts.h` has what they draw alike.
 
+## The shops
+
+"Buy" and "Sell" (overlays 47 and 80 in IE1, 52 and 87 in IE2) are one page: on the left what is sold, how many the bag
+has and the price, on the right the team with what the chosen thing would do for each: the points a drink or a meal gives back, the
+stats boots would change against those worn now, who could learn from a manual or knows its technique already. At the
+bottom, what the deal leaves, or why there can be none.
+
+| To | Mouse and keyboard | Buttons of the DS |
+|---|---|---|
+| choose a thing | click, the wheel | up and down |
+| buy or sell it | click it again, then "Yes" | A |
+| change the amount | `<` and `>` on its line | left and right (from one to the most and back), L and R by ten |
+| put it on a player, when the bag has it | click the player | Y, the arrows, A |
+
+What a shop has, the prices, at most 99 of a thing with those worn, the 999 999 points and what is bought or sold are
+the cartridge's (`kShopGoods`, `kOwned`, `kBuy`, `kSell` in `native_game.h`); the shop's name and its argument are where
+the event's command puts them. Putting a thing on from the shop is IE2's, which asks after each purchase; the page has it
+in both games and never asks. Rules: `shop_rules.h`; page: `native_shop.cpp`, `shop_page.h`.
+
+`tools/bot/shop_compare.py` opens shops from the field without their clerk and makes the same random deals on the page
+and on the DS screens: 1196 states of chapters 4 and 10 of IE1, 6 and 10 of IE2, no difference. After a "No" the page keeps the
+amount, where the DS goes back to one.
+
 ## The players index
 
 "Infos", "Index" of the menu (overlays 37 and 78 in IE1, 42 and 85 in IE2). The DS screen asks for a list, then a letter
@@ -276,6 +299,26 @@ written in the page. 3 to 6 are the qualifiers' four rounds, 7 to 10 the nationa
 teams have another name in English; the Spanish and Italian pictures have not been seen, so those cartridges keep the DS
 screen.
 
+## The save
+
+`native_save.cpp`, « Sauvegarde » of the field's menu, scene 0x60 on the first screen only (`Page::alone`). The same scene
+loads a game from the title, is opened by the story and by the wireless games: what it is for is at +0x64 of the way
+screens are asked for, and only 0, the field's menu, has the page.
+
+- **What it writes.** Nothing itself. It calls the game's `SaveFile_Write` with the menu's own arguments (the DS screen's
+  overlays 46 of IE1 and 51 of IE2), then `SaveFile_PollWrite` until the end, and then for the save's file (`card_saves_complete`, `card_saves_failed`): "saved" means written
+  on the disk. Nothing can be pressed meanwhile. 1 from the first routine means that a save is being read and that nothing was started: the DS screen
+  takes it for a success, the page does not.
+- **What it shows.** The game being played, by the routines that fill the summary, and the summary of the save, read again
+  by `SaveFile_ReadSummary` when the page opens and after each writing.
+- **What it asks.** The DS asks each time before replacing. The two games are side by side here, so there is a second
+  question only when the save has more play time or another player's name, or cannot be read. It takes no answer for half
+  a second, so that a double click is none. A savestate does not bring the save back: after one, it is read again.
+- **Compared** with `tools/bot/save_compare.py`: each save loaded and saved again on both screens, all the bytes of the
+  file but the play time and its checksums, then loaded once more. IE1 5 saves, IE2 7 saves: no difference.
+
+The save's question asked by the story keeps the DS screen.
+
 ## The shirts
 
 `native_shirts.cpp`, « Maillot » of the Infos (IE1) or of the Inventory (IE2), scene 0x62. The one page that does not take
@@ -289,6 +332,59 @@ the scene's place: only the cartridge's scene can draw the player in 3D, so it g
 - **The picture.** The DS screen's texture, only where its alpha says 3D. The scene's words and buttons are sprites drawn with
   the 3D: `field_menu.cpp` leaves them out while the page is open.
 - The same overlay asks for a shirt before a wireless match: the DS screen stays there.
+
+## The friendly matches
+
+`native_friendly.cpp`, IE1 only: the tree of the teams (scene 0x8A, overlay 32) then who plays (scene 0x8E, overlay 34), on one
+page. As for the shirts, the cartridge's scenes go on running under it; the small screen's object (overlay 74) is there from
+the first to the last, so the page is over both and over the change between them.
+
+- **What it reads.** The tree itself in the cartridge, `PracticeGame0.dat` (Friendly matches) and `PracticeGame1.dat` (Summit
+  matches), 34 lines of 92 bytes: kind and half (+0: start, match, chest), number (+2), place on the DS screen (+4, +6), team or
+  first prize (+0x0A), second prize (+0x2E), four links (+0x52), condition (+0x5B, a line of `ClearCondition.dat`). The
+  progress, 0x54 bytes a tree (`kProgress`): a word a number (match: rank in bits 2 to 4, 1 B, 2 A, 3 S, and the wins above;
+  chest: 0x1000 and 0x800 for the prizes taken, what was reached above), then which spots are known and which can be chosen.
+- **What it does.** The buttons go to the scenes; a click on a team calls the stylus's routine, then turns the DS screen to
+  that team's half, without which the arrows no longer work. « Leave? », « Play the match? » and « Start? » are answered at once:
+  the page has a button for each.
+- **What it says itself.** A prize, a match that cannot start (its condition, the multiplayer team, fewer than eleven
+  players), and the save before a match with two consoles.
+
+## The name entry
+
+`native_name.cpp`, scene 0x5F (overlay 40 of IE1, 45 of IE2): the name of a new game, the team's (multiplayer), a search. As for
+the shirts, the cartridge's scene goes on running under the page, which puts its cursor on one of its keys and presses A.
+
+- **The scene**: its state (+0x34: 4 takes the buttons, 5 leaves), what it shows (+0x38: 0 the keys, 1 « Ce texte ne peut être
+  utilisé »), the cursor (+0x64: 1 a key, 0x0A OK, 0x0D back; +0x68 the key's number), the keyboard (+0x70), capitals and the
+  capital of one letter (+0xA1, +0xA2), the two keyboards (+0xD4: `keyboard_normal.dat`, `keyboard_accent.dat`, 20 bytes a key).
+- **The name** (0x020C5014, 0x020C4A14): its use (+4: 0 a new game, 1 a search, 2 a team without a name, 3 the team's), its length
+  (+8, 11 at most) and its letters (+0x14). The game refuses a name with more than three figures, of spaces, or with a word of its
+  list; the page says so under the name.
+- **On a keyboard** the name is typed: every key but F1 to F12 goes to it, Enter confirms, Escape leaves. A letter the game does not
+  have loses its accent. The letters shown are for a gamepad (X erases, Y the capitals, Start confirms) and the mouse, in the order
+  of an AZERTY keyboard on the French cartridges.
+- Before it a new game has a scene that explains what the name is for (0x0B): the page says it, and goes past that scene.
+
+Seen in both French games, for a new game. The team's name and the search were only seen by changing the use in memory.
+
+Its parts: `native_name.cpp`, `native_name.h` and `name_page.h`.
+
+## The help
+
+"Système", "Aide" (scene 0x74; overlays 24 and 76 of IE1, 29 of IE2), in both games. The twelve subjects of a tab on the left, the
+one under the cursor at once on the right: A, Left and Right turn its pages, L and R change tab.
+
+- **What it reads.** `SystemMenuOrder.dat`: a count, then for each subject its tab, the bit that gives it (0xFF: always), its
+  place, its tab again, the number of its button, how many pictures, and the name of each after its length. The bits are the
+  story's variables 0x22 (Controls) and 0x23 (System); a subject not given is « ? », as on the DS screen.
+- **The pages** are pictures of the cartridge, words included (`pic3d/script/<language>/tt10.pac_`: LZ10, a header, 256 x 192
+  bytes, 256 colours), shown larger with their outlines redrawn (`art2d.h`). One that speaks of the stylus is our card of
+  CONTROL-WORDS.md instead, and a button seen in the others is covered by the player's, unless the stylus is the last thing used.
+- **What each element beats** (`tt51`) is drawn by the page, with the icons used everywhere.
+- **The names of the subjects** are ours, translated: the cartridge has them in pictures only.
+
+Its parts: `native_help.cpp`, `native_help.h` and `help_page.h`.
 
 ## The parts
 

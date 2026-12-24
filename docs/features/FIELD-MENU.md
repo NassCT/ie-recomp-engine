@@ -33,6 +33,14 @@ line to pick its picture (`FieldMenuItem`), the path of the cursor, the words an
 of a line is `field_menu_area(path)`. The level of the team, the number of players and the title are on the other
 screen.
 
+**Perf. Multi.** needs no screen: while its line has the cursor, the frame of the objective shows the crest, the name,
+the level, the wins and the title of the team for the wireless games (`FieldMenuTeam`; the title is the first line of
+`teamtitle.dat` whose conditions are met). With the new screens on, A does nothing there; else it opens the DS screen,
+which says the same.
+
+**Paramètres**: with the new screens on, the line opens the settings of the pause menu, which have the game's own
+(PAUSE-TABS.md); else its DS screen. Neither line changes where the DS's menu stays (`whole` in `field_menu_frame`).
+
 | | IE1 | IE2 |
 |---|---|---|
 | Main list | Joueurs, Inventaire, Formation, Infos, Système, Sauvegarde | Joueurs, Techniques, Inventaire, Formation, Infos, Système, Sauvegarde |

@@ -109,7 +109,7 @@ float menu_under_list(ImDrawList* dl, const FieldMenuLine& of, std::vector<int> 
 // Over the whole window, the game's picture darker behind it. The list of the chosen line shows before it is open, and
 // a click beside the lines goes back.
 // `tabs`: it is the first tab of the pause menu.
-int field_menu(Config& config, const FieldMenuView& v, const PageMouse& mouse, bool tabs) {
+int field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuView& v, const PageMouse& mouse, bool tabs) {
     if (!g_session.config) g_session.config = &config;
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     const ImVec2 size = ImGui::GetIO().DisplaySize;
@@ -147,6 +147,23 @@ int field_menu(Config& config, const FieldMenuView& v, const PageMouse& mouse, b
         lines = &of.lines;
     }
     const float inner = right - column - U(44);
+    if (v.team.shown && y + U(150) <= bottom + U(8)) {  // in the place of the two others
+        const ImVec2 lo(column, y), hi(right, y + U(150));
+        theme_panel(dl, lo, hi);
+        const float side = U(118), x = lo.x + U(20) + side + U(22), room = hi.x - U(22) - x;
+        if (SDL_Texture* const t = kit_picture(renderer, v.team.crest)) dl->AddImage(as_texture_ref(t), ImVec2(lo.x + U(20), lo.y + U(16)), ImVec2(lo.x + U(20) + side, lo.y + U(16) + side));
+        kit_text(dl, g_fonts.heavy, 26, x, lo.y + U(32), kTheme.title, v.team.name.c_str(), room);
+        kit_text(dl, g_fonts.text, 20, x, lo.y + U(62), kTheme.ink, v.team.title.c_str(), room);
+        const bool expert = v.team.level >= 60;  // as the DS screen says it
+        const char* const names[2] = {expert ? "" : L("Level"), L("Wins")};
+        const std::string values[2] = {expert ? L("Expert") : std::to_string(v.team.level), std::to_string(v.team.wins)};
+        for (int i = 0; i < 2; i++) {
+            const float at = x + room / 2 * float(i);
+            const float w = *names[i] ? kit_text(dl, g_fonts.label, 18, at, lo.y + U(112), kTheme.accent, names[i], room * 0.3f) + U(10) : 0;
+            kit_text(dl, g_fonts.heavy, 28, at + w, lo.y + U(111), kTheme.title, values[i].c_str(), room / 2 - w - U(8));
+        }
+        y = bottom;
+    }
     if (!v.objective.empty() && y + U(80) <= bottom) {
         theme_panel(dl, ImVec2(column, y), ImVec2(right, y + U(80)));
         kit_text(dl, g_fonts.label, 17, column + U(22), y + U(24), kTheme.accent, L("Objective"), inner);
@@ -164,7 +181,7 @@ int field_menu(Config& config, const FieldMenuView& v, const PageMouse& mouse, b
     }
     float x = right;
     menu_hint(dl, x, size.y - U(32), "B", L("Back"));
-    menu_hint(dl, x, size.y - U(32), "A", L("Open"));
+    if (!v.team.shown || v.team.opens) menu_hint(dl, x, size.y - U(32), "A", L("Open"));
     kit_fade(dl, from, v.light);
     g_u = saved_u;
     return g_kit.clicked;

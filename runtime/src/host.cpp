@@ -158,6 +158,7 @@
 #include <ntr/control_words.h>
 #include <ntr/dialogue_box.h>
 #include <ntr/field_menu.h>
+#include <ntr/game_settings.h>
 #include <ntr/display_preview.h>
 #include <ntr/ie1_online_hooks.h>
 #include <ntr/ie1_sprite_sheet.h>
@@ -1259,6 +1260,9 @@ struct {
     bool shown = false;
     bool menu = false;  // it is the field's menu (ntr/field_menu.h): the game's picture stays behind it
     bool typing = false;  // the keyboard writes in the page's search
+    bool naming = false;  // the same for a name: its Enter and its Escape are the page's too
+    std::set<SDL_Scancode> kept;  // the keys pressed for it, still down
+    bool held_over = false;  // a key was down as the typing began: its letter is not typed
     ui::PageMouse mouse;
     SDL_Texture* behind = nullptr;  // the page while the game is stopped
 } g_page;
@@ -1322,6 +1326,11 @@ void team_tab_tick() {
     static uint16_t before = 0;
     const uint16_t now = g_in.buttons | g_auto.buttons, just = now & ~std::exchange(before, now);
     FieldMenuView view;
+    if (field_menu_settings_asked()) {
+        ui::pause_open_on(ui::PauseTab::Settings, true);
+        g_in.want_menu = true;
+        return;
+    }
     if (std::exchange(g_in.team_wanted, false)) g_in.team_menu = 6;
     if (!g_in.team_menu && !g_page.menu) return;
     const bool open = field_menu_view(view) && view.open;
@@ -1586,9 +1595,10 @@ void apply_native_screens() {
 // The phone, the online game, a second window and a replay keep the game's own dialogue box and field menu, and without
 // a window there is nothing to draw ours on.
 void apply_dialogue_box(bool jumped) {
-    const bool ours = !g_app.headless && g_video.renderer && !g_video.phone && !g_video.second_window && !g_replay.active && !online_rules();
+    const bool whole = !g_video.phone && !g_video.second_window && !online_rules();
+    const bool ours = whole && !g_app.headless && g_video.renderer && !g_replay.active;
     dialogue_view_frame(ours, jumped);
-    field_menu_frame(ours, jumped);
+    field_menu_frame(ours, whole, jumped);
 }
 
 void restart_audio_queue();  // below
@@ -2829,6 +2839,8 @@ void enter_foreground() {
     g_touch.autohide.touched(touch_now());  // the touch controls show again
 }
 
+bool page_kept_key(const SDL_Event& ev);  // below, with the pages
+
 // The Android back button: the pause menu (it closes it too).
 bool is_back_button(const SDL_Event& ev) {
     return ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat && ev.key.scancode == SDL_SCANCODE_AC_BACK;
@@ -2860,6 +2872,7 @@ void handle_events() {
         } else if (online_ui_captures() && online_ui_event(ev)) {
             continue;  // online: the menu or the chat line has it, the game goes on without it
         }
+        if (page_kept_key(ev)) continue;
         if (g_page.shown && page_event(ev)) continue;
         if (g_match.shown && match_event(ev)) continue;
         if (g_ask.shown && ev.type >= SDL_EVENT_MOUSE_MOTION && ev.type <= SDL_EVENT_MOUSE_BUTTON_UP) ui::process_event(ev);
@@ -6853,13 +6866,39 @@ void page_letters(const char* text) {
         if (letter <= 0xFFFF && letter != SDL_INVALID_UNICODE_CODEPOINT) native_page_press(kTeamType + int(letter));
 }
 
+// The key that confirms a name or leaves it is still down once the page is gone: its repeats are not the game's.
+bool page_kept_key(const SDL_Event& ev) {
+    if (ev.type == SDL_EVENT_KEY_UP) g_page.kept.erase(ev.key.scancode);
+    if (ev.type != SDL_EVENT_KEY_DOWN) return false;
+    if (!ev.key.repeat) g_page.kept.erase(ev.key.scancode);
+    return ev.key.repeat && !g_page.typing && g_page.kept.count(ev.key.scancode);
+}
+
+// The keyboard while a name is typed: all of it but the function keys and the shortcuts with Alt.
+bool name_key(const SDL_KeyboardEvent& key) {
+    if ((key.key >= SDLK_F1 && key.key <= SDLK_F12) || (key.mod & SDL_KMOD_ALT && key.key == SDLK_RETURN)) return false;
+    if (g_page.held_over) return true;
+    int area = -1;
+    switch (key.key) {
+        case SDLK_BACKSPACE: area = kNameErase; break;
+        case SDLK_RETURN: case SDLK_KP_ENTER: if (!key.repeat) area = kNameOk; break;
+        case SDLK_ESCAPE: if (!key.repeat) area = kNameBack; break;
+        default: break;
+    }
+    if (area >= 0) native_page_press(area);
+    if (!key.repeat) g_page.kept.insert(key.scancode);
+    return true;
+}
+
 // The keyboard while a page's search is open: none of it reaches the game, but the keys let go.
 bool page_key_event(const SDL_Event& ev) {
     if (ev.type == SDL_EVENT_TEXT_INPUT && g_page.typing) {
-        page_letters(ev.text.text);
+        if (!g_page.held_over) page_letters(ev.text.text);
         return true;
     }
-    if (ev.type != SDL_EVENT_KEY_DOWN) return false;
+    if (ev.type != SDL_EVENT_KEY_DOWN || is_back_button(ev)) return false;
+    if (!ev.key.repeat) g_page.held_over = false;
+    if (g_page.naming) return name_key(ev.key);
     if (ev.key.repeat && !g_in.down.count(ev.key.scancode)) return true;  // held since the search: still its own
     if (!g_page.typing) {
         if (ev.key.key != SDLK_F || !(ev.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) || ev.key.repeat) return false;
@@ -6905,21 +6944,26 @@ bool page_event(const SDL_Event& ev) {
 }
 
 // What each page shows: one line per page here, in read_page and in show_page.
-using PageView = std::variant<std::monostate, TeamView, ItemsView, EquipView, TechView, FormationView, PrematchView, IndexView, BlogView, RecordsView, BinderView, BracketView, ShirtsView, FieldMenuView>;
+using PageView = std::variant<std::monostate, TeamView, ItemsView, EquipView, TechView, ShopView, FormationView, PrematchView, IndexView, BlogView, RecordsView, BinderView, BracketView, SaveView, ShirtsView, FriendlyView, NameView, HelpView, FieldMenuView>;
 
 bool read_page(PageView& view) {
     if (native_team_view(view.emplace<TeamView>())) return true;
     if (native_items_view(view.emplace<ItemsView>())) return true;
     if (native_equipment_view(view.emplace<EquipView>())) return true;
     if (native_techniques_view(view.emplace<TechView>())) return true;
+    if (native_shop_view(view.emplace<ShopView>())) return true;
     if (native_formation_view(view.emplace<FormationView>())) return true;
     if (native_prematch_view(view.emplace<PrematchView>())) return true;
     if (native_index_view(view.emplace<IndexView>())) return true;
     if (native_blog_view(view.emplace<BlogView>())) return true;
     if (native_records_view(view.emplace<RecordsView>())) return true;
+    if (native_help_view(view.emplace<HelpView>())) return true;
     if (native_binder_view(view.emplace<BinderView>())) return true;
     if (native_bracket_view(view.emplace<BracketView>())) return true;
+    if (native_save_view(view.emplace<SaveView>())) return true;
     if (native_shirts_view(view.emplace<ShirtsView>())) return true;
+    if (native_friendly_view(view.emplace<FriendlyView>())) return true;
+    if (native_name_view(view.emplace<NameView>())) return true;
     FieldMenuView& menu = view.emplace<FieldMenuView>();
     return field_menu_view(menu) && menu.open;
 }
@@ -6927,17 +6971,22 @@ bool read_page(PageView& view) {
 // Draws it, and returns the area clicked, -1 for none.
 int show_page(const PageView& view) {
     if (const TeamView* team = std::get_if<TeamView>(&view)) return ui::team_page(g_app.config, g_video.renderer, *team, g_page.mouse);
-    if (const FieldMenuView* menu = std::get_if<FieldMenuView>(&view)) return ui::field_menu(g_app.config, *menu, g_page.mouse, pause_tabs_on());
+    if (const FieldMenuView* menu = std::get_if<FieldMenuView>(&view)) return ui::field_menu(g_app.config, g_video.renderer, *menu, g_page.mouse, pause_tabs_on());
     if (const ItemsView* items = std::get_if<ItemsView>(&view)) return ui::items_page(g_app.config, g_video.renderer, *items, g_page.mouse);
     if (const EquipView* worn = std::get_if<EquipView>(&view)) return ui::equipment_page(g_app.config, g_video.renderer, *worn, g_page.mouse);
     if (const TechView* known = std::get_if<TechView>(&view)) return ui::techniques_page(g_app.config, g_video.renderer, *known, g_page.mouse);
+    if (const ShopView* shop = std::get_if<ShopView>(&view)) return ui::shop_page(g_app.config, g_video.renderer, *shop, g_page.mouse);
     if (const FormationView* shape = std::get_if<FormationView>(&view)) return ui::formation_page(g_app.config, g_video.renderer, *shape, g_page.mouse);
     if (const PrematchView* teams = std::get_if<PrematchView>(&view)) return ui::prematch_page(g_app.config, g_video.renderer, *teams, g_page.mouse);
     if (const IndexView* index = std::get_if<IndexView>(&view)) return ui::index_page(g_app.config, g_video.renderer, *index, g_page.mouse);
     if (const BlogView* blog = std::get_if<BlogView>(&view)) return ui::blog_page(g_app.config, g_video.renderer, *blog, g_page.mouse);
+    if (const HelpView* help = std::get_if<HelpView>(&view)) return ui::help_page(g_app.config, g_video.renderer, *help, g_page.mouse);
     if (const RecordsView* records = std::get_if<RecordsView>(&view)) return ui::records_page(g_app.config, g_video.renderer, *records, g_page.mouse);
     if (const BinderView* binder = std::get_if<BinderView>(&view)) return ui::binder_page(g_app.config, g_video.renderer, *binder, g_page.mouse);
     if (const BracketView* bracket = std::get_if<BracketView>(&view)) return ui::bracket_page(g_app.config, g_video.renderer, *bracket, g_page.mouse);
+    if (const SaveView* save = std::get_if<SaveView>(&view)) return ui::save_page(g_app.config, g_video.renderer, *save, g_page.mouse);
+    if (const FriendlyView* friendly = std::get_if<FriendlyView>(&view)) return ui::friendly_page(g_app.config, g_video.renderer, *friendly, g_page.mouse);
+    if (const NameView* name = std::get_if<NameView>(&view)) return ui::name_page(g_app.config, g_video.renderer, *name, g_page.mouse);
     if (const ShirtsView* shirts = std::get_if<ShirtsView>(&view)) {
         ShirtsView shown = *shirts;
         shown.scene = screen_source(1);
@@ -6956,10 +7005,18 @@ bool page_view(PageView& view) {
     native_shirts_drawn(on && std::holds_alternative<ShirtsView>(view));
     const TeamView* const team = on ? std::get_if<TeamView>(&view) : nullptr;
     const IndexView* const index = on ? std::get_if<IndexView>(&view) : nullptr;
-    const bool typing = (team && team->ready && team->mode == TeamMode::Typing) || (index && index->ready && index->mode == IndexMode::Typing);
-    if (typing && !SDL_TextInputActive(g_video.window)) SDL_StartTextInput(g_video.window);
+    const NameView* const name = on ? std::get_if<NameView>(&view) : nullptr;
+    const bool naming = name && name->ready;
+    const bool typing = (team && team->ready && team->mode == TeamMode::Typing) || (index && index->ready && index->mode == IndexMode::Typing) || naming;
+    if (typing && !SDL_TextInputActive(g_video.window)) {
+        if (naming) SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "0");  // the page has its own keys for a finger or a gamepad
+        SDL_StartTextInput(g_video.window);
+        if (naming) SDL_ResetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD);
+    }
     if (!typing && g_page.typing) SDL_StopTextInput(g_video.window);
+    if (typing && !g_page.typing) g_page.held_over = !g_in.down.empty();
     g_page.typing = typing;
+    g_page.naming = naming;
     return on;
 }
 
@@ -8337,6 +8394,7 @@ ui::SettingsOptions menu_options() {
     FieldMenuView menu;
     opts.team_exists = field_menu_exists();
     opts.team_ready = field_menu_view(menu) && (menu.bag || menu.open);
+    opts.game_settings = game_settings();
     opts.online = online_rules();  // online: savestates, mods, Restart... are not in the menu
     opts.match_duels = match_ai_duels_supported();
     opts.match_difficulty = match_ai_supported() && !online_rules();  // off online: not shown there
@@ -8366,6 +8424,10 @@ bool open_menu(bool over_pause = false) {
     ui::SettingsOptions opts = menu_options();
     const bool over_team = g_page.menu;  // opened from the game's own menu
     opts.preview = preview_for_menu;
+    opts.game_settings_changed = [&opts](const GameSettings& wanted) {
+        opts.game_settings = wanted;
+        game_settings_press(wanted);
+    };
     preview_restart();
     // The slowdown offer, while it can be answered (and the resolution is still the one judged).
     if (g_app.slow_from && configured_3d_scale(g_app.config) == g_app.slow_from) {

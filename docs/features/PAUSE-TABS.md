@@ -29,6 +29,16 @@ Team is `ui::field_menu`, drawn over the running game. Both draw the same bar (`
   (`ui::pause_open_on`). Closing the pause then closes the game's menu too, with its own B.
 - A click on a tab of the game's menu is for the host alone (`kFieldMenuTabs`). It is not in a replay.
 
+## The game's own settings
+
+« Paramètres » of the cartridge is two choices, on the General page once a save is loaded (`ntr/game_settings.h`): what the
+game sets its stereo sound for, speakers or headphones, and what holding B does, run or walk (without B, the other).
+
+They are two bytes of the save data (`options`: IE1 +0x9B6 and +0x9B7, IE2 +0x9BE and +0x9BF; 0 speakers, 0 B runs), so
+saving in the game keeps them. The sound also needs the game's routine, which it calls itself after a load. A change goes to the
+game as an area of a page would (`kSettingsArea`), applied where the scene manager gives the buttons: it is recorded with
+the frame's inputs. Tried in both games: the bytes, and the distance walked with and without B for both choices.
+
 The look is `runtime/ui/theme.h`. The widgets of `ui.cpp` (`sk`, `toggle`, `slider`, `opt`...) have a second drawing, used while
 `g_themed` is set: the pages of settings are written once.
 

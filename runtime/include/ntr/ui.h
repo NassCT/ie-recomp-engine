@@ -14,17 +14,23 @@
 #include <ntr/control_words.h>
 #include <ntr/dialogue_box.h>
 #include <ntr/field_menu.h>
+#include <ntr/game_settings.h>
 #include <ntr/mod_settings.h>
 #include <ntr/native_match.h>
 #include <ntr/native_equipment.h>
+#include <ntr/native_shop.h>
 #include <ntr/native_techniques.h>
 #include <ntr/native_formation.h>
 #include <ntr/native_prematch.h>
 #include <ntr/native_index.h>
 #include <ntr/native_blog.h>
 #include <ntr/native_records.h>
+#include <ntr/native_help.h>
 #include <ntr/native_binder.h>
 #include <ntr/native_bracket.h>
+#include <ntr/native_save.h>
+#include <ntr/native_friendly.h>
+#include <ntr/native_name.h>
 #include <ntr/native_shirts.h>
 #include <ntr/native_items.h>
 #include <ntr/native_team.h>
@@ -119,6 +125,9 @@ struct SettingsOptions {
     // The pause menu and the field's menu as one screen in three tabs (docs/features/PAUSE-TABS.md): possible here, chosen
     // ([ui] pause_menu), and whether there is a tab of the team, the game's own menu, and it can open now (grey otherwise).
     bool tabs_exist = false, tabs = false, team_exists = false, team_ready = false;
+    // The cartridge's own settings (ntr/game_settings.h), on the General page; a change is told, and shown at once.
+    GameSettings game_settings;
+    std::function<void(const GameSettings&)> game_settings_changed;
     bool match_difficulty = false;  // the game has the match difficulty (match_ai.cpp): General shows it
 };
 
@@ -164,7 +173,7 @@ enum class PauseAction { None, Resume, Restart, Quit, SaveState, LoadState, Dele
                          Team };  // in tabs: the game's own menu
 enum class PauseTab { Team, Game, Settings };
 // In tabs: the one the menu opens on the next time (else the game's), and L or R: -1 the tab before, 1 the next.
-void pause_open_on(PauseTab tab);
+void pause_open_on(PauseTab tab, bool general = false);  // `general`: on that page of the settings, which has the game's own
 void pause_turn_tab(int by);
 // One frame of the in-game pause menu, settings included, filling the window over the
 // dimmed game. For SaveState, LoadState and DeleteState, `slot` receives the chosen slot (1 is the first).
@@ -234,14 +243,19 @@ int team_page(Config& config, SDL_Renderer* renderer, const TeamView& view, cons
 int items_page(Config& config, SDL_Renderer* renderer, const ItemsView& view, const PageMouse& mouse);  // "Items" (native_items.h)
 int equipment_page(Config& config, SDL_Renderer* renderer, const EquipView& view, const PageMouse& mouse);  // "Equipment" (native_equipment.h)
 int techniques_page(Config& config, SDL_Renderer* renderer, const TechView& view, const PageMouse& mouse);  // "Techniques" (native_techniques.h)
+int shop_page(Config& config, SDL_Renderer* renderer, const ShopView& view, const PageMouse& mouse);             // a shop, to buy and to sell (native_shop.h)
 int formation_page(Config& config, SDL_Renderer* renderer, const FormationView& view, const PageMouse& mouse);  // "Formation" (native_formation.h)
 int prematch_page(Config& config, SDL_Renderer* renderer, const PrematchView& view, const PageMouse& mouse);  // the teams before a match (native_prematch.h)
 int index_page(Config& config, SDL_Renderer* renderer, const IndexView& view, const PageMouse& mouse);  // the players index (native_index.h)
 int blog_page(Config& config, SDL_Renderer* renderer, const BlogView& view, const PageMouse& mouse);  // the blog (native_blog.h)
+int help_page(Config& config, SDL_Renderer* renderer, const HelpView& view, const PageMouse& mouse);  // the game's help (native_help.h)
 int records_page(Config& config, SDL_Renderer* renderer, const RecordsView& view, const PageMouse& mouse);  // IE2's records (native_records.h)
 int binder_page(Config& config, SDL_Renderer* renderer, const BinderView& view, const PageMouse& mouse);  // IE2's index of techniques (native_binder.h)
 int bracket_page(Config& config, SDL_Renderer* renderer, const BracketView& view, const PageMouse& mouse);  // IE1's tournament (native_bracket.h)
+int save_page(Config& config, SDL_Renderer* renderer, const SaveView& view, const PageMouse& mouse);  // "Sauvegarde" (native_save.h)
 int shirts_page(Config& config, SDL_Renderer* renderer, const ShirtsView& view, const PageMouse& mouse);  // the friendlies' shirt (native_shirts.h)
+int friendly_page(Config& config, SDL_Renderer* renderer, const FriendlyView& view, const PageMouse& mouse);  // the friendly matches (native_friendly.h)
+int name_page(Config& config, SDL_Renderer* renderer, const NameView& view, const PageMouse& mouse);  // the name entry (native_name.h)
 // The story's dialogue (dialogue_box.h), between begin_overlay_frame and end_overlay_frame, in `area` (the renderer's
 // logical pixels). Adds where its answers are to `answers`.
 void dialogue_box(Config& config, SDL_Renderer* renderer, const DialogueView& view, const SDL_FRect& area,
@@ -249,7 +263,7 @@ void dialogue_box(Config& config, SDL_Renderer* renderer, const DialogueView& vi
 void dialogue_box_forget();  // their textures
 // The field's menu (field_menu.h) over the whole window, between begin_overlay_frame and end_overlay_frame, with the
 // mouse in output pixels. Returns the area of the line clicked, -1 for none.
-int field_menu(Config& config, const FieldMenuView& view, const PageMouse& mouse, bool tabs);
+int field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuView& view, const PageMouse& mouse, bool tabs);
 // The button in place of the game's bag, on the top right corner of a picture of `size` pixels, `unit` of them for one of
 // a 720 lines high screen. Returns the part of the picture it takes, from that corner.
 SDL_FPoint field_button(Config& config, SDL_FPoint size, float unit);

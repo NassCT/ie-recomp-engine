@@ -96,7 +96,7 @@ class MatchAiStaticTest(unittest.TestCase):
         ui = (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8")
         features = ui[ui.index("void match_difficulty_row("):ui.index("void general_page()")]
         self.assertIn('"match_difficulty", {"normal", "hard", "expert"}', features)
-        self.assertIn("if (!g_session.options.online) general_port_features();", ui)
+        self.assertIn("if (!g_session.options.online) general_port_features(!game);", ui)
         host = (ROOT / "runtime" / "src" / "host.cpp").read_text(encoding="utf-8")
         self.assertIn("match_ai_set_level(online_rules() || versus_on() || wm_link() != nullptr ? 0 :", host)
 

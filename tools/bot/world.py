@@ -221,10 +221,13 @@ class Walker:
             tries += [(x + side * 1.6, z + dz * 1.7, f"{v}+{h}", y)
                       for v, (_, dz) in ACROSS.items() if dz for h, (ex, _) in ACROSS.items() if ex
                       for side in (ex, 0)]
-        for x, z, key, y in tries:
+        far = len(tries)
+        if not door:  # (last, a run-up from above the ground: a long flight of steps, as in the Alius base)
+            tries += [(x + ACROSS[k][0] * 5, z + ACROSS[k][1] * 3, k, y + 3) for x, z, k in ways[:2]]
+        for i, (x, z, key, y) in enumerate(tries):
             self.put(x, z, y)
             self.send(f"w 4;k {key} 30 10;k A 4 90" if door
-                      else f"k {key} {90 if y is None or e['size'] in PLACEHOLDERS else 40} 30")
+                      else f"k {key} {90 if y is None or i >= far or e['size'] in PLACEHOLDERS else 40} 30")
             if self.map() == before and not self.walking():  # the next map is being loaded: nothing may be written now
                 self.send("w 200")
             if self.map() != before:
