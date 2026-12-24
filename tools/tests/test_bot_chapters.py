@@ -83,6 +83,68 @@ class ChaptersTest(unittest.TestCase):
                           "steps": {"load": "ok", "walk": "FAIL: the leader does not move"}})
         self.assertEqual(line, "FAIL ie2-ch02 (a.sav) [load] walk FAIL: the leader does not move")
 
+    def test_the_squad_in_another_order(self):
+        """The Players page of the DS puts the eleven in the order of the pitch and numbers them again."""
+        size = C.ie2_save.PLAYER_SIZE
+        a, b = (bytearray([n]) * size for n in (1, 2))
+        a[0x58], b[0x58] = 1, 2
+        before = bytes(a + b)
+        a[0x58], b[0x58] = 2, 1
+        self.assertEqual(C.squad(before), C.squad(bytes(b + a)))
+        a[0x4A] += 1  # another level: not the same players any more
+        self.assertNotEqual(C.squad(before), C.squad(bytes(b + a)))
+
+    def test_the_reserve_is_not_the_team(self):
+        size = C.ie2_save.PLAYER_SIZE
+        players = bytearray(size * 14)
+        for i in range(12):
+            players[size * i + 0x57] = i + 1
+        self.assertEqual(C.team_size(bytes(players)), 12)
+
+    def test_pages_come_back_with_b(self):
+        """B closes each page, one press at a time: A, on the Players page, would take a player again."""
+        walker = mock.Mock(**{"world.game": "ie1", "leave_menus.return_value": True})
+        walker.walking.side_effect = [w for line in C.PAGES["ie1"] for w in [False] * (3 if line < 3 else 2) + [True]]
+        game = mock.Mock()
+        with mock.patch.object(C, "opened", return_value=True):
+            C.pages(walker, game)
+        sent = [c.args[0] for c in walker.send.call_args_list]
+        self.assertEqual(sent.count("k B 6 90"), 2 * len(C.PAGES["ie1"]))
+        self.assertEqual([c.args[0] for c in game.shot.call_args_list][:2], ["page_0", "page_0_in"])
+        walker.walking.side_effect, walker.leave_menus.return_value = None, False
+        walker.walking.return_value = False
+        with mock.patch.object(C, "opened", return_value=True), self.assertRaisesRegex(C.Failed, "back from the menu's line 1 "):
+            C.pages(walker, game)
+        with mock.patch.object(C, "opened", return_value=False), self.assertRaisesRegex(C.Failed, "opens no page"):
+            C.pages(walker, game)
+
+    @unittest.skipIf(os.name == "nt", "named pipes")
+    def test_a_game_that_does_not_start_is_said(self):
+        with self.assertRaises(EOFError):
+            C.drive.Game(sys.executable, self.tmp.name, "no.sav", {"PAK": str(Path(self.tmp.name) / "none")})
+
+    def test_a_dead_process_does_not_lose_the_others(self):
+        made_up(self.folder / "a.sav", 4, 100)
+        work = self.folder / "work"
+        with mock.patch.object(C, "game_of", return_value=(Path(sys.executable), Path(sys.executable))), \
+                mock.patch.object(C, "check", lambda: None):  # (not a function another process can be given)
+            code, out = run("--saves", str(self.folder), "--work", str(work))
+        self.assertEqual(code, 1)
+        self.assertIn("0 passed, 1 failed", out)
+        self.assertTrue((work / "report.json").exists())
+
+    def test_a_page_is_another_picture(self):
+        from PIL import Image
+        (self.folder / "shots").mkdir()
+        menu = Image.new("RGB", (40, 30), (10, 20, 60))
+        menu.save(self.folder / "shots" / "menu.bmp")
+        for at, colour, there in ((0, (20, 120, 60), True), (1, (10, 20, 60), False)):
+            page = menu.copy()
+            page.paste((250, 210, 60), (0, 0, 20, 5))  # another line lit: still the menu
+            page.paste(colour, (0, 5, 40, 30))
+            page.save(self.folder / "shots" / f"page_{at}_in.bmp")
+            self.assertEqual(C.opened(self.folder, at), there)
+
 
 if __name__ == "__main__":
     unittest.main()

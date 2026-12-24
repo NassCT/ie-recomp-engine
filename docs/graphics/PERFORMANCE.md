@@ -105,8 +105,8 @@ the host's queue (late frames, the silence refill above), not from the mixer or 
 
 ## Automatic 3D resolution
 
-`[video] resolution_3d = auto` (« Auto », first in the menu's list; the owner's choice of 2026-12-11: an option,
-the default stays ×2) picks, while the game runs, the highest 3D resolution the processor keeps at full speed,
+`[video] resolution_3d = auto` (« Auto », first in the menu's list; the default on a PC since
+Original HD is, 2026-12-24: at ×2 its outlines have no room; an option before) picks, while the game runs, the highest 3D resolution the processor keeps at full speed,
 from ×1 to ×8. The pause menu shows the scale it chose in small (« Auto ×3 »), and the log says each change
 (`[video] 3D resolution (auto): x2 -> x3 (a frame's work ... ms, ... ms of it at the 3D resolution ...)`).
 
@@ -163,7 +163,7 @@ alone, so it is left out.
   after the pacing starts over (pause menu, pause, savestate, change of scale), and the seconds with fast forward,
   rewinding, the benchmark, Auto or `NTR_3D_SCALE`.
 - **The offer**: the highest of the menu's scales under the current one whose predicted work (as for Auto) fits
-  70 % of a frame; at least one step down, never below ×2 (the default).
+  70 % of a frame; at least one step down, never below ×2.
 - **How**: a notice in the top right corner for 12 s, drawn like the achievement's with a yellow strip (after it,
   or under it, when one is on screen), then, when the pause menu opens within a minute, the question « 3D
   resolution too high » with « Switch to ×N » (stores `resolution_3d` in the version's `.ini`, as the Display page

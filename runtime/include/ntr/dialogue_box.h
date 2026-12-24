@@ -13,12 +13,26 @@ struct DialoguePicture {
     uint64_t id = 0;
     int w = 0, h = 0;
     std::vector<uint8_t> rgba;
+    int zoom = 1;  // how many times larger than the game's it was drawn again
 };
 
-// One letter of the line, in Unicode, with the game's colour for it.
+// One letter of the line, in Unicode, with the game's colour for it, and where the game puts it: DS pixels from the
+// first letter of the page.
 struct DialogueLetter {
     char32_t c = 0;
     uint32_t rgb = 0xFFFFFF;
+    float x = 0, y = 0, w = 0;
+};
+
+// A piece of the cartridge's box, as its 3D engine was about to draw it.
+struct DialoguePiece {
+    enum Kind : uint8_t { Frame, Tab, Name, Arrow, Face, Letters, Answers };
+    Kind kind = Frame;
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // DS pixels of the 4:3 part
+    float u0 = 0, v0 = 0, u1 = 0, v1 = 0;  // in the picture, 0 to 1; u0 > u1 in a mirrored one
+    const DialoguePicture* picture = nullptr;
+    uint32_t rgb = 0xFFFFFF;  // tints the picture
+    float alpha = 1;
 };
 
 // What the box says now. The rows are cut by the game: a page is what the player turns with a button.
@@ -34,13 +48,18 @@ struct DialogueView {
     const DialoguePicture* answers_picture = nullptr;  // the answers one under the other, in this part of the picture:
     float answers_u0 = 0, answers_v0 = 0, answers_u1 = 1, answers_v1 = 1;
     int answer_count = 0, chosen = 0;
+    float text_x = 0, text_y = 0;       // where the first letter goes, in DS pixels
+    std::vector<DialoguePiece> pieces;  // from the back to the front
     float open = 1;   // how far the box has slid in from the left, as on the DS
     float light = 1;  // the screen's own fade: 0 when the game's picture is all black or white
 };
 
-// The reader (dialogue_view.cpp), told once a frame of the game: while it is on, the pieces of the box are left out of
+// Whose box is drawn over the window: nobody's (the game's own picture), the game's drawn again, or ours.
+enum class DialogueStyle : uint8_t { None, Sharp, Ours };
+
+// The reader (dialogue_view.cpp), told once a frame of the game: with a style, the pieces of the box are left out of
 // the game's picture. `jumped`: a savestate was just loaded.
-void dialogue_view_frame(bool on, bool jumped);
+void dialogue_view_frame(DialogueStyle style, bool jumped);
 std::pair<int, int> sprite_picture_size(uint32_t part);  // of the texture of a part of a sprite (96 bytes), 0 when it has none
 void dialogue_view_install_hooks();  // with the native mods', before the game runs
 // What the box shows in the last 3D picture; false when it is closed, or its layout is not known (another game).

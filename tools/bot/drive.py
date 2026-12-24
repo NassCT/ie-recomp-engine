@@ -39,7 +39,7 @@ Server:  python3 drive.py serve EXE WORKDIR SAV [extra env K=V ...]
   WORKDIR/commands.txt, so a session can be replayed: python3 drive.py replay EXE WORKDIR SAV CMDFILE.
 Client:  python3 drive.py c WORKDIR CMD...   (prints the reply; an "error" line also goes to stderr, status 1)
 """
-import os, socket, subprocess, sys, time
+import os, socket, subprocess, sys, threading, time
 
 RESTART_LINE = "[host] restarting the game"  # host.cpp relaunch(): a new process takes over the pipes
 STATE_SLOTS = 6  # the engine's savestate slots (kStateSlots in runtime/src/runtime.h)
@@ -62,12 +62,24 @@ class Game:
         if window:
             env.pop("NTR_HEADLESS")
         self.log = open(f"{d}/log", "w")
+        self.d = d; self.frame = 0
         self.p = subprocess.Popen([exe] + ([os.path.abspath(pak)] if pak else []), cwd=os.path.dirname(exe), env=env,
                                   stdout=self.log, stderr=subprocess.STDOUT)
+        opened = threading.Event()
+        threading.Thread(target=self.unblock, args=(opened,), daemon=True).start()
         self.to = open(f"{d}/to"); self.fr = open(f"{d}/from", "w")
-        self.d = d; self.frame = 0
+        opened.set()
         self.inp = open(f"{d}/inputs.txt", "a")
         self.next()
+
+    def unblock(self, opened):
+        """A pipe opens once both ends do: when the game ended before that (a missing library, no pak), the other ends
+        are opened here, and the first exchange says that it exited."""
+        while not opened.wait(0.2):
+            if self.p.poll() is not None:
+                ends = [os.open(f"{self.d}/{p}", os.O_RDWR) for p in ("to", "from")]
+                opened.wait()
+                for e in ends: os.close(e)
 
     def next(self):  # wait for "frame N"
         line = self.to.readline()

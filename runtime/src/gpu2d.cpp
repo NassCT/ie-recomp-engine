@@ -36,6 +36,7 @@
 #include <cstring>
 #include <memory>
 #include <utility>
+#include <unordered_map>
 #include <vector>
 
 #include <ntr/control_words.h>
@@ -232,6 +233,7 @@ Scanline g_scan;
 
 // Display capture is armed at line 0 of the frame following the enable.
 bool g_capture_on = false;
+uint32_t g_last_capture = 0;  // the picture it was last on for (g_picture_number)
 
 // The tag of the letter pixel stored at `src`, if the engine still shows that letter there:
 // where the glyph has ink the color index must be the ink's, where it has none it must not
@@ -241,6 +243,17 @@ bool g_capture_on = false;
 std::atomic<bool> g_find_letters{false};
 std::atomic<uint8_t> g_hidden_layers{0};  // gpu2d_hide_layers
 
+// A letter that a dot shows to be drawn over is not on the screen any more: its other dots, that look like it by chance,
+// are not it either. By letter, the picture that showed it last; it holds for the rest of that picture and for the next.
+std::atomic<uint32_t> g_drawn_over[0x10000];
+std::atomic<uint32_t> g_picture_number{10};
+std::atomic<bool> g_newly_drawn_over{false};
+std::atomic<bool> g_over_window{false};  // text_hd_window, set with g_find_letters
+
+bool drawn_over(uint32_t tag) {
+    return g_drawn_over[tag >> 16].load(std::memory_order_relaxed) + 1 >= g_picture_number.load(std::memory_order_relaxed);
+}
+
 uint32_t letter_tag(const uint8_t* src, int high_nibble, uint32_t index) {
     if (!g_find_letters.load(std::memory_order_relaxed)) return 0;
     uint32_t tag = text_tag(src, high_nibble);
@@ -248,7 +261,13 @@ uint32_t letter_tag(const uint8_t* src, int high_nibble, uint32_t index) {
     const TextGlyph& glyph = *text_glyph(tag);
     int value = text_glyph_value(glyph, tag);
     bool same = value ? index == glyph.colors[value] : index != glyph.colors[1];
-    return same ? tag | uint32_t(value) << kInkShift : 0;
+    if (!g_over_window.load(std::memory_order_relaxed)) return same ? tag | uint32_t(value) << kInkShift : 0;
+    if (!same) {
+        if (!drawn_over(tag)) g_newly_drawn_over.store(true, std::memory_order_relaxed);
+        g_drawn_over[tag >> 16].store(g_picture_number.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        return 0;
+    }
+    return drawn_over(tag) ? 0 : tag | uint32_t(value) << kInkShift;
 }
 
 // --- color arithmetic ---------------------------------------------------------------------
@@ -924,7 +943,7 @@ bool note_letters(Engine& e, const Regs& r, const Scanline& s, const bool* shown
     for (int x = 0; x < kWidth; x++) {
         int layer = 0;
         const uint32_t tag = letter_on_top(s, order, x, &layer);
-        const bool hd = tag && text_hd_value(tag, 0.5f, 0.5f) >= 0;
+        const bool hd = tag && text_hd_followed(tag);
         line.letters[x].tag = hd ? tag : 0;
         any |= hd;
     }
@@ -976,9 +995,24 @@ bool note_letters(Engine& e, const Regs& r, const Scanline& s, const bool* shown
                     break;
                 }
             }
+            // The letter goes over the window: what is under it is always needed.
+            for (int d = 1; v == 0 && here.color[0] == kNoColor && d <= 12 && text_hd_window(); d++) {
+                for (int nx : {x - d, x + d}) {
+                    if (nx < 0 || nx >= kWidth || (line.letters[nx].tag && ink_of(line.letters[nx].tag))) continue;
+                    here.color[0] = s.composed[nx] & kRgb;
+                    break;
+                }
+            }
         }
     }
     return true;
+}
+
+// The value of the letter there; with its letter over the window (text_hd_window), what is under it.
+int letter_value(uint32_t tag, float fx, float fy) {
+    WindowGlyph known;
+    if (text_hd_window() && text_window_glyph(*text_glyph(tag), known)) return 0;
+    return text_hd_value(tag, fx, fy);
 }
 
 // Writes down what the enlarged picture needs of this line (see BigLine).
@@ -1026,7 +1060,7 @@ void draw_big_letters(const BigLine& line, int scale, uint32_t* rows, int width)
             uint32_t* dst = rows + size_t(sy) * width + x * scale;
             const float fy = (float(sy) + 0.5f) / float(scale);
             for (int sx = 0; sx < scale; sx++) {
-                const int v = text_hd_value(l.tag, (float(sx) + 0.5f) / float(scale), fy);
+                const int v = letter_value(l.tag, (float(sx) + 0.5f) / float(scale), fy);
                 if (v < 0 || l.color[v] == kNoColor) continue;
                 const bool top3d = false;
                 emit(line.bright, &l.color[v], &top3d, 1, dst + sx);
@@ -1137,7 +1171,7 @@ void build_big_line(Engine& e, uint32_t y, int scale, int fine, int margin, bool
                 if (!l.tag) continue;
                 const uint32_t own = ink_of(l.tag);
                 for (int sx = 0; sx < scale; sx++) {
-                    const int v = text_hd_value(l.tag, (float(sx) + 0.5f) / float(scale), fy);
+                    const int v = letter_value(l.tag, (float(sx) + 0.5f) / float(scale), fy);
                     if (v < 0 || uint32_t(v) == own || l.color[v] == kNoColor) continue;
                     colors[left + x * scale + sx] = l.color[v];
                     top3d[left + x * scale + sx] = false;
@@ -1552,7 +1586,7 @@ Gpu3dLayers pack_layers(const Engine& e, int scale, int margin, const bool* keep
             l.words.resize(at + l.letter_words, uint32_t(kNoColor) << 16 | kNoColor);
             bool any = false;
             for (int i = 0; i < scale * scale; i++) {
-                const int v = text_hd_value(letter.tag, (float(i % scale) + 0.5f) / float(scale), (float(i / scale) + 0.5f) / float(scale));
+                const int v = letter_value(letter.tag, (float(i % scale) + 0.5f) / float(scale), (float(i / scale) + 0.5f) / float(scale));
                 if (v < 0 || letter.color[v] == kNoColor || (line.with_3d && uint32_t(v) == own)) continue;
                 uint16_t c = letter.color[v] & kRgb;
                 if (!line.with_3d && bright) c = (bright >> 8) == 1 ? lighten(c, k) : (bright >> 8) == 2 ? dim(c, k) : c;
@@ -1650,6 +1684,7 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
         const bool without_3d = bg0_3d && gpu3d_backend() != nullptr && !g_capture_on && !text_hd_debug();
         std::memset(s.letter, 0, sizeof s.letter);
         g_find_letters.store(text_hd_drawing() || text_hd_debug(), std::memory_order_relaxed);
+        g_over_window.store(text_hd_window(), std::memory_order_relaxed);
         for (int bg = 0; bg < 4; bg++) {
             std::memset(s.bg[bg], 0, sizeof s.bg[bg]);
             const BgType type = bg_type(dispcnt, bg);
@@ -1759,7 +1794,10 @@ void gpu2d_keep_frame(bool on) {
 
 void gpu_render_line(uint32_t line) {
     if (g_keep_all) g_kept_lines = line == 0 ? 1 : g_kept_lines + 1;
-    if (line == 0) g_capture_on = load32(memory().io.data() + kDispCapCnt) & 0x80000000;
+    if (line == 0) {
+        g_capture_on = load32(memory().io.data() + kDispCapCnt) & 0x80000000;
+        if (g_capture_on) g_last_capture = g_picture_number.load(std::memory_order_relaxed);
+    }
     draw_line(g_engines[0], true, line);
     draw_line(g_engines[1], false, line);
 }
@@ -1884,16 +1922,137 @@ void show_pictures(HostPresent show) {
          g_pictures[bottom].factor, g_pictures[bottom].margin);
 }
 
+// A colour of the pictures, once the line's brightness is on it.
+uint32_t shown_colour(uint16_t bright, uint16_t c) {
+    const bool top3d = false;
+    uint32_t out = 0;
+    emit(bright, &c, &top3d, 1, &out);
+    return out & 0xFFFFFF;
+}
+
+// The letters of an engine's own layers: each pixel of one that is on top says so.
+void window_letters_2d(const Engine& e, std::vector<WindowGlyph>& out) {
+    struct Seen {
+        size_t at;
+        uint16_t rows[WindowGlyph::kCell] = {};
+    };
+    std::unordered_map<uint64_t, Seen> seen;
+    for (int y = 0; y < kHeight; y++) {
+        const BigLine& line = e.big_lines[size_t(y)];
+        if (!line.with_text) continue;
+        for (int x = 0; x < kWidth; x++) {
+            const BigLetter& l = line.letters[x];
+            if (!l.tag) continue;
+            const TextGlyph& glyph = *text_glyph(l.tag);
+            const int column = int(l.tag & 0x3F), row = int(l.tag >> 8 & 0xFF);
+            WindowGlyph g;
+            if (column >= WindowGlyph::kCell || row >= WindowGlyph::kCell || !text_window_glyph(glyph, g)) continue;
+            const uint64_t key = uint64_t(l.tag >> 16) << 32 | uint32_t((y - row + 256) << 16) | uint32_t(x - column + 256);
+            const auto [it, added] = seen.try_emplace(key, Seen{out.size()});
+            if (added) {
+                g.x = float(x - column), g.y = float(y - row);
+                g.edged = false, g.alpha = 0;
+                out.push_back(g);
+            }
+            WindowGlyph& to = out[it->second.at];
+            it->second.rows[row] |= uint16_t(1u << column);
+            const uint32_t ink = ink_of(l.tag);
+            const uint32_t c = shown_colour(line.bright, l.color[ink]);
+            if (ink == 1) to.rgb = c, to.alpha = 1;
+            if (ink >= 2) to.edge = c, to.edged = true;
+        }
+    }
+    for (const auto& [key, s] : seen) {
+        WindowGlyph& g = out[s.at];
+        for (int row = 0; row < WindowGlyph::kCell; row++) {
+            const int y = int(g.y) + row;
+            if (y < 0 || y >= kHeight) continue;
+            for (int column = 0; column < std::min<int>(g.columns, WindowGlyph::kCell); column++) {
+                const int x = int(g.x) + column;
+                if (x >= 0 && x < kWidth && row <= g.bottom && row >= g.top && !(s.rows[row] >> column & 1)) g.hidden[row] |= uint16_t(1u << column);
+            }
+        }
+    }
+}
+
+// Those of the 3D picture that BG0 shows: under what is in front of it, and with the effects on it.
+void window_letters_3d(const Engine& e, std::vector<WindowGlyph>& out) {
+    for (WindowGlyph g : gpu3d_window_letters()) {
+        const int first = int(std::floor(g.y + float(g.top) * g.zoom));
+        if (first >= 0 && first < kHeight) g.x -= float(e.big_lines[size_t(first)].bg0_hofs);
+        bool any = false, coloured = false;
+        const auto hidden = [&](int column, int row) {
+            const int y = int(std::floor(g.y + (float(row) + 0.5f) * g.zoom)), x = int(std::floor(g.x + (float(column) + 0.5f) * g.zoom));
+            if (y < 0 || y >= kHeight) return false;
+            const BigLine& line = e.big_lines[size_t(y)];
+            if (!line.with_3d || !line.bg0_shown) return true;
+            if (x < 0 || x >= kWidth) return false;
+            const BigPixel& p = line.px[x];
+            if (!(p.window & 1) || line.bg0_key >= p.key[0]) return true;
+            if (!coloured) {
+                coloured = true;
+                const uint16_t behind = p.color[0];
+                const int layer[2] = {0, p.layer[0]};
+                const auto with = [&](uint32_t rgb) {
+                    const uint16_t c = uint16_t((rgb >> 19 & 31) | (rgb >> 11 & 31) << 5 | (rgb >> 3 & 31) << 10);
+                    const uint16_t both[2] = {c, behind};
+                    return shown_colour(line.bright, apply_effects(line.fx, both, layer, p.window, true, 31, p.obj_blend));
+                };
+                g.rgb = with(g.rgb);
+                if (g.edged) g.edge = with(g.edge);
+            }
+            return false;
+        };
+        for (int row = g.top; row <= g.bottom; row++) {
+            for (int column = g.left; column <= g.right; column++) {
+                if (hidden(column, row)) g.hidden[row] |= uint16_t(1u << column);
+                else any |= !(g.hidden[row] >> column & 1);
+            }
+        }
+        if (any) out.push_back(g);
+    }
+}
+
 }  // namespace
+
+bool gpu2d_captures() {
+    return load32(memory().io.data() + kDispCapCnt) & 0x80000000 || g_last_capture + 3 >= g_picture_number.load(std::memory_order_relaxed);
+}
+
+// The letters to draw over the picture of a screen (0: the top one), for text_hd_window.
+std::vector<WindowGlyph> gpu2d_window_letters(int screen) {
+    std::vector<WindowGlyph> out;
+    const int i = screen == 0 ? top_engine() : 1 - top_engine();
+    const Engine& e = g_engines[i];
+    if (!text_hd_window() || !g_pictures[i].big || e.big_lines.size() != size_t(kHeight)) return out;
+    if (e.is_a()) window_letters_3d(e, out);
+    window_letters_2d(e, out);
+    std::erase_if(out, [](const WindowGlyph& g) { return g.right < g.left || g.alpha <= 0; });
+    return out;
+}
+
+// The lines of this picture drawn before the dot that showed a letter to be drawn over.
+static void forget_drawn_over() {
+    if (!g_newly_drawn_over.exchange(false, std::memory_order_relaxed)) return;
+    for (Engine& e : g_engines) {
+        for (BigLine& line : e.big_lines) {
+            if (!line.with_text) continue;
+            for (BigLetter& l : line.letters)
+                if (l.tag && drawn_over(l.tag)) l.tag = 0;
+        }
+    }
+}
 
 void gpu_vblank() {
     g_capture_on = false;
+    g_picture_number.fetch_add(1, std::memory_order_relaxed);
     if (g_frame_dump_2d) g_frame_dump_2d();
     control_words_vblank(load32(memory().io.data() + kPowCnt1) & 0x8000);
     // Built now, while the 3D frame these lines showed is still the current one.
     const int scale = gpu3d_scale();
     // A frame the window will not show (catching up) builds no enlarged picture.
     const bool light = host_light_frame();
+    forget_drawn_over();
     build_pictures(scale, light);
     reload_ref_points();
     show_pictures(host_present);  // the pause menu opens in there: gpu2d_show_again may have built them again

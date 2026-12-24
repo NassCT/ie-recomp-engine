@@ -59,6 +59,9 @@ bool mods_hd_texture_exists(const std::string&) { return false; }
 bool mods_hd_texture(const std::string&, std::vector<uint8_t>&) { return false; }
 
 bool text_hd_drawing() { return false; }
+bool text_hd_window() { return false; }
+bool text_hd_followed(uint32_t tag) { return text_hd_value(tag, 0.5f, 0.5f) >= 0; }
+bool text_window_glyph(const TextGlyph&, WindowGlyph&) { return false; }
 bool text_hd_debug() { return false; }
 uint32_t text_tag(const uint8_t*, int) { return 0; }
 const TextGlyph* text_glyph(uint32_t) { return nullptr; }

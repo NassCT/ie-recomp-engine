@@ -118,6 +118,9 @@ struct MapWords {
 void gpu2d_hide_map_words(bool on);
 MapWords gpu2d_map_words();
 size_t gpu2d_big_capacity_bytes();    // current RAM capacity of 2D enlarged frame buffers
+struct WindowGlyph;
+bool gpu2d_captures();  // the game keeps pictures of its screen in memory (display capture), now or a moment ago
+std::vector<WindowGlyph> gpu2d_window_letters(int screen);  // text_hd_window: over the picture of a screen, 0 the top one
 float gpu2d_light();                  // what the fade of engine A's picture leaves of it: 0 when all black or white
 
 // The frame on screen drawn again with other settings while the game stands still (the pause menu's
@@ -201,9 +204,10 @@ struct Gpu3dPicture {
     int w = 0, h = 0;
     std::vector<uint8_t> rgba;
 };
+struct WindowGlyph;
 struct Gpu3dLifted {
     uint32_t teximage = 0, palette = 0;
-    float x0 = 0, x1 = 0;                  // in native pixels of the 4:3 part
+    float x0 = 0, x1 = 0, y0 = 0, y1 = 0;  // in native pixels of the 4:3 part
     float u0 = 0, v0 = 0, u1 = 0, v1 = 0;  // texels; u0 > u1 in a mirrored one
     float depth = 0;                       // further away when larger
     uint8_t rgb[3] = {}, alpha = 0;        // the colour that tints it, 0 to 31
@@ -213,6 +217,7 @@ struct Gpu3dLifted {
 // The first `frames` places are the box itself: without one of them in the picture, everything stays in it.
 using Gpu3dLiftKeys = void (*)(std::vector<uint16_t>& places, size_t& frames);
 void gpu3d_set_lift(Gpu3dLiftKeys keys);
+const std::vector<WindowGlyph>& gpu3d_window_letters();  // of the 3D frame drawn last (text_hd_window)
 const std::vector<Gpu3dLifted>& gpu3d_lifted();  // of the 3D frame drawn last
 void gpu3d_read_texture(uint32_t teximage, uint32_t palette, std::vector<uint8_t>& rgba, int& w, int& h);
 size_t gpu3d_pending_polygons();
@@ -483,6 +488,21 @@ struct TextGlyph {  // a letter as the game drew it
     uint32_t shape;          // hash of the bitmap when it was drawn (its memory may hold something else later)
     const void* strokes;     // the letter as smooth strokes (text_hd.cpp), null without
 };
+// A letter that is left out of the game's picture and drawn over the window, at its resolution (window_text.h).
+struct WindowGlyph {
+    static constexpr int kCell = 16;
+    float x = 0, y = 0;  // the corner of its cell, in DS pixels of the 4:3 part of the screen
+    float zoom = 1;      // DS pixels in one of its bitmap
+    char32_t c = 0;
+    uint8_t left = 0, right = 0, top = 0, bottom = 0;  // its ink in the cell, ends included; right < left: none
+    uint8_t columns = 0;                               // of the cell, up to the next letter
+    uint8_t cap = 0, base = 0;                         // of its font: a capital's height, the row under it
+    bool bold = false;
+    bool edged = false;
+    uint32_t rgb = 0, edge = 0;
+    float alpha = 1;
+    uint16_t hidden[kCell] = {};  // a bit for each pixel of the cell that something covers, by row
+};
 int64_t text_space_of(const uint8_t* host);  // index of the byte in main RAM, then VRAM; -1 elsewhere
 uint32_t text_tag(const uint8_t* host, int nibble);  // nibble 1 = the high nibble of a 4 bpp byte
 const TextGlyph* text_glyph(uint32_t tag);
@@ -492,10 +512,24 @@ void text_tags_clear(uint32_t dst, uint32_t size);
 // Whether any game font has an HD font now: without one no tag can change a pixel, and the
 // renderers skip looking them up (most players: the mod's default is the game's own letters).
 bool text_hd_drawing();
+// The letters that have a character go over the window; the pictures then have only what is under them.
+void text_hd_window(bool on);
+bool text_hd_window();
+bool text_window_glyph(const TextGlyph& g, WindowGlyph& out);  // all but its place and colours; false: it stays in the picture
+bool text_window_ink(const TextGlyph& g, int column, int row);
+// A word as wide as the game's (`width`, for its ink) with capitals `cap` tall, in pixels: how much of each pixel its
+// letters cover and, with `reach`, how much they cover once grown by it. Where its ink starts and its baseline.
+struct WordPicture {
+    int w = 0, h = 0;
+    float x = 0, y = 0;
+    std::vector<uint8_t> fill, edge;
+};
+WordPicture text_word_picture(const std::u32string& word, bool bold, float cap, float width, float reach);
 bool text_hd_debug();  // NTR_HD_TEXT_DEBUG: tagged pixels highlighted at native size
 // Value of the HD letter at (fx, fy) in [0, 1) within the pixel tagged `tag` (0 none, 1 fill,
 // 2/3 outline), or -1 when the mod fonts have no HD letter for it (the game's letter is used).
 int text_hd_value(uint32_t tag, float fx, float fy);
+bool text_hd_followed(uint32_t tag);  // drawn again, in the picture or over the window
 // Loads a TrueType font to replace one of the game's fonts (FONT8, RUBI8, FONT12, FONT12T);
 // `codepoints` maps each glyph index of the game font to a character (0 = none). Returns a
 // handle for text_hd_use, or -1 if it fails to load. NTR_HD_TEXT=0 disables HD text entirely.
@@ -515,7 +549,7 @@ void text_hd_names_load();  // at startup, after mods_apply (reads the cartridge
 // read of the cartridge a picture. text_hd_names_read tags their dots as those of letters, and the 2D engine draws
 // the name again as it does an HD letter.
 void text_hd_names_read(uint32_t rom, uint32_t dst, uint32_t size);  // the game has read `size` bytes at `rom` into `dst`
-// Names drawn with the port's own font when the mods in use bring none for FONT12 ([video] interface = new).
+// Names drawn with the port's own font when the mods in use bring none for FONT12 ([video] interface = native).
 void text_hd_names_own(bool on);
 // The font of the names at a 3D resolution of `scale`, nonzero while they are drawn again: changes with the HD font of
 // FONT12. Our own font is only for a scale of 2 and more: at 1 the game's picture stays.

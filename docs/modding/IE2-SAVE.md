@@ -154,7 +154,8 @@ its uid is 0. A new player takes a record in the middle and the next ones move d
 | 0x4A | 1 | Level (confirmed: the level that the experience gives on the player's curve, in all 1 154 records of the series) |
 | 0x4B | 1 | 1 for the first Raimon players, 12 to 42 for most of those who joined later ? |
 | 0x4F, 0x50 | 1, 1 | 1 for most players from chapter 7, 0 for those who left and for a player who just joined ? |
-| 0x57, 0x58 | 1, 1 | Small numbers, 1 to 13: the place in the team, a shirt number ? |
+| 0x57 | 1 | The place in the team, 1 to 16; 0 in the reserve (10 players have one in the saves of chapters 7 and 8, where the game says « Il faut au moins 11 joueurs ») |
+| 0x58 | 1 | The rank in the team, 0 in the reserve; the records are put in the order of the pitch and it is counted again when the Players page is left (seen in both games, with the DS's page and the port's) |
 | 0x61 | 4 | The low bytes of `unitstat.dat` 0x3E, 0x40, 0x42, 0x44 of the player (meaning not known) |
 
 **Levels.** A player's level is not free: it is the one his experience reaches in `data_iz/logic/lvup_exp.dat` (16

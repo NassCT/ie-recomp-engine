@@ -82,7 +82,7 @@ window_scale = 2
 ; Internal resolution of the 3D: 1 (the DS's) to 10, or auto (the highest one the processor
 ; keeps at full speed, up to 8, chosen while playing). Above 4 it needs a processor with
 ; several cores.
-resolution_3d = 2
+resolution_3d = auto
 ; Pictures in between: the 3D moves at every refresh of the screen instead of 30 times a second
 ; (60, 75, 120, 144 Hz...; above 60 Hz not with vsync = off or second_window). Only with
 ; resolution_3d above 1; the picture comes 8 to 17 thousandths of a second later on average.
@@ -126,9 +126,9 @@ vsync = auto
 ; 60 fps without slowing down gameplay; disables interpolate_3d while active.
 fps_cap = 60
 ; The game's screens: original (the DS's own), original_hd (the same ones, their letters, frames
-; and pictures drawn again with smooth outlines, as filter = redrawn does) or new (the port's own
+; and pictures drawn again with smooth outlines, as filter = redrawn does) or native (the port's own
 ; dialogues, menus and pages, for the whole window; European versions of IE1 and IE2, solo).
-interface = new
+interface = original_hd
 
 [audio]
 ; Volume from 0 to 100 (0 = no sound).
@@ -409,7 +409,7 @@ window_scale = 2
 ; Résolution interne de la 3D : 1 (celle de la DS) à 10, ou auto (la plus haute que le
 ; processeur tient à pleine vitesse, jusqu'à 8, choisie pendant la partie). Au-dessus de 4, il
 ; faut un processeur à plusieurs cœurs.
-resolution_3d = 2
+resolution_3d = auto
 ; Images intermédiaires : la 3D bouge à chaque rafraîchissement de l'écran au lieu de 30 fois par
 ; seconde (60, 75, 120, 144 Hz... ; au-dessus de 60 Hz, pas avec vsync = off ni second_window).
 ; Seulement avec resolution_3d au-dessus de 1 ; l'image arrive en moyenne 8 à 17 millièmes de
@@ -456,9 +456,9 @@ vsync = auto
 ; interpolate_3d tant qu'elle est active.
 fps_cap = 60
 ; Les écrans du jeu : original (ceux de la DS), original_hd (les mêmes, avec les lettres, les
-; cadres et les images redessinés aux contours nets, comme filter = redrawn) ou new (les dialogues,
+; cadres et les images redessinés aux contours nets, comme filter = redrawn) ou native (les dialogues,
 ; menus et pages du portage, sur toute la fenêtre ; versions européennes d'IE1 et IE2, en solo).
-interface = new
+interface = original_hd
 
 [audio]
 ; Volume de 0 à 100 (0 = sans son).
@@ -715,7 +715,8 @@ std::string for_version(const char* text) {
         // Phones (roadmap 2.7.e, decision 0010): the phone layout, and the 3D at the DS's own
         // size, which keeps 60 frames/s and the battery on every phone (the menu offers more).
         replace("\nlayout = hybrid\n", "\nlayout = phone\n");
-        replace("\nresolution_3d = 2\n", "\nresolution_3d = 1\n");
+        replace("\nresolution_3d = auto\n", "\nresolution_3d = 1\n");
+        replace("\ninterface = original_hd\n", "\ninterface = original\n");  // its outlines need a larger 3D
     }
     if (!g_mobile_suspend_state) {
         replace("\nsuspend_state = true\n", "\nsuspend_state = false\n");
@@ -854,16 +855,17 @@ void migrate_display(Config& config) {
     if (const std::string v = to_lower(filter.value); v == "linear" || v == "sharp") filter.value = "nearest";
     Config::Entry& edges = config.entries["video.post_aa"];
     if (to_lower(edges.value) == "fxaa") edges.value = "smaa";
-    // native_screens was the switch before video.interface; without it, the redrawn filter meant the game's own screens.
-    if (const auto old = config.entries.find("video.native_screens"); old != config.entries.end()) {
-        const std::string v = to_lower(old->second.value);
-        Config::Entry& screens = config.entries["video.interface"];
-        if (screens.line == 0 && (v == "false" || v == "0" || v == "no") && to_lower(filter.value) == "redrawn") {
-            screens.value = "original_hd";
-            screens.line = old->second.line;
-        }
-        config.entries.erase(old);
+    // The game's screens. "new" was written in every file while our own were the start, chosen or not (a choice is now
+    // "native"), and older files say nothing: both follow the start, redrawn. Not where it would take something the
+    // player asked for: the LCD filter, or the DS's own 3D size, too small for its outlines.
+    Config::Entry& screens = config.entries["video.interface"];
+    Config::Entry& size = config.entries["video.resolution_3d"];
+    if (screens.line == 0 || to_lower(screens.value) == "new") {
+        const bool plain = to_lower(config.entries["video.layout"].value) == "phone" || to_lower(filter.value) == "lcd" || size.value == "1";
+        screens.value = plain ? "original" : "original_hd";
+        if (!plain && size.value == "2") size.value = "auto";  // the old start's, where they look rough
     }
+    config.entries.erase("video.native_screens");  // the switch before video.interface
     config.entries.erase("video.upscaler");  // fsr1: no choice comes near it, the picture is the default one
 }
 
@@ -979,8 +981,12 @@ void Config::set(const std::string& section, const std::string& key, const std::
 std::string config_default(const std::string& section, const std::string& key) { return defaults().get(section, key); }
 
 int config_3d_scale(const Config& cfg, int max_scale) {
-    if (to_lower(strip(cfg.get("video", "resolution_3d"))) == "auto") return 0;
-    return cfg.get_int("video", "resolution_3d", 1, max_scale);
+    const std::string asked = to_lower(strip(cfg.get("video", "resolution_3d")));
+    if (asked == "auto") return 0;
+    const int scale = cfg.get_int("video", "resolution_3d", 1, max_scale);  // an invalid value is logged
+    int value = 0;
+    if (parse_int_strict(asked, value) && value >= 1 && value <= max_scale) return scale;
+    return config_default("video", "resolution_3d") == "auto" ? 0 : scale;
 }
 
 void set_language(const Config& config) {

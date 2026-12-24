@@ -263,6 +263,15 @@ struct HdGlyph {
     std::vector<uint8_t> value;  // 0 empty, 1 fill, 2/3 outline (2 bpp fonts)
 };
 
+// A letter of the game's font as smooth strokes, and what the window's text needs of it.
+struct StrokeGlyph : HdGlyph {
+    char32_t c = 0;       // 0: not known, or a picture
+    bool bold = false;    // of a font of thick strokes
+    bool plain = false;   // strokes too thick: the game's own pixels
+    uint8_t left = 1, right = 0, top = 0, bottom = 0, cap = 0, base = 0;
+    uint16_t ink[WindowGlyph::kCell] = {};  // by row
+};
+
 struct HdFont {
     std::vector<uint8_t> ttf;
     stbtt_fontinfo info{};
@@ -501,8 +510,88 @@ uint32_t shape_of(const TextGlyph& g) {
     return hash;
 }
 
-// By shape, never freed: a renderer may still read them. Null for a letter own_strokes() leaves alone.
-std::unordered_map<uint32_t, std::unique_ptr<HdGlyph>> g_stroke_letters;
+// The characters of a font of the game in memory, by glyph, and the place of its capitals.
+struct FontMap {
+    std::vector<char32_t> chars;
+    uint8_t cap = 0, base = 0;
+    bool bold = false;  // thick strokes
+};
+
+const FontMap& font_map(uint32_t cglp) {
+    static std::unordered_map<uint64_t, FontMap> maps;
+    const uint64_t key = uint64_t(rd32(cglp)) << 32 | cglp;  // its place and the size of its cells
+    const auto [known, added] = maps.try_emplace(key);
+    FontMap& map = known->second;
+    if (!added) return map;
+#ifdef NTR_CHARSET_HIGH
+    // NFTR: the font's information comes just before its glyphs, and points to its code maps.
+    uint32_t info = 0;
+    for (const uint32_t size : {0x1Cu, 0x20u})
+        if (rd32(cglp - 8 - size) == 0x46494E46) info = cglp - 8 - size;
+    if (!info) return map;
+    const auto place = [&](uint32_t at) { return at && at < 0x02000000 ? at + info - 0x10 : at; };  // not made an address yet
+    const auto put = [&](uint32_t code, uint32_t glyph) {
+        if (glyph >= 0x2000) return;
+        const uint8_t bytes[2] = {uint8_t(code > 0xFF ? code >> 8 : code), uint8_t(code > 0xFF ? code & 0xFF : 0)};
+        char32_t c = 0;
+        if (game_char(bytes, code > 0xFF ? 2 : 1, c) != (code > 0xFF ? 2u : 1u)) return;
+        if (glyph >= map.chars.size()) map.chars.resize(glyph + 1);
+        if (!map.chars[glyph] || code < 0x100) map.chars[glyph] = c;
+    };
+    int left = 64;
+    for (uint32_t at = place(rd32(info + 0x18)); at >= 0x02000000 && at < 0x02800000 && left--; at = place(rd32(at + 8))) {
+        const uint32_t first = rd16(at), last = rd16(at + 2), method = rd16(at + 4);
+        if (last < first) break;
+        if (method == 2) {
+            for (uint32_t i = 0, n = rd16(at + 12); i < n; ++i) put(rd16(at + 14 + 4 * i), rd16(at + 16 + 4 * i));
+            continue;
+        }
+        for (uint32_t code = first; code <= last; ++code) put(code, method == 0 ? rd16(at + 12) + code - first : rd16(at + 12 + 2 * (code - first)));
+    }
+    const auto capital = std::find(map.chars.begin(), map.chars.end(), U'H');
+    if (capital == map.chars.end()) return map;
+    TextGlyph g{};
+    g.cell_w = rd8(cglp), g.cell_h = rd8(cglp + 1), g.bpp = rd8(cglp + 6);
+    g.bitmap = cglp + 8 + uint32_t(capital - map.chars.begin()) * rd16(cglp + 2);
+    if (g.bpp != 1 && g.bpp != 2) return map;
+    const InkBox ink = measure_ink(g);
+    if (ink.top >= 0) map.cap = uint8_t(ink.bottom - ink.top + 1), map.base = uint8_t(ink.bottom + 1);
+    map.bold = !std::unique_ptr<HdGlyph>(own_strokes(g));
+#endif
+    return map;
+}
+
+const stbtt_fontinfo* window_font(bool bold) {
+    static stbtt_fontinfo font[2];
+    static const bool ok = stbtt_InitFont(&font[0], kTextFont, stbtt_GetFontOffsetForIndex(kTextFont, 0)) != 0 &&
+                           stbtt_InitFont(&font[1], kBoldFont, stbtt_GetFontOffsetForIndex(kBoldFont, 0)) != 0;
+    return ok ? &font[bold] : nullptr;
+}
+
+std::unique_ptr<StrokeGlyph> stroke_letter(const TextGlyph& g, char32_t c, const FontMap& map) {
+    auto out = std::make_unique<StrokeGlyph>();
+    if (HdGlyph* strokes = own_strokes(g)) {
+        static_cast<HdGlyph&>(*out) = std::move(*strokes);
+        delete strokes;
+    } else {
+        out->plain = true;
+    }
+    if (c && map.cap && g.cell_w <= WindowGlyph::kCell && g.cell_h <= WindowGlyph::kCell && window_font(map.bold) &&
+        (c == ' ' || stbtt_FindGlyphIndex(window_font(map.bold), int(c)))) {
+        const InkBox ink = measure_ink(g);
+        out->c = c, out->cap = map.cap, out->base = map.base, out->bold = map.bold;
+        if (ink.left >= 0) out->left = uint8_t(ink.left), out->right = uint8_t(ink.right), out->top = uint8_t(ink.top), out->bottom = uint8_t(ink.bottom);
+        for (int y = 0; y < g.cell_h; ++y)
+            for (int x = 0; x < g.cell_w; ++x)
+                if (bitmap_value(g.bitmap, g.cell_w, g.bpp, x, y) == 1) out->ink[y] |= uint16_t(1u << x);
+    }
+    if (out->plain && !out->c) return nullptr;
+    return out;
+}
+
+// By character and shape, never freed: a renderer may still read them. Null for a letter own_strokes() leaves alone.
+std::unordered_map<uint64_t, std::unique_ptr<StrokeGlyph>> g_stroke_letters;
+std::atomic<bool> g_window{false};  // text_hd_window
 
 // Builds the HD version of a letter just drawn, once per glyph. Runs on the CPU thread; the
 // 2D and 3D engines only read the result.
@@ -515,8 +604,10 @@ void prepare(TextGlyph& g, uint32_t cglp) {
     if (!font) return;
     HdFont& f = *font;
     if (f.own_shape) {
-        const auto [known, added] = g_stroke_letters.try_emplace(g.shape);
-        if (added) known->second.reset(own_strokes(g));
+        const FontMap& map = font_map(cglp);
+        const char32_t c = g.index < map.chars.size() ? map.chars[g.index] : 0;
+        const auto [known, added] = g_stroke_letters.try_emplace(uint64_t(c) << 32 | g.shape);
+        if (added) known->second = stroke_letter(g, c, map);
         g.strokes = known->second.get();
         return;
     }
@@ -1018,7 +1109,7 @@ int text_hd_value(uint32_t tag, float fx, float fy) {
              : font->own_shape ? static_cast<const HdGlyph*>(g->strokes)
                                : font->glyphs[g->index].load(std::memory_order_acquire);
     }
-    if (!hd) return -1;
+    if (!hd || hd->value.empty()) return -1;
     // Never past the pixel's own samples: at the very end of one the sum may round up to the next
     // (raster.comp.hlsl, sample_letters, works it out the same way).
     const int row = int((tag >> 8) & 0xFF);
@@ -1069,6 +1160,109 @@ void text_hd_own_strokes(bool on) {
         g_own_strokes->own_shape = true;
     }
     for (int slot = 1; slot < kFontSlots; ++slot) choose_font(slot);
+}
+
+void text_hd_window(bool on) {
+    if (g_window.exchange(on, std::memory_order_relaxed) != on) gpu3d_invalidate_textures();
+}
+
+bool text_hd_window() { return g_window.load(std::memory_order_relaxed) && on(); }
+
+const StrokeGlyph* window_letter(const TextGlyph& g) {
+    const int slot = int(g.font);
+    if (slot <= 0 || slot >= kFontSlots || !text_hd_window()) return nullptr;
+    const HdFont* font = g_font_for[slot].load(std::memory_order_acquire);
+    const auto* letter = font && font->own_shape ? static_cast<const StrokeGlyph*>(g.strokes) : nullptr;
+    return letter && letter->c ? letter : nullptr;
+}
+
+bool text_window_glyph(const TextGlyph& g, WindowGlyph& out) {
+    const StrokeGlyph* letter = window_letter(g);
+    if (!letter) return false;
+    out.c = letter->c;
+    out.left = letter->left, out.right = letter->right, out.top = letter->top, out.bottom = letter->bottom;
+    out.columns = g.columns, out.cap = letter->cap, out.base = letter->base;
+    out.edged = g.bpp == 2, out.bold = letter->bold;
+    return true;
+}
+
+bool text_hd_followed(uint32_t tag) {
+    return text_hd_value(tag, 0.5f, 0.5f) >= 0 || window_letter(*text_glyph(tag));
+}
+
+bool text_window_ink(const TextGlyph& g, int column, int row) {
+    const StrokeGlyph* letter = window_letter(g);
+    return letter && row < WindowGlyph::kCell && letter->ink[row] >> column & 1;
+}
+
+WordPicture text_word_picture(const std::u32string& word, bool bold, float cap, float width, float reach) {
+    WordPicture out;
+    const stbtt_fontinfo* font = window_font(bold);
+    int cap_x0, cap_y0, cap_x1, cap_y1;
+    if (!font || word.empty() || !stbtt_GetCodepointBox(font, 'H', &cap_x0, &cap_y0, &cap_x1, &cap_y1) || cap_y1 <= 0) return out;
+    const float scale = cap / float(cap_y1);
+    // The letters one after the other, in the font's units.
+    std::vector<float> at;
+    float pen = 0, low = 1e9f, high = -1e9f;
+    int top = 0, bottom = 0;
+    for (size_t i = 0; i < word.size(); ++i) {
+        int advance = 0, bearing = 0, x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        stbtt_GetCodepointHMetrics(font, int(word[i]), &advance, &bearing);
+        at.push_back(pen);
+        if (stbtt_GetCodepointBox(font, int(word[i]), &x0, &y0, &x1, &y1)) {
+            low = std::min(low, pen + float(x0)), high = std::max(high, pen + float(x1));
+            top = std::max(top, y1), bottom = std::min(bottom, y0);
+        }
+        pen += float(advance);
+        if (i + 1 < word.size()) pen += float(stbtt_GetCodepointKernAdvance(font, int(word[i]), int(word[i + 1])));
+    }
+    if (high <= low) return out;
+    const float fit = std::clamp(width / ((high - low) * scale), 0.76f, 1.2f), across = scale * fit;
+    const float ink = (high - low) * across;
+    const int room = int(std::ceil(reach)) + 1;
+    out.w = int(std::ceil(ink)) + 2 * room + 1;
+    out.h = int(std::ceil(float(top - bottom) * scale)) + 2 * room + 2;
+    const int line = int(std::ceil(float(top) * scale)) + room;  // the baseline
+    out.x = float(room) - (width - ink) / 2;
+    out.y = float(line);
+    if (out.w > 4096 || out.h > 1024) return WordPicture{};
+    out.fill.assign(size_t(out.w) * size_t(out.h), 0);
+    std::vector<uint8_t> letter;
+    for (size_t i = 0; i < word.size(); ++i) {
+        const float x = float(room) + (at[i] - low) * across, part = x - std::floor(x);
+        int x0, y0, x1, y1;
+        stbtt_GetCodepointBitmapBoxSubpixel(font, int(word[i]), across, scale, part, 0, &x0, &y0, &x1, &y1);
+        const int w = x1 - x0, h = y1 - y0;
+        if (w <= 0 || h <= 0) continue;
+        letter.assign(size_t(w) * size_t(h), 0);
+        stbtt_MakeCodepointBitmapSubpixel(font, letter.data(), w, h, w, across, scale, part, 0, int(word[i]));
+        for (int v = 0; v < h; ++v) {
+            for (int u = 0; u < w; ++u) {
+                const int px = int(std::floor(x)) + x0 + u, py = line + y0 + v;
+                if (px < 0 || py < 0 || px >= out.w || py >= out.h) continue;
+                uint8_t& to = out.fill[size_t(py) * size_t(out.w) + size_t(px)];
+                to = uint8_t(std::min(255, to + letter[size_t(v) * size_t(w) + size_t(u)]));
+            }
+        }
+    }
+    if (reach <= 0) return out;
+    out.edge = out.fill;
+    const int most = int(std::ceil(reach));
+    for (int y = 0; y < out.h; ++y) {
+        for (int x = 0; x < out.w; ++x) {
+            float best = 0;
+            for (int dy = -most; dy <= most; ++dy) {
+                for (int dx = -most; dx <= most; ++dx) {
+                    if (x + dx < 0 || y + dy < 0 || x + dx >= out.w || y + dy >= out.h) continue;
+                    const uint8_t from = out.fill[size_t(y + dy) * size_t(out.w) + size_t(x + dx)];
+                    if (float(from) <= best) continue;
+                    best = std::max(best, float(from) * std::clamp(reach + 0.5f - std::sqrt(float(dx * dx + dy * dy)), 0.0f, 1.0f));
+                }
+            }
+            out.edge[size_t(y) * size_t(out.w) + size_t(x)] = uint8_t(best);
+        }
+    }
+    return out;
 }
 
 void text_hd_use(const std::string& font, int handle) {

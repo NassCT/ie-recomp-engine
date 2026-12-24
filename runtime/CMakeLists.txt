@@ -171,6 +171,7 @@ add_library(ntr-runtime STATIC
     src/speedrun_game.cpp
     src/task.cpp
     src/text_hd.cpp
+    src/window_text.cpp
     src/thread.cpp
     src/timing.cpp
     src/trace.cpp

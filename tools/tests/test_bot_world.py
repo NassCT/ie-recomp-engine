@@ -1,9 +1,13 @@
 """The bot's walker (tools/bot/world.py) on a made-up game: the way through the exits, the doors, the characters."""
 import struct
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
+
+from PIL import Image
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / "bot")]
 import world as walk  # noqa: E402
@@ -143,6 +147,64 @@ class WalkerTest(unittest.TestCase):
     def test_no_such_chest(self):
         self.game.map = "mr01b03"
         self.assertIsNone(self.walker.chest(9))
+
+
+class PixelTest(unittest.TestCase):
+    def test_a_wide_picture_is_read_at_the_same_place(self):
+        """In a window, the picture has as many columns more on each side of the DS's 256."""
+        for width in (256, 340):
+            with tempfile.TemporaryDirectory() as folder:
+                (Path(folder) / "shots").mkdir()
+                picture = Image.new("RGB", (width, 384))
+                picture.putpixel((10 + (width - 256) // 2, 200), (1, 2, 3))
+                picture.save(Path(folder) / "shots" / "_walk.bmp")
+                walker = mock.Mock(dir=folder)
+                self.assertEqual(walk.Walker.pixel(walker, (10, 200)), [(1, 2, 3)])
+
+
+class FriendlyPageTest(unittest.TestCase):
+    def test_the_objective_is_known_by_its_sprites(self):
+        walker = walk.Walker("/nonexistent", SimpleNamespace(game="ie1", code="YEEF", maps=MAPS), lambda c: "")
+        hidden, label, person = (0x200, 0, 0, 0), (165, 0, 1 << 10, 0), (165, 0, 2 << 10, 0)
+        fade = [b"\0\0"]
+        for shown, light, want in ((label, b"\0\0", True), (person, b"\0\0", False), (label, b"\x07\x80", False)):
+            fade[0], sprites = light, b"".join(struct.pack("<4H", *s) for s in [hidden] * 127 + [shown])
+            walker.read = lambda at, n: sprites if at == 0x07000400 else fade[0]
+            self.assertEqual(walker.objective_shown(), want)
+
+    def test_the_open_matches_of_ie1_are_read_in_memory(self):
+        ram, manager, tree = walk.RAM["ie1"], 0x02300000, 0x02310000
+        words = {ram["scenes"]: manager, manager + 0x80: tree, tree: ram["tree"], tree + 0x60: 5}
+        walker = walk.Walker("/nonexistent", SimpleNamespace(game="ie1", code="YEEF", maps=MAPS), lambda c: "")
+        walker.read = lambda at, n: struct.pack("<I", words.get(at, 0))
+        self.assertTrue(walker.route_page())
+        words[tree + 0x60] = 6  # it closes
+        self.assertFalse(walker.route_page())
+        words[ram["scenes"]] = 0
+        self.assertFalse(walker.route_page())
+        walker.read = lambda at, n: struct.pack("<2Q", 0b0111, 0b1011) if at == ram["routes"] + 0x54 + 0x44 else b""
+        self.assertEqual(walker.open_matches("PracticeGame1"), {0, 1})  # known and open
+
+    def test_a_place_to_travel_to_is_chosen_on_the_page_and_on_the_ds(self):
+        ram, manager, scene, where = walk.RAM["ie2"], 0x02300000, 0x02310000, 0x02320000
+        words = {ram["scenes"]: manager, manager + 0x80: scene, scene: ram["travel"], scene + 4: 5, scene + 0x158: where}
+        rows = {where: (9, 2, 16, 9), where + 0x18: (17, 14, 8, 6), where + 0x30: (0, 0, 32, 24)}  # tiles
+        sent = []
+        walker = walk.Walker("/nonexistent", SimpleNamespace(game="ie2", code="BEBF", maps=MAPS), lambda c: sent.append(c) or "")
+        walker.read = lambda at, n: (bytes([0, 1, 1] + [0] * 9) if at == scene + 0x54 else bytes(rows[at]) if at in rows
+                                     else struct.pack("<I", words.get(at, 0)))
+        walker.touch_place(133, 77, 100)  # inside the first one, far from its middle
+        self.assertEqual(sent, ["k PAGE@17 1 60", "t 133 77 6 40;t 133 77 6 100"])
+        sent.clear()
+        walker.send = lambda c: (sent.append(c), words.update({scene + 4: 6}))  # the page hears the click
+        walker.touch_place(133, 77, 100)
+        self.assertEqual(sent, ["k PAGE@17 1 60", "w 100"])
+        walker.send, words[scene + 4] = lambda c: sent.append(c), 5
+        sent.clear()
+        walker.touch_place(30, 30, 100)  # the third one is shut
+        self.assertEqual(len(sent), 1)
+        words[scene + 4] = 6  # the map closes
+        self.assertFalse(walker.travel_scene())
 
 
 if __name__ == "__main__":

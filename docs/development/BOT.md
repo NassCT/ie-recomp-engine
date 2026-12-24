@@ -115,13 +115,15 @@ the same commands (`a …`, `b …`, or both). It is how the match between two p
 ```sh
 python3 tools/bot/chapters.py --saves ~/chapter-saves --jobs 2     # or IE_CHAPTER_SAVES
 python3 tools/bot/chapters.py --saves ~/chapter-saves --only ie2-ch07
+python3 tools/bot/chapters.py --saves ~/chapter-saves --screens    # the game's window, with "Nouveaux écrans"
 ```
 
 French cartridges, games already built. Give it a folder of your own in-game saves (never in a repository): the
 game and the chapter are read in each one. For every chapter it loads the save, plays the scene that follows,
-walks, opens the menu, saves, starts the game again and compares, then talks to someone nearby and, when
-`chapters.json` in the folder gives the way to a match, plays it up to the first duel (the format is at the top of
-the script). A match often asks for a given team: the steps in `chapters.json` are each save's own. Chapters
+walks, opens the menu, saves, starts the game again and compares, then talks to someone nearby and plays a match up
+to the first duel: the story's when `chapters.json` in the folder gives the way to it (the format is at the top of
+the script), else a friendly match where the chapter has one. `--screens` also opens each page of the
+menu; the match keeps the DS's display, for the bot plays it with the stylus. A match often asks for a given team: the steps in `chapters.json` are each save's own. Chapters
 without a save are listed; screenshots of a failure are in the work folder.
 
 ## Rules for story matches

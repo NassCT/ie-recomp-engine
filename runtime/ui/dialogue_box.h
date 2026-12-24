@@ -1,5 +1,5 @@
-// The story's dialogue box drawn by the port (ntr/dialogue_box.h), in the colours of theme.h. Included by ui.cpp
-// only, after native_kit.h.
+// The story's dialogue box drawn by the port (ntr/dialogue_box.h): the cartridge's own drawn again (Original HD), and ours
+// in the colours of theme.h. Included by ui.cpp only, after native_kit.h.
 
 namespace {
 
@@ -17,6 +17,245 @@ SDL_Texture* dialogue_texture(SDL_Renderer* renderer, const DialoguePicture& p) 
 }
 
 ImU32 dialogue_ink(uint32_t rgb, float alpha = 1) { return rgba(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255, alpha); }
+
+// --- The cartridge's box, in its place, drawn again at the window's resolution (Original HD) --------------------------
+
+// The colour of a texel of a piece's picture, 0 when nothing is drawn there.
+ImU32 dialogue_texel(const DialoguePicture& p, int u, int v) {
+    const int x = u * p.zoom + p.zoom / 2, y = v * p.zoom + p.zoom / 2;
+    if (x < 0 || y < 0 || x >= p.w || y >= p.h) return 0;
+    const uint8_t* c = &p.rgba[(size_t(y) * size_t(p.w) + size_t(x)) * 4];
+    return c[3] ? IM_COL32(c[0], c[1], c[2], 255) : 0;
+}
+
+struct DialogueSharp {
+    ImDrawList* dl;
+    ImVec2 at;  // the window's place of the DS's (0, 0)
+    float k;    // window pixels in a DS pixel
+    ImVec2 to(float x, float y) const { return ImVec2(at.x + x * k, at.y + y * k); }
+};
+
+// A flat border of the DS, one pixel of dark, one of gold, then the ground, from its outer edges.
+void dialogue_border(const DialogueSharp& s, float x0, float y0, float x1, float y1, float round, ImU32 dark, ImU32 gold, ImU32 ground,
+                     ImDrawFlags corners) {
+    s.dl->AddRectFilled(s.to(x0, y0), s.to(x1, y1), dark, round * s.k, corners);
+    s.dl->AddRectFilled(s.to(x0 + 1, y0 + 1), s.to(x1 - 1, y1 - 1), gold, (round - 0.6f) * s.k, corners);
+    s.dl->AddRectFilled(s.to(x0 + 2, y0 + 2), s.to(x1 - 2, y1 - 2), ground, std::max(0.0f, round - 1.2f) * s.k, corners);
+}
+
+// The frame: four mirrored quarters, whose edge is 7 lines from the top of the picture and a pixel from its side. The
+// little point that leads to who speaks stands over it.
+void dialogue_frame(const DialogueSharp& s, const DialogueView& view) {
+    // Where a texel's edge is on the screen: the pieces are cut at the edges of the screen, their pictures are not.
+    const auto x_of = [](const DialoguePiece& p, float u) {
+        const float w = float(p.picture->w / p.picture->zoom);
+        return p.x0 + (u / w - p.u0) / (p.u1 - p.u0) * (p.x1 - p.x0);
+    };
+    const auto y_of = [](const DialoguePiece& p, float v) {
+        const float h = float(p.picture->h / p.picture->zoom);
+        return p.y0 + (v / h - p.v0) / (p.v1 - p.v0) * (p.y1 - p.y0);
+    };
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    const DialoguePiece* any = nullptr;
+    for (const DialoguePiece& p : view.pieces) {
+        if (p.kind != DialoguePiece::Frame || !p.picture || p.u0 == p.u1 || p.v0 == p.v1) continue;
+        const float x = x_of(p, 1), y = y_of(p, 7);
+        x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
+        any = &p;
+    }
+    if (!any || x1 <= x0 || y1 <= y0) return;
+    const ImU32 gold = dialogue_texel(*any->picture, 64, 8), ground = dialogue_texel(*any->picture, 64, 20);
+    const float top = y0;
+    dialogue_border(s, x0, y0, x1, y1, 3, ground, gold, ground, 0);
+    for (const DialoguePiece& p : view.pieces) {
+        if (p.kind != DialoguePiece::Frame || !p.picture || p.u0 == p.u1 || p.v0 >= p.v1) continue;
+        int left = 1000, right = -1;
+        for (int u = 0; u < p.picture->w / p.picture->zoom; u++)
+            if (dialogue_texel(*p.picture, u, 4)) left = std::min(left, u), right = std::max(right, u);
+        if (right < 0) continue;
+        const bool mirrored = p.u0 > p.u1;
+        const auto x = [&](float u) { return x_of(p, u); };
+        const ImVec2 dark[] = {s.to(x(31.2f), top + 1.6f), s.to(x(36.2f), top - 5.6f), s.to(x(39.8f), top - 5.6f), s.to(x(36.6f), top + 1.6f)};
+        const ImVec2 light[] = {s.to(x(32.9f), top + 1.6f), s.to(x(36.9f), top - 4.6f), s.to(x(38.4f), top - 4.6f), s.to(x(35.2f), top + 1.6f)};
+        s.dl->AddConvexPolyFilled(dark, 4, ground);
+        s.dl->AddConvexPolyFilled(light, 4, gold);
+        s.dl->AddRectFilled(s.to(x(mirrored ? 40.0f : 30.0f), top + 2), s.to(x(mirrored ? 30.0f : 40.0f), top + 3), ground);
+    }
+}
+
+void dialogue_tab(const DialogueSharp& s, const DialoguePiece& p) {
+    const DialoguePicture& tab = *p.picture;
+    const int w = tab.w / tab.zoom, h = tab.h / tab.zoom;
+    int left = w, right = -1, top = h;
+    for (int v = 0; v < h; v++) {
+        for (int u = 0; u < w; u++) {
+            if (!dialogue_texel(tab, u, v)) continue;
+            left = std::min(left, u), right = std::max(right, u), top = std::min(top, v);
+        }
+    }
+    if (right < left) return;
+    const float x0 = p.x0 + float(left), x1 = p.x0 + float(right + 1), y0 = p.y0 + float(top), y1 = p.y1;
+    const ImU32 dark = dialogue_texel(tab, left, top + 4), gold = dialogue_texel(tab, left + 1, top + 4), ground = dialogue_texel(tab, right - 5, top + 5);
+    s.dl->AddRectFilled(s.to(x0, y0), s.to(x1, y1), dark);
+    s.dl->AddRectFilled(s.to(x0 + 1, y0 + 1), s.to(x1 - 1, y1), gold);
+    s.dl->AddRectFilled(s.to(x0 + 2, y0 + 2), s.to(x1 - 2, y1), dark);
+    s.dl->AddRectFilled(s.to(x0 + 3, y0 + 3), s.to(x1 - 3, y1), ground);
+}
+
+// The little ball that a button goes on: a gold ring and a gold bolt over a blue ground, tinted as it blinks. False when
+// the picture has not those two colours.
+bool dialogue_ball(const DialogueSharp& s, const DialoguePiece& p) {
+    constexpr float kBolt[][2] = {{1.3f, -6.4f}, {4.3f, -5.5f}, {1.6f, -1.1f}, {5.2f, -1.1f}, {-1.9f, 6.4f}, {-0.6f, 0.7f}, {-4.6f, 0.7f}};
+    const DialoguePicture& ball = *p.picture;
+    const float w = float(ball.w / ball.zoom), h = float(ball.h / ball.zoom);
+    ImU32 gold = 0, blue = 0;
+    int left = 1000, right = -1, top = 1000, bottom = -1;
+    for (int v = int(p.v0 * h); v < int(p.v1 * h); v++) {
+        for (int u = int(p.u0 * w); u < int(p.u1 * w); u++) {
+            const ImU32 c = dialogue_texel(ball, u, v);
+            if (!c) continue;
+            left = std::min(left, u), right = std::max(right, u), top = std::min(top, v), bottom = std::max(bottom, v);
+            const int r = int(c & 255), b = int(c >> 16 & 255);
+            if (r > b + 60) gold = c;
+            if (b > r + 60) blue = c;
+        }
+    }
+    const int size = right - left + 1;
+    if (!gold || !blue || size < 10 || std::abs(bottom - top + 1 - size) > 2) return false;
+    const auto lit = [&](ImU32 c) {
+        const auto part = [&](int shift) { return (c >> shift & 255) * (p.rgb >> (16 - shift) & 255) / 255; };
+        return IM_COL32(part(0), part(8), part(16), int(p.alpha * 255));
+    };
+    const float r = float(size) / 2, k = r / 7 * s.k;
+    const ImVec2 c = s.to(p.x0 + float(left) - p.u0 * w + r, p.y0 + float(top) - p.v0 * h + float(bottom - top + 1) / 2);
+    s.dl->AddCircleFilled(c, r * s.k, lit(gold));
+    s.dl->AddCircleFilled(c, 5.7f * k, lit(blue));
+    ImVec2 bolt[IM_ARRAYSIZE(kBolt)];
+    for (int i = 0; i < IM_ARRAYSIZE(kBolt); i++) bolt[i] = ImVec2(c.x + kBolt[i][0] * k, c.y + kBolt[i][1] * k);
+    s.dl->AddConcavePolyFilled(bolt, IM_ARRAYSIZE(kBolt), lit(gold));
+    return true;
+}
+
+// The orange buttons of « Oui » and « Non », the chosen one in its white edge: the game's picture is redrawn when its
+// words are known (80 x 24 pixels a button).
+void dialogue_buttons(const DialogueSharp& s, const DialogueView& view, const DialoguePiece& p) {
+    const ImU32 maroon = rgba(132, 41, 16), brown = rgba(181, 74, 8), orange = rgba(239, 115, 0), bright = rgba(239, 148, 0);
+    const float row = (p.y1 - p.y0) / float(view.answers.size());
+    const auto box = [&](float x0, float y0, float x1, float y1, float round, ImU32 c) { s.dl->AddRectFilled(s.to(x0, y0), s.to(x1, y1), c, round * s.k); };
+    for (const bool chosen : {false, true}) {  // the chosen one goes over the others
+        for (size_t i = 0; i < view.answers.size(); i++) {
+            if ((int(i) == view.chosen) != chosen) continue;
+            const float x0 = p.x0, y0 = p.y0 + row * float(i), x1 = p.x1, y1 = y0 + row;
+            const float middle = (y0 + y1) / 2, side = x0 + 4.6f, large = 16;
+            if (chosen) {
+                box(x0, y0, x1, y1, 2, IM_COL32_WHITE);
+                box(x0 + 2, y0 + 2, x1 - 2, y1 - 2, 1.4f, brown);
+                box(x0 + 3, y0 + 3, x1 - 3, y1 - 3, 0.8f, bright);
+            } else {
+                box(x0 + 1, y0, x1 - 1, y1 - 1, 1.6f, rgba(16, 16, 16));
+                box(x0 + 2, y0, x1 - 2, y1 - 2, 1.4f, maroon);
+                box(x0 + 3, y0 + 3, x1 - 3, y1 - 3, 1.2f, orange);
+            }
+            const float top = middle - large / 2;
+            if (chosen) {
+                box(side - 0.8f, top - 0.8f, side + large + 0.8f, top + large + 0.8f, 1.6f, brown);
+                box(side, top, side + large, top + large, 1.2f, IM_COL32_WHITE);
+                box(side + 2, top + 2, side + large - 2, top + large - 2, 0.2f, bright);
+                const float cx = side + large / 2;
+                s.dl->AddLine(s.to(cx - 4.8f, middle), s.to(cx + 3, middle), IM_COL32_WHITE, 2 * s.k);
+                const ImVec2 head[] = {s.to(cx - 0.6f, middle - 4.2f), s.to(cx + 4.2f, middle), s.to(cx - 0.6f, middle + 4.2f)};
+                s.dl->AddPolyline(head, 3, IM_COL32_WHITE, 0, 2 * s.k);
+            } else {
+                box(side, top, side + large, top + large, 1.2f, brown);
+                box(side + 2, top + 2, side + large - 2, top + large - 2, 0.2f, orange);
+            }
+            const char* text = view.answers[i].c_str();
+            const float x = s.to(side + large, 0).x, room = s.to(x1 - 6, 0).x - x, y = s.to(0, middle).y, css = 13 * s.k / g_u;
+            kit_text(s.dl, g_fonts.bold, css, x - 0.7f * s.k, y - 0.5f * s.k, chosen ? brown : maroon, text, room, 0.5f);
+            kit_text(s.dl, g_fonts.bold, css, x, y, IM_COL32_WHITE, text, room, 0.5f);
+        }
+    }
+}
+
+// The words of a page where the game puts them: each word begins at its own place and takes the same width, so a row
+// ends where the game ends it.
+void dialogue_words(const DialogueSharp& s, const DialogueView& view) {
+    ImFont* font = g_fonts.text;
+    const float px = 13.6f * s.k;  // capital letters as tall as the game's, 8 pixels
+    int before = 0;
+    for (const auto& row : view.rows) {
+        for (size_t i = 0; i < row.size();) {
+            size_t end = i;
+            float natural = 0;
+            char text[5] = {};
+            const auto width = [&](char32_t c) { return ImTextCharToUtf8(text, c), font->CalcTextSizeA(px, FLT_MAX, 0, text).x; };
+            while (end < row.size() && row[end].c != ' ') natural += width(row[end++].c);
+            if (end > i) {
+                const float room = (row[end - 1].x + row[end - 1].w - row[i].x + 0.4f) * s.k;
+                const float fit = std::clamp(room / std::max(natural, 1.0f), 0.8f, 1.12f);
+                const ImVec2 at = s.to(view.text_x + row[i].x, view.text_y + row[i].y - 0.9f);
+                float x = at.x;
+                for (; i < end; i++) {
+                    const float w = width(row[i].c);
+                    if (before + int(i) < view.shown) {
+                        const int from = s.dl->VtxBuffer.Size;
+                        s.dl->AddText(font, px, ImVec2(x, at.y), dialogue_ink(row[i].rgb), text);
+                        for (int v = from; v < s.dl->VtxBuffer.Size; v++) s.dl->VtxBuffer[v].pos.x = x + (s.dl->VtxBuffer[v].pos.x - x) * fit;
+                    }
+                    x += w * fit;
+                }
+            }
+            while (i < row.size() && row[i].c == ' ') i++;
+        }
+        before += int(row.size());
+    }
+}
+
+}  // namespace
+
+void dialogue_sharp(Config& config, SDL_Renderer* renderer, const DialogueView& view, const SDL_FRect& screen) {
+    if (!g_session.config) g_session.config = &config;
+    if (g_dialogue_textures.size() > 64) dialogue_box_forget();
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    const DialogueSharp s{dl, ImVec2(screen.x * g_overlay_scale, screen.y * g_overlay_scale), screen.h * g_overlay_scale / 192};
+    const int from = dl->VtxBuffer.Size;
+    // The hybrid layout narrows the picture: the box is drawn in the DS's shape, then narrowed with it.
+    const float narrow = screen.w * g_overlay_scale / (256 * s.k);
+    dl->PushClipRect(s.at, ImVec2(s.at.x + 256 * s.k * narrow, s.to(0, 192).y));
+    bool words = false, buttons = false;
+    for (const DialoguePiece::Kind kind : {DialoguePiece::Face, DialoguePiece::Frame, DialoguePiece::Tab, DialoguePiece::Name,
+                                           DialoguePiece::Letters, DialoguePiece::Arrow, DialoguePiece::Answers}) {
+        if (kind == DialoguePiece::Frame) {
+            dialogue_frame(s, view);
+            continue;
+        }
+        for (const DialoguePiece& p : view.pieces) {
+            if (p.kind != kind) continue;
+            if (kind == DialoguePiece::Letters) {
+                if (!std::exchange(words, true)) dialogue_words(s, view);
+            } else if (kind == DialoguePiece::Name && !view.name.empty()) {
+                kit_text(dl, g_fonts.bold, 7.6f * s.k / g_u, s.to(p.x0, 0).x, s.to(0, p.y0 + 4.6f).y, IM_COL32_WHITE, view.name.c_str(), 48 * s.k);
+            } else if (!p.picture) {
+                continue;
+            } else if (kind == DialoguePiece::Tab) {
+                dialogue_tab(s, p);
+            } else if (kind == DialoguePiece::Answers && !view.answers.empty()) {
+                if (!std::exchange(buttons, true)) dialogue_buttons(s, view, p);
+            } else if (kind == DialoguePiece::Arrow && dialogue_ball(s, p)) {
+                continue;
+            } else if (SDL_Texture* t = dialogue_texture(renderer, *p.picture)) {
+                dl->AddImage(ImTextureRef(t), s.to(p.x0, p.y0), s.to(p.x1, p.y1), ImVec2(p.u0, p.v0), ImVec2(p.u1, p.v1), dialogue_ink(p.rgb, p.alpha));
+            }
+        }
+    }
+    dl->PopClipRect();
+    for (int i = from; i < dl->VtxBuffer.Size; i++) dl->VtxBuffer[i].pos.x = s.at.x + (dl->VtxBuffer[i].pos.x - s.at.x) * narrow;
+    kit_fade(dl, from, view.light);
+}
+
+// --- Ours ------------------------------------------------------------------------------------------------------------
+
+namespace {
 
 // The width of a row, and its letters up to `shown` when there is a list to draw them in.
 float dialogue_row(ImDrawList* dl, const std::vector<DialogueLetter>& row, float px, ImVec2 at, int shown) {

@@ -58,7 +58,7 @@ constexpr uint32_t kOurs = 0x100;        // a page's scene is the cartridge's wi
 constexpr uint32_t kShirts = per_game(0x020C4C04u, 0x020C45DCu), kGirlShirts = per_game(0x02164CE0u, 0x02167B64u);
 
 const int kOwner = 0;         // the hooks' owner in the registry (the runtime)
-bool g_on = false;            // [video] interface = new
+bool g_on = false;            // [video] interface = native
 bool g_ready = false;         // the hooks are in place: without them the DS screens stay
 int g_area = -1;              // the area clicked, for the page's next frame
 std::deque<int> g_areas;      // those after it

@@ -39,11 +39,16 @@ RAM = {
             "field": bytes.fromhex("08402de96a76fceb1c209fe5a01fa0e1"), "inventory": 0x020CA430,
             "goals": 0x020CA408, "shown": 0x020FA078,
             # The friendly routes: 2 bytes a node (0 not played), 0x54 bytes a route, then its "seen" bits.
-            "routes": 0x020CAD8C, "roster": 0x020E0360, "characters": (0x020C4614, 0x40, 0x28)},
+            "routes": 0x020CAD8C, "roster": 0x020E0360, "characters": (0x020C4614, 0x40, 0x28),
+            "window": 0x020D97B8 + 0x2B5C + 0x10,  # the dialogue's window (event_manager): 1 shown (dialogue_view.cpp)
+            "scenes": 0x020C44C0 + 0x30, "tree": 0x0216E6C4, "travel": 0x0216B448},  # as below
     "ie1": {"map": 0x020D4BD8, "pos": 0x02183994, "flag": 0x020DC5E8, "area": 0x020FCD40,
             "field": bytes.fromhex("10402de90040b0e10000000a34ff2fe1"), "inventory": 0x020CACEC,
             "goals": 0x020CACC6, "shown": 0x020FA68C, "target": 0x02182BC0,
-            "routes": 0x020CB644, "roster": 0x020E0A40, "characters": (0x020C4C2C, 0x30, 0x18)},
+            "routes": 0x020CB644, "roster": 0x020E0A40, "characters": (0x020C4C2C, 0x30, 0x18),
+            "window": 0x020D9ED8 + 0x2B58 + 0x10,
+            "scenes": 0x020C4B00 + 0x30, "tree": 0x0216B560,  # app's SceneManager; the friendly matches' tree (native_friendly.cpp)
+            "travel": 0x02167BB0},  # the map to travel by (native_travel.cpp)
     # The Japanese IE1: walking about only (goto, talk, where).
     "ie1jp": {"map": 0x020D07C0, "pos": 0x021642B0, "area": 0x020FE6C0,
               "field": bytes.fromhex("10402de90040a0e154019fe538f8fceb")},
@@ -67,11 +72,11 @@ TRAVEL = {"okinawa marytimes": (187, 42, "mr15b01"), "okinawa city": (74, 137, "
          "tokyo shops": (172, 107, "mr02b08"), "ehime quay": (173, 61, "mr12b06"), "ehime city": (51, 161, "mr12b03"),
          "fukuoka city": (92, 66, "mr14b02"), "fukuoka fauxshore": (164, 153, "mr14b01"),
          "caravan": (244, 180, "mr99i03")}
+TRAVEL_ENTRY, TRAVEL_ENTRIES = 0x10, 12  # the places on the port's page of these maps (native_travel.h)
 OBJECT, OBJECTS = 0x848, 40  # bytes of an object of the map (its place first, at "pos" for object 0), how many
 # Exits of these sizes are not walked on: a script uses some of them (IE1) when one goes through the real door, which is
 # where one arrives from the other side; the others lead nowhere.
 PLACEHOLDERS = [1.5, 1.5, 1.5], [1.0, 1.0, 1.0]
-ROUTE_PAGE = (20, 230), (222, 222, 140)  # the paper of IE1's page of friendly matches, on the bottom screen
 LABEL = (30, 173)  # the red "Objectif" label of the top screen: there when one walks about, gone in a scene
 PANEL, PANEL_AT = (33, 49, 66), ((128, 362), (200, 367))  # the dialogue's panel
 ACROSS = {"UP": (0, 1), "DOWN": (0, -1), "LEFT": (1, 0), "RIGHT": (-1, 0)}  # where to stand to walk that way
@@ -146,10 +151,14 @@ class Walker:
         slots = [self.read(manager + first + i * 0xD4 + 0x5C, 0x34) for i in range(24)]
         return [(h, b[0x28:]) for b in slots if (h := struct.unpack_from("<I", b)[0])]
 
-    def leader_place(self) -> bytes:
+    def party(self) -> list[int]:
+        """The handles of the leader and of those who follow."""
         pointer, _, party = self.ram["characters"]
         manager = struct.unpack("<I", self.read(pointer, 4))[0]
-        handle = struct.unpack("<I", self.read(manager + party, 4))[0]
+        return list(struct.unpack("<4I", self.read(manager + party, 16)))
+
+    def leader_place(self) -> bytes:
+        handle = self.party()[0]
         return next((p for h, p in self.everyone() if h == handle), b"")
 
     def place(self) -> tuple[float, ...]:
@@ -176,14 +185,29 @@ class Walker:
         self.send("shot _walk;w 1")
         with Image.open(f"{self.dir}/shots/_walk.bmp") as im:
             rgb = im.convert("RGB")
-            return [rgb.getpixel(p) for p in at]
+            side = max(0, rgb.width - 256) // 2  # widescreen: as many columns more on each side
+            return [rgb.getpixel((x + side, y)) for x, y in at]
 
     def dialogue(self) -> bool:
+        """A dialogue is on: said by the game, for our own box is not in the DS's picture."""
+        if "window" in self.ram:
+            return self.on_field() and bool(self.read(self.ram["window"], 1)[0] & 1)
         return PANEL in self.pixel(*PANEL_AT)
 
     def walking(self) -> bool:
-        r, g, b = self.pixel(LABEL)[0]
-        return self.on_field() and r > 140 and g < 90 and b < 90
+        if "window" not in self.ram:
+            r, g, b = self.pixel(LABEL)[0]
+            return self.on_field() and r > 140 and g < 90 and b < 90
+        return self.on_field() and self.objective_shown()
+
+    def objective_shown(self) -> bool:
+        """The red "Objectif" label, by its sprites: the port leaves them out of the picture to write the words itself
+        (gpu2d_map_words, whose rule this is). Not while the top screen fades, as the menu opens."""
+        fade = self.read(0x0400106C, 2)
+        if fade[1] >> 6 in (1, 2) and fade[0] & 31 > 4:
+            return False
+        sprites = struct.iter_unpack("<4H", self.read(0x07000400, 1024))
+        return any(a & 0x300 != 0x200 and c >> 10 & 3 == 1 and 160 <= a & 0xFF < 192 for a, _, c, _ in sprites)
 
     def flee(self) -> None:
         """A random match on the way: "Fuite", then the message that says so."""
@@ -291,11 +315,44 @@ class Walker:
             self.send("w 90" if ie2 and not self.dialogue() else "w 60;k A 4 120")
             if not self.on_field():  # a random match instead
                 self.flee()
-            elif self.pixel((128, 96), (20, 60)) == [(0, 0, 0)] * 2:
+            elif self.travel_scene():
                 self.send("w 60")
                 return True
             self.send("k B 4 60;k B 4 40")
         return False
+
+    def scene(self, table: str, state: int) -> int:
+        """The object of a scene of the whole screen while it takes the buttons, 0 else: said by the game, for the port
+        may draw its own page over it."""
+        word = lambda at: struct.unpack("<I", self.read(at, 4))[0]
+        manager = word(self.ram["scenes"])
+        scene = word(manager + 0x80) if 0x02000000 <= manager < 0x023FFF00 else 0
+        there = 0x02000000 <= scene < 0x023FFF00 and word(scene) == self.ram[table] and word(scene + state) == 5
+        return scene if there else 0
+
+    def travel_scene(self) -> int:
+        """The map to travel by (not known in the Japanese IE1: its screen is black above it)."""
+        if "travel" not in self.ram:
+            return int(self.pixel((128, 96), (20, 60)) == [(0, 0, 0)] * 2)
+        return self.scene("travel", 4)
+
+    def touch_place(self, x: int, y: int, wait: int) -> None:
+        """A place of the map to travel by: clicked on the port's page of it; touched on the DS's when nothing heard that."""
+        if (scene := self.travel_scene()) and "travel" in self.ram:
+            region = self.read(scene + 0x2C, 1)
+            opened = self.read(scene + 0x54, TRAVEL_ENTRIES)
+            where = struct.unpack("<I", self.read(scene + 0x158, 4))[0]
+            far = {}  # how far each open place is from there, in pixels: its edge, then its middle
+            for i in (i for i in range(1, TRAVEL_ENTRIES) if opened[i]):
+                left, top, wide, high = (8 * v for v in self.read(where + (i - 1) * 0x18, 4))
+                middle = abs(left + wide / 2 - x), abs(top + high / 2 - y)
+                far[i] = max(0, middle[0] - wide / 2, middle[1] - high / 2), max(middle)
+            if far and far[near := min(far, key=far.get)][0] < 16:
+                self.send(f"k PAGE@{TRAVEL_ENTRY + near} 1 60")
+                if not self.travel_scene() or self.read(scene + 0x2C, 1) != region:  # it goes there
+                    self.send(f"w {wait}")
+                    return
+        self.send(f"t {x} {y} 6 40;t {x} {y} 6 {wait}")
 
     def travel(self, region: str, x: int, y: int) -> bool:
         """IE2: the travel map from an outside map, the region, then a place touched at x, y."""
@@ -303,7 +360,11 @@ class Walker:
             print(f"no travel map from {self.map()}: go outside first")
             return False
         rx, ry = REGIONS[region]
-        self.send(f"k B 4 90;t {rx} {ry} 6 40;t {rx} {ry} 6 120;t {x} {y} 6 40;t {x} {y} 6 500;w 60")
+        scene = self.travel_scene()
+        if not scene or self.read(scene + 0x2C, 1)[0]:  # a region: B for the map of Japan, where B is "stay here"
+            self.send("k B 4 90")
+        self.touch_place(rx, ry, 120)
+        self.touch_place(x, y, 560)
         self.flee()
         print(self.map(), self.place())
         return True
@@ -319,7 +380,7 @@ class Walker:
         if not self.travel_map():
             print(f"no town map from {self.map()}: go outside first")
             return False
-        self.send(f"t {x} {y} 6 60;t {x} {y} 6 420")
+        self.touch_place(x, y, 420)
         self.flee()
         print(self.map(), self.place(), flush=True)
         return self.map() == end
@@ -396,12 +457,22 @@ class Walker:
         print(f"{tag}: {score[0]}-{score[1]}", flush=True)
         return score
 
+    def route_page(self) -> bool:
+        """The tree of friendly matches takes the buttons: said by the game, the port draws its own page over it."""
+        return bool(self.scene("tree", 0x60))
+
+    def open_matches(self, route: str) -> set[int]:
+        """The nodes of a route one may choose: known, and open."""
+        sets = self.read(self.ram["routes"] + 0x54 * int(route[12]) + 0x44, 16)
+        both = struct.unpack("<2Q", sets)
+        return {i for i in range(64) if (both[0] & both[1]) >> i & 1}
+
     def choose_match(self, kind: int, nx: int, ny: int) -> None:
         """The organiser just spoken to: his page, the node touched on it, "OK", the team as it is."""
         self.send("w 60")
         if self.world.game == "ie1":  # his words take a different number of A each time: until his page is there
             for _ in range(40):
-                if self.pixel(ROUTE_PAGE[0]) == [ROUTE_PAGE[1]]:
+                if self.route_page():
                     break
                 self.send("k A 4 60")
         else:

@@ -1,7 +1,10 @@
 # The dialogue box
 
 The story's dialogues in a box of ours, drawn over the window at its real resolution: who speaks, their face, the text
-and the answers. IE1 and IE2, European cartridges. There is no setting: it is how the dialogues look.
+and the answers. IE1 and IE2, European cartridges. Only with the interface **New**
+(Pause › Display › Game interface, `NATIVE-SCREENS.md`). **Original HD** lifts the game's box the same way, but draws that
+same box again (`dialogue_sharp`): the cartridge's frame, colours, tabs and answers at their places, with a real font.
+Original leaves it to the DS's picture.
 
 ## What it is
 
@@ -21,7 +24,7 @@ cartridge's. Only the drawing changes.
 - **The badge.** A key with a bolt on the bottom right corner, always there: blue and dim while the letters come or an answer
   is asked, orange and blinking when a button goes on, with that button above it. It is the DS's little ball: it lights up
   when the game shows its own, and its brightness is read from it, so it blinks in the game's time and stops with it.
-- **Answers.** A plate each, the chosen one yellow with its button. The game has them as one picture: « Oui / Non » is known by
+- **Answers.** They come once the question is written, as on the DS. A plate each, the chosen one yellow with its button. The game has them as one picture: « Oui / Non » is known by
   its place in the window, the others (`kAnswers` in `dialogue_view.cpp`: the shops' « Acheter / Vendre / Quitter », the mode, the
   caravan...) by the content of the picture, a hash. A picture that is not in the table keeps the game's own buttons, in our
   panel: those of the cartridges other than the French ones and the English IE1. The small screen goes up when it would hide them, wherever the player put it. A click

@@ -1429,6 +1429,16 @@ constexpr uint8_t kKeepGameTexel = 0xFF;  // in Texel::a
 struct TextureLetters {
     std::vector<uint32_t> tags;
     std::vector<Texel> subst;  // 4 per texel
+    // With the letters over the window (text_hd_window): those of the texture, x and y its texel, and the texture without them.
+    struct Placed {
+        WindowGlyph glyph;
+        Texel fill, edge;
+    };
+    std::vector<Placed> placed;
+    std::vector<Texel> bare;
+    int bare_shift = 0;  // drawn again larger, as the sprites are (redraw_texture)
+    uint64_t bare_serial = 0;
+    bool bare_checked = false;
 };
 
 // Wraps a texel coordinate: clamped, repeated, or repeated with every other copy mirrored.
@@ -1488,6 +1498,7 @@ bool find_letters(uint32_t teximage, const Texel* texels, TextureLetters& out) {
     const size_t count = size_t(w) * h;
     out.tags.assign(count, 0);
     bool found = false;
+    std::unordered_set<uint32_t> drawn_over;
     for (size_t i = 0; i < count; i++) {
         const uint8_t* byte = g_texture_vram->ptr(base + uint32_t(nibbles ? i / 2 : i));
         const int nibble = nibbles ? int(i & 1) : 0;
@@ -1496,11 +1507,21 @@ bool find_letters(uint32_t teximage, const Texel* texels, TextureLetters& out) {
         const uint32_t index = byte ? (nibbles ? (*byte >> (nibble * 4)) & 15 : *byte) : 0;
         const TextGlyph* glyph = text_glyph(tag);
         const int value = text_glyph_value(*glyph, tag);
-        // The game drew over the letter since: its color is not the letter's any more.
-        if (value ? index != glyph->colors[value] : index == glyph->colors[1]) continue;
-        if (text_hd_value(tag, 0.5f, 0.5f) < 0) continue;  // no HD letter for it
+        // The game drew over the letter since: its color is not the letter's any more, and what is left is not one.
+        if (value ? index != glyph->colors[value] : index == glyph->colors[1]) {
+            drawn_over.insert(tag >> 16);
+            continue;
+        }
+        if (!text_hd_followed(tag)) continue;  // no HD letter for it
         out.tags[i] = tag | uint32_t(value) << kTagValueShift;
         found = true;
+    }
+    if (found && !drawn_over.empty() && text_hd_window()) {
+        found = false;
+        for (uint32_t& tag : out.tags) {
+            if (tag && drawn_over.count(tag >> 16)) tag = 0;
+            found |= tag != 0;
+        }
     }
     if (!found) return false;
     out.subst.assign(count * 4, kClearTexel);
@@ -1675,7 +1696,7 @@ bool texture_generations(uint32_t teximage, uint32_t palette, uint64_t& tex_gen,
 
 size_t entry_bytes(const DecodedTexEntry& e) {
     return e.texels.capacity() * sizeof(Texel) + e.letters.tags.capacity() * sizeof(uint32_t) +
-           e.letters.subst.capacity() * sizeof(Texel) + e.baked.capacity() * sizeof(uint32_t) +
+           (e.letters.subst.capacity() + e.letters.bare.capacity()) * sizeof(Texel) + e.baked.capacity() * sizeof(uint32_t) +
            e.redrawn.capacity() * sizeof(Texel);
 }
 
@@ -2531,78 +2552,233 @@ std::vector<uint32_t> g_strip_tris;
 int g_threads_override = 0;  // gpu3d_set_threads: 0 = auto / NTR_3D_THREADS, >= 1 = explicit count
 int g_last_active_bands = 1;
 
+// Where a corner goes at the DS's own size. The hardware cuts a corner's place down to a whole
+// pixel and reads the polygon at each pixel's top left; here pixels are read at their centre, so
+// the whole place moves by half a pixel, a hair less so that the last row and column stay out as on
+// the DS. Enlarged pictures keep the exact place.
+float ds_corner(float at) { return std::floor(at + 1.0f / 4096) + 0.5f - 1.0f / 256; }
+
+// A corner of a triangle to draw: its place in the picture's pixels, and what it carries.
+struct Corner {
+    float x, y, z, inv_w;
+    float rgb_w[3], u_w, v_w;  // divided by w
+};
+
+// What the triangles of one polygon share.
+struct PolyShared {
+    const Polygon* poly;
+    PolySetup ps;
+    float reach;
+    bool textured;
+};
+
+// `outline`: bit i for the side opposite corner i, when it is one of the polygon's own sides.
+void add_triangle(const PolyShared& s, const Corner& a, const Corner& b, const Corner& c, uint32_t outline) {
+    const Corner* v[3] = {&a, &b, &c};
+    const float area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+    const float abs_area = std::fabs(area);
+    if (abs_area < 1e-6f) return;
+    const int x0 = std::max(0, int(std::floor(std::min({a.x, b.x, c.x}) - s.reach)));
+    const int x1 = std::min(g_width - 1, int(std::ceil(std::max({a.x, b.x, c.x}) + s.reach)));
+    const int y0 = std::max(0, int(std::floor(std::min({a.y, b.y, c.y}) - s.reach)));
+    const int y1 = std::min(g_height - 1, int(std::ceil(std::max({a.y, b.y, c.y}) + s.reach)));
+    if (x0 > x1 || y0 > y1) return;
+
+    TriSetup& tri = g_tris.emplace_back();
+    tri.poly = s.poly;
+    tri.ps = s.ps;
+    tri.textured = s.textured;
+    tri.inv_area = 1.0f / area;
+    tri.abs_area = abs_area;
+    tri.x0 = x0;
+    tri.x1 = x1;
+    tri.y0 = y0;
+    tri.y1 = y1;
+    tri.orient = area > 0 ? 1 : -1;
+    tri.fog_flag = (s.ps.attr >> 15) & 1 ? kFog : 0;
+    tri.equal_tol = s.poly->w_depth ? 0xFFu : 0x200u;
+    for (int i = 0; i < 3; i++) {  // edge i lies opposite corner i
+        const Corner &from = *v[(i + 1) % 3], &to = *v[(i + 2) % 3];
+        tri.outline[i] = (outline >> i) & 1;
+        tri.ex[i] = to.x - from.x;
+        tri.ey[i] = to.y - from.y;
+        // Measured from the same end by the triangles on both sides: no pixel on it is left out by both.
+        const Corner& end = from.y < to.y || (from.y == to.y && from.x < to.x) ? from : to;
+        tri.ox[i] = end.x;
+        tri.oy[i] = end.y;
+        const float len = std::hypot(tri.ex[i], tri.ey[i]);
+        tri.to_pixels[i] = len > 0 ? abs_area / len : 0;
+        tri.limit[i] = tri.outline[i] && tri.to_pixels[i] > 0 ? -s.reach / tri.to_pixels[i] : 0.0f;
+        tri.inv_w[i] = v[i]->inv_w;
+        for (int k = 0; k < 3; k++) tri.rgb_w[i][k] = v[i]->rgb_w[k];
+        tri.u_w[i] = v[i]->u_w;
+        tri.v_w[i] = v[i]->v_w;
+    }
+    tri.z0 = a.z;
+    tri.dz1 = b.z - a.z;
+    tri.dz2 = c.z - a.z;
+    tri.diw1 = b.inv_w - a.inv_w;
+    tri.diw2 = c.inv_w - a.inv_w;
+}
+
+// `t` of the way from a to b on the screen. What a corner carries divided by w is linear there.
+Corner corner_between(const Corner& a, const Corner& b, float t) {
+    if (t <= 0.0f) return a;
+    if (t >= 1.0f) return b;
+    auto mix = [t](float from, float to) { return from + (to - from) * t; };
+    Corner c;
+    c.x = mix(a.x, b.x), c.y = mix(a.y, b.y), c.z = mix(a.z, b.z), c.inv_w = mix(a.inv_w, b.inv_w);
+    for (int k = 0; k < 3; k++) c.rgb_w[k] = mix(a.rgb_w[k], b.rgb_w[k]);
+    c.u_w = mix(a.u_w, b.u_w), c.v_w = mix(a.v_w, b.v_w);
+    return c;
+}
+
+// How many pieces a side the polygon needs to look as on the DS, 1 for the plain fan of triangles.
+// The DS fills each row from the polygon's left side to its right side. That is the same picture as
+// a fan when the colors and texture coordinates go straight across the polygon. When they do not
+// (a floor whose corners are lit differently), a fan shows a crease along its diagonal.
+// Judged from the exact places, in the DS's pixels: whole ones would bend what is straight.
+int row_fill_pieces(const PolyShared& s, const Corner* carried) {
+    const int n = s.poly->count;
+    if (n < 4 || s.ps.wireframe) return 1;  // a wireframe shows its sides alone
+    Corner at[10];
+    for (int i = 0; i < n; i++) at[i] = carried[i], at[i].x = s.poly->vert[i].x, at[i].y = s.poly->vert[i].y;
+    float x0 = at[0].x, x1 = x0, y0 = at[0].y, y1 = y0;
+    int turns = 0;
+    for (int i = 0; i < n; i++) {
+        const Corner &a = at[i], &b = at[(i + 1) % n], &c = at[(i + 2) % n];
+        const float turn = (b.x - a.x) * (c.y - b.y) - (c.x - b.x) * (b.y - a.y);
+        turns |= turn > 0.05f ? 1 : turn < -0.05f ? 2 : 0;
+        x0 = std::min(x0, a.x), x1 = std::max(x1, a.x);
+        y0 = std::min(y0, a.y), y1 = std::max(y1, a.y);
+    }
+    constexpr float kPiece = 4.0f;  // none smaller than this
+    const float size = std::min(x1 - x0, y1 - y0);
+    if (turns == 3 || size < kPiece) return 1;
+    // The widest triangle of the fan says what the other corners would carry, were it all straight.
+    int best = 1;
+    float best_area = 0.0f;
+    for (int k = 1; k + 1 < n; k++) {
+        const float area = std::fabs((at[k].x - at[0].x) * (at[k + 1].y - at[0].y) -
+                                     (at[k + 1].x - at[0].x) * (at[k].y - at[0].y));
+        if (area > best_area) best_area = area, best = k;
+    }
+    if (best_area < 1.0f) return 1;
+    const Corner &a = at[0], &b = at[best], &c = at[best + 1];
+    const float inv = 1.0f / ((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y));
+    float bend = 0.0f;  // in color steps
+    for (int i = 1; i < n; i++) {
+        if (i == best || i == best + 1) continue;
+        const Corner& d = at[i];
+        const float kb = ((d.x - a.x) * (c.y - a.y) - (c.x - a.x) * (d.y - a.y)) * inv;
+        const float kc = ((b.x - a.x) * (d.y - a.y) - (d.x - a.x) * (b.y - a.y)) * inv;
+        const float w = 1.0f / d.inv_w;
+        auto off = [&](float va, float vb, float vc, float vd) {
+            return std::fabs(va + (vb - va) * kb + (vc - va) * kc - vd) * w;
+        };
+        for (int k = 0; k < 3; k++) bend = std::max(bend, off(a.rgb_w[k], b.rgb_w[k], c.rgb_w[k], d.rgb_w[k]));
+        if (s.textured) {
+            bend = std::max({bend, off(a.u_w, b.u_w, c.u_w, d.u_w), off(a.v_w, b.v_w, c.v_w, d.v_w)});
+        }
+    }
+    if (bend < 1.5f) return 1;
+    // A piece's own fan is off by a quarter of its share of the bend at most.
+    return std::clamp(int(std::ceil(std::sqrt(std::min(bend, 64.0f)))), 2, std::clamp(int(std::ceil(size / kPiece)), 2, 8));
+}
+
+// The polygon filled as the DS does: cut into bands at the height of each corner, so that a band has
+// one side on the left and one on the right, then into small pieces that follow its rows. False, and
+// nothing drawn, when a band has more sides (whole pixels can fold a thin corner).
+bool add_row_filled(const PolyShared& s, const Corner* at, int n, int pieces) {
+    float heights[10];
+    for (int i = 0; i < n; i++) heights[i] = at[i].y;
+    std::sort(heights, heights + n);
+    const float top = heights[0], bottom = heights[n - 1];
+    // The points of the outline at height y, inside the band from y0 to y1.
+    auto sides = [&](float y0, float y1, float y, Corner& left, Corner& right) {
+        int found = 0;
+        for (int i = 0; i < n; i++) {
+            const Corner *a = &at[i], *b = &at[(i + 1) % n];
+            if (a->y > b->y) std::swap(a, b);
+            if (a->y > y0 || b->y < y1) continue;
+            Corner c = corner_between(*a, *b, (y - a->y) / (b->y - a->y));
+            c.y = y;
+            (found++ == 0 ? left : right) = c;
+        }
+        return found == 2;
+    };
+    bool swapped[9] = {};  // which side comes first shows in the middle of a band: both may meet at its ends
+    for (int band = 0; band + 1 < n; band++) {
+        const float y0 = heights[band], y1 = heights[band + 1];
+        if (y1 - y0 < 1e-3f) continue;
+        Corner left{}, right{};
+        if (!sides(y0, y1, (y0 + y1) * 0.5f, left, right)) return false;
+        swapped[band] = left.x > right.x;
+    }
+    for (int band = 0; band + 1 < n; band++) {
+        const float y0 = heights[band], y1 = heights[band + 1];
+        if (y1 - y0 < 1e-3f) continue;
+        const int rows = std::max(1, int(std::ceil(float(pieces) * (y1 - y0) / (bottom - top))));
+        Corner line[2][9];
+        for (int row = 0; row <= rows; row++) {
+            Corner left{}, right{};
+            const float y = row == rows ? y1 : y0 + (y1 - y0) * float(row) / float(rows);
+            sides(y0, y1, y, left, right);
+            if (swapped[band]) std::swap(left, right);
+            // A cut side is no longer quite the straight one of the polygon next to it: no gap between them.
+            left.x -= 1.0f / 1024, right.x += 1.0f / 1024;
+            Corner* const now = line[row & 1];
+            const Corner* const before = line[~row & 1];
+            for (int i = 0; i <= pieces; i++) now[i] = corner_between(left, right, float(i) / float(pieces));
+            if (row == 0) continue;
+            for (int i = 0; i < pieces; i++) {
+                const uint32_t first = i == 0, last = i == pieces - 1;
+                const uint32_t above = row == 1 && y0 - top < 1e-2f, below = row == rows && bottom - y1 < 1e-2f;
+                add_triangle(s, before[i], before[i + 1], now[i + 1], above << 2 | last);
+                add_triangle(s, before[i], now[i + 1], now[i], below | first << 1);
+            }
+        }
+    }
+    return true;
+}
+
 void build_triangles(const std::vector<Polygon>& list, uint32_t disp3d, uint32_t alpha_ref) {
     g_tris.clear();
     if (list.empty()) return;
     g_tris.reserve(list.size() * 2);
+    // Not for a native picture between enlarged ones (fast forward, light frames): it would jump.
+    const bool ds_size = g_scale == 1 && g_scale_wanted == 1;
     for (const Polygon& p : list) {
         if (p.count < 3 || p.lifted) continue;
-        const PolySetup ps = setup_polygon(p, disp3d, alpha_ref);
-        const float reach = ps.shared_edges ? 0.5f * ps.scale : 0.0f;
+        PolyShared s;
+        s.poly = &p;
+        s.ps = setup_polygon(p, disp3d, alpha_ref);
+        s.reach = s.ps.shared_edges ? 0.5f * s.ps.scale : 0.0f;
         // Filter polygons completely outside [0, g_height - 1] before per-triangle setup.
-        const int poly_y0 = int(std::floor(p.y_top * ps.scale - reach));
-        const int poly_y1 = int(std::ceil(p.y_bottom * ps.scale + reach));
+        const int poly_y0 = int(std::floor(p.y_top * s.ps.scale - s.reach));
+        const int poly_y1 = int(std::ceil(p.y_bottom * s.ps.scale + s.reach));
         if (poly_y1 < 0 || poly_y0 >= g_height) continue;
-        const uint32_t fog_flag = (ps.attr >> 15) & 1 ? kFog : 0;
-        const uint32_t equal_tol = p.w_depth ? 0xFFu : 0x200u;
-        const bool textured = tex_format(p.teximage) != 0 && (disp3d & 1u) != 0;
+        s.textured = tex_format(p.teximage) != 0 && (disp3d & 1u) != 0;
         float u_bias = 0.0f, v_bias = 0.0f;
-        if (textured) sprite_flip_uv_bias(p, u_bias, v_bias);
+        if (s.textured && !ds_size) sprite_flip_uv_bias(p, u_bias, v_bias);
+        Corner at[10];
+        for (int i = 0; i < p.count; i++) {
+            const Vertex& v = p.vert[i];
+            Corner& c = at[i];
+            c.x = ds_size ? ds_corner(v.x) : v.x * s.ps.scale;
+            c.y = ds_size ? ds_corner(v.y) : v.y * s.ps.scale;
+            // The DS keeps 15 bits of a corner's depth: of two characters at nearly the same one, the first drawn wins.
+            c.z = p.w_depth ? v.z : std::trunc(v.z * 0x4000) / 0x4000;
+            c.inv_w = 1.0f / v.w;
+            for (int k = 0; k < 3; k++) c.rgb_w[k] = (v.rgb[k] + kColorFraction) * c.inv_w;
+            c.u_w = (v.u + u_bias) * c.inv_w;
+            c.v_w = (v.v + v_bias) * c.inv_w;
+        }
+        const int pieces = row_fill_pieces(s, at);
+        if (pieces > 1 && add_row_filled(s, at, p.count, pieces)) continue;
+        // Only the polygon's own sides count as its outline, not the diagonals between fan triangles.
         for (int k = 1; k + 1 < p.count; k++) {
-            const Vertex* v[3] = {&p.vert[0], &p.vert[k], &p.vert[k + 1]};
-            float sx[3], sy[3];
-            for (int i = 0; i < 3; i++) {
-                sx[i] = v[i]->x * ps.scale;
-                sy[i] = v[i]->y * ps.scale;
-            }
-            const float area = (sx[1] - sx[0]) * (sy[2] - sy[0]) - (sx[2] - sx[0]) * (sy[1] - sy[0]);
-            const float abs_area = std::fabs(area);
-            if (abs_area < 1e-6f) continue;
-            const int x0 = std::max(0, int(std::floor(std::min({sx[0], sx[1], sx[2]}) - reach)));
-            const int x1 = std::min(g_width - 1, int(std::ceil(std::max({sx[0], sx[1], sx[2]}) + reach)));
-            const int y0 = std::max(0, int(std::floor(std::min({sy[0], sy[1], sy[2]}) - reach)));
-            const int y1 = std::min(g_height - 1, int(std::ceil(std::max({sy[0], sy[1], sy[2]}) + reach)));
-            if (x0 > x1 || y0 > y1) continue;
-
-            TriSetup& tri = g_tris.emplace_back();
-            tri.poly = &p;
-            tri.ps = ps;
-            // Edge i lies opposite vertex i. Only the polygon's own sides count as its outline, not the
-            // diagonals between fan triangles.
-            tri.outline[0] = true;
-            tri.outline[1] = (k + 2 == p.count);
-            tri.outline[2] = (k == 1);
-            tri.textured = textured;
-            tri.inv_area = 1.0f / area;
-            tri.abs_area = abs_area;
-            tri.x0 = x0;
-            tri.x1 = x1;
-            tri.y0 = y0;
-            tri.y1 = y1;
-            tri.orient = area > 0 ? 1 : -1;
-            tri.fog_flag = fog_flag;
-            tri.equal_tol = equal_tol;
-            for (int i = 0; i < 3; i++) {
-                const int from = (i + 1) % 3, to = (i + 2) % 3;
-                tri.ex[i] = sx[to] - sx[from];
-                tri.ey[i] = sy[to] - sy[from];
-                tri.ox[i] = sx[from];
-                tri.oy[i] = sy[from];
-                const float len = std::hypot(tri.ex[i], tri.ey[i]);
-                tri.to_pixels[i] = len > 0 ? abs_area / len : 0;
-                tri.limit[i] = tri.outline[i] && tri.to_pixels[i] > 0 ? -reach / tri.to_pixels[i] : 0.0f;
-            }
-            for (int i = 0; i < 3; i++) {
-                tri.inv_w[i] = 1.0f / v[i]->w;
-                for (int c = 0; c < 3; c++) tri.rgb_w[i][c] = (v[i]->rgb[c] + kColorFraction) * tri.inv_w[i];
-                tri.u_w[i] = (v[i]->u + u_bias) * tri.inv_w[i];
-                tri.v_w[i] = (v[i]->v + v_bias) * tri.inv_w[i];
-            }
-            tri.z0 = v[0]->z;
-            tri.dz1 = v[1]->z - v[0]->z;
-            tri.dz2 = v[2]->z - v[0]->z;
-            tri.diw1 = tri.inv_w[1] - tri.inv_w[0];
-            tri.diw2 = tri.inv_w[2] - tri.inv_w[0];
+            add_triangle(s, at[0], at[k], at[k + 1], 1u | uint32_t(k + 2 == p.count) << 1 | uint32_t(k == 1) << 2);
         }
     }
 }
@@ -3135,6 +3311,7 @@ bool looks_like_sprite(const Polygon& p) { return !p.hd_texels && drawn_straight
 // High-resolution scenes (scale >= 2 with >= 16 polygons) split the framebuffer into disjoint
 // contiguous horizontal scanline bands [y_start, y_end) executed in parallel by BandPool.
 bool g_last_w_depth = false;  // of the frame last rendered
+bool g_photo_drawing = false;  // photo mode: its render has the letters in it
 int g_scale_forced = 0;       // photo mode: the scale of its render, 0 otherwise
 constexpr int kMaxPhotoScale = 16;
 
@@ -3212,9 +3389,190 @@ void lift_polygons(std::vector<Polygon>& list, int margin) {
             if (v.y < top->y) top = &v;
             if (v.y > bottom->y) bottom = &v;
         }
-        out.x0 = left->x - float(margin), out.x1 = right->x - float(margin);
+        out.x0 = left->x - float(margin), out.x1 = right->x - float(margin), out.y0 = top->y, out.y1 = bottom->y;
         out.u0 = left->u, out.u1 = right->u, out.v0 = top->v, out.v1 = bottom->v;
         out.replaced = lift_replaced(p);
+    }
+}
+
+// --- the letters over the window (text_hd_window) ---
+
+std::vector<WindowGlyph> g_window_letters;
+
+// The letters of a texture and the texture without them: under a letter is the colour found beside it.
+void bare_texture(DecodedTexEntry& entry) {
+    TextureLetters& l = entry.letters;
+    l.bare_checked = true;
+    const int32_t w = tex_width(entry.teximage), h = tex_height(entry.teximage);
+    std::unordered_map<uint64_t, size_t> known;
+    for (int32_t t = 0; t < h; t++) {
+        for (int32_t s = 0; s < w; s++) {
+            const size_t at = size_t(t) * w + s;
+            const uint32_t tag = l.tags[at];
+            if (!tag) continue;
+            const int column = int(tag & 0x3F), row = int(tag >> 8 & 0xFF);
+            WindowGlyph g;
+            if (column >= WindowGlyph::kCell || row >= WindowGlyph::kCell || !text_window_glyph(*text_glyph(tag), g)) continue;
+            const uint64_t key = uint64_t(tag >> 16) << 32 | uint32_t(s - column + 256) << 16 | uint32_t(t - row + 256);
+            const auto [it, added] = known.try_emplace(key, l.placed.size());
+            if (added) {
+                g.x = float(s - column), g.y = float(t - row), g.edged = false;
+                std::fill(std::begin(g.hidden), std::end(g.hidden), uint16_t(0xFFFF));
+                l.placed.push_back({g, kClearTexel, kClearTexel});
+            }
+            TextureLetters::Placed& to = l.placed[it->second];
+            to.glyph.hidden[row] &= uint16_t(~(1u << column));
+            const uint32_t value = (tag & kTagValueMask) >> kTagValueShift;
+            if (value == 1) to.fill = entry.texels[at];
+            if (value >= 2) to.edge = entry.texels[at], to.glyph.edged = true;
+            if (value == 0) continue;
+            if (l.bare.empty()) l.bare = entry.texels;
+            Texel under = l.subst[at * 4];
+            if (under.a == kKeepGameTexel) under = kClearTexel;
+            l.bare[at] = under;
+        }
+    }
+    if (l.bare.empty()) return;
+    l.bare_serial = next_texture_serial();
+    if (g_redraw_sprites) {
+        DecodedTexEntry again;
+        again.teximage = entry.teximage;
+        again.texels = l.bare;
+        redraw_texture(again);
+        if (!again.redrawn.empty()) l.bare = std::move(again.redrawn), l.bare_shift = kRedrawShift;
+    }
+    g_tex_cache_bytes -= std::min(g_tex_cache_bytes, entry.bytes);
+    entry.bytes = entry_bytes(entry);
+    g_tex_cache_bytes += entry.bytes;
+}
+
+// How the texture of a polygon goes over the screen, as if it were flat: u = u0 + ux * x + uy * y, the same for v.
+struct Slopes {
+    float u0, ux, uy, v0, vx, vy;
+};
+
+bool slopes_of(const Polygon& p, Slopes& out) {
+    const Vertex& a = p.vert[0];
+    int best = 0;
+    float best_area = 0;
+    for (int k = 1; k + 1 < p.count; k++) {
+        const Vertex &b = p.vert[k], &c = p.vert[k + 1];
+        const float area = std::fabs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y));
+        if (area > best_area) best_area = area, best = k;
+    }
+    if (best_area < 0.01f) return false;
+    const Vertex &b = p.vert[best], &c = p.vert[best + 1];
+    const float x1 = b.x - a.x, y1 = b.y - a.y, x2 = c.x - a.x, y2 = c.y - a.y, det = x1 * y2 - x2 * y1;
+    out.ux = ((b.u - a.u) * y2 - (c.u - a.u) * y1) / det, out.uy = ((c.u - a.u) * x1 - (b.u - a.u) * x2) / det;
+    out.vx = ((b.v - a.v) * y2 - (c.v - a.v) * y1) / det, out.vy = ((c.v - a.v) * x1 - (b.v - a.v) * x2) / det;
+    out.u0 = a.u - out.ux * a.x - out.uy * a.y, out.v0 = a.v - out.vx * a.x - out.vy * a.y;
+    return true;
+}
+
+bool inside_polygon(const Polygon& p, float x, float y) {
+    bool left = false, right = false;
+    for (int i = 0; i < p.count; i++) {
+        const Vertex &a = p.vert[i], &b = p.vert[(i + 1) % p.count];
+        const float side = (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+        left |= side > 0, right |= side < 0;
+    }
+    return !(left && right);
+}
+
+// Takes the letters of the flat polygons out of the picture, each with the pixels that a nearer polygon covers.
+void lift_letters(std::vector<Polygon>& list, int margin) {
+    g_window_letters.clear();
+    // A picture the game keeps, or the player's photo, has the letters in it.
+    if (!text_hd_window() || g_scale < kTextureCacheScale || g_photo_drawing || gpu2d_captures()) return;
+    for (size_t i = 0; i < list.size(); i++) {
+        Polygon& p = list[i];
+        Slopes to;
+        if (!p.letters || p.lifted || p.count < 3 || (p.attr >> 4 & 3) != 0 || !drawn_straight(p) || !slopes_of(p, to)) continue;
+        if (to.ux <= 0 || to.vy <= 0 || std::fabs(to.uy) > to.ux * 0.02f) continue;  // turned over or a quarter round
+        const auto cached = g_tex_cache.find(texture_key(p));
+        if (cached == g_tex_cache.end()) continue;
+        DecodedTexEntry& entry = cached->second;
+        if (!entry.letters.bare_checked) bare_texture(entry);
+        const TextureLetters& l = entry.letters;
+        if (l.bare.empty()) continue;
+        p.letters = nullptr;
+        p.hd_texels = l.bare.data();
+        p.hd_shift = l.bare_shift;
+        g_scene_pictures[p.hd_texels] = {l.bare_serial, l.bare.size()};
+
+        // What may be in front of it.
+        struct Front {
+            const Polygon* p;
+            Slopes to;
+            float x0, x1;
+            bool flat;
+        };
+        std::vector<Front> fronts;
+        float x0 = 1e9f, x1 = -1e9f;
+        for (int k = 0; k < p.count; k++) x0 = std::min(x0, p.vert[k].x), x1 = std::max(x1, p.vert[k].x);
+        const float depth = p.vert[0].z;
+        for (const Polygon& q : list) {
+            if (&q == &p || q.count < 3 || !(q.attr >> 16 & 31) || q.vert[0].z >= depth - 1e-7f || (q.attr >> 4 & 3) == 3) continue;
+            Front f{&q, {}, 1e9f, -1e9f, false};
+            for (int k = 0; k < q.count; k++) f.x0 = std::min(f.x0, q.vert[k].x), f.x1 = std::max(f.x1, q.vert[k].x);
+            if (f.x1 <= x0 || f.x0 >= x1 || q.y_bottom <= p.y_top || q.y_top >= p.y_bottom) continue;
+            f.flat = tex_format(q.teximage) != 0 && slopes_of(q, f.to);
+            fronts.push_back(f);
+        }
+        const float zoom = 1 / to.ux;
+        std::vector<Front> near;
+        const auto tint = [](Texel c, const Polygon& p) {
+            const auto part = [&](uint8_t v, float by) { return uint32_t(std::clamp(float(v) * by / 31, 0.0f, 31.0f) * 255 / 31 + 0.5f); };
+            return part(c.r, p.vert[0].rgb[0]) << 16 | part(c.g, p.vert[0].rgb[1]) << 8 | part(c.b, p.vert[0].rgb[2]);
+        };
+        const uint32_t alpha = (p.attr >> 16) & 31;
+        for (const TextureLetters::Placed& from : l.placed) {
+            WindowGlyph g = from.glyph;
+            if (g.right < g.left || !from.fill.a) continue;
+            const float tx = g.x, ty = g.y;
+            g.x = (tx - to.u0) * zoom, g.y = (ty - to.v0) * zoom, g.zoom = zoom;  // straight: the other slopes are nothing
+            if (g.y + float(g.bottom + 1) * zoom <= p.y_top || g.y >= p.y_bottom || g.x + float(g.right + 1) * zoom <= x0 || g.x >= x1) continue;
+            g.rgb = tint(from.fill, p), g.edge = tint(from.edge, p);
+            g.alpha = alpha ? float(alpha) / 31 * float(from.fill.a) / 31 : 1;
+            const float left = g.x + float(g.left) * zoom, right = g.x + float(g.right + 1) * zoom;
+            const float top = g.y + float(g.top) * zoom, bottom = g.y + float(g.bottom + 1) * zoom;
+            near.clear();
+            for (const Front& f : fronts) {
+                if (f.x1 <= left || f.x0 >= right || f.p->y_bottom <= top || f.p->y_top >= bottom) continue;
+                const uint32_t see = f.p->attr >> 16 & 31;
+                if (see == 31) {
+                    near.push_back(f);
+                    continue;
+                }
+                // One that lets it be seen: its colour in the middle of the letter goes over the whole letter.
+                const float x = (left + right) / 2, y = (top + bottom) / 2;
+                if (x < f.x0 || x >= f.x1 || y < f.p->y_top || y >= f.p->y_bottom || !inside_polygon(*f.p, x, y)) continue;
+                Texel c = {31, 31, 31, 31};
+                if (f.flat) c = sample(*f.p, f.to.u0 + f.to.ux * x + f.to.uy * y, f.to.v0 + f.to.vx * x + f.to.vy * y);
+                const float part = float(see) / 31 * float(c.a) / 31;
+                const uint32_t over = tint(c, *f.p);
+                const auto blend = [&](uint32_t under) {
+                    uint32_t out = 0;
+                    for (int s = 0; s <= 16; s += 8) out |= uint32_t(float(under >> s & 255) * (1 - part) + float(over >> s & 255) * part + 0.5f) << s;
+                    return out;
+                };
+                g.rgb = blend(g.rgb), g.edge = blend(g.edge);
+            }
+            for (int row = 0; row < WindowGlyph::kCell; row++) {
+                for (int column = 0; column < WindowGlyph::kCell; column++) {
+                    const float x = g.x + (float(column) + 0.5f) * zoom, y = g.y + (float(row) + 0.5f) * zoom;
+                    bool covered = x < x0 || x >= x1 || y < p.y_top || y >= p.y_bottom;
+                    for (size_t k = 0; k < near.size() && !covered; k++) {
+                        const Front& f = near[k];
+                        if (x < f.x0 || x >= f.x1 || y < f.p->y_top || y >= f.p->y_bottom || !inside_polygon(*f.p, x, y)) continue;
+                        covered = !f.flat || sample(*f.p, f.to.u0 + f.to.ux * x + f.to.uy * y, f.to.v0 + f.to.vx * x + f.to.vy * y).a > 15;
+                    }
+                    if (covered) g.hidden[row] |= uint16_t(1u << column);
+                }
+            }
+            g.x -= float(margin);
+            g_window_letters.push_back(g);
+        }
     }
 }
 
@@ -3245,6 +3603,7 @@ void render_frame(int margin) {
     if (gx.frozen.empty()) {
         g_tris.clear();
         g_lifted.clear();
+        g_window_letters.clear();
     } else {
         if (g_scale >= kTextureCacheScale) {
             prepare_textures(gx.frozen, pool, max_bands);
@@ -3254,6 +3613,7 @@ void render_frame(int margin) {
         attach_host_textures(gx.frozen);
         for (Polygon& p : gx.frozen) p.sprite = looks_like_sprite(p);
         lift_polygons(gx.frozen, margin);  // before the sprites are redrawn: only a mod's picture is not the game's
+        lift_letters(gx.frozen, margin);
         if (g_redraw_sprites && g_scale >= kTextureCacheScale) redraw_sprites(gx.frozen, pool, max_bands);
         build_triangles(gx.frozen, disp3d, alpha_ref);
     }
@@ -3486,13 +3846,14 @@ Gpu3dScene build_scene(std::vector<Polygon>& list, int margin, int out_scale, in
     g_texture_vram = &draw_vram(VramArea::Texture);
     g_palette_vram = &draw_vram(VramArea::TexPalette);
     g_tris.clear();
-    if (list.empty()) g_lifted.clear();
+    if (list.empty()) g_lifted.clear(), g_window_letters.clear();
     else {
         BandPool& pool = band_pool();
         prepare_textures(list, pool, g_threads_override > 0 ? std::min(g_threads_override, pool.bands()) : pool.bands());
         attach_host_textures(list);
         for (Polygon& p : list) p.sprite = looks_like_sprite(p);
         lift_polygons(list, margin);
+        lift_letters(list, margin);
         if (g_redraw_sprites) redraw_sprites(list, pool, pool.bands());
         build_triangles(list, s.disp3d, s.alpha_ref);
     }
@@ -3634,6 +3995,7 @@ Gpu3dScene scene_of_pixels(const Frame& f, int scale, int margin) {
 
 // The frame on screen drawn by the processor at native size, into g_back.
 void draw_native_back() {
+    std::vector<WindowGlyph> letters = std::move(g_window_letters);
     std::vector<Gpu3dLifted> shown = std::move(g_lifted);  // with the mods' pictures, which a native one has not
     const int saved_scale = g_scale, saved_margin = g_margin;
     std::swap(gx.frozen, g_front_list);
@@ -3641,6 +4003,7 @@ void draw_native_back() {
     render_frame(g_front_list_margin);
     g_scale_forced = 0;
     g_lifted = std::move(shown);
+    g_window_letters = std::move(letters);
     std::swap(gx.frozen, g_front_list);
     g_scale = saved_scale, g_margin = saved_margin;
     g_back_native = true;
@@ -3873,7 +4236,9 @@ bool photo_render(const PhotoView& view, int scale, std::vector<uint32_t>& out, 
     std::vector<Polygon> game_list = std::move(gx.frozen);
     gx.frozen = std::move(sorted);
     g_scale_forced = std::clamp(scale, 1, kMaxPhotoScale);
+    g_photo_drawing = true;
     render_frame(f.margin);
+    g_photo_drawing = false;
     g_scale_forced = 0;
     width = g_width;
     height = g_height;
@@ -4189,6 +4554,7 @@ uint16_t gpu3d_host_texture_add(uint32_t teximage, const uint8_t* rgba5, size_t 
 void gpu3d_set_lift(Gpu3dLiftKeys keys) { g_lift = keys; }
 
 const std::vector<Gpu3dLifted>& gpu3d_lifted() { return g_lifted; }
+const std::vector<WindowGlyph>& gpu3d_window_letters() { return g_window_letters; }
 
 void gpu3d_read_texture(uint32_t teximage, uint32_t palette, std::vector<uint8_t>& rgba, int& w, int& h) {
     g_texture_vram = &draw_vram(VramArea::Texture);

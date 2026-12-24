@@ -16,7 +16,12 @@ Each chapter, in its own copy of the save, with the games already built (build/c
   save    saved from the game's menu (.sav and .iesave written, the same chapter, team, bag and money)
   reload  the game started again, "Continue": the same map, place, money and bag
   talk    next to a character of the map, a dialogue opens
-  match   only with steps for it (below): into the match, the bot plays up to the first duel
+  match   into a match, the bot plays up to the first duel: the story's, with steps for it (below) and its save,
+          else a friendly match where the chapter gives one (Silvia's in IE1, Mr Veteran's in IE2)
+
+--screens opens the game's window (on DISPLAY: a real one, or Xvfb with an SDL built for X11; SDL's offscreen driver
+crops the picture) with the screens the port draws itself ("Nouveaux écrans"), and adds one step:
+  pages   each line of the menu that has a page opens it, and B comes back to the field
 
 FOLDER/chapters.json may give, for a chapter, the commands of tools/bot/drive.py that lead from a loaded
 save to the next story match, and that save when it is not the chapter's (a file of the folder):
@@ -28,6 +33,7 @@ The work folder (screenshots of the game, copies of the saves) stays on your PC.
 import argparse
 import concurrent.futures
 import json
+import multiprocessing
 import os
 import re
 import shutil
@@ -53,8 +59,11 @@ MAGIC = {"ie1": b"INAZUMA_11_EU", "ie2": b"INAZUMA2_12_EU"}
 # From the title to the loaded save (tools/regress_cases.json).
 BOOT = "w 600;k START 6 200;k A 6 200;t 128 96 6 200;k A 6 200;k A 6 300"
 SAVE_DOWN = {"ie1": 5, "ie2": 6}  # "Sauvegarde" in the menu (test_ie1_regions.py, test_ie2_save.py)
-STEPS = ("load", "scene", "walk", "menu", "save", "reload", "talk", "match")
-TIMEOUT = 900  # seconds for one run of the game
+STEPS = ("load", "scene", "walk", "menu", "pages", "save", "reload", "talk", "match")
+PAGES = {"ie1": (0, 1, 2, 3, 4), "ie2": (0, 1, 2, 3, 4, 5)}  # the menu's lines before "Sauvegarde"
+# An organiser of friendly matches: route, map, his place, from which chapter
+FRIENDLY = {"ie1": ("PracticeGame0", "mr01i11", 1.1, -0.2, 4), "ie2": ("PracticeGame0F", "mr99i03", 0.0, 6.0, 4)}
+TIMEOUT = 900  # seconds for one run of the game (three times as many in a window: Xvfb draws without a graphics card)
 LAST = 11  # both stories: chapters 1 to 10, then 11 after the credits
 
 
@@ -111,6 +120,20 @@ def differences(before: dict, after: dict, fields: tuple[str, ...]) -> list[str]
     return [f for f in fields if before[f] != after[f]]
 
 
+def squad(players: bytes) -> list[bytes]:
+    """The players' records whatever their order. Leaving the Players page, the DS's own as well as the port's,
+    puts the eleven in the order of the pitch and numbers them again (byte 0x58)."""
+    size = ie2_save.PLAYER_SIZE  # the same in both games
+    records = (players[i:i + size] for i in range(0, len(players), size))
+    return sorted(r[:0x58] + r[0x59:] for r in records)
+
+
+def team_size(players: bytes) -> int:
+    """How many wear the team's shirt (the eleven and the bench): byte 0x57, their place in it, 0 for the reserve."""
+    size = ie2_save.PLAYER_SIZE
+    return sum(1 for i in range(0, len(players), size) if players[i + 0x57])
+
+
 def ram_state(w: "walk.Walker") -> dict:
     """The same things in the running game. The save's bag is at "inventory"; the money and the chapter
     are at their distance from it in the save."""
@@ -129,13 +152,20 @@ def near(a: tuple, b: tuple, within: float = 1.5) -> bool:
 class Run:
     """The game on a save, driven in this process (drive.Game, no socket)."""
 
-    def __init__(self, exe: Path, folder: Path, sav: Path, world):
+    def __init__(self, exe: Path, folder: Path, sav: Path, world, screens: bool = False):
         folder.mkdir(parents=True, exist_ok=True)
         self.dir = folder
-        self.game = drive.Game(str(exe), str(folder), str(sav), {"NTR_RTC": "2026-12-08 01:00:00"})
+        self.screens = screens
+        self.limit, self.late = TIMEOUT * (3 if screens else 1), False  # late: stopped here, for want of time
+        window = {"NTR_WINDOW": "1", "NTR_NATIVE_SCREENS": "1"} if screens else {}
+        self.game = drive.Game(str(exe), str(folder), str(sav), {"NTR_RTC": "2026-12-08 01:00:00"} | window)
         self.walker = walk.Walker(str(folder), world, self.send)
-        self.watchdog = threading.Timer(TIMEOUT, self.game.p.kill)
+        self.watchdog = threading.Timer(self.limit, self.expire)
         self.watchdog.start()
+
+    def expire(self) -> None:
+        self.late = True
+        self.game.p.kill()
 
     def send(self, commands: str) -> str:
         out = ""
@@ -145,7 +175,7 @@ class Run:
         return out
 
     def shot(self, name: str) -> None:
-        self.send(f"shot {name};w 1")
+        self.send(f"{'window' if self.screens else 'shot'} {name};w 1")
 
     def close(self) -> str:
         self.watchdog.cancel()
@@ -220,9 +250,40 @@ def menu(w: "walk.Walker", run: Run) -> None:
         raise Failed("B does not leave the menu")
 
 
-def save_game(w: "walk.Walker", run: Run, sav: Path, start: dict, scene: bool) -> dict:
+def opened(folder: Path, line: int) -> bool:
+    """A page took the menu's place: the left half, where the menu has its lines, is another picture. (Measured on the
+    21 chapters: 0.75 or more with a page, 0.29 or less with the menu and a list open; the whole picture is no measure,
+    the bag's page is as dark as the menu.)"""
+    from PIL import Image, ImageChops
+    with Image.open(folder / "shots" / "menu.bmp") as a, Image.open(folder / "shots" / f"page_{line}_in.bmp") as b:
+        lines = (0, a.height // 10, a.width * 11 // 20, a.height * 9 // 10)
+        dark, light = b.convert("L").getextrema()
+        change = ImageChops.difference(a.convert("RGB").crop(lines), b.convert("RGB").crop(lines)).convert("L").histogram()
+    return light - dark > 64 and sum(change[8:]) > sum(change) / 2  # (a picture of one colour is no page)
+
+
+def pages(w: "walk.Walker", run: Run) -> None:
+    """Each line of the menu, then the first line of its list, seen in shots/page_N.bmp; B comes back to the field.
+    The lists a chapter still keeps shut ("Infos" at the beginning) are after the players, the bag and the formation."""
+    for line in PAGES[w.world.game]:
+        w.send("k X 6 90;" + ";".join(["k DOWN 6 24"] * line + ["k A 6 150"]))
+        run.shot(f"page_{line}")
+        w.send("k A 6 240")
+        run.shot(f"page_{line}_in")
+        if line < 3 and (w.walking() or not opened(run.dir, line)):
+            raise Failed(f"the menu's line {line + 1} opens no page (shots/page_{line}_in.bmp)")
+        for _ in range(6):  # B alone: on a page, A takes a player again
+            if w.walking():
+                break
+            w.send("k B 6 90")
+        if not w.leave_menus():
+            raise Failed(f"B does not come back from the menu's line {line + 1} (shots/page_{line}_in.bmp)")
+
+
+def save_game(w: "walk.Walker", run: Run, sav: Path, start: dict, scene: bool,
+              opened: bool = False) -> dict:
     """Saves from the menu: the new save holds what the game holds. Without a scene since the load,
-    also the same team and money as the starting save."""
+    also the same team as the starting save (the same players only, once the pages were `opened`)."""
     before, now = sav.read_bytes(), ram_state(w)
     w.send("k X 6 90;" + ";".join(["k DOWN 6 24"] * SAVE_DOWN[w.world.game]))
     w.send(";".join(["k A 6 194"] * 6))
@@ -233,8 +294,8 @@ def save_game(w: "walk.Walker", run: Run, sav: Path, start: dict, scene: bool) -
     if new is None:
         raise Failed("the written .sav is not a save")
     wrong = differences(now, new, ("chapter", "money", "map", "items"))
-    if not scene:
-        wrong += differences(start, new, ("players",))
+    if not scene and (squad(start["players"]) != squad(new["players"]) if opened else start["players"] != new["players"]):
+        wrong.append("players")
     if wrong or new["frames"] <= start["frames"]:
         raise Failed(f"the new save differs: {', '.join(wrong) or 'play time'}")
     if not sav.with_suffix(".iesave").exists():
@@ -246,13 +307,17 @@ def save_game(w: "walk.Walker", run: Run, sav: Path, start: dict, scene: bool) -
 def talk(w: "walk.Walker", run: Run) -> str:
     """Next to each thing the map holds, until one answers. "skip" when the map holds nobody."""
     first, here = w.ram["pos"], w.place()
+    party = {h >> 8 for h in w.party()}
+    spots = [(round(x, 1), round(z, 1)) for number, (x, _, z) in w.characters().items() if number not in party]
+    near_first = lambda s: abs(s[0] - here[0]) + abs(s[1] - here[2])  # noqa: E731
+    people = sorted({s for s in spots if s != (0, 0)}, key=near_first)[:4]  # then a few of the other things
     spots = []
     for i in range(1, walk.OBJECTS):
         x, _, z = (v / 4096 for v in struct.unpack("<3i", w.read(first + i * walk.OBJECT, 12)))
         spot = (round(x, 1), round(z, 1))
-        if spot != (0, 0) and abs(x) < 300 and abs(z) < 300 and spot not in spots:
+        if spot != (0, 0) and abs(x) < 300 and abs(z) < 300 and spot not in spots + people:
             spots.append(spot)
-    spots.sort(key=lambda s: abs(s[0] - here[0]) + abs(s[1] - here[2]))
+    spots = people + sorted(spots, key=near_first)
     for x, z in spots[:6]:
         if w.talk(x, z):
             run.shot("talk")
@@ -260,6 +325,37 @@ def talk(w: "walk.Walker", run: Run) -> str:
         w.flee()
         w.leave_menus()
     return "nobody on this map" if not spots else f"nobody answered ({min(len(spots), 6)} tried)"
+
+
+def friendly(w: "walk.Walker", run: Run) -> str:
+    """The first friendly match open in this chapter, up to the first duel; why not, when there is none to play."""
+    route, there, x, z, _ = FRIENDLY[w.world.game]
+    if w.map() != there and not w.visit(there):
+        return f"no way to the friendly matches from {w.map()}"
+    size = 92 if w.world.game == "ie1" else 72
+    data = w.world.get(f"data_iz/logic/fr/{route}.dat")
+    start = next(n for n in w.world.routes()[route] if n["kind"] == "start")
+    nodes = {k: struct.unpack_from("<4h", data, size * k)[2:] for k in start["links"]}
+
+    for _ in range(3):  # the first words may belong to the story (the bus leaves), the next ones to the matches
+        settle(w, run)
+        if not w.talk(x, z):
+            return "the organiser of the friendly matches is not there"
+        for _ in range(16):
+            for k, (nx, ny) in nodes.items():
+                if w.route_page() and k in w.open_matches(route):
+                    # The port's page takes a click on the team (kFriendlySpot + k), the DS's the stylus; neither sees the other's.
+                    w.send((f"k PAGE@{256 + k} 1 60;" if run.screens else f"t {nx + 21} {ny + 20} 4 60;") + "k A 4 90;k A 4 120;k A 4 120;k A 4 260")
+                    to_first_duel(w, run, [])
+                    return ""
+            if w.walking() and not w.dialogue():
+                break
+            w.send("k A 4 90")
+        else:
+            break  # neither the field nor an open match: B, below
+    run.shot("friendly")
+    w.leave_menus()
+    return "no friendly match open (shots/friendly.bmp)"
 
 
 def to_first_duel(w: "walk.Walker", run: Run, commands: list[str]) -> None:
@@ -292,7 +388,7 @@ def to_first_duel(w: "walk.Walker", run: Run, commands: list[str]) -> None:
     raise Failed("the match gave no first duel (shots/duel.bmp)")
 
 
-def check(name: str, save: dict, steps: dict, exe: Path, pak: Path, work: Path) -> dict:
+def check(name: str, save: dict, steps: dict, exe: Path, pak: Path, work: Path, screens: bool = False) -> dict:
     """The result of one chapter: every step "ok", "skip: why", or "FAIL: why" (the later ones not run)."""
     import ie_world
 
@@ -304,8 +400,11 @@ def check(name: str, save: dict, steps: dict, exe: Path, pak: Path, work: Path) 
     shutil.copyfile(save["path"], sav)
     step = "load"
 
+    late = 0  # the time a run was given, when it was not enough
+
     def phase(sub: str, path: Path, body) -> None:
-        run = Run(exe, folder / sub, path, ie_world_)
+        nonlocal late
+        run = Run(exe, folder / sub, path, ie_world_, screens)
         try:
             body(run, run.walker)
         except BaseException:
@@ -316,6 +415,7 @@ def check(name: str, save: dict, steps: dict, exe: Path, pak: Path, work: Path) 
             raise
         finally:
             log = run.close()
+            late = round(run.limit) if run.late else late
         check_log(log)
 
     try:
@@ -336,15 +436,19 @@ def check(name: str, save: dict, steps: dict, exe: Path, pak: Path, work: Path) 
             step = "menu"
             menu(w, run)
             out["steps"]["menu"] = "ok"
+            if screens:
+                step = "pages"
+                pages(w, run)
+                out["steps"]["pages"] = "ok"
             step = "save"
-            saved.update(place=w.place(), save=save_game(w, run, sav, save, scene))
+            saved.update(place=w.place(), map=w.map(), save=save_game(w, run, sav, save, scene, screens))
             out["steps"]["save"] = "ok"
 
         def second(run, w):
             nonlocal step
             load(run, saved["save"])
-            settle(w, run)
-            if not near(saved["place"], w.place()):
+            scene = settle(w, run)  # (one that waited at that spot, as in the first run once the game had saved, moves the team)
+            if not (scene and w.map() == saved["map"]) and not near(saved["place"], w.place()):
                 raise Failed(f"another place after reload: {saved['place']} then {w.place()}")
             out["steps"]["reload"] = "ok"
             step = "talk"
@@ -354,30 +458,44 @@ def check(name: str, save: dict, steps: dict, exe: Path, pak: Path, work: Path) 
         phase("play", sav, first)
         step = "reload"
         phase("again", sav, second)
-        commands = steps.get(name, {}).get("match")
-        if commands is None:
-            out["steps"]["match"] = "skip: no steps for it"
+        given = steps.get(name, {})
+        commands, at = given.get("match"), save
+        if "match_save" in given:
+            path = save["path"].parent / given["match_save"]
+            at = read_save(path) if path.exists() else None
+            if path.exists() and (at is None or at["code"] != save["code"]):
+                step = "match"
+                raise Failed("script: the match's save is not one of this cartridge")
+        story = commands is not None and at is not None
+        gone = f" ({given['match_save']} is missing: the story's match not played)" if at is None else ""
+        if not story and save["chapter"] < FRIENDLY[save["game"]][-1]:
+            out["steps"]["match"] = f"skip: no steps for it{gone}"
+        elif not story and (n := team_size(save["players"])) < 11:  # (IE2, chapters 7 and 8: "Il faut au moins 11 joueurs")
+            out["steps"]["match"] = f"skip: the game wants eleven players for a friendly match, the team has {n}{gone}"
         else:
             step = "match"
-            copy, at = folder / "match.sav", save
-            if "match_save" in steps[name]:
-                at = read_save(save["path"].parent / steps[name]["match_save"])
-                if at is None or at["code"] != save["code"]:
-                    raise Failed("script: the match's save is not one of this cartridge")
-            shutil.copyfile(at["path"], copy)
+            copy = folder / "match.sav"
+            shutil.copyfile((at if story else save)["path"], copy)
 
             def third(run, w):
-                load(run, at)
-                to_first_duel(w, run, commands)
-                out["steps"]["match"] = "ok"
+                load(run, at if story else save)
+                if story:
+                    to_first_duel(w, run, commands)
+                    why = ""
+                else:
+                    settle(w, run)
+                    why = friendly(w, run)
+                out["steps"]["match"] = f"skip: {why}{gone}" if why else f"friendly match only{gone}" if gone else "ok"
 
             phase("match", copy, third)
     except Failed as e:
         out["steps"][step] = f"FAIL: {e}"
-    except EOFError as e:
-        out["steps"][step] = f"FAIL: engine: the game stopped or hung ({e})"
-    except Exception as e:  # the script's own fault: said as such
-        out["steps"][step] = f"FAIL: script: {e!r}"
+    except Exception as e:
+        if late or isinstance(e, EOFError):  # stopped for want of time, the game may end in the middle of any exchange
+            why = f"more than {late} s in one run" if late else e
+            out["steps"][step] = f"FAIL: engine: the game stopped or hung ({why})"
+        else:  # the script's own fault: said as such
+            out["steps"][step] = f"FAIL: script: {e!r}"
         (folder / "traceback.txt").write_text(traceback.format_exc(), encoding="utf-8")
     out["ok"] = not any(v.startswith("FAIL") for v in out["steps"].values())
     return out
@@ -402,6 +520,7 @@ def main(argv=None) -> int:
     ap.add_argument("--build", type=Path, default=ROOT / "build")
     ap.add_argument("--only", action="append", help="chapters to run, as ie2-ch07 (may repeat; a regex)")
     ap.add_argument("--jobs", type=int, default=1, help="chapters run at once")
+    ap.add_argument("--screens", action="store_true", help="in the game's window, with the screens the port draws")
     ap.add_argument("--list", action="store_true", help="only say which save stands for which chapter")
     args = ap.parse_args(argv)
     if not args.saves or not Path(args.saves).is_dir():
@@ -433,11 +552,17 @@ def main(argv=None) -> int:
         if not exe.exists() or not pak.exists():
             print(f"error: {exe} or {pak.name} is missing (tools/build.py --game {build})", file=sys.stderr)
             return 2
-        todo.append((name, save, steps, exe, pak, work))
+        todo.append((name, save, steps, exe, pak, work, args.screens))
     results = []
-    with concurrent.futures.ThreadPoolExecutor(max(1, args.jobs)) as pool:
-        for done in concurrent.futures.as_completed([pool.submit(check, *t) for t in todo]):
-            results.append(done.result())
+    # A process for each chapter: the match bot keeps the addresses of its game in its module (ie2_match, ie1_match).
+    with concurrent.futures.ProcessPoolExecutor(max(1, args.jobs), multiprocessing.get_context("spawn"), max_tasks_per_child=1) as pool:
+        running = {pool.submit(check, *t): t for t in todo}
+        for done in concurrent.futures.as_completed(running):
+            try:
+                results.append(done.result())
+            except Exception as e:  # its process died: the other chapters are still reported
+                name, save = running[done][:2]
+                results.append({"chapter": name, "save": save["path"].name, "steps": {"load": f"FAIL: script: {e!r}"}, "ok": False})
             print(line_of(results[-1]), flush=True)
     results.sort(key=lambda r: r["chapter"])
     work.mkdir(parents=True, exist_ok=True)

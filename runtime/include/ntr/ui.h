@@ -294,6 +294,8 @@ int travel_page(Config& config, SDL_Renderer* renderer, const TravelView& view, 
 // logical pixels). Adds where its answers are to `answers`.
 void dialogue_box(Config& config, SDL_Renderer* renderer, const DialogueView& view, const SDL_FRect& area,
                   std::vector<SDL_FRect>& answers);
+// The same for the cartridge's own box drawn again, over the 4:3 picture of the bottom screen in `screen`.
+void dialogue_sharp(Config& config, SDL_Renderer* renderer, const DialogueView& view, const SDL_FRect& screen);
 void dialogue_box_forget();  // their textures
 // The field's menu (field_menu.h) over the whole window, between begin_overlay_frame and end_overlay_frame, with the
 // mouse in output pixels. Returns the area of the line clicked, -1 for none.

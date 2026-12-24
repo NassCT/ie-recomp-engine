@@ -7,7 +7,7 @@
 // they should; the choices are pressed by button_play.cpp. What the game does not tell the player is not shown: the
 // rival's command, the odds, a result before its scene.
 //
-// Off unless [video] interface = new or NTR_INTERFACE=new asks for it. The European cartridges of IE1 and IE2 only.
+// Off unless [video] interface = native or NTR_INTERFACE=new asks for it. The European cartridges of IE1 and IE2 only.
 #pragma once
 
 #include <cstdint>

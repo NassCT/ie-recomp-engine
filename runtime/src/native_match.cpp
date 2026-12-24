@@ -144,7 +144,7 @@ struct Asked {
     std::vector<MatchCommand> commands;
 } g_asked;
 
-bool g_on = false;     // [video] interface = new
+bool g_on = false;     // [video] interface = native
 bool g_ready = false;  // the hook is in place
 bool g_leave = false;  // the choice shown can be left; kept while the DS turns to the page of a command
 

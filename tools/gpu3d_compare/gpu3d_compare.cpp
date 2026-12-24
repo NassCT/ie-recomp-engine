@@ -66,6 +66,9 @@ bool mods_hd_texture_exists(const std::string&) { return false; }
 bool mods_hd_texture(const std::string&, std::vector<uint8_t>&) { return false; }
 bool g_letters = false;  // --letters
 bool text_hd_drawing() { return g_letters; }
+bool text_hd_window() { return false; }
+bool text_hd_followed(uint32_t tag) { return text_hd_value(tag, 0.5f, 0.5f) >= 0; }
+bool text_window_glyph(const TextGlyph&, WindowGlyph&) { return false; }
 bool text_hd_debug() { return false; }
 // Stand-in HD letters (the font is a mod's). With --letters, half of the 16-colour texels are
 // pieces of one: four colours in a row are a letter's four values. Each of the 8x8 parts of a

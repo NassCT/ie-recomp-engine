@@ -206,6 +206,23 @@ measure it is in [`NATIVE-3D.md`](NATIVE-3D.md). The list below was the plan; wh
 - [ ] An open path for the mods' high-resolution textures (the software renderer already draws them: `hd/textures/`
   in [`MODS.md`](../modding/MODS.md), "HD textures")
 
+## Polygons as the DS draws them (roadmap 1.8.c)
+
+Found by playing the same inputs in melonDS and in the port, `video.resolution_3d = 1`, original interface, and comparing
+the pictures pixel by pixel. The 2D screens seen (maps, menus, team pages, the match's scoreboard) are identical. In
+`build_triangles` (`gpu3d.cpp`), which the processor and the graphics card share:
+
+- **Rows, not triangles** (every size): the DS fills a polygon row by row from its left side to its right one. A fan of
+  triangles gives the same picture only when colors and texture coordinates go straight across it; a floor whose corners
+  are lit differently showed a crease along its diagonal. Such a polygon is cut into 2x2 to 8x8 pieces along its rows.
+- **15 bits of depth** (every size): a corner's depth is cut as on the DS. Of two characters at nearly the same depth, the
+  first drawn stays in front.
+- **Whole pixels** (x1 only): corners are cut down to a whole pixel and read at the pixel's top left. A native picture drawn
+  between enlarged ones (fast forward) keeps exact places, or it would jump.
+
+What still differs at x1: single texels of slanted textures (the DS rounds its perspective correction to 8 or 9 bits), and
+the ball, a little narrower than on the DS, which also fills the last pixels of a polygon's sides.
+
 ## Phase 3 — Real anti-aliasing
 
 - [ ] MSAA 2×/4×/8× in the GPU rasterizer (`[video] msaa`)

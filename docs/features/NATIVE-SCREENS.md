@@ -6,19 +6,24 @@ index**, the **blog**, the **shirts**, the **shops**, the **training spots**, th
 techniques** of IE2 (European cartridges).
 
 Whose screens the game shows is the player's choice (owner, 2026-12-24): Pause › Display › **Game interface**, at once and
-without a restart (`interface` under `[video]` in the game's settings file, `new` by default).
+without a restart (`interface` under `[video]` in the game's settings file, `original_hd` by default since the owner's test of 2026-12-24; our own screens are put aside, not removed).
 
 | Choice | Value | What it shows |
 |---|---|---|
 | Original | `original` | the DS's own dialogues, menus and pages, in its pixels (or behind the lines of its screen) |
-| Original HD | `original_hd` | the same ones, at the same places: letters, frames, pictures, characters and the textures of the scenery drawn again with smooth outlines ([`REDRAWN-2D.md`](../graphics/REDRAWN-2D.md)) |
-| New | `new` | our dialogue box, map card, menu, match display and the pages below |
+| Original HD | `original_hd` | the same ones, at the same places: the text in a real font at the window's resolution, the dialogue box drawn again; the other frames, pictures, characters and the textures of the scenery with smooth outlines ([`REDRAWN-2D.md`](../graphics/REDRAWN-2D.md)) |
+| New | `native` | our dialogue box, map card, menu, match display and the pages below |
 
 The rest of the port is there with all three: controls, mouse, wide screen, pause menu (its Team tab opens the DS's menu),
 quick saves, rewind, text speed. Nothing of the choice is in the game's save. A game without pages of ours offers the first
 two. The phone and the online game keep the DS's screens. The environment variable `NTR_INTERFACE=original`,
-`original_hd` or `new` replaces the file's choice as the game starts; a run without a window or a settings file of its own
+`original_hd` or `native` (`new` too) replaces the file's choice as the game starts; a run without a window or a settings file of its own
 reads the DS's. `native_screens`, the switch this one replaced, is forgotten when a file has it.
+A file that says `new`, written whether chosen or not while our screens were the start, or that says nothing, is read as
+`original_hd`, with a 3D resolution of ×2 (the old start) turned to Auto; as `original` for a phone, the LCD filter or a 3D
+at ×1, which Original HD would take away. In the first two choices our dialogue box, menu, map card, match display and pages
+never show; what stays over the game is what has its own switch in Pause › General (achievement notices, match statistics,
+speedrun timer), and with the keyboard or gamepad the marker, the framed command and the small list of keys in a match.
 
 ## What it is
 

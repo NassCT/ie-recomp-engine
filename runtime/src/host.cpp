@@ -202,6 +202,7 @@
 #include "versus_online.h"
 #include "wm_link.h"
 #include "widescreen.h"
+#include "window_text.h"
 
 namespace ntr {
 
@@ -1596,7 +1597,7 @@ enum class Interface { Original, OriginalHd, New };
 
 Interface interface_setting() {
     const std::string v = g_app.config.get("video", "interface");
-    return same_text(v, "original") ? Interface::Original : same_text(v, "original_hd") ? Interface::OriginalHd : Interface::New;
+    return same_text(v, "original") ? Interface::Original : same_text(v, "native") ? Interface::New : Interface::OriginalHd;
 }
 
 void apply_native_screens() {
@@ -1613,10 +1614,21 @@ int overlay_main();  // below
 
 // The phone, the online game, a second window and a replay keep the game's own dialogue box and field menu, and without
 // a window there is nothing to draw ours on.
+bool sharp_text() {
+    return !g_video.phone && !g_video.second_window && !online_rules() && interface_setting() == Interface::OriginalHd && !g_app.headless &&
+           g_video.renderer && !g_replay.active;
+}
+
+void take_window_text() {
+    for (int i = 0; i < 2; i++) window_text::take(i, gpu2d_window_letters(i));
+}
+
 void apply_dialogue_box(bool jumped) {
     const bool whole = !g_video.phone && !g_video.second_window && !online_rules();
     const bool ours = whole && interface_setting() == Interface::New && !g_app.headless && g_video.renderer && !g_replay.active;
-    dialogue_view_frame(ours, jumped);
+    const bool sharp = sharp_text();
+    text_hd_window(sharp);
+    dialogue_view_frame(ours ? DialogueStyle::Ours : sharp ? DialogueStyle::Sharp : DialogueStyle::None, jumped);
     field_menu_frame(ours, whole, jumped);
     field_map_frame(ours && g_video.overlay && overlay_main() == 1);
 }
@@ -2378,7 +2390,7 @@ AnswerPress press_answer(float x, float y, int& tx, int& ty) {
         if (std::abs(tx - g_button.touch_x) <= 16 && std::abs(ty - g_button.touch_y) <= 16) return AnswerPress::Hidden;
     }
     game::Shown shown;
-    if (!g_dialogue.shown || !g_dialogue.answer_count || !game_shown(shown) || !shown.talk.choosing) return AnswerPress::None;
+    if (g_dialogue.answers.empty() || !g_dialogue.answer_count || !game_shown(shown) || !shown.talk.choosing) return AnswerPress::None;
     const game::State::Box& box = shown.talk.answers;
     for (size_t i = 0; i < g_dialogue.answers.size(); i++) {
         if (!inside(g_dialogue.answers[i], x, y)) continue;
@@ -3029,7 +3041,7 @@ void handle_events() {
 int configured_3d_scale(const Config& cfg) { return config_3d_scale(cfg, kMax3dScale); }
 
 // Applies video.resolution_3d (unless NTR_3D_SCALE is set). Auto starts from the scale in use
-// when it is chosen (the default's, ×2, at startup), on the menu's steps.
+// when it is chosen (×2 at startup), on the menu's steps.
 void apply_3d_scale(const Config& cfg, int startup_scale = 0) {
     const int configured = configured_3d_scale(cfg);
     const bool was_auto = g_app.res_auto;
@@ -3770,6 +3782,7 @@ void draw_integer_scaled(int place, int which, const SDL_FRect& dst) {
 void draw_one(int place, int which, const SDL_FRect& dst) {
     if (whole_pixels(g_video.filter)) draw_integer_scaled(place, which, dst);
     else if (SDL_Texture* src = screen_source(which)) SDL_RenderTexture(g_video.renderer, src, nullptr, &dst);
+    window_text::draw(g_video.renderer, which, dst, std::max(0, g_video.margin[which]), output_scale());
 }
 
 void draw_stylus_cursor_in(SDL_Renderer* renderer, const SDL_FRect& r);  // below, with overlays
@@ -3842,7 +3855,7 @@ void draw_layout(float ox, float oy, float k, bool with_stylus = false) {
         if (which == 1) {
             int w, h;
             logical_size(w, h);  // it may go beside the large 4:3 picture, never above or below it
-            const bool wide = g_video.free_shape && overlay_main() == 1;
+            const bool wide = g_video.free_shape && overlay_main() == 1 && interface_setting() == Interface::New;
             draw_menu_button_in(scaled(r), with_stylus);
             draw_dialogue_in(wide ? SDL_FRect{ox, scaled(r).y, float(w) * k, r.h * k} : scaled(r), with_stylus);
         }
@@ -4035,7 +4048,7 @@ void small_screen_tick(const uint32_t* pixels, size_t count) {
         const game::State::Dialogue& talk = shown.talk;
         const bool menu = shown.menu;
         if (talk.open && under(talk.text)) seen.covers = true;
-        if (talk.open && talk.choosing && under(talk.answers)) seen.covers = true;
+        if (talk.open && talk.choosing && under(talk.answers)) seen.covers = true, automatic |= interface_setting() == Interface::OriginalHd;
         // Ours are elsewhere than the DS's (where they were in the last picture): never hidden, wherever the player put it.
         if (g_dialogue.shown && talk.open && talk.choosing) {
             for (const SDL_FRect& answer : g_dialogue.answers)
@@ -4426,6 +4439,7 @@ void shutdown_sdl() {
     drop_tex(g_video.small_fading);
     for (SDL_Texture*& t : g_video.post) drop_tex(t);
     if (g_video.renderer) {
+        window_text::forget();
         SDL_DestroyRenderer(g_video.renderer);
         g_video.renderer = nullptr;
     }
@@ -7183,6 +7197,15 @@ void draw_map_words(const SDL_FRect& map, float k, float shown, bool live) {
     g_map.shown = shown, g_map.at = map;
 }
 
+// The dialogue box we draw, in the way of the interface chosen.
+void dialogue_drawn(const DialogueView& view, const SDL_FRect& area, std::vector<SDL_FRect>& answers) {
+    if (interface_setting() == Interface::New) return ui::dialogue_box(g_app.config, g_video.renderer, view, area, answers);
+    // The game's own goes on the 4:3 part of the screen, and its answers are where the game's touch looks for them.
+    const int side = std::max(0, g_video.margin[1]);
+    const float unit = area.w / float(kScreenWidth + 2 * side);
+    ui::dialogue_sharp(g_app.config, g_video.renderer, view, {area.x + float(side) * unit, area.y, float(kScreenWidth) * unit, area.h});
+}
+
 // Our dialogue box over a copy of the bottom screen, in `area`. Drawing it takes a frame of the interface, which the
 // menus need for their own clicks and keys: while the game is stopped, the picture kept then is shown (keep_dialogue).
 void draw_dialogue_in(const SDL_FRect& area, bool live) {
@@ -7195,7 +7218,7 @@ void draw_dialogue_in(const SDL_FRect& area, bool live) {
     if (g_app.headless || g_video.phone || g_video.second_window || !dialogue_view(view)) return;
     ensure_ui();
     ui::begin_overlay_frame(g_video.renderer);
-    ui::dialogue_box(g_app.config, g_video.renderer, view, area, g_dialogue.answers);
+    dialogue_drawn(view, area, g_dialogue.answers);
     ui::end_overlay_frame(g_video.renderer);
     g_dialogue.answer_count = view.answer_count;
     g_dialogue.shown = true;
@@ -7231,7 +7254,7 @@ void keep_dialogue() {
     const float k = std::min(float(w) / float(lw), float(h) / float(lh));
     const SDL_FRect area = {0, 0, std::floor(g_dialogue.area.w * k), std::floor(g_dialogue.area.h * k)};
     std::vector<SDL_FRect> answers;
-    g_dialogue.behind = interface_picture(int(area.w), int(area.h), [&] { ui::dialogue_box(g_app.config, g_video.renderer, view, area, answers); });
+    g_dialogue.behind = interface_picture(int(area.w), int(area.h), [&] { dialogue_drawn(view, area, answers); });
 }
 void keep_overlays() {
     keep_dialogue();
@@ -7254,8 +7277,8 @@ void draw_layout_whole(int w, int h) {
 // The window with our dialogue box, for a screenshot; nullptr when there is none. Our menu button is not in one: the
 // game's screens alone, at their full size, are.
 SDL_Surface* dialogue_surface() {
-    if (!g_dialogue.shown || g_app.headless) return nullptr;
-    if (!g_dialogue.behind) keep_dialogue();
+    if (!(g_dialogue.shown || window_text::any()) || g_app.headless) return nullptr;
+    if (g_dialogue.shown && !g_dialogue.behind) keep_dialogue();
     SDL_Renderer* r = g_video.renderer;
     int w = 0, h = 0;
     SDL_GetRenderOutputSize(r, &w, &h);
@@ -8378,11 +8401,13 @@ bool preview_draw_frame() {
     static uint64_t since, took;
     since = SDL_GetTicksNS();
     native3d::measure_next();
+    text_hd_window(sharp_text());
     if (!gpu3d_draw_again() && gpu2d_shows_3d()) return false;
     const bool shown = gpu2d_show_again([](const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom,
                                            int bottom_scale, int bottom_margin) {
         took = SDL_GetTicksNS() - since;
         remember_last(top, top_scale, top_margin, bottom, bottom_scale, bottom_margin);
+        take_window_text();
         upload_screens(top, top_scale, top_margin, bottom, bottom_scale, bottom_margin, true);
     });
     bool drew_3d = false;
@@ -10218,7 +10243,7 @@ bool host_init() {
     }
     // Replaces the settings file's choice; the menu then changes it as usual.
     if (const char* env = std::getenv("NTR_INTERFACE")) {
-        g_app.config.set("video", "interface", env);
+        g_app.config.set("video", "interface", same_text(env, "new") ? "native" : env);
     } else if (const Config::Entry* screens = g_app.config.find("video", "interface"); headless && !(screens && screens->line)) {
         g_app.config.set("video", "interface", "original");  // a scripted run reads the game's own screens
     }
@@ -10293,7 +10318,7 @@ bool host_init() {
         return false;
     }
     NTR_LOG("[host] renderer: %s\n", g_video.renderer_name.c_str());
-    check_choice("interface", {"original", "original_hd", "new"}, "is not original, original_hd or new");
+    check_choice("interface", {"original", "original_hd", "native"}, "is not original, original_hd or native");
     check_choice("filter", {"nearest", "lcd", "redrawn"}, "is not nearest, lcd or redrawn");
     check_choice("vsync", {"auto", "on", "off"}, "is not auto, on or off");
     check_choice("fps_cap", {"60", "30"}, "is not 60 or 30");
@@ -10599,7 +10624,10 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     write_captures(top, top_scale, bottom, bottom_scale, margins);
     // A light frame has no enlarged pictures: the pause menu keeps the last full one behind it
     // (an enlarged picture keeps its contents until the next full frame builds it again).
-    if (!light) remember_last(top, top_scale, top_margin, bottom, bottom_scale, bottom_margin);
+    if (!light) {
+        remember_last(top, top_scale, top_margin, bottom, bottom_scale, bottom_margin);
+        take_window_text();
+    }
     if (g_in.want_screenshot) {
         g_in.want_screenshot = false;
         take_screenshot();

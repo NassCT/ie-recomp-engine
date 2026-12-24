@@ -54,6 +54,24 @@ void submit(uint32_t color, int dx = 0) {
     port(0x50, {0});
 }
 
+// A square over the middle of the screen, red at two opposite corners and black at the others.
+void submit_uneven() {
+    auto port = [](uint32_t id, std::initializer_list<uint32_t> args) {
+        for (uint32_t a : args) gpu3d_write(0x04000400 + id * 4, a);
+    };
+    port(0x10, {0}), port(0x15, {0}), port(0x10, {2}), port(0x15, {0});
+    port(0x60, {0xBFFF0000});
+    port(0x29, {0x001F00C0});
+    port(0x2A, {0});
+    port(0x40, {1});
+    port(0x20, {0x1F}), port(0x23, {0x0800F800, 0});
+    port(0x20, {0}), port(0x23, {0xF800F800, 0});
+    port(0x20, {0x1F}), port(0x23, {0xF8000800, 0});
+    port(0x20, {0}), port(0x23, {0x08000800, 0});
+    port(0x41, {0});
+    port(0x50, {0});
+}
+
 std::vector<uint32_t> native_copy() {
     std::vector<uint32_t> out;
     for (uint32_t y = 0; y < 192; y++) {
@@ -81,10 +99,41 @@ int main() {
     io32(0x000, 0x00010108);          // DISPCNT A: BG0, 3D
     gpu_init();
     gpu3d_init();
+    // At the DS's own size a corner goes to the whole pixel before it (32 units each), as on the DS.
     submit(0x001F);
     frame();
-    const std::vector<uint32_t> right = native_copy();  // drawn at the DS's size
+    const std::vector<uint32_t> ds = native_copy();
+    submit(0x001F, 24);
+    frame();
+    expect(native_copy() == ds, "three quarters of a pixel to the right: drawn at the same place");
+    submit(0x001F, 32);
+    frame();
+    expect(native_copy() != ds, "a whole pixel: one further");
+    const auto drawn = [&ds](int x, int y) { return ds[size_t(y) * 256 + size_t(x)] >> 16 != 0; };
+    expect(drawn(128, 143) && !drawn(128, 144) && drawn(191, 143) && !drawn(192, 143), "the last row and column stay out");
+
+    // Each row goes from the left side to the right one: a fan of triangles would be all red along its diagonal.
+    submit_uneven();
+    frame();
+    const std::vector<uint32_t> square = native_copy();
+    int left_out = 0, off = 0;
+    for (int y = 48; y < 144; y++) {
+        for (int x = 64; x < 192; x++) {
+            const uint32_t v = square[size_t(y) * 256 + size_t(x)];
+            const double down = (y - 48) / 96.0, right = (x - 64) / 128.0;
+            const double red = 31 * ((1 - right) * (1 - down) + right * down);
+            left_out += v >> 16 == 0;
+            off += std::abs(int(v & 31) - int(red + 0.5)) > 1;
+        }
+    }
+    expect(left_out == 0 && off == 0, "a square lit unevenly is filled row by row, without a gap");
+
     gpu3d_set_scale(2);
+    g_test_ff = true;  // drawn at the DS's size, where the picture at x2 has it
+    submit(0x001F);
+    frame();
+    const std::vector<uint32_t> right = native_copy();
+    g_test_ff = false;
     submit(0x001F);
     frame();
     const std::vector<uint32_t> right_x2 = native_copy();  // sampled from the picture at x2

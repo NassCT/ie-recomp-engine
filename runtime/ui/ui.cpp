@@ -1725,11 +1725,11 @@ void interface_row() {
     const bool was_hd = same(get("video", "interface"), "original_hd");
     std::vector<const char*> values = {"original", "original_hd"};
     std::vector<std::string> labels = {L("Original"), L("Original HD")};
-    if (ours) values.push_back("new"), labels.push_back(L("New interface"));
+    if (ours) values.push_back("native"), labels.push_back(L("New interface"));
     choice_row(L("Game interface"),
                ours ? L("Original: the DS's screens. Original HD: the same ones, smoothed. New: our own screens. Change at any time, your game stays the same.")
                     : L("Original: the DS's screens. Original HD: the same ones, smoothed. Change at any time, your game stays the same."),
-               "video", "interface", values, labels, false, ours ? 2 : 0);
+               "video", "interface", values, labels, false, ours ? 1 : 0);
     // Its boxes, faces and letters are drawn with the 3D: at twice the DS's size there is no room for smooth outlines.
     if (!was_hd && same(get("video", "interface"), "original_hd") && !same(get("video", "resolution_3d"), "auto") &&
         g_session.config->get_int("video", "resolution_3d", 1, 10) <= 2)
@@ -1743,7 +1743,7 @@ void picture_rows() {
     const char* needs = L("Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.");
     // The sizes a display this high can show, and the one in use.
     const int auto_3d = g_session.options.auto_3d_scale ? g_session.options.auto_3d_scale() : 0;
-    const int scale = same(get("video", "resolution_3d"), "auto") ? 0 : g_session.config->get_int("video", "resolution_3d", 1, 10);
+    const int scale = config_3d_scale(*g_session.config, 10);
     const std::vector<std::string> all = resolution_names(auto_3d);
     std::vector<const char*> sizes = {"auto"};
     std::vector<std::string> names = {all[0]};

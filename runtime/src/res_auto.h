@@ -36,7 +36,7 @@ namespace ntr {
 class AutoResolution {
 public:
     static constexpr std::array<int, 6> kSteps{1, 2, 3, 4, 6, 8};
-    static constexpr int kStartScale = 2;  // the default resolution: where Auto starts
+    static constexpr int kStartScale = 2;  // where Auto starts
     static constexpr uint64_t kSecond = 1000000000ull;
     static constexpr uint64_t kWindowNs = kSecond / 2;
     static constexpr int kMinWindowFrames = 8;   // fewer shown frames: the window is not judged

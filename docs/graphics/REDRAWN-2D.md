@@ -1,7 +1,7 @@
 # The 2D redrawn at a higher resolution
 
-`[video] filter = redrawn` (Pause › Display › **Screen filter** › *Redrawn*, 6 languages; `filter` stays `nearest`
-by default). Roadmap 4.9, IE1 and IE2, every cartridge: nothing in it depends on the game.
+`[video] filter = redrawn` (Pause › Display › **Screen filter** › *Redrawn*, 6 languages; `filter` stays `nearest`,
+but the interface **Original HD**, the start since 2026-12-24, draws the same way). Roadmap 4.9, IE1 and IE2, every cartridge: nothing in it depends on the game.
 
 The menus, frames, icons, sprites and letters of the DS are 256×192 pictures. The other values of the filter choose
 how those pixels are enlarged; this one draws the picture again. The outline of a letter or an icon is a staircase of
@@ -32,12 +32,19 @@ The games also draw flat pictures with their **3D engine**: the portraits and bo
 the field maps, the players of a match. The 3D engine already knows them (`looks_like_sprite`); their textures get the
 same outlines, four times larger, once, and are kept with the decoded texture (`redraw_texture` in `gpu3d.cpp`). A pixel
 there is drawn or not, as in the game: the edge of a character is moved, never made translucent. This needs the 3D at ×2
-or more (×2 is the default); what the game reads back from the 3D (a capture) can then differ at an outline.
+or more (Auto starts there); what the game reads back from the 3D (a capture) can then differ at an outline.
 
 With the interface **Original HD** (`[video] interface = original_hd`, [`NATIVE-SCREENS.md`](../features/NATIVE-SCREENS.md))
 this filter is always on, and the textures of the scenery and the models are drawn again the same way (`g_redraw_scenery`).
-The letters of the game's fonts keep their shape but are drawn as strokes with round ends, their slopes evened out
-(`own_strokes` in `text_hd.cpp`; a mod's HD font still wins, and a letter of thick strokes goes through this filter).
+**The game's text is not in the picture any more** (`text_hd_window`): the renderers put what is under a letter in its
+place and say where each one is, in which colours and what covers it (`gpu2d_window_letters`, `gpu3d_window_letters`);
+`window_text.cpp` then writes whole words over the window, at its resolution, in the font of the dialogues (Barlow Semi
+Condensed). A word starts and ends where the game's does, its capitals are as high, and it takes the brightness and the
+blending of the screen. A letter the game has partly drawn over is not one any more. A letter outside the font (Japanese),
+a mod's HD font and the letters without a character code stay in the picture, drawn as strokes with round ends
+(`own_strokes` in `text_hd.cpp`). The words that the game keeps as pictures (« Joueurs », the names of the techniques)
+are not text: they go through this filter. A picture taken from the game's memory (the bot's `shot`) does not have the
+window's text; a screenshot (F12) does.
 Choosing it in the menu sets a 3D resolution of ×1 or ×2 to Auto: the DS draws its dialogue boxes, faces and letters with
 the 3D engine, and at ×2 there is no room for a smooth outline.
 Measured headless on IE2's deer park, with the software renderer: 13.5 ms a frame instead of 9.9 at 3D ×2, 34 instead
@@ -60,9 +67,9 @@ windows and priorities keeps the colour of every DS pixel in its middle, and kee
 picture made from nothing. `test_gpu3d_mt.py` (`cpp/gpu3d_mt_test.cpp`): a sprite of the 3D engine is drawn again, the
 other polygons do not change, 1 and 4 threads give the same picture.
 
-## Cost, and why it is not the default
+## Cost
 
 Measured headless on a shared 4-core machine at 3D ×2, processor time of all the threads: IE1, 8000 frames to a match,
 17 ms a frame instead of 11. IE2 in widescreen, 3950 frames, 23 ms on average from one frame to the next instead of 11.
-Pixels are the project's default look, and the owner has not seen this one yet. Seen in both games (French cartridges), in
+It is the start on a PC, with the 3D's resolution on Auto, which lowers it when the processor does not follow. Seen in both games (French cartridges), in
 a real window in widescreen too; not tried on a phone nor on a slow PC.
