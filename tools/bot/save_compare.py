@@ -21,7 +21,7 @@ def play(args, sav, name, native):
     os.makedirs(work)
     file = os.path.join(work, "run.sav")
     shutil.copy(sav, file)
-    env = {"NTR_NATIVE_SCREENS": "1" if native else "0", "NTR_CONFIG": os.path.join(work, "none.ini")}
+    env = {"NTR_INTERFACE": "new" if native else "original", "NTR_CONFIG": os.path.join(work, "none.ini")}
     if args.window: env["NTR_WINDOW"] = "1"
     g = Game(os.path.abspath(args.exe), work, file, env)
     try:

@@ -2028,6 +2028,7 @@ const HostTexture* host_texture(const Polygon& p) {
 // not, as in the game: an outline against nothing is only moved, never made translucent.
 constexpr int kRedrawShift = 2;
 bool g_redraw_sprites = false;
+bool g_redraw_scenery = false;  // the textures of the scenery and the models too ([video] interface = original_hd)
 
 void redraw_texture(DecodedTexEntry& entry) {
     entry.redraw_checked = true;
@@ -2070,11 +2071,11 @@ void redraw_texture(DecodedTexEntry& entry) {
     if (!entry.redrawn.empty()) entry.redrawn_serial = next_texture_serial();
 }
 
-// The redrawn pictures of the list's sprites that have neither a mod's picture nor HD letters.
+// The redrawn pictures of the list's sprites (of all of it with g_redraw_scenery) that have neither a mod's picture nor HD letters.
 void redraw_sprites(std::vector<Polygon>& list, BandPool& pool, int max_bands) {
     std::vector<DecodedTexEntry*> jobs;
     const auto entry_of = [](const Polygon& p) -> DecodedTexEntry* {
-        if (!p.sprite || !p.decoded || p.host_tex || p.hd_texels || p.letters) return nullptr;
+        if (!(p.sprite || g_redraw_scenery) || !p.decoded || p.host_tex || p.hd_texels || p.letters) return nullptr;
         const auto it = g_tex_cache.find(texture_key(p));
         return it != g_tex_cache.end() ? &it->second : nullptr;
     };
@@ -4054,6 +4055,7 @@ void gpu3d_set_smooth_textures(bool on) {
 }
 
 void gpu3d_set_redraw(bool on) { g_redraw_sprites = on; }
+void gpu3d_set_redraw_scenery(bool on) { g_redraw_scenery = on; }
 
 void gpu3d_set_scale(int scale) {
     const int wanted = std::clamp(scale, 1, kMax3dScale);

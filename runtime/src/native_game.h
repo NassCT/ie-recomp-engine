@@ -288,7 +288,7 @@ struct Page {
     bool alone = false;             // the cartridge's scene is on the first screen only: the other one keeps its own
     uint32_t second = ~0u;          // what the game asks for on the second screen when it opens this one, ~0: the same scene
 };
-extern const Page kTeamPage, kSoloTeamPage, kMultiTeamPage, kItemsPage, kEquipmentPage, kFormationPage, kTechniquesPage, kShopPage, kTrainPage, kTrainedPage, kScoutPage, kTransferPage, kSearchPage, kTeamsPage, kIndexPage, kBlogPage, kRecordsPage, kTallyPage, kBinderPage, kBracketPage, kSavePage, kHelpPage, kRelationsPage, kEmblemPage, kEmblemQuestionPage;  // native_<page>.cpp; native_game.cpp has the list
+extern const Page kTeamPage, kSoloTeamPage, kMultiTeamPage, kItemsPage, kEquipmentPage, kFormationPage, kTechniquesPage, kShopPage, kTrainPage, kTrainedPage, kPassPage, kScoutPage, kTransferPage, kSearchPage, kTeamsPage, kIndexPage, kBlogPage, kRecordsPage, kTallyPage, kBinderPage, kBracketPage, kSavePage, kHelpPage, kRelationsPage, kEmblemPage, kEmblemQuestionPage;  // native_<page>.cpp; native_game.cpp has the list
 
 bool pages_on();         // asked for, hooked, and the game layer knows this cartridge: state() can be used
 int take_page_area();    // the area clicked, for a page over a screen of the game's: -1 for none

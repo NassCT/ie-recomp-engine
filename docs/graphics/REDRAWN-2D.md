@@ -34,6 +34,15 @@ same outlines, four times larger, once, and are kept with the decoded texture (`
 there is drawn or not, as in the game: the edge of a character is moved, never made translucent. This needs the 3D at ×2
 or more (×2 is the default); what the game reads back from the 3D (a capture) can then differ at an outline.
 
+With the interface **Original HD** (`[video] interface = original_hd`, [`NATIVE-SCREENS.md`](../features/NATIVE-SCREENS.md))
+this filter is always on, and the textures of the scenery and the models are drawn again the same way (`g_redraw_scenery`).
+The letters of the game's fonts keep their shape but are drawn as strokes with round ends, their slopes evened out
+(`own_strokes` in `text_hd.cpp`; a mod's HD font still wins, and a letter of thick strokes goes through this filter).
+Choosing it in the menu sets a 3D resolution of ×1 or ×2 to Auto: the DS draws its dialogue boxes, faces and letters with
+the 3D engine, and at ×2 there is no room for a smooth outline.
+Measured headless on IE2's deer park, with the software renderer: 13.5 ms a frame instead of 9.9 at 3D ×2, 34 instead
+of 27 at ×4.
+
 What does not go through it: letters drawn from the player's HD font (they are already drawn at that size), the
 scenery and the 3D models, a line the game shows from memory (videos).
 With `renderer = gpu` the graphics card puts the pictures with 3D together itself: only the screens without 3D are

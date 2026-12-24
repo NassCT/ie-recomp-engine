@@ -67,5 +67,6 @@ constexpr int kMaxScale = 10;
 
 namespace ntr {
 void gpu2d_set_redraw(bool on);  // the pictures of the two 2D engines go through it or not (gpu2d.cpp)
+void gpu3d_set_redraw_scenery(bool on);  // and, with it, the textures of the scenery and the models
 void gpu3d_set_redraw(bool on);  // the 3D engine's sprites too, when the 3D is above 256x192 (gpu3d.cpp; set by the one above)
 }

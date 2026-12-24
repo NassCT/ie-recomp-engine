@@ -65,6 +65,9 @@ void field_menu_frame(bool on, bool whole, bool jumped);
 bool field_menu_settings_asked();  // the line of the settings was chosen: the pause menu has them
 // What the game has now; false: neither the bag nor the menu, or a layout that is not known (another game or language).
 bool field_menu_view(FieldMenuView& out);
+// Whoever draws them, ours or the DS's: the bag that opens the menu, and the menu itself.
+bool field_menu_ready();
+bool field_menu_open();
 // What the cartridge calls its points: 0 the motivation, 1 the friendship.
 std::string points_word(int which);
 // Of its three teams to place, as its menu calls them: the challenge's, then the wireless ones.

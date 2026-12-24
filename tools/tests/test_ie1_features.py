@@ -46,7 +46,7 @@ class Ie1PauseMenuTest(unittest.TestCase):
         for page in PAGES:
             out = tmp / f"{page}.png"
             env = dict(os.environ, SDL_VIDEO_DRIVER="offscreen", NTR_FAST="1", NTR_MUTE="1", NTR_DATA_DIR=str(tmp),
-                       NTR_CONFIG=str(tmp / "test.ini"), NTR_UI_PAGE=page, NTR_INPUT=SKIP_VIDEO,
+                       NTR_INTERFACE="original", NTR_CONFIG=str(tmp / "test.ini"), NTR_UI_PAGE=page, NTR_INPUT=SKIP_VIDEO,
                        NTR_MENU_SHOT=f"1300:{out}")
             subprocess.run([str(EXE)], capture_output=True, env=env, timeout=300, cwd=GAME)
             cls.shots[page] = out.read_bytes() if out.exists() else b""
@@ -126,7 +126,7 @@ class Ie1DiscordAndAchievementsTest(unittest.TestCase):
         (tmp / "test.ini").write_text("[ui]\nlanguage = fr\n", encoding="utf-8")
         env = dict(os.environ, NTR_HEADLESS="1", NTR_FAST="1", NTR_MUTE="1", NTR_EXIT_FRAME=str(PRESENCE_EXIT),
                    NTR_INPUT=PRESENCE_SKIP_VIDEO, NTR_SAVE=str(tmp / "test.sav"), NTR_DATA_DIR=str(tmp),
-                   NTR_DISCORD_TEST="1", XDG_RUNTIME_DIR=str(tmp), NTR_CONFIG=str(tmp / "test.ini"))
+                   NTR_DISCORD_TEST="1", XDG_RUNTIME_DIR=str(tmp), NTR_INTERFACE="original", NTR_CONFIG=str(tmp / "test.ini"))
         run = subprocess.run([str(EXE)], capture_output=True, text=True, encoding="utf-8",
                              errors="replace", env=env, timeout=600, cwd=GAME)
         cls.code, cls.out = run.returncode, run.stdout + run.stderr

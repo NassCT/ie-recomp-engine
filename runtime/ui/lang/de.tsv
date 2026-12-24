@@ -879,9 +879,6 @@ Hold to compare with before	Halten: mit vorher vergleichen
 Before	Vorher
 Now	Jetzt
 Run the test	Test starten
-New screens (test)	Neue Bildschirme (Test)
-Replaces some of the game's screens with ones drawn for the whole window. For now, when you play solo: the team's Players screen and, in widescreen, the match.	Ersetzt Bildschirme des Spiels durch solche, die für das ganze Fenster gezeichnet sind. Bisher im Solo-Spiel: der Bildschirm „Spieler“ des Teams und, im Breitbild, das Spiel auf dem Platz.
-This game has none yet: for now, only the European versions of Inazuma Eleven 1 and 2 do.	Dieses Spiel hat noch keine: bisher nur die europäischen Versionen von Inazuma Eleven 1 und 2.
 Usual	Standard
 Position	Position
 Element	Element
@@ -1287,6 +1284,25 @@ In the reserve	In der Reserve
 There is room in the club: nobody has to leave.	Im Klub ist Platz: Niemand muss gehen.
 Add to the club	In den Klub aufnehmen
 Refuse	Ablehnen
+Cannot be passed on	Nicht übertragbar
+Nothing learned	Nichts gelernt
+Will be forgotten	Wird vergessen
+Gives	Gibt
+Receives	Erhält
+First, who gives the technique	Zuerst: Wer gibt die Technik
+Choose who receives it	Wähle, wer sie erhält
+Seems too weak to use it	Wirkt zu schwach dafür
+This player has no technique to pass on.	Dieser Spieler kann keine Technik weitergeben.
+Teach %s to %s for %d points? They will forget %s.	%s an %s weitergeben für %d Punkte? %s wird vergessen.
+Teach %s to %s for %d points?	%s an %s weitergeben für %d Punkte?
+Original	Original
+Original HD	Original HD
+Game interface	Spieloberfläche
+New interface	Neu
+Original: the DS's screens. Original HD: the same ones, smoothed. New: our own screens. Change at any time, your game stays the same.	Original: die Bildschirme des DS. Original HD: dieselben, geglättet. Neu: unsere eigenen Bildschirme. Wechsle jederzeit, dein Spielstand bleibt gleich.
+Original: the DS's screens. Original HD: the same ones, smoothed. Change at any time, your game stays the same.	Original: die Bildschirme des DS. Original HD: dieselben, geglättet. Wechsle jederzeit, dein Spielstand bleibt gleich.
+Original HD always draws the menus and the letters again with smooth outlines.	Original HD zeichnet die Menüs und Buchstaben immer mit glatten Umrissen neu.
+Pixels shows the DS's own, DS grid adds the lines of its screen.	Pixel zeigt die des DS, DS-Raster fügt die Linien seines Bildschirms hinzu.
 With you and in challenges	Mit dir und bei Herausforderungen
 The rest of the team	Der Rest des Teams
 Nobody in the reserve.	Niemand in der Reserve.

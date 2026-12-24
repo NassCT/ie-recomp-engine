@@ -25,7 +25,7 @@ def run(exe: str, sav: str, folder: Path, native: bool) -> tuple:
     folder.mkdir(parents=True, exist_ok=True)
     shutil.copy(sav, folder / "run.sav")
     g = drive.Game(exe, str(folder), str(folder / "run.sav"),
-                   {"NTR_WINDOW": "1", "NTR_WINDOW_SIZE": "1280x720", "NTR_NATIVE_SCREENS": "1" if native else "0"})
+                   {"NTR_WINDOW": "1", "NTR_WINDOW_SIZE": "1280x720", "NTR_INTERFACE": "new" if native else "original"})
     try:
         for command in chapters.BOOT.split(";"):
             g.run(command)

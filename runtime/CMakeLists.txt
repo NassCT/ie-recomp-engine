@@ -106,6 +106,7 @@ add_library(ntr-runtime STATIC
     src/native_equipment.cpp
     src/native_shop.cpp
     src/native_train.cpp
+    src/native_pass.cpp
     src/native_scout.cpp
     src/native_search.cpp
     src/native_techniques.cpp

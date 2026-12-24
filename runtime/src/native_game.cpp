@@ -39,7 +39,7 @@ namespace native {
 
 namespace {
 
-const Page* const kPages[] = {&kTeamPage, &kSoloTeamPage, &kMultiTeamPage, &kItemsPage, &kEquipmentPage, &kFormationPage, &kTechniquesPage, &kShopPage, &kTrainPage, &kTrainedPage, &kScoutPage, &kTransferPage, &kSearchPage, &kTeamsPage, &kIndexPage, &kBlogPage, &kRecordsPage, &kTallyPage, &kBinderPage, &kBracketPage, &kSavePage, &kHelpPage, &kRelationsPage, &kEmblemPage, &kEmblemQuestionPage};
+const Page* const kPages[] = {&kTeamPage, &kSoloTeamPage, &kMultiTeamPage, &kItemsPage, &kEquipmentPage, &kFormationPage, &kTechniquesPage, &kShopPage, &kTrainPage, &kTrainedPage, &kPassPage, &kScoutPage, &kTransferPage, &kSearchPage, &kTeamsPage, &kIndexPage, &kBlogPage, &kRecordsPage, &kTallyPage, &kBinderPage, &kBracketPage, &kSavePage, &kHelpPage, &kRelationsPage, &kEmblemPage, &kEmblemQuestionPage};
 
 // The scene manager: two stacks, one per screen (an entry per level: the scene before, now, next), the scenes' objects.
 constexpr uint32_t kSet = per_game(0x0203E04Cu, 0x0203E150u), kPush = per_game(0x0203E090u, 0x0203E194u), kPop = per_game(0x0203E0CCu, 0x0203E1D0u);
@@ -58,7 +58,7 @@ constexpr uint32_t kOurs = 0x100;        // a page's scene is the cartridge's wi
 constexpr uint32_t kShirts = per_game(0x020C4C04u, 0x020C45DCu), kGirlShirts = per_game(0x02164CE0u, 0x02167B64u);
 
 const int kOwner = 0;         // the hooks' owner in the registry (the runtime)
-bool g_on = false;            // [video] native_screens
+bool g_on = false;            // [video] interface = new
 bool g_ready = false;         // the hooks are in place: without them the DS screens stay
 int g_area = -1;              // the area clicked, for the page's next frame
 std::deque<int> g_areas;      // those after it

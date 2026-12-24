@@ -1335,7 +1335,6 @@ void team_tab_tick() {
     if (g_in.next_line > 0) g_in.next_line--;
     static uint16_t before = 0;
     const uint16_t now = g_in.buttons | g_auto.buttons, just = now & ~std::exchange(before, now);
-    FieldMenuView view;
     if (field_menu_settings_asked()) {
         ui::pause_open_on(ui::PauseTab::Settings, true);
         g_in.want_menu = true;
@@ -1343,7 +1342,7 @@ void team_tab_tick() {
     }
     if (std::exchange(g_in.team_wanted, false)) g_in.team_menu = 6;
     if (!g_in.team_menu && !g_page.menu) return;
-    const bool open = field_menu_view(view) && view.open;
+    const bool open = field_menu_open();
     if (g_in.team_menu > 0) g_in.team_menu = open ? 0 : g_in.team_menu - 1;
     else if (g_in.team_menu < 0 && (!open || --g_in.team_menu < -120)) g_in.team_menu = 0;  // two seconds at most
     else if (g_in.team_menu < 0) field_menu_press(field_menu_area({}));
@@ -1591,11 +1590,19 @@ void apply_interpolation() {
     sound_set_native(native, g_app.config.get_bool("audio", "native_reverb"));
 }
 
-// [video] native_screens (a test, Display page): the game's screens the port draws itself. The online game and the
+// [video] interface (Display page): the DS's own screens, the same ones redrawn, or the port's. The online game and the
 // phone (its on-screen buttons) keep the game's.
+enum class Interface { Original, OriginalHd, New };
+
+Interface interface_setting() {
+    const std::string v = g_app.config.get("video", "interface");
+    return same_text(v, "original") ? Interface::Original : same_text(v, "original_hd") ? Interface::OriginalHd : Interface::New;
+}
+
 void apply_native_screens() {
-    const bool asked = g_app.config.get_bool("video", "native_screens");
-    text_hd_names_own(asked && !online_rules());
+    const bool asked = interface_setting() == Interface::New;
+    text_hd_own_strokes(interface_setting() == Interface::OriginalHd && !online_rules());
+    text_hd_names_own(asked && !online_rules());  // redrawn, the DS's keep their shape
     native_pages_enable(asked && !g_video.phone && !online_rules());
     // The match's display takes the place of the small screen of widescreen; everywhere else the DS's two screens stay.
     native_match_enable(asked && button_play_on() && !g_video.phone && !online_rules() && !g_replay.active && g_video.overlay &&
@@ -1608,7 +1615,7 @@ int overlay_main();  // below
 // a window there is nothing to draw ours on.
 void apply_dialogue_box(bool jumped) {
     const bool whole = !g_video.phone && !g_video.second_window && !online_rules();
-    const bool ours = whole && !g_app.headless && g_video.renderer && !g_replay.active;
+    const bool ours = whole && interface_setting() == Interface::New && !g_app.headless && g_video.renderer && !g_replay.active;
     dialogue_view_frame(ours, jumped);
     field_menu_frame(ours, whole, jumped);
     field_map_frame(ours && g_video.overlay && overlay_main() == 1);
@@ -6970,7 +6977,7 @@ bool page_event(const SDL_Event& ev) {
 }
 
 // What each page shows: one line per page here, in read_page and in show_page.
-using PageView = std::variant<std::monostate, TeamView, ItemsView, EquipView, TechView, ShopView, TrainView, ScoutView, SearchView, FormationView, PrematchView, AnnounceView, StatsView, OrderView, GainsView, IndexView, BlogView, RecordsView, TallyView, BinderView, BracketView, SaveView, RelationsView, EmblemView, ShirtsView, FriendlyView, JoinView, NameView, TitleView, GalleryView, TravelView, HelpView, FieldMenuView, ExtrasView, OsakaView>;
+using PageView = std::variant<std::monostate, TeamView, ItemsView, EquipView, TechView, ShopView, TrainView, PassView, ScoutView, SearchView, FormationView, PrematchView, AnnounceView, StatsView, OrderView, GainsView, IndexView, BlogView, RecordsView, TallyView, BinderView, BracketView, SaveView, RelationsView, EmblemView, ShirtsView, FriendlyView, JoinView, NameView, TitleView, GalleryView, TravelView, HelpView, FieldMenuView, ExtrasView, OsakaView>;
 
 bool read_page(PageView& view) {
     if (native_team_view(view.emplace<TeamView>())) return true;
@@ -6979,6 +6986,7 @@ bool read_page(PageView& view) {
     if (native_techniques_view(view.emplace<TechView>())) return true;
     if (native_shop_view(view.emplace<ShopView>())) return true;
     if (native_train_view(view.emplace<TrainView>())) return true;
+    if (native_pass_view(view.emplace<PassView>())) return true;
     if (native_scout_view(view.emplace<ScoutView>())) return true;
     if (native_search_view(view.emplace<SearchView>())) return true;
     if (native_formation_view(view.emplace<FormationView>())) return true;
@@ -7028,6 +7036,7 @@ int show_page(const PageView& view) {
     if (const TechView* known = std::get_if<TechView>(&view)) return ui::techniques_page(g_app.config, g_video.renderer, *known, g_page.mouse);
     if (const ShopView* shop = std::get_if<ShopView>(&view)) return ui::shop_page(g_app.config, g_video.renderer, *shop, g_page.mouse);
     if (const TrainView* training = std::get_if<TrainView>(&view)) return ui::train_page(g_app.config, g_video.renderer, *training, g_page.mouse);
+    if (const PassView* passed = std::get_if<PassView>(&view)) return ui::pass_page(g_app.config, g_video.renderer, *passed, g_page.mouse);
     if (const ScoutView* found = std::get_if<ScoutView>(&view)) {
         const int area = ui::scout_page(g_app.config, g_video.renderer, *found, g_page.mouse);
         if (found->ending) talk_over_page();
@@ -7751,9 +7760,13 @@ void initial_window_size(int scale, int& w, int& h) {
     }
 }
 
-Filter filter_setting(const std::string& v) {
+// The filter in use: the interface says whether the DS's screens are redrawn, ours leave the choice.
+Filter filter_setting() {
+    const std::string v = g_app.config.get("video", "filter");
+    const Interface screens = interface_setting();
+    if (screens == Interface::OriginalHd) return Filter::Redrawn;
     if (same_text(v, "lcd")) return Filter::Lcd;
-    if (same_text(v, "redrawn")) return Filter::Redrawn;
+    if (same_text(v, "redrawn") && screens == Interface::New) return Filter::Redrawn;
     return Filter::Nearest;
 }
 
@@ -7941,8 +7954,9 @@ void apply_video_settings() {
         SDL_SetRenderLogicalPresentation(g_video.renderer, lw, lh, mode);
         std::copy(std::begin(want), std::end(want), g_video.logical);
     }
-    g_video.filter = filter_setting(cfg.get("video", "filter"));
+    g_video.filter = filter_setting();
     gpu2d_set_redraw(g_video.filter == Filter::Redrawn);
+    gpu3d_set_redraw_scenery(interface_setting() == Interface::OriginalHd);
     for (SDL_Texture* tex : g_video.screen) {
         if (tex) SDL_SetTextureScaleMode(tex, kScreenSampling);
     }
@@ -8353,7 +8367,7 @@ void preview_size(int which, int& w, int& h) {
 std::string preview_look() {
     const Config& cfg = g_app.config;
     std::string look;
-    for (const char* key : {"renderer", "supersampling", "smooth_textures", "filter", "post_aa"}) look += cfg.get("video", key) + "|";
+    for (const char* key : {"renderer", "supersampling", "smooth_textures", "filter", "interface", "post_aa"}) look += cfg.get("video", key) + "|";
     for (const char* key : {"color_filter", "color_strength", "reduce_flashes"}) look += cfg.get("accessibility", key) + "|";
     look += std::to_string(g_app.res_auto ? g_app.res.scale() : configured_3d_scale(cfg)) + "|" + native3d::refusal();
     return look;
@@ -8517,9 +8531,8 @@ ui::SettingsOptions menu_options() {
     opts.mods = mods_settings();
     for (const std::string& name : mods_changing_files()) opts.state_mods += (opts.state_mods.empty() ? "" : ", ") + name;
     opts.tabs_exist = pause_tabs_exist();
-    FieldMenuView menu;
     opts.team_exists = field_menu_exists();
-    opts.team_ready = field_menu_view(menu) && (menu.bag || menu.open);
+    opts.team_ready = field_menu_ready();
     opts.game_settings = game_settings();
     opts.online = online_rules();  // online: savestates, mods, Restart... are not in the menu
     opts.match_duels = match_ai_duels_supported();
@@ -10204,8 +10217,10 @@ bool host_init() {
         config_load("", g_app.config);  // defaults only
     }
     // Replaces the settings file's choice; the menu then changes it as usual.
-    if (const char* env = std::getenv("NTR_NATIVE_SCREENS")) {
-        g_app.config.set("video", "native_screens", std::string(env) != "0" ? "true" : "false");
+    if (const char* env = std::getenv("NTR_INTERFACE")) {
+        g_app.config.set("video", "interface", env);
+    } else if (const Config::Entry* screens = g_app.config.find("video", "interface"); headless && !(screens && screens->line)) {
+        g_app.config.set("video", "interface", "original");  // a scripted run reads the game's own screens
     }
     apply_native_screens();
     const Config& cfg = g_app.config;
@@ -10227,7 +10242,8 @@ bool host_init() {
     setup_rewind();  // done again below once the window exists
     frame_dump_start();
     if (headless) {
-        gpu2d_set_redraw(filter_setting(cfg.get("video", "filter")) == Filter::Redrawn);
+        gpu2d_set_redraw(filter_setting() == Filter::Redrawn);
+        gpu3d_set_redraw_scenery(interface_setting() == Interface::OriginalHd);
         native3d::configure(nullptr, "software", cfg.get("video", "supersampling"));
         if (benchmark_flag_enabled(std::getenv("NTR_BENCHMARK"), g_app.command_line)) {
             start_benchmark(BenchmarkConfig::from_env());
@@ -10277,6 +10293,7 @@ bool host_init() {
         return false;
     }
     NTR_LOG("[host] renderer: %s\n", g_video.renderer_name.c_str());
+    check_choice("interface", {"original", "original_hd", "new"}, "is not original, original_hd or new");
     check_choice("filter", {"nearest", "lcd", "redrawn"}, "is not nearest, lcd or redrawn");
     check_choice("vsync", {"auto", "on", "off"}, "is not auto, on or off");
     check_choice("fps_cap", {"60", "30"}, "is not 60 or 30");

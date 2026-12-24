@@ -480,6 +480,8 @@ struct TextGlyph {  // a letter as the game drew it
     uint16_t index;          // glyph index within the font
     uint32_t bitmap;         // guest address of the glyph bitmap
     uint32_t cglp;           // guest address of the font's glyph section
+    uint32_t shape;          // hash of the bitmap when it was drawn (its memory may hold something else later)
+    const void* strokes;     // the letter as smooth strokes (text_hd.cpp), null without
 };
 int64_t text_space_of(const uint8_t* host);  // index of the byte in main RAM, then VRAM; -1 elsewhere
 uint32_t text_tag(const uint8_t* host, int nibble);  // nibble 1 = the high nibble of a 4 bpp byte
@@ -500,6 +502,8 @@ int text_hd_value(uint32_t tag, float fx, float fy);
 int text_hd_load(const std::string& font, std::vector<uint8_t> ttf, std::vector<uint32_t> codepoints);
 // Selects the HD font used for one of the game's fonts from now on (-1 = none: the game's own letters).
 void text_hd_use(const std::string& font, int handle);
+// The letters of the game's own fonts with smooth strokes, where no mod gives a font ([video] interface = original_hd).
+void text_hd_own_strokes(bool on);
 // Technique names (roadmap 1.7.c-22). The name shown big in a technique's 3D cut-in is no
 // letter of a font but a picture, one per technique (data_iz/pic3d/script/<language>/mbv_c.pkb,
 // entry mbv_c<n> for technique n of command.dat). text_hd_names_load reads them all once
@@ -511,7 +515,7 @@ void text_hd_names_load();  // at startup, after mods_apply (reads the cartridge
 // read of the cartridge a picture. text_hd_names_read tags their dots as those of letters, and the 2D engine draws
 // the name again as it does an HD letter.
 void text_hd_names_read(uint32_t rom, uint32_t dst, uint32_t size);  // the game has read `size` bytes at `rom` into `dst`
-// Names drawn with the port's own font when the mods in use bring none for FONT12 ([video] native_screens).
+// Names drawn with the port's own font when the mods in use bring none for FONT12 ([video] interface = new).
 void text_hd_names_own(bool on);
 // The font of the names at a 3D resolution of `scale`, nonzero while they are drawn again: changes with the HD font of
 // FONT12. Our own font is only for a scale of 2 and more: at 1 the game's picture stays.

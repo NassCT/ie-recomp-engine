@@ -78,7 +78,7 @@ def again(exe: str, sav: Path, moments: dict, folder: Path, first: Path) -> None
     lines = (first / "inputs.txt").read_text().splitlines()
     due = {frame: name for name, (_, frame) in moments.items()}
     fresh(folder)
-    g = start(exe, sav, folder, {"NTR_NATIVE_SCREENS": "0"})
+    g = start(exe, sav, folder, {"NTR_INTERFACE": "original"})
     try:
         for line in lines[:max(due) + 1]:
             frame, keys, x, y = line.split()
@@ -94,7 +94,7 @@ def again(exe: str, sav: Path, moments: dict, folder: Path, first: Path) -> None
 
 def find_moments(exe: str, sav: Path, steps: list, folder: Path) -> dict:
     fresh(folder)
-    g = start(exe, sav, folder, {"NTR_NATIVE_SCREENS": "0"})
+    g = start(exe, sav, folder, {"NTR_INTERFACE": "original"})
     found = {}
     try:
         run_all(g, chapters.BOOT)
@@ -128,7 +128,7 @@ def show(exe: str, sav: Path, found: dict, ds: Path, folder: Path, size: str) ->
     settings = folder / SETTINGS
     settings.write_text("[video]\nwidescreen = 16:9\nfullscreen = false\n[ui]\nlanguage = " + team_compare.LANGUAGE + "\n", encoding="utf-8")  # the display is for widescreen
     shutil.copytree(ds / "savestates", folder / "savestates", dirs_exist_ok=True)
-    g = start(exe, sav, folder, {"NTR_WINDOW": "1", "NTR_WINDOW_SIZE": size, "NTR_NATIVE_SCREENS": "1", "NTR_BUTTON_PLAY": "1"})
+    g = start(exe, sav, folder, {"NTR_WINDOW": "1", "NTR_WINDOW_SIZE": size, "NTR_INTERFACE": "new", "NTR_BUTTON_PLAY": "1"})
     answers = {}
     try:
         g.run("w 60")

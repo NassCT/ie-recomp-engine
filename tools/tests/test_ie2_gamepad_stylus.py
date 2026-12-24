@@ -87,7 +87,7 @@ class Ie2GamepadStylusTest(unittest.TestCase):
         try:
             time.sleep(1)
             env = dict(os.environ, DISPLAY=display, NTR_FAST="1", NTR_MUTE="1", NTR_3D_SCALE="1",
-                       NTR_CONFIG=str(ini), NTR_DATA_DIR=str(tmp), NTR_SAVE=str(tmp / "test.sav"),
+                       NTR_CONFIG=str(ini), NTR_INTERFACE="original", NTR_DATA_DIR=str(tmp), NTR_SAVE=str(tmp / "test.sav"),
                        NTR_INPUT=route(), NTR_VIRTUAL_PAD=pad(), NTR_PEEK="021319C8:4",
                        NTR_EXIT_FRAME=str(EXIT), NTR_WINDOW_SHOT=f"{SHOT}:{tmp / 'window.bmp'}",
                        NTR_FAST_FORWARD=f"1-{MOVE - 1}")

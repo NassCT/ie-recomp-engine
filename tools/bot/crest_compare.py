@@ -33,7 +33,7 @@ def play(exe, work, sav, native, seeds):
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(folder)
     shutil.copy(sav, folder + "/run.sav")
-    g = Game(os.path.abspath(exe), folder, folder + "/run.sav", {"NTR_NATIVE_SCREENS": "1" if native else "0", "NTR_CONFIG": folder + "/none.ini"})
+    g = Game(os.path.abspath(exe), folder, folder + "/run.sav", {"NTR_INTERFACE": "new" if native else "original", "NTR_CONFIG": folder + "/none.ini"})
 
     def poke(at, data):
         g.run(f"poke {at:x} {data.hex()}")

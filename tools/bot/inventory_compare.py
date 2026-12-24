@@ -309,7 +309,7 @@ def main():
     os.makedirs(work + "/savestates")
     shutil.copy(o.sav, work + "/run.sav")
     shutil.copy(o.state, work + "/savestates/" + os.path.basename(o.state))
-    g = Game(o.exe, work, work + "/run.sav", {"NTR_NATIVE_SCREENS": "1" if o.native else "0", "NTR_LIGHT_FRAMES": "1-99999999"})
+    g = Game(o.exe, work, work + "/run.sav", {"NTR_INTERFACE": "new" if o.native else "original", "NTR_LIGHT_FRAMES": "1-99999999"})
     for _ in range(5): g.step()
     g.run("sl 1")
     for _ in range(40): g.step()

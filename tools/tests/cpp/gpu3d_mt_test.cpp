@@ -528,6 +528,14 @@ void test_redrawn_sprite() {
         (x >= 112 && x < 144 && y >= 80 && y < 112 ? inside : outside)++;
     }
     expect(inside > 0, "redrawn: the sprite's outlines are drawn again");
+    gpu3d_set_redraw(true);
+    gpu3d_set_redraw_scenery(true);
+    const Snapshot all = capture_scene(4, 0, 4, 24, false, false);
+    gpu3d_set_redraw_scenery(false);
+    const Snapshot sprites = capture_scene(4, 0, 4, 24, false, false);
+    gpu3d_set_redraw(false);
+    expect(all.hi_color != four.hi_color, "redrawn: the scenery's textures too when asked");
+    expect(sprites.hi_color == four.hi_color, "redrawn: the sprites alone again");
     expect(outside == 0, "redrawn: the other polygons do not change");
 }
 

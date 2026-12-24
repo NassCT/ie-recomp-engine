@@ -1163,13 +1163,15 @@ int value_index(const char* section_name, const char* key, const std::vector<con
     return -1;
 }
 
-// A row with a .seg over a setting's values; `labels` are what the buttons show.
+// A row with a .seg over a setting's values; `labels` are what the buttons show. `instead`: the one in use when the
+// setting's value is not among those offered.
 void choice_row(const char* name, const char* desc, const char* section_name, const char* key,
-                const std::vector<const char*>& values, const std::vector<std::string>& labels, bool disabled = false) {
+                const std::vector<const char*>& values, const std::vector<std::string>& labels, bool disabled = false, int instead = -1) {
     const ImVec2 box = seg_box(labels);
+    const int now = value_index(section_name, key, values);
     opt(name, desc, box.x, box.y, [&] {
         ImGui::BeginDisabled(disabled);
-        const int pressed = seg(key, labels, disabled ? -1 : value_index(section_name, key, values));
+        const int pressed = seg(key, labels, disabled ? -1 : now < 0 ? instead : now);
         ImGui::EndDisabled();
         if (pressed >= 0) store(section_name, key, values[size_t(pressed)]);
     }, disabled);
@@ -1716,9 +1718,27 @@ void edges_row(bool on_gpu, bool gpu_3d, const char* needs) {
     }, !on_gpu);
 }
 
+// Whose screens the game shows. The phone's layout keeps the game's; so does a game we have drawn none for.
+void interface_row() {
+    section(L("INTERFACE"), true);
+    const bool ours = native_pages_exist() && !same(get("video", "layout"), "phone");
+    const bool was_hd = same(get("video", "interface"), "original_hd");
+    std::vector<const char*> values = {"original", "original_hd"};
+    std::vector<std::string> labels = {L("Original"), L("Original HD")};
+    if (ours) values.push_back("new"), labels.push_back(L("New interface"));
+    choice_row(L("Game interface"),
+               ours ? L("Original: the DS's screens. Original HD: the same ones, smoothed. New: our own screens. Change at any time, your game stays the same.")
+                    : L("Original: the DS's screens. Original HD: the same ones, smoothed. Change at any time, your game stays the same."),
+               "video", "interface", values, labels, false, ours ? 2 : 0);
+    // Its boxes, faces and letters are drawn with the 3D: at twice the DS's size there is no room for smooth outlines.
+    if (!was_hd && same(get("video", "interface"), "original_hd") && !same(get("video", "resolution_3d"), "auto") &&
+        g_session.config->get_int("video", "resolution_3d", 1, 10) <= 2)
+        store("video", "resolution_3d", "auto");
+}
+
 // What changes the picture itself, beside its preview (preview_panel).
 void picture_rows() {
-    section(L("PICTURE"), true);
+    section(L("PICTURE"));
     const bool on_gpu = on_sdl_gpu();
     const char* needs = L("Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.");
     // The sizes a display this high can show, and the one in use.
@@ -1751,12 +1771,18 @@ void picture_rows() {
                ds_3d ? L("Needs a 3D resolution above DS original.")
                      : L("Blends the pixels of the faces, shirts and grounds of the 3D instead of showing them."),
                "video", "smooth_textures", ds_3d);
-    const bool redrawn = same(get("video", "filter"), "redrawn");
+    const bool hd = same(get("video", "interface"), "original_hd"), original = same(get("video", "interface"), "original");
+    const bool redrawn = hd || (!original && same(get("video", "filter"), "redrawn"));
+    std::vector<const char*> filters = {"nearest", "lcd"};
+    std::vector<std::string> filter_names = {L("Pixels"), L("DS grid")};
+    if (!original) filters.push_back("redrawn"), filter_names.push_back(L("Redrawn"));
     choice_row(L("Screen filter"),
                redrawn && gpu_3d && !refused
                    ? L("Redrawn leaves out the screen that shows 3D while the graphics card draws it.")
-                   : L("Pixels shows the DS's own, DS grid adds the lines of its screen, Redrawn draws the menus and the letters again with smooth outlines."),
-               "video", "filter", {"nearest", "lcd", "redrawn"}, {L("Pixels"), L("DS grid"), L("Redrawn")});
+               : hd       ? L("Original HD always draws the menus and the letters again with smooth outlines.")
+               : original ? L("Pixels shows the DS's own, DS grid adds the lines of its screen.")
+                          : L("Pixels shows the DS's own, DS grid adds the lines of its screen, Redrawn draws the menus and the letters again with smooth outlines."),
+               "video", "filter", filters, filter_names, hd, 0);
     const bool cap_30 = same(get("video", "fps_cap"), "30");
     toggle_row(L("Smooth 3D"),
                cap_30 ? L("Not used while Frame rate is set to 30 fps.")
@@ -1861,12 +1887,6 @@ void advanced_rows(PauseAction& action) {
     choice_row(L("Frame rate"),
                L("How many pictures per second the window shows. 30 fps shows every second frame while the game, its sound and its controls keep running at full speed: useful with frame generation tools (such as Lossless Scaling) to double 30 to 60 fps."),
                "video", "fps_cap", {"60", "30"}, {L("60 fps"), L("30 fps")});
-    const bool pages = native_pages_exist();
-    // Not on the phone's layout, which keeps the game's screens.
-    if (!same(get("video", "layout"), "phone")) toggle_row(L("New screens (test)"),
-               pages ? L("Replaces some of the game's screens with ones drawn for the whole window. For now, when you play solo: the team's Players screen and, in widescreen, the match.")
-                     : L("This game has none yet: for now, only the European versions of Inazuma Eleven 1 and 2 do."),
-               "video", "native_screens", !pages);
     // The graphics APIs offered.
     std::vector<GraphicsApi> apis = {{"auto", L("Auto")}};
 #ifdef _WIN32
@@ -1906,6 +1926,7 @@ void advanced_rows(PauseAction& action) {
 }
 
 void display_page(PauseAction& action) {
+    interface_row();
     picture_rows();
     screens_rows();
     advanced_rows(action);
@@ -6886,6 +6907,7 @@ SDL_Joystick* attach_virtual_gamepad(const std::string& type_name) {
 #include "techniques_page.h"
 #include "shop_page.h"
 #include "train_page.h"
+#include "pass_page.h"
 #include "scout_page.h"
 #include "search_page.h"
 #include "formation_page.h"

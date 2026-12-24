@@ -51,7 +51,7 @@ class TechniqueNamesTest(unittest.TestCase):
                 continue
             ran += 1
             with self.subTest(game=exe.name), tempfile.TemporaryDirectory() as folder:
-                env = dict(os.environ, NTR_HEADLESS="1", NTR_FAST="1", NTR_MUTE="1", NTR_EXIT_FRAME="3", NTR_NATIVE_SCREENS="1",
+                env = dict(os.environ, NTR_HEADLESS="1", NTR_FAST="1", NTR_MUTE="1", NTR_EXIT_FRAME="3", NTR_INTERFACE="new",
                            NTR_DATA_DIR=folder, NTR_SAVE=str(Path(folder) / "t.sav"))
                 log = subprocess.run([str(exe), str(exe.parent / pak)], env=env, cwd=folder, timeout=120,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.decode("utf-8", "replace")

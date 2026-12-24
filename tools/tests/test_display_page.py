@@ -44,7 +44,8 @@ class DisplayPageTest(unittest.TestCase):
         self.host = (SRC / "host.cpp").read_text(encoding="utf-8")
 
     def test_the_choices_left(self):
-        self.assertIn('"video", "filter", {"nearest", "lcd", "redrawn"}', self.ui)
+        self.assertIn('filters = {"nearest", "lcd"}', self.ui)
+        self.assertIn('filters.push_back("redrawn")', self.ui)
         for gone in ('"upscaler"', '"fxaa"', '"sharp"', '"fsr1"', "Performance benchmark"):
             self.assertNotIn(gone, self.ui)
         self.assertIn('check_choice("filter", {"nearest", "lcd", "redrawn"}', self.host)

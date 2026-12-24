@@ -9,6 +9,7 @@ compiling for every game, and their rules.
 - tools/tests/cpp/techniques_rules_test.cpp: the manuals, the partners, the buttons (techniques_rules.h).
 - tools/tests/cpp/shop_rules_test.cpp: how many can be bought or sold, the buttons (shop_rules.h).
 - tools/tests/cpp/train_rules_test.cpp: the prices and gains of a training spot, the buttons (train_rules.h).
+- tools/tests/cpp/pass_rules_test.cpp: what passing a technique on costs, why it is refused, the buttons (pass_rules.h).
 - tools/tests/cpp/scout_rules_test.cpp: the questions before a player found is recruited, the buttons (scout_rules.h).
 - tools/tests/cpp/search_rules_test.cpp: what is asked of the search for players, the buttons (search_rules.h).
 - tools/tests/cpp/index_rules_test.cpp: who is listed, the letters and the teams, what is new, the search (index_rules.h).
@@ -24,7 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_native_team import ROOT, SRC, compiler
 
-PAGES = ("items", "equipment", "formation", "techniques", "shop", "train", "scout", "search", "index", "blog", "records", "tally", "binder", "bracket", "save", "relations", "emblem", "shirts", "friendly", "join")
+PAGES = ("items", "equipment", "formation", "techniques", "shop", "train", "pass", "scout", "search", "index", "blog", "records", "tally", "binder", "bracket", "save", "relations", "emblem", "shirts", "friendly", "join")
 NO_RULES = ("records", "tally", "bracket", "emblem", "shirts", "friendly", "join")  # nothing to choose there
 FLAGS = ["-std=c++20", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "runtime" / "include"), "-I", str(SRC)]
 

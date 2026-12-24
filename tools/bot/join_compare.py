@@ -37,7 +37,7 @@ class Screen:
         os.makedirs(folder)
         shutil.copy(sav, folder + "/run.sav")
         self.native = native
-        self.g = Game(os.path.abspath(exe), folder, folder + "/run.sav", {"NTR_NATIVE_SCREENS": "1" if native else "0", "NTR_CONFIG": folder + "/none.ini"})
+        self.g = Game(os.path.abspath(exe), folder, folder + "/run.sav", {"NTR_INTERFACE": "new" if native else "original", "NTR_CONFIG": folder + "/none.ini"})
         for command in chapters.BOOT.split(";"):
             self.g.run(command)
 

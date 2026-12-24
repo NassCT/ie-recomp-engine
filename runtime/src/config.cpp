@@ -125,9 +125,10 @@ vsync = auto
 ; DS speed). Useful with frame generation tools (such as Lossless Scaling) to double 30 to
 ; 60 fps without slowing down gameplay; disables interpolate_3d while active.
 fps_cap = 60
-; Test: the game's screens that the port already draws itself, drawn for the whole window
-; (IE2, French cartridges, solo: Players and, in widescreen, the match).
-native_screens = false
+; The game's screens: original (the DS's own), original_hd (the same ones, their letters, frames
+; and pictures drawn again with smooth outlines, as filter = redrawn does) or new (the port's own
+; dialogues, menus and pages, for the whole window; European versions of IE1 and IE2, solo).
+interface = new
 
 [audio]
 ; Volume from 0 to 100 (0 = no sound).
@@ -454,9 +455,10 @@ vsync = auto
 ; (comme Lossless Scaling) pour doubler de 30 à 60 i/s sans ralentir le jeu ; désactive
 ; interpolate_3d tant qu'elle est active.
 fps_cap = 60
-; Test : les écrans du jeu que le portage dessine déjà lui-même, dessinés pour toute la fenêtre
-; (IE2, cartouches françaises, en solo : Joueurs et, en écran large, le match).
-native_screens = false
+; Les écrans du jeu : original (ceux de la DS), original_hd (les mêmes, avec les lettres, les
+; cadres et les images redessinés aux contours nets, comme filter = redrawn) ou new (les dialogues,
+; menus et pages du portage, sur toute la fenêtre ; versions européennes d'IE1 et IE2, en solo).
+interface = new
 
 [audio]
 ; Volume de 0 à 100 (0 = sans son).
@@ -852,6 +854,16 @@ void migrate_display(Config& config) {
     if (const std::string v = to_lower(filter.value); v == "linear" || v == "sharp") filter.value = "nearest";
     Config::Entry& edges = config.entries["video.post_aa"];
     if (to_lower(edges.value) == "fxaa") edges.value = "smaa";
+    // native_screens was the switch before video.interface; without it, the redrawn filter meant the game's own screens.
+    if (const auto old = config.entries.find("video.native_screens"); old != config.entries.end()) {
+        const std::string v = to_lower(old->second.value);
+        Config::Entry& screens = config.entries["video.interface"];
+        if (screens.line == 0 && (v == "false" || v == "0" || v == "no") && to_lower(filter.value) == "redrawn") {
+            screens.value = "original_hd";
+            screens.line = old->second.line;
+        }
+        config.entries.erase(old);
+    }
     config.entries.erase("video.upscaler");  // fsr1: no choice comes near it, the picture is the default one
 }
 

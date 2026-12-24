@@ -49,7 +49,7 @@ def play(args, name, native, seeds):
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
     shutil.copy(args.save, os.path.join(work, "run.sav"))
-    env = {"NTR_NATIVE_SCREENS": "1" if native else "0", "NTR_CONFIG": os.path.join(work, "none.ini")}
+    env = {"NTR_INTERFACE": "new" if native else "original", "NTR_CONFIG": os.path.join(work, "none.ini")}
     g = Game(os.path.abspath(args.exe), work, os.path.join(work, "run.sav"), env)
     poke = lambda at, data: g.run(f"poke {at:x} {data.hex()}")
     state, size = team.GAME.memory["state"]

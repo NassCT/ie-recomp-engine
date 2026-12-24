@@ -53,8 +53,9 @@ constexpr uint32_t kPageLetters = 0x1E80 + kLater;  // letters of the page, then
 constexpr uint32_t kAnswersTexture = 0x1E90 + kLater, kAnswerCount = 0x1E94 + kLater, kAnswer = 0x1E95 + kLater;
 constexpr uint32_t kSpritesPointer = kShowText + 0xE0;  // ShowText's literal: the pointer to the sprite manager
 
-// The parts of the main sprite, from 0.
-constexpr int kPartName = 0, kPartTab = 1, kPartArrow = 2, kPartFaces = 5, kPartFacesEnd = 13, kPartAnswers = 13;
+// The parts of the main sprite, from 0. The labels are pictures put where the name goes: the « Info. » of what a match
+// won or lost.
+constexpr int kPartName = 0, kPartTab = 1, kPartArrow = 2, kPartLabels = 3, kPartFaces = 5, kPartFacesEnd = 13, kPartAnswers = 13;
 
 bool in_ram(uint32_t p, uint32_t size) { return p >= 0x02000000u && p < 0x02400000u - size && !(p & 3); }
 int16_t half(uint32_t at) { return int16_t(rd16(at)); }
@@ -122,6 +123,7 @@ Kinds read_kinds() {
     for (int i = kPartAnswers; i < rd8(main + 6); i++) add(s.part(main, i), Piece::Answers);
     add(s.part(s.sprite(half(w + kTextSprite)), 0), Piece::Letters);
     add(s.part(s.sprite(half(w + kRubySprite)), 0), Piece::Letters);
+    for (int i = kPartLabels; i < kPartFaces; i++) add(s.part(main, i), Piece::Tab);  // our box says it without
     return out;
 }
 

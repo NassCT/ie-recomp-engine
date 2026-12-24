@@ -879,9 +879,6 @@ Hold to compare with before	Tieni premuto per confrontare con prima
 Before	Prima
 Now	Adesso
 Run the test	Avvia il test
-New screens (test)	Nuove schermate (prova)
-Replaces some of the game's screens with ones drawn for the whole window. For now, when you play solo: the team's Players screen and, in widescreen, the match.	Sostituisce alcune schermate del gioco con altre disegnate per tutta la finestra. Per ora, in solitaria: la schermata Giocatori della squadra e, a schermo largo, la partita.
-This game has none yet: for now, only the European versions of Inazuma Eleven 1 and 2 do.	Questo gioco non ne ha ancora: per ora, solo le versioni europee di Inazuma Eleven 1 e 2.
 Usual	Abituale
 Position	Ruolo
 Element	Elemento
@@ -1287,6 +1284,25 @@ In the reserve	Nella riserva
 There is room in the club: nobody has to leave.	C'è posto nel club: nessuno deve uscire.
 Add to the club	Aggiungi al club
 Refuse	Rifiuta
+Cannot be passed on	Non si può insegnare
+Nothing learned	Niente di imparato
+Will be forgotten	Sarà dimenticata
+Gives	Dà
+Receives	Riceve
+First, who gives the technique	Prima, chi dà la tecnica
+Choose who receives it	Scegli chi la riceve
+Seems too weak to use it	Sembra troppo debole per usarla
+This player has no technique to pass on.	Questo giocatore non ha tecniche da insegnare.
+Teach %s to %s for %d points? They will forget %s.	Insegnare %s a %s per %d punti? Dimenticherà %s.
+Teach %s to %s for %d points?	Insegnare %s a %s per %d punti?
+Original	Originale
+Original HD	Originale HD
+Game interface	Interfaccia del gioco
+New interface	Nuova
+Original: the DS's screens. Original HD: the same ones, smoothed. New: our own screens. Change at any time, your game stays the same.	Originale: gli schermi del DS. Originale HD: gli stessi, levigati. Nuova: i nostri schermi. Cambia quando vuoi, la tua partita resta uguale.
+Original: the DS's screens. Original HD: the same ones, smoothed. Change at any time, your game stays the same.	Originale: gli schermi del DS. Originale HD: gli stessi, levigati. Cambia quando vuoi, la tua partita resta uguale.
+Original HD always draws the menus and the letters again with smooth outlines.	Originale HD ridisegna sempre i menu e le lettere con contorni lisci.
+Pixels shows the DS's own, DS grid adds the lines of its screen.	Pixel mostra quelli del DS, Griglia DS aggiunge le linee del suo schermo.
 With you and in challenges	Con te e nelle sfide
 The rest of the team	Il resto della squadra
 Nobody in the reserve.	Nessuno nelle riserve.

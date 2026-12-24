@@ -76,7 +76,7 @@ uint32_t g_next_id = 1;
 constexpr uint32_t kPictureIds = kGlyphSlots - 0x1000;  // from here on: the pictures of names, two ids each
 bool g_have_tags = false;  // any page allocated yet
 
-void prepare(const TextGlyph& g, uint32_t cglp);  // builds the HD letter, see below
+void prepare(TextGlyph& g, uint32_t cglp);  // builds the HD letter, see below
 
 // Next drawn-letter id, wrapping around and skipping 0.
 uint32_t take_glyph_id() {
@@ -267,6 +267,7 @@ struct HdFont {
     std::vector<uint8_t> ttf;
     stbtt_fontinfo info{};
     bool ok = false;
+    bool own_shape = false;            // no TrueType font: the game's own strokes, smooth (own_strokes)
     std::vector<uint32_t> codepoints;  // character of each glyph index of the game's font (0: none)
     uint32_t cglp = 0;                 // glyph section of the game's font, as last seen
     bool fitted = false;
@@ -285,6 +286,9 @@ struct HdFont {
 std::mutex g_fonts_mutex;                           // guards g_fonts growth and font-handle lookup
 std::deque<HdFont> g_fonts;                         // every font loaded from the mods in use
 std::atomic<HdFont*> g_font_for[kFontSlots] = {};  // the HD font used for each game font
+HdFont* g_mod_font[kFontSlots] = {};                // the one a mod gives it, null without
+HdFont* g_own_strokes = nullptr;                    // the game's own strokes, once asked for
+bool g_strokes = false;                             // used where no mod gives a font
 const char* const kFontNames[kFontSlots] = {"", "FONT8", "RUBI8", "FONT12", "FONT12T"};
 
 // Value of pixel (x, y) of a glyph bitmap of the game (rows of cell_w pixels, MSB first).
@@ -413,14 +417,109 @@ HdGlyph* rasterize(HdFont& f, const TextGlyph& g, uint32_t cp) {
     return out;
 }
 
+// The game's letters are strokes one pixel wide: the same letter drawn as a pen would, along the middle of its pixels,
+// with round ends. The steps of a slope or a curve are evened out; a corner between two straight strokes stays where it
+// is. Null for a letter of thicker strokes: the steps are those of its outline then (art2d.h does those).
+HdGlyph* own_strokes(const TextGlyph& g) {
+    constexpr int kAround[8][2] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}, {1, 1}, {-1, 1}, {-1, -1}, {1, -1}};
+    constexpr float kRadius = 0.52f;
+    struct Point {
+        float x, y;
+    };
+    const auto ink = [&](int x, int y) {
+        return x >= 0 && y >= 0 && x < g.cell_w && y < g.cell_h && bitmap_value(g.bitmap, g.cell_w, g.bpp, x, y) == 1;
+    };
+    // Two pixels touching by a corner are joined unless one beside them already joins them.
+    const auto joined = [&](int x, int y, int k) {
+        const int dx = kAround[k][0], dy = kAround[k][1];
+        return ink(x + dx, y + dy) && (k < 4 || (!ink(x + dx, y) && !ink(x, y + dy)));
+    };
+    const size_t cells = size_t(g.cell_w) * g.cell_h;
+    std::vector<Point> at(cells);
+    std::vector<int> pixels;
+    size_t blocks = 0;  // full squares of four pixels
+    for (int y = 0; y < g.cell_h; ++y) {
+        for (int x = 0; x < g.cell_w; ++x) {
+            if (!ink(x, y)) continue;
+            const int i = y * g.cell_w + x;
+            pixels.push_back(i);
+            at[size_t(i)] = {float(x) + 0.5f, float(y) + 0.5f};
+            blocks += ink(x + 1, y) && ink(x, y + 1) && ink(x + 1, y + 1);
+        }
+    }
+    if (blocks * 8 > pixels.size()) return nullptr;
+    const std::vector<Point> before = at;
+    for (const int i : pixels) {
+        const int x = i % g.cell_w, y = i / g.cell_w;
+        int next[2] = {}, count = 0;
+        bool slanted = false;
+        for (int k = 0; k < 8; ++k) {
+            if (!joined(x, y, k)) continue;
+            if (count < 2) next[count] = i + kAround[k][1] * g.cell_w + kAround[k][0];
+            count++;
+            slanted |= k >= 4;
+        }
+        if (count != 2 || !slanted) continue;  // an end, a crossing, or straight strokes
+        const Point &a = before[size_t(next[0])], &b = before[size_t(next[1])], &p = before[size_t(i)];
+        at[size_t(i)] = {(a.x + 2 * p.x + b.x) / 4, (a.y + 2 * p.y + b.y) / 4};
+    }
+    auto* out = new HdGlyph;
+    out->w = g.cell_w * kSuper;
+    out->h = g.cell_h * kSuper;
+    out->value.assign(size_t(out->w) * out->h, 0);
+    const auto stroke = [&](Point a, Point b) {
+        const float dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy;
+        const auto low = [](float u, float v) { return std::max(0, int((std::min(u, v) - kRadius) * kSuper)); };
+        const auto high = [](float u, float v, int most) { return std::min(most - 1, int((std::max(u, v) + kRadius) * kSuper)); };
+        for (int y = low(a.y, b.y); y <= high(a.y, b.y, out->h); ++y) {
+            for (int x = low(a.x, b.x); x <= high(a.x, b.x, out->w); ++x) {
+                const float px = (float(x) + 0.5f) / kSuper - a.x, py = (float(y) + 0.5f) / kSuper - a.y;
+                const float t = length > 0 ? std::clamp((px * dx + py * dy) / length, 0.0f, 1.0f) : 0.0f;
+                const float ox = px - t * dx, oy = py - t * dy;
+                if (ox * ox + oy * oy <= kRadius * kRadius) out->value[size_t(y) * out->w + x] = 1;
+            }
+        }
+    };
+    InkBox seen;
+    for (const int i : pixels) {
+        const int x = i % g.cell_w, y = i / g.cell_w;
+        stroke(at[size_t(i)], at[size_t(i)]);
+        for (const int k : {0, 1, 4, 5})  // each pair once
+            if (joined(x, y, k)) stroke(at[size_t(i)], at[size_t(i + kAround[k][1] * g.cell_w + kAround[k][0])]);
+    }
+    if (g.bpp == 2) seen = measure_ink(g);
+    if (seen.count[2] || seen.count[3]) add_outline(*out, seen.count[3] > seen.count[2] ? 3 : 2);
+    return out;
+}
+
+uint32_t shape_of(const TextGlyph& g) {
+    uint32_t hash = 2166136261u;
+    const auto add = [&hash](uint32_t byte) { hash = (hash ^ byte) * 16777619u; };
+    add(g.cell_w), add(g.cell_h), add(g.bpp);
+    if (g.bpp != 1 && g.bpp != 2) return hash;
+    for (uint32_t i = 0; i < (uint32_t(g.cell_w) * g.cell_h * g.bpp + 7) / 8; ++i) add(rd8(g.bitmap + i));
+    return hash;
+}
+
+// By shape, never freed: a renderer may still read them. Null for a letter own_strokes() leaves alone.
+std::unordered_map<uint32_t, std::unique_ptr<HdGlyph>> g_stroke_letters;
+
 // Builds the HD version of a letter just drawn, once per glyph. Runs on the CPU thread; the
 // 2D and 3D engines only read the result.
-void prepare(const TextGlyph& g, uint32_t cglp) {
+void prepare(TextGlyph& g, uint32_t cglp) {
+    g.shape = shape_of(g);
+    g.strokes = nullptr;
     const int slot = int(g.font);
     if (slot <= 0 || slot >= kFontSlots) return;
     HdFont* font = g_font_for[slot].load(std::memory_order_acquire);
     if (!font) return;
     HdFont& f = *font;
+    if (f.own_shape) {
+        const auto [known, added] = g_stroke_letters.try_emplace(g.shape);
+        if (added) known->second.reset(own_strokes(g));
+        g.strokes = known->second.get();
+        return;
+    }
     if (!f.ok || g.index >= f.codepoints.size() || !f.codepoints[g.index]) return;
     const uint32_t cp = f.codepoints[g.index];
     if (!stbtt_FindGlyphIndex(&f.info, int(cp))) return;  // the TrueType font lacks it
@@ -481,7 +580,7 @@ const HdFont* title_font() {
 
 // The font the names are drawn with: the mod's for FONT12, or ours.
 HdFont* names_font() {
-    if (HdFont* font = g_font_for[int(TextFont::Font12)].load(std::memory_order_acquire)) return font;
+    if (HdFont* font = g_font_for[int(TextFont::Font12)].load(std::memory_order_acquire); font && !font->own_shape) return font;
     return g_names_own.load(std::memory_order_relaxed) ? g_own_font.load(std::memory_order_acquire) : nullptr;
 }
 
@@ -915,7 +1014,9 @@ int text_hd_value(uint32_t tag, float fx, float fy) {
         col += int(id % 2) * kPictureHalf;
     } else if (slot > 0 && slot < kFontSlots) {
         const HdFont* font = g_font_for[slot].load(std::memory_order_acquire);
-        hd = font ? font->glyphs[g->index].load(std::memory_order_acquire) : nullptr;
+        hd = !font             ? nullptr
+             : font->own_shape ? static_cast<const HdGlyph*>(g->strokes)
+                               : font->glyphs[g->index].load(std::memory_order_acquire);
     }
     if (!hd) return -1;
     // Never past the pixel's own samples: at the very end of one the sum may round up to the next
@@ -942,6 +1043,34 @@ int text_hd_load(const std::string& font, std::vector<uint8_t> ttf, std::vector<
     return int(g_fonts.size() - 1);
 }
 
+namespace {
+
+// The mod's font for a slot, or the game's own strokes, or none.
+void choose_font(int slot) {
+    HdFont* const chosen = g_mod_font[slot] ? g_mod_font[slot] : g_strokes ? g_own_strokes : nullptr;
+    if (g_font_for[slot].exchange(chosen, std::memory_order_acq_rel) == chosen) return;
+    // Letters already drawn (possibly on screen now) get their HD version in the new font, unless the memory of their
+    // font has been used again since.
+    for (uint32_t id = 1; chosen && id < kGlyphSlots; ++id) {
+        TextGlyph& g = g_drawn[id];
+        if (int(g.font) == slot && g.cglp && shape_of(g) == g.shape) prepare(g, g.cglp);
+    }
+    gpu3d_invalidate_textures();
+}
+
+}  // namespace
+
+void text_hd_own_strokes(bool on) {
+    if (g_strokes == on) return;
+    g_strokes = on;
+    if (!g_own_strokes) {
+        std::lock_guard<std::mutex> lock(g_fonts_mutex);
+        g_own_strokes = &g_fonts.emplace_back();
+        g_own_strokes->own_shape = true;
+    }
+    for (int slot = 1; slot < kFontSlots; ++slot) choose_font(slot);
+}
+
 void text_hd_use(const std::string& font, int handle) {
     const int slot = font_slot(font);
     if (slot == 0) return;
@@ -950,15 +1079,8 @@ void text_hd_use(const std::string& font, int handle) {
         std::lock_guard<std::mutex> lock(g_fonts_mutex);
         if (handle >= 0 && size_t(handle) < g_fonts.size()) chosen = &g_fonts[size_t(handle)];
     }
-    HdFont* previous = g_font_for[slot].exchange(chosen, std::memory_order_acq_rel);
-    if (previous == chosen) return;
-    gpu3d_invalidate_textures();
-    if (!chosen) return;
-    // Letters already drawn (possibly on screen now) get their HD version in the new font.
-    for (uint32_t id = 1; id < kGlyphSlots; ++id) {
-        const TextGlyph& g = g_drawn[id];
-        if (int(g.font) == slot && g.cglp) prepare(g, g.cglp);
-    }
+    g_mod_font[slot] = chosen;
+    choose_font(slot);
 }
 
 bool text_hd_drawing() {

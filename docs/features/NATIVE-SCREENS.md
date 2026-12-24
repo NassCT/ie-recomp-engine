@@ -2,13 +2,23 @@
 
 A screen of the game drawn as **one page of the window**, at its real resolution, instead of two enlarged 256 × 192
 pictures: the team's **Players**, **Items**, **Equipment**, **Techniques** and **Formation** screens, the **players
-index**, the **blog**, the **shirts**, the **shops**, the **training spots**, the **players found** to recruit, the **name entry**, the **title's menu**, its **gallery** and its **extras**, the **friendly matches** and the **map to travel by** of IE1 and IE2, the **tournament** and the **friendly matches** of IE1, and the **records** and the **index of
+index**, the **blog**, the **shirts**, the **shops**, the **training spots**, the **techniques passed on**, the **players found** to recruit, the **name entry**, the **title's menu**, its **gallery** and its **extras**, the **friendly matches** and the **map to travel by** of IE1 and IE2, the **tournament** and the **friendly matches** of IE1, and the **records** and the **index of
 techniques** of IE2 (European cartridges).
 
-Off by default: Pause › Display › Advanced › « New screens (test) », at once and without a restart (`native_screens` under
-`[video]` in the game's settings file). A game that has no page yet shows the row greyed, with the reason. The environment
-variable `NTR_NATIVE_SCREENS=1` or `0` replaces the file's choice as the game starts.
-Without it nothing changes. Once finished it will be on for everyone, without a setting.
+Whose screens the game shows is the player's choice (owner, 2026-12-24): Pause › Display › **Game interface**, at once and
+without a restart (`interface` under `[video]` in the game's settings file, `new` by default).
+
+| Choice | Value | What it shows |
+|---|---|---|
+| Original | `original` | the DS's own dialogues, menus and pages, in its pixels (or behind the lines of its screen) |
+| Original HD | `original_hd` | the same ones, at the same places: letters, frames, pictures, characters and the textures of the scenery drawn again with smooth outlines ([`REDRAWN-2D.md`](../graphics/REDRAWN-2D.md)) |
+| New | `new` | our dialogue box, map card, menu, match display and the pages below |
+
+The rest of the port is there with all three: controls, mouse, wide screen, pause menu (its Team tab opens the DS's menu),
+quick saves, rewind, text speed. Nothing of the choice is in the game's save. A game without pages of ours offers the first
+two. The phone and the online game keep the DS's screens. The environment variable `NTR_INTERFACE=original`,
+`original_hd` or `new` replaces the file's choice as the game starts; a run without a window or a settings file of its own
+reads the DS's. `native_screens`, the switch this one replaced, is forgotten when a file has it.
 
 ## What it is
 
@@ -348,6 +358,30 @@ screen trains in its turn. Page: `native_train.cpp`, `train_page.h`.
 `tools/bot/train_compare.py` opens the two scenes from the field and trains the same random players on the page and on the
 DS screens: 384 states of chapters 4 and 10 of IE1 and 6 and 10 of IE2, no difference (chapter 6 has Shawn in his second form).
 
+## Passing a technique on
+
+A character of the story lets a player teach another one what they learned, for points. Two screens: who gives and who
+receives (overlay 54 in IE1, 59 in IE2, scene 0x6E), then which technique and where it goes (53 and 58, scene 0x6D). One
+page for both, on the first scene: the team on a line, who gives on the left with their two learned techniques and the
+prices, who receives on the right with their two places. The second scene is never asked for.
+
+| To | Mouse and keyboard | Buttons of the DS |
+|---|---|---|
+| choose who gives, then who receives | click | left and right, A |
+| choose the technique, then its place | click | up and down, A |
+| change form (IE2) | "Change form" | X |
+| go back, then leave | "Back", "Leave" | B |
+
+What is refused is said on the technique itself, in the order the game looks at it: already known, too dear, a technique
+of optimisation (kind 9 of its record). When the game thinks the receiver too weak (`kCanLearn`) it is said under their
+places, and it can be done all the same, as on the DS. The price comes from the last manual that teaches the technique,
+rounded to the hundred, 2000 when that manual is never sold (`pass_rules.h`); without a manual it is free. As it closes
+the story is told 0x1C4, or 0x1C3 when nothing was passed on. When the DS screens are asked for as it closes, what was
+given is taken back and paid back: they start over. Page: `native_pass.cpp`, `pass_page.h`.
+
+`tools/bot/pass_compare.py` opens the scene from the field and passes the same random techniques on, on the page and on
+the DS screens, refused or not: 384 states of chapters 4 and 10 of IE1 and 6 and 10 of IE2, no difference.
+
 ## The players found: recruiting and transfers
 
 The two screens that list who a search found (scenes 0x86 and 0x89: overlays 35 with 75 and 19 with 70 in IE1, 40 with 82
@@ -677,7 +711,7 @@ Its parts: `native_gallery.cpp`, `native_gallery.h` and `gallery_page.h`.
 `native_extras.cpp`, in the place of the title's « Multiplayer » menu (scene 0x0E, overlay 3 of both games). Of its five lines, Match,
 Contact Mode, Trade and the settings need a second console or a service closed in 2014; the page keeps what still gives something
 ([CLOSED-SERVICES](../modding/CLOSED-SERVICES.md)): the gifts of the Nintendo Wi-Fi Connection, shown before they are asked for, and IE2's
-link with its other version, once the game lists it. The DS menu is there with « New screens » off.
+link with its other version, once the game lists it. The DS menu is there with the original interface.
 
 - **What it shows** is the cartridge's: the things whose gift number (`item.dat` 0x29) is 1 to 8 or 101 to 104, and the players of
   `usearch.dat` whose byte 0x31 has the bit 8. « In your save »: the four bytes of the gifts, and 0x020D4179 for the link (2).

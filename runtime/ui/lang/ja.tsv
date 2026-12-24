@@ -879,9 +879,6 @@ Hold to compare with before	押している間、変更前と比べる
 Before	変更前
 Now	現在
 Run the test	テストを開始
-New screens (test)	新しい画面（テスト）
-Replaces some of the game's screens with ones drawn for the whole window. For now, when you play solo: the team's Players screen and, in widescreen, the match.	ゲームの一部の画面を、ウィンドウ全体に描いた画面に変えます。今はソロのチームの選手画面と、ワイドスクリーンの試合です。
-This game has none yet: for now, only the European versions of Inazuma Eleven 1 and 2 do.	このゲームにはまだありません。今はヨーロッパ版のイナズマイレブン1と2だけです。
 Usual	元の並び
 Position	ポジション
 Element	ぞくせい
@@ -1287,6 +1284,25 @@ In the reserve	ひかえ
 There is room in the club: nobody has to leave.	クラブにあきがあります。だれもはずしません。
 Add to the club	クラブにいれる
 Refuse	ことわる
+Cannot be passed on	つたえられない
+Nothing learned	なにもおぼえていない
+Will be forgotten	わすれてしまう
+Gives	つたえる
+Receives	おぼえる
+First, who gives the technique	さいしょに、つたえる人をえらぼう
+Choose who receives it	おぼえる人をえらぼう
+Seems too weak to use it	よわくてつかえないようだ
+This player has no technique to pass on.	つたえるわざがない。
+Teach %s to %s for %d points? They will forget %s.	%sを%sに%dポイントでおしえる？ %sはわすれてしまう。
+Teach %s to %s for %d points?	%sを%sに%dポイントでおしえる？
+Original	オリジナル
+Original HD	オリジナルHD
+Game interface	ゲームの画面
+New interface	新しい画面
+Original: the DS's screens. Original HD: the same ones, smoothed. New: our own screens. Change at any time, your game stays the same.	オリジナル：DSの画面。オリジナルHD：同じ画面をなめらかに。新しい画面：オリジナルのDS画面とは別の、新しいデザイン。いつでも変えられ、ゲームの内容は変わりません。
+Original: the DS's screens. Original HD: the same ones, smoothed. Change at any time, your game stays the same.	オリジナル：DSの画面。オリジナルHD：同じ画面をなめらかに。いつでも変えられ、ゲームの内容は変わりません。
+Original HD always draws the menus and the letters again with smooth outlines.	オリジナルHDはいつもメニューと文字をなめらかに描き直します。
+Pixels shows the DS's own, DS grid adds the lines of its screen.	ピクセルはDSのまま、DSグリッドは画面の線を加えます。
 With you and in challenges	いっしょにあるく・バトルの4人
 The rest of the team	のこりのメンバー
 Nobody in the reserve.	ひかえのせんしゅはいません。

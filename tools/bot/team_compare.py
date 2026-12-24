@@ -285,7 +285,7 @@ def main():
     os.makedirs(f"{o.dir}/savestates")
     shutil.copy(o.sav, f"{o.dir}/run.sav")
     shutil.copy(o.state, f"{o.dir}/savestates/")
-    g = Game(o.exe, os.path.abspath(o.dir), os.path.abspath(f"{o.dir}/run.sav"), {"NTR_NATIVE_SCREENS": "1" if o.native else "0", "NTR_LIGHT_FRAMES": "1-99999999",
+    g = Game(o.exe, os.path.abspath(o.dir), os.path.abspath(f"{o.dir}/run.sav"), {"NTR_INTERFACE": "new" if o.native else "original", "NTR_LIGHT_FRAMES": "1-99999999",
                                                                                      **({"NTR_WINDOW": "1"} if o.window else {})})
     done = {}
     first, last = map(int, o.seeds.split("-"))
