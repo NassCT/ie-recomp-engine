@@ -31,6 +31,21 @@ inline bool passing(uint32_t state) { return state <= 2 || state == 5 || state =
 inline bool replay(uint32_t state) { return state == 0x3C || state == 0x3D; }
 constexpr uint32_t kPenalty = 0xF;
 
+// At the whistle the game writes what follows across the field, or that the match is over; then someone speaks.
+constexpr uint32_t kBreak = 0x29, kOver = 0x2B, kTold = 5;
+inline bool whistle(uint32_t state) { return state == kBreak || state == kOver; }
+
+// The periods go by three, before, during and after: the two halves from 0, extra time from 6, the shoot-out from 12.
+constexpr int kShootOut = 12, kNothing = 15;
+// 1 or 2 a half, 3 extra time, 0 the shoot-out.
+inline int half(int period) { return period < 0 || period >= kShootOut ? 0 : period < 6 ? period / 3 + 1 : 3; }
+// The period that follows a whistle, the match not being won: the first of the parts it has (`parts`, a bit each from 2).
+inline int next_part(int period, int parts) {
+    for (int next = (period / 3 + 1) * 3, i = period / 3 + 1; i <= 4; i++, next += 3)
+        if (parts >> i & 1) return next;
+    return kNothing;
+}
+
 // 1 wind, 2 wood, 3 fire, 4 earth: wind over earth over fire over wood over wind.
 inline bool beats(int a, int b) { return a >= 1 && a <= 4 && b == (a == 1 ? 4 : a - 1); }
 

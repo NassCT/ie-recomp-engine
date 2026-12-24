@@ -24,6 +24,14 @@ int main() {
         check(match_choice::replay(s) == (s == 0x3C || s == 0x3D), "after a goal");
         check(!(match_choice::replay(s) && (match_choice::passing(s) || match_choice::shown(s))), "a replay has no display");
     }
+    // What the whistle says: the parts a match has are bits, 2 the second half, 4 and 8 extra time, 16 the shoot-out.
+    const int halves = 0x2, all = 0x1E;
+    check(match_choice::next_part(2, halves) == 3 && match_choice::next_part(5, halves) == match_choice::kNothing, "a match of two halves");
+    check(match_choice::next_part(2, all) == 3 && match_choice::next_part(5, all) == 6 && match_choice::next_part(8, all) == 9 &&
+              match_choice::next_part(11, all) == match_choice::kShootOut && match_choice::next_part(14, all) == match_choice::kNothing, "a match with everything");
+    check(match_choice::next_part(5, 0x12) == match_choice::kShootOut && match_choice::next_part(8, 0x16) == match_choice::kShootOut, "a shoot-out without extra time, or with half of it");
+    check(match_choice::half(1) == 1 && match_choice::half(2) == 1 && match_choice::half(3) == 2 && match_choice::half(5) == 2 && match_choice::half(7) == 3 &&
+              match_choice::half(10) == 3 && match_choice::half(12) == 0, "the half on the clock");
     check(match_choice::of_state(0xB)->type == 0 && match_choice::of_state(0x11)->type == 2, "kinds of lists");
     // One element beats one other, in a circle of four.
     for (int a = 1; a <= 4; a++) {

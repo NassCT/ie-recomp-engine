@@ -176,11 +176,11 @@ inline Result choose(const Tree& t, Page& p, int node) {
     return {list::kSoundMove};
 }
 
-// Whether the near view around `chosen` can show a node, from 4:3 to 21:9: at most half of what it shows is 214 x 183 of
+// Whether the near view around `chosen` can show a node, from 4:3 to 21:9: at most half of what it shows is 234 x 183 of
 // the tree, and it stops at the tree's sides. The faces asked for stay under what the game keeps of them (128).
 inline bool near_view(const Node& chosen, const Node& n) {
-    const int x = std::clamp<int>(chosen.x, 214, kRelationsWide - 214), y = std::clamp<int>(chosen.y, 183, kRelationsHigh - 183);
-    return std::abs(n.x - x) < 230 && std::abs(n.y - y) < 200;
+    const int x = std::clamp<int>(chosen.x, 234, kRelationsWide - 234), y = std::clamp<int>(chosen.y, 183, kRelationsHigh - 183);
+    return std::abs(n.x - x) < 250 && std::abs(n.y - y) < 200;
 }
 
 // The nearest node that way: straight ahead first.

@@ -92,8 +92,16 @@ the field, at the window's resolution, and the small screen goes away:
   are short. A block also has « Let it through » (the game's back button);
 - after a command that asks for it: the power of the shot (left and right, or a click), back and OK.
 
-- in the **3D scene** of a duel, a shot or a goal, and in the goal's replay on the field: nothing, the scene has the whole window. The DS's small screen stayed in a
-  corner, over the rival's final figures (class `0x0212A048` in IE1, `0x0212AE5C` in IE2).
+- in the **3D scene** of a duel, a shot or a goal, and in the goal's replay on the field: the scene has the whole window. The DS's small screen stayed in a
+  corner, over the rival's final figures (class `0x0212A048` in IE1, `0x0212AE5C` in IE2). When the DS writes what comes out
+  of the duel, the display has it instead, at the bottom: both players, those who helped, both figures, the winner's larger
+  and yellow. They are read from the pictures the DS draws (`scene_picture`: a digit is a place in its texture), so never
+  before it shows them. « GOAL! » is a band across the picture with who scored, when, and the score between the crests; it
+  waits for the game to write down the scorer, a second at most;
+- at a **whistle**, the same band says what the DS's says: half-time, end of normal time, half-time of extra time, penalty
+  shoot-out (state 0x29 of the play screen: which one is told by the parts the match has, `kMatch` + 0x232, `next_part`) or
+  full time (0x2B). Then « Victory! », « Defeat » or « Draw », for as long as the DS draws its own (a picture of 192×64);
+  the score tells which.
   When the ball is out, the score and the map stay instead of the DS's board; the choice of a penalty is still the DS's.
 
 - at the **placement** before a kick and at the **time-out**: the score, the map and ours who are tired as in play, what the

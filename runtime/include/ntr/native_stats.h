@@ -42,6 +42,7 @@ struct StatsView : MatchScore {
 };
 
 void read_match_score(MatchScore& score);
+bool read_last_goal(StatsGoal& goal);  // false: the game has not written it down
 void native_stats_install_hooks();        // before the native mods' (mods_apply)
 bool native_stats_view(StatsView& view);  // false: it is not there
 

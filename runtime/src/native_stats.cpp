@@ -138,6 +138,15 @@ void read_match_score(MatchScore& v) {
     }
 }
 
+bool read_last_goal(StatsGoal& goal) {
+    StatsView v;
+    int unpacked = 0;
+    read_goals(v, unpacked);
+    if (v.goals.empty() || int(v.goals.size()) != rd8(kScore) + rd8(kScore + 1)) return false;
+    goal = std::move(v.goals.back());
+    return true;
+}
+
 void native_stats_install_hooks() {
     if (g_ready || modhooks::locked()) return;
     const std::string where = hook_place(kOverlay, kKeys);

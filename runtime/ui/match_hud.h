@@ -65,7 +65,7 @@ void hud_score(ImDrawList* dl, const MatchView& v, float cx, float y) {
     dl->AddRectFilled(ImVec2(cx - clock, y), ImVec2(cx + clock, y + h), rgba(10, 24, 62));
     char text[16];
     std::snprintf(text, sizeof text, "%02d:%02d", v.seconds / 60, v.seconds % 60);
-    const char* half = v.countdown ? L("Time left") : v.half == 1 ? L("1st half") : v.half == 2 ? L("2nd half") : "";
+    const char* half = v.countdown ? L("Time left") : v.half == 1 ? L("1st half") : v.half == 2 ? L("2nd half") : v.half == 3 ? L("Extra time") : "";
     kit_text(dl, g_fonts.heavy, 23, cx - clock + U(3), y + (half[0] ? U(40) : h / 2), v.countdown ? kTheme.accent : IM_COL32_WHITE, text, clock * 2 - U(6), 0.5f);
     if (half[0]) kit_text(dl, g_fonts.text, 14, cx - clock + U(4), y + U(17), kTheme.soft, half, clock * 2 - U(8), 0.5f);
 }
@@ -459,6 +459,103 @@ void hud_pull(ImDrawList* dl, const MatchView& v, float x0, float x1, float y, f
     if (same) put(other.element);
 }
 
+// What comes out of a duel or a shot: the two sides at the bottom, their last figures where they meet, the better one
+// larger and in the accent colour once the game has marked it.
+void hud_result(ImDrawList* dl, SDL_Renderer* renderer, const MatchView& v, const MatchPlace& at, const HudPlan& p) {
+    const float h = U(104), y1 = at.y + at.h, y = y1 - h, cx = at.x + at.w / 2, slant = U(16), cy = y + h / 2;
+    glow(dl, ImVec2(at.x, y), ImVec2(at.x + at.w, y1), 0, kTheme.shadow, U(16), U(-4), U(4));
+    hud_quad(dl, {ImVec2(at.x, y), ImVec2(cx + slant, y), ImVec2(cx - slant, y1), ImVec2(at.x, y1)}, kHudPull[0], kHudTeam[0][0], false);
+    hud_quad(dl, {ImVec2(cx + slant, y), ImVec2(at.x + at.w, y), ImVec2(at.x + at.w, y1), ImVec2(cx - slant, y1)}, kHudTeam[1][0], kHudTeam[1][1], false);
+    const bool told = v.result.better[0] != v.result.better[1];
+    const ImU32 cut = told ? kTheme.accent : IM_COL32_WHITE;
+    dl->AddQuadFilled(ImVec2(cx + slant - U(3), y), ImVec2(cx + slant + U(3), y), ImVec2(cx - slant + U(3), y1), ImVec2(cx - slant - U(3), y1), cut);
+    for (int side = 0; side < 2; side++) {
+        const float out = side ? p.x1 : p.x0, number = U(150);
+        const bool best = told && v.result.better[side], worse = told && !best;
+        char text[8];
+        std::snprintf(text, sizeof text, "%d", v.result.total[side]);
+        kit_text(dl, g_fonts.heavy, best ? 66 : 50, side ? cx + U(34) : cx - U(34) - number, cy, best ? kTheme.accent : faded(IM_COL32_WHITE, worse ? 0.6f : 1.0f), text, number, side ? 0.0f : 1.0f);
+        if (v.side[side].empty()) continue;
+        const MatchFighter& f = v.side[side][0];
+        const float face = h, x0 = side ? out - face : out, x = side ? cx + U(34) + number + U(12) : out + face + U(14), room = side ? x0 - U(14) - x : cx - U(34) - number - U(12) - x;
+        const ImU32* const ground = kHudSide[hud_element(f.element)];
+        dl->AddRectFilled(ImVec2(side ? x0 : at.x, y), ImVec2(side ? at.x + at.w : x0 + face, y1), ground[0]);
+        hud_face(dl, renderer, f, ImVec2(x0, y), face, side, 1);
+        dl->AddRectFilled(ImVec2(side ? x0 - U(2) : x0 + face, y), ImVec2(side ? x0 : x0 + face + U(2), y1), faded(IM_COL32_WHITE, 0.25f));
+        std::string others;
+        for (size_t i = 1; i < v.side[side].size(); i++) others += (i > 1 ? ", " : "+ ") + v.side[side][i].name;
+        const float up = others.empty() ? 0 : U(15);
+        if (room < U(40)) continue;
+        kit_text(dl, g_fonts.heavy, 27, x, cy - up, IM_COL32_WHITE, f.name.c_str(), room, side ? 1.0f : 0.0f);
+        if (!others.empty()) kit_text(dl, g_fonts.label, 17, x, cy + up, kTheme.ink, others.c_str(), room, side ? 1.0f : 0.0f);
+    }
+}
+
+// How much of a band is there: it runs across the picture when it comes. `what` tells one from the next.
+float hud_enter(int what) {
+    static int shown = 0, last = -10;
+    static double since = 0;
+    const int now = ImGui::GetFrameCount();
+    if (what != shown || last < now - 2) since = ImGui::GetTime(), shown = what;
+    last = now;
+    const float left = 1 - std::clamp(float(ImGui::GetTime() - since) / 0.28f, 0.0f, 1.0f);
+    return 1 - left * left * left;
+}
+
+// A band across the picture that says one thing in large letters, with the crests and the score at its end. Under it, who
+// scored and when, or the two teams. `side_of`: whose colour.
+void hud_banner(ImDrawList* dl, SDL_Renderer* renderer, const char* title, ImU32 ink, int side_of, const MatchScore& score, const StatsGoal* by, const MatchPlace& at, const HudPlan& p) {
+    const float rise = at.w * 0.034f, h = U(184), y = at.y + at.h * 0.60f, x0 = at.x, x1 = at.x + at.w;
+    const auto top = [&](float x) { return y - rise * (x - x0) / at.w; };
+    glow(dl, ImVec2(x0, y - rise), ImVec2(x1, y + h), 0, kTheme.shadow, U(20), U(6), U(4));
+    hud_quad(dl, {ImVec2(x0, top(x0)), ImVec2(x1, top(x1)), ImVec2(x1, top(x1) + h), ImVec2(x0, top(x0) + h)}, kHudTeam[side_of][0], kTheme.ground, false);
+    for (const float edge : {0.0f, h - U(4)})
+        dl->AddQuadFilled(ImVec2(x0, top(x0) + edge), ImVec2(x1, top(x1) + edge), ImVec2(x1, top(x1) + edge + U(4)), ImVec2(x0, top(x0) + edge + U(4)), kTheme.accent);
+    float x = p.x0 + U(20);
+    if (by) {
+        const float side = h - U(44), cy = top(x + side / 2) + h / 2;
+        const ImVec2 lo(std::floor(x), std::floor(cy - side / 2)), hi(lo.x + std::floor(side), lo.y + std::floor(side));
+        team_face(dl, renderer, by->who, lo, hi, 0, U(kTheme.round_button), ImDrawFlags_RoundCornersAll, false, 1);
+        x = hi.x + U(26);
+    }
+    // The score first, from the end: the title has what is left.
+    const float crest = U(84), number = U(56), end = p.x1 - U(20), cy = top(end - U(150)) + h / 2;
+    for (int side = 1; side >= 0; side--) {
+        const float size = std::floor(crest);
+        if (SDL_Texture* t = kit_picture(renderer, score.crest[side])) {
+            const float left = side ? end - crest : end - 2 * crest - 2 * number - U(62);
+            dl->AddImage(as_texture_ref(t), ImVec2(std::floor(left), std::floor(cy - crest / 2)), ImVec2(std::floor(left) + size, std::floor(cy - crest / 2) + size));
+        }
+        char text[8];
+        std::snprintf(text, sizeof text, "%d", score.score[side]);
+        kit_text(dl, g_fonts.heavy, 58, side ? end - crest - U(12) - number : end - crest - 2 * number - U(50), cy, IM_COL32_WHITE, text, number, 0.5f);
+    }
+    const float dash = end - crest - number - U(31);
+    dl->AddRectFilled(ImVec2(dash - U(9), cy - U(3)), ImVec2(dash + U(9), cy + U(3)), kTheme.soft, U(1));
+    const float room = std::max(U(60), end - 2 * crest - 2 * number - U(92) - x), line = top(x + room / 2) + h / 2;
+    kit_text(dl, g_fonts.heavy, 70, x, line - U(20), ink, title, room);
+    if (!by) {
+        kit_text(dl, g_fonts.text, 24, x + U(3), line + U(42), kTheme.ink, (score.team[0] + " - " + score.team[1]).c_str(), room - U(3));
+        return;
+    }
+    char when[16];
+    std::snprintf(when, sizeof when, "%02d:%02d", by->seconds / 60, by->seconds % 60);
+    const std::string who = by->own ? by->who.name + " (" + L("own goal") + ")" : by->who.name;
+    const float used = kit_text(dl, g_fonts.heavy, 26, x, line + U(42), IM_COL32_WHITE, who.c_str(), room - U(90));
+    kit_text(dl, g_fonts.text, 22, x + used + U(16), line + U(42), kTheme.ink, when, U(70));
+}
+
+void hud_goal(ImDrawList* dl, SDL_Renderer* renderer, const MatchView& v, const MatchPlace& at, const HudPlan& p) {
+    const StatsGoal* const by = v.goal.known ? &v.goal.by : nullptr;
+    hud_banner(dl, renderer, L("GOAL!"), kTheme.accent, by ? by->side : 0, v.tally, by, at, p);
+}
+
+void hud_whistle(ImDrawList* dl, SDL_Renderer* renderer, const MatchView& v, const MatchPlace& at, const HudPlan& p) {
+    const char* const titles[] = {"", L("Half-time"), L("End of normal time"), L("Half-time of extra time"), L("Penalty shoot-out"), L("Full time"), L("Victory!"), L("Defeat"), L("Draw")};
+    const bool lost = v.banner == MatchBanner::Lost;
+    hud_banner(dl, renderer, titles[int(v.banner)], lost ? kTheme.soft : kTheme.accent, lost ? 1 : 0, v.tally, nullptr, at, p);
+}
+
 }  // namespace
 
 int match_hud(Config& config, SDL_Renderer* renderer, const MatchView& v, const MatchPlace& at, const PageMouse& mouse) {
@@ -467,12 +564,28 @@ int match_hud(Config& config, SDL_Renderer* renderer, const MatchView& v, const 
     const float saved_u = g_u;
     g_kit.mouse = mouse;
     g_kit.clicked = -1;
-    if (v.scene == MatchScene::Scene) return -1;
+
     if (g_kit.pictures.size() > 160) native_kit_forget();  // before drawing, never between that and the frame
     const HudPlan p = hud_plan(at.x, at.y, at.w, at.h);
     g_u = p.unit * std::clamp(g_ui_scale, 0.85f, 1.15f);
     const float cx = at.x + at.w / 2;
     dl->PushClipRect(ImVec2(at.x, at.y), ImVec2(at.x + at.w, at.y + at.h));
+    if (v.scene == MatchScene::Scene || v.banner != MatchBanner::None) {
+        const int first = dl->VtxBuffer.Size;
+        if (v.result.shown) hud_result(dl, renderer, v, at, p);
+        if (v.goal.shown || v.banner != MatchBanner::None) {
+            const float there = hud_enter(v.goal.shown ? -1 : int(v.banner));
+            dl->PushClipRect(ImVec2(at.x, at.y), ImVec2(at.x + at.w * there, at.y + at.h), true);
+            if (v.goal.shown) hud_goal(dl, renderer, v, at, p);
+            else hud_whistle(dl, renderer, v, at, p);
+            dl->PopClipRect();
+        }
+        for (int i = first; v.dark > 0 && i < dl->VtxBuffer.Size; i++)  // it goes with the scene's own fade
+            dl->VtxBuffer[i].col = faded(dl->VtxBuffer[i].col, 1 - v.dark);
+        dl->PopClipRect();
+        g_u = saved_u;
+        return -1;
+    }
     const bool gamepad = gamepad_used_last();
     const Family family = family_of(connected_pad());
     const auto bound = [&](const char* button) { return list_items(get(binding_section(gamepad), button)); };

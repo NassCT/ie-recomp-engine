@@ -83,7 +83,8 @@ constexpr uint32_t kShots = kMatch + per_game(0x11644, 0x1170C), kDuels = kShots
 constexpr uint32_t kDuelNow = kMatch + per_game(0xB86, 0xBE6), kShotNow = kDuelNow + 1, kBlockNow = kDuelNow + 5;
 // What a player says in play: +0 the line, 0 for none, +1 his place. The lines are 16 bytes each, read by the game.
 constexpr uint32_t kSays = kDuelNow + 3, kLines = kMatch + per_game(0xBF8, 0xC5C), kLineCount = 32;
-constexpr uint32_t kHalf = kMatch + per_game(0xB8F, 0xBF0);        // 0 the first, 1 the second
+constexpr uint32_t kPeriod = kClock + per_game(0x7E, 0x7F);        // match_choice.h
+constexpr uint32_t kParts = kMatch + 0x232;                        // what the match may have, a bit each: 2 the second half, 4 and 8 extra time, 16 the shoot-out
 constexpr uint32_t kTechniques = kMatch + per_game(0xBB8, 0xC1C);  // a pointer: 28 bytes each
 // The places of the one with the ball, of the other.
 constexpr uint32_t kDuelists[2] = {per_game(0x02130BA4u, 0x021319A4u), per_game(0x02130BA0u, 0x021319A0u)};
@@ -279,6 +280,7 @@ static_assert(kMatchFirst == match_choice::kFirstArea);
 // The layers with the DS's line of text and its command boxes (1 to 3; 0 is the field), left out while the display has
 // all of them.
 constexpr uint8_t kBoxLayers = 0xE;
+constexpr uint8_t kWhistleLayer = 4;  // « Half-time », « Full time »
 // The band at the top of a choice, in the field's own layer (the crests, the advantages, the elements), left out for
 // the whole choice: the players' plates have them.
 bool g_no_band = false;
@@ -291,6 +293,19 @@ struct Says {
     float y = 0;
     int left = 0;
 } g_says;
+// What the DS writes over a 3D scene, read from its pictures as it draws them, and left out: `left` as for `g_says`, in
+// pictures of the window (a scene draws every other one).
+struct Scene {
+    bool own = false;
+    MatchResult result;
+    int result_left = 0, goal_left = 0, goal_waits = 0;
+} g_scene;
+// « Victory! », « Defeat » or « Draw » after the last whistle, one picture that the display puts on its own band.
+struct End {
+    bool own = false;
+    int left = 0;  // as for `g_scene`
+} g_end;
+constexpr int kSceneStays = 5, kGoalWaits = 60;  // the game writes down who scored a little after « GOAL »
 // How long the display stays between two screens of a match, while the game fades out and loads the next (frames).
 constexpr int kBetween = 60;
 int g_between = 0;
@@ -321,28 +336,68 @@ bool confirming(uint32_t state) {
     return g_on && match_choice::of_state(state) && g_asked.state == state && chosen() && top_object(players) && buttons().ok;
 }
 void show_all() {
-    g_no_band = g_no_names = g_says.own = false;
+    g_no_band = g_no_names = g_says.own = g_scene.own = g_end.own = false;
     button_play_confirm(-1);
     gpu2d_hide_layers(0);
+}
+// What the game writes across the field at a whistle, when the display says it.
+MatchBanner whistle(uint32_t state) {
+    bool players;
+    const int period = rd8(kPeriod);
+    if (!g_on || !match_choice::whistle(state) || rd8(kClock + 0x1Au) || !top_object(players) || players || period >= match_choice::kShootOut)
+        return MatchBanner::None;
+    if (state == match_choice::kOver) return MatchBanner::FullTime;
+    switch (match_choice::next_part(period, rd16(kParts))) {
+        case 3: return MatchBanner::HalfTime;
+        case 6: return MatchBanner::NormalTime;
+        case 9: return MatchBanner::ExtraHalf;
+        case match_choice::kShootOut: return MatchBanner::ShootOut;
+    }
+    return MatchBanner::None;
 }
 void hide_shown(uint32_t state) {
     bool players;
     g_no_band = g_on && match_choice::of_state(state) && !rd8(kClock + 0x1Au) && top_object(players);
-    gpu2d_hide_layers(choosing(state) || confirming(state) ? kBoxLayers : 0);
+    gpu2d_hide_layers(choosing(state) || confirming(state) ? kBoxLayers : whistle(state) != MatchBanner::None ? kWhistleLayer : 0);
+}
+
+// Whether a group is one of those: a side's plate with its three digits (a digit is 24 lines of the picture, the marked ones
+// are ten further down), « GOAL », the score under it.
+bool scene_picture(uint32_t group, uint32_t first, int w, int h) {
+    if (h != 64 || (w != 80 && w != 128 && w != 32)) return false;
+    if (w != 80) {
+        g_scene.goal_left = kSceneStays;
+        return true;
+    }
+    const int side = int32_t(rd32(group + 8u)) >> 12 < 128 ? 0 : 1;
+    int total = 0;
+    bool better = false;
+    for (uint32_t i = 0, unit = 1; i < 3; i++, unit *= 10) {
+        const uint32_t digit = first + 0x60u * (i + 1);
+        if (!(rd8(digit + 2u) & 2)) continue;
+        const int n = rd16(digit + 0xEu) / 24;
+        total += n % 10 * int(unit), better = n >= 10;
+    }
+    if (!g_scene.result_left) g_scene.result = {};
+    g_scene.result.total[side] = total, g_scene.result.better[side] = better;
+    g_scene.result_left = kSceneStays;
+    return true;
 }
 
 // The band's pictures are one group, told by its first one, which is as wide as the screen: no other group of a match
 // has one. At the placement there are two groups, a banner's frame and its letters. What a player says is one group too, a
 // box and its letters, +0xC where it is on the screen.
 int picture_before(IeHookCall* call, void*) {
-    if (!(g_no_band || g_no_names || g_says.own) || !valid(call->args[1])) return IE_HOOK_CONTINUE;
+    if (!(g_no_band || g_no_names || g_says.own || g_scene.own || g_end.own) || !valid(call->args[1])) return IE_HOOK_CONTINUE;
     const uint32_t first = rd32(call->args[1]);
     if (!valid(first)) return IE_HOOK_CONTINUE;
     const int w = rd16(first + 8u), h = rd16(first + 0xAu);
     const bool band = g_no_band && w == 256 && h == 32, name = g_no_names && ((w == 64 && h == 8) || (w == 32 && h == 16));
     const bool says = g_says.own && w == 64 && h == 16 && rd8(kSays);
     if (says) g_says.y = place(call->args[1] + 0xCu), g_says.left = 2;
-    return band || name || says ? IE_HOOK_SKIP : IE_HOOK_CONTINUE;
+    const bool end = g_end.own && w == 192 && h == 64;
+    if (end) g_end.left = kSceneStays;
+    return band || name || says || end || (g_scene.own && scene_picture(call->args[1], first, w, h)) ? IE_HOOK_SKIP : IE_HOOK_CONTINUE;
 }
 
 // In widescreen the columns added beside the DS's picture show the field: whoever stands there is drawn too.
@@ -412,8 +467,7 @@ void read_score(MatchView& v, bool countdown) {
         v.burning[i] = rd8(kTeamFlags + uint32_t(i)) & 1;
         v.flames[i] = std::clamp((int32_t(rd32(kBurning + 4 + 4 * uint32_t(i))) + kFlame - 1) / kFlame, 0, 7);
     }
-    const uint32_t half = rd8(kHalf);
-    v.half = half < 2 ? int(half) + 1 : 0;
+    v.half = match_choice::half(rd8(kPeriod));
     v.countdown = countdown;
     const int64_t frames = countdown ? int64_t(rd32(kClock + 8)) - int64_t(rd32(kClock)) : int64_t(rd32(kClock));
     v.seconds = int(std::clamp<int64_t>(frames / 30, 0, 5999));
@@ -448,6 +502,16 @@ void read_field(MatchView& v) {
     v.seen[0] = (x - left) / w, v.seen[1] = (y - top) / h, v.seen[2] = (x + 256 - left) / w, v.seen[3] = (y + 192 - top) / h;
     std::sort(tired.begin(), tired.end());
     for (size_t i = 0; i < tired.size() && i < 3; i++) v.tired.push_back(fighter(tired[i].second, ball));
+}
+
+// The players of the DS's top screen.
+void read_shown(MatchView& v, uint32_t top, int ball) {
+    for (uint32_t side = 0; side < 2; side++) {
+        const uint32_t n = std::min<uint32_t>(rd8(top + kShownCount + side), 3);
+        for (uint32_t i = 0; i < n; i++)
+            if (const uint32_t e = player_at(int16_t(rd16(top + kShownFirst + side * kShownSide + i * kShownSize))))
+                v.side[ours(e) ? 0 : 1].push_back(fighter(e, ball));
+    }
 }
 
 // What a player says. The DS keeps its box inside its own screen; in widescreen he may stand beside it.
@@ -525,11 +589,26 @@ bool view_around(MatchView& v) {
 bool view_scene(MatchView& v) {
     const uint32_t o = object(0);
     bool players;
-    if (!o || rd32(o) != kSceneClass || overlay_at(kSceneClass) != 1 || !top_object(players) || rd8(kClock + 0x1Au)) return false;
+    const uint32_t top = o && rd32(o) == kSceneClass && overlay_at(kSceneClass) == 1 ? top_object(players) : 0;
+    if (!top || rd8(kClock + 0x1Au)) return false;
     button_play_show(nullptr, 0);
     show_all();
     g_between = kBetween;
     v.scene = MatchScene::Scene;
+    g_scene.own = true, v.dark = 1 - gpu2d_light();
+    if (g_scene.result_left > 0) {
+        g_scene.result_left--;
+        v.result = g_scene.result, v.result.shown = true;
+        if (players) read_shown(v, top, -1);
+    }
+    if (g_scene.goal_left > 0) {
+        g_scene.goal_left--;
+        v.goal.known = read_last_goal(v.goal.by);
+        v.goal.shown = v.goal.known || ++g_scene.goal_waits > kGoalWaits;
+        read_match_score(v.tally);
+    } else {
+        g_scene.goal_waits = 0;
+    }
     return true;
 }
 
@@ -548,6 +627,23 @@ bool view_between(MatchView& v) {
     read_field(v);
     v.tired.clear();
     return true;
+}
+
+// The whistle, then how the match ends: `v` is what the display shows without them.
+void read_banner(MatchView& v) {
+    if (g_end.left > 0) g_end.left--;
+    const uint32_t play = play_object(), state = play ? rd32(play + 8) : 0;
+    const int period = rd8(kPeriod);
+    if (!play || v.scene != MatchScene::Play || period >= match_choice::kShootOut) return;
+    v.banner = whistle(state);
+    if (v.banner != MatchBanner::None) hide_shown(state);
+    if (state == match_choice::kTold && period > 2) {
+        g_end.own = true;
+        if (g_end.left) v.banner = v.score[0] > v.score[1] ? MatchBanner::Won : v.score[0] < v.score[1] ? MatchBanner::Lost : MatchBanner::Drawn;
+    }
+    if (v.banner == MatchBanner::None) return;
+    read_match_score(v.tally);
+    v.dark = 1 - gpu2d_light();
 }
 
 }  // namespace
@@ -574,7 +670,8 @@ void native_match_install_hooks() {
     if (!g_ready) NTR_LOG("[match] the display has no hook on %s %s\n", where, error.c_str());
 }
 
-bool native_match_view(MatchView& v) {
+namespace {
+bool view_match(MatchView& v) {
     bool players = false;
     if (g_on && g_ready && (view_around(v) || view_scene(v) || view_between(v))) return true;
     const uint32_t play = g_on && g_ready ? play_object() : 0, top = top_object(players);
@@ -588,7 +685,7 @@ bool native_match_view(MatchView& v) {
         button_play_show(nullptr, 0);
         show_all();
         // The ball is out: the DS has its board, which says no more than the score. A penalty stays the DS's.
-        if (players || rd8(kHalf) > 1 || state == match_choice::kPenalty) return false;
+        if (players || rd8(kPeriod) >= match_choice::kShootOut || state == match_choice::kPenalty) return false;
         g_between = kBetween;
         if (match_choice::replay(state)) {  // the game writes what it is at the top
             v.scene = MatchScene::Scene;
@@ -601,14 +698,7 @@ bool native_match_view(MatchView& v) {
     }
     read_score(v, players && rd8(top + kShownCountdown));
     const int ball = int32_t(rd32(kBall + 0x48u)) >= 0 ? int32_t(rd32(kBall + 0x48u)) : int32_t(rd32(kBall + 0x4Cu));
-    if (players) {
-        for (uint32_t side = 0; side < 2; side++) {
-            const uint32_t n = std::min<uint32_t>(rd8(top + kShownCount + side), 3);
-            for (uint32_t i = 0; i < n; i++)
-                if (const uint32_t e = player_at(int16_t(rd16(top + kShownFirst + side * kShownSide + i * kShownSize))))
-                    v.side[ours(e) ? 0 : 1].push_back(fighter(e, ball));
-        }
-    }
+    if (players) read_shown(v, top, ball);
     // The choice begins while the DS's screen still has its board: half a second before its players.
     const match_choice::Kind* const kind = match_choice::of_state(state);
     if (Faced now; kind && v.side[0].empty() && v.side[1].empty() && faced(*kind, now)) {
@@ -654,6 +744,16 @@ bool native_match_view(MatchView& v) {
     g_between = kBetween;
     hide_shown(state);
     g_says.own = v.scene == MatchScene::Play;
+    return true;
+}
+
+}  // namespace
+
+bool native_match_view(MatchView& v) {
+    const bool shown = view_match(v);
+    if (!g_scene.own) g_scene = {};  // nothing of a scene is left for the next
+    if (!shown) return false;
+    read_banner(v);
     return true;
 }
 

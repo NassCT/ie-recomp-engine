@@ -79,19 +79,19 @@ void relations_sheet(ImDrawList* dl, SDL_Renderer* renderer, const RelationsView
     theme_panel(dl, lo, hi);
     const RelationsNode& here = v.nodes[size_t(v.node)];
     const TeamView& s = v.sheet;
-    const float pad = 18 * fit, x = lo.x + pad, w = hi.x - lo.x - 2 * pad;
+    const float pad = 16 * fit, x = lo.x + pad, w = hi.x - lo.x - 2 * pad;
     char text[160];
     float y = lo.y + 40 * fit;
     if (v.known) {
         const TeamPlayer& p = s.chosen;
-        const float head = 128 * fit, side = head * 1.2f;
+        const float head = 104 * fit, side = head;
         page_portrait(dl, renderer, p, ImVec2(lo.x + 1, lo.y + 1), ImVec2(lo.x + side, lo.y + head), 18 * fit, U(kTheme.round_panel));
-        const float nx = lo.x + side + 12 * fit, nw = hi.x - pad - nx;
-        kit_text(dl, g_fonts.heavy, 24, nx, lo.y + 32 * fit, kTheme.title, s.full_name.empty() ? p.name.c_str() : s.full_name.c_str(), nw);
-        team_element_icon(dl, p.element, ImVec2(nx + U(11), lo.y + 64 * fit), U(22), kTheme.element[std::clamp(p.element, 0, 4)], kTheme.panel_top);
-        kit_text(dl, g_fonts.label, 17, nx + U(32), lo.y + 64 * fit, kKitPosition[std::clamp(p.position, 0, 4)], kit_position(p.position, true), nw - U(32));
+        const float nx = lo.x + side + 10 * fit, nw = hi.x - pad - nx;
+        kit_text(dl, g_fonts.heavy, 22, nx, lo.y + 26 * fit, kTheme.title, s.full_name.empty() ? p.name.c_str() : s.full_name.c_str(), nw);
+        team_element_icon(dl, p.element, ImVec2(nx + U(10), lo.y + 53 * fit), U(20), kTheme.element[std::clamp(p.element, 0, 4)], kTheme.panel_top);
+        kit_text(dl, g_fonts.label, 16, nx + U(28), lo.y + 53 * fit, kKitPosition[std::clamp(p.position, 0, 4)], kit_position(p.position, true), nw - U(28));
         std::snprintf(text, sizeof text, "%s %d   %s %d   %s %d", L("Lv."), p.level, L("FP"), s.fp_max, L("TP"), s.tp_max);
-        kit_text(dl, g_fonts.label, 17, nx, lo.y + 98 * fit, kTheme.ink, text, nw);
+        kit_text(dl, g_fonts.label, 16, nx, lo.y + 80 * fit, kTheme.ink, text, nw);
         y = lo.y + head + 14 * fit;
 
         // The seven stats under their icons, then the techniques.
@@ -104,19 +104,22 @@ void relations_sheet(ImDrawList* dl, SDL_Renderer* renderer, const RelationsView
             kit_text(dl, g_fonts.heavy, 18, cx, y + tall * 0.73f, kTheme.title, text, cell, 0.5f);
         }
         y += tall + 22 * fit;
-        const int lines = std::min(int(s.techniques.size()) + s.unknown, 6);
-        const float half = (w - 14 * fit) / 2, line = 30 * fit;
-        for (int i = 0; i < lines; i++) {
-            const float tx = x + float(i % 2) * (half + 14 * fit), cy = y + line * float(i / 2);
-            if (i < int(s.techniques.size())) team_technique(dl, s.techniques[size_t(i)], tx, cy, half, 16);
-            else kit_text(dl, g_fonts.bold, 16, tx + U(24), cy, kTheme.off_ink, L("To learn"), half - U(24));
+        const float line = 27 * fit;
+        for (const auto& technique : s.techniques) {
+            team_technique(dl, technique, x, y, w, 16);
+            y += line;
         }
-        y += line * float((lines + 1) / 2) + 2 * fit;
+        if (s.unknown) {
+            std::snprintf(text, sizeof text, "%s: %d", L("To learn"), s.unknown);
+            kit_text(dl, g_fonts.bold, 16, x + U(24), y, kTheme.off_ink, text, w - U(24));
+            y += line;
+        }
+        y -= 4 * fit;
         if (!s.profile.empty()) {
             text_at(dl, g_fonts.text, 16, ImVec2(x, y), kTheme.soft, s.profile.c_str(), w);
             y += text_size(g_fonts.text, 16, s.profile.c_str(), w).y;
         }
-        y += 34 * fit;
+        y += 26 * fit;
     } else {
         const char* const title = !here.gate ? L("Unknown player") : here.state == Free ? L("The way is open") : L("The way is closed");
         kit_text(dl, g_fonts.heavy, 24, x, y, kTheme.title, title, w);
@@ -150,7 +153,7 @@ int relations_page(Config& config, SDL_Renderer* renderer, const RelationsView& 
     const float fit = f.fit, x0 = f.x0, x1 = f.x1, head = 46 * fit;
     const float title = page_title(f, L("Relations"));
     if (!v.ready) return f.end(v.dark);
-    const float top = 84 * fit, bottom = f.H - 62 * fit, split = x1 - std::clamp(f.cw * 0.34f, 330 * fit, 430 * fit);
+    const float top = 84 * fit, bottom = f.H - 62 * fit, split = x1 - std::clamp(f.cw * 0.26f, 300 * fit, 340 * fit);  // the tree is what matters
 
     // On the title's line: what there is to spend, and who can join, one after the other with L and R.
     char text[96];

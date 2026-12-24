@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include <ntr/native_stats.h>
 #include <ntr/native_team.h>
 
 namespace ntr {
@@ -28,7 +29,7 @@ enum class MatchScene {
     Save,     // a rival's shot reaches our goalkeeper
     Place,    // before a kick: our players can be moved
     Timeout,  // the game waits for instructions
-    Scene,    // a 3D scene or a goal's replay: nothing is drawn, and the DS's small screen is not over it
+    Scene,    // a 3D scene or a goal's replay: only what comes out of it, and the DS's small screen is not over it
 };
 
 // Why a command cannot be taken now, from the game's own check.
@@ -77,11 +78,25 @@ struct MatchTag {
 // Why the game does not start yet, in its own words, at the placement.
 enum class MatchPlacing { Fine, NobodyNear, TooNear, InTheArea };
 
+// What comes out of a 3D scene, when the game shows it: the last figures of a duel or a shot, a goal.
+struct MatchResult {
+    bool shown = false;
+    int total[2] = {};      // ours, theirs; they roll before they stop
+    bool better[2] = {};    // the game's own mark, once they have stopped
+};
+struct MatchGoal {
+    bool shown = false, known = false;  // `known`: `by` is who scored
+    StatsGoal by;
+};
+
+// What is written across the picture: at a whistle what follows, or that the match is over; then how it ends.
+enum class MatchBanner { None, HalfTime, NormalTime, ExtraHalf, ShootOut, FullTime, Won, Lost, Drawn };
+
 struct MatchView {
     MatchScene scene = MatchScene::Play;
     std::string team[2];  // ours, theirs
     int score[2] = {}, seconds = 0;
-    int half = 0;  // 1 or 2; 0: not one of them
+    int half = 0;  // 1 or 2, 3 extra time; 0: not one of them
     bool countdown = false;
     bool burning[2] = {};  // the burning phase of each team
     int flames[2] = {};    // what is left of it, 0 to 7, counted as the game does
@@ -108,11 +123,15 @@ struct MatchView {
     bool told = false, shown = false;  // `shown`: the placement begins with a view of the two teams
     MatchPlacing placing = MatchPlacing::Fine;
     std::vector<std::pair<const char*, const char*>> keys;  // what the other buttons do: the DS's button, the text
+    MatchBanner banner = MatchBanner::None;  // it is alone in the picture
+    MatchScore tally;                       // with a banner or a goal
     float dark = 0;
     // The ball and the player who has it or the buttons move, on the bottom screen (pixels).
     bool ball_seen = false;
     float ball_x = 0, ball_y = 0;
     MatchTag says;  // what a player says in play (`name`; empty: nobody speaks), x and y the top of his head
+    MatchResult result;
+    MatchGoal goal;
 };
 
 void native_match_enable(bool on);
