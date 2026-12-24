@@ -1262,6 +1262,24 @@ Friendly matches won	勝ったれんしゅう試合
 Not met yet	まだ会っていない
 Nobody has asked you for a friendly match yet.	まだれんしゅう試合にさそわれていない。
 Beaten: %d of %d	勝利: %d / %d
+Solo	ソロ
+Copy the solo team	ソロのチームをコピー
+Quality	とくちょう
+Clever	かしこい
+Physical	たくましい
+Skilful	きよう
+Any name	だれでも
+By relations	人のつながりから
+Place	ばしょ
+None for now	今はなし
+Transfers: from which team?	引き抜き：どのチームから？
+Who are you looking for?	だれをさがす？
+Team level: %d	チームレベル：%d
+Look for players who were in this team: %s?	このチームにいた選手をさがす？：%s
+Enough of them are with you already	このチームの選手はもう十分います
+Nobody is left to find in this team	このチームにはもうだれもいません
+Search for anybody	だれでもさがす
+Clear	けす
 Free place	あき
 New member	あたらしいメンバー
 Your club	クラブのメンバー

@@ -6970,7 +6970,7 @@ bool page_event(const SDL_Event& ev) {
 }
 
 // What each page shows: one line per page here, in read_page and in show_page.
-using PageView = std::variant<std::monostate, TeamView, ItemsView, EquipView, TechView, ShopView, TrainView, ScoutView, FormationView, PrematchView, AnnounceView, StatsView, OrderView, GainsView, IndexView, BlogView, RecordsView, TallyView, BinderView, BracketView, SaveView, RelationsView, EmblemView, ShirtsView, FriendlyView, JoinView, NameView, TitleView, GalleryView, TravelView, HelpView, FieldMenuView, ExtrasView, OsakaView>;
+using PageView = std::variant<std::monostate, TeamView, ItemsView, EquipView, TechView, ShopView, TrainView, ScoutView, SearchView, FormationView, PrematchView, AnnounceView, StatsView, OrderView, GainsView, IndexView, BlogView, RecordsView, TallyView, BinderView, BracketView, SaveView, RelationsView, EmblemView, ShirtsView, FriendlyView, JoinView, NameView, TitleView, GalleryView, TravelView, HelpView, FieldMenuView, ExtrasView, OsakaView>;
 
 bool read_page(PageView& view) {
     if (native_team_view(view.emplace<TeamView>())) return true;
@@ -6980,6 +6980,7 @@ bool read_page(PageView& view) {
     if (native_shop_view(view.emplace<ShopView>())) return true;
     if (native_train_view(view.emplace<TrainView>())) return true;
     if (native_scout_view(view.emplace<ScoutView>())) return true;
+    if (native_search_view(view.emplace<SearchView>())) return true;
     if (native_formation_view(view.emplace<FormationView>())) return true;
     if (native_prematch_view(view.emplace<PrematchView>())) return true;
     if (native_announce_view(view.emplace<AnnounceView>())) return true;
@@ -7032,6 +7033,11 @@ int show_page(const PageView& view) {
         if (found->ending) talk_over_page();
         return area;
     }
+    if (const SearchView* asked = std::get_if<SearchView>(&view)) {
+        const int area = ui::search_page(g_app.config, g_video.renderer, *asked, g_page.mouse);
+        if (asked->ending) talk_over_page();
+        return area;
+    }
     if (const FormationView* shape = std::get_if<FormationView>(&view)) return ui::formation_page(g_app.config, g_video.renderer, *shape, g_page.mouse);
     if (const PrematchView* teams = std::get_if<PrematchView>(&view)) return ui::prematch_page(g_app.config, g_video.renderer, *teams, g_page.mouse);
     if (const AnnounceView* announce = std::get_if<AnnounceView>(&view)) return ui::announce_page(g_app.config, *announce, g_page.mouse);
@@ -7072,7 +7078,8 @@ bool page_view(PageView& view) {
     g_page.shown = on;
     g_page.menu = on && std::holds_alternative<FieldMenuView>(view);
     const ScoutView* const found = on ? std::get_if<ScoutView>(&view) : nullptr;
-    g_page.talking = found && found->ending;
+    const SearchView* const asked = on ? std::get_if<SearchView>(&view) : nullptr;
+    g_page.talking = (found && found->ending) || (asked && asked->ending);
     native_shirts_drawn(on && std::holds_alternative<ShirtsView>(view));
     const TeamView* const team = on ? std::get_if<TeamView>(&view) : nullptr;
     const IndexView* const index = on ? std::get_if<IndexView>(&view) : nullptr;

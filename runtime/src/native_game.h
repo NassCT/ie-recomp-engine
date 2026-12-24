@@ -50,6 +50,7 @@ constexpr uint32_t kAddWalker = per_game(0x0207B780u, 0x0207CD64u);
 constexpr uint32_t kRemoveWalker = per_game(0x0207BDF8u, 0x0207D404u);
 constexpr uint32_t kAddMember = per_game(0x0207B28Cu, 0x0207C870u);
 constexpr uint32_t kRemoveMember = per_game(0x0207BEE8u, 0x0207D510u);
+constexpr uint32_t kMemberAt = per_game(0x0207D244u, 0x0207E8E8u);  // (tables, list, spot 1 to 16): the uid, 0 none
 constexpr uint32_t kFreeSpot = per_game(0x0206DFA4u, 0x0206F008u);
 constexpr uint32_t kFreeWalk = per_game(0x0206DFA4u, 0x0206EF94u);
 constexpr uint32_t kPlacesDone = per_game(0x02082F3Cu, 0x02084C0Cu);
@@ -255,6 +256,9 @@ TeamPicture enlarge_screen(std::vector<uint16_t> screen, uint32_t& id, bool whol
 std::vector<uint16_t> archive_picture(const char* path, std::string_view name, int across, bool ground = false);
 void crest(uint32_t team, TeamPlayer& out, bool large = true);  // a team's crest, by its number; `large`: 64 pixels a side; else the 32 of IE1's trees
 void ask_levels(const Game& game, uint32_t entry);
+// The technique whose name to show: the European cartridges left two of them in Japanese, Darren's own God Hand and Majin
+// the Hand, which have the names of Mark's.
+constexpr uint32_t technique_named(uint32_t id) { return id == 0xBB ? 0xA2u : id == 0xBA ? 0xB6u : id; }
 // A technique of the cartridge's table, at the level of the player whose levels were asked; false: none.
 bool read_technique(uint32_t id, uint32_t entry, TeamTechnique& t);
 std::string technique_words(uint32_t id);     // on two lines at most
@@ -284,7 +288,7 @@ struct Page {
     bool alone = false;             // the cartridge's scene is on the first screen only: the other one keeps its own
     uint32_t second = ~0u;          // what the game asks for on the second screen when it opens this one, ~0: the same scene
 };
-extern const Page kTeamPage, kItemsPage, kEquipmentPage, kFormationPage, kTechniquesPage, kShopPage, kTrainPage, kTrainedPage, kScoutPage, kTransferPage, kIndexPage, kBlogPage, kRecordsPage, kTallyPage, kBinderPage, kBracketPage, kSavePage, kHelpPage, kRelationsPage, kEmblemPage, kEmblemQuestionPage;  // native_<page>.cpp; native_game.cpp has the list
+extern const Page kTeamPage, kSoloTeamPage, kMultiTeamPage, kItemsPage, kEquipmentPage, kFormationPage, kTechniquesPage, kShopPage, kTrainPage, kTrainedPage, kScoutPage, kTransferPage, kSearchPage, kTeamsPage, kIndexPage, kBlogPage, kRecordsPage, kTallyPage, kBinderPage, kBracketPage, kSavePage, kHelpPage, kRelationsPage, kEmblemPage, kEmblemQuestionPage;  // native_<page>.cpp; native_game.cpp has the list
 
 bool pages_on();         // asked for, hooked, and the game layer knows this cartridge: state() can be used
 int take_page_area();    // the area clicked, for a page over a screen of the game's: -1 for none
@@ -324,13 +328,21 @@ void take_settings(const Game& game, int area);
 uint32_t scene_object_of(uint32_t screen);  // 0: none, or it is another page's
 
 uint32_t scene_now();             // the first screen's, 0: none
+uint32_t scene_base();            // the mode's own, below the screens that it opened: the field, the multiplayer menus...
 bool page_open(uint32_t scene);   // the page that replaces `scene` has the two screens, and nothing else is asked for
 bool page_shown(uint32_t scene);  // the same, while the pages are asked for: what the window draws
 // To another scene, 0: to the one before; `first`: that scene is on the first screen only, the other goes back.
 void leave_page(const Game& game, uint32_t scene, uint32_t to, bool first = false);
 
+// One more scene over a screen's: it comes back to the page.
+void push_page(const Game& game, uint32_t screen, uint32_t scene);
+
 constexpr int kFadeFrames = 6;
 void fade_out(const Game& game);
+// Something was chosen on a page opened by the story. Like the DS screens, the page stays until the story, which has a last
+// word to say over it, darkens the screen: true then. Where nobody says anything it is after a second. `frames`: the
+// page's, counted from kFadeFrames on.
+bool story_over(const Game& game, int16_t& frames);
 // How dark a page is while it opens and closes.
 inline float darkness(int frames, int leaving) {
     if (leaving) return 1 - float(leaving) / float(kFadeFrames);

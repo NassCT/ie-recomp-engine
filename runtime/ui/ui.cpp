@@ -6887,6 +6887,7 @@ SDL_Joystick* attach_virtual_gamepad(const std::string& type_name) {
 #include "shop_page.h"
 #include "train_page.h"
 #include "scout_page.h"
+#include "search_page.h"
 #include "formation_page.h"
 #include "index_page.h"
 #include "blog_page.h"

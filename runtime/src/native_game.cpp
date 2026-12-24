@@ -13,6 +13,7 @@
 #include <vector>
 
 #include <ntr/common.h>
+#include <ntr/dialogue_box.h>
 #include <ntr/ie1_sprite_sheet.h>
 #include <ntr/ie_mod_api.h>
 #include <ntr/native_friendly.h>
@@ -38,7 +39,7 @@ namespace native {
 
 namespace {
 
-const Page* const kPages[] = {&kTeamPage, &kItemsPage, &kEquipmentPage, &kFormationPage, &kTechniquesPage, &kShopPage, &kTrainPage, &kTrainedPage, &kScoutPage, &kTransferPage, &kIndexPage, &kBlogPage, &kRecordsPage, &kTallyPage, &kBinderPage, &kBracketPage, &kSavePage, &kHelpPage, &kRelationsPage, &kEmblemPage, &kEmblemQuestionPage};
+const Page* const kPages[] = {&kTeamPage, &kSoloTeamPage, &kMultiTeamPage, &kItemsPage, &kEquipmentPage, &kFormationPage, &kTechniquesPage, &kShopPage, &kTrainPage, &kTrainedPage, &kScoutPage, &kTransferPage, &kSearchPage, &kTeamsPage, &kIndexPage, &kBlogPage, &kRecordsPage, &kTallyPage, &kBinderPage, &kBracketPage, &kSavePage, &kHelpPage, &kRelationsPage, &kEmblemPage, &kEmblemQuestionPage};
 
 // The scene manager: two stacks, one per screen (an entry per level: the scene before, now, next), the scenes' objects.
 constexpr uint32_t kSet = per_game(0x0203E04Cu, 0x0203E150u), kPush = per_game(0x0203E090u, 0x0203E194u), kPop = per_game(0x0203E0CCu, 0x0203E1D0u);
@@ -51,6 +52,7 @@ constexpr uint32_t kLoads[] = {per_game(0x020FE0B8u, 0x020FE4E4u), per_game(0x02
                                per_game(0x020FE310u, 0x020FE408u)};
 constexpr uint32_t kKeys = per_game(0x0203DCECu, 0x0203DE0Cu);  // the buttons given to the scene (manager, pressed, held), once a frame
 constexpr uint32_t kRepeated = per_game(0x020C4D74u, 0x020C4758u);
+constexpr uint32_t kFades = per_game(0x020C4E00u, 0x020C47C0u);  // the first screen's fade: 2 while it darkens, then its level
 constexpr uint32_t kOurs = 0x100;        // a page's scene is the cartridge's with this
 // The looks of the shirts (12 bytes each) and the shirts with a cut for girls, 4 further.
 constexpr uint32_t kShirts = per_game(0x020C4C04u, 0x020C45DCu), kGirlShirts = per_game(0x02164CE0u, 0x02167B64u);
@@ -330,6 +332,8 @@ uint32_t scene_now() {
     return entry ? rd32(entry + 4) & ~kOurs : 0;
 }
 
+uint32_t scene_base() { return scenes() ? rd32(scenes() + 0x10u) : 0; }
+
 // How many of the manager's two screens a page takes.
 uint32_t screens_of(uint32_t scene) {
     return std::any_of(std::begin(kPages), std::end(kPages), [&](const Page* page) { return page->scene == scene && page->alone; }) ? 1 : 2;
@@ -358,7 +362,22 @@ void leave_page(const Game& game, uint32_t scene, uint32_t to, bool first) {
     }
 }
 
+void push_page(const Game& game, uint32_t screen, uint32_t scene) {
+    g_areas.clear();
+    g_area = -1;
+    game(kPush, {scenes(), screen, scene});
+}
+
 void fade_out(const Game& game) { game(code::kFadeOut, {kFadeFrames}); }
+
+bool story_over(const Game& game, int16_t& frames) {
+    constexpr int kSilence = kFadeFrames + 60;
+    if (dialogue_open()) frames = kFadeFrames;
+    const bool darkened = rd32(kFades) == 2 || int16_t(rd16(kFades + 4)) <= -0x100;
+    if (!darkened && frames < kSilence) return false;
+    if (!darkened) fade_out(game);
+    return true;
+}
 
 void sound(const Game& game, uint32_t number) {
     if (number) game(code::kPlaySound, {at(game::Symbol::sound_manager), number});
@@ -546,7 +565,8 @@ uint32_t technique_at(uint32_t id) {
 bool read_technique(uint32_t id, uint32_t entry, TeamTechnique& t) {
     const std::optional<game::Technique> known = state().technique(id);
     if (!known) return false;
-    t.name = native_text("/data_iz/logic/" NTR_LANGUAGE "/command.STR", size_t(known->line) * 32, 32);
+    const std::optional<game::Technique> named = state().technique(technique_named(id));
+    t.name = native_text("/data_iz/logic/" NTR_LANGUAGE "/command.STR", size_t((named ? named : known)->line) * 32, 32);
     t.kind = known->kind, t.element = known->element;
     t.cost = known->cost;
     t.blocks = known->blocks;

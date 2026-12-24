@@ -716,8 +716,8 @@ int team_page(Config& config, SDL_Renderer* renderer, const TeamView& v, const P
 
         const float title_w = 186 * fit, note_w = wide ? 214 * fit : 0;
         const ImVec2 card_lo(x0 + title_w, 0), card_hi(x1 - (wide ? note_w + 14 * fit : 0), 122 * fit);
-        kit_text(dl, g_fonts.heavy, 36, x0, 44 * fit, IM_COL32_WHITE, L("Players"), title_w - 12 * fit);
-        const float sub = kit_text(dl, g_fonts.label, 16, x0, 78 * fit, kTheme.ink, v.team_name.c_str(), title_w * 0.55f) + 8 * fit;
+        kit_text(dl, g_fonts.heavy, 36, x0, 44 * fit, IM_COL32_WHITE, v.kind == TeamKind::Players ? L("Players") : v.kind == TeamKind::Solo ? L("Solo") : L("Multiplayer"), title_w - 12 * fit);
+        const float sub = kit_text(dl, g_fonts.label, 16, x0, 78 * fit, kTheme.ink, v.team_name.c_str(), title_w * 0.55f) + (v.team_name.empty() ? 0 : 8 * fit);
         kit_text(dl, g_fonts.label, 16, x0 + sub, 78 * fit, kTheme.accent, v.formation_name.c_str(), title_w - sub - 12 * fit);
         {  // the line-ups, and the key that opens them
             const ImVec2 lo(x0, 94 * fit), hi(x0 + title_w - 14 * fit, 122 * fit);
@@ -783,7 +783,8 @@ int team_page(Config& config, SDL_Renderer* renderer, const TeamView& v, const P
             case TeamMode::List:
                 f.action("b", L("Leave"), kTeamBack, true);
                 if (wide) f.action("x", L("Sort and filter"), kTeamArrangeOpen, true);  // the sort's own button says it too
-                f.action("y", L("Options"), kTeamMenu + v.place, v.chosen.uid != 0);
+                if (v.kind == TeamKind::Players) f.action("y", L("Options"), kTeamMenu + v.place, v.chosen.uid != 0);
+                if (v.kind == TeamKind::Multi) f.action("y", L("Copy the solo team"), kTeamCopy, true);
                 f.action("a", L("Swap"), kTeamCarry, v.can_move);
                 break;
             case TeamMode::Carry:
@@ -848,7 +849,7 @@ int team_page(Config& config, SDL_Renderer* renderer, const TeamView& v, const P
         const ImVec2 sheet_lo(x0 + cw * 0.04f, top + 4 * fit), sheet_hi(sheet_lo.x + sheet_w, f.H - 22 * fit);
         const ImVec2 beside((sheet_hi.x + x1) / 2, f.H * 0.56f);
         const char* const options[] = {L("Equipment"), L("Techniques"), L("Items"), L("Walk with you"), L("Exclude")};
-        const bool can[] = {true, true, true, v.can_walk, v.can_exclude};
+        const bool can[] = {v.can_screens, v.can_screens, v.can_screens, v.can_walk, v.can_exclude};
         const std::string& name = v.chosen.name;
         const int menu_before = g_kit.clicked;
         if (!free) dl->AddRectFilled(ImVec2(0, 0), ImVec2(f.W, f.H), faded(kTheme.ground, v.mode == TeamMode::Arrange || v.mode == TeamMode::Lineups ? 0.0f : 0.6f));

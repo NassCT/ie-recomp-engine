@@ -44,6 +44,7 @@ enum TeamArea {
     kTeamSearch = 0x70, kTeamSearchEnd, kTeamSearchClear, kTeamErase,
     kTeamCarry = 0x78, kTeamLetGo,
     kTeamLineupsOpen = 0x7A,
+    kTeamCopy = 0x7B,           // the multiplayer team becomes the story's
     kTeamLineup = 0x80,         // + line of the panel of line-ups (TeamLineups): done
     kTeamLineupSave = 0x90,     // + 0 to 2: the team is kept there
     kTeamLineupOver = 0xA0,     // + line: the mouse is on it, the pitch shows it
@@ -60,6 +61,9 @@ enum TeamArea {
 
 // What the page is doing.
 enum class TeamMode { List, Options, Arrange, Typing, Confirm, Carry, CannotMove, TooFew, Walk, Lineups };
+
+// Which of the game's screens it is: "Players", or one of the two where the story lets the player choose the team.
+enum class TeamKind : uint8_t { Players, Solo, Multi };
 
 // The lines of the player's menu.
 enum TeamOptions { kTeamEquipment, kTeamTechniques, kTeamItems, kTeamWalk, kTeamExclude, kTeamOptions };
@@ -97,11 +101,12 @@ struct TeamView {
     bool ready = false;  // false: the screen is opening, only the ground is drawn
     float dark = 0;      // opening or closing, 1: black
     TeamMode mode = TeamMode::List;
+    TeamKind kind = TeamKind::Players;
     int place = 0, carried = -1;  // -1: nobody is carried
     bool dragged = false;         // by the mouse
     int option = 0, line = 0;     // of the player's menu, of the panel
     int sort = 0, position = 0, element_shown = 0;  // the filters: 0 all
-    bool reversed = false, yes = false, can_move = false, can_exclude = false;
+    bool reversed = false, yes = false, can_move = false, can_exclude = false, can_screens = true;
     std::string search;
     int swapped[2] = {-1, -1};  // two places that have just changed players
     float fresh = 0;            // how lately, 1 to 0

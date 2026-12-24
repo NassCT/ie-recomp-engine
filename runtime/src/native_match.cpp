@@ -244,7 +244,7 @@ void ask(Cpu& c, uint32_t play) {
         const uint32_t record = table + ids[i] * 28;
         MatchCommand command;
         command.area = match_choice::kFirstArea + int(i), command.id = ids[i];
-        command.name = native_text("/data_iz/logic/" NTR_LANGUAGE "/command.STR", size_t(rd16(record + 0x14u)) * 32, 32);
+        command.name = native_text("/data_iz/logic/" NTR_LANGUAGE "/command.STR", size_t(rd16(table + native::technique_named(ids[i]) * 28 + 0x14u)) * 32, 32);
         const int nature = rd8(record);
         command.kind = nature >= 5 && nature <= 8 ? nature - 4 : 0;
         command.element = rd8(record + 8u);

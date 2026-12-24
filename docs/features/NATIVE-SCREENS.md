@@ -59,7 +59,21 @@ captures of the bot and the tests (`shot`, `NTR_SCREENSHOT`, F8) show the page, 
 without one (`drive.py` without `NTR_WINDOW=1`), a capture still holds the DS screens, and the log says that a page was
 open.
 
-The DS "Players" screen stays when the game opens it for another use (choose a player...), on the phone layout and online.
+In IE2 the story also opens it, until the player who has just joined is in the team (`0x307E` 29, +0x7A of what is asked):
+the team and who walks with the hero can be changed, the other lines of the player's menu are shut, as on the DS.
+
+**The same page chooses who is in the team** where the story asks for it, at Mr Firewill's (scenes 0x72 "Composition: solo",
+overlay 28 of IE1 and 33 of IE2, and 0x73 "multi.", overlays 27 and 32), with `TeamKind` in `team_rules.h`. The cartridge has two
+lists, "Selection" and "All"; here they are the pitch and the reserve. Solo: in IE1 too, players come from the reserve and go
+to it, except those that the story keeps (flags 0x5A0 in the team, 0x40 in the reserve). Multi: anybody may play, the sixteen
+are the list of members 2, IE2 then keeps it as the chosen one of its three teams; Y copies the story's team, each at their spot (the
+cartridge puts them in the order of its list). As on the DS screens a player only leaves for another one. A player has no menu on these two. The cartridge fills an incomplete solo team
+by itself when it closes; the page leaves the places that were left empty. The roster and the lists of members are the
+same as after the DS screens for the same choice (memory compared, IE2). When IE2's Mr Firewill offers them has not been
+found: they were opened there by changing his lines in memory (his script 25030100), as that script does. Scene 0x70 ("Sort", overlay 38 of IE1) is never
+asked for by a script.
+
+The DS "Players" screen stays when a match opens it for another use, on the phone layout and online.
 Tried on French IE1, English IE1 and French Firestorm. The other European cartridges run the same code at places that are
 known (below), but nobody has played these screens on them yet, nor on Blizzard. The Japanese cartridge keeps its screens.
 
@@ -328,7 +342,7 @@ DS screens: 384 states of chapters 4 and 10 of IE1 and 6 and 10 of IE2, no diffe
 
 The two screens that list who a search found (scenes 0x86 and 0x89: overlays 35 with 75 and 19 with 70 in IE1, 40 with 82
 and 19 with 75 in IE2). One page for both: up to five players with their level and what they ask for, and the whole sheet
-of the one shown. The screens where the conditions are chosen (0x85, 0x88) are still the cartridge's.
+of the one shown. What is asked of the search comes before, on the pages of the next section.
 
 | To do | Mouse | Keys (DS buttons) |
 | --- | --- | --- |
@@ -349,6 +363,34 @@ it closes by itself after a second. The DS screens are lit under the page for th
 
 `tools/bot/scout_compare.py` makes the same searches with the same luck on the page and on the DS screens. 192 states,
 no difference.
+
+## Who to look for: the conditions and the teams
+
+The two screens where a search is set (scenes 0x85 and 0x88: overlays 36 and 20 in IE1, 41 and 20 in IE2).
+
+The recruiting has everything on one page, where the DS has a menu, a form, a list for each line and a separate way to look
+for a name: the name, the position, the element, the quality, and the clubs of the school (IE1) or the towns (IE2) that
+still have someone to find. They all count together. IE1 also goes to the "Relations" page from here. The transfers show the
+teams met by their crests; the others have a lock.
+
+| To do | Mouse | Keys (DS buttons) |
+| --- | --- | --- |
+| ask for something, or not any more | click | the arrows, A |
+| write a name | click its box: the page of the name entry | A on it |
+| ask for nothing | "Clear" | X |
+| search | "Search" | Y |
+| choose a team (transfers) | click, then "Yes" | A, A |
+| leave | "Leave" | B |
+
+The search is the game's, made as the button is pressed: it keeps who it found for the page above. The game says which
+clubs and which teams can be asked for, and refuses a team when five of its players (four for Royal Academy) are with us in
+IE1, when nobody is left to find in IE2. Both scenes are on the first screen only. While a name is typed on the game's own
+entry (scene 0x5F), what else was asked for waits in the place of a second name, which that use of the entry does not have.
+As on the page above, who looks for the players has a last word before the page closes. Page: `native_search.cpp`,
+`search_rules.h`, `search_page.h`.
+
+`tools/bot/search_compare.py` asks for the same things with the same luck on the page and on the DS screens, then compares
+the memory, those found included. 144 states of chapters 4 and 10 of IE1 and 6 and 10 of IE2, no difference.
 
 ## The players index
 

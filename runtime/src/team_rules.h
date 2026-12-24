@@ -66,7 +66,8 @@ struct Page {
     int16_t frames = 0;    // since it opened, up to 100
     int16_t leaving = 0;   // frames left before it closes
     int16_t moved = 0;     // frames left to show two players who have changed places
-    int16_t unused2 = 0;
+    uint8_t shut = 0;      // before a match of the story: no other screen, nobody leaves the club
+    uint8_t kind = 0;      // TeamKind: past Players, only who is in the team is chosen, a player has no menu
     uint16_t form[36] = {};
     uint16_t search[kTeamSearchMost] = {};
     uint16_t undo[kTeamSize] = {};  // the team before the last line-up put in place
@@ -108,10 +109,14 @@ inline void lay_out(Page& p, const uint16_t* uids, int team, int count, const ui
 }
 
 inline bool in_team(int place) { return place < kTeamSize; }
+inline TeamKind kind_of(const Page& p) { return TeamKind(p.kind); }
+constexpr uint16_t kStaysInSquad = kNoPick | kNoTeam | kNoTeam2 | kNoMoveTeam;
 
 // In the team's list and with the reserve: the cartridge's "Players" screen.
 inline bool can_leave(const Page& p, int place) {
     const Player& who = p.at[place];
+    if (kind_of(p) == TeamKind::Multi) return who.uid != 0;
+    if (kind_of(p) == TeamKind::Solo) return who.uid && !(who.flags & (in_team(place) ? kStaysInSquad : kNoMoveReserve));
     if (!who.uid || (who.flags & kNoPick) || (p.fixed && (!place || !in_team(place)))) return false;
     return !(who.flags & (in_team(place) ? kNoMoveTeam : kNoMoveReserve));
 }
@@ -120,6 +125,7 @@ inline bool can_order(const Page& p, int from_place, int to_place) {
     const Player &to = p.at[to_place], &from = p.at[from_place];
     const bool from_team = in_team(from_place);
     if (!can_leave(p, from_place) || from_place == to_place) return false;
+    if (kind_of(p) != TeamKind::Players) return to.uid ? can_leave(p, to_place) : !from_team && in_team(to_place);
     if (p.fixed && (!to.uid || !can_leave(p, to_place))) return false;
     if (!to.uid && (from_team || !in_team(to_place))) return false;  // a free place: only the team's, from the reserve
     if (in_team(to_place)) {
@@ -313,6 +319,7 @@ struct Result {
     Leave leave = Leave::No;
     bool swapped = false;  // the places p.swapped
     bool all = false;      // many players have changed places
+    bool copy = false;     // the story's team, for the multiplayer one
     int8_t use = -1, keep = -1;  // the kept line-up to put in place, the one that the team becomes (0 to 2)
 };
 
@@ -555,9 +562,16 @@ inline Result open_lineups(Page& p) {
     return {Sound::Ok};
 }
 
+inline Result copy(Page& p) {
+    if (mode_of(p) != TeamMode::List || kind_of(p) != TeamKind::Multi) return {};
+    Result r{Sound::Ok};
+    r.copy = true;
+    return r;
+}
+
 inline Result options(Page& p) {
-    if (mode_of(p) != TeamMode::List || !chosen(p).uid) return {Sound::No};
-    p.option = 0;
+    if (mode_of(p) != TeamMode::List || !chosen(p).uid || kind_of(p) != TeamKind::Players) return {Sound::No};
+    p.option = p.shut ? kTeamWalk : 0;
     set(p, TeamMode::Options);
     return {Sound::Ok};
 }
@@ -621,6 +635,7 @@ Result confirm(Page& p, Look&& info) {
         case TeamMode::List: return carry(p, false);
         case TeamMode::Carry: return put_down(p, info);
         case TeamMode::Options:
+            if (p.shut && p.option != kTeamWalk) return {Sound::No};
             switch (p.option) {
                 case kTeamEquipment: r.leave = Leave::Equipment; return r;
                 case kTeamTechniques: r.leave = Leave::Techniques; return r;
@@ -752,6 +767,7 @@ inline void keep_in_range(Page& p) {
     if (mode_of(p) == TeamMode::Lineups) most(p.line, kTeamLineups - 1);
     if (TeamMode(p.under) != TeamMode::Carry) p.under = uint8_t(TeamMode::List);
     p.fixed = p.fixed != 0;
+    most(p.kind, int(TeamKind::Multi));
     for (uint8_t& role : p.role) most(role, 4);
     most(p.option, kTeamOptions - 1), most(p.line, kTeamArranges - 1), most(p.sort, kTeamSorts - 1);
     most(p.position, 4), most(p.element, 4);
@@ -810,7 +826,7 @@ Result press(Page& p, uint16_t pressed, uint16_t repeated, Look&& info) {
     repeated |= pressed;
     if (pressed & kA) return confirm(p, info);
     if (pressed & kB) return back(p);
-    if (pressed & kY) return browsing(p) ? options(p) : Result{};
+    if (pressed & kY) return kind_of(p) != TeamKind::Players ? copy(p) : browsing(p) ? options(p) : Result{};
     if (pressed & kSelect) return mode_of(p) == TeamMode::Lineups ? back(p) : open_lineups(p);
     if ((pressed & kX) && mode_of(p) == TeamMode::Lineups) return lineup_keep(p, p.line - kTeamKept);
     if (pressed & kX) return mode_of(p) == TeamMode::Arrange ? back(p) : open_over(p, TeamMode::Arrange);
@@ -840,7 +856,7 @@ Result click(Page& p, int area, Look&& info) {
             case kTeamMenu:
                 if (held) return let_go(p);
                 p.place = uint8_t(place);
-                return options(p);
+                return kind_of(p) == TeamKind::Players ? options(p) : Result{Sound::Move};
             case kTeamDrag:
                 if (held) return {};
                 p.place = uint8_t(place);
@@ -885,6 +901,7 @@ Result click(Page& p, int area, Look&& info) {
     }
     switch (area) {
         case kTeamLineupsOpen: return open_lineups(p);
+        case kTeamCopy: return copy(p);
         case kTeamArrangeOpen: return open_over(p, TeamMode::Arrange);
         case kTeamSearch: return open_over(p, TeamMode::Typing);
         case kTeamSearchClear: return browsing(p) ? type(p, -1, info) : Result{};

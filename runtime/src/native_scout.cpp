@@ -5,7 +5,6 @@
 //
 // What the screens do was read in IE1's overlays 35 and 19 and IE2's 40 and 19, then checked on them.
 // docs/features/NATIVE-SCREENS.md.
-#include <ntr/dialogue_box.h>
 #include <ntr/field_menu.h>
 #include <ntr/native_scout.h>
 
@@ -50,7 +49,6 @@ constexpr uint32_t kRecruits = 0x86, kTransfers = 0x89;              // the two 
 constexpr uint32_t mark_of(uint32_t scene) { return kept_mark(scene, 1); }  // the version goes up when scout::Page changes
 constexpr uint32_t kConditions = 0x85, kTeams = 0x88;                // where the conditions are chosen
 constexpr uint32_t kFlags = per_game(0x020D4280u, 0x020D3B60u), kSaid = kFlags + 0x5C20;
-constexpr uint32_t kFades = per_game(0x020C4E00u, 0x020C47C0u);      // the first screen's fade: 2 while it darkens, then its level
 constexpr uint32_t kField = per_game(0x020D9ED8u, 0x020D97B8u);
 constexpr uint32_t kComing = per_game(0x020C4BA2u, 0x020C4574u);     // who was recruited, for the story
 constexpr uint32_t kRecruitsOpen = kIe1 ? 0x5E0 : 0x5E8, kTransfersOpen = kIe1 ? 0x5E5 : 0x5ED;  // from the save's data
@@ -203,18 +201,7 @@ void act(const Game& game, uint32_t scene, scout::Page& p, const scout::Result& 
     else tell(game, scene, r.end == scout::End::Again ? kSaysAgain : r.end == scout::End::Change ? kSaysChange : kSaysLeave);
     p.end = uint8_t(r.end);
     p.mode = uint8_t(ScoutMode::List);
-    p.frames = kFadeFrames;  // counted again from here, for `ending`
-}
-
-// Like the DS screens, the page stays until the story, which has a last word to say over it, darkens the screen. Where
-// nobody says anything it closes by itself.
-void ending(const Game& game, scout::Page& p) {
-    constexpr int kSilence = kFadeFrames + 60;
-    if (dialogue_open()) p.frames = kFadeFrames;
-    const bool darkened = rd32(kFades) == 2 || int16_t(rd16(kFades + 4)) <= -0x100;
-    if (!darkened && p.frames < kSilence) return;
-    if (!darkened) fade_out(game);
-    p.leaving = kFadeFrames;
+    p.frames = kFadeFrames;  // counted again from here, for story_over
 }
 
 void frame_of(uint32_t scene, const Game& game, const PageInput& in) {
@@ -231,7 +218,7 @@ void frame_of(uint32_t scene, const Game& game, const PageInput& in) {
             return;
         }
     } else if (p.end) {
-        ending(game, p);
+        if (story_over(game, p.frames)) p.leaving = kFadeFrames;
     } else if (p.frames == kFadeFrames) {
         tell(game, scene, kSaysList, p.count);
     } else if (p.frames > kFadeFrames) {

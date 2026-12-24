@@ -22,6 +22,7 @@
 #include <ntr/native_shop.h>
 #include <ntr/native_train.h>
 #include <ntr/native_scout.h>
+#include <ntr/native_search.h>
 #include <ntr/native_techniques.h>
 #include <ntr/native_formation.h>
 #include <ntr/native_prematch.h>
@@ -261,6 +262,7 @@ int techniques_page(Config& config, SDL_Renderer* renderer, const TechView& view
 int shop_page(Config& config, SDL_Renderer* renderer, const ShopView& view, const PageMouse& mouse);             // a shop, to buy and to sell (native_shop.h)
 int train_page(Config& config, SDL_Renderer* renderer, const TrainView& view, const PageMouse& mouse);           // a training spot, before and after (native_train.h)
 int scout_page(Config& config, SDL_Renderer* renderer, const ScoutView& view, const PageMouse& mouse);           // the players found, to recruit (native_scout.h)
+int search_page(Config& config, SDL_Renderer* renderer, const SearchView& view, const PageMouse& mouse);         // what is asked of that search (native_search.h)
 int formation_page(Config& config, SDL_Renderer* renderer, const FormationView& view, const PageMouse& mouse);  // "Formation" (native_formation.h)
 int prematch_page(Config& config, SDL_Renderer* renderer, const PrematchView& view, const PageMouse& mouse);  // the teams before a match (native_prematch.h)
 int announce_page(Config& config, const AnnounceView& view, const PageMouse& mouse);  // the controls, before the kick-off (native_prematch.h)

@@ -110,6 +110,16 @@ int main() {
         CHECK(press(p, kA, 0, info).swapped && p.at[1].uid == 8 && p.at[1].walking && p.at[1].spot == 8 && p.at[7].uid == 3 && p.at[7].spot == 2);
         CHECK(mode_of(p) == TeamMode::List && p.place == 1);
     }
+    {  // before a match of the story: who walks with the hero can change, nothing else opens
+        Page p = team_of(16, 4);
+        p.shut = 1, p.place = 7;
+        press(p, kY, 0, info);
+        CHECK(mode_of(p) == TeamMode::Options && p.option == kTeamWalk);
+        for (const int option : {kTeamEquipment, kTeamTechniques, kTeamItems, kTeamExclude}) {
+            const Result r = click(p, kTeamOption + option, info);
+            CHECK(r.sound == Sound::No && r.leave == Leave::No && mode_of(p) == TeamMode::Options);
+        }
+    }
     {  // what is refused
         Page p = team_of(16, 4);
         p.at[2].flags = kNoMoveTeam, p.at[3].flags = kNoTeam, p.at[17].flags = kNoMoveReserve, p.at[4].flags = kStory;
@@ -388,6 +398,26 @@ int main() {
         }
         const int16_t kicker[7] = {90, 10, 10, 10, 10, 10, 10}, guard[7] = {10, 10, 10, 90, 10, 10, 10};
         CHECK(rating(kicker, 4) > rating(guard, 4) && rating(guard, 2) > rating(kicker, 2) && rating(guard, 0) == 0);
+    }
+    {  // who is in the team: solo, then multiplayer
+        Page p = team_of(13, 4);
+        p.kind = uint8_t(TeamKind::Solo);
+        p.at[2].flags = kNoTeam, p.at[16].flags = kNoMoveReserve;
+        CHECK(!can_swap(p, 17, 2) && !can_swap(p, 16, 5) && can_swap(p, 17, 5) && can_swap(p, 17, 14));
+        p.place = 5;
+        CHECK(press(p, kY, 0, info).sound == Sound::None && mode_of(p) == TeamMode::List && !click(p, kTeamCopy, info).copy);
+        p.place = 17, confirm(p, info), p.place = 5;
+        CHECK(confirm(p, info).swapped && p.at[5].uid == 15 && p.at[17].uid == 6 && p.at[5].spot == 6);
+        Page m = team_of(13, 4);
+        m.kind = uint8_t(TeamKind::Multi);
+        m.at[2].flags = kNoTeam | kStory, m.at[16].flags = kNoMoveReserve;
+        CHECK(can_swap(m, 16, 2) && can_swap(m, 17, 14));
+        CHECK(press(m, kY, 0, info).copy && click(m, kTeamCopy, info).copy);
+        CHECK(!click(m, kTeamMenu + 3, info).copy && m.place == 3 && mode_of(m) == TeamMode::List);  // the right button
+        confirm(m, info);
+        CHECK(!press(m, kY, 0, info).copy);  // not with a player carried
+        Page q = team_of(16, 0);
+        CHECK(!press(q, kY, 0, info).copy && mode_of(q) == TeamMode::Options);
     }
     {  // a page out of a spoilt savestate
         Page p = team_of(16, 20);
