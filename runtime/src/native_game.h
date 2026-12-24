@@ -91,11 +91,12 @@ constexpr uint32_t kTakeOff = per_game(0x02077BA0u, 0x02078EA4u);  // (tables, u
 constexpr uint32_t kWear = per_game(0x0207793Cu, 0x02078C24u);  // (tables, uid, item, place, 1): from the bag; 0: done
 constexpr uint32_t kWearGloves = per_game(0x02076C98u, 0x02077F34u);  // (tables, side, item): for every goalkeeper of the team
 constexpr uint32_t kSwapSpots = per_game(0x02180EFCu, 0x02184E10u);  // (tables, side, place, place): of the match's team, from 1
-constexpr uint32_t kSetFormation = per_game(0x021823D8u, 0x0218634Cu);  // (tables, side, number, 0, 0, 1)
+constexpr uint32_t kSetFormation = per_game(0x021823D8u, 0x0218634Cu);  // (tables, side, number, of a challenge, of the wireless team, 1)
 constexpr uint32_t kLoadFormation = per_game(0x01FFBBB0u, 0x01FFBC5Cu);  // (tables, number, 0 for our side, 0)
 constexpr uint32_t kFormationDone = per_game(0x0207C6B4u, 0x0207DD4Cu);  // (tables, side, 0, 0)
 constexpr uint32_t kFormationCheck = per_game(0x021822ACu, 0x02186220u);  // (tables, side): 0: this team can play
-constexpr uint32_t kMembersBySpot = per_game(0x02182070u, 0x02185FE4u);  // (tables, side, 0): the team's list follows the places
+constexpr uint32_t kMembersBySpot = per_game(0x02182070u, 0x02185FE4u);  // (tables, side, 1 for a challenge): the team's list follows the places
+constexpr uint32_t kLeadBack = per_game(0x0207C720u, 0x0207DDB8u);  // (tables, entry): the team's captain
 constexpr uint32_t kKeepsGoal = per_game(0x0207E334u, 0x0207FBC8u);
 constexpr uint32_t kGetTeam = per_game(0x0206A964u, 0x0206B704u);  // (tables, side)
 // The shops.
@@ -116,7 +117,10 @@ constexpr uint32_t kKnownTechnique = moved(0x0207180Cu);
 constexpr uint32_t kTechniqueId = moved(0x0208221Cu);
 constexpr uint32_t kMemberList = moved(0x02084D28u);
 constexpr uint32_t kHasMember = moved(0x02081CC0u);
-constexpr uint32_t kLeadBack = moved(0x0207DDB8u);
+constexpr uint32_t kWalkerList = moved(0x02084D18u);  // (tables, side): the four of the challenges
+constexpr uint32_t kWalkerPlace = moved(0x02081FE4u);  // (that list, line, place, whether there is one)
+constexpr uint32_t kUseSavedTeam = moved(0x02084D34u);  // (tables, which of the three wireless teams)
+constexpr uint32_t kStoreSavedTeam = moved(0x02084E68u);
 }  // namespace code
 
 // --- The game ----------------------------------------------------------------------------------------------------
@@ -131,10 +135,11 @@ inline uint32_t asked() { return at(game::Symbol::screen_asked); }  // how a scr
 
 // Whether one of the inventory's screens is asked for from the field's menu: the matches, the wireless games and the
 // other side's team keep the cartridge's. Then the screen it was opened from, 0 for the menu itself.
-inline bool field_menu_asks() {
+// `multiplayer`: also for the team of the wireless matches.
+inline bool field_menu_asks(bool multiplayer = false) {
     const uint32_t a = asked();
     const bool match = kIe1 ? rd16(tables() + 0x232u) & 0x4000u : rd8(tables() + 0x119C0u);
-    return !match && !rd8(a + 0x68u) && !rd8(a + 0x71u) && !rd8(a + 0x72u) && !rd8(save_data() + 0x1Au);
+    return !match && !rd8(a + 0x68u) && (multiplayer || !rd8(a + 0x71u)) && !rd8(a + 0x72u) && !rd8(save_data() + 0x1Au);
 }
 inline uint32_t opened_from() { return rd8(asked() + 0x74u) ? 0x5Au : rd8(asked() + 0x75u) ? 0x71u : 0u; }
 
@@ -231,11 +236,17 @@ void read_stats(const Game& game, uint32_t entry, int16_t (&stats)[8]);  // the 
 // Everything of a player's sheet but the stats. The techniques' levels are the game's to work out: ask_levels in the
 // page's frame, for the player shown.
 void read_sheet(uint32_t entry, TeamView& v);
+// The two teams of a match, 0 ours: their line in the game's tables, +0x20 the number of the crest, +0x22 the formation's.
+inline uint32_t team_line(uint32_t side) { return tables() + 0x17Cu + side * 0x40u; }
+inline uint32_t team_crest(uint32_t side) { return rd16(team_line(side) + 0x20u); }
 // A picture of the cartridge that fills a screen: its 256 x 192 pixels (RGB15), false when it is not one. Then four times
 // larger for the window, with a new number.
 bool whole_screen(const std::string& path, std::vector<uint16_t>& out);
-TeamPicture enlarge_screen(std::vector<uint16_t> screen, uint32_t& id);
-void crest(uint32_t team, TeamPlayer& out, bool large = true);  // `large`: 64 pixels a side; else the 32 of IE1's trees
+TeamPicture enlarge_screen(std::vector<uint16_t> screen, uint32_t& id, bool whole = true);  // not `whole`: clear where nothing is drawn
+// A picture of an archive (.SPF_), `across` tiles wide: its pixels (RGB15, art2d::kDrawn on those drawn), empty when it is
+// not there. `ground`: its first colour where nothing is drawn.
+std::vector<uint16_t> archive_picture(const char* path, std::string_view name, int across, bool ground = false);
+void crest(uint32_t team, TeamPlayer& out, bool large = true);  // a team's crest, by its number; `large`: 64 pixels a side; else the 32 of IE1's trees
 void ask_levels(const Game& game, uint32_t entry);
 // A technique of the cartridge's table, at the level of the player whose levels were asked; false: none.
 bool read_technique(uint32_t id, uint32_t entry, TeamTechnique& t);
@@ -265,7 +276,7 @@ struct Page {
     void (*off)(const Game& game);  // the DS screens are asked for while the page is open: its state is put in order
     bool alone = false;             // the cartridge's scene is on the first screen only: the other one keeps its own
 };
-extern const Page kTeamPage, kItemsPage, kEquipmentPage, kFormationPage, kTechniquesPage, kShopPage, kIndexPage, kBlogPage, kRecordsPage, kBinderPage, kBracketPage, kSavePage, kHelpPage;  // native_<page>.cpp; native_game.cpp has the list
+extern const Page kTeamPage, kItemsPage, kEquipmentPage, kFormationPage, kTechniquesPage, kShopPage, kIndexPage, kBlogPage, kRecordsPage, kBinderPage, kBracketPage, kSavePage, kHelpPage, kRelationsPage;  // native_<page>.cpp; native_game.cpp has the list
 
 bool pages_on();         // asked for, hooked, and the game layer knows this cartridge: state() can be used
 int take_page_area();    // the area clicked, for a page over a screen of the game's: -1 for none
@@ -279,6 +290,12 @@ void friendly_forget();
 // And for the name entry's (native_name.cpp), which has all the buttons.
 uint16_t name_frame(const Game& game, PageInput in);
 void name_forget();
+// And for the title's (native_title.cpp).
+uint16_t title_frame(const Game& game, PageInput in);
+void title_forget();
+// And for the map to travel by (native_travel.cpp).
+uint16_t travel_frame(const Game& game, PageInput in);
+void travel_forget();
 // The cartridge's own settings (game_settings.cpp): an area from kSettingsArea on, whatever screen is shown. Past those of
 // the pages and of the field's menu (ntr/field_menu.h).
 constexpr int kSettingsArea = 0x202000, kSettingsAreas = 4;
@@ -288,7 +305,8 @@ uint32_t scene_object_of(uint32_t screen);  // 0: none, or it is another page's
 uint32_t scene_now();             // the first screen's, 0: none
 bool page_open(uint32_t scene);   // the page that replaces `scene` has the two screens, and nothing else is asked for
 bool page_shown(uint32_t scene);  // the same, while the pages are asked for: what the window draws
-void leave_page(const Game& game, uint32_t scene, uint32_t to);  // to another scene, 0: to the one before
+// To another scene, 0: to the one before; `first`: that scene is on the first screen only, the other goes back.
+void leave_page(const Game& game, uint32_t scene, uint32_t to, bool first = false);
 
 constexpr int kFadeFrames = 6;
 void fade_out(const Game& game);

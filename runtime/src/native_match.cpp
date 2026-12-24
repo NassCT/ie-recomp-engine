@@ -53,6 +53,8 @@ constexpr uint32_t kPlayClass = per_game(0x02129AF4u, 0x0212A908u), kPlayersClas
 constexpr uint32_t kPlaceClass = per_game(0x0216A600u, 0x0216D7E0u), kTimeoutClass = per_game(0x02168CD0u, 0x0216BC90u);
 constexpr int kPlaceOverlay = per_game(61, 66), kTimeoutOverlay = per_game(60, 65);
 constexpr uint32_t kPlaceShows = 7, kPlaceFree = 9, kPlaceHeld = 0x14, kTimeoutFree = 7;
+// The 3D scene after a choice. The DS's other screen still has the players, or the board after a goal.
+constexpr uint32_t kSceneClass = per_game(0x0212A048u, 0x0212AE5Cu);
 constexpr uint32_t kBusy = per_game(0x020C4FA0u, 0x020C49A0u) + 4;      // the story's box has the screen
 constexpr uint32_t kLayout = per_game(0x020C9BC0u, 0x020C9300u) + 0x24;  // the bottom screen's pictures: 48 of 0x3C bytes
 constexpr int kPlaceWhy = 0x11;  // the first of the three pictures that say why the match cannot start
@@ -79,6 +81,8 @@ constexpr uint32_t kMatch = kRoster + 0x8420u;
 // and the blocks (0x28: +0x1D the blocker's place); the ones of now by their numbers, negative for none.
 constexpr uint32_t kShots = kMatch + per_game(0x11644, 0x1170C), kDuels = kShots + 0x60u, kBlocks = kShots + 0xC0u;
 constexpr uint32_t kDuelNow = kMatch + per_game(0xB86, 0xBE6), kShotNow = kDuelNow + 1, kBlockNow = kDuelNow + 5;
+// What a player says in play: +0 the line, 0 for none, +1 his place. The lines are 16 bytes each, read by the game.
+constexpr uint32_t kSays = kDuelNow + 3, kLines = kMatch + per_game(0xBF8, 0xC5C), kLineCount = 32;
 constexpr uint32_t kHalf = kMatch + per_game(0xB8F, 0xBF0);        // 0 the first, 1 the second
 constexpr uint32_t kTechniques = kMatch + per_game(0xBB8, 0xC1C);  // a pointer: 28 bytes each
 // The places of the one with the ball, of the other.
@@ -183,35 +187,44 @@ MatchBar bar_of(uint32_t reason) {
     }
 }
 
+// Who chooses and who faces him.
+struct Faced {
+    uint32_t me = 0, other = 0;
+    bool defending = false, quiet = false, last = false;
+};
+bool faced(const match_choice::Kind& kind, Faced& f) {
+    int mine = -1, theirs = -1;
+    const uint32_t shot = current(kShots, 0x18, kShotNow), duel = current(kDuels, 0x18, kDuelNow);
+    if (kind.state == match_choice::kDuel) {
+        const int with = rds8(kDuelists[0]), without = rds8(kDuelists[1]);
+        const uint32_t e = player_at(with);
+        if (!e) return false;
+        f.defending = !ours(e);
+        mine = f.defending ? without : with, theirs = f.defending ? with : without;
+        f.quiet = duel && !(rd8(duel + 0x12u) & 8);
+    } else {
+        if (!shot) return false;
+        const uint32_t block = current(kBlocks, 0x28, kBlockNow);
+        const int shooter = rds8(shot + 0xCu);
+        const int other = kind.type == 2 ? (block ? rds8(block + 0x1Du) : -1) : rds8(shot + 0xDu);
+        const uint32_t e = player_at(shooter);
+        if (!e) return false;
+        f.defending = !ours(e);
+        mine = f.defending ? other : shooter, theirs = f.defending ? shooter : other;
+        f.last = rd8(shot + 0xFu) & 0x20u;
+    }
+    f.me = player_at(mine), f.other = player_at(theirs);
+    return f.me && ours(f.me);
+}
+
 void ask(Cpu& c, uint32_t play) {
     g_asked = {};
     const uint32_t state = rd32(play + 8);
     const match_choice::Kind* kind = match_choice::of_state(state);
     if (!kind || rd8(kClock + 0x1Au)) return;
-    // Who chooses and who faces him.
-    int mine = -1, theirs = -1;
-    bool defending = false, quiet = false, last = false;
-    const uint32_t shot = current(kShots, 0x18, kShotNow), duel = current(kDuels, 0x18, kDuelNow);
-    if (state == match_choice::kDuel) {
-        const int with = rds8(kDuelists[0]), without = rds8(kDuelists[1]);
-        const uint32_t e = player_at(with);
-        if (!e) return;
-        defending = !ours(e);
-        mine = defending ? without : with, theirs = defending ? with : without;
-        quiet = duel && !(rd8(duel + 0x12u) & 8);
-    } else {
-        if (!shot) return;
-        const uint32_t block = current(kBlocks, 0x28, kBlockNow);
-        const int shooter = rds8(shot + 0xCu);
-        const int other = kind->type == 2 ? (block ? rds8(block + 0x1Du) : -1) : rds8(shot + 0xDu);
-        const uint32_t e = player_at(shooter);
-        if (!e) return;
-        defending = !ours(e);
-        mine = defending ? other : shooter, theirs = defending ? shooter : other;
-        last = rd8(shot + 0xFu) & 0x20u;
-    }
-    const uint32_t me = player_at(mine), other = player_at(theirs);
-    if (!me || !ours(me) || !valid(rd32(me + 0xECu))) return;
+    Faced now;
+    if (!faced(*kind, now) || !valid(rd32(now.me + 0xECu))) return;
+    const auto [me, other, defending, quiet, last] = now;
     const uint32_t flag = rd8(kTeamFlags + rd8(me + 0xB6u)) & 1;
     const Question q(c);
     const uint32_t list = q.out(), why = q.out() + 0x20u;
@@ -271,6 +284,13 @@ constexpr uint8_t kBoxLayers = 0xE;
 bool g_no_band = false;
 // The DS's banners with the rivals' names at the placement: the display has names of its own.
 bool g_no_names = false;
+// The DS's box with what a player says, in play: the display draws its own. `y` is where the game puts it, over the head,
+// `left` how many updates it is still there after the last time the game drew it.
+struct Says {
+    bool own = false;
+    float y = 0;
+    int left = 0;
+} g_says;
 // How long the display stays between two screens of a match, while the game fades out and loads the next (frames).
 constexpr int kBetween = 60;
 int g_between = 0;
@@ -301,25 +321,28 @@ bool confirming(uint32_t state) {
     return g_on && match_choice::of_state(state) && g_asked.state == state && chosen() && top_object(players) && buttons().ok;
 }
 void show_all() {
-    g_no_band = g_no_names = false;
+    g_no_band = g_no_names = g_says.own = false;
     button_play_confirm(-1);
     gpu2d_hide_layers(0);
 }
 void hide_shown(uint32_t state) {
     bool players;
-    g_no_band = g_on && match_choice::of_state(state) && !rd8(kClock + 0x1Au) && top_object(players) && players;
+    g_no_band = g_on && match_choice::of_state(state) && !rd8(kClock + 0x1Au) && top_object(players);
     gpu2d_hide_layers(choosing(state) || confirming(state) ? kBoxLayers : 0);
 }
 
 // The band's pictures are one group, told by its first one, which is as wide as the screen: no other group of a match
-// has one. At the placement there are two groups, a banner's frame and its letters.
+// has one. At the placement there are two groups, a banner's frame and its letters. What a player says is one group too, a
+// box and its letters, +0xC where it is on the screen.
 int picture_before(IeHookCall* call, void*) {
-    if (!(g_no_band || g_no_names) || !valid(call->args[1])) return IE_HOOK_CONTINUE;
+    if (!(g_no_band || g_no_names || g_says.own) || !valid(call->args[1])) return IE_HOOK_CONTINUE;
     const uint32_t first = rd32(call->args[1]);
     if (!valid(first)) return IE_HOOK_CONTINUE;
     const int w = rd16(first + 8u), h = rd16(first + 0xAu);
     const bool band = g_no_band && w == 256 && h == 32, name = g_no_names && ((w == 64 && h == 8) || (w == 32 && h == 16));
-    return band || name ? IE_HOOK_SKIP : IE_HOOK_CONTINUE;
+    const bool says = g_says.own && w == 64 && h == 16 && rd8(kSays);
+    if (says) g_says.y = place(call->args[1] + 0xCu), g_says.left = 2;
+    return band || name || says ? IE_HOOK_SKIP : IE_HOOK_CONTINUE;
 }
 
 // In widescreen the columns added beside the DS's picture show the field: whoever stands there is drawn too.
@@ -331,6 +354,7 @@ int on_screen_before(IeHookCall* call, void*) {
 
 int play_before(IeHookCall* call, void*) {
     const uint32_t play = call->args[0];
+    if (g_says.left > 0) g_says.left--;
     if (g_on && valid(play) && rd32(play) == kPlayClass) {
         ask(*reinterpret_cast<Cpu*>(call->cpu), play);
         hide_shown(rd32(play + 8));
@@ -426,6 +450,16 @@ void read_field(MatchView& v) {
     for (size_t i = 0; i < tired.size() && i < 3; i++) v.tired.push_back(fighter(tired[i].second, ball));
 }
 
+// What a player says. The DS keeps its box inside its own screen; in widescreen he may stand beside it.
+void read_says(MatchView& v) {
+    const uint32_t line = rd8(kSays), lines = rd32(kLines), e = player_at(rds8(kSays + 1)), at = e ? rd32(e + 0xE8u) : 0;
+    if (!g_says.left || !line || line >= kLineCount || !valid(lines) || !valid(at)) return;
+    uint8_t bytes[12];
+    for (uint32_t i = 0; i < 12; i++) bytes[i] = rd8(lines + 16 * line + i);
+    v.says.name = game_text(bytes, sizeof bytes), v.says.side = ours(e) ? 0 : 1;
+    v.says.x = place(at) - float(int32_t(rd32(kCameraX))), v.says.y = g_says.y + 16;
+}
+
 // Their names, for those on the bottom screen.
 void read_tags(MatchView& v, int held) {
     const float cx = float(int32_t(rd32(kCameraX))), cy = float(int32_t(rd32(kCameraY)));
@@ -487,6 +521,18 @@ bool view_around(MatchView& v) {
     return true;
 }
 
+// The 3D scene has the whole window: the DS's small screen hid what it shows in the corner, the rival's figures in a duel.
+bool view_scene(MatchView& v) {
+    const uint32_t o = object(0);
+    bool players;
+    if (!o || rd32(o) != kSceneClass || overlay_at(kSceneClass) != 1 || !top_object(players) || rd8(kClock + 0x1Au)) return false;
+    button_play_show(nullptr, 0);
+    show_all();
+    g_between = kBetween;
+    v.scene = MatchScene::Scene;
+    return true;
+}
+
 // From one screen of the match to the next: the score stays while the picture fades, not the DS's small screen for a moment.
 bool view_between(MatchView& v) {
     const uint32_t o = object(0);
@@ -530,7 +576,7 @@ void native_match_install_hooks() {
 
 bool native_match_view(MatchView& v) {
     bool players = false;
-    if (g_on && g_ready && (view_around(v) || view_between(v))) return true;
+    if (g_on && g_ready && (view_around(v) || view_scene(v) || view_between(v))) return true;
     const uint32_t play = g_on && g_ready ? play_object() : 0, top = top_object(players);
     if (!play || !top || rd8(kClock + 0x1Au)) {
         button_play_show(nullptr, 0);
@@ -541,7 +587,17 @@ bool native_match_view(MatchView& v) {
     if (!match_choice::shown(state)) {
         button_play_show(nullptr, 0);
         show_all();
-        return false;
+        // The ball is out: the DS has its board, which says no more than the score. A penalty stays the DS's.
+        if (players || rd8(kHalf) > 1 || state == match_choice::kPenalty) return false;
+        g_between = kBetween;
+        if (match_choice::replay(state)) {  // the game writes what it is at the top
+            v.scene = MatchScene::Scene;
+            return true;
+        }
+        read_score(v, false);
+        read_field(v);
+        v.tired.clear();
+        return true;
     }
     read_score(v, players && rd8(top + kShownCountdown));
     const int ball = int32_t(rd32(kBall + 0x48u)) >= 0 ? int32_t(rd32(kBall + 0x48u)) : int32_t(rd32(kBall + 0x4Cu));
@@ -552,13 +608,19 @@ bool native_match_view(MatchView& v) {
                 if (const uint32_t e = player_at(int16_t(rd16(top + kShownFirst + side * kShownSide + i * kShownSize))))
                     v.side[ours(e) ? 0 : 1].push_back(fighter(e, ball));
         }
-        if (!v.side[0].empty() && !v.side[1].empty()) {
-            const int a = v.side[0][0].element, b = v.side[1][0].element;
-            v.side[0][0].strong = match_choice::beats(a, b);
-            v.side[1][0].strong = match_choice::beats(b, a);
-        }
     }
-    if (match_choice::of_state(state)) {
+    // The choice begins while the DS's screen still has its board: half a second before its players.
+    const match_choice::Kind* const kind = match_choice::of_state(state);
+    if (Faced now; kind && v.side[0].empty() && v.side[1].empty() && faced(*kind, now)) {
+        v.side[0].push_back(fighter(now.me, ball));
+        if (now.other) v.side[1].push_back(fighter(now.other, ball));
+    }
+    if ((players || kind) && !v.side[0].empty() && !v.side[1].empty()) {
+        const int a = v.side[0][0].element, b = v.side[1][0].element;
+        v.side[0][0].strong = match_choice::beats(a, b);
+        v.side[1][0].strong = match_choice::beats(b, a);
+    }
+    if (kind) {
         read_totals(play, v);
         const Buttons b = buttons();
         if (g_asked.state == state) v.scene = g_asked.scene;
@@ -571,6 +633,7 @@ bool native_match_view(MatchView& v) {
     }
     if (v.scene == MatchScene::Play) {
         read_field(v);
+        read_says(v);
         // The DS shows its board, not the players: ours with the ball, or the last who had it, keeps his card.
         const uint32_t holder = v.side[0].empty() && v.side[1].empty() ? player_at(ball) : 0;
         if (holder && ours(holder)) v.side[0].push_back(fighter(holder, int32_t(rd32(kBall + 0x48u))));
@@ -590,6 +653,7 @@ bool native_match_view(MatchView& v) {
     read_ball(v);
     g_between = kBetween;
     hide_shown(state);
+    g_says.own = v.scene == MatchScene::Play;
     return true;
 }
 

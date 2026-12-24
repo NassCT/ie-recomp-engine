@@ -1054,6 +1054,15 @@ Play the match	Match beginnen
 For friendly matches and multiplayer	Für Freundschaftsspiele und Mehrspieler
 Wear	Anziehen
 Player or goalkeeper	Spieler oder Torwart
+own goal	Eigentor
+Half time	Halbzeit
+The match	Das Spiel
+No goal yet	Noch kein Tor
+The most tired	Am müdesten
+fair play	Fairness
+Prestige	Prestige
+Friendship	Freundschaft
+No item this time	Diesmal kein Gegenstand
 Team level	Teamlevel
 This game	Dieses Spiel
 %d h %02d of play since	%d h %02d Spielzeit seitdem
@@ -1153,3 +1162,50 @@ The game does not accept this name.	Das Spiel nimmt diesen Namen nicht an.
 Type it on your keyboard.	Tippe ihn auf der Tastatur.
 Confirm	Bestätigen
 Capitals	Großbuchstaben
+Unknown player	Unbekannter Spieler
+The way is open	Der Weg ist frei
+The way is closed	Der Weg ist versperrt
+Recruit the players that lead here first.	Wirb zuerst die Spieler an, die hierher führen.
+In your club	In deinem Club
+Has left the club, and can come back.	Hat den Club verlassen und kann zurückkommen.
+%d friendship points	%d Freundschaftspunkte
+Is already on the way.	Ist schon unterwegs.
+Not enough friendship points.	Nicht genug Freundschaftspunkte.
+Recruit	Anwerben
+Relations	Beziehungen
+Can join now: %d	Jetzt verfügbar: %d
+Recruit %s for %d friendship points?	%s für %d Freundschaftspunkte anwerben?
+Closer	Näher
+The whole tree	Der ganze Baum
+Is ready to join the club.	Würde dem Club beitreten.
+Gallery	Galerie
+Videos	Videos
+%d h %02d of play	%d h %02d Spielzeit
+Tokyo	Tokio
+Nara	Nara
+Hokkaido	Hokkaido
+Kyoto	Kyoto
+Ehime	Ehime
+Osaka	Osaka
+Fukuoka	Fukuoka
+Okinawa	Okinawa
+Mount Fuji	Fuji
+Map of Japan	Karte von Japan
+Inazuma Caravan	Inazuma-Karawane
+Tower	Turm
+Riverbank	Flussufer
+Shopping street	Einkaufsstraße
+Residential area	Wohngebiet
+Station	Bahnhof
+Hospital	Krankenhaus
+Deerfield Park	Deerfield-Park
+Northern Peak	Nordgipfel
+Holy cloister	Heiliges Kloster
+Docks	Hafen
+Research complex	Forschungskomplex
+Fuji Forest	Fuji-Wald
+Town	Stadt
+Map of the town	Stadtplan
+Stay here	Hier bleiben
+Go there	Dorthin gehen
+Alpine	Alpin

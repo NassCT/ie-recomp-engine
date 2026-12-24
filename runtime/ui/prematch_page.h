@@ -1,6 +1,6 @@
 // The two teams before a match (native_prematch.h), in the look of theme.h: both formations on one pitch, ours on the left,
 // a line between those who will meet when an element has the better of the other, and below what that makes, one of these
-// duels, and the two ways out. Included by ui.cpp only, after match_hud.h.
+// duels, and the two ways out. Then the player's controls, just before the kick-off. Included by ui.cpp only, after match_hud.h.
 
 namespace {
 
@@ -173,5 +173,59 @@ int prematch_page(Config& config, SDL_Renderer* renderer, const PrematchView& v,
     };
     way(a + 2 * fit, split - 5 * fit, L("Play the match"), "a", kPrematchPlay, true);
     way(split + 5 * fit, b, L("Formation"), "x", kPrematchShape, false);
+    return f.end(v.dark);
+}
+
+namespace {
+
+// The four directions of a keyboard as they lie on it, the others as everywhere.
+void announce_control(ImDrawList* dl, ImVec2 c, float h, float room, const ControlGlyph& g) {
+    if (g.move && !g.pad && g.views.size() == 4) {
+        const float key = h * 0.56f, step = key * 1.1f;
+        const ImVec2 at[4] = {{0, -0.5f}, {-1, 0.5f}, {0, 0.5f}, {1, 0.5f}};  // up, left, down, right
+        for (int i = 0; i < 4; i++) {
+            const ImVec2 lo(std::floor(c.x + at[i].x * step - key / 2), std::floor(c.y + at[i].y * step - key / 2));
+            control_box(dl, lo, ImVec2(lo.x + key, lo.y + key), g.views[size_t(i)], false);
+        }
+        return;
+    }
+    const float w = control_width(g, h), k = std::min(1.0f, room / std::max(1.0f, w));
+    draw_control(dl, c.x - w * k / 2, c.y, h * k, g);
+}
+
+}  // namespace
+
+// "Match time!": each control of the player in its own square, over the pitch.
+int announce_page(Config& config, const AnnounceView& v, const PageMouse& mouse) {
+    KitFrame f(config, mouse);
+    ImDrawList* dl = f.dl;
+    const float fit = f.fit, x0 = f.x0, low = f.H - 62 * fit;
+    if (!g_high_contrast) theme_ground(dl, ImVec2(f.W, f.H));
+    team_stadium(dl, f.W, 150 * fit, low, fit, true);
+
+    const char* const title = L("Match time!");
+    const float ball = 30 * fit, css = std::min(60.0f, 60.0f * (f.cw - 3 * ball) / std::max(1.0f, text_size(g_fonts.heavy, 60, title).x));
+    const float w = text_size(g_fonts.heavy, css, title).x, left = (f.W - w - 2 * ball - 18 * fit) / 2, ty = 70 * fit;
+    card_ball(dl, ImVec2(left + ball, ty), ball);
+    kit_text(dl, g_fonts.heavy, css, left + 2 * ball + 18 * fit, ty, kTheme.title, title, w + U(2));
+
+    const struct {
+        const char* button;
+        const char* text;
+    } all[] = {{"MOVE", L("Run")},          {"A", L("Pass, go for the ball")}, {"B", L("Shoot")},
+               {"X", L("Next player, techniques")}, {"SELECT", L("Time-out")},         {"L", L("Hold: burning phase")}};
+    const int count = v.burst ? 6 : 5, columns = f.cw > 1000 * fit ? 3 : 2, rows = (count + columns - 1) / columns;
+    const float gap = 16 * fit, top = 176 * fit, wide = std::min((f.cw - gap * float(columns - 1)) / float(columns), 390 * fit);
+    const float high = (low - 22 * fit - top - gap * float(rows - 1)) / float(rows);
+    for (int i = 0; i < count; i++) {
+        const int row = i / columns, here = std::min(columns, count - row * columns);
+        const float x = std::floor((f.W - wide * float(here) - gap * float(here - 1)) / 2 + (wide + gap) * float(i % columns));
+        const ImVec2 lo(x, std::floor(top + (high + gap) * float(row))), hi(lo.x + wide, lo.y + high);
+        theme_panel(dl, lo, hi);
+        const float mark = std::min(high * 0.44f, 84 * fit), cx = (lo.x + hi.x) / 2;
+        announce_control(dl, ImVec2(cx, lo.y + high * 0.38f), mark, wide - U(40), control_glyph(all[i].button));
+        kit_text(dl, g_fonts.heavy, 24, lo.x + U(14), hi.y - high * 0.18f, kTheme.ink, all[i].text, wide - U(28), 0.5f);
+    }
+    f.action("a", L("Continue"), kAnnounceGoOn, true);
     return f.end(v.dark);
 }

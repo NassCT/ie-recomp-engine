@@ -14,7 +14,7 @@ constexpr int kEleven = 11;
 
 struct Formation {
     std::string name;                   // "4-4-2"
-    std::array<uint8_t, kEleven> role{};  // of each spot: 1 goalkeeper, 2 defender, 3 midfielder, 4 forward
+    std::array<uint8_t, kEleven> role{};  // of each spot: 1 goalkeeper, 2 defender, 3 midfielder, 4 forward, 0 nobody (a challenge has four players)
     std::array<uint8_t, kEleven> x{}, y{};  // the cartridge's drawing: x across the pitch, y the greater the nearer our goal
 };
 
@@ -38,6 +38,7 @@ inline void spread(std::array<PitchSpot, kEleven>& out, const PitchBox& box) {
         for (int a = 0; a < kEleven; a++) {
             for (int b = a + 1; b < kEleven; b++) {
                 PitchSpot &p = out[size_t(a)], &q = out[size_t(b)];
+                if (!p.role || !q.role) continue;
                 const float dx = q.x - p.x, dy = q.y - p.y;
                 const float ox = box.wide - std::fabs(dx), oy = box.high - std::fabs(dy);
                 if (ox <= 0.01f || oy <= 0.01f) continue;

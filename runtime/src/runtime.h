@@ -110,6 +110,13 @@ void gpu_io_written(uint32_t addr);   // a write to an affine reference point re
 // Background layers of engine A left out of its picture, a bit each (0: none): what the port draws itself instead
 // (native_match.cpp). The game's memory and its captures are as without it.
 void gpu2d_hide_layers(uint8_t layers);
+// The same for the words over the field's map (field_map.cpp), sprites of the second engine; and which are there.
+struct MapWords {
+    bool place = false, objective = false;
+    float light = 1;  // of that engine's picture
+};
+void gpu2d_hide_map_words(bool on);
+MapWords gpu2d_map_words();
 size_t gpu2d_big_capacity_bytes();    // current RAM capacity of 2D enlarged frame buffers
 float gpu2d_light();                  // what the fade of engine A's picture leaves of it: 0 when all black or white
 
@@ -614,6 +621,7 @@ const std::string& speedrun_file();                  // the splits file, "" befo
 // with [ui] match_stats on (the card to show).
 bool match_stats_view(ui::MatchStatsView& view);
 bool match_stats_take_card();
+void match_stats_told();  // the page at the end of the match showed them: no card
 
 // =====================================================================================
 // Discord Rich Presence (discord.cpp)

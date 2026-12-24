@@ -28,6 +28,7 @@ enum class MatchScene {
     Save,     // a rival's shot reaches our goalkeeper
     Place,    // before a kick: our players can be moved
     Timeout,  // the game waits for instructions
+    Scene,    // a 3D scene or a goal's replay: nothing is drawn, and the DS's small screen is not over it
 };
 
 // Why a command cannot be taken now, from the game's own check.
@@ -111,6 +112,7 @@ struct MatchView {
     // The ball and the player who has it or the buttons move, on the bottom screen (pixels).
     bool ball_seen = false;
     float ball_x = 0, ball_y = 0;
+    MatchTag says;  // what a player says in play (`name`; empty: nobody speaks), x and y the top of his head
 };
 
 void native_match_enable(bool on);

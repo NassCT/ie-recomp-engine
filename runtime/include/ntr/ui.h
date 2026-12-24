@@ -13,6 +13,7 @@
 #include <ntr/common.h>
 #include <ntr/control_words.h>
 #include <ntr/dialogue_box.h>
+#include <ntr/field_map.h>
 #include <ntr/field_menu.h>
 #include <ntr/game_settings.h>
 #include <ntr/mod_settings.h>
@@ -22,15 +23,20 @@
 #include <ntr/native_techniques.h>
 #include <ntr/native_formation.h>
 #include <ntr/native_prematch.h>
+#include <ntr/native_gains.h>
+#include <ntr/native_stats.h>
 #include <ntr/native_index.h>
 #include <ntr/native_blog.h>
 #include <ntr/native_records.h>
 #include <ntr/native_help.h>
 #include <ntr/native_binder.h>
 #include <ntr/native_bracket.h>
+#include <ntr/native_relations.h>
 #include <ntr/native_save.h>
 #include <ntr/native_friendly.h>
 #include <ntr/native_name.h>
+#include <ntr/native_title.h>
+#include <ntr/native_travel.h>
 #include <ntr/native_shirts.h>
 #include <ntr/native_items.h>
 #include <ntr/native_team.h>
@@ -246,6 +252,9 @@ int techniques_page(Config& config, SDL_Renderer* renderer, const TechView& view
 int shop_page(Config& config, SDL_Renderer* renderer, const ShopView& view, const PageMouse& mouse);             // a shop, to buy and to sell (native_shop.h)
 int formation_page(Config& config, SDL_Renderer* renderer, const FormationView& view, const PageMouse& mouse);  // "Formation" (native_formation.h)
 int prematch_page(Config& config, SDL_Renderer* renderer, const PrematchView& view, const PageMouse& mouse);  // the teams before a match (native_prematch.h)
+int announce_page(Config& config, const AnnounceView& view, const PageMouse& mouse);  // the controls, before the kick-off (native_prematch.h)
+int gains_page(Config& config, SDL_Renderer* renderer, const GainsView& view, const PageMouse& mouse);  // a match won (native_gains.h)
+int stats_page(Config& config, SDL_Renderer* renderer, const StatsView& view, const PageMouse& mouse);  // half time, full time (native_stats.h)
 int index_page(Config& config, SDL_Renderer* renderer, const IndexView& view, const PageMouse& mouse);  // the players index (native_index.h)
 int blog_page(Config& config, SDL_Renderer* renderer, const BlogView& view, const PageMouse& mouse);  // the blog (native_blog.h)
 int help_page(Config& config, SDL_Renderer* renderer, const HelpView& view, const PageMouse& mouse);  // the game's help (native_help.h)
@@ -253,9 +262,12 @@ int records_page(Config& config, SDL_Renderer* renderer, const RecordsView& view
 int binder_page(Config& config, SDL_Renderer* renderer, const BinderView& view, const PageMouse& mouse);  // IE2's index of techniques (native_binder.h)
 int bracket_page(Config& config, SDL_Renderer* renderer, const BracketView& view, const PageMouse& mouse);  // IE1's tournament (native_bracket.h)
 int save_page(Config& config, SDL_Renderer* renderer, const SaveView& view, const PageMouse& mouse);  // "Sauvegarde" (native_save.h)
+int relations_page(Config& config, SDL_Renderer* renderer, const RelationsView& view, const PageMouse& mouse);  // who can join the club (native_relations.h)
 int shirts_page(Config& config, SDL_Renderer* renderer, const ShirtsView& view, const PageMouse& mouse);  // the friendlies' shirt (native_shirts.h)
 int friendly_page(Config& config, SDL_Renderer* renderer, const FriendlyView& view, const PageMouse& mouse);  // the friendly matches (native_friendly.h)
 int name_page(Config& config, SDL_Renderer* renderer, const NameView& view, const PageMouse& mouse);  // the name entry (native_name.h)
+int title_page(Config& config, SDL_Renderer* renderer, const TitleView& view, const PageMouse& mouse);  // the title's menu (native_title.h)
+int travel_page(Config& config, SDL_Renderer* renderer, const TravelView& view, const PageMouse& mouse);  // the map to travel by (native_travel.h)
 // The story's dialogue (dialogue_box.h), between begin_overlay_frame and end_overlay_frame, in `area` (the renderer's
 // logical pixels). Adds where its answers are to `answers`.
 void dialogue_box(Config& config, SDL_Renderer* renderer, const DialogueView& view, const SDL_FRect& area,
@@ -267,6 +279,10 @@ int field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuView& view
 // The button in place of the game's bag, on the top right corner of a picture of `size` pixels, `unit` of them for one of
 // a 720 lines high screen. Returns the part of the picture it takes, from that corner.
 SDL_FPoint field_button(Config& config, SDL_FPoint size, float unit);
+// The place and the objective beside the field's map (field_map.h), which is at `map` in a window of `size`; `shown`: 0 to 1.
+constexpr float kMapWordsHeight = 84;  // at most, in a window 720 high, before the size of the interface
+float map_words_height();              // with it
+void field_map(Config& config, const FieldMapView& view, const SDL_FRect& map, SDL_FPoint size, float shown);
 void native_kit_forget();  // its textures (made again when needed)
 // The match's display (native_match.h) over the game's picture, at `at` in output pixels, where the ball of the view
 // is too. Returns the command that was clicked, -1 for none.

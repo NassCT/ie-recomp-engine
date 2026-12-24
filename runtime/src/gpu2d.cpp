@@ -215,6 +215,7 @@ struct Scanline {
     uint16_t composed[kWidth];       // before master brightness
     uint16_t plain[kWidth];          // the same, with the pixels mixed with the layer below left whole (control_words.h)
     uint8_t plain_weight[kWidth];    // their part in the mix, 16: all
+    uint8_t dimmed;                  // of 16: how much darker the whole line was made by the effects, `plain` is without it
     bool mixed;                      // one of them at least
     uint8_t alpha3d[kWidth];         // BG0 in 3D mode: 0-31
     bool sprite3d[kWidth];           // BG0 in 3D mode: pixel belongs to a 2D-like 3D sprite
@@ -518,6 +519,13 @@ uint32_t tiled_sprite_texel(bool one_d, uint32_t shift, bool c256, uint32_t tile
     return tile * 32 + (ty >> 3) * 1024 + (tx >> 3) * 32 + in_cell;
 }
 
+// The words over the field's map: in front of its people (priority 1, theirs is 2), the place in the first lines, the
+// objective in the last ones.
+std::atomic<bool> g_hide_map_words{false};
+constexpr uint32_t kSecondOam = 0x400;
+bool of_place(uint16_t attr0, uint16_t attr2) { return (attr2 >> 10 & 3) == 1 && (attr0 & 0xFF) >= 8 && (attr0 & 0xFF) <= 11; }
+bool of_objective(uint16_t attr0, uint16_t attr2) { return (attr2 >> 10 & 3) == 1 && (attr0 & 0xFF) >= 160 && (attr0 & 0xFF) < 192; }
+
 void draw_sprites(const Engine& e, const Regs& r, uint32_t line, Scanline& s) {
     // [shape][size] = {width, height}
     static constexpr uint8_t kDims[3][4][2] = {
@@ -532,12 +540,14 @@ void draw_sprites(const Engine& e, const Regs& r, uint32_t line, Scanline& s) {
     const bool one_d = dispcnt & 0x10;
     const bool xpal = dispcnt & 0x80000000;
     const uint32_t obj_pal = e.pal_base + 0x200;
+    const bool no_words = !e.is_a() && g_hide_map_words.load(std::memory_order_relaxed);
 
     for (int n = 0; n < 128; n++) {
         const uint32_t at = e.oam_base + n * 8;
         const uint16_t attr0 = oam_at(at), attr1 = oam_at(at + 2), attr2 = oam_at(at + 4);
         const bool rotated = attr0 & 0x100, flag9 = attr0 & 0x200;
         if (!rotated && flag9) continue;  // hidden
+        if (no_words && (of_place(attr0, attr2) || of_objective(attr0, attr2))) continue;
         const uint32_t shape = attr0 >> 14;
         if (shape == 3) continue;
         const int32_t w = kDims[shape][attr1 >> 14][0], h = kDims[shape][attr1 >> 14][1];
@@ -787,11 +797,15 @@ void compose_line(const Engine& e, const Regs& r, Scanline& s, const bool* shown
     uint8_t prio[4];
     read_bg_priorities(r, prio);
     const DrawOrder order(shown, prio, false);
+    bool dimmed = fx.mode == 3 && fx.evy > 0 && fx.evy < 16;
+    uint16_t before[kWidth];
     for (int x = 0; x < kWidth; x++) {
         uint16_t color[2];
         int layer[2];
         uint8_t key[2];
         top_two(s, order, backdrop, x, color, layer, key);
+        before[x] = color[0];
+        dimmed = dimmed && (color[0] == 0 || ((s.window[x] & 0x20) && (fx.targets1 >> layer[0] & 1)));
         s.composed[x] = apply_effects(fx, color, layer, s.window[x], s.bg0_3d, s.alpha3d[x], s.obj_blend[x]);
         s.top3d[x] = s.bg0_3d && layer[0] == 0 && !s.sprite3d[x];
         const uint32_t weight = mix_weight(fx, layer, s.window[x], s.obj_blend[x]);
@@ -800,6 +814,8 @@ void compose_line(const Engine& e, const Regs& r, Scanline& s, const bool* shown
         s.plain_weight[x] = uint8_t(mixed ? weight : 16);
         s.mixed |= mixed;
     }
+    s.dimmed = 0;
+    if (dimmed && !s.mixed) std::memcpy(s.plain, before, sizeof s.plain), s.dimmed = uint8_t(fx.evy);
     if (text_hd_debug()) {  // tagged pixels: red with ink value 1, green with 2/3, tinted without ink
         for (int x = 0; x < kWidth; x++) {
             int layer;
@@ -1502,6 +1518,7 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
     bool layered = false;
     std::memset(s.top3d, 0, sizeof s.top3d);
     s.mixed = false;
+    s.dimmed = 0;
     if (!powered) {
         std::memset(s.composed, 0, sizeof s.composed);
         control_words_line(engine_a, y, s.composed, nullptr, nullptr, 0);
@@ -1568,7 +1585,7 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
         }
         capture(y, source_a);
     }
-    control_words_line(engine_a, y, s.composed, s.mixed ? s.plain : nullptr, s.plain_weight, r.h(kMasterBright));
+    control_words_line(engine_a, y, s.composed, s.mixed || s.dimmed ? s.plain : nullptr, s.plain_weight, r.h(kMasterBright), s.dimmed);
     emit(r.h(kMasterBright), s.composed, s.top3d, kWidth, out);
     if (noting(engine_a)) note_line(e, r, y, s, shown, layered);
     if (g_redraw || g_keep_all) keep_layers(e, r, y, s, shown, layered);
@@ -1590,6 +1607,23 @@ void reload_ref_points() {
 }
 
 }  // namespace
+
+void gpu2d_hide_map_words(bool on) { g_hide_map_words.store(on, std::memory_order_relaxed); }
+
+MapWords gpu2d_map_words() {
+    MapWords out;
+    const uint8_t* io = memory().io.data() + 0x1000;
+    if (io[kDispCnt] & 0x80 || !(io[kDispCnt + 1] & 0x10)) return out;  // the screen is off, or has no sprites
+    for (uint32_t n = 0; n < 128; n++) {
+        const uint32_t at = kSecondOam + n * 8;
+        const uint16_t attr0 = oam_at(at), attr2 = oam_at(at + 4);
+        if ((attr0 & 0x300) == 0x200) continue;
+        out.place |= of_place(attr0, attr2), out.objective |= of_objective(attr0, attr2);
+    }
+    const int master = io[kMasterBright + 1] >> 6;
+    if (master == 1 || master == 2) out.light = 1 - float(std::min(io[kMasterBright] & 31, 16)) / 16;
+    return out;
+}
 
 void gpu2d_hide_layers(uint8_t layers) { g_hidden_layers.store(layers, std::memory_order_relaxed); }
 

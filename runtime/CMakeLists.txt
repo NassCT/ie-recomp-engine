@@ -108,6 +108,8 @@ add_library(ntr-runtime STATIC
     src/native_techniques.cpp
     src/native_formation.cpp
     src/native_prematch.cpp
+    src/native_stats.cpp
+    src/native_gains.cpp
     src/native_index.cpp
     src/native_blog.cpp
     src/native_records.cpp
@@ -115,14 +117,18 @@ add_library(ntr-runtime STATIC
     src/native_binder.cpp
     src/native_bracket.cpp
     src/native_save.cpp
+    src/native_relations.cpp
     src/native_shirts.cpp
     src/native_friendly.cpp
     src/native_name.cpp
+    src/native_title.cpp
+    src/native_travel.cpp
     src/native_items.cpp
     src/native_team.cpp
     src/formations.cpp
     src/control_words.cpp
     src/dialogue_view.cpp
+    src/field_map.cpp
     src/field_menu.cpp
     src/game_settings.cpp
     src/wide_touch.cpp

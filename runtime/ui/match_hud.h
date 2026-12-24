@@ -220,6 +220,20 @@ void hud_tags(ImDrawList* dl, const MatchView& v, float x0, float x1, float y1) 
     }
 }
 
+// What a player says, over his head: a light box that points at him, with the colour of his team under it. It stays
+// under the score (`cx` its middle, `below` its foot).
+void hud_says(ImDrawList* dl, const MatchTag& t, float x0, float x1, float y0, float cx, float below) {
+    const float text = text_size(g_fonts.heavy, 17, t.name.c_str()).x, w = text + U(26), h = U(28), tip = U(8);
+    const float x = std::clamp(t.x, x0 + tip * 2, std::max(x0 + tip * 2, x1 - tip * 2));
+    const ImVec2 lo(std::clamp(x - w / 2, x0, std::max(x0, x1 - w)), std::max(t.y - h - tip, std::abs(x - cx) < U(294) + w / 2 ? below : y0)), hi(lo.x + w, lo.y + h);
+    const ImU32 team = kHudTeam[t.side == 1][0];
+    dl->AddRectFilled(ImVec2(lo.x - U(2), lo.y - U(2)), ImVec2(hi.x + U(2), hi.y + U(2)), team, U(9));
+    dl->AddTriangleFilled(ImVec2(x - tip - U(2), hi.y), ImVec2(x + tip + U(2), hi.y), ImVec2(x, hi.y + tip + U(3)), team);
+    dl->AddRectFilled(lo, hi, IM_COL32_WHITE, U(7));
+    dl->AddTriangleFilled(ImVec2(x - tip + U(1), hi.y - U(1)), ImVec2(x + tip - U(1), hi.y - U(1)), ImVec2(x, hi.y + tip - U(1)), IM_COL32_WHITE);
+    kit_text(dl, g_fonts.heavy, 17, lo.x + U(13), (lo.y + hi.y) / 2, team, t.name.c_str(), text + U(1));
+}
+
 // What the placement and the time-out say, under the score; at the placement, why the match cannot start yet.
 void hud_told(ImDrawList* dl, const MatchView& v, float cx, float y, float most) {
     const bool stop = v.scene == MatchScene::Timeout;
@@ -453,6 +467,7 @@ int match_hud(Config& config, SDL_Renderer* renderer, const MatchView& v, const 
     const float saved_u = g_u;
     g_kit.mouse = mouse;
     g_kit.clicked = -1;
+    if (v.scene == MatchScene::Scene) return -1;
     if (g_kit.pictures.size() > 160) native_kit_forget();  // before drawing, never between that and the frame
     const HudPlan p = hud_plan(at.x, at.y, at.w, at.h);
     g_u = p.unit * std::clamp(g_ui_scale, 0.85f, 1.15f);
@@ -552,6 +567,7 @@ int match_hud(Config& config, SDL_Renderer* renderer, const MatchView& v, const 
             }
         }
     }
+    if (!v.says.name.empty()) hud_says(dl, v.says, p.x0, p.x1, p.y0, cx, at.y + U(v.burning[0] || v.burning[1] ? 92 : 68));
     hud_score(dl, v, cx, at.y);
     if (around)
         hud_keys(dl, v, p.x1, p.y1, U(290), [&](const char* button, InputView& view) {

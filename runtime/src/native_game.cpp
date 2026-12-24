@@ -17,6 +17,8 @@
 #include <ntr/ie_mod_api.h>
 #include <ntr/native_friendly.h>
 #include <ntr/native_name.h>
+#include <ntr/native_title.h>
+#include <ntr/native_travel.h>
 #include <ntr/native_shirts.h>
 
 #include "art2d.h"
@@ -32,7 +34,7 @@ namespace native {
 
 namespace {
 
-const Page* const kPages[] = {&kTeamPage, &kItemsPage, &kEquipmentPage, &kFormationPage, &kTechniquesPage, &kShopPage, &kIndexPage, &kBlogPage, &kRecordsPage, &kBinderPage, &kBracketPage, &kSavePage, &kHelpPage};
+const Page* const kPages[] = {&kTeamPage, &kItemsPage, &kEquipmentPage, &kFormationPage, &kTechniquesPage, &kShopPage, &kIndexPage, &kBlogPage, &kRecordsPage, &kBinderPage, &kBracketPage, &kSavePage, &kHelpPage, &kRelationsPage};
 
 // The scene manager: two stacks, one per screen (an entry per level: the scene before, now, next), the scenes' objects.
 constexpr uint32_t kSet = per_game(0x0203E04Cu, 0x0203E150u), kPush = per_game(0x0203E090u, 0x0203E194u), kPop = per_game(0x0203E0CCu, 0x0203E1D0u);
@@ -200,6 +202,17 @@ int keys_before(IeHookCall* call, void*) {
         wr16(kRepeated, 0);  // the scene reads the arrows there
         return IE_HOOK_CONTINUE;
     }
+    if (native_title_open()) {
+        Cpu& c = *reinterpret_cast<Cpu*>(call->cpu);
+        c.r[1] = title_frame({c}, {uint16_t(call->args[1]), rd16(kRepeated), std::exchange(g_area, -1)});
+        wr16(kRepeated, 0);
+        return IE_HOOK_CONTINUE;
+    }
+    if (native_travel_open()) {
+        Cpu& c = *reinterpret_cast<Cpu*>(call->cpu);
+        c.r[1] = travel_frame({c}, {uint16_t(call->args[1]), rd16(kRepeated), std::exchange(g_area, -1)});
+        return IE_HOOK_CONTINUE;
+    }
     for (const Page* page : kPages) {
         if (!page_open(page->scene)) continue;
         if (rd8(manager + 4) || rd8(manager + 5)) return IE_HOOK_CONTINUE;  // on its way to another scene
@@ -279,7 +292,7 @@ bool page_open(uint32_t scene) {
 
 bool page_shown(uint32_t scene) { return pages_on() && page_open(scene); }
 
-void leave_page(const Game& game, uint32_t scene, uint32_t to) {
+void leave_page(const Game& game, uint32_t scene, uint32_t to, bool first) {
     g_areas.clear();  // the mouse was on this page
     g_area = -1;
     // To the rest of the game the scene that ends is the cartridge's: the field's menu asks which was the last to know
@@ -287,7 +300,7 @@ void leave_page(const Game& game, uint32_t scene, uint32_t to) {
     const uint32_t manager = scenes(), screens = screens_of(scene);
     for (uint32_t screen = 0; screen < screens; screen++) wr32(scene_entry(screen) + 4, scene);
     for (uint32_t screen = 0; screen < screens; screen++) {
-        if (to) game(kSet, {manager, screen, to});
+        if (to && !(first && screen)) game(kSet, {manager, screen, to});
         else game(kPop, {manager, screen});
     }
 }
@@ -389,7 +402,7 @@ team::Formation pitch_shape(uint32_t number) {
     for (int i = 0; i < team::kEleven; i++) {
         const FormationPlace at = formation_place(number, i);
         f.x[size_t(i)] = uint8_t(at.x), f.y[size_t(i)] = uint8_t(at.y);
-        f.role[size_t(i)] = !i ? 1 : at.y >= 112 ? 2 : at.y >= 80 ? 3 : 4;
+        f.role[size_t(i)] = !at.x && !at.y ? 0 : !i ? 1 : at.y >= 112 ? 2 : at.y >= 80 ? 3 : 4;
     }
     return f;
 }
@@ -406,8 +419,43 @@ bool whole_screen(const std::string& path, std::vector<uint16_t>& out) {
     return true;
 }
 
-TeamPicture enlarge_screen(std::vector<uint16_t> screen, uint32_t& id) {
-    for (uint16_t& p : screen) p |= art2d::kDrawn;
+std::vector<uint16_t> archive_picture(const char* path, std::string_view name, int across, bool ground) {
+    const std::vector<uint8_t>& f = file(path);
+    std::vector<uint8_t> all;
+    if (f.empty() || !online::ie1_lz10_decompress(f.data(), f.size(), all)) return {};
+    const auto word = [&](size_t i) { return i + 4 <= all.size() ? le32(&all[i]) : 0u; };
+    // The list from 0x20: where the name is, the size, the place from the second header on, in 32 bytes.
+    size_t data = 0;
+    for (size_t i = 0x20; !data && i + 4 <= all.size(); i += 0x20)
+        if (std::memcmp(&all[i], "SFP", 4) == 0) data = i;
+    const uint32_t names = word(0x20);
+    for (size_t i = 0x20; data && i + 16 <= std::min<size_t>(names, data); i += 16) {
+        const size_t called = word(i), size = word(i + 4), at = data + word(i + 8) * size_t(32);
+        if (called + name.size() >= data || std::memcmp(&all[called], name.data(), name.size()) != 0 || all[called + name.size()]) continue;
+        if (size < 0x20 || at > all.size() || size > all.size() - at) return {};
+        const uint8_t* const p = &all[at];
+        const size_t colours = le32(p + 4), many = le32(p + 8), map = le32(p + 0xC), cells = le32(p + 0x10) / 2, tiles = le32(p + 0x14), bytes = le32(p + 0x18);
+        if (colours > size || many > size - colours || map > size || cells * 2 > size - map || tiles > size || bytes > size - tiles || many < 32) return {};
+        const bool large = many >= 512;  // 256 colours, a byte a pixel; else 16
+        const int down = int((cells + size_t(across) - 1) / size_t(across));
+        std::vector<uint16_t> out(size_t(across * down) * 64);
+        for (size_t c = 0; c < cells; c++) {
+            const uint16_t cell = le16(p + map + c * 2);
+            for (size_t q = 0; q < 64; q++) {
+                const size_t from = (cell & 0x3FFu) * (large ? 64u : 32u) + (large ? q : q / 2);
+                const uint8_t v = from >= bytes ? uint8_t(0) : large ? p[tiles + from] : uint8_t(p[tiles + from] >> (q & 1 ? 4 : 0) & 15);
+                if (!v && !ground) continue;
+                const size_t x = cell & 0x400 ? 7 - q % 8 : q % 8, y = cell & 0x800 ? 7 - q / 8 : q / 8;
+                out[(c / size_t(across) * 8 + y) * size_t(across) * 8 + c % size_t(across) * 8 + x] = uint16_t((le16(p + colours + v * 2u) & 0x7FFF) | art2d::kDrawn);
+            }
+        }
+        return out;
+    }
+    return {};
+}
+
+TeamPicture enlarge_screen(std::vector<uint16_t> screen, uint32_t& id, bool whole) {
+    for (uint16_t& p : screen) p |= whole ? art2d::kDrawn : 0;
     id = ++g_pictures;
     return enlarged(screen, 256, 192, 4, 1);
 }
@@ -511,6 +559,8 @@ void native_pages_forget() {
     shirts_forget();
     friendly_forget();
     name_forget();
+    title_forget();
+    travel_forget();
 }
 int native_page_clicked() {
     if (g_area >= 0 || g_areas.empty()) return -1;  // the game has not taken the last one yet

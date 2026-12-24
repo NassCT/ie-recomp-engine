@@ -9,8 +9,10 @@
 #include <cstdio>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 
 #include <ntr/common.h>
+#include <ntr/control_words.h>
 #include <ntr/ie_mod_api.h>
 
 #include "formations.h"
@@ -35,7 +37,6 @@ constexpr uint32_t kSetState = per_game(0x02166500u, 0x02169480u);  // (object, 
 constexpr uint32_t kShows = 4, kBegins = 8, kOpensFormation = 9;
 constexpr uint32_t kBusy = per_game(0x020C4FA0u, 0x020C49A0u) + 4;   // the story's box has the screen
 constexpr uint32_t kWireless = per_game(0x020CAC40u, 0x020CA380u) + 0x1A;
-constexpr uint32_t kTeams = 0x17C, kTeamSize = 0x40, kCrest = 0x20, kShape = 0x22;  // of the tables: each team's line
 constexpr uint32_t kPlaces = 0x81F0, kPlaceCount = 0x84;  // of the roster
 constexpr uint32_t kSoundOk = 1, kLevel = 0x25;  // of the library's stats
 constexpr uint16_t kA = 1, kX = 0x400, kRight = 0x10, kLeft = 0x20, kUp = 0x40, kDown = 0x80;
@@ -76,7 +77,7 @@ Teams teams() {
         out.entry[side][spot] = e;
         element[side][spot] = who->element;
     }
-    for (uint32_t side = 0; side < 2; side++) out.shape[side] = pitch_shape(rd16(tables() + kTeams + side * kTeamSize + kShape));
+    for (uint32_t side = 0; side < 2; side++) out.shape[side] = pitch_shape(rd16(team_line(side) + 0x22u));
     out.duels = prematch::duels(out.shape, element);
     return out;
 }
@@ -145,7 +146,7 @@ bool native_prematch_view(PrematchView& v) {
     int unpacked = 0;
     for (int side = 0; side < 2; side++) {
         v.team[side] = presence_team_name(side);
-        crest(rd16(tables() + kTeams + uint32_t(side) * kTeamSize + kCrest), v.crest[side]);
+        crest(team_crest(uint32_t(side)), v.crest[side]);
         v.shape[side] = all.shape[side];
         for (size_t i = 0; i < v.player[side].size(); i++) {
             const uint32_t e = all.entry[side][i];
@@ -165,8 +166,37 @@ bool native_prematch_view(PrematchView& v) {
     return true;
 }
 
+bool native_announce_view(AnnounceView& v) {
+    static bool shown = false;
+    const bool before = std::exchange(shown, false);
+    if (!pages_on()) return false;
+    for (const int screen : {0, 1}) {
+        for (const ControlMark& m : control_marks(screen)) {
+            if (m.what != ControlPicture::Announce && m.what != ControlPicture::AnnounceAuto) continue;
+            const float light = m.light * m.shown;
+            v.dark = light < 0.97f ? 1 - light : 0;
+            v.burst = m.what == ControlPicture::Announce;
+            return shown = true;
+        }
+    }
+    if (before) drop_page_areas();  // a click made as it closed is not for the next page
+    return false;
+}
+
+bool native_announce_clicked() {
+    AnnounceView v;
+    return native_announce_view(v) && take_page_area() == kAnnounceGoOn;
+}
+
+bool native_announce_waits() {
+    return pages_on() && g_control_words_on && g_control_words_on() && control_marks(0).empty() && control_marks(1).empty();
+}
+
 #else
 
+bool native_announce_view(AnnounceView&) { return false; }
+bool native_announce_clicked() { return false; }
+bool native_announce_waits() { return false; }
 void native_prematch_install_hooks() {}
 bool native_prematch_view(PrematchView&) { return false; }
 bool native_prematch_open() { return false; }

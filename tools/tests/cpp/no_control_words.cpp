@@ -3,7 +3,7 @@
 
 namespace ntr {
 
-void control_words_line(bool, uint32_t, const uint16_t*, const uint16_t*, const uint8_t*, uint16_t) {}
+void control_words_line(bool, uint32_t, const uint16_t*, const uint16_t*, const uint8_t*, uint16_t, uint8_t) {}
 void control_words_vblank(bool) {}
 
 }  // namespace ntr

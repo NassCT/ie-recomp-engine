@@ -21,6 +21,8 @@ int main() {
         check(match_choice::shown(s) == (k || s == 4), "states with the display");
         if (k) check(k->state == s, "its own state");
         check(!(match_choice::passing(s) && match_choice::shown(s)), "between two screens, not one of them");
+        check(match_choice::replay(s) == (s == 0x3C || s == 0x3D), "after a goal");
+        check(!(match_choice::replay(s) && (match_choice::passing(s) || match_choice::shown(s))), "a replay has no display");
     }
     check(match_choice::of_state(0xB)->type == 0 && match_choice::of_state(0x11)->type == 2, "kinds of lists");
     // One element beats one other, in a circle of four.

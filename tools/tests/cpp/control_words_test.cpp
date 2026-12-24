@@ -40,6 +40,11 @@ int main(int argc, char** argv) {
             for (const ControlMark& m : control_marks(0)) std::printf(" %.2f", double(m.shown));
             std::printf("\n");
         }
+        // The same picture in a fade: its colours no longer tell it, the engine does, with how dark it is.
+        const std::vector<uint8_t> whole(256, 16);
+        for (uint32_t y = 0; y < 192; y++) control_words_line(true, y, shown.data() + y * 256, px.data() + y * 256, whole.data(), 0, 12);
+        control_words_vblank(true);
+        for (const ControlMark& m : control_marks(0)) std::printf("%.2f %s\n", double(m.shown), m.light < 0.3f ? "dark" : "light");
         return 0;
     }
     if (argc > 1) {

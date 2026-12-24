@@ -31,6 +31,16 @@ struct PrematchView {
     int duel = -1;  // the one looked at
 };
 
+// "Match time!", the last thing said before the kick-off: the player's controls (control_words.h finds the DS's card).
+enum AnnounceArea { kAnnounceGoOn = 0x37 };
+struct AnnounceView {
+    float dark = 0;
+    bool burst = false;  // the burning phase is one of the controls
+};
+bool native_announce_view(AnnounceView& view);  // false: it is not there
+bool native_announce_clicked();                 // once a click
+bool native_announce_waits();                   // black before it, or after: nothing to press yet
+
 void native_prematch_install_hooks();  // before the native mods' (mods_apply)
 bool native_prematch_view(PrematchView& view);  // false: it is not there
 bool native_prematch_open();                    // it has the buttons

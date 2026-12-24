@@ -56,6 +56,8 @@
 #include <ntr/native_match.h>
 #include <ntr/native_page.h>
 #include <ntr/native_prematch.h>
+#include <ntr/native_gains.h>
+#include <ntr/native_stats.h>
 #include <ntr/nitro.h>
 #include <ntr/package.h>
 #include <ntr/registry.h>
@@ -1175,6 +1177,8 @@ void mods_apply() {
     button_play_install_hooks();
     native_pages_install_hooks();
     native_prematch_install_hooks();
+    native_stats_install_hooks();
+    native_gains_install_hooks();
     native_match_install_hooks();
     control_words_install_hooks();
     dialogue_view_install_hooks();

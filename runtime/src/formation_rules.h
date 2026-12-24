@@ -34,11 +34,13 @@ struct Player {
 // What the game has now: who is in each place, and the formations of the bag in the cartridge's order.
 struct Facts {
     Player players[kFormPlaces];
+    int pitch = kFormEleven;         // places on the pitch: four for a challenge, which has no bench
     bool free = false;               // nothing is forbidden (the game's own switch)
     uint16_t shapes[kMostShapes] = {};  // the formations' numbers
     int count = 0;
     int current = -1;                // the team's, among them
     int options = kFormOptions;      // lines of the menu: IE1 has no way to "Players" from here
+    bool screens_open = true;        // the menu goes to the inventory's screens: not for the wireless team
     bool players_open = true;        // that way is open now (IE2)
     FormSpot now[kFormEleven];       // where the page draws its places
     uint8_t role[kFormEleven] = {};  // 1 goalkeeper, 2 defender, 3 midfielder, 4 forward
@@ -56,11 +58,16 @@ struct Page {
     uint8_t swapped[2] = {};
     int16_t line = 0, scroll = 0;
     int16_t frames = 0, leaving = 0;
-    uint16_t unused = 0;
+    uint16_t captain = 0;                  // of the wireless team as the page opened
     uint16_t rated[kFormPlaces] = {};      // whose the numbers under are
     int16_t good[kFormPlaces][4] = {};     // how good who is there would be in each role, in kGoodUnit
 };
 static_assert(std::has_unique_object_representations_v<Page>);
+
+// Whether this team has that place: the pitch's, then the bench's.
+inline bool has_place(const Facts& f, int place) {
+    return place >= 0 && (place < f.pitch || (f.pitch == kFormEleven && place < kFormPlaces));
+}
 
 struct Result {
     int sound = 0;  // the game's number
@@ -88,7 +95,7 @@ inline bool can_stand(const Player& who, int place, bool free) {
 
 // Two players, each allowed in the other's place: an empty place takes nobody.
 inline bool can_swap(const Facts& f, int a, int b) {
-    return a != b && can_stand(f.players[a], b, f.free) && can_stand(f.players[b], a, f.free);
+    return a != b && has_place(f, a) && has_place(f, b) && can_stand(f.players[a], b, f.free) && can_stand(f.players[b], a, f.free);
 }
 
 inline bool can_carry(const Facts& f, int place) { return can_stand(f.players[place], -1, f.free); }
@@ -120,6 +127,7 @@ inline int beside(const Facts& f, int place, int across, int down) {
     int best = place;
     float least = 1e9f;
     for (int i = 0; i < kFormPlaces; i++) {
+        if (!has_place(f, i)) continue;
         const FormSpot to = on_page(f, i);
         const float dx = to.x - from.x, dy = to.y - from.y;
         const float along = across ? dx * float(across) : dy * float(down), aside = std::abs(across ? dy : dx);
@@ -176,6 +184,8 @@ inline void keep_in_range(Page& p, const Facts& f) {
     most(p.option, f.options - 1);
     most(p.line, f.count - 1);
     for (uint8_t& place : p.swapped) most(place, kFormPlaces - 1);
+    if (!has_place(f, p.place)) p.place = 0;
+    if (!has_place(f, p.carried)) p.carried = 0;
     const int row = p.line / kFormColumns, rows = (f.count + kFormColumns - 1) / kFormColumns;
     int first = p.scroll / kFormColumns;
     first = std::clamp(std::clamp(first, row - kFormRows + 1, row), 0, std::max(0, rows - kFormRows));
@@ -256,9 +266,9 @@ inline Result confirm(Page& p, const Facts& f) {
                     if (!f.players[p.place].uid) return {kSoundNo};
                     set(p, FormMode::Team);
                     return {.sound = kSoundOk, .key = true};
-                case 2: return {kSoundOk, Leave::Equipment};
-                case 3: return {kSoundOk, Leave::Techniques};
-                case 4: return {kSoundOk, Leave::Items};
+                case 2: case 3: case 4:
+                    if (!f.screens_open) return {kSoundNo};
+                    return {kSoundOk, p.option == 2 ? Leave::Equipment : p.option == 3 ? Leave::Techniques : Leave::Items};
                 default: return f.players_open ? Result{kSoundOk, Leave::Players} : Result{kSoundNo};
             }
     }
@@ -322,7 +332,7 @@ inline Result click(Page& p, const Facts& f, int area) {
     const bool free = mode == FormMode::Team || mode == FormMode::Shapes;
     if (area >= kFormPick && area < kFormMenu + kFormPlaces) {
         const int what = kFormPick + (area - kFormPick) / 0x20 * 0x20, place = area - what;
-        if (place >= kFormPlaces) return {};
+        if (!has_place(f, place)) return {};
         switch (what) {
             case kFormPick:
                 if (mode == FormMode::Carry) {

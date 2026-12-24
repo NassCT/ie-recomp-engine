@@ -53,6 +53,7 @@ struct Game {
     int players[2] = {0, 0};  // the most players seen on the field per side
     // The card after the final whistle.
     bool card_pending = false;
+    bool told = false;  // by the page at the end of the match: no card
     long long frame = 0;  // frames seen by speedrun_frame()
 } g;
 
@@ -136,7 +137,7 @@ void match_started() {
     g.goals[0] = g.goals[1] = 0;
     g.players[0] = g.players[1] = 0;
     g.home = g.away = "";
-    g.card_pending = false;
+    g.card_pending = g.told = false;
     NTR_LOG("[stats] match started\n");
 }
 
@@ -148,7 +149,7 @@ void match_ended() {
             g.goals[0], g.goals[1], g.home.c_str(), g.away.c_str(), g.stats.possession_percent(0), h.shots, a.shots,
             h.saves, a.saves, h.passes, a.passes, h.balls_won, a.balls_won, h.techniques, a.techniques, g.players[0],
             g.players[1]);
-    if (g.stats_on && g.stats.frames() > 600) g.card_pending = true;  // not for a match left at once
+    if (g.stats_on && !g.told && g.stats.frames() > 600) g.card_pending = true;  // not for a match left at once
     // A story match won (11 against 11; the 4-a-side duels of the field are not milestones).
 #ifdef NTR_MATCH_ROSTER_TP
     // Nobody read at all: an address is wrong on this cartridge, the win still counts.
@@ -169,6 +170,7 @@ void match_frame() {
     MatchSample s;
     read_sample(s);
     g.stats.sample(s);
+    if (s.open_play) g.told = false;  // a state of this match was loaded after its end
     // NTR_STATS_LOG=n: a [stats] line every n frames of the match (measurements, tests).
     static const int log_every = [] {
         const char* env = std::getenv("NTR_STATS_LOG");
@@ -296,6 +298,11 @@ bool match_stats_take_card() {
     const bool pending = g.card_pending;
     g.card_pending = false;
     return pending;
+}
+
+void match_stats_told() {
+    g.told = true;
+    g.card_pending = false;
 }
 
 }  // namespace ntr

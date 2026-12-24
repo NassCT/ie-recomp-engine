@@ -10,6 +10,7 @@ compiling for every game, and their rules.
 - tools/tests/cpp/shop_rules_test.cpp: how many can be bought or sold, the buttons (shop_rules.h).
 - tools/tests/cpp/index_rules_test.cpp: who is listed, the letters and the teams, what is new, the search (index_rules.h).
 - tools/tests/cpp/blog_rules_test.cpp: the cursor, the posts not read (blog_rules.h).
+- tools/tests/cpp/relations_rules_test.cpp: the tree and its links, who can join, the buttons (relations_rules.h).
 """
 import subprocess
 import sys
@@ -20,7 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_native_team import ROOT, SRC, compiler
 
-PAGES = ("items", "equipment", "formation", "techniques", "shop", "index", "blog", "records", "binder", "bracket", "save", "shirts", "friendly")
+PAGES = ("items", "equipment", "formation", "techniques", "shop", "index", "blog", "records", "binder", "bracket", "save", "relations", "shirts", "friendly")
 NO_RULES = ("records", "bracket", "shirts", "friendly")  # nothing to choose there
 FLAGS = ["-std=c++20", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "runtime" / "include"), "-I", str(SRC)]
 

@@ -20,11 +20,16 @@ inline const Kind* of_state(uint32_t state) {
     return nullptr;
 }
 
-// The display is drawn in these states; the DS's own screens stay in the others (goals, penalties, half time...).
+// The whole display is drawn in these states. In the others of the play screen, only the score and the map while the DS has
+// its board; nothing in a goal's replay.
 inline bool shown(uint32_t state) { return state == 4 || of_state(state); }
 
 // The play screen begins (0 to 2), or gives way to a duel's scene or to the time-out.
 inline bool passing(uint32_t state) { return state <= 2 || state == 5 || state == 0x66; }
+
+// After a goal: its replay, then the game's two buttons (go on, see it again).
+inline bool replay(uint32_t state) { return state == 0x3C || state == 0x3D; }
+constexpr uint32_t kPenalty = 0xF;
 
 // 1 wind, 2 wood, 3 fire, 4 earth: wind over earth over fire over wood over wind.
 inline bool beats(int a, int b) { return a >= 1 && a <= 4 && b == (a == 1 ? 4 : a - 1); }

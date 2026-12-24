@@ -1,9 +1,10 @@
 """The "Formation" page against the cartridge's screen (runtime/src/native_formation.cpp): the same swaps, formations and
 key players on both, each in its own way (the arrows and the buttons there, the page's areas here), then the game's
-memory compared. The menu's "Match". Needs a game built from your own cartridge and a savestate of the field;
+memory compared. The menu's "Match"; with --team, "Challenge" or the first wireless team. Needs a game built from your own cartridge and a savestate of the field;
 nothing of the game is written to the repository.
 
     python3 tools/bot/formation_compare.py play EXE WORKDIR SAV STATE FILES OUT [--native] [--seeds 0-19] [--changes 12]
+                                          [--team match|challenge|wireless]
     python3 tools/bot/formation_compare.py diff OUT_DS OUT_PAGE
 
 FILES: the cartridge's extracted files (build/extract-<game>/retail/files).
@@ -21,7 +22,9 @@ from inventory_compare import Hand, Lost, keep, roster, tables, u16
 
 FORMATION, INVENTORY = 0x5A, 0x8D
 OPTION, SHAPES, PICK, SET, MENU = 0x40, 0x38, 0x100, 0x200, 0x180  # areas
-KIND = 14
+# For each team of the menu: its line, its formations' kind, where they are in the team and the players' places in theirs.
+TEAMS = {"match": (0, 14, 0x22, 0xB7), "challenge": (1, 17, 0x24, 0xBD), "wireless": (2, 14, 0x3E, 0xC5)}
+TEAM = "match"
 UP, DOWN, LEFT, RIGHT = "UP", "DOWN", "LEFT", "RIGHT"
 
 
@@ -34,16 +37,17 @@ class Pitch(Hand):
     def look(self):
         super().look()
         self.at = [0] * 16
-        for i in range(16):
+        for i in range(0x84 if TEAM == "wireless" else 16):
             e = team.u32(self.g, roster() + 0x81F0 + 4 * i)
-            spot = self.g.read(e + 0xB7, 1)[0] if e else 0
+            spot = self.g.read(e + TEAMS[TEAM][3], 1)[0] if e else 0
             if 0 < spot <= 16 and self.g.read(e + 0xF0, 1)[0] & 1: self.at[spot - 1] = u16(self.g.read(e + 0x42, 2), 0)
-        self.shapes = [i for i in range(1024) if self.bag[i] and self.kind[i] == KIND]
+        self.shapes = [i for i in range(1024) if self.bag[i] and self.kind[i] == TEAMS[TEAM][1]]
 
     def open(self):
         self.tap("X", 90)
         for _ in range(team.GAME.formation_line): self.tap(DOWN, 20)
         self.tap("A", 60)
+        for _ in range(TEAMS[TEAM][0]): self.tap(DOWN, 20)
         self.tap("A", 100)
         self.until(lambda: self.scene() == (FORMATION,) * 2, "the screen did not open")
         for _ in range(60): self.g.step()
@@ -63,7 +67,7 @@ class Cartridge(Pitch):
     def mode(self, *which): self.until(lambda: self.now() in which, f"mode {self.now()}, not {which}", 120)
 
     def go(self, to):  # by the arrows of the formation's own table: up, down, left, right
-        row = 96 * u16(self.g.read(tables() + 0x17C + 0x22, 2), 0) + 32
+        row = 96 * u16(self.g.read(tables() + 0x17C + TEAMS[TEAM][2], 2), 0) + 32
         beside = lambda spot: self.places[row + 4 * (spot - 1):row + 4 * spot]
         for _ in range(30):
             now = self.word(self.at_place)
@@ -149,11 +153,19 @@ class Page(Pitch):
 def prepare(h, seed):
     r = random.Random(~seed)
     poke = lambda at, data: h.g.run(f"poke {at:x} {data.hex()}")
-    for i in range(1, 490):  # the 16 formations of the game; the ones after them are leftovers it cannot take
-        if h.kind[i] == KIND and not h.g.read(team.GAME.bag + i, 1)[0]: poke(team.GAME.bag + i, bytes([r.random() < 0.7]))
+    for i in range(1, 490 if TEAM != "challenge" else 1024):  # the 16 formations of the game; the ones after them are leftovers it cannot take
+        if h.kind[i] == TEAMS[TEAM][1] and not h.g.read(team.GAME.bag + i, 1)[0]: poke(team.GAME.bag + i, bytes([r.random() < 0.7]))
     for i in range(16 if seed % 2 else 0):
         e = team.u32(h.g, roster() + 0x81F0 + 4 * i)
-        if e: poke(e + 0xBA, (u16(h.g.read(e + 0xBA, 2), 0) & ~0x320 | r.choice((0, 0, 0, 0x20, 0x100, 0x200))).to_bytes(2, "little"))
+        if e and TEAM != "wireless": poke(e + 0xBA, (u16(h.g.read(e + 0xBA, 2), 0) & ~0x320 | r.choice((0, 0, 0, 0x20, 0x100, 0x200))).to_bytes(2, "little"))
+
+
+    if TEAM == "wireless":  # sixteen of the club, in an order of their own; IE2 takes them out of the save
+        people = [e for i in range(0x84) if (e := team.u32(h.g, roster() + 0x81F0 + 4 * i)) and h.g.read(e + 0xF0, 1)[0] & 1]
+        people = r.sample(people, min(16, len(people)))
+        uids = b"".join(h.g.read(e + 0x42, 2) for e in people) + bytes(32 - 2 * len(people))
+        poke(tables() + (0x34C + 32 * (3 if team.GAME is team.Ie2 else 2)), uids)
+        for i, e in enumerate(people): poke(e + 0xC5, bytes([i + 1]))
 
 
 def play(h, seed, count):
@@ -168,13 +180,14 @@ def play(h, seed, count):
         for _ in range(count):
             h.look()
             x = r.random()
+            if not any(h.at): raise Lost("nobody in this team")
             people = [i for i in range(16) if h.at[i]]
             if x < 0.65:
-                todo = ("swap", r.choice(people), r.choice(people if r.random() < 0.85 else range(16)))
+                todo = ("swap", r.choice(people), r.choice(people if r.random() < 0.85 or TEAM == "challenge" else range(16)))
                 if todo[1] != todo[2]: h.swap(*todo[1:])
             elif x < 0.88:
-                todo = ("formation", r.randrange(len(h.shapes)))
-                h.shape(todo[1])
+                todo = ("formation", r.randrange(max(1, len(h.shapes))))
+                if h.shapes: h.shape(todo[1])
             elif x > 0.94 and (two := [i for i in people if h.at[i] & 0xFFF in h.two_forms]):
                 todo = ("other form", r.choice(two))
                 h.other_form(todo[1])
@@ -190,5 +203,9 @@ def play(h, seed, count):
 
 
 if __name__ == "__main__":
+    if "--team" in sys.argv:
+        at = sys.argv.index("--team")
+        TEAM = sys.argv[at + 1]
+        del sys.argv[at:at + 2]
     inventory.play, inventory.Page, inventory.Cartridge, inventory.__doc__ = play, Page, Cartridge, __doc__
     sys.exit(inventory.main())

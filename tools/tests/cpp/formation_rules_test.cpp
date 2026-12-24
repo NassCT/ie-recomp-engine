@@ -55,6 +55,20 @@ int main() {
         g.free = true;
         CHECK(can_swap(g, 5, 12) && !locked(g, 12) && !can_swap(g, 5, 14));
     }
+    {  // a challenge: four on the pitch, no bench
+        Facts g = f;
+        g.pitch = 4;
+        CHECK(can_swap(g, 0, 3) && !can_swap(g, 0, 4) && !can_swap(g, 0, 12) && !has_place(g, 11));
+        for (int i = 0; i < 4; i++)
+            for (const int to : {beside(g, i, 1, 0), beside(g, i, -1, 0), beside(g, i, 0, 1), beside(g, i, 0, -1)}) CHECK(to < 4);
+        Page p;
+        p.place = 12;
+        keep_in_range(p, g);
+        CHECK(p.place == 0 && !click(p, g, kFormPick + 6).sound);
+        g.screens_open = false;  // nor the inventory's screens, for the wireless team
+        set(p, FormMode::Options), p.option = 3;
+        CHECK(confirm(p, g).leave == Leave::No);
+    }
     {  // the arrows: to the attack on the right, then the bench; nothing is out of reach
         CHECK(beside(f, 0, 1, 0) == 2 || beside(f, 0, 1, 0) == 3);
         CHECK(beside(f, 9, 1, 0) >= kFormEleven && beside(f, 13, -1, 0) < kFormEleven && beside(f, 0, -1, 0) == 0);

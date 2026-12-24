@@ -4,11 +4,10 @@
 #include <ntr/native_save.h>
 
 #include <algorithm>
-#include <cstring>
 
-#include "game_text.h"
 #include "native_game.h"
 #include "save_rules.h"
+#include "save_summary.h"
 
 namespace ntr {
 
@@ -36,20 +35,16 @@ constexpr int32_t kNoSave = -127;  // of kSummary
 bool g_other_state = false;                 // one was loaded: the save is read again, nothing is being written
 uint64_t g_written = 0, g_refused = 0;      // the file's writes before this one
 
-// The summary, docs/modding/IE2-SAVE.md from its offset 0x40.
-enum : size_t { kFrames = 0x10, kChapter = 0x14, kLevel = 0x15, kClub = 0x17, kPlayer = 0x1C, kPlayerSize = 24, kTeam = 0x34, kTeamSize = 16, kFaces = 0x58 };
-struct Summary {
-    uint8_t bytes[0x80];
-    explicit Summary(const save::Page& p) { std::memcpy(bytes, p.summary, sizeof bytes); }
-    uint32_t frames() const { return uint32_t(bytes[kFrames]) | uint32_t(bytes[kFrames + 1]) << 8 | uint32_t(bytes[kFrames + 2]) << 16 | uint32_t(bytes[kFrames + 3]) << 24; }
-    std::string player() const { return game_text(bytes + kPlayer, kPlayerSize); }
-    std::string team() const { return game_text(bytes + kTeam, kTeamSize); }
-};
+using save::Summary;
+
+void face(int uid, uint32_t shirt, TeamPlayer& out) {
+    if (const int unit = unit_of(uid)) unit_player(*cartridge_unit(unit), shirt, out);
+}
 
 bool another(const Summary& s) { return s.player() != state().player_name(); }
 bool further(const save::Page& p) {
     if (!p.any) return p.damaged != 0;
-    const Summary s(p);
+    const Summary s(p.summary);
     return s.frames() > state().play_frames() || another(s);
 }
 
@@ -124,6 +119,13 @@ void off(const Game& game) {  // a save under way ends before the DS screen come
 
 }  // namespace
 
+void native::summary_card(const Summary& s, uint32_t shirt, SaveCard& out) {
+    out.player = s.player(), out.team = s.team();
+    out.chapter = s.chapter(), out.level = s.level(), out.members = s.members();
+    save::time_played(out, s.frames());
+    for (int i = 0; i < kSaveFaces; i++) face(s.face(i), shirt, out.faces[i]);
+}
+
 const Page native::kSavePage = {kScene, wanted, frame, forget, off, true};
 
 bool native_save_view(SaveView& v) {
@@ -136,21 +138,14 @@ bool native_save_view(SaveView& v) {
     v.dark = darkness(p.frames, p.leaving);
     v.step = p.step;
     const uint32_t shirt = state().shirt(0).line, frames = state().play_frames();
-    auto time = [](SaveCard& card, uint32_t of) { card.hours = int(of / 216000), card.minutes = int(of / 3600 % 60); };
-    auto face = [&](int uid, TeamPlayer& out) {
-        if (const int unit = unit_of(uid)) unit_player(*cartridge_unit(unit), shirt, out);
-    };
     v.now.player = state().player_name(), v.now.team = state().team_name();
     v.now.chapter = state().chapter(), v.now.level = p.level, v.now.members = p.members;
-    time(v.now, frames);
-    for (int i = 0; i < kSaveFaces; i++) face(p.walking[i], v.now.faces[i]);
+    save::time_played(v.now, frames);
+    for (int i = 0; i < kSaveFaces; i++) face(p.walking[i], shirt, v.now.faces[i]);
     v.any = p.any != 0, v.damaged = p.damaged != 0;
     if (!v.any) return true;
-    const Summary s(p);
-    v.last.player = s.player(), v.last.team = s.team();
-    v.last.chapter = s.bytes[kChapter], v.last.level = s.bytes[kLevel], v.last.members = s.bytes[kClub];
-    time(v.last, s.frames());
-    for (size_t i = 0; i < size_t(kSaveFaces); i++) face(s.bytes[kFaces + 2 * i] | s.bytes[kFaces + 2 * i + 1] << 8, v.last.faces[i]);
+    const Summary s(p.summary);
+    summary_card(s, shirt, v.last);
     v.other = another(s);
     v.since = s.frames() > frames ? -1 : int((frames - s.frames()) / 3600);
     return true;

@@ -590,7 +590,7 @@ uint32_t press_routine(uint32_t screen) {
 
 // "Sortez votre stylet !": A counts as the end of a touch for the story's script.
 int script_buttons_before(IeHookCall* call, void*) {
-    if (g_screen == Screen::Stylus && (call->args[1] & kA)) reinterpret_cast<Cpu*>(call->cpu)->r[1] |= kTouched;
+    if (g_screen == Screen::Stylus && (native_announce_clicked() || (call->args[1] & kA))) reinterpret_cast<Cpu*>(call->cpu)->r[1] |= kTouched;
     return IE_HOOK_CONTINUE;
 }
 
@@ -1321,7 +1321,9 @@ int button_play_hints(ButtonHint* out, int max) {
     };
     switch (g_screen) {
         case Screen::Keyboard: hint("A", "Type"); break;
-        case Screen::Stylus: hint("A", "Continue"); break;
+        case Screen::Stylus:
+            if (!native_announce_waits()) hint("A", "Continue");
+            break;
         case Screen::Intro: hint("A", "Next"); hint("X", "Team info"); break;
         case Screen::Stats: hint("A", "Continue"); break;
         case Screen::Place:

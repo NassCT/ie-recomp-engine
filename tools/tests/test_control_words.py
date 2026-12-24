@@ -152,7 +152,7 @@ class ControlWordsCppTest(unittest.TestCase):
                 self.assertFalse([m for m in modded if "256x192" in m])
                 mixed = subprocess.run([str(self.exe), "--mixed", str(Path(self.tmp.name) / "0.bin")], capture_output=True,
                                        text=True, timeout=60, check=True).stdout.split()
-                self.assertEqual(mixed, ["0", "1", "0.25"])
+                self.assertEqual(mixed, ["0", "1", "0.25", "1.00", "dark"])
         self.assertGreater(seen, 10)
 
 

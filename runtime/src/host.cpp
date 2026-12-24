@@ -157,6 +157,7 @@
 #include <ntr/benchmark.h>
 #include <ntr/control_words.h>
 #include <ntr/dialogue_box.h>
+#include <ntr/field_map.h>
 #include <ntr/field_menu.h>
 #include <ntr/game_settings.h>
 #include <ntr/display_preview.h>
@@ -1304,6 +1305,12 @@ struct {
     SDL_FRect area{};                // the largest it was drawn in
     SDL_Texture* behind = nullptr;   // the box alone, while the game is stopped
 } g_dialogue;
+// The place and the objective beside the field's map (field_map.h).
+struct {
+    float shown = 0;                 // in the last picture, 0: not there
+    SDL_FRect at{};                  // the map's place then
+    SDL_Texture* behind = nullptr;   // while the game is stopped
+} g_map;
 
 // The loading card: from the start to the world, then from the world to the pitch of a match.
 bool card_over_game() { return g_boot.on && (g_boot.start.loading() || versus_opens()); }
@@ -1592,6 +1599,8 @@ void apply_native_screens() {
                         g_video.widescreen > 0 && !g_video.swap);
 }
 
+int overlay_main();  // below
+
 // The phone, the online game, a second window and a replay keep the game's own dialogue box and field menu, and without
 // a window there is nothing to draw ours on.
 void apply_dialogue_box(bool jumped) {
@@ -1599,6 +1608,7 @@ void apply_dialogue_box(bool jumped) {
     const bool ours = whole && !g_app.headless && g_video.renderer && !g_replay.active;
     dialogue_view_frame(ours, jumped);
     field_menu_frame(ours, whole, jumped);
+    field_map_frame(ours && g_video.overlay && overlay_main() == 1);
 }
 
 void restart_audio_queue();  // below
@@ -3809,13 +3819,14 @@ void draw_beside_band(int which, const SDL_FRect& r, float ox, float k) {
 
 void draw_dialogue_in(const SDL_FRect& area, bool live);  // below, with the overlays
 void draw_menu_button_in(const SDL_FRect& area, bool live);       // the same
+void draw_map_words(const SDL_FRect& map, float k, float shown, bool live);  // the same
 
 // Draws the layout with its logical origin at (ox, oy), scaled by k. When `with_stylus` is
 // true, the game runs: draws our dialogue box as it is now, and the gamepad stylus cursor over the active bottom screen in exact z-order (under
 // a top-screen PiP so the PiP cleanly occludes the cursor, and clipped to the bottom screen).
 void draw_layout(float ox, float oy, float k, bool with_stylus = false) {
     auto scaled = [&](const SDL_FRect& r) -> SDL_FRect { return {ox + r.x * k, oy + r.y * k, r.w * k, r.h * k}; };
-    if (with_stylus) g_dialogue.shown = false, g_dialogue.answers.clear(), g_dialogue.area = {}, g_button.shown = false, g_button.places.clear();
+    if (with_stylus) g_map.shown = 0, g_dialogue.shown = false, g_dialogue.answers.clear(), g_dialogue.area = {}, g_button.shown = false, g_button.places.clear();
     auto place = [&](int slot, int which, const SDL_FRect& r) {
         draw_one(slot, which, scaled(r));
         if (which == 1) {
@@ -3855,7 +3866,10 @@ void draw_layout(float ox, float oy, float k, bool with_stylus = false) {
         const bool menu = g_page.menu || g_under_tabs;  // ours says more than the small screen under it
         const float shown = g_match.shown || menu ? 0 : big == 1 ? g_small.shown() : 1;
         if (g_video.overlay && shown < 1) {
-            if (shown > 0 && screen_rect(small, r)) draw_small_fading(small, scaled(r), shown);
+            if (shown > 0 && screen_rect(small, r)) {
+                draw_small_fading(small, scaled(r), shown);
+                if (small == 0) draw_map_words(scaled(r), k, shown, with_stylus);
+            }
         } else if (screen_rect(small, r)) {  // a thin dark frame sets it apart from the large one
             const float edge = small_edge(r) * k;
             const SDL_FRect frame = {ox + r.x * k - edge, oy + r.y * k - edge, r.w * k + 2 * edge, r.h * k + 2 * edge};
@@ -3863,6 +3877,7 @@ void draw_layout(float ox, float oy, float k, bool with_stylus = false) {
             SDL_RenderFillRect(g_video.renderer, &frame);
             place(small, small, r);
             if (with_stylus && small == 1) draw_stylus_cursor_in(g_video.renderer, scaled(r));
+            if (small == 0) draw_map_words(scaled(r), k, 1, with_stylus);
         }
         return;
     }
@@ -3994,10 +4009,14 @@ void small_screen_tick(const uint32_t* pixels, size_t count) {
         const small_screen::Rect big =
             beside_small(fit_rect(overlay_main_area(w, h), screen_aspect(1)), drawn(home), w, h);
         const float unit = big.h / kScreenHeight;
+        // The place and the objective, over it in the lower half of the window (field_map.h).
+        FieldMapView map;
+        const float words = field_map_view(map) ? ui::map_words_height() * h / 720 : 0;
+        const bool low = home.y + home.h / 2 > h / 2;
         const auto hides = [&](const small_screen::Rect& at) {  // what is there would be under the small screen
             if (at.x >= home.x + home.w || at.x + at.w <= home.x) return false;
             seen.limit = seen.limit > 0 ? std::min(seen.limit, at.y) : at.y;
-            return small_screen::overlap(at, home);
+            return small_screen::overlap(at, low ? small_screen::Rect{home.x, home.y - words, home.w, home.h + words} : home);
         };
         const auto under = [&](const game::State::Box& b) {
             return hides({big.x + float(b.x0 + g_video.margin[1]) * unit, big.y + float(b.y0) * unit, float(b.x1 - b.x0) * unit,
@@ -4013,6 +4032,7 @@ void small_screen_tick(const uint32_t* pixels, size_t count) {
                 if (hides(plain(answer))) seen.covers = automatic = true;
         }
         if (menu && under(kFieldMenuTotals)) seen.covers = true;
+        if (seen.covers) seen.limit = std::max(1.0f, seen.limit - words);  // raised, it has them below it
         seen.goes_on = talk.open || menu || shown.scene;
         game::State::Box commands;
         if (button_play_commands(commands.x0, commands.y0, commands.x1, commands.y1) && under(commands)) seen.covers = true;
@@ -6944,7 +6964,7 @@ bool page_event(const SDL_Event& ev) {
 }
 
 // What each page shows: one line per page here, in read_page and in show_page.
-using PageView = std::variant<std::monostate, TeamView, ItemsView, EquipView, TechView, ShopView, FormationView, PrematchView, IndexView, BlogView, RecordsView, BinderView, BracketView, SaveView, ShirtsView, FriendlyView, NameView, HelpView, FieldMenuView>;
+using PageView = std::variant<std::monostate, TeamView, ItemsView, EquipView, TechView, ShopView, FormationView, PrematchView, AnnounceView, StatsView, GainsView, IndexView, BlogView, RecordsView, BinderView, BracketView, SaveView, RelationsView, ShirtsView, FriendlyView, NameView, TitleView, TravelView, HelpView, FieldMenuView>;
 
 bool read_page(PageView& view) {
     if (native_team_view(view.emplace<TeamView>())) return true;
@@ -6954,6 +6974,9 @@ bool read_page(PageView& view) {
     if (native_shop_view(view.emplace<ShopView>())) return true;
     if (native_formation_view(view.emplace<FormationView>())) return true;
     if (native_prematch_view(view.emplace<PrematchView>())) return true;
+    if (native_announce_view(view.emplace<AnnounceView>())) return true;
+    if (native_stats_view(view.emplace<StatsView>())) return true;
+    if (native_gains_view(view.emplace<GainsView>())) return true;
     if (native_index_view(view.emplace<IndexView>())) return true;
     if (native_blog_view(view.emplace<BlogView>())) return true;
     if (native_records_view(view.emplace<RecordsView>())) return true;
@@ -6961,9 +6984,12 @@ bool read_page(PageView& view) {
     if (native_binder_view(view.emplace<BinderView>())) return true;
     if (native_bracket_view(view.emplace<BracketView>())) return true;
     if (native_save_view(view.emplace<SaveView>())) return true;
+    if (native_relations_view(view.emplace<RelationsView>())) return true;
     if (native_shirts_view(view.emplace<ShirtsView>())) return true;
     if (native_friendly_view(view.emplace<FriendlyView>())) return true;
     if (native_name_view(view.emplace<NameView>())) return true;
+    if (native_title_view(view.emplace<TitleView>())) return true;
+    if (native_travel_view(view.emplace<TravelView>())) return true;
     FieldMenuView& menu = view.emplace<FieldMenuView>();
     return field_menu_view(menu) && menu.open;
 }
@@ -6978,6 +7004,9 @@ int show_page(const PageView& view) {
     if (const ShopView* shop = std::get_if<ShopView>(&view)) return ui::shop_page(g_app.config, g_video.renderer, *shop, g_page.mouse);
     if (const FormationView* shape = std::get_if<FormationView>(&view)) return ui::formation_page(g_app.config, g_video.renderer, *shape, g_page.mouse);
     if (const PrematchView* teams = std::get_if<PrematchView>(&view)) return ui::prematch_page(g_app.config, g_video.renderer, *teams, g_page.mouse);
+    if (const AnnounceView* announce = std::get_if<AnnounceView>(&view)) return ui::announce_page(g_app.config, *announce, g_page.mouse);
+    if (const StatsView* stats = std::get_if<StatsView>(&view)) return ui::stats_page(g_app.config, g_video.renderer, *stats, g_page.mouse);
+    if (const GainsView* gains = std::get_if<GainsView>(&view)) return ui::gains_page(g_app.config, g_video.renderer, *gains, g_page.mouse);
     if (const IndexView* index = std::get_if<IndexView>(&view)) return ui::index_page(g_app.config, g_video.renderer, *index, g_page.mouse);
     if (const BlogView* blog = std::get_if<BlogView>(&view)) return ui::blog_page(g_app.config, g_video.renderer, *blog, g_page.mouse);
     if (const HelpView* help = std::get_if<HelpView>(&view)) return ui::help_page(g_app.config, g_video.renderer, *help, g_page.mouse);
@@ -6985,8 +7014,11 @@ int show_page(const PageView& view) {
     if (const BinderView* binder = std::get_if<BinderView>(&view)) return ui::binder_page(g_app.config, g_video.renderer, *binder, g_page.mouse);
     if (const BracketView* bracket = std::get_if<BracketView>(&view)) return ui::bracket_page(g_app.config, g_video.renderer, *bracket, g_page.mouse);
     if (const SaveView* save = std::get_if<SaveView>(&view)) return ui::save_page(g_app.config, g_video.renderer, *save, g_page.mouse);
+    if (const RelationsView* relations = std::get_if<RelationsView>(&view)) return ui::relations_page(g_app.config, g_video.renderer, *relations, g_page.mouse);
     if (const FriendlyView* friendly = std::get_if<FriendlyView>(&view)) return ui::friendly_page(g_app.config, g_video.renderer, *friendly, g_page.mouse);
     if (const NameView* name = std::get_if<NameView>(&view)) return ui::name_page(g_app.config, g_video.renderer, *name, g_page.mouse);
+    if (const TitleView* title = std::get_if<TitleView>(&view)) return ui::title_page(g_app.config, g_video.renderer, *title, g_page.mouse);
+    if (const TravelView* travel = std::get_if<TravelView>(&view)) return ui::travel_page(g_app.config, g_video.renderer, *travel, g_page.mouse);
     if (const ShirtsView* shirts = std::get_if<ShirtsView>(&view)) {
         ShirtsView shown = *shirts;
         shown.scene = screen_source(1);
@@ -7072,6 +7104,30 @@ void draw_menu_button_in(const SDL_FRect& area, bool live) {
     SDL_RenderTexture(r, g_button.picture, &g_button.part, &at);
 }
 
+// The place and the objective, beside the map in the small screen. As the dialogue's, a picture of them is kept for when
+// the game is stopped (keep_overlays).
+void draw_map_words(const SDL_FRect& map, float k, float shown, bool live) {
+    if (!live) {
+        // The picture is the window's, the map it was made for may now be drawn at another size.
+        float w = 0, h = 0;
+        if (!g_map.behind || g_map.at.w <= 0 || !SDL_GetTextureSize(g_map.behind, &w, &h)) return;
+        const float s = map.w / g_map.at.w;
+        const SDL_FRect all = {map.x - g_map.at.x * s, map.y - g_map.at.y * s, w * s, h * s};
+        SDL_RenderTexture(g_video.renderer, g_map.behind, nullptr, &all);
+        return;
+    }
+    if (g_map.behind) SDL_DestroyTexture(std::exchange(g_map.behind, nullptr));
+    FieldMapView view;
+    if (g_app.headless || !field_map_view(view)) return;
+    int w = 0, h = 0;
+    logical_size(w, h);
+    ensure_ui();
+    ui::begin_overlay_frame(g_video.renderer);
+    ui::field_map(g_app.config, view, map, {float(w) * k, float(h) * k}, shown);
+    ui::end_overlay_frame(g_video.renderer);
+    g_map.shown = shown, g_map.at = map;
+}
+
 // Our dialogue box over a copy of the bottom screen, in `area`. Drawing it takes a frame of the interface, which the
 // menus need for their own clicks and keys: while the game is stopped, the picture kept then is shown (keep_dialogue).
 void draw_dialogue_in(const SDL_FRect& area, bool live) {
@@ -7091,30 +7147,45 @@ void draw_dialogue_in(const SDL_FRect& area, bool live) {
     if (area.w > g_dialogue.area.w) g_dialogue.area = area;
 }
 
+// What `draw` draws with a frame of the interface, on a clear picture.
+template <class Draw>
+SDL_Texture* interface_picture(int w, int h, const Draw& draw) {
+    SDL_Renderer* r = g_video.renderer;
+    SDL_Texture* const picture = w >= 1 && h >= 1 ? SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, w, h) : nullptr;
+    if (!picture) return nullptr;
+    SDL_Texture* const before = SDL_GetRenderTarget(r);
+    SDL_SetRenderTarget(r, picture);
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 0);
+    SDL_RenderClear(r);
+    ensure_ui();
+    ui::begin_overlay_frame(r);
+    draw();
+    ui::end_overlay_frame(r);
+    SDL_SetRenderTarget(r, before);
+    SDL_SetTextureBlendMode(picture, SDL_BLENDMODE_BLEND_PREMULTIPLIED);  // what was blended over nothing
+    return picture;
+}
+
 // Taken when the game stops, for the pause and its menu, and for a screenshot.
 void keep_dialogue() {
     if (g_dialogue.behind) SDL_DestroyTexture(std::exchange(g_dialogue.behind, nullptr));
     DialogueView view;
     int w = 0, h = 0, lw = 0, lh = 0;
     logical_size(lw, lh);
-    SDL_Renderer* r = g_video.renderer;
-    if (!g_dialogue.shown || g_app.headless || !SDL_GetRenderOutputSize(r, &w, &h) || lw <= 0 || lh <= 0 || !dialogue_view(view)) return;
+    if (!g_dialogue.shown || g_app.headless || !SDL_GetRenderOutputSize(g_video.renderer, &w, &h) || lw <= 0 || lh <= 0 || !dialogue_view(view)) return;
     const float k = std::min(float(w) / float(lw), float(h) / float(lh));
     const SDL_FRect area = {0, 0, std::floor(g_dialogue.area.w * k), std::floor(g_dialogue.area.h * k)};
-    SDL_Texture* picture = area.w >= 1 && area.h >= 1 ? SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, int(area.w), int(area.h)) : nullptr;
-    if (!picture) return;
-    SDL_Texture* const before = SDL_GetRenderTarget(r);
     std::vector<SDL_FRect> answers;
-    SDL_SetRenderTarget(r, picture);
-    SDL_SetRenderDrawColor(r, 0, 0, 0, 0);
-    SDL_RenderClear(r);
-    ensure_ui();
-    ui::begin_overlay_frame(r);
-    ui::dialogue_box(g_app.config, r, view, area, answers);
-    ui::end_overlay_frame(r);
-    SDL_SetRenderTarget(r, before);
-    SDL_SetTextureBlendMode(picture, SDL_BLENDMODE_BLEND_PREMULTIPLIED);  // what was blended over nothing
-    g_dialogue.behind = picture;
+    g_dialogue.behind = interface_picture(int(area.w), int(area.h), [&] { ui::dialogue_box(g_app.config, g_video.renderer, view, area, answers); });
+}
+void keep_overlays() {
+    keep_dialogue();
+    if (g_map.behind) SDL_DestroyTexture(std::exchange(g_map.behind, nullptr));
+    FieldMapView view;
+    int w = 0, h = 0;
+    logical_size(w, h);
+    if (g_map.shown <= 0 || g_app.headless || !field_map_view(view)) return;
+    g_map.behind = interface_picture(w, h, [&] { ui::field_map(g_app.config, view, g_map.at, {float(w), float(h)}, g_map.shown); });
 }
 
 // The game's screens on a picture of w x h, as large as they fit.
@@ -7262,6 +7333,7 @@ void draw_match_hud() {
         view.ball_y = place.y + view.ball_y * place.h / kScreenHeight;
         const float margin = float(std::max(0, g_video.margin[1])), sx = place.w / columns, sy = place.h / kScreenHeight;
         for (MatchTag& t : view.tags) t.x = place.x + (t.x + margin) * sx, t.y = place.y + t.y * sy;
+        view.says.x = place.x + (view.says.x + margin) * sx, view.says.y = place.y + view.says.y * sy;
         std::erase_if(view.tags, [&](const MatchTag& t) { return t.x < place.x || t.x > place.x + place.w; });
         for (MatchButton& b : view.buttons) {
             b.x0 = place.x + (b.x0 + margin) * sx, b.x1 = place.x + (b.x1 + margin) * sx;
@@ -7328,7 +7400,7 @@ void keep_page(bool with_menu = true) {  // the game's own menu is not behind th
     g_page.behind = g_page.menu && !with_menu ? nullptr : page_picture(w, h);
     if (g_match.behind) SDL_DestroyTexture(g_match.behind);
     g_match.behind = match_picture(false);
-    keep_dialogue();
+    keep_overlays();
 }
 
 bool draw_kept_page() {
@@ -9576,6 +9648,7 @@ void after_savestate() {
         button_play_take(0);  // a command taken before the load is not pressed after it
         native_pages_forget();
         native_prematch_forget();
+        native_gains_forget();
         lose_page_mouse();
         g_small.restart();
         // The game jumped elsewhere: queued sound would play over it, and the recording can no

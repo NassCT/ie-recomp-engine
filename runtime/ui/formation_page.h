@@ -18,7 +18,8 @@ ImVec2 form_at(ImVec2 lo, ImVec2 hi, FormSpot s) { return ImVec2(lo.x + (hi.x - 
 void form_small(ImDrawList* dl, ImVec2 lo, ImVec2 hi, const FormSpot (&at)[kFormEleven], ImU32 edge, ImU32 dot) {
     dl->AddRect(lo, hi, edge, U(4), 0, U(1.5f));
     const float mx = (hi.x - lo.x) * 0.12f, my = (hi.y - lo.y) * 0.14f;
-    for (const FormSpot& s : at) dl->AddCircleFilled(form_at(ImVec2(lo.x + mx, lo.y + my), ImVec2(hi.x - mx, hi.y - my), s), U(3), dot);
+    for (const FormSpot& s : at)
+        if (s.x >= 0) dl->AddCircleFilled(form_at(ImVec2(lo.x + mx, lo.y + my), ImVec2(hi.x - mx, hi.y - my), s), U(3), dot);
 }
 
 // A formation's name goes on several lines, never in the middle of a word.
@@ -121,6 +122,7 @@ int formation_page(Config& config, SDL_Renderer* renderer, const FormationView& 
     team_stadium(dl, f.W, top, bottom, fit);
     float x = x0 + kit_text(dl, g_fonts.heavy, 40, x0, 46 * fit, kTheme.title, L("Formation"), f.cw * 0.3f) + U(28);
     if (v.ready) {
+        if (!v.team.empty()) x += kit_text(dl, g_fonts.heavy, 24, x, 46 * fit, kTheme.title, v.team.c_str(), f.cw * 0.2f) + U(18);
         const bool free = v.mode == FormMode::Team || v.mode == FormMode::Shapes;
         const float cy = 46 * fit;
         x += kit_text(dl, g_fonts.heavy, 24, x, cy, kTheme.accent, v.name.c_str(), (x1 - x) * 0.4f) + U(18);
@@ -136,13 +138,15 @@ int formation_page(Config& config, SDL_Renderer* renderer, const FormationView& 
         std::copy(std::begin(v.players), std::end(v.players), team.team);
         team.place = v.mode == FormMode::Shapes ? -1 : v.place, team.carried = v.carried, team.dragged = v.dragged;
         std::copy(std::begin(v.swapped), std::end(v.swapped), team.swapped), team.fresh = v.moved;
-        const float bench_w = 178 * fit, bench_x = x1 - bench_w, plate_h = 44 * fit;
+        const bool bench = v.pitch == kFormEleven;
+        const float bench_w = bench ? 178 * fit : 0, bench_x = x1 - bench_w, plate_h = 44 * fit;
         const float plate = std::min(152 * fit, (bench_x - x0) / 4.6f);
         const team::PitchBox box = {x0 + plate * 0.62f + (f.cw > 1100 * fit ? 34 * fit : 0), bench_x - plate * 0.5f - 24 * fit, top + 40 * fit, bottom - 62 * fit, plate + 14 * fit, plate_h + 13 * fit};
         const auto spots = team::lay_pitch(v.next, box);
         if (v.changes) {
             const auto before = team::lay_pitch(v.now, box);
             for (size_t i = 0; i < spots.size(); i++) {
+                if (int(i) >= v.pitch) break;
                 const ImVec2 from(before[i].x, before[i].y), to(spots[i].x, spots[i].y);
                 if (std::hypot(from.x - to.x, from.y - to.y) < U(6)) continue;
                 form_trace(dl, from, to);
@@ -153,19 +157,23 @@ int formation_page(Config& config, SDL_Renderer* renderer, const FormationView& 
         for (int i = 0; i < kFormEleven; i++) order[size_t(i)] = i;
         std::sort(order.begin(), order.end(), [&](int a, int b) { return spots[size_t(a)].y < spots[size_t(b)].y; });
         for (const int i : order) {
+            if (i >= v.pitch) continue;
             const team::PitchSpot& at = spots[size_t(i)];
             const ImVec2 lo(std::floor(at.x - plate / 2), std::floor(at.y - plate_h / 2));
             form_card(dl, renderer, v, team, i, lo, ImVec2(lo.x + plate, lo.y + plate_h));
         }
-        team_strengths(dl, spots, v.strength, v.strength_after, plate, bottom, fit);
-        const ImVec2 bench_lo(bench_x, top + 6 * fit), bench_hi(x1, bottom - 6 * fit);
-        theme_panel(dl, bench_lo, bench_hi, kTheme.round_line);
-        team_heading(dl, "shirt", L("Bench"), bench_x + 12 * fit, bench_lo.y + 18 * fit, bench_w - 24 * fit);
-        const float each = (bench_hi.y - bench_lo.y - 48 * fit) / float(kFormPlaces - kFormEleven);
-        for (int i = kFormEleven; i < kFormPlaces; i++) {
-            const float cy = bench_lo.y + 40 * fit + each * (float(i - kFormEleven) + 0.5f);
-            form_card(dl, renderer, v, team, i, ImVec2(bench_x + 10 * fit, cy - 20.5f * fit), ImVec2(x1 - 10 * fit, cy + 20.5f * fit));
+        if (!v.nobody) team_strengths(dl, spots, v.strength, v.strength_after, plate, bottom, fit);
+        if (bench) {
+            const ImVec2 bench_lo(bench_x, top + 6 * fit), bench_hi(x1, bottom - 6 * fit);
+            theme_panel(dl, bench_lo, bench_hi, kTheme.round_line);
+            team_heading(dl, "shirt", L("Bench"), bench_x + 12 * fit, bench_lo.y + 18 * fit, bench_w - 24 * fit);
+            const float each = (bench_hi.y - bench_lo.y - 48 * fit) / float(kFormPlaces - kFormEleven);
+            for (int i = kFormEleven; i < kFormPlaces; i++) {
+                const float cy = bench_lo.y + 40 * fit + each * (float(i - kFormEleven) + 0.5f);
+                form_card(dl, renderer, v, team, i, ImVec2(bench_x + 10 * fit, cy - 20.5f * fit), ImVec2(x1 - 10 * fit, cy + 20.5f * fit));
+            }
         }
+        if (v.nobody) kit_text(dl, g_fonts.bold, 20, x0, bottom - 34 * fit, kTheme.title, L("Nobody chosen yet"), bench_x - x0 - U(20), 0.5f);
 
         // The club's formations.
         const float list = bottom + 18 * fit, end = f.H - 58 * fit, gap = 8 * fit;
@@ -211,7 +219,7 @@ int formation_page(Config& config, SDL_Renderer* renderer, const FormationView& 
             case FormMode::Options: {
                 f.action("b", L("Back"), kFormBack, true);
                 const char* const options[kFormOptions] = {L("Formations"), L("Key player"), L("Equipment"), L("Techniques"), L("Items"), L("Players")};
-                const bool can[kFormOptions] = {v.count > 0, who.uid != 0, true, true, true, v.can_players};
+                const bool can[kFormOptions] = {v.count > 0, who.uid != 0, v.can_screens, v.can_screens, v.can_screens, v.can_players};
                 const int before = g_kit.clicked;
                 kit_menu(dl, who.uid ? who.name.c_str() : L("Formation"), options, v.options, v.option, kFormOption, can, ImVec2((x0 + x1) / 2, (top + bottom) / 2));
                 if ((mouse.clicked || mouse.menu) && before < 0 && g_kit.clicked < 0) g_kit.clicked = kFormBack;
@@ -219,7 +227,7 @@ int formation_page(Config& config, SDL_Renderer* renderer, const FormationView& 
             }
         }
         const char* const says = v.refused ? L("This team cannot play like this.")
-                                 : v.mode == FormMode::Team && !f.gamepad ? L("Drag a player onto another to swap them.") : "";
+                                 : v.mode == FormMode::Team && !f.gamepad && !v.nobody ? L("Drag a player onto another to swap them.") : "";
         if (v.refused || text_size(g_fonts.text, 15, says).x <= f.right - x0)  // the hint goes when the keys take its place
             kit_text(dl, g_fonts.text, 15, x0, f.H - 30 * fit, v.refused ? kTheme.less : kTheme.soft, says, f.right - x0);
     }

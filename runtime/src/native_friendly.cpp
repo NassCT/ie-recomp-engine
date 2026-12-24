@@ -70,6 +70,20 @@ void choose(const Game& game, uint32_t scene, uint32_t spot) {
     if (rd8(scene + kTreeSpot) == spot && rd32(scene + kTreeScreen) != uint32_t(l->u8(1))) game(kScroll, {scene, uint32_t(l->u8(1)), 0});
 }
 
+// The tree opens on its start, where there is nothing to do: on the first team not beaten yet instead.
+void leave_start(const Game& game, uint32_t scene) {
+    const std::optional<Line> here = spot_line(rd8(scene + kTreeSpot));
+    if (!here || here->u8(0) != 0 || rd32(scene + kTreeMode)) return;
+    std::optional<uint32_t> to;
+    for (uint32_t i = 0; i < kSpots; i++) {
+        const std::optional<Line> l = spot_line(i);
+        if (!l || l->u8(0) != 1 || !in_set(kKnown, i) || !in_set(kOpen, i)) continue;
+        if (word_of(*l) >> 5 == 0) return choose(game, scene, i);
+        if (!to) to = i;
+    }
+    if (to) choose(game, scene, *to);
+}
+
 uint16_t tree_keys(const Game& game, uint32_t scene, uint16_t pressed, int area) {
     using enum team::Key;
     const uint32_t mode = rd32(scene + kTreeMode);
@@ -150,6 +164,7 @@ uint16_t native::friendly_frame(const Game& game, uint16_t pressed, int area) {
     }
     g_leaving = 0;
     g_frames = std::min(g_frames + 1, int(kFadeFrames));
+    if (first && g_frames == 1) leave_start(game, first);
     return first ? tree_keys(game, first, pressed, area) : choice_keys(game, second, pressed, area);
 }
 

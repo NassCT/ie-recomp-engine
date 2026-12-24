@@ -67,6 +67,9 @@ bool field_menu_settings_asked();  // the line of the settings was chosen: the p
 bool field_menu_view(FieldMenuView& out);
 // What the cartridge calls its points: 0 the motivation, 1 the friendship.
 std::string points_word(int which);
+// Of its three teams to place, as its menu calls them: the challenge's, then the wireless ones.
+std::string challenge_word();
+std::string multiplayer_word(int which);
 
 // A click on a line: the lines that lead to it, the main list's first. An empty path: back.
 constexpr int kFieldMenuArea = 0x200000, kFieldMenuAreas = 0x1000;  // past those of the other pages, letters included (native_team.h)

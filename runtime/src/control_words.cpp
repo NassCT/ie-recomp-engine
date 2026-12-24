@@ -90,6 +90,7 @@ struct Screen {
     uint16_t plain[kW * kH] = {};                      // the same without the mixes between layers
     uint8_t weight[kW * kH] = {}, weight_before[kW * kH] = {};
     bool mixed = false;                                // one of them at least in this frame
+    uint8_t dimmed[kH] = {}, dimmed_before[kH] = {};   // of 16, by line: a fade made by the engine's effects
     uint16_t bright = 0;
     std::vector<ControlMark> found;
 };
@@ -200,7 +201,7 @@ void control_marks_in(const uint16_t* px, std::vector<ControlMark>& out) {
 }
 
 void control_words_line(bool engine_a, uint32_t line, const uint16_t* pixels, const uint16_t* plain, const uint8_t* weight,
-                        uint16_t master_bright) {
+                        uint16_t master_bright, uint8_t dimmed) {
     Screen& s = g_screens[engine_a ? 0 : 1];
     if (line == 0) s.mixed = false;
     uint16_t* now = s.now + line * kW;
@@ -213,6 +214,7 @@ void control_words_line(bool engine_a, uint32_t line, const uint16_t* pixels, co
         std::memcpy(s.plain + line * kW, now, kW * sizeof *now);
         std::memset(s.weight + line * kW, 16, kW);
     }
+    s.dimmed[line] = dimmed;
     s.bright = master_bright;
 }
 
@@ -223,13 +225,25 @@ void control_words_vblank(bool a_on_top) {
         std::vector<ControlMark>& out = g_marks[(i == 0) == a_on_top ? 0 : 1];
         out.clear();
         if (!on) continue;
-        if (std::memcmp(s.now, s.before, sizeof s.now) != 0 || std::memcmp(s.weight, s.weight_before, sizeof s.weight) != 0) {
+        if (std::memcmp(s.now, s.before, sizeof s.now) != 0 || std::memcmp(s.weight, s.weight_before, sizeof s.weight) != 0 ||
+            std::memcmp(s.dimmed, s.dimmed_before, sizeof s.dimmed) != 0) {
             std::memcpy(s.before, s.now, sizeof s.now);
             std::memcpy(s.weight_before, s.weight, sizeof s.weight);
-            // A message that appears or goes is mixed with the picture under it: it is looked for as it was drawn.
-            control_marks_in(s.mixed ? s.plain : s.now, s.found);
-            if (s.mixed) {
-                for (ControlMark& m : s.found) m.shown = float(s.weight[(m.y + m.h / 2) * kW + m.x + m.w / 2]) / 16;
+            std::memcpy(s.dimmed_before, s.dimmed, sizeof s.dimmed);
+            // A card in a fade is looked for as it was before it: dark, several of its colours are one.
+            s.found.clear();
+            const bool fades = std::find(std::begin(s.dimmed), std::end(s.dimmed), 0) == std::end(s.dimmed);
+            if (fades) control_marks_in(s.plain, s.found);
+            if (s.found.size() == 1 && s.found[0].w == kW && s.found[0].h == kH) {
+                s.found[0].light *= float(16 - s.dimmed[kH / 2]) / 16;
+            } else {  // the rest as the screen shows it, darker or not
+                for (int y = 0; y < kH; y++)
+                    if (s.dimmed[y]) std::memcpy(s.plain + y * kW, s.now + y * kW, kW * sizeof *s.now);
+                // A message that appears or goes is mixed with the picture under it: it is looked for as it was drawn.
+                control_marks_in(s.mixed ? s.plain : s.now, s.found);
+                if (s.mixed) {
+                    for (ControlMark& m : s.found) m.shown = float(s.weight[(m.y + m.h / 2) * kW + m.x + m.w / 2]) / 16;
+                }
             }
         }
         out = s.found;

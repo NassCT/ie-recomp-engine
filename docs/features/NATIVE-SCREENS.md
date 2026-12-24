@@ -2,7 +2,7 @@
 
 A screen of the game drawn as **one page of the window**, at its real resolution, instead of two enlarged 256 × 192
 pictures: the team's **Players**, **Items**, **Equipment**, **Techniques** and **Formation** screens, the **players
-index**, the **blog**, the **shirts**, the **shops** and the **name entry** of IE1 and IE2, the **tournament** and the **friendly matches** of IE1, and the **records** and the **index of
+index**, the **blog**, the **shirts**, the **shops**, the **name entry**, the **title's menu** and the **map to travel by** of IE1 and IE2, the **tournament** and the **friendly matches** of IE1, and the **records** and the **index of
 techniques** of IE2 (European cartridges).
 
 Off by default: Pause › Display › Advanced › « New screens (test) », at once and without a restart (`native_screens` under
@@ -82,12 +82,19 @@ the field, at the window's resolution, and the small screen goes away:
   a small map with everyone, the ball and what the screen shows of the field, ours who are tired (the game's own word:
   under half of their FP and no burning phase, three at most), and in the lower corners our player and the one he faces (portrait, element, FP,
   TP; ours with the ball when the DS shows only its board); each faint while the ball goes behind it. The time-out and the
-  shot at the goal are drawn over the DS's own two buttons, which still take the stylus, with the player's key under each;
+  shot at the goal are drawn over the DS's own two buttons, which still take the stylus, with the player's key under each. What a
+  player says (« passe ! », « tire ! ») is a box over his head, in his team's colour: the DS kept its own inside its screen, away
+  from a player standing in the columns beside it. The line and who says it are the game's (`kSays`), its words the cartridge's
+  `livetalk.dat`; the box shows for as long as the game draws the one it replaces;
 - in a duel, a shot, a block or a save: a band at the bottom. At its ends the two players on the colour of their element,
   above it the advantage the game gives them, as a bar they pull, and whose element beats the other's; between them **every
   command at once** instead of two a page. One that cannot be taken says why, from the game's own check, and how many TP
   are short. A block also has « Let it through » (the game's back button);
 - after a command that asks for it: the power of the shot (left and right, or a click), back and OK.
+
+- in the **3D scene** of a duel, a shot or a goal, and in the goal's replay on the field: nothing, the scene has the whole window. The DS's small screen stayed in a
+  corner, over the rival's final figures (class `0x0212A048` in IE1, `0x0212AE5C` in IE2).
+  When the ball is out, the score and the map stay instead of the DS's board; the choice of a penalty is still the DS's.
 
 - at the **placement** before a kick and at the **time-out**: the score, the map and ours who are tired as in play, what the
   game says under the score (red when the match cannot start yet: nobody near the ball, someone too close to it, or in the penalty
@@ -106,8 +113,10 @@ the arrow at the edge is only for those further out.
 
 The match itself is the game's: the display reads its memory each picture and writes nothing. The direction, A, B or a
 click choose, and the game's own button is then pressed, on its page of techniques if need be (`button_play.cpp`). What
-the DS does not tell is not shown: the rival's command, the odds, a result before its scene. Goals, penalties, half time and the statistics
-stay the DS's, as does everything online or in a goal's replay. The DS's band of crests and advantages is left out during a choice: the plates have it.
+the DS does not tell is not shown: the rival's command, the odds, a result before its scene. Penalties
+stay the DS's, as does everything online or in a saved goal watched again. The DS's band of crests and advantages is left out during a choice: the plates have it,
+from its first picture on: the DS's screen changes its board for the two players half a second later, so the plates take them
+from the game's own list of duels and shots until then.
 
 The placement is another screen (class `0x0216A600` in IE1, `0x0216D7E0` in IE2; +8 its state: 7 the view of the two teams, 9
 free; +0x14 the player held), and so is the time-out (`0x02168CD0`, `0x0216BC90`; 7 free). Their texts are pictures, told by their
@@ -132,6 +141,46 @@ it the state it would have taken: 8 to play, 9 for Formation. In a wireless matc
 
 Seen in French IE1 (against Occult) and French Firestorm (against Royal Academy Redux): the page, the duels, both ways out and the
 return. In IE2 the Formation screen reached from here is still the DS's. Not seen: the other languages of the cartridges, Windows.
+
+« Match time! », the card with the player's controls before the kick-off (« Sortez votre stylet ! » on the DS), is a page too, in
+place of a 4:3 card between two black sides: each control in its square, one « Continue ». `control_words.h` finds the DS's card,
+in its fades as well, and A, or a click, ends it as before. With the mouse as a stylus the DS's own card shows.
+
+## Half time and the end of a match
+
+One page for both: the score between the crests, the DS's three figures (shots, techniques, possession) as bars the two teams
+share, and the goals in their order with who scored, the half and the time; an own goal says so, and a match with more
+of them than the page holds (fourteen at half time in 4:3) shows the last ones. At half time also our four
+most tired players of the field, with their FP. A goes on.
+
+**Only what the game counts is there**: no saves, no passes, and not the technique of a goal, which it does not keep. The
+figures are its own (match + 0x15C, 0x10 a team), as are the goals: a ring of 32 for each team, at the pointer match + 0xBCC (IE2 + 0xC30).
+
+The DS's screen is overlay 62 of IE1, 67 of IE2; `native_stats.cpp` answers its keys (`0x021674CC`, `0x0216A470`) and gives it
+state 8, « go on ». It is the DS's in a wireless match. The card « Match statistics » does not come up after a match whose
+last page was shown.
+
+Seen in French IE1 (against Occult) and French Firestorm (against Royal Academy Redux), at half time and at the end, with
+goals and figures put in memory, the same as on the DS's screen under it; in French, German, Spanish and Japanese, from 4:3 to 21:9. Not seen: extra
+time, a shoot-out, the other languages of the cartridges, Windows.
+
+## What a match won gives
+
+« Victory! » after a match won, in the DS's two layouts: a whole team, or the four of a small match. On one page: the score,
+the experience (with what the fair play adds, when it does), the prestige and friendship points, the things found, and each
+player with their level, the bar that grows (what they had in blue, what they win in green), the new level and the techniques
+learned with it; after a small match, their FP and TP too. A shows everything at once, then goes on.
+
+**The game works everything out and gives it**, as before: `native_gains.cpp` reads the DS's screen (overlay 59 of IE1, 64 of
+IE2) and answers its keys (`0x0216B568` and, for four, `0x021678A4`; `0x0216E620`, `0x0216A834` in IE2). The screen has copies
+of the players that take their experience little by little; the real ones have it once it goes on. The bar's ends are asked
+of the game (`0x0207D378`, `0x0207EA1C`): what a player needs in all for a level.
+
+Seen in French IE1 (against Occult) and French Firestorm (against Royal Academy Redux: every level up, one of two, one technique
+learned), the same figures, levels and things as the DS's screen; in French, German and Japanese, from 4:3 to 21:9. The roster
+and the save's data are the same afterwards with the page and without it, but for the play time. The layout of the small
+matches was seen by setting its flag at the end of a big one. Not seen: a fair play bonus, a real small match, the other
+languages of the cartridges, Windows.
 
 ## The names of techniques
 
@@ -183,7 +232,11 @@ A player with two forms (IE2's Shawn) changes between them with L or R on the Fo
 is alone on the Equipment page, Formation's menu also goes to Players and comes back, and a team that has lost its
 captain gets one as the page opens (Mark, else the goalkeeper).
 
-The Formation screens before a match, of a challenge and of the wireless modes stay those of the cartridge.
+**Its three teams.** The menu's "Match", "Challenge" and "Multiplayer" open the same page. A challenge has its own four
+players, formations and key player, no bench, and none of the story's bans. The wireless team has its own sixteen, who can
+come from the reserve; IE2 keeps three, each taken out of the save as the page opens and put back as it closes. As on the DS,
+the inventory's screens do not open from a wireless team. The Formation screens before a match or a wireless game stay those
+of the cartridge.
 
 `tools/bot/inventory_compare.py` and `tools/bot/formation_compare.py` play the same random actions on the page and on the
 DS screen from one savestate, and compare the bag, the roster, the team's tables and the flags after each: 968 states of
@@ -319,6 +372,31 @@ screens are asked for, and only 0, the field's menu, has the page.
 
 The save's question asked by the story keeps the DS screen.
 
+## The relations
+
+`native_relations.cpp`, « Par relation » of the recruiting menu, scene 0x87 (overlays 31 of IE1, 36 of IE2): the tree of
+who knows whom, and who can join for friendship points. The cartridge shows a ninth of it at a time; the page has it
+whole, or 2.1 times nearer around the chosen one, with the sheet beside it. L and R go to the next one who can join.
+
+- **The tree** is `logic/<language>/jinmyakudata.dat`: nodes (a player or a gate, a place on 768 x 576, a level, a cost,
+  what is asked first), links, sentences. `relations_rules.h` reads it (`read_tree`).
+- **What opens.** As the DS does when the screen opens: a gate whose condition holds is gone through for good, and a link
+  opens when one of its ends is a player who joined once, or a gate gone through that leads to one. Both are written in
+  the save's data, one bit each (0x9CC and 0x9D4 on IE1, 8 further on IE2), with the last node (0x9F2, 0x9FA). An open
+  link makes its two ends known; whoever left the club can always be asked again.
+- **The sheet** of a player who has not joined is worked out by the game: as on the DS, they are put on the other side's
+  team, read, and taken away, here at once.
+- **Recruiting** pays the points and starts the story's event of that player, as the DS does. The question « Terminer ? »
+  is gone. On IE1 the way back is the recruiting menu; after a recruit, or on IE2, the field.
+- **What stays hidden.** A node no open link leads to is only a place; when the cartridge says « ??? » the page does not
+  show the face either.
+- **Compared** with `tools/bot/relations_compare.py`: random players joined and random points, the same node asked on both
+  screens, then the save's data, the story's events and flags and the roster compared. 160 tries on four
+  saves (two of each game), 43 recruits: no difference.
+- **The last node.** The page's cursor can stop on an unknown node, the DS's cannot: the save keeps the last known one.
+
+Its parts: `relations_rules.h`, `native_relations.cpp`, `native_relations.h` and `relations_page.h`.
+
 ## The shirts
 
 `native_shirts.cpp`, « Maillot » of the Infos (IE1) or of the Inventory (IE2), scene 0x62. The one page that does not take
@@ -339,6 +417,8 @@ the scene's place: only the cartridge's scene can draw the player in 3D, so it g
 page. As for the shirts, the cartridge's scenes go on running under it; the small screen's object (overlay 74) is there from
 the first to the last, so the page is over both and over the change between them.
 
+- **Where it opens.** On the first open match not won yet, else on the first open one: the DS opens on the start of the tree, where
+  there is nothing to do.
 - **What it reads.** The tree itself in the cartridge, `PracticeGame0.dat` (Friendly matches) and `PracticeGame1.dat` (Summit
   matches), 34 lines of 92 bytes: kind and half (+0: start, match, chest), number (+2), place on the DS screen (+4, +6), team or
   first prize (+0x0A), second prize (+0x2E), four links (+0x52), condition (+0x5B, a line of `ClearCondition.dat`). The
@@ -369,6 +449,45 @@ the shirts, the cartridge's scene goes on running under the page, which puts its
 Seen in both French games, for a new game. The team's name and the search were only seen by changing the use in memory.
 
 Its parts: `native_name.cpp`, `native_name.h` and `name_page.h`.
+
+## The title's menu
+
+`native_title.cpp`, over two scenes of the cartridge: the menu (0x0A, overlay 3) and the files (0x0D, overlay 46 of IE1, 51 of
+IE2). « Continue » shows the save at once, and the videos (the gallery on IE2) have their own line instead of being one screen
+further. The page puts the cursor of these scenes on a line and presses A, so what follows is the game's.
+
+- **The menu**: its state (+8: 4 takes the buttons), what it has (+0xC: 0 New game alone, 1 three lines, 2 a save that cannot be
+  read), the line (+0x24: 4 New game, 5 Continue, 6 Multiplayer), the frames before the demonstration film (+0x30), which does not
+  start while the page is shown.
+- **The files**: asked for by 0x020C5064 / 0x020C4A78 (2 the wireless games, 3 Continue; the other uses are saves, which are not
+  this page's). What they show (+0xC: 1 the files, 7 it loads, 8 « Chargement effectué », the others are messages), the line (+0x24
+  and +0x28: 2 the save, 3 the videos). IE2 loads the save before its gallery. Anything else than 1, 7 and 8 is left to the DS
+  screen, with its message. Back from the videos the page presses B, to be on the menu again.
+- **The save's card** is read from the save's file (`savedata.h`, `save_summary.h`), not with the game's routine: that one empties a
+  save it finds damaged. Such a save has no card, and « Continue » brings the DS screen that says so.
+- **The pictures** are the cartridge's: `MTSIni.SPF_` (below) and `STSIni.SPF_` (above), archives read by `archive_picture`. IE1's logo
+  is in three parts. IE2's is painted on its ground, but every cartridge has both versions' picture: the logo is what the two have
+  in common. The version is told by the colours the menu has loaded.
+
+Its parts: `native_title.cpp`, `native_title.h` and `title_page.h`.
+
+## The map to travel by
+
+`native_travel.cpp`, over one scene of the cartridge (overlay 43 of IE1, 48 of IE2, the same code): the town of IE1, Japan and its
+nine regions on IE2. The cartridge's picture has the whole height of the window, each open place is a plate over it, a pin tells
+where the team is. The scene goes on under the page and keeps what is its own: which places are open, how the arrows go from one to
+the other, where each one leads. The page gives it the buttons; for a click it moves the scene's cursor and presses A.
+
+- **The scene**: its state (+4: 5 takes the buttons, 6 leaves, less than 5 while a region is loaded), the cursor (+0x20), where the
+  team is (+0x28, 0: not on this map; IE1 never has it, the page tells it by the field's map), the region (+0x2C, 0 Japan), the open places by their number (+0x54, a byte each; 1 to 9, 10
+  the map of Japan, 11 the caravan), the list of where they are (+0x158: 24 bytes a place, the first four its left, top, width and
+  height in tiles).
+- **Back** goes to the map of Japan, as on the DS. Where there is none it stays where the team is, that the DS only does by choosing
+  the same place again. On the map of Japan it only does so from the caravan: a region is one more map.
+- **The names** are ours: IE2 has them in its pictures only. The pictures are `MGMap.SPF_` (IE1) and `MGMap_01.SPF_` to
+  `MGMap_10.SPF_` (IE2), read by `archive_picture`.
+
+Its parts: `native_travel.cpp`, `native_travel.h` and `travel_page.h`.
 
 ## The help
 

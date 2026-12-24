@@ -37,7 +37,8 @@ recognised by a **64-bit fingerprint**.
 - **Pictures**: each frame of a screen (before the fade) is looked at when it has changed: a whole-screen card, the
   buttons and tabs, and the messages, by an opaque part of them. Colours are numbered in the order they appear, so a
   fade or another palette gives the same fingerprint. A message that appears mixed with the picture under it is looked
-  for as it was before the mix, and ours takes its place at once: the original never shows during a fade. The overlay then draws ours at the window's resolution. Measured
+  for as it was before the mix, and ours takes its place at once: the original never shows during a fade. A card in a fade
+  made by the engine's effects, where dark colours become one, is looked for in the picture as it was before it. The overlay then draws ours at the window's resolution. Measured
   on one core of the development machine: 0.2 to 0.8 ms for a real frame that changed, nothing for one that did not.
 - **Mods and translations win**: a text or a picture changed by a mod has another fingerprint, so it is shown as is.
 

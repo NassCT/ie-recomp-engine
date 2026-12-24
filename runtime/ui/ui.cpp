@@ -6893,12 +6893,18 @@ SDL_Joystick* attach_virtual_gamepad(const std::string& type_name) {
 #include "binder_page.h"
 #include "bracket_page.h"
 #include "save_page.h"
+#include "relations_page.h"
 #include "shirts_page.h"
 #include "friendly_page.h"
 #include "name_page.h"
+#include "title_page.h"
+#include "travel_page.h"
 #include "match_hud.h"
 #include "prematch_page.h"
+#include "stats_page.h"
+#include "gains_page.h"
 #include "dialogue_box.h"
+#include "field_map.h"
 #include "field_menu.h"
 
 void short_message(const char* text, float shown, bool phone) {

@@ -48,6 +48,9 @@ struct FormShape {
 
 struct FormationView {
     bool ready = false;
+    std::string team;                    // the challenge's or a wireless one, as the menu calls it; empty: the match's
+    int pitch = kFormEleven;             // places on the pitch: four in a challenge, without a bench
+    bool nobody = false;                 // this team is still to be made
     float dark = 0;
     FormMode mode = FormMode::Team;
     TeamPlayer players[kFormPlaces];     // uid 0: nobody
@@ -64,6 +67,7 @@ struct FormationView {
     FormShape shown[kFormShown];
     int count = 0, scroll = 0, line = 0, current = -1;  // lines: the one looked at, the team's
     int option = 0, options = kFormOptions;
+    bool can_screens = true;             // the inventory's screens open from here: not for a wireless team
     bool can_players = false;            // the "Players" screen opens from here
     bool other_form = false;             // the chosen player has one
     float moved = 0;                     // two have just changed places, 1 to 0

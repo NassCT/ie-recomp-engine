@@ -1054,6 +1054,15 @@ Play the match	試合をはじめる
 For friendly matches and multiplayer	しんぜんじあいと たいせんよう
 Wear	きる
 Player or goalkeeper	せんしゅかキーパー
+own goal	オウンゴール
+Half time	ハーフタイム
+The match	試合
+No goal yet	まだゴールなし
+The most tired	つかれている選手
+fair play	フェアプレー
+Prestige	ねっけつポイント
+Friendship	ゆうじょうポイント
+No item this time	アイテムなし
 Team level	チームのレベル
 This game	このゲーム
 %d h %02d of play since	その後 %d時間%02d分プレイ
@@ -1153,3 +1162,50 @@ The game does not accept this name.	この名前は使えません。
 Type it on your keyboard.	キーボードで入力できます。
 Confirm	かくてい
 Capitals	大文字
+Unknown player	まだ知らない選手
+The way is open	とおれる
+The way is closed	まだとおれない
+Recruit the players that lead here first.	先にここへつながる選手をスカウトしよう。
+In your club	チームにいる
+Has left the club, and can come back.	チームを離れたが、また呼べる。
+%d friendship points	ゆうじょうポイント %d
+Is already on the way.	もうすぐ来る。
+Not enough friendship points.	ゆうじょうポイントがたりない。
+Recruit	スカウト
+Relations	つながり
+Can join now: %d	スカウト可能: %d
+Recruit %s for %d friendship points?	%sをスカウトする？ ゆうじょうポイント: %d
+Closer	近くを見る
+The whole tree	全体を見る
+Is ready to join the club.	チームに入れる。
+Gallery	ギャラリー
+Videos	ムービー
+%d h %02d of play	プレイ時間 %d時間%02d分
+Tokyo	トウキョウ
+Nara	ナラ
+Hokkaido	ホッカイドウ
+Kyoto	キョウト
+Ehime	エヒメ
+Osaka	オオサカ
+Fukuoka	フクオカ
+Okinawa	オキナワ
+Mount Fuji	フジ
+Map of Japan	日本マップ
+Inazuma Caravan	イナズマキャラバン
+Tower	タワー
+Riverbank	かわら
+Shopping street	ショッピングエリア
+Residential area	おうちエリア
+Station	ステーション
+Hospital	ホスピタル
+Deerfield Park	ディアパーク
+Northern Peak	きたのみね
+Holy cloister	マンユウジ
+Docks	ふとう
+Research complex	けんきゅうじょ
+Fuji Forest	フジのじゅかい
+Town	まち
+Map of the town	まちのマップ
+Stay here	ここにいる
+Go there	行く
+Alpine	アルパイン

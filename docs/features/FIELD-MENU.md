@@ -51,6 +51,16 @@ which says the same.
 
 Sauvegarde is not in the list where the game does not allow it. The other lines stay, grey.
 
+## The place and the objective
+
+On the top screen, a map with the name of the place and the objective over it, too small to read in a corner of the
+window. In widescreen, with the map in the small screen, both are left out of its picture and drawn beside it
+(`field_map.cpp`, `runtime/ui/field_map.h`): over the map, or below it when it is in the upper half of the window.
+
+They are sprites of the second engine with priority 1, the place from line 8 and the objective from line 160; the people
+and the flag of the objective have priority 2 (`gpu2d_map_words`). The words come from the save's data
+(`place.name`, `place.objective`), and show only while the game has its sprites. The same in both games.
+
 ## Where the DS's menu stays
 
 - The other languages: the code is elsewhere in memory (`NTR_BP_SHIFT`), and nobody tried it with those cartridges.
