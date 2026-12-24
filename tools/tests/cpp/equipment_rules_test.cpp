@@ -92,6 +92,19 @@ int main() {
         CHECK(click(p, f, kEquipOption + 3).leave == Leave::Formation);
         CHECK(!click(p, f, -1).sound && !click(p, f, 0x7FFFFFFF).sound);
     }
+    {  // one of the reserve: nobody else, no other screen
+        Facts g = f;
+        g.alone = true, g.count = 1;
+        Page p;
+        p.uid = g.players[0];
+        CHECK(press(p, g, kR, 0).sound == kSoundNo && p.uid == g.players[0]);
+        for (int i = 1; i < kEquipOptions; i++) {
+            set(p, EquipMode::Options), p.option = uint8_t(i);
+            CHECK(press(p, g, kA, 0).leave == Leave::No);
+        }
+        set(p, EquipMode::Slots);
+        CHECK(press(p, g, kB, 0).leave == Leave::Back);
+    }
     if (!g_failed) std::printf("ok\n");
     return g_failed != 0;
 }

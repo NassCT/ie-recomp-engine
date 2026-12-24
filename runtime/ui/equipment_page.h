@@ -78,8 +78,8 @@ int equipment_page(Config& config, SDL_Renderer* renderer, const EquipView& v, c
         const bool free = v.mode != EquipMode::Options;
         // The team, all on one line, the chosen one framed.
         const float strip = 84 * fit, keys = U(30), each = (x1 - x0 - 2 * keys) / kEquipPlayers, side = std::min(each - gap, 62 * fit);
-        f.key("l", x0, strip + side / 2);
-        f.key("r", x0 + keys + each * float(v.count) + U(4), strip + side / 2);
+        if (!v.alone) f.key("l", x0, strip + side / 2);
+        if (!v.alone) f.key("r", x0 + keys + each * float(v.count) + U(4), strip + side / 2);
         for (int i = 0; i < v.count; i++) {
             const ImVec2 lo(x0 + keys + each * float(i) + (each - side) / 2, strip), hi(lo.x + side, lo.y + side);
             const bool on = i == v.player, hover = free && !on && kit_zone(lo, hi, kEquipPlayer + i);
@@ -168,7 +168,7 @@ int equipment_page(Config& config, SDL_Renderer* renderer, const EquipView& v, c
         } else {
             f.action("b", L("Back"), kEquipBack, true);
             const char* const options[kEquipOptions] = {L("Take off"), L("Items"), L("Techniques"), L("Formation")};
-            const bool can[kEquipOptions] = {v.can_take_off, true, true, true};
+            const bool can[kEquipOptions] = {v.can_take_off, !v.alone, !v.alone, !v.alone};
             const int before = g_kit.clicked;
             kit_menu(dl, who.name.c_str(), options, kEquipOptions, v.option, kEquipOption, can, ImVec2(split, (top + bottom) / 2));
             if ((mouse.clicked || mouse.menu) && before < 0 && g_kit.clicked < 0) g_kit.clicked = kEquipBack;

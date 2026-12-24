@@ -30,7 +30,7 @@ class DialogueBoxTest(unittest.TestCase):
             self.assertIn(kept, rule)
 
     def test_only_the_cartridges_tried(self):
-        self.assertIn("NTR_BP_SHIFT == 0", VIEW)  # the others have this code elsewhere: a hook would land in another routine
+        self.assertIn("#ifdef NTR_EUROPEAN", VIEW)  # game_address.h: where the four languages have it; not the Japanese one
 
     def test_both_renderers_leave_it_out(self):
         gpu3d = (SRC / "gpu3d.cpp").read_text(encoding="utf-8")
@@ -46,7 +46,7 @@ class DialogueBoxTest(unittest.TestCase):
 
     @unittest.skipUnless(compiler(), "no C++ compiler")
     def test_compiles(self):
-        for game in ("ie1", "ie1en", "ie1jp", "ie2fr", "ie2en"):
+        for game in ("ie1", "ie1en", "ie1es", "ie1it", "ie1jp", "ie2fr", "ie2en", "ie2es", "ie2it"):
             with self.subTest(game=game):
                 done = subprocess.run(
                     [compiler(), "-std=c++20", "-fsyntax-only", "-Wall", "-Wextra", "-Werror",

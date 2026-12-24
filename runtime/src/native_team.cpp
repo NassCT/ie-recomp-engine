@@ -44,7 +44,7 @@ uint32_t characters() { return rd32(at(game::Symbol::character_manager)); }  // 
 // The story's and the matches' own uses of the screen (choose a player...) keep the cartridge's.
 bool wanted() {
     const uint32_t a = asked();
-    return kIe1 || (!rd8(a + 0x70u) && !rd8(a + 0x71u) && !rd8(a + 0x74u) && !rd8(a + 0x7Au));
+    return kIe1 || (!rd8(a + 0x70u) && !rd8(a + 0x71u) && !rd8(a + 0x7Au));
 }
 
 // What the sorts, the filters and the search look at (team_rules.h).
@@ -331,7 +331,7 @@ void commit(const Game& game, const team::Page& p) {
     if (rd8(asked() + 0x6Au)) {
         const uint32_t team = game(code::kGetTeam, {tables(), 0});
         const uint32_t list = game(code::kMemberList, {tables(), 0});
-        if (game(code::kHasMember, {list, 1}) && rd16(team + 0x2Eu) > 1) game(code::kLeadBack, {tables(), entry_by_uid(game, 1)});
+        if (game(code::kHasMember, {list, 1}) && rd16(team + 0x2Eu) != 1) game(code::kLeadBack, {tables(), entry_by_uid(game, 1)});
     }
     refresh_team(game);
 }
@@ -339,7 +339,8 @@ void commit(const Game& game, const team::Page& p) {
 // The page closes: what the next screen finds, the places, then the scene itself.
 void close_page(const Game& game, team::Page& p) {
     const team::Leave to = team::Leave(p.leave);
-    const bool away = to >= team::Leave::Equipment;
+    const bool back = !kIe1 && to == team::Leave::Menu && rd8(asked() + 0x74u);  // to "Formation", which opened it (IE2)
+    const bool away = to >= team::Leave::Equipment || back;
     uint32_t uid = away ? team::chosen(p).uid : 0;
     for (int i = 0; i < p.forms && uid; i++)
         if (p.form[i] == uid) {
@@ -352,7 +353,7 @@ void close_page(const Game& game, team::Page& p) {
     wr8(asked() + 0x76u, 0);
     wr8(asked() + 0x77u, away ? p.place / 16 : 0);
     wr8(asked() + 0x78u, away ? p.place % 16 : 0);
-    wr8(asked() + 0x79u, away ? uint8_t(uint32_t(to) - uint32_t(team::Leave::Equipment) + 2) : 0);
+    wr8(asked() + 0x79u, away && !back ? uint8_t(uint32_t(to) - uint32_t(team::Leave::Equipment) + 2) : 0);
     if (away) {
         g_shown = {p.sort, p.reversed, p.position, p.element, p.scroll, {}, team::chosen(p).uid};
         std::copy(std::begin(p.search), std::end(p.search), g_shown.search);
@@ -364,7 +365,7 @@ void close_page(const Game& game, team::Page& p) {
     store_kept(p);
     // The screens of the player's menu, in its order.
     constexpr uint32_t kOthers[3] = {0x5D, 0x5C, 0x5B};
-    leave_page(game, kPlayers, away ? kOthers[uint32_t(to) - uint32_t(team::Leave::Equipment)] : 0);
+    leave_page(game, kPlayers, back ? 0x5Au : away ? kOthers[uint32_t(to) - uint32_t(team::Leave::Equipment)] : 0);
 }
 
 void step(const Game& game, team::Page& p, const PageInput& in) {

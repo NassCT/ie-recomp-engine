@@ -1,8 +1,7 @@
 # Native screens
 
 A screen of the game drawn as **one page of the window**, at its real resolution, instead of two enlarged 256 × 192
-pictures: the team's **Players** screen of IE1 and IE2, and the **Items**, **Equipment** and **Formation** screens of IE1
-(French cartridges).
+pictures: the team's **Players**, **Items**, **Equipment** and **Formation** screens of IE1 and IE2 (European cartridges).
 
 Off by default: Pause › Display › Advanced › « New screens (test) », at once and without a restart (`native_screens` under
 `[video]` in the game's settings file). A game that has no page yet shows the row greyed, with the reason. The environment
@@ -58,27 +57,35 @@ captures of the bot and the tests (`shot`, `NTR_SCREENSHOT`, F8) show the page, 
 without one (`drive.py` without `NTR_WINDOW=1`), a capture still holds the DS screens, and the log says that a page was
 open.
 
-Still the DS's screens: Equipment, Techniques and Items (opened from Options, they come back to the page). The DS
+Still the DS's: Techniques (opened from Options, it comes back to the page). The DS
 "Players" screen also stays when the game opens it for another use (choose a player...), on the phone layout and online.
-Tried on French IE1 and French Firestorm; French Blizzard is built from the same code but was not tried. The other
-languages: not done.
+Tried on French IE1, English IE1 and French Firestorm. The other European cartridges run the same code at places that are
+known (below), but nobody has played these screens on them yet, nor on Blizzard. The Japanese cartridge keeps its screens.
+
+**The other languages.** The addresses in the code are the French cartridges'. The English, Spanish and Italian ones have
+the same program: its code is at the same place, its data and every overlay lower by `NTR_BP_SHIFT`, so
+`runtime/src/game_address.h` moves them (`per_game(ie1, ie2)`, or `moved(address)` for one alone). Their files are in
+`logic/en`, `sp`, `it` (`NTR_LANGUAGE`). `tools/tests/test_game_address.py` finds the addresses again in the code of the six other
+cartridges and compares, but for seven that no instruction names (`UNSEEN`), moved like their neighbours. On English IE1 the tools that compare a page with the DS screen (`tools/bot/*_compare.py`) found
+no difference: Players (8 sequences, 96 changes), Items and Equipment (250 states), Formation (130 states).
 
 ## The match
 
-Same switch, the French cartridges of IE1 and IE2. Seen in a real match of French Firestorm (`tools/bot/match_display.py`):
+Same switch, the European cartridges of IE1 and IE2. Seen in a real match of French Firestorm (`tools/bot/match_display.py`):
 the open play, a duel, our shot, a save, a technique taken, one refused for lack of TP, a command clicked with the mouse. In
 a real match of IE1 (`match_display.py ... ie1-ch11`): the open play, a duel, our shot, a technique refused for lack of TP,
-and one taken once the player's TP was raised in memory; its figures are those of the DS's own screens. A save in IE1 was seen with a rival moved in memory. Not seen yet: a block, French Blizzard, Windows. In widescreen with the small screen over the large one, a match gets a display drawn over
+and one taken once the player's TP was raised in memory; its figures are those of the DS's own screens. A save in IE1 was seen with a rival moved in memory, a block in both games with one of ours put in the way of the shot (in IE1 the game allows blocks only from some point of the story: a word of the match, +0x11918, +0x119E4 in IE2, is 0 before; it was set in memory). Not seen yet: French Blizzard, Windows. In widescreen with the small screen over the large one, a match gets a display drawn over
 the field, at the window's resolution, and the small screen goes away:
 
 - in play: the score, the clock, the half, what is left of each team's burning phase (seven flames, the game's own count),
   a small map with everyone, the ball and what the screen shows of the field, ours who are tired (the game's own word:
   under half of their FP and no burning phase, three at most), and in the lower corners our player and the one he faces (portrait, element, FP,
-  TP); each faint while the ball goes behind it;
+  TP; ours with the ball when the DS shows only its board); each faint while the ball goes behind it. The time-out and the
+  shot at the goal are drawn over the DS's own two buttons, which still take the stylus, with the player's key under each;
 - in a duel, a shot, a block or a save: a band at the bottom. At its ends the two players on the colour of their element,
   above it the advantage the game gives them, as a bar they pull, and whose element beats the other's; between them **every
   command at once** instead of two a page. One that cannot be taken says why, from the game's own check, and how many TP
-  are short;
+  are short. A block also has « Let it through » (the game's back button);
 - after a command that asks for it: the power of the shot (left and right, or a click), back and OK.
 
 The colours, corners and plates are those of `runtime/ui/theme.h`; an element is always its icon.
@@ -122,9 +129,9 @@ checksums) and a counter of the field at the end of the tables.
 `tools/bot/players_page.py` is the short check, half a minute: the page opens in the place of the DS screen, its sounds
 are found, B goes back to the menu; pictures of both.
 
-## Items, Equipment and Formation (IE1)
+## Items, Equipment and Formation
 
-Their DS screens (overlays 42, 41 and 44) do not run. The pages read the bag, the roster and the club's formations in the
+Their DS screens (overlays 44, 41 and 42 in IE1, 49, 46 and 47 in IE2) do not run. The pages read the bag, the roster and the club's formations in the
 game's memory, and change them with the game's own library, so its rules stay: who can take what, the two accessories
 never of the same kind, the gloves of the whole team, the places the story locks.
 
@@ -134,12 +141,19 @@ never of the same kind, the gloves of the whole team, the places the story locks
 | **Equipment** | the team, what the chosen player wears, their stats and what each thing would change | click a player, a place, a thing to put it on | L and R the player, up and down the place, A the list then puts on, Y the menu (take off, other screens) |
 | **Formation** | the pitch and the plates of Players, the bench, the strength of the three lines, and the club's formations; one looked at shows on the pitch, with each player's way and what it does to the lines | drag a player onto another; click a formation | A carries and puts down, X the formations, Y the menu (key player, other screens) |
 
+A player with two forms (IE2's Shawn) changes between them with L or R on the Formation page, as on the DS.
+
+**What IE2 does differently** is kept: the items follow the cartridge's own list, one of the reserve opened from Players
+is alone on the Equipment page, Formation's menu also goes to Players and comes back, and a team that has lost its
+captain gets one as the page opens (Mark, else the goalkeeper).
+
 The Formation screens before a match, of a challenge and of the wireless modes stay those of the cartridge.
 
 `tools/bot/inventory_compare.py` and `tools/bot/formation_compare.py` play the same random actions on the page and on the
 DS screen from one savestate, and compare the bag, the roster, the team's tables and the flags after each: 968 states of
 chapters 4 and 10, no difference. Left out: what differs without a page too (above), and the pointer to `i_detail.dat`
-at tables+0xBC0, a file that only the DS screen opens.
+at tables+0xBC0, a file that only the DS screen opens (in IE2 two more files), and IE2's plain boots, which no list shows:
+its DS screen adds a pair to the bag each time it opens.
 
 Each page has the same parts as Players: `items_rules.h`, `native_items.cpp`, `native_items.h` and `items_page.h`, and
 the same names for `equipment` and `formation`; `runtime/ui/page_parts.h` has what they draw alike.
@@ -191,14 +205,14 @@ overlay each entry of the field menu loads, and its size (overlays 94, 97 and 86
 | Screen | Overlay | Size | Beside Players | Already there | To write |
 |---|---|---|---|---|---|
 | **Players** (done) | 34 | 36.5 KB | 1 | | |
-| Items (IE2; done in IE1) | 49 | 20.2 KB | 0.55 | list, tabs, footer | the item pictures, use on a player |
-| Equipment (IE2; done in IE1) | 46 | 27.4 KB | 0.75 | the player's sheet, gear names | the choice of an item, the change of statistics |
+| Items (done) | 49 | 20.2 KB | 0.55 | | |
+| Equipment (done) | 46 | 27.4 KB | 0.75 | | |
 | Player index | 42 | 33.2 KB | 0.9 | list, portraits, sheet | searches by letter and by place |
 | Techniques | 53 | 40.1 KB | 1.1 | tags, costs, levels | the order, what a technique does |
-| Formation (IE2; done in IE1) | 47 | 43.5 KB | 1.2 | portraits, sheet, swap | the pitch, the bench, the saved formations |
+| Formation (done) | 47 | 43.5 KB | 1.2 | | |
 
-"Beside Players" is the ratio of the sizes, not a promise of hours. Items and Equipment first: they are the smallest, and
-with Techniques they complete the Options menu, so a player no longer meets a DS screen from this page.
+"Beside Players" is the ratio of the sizes, not a promise of hours. Techniques next: it completes the Options menu, so a
+player no longer meets a DS screen from this page.
 
 Another language of the same game costs its addresses (`NTR_BP_SHIFT` moves the main program; the overlays have to be
 checked one by one) and its letters (`game_text.h`).

@@ -275,11 +275,11 @@ Item item_at(uint32_t item) {
 
 std::string item_words(uint32_t item) {
     const Item it = item_at(item);
-    return it.kind ? native_text("/data_iz/logic/fr/item.STR", size_t(it.line) * 32, 128) : std::string();
+    return it.kind ? native_text("/data_iz/logic/" NTR_LANGUAGE "/item.STR", size_t(it.line) * 32, 128) : std::string();
 }
 
 ItemBonus item_bonus(const Item& item) {
-    const std::vector<uint8_t>& f = file("/data_iz/logic/fr/i_detail.dat");  // 16 bytes a line
+    const std::vector<uint8_t>& f = file("/data_iz/logic/" NTR_LANGUAGE "/i_detail.dat");  // 16 bytes a line
     const size_t at = size_t(item.effect & 0x3FF) * 16;
     if (!item.worn() || at + 16 > f.size()) return {};
     ItemBonus out{le16(&f[at]), le16(&f[at + 2]), {}};
@@ -290,12 +290,19 @@ ItemBonus item_bonus(const Item& item) {
 
 const std::vector<uint16_t>& items_sorted() {
     static const std::vector<uint16_t> sorted = [] {
-        const std::vector<uint8_t>& f = file("/data_iz/logic/fr/itemsortlist.dat");
+        const std::vector<uint8_t>& f = file("/data_iz/logic/" NTR_LANGUAGE "/itemsortlist.dat");
         std::vector<uint16_t> out;
         for (size_t i = 0; i + 1 < f.size(); i += 2) out.push_back(le16(&f[i]));
         return out;
     }();
     return sorted;
+}
+
+uint16_t other_form(uint32_t uid) {
+    const std::vector<uint8_t>& f = file("/data_iz/logic/unitchange.dat");  // two players a line
+    for (size_t i = 0; i + 1 < f.size(); i += 2)
+        if (const uint16_t who = le16(&f[i]); who && who == (uid & 0xFFF)) return uint16_t(le16(&f[i ^ 2]) | (uid & 0xF000));
+    return 0;
 }
 
 FormationPlace formation_place(uint32_t number, int place) {
@@ -316,7 +323,7 @@ void read_sheet(uint32_t entry, TeamView& v) {
     v.fp = std::min<int>(who->fp, v.fp_max), v.tp = std::min<int>(who->tp, v.tp_max);
     v.boots = item_name(who->boots);
     for (int i = 0; i < 2; i++) v.accessories[i] = item_name(who->accessories[i]);
-    v.profile = native_text("/data_iz/logic/fr/unitbase.STR", size_t(who->profile) * 128, 160);
+    v.profile = native_text("/data_iz/logic/" NTR_LANGUAGE "/unitbase.STR", size_t(who->profile) * 128, 160);
     for (int i = 0; i < 6; i++) {
         const uint16_t id = who->techniques[i];
         const std::optional<game::Technique> known = state().technique(id);
@@ -325,7 +332,7 @@ void read_sheet(uint32_t entry, TeamView& v) {
             continue;
         }
         TeamTechnique t;
-        t.name = native_text("/data_iz/logic/fr/command.STR", size_t(known->line) * 32, 32);
+        t.name = native_text("/data_iz/logic/" NTR_LANGUAGE "/command.STR", size_t(known->line) * 32, 32);
         t.kind = known->kind;
         t.cost = known->cost;
         t.blocks = known->blocks;

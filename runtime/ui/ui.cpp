@@ -1793,7 +1793,7 @@ void advanced_rows(PauseAction& action) {
     // Not on the phone's layout, which keeps the game's screens.
     if (!same(get("video", "layout"), "phone")) toggle_row(L("New screens (test)"),
                pages ? L("Replaces some of the game's screens with ones drawn for the whole window. For now, when you play solo: the team's Players screen and, in widescreen, the match.")
-                     : L("This game has none yet: for now, only the French versions of Inazuma Eleven 1 and 2 do."),
+                     : L("This game has none yet: for now, only the European versions of Inazuma Eleven 1 and 2 do."),
                "video", "native_screens", !pages);
     // The graphics APIs offered.
     std::vector<GraphicsApi> apis = {{"auto", L("Auto")}};

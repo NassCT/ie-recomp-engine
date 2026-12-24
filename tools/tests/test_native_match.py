@@ -42,7 +42,7 @@ class NativeMatch(unittest.TestCase):
 
     @unittest.skipUnless(compiler(), "no C++ compiler")
     def test_compiles(self):
-        for game in ("ie1", "ie2fr", "ie2en"):
+        for game in ("ie1", "ie1en", "ie1es", "ie1it", "ie2fr", "ie2en", "ie2es", "ie2it", "ie1jp"):
             with self.subTest(game):
                 done = subprocess.run(
                     [compiler(), "-std=c++20", "-fsyntax-only", "-Wall", "-Wextra", "-Werror",

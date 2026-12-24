@@ -1,12 +1,12 @@
 """The "Items" and "Equipment" pages against the cartridge's screens (runtime/src/native_items.cpp, native_equipment.cpp):
 the same things given, thrown away, put on and taken off on both, each in its own way (the arrows and the buttons there,
-the page's areas here), then the game's memory compared. IE1 only. Needs a game built from your own cartridge and a
+the page's areas here), then the game's memory compared. Needs a game built from your own cartridge and a
 savestate of the field; nothing of the game is written to the repository.
 
     python3 tools/bot/inventory_compare.py play EXE WORKDIR SAV STATE FILES OUT [--native] [--seeds 0-19] [--changes 12]
     python3 tools/bot/inventory_compare.py diff OUT_DS OUT_PAGE
 
-FILES: the cartridge's extracted files (build/extract-ie1/retail/files).
+FILES: the cartridge's extracted files (build/extract-<game>/retail/files).
 play: loads the savestate STATE (slot file of this very build, taken on the field with the menu closed), and for each
 seed fills the bag and tires the team, opens the two screens one after the other and makes the changes drawn from the
 seed, and keeps after each one the roster, the team's tables and the bag. Things are drawn by their line in the list, so
@@ -25,7 +25,12 @@ import team_compare as team  # noqa: E402
 from drive import Game  # noqa: E402
 
 ITEMS, EQUIPMENT, INVENTORY = 0x5B, 0x5D, 0x8D
-BAG, ROSTER, TABLES, KEPT = 0x020CACEC, 0x020E09E0, 0x020E8E00, 0x0216F400
+
+
+def roster(): return team.GAME.memory["roster"][0]
+def tables(): return team.GAME.memory["tables"][0]
+
+
 PLAIN = (0x97, 0xC9)  # what the lists never show
 USED, KEPT_THINGS, WORN = (1, 2, 3), (11, 12), (22, 23, 24, 25)  # kinds
 OPTION, TAB, SLOT, PLAYER, GIVE, PICK, MENU, YES, OPTIONS = 0x40, 0x50, 0x50, 0x60, 0x100, 0x2000, 0x2200, 0x1A, 0x37  # areas
@@ -43,19 +48,19 @@ class Hand:
 
     def __init__(self, g, files):
         self.g = g
-        with open(files + "/data_iz/logic/fr/itemsortlist.dat", "rb") as f: order = f.read()
+        with open(files + "/data_iz/logic/" + {"es": "sp"}.get(team.LANGUAGE, team.LANGUAGE) + "/itemsortlist.dat", "rb") as f: order = f.read()
         self.sorted = {u16(order, i) for i in range(0, len(order), 2)}  # what is not there never shows on "Equipment"
-        table = team.u32(g, TABLES + 0xBBC)
+        table = team.u32(g, tables() + team.GAME.items)
         rows = b"".join(g.read(table + i, 0x1000) for i in range(0, 0xC000, 0x1000))
         self.kind = [rows[i * 48 + 0x21] for i in range(1024)]
         self.price = [u16(rows, i * 48 + 0x24) for i in range(1024)]
         self.menu_line = 0
 
     def look(self):
-        self.bag = self.g.read(BAG, 0x400)
+        self.bag = self.g.read(team.GAME.bag, 0x400)
         self.who = []
         for i in range(16):
-            e = team.u32(self.g, ROSTER + 0x81F0 + 4 * i)
+            e = team.u32(self.g, roster() + 0x81F0 + 4 * i)
             if not e: continue
             r = self.g.read(e, 0xFC)
             if r[0xF0] & 1:
@@ -86,7 +91,7 @@ class Hand:
     def open(self, which):  # 0 items, 1 equipment
         if self.scene()[1] != INVENTORY:
             self.tap("X", 90)
-            self.tap("DOWN", 20)
+            for _ in range(team.GAME.menu_line): self.tap("DOWN", 20)
             self.tap("A", 60)
         for _ in range(abs(which - self.menu_line)): self.tap("DOWN" if which > self.menu_line else "UP", 20)
         self.menu_line = which
@@ -179,15 +184,15 @@ class Page(Hand):
     def give(self, line, who):
         self.tab(line)
         self.click(PICK + line)
-        order = list(self.g.read(KEPT + 32, 16))
+        order = list(self.g.read(team.GAME.kept + 32, 16))
         self.click(GIVE + order.index(who["place"]), 10)
-        if self.g.read(KEPT + 4, 1)[0]: self.tap("B")  # the last one given goes back alone
+        if self.g.read(team.GAME.kept + 4, 1)[0]: self.tap("B")  # the last one given goes back alone
 
     def throw(self, line, yes):
         self.click(MENU + self.tab(line))
         self.click(OPTION)
         self.click(YES + (not yes), 10)
-        if self.g.read(KEPT + 4, 1)[0]: self.tap("B")  # refused
+        if self.g.read(team.GAME.kept + 4, 1)[0]: self.tap("B")  # refused
 
     def to_slot(self, who, slot):
         self.click(PLAYER + self.who.index(who))
@@ -195,13 +200,13 @@ class Page(Hand):
 
     def wear(self, who, slot, line):
         self.to_slot(who, slot)
-        self.click(PICK + line, 40)  # the page takes no other thing for half a second
+        self.click(PICK + line, 70)  # the page takes no other thing for half a second
 
     def take_off(self, who, slot):
         self.to_slot(who, slot)
         self.click(OPTIONS)
         self.click(OPTION, 10)
-        if self.g.read(KEPT + 6, 1)[0]: self.tap("B")  # refused
+        if self.g.read(team.GAME.kept + 6, 1)[0]: self.tap("B")  # refused
 
 
 def prepare(h, seed):
@@ -209,7 +214,7 @@ def prepare(h, seed):
     poke = lambda at, data: h.g.run(f"poke {at:x} {data.hex()}")
     chance = r.choice((0.1, 0.4, 1.0))
     for i in range(1, 1024):
-        if h.price[i] and h.kind[i] in USED + WORN and i in h.sorted: poke(BAG + i, bytes([r.choice((1, 1, 2, 99)) if r.random() < chance else 0]))
+        if h.price[i] and h.kind[i] in USED + WORN and i in h.sorted: poke(team.GAME.bag + i, bytes([r.choice((1, 1, 2, 99)) if r.random() < chance else 0]))
     h.look()
     for p in h.who:
         for at, most in ((0x94, p["fp"]), (0x96, p["tp"])):
@@ -262,9 +267,11 @@ def play(h, seed, count):
 
 
 def differences(a, b):
-    """The addresses that differ, but the profile's clock, the frames since the start (tables+0x11960) and the pointer to
-    a file that only the cartridge's screens open (tables+0xBC0)."""
-    clocks = {at + i for at in (team.GAME.play_frames, TABLES + 0xBC0, TABLES + 0x11960) for i in range(4)}
+    """The addresses that differ, but the profile's clock, the frames since the start and the pointers to files that only
+    the cartridge's screens open. IE2's Equipment screen also puts one more pair of the plain boots in the bag as it opens,
+    which no list shows."""
+    clocks = {at + i for at in (team.GAME.play_frames, *(tables() + c for c in team.GAME.clocks)) for i in range(4)}
+    if team.GAME is team.Ie2: clocks.add(team.GAME.bag + PLAIN[0])
     out = []
     for name, (start, _) in team.GAME.memory.items():
         if name in a and a[name] != b[name]:
@@ -283,9 +290,9 @@ def main():
     d = sub.add_parser("diff")
     d.add_argument("ds"), d.add_argument("page")
     o = ap.parse_args()
-    team.GAME = team.Ie1
     if o.what == "diff":
         a, b = (pickle.load(open(f, "rb")) for f in (o.ds, o.page))
+        team.choose_game(a.pop("game")), b.pop("game")
         bad = 0
         for seed in sorted(a):
             for (x, one), (y, two) in zip(a[seed]["seen"], b[seed]["seen"]):
@@ -296,6 +303,7 @@ def main():
                     break
         print(f"{len(a)} seeds, {sum(len(s['seen']) for s in a.values())} states compared, {bad} seeds differ")
         return bad != 0
+    team.choose_game(o.exe)
     work = os.path.abspath(o.workdir)
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work + "/savestates")
@@ -309,7 +317,7 @@ def main():
     first, last = (int(x) for x in (o.seeds.split("-") * 2)[:2])
     out = {seed: play(h, seed, o.changes) for seed in range(first, last + 1)}
     g.p.terminate()
-    with open(o.out, "wb") as f: pickle.dump(out, f)
+    with open(o.out, "wb") as f: pickle.dump({"game": o.exe, **out}, f)
     errors = [f"seed {s}: {r['error']}" for s, r in out.items() if r["error"]]
     sounds = sum(r["sound"] != "00000000" for r in out.values())
     print("\n".join(errors + [f"{len(out)} seeds, {len(errors)} errors, {sounds} with a sound error"]))

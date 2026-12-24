@@ -886,7 +886,7 @@ Now	Adesso
 Run the test	Avvia il test
 New screens (test)	Nuove schermate (prova)
 Replaces some of the game's screens with ones drawn for the whole window. For now, when you play solo: the team's Players screen and, in widescreen, the match.	Sostituisce alcune schermate del gioco con altre disegnate per tutta la finestra. Per ora, in solitaria: la schermata Giocatori della squadra e, a schermo largo, la partita.
-This game has none yet: for now, only the French versions of Inazuma Eleven 1 and 2 do.	Questo gioco non ne ha ancora: per ora, solo le versioni francesi di Inazuma Eleven 1 e 2.
+This game has none yet: for now, only the European versions of Inazuma Eleven 1 and 2 do.	Questo gioco non ne ha ancora: per ora, solo le versioni europee di Inazuma Eleven 1 e 2.
 Usual	Abituale
 Position	Ruolo
 Element	Elemento
@@ -958,3 +958,5 @@ These numbers are our own reckoning, not the game's.	Questi numeri sono un nostr
 Line-ups	Formazioni
 Use	Usa
 Players who cannot take their place: %d	Giocatori che non possono prendere il loro posto: %d
+Let it through	Lascia passare
+Change form	Cambia forma

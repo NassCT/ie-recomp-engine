@@ -115,6 +115,8 @@
 // The game's single-byte letters A1-DF (config/ie1/charset.tsv, identical to IE2), in UTF-8.
 // Technique names that are pictures: data_iz/pic2d/cmd/<lang> (mbd_c) and data_iz/pic3d/script/<lang> (mbv_c), text_hd.cpp.
 #define NTR_TECHNIQUE_NAMES 1
+#define NTR_LANGUAGE "fr"          // of its files: data_iz/logic/fr
+#define NTR_MENU_WORDS 0x020AFFF0u  // the pointer to the table of its words, by number (field_menu.cpp)
 #define NTR_CHARSET_HIGH \
     "Ù", "Ú", "Û", "Ü", "¿", "Í", "Ï", "Ð", "Ñ", "Ò", "Ó", "Ô", "Õ", "Ö", "Ø", "?", \
     "à", "á", "â", "ã", "ä", "œ", "æ", "ç", "è", "é", "ê", "ë", "ì", "í", "î", "ï", \

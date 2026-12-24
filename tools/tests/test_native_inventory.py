@@ -28,7 +28,7 @@ class NativeInventoryTest(unittest.TestCase):
 
     @unittest.skipUnless(compiler(), "no C++ compiler")
     def test_compiles(self):
-        for game, page in ((g, p) for g in ("ie1", "ie2fr", "ie2en") for p in PAGES):
+        for game, page in ((g, p) for g in ("ie1", "ie1en", "ie1es", "ie1it", "ie2fr", "ie2en", "ie2es", "ie2it", "ie1jp") for p in PAGES):
             with self.subTest(game=game, page=page):
                 done = subprocess.run([compiler(), *FLAGS, "-fsyntax-only", f'-DNTR_GAME_HEADER="game_{game}.h"',
                                        str(SRC / f"native_{page}.cpp")], capture_output=True, text=True)

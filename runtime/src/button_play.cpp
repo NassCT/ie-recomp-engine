@@ -221,7 +221,7 @@ bool g_steered = false;     // a direction was held last frame (the cursor moves
 // commands and the techniques have the ids 0x27 to 0x2E. `g_want`: the one taken, until the game has its page up.
 constexpr int kCommandFirst = 0x27, kCommandLast = 0x2E;
 constexpr int kAreaKindFirst = 0x23, kAreaKindLast = 0x26;  // the power of a shot, 1 to 4
-int g_shown[8] = {}, g_shown_count = 0;
+int g_shown[9] = {}, g_shown_count = 0;  // eight commands, and back when a block offers it
 int g_focus = 0, g_want = 0, g_want_rest = 0;
 int g_power = -1;  // the display also shows the confirmation: the power of the shot, 1 to 4, 0 when there is none; -1: not now
 uint32_t g_want_state = 0;  // the choice it was taken in: never pressed in another one
@@ -1283,6 +1283,14 @@ int button_play_match_areas(int* out, int max) {
     return n;
 }
 
+bool button_play_field_button(int which, int out[4]) {
+    Area all[kMaxAreas];
+    const Area* a = find_area(all, read_areas(all), which ? kAreaShoot : kAreaTimeout);
+    if (!a) return false;
+    out[0] = a->x0, out[1] = a->y0, out[2] = a->x1, out[3] = a->y1;
+    return true;
+}
+
 void button_play_wait_tick() {  // a player on his way to the ball (button_play_answer), when the buttons are not on
     if (g_move.left <= 0 || g_act.kind != ButtonAct::None || !screen_of(kFrench.place_class, kFrench.place_overlay)) return;
     Field f;
@@ -1404,6 +1412,7 @@ void button_play_confirm(int) {}
 void button_play_take(int) {}
 bool button_play_taking() { return false; }
 int button_play_match_areas(int*, int) { return 0; }
+bool button_play_field_button(int, int*) { return false; }
 void button_play_replay(ButtonAct) {}
 void text_speed_set(int) {}
 

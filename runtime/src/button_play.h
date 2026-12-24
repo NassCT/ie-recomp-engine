@@ -76,6 +76,8 @@ void button_play_confirm(int power);
 void button_play_take(int area);
 bool button_play_taking();  // a command is on its way: the game turns to its page, whose areas come later
 int button_play_match_areas(int* out, int max);  // the ids of the touch areas laid out now
+// The time-out's button of open play (0) or the shot's (1): left, top, right, bottom on the bottom screen; false: not there.
+bool button_play_field_button(int which, int out[4]);
 
 // A match between two consoles (docs/online/VERSUS.md, « Nobody waits for ever »): what it waits for now.
 enum class MatchWait : uint8_t {

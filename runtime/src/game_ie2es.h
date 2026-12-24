@@ -111,6 +111,8 @@
 // The game's letters A1-DF (config/ie2es/charset.tsv, the same fonts as ie2fr's), in UTF-8;
 // technique names over a match's 3D cut-in read data_iz/pic3d/script/sp/mbv_c.pkb + logic/sp/command.*.
 #define NTR_TECHNIQUE_NAMES 1
+#define NTR_LANGUAGE "sp"          // of its files: data_iz/logic/sp
+#define NTR_MENU_WORDS 0x020B29E8u  // the pointer to the table of its words, by number (field_menu.cpp)
 #define NTR_CHARSET_HIGH \
     "Ù", "Ú", "Û", "Ü", "¿", "Í", "Ï", "Ð", "Ñ", "Ò", "Ó", "Ô", "Õ", "Ö", "Ø", "?", \
     "à", "á", "â", "ã", "ä", "œ", "æ", "ç", "è", "é", "ê", "ë", "ì", "í", "î", "ï", \

@@ -14,7 +14,7 @@ team's tables and the flags; --save then saves from the menu and keeps the save 
 exchanged on the cartridge's "Formation" screen, with buttons drawn from the seed; with --from (what that gave), the same
 exchanges on the page instead. diff: where the two differ, by seed, first by change, then by address.
 """
-import argparse, ctypes, os, pickle, random, shutil, sys
+import argparse, ctypes, os, pickle, random, re, shutil, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import Game
 
@@ -24,6 +24,9 @@ class Ie2:  # Firestorm, French
     memory = {"roster": (0x020E0300, 0x8420), "tables": (0x020E8720, 0x11B00), "asked": (0x020C4A14, 0x100), "state": (0x020CA380, 0x1400)}
     sound_error = 0x020FA1EC  # the sound library's last error: a sound the page asks for wrongly is only silent
     save_line, formation_line = 6, 3  # of the field menu
+    bag, kept, items = 0x020CA430, 0x02172C00, 0xC20  # the bag, what a page keeps, then from the tables: the items'
+    clocks = (0xC24, 0xCD4, 0xCD8, 0x11AF4)  # from the tables: files only its screens open, the frames since the start
+    menu_line = 2  # of the field menu: the inventory's screens
     places, after = 128, 0  # of the DS screen's grid, and how much nearer what follows it is
 
 
@@ -33,6 +36,9 @@ class Ie1:  # French
     memory = {"roster": (0x020E09E0, 0x8420), "tables": (0x020E8E00, 0x1196C), "asked": (0x020C5014, 0x100), "state": (0x020CAC40, 0x1400)}
     sound_error = 0x020FA738
     save_line, formation_line = 5, 2
+    bag, kept, items = 0x020CACEC, 0x0216F400, 0xBBC
+    clocks = (0xBC0, 0x11960)
+    menu_line = 1
     places, after = 112, 0x1384
 
 
@@ -40,9 +46,21 @@ GAME = Ie2  # Ie1 when the program played is called ie1
 MARK = 0x50071004  # the page 0x71 and the version of what it keeps (native_team.cpp, kMark)
 
 
+LANGUAGE, SHIFT = "fr", 0  # of the cartridge played, and how much lower than the French one it has all this (runtime/src/game_address.h)
+
+
 def choose_game(exe):
-    global GAME
-    GAME = Ie1 if os.path.basename(exe).startswith("ie1") else Ie2
+    """The addresses of the game a program was built for, by its name: ie1, ie1en, ie2, ie2es..."""
+    global GAME, LANGUAGE, SHIFT
+    name = os.path.splitext(os.path.basename(exe))[0]
+    GAME = Ie1 if name.startswith("ie1") else Ie2
+    LANGUAGE = name[3:] if name[3:] in ("en", "es", "it") else "fr"
+    SHIFT = 0
+    if LANGUAGE == "fr": return
+    header = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), f"../../runtime/src/game_{name}.h"), encoding="utf-8").read()
+    SHIFT = int(re.search(r"#define NTR_BP_SHIFT \((0x[0-9A-F]+)u\)", header)[1], 16)
+    GAME = type(GAME.__name__, (GAME,), {k: getattr(GAME, k) - SHIFT for k in ("scenes", "model", "play_frames", "sound_error", "bag", "kept")}
+                | {"memory": {k: (at - SHIFT, size) for k, (at, size) in GAME.memory.items()}})
 
 
 class Player(ctypes.LittleEndianStructure):  # team_rules.h

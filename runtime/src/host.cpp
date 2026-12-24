@@ -7138,6 +7138,11 @@ void draw_match_hud() {
         const float columns = float(kScreenWidth + 2 * std::max(0, g_video.margin[1]));
         view.ball_x = place.x + (view.ball_x + float(std::max(0, g_video.margin[1]))) * place.w / columns;
         view.ball_y = place.y + view.ball_y * place.h / kScreenHeight;
+        for (MatchButton& b : view.buttons) {
+            const float margin = float(std::max(0, g_video.margin[1])), sx = place.w / columns, sy = place.h / kScreenHeight;
+            b.x0 = place.x + (b.x0 + margin) * sx, b.x1 = place.x + (b.x1 + margin) * sx;
+            b.y0 = place.y + b.y0 * sy, b.y1 = place.y + b.y1 * sy;
+        }
         if (view.field_w > 0) {
             const float more = float(std::max(0, g_video.margin[1])) / view.field_w;
             view.seen[0] -= more, view.seen[2] += more;

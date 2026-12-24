@@ -1,7 +1,7 @@
 // The game's screens replaced by pages of the window (roadmap 4.9, docs/features/NATIVE-SCREENS.md): what the host
 // does with all of them. The pages: native_team.h.
 //
-// Off unless [video] native_screens or NTR_NATIVE_SCREENS=1 asks for them. IE1 and IE2, French cartridges only.
+// Off unless [video] native_screens or NTR_NATIVE_SCREENS=1 asks for them. IE1 and IE2, European cartridges only.
 #pragma once
 
 #include <cstddef>

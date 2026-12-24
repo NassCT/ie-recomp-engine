@@ -46,6 +46,7 @@ struct EquipView {
     EquipMode mode = EquipMode::Slots;
     TeamPlayer players[kEquipPlayers];
     int count = 0, player = 0;
+    bool alone = false;             // one of the reserve: no other player nor screen from here
     bool keeper = false;            // the gloves' place shows
     EquipItem worn[kEquipSlots];
     int slot = 0;

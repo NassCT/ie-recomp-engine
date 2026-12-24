@@ -1,8 +1,8 @@
 // What the native screens share: the game's state by name (runtime/game/state.h), its own library called from the
 // runtime, the pages that take the place of its scenes, and the state a page keeps in the game's memory.
 //
-// Only the code's addresses are here, those of the French cartridges of IE1 and IE2, found by reading their screens
-// (docs/features/NATIVE-SCREENS.md); where the data is comes from the game layer's tables.
+// Only the code's addresses are here, written as the French cartridges of IE1 and IE2 have them (docs/features/
+// NATIVE-SCREENS.md) and carried to the other languages' (game_address.h); where the data is comes from the game layer's tables.
 #pragma once
 
 #include <array>
@@ -18,9 +18,10 @@
 
 #include "../game/state.h"
 #include "game.h"
+#include "game_address.h"
 #include "runtime.h"
 
-#if defined(NTR_BP_GAME) && NTR_BP_SHIFT == 0 && defined(NTR_CHARSET_HIGH)
+#ifdef NTR_EUROPEAN
 #define NTR_NATIVE_SCREENS 1
 
 namespace ntr::native {
@@ -28,7 +29,7 @@ namespace ntr::native {
 // --- The cartridge's code ----------------------------------------------------------------------------------------
 
 constexpr bool kIe1 = NTR_BP_GAME == 1;
-constexpr uint32_t per_game(uint32_t ie1, uint32_t ie2) { return kIe1 ? ie1 : ie2; }
+constexpr uint32_t per_game(uint32_t ie1, uint32_t ie2) { return moved(kIe1 ? ie1 : ie2); }
 
 // The game's own library, the same routines in both games.
 namespace code {
@@ -80,27 +81,27 @@ constexpr uint32_t kDropLook = per_game(0x020877E0u, 0x02089FD0u);
 constexpr uint32_t kLooksDone = per_game(0x020879E4u, 0x0208A1D4u);
 constexpr uint32_t kLoadLook = per_game(0x020878ACu, 0x0208A09Cu);
 constexpr uint32_t kWearLook = per_game(0x02087500u, 0x02089CF0u);
-// The menu's items and what is worn (IE1's screens; IE2's are not read yet: no page asks for them there).
-constexpr uint32_t kItemUse = 0x02077EECu;        // (tables, uid, item, 0): on a player, one less in the bag; 0: done
-constexpr uint32_t kItemUsed = 0x0206F064u;       // (tables): counted, for a match
-constexpr uint32_t kItemDiscard = 0x02076BA0u;    // (tables, item, how many, 0)
-constexpr uint32_t kTakeOff = 0x02077BA0u;        // (tables, uid, place, 1 to work the stats out): back to the bag
-constexpr uint32_t kWear = 0x0207793Cu;           // (tables, uid, item, place, 1): from the bag; 0: done
-constexpr uint32_t kWearGloves = 0x02076C98u;     // (tables, side, item): for every goalkeeper of the team
-constexpr uint32_t kSwapSpots = 0x02180EFCu;      // (tables, side, place, place): of the match's team, from 1
-constexpr uint32_t kSetFormation = 0x021823D8u;   // (tables, side, number, 0, 0, 1)
-constexpr uint32_t kLoadFormation = 0x01FFBBB0u;  // (tables, number, 0 for our side, 0)
-constexpr uint32_t kFormationDone = 0x0207C6B4u;  // (tables, side, 0, 0)
-constexpr uint32_t kFormationCheck = 0x021822ACu;  // (tables, side): 0: this team can play
-constexpr uint32_t kMembersBySpot = 0x02182070u;  // (tables, side, 0): the team's list follows the places
+// The menu's items, what is worn, the formation.
+constexpr uint32_t kItemUse = per_game(0x02077EECu, 0x020791F4u);  // (tables, uid, item, 0): on a player, one less in the bag; 0: done
+constexpr uint32_t kItemUsed = per_game(0x0206F064u, 0x0207006Cu);  // (tables): counted, for a match
+constexpr uint32_t kItemDiscard = per_game(0x02076BA0u, 0x02077E30u);  // (tables, item, how many, 0)
+constexpr uint32_t kTakeOff = per_game(0x02077BA0u, 0x02078EA4u);  // (tables, uid, place, 1 to work the stats out): back to the bag
+constexpr uint32_t kWear = per_game(0x0207793Cu, 0x02078C24u);  // (tables, uid, item, place, 1): from the bag; 0: done
+constexpr uint32_t kWearGloves = per_game(0x02076C98u, 0x02077F34u);  // (tables, side, item): for every goalkeeper of the team
+constexpr uint32_t kSwapSpots = per_game(0x02180EFCu, 0x02184E10u);  // (tables, side, place, place): of the match's team, from 1
+constexpr uint32_t kSetFormation = per_game(0x021823D8u, 0x0218634Cu);  // (tables, side, number, 0, 0, 1)
+constexpr uint32_t kLoadFormation = per_game(0x01FFBBB0u, 0x01FFBC5Cu);  // (tables, number, 0 for our side, 0)
+constexpr uint32_t kFormationDone = per_game(0x0207C6B4u, 0x0207DD4Cu);  // (tables, side, 0, 0)
+constexpr uint32_t kFormationCheck = per_game(0x021822ACu, 0x02186220u);  // (tables, side): 0: this team can play
+constexpr uint32_t kMembersBySpot = per_game(0x02182070u, 0x02185FE4u);  // (tables, side, 0): the team's list follows the places
 constexpr uint32_t kKeepsGoal = per_game(0x0207E334u, 0x0207FBC8u);
 // IE2 only: its screen asks more of the library than IE1's.
-constexpr uint32_t kKnownTechnique = 0x0207180Cu;
-constexpr uint32_t kTechniqueId = 0x0208221Cu;
-constexpr uint32_t kGetTeam = 0x0206B704u;
-constexpr uint32_t kMemberList = 0x02084D28u;
-constexpr uint32_t kHasMember = 0x02081CC0u;
-constexpr uint32_t kLeadBack = 0x0207DDB8u;
+constexpr uint32_t kKnownTechnique = moved(0x0207180Cu);
+constexpr uint32_t kTechniqueId = moved(0x0208221Cu);
+constexpr uint32_t kGetTeam = moved(0x0206B704u);
+constexpr uint32_t kMemberList = moved(0x02084D28u);
+constexpr uint32_t kHasMember = moved(0x02081CC0u);
+constexpr uint32_t kLeadBack = moved(0x0207DDB8u);
 }  // namespace code
 
 // --- The game ----------------------------------------------------------------------------------------------------
@@ -113,17 +114,17 @@ inline uint32_t save_data() { return at(game::Symbol::save_data); }
 inline uint32_t asked() { return at(game::Symbol::screen_asked); }  // how a screen was asked for, what it leaves behind
 
 
-// IE1. Whether one of the inventory's screens is asked for from the field's menu: the matches, the wireless games and the
+// Whether one of the inventory's screens is asked for from the field's menu: the matches, the wireless games and the
 // other side's team keep the cartridge's. Then the screen it was opened from, 0 for the menu itself.
 inline bool field_menu_asks() {
     const uint32_t a = asked();
-    const bool match = rd16(tables() + 0x232u) & 0x4000u;
+    const bool match = kIe1 ? rd16(tables() + 0x232u) & 0x4000u : rd8(tables() + 0x119C0u);
     return !match && !rd8(a + 0x68u) && !rd8(a + 0x71u) && !rd8(a + 0x72u) && !rd8(save_data() + 0x1Au);
 }
 inline uint32_t opened_from() { return rd8(asked() + 0x74u) ? 0x5Au : rd8(asked() + 0x75u) ? 0x71u : 0u; }
 
 // Two switches of the game that lift every ban on moving a player.
-constexpr uint32_t kNothingForbidden = 0x020CBEC1u, kNothingForbidden2 = 0x020C4B9Au;
+constexpr uint32_t kNothingForbidden = per_game(0x020CBEC1u, 0x020CB7B1u), kNothingForbidden2 = per_game(0x020C4B9Au, 0x020C456Fu);
 
 inline bool valid(uint32_t p) { return p >= 0x02000000u && p < 0x023F0000u; }
 
@@ -147,6 +148,7 @@ struct ItemBonus {
     int fp = 0, tp = 0, stats[7] = {};  // in the sheet's order
 };
 ItemBonus item_bonus(const Item& item);       // of something worn
+uint16_t other_form(uint32_t uid);            // the same player in another form (unitchange.dat), 0: none
 const std::vector<uint16_t>& items_sorted();  // in the order of the cartridge's own lists
 
 // A place of a formation on the cartridge's small pitch (fmtsm.dat): from 0, the goalkeeper's; 0, 0: none.

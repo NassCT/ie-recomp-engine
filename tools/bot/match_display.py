@@ -21,6 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chapters  # noqa: E402
 import drive  # noqa: E402
+import team_compare  # noqa: E402
 
 # Of each game: its scenes, the class of the play screen, its settings file, the bot's word for it.
 GAMES = {"ie1": (0x02197960, 0x02129AF4, "ie1.ini", " ie1"), "ie2": (0x0219B920, 0x0212A908, "ie2firestorm.ini", "")}
@@ -125,7 +126,7 @@ def show(exe: str, sav: Path, found: dict, ds: Path, folder: Path, size: str) ->
     """For each moment, whether the command chosen on the display was taken by the game."""
     folder.mkdir(parents=True, exist_ok=True)
     settings = folder / SETTINGS
-    settings.write_text("[video]\nwidescreen = 16:9\nfullscreen = false\n[ui]\nlanguage = fr\n", encoding="utf-8")  # the display is for widescreen
+    settings.write_text("[video]\nwidescreen = 16:9\nfullscreen = false\n[ui]\nlanguage = " + team_compare.LANGUAGE + "\n", encoding="utf-8")  # the display is for widescreen
     shutil.copytree(ds / "savestates", folder / "savestates", dirs_exist_ok=True)
     g = start(exe, sav, folder, {"NTR_WINDOW": "1", "NTR_WINDOW_SIZE": size, "NTR_NATIVE_SCREENS": "1", "NTR_BUTTON_PLAY": "1"})
     answers = {}
@@ -156,6 +157,9 @@ def main() -> int:
     chapter = sys.argv[4] if len(sys.argv) > 4 else "ie2-ch05"
     global SCENES, PLAY_CLASS, SETTINGS, BOT
     SCENES, PLAY_CLASS, SETTINGS, BOT = GAMES[chapter[:3]]
+    team_compare.choose_game(exe)  # another language's cartridge: lower
+    SCENES, PLAY_CLASS = SCENES - team_compare.SHIFT, PLAY_CLASS - team_compare.SHIFT
+    if team_compare.SHIFT: SETTINGS = Path(exe).stem + ".ini"
     entry = json.loads((saves / "chapters.json").read_text(encoding="utf-8"))[chapter]
     sav = saves / entry["match_save"]
     kept = work / "ds" / "found.json"  # made once: the display can then be looked at again in seconds

@@ -34,6 +34,7 @@ struct Thing {
 struct Facts {
     uint16_t players[kEquipPlayers] = {};
     int count = 0;
+    bool alone = false;      // one of the reserve, from "Players": this player only, and no other screen from here (IE2)
     bool keeper = false;     // the chosen player
     Thing worn[kEquipSlots];
     Thing lines[kMostLines];  // of the chosen place, in the cartridge's order
@@ -47,7 +48,7 @@ struct Page {
     uint32_t mark = 0;
     uint16_t uid = 0;          // the chosen player
     uint8_t mode = 0, slot = 0;
-    uint8_t option = 0, leave = 0, fresh = 0, unused = 0;
+    uint8_t option = 0, leave = 0, fresh = 0, alone = 0;
     int16_t line = 0, scroll = 0;
     int16_t frames = 0, leaving = 0;
     int16_t stats[kEquipStats] = {};
@@ -113,6 +114,7 @@ inline Result to_player(Page& p, const Facts& f, int line) {
     return {kSoundMove};
 }
 inline Result next_player(Page& p, const Facts& f, int by) {
+    if (f.alone) return {kSoundNo};
     return f.count ? to_player(p, f, (player_line(p, f) + by + f.count) % f.count) : Result{};
 }
 
@@ -162,6 +164,7 @@ inline Result confirm(Page& p, const Facts& f) {
         case EquipMode::Slots: return to_list(p, f);
         case EquipMode::List: return wear(p, f);
         case EquipMode::Options:
+            if (p.option && f.alone) return {kSoundNo};
             switch (p.option) {
                 case 0: return take_off(p, f);
                 case 1: return {kSoundOk, Leave::Items};

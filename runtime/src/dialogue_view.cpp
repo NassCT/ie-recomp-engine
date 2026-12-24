@@ -2,7 +2,7 @@
 // window's object, its pictures from the polygons the 3D engine was about to draw.
 //
 // Offsets: found by reading SetName, ShowText and Dialogue_WriteLetters of the French cartridges, then checked on
-// the DS's own picture. The cartridges of the other languages, whose code is elsewhere, keep the DS's box.
+// the DS's own picture. They are the same on the other European cartridges, whose code game_address.h finds.
 #include <ntr/dialogue_box.h>
 
 #include <algorithm>
@@ -17,13 +17,14 @@
 #include "../game/state.h"
 #include "art2d.h"
 #include "game.h"
+#include "game_address.h"
 #include "game_text.h"
 #include "mod_hooks.h"
 #include "runtime.h"
 
 namespace ntr {
 
-#if defined(NTR_BP_GAME) && (NTR_BP_GAME == 1 || NTR_BP_GAME == 2) && NTR_BP_SHIFT == 0 && defined(NTR_CHARSET_HIGH)
+#ifdef NTR_EUROPEAN
 
 namespace {
 

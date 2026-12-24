@@ -24,10 +24,11 @@ constexpr int kMostShapes = 64;
 constexpr int kMovedFrames = 24;
 
 // What a player's own flags forbid here.
-constexpr uint16_t kNoEleven = 0x20, kNoBench = 0x100, kNoSpot = 0x200;
+constexpr uint16_t kNoEleven = 0x20, kNoBench = 0x100, kNoSpot = 0x200, kNoForm = 0x10;
 
 struct Player {
     uint16_t uid = 0, flags = 0;
+    uint16_t other = 0;  // the same in another form, 0: none
 };
 
 // What the game has now: who is in each place, and the formations of the bag in the cartridge's order.
@@ -37,11 +38,13 @@ struct Facts {
     uint16_t shapes[kMostShapes] = {};  // the formations' numbers
     int count = 0;
     int current = -1;                // the team's, among them
+    int options = kFormOptions;      // lines of the menu: IE1 has no way to "Players" from here
+    bool players_open = true;        // that way is open now (IE2)
     FormSpot now[kFormEleven];       // where the page draws its places
     uint8_t role[kFormEleven] = {};  // 1 goalkeeper, 2 defender, 3 midfielder, 4 forward
 };
 
-enum class Leave : uint8_t { No, Back, Equipment, Techniques, Items };
+enum class Leave : uint8_t { No, Back, Equipment, Techniques, Items, Players };
 
 constexpr int kGoodUnit = 20;  // the weights of team::rating are twentieths: nothing is lost
 
@@ -65,6 +68,7 @@ struct Result {
     bool swap = false;       // the places swapped[0] and swapped[1]
     uint16_t shape = 0;      // the team takes this formation
     bool key = false;        // the player of the chosen place becomes the key player
+    bool form = false;       // that player takes their other form
 };
 enum : int { kSoundOk = 1, kSoundBack = 4, kSoundMove = 8, kSoundNo = 9 };
 
@@ -169,7 +173,7 @@ inline void keep_in_range(Page& p, const Facts& f) {
     most(p.mode, int(FormMode::Options));
     most(p.place, kFormPlaces - 1);
     most(p.carried, kFormPlaces - 1);
-    most(p.option, kFormOptions - 1);
+    most(p.option, f.options - 1);
     most(p.line, f.count - 1);
     for (uint8_t& place : p.swapped) most(place, kFormPlaces - 1);
     const int row = p.line / kFormColumns, rows = (f.count + kFormColumns - 1) / kFormColumns;
@@ -225,6 +229,14 @@ inline Result take_shape(Page& p, const Facts& f, int line) {
     return {.sound = kSoundOk, .shape = f.shapes[line]};
 }
 
+// The few who have two forms change between them; the story can forbid it.
+inline bool can_change_form(const Facts& f, int place) { return f.players[place].other != 0; }
+inline Result change_form(const Page& p, const Facts& f) {
+    if (mode_of(p) != FormMode::Team || !can_change_form(f, p.place)) return {};
+    if (f.players[p.place].flags & kNoForm) return {kSoundNo};
+    return {.sound = kSoundOk, .form = true};
+}
+
 inline Result options(Page& p) {
     if (mode_of(p) == FormMode::Options || mode_of(p) == FormMode::Carry) return {};
     p.option = 0;
@@ -246,7 +258,8 @@ inline Result confirm(Page& p, const Facts& f) {
                     return {.sound = kSoundOk, .key = true};
                 case 2: return {kSoundOk, Leave::Equipment};
                 case 3: return {kSoundOk, Leave::Techniques};
-                default: return {kSoundOk, Leave::Items};
+                case 4: return {kSoundOk, Leave::Items};
+                default: return f.players_open ? Result{kSoundOk, Leave::Players} : Result{kSoundNo};
             }
     }
     return {};
@@ -282,7 +295,7 @@ inline Result arrow(Page& p, const Facts& f, int across, int down, bool fresh) {
         }
         case FormMode::Options:
             if (!down) return {};
-            p.option = uint8_t((p.option + kFormOptions + down) % kFormOptions);
+            p.option = uint8_t((p.option + f.options + down) % f.options);
             return {kSoundMove};
     }
     return {};
@@ -293,6 +306,7 @@ inline Result press(Page& p, const Facts& f, uint16_t pressed, uint16_t repeated
     if (pressed & kB) return back(p);
     if (pressed & kX) return mode_of(p) == FormMode::Team ? to_shapes(p, f) : Result{};
     if (pressed & kY) return options(p);
+    if (pressed & (kL | kR)) return change_form(p, f);
     const uint16_t keys = pressed | repeated;
     if (keys & (kUp | kDown)) return arrow(p, f, 0, keys & kDown ? 1 : -1, (pressed & (kUp | kDown)) != 0);
     if (keys & (kLeft | kRight)) return arrow(p, f, keys & kRight ? 1 : -1, 0, (pressed & (kLeft | kRight)) != 0);
@@ -341,7 +355,7 @@ inline Result click(Page& p, const Facts& f, int area) {
         set(p, FormMode::Shapes);
         return {};
     }
-    if (area >= kFormOption && area < kFormOption + kFormOptions) {
+    if (area >= kFormOption && area < kFormOption + f.options) {
         if (mode != FormMode::Options) return {};
         p.option = uint8_t(area - kFormOption);
         return confirm(p, f);
@@ -357,6 +371,7 @@ inline Result click(Page& p, const Facts& f, int area) {
         case kFormBack: return back(p);
         case kFormLetGo: return mode == FormMode::Carry ? back(p) : Result{};
         case kFormOptionsOpen: return options(p);
+        case kFormChange: return change_form(p, f);
         case kFormShapes: return free ? to_shapes(p, f) : Result{};
         default: return {};
     }

@@ -44,7 +44,7 @@ class FieldMenuTest(unittest.TestCase):
         self.assertLess(draw.index("modhooks::call_original(call);"), draw.index("wr8(at, opacity)"))
 
     def test_only_the_cartridges_tried(self):
-        self.assertIn("NTR_BP_SHIFT == 0", MENU)  # the others have this code elsewhere: a hook would land in another routine
+        self.assertIn("#ifdef NTR_EUROPEAN", MENU)  # game_address.h: where the four languages have it; not the Japanese one
 
     def test_every_list_opened_is_known(self):
         for part in MENU.split("#if NTR_BP_GAME == 1")[1].split("#endif")[0].split("#else"):
@@ -55,7 +55,7 @@ class FieldMenuTest(unittest.TestCase):
 
     @unittest.skipUnless(compiler(), "no C++ compiler")
     def test_compiles(self):
-        for game in ("ie1", "ie1en", "ie1jp", "ie2fr", "ie2en"):
+        for game in ("ie1", "ie1en", "ie1es", "ie1it", "ie1jp", "ie2fr", "ie2en", "ie2es", "ie2it"):
             with self.subTest(game=game):
                 done = subprocess.run(
                     [compiler(), "-std=c++20", "-fsyntax-only", "-Wall", "-Wextra", "-Werror",

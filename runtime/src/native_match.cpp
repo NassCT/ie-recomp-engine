@@ -1,8 +1,9 @@
 // The match's display, read from the game (native_match.h). Nothing is written to the game: the few routines asked for
 // an answer (the commands of a choice, whether one can be taken, its cost) only read, and run on a stack put back after.
 //
-// Addresses: the French cartridges. IE2's were found by reading overlays 1 and 15 (the match), then compared with what
-// the DS screens show over a whole match; IE1 has the same code, its functions were matched with IE2's one by one.
+// Addresses: the French cartridges', carried to the other languages' (game_address.h). IE2's were found by reading
+// overlays 1 and 15 (the match), then compared with what the DS screens show over a whole match; IE1 has the same code,
+// its functions were matched with IE2's one by one.
 // docs/features/NATIVE-SCREENS.md.
 #include <ntr/native_match.h>
 
@@ -43,7 +44,8 @@ const int kOwner = 0;  // the hooks' owner in the registry (the runtime)
 // of a match has the players of the moment (duel and play, shot) or the big score board (kick-off, set pieces).
 constexpr uint32_t kScenes = per_game(0x02197960u, 0x0219B920u);
 constexpr uint32_t kPlayClass = per_game(0x02129AF4u, 0x0212A908u), kPlayersClass = per_game(0x0212ABD8u, 0x0212B9D0u),
-                   kShotClass = per_game(0x0212ACB4u, 0x0212BAC8u), kBoardClass = per_game(0x0212A80Cu, 0x0212B620u);
+                   kShotClass = per_game(0x0212ACB4u, 0x0212BAC8u), kBoardClass = per_game(0x0212A80Cu, 0x0212B620u),
+                   kBlockClass = per_game(0x020AFEACu, 0x020B2864u);  // a block's players, the same fields as a shot's
 constexpr uint32_t kChosen = per_game(0x42C, 0x42E), kPower = kChosen + 2;  // in the play screen's object: the command to confirm, the power of the shot (1 to 4)
 constexpr uint32_t kPlayUpdate = per_game(0x02106F64u, 0x021075F8u);
 // Draws one picture of the 3D layer: r1 its group (+0 the pictures), r2 the picture (+8 its width, +0xA its height).
@@ -117,6 +119,7 @@ struct Asked {
 
 bool g_on = false;     // [video] native_screens
 bool g_ready = false;  // the hook is in place
+bool g_leave = false;  // the choice shown can be left; kept while the DS turns to the page of a command
 
 // Routines that only read, called one after the other from the hook. The guest's registers, its time and the bytes
 // their stack uses are as they were once this is gone, so a match goes on as without the display.
@@ -208,7 +211,7 @@ void ask(Cpu& c, uint32_t play) {
         const uint32_t record = table + ids[i] * 28;
         MatchCommand command;
         command.area = match_choice::kFirstArea + int(i), command.id = ids[i];
-        command.name = native_text("/data_iz/logic/fr/command.STR", size_t(rd16(record + 0x14u)) * 32, 32);
+        command.name = native_text("/data_iz/logic/" NTR_LANGUAGE "/command.STR", size_t(rd16(record + 0x14u)) * 32, 32);
         const int nature = rd8(record);
         command.kind = nature >= 5 && nature <= 8 ? nature - 4 : 0;
         command.element = rd8(record + 8u);
@@ -257,7 +260,7 @@ bool g_no_band = false;
 // The top screen's object when the display knows it: the players, or the board.
 uint32_t top_object(bool& players) {
     const uint32_t top = object(1), cls = top ? rd32(top) : 0;
-    players = cls == kPlayersClass || cls == kShotClass;
+    players = cls == kPlayersClass || cls == kShotClass || cls == kBlockClass;
     return players || cls == kBoardClass ? top : 0;
 }
 
@@ -384,6 +387,7 @@ bool native_match_enabled() { return g_on; }
 
 void native_match_install_hooks() {
     if (g_ready || modhooks::locked()) return;
+    // Both are already this cartridge's addresses (per_game).
     char where[32];
     std::snprintf(where, sizeof where, "ov001:0x%08x", unsigned(kPlayUpdate));
     modhooks::Target target, picture;
@@ -441,13 +445,24 @@ bool native_match_view(MatchView& v) {
         v.choosing = choosing(state);
         v.confirm = !v.choosing && confirming(state);
         v.boxes = !v.choosing && !v.confirm && (b.list || b.ok || b.power);
-        if (v.choosing) v.commands = g_asked.commands;
+        if (!button_play_taking()) g_leave = b.back;
+        if (v.choosing) v.commands = g_asked.commands, v.back = v.scene == MatchScene::Block && g_leave;
         if (v.confirm) v.commands = {*chosen()}, v.back = b.back, v.power = b.power ? std::clamp<int>(rd8(play + kPower), 1, 4) : 0;
     }
-    if (v.scene == MatchScene::Play) read_field(v);
-    int ids[8], count = 0;
+    if (v.scene == MatchScene::Play) {
+        read_field(v);
+        // The DS shows its board, not the players: ours with the ball, or the last who had it, keeps his card.
+        const uint32_t holder = v.side[0].empty() && v.side[1].empty() ? player_at(ball) : 0;
+        if (holder && ours(holder)) v.side[0].push_back(fighter(holder, int32_t(rd32(kBall + 0x48u))));
+        for (int i = 0; i < 2; i++) {
+            int r[4];
+            if (button_play_field_button(i, r)) v.buttons.push_back({i == 1, float(r[0]), float(r[1]), float(r[2]), float(r[3])});
+        }
+    }
+    int ids[9], count = 0;
     if (v.choosing)
         for (const MatchCommand& c : v.commands) ids[count++] = c.area;
+    if (v.choosing && v.back) ids[count++] = kMatchBack;
     button_play_show(ids, count);
     button_play_confirm(v.confirm ? v.power : -1);
     v.focus = button_play_focus();

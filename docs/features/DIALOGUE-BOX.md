@@ -1,7 +1,7 @@
 # The dialogue box
 
 The story's dialogues in a box of ours, drawn over the window at its real resolution: who speaks, their face, the text
-and the answers. IE1 and IE2, French cartridges. There is no setting: it is how the dialogues look.
+and the answers. IE1 and IE2, European cartridges. There is no setting: it is how the dialogues look.
 
 ## What it is
 

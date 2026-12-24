@@ -2,7 +2,7 @@
 // on or take it off, and what the page shows (native_equipment.h). Its rules are equipment_rules.h, what it shares with
 // the other pages native_game.h.
 //
-// What the screen does was read in IE1's overlay 41, then checked on the DS screen. docs/features/NATIVE-SCREENS.md.
+// What the screen does was read in IE1's overlay 41 and IE2's 46, then checked on the DS screen. docs/features/NATIVE-SCREENS.md.
 #include <ntr/native_equipment.h>
 
 #include <algorithm>
@@ -21,10 +21,10 @@ using namespace native;
 namespace {
 
 constexpr uint32_t kScene = 0x5D;
-constexpr uint32_t kMark = kept_mark(kScene, 1);  // the version goes up when equipment::Page changes
+constexpr uint32_t kMark = kept_mark(kScene, 2);  // the version goes up when equipment::Page changes
 constexpr uint32_t kTeamGloves = 0x17C + 0x34;    // from the tables: our team's own
 
-bool wanted() { return kIe1 && field_menu_asks(); }
+bool wanted() { return field_menu_asks(); }
 void forget() {}
 
 equipment::Thing thing(uint32_t item, int count) {
@@ -37,9 +37,17 @@ equipment::Thing thing(uint32_t item, int count) {
     return t;
 }
 
+bool in_team(uint32_t uid) {
+    for (uint32_t i = 0; i < uint32_t(kEquipPlayers); i++)
+        if (const uint32_t e = state().roster_place(i); e && rd16(e + 0x42u) == uid) return true;
+    return false;
+}
+
 equipment::Facts look(const equipment::Page& p) {
     equipment::Facts f;
-    for (uint32_t i = 0; i < uint32_t(kEquipPlayers); i++)
+    f.alone = p.alone != 0;
+    if (f.alone) f.players[f.count++] = p.uid;
+    for (uint32_t i = 0; i < uint32_t(kEquipPlayers) && !f.alone; i++)
         if (const uint32_t e = state().roster_place(i)) f.players[f.count++] = rd16(e + 0x42u);
     const uint32_t e = p.uid ? state().roster_entry(p.uid) : 0;
     if (!e) return f;
@@ -90,6 +98,7 @@ void frame(const Game& game, const PageInput& in) {
         p.mark = kMark;
         p.uid = rd16(asked() + 0x6Cu);
         wr16(asked() + 0x6Cu, 0);
+        p.alone = !kIe1 && p.uid && state().roster_entry(p.uid) && !in_team(p.uid);  // IE2: one of the reserve, from "Players"
     }
     auto read = [&] {
         equipment::Facts f = look(p);
@@ -155,6 +164,7 @@ bool native_equipment_view(EquipView& v) {
     v.dark = darkness(p.frames, p.leaving);
     v.mode = EquipMode(p.mode);
     v.count = f.count, v.player = equipment::player_line(p, f);
+    v.alone = f.alone;
     v.keeper = f.keeper;
     v.slot = p.slot, v.lines = f.lines_count, v.scroll = p.scroll, v.line = p.line;
     v.option = p.option, v.can_take_off = equipment::can_take_off(p, f);

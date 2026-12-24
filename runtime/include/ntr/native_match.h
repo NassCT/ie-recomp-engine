@@ -7,7 +7,7 @@
 // they should; the choices are pressed by button_play.cpp. What the game does not tell the player is not shown: the
 // rival's command, the odds, a result before its scene.
 //
-// Off unless [video] native_screens or NTR_NATIVE_SCREENS=1 asks for it. The French cartridges of IE1 and IE2 only.
+// Off unless [video] native_screens or NTR_NATIVE_SCREENS=1 asks for it. The European cartridges of IE1 and IE2 only.
 #pragma once
 
 #include <cstdint>
@@ -55,6 +55,12 @@ struct MatchDot {
     bool ball = false;
 };
 
+// The two buttons a DS shows on the field: where, on the bottom screen (pixels). The stylus still presses the game's own.
+struct MatchButton {
+    bool shot = false;  // else the time-out
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+};
+
 struct MatchView {
     MatchScene scene = MatchScene::Play;
     std::string team[2];  // ours, theirs
@@ -68,6 +74,7 @@ struct MatchView {
     int total[2] = {};
     bool choosing = false;  // the commands are shown
     bool boxes = false;     // the DS's own boxes are at the bottom instead
+    // `back` with the commands: a block can be left alone.
     // What comes after a command: `commands` has it alone, with OK, back and the power of a shot (1 to 4, 0: none).
     bool confirm = false, back = false;
     int power = 0;
@@ -79,6 +86,7 @@ struct MatchView {
     float field_w = 0, field_h = 0;  // the field, in pixels
     float seen[4] = {};
     std::vector<MatchFighter> tired;
+    std::vector<MatchButton> buttons;
     float dark = 0;
     // The ball and the player who has it or the buttons move, on the bottom screen (pixels).
     bool ball_seen = false;

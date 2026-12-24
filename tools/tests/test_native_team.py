@@ -60,7 +60,7 @@ class NativeTeamTest(unittest.TestCase):
 
     @unittest.skipUnless(compiler(), "no C++ compiler")
     def test_compiles(self):
-        for game, file in ((g, f) for g in ("ie1", "ie2fr", "ie2en") for f in ("native_game.cpp", "native_team.cpp")):
+        for game, file in ((g, f) for g in ("ie1", "ie1en", "ie1es", "ie1it", "ie2fr", "ie2en", "ie2es", "ie2it", "ie1jp") for f in ("native_game.cpp", "native_team.cpp")):
             with self.subTest(game=game, file=file):
                 done = subprocess.run(
                     [compiler(), "-std=c++20", "-fsyntax-only", "-Wall", "-Wextra", "-Werror",

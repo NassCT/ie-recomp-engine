@@ -54,7 +54,7 @@ void form_card(ImDrawList* dl, SDL_Renderer* renderer, const FormationView& v, c
         dl->AddRectFilled(lo, hi, kTheme.hover, U(kTheme.round_player));
         if (v.dragged && !p.refuses) team_outline(dl, lo, hi, kCyan, 3);
     }
-    if (v.fp_max[place] > 0) {
+    if (v.fp[place] < v.fp_max[place]) {  // only of who is tired
         const float high = U(3), w = (hi.y - lo.y) * 1.2f - U(4), left = lo.x + U(2), low = hi.y - U(1);
         dl->AddRectFilled(ImVec2(left, low - high - U(1)), ImVec2(left + w, low), rgba(0, 0, 0, 0.6f));
         dl->AddRectFilled(ImVec2(left, low - high), ImVec2(left + w * float(v.fp[place]) / float(v.fp_max[place]), low), kTheme.fp);
@@ -198,6 +198,7 @@ int formation_page(Config& config, SDL_Renderer* renderer, const FormationView& 
                 f.action("y", L("Options"), kFormOptionsOpen, true);
                 f.action("x", L("Formations"), kFormShapes, v.count > 0);
                 f.action("a", L("Move"), kFormOk, who.uid && !v.locked[v.place]);
+                if (v.other_form) f.action("r", L("Change form"), kFormChange, true);
                 break;
             case FormMode::Carry:
                 f.action("b", L("Back"), kFormBack, true);
@@ -209,17 +210,18 @@ int formation_page(Config& config, SDL_Renderer* renderer, const FormationView& 
                 break;
             case FormMode::Options: {
                 f.action("b", L("Back"), kFormBack, true);
-                const char* const options[kFormOptions] = {L("Formations"), L("Key player"), L("Equipment"), L("Techniques"), L("Items")};
-                const bool can[kFormOptions] = {v.count > 0, who.uid != 0, true, true, true};
+                const char* const options[kFormOptions] = {L("Formations"), L("Key player"), L("Equipment"), L("Techniques"), L("Items"), L("Players")};
+                const bool can[kFormOptions] = {v.count > 0, who.uid != 0, true, true, true, v.can_players};
                 const int before = g_kit.clicked;
-                kit_menu(dl, who.uid ? who.name.c_str() : L("Formation"), options, kFormOptions, v.option, kFormOption, can, ImVec2((x0 + x1) / 2, (top + bottom) / 2));
+                kit_menu(dl, who.uid ? who.name.c_str() : L("Formation"), options, v.options, v.option, kFormOption, can, ImVec2((x0 + x1) / 2, (top + bottom) / 2));
                 if ((mouse.clicked || mouse.menu) && before < 0 && g_kit.clicked < 0) g_kit.clicked = kFormBack;
                 break;
             }
         }
         const char* const says = v.refused ? L("This team cannot play like this.")
                                  : v.mode == FormMode::Team && !f.gamepad ? L("Drag a player onto another to swap them.") : "";
-        kit_text(dl, g_fonts.text, 15, x0, f.H - 30 * fit, v.refused ? kTheme.less : kTheme.soft, says, f.right - x0);
+        if (v.refused || text_size(g_fonts.text, 15, says).x <= f.right - x0)  // the hint goes when the keys take its place
+            kit_text(dl, g_fonts.text, 15, x0, f.H - 30 * fit, v.refused ? kTheme.less : kTheme.soft, says, f.right - x0);
     }
     return f.end(v.dark);
 }

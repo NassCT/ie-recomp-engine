@@ -2,12 +2,13 @@
 // bag's left out of the picture, and a click played on its own menu.
 //
 // The two games have the same menu, at other places. Found by reading overlay 0 of the French cartridges, then checked
-// on the DS's own picture; the cartridges of the other languages, whose code is elsewhere, keep the DS's.
+// on the DS's own picture, and carried to the cartridges of the other European languages (game_address.h).
 #include <ntr/field_menu.h>
 
 #include <algorithm>
 #include <initializer_list>
 #include <iterator>
+#include <string>
 #include <utility>
 
 #include <ntr/guest.h>
@@ -15,6 +16,7 @@
 
 #include "../game/state.h"
 #include "game.h"
+#include "game_address.h"
 #include "game_text.h"
 #include "mod_hooks.h"
 #include "runtime.h"
@@ -36,7 +38,7 @@ int field_menu_area(const std::vector<int>& path) {
 void field_menu_press(int area) { g_area = g_unrecorded = area; }
 int field_menu_clicked() { return std::exchange(g_unrecorded, -1); }
 
-#if defined(NTR_BP_GAME) && (NTR_BP_GAME == 1 || NTR_BP_GAME == 2) && NTR_BP_SHIFT == 0 && defined(NTR_CHARSET_HIGH)
+#ifdef NTR_EUROPEAN
 
 namespace {
 
@@ -77,14 +79,14 @@ constexpr List kLists[] = {{kMainList, kMain, int(std::size(kMain))},
                            {0x13, kRecruitment, int(std::size(kRecruitment))},
                            {0x14, kTransfer, int(std::size(kTransfer))}};
 
-constexpr const char* kMenuFrame = "ov000:0x020ffa78";    // (buttons just pressed): the line chosen
-constexpr const char* kDrawSprites = "0x02091d74";        // (sprite manager, pass)
-constexpr const char* kShowIcon = "ov000:0x02100898";     // (an icon of the field, shown)
-constexpr uint32_t kOpenList = 0x020FEF04;                // (kind)
-constexpr uint32_t kCloseList = 0x020FF9A4;               // (1)
-constexpr uint32_t kChooseLine = 0x02110670;              // (window, line, 0, 1)
-constexpr uint32_t kMenu = 0x02118D0C, kWindows = 0x02118C7C, kPointsBox = 0x02118C78, kWait = 0x02118C74;
-constexpr uint32_t kRepeated = 0x020C4D74, kProgress = 0x020D48C4, kWords = 0x020AFFF0, kSprites = 0x020C4C34;
+constexpr uint32_t kMenuFrame = moved(0x020FFA78);              // (buttons just pressed): the line chosen
+constexpr uint32_t kDrawSprites = moved(0x02091D74);            // (sprite manager, pass)
+constexpr uint32_t kShowIcon = moved(0x02100898);               // (an icon of the field, shown)
+constexpr uint32_t kOpenList = moved(0x020FEF04);                // (kind)
+constexpr uint32_t kCloseList = moved(0x020FF9A4);               // (1)
+constexpr uint32_t kChooseLine = moved(0x02110670);              // (window, line, 0, 1)
+constexpr uint32_t kMenu = moved(0x02118D0C), kWindows = moved(0x02118C7C), kPointsBox = moved(0x02118C78), kWait = moved(0x02118C74);
+constexpr uint32_t kRepeated = moved(0x020C4D74), kProgress = moved(0x020D48C4), kWords = NTR_MENU_WORDS, kSprites = moved(0x020C4C34);
 #else
 constexpr Line kMain[] = {{Item::Players, 0x3D},        {Item::Techniques, 0x68},      {Item::Inventory, 0x3E, 0, 0x14}, {Item::Formation, 0x3F, 0, 0x10},
                           {Item::Infos, 0x40, 5, 0x11}, {Item::System, 0x63, 0, 0x13}, {Item::Save, 0x41, 4}};
@@ -99,14 +101,14 @@ constexpr List kLists[] = {{kMainList, kMain, int(std::size(kMain))},
                            {0x11, kInfos, int(std::size(kInfos))},
                            {0x13, kSystem, int(std::size(kSystem))}};
 
-constexpr const char* kMenuFrame = "ov000:0x020ffd08";
-constexpr const char* kDrawSprites = "0x02094564";
-constexpr const char* kShowIcon = "ov000:0x02100b40";
-constexpr uint32_t kOpenList = 0x020FF330;
-constexpr uint32_t kCloseList = 0x020FFC34;
-constexpr uint32_t kChooseLine = 0x02111C20;
-constexpr uint32_t kMenu = 0x0211A650, kWindows = 0x0211A5C0, kPointsBox = 0x0211A5B4, kWait = 0x0211A5B0;
-constexpr uint32_t kRepeated = 0x020C4758, kProgress = 0x020D41A4, kWords = 0x020B29D0, kSprites = 0x020C45A0;
+constexpr uint32_t kMenuFrame = moved(0x020FFD08);
+constexpr uint32_t kDrawSprites = moved(0x02094564);
+constexpr uint32_t kShowIcon = moved(0x02100B40);
+constexpr uint32_t kOpenList = moved(0x020FF330);
+constexpr uint32_t kCloseList = moved(0x020FFC34);
+constexpr uint32_t kChooseLine = moved(0x02111C20);
+constexpr uint32_t kMenu = moved(0x0211A650), kWindows = moved(0x0211A5C0), kPointsBox = moved(0x0211A5B4), kWait = moved(0x0211A5B0);
+constexpr uint32_t kRepeated = moved(0x020C4758), kProgress = moved(0x020D41A4), kWords = NTR_MENU_WORDS, kSprites = moved(0x020C45A0);
 #endif
 constexpr uint32_t kPointWords[2] = {0x3B, 0x3C};
 
@@ -289,16 +291,16 @@ void field_menu_install_hooks() {
     if (done || modhooks::locked()) return;
     done = true;
     struct Hook {
-        const char* where;
+        std::string where;
         int kind;
         IeHookFn fn;
     };
-    for (const auto& [where, kind, fn] : {Hook{kMenuFrame, IE_HOOK_PRE, menu_before}, Hook{kShowIcon, IE_HOOK_PRE, icon_before},
-                                          Hook{kDrawSprites, IE_HOOK_REPLACE, draw_instead}}) {
+    for (const auto& [where, kind, fn] : {Hook{hook_place(0, kMenuFrame), IE_HOOK_PRE, menu_before}, Hook{hook_place(0, kShowIcon), IE_HOOK_PRE, icon_before},
+                                          Hook{hook_place(-1, kDrawSprites), IE_HOOK_REPLACE, draw_instead}}) {
         modhooks::Target target;
         std::string error;
         if (!modhooks::resolve(where, target, error) || modhooks::add(&kOwner, target, kind, fn, nullptr) < 0)
-            NTR_LOG("[menu] no hook on %s: %s\n", where, error.c_str());
+            NTR_LOG("[menu] no hook on %s: %s\n", where.c_str(), error.c_str());
     }
 }
 

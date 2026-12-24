@@ -127,7 +127,27 @@ int main() {
         press(p, f, kY, 0), press(p, f, kDown, 0);
         CHECK(press(p, f, kA, 0).key && mode_of(p) == FormMode::Team);
         press(p, f, kY, 0), press(p, f, kUp, 0);
-        CHECK(press(p, f, kA, 0).leave == Leave::Items);
+        CHECK(press(p, f, kA, 0).leave == Leave::Players);
+        Facts g = f;
+        g.players_open = false;
+        press(p, g, kB, 0), press(p, g, kY, 0), press(p, g, kUp, 0);
+        CHECK(press(p, g, kA, 0).sound == kSoundNo && press(p, g, kB, 0).leave == Leave::No);
+        g.options = kFormOptions - 1;  // IE1's has no "Players"
+        press(p, g, kY, 0), press(p, g, kUp, 0);
+        CHECK(press(p, g, kA, 0).leave == Leave::Items);
+    }
+    {  // the other form: only for who has one, and not while the story forbids it
+        Page p;
+        keep_in_range(p, f);
+        CHECK(!press(p, f, kR, 0).sound);
+        Facts g = f;
+        g.players[p.place].other = 77;
+        CHECK(press(p, g, kL, 0).form && click(p, g, kFormChange).form);
+        g.players[p.place].flags = kNoForm;
+        CHECK(!press(p, g, kR, 0).form && press(p, g, kR, 0).sound == kSoundNo);
+        g.players[p.place].flags = 0;
+        press(p, g, kA, 0);
+        CHECK(!press(p, g, kR, 0).form);
     }
     {  // the mouse: click then click, drag then drop, a card of the list, the wheel
         Page p;

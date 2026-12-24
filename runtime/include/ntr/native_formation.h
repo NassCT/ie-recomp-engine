@@ -1,7 +1,7 @@
 // The menu's "Formation" screen as one page of the window (roadmap 4.9, docs/features/NATIVE-SCREENS.md): the team in
 // its places on the pitch and on the bench, and the formations the club owns, each with its own small pitch.
 //
-// The game's own screen (overlay 42 of IE1) does not run. What a swap or a formation does is the game's
+// The game's own screen (overlay 42 of IE1, 47 of IE2) does not run. What a swap or a formation does is the game's
 // (runtime/src/native_formation.cpp).
 #pragma once
 
@@ -16,12 +16,13 @@ namespace ntr {
 
 constexpr int kFormPlaces = 16, kFormEleven = 11;     // the goalkeeper's first, then the bench
 constexpr int kFormColumns = 5, kFormRows = 2, kFormShown = kFormColumns * kFormRows;  // the formations, shown at once
-constexpr int kFormOptions = 5;                       // formations, key player, equipment, techniques, items
+constexpr int kFormOptions = 6;                       // formations, key player, equipment, techniques, items, players (IE2)
 
 // The page's areas.
 enum FormationArea {
     kFormPrevious = kPagePrevious, kFormNext = kPageNext,
     kFormBack = 0x34, kFormLetGo = 0x35, kFormOk = 0x36, kFormOptionsOpen = 0x37, kFormShapes = 0x38,
+    kFormChange = 0x39,   // the chosen player's other form
     kFormOption = 0x40,   // + line of the menu
     kFormPick = 0x100,    // + place
     kFormDrag = 0x120,    // + place: the mouse takes the player who is there
@@ -62,7 +63,9 @@ struct FormationView {
     std::string name, about;             // of the formation shown
     FormShape shown[kFormShown];
     int count = 0, scroll = 0, line = 0, current = -1;  // lines: the one looked at, the team's
-    int option = 0;
+    int option = 0, options = kFormOptions;
+    bool can_players = false;            // the "Players" screen opens from here
+    bool other_form = false;             // the chosen player has one
     float moved = 0;                     // two have just changed places, 1 to 0
     int swapped[2] = {-1, -1};
     bool refused = false;                // the game does not let this team leave the page

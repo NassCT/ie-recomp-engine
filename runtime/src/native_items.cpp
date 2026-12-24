@@ -1,7 +1,7 @@
 // The "Items" page: the bag and the team read from the game, its library called to give an item or throw one away, and
 // what the page shows (native_items.h). Its rules are items_rules.h, what it shares with the other pages native_game.h.
 //
-// What the screen does was read in IE1's overlay 44, then checked on the DS screen. docs/features/NATIVE-SCREENS.md.
+// What the screen does was read in IE1's overlay 44 and IE2's 49, then checked on the DS screen. docs/features/NATIVE-SCREENS.md.
 #include <ntr/native_items.h>
 
 #include <algorithm>
@@ -22,17 +22,22 @@ namespace {
 constexpr uint32_t kScene = 0x5B;
 constexpr uint32_t kMark = kept_mark(kScene, 1);  // the version goes up when items::Page changes
 
-bool wanted() { return kIe1 && field_menu_asks(); }  // IE2 keeps the cartridge's for now
+bool wanted() { return field_menu_asks(); }
 
 items::Facts look(int tab) {
     items::Facts f;
     const uint32_t bag = state().field_address("items");
-    for (uint16_t id = 1; id < 0x400; id++) {  // this screen lists them by number, "Equipment" by the sorted list
-        const int count = rd8(bag + id);
-        if (!count || f.count == items::kMostLines) continue;
+    auto add = [&](uint16_t id) {
+        const int count = id && id < 0x400 ? rd8(bag + id) : 0;
+        if (!count || f.count == items::kMostLines) return;
         const Item it = item_at(id);
-        if (items::tab_of(it.kind) != tab) continue;
+        if (items::tab_of(it.kind) != tab) return;
         f.lines[f.count++] = {id, it.kind, uint8_t(count), int16_t(it.worn() ? 0 : it.number()), uint8_t(it.price != 0)};
+    };
+    if (kIe1) {
+        for (uint16_t id = 1; id < 0x400; id++) add(id);  // IE1's screen lists them by number
+    } else {
+        for (const uint16_t id : items_sorted()) add(id);
     }
     for (uint32_t i = 0; i < uint32_t(kItemsPlayers); i++) {
         const std::optional<game::Person> who = state().person(state().roster_place(i));
