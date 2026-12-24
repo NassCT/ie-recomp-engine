@@ -428,23 +428,26 @@ void rotate_by_dir(float* out, const int32_t* vec) {
 void light_vertex() {
     float n[3];
     rotate_by_dir(n, gx.normal);
-    float acc[3] = {gx.emission[0], gx.emission[1], gx.emission[2]};
+    int acc[3] = {int(gx.emission[0]), int(gx.emission[1]), int(gx.emission[2])};
     for (int i = 0; i < 4; i++) {
         if (!(gx.attr & (1u << i))) continue;
         const Light& light = gx.lights[i];
         float dot = light.dir[0] * n[0] + light.dir[1] * n[1] + light.dir[2] * n[2];
-        float diffuse = std::max(0.0f, -dot);
+        const int diffuse = std::clamp(int(-dot * 256.0f), 0, 255);
         // Half vector between the light and the line of sight (0, 0, -1).
         float half[3] = {light.dir[0] / 2, light.dir[1] / 2, (light.dir[2] - 1.0f) / 2};
         float shine = std::max(0.0f, -(half[0] * n[0] + half[1] * n[1] + half[2] * n[2]));
         shine = std::min(1.0f, shine * shine);
-        if (gx.use_shine_table) shine = gx.shine_table[std::min(127, int(shine * 127.0f))] / 255.0f;
+        int specular = std::min(255, int(shine * 256.0f));
+        if (gx.use_shine_table) specular = gx.shine_table[specular >> 1];
+        // Whole numbers, each part rounded down, as in the hardware: a vertex color has 5 bits.
         for (int c = 0; c < 3; c++) {
-            float lc = light.rgb[c] / 31.0f;
-            acc[c] += gx.specular[c] * lc * shine + gx.diffuse[c] * lc * diffuse + gx.ambient[c] * lc;
+            const int lc = int(light.rgb[c]);
+            acc[c] += (int(gx.specular[c]) * lc * specular >> 13) + (int(gx.diffuse[c]) * lc * diffuse >> 13) +
+                      (int(gx.ambient[c]) * lc >> 5);
         }
     }
-    for (int c = 0; c < 3; c++) gx.rgb[c] = std::min(31.0f, acc[c]);
+    for (int c = 0; c < 3; c++) gx.rgb[c] = float(std::min(31, acc[c]));
 }
 
 // ============================================================================================
@@ -1213,12 +1216,14 @@ enum : uint16_t {
     kAntialias = 1 << 7,  // opaque pixel only partly covered by its polygon
     kFog = 1 << 8,
     kTranslucent = 1 << 9,
+    kBorder = 1 << 11,    // opaque pixel within one DS pixel of a side of its polygon
     kShadowMask = 1 << 10,
 };
 struct Coverage {
     uint16_t under_color;  // what the top opaque pixel was drawn over
     uint8_t under_alpha;
     uint8_t amount;  // 0-31 share of the pixel the polygon covers
+    uint32_t under_depth;
 };
 std::vector<uint32_t> g_depth;
 std::vector<uint16_t> g_flags;
@@ -2495,6 +2500,10 @@ constexpr uint32_t kSharedEdgeDepth = 0x200;
 // Precomputed fan-triangle setup, built once per frame before horizontal scanline bands run in
 // parallel: avoids duplicating setup across bands, culls empty triangles up front, and replaces
 // per-pixel area divisions with inv_area multiplies while keeping identical results at any thread count.
+// The DS interpolates colors with four more bits, all set at the vertices: rounded down at a pixel, a color that does not
+// change over the polygon stays what it is.
+constexpr float kColorFraction = 15 / 16.0f;
+
 struct TriSetup {
     const Polygon* poly;
     PolySetup ps;
@@ -2584,7 +2593,7 @@ void build_triangles(const std::vector<Polygon>& list, uint32_t disp3d, uint32_t
             }
             for (int i = 0; i < 3; i++) {
                 tri.inv_w[i] = 1.0f / v[i]->w;
-                for (int c = 0; c < 3; c++) tri.rgb_w[i][c] = v[i]->rgb[c] * tri.inv_w[i];
+                for (int c = 0; c < 3; c++) tri.rgb_w[i][c] = (v[i]->rgb[c] + kColorFraction) * tri.inv_w[i];
                 tri.u_w[i] = (v[i]->u + u_bias) * tri.inv_w[i];
                 tri.v_w[i] = (v[i]->v + v_bias) * tri.inv_w[i];
             }
@@ -2746,7 +2755,14 @@ void rasterize_triangle_band(const TriSetup& tri, int y_start, int y_end) {
                 if (!passes) flags |= kShadowMask;
                 continue;
             }
-            if (!passes) continue;
+            // With anti-aliasing the hardware keeps two opaque pixels along the sides of a polygon: what fails the depth
+            // test there is tried again on the one underneath, which shows through the outline.
+            const auto fits_beneath = [&](uint32_t under) {
+                return ps.depth_equal ? (depth >= under ? depth - under : under - depth) <= equal_tol : depth < under;
+            };
+            const bool beneath = !passes && ps.antialias && (flags & kBorder) && ps.alpha == 31 && ps.mode != 3 &&
+                                 fits_beneath(cov_row[x].under_depth);
+            if (!passes && !beneath) continue;
             if (ps.mode == 3) {  // shadow: only inside the mask, not over its own ID
                 if (!(flags & kShadowMask) || (flags & kIdMask) == ps.id) continue;
                 flags &= ~kShadowMask;
@@ -2806,6 +2822,10 @@ void rasterize_triangle_band(const TriSetup& tri, int y_start, int y_end) {
             if (out.a == 0 || (shared_edge && out.a < 31)) continue;
             if (ps.alpha_test && out.a <= ps.alpha_ref) continue;
             uint16_t color = pack555(out);
+            if (beneath) {
+                if (out.a == 31) cov_row[x] = {color, 31, cov_row[x].amount, depth};
+                continue;
+            }
             if (out.a < 31) {
                 // A translucent polygon never draws twice over its own ID.
                 if ((flags & kTranslucent) && tid_row[x] == ps.id) continue;
@@ -2820,20 +2840,20 @@ void rasterize_triangle_band(const TriSetup& tri, int y_start, int y_end) {
                 // Pixel centres within half a pixel of an outline edge are partly covered: 0.5
                 // on the edge, 1 half a pixel inside, 0 half a pixel outside (shared edges).
                 uint8_t amount = 31;
+                bool border = false;
                 if (ps.antialias) {
-                    if (!ps.axis_aligned) {
-                        const float ed = calc_edge_dist();
-                        if (ed < half_scale) {
-                            const float cover = std::clamp(0.5f + ed / ps.scale, 0.0f, 1.0f);
-                            amount = uint8_t(cover * 31 + 0.5f);
-                        }
+                    const float ed = calc_edge_dist();
+                    border = ed < ps.scale;
+                    if (!ps.axis_aligned && ed < half_scale) {
+                        const float cover = std::clamp(0.5f + ed / ps.scale, 0.0f, 1.0f);
+                        amount = uint8_t(cover * 31 + 0.5f);
                     }
-                    cov_row[x] = {color_row[x], alpha_row[x], amount};
+                    cov_row[x] = {color_row[x], alpha_row[x], amount, depth_px};
                 }
                 // Edge marking and shadows compare opaque IDs only: a translucent polygon
                 // leaves the one underneath in place.
-                flags = uint16_t(((flags & ~(kTranslucent | kAntialias | kIdMask)) | kOpaque | ps.id) |
-                                 (amount < 31 ? kAntialias : 0));
+                flags = uint16_t(((flags & ~(kTranslucent | kAntialias | kBorder | kIdMask)) | kOpaque | ps.id) |
+                                 (amount < 31 ? kAntialias : 0) | (border ? kBorder : 0));
             }
             color_row[x] = color;
             alpha_row[x] = out.a;

@@ -149,7 +149,7 @@ uint4 shade(uint mode, bool textured, uint3 v, uint4 tx, uint poly_alpha, uint d
 
 struct Pixel {
     uint depth, color, alpha, flags, sprite, translucent_id;
-    uint under_color, under_alpha, amount;
+    uint under_color, under_alpha, under_depth, amount;
 };
 
 // Whether the triangle can touch a pixel centre of the group whose first pixel is `corner`.
@@ -209,8 +209,13 @@ void draw(uint tri, float2 centre, inout Pixel p) {
         if (!passes) p.flags |= kShadowMask;
         return;
     }
-    if (!passes) return;
     const uint mode = (info >> 12) & 3, poly_alpha = (info >> 14) & 31, id = (info >> 19) & 63;
+    // Along the sides of a polygon the hardware keeps the opaque pixel underneath too (gpu3d.cpp).
+    const uint under_gap = depth >= p.under_depth ? depth - p.under_depth : p.under_depth - depth;
+    const bool fits_beneath = (info & (1u << 7)) != 0 ? under_gap <= equal_tol : depth < p.under_depth;
+    const bool beneath = !passes && (where_.z & 0x10) != 0 && (p.flags & kBorder) != 0 && poly_alpha == 31 && mode != 3 &&
+                         fits_beneath;
+    if (!passes && !beneath) return;
     if (mode == 3) {
         if ((p.flags & kShadowMask) == 0 || (p.flags & kIdMask) == id) return;
         p.flags &= ~kShadowMask;
@@ -259,6 +264,10 @@ void draw(uint tri, float2 centre, inout Pixel p) {
     if (alpha == 0 || (shared_edge && alpha < 31)) return;
     if ((disp3d & 4) != 0 && alpha <= where_.w) return;
     uint color = px.r | px.g << 5 | px.b << 10;
+    if (beneath) {
+        if (alpha == 31) p.under_color = color, p.under_alpha = 31, p.under_depth = depth;
+        return;
+    }
     if (alpha < 31) {
         if ((p.flags & kTranslucent) != 0 && p.translucent_id == id) return;
         if ((disp3d & 8) != 0 && p.alpha > 0) {
@@ -269,6 +278,7 @@ void draw(uint tri, float2 centre, inout Pixel p) {
         p.translucent_id = id;
     } else {
         uint amount = 31;
+        bool border = false;
         if ((disp3d & 0x10) != 0) {
             if ((info & (1u << 10)) == 0 && edge_dist < 0.5 * render_scale) {
                 precise float cover = clamp(0.5 + divide(edge_dist, render_scale), 0.0, 1.0);
@@ -276,10 +286,13 @@ void draw(uint tri, float2 centre, inout Pixel p) {
             }
             p.under_color = p.color;
             p.under_alpha = p.alpha;
+            p.under_depth = p.depth;
+            border = edge_dist < render_scale;
             p.amount = amount;
         }
-        p.flags = (p.flags & ~(kTranslucent | kAntialias | kIdMask)) | kOpaque | id;
+        p.flags = (p.flags & ~(kTranslucent | kAntialias | kBorder | kIdMask)) | kOpaque | id;
         if (amount < 31) p.flags |= kAntialias;
+        if (border) p.flags |= kBorder;
     }
     p.color = color;
     p.alpha = alpha;
@@ -311,7 +324,7 @@ void main(uint3 group : SV_GroupID, uint3 pixel : SV_DispatchThreadID, uint lane
     p.alpha = clear_.w;
     p.sprite = 0;
     p.translucent_id = 0;
-    p.under_color = p.under_alpha = p.amount = 0;
+    p.under_color = p.under_alpha = p.under_depth = p.amount = 0;
     const float2 centre = float2(pixel.xy) + 0.5;
     // Past the mask, every triangle of the list is tried.
     for (uint word = 0; word < (count + 31) / 32; word++) {

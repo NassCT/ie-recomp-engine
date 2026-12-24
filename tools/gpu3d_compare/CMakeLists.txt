@@ -7,6 +7,7 @@ add_executable(gpu3d_compare EXCLUDE_FROM_ALL
     ${CMAKE_SOURCE_DIR}/runtime/src/art2d.cpp
     ${CMAKE_SOURCE_DIR}/runtime/src/gpu3d.cpp
     ${CMAKE_SOURCE_DIR}/runtime/src/gpu3d_native.cpp
-    ${CMAKE_SOURCE_DIR}/runtime/src/pool.cpp)
+    ${CMAKE_SOURCE_DIR}/runtime/src/pool.cpp
+    ${CMAKE_SOURCE_DIR}/tools/tests/cpp/no_control_words.cpp)
 target_include_directories(gpu3d_compare PRIVATE ${CMAKE_SOURCE_DIR}/runtime/include ${CMAKE_SOURCE_DIR}/runtime/src)
 target_link_libraries(gpu3d_compare PRIVATE SDL3::SDL3)
