@@ -34,7 +34,7 @@ Page team_of(int players, int reserve) {
     for (int i = 0; i < kTeamSize; i++) p.at[i].spot = p.at[i].uid && i < 11 ? uint8_t(i + 1) : uint8_t(0);
     p.at[0].walking = p.at[1].walking = 1, p.at[0].walk = 1, p.at[1].walk = 2;
     const auto spots = lay_pitch(four_four_two(), kArrowBox);
-    for (size_t i = 0; i < spots.size(); i++) p.role[i] = spots[i].role, p.spot_x[i] = int16_t(spots[i].x), p.spot_y[i] = int16_t(spots[i].y);
+    for (size_t i = 0; i < spots.size(); i++) p.role[i] = spots[i].role;
     for (Player& who : p.at) who.stats[0] = int16_t(who.uid % 3), who.stats[1] = int16_t(who.uid);
     arrange(p, info);
     return p;
@@ -64,57 +64,30 @@ int main() {
         swap(p.at[0], p.at[1]);  // two who walk
         CHECK(p.at[0].uid == 18 && p.at[0].walk == 2 && p.at[0].spot == 2);
     }
-    {  // two of the team change their spots, whoever they are, and stay where they are in the list
-        Page p = team_of(16, 4);
-        p.at[0].flags = kNoMoveTeam | kStory, p.at[9].flags = kNoPick;
-        CHECK(can_carry(p, 0) && can_swap(p, 0, 9) && !can_swap(p, 0, 0));
-        p.place = 0;
-        press(p, kA, 0, info);
-        p.place = 9;
-        CHECK(press(p, kA, 0, info).swapped && p.at[0].uid == 1 && p.at[0].spot == 10 && p.at[9].uid == 10 && p.at[9].spot == 1);
-        CHECK(p.place == 0 && p.at[0].walk == 1 && slots(p)[0] == 9 && slots(p)[9] == 0);
-        // one of the bench had no spot yet: the first free one, as the game does when it puts the team back
-        CHECK(slots(p)[11] == 11 && slots(p)[15] == 15 && p.at[12].spot == 13);
-        p.place = 12, confirm(p, info), p.place = 3;
-        CHECK(confirm(p, info).swapped && p.at[12].spot == 4 && p.at[3].spot == 13 && p.at[11].spot == 12 && p.at[15].spot == 16);
-        Page few = team_of(12, 2);
-        CHECK(slots(few)[11] == 11 && slots(few)[12] == 12 && slots(few)[15] == 15 && !can_swap(few, 3, 12) && can_swap(few, 16, 12));
-    }
-    {  // the list's order, as on the DS screen, and who walks with the hero
+    {  // the list's order, as on the DS screen: the spot of the match goes with the player, the walk stays with the rank
         Page p = team_of(16, 4);
         p.at[5].flags = kNoMoveTeam;
-        p.place = 2, confirm(p, info);
-        CHECK(click(p, kTeamOrder + 3, info).swapped && p.at[2].uid == 4 && p.at[2].spot == 4 && p.at[3].uid == 2 && p.at[3].spot == 3);
+        p.place = 2, confirm(p, info), p.place = 3;
+        CHECK(confirm(p, info).swapped && p.at[2].uid == 4 && p.at[2].spot == 4 && p.at[3].uid == 2 && p.at[3].spot == 3 && p.place == 3);
+        confirm(p, info), p.place = 5;
+        CHECK(confirm(p, info).sound == Sound::No && mode_of(p) == TeamMode::CannotMove && p.at[5].uid == 6);
         confirm(p, info);
-        CHECK(click(p, kTeamOrder + 5, info).sound == Sound::No && mode_of(p) == TeamMode::CannotMove && p.at[5].uid == 6);
+        CHECK(!can_carry(p, 5) && confirm(p, info).sound == Sound::No && mode_of(p) == TeamMode::CannotMove);
         confirm(p, info);
-        p.place = 0;
-        CHECK(!can_walk(p));  // does already
-        p.place = 5;
-        CHECK(!can_walk(p));
-        p.place = 17;
-        CHECK(!can_walk(p));
-        p.at[0].flags = kNoMoveTeam;
-        p.place = 7;
-        CHECK(can_walk(p) && !can_replace(p, 0) && can_replace(p, 1) && !can_replace(p, 2));
-        press(p, kY, 0, info);
-        p.option = kTeamWalk;
-        press(p, kA, 0, info);
-        CHECK(mode_of(p) == TeamMode::Walk && p.line == 1);
-        press(p, 0, kDown, info);
-        CHECK(p.line == 1);
-        CHECK(click(p, kTeamWalker + 0, info).sound == Sound::No && click(p, kTeamWalker + 9, info).sound == Sound::None);
-        press(p, kB, 0, info);
-        CHECK(mode_of(p) == TeamMode::Options);
-        press(p, kA, 0, info);
-        CHECK(press(p, kA, 0, info).swapped && p.at[1].uid == 8 && p.at[1].walking && p.at[1].spot == 8 && p.at[7].uid == 3 && p.at[7].spot == 2);
-        CHECK(mode_of(p) == TeamMode::List && p.place == 1);
+        p.place = 7, confirm(p, info), p.place = 1;  // comes to walk with the hero
+        CHECK(confirm(p, info).swapped && p.at[1].uid == 8 && p.at[1].walking && p.at[1].walk == 2 && p.at[1].spot == 8 && p.at[7].uid == 3 && p.at[7].spot == 2);
+        // a line-up changes the spots and leaves the ranks; one of the bench had no spot yet: the first free one, as in the game
+        CHECK(can_trade(p, 5, 9) && !can_trade(p, 0, 0) && slot_of(p, 11) == 11 && slot_of(p, 15) == 15);
+        trade(p, 5, 12);
+        CHECK(p.at[5].uid == 6 && p.at[5].spot == 13 && p.at[12].spot == 6 && p.at[11].spot == 12 && slot_of(p, 5) == 12);
+        Page few = team_of(12, 2);
+        CHECK(slot_of(few, 11) == 11 && slot_of(few, 12) == 12 && slot_of(few, 15) == 15 && !can_trade(few, 3, 12) && !can_swap(few, 3, 12) && can_swap(few, 16, 12));
     }
-    {  // before a match of the story: who walks with the hero can change, nothing else opens
+    {  // before a match of the story: the places can change, nothing else opens
         Page p = team_of(16, 4);
         p.shut = 1, p.place = 7;
         press(p, kY, 0, info);
-        CHECK(mode_of(p) == TeamMode::Options && p.option == kTeamWalk);
+        CHECK(mode_of(p) == TeamMode::Options && p.option == 0);
         for (const int option : {kTeamEquipment, kTeamTechniques, kTeamItems, kTeamExclude}) {
             const Result r = click(p, kTeamOption + option, info);
             CHECK(r.sound == Sound::No && r.leave == Leave::No && mode_of(p) == TeamMode::Options);
@@ -124,7 +97,7 @@ int main() {
         Page p = team_of(16, 4);
         p.at[2].flags = kNoMoveTeam, p.at[3].flags = kNoTeam, p.at[17].flags = kNoMoveReserve, p.at[4].flags = kStory;
         p.place = 2;
-        CHECK(!can_leave(p, 2) && can_carry(p, 2) && can_carry(p, 3) && !can_carry(p, 17) && !can_carry(p, 60));
+        CHECK(!can_leave(p, 2) && !can_carry(p, 2) && can_carry(p, 3) && !can_carry(p, 17) && !can_carry(p, 60));
         CHECK(!can_swap(p, 3, 3));    // their own place
         CHECK(!can_swap(p, 3, 16));   // cannot leave the team
         CHECK(!can_swap(p, 16, 3) && !can_swap(p, 16, 2) && !can_swap(p, 5, 17));
@@ -199,7 +172,7 @@ int main() {
         choose_arrange(p, kTeamByStat, info);
         p.place = 2, confirm(p, info), p.place = p.order[0];
         CHECK(confirm(p, info).swapped && p.at[2].uid == 36 && first(p) == 35 && first(p, 19) == 2);
-        CHECK(p.place == 35 && p.scroll == 0);  // still the chosen one
+        CHECK(p.place == 35 && p.scroll == 1);  // still the chosen one
     }
     {  // the mouse: a click chooses, a drag moves
         Page p = team_of(16, 20);
@@ -227,29 +200,30 @@ int main() {
         click(p, kTeamMenu + 9, info), click(p, kTeamOption + int(kTeamExclude), info);
         CHECK(click(p, kTeamYes, info).leave == Leave::Excluded);
     }
-    {  // the buttons: over the pitch by where the players are, the bench, then the reserve, which scrolls
+    {  // the buttons: the team's rows, then the reserve beside them, which scrolls
         Page p = team_of(16, 100);
         CHECK(p.place == 0);
-        press(p, kLeft, 0, info);
-        CHECK(p.place == 0);  // nobody behind the goalkeeper
+        press(p, kLeft, 0, info), press(p, kUp, 0, info);
+        CHECK(p.place == 0);
         for (int i = 0; i < 3; i++) press(p, kRight, 0, info);
-        CHECK(p.role[p.at[p.place].spot - 1] == 4);
+        CHECK(p.place == 3);
+        press(p, 0, kDown, info);
+        CHECK(p.place == 7);
         press(p, kRight, 0, info);
-        CHECK(p.place >= 11 && p.place < 16);
-        for (int i = 0; i < 6 && p.place < 16; i++) press(p, 0, kDown, info);
-        CHECK(p.place == 16 + 15);  // the reserve's column under the bench
-        press(p, kDown, 0, info), press(p, kDown, 0, info), press(p, kDown, 0, info);
-        CHECK(p.place == 16 + 63 && p.scroll == 1);
-        press(p, kRight, 0, info);
-        CHECK(p.place == 16 + 64 && p.scroll == 2);
-        for (int i = 0; i < 9; i++) press(p, kDown, 0, info);
-        CHECK(p.place == 16 + 96 && p.scroll == 4);  // no further
-        press(p, kLeft, 0, info), press(p, kDown, 0, info);
-        CHECK(p.place == 16 + 99);
-        for (int i = 0; i < 7; i++) press(p, kUp, 0, info);
-        CHECK(p.place < 11 && p.scroll == 0);
+        CHECK(p.place == 16 + 4);  // the reserve at the same height
+        press(p, kRight, 0, info), press(p, kRight, 0, info);
+        CHECK(p.place == 16 + 5);
+        for (int i = 0; i < 7; i++) press(p, kDown, 0, info);
+        CHECK(p.place == 16 + 19 && p.scroll == 1);
+        press(p, kLeft, 0, info), press(p, kLeft, 0, info);
+        CHECK(p.place == 15);
+        press(p, kDown, 0, info);
+        CHECK(p.place == 15);
+        p.place = 16 + 99, show_place(p), press(p, kDown, 0, info);
+        CHECK(p.place == 16 + 99 && p.scroll == 41);  // no further
+        go_to(p, 0), p.scroll = 0;
         press(p, kR, 0, info), press(p, kR, 0, info);
-        CHECK(p.place == 16 + 48 && p.scroll == 3);
+        CHECK(p.place == 16 + 18 && p.scroll == 9);
         press(p, kL, 0, info), press(p, kL, 0, info);
         CHECK(p.place == 0 && p.scroll == 0);
         // Everybody can be reached from the goalkeeper with the arrows alone.
@@ -270,9 +244,9 @@ int main() {
         CHECK(found == 116);
         p.place = 16 + 99, show_place(p);
         click(p, kTeamNext, info), click(p, kTeamPrevious, info), click(p, kTeamPrevious, info);
-        CHECK(p.scroll == 2 && p.place == 16 + 99);  // the wheel leaves the chosen one alone
+        CHECK(p.scroll == 39 && p.place == 16 + 99);  // the wheel leaves the chosen one alone
         click(p, kTeamScroll + 99, info);
-        CHECK(p.scroll == 4);
+        CHECK(p.scroll == 41);
         press(p, kX, 0, info);
         CHECK(mode_of(p) == TeamMode::Arrange && p.line == 0);
         for (int i = 0; i < 3; i++) press(p, kRight, 0, info);
@@ -290,7 +264,7 @@ int main() {
         Page p = team_of(16, 4);
         p.fixed = 1;
         CHECK(!can_leave(p, 0) && can_leave(p, 1) && can_leave(p, 15) && !can_leave(p, 16) && !can_carry(p, 16));
-        CHECK(can_order(p, 1, 9) && !can_order(p, 1, 0) && !can_order(p, 1, 16) && !can_swap(p, 1, 16) && can_swap(p, 0, 9));
+        CHECK(can_swap(p, 1, 9) && !can_swap(p, 1, 0) && !can_swap(p, 0, 9) && !can_swap(p, 1, 16) && can_trade(p, 0, 9));
         p.place = 1;
         press(p, kA, 0, info);
         CHECK(mode_of(p) == TeamMode::Carry && p.carried == 1);
@@ -298,26 +272,26 @@ int main() {
         press(p, kA, 0, info);
         CHECK(mode_of(p) == TeamMode::Carry && p.at[1].uid == 3 && p.at[17].uid == 18);
         p.at[9].spot = 0;
-        click(p, kTeamOrder + 9, info);
+        click(p, kTeamPick + 9, info);
         CHECK(p.at[1].uid == 10 && !p.at[1].spot && p.at[1].walking && p.at[1].walk == 2);
         CHECK(p.at[9].uid == 3 && p.at[9].spot == 2 && !p.at[9].walking);
         Page few = team_of(5, 0);
         few.fixed = 1;
-        CHECK(!can_order(few, 1, 7) && can_swap(few, 1, 7) && !can_swap(few, 1, 15));  // a free spot of the pitch, not of the bench
+        CHECK(!can_swap(few, 1, 7) && can_trade(few, 1, 7) && !can_trade(few, 1, 15));  // a free spot of the pitch, not of the bench
     }
-    {  // a spot of the pitch that nobody has, after an exclusion: from the bench, from the reserve
+    {  // a spot of the pitch that nobody has, after an exclusion: from the reserve
         Page p = team_of(16, 4);
         for (int i = kEleven; i < kTeamSize; i++) p.at[i].spot = uint8_t(i + 1);
         p.at[4] = {};
-        for (int bench = 0; bench < 2; bench++) {
+        {
             Page q = p;
             const int empty = slots(q)[4];
             CHECK(empty == 4 && !q.at[empty].uid);
-            q.place = bench ? 12 : 18;
+            q.place = 18;
             CHECK(confirm(q, info).sound == Sound::Ok);
             const uint16_t uid = q.at[q.carried].uid;
             q.place = uint8_t(empty);
-            CHECK(confirm(q, info).swapped && lineup_of(q)[4] == uid && team_size(q) == (bench ? 15 : 16));
+            CHECK(confirm(q, info).swapped && lineup_of(q)[4] == uid && team_size(q) == 16);
             Page r = p;  // the best team fills it, and "as it was" frees it again
             const Lineup hole = lineup_of(p);
             Lineup none[3] = {};
@@ -408,6 +382,15 @@ int main() {
         CHECK(press(p, kY, 0, info).sound == Sound::None && mode_of(p) == TeamMode::List && !click(p, kTeamCopy, info).copy);
         p.place = 17, confirm(p, info), p.place = 5;
         CHECK(confirm(p, info).swapped && p.at[5].uid == 15 && p.at[17].uid == 6 && p.at[5].spot == 6);
+        Page spots = team_of(13, 4);  // the multiplayer list is its spots, after a swap and after a line-up
+        spots.kind = uint8_t(TeamKind::Multi);
+        const uint16_t second = spots.at[1].uid, fifth = spots.at[4].uid;
+        spots.place = 1, confirm(spots, info), spots.place = 4;
+        CHECK(confirm(spots, info).swapped && spots.at[4].uid == second && spots.at[4].spot == 5 && spots.at[1].uid == fifth && spots.at[1].spot == 2);
+        Lineup wanted[3] = {lineup_of(spots)};
+        std::reverse(wanted[0].begin(), wanted[0].begin() + kEleven);
+        use_lineup(spots, kTeamKept, wanted, info);
+        for (int i = 0; i < 13; i++) CHECK(spots.at[i].uid == wanted[0][size_t(i)] && spots.at[i].spot == i + 1);
         Page m = team_of(13, 4);
         m.kind = uint8_t(TeamKind::Multi);
         m.at[2].flags = kNoTeam | kStory, m.at[16].flags = kNoMoveReserve;

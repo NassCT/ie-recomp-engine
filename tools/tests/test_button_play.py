@@ -63,6 +63,10 @@ class SourceTest(unittest.TestCase):
         self.assertIn("kAreaGoalReplay = 0x15, kAreaGoalBack = 0x16", text)
         self.assertIn("kAreaGoalBack = 0xF, kAreaGoalReplay = 0xE", text)
 
+    def test_the_placement_starts_on_begin(self):
+        # A small match has « Fuite » first: A ran away from it.
+        self.assertIn("find_area(list, n, match ? kAreaOk : kAreaGo)", (SRC / "button_play.cpp").read_text(encoding="utf-8"))
+
     def test_text_speed_setting(self):
         self.assertIn("text_speed = game", (SRC / "config.cpp").read_text(encoding="utf-8"))
         ui = (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8")

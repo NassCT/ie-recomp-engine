@@ -4,15 +4,12 @@ Needs a game built from your own cartridge and a savestate of the field; nothing
 
     python3 tools/bot/team_compare.py play EXE WORKDIR SAV STATE OUT [--native] [--window] [--save]
                                                                           [--seeds 0-99] [--changes 12]
-    python3 tools/bot/team_compare.py spots EXE WORKDIR SAV STATE OUT [--seeds 0-29] [--from OUT_DS] [--save]
     python3 tools/bot/team_compare.py diff OUT_DS OUT_PAGE
 
 play: loads the savestate STATE (slot file of this very build, taken on the field with the menu closed), and for each
 seed opens the menu and the screen, makes the changes drawn from the seed (a swap, one of the options' screens and back, an
 exclusion), notes after each one the 128 places with who is there, comes back to the field and keeps the roster, the
-team's tables and the flags; --save then saves from the menu and keeps the save file. spots: players of the match's team
-exchanged on the cartridge's "Formation" screen, with buttons drawn from the seed; with --from (what that gave), the same
-exchanges on the page instead. diff: where the two differ, by seed, first by change, then by address.
+team's tables and the flags; --save then saves from the menu and keeps the save file. diff: where the two differ, by seed, first by change, then by address.
 """
 import argparse, ctypes, os, pickle, random, re, shutil, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -43,7 +40,7 @@ class Ie1:  # French
 
 
 GAME = Ie2  # Ie1 when the program played is called ie1
-MARK = 0x50071004  # the page 0x71 and the version of what it keeps (native_team.cpp, kMark)
+MARK = 0x50071006  # the page 0x71 and the version of what it keeps (native_team.cpp, kMark)
 
 
 LANGUAGE, SHIFT = "fr", 0  # of the cartridge played, and how much lower than the French one it has all this (runtime/src/game_address.h)
@@ -72,7 +69,7 @@ class Page(ctypes.LittleEndianStructure):
     _fields_ = [("mark", ctypes.c_uint32)] + [(n, ctypes.c_uint8) for n in (
         "mode", "under", "place", "carried", "dragged", "option", "line", "yes", "sort", "reversed", "position", "element", "scroll",
         "shown", "walkers", "leave", "forms", "swapped0", "swapped1", "fixed", "formation")] + [
-        ("role", ctypes.c_uint8 * 11), ("spots", ctypes.c_int16 * 22)] + [
+        ("role", ctypes.c_uint8 * 11)] + [
         (n, ctypes.c_int16) for n in ("count", "gaps", "frames", "leaving", "moved", "unused2")] + [
         ("form", ctypes.c_uint16 * 36), ("search", ctypes.c_uint16 * 12), ("undo", ctypes.c_uint16 * 16), ("start", ctypes.c_uint16 * 128), ("at", Player * 128),
         ("order", ctypes.c_uint8 * 112)]
@@ -107,7 +104,7 @@ def held(g):
 
 
 LIST, CANNOT_MOVE = 0, 6  # the modes that both have by the same number
-PICK, MENU, OPTION, ORDER = 0x1000, 0x1100, 0x40, 0x1500  # native_team.h, TeamArea
+PICK, MENU, OPTION = 0x1000, 0x1100, 0x40  # native_team.h, TeamArea
 
 
 def choose(g, place):
@@ -130,7 +127,7 @@ def change(g, what, a, b):
         else: tap(g, f"PAGE@{PICK + a}")
         tap(g, "A")
         if held(g)[0] != LIST and held(g)[0] != CANNOT_MOVE:
-            if not ds: tap(g, f"PAGE@{ORDER + b}")
+            if not ds: tap(g, f"PAGE@{PICK + b}")
             elif choose(g, b): tap(g, "A")
     else:  # the line of the menu: 0 to 2 the other screens, 3 exclude
         if ds:
@@ -141,7 +138,7 @@ def change(g, what, a, b):
             tap(g, "A")
         else:
             tap(g, f"PAGE@{MENU + a}")
-            tap(g, f"PAGE@{OPTION + (4 if b == 3 else b)}")
+            tap(g, f"PAGE@{OPTION + b}")
         if b == 3 and held(g) and held(g)[0] == 4: tap(g, "LEFT"), tap(g, "A")
     for _ in range(4):
         if scene(g) != (0x71, 0x71) or not held(g) or held(g)[0] == LIST: break
@@ -231,52 +228,6 @@ def play(g, seed, count):
     return out
 
 
-def spots(g):
-    """Who is at each of the 16 spots of the match's team, on the field."""
-    data = g.read(GAME.memory["roster"][0], 0x84 * 0xFC)
-    team = {}
-    for at in range(0, len(data), 0xFC):
-        spot = data[at + 0xB7]
-        if data[at + 0xF0] & 1 and 1 <= spot <= 16: team[spot] = int.from_bytes(data[at + 0x42:at + 0x44], "little")
-    return team
-
-
-def exchange(g, seed, wanted):
-    """Some exchanges on the cartridge's screen, or `wanted` (who is where at the end) made on the page."""
-    g.run("sl 1")
-    for _ in range(40): g.step()
-    before = spots(g)
-    press(g, "X", 90)
-    if wanted is None:
-        for _ in range(GAME.formation_line): press(g, "DOWN", 26)
-        press(g, "A", 60), press(g, "A", 220)  # "Match", the first of its formations
-        r = random.Random(seed)
-        for _ in range(r.randint(1, 4)):
-            for _ in range(2):
-                for _ in range(r.randint(1, 5)): press(g, r.choice(["UP", "DOWN", "LEFT", "RIGHT"]), 30)
-                press(g, "A", 90)
-    else:
-        press(g, "A", 150)
-        now = dict(before)
-        for spot, uid in sorted(wanted.items()):
-            if now[spot] == uid: continue
-            other = next(k for k, v in now.items() if v == uid)
-            at = {p[1]: i for i, p in enumerate(held(g)[1]) if len(p) > 1}  # by spot: the page shows some players in another form
-            for key in (f"PAGE@{PICK + at[spot]}", "A", f"PAGE@{PICK + at[other]}"): tap(g, key)
-            now[spot], now[other] = now[other], now[spot]
-    for _ in range(12):
-        if scene(g) in ((0x82, 0x82), (0x83, 0x83)): break
-        press(g, "B", 200)
-    if wanted is None:  # its "Players" screen writes the team again, as the page does: opened too, so that only the exchanges count
-        press(g, "X", 90), press(g, "A", 200)
-        for _ in range(4):
-            if scene(g) in ((0x82, 0x82), (0x83, 0x83)): break
-            press(g, "B", 200)
-    after = spots(g)
-    return {"seen": [(None, None, None), (str(sum(before[k] != after[k] for k in before)) + " moved", after, None)], "end": scene(g), "spots": after,
-            "memory": {name: b"".join(g.read(a + i, min(0x1000, n - i)) for i in range(0, n, 0x1000)) for name, (a, n) in GAME.memory.items()}}
-
-
 def save(g, sav):
     """Saves from the field's menu, with the play time of every run made the same: what the cartridge then holds."""
     g.run(f"poke {GAME.play_frames:x} 00000100")
@@ -327,12 +278,9 @@ def main():
     for a in ("cmd", "exe", "dir", "sav", "state", "out"): p.add_argument(a)
     p.add_argument("--native", action="store_true"); p.add_argument("--window", action="store_true")
     p.add_argument("--save", action="store_true")
-    p.add_argument("--from", dest="before")
     p.add_argument("--seeds", default="0-99"); p.add_argument("--changes", type=int, default=12)
     o = p.parse_args()
     choose_game(o.exe)
-    given = pickle.load(open(o.before, "rb")) if o.before else {}
-    if o.before: o.native = True
     shutil.rmtree(o.dir, ignore_errors=True)
     os.makedirs(f"{o.dir}/savestates")
     shutil.copy(o.sav, f"{o.dir}/run.sav")
@@ -342,7 +290,7 @@ def main():
     done = {}
     first, last = map(int, o.seeds.split("-"))
     for seed in range(first, last + 1):
-        done[seed] = play(g, seed, o.changes) if o.cmd == "play" else exchange(g, seed, given[seed]["spots"] if given else None)
+        done[seed] = play(g, seed, o.changes)
         if o.save: done[seed]["save"] = save(g, f"{o.dir}/run.sav")
         print(seed, [s[0] for s in done[seed]["seen"]][1:], done[seed]["end"], flush=True)
         with open(o.out, "wb") as f: pickle.dump(done, f)

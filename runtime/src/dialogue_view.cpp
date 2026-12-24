@@ -36,13 +36,13 @@ constexpr const char* kSetName = "0x020563a8";  // (window, name, ...): null kee
 constexpr uint32_t kShowText = 0x020569E4;
 constexpr uint32_t kWindow = 0x2B58;  // from event_manager
 constexpr uint32_t kLater = 4;        // the window has one more picture than IE2's: what follows is that much further
-constexpr uint32_t kTextureSize = 0x60, kTexturePlace = 0x48;
+constexpr uint32_t kTextureSize = 0x60, kTexturePlace = 0x48, kTextureWide = 0x40, kTextureTall = 0x41;
 #else
 constexpr const char* kSetName = "0x02056814";
 constexpr uint32_t kShowText = 0x02056EC0;
 constexpr uint32_t kWindow = 0x2B5C;
 constexpr uint32_t kLater = 0;
-constexpr uint32_t kTextureSize = 0x34, kTexturePlace = 0x1C;
+constexpr uint32_t kTextureSize = 0x34, kTexturePlace = 0x1C, kTextureWide = 0x12, kTextureTall = 0x13;  // the sizes as TEXIMAGE_PARAM codes them
 #endif
 constexpr uint32_t kFlags = 0x10;  // 1 there is one, 2 it is shown, 0x100 choosing
 constexpr uint32_t kYesNo = 0x2C;  // the texture of « Oui / Non »
@@ -389,6 +389,14 @@ void dialogue_view_frame(bool on, bool jumped) {
     else if (g_name_age >= 0) g_name_age++;
 }
 
+std::pair<int, int> sprite_picture_size(uint32_t part) {
+    Sprites s;
+    const int texture = rd8(part);
+    if (!s.read() || texture < 1 || texture > s.texture_count) return {};
+    const uint32_t at = s.textures + kTextureSize * uint32_t(texture - 1);
+    return {8 << (rd8(at + kTextureWide) & 7), 8 << (rd8(at + kTextureTall) & 7)};
+}
+
 void dialogue_view_install_hooks() {
     static bool done = false;
     if (done || modhooks::locked()) return;
@@ -484,6 +492,7 @@ bool dialogue_view(DialogueView& out, bool page) {
 
 void dialogue_view_frame(bool, bool) {}
 void dialogue_view_install_hooks() {}
+std::pair<int, int> sprite_picture_size(uint32_t) { return {}; }
 bool dialogue_view(DialogueView&, bool) { return false; }
 bool dialogue_open() { return false; }
 

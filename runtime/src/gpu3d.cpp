@@ -3147,9 +3147,13 @@ void lift_polygons(std::vector<Polygon>& list, int margin) {
         const auto end = g_lift_places.begin() + ptrdiff_t(count);
         return tex_format(p.teximage) != 0 && p.count >= 3 && std::find(g_lift_places.begin(), end, uint16_t(p.teximage)) != end;
     };
-    const bool open = frames && std::any_of(list.begin(), list.end(), [&](const Polygon& p) { return at(p, frames); });
+    // The box is flat, just before the camera. Something of the scene may have the place of a texture the box no longer
+    // uses (the net of a goal, taken for a face): it is further, and stays.
+    float depth = 2;
+    for (const Polygon& p : list)
+        if (at(p, frames)) depth = std::min(depth, p.vert[0].z);
     for (Polygon& p : list) {
-        p.lifted = open && at(p, g_lift_places.size());
+        p.lifted = depth < 2 && std::fabs(p.vert[0].z - depth) < 0.25f && at(p, g_lift_places.size());
         if (!p.lifted) continue;
         Gpu3dLifted& out = g_lifted.emplace_back();
         out.teximage = p.teximage;

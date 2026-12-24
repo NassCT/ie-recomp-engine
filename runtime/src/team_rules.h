@@ -2,10 +2,11 @@
 // place with whom, how the reserve is sorted and filtered, and what the buttons and the mouse do. No memory of the game
 // here, so that they are tested alone (tools/tests/cpp/team_rules_test.cpp).
 //
-// Two of the match's team change their spots in the formation, as on the cartridge's "Formation" screen. The rest is what
-// its "Players" screen does, its oddities included: who may come from the reserve, and the order of the team's list, whose
-// first four walk with the hero. The same changes leave the same team (tools/bot/team_compare.py does them on both and
-// compares the game's memory). The page itself is ours.
+// It is what the cartridge's "Players" screen does, its oddities included: the team is a list in the game's order, whose
+// first four walk with the hero and play the challenges; two of the team change their ranks, and one from the reserve
+// takes the rank, the spot of the match and the walk of the one they replace. Who starts a match is not the rank's
+// business: the spots are changed on the "Formation" page, and by a line-up here. The same changes leave the same team
+// (tools/bot/team_compare.py does them on both and compares the game's memory). The page itself is ours.
 #pragma once
 
 #include <algorithm>
@@ -59,8 +60,7 @@ struct Page {
     uint8_t swapped[2] = {};
     uint8_t fixed = 0;     // IE1: only the team's players change places, and never the first one of the list
     uint8_t formation = 0;
-    uint8_t role[kEleven] = {};         // of the formation's spots
-    int16_t spot_x[kEleven] = {}, spot_y[kEleven] = {};  // where they are, for the arrows
+    uint8_t role[kEleven] = {};  // of the formation's spots
     int16_t count = 0;     // players of the team and the reserve
     int16_t gaps = 0;      // free places at the end of the team
     int16_t frames = 0;    // since it opened, up to 100
@@ -112,7 +112,6 @@ inline bool in_team(int place) { return place < kTeamSize; }
 inline TeamKind kind_of(const Page& p) { return TeamKind(p.kind); }
 constexpr uint16_t kStaysInSquad = kNoPick | kNoTeam | kNoTeam2 | kNoMoveTeam;
 
-// In the team's list and with the reserve: the cartridge's "Players" screen.
 inline bool can_leave(const Page& p, int place) {
     const Player& who = p.at[place];
     if (kind_of(p) == TeamKind::Multi) return who.uid != 0;
@@ -121,7 +120,8 @@ inline bool can_leave(const Page& p, int place) {
     return !(who.flags & (in_team(place) ? kNoMoveTeam : kNoMoveReserve));
 }
 
-inline bool can_order(const Page& p, int from_place, int to_place) {
+// The two change places: the cartridge's "Players" screen.
+inline bool can_swap(const Page& p, int from_place, int to_place) {
     const Player &to = p.at[to_place], &from = p.at[from_place];
     const bool from_team = in_team(from_place);
     if (!can_leave(p, from_place) || from_place == to_place) return false;
@@ -138,15 +138,15 @@ inline bool can_order(const Page& p, int from_place, int to_place) {
     return !(to.flags & kNoPick);
 }
 
-// On the page: two of the match's team change spots, whoever they are; the others as above.
-int position_of(const Page& p, int place);
-inline bool can_swap(const Page& p, int from_place, int to_place) {
-    if (!in_team(from_place) || !in_team(to_place)) return can_order(p, from_place, to_place);
+inline int slot_of(const Page& p, int place);
+// A line-up puts players on spots, as the "Formation" screen: two of the match's team change theirs, whoever they are.
+inline bool can_trade(const Page& p, int from_place, int to_place) {
+    if (!in_team(from_place) || !in_team(to_place)) return can_swap(p, from_place, to_place);
     if (!p.at[from_place].uid || from_place == to_place) return false;
-    return p.at[to_place].uid || (position_of(p, to_place) >= 0 && position_of(p, to_place) < kEleven);  // a spot left free on the pitch
+    return p.at[to_place].uid || (slot_of(p, to_place) >= 0 && slot_of(p, to_place) < kEleven);  // a spot left free on the pitch
 }
 
-inline bool can_carry(const Page& p, int place) { return in_team(place) ? p.at[place].uid != 0 : can_leave(p, place); }
+inline bool can_carry(const Page& p, int place) { return can_leave(p, place); }
 
 // Two places change players. The spot in the formation goes with the player between two of the match's team, and stays
 // with the place when the other one has none; the same for the four who walk. In IE1 it always goes with the player.
@@ -190,6 +190,13 @@ inline std::array<int8_t, kTeamSize> slots(const Page& p) {
         if (free < kTeamSize) out[i] = int8_t(free++);
     }
     return out;
+}
+
+// The spot of a place of the team, from 0; from kEleven on it is the bench. -1: none.
+inline int slot_of(const Page& p, int place) {
+    const std::array<int8_t, kTeamSize> all = slots(p);
+    const auto at = in_team(place) ? std::find(all.begin(), all.end(), int8_t(place)) : all.end();
+    return at == all.end() ? -1 : int(at - all.begin());
 }
 
 // --- The reserve as it is shown ----------------------------------------------------------------------------------
@@ -250,13 +257,9 @@ inline int sort_value(const Player& who, const Info& info, int sort) {
 inline int rows(const Page& p) { return (p.shown + kTeamColumns - 1) / kTeamColumns; }
 inline int last_scroll(const Page& p) { return std::max(0, rows(p) - kTeamRows); }
 
-// Where a place is on the page: the 16 slots of the team, then the reserve as it is shown; -1 when it is not there.
+// Where a place is on the page: the team's list, then the reserve as it is shown; -1 when it is not there.
 inline int position_of(const Page& p, int place) {
-    if (in_team(place)) {
-        const std::array<int8_t, kTeamSize> all = slots(p);
-        const auto at = std::find(all.begin(), all.end(), int8_t(place));
-        return at == all.end() ? -1 : int(at - all.begin());
-    }
+    if (in_team(place)) return place;
     const uint8_t* const at = std::find(p.order, p.order + p.shown, uint8_t(place));
     return at == p.order + p.shown ? -1 : kTeamSize + int(at - p.order);
 }
@@ -358,10 +361,10 @@ inline Result let_go(Page& p) {
     return {Sound::Back};
 }
 
-// What can_swap() allows, done.
+// What can_trade() allows, done.
 inline void trade(Page& p, int from, int to) {
     Player &a = p.at[from], &b = p.at[to];
-    const int free = in_team(to) && !b.uid ? position_of(p, to) : kTeamSize;  // the spot nobody has
+    const int free = in_team(to) && !b.uid ? slot_of(p, to) : kTeamSize;  // the spot nobody has
     if (in_team(from) && in_team(to)) {
         settle(p);
         if (free < kEleven) a.spot = uint8_t(free + 1);
@@ -376,49 +379,18 @@ template <class Look>
 Result put_down(Page& p, Look&& info) {
     if (p.place == p.carried) return let_go(p);
     if (!can_swap(p, p.carried, p.place)) return refused(p, p.place);
+    Player &a = p.at[p.carried], &b = p.at[p.place];
+    // The multiplayer list is its spots: they stay where they are. Elsewhere the spot goes with the player.
+    const bool spots = kind_of(p) == TeamKind::Multi && in_team(p.carried) && in_team(p.place);
+    if (spots) settle(p);
+    swap(a, b, p.fixed != 0);
+    if (spots) std::swap(a.spot, b.spot);
     p.swapped[0] = p.carried, p.swapped[1] = p.place;
-    trade(p, p.carried, p.place);
-    if (in_team(p.carried) && in_team(p.place)) p.place = p.carried;  // still the one who was carried
     p.moved = kSwapFrames;
     set(p, TeamMode::List);
     arrange(p, info);  // who comes to the reserve takes their place in the sort
     if (position_of(p, p.place) >= 0) show_place(p);
     return {Sound::Ok, Leave::No, true};
-}
-
-// The carried player changes place in the team's list, or with the reserve, the way of the cartridge's screen.
-template <class Look>
-Result put_in_order(Page& p, int place, Look&& info) {
-    if (mode_of(p) != TeamMode::Carry) return {};
-    if (!can_order(p, p.carried, place)) {
-        const Result r = in_team(p.carried) && !can_leave(p, p.carried) ? refused(p, p.carried) : refused(p, place);
-        if (mode_of(p) == TeamMode::Carry) let_go(p);
-        return r;
-    }
-    swap(p.at[p.carried], p.at[place], p.fixed != 0);
-    p.swapped[0] = p.carried, p.swapped[1] = p.place = uint8_t(place);
-    p.moved = kSwapFrames;
-    set(p, TeamMode::List);
-    arrange(p, info);
-    show_place(p);
-    return {Sound::Ok, Leave::No, true};
-}
-
-// The chosen player of the team may walk with the hero, in the place of one of the four.
-inline bool can_replace(const Page& p, int walker) {
-    return walker < p.walkers && p.at[walker].walking && in_team(p.place) && !chosen(p).walking && can_order(p, p.place, walker);
-}
-inline bool can_walk(const Page& p) {
-    return can_replace(p, 0) || can_replace(p, 1) || can_replace(p, 2) || can_replace(p, 3);
-}
-
-template <class Look>
-Result walk_instead(Page& p, int walker, Look&& info) {
-    if (!can_replace(p, walker)) return {Sound::No};
-    const uint8_t from = p.place;
-    p.carried = from;
-    set(p, TeamMode::Carry);
-    return put_in_order(p, walker, info);
 }
 
 // --- Line-ups: the best team, and the ones the player keeps ------------------------------------------------------
@@ -452,7 +424,7 @@ inline int put_lineup(Page& p, const Lineup& wanted) {
     for (int slot = 0; slot < kTeamSize; slot++) {
         const uint16_t uid = wanted[size_t(slot)];
         const int from = uid ? place_of(uid) : kPlaces, to = slots(p)[size_t(slot)];
-        if (from < kPlaces && to >= 0 && from != to && can_swap(p, from, to)) trade(p, from, to);
+        if (from < kPlaces && to >= 0 && from != to && can_trade(p, from, to)) trade(p, from, to);
     }
     int missing = 0;
     const Lineup now = lineup_of(p);
@@ -505,7 +477,7 @@ void best_team(Page& p, int kind, Look&& info) {
                 if ((other == 1 && position[size_t(b)] == 1) || (p.at[a].captain && j >= kEleven)) continue;
                 float gain = good(b, role) - good(a, role);
                 if (other) gain += good(a, other) - good(b, other);
-                if (gain > most && can_swap(p, b, a)) most = gain, from = b, to = a;
+                if (gain > most && can_trade(p, b, a)) most = gain, from = b, to = a;
             }
         }
         if (from < 0) return;
@@ -528,9 +500,13 @@ template <class Look>
 Result use_lineup(Page& p, int line, const Lineup (&kept)[3], Look&& info) {
     const Lineup before = lineup_of(p);
     try_lineup(p, line, kept, info);
+    if (kind_of(p) == TeamKind::Multi) {  // its list is its spots
+        settle(p);
+        std::stable_sort(p.at, p.at + kTeamSize, [](const Player& a, const Player& b) { return (a.uid ? a.spot : 99) < (b.uid ? b.spot : 99); });
+    }
     set(p, TeamMode::List);
     arrange(p, info);
-    if (position_of(p, p.place) < 0) p.place = uint8_t(std::max<int>(slots(p)[0], 0));
+    if (position_of(p, p.place) < 0) p.place = 0;
     show_place(p);
     if (lineup_of(p) == before) return {Sound::Ok};
     std::copy(before.begin(), before.end(), p.undo);
@@ -571,7 +547,7 @@ inline Result copy(Page& p) {
 
 inline Result options(Page& p) {
     if (mode_of(p) != TeamMode::List || !chosen(p).uid || kind_of(p) != TeamKind::Players) return {Sound::No};
-    p.option = p.shut ? kTeamWalk : 0;
+    p.option = 0;
     set(p, TeamMode::Options);
     return {Sound::Ok};
 }
@@ -635,17 +611,11 @@ Result confirm(Page& p, Look&& info) {
         case TeamMode::List: return carry(p, false);
         case TeamMode::Carry: return put_down(p, info);
         case TeamMode::Options:
-            if (p.shut && p.option != kTeamWalk) return {Sound::No};
+            if (p.shut) return {Sound::No};
             switch (p.option) {
                 case kTeamEquipment: r.leave = Leave::Equipment; return r;
                 case kTeamTechniques: r.leave = Leave::Techniques; return r;
                 case kTeamItems: r.leave = Leave::Items; return r;
-                case kTeamWalk:
-                    if (!can_walk(p)) return {Sound::No};
-                    set(p, TeamMode::Walk);
-                    p.line = 0;
-                    while (!can_replace(p, p.line)) p.line++;
-                    return r;
                 default:
                     if (!can_exclude(p)) return {Sound::No};
                     set(p, team_size(p) < kElevenAndSubs && chosen(p).spot ? TeamMode::TooFew : TeamMode::Confirm);
@@ -661,7 +631,6 @@ Result confirm(Page& p, Look&& info) {
             return r;
         case TeamMode::CannotMove: set(p, TeamMode::List); return r;
         case TeamMode::TooFew: set(p, TeamMode::Options); return r;
-        case TeamMode::Walk: return walk_instead(p, p.line, info);
         case TeamMode::Lineups: return lineup_line(p, p.line);
     }
     return {};
@@ -673,71 +642,49 @@ inline Result back(Page& p) {
         case TeamMode::List: r.leave = Leave::Menu; return r;
         case TeamMode::Carry: return let_go(p);
         case TeamMode::Options: case TeamMode::Confirm: case TeamMode::CannotMove: case TeamMode::Lineups: set(p, TeamMode::List); return r;
-        case TeamMode::TooFew: case TeamMode::Walk: set(p, TeamMode::Options); return r;
+        case TeamMode::TooFew: set(p, TeamMode::Options); return r;
         case TeamMode::Arrange: case TeamMode::Typing: p.mode = p.under; return r;
     }
     return {};
 }
 
-struct Dot {
-    int x = 0, y = 0;
-};
-inline Dot dot_of(const Page& p, int at) {
-    if (at < kEleven) return {p.spot_x[at], p.spot_y[at]};
-    if (at < kTeamSize) return {1180, 180 + (at - kEleven) * 53};
-    at -= kTeamSize;
-    return {60 + at % kTeamColumns * 76, 525 + (at / kTeamColumns - p.scroll) * 74};
-}
-
 inline void go_to(Page& p, int at) {
     at = std::clamp(at, 0, kTeamSize + p.shown - 1);
-    p.place = at < kTeamSize ? uint8_t(std::max<int>(slots(p)[size_t(at)], 0)) : p.order[at - kTeamSize];
+    p.place = at < kTeamSize ? uint8_t(at) : p.order[at - kTeamSize];
     show_place(p);
 }
 
-// The nearest one that way among the team's: straight ahead first, then more to the side. -1: nobody.
-inline int nearest_slot(const Page& p, Dot from, int across, int down, int skip, bool wide) {
-    const std::array<int8_t, kTeamSize> all = slots(p);
-    int best = -1, best_cost = 0;
-    for (int at = 0; at < kTeamSize; at++) {
-        if (all[size_t(at)] < 0 || at == skip) continue;
-        const Dot to = dot_of(p, at);
-        const int ahead = (to.x - from.x) * across + (to.y - from.y) * down;
-        const int aside = std::abs((to.x - from.x) * down) + std::abs((to.y - from.y) * across);
-        if (ahead <= 4 || (!wide && aside > (across ? ahead : ahead * 3 / 2 + 30))) continue;
-        const int cost = ahead + (across ? 3 : 1) * aside;
-        if (best < 0 || cost < best_cost) best = at, best_cost = cost;
-    }
-    return best;
-}
-
+// The team's list on the left, four a row; the reserve on the right, which scrolls. From one to the other at the same height.
+constexpr int kTeamLines = kTeamSize / kTeamAcross;
+static_assert(kTeamRows >= kTeamLines);
 inline Result move(Page& p, int across, int down) {
     const int at = position_of(p, p.place);
     if (at < 0) {  // hidden by a filter: to the first one shown
         go_to(p, p.shown ? kTeamSize : 0);
         return {Sound::Move};
     }
-    if (at >= kTeamSize) {
+    int to = at;
+    if (at < kTeamSize) {
+        const int row = at / kTeamAcross, column = at % kTeamAcross;
+        if (across > 0 && column == kTeamAcross - 1) {
+            if (p.shown) to = kTeamSize + std::min((p.scroll + row * kTeamRows / kTeamLines) * kTeamColumns, (rows(p) - 1) * kTeamColumns);
+        } else if (across) {
+            to = column + across < 0 ? at : at + across;
+        } else if (row + down >= 0 && row + down < kTeamLines) {
+            to = at + down * kTeamAcross;
+        }
+    } else {
         const int i = at - kTeamSize, row = i / kTeamColumns, column = i % kTeamColumns;
-        if (across) go_to(p, kTeamSize + (i + across + p.shown) % p.shown);
-        else if (down < 0 && !row) go_to(p, std::max(0, nearest_slot(p, dot_of(p, at), 0, -1, -1, true)));
-        else if (down > 0 && row == rows(p) - 1) return {};
-        else go_to(p, kTeamSize + std::min((row + down) * kTeamColumns + column, p.shown - 1));
-        return {Sound::Move};
+        if (across < 0 && !column) to = (std::clamp(row - p.scroll, 0, kTeamRows - 1) * kTeamLines / kTeamRows + 1) * kTeamAcross - 1;
+        else if (across) to = column + across < kTeamColumns && i + across < p.shown ? at + across : at;
+        else if (row + down >= 0 && row + down < rows(p)) to = kTeamSize + std::min(i + down * kTeamColumns, p.shown - 1);
     }
-    const Dot from = dot_of(p, at);
-    int to = nearest_slot(p, from, across, down, at, false);
-    if (to < 0 && across) to = nearest_slot(p, from, across, down, at, true);
-    if (to < 0 && down > 0 && p.shown) {
-        const int column = std::clamp((from.x - 60 + 38) / 76, 0, kTeamColumns - 1);
-        to = kTeamSize + std::min(p.scroll * kTeamColumns + column, p.shown - 1);
-    }
-    if (to < 0) return {};
+    if (to == at) return {};
     go_to(p, to);
     return {Sound::Move};
 }
 
-inline Result turn(Page& p, int by) {  // L and R: the rows of the reserve before or after; the team is before the first ones
+inline Result turn(Page& p, int by) {  // L and R: a page of the reserve before or after; the team is before the first one
     if (!browsing(p)) return {};
     const int at = position_of(p, p.place);
     if (at < kTeamSize) {
@@ -798,12 +745,6 @@ inline Result arrow(Page& p, int across, int down) {
             p.option = uint8_t((p.option + kTeamOptions + down) % kTeamOptions);
             return {Sound::Move};
         case TeamMode::Arrange: return panel_move(p, across, down);
-        case TeamMode::Walk:
-            for (int i = 0; down && i < 4; i++) {
-                p.line = uint8_t((p.line + 4 + down) % 4);
-                if (can_replace(p, p.line)) return {Sound::Move};
-            }
-            return {};
         case TeamMode::Lineups: {  // the best teams and "undo" on the left, the kept ones on the right
             constexpr uint8_t kLeftLines[4] = {kTeamBalanced, kTeamAttacking, kTeamDefending, kTeamUndo};
             const bool right = p.line >= kTeamKept && p.line < kTeamUndo;
@@ -844,7 +785,6 @@ Result click(Page& p, int area, Look&& info) {
     if (area >= kTeamType) return mode_of(p) == TeamMode::Typing ? type(p, area - kTeamType, info) : Result{};
     if (area >= kTeamPick) {
         const int what = area & ~0xFF, place = area & 0xFF;
-        if (what == kTeamWalker) return mode_of(p) == TeamMode::Walk && place < 4 ? walk_instead(p, place, info) : Result{};
         if (mode_of(p) == TeamMode::Typing) p.mode = p.under;
         if (place >= kPlaces || !browsing(p)) return {};
         if (!in_team(place) && !p.at[place].uid) return {};
@@ -861,7 +801,6 @@ Result click(Page& p, int area, Look&& info) {
                 if (held) return {};
                 p.place = uint8_t(place);
                 return carry(p, true);
-            case kTeamOrder: return put_in_order(p, place, info);
             case kTeamOver:
                 if (held) p.place = uint8_t(place);
                 return {};

@@ -972,7 +972,6 @@ Search a name
 Sort the reserve	
 Show everyone	
 compared with %s	
-walks with you	
 No player matches.	
 Sort and filter	
 Drag a player onto another to swap them.	
@@ -980,8 +979,6 @@ Defense
 Midfield	
 Attack	
 Bench	
-Walk with you	
-In whose place?	
 Menu	Menu
 Objective	Cel
 Open	Otwórz
@@ -1373,3 +1370,14 @@ In the reserve
 There is room in the club: nobody has to leave.	
 Add to the club	
 Refuse	
+With you and in challenges	
+The rest of the team	
+Nobody in the reserve.	
+Missed!	
+Direct!	
+In force!	
+Nice!	
+Level up!	
+Run away	
+Challenge won!	
+Challenge lost	

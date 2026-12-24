@@ -18,41 +18,42 @@ number no table knows, no overlay is loaded, and the page opens in its place. It
 state in the game's memory (savestates and the rewind have it) and, on closing, writes the places back with the game's
 own library of the roster and the team. That library is the game's, not a screen.
 
-**Players is a page of our own, not a copy of the DS screen.** The match's eleven stand on a pitch, where their formation
-puts them (`fmt.pkb` and `fmtsm.dat`, `formations.cpp`; `team_pitch.h` spreads them so that no plate hides another), the
-five of the bench beside it, the chosen player above and the reserve under them. An element is always shown by its icon,
+**Players is a page of our own, not a copy of the DS screen.** On the left the team, in the game's own order: the first four of
+the list apart, because they walk with the hero and play the challenges, then the twelve others and the chosen player; on the
+right the reserve with its filters. A player of the team who does not start the match has a « Bench » mark: that is not the
+rank's business but the Formation page's, which has the pitch. An element is always shown by its icon,
 drawn for the project (`ELEMENTS` in `tools/ui_icons.py`), not by the cartridge's.
 
 | To | Mouse and keyboard | Buttons of the DS |
 |---|---|---|
-| choose a player | click | the arrows; L and R go through the reserve by three rows |
+| choose a player | click | the arrows; L and R go through the reserve by nine rows |
 | swap two players | drag one onto the other | A, the arrows, A |
-| open the player's menu (equipment, techniques, items, walk with the hero, exclude) | right click | Y |
+| open the player's menu (equipment, techniques, items, exclude) | right click | Y |
 | sort and filter the reserve | the line above it, or its panel | X |
-| line-ups: the best team, and three of your own | the button under the title | Select |
+| line-ups: the best team, and three of your own | the button on the title's line | Select |
 | search a name | the box above, or Ctrl F; Enter, Down or Escape goes to the first one found | |
 | scroll the reserve | the wheel, its bar, or a player held over its edge | the arrows |
 
 The sorts and the filters only change how the reserve is shown, never who is where, so a player can be moved while they
-are on. Two players of the match's team change their **spots on the pitch**, as the DS's Formation screen does; a player
-of the reserve takes the place and the spot of the one they replace, as the DS's Players screen does. What may be moved
-is still the cartridge's decision (the story's players, the team's minimum). Who walks with the hero, which the DS shows
-by the order of its list, is a line of the player's menu.
+are on. Two players of the team change their **rank in the list**, as on the DS's Players screen, and each keeps their own spot
+in the match; one who comes among the first four walks with the hero. A player of the reserve takes the rank, the spot and the
+walk of the one they replace. One put in a free place has no spot until the page closes: if they then change rank with a
+starter, they take that starter's spot, as on the DS. What may be moved is still the cartridge's decision (the story's players, the team's minimum).
 
-While a player is carried, each plate says what the team would gain or lose, and each line of the team how strong it
-would be. **These numbers are a reckoning of our own** (`team::fitness`: the statistics weighed by the role of the
+While a player is carried, whoever they would replace or be replaced by shows what the team would gain or lose, and the title's line
+how strong each line of the team would be. **These numbers are a reckoning of our own** (`team::fitness`: the statistics weighed by the role of the
 spot, less for a player whose position is another): the game has none, and does not use this one.
 
 **Line-ups.** The panel offers the best eleven by the same reckoning (balanced, attack first, defense first; `best_team`),
-three line-ups of the player's own, and the team as it was before the last one. The pitch shows the one under the marker,
+three line-ups of the player's own, and the team as it was before the last one. They change the spots of the match,
+never the ranks. The list shows the one under the marker,
 who changes place lit in green; A puts it in place, B changes nothing. The cartridge's rules hold: who may not move stays, the
 goalkeeper keeps the goal and the captain stays on the pitch; in IE1 only the team's own players are used. The player's
 line-ups are a text file beside the save (`<save>.lineups.txt`: who has which spot, not the formation, which this page does
 not change). A player who has left the club or may not move is counted, and the others are placed.
 
 **IE1 lets less be moved**, and the page keeps its rule: only the team's 16 change places among themselves, never the
-first one (Mark), in its list; on the pitch, any two of them. Who is in the team is changed at a place of the story, by
-another screen.
+first one (Mark). Who is in the team is changed at a place of the story, by another screen.
 
 While the page is open, the pause menu, the pause, the picture of a savestate, the screenshot shortcut and the
 captures of the bot and the tests (`shot`, `NTR_SCREENSHOT`, F8) show the page, not the DS screens. Only a window draws it: run
@@ -60,11 +61,12 @@ without one (`drive.py` without `NTR_WINDOW=1`), a capture still holds the DS sc
 open.
 
 In IE2 the story also opens it, until the player who has just joined is in the team (`0x307E` 29, +0x7A of what is asked):
-the team and who walks with the hero can be changed, the other lines of the player's menu are shut, as on the DS.
+the places can be changed, the player's menu is shut, as on the DS.
 
 **The same page chooses who is in the team** where the story asks for it, at Mr Firewill's (scenes 0x72 "Composition: solo",
 overlay 28 of IE1 and 33 of IE2, and 0x73 "multi.", overlays 27 and 32), with `TeamKind` in `team_rules.h`. The cartridge has two
-lists, "Selection" and "All"; here they are the pitch and the reserve. Solo: in IE1 too, players come from the reserve and go
+lists, "Selection" and "All"; here they are the team's list and the reserve. Solo: the ranks change as in Players. Multi: the list is the
+spots, so two who change places change them. Solo: in IE1 too, players come from the reserve and go
 to it, except those that the story keeps (flags 0x5A0 in the team, 0x40 in the reserve). Multi: anybody may play, the sixteen
 are the list of members 2, IE2 then keeps it as the chosen one of its three teams; Y copies the story's team, each at their spot (the
 cartridge puts them in the order of its list). As on the DS screens a player only leaves for another one. A player has no menu on these two. The cartridge fills an incomplete solo team
@@ -99,7 +101,9 @@ the field, at the window's resolution, and the small screen goes away:
   shot at the goal are drawn over the DS's own two buttons, which still take the stylus, with the player's key under each. What a
   player says (« passe ! », « tire ! ») is a box over his head, in his team's colour: the DS kept its own inside its screen, away
   from a player standing in the columns beside it. The line and who says it are the game's (`kSays`), its words the cartridge's
-  `livetalk.dat`; the box shows for as long as the game draws the one it replaces;
+  `livetalk.dat`; the box shows for as long as the game draws the one it replaces. So are the words the DS draws over a player
+  after what he did (« Nice! », « Missed! », « Direct! », « In force! », and in IE2 a technique that has grown): one part of a
+  group each, whose row in `ply_bkr01.pac` says which (`shouts_picture`);
 - in a duel, a shot, a block or a save: a band at the bottom. At its ends the two players on the colour of their element,
   above it the advantage the game gives them, as a bar they pull, and whose element beats the other's; between them **every
   command at once** instead of two a page. One that cannot be taken says why, from the game's own check, and how many TP
@@ -111,7 +115,9 @@ the field, at the window's resolution, and the small screen goes away:
   of the duel, the display has it instead, at the bottom: both players, those who helped, both figures, the winner's larger
   and yellow. They are read from the pictures the DS draws (`scene_picture`: a digit is a place in its texture), so never
   before it shows them. « GOAL! » is a band across the picture with who scored, when, and the score between the crests; it
-  waits for the game to write down the scorer, a second at most;
+  waits for the game to write down the scorer, a second at most. A goal seen again has « REPLAY » at the top left instead of
+  the DS's blinking word, then on the field its two buttons once A is pressed. While a technique takes its TP, a gauge at the
+  top left shows what is left of them and, in red, what goes (`mbd_g01`, `mbd_g02`: their widths are out of 100);
 - at a **whistle**, the same band says what the DS's says: half-time, end of normal time, half-time of extra time, penalty
   shoot-out (state 0x29 of the play screen: which one is told by the parts the match has, `kMatch` + 0x232, `next_part`) or
   full time (0x2B). Then « Victory! », « Defeat » or « Draw », for as long as the DS draws its own (a picture of 192×64);
@@ -128,6 +134,13 @@ the field, at the window's resolution, and the small screen goes away:
   area), the name and the element of everyone under his feet, ours on blue and theirs on red, in the place of the DS's
   banners of the rivals, the two buttons (« Formation » is the DS's « Menu »: it opens the Formation page) and what the
   other keys do. A player held, with R or the stylus, has a yellow name and his card.
+
+**A small match** (four a side, challenges and random encounters) has a board of its own (`kSmallClass`): how it is won and the
+time left. The display has both: the clock counts down, and the condition is written under the score (`kAsks`, a line of 80
+bytes the game copies from `ClearCondition.dat`). Its placement has a third button, « Run away ». At its end « Challenge won! »
+or « Challenge lost » are on the band, told by the DS's picture (`mbdn_u02.pac`), since the score does not say it. No card of
+statistics follows. Seen in both games in real ones: IE1 a random encounter lost against the clock, IE2 Stickman's challenge
+won; the time left was shortened in memory for both.
 
 From one screen of a match to the next the picture fades while the game loads: the score stays meanwhile (`view_between`).
 
@@ -210,8 +223,8 @@ of the game (`0x0207D378`, `0x0207EA1C`): what a player needs in all for a level
 
 Seen in French IE1 (against Occult) and French Firestorm (against Royal Academy Redux: every level up, one of two, one technique
 learned), the same figures, levels and things as the DS's screen; in French, German and Japanese, from 4:3 to 21:9. The roster
-and the save's data are the same afterwards with the page and without it, but for the play time. The layout of the small
-matches was seen by setting its flag at the end of a big one. Not seen: a fair play bonus, a real small match, the other
+and the save's data are the same afterwards with the page and without it, but for the play time. The page after a real
+small match was seen in IE2 (Stickman's challenge). Not seen: a fair play bonus, the other
 languages of the cartridges, Windows.
 
 ## The names of techniques
@@ -235,9 +248,6 @@ The cartridge has a third set, `pic2d/cmd/<language>/mbv_c.pkb` (160 x 32); no m
 swaps, exclusions, the menu's screens and back; every other sequence also draws the flags that forbid to move a player. It
 compares after each change who is in the 128 places, then, back on the field, the roster, the team's tables and the game's
 flags byte by byte.
-
-`team_compare.py spots` does the same for the pitch: players exchanged on the DS's Formation screen, then the same ones
-on the page.
 
 What always differs, page or not: the play time (`state+0x4CC`, `+0x4C8` in IE1, and its byte of the save with the header's
 checksums) and a counter of the field at the end of the tables.

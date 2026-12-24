@@ -834,7 +834,7 @@ To learn	まだ使えない
 Experience	EXP
 OK	OK
 Team	チーム
-Reserve	ベンチ
+Reserve	ひかえ
 Leave	戻る
 Swap	入れ替え
 Put here	ここに入れる
@@ -889,7 +889,6 @@ Search a name	名前をさがす
 Sort the reserve	ベンチを並べ替え
 Show everyone	全員を表示
 compared with %s	%s とくらべて
-walks with you	フィールドの仲間
 No player matches.	選手が見つかりません。
 Sort and filter	並べ替え・しぼりこみ
 Drag a player onto another to swap them.	選手を別の選手にドラッグすると入れ替わります。
@@ -897,8 +896,6 @@ Defense	ディフェンス
 Midfield	ミッドフィールド
 Attack	オフェンス
 Bench	ベンチ
-Walk with you	いっしょにあるく
-In whose place?	だれと交代？
 Menu	メニュー
 Objective	もくてき
 Open	ひらく
@@ -1290,3 +1287,15 @@ In the reserve	ひかえ
 There is room in the club: nobody has to leave.	クラブにあきがあります。だれもはずしません。
 Add to the club	クラブにいれる
 Refuse	ことわる
+With you and in challenges	いっしょにあるく・バトルの4人
+The rest of the team	のこりのメンバー
+Nobody in the reserve.	ひかえのせんしゅはいません。
+Back to the match	試合に戻る
+Missed!	ミス！
+Direct!	ダイレクト！
+In force!	パワー！
+Nice!	ナイス！
+Level up!	レベルアップ！
+Run away	にげる
+Challenge won!	チャレンジクリア！
+Challenge lost	チャレンジ失敗

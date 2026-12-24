@@ -7379,6 +7379,7 @@ void draw_match_hud() {
         view.ball_y = place.y + view.ball_y * place.h / kScreenHeight;
         const float margin = float(std::max(0, g_video.margin[1])), sx = place.w / columns, sy = place.h / kScreenHeight;
         for (MatchTag& t : view.tags) t.x = place.x + (t.x + margin) * sx, t.y = place.y + t.y * sy;
+        for (MatchShout& t : view.shouts) t.x = place.x + (t.x + margin) * sx, t.y = place.y + t.y * sy;
         view.says.x = place.x + (view.says.x + margin) * sx, view.says.y = place.y + view.says.y * sy;
         std::erase_if(view.tags, [&](const MatchTag& t) { return t.x < place.x || t.x > place.x + place.w; });
         for (MatchButton& b : view.buttons) {

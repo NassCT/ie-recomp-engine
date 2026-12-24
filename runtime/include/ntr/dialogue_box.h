@@ -41,6 +41,7 @@ struct DialogueView {
 // The reader (dialogue_view.cpp), told once a frame of the game: while it is on, the pieces of the box are left out of
 // the game's picture. `jumped`: a savestate was just loaded.
 void dialogue_view_frame(bool on, bool jumped);
+std::pair<int, int> sprite_picture_size(uint32_t part);  // of the texture of a part of a sprite (96 bytes), 0 when it has none
 void dialogue_view_install_hooks();  // with the native mods', before the game runs
 // What the box shows in the last 3D picture; false when it is closed, or its layout is not known (another game).
 // The pictures belong to the reader, until the next call. `page`: the box is drawn over one of our pages, where the game

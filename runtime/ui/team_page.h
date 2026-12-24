@@ -1,7 +1,7 @@
 // The "Players" screen of the team as one page (native_team.h), drawn over the whole window. Included by ui.cpp only,
-// after theme.h, which has its colours, and native_kit.h, whose parts it uses. The chosen player on top, or the two who
-// may change places; the match's team on the pitch in its formation, with the strength of its lines, and the bench; the
-// filters and the keys; the reserve, sixteen cards a row. A player is dragged to another one's place; the arrows and the
+// after theme.h, which has its colours, and native_kit.h, whose parts it uses. On the left the team in the game's
+// order, its first four apart, who walk with the hero and play the challenges, then the chosen player, or the two who
+// may change places; on the right the reserve with its filters. A player is dragged to another one's place; the arrows and the
 // buttons do the same. The host gives the mouse and gets back what it did, one of the page's areas (TeamArea).
 
 namespace {
@@ -85,19 +85,23 @@ void team_outline(ImDrawList* dl, ImVec2 lo, ImVec2 hi, ImU32 col, float width) 
     dl->AddRect(ImVec2(lo.x - U(width / 2), lo.y - U(width / 2)), ImVec2(hi.x + U(width / 2), hi.y + U(width / 2)), col, U(kTheme.round_player + 1), 0, U(width));
 }
 
-// The marks both cards have: who is carried, who has just moved, who walks with the hero.
+// The marks both cards have: who is carried, who has just moved.
 void team_marks(ImDrawList* dl, const TeamView& v, const TeamPlayer& p, int place, ImVec2 lo, ImVec2 hi, bool hover) {
     const bool chosen = v.place == place, carried = v.carried == place;
-    if (p.walking) dl->AddRectFilled(ImVec2(lo.x + U(5), hi.y - U(1.5f)), ImVec2(hi.x - U(5), hi.y + U(1.5f)), kCyan, U(1));
     if (carried) team_outline(dl, lo, hi, kOrange, 3);
     else if (chosen) team_outline(dl, lo, hi, kTheme.on_edge, g_high_contrast ? 4.0f : 3.0f);
     else if (hover && v.dragged && !p.refuses) team_outline(dl, lo, hi, kCyan, 3);
     if (v.fresh > 0 && (v.swapped[0] == place || v.swapped[1] == place)) dl->AddRectFilled(lo, hi, rgba(180, 230, 255, 0.75f * v.fresh), U(kTheme.round_player));
 }
 
-// A player of the match's team: on the pitch or on the bench.
-void team_plate(ImDrawList* dl, SDL_Renderer* renderer, const TeamView& v, int place, ImVec2 lo, ImVec2 hi, bool free) {
-    const TeamPlayer nobody, &p = place >= 0 ? v.team[place] : nobody;
+void team_bench(ImDrawList* dl, ImVec2 lo, float w, float fade) {  // they do not start the match
+    const float h = U(15);
+    dl->AddRectFilled(ImVec2(lo.x, lo.y - h), ImVec2(lo.x + w, lo.y), faded(kTheme.accent, fade));
+    kit_text(dl, g_fonts.label, 12, lo.x + U(2), lo.y - h / 2, kTheme.on_ink, L("Bench"), w - U(4), 0.5f);
+}
+
+// A player on a plate: in the team's list, in the reserve, on the pitch of the "Formation" page. `place`: -1, a free spot.
+void team_plate(ImDrawList* dl, SDL_Renderer* renderer, const TeamView& v, const TeamPlayer& p, int place, ImVec2 lo, ImVec2 hi, bool free) {
     const float round = U(kTheme.round_player), h = hi.y - lo.y;
     const bool chosen = v.place == place, carried = v.carried == place;
     const bool hover = place >= 0 && team_touch(p, place, lo, hi, free);
@@ -123,15 +127,17 @@ void team_plate(ImDrawList* dl, SDL_Renderer* renderer, const TeamView& v, int p
     const float x = lo.x + face + h * 0.13f, end = hi.x - h * 0.12f, up = lo.y + h * 0.29f, low = lo.y + h * 0.73f;
     kit_text(dl, g_fonts.heavy, 16, x, up, ink, p.name.c_str(), end - x);
     char level[16];
-    std::snprintf(level, sizeof level, "%d", p.level);
+    const bool sorted = place >= kTeamPlayers && v.sort >= kTeamByFp;  // what the reserve is sorted by, in the level's place
+    std::snprintf(level, sizeof level, "%d", sorted ? p.value : p.level);
     const float level_w = text_size(g_fonts.heavy, 16, level).x, mark = h * 0.4f;
-    kit_text(dl, g_fonts.heavy, 16, end - level_w, low, ink, level, level_w);
+    kit_text(dl, g_fonts.heavy, 16, end - level_w, low, sorted && !chosen ? faded(kTheme.accent, fade) : ink, level, level_w);
     team_element_icon(dl, p.element, ImVec2(x + mark / 2, low), mark, chosen ? team_shade(kTheme.element[p.element], kTheme.ground, 0.25f) : faded(kTheme.element[p.element], fade),
                       chosen ? kTheme.on : bottom);
     const float px = x + mark + h * 0.08f;
     char where[64];
-    std::snprintf(where, sizeof where, "%s  %s", kit_position(p.position, false), L("Lv."));
-    kit_text(dl, g_fonts.label, 14, px, low, soft, where, end - level_w - h * 0.06f - px, 1);
+    std::snprintf(where, sizeof where, sorted ? "%s" : "%s  %s", kit_position(p.position, false), L("Lv."));
+    const float where_w = end - level_w - h * 0.06f - px;
+    kit_text(dl, g_fonts.label, 14, px, low, soft, text_size(g_fonts.label, 14, where).x > where_w ? kit_position(p.position, false) : where, where_w, 1);
     if (p.captain) {  // an armband's C
         const ImVec2 c(lo.x + face - h * 0.08f, hi.y - h * 0.24f);
         dl->AddCircleFilled(c, h * 0.21f, kTheme.plate_bottom);
@@ -139,40 +145,47 @@ void team_plate(ImDrawList* dl, SDL_Renderer* renderer, const TeamView& v, int p
         kit_text(dl, g_fonts.heavy, 11, c.x - h * 0.2f, c.y, kTheme.on_ink, "C", h * 0.38f, 0.5f);
     }
     if (p.locked && !p.captain) icon(dl, "lock", ImVec2(lo.x + face - h * 0.1f, hi.y - h * 0.22f), h * 0.34f, faded(kIconBlue, fade), kTheme.plate_bottom, 0);
+    if (p.bench) team_bench(dl, ImVec2(lo.x, hi.y), face, fade);
     team_marks(dl, v, p, place, lo, hi, hover);
     if (p.rated && !carried) team_gain(dl, hi.x + U(10), lo.y - U(1), p.gain, 16);
     if (p.arriving) team_outline(dl, lo, hi, kTheme.more, 3);
 }
 
-// A player of the reserve.
-void team_card(ImDrawList* dl, SDL_Renderer* renderer, const TeamView& v, const TeamPlayer& p, int place, ImVec2 lo, ImVec2 hi, bool free) {
-    const float w = hi.x - lo.x, round = U(kTheme.round_player), strip = U(19);
+void team_plate(ImDrawList* dl, SDL_Renderer* renderer, const TeamView& v, int place, ImVec2 lo, ImVec2 hi, bool free) {
+    const TeamPlayer nobody;
+    team_plate(dl, renderer, v, place >= 0 ? v.team[place] : nobody, place, lo, hi, free);
+}
+
+// One of the first four of the list, larger.
+void team_lead(ImDrawList* dl, SDL_Renderer* renderer, const TeamView& v, int place, ImVec2 lo, ImVec2 hi, bool free) {
+    const TeamPlayer& p = v.team[place];
+    if (!p.uid) return team_plate(dl, renderer, v, place, lo, hi, free);
+    const float round = U(kTheme.round_player), h = hi.y - lo.y, w = hi.x - lo.x, face = std::min(h, w * 0.54f);
     const bool chosen = v.place == place, carried = v.carried == place, hover = team_touch(p, place, lo, hi, free);
-    const float fade = carried ? 0.35f : p.refuses ? 0.3f : 1.0f;
-    const ImU32 ground = chosen ? kTheme.on : kTheme.plate_top;
-    dl->AddRectFilled(lo, hi, ground, round);
-    team_face(dl, renderer, p, lo, ImVec2(hi.x, hi.y - strip), 0, round, ImDrawFlags_RoundCornersTop, true, fade);
+    const float fade = carried || p.refuses ? 0.4f : 1.0f;
+    theme_box(dl, lo, hi, kTheme.round_player, chosen ? kTheme.on : kTheme.plate_top, chosen ? kTheme.on : kTheme.plate_bottom, kTheme.edge, 1);
     if (hover && !chosen) dl->AddRectFilled(lo, hi, kTheme.hover, round);
-    kit_text(dl, g_fonts.bold, 14, lo.x + U(2), hi.y - strip / 2, chosen ? kTheme.on_ink : faded(kTheme.ink, fade), p.name.c_str(), w - U(4), 0.5f);
-    const float mark = U(18);
-    if (p.element >= 1 && p.element <= 4) {
-        const ImVec2 c(lo.x + mark / 2 + U(1), lo.y + mark / 2 + U(1));
-        dl->AddCircleFilled(c, mark / 2, kTheme.plate_bottom);
-        team_element_icon(dl, p.element, c, mark * 0.78f, kTheme.element[p.element], kTheme.plate_bottom);
+    team_face(dl, renderer, p, lo, ImVec2(lo.x + face, hi.y), 0, round, ImDrawFlags_RoundCornersLeft, false, fade);
+    const float x = lo.x + face + U(8), room = hi.x - x - U(6), mark = U(20), low = lo.y + h * 0.5f;
+    const ImU32 ink = chosen ? kTheme.on_ink : faded(kTheme.title, fade), soft = chosen ? kTheme.on_soft : faded(kTheme.soft, fade);
+    kit_text(dl, g_fonts.heavy, 19, x, lo.y + h * 0.2f, ink, p.name.c_str(), room);
+    team_element_icon(dl, p.element, ImVec2(x + mark / 2, low), mark, chosen ? team_shade(kTheme.element[p.element], kTheme.ground, 0.25f) : faded(kTheme.element[p.element], fade),
+                      chosen ? kTheme.on : kTheme.plate_bottom);
+    kit_text(dl, g_fonts.label, 15, x + mark + U(5), low, soft, kit_position(p.position, false), room - mark - U(5));
+    char level[32];
+    std::snprintf(level, sizeof level, "%s %d", L("Lv."), p.level);
+    kit_text(dl, g_fonts.heavy, 18, x, lo.y + h * 0.79f, ink, level, room);
+    if (p.captain) {
+        const ImVec2 c(lo.x + U(13), lo.y + U(13));
+        dl->AddCircleFilled(c, U(10), kTheme.plate_bottom);
+        dl->AddCircleFilled(c, U(8), faded(kTheme.accent, fade));
+        kit_text(dl, g_fonts.heavy, 12, c.x - U(8), c.y, kTheme.on_ink, "C", U(16), 0.5f);
     }
-    char number[16];
-    const bool sorted = v.sort >= kTeamByFp;
-    std::snprintf(number, sizeof number, "%d", sorted ? p.value : p.level);
-    const float nw = text_size(g_fonts.heavy, 14, number).x + U(7);
-    dl->AddRectFilled(ImVec2(hi.x - nw - U(1), lo.y + U(1)), ImVec2(hi.x - U(1), lo.y + mark + U(1)), kTheme.plate_bottom, U(4));
-    kit_text(dl, g_fonts.heavy, 14, hi.x - nw - U(1), lo.y + U(1) + mark / 2, sorted ? kTheme.accent : IM_COL32_WHITE, number, nw, 0.5f);
-    const char* const where = kit_position(p.position, false);
-    const float where_w = std::min(text_size(g_fonts.label, 14, where).x + U(6), w * 0.55f), foot = hi.y - strip;
-    dl->AddRectFilled(ImVec2(lo.x, foot - U(17)), ImVec2(lo.x + where_w, foot), faded(kTheme.plate_bottom, 0.85f), U(4), ImDrawFlags_RoundCornersTopRight);
-    kit_text(dl, g_fonts.label, 14, lo.x + U(3), foot - U(8.5f), faded(kKitPosition[std::clamp(p.position, 0, 4)], fade), where, where_w - U(5));
-    if (p.locked) icon(dl, "lock", ImVec2(hi.x - U(9), hi.y - strip - U(12)), U(14), faded(IM_COL32_WHITE, fade), kTheme.plate_bottom, 0);
+    if (p.locked) icon(dl, "lock", ImVec2(lo.x + face - U(11), lo.y + U(13)), U(16), faded(kIconBlue, fade), kTheme.plate_bottom, 0);
+    if (p.bench) team_bench(dl, ImVec2(lo.x, hi.y), face, fade);
     team_marks(dl, v, p, place, lo, hi, hover);
-    if (p.rated && !carried) team_gain(dl, hi.x - U(1), hi.y - strip - U(11), p.gain, 14);
+    if (p.rated && !carried) team_gain(dl, hi.x + U(4), lo.y + U(2), p.gain, 16);
+    if (p.arriving) team_outline(dl, lo, hi, kTheme.more, 3);
 }
 
 // A choice that stays lit: a filter, a sort. `cursor`: the arrows are on it; `element`: its icon, alone when `label` is empty.
@@ -417,7 +430,7 @@ void team_drag(ImDrawList* dl, SDL_Renderer* renderer, const TeamView& v, bool f
     if (over >= 0 && over != before) g_kit.clicked = kTeamOver + (before = over);
     // Held over the edge of the reserve: it moves.
     const double now = ImGui::GetTime();
-    const bool up = m.y < list_lo.y + U(14) && m.y > list_lo.y - U(24), down = m.y > list_hi.y - U(14);
+    const bool there = m.x > list_lo.x - U(10), up = there && m.y < list_lo.y + U(14) && m.y > list_lo.y - U(24), down = there && m.y > list_hi.y - U(14);
     if ((up || down) && now - d.scrolled > 0.16 && g_kit.clicked < 0) {
         d.scrolled = now;
         g_kit.clicked = up ? kTeamPrevious : kTeamNext;
@@ -432,7 +445,7 @@ void team_drag(ImDrawList* dl, SDL_Renderer* renderer, const TeamView& v, bool f
     const ImVec2 lo(m.x - card_w * 0.3f, m.y - high * 0.6f), hi(lo.x + card_w, lo.y + high);
     TeamView held;
     held.team[0] = d.face;
-    held.team[0].rated = held.team[0].refuses = held.team[0].walking = false;
+    held.team[0].rated = held.team[0].refuses = held.team[0].bench = false;
     held.place = -1;
     glow(dl, lo, hi, 0, rgba(0, 0, 0, 0.55f), U(18), U(8));
     team_plate(dl, renderer, held, 0, lo, hi, false);
@@ -525,31 +538,38 @@ void team_stadium(ImDrawList* dl, float W, float top, float bottom, float fit, b
     dl->PopClipRect();
 }
 
-// The strength of the defense, the midfield and the attack, under each: our own reckoning, and what a change does to it.
+// The strength of the defense, the midfield and the attack: our own reckoning, and what a change does to it.
+void team_strength(ImDrawList* dl, const char* name, int before, int now, float x, float w, float cy, float high) {
+    dl->AddRectFilled(ImVec2(x, cy - high / 2), ImVec2(x + w, cy + high / 2), faded(kTheme.ground, 0.78f), U(kTheme.round_player));
+    char text[16];
+    std::snprintf(text, sizeof text, "%d", now);
+    float right = x + w - U(9);
+    if (const int more = now - before) {
+        char by[16];
+        std::snprintf(by, sizeof by, "%+d", more);
+        const float bw = text_size(g_fonts.heavy, 15, by).x;
+        kit_text(dl, g_fonts.heavy, 15, right - bw, cy, more > 0 ? kTheme.more : kTheme.less, by, bw), right -= bw + U(5);
+    }
+    const float nw = text_size(g_fonts.heavy, 17, text).x;
+    kit_text(dl, g_fonts.heavy, 17, right - nw, cy, IM_COL32_WHITE, text, nw), right -= nw + U(8);
+    kit_text(dl, g_fonts.label, 15, x + U(9), cy, kTheme.ink, name, right - x - U(9));
+}
+
+const char* team_line(int k) { return k == 0 ? L("Defense") : k == 1 ? L("Midfield") : L("Attack"); }
+
+void team_strengths(ImDrawList* dl, const int (&before)[3], const int (&after)[3], float left, float right, float cy) {  // in a line
+    const float gap = U(6), w = std::min((right - left - 2 * gap) / 3, U(130));
+    for (int k = 0; k < 3; k++) team_strength(dl, team_line(k), before[k], after[k], right - float(3 - k) * w - float(2 - k) * gap, w, cy, U(28));
+}
+
 void team_strengths(ImDrawList* dl, const std::array<team::PitchSpot, kTeamEleven>& spots, const int (&before)[3], const int (&after)[3], float plate,
-                    float bottom, float fit) {
-    const char* const lines[3] = {L("Defense"), L("Midfield"), L("Attack")};
+                    float bottom, float fit) {  // on the pitch, each under its players
     for (int k = 0; k < 3; k++) {
         float sum = 0;
         int n = 0;
         for (const team::PitchSpot& at : spots)
             if (at.role == k + 2) sum += at.x, n++;
-        if (!n) continue;
-        const float w = plate * 1.02f, x = std::floor(sum / float(n) - w / 2), cy = bottom - 17 * fit;
-        dl->AddRectFilled(ImVec2(x, cy - 13 * fit), ImVec2(x + w, cy + 13 * fit), faded(kTheme.ground, 0.78f), U(kTheme.round_player));
-        const int now = after[k], more = now - before[k];
-        char text[16];
-        std::snprintf(text, sizeof text, "%d", now);
-        float right = x + w - U(9);
-        if (more) {
-            char by[16];
-            std::snprintf(by, sizeof by, "%+d", more);
-            const float bw = text_size(g_fonts.heavy, 15, by).x;
-            kit_text(dl, g_fonts.heavy, 15, right - bw, cy, more > 0 ? kTheme.more : kTheme.less, by, bw), right -= bw + U(5);
-        }
-        const float nw = text_size(g_fonts.heavy, 17, text).x;
-        kit_text(dl, g_fonts.heavy, 17, right - nw, cy, IM_COL32_WHITE, text, nw), right -= nw + U(8);
-        kit_text(dl, g_fonts.label, 15, x + U(9), cy, kTheme.ink, lines[k], right - x - U(9));
+        if (n) team_strength(dl, team_line(k), before[k], after[k], std::floor(sum / float(n) - plate * 0.51f), plate * 1.02f, bottom - 17 * fit, 26 * fit);
     }
 }
 
@@ -594,12 +614,12 @@ void team_technique(ImDrawList* dl, const TeamTechnique& t, float x, float cy, f
 // The chosen player in a line: the face, the name, the numbers, the techniques.
 void team_top(ImDrawList* dl, SDL_Renderer* renderer, const TeamView& v, ImVec2 lo, ImVec2 hi) {
     const TeamPlayer& p = v.chosen;
-    theme_panel(dl, ImVec2(lo.x, lo.y - U(20)), hi, kTheme.round_line);
+    theme_panel(dl, lo, hi, kTheme.round_line);
     if (!p.uid) return;
-    const float h = hi.y - lo.y, face = h * 1.05f, w = hi.x - lo.x, pad = U(10);
+    const float h = hi.y - lo.y, w = hi.x - lo.x, face = std::min(h * 1.05f, w * 0.24f), pad = U(10);
     const int lines = std::min(int(v.techniques.size()) + v.unknown, 6), columns = lines > 4 ? 2 : 1, rows = (lines + columns - 1) / columns;
     const bool many = columns > 1;
-    team_face(dl, renderer, p, lo, ImVec2(lo.x + face, hi.y), 0, U(kTheme.round_line), ImDrawFlags_RoundCornersBottomLeft, false, 1);
+    team_face(dl, renderer, p, lo, ImVec2(lo.x + face, hi.y), 0, U(kTheme.round_line), ImDrawFlags_RoundCornersLeft, false, 1);
     const float x = lo.x + face + pad, techniques = many ? std::clamp(w * 0.42f, U(260), U(400)) : std::clamp(w * 0.27f, U(150), U(236)), split = hi.x - techniques - pad;
     const float up = lo.y + h * 0.27f;
     char text[64];
@@ -625,10 +645,10 @@ void team_top(ImDrawList* dl, SDL_Renderer* renderer, const TeamView& v, ImVec2 
 
 // The two who may change places: the carried one on the left, the one of the place on the right.
 void team_versus(ImDrawList* dl, SDL_Renderer* renderer, const TeamView& v, ImVec2 lo, ImVec2 hi) {
-    theme_panel(dl, ImVec2(lo.x, lo.y - U(20)), hi, kTheme.round_line);
-    const float h = hi.y - lo.y, face = h * 0.95f, pad = U(10), mid = (lo.x + hi.x) / 2;
-    team_face(dl, renderer, v.carried_player, lo, ImVec2(lo.x + face, hi.y), 0, U(kTheme.round_line), ImDrawFlags_RoundCornersBottomLeft, false, 1);
-    team_face(dl, renderer, v.chosen, ImVec2(hi.x - face, lo.y), hi, 0, U(kTheme.round_line), ImDrawFlags_RoundCornersBottomRight, false, 1, true);
+    theme_panel(dl, lo, hi, kTheme.round_line);
+    const float h = hi.y - lo.y, face = std::min(h * 0.95f, (hi.x - lo.x) * 0.17f), pad = U(10), mid = (lo.x + hi.x) / 2;
+    team_face(dl, renderer, v.carried_player, lo, ImVec2(lo.x + face, hi.y), 0, U(kTheme.round_line), ImDrawFlags_RoundCornersLeft, false, 1);
+    team_face(dl, renderer, v.chosen, ImVec2(hi.x - face, lo.y), hi, 0, U(kTheme.round_line), ImDrawFlags_RoundCornersRight, false, 1, true);
     const float left = lo.x + face + pad, right = hi.x - face - pad, half = mid - left - U(38), up = lo.y + h * 0.19f;
     const auto who = [&](const TeamPlayer& p, float x, float align) {
         char text[96];
@@ -655,7 +675,7 @@ void team_heading(ImDrawList* dl, const char* mark, const char* text, float x, f
     kit_text(dl, g_fonts.heavy, 17, x, cy, IM_COL32_WHITE, text, room);
 }
 
-// The line-ups, over the reserve: the pitch above shows the one under the marker.
+// The line-ups, under the team: its list shows the one under the marker.
 void team_lineups(const KitFrame& f, const TeamView& v, ImVec2 lo, ImVec2 hi) {
     ImDrawList* dl = f.dl;
     theme_panel(dl, lo, hi);
@@ -703,93 +723,62 @@ int team_page(Config& config, SDL_Renderer* renderer, const TeamView& v, const P
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1, cw = f.cw;
-    // Down the page: the title and the chosen player, the pitch, the line of the filters and the keys, the reserve.
-    const float top = 134 * fit, bottom = 450 * fit, bar = 40 * fit, tray = bottom + bar;
-    team_stadium(dl, f.W, top, bottom, fit);
     if (v.ready) {
         const bool free = v.mode == TeamMode::List || v.mode == TeamMode::Carry || v.mode == TeamMode::Typing;
-        const bool filters = free || v.mode == TeamMode::Arrange, wide = cw > 1100 * fit;
+        const bool filters = free || v.mode == TeamMode::Arrange, wide = cw > 1100 * fit, listed = v.kind == TeamKind::Multi;
         char text[256];
         int members = 0;
-        bool walking = false;
-        for (const TeamPlayer& p : v.team) members += p.uid != 0, walking = walking || p.walking;
+        for (const TeamPlayer& p : v.team) members += p.uid != 0;
+        // The team on the left, down to the line of the keys; the reserve on the right.
+        const float foot = f.H - 56 * fit, team_w = std::floor(cw * 0.655f), team_r = x0 + team_w, res_x = team_r + 26 * fit, res_w = x1 - res_x;
 
-        const float title_w = 186 * fit, note_w = wide ? 214 * fit : 0;
-        const ImVec2 card_lo(x0 + title_w, 0), card_hi(x1 - (wide ? note_w + 14 * fit : 0), 122 * fit);
-        kit_text(dl, g_fonts.heavy, 36, x0, 44 * fit, IM_COL32_WHITE, v.kind == TeamKind::Players ? L("Players") : v.kind == TeamKind::Solo ? L("Solo") : L("Multiplayer"), title_w - 12 * fit);
-        const float sub = kit_text(dl, g_fonts.label, 16, x0, 78 * fit, kTheme.ink, v.team_name.c_str(), title_w * 0.55f) + (v.team_name.empty() ? 0 : 8 * fit);
-        kit_text(dl, g_fonts.label, 16, x0 + sub, 78 * fit, kTheme.accent, v.formation_name.c_str(), title_w - sub - 12 * fit);
-        {  // the line-ups, and the key that opens them
-            const ImVec2 lo(x0, 94 * fit), hi(x0 + title_w - 14 * fit, 122 * fit);
-            const bool on = v.mode == TeamMode::Lineups;
-            team_chip(dl, lo, hi, "", 15, on, false, IM_COL32_WHITE, v.mode == TeamMode::List ? kTeamLineupsOpen : on ? kTeamBack : -1);
-            const float cy = (lo.y + hi.y) / 2, x = lo.x + U(5) + f.key("select", lo.x + U(5), cy) + U(5);
-            kit_text(dl, g_fonts.label, 15, x, cy, on ? kTheme.on_ink : IM_COL32_WHITE, L("Line-ups"), hi.x - x - U(6), 0.5f);
+        // The title, the line-ups, what the match's lines are worth.
+        const float head = 40 * fit;
+        float x = x0 + kit_text(dl, g_fonts.heavy, 38, x0, head, IM_COL32_WHITE, v.kind == TeamKind::Players ? L("Players") : v.kind == TeamKind::Solo ? L("Solo") : L("Multiplayer"), team_w * 0.34f) + 18 * fit;
+        std::snprintf(text, sizeof text, "%s %d/%d", L("Team"), members, kTeamPlayers);
+        x += kit_text(dl, g_fonts.label, 17, x, head, kTheme.accent, text, team_w * 0.18f) + 16 * fit;
+        if (v.kind != TeamKind::Players) kit_text(dl, g_fonts.label, 16, res_x, head, kTheme.ink, v.team_name.c_str(), res_w);
+        else if (wide && !f.gamepad) kit_text(dl, g_fonts.text, 15, res_x, head, kTheme.soft, L("Drag a player onto another to swap them."), res_w);
+        const bool on = v.mode == TeamMode::Lineups;
+        const ImVec2 lineups_lo(team_r - 150 * fit, head - 15 * fit), lineups_hi(team_r, head + 15 * fit);
+        team_chip(dl, lineups_lo, lineups_hi, "", 15, on, false, IM_COL32_WHITE, v.mode == TeamMode::List ? kTeamLineupsOpen : on ? kTeamBack : -1);
+        const float key_x = lineups_lo.x + U(5), label_x = key_x + f.key("select", key_x, head) + U(5);
+        kit_text(dl, g_fonts.label, 15, label_x, head, on ? kTheme.on_ink : IM_COL32_WHITE, L("Line-ups"), lineups_hi.x - label_x - U(6), 0.5f);
+
+        const bool narrow = lineups_lo.x - x < U(330);  // 4:3: the lines' strength one line lower
+
+        // The team in the game's order.
+        g_team_drag.over = -1;
+        const float gap = 10 * fit, col = (team_w - gap * (kTeamAcross - 1)) / kTeamAcross;
+        const float four = 98 * fit, four_h = 128 * fit, rest = four + four_h + 42 * fit, plate_h = 50 * fit, step = plate_h + 11 * fit;
+        team_heading(dl, listed ? "shirt" : "player", listed ? L("Team") : L("With you and in challenges"), x0, four - 17 * fit, narrow ? team_w * 0.35f : team_w);
+        if (!listed) team_heading(dl, "shirt", L("The rest of the team"), x0, rest - 23 * fit, team_w);
+        team_strengths(dl, v.strength, v.strength_after, narrow ? x0 + team_w * 0.36f : x, narrow ? team_r : lineups_lo.x - 12 * fit, narrow ? four - 18 * fit : head);
+        for (int i = 0; i < kTeamPlayers; i++) {
+            const float left = std::floor(x0 + float(i % kTeamAcross) * (col + gap));
+            const ImVec2 lo(left, i < kTeamAcross ? four : rest + float(i / kTeamAcross - 1) * step);
+            if (i < kTeamAcross) team_lead(dl, renderer, v, i, lo, ImVec2(lo.x + col, lo.y + four_h), free);
+            else team_plate(dl, renderer, v, i, lo, ImVec2(lo.x + col, lo.y + plate_h), free);
         }
+        const float card_top = rest + 3 * step + 6 * fit;
+        const ImVec2 card_lo(x0, card_top), card_hi(team_r, foot);
         if (v.compared && v.carried_player.uid && v.chosen.uid) team_versus(dl, renderer, v, card_lo, card_hi);
         else team_top(dl, renderer, v, card_lo, card_hi);
-        if (wide) {
-            const float x = x1 - note_w, room = note_w;
-            std::snprintf(text, sizeof text, "%s %d/%d", L("Team"), members, kTeamPlayers);
-            team_heading(dl, "player", text, x, 22 * fit, room);
-            float y = 47 * fit;
-            if (walking) {
-                dl->AddRectFilled(ImVec2(x, y - U(1.5f)), ImVec2(x + U(18), y + U(1.5f)), kCyan, U(1));
-                kit_text(dl, g_fonts.text, 15, x + U(26), y, kTheme.soft, L("walks with you"), room - U(26));
-                y += 22 * fit;
-            }
-            if (!f.gamepad) text_at(dl, g_fonts.text, 15, ImVec2(x, y - U(6)), kTheme.soft, L("Drag a player onto another to swap them."), room);
-        }
 
-        // The match's team on the pitch, its lines' strength, the bench.
-        g_team_drag.over = -1;
-        const float bench_w = 178 * fit, bench_x = x1 - bench_w, plate_h = 44 * fit;
-        const float plate = std::min(152 * fit, (bench_x - x0) / 4.6f);
-        team::Formation shape;
-        std::copy(std::begin(v.role), std::end(v.role), shape.role.begin());
-        std::copy(std::begin(v.across), std::end(v.across), shape.x.begin()), std::copy(std::begin(v.back), std::end(v.back), shape.y.begin());
-        const team::PitchBox box = {x0 + plate * 0.62f + (wide ? 34 * fit : 0), bench_x - plate * 0.5f - 24 * fit, top + 40 * fit, bottom - 62 * fit, plate + 14 * fit, plate_h + 13 * fit};
-        const auto spots = team::lay_pitch(shape, box);
-        std::array<int, kTeamEleven> order;  // the nearest last: they are in front
-        for (int i = 0; i < kTeamEleven; i++) order[size_t(i)] = i;
-        std::sort(order.begin(), order.end(), [&](int a, int b) { return spots[size_t(a)].y < spots[size_t(b)].y; });
-        for (const int i : order) {
-            const team::PitchSpot& at = spots[size_t(i)];
-            if (!at.role) continue;
-            const ImVec2 lo(std::floor(at.x - plate / 2), std::floor(at.y - plate_h / 2));
-            team_plate(dl, renderer, v, v.slot[i], lo, ImVec2(lo.x + plate, lo.y + plate_h), free);
-        }
-        team_strengths(dl, spots, v.strength, v.strength_after, plate, bottom, fit);
-        const ImVec2 bench_lo(bench_x, top + 6 * fit), bench_hi(x1, bottom - 6 * fit);
-        theme_panel(dl, bench_lo, bench_hi, kTheme.round_line);
-        team_heading(dl, "shirt", L("Bench"), bench_x + 12 * fit, bench_lo.y + 18 * fit, bench_w - 24 * fit);
-        for (int i = 0; i < kTeamBench; i++) {
-            const ImVec2 lo(bench_x + 10 * fit, bench_lo.y + (42 + 52 * float(i)) * fit);
-            team_plate(dl, renderer, v, v.slot[kTeamEleven + i], lo, ImVec2(x1 - 10 * fit, lo.y + 41 * fit), free);
-        }
-
-        if (walking && !wide) {  // no room for it at the top
-            const float cy = bottom - 17 * fit;
-            dl->AddRectFilled(ImVec2(x0, cy - U(1.5f)), ImVec2(x0 + U(18), cy + U(1.5f)), kCyan, U(1));
-            kit_text(dl, g_fonts.text, 15, x0 + U(24), cy, kTheme.ink, L("walks with you"), U(130));
-        }
-
-        // The keys on the right, then the filters in what is left.
-        const float cy = bottom + bar / 2;
-        dl->AddRectFilled(ImVec2(0, bottom), ImVec2(f.W, tray), kTheme.plate_bottom);
-        dl->AddRectFilled(ImVec2(0, bottom), ImVec2(f.W, bottom + std::max(1.0f, 2 * fit)), kTheme.rule);
+        // The keys.
+        const float cy = f.H - 28 * fit;
         f.action_y = cy;
         switch (v.mode) {
             case TeamMode::List:
                 f.action("b", L("Leave"), kTeamBack, true);
-                if (wide) f.action("x", L("Sort and filter"), kTeamArrangeOpen, true);  // the sort's own button says it too
+                f.action("x", L("Sort and filter"), kTeamArrangeOpen, true);
                 if (v.kind == TeamKind::Players) f.action("y", L("Options"), kTeamMenu + v.place, v.chosen.uid != 0);
                 if (v.kind == TeamKind::Multi) f.action("y", L("Copy the solo team"), kTeamCopy, true);
                 f.action("a", L("Swap"), kTeamCarry, v.can_move);
                 break;
             case TeamMode::Carry:
                 f.action("b", L("Cancel"), kTeamLetGo, true);
-                if (wide) f.action("x", L("Sort and filter"), kTeamArrangeOpen, !v.dragged);
+                f.action("x", L("Sort and filter"), kTeamArrangeOpen, !v.dragged);
                 f.action("a", L("Put here"), kTeamPick + v.place, v.place != v.carried);
                 break;
             case TeamMode::Lineups:
@@ -797,59 +786,54 @@ int team_page(Config& config, SDL_Renderer* renderer, const TeamView& v, const P
                 if (v.line >= kTeamKept && v.line < kTeamUndo) f.action("x", v.lineups[v.line].on ? L("Replace") : L("Save"), kTeamLineupSave + v.line - kTeamKept, true);
                 f.action("a", L("Use"), kTeamLineup + v.line, v.lineups[std::clamp(v.line, 0, int(kTeamLineups) - 1)].on);
                 break;
-            case TeamMode::Options: case TeamMode::Arrange: case TeamMode::Walk: f.action("b", L("Back"), kTeamBack, true); break;
+            case TeamMode::Options: case TeamMode::Arrange: f.action("b", L("Back"), kTeamBack, true); break;
             default: break;
         }
+
+        // The reserve: how many, the filters, the sort and the search.
         const bool asked = v.mode == TeamMode::Typing || !v.search.empty();
         std::snprintf(text, sizeof text, v.found == v.reserve ? "%s %d" : "%s %d/%d", L("Reserve"), v.found, v.reserve);
-        const std::string sort = team_sort(v.sort);
-        const float reserve_w = text_size(g_fonts.heavy, 17, text).x + U(14), sort_w = std::min(text_size(g_fonts.label, 14, sort.c_str()).x + U(48), U(150));
-        const float need = reserve_w + 4 * U(47) + 4 * U(37) + U(16) + sort_w + U(asked ? 170 : 36), room = f.right - x0 - U(6);
-        const float squeeze = std::min(1.0f, room / need), chip = U(26);
-        float x = x0 + kit_text(dl, g_fonts.heavy, 17, x0, cy, IM_COL32_WHITE, text, (reserve_w - U(14)) * squeeze) + U(14) * squeeze;
+        team_heading(dl, "player", text, res_x, four - 17 * fit, res_w);
+        const float chip = 27 * fit, tight = 4 * fit, one = (res_w - 7 * tight) / 8, first = four + chip / 2, second = first + chip + 7 * fit;
         for (int i = 0; i < 8; i++) {  // the positions by their letters, the elements by their icons
-            const bool place = i < 4, on = place ? v.position == i + 1 : v.element_shown == i - 3;
-            const float w = U(place ? 43 : 33) * squeeze;
+            const bool place = i < 4, lit = place ? v.position == i + 1 : v.element_shown == i - 3;
             const int area = kTeamArrangeItem + (place ? kTeamArrangePosition + i : kTeamArrangeElement + i - 4);
-            team_chip(dl, ImVec2(x, cy - chip / 2), ImVec2(x + w, cy + chip / 2), place ? kit_position(i + 1, false) : "", 14, on, false,
+            const float left = res_x + float(i) * (one + tight);
+            team_chip(dl, ImVec2(left, first - chip / 2), ImVec2(left + one, first + chip / 2), place ? kit_position(i + 1, false) : "", 14, lit, false,
                       place ? kTheme.ink : kTheme.element[i - 3], filters ? area : -1, place ? 0 : i - 3);
-            x += w + U(4) * squeeze + (i == 3 || i == 7 ? U(8) * squeeze : 0);
         }
-        const ImVec2 sort_lo(x, cy - chip / 2), sort_hi(x + sort_w * squeeze, cy + chip / 2);
+        const float sort_w = asked ? res_w * 0.42f : res_w - one - tight;
+        const ImVec2 sort_lo(res_x, second - chip / 2), sort_hi(res_x + sort_w, second + chip / 2);
         team_chip(dl, sort_lo, sort_hi, "", 14, v.sort != 0, false, kTheme.ink, v.mode == TeamMode::Arrange ? kTeamBack : free ? kTeamArrangeOpen : -1);
         const ImU32 sort_ink = v.sort ? kTheme.on_ink : kTheme.ink;
-        icon(dl, "sort", ImVec2(x + U(14) * squeeze, cy), U(15), sort_ink, sort_ink, 0);
-        kit_text(dl, g_fonts.label, 14, x + U(26) * squeeze, cy, sort_ink, sort.c_str(), (sort_w - U(v.sort ? 44 : 34)) * squeeze);
-        if (v.sort) team_arrow(dl, sort_hi.x - U(10) * squeeze, cy, team_up(v), sort_ink);
-        x = sort_hi.x + U(4);
+        icon(dl, "sort", ImVec2(sort_lo.x + U(14), second), U(15), sort_ink, sort_ink, 0);
+        kit_text(dl, g_fonts.label, 14, sort_lo.x + U(26), second, sort_ink, team_sort(v.sort), sort_w - U(v.sort ? 44 : 34));
+        if (v.sort) team_arrow(dl, sort_hi.x - U(10), second, team_up(v), sort_ink);
+        const ImVec2 find_lo(sort_hi.x + tight, second - chip / 2), find_hi(x1, second + chip / 2);
         if (asked) {
-            team_search(dl, v, ImVec2(x, cy - U(14)), ImVec2(x + U(170) * squeeze, cy + U(14)), free);
+            team_search(dl, v, find_lo, find_hi, free);
         } else {
-            team_chip(dl, ImVec2(x, cy - chip / 2), ImVec2(x + U(36) * squeeze, cy + chip / 2), "", 14, false, false, kTheme.ink, free ? kTeamSearch : -1);
-            icon(dl, "search", ImVec2(x + U(18) * squeeze, cy), U(15), kTheme.ink, kTheme.plate_bottom, 0);
+            team_chip(dl, find_lo, find_hi, "", 14, false, false, kTheme.ink, free ? kTeamSearch : -1);
+            icon(dl, "search", ImVec2((find_lo.x + find_hi.x) / 2, second), U(15), kTheme.ink, kTheme.plate_bottom, 0);
         }
 
-        // The reserve.
-        dl->AddRectFilledMultiColor(ImVec2(0, tray), ImVec2(f.W, f.H), kTheme.plate_bottom, kTheme.plate_bottom, kTheme.ground, kTheme.ground);
-        const float rail = 7 * fit, gap = 5 * fit, list_y = tray + 8 * fit, row = (f.H - 5 * fit - list_y) / kTeamRows;
-        const float large = v.found <= kTeamColumns / 2 ? 1.8f : 1;  // a few players: larger cards, the line has room
-        const float col = (cw - rail - gap - gap * (kTeamColumns - 1)) / kTeamColumns * large, card = (row - gap) * large;
-        const auto cell = [&](int i) { return ImVec2(std::floor(x0 + float(i % kTeamColumns) * (col + gap)), std::floor(list_y + row * float(i / kTeamColumns))); };
+        const float rail = 7 * fit, list_y = second + chip / 2 + 10 * fit, row = (foot + 6 * fit - list_y) / kTeamRows;
+        const float card_w = (res_w - rail - gap - 8 * fit * (kTeamColumns - 1)) / kTeamColumns;
         for (int i = 0; i < kTeamShown; i++) {
             if (!v.shown[i].uid) continue;
-            const ImVec2 lo = cell(i);
-            team_card(dl, renderer, v, v.shown[i], v.shown_place[i], lo, ImVec2(lo.x + col, lo.y + card), free);
+            const ImVec2 lo(std::floor(res_x + float(i % kTeamColumns) * (card_w + 8 * fit)), std::floor(list_y + row * float(i / kTeamColumns)));
+            team_plate(dl, renderer, v, v.shown[i], v.shown_place[i], lo, ImVec2(lo.x + card_w, lo.y + row - 6 * fit), free);
         }
-        if (!v.found && v.reserve) kit_text(dl, g_fonts.bold, 18, x0, list_y + U(40), kTheme.soft, L("No player matches."), cw, 0.5f);
-        team_bar(dl, v, ImVec2(x1 - rail, list_y), ImVec2(x1, f.H - 10 * fit), free);
+        if (!v.found) kit_text(dl, g_fonts.bold, 17, res_x, list_y + U(30), kTheme.soft, v.reserve ? L("No player matches.") : L("Nobody in the reserve."), res_w, 0.5f);
+        team_bar(dl, v, ImVec2(x1 - rail, list_y), ImVec2(x1, foot), free);
 
         // What opens over the page: the menu beside the player with everything about them, the panel, the questions.
         const ImVec2 middle(x0 + cw / 2, f.H / 2);
         const float sheet_w = std::min(U(560), cw * 0.56f);
-        const ImVec2 sheet_lo(x0 + cw * 0.04f, top + 4 * fit), sheet_hi(sheet_lo.x + sheet_w, f.H - 22 * fit);
+        const ImVec2 sheet_lo(x0 + cw * 0.04f, 128 * fit), sheet_hi(sheet_lo.x + sheet_w, f.H - 22 * fit);
         const ImVec2 beside((sheet_hi.x + x1) / 2, f.H * 0.56f);
-        const char* const options[] = {L("Equipment"), L("Techniques"), L("Items"), L("Walk with you"), L("Exclude")};
-        const bool can[] = {v.can_screens, v.can_screens, v.can_screens, v.can_walk, v.can_exclude};
+        const char* const options[] = {L("Equipment"), L("Techniques"), L("Items"), L("Exclude")};
+        const bool can[] = {v.can_screens, v.can_screens, v.can_screens, v.can_exclude};
         const std::string& name = v.chosen.name;
         const int menu_before = g_kit.clicked;
         if (!free) dl->AddRectFilled(ImVec2(0, 0), ImVec2(f.W, f.H), faded(kTheme.ground, v.mode == TeamMode::Arrange || v.mode == TeamMode::Lineups ? 0.0f : 0.6f));
@@ -864,18 +848,11 @@ int team_page(Config& config, SDL_Renderer* renderer, const TeamView& v, const P
                 team_arrange(dl, v, ImVec2(lo.x + U(16), lo.y + U(12)), ImVec2(hi.x - U(16), hi.y - U(10)));
                 break;
             }
-            case TeamMode::Lineups: team_lineups(f, v, ImVec2(x0, tray + 4 * fit), ImVec2(x1, f.H - 6 * fit)); break;
+            case TeamMode::Lineups: team_lineups(f, v, card_lo, card_hi); break;
             case TeamMode::Options:
                 sheet();
                 kit_menu(dl, name.c_str(), options, kTeamOptions, v.option, kTeamOption, can, beside);
                 break;
-            case TeamMode::Walk: {
-                sheet();
-                const char* walkers[4];
-                for (int i = 0; i < 4; i++) walkers[i] = v.walkers[i].c_str();
-                kit_menu(dl, L("In whose place?"), walkers, 4, v.line, kTeamWalker, v.can_replace, beside);
-                break;
-            }
             case TeamMode::Confirm:
                 std::snprintf(text, sizeof text, L("Do you really want to exclude %s from the team?"), name.c_str());
                 kit_question(dl, text, v.yes, {.yes = kTeamYes, .no = kTeamNo}, middle, cw * 0.6f);
@@ -889,7 +866,7 @@ int team_page(Config& config, SDL_Renderer* renderer, const TeamView& v, const P
         }
         // A click beside what is open closes it.
         if (!free && (mouse.clicked || mouse.menu) && menu_before < 0 && g_kit.clicked < 0) g_kit.clicked = kTeamBack;
-        team_drag(dl, renderer, v, free, plate, ImVec2(x0, list_y), ImVec2(x1, f.H));
+        team_drag(dl, renderer, v, free, col, ImVec2(res_x, list_y), ImVec2(x1, foot));
     }
     return f.end(v.dark);
 }

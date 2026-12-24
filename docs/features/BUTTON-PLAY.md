@@ -24,7 +24,7 @@ In a match a yellow arrow marks the player the buttons move.
 | Field | Select | opens the bag | the game's own button for it, X |
 | « Sortez votre stylet ! » | A | goes on | the story's script is told that a touch ended (below) |
 | The teams before a match | A / X | « Suite » / « Infos » | the game's own routine |
-| Placement before a kick-off or a set piece, time-out (« Temps mort ») | D-pad, A | a cursor on « Début », « Continuer », « Menu »; A presses it | **the game's own routine** (below) |
+| Placement before a kick-off or a set piece, time-out (« Temps mort ») | D-pad, A | a cursor on « Début », « Continuer », « Menu » (and « Fuite » in a small match, never the first choice); A presses it | **the game's own routine** (below) |
 | | X | our player nearest to the ball goes next to it (« Placez un joueur près du ballon ») | the game's own routine for a player held |
 | | Y | he goes 56 px away from it (« trop près du ballon ») | the same |
 | | R held | **any of our players is moved with the stick or the D-pad**; X picks the next one, the view follows him | the same |

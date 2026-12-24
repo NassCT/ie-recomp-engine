@@ -63,7 +63,7 @@ struct MatchDot {
 
 // The buttons a DS shows on the field: where, on the bottom screen (pixels). The stylus still presses the game's own.
 struct MatchButton {
-    enum What { Timeout, Shot, Start, Continue, Menu } what = Timeout;
+    enum What { Timeout, Shot, Start, Continue, Menu, Again, Leave, Flee } what = Timeout;
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     bool chosen = false;  // the cursor is on it
 };
@@ -74,6 +74,13 @@ struct MatchTag {
     int element = 0, side = 0;
     float x = 0, y = 0;
     bool held = false;  // being moved
+};
+
+// What the DS writes over a player's head after what he did: he saw it, « Missed! », « Direct! » and « In force! » for a
+// shot, « Nice! », one of his techniques has grown (IE2). x and y: the foot of the box.
+struct MatchShout {
+    enum What : uint8_t { Look, Missed, Direct, Force, Nice, Grown } what = Look;
+    float x = 0, y = 0;
 };
 
 // Why the game does not start yet, in its own words, at the placement.
@@ -106,7 +113,7 @@ struct MatchPens {
 };
 
 // What is written across the picture: at a whistle what follows, or that the match is over; then how it ends.
-enum class MatchBanner { None, HalfTime, NormalTime, ExtraHalf, ShootOut, FullTime, Won, Lost, Drawn };
+enum class MatchBanner { None, HalfTime, NormalTime, ExtraHalf, ShootOut, FullTime, Won, Lost, Drawn, ChallengeWon, ChallengeLost };
 
 struct MatchView {
     MatchScene scene = MatchScene::Play;
@@ -114,6 +121,7 @@ struct MatchView {
     int score[2] = {}, seconds = 0;
     int half = 0;  // 1 or 2, 3 extra time; 0: not one of them
     bool countdown = false;
+    std::string asks;  // a match of four: how to win it
     bool burning[2] = {};  // the burning phase of each team
     int flames[2] = {};    // what is left of it, 0 to 7, counted as the game does
     std::vector<MatchFighter> side[2];
@@ -136,6 +144,7 @@ struct MatchView {
     std::vector<MatchButton> buttons;
     // The placement and the time-out. Not told while the story speaks over them.
     std::vector<MatchTag> tags;
+    bool replay = false;  // the goal seen again, on the field with its two buttons once a key is pressed
     bool told = false, shown = false;  // `shown`: the placement begins with a view of the two teams
     MatchPlacing placing = MatchPlacing::Fine;
     std::vector<std::pair<const char*, const char*>> keys;  // what the other buttons do: the DS's button, the text
@@ -146,9 +155,11 @@ struct MatchView {
     bool ball_seen = false;
     float ball_x = 0, ball_y = 0;
     MatchTag says;  // what a player says in play (`name`; empty: nobody speaks), x and y the top of his head
+    std::vector<MatchShout> shouts;
     MatchResult result;
     MatchGoal goal;
     MatchPens pens;
+    int spent[2] = {-1, -1};  // in a 3D scene, the TP of the one who uses a technique: left, and before it, out of 100
 };
 
 void native_match_enable(bool on);

@@ -32,6 +32,23 @@ struct Theme {
 };
 constexpr Theme kTheme;
 
+// The display of a match (match_hud.h) has more colours than a page: the elements over the grass, the two teams, the gauges.
+constexpr ImU32 kHudElement[5] = {rgba(116, 132, 180), rgba(36, 166, 232), rgba(47, 174, 75), rgba(240, 72, 38), rgba(214, 148, 46)};
+constexpr ImU32 kHudSide[5][2] = {{rgba(96, 112, 164), rgba(38, 50, 92)}, {rgba(20, 150, 240), rgba(8, 70, 190)},  // at the end, near the commands
+                                  {rgba(36, 170, 70), rgba(8, 96, 44)}, {rgba(255, 96, 40), rgba(205, 34, 20)}, {rgba(236, 156, 34), rgba(160, 88, 10)}};
+constexpr ImU32 kHudTeam[2][2] = {{rgba(18, 49, 127), rgba(10, 26, 74)}, {rgba(118, 26, 30), rgba(56, 12, 18)}};  // from the top down
+constexpr ImU32 kHudPull[2] = {rgba(21, 87, 224), rgba(216, 52, 31)};
+constexpr ImU32 kHudDot[2] = {rgba(255, 210, 30), rgba(255, 74, 58)};
+constexpr ImU32 kHudFp = rgba(255, 210, 30), kHudTp = rgba(110, 236, 130), kHudLow = rgba(255, 74, 46), kHudFlame = rgba(255, 138, 30);
+constexpr ImU32 kHudWhy = rgba(255, 156, 146);
+constexpr ImU32 kHudBurn[2] = {rgba(214, 92, 14), rgba(120, 34, 8)};  // the plate of a team that burns
+constexpr ImU32 kHudGrass = rgba(38, 132, 62), kHudUnder = rgba(0, 0, 0, 0.6f), kHudBand = rgba(14, 30, 78);
+constexpr ImU32 kHudWrong[2] = {rgba(190, 40, 28), rgba(120, 18, 20)}, kHudBarred = rgba(163, 32, 13);
+constexpr ImU32 kHudShout[6] = {rgba(200, 36, 30), rgba(200, 36, 30), rgba(240, 122, 20), rgba(28, 120, 224), rgba(255, 211, 77), rgba(30, 150, 74)};  // MatchShout::What
+constexpr ImU32 kHudKick[2] = {rgba(150, 26, 40), rgba(30, 150, 78)}, kHudNoKick = rgba(6, 14, 38);  // missed, scored; still to come
+constexpr ImU32 kHudGoal = rgba(8, 20, 56, 0.93f), kHudNet = rgba(255, 255, 255, 0.10f);                    // where to shoot
+constexpr ImU32 kHudZone = rgba(70, 120, 230, 0.34f), kHudZoneEdge = rgba(255, 255, 255, 0.45f);
+
 void theme_box(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float round, ImU32 top, ImU32 bottom, ImU32 edge, float width) {
     const int first = dl->VtxBuffer.Size;
     slanted_path(dl, lo, hi, kTheme.lean, -1, U(round), ImDrawFlags_RoundCornersAll);

@@ -140,7 +140,7 @@ constexpr uint32_t kStepCells = 0x34;  // a penalty: "Choisir la zone où tirer!
 // time-out (the hand) and the shot at the goal ("T") of open play, "Retour au match" and "Revoir" after a
 // goal, the five cells of a penalty.
 constexpr int kAreaOk = 2, kAreaBack = 3, kAreaTechniques = 4;
-constexpr int kAreaGo = 1, kAreaMenu = 2;  // the placement and the time-out: « Début » or « Continuer », « Menu »
+constexpr int kAreaGo = 1, kAreaMenu = 2, kAreaFlee = 3;  // the placement and the time-out: « Début » or « Continuer », « Menu »
 constexpr int kIntroInfo = 8, kIntroNext = 9;  // the teams: "Infos" and "Suite"
 constexpr uint32_t kIntroShown = 4;            // their state once the players are in place
 constexpr uint32_t kTouched = 0x4000;
@@ -215,6 +215,7 @@ struct Area {
 constexpr int kMaxAreas = 48;
 int g_choice = 0;           // the id of the area under the cursor, 0: none
 uint32_t g_choices_key = 0;  // which areas it was chosen among
+bool g_choosing = false;  // commands are up now: the last ones are remembered in g_choices_key
 bool g_cursor = false, g_has_back = false, g_has_techniques = false, g_can_stop = false;
 Area g_cursor_area{};
 bool g_steered = false;     // a direction was held last frame (the cursor moves once a press)
@@ -459,7 +460,7 @@ void place(const Field& f, bool away) {
     if (me < 0) return;
     const Player& p = f.p[me];
     const double d = std::max(1.0, dist(p.x, p.y, f.bx, f.by));
-    g_move = {me, 15, f.bx, f.by + 16};
+    g_move = {me, 15, f.bx, f.by + 4};  // (16 was too far for a small match of IE2)
     if (away) {
         g_move.x = p.x + (p.x - f.bx) / d * 56;
         g_move.y = p.y + (p.y - f.by) / d * 56;
@@ -797,7 +798,8 @@ bool choose(uint16_t pressed, bool aimed, double dx, double dy, uint32_t play) {
     if (n == 0) return match && button_play_taking();  // between two pages of the display's choice: nothing else to press
     const Area* techniques = match ? find_area(list, n, kAreaTechniques) : nullptr;
     const Area* back = match ? find_area(list, n, kAreaBack) : nullptr;
-    const Area* ok = match ? find_area(list, n, kAreaOk) : nullptr;
+    // At the placement, « Début »: a small match has « Fuite » (kAreaFlee) before it.
+    const Area* ok = find_area(list, n, match ? kAreaOk : kAreaGo);
     // After a goal: back to the match first, though the game lists the replay above it.
     if (match && state == kStateGoal) ok = find_area(list, n, kAreaGoalBack);
     const Area* chosen = key == g_choices_key ? find_area(list, n, g_choice) : nullptr;
@@ -813,11 +815,13 @@ bool choose(uint16_t pressed, bool aimed, double dx, double dy, uint32_t play) {
     }
     if (match && take_shown(all, count, state, pressed, aimed, dx, dy)) {
         g_choices_key = key;
+        g_choosing = true;
         g_has_back = back != nullptr;
         g_has_techniques = false;
         return true;
     }
     g_choices_key = key;
+    g_choosing = true;
     if (aimed && !g_steered) {
         const Area* next = nullptr;
         double best = 1e9;
@@ -1043,7 +1047,7 @@ bool button_play_input(uint16_t& buttons, bool touching, float stick_x, float st
     g_last_buttons = buttons;
     const uint16_t before = buttons;
     g_screen = Screen::None;
-    g_marker = g_cursor = g_has_back = g_has_techniques = g_can_stop = g_moving = false;
+    g_marker = g_cursor = g_choosing = g_has_back = g_has_techniques = g_can_stop = g_moving = false;
     if (g_act.kind != ButtonAct::None && g_frame - g_act_frame > kActFrames) g_act = {};
     if (touching) {  // the player's own stylus wins
         g_act = {};
@@ -1291,8 +1295,8 @@ int button_play_match_areas(int* out, int max) {
 
 bool button_play_field_button(int which, int out[4]) {
     Area all[kMaxAreas];
-    static constexpr int ids[] = {kAreaTimeout, kAreaShoot, kAreaGo, kAreaMenu};
-    const Area* a = which >= 0 && which < 4 ? find_area(all, read_areas(all), ids[which]) : nullptr;
+    static constexpr int ids[] = {kAreaTimeout, kAreaShoot, kAreaGo, kAreaMenu, kAreaGoalReplay, kAreaGoalBack, kAreaFlee};
+    const Area* a = which >= 0 && which < int(std::size(ids)) ? find_area(all, read_areas(all), ids[which]) : nullptr;
     if (!a) return false;
     out[0] = a->x0, out[1] = a->y0, out[2] = a->x1, out[3] = a->y1;
     return true;
@@ -1350,7 +1354,7 @@ int button_play_hints(ButtonHint* out, int max) {
                     hint("X", "Switch player");
                 }
                 if (g_can_stop) hint("SELECT", "Time-out");
-            } else if (g_choices_key && g_play_state != kStateLeaving) {
+            } else if (g_choosing && g_play_state != kStateLeaving) {
                 hint("A", "Choose");
                 if (g_has_back) hint("B", "Back");
                 if (g_has_techniques) hint("X", "Techniques");

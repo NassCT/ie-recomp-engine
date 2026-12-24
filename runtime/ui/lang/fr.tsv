@@ -888,7 +888,6 @@ Search a name	Chercher un nom
 Sort the reserve	Trier la réserve
 Show everyone	Tout afficher
 compared with %s	comparé à %s
-walks with you	marche avec toi
 No player matches.	Aucun joueur trouvé.
 Sort and filter	Trier et filtrer
 Drag a player onto another to swap them.	Fais glisser un joueur sur un autre pour les échanger.
@@ -896,8 +895,6 @@ Defense	Défense
 Midfield	Milieu
 Attack	Attaque
 Bench	Banc
-Walk with you	Marcher avec toi
-In whose place?	À la place de qui ?
 Menu	Menu
 Objective	Objectif
 Open	Ouvrir
@@ -1289,3 +1286,15 @@ In the reserve	Dans la réserve
 There is room in the club: nobody has to leave.	Il y a de la place dans le club : personne ne doit partir.
 Add to the club	Ajouter au club
 Refuse	Refuser
+With you and in challenges	Avec toi et en défi
+The rest of the team	Le reste de l'équipe
+Nobody in the reserve.	Personne dans la réserve.
+Back to the match	Retour au match
+Missed!	Raté !
+Direct!	Direct !
+In force!	En force !
+Nice!	Joli !
+Level up!	Niv. +
+Run away	Fuir
+Challenge won!	Défi remporté !
+Challenge lost	Défi perdu

@@ -6,14 +6,6 @@
 
 namespace {
 
-constexpr ImU32 kHudElement[5] = {rgba(116, 132, 180), rgba(36, 166, 232), rgba(47, 174, 75), rgba(240, 72, 38), rgba(214, 148, 46)};
-constexpr ImU32 kHudSide[5][2] = {{rgba(96, 112, 164), rgba(38, 50, 92)}, {rgba(20, 150, 240), rgba(8, 70, 190)},  // at the end, near the commands
-                                  {rgba(36, 170, 70), rgba(8, 96, 44)}, {rgba(255, 96, 40), rgba(205, 34, 20)}, {rgba(236, 156, 34), rgba(160, 88, 10)}};
-constexpr ImU32 kHudTeam[2][2] = {{rgba(18, 49, 127), rgba(10, 26, 74)}, {rgba(118, 26, 30), rgba(56, 12, 18)}};  // from the top down
-constexpr ImU32 kHudPull[2] = {rgba(21, 87, 224), rgba(216, 52, 31)};
-constexpr ImU32 kHudDot[2] = {rgba(255, 210, 30), rgba(255, 74, 58)};
-constexpr ImU32 kHudFp = rgba(255, 210, 30), kHudTp = rgba(110, 236, 130), kHudLow = rgba(255, 74, 46), kHudFlame = rgba(255, 138, 30);
-constexpr ImU32 kHudWhy = rgba(255, 156, 146);
 constexpr int kHudFlames = 7;
 
 int hud_element(int element) { return element >= 1 && element <= 4 ? element : 0; }
@@ -41,7 +33,7 @@ void hud_score(ImDrawList* dl, const MatchView& v, float cx, float y) {
         const bool on = v.burning[side];
         const ImVec2 plate[4] = {ImVec2(side ? in : out, y), ImVec2(side ? out : in, y),
                                  ImVec2(side ? out - cut : in, y + h), ImVec2(side ? in : out + cut, y + h)};
-        hud_quad(dl, plate, on ? rgba(214, 92, 14) : kHudTeam[side][0], on ? rgba(120, 34, 8) : kHudTeam[side][1], true);
+        hud_quad(dl, plate, on ? kHudBurn[0] : kHudTeam[side][0], on ? kHudBurn[1] : kHudTeam[side][1], true);
         const float x0 = side ? in + U(13) : out + U(24), x1 = side ? out - U(24) : in - U(13);
         const bool any = v.flames[side] > 0 || on;  // none left, or none yet: the name alone
         kit_text(dl, g_fonts.heavy, 22, x0, any ? y + U(22) : y + h / 2, kTheme.title, v.team[side].c_str(), x1 - x0, side ? 1.0f : 0.0f);
@@ -49,7 +41,7 @@ void hud_score(ImDrawList* dl, const MatchView& v, float cx, float y) {
         for (int i = 0; any && i < kHudFlames; i++) {
             const float at = x0 + float(i) * (w + gap);
             const bool lit = side ? i >= kHudFlames - v.flames[side] : i < v.flames[side];
-            dl->AddRectFilled(ImVec2(at, y + U(42)), ImVec2(at + w, y + U(49)), lit ? (on ? kTheme.accent : kHudFlame) : rgba(255, 255, 255, 0.2f), U(2));
+            dl->AddRectFilled(ImVec2(at, y + U(42)), ImVec2(at + w, y + U(49)), lit ? (on ? kTheme.accent : kHudFlame) : kTheme.gauge, U(2));
         }
         const ImVec2 lo(side ? cx + clock : cx - clock - score, y);
         dl->AddRectFilled(lo, ImVec2(lo.x + score, y + h), kTheme.ground);
@@ -62,12 +54,22 @@ void hud_score(ImDrawList* dl, const MatchView& v, float cx, float y) {
             kit_tag(dl, side ? out - cut - tag - U(4) : out + cut + U(4), y + h + U(14), tag, 14, kHudFlame, what);
         }
     }
-    dl->AddRectFilled(ImVec2(cx - clock, y), ImVec2(cx + clock, y + h), rgba(10, 24, 62));
+    dl->AddRectFilled(ImVec2(cx - clock, y), ImVec2(cx + clock, y + h), kTheme.plate_bottom);
     char text[16];
     std::snprintf(text, sizeof text, "%02d:%02d", v.seconds / 60, v.seconds % 60);
     const char* half = v.countdown ? L("Time left") : v.half == 1 ? L("1st half") : v.half == 2 ? L("2nd half") : v.half == 3 ? L("Extra time") : "";
     kit_text(dl, g_fonts.heavy, 23, cx - clock + U(3), y + (half[0] ? U(40) : h / 2), v.countdown ? kTheme.accent : IM_COL32_WHITE, text, clock * 2 - U(6), 0.5f);
     if (half[0]) kit_text(dl, g_fonts.text, 14, cx - clock + U(4), y + U(17), kTheme.soft, half, clock * 2 - U(8), 0.5f);
+}
+
+// Where the score ends: under it, the tag of a team that burns, then how a match of four is won.
+float hud_score_foot(const MatchView& v) { return U((v.burning[0] || v.burning[1] ? 88 : 68) + (v.asks.empty() ? 0 : 36)); }
+
+void hud_asks(ImDrawList* dl, const MatchView& v, float cx, float y) {
+    if (v.asks.empty()) return;
+    const float text = std::min(text_size(g_fonts.label, 17, v.asks.c_str()).x, U(460)), w = text + U(32), h = U(30), y1 = y + hud_score_foot(v) - U(2);
+    theme_box(dl, ImVec2(cx - w / 2, y1 - h), ImVec2(cx + w / 2, y1), kTheme.round_button, kTheme.plate_top, kTheme.plate_bottom, kTheme.edge, 1);
+    kit_text(dl, g_fonts.label, 17, cx - text / 2, y1 - h / 2, kTheme.accent, v.asks.c_str(), text + U(1));
 }
 
 // Something of ours in the way of the ball lets it show.
@@ -82,7 +84,7 @@ ImVec2 hud_map(ImDrawList* dl, const MatchView& v, ImVec2 lo) {
     const ImVec2 hi(lo.x + w + 2 * pad, lo.y + h + 2 * pad), a(lo.x + pad, lo.y + pad), b(a.x + w, a.y + h);
     const float alpha = hud_clear(v, lo, hi) * 0.94f;
     theme_box(dl, lo, hi, kTheme.round_line, faded(kTheme.panel_top, alpha), kTheme.panel_bottom, faded(kTheme.edge, alpha), 1);
-    dl->AddRectFilled(a, b, faded(rgba(38, 132, 62), alpha), U(2));
+    dl->AddRectFilled(a, b, faded(kHudGrass, alpha), U(2));
     const ImU32 line = faded(IM_COL32_WHITE, 0.7f * alpha);
     const float thin = std::max(1.0f, U(1.3f)), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
     dl->AddRect(a, b, line, U(2), 0, thin);
@@ -132,7 +134,7 @@ void hud_tired(ImDrawList* dl, SDL_Renderer* renderer, const MatchView& v, ImVec
     const float alpha = hud_clear(v, lo, ImVec2(lo.x + float(v.tired.size()) * (w + gap), lo.y + title + h));
     const char* what = L("Tired");
     const float tw = text_size(g_fonts.label, 14, what).x + U(18);
-    dl->AddRectFilled(lo, ImVec2(lo.x + tw, lo.y + U(23)), faded(rgba(10, 24, 62), alpha), U(5));
+    dl->AddRectFilled(lo, ImVec2(lo.x + tw, lo.y + U(23)), faded(kTheme.plate_bottom, alpha), U(5));
     kit_text(dl, g_fonts.label, 14, lo.x + U(9), lo.y + U(11.5f), faded(kTheme.ink, alpha), what, tw - U(18));
     for (size_t i = 0; i < v.tired.size(); i++) {
         const MatchFighter& f = v.tired[i];
@@ -142,7 +144,7 @@ void hud_tired(ImDrawList* dl, SDL_Renderer* renderer, const MatchView& v, ImVec
         dl->PushClipRect(a, b, true);
         hud_face(dl, renderer, f, ImVec2(a.x, a.y + U(2)), w, false, alpha);
         dl->PopClipRect();
-        dl->AddRectFilled(ImVec2(a.x + U(4), b.y - U(13)), ImVec2(b.x - U(4), b.y - U(4)), faded(rgba(0, 0, 0, 0.6f), alpha), U(4));
+        dl->AddRectFilled(ImVec2(a.x + U(4), b.y - U(13)), ImVec2(b.x - U(4), b.y - U(4)), faded(kHudUnder, alpha), U(4));
         hud_bar(dl, ImVec2(a.x + U(5), b.y - U(12)), ImVec2(b.x - U(5), b.y - U(5)), f.fp, f.fp_max, kHudLow, alpha);
     }
 }
@@ -234,6 +236,43 @@ void hud_says(ImDrawList* dl, const MatchTag& t, float x0, float x1, float y0, f
     kit_text(dl, g_fonts.heavy, 17, lo.x + U(13), (lo.y + hi.y) / 2, team, t.name.c_str(), text + U(1));
 }
 
+// What the DS writes over the players after what they did, in a small box that points at each, under the score as above.
+void hud_shouts(ImDrawList* dl, const MatchView& v, float x0, float x1, float y0, float cx, float below) {
+    struct Look {
+        const char* text;
+        ImU32 fill, ink;
+    };
+    const Look looks[] = {{"!", kHudShout[MatchShout::Look], kTheme.title},
+                          {L("Missed!"), kHudShout[MatchShout::Missed], kTheme.title},
+                          {L("Direct!"), kHudShout[MatchShout::Direct], kTheme.title},
+                          {L("In force!"), kHudShout[MatchShout::Force], kTheme.title},
+                          {L("Nice!"), kHudShout[MatchShout::Nice], kTheme.on_ink},
+                          {L("Level up!"), kHudShout[MatchShout::Grown], kTheme.title}};
+    for (const MatchShout& t : v.shouts) {
+        const Look& look = looks[t.what];
+        const float text = text_size(g_fonts.heavy, 18, look.text).x, w = text + U(22), h = U(28), tip = U(8), edge = U(2);
+        const float x = std::clamp(t.x, x0 + w / 2, std::max(x0 + w / 2, x1 - w / 2)), y = std::max(t.y - h - tip, std::abs(x - cx) < U(294) + w / 2 ? below : y0);
+        const ImVec2 lo(x - w / 2, y), hi(x + w / 2, y + h);
+        dl->AddRectFilled(ImVec2(lo.x - edge, lo.y - edge), ImVec2(hi.x + edge, hi.y + edge), kTheme.on_ink, U(9));
+        dl->AddTriangleFilled(ImVec2(x - tip - edge, hi.y), ImVec2(x + tip + edge, hi.y), ImVec2(x, hi.y + tip + edge * 1.5f), kTheme.on_ink);
+        dl->AddRectFilled(lo, hi, look.fill, U(7));
+        dl->AddTriangleFilled(ImVec2(x - tip + edge / 2, hi.y - edge / 2), ImVec2(x + tip - edge / 2, hi.y - edge / 2), ImVec2(x, hi.y + tip - edge / 2), look.fill);
+        kit_text(dl, g_fonts.heavy, 18, lo.x + U(11), (lo.y + hi.y) / 2, look.ink, look.text, text + U(1));
+    }
+}
+
+// In a 3D scene, the TP of the one who uses a technique: what is left, and what goes away in red.
+void hud_spent(ImDrawList* dl, const MatchView& v, ImVec2 lo) {
+    const char* const what = L("TP");
+    const float text = text_size(g_fonts.heavy, 20, what).x, bar = U(210), h = U(42), x = lo.x + U(16) + text + U(12);
+    const ImVec2 hi(x + bar + U(18), lo.y + h);
+    theme_box(dl, lo, hi, kTheme.round_button, kTheme.panel_top, kTheme.panel_bottom, kTheme.edge, 1);
+    kit_text(dl, g_fonts.heavy, 20, lo.x + U(16), lo.y + h / 2, IM_COL32_WHITE, what, text + U(1));
+    const ImVec2 a(x, lo.y + h / 2 - U(7)), b(x + bar, lo.y + h / 2 + U(7));
+    hud_bar(dl, a, b, v.spent[1], 100, kHudLow, 1);
+    if (v.spent[0] > 0) hud_bar(dl, a, ImVec2(a.x + std::max(bar * float(v.spent[0]) / 100, U(14)), b.y), 1, 1, kHudTp, 1);
+}
+
 // What the placement and the time-out say, under the score; at the placement, why the match cannot start yet.
 void hud_told(ImDrawList* dl, const MatchView& v, float cx, float y, float most) {
     const bool stop = v.scene == MatchScene::Timeout;
@@ -246,7 +285,7 @@ void hud_told(ImDrawList* dl, const MatchView& v, float cx, float y, float most)
     const bool wrong = v.placing != MatchPlacing::Fine;
     const float tw = std::min(text_size(g_fonts.heavy, 24, title).x, most), ww = std::min(text_size(g_fonts.text, 17, what).x, most);
     const float w = std::max(tw, ww) + U(44), h = U(66), x = cx - w / 2;
-    theme_box(dl, ImVec2(x, y), ImVec2(x + w, y + h), kTheme.round_button, wrong ? rgba(190, 40, 28) : kTheme.panel_top, wrong ? rgba(120, 18, 20) : kTheme.panel_bottom, kTheme.edge, 1);
+    theme_box(dl, ImVec2(x, y), ImVec2(x + w, y + h), kTheme.round_button, wrong ? kHudWrong[0] : kTheme.panel_top, wrong ? kHudWrong[1] : kTheme.panel_bottom, kTheme.edge, 1);
     kit_text(dl, g_fonts.heavy, 24, x + U(20), y + U(23), wrong ? IM_COL32_WHITE : kTheme.accent, title, w - U(40), 0.5f);
     kit_text(dl, g_fonts.text, 17, x + U(20), y + U(47), IM_COL32_WHITE, what, w - U(40), 0.5f);
 }
@@ -267,6 +306,8 @@ void hud_keys(ImDrawList* dl, const MatchView& v, float x1, float y1, float most
     }
     if (lines.empty()) return;
     const float pad = U(14), step = U(28), h = float(lines.size()) * step + U(12), w = std::min(keys + U(10) + texts + 2 * pad, most);
+    for (const MatchButton& b : v.buttons)  // over the DS's own three of a small match
+        if (b.x1 > x1 - w && b.y1 > y1 - h) y1 = std::min(y1, (b.y0 + b.y1) / 2 - U(40));
     const ImVec2 lo(x1 - w, y1 - h), hi(x1, y1);
     const float alpha = hud_clear(v, lo, hi) * 0.94f;
     theme_box(dl, lo, hi, kTheme.round_line, faded(kTheme.panel_top, alpha), kTheme.panel_bottom, faded(kTheme.edge, alpha), 1);
@@ -279,7 +320,12 @@ void hud_keys(ImDrawList* dl, const MatchView& v, float x1, float y1, float most
 
 // Going on or the menu, in the place of the DS's own two buttons, which still take the stylus.
 void hud_go(ImDrawList* dl, const MatchButton& b, const HudKey& key) {
-    const char* const what = b.what == MatchButton::Menu ? L("Formation") : b.what == MatchButton::Start ? L("Begin") : L("Continue");
+    const char* const what = b.what == MatchButton::Menu    ? L("Formation")
+                             : b.what == MatchButton::Start ? L("Begin")
+                             : b.what == MatchButton::Again ? L("Replay")
+                             : b.what == MatchButton::Leave ? L("Back to the match")
+                             : b.what == MatchButton::Flee  ? L("Run away")
+                                                            : L("Continue");
     const float cy = (b.y0 + b.y1) / 2, h = std::min(U(60), b.y1 - b.y0), w = b.x1 - b.x0, side = U(34);
     const ImVec2 lo(b.x0, cy - h / 2), hi(b.x1, cy + h / 2);
     theme_plate(dl, lo, hi, b.chosen ? Plate::Chosen : kit_zone(lo, hi, -1) ? Plate::Hover : Plate::Normal);
@@ -360,7 +406,7 @@ void hud_command(ImDrawList* dl, const MatchCommand& c, int index, ImVec2 lo, Im
     else if (barred) std::snprintf(under, sizeof under, "%s", hud_why(c.bar));
     else if (c.cost > 0) std::snprintf(under, sizeof under, "%d %s", c.cost, L("TP"));
     else std::snprintf(under, sizeof under, "%s", L("Free"));
-    kit_text(dl, barred ? g_fonts.bold : g_fonts.text, small ? 14 : 15.5f, x, lo.y + h * 0.73f, chosen ? (barred ? rgba(163, 32, 13) : kTheme.on_soft) : barred ? kHudWhy : kTheme.soft, under, right - x);
+    kit_text(dl, barred ? g_fonts.bold : g_fonts.text, small ? 14 : 15.5f, x, lo.y + h * 0.73f, chosen ? (barred ? kHudBarred : kTheme.on_soft) : barred ? kHudWhy : kTheme.soft, under, right - x);
 }
 
 // A block left alone: the shot goes on to the keeper.
@@ -386,7 +432,7 @@ void hud_confirm(ImDrawList* dl, const MatchView& v, ImVec2 at, float col, float
         for (int i = 0; i < 4; i++) {
             const float x = left + float(i) * step, tall = high * (0.40f + 0.20f * float(i));
             const bool hover = kit_zone(ImVec2(x, lo.y), ImVec2(x + step, hi.y), kMatchPower + i), lit = i < v.power;
-            const ImU32 col_on = mix(kHudFp, kHudLow, float(i) / 3), off = rgba(120, 190, 255, hover ? 0.45f : 0.2f);
+            const ImU32 col_on = mix(kHudFp, kHudLow, float(i) / 3), off = faded(kTheme.edge, hover ? 1.5f : 0.67f);
             fill(dl, ImVec2(x + U(2), base - tall), ImVec2(x + step - U(2), base), 0.16f, lit ? col_on : off, lit ? col_on : off, -1, U(3));
         }
         for (int side = 0; side < 2; side++) {  // left and right change it
@@ -410,7 +456,7 @@ void hud_confirm(ImDrawList* dl, const MatchView& v, ImVec2 at, float col, float
 void hud_pull(ImDrawList* dl, const MatchView& v, float x0, float x1, float y, float h, float text_x0, float text_x1, float from, float to) {
     const bool two = !v.side[0].empty() && !v.side[1].empty();
     if (!v.advantage) {
-        dl->AddRectFilled(ImVec2(x0, y), ImVec2(x1, y + h), rgba(14, 30, 78));
+        dl->AddRectFilled(ImVec2(x0, y), ImVec2(x1, y + h), kHudBand);
     } else {
         const float cut = std::floor(from + (to - from) * std::clamp(float(v.total[0]) / float(v.total[0] + v.total[1]), 0.24f, 0.76f)), lean = h * 0.13f;
         dl->AddRectFilled(ImVec2(x0, y), ImVec2(cut, y + h), kHudPull[0]);
@@ -438,11 +484,11 @@ void hud_pull(ImDrawList* dl, const MatchView& v, float x0, float x1, float y, f
     const float mark = U(20), arrow = same ? 0 : U(20), tw = std::min(text_size(g_fonts.label, 15, what).x, U(300));
     const float w = tw + 2 * mark + arrow + U(same ? 42 : 40), cx = (x0 + x1) / 2, cy = y - U(1), half = U(14);
     const ImVec2 lo(cx - w / 2, cy - half), hi(cx + w / 2, cy + half);
-    dl->AddRectFilled(lo, hi, rgba(10, 24, 62), half);
+    dl->AddRectFilled(lo, hi, kTheme.plate_bottom, half);
     dl->AddRect(lo, hi, kTheme.edge, half, 0, U(1));
     float x = lo.x + U(12);
     const auto put = [&](int element) {
-        team_element_icon(dl, element, ImVec2(x + mark / 2, cy), mark, kHudElement[element], rgba(10, 24, 62));
+        team_element_icon(dl, element, ImVec2(x + mark / 2, cy), mark, kHudElement[element], kTheme.plate_bottom);
         x += mark;
     };
     put(best.element);
@@ -551,8 +597,8 @@ void hud_goal(ImDrawList* dl, SDL_Renderer* renderer, const MatchView& v, const 
 }
 
 void hud_whistle(ImDrawList* dl, SDL_Renderer* renderer, const MatchView& v, const MatchPlace& at, const HudPlan& p) {
-    const char* const titles[] = {"", L("Half-time"), L("End of normal time"), L("Half-time of extra time"), L("Penalty shoot-out"), L("Full time"), L("Victory!"), L("Defeat"), L("Draw")};
-    const bool lost = v.banner == MatchBanner::Lost;
+    const char* const titles[] = {"", L("Half-time"), L("End of normal time"), L("Half-time of extra time"), L("Penalty shoot-out"), L("Full time"), L("Victory!"), L("Defeat"), L("Draw"), L("Challenge won!"), L("Challenge lost")};
+    const bool lost = v.banner == MatchBanner::Lost || v.banner == MatchBanner::ChallengeLost;
     hud_banner(dl, renderer, titles[int(v.banner)], lost ? kTheme.soft : kTheme.accent, lost ? 1 : 0, v.tally, nullptr, at, p);
 }
 
@@ -574,7 +620,7 @@ void hud_kicks(ImDrawList* dl, SDL_Renderer* renderer, const MatchView& v, ImVec
             const ImVec2 a(std::floor(x0 + float(i) * (cell + gap)), std::floor(cy - cell / 2 - U(1))), b(a.x + std::floor(cell), a.y + std::floor(cell)), c((a.x + b.x) / 2, (a.y + b.y) / 2);
             const int kick = v.pens.kicks[side][i];
             const bool now = v.pens.turn == side && i == next;
-            const ImU32 ground = kick == 1 ? rgba(30, 150, 78) : kick ? rgba(150, 26, 40) : rgba(6, 14, 38, now ? 0.9f : 0.55f);
+            const ImU32 ground = kick ? kHudKick[kick == 1] : faded(kHudNoKick, now ? 0.9f : 0.55f);
             dl->AddRectFilled(a, b, ground, U(6) * k);
             dl->AddRect(a, b, now ? kTheme.accent : faded(IM_COL32_WHITE, kick ? 0.5f : 0.22f), U(6) * k, 0, U(now ? 3.0f : 1.2f));
             const float r = cell * 0.22f, thick = std::max(2.0f, U(3.6f) * k);
@@ -600,21 +646,21 @@ void hud_aim(ImDrawList* dl, const MatchView& v, const MatchPlace& at, const Hud
     const float post = U(9), cx = (g.x0 + g.x1) / 2;
     const bool top = g.y0 < at.y + at.h / 2;
     glow(dl, ImVec2(g.x0, g.y0), ImVec2(g.x1, g.y1), 0, kTheme.shadow, U(16), U(4), U(8));
-    dl->AddRectFilled(ImVec2(g.x0, g.y0), ImVec2(g.x1, g.y1), rgba(8, 20, 56, 0.93f), U(8));
+    dl->AddRectFilled(ImVec2(g.x0, g.y0), ImVec2(g.x1, g.y1), kHudGoal, U(8));
     dl->PushClipRect(ImVec2(g.x0 + post, g.y0 + post), ImVec2(g.x1 - post, g.y1 - post), true);
     const float tall = g.y1 - g.y0;  // the net
     for (float x = g.x0 - tall; x < g.x1 + tall; x += U(15)) {
-        dl->AddLine(ImVec2(x, g.y0), ImVec2(x + tall, g.y1), rgba(255, 255, 255, 0.10f), U(1.2f));
-        dl->AddLine(ImVec2(x + tall, g.y0), ImVec2(x, g.y1), rgba(255, 255, 255, 0.10f), U(1.2f));
+        dl->AddLine(ImVec2(x, g.y0), ImVec2(x + tall, g.y1), kHudNet, U(1.2f));
+        dl->AddLine(ImVec2(x + tall, g.y0), ImVec2(x, g.y1), kHudNet, U(1.2f));
     }
     dl->PopClipRect();
     for (const MatchZone& z : v.pens.zones) {
         const ImVec2 a(std::floor(z.x0 + U(3)), std::floor(z.y0 + U(3))), b(std::floor(z.x1 - U(3)), std::floor(z.y1 - U(3))), c((a.x + b.x) / 2, (a.y + b.y) / 2);
-        dl->AddRectFilled(a, b, z.lit ? kTheme.accent : rgba(70, 120, 230, 0.34f), U(6));
-        dl->AddRect(a, b, z.lit ? IM_COL32_WHITE : rgba(255, 255, 255, 0.45f), U(6), 0, U(z.lit ? 2.5f : 1.4f));
+        dl->AddRectFilled(a, b, z.lit ? kTheme.accent : kHudZone, U(6));
+        dl->AddRect(a, b, z.lit ? IM_COL32_WHITE : kHudZoneEdge, U(6), 0, U(z.lit ? 2.5f : 1.4f));
         const float r = U(z.lit ? 15 : 8);
         if (!z.lit) {
-            dl->AddCircle(c, r, rgba(255, 255, 255, 0.55f), 0, U(1.8f));
+            dl->AddCircle(c, r, kTheme.chalk, 0, U(1.8f));
         } else if (v.pens.protect) {
             const ImVec2 shield[6] = {ImVec2(c.x - r, c.y - r * 0.8f), ImVec2(c.x, c.y - r * 1.15f), ImVec2(c.x + r, c.y - r * 0.8f), ImVec2(c.x + r * 0.9f, c.y + r * 0.35f), ImVec2(c.x, c.y + r * 1.2f), ImVec2(c.x - r * 0.9f, c.y + r * 0.35f)};
             dl->AddConvexPolyFilled(shield, 6, kKitDark);
@@ -672,6 +718,15 @@ int match_hud(Config& config, SDL_Renderer* renderer, const MatchView& v, const 
         const int first = dl->VtxBuffer.Size;
         if (v.scene == MatchScene::Pens) hud_pens(dl, renderer, v, at, p, key);
         else if (v.pens.on) hud_kicks(dl, renderer, v, ImVec2(p.x0, p.y0), at.x + at.w / 2 - at.h * 0.375f - U(12) - p.x0);
+        if (v.replay) {
+            const char* const text = L("REPLAY");
+            const float w = text_size(g_fonts.heavy, 20, text).x + U(32);
+            theme_plate(dl, ImVec2(p.x0, p.y0), ImVec2(p.x0 + w, p.y0 + U(42)), Plate::Normal);
+            kit_text(dl, g_fonts.heavy, 20, p.x0 + U(16), p.y0 + U(21), kTheme.accent, text, w);
+        }
+        if (v.spent[0] >= 0) hud_spent(dl, v, ImVec2(p.x0, p.y0 + (v.replay ? U(52) : v.pens.on ? U(142) : 0)));
+        hud_shouts(dl, v, at.x, at.x + at.w, at.y, cx, at.y);
+        for (const MatchButton& b : v.buttons) hud_go(dl, b, key);
         if (v.result.shown) hud_result(dl, renderer, v, at, p);
         if (v.goal.shown || v.banner != MatchBanner::None) {
             const float there = hud_enter(v.goal.shown ? -1 : int(v.banner));
@@ -720,7 +775,7 @@ int match_hud(Config& config, SDL_Renderer* renderer, const MatchView& v, const 
         // Over the DS's own boxes (OK, the power of a shot) only the two players and the bar stay, higher up.
         const float bottom = v.boxes ? p.above : at.y + at.h, top = bottom - h, slant = U(44);
         const ImVec2 middle[4] = {ImVec2(at.x, top), ImVec2(at.x + at.w, top), ImVec2(at.x + at.w, bottom), ImVec2(at.x, bottom)};
-        if (!v.boxes) hud_quad(dl, middle, rgba(10, 24, 62), kTheme.ground, true);
+        if (!v.boxes) hud_quad(dl, middle, kTheme.plate_bottom, kTheme.ground, true);
         float text_x[2] = {};
         for (int side = 0; side < 2; side++) {
             const float in = side ? p.middle_x1 + U(4) : p.middle_x0 - U(4), dir = side ? 1.0f : -1.0f;
@@ -769,8 +824,10 @@ int match_hud(Config& config, SDL_Renderer* renderer, const MatchView& v, const 
             }
         }
     }
-    if (!v.says.name.empty()) hud_says(dl, v.says, p.x0, p.x1, p.y0, cx, at.y + U(v.burning[0] || v.burning[1] ? 92 : 68));
+    hud_shouts(dl, v, at.x, at.x + at.w, at.y, cx, at.y + hud_score_foot(v));
+    if (!v.says.name.empty()) hud_says(dl, v.says, p.x0, p.x1, p.y0, cx, at.y + hud_score_foot(v));
     hud_score(dl, v, cx, at.y);
+    hud_asks(dl, v, cx, at.y);
     if (around)
         hud_keys(dl, v, p.x1, p.y1, U(290), [&](const char* button, InputView& view) {
             std::string name(button);
@@ -779,7 +836,7 @@ int match_hud(Config& config, SDL_Renderer* renderer, const MatchView& v, const 
             if (!keys.empty()) view = input_view(keys.front(), gamepad, family);
             return !keys.empty();
         });
-    if (around && v.told) hud_told(dl, v, cx, at.y + U(v.burning[0] || v.burning[1] ? 92 : 72), p.x1 - p.x0 - U(330));
+    if (around && v.told) hud_told(dl, v, cx, at.y + hud_score_foot(v) + U(4), p.x1 - p.x0 - U(330));
     dl->PopClipRect();
     g_u = saved_u;
     return g_kit.clicked;

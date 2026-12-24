@@ -31,7 +31,7 @@ namespace {
 
 constexpr uint32_t kScenes[] = {0x71, 0x72, 0x73};  // by TeamKind
 constexpr uint32_t scene_of(TeamKind kind) { return kScenes[size_t(kind)]; }
-constexpr uint32_t mark_of(TeamKind kind) { return kept_mark(scene_of(kind), 5); }  // the version goes up when team::Page changes
+constexpr uint32_t mark_of(TeamKind kind) { return kept_mark(scene_of(kind), 6); }  // the version goes up when team::Page changes
 constexpr uint32_t kRosterEntries = game::State::kRosterEntries;
 constexpr uint32_t kLooks = per_game(0x020C4C28u, 0x020C45B4u);  // a pointer: the pictures of who stands on the field
 
@@ -183,6 +183,7 @@ void open_page(const Game& game, team::Page& p, TeamKind kind) {
             continue;
         }
         who.flags = rd16(e + 0xBAu);
+        if (kIe1 && kind == TeamKind::Solo && !i) who.flags |= team::kNoMoveTeam;  // the first one stays first there too
         who.spot = !multi ? rd8(e + 0xB7u) : i < team_count ? spots[i] : uint8_t(0);
         who.walk = multi ? uint8_t(0) : rd8(e + 0xBDu);
         who.captain = (rd16(e + 0xF0u) & 0x400u) != 0;
@@ -203,8 +204,7 @@ void open_page(const Game& game, team::Page& p, TeamKind kind) {
     p.formation = uint8_t(rd16(tables() + kTeamInfo + (multi ? 0x3Eu : 0x22u)));
     if (multi && !p.formation) p.formation = 1;  // a new team, until "Formation" gives it one: the first
     if (const std::optional<team::Formation> f = formation(p.formation)) {
-        const auto spots = team::lay_pitch(*f, team::kArrowBox);
-        for (size_t i = 0; i < spots.size(); i++) p.role[i] = spots[i].role, p.spot_x[i] = int16_t(spots[i].x), p.spot_y[i] = int16_t(spots[i].y);
+        std::copy(f->role.begin(), f->role.end(), p.role);
     }
     team::arrange(p, info);
     if (!team::in_team(p.place) && !team::chosen(p).uid) p.place = 0;
@@ -538,22 +538,10 @@ bool native_team_view(TeamView& v) {
     v.can_screens = !p.shut;
     v.can_exclude = !p.shut && team::can_exclude(p);
     v.can_move = team::can_carry(p, p.place);
-    v.can_walk = team::can_walk(p);
-    for (int i = 0; i < p.walkers; i++) {
-        v.can_replace[i] = team::can_replace(p, i);
-        if (const std::optional<game::Person> who = p.at[i].uid ? state().person(state().roster_entry(p.at[i].uid)) : std::nullopt)
-            v.walkers[i] = letters_at(who->nickname_at, 16);
-    }
     const std::array<int8_t, team::kTeamSize> slots = team::slots(p);
-    std::copy(slots.begin(), slots.end(), v.slot);
-    v.formation = p.formation;
     v.team_name = kind == TeamKind::Multi ? (kIe1 ? std::string() : multiplayer_word(int(chosen_multi()))) : letters_at(tables() + kTeamInfo, 32);
-    if (const std::optional<team::Formation> f = formation(p.formation)) {
-        v.formation_name = f->name;
-        std::copy(f->role.begin(), f->role.end(), v.role), std::copy(f->x.begin(), f->x.end(), v.across), std::copy(f->y.begin(), f->y.end(), v.back);
-    }
     // What the team wins or loses when the carried player goes there.
-    const int carried_slot = v.carried >= 0 ? team::position_of(p, v.carried) : -1;
+    const int carried_slot = v.carried >= 0 ? team::slot_of(p, v.carried) : -1;
     auto role_at = [&](int slot) { return slot >= 0 && slot < kTeamEleven ? int(p.role[slot]) : 0; };
     std::array<int8_t, team::kPlaces> position;  // of who is there, looked for once
     position.fill(-1);
@@ -566,8 +554,8 @@ bool native_team_view(TeamView& v) {
         return p.at[place].uid ? team::fitness(p.at[place], known, role, kTeamBalanced) : 0.0f;
     };
     auto gain = [&](int place, TeamPlayer& out) {
-        if (v.carried < 0 || place == v.carried || out.refuses || !out.uid) return;
-        const int there = role_at(team::position_of(p, place)), here = role_at(carried_slot);
+        if (v.carried < 0 || out.refuses || !out.uid || team::in_team(place) == team::in_team(v.carried)) return;  // two of the team keep their spots
+        const int there = role_at(team::slot_of(p, place)), here = role_at(carried_slot);
         if (!there && !here) return;
         out.rated = true;
         out.gain = int(std::lround(rated(v.carried, there) - rated(place, there) + rated(place, here) - rated(v.carried, here)));
@@ -586,7 +574,7 @@ bool native_team_view(TeamView& v) {
         for (int i = 0; i < 3; i++) out[i] = count[i] ? int(std::lround(sum[i] / float(count[i]))) : 0;
     };
     strengths(v.strength, -1, -1);
-    const bool over = v.carried >= 0 && team::can_swap(p, v.carried, p.place);
+    const bool over = v.carried >= 0 && team::in_team(v.carried) != team::in_team(p.place) && team::can_swap(p, v.carried, p.place);
     strengths(v.strength_after, over ? v.carried : -1, over ? p.place : -1);
     if (v.mode == TeamMode::Lineups) {  // p is the team tried on: before it, the real one
         std::copy(std::begin(real.at), std::end(real.at), p.at), position.fill(-1);
@@ -620,6 +608,7 @@ bool native_team_view(TeamView& v) {
     show(p.place, v.chosen);
     for (int i = 0; i < kTeamPlayers; i++) {
         show(i, v.team[i]);
+        v.team[i].bench = v.team[i].uid && team::slot_of(p, i) >= kTeamEleven;
         if (!v.team[i].uid) v.team[i].refuses = v.carried >= 0 && !team::can_swap(p, v.carried, i);
     }
     for (int i = 0; i < kTeamPlayers && v.mode == TeamMode::Lineups; i++)

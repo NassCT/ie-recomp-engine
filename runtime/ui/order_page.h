@@ -79,7 +79,7 @@ int order_page(Config& config, SDL_Renderer* renderer, const OrderView& v, const
     if (v.carried >= 0 && held) {
         const ImVec2 lo(mouse.x - U(70), mouse.y - U(24)), hi(mouse.x + U(110), mouse.y + U(24));
         const TeamPlayer& p = v.players[size_t(v.carried)].who;
-        glow(dl, lo, hi, 0, rgba(0, 0, 0, 0.55f), U(18), U(8));
+        glow(dl, lo, hi, 0, kTheme.shadow, U(18), U(8));
         theme_plate(dl, lo, hi, Plate::Chosen);
         team_face(dl, renderer, p, lo, ImVec2(lo.x + U(48), hi.y), 0, U(kTheme.round_line), ImDrawFlags_RoundCornersLeft, false, 1);
         kit_text(dl, g_fonts.heavy, 20, lo.x + U(58), mouse.y, kTheme.on_ink, p.name.c_str(), hi.x - lo.x - U(68));
