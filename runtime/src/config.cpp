@@ -220,6 +220,9 @@ speedrun_corner = top_left
 ; team level) is always on: it only works with the Discord app open on this PC, nothing goes
 ; online. Older files' discord_presence is no longer read.
 button_icons = auto
+; The pause menu: tabs (one screen with the game's own menu, L and R go from a tab to the other) or classic
+; (the frame over the game).
+pause_menu = tabs
 
 ; Accessibility (the pause menu's General page). color_filter: off, protanopia, deuteranopia or
 ; tritanopia: recolours the finished picture so that the colours that colour vision mixes up
@@ -548,6 +551,9 @@ speedrun_corner = top_left
 ; de l'équipe) est toujours active : elle ne marche qu'avec l'application Discord ouverte sur
 ; ce PC, rien ne part sur Internet. Le discord_presence des anciens fichiers n'est plus lu.
 button_icons = auto
+; Le menu pause : tabs (un seul écran avec le menu du jeu, L et R passent d'un onglet à l'autre) ou
+; classic (le cadre par-dessus le jeu).
+pause_menu = tabs
 
 ; Accessibilité (page Général du menu pause). color_filter : off, protanopia, deuteranopia ou
 ; tritanopia (protanopie, deutéranopie, tritanopie) : recolore l'image finale pour que les

@@ -284,6 +284,7 @@ enum Bind : int {
 };
 static_assert(kBindCount <= 64, "Bind bits are kept in 64-bit words");
 constexpr uint32_t kDsButtonBits = 0xFFF;
+constexpr int kBindR = 8, kBindL = 9, kBindX = 10;  // places in kBindNames
 
 // Names used in the [keyboard] / [gamepad] sections and, for the DS buttons, in NTR_INPUT.
 const char* const kBindNames[kBindCount] = {
@@ -487,8 +488,8 @@ struct Video {
     uint64_t post_frame[2] = {};
 
     // On-screen messages.
-    std::string toast;  // ASCII only: drawn with SDL's debug font
-    uint64_t toast_end = 0;
+    std::string toast;  // translated
+    uint64_t toast_since = 0, toast_end = 0;
     const Achievement* banner = nullptr;  // achievement currently announced
     uint64_t banner_since = 0;
     uint64_t stats_card_since = 0;  // when the match statistics card came up, 0: not shown
@@ -535,6 +536,9 @@ struct Controls {
     bool rewinding = false;      // stepped back this frame
     bool rewind_at_end = false;  // nothing left: told once until the key is released
     bool want_menu = false;
+    int team_menu = 0;  // the game's menu is asked for from the pause menu: frames X is still held; below 0: it is being closed
+    bool team_wanted = false;  // asked for just now, X from the next frame on
+    uint16_t stale = 0;        // held since before the pause menu closed: not for the game until they are released
     bool want_pause = false;
     bool want_screenshot = false;
     bool want_3d_test = false;
@@ -1302,12 +1306,32 @@ bool card_over_game() { return g_boot.on && (g_boot.start.loading() || versus_op
 
 uint16_t player_buttons() {
     const uint16_t turbo = auto_a() && (g_clock.frame / 3) % 2 == 0 ? uint16_t(bit(0)) : uint16_t(0);
-    const uint16_t held = g_in.buttons | g_auto.buttons | turbo;
+    const uint16_t held = g_in.buttons | g_auto.buttons | turbo | (g_in.team_menu > 0 ? uint16_t(bit(kBindX)) : uint16_t(0));
     if (!g_boot.on) return held;
     // Behind the loading card the game sees no button; then START on the free overworld does
     // nothing (the game's « Quit? » box).
     const uint16_t fresh = g_boot.card_inputs.buttons(card_over_game(), held);
     return online::ie1_online_filter_buttons(fresh, g_boot.app, g_boot.overworld) | versus_keys();
+}
+
+// The pause menu in tabs and the game's own menu are one screen: L and R go from this one to the others, and what the
+// pause menu asked of it is done. Once a frame, before its inputs are recorded.
+bool pause_tabs_exist() { return !g_video.phone && !g_video.second_window && !online_rules(); }
+bool pause_tabs_on() { return pause_tabs_exist() && same_text(g_app.config.get("ui", "pause_menu"), "tabs"); }
+void team_tab_tick() {
+    static uint16_t before = 0;
+    const uint16_t now = g_in.buttons | g_auto.buttons, just = now & ~std::exchange(before, now);
+    FieldMenuView view;
+    if (std::exchange(g_in.team_wanted, false)) g_in.team_menu = 6;
+    if (!g_in.team_menu && !g_page.menu) return;
+    const bool open = field_menu_view(view) && view.open;
+    if (g_in.team_menu > 0) g_in.team_menu = open ? 0 : g_in.team_menu - 1;
+    else if (g_in.team_menu < 0 && (!open || --g_in.team_menu < -120)) g_in.team_menu = 0;  // two seconds at most
+    else if (g_in.team_menu < 0) field_menu_press(field_menu_area({}));
+    else if (g_page.menu && pause_tabs_on() && (just & (bit(kBindL) | bit(kBindR)))) {
+        ui::pause_open_on((just & bit(kBindR)) ? ui::PauseTab::Game : ui::PauseTab::Settings);
+        g_in.want_menu = true;
+    }
 }
 
 // The player's stylus. It does not reach the game behind the online start's loading card either.
@@ -1845,7 +1869,8 @@ void flip_fullscreen() {
 
 void toast(const std::string& text) {
     g_video.toast = text;
-    g_video.toast_end = SDL_GetTicksNS() + 2500000000ull;
+    g_video.toast_since = SDL_GetTicksNS();
+    g_video.toast_end = g_video.toast_since + 2500000000ull;
 }
 
 void finish_overlay_drag();       // below, commits an in-flight PiP drag without saving yet
@@ -2024,7 +2049,8 @@ void refresh_input() {
     const uint64_t held = g_in.from_keys | g_in.from_pads | touch_held();
     const uint64_t pressed = held & ~g_in.held;
     g_in.held = held;
-    g_in.buttons = uint16_t(held & kDsButtonBits);
+    g_in.stale &= uint16_t(held & kDsButtonBits);
+    g_in.buttons = uint16_t(held & kDsButtonBits & ~uint64_t(g_in.stale));
     g_in.ff_held = held & bit(kBindFastForward);
     g_in.turbo_held = held & bit(kBindTurbo);
     g_in.rewind_held = held & bit(kBindRewind);
@@ -2071,6 +2097,17 @@ void refresh_input() {
     if (just(kBindSwapScreens)) swap_screens();
     if (just(kBindTouchTap)) g_stylus.tap_left = 6;  // long enough for every touch the game reads
     touch_buttons_pressed();
+}
+
+// L and R bound to an axis (a trigger) and pushed.
+uint16_t shoulder_axes() {
+    uint16_t out = 0;
+    for (SDL_Gamepad* pad : g_in.gamepads) {
+        for (const PadBind& b : g_in.pad) {
+            if (b.button == SDL_GAMEPAD_BUTTON_INVALID && (b.bind == kBindL || b.bind == kBindR) && pad_bind_active(pad, b)) out |= uint16_t(bit(b.bind));
+        }
+    }
+    return out;
 }
 
 // A non-repeat key press or a gamepad button press bound to `b` (used while paused and in
@@ -2179,6 +2216,7 @@ SDL_FRect overlay_small_at(int spot, float w, float h) {
 // How the small screen keeps out of the way (small_screen.h), and how far the large picture has
 // moved beside it: that one stays still while the stylus is down.
 small_screen::Motion g_small;
+bool g_under_tabs = false;  // drawn behind the pause menu in tabs: the small screen is left out
 float g_beside = 0;
 
 small_screen::Rect plain(const SDL_FRect& r) { return {r.x, r.y, r.w, r.h}; }
@@ -3801,7 +3839,8 @@ void draw_layout(float ox, float oy, float k, bool with_stylus = false) {
             place(big, big, r);
             if (with_stylus && big == 1) draw_stylus_cursor_in(g_video.renderer, scaled(r));
         }
-        const float shown = g_match.shown ? 0 : big == 1 ? g_small.shown() : 1;
+        const bool menu = g_page.menu || g_under_tabs;  // ours says more than the small screen under it
+        const float shown = g_match.shown || menu ? 0 : big == 1 ? g_small.shown() : 1;
         if (g_video.overlay && shown < 1) {
             if (shown > 0 && screen_rect(small, r)) draw_small_fading(small, scaled(r), shown);
         } else if (screen_rect(small, r)) {  // a thin dark frame sets it apart from the large one
@@ -4347,34 +4386,21 @@ void shutdown_sdl() {
     SDL_Quit();
 }
 
-// The latest savestate / slot / screenshot message, in the top corner on the side of the
-// small screens (top left in the stacked layout). Uses the renderer's active presentation space
-// so it stays correctly positioned and sized during dimmed pause as well as normal play.
-void draw_toast() {
-    if (g_video.toast.empty()) return;
-    if (SDL_GetTicksNS() > g_video.toast_end) {
+// How much of the latest short message shows (a quick save, a screenshot...): 0 to 1, it comes and goes in a blink.
+float toast_shown() {
+    if (g_video.toast.empty()) return 0;
+    const uint64_t now = SDL_GetTicksNS();
+    if (now >= g_video.toast_end) {
         g_video.toast.clear();
-        return;
+        return 0;
     }
-    SDL_Renderer* r = g_video.renderer;
-    int lw = 0, lh = 0;
-    SDL_RendererLogicalPresentation mode = SDL_LOGICAL_PRESENTATION_DISABLED;
-    if (!SDL_GetRenderLogicalPresentation(r, &lw, &lh, &mode) ||
-        mode == SDL_LOGICAL_PRESENTATION_DISABLED || lw <= 0 || lh <= 0) {
-        SDL_GetCurrentRenderOutputSize(r, &lw, &lh);
-    }
-    lw = std::max(lw, 1);
-    lh = std::max(lh, 1);
-    const float zoom = std::max(1.0f, std::floor(lh / 320.0f));  // 8 px font at ~1/40 of the height
-    SDL_SetRenderScale(r, zoom, zoom);
-    SDL_FRect box = {4, 4, 8.0f * float(g_video.toast.size()) + 8, 16};
-    if (g_video.wide && g_video.column_right) box.x = std::max(4.0f, lw / zoom - box.w - 4);
-    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(r, 0, 0, 0, 190);
-    SDL_RenderFillRect(r, &box);
-    SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
-    SDL_RenderDebugText(r, box.x + 4, 8, g_video.toast.c_str());
-    SDL_SetRenderScale(r, 1, 1);
+    constexpr uint64_t kFadeNs = 150'000'000;
+    return float(std::min({now - g_video.toast_since, g_video.toast_end - now, kFadeNs})) / float(kFadeNs);
+}
+
+// Inside a frame of the interface.
+void draw_toast() {
+    if (const float shown = toast_shown(); shown > 0) ui::short_message(g_video.toast.c_str(), shown, g_video.phone);
 }
 
 // Lightweight corner overlay while the built-in performance benchmark is measuring (SDL debug
@@ -4650,7 +4676,7 @@ void quit_after_online_save(const char* reason) {
     NTR_LOG("[online] autosave: saving before quitting (frame %llu)\n", (unsigned long long)g_clock.frame);
 }
 
-void draw_dimmed_frame();  // below, with the pause
+void draw_dimmed_frame(bool dim = true);  // below, with the pause
 
 // A match over the server while nothing comes from the other console: this one stops too, or the
 // game's own time-out (10 s) would end the match before the server's (a player may come back).
@@ -6872,13 +6898,19 @@ bool page_event(const SDL_Event& ev) {
 }
 
 // What each page shows: one line per page here, in read_page and in show_page.
-using PageView = std::variant<std::monostate, TeamView, ItemsView, EquipView, FormationView, FieldMenuView>;
+using PageView = std::variant<std::monostate, TeamView, ItemsView, EquipView, TechView, FormationView, IndexView, BlogView, RecordsView, BinderView, BracketView, FieldMenuView>;
 
 bool read_page(PageView& view) {
     if (native_team_view(view.emplace<TeamView>())) return true;
     if (native_items_view(view.emplace<ItemsView>())) return true;
     if (native_equipment_view(view.emplace<EquipView>())) return true;
+    if (native_techniques_view(view.emplace<TechView>())) return true;
     if (native_formation_view(view.emplace<FormationView>())) return true;
+    if (native_index_view(view.emplace<IndexView>())) return true;
+    if (native_blog_view(view.emplace<BlogView>())) return true;
+    if (native_records_view(view.emplace<RecordsView>())) return true;
+    if (native_binder_view(view.emplace<BinderView>())) return true;
+    if (native_bracket_view(view.emplace<BracketView>())) return true;
     FieldMenuView& menu = view.emplace<FieldMenuView>();
     return field_menu_view(menu) && menu.open;
 }
@@ -6886,10 +6918,16 @@ bool read_page(PageView& view) {
 // Draws it, and returns the area clicked, -1 for none.
 int show_page(const PageView& view) {
     if (const TeamView* team = std::get_if<TeamView>(&view)) return ui::team_page(g_app.config, g_video.renderer, *team, g_page.mouse);
+    if (const FieldMenuView* menu = std::get_if<FieldMenuView>(&view)) return ui::field_menu(g_app.config, *menu, g_page.mouse, pause_tabs_on());
     if (const ItemsView* items = std::get_if<ItemsView>(&view)) return ui::items_page(g_app.config, g_video.renderer, *items, g_page.mouse);
     if (const EquipView* worn = std::get_if<EquipView>(&view)) return ui::equipment_page(g_app.config, g_video.renderer, *worn, g_page.mouse);
+    if (const TechView* known = std::get_if<TechView>(&view)) return ui::techniques_page(g_app.config, g_video.renderer, *known, g_page.mouse);
     if (const FormationView* shape = std::get_if<FormationView>(&view)) return ui::formation_page(g_app.config, g_video.renderer, *shape, g_page.mouse);
-    if (const FieldMenuView* menu = std::get_if<FieldMenuView>(&view)) return ui::field_menu(g_app.config, *menu, g_page.mouse);
+    if (const IndexView* index = std::get_if<IndexView>(&view)) return ui::index_page(g_app.config, g_video.renderer, *index, g_page.mouse);
+    if (const BlogView* blog = std::get_if<BlogView>(&view)) return ui::blog_page(g_app.config, g_video.renderer, *blog, g_page.mouse);
+    if (const RecordsView* records = std::get_if<RecordsView>(&view)) return ui::records_page(g_app.config, g_video.renderer, *records, g_page.mouse);
+    if (const BinderView* binder = std::get_if<BinderView>(&view)) return ui::binder_page(g_app.config, g_video.renderer, *binder, g_page.mouse);
+    if (const BracketView* bracket = std::get_if<BracketView>(&view)) return ui::bracket_page(g_app.config, g_video.renderer, *bracket, g_page.mouse);
     return -1;
 }
 
@@ -6901,7 +6939,8 @@ bool page_view(PageView& view) {
     g_page.shown = on;
     g_page.menu = on && std::holds_alternative<FieldMenuView>(view);
     const TeamView* const team = on ? std::get_if<TeamView>(&view) : nullptr;
-    const bool typing = team && team->ready && team->mode == TeamMode::Typing;
+    const IndexView* const index = on ? std::get_if<IndexView>(&view) : nullptr;
+    const bool typing = (team && team->ready && team->mode == TeamMode::Typing) || (index && index->ready && index->mode == IndexMode::Typing);
     if (typing && !SDL_TextInputActive(g_video.window)) SDL_StartTextInput(g_video.window);
     if (!typing && g_page.typing) SDL_StopTextInput(g_video.window);
     g_page.typing = typing;
@@ -6913,6 +6952,7 @@ bool page_view(PageView& view) {
 void draw_menu_button_in(const SDL_FRect& area, bool live) {
     FieldMenuView view;
     if (g_app.headless || !field_menu_view(view) || !view.bag || view.open) return;
+    if (!live && g_in.in_menu && pause_tabs_on()) return;  // the menu it opens is there
     SDL_Renderer* r = g_video.renderer;
     float unit = std::min(area.h / 720, area.w / 960);
     if (live) {
@@ -7043,8 +7083,13 @@ void draw_page(const PageView& view) {
     SDL_SetRenderLogicalPresentation(g_video.renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
     ensure_ui();
     ui::begin_overlay_frame(g_video.renderer);
-    const int area = show_page(view);
+    int area = show_page(view);
     ui::end_overlay_frame(g_video.renderer);
+    if (area >= kFieldMenuTabs && area < kFieldMenuTabs + 3) {  // not the game's
+        ui::pause_open_on(ui::PauseTab(area - kFieldMenuTabs));
+        g_in.want_menu = area != kFieldMenuTabs;
+        area = -1;
+    }
     SDL_SetRenderLogicalPresentation(g_video.renderer, w, h, mode);
     g_page.mouse.clicked = g_page.mouse.menu = g_page.mouse.lost = false;
     if (area >= 0) press_page(area);
@@ -7138,8 +7183,10 @@ void draw_match_hud() {
         const float columns = float(kScreenWidth + 2 * std::max(0, g_video.margin[1]));
         view.ball_x = place.x + (view.ball_x + float(std::max(0, g_video.margin[1]))) * place.w / columns;
         view.ball_y = place.y + view.ball_y * place.h / kScreenHeight;
+        const float margin = float(std::max(0, g_video.margin[1])), sx = place.w / columns, sy = place.h / kScreenHeight;
+        for (MatchTag& t : view.tags) t.x = place.x + (t.x + margin) * sx, t.y = place.y + t.y * sy;
+        std::erase_if(view.tags, [&](const MatchTag& t) { return t.x < place.x || t.x > place.x + place.w; });
         for (MatchButton& b : view.buttons) {
-            const float margin = float(std::max(0, g_video.margin[1])), sx = place.w / columns, sy = place.h / kScreenHeight;
             b.x0 = place.x + (b.x0 + margin) * sx, b.x1 = place.x + (b.x1 + margin) * sx;
             b.y0 = place.y + b.y0 * sy, b.y1 = place.y + b.y1 * sy;
         }
@@ -7197,11 +7244,11 @@ void draw_kept_match_picture() {
 }
 
 // Taken when the game stops, shown under the pause and its menu instead of the DS screens.
-void keep_page() {
+void keep_page(bool with_menu = true) {  // the game's own menu is not behind the pause menu in tabs: it is one of them
     int w = 0, h = 0;
     SDL_GetRenderOutputSize(g_video.renderer, &w, &h);
     if (g_page.behind) SDL_DestroyTexture(g_page.behind);
-    g_page.behind = page_picture(w, h);
+    g_page.behind = g_page.menu && !with_menu ? nullptr : page_picture(w, h);
     if (g_match.behind) SDL_DestroyTexture(g_match.behind);
     g_match.behind = match_picture(false);
     keep_dialogue();
@@ -7299,7 +7346,9 @@ void draw_imgui_overlays() {
     std::vector<std::array<float, 3>> markers;  // x, y, scale in the renderer's logical pixels, each copy of the screen
     if (button_play_on() && !g_replay.active && !page && !choosing) {
         ButtonHint list[4];
-        for (int i = 0, n = button_play_hints(list, 4); i < n; i++) hints.emplace_back(list[i].button, list[i].text);
+        // Our dialogue box shows its own key, where they would be.
+        const bool told = g_match.shown && g_match.view.told;  // the match's display has them
+        for (int i = 0, n = g_dialogue.shown || told ? 0 : button_play_hints(list, 4); i < n; i++) hints.emplace_back(list[i].button, list[i].text);
         int tx, ty;
         if (button_play_marker(tx, ty)) {
             for (const bool twice : {false, true}) {
@@ -7311,8 +7360,10 @@ void draw_imgui_overlays() {
             }
         }
     }
+    // The match's display lights its own button.
+    const bool chosen = g_match.shown && std::any_of(g_match.view.buttons.begin(), g_match.view.buttons.end(), [](const MatchButton& b) { return b.chosen; });
     std::vector<std::array<float, 5>> cursors;  // x, y, width, height, scale: the command under the cursor
-    if (int cx, cy, cw, ch; button_play_on() && !g_replay.active && !page && !choosing && button_play_cursor(cx, cy, cw, ch)) {
+    if (int cx, cy, cw, ch; button_play_on() && !g_replay.active && !page && !choosing && !chosen && button_play_cursor(cx, cy, cw, ch)) {
         for (const bool twice : {false, true}) {
             SDL_FRect r;
             if (!screen_rect(1, r, twice)) continue;
@@ -7332,7 +7383,8 @@ void draw_imgui_overlays() {
         // The small screen of the picture in picture hides what is under it on the large one.
         SDL_FRect small{};
         const int main = overlay_main();
-        const bool over = g_video.free_shape && g_video.overlay && !g_video.phone && !g_video.second_window && screen_rect(1 - main, small);
+        const bool there = !g_match.shown && (main != 1 || g_small.shown() > 0);  // not faded out
+        const bool over = there && g_video.free_shape && g_video.overlay && !g_video.phone && !g_video.second_window && screen_rect(1 - main, small);
         for (const int which : {0, 1}) {
             for (const ControlMark& mark : control_marks(which)) {
                 for (const bool twice : {false, true}) {
@@ -7360,7 +7412,7 @@ void draw_imgui_overlays() {
     if (g_match.shown && g_match.view.scene == MatchScene::Play) hints_area.h *= 0.83f;  // over the players' plates
     if (!draw_touch && !draw_banner && !draw_notice && !draw_chat && !draw_badge && !draw_online && !draw_loading &&
         !draw_saved && !draw_mods && !draw_replay && !draw_timer && !draw_card && !draw_hints && !draw_marker && !draw_clock &&
-        pictures.empty())
+        toast_shown() <= 0 && pictures.empty())
         return;
     ensure_ui();
     ui::begin_overlay_frame(g_video.renderer);
@@ -7445,6 +7497,7 @@ void draw_imgui_overlays() {
             ui::replay_notice(L("GOAL!"), text, shown);
         }
     }
+    draw_toast();
     ui::end_overlay_frame(g_video.renderer);
 }
 
@@ -8004,7 +8057,7 @@ void relaunch(std::optional<uint32_t> reset_parameter = std::nullopt) {
 
 // The last picture, dimmed, behind the menu or the "Paused" text. Drawn without the logical
 // presentation (apply_video_settings restores it afterwards).
-void draw_dimmed_frame() {
+void draw_dimmed_frame(bool dim) {
     SDL_Renderer* r = g_video.renderer;
     SDL_SetRenderLogicalPresentation(r, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
     g_video.logical[2] = -1;
@@ -8023,10 +8076,13 @@ void draw_dimmed_frame() {
             const float ox = integer ? std::floor((ow - lw * k) * 0.5f) : (ow - lw * k) * 0.5f;
             const float oy = integer ? std::floor((oh - lh * k) * 0.5f) : (oh - lh * k) * 0.5f;
             check_kept_match();
+            g_under_tabs = g_in.in_menu && pause_tabs_on();
             draw_layout(ox, oy, k);
+            g_under_tabs = false;
             draw_kept_match_picture();
         }
     }
+    if (!dim) return;
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(r, 0, 0, 0, 170);
     SDL_RenderFillRect(r, nullptr);
@@ -8225,8 +8281,8 @@ ui::SettingsOptions menu_options() {
     opts.on_change = settings_changed;
     opts.subtitle = std::string(game_version().title);
     if (const std::string place = discord_place(); !place.empty()) opts.subtitle += " \xC2\xB7 " + place;
-    opts.extra_pages.push_back(
-        {L("Achievements"), "trophy", [] { ui::achievements_list(achievements(), g_video.renderer); }});
+    opts.extra_pages.push_back({L("Achievements"), "trophy", [] { ui::achievements_list(achievements(), g_video.renderer); },
+                                std::to_string(achievements().unlocked_count()) + " / " + std::to_string(achievements().list().size())});
     // The match in progress or the last one, and the speedrun's splits (Solo, timer on).
     if (ui::MatchStatsView view; match_stats_view(view)) {
         opts.extra_pages.push_back({L("Match"), "info", [] {
@@ -8257,6 +8313,10 @@ ui::SettingsOptions menu_options() {
     opts.auto_3d_scale = [] { return g_app.res_auto ? g_app.res.scale() : 0; };
     opts.mods = mods_settings();
     for (const std::string& name : mods_changing_files()) opts.state_mods += (opts.state_mods.empty() ? "" : ", ") + name;
+    opts.tabs_exist = pause_tabs_exist();
+    FieldMenuView menu;
+    opts.team_exists = field_menu_exists();
+    opts.team_ready = field_menu_view(menu) && (menu.bag || menu.open);
     opts.online = online_rules();  // online: savestates, mods, Restart... are not in the menu
     opts.match_duels = match_ai_duels_supported();
     opts.match_difficulty = match_ai_supported() && !online_rules();  // off online: not shown there
@@ -8278,12 +8338,13 @@ bool open_menu(bool over_pause = false) {
     g_in.in_menu = true;
     if (g_sub.window && g_in.focus.secondary && !g_in.focus.primary) SDL_RaiseWindow(g_video.window);
     ensure_ui();
-    if (!over_pause) keep_page();
+    if (!over_pause) keep_page(!pause_tabs_on());
     audio_pause();
     session_event("pause menu opened");
     DiscordPausedScope discord;
     MenuVsyncScope menu_vsync;
     ui::SettingsOptions opts = menu_options();
+    const bool over_team = g_page.menu;  // opened from the game's own menu
     opts.preview = preview_for_menu;
     preview_restart();
     // The slowdown offer, while it can be answered (and the resolution is still the one judged).
@@ -8313,6 +8374,7 @@ bool open_menu(bool over_pause = false) {
     int menu_frames = 0;  // for NTR_MENU_SHOT
     bool savestate_chosen = false;
     bool open = true;
+    uint16_t shoulders = shoulder_axes();
     while (open) {
         if (diag_termination_requested()) quit("terminated by signal");
         g_auto.menu_frame++;
@@ -8351,13 +8413,21 @@ bool open_menu(bool over_pause = false) {
                 ui::capture_event(ev);  // the menu is waiting for a new binding
             } else if (event_is(ev, kBindMenu) || is_back_button(ev)) {
                 open = false;
+                if (over_team && opts.tabs && !over_pause) g_in.team_menu = -1;
+            } else if (opts.tabs && (event_is(ev, kBindL) || event_is(ev, kBindR))) {
+                ui::pause_turn_tab(event_is(ev, kBindR) ? 1 : -1);
             } else if (!is_second_window_ui_event(ev)) {
                 ui::process_event(ev);
             }
         }
         diag_frame(g_clock.frame);  // paused is not hung: keep the watchdog quiet
+        // L and R on the triggers: they come as axes.
+        if (const uint16_t now = shoulder_axes(), just = now & ~std::exchange(shoulders, now); just && opts.tabs && !ui::capturing())
+            ui::pause_turn_tab(just & bit(kBindR) ? 1 : -1);
         preview_tick();
-        draw_dimmed_frame();
+        opts.tabs_exist = pause_tabs_exist();
+        opts.tabs = pause_tabs_on();
+        draw_dimmed_frame(!opts.tabs);
         ui::begin_frame();
         int slot = g_in.slot;
         const ui::PauseAction act = ui::pause_menu(g_app.config, g_app.config_path, opts, slots, slot);
@@ -8375,6 +8445,12 @@ bool open_menu(bool over_pause = false) {
         switch (act) {
             case ui::PauseAction::Resume:
                 open = false;
+                if (over_team && opts.tabs && !over_pause) g_in.team_menu = -1;
+                break;
+            case ui::PauseAction::Team:
+                open = false;
+                if (!over_team) g_in.team_wanted = true;
+                savestate_chosen = true;  // the game runs, even over the pause
                 break;
             case ui::PauseAction::SaveState:
             case ui::PauseAction::LoadState:
@@ -8422,6 +8498,10 @@ bool open_menu(bool over_pause = false) {
     drive_virtual_pad();  // the menu's presses are released
     apply_video_settings();
     forget_held_keys();
+    if (opts.tabs) {  // the press that closed it does nothing in the game's menu
+        g_in.stale = g_in.buttons & uint16_t(bit(0) | bit(1) | bit(kBindX) | bit(kBindL) | bit(kBindR));
+        refresh_input();
+    }
     const bool must_run = savestate_chosen || g_app.benchmark.running();
     if (over_pause && !must_run) {
         session_event("pause menu closed; still paused");
@@ -8789,12 +8869,12 @@ void run_photo() {
             if (act == ui::PhotoPanelAction::Reset) photo_reset_view();
             if (act == ui::PhotoPanelAction::Close) open = false;
         }
+        draw_toast();
         ui::end_frame(g_video.renderer);
         if (save) {
             if (photo_save("")) toast(L("Photo saved in the screenshots folder"));
             else toast(L("Could not save the photo"));
         }
-        draw_toast();
         SDL_RenderPresent(g_video.renderer);
         idle_wait();
     }
@@ -9204,8 +9284,8 @@ void run_pause() {
         }
         ui::begin_frame();
         if (dimmed) draw_pause_label();
-        ui::end_frame(g_video.renderer);
         draw_toast();
+        ui::end_frame(g_video.renderer);
         draw_second_window(dimmed);
         SDL_RenderPresent(g_video.renderer);
         idle_wait();
@@ -9222,6 +9302,7 @@ void run_pause() {
 void end_windowed_frame() {
     handle_events();
     flush_overlay_save_if_due();
+    team_tab_tick();
     record_frame_input();
     if (online_rules()) {  // the game never stops online: the menu key opens the online menu
         g_in.want_pause = false;
@@ -10192,7 +10273,6 @@ void present_pictures(int top_scale, int top_margin, int bottom_scale, int botto
         SDL_RenderClear(g_video.renderer);
         draw_layout(0, 0, 1, true);
         draw_imgui_overlays();
-        draw_toast();
         draw_online_hud();
         if (g_auto.present_dump) dump_present(next.offset);
         g_clock.smooth_extra += SDL_GetTicksNS() - since;
@@ -10367,7 +10447,6 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
         draw_layout(0, 0, 1, true);
     }
     draw_imgui_overlays();
-    draw_toast();
     draw_benchmark_hud();
     draw_online_hud();
     if (g_auto.window_bmp_frame && g_clock.frame >= g_auto.window_bmp_frame) {

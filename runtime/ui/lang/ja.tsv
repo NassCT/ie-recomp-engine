@@ -75,11 +75,6 @@ the .zip is damaged (	.zip が壊れています (
 : unsupported .zip compression (use "Deflate" or none)	：対応していない.zip圧縮です（「Deflate」か無圧縮を使ってください）
  is damaged in the .zip (CRC)	 は .zip の中で壊れています (CRC)
 Error saving slot 	スロットの保存エラー: 
- saved	 保存しました
- empty	 空き
-: damaged file	: 壊れたファイル
-: from another build of the game	: 別のビルドのゲームのものです
- loaded	 ロードしました
 Damaged file	壊れたファイル
 From another build of the game or with other mods	別のビルドのゲーム、または別のMODのもの
 %Y-%m-%d %H:%M:%S	%Y/%m/%d %H:%M:%S
@@ -907,6 +902,11 @@ In whose place?	だれと交代？
 Menu	メニュー
 Objective	もくてき
 Open	ひらく
+Game	ゲーム
+Common settings	よく使う設定
+New: one screen with the game's own menu, in three tabs. Classic: the frame over the game.	新しい：ゲームのメニューと一つの画面、3つのタブ。クラシック：ゲームの上に重なるウィンドウ。
+New	新しい
+Classic	クラシック
 All FP	GPまんたん
 All TP	TPまんたん
 All FP and TP	GP・TPまんたん
@@ -958,5 +958,83 @@ These numbers are our own reckoning, not the game's.	この数字はゲームの
 Line-ups	メンバー
 Use	つかう
 Players who cannot take their place: %d	はいれないメンバー：%d人
+You have not played against them yet.	まだたたかっていません。
+You have not met this player yet.	まだであっていません。
+Nobody.	だれもいません。
+First year	1ねんせい
+Second year	2ねんせい
+Third year	3ねんせい
+Recruit this player to know more.	スカウトするともっとわかります。
+Index	せんしゅリスト
+Raimon	らいもん
+Rival teams	ライバルチーム
+By place	ばしょ
+%d players out of %d	%d人／%d人
+Everyone	ぜんいん
+New ones only	新しい人だけ
+Search	さがす
+Football blog	サッカーブログ
+%d post not read	まだよんでいないきじ：%d
+%d posts not read	まだよんでいないきじ：%d
+Nothing has been posted yet.	まだきじはありません。
+Comment	コメント
+Next one not read	つぎのまだよんでいないきじ
+Records	きろく
+Playing time	プレイじかん
+Friendly matches played	しんぜんじあいのかず
+Challenges played	バトルのかず
+Players recruited in all	なかまにしたにんずう
+Players in the club	いまのなかまのかず
+Matches and team	しあいとチーム
+Players index	せんしゅずかん
+Shirts	ユニフォーム
+Collections	コレクション
+Best scorers	とくてんランキング
+%d goal	%dてん
+%d goals	%dてん
+Most used	しゅつじょうランキング
+%d time	%dかい
+%d times	%dかい
+%d known out of %d	しっているわざ %d / %d
+Manuals	ひでんしょ
+Neither known by one of your players nor in one of your manuals yet.	まだだれもおぼえていません。ひでんしょもありません。
+They know it	おぼえているせんしゅ
+Sort: %s	ならべかえ: %s
+More players	ほかのせんしゅ
 Let it through	見送る
 Change form	すがたを変える
+Not learned yet	まだおぼえていない
+Free: a manual can teach one	空き：ひでんしょでおぼえられる
+Already known	おぼえている
+Cannot learn it	おぼえられない
+Nobody	なし
+Partners: %s	パートナー：%s
+No manual in the bag.	バッグにひでんしょがない。
+Learn	おぼえる
+Partners	パートナー
+Forget	わすれる
+Which one goes, for %s?	%sのかわりに、どれをわすれる？
+Teach %s to %s?	%sを%sにおしえる？
+Forget %s and learn %s?	%sをわすれて%sをおぼえる？
+Slot %d saved	スロット%dに保存しました
+Slot %d is empty	スロット%dは空です
+Slot %d: damaged file	スロット%d: 壊れたファイル
+Slot %d: from another build of the game	スロット%d: 別のビルドのゲームのものです
+Slot %d loaded	スロット%dをロードしました
+Tournament	トーナメント
+National tournament	ぜんこくたいかい
+Qualifiers	よせん
+First round	1かいせん
+Quarter-final	じゅんじゅんけっしょう
+Semi-final	じゅんけっしょう
+Final	けっしょう
+Winner	ゆうしょう
+against	たい
+Placement	はいち
+Give your players instructions	選手に しじを出そう
+Move your players on the field	選手の位置を変えられるよ
+Place a player near the ball	ボールの近くに選手を置いてね
+One of your players is too close to the ball	ボールに近すぎる選手がいるよ
+Take your players out of the penalty area	選手をペナルティエリアから出してね
+Begin	はじめる
+This is how both teams stand	りょうチームの ならびかた

@@ -75,11 +75,6 @@ the .zip is damaged (	il .zip è danneggiato (
 : unsupported .zip compression (use "Deflate" or none)	: compressione .zip non supportata (usa "Deflate" o nessuna)
  is damaged in the .zip (CRC)	 è danneggiato nel .zip (CRC)
 Error saving slot 	Errore nel salvataggio dello slot 
- saved	 salvato
- empty	 vuoto
-: damaged file	: file danneggiato
-: from another build of the game	: da un'altra build del gioco
- loaded	 caricato
 Damaged file	File danneggiato
 From another build of the game or with other mods	Da un'altra build del gioco o con altre mod
 %Y-%m-%d %H:%M:%S	%d/%m/%Y %H:%M:%S
@@ -907,6 +902,11 @@ In whose place?	Al posto di chi?
 Menu	Menu
 Objective	Obiettivo
 Open	Apri
+Game	Partita
+Common settings	Impostazioni comuni
+New: one screen with the game's own menu, in three tabs. Classic: the frame over the game.	Nuovo: una sola schermata con il menu del gioco, in tre schede. Classico: il riquadro sopra il gioco.
+New	Nuovo
+Classic	Classico
 All FP	Tutti i PE
 All TP	Tutti i PT
 All FP and TP	Tutti i PE e PT
@@ -958,5 +958,83 @@ These numbers are our own reckoning, not the game's.	Questi numeri sono un nostr
 Line-ups	Formazioni
 Use	Usa
 Players who cannot take their place: %d	Giocatori che non possono prendere il loro posto: %d
+You have not played against them yet.	Non li hai ancora affrontati.
+You have not met this player yet.	Non hai ancora incontrato questo giocatore.
+Nobody.	Nessuno.
+First year	1º anno
+Second year	2º anno
+Third year	3º anno
+Recruit this player to know more.	Recluta questo giocatore per saperne di più.
+Index	Indice
+Raimon	Raimon
+Rival teams	Squadre avversarie
+By place	Per luogo
+%d players out of %d	%d giocatori su %d
+Everyone	Tutti
+New ones only	Solo i nuovi
+Search	Cerca
+Football blog	Blog di calcio
+%d post not read	%d articolo non letto
+%d posts not read	%d articoli non letti
+Nothing has been posted yet.	Ancora nessun articolo.
+Comment	Commento
+Next one not read	Prossimo non letto
+Records	Record
+Playing time	Tempo di gioco
+Friendly matches played	Amichevoli giocate
+Challenges played	Sfide giocate
+Players recruited in all	Giocatori reclutati in tutto
+Players in the club	Giocatori nel club
+Matches and team	Partite e squadra
+Players index	Indice dei giocatori
+Shirts	Maglie
+Collections	Collezioni
+Best scorers	Migliori marcatori
+%d goal	%d gol
+%d goals	%d gol
+Most used	I più usati
+%d time	%d volta
+%d times	%d volte
+%d known out of %d	%d note su %d
+Manuals	Manuali
+Neither known by one of your players nor in one of your manuals yet.	Nessuno dei tuoi giocatori la conosce e non hai ancora il manuale.
+They know it	La conoscono
+Sort: %s	Ordine: %s
+More players	Altri giocatori
 Let it through	Lascia passare
 Change form	Cambia forma
+Not learned yet	Non ancora imparata
+Free: a manual can teach one	Libera: un manuale può insegnarne una
+Already known	Già imparata
+Cannot learn it	Non può impararla
+Nobody	Nessuno
+Partners: %s	Compagni: %s
+No manual in the bag.	Nessun manuale nella borsa.
+Learn	Impara
+Partners	Compagni
+Forget	Dimentica
+Which one goes, for %s?	Quale lascia il posto a %s?
+Teach %s to %s?	Insegnare %s a %s?
+Forget %s and learn %s?	Dimenticare %s e imparare %s?
+Slot %d saved	Slot %d salvato
+Slot %d is empty	Lo slot %d è vuoto
+Slot %d: damaged file	Slot %d: file danneggiato
+Slot %d: from another build of the game	Slot %d: da un'altra build del gioco
+Slot %d loaded	Slot %d caricato
+Tournament	Torneo
+National tournament	Torneo nazionale
+Qualifiers	Qualificazioni
+First round	Primo turno
+Quarter-final	Quarto di finale
+Semi-final	Semifinale
+Final	Finale
+Winner	Vincitore
+against	contro
+Placement	Posizioni
+Give your players instructions	Dai istruzioni ai tuoi giocatori
+Move your players on the field	Sposta i tuoi giocatori in campo
+Place a player near the ball	Metti un giocatore vicino alla palla
+One of your players is too close to the ball	Un tuo giocatore è troppo vicino alla palla
+Take your players out of the penalty area	Porta i tuoi giocatori fuori dall’area
+Begin	Inizia
+This is how both teams stand	Ecco come si schierano le due squadre

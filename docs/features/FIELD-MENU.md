@@ -1,7 +1,7 @@
 # The field's menu
 
 The menu of the X button on one page, and a « Menu » button in place of the bag, drawn by us over the window. IE1 and
-IE2, European cartridges. There is no setting: it is how the menu looks. Colours, corners and slant are in
+IE2, European cartridges. It is also the first tab of the pause menu (`PAUSE-TABS.md`). There is no setting: it is how the menu looks. Colours, corners and slant are in
 `runtime/ui/theme.h`, shared with the other screens drawn by us. A
 screenshot of the field has neither the bag nor the button.
 
@@ -37,7 +37,7 @@ screen.
 |---|---|---|
 | Main list | Joueurs, Inventaire, Formation, Infos, Système, Sauvegarde | Joueurs, Techniques, Inventaire, Formation, Infos, Système, Sauvegarde |
 | Inventaire | Objets, Equipement, Techniques | Objets, Equipement, Maillot |
-| Formation | Match, Défi, Multijoueur | Match, Défi, multi 1, 2 and 3 |
+| Formation | Match, Défi, Multijoueur | Match, Défi, Multi 1, 2 and 3 |
 | Infos | Blog, Index, Recrutement (Statut, Annulation), Transfert (Statut), Maillot, Perf. Multi., Tournoi | Records, Index, Index Tech., Blog, Statut, Perf. Multi. |
 | Système | Aide, Paramètres | Aide, Paramètres |
 

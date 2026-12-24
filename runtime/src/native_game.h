@@ -9,6 +9,7 @@
 #include <bit>
 #include <cstdint>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -95,6 +96,14 @@ constexpr uint32_t kFormationDone = per_game(0x0207C6B4u, 0x0207DD4Cu);  // (tab
 constexpr uint32_t kFormationCheck = per_game(0x021822ACu, 0x02186220u);  // (tables, side): 0: this team can play
 constexpr uint32_t kMembersBySpot = per_game(0x02182070u, 0x02185FE4u);  // (tables, side, 0): the team's list follows the places
 constexpr uint32_t kKeepsGoal = per_game(0x0207E334u, 0x0207FBC8u);
+// The techniques.
+constexpr uint32_t kLoadLearning = per_game(0x01FFDBB0u, 0x01FFD81Cu);  // (tables): what the manuals ask of a player (cmd_cond.dat)
+constexpr uint32_t kDropLearning = per_game(0x01FFDCC4u, 0x01FFD930u);
+constexpr uint32_t kCanLearn = per_game(0x020731C4u, 0x0207405Cu);  // (tables, entry, the technique's record, 1)
+constexpr uint32_t kLearn = per_game(0x02073094u, 0x02073F2Cu);  // (tables, uid, technique, place); 0: refused
+constexpr uint32_t kPartners = per_game(0x02073A9Cu, 0x02074934u);  // (tables, entry, place, two uids written, 0): those chosen
+constexpr uint32_t kCanPartner = per_game(0x02073DF8u, 0x02074C90u);  // (tables, entry, place, the partner's entry, 0); 0: yes
+constexpr uint32_t kSetPartners = per_game(0x020740CCu, 0x02074F64u);  // (tables, entry, place, their entries)
 // IE2 only: its screen asks more of the library than IE1's.
 constexpr uint32_t kKnownTechnique = moved(0x0207180Cu);
 constexpr uint32_t kTechniqueId = moved(0x0208221Cu);
@@ -127,6 +136,33 @@ inline uint32_t opened_from() { return rd8(asked() + 0x74u) ? 0x5Au : rd8(asked(
 constexpr uint32_t kNothingForbidden = per_game(0x020CBEC1u, 0x020CB7B1u), kNothingForbidden2 = per_game(0x020C4B9Au, 0x020C456Fu);
 
 inline bool valid(uint32_t p) { return p >= 0x02000000u && p < 0x023F0000u; }
+
+// A file of the cartridge, read once; an entry of a pack of files (<base>.pkh, <base>.pkb), empty when it is not there.
+const std::vector<uint8_t>& native_file(const char* path);
+std::vector<uint8_t> native_packed(const char* base, uint32_t id);
+
+// A face over a shirt of the cartridge's list, for who is in no roster: as native_portrait.
+struct Face {
+    uint16_t head = 0;
+    uint8_t build = 0, neck = 0;
+    bool girl = false;
+};
+bool native_face(const Face& face, uint32_t shirt, uint32_t variant, TeamPlayer& out, bool unpack = true);
+
+// A line of one of the cartridge's lists, by its size and its number; none past the end.
+struct Line {
+    const uint8_t* at;
+    int u8(size_t i) const { return at[i]; }
+    int u16(size_t i) const { return at[i] | at[i + 1] << 8; }
+    std::string text(size_t i, size_t size) const;
+};
+std::optional<Line> cartridge_line(const char* path, size_t size, size_t number);
+
+// The list of everyone, unitbase.dat: the line of its number, that of a player's uid.
+constexpr size_t kUnitLine = 0x60;
+std::optional<Line> cartridge_unit(int number);
+int unit_of(int uid);  // 0: nobody
+bool unit_player(const Line& unit, uint32_t shirt, TeamPlayer& out, bool unpack = true);  // as native_face, with their name
 
 std::string letters_at(uint32_t address, size_t size);              // the game's letters, up to the first 0
 std::string item_name(uint32_t item);
@@ -187,6 +223,14 @@ void read_stats(const Game& game, uint32_t entry, int16_t (&stats)[8]);  // the 
 // page's frame, for the player shown.
 void read_sheet(uint32_t entry, TeamView& v);
 void ask_levels(const Game& game, uint32_t entry);
+// A technique of the cartridge's table, at the level of the player whose levels were asked; false: none.
+bool read_technique(uint32_t id, uint32_t entry, TeamTechnique& t);
+std::string technique_words(uint32_t id);     // on two lines at most
+// What the table has of partners: how many, and what they need (0: they are not chosen).
+struct Partners {
+    uint8_t count = 0, needs = 0;
+};
+Partners technique_partners(uint32_t id);
 
 // --- The pages ---------------------------------------------------------------------------------------------------
 
@@ -205,9 +249,11 @@ struct Page {
     void (*frame)(const Game& game, const PageInput&);  // once a frame of the game
     void (*forget)();               // another state of the game was loaded: what the page keeps outside it is dropped
     void (*off)(const Game& game);  // the DS screens are asked for while the page is open: its state is put in order
+    bool alone = false;             // the cartridge's scene is on the first screen only: the other one keeps its own
 };
-extern const Page kTeamPage, kItemsPage, kEquipmentPage, kFormationPage;  // native_<page>.cpp; native_game.cpp has the list
+extern const Page kTeamPage, kItemsPage, kEquipmentPage, kFormationPage, kTechniquesPage, kIndexPage, kBlogPage, kRecordsPage, kBinderPage, kBracketPage;  // native_<page>.cpp; native_game.cpp has the list
 
+uint32_t scene_now();             // the first screen's, 0: none
 bool page_open(uint32_t scene);   // the page that replaces `scene` has the two screens, and nothing else is asked for
 bool page_shown(uint32_t scene);  // the same, while the pages are asked for: what the window draws
 void leave_page(const Game& game, uint32_t scene, uint32_t to);  // to another scene, 0: to the one before

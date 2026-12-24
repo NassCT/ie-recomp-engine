@@ -203,13 +203,83 @@ void hud_more(ImDrawList* dl, SDL_Renderer* renderer, const MatchFighter& f, boo
 
 using HudKey = std::function<float(const char*, float, float)>;  // the player's own key for a button, its width and the space before it
 
+// The names under the players: ours on blue, theirs on red, with their element.
+void hud_tags(ImDrawList* dl, const MatchView& v, float x0, float x1, float y1) {
+    for (const bool held : {false, true}) {  // the one being moved over the others
+        for (const MatchTag& t : v.tags) {
+            if (t.held != held) continue;
+            const float h = U(held ? 24 : 20), css = held ? 16 : 14, mark = hud_element(t.element) ? h : U(8);
+            const float text = std::min(text_size(g_fonts.label, css, t.name.c_str()).x, U(120)), w = mark + text + U(9);
+            const ImVec2 lo(std::clamp(t.x - w / 2, x0, std::max(x0, x1 - w)), t.y + U(9)), hi(lo.x + w, lo.y + h);
+            if (hi.y > y1) continue;
+            dl->AddRectFilled(lo, hi, held ? kTheme.accent : faded(kHudTeam[t.side == 1][0], 0.92f), U(5));
+            if (const int element = hud_element(t.element))
+                team_element_icon(dl, element, ImVec2(lo.x + h / 2 + U(1), (lo.y + hi.y) / 2), h * 0.72f, held ? kTheme.on_ink : kHudElement[element], held ? kTheme.accent : kHudTeam[t.side == 1][0]);
+            kit_text(dl, g_fonts.label, css, lo.x + mark + U(3), (lo.y + hi.y) / 2, held ? kTheme.on_ink : IM_COL32_WHITE, t.name.c_str(), text);
+        }
+    }
+}
+
+// What the placement and the time-out say, under the score; at the placement, why the match cannot start yet.
+void hud_told(ImDrawList* dl, const MatchView& v, float cx, float y, float most) {
+    const bool stop = v.scene == MatchScene::Timeout;
+    const char* title = stop ? L("Time-out") : L("Placement");
+    const char* what = stop ? L("Give your players instructions") : L("Move your players on the field");
+    if (v.shown) what = L("This is how both teams stand");
+    if (v.placing == MatchPlacing::NobodyNear) what = L("Place a player near the ball");
+    if (v.placing == MatchPlacing::TooNear) what = L("One of your players is too close to the ball");
+    if (v.placing == MatchPlacing::InTheArea) what = L("Take your players out of the penalty area");
+    const bool wrong = v.placing != MatchPlacing::Fine;
+    const float tw = std::min(text_size(g_fonts.heavy, 24, title).x, most), ww = std::min(text_size(g_fonts.text, 17, what).x, most);
+    const float w = std::max(tw, ww) + U(44), h = U(66), x = cx - w / 2;
+    theme_box(dl, ImVec2(x, y), ImVec2(x + w, y + h), kTheme.round_button, wrong ? rgba(190, 40, 28) : kTheme.panel_top, wrong ? rgba(120, 18, 20) : kTheme.panel_bottom, kTheme.edge, 1);
+    kit_text(dl, g_fonts.heavy, 24, x + U(20), y + U(23), wrong ? IM_COL32_WHITE : kTheme.accent, title, w - U(40), 0.5f);
+    kit_text(dl, g_fonts.text, 17, x + U(20), y + U(47), IM_COL32_WHITE, what, w - U(40), 0.5f);
+}
+
+// What the other buttons do, in the lower right corner, one under the other.
+void hud_keys(ImDrawList* dl, const MatchView& v, float x1, float y1, float most, const std::function<bool(const char*, InputView&)>& bound) {
+    struct Line {
+        InputView view;
+        const char* text;
+    };
+    std::vector<Line> lines;
+    float keys = 0, texts = 0;
+    for (const auto& [button, text] : v.keys) {
+        InputView view;
+        if (!bound(button, view)) continue;
+        lines.push_back({view, L(text)});
+        keys = std::max(keys, view_width(view)), texts = std::max(texts, text_size(g_fonts.label, 15, L(text)).x);
+    }
+    if (lines.empty()) return;
+    const float pad = U(14), step = U(28), h = float(lines.size()) * step + U(12), w = std::min(keys + U(10) + texts + 2 * pad, most);
+    const ImVec2 lo(x1 - w, y1 - h), hi(x1, y1);
+    const float alpha = hud_clear(v, lo, hi) * 0.94f;
+    theme_box(dl, lo, hi, kTheme.round_line, faded(kTheme.panel_top, alpha), kTheme.panel_bottom, faded(kTheme.edge, alpha), 1);
+    for (size_t i = 0; i < lines.size(); i++) {
+        const float cy = lo.y + U(6) + (float(i) + 0.5f) * step;
+        draw_view(dl, lo.x + pad + (keys - view_width(lines[i].view)) / 2, cy, lines[i].view, family_of(connected_pad()), kSkInk);
+        kit_text(dl, g_fonts.label, 15, lo.x + pad + keys + U(10), cy, IM_COL32_WHITE, lines[i].text, w - keys - U(10) - 2 * pad);
+    }
+}
+
+// Going on or the menu, in the place of the DS's own two buttons, which still take the stylus.
+void hud_go(ImDrawList* dl, const MatchButton& b, const HudKey& key) {
+    const char* const what = b.what == MatchButton::Menu ? L("Formation") : b.what == MatchButton::Start ? L("Begin") : L("Continue");
+    const float cy = (b.y0 + b.y1) / 2, h = std::min(U(60), b.y1 - b.y0), w = b.x1 - b.x0, side = U(34);
+    const ImVec2 lo(b.x0, cy - h / 2), hi(b.x1, cy + h / 2);
+    theme_plate(dl, lo, hi, b.chosen ? Plate::Chosen : kit_zone(lo, hi, -1) ? Plate::Hover : Plate::Normal);
+    const float room = w - side - (b.chosen ? key("a", hi.x - U(12), cy) : 0);
+    kit_text(dl, g_fonts.heavy, 22, lo.x + side / 2, cy, b.chosen ? kTheme.on_ink : IM_COL32_WHITE, what, room, b.chosen ? 0.0f : 0.5f);
+}
+
 // The time-out and the shot, over the DS's own buttons, which still take the stylus. Returns the middle of its lower side.
 ImVec2 hud_button(ImDrawList* dl, const MatchButton& b) {
     const ImVec2 c((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
     const float half = std::max(b.x1 - b.x0, b.y1 - b.y0) * 0.37f;  // the area is wider than its picture
     const ImVec2 lo(c.x - half, c.y - half), hi(c.x + half, c.y + half);
     theme_plate(dl, lo, hi, kit_zone(lo, hi, -1) ? Plate::Hover : Plate::Normal);
-    if (b.shot) {
+    if (b.what == MatchButton::Shot) {
         hud_ball(dl, c, half * 0.46f, 1);
     } else {
         const float w = half * 0.24f, h = half * 0.44f, d = half * 0.28f;
@@ -399,10 +469,16 @@ int match_hud(Config& config, SDL_Renderer* renderer, const MatchView& v, const 
         draw_view(dl, right - kw, cy, view, family, kSkInk);
         return kw + U(10);
     };
-    if (v.scene == MatchScene::Play) {
+    const bool around = v.scene == MatchScene::Place || v.scene == MatchScene::Timeout;
+    if (around) hud_tags(dl, v, p.x0, p.x1, p.y1);
+    if (v.scene == MatchScene::Play || around) {
         for (const MatchButton& b : v.buttons) {
+            if (around) {
+                if (v.side[0].empty()) hud_go(dl, b, key);  // not while a player is moved: his card is there
+                continue;
+            }
             const ImVec2 under = hud_button(dl, b);
-            const std::vector<std::string> keys = bound(b.shot ? "b" : "select");
+            const std::vector<std::string> keys = bound(b.what == MatchButton::Shot ? "b" : "select");
             if (keys.empty()) continue;
             const InputView view = input_view(keys.front(), gamepad, family);
             const float kw = view_width(view), right = std::min(under.x + kw / 2, p.x1);
@@ -441,13 +517,13 @@ int match_hud(Config& config, SDL_Renderer* renderer, const MatchView& v, const 
                 hud_quad(dl, {ImVec2(edge, top), ImVec2(in, top), ImVec2(in - slant, bottom), ImVec2(edge, bottom)}, light, dark, false);
                 dl->AddRectFilled(ImVec2(out, top), ImVec2(edge + 1, bottom), light);
             }
-            const float face = std::min(U(204), p.side_w * 0.61f);
-            text_x[side] = edge - dir * (face - U(20));
+            const float face = std::min(U(196), p.side_w * 0.58f);
+            text_x[side] = edge - dir * (face - U(5));
         }
         hud_pull(dl, v, at.x, at.x + at.w, top, pull, text_x[0], text_x[1], p.middle_x0 - p.side_w, p.middle_x1 + p.side_w);
         for (int side = 0; side < 2; side++) {
             const float dir = side ? 1.0f : -1.0f, edge = (side ? p.middle_x1 + U(4) : p.middle_x0 - U(4)) + dir * p.side_w;
-            const float face = std::min(U(204), p.side_w * 0.61f), info = p.side_w - face - U(12);
+            const float face = std::min(U(196), p.side_w * 0.58f), info = p.side_w - face - U(26);
             for (size_t i = 0; i < v.side[side].size(); i++) {
                 const MatchFighter& f = v.side[side][i];
                 if (i > 0) {
@@ -477,6 +553,15 @@ int match_hud(Config& config, SDL_Renderer* renderer, const MatchView& v, const 
         }
     }
     hud_score(dl, v, cx, at.y);
+    if (around)
+        hud_keys(dl, v, p.x1, p.y1, U(290), [&](const char* button, InputView& view) {
+            std::string name(button);
+            std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+            const std::vector<std::string> keys = bound(name.c_str());
+            if (!keys.empty()) view = input_view(keys.front(), gamepad, family);
+            return !keys.empty();
+        });
+    if (around && v.told) hud_told(dl, v, cx, at.y + U(v.burning[0] || v.burning[1] ? 92 : 72), p.x1 - p.x0 - U(330));
     dl->PopClipRect();
     g_u = saved_u;
     return g_kit.clicked;

@@ -75,11 +75,6 @@ the .zip is damaged (	el .zip está dañado (
 : unsupported .zip compression (use "Deflate" or none)	: compresión .zip no compatible (usa "Deflate" o ninguna)
  is damaged in the .zip (CRC)	 está dañado en el .zip (CRC)
 Error saving slot 	Error al guardar la ranura 
- saved	 guardada
- empty	 vacía
-: damaged file	: archivo dañado
-: from another build of the game	: de otra compilación del juego
- loaded	 cargada
 Damaged file	Archivo dañado
 From another build of the game or with other mods	De otra compilación del juego o con otros mods
 %Y-%m-%d %H:%M:%S	%d/%m/%Y %H:%M:%S
@@ -907,6 +902,11 @@ In whose place?	¿En lugar de quién?
 Menu	Menú
 Objective	Objetivo
 Open	Abrir
+Game	Partida
+Common settings	Ajustes habituales
+New: one screen with the game's own menu, in three tabs. Classic: the frame over the game.	Nuevo: una sola pantalla con el menú del juego, en tres pestañas. Clásico: el marco sobre el juego.
+New	Nuevo
+Classic	Clásico
 All FP	Todos los PE
 All TP	Todos los PT
 All FP and TP	Todos los PE y PT
@@ -958,5 +958,83 @@ These numbers are our own reckoning, not the game's.	Estos números son un cálc
 Line-ups	Alineaciones
 Use	Usar
 Players who cannot take their place: %d	Jugadores que no pueden ocupar su puesto: %d
+You have not played against them yet.	Aún no los has enfrentado.
+You have not met this player yet.	Aún no has conocido a este jugador.
+Nobody.	Nadie.
+First year	1.º curso
+Second year	2.º curso
+Third year	3.º curso
+Recruit this player to know more.	Ficha a este jugador para saber más.
+Index	Índice
+Raimon	Raimon
+Rival teams	Equipos rivales
+By place	Por lugar
+%d players out of %d	%d jugadores de %d
+Everyone	Todos
+New ones only	Solo los nuevos
+Search	Buscar
+Football blog	Blog de fútbol
+%d post not read	%d artículo sin leer
+%d posts not read	%d artículos sin leer
+Nothing has been posted yet.	Todavía no hay artículos.
+Comment	Comentario
+Next one not read	Siguiente sin leer
+Records	Récords
+Playing time	Tiempo de juego
+Friendly matches played	Amistosos jugados
+Challenges played	Desafíos jugados
+Players recruited in all	Jugadores fichados en total
+Players in the club	Jugadores en el club
+Matches and team	Partidos y equipo
+Players index	Índice de jugadores
+Shirts	Camisetas
+Collections	Colecciones
+Best scorers	Máximos goleadores
+%d goal	%d gol
+%d goals	%d goles
+Most used	Los más usados
+%d time	%d vez
+%d times	%d veces
+%d known out of %d	%d conocidas de %d
+Manuals	Manuales
+Neither known by one of your players nor in one of your manuals yet.	Ninguno de tus jugadores la conoce y aún no tienes su manual.
+They know it	La conocen
+Sort: %s	Orden: %s
+More players	Más jugadores
 Let it through	Dejar pasar
 Change form	Cambiar de forma
+Not learned yet	Aún no aprendida
+Free: a manual can teach one	Libre: un manual puede enseñar una
+Already known	Ya la sabe
+Cannot learn it	No puede aprenderla
+Nobody	Nadie
+Partners: %s	Compañeros: %s
+No manual in the bag.	No hay manuales en la bolsa.
+Learn	Aprender
+Partners	Compañeros
+Forget	Olvidar
+Which one goes, for %s?	¿Cuál deja su sitio a %s?
+Teach %s to %s?	¿Enseñar %s a %s?
+Forget %s and learn %s?	¿Olvidar %s y aprender %s?
+Slot %d saved	Ranura %d guardada
+Slot %d is empty	La ranura %d está vacía
+Slot %d: damaged file	Ranura %d: archivo dañado
+Slot %d: from another build of the game	Ranura %d: de otra compilación del juego
+Slot %d loaded	Ranura %d cargada
+Tournament	Torneo
+National tournament	Torneo nacional
+Qualifiers	Clasificatoria
+First round	Primera ronda
+Quarter-final	Cuartos de final
+Semi-final	Semifinal
+Final	Final
+Winner	Ganador
+against	contra
+Placement	Colocación
+Give your players instructions	Da instrucciones a tus jugadores
+Move your players on the field	Mueve a tus jugadores por el campo
+Place a player near the ball	Coloca a un jugador cerca del balón
+One of your players is too close to the ball	Uno de tus jugadores está demasiado cerca del balón
+Take your players out of the penalty area	Saca a tus jugadores del área
+Begin	Empezar
+This is how both teams stand	Así se colocan los dos equipos

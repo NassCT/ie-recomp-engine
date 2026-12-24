@@ -297,6 +297,12 @@ void verify_roundtrip(const std::vector<uint8_t>& loaded) {
     if (same) NTR_LOG("[state] roundtrip identical (%zu bytes)\n", again.size());
 }
 
+std::string slot_message(const char* words, int slot) {
+    char text[200];
+    std::snprintf(text, sizeof text, words, slot);
+    return text;
+}
+
 void save_slot(int slot) {
     bool captured = false;
     std::string error;
@@ -319,7 +325,7 @@ void save_slot(int slot) {
     NTR_LOG("[state] slot %d saved (%zu KiB, cycle %llu)\n", slot, payload.size() >> 10,
             (unsigned long long)now_cycles());
     // Slot 0 is the state the app takes when it goes to the background (Android): no message.
-    g_savestate_message = slot == 0 ? std::string() : "Slot " + std::to_string(slot) + L(" saved");
+    g_savestate_message = slot == 0 ? std::string() : slot_message(L("Slot %d saved"), slot);
     // Its picture and place, for the pause menu's cards.
     const std::string file = utf8_string(slot_file(slot));
     host_write_top_screen(file + ".png", 384, 288);
@@ -339,7 +345,6 @@ void save_slot(int slot) {
 }
 
 void load_slot(int slot) {
-    const std::string label = "Slot " + std::to_string(slot);
     uint64_t saved_at = 0;
     std::vector<uint8_t> payload;
     const SlotStatus status = read_state_file(slot, saved_at, &payload);
@@ -349,28 +354,28 @@ void load_slot(int slot) {
         return;
     }
     if (status == SlotStatus::Missing) {
-        g_savestate_message = label + L(" empty");
+        g_savestate_message = slot_message(L("Slot %d is empty"), slot);
         return;
     }
     if (status == SlotStatus::Invalid) {
         NTR_LOG("[state] slot %d: damaged file\n", slot);
-        g_savestate_message = label + L(": damaged file");
+        g_savestate_message = slot_message(L("Slot %d: damaged file"), slot);
         return;
     }
     if (status == SlotStatus::OtherBuild) {
         NTR_LOG("[state] slot %d was saved by another build of the game\n", slot);
-        g_savestate_message = label + L(": from another build of the game");
+        g_savestate_message = slot_message(L("Slot %d: from another build of the game"), slot);
         return;
     }
     std::string error;
     if (!apply_payload(payload, error)) {
         NTR_LOG("[state] slot %d cannot be loaded: %s\n", slot, error.c_str());
-        g_savestate_message = label + L(": damaged file");
+        g_savestate_message = slot_message(L("Slot %d: damaged file"), slot);
         return;
     }
     NTR_LOG("[state] slot %d loaded (cycle %llu)\n", slot, (unsigned long long)now_cycles());
     if (std::getenv("NTR_STATE_VERIFY") != nullptr) verify_roundtrip(payload);
-    g_savestate_message = label + L(" loaded");
+    g_savestate_message = slot_message(L("Slot %d loaded"), slot);
     if (slot == 0) {  // the background state: used once
         g_savestate_message = L("Back where you left off");
         savestate_delete(0);

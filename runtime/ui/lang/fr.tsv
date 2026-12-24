@@ -74,11 +74,6 @@ the .zip is damaged (	le .zip est abîmé (
 : unsupported .zip compression (use "Deflate" or none)	 : compression de .zip non prise en charge (utilise « Deflate » ou aucune)
  is damaged in the .zip (CRC)	 est abîmé dans le .zip (CRC)
 Error saving slot 	Erreur lors de la sauvegarde de l'emplacement 
- saved	 sauvegardé
- empty	 vide
-: damaged file	 : fichier abîmé
-: from another build of the game	 : d'une autre version du jeu
- loaded	 chargé
 Damaged file	Fichier abîmé
 From another build of the game or with other mods	D'une autre version du jeu ou avec d'autres mods
 %Y-%m-%d %H:%M:%S	%d/%m/%Y %H:%M:%S
@@ -906,6 +901,11 @@ In whose place?	À la place de qui ?
 Menu	Menu
 Objective	Objectif
 Open	Ouvrir
+Game	Partie
+Common settings	Réglages courants
+New: one screen with the game's own menu, in three tabs. Classic: the frame over the game.	Nouveau : un seul écran avec le menu du jeu, en trois onglets. Classique : le cadre par-dessus le jeu.
+New	Nouveau
+Classic	Classique
 All FP	Tous les PE
 All TP	Tous les PT
 All FP and TP	Tous les PE et PT
@@ -957,5 +957,83 @@ These numbers are our own reckoning, not the game's.	Ces chiffres sont notre cal
 Line-ups	Compos
 Use	Utiliser
 Players who cannot take their place: %d	Joueurs qui ne peuvent pas prendre leur place : %d
+You have not played against them yet.	Tu ne les as pas encore affrontés.
+You have not met this player yet.	Tu n’as pas encore rencontré ce joueur.
+Nobody.	Personne.
+First year	5e
+Second year	4e
+Third year	3e
+Recruit this player to know more.	Recrute ce joueur pour en savoir plus.
+Index	Index
+Raimon	Raimon
+Rival teams	Équipes adverses
+By place	Par lieu
+%d players out of %d	%d joueurs sur %d
+Everyone	Tout le monde
+New ones only	Seulement les nouveaux
+Search	Chercher
+Football blog	Blog de foot
+%d post not read	%d article non lu
+%d posts not read	%d articles non lus
+Nothing has been posted yet.	Aucun article pour l’instant.
+Comment	Commentaire
+Next one not read	Prochain non lu
+Records	Records
+Playing time	Temps de jeu
+Friendly matches played	Matchs amicaux joués
+Challenges played	Défis joués
+Players recruited in all	Joueurs recrutés en tout
+Players in the club	Joueurs dans le club
+Matches and team	Matchs et équipe
+Players index	Index des joueurs
+Shirts	Maillots
+Collections	Collections
+Best scorers	Meilleurs buteurs
+%d goal	%d but
+%d goals	%d buts
+Most used	Les plus utilisés
+%d time	%d fois
+%d times	%d fois
+%d known out of %d	%d connues sur %d
+Manuals	Manuels
+Neither known by one of your players nor in one of your manuals yet.	Aucun de tes joueurs ne la connaît, et tu n'as pas encore son manuel.
+They know it	Ils la connaissent
+Sort: %s	Tri : %s
+More players	Autres joueurs
 Let it through	Laisser passer
 Change form	Changer de forme
+Not learned yet	Pas encore apprise
+Free: a manual can teach one	Libre : un manuel peut en apprendre une
+Already known	Déjà apprise
+Cannot learn it	Ne peut pas l'apprendre
+Nobody	Personne
+Partners: %s	Partenaires : %s
+No manual in the bag.	Aucun manuel dans le sac.
+Learn	Apprendre
+Partners	Partenaires
+Forget	Oublier
+Which one goes, for %s?	Laquelle laisse sa place à %s ?
+Teach %s to %s?	Apprendre %s à %s ?
+Forget %s and learn %s?	Oublier %s et apprendre %s ?
+Slot %d saved	Emplacement %d sauvegardé
+Slot %d is empty	L’emplacement %d est vide
+Slot %d: damaged file	Emplacement %d : fichier abîmé
+Slot %d: from another build of the game	Emplacement %d : d’une autre version du jeu
+Slot %d loaded	Emplacement %d chargé
+Tournament	Tournoi
+National tournament	Tournoi national
+Qualifiers	Qualifications
+First round	Premier tour
+Quarter-final	Quart de finale
+Semi-final	Demi-finale
+Final	Finale
+Winner	Vainqueur
+against	contre
+Placement	Placement
+Give your players instructions	Donne tes consignes aux joueurs
+Move your players on the field	Déplace tes joueurs sur le terrain
+Place a player near the ball	Place un joueur près du ballon
+One of your players is too close to the ball	Un de tes joueurs est trop près du ballon
+Take your players out of the penalty area	Sors tes joueurs de la surface
+Begin	Commencer
+This is how both teams stand	Voici le placement des deux équipes

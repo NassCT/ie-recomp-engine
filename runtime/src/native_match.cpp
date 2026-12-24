@@ -1,5 +1,6 @@
-// The match's display, read from the game (native_match.h). Nothing is written to the game: the few routines asked for
-// an answer (the commands of a choice, whether one can be taken, its cost) only read, and run on a stack put back after.
+// The match's display, read from the game (native_match.h). Nothing is written to the game's memory: the few routines asked
+// for an answer (the commands of a choice, whether one can be taken, its cost) only read, and run on a stack put back after.
+// One hook changes what the game draws: in widescreen, the players beyond the DS's edges (on_screen_before).
 //
 // Addresses: the French cartridges', carried to the other languages' (game_address.h). IE2's were found by reading
 // overlays 1 and 15 (the match), then compared with what the DS screens show over a whole match; IE1 has the same code,
@@ -26,6 +27,7 @@
 #include "mod_hooks.h"
 #include "native_game.h"
 #include "runtime.h"
+#include "widescreen.h"
 
 namespace ntr {
 
@@ -46,10 +48,21 @@ constexpr uint32_t kScenes = per_game(0x02197960u, 0x0219B920u);
 constexpr uint32_t kPlayClass = per_game(0x02129AF4u, 0x0212A908u), kPlayersClass = per_game(0x0212ABD8u, 0x0212B9D0u),
                    kShotClass = per_game(0x0212ACB4u, 0x0212BAC8u), kBoardClass = per_game(0x0212A80Cu, 0x0212B620u),
                    kBlockClass = per_game(0x020AFEACu, 0x020B2864u);  // a block's players, the same fields as a shot's
+// The placement and the time-out, screens of their own over the same field: +8 the state, +0x14 the player the stylus
+// holds. The view goes over the two teams first.
+constexpr uint32_t kPlaceClass = per_game(0x0216A600u, 0x0216D7E0u), kTimeoutClass = per_game(0x02168CD0u, 0x0216BC90u);
+constexpr int kPlaceOverlay = per_game(61, 66), kTimeoutOverlay = per_game(60, 65);
+constexpr uint32_t kPlaceShows = 7, kPlaceFree = 9, kPlaceHeld = 0x14, kTimeoutFree = 7;
+constexpr uint32_t kBusy = per_game(0x020C4FA0u, 0x020C49A0u) + 4;      // the story's box has the screen
+constexpr uint32_t kLayout = per_game(0x020C9BC0u, 0x020C9300u) + 0x24;  // the bottom screen's pictures: 48 of 0x3C bytes
+constexpr int kPlaceWhy = 0x11;  // the first of the three pictures that say why the match cannot start
 constexpr uint32_t kChosen = per_game(0x42C, 0x42E), kPower = kChosen + 2;  // in the play screen's object: the command to confirm, the power of the shot (1 to 4)
 constexpr uint32_t kPlayUpdate = per_game(0x02106F64u, 0x021075F8u);
 // Draws one picture of the 3D layer: r1 its group (+0 the pictures), r2 the picture (+8 its width, +0xA its height).
 constexpr uint32_t kDrawPicture = per_game(0x02091634u, 0x02093E24u);
+// Whether something at x, y (r0, r1), r2 by r3, shows on the bottom screen: asked before a player, his name or the ball
+// is drawn, and nothing else depends on it.
+constexpr uint32_t kOnScreen = per_game(0x021313B4u, 0x021321B4u);
 // The players' screen: +0x18 a countdown, +0x19 how many players on each side, then 3 entries
 // a side, whose first half-word is the player's place.
 constexpr uint32_t kShownCountdown = 0x18, kShownCount = 0x19, kShownFirst = 0x1C, kShownSize = per_game(0x1C, 0x24),
@@ -256,6 +269,11 @@ constexpr uint8_t kBoxLayers = 0xE;
 // The band at the top of a choice, in the field's own layer (the crests, the advantages, the elements), left out for
 // the whole choice: the players' plates have them.
 bool g_no_band = false;
+// The DS's banners with the rivals' names at the placement: the display has names of its own.
+bool g_no_names = false;
+// How long the display stays between two screens of a match, while the game fades out and loads the next (frames).
+constexpr int kBetween = 60;
+int g_between = 0;
 
 // The top screen's object when the display knows it: the players, or the board.
 uint32_t top_object(bool& players) {
@@ -283,7 +301,7 @@ bool confirming(uint32_t state) {
     return g_on && match_choice::of_state(state) && g_asked.state == state && chosen() && top_object(players) && buttons().ok;
 }
 void show_all() {
-    g_no_band = false;
+    g_no_band = g_no_names = false;
     button_play_confirm(-1);
     gpu2d_hide_layers(0);
 }
@@ -294,11 +312,21 @@ void hide_shown(uint32_t state) {
 }
 
 // The band's pictures are one group, told by its first one, which is as wide as the screen: no other group of a match
-// has one.
-int band_before(IeHookCall* call, void*) {
-    if (!g_no_band || !valid(call->args[1])) return IE_HOOK_CONTINUE;
+// has one. At the placement there are two groups, a banner's frame and its letters.
+int picture_before(IeHookCall* call, void*) {
+    if (!(g_no_band || g_no_names) || !valid(call->args[1])) return IE_HOOK_CONTINUE;
     const uint32_t first = rd32(call->args[1]);
-    return valid(first) && rd16(first + 8u) == 256 && rd16(first + 0xAu) == 32 ? IE_HOOK_SKIP : IE_HOOK_CONTINUE;
+    if (!valid(first)) return IE_HOOK_CONTINUE;
+    const int w = rd16(first + 8u), h = rd16(first + 0xAu);
+    const bool band = g_no_band && w == 256 && h == 32, name = g_no_names && ((w == 64 && h == 8) || (w == 32 && h == 16));
+    return band || name ? IE_HOOK_SKIP : IE_HOOK_CONTINUE;
+}
+
+// In widescreen the columns added beside the DS's picture show the field: whoever stands there is drawn too.
+int on_screen_before(IeHookCall* call, void*) {
+    const int x = int32_t(call->args[0]), w = int32_t(call->args[2]);
+    reinterpret_cast<Cpu*>(call->cpu)->r[0] = uint32_t(wide_match_x(x, w, gpu3d_widescreen()));
+    return IE_HOOK_CONTINUE;
 }
 
 int play_before(IeHookCall* call, void*) {
@@ -354,6 +382,24 @@ void read_totals(uint32_t play, MatchView& v) {
     v.total[0] = ours(first) ? a : b, v.total[1] = ours(first) ? b : a;
 }
 
+void read_score(MatchView& v, bool countdown) {
+    for (int i = 0; i < 2; i++) {
+        v.team[i] = presence_team_name(i), v.score[i] = rd8(kScore + uint32_t(i));
+        v.burning[i] = rd8(kTeamFlags + uint32_t(i)) & 1;
+        v.flames[i] = std::clamp((int32_t(rd32(kBurning + 4 + 4 * uint32_t(i))) + kFlame - 1) / kFlame, 0, 7);
+    }
+    const uint32_t half = rd8(kHalf);
+    v.half = half < 2 ? int(half) + 1 : 0;
+    v.countdown = countdown;
+    const int64_t frames = countdown ? int64_t(rd32(kClock + 8)) - int64_t(rd32(kClock)) : int64_t(rd32(kClock));
+    v.seconds = int(std::clamp<int64_t>(frames / 30, 0, 5999));
+}
+
+void read_ball(MatchView& v) {
+    v.ball_x = place(kBall) - float(int32_t(rd32(kCameraX))), v.ball_y = place(kBall + 4) - float(int32_t(rd32(kCameraY)));
+    v.ball_seen = true;
+}
+
 // Everyone on the field and ours who are tired. Weakest first, three at most.
 void read_field(MatchView& v) {
     const int ball = int32_t(rd32(kBall + 0x48u));  // who has it now, not who had it last
@@ -380,6 +426,84 @@ void read_field(MatchView& v) {
     for (size_t i = 0; i < tired.size() && i < 3; i++) v.tired.push_back(fighter(tired[i].second, ball));
 }
 
+// Their names, for those on the bottom screen.
+void read_tags(MatchView& v, int held) {
+    const float cx = float(int32_t(rd32(kCameraX))), cy = float(int32_t(rd32(kCameraY)));
+    for (int i = 0; i < 32; i++) {
+        const uint32_t e = player_at(i), at = e ? rd32(e + 0xE8u) : 0;
+        if (!valid(at) || (!rd32(at) && !rd32(at + 4))) continue;
+        MatchTag tag;
+        tag.x = place(at) - cx, tag.y = place(at + 4) - cy;
+        if (tag.x < -60 || tag.x > 316 || tag.y < -8 || tag.y > 200) continue;
+        tag.name = name_of(e), tag.element = rd8(e + 0x5Au), tag.side = ours(e) ? 0 : 1, tag.held = i == held;
+        v.tags.push_back(std::move(tag));
+    }
+}
+
+// The placement and the time-out. Their update is the game's, with nothing asked of it: all of it is in memory.
+bool view_around(MatchView& v) {
+    const uint32_t o = object(0), cls = o ? rd32(o) : 0;
+    const bool placing = cls == kPlaceClass && overlay_at(kPlaceClass) == kPlaceOverlay;
+    if (!placing && !(cls == kTimeoutClass && overlay_at(kTimeoutClass) == kTimeoutOverlay)) return false;
+    bool players;
+    if (!top_object(players) || rd8(kClock + 0x1Au)) return false;
+    const uint32_t state = rd32(o + 8);
+    button_play_show(nullptr, 0);
+    show_all();
+    v.scene = placing ? MatchScene::Place : MatchScene::Timeout;
+    g_between = kBetween;
+    read_score(v, false);
+    read_field(v);
+    v.told = !rd32(kBusy);
+    if (!v.told) return true;
+    g_no_names = placing;
+    v.shown = placing && state <= kPlaceShows;
+    const bool free = state == (placing ? kPlaceFree : kTimeoutFree);
+    int held = -1;
+    if (placing && free) {
+        held = int32_t(rd32(o + kPlaceHeld));
+        if (held < 0) held = button_play_placed();
+        if (const uint32_t e = player_at(held); e && ours(e)) v.side[0].push_back(fighter(e, -1));
+        else held = -1;
+    }
+    read_tags(v, held);
+    for (uint32_t i = 0, e = kLayout; placing && i < 48; i++, e += 0x3C) {
+        const int why = rd8(e) == 0 && rd8(e + 3) < 4 ? rd8(e + 1) - kPlaceWhy : -1;
+        if (why >= 0 && why < 3) v.placing = MatchPlacing(why + 1);
+    }
+    ButtonHint hints[4];
+    for (int i = 0, n = button_play_hints(hints, 4); i < n; i++)
+        if (v.shown || hints[i].button[0] != 'A') v.keys.push_back({hints[i].button, hints[i].text});
+    int x = -1, y = -1, w = 0, h = 0;
+    button_play_cursor(x, y, w, h);
+    for (int i = 0; i < 2; i++) {
+        int r[4];
+        if (!button_play_field_button(2 + i, r)) continue;
+        const auto what = i ? MatchButton::Menu : placing ? MatchButton::Start : MatchButton::Continue;
+        v.buttons.push_back({what, float(r[0]), float(r[1]), float(r[2]), float(r[3]), w > 0 && x == r[0] && y == r[1]});
+    }
+    read_ball(v);
+    gpu2d_hide_layers(kBoxLayers);
+    return true;
+}
+
+// From one screen of the match to the next: the score stays while the picture fades, not the DS's small screen for a moment.
+bool view_between(MatchView& v) {
+    const uint32_t o = object(0);
+    if (g_between > 0) g_between--;
+    if (o && !(play_object() && match_choice::passing(rd32(o + 8)))) g_between = 0;  // a screen of the DS: a goal, half time
+    if (!g_between) return false;
+    bool players;
+    if (!top_object(players) || rd8(kClock + 0x1Au)) return false;
+    button_play_show(nullptr, 0);
+    show_all();
+    v.scene = MatchScene::Play;
+    read_score(v, false);
+    read_field(v);
+    v.tired.clear();
+    return true;
+}
+
 }  // namespace
 
 void native_match_enable(bool on) { g_on = on; }
@@ -396,12 +520,17 @@ void native_match_install_hooks() {
               modhooks::add(&kOwner, target, IE_HOOK_POST, play_after, nullptr) >= 0;
     std::snprintf(where, sizeof where, "0x%08x", unsigned(kDrawPicture));
     g_ready = g_ready && modhooks::resolve(where, picture, error) &&
-              modhooks::add(&kOwner, picture, IE_HOOK_PRE, band_before, nullptr) >= 0;
+              modhooks::add(&kOwner, picture, IE_HOOK_PRE, picture_before, nullptr) >= 0;
+    modhooks::Target shown;
+    std::snprintf(where, sizeof where, "ov015:0x%08x", unsigned(kOnScreen));
+    if (!modhooks::resolve(where, shown, error) || modhooks::add(&kOwner, shown, IE_HOOK_PRE, on_screen_before, nullptr) < 0)
+        NTR_LOG("[match] no widescreen hook on %s %s\n", where, error.c_str());
     if (!g_ready) NTR_LOG("[match] the display has no hook on %s %s\n", where, error.c_str());
 }
 
 bool native_match_view(MatchView& v) {
     bool players = false;
+    if (g_on && g_ready && (view_around(v) || view_between(v))) return true;
     const uint32_t play = g_on && g_ready ? play_object() : 0, top = top_object(players);
     if (!play || !top || rd8(kClock + 0x1Au)) {
         button_play_show(nullptr, 0);
@@ -414,16 +543,7 @@ bool native_match_view(MatchView& v) {
         show_all();
         return false;
     }
-    for (int i = 0; i < 2; i++) v.team[i] = presence_team_name(i), v.score[i] = rd8(kScore + uint32_t(i));
-    for (int i = 0; i < 2; i++) {
-        v.burning[i] = rd8(kTeamFlags + uint32_t(i)) & 1;
-        v.flames[i] = std::clamp((int32_t(rd32(kBurning + 4 + 4 * uint32_t(i))) + kFlame - 1) / kFlame, 0, 7);
-    }
-    const uint32_t half = rd8(kHalf);
-    v.half = half < 2 ? int(half) + 1 : 0;
-    v.countdown = players && rd8(top + kShownCountdown);
-    const int64_t frames = v.countdown ? int64_t(rd32(kClock + 8)) - int64_t(rd32(kClock)) : int64_t(rd32(kClock));
-    v.seconds = int(std::clamp<int64_t>(frames / 30, 0, 5999));
+    read_score(v, players && rd8(top + kShownCountdown));
     const int ball = int32_t(rd32(kBall + 0x48u)) >= 0 ? int32_t(rd32(kBall + 0x48u)) : int32_t(rd32(kBall + 0x4Cu));
     if (players) {
         for (uint32_t side = 0; side < 2; side++) {
@@ -456,7 +576,8 @@ bool native_match_view(MatchView& v) {
         if (holder && ours(holder)) v.side[0].push_back(fighter(holder, int32_t(rd32(kBall + 0x48u))));
         for (int i = 0; i < 2; i++) {
             int r[4];
-            if (button_play_field_button(i, r)) v.buttons.push_back({i == 1, float(r[0]), float(r[1]), float(r[2]), float(r[3])});
+            if (button_play_field_button(i, r))
+                v.buttons.push_back({i ? MatchButton::Shot : MatchButton::Timeout, float(r[0]), float(r[1]), float(r[2]), float(r[3])});
         }
     }
     int ids[9], count = 0;
@@ -466,9 +587,8 @@ bool native_match_view(MatchView& v) {
     button_play_show(ids, count);
     button_play_confirm(v.confirm ? v.power : -1);
     v.focus = button_play_focus();
-    v.ball_x = float(int32_t(rd32(kBall)) / 4096.0 - int32_t(rd32(kCameraX)));
-    v.ball_y = float(int32_t(rd32(kBall + 4)) / 4096.0 - int32_t(rd32(kCameraY)));
-    v.ball_seen = true;
+    read_ball(v);
+    g_between = kBetween;
     hide_shown(state);
     return true;
 }

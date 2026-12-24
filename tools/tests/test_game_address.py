@@ -13,7 +13,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 import port_addresses  # noqa: E402
 
 FILES = ("native_game.h", "native_game.cpp", "native_match.cpp", "native_team.cpp", "native_items.cpp", "native_equipment.cpp",
-         "native_formation.cpp", "field_menu.cpp", "dialogue_view.cpp")
+         "native_formation.cpp", "native_techniques.cpp", "native_index.cpp", "native_blog.cpp", "native_records.cpp", "native_binder.cpp", "native_bracket.cpp",
+         "field_menu.cpp", "dialogue_view.cpp")
 GAMES = {1: ("ie1", ("ie1en", "ie1es", "ie1it")), 2: ("ie2fr", ("ie2en", "ie2es", "ie2it"))}
 ADDRESS = r"0x0[12][0-9A-Fa-f]{6}"
 # No code of theirs names these: a place inside an object found by reading memory.

@@ -94,7 +94,7 @@ class MatchAiStaticTest(unittest.TestCase):
 
     def test_pause_menu_hides_it_online(self):
         ui = (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8")
-        features = ui[ui.index("void general_port_features()"):ui.index("void general_page()")]
+        features = ui[ui.index("void match_difficulty_row("):ui.index("void general_page()")]
         self.assertIn('"match_difficulty", {"normal", "hard", "expert"}', features)
         self.assertIn("if (!g_session.options.online) general_port_features();", ui)
         host = (ROOT / "runtime" / "src" / "host.cpp").read_text(encoding="utf-8")

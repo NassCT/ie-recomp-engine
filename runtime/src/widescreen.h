@@ -75,6 +75,15 @@ inline bool wide_sprite_on_screen(int sx, int sy, int margin) {
     return sx >= -16 - m && sx < kWideBaseWidth + 16 + m && sy >= -32 && sy < kWideBaseHeight + 32;
 }
 
+// What a match asks before it draws a player, a name or the ball (native_match.cpp): whether x to x + w touches the
+// 256 columns. For something in the added columns, the x that gets a yes; else x as it is.
+inline int wide_match_x(int x, int w, int margin) {
+    if (margin <= 0 || w <= 0 || w > kWideBaseWidth) return x;
+    if (x >= kWideBaseWidth && x < kWideBaseWidth + margin) return kWideBaseWidth - 1;
+    if (x + w < 0 && x + w >= -margin) return -w;
+    return x;
+}
+
 // Maps drawing coordinates (x, y) over a screen rectangle (rx, ry, rw, rh) showing
 // (256 + 2 * margin) x 192 native pixels into bottom-screen pixel coordinates counted from the
 // left edge of the 4:3 part: [-margin, 255 + margin] x [0, 191].

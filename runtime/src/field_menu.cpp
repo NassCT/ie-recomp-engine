@@ -204,6 +204,7 @@ int menu_before(IeHookCall* call, void*) {
         g_area = -1;
         return IE_HOOK_CONTINUE;
     }
+    if (rd8(kMenu + kClosing)) g_area = -1;  // too late
     if (rd8(kMenu + kClosing) || rd8(kMenu + kOpening) || int32_t(rd32(kWait)) > 0) return IE_HOOK_CONTINUE;
     if (g_area >= kFieldMenuArea) {
         if ((rd16(kRepeated) | c.r[0]) & kUpDown) return IE_HOOK_CONTINUE;  // the cursor moves first, without looking at A
@@ -265,6 +266,8 @@ std::string word(uint32_t number) {
     size_t size = 0;
     if (!in_ram(at & ~3u)) return {};
     while (size < sizeof letters && (letters[size] = rd8(at + uint32_t(size))) != 0) size++;
+    // IE2 writes « multi 1 » among names that all have their capital.
+    if (size && letters[0] >= 'a' && letters[0] <= 'z') letters[0] -= 'a' - 'A';
     return game_text(letters, size);
 }
 
@@ -304,6 +307,8 @@ void field_menu_install_hooks() {
     }
 }
 
+bool field_menu_exists() { return true; }
+
 bool field_menu_view(FieldMenuView& out) {
     out = {};
     if (!g_on) return false;
@@ -327,6 +332,7 @@ bool field_menu_view(FieldMenuView& out) {
 void field_menu_install_hooks() {}
 void field_menu_frame(bool, bool) {}
 bool field_menu_view(FieldMenuView&) { return false; }
+bool field_menu_exists() { return false; }
 
 #endif
 

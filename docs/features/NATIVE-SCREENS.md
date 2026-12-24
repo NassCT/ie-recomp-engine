@@ -1,7 +1,8 @@
 # Native screens
 
 A screen of the game drawn as **one page of the window**, at its real resolution, instead of two enlarged 256 × 192
-pictures: the team's **Players**, **Items**, **Equipment** and **Formation** screens of IE1 and IE2 (European cartridges).
+pictures: the team's **Players**, **Items**, **Equipment**, **Techniques** and **Formation** screens, the **players
+index** and the **blog** of IE1 and IE2, the **tournament** of IE1, and the **records** and the **index of techniques** of IE2 (European cartridges).
 
 Off by default: Pause › Display › Advanced › « New screens (test) », at once and without a restart (`native_screens` under
 `[video]` in the game's settings file). A game that has no page yet shows the row greyed, with the reason. The environment
@@ -57,8 +58,7 @@ captures of the bot and the tests (`shot`, `NTR_SCREENSHOT`, F8) show the page, 
 without one (`drive.py` without `NTR_WINDOW=1`), a capture still holds the DS screens, and the log says that a page was
 open.
 
-Still the DS's: Techniques (opened from Options, it comes back to the page). The DS
-"Players" screen also stays when the game opens it for another use (choose a player...), on the phone layout and online.
+The DS "Players" screen stays when the game opens it for another use (choose a player...), on the phone layout and online.
 Tried on French IE1, English IE1 and French Firestorm. The other European cartridges run the same code at places that are
 known (below), but nobody has played these screens on them yet, nor on Blizzard. The Japanese cartridge keeps its screens.
 
@@ -88,12 +88,29 @@ the field, at the window's resolution, and the small screen goes away:
   are short. A block also has « Let it through » (the game's back button);
 - after a command that asks for it: the power of the shot (left and right, or a click), back and OK.
 
+- at the **placement** before a kick and at the **time-out**: the score, the map and ours who are tired as in play, what the
+  game says under the score (red when the match cannot start yet: nobody near the ball, someone too close to it, or in the penalty
+  area), the name and the element of everyone under his feet, ours on blue and theirs on red, in the place of the DS's
+  banners of the rivals, the two buttons (« Formation » is the DS's « Menu »: it opens the Formation page) and what the
+  other keys do. A player held, with R or the stylus, has a yellow name and his card.
+
+From one screen of a match to the next the picture fades while the game loads: the score stays meanwhile (`view_between`).
+
 The colours, corners and plates are those of `runtime/ui/theme.h`; an element is always its icon.
+
+**The columns beside the DS's picture** (widescreen) show the field, but the game drew nobody there: it asks one routine
+whether something is on the bottom screen before it draws it (IE1 `ov015:0x021313B4`, IE2 `ov015:0x021321B4`). A hook widens its
+answer by the columns shown, whether the display is on or not: the players there, their shadows and the ball are drawn, and
+the arrow at the edge is only for those further out.
 
 The match itself is the game's: the display reads its memory each picture and writes nothing. The direction, A, B or a
 click choose, and the game's own button is then pressed, on its page of techniques if need be (`button_play.cpp`). What
-the DS does not tell is not shown: the rival's command, the odds, a result before its scene. Goals, penalties and half time
+the DS does not tell is not shown: the rival's command, the odds, a result before its scene. Goals, penalties, half time and the statistics
 stay the DS's, as does everything online or in a goal's replay. The DS's band of crests and advantages is left out during a choice: the plates have it.
+
+The placement is another screen (class `0x0216A600` in IE1, `0x0216D7E0` in IE2; +8 its state: 7 the view of the two teams, 9
+free; +0x14 the player held), and so is the time-out (`0x02168CD0`, `0x0216BC90`; 7 free). Their texts are pictures, told by their
+numbers in the bottom screen's layout (0x11 to 0x13 the three reasons).
 
 `native_match.cpp` reads, `match_choice.h` knows the states, `match_hud.h` draws with the pages' kit, `match_plan.h`
 places. With a window, `shot` and the tests' BMPs show the display over the field.
@@ -129,9 +146,9 @@ checksums) and a counter of the field at the end of the tables.
 `tools/bot/players_page.py` is the short check, half a minute: the page opens in the place of the DS screen, its sounds
 are found, B goes back to the menu; pictures of both.
 
-## Items, Equipment and Formation
+## Items, Equipment, Techniques and Formation
 
-Their DS screens (overlays 44, 41 and 42 in IE1, 49, 46 and 47 in IE2) do not run. The pages read the bag, the roster and the club's formations in the
+Their DS screens (overlays 44, 41, 48 and 42 in IE1, 49, 46, 53 and 47 in IE2) do not run. The pages read the bag, the roster and the club's formations in the
 game's memory, and change them with the game's own library, so its rules stay: who can take what, the two accessories
 never of the same kind, the gloves of the whole team, the places the story locks.
 
@@ -139,6 +156,7 @@ never of the same kind, the gloves of the whole team, the places the story locks
 |---|---|---|---|
 | **Items** | the bag by group, the whole team and what the chosen item would give back to each | click an item, then a player; right click: its menu | A chooses then gives, L and R the tabs, Y the menu (throw away one, other screens) |
 | **Equipment** | the team, what the chosen player wears, their stats and what each thing would change | click a player, a place, a thing to put it on | L and R the player, up and down the place, A the list then puts on, Y the menu (take off, other screens) |
+| **Techniques** | the team, the chosen player's six techniques (kind, element, cost, level, partners' faces), and the manuals of the bag, greyed with the reason when this player cannot learn one | click a manual to learn it; click a technique done by several, then its partners | L and R the player, A the partners, Y the menu (learn, other screens), X the other form of the few who have two |
 | **Formation** | the pitch and the plates of Players, the bench, the strength of the three lines, and the club's formations; one looked at shows on the pitch, with each player's way and what it does to the lines | drag a player onto another; click a formation | A carries and puts down, X the formations, Y the menu (key player, other screens) |
 
 A player with two forms (IE2's Shawn) changes between them with L or R on the Formation page, as on the DS.
@@ -155,8 +173,83 @@ chapters 4 and 10, no difference. Left out: what differs without a page too (abo
 at tables+0xBC0, a file that only the DS screen opens (in IE2 two more files), and IE2's plain boots, which no list shows:
 its DS screen adds a pair to the bag each time it opens.
 
+**Learning** follows the cartridge: a manual is used up, its technique takes the fifth place, then the sixth, then the
+place of one of the two, never one of the player's own four. The page always asks, and when a technique would be lost the
+answer is "No" until chosen. **Partners** are kept as soon as they are chosen, where the DS screen waits for its "OK"; as
+there, nothing is kept while one of the two no longer fits. `tools/bot/technique_compare.py` compares the two screens: 494
+states of chapters 4, 6 and 10, no difference. Left out: with nobody chosen, the DS screen's "OK" forgets a partner who has
+left the club; the page leaves them.
+
 Each page has the same parts as Players: `items_rules.h`, `native_items.cpp`, `native_items.h` and `items_page.h`, and
-the same names for `equipment` and `formation`; `runtime/ui/page_parts.h` has what they draw alike.
+the same names for `equipment`, `techniques` and `formation`; `runtime/ui/page_parts.h` has what they draw alike.
+
+## The players index
+
+"Infos", "Index" of the menu (overlays 37 and 78 in IE1, 42 and 85 in IE2). The DS screen asks for a list, then a letter
+or a team, then shows ten names at a time; the page shows everything at once: the tabs (Raimon, the rival teams, and in
+IE2 the places), the letters or the teams on the left, the faces, and what is known of the chosen player below.
+
+| To | Mouse and keyboard | Buttons of the DS |
+|---|---|---|
+| choose a player | click | the arrows |
+| go to a letter, a team, a place | click | left of the grid, then up and down |
+| change the tab | click | L and R |
+| see only the new ones | the last line | Y |
+| search a name | Ctrl+F, or the field | X, then the keyboard |
+
+What it says is what the cartridge says. Read in its code: `usearch.dat` lists the players (0x2A who, 0x2E the place,
+0x30 the team, 0x31 bit 1 "listed", bits 2 and 3 "only once unlocked", which the game's own routine answers), `BinderData`
+the order of the teams, `team.pkb` their name and shirt, `unitbase.dat` and `.STR` the player's sheet. One bit a player
+says who was met, who joined, who is new; a "new" mark goes away when the player is looked at. A player only met: IE1
+gives the name and the face, IE2 all but the text. A team, or a place, not met yet is a "?".
+
+Two things more than the DS screen: the element (the colour behind the face) and the position are shown for anyone met.
+One less: the player in 3D.
+
+Its parts: `index_rules.h`, `native_index.cpp`, `native_index.h` and `index_page.h`.
+
+## The blog
+
+"Infos", "Blog" of the menu (overlays 17 and 68 in IE1, 17 and 73 in IE2). The DS screen shows four titles, then one post
+on another screen; the page has the titles on the left and the post under the cursor on the right, with its comment. A or
+Y goes to the next post not read, and the page opens on the first of them, else on the latest.
+
+Four bytes a post at the end of the save's profile: its number, what is known of it (bit 0 not read yet, bit 1 its
+comment is shown), whom it is about. The texts are `blogpost.dat` and `blogres.dat`. IE1 skips the numbers its French
+version left as drafts. A post is read as soon as the page shows it: the DS screen waits for a line to be chosen.
+
+Its parts: `blog_rules.h`, `native_blog.cpp`, `native_blog.h` and `blog_page.h`.
+
+## The records (IE2)
+
+"Infos", "Records" (overlay 21). The totals, the best scorers and the most used, on one page. The game counts, with the
+routine its own screen calls (0x02085438). The DS label "Nombre de joueurs restant à recruter" is a mistake of the French
+text: the number is that of the players recruited so far, and the page says so.
+
+Its parts: `native_records.cpp`, `native_records.h` and `records_page.h`. Nothing is chosen there, so it has no rules file.
+
+## The index of techniques (IE2)
+
+"Infos", "Index Tech." (overlays 23 and 79). A tab a kind (L and R), three sorts (Y: TP, name, element), and on the right
+the technique under the cursor with who knows it; A shows the next ones when they are more than ten. A technique never
+seen is "?????", as on the DS screen, and each tab opens on the first known one.
+
+`sp_binder.dat` has 268 lines of 12 bytes after a count: the technique, the manual that teaches it, its place in the three
+sorts, where its text starts in `sp_binder.STR`. One bit a technique, at 0x1240 of the save's profile, says it is known.
+As the DS screen does when it opens, the page marks those of the club's players and of the manuals in the bag. A player
+with two forms counts for both: the page turns each one to the other form, reads it, and turns them back.
+
+Its parts: `binder_rules.h`, `native_binder.cpp`, `native_binder.h` and `binder_page.h`.
+
+## The tournament (IE1)
+
+`native_bracket.cpp`, scene 0x6F, on the first screen only: the other one keeps the field's status (`Page::alone`, and
+`page_open` asks nothing of it). The cartridge's screen (overlay 51) shows one ready-made picture, `tn03` to `tn12`, by
+the story's variable 0x17, taken as 3 below 3. There is no list of the matches anywhere: what the ten pictures say is
+written in the page. 3 to 6 are the qualifiers' four rounds, 7 to 10 the national tournament's, 11 the qualifiers won.
+`tn12` shows matches the story does not have: the DS screen stays for it. The page writes nothing. Three
+teams have another name in English; the Spanish and Italian pictures have not been seen, so those cartridges keep the DS
+screen.
 
 ## The parts
 
@@ -207,12 +300,11 @@ overlay each entry of the field menu loads, and its size (overlays 94, 97 and 86
 | **Players** (done) | 34 | 36.5 KB | 1 | | |
 | Items (done) | 49 | 20.2 KB | 0.55 | | |
 | Equipment (done) | 46 | 27.4 KB | 0.75 | | |
-| Player index | 42 | 33.2 KB | 0.9 | list, portraits, sheet | searches by letter and by place |
-| Techniques | 53 | 40.1 KB | 1.1 | tags, costs, levels | the order, what a technique does |
+| Player index (done) | 42 | 33.2 KB | 0.9 | | |
+| Techniques (done) | 53 | 40.1 KB | 1.1 | | |
 | Formation (done) | 47 | 43.5 KB | 1.2 | | |
 
-"Beside Players" is the ratio of the sizes, not a promise of hours. Techniques next: it completes the Options menu, so a
-player no longer meets a DS screen from this page.
+"Beside Players" is the ratio of the sizes, not a promise of hours.
 
 Another language of the same game costs its addresses (`NTR_BP_SHIFT` moves the main program; the overlays have to be
 checked one by one) and its letters (`game_text.h`).

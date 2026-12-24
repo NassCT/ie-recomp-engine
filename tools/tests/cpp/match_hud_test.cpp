@@ -20,6 +20,7 @@ int main() {
         check((k != nullptr) == (s == 0xB || s == 0xD || s == 0x11 || s == 0x13), "states with a choice");
         check(match_choice::shown(s) == (k || s == 4), "states with the display");
         if (k) check(k->state == s, "its own state");
+        check(!(match_choice::passing(s) && match_choice::shown(s)), "between two screens, not one of them");
     }
     check(match_choice::of_state(0xB)->type == 0 && match_choice::of_state(0x11)->type == 2, "kinds of lists");
     // One element beats one other, in a circle of four.

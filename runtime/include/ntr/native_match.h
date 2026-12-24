@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <ntr/native_team.h>
@@ -25,6 +26,8 @@ enum class MatchScene {
     Shoot,    // our player shoots
     Block,    // a rival's shot goes past our player
     Save,     // a rival's shot reaches our goalkeeper
+    Place,    // before a kick: our players can be moved
+    Timeout,  // the game waits for instructions
 };
 
 // Why a command cannot be taken now, from the game's own check.
@@ -55,11 +58,23 @@ struct MatchDot {
     bool ball = false;
 };
 
-// The two buttons a DS shows on the field: where, on the bottom screen (pixels). The stylus still presses the game's own.
+// The buttons a DS shows on the field: where, on the bottom screen (pixels). The stylus still presses the game's own.
 struct MatchButton {
-    bool shot = false;  // else the time-out
+    enum What { Timeout, Shot, Start, Continue, Menu } what = Timeout;
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    bool chosen = false;  // the cursor is on it
 };
+
+// The name of someone on the field, under him: where his feet are, on the bottom screen (pixels).
+struct MatchTag {
+    std::string name;
+    int element = 0, side = 0;
+    float x = 0, y = 0;
+    bool held = false;  // being moved
+};
+
+// Why the game does not start yet, in its own words, at the placement.
+enum class MatchPlacing { Fine, NobodyNear, TooNear, InTheArea };
 
 struct MatchView {
     MatchScene scene = MatchScene::Play;
@@ -87,6 +102,11 @@ struct MatchView {
     float seen[4] = {};
     std::vector<MatchFighter> tired;
     std::vector<MatchButton> buttons;
+    // The placement and the time-out. Not told while the story speaks over them.
+    std::vector<MatchTag> tags;
+    bool told = false, shown = false;  // `shown`: the placement begins with a view of the two teams
+    MatchPlacing placing = MatchPlacing::Fine;
+    std::vector<std::pair<const char*, const char*>> keys;  // what the other buttons do: the DS's button, the text
     float dark = 0;
     // The ball and the player who has it or the buttons move, on the bottom screen (pixels).
     bool ball_seen = false;

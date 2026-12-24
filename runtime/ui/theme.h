@@ -6,6 +6,7 @@ namespace {
 
 struct Theme {
     ImU32 ground = rgba(5, 11, 30);
+    float veil_below = 0.6f;
     float veil[3] = {0.93f, 0.70f, 0.80f};  // the ground over the game's picture: on the left, at 60 %, on the right
     ImU32 panel_top = rgba(12, 28, 72, 0.95f), panel_bottom = rgba(6, 14, 40, 0.97f);
     ImU32 plate_top = rgba(21, 44, 105), plate_bottom = rgba(10, 24, 62), edge = rgba(120, 190, 255, 0.3f);
@@ -16,6 +17,8 @@ struct Theme {
     ImU32 face_top = rgba(236, 153, 30), face_bottom = rgba(168, 92, 12);  // behind the face of who speaks
     ImU32 band = rgba(120, 190, 255, 0.1f), on_band = rgba(10, 26, 66), hover = rgba(120, 190, 255, 0.18f);
     ImU32 shadow = rgba(0, 0, 0, 0.4f);
+    ImU32 set = rgba(32, 92, 232), unset = rgba(120, 190, 255, 0.14f), level = rgba(58, 208, 255);  // of a setting: its choice, the others, a bar
+    ImU32 leave = rgba(104, 24, 36);  // what ends the game
     ImU32 light = rgba(20, 52, 140, 0.55f);  // far back on the ground, where nothing of the game shows
     ImU32 element[5] = {rgba(60, 76, 120), rgba(30, 167, 236), rgba(47, 174, 75), rgba(241, 81, 44), rgba(217, 148, 42)};  // none, wind, wood, fire, earth
     ImU32 fp = rgba(255, 210, 30), tp = rgba(61, 220, 106), gauge = rgba(255, 255, 255, 0.2f);
@@ -67,6 +70,9 @@ void theme_veil(ImDrawList* dl, ImVec2 size) {
     const ImU32 a = faded(kTheme.ground, kTheme.veil[0]), b = faded(kTheme.ground, kTheme.veil[1]), c = faded(kTheme.ground, kTheme.veil[2]);
     dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(middle, size.y), a, b, b, a);
     dl->AddRectFilledMultiColor(ImVec2(middle, 0), size, b, c, c, b);
+    // Darker below, where a dialogue of the game would still be read.
+    const ImU32 none = faded(kTheme.ground, 0), more = faded(kTheme.ground, kTheme.veil_below);
+    dl->AddRectFilledMultiColor(ImVec2(0, std::floor(size.y * 0.45f)), size, none, none, more, more);
 }
 
 }  // namespace

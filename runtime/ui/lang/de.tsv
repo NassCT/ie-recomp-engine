@@ -75,11 +75,6 @@ the .zip is damaged (	die .zip-Datei ist beschädigt (
 : unsupported .zip compression (use "Deflate" or none)	: nicht unterstützte .zip-Komprimierung (verwende „Deflate“ oder keine)
  is damaged in the .zip (CRC)	 ist in der .zip-Datei beschädigt (CRC)
 Error saving slot 	Fehler beim Speichern von Platz 
- saved	 gespeichert
- empty	 leer
-: damaged file	: beschädigte Datei
-: from another build of the game	: aus einer anderen Version des Spiels
- loaded	 geladen
 Damaged file	Beschädigte Datei
 From another build of the game or with other mods	Aus einer anderen Version des Spiels oder mit anderen Mods
 %Y-%m-%d %H:%M:%S	%d.%m.%Y %H:%M:%S
@@ -907,6 +902,11 @@ In whose place?	An wessen Stelle?
 Menu	Menü
 Objective	Ziel
 Open	Öffnen
+Game	Spiel
+Common settings	Häufige Einstellungen
+New: one screen with the game's own menu, in three tabs. Classic: the frame over the game.	Neu: ein Bildschirm mit dem Menü des Spiels, in drei Reitern. Klassisch: der Rahmen über dem Spiel.
+New	Neu
+Classic	Klassisch
 All FP	Alle FP
 All TP	Alle TP
 All FP and TP	Alle FP und TP
@@ -958,5 +958,83 @@ These numbers are our own reckoning, not the game's.	Diese Zahlen sind unsere Re
 Line-ups	Aufstellungen
 Use	Verwenden
 Players who cannot take their place: %d	Spieler, die ihren Platz nicht einnehmen können: %d
+You have not played against them yet.	Gegen sie hast du noch nicht gespielt.
+You have not met this player yet.	Diesen Spieler hast du noch nicht getroffen.
+Nobody.	Niemand.
+First year	1. Jahrgang
+Second year	2. Jahrgang
+Third year	3. Jahrgang
+Recruit this player to know more.	Nimm diesen Spieler auf, um mehr zu erfahren.
+Index	Index
+Raimon	Raimon
+Rival teams	Gegnerteams
+By place	Nach Ort
+%d players out of %d	%d von %d Spielern
+Everyone	Alle
+New ones only	Nur die Neuen
+Search	Suchen
+Football blog	Fußball-Blog
+%d post not read	%d ungelesener Beitrag
+%d posts not read	%d ungelesene Beiträge
+Nothing has been posted yet.	Noch keine Beiträge.
+Comment	Kommentar
+Next one not read	Nächster ungelesener
+Records	Rekorde
+Playing time	Spielzeit
+Friendly matches played	Freundschaftsspiele
+Challenges played	Herausforderungen
+Players recruited in all	Insgesamt angeworbene Spieler
+Players in the club	Spieler im Club
+Matches and team	Spiele und Team
+Players index	Spielerverzeichnis
+Shirts	Trikots
+Collections	Sammlungen
+Best scorers	Beste Torschützen
+%d goal	%d Tor
+%d goals	%d Tore
+Most used	Am meisten eingesetzt
+%d time	%d-mal
+%d times	%d-mal
+%d known out of %d	%d von %d bekannt
+Manuals	Lehrbücher
+Neither known by one of your players nor in one of your manuals yet.	Keiner deiner Spieler kennt sie, und du hast ihr Lehrbuch noch nicht.
+They know it	Sie kennen sie
+Sort: %s	Sortierung: %s
+More players	Weitere Spieler
 Let it through	Durchlassen
 Change form	Form wechseln
+Not learned yet	Noch nicht erlernt
+Free: a manual can teach one	Frei: Ein Lehrbuch kann eine lehren
+Already known	Schon erlernt
+Cannot learn it	Nicht erlernbar
+Nobody	Niemand
+Partners: %s	Partner: %s
+No manual in the bag.	Kein Lehrbuch in der Tasche.
+Learn	Erlernen
+Partners	Partner
+Forget	Vergessen
+Which one goes, for %s?	Welche weicht %s?
+Teach %s to %s?	%s lehren? (%s)
+Forget %s and learn %s?	%s vergessen und %s erlernen?
+Slot %d saved	Platz %d gespeichert
+Slot %d is empty	Platz %d ist leer
+Slot %d: damaged file	Platz %d: beschädigte Datei
+Slot %d: from another build of the game	Platz %d: aus einer anderen Version des Spiels
+Slot %d loaded	Platz %d geladen
+Tournament	Turnier
+National tournament	Nationales Turnier
+Qualifiers	Qualifikation
+First round	Erste Runde
+Quarter-final	Viertelfinale
+Semi-final	Halbfinale
+Final	Finale
+Winner	Sieger
+against	gegen
+Placement	Aufstellung
+Give your players instructions	Gib deinen Spielern Anweisungen
+Move your players on the field	Verschiebe deine Spieler auf dem Feld
+Place a player near the ball	Stelle einen Spieler nah an den Ball
+One of your players is too close to the ball	Einer deiner Spieler ist zu nah am Ball
+Take your players out of the penalty area	Hol deine Spieler aus dem Strafraum
+Begin	Beginnen
+This is how both teams stand	So stehen beide Teams

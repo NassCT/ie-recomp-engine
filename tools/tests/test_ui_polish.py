@@ -64,13 +64,19 @@ class HostAndUiPolishTest(unittest.TestCase):
         self.assertIn("if (g_video.integer_up_frame[place] == 0 || g_video.integer_up_frame[place] != g_clock.picture)",
                       self.host)
 
-    def test_r13_draw_toast_uses_active_viewport_and_clamps_x(self) -> None:
+    def test_r13_short_messages_are_drawn_by_the_interface(self) -> None:
+        """The debug font has no accents: the messages go through the interface's fonts, inside one of its frames
+        (a frame of their own would lose the press of a slider of the photo panel)."""
         m = re.search(r"void draw_toast\(\) \{(.*?)\n\}", self.host, re.S)
         self.assertIsNotNone(m)
-        body = m.group(1)
-        self.assertIn("SDL_GetRenderLogicalPresentation(", body)
-        self.assertIn("SDL_GetCurrentRenderOutputSize(", body)
-        self.assertIn("std::max(4.0f, lw / zoom - box.w - 4)", body)
+        self.assertIn("ui::short_message(", m.group(1))
+        self.assertNotIn("SDL_RenderDebugText", m.group(1))
+        self.assertEqual(len(re.findall(r"^ +draw_toast\(\);\n +ui::end_(?:overlay_)?frame\(", self.host, re.M)),
+                         len(re.findall(r"^ +draw_toast\(\);", self.host, re.M)))
+        ui = (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8")
+        m = re.search(r"void short_message\(.*?\n\}", ui, re.S)
+        self.assertIsNotNone(m)
+        self.assertIn("io.DisplaySize.x - (margin + pad) * 2", m.group(0))  # never wider than the window
 
     @unittest.skipUnless(_compiler(), "no C++ compiler")
     def test_r17_stylus_floor_around_zero(self) -> None:
@@ -115,7 +121,7 @@ int main() {
         self.assertIn("g_in.touching = false;", body)
 
     def test_r20_draw_dimmed_frame_respects_integer_scale(self) -> None:
-        m = re.search(r"void draw_dimmed_frame\(\) \{(.*?)\n\}", self.host, re.S)
+        m = re.search(r"void draw_dimmed_frame\(bool dim\) \{(.*?)\n\}", self.host, re.S)
         self.assertIsNotNone(m)
         body = m.group(1)
         self.assertIn("g_video.integer_scale", body)

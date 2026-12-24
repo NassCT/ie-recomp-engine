@@ -23,6 +23,9 @@ inline const Kind* of_state(uint32_t state) {
 // The display is drawn in these states; the DS's own screens stay in the others (goals, penalties, half time...).
 inline bool shown(uint32_t state) { return state == 4 || of_state(state); }
 
+// The play screen begins (0 to 2), or gives way to a duel's scene or to the time-out.
+inline bool passing(uint32_t state) { return state <= 2 || state == 5 || state == 0x66; }
+
 // 1 wind, 2 wood, 3 fire, 4 earth: wind over earth over fire over wood over wind.
 inline bool beats(int a, int b) { return a >= 1 && a <= 4 && b == (a == 1 ? 4 : a - 1); }
 

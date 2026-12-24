@@ -783,6 +783,13 @@ void test_wide_sprite_cull() {
     }
     expect(hit_l1610 && hit_r1610, "16:10 triangles render into both 26-px side margins");
 
+    // A match's own question, on the 256 columns: x to x + w in the added ones gets an x that touches them.
+    for (int m : {0, 26, 42, 96})
+        for (int x = -300; x < 500; x++) {
+            const int seen = wide_match_x(x, 32, m);
+            const bool ds = x + 32 >= 0 && x < 256, wide = x + 32 >= -m && x < 256 + m;
+            expect((seen + 32 >= 0 && seen < 256) == wide && (!ds || seen == x), "match: the added columns are on the screen");
+        }
     // 2. Pure wide_sprite_on_screen bounds: [-16 - m, 272 + m) x [-32, 224).
     expect(wide_sprite_on_screen(-16, 0, 0), "4:3 sprite min x=-16 accepted");
     expect(!wide_sprite_on_screen(-17, 0, 0), "4:3 sprite x=-17 rejected");

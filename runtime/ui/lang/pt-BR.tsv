@@ -187,11 +187,6 @@ the .zip has a password (	o .zip tem senha (
 : unsupported .zip compression (use "Deflate" or none)	: compressão do .zip não aceita (use "Deflate" ou nenhuma)
  is damaged in the .zip (CRC)	 está danificado no .zip (CRC)
 Error saving slot 	Erro ao salvar o slot 
- saved	 salvo
- empty	 vazio
-: damaged file	: arquivo danificado
-: from another build of the game	: de outra compilação do jogo
- loaded	 carregado
 Back where you left off	De volta de onde você parou
 Damaged file	Arquivo danificado
 From another build of the game or with other mods	De outra compilação do jogo ou com outros mods
@@ -990,6 +985,11 @@ In whose place?
 Menu	Menu
 Objective	Objetivo
 Open	Abrir
+Game	Jogo
+Common settings	Ajustes comuns
+New: one screen with the game's own menu, in three tabs. Classic: the frame over the game.	Novo: uma só tela com o menu do jogo, em três abas. Clássico: a moldura sobre o jogo.
+New	Novo
+Classic	Clássico
 All FP	
 All TP	
 All FP and TP	
@@ -1041,6 +1041,84 @@ These numbers are our own reckoning, not the game's.
 Line-ups	
 Use	
 Players who cannot take their place: %d	
-This game has none yet: for now, only the European versions of Inazuma Eleven 1 and 2 do.	
+You have not played against them yet.	
+You have not met this player yet.	
+Nobody.	
+First year	
+Second year	
+Third year	
+Recruit this player to know more.	
+Index	
+Raimon	
+Rival teams	
+By place	
+%d players out of %d	
+Everyone	
+New ones only	
+Search	
+Football blog	Blog de futebol
+%d post not read	%d post não lido
+%d posts not read	%d posts não lidos
+Nothing has been posted yet.	Ainda não há posts.
+Comment	Comentário
+Next one not read	Próximo não lido
+Records	Recordes
+Playing time	Tempo de jogo
+Friendly matches played	Amistosos jogados
+Challenges played	Desafios jogados
+Players recruited in all	Jogadores recrutados no total
+Players in the club	Jogadores no clube
+Matches and team	Partidas e equipe
+Players index	Índice de jogadores
+Shirts	Uniformes
+Collections	Coleções
+Best scorers	Artilheiros
+%d goal	%d gol
+%d goals	%d gols
+Most used	Mais usados
+%d time	%d vez
+%d times	%d vezes
+%d known out of %d	%d conhecidas de %d
+Manuals	Manuais
+Neither known by one of your players nor in one of your manuals yet.	Nenhum dos seus jogadores a conhece e você ainda não tem o manual.
+They know it	Quem conhece
+Sort: %s	Ordem: %s
+More players	Mais jogadores
 Let it through	
 Change form	
+Not learned yet	
+Free: a manual can teach one	
+Already known	
+Cannot learn it	
+Nobody	
+Partners: %s	
+No manual in the bag.	
+Learn	
+Partners	
+Forget	
+Which one goes, for %s?	
+Teach %s to %s?	
+Forget %s and learn %s?	
+Slot %d saved	Slot %d salvo
+Slot %d is empty	O slot %d está vazio
+Slot %d: damaged file	Slot %d: arquivo danificado
+Slot %d: from another build of the game	Slot %d: de outra compilação do jogo
+Slot %d loaded	Slot %d carregado
+Tournament	Torneio
+National tournament	Torneio nacional
+Qualifiers	Eliminatórias
+First round	Primeira fase
+Quarter-final	Quartas de final
+Semi-final	Semifinal
+Final	Final
+Winner	Vencedor
+against	contra
+This game has none yet: for now, only the European versions of Inazuma Eleven 1 and 2 do.	
+Placement	
+Give your players instructions	
+Move your players on the field	
+Place a player near the ball	
+One of your players is too close to the ball	
+Take your players out of the penalty area	
+Begin	
+This is how both teams stand	

@@ -29,7 +29,7 @@ namespace native {
 
 namespace {
 
-const Page* const kPages[] = {&kTeamPage, &kItemsPage, &kEquipmentPage, &kFormationPage};
+const Page* const kPages[] = {&kTeamPage, &kItemsPage, &kEquipmentPage, &kFormationPage, &kTechniquesPage, &kIndexPage, &kBlogPage, &kRecordsPage, &kBinderPage, &kBracketPage};
 
 // The scene manager: two stacks, one per screen (an entry per level: the scene before, now, next), the scenes' objects.
 constexpr uint32_t kSet = per_game(0x0203E04Cu, 0x0203E150u), kPush = per_game(0x0203E090u, 0x0203E194u), kPop = per_game(0x0203E0CCu, 0x0203E1D0u);
@@ -93,8 +93,7 @@ uint16_t le16(const uint8_t* p) { return uint16_t(p[0] | p[1] << 8); }
 
 // An entry of a Level-5 pack (<name>.pkh the sorted ids, <name>.pkb the data): kind 0 has offset and size, kind 3 a
 // fixed size.
-std::vector<uint8_t> packed(const char* name, uint32_t id) {
-    const std::string base = std::string("/data_iz/face2d/") + name;
+std::vector<uint8_t> packed(const std::string& base, uint32_t id) {
     const std::vector<uint8_t>&head = file((base + ".pkh").c_str()), &data = file((base + ".pkb").c_str());
     if (head.size() < 0x30) return {};
     const uint16_t kind = le16(&head[0x12]), count = le16(&head[0x16]);
@@ -219,12 +218,24 @@ int scene_asked(IeHookCall* call, void*) {
 }  // namespace
 
 const game::State& state() { return *g_state; }
+const std::vector<uint8_t>& native_file(const char* path) { return file(path); }
+std::vector<uint8_t> native_packed(const char* base, uint32_t id) { return packed(base, id); }
 uint32_t at(game::Symbol symbol) { return g_state->cartridge()[symbol]; }
+
+uint32_t scene_now() {
+    const uint32_t entry = scene_entry(0);
+    return entry ? rd32(entry + 4) & ~kOurs : 0;
+}
+
+// How many of the manager's two screens a page takes.
+uint32_t screens_of(uint32_t scene) {
+    return std::any_of(std::begin(kPages), std::end(kPages), [&](const Page* page) { return page->scene == scene && page->alone; }) ? 1 : 2;
+}
 
 bool page_open(uint32_t scene) {
     const uint32_t manager = scenes(), top = scene_entry(0), bottom = scene_entry(1);
-    return top && bottom && rd32(top + 4) == (scene | kOurs) && rd32(bottom + 4) == (scene | kOurs) && !rd32(manager + 0x80u) &&
-           !rd32(manager + 0x84u);
+    return top && bottom && rd32(top + 4) == (scene | kOurs) && !rd32(manager + 0x80u) &&
+           (screens_of(scene) == 1 || (rd32(bottom + 4) == (scene | kOurs) && !rd32(manager + 0x84u)));
 }
 
 bool page_shown(uint32_t scene) { return pages_on() && page_open(scene); }
@@ -234,9 +245,9 @@ void leave_page(const Game& game, uint32_t scene, uint32_t to) {
     g_area = -1;
     // To the rest of the game the scene that ends is the cartridge's: the field's menu asks which was the last to know
     // where its own list was.
-    const uint32_t manager = scenes();
-    for (uint32_t screen = 0; screen < 2; screen++) wr32(scene_entry(screen) + 4, scene);
-    for (uint32_t screen = 0; screen < 2; screen++) {
+    const uint32_t manager = scenes(), screens = screens_of(scene);
+    for (uint32_t screen = 0; screen < screens; screen++) wr32(scene_entry(screen) + 4, scene);
+    for (uint32_t screen = 0; screen < screens; screen++) {
         if (to) game(kSet, {manager, screen, to});
         else game(kPop, {manager, screen});
     }
@@ -260,6 +271,28 @@ std::string letters_at(uint32_t address, size_t size) {
     size = std::min(size, sizeof bytes);
     for (size_t i = 0; i < size; i++) bytes[i] = rd8(address + uint32_t(i));
     return game_text(bytes, size);
+}
+
+std::string Line::text(size_t i, size_t size) const { return game_text(at + i, size); }
+std::optional<Line> cartridge_line(const char* path, size_t size, size_t number) {
+    const std::vector<uint8_t>& f = file(path);
+    if (number >= f.size() / size) return std::nullopt;
+    return Line{&f[number * size]};
+}
+std::optional<Line> cartridge_unit(int number) { return cartridge_line("/data_iz/logic/" NTR_LANGUAGE "/unitbase.dat", kUnitLine, size_t(number)); }
+int unit_of(int uid) {
+    static const std::vector<uint16_t> by_uid = [] {
+        std::vector<uint16_t> made(0x10000);
+        for (int i = int(file("/data_iz/logic/" NTR_LANGUAGE "/unitbase.dat").size() / kUnitLine); i-- > 0;) made[size_t(cartridge_unit(i)->u16(0x42))] = uint16_t(i);
+        return made;
+    }();
+    return uid > 0 && uid < 0x10000 ? by_uid[size_t(uid)] : 0;
+}
+bool unit_player(const Line& unit, uint32_t shirt, TeamPlayer& out, bool unpack) {
+    out.uid = uint16_t(unit.u16(0x42));
+    out.name = unit.text(0x20, 16);
+    out.position = unit.u8(0x55) >> 5, out.element = unit.u8(0x5A);
+    return native_face({uint16_t(unit.u16(0x44)), uint8_t(unit.u8(0x46)), uint8_t(unit.u8(0x54)), unit.u8(0x52) == 2}, shirt, 0, out, unpack);
 }
 
 std::string item_name(uint32_t item) {
@@ -311,6 +344,40 @@ FormationPlace formation_place(uint32_t number, int place) {
     return place >= 0 && place < 16 && at + 1 < f.size() ? FormationPlace{f[at], f[at + 1]} : FormationPlace{};
 }
 
+namespace {
+
+// The record of a technique (command.dat, 28 bytes), 0: none.
+uint32_t technique_at(uint32_t id) {
+    const uint32_t table = rd32(tables() + NTR_MATCH_COMMANDS);
+    return id && id < 0x200 && valid(table) ? table + id * 28 : 0;
+}
+
+}  // namespace
+
+bool read_technique(uint32_t id, uint32_t entry, TeamTechnique& t) {
+    const std::optional<game::Technique> known = state().technique(id);
+    if (!known) return false;
+    t.name = native_text("/data_iz/logic/" NTR_LANGUAGE "/command.STR", size_t(known->line) * 32, 32);
+    t.kind = known->kind, t.element = known->element;
+    t.cost = known->cost;
+    t.blocks = known->blocks;
+    t.level = 0;
+    if (known->growth < 1 || known->growth > 3 || !entry || g_levels.entry != entry) return true;
+    for (int i = 0; i < 6; i++)
+        if (g_levels.id[i] == id) t.level = g_levels.level[i];
+    return true;
+}
+
+std::string technique_words(uint32_t id) {
+    const uint32_t at = technique_at(id);
+    return at ? native_text("/data_iz/logic/" NTR_LANGUAGE "/command.STR", size_t(rd16(at + 0x16u)) * 32, 96) : std::string();
+}
+
+Partners technique_partners(uint32_t id) {
+    const uint32_t at = technique_at(id);
+    return at ? Partners{rd8(at + 0xAu), rd8(at + 0xBu)} : Partners{};
+}
+
 void read_sheet(uint32_t entry, TeamView& v) {
     const std::optional<game::Person> who = state().person(entry);
     if (!who) return;
@@ -325,18 +392,11 @@ void read_sheet(uint32_t entry, TeamView& v) {
     for (int i = 0; i < 2; i++) v.accessories[i] = item_name(who->accessories[i]);
     v.profile = native_text("/data_iz/logic/" NTR_LANGUAGE "/unitbase.STR", size_t(who->profile) * 128, 160);
     for (int i = 0; i < 6; i++) {
-        const uint16_t id = who->techniques[i];
-        const std::optional<game::Technique> known = state().technique(id);
-        if (!known) {
+        TeamTechnique t;
+        if (!read_technique(who->techniques[i], entry, t)) {
             v.unknown += i < 4;
             continue;
         }
-        TeamTechnique t;
-        t.name = native_text("/data_iz/logic/" NTR_LANGUAGE "/command.STR", size_t(known->line) * 32, 32);
-        t.kind = known->kind;
-        t.cost = known->cost;
-        t.blocks = known->blocks;
-        if (known->growth >= 1 && known->growth <= 3 && g_levels.entry == entry && g_levels.id[i] == id) t.level = g_levels.level[i];
         v.techniques.push_back(std::move(t));
     }
 }
@@ -404,16 +464,11 @@ std::string native_text(const char* path, size_t offset, size_t size) {
     return offset < f.size() ? game_text(f.data() + offset, std::min(size, f.size() - offset)) : std::string();
 }
 
-// The shirt of the team in its colours, the head over it, as the DS sheet (overlay 86, 79 on IE1) finds them.
-bool native_portrait(uint32_t entry, PageTeam team, TeamPlayer& out, bool unpack) {
-    const game::State* game = game_state();
-    const std::optional<game::Person> who = game ? game->person(entry) : std::nullopt;
+// The shirt in its colours, the head over it, as the DS sheet (overlay 86, 79 on IE1) finds them.
+bool native::native_face(const Face& face, uint32_t shirt, uint32_t variant, TeamPlayer& out, bool unpack) {
     const uint32_t shirts = rd32(kShirts);
-    if (!who || !valid(shirts)) return false;
-    const game::Shirt worn = game->shirt(team == PageTeam::Ours ? 0 : 1);
-    uint32_t shirt = worn.line, variant = 0;
-    if (rd8(shirts + shirt * 12 + 0xAu)) variant = (worn.home ? 0u : 2u) + (who->other_shirt ? 1u : 0u);
-    if (who->girl) {
+    if (!valid(shirts)) return false;
+    if (face.girl) {
         for (uint32_t i = 0; i < 8; i++) {
             if (rd32(kGirlShirts + 4 * i) != shirt) continue;
             shirt += 4;
@@ -421,8 +476,8 @@ bool native_portrait(uint32_t entry, PageTeam team, TeamPlayer& out, bool unpack
         }
     }
     const uint32_t look = shirts + (shirt + variant) * 12;
-    const uint32_t head = who->head * 100u, colours = rd16(look + 2);
-    const uint32_t body = rd8(look) * 1000000u + rd8(look + 1) * 10000u + who->neck * 100u + who->build;
+    const uint32_t head = face.head * 100u, colours = rd16(look + 2);
+    const uint32_t body = rd8(look) * 1000000u + rd8(look + 1) * 10000u + face.neck * 100u + face.build;
     static std::unordered_map<uint64_t, std::pair<uint32_t, TeamPicture>> made;  // by head, body and colours
     const uint64_t key = uint64_t(head) << 40 ^ uint64_t(body) << 12 ^ colours;
     auto kept = made.find(key);
@@ -431,14 +486,25 @@ bool native_portrait(uint32_t entry, PageTeam team, TeamPlayer& out, bool unpack
         if (!unpack) return false;
         if (made.size() >= 128) made.clear();  // 75 MB at most; what is shown is made again
         std::vector<uint16_t> picture(size_t(kSide) * kSide);
-        lay(picture, packed("fab", body), packed("ppu", colours));
-        lay(picture, packed("fac", head), {});
+        lay(picture, packed("/data_iz/face2d/fab", body), packed("/data_iz/face2d/ppu", colours));
+        lay(picture, packed("/data_iz/face2d/fac", head), {});
         static uint32_t ids = 0;
         kept = made.emplace(key, std::pair{++ids, enlarge(picture)}).first;
     }
     out.picture_id = kept->second.first;
     out.picture = kept->second.second;
     return fresh;
+}
+
+bool native_portrait(uint32_t entry, PageTeam team, TeamPlayer& out, bool unpack) {
+    const game::State* game = game_state();
+    const std::optional<game::Person> who = game ? game->person(entry) : std::nullopt;
+    const uint32_t shirts = rd32(kShirts);
+    if (!who || !valid(shirts)) return false;
+    const game::Shirt worn = game->shirt(team == PageTeam::Ours ? 0 : 1);
+    uint32_t variant = 0;
+    if (rd8(shirts + worn.line * 12 + 0xAu)) variant = (worn.home ? 0u : 2u) + (who->other_shirt ? 1u : 0u);
+    return native_face({who->head, who->build, who->neck, who->girl}, worn.line, variant, out, unpack);
 }
 
 #else

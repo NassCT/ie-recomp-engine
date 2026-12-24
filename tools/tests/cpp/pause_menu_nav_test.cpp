@@ -13,6 +13,9 @@
 
 namespace ntr {
 void log_printf(const char*, ...) {}
+// The game's side of its screens (native_game.cpp, field_menu.cpp), not in this test.
+bool native_pages_exist() { return false; }
+int field_menu_area(const std::vector<int>&) { return 0; }
 namespace ui {
 SDL_Joystick* attach_virtual_gamepad(const std::string& type_name);
 }
@@ -162,9 +165,9 @@ int main(int argc, char** argv) {
 
     // 4. LB -> Display page: pick Widescreen 16:10 via gamepad; Left steps across same-row
     //    choices (16:10 -> Auto) and then exits to the Display sidebar tab.
-    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Display page (Display mode -> Window)
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // Vsync
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // Widescreen -> 16:10 (below Window)
+    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Display page (3D resolution)
+    for (int i = 0; i < 6; i++) h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // past the picture's settings, to Widescreen -> Auto
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);     // 16:10
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);          // select 16:10
     check(h.config.get("video", "widescreen") == "16:10", "Gamepad can pick Widescreen 16:10");
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);      // Auto (same row)
@@ -174,10 +177,8 @@ int main(int argc, char** argv) {
           "after Left from Auto, B resumes from sidebar tab");
 
     // 5. Left from Swap the screens toggle (below the wider Widescreen row) returns to tab.
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);  // Display mode
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);   // Vsync
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);   // Widescreen
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);   // Swap the screens toggle
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);  // 3D resolution
+    for (int i = 0; i < 8; i++) h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // Second window, Swap the screens
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);   // returns to Display tab
     check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::Resume,
           "Left from Swap the screens toggle returns to sidebar tab");
@@ -235,6 +236,38 @@ int main(int argc, char** argv) {
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
     check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::Resume,
           "Left from DS diagram left-column badge returns cleanly to Controls sidebar tab");
+
+    // 10. In tabs (docs/features/PAUSE-TABS.md): the menu opens on the game's tab and Resume; the page follows the cursor;
+    //     L and R change the tab, over the team's while the game cannot open its menu.
+    using ntr::ui::PauseAction;
+    h.opts.tabs = h.opts.tabs_exist = true;
+    ntr::ui::begin_frame();  // the menu closed for a frame: it opens again
+    ntr::ui::end_frame(h.renderer);
+    h.settle();
+    check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == PauseAction::Resume, "in tabs, B on Resume resumes");
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);   // Quick saves, its page at once
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);  // slot 1, Save
+    check(h.tap(SDL_GAMEPAD_BUTTON_SOUTH) == PauseAction::SaveState, "in tabs, the page of a line shows under the cursor");
+    check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == PauseAction::None, "in tabs, B in a page goes back to its line");
+    h.config.set("audio", "mute", "false");
+    ntr::ui::pause_turn_tab(1);  // the settings
+    h.settle();
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_UP);
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_UP);
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_UP);
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_UP);     // Display
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);   // Sound
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);  // its volume, 40
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    check(h.config.get("audio", "volume") == "45", "in tabs, the settings' lines lead to their pages");
+    check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == PauseAction::None, "in tabs, B in a setting goes back to its line");
+    ntr::ui::pause_turn_tab(1);
+    check(h.step() == PauseAction::None, "the team's tab is passed over while the game cannot open its menu");
+    h.settle();
+    check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == PauseAction::Resume, "and the next one is the game's, on Resume");
+    h.opts.team_exists = h.opts.team_ready = true;
+    ntr::ui::pause_turn_tab(-1);
+    check(h.step() == PauseAction::Team, "L from the game's tab asks for the game's own menu");
 
     h.shutdown();
     if (g_failed) return 1;

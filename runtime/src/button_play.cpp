@@ -139,6 +139,7 @@ constexpr uint32_t kStepCells = 0x34;  // a penalty: "Choisir la zone où tirer!
 // time-out (the hand) and the shot at the goal ("T") of open play, "Retour au match" and "Revoir" after a
 // goal, the five cells of a penalty.
 constexpr int kAreaOk = 2, kAreaBack = 3, kAreaTechniques = 4;
+constexpr int kAreaGo = 1, kAreaMenu = 2;  // the placement and the time-out: « Début » or « Continuer », « Menu »
 constexpr int kIntroInfo = 8, kIntroNext = 9;  // the teams: "Infos" and "Suite"
 constexpr uint32_t kIntroShown = 4;            // their state once the players are in place
 constexpr uint32_t kTouched = 0x4000;
@@ -178,7 +179,7 @@ struct Move {
 };
 Move g_move;
 int g_placed = -1;  // R held: the player the direction moves
-bool g_moving = false;
+bool g_moving = false, g_placing = false;  // `g_placing`: our players can be moved now
 
 // The match.
 int g_selected = -1;     // the player the buttons move (roster index), -1: the module picks
@@ -983,6 +984,7 @@ void place_input(uint16_t& buttons, uint16_t pressed, float sx, float sy, uint32
     const bool placing = rd32(obj) == at(kFrench.place_class), free = placing && rd32(obj + 8) == kPlaceFree;
     const bool quiet = !rd32(at(kFrench.busy) + 4);  // no dialogue has the screen
     const bool aimed = direction(buttons, sx, sy, dx, dy), look = buttons & kL;
+    g_placing = free && quiet;
     if (free && quiet && (buttons & kR)) {
         // R held: the direction moves one of our players, X picks another one.
         Field f;
@@ -1285,11 +1287,14 @@ int button_play_match_areas(int* out, int max) {
 
 bool button_play_field_button(int which, int out[4]) {
     Area all[kMaxAreas];
-    const Area* a = find_area(all, read_areas(all), which ? kAreaShoot : kAreaTimeout);
+    static constexpr int ids[] = {kAreaTimeout, kAreaShoot, kAreaGo, kAreaMenu};
+    const Area* a = which >= 0 && which < 4 ? find_area(all, read_areas(all), ids[which]) : nullptr;
     if (!a) return false;
     out[0] = a->x0, out[1] = a->y0, out[2] = a->x1, out[3] = a->y1;
     return true;
 }
+
+int button_play_placed() { return g_moving ? g_placed : -1; }
 
 void button_play_wait_tick() {  // a player on his way to the ball (button_play_answer), when the buttons are not on
     if (g_move.left <= 0 || g_act.kind != ButtonAct::None || !screen_of(kFrench.place_class, kFrench.place_overlay)) return;
@@ -1324,6 +1329,7 @@ int button_play_hints(ButtonHint* out, int max) {
                 break;
             }
             hint("A", g_choices_key ? "Choose" : "Continue");
+            if (!g_placing) break;
             hint("X", "Next to the ball");
             hint("Y", "Away from the ball");
             hint("R", "Move a player");
@@ -1413,6 +1419,7 @@ void button_play_take(int) {}
 bool button_play_taking() { return false; }
 int button_play_match_areas(int*, int) { return 0; }
 bool button_play_field_button(int, int*) { return false; }
+int button_play_placed() { return -1; }
 void button_play_replay(ButtonAct) {}
 void text_speed_set(int) {}
 

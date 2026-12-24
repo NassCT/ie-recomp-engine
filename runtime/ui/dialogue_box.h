@@ -140,7 +140,7 @@ void dialogue_box(Config& config, SDL_Renderer* renderer, const DialogueView& vi
     if (lit && !bound.empty()) {
         const Family family = family_of(connected_pad());
         const InputView key = input_view(bound.front(), gamepad, family);
-        draw_view(dl, badge.x - view_width(key) / 2, lo.y + U(96), key, family, kTheme.ink);
+        draw_view(dl, badge.x - view_width(key) / 2, lo.y + U(89), key, family, kTheme.ink);
     }
 
     const bool words = !view.answers.empty();

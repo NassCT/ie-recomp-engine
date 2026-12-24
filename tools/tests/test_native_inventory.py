@@ -1,9 +1,14 @@
-"""The menu's "Items", "Equipment" and "Formation" screens as pages of the window (runtime/src/native_items.cpp,
-native_equipment.cpp, native_formation.cpp, runtime/ui/items_page.h, equipment_page.h, formation_page.h, docs/features/NATIVE-SCREENS.md): compiling for every game, and their rules.
+"""The menu's "Items", "Equipment", "Formation" and "Techniques" screens and its players index as pages of the window
+(runtime/src/native_items.cpp, native_equipment.cpp, native_formation.cpp, native_techniques.cpp, native_index.cpp,
+runtime/ui/items_page.h, equipment_page.h, formation_page.h, techniques_page.h, index_page.h, docs/features/NATIVE-SCREENS.md):
+compiling for every game, and their rules.
 
 - tools/tests/cpp/items_rules_test.cpp: who can take what, the order of the players, the buttons (items_rules.h).
 - tools/tests/cpp/equipment_rules_test.cpp: what each place takes, what comes off, the buttons (equipment_rules.h).
 - tools/tests/cpp/formation_rules_test.cpp: who changes place with whom, the arrows on the pitch (formation_rules.h).
+- tools/tests/cpp/techniques_rules_test.cpp: the manuals, the partners, the buttons (techniques_rules.h).
+- tools/tests/cpp/index_rules_test.cpp: who is listed, the letters and the teams, what is new, the search (index_rules.h).
+- tools/tests/cpp/blog_rules_test.cpp: the cursor, the posts not read (blog_rules.h).
 """
 import subprocess
 import sys
@@ -14,7 +19,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_native_team import ROOT, SRC, compiler
 
-PAGES = ("items", "equipment", "formation")
+PAGES = ("items", "equipment", "formation", "techniques", "index", "blog", "records", "binder", "bracket")
+NO_RULES = ("records", "bracket")  # nothing to choose there
 FLAGS = ["-std=c++20", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "runtime" / "include"), "-I", str(SRC)]
 
 
@@ -36,7 +42,7 @@ class NativeInventoryTest(unittest.TestCase):
 
     @unittest.skipUnless(compiler(), "no C++ compiler")
     def test_rules(self):
-        for page in PAGES:
+        for page in (p for p in PAGES if p not in NO_RULES):
             with self.subTest(page=page), tempfile.TemporaryDirectory() as tmp:
                 exe = Path(tmp) / "test.exe"
                 done = subprocess.run([compiler(), *FLAGS, '-DNTR_GAME_HEADER="game_ie2fr.h"',

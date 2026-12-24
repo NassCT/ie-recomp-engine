@@ -25,7 +25,7 @@ class Ie2:  # Firestorm, French
     sound_error = 0x020FA1EC  # the sound library's last error: a sound the page asks for wrongly is only silent
     save_line, formation_line = 6, 3  # of the field menu
     bag, kept, items = 0x020CA430, 0x02172C00, 0xC20  # the bag, what a page keeps, then from the tables: the items'
-    clocks = (0xC24, 0xCD4, 0xCD8, 0x11AF4)  # from the tables: files only its screens open, the frames since the start
+    clocks = (0xC24, 0xC48, 0xCD4, 0xCD8, 0x11AF4)  # from the tables: files only its screens open, the frames since the start
     menu_line = 2  # of the field menu: the inventory's screens
     places, after = 128, 0  # of the DS screen's grid, and how much nearer what follows it is
 
@@ -37,7 +37,7 @@ class Ie1:  # French
     sound_error = 0x020FA738
     save_line, formation_line = 5, 2
     bag, kept, items = 0x020CACEC, 0x0216F400, 0xBBC
-    clocks = (0xBC0, 0x11960)
+    clocks = (0xBC0, 0xBE4, 0x11960)
     menu_line = 1
     places, after = 112, 0x1384
 

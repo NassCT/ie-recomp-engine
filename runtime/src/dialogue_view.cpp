@@ -174,7 +174,11 @@ DialoguePicture enlarge(const DialoguePicture& in) {
                 for (int k = 0; k < kZoom * kZoom; k++) {
                     uint8_t* to = pixel(k);
                     const uint32_t b = cover[k], a = 256 - b, wa = a * to[3], wb = b * from[3];
-                    if (!b || !(wa + wb)) continue;
+                    if (!b) continue;
+                    if (!(wa + wb)) {  // all of it cut, towards nothing
+                        to[3] = 0;
+                        continue;
+                    }
                     for (int c = 0; c < 3; c++) to[c] = uint8_t((to[c] * wa + from[c] * wb) / (wa + wb));  // not darkened by what is not drawn
                     to[3] = uint8_t((wa + wb) / 256);
                 }
