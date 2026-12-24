@@ -19,11 +19,13 @@
 #include <ntr/native_equipment.h>
 #include <ntr/native_techniques.h>
 #include <ntr/native_formation.h>
+#include <ntr/native_prematch.h>
 #include <ntr/native_index.h>
 #include <ntr/native_blog.h>
 #include <ntr/native_records.h>
 #include <ntr/native_binder.h>
 #include <ntr/native_bracket.h>
+#include <ntr/native_shirts.h>
 #include <ntr/native_items.h>
 #include <ntr/native_team.h>
 
@@ -233,11 +235,13 @@ int items_page(Config& config, SDL_Renderer* renderer, const ItemsView& view, co
 int equipment_page(Config& config, SDL_Renderer* renderer, const EquipView& view, const PageMouse& mouse);  // "Equipment" (native_equipment.h)
 int techniques_page(Config& config, SDL_Renderer* renderer, const TechView& view, const PageMouse& mouse);  // "Techniques" (native_techniques.h)
 int formation_page(Config& config, SDL_Renderer* renderer, const FormationView& view, const PageMouse& mouse);  // "Formation" (native_formation.h)
+int prematch_page(Config& config, SDL_Renderer* renderer, const PrematchView& view, const PageMouse& mouse);  // the teams before a match (native_prematch.h)
 int index_page(Config& config, SDL_Renderer* renderer, const IndexView& view, const PageMouse& mouse);  // the players index (native_index.h)
 int blog_page(Config& config, SDL_Renderer* renderer, const BlogView& view, const PageMouse& mouse);  // the blog (native_blog.h)
 int records_page(Config& config, SDL_Renderer* renderer, const RecordsView& view, const PageMouse& mouse);  // IE2's records (native_records.h)
 int binder_page(Config& config, SDL_Renderer* renderer, const BinderView& view, const PageMouse& mouse);  // IE2's index of techniques (native_binder.h)
 int bracket_page(Config& config, SDL_Renderer* renderer, const BracketView& view, const PageMouse& mouse);  // IE1's tournament (native_bracket.h)
+int shirts_page(Config& config, SDL_Renderer* renderer, const ShirtsView& view, const PageMouse& mouse);  // the friendlies' shirt (native_shirts.h)
 // The story's dialogue (dialogue_box.h), between begin_overlay_frame and end_overlay_frame, in `area` (the renderer's
 // logical pixels). Adds where its answers are to `answers`.
 void dialogue_box(Config& config, SDL_Renderer* renderer, const DialogueView& view, const SDL_FRect& area,

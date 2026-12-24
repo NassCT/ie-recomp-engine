@@ -3969,7 +3969,7 @@ void small_screen_tick(const uint32_t* pixels, size_t count) {
         return;
     }
     static const std::string default_spot = config_default("video", "pip_spot");
-    const bool automatic =
+    bool automatic =
         g_video.overlay_spot != kCustomSpot && same_text(default_spot, kOverlaySpots[g_video.overlay_spot].name);
     small_screen::Seen seen;
     seen.empty = !g_in.dragging_small && pixels && count && small_screen::one_colour(pixels, count);
@@ -3981,17 +3981,24 @@ void small_screen_tick(const uint32_t* pixels, size_t count) {
         const small_screen::Rect big =
             beside_small(fit_rect(overlay_main_area(w, h), screen_aspect(1)), drawn(home), w, h);
         const float unit = big.h / kScreenHeight;
-        const auto under = [&](const game::State::Box& b) {  // the text there would be under the small screen
-            const small_screen::Rect at = {big.x + float(b.x0 + g_video.margin[1]) * unit, big.y + float(b.y0) * unit,
-                                           float(b.x1 - b.x0) * unit, float(b.y1 - b.y0) * unit};
+        const auto hides = [&](const small_screen::Rect& at) {  // what is there would be under the small screen
             if (at.x >= home.x + home.w || at.x + at.w <= home.x) return false;
             seen.limit = seen.limit > 0 ? std::min(seen.limit, at.y) : at.y;
             return small_screen::overlap(at, home);
+        };
+        const auto under = [&](const game::State::Box& b) {
+            return hides({big.x + float(b.x0 + g_video.margin[1]) * unit, big.y + float(b.y0) * unit, float(b.x1 - b.x0) * unit,
+                          float(b.y1 - b.y0) * unit});
         };
         const game::State::Dialogue& talk = shown.talk;
         const bool menu = shown.menu;
         if (talk.open && under(talk.text)) seen.covers = true;
         if (talk.open && talk.choosing && under(talk.answers)) seen.covers = true;
+        // Ours are elsewhere than the DS's (where they were in the last picture): never hidden, wherever the player put it.
+        if (g_dialogue.shown && talk.open && talk.choosing) {
+            for (const SDL_FRect& answer : g_dialogue.answers)
+                if (hides(plain(answer))) seen.covers = automatic = true;
+        }
         if (menu && under(kFieldMenuTotals)) seen.covers = true;
         seen.goes_on = talk.open || menu || shown.scene;
         game::State::Box commands;
@@ -6898,7 +6905,7 @@ bool page_event(const SDL_Event& ev) {
 }
 
 // What each page shows: one line per page here, in read_page and in show_page.
-using PageView = std::variant<std::monostate, TeamView, ItemsView, EquipView, TechView, FormationView, IndexView, BlogView, RecordsView, BinderView, BracketView, FieldMenuView>;
+using PageView = std::variant<std::monostate, TeamView, ItemsView, EquipView, TechView, FormationView, PrematchView, IndexView, BlogView, RecordsView, BinderView, BracketView, ShirtsView, FieldMenuView>;
 
 bool read_page(PageView& view) {
     if (native_team_view(view.emplace<TeamView>())) return true;
@@ -6906,11 +6913,13 @@ bool read_page(PageView& view) {
     if (native_equipment_view(view.emplace<EquipView>())) return true;
     if (native_techniques_view(view.emplace<TechView>())) return true;
     if (native_formation_view(view.emplace<FormationView>())) return true;
+    if (native_prematch_view(view.emplace<PrematchView>())) return true;
     if (native_index_view(view.emplace<IndexView>())) return true;
     if (native_blog_view(view.emplace<BlogView>())) return true;
     if (native_records_view(view.emplace<RecordsView>())) return true;
     if (native_binder_view(view.emplace<BinderView>())) return true;
     if (native_bracket_view(view.emplace<BracketView>())) return true;
+    if (native_shirts_view(view.emplace<ShirtsView>())) return true;
     FieldMenuView& menu = view.emplace<FieldMenuView>();
     return field_menu_view(menu) && menu.open;
 }
@@ -6923,11 +6932,17 @@ int show_page(const PageView& view) {
     if (const EquipView* worn = std::get_if<EquipView>(&view)) return ui::equipment_page(g_app.config, g_video.renderer, *worn, g_page.mouse);
     if (const TechView* known = std::get_if<TechView>(&view)) return ui::techniques_page(g_app.config, g_video.renderer, *known, g_page.mouse);
     if (const FormationView* shape = std::get_if<FormationView>(&view)) return ui::formation_page(g_app.config, g_video.renderer, *shape, g_page.mouse);
+    if (const PrematchView* teams = std::get_if<PrematchView>(&view)) return ui::prematch_page(g_app.config, g_video.renderer, *teams, g_page.mouse);
     if (const IndexView* index = std::get_if<IndexView>(&view)) return ui::index_page(g_app.config, g_video.renderer, *index, g_page.mouse);
     if (const BlogView* blog = std::get_if<BlogView>(&view)) return ui::blog_page(g_app.config, g_video.renderer, *blog, g_page.mouse);
     if (const RecordsView* records = std::get_if<RecordsView>(&view)) return ui::records_page(g_app.config, g_video.renderer, *records, g_page.mouse);
     if (const BinderView* binder = std::get_if<BinderView>(&view)) return ui::binder_page(g_app.config, g_video.renderer, *binder, g_page.mouse);
     if (const BracketView* bracket = std::get_if<BracketView>(&view)) return ui::bracket_page(g_app.config, g_video.renderer, *bracket, g_page.mouse);
+    if (const ShirtsView* shirts = std::get_if<ShirtsView>(&view)) {
+        ShirtsView shown = *shirts;
+        shown.scene = screen_source(1);
+        return ui::shirts_page(g_app.config, g_video.renderer, shown, g_page.mouse);
+    }
     return -1;
 }
 
@@ -6938,6 +6953,7 @@ bool page_view(PageView& view) {
     if (!on) g_page.mouse = {};
     g_page.shown = on;
     g_page.menu = on && std::holds_alternative<FieldMenuView>(view);
+    native_shirts_drawn(on && std::holds_alternative<ShirtsView>(view));
     const TeamView* const team = on ? std::get_if<TeamView>(&view) : nullptr;
     const IndexView* const index = on ? std::get_if<IndexView>(&view) : nullptr;
     const bool typing = (team && team->ready && team->mode == TeamMode::Typing) || (index && index->ready && index->mode == IndexMode::Typing);
@@ -7082,9 +7098,13 @@ void draw_page(const PageView& view) {
     SDL_GetRenderLogicalPresentation(g_video.renderer, &w, &h, &mode);
     SDL_SetRenderLogicalPresentation(g_video.renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
     ensure_ui();
+    // A page that shows the game's 3D player: of the DS screen, only where the 3D is (its alpha).
+    SDL_Texture* const player = std::holds_alternative<ShirtsView>(view) ? screen_source(1) : nullptr;
+    if (player) SDL_SetTextureBlendMode(player, SDL_BLENDMODE_BLEND);
     ui::begin_overlay_frame(g_video.renderer);
     int area = show_page(view);
     ui::end_overlay_frame(g_video.renderer);
+    if (player) SDL_SetTextureBlendMode(player, SDL_BLENDMODE_NONE);
     if (area >= kFieldMenuTabs && area < kFieldMenuTabs + 3) {  // not the game's
         ui::pause_open_on(ui::PauseTab(area - kFieldMenuTabs));
         g_in.want_menu = area != kFieldMenuTabs;
@@ -9493,6 +9513,7 @@ void after_savestate() {
         g_savestate_loaded = false;
         button_play_take(0);  // a command taken before the load is not pressed after it
         native_pages_forget();
+        native_prematch_forget();
         lose_page_mouse();
         g_small.restart();
         // The game jumped elsewhere: queued sound would play over it, and the recording can no
@@ -9661,12 +9682,17 @@ void bench_tick() {
     g_clock.bench_prev = now;
 }
 
-// NTR_WINDOW_SHOT: the whole window as rendered, overlays included.
+// NTR_WINDOW_SHOT: the whole window as rendered, overlays included; also what is outside the layout (a page in a 4:3 window).
 void save_window_bmp() {
+    int w = 0, h = 0;
+    SDL_RendererLogicalPresentation mode = SDL_LOGICAL_PRESENTATION_DISABLED;
+    SDL_GetRenderLogicalPresentation(g_video.renderer, &w, &h, &mode);
+    SDL_SetRenderLogicalPresentation(g_video.renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
     if (SDL_Surface* s = SDL_RenderReadPixels(g_video.renderer, nullptr)) {
         SDL_SaveBMP(s, g_auto.window_bmp_path.c_str());
         SDL_DestroySurface(s);
     }
+    SDL_SetRenderLogicalPresentation(g_video.renderer, w, h, mode);
 }
 
 // ===========================================================================================

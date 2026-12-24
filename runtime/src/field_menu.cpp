@@ -13,6 +13,7 @@
 
 #include <ntr/guest.h>
 #include <ntr/ie_mod_api.h>
+#include <ntr/native_shirts.h>
 
 #include "../game/state.h"
 #include "game.h"
@@ -232,7 +233,8 @@ int icon_before(IeHookCall* call, void*) {
 int draw_instead(IeHookCall* call, void*) {
     std::vector<std::pair<uint32_t, uint8_t>> hidden;  // the opacity of each part
     const uint32_t manager = call->args[0];
-    if (g_on && in_ram(manager) && manager == rd32(kSprites)) {
+    const bool shirts = native_shirts_open();  // that page is over the DS screen, whose words and buttons are sprites
+    if ((g_on || shirts) && in_ram(manager) && manager == rd32(kSprites)) {
         const uint32_t sprites = rd32(manager + 0x1C), last = rd32(manager + 0x20);
         const auto hide = [&](uint32_t id) {
             const uint32_t at = sprites + 0x20 * (id - 1);
@@ -245,6 +247,7 @@ int draw_instead(IeHookCall* call, void*) {
                 wr8(opacity, 0);
             }
         };
+        for (uint32_t id = 1; shirts && id <= last; id++) hide(id);
         if (bag_shown()) hide(rd16(g_bag + 6));
         if (known()) {
             hide(rd32(kMenu + kVeil));
@@ -268,7 +271,9 @@ std::string word(uint32_t number) {
     while (size < sizeof letters && (letters[size] = rd8(at + uint32_t(size))) != 0) size++;
     // IE2 writes « multi 1 » among names that all have their capital.
     if (size && letters[0] >= 'a' && letters[0] <= 'z') letters[0] -= 'a' - 'A';
-    return game_text(letters, size);
+    std::string text = game_text(letters, size);
+    if (text.starts_with("Equipement")) text.replace(0, 1, "\u00C9");  // the French cartridges leave the accent out
+    return text;
 }
 
 std::vector<FieldMenuLine> read_lines(uint32_t kind) {

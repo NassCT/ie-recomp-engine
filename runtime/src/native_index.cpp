@@ -169,9 +169,11 @@ void close_page(const Game& game, index::Page& p, const index::Facts& f) {
 
 void frame(const Game& game, const PageInput& in) {
     index::Page p = load_kept<index::Page>();
-    if (p.mark != kMark) open_page(game, p);
+    const bool opening = p.mark != kMark;
+    if (opening) open_page(game, p);
     const index::Book& book = cartridge().book;
     const index::Facts f = look();
+    if (opening) index::to_first_known(p, book, f);
     index::keep_in_range(p, book, f);
     p.frames = int16_t(std::clamp(p.frames + 1, 0, 100));
     if (p.leaving) {

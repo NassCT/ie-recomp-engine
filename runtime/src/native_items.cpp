@@ -86,6 +86,22 @@ void give(const Game& game, items::Page& p, const items::Result& r) {
     p.fresh = items::kGiftFrames;
 }
 
+// One thing after the other, as if each had been given by hand.
+void heal(const Game& game, items::Page& p, const items::Facts& f) {
+    int fp = 0, tp = 0;
+    for (const items::Step& step : items::heal_plan(f)) {
+        const uint32_t uid = f.team[step.place].uid, entry = entry_by_uid(game, uid);
+        if (!entry) continue;
+        const int fp_before = int16_t(rd16(entry + 0x94u)), tp_before = int16_t(rd16(entry + 0x96u));
+        if (game(code::kItemUse, {tables(), uid, step.item, 0})) continue;
+        game(code::kItemUsed, {tables()});
+        fp += int16_t(rd16(entry + 0x94u)) - fp_before, tp += int16_t(rd16(entry + 0x96u)) - tp_before;
+    }
+    if (!fp && !tp) return;
+    p.given_to = kItemsAll, p.given_fp = int16_t(fp), p.given_tp = int16_t(tp);
+    p.fresh = items::kGiftFrames;
+}
+
 void frame(const Game& game, const PageInput& in) {
     items::Page p = load_kept<items::Page>();
     if (p.mark != kMark) {
@@ -112,6 +128,7 @@ void frame(const Game& game, const PageInput& in) {
         if (away && r.leave != items::Leave::Back && rd8(asked() + 0x69u)) r = {items::kSoundNo};  // a lesson of the story
         if (r.give) give(game, p, r);
         else sound(game, uint32_t(r.sound));
+        if (r.heal) heal(game, p, f);
         if (r.discard) game(code::kItemDiscard, {tables(), r.discard, 1, 0});
         if (r.leave != items::Leave::No) {
             p.leave = uint8_t(r.leave);
@@ -145,7 +162,7 @@ bool native_items_view(ItemsView& v) {
     items::keep_in_range(p, f);
     v.ready = true;
     v.dark = darkness(p.frames, p.leaving);
-    v.mode = p.mode <= int(ItemsMode::Discard) ? ItemsMode(p.mode) : ItemsMode::List;
+    v.mode = p.mode <= int(ItemsMode::Heal) ? ItemsMode(p.mode) : ItemsMode::List;
     v.tab = p.tab;
     v.count = f.count, v.scroll = p.scroll, v.line = p.line;
     v.option = p.option, v.yes = p.yes != 0, v.player = p.player;
@@ -156,6 +173,25 @@ bool native_items_view(ItemsView& v) {
         v.about = item_words(item->item);
         v.usable = items::tab_of(item->kind) == kItemsToUse;
         v.can_discard = items::can_discard(*item);
+    }
+    const std::vector<items::Step> plan = p.tab == kItemsToUse ? items::heal_plan(f) : std::vector<items::Step>();
+    const bool healing = v.mode == ItemsMode::Heal;
+    items::Player healed[kItemsPlayers];
+    std::copy(std::begin(f.team), std::end(f.team), healed);
+    v.can_heal = !plan.empty();
+    if (healing) {
+        for (int i = 0; i < f.count; i++) {
+            const int used = int(std::count_if(plan.begin(), plan.end(), [&](const items::Step& s) { return s.item == f.lines[i].item; }));
+            if (!used) continue;
+            v.spent.push_back(show(f.lines[i]));
+            v.spent.back().count = used;
+        }
+        for (const items::Step& s : plan) {
+            const auto line = std::find_if(f.lines, f.lines + f.count, [&](const items::Line& l) { return l.item == s.item; });
+            items::Player& who = healed[s.place];
+            const int fp = items::gain_fp(*line, who), tp = items::gain_tp(*line, who);
+            who.fp = int16_t(who.fp + fp), who.tp = int16_t(who.tp + tp);
+        }
     }
     int unpacked = 0;
     for (int i = 0; i < kItemsPlayers; i++) {
@@ -172,6 +208,7 @@ bool native_items_view(ItemsView& v) {
             out.gain_fp = items::gain_fp(*item, who), out.gain_tp = items::gain_tp(*item, who);
             out.can = items::can_give(*item, who);
         }
+        if (healing) out.gain_fp = healed[p.order[i]].fp - who.fp, out.gain_tp = healed[p.order[i]].tp - who.tp, out.can = true;
         unpacked += native_portrait(person->entry, PageTeam::Ours, out.who, unpacked < 3);
         if (p.fresh && p.given_to == who.uid) v.given_name = out.who.name;
     }

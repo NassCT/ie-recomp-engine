@@ -11,6 +11,7 @@
 #include <type_traits>
 
 #include <ntr/native_equipment.h>
+#include <ntr/team_pitch.h>
 
 #include "team_rules.h"
 
@@ -39,6 +40,8 @@ struct Facts {
     Thing worn[kEquipSlots];
     Thing lines[kMostLines];  // of the chosen place, in the cartridge's order
     int lines_count = 0;
+    uint8_t position = 0;    // the chosen player's
+    Thing best[kEquipSlots];  // of the whole bag, better than what is worn there; 0: nothing is
 };
 
 enum class Leave : uint8_t { No, Back, Items, Techniques, Formation };
@@ -52,7 +55,7 @@ struct Page {
     int16_t line = 0, scroll = 0;
     int16_t frames = 0, leaving = 0;
     int16_t stats[kEquipStats] = {};
-    int16_t unused2 = 0;
+    uint8_t yes = 0, unused = 0;
 };
 static_assert(std::has_unique_object_representations_v<Page>);
 
@@ -61,11 +64,13 @@ struct Result {
     Leave leave = Leave::No;
     uint16_t wear = 0;       // this thing in the chosen place
     bool take_off = false;   // what is there
+    bool best = false;       // the whole of Facts::best
 };
 enum : int { kSoundOk = 1, kSoundBack = 4, kSoundMove = 8, kSoundNo = 9, kSoundWear = 0x19 };
 
 inline EquipMode mode_of(const Page& p) { return EquipMode(p.mode); }
 inline void set(Page& p, EquipMode mode) { p.mode = uint8_t(mode); }
+inline bool is_free(const Page& p) { return mode_of(p) == EquipMode::Slots || mode_of(p) == EquipMode::List; }  // nothing is asked
 
 // Whether the list of a place shows a thing: the two accessories are never of the same kind.
 inline bool fits(int slot, uint16_t item, int kind, const Thing (&worn)[kEquipSlots]) {
@@ -79,6 +84,35 @@ inline bool can_take_off(const Page& p, const Facts& f) {
     const uint16_t item = f.worn[p.slot].item;
     return item && item != kPlainBoots && item != kPlainGloves;
 }
+
+// The best a player can have on, of our own: by the reckoning of the best team (team_pitch.h), FP and TP counting little.
+// The gloves are the whole team's: for a goalkeeper, whoever stands in the goal.
+inline float value(const Thing& t, int position) {
+    if (!t.item) return 0;
+    float all = 0;  // what the position has no use for counts a little
+    for (int i = 0; i < 7; i++) all += float(t.gives[i]);
+    return team::rating(t.gives, t.kind == kGlovesKind ? 1 : position) + float(t.gives[7] + t.gives[8]) * 0.05f + all * 0.02f;
+}
+
+// A thing of the bag, against what is worn in its place and the others offered before. The two accessories keep their
+// places: one of the kind of what is there, or in a free one.
+inline void offer(Facts& f, const Thing& t) {
+    if (t.item == kPlainBoots || t.item == kPlainGloves) return;
+    int slot = -1;
+    if (t.kind == kBootsKind) slot = kBoots;
+    else if (t.kind == kGlovesKind) slot = f.keeper ? kGloves : -1;
+    else if (t.kind == kBracelet || t.kind == kPendant) {
+        const uint16_t first = f.worn[kFirst].item, second = f.worn[kSecond].item;
+        if (first && f.worn[kFirst].kind == t.kind) slot = kFirst;
+        else if (second && f.worn[kSecond].kind == t.kind) slot = kSecond;
+        else if (!first && !second) slot = t.kind == kBracelet ? kFirst : kSecond;
+        else slot = !first ? kFirst : !second ? kSecond : -1;
+    }
+    if (slot < 0) return;
+    const Thing& now = f.best[slot].item ? f.best[slot] : f.worn[slot];
+    if (value(t, f.position) > value(now, f.position) + 0.01f) f.best[slot] = t;
+}
+inline bool better(const Facts& f) { return std::any_of(std::begin(f.best), std::end(f.best), [](const Thing& t) { return t.item != 0; }); }
 
 inline int places(const Facts& f) { return f.keeper ? kEquipSlots : kEquipSlots - 1; }
 inline const Thing* chosen(const Page& p, const Facts& f) { return p.line >= 0 && p.line < f.lines_count ? &f.lines[p.line] : nullptr; }
@@ -95,18 +129,19 @@ inline bool keep_in_range(Page& p, const Facts& f) {
     const bool same = uid == p.uid && p.slot < places(f);
     p.uid = uid;
     most(p.slot, places(f) - 1);
-    most(p.mode, int(EquipMode::Options));
+    most(p.mode, int(EquipMode::Best));
     most(p.option, kEquipOptions - 1);
     most(p.line, f.lines_count - 1);
     most(p.scroll, f.lines_count - kEquipLines);
     if (p.line < p.scroll) p.scroll = p.line;
     if (p.line >= p.scroll + kEquipLines) p.scroll = int16_t(p.line - kEquipLines + 1);
     if (mode_of(p) == EquipMode::List && !f.lines_count) set(p, EquipMode::Slots);
+    if (mode_of(p) == EquipMode::Best && !better(f)) set(p, EquipMode::Slots);
     return same;
 }
 
 inline Result to_player(Page& p, const Facts& f, int line) {
-    if (mode_of(p) == EquipMode::Options || line < 0 || line >= f.count || f.players[line] == p.uid) return {};
+    if (!is_free(p) || line < 0 || line >= f.count || f.players[line] == p.uid) return {};
     p.uid = f.players[line];
     p.line = p.scroll = 0;
     p.fresh = 0;
@@ -153,14 +188,26 @@ inline Result take_off(Page& p, const Facts& f) {
 }
 
 inline Result options(Page& p) {
-    if (mode_of(p) == EquipMode::Options) return {};
+    if (!is_free(p)) return {};
     p.option = 0;
     set(p, EquipMode::Options);
     return {kSoundOk};
 }
 
+inline Result to_best(Page& p, const Facts& f) {
+    if (!is_free(p)) return {};
+    if (!better(f)) return {kSoundNo};
+    p.yes = 1;
+    set(p, EquipMode::Best);
+    return {kSoundOk};
+}
+
 inline Result confirm(Page& p, const Facts& f) {
     switch (mode_of(p)) {
+        case EquipMode::Best:
+            set(p, EquipMode::Slots);
+            if (!p.yes) return {kSoundBack};
+            return {.sound = kSoundWear, .best = true};
         case EquipMode::Slots: return to_list(p, f);
         case EquipMode::List: return wear(p, f);
         case EquipMode::Options:
@@ -185,6 +232,7 @@ inline Result press(Page& p, const Facts& f, uint16_t pressed, uint16_t repeated
     if (pressed & kA) return confirm(p, f);
     if (pressed & kB) return back(p);
     if (pressed & kY) return options(p);
+    if (pressed & kX) return to_best(p, f);
     const uint16_t keys = pressed | repeated;
     if (keys & (kL | kR)) return next_player(p, f, keys & kR ? 1 : -1);
     if (keys & (kUp | kDown)) {
@@ -193,10 +241,16 @@ inline Result press(Page& p, const Facts& f, uint16_t pressed, uint16_t repeated
             case EquipMode::Slots: return to_slot(p, f, (p.slot + by + places(f)) % places(f));
             case EquipMode::List: return move_line(p, f, by, (pressed & (kUp | kDown)) != 0);
             case EquipMode::Options: p.option = uint8_t((p.option + kEquipOptions + by) % kEquipOptions); return {kSoundMove};
+            case EquipMode::Best: return {};
         }
     }
     if (keys & (kLeft | kRight)) {
         const bool right = keys & kRight;
+        if (mode_of(p) == EquipMode::Best) {
+            if (bool(p.yes) == !right) return {};
+            p.yes = !right;
+            return {kSoundMove};
+        }
         if (mode_of(p) == EquipMode::Slots) return next_player(p, f, right ? 1 : -1);
         if (mode_of(p) == EquipMode::List && !right && (pressed & kLeft)) return back(p);
     }
@@ -209,7 +263,7 @@ inline bool only_over(int area) { return area >= kEquipOver && area < kEquipOver
 // The mouse on one of the page's areas (EquipArea).
 inline Result click(Page& p, const Facts& f, int area) {
     const EquipMode mode = mode_of(p);
-    const bool free = mode != EquipMode::Options;
+    const bool free = is_free(p);
     if (area >= kEquipWear && area < kEquipOver + kMostLines) {
         const bool over = area >= kEquipOver;
         const int line = area - (over ? kEquipOver : kEquipWear);
@@ -223,7 +277,7 @@ inline Result click(Page& p, const Facts& f, int area) {
     if (area >= kEquipPlayer && area < kEquipPlayer + kEquipPlayers) return to_player(p, f, area - kEquipPlayer);
     if (area >= kEquipSlot && area < kEquipSlot + kEquipSlots) return free ? to_slot(p, f, area - kEquipSlot) : Result{};
     if (area >= kEquipOption && area < kEquipOption + kEquipOptions) {
-        if (free) return {};
+        if (mode != EquipMode::Options) return {};
         p.option = uint8_t(area - kEquipOption);
         return confirm(p, f);
     }
@@ -237,6 +291,11 @@ inline Result click(Page& p, const Facts& f, int area) {
         case kEquipOk: return free ? confirm(p, f) : Result{};
         case kEquipBack: return back(p);
         case kEquipOptionsOpen: return options(p);
+        case kEquipBest: return to_best(p, f);
+        case kEquipYes: case kEquipNo:
+            if (mode != EquipMode::Best) return {};
+            p.yes = area == kEquipYes;
+            return confirm(p, f);
         default: return {};
     }
 }

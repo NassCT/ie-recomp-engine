@@ -75,7 +75,7 @@ int equipment_page(Config& config, SDL_Renderer* renderer, const EquipView& v, c
     if (mouse.inside) mouse_x = mouse.x, mouse_y = mouse.y;
     page_title(f, L("Equipment"));
     if (v.ready && v.count) {
-        const bool free = v.mode != EquipMode::Options;
+        const bool free = v.mode == EquipMode::Slots || v.mode == EquipMode::List;
         const float strip = 84 * fit, side = page_team(f, renderer, v.players, v.count, v.player, v.alone, free, kEquipPlayer, strip);
 
         const float top = strip + side + 18 * fit, bottom = f.H - 62 * fit, split = x0 + f.cw * 0.52f;
@@ -152,10 +152,21 @@ int equipment_page(Config& config, SDL_Renderer* renderer, const EquipView& v, c
         if (v.mode == EquipMode::Slots) {
             f.action("b", L("Leave"), kEquipBack, true);
             f.action("y", L("Options"), kEquipOptionsOpen, true);
+            f.action("x", L("Best equipment"), kEquipBest, v.can_best);
             f.action("a", L("Change"), kEquipOk, v.lines > 0);
         } else if (v.mode == EquipMode::List) {
             f.action("b", L("Back"), kEquipBack, true);
+            f.action("x", L("Best equipment"), kEquipBest, v.can_best);
             f.action("a", L("Put on"), kEquipOk, true);
+        } else if (v.mode == EquipMode::Best) {
+            f.action("b", L("Back"), kEquipBack, true);
+            std::snprintf(text, sizeof text, L("Put this on %s?"), who.name.c_str());
+            std::string all = text;
+            for (int i = 0; i < kEquipSlots; i++)
+                if (v.best[i].item) all += "\n" + v.best[i].name + (i == kEquipSlots - 1 ? std::string("  -  ") + L("Gloves (the whole team's)") : "");
+            const int before = g_kit.clicked;
+            kit_question(dl, all, v.yes, {.yes = kEquipYes, .no = kEquipNo}, ImVec2((lx + x1) / 2, (top + bottom) / 2), x1 - lx);
+            if ((mouse.clicked || mouse.menu) && before < 0 && g_kit.clicked < 0) g_kit.clicked = kEquipBack;
         } else {
             f.action("b", L("Back"), kEquipBack, true);
             const char* const options[kEquipOptions] = {L("Take off"), L("Items"), L("Techniques"), L("Formation")};

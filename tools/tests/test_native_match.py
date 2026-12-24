@@ -14,9 +14,21 @@ from tests.test_native_team import HOST, ROOT, SRC, compiler
 MATCH = (SRC / "native_match.cpp").read_text(encoding="utf-8")
 
 
+def runs(test: unittest.TestCase, source: str) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        exe = Path(tmp) / "test.exe"
+        done = subprocess.run([compiler(), "-std=c++20", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "runtime" / "include"),
+                               str(ROOT / "tools/tests/cpp" / source), "-o", str(exe)], capture_output=True, text=True)
+        test.assertEqual(done.returncode, 0, done.stderr)
+        run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+        test.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+
 class NativeMatch(unittest.TestCase):
     def test_wired(self):
         self.assertIn("src/native_match.cpp", (ROOT / "runtime" / "CMakeLists.txt").read_text(encoding="utf-8"))
+        self.assertIn("src/native_prematch.cpp", (ROOT / "runtime" / "CMakeLists.txt").read_text(encoding="utf-8"))
+        self.assertIn("native_prematch_install_hooks();", (SRC / "mods.cpp").read_text(encoding="utf-8"))
         self.assertIn("native_match_install_hooks();", (SRC / "mods.cpp").read_text(encoding="utf-8"))
         self.assertIn('#include "match_hud.h"', (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8"))
 
@@ -47,18 +59,16 @@ class NativeMatch(unittest.TestCase):
                 done = subprocess.run(
                     [compiler(), "-std=c++20", "-fsyntax-only", "-Wall", "-Wextra", "-Werror",
                      f'-DNTR_GAME_HEADER="game_{game}.h"', "-I", str(ROOT / "runtime" / "include"), "-I", str(SRC),
-                     str(SRC / "native_match.cpp")], capture_output=True, text=True)
+                     str(SRC / "native_match.cpp"), str(SRC / "native_prematch.cpp")], capture_output=True, text=True)
                 self.assertEqual(done.returncode, 0, done.stderr)
 
     @unittest.skipUnless(compiler(), "no C++ compiler")
     def test_logic(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            exe = Path(tmp) / "match_hud_test.exe"
-            done = subprocess.run([compiler(), "-std=c++20", "-Wall", "-Wextra", "-Werror",
-                                   str(ROOT / "tools/tests/cpp/match_hud_test.cpp"), "-o", str(exe)], capture_output=True, text=True)
-            self.assertEqual(done.returncode, 0, done.stderr)
-            run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
-            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        runs(self, "match_hud_test.cpp")
+
+    @unittest.skipUnless(compiler(), "no C++ compiler")
+    def test_who_meets_whom(self):
+        runs(self, "prematch_rules_test.cpp")
 
 
 if __name__ == "__main__":

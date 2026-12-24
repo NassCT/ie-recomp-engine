@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <string_view>
 #include <unordered_map>
 
 #include <ntr/guest.h>
@@ -307,6 +308,43 @@ std::string name_of(uint64_t picture) {
     return g_name;
 }
 
+// --- The answers -------------------------------------------------------------------------------------------------
+
+// A picture too, the same few in all the game: their words, by the picture (hash_of). « Oui / Non » is known by its place.
+struct Answers {
+    uint64_t picture;
+    std::vector<std::string> words;
+};
+const Answers kAnswers[] = {
+    {0xE47A465F4A551DF4, {"Acheter", "Vendre", "Quitter"}},                      // shdn_w06, the shops
+    {0x01E4D4F686CB8A11, {"Buy", "Sell", "Cancel"}},                             //
+    {0x18C7EA987DA56BB9, {"Solo", "Multijoueur", "Quitter"}},                    // hmd_w02 of IE1
+    {0x4434016EFAE06B9F, {"Story", "Connect", "Cancel"}},                        //
+    {0x64589CF2DDC866E3, {"Solo", "Multi 1", "Multi 2", "Multi 3", "Quitter"}},  // hmd_w02 of IE2
+    {0x10FFBF11E2BE7B45, {"Carte", "Caravane", "Retour"}},                       // gmapdn_w01
+    {0xAE8C378D1341B5F7, {"Match", "Résultats", "Retour"}},                      // jsd_w01
+    {0x1F6F95FE0915318F, {"Recrutement", "Transfert", "Quitter"}},               // mln_w04
+};
+
+std::vector<std::string> yes_and_no() {
+    const std::string_view language = NTR_LANGUAGE;
+    if (language == "en") return {"Yes", "No"};
+    if (language == "sp") return {"Sí", "No"};
+    if (language == "it") return {"Sì", "No"};
+    return {"Oui", "Non"};
+}
+
+// The words of that piece of the box, a mod's picture of it or not.
+std::vector<std::string> answers_of(const Gpu3dLifted& p) {
+    std::vector<uint8_t> rgba;
+    int w = 0, h = 0;
+    gpu3d_read_texture(p.teximage, p.palette, rgba, w, h);
+    const uint64_t id = hash_of(rgba);
+    for (const Answers& known : kAnswers)
+        if (known.picture == id) return known.words;
+    return {};
+}
+
 // --- The words ---------------------------------------------------------------------------------------------------
 
 uint32_t wide_colour(uint16_t c) {
@@ -382,6 +420,7 @@ bool dialogue_view(DialogueView& out) {
             out.beat = std::clamp((float(p.rgb[0] + p.rgb[1] + p.rgb[2]) / 3 - 16) / 15, 0.0f, 1.0f);
         }
         if (kind->second != Piece::Name && kind->second != Piece::Face && kind->second != Piece::Answers) continue;  // ours has its own
+        if (kind->second == Piece::Answers) out.answers = answers_of(p);
         Piece& piece = pieces.emplace_back();
         piece.kind = kind->second;
         piece.x0 = p.x0;
@@ -427,8 +466,9 @@ bool dialogue_view(DialogueView& out) {
     if (flags & 0x100) {
         out.answer_count = std::clamp<int>(rd8(w + kAnswerCount), 0, 8);
         out.chosen = std::clamp<int>(int8_t(rd8(w + kAnswer)), 0, std::max(0, out.answer_count - 1));
-        if (out.answer_count == 2 && rd32(w + kAnswersTexture) == rd32(w + kYesNo)) out.answers = {"Oui", "Non"};  // a picture too, the same in all the game
+        if (out.answer_count == 2 && rd32(w + kAnswersTexture) == rd32(w + kYesNo)) out.answers = yes_and_no();
     }
+    if (int(out.answers.size()) != out.answer_count) out.answers.clear();  // the game's own picture then
     return true;
 }
 

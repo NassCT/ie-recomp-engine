@@ -3,17 +3,11 @@
 
 namespace {
 
-void index_new(ImDrawList* dl, ImVec2 corner, float room) {  // the mark of who was not looked at yet, its upper right corner there
-    const char* const text = L("New");
-    const float w = text_size(g_fonts.heavy, 12, text).x + U(12), h = U(18);
-    if (w > room) {  // a small cell: a dot, as beside the letters
-        dl->AddCircleFilled(ImVec2(corner.x - U(6), corner.y + U(6)), U(6), kTheme.on_ink);
-        dl->AddCircleFilled(ImVec2(corner.x - U(6), corner.y + U(6)), U(4.5f), kTheme.on);
-        return;
-    }
-    const ImVec2 lo(corner.x - w, corner.y);
-    dl->AddRectFilled(lo, ImVec2(corner.x, corner.y + h), kTheme.on, U(5));
-    kit_text(dl, g_fonts.heavy, 12, lo.x + U(6), lo.y + h / 2, kTheme.on_ink, text, w - U(12), 0.5f);
+// The mark of who was not looked at yet, its upper right corner there: a dot, as beside the letters.
+void index_new(ImDrawList* dl, ImVec2 corner) {
+    const ImVec2 at(corner.x - U(7), corner.y + U(7));
+    dl->AddCircleFilled(at, U(7), kTheme.on_ink);
+    dl->AddCircleFilled(at, U(5.5f), kTheme.on);
 }
 
 void index_cell(ImDrawList* dl, SDL_Renderer* renderer, const IndexCell& cell, ImVec2 lo, ImVec2 hi, bool chosen, bool here, int area) {
@@ -24,7 +18,7 @@ void index_cell(ImDrawList* dl, SDL_Renderer* renderer, const IndexCell& cell, I
         page_face(dl, renderer, cell.who, ImVec2(lo.x + 1, lo.y + 1), ImVec2(hi.x - 1, hi.y - band), round, 1, ImDrawFlags_RoundCornersTop);
         dl->AddRectFilled(ImVec2(lo.x + 1, hi.y - band), ImVec2(hi.x - 1, hi.y - 1), kTheme.plate_bottom, round, ImDrawFlags_RoundCornersBottom);
         kit_text(dl, g_fonts.heavy, 15, lo.x + U(5), hi.y - band / 2, kTheme.title, cell.who.name.c_str(), hi.x - lo.x - U(10), 0.5f);
-        if (cell.fresh) index_new(dl, ImVec2(hi.x - U(4), lo.y + U(4)), hi.x - lo.x - U(8));
+        if (cell.fresh) index_new(dl, ImVec2(hi.x - U(4), lo.y + U(4)));
     } else {
         kit_text(dl, g_fonts.heavy, 26, lo.x, (lo.y + hi.y) / 2, faded(kTheme.off_ink, 0.7f), "?", hi.x - lo.x, 0.5f);
     }

@@ -15,6 +15,7 @@
 #include <ntr/common.h>
 #include <ntr/ie1_sprite_sheet.h>
 #include <ntr/ie_mod_api.h>
+#include <ntr/native_shirts.h>
 
 #include "art2d.h"
 #include "game_files.h"
@@ -53,18 +54,13 @@ int g_area = -1;              // the area clicked, for the page's next frame
 std::deque<int> g_areas;      // those after it
 const game::State* g_state = nullptr;
 
+uint32_t g_pictures = 0;      // how many were made: each one's number
+
 struct Levels {  // the techniques' levels, asked of the game in the page's frame
     uint32_t entry = 0;
     uint16_t id[6] = {};
     int level[6] = {};
 } g_levels;
-
-// Pages can be shown: asked for, hooked, and the game layer knows this cartridge.
-bool pages_on() {
-    if (!g_on || !g_ready) return false;
-    if (!g_state) g_state = game_state();
-    return g_state != nullptr;
-}
 
 uint32_t scenes() {
     if (!g_state) g_state = game_state();
@@ -177,11 +173,16 @@ TeamPicture enlarge(const std::vector<uint16_t>& in) {
 int keys_before(IeHookCall* call, void*) {
     const uint32_t manager = scenes();
     if (!manager || call->args[0] != manager || rd8(manager + 0x88u)) return IE_HOOK_CONTINUE;
+    if (native_shirts_open()) {
+        Cpu& c = *reinterpret_cast<Cpu*>(call->cpu);
+        c.r[1] = shirts_frame({c}, uint16_t(call->args[1]), std::exchange(g_area, -1));
+        return IE_HOOK_CONTINUE;
+    }
     for (const Page* page : kPages) {
         if (!page_open(page->scene)) continue;
         if (rd8(manager + 4) || rd8(manager + 5)) return IE_HOOK_CONTINUE;  // on its way to another scene
         const Game game{*reinterpret_cast<Cpu*>(call->cpu)};
-        const int area = std::exchange(g_area, -1);
+        const int area = take_page_area();
         if (pages_on()) {
             page->frame(game, {uint16_t(call->args[1]), rd16(kRepeated), area});
         } else {  // a savestate of the page, with the DS screens asked for now
@@ -217,10 +218,26 @@ int scene_asked(IeHookCall* call, void*) {
 
 }  // namespace
 
+bool pages_on() {
+    if (!g_on || !g_ready) return false;
+    if (!g_state) g_state = game_state();
+    return g_state != nullptr;
+}
+int take_page_area() { return std::exchange(g_area, -1); }
+void drop_page_areas() {
+    g_areas.clear();
+    g_area = -1;
+}
+
 const game::State& state() { return *g_state; }
 const std::vector<uint8_t>& native_file(const char* path) { return file(path); }
 std::vector<uint8_t> native_packed(const char* base, uint32_t id) { return packed(base, id); }
 uint32_t at(game::Symbol symbol) { return g_state->cartridge()[symbol]; }
+
+uint32_t scene_object_of(uint32_t screen) {
+    const uint32_t manager = scenes();
+    return manager ? rd32(manager + 0x80u + 4 * screen) : 0;
+}
 
 uint32_t scene_now() {
     const uint32_t entry = scene_entry(0);
@@ -344,6 +361,30 @@ FormationPlace formation_place(uint32_t number, int place) {
     return place >= 0 && place < 16 && at + 1 < f.size() ? FormationPlace{f[at], f[at + 1]} : FormationPlace{};
 }
 
+team::Formation pitch_shape(uint32_t number) {
+    if (const std::optional<team::Formation> f = formation(number)) return *f;
+    team::Formation f;
+    for (int i = 0; i < team::kEleven; i++) {
+        const FormationPlace at = formation_place(number, i);
+        f.x[size_t(i)] = uint8_t(at.x), f.y[size_t(i)] = uint8_t(at.y);
+        f.role[size_t(i)] = !i ? 1 : at.y >= 112 ? 2 : at.y >= 80 ? 3 : 4;
+    }
+    return f;
+}
+
+void crest(uint32_t team, TeamPlayer& out) {
+    static std::unordered_map<uint32_t, std::pair<uint32_t, TeamPicture>> made;
+    auto [kept, fresh] = made.try_emplace(team);
+    if (fresh) {
+        if (made.size() > 16) made.clear(), kept = made.try_emplace(team).first;
+        std::vector<uint16_t> picture(size_t(kSide) * kSide);
+        lay(picture, packed("/data_iz/pic2d/team/" NTR_LANGUAGE "/po_e", team), {});
+        kept->second = {++g_pictures, enlarge(picture)};
+    }
+    out.picture_id = kept->second.first;
+    out.picture = kept->second.second;
+}
+
 namespace {
 
 // The record of a technique (command.dat, 28 bytes), 0: none.
@@ -424,9 +465,9 @@ void native_page_press(int area) {
     if (g_areas.size() < 64) g_areas.push_back(area);
 }
 void native_pages_forget() {
-    g_areas.clear();
-    g_area = -1;
+    drop_page_areas();
     for (const Page* page : kPages) page->forget();
+    shirts_forget();
 }
 int native_page_clicked() {
     if (g_area >= 0 || g_areas.empty()) return -1;  // the game has not taken the last one yet
@@ -488,8 +529,7 @@ bool native::native_face(const Face& face, uint32_t shirt, uint32_t variant, Tea
         std::vector<uint16_t> picture(size_t(kSide) * kSide);
         lay(picture, packed("/data_iz/face2d/fab", body), packed("/data_iz/face2d/ppu", colours));
         lay(picture, packed("/data_iz/face2d/fac", head), {});
-        static uint32_t ids = 0;
-        kept = made.emplace(key, std::pair{++ids, enlarge(picture)}).first;
+        kept = made.emplace(key, std::pair{++g_pictures, enlarge(picture)}).first;
     }
     out.picture_id = kept->second.first;
     out.picture = kept->second.second;

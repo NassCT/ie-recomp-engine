@@ -45,21 +45,21 @@ const char* items_group(int kind) {
 void items_player(ImDrawList* dl, SDL_Renderer* renderer, const ItemsView& v, int i, ImVec2 lo, ImVec2 hi, bool free) {
     const ItemsPlayer& p = v.players[i];
     if (!p.who.uid) return;
-    const bool chosen = v.mode == ItemsMode::Who && v.player == i, off = v.usable && !p.can;
+    const bool chosen = v.mode == ItemsMode::Who && v.player == i, off = v.usable && !p.can, heal = v.mode == ItemsMode::Heal;
     const bool hover = free && v.usable && kit_zone(lo, hi, kItemsGive + i);
     const float light = off ? 0.45f : 1.0f, h = hi.y - lo.y, round = U(kTheme.round_line);
     theme_plate(dl, lo, hi, off ? Plate::Off : hover ? Plate::Hover : Plate::Normal);
     page_face(dl, renderer, p.who, ImVec2(lo.x + 1, lo.y + 1), ImVec2(lo.x + h * 1.08f, hi.y - 1), round, light);
     if (chosen) outline(dl, lo, hi, kTheme.lean, kTheme.on, U(3), -1, round);
     const float x = lo.x + h * 1.08f + U(12), right = hi.x - U(12), w = right - x;
-    const bool fp = !v.usable || v.chosen.kind != 2, tp = !v.usable || v.chosen.kind != 1, both = fp && tp;
+    const bool fp = heal || !v.usable || v.chosen.kind != 2, tp = heal || !v.usable || v.chosen.kind != 1, both = fp && tp;
     const bool tired = (fp && p.fp * 3 < p.fp_max) || (tp && p.tp * 3 < p.tp_max);
     const float name_y = lo.y + h * (both ? 0.24f : 0.32f);
     kit_text(dl, g_fonts.heavy, 17, x, name_y, faded(tired ? kTheme.less : kTheme.title, light), p.who.name.c_str(), w * 0.52f);
     if (off) kit_text(dl, g_fonts.label, 15, x + w * 0.5f, name_y, kTheme.off_ink, L("Full"), w * 0.5f, 1);
     auto line = [&](float y, int now, int most, int gain, ImU32 col, const char* label) {
         char text[24];
-        const float numbers = both ? w * 0.42f : 0;
+        const float numbers = !both ? 0 : heal || v.usable ? w * 0.58f : w * 0.42f;  // with what they get, or without
         const float ny = both ? y : name_y;
         float end = right;
         if (gain > 0) {
@@ -84,7 +84,7 @@ void items_player(ImDrawList* dl, SDL_Renderer* renderer, const ItemsView& v, in
     } else {
         line(lo.y + h * 0.70f, p.tp, p.tp_max, p.gain_tp, kTheme.tp, L("TP"));
     }
-    if (v.fresh > 0 && v.given_to == p.who.uid) dl->AddRectFilled(lo, hi, faded(kTheme.more, 0.45f * std::max(0.0f, v.fresh * 2 - 1)), round);
+    if (v.fresh > 0 && (v.given_to == p.who.uid || v.given_to == kItemsAll)) dl->AddRectFilled(lo, hi, faded(kTheme.more, 0.45f * std::max(0.0f, v.fresh * 2 - 1)), round);
 }
 
 }  // namespace
@@ -133,7 +133,7 @@ int items_page(Config& config, SDL_Renderer* renderer, const ItemsView& v, const
             char text[160], got[64];
             if (v.given_fp && v.given_tp) std::snprintf(got, sizeof got, "+%d %s, +%d %s", v.given_fp, L("FP"), v.given_tp, L("TP"));
             else std::snprintf(got, sizeof got, "+%d %s", v.given_fp ? v.given_fp : v.given_tp, v.given_fp ? L("FP") : L("TP"));
-            std::snprintf(text, sizeof text, "%s  %s", v.given_name.c_str(), got);
+            std::snprintf(text, sizeof text, "%s  %s", v.given_to == kItemsAll ? L("The whole team") : v.given_name.c_str(), got);
             const float w = (hi.x - lo.x) * 0.5f;
             kit_text(dl, g_fonts.heavy, 18, hi.x - pad - w, cy, faded(kTheme.more, std::min(1.0f, v.fresh * 4)), text, w, 1);
         }
@@ -148,6 +148,7 @@ int items_page(Config& config, SDL_Renderer* renderer, const ItemsView& v, const
         if (free) {
             f.action("b", who ? L("Back") : L("Leave"), kItemsBack, true);
             f.action("y", L("Options"), kItemsOptionsOpen, true);
+            if (v.tab == kItemsToUse) f.action("x", L("Heal the whole team"), kItemsHeal, v.can_heal);
             if (v.tab == kItemsToUse) f.action("a", who ? L("Give") : L("Choose a player"), kItemsOk, who ? v.players[v.player].can : v.usable);
         } else {
             f.action("b", L("Back"), kItemsBack, true);
@@ -162,6 +163,10 @@ int items_page(Config& config, SDL_Renderer* renderer, const ItemsView& v, const
             char text[256];
             std::snprintf(text, sizeof text, L("Throw away one %s?"), v.chosen.name.c_str());
             kit_question(dl, text, v.yes, {.yes = kItemsYes, .no = kItemsNo}, ImVec2(f.W / 2, f.H / 2), f.cw * 0.5f);
+        } else if (v.mode == ItemsMode::Heal) {
+            std::string text = L("Heal the whole team with this?");
+            for (const ItemsLine& item : v.spent) text += "\n" + item.name + "  x" + std::to_string(item.count);
+            kit_question(dl, text, v.yes, {.yes = kItemsYes, .no = kItemsNo}, middle, split - x0);
         }
         if (!free && (mouse.clicked || mouse.menu) && before < 0 && g_kit.clicked < 0) g_kit.clicked = kItemsBack;
     }

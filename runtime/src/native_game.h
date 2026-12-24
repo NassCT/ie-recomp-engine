@@ -18,6 +18,7 @@
 #include <ntr/native_team.h>
 
 #include "../game/state.h"
+#include "formations.h"
 #include "game.h"
 #include "game_address.h"
 #include "runtime.h"
@@ -96,6 +97,7 @@ constexpr uint32_t kFormationDone = per_game(0x0207C6B4u, 0x0207DD4Cu);  // (tab
 constexpr uint32_t kFormationCheck = per_game(0x021822ACu, 0x02186220u);  // (tables, side): 0: this team can play
 constexpr uint32_t kMembersBySpot = per_game(0x02182070u, 0x02185FE4u);  // (tables, side, 0): the team's list follows the places
 constexpr uint32_t kKeepsGoal = per_game(0x0207E334u, 0x0207FBC8u);
+constexpr uint32_t kGetTeam = per_game(0x0206A964u, 0x0206B704u);  // (tables, side)
 // The techniques.
 constexpr uint32_t kLoadLearning = per_game(0x01FFDBB0u, 0x01FFD81Cu);  // (tables): what the manuals ask of a player (cmd_cond.dat)
 constexpr uint32_t kDropLearning = per_game(0x01FFDCC4u, 0x01FFD930u);
@@ -107,7 +109,6 @@ constexpr uint32_t kSetPartners = per_game(0x020740CCu, 0x02074F64u);  // (table
 // IE2 only: its screen asks more of the library than IE1's.
 constexpr uint32_t kKnownTechnique = moved(0x0207180Cu);
 constexpr uint32_t kTechniqueId = moved(0x0208221Cu);
-constexpr uint32_t kGetTeam = moved(0x0206B704u);
 constexpr uint32_t kMemberList = moved(0x02084D28u);
 constexpr uint32_t kHasMember = moved(0x02081CC0u);
 constexpr uint32_t kLeadBack = moved(0x0207DDB8u);
@@ -193,6 +194,9 @@ struct FormationPlace {
 };
 FormationPlace formation_place(uint32_t number, int place);
 
+// The formation `number`, for the big pitch: one the cartridge does not name is told by where its places are.
+team::Formation pitch_shape(uint32_t number);
+
 // A hook's guest state, and a call of a routine from it: up to four arguments in registers, the rest on the stack.
 struct Game {
     Cpu& c;
@@ -222,6 +226,7 @@ void read_stats(const Game& game, uint32_t entry, int16_t (&stats)[8]);  // the 
 // Everything of a player's sheet but the stats. The techniques' levels are the game's to work out: ask_levels in the
 // page's frame, for the player shown.
 void read_sheet(uint32_t entry, TeamView& v);
+void crest(uint32_t team, TeamPlayer& out);  // the picture of a team's crest, by the number in the team's line
 void ask_levels(const Game& game, uint32_t entry);
 // A technique of the cartridge's table, at the level of the player whose levels were asked; false: none.
 bool read_technique(uint32_t id, uint32_t entry, TeamTechnique& t);
@@ -252,6 +257,14 @@ struct Page {
     bool alone = false;             // the cartridge's scene is on the first screen only: the other one keeps its own
 };
 extern const Page kTeamPage, kItemsPage, kEquipmentPage, kFormationPage, kTechniquesPage, kIndexPage, kBlogPage, kRecordsPage, kBinderPage, kBracketPage;  // native_<page>.cpp; native_game.cpp has the list
+
+bool pages_on();         // asked for, hooked, and the game layer knows this cartridge: state() can be used
+int take_page_area();    // the area clicked, for a page over a screen of the game's: -1 for none
+void drop_page_areas();  // what was clicked and not taken
+// The shirts' page is over the cartridge's scene (native_shirts.cpp): the buttons the scene gets, once a frame.
+uint16_t shirts_frame(const Game& game, uint16_t pressed, int area);
+void shirts_forget();
+uint32_t scene_object_of(uint32_t screen);  // 0: none, or it is another page's
 
 uint32_t scene_now();             // the first screen's, 0: none
 bool page_open(uint32_t scene);   // the page that replaces `scene` has the two screens, and nothing else is asked for

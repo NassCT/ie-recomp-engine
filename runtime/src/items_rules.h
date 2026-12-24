@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <iterator>
 #include <type_traits>
+#include <vector>
 
 #include <ntr/native_items.h>
 
@@ -76,6 +77,7 @@ struct Result {
     Leave leave = Leave::No;
     uint16_t give = 0, to = 0;  // this item to that player
     uint16_t discard = 0;       // one of these thrown away
+    bool heal = false;          // the whole team, as heal_plan() says
 };
 enum : int { kSoundOk = 1, kSoundBack = 4, kSoundMove = 8, kSoundNo = 9, kSoundUse = 0x15 };
 
@@ -94,6 +96,81 @@ inline int gain_tp(const Line& item, const Player& who) {
 // The game takes the item only for a gauge that is not full.
 inline bool can_give(const Line& item, const Player& who) { return who.uid && item.count && (gain_fp(item, who) || gain_tp(item, who)); }
 inline bool can_discard(const Line& item) { return item.has_price && item.count; }
+
+// The whole team at once, of our own: one thing after the other to whoever is the most tired then, until every gauge is
+// nine tenths full or nothing is left for it. What fills one gauge goes before the meals. Of those that fill what is
+// missing the smallest, but not one more than twice too large while smaller ones can do; what gives "all" only for a
+// gauge under its half. Then whatever a later thing made useless is taken back, for somebody else.
+struct Step {
+    uint16_t item = 0;
+    uint8_t place = 0;  // in the team
+};
+inline std::vector<Step> heal_plan(const Facts& f) {
+    std::vector<Step> out;
+    Player who[kItemsPlayers];
+    int left[kMostLines] = {};
+    bool given_up[kItemsPlayers][2] = {};
+    std::copy(std::begin(f.team), std::end(f.team), who);
+    for (int i = 0; i < f.count; i++) left[i] = tab_of(f.lines[i].kind) == kItemsToUse && f.lines[i].points > 0 ? f.lines[i].count : 0;
+    const auto line_of = [&](const Step& s) { return std::find_if(f.lines, f.lines + f.count, [&](const Line& l) { return l.item == s.item; }) - f.lines; };
+    // The first thing given that changes nothing in the end, given back.
+    const auto take_back = [&] {
+        for (size_t i = 0; i < out.size(); i++) {
+            Player without = f.team[out[i].place];
+            for (size_t k = 0; k < out.size(); k++) {
+                if (k == i || out[k].place != out[i].place) continue;
+                const Line& item = f.lines[line_of(out[k])];
+                const int fp = gain_fp(item, without), tp = gain_tp(item, without);
+                without.fp = int16_t(without.fp + fp), without.tp = int16_t(without.tp + tp);
+            }
+            const Player& now = who[out[i].place];
+            if (without.fp != now.fp || without.tp != now.tp) continue;
+            left[line_of(out[i])]++;
+            out.erase(out.begin() + std::ptrdiff_t(i));
+            std::fill(&given_up[0][0], &given_up[0][0] + kItemsPlayers * 2, false);
+            return true;
+        }
+        return false;
+    };
+    for (int turn = 0; turn < 400; turn++) {
+        int place = -1, gauge = 0, least = 900;
+        for (int i = 0; i < kItemsPlayers; i++) {
+            const int full[2] = {who[i].fp_max, who[i].tp_max}, now[2] = {who[i].fp, who[i].tp};
+            for (int g = 0; g < 2; g++) {
+                if (!who[i].uid || given_up[i][g] || full[g] <= 0 || now[g] * 1000 / full[g] >= least) continue;
+                least = now[g] * 1000 / full[g], place = i, gauge = g;
+            }
+        }
+        if (place < 0) {
+            if (!take_back()) break;
+            continue;
+        }
+        const int missing = gauge ? who[place].tp_max - who[place].tp : who[place].fp_max - who[place].fp;
+        const bool half = least >= 500;
+        int best = -1;
+        for (const bool meal : {false, true}) {
+            if (best >= 0) break;
+            int enough = -1, most = -1;
+            for (int i = 0; i < f.count; i++) {
+                const Line& item = f.lines[i];
+                if (!left[i] || (item.kind == kMeal) != meal || !(gauge ? gives_tp(item.kind) : gives_fp(item.kind))) continue;
+                if (half && item.points >= 999) continue;
+                if (item.points >= missing && (enough < 0 || item.points < f.lines[enough].points)) enough = i;
+                if (item.points < missing && (most < 0 || item.points > f.lines[most].points)) most = i;
+            }
+            best = enough >= 0 && (most < 0 || f.lines[enough].points <= 2 * missing) ? enough : most;
+        }
+        if (best < 0) {
+            given_up[place][gauge] = true;
+            continue;
+        }
+        const int fp = gain_fp(f.lines[best], who[place]), tp = gain_tp(f.lines[best], who[place]);
+        who[place].fp = int16_t(who[place].fp + fp), who[place].tp = int16_t(who[place].tp + tp);
+        left[best]--;
+        out.push_back({f.lines[best].item, uint8_t(place)});
+    }
+    return out;
+}
 
 // The most tired first, by the gauges the item fills, those who cannot take it last. Places without a player go to the
 // end. The order stays while the item does, so that nobody moves under the hand that gives.
@@ -123,7 +200,7 @@ inline const Player& target(const Page& p, const Facts& f) { return f.team[p.ord
 // The page against what the game has now: a savestate, the last one of an item given.
 inline void keep_in_range(Page& p, const Facts& f) {
     auto most = [](auto& n, int max) { n = std::remove_reference_t<decltype(n)>(std::clamp<int>(n, 0, std::max(max, 0))); };
-    most(p.mode, int(ItemsMode::Discard));
+    most(p.mode, int(ItemsMode::Heal));
     most(p.tab, kItemsTabs - 1);
     most(p.line, f.count - 1);
     most(p.scroll, f.count - kItemsLines);
@@ -138,6 +215,7 @@ inline void keep_in_range(Page& p, const Facts& f) {
     }
     most(p.player, people(f) - 1);
     if (!item && mode_of(p) != ItemsMode::Options) set(p, ItemsMode::List);
+    if (mode_of(p) == ItemsMode::Heal && heal_plan(f).empty()) set(p, ItemsMode::List);
 }
 
 inline Result move_line(Page& p, const Facts& f, int by, bool around) {
@@ -148,7 +226,7 @@ inline Result move_line(Page& p, const Facts& f, int by, bool around) {
 }
 
 inline Result open_tab(Page& p, int tab) {
-    if (tab == p.tab || mode_of(p) == ItemsMode::Options || mode_of(p) == ItemsMode::Discard) return {};
+    if (tab == p.tab || (mode_of(p) != ItemsMode::List && mode_of(p) != ItemsMode::Who)) return {};
     p.tab = uint8_t(tab);
     std::swap(p.line, p.kept_line);
     set(p, ItemsMode::List);
@@ -175,6 +253,14 @@ inline Result options(Page& p) {
     return {kSoundOk};
 }
 
+inline Result to_heal(Page& p, const Facts& f) {
+    if (mode_of(p) != ItemsMode::List && mode_of(p) != ItemsMode::Who) return {};
+    if (p.tab != kItemsToUse || heal_plan(f).empty()) return {kSoundNo};
+    p.yes = 1;
+    set(p, ItemsMode::Heal);
+    return {kSoundOk};
+}
+
 inline Result confirm(Page& p, const Facts& f) {
     const Line* const item = chosen(p, f);
     switch (mode_of(p)) {
@@ -195,6 +281,10 @@ inline Result confirm(Page& p, const Facts& f) {
             set(p, ItemsMode::List);
             if (!p.yes || !item) return {kSoundBack};
             return {.sound = kSoundOk, .discard = item->item};
+        case ItemsMode::Heal:
+            set(p, ItemsMode::List);
+            if (!p.yes) return {kSoundBack};
+            return {.sound = kSoundUse, .heal = true};
     }
     return {};
 }
@@ -226,7 +316,7 @@ inline Result arrow(Page& p, const Facts& f, int across, int down, bool fresh) {
             if (!down) return {};
             p.option = uint8_t((p.option + kItemsOptions + down) % kItemsOptions);
             return {kSoundMove};
-        case ItemsMode::Discard:
+        case ItemsMode::Discard: case ItemsMode::Heal:
             if (!across || p.yes == (across < 0)) return {};
             p.yes = across < 0;
             return {kSoundMove};
@@ -238,6 +328,7 @@ inline Result press(Page& p, const Facts& f, uint16_t pressed, uint16_t repeated
     if (pressed & kA) return confirm(p, f);
     if (pressed & kB) return back(p);
     if (pressed & kY) return options(p);
+    if (pressed & kX) return to_heal(p, f);
     if (pressed & (kL | kR)) return open_tab(p, (p.tab + 1) % kItemsTabs);
     const uint16_t keys = pressed | repeated;
     if (keys & (kUp | kDown)) return arrow(p, f, 0, keys & kDown ? 1 : -1, (pressed & (kUp | kDown)) != 0);
@@ -281,8 +372,9 @@ inline Result click(Page& p, const Facts& f, int area) {
         case kItemsOk: return free ? confirm(p, f) : Result{};
         case kItemsBack: return back(p);
         case kItemsOptionsOpen: return options(p);
+        case kItemsHeal: return to_heal(p, f);
         case kItemsYes: case kItemsNo:
-            if (mode != ItemsMode::Discard) return {};
+            if (mode != ItemsMode::Discard && mode != ItemsMode::Heal) return {};
             p.yes = area == kItemsYes;
             return confirm(p, f);
         default: return {};

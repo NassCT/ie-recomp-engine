@@ -21,6 +21,7 @@
 
 #include <ntr/guest.h>
 #include <ntr/ie_mod_api.h>
+#include <ntr/native_prematch.h>
 
 #include "game.h"
 #include "mod_hooks.h"
@@ -1067,7 +1068,7 @@ bool button_play_input(uint16_t& buttons, bool touching, float stick_x, float st
     } else if ((obj = screen_of(kFrench.intro_class, kFrench.intro_overlay)) != 0) {
         // While the players come in (+0xC: the page shown, 0 then) the game takes A itself; not after.
         g_screen = Screen::Intro;
-        if ((pressed & (kA | kX)) && rd32(obj + 0xCu)) {
+        if ((pressed & (kA | kX)) && rd32(obj + 0xCu) && !native_prematch_open()) {
             act(ButtonAct::Press, pressed & kA ? kIntroNext : kIntroInfo);
             say(pressed & kA ? "A: Suite (the teams)" : "X: Infos (the teams)");
         }

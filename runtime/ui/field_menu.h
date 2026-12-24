@@ -12,6 +12,23 @@ const char* menu_icon(FieldMenuItem item) {
         case FieldMenuItem::Infos: return "star";
         case FieldMenuItem::System: return "gear";
         case FieldMenuItem::Save: return "save";
+        case FieldMenuItem::Items: return "bottle";
+        case FieldMenuItem::Equipment: return "boot";
+        case FieldMenuItem::Kits: return "shirt";
+        case FieldMenuItem::Match: return "pitch";
+        case FieldMenuItem::Duel: return "fist";
+        case FieldMenuItem::Multiplayer: return "globe";
+        case FieldMenuItem::Blog: return "blog";
+        case FieldMenuItem::Index: return "book";
+        case FieldMenuItem::TechniqueIndex: return "technique";
+        case FieldMenuItem::Recruitment: return "search";
+        case FieldMenuItem::Transfer: return "swap";
+        case FieldMenuItem::Records: return "star";
+        case FieldMenuItem::Status: return "info";
+        case FieldMenuItem::Results: return "globe";
+        case FieldMenuItem::Tournament: return "trophy";
+        case FieldMenuItem::Help: return "help";
+        case FieldMenuItem::Settings: return "sliders";
         default: return "";
     }
 }
@@ -76,10 +93,13 @@ float menu_under_list(ImDrawList* dl, const FieldMenuLine& of, std::vector<int> 
         path.back() = i;
         const bool hover = kit_zone(a, b, field_menu_area(path)), here = i == chosen, on = here && last;
         // The line on the way to a deeper list keeps its edge only.
-        if (on) theme_plate(dl, a, b, Plate::Chosen, kTheme.round_button);
-        else if (here) outline(dl, a, b, kTheme.lean, kTheme.on, U(2), -1, U(kTheme.round_button));
-        else if (hover) fill(dl, a, b, kTheme.lean, kTheme.hover, kTheme.hover, -1, U(kTheme.round_button));
-        kit_text(dl, g_fonts.label, 20, a.x + U(16), (a.y + b.y) / 2, on ? kTheme.on_ink : line.available ? kTheme.ink : kTheme.off_ink, line.label.c_str(), b.x - a.x - U(32));
+        theme_plate(dl, a, b, on ? Plate::Chosen : !line.available ? Plate::Off : hover ? Plate::Hover : Plate::Normal, kTheme.round_button);
+        if (here && !on) outline(dl, a, b, kTheme.lean, kTheme.on, U(2), -1, U(kTheme.round_button));
+        const char* const mark = menu_icon(line.item);
+        const float x = a.x + U(*mark ? 48.0f : 16.0f);
+        const ImU32 ink = on ? kTheme.on_ink : line.available ? kTheme.title : kTheme.off_ink;
+        if (*mark) icon(dl, mark, ImVec2(a.x + U(26), (a.y + b.y) / 2), U(22), ink, on ? kTheme.on : kTheme.plate_bottom, 0);
+        kit_text(dl, g_fonts.heavy, 19, x, (a.y + b.y) / 2, ink, line.label.c_str(), b.x - x - U(16));
     }
     return hi.y;
 }

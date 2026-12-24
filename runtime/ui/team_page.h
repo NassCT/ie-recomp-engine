@@ -439,8 +439,9 @@ void team_drag(ImDrawList* dl, SDL_Renderer* renderer, const TeamView& v, bool f
     team_outline(dl, lo, hi, kOrange, 3);
 }
 
-// The stadium at night, all drawn: the stands, then the pitch seen from the side line with our goal on the left.
-void team_stadium(ImDrawList* dl, float W, float top, float bottom, float fit) {
+// The stadium at night, all drawn: the stands, then the pitch seen from the side line with our goal on the left; `whole`:
+// as far as the rivals' goal.
+void team_stadium(ImDrawList* dl, float W, float top, float bottom, float fit, bool whole = false) {
     if (g_high_contrast) return;
     const ImU32 clear = faded(kTheme.ground, 0), stand = team_shade(kTheme.ground, kTheme.plate_top, 0.8f);
     dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(W, top), kTheme.ground, kTheme.ground, stand, stand);
@@ -461,13 +462,14 @@ void team_stadium(ImDrawList* dl, float W, float top, float bottom, float fit) {
 
     // The pitch: `along` from our goal, 0 to 1, `across` from the far line to the near one.
     const auto on = [&](float along, float across) {
-        const float left = 0.15f - 0.15f * across, right = 1.02f + 0.26f * across;
+        const float left = whole ? 0.11f - 0.08f * across : 0.15f - 0.15f * across, right = whole ? 1 - left : 1.02f + 0.26f * across;
         return ImVec2((left + along * (right - left)) * W, top + 10 * fit + across * (bottom - top - 14 * fit));
     };
     dl->PushClipRect(ImVec2(0, top), ImVec2(W, bottom), true);
     dl->AddRectFilled(ImVec2(0, top), ImVec2(W, bottom), kTheme.grass[1]);
     constexpr int kStripes = 14;
-    for (int i = -2; i < kStripes; i += 2) {
+    const float middle = whole ? 0.5f : 0.66f, end = whole ? 1 : 1.3f;
+    for (int i = -2; i < kStripes + 2; i += 2) {
         const float a = float(i) / kStripes, b = float(i + 1) / kStripes;
         const ImVec2 quad[4] = {on(a, -0.1f), on(b, -0.1f), on(b, 1.1f), on(a, 1.1f)};
         dl->AddConvexPolyFilled(quad, 4, kTheme.grass[0]);
@@ -475,35 +477,47 @@ void team_stadium(ImDrawList* dl, float W, float top, float bottom, float fit) {
     const float line = std::max(1.0f, 2 * fit);
     const auto stroke = [&](float a, float b, float c, float d) { dl->AddLine(on(a, b), on(c, d), kTheme.chalk, line); };
     const auto box = [&](float depth, float half) {
-        stroke(0, 0.5f - half, depth, 0.5f - half), stroke(depth, 0.5f - half, depth, 0.5f + half), stroke(depth, 0.5f + half, 0, 0.5f + half);
+        for (const bool far : {false, true}) {
+            if (far && !whole) break;
+            const float line_at = far ? 1.0f : 0.0f, front = far ? 1 - depth : depth;
+            stroke(line_at, 0.5f - half, front, 0.5f - half), stroke(front, 0.5f - half, front, 0.5f + half), stroke(front, 0.5f + half, line_at, 0.5f + half);
+        }
     };
-    stroke(0, 0, 1.3f, 0), stroke(0, 1, 1.3f, 1), stroke(0, 0, 0, 1), stroke(0.66f, 0, 0.66f, 1);
+    stroke(0, 0, end, 0), stroke(0, 1, end, 1), stroke(0, 0, 0, 1), stroke(middle, 0, middle, 1);
+    if (whole) stroke(1, 0, 1, 1);
     box(0.20f, 0.34f), box(0.07f, 0.17f);
     ImVec2 round[33];
-    for (int i = 0; i <= 32; i++) round[i] = on(0.66f + 0.115f * std::cos(float(i) * IM_PI / 16), 0.5f + 0.24f * std::sin(float(i) * IM_PI / 16));
+    for (int i = 0; i <= 32; i++) round[i] = on(middle + 0.115f * std::cos(float(i) * IM_PI / 16), 0.5f + 0.24f * std::sin(float(i) * IM_PI / 16));
     dl->AddPolyline(round, 33, kTheme.chalk, 0, line);
-    for (int i = 0; i <= 12; i++) {
-        const float angle = (float(i) / 12 - 0.5f) * 1.9f;
-        round[i] = on(0.14f + 0.115f * std::cos(angle), 0.5f + 0.24f * std::sin(angle));
+    for (const bool far : {false, true}) {
+        if (far && !whole) break;
+        for (int i = 0; i <= 12; i++) {
+            const float angle = (float(i) / 12 - 0.5f) * 1.9f, along = 0.14f + 0.115f * std::cos(angle);
+            round[i] = on(far ? 1 - along : along, 0.5f + 0.24f * std::sin(angle));
+        }
+        dl->PushClipRect(ImVec2(far ? 0 : on(0.20f, 0.5f).x, top), ImVec2(far ? on(0.80f, 0.5f).x : W, bottom), true);
+        dl->AddPolyline(round, 13, kTheme.chalk, 0, line);
+        dl->PopClipRect();
     }
-    dl->PushClipRect(ImVec2(on(0.20f, 0.5f).x, top), ImVec2(W, bottom), true);
-    dl->AddPolyline(round, 13, kTheme.chalk, 0, line);
-    dl->PopClipRect();
-    for (const float along : {0.135f, 0.66f}) dl->AddCircleFilled(on(along, 0.5f), 3 * fit, kTheme.chalk);
-    // Our goal and its net.
-    const ImVec2 a = on(0, 0.40f), b = on(0, 0.62f);
-    const float high = 62 * fit, deep = 34 * fit;
+    for (const float along : {0.135f, middle, whole ? 0.865f : middle}) dl->AddCircleFilled(on(along, 0.5f), 3 * fit, kTheme.chalk);
+    // The goals and their nets.
+    const float high = 62 * fit;
     const ImU32 net = rgba(255, 255, 255, 0.16f), post = rgba(228, 236, 250);
-    for (int i = 0; i <= 8; i++) {
-        const float t = float(i) / 8;
-        const ImVec2 foot(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
-        dl->AddLine(ImVec2(foot.x, foot.y - high), ImVec2(foot.x - deep, foot.y - high * 0.86f), net);
-        dl->AddLine(ImVec2(foot.x - deep, foot.y - high * 0.86f), ImVec2(foot.x - deep * 1.15f, foot.y), net);
-        const float y = high * t;
-        dl->AddLine(ImVec2(a.x - deep, a.y - y * 0.86f), ImVec2(b.x - deep, b.y - y * 0.86f), net);
+    for (const bool far : {false, true}) {
+        if (far && !whole) break;
+        const ImVec2 a = on(far, 0.40f), b = on(far, 0.62f);
+        const float deep = (far ? -34 : 34) * fit;
+        for (int i = 0; i <= 8; i++) {
+            const float t = float(i) / 8;
+            const ImVec2 foot(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+            dl->AddLine(ImVec2(foot.x, foot.y - high), ImVec2(foot.x - deep, foot.y - high * 0.86f), net);
+            dl->AddLine(ImVec2(foot.x - deep, foot.y - high * 0.86f), ImVec2(foot.x - deep * 1.15f, foot.y), net);
+            const float y = high * t;
+            dl->AddLine(ImVec2(a.x - deep, a.y - y * 0.86f), ImVec2(b.x - deep, b.y - y * 0.86f), net);
+        }
+        for (const ImVec2 foot : {a, b}) dl->AddLine(foot, ImVec2(foot.x, foot.y - high), post, 4 * fit);
+        dl->AddLine(ImVec2(a.x, a.y - high), ImVec2(b.x, b.y - high), post, 4 * fit);
     }
-    for (const ImVec2 foot : {a, b}) dl->AddLine(foot, ImVec2(foot.x, foot.y - high), post, 4 * fit);
-    dl->AddLine(ImVec2(a.x, a.y - high), ImVec2(b.x, b.y - high), post, 4 * fit);
     // Night: the light falls on the middle.
     const ImU32 night = faded(kTheme.ground, 0.55f);
     dl->AddRectFilledMultiColor(ImVec2(0, top), ImVec2(W * 0.3f, bottom), night, clear, clear, night);

@@ -87,6 +87,19 @@ void cursor() {
     CHECK(press(p, b, f, kB, 0).leave == Leave::Back);
 }
 
+void opening() {  // on the first player known, not on a "?"
+    const Book b = book();
+    Facts f = facts(b);
+    Page p;
+    std::fill(f.known.begin(), f.known.end(), uint8_t(0));
+    to_first_known(p, b, f);
+    CHECK(p.line == 0);  // nobody: the first line
+    const std::vector<int16_t> shown = list(p, b, f);
+    f.known[size_t(shown.back())] = 1;
+    to_first_known(p, b, f);
+    CHECK(chosen(p, list(p, b, f)) == shown.back());
+}
+
 void teams() {
     const Book b = book();
     const Facts f = facts(b);
@@ -179,6 +192,7 @@ void loaded() {  // whatever a savestate holds
 int main() {
     lists();
     cursor();
+    opening();
     teams();
     many_groups();
     new_only();

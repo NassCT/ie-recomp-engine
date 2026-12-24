@@ -299,7 +299,7 @@ the widescreen layout and while the bottom screen is the large one):
   other side instead, whole at 16:9 and up to 15 % smaller at 16:10; at 21:9 both already fit. These menus are 2D drawn
   with the 3D engine: `gpu3d_sides_empty` knows them by their polygons, all at the same distance and not filling both
   sides (a match is drawn that way too, but its pitch does).
-- *The player's choice wins*: a place other than the default is never left; taken with the mouse during a dialogue, it
+- *The player's choice wins*: a place other than the default is never left, except while a dialogue's answers are under it; taken with the mouse during a dialogue, it
   stays where it is put until the end of that dialogue. A change of size keeps the automatic moves.
 
 **A full page of 2D over a place** (the notices of the start, IE2's prologue panel): one opaque polygon over exactly the

@@ -149,6 +149,13 @@ inline Result to_group(Page& p, const Book& book, const Facts& f, int group) {
     return {kSoundNo};
 }
 
+// The page as it opens: on the first player known.
+inline void to_first_known(Page& p, const Book& book, const Facts& f) {
+    const std::vector<int16_t> shown = list(p, book, f);
+    const auto at = std::find_if(shown.begin(), shown.end(), [&](int16_t who) { return f.known[size_t(who)] != 0; });
+    if (at != shown.end()) p.line = int16_t(at - shown.begin()), p.scroll = int16_t(p.line / index_columns(p.tab));
+}
+
 // The group after (before) the one of the cursor that has someone to show.
 inline Result next_group(Page& p, const Book& book, const Facts& f, int by) {
     for (int to = p.group + by; to >= 0 && to < book.groups[p.tab]; to += by) {

@@ -55,18 +55,6 @@ void places_of(uint32_t number, FormSpot (&out)[kFormEleven]) {
     }
 }
 
-// The formation `number`, for the big pitch: one the cartridge does not name is told by where its places are.
-team::Formation shape_of(uint32_t number) {
-    if (const std::optional<team::Formation> f = formation(number)) return *f;
-    team::Formation f;
-    for (int i = 0; i < kFormEleven; i++) {
-        const FormationPlace at = formation_place(number, i);
-        f.x[size_t(i)] = uint8_t(at.x), f.y[size_t(i)] = uint8_t(at.y);
-        f.role[size_t(i)] = !i ? 1 : at.y >= 112 ? 2 : at.y >= 80 ? 3 : 4;
-    }
-    return f;
-}
-
 Look look() {
     Look out;
     form::Facts& f = out.f;
@@ -90,7 +78,7 @@ Look look() {
         out.shapes[f.count] = {id, it.which};
         f.shapes[f.count++] = it.which;
     }
-    form::lay(f, shape_of(current));
+    form::lay(f, pitch_shape(current));
     return out;
 }
 
@@ -233,10 +221,10 @@ bool native_formation_view(FormationView& v) {
     if (p.moved) std::copy(std::begin(p.swapped), std::end(p.swapped), v.swapped);
     v.count = f.count, v.scroll = p.scroll, v.current = f.current;
     v.line = v.mode == FormMode::Shapes ? p.line : f.current;
-    v.now = v.next = shape_of(rd16(tables() + kTeamShape));
+    v.now = v.next = pitch_shape(rd16(tables() + kTeamShape));
     if (v.line >= 0 && v.line < f.count) {
         const Shape& shape = now.shapes[v.line];
-        v.next = shape_of(shape.number);
+        v.next = pitch_shape(shape.number);
         v.changes = v.line != f.current;
         v.name = item_name(shape.item);
         v.about = item_words(shape.item);

@@ -2,7 +2,8 @@
 
 A screen of the game drawn as **one page of the window**, at its real resolution, instead of two enlarged 256 × 192
 pictures: the team's **Players**, **Items**, **Equipment**, **Techniques** and **Formation** screens, the **players
-index** and the **blog** of IE1 and IE2, the **tournament** of IE1, and the **records** and the **index of techniques** of IE2 (European cartridges).
+index**, the **blog** and the **shirts** of IE1 and IE2, the **tournament** of IE1, and the **records** and the **index of
+techniques** of IE2 (European cartridges).
 
 Off by default: Pause › Display › Advanced › « New screens (test) », at once and without a restart (`native_screens` under
 `[video]` in the game's settings file). A game that has no page yet shows the row greyed, with the reason. The environment
@@ -115,6 +116,23 @@ numbers in the bottom screen's layout (0x11 to 0x13 the three reasons).
 `native_match.cpp` reads, `match_choice.h` knows the states, `match_hud.h` draws with the pages' kit, `match_plan.h`
 places. With a window, `shot` and the tests' BMPs show the display over the field.
 
+## Before a match
+
+The DS shows three screens there: the crests, our eleven, theirs. One page has it all: both formations on one pitch at the
+places of the cartridge's own drawings, ours on the left; each player's face, name and element; a line between those who
+will meet when an element has the better of the other (green for us, red against us); what that makes; and one of these duels
+with the levels. The arrows or a click choose the duel, A plays, X opens Formation, which comes back here.
+
+**Who meets whom is our own reckoning** (`prematch_rules.h`): each of ours with the nearest rival once the two drawings face
+each other, goalkeepers apart. The game has no such list, and the players move: it is a hint, not a promise. The rest is
+read: teams, spots (+0xB7), formation and crest of each team (tables + 0x17C, 0x40 a team), levels from the game's library.
+
+The DS's screen is overlay 64 of IE1, 69 of IE2; `native_prematch.cpp` answers its keys (`0x02167194`, `0x0216A118`) and gives
+it the state it would have taken: 8 to play, 9 for Formation. In a wireless match, or while the story talks, it is the DS's.
+
+Seen in French IE1 (against Occult) and French Firestorm (against Royal Academy Redux): the page, the duels, both ways out and the
+return. In IE2 the Formation screen reached from here is still the DS's. Not seen: the other languages of the cartridges, Windows.
+
 ## The names of techniques
 
 Same switch, IE1 and IE2, every cartridge whose letters are known; also on, without it, when the player chose an HD text font
@@ -154,8 +172,8 @@ never of the same kind, the gloves of the whole team, the places the story locks
 
 | Page | What is seen at once | Mouse and keyboard | Buttons of the DS |
 |---|---|---|---|
-| **Items** | the bag by group, the whole team and what the chosen item would give back to each | click an item, then a player; right click: its menu | A chooses then gives, L and R the tabs, Y the menu (throw away one, other screens) |
-| **Equipment** | the team, what the chosen player wears, their stats and what each thing would change | click a player, a place, a thing to put it on | L and R the player, up and down the place, A the list then puts on, Y the menu (take off, other screens) |
+| **Items** | the bag by group, the whole team and what the chosen item would give back to each | click an item, then a player; right click: its menu | A chooses then gives, L and R the tabs, X heals the whole team, Y the menu (throw away one, other screens) |
+| **Equipment** | the team, what the chosen player wears, their stats and what each thing would change | click a player, a place, a thing to put it on | L and R the player, up and down the place, A the list then puts on, X the best equipment, Y the menu (take off, other screens) |
 | **Techniques** | the team, the chosen player's six techniques (kind, element, cost, level, partners' faces), and the manuals of the bag, greyed with the reason when this player cannot learn one | click a manual to learn it; click a technique done by several, then its partners | L and R the player, A the partners, Y the menu (learn, other screens), X the other form of the few who have two |
 | **Formation** | the pitch and the plates of Players, the bench, the strength of the three lines, and the club's formations; one looked at shows on the pitch, with each player's way and what it does to the lines | drag a player onto another; click a formation | A carries and puts down, X the formations, Y the menu (key player, other screens) |
 
@@ -172,6 +190,13 @@ DS screen from one savestate, and compare the bag, the roster, the team's tables
 chapters 4 and 10, no difference. Left out: what differs without a page too (above), and the pointer to `i_detail.dat`
 at tables+0xBC0, a file that only the DS screen opens (in IE2 two more files), and IE2's plain boots, which no list shows:
 its DS screen adds a pair to the bag each time it opens.
+
+**Two buttons of our own**, which the DS screens do not have; both say what they will do and ask first. "Heal the whole
+team" gives one thing after the other to whoever is the most tired then, until every gauge is nine tenths full or nothing
+is left for it: the drinks and the food before the meals, the smallest that is enough, and what gives "all" only when
+nothing smaller can do and the gauge is under its half (`heal_plan` in `items_rules.h`). "Best equipment" puts on the chosen player the best of the bag for
+their position, by the same reckoning as the best team; nothing is taken from another player, and a goalkeeper's gloves are
+the whole team's (`offer` in `equipment_rules.h`). Both go through the game's own library, one thing at a time, as by hand.
 
 **Learning** follows the cartridge: a manual is used up, its technique takes the fifth place, then the sixth, then the
 place of one of the two, never one of the player's own four. The page always asks, and when a technique would be lost the
@@ -250,6 +275,20 @@ written in the page. 3 to 6 are the qualifiers' four rounds, 7 to 10 the nationa
 `tn12` shows matches the story does not have: the DS screen stays for it. The page writes nothing. Three
 teams have another name in English; the Spanish and Italian pictures have not been seen, so those cartridges keep the DS
 screen.
+
+## The shirts
+
+`native_shirts.cpp`, « Maillot » of the Infos (IE1) or of the Inventory (IE2), scene 0x62. The one page that does not take
+the scene's place: only the cartridge's scene can draw the player in 3D, so it goes on running under the page.
+
+- **What it reads.** The scene's object, the same in both games: where it is (+0x0C), the list (+0xA4: line, how many), the
+  player (+0x15C), the shirts (+0x160), goalkeeper or not (+0x175). Worn: the team's shirt of the friendlies (+0x3A), or the
+  story's when none was chosen.
+- **What it does.** The buttons go to the scene as they are; a click becomes a button, and a click on a line calls the two
+  routines the arrows call. So what is worn, and for which matches, stays the game's.
+- **The picture.** The DS screen's texture, only where its alpha says 3D. The scene's words and buttons are sprites drawn with
+  the 3D: `field_menu.cpp` leaves them out while the page is open.
+- The same overlay asks for a shirt before a wireless match: the DS screen stays there.
 
 ## The parts
 

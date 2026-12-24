@@ -106,11 +106,13 @@ add_library(ntr-runtime STATIC
     src/native_equipment.cpp
     src/native_techniques.cpp
     src/native_formation.cpp
+    src/native_prematch.cpp
     src/native_index.cpp
     src/native_blog.cpp
     src/native_records.cpp
     src/native_binder.cpp
     src/native_bracket.cpp
+    src/native_shirts.cpp
     src/native_items.cpp
     src/native_team.cpp
     src/formations.cpp

@@ -31,6 +31,42 @@ struct PitchBox {  // where the plates' middles may be, and the size kept free a
 // shape, in the same order).
 constexpr PitchBox kArrowBox = {180, 930, 172, 392, 166, 55};
 
+// Moves the plates apart until none hides another.
+inline void spread(std::array<PitchSpot, kEleven>& out, const PitchBox& box) {
+    for (int turn = 0; turn < 400; turn++) {
+        bool moved = false;
+        for (int a = 0; a < kEleven; a++) {
+            for (int b = a + 1; b < kEleven; b++) {
+                PitchSpot &p = out[size_t(a)], &q = out[size_t(b)];
+                const float dx = q.x - p.x, dy = q.y - p.y;
+                const float ox = box.wide - std::fabs(dx), oy = box.high - std::fabs(dy);
+                if (ox <= 0.01f || oy <= 0.01f) continue;
+                moved = true;
+                if (ox * box.high < oy * box.wide) {
+                    const float by = dx < 0 ? -ox / 2 : ox / 2;
+                    p.x -= by, q.x += by;
+                } else {
+                    const float by = dy < 0 ? -oy / 2 : oy / 2;
+                    p.y -= by, q.y += by;
+                }
+            }
+        }
+        for (PitchSpot& p : out) p.x = std::clamp(p.x, box.left, box.right), p.y = std::clamp(p.y, box.top, box.bottom);
+        if (!moved) break;
+    }
+}
+
+// Each one where the cartridge's drawing has them, our goal on the left.
+inline std::array<PitchSpot, kEleven> lay_drawing(const Formation& f, const PitchBox& box) {
+    std::array<PitchSpot, kEleven> out;
+    for (size_t i = 0; i < out.size(); i++) {
+        const float along = std::clamp((160 - float(f.y[i])) / 96, 0.0f, 1.0f), across = std::clamp((float(f.x[i]) - 24) / 112, 0.0f, 1.0f);
+        out[i] = {box.left + (along - (across - 0.5f) * 0.05f) * (box.right - box.left), box.top + across * (box.bottom - box.top), f.role[i]};
+    }
+    spread(out, box);
+    return out;
+}
+
 // Each line of the formation keeps its order and its shape, spread so that no plate hides another.
 inline std::array<PitchSpot, kEleven> lay_pitch(const Formation& f, const PitchBox& box) {
     std::array<PitchSpot, kEleven> out;
@@ -58,27 +94,7 @@ inline std::array<PitchSpot, kEleven> lay_pitch(const Formation& f, const PitchB
             out[i].role = uint8_t(role);
         }
     }
-    for (int turn = 0; turn < 400; turn++) {
-        bool moved = false;
-        for (int a = 0; a < kEleven; a++) {
-            for (int b = a + 1; b < kEleven; b++) {
-                PitchSpot &p = out[size_t(a)], &q = out[size_t(b)];
-                const float dx = q.x - p.x, dy = q.y - p.y;
-                const float ox = box.wide - std::fabs(dx), oy = box.high - std::fabs(dy);
-                if (ox <= 0.01f || oy <= 0.01f) continue;
-                moved = true;
-                if (ox * box.high < oy * box.wide) {
-                    const float by = dx < 0 ? -ox / 2 : ox / 2;
-                    p.x -= by, q.x += by;
-                } else {
-                    const float by = dy < 0 ? -oy / 2 : oy / 2;
-                    p.y -= by, q.y += by;
-                }
-            }
-        }
-        for (PitchSpot& p : out) p.x = std::clamp(p.x, box.left, box.right), p.y = std::clamp(p.y, box.top, box.bottom);
-        if (!moved) break;
-    }
+    spread(out, box);
     return out;
 }
 
