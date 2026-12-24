@@ -40,6 +40,8 @@ recognised by a **64-bit fingerprint**.
   for as it was before the mix, and ours takes its place at once: the original never shows during a fade. A card in a fade
   made by the engine's effects, where dark colours become one, is looked for in the picture as it was before it. The overlay then draws ours at the window's resolution. Measured
   on one core of the development machine: 0.2 to 0.8 ms for a real frame that changed, nothing for one that did not.
+  With the redrawn text of the window (`[video] text_font`), a picture that holds one of these cards or messages keeps the
+  game's own words (`control_picture_in`): redrawn, it would not be recognised.
 - **Mods and translations win**: a text or a picture changed by a mod has another fingerprint, so it is shown as is.
 
 - **IE1 Japan** (`YEEJ`): the same, with its own letters. The text is Shift-JIS; its font has no Latin letters but the
@@ -53,12 +55,12 @@ recognised by a **64-bit fingerprint**.
 |---|---|---|
 | IE1 France, IE2 France (Tempête de Feu, Tempête de Glace) | texts, cards, messages | yes |
 | IE1 Europe, IE2 Europe (Firestorm, Blizzard), in English | texts, cards, messages | yes (Blizzard and Firestorm hold the same texts: only Firestorm was played) |
-| IE1 Italy | texts, cards, messages | yes |
-| IE2 Italy, IE1 and IE2 Spain | no: only the round buttons and the tabs with the same picture | no |
+| IE1 Italy, IE2 Italy (Tempesta di Fuoco), IE1 Spain, IE2 Spain (Tormenta de Fuego) | texts, cards, messages | yes |
+| IE2 Italy (Bufera di Neve), IE2 Spain (Ventisca Eterna) | not read: expected to hold the same as the other version, as in French and English | no |
 | IE1 Japan | texts, messages, cards | dialogues of a new game and the first matches; the other cards only by their picture |
 
-The two versions of IE2 share these texts and pictures. In the English and Italian games the sign on a long shot is
-an S, not a T: the same card says so. To add a cartridge, with your own dump:
+The two versions of IE2 share these texts and pictures. In both English games and in the
+Italian and Spanish IE1 the sign on a long shot is an S, not a T: the same card says so. To add a cartridge, with your own dump:
 
     python tools/image.py export <rom.nds> <empty folder> <folder> --retail
     python tools/control_words.py cards <folder> --like "Inazuma Eleven 2, French"   # kCards, with its page numbers

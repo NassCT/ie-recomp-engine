@@ -38,19 +38,19 @@ class ControlWordsDataTest(unittest.TestCase):
 
     def test_sentences(self):
         sentences = re.findall(r'\{0x[0-9A-F]{16}ull, "(\w\w)", "(.*)"\}', DATA)
-        self.assertEqual({lang for lang, _ in sentences}, {"fr", "en", "it", "ja"})
-        self.assertGreater(len(sentences), 45)
+        self.assertEqual({lang for lang, _ in sentences}, {"fr", "en", "it", "es", "ja"})
+        self.assertGreater(len(sentences), 80)
         for lang, s in sentences:
             with self.subTest(s):
                 self.assertNotRegex(s, r"(?i)stylet|tactile|écran|touche[rz]?\b|manette|bouton|stylus|touch|screen|"
-                                       r"button|stilo|schermo|tocca|pulsant|タッチ|ボタン|画面")
+                                       r"button|stilo|schermo|tocca|pulsant|lápiz|pantalla|táctil|\btoca\b|bot[oó]n|タッチ|ボタン|画面")
                 self.assertTrue(set(re.findall(r"\{(\w+)\}", s)) <= {"A", "B", "X", "Y", "MOVE"}, s)
                 self.assertLess(len(s.encode("cp932" if lang == "ja" else "utf-8")) + 60, 0x200)
                 if lang == "ja":
                     self.assertEqual(s.count("{MOVE}"), s.count("{MOVE}で"))
                     continue
                 # "{MOVE}" is "the stick" or the names of four keys: only after "with"
-                self.assertEqual(s.count("{MOVE}"), s.count({"fr": "avec", "en": "with", "it": "con"}[lang] + " {MOVE}"))
+                self.assertEqual(s.count("{MOVE}"), s.count({"fr": "avec", "en": "with", "it": "con", "es": "con"}[lang] + " {MOVE}"))
 
     def test_japanese_letters(self):
         """Every letter of the Japanese sentences and of the names of the keys has its bytes, the right ones."""

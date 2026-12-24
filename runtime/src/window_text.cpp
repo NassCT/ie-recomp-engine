@@ -186,18 +186,21 @@ bool any() { return !g_words[0].empty() || !g_words[1].empty(); }
 
 void draw(SDL_Renderer* renderer, int screen, const SDL_FRect& r, int margin, float dense) {
     if (g_words[screen].empty() || r.h <= 0) return;
-    const float unit = r.h / float(kScreenHeight), left = r.x + float(margin) * (r.w / float(kScreenWidth + 2 * margin));
+    // The two screens beside a column are narrower than the DS's: a letter is made as high as it is shown, then squeezed.
+    const float unit = r.h / float(kScreenHeight), across = r.w / float(kScreenWidth + 2 * margin), left = r.x + float(margin) * across;
+    const float unit_x = std::fabs(across / unit - 1) < 0.01f ? unit : across;
     // The renderer's units may be larger than the window's pixels.
     float dense_x = 1, dense_y = 1;
     if (!SDL_GetRenderTarget(renderer)) SDL_GetRenderScale(renderer, &dense_x, &dense_y);
     dense_x *= dense, dense_y *= dense;
+    const float shown_x = dense_x * (unit / unit_x);  // the letter's own pixels in one unit of the renderer
     for (const Word& word : g_words[screen]) {
         const Picture& p = picture_of(renderer, word, unit * dense_y);
         if (!p.fill) continue;
         const WindowGlyph& like = word.letters[0];
         const float at_x = like.traced ? like.x : word.x0, at_y = like.traced ? like.y : word.base;
-        const SDL_FRect whole = {std::round((left + at_x * unit) * dense_x - p.x) / dense_x, std::round((r.y + at_y * unit) * dense_y - p.y) / dense_y,
-                                 p.w / dense_x, p.h / dense_y};
+        const SDL_FRect whole = {std::round((left + at_x * unit_x) * dense_x - p.x * dense_x / shown_x) / dense_x, std::round((r.y + at_y * unit) * dense_y - p.y) / dense_y,
+                                 p.w / shown_x, p.h / dense_y};
         const auto pass = [&](SDL_Texture* t, uint32_t rgb) {
             if (!t) return;
             SDL_SetTextureColorMod(t, uint8_t(rgb >> 16), uint8_t(rgb >> 8), uint8_t(rgb));
@@ -212,12 +215,12 @@ void draw(SDL_Renderer* renderer, int screen, const SDL_FRect& r, int margin, fl
                 x0 = std::max({x0, whole.x, r.x}), y0 = std::max({y0, whole.y, r.y});
                 x1 = std::min({x1, whole.x + whole.w, r.x + r.w}), y1 = std::min({y1, whole.y + whole.h, r.y + r.h});
                 if (x1 <= x0 || y1 <= y0) return;
-                const SDL_FRect from = {(x0 - whole.x) * dense_x, (y0 - whole.y) * dense_y, (x1 - x0) * dense_x, (y1 - y0) * dense_y};
+                const SDL_FRect from = {(x0 - whole.x) * shown_x, (y0 - whole.y) * dense_y, (x1 - x0) * shown_x, (y1 - y0) * dense_y};
                 const SDL_FRect to = {x0, y0, x1 - x0, y1 - y0};
                 SDL_RenderTexture(renderer, t, &from, &to);
             };
             if (!word.cut) return piece(whole.x, whole.y, whole.x + whole.w, whole.y + whole.h);
-            const int x0 = int(std::floor((whole.x - left) / unit)), x1 = int(std::ceil((whole.x + whole.w - left) / unit));
+            const int x0 = int(std::floor((whole.x - left) / unit_x)), x1 = int(std::ceil((whole.x + whole.w - left) / unit_x));
             const int y0 = int(std::floor((whole.y - r.y) / unit)), y1 = int(std::ceil((whole.y + whole.h - r.y) / unit));
             for (int y = y0; y < y1; y++) {
                 for (int x = x0; x < x1;) {
@@ -227,7 +230,7 @@ void draw(SDL_Renderer* renderer, int screen, const SDL_FRect& r, int margin, fl
                     }
                     int end = x + 1;
                     while (end < x1 && !covered(word, float(end) + 0.5f, float(y) + 0.5f)) end++;
-                    piece(left + float(x) * unit, r.y + float(y) * unit, left + float(end) * unit, r.y + float(y + 1) * unit);
+                    piece(left + float(x) * unit_x, r.y + float(y) * unit, left + float(end) * unit_x, r.y + float(y + 1) * unit);
                     x = end;
                 }
             }

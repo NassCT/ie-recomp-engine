@@ -1,6 +1,6 @@
 // Fingerprints of the originals and our sentences (control_words.cpp). Made with tools/control_words.py,
-// which says how to add a language: the French, English, Italian (IE1) and Japanese (IE1) cartridges were read, both
-// versions of IE2. No text and no picture of the games here, only 64-bit numbers.
+// which says how to add a language: the French, English, Spanish, Italian and Japanese (IE1) cartridges were read, both
+// versions of IE2 in French and English. No text and no picture of the games here, only 64-bit numbers.
 
 // The round buttons of the menus, 13 and 11 pixels wide (the square inside, two pixels in), by drawing.
 constexpr Letter kLetters[] = {
@@ -63,6 +63,23 @@ constexpr Note kNotes[] = {
     {0xE365E81D3AD7B7D9ull, 84, 13, 7, 9, 0xAA8F, Saving, -1, -1, -64, -20, 212, 52},  // save_w00 (IE1, Japanese)
     {0x2B398DF36E104457ull, 126, 13, 32, 0, 0xA105, LoadFailed, -1, -1, -29, -6, 184, 56},  // sfdn_i09 (IE1, Japanese)
     {0x9402E320785C5D8Dull, 126, 13, 33, 0, 0x5085, SaveFailed, -1, -1, -29, -6, 184, 56},  // svdn_i03 (IE1, Japanese)
+    {0x4005B21260C1B514ull, 32, 7, 15, 1, 0xA955, Kick, -1, -1, -31, -6, 176, 16},  // mbd_c13 (Spanish)
+    {0x32B5A50C3E086E42ull, 32, 7, 15, 1, 0xA955, Kick, -1, -1, -32, -6, 176, 16},  // mbd_c14 (Spanish)
+    {0xD86EB5F0F2838C28ull, 43, 7, 10, 1, 0xB6DB, CancelPass, -1, -1, -69, -6, 176, 16},  // mbd_c10 (Spanish)
+    {0x46AA338EFD26EF8Bull, 175, 12, 9, 3, 0x844B, Loading, -1, -1, -44, -24, 228, 58},  // sfdn_w00 (IE1, Spanish)
+    {0x057029CCC30EC1BBull, 165, 12, 0, 3, 0xD3D1, Saving, -1, -1, -43, -42, 228, 58},  // sfdn_w05 (IE1, Spanish)
+    {0x77E24CD7ECAFB198ull, 141, 11, 58, 4, 0xA249, LoadFailed, -1, -1, -31, -6, 184, 56},  // sfdn_w02 (IE1, Spanish)
+    {0x0041CE4CC2D660DBull, 144, 11, 56, 4, 0xA249, SaveFailed, -1, -1, -26, -6, 184, 56},  // sfdn_w08 (IE1, Spanish)
+    {0x78590489977A293Dull, 165, 12, 0, 3, 0xA7A3, Saving, -1, -1, -35, -41, 212, 52},  // save_w00 (IE1, Spanish)
+    {0xAB7B1B5E4312B68Bull, 155, 12, 33, 3, 0xA44B, Settings, 41, 92, -11, -8, 196, 44},  // syup_bg02 (IE1, Spanish)
+    {0xF31E2BC2984C0F89ull, 171, 12, 19, 4, 0x9245, Loading, -1, -1, -42, -24, 228, 58},  // sfdn_w00 (IE2, Spanish)
+    {0x78ACDF3D5400942Bull, 150, 30, 57, 4, 0x9245, Saving, -1, -1, -46, -23, 228, 58},  // sfdn_w05 (IE2, Spanish)
+    {0xCCE4626191532F74ull, 139, 11, 33, 4, 0x8A51, LoadFailed, -1, -1, -27, -6, 184, 56},  // sfdn_w02 (IE2, Spanish)
+    {0x9C726E0B2048423Full, 145, 11, 96, 3, 0xA645, SaveFailed, -1, -1, -26, -6, 184, 56},  // sfdn_w08 (IE2, Spanish)
+    {0x364DF9988F3F974Eull, 150, 29, 56, 4, 0x9245, Saving, -1, -1, -34, -22, 212, 52},  // save_w00 (IE2, Spanish)
+    {0x17ED73D4AC21ADB3ull, 100, 14, 0, 0, 0x0000, RunButton, 80, 102, -62, -1, 220, 16},  // sydn_bg01 (IE1, Spanish)
+    {0x738B7EFD6615DEA4ull, 60, 9, 0, 0, 0x0000, RunButton, 95, 6, -65, 0, 196, 10},  // sydn_bg01 (IE2, Spanish)
+    {0xDDD54615BE7D8F82ull, 60, 9, 0, 0, 0x0000, RunButton, 95, 6, -25, 0, 116, 10},  // sydn_bg01 (IE2, Italian)
 };
 
 // Whole screens: our card, its page and number of pages, the light of the original. The comment is the
@@ -194,6 +211,69 @@ constexpr Card kCards[] = {
     {0x8D11BB45E32AD1ABull, Recap, 0, 0, 101},  // tt83a
     {0x0FAD590BB06F79A4ull, Swap, 0, 0, 118},  // tt85
     {0x5369CA98B0066AE1ull, LongShotS, 0, 0, 119},  // tt88
+    // Inazuma Eleven 2, Italian: the page of the match and tt11 are IE1's
+    {0x2DDACB9029EC5122ull, Move, 1, 3, 152},  // tt10
+    {0x4F3EDFA72670BE61ull, Pass, 2, 3, 149},  // tt20
+    {0x16C09632E1A31BEBull, PassAndGo, 3, 3, 151},  // tt21
+    {0x4668540888F91784ull, Plan, 3, 3, 140},  // tt22
+    {0x2623043750BC429Aull, Shoot, 2, 3, 146},  // tt23
+    {0x0C077A915BDAB5C4ull, Force, 1, 3, 156},  // tt27
+    {0x7BE6A0C333AAF3E4ull, Sprint, 2, 3, 156},  // tt28
+    {0x1CA70042FEFB042Bull, Special, 1, 6, 135},  // tt30
+    {0xF2B70CA6403D3A8Eull, TimeOut, 3, 3, 154},  // tt31
+    {0x47A5667D82A9DFE5ull, Walk, 1, 4, 143},  // tt80
+    {0x78407481D7EE8CF5ull, Menu, 2, 4, 127},  // tt81
+    {0x3384C9E21053ADDBull, Talk, 3, 4, 108},  // tt82
+    {0x0C8CC161500AA062ull, Swap, 0, 0, 117},  // tt85
+    {0x05F0DA5FBB300138ull, LongShot, 0, 0, 119},  // tt88
+    {0x3C41119FBEAA0B45ull, Burst, 1, 3, 123},  // tt91
+    // Inazuma Eleven 1, Spanish
+    {0x5BD7E76F002EECD4ull, Burst, 1, 2, 122},  // mbd_tutorial_21
+    {0xC98A6E5AA9497DCAull, Burst, 0, 0, 122},  // mbd_tutorial_21a
+    {0xC19BB17376662D52ull, Announce, 0, 0, 136},  // mpd_m01
+    {0x92B4558529AFD3D8ull, Move, 1, 6, 151},  // tt10
+    {0x4796B0B2D691DF3Full, Move, 0, 0, 151},  // tt10a
+    {0x172EC8B8E8B25E7Full, Intercept, 1, 3, 148},  // tt11
+    {0x17D26457C1EB7317ull, Intercept, 0, 0, 148},  // tt11a
+    {0x79D0D73038C71AA5ull, Pass, 2, 6, 149},  // tt20
+    {0x3AF6C26B5E313131ull, Pass, 0, 0, 149},  // tt20a
+    {0xA5484A9F202512A4ull, PassAndGo, 2, 3, 149},  // tt21
+    {0x8BD9F3CCB70BDBFEull, PassAndGo, 0, 0, 149},  // tt21a
+    {0x47345A81A987A9B7ull, Plan, 3, 3, 142},  // tt22
+    {0x1C70A80F9E74E14Cull, Plan, 0, 0, 142},  // tt22a
+    {0x2D8A4FCD98E91404ull, Shoot, 3, 6, 146},  // tt23
+    {0x489CE8A3BD45817Eull, Shoot, 0, 0, 146},  // tt23a
+    {0xB3B8D1115D9E34BAull, Force, 1, 3, 156},  // tt27
+    {0x705E73AAB184F7D3ull, Force, 0, 0, 156},  // tt27a
+    {0x875703A022D95346ull, Sprint, 2, 3, 156},  // tt28
+    {0x946302426E8ECD49ull, Sprint, 0, 0, 155},  // tt28a
+    {0x8C898B14AFA7CFA1ull, Special, 0, 0, 134},  // tt30
+    {0x7BA1AB50777B1518ull, TimeOut, 0, 0, 156},  // tt31
+    {0x07D9A28BE617AA9Dull, Walk, 4, 6, 163},  // tt80
+    {0xD6A887CCD16635F6ull, Walk, 0, 0, 163},  // tt80a
+    {0xADE75C9BA2E1D5C8ull, Menu, 5, 6, 122},  // tt81
+    {0xABE222918B227D90ull, Menu, 0, 0, 121},  // tt81a
+    {0x58589057214B0423ull, Talk, 6, 6, 105},  // tt82
+    {0x489D0B749320AE0Dull, Talk, 0, 0, 104},  // tt82a
+    {0x8FACB57616637C10ull, Recap, 0, 0, 102},  // tt83a
+    {0xB91E2FCF4FA30572ull, Swap, 0, 0, 116},  // tt85
+    {0xBAD16E96D18CF386ull, LongShotS, 0, 0, 119},  // tt88
+    // Inazuma Eleven 2, Spanish: the page of the match and tt11 are IE1's
+    {0x88D5B831643A1C46ull, Move, 1, 3, 152},  // tt10
+    {0x6D344EA12263B278ull, Pass, 2, 3, 150},  // tt20
+    {0xAC2053103F5CB783ull, PassAndGo, 3, 3, 149},  // tt21
+    {0x08EB79CA4478F777ull, Plan, 3, 3, 141},  // tt22
+    {0x91B7B41E28095477ull, Shoot, 2, 3, 147},  // tt23
+    {0xF6C95E5B373B2215ull, Force, 1, 3, 155},  // tt27
+    {0x7E2DA39090C10F82ull, Sprint, 2, 3, 156},  // tt28
+    {0xFD53489ABC351917ull, Special, 1, 6, 136},  // tt30
+    {0x3711B4FD760DD5D8ull, TimeOut, 3, 3, 156},  // tt31
+    {0x85A1DA6EF78779C1ull, Walk, 1, 4, 142},  // tt80
+    {0x7A3E1A36D15B6F69ull, Menu, 2, 4, 123},  // tt81
+    {0x2EA3AE4D48E264E9ull, Talk, 3, 4, 112},  // tt82
+    {0xA072E25AEBF5070Aull, Swap, 0, 0, 118},  // tt85
+    {0x4D0DF14785A8EB0Aull, LongShot, 0, 0, 121},  // tt88
+    {0x43473C7360E7704Dull, Burst, 1, 3, 125},  // tt91
     // Inazuma Eleven 1, Japanese: tt81 shows how to walk with the stylus. Its burning phase starts by itself (three
     // players have shot), so its page is true as it is.
     {0xCC3E2BC0DF3E63E7ull, AnnounceAuto, 0, 0, 136},  // mpd_m01
@@ -285,6 +365,43 @@ constexpr Sentence kSentences[] = {
     {0x854D7105089B44B1ull, "it", "Dai un'occhiata allo schema di gioco: apri il menu con {X} e seleziona TATTICHE."},
     {0x31E5C4A137DF1E7Full, "it", "Puoi rileggere tutto questo: apri il menu con {X}, poi seleziona SISTEMA e AIUTO.\fÈ utile quando hai un dubbio. In bocca al lupo!"},
     {0xD53266FFDA72589Dull, "it", "Nel menu che apri con {X} c'è l'opzione SALVA.\fRegistra tutti i progressi che hai fatto finora."},
+    // Inazuma Eleven 2, Italian
+    {0xA3940894EF0E06FFull, "it", "Hai fretta, vero? Per andare più veloce, tieni premuto {B} e muoviti con {MOVE}."},
+    {0x6FB5AAA1CF2E9B64ull, "it", "Tieni premuto {B} e muoviti con {MOVE}!"},
+    {0x34E98E0D006AF2C8ull, "it", "Così, continua a tenere premuto {B} e corri!"},
+    {0xB8C6299017821359ull, "it", "Se lasci {B}, torni a camminare."},
+    {0x24D4AF6AB202C8A2ull, "it", "La tua prossima destinazione è scritta sotto la mappa."},
+    {0x077A3BCCB8F57CF7ull, "it", "Per camminare con calma, muoviti solo con {MOVE}."},
+    {0x3D3212E806DFC57Full, "it", "Se nel frattempo tieni premuto {B}, corri."},
+    {0x8FDE4CFD1635C2A4ull, "it", "La tua prossima destinazione è scritta sotto la mappa."},
+    {0x22B390F2F2C5926Aull, "it", "Hai dimenticato qualcosa? Apri il menu con {X}, poi seleziona SISTEMA e AIUTO."},
+    {0xAF4BB72D7EB17FE4ull, "it", "Partite amichevoli? Da adesso puoi giocarle! Altre squadre vi aspettano!"},
+    {0xBA2130D0D0BC3D56ull, "it", "Da quale squadra vuoi prendere un giocatore? Per tornare indietro, usa {B}."},
+    // Inazuma Eleven 1, Spanish
+    {0x74F18A3960202A84ull, "es", "Abre el menú con {X}.\fDespués entra en Inventario y elige Objetos."},
+    {0x6A167D771469CCBEull, "es", "Elige un objeto de la lista y úsalo con {A}."},
+    {0x3962971645A6C58Cull, "es", "Abre otra vez el menú con {X}, entra en Inventario y luego en Equipación..."},
+    {0x7513233F707905D5ull, "es", "Para cambiar algo que lleves puesto, selecciónalo y confirma con {A}."},
+    {0x562832414D9C7B4Aull, "es", "Para quitarte algo que lleves puesto, selecciónalo, usa {Y} y elige Quitar."},
+    {0xFA29F41D5EC929C7ull, "es", "Lo primero, un truco para ir más rápido.\fCamina con {B} sin soltar: ¡empezarás a correr!\fTambién puedes elegir lo que hace {B}: abre el menú con {X}, entra en Recursos y luego en Ajustes."},
+    {0x77CF1BDCA02AAA6Dull, "es", "¿Quieres cambiar a los jugadores? Abre el menú con {X} y entra en Jugadores."},
+    {0xBF5EBEEE4E5218E3ull, "es", "Echa un vistazo a la formación del partido: abre el menú con {X} y elige Estrategia."},
+    {0xE30D2B4422B1BB78ull, "es", "Puedes volver a leer todo esto: abre el menú con {X}, entra en Recursos y luego en Tutoriales.\fMíralo cuando tengas dudas. ¡Buena suerte!"},
+    {0xA9A558ABC780FC7Dull, "es", "En el menú que abres con {X} está la opción Guardar.\fGuarda todo lo que has hecho hasta ahora.\fÚsala cuando quieras tomarte un descanso."},
+    {0x29AE161BBBF05281ull, "es", "¿Has visto Guardar en el menú que abres con {X}?\fGuarda todo lo que has hecho hasta ahora."},
+    {0x1C0E64A03057B244ull, "es", "Para elegir un compañero, abre el menú con {X}, entra en Inventario y luego en Supertécnicas.\fDespués, elige la supertécnica que necesita un compañero."},
+    // Inazuma Eleven 2, Spanish
+    {0x9857D55168DD807Cull, "es", "¡Vaya, qué prisa! Para ir más rápido, mantén {B} y muévete con {MOVE}."},
+    {0x63A832FF6F50D132ull, "es", "¡Mantén {B} y muévete con {MOVE}!"},
+    {0x5DC09BFA15CD40EBull, "es", "¡Eso es, no sueltes {B} y corre!"},
+    {0xD118375B46CBB417ull, "es", "¿Llegas tarde? Mantén {B} y muévete con {MOVE}: irás mucho más rápido."},
+    {0xD611B93DA38A9120ull, "es", "Si sueltas {B}, vuelves a caminar."},
+    {0xDACFD8FF413C3035ull, "es", "Tu próximo destino está escrito debajo del mapa."},
+    {0xD69240530A3964C3ull, "es", "Para caminar con calma, muévete solo con {MOVE}."},
+    {0x6B99153CEB1E4F60ull, "es", "Si además mantienes {B}, corres."},
+    {0xF30260FE8DDFE216ull, "es", "¿Se te ha olvidado algo? Abre el menú con {X}, entra en Recursos y luego en Tutoriales."},
+    {0x060A554008BA746Dull, "es", "¿Partidos amistosos? ¡Ya puedes jugarlos! ¡Hay otros equipos esperándoos!"},
+    {0x85133E7B72D56902ull, "es", "¿De qué equipo quieres fichar a un jugador? Para volver atrás, usa {B}."},
     // Inazuma Eleven 1, Japanese: [kanji|furigana], as in the game; a row may be cut at a space, which is not shown,
     // or at a wide one, which is.
     {0x9C45E5035BEF29A5ull, "ja", "いまの [説明|せつめい]は　【{X}】で メニューを ひらいて 【システム】に すすめば いつでも [見|み]られるぜ！\fまよったら のぞいてみな。　じゃあ がんばれよ！"},

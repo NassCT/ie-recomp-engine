@@ -9,9 +9,10 @@
 
 namespace ntr {
 
-// A rank in the roster is no slot: our team and its bench come first, and each match played without leaving the game
-// puts its rivals 11 entries further (IE1: from the 15th, the 26th, ... the 70th), past the 32nd from the second
-// match on. The game keeps pointers by slot after it. IE1 Japan numbers nobody: by rank there.
+// A rank in the roster is no slot: a loaded save puts our players first, and each match played without leaving the
+// game puts its rivals 11 or 16 entries further (IE1: from the 15th, the 26th, ... the 70th; IE2: the 16th, the 32nd,
+// the 43rd, the 59th). One of ours who joins after that is past them (IE1: the 69th). The game keeps pointers by slot
+// after it. IE1 Japan numbers nobody: by rank there.
 #ifdef NTR_MATCH_ROSTER_OURS
 constexpr uint32_t kRosterEntries = NTR_MATCH_ROSTER_COUNT;
 inline uint32_t roster_entry(uint32_t i) { return NTR_MATCH_ROSTER + i * NTR_MATCH_ROSTER_SIZE; }

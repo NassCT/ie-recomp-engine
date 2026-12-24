@@ -40,6 +40,9 @@ struct ControlMark {
 
 // One screen's picture (RGB15, before the master brightness). Finds the marks in it.
 void control_marks_in(const uint16_t* pixels, std::vector<ControlMark>& out);
+// A picture of the game (RGB15, 0xFFFFFFFF where it is clear) that holds a card or a message of ours to come: it must
+// reach the screen as the game drew it, or it is not found there.
+bool control_picture_in(const uint32_t* pixels, int w, int h);
 
 // The fingerprint of a w x h part of a picture `stride` pixels wide: its colours numbered in the order they
 // appear, so a fade or another palette gives the same one (tools/control_words.py makes the same).

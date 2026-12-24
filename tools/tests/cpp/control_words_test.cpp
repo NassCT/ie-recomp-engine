@@ -87,6 +87,7 @@ int main(int argc, char** argv) {
     CHECK(control_sentence("Fais {B}.", "fr", word).empty());
     CHECK(control_sentence("Fais {A}.", "fr", nullptr).empty());
     CHECK(control_game_bytes("été ○") == "\xBAt\xBA \x81\x9B");
+    CHECK(control_game_bytes("¡¿ÁÍÓÚ") == "\xDF\xA5\xD1\xA6\xAB\xA2");
     CHECK(control_game_bytes("\nа").empty());  // a Cyrillic letter
     // The Japanese cartridge: Shift-JIS, wide letters, and the furigana beside the message.
     CHECK(control_japanese_bytes("Aで ァヶん") == "\x82\x60\x82\xC5 \x83\x40\x83\x96\x82\xF1");

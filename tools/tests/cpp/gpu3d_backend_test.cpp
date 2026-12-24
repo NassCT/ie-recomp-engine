@@ -88,6 +88,28 @@ void submit_folded(std::initializer_list<uint32_t> corners) {
     port(0x50, {0});
 }
 
+// A black square whose texture is solid on its left half and lets some light through on its right half, then a red one
+// farther away, half transparent.
+void submit_solid_texels() {
+    auto port = [](uint32_t id, std::initializer_list<uint32_t> args) {
+        for (uint32_t a : args) gpu3d_write(0x04000400 + id * 4, a);
+    };
+    auto& vram = memory().vram;
+    for (uint32_t i = 0; i < 64; i++) vram[i] = i % 8 < 4 ? 0xE0 : 0x80;  // 8x8, A3I5
+    port(0x10, {0}), port(0x15, {0}), port(0x10, {2}), port(0x15, {0});
+    port(0x60, {0xBFFF0000});
+    const uint32_t corners[4] = {0x0800F800, 0xF800F800, 0xF8000800, 0x08000800};
+    const uint32_t texels[4] = {0, 0x00800000, 0x00800080, 0x00000080};
+    port(0x2B, {0});
+    port(0x29, {0x011F00C0}), port(0x2A, {1u << 26}), port(0x40, {1}), port(0x20, {0});
+    for (int i = 0; i < 4; i++) port(0x22, {texels[i]}), port(0x23, {corners[i], 0});
+    port(0x41, {0});
+    port(0x29, {0x021000C0}), port(0x2A, {0}), port(0x40, {1}), port(0x20, {0x1F});
+    for (uint32_t corner : corners) port(0x23, {corner, 0x0800});
+    port(0x41, {0});
+    port(0x50, {0});
+}
+
 std::vector<uint32_t> native_copy() {
     std::vector<uint32_t> out;
     for (uint32_t y = 0; y < 192; y++) {
@@ -159,6 +181,17 @@ int main() {
     const std::vector<uint32_t> step = native_copy();
     auto color = [&](int x, int y) { return step[size_t(y) * 256 + size_t(x)] & 0x7FFF; };
     expect(color(160, 95) == 0x03E0 && color(100, 95) == 0x7FFF, "a level side in the middle is outlined");
+    io32(0x60, 0x18);
+
+    // Solid texels hide what lies behind, even when the texture has others that do not.
+    setup_test_vram();
+    io32(0x60, 0x19);
+    submit_solid_texels();
+    frame();
+    const std::vector<uint32_t> texels = native_copy();
+    auto red = [&](int x, int y) { return texels[size_t(y) * 256 + size_t(x)] & 31; };
+    expect(texels[96 * 256 + 80] >> 16 == 31 && red(80, 96) == 0, "nothing shows over a solid texel from behind");
+    expect(red(176, 96) > 8, "it does over a texel that is not solid");
     io32(0x60, 0x18);
 
     gpu3d_set_scale(2);

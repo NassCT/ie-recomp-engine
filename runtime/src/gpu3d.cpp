@@ -53,6 +53,8 @@
 #include <vector>
 
 #include <SDL3/SDL.h>
+
+#include <ntr/control_words.h>
 #if defined(__SSE2__)
 #include <emmintrin.h>
 #endif
@@ -2198,7 +2200,7 @@ void draw_words(std::vector<Polygon>& list, BandPool& pool, int max_bands) {
                 }
                 const std::vector<word_picture::Word> words = word_picture::find_known(pixels.data(), w, h);
                 entry.words.clear();
-                if (words.empty()) continue;
+                if (words.empty() || control_picture_in(pixels.data(), w, h)) continue;
                 const std::vector<uint8_t> drawn = word_picture::draw(pixels.data(), alpha.data(), w, h, shift, words);
                 entry.words.resize(drawn.size() / 4);
                 for (size_t k = 0; k < entry.words.size(); k++)
@@ -3193,6 +3195,7 @@ void rasterize_triangle_band(const TriSetup& tri, int y_start, int y_end) {
                 if (out.a == 0 || (shared_edge && out.a < 31)) continue;
                 if (ps.alpha_test && out.a <= ps.alpha_ref) continue;
                 uint16_t color = pack555(out);
+                const bool opaque = out.a == 31;
                 // The same pixel on the layer underneath: a shadow darkens the ground that shows through an outline too.
                 const auto draw_beneath = [&] {
                     Coverage& c = cov_row[x];
@@ -3244,7 +3247,8 @@ void rasterize_triangle_band(const TriSetup& tri, int y_start, int y_end) {
                 color_row[x] = color;
                 alpha_row[x] = out.a;
                 sprite_row[x] = poly_sprite;
-                if (ps.update_depth && !shared_edge) depth_px = depth;
+                // Texels that let nothing through hide what is behind them, whatever the polygon asks for its other ones.
+                if ((ps.update_depth || opaque) && !shared_edge) depth_px = depth;
                 flags = uint16_t((flags & ~kFog) | fog_flag);
             }
         }
@@ -5262,7 +5266,9 @@ double gpu3d_check_backend(Gpu3dBackend& backend, uint32_t seed) {
         if (mode == 3 && i % 2) p.attr &= ~(63u << 24);  // a shadow volume
         p.teximage = next(4) == 0 ? 0 : kTex | next(16) << 16;
         p.host_tex = p.teximage ? uint16_t(host_textures + 1 + next(2)) : 0;
-        p.translucent = alpha > 0 && alpha < 31;
+        // The second texture has solid and translucent texels, as formats A3I5 and A5I3 do (decals keep the polygon's alpha).
+        const bool mixed = alpha == 31 && mode != 1 && p.host_tex == host_textures + 2;
+        p.translucent = (alpha > 0 && alpha < 31) || mixed;
         p.w_depth = w_depth;
         const float cx = float(next(256)), cy = float(next(192)), r = 6 + float(next(70)), turn = float(next(628)) / 100;
         p.y_top = 1e9f, p.y_bottom = -1e9f;

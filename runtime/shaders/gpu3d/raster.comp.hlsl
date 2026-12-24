@@ -279,6 +279,7 @@ void draw(uint tri, float2 centre, inout Pixel p) {
     if (alpha == 0 || (shared_edge && alpha < 31)) return;
     if ((disp3d & 4) != 0 && alpha <= where_.w) return;
     uint color = px.r | px.g << 5 | px.b << 10;
+    const bool opaque = alpha == 31;
     if (beneath) {
         draw_beneath(color, alpha, id, depth, (disp3d & 8) != 0, (info & (1u << 8)) != 0, p);
         return;
@@ -315,7 +316,7 @@ void draw(uint tri, float2 centre, inout Pixel p) {
     p.color = color;
     p.alpha = alpha;
     p.sprite = (info >> 5) & 1;
-    if ((info & (1u << 8)) != 0 && !shared_edge) p.depth = depth;
+    if (((info & (1u << 8)) != 0 || opaque) && !shared_edge) p.depth = depth;
     p.flags = (p.flags & ~kFog) | ((info & (1u << 25)) != 0 ? kFog : 0);
 }
 

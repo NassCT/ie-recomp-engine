@@ -93,6 +93,7 @@ class Wave10CppSuiteTest(unittest.TestCase):
                     "-I",
                     str(src),
                     str(src / "gpu3d.cpp"),
+                    str(ROOT / "tools" / "tests" / "cpp" / "no_control_words.cpp"),
                     str(src / "art2d.cpp"),
                     str(src / "traced_letter.cpp"),
                     str(src / "word_picture.cpp"),

@@ -7,6 +7,7 @@
 #include <cstring>
 #include <iterator>
 #include <limits>
+#include <mutex>
 
 #ifndef NTR_CONTROL_WORDS_ALONE
 #include <ntr/guest.h>
@@ -104,6 +105,8 @@ std::string (*g_control_word)(const char* button, const char* language) = nullpt
 
 uint64_t control_fingerprint(const uint16_t* pixels, int stride, int w, int h) {
     // `seen` says for which call a colour has its number: nothing to clear between two calls.
+    static std::mutex one;  // the textures' threads ask too (control_picture_in)
+    std::lock_guard<std::mutex> lock(one);
     static uint32_t seen[32768], call;
     static uint16_t number[32768];
     if (++call == 0) std::memset(seen, 0, sizeof seen), call = 1;
@@ -200,6 +203,15 @@ void control_marks_in(const uint16_t* px, std::vector<ControlMark>& out) {
     }
 }
 
+bool control_picture_in(const uint32_t* pixels, int w, int h) {
+    std::vector<uint16_t> screen(size_t(kW) * kH, 0);
+    for (int y = 0; y < std::min(h, kH); y++)
+        for (int x = 0; x < std::min(w, kW); x++) screen[size_t(y) * kW + size_t(x)] = uint16_t(pixels[size_t(y) * size_t(w) + size_t(x)] & 0x7FFF);
+    std::vector<ControlMark> marks;
+    control_marks_in(screen.data(), marks);
+    return std::any_of(marks.begin(), marks.end(), [](const ControlMark& m) { return m.what >= ControlPicture::Kick && m.what != ControlPicture::Hand; });
+}
+
 void control_words_line(bool engine_a, uint32_t line, const uint16_t* pixels, const uint16_t* plain, const uint8_t* weight,
                         uint16_t master_bright, uint8_t dimmed) {
     Screen& s = g_screens[engine_a ? 0 : 1];
@@ -274,7 +286,8 @@ std::string control_game_bytes(const std::string& utf8) {
                 {"î", "\xBF"}, {"ï", "\xC0"}, {"ô", "\xC5"}, {"ö", "\xC7"}, {"ù", "\xC9"}, {"û", "\xCB"}, {"ü", "\xCC"},
                 {"ä", "\xB5"}, {"ñ", "\xC2"}, {"ì", "\xBD"}, {"ò", "\xC3"}, {"á", "\xB2"}, {"í", "\xBE"}, {"ó", "\xC4"},
                 {"ú", "\xCA"}, {"œ", "\xB6"}, {"É", "\xD9"}, {"È", "\xD8"}, {"À", "\xD0"}, {"Ç", "\xD7"},
-                {"Ä", "\xD4"}, {"Ö", "\xAE"}, {"Ü", "\xA4"}, {"Ñ", "\xA9"}, {"○", "\x81\x9B"}, {"×", "\x81\x7E"},
+                {"Ä", "\xD4"}, {"Ö", "\xAE"}, {"Ü", "\xA4"}, {"Ñ", "\xA9"}, {"¡", "\xDF"}, {"¿", "\xA5"},
+                {"Á", "\xD1"}, {"Í", "\xA6"}, {"Ó", "\xAB"}, {"Ú", "\xA2"}, {"○", "\x81\x9B"}, {"×", "\x81\x7E"},
                 {"□", "\x81\xA0"}, {"△", "\x81\xA2"}, {"↑", "\x81\xAA"}, {"↓", "\x81\xAB"}, {"←", "\x81\xA9"}, {"→", "\x81\xA8"}};
     std::string out;
     for (size_t i = 0; i < utf8.size();) {

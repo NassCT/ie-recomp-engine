@@ -64,7 +64,8 @@ penalty (the Japanese IE1 was not read for it).
 
 The players are read **by slot**, through the table of pointers after the roster (`+0x81F0`, the one the
 game's own routine reads), because the ball names a slot. The ranks in the roster are not the slots, and each
-match played without leaving the game puts its rivals 11 entries further (IE1: the 15th, the 26th, ... the 70th).
+match played without leaving the game puts its rivals 11 entries further (IE1: the 15th, the 26th, ... the 70th;
+IE2: the 16th, the 32nd, the 43rd, the 59th).
 Read by rank among 32, the rivals were lost from the third match on: B did nothing any more, and a player with another
 slot than his rank could not take a free kick.
 

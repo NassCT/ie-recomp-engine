@@ -218,6 +218,9 @@ the pictures pixel by pixel. The 2D screens seen (maps, menus, team pages, the m
   So is a polygon folded inwards on one side (the trail of IE2's « Tourbillon vivant »): a fan would fill its notch.
 - **15 bits of depth** (every size): a corner's depth is cut as on the DS. Of two characters at nearly the same depth, the
   first drawn stays in front.
+- **Solid texels hide what is behind** (every size): bit 11 of a polygon's attributes only says whether its translucent
+  pixels write their depth. Its opaque ones always do, also when its texture has both (formats A3I5 and A5I3): the giant
+  of « Tempête de feu » lost its face to the flames behind it.
 - **Whole pixels** (x1 only): corners are cut down to a whole pixel and read at the pixel's top left. A native picture drawn
   between enlarged ones (fast forward) keeps exact places, or it would jump.
 
