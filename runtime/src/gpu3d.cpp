@@ -1556,7 +1556,7 @@ constexpr size_t kNamePictureMaxEntries = 64;
 
 // Names a decoded picture for the native renderer, which uploads each one once.
 uint64_t next_texture_serial() {
-    static uint64_t last = 0;
+    static std::atomic<uint64_t> last{0};  // redraw_texture asks from several threads
     return ++last;
 }
 

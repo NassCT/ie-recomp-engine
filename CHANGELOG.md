@@ -136,6 +136,7 @@ La feuille de route, les décisions et les règles de travail sont dans le dép�
 - **Filtre « Redessiné » : des lettres plus nettes** (feuille de route 4.9, IE1 et IE2) : la barre d'un « t » ou le pied d'un « I » ne deviennent plus des taches ; les angles où deux traits fins se rencontrent restent droits.
 
 ### Corrigé
+- **Originale HD avec « Carte graphique (test) » : les boutons, cadres et textes 2D posés sur la 3D sont redessinés aussi** (IE1 et IE2 ; `docs/graphics/REDRAWN-2D.md`), pareils à ceux du processeur. Et une texture pouvait s'afficher un instant à la place d'une autre quand plusieurs étaient redessinées en même temps.
 - **Au temps mort, la bulle d'un joueur (« ici ! ») garde notre style** (IE1 et IE2, avec l'interface Nouvelle) : celle de la DS revenait par-dessus le terrain.
 - **IE1 : la page « Objets » ne s'ouvre plus pendant un match** (avec l'interface Nouvelle) : la page « Formation » y menait, ce que la DS refuse.
 - **Boîte de dialogue : l'étiquette « Info. » de la DS ne reste plus dessinée au-dessus de notre boîte** (IE1 et IE2, avec « Nouveaux écrans (essai) »), dans les annonces qui suivent un défi ou un match.

@@ -143,6 +143,7 @@ struct Redraw {
     bool dirty[kHeight] = {};
     bool whole = true;       // nothing of the last picture can be kept
     int factor = 0, margin = 0;  // of the last picture
+    std::vector<uint32_t> made, places;  // find_cut_pixels: kept while the 3D alone changes
 };
 
 // --- engines ---------------------------------------------------------------------------
@@ -1192,6 +1193,117 @@ struct Shown {
     uint8_t prio, blend;
 };
 
+// A pixel some layer's outline cuts, and all it can show: made of the choices of one or two cut layers, each its own
+// pixel then what comes in at its cut corners.
+struct CutPixel {
+    struct Side {
+        int layer = 0, count = 1;
+        art2d::Corners corners = 0;
+        Shown shows[5];
+    };
+    Shown at[Redraw::kLayers];
+    Side side[2];
+    int picked = 0;
+
+    // What the layers show with choice j of the second cut layer and i of the first.
+    void choose(int j, int i, Shown (&now)[Redraw::kLayers]) const {
+        std::copy(std::begin(at), std::end(at), now);
+        if (picked == 2) now[side[1].layer] = side[1].shows[j];
+        now[side[0].layer] = side[0].shows[i];
+    }
+};
+
+// False where the picture is not cut.
+bool find_cut_pixel(const Redraw& d, int y, int x, const DrawOrder& order, const bool* shown, CutPixel& out) {
+    const Redraw::Line& line = d.lines[size_t(y)];
+    const uint8_t allowed = line.window[x];
+    Shown (&at)[Redraw::kLayers] = out.at;
+    art2d::Corners corners[Redraw::kLayers];
+    uint32_t cut = 0;
+    for (int l = 0; l < Redraw::kLayers; l++) {
+        const bool on = l == kSprites ? (allowed & 0x10) != 0 : shown[l] && (allowed >> l & 1);
+        at[l] = {uint16_t(on ? d.layer[l].row(y)[x] : 0), 0, 0};
+        corners[l] = on && d.layer[l].any(y) ? d.layer[l].corners(y)[x] : art2d::Corners(0);
+        if (corners[l]) cut |= 1u << l;
+    }
+    if (!cut) return false;
+    at[kSprites].prio = line.obj_prio[x];
+    at[kSprites].blend = line.obj_blend[x];
+    // What comes in at each corner of a layer.
+    auto coming = [&](int l, int corner) -> Shown {
+        const bool row = art2d::from_row(corners[l], corner);
+        const int nx = row ? x : x + art2d::side_x(corner), ny = row ? y + art2d::side_y(corner) : y;
+        const Redraw::Line& there = d.lines[size_t(ny)];
+        return {d.layer[l].row(ny)[nx], l == kSprites ? there.obj_prio[nx] : uint8_t(0),
+                l == kSprites ? there.obj_blend[nx] : uint8_t(0)};
+    };
+    // The cut layers that can show, the highest two. One under a drawn pixel of a whole layer is hidden, unless
+    // the two are mixed.
+    int pick[2], picked = 0;
+    {
+        const bool mixing = line.fx.mode == 1 || at[kSprites].blend;
+        int over = 0;  // whole pixels above
+        bool sprite_done = false;
+        auto visit = [&](int l) {
+            if (cut >> l & 1) {
+                if (picked < 2 && over <= (mixing ? 1 : 0)) pick[picked++] = l;
+            } else if (at[l].color) {
+                over++;
+            }
+        };
+        // The sprites' place: their priority, or the neighbour's where nothing is drawn.
+        int sprite = 4;
+        if (allowed & 0x10) {
+            if (at[kSprites].color) sprite = at[kSprites].prio;
+            else if (cut >> kSprites & 1)
+                for (int q = 0; q < 4; q++)
+                    if (art2d::cut_of(corners[kSprites], q)) sprite = std::min<int>(sprite, coming(kSprites, q).prio);
+        }
+        for (int i = 0; i < order.count; i++) {
+            if (!sprite_done && sprite <= order.prio[i]) visit(kSprites), sprite_done = true;
+            if (!(order.bg[i] == 0 && line.bg0_3d)) visit(order.bg[i]);
+        }
+        if (!sprite_done && sprite < 4) visit(kSprites);
+    }
+    if (!picked) return false;
+    out.picked = picked;
+    for (int i = 0; i < picked; i++) {
+        CutPixel::Side& t = out.side[i];
+        t.layer = pick[i];
+        t.corners = corners[t.layer];
+        t.count = 1;
+        t.shows[0] = at[t.layer];
+        for (int q = 0; q < 4; q++)
+            if (art2d::cut_of(t.corners, q)) t.shows[t.count++] = coming(t.layer, q);
+    }
+    if (picked == 1) out.side[1].count = 1;
+    return true;
+}
+
+// The two highest layers of `at`, the backdrop filling in. Returns how many of them are above BG0.
+int pick_two(const Shown (&at)[Redraw::kLayers], uint16_t backdrop, const DrawOrder& order, uint8_t allowed, uint16_t* color, int* layer) {
+    color[0] = color[1] = backdrop;
+    layer[0] = layer[1] = kBackdrop;
+    int n = 0, above = 2;
+    int sprite = at[kSprites].color && (allowed & 0x10) ? at[kSprites].prio : 4;
+    for (int i = 0; i <= order.count && n < 2; i++) {
+        const int p = i < order.count ? order.prio[i] : 4;
+        if (sprite <= p && sprite < 4) {
+            color[n] = at[kSprites].color & kRgb;
+            layer[n++] = kSprites;
+            sprite = 4;
+            if (n == 2) break;
+        }
+        if (i == order.count) break;
+        const int bg = order.bg[i];
+        if (bg == 0) above = n;
+        if (!at[bg].color || !(allowed >> bg & 1)) continue;
+        color[n] = at[bg].color & kRgb;
+        layer[n++] = bg;
+    }
+    return above;
+}
+
 // The pixels of the picture that a cut crosses, drawn again: rows of native line y, `left` columns of margin.
 void redraw_line(const Engine& e, int y, int scale, int fine, uint32_t* rows, int width) {
     const Redraw& d = *e.redraw;
@@ -1210,24 +1322,9 @@ void redraw_line(const Engine& e, int y, int scale, int fine, uint32_t* rows, in
 
     // One pixel of the line put together: `at` holds what each layer shows there.
     auto put_together = [&](const Shown (&at)[Redraw::kLayers], uint8_t allowed, uint32_t alpha3d, bool sprite3d) -> uint32_t {
-        uint16_t color[2] = {line.backdrop, line.backdrop};
-        int layer[2] = {kBackdrop, kBackdrop};
-        int n = 0;
-        int sprite = at[kSprites].color && (allowed & 0x10) ? at[kSprites].prio : 4;
-        for (int i = 0; i <= order.count && n < 2; i++) {
-            const int p = i < order.count ? order.prio[i] : 4;
-            if (sprite <= p && sprite < 4) {
-                color[n] = at[kSprites].color & kRgb;
-                layer[n++] = kSprites;
-                sprite = 4;
-                if (n == 2) break;
-            }
-            if (i == order.count) break;
-            const int bg = order.bg[i];
-            if (!at[bg].color || !(allowed >> bg & 1)) continue;
-            color[n] = at[bg].color & kRgb;
-            layer[n++] = bg;
-        }
+        uint16_t color[2];
+        int layer[2];
+        pick_two(at, line.backdrop, order, allowed, color, layer);
         uint16_t c = apply_effects(line.fx, color, layer, allowed, line.bg0_3d, alpha3d, at[kSprites].blend);
         if (bright_mode == 1) c = lighten(c & kRgb, bright);
         else if (bright_mode == 2) c = dim(c & kRgb, bright);
@@ -1243,83 +1340,20 @@ void redraw_line(const Engine& e, int y, int scale, int fine, uint32_t* rows, in
     for (int x = 0; x < kWidth; x++) {
         const uint8_t allowed = line.window[x];
         if (big.with_text && big.letters[x].tag) continue;  // drawn from the player's HD font
-        Shown at[Redraw::kLayers];
-        art2d::Corners corners[Redraw::kLayers];
-        uint32_t cut = 0;
-        for (int l = 0; l < Redraw::kLayers; l++) {
-            const bool on = l == kSprites ? (allowed & 0x10) != 0 : shown[l] && (allowed >> l & 1);
-            at[l] = {uint16_t(on ? d.layer[l].row(y)[x] : 0), 0, 0};
-            corners[l] = on && d.layer[l].any(y) ? d.layer[l].corners(y)[x] : art2d::Corners(0);
-            if (corners[l]) cut |= 1u << l;
-        }
-        if (!cut) continue;
-        at[kSprites].prio = line.obj_prio[x];
-        at[kSprites].blend = line.obj_blend[x];
+        CutPixel cut;
+        if (!find_cut_pixel(d, y, x, order, shown, cut)) continue;
         const bool with_3d = line.bg0_3d && shown[0] && (allowed & 1);
-
-        // What comes in at each corner of a layer.
-        auto coming = [&](int l, int corner) -> Shown {
-            const bool row = art2d::from_row(corners[l], corner);
-            const int nx = row ? x : x + art2d::side_x(corner), ny = row ? y + art2d::side_y(corner) : y;
-            const Redraw::Line& there = d.lines[size_t(ny)];
-            return {d.layer[l].row(ny)[nx], l == kSprites ? there.obj_prio[nx] : uint8_t(0),
-                    l == kSprites ? there.obj_blend[nx] : uint8_t(0)};
-        };
-        // The cut layers that can show, the highest two. One under a drawn pixel of a whole layer is hidden, unless
-        // the two are mixed.
-        int pick[2], picked = 0;
-        {
-            const bool mixing = line.fx.mode == 1 || at[kSprites].blend;
-            int over = 0;  // whole pixels above
-            bool sprite_done = false;
-            auto visit = [&](int l) {
-                if (cut >> l & 1) {
-                    if (picked < 2 && over <= (mixing ? 1 : 0)) pick[picked++] = l;
-                } else if (at[l].color) {
-                    over++;
-                }
-            };
-            // The sprites' place: their priority, or the neighbour's where nothing is drawn.
-            int sprite = 4;
-            if (allowed & 0x10) {
-                if (at[kSprites].color) sprite = at[kSprites].prio;
-                else if (cut >> kSprites & 1)
-                    for (int q = 0; q < 4; q++)
-                        if (art2d::cut_of(corners[kSprites], q)) sprite = std::min<int>(sprite, coming(kSprites, q).prio);
-            }
-            for (int i = 0; i < order.count; i++) {
-                if (!sprite_done && sprite <= order.prio[i]) visit(kSprites), sprite_done = true;
-                if (!(order.bg[i] == 0 && line.bg0_3d)) visit(order.bg[i]);
-            }
-            if (!sprite_done && sprite < 4) visit(kSprites);
-        }
-        if (!picked) continue;
-
-        // The choices of a cut layer: its own pixel, then its corners.
-        struct Side {
-            int layer = 0, count = 1;
-            Shown shows[5];
-            const uint16_t* cover[5] = {};
-        } side[2];
-        for (int i = 0; i < picked; i++) {
-            Side& t = side[i];
-            t.layer = pick[i];
-            t.shows[0] = at[t.layer];
-            for (int q = 0; q < 4; q++) {
-                const uint32_t k = art2d::cut_of(corners[t.layer], q);
-                if (!k) continue;
-                t.cover[t.count] = art2d::cover(scale, k, q);
-                t.shows[t.count++] = coming(t.layer, q);
-            }
-        }
+        const auto& side = cut.side;
+        const uint16_t* cover[2][5] = {};
+        for (int i = 0; i < cut.picked; i++)
+            for (int q = 0, n = 1; q < 4; q++)
+                if (const uint32_t k = art2d::cut_of(side[i].corners, q)) cover[i][n++] = art2d::cover(scale, k, q);
         uint32_t made[5][5];
         auto make = [&](uint32_t alpha3d, bool sprite3d) {
             Shown now[Redraw::kLayers];
-            std::copy(std::begin(at), std::end(at), now);
             for (int j = 0; j < side[1].count; j++) {
-                if (picked == 2) now[side[1].layer] = side[1].shows[j];
                 for (int i = 0; i < side[0].count; i++) {
-                    now[side[0].layer] = side[0].shows[i];
+                    cut.choose(j, i, now);
                     made[j][i] = put_together(now, allowed, alpha3d, sprite3d);
                 }
             }
@@ -1345,17 +1379,17 @@ void redraw_line(const Engine& e, int y, int scale, int fine, uint32_t* rows, in
                     const uint32_t key = in ? uint32_t(color3d[src] & kRgb) | uint32_t(alpha3d[src]) << 16 | uint32_t(is_sprite) << 24 : 0;
                     if (key != last3d) {
                         last3d = key;
-                        at[0].color = in ? uint16_t(color3d[src] | kDrawn) : uint16_t(0);
+                        cut.at[0].color = in ? uint16_t(color3d[src] | kDrawn) : uint16_t(0);
                         make(in ? alpha3d[src] : 31, is_sprite);
                     }
                 }
                 uint32_t out = 0;
                 for (int j = 0; j < side[1].count; j++) {
-                    if (j && !side[1].cover[j][k]) continue;
+                    if (j && !cover[1][j][k]) continue;
                     uint32_t c = made[j][0];
                     for (int i = 1; i < side[0].count; i++)
-                        if (const uint32_t w = side[0].cover[i][k]) c = blend(c, made[j][i], w);
-                    out = j ? blend(out, c, side[1].cover[j][k]) : c;
+                        if (const uint32_t w = cover[0][i][k]) c = blend(c, made[j][i], w);
+                    out = j ? blend(out, c, cover[1][j][k]) : c;
                 }
                 dst[sx] = out;
             }
@@ -1387,8 +1421,75 @@ void keep_picture(Redraw& d) {
 
 // --- the same picture, described for the graphics card (gpu3d_backend.h) -------------------
 
+// The pixels an outline cuts, as redraw_line draws them: for each, the cuts of its two layers and what it is made of
+// with every choice (two words each, like the pixels).
+void find_cut_pixels(const Engine& e) {
+    using L = Gpu3dLayers;
+    Redraw& d = *e.redraw;
+    std::vector<uint32_t>& made = d.made;
+    made.clear(), d.places.clear();
+    for (int y = 0; y < kHeight; y++) {
+        const Redraw::Line& line = d.lines[size_t(y)];
+        const BigLine& big = e.big_lines[size_t(y)];
+        bool some = false;
+        for (const art2d::Layer& layer : d.layer) some |= layer.any(y);
+        if (!line.layered || !some) continue;
+        bool shown[4];
+        for (int bg = 0; bg < 4; bg++) shown[bg] = line.shown >> bg & 1;
+        const DrawOrder order(shown, line.prio, false);
+        const uint32_t k = std::min<uint32_t>(line.bright & 31u, 16), mode = k ? line.bright >> 14 : 0;
+        for (int x = 0; x < kWidth; x++) {
+            if (big.with_text && big.letters[x].tag) continue;  // drawn from the player's HD font
+            CutPixel cut;
+            if (!find_cut_pixel(d, y, x, order, shown, cut)) continue;
+            if (made.size() >= L::kMaxCutWords) return;  // the rest stays as it is
+            const uint8_t allowed = line.window[x];
+            const bool with_3d = big.with_3d && (allowed & 1);
+            d.places.push_back(uint32_t(y * L::kLinePixels + x)), d.places.push_back(uint32_t(made.size()));
+            made.push_back((uint32_t(cut.side[0].corners) & 0x7777u) | (uint32_t(cut.side[1].corners) & 0x7777u) << 16);
+            Shown now[Redraw::kLayers];
+            for (int j = 0; j < cut.side[1].count; j++) {
+                for (int i = 0; i < cut.side[0].count; i++) {
+                    cut.choose(j, i, now);
+                    uint16_t color[2];
+                    int layer[2];
+                    const int above = pick_two(now, line.backdrop, order, allowed, color, layer);
+                    const uint8_t blend = now[kSprites].blend;
+                    if (!big.with_3d) {  // finished
+                        uint16_t c = apply_effects(line.fx, color, layer, allowed, line.bg0_3d, 31, blend);
+                        if (mode == 1) c = lighten(c & kRgb, k);
+                        else if (mode == 2) c = dim(c & kRgb, k);
+                        made.push_back(c & kRgb);
+                        made.push_back(0);
+                        continue;
+                    }
+                    made.push_back(color[0] | uint32_t(color[1]) << 15 | uint32_t(with_3d && above < 2) << 30 | uint32_t(above == 0) << 31);
+                    made.push_back(uint32_t(layer[0]) | uint32_t(layer[1]) << 3 | uint32_t((allowed & 0x20) != 0) << 6 |
+                                   uint32_t(blend == 0xFF ? 31 : blend) << 7);
+                }
+            }
+        }
+    }
+}
+
+// Their words, then the cover tables.
+void pack_cut_pixels(const Redraw& d, Gpu3dLayers& l) {
+    if (d.made.empty()) return;
+    for (size_t i = 0; i < d.places.size(); i += 2)
+        l.words[l.pixels_at + size_t(d.places[i]) * 2 + 1] = Gpu3dLayers::kCutPixel | d.places[i + 1] << 12;
+    l.cuts_at = uint32_t(l.words.size());
+    l.words.insert(l.words.end(), d.made.begin(), d.made.end());
+    l.covers_at = uint32_t(l.words.size());
+    const int area = l.scale * l.scale;
+    for (uint32_t k = 0; k < 5; k++)
+        for (int q = 0; q < 4; q++) {
+            const uint16_t* cover = art2d::cover(l.scale, k, q);
+            for (int i = 0; i < area; i++) l.words.push_back(cover[i]);
+        }
+}
+
 // What build_big_line works from, packed for compose.comp.hlsl.
-Gpu3dLayers pack_layers(const Engine& e, int scale, int margin, const bool* keep_overlay, bool black_sides) {
+Gpu3dLayers pack_layers(const Engine& e, int scale, int margin, const bool* keep_overlay, bool black_sides, bool cuts) {
     using L = Gpu3dLayers;
     L l;
     l.scale = scale;
@@ -1464,6 +1565,7 @@ Gpu3dLayers pack_layers(const Engine& e, int scale, int margin, const bool* keep
             else l.words.resize(at);
         }
     }
+    if (cuts) pack_cut_pixels(*e.redraw, l);
     return l;
 }
 
@@ -1668,6 +1770,7 @@ namespace {
 struct Picture {
     int margin = 0, factor = 1, fine = 1;
     bool big = false, on_card = false, redraw = false;
+    bool cuts = false;  // redrawn too, by the graphics card
     bool keep_overlay[kHeight] = {};
     bool black_sides = false;  // picture_behind (widescreen.h), and no 3D on the sides
 };
@@ -1679,15 +1782,28 @@ void build_picture(int i, int scale, bool again) {
     Picture& p = g_pictures[i];
     const int margin = p.margin, factor = p.factor;
     p.on_card = false;
+    BandPool& pool = band_pool();
+    const int bands = pool.bands();
+    const auto find_cuts = [&] {
+        pool.run(bands, [&](int band) {
+            for (art2d::Layer& layer : e.redraw->layer) layer.find((band * kHeight) / bands, ((band + 1) * kHeight) / bands);
+        });
+    };
     if (gpu3d_backend() && !p.redraw) {
         const auto since = std::chrono::steady_clock::now();
-        p.on_card = gpu3d_backend()->layers(i, gpu3d_shown_slot(), pack_layers(e, scale, margin, p.keep_overlay, p.black_sides));
+        if (p.cuts && !again) {
+            find_cuts();
+            find_cut_pixels(e);
+        }
+        p.on_card = gpu3d_backend()->layers(i, gpu3d_shown_slot(), pack_layers(e, scale, margin, p.keep_overlay, p.black_sides, p.cuts));
         gpu_add_scaled_work(uint64_t(std::chrono::nanoseconds(std::chrono::steady_clock::now() - since).count()), false);
         if (p.on_card && !(g_gpu3d_compare && gpu3d_supersampling() == 1 && !host_fast_forward())) return;
         // Refused: the processor draws the 3D of this frame again, and the pictures from here on.
         const int shown = gpu3d_scale();
         if (!p.on_card) gpu3d_backend_failed();
         if (gpu3d_scale() != shown || gpu3d_margin() != (margin ? margin : gpu3d_margin())) {
+            if (e.redraw)
+                for (art2d::Layer& layer : e.redraw->layer) layer.forget();
             p = {};  // the DS's own picture, at its size
             return;
         }
@@ -1703,13 +1819,9 @@ void build_picture(int i, int scale, bool again) {
         again = false;
         if (e.redraw) e.redraw->whole = true;  // the kept rows were in the old one
     }
-    BandPool& pool = band_pool();
-    const int bands = pool.bands();
     const auto since = std::chrono::steady_clock::now();
     if (p.redraw && !again) {
-        pool.run(bands, [&](int band) {
-            for (art2d::Layer& layer : e.redraw->layer) layer.find((band * kHeight) / bands, ((band + 1) * kHeight) / bands);
-        });
+        find_cuts();
         find_dirty(e, factor, margin);
     }
     pool.run(bands, [&](int band) {
@@ -1719,7 +1831,7 @@ void build_picture(int i, int scale, bool again) {
         for (int y = y_start; y < y_end; y++) {
             if (again ? !e.big_lines[size_t(y)].with_3d : p.redraw && !e.redraw->dirty[y]) continue;
             build_big_line(e, y, factor, p.fine, margin, p.keep_overlay[y], p.black_sides);
-            if (p.redraw) redraw_line(e, y, factor, p.fine, e.big.data() + size_t(y) * factor * width + margin * factor, width);
+            if (p.redraw || p.cuts) redraw_line(e, y, factor, p.fine, e.big.data() + size_t(y) * factor * width + margin * factor, width);
         }
     });
     if (p.on_card) g_gpu3d_compare(i, e.big);
@@ -1742,11 +1854,12 @@ void build_pictures(int scale, bool light) {
         Picture& p = g_pictures[i];
         p = {};
         const int margin = e.big_frame ? frame_margin(e) : 0;
-        // The native 3D renderer puts its own pictures together: only those without 3D are redrawn then.
+        // The native 3D renderer puts its own pictures together (pack_cut_pixels): those without 3D are redrawn here.
         bool on_processor = gpu3d_backend() == nullptr;
         if (!on_processor && e.redraw && e.big_lines.size() == size_t(kHeight))
             on_processor = std::none_of(e.big_lines.begin(), e.big_lines.end(), [](const BigLine& l) { return l.with_3d; });
         p.redraw = g_redraw && e.redraw && on_processor;
+        p.cuts = g_redraw && e.redraw && !on_processor && scale > 1 && scale <= art2d::kMaxScale;
         if ((scale == 1 && margin == 0 && !gpu3d_backend() && !g_big_at_native && !p.redraw) || !e.big_frame || e.big_lines.size() != size_t(kHeight) || light) {
             e.big_frame = false;
             continue;
@@ -1787,7 +1900,10 @@ void gpu_vblank() {
     for (int i = 0; i < 2; i++) {
         Engine& e = g_engines[i];
         Picture& p = g_pictures[i];
-        if (p.big && p.redraw && e.redraw) keep_picture(*e.redraw);
+        if (p.big && (p.redraw || p.cuts) && e.redraw) {
+            keep_picture(*e.redraw);
+            e.redraw->whole = p.cuts;  // what the graphics card drew is not in e.big
+        }
         // Release enlarged buffers once native 4:3 presentation is active (not on transient light frames).
         if (scale == 1 && p.margin == 0 && !light && !p.big) {
             if (!e.big.empty()) std::vector<uint32_t>{}.swap(e.big);

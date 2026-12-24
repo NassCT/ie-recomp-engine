@@ -45,8 +45,10 @@ of 27 at ×4.
 
 What does not go through it: letters drawn from the player's HD font (they are already drawn at that size), the
 scenery and the 3D models, a line the game shows from memory (videos).
-With `renderer = gpu` the graphics card puts the pictures with 3D together itself: only the screens without 3D are
-redrawn then.
+With `renderer = gpu` the graphics card puts the pictures with 3D together itself. It gets, for each pixel an outline
+cuts, all that the pixel can show and draws the same thing (`pack_cut_pixels` in `gpu2d.cpp`, `cut_pixel` in
+`compose.comp.hlsl`), at the resolution of the 3D: nothing is smoothed at ×1, little at ×2. `NTR_GPU_COMPARE=1` compares
+it with the processor's picture.
 
 `docs/modding/MODS.md` (HD textures) still wins where a player installs better pictures.
 

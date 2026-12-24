@@ -63,6 +63,9 @@ struct Gpu3dLayers {
     bool with_3d = false;
     std::vector<uint32_t> words;
     uint32_t pixels_at = 0, letters_at = 0, letter_words = 0;  // in words
+    // The outlines drawn again (gpu2d.cpp, pack_cut_pixels): a pixel with kCutPixel has its place there in bits 12-30.
+    static constexpr uint32_t kCutPixel = 0x80000000u, kMaxCutWords = 1u << 19;
+    uint32_t cuts_at = 0, covers_at = 0;
 };
 
 class Gpu3dBackend {

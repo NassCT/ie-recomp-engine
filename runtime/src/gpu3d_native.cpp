@@ -31,7 +31,7 @@ struct PostParams {
     uint32_t size[4], fog[4], edge[8], table[32];
 };
 struct ComposeParams {
-    uint32_t size[4], where[4];
+    uint32_t size[4], where[4], cuts[4];
 };
 
 class Native final : public Gpu3dNative {
@@ -482,7 +482,8 @@ private:
             return fail("upload");
         }
         const ComposeParams c = {{uint32_t(width), uint32_t(height), uint32_t(l.scale), uint32_t(samples)},
-                                 {uint32_t(l.margin), l.pixels_at * 4, l.letters_at * 4, l.letter_words}};
+                                 {uint32_t(l.margin), l.pixels_at * 4, l.letters_at * 4, l.letter_words},
+                                 {l.cuts_at * 4, l.covers_at * 4, 0, 0}};
         SDL_GPUBuffer* const from[2] = {slot.picture.buffer, layer_buffer_.buffer};
         dispatch(cmd, compose_, from, 2, nullptr, screen.texture, &c, sizeof c, width, height);
         if (!submit(cmd)) return fail("a picture was refused");
