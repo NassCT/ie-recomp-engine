@@ -66,6 +66,8 @@ MENUS = {
     "heart": '<path fill="currentColor" d="M12 21.8C4.9 16.6 1.5 12.8 1.5 8.4 1.5 5 4.1 2.6 7.1 2.6c2 0 3.9 1.1 4.9 2.9 1-1.8 2.9-2.9 4.9-2.9 3 0 5.6 2.4 5.6 5.8 0 4.4-3.4 8.2-10.5 13.4z"/>',
     "place": '<path fill="currentColor" d="M12 23.2C6.6 16.6 4 12.4 4 8.8a8 8 0 0 1 16 0c0 3.6-2.6 7.8-8 14.4z"/><circle fill="var(--i2)" cx="12" cy="8.8" r="3.2"/>',
     "map": '<path fill="currentColor" d="M1.5 5 8.5 2 15.5 5 22.5 2V19L15.5 22 8.5 19 1.5 22z"/><path fill="var(--i2)" d="M7.8 4.4H9.2V17.2H7.8zM14.8 6.8H16.2V19.6H14.8z"/>',
+    "film": '<path fill="currentColor" d="M2 3.5h20v17H2z"/><path fill="var(--i2)" d="M3.6 5.2h2.2v2.4H3.6zM3.6 10.8h2.2v2.4H3.6zM3.6 16.4h2.2v2.4H3.6zM18.2 5.2h2.2v2.4h-2.2zM18.2 10.8h2.2v2.4h-2.2zM18.2 16.4h2.2v2.4h-2.2zM9.4 7.4l6.6 4.6-6.6 4.6z"/>',
+    "note": '<path fill="currentColor" d="M8.4 3.6L20.6 1.4V16.8A3.7 3.4 0 1 1 17.8 13.5V6.6L11.2 7.8V19A3.7 3.4 0 1 1 8.4 15.7z"/>',
     "bus": '<path fill="currentColor" d="M3.4 4.5H18a3 3 0 0 1 2.9 2.3L22.5 13V18.5H1.5V6.4A1.9 1.9 0 0 1 3.4 4.5z"/><path fill="var(--i2)" d="M4 7.2H8.6V11.4H4zM10.2 7.2H14.8V11.4H10.2zM16.4 7.2H18.6L19.7 11.4H16.4z"/><circle fill="currentColor" cx="6.6" cy="18.6" r="3"/><circle fill="currentColor" cx="17.4" cy="18.6" r="3"/><circle fill="var(--i2)" cx="6.6" cy="18.6" r="1.2"/><circle fill="var(--i2)" cx="17.4" cy="18.6" r="1.2"/>',
 }
 STEPS = 10  # points per curve segment

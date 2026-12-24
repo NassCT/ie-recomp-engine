@@ -36,9 +36,9 @@ shops names its gift in `item.dat` 0x29 and is listed only when its bit is set (
 player a week, and the game opens them in an order of the save's own (French IE1: 0x02081D20; French IE2, what the download
 writes: overlay 14, 0x020FD908).
 
-IE1's "Save and quit?" after the download writes only the first two of the four bytes (seen in the French game: the 8
+The "Save and quit?" after the download writes only the first two of the four bytes (seen in both French games: the 8
 players and the items 101 to 104 were gone at the next start; a normal save keeps all four). So after a save is read
-(`NTR_FN_SAVE_LOAD`, IE1 0x02039164), a save that holds the items 1 to 8 and the 52 weekly players gets the rest back.
+(`NTR_FN_SAVE_LOAD`, IE1 0x02039164, IE2 0x020390F8), a save that holds the items 1 to 8 and the 52 weekly players gets the rest back.
 
 ## The two screens
 

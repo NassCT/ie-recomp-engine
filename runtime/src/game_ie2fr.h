@@ -194,6 +194,8 @@
 // What the closed online services gave (closed_services.cpp, docs/modding/CLOSED-SERVICES.md).
 #define NTR_GIFTS 0x020CAD48u  // 4 bytes of the save's copy: items 1-8, ?, players, items 101-108
 #define NTR_FN_DOWNLOAD_STATE "ov014:0x02100724"  // (screen, state): the Nintendo WFC download screen
+// After a save is read: the "Save and quit?" of the download keeps only the first two bytes of NTR_GIFTS.
+#define NTR_FN_SAVE_LOAD "0x020390f8"
 #define NTR_FN_SECRET_UPDATE "ov003:0x0211e2f4"  // (screen): "Secret", the link with the other version
 
 // Playing with the buttons and the text speed (button_play.cpp): which game's table, and how far this

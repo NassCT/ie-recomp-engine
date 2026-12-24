@@ -83,7 +83,7 @@ int title_page(Config& config, SDL_Renderer* renderer, const TitleView& v, const
         switch (v.rows[i]) {
             case TitleRow::Continue: label = L("Continue"); break;
             case TitleRow::New: label = L("New game"); break;
-            case TitleRow::Multiplayer: label = L("Multiplayer"); break;
+            case TitleRow::Multiplayer: label = L("Bonus"); break;
             case TitleRow::Videos: label = v.gallery ? L("Gallery") : L("Videos"); break;
         }
         const float in = 24 * fit, cy = lo.y + h / 2;

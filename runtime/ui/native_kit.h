@@ -115,7 +115,9 @@ struct KitAnswers {
     int yes = -1, no = -1, ok = -1;
 };
 void kit_question(ImDrawList* dl, const std::string& text, bool yes, KitAnswers areas, ImVec2 center, float most) {
-    const float w = std::min(most, U(440)), wrap = w - U(48);
+    // A little wider when that keeps the sentence on one line.
+    const float line = text_size(g_fonts.bold, 19, text.c_str()).x + U(50);
+    const float w = std::min(most, line > U(440) && line <= U(580) ? line : U(440)), wrap = w - U(48);
     const ImVec2 ts = text_size(g_fonts.bold, 19, text.c_str(), wrap);
     const float h = ts.y + U(112);
     const ImVec2 lo(std::floor(center.x - w / 2), std::floor(center.y - h / 2)), hi(lo.x + w, lo.y + h);

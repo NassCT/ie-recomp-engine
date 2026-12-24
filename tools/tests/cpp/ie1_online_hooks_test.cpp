@@ -2683,6 +2683,9 @@ void test_online_boot() {
     expect(se.fade_addr == 0x020C48A0u && ss.field_place_addr == 0x020D4160u && se.main_init_fn == sf.main_init_fn,
            "start: shifted data, same main code");
     expect(s2.ie2 && !sf.ie2 && s2.name_offset == 0x4B0 && sf.name_offset == 0x4AC, "start: IE2's own offsets");
+    expect(sf.match_addr + sf.save_count_offset == 0x020FA6FCu && s2.match_addr + s2.save_count_offset == 0x020FA0E8u &&
+               se.save_count_offset == sf.save_count_offset,
+           "start: the number of saves, where the file screen puts it");
 
     expect(sf.event_run_fn == 0x0214A11Cu && se.event_run_fn == 0x02149BBCu && ss.event_skip_fn == 0x0214BD60u && s2.event_run_fn == 0x0214BA0Cu && s2.event_skip_fn == 0x0214D874u,
            "start: the event commands, in overlay 15");

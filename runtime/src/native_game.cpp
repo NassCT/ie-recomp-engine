@@ -18,6 +18,9 @@
 #include <ntr/native_friendly.h>
 #include <ntr/native_name.h>
 #include <ntr/native_title.h>
+#include <ntr/native_gallery.h>
+#include <ntr/native_extras.h>
+#include <ntr/native_osaka.h>
 #include <ntr/native_travel.h>
 #include <ntr/native_shirts.h>
 
@@ -34,7 +37,7 @@ namespace native {
 
 namespace {
 
-const Page* const kPages[] = {&kTeamPage, &kItemsPage, &kEquipmentPage, &kFormationPage, &kTechniquesPage, &kShopPage, &kIndexPage, &kBlogPage, &kRecordsPage, &kBinderPage, &kBracketPage, &kSavePage, &kHelpPage, &kRelationsPage};
+const Page* const kPages[] = {&kTeamPage, &kItemsPage, &kEquipmentPage, &kFormationPage, &kTechniquesPage, &kShopPage, &kIndexPage, &kBlogPage, &kRecordsPage, &kTallyPage, &kBinderPage, &kBracketPage, &kSavePage, &kHelpPage, &kRelationsPage, &kEmblemPage, &kEmblemQuestionPage};
 
 // The scene manager: two stacks, one per screen (an entry per level: the scene before, now, next), the scenes' objects.
 constexpr uint32_t kSet = per_game(0x0203E04Cu, 0x0203E150u), kPush = per_game(0x0203E090u, 0x0203E194u), kPop = per_game(0x0203E0CCu, 0x0203E1D0u);
@@ -199,6 +202,23 @@ int keys_before(IeHookCall* call, void*) {
     if (native_name_open()) {
         Cpu& c = *reinterpret_cast<Cpu*>(call->cpu);
         c.r[1] = name_frame({c}, {uint16_t(call->args[1]), rd16(kRepeated), std::exchange(g_area, -1)});
+        wr16(kRepeated, 0);  // the scene reads the arrows there
+        return IE_HOOK_CONTINUE;
+    }
+    if (native_gallery_open()) {
+        Cpu& c = *reinterpret_cast<Cpu*>(call->cpu);
+        c.r[1] = gallery_frame({c}, {uint16_t(call->args[1]), rd16(kRepeated), std::exchange(g_area, -1)});
+        wr16(kRepeated, 0);  // the films' scene reads the arrows there
+        return IE_HOOK_CONTINUE;
+    }
+    if (native_extras_open()) {
+        Cpu& c = *reinterpret_cast<Cpu*>(call->cpu);
+        c.r[1] = extras_frame({c}, {uint16_t(call->args[1]), rd16(kRepeated), std::exchange(g_area, -1)});
+        return IE_HOOK_CONTINUE;
+    }
+    if (native_osaka_open()) {
+        Cpu& c = *reinterpret_cast<Cpu*>(call->cpu);
+        c.r[1] = osaka_frame({c}, {uint16_t(call->args[1]), rd16(kRepeated), std::exchange(g_area, -1)});
         wr16(kRepeated, 0);  // the scene reads the arrows there
         return IE_HOOK_CONTINUE;
     }
@@ -420,9 +440,15 @@ bool whole_screen(const std::string& path, std::vector<uint16_t>& out) {
 }
 
 std::vector<uint16_t> archive_picture(const char* path, std::string_view name, int across, bool ground) {
-    const std::vector<uint8_t>& f = file(path);
-    std::vector<uint8_t> all;
-    if (f.empty() || !online::ie1_lz10_decompress(f.data(), f.size(), all)) return {};
+    static std::string open;  // the last one, unpacked: several pictures are asked of it in a row
+    static std::vector<uint8_t> all;
+    if (open != path) {
+        const std::vector<uint8_t>& f = file(path);
+        all.clear();
+        open.clear();
+        if (f.empty() || !online::ie1_lz10_decompress(f.data(), f.size(), all)) return {};
+        open = path;
+    }
     const auto word = [&](size_t i) { return i + 4 <= all.size() ? le32(&all[i]) : 0u; };
     // The list from 0x20: where the name is, the size, the place from the second header on, in 32 bytes.
     size_t data = 0;
@@ -454,10 +480,10 @@ std::vector<uint16_t> archive_picture(const char* path, std::string_view name, i
     return {};
 }
 
-TeamPicture enlarge_screen(std::vector<uint16_t> screen, uint32_t& id, bool whole) {
+TeamPicture enlarge_screen(std::vector<uint16_t> screen, uint32_t& id, bool whole, int width, int height) {
     for (uint16_t& p : screen) p |= whole ? art2d::kDrawn : 0;
     id = ++g_pictures;
-    return enlarged(screen, 256, 192, 4, 1);
+    return enlarged(screen, width, height, 4, 1);
 }
 
 void crest(uint32_t team, TeamPlayer& out, bool large) {
@@ -561,6 +587,9 @@ void native_pages_forget() {
     name_forget();
     title_forget();
     travel_forget();
+    gallery_forget();
+    extras_forget();
+    osaka_forget();
 }
 int native_page_clicked() {
     if (g_area >= 0 || g_areas.empty()) return -1;  // the game has not taken the last one yet

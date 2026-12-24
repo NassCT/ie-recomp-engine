@@ -242,7 +242,7 @@ inline uint32_t team_crest(uint32_t side) { return rd16(team_line(side) + 0x20u)
 // A picture of the cartridge that fills a screen: its 256 x 192 pixels (RGB15), false when it is not one. Then four times
 // larger for the window, with a new number.
 bool whole_screen(const std::string& path, std::vector<uint16_t>& out);
-TeamPicture enlarge_screen(std::vector<uint16_t> screen, uint32_t& id, bool whole = true);  // not `whole`: clear where nothing is drawn
+TeamPicture enlarge_screen(std::vector<uint16_t> screen, uint32_t& id, bool whole = true, int width = 256, int height = 192);  // not `whole`: clear where nothing is drawn
 // A picture of an archive (.SPF_), `across` tiles wide: its pixels (RGB15, art2d::kDrawn on those drawn), empty when it is
 // not there. `ground`: its first colour where nothing is drawn.
 std::vector<uint16_t> archive_picture(const char* path, std::string_view name, int across, bool ground = false);
@@ -276,7 +276,7 @@ struct Page {
     void (*off)(const Game& game);  // the DS screens are asked for while the page is open: its state is put in order
     bool alone = false;             // the cartridge's scene is on the first screen only: the other one keeps its own
 };
-extern const Page kTeamPage, kItemsPage, kEquipmentPage, kFormationPage, kTechniquesPage, kShopPage, kIndexPage, kBlogPage, kRecordsPage, kBinderPage, kBracketPage, kSavePage, kHelpPage, kRelationsPage;  // native_<page>.cpp; native_game.cpp has the list
+extern const Page kTeamPage, kItemsPage, kEquipmentPage, kFormationPage, kTechniquesPage, kShopPage, kIndexPage, kBlogPage, kRecordsPage, kTallyPage, kBinderPage, kBracketPage, kSavePage, kHelpPage, kRelationsPage, kEmblemPage, kEmblemQuestionPage;  // native_<page>.cpp; native_game.cpp has the list
 
 bool pages_on();         // asked for, hooked, and the game layer knows this cartridge: state() can be used
 int take_page_area();    // the area clicked, for a page over a screen of the game's: -1 for none
@@ -293,9 +293,19 @@ void name_forget();
 // And for the title's (native_title.cpp).
 uint16_t title_frame(const Game& game, PageInput in);
 void title_forget();
+void title_returns();  // a page over the title gives B: the title's comes back
 // And for the map to travel by (native_travel.cpp).
 uint16_t travel_frame(const Game& game, PageInput in);
 void travel_forget();
+// And for the title's gallery (native_gallery.cpp).
+uint16_t gallery_frame(const Game& game, PageInput in);
+void gallery_forget();
+// And for its extras (native_extras.cpp).
+uint16_t extras_frame(const Game& game, PageInput in);
+void extras_forget();
+// And for IE2's training centre (native_osaka.cpp).
+uint16_t osaka_frame(const Game& game, PageInput in);
+void osaka_forget();
 // The cartridge's own settings (game_settings.cpp): an area from kSettingsArea on, whatever screen is shown. Past those of
 // the pages and of the field's menu (ntr/field_menu.h).
 constexpr int kSettingsArea = 0x202000, kSettingsAreas = 4;

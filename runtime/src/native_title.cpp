@@ -47,6 +47,7 @@ struct State {  // of the picture and of what the player chose: nothing of the g
     TitleView view;
     int frames = 0, leaving = 0, waited = 0;
     bool going = false, left_to_game = false, back = false;  // back: from the videos
+    bool returns = false;  // the screen above leaves for this one
     TitleRow to = TitleRow::Continue;
 } g;
 
@@ -242,11 +243,13 @@ void native::title_forget() {  // but the pictures, the cartridge's
     g = std::move(kept);
 }
 
+void native::title_returns() { g.returns = true; }
+
 uint16_t native::title_frame(const Game& game, PageInput in) {
     const uint32_t on_menu = menu(), object = on_menu ? on_menu : files();
     if (!object) return 0;
     const uint32_t now = rd32(object + kState);
-    if (now < kReady && g.leaving) {  // it had left, and comes back
+    if (now < kReady && (g.leaving || g.returns)) {  // it had left, and comes back
         State back;
         back.to = g.to;
         back.back = true;

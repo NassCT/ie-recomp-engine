@@ -466,6 +466,7 @@ main	0x02038d40	SaveFile_ReadSummary	same function as ie1 0x02038dac (shape, 2 r
 main	0x02038e48	SaveFile_Load	same function as ie1 0x02038eb4 (shape, 0 refs, 10 calls, 2 neighbours)
 main	0x02038f94	SaveFile_LoadInto	same function as ie1 0x02039000 (shape, 5 refs, 8 calls, 2 neighbours)
 main	0x020390b0	SaveFile_PollLoad	same function as ie1 0x0203911c (sequence, 5 refs, 2 calls, 2 neighbours)
+main	0x020390f8	SaveFile_Apply	the buffer's content back to the game's objects, called by SaveFile_Load (as ie1 0x02039164)
 main	0x02039634	SaveFile_CheckBlock	same function as ie1 0x020395a8 (shape, 0 refs, 3 calls, 2 neighbours)
 main	0x02039700	SaveFile_AllocBuffer	same function as ie1 0x02039674 (shape, 3 refs, 2 calls, 2 neighbours)
 main	0x02039734	SaveFile_FreeBuffer	same function as ie1 0x020396a8 (sequence, 6 refs, 1 calls, 2 neighbours)

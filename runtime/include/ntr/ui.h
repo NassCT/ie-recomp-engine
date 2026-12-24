@@ -28,7 +28,9 @@
 #include <ntr/native_index.h>
 #include <ntr/native_blog.h>
 #include <ntr/native_records.h>
+#include <ntr/native_tally.h>
 #include <ntr/native_help.h>
+#include <ntr/native_emblem.h>
 #include <ntr/native_binder.h>
 #include <ntr/native_bracket.h>
 #include <ntr/native_relations.h>
@@ -36,6 +38,9 @@
 #include <ntr/native_friendly.h>
 #include <ntr/native_name.h>
 #include <ntr/native_title.h>
+#include <ntr/native_extras.h>
+#include <ntr/native_osaka.h>
+#include <ntr/native_gallery.h>
 #include <ntr/native_travel.h>
 #include <ntr/native_shirts.h>
 #include <ntr/native_items.h>
@@ -258,7 +263,9 @@ int stats_page(Config& config, SDL_Renderer* renderer, const StatsView& view, co
 int index_page(Config& config, SDL_Renderer* renderer, const IndexView& view, const PageMouse& mouse);  // the players index (native_index.h)
 int blog_page(Config& config, SDL_Renderer* renderer, const BlogView& view, const PageMouse& mouse);  // the blog (native_blog.h)
 int help_page(Config& config, SDL_Renderer* renderer, const HelpView& view, const PageMouse& mouse);  // the game's help (native_help.h)
+int emblem_page(Config& config, SDL_Renderer* renderer, const EmblemView& view, const PageMouse& mouse);  // the crest of the multiplayer's team (native_emblem.h)
 int records_page(Config& config, SDL_Renderer* renderer, const RecordsView& view, const PageMouse& mouse);  // IE2's records (native_records.h)
+int tally_page(Config& config, SDL_Renderer* renderer, const TallyView& view, const PageMouse& mouse);  // IE2's friendly matches won (native_tally.h)
 int binder_page(Config& config, SDL_Renderer* renderer, const BinderView& view, const PageMouse& mouse);  // IE2's index of techniques (native_binder.h)
 int bracket_page(Config& config, SDL_Renderer* renderer, const BracketView& view, const PageMouse& mouse);  // IE1's tournament (native_bracket.h)
 int save_page(Config& config, SDL_Renderer* renderer, const SaveView& view, const PageMouse& mouse);  // "Sauvegarde" (native_save.h)
@@ -267,6 +274,9 @@ int shirts_page(Config& config, SDL_Renderer* renderer, const ShirtsView& view, 
 int friendly_page(Config& config, SDL_Renderer* renderer, const FriendlyView& view, const PageMouse& mouse);  // the friendly matches (native_friendly.h)
 int name_page(Config& config, SDL_Renderer* renderer, const NameView& view, const PageMouse& mouse);  // the name entry (native_name.h)
 int title_page(Config& config, SDL_Renderer* renderer, const TitleView& view, const PageMouse& mouse);  // the title's menu (native_title.h)
+int extras_page(Config& config, SDL_Renderer* renderer, const ExtrasView& view, const PageMouse& mouse);  // the gifts of the closed services (native_extras.h)
+int osaka_page(Config& config, SDL_Renderer* renderer, const OsakaView& view, const PageMouse& mouse);  // the training centre of Osaka (native_osaka.h)
+int gallery_page(Config& config, SDL_Renderer* renderer, const GalleryView& view, const PageMouse& mouse);  // the title's films and music (native_gallery.h)
 int travel_page(Config& config, SDL_Renderer* renderer, const TravelView& view, const PageMouse& mouse);  // the map to travel by (native_travel.h)
 // The story's dialogue (dialogue_box.h), between begin_overlay_frame and end_overlay_frame, in `area` (the renderer's
 // logical pixels). Adds where its answers are to `answers`.

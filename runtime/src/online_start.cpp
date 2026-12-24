@@ -86,6 +86,9 @@ bool load_state(Cpu& c) {
         return false;
     }
     wr8(g_at.slot_addr, 0);
+    uint32_t saves;  // the next save counts on from here
+    std::memcpy(&saves, &image[online::kSaveBlockOffset + online::kSaveCountOffset], 4);
+    wr32(g_at.match_addr + g_at.save_count_offset, saves);
     call(c, g_at.place_mode_fn, g_at.field_place_addr, online::kFieldPlaceFromSave);
     return true;
 }

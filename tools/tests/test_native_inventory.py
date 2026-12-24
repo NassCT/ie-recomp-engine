@@ -21,8 +21,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_native_team import ROOT, SRC, compiler
 
-PAGES = ("items", "equipment", "formation", "techniques", "shop", "index", "blog", "records", "binder", "bracket", "save", "relations", "shirts", "friendly")
-NO_RULES = ("records", "bracket", "shirts", "friendly")  # nothing to choose there
+PAGES = ("items", "equipment", "formation", "techniques", "shop", "index", "blog", "records", "tally", "binder", "bracket", "save", "relations", "emblem", "shirts", "friendly")
+NO_RULES = ("records", "tally", "bracket", "emblem", "shirts", "friendly")  # nothing to choose there
 FLAGS = ["-std=c++20", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "runtime" / "include"), "-I", str(SRC)]
 
 

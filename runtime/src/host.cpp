@@ -4000,7 +4000,7 @@ void small_screen_tick(const uint32_t* pixels, size_t count) {
     bool automatic =
         g_video.overlay_spot != kCustomSpot && same_text(default_spot, kOverlaySpots[g_video.overlay_spot].name);
     small_screen::Seen seen;
-    seen.empty = !g_in.dragging_small && pixels && count && small_screen::one_colour(pixels, count);
+    seen.empty = !g_in.dragging_small && ((pixels && count && small_screen::one_colour(pixels, count)) || native_gallery_here());
     if (game::Shown shown; game_shown(shown)) {
         int iw, ih;
         logical_size(iw, ih);
@@ -6964,7 +6964,7 @@ bool page_event(const SDL_Event& ev) {
 }
 
 // What each page shows: one line per page here, in read_page and in show_page.
-using PageView = std::variant<std::monostate, TeamView, ItemsView, EquipView, TechView, ShopView, FormationView, PrematchView, AnnounceView, StatsView, GainsView, IndexView, BlogView, RecordsView, BinderView, BracketView, SaveView, RelationsView, ShirtsView, FriendlyView, NameView, TitleView, TravelView, HelpView, FieldMenuView>;
+using PageView = std::variant<std::monostate, TeamView, ItemsView, EquipView, TechView, ShopView, FormationView, PrematchView, AnnounceView, StatsView, GainsView, IndexView, BlogView, RecordsView, TallyView, BinderView, BracketView, SaveView, RelationsView, EmblemView, ShirtsView, FriendlyView, NameView, TitleView, GalleryView, TravelView, HelpView, FieldMenuView, ExtrasView, OsakaView>;
 
 bool read_page(PageView& view) {
     if (native_team_view(view.emplace<TeamView>())) return true;
@@ -6980,7 +6980,9 @@ bool read_page(PageView& view) {
     if (native_index_view(view.emplace<IndexView>())) return true;
     if (native_blog_view(view.emplace<BlogView>())) return true;
     if (native_records_view(view.emplace<RecordsView>())) return true;
+    if (native_tally_view(view.emplace<TallyView>())) return true;
     if (native_help_view(view.emplace<HelpView>())) return true;
+    if (native_emblem_view(view.emplace<EmblemView>())) return true;
     if (native_binder_view(view.emplace<BinderView>())) return true;
     if (native_bracket_view(view.emplace<BracketView>())) return true;
     if (native_save_view(view.emplace<SaveView>())) return true;
@@ -6988,6 +6990,9 @@ bool read_page(PageView& view) {
     if (native_shirts_view(view.emplace<ShirtsView>())) return true;
     if (native_friendly_view(view.emplace<FriendlyView>())) return true;
     if (native_name_view(view.emplace<NameView>())) return true;
+    if (native_gallery_view(view.emplace<GalleryView>())) return true;
+    if (native_extras_view(view.emplace<ExtrasView>())) return true;
+    if (native_osaka_view(view.emplace<OsakaView>())) return true;
     if (native_title_view(view.emplace<TitleView>())) return true;
     if (native_travel_view(view.emplace<TravelView>())) return true;
     FieldMenuView& menu = view.emplace<FieldMenuView>();
@@ -7010,7 +7015,9 @@ int show_page(const PageView& view) {
     if (const IndexView* index = std::get_if<IndexView>(&view)) return ui::index_page(g_app.config, g_video.renderer, *index, g_page.mouse);
     if (const BlogView* blog = std::get_if<BlogView>(&view)) return ui::blog_page(g_app.config, g_video.renderer, *blog, g_page.mouse);
     if (const HelpView* help = std::get_if<HelpView>(&view)) return ui::help_page(g_app.config, g_video.renderer, *help, g_page.mouse);
+    if (const EmblemView* emblem = std::get_if<EmblemView>(&view)) return ui::emblem_page(g_app.config, g_video.renderer, *emblem, g_page.mouse);
     if (const RecordsView* records = std::get_if<RecordsView>(&view)) return ui::records_page(g_app.config, g_video.renderer, *records, g_page.mouse);
+    if (const TallyView* tally = std::get_if<TallyView>(&view)) return ui::tally_page(g_app.config, g_video.renderer, *tally, g_page.mouse);
     if (const BinderView* binder = std::get_if<BinderView>(&view)) return ui::binder_page(g_app.config, g_video.renderer, *binder, g_page.mouse);
     if (const BracketView* bracket = std::get_if<BracketView>(&view)) return ui::bracket_page(g_app.config, g_video.renderer, *bracket, g_page.mouse);
     if (const SaveView* save = std::get_if<SaveView>(&view)) return ui::save_page(g_app.config, g_video.renderer, *save, g_page.mouse);
@@ -7018,6 +7025,9 @@ int show_page(const PageView& view) {
     if (const FriendlyView* friendly = std::get_if<FriendlyView>(&view)) return ui::friendly_page(g_app.config, g_video.renderer, *friendly, g_page.mouse);
     if (const NameView* name = std::get_if<NameView>(&view)) return ui::name_page(g_app.config, g_video.renderer, *name, g_page.mouse);
     if (const TitleView* title = std::get_if<TitleView>(&view)) return ui::title_page(g_app.config, g_video.renderer, *title, g_page.mouse);
+    if (const ExtrasView* extras = std::get_if<ExtrasView>(&view)) return ui::extras_page(g_app.config, g_video.renderer, *extras, g_page.mouse);
+    if (const OsakaView* osaka = std::get_if<OsakaView>(&view)) return ui::osaka_page(g_app.config, g_video.renderer, *osaka, g_page.mouse);
+    if (const GalleryView* gallery = std::get_if<GalleryView>(&view)) return ui::gallery_page(g_app.config, g_video.renderer, *gallery, g_page.mouse);
     if (const TravelView* travel = std::get_if<TravelView>(&view)) return ui::travel_page(g_app.config, g_video.renderer, *travel, g_page.mouse);
     if (const ShirtsView* shirts = std::get_if<ShirtsView>(&view)) {
         ShirtsView shown = *shirts;

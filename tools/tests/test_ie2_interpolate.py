@@ -10,8 +10,9 @@ game shows a new 3D frame show the one in between instead: it differs from the g
 before and after it, and is closer to each of them than they are to each other. The other
 frames are the game's own. The same in a match (test_ie2_match1.py's route, frames 66 600 to
 66 607, the players run): there the game moves the players with their vertices as well as with
-matrices, and both are taken halfway. On both routes, fewer than one 3D frame in 20 has no frame in
-between (objects coming into the view are matched, test_few_skipped). Skipped without build/cmake-rel-ie2fr/game/ie2(.exe) and its
+matrices, and both are taken halfway. In the 2 000 frames before (the way there is played with light
+frames, native 3D), fewer than one 3D frame in 20 has no frame in between: objects coming into the
+view are matched (test_few_skipped). Skipped without build/cmake-rel-ie2fr/game/ie2(.exe) and its
 ie2firestorm.pak.
 """
 import os
@@ -35,6 +36,7 @@ def distance(a, b) -> int:
 @unittest.skipUnless(EXE.exists() and (GAME / "ie2firestorm.pak").exists(), "the IE2 build or ie2firestorm.pak is missing")
 class InterpolateTest(unittest.TestCase):
     FIRST, COUNT = 18200, 7
+    WHOLE = 2000  # the last frames before those, drawn at full size: the way there is played with light frames (native 3D)
 
     @staticmethod
     def route() -> str:
@@ -51,6 +53,7 @@ class InterpolateTest(unittest.TestCase):
             env = dict(os.environ, NTR_HEADLESS="1", NTR_FAST="1", NTR_MUTE="1", NTR_EXIT_FRAME=str(FIRST + COUNT),
                        NTR_INPUT=cls.route(), NTR_SCREENSHOT_FRAMES=",".join(map(str, frames)),
                        NTR_3D_SCALE=str(SCALE), NTR_INTERPOLATE=on, NTR_MODS="",
+                       NTR_LIGHT_FRAMES=f"1-{FIRST - cls.WHOLE}",
                        NTR_SCREENSHOT=str(t / f"{name}-%d.bmp"), NTR_SAVE=str(t / f"{name}.sav"))
             procs[name] = subprocess.Popen([str(EXE)], env=env, cwd=GAME, stdout=subprocess.PIPE,
                                            stderr=subprocess.STDOUT, text=True, errors="replace")

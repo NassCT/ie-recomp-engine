@@ -2,7 +2,7 @@
 
 A screen of the game drawn as **one page of the window**, at its real resolution, instead of two enlarged 256 × 192
 pictures: the team's **Players**, **Items**, **Equipment**, **Techniques** and **Formation** screens, the **players
-index**, the **blog**, the **shirts**, the **shops**, the **name entry**, the **title's menu** and the **map to travel by** of IE1 and IE2, the **tournament** and the **friendly matches** of IE1, and the **records** and the **index of
+index**, the **blog**, the **shirts**, the **shops**, the **name entry**, the **title's menu** its **gallery** and its **extras**, and the **map to travel by** of IE1 and IE2, the **tournament** and the **friendly matches** of IE1, and the **records** and the **index of
 techniques** of IE2 (European cartridges).
 
 Off by default: Pause › Display › Advanced › « New screens (test) », at once and without a restart (`native_screens` under
@@ -438,6 +438,21 @@ the first to the last, so the page is over both and over the change between them
 - **What it says itself.** A prize, a match that cannot start (its condition, the multiplayer team, fewer than eleven
   players), and the save before a match with two consoles.
 
+## The friendly matches won (IE2)
+
+`native_tally.cpp`, scene 0x8F (overlay 38), « Performances »: the five who arrange the caravan's matches, how many of their teams are
+beaten, and the teams of the chosen one, that the DS only has in the tree. IE1 has the scene too, left in Japanese, and never opens it.
+
+- **The progress** (0x020CAD8C, 0x54 bytes each): as IE1's trees above, with a byte at +0x42 for who was met; the others are locked.
+- **The matches** are the lines of kind 1 of `PracticeGame<n>F.dat` or `B.dat` (72 bytes: kind, number at +2, team at +0x0A), by the
+  cartridge's version: the game's setting `IZ_TYPE`, 1 for Blizzard. A match is won when its word has a win; its place in
+  the file is its number.
+- **The names and faces** are those of `unitbase.dat` (1118, 1312, 1385, 1315, 1125): the DS has pictures.
+
+Counted as the DS screen with the same progress written in memory on both (1, 4, 7, 10 and 12 wins); the known teams are those of the DS's tree.
+
+Its parts: `native_tally.cpp`, `native_tally.h` and `tally_page.h`.
+
 ## The name entry
 
 `native_name.cpp`, scene 0x5F (overlay 40 of IE1, 45 of IE2): the name of a new game, the team's (multiplayer), a search. As for
@@ -458,6 +473,26 @@ Seen in both French games, for a new game. The team's name and the search were o
 
 Its parts: `native_name.cpp`, `native_name.h` and `name_page.h`.
 
+## The team's crest
+
+`native_emblem.cpp`, scenes 0x64 (the choice) and 0x65 (the question after it), overlay 39 of IE1 and 44 of IE2: Multiplayer,
+« Nom et écusson », after the name. The title's « Extras » page has taken the place of that menu, so it is met only where the cartridge's menu
+stays (online). The cartridge shows one crest at a time with two arrows; the page shows the 24 and the
+chosen one large, with the team's name.
+
+- **The crest** is a number from 0x65 to 0x7C: beside the name being written (0x020C5073, 0x020C4A73), then in the team (+0x2D,
+  the name first). The choice starts on the team's.
+- **What the scenes give back**: flag 0x12C, 1 chosen and 0 left; flag 0x12D, 1 kept, 2 thrown away, 0 no.
+- **Up to three questions**: use them? When another name is already kept (`0x0203E30C`, `0x0203E410`) and the name is not of
+  another team, the game's own sentence asks again, and « no » there asks whether to throw them away.
+- **On purpose**: the DS's question does not listen to B. The page takes it as « no ».
+- **Drawn alone** (`Page::alone`): the other screen keeps the scene it had.
+
+**Compared** with `tools/bot/crest_compare.py`: random names, crests, answers, with and without a name already kept, on both
+screens; the flags, the name, the teams and the save's state are the same, the play clock aside.
+
+Its parts: `native_emblem.cpp`, `native_emblem.h` and `emblem_page.h`.
+
 ## The title's menu
 
 `native_title.cpp`, over two scenes of the cartridge: the menu (0x0A, overlay 3) and the files (0x0D, overlay 46 of IE1, 51 of
@@ -470,7 +505,7 @@ further. The page puts the cursor of these scenes on a line and presses A, so wh
 - **The files**: asked for by 0x020C5064 / 0x020C4A78 (2 the wireless games, 3 Continue; the other uses are saves, which are not
   this page's). What they show (+0xC: 1 the files, 7 it loads, 8 « Chargement effectué », the others are messages), the line (+0x24
   and +0x28: 2 the save, 3 the videos). IE2 loads the save before its gallery. Anything else than 1, 7 and 8 is left to the DS
-  screen, with its message. Back from the videos the page presses B, to be on the menu again.
+  screen, with its message. Back from the gallery the page presses B, to be on the menu again.
 - **The save's card** is read from the save's file (`savedata.h`, `save_summary.h`), not with the game's routine: that one empties a
   save it finds damaged. Such a save has no card, and « Continue » brings the DS screen that says so.
 - **The pictures** are the cartridge's: `MTSIni.SPF_` (below) and `STSIni.SPF_` (above), archives read by `archive_picture`. IE1's logo
@@ -478,6 +513,57 @@ further. The page puts the cursor of these scenes on a line and presses A, so wh
   in common. The version is told by the colours the menu has loaded.
 
 Its parts: `native_title.cpp`, `native_title.h` and `title_page.h`.
+
+## The gallery
+
+`native_gallery.cpp`, over three scenes of the cartridge: the films (0x19, overlay 3 of both games) and, for IE2, the menu of the
+gallery (0x24, overlay 24) and the music (0x25, overlay 22). The page goes through that menu by itself: its two tabs are the two
+lines of it. It writes the cursor of these scenes and presses A.
+
+- **The films.** Their list is `movie_view.dat` (0x72 bytes a line: number, file at +2, the number written at +0x12, title at +0x42), in
+  two rows of 11 (IE1) or 19 (IE2) on the DS; the page has them by number, which is the order of the story. IE2's numbers have
+  gaps: those of the other version. The pictures are the upper screen's, `MVUP_E<number>.PAC` of `menu_MovieViewSub.SPF_`, 112 × 64;
+  one is unpacked a frame. Which ones were seen is in the scene (a byte a film).
+- **While a film plays** the page is not there, and the DS's other screen is hidden. The last one is the end of the game: another
+  part of the cartridge plays it, and comes back to the scene.
+- **The music** (`bgm_collection.bin`, 0x90 bytes a line: file, title at +0x10): 13, 11 and 15 of them, one list each instead of one tab
+  each. A plays, or stops what plays; B leaves, where the DS's first one only stops. Open from the chapter 11 of the save's summary,
+  as the scene's own test; before, the DS writes « ??? ».
+
+Its parts: `native_gallery.cpp`, `native_gallery.h` and `gallery_page.h`.
+
+## The extras
+
+`native_extras.cpp`, in the place of the title's « Multiplayer » menu (scene 0x0E, overlay 3 of both games). Of its five lines, Match,
+Contact Mode, Trade and the settings need a second console or a service closed in 2014; the page keeps what still gives something
+([CLOSED-SERVICES](../modding/CLOSED-SERVICES.md)): the gifts of the Nintendo Wi-Fi Connection, shown before they are asked for, and IE2's
+link with its other version, once the game lists it. The DS menu is there with « New screens » off.
+
+- **What it shows** is the cartridge's: the things whose gift number (`item.dat` 0x29) is 1 to 8 or 101 to 104, and the players of
+  `usearch.dat` whose byte 0x31 has the bit 8. « In your save »: the four bytes of the gifts, and 0x020D4179 for the link (2).
+- **« Add and save »** goes the whole way by itself: the menu's line, the download (0x14, overlay 14: 0 the question, 2 the result,
+  7 « Save and quit? ») or the link (0x1B, overlay 3: 0 the question, 1 it searches, 2 found, 4 nobody, 5 cut), then the screen that
+  saves (shows 4: done; state 8: it cannot). The page stays over all of them; if one fails, or waits for more than fifteen
+  seconds, the DS screens come back until the menu does. A click on a part chooses it; only the button at the bottom adds.
+- Online the page is not there.
+
+Its parts: `native_extras.cpp`, `native_extras.h` and `extras_page.h`.
+
+## The training centre of Osaka
+
+`native_osaka.cpp`, IE2 only: overlay 35 holds the choice of a section (scene 139, table 0x0216D100) and what the team gained
+(scene 140, table 0x0216D22C); IE1 has the same code and no way in. The scenes go on under the pages, which press their buttons.
+
+- **Both**: the state at +0x10 (5 takes the buttons, 6 is done and waits for the script to darken the screen, 7 goes dark).
+- **The choice**: six lines at +0x94 {u16 section, u8 open, u8}, their number at +0xAC, the cursor at +0xB0. A gives the script
+  0x162 with the section, B 0x160. The arrows go over three columns, so the page moves the cursor with the game's own routines
+  (0x021379E0, then 0x02169DC0 that draws it) and the scene does not see them.
+- **The result** has given everything when it opens: the section (+0x1C), the team (+0x28, u16, +0x48 of them), 16 values before
+  (+0x4C) then those of the second stat, the same for the gains (+0xCC). The DS shows one stat after the other (+0x24: there is
+  a second one); the page shows both, and clears that byte so that one press leaves.
+- What each section raises (`kOsakaRaises`) is the code's: kick and body, guard, speed, body and control, guts and stamina, FP and TP.
+
+Its parts: `native_osaka.cpp`, `native_osaka.h` and `osaka_page.h`.
 
 ## The map to travel by
 

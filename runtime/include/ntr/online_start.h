@@ -39,6 +39,7 @@ struct OnlineStartAddresses {
     // Data.
     uint32_t app_addr = 0, fade_addr = 0, manager_addr = 0, slot_addr = 0, save_data_addr = 0;
     uint32_t field_place_addr = 0, match_addr = 0, name_buffer_addr = 0;
+    uint32_t save_count_offset = 0;  // from match_addr: how many times the game was saved, which only the file screen sets
     uint32_t characters_ptr_addr = 0, objects_ptr_addr = 0, values_addr = 0, events_addr = 0;
     // A new game's details.
     uint32_t name_offset = 0, play_time_offset = 0, draw_id_offset = 0;  // in the save data
@@ -53,6 +54,7 @@ inline constexpr uint32_t kFieldPlaceFromSave = 8;
 inline constexpr uint32_t kFieldMenuSaveItem = 6;      // in both games
 inline constexpr uint32_t kSaveBlockOffset = 0x40;     // the state in the 64 KiB image, after the header
 inline constexpr uint32_t kSaveBlockSize = 0xFFC0;
+inline constexpr uint32_t kSaveCountOffset = 0x54;     // in that block: the number of saves
 inline constexpr size_t kPlayerNameBytes = 20;         // the save's name, without its closing 0
 inline constexpr int kFadeBlack = -0x100;
 

@@ -82,7 +82,7 @@ int download_state_before(IeHookCall* call, void*) {
 }
 
 #ifdef NTR_FN_SAVE_LOAD
-// IE1's "Save and quit?" after a download writes the items 1 to 8 and the weekly count, not the other two bytes.
+// The "Save and quit?" after a download writes the items 1 to 8 and the weekly count, not the other two bytes.
 // A save that holds both of those in full has asked for the download: the rest is given back as it is read.
 int save_loaded_after(IeHookCall*, void*) {
     if (host_online_session() || rd8(NTR_GIFTS) != 0xFF || rd8(NTR_GIFTS + 1) < kWeeklyPlayers) return IE_HOOK_CONTINUE;
@@ -124,6 +124,12 @@ void add(const char* where, IeHookFn fn, int32_t kind = IE_HOOK_PRE) {
 
 }  // namespace
 
+bool gifts_missing() {
+    uint8_t gifts[4];
+    read_gifts(gifts);
+    return gifts_add(gifts);
+}
+
 void closed_services_install_hooks() {
     static bool done = false;
     if (done || modhooks::locked()) return;
@@ -139,6 +145,7 @@ void closed_services_install_hooks() {
 
 #else
 
+bool gifts_missing() { return false; }
 void closed_services_install_hooks() {}
 
 #endif

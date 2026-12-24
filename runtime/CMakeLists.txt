@@ -113,7 +113,9 @@ add_library(ntr-runtime STATIC
     src/native_index.cpp
     src/native_blog.cpp
     src/native_records.cpp
+    src/native_tally.cpp
     src/native_help.cpp
+    src/native_emblem.cpp
     src/native_binder.cpp
     src/native_bracket.cpp
     src/native_save.cpp
@@ -123,6 +125,9 @@ add_library(ntr-runtime STATIC
     src/native_name.cpp
     src/native_title.cpp
     src/native_travel.cpp
+    src/native_gallery.cpp
+    src/native_extras.cpp
+    src/native_osaka.cpp
     src/native_items.cpp
     src/native_team.cpp
     src/formations.cpp
