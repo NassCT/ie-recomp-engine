@@ -39,7 +39,7 @@ bool in_team(uint32_t uid) {
 
 techniques::Facts look(const techniques::Page& p) {
     techniques::Facts f;
-    f.alone = p.alone != 0;
+    f.alone = p.alone != 0, f.bag_open = !in_match();
     for (uint32_t i = 0; i < uint32_t(kTechPlayers); i++)
         if (const uint32_t e = state().roster_place(i)) f.players[f.count++] = rd16(e + 0x42u);
     if (f.alone) f.players[f.count] = p.uid;
@@ -86,7 +86,7 @@ void ask(const Game& game, techniques::Page& p, const techniques::Facts& f) {
     p.mates_asked = 1;
     const auto fits = [&](uint32_t slot, uint32_t uid) {
         const uint32_t mate = entry_of(uid);
-        return mate && game(code::kCanPartner, {tables(), e, slot, mate, 0}) == 0;
+        return mate && game(code::kCanPartner, {tables(), e, slot, mate, uint32_t(in_match())}) == 0;
     };
     for (uint32_t i = 0; i < uint32_t(kTechSlots); i++)
         for (int k = 0; k < kTechMates; k++) p.fits[i][k] = p.mates[i][k] && fits(i, p.mates[i][k]);
@@ -202,7 +202,7 @@ bool native_techniques_view(TechView& v) {
     v.dark = darkness(p.frames, p.leaving);
     v.mode = TechMode(p.mode);
     v.count = f.count, v.player = techniques::player_line(p, f);
-    v.alone = f.alone, v.other_form = f.other_form;
+    v.bag_open = f.bag_open, v.alone = f.alone, v.other_form = f.other_form;
     v.slot = p.slot, v.lines = f.lines_count, v.scroll = p.scroll, v.line = p.line;
     v.option = p.option, v.place = p.place, v.mate = p.mate, v.yes = p.yes != 0;
     v.fresh = float(p.fresh) / techniques::kFreshFrames;

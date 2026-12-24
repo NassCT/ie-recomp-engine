@@ -219,7 +219,7 @@ int formation_page(Config& config, SDL_Renderer* renderer, const FormationView& 
             case FormMode::Options: {
                 f.action("b", L("Back"), kFormBack, true);
                 const char* const options[kFormOptions] = {L("Formations"), L("Key player"), L("Equipment"), L("Techniques"), L("Items"), L("Players")};
-                const bool can[kFormOptions] = {v.count > 0, who.uid != 0, v.can_screens, v.can_screens, v.can_screens, v.can_players};
+                const bool can[kFormOptions] = {v.count > 0, who.uid != 0, v.can_screens, v.can_screens, v.can_screens && v.bag_open, v.can_players};
                 const int before = g_kit.clicked;
                 kit_menu(dl, who.uid ? who.name.c_str() : L("Formation"), options, v.options, v.option, kFormOption, can, ImVec2((x0 + x1) / 2, (top + bottom) / 2));
                 if ((mouse.clicked || mouse.menu) && before < 0 && g_kit.clicked < 0) g_kit.clicked = kFormBack;

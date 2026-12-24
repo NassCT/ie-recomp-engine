@@ -140,14 +140,16 @@ inline uint32_t tables() { return at(game::Symbol::match); }        // the match
 inline uint32_t save_data() { return at(game::Symbol::save_data); }
 inline uint32_t asked() { return at(game::Symbol::screen_asked); }  // how a screen was asked for, what it leaves behind
 
+// A match is being prepared or played: from the page before it to its end. Then Formation, Equipment and Techniques open
+// from the placement and the time-out, and the bag stays shut.
+inline bool in_match() { return rd8(tables() + per_game(0x118F4u, 0x119C0u)); }
 
-// Whether one of the inventory's screens is asked for from the field's menu: the matches, the wireless games and the
-// other side's team keep the cartridge's. Then the screen it was opened from, 0 for the menu itself.
-// `multiplayer`: also for the team of the wireless matches.
+// Whether one of the inventory's screens is asked for on this console: the wireless games and the other side's team keep
+// the cartridge's. Then the screen it was opened from, 0 for the menu itself. `multiplayer`: also for the team of the
+// wireless matches.
 inline bool field_menu_asks(bool multiplayer = false) {
     const uint32_t a = asked();
-    const bool match = kIe1 ? rd16(tables() + 0x232u) & 0x4000u : rd8(tables() + 0x119C0u);
-    return !match && !rd8(a + 0x68u) && (multiplayer || !rd8(a + 0x71u)) && !rd8(a + 0x72u) && !rd8(save_data() + 0x1Au);
+    return !rd8(a + 0x68u) && (multiplayer || !rd8(a + 0x71u)) && !rd8(a + 0x72u) && !rd8(save_data() + 0x1Au);
 }
 inline uint32_t opened_from() { return rd8(asked() + 0x74u) ? 0x5Au : rd8(asked() + 0x75u) ? 0x71u : 0u; }
 

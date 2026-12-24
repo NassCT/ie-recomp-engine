@@ -105,6 +105,7 @@ struct TeamView {
     TeamKind kind = TeamKind::Players;
     int place = 0, carried = -1;  // -1: nobody is carried
     bool dragged = false;         // by the mouse
+    bool team_only = false;       // the reserve stays where it is: IE1's "Players"
     int option = 0, line = 0;     // of the player's menu, of the panel
     int sort = 0, position = 0, element_shown = 0;  // the filters: 0 all
     bool reversed = false, yes = false, can_move = false, can_exclude = false, can_screens = true;

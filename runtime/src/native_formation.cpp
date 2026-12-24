@@ -45,8 +45,8 @@ bool wireless() { return rd8(asked() + 0x71u); }
 const Team& team_asked() { return challenge() ? kChallenge : wireless() ? kWireless : kMatch; }
 uint32_t shape_at() { return tables() + kOurTeam + team_asked().shape; }
 
-// A match about to begin keeps the cartridge's screen, which then has more to check.
-bool wanted() { return field_menu_asks(true) && !rd8(asked() + 0x69u) && (!(challenge() || wireless()) || rd8(asked() + 0x6Au)); }
+// A wireless match about to begin keeps the cartridge's screen, which then has more to check.
+bool wanted() { return field_menu_asks(true) && !rd8(asked() + 0x69u) && (!wireless() || rd8(asked() + 0x6Au)); }
 void forget() {}
 
 uint32_t side() { return rd8(asked() + 0x68u); }
@@ -56,7 +56,7 @@ struct Shape {
 };
 
 // IE2: whether the menu goes to "Players".
-bool players_open() { return !kIe1 && !rd8(asked() + 0x7Au); }
+bool players_open() { return !kIe1 && !in_match() && !rd8(asked() + 0x7Au); }
 
 // The entries of the team's players by their place, 0 for an empty one, and the formations.
 struct Look {
@@ -81,11 +81,12 @@ Look look(const Team& team = team_asked()) {
         const uint32_t spot = e ? rd8(e + team.place) : 0;
         if (!form::has_place(f, int(spot) - 1) || out.entries[spot - 1]) continue;
         out.entries[spot - 1] = e;
-        f.players[spot - 1] = {uint16_t(rd16(e + 0x42u)), uint16_t(rd16(e + 0xBAu)), other_form(rd16(e + 0x42u))};
+        f.players[spot - 1] = {uint16_t(rd16(e + 0x42u)), uint16_t(rd16(e + 0xBAu)), other_form(rd16(e + 0x42u)), (rd16(e + 0xF0u) & 0x80u) != 0};
     }
     f.options = kIe1 ? kFormOptions - 1 : kFormOptions;
-    f.players_open = players_open(), f.screens_open = !wireless();
+    f.players_open = players_open(), f.screens_open = !wireless(), f.bag_open = !in_match();
     f.free = rd8(kNothingForbidden) || rd8(kNothingForbidden2);
+    f.gaps = rd8(tables() + per_game(0x1189Eu, 0x1196Au));  // set by the story
     if (&team != &kMatch)  // the story's bans are for the matches
         for (form::Player& p : f.players) p.flags &= uint16_t(~(form::kNoEleven | form::kNoBench | form::kNoSpot));
     const uint32_t current = rd16(tables() + kOurTeam + team.shape);
@@ -171,7 +172,7 @@ void close_page(const Game& game, form::Page& p) {
     game(code::kMembersBySpot, {tables(), side(), challenge()});
     game(code::kFormationDone, {tables(), side(), 0, 0});
     if (!kIe1) wr8(kScreenOpen, 0);
-    if (challenge()) load_shape(game, kMatch);
+    if (challenge() && !in_match()) load_shape(game, kMatch);
     if (wireless())  // the match's captain again
         if (const uint32_t e = entry_by_uid(game, p.captain)) game(code::kLeadBack, {tables(), e});
     p.mark = 0;
@@ -272,7 +273,7 @@ bool native_formation_view(FormationView& v) {
     v.place = p.place;
     if (v.mode == FormMode::Carry) v.carried = p.carried;
     v.dragged = p.dragged != 0;
-    v.option = p.option, v.options = f.options, v.can_players = f.players_open, v.can_screens = f.screens_open;
+    v.option = p.option, v.options = f.options, v.can_players = f.players_open, v.can_screens = f.screens_open, v.bag_open = f.bag_open;
     v.other_form = v.mode == FormMode::Team && form::can_change_form(f, p.place);
     v.refused = p.refused != 0;
     v.moved = float(p.moved) / form::kMovedFrames;

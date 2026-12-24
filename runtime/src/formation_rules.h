@@ -29,6 +29,7 @@ constexpr uint16_t kNoEleven = 0x20, kNoBench = 0x100, kNoSpot = 0x200, kNoForm 
 struct Player {
     uint16_t uid = 0, flags = 0;
     uint16_t other = 0;  // the same in another form, 0: none
+    bool stays = false;  // may not go to an empty place
 };
 
 // What the game has now: who is in each place, and the formations of the bag in the cartridge's order.
@@ -36,11 +37,13 @@ struct Facts {
     Player players[kFormPlaces];
     int pitch = kFormEleven;         // places on the pitch: four for a challenge, which has no bench
     bool free = false;               // nothing is forbidden (the game's own switch)
+    bool gaps = false;               // a player can go to an empty place: the game allows it in some matches
     uint16_t shapes[kMostShapes] = {};  // the formations' numbers
     int count = 0;
     int current = -1;                // the team's, among them
     int options = kFormOptions;      // lines of the menu: IE1 has no way to "Players" from here
     bool screens_open = true;        // the menu goes to the inventory's screens: not for the wireless team
+    bool bag_open = true;            // and to Items: not during a match
     bool players_open = true;        // that way is open now (IE2)
     FormSpot now[kFormEleven];       // where the page draws its places
     uint8_t role[kFormEleven] = {};  // 1 goalkeeper, 2 defender, 3 midfielder, 4 forward
@@ -93,9 +96,12 @@ inline bool can_stand(const Player& who, int place, bool free) {
     return !(who.flags & kNoSpot);
 }
 
-// Two players, each allowed in the other's place: an empty place takes nobody.
+// Two players, each allowed in the other's place; or, where the game allows it, one player and an empty place.
 inline bool can_swap(const Facts& f, int a, int b) {
-    return a != b && has_place(f, a) && has_place(f, b) && can_stand(f.players[a], b, f.free) && can_stand(f.players[b], a, f.free);
+    if (a == b || !has_place(f, a) || !has_place(f, b)) return false;
+    const Player &one = f.players[a], &two = f.players[b];
+    if (f.gaps && !one.uid != !two.uid) return one.uid ? !one.stays && can_stand(one, b, f.free) : !two.stays && can_stand(two, a, f.free);
+    return can_stand(one, b, f.free) && can_stand(two, a, f.free);
 }
 
 inline bool can_carry(const Facts& f, int place) { return can_stand(f.players[place], -1, f.free); }
@@ -267,7 +273,7 @@ inline Result confirm(Page& p, const Facts& f) {
                     set(p, FormMode::Team);
                     return {.sound = kSoundOk, .key = true};
                 case 2: case 3: case 4:
-                    if (!f.screens_open) return {kSoundNo};
+                    if (!f.screens_open || (p.option == 4 && !f.bag_open)) return {kSoundNo};
                     return {kSoundOk, p.option == 2 ? Leave::Equipment : p.option == 3 ? Leave::Techniques : Leave::Items};
                 default: return f.players_open ? Result{kSoundOk, Leave::Players} : Result{kSoundNo};
             }

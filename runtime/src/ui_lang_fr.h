@@ -1403,6 +1403,8 @@ inline constexpr UiText kUiFrench[] = {
      "Seuls les buts sont connus sur cette cartouche pour l'instant : sa mémoire de match n'est pas encore repérée."},
     {"Only the group's leader can do that",
      "Seul le chef du groupe peut faire ça"},
+    {"Only the team's players swap here.",
+     "Ici, seuls les joueurs de l'équipe s'échangent."},
     {"Opacity",
      "Opacité"},
     {"Open",

@@ -1403,6 +1403,8 @@ inline constexpr UiText kUiJapanese[] = {
      "このカートリッジでは今はゴールだけが分かります。試合のメモリーがまだ見つかっていません。"},
     {"Only the group's leader can do that",
      "グループのリーダーだけができます"},
+    {"Only the team's players swap here.",
+     "ここではチームの選手だけ入れ替えられます。"},
     {"Opacity",
      "見えやすさ"},
     {"Open",

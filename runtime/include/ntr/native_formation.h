@@ -68,6 +68,7 @@ struct FormationView {
     int count = 0, scroll = 0, line = 0, current = -1;  // lines: the one looked at, the team's
     int option = 0, options = kFormOptions;
     bool can_screens = true;             // the inventory's screens open from here: not for a wireless team
+    bool bag_open = true;                // Items too: not during a match
     bool can_players = false;            // the "Players" screen opens from here
     bool other_form = false;             // the chosen player has one
     float moved = 0;                     // two have just changed places, 1 to 0

@@ -103,7 +103,7 @@ void kit_menu(ImDrawList* dl, const char* title, const char* const* items, int n
     kit_text(dl, g_fonts.heavy, 19, lo.x + U(20), lo.y + U(27), kTheme.accent, title, w);
     for (int i = 0; i < n; i++) {
         const ImVec2 a(lo.x + U(14), lo.y + U(52) + item_h * float(i)), b(hi.x - U(14), a.y + item_h - U(5));
-        const bool can = !on || on[i], hover = can && kit_zone(a, b, first_area + i);
+        const bool can = !on || on[i], hover = kit_zone(a, b, first_area + i) && can;  // a click on one that is off: the page refuses it
         theme_plate(dl, a, b, i == chosen ? Plate::Chosen : !can ? Plate::Off : hover ? Plate::Hover : Plate::Normal, 6);
         const ImU32 ink = i == chosen ? kTheme.on_ink : kTheme.title;
         kit_text(dl, g_fonts.label, 17, a.x + U(16), (a.y + b.y) / 2, can ? ink : i == chosen ? faded(ink, 0.5f) : kTheme.off_ink, items[i], w - U(32));

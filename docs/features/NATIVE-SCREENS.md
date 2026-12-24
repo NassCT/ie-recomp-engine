@@ -63,7 +63,7 @@ line-ups are a text file beside the save (`<save>.lineups.txt`: who has which sp
 not change). A player who has left the club or may not move is counted, and the others are placed.
 
 **IE1 lets less be moved**, and the page keeps its rule: only the team's 16 change places among themselves, never the
-first one (Mark). Who is in the team is changed at a place of the story, by another screen.
+first one (Mark). Who is in the team is changed at a place of the story, by another screen. The line over the reserve says so.
 
 While the page is open, the pause menu, the pause, the picture of a savestate, the screenshot shortcut and the
 captures of the bot and the tests (`shot`, `NTR_SCREENSHOT`, F8) show the page, not the DS screens. Only a window draws it: run
@@ -195,7 +195,7 @@ The DS's screen is overlay 64 of IE1, 69 of IE2; `native_prematch.cpp` answers i
 it the state it would have taken: 8 to play, 9 for Formation. In a wireless match, or while the story talks, it is the DS's.
 
 Seen in French IE1 (against Occult) and French Firestorm (against Royal Academy Redux): the page, the duels, both ways out and the
-return. In IE2 the Formation screen reached from here is still the DS's. Not seen: the other languages of the cartridges, Windows.
+return. Not seen: the other languages of the cartridges, Windows.
 
 « Match time! », the card with the player's controls before the kick-off (« Sortez votre stylet ! » on the DS), is a page too, in
 place of a 4:3 card between two black sides: each control in its square, one « Continue ». `control_words.h` finds the DS's card,
@@ -287,12 +287,21 @@ captain gets one as the page opens (Mark, else the goalkeeper).
 **Its three teams.** The menu's "Match", "Challenge" and "Multiplayer" open the same page. A challenge has its own four
 players, formations and key player, no bench, and none of the story's bans. The wireless team has its own sixteen, who can
 come from the reserve; IE2 keeps three, each taken out of the save as the page opens and put back as it closes. As on the DS,
-the inventory's screens do not open from a wireless team. The Formation screens before a match or a wireless game stay those
-of the cartridge.
+the inventory's screens do not open from a wireless team. The Formation screens before a wireless game stay those of the
+cartridge.
+
+**During a match** (placement, time-out, the page before the match) « Formation » opens the same page, in both games. What the
+DS shuts then is shut and grey: Items, and in IE2 Players; Equipment and Techniques stay open. The flag « in a match » is at
+tables+0x118F4 (IE1) and +0x119C0 (IE2). IE1's pages read tables+0x232 & 0x4000 for it until now, one of the parts a match
+may have, so its bag opened in the middle of a match. A player can go to an empty place when the story says so (tables+0x1189E,
++0x1196A), unless his entry has +0xF0 & 0x80. Changing a player's form empties the base stats the match keeps of him
+(+0xC0, five bytes) and nobody puts his own back: as on the DS.
 
 `tools/bot/inventory_compare.py` and `tools/bot/formation_compare.py` play the same random actions on the page and on the
 DS screen from one savestate, and compare the bag, the roster, the team's tables and the flags after each: 968 states of
-chapters 4 and 10, no difference. Left out: what differs without a page too (above), and the pointer to `i_detail.dat`
+chapters 4 and 10, no difference. With `--placement` the second starts from a savestate taken at a placement and also compares
+who stands where back on the pitch: 216 states of a full match (both games) and, with `--team challenge`, 28 of a small one
+(IE2), no difference. Left out: what differs without a page too (above), the match's replay, and the pointer to `i_detail.dat`
 at tables+0xBC0, a file that only the DS screen opens (in IE2 two more files), and IE2's plain boots, which no list shows:
 its DS screen adds a pair to the bag each time it opens.
 

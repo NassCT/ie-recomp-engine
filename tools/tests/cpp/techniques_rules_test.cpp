@@ -159,6 +159,13 @@ int main() {
             press(p, f, kY, 0);
             CHECK(click(p, f, kTechOption + i).leave == to[i]);
         }
+        Facts match = f;
+        match.bag_open = false;  // during a match, all but the items
+        for (int i = 1; i < kTechOptions; i++) {
+            Page p = ready(match);
+            press(p, match, kY, 0);
+            CHECK(click(p, match, kTechOption + i).leave == (i == 1 ? Leave::No : to[i]));
+        }
         Page p = ready(f);
         set(p, TechMode::Sure);
         CHECK(!click(p, f, kTechLearn).learn && !click(p, f, kTechPlayer + 1).sound && !click(p, f, kTechNo).learn);

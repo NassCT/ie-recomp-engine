@@ -33,7 +33,7 @@ int g_worn = -1;                  // the look worn as the screen opened
 bool g_drawn = false;             // the page is in the window: not in a replay, nor without a window
 
 uint32_t scene_object() {
-    if (!field_menu_asks()) return 0;
+    if (!field_menu_asks() || in_match()) return 0;
     const uint32_t object = scene_object_of(0);
     return valid(object) && rd32(object) == kObject && rd32(object + kMode) <= 1 ? object : 0;
 }

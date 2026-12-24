@@ -1403,6 +1403,8 @@ inline constexpr UiText kUiGerman[] = {
      "Auf diesem Modul sind vorerst nur die Tore bekannt: Sein Spielspeicher ist noch nicht erfasst."},
     {"Only the group's leader can do that",
      "Das kann nur der Anführer der Gruppe"},
+    {"Only the team's players swap here.",
+     "Hier tauschen nur die Spieler des Teams."},
     {"Opacity",
      "Deckkraft"},
     {"Open",

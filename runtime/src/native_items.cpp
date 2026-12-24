@@ -22,7 +22,7 @@ namespace {
 constexpr uint32_t kScene = 0x5B;
 constexpr uint32_t kMark = kept_mark(kScene, 1);  // the version goes up when items::Page changes
 
-bool wanted() { return field_menu_asks(); }
+bool wanted() { return field_menu_asks() && !in_match(); }
 
 items::Facts look(int tab) {
     items::Facts f;

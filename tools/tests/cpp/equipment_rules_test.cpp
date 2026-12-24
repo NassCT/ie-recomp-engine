@@ -75,6 +75,14 @@ int main() {
         CHECK(!can_take_off(p, f));
         press(p, f, kY, 0), press(p, f, kDown, 0);
         CHECK(press(p, f, kA, 0).leave == Leave::Items);
+        Facts match = f;
+        match.bag_open = false;  // during a match
+        Page q;
+        keep_in_range(q, match);
+        CHECK(click(q, match, kEquipOption + 1).leave == Leave::No);
+        press(q, match, kY, 0), press(q, match, kDown, 0);
+        CHECK(press(q, match, kA, 0).sound == kSoundNo && press(q, match, kA, 0).leave == Leave::No);
+        CHECK(click(q, match, kEquipOption + 3).leave == Leave::Formation);
     }
     {  // the mouse
         Page p;

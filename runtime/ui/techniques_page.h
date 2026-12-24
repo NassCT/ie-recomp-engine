@@ -227,7 +227,7 @@ int techniques_page(Config& config, SDL_Renderer* renderer, const TechView& v, c
             case TechMode::Options: {
                 f.action("b", L("Back"), kTechBack, true);
                 const char* const options[kTechOptions] = {L("Learn"), L("Items"), L("Equipment"), L("Formation")};
-                const bool can[kTechOptions] = {v.lines > 0, !v.alone, !v.alone, !v.alone};
+                const bool can[kTechOptions] = {v.lines > 0, !v.alone && v.bag_open, !v.alone, !v.alone};
                 const int before = g_kit.clicked;
                 kit_menu(dl, who.name.c_str(), options, kTechOptions, v.option, kTechOption, can, ImVec2(split, (top + bottom) / 2));
                 if ((mouse.clicked || mouse.menu) && before < 0 && g_kit.clicked < 0) g_kit.clicked = kTechBack;

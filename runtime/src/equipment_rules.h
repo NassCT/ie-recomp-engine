@@ -36,6 +36,7 @@ struct Facts {
     uint16_t players[kEquipPlayers] = {};
     int count = 0;
     bool alone = false;      // one of the reserve, from "Players": this player only, and no other screen from here (IE2)
+    bool bag_open = true;     // the menu goes to Items: not during a match
     bool keeper = false;     // the chosen player
     Thing worn[kEquipSlots];
     Thing lines[kMostLines];  // of the chosen place, in the cartridge's order
@@ -216,7 +217,7 @@ inline Result confirm(Page& p, const Facts& f) {
             if (p.option && f.alone) return {kSoundNo};
             switch (p.option) {
                 case 0: return take_off(p, f);
-                case 1: return {kSoundOk, Leave::Items};
+                case 1: return f.bag_open ? Result{kSoundOk, Leave::Items} : Result{kSoundNo};
                 case 2: return {kSoundOk, Leave::Techniques};
                 default: return {kSoundOk, Leave::Formation};
             }

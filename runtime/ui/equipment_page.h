@@ -170,7 +170,7 @@ int equipment_page(Config& config, SDL_Renderer* renderer, const EquipView& v, c
         } else {
             f.action("b", L("Back"), kEquipBack, true);
             const char* const options[kEquipOptions] = {L("Take off"), L("Items"), L("Techniques"), L("Formation")};
-            const bool can[kEquipOptions] = {v.can_take_off, !v.alone, !v.alone, !v.alone};
+            const bool can[kEquipOptions] = {v.can_take_off, !v.alone && v.bag_open, !v.alone, !v.alone};
             const int before = g_kit.clicked;
             kit_menu(dl, who.name.c_str(), options, kEquipOptions, v.option, kEquipOption, can, ImVec2(split, (top + bottom) / 2));
             if ((mouse.clicked || mouse.menu) && before < 0 && g_kit.clicked < 0) g_kit.clicked = kEquipBack;

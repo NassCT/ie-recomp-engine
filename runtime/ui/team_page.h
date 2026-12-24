@@ -738,7 +738,7 @@ int team_page(Config& config, SDL_Renderer* renderer, const TeamView& v, const P
         std::snprintf(text, sizeof text, "%s %d/%d", L("Team"), members, kTeamPlayers);
         x += kit_text(dl, g_fonts.label, 17, x, head, kTheme.accent, text, team_w * 0.18f) + 16 * fit;
         if (v.kind != TeamKind::Players) kit_text(dl, g_fonts.label, 16, res_x, head, kTheme.ink, v.team_name.c_str(), res_w);
-        else if (wide && !f.gamepad) kit_text(dl, g_fonts.text, 15, res_x, head, kTheme.soft, L("Drag a player onto another to swap them."), res_w);
+        else if (wide && (v.team_only || !f.gamepad)) kit_text(dl, g_fonts.text, 15, res_x, head, kTheme.soft, v.team_only ? L("Only the team's players swap here.") : L("Drag a player onto another to swap them."), res_w);
         const bool on = v.mode == TeamMode::Lineups;
         const ImVec2 lineups_lo(team_r - 150 * fit, head - 15 * fit), lineups_hi(team_r, head + 15 * fit);
         team_chip(dl, lineups_lo, lineups_hi, "", 15, on, false, IM_COL32_WHITE, v.mode == TeamMode::List ? kTeamLineupsOpen : on ? kTeamBack : -1);

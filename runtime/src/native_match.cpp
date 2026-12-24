@@ -661,6 +661,7 @@ bool view_around(MatchView& v) {
     v.told = !rd32(kBusy) && !opens;
     if (rd32(kBusy)) return true;
     g_no_names = placing;
+    if (g_says.own = !placing; !placing) read_says(v);  // said as the time-out was asked for: it stays
     if (opens) return true;
     v.shown = placing && state <= kPlaceShows;
     const bool free = state == (placing ? kPlaceFree : kTimeoutFree);

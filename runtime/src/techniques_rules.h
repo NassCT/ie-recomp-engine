@@ -37,6 +37,7 @@ struct Facts {
     uint16_t players[kTechPlayers + 1] = {};  // the team, who can be partners
     int count = 0;
     bool alone = false;       // one of the reserve, from "Players": this player only, at players[count], and no other screen from here (IE2)
+    bool bag_open = true;     // the menu goes to Items: not during a match
     bool other_form = false;  // X can change the player's form
     Known known[kTechSlots];
     Manual lines[kTechManuals];
@@ -224,7 +225,7 @@ inline Result confirm(Page& p, const Facts& f) {
             if (p.option && f.alone) return {kSoundNo};
             switch (p.option) {
                 case 0: return to_manuals(p, f);
-                case 1: return {kSoundOk, Leave::Items};
+                case 1: return f.bag_open ? Result{kSoundOk, Leave::Items} : Result{kSoundNo};
                 case 2: return {kSoundOk, Leave::Equipment};
                 default: return {kSoundOk, Leave::Formation};
             }

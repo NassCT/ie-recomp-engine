@@ -135,6 +135,20 @@ int main() {
         none.count = 0, none.current = -1;
         CHECK(press(p, none, kX, 0).sound == kSoundNo);
     }
+    {  // an empty place
+        Facts g = f;
+        int empty = kFormEleven;
+        while (empty < kFormPlaces && g.players[empty].uid) empty++;
+        CHECK(empty < kFormPlaces && !can_swap(g, 0, empty));
+        g.players[0].flags = 0, g.gaps = true;
+        CHECK(can_swap(g, 0, empty) && can_swap(g, empty, 0));
+        g.players[0].flags = kNoBench;
+        CHECK(!can_swap(g, 0, empty));
+        g.players[0].flags = 0, g.players[0].stays = true;
+        CHECK(!can_swap(g, 0, empty));
+        g.players[empty - 1] = {};
+        CHECK(!can_swap(g, empty - 1, empty));
+    }
     {  // the menu
         Page p;
         keep_in_range(p, f);
@@ -149,6 +163,12 @@ int main() {
         g.options = kFormOptions - 1;  // IE1's has no "Players"
         press(p, g, kY, 0), press(p, g, kUp, 0);
         CHECK(press(p, g, kA, 0).leave == Leave::Items);
+        g.bag_open = false;  // during a match
+        press(p, g, kB, 0), press(p, g, kY, 0), press(p, g, kUp, 0);
+        const Result shut = press(p, g, kA, 0);
+        CHECK(shut.sound == kSoundNo && shut.leave == Leave::No);
+        press(p, g, kUp, 0);
+        CHECK(press(p, g, kA, 0).leave == Leave::Techniques);  // the others stay open
     }
     {  // the other form: only for who has one, and not while the story forbids it
         Page p;

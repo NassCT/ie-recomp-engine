@@ -54,7 +54,7 @@ void read_summary(const Game& game, save::Page& p) {
     for (uint32_t i = 0; i < uint32_t(save::kSummaryWords); i++) p.summary[i] = p.any ? rd32(kScratch + 4 * i) : 0;
 }
 
-bool wanted() { return !rd32(asked() + kUse) && field_menu_asks(); }
+bool wanted() { return !rd32(asked() + kUse) && field_menu_asks() && !in_match(); }
 void forget() { g_other_state = true; }
 
 void write(const Game& game, save::Page& p) {

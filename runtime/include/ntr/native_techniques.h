@@ -65,6 +65,7 @@ struct TechView {
     TeamPlayer players[kTechPlayers + 1];
     int count = 0, player = 0;
     bool alone = false;             // one of the reserve, players[count]: no other player nor screen from here
+    bool bag_open = true;           // Items can be opened from here
     bool other_form = false;        // the player has another form to take
     int tp = 0, tp_max = 0;
     TechSlot slots[kTechSlots];

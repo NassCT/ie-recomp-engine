@@ -1,10 +1,11 @@
 """The "Formation" page against the cartridge's screen (runtime/src/native_formation.cpp): the same swaps, formations and
 key players on both, each in its own way (the arrows and the buttons there, the page's areas here), then the game's
-memory compared. The menu's "Match"; with --team, "Challenge" or the first wireless team. Needs a game built from your own cartridge and a savestate of the field;
-nothing of the game is written to the repository.
+memory compared. The menu's "Match"; with --team, "Challenge" or the first wireless team. With --placement, the screen
+opened from the placement before a kick instead. Needs a game built from your own cartridge and a savestate of the field, or
+of a placement; nothing of the game is written to the repository.
 
     python3 tools/bot/formation_compare.py play EXE WORKDIR SAV STATE FILES OUT [--native] [--seeds 0-19] [--changes 12]
-                                          [--team match|challenge|wireless]
+                                          [--team match|challenge|wireless] [--placement]
     python3 tools/bot/formation_compare.py diff OUT_DS OUT_PAGE
 
 FILES: the cartridge's extracted files (build/extract-<game>/retail/files).
@@ -25,6 +26,8 @@ OPTION, SHAPES, PICK, SET, MENU = 0x40, 0x38, 0x100, 0x200, 0x180  # areas
 # For each team of the menu: its line, its formations' kind, where they are in the team and the players' places in theirs.
 TEAMS = {"match": (0, 14, 0x22, 0xB7), "challenge": (1, 17, 0x24, 0xBD), "wireless": (2, 14, 0x3E, 0xC5)}
 TEAM = "match"
+PLACEMENT = False
+MENU_AT = (183, 175)  # « Menu » on the DS's placement
 UP, DOWN, LEFT, RIGHT = "UP", "DOWN", "LEFT", "RIGHT"
 
 
@@ -43,15 +46,37 @@ class Pitch(Hand):
             if 0 < spot <= 16 and self.g.read(e + 0xF0, 1)[0] & 1: self.at[spot - 1] = u16(self.g.read(e + 0x42, 2), 0)
         self.shapes = [i for i in range(1024) if self.bag[i] and self.kind[i] == TEAMS[TEAM][1]]
 
+    def placing(self):  # the players can be moved
+        o = team.u32(self.g, team.GAME.scenes + 0x80)
+        return o and team.u32(self.g, o) == (0x0216D7E0 if team.GAME is team.Ie2 else 0x0216A600) and team.u32(self.g, o + 8) == 9
+
+    def field(self):  # who stands where, back in the match
+        if not PLACEMENT: return ""
+        at = lambda e: self.g.read(team.u32(self.g, e + 0xE8), 8).hex() if team.u32(self.g, e + 0xE8) else ""
+        people = [team.u32(self.g, roster() + 0x81F0 + 4 * i) for i in range(32)]
+        return " ".join(f"{u16(self.g.read(e + 0x42, 2), 0)}:{at(e)}" for e in people if e)
+
     def open(self):
-        self.tap("X", 90)
-        for _ in range(team.GAME.formation_line): self.tap(DOWN, 20)
-        self.tap("A", 60)
-        for _ in range(TEAMS[TEAM][0]): self.tap(DOWN, 20)
-        self.tap("A", 100)
+        if PLACEMENT:
+            self.until(self.placing, "no placement")
+            for _ in range(60): self.g.step()
+            for _ in range(6): self.g.step("-", *(MENU_AT if TEAM != "challenge" else (215, 176)))  # a small match has « Fuite » too
+            for _ in range(100): self.g.step()
+        else:
+            self.tap("X", 90)
+            for _ in range(team.GAME.formation_line): self.tap(DOWN, 20)
+            self.tap("A", 60)
+            for _ in range(TEAMS[TEAM][0]): self.tap(DOWN, 20)
+            self.tap("A", 100)
         self.until(lambda: self.scene() == (FORMATION,) * 2, "the screen did not open")
         for _ in range(60): self.g.step()
         if (team.u32(self.g, team.GAME.scenes + 0x80) == 0) != isinstance(self, Page): raise Lost("the wrong kind of screen is open")
+
+    def leave(self):
+        if not PLACEMENT: return super().leave()
+        self.tap("B", 40)
+        self.until(self.placing, "the match did not come back")
+        for _ in range(60): self.g.step()
 
 
 class Cartridge(Pitch):
@@ -183,7 +208,7 @@ def play(h, seed, count):
             if not any(h.at): raise Lost("nobody in this team")
             people = [i for i in range(16) if h.at[i]]
             if x < 0.65:
-                todo = ("swap", r.choice(people), r.choice(people if r.random() < 0.85 or TEAM == "challenge" else range(16)))
+                todo = ("swap", r.choice(people), r.choice(people if r.random() < (0.6 if PLACEMENT else 0.85) or TEAM == "challenge" else range(16)))
                 if todo[1] != todo[2]: h.swap(*todo[1:])
             elif x < 0.88:
                 todo = ("formation", r.randrange(max(1, len(h.shapes))))
@@ -197,9 +222,20 @@ def play(h, seed, count):
             out["seen"].append((todo, keep(h.g)))
         h.leave()
     except Lost as e: out["error"] = f"{todo}: {e}"
-    out["seen"].append(("left", keep(h.g)))
+    out["seen"].append((("left", h.field()), keep(h.g)))
     out["sound"] = h.g.read(team.GAME.sound_error, 4).hex()
     return out
+
+
+def differences(a, b, every=inventory.differences):
+    """Without the match's replay: its counters, then 90 pictures of the ball and of the 22 players. The start of a
+    standing player's movement goes there too, and the two screens do not give the same one to a player just moved. Nor
+    the base stats the match keeps of a player (+0xC0), which a change of form empties: the cartridge's screens then fill
+    them by accident, with those of another player (0x0207A854, 0x0207BE78 take a player's number for his line)."""
+    counters, ball = (0xCDC, 0xFBC) if team.GAME is team.Ie2 else (0xC70, 0xF4C)
+    replay = {tables() + i for i in (*range(counters, counters + 8), *range(ball, ball + 90 * (0x2C + 22 * 32)))}
+    base = {roster() + 0xFC * i + 0xC0 + j for i in range(0x84) for j in range(5) if not (a["roster"][0xFC * i + 0xC0] and b["roster"][0xFC * i + 0xC0])}
+    return [at for at in every(a, b) if at not in replay and at not in base]
 
 
 if __name__ == "__main__":
@@ -207,5 +243,7 @@ if __name__ == "__main__":
         at = sys.argv.index("--team")
         TEAM = sys.argv[at + 1]
         del sys.argv[at:at + 2]
+    if "--placement" in sys.argv: PLACEMENT = sys.argv.remove("--placement") is None
+    if PLACEMENT: inventory.differences = differences
     inventory.play, inventory.Page, inventory.Cartridge, inventory.__doc__ = play, Page, Cartridge, __doc__
     sys.exit(inventory.main())

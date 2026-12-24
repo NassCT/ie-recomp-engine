@@ -35,7 +35,7 @@ bool in_team(uint32_t uid) {
 
 equipment::Facts look(const equipment::Page& p) {
     equipment::Facts f;
-    f.alone = p.alone != 0;
+    f.alone = p.alone != 0, f.bag_open = !in_match();
     if (f.alone) f.players[f.count++] = p.uid;
     for (uint32_t i = 0; i < uint32_t(kEquipPlayers) && !f.alone; i++)
         if (const uint32_t e = state().roster_place(i)) f.players[f.count++] = rd16(e + 0x42u);
@@ -149,7 +149,7 @@ bool native_equipment_view(EquipView& v) {
     v.dark = darkness(p.frames, p.leaving);
     v.mode = EquipMode(p.mode);
     v.count = f.count, v.player = equipment::player_line(p, f);
-    v.alone = f.alone;
+    v.bag_open = f.bag_open, v.alone = f.alone;
     v.keeper = f.keeper;
     v.slot = p.slot, v.lines = f.lines_count, v.scroll = p.scroll, v.line = p.line;
     v.option = p.option, v.can_take_off = equipment::can_take_off(p, f);

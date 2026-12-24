@@ -520,6 +520,7 @@ bool native_team_view(TeamView& v) {
     v.place = p.place;
     if (team::carrying(p)) v.carried = p.carried;
     v.dragged = v.carried >= 0 && p.dragged;
+    v.team_only = p.fixed != 0;
     v.option = p.option, v.line = p.line;
     v.yes = p.yes != 0;
     v.sort = p.sort, v.position = p.position, v.element_shown = p.element, v.reversed = p.reversed != 0;
