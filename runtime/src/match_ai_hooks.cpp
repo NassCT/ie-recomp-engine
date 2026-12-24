@@ -13,7 +13,14 @@
 //    their team order and passes to the first one its checks accept (in reach, lane clear). The
 //    hook gives TeamMember a new order for that call (match_pass_order: the most open teammate
 //    ahead first), so the game's own checks pick the receiver and compute the kick.
+//  - The commands of the duels (after the routine): the game's choice for a rival in a field duel,
+//    for a shot or a save is replaced by the command that wins most often (match_choose_command),
+//    each command's power being asked to the game's own formula, dice at their mean. Only what the
+//    screen shows is used: the two players, never the command the player is choosing. A command the
+//    story imposes is left alone.
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 #include <ntr/guest.h>
@@ -118,6 +125,326 @@ int team_member_instead(IeHookCall* call, void*) {
     return IE_HOOK_CONTINUE;
 }
 
+// --- The commands of the duels ---------------------------------------------------------------
+// Not on the Japanese IE1: the addresses of its 2008 build are not known yet.
+#ifdef NTR_MATCH_FN_DUEL_COMMAND
+
+enum Role { kAttack = 0, kDefend = 1, kShoot = 2, kSave = 3 };
+
+// A guest routine called from a hook: four registers, the rest on the stack, below what the hooked
+// routine uses.
+uint32_t ask(Cpu& c, uint32_t address, uint32_t r0, uint32_t r1, uint32_t r2 = 0, uint32_t r3 = 0,
+             uint32_t s0 = 0, uint32_t s1 = 0, uint32_t s2 = 0) {
+    const Cpu saved = c;
+    c.r[13] -= 0x40;
+    c.r[0] = r0;
+    c.r[1] = r1;
+    c.r[2] = r2;
+    c.r[3] = r3;
+    wr32(c.r[13], s0);
+    wr32(c.r[13] + 4, s1);
+    wr32(c.r[13] + 8, s2);
+    c.r[14] = 0;
+    call_address(c, address);
+    const uint32_t result = c.r[0];
+    c = saved;
+    return result;
+}
+
+uint32_t entry_of_slot(int slot) {
+    if (slot < 0) return 0;
+    for (uint32_t i = 0; i < NTR_MATCH_ROSTER_COUNT; i++) {
+        const uint32_t e = NTR_MATCH_ROSTER + i * NTR_MATCH_ROSTER_SIZE;
+        if (int16_t(rd16(e + NTR_MATCH_ROSTER_SLOT)) == slot && rd32(e + NTR_MATCH_ROSTER_ORDER)) return e;
+    }
+    return 0;
+}
+
+uint32_t command_record(uint32_t match, uint32_t id) { return rd32(match + NTR_MATCH_COMMANDS) + id * 0x1C; }
+
+// The power formula of a command (Match_DuelPower's type), as the duels use them: 0x0217DA60 (shots) and
+// 0x02076280 (field duels) on the French IE2 cartridge.
+uint32_t power_type(uint32_t match, uint32_t id, Role role) {
+    const uint32_t record = command_record(match, id);
+    const uint8_t category = rd8(record);
+    const bool technique = category >= 5 && category <= 8;
+    switch (role) {
+        case kAttack: return technique ? 0x19 : 1;
+        case kDefend: return technique ? 0x1B : 3;
+        case kSave: return technique ? 0x0A : 8;
+        default: return technique ? 9 : id == 0x15 ? 5 : id == 0x16 || id == 0x17 ? 6 : 4;
+    }
+}
+
+// `dice` 1: at their mean (nothing is rolled), 0: rolled, as in the duel.
+int power(Cpu& c, uint32_t match, uint32_t player, uint32_t id, Role role, uint32_t opponent, uint32_t dice) {
+    return int32_t(ask(c, NTR_MATCH_FN_POWER, match, player, command_record(match, id), power_type(match, id, role), 0,
+                       dice, opponent));
+}
+
+MatchPower power_of(Cpu& c, uint32_t match, uint32_t player, uint32_t id, Role role, uint32_t opponent) {
+    MatchPower p;
+    p.range = rd16(rd32(match + NTR_MATCH_DUEL_TYPES) + power_type(match, id, role) * 0x20 + 4);
+    p.low = float(power(c, match, player, id, role, opponent, 1)) - 0.5f * p.range;
+    return p;
+}
+
+// The techniques `player` can take now against `opponent` (TP, the partners near enough, ...).
+int techniques(Cpu& c, uint32_t match, uint32_t player, uint32_t opponent, Role role, uint32_t out[4]) {
+    const uint32_t list = c.r[13] - 0x20;
+    const Cpu saved = c;
+    c.r[13] -= 0x40;  // `list` stays above the called routine's stack
+    const int n = int(ask(c, NTR_MATCH_FN_TECHNIQUES, match, player, opponent, role >= kShoot ? 1 : 0,
+                          role == kDefend || role == kSave ? 1 : 0, list, 4));
+    c = saved;
+    const int count = std::clamp(n, 0, 4);
+    for (int i = 0; i < count; i++) out[i] = rd32(list + uint32_t(i) * 4);
+    return count;
+}
+
+// The two basic commands of a role, `air`: for a ball in the air. The second is the stronger one
+// (+15 or +20), with more fouls in a field duel; a keeper who takes it (0x1F) lets the ball go.
+const uint32_t* basics(Role role, bool air) {
+    static constexpr uint32_t kGround[4][2] = {{0x03, 0x02}, {0x0A, 0x0B}, {0x14, 0x15}, {0x1E, 0x1F}};
+    static constexpr uint32_t kAir[4][2] = {{0x01, 0x02}, {0x0C, 0x0B}, {0x16, 0x17}, {0x1E, 0x1F}};
+    return air ? kAir[role] : kGround[role];
+}
+
+Role other(Role role) { return Role(role ^ 1); }
+
+// The command `me` should take against `opponent`; `picked`: the game's own choice.
+uint32_t best_command(Cpu& c, uint32_t match, int level, uint32_t me, uint32_t opponent, Role role, uint32_t picked,
+                      bool air, bool own_area) {
+    // What the opponent may answer: one of his basic commands, or his strongest technique if he has one.
+    MatchPower answers[3];
+    float weights[3] = {0.5f, 0.5f, 0.0f};
+    const Role theirs = other(role);
+    for (int i = 0; i < 2; i++) answers[i] = power_of(c, match, opponent, basics(theirs, air)[i], theirs, me);
+    uint32_t list[4];
+    for (int i = 0, n = techniques(c, match, opponent, me, theirs, list); i < n; i++) {
+        const MatchPower p = power_of(c, match, opponent, list[i], theirs, me);
+        if (weights[2] == 0 || p.low + 0.5f * p.range > answers[2].low + 0.5f * answers[2].range) answers[2] = p;
+        weights[0] = weights[1] = 0.3f;
+        weights[2] = 0.4f;
+    }
+    DuelChoice commands[8];
+    uint32_t ids[8];
+    int n = 0, index = -1;
+    const float tp = std::max(1.0f, float(int16_t(rd16(me + 0x96))));
+    auto consider = [&](uint32_t id, bool technique) {
+        const uint32_t record = command_record(match, id);
+        DuelChoice& m = commands[n];
+        m = DuelChoice{};
+        m.technique = technique;
+        if (role == kAttack || role == kDefend) m.risk = float(rd8(record + 1)) / 100.0f;
+        if (role == kSave && (id == 0x1F || rd8(record + 0xE) != 0)) m.risk = 0.1f;  // the ball is not held
+        m.cost = technique ? std::min(1.0f, float(rd16(record + 4)) / tp) : 0.0f;
+        const MatchPower mine = power_of(c, match, me, id, role, opponent);
+        for (int i = 0; i < 3; i++) {
+            if (weights[i] > 0) m.win += weights[i] * match_power_beats(mine, answers[i]);
+        }
+        if (id == picked) index = n;
+        ids[n++] = id;
+    };
+    for (int i = 0; i < 2; i++) consider(basics(role, air)[i], false);
+    for (int i = 0, k = techniques(c, match, me, opponent, role, list); i < k; i++) consider(list[i], true);
+    if (index < 0) return picked;  // not a command of this duel
+    const int best = match_choose_command(level, commands, n, index, role >= kShoot, own_area);
+    return best < 0 ? picked : ids[best];
+}
+
+// Before the routines, which may clear what they read: the players whose command the story imposes, a bit for
+// each roster entry, kept with the call (modhooks::memo) rather than in a variable of ours: a savestate keeps the
+// call with the game's stacks.
+constexpr uint32_t kAllImposed = 0xFFFFFFFFu;
+static_assert(NTR_MATCH_ROSTER_COUNT <= 32);
+
+uint32_t imposed_players() {
+    uint32_t mask = 0;
+    for (uint32_t i = 0; i < NTR_MATCH_ROSTER_COUNT; i++) {
+        const uint32_t order = rd32(NTR_MATCH_ROSTER + i * NTR_MATCH_ROSTER_SIZE + NTR_MATCH_ROSTER_ORDER);
+        if (order >= 0x02000000u && order < 0x023FFF00u && rd16(order + NTR_MATCH_ORDER_COMMAND) != 0) mask |= 1u << i;
+    }
+    return mask;
+}
+
+int command_before(IeHookCall* call, void*) {
+    modhooks::memo(call) = imposed_players();
+    return IE_HOOK_CONTINUE;
+}
+
+int shot_command_before(IeHookCall* call, void*) {
+    modhooks::memo(call) = rd8(call->args[0] + NTR_MATCH_STORY_SHOT) != 0 ? kAllImposed : imposed_players();
+    return IE_HOOK_CONTINUE;
+}
+
+// A rival the game plays, whose command the story does not impose.
+bool free_rival(uint32_t entry, uint32_t imposed) {
+    if (!entry || (imposed >> ((entry - NTR_MATCH_ROSTER) / NTR_MATCH_ROSTER_SIZE) & 1)) return false;
+    const int slot = int16_t(rd16(entry + NTR_MATCH_ROSTER_SLOT));
+    const uint32_t order = rd32(entry + NTR_MATCH_ROSTER_ORDER);
+    return slot >= 16 && slot < 32 && (rd16(entry + NTR_MATCH_ROSTER_FLAGS) & 0x40) != 0 && order != 0 &&
+           rd16(order + NTR_MATCH_ORDER_COMMAND) == 0;
+}
+
+void replace_command(IeHookCall* call, uint32_t me, uint32_t opponent, Role role, bool air) {
+    if (!free_rival(me, modhooks::memo(call)) || !opponent) return;
+    const uint32_t match = call->args[0], out = call->args[2], picked = rd32(out);
+    if (picked == 0 || picked >= 0x200) return;
+    Cpu& c = cpu_of(call);
+    const bool area = role == kDefend && match_in_own_area(me);
+    const uint32_t best = best_command(c, match, match_ai_level(), me, opponent, role, picked, air, area);
+    if (best == picked) return;
+    note(role == kAttack ? "duel, attack" : role == kDefend ? "duel, defence" : role == kShoot ? "shot command" : "save",
+         me, picked, best);
+    wr32(out, best);
+}
+
+int duel_command_after(IeHookCall* call, void*) {
+    if (!match_ai_duels()) return IE_HOOK_CONTINUE;
+    Cpu& c = cpu_of(call);
+    const uint32_t match = call->args[0];
+    const uint32_t duel = ask(c, NTR_MATCH_FN_DUEL, match, 0);
+    if (!duel) return IE_HOOK_CONTINUE;
+    const uint32_t holder = entry_of_slot(int8_t(rd8(duel + 4))), defender = entry_of_slot(int8_t(rd8(duel + 7)));
+    if (!holder || !defender) return IE_HOOK_CONTINUE;
+    const bool attacks = rd8(holder + NTR_MATCH_ROSTER_TEAM) == uint8_t(call->args[1]);
+    replace_command(call, attacks ? holder : defender, attacks ? defender : holder, attacks ? kAttack : kDefend,
+                    (rd8(duel + 0x12) & 8) != 0);
+    return IE_HOOK_CONTINUE;
+}
+
+// The player who shoots: the ball's holder, else the last one.
+uint32_t shooter_of() {
+    const uint32_t holder = entry_of_slot(int32_t(rd32(NTR_MATCH_BALL + NTR_MATCH_BALL_HOLDER)));
+    return holder ? holder : entry_of_slot(int32_t(rd32(NTR_MATCH_BALL + NTR_MATCH_BALL_HOLDER + 4)));
+}
+
+void shot_or_save(IeHookCall* call, bool shot) {
+    Cpu& c = cpu_of(call);
+    const uint32_t match = call->args[0], side = call->args[1], shooter = shooter_of();
+    if (!shooter) return;
+    const uint32_t team = rd8(shooter + NTR_MATCH_ROSTER_TEAM);
+    const uint32_t keeper = ask(c, NTR_MATCH_FN_KEEPER_OF, match, team ^ 1);
+    if (!keeper) return;
+    const bool air = (rd8(NTR_MATCH_BALL + 0x59) & 0x80) != 0;
+    if (team != side) replace_command(call, keeper, shooter, kSave, air);
+    else if (shot) replace_command(call, shooter, keeper, kShoot, air);
+}
+
+int shot_command_after(IeHookCall* call, void*) {
+    if (match_ai_duels()) shot_or_save(call, true);
+    return IE_HOOK_CONTINUE;
+}
+
+int keeper_command_after(IeHookCall* call, void*) {
+    if (match_ai_duels()) shot_or_save(call, false);
+    return IE_HOOK_CONTINUE;
+}
+
+#ifdef NTR_MATCH_TRIAL
+// A build for measurements only (-DNTR_MATCH_TRIAL, docs/modding/MATCH-AI.md "Trials of duels"): at the first
+// field duel of a match, NTR_MATCH_TRIAL=n plays n duels of each kind between every rival and every one of
+// our players at each level. The game's own routines pick the rival's command and roll the powers.
+struct TrialSum {
+    int duels = 0, won = 0, techniques = 0, fouls = 0;
+};
+
+int trial_roll(int n) {
+    static uint32_t seed = 12345;
+    seed = seed * 1664525u + 1013904223u;
+    return int((seed >> 16) % uint32_t(n));
+}
+
+uint32_t trial_address(const char* where) {
+    modhooks::Target target;
+    std::string error;
+    return modhooks::resolve(where, target, error) ? target.address : 0;
+}
+
+void trial_duel(Cpu& c, uint32_t match, int level, uint32_t routine, uint32_t me, uint32_t opponent, Role role, bool good,
+                TrialSum& sum) {
+    const uint32_t out = c.r[13] - 0x10;
+    const Cpu saved = c;
+    c.r[13] -= 0x40;
+    wr32(out, 0);
+    match_ai_set_level(level);  // the host sets it again every frame
+    ask(c, routine, match, rd8(me + NTR_MATCH_ROSTER_TEAM), out);
+    const uint32_t id = rd32(out);
+    const Role theirs = other(role);
+    uint32_t answer = basics(theirs, false)[trial_roll(2)];
+    if (good) answer = best_command(c, match, 2, opponent, me, theirs, answer, false, false);
+    const int mine = power(c, match, me, id, role, opponent, 0);
+    const int his = power(c, match, opponent, answer, theirs, me, 0);
+    c = saved;
+    const uint8_t category = rd8(command_record(match, id));
+    sum.duels++;
+    if (category >= 5 && category <= 8) sum.techniques++;
+    const bool field = role == kAttack || role == kDefend;
+    const bool foul = field && trial_roll(100) < rd8(command_record(match, id) + 1);
+    const bool his_foul = field && trial_roll(100) < rd8(command_record(match, answer) + 1);
+    if (foul) sum.fouls++;
+    if (foul ? false : his_foul ? true : mine > his) sum.won++;
+}
+
+void trial(Cpu& c, uint32_t match) {
+    static bool done = false;
+    const char* text = std::getenv("NTR_MATCH_TRIAL");
+    if (done || !text) return;
+    done = true;
+    const int rounds = std::atoi(text), level = match_ai_level();
+    const uint32_t field = trial_address(NTR_MATCH_FN_DUEL_COMMAND), shot = trial_address(NTR_MATCH_FN_SHOT_COMMAND);
+    const uint32_t duel = ask(c, NTR_MATCH_FN_DUEL, match, 0);
+    const uint8_t holder = rd8(duel + 4), defender = rd8(duel + 7);
+    const uint32_t ball = rd32(NTR_MATCH_BALL + NTR_MATCH_BALL_HOLDER);
+    static const char* const kNames[4] = {"attack", "defence", "shot", "save"};
+    for (int l = 0; l < 3; l++) {
+        for (int good = 0; good < 2; good++) {
+            TrialSum sums[4];
+            for (uint32_t i = 0; i < NTR_MATCH_ROSTER_COUNT * NTR_MATCH_ROSTER_COUNT; i++) {
+                const uint32_t me = NTR_MATCH_ROSTER + i / NTR_MATCH_ROSTER_COUNT * NTR_MATCH_ROSTER_SIZE;
+                const uint32_t him = NTR_MATCH_ROSTER + i % NTR_MATCH_ROSTER_COUNT * NTR_MATCH_ROSTER_SIZE;
+                const int mine = int16_t(rd16(me + NTR_MATCH_ROSTER_SLOT)), his = int16_t(rd16(him + NTR_MATCH_ROSTER_SLOT));
+                if (mine < 16 || mine >= 32 || his < 0 || his >= 16) continue;
+                if (!rd32(me + NTR_MATCH_ROSTER_ORDER) || !rd32(him + NTR_MATCH_ROSTER_ORDER)) continue;
+                const bool my_goal = (rd16(me + NTR_MATCH_ROSTER_FLAGS) & 0x80) != 0;
+                const bool his_goal = (rd16(him + NTR_MATCH_ROSTER_FLAGS) & 0x80) != 0;
+                if (my_goal && his_goal) continue;
+                for (int k = 0; k < rounds; k++) {
+                    if (!my_goal && !his_goal) {
+                        wr8(duel + 4, uint8_t(mine));
+                        wr8(duel + 7, uint8_t(his));
+                        trial_duel(c, match, l, field, me, him, kAttack, good, sums[kAttack]);
+                        wr8(duel + 4, uint8_t(his));
+                        wr8(duel + 7, uint8_t(mine));
+                        trial_duel(c, match, l, field, me, him, kDefend, good, sums[kDefend]);
+                    } else {
+                        wr32(NTR_MATCH_BALL + NTR_MATCH_BALL_HOLDER, uint32_t(my_goal ? his : mine));
+                        const Role role = my_goal ? kSave : kShoot;
+                        trial_duel(c, match, l, shot, me, him, role, good, sums[role]);
+                    }
+                }
+            }
+            for (int r = 0; r < 4; r++) {
+                NTR_LOG("[trial] level %d %s %s: %d duels, %d won, %d techniques, %d fouls\n", l,
+                        good ? "good" : "random", kNames[r], sums[r].duels, sums[r].won, sums[r].techniques, sums[r].fouls);
+            }
+        }
+    }
+    match_ai_set_level(level);
+    wr8(duel + 4, holder);
+    wr8(duel + 7, defender);
+    wr32(NTR_MATCH_BALL + NTR_MATCH_BALL_HOLDER, ball);
+}
+
+int trial_before(IeHookCall* call, void*) {
+    trial(cpu_of(call), call->args[0]);
+    return IE_HOOK_CONTINUE;
+}
+#endif
+
+#endif  // NTR_MATCH_FN_DUEL_COMMAND
+
 void add(const char* where, int32_t kind, IeHookFn fn) {
     modhooks::Target target;
     std::string error;
@@ -144,6 +471,17 @@ void match_ai_install_hooks() {
     add(NTR_MATCH_FN_PASS_SCORE, IE_HOOK_POST, pass_score_after);
     add(NTR_MATCH_FN_PASS_TARGET, IE_HOOK_REPLACE, pass_target_instead);
     add(member, IE_HOOK_REPLACE, team_member_instead);
+#ifdef NTR_MATCH_FN_DUEL_COMMAND
+    add(NTR_MATCH_FN_DUEL_COMMAND, IE_HOOK_PRE, command_before);
+    add(NTR_MATCH_FN_DUEL_COMMAND, IE_HOOK_POST, duel_command_after);
+    add(NTR_MATCH_FN_SHOT_COMMAND, IE_HOOK_PRE, shot_command_before);
+    add(NTR_MATCH_FN_SHOT_COMMAND, IE_HOOK_POST, shot_command_after);
+    add(NTR_MATCH_FN_KEEPER_COMMAND, IE_HOOK_PRE, command_before);
+    add(NTR_MATCH_FN_KEEPER_COMMAND, IE_HOOK_POST, keeper_command_after);
+#ifdef NTR_MATCH_TRIAL
+    add(NTR_MATCH_FN_DUEL_COMMAND, IE_HOOK_PRE, trial_before);
+#endif
+#endif
 }
 
 #else

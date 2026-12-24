@@ -334,12 +334,6 @@ void read_text(uint32_t w, const Sprites& s, DialogueView& out) {
     }
 }
 
-float screen_light() {
-    const uint16_t bright = uint16_t(memory().io[0x6C] | memory().io[0x6D] << 8);  // MASTER_BRIGHT of engine A
-    const int mode = bright >> 14;
-    return mode == 1 || mode == 2 ? 1 - float(std::min(bright & 31, 16)) / 16 : 1;
-}
-
 DialoguePicture g_face;
 
 }  // namespace
@@ -393,7 +387,7 @@ bool dialogue_view(DialogueView& out) {
     }
     if (!frame) return false;
     out.open = std::clamp(right / 256, 0.0f, 1.0f);
-    out.light = screen_light();
+    out.light = gpu2d_light();
     read_text(w, s, out);
     if (!letters) out.shown = 0;  // while the box opens, the count is still that of the page before
 

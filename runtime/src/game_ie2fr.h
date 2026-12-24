@@ -82,23 +82,6 @@
 // (func 0x0206C1EC), and the result of the match is decided from the real ones.
 #define NTR_MATCH_TEAM_SIZE 0x40u
 #define NTR_MATCH_TEAM_NAME 32
-// Match statistics (speedrun_game.cpp, docs/features/SPEEDRUN-STATS.md), measured on 2026-12-22 in
-// the fake emperors' match (11 against 11) with NTR_WATCH and the match bot: the match roster,
-// 32 entries of 0xFC bytes (both teams and the bench) with the FP now at +0x94 and the TP now at
-// +0x96 (halfwords: FP comes back as the player rests, TP drops by a technique's cost), the
-// pointer to the player's place (x, y in 1/4096 of a pixel) at +0xE8 and his slot at +0xF4
-// (0-15 the player's team, 0 the keeper; 16-31 the rivals, 16 the keeper; 32 and more the
-// bench); the ball (x, y, z) with its holder's roster index at +0x48 (-1: nobody); the play
-// screen (scene manager + 0x80, its class; +8 is 4 and +0x20 is 1 in open play).
-#define NTR_STATS_ROSTER 0x020E0300u
-#define NTR_STATS_ROSTER_SIZE 0xFCu
-#define NTR_STATS_ROSTER_TP 0x96u
-#define NTR_STATS_ROSTER_PLACE 0xE8u
-#define NTR_STATS_ROSTER_SLOT 0xF4u
-#define NTR_STATS_BALL 0x020C4940u
-#define NTR_STATS_BALL_HOLDER 0x48u
-#define NTR_STATS_PLAY_MANAGER 0x0219B920u
-#define NTR_STATS_PLAY_CLASS 0x0212A908u
 // The game's letters A1-DF (config/ie2fr/charset.tsv), in UTF-8; the others are ASCII.
 // Technique names over a match's 3D cut-in: pictures data_iz/pic3d/script/<lang>/mbv_c.pkb, entry
 // mbv_c<n>.pac_ for the technique record n of data_iz/logic/<lang>/command.dat (28 bytes, name
@@ -144,10 +127,12 @@
 // Match difficulty (match_ai.cpp, docs/modding/MATCH-AI.md). Measured on 2026-12-22 in the match of
 // story3-sav121 (the fake emperors, 11 against 11) with NTR_WATCH and NTR_POKE.
 // The match roster (main bss): one entry per player of both teams, NTR_MATCH_ROSTER_SIZE bytes
-// each; the ball's holder (ball + NTR_MATCH_BALL_HOLDER, -1: none) is an index of it.
-//   +0x94 FP (now, max), +0x98 TP (now, max), +0xD0 the match stats (MatchStats_Reset),
+// each, our bench between the two teams; the ball's holder (ball + NTR_MATCH_BALL_HOLDER, -1:
+// none) is a slot (+0xF4), not an index of the roster.
+//   +0x94 FP, +0x96 TP, +0x98 six techniques, +0xD0 the match stats (MatchStats_Reset),
 //   +0xE8 a pointer to the player's place (x, y, z, 1/4096 of a pixel, in ov001's bss),
 //   +0xEC a pointer to his order (x, y where he runs to; NTR_MATCH_ORDER_STATE its state),
+//   +0xF0 flags (0x40 the game plays him, 0x80 he keeps the goal: not always slot 0 or 16),
 //   +0xF4 his slot: 0-15 the player's team, 16-31 the rivals, 32 and more the bench.
 #define NTR_MATCH_ROSTER 0x020E0300u
 #define NTR_MATCH_ROSTER_SIZE 0xFCu
@@ -155,7 +140,10 @@
 #define NTR_MATCH_ROSTER_STATS 0xD0u
 #define NTR_MATCH_ROSTER_POS 0xE8u
 #define NTR_MATCH_ROSTER_ORDER 0xECu
+#define NTR_MATCH_ROSTER_FLAGS 0xF0u
+#define NTR_MATCH_KEEPER_FLAG 0x80u
 #define NTR_MATCH_ROSTER_SLOT 0xF4u
+#define NTR_MATCH_ROSTER_TP 0x96u
 #define NTR_MATCH_ORDER_STATE 0x1Cu
 #define NTR_MATCH_BALL 0x020C4940u
 #define NTR_MATCH_BALL_HOLDER 0x48u
@@ -186,6 +174,20 @@
 #define NTR_MATCH_FN_PASS_TARGET "0x02068294"
 #define NTR_MATCH_FN_TEAM_MEMBER 0x0207B470u
 #define NTR_MATCH_ROSTER_TEAM 0xB6u
+// The rivals' commands in the duels (match_ai_hooks.cpp, MATCH-AI.md "The commands of a
+// duel"): the three routines that pick them (field duel, shot, a keeper alone), and what they ask.
+#define NTR_MATCH_STATE 0x020E8720u           // the match's work area
+#define NTR_MATCH_COMMANDS 0xC1Cu              // in it: a pointer to the commands (command.dat, 0x1C each)
+#define NTR_MATCH_DUEL_TYPES 0xC28u            // in it: a pointer to the power formulas (0x20 each)
+#define NTR_MATCH_STORY_SHOT 0x119CEu          // in it: a byte, the next shot's technique is imposed
+#define NTR_MATCH_ORDER_COMMAND 0x32u           // in an order: a command the story imposes (0: none)
+#define NTR_MATCH_FN_DUEL_COMMAND "0x02076058"  // (match, side, u32* command)
+#define NTR_MATCH_FN_SHOT_COMMAND "ov015:0x02144d18"
+#define NTR_MATCH_FN_KEEPER_COMMAND "ov015:0x02145f58"
+#define NTR_MATCH_FN_TECHNIQUES 0x020750A8u  // the techniques a player can use now
+#define NTR_MATCH_FN_POWER 0x0206A130u       // Match_DuelPower
+#define NTR_MATCH_FN_DUEL 0x0207749Cu        // the duel: +4 the holder's slot, +7 the defender's, +0x12 bit 8: in the air
+#define NTR_MATCH_FN_KEEPER_OF 0x0207B888u   // (match, team)
 
 // What the closed online services gave (closed_services.cpp, docs/modding/CLOSED-SERVICES.md).
 #define NTR_GIFTS 0x020CAD48u  // 4 bytes of the save's copy: items 1-8, ?, players, items 101-108

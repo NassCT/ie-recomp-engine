@@ -29,7 +29,7 @@ namespace {
 constexpr int kScreenStory = 1, kScreenMatch = 2, kScreenTitle = 3;  // presence_screen()
 constexpr int kResetHold = 60;                     // frames of L + R + Select for a new run
 constexpr uint16_t kResetCombo = (1u << 9) | (1u << 8) | (1u << 2);  // L, R, Select (KEYINPUT bits)
-constexpr int kFullTeam = 8;  // at least this many players a side: an 11-a-side match, not a 4-a-side duel
+[[maybe_unused]] constexpr int kFullTeam = 8;  // at least this many players a side: an 11-a-side match, not a 4-a-side duel
 
 struct Game {
     bool timer_on = false;
@@ -94,52 +94,38 @@ void split(const std::string& name, const std::string& key) {
 
 // --- the match ---------------------------------------------------------------------------
 
-#ifdef NTR_STATS_ROSTER
-// The play screen is the scene manager's current object and says 4 in open play.
-bool open_play() {
-    const uint32_t obj = rd32(NTR_STATS_PLAY_MANAGER + 0x80);
-    if (obj < 0x02000000u || obj >= 0x02400000u - 0x24) return false;
-    return rd32(obj) == NTR_STATS_PLAY_CLASS && rd32(obj + 8) == 4 && rd8(obj + 0x20) == 1;
-}
-
-float fixed_px(uint32_t addr) { return float(int32_t(rd32(addr))) / 4096.0f; }
-#endif
-
 void read_sample(MatchSample& s) {
 #ifdef NTR_MATCH_GOALS_REAL
     s.goals[0] = rd8(NTR_MATCH_GOALS_REAL);
     s.goals[1] = rd8(NTR_MATCH_GOALS_REAL + 1);
     if (s.goals[0] > 99 || s.goals[1] > 99) s.goals[0] = s.goals[1] = 0;
 #endif
-#ifdef NTR_STATS_ROSTER
-    s.open_play = open_play();
+#ifdef NTR_MATCH_ROSTER_TP
+    s.open_play = match_open_play();
+    static_assert(NTR_MATCH_ROSTER_COUNT <= MatchSample::kPlayers, "a sample has a place for each roster entry");
+    MatchOnField field[MatchSample::kPlayers];
     int on_field[2] = {0, 0};
-    for (int i = 0; i < MatchSample::kPlayers; ++i) {
-        const uint32_t e = NTR_STATS_ROSTER + uint32_t(i) * NTR_STATS_ROSTER_SIZE;
-        const unsigned slot = rd16(e + NTR_STATS_ROSTER_SLOT);
-        const uint32_t place = rd32(e + NTR_STATS_ROSTER_PLACE);
-        // The bench (slot 32 and more), and the unused entries after the last player (no place).
-        if (slot >= 32 || place < 0x02000000u || place >= 0x02400000u - 8) continue;
-        const int team = slot >= 16 ? 1 : 0;
-        s.team[i] = team;
-        s.tp[i] = rd16(e + NTR_STATS_ROSTER_TP);
+    const int n = match_on_field(field, MatchSample::kPlayers);
+    for (int i = 0; i < n; ++i) {
+        const MatchOnField& p = field[i];
+        const int team = p.rival ? 1 : 0;
+        s.team[p.index] = team;
+        s.tp[p.index] = p.tp;
         ++on_field[team];
-        if (slot == 0 || slot == 16) {  // the keepers: where each goal is
-            s.keeper_x[team] = fixed_px(place);
-            s.keeper_y[team] = fixed_px(place + 4);
+        if (p.keeper) {  // where each goal is
+            s.keeper_x[team] = p.x;
+            s.keeper_y[team] = p.y;
             s.have_keepers = true;
+        }
+        if (p.holder) {
+            s.holder = p.index;
+            s.holder_team = team;
+            s.holder_keeper = p.keeper;
         }
     }
     for (int t = 0; t < 2; ++t) g.players[t] = std::max(g.players[t], on_field[t]);
-    const int holder = int32_t(rd32(NTR_STATS_BALL + NTR_STATS_BALL_HOLDER));
-    if (holder >= 0 && holder < MatchSample::kPlayers && s.team[holder] >= 0) {
-        s.holder = holder;
-        s.holder_team = s.team[holder];
-        const unsigned slot = rd16(NTR_STATS_ROSTER + uint32_t(holder) * NTR_STATS_ROSTER_SIZE + NTR_STATS_ROSTER_SLOT);
-        s.holder_keeper = slot == 0 || slot == 16;
-    }
-    s.ball_x = fixed_px(NTR_STATS_BALL);
-    s.ball_y = fixed_px(NTR_STATS_BALL + 4);
+    s.ball_x = float(int32_t(rd32(NTR_MATCH_BALL))) / 4096.0f;
+    s.ball_y = float(int32_t(rd32(NTR_MATCH_BALL + 4))) / 4096.0f;
 #endif
 }
 
@@ -164,8 +150,10 @@ void match_ended() {
             g.players[1]);
     if (g.stats_on && g.stats.frames() > 600) g.card_pending = true;  // not for a match left at once
     // A story match won (11 against 11; the 4-a-side duels of the field are not milestones).
-#ifdef NTR_STATS_ROSTER
-    const bool full = g.players[0] >= kFullTeam && g.players[1] >= kFullTeam;
+#ifdef NTR_MATCH_ROSTER_TP
+    // Nobody read at all: an address is wrong on this cartridge, the win still counts.
+    const bool unread = g.players[0] == 0 && g.players[1] == 0;
+    const bool full = unread || (g.players[0] >= kFullTeam && g.players[1] >= kFullTeam);
 #else
     const bool full = true;  // the teams are not read on this cartridge: every match counts
 #endif
@@ -295,7 +283,7 @@ bool match_stats_view(ui::MatchStatsView& view) {
     view.stats = &g.stats;
     view.home = g.home;
     view.away = g.away;
-#ifdef NTR_STATS_ROSTER
+#ifdef NTR_MATCH_ROSTER_TP
     view.detailed = true;
 #else
     view.detailed = false;

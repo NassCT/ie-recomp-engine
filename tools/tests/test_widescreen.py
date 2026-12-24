@@ -87,8 +87,9 @@ inline SDL_Surface* SDL_CreateSurface(int, int, uint32_t) { return nullptr; }
 inline bool SDL_SavePNG(SDL_Surface*, const char*) { return false; }
 inline void SDL_DestroySurface(SDL_Surface*) {}
 inline SDL_IOStream* SDL_IOFromConstMem(const void*, size_t) { return nullptr; }
-inline SDL_Surface* SDL_LoadPNG_IO(SDL_IOStream*, bool) { return nullptr; }
-inline SDL_Surface* SDL_ConvertSurface(SDL_Surface*, uint32_t) { return nullptr; }
+inline SDL_Surface* g_mock_png = nullptr;  // what every PNG holds
+inline SDL_Surface* SDL_LoadPNG_IO(SDL_IOStream*, bool) { return g_mock_png; }
+inline SDL_Surface* SDL_ConvertSurface(SDL_Surface* s, uint32_t) { return s; }
 inline const char* SDL_GetError() { return ""; }
 """
 

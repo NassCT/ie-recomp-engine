@@ -154,8 +154,12 @@ and change the play from its first minute (the same inputs; without the mod, two
 through the match). Which point serves when is not known yet. `ie2_data.py` and `ie1_data.py` export each place's
 role and 14 points (`formations[].places`) and apply the points of the places a JSON gives (a changed point from
 -1 024 to 5 119: a few points of the game are a little off the field, as x -1 001 or 4 106).
-`data_iz/logic/fmtsm.dat` (200 × 96 bytes) holds 11 small (x, y) byte pairs a record (the goalkeeper at (80, 160)),
-perhaps the drawings of the formations screen; not checked.
+`data_iz/logic/fmtsm.dat` (200 × 96 bytes) is the drawing of the Formation screen; the record is the formation's number.
+Bytes 0-31: 16 small (x, y) pairs, the 11 spots (the goalkeeper at (80, 160), our goal at the bottom) then the bench's 5.
+Bytes 32-95: 16 × 4, for each spot the ones the arrows go to (up, down, left, right, probably). The number of the team's
+formation is at 0x22 of the story team's record in memory (`tables+0x17C`), seen changing with the one chosen in IE1. Both
+files are the same in IE1 and IE2. Of the roles 5 to 8, our Players page counts 5 as a defender, 6 as one too when the
+name's first number needs it, the others as midfielders: a guess that makes every name right.
 
 ## Kits: `data_iz/logic/wearset.dat`
 

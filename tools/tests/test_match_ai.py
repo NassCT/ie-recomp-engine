@@ -11,6 +11,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .test_sound_mixer import ROOT, _compiler
@@ -43,6 +44,48 @@ class MatchAiCppTest(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertIn("ok", run.stdout)
 
+    def test_duel_hooks_ie2(self):
+        self.duel_hooks("game_ie2fr.h")
+
+    def test_duel_hooks_ie1(self):
+        self.duel_hooks("game_ie1.h")
+
+    def duel_hooks(self, header):
+        # The hooks themselves, on a fake game whose routines answer from tables.
+        src = ROOT / "runtime" / "src"
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / ("match_duels_test.exe" if os.name == "nt" else "match_duels_test")
+            build = subprocess.run(
+                [_compiler(), "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror",
+                 f"-DNTR_GAME_HEADER=\"{header}\"", "-I", ROOT / "runtime" / "include", "-I", src,
+                 src / "memory.cpp", src / "io.cpp", src / "match_ai.cpp", src / "match_ai_hooks.cpp",
+                 ROOT / "tools" / "tests" / "cpp" / "match_duels_test.cpp", "-o", exe],
+                capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            run = subprocess.run([exe], capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok", run.stdout)
+
+    def test_hooks_compile_for_every_game(self):
+        # A cartridge without some of the addresses (the Japanese IE1 has no duel command yet) must still build,
+        # with and without the trials of duels.
+        src = ROOT / "runtime" / "src"
+        games = sorted(p.name for p in (ROOT / "config").iterdir() if (p / "dumps.json").is_file())
+        self.assertIn("ie1jp", games)
+
+        def check(task):
+            game, extra = task
+            done = subprocess.run(
+                [_compiler(), "-std=c++20", "-fsyntax-only", "-Wall", "-Wextra", "-Werror", *extra,
+                 f"-DNTR_GAME_HEADER=\"game_{game}.h\"", f"-DNTR_GAME_ID=\"{game}\"",
+                 "-I", ROOT / "runtime" / "include", "-I", src, src / "match_ai_hooks.cpp"],
+                capture_output=True, text=True)
+            return f"{game} {extra}: {done.stderr}" if done.returncode else ""
+
+        tasks = [(game, extra) for game in games for extra in ([], ["-DNTR_MATCH_TRIAL"])]
+        with ThreadPoolExecutor(os.cpu_count() or 2) as pool:
+            self.assertEqual([m for m in pool.map(check, tasks) if m], [])
+
 
 class MatchAiStaticTest(unittest.TestCase):
     def test_default_is_normal_in_both_templates(self):
@@ -55,7 +98,7 @@ class MatchAiStaticTest(unittest.TestCase):
         self.assertIn('"match_difficulty", {"normal", "hard", "expert"}', features)
         self.assertIn("if (!g_session.options.online) general_port_features();", ui)
         host = (ROOT / "runtime" / "src" / "host.cpp").read_text(encoding="utf-8")
-        self.assertIn("match_ai_set_level(online_rules() ? 0 :", host)
+        self.assertIn("match_ai_set_level(online_rules() || versus_on() || wm_link() != nullptr ? 0 :", host)
 
     def test_hooks_on_ie2(self):
         # The runtime hooks the game's routines itself (match_ai_hooks.cpp, mod_hooks.h), installed
@@ -100,6 +143,38 @@ class MatchAiStaticTest(unittest.TestCase):
             for routine in ('"0x02081b44"', '"0x0206f09c"', '"0x020678d0"', '"0x020674f8"', "0x02079E90u"):
                 self.assertIn(routine, text)
             self.assertIn("#define NTR_MATCH_KEEPER_FLAG 0x80u", text)
+
+    def test_duel_commands_are_ported(self):
+        # The three routines that pick a rival's command and what they ask: main's sit at the same place on
+        # every cartridge of a game, overlay 15's and the work area move with the bss.
+        games = {
+            "ie2fr": (0, 0x020E8720, 0x02144D18, 0x02145F58, 0xC1C, 0xC28, 0x119CE, "0x02076058"),
+            "ie2en": (0x620, 0x020E8720, 0x02144D18, 0x02145F58, 0xC1C, 0xC28, 0x119CE, "0x02076058"),
+            "ie2it": (0x3C0, 0x020E8720, 0x02144D18, 0x02145F58, 0xC1C, 0xC28, 0x119CE, "0x02076058"),
+            "ie2es": (0x1E0, 0x020E8720, 0x02144D18, 0x02145F58, 0xC1C, 0xC28, 0x119CE, "0x02076058"),
+            "ie1": (0, 0x020E8E00, 0x02143500, 0x02144758, 0xBB8, 0xBC4, 0x11902, "0x02074f90"),
+            "ie1en": (0x560, 0x020E8E00, 0x02143500, 0x02144758, 0xBB8, 0xBC4, 0x11902, "0x02074f90"),
+            "ie1it": (0x200, 0x020E8E00, 0x02143500, 0x02144758, 0xBB8, 0xBC4, 0x11902, "0x02074f90"),
+            "ie1es": (0x120, 0x020E8E00, 0x02143500, 0x02144758, 0xBB8, 0xBC4, 0x11902, "0x02074f90"),
+        }
+        for game, (shift, state, shot, keeper, commands, types, story, duel) in games.items():
+            text = (ROOT / "runtime" / "src" / f"game_{game}.h").read_text(encoding="utf-8")
+            asked = ((0x020750A8, 0x0206A130, 0x0207749C, 0x0207B888) if game.startswith("ie2") else
+                     (0x02074210, 0x02069394, 0x0207620C, 0x0207A2A8))
+            for name, address in zip(("TECHNIQUES", "POWER", "DUEL", "KEEPER_OF"), asked):
+                self.assertIn(f"#define NTR_MATCH_FN_{name} 0x{address:08X}u", text, game)
+            for line in (f"#define NTR_MATCH_STATE 0x{state - shift:08X}u",
+                         f'#define NTR_MATCH_FN_SHOT_COMMAND "ov015:0x{shot - shift:08x}"',
+                         f'#define NTR_MATCH_FN_KEEPER_COMMAND "ov015:0x{keeper - shift:08x}"',
+                         f'#define NTR_MATCH_FN_DUEL_COMMAND "{duel}"',
+                         f"#define NTR_MATCH_COMMANDS 0x{commands:X}u", f"#define NTR_MATCH_DUEL_TYPES 0x{types:X}u",
+                         f"#define NTR_MATCH_STORY_SHOT 0x{story:X}u", "#define NTR_MATCH_KEEPER_FLAG 0x80u"):
+                self.assertIn(line, text, game)
+
+    def test_duel_commands_leave_the_story_alone(self):
+        hooks = (ROOT / "runtime" / "src" / "match_ai_hooks.cpp").read_text(encoding="utf-8")
+        for name in ("DUEL", "SHOT", "KEEPER"):
+            self.assertIn(f"add(NTR_MATCH_FN_{name}_COMMAND, IE_HOOK_POST,", hooks)
 
     def test_six_languages(self):
         for lang in ("fr", "it", "ja", "es", "de"):

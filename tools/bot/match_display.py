@@ -4,7 +4,7 @@ shows at the same moments. Needs a game built from your own cartridge.
   python3 tools/bot/match_display.py EXE SAVES WORKDIR [CHAPTER]
 
 SAVES is the folder of tools/bot/chapters.py, whose chapters.json leads to a story match of French Firestorm (CHAPTER,
-ie2-ch05 by default); the saves are copied, never changed. First the bot plays the match without a window and keeps a
+ie2-ch05 by default) or of the French IE1 (ie1-ch11); the saves are copied, never changed. First the bot plays the match without a window and keeps a
 savestate of the open play and of each kind of choice it meets. Then the game, in a window (on DISPLAY, or without one
 SDL_VIDEODRIVER=dummy), loads each and takes a picture with the display, moves the cursor and takes the command.
 WORKDIR/ds is kept and used again: remove it to play another match. The pictures: WORKDIR/ds/shots and WORKDIR/pc/shots. Exit status: 0 every choice answered with the display.
@@ -22,8 +22,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chapters  # noqa: E402
 import drive  # noqa: E402
 
-SCENES = 0x0219B920
-PLAY_CLASS = 0x0212A908
+# Of each game: its scenes, the class of the play screen, its settings file, the bot's word for it.
+GAMES = {"ie1": (0x02197960, 0x02129AF4, "ie1.ini", " ie1"), "ie2": (0x0219B920, 0x0212A908, "ie2firestorm.ini", "")}
+SCENES, PLAY_CLASS, SETTINGS, BOT = GAMES["ie2"]
 CHOICES = {0xB: "duel", 0xD: "shot", 0x11: "block", 0x13: "save"}  # runtime/src/match_choice.h
 SLOTS = {"play": 1, "duel": 2, "shot": 3, "block": 4, "save": 5}
 RTC = "2026-07-01 12:00:00"  # the same clock each time: the match then goes the same way
@@ -100,7 +101,7 @@ def find_moments(exe: str, sav: Path, steps: list, folder: Path) -> dict:
             run_all(g, line)
         (folder / "manual").write_text("shot duel defense", encoding="utf-8")
         for turn in range(TURNS):
-            g.run("bot 300" + (" new" if turn == 0 else ""))
+            g.run(f"bot 300{BOT}" + (" new" if turn == 0 else ""))
             now = state(g)
             name = CHOICES.get(now) or ("play" if now == 4 else None)
             if name and name not in found:
@@ -123,7 +124,7 @@ def find_moments(exe: str, sav: Path, steps: list, folder: Path) -> dict:
 def show(exe: str, sav: Path, found: dict, ds: Path, folder: Path, size: str) -> dict:
     """For each moment, whether the command chosen on the display was taken by the game."""
     folder.mkdir(parents=True, exist_ok=True)
-    settings = folder / "ie2firestorm.ini"
+    settings = folder / SETTINGS
     settings.write_text("[video]\nwidescreen = 16:9\nfullscreen = false\n[ui]\nlanguage = fr\n", encoding="utf-8")  # the display is for widescreen
     shutil.copytree(ds / "savestates", folder / "savestates", dirs_exist_ok=True)
     g = start(exe, sav, folder, {"NTR_WINDOW": "1", "NTR_WINDOW_SIZE": size, "NTR_NATIVE_SCREENS": "1", "NTR_BUTTON_PLAY": "1"})
@@ -153,6 +154,8 @@ def show(exe: str, sav: Path, found: dict, ds: Path, folder: Path, size: str) ->
 def main() -> int:
     exe, saves, work = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]).resolve()
     chapter = sys.argv[4] if len(sys.argv) > 4 else "ie2-ch05"
+    global SCENES, PLAY_CLASS, SETTINGS, BOT
+    SCENES, PLAY_CLASS, SETTINGS, BOT = GAMES[chapter[:3]]
     entry = json.loads((saves / "chapters.json").read_text(encoding="utf-8"))[chapter]
     sav = saves / entry["match_save"]
     kept = work / "ds" / "found.json"  # made once: the display can then be looked at again in seconds

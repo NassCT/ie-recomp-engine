@@ -7,7 +7,7 @@
 // they should; the choices are pressed by button_play.cpp. What the game does not tell the player is not shown: the
 // rival's command, the odds, a result before its scene.
 //
-// Off unless [video] native_screens or NTR_NATIVE_SCREENS=1 asks for it. IE2, French cartridges only.
+// Off unless [video] native_screens or NTR_NATIVE_SCREENS=1 asks for it. The French cartridges of IE1 and IE2 only.
 #pragma once
 
 #include <cstdint>

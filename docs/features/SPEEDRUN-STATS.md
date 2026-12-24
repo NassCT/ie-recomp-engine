@@ -65,20 +65,21 @@ match afterwards. Read from the game's memory every frame of the match, never wr
 | Techniques | A player on the field spending TP (TP never goes down otherwise). |
 | Fouls | Not counted: IE2's matches have none to read (free kicks come from the story's scripts and rules). |
 
-### Where it is in memory (IE2, French cartridges)
+### Where it is in memory (every European cartridge)
 
 Measured on 2026-12-22 in the fake emperors' match (save `story3-sav121`, 11 against 11) with the match bot and
 `NTR_WATCH`, the same memory as the match difficulty's (`docs/modding/MATCH-AI.md` of the `match-ai` branch).
-Addresses in `runtime/src/game_ie2fr.h` (`NTR_STATS_*`), for Tempête de Feu and Tempête de Glace:
+The addresses are those of the match difficulty (`NTR_MATCH_*` in `runtime/src/game_<game>.h`; `match_on_field()` in
+`match_ai.cpp` reads them for both). The French IE2 ones:
 
 | What | Where |
 |---|---|
-| Match roster | `0x020E0300`, 32 entries of `0xFC` bytes: FP now at `+0x94` and TP now at `+0x96` (halfwords; FP comes back slowly as the player rests, TP drops by a technique's cost: 93 → 37 for the rival who scored), the pointer to the player's place (x, y in 1/4096 of a pixel) at `+0xE8`, the slot at `+0xF4` (0-15 the player's team, 0 the keeper; 16-31 the rivals, 16 the keeper; 32 and more the bench). Unused entries have no place pointer. |
-| Ball | `0x020C4940`: x, y, z (1/4096 of a pixel); `+0x48` the holder's roster index, -1 when nobody holds it |
+| Match roster | `0x020E0300`, 32 entries of `0xFC` bytes: FP now at `+0x94` and TP now at `+0x96` (halfwords; FP comes back slowly as the player rests, TP drops by a technique's cost: 93 → 37 for the rival who scored), the pointer to the player's place (x, y in 1/4096 of a pixel) at `+0xE8`, the flags at `+0xF0` (`0x80`: a keeper, whatever his slot), the slot at `+0xF4` (0-15 the player's team, 16-31 the rivals, 32 and more the bench). Unused entries have no place pointer. |
+| Ball | `0x020C4940`: x, y, z (1/4096 of a pixel); `+0x48` the holder's **slot** (his roster index only when our bench has five players), -1 when nobody holds it |
 | Play screen | the scene manager `0x0219B920` + 0x80, class `0x0212A908`: `+8` is 4 and `+0x20` is 1 in open play |
 
-The other cartridges (IE2 English, Italian, Spanish; IE1) show the goals only, with a line saying so, until their
-match memory is measured: a cartridge gets the full card by defining the same `NTR_STATS_*` in its `game_<game>.h`.
+The Japanese IE1 shows the goals only, with a line saying so: its TP are not found yet (`NTR_MATCH_ROSTER_TP`). Seen in
+matches of the French IE1 and IE2; the English, Italian and Spanish cartridges use their moved addresses, not played.
 
 ## Tests and tools
 

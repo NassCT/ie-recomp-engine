@@ -13,6 +13,7 @@
 #include <ntr/common.h>
 #include <ntr/control_words.h>
 #include <ntr/dialogue_box.h>
+#include <ntr/field_menu.h>
 #include <ntr/mod_settings.h>
 #include <ntr/native_match.h>
 #include <ntr/native_team.h>
@@ -102,6 +103,7 @@ struct SettingsOptions {
     // why (translated), "" when it can.
     bool photo_available = false;
     std::string replay_unavailable;
+    bool match_duels = false;  // on Hard and Expert the rivals choose their duels too (not IE1 Japan)
     bool match_difficulty = false;  // the game has the match difficulty (match_ai.cpp): General shows it
 };
 
@@ -214,6 +216,12 @@ int team_page(Config& config, SDL_Renderer* renderer, const TeamView& view, cons
 void dialogue_box(Config& config, SDL_Renderer* renderer, const DialogueView& view, const SDL_FRect& area,
                   std::vector<SDL_FRect>& answers);
 void dialogue_box_forget();  // their textures
+// The field's menu (field_menu.h) over the whole window, between begin_overlay_frame and end_overlay_frame, with the
+// mouse in output pixels. Returns the area of the line clicked, -1 for none.
+int field_menu(Config& config, const FieldMenuView& view, const PageMouse& mouse);
+// The button in place of the game's bag, on the top right corner of a picture of `size` pixels, `unit` of them for one of
+// a 720 lines high screen. Returns the part of the picture it takes, from that corner.
+SDL_FPoint field_button(Config& config, SDL_FPoint size, float unit);
 void native_kit_forget();  // its textures (made again when needed)
 // The match's display (native_match.h) over the game's picture, at `at` in output pixels, where the ball of the view
 // is too. Returns the command that was clicked, -1 for none.

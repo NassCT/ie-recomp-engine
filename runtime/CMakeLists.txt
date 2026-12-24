@@ -104,8 +104,10 @@ add_library(ntr-runtime STATIC
     src/native_match.cpp
     src/native_game.cpp
     src/native_team.cpp
+    src/formations.cpp
     src/control_words.cpp
     src/dialogue_view.cpp
+    src/field_menu.cpp
     src/wide_touch.cpp
     src/host.cpp
     src/host_native3d.cpp

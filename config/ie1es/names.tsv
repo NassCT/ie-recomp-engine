@@ -376,6 +376,7 @@ main	0x02035230	Font2_BlitLinear4	port ie1: same function sizes as there, 3 neig
 main	0x02035410	Font2_BlitLinear8	port ie1: same function sizes as there, 3 neighbours on each side
 main	0x0203f0dc	Input_PollTouch	port ie1: same function sizes as there, 3 neighbours on each side
 main	0x02040358	Fonts_Load	port ie1: same function sizes as there, 3 neighbours on each side
+main	0x02091d74	Sprites_Draw	r0: the sprite manager, r1: the pass; draws every sprite shown with 3D polygons (YEES: found by its callers, ie1 0x02091d74)
 main	0x0209b438	Bag_SetPlace	port ie1: same function sizes as there, 3 neighbours on each side
 main	0x0209b448	Bag_GetPlace	port ie1: same function sizes as there, 3 neighbours on each side
 main	0x0209d240	Task_ClearEntries	port ie1: same function sizes as there, 3 neighbours on each side
@@ -395,6 +396,10 @@ itcm	0x01ff81e4	OSi_DoBoot	port ie1: same function sizes as there, 3 neighbours 
 itcm	0x01ff82b4	OSi_CpuClear32	port ie1: same function sizes as there, 3 neighbours on each side
 itcm	0x01ff82c8	OSi_ReloadRomData	port ie1: same function sizes as there, 3 neighbours on each side
 itcm	0x01ff845c	MIi_DmaSetParameters	port ie1: same function sizes as there, 3 neighbours on each side
+ov000	0x020fede4	FieldMenu_OpenList	r0: the kind of list; opens its window over the others (YEES: found by its callers, ie1 0x020fef04)
+ov000	0x020ff884	FieldMenu_CloseList	closes the last list opened (YEES: found by its callers, ie1 0x020ff9a4)
+ov000	0x020ff958	FieldMenu_Frame	r0: the buttons just pressed; runs the open list's line, returns what was chosen (YEES: found by its callers, ie1 0x020ffa78)
+ov000	0x02100778	FieldIcon_Show	r0: an icon of the field (the bag...), r1: shown or not (YEES: found by its callers, ie1 0x02100898)
 ov000	0x021057cc	FieldMenu_OnTouch	the field menu's touch handler (r0: the menu in r9, r1: the touch point in r8), called every frame on the field; drags the bag icon (calls Bag_SetPlace at 0x021059C4) (YEES: checked byte-for-byte)
 main	0x02095c74	Sprite3D_IsOnScreen	3D character/billboard culling: calls NNS_G3dWorldPosToScrPos (0x0202bafc) and checks sx in [-16, 272), sy in [-32, 224)
 main	0x020384e0	SaveFile_Write	the save screen's full save (called from ov046): serializes the game from RAM, then writes the header (0x0203841c) and the data with a verify (0x02038474) through the game's backup wrappers (0x02035de8 write, 0x02035f04 verify) (YEEF: checked in the recompiled code)
@@ -504,6 +509,7 @@ main	0x0208e81c	MapObjects_Save	same function as ie1 0x0208e81c (sequence, 1 ref
 main	0x0208e844	MapObjects_Load	same function as ie1 0x0208e844 (sequence, 1 refs, 2 calls, 2 neighbours)
 main	0x0209ac8c	FieldPlace_Save	same function as ie1 0x0209ac8c (sequence, 3 refs, 0 calls, 2 neighbours)
 main	0x0209ae70	FieldPlace_Load	same function as ie1 0x0209ae70 (shape, 1 refs, 1 calls, 2 neighbours)
+ov000	0x02110550	ListWindow_Choose	r0: the window of a list, r1: the line to choose (YEES: found by its callers, ie1 0x02110670)
 ov000	0x02116ea8	RecentPlayers_Get	same function as ie1 0x02116fc8 (shape, 2 refs, 3 calls, 2 neighbours)
 ov000	0x02116fc4	RecentPlayers_Set	same function as ie1 0x021170e4 (sequence, 2 refs, 0 calls, 2 neighbours)
 ov015	0x02130de4	Random_RangeA	same function as ie1 0x02130f04 (sequence, 60 refs, 0 calls, 2 neighbours)

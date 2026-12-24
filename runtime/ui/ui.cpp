@@ -31,6 +31,7 @@
 #include <ntr/native_page.h>
 #include <ntr/native_team.h>
 #include <ntr/speedrun.h>
+#include <ntr/team_pitch.h>
 #include <ntr/ui.h>
 
 #include "ds_diagram.h"
@@ -1792,7 +1793,7 @@ void advanced_rows(PauseAction& action) {
     // Not on the phone's layout, which keeps the game's screens.
     if (!same(get("video", "layout"), "phone")) toggle_row(L("New screens (test)"),
                pages ? L("Replaces some of the game's screens with ones drawn for the whole window. For now, when you play solo: the team's Players screen and, in widescreen, the match.")
-                     : L("This game has none yet: for now, only the French versions of Inazuma Eleven 2 do."),
+                     : L("This game has none yet: for now, only the French versions of Inazuma Eleven 1 and 2 do."),
                "video", "native_screens", !pages);
     // The graphics APIs offered.
     std::vector<GraphicsApi> apis = {{"auto", L("Auto")}};
@@ -2697,7 +2698,8 @@ void general_port_features() {
     }
     if (g_session.options.match_difficulty) {
         choice_row(L("Match difficulty"),
-                   L("Normal is the original game. Hard and Expert: the rival team presses, marks and makes runs, and its players are stronger."),
+                   g_session.options.match_duels ? L("Normal is the original game. Hard and Expert: the rival team presses, marks, chooses its duels better, and its players are stronger.")
+                                                 : L("Normal is the original game. Hard and Expert: the rival team presses, marks and makes runs, and its players are stronger."),
                    "game", "match_difficulty", {"normal", "hard", "expert"}, {L("Normal"), L("Hard"), L("Expert")});
     }
 }
@@ -6615,9 +6617,11 @@ SDL_Joystick* attach_virtual_gamepad(const std::string& type_name) {
     return id ? SDL_OpenJoystick(id) : nullptr;
 }
 
+#include "theme.h"
 #include "native_kit.h"
 #include "team_page.h"
 #include "match_hud.h"
 #include "dialogue_box.h"
+#include "field_menu.h"
 
 }  // namespace ntr::ui

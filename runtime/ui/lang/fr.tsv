@@ -432,6 +432,7 @@ Your online save is loading: you will be where you last saved.	Ta sauvegarde en 
 A friend is online.	Un ami est en ligne.
 %s is online.	%s est en ligne.
 Match difficulty	Difficulté des matchs
+Normal is the original game. Hard and Expert: the rival team presses, marks, chooses its duels better, and its players are stronger.	Normal, c'est le jeu d'origine. En Difficile et en Expert, l'équipe adverse presse, marque, choisit mieux ses actions dans les duels, et ses joueurs sont plus forts.
 Normal is the original game. Hard and Expert: the rival team presses, marks and makes runs, and its players are stronger.	Normal, c'est le jeu d'origine. En Difficile et en Expert, l'équipe adverse presse, marque et fait des appels, et ses joueurs sont plus forts.
 Normal	Normal
 Hard	Difficile
@@ -893,7 +894,7 @@ Now	Maintenant
 Run the test	Lancer le test
 New screens (test)	Nouveaux écrans (essai)
 Replaces some of the game's screens with ones drawn for the whole window. For now, when you play solo: the team's Players screen and, in widescreen, the match.	Remplace des écrans du jeu par d'autres dessinés pour toute la fenêtre. Pour l'instant, en solo : l'écran Joueurs de l'équipe et, en écran large, le match.
-This game has none yet: for now, only the French versions of Inazuma Eleven 2 do.	Ce jeu n'en a pas encore : pour l'instant, seulement les versions françaises d'Inazuma Eleven 2.
+This game has none yet: for now, only the French versions of Inazuma Eleven 1 and 2 do.	Ce jeu n'en a pas encore : pour l'instant, seulement les versions françaises d'Inazuma Eleven 1 et 2.
 Usual	Habituel
 Position	Poste
 Element	Élément
@@ -904,6 +905,24 @@ compared with %s	comparé à %s
 walks with you	marche avec toi
 No player matches.	Aucun joueur trouvé.
 Sort and filter	Trier et filtrer
-%s: choose who to swap with	%s : choisis avec qui échanger
 Drag a player onto another to swap them.	Fais glisser un joueur sur un autre pour les échanger.
-Sort: %s	Tri : %s
+Defense	Défense
+Midfield	Milieu
+Attack	Attaque
+Bench	Banc
+Walk with you	Marcher avec toi
+In whose place?	À la place de qui ?
+Menu	Menu
+Objective	Objectif
+Open	Ouvrir
+Best team	Meilleure équipe
+Your line-ups	Tes compos
+Balanced	Équilibrée
+Attack first	L’attaque d’abord
+Defense first	La défense d’abord
+Line-up %d	Compo %d
+As it was before	Comme avant
+These numbers are our own reckoning, not the game's.	Ces chiffres sont notre calcul, pas celui du jeu.
+Line-ups	Compos
+Use	Utiliser
+Players who cannot take their place: %d	Joueurs qui ne peuvent pas prendre leur place : %d

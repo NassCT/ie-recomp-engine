@@ -1,37 +1,56 @@
 # Native screens
 
 A screen of the game drawn as **one page of the window**, at its real resolution, instead of two enlarged 256 × 192
-pictures. The first one is the team's **Players** screen of IE2 (French cartridges).
+pictures. The first one is the team's **Players** screen of IE1 and IE2 (French cartridges).
 
 Off by default: Pause › Display › Advanced › « New screens (test) », at once and without a restart (`native_screens` under
-`[video]` in `ie2firestorm.ini`). A game that has no page yet shows the row greyed, with the reason. The environment
+`[video]` in the game's settings file). A game that has no page yet shows the row greyed, with the reason. The environment
 variable `NTR_NATIVE_SCREENS=1` or `0` replaces the file's choice as the game starts.
 Without it nothing changes. Once finished it will be on for everyone, without a setting.
 
 ## What it is
 
-The DS screen (overlays 34 and 86) **does not run**: when the game asks for that scene, the scene manager gets a scene
+The DS screen (overlays 34 and 86 in IE2, 29 and 79 in IE1) **does not run**: when the game asks for that scene, the scene manager gets a scene
 number no table knows, no overlay is loaded, and the page opens in its place. It has its own rules
 (`runtime/src/team_rules.h`: who may change place, the swap, the exclusion, what each button and the mouse do), keeps its
 state in the game's memory (savestates and the rewind have it) and, on closing, writes the places back with the game's
 own library of the roster and the team. That library is the game's, not a screen.
 
-**Players is a page of our own, not a copy of the DS screen.** The team's 16 are above, the reserve under them (eight cards a
-row, three rows at once), the chosen player's sheet on the right. An element is always shown by its icon, drawn for the
-project (`ELEMENTS` in `tools/ui_icons.py`), not by the cartridge's.
+**Players is a page of our own, not a copy of the DS screen.** The match's eleven stand on a pitch, where their formation
+puts them (`fmt.pkb` and `fmtsm.dat`, `formations.cpp`; `team_pitch.h` spreads them so that no plate hides another), the
+five of the bench beside it, the chosen player above and the reserve under them. An element is always shown by its icon,
+drawn for the project (`ELEMENTS` in `tools/ui_icons.py`), not by the cartridge's.
 
 | To | Mouse and keyboard | Buttons of the DS |
 |---|---|---|
 | choose a player | click | the arrows; L and R go through the reserve by three rows |
 | swap two players | drag one onto the other | A, the arrows, A |
-| open the player's menu (equipment, techniques, items, exclude) | right click | Y |
+| open the player's menu (equipment, techniques, items, walk with the hero, exclude) | right click | Y |
 | sort and filter the reserve | the line above it, or its panel | X |
+| line-ups: the best team, and three of your own | the button under the title | Select |
 | search a name | the box above, or Ctrl F; Enter, Down or Escape goes to the first one found | |
 | scroll the reserve | the wheel, its bar, or a player held over its edge | the arrows |
 
 The sorts and the filters only change how the reserve is shown, never who is where, so a player can be moved while they
-are on. During a swap the sheet shows the statistics of the player under the marker, and how far they are from those of the
-player being moved. What may be moved is still the cartridge's decision (the story's players, the team's minimum).
+are on. Two players of the match's team change their **spots on the pitch**, as the DS's Formation screen does; a player
+of the reserve takes the place and the spot of the one they replace, as the DS's Players screen does. What may be moved
+is still the cartridge's decision (the story's players, the team's minimum). Who walks with the hero, which the DS shows
+by the order of its list, is a line of the player's menu.
+
+While a player is carried, each plate says what the team would gain or lose, and each line of the team how strong it
+would be. **These numbers are a reckoning of our own** (`team::fitness`: the statistics weighed by the role of the
+spot, less for a player whose position is another): the game has none, and does not use this one.
+
+**Line-ups.** The panel offers the best eleven by the same reckoning (balanced, attack first, defense first; `best_team`),
+three line-ups of the player's own, and the team as it was before the last one. The pitch shows the one under the marker,
+who changes place lit in green; A puts it in place, B changes nothing. The cartridge's rules hold: who may not move stays, the
+goalkeeper keeps the goal and the captain stays on the pitch; in IE1 only the team's own players are used. The player's
+line-ups are a text file beside the save (`<save>.lineups.txt`: who has which spot, not the formation, which this page does
+not change). A player who has left the club or may not move is counted, and the others are placed.
+
+**IE1 lets less be moved**, and the page keeps its rule: only the team's 16 change places among themselves, never the
+first one (Mark), in its list; on the pitch, any two of them. Who is in the team is changed at a place of the story, by
+another screen.
 
 While the page is open, the pause menu, the pause, the picture of a savestate, the screenshot shortcut and the
 captures of the bot and the tests (`shot`, `NTR_SCREENSHOT`, F8) show the page, not the DS screens. Only a window draws it: run
@@ -40,14 +59,15 @@ open.
 
 Still the DS's screens: Equipment, Techniques and Items (opened from Options, they come back to the page). The DS
 "Players" screen also stays when the game opens it for another use (choose a player...), on the phone layout and online.
-Tried on French Firestorm only; French Blizzard is built from the same code but was not tried. IE1 and the other
+Tried on French IE1 and French Firestorm; French Blizzard is built from the same code but was not tried. The other
 languages: not done.
 
 ## The match
 
-Same switch, IE2's French cartridges. Seen in a real match of French Firestorm (`tools/bot/match_display.py`): the open play,
-a duel, our shot, a save, a technique taken, one refused for lack of TP, a command clicked with the mouse. Not seen yet: a
-block, French Blizzard, Windows. In widescreen with the small screen over the large one, a match gets a display drawn over
+Same switch, the French cartridges of IE1 and IE2. Seen in a real match of French Firestorm (`tools/bot/match_display.py`):
+the open play, a duel, our shot, a save, a technique taken, one refused for lack of TP, a command clicked with the mouse. In
+a real match of IE1 (`match_display.py ... ie1-ch11`): the open play, a duel, our shot, a technique refused for lack of TP,
+and one taken once the player's TP was raised in memory; its figures are those of the DS's own screens. Not seen yet: a block, a save in IE1, French Blizzard, Windows. In widescreen with the small screen over the large one, a match gets a display drawn over
 the field, at the window's resolution, and the small screen goes away:
 
 - in play: the score, the clock, the half, a burning phase, and in the lower corners our player and the one he faces
@@ -64,6 +84,21 @@ online or in a goal's replay. The DS's band of crests and advantages is left out
 `native_match.cpp` reads, `match_choice.h` knows the states, `match_hud.h` draws with the pages' kit, `match_plan.h`
 places. With a window, `shot` and the tests' BMPs show the display over the field.
 
+## The names of techniques
+
+Same switch, IE1 and IE2, every cartridge whose letters are known; also on, without it, when the player chose an HD text font
+(`docs/modding/MODS.md`). In the Techniques screen and on a match's buttons a technique's name is a small picture of the
+cartridge (`data_iz/pic2d/cmd*/<language>/mbd_c.pkb`). `text_hd.cpp` marks its dots as it marks the letters the game
+draws, when the game reads it, and the 2D and 3D engines then draw the name of `command.STR` in its place, with our bold
+font or the mod's: the same place and colors, so the fades and the grey of a command that is not possible are the game's. A name with a letter the font lacks,
+and a picture that was loaded before the switch came on or before a savestate, stay the game's. Seen in French IE1 (the
+screen, a duel, a shot) and French Firestorm (the screen).
+
+The big name over a match's 3D (« Ballon illusoire ») is written the same way, in Kanit Black Italic at the window's
+resolution (`docs/modding/MODS.md`, "HD text"). Seen in a duel and a shot of French IE1 and in a shot of French Firestorm.
+« Raté ! », « Blocage » and the names of the teams are other pictures, with no text in the cartridge: they stay the game's.
+The cartridge has a third set, `pic2d/cmd/<language>/mbv_c.pkb` (160 x 32); no match played so far has shown it.
+
 ## Compared with the cartridge
 
 `tools/bot/team_compare.py` makes the same random changes of the team on both, each in its own way, from the same savestate:
@@ -71,8 +106,11 @@ swaps, exclusions, the menu's screens and back; every other sequence also draws 
 compares after each change who is in the 128 places, then, back on the field, the roster, the team's tables and the game's
 flags byte by byte.
 
-What always differs, page or not: the play time (`020CA84C`, and `0x46D1` of the save with the header's checksums) and a
-counter of the field (`020FA214`).
+`team_compare.py spots` does the same for the pitch: players exchanged on the DS's Formation screen, then the same ones
+on the page.
+
+What always differs, page or not: the play time (`state+0x4CC`, `+0x4C8` in IE1, and its byte of the save with the header's
+checksums) and a counter of the field at the end of the tables.
 
 `tools/bot/players_page.py` is the short check, half a minute: the page opens in the place of the DS screen, its sounds
 are found, B goes back to the menu; pictures of both.
@@ -96,6 +134,7 @@ Each screen's own (Players here):
 | File | Role |
 |---|---|
 | `runtime/src/team_rules.h` | the rules, no memory of the game: tested alone |
+| `runtime/include/ntr/team_pitch.h`, `runtime/src/formations.cpp` | the formations, the places on the pitch, the reckoning of a player's strength |
 | `runtime/src/native_team.cpp` | `wanted`, `frame` and `off` of its line in the list; reading, writing back |
 | `runtime/include/ntr/native_team.h` | the data of the page (`TeamView`), the areas |
 | `runtime/ui/team_page.h` | the drawing, with the kit |

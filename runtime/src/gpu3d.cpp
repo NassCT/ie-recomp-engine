@@ -1499,6 +1499,13 @@ bool find_letters(uint32_t teximage, const Texel* texels, TextureLetters& out) {
     if (!found) return false;
     out.subst.assign(count * 4, kClearTexel);
     auto value_of = [](uint32_t tag) { return (tag & kTagValueMask) >> kTagValueShift; };
+    // The picture of a name (two glyphs side by side) has one color for each value: any dot that has it will do.
+    std::unordered_map<uint32_t, Texel> of_picture;
+    auto picture_value = [](uint32_t tag, uint32_t value) { return (tag >> 17) * 4 + value; };
+    for (size_t i = 0; i < count; i++) {
+        const uint32_t tag = out.tags[i];
+        if (tag && text_glyph(tag)->font == TextFont::Picture) of_picture.try_emplace(picture_value(tag, value_of(tag)), texels[i]);
+    }
     for (size_t i = 0; i < count; i++) {
         const uint32_t tag = out.tags[i];
         if (!tag) continue;
@@ -1524,6 +1531,9 @@ bool find_letters(uint32_t teximage, const Texel* texels, TextureLetters& out) {
                         }
                     }
                 }
+            }
+            if (!hit && !of_picture.empty()) {
+                if (const auto any = of_picture.find(picture_value(tag, value)); any != of_picture.end()) dst = any->second, hit = true;
             }
             if (!hit) dst.a = kKeepGameTexel;
         }
@@ -2196,7 +2206,7 @@ void prepare_textures(std::vector<Polygon>& list, BandPool& pool, int max_bands)
             if (const HdPicture* pic = hd_picture(entry->hash, w, h, name)) pictures[key] = pic;
         }
     }
-    if (const uint32_t font = text_hd_names_font()) {
+    if (const uint32_t font = text_hd_names_font(g_scale)) {
         for (const auto& [key, entry] : frame_entries) {
             if (tex_format(entry->teximage) != 3 || pictures.count(key)) continue;
             if (const HdPicture* pic = name_picture(*entry, font)) pictures[key] = pic;
@@ -2390,6 +2400,8 @@ bool is_axis_aligned_screen_poly(const Polygon& p) {
     return true;
 }
 
+bool drawn_straight(const Polygon& p);
+
 // Reverses the DS hardware integer-origin flip bias on a mirrored 2D-in-3D sprite polygon.
 // Real DS hardware interpolates texture coordinates at integer pixel origins (x, y) rather
 // than pixel centers (x + 0.5, y + 0.5). When a game flips a sprite axis (du/dx < 0 or
@@ -2401,11 +2413,12 @@ bool is_axis_aligned_screen_poly(const Polygon& p) {
 // pushes the final delta*scale columns/rows below 0, wrapping repeating textures onto the
 // opposite edge (producing a vertical line beside dialogue boxes in widescreen).
 // Adding +delta back maps every subpixel of native pixel i identically to DS floor(u(x0 + i))
-// at every 3D resolution (1x..8x).
+// at every 3D resolution (1x..8x). A larger picture (a mod's, a technique's name; never a
+// sprite, looks_like_sprite) stands for the same texture and needs it too.
 void sprite_flip_uv_bias(const Polygon& p, float& u_bias, float& v_bias) {
     u_bias = 0.0f;
     v_bias = 0.0f;
-    if (!p.sprite || p.count < 3) return;
+    if (p.count < 3 || !(p.sprite || (p.hd_texels && drawn_straight(p)))) return;
     const Vertex& a = p.vert[0];
     int best = 1;
     float best_area = 0.0f;
@@ -3039,10 +3052,9 @@ void fence_streaming_stores() {
 // A textured polygon drawn like a 2D sprite: parallel to the screen (the same w at every
 // vertex) and showing its texture straight, each texel on a whole number of native pixels (1 to
 // 4, mirrored or turned by a quarter turn). The game draws its characters on the field maps, its
-// menus and its text boxes that way. Above native resolution they stay pixel art: no texture
-// smoothing, and the host's anti-aliasing and FSR 1 leave them alone (gpu3d_hi_row_sprite).
-bool looks_like_sprite(const Polygon& p) {
-    if (tex_format(p.teximage) == 0 || p.count < 3 || p.hd_texels) return false;
+// menus and its text boxes that way.
+bool drawn_straight(const Polygon& p) {
+    if (tex_format(p.teximage) == 0 || p.count < 3) return false;
     const Vertex& a = p.vert[0];
     for (int i = 1; i < p.count; i++) {
         if (std::fabs(p.vert[i].w - a.w) > a.w * 1e-3f) return false;
@@ -3071,6 +3083,11 @@ bool looks_like_sprite(const Polygon& p) {
     const float whole = std::round(pixels);
     return whole >= 1 && whole <= 4 && std::fabs(pixels - whole) < 0.02f * pixels;
 }
+
+// Such a polygon stays pixel art above native resolution: no texture smoothing, and the host's
+// anti-aliasing and FSR 1 leave it alone (gpu3d_hi_row_sprite). Not with a larger picture (a
+// mod's, a technique's name), which is no pixel art any more.
+bool looks_like_sprite(const Polygon& p) { return !p.hd_texels && drawn_straight(p); }
 
 // Renders gx.frozen into g_back using the widescreen margin baked into its polygons.
 // High-resolution scenes (scale >= 2 with >= 16 polygons) split the framebuffer into disjoint

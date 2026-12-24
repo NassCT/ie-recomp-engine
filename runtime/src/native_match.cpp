@@ -1,8 +1,9 @@
 // The match's display, read from the game (native_match.h). Nothing is written to the game: the few routines asked for
 // an answer (the commands of a choice, whether one can be taken, its cost) only read, and run on a stack put back after.
 //
-// Addresses: the French cartridges of IE2, found by reading overlays 1 and 15 (the match), then compared with what the
-// DS screens show over a whole match. docs/features/NATIVE-SCREENS.md.
+// Addresses: the French cartridges. IE2's were found by reading overlays 1 and 15 (the match), then compared with what
+// the DS screens show over a whole match; IE1 has the same code, its functions were matched with IE2's one by one.
+// docs/features/NATIVE-SCREENS.md.
 #include <ntr/native_match.h>
 
 #include <algorithm>
@@ -20,49 +21,57 @@
 #include "game_text.h"
 #include "match_choice.h"
 #include "mod_hooks.h"
+#include "native_game.h"
 #include "runtime.h"
 
 namespace ntr {
 
 std::string presence_team_name(int team);  // discord.cpp
 
-#if defined(NTR_BP_GAME) && NTR_BP_GAME == 2 && NTR_BP_SHIFT == 0 && defined(NTR_CHARSET_HIGH)
+#ifdef NTR_NATIVE_SCREENS
 
 namespace {
+
+using native::per_game;
+using native::valid;
 
 const int kOwner = 0;  // the hooks' owner in the registry (the runtime)
 
 // The scenes' objects (+0x80 the bottom screen's, +0x84 the top one's), told by their class (word 0). The top screen
 // of a match has the players of the moment (duel and play, shot) or the big score board (kick-off, set pieces).
-constexpr uint32_t kScenes = 0x0219B920u;
-constexpr uint32_t kPlayClass = 0x0212A908u, kPlayersClass = 0x0212B9D0u, kShotClass = 0x0212BAC8u, kBoardClass = 0x0212B620u;
-constexpr uint32_t kPlayUpdate = 0x021075F8u;
+constexpr uint32_t kScenes = per_game(0x02197960u, 0x0219B920u);
+constexpr uint32_t kPlayClass = per_game(0x02129AF4u, 0x0212A908u), kPlayersClass = per_game(0x0212ABD8u, 0x0212B9D0u),
+                   kShotClass = per_game(0x0212ACB4u, 0x0212BAC8u), kBoardClass = per_game(0x0212A80Cu, 0x0212B620u);
+constexpr uint32_t kPlayUpdate = per_game(0x02106F64u, 0x021075F8u);
 // Draws one picture of the 3D layer: r1 its group (+0 the pictures), r2 the picture (+8 its width, +0xA its height).
-constexpr uint32_t kDrawPicture = 0x02093E24u;
+constexpr uint32_t kDrawPicture = per_game(0x02091634u, 0x02093E24u);
 // The players' screen: +0x18 a countdown, +0x19 how many players on each side, then 3 entries
-// of 0x24 bytes a side, whose first half-word is the player's place.
-constexpr uint32_t kShownCountdown = 0x18, kShownCount = 0x19, kShownFirst = 0x1C, kShownSide = 0x6C,
-                   kShownSize = 0x24;
+// a side, whose first half-word is the player's place.
+constexpr uint32_t kShownCountdown = 0x18, kShownCount = 0x19, kShownFirst = 0x1C, kShownSize = per_game(0x1C, 0x24),
+                   kShownSide = 3 * kShownSize;
 
 // The match: its clock (+0 frames, +8 where a countdown ends, +0x1A a match between two consoles), the score.
-constexpr uint32_t kClock = 0x020CA380u, kScore = 0x020CA408u, kBall = 0x020C4940u, kCamera = 0x020C476Cu;
-constexpr uint32_t kRoster = 0x020E0300u, kPlaces = kRoster + 0x81F0u, kPlaceCount = 0x84;
-constexpr uint32_t kMatch = 0x020E8720u;
+constexpr uint32_t kClock = per_game(0x020CAC40u, 0x020CA380u), kScore = kClock + per_game(0x86, 0x88),
+                   kBall = per_game(0x020C4E80u, 0x020C4940u);
+constexpr uint32_t kCameraX = per_game(0x020C4D9Cu, 0x020C476Cu), kCameraY = per_game(0x020C4D98u, 0x020C4770u);
+constexpr uint32_t kRoster = per_game(0x020E09E0u, 0x020E0300u), kPlaces = kRoster + 0x81F0u, kPlaceCount = 0x84;
+constexpr uint32_t kMatch = kRoster + 0x8420u;
 // The duels (0x18 bytes: +4 and +7 the places of each side, +0x12 flags, +0x15 and +0x16 the advantages, their high
 // bits in +0x17), the shots (0x18: +0xC the shooter's place, +0xD the goalkeeper's, +0xF flags, the same advantages)
 // and the blocks (0x28: +0x1D the blocker's place); the ones of now by their numbers, negative for none.
-constexpr uint32_t kDuels = kMatch + 0x1176Cu, kShots = kMatch + 0x1170Cu, kBlocks = kMatch + 0x117CCu;
-constexpr uint32_t kDuelNow = kMatch + 0xBE6u, kShotNow = kMatch + 0xBE7u, kBlockNow = kMatch + 0xBEBu;
-constexpr uint32_t kHalf = kMatch + 0xBF0u;  // 0 the first, 1 the second
-constexpr uint32_t kTechniques = kMatch + 0xC1Cu;  // a pointer: 28 bytes each
-constexpr uint32_t kDuelists[2] = {0x021319A4u, 0x021319A0u};  // the places of the one with the ball, of the other
-constexpr uint32_t kTeamFlags = 0x020F9FC2u;                   // a byte a team, bit 0: its burning phase
+constexpr uint32_t kShots = kMatch + per_game(0x11644, 0x1170C), kDuels = kShots + 0x60u, kBlocks = kShots + 0xC0u;
+constexpr uint32_t kDuelNow = kMatch + per_game(0xB86, 0xBE6), kShotNow = kDuelNow + 1, kBlockNow = kDuelNow + 5;
+constexpr uint32_t kHalf = kMatch + per_game(0xB8F, 0xBF0);        // 0 the first, 1 the second
+constexpr uint32_t kTechniques = kMatch + per_game(0xBB8, 0xC1C);  // a pointer: 28 bytes each
+// The places of the one with the ball, of the other.
+constexpr uint32_t kDuelists[2] = {per_game(0x02130BA4u, 0x021319A4u), per_game(0x02130BA0u, 0x021319A0u)};
+constexpr uint32_t kTeamFlags = kMatch + per_game(0x117D6, 0x118A2);  // a byte a team, bit 0: its burning phase
 
 // The game's routines: the commands of a player for a choice, whether one can be taken and why not, its cost in TP and
 // the level it has grown to.
-constexpr uint32_t kList = 0x0207376Cu, kCheck = 0x0207426Cu, kCost = 0x02075AE0u, kLevel = 0x01FFEC40u;
+constexpr uint32_t kList = per_game(0x020725ACu, 0x0207376Cu), kCheck = per_game(0x020733D4u, 0x0207426Cu),
+                   kCost = per_game(0x02074A18u, 0x02075AE0u), kLevel = native::code::kTechniqueLevel;
 
-bool valid(uint32_t p) { return p >= 0x02000000u && p < 0x023F0000u; }
 int rds8(uint32_t a) { return int8_t(rd8(a)); }
 
 uint32_t object(uint32_t screen) {
@@ -384,8 +393,8 @@ bool native_match_view(MatchView& v) {
     for (const MatchCommand& c : v.commands) ids[count++] = c.area;
     button_play_show(ids, count);
     v.focus = button_play_focus();
-    v.ball_x = float(int32_t(rd32(kBall)) / 4096.0 - int32_t(rd32(kCamera)));
-    v.ball_y = float(int32_t(rd32(kBall + 4)) / 4096.0 - int32_t(rd32(kCamera + 4)));
+    v.ball_x = float(int32_t(rd32(kBall)) / 4096.0 - int32_t(rd32(kCameraX)));
+    v.ball_y = float(int32_t(rd32(kBall + 4)) / 4096.0 - int32_t(rd32(kCameraY)));
     v.ball_seen = true;
     hide_shown(state);
     return true;

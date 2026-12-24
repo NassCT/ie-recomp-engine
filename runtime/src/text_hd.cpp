@@ -46,6 +46,7 @@
 #include "game_files.h"
 #include "game_text.h"
 #include "runtime.h"
+#include "../ui/fonts_embedded.h"
 
 #define STB_TRUETYPE_IMPLEMENTATION
 #define STBTT_STATIC
@@ -72,6 +73,7 @@ constexpr uint32_t kGlyphSlots = 0x10000;  // drawn letters remembered at once (
 std::unique_ptr<uint32_t[]> g_tag_pages[kPageCount];  // two tags per guest byte
 TextGlyph g_drawn[kGlyphSlots];
 uint32_t g_next_id = 1;
+constexpr uint32_t kPictureIds = kGlyphSlots - 0x1000;  // from here on: the pictures of names, two ids each
 bool g_have_tags = false;  // any page allocated yet
 
 void prepare(const TextGlyph& g, uint32_t cglp);  // builds the HD letter, see below
@@ -79,7 +81,7 @@ void prepare(const TextGlyph& g, uint32_t cglp);  // builds the HD letter, see b
 // Next drawn-letter id, wrapping around and skipping 0.
 uint32_t take_glyph_id() {
     const uint32_t id = g_next_id;
-    g_next_id = g_next_id + 1 < kGlyphSlots ? g_next_id + 1 : 1;
+    g_next_id = g_next_id + 1 < kPictureIds ? g_next_id + 1 : 1;
     return id;
 }
 
@@ -450,14 +452,59 @@ int font_slot(const std::string& name) {
 // The name of a technique, shown big in its 3D cut-in ("Pluie de météores"), is a picture of
 // the game's (data_iz/pic3d/script/<language>/mbv_c.pkb: entry "mbv_c<n>.pac_", named by the
 // CRC-32 of that name, is technique n of command.dat; LZ10, 3 sections: the 4 bpp texels, the
-// palette, then its size), loaded into a texture as it is. The pictures are matched by their
-// bytes, and each is drawn again from the technique's name (command.STR) with the HD font of
-// FONT12, fitted to the box of the game's letters with the game's colors: a fill (one color per
+// palette, then its size; IE1 keeps the entries as files of that folder), loaded into a texture
+// as it is. The pictures are matched by their bytes, and each is drawn again from the
+// technique's name (command.STR) with the HD font of FONT12 or the port's title font, fitted to the box of the game's letters with the game's colors: a fill (one color per
 // row, for the pictures in gradient) inside an outline of the picture's width.
 
 constexpr uint64_t kNameFnvBasis = 0xCBF29CE484222325ull, kNameFnvPrime = 0x100000001B3ull;
-std::unordered_map<uint64_t, std::u32string> g_names;  // by name_key; read-only once loaded
-std::vector<size_t> g_name_sizes;                       // the sizes of their texels, in bytes
+struct Names {
+    std::unordered_map<uint64_t, std::u32string> by_key;  // by name_key
+    std::vector<size_t> sizes;                            // the sizes of their texels, in bytes
+};
+std::atomic<const Names*> g_names{nullptr};  // read-only once there
+std::atomic<HdFont*> g_own_font{nullptr};    // the port's font, once names are wanted without a mod
+std::atomic<bool> g_names_own{false};
+
+constexpr uint32_t kTitleFontId = 0xFFFFF;  // the font of the big names without a mod's, no index of g_fonts
+
+// Kanit Black Italic, the titles of the launcher and the menus: as heavy as the game's big letters.
+const HdFont* title_font() {
+    static HdFont font;
+    static const bool ok = [] {
+        font.ok = true;
+        font.ttf.assign(std::begin(kTitleFont), std::end(kTitleFont));
+        return stbtt_InitFont(&font.info, font.ttf.data(), stbtt_GetFontOffsetForIndex(font.ttf.data(), 0)) != 0;
+    }();
+    return ok ? &font : nullptr;
+}
+
+// The font the names are drawn with: the mod's for FONT12, or ours.
+HdFont* names_font() {
+    if (HdFont* font = g_font_for[int(TextFont::Font12)].load(std::memory_order_acquire)) return font;
+    return g_names_own.load(std::memory_order_relaxed) ? g_own_font.load(std::memory_order_acquire) : nullptr;
+}
+
+// --- the small pictures of names (menus, a match's buttons)
+// An entry of mbd_c.pkb is 1,024 bytes: its palette, its map of 14 x 2 tiles in order, and from 0x80 their 4 bpp dots.
+// Dots: 0 nothing, 7 the letters' shadow, 15 the white around, 9 or 12 the letters (red, blue). IE2 adds a badge at the
+// end of some, in 4 or 5: it stays the game's.
+constexpr int kPictureW = 112, kPictureH = 16, kPictureHalf = kPictureW / 2;
+constexpr uint32_t kPictureBytes = 1024, kPictureDots = 0x80;
+constexpr uint8_t kNotName = 4;  // in `value`: the badge
+struct NamePicture {
+    std::u32string name;
+    std::vector<uint8_t> value;         // 0 nothing, 1 letters, 2 around, 3 shadow
+    std::atomic<HdGlyph*> hd{nullptr};
+    HdFont* font = nullptr;             // that `hd` was drawn with
+};
+struct PictureFile {
+    uint32_t rom = 0, size = 0;                    // where the game reads it
+    std::unordered_map<uint32_t, uint32_t> at;     // its place in the file: index in g_pictures
+};
+std::deque<NamePicture> g_pictures;      // the game's thread adds them; the renderers read those that have a tag
+std::vector<PictureFile> g_picture_files;
+std::deque<std::unique_ptr<HdGlyph>> g_old_pictures;  // drawn with another font: a renderer may still read them
 
 uint64_t name_key(const uint8_t* bytes, size_t size) {
     uint64_t hash = kNameFnvBasis;
@@ -526,6 +573,263 @@ std::vector<float> distance_out(const std::vector<uint8_t>& inside, int w, int h
     return d;
 }
 
+// The name laid out in font units (y up): where each letter starts and the box of its ink; nothing when the font lacks one.
+std::vector<float> lay_name(const stbtt_fontinfo& info, const std::u32string& text, float& ux0, float& ux1, float& uy0, float& uy1) {
+    ux0 = 1e9f, ux1 = -1e9f, uy0 = 1e9f, uy1 = -1e9f;
+    std::vector<float> pens;
+    float pen = 0;
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (text[i] != ' ' && !stbtt_FindGlyphIndex(&info, int(text[i]))) return {};
+        if (i) pen += float(stbtt_GetCodepointKernAdvance(&info, int(text[i - 1]), int(text[i])));
+        pens.push_back(pen);
+        int advance, bearing, x0, y0, x1, y1;
+        stbtt_GetCodepointHMetrics(&info, int(text[i]), &advance, &bearing);
+        if (text[i] != ' ' && stbtt_GetCodepointBox(&info, int(text[i]), &x0, &y0, &x1, &y1)) {
+            ux0 = std::min(ux0, pen + float(x0)), ux1 = std::max(ux1, pen + float(x1));
+            uy0 = std::min(uy0, float(y0)), uy1 = std::max(uy1, float(y1));
+        }
+        pen += float(advance);
+    }
+    if (ux1 <= ux0 || uy1 <= uy0) pens.clear();
+    return pens;
+}
+
+// Its ink in a picture of W x H samples: 1 inside a letter; `coverage`, when asked for, has its soft edges (0-255).
+std::vector<uint8_t> ink_name(const stbtt_fontinfo& info, const std::u32string& text, const std::vector<float>& pens, float sx, float sy,
+                              float start, float baseline, int W, int H, std::vector<uint8_t>* coverage = nullptr) {
+    std::vector<uint8_t> ink(size_t(W) * H, 0), glyph;
+    if (coverage) coverage->assign(ink.size(), 0);
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == ' ') continue;
+        const float gx = start + pens[i] * sx;
+        const float fx = gx - std::floor(gx), fy = baseline - std::floor(baseline);
+        int x0, y0, x1, y1;
+        stbtt_GetCodepointBitmapBoxSubpixel(&info, int(text[i]), sx, sy, fx, fy, &x0, &y0, &x1, &y1);
+        const int gw = x1 - x0, gh = y1 - y0;
+        if (gw <= 0 || gh <= 0) continue;
+        glyph.assign(size_t(gw) * gh, 0);
+        stbtt_MakeCodepointBitmapSubpixel(&info, glyph.data(), gw, gh, gw, sx, sy, fx, fy, int(text[i]));
+        const int ox = int(std::floor(gx)) + x0, oy = int(std::floor(baseline)) + y0;
+        for (int y = std::max(0, -oy); y < gh && oy + y < H; ++y) {
+            for (int x = std::max(0, -ox); x < gw && ox + x < W; ++x) {
+                const uint8_t part = glyph[size_t(y) * gw + x];
+                const size_t sample = size_t(oy + y) * W + ox + x;
+                if (part >= 128) ink[sample] = 1;
+                if (coverage) (*coverage)[sample] = std::max((*coverage)[sample], part);
+            }
+        }
+    }
+    return ink;
+}
+
+// A small picture's name in our letters: the fill in the box of the game's, their shadow one dot right and down, and the
+// white around both, at kSuper samples a dot.
+HdGlyph* draw_small_name(const NamePicture& p, const stbtt_fontinfo& info) {
+    int x0 = kPictureW, x1 = -1, end = 0;
+    for (size_t i = 0; i < p.value.size(); ++i) {
+        const int x = int(i % kPictureW), v = p.value[i];
+        if (v == 1) x0 = std::min(x0, x), x1 = std::max(x1, x);
+        if (v && v != kNotName) end = std::max(end, x / 8 * 8 + 8);  // the game does not show the empty tiles after it
+    }
+    float left = 0, right = 0, top = 0, bottom = 0;
+    const std::vector<float> pens = lay_name(info, p.name, left, right, bottom, top);
+    if (x1 < 0 || pens.empty()) return nullptr;
+    auto* out = new HdGlyph;
+    out->w = kPictureW * kSuper, out->h = kPictureH * kSuper;
+    const int W = out->w, H = out->h;
+    // Every name at one size: a capital is 8 dots high on the 12th row, whatever the accents and the tails add.
+    int cx0, cy0, cx1, cy1;
+    if (!stbtt_GetCodepointBox(&info, 'H', &cx0, &cy0, &cx1, &cy1) || cy1 <= 0) return delete out, nullptr;
+    const float sy = 8.0f * kSuper / float(cy1), room = (std::min(float(x1 + 1), float(end) - 2.4f) - float(x0)) * kSuper;
+    const float sx = std::min(1.15f * sy, room / (right - left));
+    const float baseline = 12.0f * kSuper, start = float(x0 * kSuper) - left * sx;
+    std::vector<uint8_t> ink = ink_name(info, p.name, pens, sx, sy, start, baseline, W, H);
+    std::vector<uint8_t> body(ink.size());
+    const std::vector<float> letters = distance_out(ink, W, H);
+    out->value.assign(ink.size(), 0);
+    constexpr float kBold = 0.2f * kSuper;
+    for (size_t i = 0; i < ink.size(); ++i) ink[i] = letters[i] <= kBold;
+    for (int y = 0; y < H; ++y) {
+        for (int x = 0; x < W; ++x) {
+            const size_t i = size_t(y) * W + x;
+            const int back = kSuper * 3 / 4;
+            const bool shadow = x >= back && y >= back && ink[size_t(y - back) * W + x - back];
+            body[i] = ink[i] || shadow;
+            out->value[i] = ink[i] ? 1 : shadow ? 3 : 0;
+        }
+    }
+    const std::vector<float> d = distance_out(body, W, H);
+    for (size_t i = 0; i < body.size(); ++i) {
+        if (!out->value[i] && d[i] <= 1.25f * kSuper) out->value[i] = 2;
+    }
+    return out;
+}
+
+#if defined(NTR_CHARSET_HIGH) && defined(NTR_TECHNIQUE_NAMES)
+const NitroFile* file_of(const std::string& path) {
+    for (const NitroFile& f : game_files()) {
+        if (f.path == path) return &f;
+    }
+    return nullptr;
+}
+
+// The name of technique `n` (command.dat, records of 28 bytes; command.STR).
+std::u32string technique_name(const std::vector<uint8_t>& commands, const std::vector<uint8_t>& strings, uint32_t n) {
+    constexpr size_t kCommandSize = 28, kNameIndex = 0x14;
+    const size_t record = size_t(n) * kCommandSize;
+    if (record + kCommandSize > commands.size()) return {};
+    return str_name(strings, commands[record + kNameIndex] | commands[record + kNameIndex + 1] << 8);
+}
+
+// The names command.STR cuts short, or leaves in Japanese (186 and 187, twins of 182 and 162), as
+// the game's own pictures write them. A name cut short in another language keeps its picture.
+struct FullName {
+    const char* language;
+    uint32_t technique;
+    const char32_t* name;
+};
+constexpr FullName kFullNames[] = {
+    {"fr", 140, U"Trampoline du tonnerre"},
+    {"fr", 172, U"Bouclier d'énergie totale"},
+    {"fr", 186, U"Main magique"},
+    {"fr", 187, U"Main céleste"},
+    {"fr", 196, U"Batte toute-puissante"},
+    {"fr", 209, U"Manchot empereur n° 2"},
+    {"fr", 277, U"Manchot empereur n° 1"},
+    {"fr", 283, U"Super trampoline du tonnerre"},
+    {"fr", 454, U"Batte toute-puissante"},
+};
+
+// The entries named like a technique's that show something else: "Raté !", "Blocage" and the
+// names of the teams, in their own colors (235-250), and drawn numbers (below 101).
+bool technique_picture(uint32_t n) { return n > 100 && (n < 235 || n > 250); }
+
+// The name to write for technique n: `name`, as command.STR has it, unless it is not whole.
+std::u32string full_name(const std::string& language, uint32_t n, std::u32string name) {
+    const bool cut = name.find(U'.') != std::u32string::npos;
+    const bool japanese = std::any_of(name.begin(), name.end(), [](char32_t c) { return c >= 0x3040; });
+    if (!cut && !japanese) return name;
+    for (const FullName& full : kFullNames) {
+        if (full.technique == n && language == full.language) return full.name;
+    }
+    return {};
+}
+
+// The 3D cut-in's pictures of one language: in IE2 one file and its index, in IE1 a file each.
+void load_big_names(const std::string& folder, const std::string& language, const std::vector<uint8_t>& commands,
+                    const std::vector<uint8_t>& strings, const std::unordered_map<uint32_t, uint32_t>& technique_of, Names& out, size_t& found) {
+    std::vector<uint8_t> pac;
+    auto add = [&](uint32_t technique, const std::vector<uint8_t>& file, size_t at, size_t packed) {
+        if (!technique_picture(technique) || !lz10_decompress(file, at, packed, pac) || pac.size() < 0x20 || load32(&pac[0]) < 1) return;
+        const uint32_t offset = load32(&pac[4]), size = load32(&pac[8]);
+        if (offset > pac.size() || size > pac.size() - offset || size == 0) return;
+        ++found;
+        std::u32string name = full_name(language, technique, technique_name(commands, strings, technique));
+        if (name.empty()) return;
+        out.by_key[name_key(&pac[offset], size)] = std::move(name);
+        if (std::find(out.sizes.begin(), out.sizes.end(), size) == out.sizes.end()) out.sizes.push_back(size);
+    };
+    const NitroFile *index_file = file_of(folder + "/mbv_c.pkh"), *body_file = file_of(folder + "/mbv_c.pkb");
+    if (index_file && body_file) {
+        const std::vector<uint8_t> pkh = game_file(*index_file), pkb = game_file(*body_file);
+        for (size_t at = 0; at + 16 <= pkh.size(); at += 16) {
+            const auto technique = technique_of.find(load32(&pkh[at]));
+            if (technique != technique_of.end()) add(technique->second, pkb, load32(&pkh[at + 4]), load32(&pkh[at + 8]));
+        }
+        return;
+    }
+    for (const NitroFile& f : game_files()) {
+        if (f.path.size() < folder.size() + 2 || f.path.compare(0, folder.size(), folder) != 0 || f.path[folder.size()] != '/') continue;
+        const auto technique = technique_of.find(crc32(reinterpret_cast<const uint8_t*>(f.path.data()) + folder.size() + 1, f.path.size() - folder.size() - 1));
+        if (technique == technique_of.end()) continue;
+        const std::vector<uint8_t> file = game_file(f);
+        add(technique->second, file, 0, file.size());
+    }
+}
+
+// The small ones: "PackNum", then for each the technique's number, its place and its size.
+void load_small_names(const std::string& folder, const std::vector<uint8_t>& commands, const std::vector<uint8_t>& strings) {
+    const NitroFile *index_file = file_of(folder + "/mbd_c.pkh"), *body_file = file_of(folder + "/mbd_c.pkb");
+    if (!index_file || !body_file) return;
+    const std::vector<uint8_t> pkh = game_file(*index_file), pkb = game_file(*body_file);
+    if (pkh.size() < 0x30 || std::memcmp(pkh.data(), "PackNum", 7) != 0) return;
+    PictureFile file;
+    // Where the game finds it: the FAT it reads, which a mod may have moved.
+    file.rom = rom_read32(rom_read32(0x48) + uint32_t(body_file->id) * 8), file.size = uint32_t(pkb.size());
+    for (size_t at = 0x30; at + 12 <= pkh.size(); at += 12) {
+        const uint32_t place = load32(&pkh[at + 4]), size = load32(&pkh[at + 8]);
+        if (size != kPictureBytes || place % 4 || place > pkb.size() || pkb.size() - place < size) continue;
+        if (kPictureIds + 2 * g_pictures.size() + 2 > kGlyphSlots) break;
+        std::u32string name = technique_name(commands, strings, load32(&pkh[at]));
+        if (name.empty() || load32(&pkb[place]) != 3 || load32(&pkb[place + 20]) != kPictureDots) continue;
+        NamePicture& p = g_pictures.emplace_back();
+        p.name = std::move(name);
+        p.value.assign(size_t(kPictureW) * kPictureH, 0);
+        TextGlyph g{};
+        g.font = TextFont::Picture, g.cell_w = g.columns = kPictureHalf, g.cell_h = kPictureH, g.bpp = 2;
+        g.colors[1] = 9, g.colors[2] = 15, g.colors[3] = 7;
+        int badge = kPictureW;
+        for (int y = 0; y < kPictureH; ++y) {
+            for (int x = 0; x < kPictureW; ++x) {
+                const uint32_t tile = uint32_t(y / 8 * (kPictureW / 8) + x / 8);
+                const uint8_t dot = pkb[place + kPictureDots + tile * 32 + uint32_t(y % 8 * 4 + x % 8 / 2)] >> (x % 2 * 4) & 15;
+                if (dot == 4 || dot == 5) badge = std::min(badge, x - 1);
+                if (dot == 12) g.colors[1] = 12;
+                p.value[size_t(y) * kPictureW + x] = dot == 15 ? 2 : dot == 7 ? 3 : dot ? 1 : 0;
+            }
+        }
+        for (int y = 0; y < kPictureH; ++y) {
+            for (int x = badge; x < kPictureW; ++x) p.value[size_t(y) * kPictureW + x] = kNotName;
+        }
+        const uint32_t index = uint32_t(g_pictures.size() - 1);
+        g_drawn[kPictureIds + 2 * index] = g_drawn[kPictureIds + 2 * index + 1] = g;
+        file.at[place] = index;
+    }
+    if (!file.at.empty()) g_picture_files.push_back(std::move(file));
+}
+#endif
+
+// Reads the names once they can be drawn: at startup, or when the setting comes on during the game.
+void load_names() {
+#if defined(NTR_CHARSET_HIGH) && defined(NTR_TECHNIQUE_NAMES)  // the games whose files this knows
+    static bool loaded = false;
+    if (loaded || !on()) return;
+    {
+        std::lock_guard<std::mutex> lock(g_fonts_mutex);
+        if (g_fonts.empty() && !g_names_own.load(std::memory_order_relaxed)) return;
+    }
+    loaded = true;
+    std::unordered_map<uint32_t, uint32_t> technique_of;  // CRC-32 of "mbv_c<n>.pac_" -> n
+    for (uint32_t n = 0; n < 1000; ++n) {
+        char entry[24];
+        std::snprintf(entry, sizeof entry, "mbv_c%03u.pac_", n);
+        technique_of[crc32(reinterpret_cast<const uint8_t*>(entry), std::strlen(entry))] = n;
+    }
+    auto names = std::make_unique<Names>();
+    size_t found = 0;
+    const std::string prefix = "data_iz/logic/", suffix = "/command.dat";
+    std::vector<std::string> languages;
+    for (const NitroFile& f : game_files()) {
+        if (f.path.size() <= prefix.size() + suffix.size() || f.path.compare(0, prefix.size(), prefix) != 0 ||
+            f.path.compare(f.path.size() - suffix.size(), suffix.size(), suffix) != 0) {
+            continue;
+        }
+        languages.push_back(f.path.substr(prefix.size(), f.path.size() - prefix.size() - suffix.size()));
+    }
+    for (const std::string& language : languages) {
+        const NitroFile *commands_file = file_of(prefix + language + "/command.dat"), *names_file = file_of(prefix + language + "/command.STR");
+        if (!names_file) continue;
+        const std::vector<uint8_t> commands = game_file(*commands_file), strings = game_file(*names_file);
+        load_big_names("data_iz/pic3d/script/" + language, language, commands, strings, technique_of, *names, found);
+        for (const char* folder : {"data_iz/pic2d/cmd/", "data_iz/pic2d/cmd01/"}) load_small_names(folder + language, commands, strings);
+    }
+    if (found || !g_pictures.empty()) {
+        NTR_LOG("[hd] technique names: %zu of %zu large pictures, %zu small ones, drawn again as text\n", names->by_key.size(), found, g_pictures.size());
+    }
+    if (!names->by_key.empty()) g_names.store(names.release(), std::memory_order_release);
+#endif
+}
+
 }  // namespace
 
 // --- public interface ----------------------------------------------------------------------
@@ -553,6 +857,10 @@ const TextGlyph* text_glyph(uint32_t tag) {
 }
 
 int text_glyph_value(const TextGlyph& g, uint32_t tag) {
+    if (g.font == TextFont::Picture) {
+        const uint32_t id = (tag >> 16) - kPictureIds;
+        return g_pictures[id / 2].value[size_t(tag >> 8 & 0xFF) * kPictureW + (tag & 0x3F) + id % 2 * kPictureHalf];
+    }
     const uint32_t col = tag & 0x3F, row = (tag >> 8) & 0xFF;
     const uint32_t bit = (row * g.cell_w + col) * g.bpp;
     return (rd8(g.bitmap + bit / 8) >> (8 - g.bpp - bit % 8)) & ((1 << g.bpp) - 1);
@@ -599,13 +907,20 @@ int text_hd_value(uint32_t tag, float fx, float fy) {
     const TextGlyph* g = text_glyph(tag);
     if (!g || !on()) return -1;
     const int slot = int(g->font);
-    if (slot <= 0 || slot >= kFontSlots) return -1;
-    const HdFont* font = g_font_for[slot].load(std::memory_order_acquire);
-    const HdGlyph* hd = font ? font->glyphs[g->index].load(std::memory_order_acquire) : nullptr;
+    int col = int(tag & 0x3F);
+    const HdGlyph* hd = nullptr;
+    if (g->font == TextFont::Picture) {
+        const uint32_t id = (tag >> 16) - kPictureIds;
+        if (names_font()) hd = g_pictures[id / 2].hd.load(std::memory_order_acquire);
+        col += int(id % 2) * kPictureHalf;
+    } else if (slot > 0 && slot < kFontSlots) {
+        const HdFont* font = g_font_for[slot].load(std::memory_order_acquire);
+        hd = font ? font->glyphs[g->index].load(std::memory_order_acquire) : nullptr;
+    }
     if (!hd) return -1;
     // Never past the pixel's own samples: at the very end of one the sum may round up to the next
     // (raster.comp.hlsl, sample_letters, works it out the same way).
-    const int col = int(tag & 0x3F), row = int((tag >> 8) & 0xFF);
+    const int row = int((tag >> 8) & 0xFF);
     const int x = std::min(int((float(col) + fx) * kSuper), col * kSuper + kSuper - 1);
     const int y = std::min(int((float(row) + fy) * kSuper), row * kSuper + kSuper - 1);
     if (x < 0 || y < 0 || x >= hd->w || y >= hd->h) return 0;
@@ -648,6 +963,7 @@ void text_hd_use(const std::string& font, int handle) {
 
 bool text_hd_drawing() {
     if (!on()) return false;
+    if (g_names_own.load(std::memory_order_relaxed)) return true;
     for (int slot = 1; slot < kFontSlots; ++slot) {
         if (g_font_for[slot].load(std::memory_order_relaxed)) return true;
     }
@@ -768,69 +1084,52 @@ void hle_tags_clear_c(Cpu& c, GuestFn orig) {
     text_tags_clear(dst, size);
 }
 
-void text_hd_names_load() {
-#if defined(NTR_CHARSET_HIGH) && defined(NTR_TECHNIQUE_NAMES)  // the games whose files this knows
-    if (g_fonts.empty() || !on()) return;  // no HD font in the mods in use
-    static bool loaded = false;
-    if (loaded) return;
-    loaded = true;
-    std::unordered_map<uint32_t, uint32_t> technique_of;  // CRC-32 of "mbv_c<n>.pac_" -> n
-    for (uint32_t n = 0; n < 1000; ++n) {
-        char entry[24];
-        std::snprintf(entry, sizeof entry, "mbv_c%03u.pac_", n);
-        technique_of[crc32(reinterpret_cast<const uint8_t*>(entry), std::strlen(entry))] = n;
+void text_hd_names_load() { load_names(); }
+
+void text_hd_names_own(bool own) {
+    if (own && !g_own_font.load(std::memory_order_acquire)) {
+        const int handle = text_hd_load("FONT12", {std::begin(kBoldFont), std::end(kBoldFont)}, {});
+        if (handle < 0) return;
+        std::lock_guard<std::mutex> lock(g_fonts_mutex);
+        g_own_font.store(&g_fonts[size_t(handle)], std::memory_order_release);
     }
-    const std::vector<NitroFile>& files = game_files();
-    auto find = [&](const std::string& path) -> const NitroFile* {
-        for (const NitroFile& f : files) {
-            if (f.path == path) return &f;
-        }
-        return nullptr;
-    };
-    const std::string prefix = "data_iz/pic3d/script/", suffix = "/mbv_c.pkh";
-    size_t found = 0, kept = 0;
-    std::vector<uint8_t> pac;
-    for (const NitroFile& index_file : files) {
-        const std::string& path = index_file.path;
-        if (path.size() <= prefix.size() + suffix.size() || path.compare(0, prefix.size(), prefix) != 0 ||
-            path.compare(path.size() - suffix.size(), suffix.size(), suffix) != 0) {
-            continue;
-        }
-        const std::string language = path.substr(prefix.size(), path.size() - prefix.size() - suffix.size());
-        const NitroFile* body_file = find(prefix + language + "/mbv_c.pkb");
-        const NitroFile* commands_file = find("data_iz/logic/" + language + "/command.dat");
-        const NitroFile* names_file = find("data_iz/logic/" + language + "/command.STR");
-        if (!body_file || !commands_file || !names_file) continue;
-        const std::vector<uint8_t> pkh = game_file(index_file), pkb = game_file(*body_file);
-        const std::vector<uint8_t> commands = game_file(*commands_file), strings = game_file(*names_file);
-        constexpr size_t kCommandSize = 28, kNameIndex = 0x14;
-        for (size_t at = 0; at + 16 <= pkh.size(); at += 16) {
-            const auto technique = technique_of.find(load32(&pkh[at]));
-            if (technique == technique_of.end()) continue;
-            const size_t record = size_t(technique->second) * kCommandSize;
-            if (record + kCommandSize > commands.size()) continue;
-            if (!lz10_decompress(pkb, load32(&pkh[at + 4]), load32(&pkh[at + 8]), pac) || pac.size() < 0x20 ||
-                load32(&pac[0]) < 1) {
-                continue;
-            }
-            const uint32_t offset = load32(&pac[4]), size = load32(&pac[8]);
-            if (offset > pac.size() || size > pac.size() - offset || size == 0) continue;
-            ++found;
-            std::u32string name = str_name(strings, commands[record + kNameIndex] | commands[record + kNameIndex + 1] << 8);
-            if (name.empty()) continue;
-            g_names[name_key(&pac[offset], size)] = std::move(name);
-            if (std::find(g_name_sizes.begin(), g_name_sizes.end(), size) == g_name_sizes.end()) g_name_sizes.push_back(size);
-            ++kept;
-        }
-    }
-    if (found) NTR_LOG("[hd] technique names: %zu pictures, %zu drawn again in HD\n", found, kept);
-#endif
+    if (g_names_own.exchange(own, std::memory_order_relaxed) != own) gpu3d_invalidate_textures();
 }
 
-uint32_t text_hd_names_font() {
-    if (g_names.empty() || !on()) return 0;
-    const HdFont* font = g_font_for[int(TextFont::Font12)].load(std::memory_order_acquire);
+void text_hd_names_read(uint32_t rom, uint32_t dst, uint32_t size) {
+    HdFont* font = names_font();
+    if (!font) return;
+    load_names();
+    text_tags_clear(dst, size);  // a name read before into the same place
+    for (const PictureFile& file : g_picture_files) {
+        if (rom >= file.rom + file.size || rom + size <= file.rom) continue;
+        for (uint32_t at = rom - file.rom; at + kPictureBytes <= rom - file.rom + size; at += kPictureBytes) {
+            const auto found = file.at.find(at);
+            if (found == file.at.end()) continue;
+            NamePicture& p = g_pictures[found->second];
+            if (p.font != font) {
+                g_old_pictures.emplace_back(p.hd.exchange(draw_small_name(p, font->info), std::memory_order_acq_rel));
+                p.font = font;
+            }
+            if (!p.hd.load(std::memory_order_relaxed)) continue;  // the font lacks one of its letters
+            const uint32_t dots = dst + (at - (rom - file.rom)) + kPictureDots;
+            for (int y = 0; y < kPictureH; ++y) {
+                for (int x = 0; x < kPictureW; ++x) {
+                    if (p.value[size_t(y) * kPictureW + x] == kNotName) continue;
+                    const uint32_t tile = uint32_t(y / 8 * (kPictureW / 8) + x / 8);
+                    const uint32_t id = kPictureIds + 2 * found->second + uint32_t(x / kPictureHalf);
+                    set_tag(dots + tile * 32 + uint32_t(y % 8 * 4 + x % 8 / 2), x % 2, make_tag(id, y, x % kPictureHalf));
+                }
+            }
+        }
+    }
+}
+
+uint32_t text_hd_names_font(int scale) {
+    if (!g_names.load(std::memory_order_acquire) || !on()) return 0;
+    const HdFont* font = names_font();
     if (!font) return 0;
+    if (font == g_own_font.load(std::memory_order_relaxed)) return scale > 1 && title_font() ? kTitleFontId : 0;
     std::lock_guard<std::mutex> lock(g_fonts_mutex);
     for (size_t i = 0; i < g_fonts.size(); ++i) {
         if (&g_fonts[i] == font) return uint32_t(i + 1);
@@ -839,30 +1138,32 @@ uint32_t text_hd_names_font() {
 }
 
 bool text_hd_name_size(size_t size) {
-    return std::find(g_name_sizes.begin(), g_name_sizes.end(), size) != g_name_sizes.end();
+    const Names* names = g_names.load(std::memory_order_acquire);
+    return names && std::find(names->sizes.begin(), names->sizes.end(), size) != names->sizes.end();
 }
 
 uint64_t text_hd_name_key(const uint8_t* bytes, size_t size) {
-    if (g_names.empty()) return 0;
+    const Names* names = g_names.load(std::memory_order_acquire);
+    if (!names) return 0;
     const uint64_t key = name_key(bytes, size);
-    return g_names.count(key) ? key : 0;
+    return names->by_key.count(key) ? key : 0;
 }
 
 bool text_hd_name_picture(uint64_t key, uint32_t font_id, const uint8_t* texels, int w, int h, int shift,
                           std::vector<uint8_t>& out) {
-    const auto name = g_names.find(key);
-    const HdFont* font = nullptr;
-    {
+    const Names* names = g_names.load(std::memory_order_acquire);
+    if (!names) return false;
+    const auto name = names->by_key.find(key);
+    const bool title = font_id == kTitleFontId;
+    const HdFont* font = title ? title_font() : nullptr;
+    if (!title) {
         std::lock_guard<std::mutex> lock(g_fonts_mutex);
         if (font_id > 0 && size_t(font_id - 1) < g_fonts.size()) font = &g_fonts[size_t(font_id - 1)];
     }
-    if (!font) font = g_font_for[int(TextFont::Font12)].load(std::memory_order_acquire);
-    if (name == g_names.end() || !font || !font->ok || w <= 0 || h <= 0 || shift < 0 || shift > 4) return false;
+    if (!font) font = names_font();
+    if (name == names->by_key.end() || !font || !font->ok || w <= 0 || h <= 0 || shift < 0 || shift > 4) return false;
     const stbtt_fontinfo& info = font->info;
     const std::u32string& text = name->second;
-    for (char32_t c : text) {
-        if (c != ' ' && !stbtt_FindGlyphIndex(&info, int(c))) return false;
-    }
 
     // The game's picture: the box of its letters, the outline's color and width, the fill.
     auto alpha = [&](int x, int y) { return x >= 0 && y >= 0 && x < w && y < h ? texels[(size_t(y) * w + x) * 4 + 3] : 0; };
@@ -902,57 +1203,24 @@ bool text_hd_name_picture(uint64_t key, uint32_t font_id, const uint8_t* texels,
     std::sort(runs.begin(), runs.end());
     const int thickness = std::clamp(runs.empty() ? 1 : runs[runs.size() / 2], 1, 3);
 
-    // The name laid out in font units (y up): its ink box.
-    float ux0 = 1e9f, ux1 = -1e9f, uy0 = 1e9f, uy1 = -1e9f, pen = 0;
-    std::vector<float> pens;
-    for (size_t i = 0; i < text.size(); ++i) {
-        if (i) pen += float(stbtt_GetCodepointKernAdvance(&info, int(text[i - 1]), int(text[i])));
-        pens.push_back(pen);
-        int advance, bearing, x0, y0, x1, y1;
-        stbtt_GetCodepointHMetrics(&info, int(text[i]), &advance, &bearing);
-        if (text[i] != ' ' && stbtt_GetCodepointBox(&info, int(text[i]), &x0, &y0, &x1, &y1)) {
-            ux0 = std::min(ux0, pen + float(x0)), ux1 = std::max(ux1, pen + float(x1));
-            uy0 = std::min(uy0, float(y0)), uy1 = std::max(uy1, float(y1));
-        }
-        pen += float(advance);
-    }
-    if (ux1 <= ux0 || uy1 <= uy0) return false;
+    float ux0 = 0, ux1 = 0, uy0 = 0, uy1 = 0;
+    const std::vector<float> pens = lay_name(info, text, ux0, ux1, uy0, uy1);
+    if (pens.empty()) return false;
 
     // Fitted into the game's box less its outline, a little bolder than the font (the game's
-    // letters are heavy); squeezed when wider, left-aligned like the game's when narrower.
+    // letters are heavy, and so is our title font); squeezed when wider, in the middle when narrower.
     const int zoom = 1 << shift;
-    const float bold = 0.7f * float(zoom), radius = float(thickness * zoom);
-    const float left = float((bx0 + thickness) * zoom) + bold, right = float((bx1 + 1 - thickness) * zoom) - bold;
+    const float bold = title ? 0.5f : 0.7f * float(zoom), radius = float(thickness * zoom);
+    float left = float((bx0 + thickness) * zoom) + bold;
+    const float right = float((bx1 + 1 - thickness) * zoom) - bold;
     const float top = float((by0 + thickness) * zoom) + bold, bottom = float((by1 + 1 - thickness) * zoom) - bold;
     if (right - left < 1 || bottom - top < 1) return false;
     const float sy = (bottom - top) / (uy1 - uy0);
     const float sx = std::min(sy, (right - left) / (ux1 - ux0));
+    left += (right - left - sx * (ux1 - ux0)) / 2;
     const int W = w * zoom, H = h * zoom;
-    std::vector<uint8_t> ink(size_t(W) * H, 0);
-    std::vector<uint8_t> glyph;
-    const float baseline = top + uy1 * sy;
-    for (size_t i = 0; i < text.size(); ++i) {
-        if (text[i] == ' ') continue;
-        const float gx = left + (pens[i] - ux0) * sx;
-        const float fx = gx - std::floor(gx), fy = baseline - std::floor(baseline);
-        int x0, y0, x1, y1;
-        stbtt_GetCodepointBitmapBoxSubpixel(&info, int(text[i]), sx, sy, fx, fy, &x0, &y0, &x1, &y1);
-        const int gw = x1 - x0, gh = y1 - y0;
-        if (gw <= 0 || gh <= 0) continue;
-        glyph.assign(size_t(gw) * gh, 0);
-        stbtt_MakeCodepointBitmapSubpixel(&info, glyph.data(), gw, gh, gw, sx, sy, fx, fy, int(text[i]));
-        const int ox = int(std::floor(gx)) + x0, oy = int(std::floor(baseline)) + y0;
-        for (int y = 0; y < gh; ++y) {
-            if (oy + y < 0 || oy + y >= H) continue;
-            for (int x = 0; x < gw; ++x) {
-                if (ox + x < 0 || ox + x >= W) continue;
-                uint8_t& v = ink[size_t(oy + y) * W + ox + x];
-                v = std::max(v, glyph[size_t(y) * gw + x]);
-            }
-        }
-    }
-    std::vector<uint8_t> inside(ink.size());
-    for (size_t i = 0; i < ink.size(); ++i) inside[i] = ink[i] >= 128;
+    std::vector<uint8_t> soft;
+    const std::vector<uint8_t> inside = ink_name(info, text, pens, sx, sy, left - ux0 * sx, top + uy1 * sy, W, H, &soft);
     const std::vector<float> d = distance_out(inside, W, H);
 
     const Rgb5 edge = Rgb5::unpack(outline);
@@ -965,7 +1233,7 @@ bool text_hd_name_picture(uint64_t key, uint32_t font_id, const uint8_t* texels,
             const float dist = d[size_t(y) * W + x];
             const float a_outline = std::clamp(bold + radius + 0.5f - dist, 0.0f, 1.0f);
             if (a_outline <= 0) continue;
-            const float a_face = std::clamp(bold + 0.5f - dist, 0.0f, 1.0f);
+            const float a_face = title ? float(soft[size_t(y) * W + x]) / 255.0f : std::clamp(bold + 0.5f - dist, 0.0f, 1.0f);
             uint8_t* px = &out[(size_t(y) * W + x) * 4];
             px[0] = uint8_t(std::lround(edge.r + (face.r - edge.r) * a_face));
             px[1] = uint8_t(std::lround(edge.g + (face.g - edge.g) * a_face));

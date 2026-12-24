@@ -32,19 +32,19 @@ namespace {
 const Page* const kPages[] = {&kTeamPage};
 
 // The scene manager: two stacks, one per screen (an entry per level: the scene before, now, next), the scenes' objects.
-constexpr uint32_t kSet = 0x0203E150u, kPush = 0x0203E194u, kPop = 0x0203E1D0u;
-constexpr uint32_t kSceneNow = 0x0203E290u, kSceneNext = 0x0203E2C0u;  // the first screen's scene: shown, to come
+constexpr uint32_t kSet = per_game(0x0203E04Cu, 0x0203E150u), kPush = per_game(0x0203E090u, 0x0203E194u), kPop = per_game(0x0203E0CCu, 0x0203E1D0u);
+constexpr uint32_t kSceneNow = per_game(0x0203E18Cu, 0x0203E290u), kSceneNext = per_game(0x0203E1BCu, 0x0203E2C0u);  // the first screen's scene: shown, to come
 // Where the scene manager itself looks for a scene to load: the return address of its call to the second routine, its
 // call to the first comes 12 bytes later. One copy in each overlay of a mode (0 the field, 1 the match, 2, 3 the
 // multiplayer menus, 4, 5, 14), all at the same place of memory; none has another such call at another's address.
-constexpr uint32_t kLoads[] = {0x020FE4E4u, 0x020FECC0u, 0x020FCF54u, 0x021026CCu, 0x020FCFA0u, 0x020FCFF8u, 0x020FE408u};
-constexpr uint32_t kKeys = 0x0203DE0Cu;  // the buttons given to the scene (manager, pressed, held), once a frame
-constexpr uint32_t kRepeated = 0x020C4758u;
+constexpr uint32_t kLoads[] = {per_game(0x020FE0B8u, 0x020FE4E4u), per_game(0x020FE79Cu, 0x020FECC0u), per_game(0x020FCE54u, 0x020FCF54u),
+                               per_game(0x021023B0u, 0x021026CCu), per_game(0x020FCEA0u, 0x020FCFA0u), per_game(0x020FCEF8u, 0x020FCFF8u),
+                               per_game(0x020FE310u, 0x020FE408u)};
+constexpr uint32_t kKeys = per_game(0x0203DCECu, 0x0203DE0Cu);  // the buttons given to the scene (manager, pressed, held), once a frame
+constexpr uint32_t kRepeated = per_game(0x020C4D74u, 0x020C4758u);
 constexpr uint32_t kOurs = 0x100;        // a page's scene is the cartridge's with this
 // The looks of the shirts (12 bytes each) and the shirts with a cut for girls, 4 further.
-constexpr uint32_t kShirts = 0x020C45DCu, kGirlShirts = 0x02167B64u;
-// The level a technique has grown to (tables, roster entry, technique), 0 for one that does not grow.
-constexpr uint32_t kTechniqueLevel = 0x01FFEC40u;
+constexpr uint32_t kShirts = per_game(0x020C4C04u, 0x020C45DCu), kGirlShirts = per_game(0x02164CE0u, 0x02167B64u);
 
 const int kOwner = 0;         // the hooks' owner in the registry (the runtime)
 bool g_on = false;            // [video] native_screens
@@ -239,17 +239,17 @@ void leave_page(const Game& game, uint32_t scene, uint32_t to) {
     }
 }
 
-void fade_out(const Game& game) { game(0x02133A24u, {kFadeFrames}); }
+void fade_out(const Game& game) { game(code::kFadeOut, {kFadeFrames}); }
 
 void sound(const Game& game, uint32_t number) {
-    if (number) game(0x0203B560u, {at(game::Symbol::sound_manager), number});
+    if (number) game(code::kPlaySound, {at(game::Symbol::sound_manager), number});
 }
 
-void refresh_team(const Game& game) { game(0x0207DD4Cu, {tables(), rd8(asked() + 0x68u), 0, 0}); }
+void refresh_team(const Game& game) { game(code::kRefreshTeam, {tables(), rd8(asked() + 0x68u), 0, 0}); }
 
 void read_stats(const Game& game, uint32_t entry, int16_t (&stats)[8]) {
     constexpr uint32_t kinds[8] = {0x25, 0x1E, 0x1F, 0x21, 0x20, 0x22, 0x24, 0x23};
-    for (int k = 0; k < 8; k++) stats[k] = int16_t(game(0x020810A0u, {tables(), entry, kinds[k], 0}));
+    for (int k = 0; k < 8; k++) stats[k] = int16_t(game(code::kStat, {tables(), entry, kinds[k], 0}));
 }
 
 std::string letters_at(uint32_t address, size_t size) {
@@ -303,7 +303,7 @@ void ask_levels(const Game& game, uint32_t entry) {
     }
     if (now.entry == g_levels.entry && std::memcmp(now.id, g_levels.id, sizeof now.id) == 0) return;
     for (int i = 0; i < 6; i++)
-        if (now.id[i]) now.level[i] = int(game(kTechniqueLevel, {tables(), entry, now.id[i]}));
+        if (now.id[i]) now.level[i] = int(game(code::kTechniqueLevel, {tables(), entry, now.id[i]}));
     g_levels = now;
 }
 
@@ -357,7 +357,7 @@ std::string native_text(const char* path, size_t offset, size_t size) {
     return offset < f.size() ? game_text(f.data() + offset, std::min(size, f.size() - offset)) : std::string();
 }
 
-// The shirt of the team in its colours, the head over it, as overlay 86 finds them.
+// The shirt of the team in its colours, the head over it, as the DS sheet (overlay 86, 79 on IE1) finds them.
 bool native_portrait(uint32_t entry, PageTeam team, TeamPlayer& out, bool unpack) {
     const game::State* game = game_state();
     const std::optional<game::Person> who = game ? game->person(entry) : std::nullopt;

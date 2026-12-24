@@ -43,7 +43,7 @@ struct Player {
     std::vector<uint16_t> techniques;
 };
 
-// The same entry as a player's sheet shows it, ours or a rival's. Read and compared with the sheet on IE2 only.
+// The same entry as a player's sheet shows it, ours or a rival's. Read and compared with the sheet on both games.
 struct Person {
     uint32_t entry = 0;
     uint32_t name_at = 0, nickname_at = 0;  // where the letters are: 32 and 16 bytes, in the game's own
@@ -112,7 +112,7 @@ public:
     std::string team_name(int team = 0) const;   // 1: the rivals, in a match
     std::vector<uint16_t> lineup() const;        // uids, without the empty places
     std::vector<Player> players() const;         // all of ours, as the save keeps them
-    // The live roster, by its entries' addresses; 0 for nobody. IE2: Person was never compared on IE1.
+    // The live roster, by its entries' addresses; 0 for nobody.
     static constexpr uint32_t kRosterEntries = 0x84;
     uint32_t roster_entry(uint32_t uid) const;    // of the player who has this number
     uint32_t roster_place(uint32_t place) const;  // at one of its places: the team's 16, then from 0x20 the reserve
@@ -149,6 +149,7 @@ public:
     static Dialogue dialogue_at(const Memory& memory, uint32_t window, uint32_t place, uint32_t answers);
     bool event_running() const;    // a scene or a dialogue: the script has the controls
     bool field_menu_open() const;  // the menu of X, and what is opened from it
+    bool on_field() const;         // no screen over the field, even one opened from that menu
 
     // The scene manager, the stacks of what each screen shows; 0 before the game has made it.
     uint32_t scenes() const;

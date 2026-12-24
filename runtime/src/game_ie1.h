@@ -77,6 +77,7 @@
 #define NTR_MATCH_ROSTER_FLAGS 0xF0u
 #define NTR_MATCH_KEEPER_FLAG 0x80u
 #define NTR_MATCH_ROSTER_SLOT 0xF4u
+#define NTR_MATCH_ROSTER_TP 0x96u
 #define NTR_MATCH_ROSTER_TEAM 0xB6u
 #define NTR_MATCH_ORDER_STATE 0x1Cu
 #define NTR_MATCH_BALL 0x020C4E80u
@@ -97,7 +98,23 @@
 #define NTR_MATCH_FN_PASS_SCORE "0x020678d0"
 #define NTR_MATCH_FN_PASS_TARGET "0x020674f8"
 #define NTR_MATCH_FN_TEAM_MEMBER 0x02079E90u
+// The rivals' commands in the duels (match_ai_hooks.cpp, MATCH-AI.md "The commands of a
+// duel"): the three routines that pick them (field duel, shot, a keeper alone), and what they ask.
+#define NTR_MATCH_STATE 0x020E8E00u           // the match's work area
+#define NTR_MATCH_COMMANDS 0xBB8u              // in it: a pointer to the commands (command.dat, 0x1C each)
+#define NTR_MATCH_DUEL_TYPES 0xBC4u            // in it: a pointer to the power formulas (0x20 each)
+#define NTR_MATCH_STORY_SHOT 0x11902u          // in it: a byte, the next shot's technique is imposed
+#define NTR_MATCH_ORDER_COMMAND 0x32u           // in an order: a command the story imposes (0: none)
+#define NTR_MATCH_FN_DUEL_COMMAND "0x02074f90"  // (match, side, u32* command)
+#define NTR_MATCH_FN_SHOT_COMMAND "ov015:0x02143500"
+#define NTR_MATCH_FN_KEEPER_COMMAND "ov015:0x02144758"
+#define NTR_MATCH_FN_TECHNIQUES 0x02074210u  // the techniques a player can use now
+#define NTR_MATCH_FN_POWER 0x02069394u       // Match_DuelPower
+#define NTR_MATCH_FN_DUEL 0x0207620Cu        // the duel: +4 the holder's slot, +7 the defender's, +0x12 bit 8: in the air
+#define NTR_MATCH_FN_KEEPER_OF 0x0207A2A8u   // (match, team)
 // The game's single-byte letters A1-DF (config/ie1/charset.tsv, identical to IE2), in UTF-8.
+// Technique names that are pictures: data_iz/pic2d/cmd/<lang> (mbd_c) and data_iz/pic3d/script/<lang> (mbv_c), text_hd.cpp.
+#define NTR_TECHNIQUE_NAMES 1
 #define NTR_CHARSET_HIGH \
     "Ù", "Ú", "Û", "Ü", "¿", "Í", "Ï", "Ð", "Ñ", "Ò", "Ó", "Ô", "Õ", "Ö", "Ø", "?", \
     "à", "á", "â", "ã", "ä", "œ", "æ", "ç", "è", "é", "ê", "ë", "ì", "í", "î", "ï", \

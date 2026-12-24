@@ -602,3 +602,9 @@ ov069	0x02169480	MatchTeams_SetState	the two teams before a match (scene 0x34): 
 ov001	0x020fcf34	MatchNet_Receive	the wireless match, followed with two consoles joined (docs/online/VERSUS.md): gives up after 600 frames without a packet
 ov001	0x020fd350	MatchNet_Send	the wireless match, followed with two consoles joined (docs/online/VERSUS.md)
 ov001	0x02118ff0	MatchNet_SetStep	the wireless match, followed with two consoles joined (docs/online/VERSUS.md): step 6 takes the teams received
+ov000	0x020ffd08	FieldMenu_Frame	r0: the buttons just pressed; runs the open list's line, returns what was chosen
+ov000	0x020ff330	FieldMenu_OpenList	r0: the kind of list; opens its window over the others
+ov000	0x020ffc34	FieldMenu_CloseList	closes the last list opened
+ov000	0x02111c20	ListWindow_Choose	r0: the window of a list, r1: the line to choose
+ov000	0x02100b40	FieldIcon_Show	r0: an icon of the field (the bag...), r1: shown or not
+main	0x02094564	Sprites_Draw	r0: the sprite manager, r1: the pass; draws every sprite shown with 3D polygons

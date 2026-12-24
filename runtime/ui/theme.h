@@ -1,0 +1,64 @@
+// The look of the game's screens drawn by us (« fusion », docs/design/interfaces of the project's repository): the only
+// place for their colours, corners and slant, and for how a chosen line is drawn, so that a change of style is a change of
+// this file. Sizes are in units of a 720 lines high window. Included by ui.cpp only.
+
+namespace {
+
+struct Theme {
+    ImU32 ground = rgba(5, 11, 30);
+    float veil[3] = {0.93f, 0.70f, 0.80f};  // the ground over the game's picture: on the left, at 60 %, on the right
+    ImU32 panel_top = rgba(12, 28, 72, 0.95f), panel_bottom = rgba(6, 14, 40, 0.97f);
+    ImU32 plate_top = rgba(21, 44, 105), plate_bottom = rgba(10, 24, 62), edge = rgba(120, 190, 255, 0.3f);
+    ImU32 on = rgba(255, 211, 77), on_edge = IM_COL32_WHITE, on_ink = rgba(10, 26, 66), on_soft = rgba(77, 58, 0);
+    ImU32 off = rgba(10, 18, 48), off_ink = rgba(116, 134, 179);
+    ImU32 title = IM_COL32_WHITE, ink = rgba(234, 241, 255), soft = rgba(159, 180, 220), accent = rgba(255, 211, 77);
+    ImU32 action_top = rgba(255, 174, 46), action_bottom = rgba(255, 122, 20), action_side = rgba(184, 74, 0);
+    ImU32 face_top = rgba(236, 153, 30), face_bottom = rgba(168, 92, 12);  // behind the face of who speaks
+    ImU32 band = rgba(120, 190, 255, 0.1f), on_band = rgba(10, 26, 66), hover = rgba(120, 190, 255, 0.18f);
+    ImU32 shadow = rgba(0, 0, 0, 0.4f);
+    ImU32 element[5] = {rgba(60, 76, 120), rgba(30, 167, 236), rgba(47, 174, 75), rgba(241, 81, 44), rgba(217, 148, 42)};  // none, wind, wood, fire, earth
+    ImU32 more = rgba(109, 255, 140), less = rgba(255, 156, 146), more_ground = rgba(17, 129, 60), less_ground = rgba(192, 42, 36);
+    ImU32 same = rgba(70, 86, 128);
+    ImU32 grass[2] = {rgba(10, 98, 50), rgba(8, 86, 44)}, chalk = rgba(255, 255, 255, 0.55f), rule = rgba(58, 208, 255, 0.55f);
+    float round_player = 5;
+    float round_dialogue = 14, round_panel = 12, round_line = 10, round_button = 8;
+    float lean = 0;       // of plates and lines
+    float tab_lean = 12;  // of the right side of a name's tab
+};
+constexpr Theme kTheme;
+
+void theme_box(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float round, ImU32 top, ImU32 bottom, ImU32 edge, float width) {
+    const int first = dl->VtxBuffer.Size;
+    slanted_path(dl, lo, hi, kTheme.lean, -1, U(round), ImDrawFlags_RoundCornersAll);
+    dl->PathFillConvex(top);
+    ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size, lo, ImVec2(lo.x, hi.y), top | IM_COL32_A_MASK, bottom | IM_COL32_A_MASK);
+    outline(dl, lo, hi, kTheme.lean, edge, U(width), -1, U(round));
+}
+
+// The ground of a frame, and that of a line, a card or an answer in its state.
+void theme_panel(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float round = kTheme.round_panel) {
+    glow(dl, lo, hi, kTheme.lean, kTheme.shadow, U(14), U(4), U(round));
+    theme_box(dl, lo, hi, round, kTheme.panel_top, kTheme.panel_bottom, kTheme.edge, 1);
+}
+enum class Plate { Normal, Hover, Off, Chosen };
+void theme_plate(ImDrawList* dl, ImVec2 lo, ImVec2 hi, Plate state, float round = kTheme.round_line) {
+    if (state == Plate::Chosen) {
+        const float out = U(1.5f);
+        theme_box(dl, ImVec2(lo.x - out, lo.y - out), ImVec2(hi.x + out, hi.y + out), round + 1.5f, kTheme.on, kTheme.on, kTheme.on_edge, 3);
+    } else if (state == Plate::Off) {
+        theme_box(dl, lo, hi, round, kTheme.off, kTheme.off, kTheme.edge, 1);
+    } else {
+        theme_box(dl, lo, hi, round, kTheme.plate_top, kTheme.plate_bottom, kTheme.edge, 1);
+        if (state == Plate::Hover) fill(dl, lo, hi, kTheme.lean, kTheme.hover, kTheme.hover, -1, U(round));
+    }
+}
+
+// Over the game's picture, behind a page that lets it show.
+void theme_veil(ImDrawList* dl, ImVec2 size) {
+    const float middle = std::floor(size.x * 0.6f);
+    const ImU32 a = faded(kTheme.ground, kTheme.veil[0]), b = faded(kTheme.ground, kTheme.veil[1]), c = faded(kTheme.ground, kTheme.veil[2]);
+    dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(middle, size.y), a, b, b, a);
+    dl->AddRectFilledMultiColor(ImVec2(middle, 0), size, b, c, c, b);
+}
+
+}  // namespace

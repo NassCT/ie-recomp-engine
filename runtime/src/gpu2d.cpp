@@ -96,6 +96,12 @@ struct Effects {
 
 // A pixel whose top layer is a letter with an HD version: its tag, and the color each value
 // of the HD glyph takes there (0: under the letter, 1: fill, 2 and 3: outline).
+// The colors a name's picture was last seen in, by the value of its dots.
+struct NameColors {
+    uint32_t glyph = 0;
+    uint16_t color[4] = {};
+};
+
 struct BigLetter {
     uint32_t tag;  // 0: none
     uint16_t color[4];
@@ -156,7 +162,8 @@ struct Engine {
     int32_t ref_x[2] = {}, ref_y[2] = {};
     uint32_t screen[kWidth * kHeight] = {};  // what the host gets at native size
     std::vector<uint32_t> big;               // the enlarged picture
-    std::vector<BigLine> big_lines;          // one per line, while the 3D scale is above 1
+    std::vector<BigLine> big_lines;
+    NameColors name_colors[32];          // one per line, while the 3D scale is above 1
     bool big_frame = false;                  // some line of this frame needs the enlarged picture
     // Per-line left/right widescreen window masks evaluated without s.obj_window (not saved in
     // savestates; reset on load so BigLine layout remains unchanged).
@@ -892,7 +899,7 @@ void emit(uint16_t bright, const uint16_t* colors, const bool* top3d, int count,
 // the effects, the game's palette and what is under the letter follow). A value no pixel of
 // the letter shows here is left undrawn (kNoColor): a letter the game hides by its colors,
 // the HD glyph overhanging the game's by a row. True when the line has any.
-bool note_letters(const Regs& r, const Scanline& s, const bool* shown, BigLine& line) {
+bool note_letters(Engine& e, const Regs& r, const Scanline& s, const bool* shown, BigLine& line) {
     uint8_t prio[4];
     read_bg_priorities(r, prio);
     const DrawOrder order(shown, prio, false);
@@ -905,11 +912,31 @@ bool note_letters(const Regs& r, const Scanline& s, const bool* shown, BigLine& 
         any |= hd;
     }
     if (!any) return false;
-    for (int x = 0; x < kWidth; x++) {
+    for (int x = 0, name_x = -kWidth, name_glyph = 0; x < kWidth; x++) {
         BigLetter& here = line.letters[x];
         if (!here.tag) continue;
-        const uint32_t own = ink_of(here.tag);
-        const uint32_t glyph = here.tag >> 16;
+        const uint32_t own = ink_of(here.tag), id = here.tag >> 16;
+        if (text_glyph(here.tag)->font == TextFont::Picture) {
+            // The picture of a name is two glyphs side by side, and what is behind it can be far from the dot: its
+            // colors are looked for once over all its width, then where it was last seen, as the tail of a letter drawn
+            // again can be on a line where the game's picture has none of it.
+            NameColors& name = e.name_colors[(id >> 1) % std::size(e.name_colors)];
+            const int start = x - int(here.tag & 0x3F) - int(id & 1) * kNamePictureHalf;
+            if (start != name_x || int(id | 1) != name_glyph) {
+                name_x = start, name_glyph = int(id | 1);
+                if (name.glyph != (id | 1)) {
+                    name.glyph = id | 1;
+                    std::fill(std::begin(name.color), std::end(name.color), kNoColor);
+                }
+                for (int nx = std::max(start, 0); nx < std::min(start + 2 * kNamePictureHalf, kWidth); nx++) {
+                    const uint32_t t = line.letters[nx].tag;
+                    if (t && (t >> 16 | 1) == (id | 1)) name.color[ink_of(t)] = s.composed[nx] & kRgb;
+                }
+            }
+            std::copy(std::begin(name.color), std::end(name.color), here.color);
+            here.color[own] = s.composed[x] & kRgb;
+            continue;
+        }
         for (uint32_t v = 0; v < 4; v++) {
             if (v == own) {
                 here.color[v] = s.composed[x] & kRgb;
@@ -922,7 +949,7 @@ bool note_letters(const Regs& r, const Scanline& s, const bool* shown, BigLine& 
                 for (int nx : {x - d, x + d}) {
                     if (nx < 0 || nx >= kWidth) continue;
                     const uint32_t t = line.letters[nx].tag;
-                    if (t && (t >> 16) == glyph && ink_of(t) == v) {
+                    if (t && t >> 16 == id && ink_of(t) == v) {
                         hit = nx;
                         break;
                     }
@@ -942,7 +969,7 @@ void note_line(Engine& e, const Regs& r, uint32_t y, const Scanline& s, const bo
     if (e.big_lines.size() != size_t(kHeight)) e.big_lines.resize(kHeight);
     BigLine& line = e.big_lines[y];
     line.with_3d = layered && s.bg0_3d && shown[0];
-    line.with_text = layered && g_find_letters.load(std::memory_order_relaxed) && note_letters(r, s, shown, line);
+    line.with_text = layered && g_find_letters.load(std::memory_order_relaxed) && note_letters(e, r, s, shown, line);
     line.bright = r.h(kMasterBright);
     if (line.with_text) e.big_frame = true;
     if (!line.with_3d) {
@@ -1829,6 +1856,14 @@ size_t gpu2d_big_capacity_bytes() {
         total += e.big.capacity() * sizeof(uint32_t) + e.big_lines.capacity() * sizeof(BigLine);
     }
     return total;
+}
+
+float gpu2d_light() {
+    const uint8_t* io = memory().io.data();
+    const auto left = [](bool fades, uint8_t step) { return fades ? 1 - float(std::min(step & 31, 16)) / 16 : 1; };
+    const int master = io[kMasterBright + 1] >> 6, effect = io[kBldCnt] >> 6;
+    // The colour effect fades the picture as well, when it takes the 3D, which is BG0.
+    return left(master == 1 || master == 2, io[kMasterBright]) * left(effect >= 2 && io[kBldCnt] & 1, io[kBldY]);
 }
 
 }  // namespace ntr

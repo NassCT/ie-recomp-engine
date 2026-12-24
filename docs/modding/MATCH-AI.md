@@ -15,10 +15,10 @@ against 11) with `NTR_WATCH` (who reads and writes a RAM range), `NTR_POKE` and 
 | What | Where | Notes |
 |---|---|---|
 | Match code | overlay 1 (`0x020FCE40`–`0x0212BD40`) and overlay 94 (`0x02178740`–`0x021868E0`), plus main | Overlay 94 holds the per-player updates: the order of each player (`0x0217BF08`, called by `0x02180DA4`) and the radar (`0x02180A94`) |
-| Match roster | `0x020E0300`, `0xFC` bytes an entry, up to 32 | One entry per player of both teams, bench included; the ball's holder is an index of it |
+| Match roster | `0x020E0300`, `0xFC` bytes an entry, up to 32 | One entry per player of both teams, bench included. Our bench stands between the two teams, so a player's rank in it is not his slot |
 | Places | ov001 bss `0x0212BEA8`, `0x20` bytes a player | x, y, z (1/4096 of a pixel); +0x0C an angle (probably where he faces) |
 | Orders | ov001 bss `0x0212CF28`, `0x90` bytes a player | +0x00 x, +0x04 y: **where the player runs to**; +0x1C the state of the order |
-| Ball | `0x020C4940` | x, y, z; +0x0C–0x14 the previous place; +0x48 the holder (roster index, -1: none) |
+| Ball | `0x020C4940` | x, y, z; +0x0C–0x14 the previous place; +0x48 the holder: a **slot** (+0xF4 of his entry, -1: none), not a rank in the roster |
 | Radar | `*0x020E9378` (`0x02269F00`), `0x40` bytes a slot | A copy of x, y every few frames for the bottom screen's map (slots 0-15 ours, 16-31 the rivals') |
 | Play screen | scene manager `0x0219B920` + 0x80, class `0x0212A908` | Its word +8 is 4 and its byte +0x20 is 1 in open play (`tools/bot/ie2_match.py` PLAY) |
 | Score | `0x020CA408` (ours, theirs) | `NTR_MATCH_GOALS_REAL` in `runtime/src/game_ie2fr.h` |
@@ -28,12 +28,14 @@ against 11) with `NTR_WATCH` (who reads and writes a RAM range), `NTR_POKE` and 
 | Offset | Size | Meaning |
 |---|---|---|
 | 0x00 | 32 | The player's name (game letters); `???` for a rival the story has not named yet |
-| 0x94 | 2 × 2 | FP now, FP max (FP goes down as he runs, up when he rests) |
-| 0x98 | 2 × 2 | TP now, TP max |
+| 0x94 | 2 | FP now (goes down as he runs, up when he rests) |
+| 0x96 | 2 | TP now |
+| 0x98 | 6 × 2 | The ids of his six techniques (0: none); their levels at 0xA4 |
 | 0xD0 | 0x16 | The match stats: two halfwords and their resets (+0x04, +0x06), then at **+0x08 the 7 stats the match uses** and at **+0x0F the 7 base stats**, in the order kick, body, control, guard, speed, stamina, guts (as `units.dat`, [`IE2-DATA.md`](IE2-DATA.md)) |
 | 0xE8 | 4 | Pointer to the player's place |
 | 0xEC | 4 | Pointer to the player's order |
-| 0xF4 | 2 | Slot: 0-15 the player's team (0 the keeper), 16-31 the rivals (16 the keeper), 32 and more the bench |
+| 0xF0 | 2 | Flags: 0x40 the game plays him, 0x80 he keeps the goal |
+| 0xF4 | 2 | Slot: 0-15 the player's team, 16-31 the rivals, 32 and more the bench. The keeper is not always 0 or 16 (ours is slot 8 in the last chapter's match): use the flag |
 
 The match stats are recomputed often (46 times in 8 000 frames of play for one rival): `MatchStats_Reset` (`0x02083760`) puts the two halfwords back and copies the 7 base stats over the 7 the match
 uses, then `0x0208378C` adds the bonuses (a signed byte per stat, clamped to 0..255; halfwords clamped to 999).
@@ -111,17 +113,39 @@ takes a teammate within 32 px. It does not look for the most open receiver.
   random chance by the difference of a stat (+0xAA) for the cases decided outright (`rand(100)` against 90, 50,
   40… %).
 - Field duels (the duel screen, match state `0x0B`): `0x02076570` (main) calls `0x02076280`, which takes the
-  power of both commands with `0x0206A130` (match, player, command, type): in the two duels of the trace, type 1
-  for our holder's command and type 3 for the rival's (`0x0206A130` is also used by `0x0206C874`, `0x0206CA60`,
-  ov015 `0x02145758` and ov094 `0x02179B70`). Where the rival's command is chosen comes before `0x02076570` and
-  was not isolated.
-- The rivals' **technique** choice (TP) was not isolated: in 6 000 frames of the fake emperors' match (expert)
-  no rival's TP (roster +0x98) went down (`NTR_WATCH`: one write each, `0x02082288`), so no rival took a
-  technique there. To find next: the duel screen's choice for the AI side (match state
-  `0x0B`) and the shot technique of a rival striker.
+  power of both commands with `0x0206A130` (match, player, command, type): type 1 for the holder's basic command,
+  3 for the defender's (see "The commands of a duel").
 - Tackles: a rival takes the ball by meeting the holder (a duel, or `0x0217D12C`/`0x0217D59C` when the ball
   is loose); there is no separate "tackle" decision for the rivals in the routines above.
-- Keepers: not looked at (the difficulty never touches them).
+- Keepers: their command against a shot is in "The commands of a duel"; where they stand was not looked at.
+
+### The commands of a duel
+
+Found on 2026-12-23. The side the game plays takes its command in three routines, `(match, side, out)`, and the
+command's id is written to `out`:
+
+| Routine | IE2 French | IE1 French |
+|---|---|---|
+| Field duel, attack or defence | `0x02076058` | `0x02074F90` |
+| Shot, and the keeper's answer | ov015 `0x02144D18` | ov015 `0x02143500` |
+| The keeper alone (our shot) | ov015 `0x02145F58` | ov015 `0x02144758` |
+| The techniques he can take now (TP, partners near) | `0x020750A8` | `0x02074210` |
+| His chance to take one | ov094 `0x02182E58` | ov087 `0x0217EF48` |
+
+**The cartridge does not compare anything.** It rolls the chance of a technique and takes one at random; without
+one it tosses a coin between the two basic commands, although the second is 15 to 20 points stronger:
+
+| Role | Basic commands | Difference |
+|---|---|---|
+| Attack | `0x03` (`0x01` in the air), `0x02` | +15 for `0x02`, 5 % of fouls |
+| Defence | `0x0A` (`0x0C` in the air), `0x0B` | +20 for `0x0B`, but 15 % of fouls instead of 5 |
+| Shot | `0x14`, `0x15` (`0x16`, `0x17` in the air) | +20 for the lob `0x15` |
+| Keeper | `0x1E`, `0x1F` | +20 for `0x1F`, which lets the ball go |
+
+A command's record (0x1C bytes, table at `[0x020E8720 + 0xC1C]`; IE1 `[0x020E8E00 + 0xBB8]`) holds its category
+(5 to 8: a technique), its foul chance (+1) and its TP (+4). `Match_DuelPower` adds the players' stats, the command's
+points and a roll whose lowest value and width depend on the type (table at +0xC28, IE1 +0xBC4). The story imposes a
+command with the order's +0x32 (`0x1FF`: always a technique) and a shot with the byte `0x020E8720 + 0x119CE`.
 
 ### The random numbers
 
@@ -166,8 +190,15 @@ game's.
     (`match_pass_bonus`: our nearest player 55 or 90 px away +1 or +2, 40 or 100 px nearer our goal +1 or +2,
     behind −2, expert +1); 3 takes points from marked receivers (−2 under 35 px, −3 under 20); 4 gives points for
     openness alone; 0 nothing.
-  - Not changed: duels and techniques (the AI's choice was not isolated), tackles, the keepers.
+  - Not changed: tackles, where the keepers stand.
   - `NTR_MATCH_LOG=1` logs every answer changed.
+- **Commands of the duels** (since 2026-12-23, on): after each of the three routines above, a rival compares the
+  chances of the commands he can really take, with the game's own power routine at its mean, against what the
+  opponent may answer (his two basic commands and his best technique; never the command being chosen on the bottom
+  screen). `match_choose_command` weighs the chance to win, the fouls (more in his own area), the TP and, for a
+  keeper, a ball not held. He spends TP on a technique only when it adds enough: 5 % for a shot or a save, 10 % on
+  the field (hard 15 and 30 %), 2 % when the game's roll already asked for one. Left alone: a command the story
+  imposes, the story's shots, the players the game does not play. `NTR_MATCH_DUELS=0` gives the game's choice back.
 - **Stats:** a hook after `MatchStats_Reset` (`0x02083760`, the same in every IE2 cartridge) scales a rival's base
   stats by 110 or 120 % (at most 255) after the game's copy; the bonuses are added on top as usual. Our players are
   never changed. In IE1 the game calls `MatchStats_Reset` (`0x02081B44`) only while a match is set up (13 times
@@ -175,7 +206,7 @@ game's.
   moves the players at once, and its stats count from the next match. (It was a generated hle hook of `config/ie2fr/hle.tsv` before; the runtime hook works on every
   cartridge without regenerating the code.)
 - **Stateless:** read again from memory every frame; savestates, rewind and scripted runs see the same thing.
-- **Online:** always normal (fair play), and the setting is not shown (it is among the port features of the General
+- **Online, or with a second player linked (`wm_link`):** always normal (fair play). Online the setting is not shown (it is among the port features of the General
   page, which online hides).
 - `NTR_MATCH_DIFFICULTY=normal|hard|expert` takes priority over the setting (tests, measurements).
 - Builds made with `NTR_NO_MOD_HOOKS` have no hook gates: the orders still work, the stats and the decisions do not.
@@ -191,7 +222,7 @@ game's.
 | IE2 German | — | no configuration in the engine (no German IE2 cartridge supported) |
 | IE1 French (`ie1`, YEEF) | — | **measured and enabled** (see "IE1" below) |
 | IE1 English, Italian, Spanish (`ie1en`, `ie1it`, `ie1es`) | 0x560, 0x200, 0x120 lower than IE1 French | addresses ported, not played |
-| IE1 Japanese (`ie1jp`, Preview) | another build | own addresses, see "IE1 Japan" below; not measured |
+| IE1 Japanese (`ie1jp`, Preview) | another build | own addresses, see "IE1 Japan" below; not measured, without the commands of the duels |
 
 The addresses were carried with `tools/port_addresses.py --from ie2fr --to <cartridge>` (every code reference
 agrees: roster 35/35, ball 165/165, play class, ov094 routines); main's routines (`MatchStats_Reset`,
@@ -259,8 +290,91 @@ goal 44 → 27, one goal less): passes to receivers far ahead lose the ball. Sho
 expert (the keeper takes them and the game's own attacks, which score, do not happen); shots from 100-140 px and
 the PassTarget order change nothing but give the bot the ball a little more often. The openness bonuses changed
 nothing in the run (PassScore already counts the space around the receiver, `0x0217B9B4`). So the decisions stay
-off by default; hard and expert are the orders and stats, as measured above. Next leads: the duel commands and
-the techniques (TP) of the rivals, and other matches than the fake emperors (a rival that attacks less).
+off by default; hard and expert are the orders and stats, as measured above. The next lead, the duel
+commands and the techniques of the rivals, was the good one: see below.
+
+### Trials of duels (2026-12-23, roadmap 4.6)
+
+A match gives a handful of duels in 9 000 frames: far too few to compare two ways of choosing a command. A build with
+`-DNTR_MATCH_TRIAL` (measurements only, never in a game we give) plays `NTR_MATCH_TRIAL=n` duels of each kind at
+the first field duel of a match, between every rival and every one of our players, at each level: the game's own
+routines pick the rival's command and roll both powers, and nothing is kept. The stats are those of the level the
+match was set up with (here normal), so the numbers show the **choice** alone. "Coin toss": our player takes one of
+his two basic commands at random; "good": he chooses as well as the engine can.
+
+Won by the rivals, %, 6 matches of the story on IE2 French (chapters 4 to 8 and 10):
+
+| Rivals' duel | Duels a level | Coin toss: normal | hard | expert | Good: normal | hard | expert |
+|---|---|---|---|---|---|---|---|
+| Attack | 2 × 16000 | 57 | 70 | 71 | 43 | 52 | 54 |
+| Defence | 2 × 16000 | 75 | 83 | 84 | 52 | 60 | 62 |
+| Shot | 2 × 1500 | 44 | 60 | 59 | 21 | 30 | 29 |
+| Save | 2 × 1280 | 98 | 100 | 100 | 76 | 91 | 91 |
+
+One friendly match on IE1 French (Occulte, a team much weaker than the save's):
+
+| Rivals' duel | Duels a level | Coin toss: normal | hard | expert | Good: normal | hard | expert |
+|---|---|---|---|---|---|---|---|
+| Attack | 2 × 3600 | 16 | 16 | 19 | 7 | 9 | 10 |
+| Defence | 2 × 3600 | 20 | 26 | 28 | 6 | 8 | 8 |
+| Shot | 2 × 300 | 5 | 24 | 22 | 0 | 0 | 0 |
+| Save | 2 × 240 | 40 | 67 | 60 | 14 | 21 | 24 |
+
+Hard and expert choose nearly alike: they differ in when TP is spent, and in the orders and the stats. A duel in a
+trial costs no TP, so a real match, where the TP run out, gives a smaller gain for the techniques.
+
+### Whole stretches of match, before and after (2026-12-23)
+
+Our team is played by the game's own AI (flag 0x40), with basic commands picked at random in the duels; the random
+generators get a seed, the same for both versions; 9 000 frames from the kick-off, cutscenes included (about 2 000
+of open play, not a whole match). The states were made at each level, stats included. "Before" is `dev` without the choice of commands
+and without the two fixes of the holder and the keepers; both changes are measured together.
+
+| Match | Level | Runs each | Goals for-against, before | after | Lost, before | after | Rivals' shots, before | after |
+|---|---|---|---|---|---|---|---|---|
+| IE2, chapters 5, 7, 8, 10 | Expert | 22 | 0-23 | 0-31 | 15 | 20 | 30 | 39 |
+| IE2, chapter 5 | Hard | 2 | 0-2 | 0-2 | 2 | 2 | 3 | 2 |
+| IE1, friendly against Occulte | Expert | 7 | 7-0 | 6-1 | 0 | 0 | 1 | 2 |
+| IE1, the same | Hard | 2 | 2-0 | 3-0 | 0 | 0 | 0 | 1 |
+
+The rivals' field duels won in the 22 IE2 runs: 123 of 144 before, 133 of 150 after. Expert goes the expected way,
+but the gap is within what chance can give over so few runs; hard has too few to say anything. The evidence for the
+choice itself is the trials above. Our side here never dodges, marks nor saves its TP: a person does better.
+
+**Normal** was compared bit by bit: in 5 runs (IE2 chapters 5, 7 and 10, IE1 twice) the 4 MB of RAM after 9 000 frames
+are the same before and after.
+
+### Measured again on the finished code (2026-12-24)
+
+The same trials, 20 rounds, on IE2 French (chapters 5, 7 and 10) and in the last story match of IE1 French (chapter 11,
+a team much weaker than the save's). Won by the rivals, %:
+
+| Rivals' duel | Duels a level | Coin toss: normal | hard | expert | Good: normal | hard | expert |
+|---|---|---|---|---|---|---|---|
+| IE2, attack | 2 × 7600 | 61 | 71 | 72 | 46 | 54 | 55 |
+| IE2, defence | 2 × 7600 | 77 | 84 | 86 | 54 | 62 | 63 |
+| IE2, shot | 2 × 700 | 51 | 67 | 65 | 30 | 40 | 39 |
+| IE2, save | 2 × 640 | 98 | 100 | 100 | 80 | 91 | 92 |
+| IE1, attack | 2 × 3600 | 14 | 15 | 17 | 7 | 9 | 11 |
+| IE1, defence | 2 × 3600 | 29 | 37 | 39 | 8 | 10 | 10 |
+| IE1, shot | 2 × 300 | 9 | 24 | 22 | 0 | 0 | 0 |
+| IE1, save | 2 × 240 | 40 | 62 | 63 | 12 | 21 | 24 |
+
+Stretches of 9 000 frames in Expert, with only the choice of commands switched (`NTR_MATCH_DUELS=0` or `1`), four
+random seeds each:
+
+| Match | Goals for-against, without | with | Field duels won by the rivals, without | with |
+|---|---|---|---|---|
+| IE2, chapter 5 | 0-6 | 0-4 | 22 of 27 | 22 of 28 |
+| IE2, chapter 10 | 0-6 | 0-6 | 18 of 18 | 17 of 19 |
+| IE1, chapter 11 | 3-0 | 1-0 | 6 of 34 | 10 of 40 |
+
+A stretch has about ten duels: no difference can be told from chance there. In these matches the rivals win most of
+their duels anyway; the choice weighs in closer matches, as the trials show.
+
+The game's own formulas, called to weigh a command, leave its random generators alone and write only their own
+temporary list (checked in 5 000 frames of a match of chapter 10).
+
 
 ## IE1
 
@@ -277,7 +391,7 @@ teams already met; save at `StoryFlag` 4170, 11 against 11) with the match bot a
 | Match roster | `0x020E09E0`, `0xFC` bytes an entry | IE2's layout: +0xB6 team, +0xD0 the match stats, +0xE8 place, +0xEC order, +0xF0 flags, +0xF4 slot (0-15 ours, 16-31 the rivals, 32+ our bench; the rivals' bench has slots 27-31 and no place) |
 | Places, orders | ov001 bss `0x0212B0A8` (0x20 a player), `0x0212C128` (0x90 a player) | the order's +0x1C holds the same actions as IE2's (`0x0E`, `0x2D`, `0x2F`, `0x02` runs, `0x18`/`0x19` dribbles, `0x1B` a shot, `0x10`/`0x11` passes, `0x0A` our controlled player) |
 | Keepers | flag `0x80` of +0xF0 | a rival keeper is not always slot 16 (Shuriken's is 26, `tools/bot/ie1_match.py`): IE1 finds the keepers by the flag (`NTR_MATCH_KEEPER_FLAG`) |
-| Ball | `0x020C4E80` | +0x48 the holder (roster index) |
+| Ball | `0x020C4E80` | +0x48 the holder (his slot) |
 | Play screen | scene manager `0x02197960` + 0x80, class `0x02129AF4` | as `ie1_match.py` PLAY; no pointer to the manager was found in main's bss |
 | Field | goal lines at y 30 and 733, goals' middle x 307 | the keepers stand at y 44 and 719 at the kick-off; IE1's field is longer than IE2's (22 to 698): the places sent stay 18 px inside the lines |
 | Routines | `MatchStats_Reset` `0x02081B44`, ShotChance `0x0206F09C`, PassScore `0x020678D0`, PassTarget `0x020674F8`, TeamMember `0x02079E90`, ShotZone ov087 `0x0217EDD8` | read the same roster and order offsets as IE2's (the generated code compared); the ShotZone hook was seen answering in the match |
@@ -318,3 +432,9 @@ A player of the match is 0x188 bytes, with his place (`+0xC0`), order (`+0xE8`),
 keeper) and team (`+0xAA`) in himself. The play screen says that the ball is in play at `+0x1C` (Europe `+0x20`). The
 rival's shot is decided in one roll (`0x0205DA08`): there is no ShotChance to hook, only the shot zone, the pass score and
 the pass target.
+
+Two differences with Europe:
+
+- The ball names its holder by his **index** in the roster (a player has no slot here), as the button play reads it.
+- The commands of the duels are **not chosen** by the port: the addresses of the three routines and of the power
+  formula are not known in this build. Hard and Expert keep the orders and the stats.

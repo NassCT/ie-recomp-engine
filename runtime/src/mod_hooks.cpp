@@ -43,6 +43,7 @@ struct CallState {
     uint32_t slot;
     GuestFn inner;
     size_t next_replace;
+    uint32_t memo = 0;  // the runtime's own hooks: from before the routine to after it
 };
 
 int overlay_of(const ModuleEntry& m) {
@@ -236,13 +237,15 @@ void call_original(IeHookCall* call) {
     run_replacements(*call, state);
 }
 
+uint32_t& memo(IeHookCall* call) { return static_cast<CallState*>(call->internal)->memo; }
+
 void dispatch(Cpu& c, uint32_t slot, GuestFn inner) {
     const Slot* s = slot_at(slot);
     if (!s) {
         inner(c);
         return;
     }
-    CallState state{&c, slot, inner, 0};
+    CallState state{&c, slot, inner, 0, 0};
     IeHookCall call{};
     call.cpu = reinterpret_cast<IeCpu*>(&c);
     call.address = s->target.address;

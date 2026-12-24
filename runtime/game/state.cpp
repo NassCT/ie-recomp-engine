@@ -27,7 +27,7 @@ constexpr uint32_t kEntityCount = 24, kEntitySize = 0xD4, kEntityHandle = 0x5C, 
 constexpr uint32_t kTeam = 0x17C, kTeamSize = 0x40, kLineup = 0x34C;  // from match (Team_Save)
 constexpr uint32_t kRosterCount = State::kRosterEntries, kRosterSize = 0xFC;  // the live roster (Team_Save)
 constexpr uint32_t kRosterPlaces = 0x81F0;                            // from roster: a pointer to an entry per place
-constexpr uint32_t kTechniques = 0xC1C, kItemTable = 0xC20;           // from match: pointers (IE2)
+constexpr PerGame kTechniques = {0xBB8, 0xC1C}, kItemTable = {0xBBC, 0xC20};  // from match: pointers
 constexpr uint32_t kRosterRecord = 0x60, kRosterFlags = 0xF0, kRosterOurs = 1;  // the entry is taken
 // The dialogue window, from event_manager. In it, +0x10: bit 0 while it is on the screen, 0x100 while an
 // answer is chosen.
@@ -39,6 +39,7 @@ constexpr int kWindowRise = 7, kWindowHeight = 73;  // the name's tab over its p
 constexpr int kAnswersRight = 0xF8, kAnswersBottom = 0x80;
 constexpr PerGame kEventRunning = {0x6A64, 0x6A88}, kEventState = {0x6A78, 0x6A9C};  // EventScriptManager::IsRunning
 constexpr uint32_t kAppScenes = 0x30, kSceneField = 0x30, kFieldMenu = 0x8D;  // the scene over the field
+constexpr uint32_t kSceneDepth = 0x18, kSceneBelow = 0x24, kField = 0x83;     // the other screen's: screens open, the first
 
 bool in_ram(uint32_t at, uint32_t size) { return at >= 0x02000000 && at < 0x02400000 - size; }
 
@@ -176,7 +177,7 @@ uint32_t State::roster_place(uint32_t place) const {
 }
 
 std::optional<Person> State::person(uint32_t entry) const {
-    if (ie1_ || !in_ram(entry, kRosterSize)) return std::nullopt;
+    if (!in_ram(entry, kRosterSize)) return std::nullopt;
     const auto u8 = [&](uint32_t at) { return uint8_t(memory_->read(entry + at, 1)); };
     const auto u16 = [&](uint32_t at) { return uint16_t(memory_->read(entry + at, 2)); };
     const uint16_t flags = u16(kRosterFlags);
@@ -208,7 +209,7 @@ std::optional<Person> State::person(uint32_t entry) const {
 }
 
 std::optional<Technique> State::technique(uint32_t id) const {
-    const uint32_t table = ie1_ ? 0 : memory_->read(match() + kTechniques, 4);
+    const uint32_t table = memory_->read(match() + kTechniques(ie1_), 4);
     if (!id || id >= 0x200 || !in_ram(table, 0x200 * 28)) return std::nullopt;
     const uint32_t at = table + id * 28;
     const uint32_t nature = memory_->read(at, 1), effect = memory_->read(at + 0xF, 1);
@@ -223,7 +224,7 @@ std::optional<Technique> State::technique(uint32_t id) const {
 }
 
 uint32_t State::item_name_at(uint32_t item) const {
-    const uint32_t table = ie1_ ? 0 : memory_->read(match() + kItemTable, 4);
+    const uint32_t table = memory_->read(match() + kItemTable(ie1_), 4);
     return item && item < kItemCount && in_ram(table, kItemCount * 0x30) ? table + item * 0x30 : 0;
 }
 
@@ -297,6 +298,11 @@ uint32_t State::scenes() const {
 bool State::field_menu_open() const {
     const uint32_t at = scenes();
     return at && memory_->read(at + kSceneField, 4) == kFieldMenu;
+}
+
+bool State::on_field() const {
+    const uint32_t at = scenes();
+    return at && memory_->read(at + kSceneDepth, 4) == 0 && memory_->read(at + kSceneBelow, 4) == kField;
 }
 
 }  // namespace ntr::game

@@ -130,6 +130,13 @@ void player(int i, int slot, float x, float y, uint8_t state = 0x0E, int keeper 
     wr8(order + NTR_MATCH_ORDER_STATE, state);
 }
 
+// What the ball calls its holder: his slot; IE1 Japan, which has no slots, his index in the roster.
+#ifdef NTR_MATCH_ROSTER_OURS
+int named(int index, int) { return index; }
+#else
+int named(int, int slot) { return slot; }
+#endif
+
 void ball(float x, float y, int holder) {
     wr32(NTR_MATCH_BALL, uint32_t(px(x)));
     wr32(NTR_MATCH_BALL + 4, uint32_t(px(y)));
@@ -219,10 +226,48 @@ int main() {
     // The rivals have the ball: their forwards run ahead (towards our goal, y up); the holder keeps
     // the game's own order.
     lay_out();
-    ball(320, 260, 6);
+    ball(320, 260, named(6, 17));
     match_ai_frame();
     expect(ty(7) > 120 || ty(8) > 160, "expert: a rival runs into the space ahead");
     expect(near(tx(6), 320) && near(ty(6), 260), "expert: the rival holder's order is the game's");
+
+    // Europe: the holder is a slot, not a roster index (one bench player here: the rivals' slots are 11 above).
+    // Slot 6 is nobody: had it been read as an index, the rival of index 6 would hold the ball.
+    lay_out();
+    match_ai_set_level(1);
+    player(10, 7, 330, 250);  // our holder: index 10, slot 7
+    ball(330, 250, named(10, 7));
+    match_ai_frame();
+    expect(near(tx(6), 330) && ty(6) < 250 && ty(6) > 240, "the rival presses the player the ball names");
+
+#ifdef NTR_MATCH_ROSTER_TP
+    // The statistics read the same players: the holder by his slot, the keepers by their flag, no bench.
+    lay_out();
+    player(10, 26, 310, 40, 0x0E, 1);   // their keeper, slot 26
+    player(5, 16, 308, 200, 0x0E, 0);   // slot 16 is a field player
+    wr16(entry(6) + NTR_MATCH_ROSTER_TP, 93);
+    ball(320, 260, 17);
+    MatchOnField field[32];
+    const int seen = match_on_field(field, 32);
+    expect(seen == 10, "the statistics leave the bench and the empty entries out");
+    int holders = 0, keepers = 0;
+    for (int i = 0; i < seen; i++) {
+        const MatchOnField& p = field[i];
+        if (p.holder) {
+            holders++;
+            expect(p.index == 6 && p.rival && p.tp == 93 && near(p.x, 320), "the holder is the player of that slot");
+        }
+        if (p.keeper) {
+            keepers++;
+            expect(p.index == (p.rival ? 10 : 0), "a keeper is known by his flag");
+        }
+    }
+    expect(holders == 1 && keepers == 2, "one holder, two keepers");
+    expect(match_open_play(), "the ball is in play");
+    ball(320, 260, -1);
+    match_on_field(field, 32);
+    for (int i = 0; i < seen; i++) expect(!field[i].holder, "nobody holds a loose ball");
+#endif
 
     // MatchStats_Reset: the game's copy, then the rivals' base stats scaled; ours untouched.
     lay_out();
@@ -261,7 +306,7 @@ int main() {
 #endif
 
 #ifdef NTR_MATCH_KEEPER_FLAG
-    // IE1: a rival keeper in another slot (Shuriken's is 26) is found by his flag: never moved, and
+    // A rival keeper in another slot (Shuriken's is 26 in IE1) is found by his flag: never moved, and
     // slot 16 is then a field player like the others.
     lay_out();
     match_ai_set_level(1);
@@ -269,16 +314,16 @@ int main() {
     player(10, 26, 308, 40, 0x0E, 1);    // their keeper, slot 26
     player(6, 17, 500, 600);                 // the former nearest rival, now far
     match_ai_frame();
-    expect(near(tx(5), 300) && ty(5) < 300, "IE1: slot 16 presses when he is not the keeper");
-    expect(near(tx(10), 308) && near(ty(10), 40), "IE1: the flagged keeper is never touched");
-    // The places sent stay inside IE1's longer field (goal lines 30 and 733).
+    expect(near(tx(5), 300) && ty(5) < 300, "slot 16 presses when he is not the keeper");
+    expect(near(tx(10), 308) && near(ty(10), 40), "the flagged keeper is never touched");
+    // The places sent stay inside the field.
     lay_out();
     match_ai_set_level(2);
     player(1, 1, 300, 728);   // our holder on our own goal line
     player(6, 17, 300, 620);  // the rival who presses him
     ball(300, 728, 1);
     match_ai_frame();
-    expect(near(ty(6), NTR_MATCH_GOAL_FAR_Y - 18.0f), "IE1: a presser stays inside the far goal line (715, IE2's 680)");
+    expect(near(ty(6), NTR_MATCH_GOAL_FAR_Y - 18.0f), "a presser stays inside the far goal line (IE1 715, IE2 680)");
 #endif
 #ifdef NTR_MATCH_FIELD
     // The game says how large the field is: the same press on the school's smaller one.
@@ -337,6 +382,36 @@ int main() {
     expect(match_pass_receiver_bonus(entry(1), entry(2)) == 0, "our pass: the game's points");
     match_ai_set_level(0);
     expect(!match_pass_order(entry(6), members, order), "normal: the game's order");
+
+    // The chance that one power beats another: IE2's formulas for equal players, attacker -10 + 60,
+    // defender 20 + 30 (the strong defence +20).
+    const MatchPower attack{-10, 60}, strong_attack{5, 60}, defence{20, 30}, strong_defence{40, 30};
+    expect(std::fabs(match_power_beats(attack, defence) - 0.25f) < 0.01f, "a basic attack wins one duel in four");
+    expect(match_power_beats(strong_attack, defence) > 0.45f, "the strong one nearly one in two");
+    expect(match_power_beats(attack, strong_defence) < 0.05f, "and the strong defence stops nearly all");
+    expect(match_power_beats({10, 0}, {5, 0}) == 1 && match_power_beats({5, 0}, {5, 0}) == 0.5f, "no dice at all");
+    expect(std::fabs(match_power_beats(attack, defence) + match_power_beats(defence, attack) - 1.0f) < 0.02f,
+           "one of the two wins");
+
+    // The command of a duel: 0 basic, 1 strong basic, 2 and 3 techniques.
+    const DuelChoice duel[4] = {{0.25f, 0.05f, 0, false}, {0.55f, 0.15f, 0, false},
+                                  {0.75f, 0.01f, 0.2f, true}, {0.76f, 0.01f, 0.5f, true}};
+    expect(match_choose_command(0, duel, 4, 0, false, false) == 0, "normal: the game's own choice");
+    expect(match_choose_command(1, duel, 2, 0, false, false) == 1, "hard: the stronger basic command");
+    expect(match_choose_command(1, duel, 2, 0, false, true) == 1, "still worth its fouls near the goal");
+    const DuelChoice sure[2] = {{0.95f, 0.05f, 0, false}, {1.0f, 0.15f, 0, false}};
+    expect(match_choose_command(2, sure, 2, 1, false, false) == 0, "winning anyway: the one with fewer fouls");
+    expect(match_choose_command(2, duel, 4, 0, false, false) == 2, "expert: a technique that wins more, the cheaper one");
+    const DuelChoice small[2] = {{0.50f, 0, 0, false}, {0.70f, 0, 0.3f, true}};
+    expect(match_choose_command(1, small, 2, 0, false, false) == 0, "hard: not for 20 points in a field duel");
+    expect(match_choose_command(1, small, 2, 1, false, false) == 1, "unless the game's dice asked for one");
+    expect(match_choose_command(1, small, 2, 0, true, false) == 1, "hard: worth it for a shot or a save");
+    const DuelChoice waste[2] = {{0.98f, 0, 0, false}, {0.99f, 0, 0.3f, true}};
+    expect(match_choose_command(2, waste, 2, 1, true, false) == 0, "a duel won anyway: the TP are kept");
+    match_ai_set_level(0);
+    expect(!match_ai_duels(), "normal: the duels are the game's");
+    match_ai_set_level(1);
+    expect(match_ai_duels(), "hard: the rivals choose their commands");
 
     if (g_failures == 0) std::printf("ok\n");
     return g_failures ? 1 : 0;

@@ -589,3 +589,9 @@ ov015	0x02131f1c	Match_IsAway	same function as ie2fr 0x02132d2c (sequence, 197 r
 ov025	0x0216656c	MatchRules_SetState	same function as ie2fr 0x021694ec (sequence, 5 refs, 3 calls, 2 data, 2 neighbours)
 ov025	0x02167c7c	MatchRules_Frame	same function as ie2fr 0x0216abfc (shape, 0 refs, 25 calls, 5 data, 2 neighbours)
 ov064	0x02168e80	MatchTeams_Frame	same function as ie2fr 0x0216be04 (shape, 0 refs, 19 calls, 2 data, 2 neighbours)
+ov000	0x020ffa78	FieldMenu_Frame	r0: the buttons just pressed; runs the open list's line, returns what was chosen
+ov000	0x020fef04	FieldMenu_OpenList	r0: the kind of list; opens its window over the others
+ov000	0x020ff9a4	FieldMenu_CloseList	closes the last list opened
+ov000	0x02110670	ListWindow_Choose	r0: the window of a list, r1: the line to choose
+ov000	0x02100898	FieldIcon_Show	r0: an icon of the field (the bag...), r1: shown or not
+main	0x02091d74	Sprites_Draw	r0: the sprite manager, r1: the pass; draws every sprite shown with 3D polygons

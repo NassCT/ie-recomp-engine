@@ -26,6 +26,15 @@ float kit_text(ImDrawList* dl, ImFont* font, float css, float x, float cy, ImU32
     return ts.x;
 }
 
+// The screen's own fade takes ours with the rest: what was drawn since `from` lets the game's picture through.
+void kit_fade(ImDrawList* dl, int from, float light) {
+    if (light >= 1) return;
+    for (int i = from; i < dl->VtxBuffer.Size; i++) {
+        ImU32& c = dl->VtxBuffer[i].col;
+        c = (c & ~IM_COL32_A_MASK) | ImU32(float(c >> IM_COL32_A_SHIFT) * light) << IM_COL32_A_SHIFT;
+    }
+}
+
 bool kit_hovered(ImVec2 lo, ImVec2 hi) {
     const PageMouse& m = g_kit.mouse;
     return m.inside && m.x >= lo.x && m.x < hi.x && m.y >= lo.y && m.y < hi.y;
@@ -86,15 +95,14 @@ void kit_menu(ImDrawList* dl, const char* title, const char* const* items, int n
     w = std::max(w, U(230));
     const float h = U(52) + item_h * float(n) + U(12);
     const ImVec2 lo(std::floor(center.x - w / 2 - U(14)), std::floor(center.y - h / 2)), hi(lo.x + w + U(28), lo.y + h);
-    glow(dl, lo, hi, 0, rgba(0, 0, 0, 0.6f), U(24), U(6));
-    panel_back(dl, lo, hi);
-    kit_text(dl, g_fonts.heavy, 19, lo.x + U(20), lo.y + U(27), IM_COL32_WHITE, title, w);
+    theme_panel(dl, lo, hi);
+    kit_text(dl, g_fonts.heavy, 19, lo.x + U(20), lo.y + U(27), kTheme.accent, title, w);
     for (int i = 0; i < n; i++) {
-        const ImVec2 a(lo.x + U(14), lo.y + U(52) + item_h * float(i)), b(hi.x - U(14), a.y + item_h - U(3));
+        const ImVec2 a(lo.x + U(14), lo.y + U(52) + item_h * float(i)), b(hi.x - U(14), a.y + item_h - U(5));
         const bool can = !on || on[i], hover = can && kit_zone(a, b, first_area + i);
-        kit_ground(dl, a, b, kSkew, i == chosen, hover);
-        if (i == chosen) outline(dl, a, b, kSkew, kYellow, U(2), -1, U(3));
-        kit_text(dl, g_fonts.label, 17, a.x + U(22), (a.y + b.y) / 2, can ? IM_COL32_WHITE : faded(kMute, 0.5f), items[i], w - U(44));
+        theme_plate(dl, a, b, i == chosen ? Plate::Chosen : !can ? Plate::Off : hover ? Plate::Hover : Plate::Normal, 6);
+        const ImU32 ink = i == chosen ? kTheme.on_ink : kTheme.title;
+        kit_text(dl, g_fonts.label, 17, a.x + U(16), (a.y + b.y) / 2, can ? ink : i == chosen ? faded(ink, 0.5f) : kTheme.off_ink, items[i], w - U(32));
     }
 }
 
@@ -107,16 +115,14 @@ void kit_question(ImDrawList* dl, const std::string& text, bool yes, KitAnswers 
     const ImVec2 ts = text_size(g_fonts.bold, 19, text.c_str(), wrap);
     const float h = ts.y + U(112);
     const ImVec2 lo(std::floor(center.x - w / 2), std::floor(center.y - h / 2)), hi(lo.x + w, lo.y + h);
-    glow(dl, lo, hi, 0, rgba(0, 0, 0, 0.6f), U(24), U(6));
-    panel_back(dl, lo, hi);
+    theme_panel(dl, lo, hi);
     text_at(dl, g_fonts.bold, 19, ImVec2(lo.x + (w - ts.x) / 2, lo.y + U(26)), IM_COL32_WHITE, text.c_str(), wrap);
     const float bw = U(130), by = hi.y - U(58);
     auto button = [&](float x, const char* label, bool on, int area) {
         const ImVec2 a(x, by), b(x + bw, by + U(38));
         const bool hover = kit_zone(a, b, area);
-        fill(dl, a, b, kSkew, on ? kOnLeft : rgba(6, 16, 44, 0.9f), on ? kOnRight : rgba(6, 16, 44, 0.9f), -1, U(3));
-        outline(dl, a, b, kSkew, on ? kYellow : rgba(120, 190, 255, hover ? 0.7f : 0.3f), U(on ? 2 : 1), -1, U(3));
-        kit_text(dl, g_fonts.label, 17, x + U(8), by + U(19), IM_COL32_WHITE, label, bw - U(16), 0.5f);
+        theme_plate(dl, a, b, on ? Plate::Chosen : hover ? Plate::Hover : Plate::Normal, kTheme.round_button);
+        kit_text(dl, g_fonts.label, 17, x + U(8), by + U(19), on ? kTheme.on_ink : kTheme.title, label, bw - U(16), 0.5f);
     };
     const float mid = (lo.x + hi.x) / 2;
     if (areas.ok < 0) {
@@ -138,7 +144,7 @@ struct KitFrame {
     const float cw = std::min(W - 2 * 28 * fit, H * 1.85f), x0 = std::floor((W - cw) / 2), x1 = x0 + cw;
     const bool gamepad = gamepad_used_last();
     const Family family = family_of(connected_pad());
-    float right = x1;  // where the next action ends
+    float right = x1, action_y = H - 30 * fit;  // where the next action ends, and the middle of their line
 
     KitFrame(Config& c, const PageMouse& mouse) : config(c) {
         if (!g_session.config) g_session.config = &config;
@@ -179,7 +185,7 @@ struct KitFrame {
     // What a key does now, clickable: from the right of the last line.
     void action(const char* button, const char* label, int area, bool on) {
         const std::vector<std::string> bound = list_items(get(binding_section(gamepad), button));
-        const float fy = H - 30 * fit, lw = text_size(g_fonts.label, 16, label).x;
+        const float fy = action_y, lw = text_size(g_fonts.label, 16, label).x;
         const float kw = bound.empty() ? 0 : view_width(input_view(bound.front(), gamepad, family)) + U(8);
         const float ax = right - lw - kw;
         const ImVec2 lo(ax - U(10), fy - U(18)), hi(right + U(10), fy + U(18));

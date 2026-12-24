@@ -47,4 +47,4 @@ Thank you!
 - **At each version**: nothing to do. `check` prints one line per community language. It fails only for a file it cannot read, a text that loses a `%d`, a letter the fonts do not have, or a forgotten `gen`.
 - **A new text in the code**: `update` adds it to every file; translate it in the project's five languages only.
 - **Making a language one of the project's own**: complete its file, then add it to `LANGUAGES` in `tools/ui_lang.py`, to `ntr::Language`, and to the achievements, the mods' options and the README.
-- IE3's engine has its own catalogues and does not read these files yet.
+- **IE3's menu** takes the same files: after a change, run `python3 tools/ui_lang_community.py <this repository>/runtime/ui/lang` in the 3DS engine. The texts only IE3 has are not in these files yet and show in English.

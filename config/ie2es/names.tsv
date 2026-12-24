@@ -376,6 +376,7 @@ main	0x020353a4	Font2_BlitLinear4	port ie2fr: same function sizes as there, 3 ne
 main	0x02035584	Font2_BlitLinear8	port ie2fr: same function sizes as there, 3 neighbours on each side
 main	0x0203f1dc	Input_PollTouch	port ie2fr: same function sizes as there, 3 neighbours on each side
 main	0x020405cc	Fonts_Load	port ie2fr: same function sizes as there, 3 neighbours on each side
+main	0x02094564	Sprites_Draw	r0: the sprite manager, r1: the pass; draws every sprite shown with 3D polygons (BEES: found by its callers, ie2fr 0x02094564)
 main	0x0209e2c8	Bag_SetPlace	port ie2fr: same function sizes as there, 3 neighbours on each side
 main	0x0209e2d8	Bag_GetPlace	port ie2fr: same function sizes as there, 3 neighbours on each side
 main	0x020a01cc	Task_ClearEntries	port ie2fr: same function sizes as there, 3 neighbours on each side
@@ -396,6 +397,10 @@ itcm	0x01ff81e4	OSi_DoBoot	port ie2fr: same function sizes as there, 3 neighbour
 itcm	0x01ff82b4	OSi_CpuClear32	port ie2fr: same function sizes as there, 3 neighbours on each side
 itcm	0x01ff82c8	OSi_ReloadRomData	port ie2fr: same function sizes as there, 3 neighbours on each side
 itcm	0x01ff845c	MIi_DmaSetParameters	port ie2fr: same function sizes as there, 3 neighbours on each side
+ov000	0x020ff150	FieldMenu_OpenList	r0: the kind of list; opens its window over the others (BEES: found by its callers, ie2fr 0x020ff330)
+ov000	0x020ffa54	FieldMenu_CloseList	closes the last list opened (BEES: found by its callers, ie2fr 0x020ffc34)
+ov000	0x020ffb28	FieldMenu_Frame	r0: the buttons just pressed; runs the open list's line, returns what was chosen (BEES: found by its callers, ie2fr 0x020ffd08)
+ov000	0x02100960	FieldIcon_Show	r0: an icon of the field (the bag...), r1: shown or not (BEES: found by its callers, ie2fr 0x02100b40)
 ov000	0x02105bf8	FieldMenu_OnTouch	the field menu's touch handler (r0: the menu, r1: the touch point), called every frame on the field; drags the bag icon (calls Bag_SetPlace at 0x02105DF8) (BEES: checked byte-for-byte)
 main	0x0209855c	Sprite3D_IsOnScreen	3D character/billboard culling: calls NNS_G3dWorldPosToScrPos (0x0202bc70) and checks sx in [-16, 272), sy in [-32, 224)
 main	0x02083760	MatchStats_Reset	r0: a player's match stats (match roster + 0xD0): the halfwords +0, +2 back to +4, +6, then the 7 base stats (+0x0F) copied over the 7 the match uses (+0x08); the bonuses are added after it (0x0208378c); docs/modding/MATCH-AI.md
@@ -517,6 +522,7 @@ ov094	0x02181414	Match_Dribble	same function as ie2fr 0x021815f4 (shape, 1 refs,
 ov094	0x02181f84	Match_RunPlayer	same function as ie2fr 0x02182164 (shape, 1 refs, 26 calls, 2 neighbours)
 ov094	0x02182674	Record_AddMatch	same function as ie2fr 0x02182854 (shape, 1 refs, 5 calls, 2 neighbours)
 ov094	0x02182b08	Match_ShotZone	same function as ie2fr 0x02182ce8 (sequence, 2 refs, 2 calls, 2 neighbours)
+ov000	0x02111a40	ListWindow_Choose	r0: the window of a list, r1: the line to choose (BEES: found by its callers, ie2fr 0x02111c20)
 ov000	0x021187d4	RecentPlayers_Set	same function as ie2fr 0x021189b4 (sequence, 2 refs, 0 calls, 2 data, 2 neighbours)
 ov051	0x02169110	State_GetSlot	same function as ie2fr 0x021692f0 (sequence, 0 refs, 0 calls, 1 data, 2 neighbours)
 main	0x02012778	WMi_SendCommand	same function as ie2fr 0x02012778 (shape, 22 refs, 4 calls, 1 data, 2 neighbours)

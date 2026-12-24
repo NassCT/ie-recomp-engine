@@ -1,5 +1,5 @@
-// The story's dialogue box drawn by the port (ntr/dialogue_box.h), in Solo's blue. Included by ui.cpp only, after
-// native_kit.h.
+// The story's dialogue box drawn by the port (ntr/dialogue_box.h), in the colours of theme.h. Included by ui.cpp
+// only, after native_kit.h.
 
 namespace {
 
@@ -18,15 +18,6 @@ SDL_Texture* dialogue_texture(SDL_Renderer* renderer, const DialoguePicture& p) 
 
 ImU32 dialogue_ink(uint32_t rgb, float alpha = 1) { return rgba(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255, alpha); }
 
-// The screen's own fade takes the box with the rest: what was drawn since `from` lets the game's picture through.
-void dialogue_fade(ImDrawList* dl, int from, float light) {
-    if (light >= 1) return;
-    for (int i = from; i < dl->VtxBuffer.Size; i++) {
-        ImU32& c = dl->VtxBuffer[i].col;
-        c = (c & ~IM_COL32_A_MASK) | ImU32(float(c >> IM_COL32_A_SHIFT) * light) << IM_COL32_A_SHIFT;
-    }
-}
-
 // The width of a row, and its letters up to `shown` when there is a list to draw them in.
 float dialogue_row(ImDrawList* dl, const std::vector<DialogueLetter>& row, float px, ImVec2 at, int shown) {
     ImFont* font = g_fonts.bold;
@@ -41,26 +32,23 @@ float dialogue_row(ImDrawList* dl, const std::vector<DialogueLetter>& row, float
     return x - at.x;
 }
 
-// The badge on the corner of the box: a ball with a bolt, as the cartridge's. Dim while the letters come, it lights up
-// and blinks in the game's own time once a button goes on.
-void dialogue_badge(ImDrawList* dl, ImVec2 c, float r, bool lit, float beat) {
+// The key of the box, with a bolt as the cartridge's ball: dim while the letters come, it lights up and blinks in the
+// game's own time once a button goes on.
+void dialogue_badge(ImDrawList* dl, ImVec2 c, float side, bool lit, float beat) {
     constexpr float kBolt[][2] = {{10.4f, 1.5f}, {17.4f, 1.5f}, {13.6f, 9.4f}, {19.6f, 9.4f}, {7.6f, 22.5f}, {10.6f, 13.4f}, {5, 13.4f}};
-    const int round = 40;
-    const float light = lit ? 0.3f + 0.7f * beat : 0;
+    const float light = lit ? 0.25f + 0.75f * beat : 0, half = side / 2;
+    const ImVec2 lo(c.x - half, c.y - half), hi(c.x + half, c.y + half);
     if (lit) {
-        for (const float reach : {0.7f, 0.45f, 0.2f}) dl->AddCircleFilled(c, r * (1 + reach * light), rgba(255, 196, 60, 0.13f * light), round);
+        const float reach = U(5) * light;
+        dl->AddRect(ImVec2(lo.x - reach, lo.y - reach), ImVec2(hi.x + reach, hi.y + reach), faded(kTheme.action_top, 0.5f * light), U(kTheme.round_button) + reach, 0, U(2.5f));
     }
-    dl->AddCircleFilled(ImVec2(c.x, c.y + U(2)), r + U(1.5f), rgba(0, 0, 0, 0.45f), round);
-    dl->PathClear();
-    dl->PathArcTo(c, r, 0, 2 * IM_PI, round);
-    const ImU32 night_top = rgba(24, 48, 104), night_bottom = rgba(10, 22, 58);
-    fill_path(dl, lit ? mix(rgba(122, 92, 44), rgba(255, 228, 130), light) : night_top, lit ? mix(rgba(86, 58, 24), rgba(255, 172, 38), light) : night_bottom,
-              c.y - r, c.y + r);
-    dl->AddCircle(c, r - U(1), lit ? mix(rgba(150, 120, 70), rgba(255, 248, 214), light) : rgba(120, 190, 255, 0.45f), round, U(2));
+    const auto shade = [&](ImU32 on) { return lit ? mix(mix(kTheme.plate_bottom, on, 0.55f), on, light) : kTheme.plate_top; };
+    dl->AddRectFilled(ImVec2(lo.x, lo.y + U(3)), ImVec2(hi.x, hi.y + U(3)), lit ? shade(kTheme.action_side) : kTheme.off, U(kTheme.round_button));
+    theme_box(dl, lo, hi, kTheme.round_button, shade(kTheme.action_top), lit ? shade(kTheme.action_bottom) : kTheme.plate_bottom, lit ? 0 : kTheme.edge, 1);
     ImVec2 bolt[IM_ARRAYSIZE(kBolt)];
-    const float k = r * 1.42f / 24;
+    const float k = side * 0.66f / 24;
     for (int i = 0; i < IM_ARRAYSIZE(kBolt); i++) bolt[i] = ImVec2(c.x + (kBolt[i][0] - 12) * k, c.y + (kBolt[i][1] - 12) * k);
-    dl->AddConcavePolyFilled(bolt, IM_ARRAYSIZE(kBolt), lit ? kKitDark : rgba(120, 190, 255, 0.6f));
+    dl->AddConcavePolyFilled(bolt, IM_ARRAYSIZE(kBolt), lit ? kTheme.on_ink : kTheme.off_ink);
 }
 
 }  // namespace
@@ -79,16 +67,24 @@ void dialogue_box(Config& config, SDL_Renderer* renderer, const DialogueView& vi
     // The same proportions from 4:3 to 21:9: never wider than what is easily read.
     const float width = std::min(W - U(48), U(1040)), height = U(190);
     const ImVec2 lo(std::floor(X + (W - width) / 2), std::floor(Y + H - height - U(26))), hi(lo.x + width, lo.y + height);
-    glow(dl, lo, hi, 0, rgba(0, 0, 0, 0.5f), U(22), U(5));
-    panel_back(dl, lo, hi);
+    theme_panel(dl, lo, hi, kTheme.round_dialogue);
 
     float left = lo.x + U(34);
     if (view.face && view.face->w > 0) {
         if (SDL_Texture* face = dialogue_texture(renderer, *view.face)) {  // taller than the box, standing on its edge
             const float fh = U(212), fw = fh * float(view.face->w) / float(view.face->h);
-            const ImVec2 a(lo.x + U(14), hi.y - fh - U(3));
+            const ImVec2 a(lo.x + U(20), hi.y - fh - U(1));
+            // Behind the face, a block of the action's colour cut at a slant.
+            const float end = a.x + fw + U(24), in = U(1);
+            const int first = dl->VtxBuffer.Size;
+            dl->PathArcTo(ImVec2(lo.x + U(kTheme.round_dialogue), lo.y + U(kTheme.round_dialogue)), U(kTheme.round_dialogue) - in, IM_PI, 1.5f * IM_PI, 8);
+            dl->PathLineTo(ImVec2(end, lo.y + in));
+            dl->PathLineTo(ImVec2(end - U(34), hi.y - in));
+            dl->PathArcTo(ImVec2(lo.x + U(kTheme.round_dialogue), hi.y - U(kTheme.round_dialogue)), U(kTheme.round_dialogue) - in, 0.5f * IM_PI, IM_PI, 8);
+            dl->PathFillConvex(kTheme.face_top);
+            ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size, lo, ImVec2(lo.x, hi.y), kTheme.face_top, kTheme.face_bottom);
             dl->AddImage(ImTextureRef(face), a, ImVec2(a.x + fw, a.y + fh));
-            left = a.x + fw + U(20);
+            left = a.x + fw + U(34);
         }
     }
     if (!view.name.empty() || view.name_picture) {
@@ -109,9 +105,10 @@ void dialogue_box(Config& config, SDL_Renderer* renderer, const DialogueView& vi
         if (w > 0) {
             w = std::min(w + U(40), width * 0.5f);
             const ImVec2 a(left - U(6), lo.y - U(19)), b(a.x + w, lo.y + U(17));
-            fill(dl, a, b, kSkew, kYellow, rgba(255, 176, 46), -1, U(3));
+            const ImVec2 tab[4] = {a, ImVec2(b.x + U(kTheme.tab_lean), a.y), ImVec2(b.x, b.y), ImVec2(a.x, b.y)};
+            dl->AddConvexPolyFilled(tab, 4, kTheme.accent);
             if (!view.name.empty()) {
-                kit_text(dl, g_fonts.heavy, 21, a.x + U(18), (a.y + b.y) / 2, kKitDark, view.name.c_str(), w - U(36), 0.5f);
+                kit_text(dl, g_fonts.heavy, 21, a.x + U(18), (a.y + b.y) / 2, kTheme.on_ink, view.name.c_str(), w - U(36), 0.5f);
             } else if (SDL_Texture* name = dialogue_texture(renderer, *view.name_picture)) {
                 dl->AddImage(ImTextureRef(name), ImVec2(a.x + U(20), a.y + U(7)), ImVec2(b.x - U(20), a.y + U(31)), cut0, cut1, IM_COL32_BLACK);
             }
@@ -136,40 +133,45 @@ void dialogue_box(Config& config, SDL_Renderer* renderer, const DialogueView& vi
 
     // The badge, and beside it the button that goes on once everything is read.
     const bool lit = view.waiting && !view.answer_count;
-    const ImVec2 badge(hi.x - U(36), hi.y - U(5));
-    dialogue_badge(dl, badge, U(21), lit, view.beat);
+    const ImVec2 badge(hi.x - U(45), hi.y - U(43));
+    dialogue_badge(dl, badge, U(50), lit, view.beat);
     const bool gamepad = gamepad_used_last();
     const std::vector<std::string> bound = list_items(get(binding_section(gamepad), "A"));
     if (lit && !bound.empty()) {
         const Family family = family_of(connected_pad());
         const InputView key = input_view(bound.front(), gamepad, family);
-        draw_view(dl, badge.x - U(31) - view_width(key), hi.y - U(20), key, family, kSkInk);
+        draw_view(dl, badge.x - view_width(key) / 2, lo.y + U(96), key, family, kTheme.ink);
     }
 
     const bool words = !view.answers.empty();
     if (view.answer_count > 0 && (words || view.answers_picture)) {
-        const float item = U(46), count = float(view.answer_count);
-        float w = U(170);
+        // A plate for each answer, the chosen one a little wider; the game's own buttons keep their shape on one panel.
+        const float item = U(words ? 58 : 46), gap = U(words ? 8 : 0), count = float(view.answer_count);
+        float w = U(words ? 300 : 170);
         if (words) {
-            for (const std::string& a : view.answers) w = std::max(w, text_size(g_fonts.label, 22, a.c_str()).x + U(72));
-        } else {  // the game's own buttons, a row for each answer
+            for (const std::string& a : view.answers) w = std::max(w, text_size(g_fonts.heavy, 22, a.c_str()).x + U(96));
+        } else {
             const DialoguePicture& p = *view.answers_picture;
             const float pw = float(p.w) * (view.answers_u1 - view.answers_u0), ph = float(p.h) * (view.answers_v1 - view.answers_v0);
             if (ph > 0) w = std::max(w, item * count * pw / ph + U(24));
         }
         w = std::min(w, width);
-        const float h = item * count + U(20);
-        const ImVec2 a(hi.x - w - U(10), lo.y - h - U(14)), b(a.x + w, a.y + h);
-        glow(dl, a, b, 0, rgba(0, 0, 0, 0.5f), U(18), U(4));
-        panel_back(dl, a, b);
+        const float h = (item + gap) * count - gap;
+        const ImVec2 a(hi.x - w, lo.y - h - U(26)), b(hi.x, a.y + h);
+        if (!words) theme_panel(dl, ImVec2(a.x - U(10), a.y - U(10)), ImVec2(b.x + U(10), b.y + U(10)));
         const auto row = [&](int i) { return view.answers_v0 + (view.answers_v1 - view.answers_v0) * float(i) / count; };
         for (int i = 0; i < view.answer_count; i++) {
-            const ImVec2 p(a.x + U(12), a.y + U(11) + item * float(i)), q(b.x - U(12), p.y + item - U(4));
             const bool chosen = i == view.chosen;
+            const ImVec2 p(a.x - (words && chosen ? U(26) : 0), a.y + (item + gap) * float(i)), q(b.x, p.y + item);
             if (words) {
-                kit_ground(dl, p, q, kSkew, chosen, false);
-                if (chosen) outline(dl, p, q, kSkew, kYellow, U(2), -1, U(3));
-                kit_text(dl, g_fonts.label, 22, p.x + U(24), (p.y + q.y) / 2, IM_COL32_WHITE, view.answers[size_t(i)].c_str(), w - U(60));
+                theme_plate(dl, p, q, chosen ? Plate::Chosen : Plate::Normal);
+                float x = p.x + U(20);
+                if (chosen && !bound.empty()) {
+                    const InputView key = input_view(bound.front(), gamepad, family_of(connected_pad()));
+                    draw_view(dl, x, (p.y + q.y) / 2, key, family_of(connected_pad()), kTheme.on_ink);
+                    x += view_width(key) + U(14);
+                }
+                kit_text(dl, g_fonts.heavy, 22, x, (p.y + q.y) / 2, chosen ? kTheme.on_ink : kTheme.title, view.answers[size_t(i)].c_str(), q.x - x - U(14));
             } else if (SDL_Texture* rows_of = dialogue_texture(renderer, *view.answers_picture)) {
                 dl->AddImage(ImTextureRef(rows_of), p, q, ImVec2(view.answers_u0, row(i)), ImVec2(view.answers_u1, row(i + 1)));
             }
@@ -181,7 +183,7 @@ void dialogue_box(Config& config, SDL_Renderer* renderer, const DialogueView& vi
         const float slide = (view.open - 1) * (hi.x - X);
         for (int i = from; i < dl->VtxBuffer.Size; i++) dl->VtxBuffer[i].pos.x += slide;
     }
-    dialogue_fade(dl, from, view.light);
+    kit_fade(dl, from, view.light);
     g_u = saved_u;
 }
 

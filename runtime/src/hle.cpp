@@ -113,6 +113,7 @@ void hle_card_read_cpu(Cpu&, GuestFn) {
         std::vector<uint8_t> data(len);
         rom_read(src, data.data(), len);
         guest_copy_in(dst, data.data(), len);
+        text_hd_names_read(src, dst, len);
         wr32(common + 0x1C, src + len);
         wr32(common + 0x20, dst + len);
         wr32(common + 0x24, 0);
@@ -127,6 +128,7 @@ void hle_card_read_cpu(Cpu& c, GuestFn) {
     std::vector<uint8_t> data(len);
     rom_read(src, data.data(), len);
     guest_copy_in(dst, data.data(), len);
+    text_hd_names_read(src, dst, len);
     c.r[0] = len;
 }
 #endif

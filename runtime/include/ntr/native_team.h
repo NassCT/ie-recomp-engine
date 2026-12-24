@@ -1,10 +1,11 @@
 // The team menu's "Players" screen as one page of the window (roadmap 4.9, docs/features/NATIVE-SCREENS.md): the
 // players, their portraits, stats and techniques, drawn at the window's resolution (ui::team_page).
 //
-// The game's own screen (overlays 34 and 86) does not run: when the game asks for that scene the page opens in its
-// place. It is a page of our own, made for a window and a mouse: the team above, the reserve under it, sorted, filtered
-// and searched as the player likes, and a player changes place by being dragged there. What may be done to the team is
-// the game's (runtime/src/team_rules.h), and closing the page writes the places back with the game's own library.
+// The game's own screen (overlays 34 and 86, 29 and 79 on IE1) does not run: when the game asks for that scene the page opens in its
+// place. It is a page of our own, made for a window and a mouse: the match's team on the pitch in its formation, the
+// bench beside it, the reserve under them, sorted, filtered and searched as the player likes, and a player changes place
+// by being dragged there. What may be done to the team is the game's, that of its "Players" screen and of its
+// "Formation" screen (runtime/src/team_rules.h), and closing the page writes the places back with the game's own library.
 #pragma once
 
 #include <cstdint>
@@ -17,7 +18,8 @@
 namespace ntr {
 
 constexpr int kTeamPlaces = 128, kTeamPlayers = 16;     // places: the team's, then the reserve's
-constexpr int kTeamColumns = 8, kTeamRows = 3;          // the grid, and the rows of the reserve shown at once
+constexpr int kTeamEleven = 11, kTeamBench = kTeamPlayers - kTeamEleven;
+constexpr int kTeamColumns = 16, kTeamRows = 3;         // the reserve's grid, and its rows shown at once
 constexpr int kTeamShown = kTeamColumns * kTeamRows;
 constexpr int kTeamSearchMost = 12;                     // letters
 
@@ -27,6 +29,9 @@ enum TeamSort : uint8_t { kTeamUsual, kTeamByName, kTeamByLevel, kTeamByPosition
 
 // The panel that sorts and filters: the sorts, the four positions, the four elements, then everything shown again.
 enum TeamArrange { kTeamArrangePosition = kTeamSorts, kTeamArrangeElement = kTeamArrangePosition + 4, kTeamArrangeAll = kTeamArrangeElement + 4, kTeamArranges };
+
+// The panel of line-ups: the best team by our reckoning, the ones the player keeps, the team as it was before.
+enum TeamLineups { kTeamBalanced, kTeamAttacking, kTeamDefending, kTeamKept, kTeamUndo = kTeamKept + 3, kTeamLineups };
 
 // The page's areas.
 enum TeamArea {
@@ -38,17 +43,26 @@ enum TeamArea {
     kTeamArrangeItem = 0x50,    // + TeamSort or TeamArrange
     kTeamSearch = 0x70, kTeamSearchEnd, kTeamSearchClear, kTeamErase,
     kTeamCarry = 0x78, kTeamLetGo,
+    kTeamLineupsOpen = 0x7A,
+    kTeamLineup = 0x80,         // + line of the panel of line-ups (TeamLineups): done
+    kTeamLineupSave = 0x90,     // + 0 to 2: the team is kept there
+    kTeamLineupOver = 0xA0,     // + line: the mouse is on it, the pitch shows it
     kTeamScroll = 0x100,        // + the first row shown
     kTeamPick = 0x1000,         // + place: chosen, or where the carried player goes
     kTeamMenu = 0x1100,         // + place: its menu
     kTeamDrag = 0x1200,         // + place: the mouse takes it, goes over another one, lets it go there
     kTeamOver = 0x1300,
     kTeamDrop = 0x1400,
+    kTeamOrder = 0x1500,        // + place: the carried player changes place there in the team's list, as on the DS screen
+    kTeamWalker = 0x1600,       // + 0 to 3: the chosen player walks with the hero in this one's place
     kTeamType = 0x10000,        // + a letter typed in the search (Unicode)
 };
 
 // What the page is doing.
-enum class TeamMode { List, Options, Arrange, Typing, Confirm, Carry, CannotMove, TooFew };
+enum class TeamMode { List, Options, Arrange, Typing, Confirm, Carry, CannotMove, TooFew, Walk, Lineups };
+
+// The lines of the player's menu.
+enum TeamOptions { kTeamEquipment, kTeamTechniques, kTeamItems, kTeamWalk, kTeamExclude, kTeamOptions };
 
 using TeamPicture = std::shared_ptr<const std::vector<uint32_t>>;  // kTeamPictureSize squared, RGBA bytes
 constexpr int kTeamPictureSize = 64 * 6;
@@ -63,6 +77,9 @@ struct TeamPlayer {
     bool locked = false;                    // cannot be moved for now
     bool refuses = false;                   // while another one is carried: cannot go here
     int element = 0;                        // 1 wind, 2 wood, 3 fire, 4 earth
+    bool arriving = false;                  // a line-up is tried on: was not at this spot
+    int gain = 0;                           // while another one is carried: what the team wins or loses there
+    bool rated = false;                     // `gain` is known
     int value = 0;                          // what the reserve is sorted by, when it is a number
     uint32_t picture_id = 0;                // changes with the picture
     TeamPicture picture;
@@ -88,6 +105,18 @@ struct TeamView {
     int swapped[2] = {-1, -1};  // two places that have just changed players
     float fresh = 0;            // how lately, 1 to 0
     TeamPlayer team[kTeamPlayers];
+    int slot[kTeamPlayers] = {};  // who is where: the eleven of the formation, then the bench; places of `team`, -1: nobody
+    uint32_t formation = 0;       // its number; its name, and where its spots are (ntr/team_pitch.h)
+    std::string formation_name, team_name;
+    uint8_t role[kTeamEleven] = {}, across[kTeamEleven] = {}, back[kTeamEleven] = {};
+    int strength[3] = {}, strength_after[3] = {};  // of the defense, the midfield, the attack: our own reckoning
+    struct Lineup {
+        bool on = false;  // can be used
+        std::string formation;  // it was kept with
+    } lineups[kTeamLineups];
+    int missing = 0;  // of the line-up tried on: who is no longer there, or cannot move
+    std::string walkers[4];
+    bool can_walk = false, can_replace[4] = {};
     int reserve = 0, found = 0, scroll = 0, rows = 0;  // players of the reserve, those the filters keep, in rows
     TeamPlayer shown[kTeamShown];                      // from the row `scroll`
     int shown_place[kTeamShown] = {};
@@ -95,6 +124,9 @@ struct TeamView {
     bool compared = false;  // with the carried player: `other` holds their stats
     int other[7] = {};
     std::string carried_name;
+    TeamPlayer carried_player;
+    int other_fp = 0, other_tp = 0;
+    std::vector<TeamTechnique> other_techniques;
     // The chosen player.
     std::string full_name, profile, boots, accessories[2];
     int element = 0;  // 1 wind, 2 wood, 3 fire, 4 earth

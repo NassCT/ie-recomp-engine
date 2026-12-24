@@ -222,10 +222,13 @@ font of the game wins. The font goes with the mod: use one under a free licence 
 
 The names of the special moves shown over the 3D cut-in of a match (« Pluie de météores ») are not text: the game
 shows a picture per technique, `data_iz/pic3d/script/<lang>/mbv_c.pkb` (entry `mbv_c<n>.pac_`, n the technique's
-record in `data_iz/logic/<lang>/command.dat`). With an HD font, the port recognises these pictures in the 3D textures
-by their texels and draws each again from the technique's name in `command.STR` (as a mod leaves it), with the
-font's `FONT12`, the outline color and thickness and the fill colors of the game's picture, in the same box. A
-name with a character the font lacks stays the game's picture; a texture pack's picture of the same texture wins.
+record in `data_iz/logic/<lang>/command.dat`; in IE1 each entry is a file of that folder). With the 3D resolution
+above 1×, the port recognises these pictures in the 3D textures by their texels and draws each again from the
+technique's name in `command.STR` (as a mod leaves it) with the mod's `FONT12`, or with the port's own font (Kanit
+Black Italic) when « New screens (test) » is on and no mod gives one: the outline color and thickness and the fill colors of the game's picture, in the same box. A name that
+`command.STR` cuts short (« Tramp. du tonnerre ») is written whole in French, and keeps the game's picture in the
+other languages; so does a name with a character the font lacks. A texture pack's picture of the same texture wins.
+`NTR_HD_TEXT=0` gives the game's pictures back. Seen in French IE1 and French Firestorm.
 
 **HD textures.** With the 3D resolution above 1×, a mod can draw the textures of the 3D (the field, the
 players, the 3D menus) with larger pictures. The engine names each texture by its size and a hash of its

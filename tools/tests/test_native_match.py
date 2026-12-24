@@ -29,7 +29,7 @@ class NativeMatch(unittest.TestCase):
 
     def test_nothing_the_ds_hides(self):
         """The commands both sides have chosen and the results worked out before their scene are not read."""
-        for secret in ("0x021319C8", "0x021319CA"):
+        for secret in ("0x021319C8", "0x021319CA", "0x02130BC8", "0x02130BCA"):  # IE2, IE1
             self.assertNotIn(secret, MATCH)
         for offset in ("0x13u", "0x14u"):  # a duel's results
             self.assertNotIn(f"rd8(at + {offset})", MATCH)

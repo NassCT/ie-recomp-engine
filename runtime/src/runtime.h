@@ -111,6 +111,7 @@ void gpu_io_written(uint32_t addr);   // a write to an affine reference point re
 // (native_match.cpp). The game's memory and its captures are as without it.
 void gpu2d_hide_layers(uint8_t layers);
 size_t gpu2d_big_capacity_bytes();    // current RAM capacity of 2D enlarged frame buffers
+float gpu2d_light();                  // what the fade of engine A's picture leaves of it: 0 when all black or white
 
 // The frame on screen drawn again with other settings while the game stands still (the pause menu's
 // preview, display_preview.h). gpu2d_keep_frame(true) makes the next frames keep all that takes;
@@ -461,7 +462,7 @@ uint32_t trace_last();             // last guest function entered (0 when NTR_TR
 // is id << 16 | row << 8 | column of the pixel inside the letter (0 = untagged; columns stay
 // below 64, which leaves the two bits above free for the 2D engine).
 
-enum class TextFont : uint8_t { Other, Font8, Rubi8, Font12, Font12T };
+enum class TextFont : uint8_t { Other, Font8, Rubi8, Font12, Font12T, Picture };  // Picture: half of a technique's name
 struct TextGlyph {  // a letter as the game drew it
     TextFont font;
     uint8_t cell_w, cell_h;  // font cell size (bitmap rows are cell_w bits long)
@@ -497,9 +498,17 @@ void text_hd_use(const std::string& font, int handle);
 // entry mbv_c<n> for technique n of command.dat). text_hd_names_load reads them all once
 // mods are applied, with each technique's name (command.STR); the 3D engine then recognises
 // such a picture in VRAM by its bytes and draws the name again with the HD font of FONT12.
+constexpr int kNamePictureHalf = 56;  // dots across each of the two glyphs of a name's small picture
 void text_hd_names_load();  // at startup, after mods_apply (reads the cartridge)
-// Nonzero while an HD font is in use for FONT12 and names were found: changes with the font.
-uint32_t text_hd_names_font();
+// The menus and a match's buttons show them small, from data_iz/pic2d/cmd*/<language>/mbd_c.pkb: 112 x 16 dots each, one
+// read of the cartridge a picture. text_hd_names_read tags their dots as those of letters, and the 2D engine draws
+// the name again as it does an HD letter.
+void text_hd_names_read(uint32_t rom, uint32_t dst, uint32_t size);  // the game has read `size` bytes at `rom` into `dst`
+// Names drawn with the port's own font when the mods in use bring none for FONT12 ([video] native_screens).
+void text_hd_names_own(bool on);
+// The font of the names at a 3D resolution of `scale`, nonzero while they are drawn again: changes with the HD font of
+// FONT12. Our own font is only for a scale of 2 and more: at 1 the game's picture stays.
+uint32_t text_hd_names_font(int scale);
 // Whether a name picture has that many bytes of texels (a cheap test before text_hd_name_key).
 bool text_hd_name_size(size_t size);
 // The name shown by a 4 bpp texture (its bytes as in VRAM), or 0 when it is not a name picture.
@@ -529,13 +538,41 @@ float match_pass_score(float forward, float open);  // pass receivers, best firs
 int match_pass_bonus(int level, float forward, float open);  // points added to the game's PassScore
 int match_pass_receiver_bonus(uint32_t holder, uint32_t receiver);  // the same for two roster entries
 int match_shot_decision(uint32_t entry);  // match_shot_verdict for a rival holder (roster entry), -1 otherwise
+// A player of the match on the field, for the statistics (speedrun_game.cpp).
+struct MatchOnField {
+    int index = 0;  // his entry in the roster
+    bool rival = false, keeper = false, holder = false;
+    float x = 0, y = 0;  // pixels
+    int tp = 0;          // TP now
+};
+int match_on_field(MatchOnField* out, int room);  // how many were written; 0 without the addresses
+bool match_open_play();                           // the ball is in play: no set piece, duel menu or cut-in
+bool match_in_own_area(uint32_t entry);  // near the goal his team defends, where a foul is a penalty
 // The order to try a team's 11 players as pass receivers (the most open teammate ahead first);
 // false: leave the game's order (normal, not a rival holder, no match)
 bool match_pass_order(uint32_t holder, const uint32_t members[11], uint8_t order[11]);
 bool match_ai_decisions();     // hard or expert, decisions not turned off (NTR_MATCH_DECISIONS=0)
 bool match_ai_decision_log();  // NTR_MATCH_LOG=1
 void match_ai_install_hooks();  // once, before the native mods (mods_apply)
+// The commands of a duel (match_ai_hooks.cpp asks the game for the powers, these choose).
+struct MatchPower {
+    float low = 0;    // with the worst dice
+    float range = 0;  // what the dice add at most
+};
+float match_power_beats(const MatchPower& a, const MatchPower& b);  // the chance (0-1) that a beats b
+struct DuelChoice {
+    float win = 0;           // the chance to win the duel with it
+    float risk = 0;          // the chance (0-1) that winning is worth nothing: a foul, a ball let go
+    float cost = 0;          // the part (0-1) of the player's TP it takes; 0: a basic command
+    bool technique = false;
+};
+// The command a rival takes in hard or expert, `picked` (an index) being the game's own choice.
+// `decisive`: a shot or a save, worth more TP; `own_area`: a foul is a penalty, its risk counts more.
+int match_choose_command(int level, const DuelChoice* commands, int count, int picked, bool decisive,
+                         bool own_area);
+bool match_ai_duels();  // hard or expert, the commands not turned off (NTR_MATCH_DUELS=0)
 void match_stats_after_reset(uint32_t stats);  // after MatchStats_Reset: the rivals' base stats scaled
+bool match_ai_duels_supported();     // and those of the duels' commands (not IE1 Japan)
 bool match_ai_supported();           // this game has the addresses (NTR_MATCH_ROSTER in game_<game>.h)
 void match_ai_frame();               // every frame: the rivals' orders in open play
 

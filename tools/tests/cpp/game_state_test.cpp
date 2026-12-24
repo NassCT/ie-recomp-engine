@@ -138,6 +138,11 @@ void one_game(const char* code) {
     ram.write(scenes + 0x30, 4, 0x8D);
     CHECK(s.field_menu_open());
     CHECK(s.scenes() == scenes);
+    CHECK(!s.on_field());
+    ram.write(scenes + 0x24, 4, 0x83);
+    CHECK(s.on_field());
+    ram.write(scenes + 0x18, 4, 1);  // a screen opened from the menu
+    CHECK(!s.on_field() && s.field_menu_open());
 
     // An entry of the live roster, by its number and by its place, and the sheet.
     const uint32_t entry = c[Symbol::roster] + 5 * 0xFC;

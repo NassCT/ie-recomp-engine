@@ -1,7 +1,7 @@
 // What the native screens share: the game's state by name (runtime/game/state.h), its own library called from the
 // runtime, the pages that take the place of its scenes, and the state a page keeps in the game's memory.
 //
-// Only the code's addresses are here, those of IE2's French cartridges, found by reading its screens
+// Only the code's addresses are here, those of the French cartridges of IE1 and IE2, found by reading their screens
 // (docs/features/NATIVE-SCREENS.md); where the data is comes from the game layer's tables.
 #pragma once
 
@@ -19,10 +19,75 @@
 #include "game.h"
 #include "runtime.h"
 
-#if defined(NTR_BP_GAME) && NTR_BP_GAME == 2 && NTR_BP_SHIFT == 0 && defined(NTR_CHARSET_HIGH)
+#if defined(NTR_BP_GAME) && NTR_BP_SHIFT == 0 && defined(NTR_CHARSET_HIGH)
 #define NTR_NATIVE_SCREENS 1
 
 namespace ntr::native {
+
+// --- The cartridge's code ----------------------------------------------------------------------------------------
+
+constexpr bool kIe1 = NTR_BP_GAME == 1;
+constexpr uint32_t per_game(uint32_t ie1, uint32_t ie2) { return kIe1 ? ie1 : ie2; }
+
+// The game's own library, the same routines in both games.
+namespace code {
+constexpr uint32_t kEntryByUid = per_game(0x02131074u, 0x02131E74u);
+constexpr uint32_t kPlaySound = per_game(0x0203B33Cu, 0x0203B560u);
+constexpr uint32_t kFadeOut = per_game(0x02132B88u, 0x02133A24u);
+constexpr uint32_t kRefreshTeam = per_game(0x0207C6B4u, 0x0207DD4Cu);
+constexpr uint32_t kStat = per_game(0x0207F7CCu, 0x020810A0u);
+constexpr uint32_t kTechniqueLevel = per_game(0x01FFF00Cu, 0x01FFEC40u);
+constexpr uint32_t kUsualForm = per_game(0x0206F70Cu, 0x0207071Cu);
+constexpr uint32_t kOtherForm = per_game(0x0206F750u, 0x02070760u);
+constexpr uint32_t kChangeForm = per_game(0x020823A0u, 0x02083FD4u);
+constexpr uint32_t kWalkers = per_game(0x02078844u, 0x02079B4Cu);
+constexpr uint32_t kWalkersMost = per_game(0x02076848u, 0x02077AD8u);
+constexpr uint32_t kAddWalker = per_game(0x0207B780u, 0x0207CD64u);
+constexpr uint32_t kRemoveWalker = per_game(0x0207BDF8u, 0x0207D404u);
+constexpr uint32_t kAddMember = per_game(0x0207B28Cu, 0x0207C870u);
+constexpr uint32_t kRemoveMember = per_game(0x0207BEE8u, 0x0207D510u);
+constexpr uint32_t kFreeSpot = per_game(0x0206DFA4u, 0x0206F008u);
+constexpr uint32_t kFreeWalk = per_game(0x0206DFA4u, 0x0206EF94u);
+constexpr uint32_t kPlacesDone = per_game(0x02082F3Cu, 0x02084C0Cu);
+constexpr uint32_t kSide = per_game(0x02131F1Cu, 0x02132D2Cu);
+constexpr uint32_t kForgetWalker = per_game(0x0207C064u, 0x0207D68Cu);
+constexpr uint32_t kForgetMember = per_game(0x0207C110u, 0x0207D740u);
+constexpr uint32_t kLeaveClub = per_game(0x0207BFD0u, 0x0207D5F8u);
+constexpr uint32_t kLeftField = per_game(0x020FEA3Cu, 0x020FEE68u);
+constexpr uint32_t kMovePlace = per_game(0x02035A58u, 0x02035BCCu);
+constexpr uint32_t kClearPlace = per_game(0x020359D8u, 0x02035B4Cu);
+constexpr uint32_t kUnitRead = per_game(0x0207A5C0u, 0x0207BB90u);
+constexpr uint32_t kEntity = per_game(0x02085BB4u, 0x020883A4u);
+constexpr uint32_t kEntityPosition = per_game(0x02084CF0u, 0x020874CCu);
+constexpr uint32_t kSetEntityPosition = per_game(0x02084CACu, 0x02087488u);
+constexpr uint32_t kSetEntityFacing = per_game(0x02084D7Cu, 0x02087558u);
+constexpr uint32_t kCharacterOf = per_game(0x02085D88u, 0x02088578u);
+constexpr uint32_t kStopCharacter = per_game(0x0208620Cu, 0x020889FCu);
+constexpr uint32_t kRemoveCharacter = per_game(0x02085B4Cu, 0x0208833Cu);
+constexpr uint32_t kSpawn = per_game(0x020859C0u, 0x020881A4u);
+constexpr uint32_t kFollow = per_game(0x02086164u, 0x02088954u);
+constexpr uint32_t kCharacterAt = per_game(0x02085BA4u, 0x02088394u);
+constexpr uint32_t kShowCharacter = per_game(0x02084E08u, 0x020875E4u);
+constexpr uint32_t kTrail = per_game(0x020864F4u, 0x02088CE4u);
+constexpr uint32_t kTrailPlace = per_game(0x02085228u, 0x02087A04u);
+constexpr uint32_t kTrailPosition = per_game(0x020864FCu, 0x02088CECu);
+constexpr uint32_t kPutCharacter = per_game(0x02085EC0u, 0x020886B0u);
+constexpr uint32_t kTurnCharacter = per_game(0x02085E30u, 0x02088620u);
+constexpr uint32_t kBody = per_game(0x02085BFCu, 0x020883ECu);
+constexpr uint32_t kLookOf = per_game(0x02087464u, 0x02089C54u);
+constexpr uint32_t kDropLook = per_game(0x020877E0u, 0x02089FD0u);
+constexpr uint32_t kLooksDone = per_game(0x020879E4u, 0x0208A1D4u);
+constexpr uint32_t kLoadLook = per_game(0x020878ACu, 0x0208A09Cu);
+constexpr uint32_t kWearLook = per_game(0x02087500u, 0x02089CF0u);
+constexpr uint32_t kKeepsGoal = per_game(0x0207E334u, 0x0207FBC8u);
+// IE2 only: its screen asks more of the library than IE1's.
+constexpr uint32_t kKnownTechnique = 0x0207180Cu;
+constexpr uint32_t kTechniqueId = 0x0208221Cu;
+constexpr uint32_t kGetTeam = 0x0206B704u;
+constexpr uint32_t kMemberList = 0x02084D28u;
+constexpr uint32_t kHasMember = 0x02081CC0u;
+constexpr uint32_t kLeadBack = 0x0207DDB8u;
+}  // namespace code
 
 // --- The game ----------------------------------------------------------------------------------------------------
 
@@ -59,7 +124,7 @@ struct Game {
     }
 };
 
-inline uint32_t entry_by_uid(const Game& game, uint32_t uid) { return game(0x02131E74u, {uid, 0}); }
+inline uint32_t entry_by_uid(const Game& game, uint32_t uid) { return game(code::kEntryByUid, {uid, 0}); }
 void sound(const Game& game, uint32_t number);  // 0: none
 void refresh_team(const Game& game);
 void read_stats(const Game& game, uint32_t entry, int16_t (&stats)[8]);  // the level, then the seven stats
@@ -105,7 +170,7 @@ inline float darkness(int frames, int leaving) {
 
 // In the game's memory, so that savestates and the rewind have it: the end of the area where the screens' overlays are
 // loaded, none of which is there while a page shows. Then a few bytes for the game's routines.
-constexpr uint32_t kKept = 0x02172C00u, kKeptSize = 0xF00u, kScratch = kKept + kKeptSize;
+constexpr uint32_t kKept = per_game(0x0216F400u, 0x02172C00u), kKeptSize = 0xF00u, kScratch = kKept + kKeptSize;
 
 // The first word: which page it is and the version of what it keeps. A savestate with another version of a page opens
 // it afresh, from what the game has.

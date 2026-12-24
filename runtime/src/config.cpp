@@ -155,8 +155,9 @@ fast_forward_speed = 4
 ; (5 to 120) in memory; costs a little processor and up to about 256 MB of memory.
 rewind = true
 rewind_seconds = 30
-; Match difficulty (IE2, French cartridges): normal (the original game), hard or expert (the
-; rival team presses, marks and makes runs, and its players' stats are 10 or 20 % higher).
+; Match difficulty: normal (the original game), hard or expert (the
+; rival team presses, marks, chooses its duels better except in the Japanese IE1, and its stats are
+; 10 or 20 % higher).
 ; Never online (fair play). Shown in the pause menu's General page.
 match_difficulty = normal
 ; Dialogue text speed: game (as in the game), fast (three letters a frame) or instant (a page at
@@ -481,8 +482,8 @@ fast_forward_speed = 4
 ; 256 Mo de mémoire environ.
 rewind = true
 rewind_seconds = 30
-; Difficulté des matchs (IE2, cartouches françaises) : normal (le jeu d'origine), hard (difficile)
-; ou expert (l'équipe adverse presse, marque et fait des appels, et les stats de ses joueurs sont
+; Difficulté des matchs : normal (le jeu d'origine), hard (difficile) ou expert (l'équipe adverse
+; presse, marque, choisit mieux ses actions dans les duels sauf dans IE1 japonais, et ses stats sont
 ; 10 ou 20 % plus hautes). Jamais en ligne (fair-play). Dans la page Général du menu pause.
 match_difficulty = normal
 ; Vitesse du texte des dialogues : game (comme dans le jeu), fast (rapide, trois lettres par image)

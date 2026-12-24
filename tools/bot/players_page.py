@@ -1,9 +1,9 @@
-"""Opens IE2's "Players" screen in the real game, as the cartridge has it and as the page of the window
+"""Opens IE1's or IE2's "Players" screen in the real game, as the cartridge has it and as the page of the window
 (docs/features/NATIVE-SCREENS.md), and takes a picture of each. Needs a game built from your own cartridge.
 
   xvfb-run -a -s "-screen 0 1280x720x24" python3 tools/bot/players_page.py EXE SAV WORKDIR
 
-SAV is a save of French Firestorm; it is copied, never changed. The pictures are in WORKDIR/<ds|page>/shots.
+SAV is a save of the French game that EXE is (ie1 or ie2 in its name); it is copied, never changed. The pictures are in WORKDIR/<ds|page>/shots.
 Exit status: 0 the page opened in the place of the screen, with its sounds, and B goes back to the menu; 1 if not.
 """
 import shutil
@@ -17,7 +17,6 @@ import team_compare as team  # noqa: E402
 
 PLAYERS = (0x71, 0x71)
 FIELD_MENU = (0x83, 0x8D)
-SOUND_ERROR = 0x020FA1EC  # the sound library's last error: a sound the page asks for wrongly is only silent
 
 
 def run(exe: str, sav: str, folder: Path, native: bool) -> tuple:
@@ -36,10 +35,10 @@ def run(exe: str, sav: str, folder: Path, native: bool) -> tuple:
         team.press(g, "A", 150)
         g.run("shot players")
         g.run("w 3")
-        shown = team.scene(g), team.u32(g, team.SCENES + 0x80), team.held(g)
-        g.run(f"poke {SOUND_ERROR:x} 00000000")
+        shown = team.scene(g), team.u32(g, team.GAME.scenes + 0x80), team.held(g)
+        g.run(f"poke {team.GAME.sound_error:x} 00000000")
         team.press(g, "DOWN", 30)
-        error = team.u32(g, SOUND_ERROR)
+        error = team.u32(g, team.GAME.sound_error)
         team.press(g, "B", 200)
         g.run("shot left")
         g.run("w 3")
@@ -51,6 +50,7 @@ def run(exe: str, sav: str, folder: Path, native: bool) -> tuple:
 
 def main() -> int:
     exe, sav, work = sys.argv[1], sys.argv[2], Path(sys.argv[3]).resolve()
+    team.choose_game(exe)
     opened = {}
     for name, native in (("ds", False), ("page", True)):
         scene, screen, held, error, left = run(exe, sav, work / name, native)

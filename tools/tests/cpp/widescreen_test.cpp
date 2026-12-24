@@ -7,10 +7,13 @@
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <string>
 #include <vector>
+
+#include <SDL3/SDL.h>
 
 #include "game.h"
 #include "runtime.h"
@@ -42,9 +45,13 @@ VramView g_test_vram[int(VramArea::Count)];
 
 const VramView& vram_view(VramArea area) { return g_test_vram[int(area)]; }
 
-bool mods_have_hd_textures() { return false; }
-bool mods_hd_texture_exists(const std::string&) { return false; }
-bool mods_hd_texture(const std::string&, std::vector<uint8_t>&) { return false; }
+bool g_test_hd_pack = false;  // a mod with a larger picture (g_mock_png) for every texture
+bool mods_have_hd_textures() { return g_test_hd_pack; }
+bool mods_hd_texture_exists(const std::string&) { return g_test_hd_pack; }
+bool mods_hd_texture(const std::string&, std::vector<uint8_t>& png) {
+    png.assign(1, 0);
+    return g_test_hd_pack;
+}
 
 bool text_hd_drawing() { return false; }
 uint32_t text_tag(const uint8_t*, int) { return 0; }
@@ -1002,6 +1009,37 @@ void test_flipped_sprite_dialogue_edges() {
         gx_cmd(0x41);
     };
 
+    // The same texture twice as large, texel by texel, as tools/hd_textures.py upscale writes it.
+    std::vector<uint8_t> large(256 * 128 * 4);
+    for (int y = 0; y < 128; y++) {
+        for (int x = 0; x < 256; x++) {
+            const size_t off = size_t((y / 2) * 128 + x / 2) * 2u;
+            const uint16_t c = uint16_t(vram[off] | vram[off + 1] << 8);
+            uint8_t* px = &large[size_t(y * 256 + x) * 4];
+            for (int i = 0; i < 3; i++) {
+                const int v = c >> (5 * i) & 31;
+                px[i] = uint8_t(v << 3 | v >> 2);
+            }
+            px[3] = c & 0x8000u ? 255 : 0;
+        }
+    }
+    SDL_Surface picture{256, 128, 256 * 4, large.data()};
+    g_mock_png = &picture;
+#ifdef _WIN32
+    _putenv_s("NTR_HD_TEXTURES_SYNC", "1");
+#else
+    setenv("NTR_HD_TEXTURES_SYNC", "1", 1);
+#endif
+    // The frame's pixels, all rows.
+    auto pixels = [](int scale, int margin) {
+        std::vector<uint16_t> out;
+        for (int y = 0; y < 192 * scale; y++) {
+            const uint16_t* row = gpu3d_hi_row_color(y);
+            out.insert(out.end(), row, row + (256 + 2 * margin) * scale);
+        }
+        return out;
+    };
+
     // 1. Mirrored 4-quadrant IE1/IE2 dialogue box with DS -0.5 flip bias:
     //    cx in [-4096, 0, +4096] -> x_43 in [0, 128, 256];
     //    cy in [-1280, -2688, -4096] -> y in [126, 159, 192].
@@ -1009,16 +1047,28 @@ void test_flipped_sprite_dialogue_edges() {
         for (int margin : {0, kWide1610Margin, kWideMargin, kUltrawideMargin}) {
             gpu3d_set_scale(scale);
             gpu3d_set_widescreen(margin);
-            // Top-left (unflipped): u=[0, 128], v=[0, 33]
-            emit_quad(-4096, -1280, 0, -2688, 0, 0, 128 * 16, 33 * 16, kDialogTex);
-            // Top-right (H-flipped with -0.5 bias): u=[127.5, -0.5], v=[0, 33]
-            emit_quad(0, -1280, 4096, -2688, 128 * 16 - 8, 0, -8, 33 * 16, kDialogTex);
-            // Bottom-left (V-flipped with -0.5 bias): u=[0, 128], v=[32.5, -0.5]
-            emit_quad(-4096, -2688, 0, -4096, 0, 33 * 16 - 8, 128 * 16, -8, kDialogTex);
-            // Bottom-right (HV-flipped with -0.5 bias): u=[127.5, -0.5], v=[32.5, -0.5]
-            emit_quad(0, -2688, 4096, -4096, 128 * 16 - 8, 33 * 16 - 8, -8, -8, kDialogTex);
-            gx_cmd(0x50, 0);
-            gpu3d_frame_start();
+            auto draw_box = [&] {
+                // Top-left (unflipped): u=[0, 128], v=[0, 33]
+                emit_quad(-4096, -1280, 0, -2688, 0, 0, 128 * 16, 33 * 16, kDialogTex);
+                // Top-right (H-flipped with -0.5 bias): u=[127.5, -0.5], v=[0, 33]
+                emit_quad(0, -1280, 4096, -2688, 128 * 16 - 8, 0, -8, 33 * 16, kDialogTex);
+                // Bottom-left (V-flipped with -0.5 bias): u=[0, 128], v=[32.5, -0.5]
+                emit_quad(-4096, -2688, 0, -4096, 0, 33 * 16 - 8, 128 * 16, -8, kDialogTex);
+                // Bottom-right (HV-flipped with -0.5 bias): u=[127.5, -0.5], v=[32.5, -0.5]
+                emit_quad(0, -2688, 4096, -4096, 128 * 16 - 8, 33 * 16 - 8, -8, -8, kDialogTex);
+                gx_cmd(0x50, 0);
+                gpu3d_frame_start();
+            };
+            // With a mod's larger picture (3D resolution 2 and up), the box lands on the same pixels.
+            if (scale > 1) {
+                draw_box();
+                const std::vector<uint16_t> game = pixels(scale, margin);
+                g_test_hd_pack = true;
+                draw_box();
+                expect(pixels(scale, margin) == game, "a dialogue box from an HD texture pack stays in place");
+                g_test_hd_pack = false;
+            }
+            draw_box();
 
             const int left_px = margin * scale;
             // Check top gold row (126), interior (145), mid-box seam (158, 159), and bottom gold row (191).
@@ -1066,6 +1116,24 @@ void test_flipped_sprite_dialogue_edges() {
             expect(row[left_px + 253 * scale + sx] == kGold, "-1/16 flipped sprite nx=253 stays gold");
         }
     }
+
+    // It is the larger picture that a pack draws: with other colours (and one texel of the game's changed, for
+    // it to be another texture) the box changes.
+    gpu3d_set_scale(2);
+    gpu3d_set_widescreen(0);
+    vram[size_t(20 * 128 + 60) * 2u] ^= 1;
+    for (size_t i = 0; i < large.size(); i += 4) large[i] ^= 0xF8;
+    emit_quad(-4096, -1280, 0, -2688, 0, 0, 128 * 16, 33 * 16, kDialogTex);
+    gx_cmd(0x50, 0);
+    gpu3d_frame_start();
+    const std::vector<uint16_t> without = pixels(2, 0);
+    g_test_hd_pack = true;
+    emit_quad(-4096, -1280, 0, -2688, 0, 0, 128 * 16, 33 * 16, kDialogTex);
+    gx_cmd(0x50, 0);
+    gpu3d_frame_start();
+    expect(pixels(2, 0) != without, "an HD texture pack's picture is the one drawn");
+    g_test_hd_pack = false;
+    g_mock_png = nullptr;
 
     // 3. Axis-aligned opaque screen-parallel quad (e.g. grey cutscene veil) with AA enabled:
     //    edges at x_43=0 and x_43=255 must keep exact solid color at 2x/4x (no dark AA vertical fringe),

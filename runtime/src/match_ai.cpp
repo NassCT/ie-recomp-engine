@@ -79,6 +79,61 @@ int match_ai_level() { return g_level; }
 bool match_ai_decisions() { return g_level > 0 && decisions_on(); }
 bool match_ai_decision_log() { return decision_log(); }
 
+// --- The commands of a duel ------------------------------------------------------------------
+// The game picks a technique at random among those the player can use (when its dice say so), else
+// one of the two basic commands at even odds, though one of them is 15 or 20 points stronger.
+// In hard and expert a rival takes the command that wins most often, by the game's own formulas.
+
+bool match_ai_duels() {
+    static const bool on = [] {
+        const char* v = std::getenv("NTR_MATCH_DUELS");  // 0: the game's own choice (measurements)
+        return !(v && v[0] == '0');
+    }();
+    return g_level > 0 && on;
+}
+
+float match_power_beats(const MatchPower& a, const MatchPower& b) {
+    // Both dice are even: the mean, over a's, of the part of b's below it.
+    if (b.range <= 0 && a.range <= 0) return a.low > b.low ? 1.0f : a.low < b.low ? 0.0f : 0.5f;
+    constexpr int kSteps = 64;
+    float sum = 0;
+    for (int i = 0; i < kSteps; i++) {
+        const float v = a.low + a.range * (float(i) + 0.5f) / float(kSteps);
+        sum += b.range > 0 ? std::clamp((v - b.low) / b.range, 0.0f, 1.0f) : v > b.low ? 1.0f : 0.0f;
+    }
+    return sum / float(kSteps);
+}
+
+int match_choose_command(int level, const DuelChoice* commands, int count, int picked, bool decisive,
+                         bool own_area) {
+    if (level <= 0 || count <= 0) return picked;
+    auto value = [&](const DuelChoice& c) {
+        return c.win * (1.0f - std::min(1.0f, own_area ? 3.0f * c.risk : c.risk));
+    };
+    int basic = -1, technique = -1;
+    float technique_value = 0;
+    for (int i = 0; i < count; i++) {
+        const DuelChoice& c = commands[i];
+        if (!c.technique) {
+            if (basic < 0 || value(c) > value(commands[basic])) basic = i;
+            continue;
+        }
+        // Between two techniques that win as often, the cheaper one.
+        const float v = value(c) - 0.1f * c.cost;
+        if (technique < 0 || v > technique_value) {
+            technique = i;
+            technique_value = v;
+        }
+    }
+    if (technique < 0) return basic < 0 ? picked : basic;
+    if (basic < 0) return technique;
+    // A technique has to be worth its TP: what it must add to the chance to win. Where the game's
+    // dice asked for one, any gain is enough.
+    const bool asked = picked >= 0 && picked < count && commands[picked].technique;
+    const float worth = asked ? 0.02f : level >= 2 ? (decisive ? 0.05f : 0.10f) : (decisive ? 0.15f : 0.30f);
+    return value(commands[technique]) - value(commands[basic]) >= worth ? technique : basic;
+}
+
 // The tuning of each level (index 1 hard, 2 expert; 0 is the original game).
 struct MatchTuning {
     int pressers;        // rivals sent onto our ball holder
@@ -183,8 +238,8 @@ namespace {
 constexpr float kUnit = 4096.0f;  // positions are in 1/4096 of a pixel
 
 struct Player {
-    int index = 0;      // in the roster (the ball's holder number)
     int slot = 0;       // 0-15 our team, 16-31 the rivals; 32 and more: the bench
+    int ball_name = 0;  // what the ball calls him when he holds it
     uint32_t order = 0; // where to run (x, y) and the state of the player's order
     float x = 0, y = 0;
     bool rival = false, keeper = false;
@@ -192,8 +247,8 @@ struct Player {
 
 bool in_ram(uint32_t a) { return a >= 0x02000000u && a < 0x023FFF00u; }
 
-// A keeper: IE1 marks him in the roster's flags (a rival keeper is not always slot 16: Shuriken's
-// is slot 26); elsewhere the keepers are slots 0 and 16.
+// A keeper: the game marks him in the roster's flags (not always slot 0 or 16: Shuriken's is slot 26,
+// and our own keeper is any slot once the player moved his team around).
 bool keeper_of(uint32_t entry, int slot) {
 #ifdef NTR_MATCH_KEEPER_FLAG
     (void)slot;
@@ -218,6 +273,14 @@ int slot_of(uint32_t entry) {
 uint32_t place_of(uint32_t entry) { return rd32(entry + NTR_MATCH_ROSTER_POS); }
 uint32_t order_of(uint32_t entry) { return rd32(entry + NTR_MATCH_ROSTER_ORDER); }
 int slot_of(uint32_t entry) { return int16_t(rd16(entry + NTR_MATCH_ROSTER_SLOT)); }
+#endif
+
+// What the ball calls its holder: his slot (our bench sits between the two teams in the roster, so a rival's
+// slot is his index only when that bench is full). IE1 Japan has no slots: his index.
+#ifdef NTR_MATCH_ROSTER_OURS
+int ball_name_of(int index, int) { return index; }
+#else
+int ball_name_of(int, int slot) { return slot; }
 #endif
 
 // The field's length runs between the two goal lines; places sent stay a little inside them
@@ -280,6 +343,34 @@ float dist(float ax, float ay, float bx, float by) { return std::hypot(ax - bx, 
 
 }  // namespace
 
+bool match_open_play() { return in_play(); }
+
+int match_on_field(MatchOnField* out, int room) {
+    int n = 0;
+#ifdef NTR_MATCH_ROSTER_TP
+    const int holder = int32_t(rd32(NTR_MATCH_BALL + NTR_MATCH_BALL_HOLDER));
+    for (int i = 0; i < int(NTR_MATCH_ROSTER_COUNT) && n < room; i++) {
+        const uint32_t e = NTR_MATCH_ROSTER + uint32_t(i) * NTR_MATCH_ROSTER_SIZE;
+        const uint32_t pos = place_of(e);
+        const int slot = slot_of(e);
+        if (!in_ram(pos) || slot < 0 || slot >= 32) continue;  // the bench, an empty entry
+        if (rd32(pos) == 0 && rd32(pos + 4) == 0) continue;      // not on the field
+        MatchOnField& p = out[n++];
+        p.index = i;
+        p.rival = slot >= 16;
+        p.keeper = keeper_of(e, slot);
+        p.holder = ball_name_of(i, slot) == holder;
+        p.x = float(int32_t(rd32(pos))) / kUnit;
+        p.y = float(int32_t(rd32(pos + 4))) / kUnit;
+        p.tp = rd16(e + NTR_MATCH_ROSTER_TP);
+    }
+#else
+    (void)out;
+    (void)room;
+#endif
+    return n;
+}
+
 void match_ai_frame() {
     if (g_level == 0 || !in_play()) return;
     const MatchTuning& t = match_tuning(g_level);
@@ -291,8 +382,8 @@ void match_ai_frame() {
         const int slot = slot_of(e);
         if (!in_ram(pos) || !in_ram(order) || slot < 0 || slot >= 32) continue;
         Player p;
-        p.index = i;
         p.slot = slot;
+        p.ball_name = ball_name_of(i, slot);
         p.order = order;
         p.x = float(int32_t(rd32(pos))) / kUnit;
         p.y = float(int32_t(rd32(pos + 4))) / kUnit;
@@ -315,10 +406,10 @@ void match_ai_frame() {
     const float goal_x = field.goal_x;
     const float ball_x = float(int32_t(rd32(NTR_MATCH_BALL))) / kUnit;
     const float ball_y = float(int32_t(rd32(NTR_MATCH_BALL + 4))) / kUnit;
-    const int holder_index = int32_t(rd32(NTR_MATCH_BALL + NTR_MATCH_BALL_HOLDER));
+    const int holder_name = int32_t(rd32(NTR_MATCH_BALL + NTR_MATCH_BALL_HOLDER));
     const Player* holder = nullptr;
     for (int i = 0; i < n; i++) {
-        if (all[i].index == holder_index) holder = &all[i];
+        if (all[i].ball_name == holder_name) holder = &all[i];
     }
     bool used[NTR_MATCH_ROSTER_COUNT] = {};
     // The free rival field players nearest to (x, y), not used yet.
@@ -450,6 +541,20 @@ bool our_goal(float& y) {
 
 }  // namespace
 
+// Near the goal his team defends (a foul there is a penalty): his keeper tells which one it is.
+bool match_in_own_area(uint32_t entry) {
+    const Spot s = spot_of(entry);
+    if (!s.ok) return false;
+    for (uint32_t i = 0; i < NTR_MATCH_ROSTER_COUNT; i++) {
+        const Spot k = spot_of(NTR_MATCH_ROSTER + i * NTR_MATCH_ROSTER_SIZE);
+        if (!k.ok || !k.keeper || (k.slot >= 16) != (s.slot >= 16)) continue;
+        const Pitch f = pitch();
+        const float line = f.near_half(k.y) ? f.near_y : f.far_y;
+        return std::fabs(s.x - f.goal_x) < 110.0f && std::fabs(s.y - line) < 105.0f;
+    }
+    return false;
+}
+
 int match_shot_decision(uint32_t entry) {
     if (g_level == 0 || !decisions_on()) return -1;
     const Spot s = spot_of(entry);
@@ -538,10 +643,19 @@ void match_stats_after_reset(uint32_t stats) {
 void match_ai_frame() {}
 void match_stats_after_reset(uint32_t) {}
 int match_shot_decision(uint32_t) { return -1; }
+bool match_in_own_area(uint32_t) { return false; }
 int match_pass_receiver_bonus(uint32_t, uint32_t) { return 0; }
 bool match_pass_order(uint32_t, const uint32_t[11], uint8_t[11]) { return false; }
 
 #endif
+
+bool match_ai_duels_supported() {
+#ifdef NTR_MATCH_FN_DUEL_COMMAND
+    return true;
+#else
+    return false;
+#endif
+}
 
 bool match_ai_supported() {
 #ifdef NTR_MATCH_ROSTER

@@ -43,8 +43,8 @@ def header_defines(path: Path) -> dict[str, int]:
 
 # Measured on the French cartridge only, left out of the other IE2 headers on purpose: the play
 # screen's heap object (the other cartridges read it through NTR_MATCH_PLAY_MANAGER_PTR, the heap
-# is not laid out the same) and the match statistics (speedrun_game.cpp: French IE2 for now).
-FR_ONLY = re.compile(r"NTR_MATCH_PLAY_MANAGER|NTR_STATS_\w+")
+# is not laid out the same).
+FR_ONLY = re.compile(r"NTR_MATCH_PLAY_MANAGER")
 
 
 def fr_header_defines() -> dict[str, int]:

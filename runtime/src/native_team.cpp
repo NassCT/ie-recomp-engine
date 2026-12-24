@@ -1,15 +1,21 @@
 // The "Players" page: the places read from the game, the game's library called to put them back, and what the page shows
 // (native_team.h). Its rules are team_rules.h, what it shares with the other pages native_game.h.
 //
-// Addresses: the French cartridges of IE2, found by reading overlay 34 (the list), overlay 86 (the player's sheet) and
-// the character table's routines (overlay 15), then checked on the DS screens. docs/features/NATIVE-SCREENS.md.
+// What each game's screen does was read in its overlays, 34 (the list) and 86 (the sheet) of IE2, 29 and 79 of IE1, and
+// in the character table's routines (overlay 15), then checked on the DS screens. docs/features/NATIVE-SCREENS.md.
 #include <ntr/native_team.h>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <optional>
+#include <sstream>
 
+#include "formations.h"
 #include "native_game.h"
 #include "team_rules.h"
 
@@ -22,9 +28,15 @@ using namespace native;
 namespace {
 
 constexpr uint32_t kPlayers = 0x71;                 // the scene
-constexpr uint32_t kMark = kept_mark(kPlayers, 2);  // the version goes up when team::Page changes
+constexpr uint32_t kMark = kept_mark(kPlayers, 4);  // the version goes up when team::Page changes
 constexpr uint32_t kRosterEntries = game::State::kRosterEntries;
-constexpr uint32_t kLooks = 0x020C45B4u;  // a pointer: the pictures of who stands on the field
+constexpr uint32_t kLooks = per_game(0x020C4C28u, 0x020C45B4u);  // a pointer: the pictures of who stands on the field
+
+constexpr uint32_t kDsSort = per_game(0x531, 0x535);     // from save_data: the DS screen's sort
+constexpr uint32_t kExcluded = per_game(0x90, 0x92);     // who has just left the club
+constexpr uint32_t kLineup = 0x34C;                      // from the tables: the uids of the team's members, one after the other
+
+constexpr uint32_t kTeamInfo = 0x17C;                    // from the tables: the team of the story's matches (team_info)
 
 uint32_t roster() { return at(game::Symbol::roster); }
 uint32_t characters() { return rd32(at(game::Symbol::character_manager)); }  // who stands where
@@ -32,7 +44,7 @@ uint32_t characters() { return rd32(at(game::Symbol::character_manager)); }  // 
 // The story's and the matches' own uses of the screen (choose a player...) keep the cartridge's.
 bool wanted() {
     const uint32_t a = asked();
-    return !rd8(a + 0x70u) && !rd8(a + 0x71u) && !rd8(a + 0x74u) && !rd8(a + 0x7Au);
+    return kIe1 || (!rd8(a + 0x70u) && !rd8(a + 0x71u) && !rd8(a + 0x74u) && !rd8(a + 0x7Au));
 }
 
 // What the sorts, the filters and the search look at (team_rules.h).
@@ -50,6 +62,58 @@ struct {
     uint16_t uid = 0;  // the player it was opened for
 } g_shown;
 
+// The line-ups the player keeps, in a file beside the save: one a line, "number formation uid...", 16 of these.
+struct {
+    std::string path;
+    team::Lineup kept[3];
+    int formation[3] = {};
+    int version = 0;  // goes up when one changes
+    bool readable = true;
+} g_lineups;
+
+std::string lineups_path() {
+    const std::string save = card_save_path();
+    return save.empty() ? std::string() : save + ".lineups.txt";
+}
+
+void read_lineups() {
+    g_lineups.path = lineups_path();
+    g_lineups.readable = true;
+    g_lineups.version++;
+    for (int i = 0; i < 3; i++) g_lineups.kept[i] = {}, g_lineups.formation[i] = 0;
+    if (g_lineups.path.empty()) return;
+    std::ifstream file(fs_path(g_lineups.path));
+    std::error_code error;
+    g_lineups.readable = file || !std::filesystem::exists(fs_path(g_lineups.path), error);
+    for (std::string line; std::getline(file, line);) {
+        std::istringstream in(line);
+        int which = 0, number = 0;
+        if (!(in >> which >> number) || which < 1 || which > 3) continue;
+        team::Lineup read{};
+        for (uint16_t& uid : read)
+            if (!(in >> uid)) uid = 0;
+        g_lineups.kept[which - 1] = read, g_lineups.formation[which - 1] = number;
+    }
+}
+
+bool write_lineups() {
+    if (g_lineups.path.empty() || !g_lineups.readable) return false;  // never over a file that could not be read
+    std::ostringstream out;
+    for (int i = 0; i < 3; i++) {
+        if (team::empty(g_lineups.kept[i])) continue;
+        out << i + 1 << ' ' << g_lineups.formation[i];
+        for (const uint16_t uid : g_lineups.kept[i]) out << ' ' << uid;
+        out << '\n';
+    }
+    const std::filesystem::path path = fs_path(g_lineups.path), fresh = fs_path(g_lineups.path + ".new");
+    std::ofstream file(fresh, std::ios::binary | std::ios::trunc);
+    file << out.str();
+    file.close();
+    std::error_code error;
+    if (file) std::filesystem::rename(fresh, path, error);
+    return file && !error;
+}
+
 void forget() { g_shown = {}; }
 
 team::Page kept() {
@@ -60,8 +124,10 @@ team::Page kept() {
 
 void open_page(const Game& game, team::Page& p) {
     refresh_team(game);
+    read_lineups();
     p = {};
     p.mark = kMark;
+    p.fixed = kIe1;
     uint16_t uids[team::kPlaces] = {};
     int count = 0, team_count = 0;
     for (uint32_t slot = 0; slot < kRosterEntries && count < team::kPlaces; slot++) {
@@ -69,8 +135,8 @@ void open_page(const Game& game, team::Page& p) {
         const uint32_t e = state().roster_place(slot);
         if (!e) continue;
         uint32_t uid = rd16(e + 0x42u);
-        if (const uint32_t usual = game(0x0207071Cu, {tables(), uid})) {  // in another form: the usual one in this list
-            game(0x02083FD4u, {tables(), uid, 0});
+        if (const uint32_t usual = game(code::kUsualForm, {tables(), uid})) {  // in another form: the usual one in this list
+            game(code::kChangeForm, {tables(), uid, 0});
             uid = usual;
             if (p.forms < std::size(p.form)) p.form[p.forms++] = uint16_t(uid);
         }
@@ -78,7 +144,7 @@ void open_page(const Game& game, team::Page& p) {
         team_count += slot < team::kTeamSize;
     }
     for (uint32_t i = 0; i < 2; i++) wr32(kScratch + 4 * i, 0);
-    const int walkers = int(game(0x02079B4Cu, {tables(), 0, kScratch, 4, 0}));
+    const int walkers = int(game(code::kWalkers, {tables(), 0, kScratch, 4, 0}));
     uint16_t walking[4] = {};
     for (uint32_t i = 0; i < 4; i++) walking[i] = rd16(kScratch + 2 * i);
     team::lay_out(p, uids, team_count, count, walking, walkers);
@@ -107,66 +173,87 @@ void open_page(const Game& game, team::Page& p) {
         wr8(asked() + 0x78u, 0);
     }
     g_shown = {};
+    p.formation = uint8_t(rd16(tables() + kTeamInfo + 0x22u));
+    if (const std::optional<team::Formation> f = formation(p.formation)) {
+        const auto spots = team::lay_pitch(*f, team::kArrowBox);
+        for (size_t i = 0; i < spots.size(); i++) p.role[i] = spots[i].role, p.spot_x[i] = int16_t(spots[i].x), p.spot_y[i] = int16_t(spots[i].y);
+    }
     team::arrange(p, info);
     if (!team::in_team(p.place) && !team::chosen(p).uid) p.place = 0;
     team::show_place(p);
     wr8(asked() + 0x75u, 1);
-    wr8(save_data() + 0x535u, 0);  // the cartridge's own sort: none, its screen opens on the usual order
+    wr8(save_data() + kDsSort, 0);  // the cartridge's own sort: none, its screen opens on the usual order
+}
+
+uint16_t keeper(const team::Page& p) {
+    const auto* const who = std::find_if(p.at, p.at + team::kTeamSize, [](const team::Player& at) { return at.uid && at.spot == 1; });
+    return who == p.at + team::kTeamSize ? uint16_t(0) : who->uid;
 }
 
 // Two players have changed places: who keeps the goal, for each of the two.
-void swapped(const Game& game, const team::Page& p) {
+void swapped(const Game& game, const team::Page& before, const team::Page& p) {
+    if (kIe1 && keeper(before) == keeper(p)) return;
     for (const uint8_t place : p.swapped)
         if (const uint32_t e = p.at[place].uid ? entry_by_uid(game, p.at[place].uid) : 0)
-            game(0x0207FBC8u, {tables(), e, p.at[place].spot == 1, 0, 3, 1, 1});
+            game(code::kKeepsGoal, {tables(), e, p.at[place].spot == 1, 0, 3, 1, 1});
+}
+
+// Many have: the same for each one who comes to a spot, or leaves the team.
+void swapped_all(const Game& game, const team::Page& before, const team::Page& p) {
+    if (kIe1 && keeper(before) == keeper(p)) return;
+    for (int i = 0; i < team::kPlaces; i++) {
+        const team::Player &now = p.at[i], &was = before.at[i];
+        if (!now.uid || (now.uid == was.uid && now.spot == was.spot)) continue;
+        if (const uint32_t e = entry_by_uid(game, now.uid)) game(code::kKeepsGoal, {tables(), e, now.spot == 1, 0, 3, 1, 1});
+    }
 }
 
 // A character no longer walks with the hero.
 void walk_away(const Game& game, uint32_t uid, uint32_t character) {
-    game(0x020889FCu, {characters(), character, 1});
-    game(0x0208833Cu, {characters(), character});
-    const uint32_t look = game(0x02089C54u, {rd32(kLooks), uid, 0});
-    game(0x02089FD0u, {rd32(kLooks), look, 1});
-    game(0x0208A1D4u, {rd32(kLooks), 1});
+    game(code::kStopCharacter, {characters(), character, 1});
+    game(code::kRemoveCharacter, {characters(), character});
+    const uint32_t look = game(code::kLookOf, {rd32(kLooks), uid, 0});
+    game(code::kDropLook, {rd32(kLooks), look, 1});
+    game(code::kLooksDone, {rd32(kLooks), 1});
 }
 
 // A character walks with the hero from now on: put on the field, where the hero is, and their pictures loaded.
 void walk_along(const Game& game, uint32_t uid) {
     const uint32_t e = entry_by_uid(game, uid);
     uint32_t outfit = e ? rd16(e + 0x6Eu) : 0;
-    const bool known = game(0x0207BB90u, {tables(), uid, kScratch}) != 0;  // the player's line in the cartridge's list
+    const bool known = (!kIe1 || !e) && game(code::kUnitRead, {tables(), uid, kScratch}) != 0;  // the player's line in the cartridge's list
     if (!known && !e) return;
     const uint32_t usual = rd16(kScratch + 0x50u);
     if (known && (!e || usual == 0x193)) outfit = usual;
     const uint32_t all = characters(), looks = rd32(kLooks);
-    const uint32_t at = game(0x020881A4u, {all, uid, 0, outfit, 0x32});
-    game(0x02088954u, {all, at, 0xFFFFFFFFu});
-    game(0x020875E4u, {game(0x02088394u, {all, at}), 1});
-    const uint32_t trail = game(0x02087A04u, {game(0x02088CE4u, {all}), at});
-    game(0x02088CECu, {kScratch, all, trail});
+    const uint32_t at = game(code::kSpawn, {all, uid, 0, outfit, 0x32});
+    game(code::kFollow, {all, at, 0xFFFFFFFFu});
+    game(code::kShowCharacter, {game(code::kCharacterAt, {all, at}), 1});
+    const uint32_t trail = game(code::kTrailPlace, {game(code::kTrail, {all}), at});
+    game(code::kTrailPosition, {kScratch, all, trail});
     const uint32_t x = rd32(kScratch), y = rd32(kScratch + 4), facing = rd32(kScratch + 8);
-    game(0x020886B0u, {kScratch + 0x10u, all, at, x, 0, y, 0, 1, 1});
-    game(0x02088620u, {all, at, facing & 0xFFFFu});
-    const uint32_t body = game(0x020883ECu, {all, at});
-    game(0x0208A09Cu, {looks, uid, outfit, 0, 0x32});
-    game(0x02089CF0u, {looks, body, uid, 0, outfit, 0, 0x32});
-    game(0x0208A1D4u, {looks, 1});
+    game(code::kPutCharacter, {kScratch + 0x10u, all, at, x, 0, y, 0, 1, 1});
+    game(code::kTurnCharacter, {all, at, facing & 0xFFFFu});
+    const uint32_t body = game(code::kBody, {all, at});
+    game(code::kLoadLook, {looks, uid, outfit, 0, 0x32});
+    game(code::kWearLook, {looks, body, uid, 0, outfit, 0, 0x32});
+    game(code::kLooksDone, {looks, 1});
 }
 
 void exclude(const Game& game, team::Page& p) {
     const uint32_t uid = team::chosen(p).uid;
-    const uint32_t character = game(0x02088578u, {characters(), uid, 0});
-    if (const uint32_t e = entry_by_uid(game, uid))  // their techniques stay known to the club
-        for (uint32_t i = 0; i < 6; i++) game(0x0207180Cu, {tables(), game(0x0208221Cu, {e, i})});
+    const uint32_t character = game(code::kCharacterOf, {characters(), uid, 0});
+    if (const uint32_t e = kIe1 ? 0 : entry_by_uid(game, uid))  // their techniques stay known to the club
+        for (uint32_t i = 0; i < 6; i++) game(code::kKnownTechnique, {tables(), game(code::kTechniqueId, {e, i})});
     if (team::chosen(p).walking) {
-        game(0x0207D68Cu, {tables(), 0, uid});
+        game(code::kForgetWalker, {tables(), 0, uid});
         walk_away(game, uid, character);
     }
-    game(0x0207D740u, {tables(), 0, uid});
-    game(0x0207D5F8u, {tables(), 0, uid, 1});
+    game(code::kForgetMember, {tables(), 0, uid});
+    game(code::kLeaveClub, {tables(), 0, uid, 1});
     for (team::Player& who : p.at)
         if (who.uid == uid) who.uid = who.spot = who.walk = 0;
-    wr16(save_data() + 0x92u, uint16_t(uid));
+    wr16(save_data() + kExcluded, uint16_t(uid));
 }
 
 uint32_t slot_of(uint32_t uid, uint32_t first, uint32_t end) {
@@ -177,19 +264,28 @@ uint32_t slot_of(uint32_t uid, uint32_t first, uint32_t end) {
 
 // The places of the page become the game's: the roster's order, the match's team, the four who walk.
 void commit(const Game& game, const team::Page& p) {
-    const uint32_t hero = game(0x020883A4u, {characters(), 0});
-    const uint32_t stands = game(0x020874CCu, {hero}), facing = rd16(hero + 0x6Au);
+    const uint32_t hero = game(code::kEntity, {characters(), 0});
+    const uint32_t stands = game(code::kEntityPosition, {hero}), facing = rd16(hero + 0x6Au);
     const uint32_t x = rd32(stands), y = rd32(stands + 4), z = rd32(stands + 8);
-    wr8(save_data() + 0x535u, 0);
+    wr8(save_data() + kDsSort, 0);
     for (int i = 0; i < p.walkers; i++) {
         const uint32_t uid = p.start[i];
         if (!uid) continue;
-        game(0x0207D404u, {tables(), 0, uid});
-        walk_away(game, uid, game(0x02088578u, {characters(), uid, 0}));
+        game(code::kRemoveWalker, {tables(), 0, uid});
+        walk_away(game, uid, game(code::kCharacterOf, {characters(), uid, 0}));
     }
-    for (int i = team::kTeamSize - 1; i >= 0; i--) {
+    const int before = int(std::count_if(p.start, p.start + team::kTeamSize, [](uint16_t uid) { return uid != 0; }));
+    // From the last spot, as many as there were players: the cartridge's screen leaves the first spots, which it never changes.
+    // The page may have, and a spot still taken would go to the next free one.
+    const bool moved = std::any_of(p.at, p.at + team::kTeamSize, [&](const team::Player& who) {
+        const uint32_t e = kIe1 && who.uid ? entry_by_uid(game, who.uid) : 0;
+        return e && who.spot != rd8(e + 0xB7u);
+    });
+    for (int i = 0; kIe1 && i < (moved ? team::kTeamSize : before); i++)
+        if (const uint32_t uid = rd16(tables() + kLineup + 2 * uint32_t(team::kTeamSize - 1 - i))) game(code::kRemoveMember, {tables(), 0, uid, 1});
+    for (int i = team::kTeamSize - 1; !kIe1 && i >= 0; i--) {
         if (!p.start[i]) continue;
-        game(0x0207D510u, {tables(), 0, p.start[i], 1});
+        game(code::kRemoveMember, {tables(), 0, p.start[i], 1});
         if (const uint32_t e = entry_by_uid(game, p.start[i])) wr8(e + 0xB7u, 0);
     }
     uint32_t placed = 0;
@@ -197,44 +293,45 @@ void commit(const Game& game, const team::Page& p) {
         if (!p.at[i].uid) continue;
         uint32_t slot = slot_of(p.at[i].uid, 0, team::kTeamSize);
         if (slot == team::kTeamSize) slot = slot_of(p.at[i].uid, 0x20, kRosterEntries);
-        if (slot < kRosterEntries) game(0x02035BCCu, {roster(), slot, placed++});
+        if (slot < kRosterEntries) game(code::kMovePlace, {roster(), slot, placed++});
     }
-    for (int i = team::kTeamSize; i < team::kPlaces; i++) {
+    for (int i = team::kTeamSize; !kIe1 && i < team::kPlaces; i++) {
         if (!p.at[i].uid) continue;
         const uint32_t slot = slot_of(p.at[i].uid, 0x20, kRosterEntries);
-        if (slot < kRosterEntries) game(0x02035BCCu, {roster(), uint32_t(i - team::kTeamSize) + 0x20u, slot});
+        if (slot < kRosterEntries) game(code::kMovePlace, {roster(), uint32_t(i - team::kTeamSize) + 0x20u, slot});
     }
-    for (; placed < team::kTeamSize; placed++) game(0x02035B4Cu, {roster(), placed});
+    for (; !kIe1 && placed < team::kTeamSize; placed++) game(code::kClearPlace, {roster(), placed});
 
-    const uint32_t side = game(0x02132D2Cu, {});
+    const uint32_t side = game(code::kSide, {});
     int members = 0;
     for (int i = 0; i < team::kTeamSize; i++) {
         const team::Player& who = p.at[i];
         if (!who.uid) continue;
         members++;
-        const uint32_t spot = who.spot ? who.spot : game(0x0206F008u, {tables(), side, 1, 1});
-        game(0x0207C870u, {tables(), side, who.uid, spot, spot == 1});
+        const uint32_t spot = who.spot ? who.spot : game(code::kFreeSpot, {tables(), side, 1, 1});
+        game(code::kAddMember, {tables(), kIe1 ? 0 : side, who.uid, spot, !kIe1 && spot == 1});
     }
-    int walkers = int(game(0x02077AD8u, {tables()}));
+    int walkers = int(game(code::kWalkersMost, {tables()}));
     if (walkers <= 0 || walkers >= 5) walkers = 4;
     walkers = std::min(walkers, members);
     for (int i = 0, n = 0; n < walkers; i++) {
         const team::Player& who = p.at[i];
         if (!who.uid) continue;
-        const uint32_t walk = who.walk ? who.walk : game(0x0206EF94u, {tables(), side, 2});
-        game(0x0207CD64u, {tables(), 0, who.uid, uint32_t(++n), 0, 0, walk});
+        const uint32_t walk = who.walk ? who.walk : game(code::kFreeWalk, {tables(), side, 2});
+        game(code::kAddWalker, {tables(), 0, who.uid, uint32_t(++n), 0, 0, walk});
         if (const uint32_t e = entry_by_uid(game, who.uid)) wr8(e + 0xBDu, uint8_t(walk));
         walk_along(game, who.uid);
     }
-    game(0x02084C0Cu, {tables(), 0, 2});
+    game(code::kPlacesDone, {tables(), 0, 2});
 
-    for (int i = 0; i < p.forms; i++) game(0x02083FD4u, {tables(), p.form[i], 0});
-    game(0x02087488u, {hero, x, y, z});
-    game(0x02087558u, {hero, facing});
+    for (int i = 0; i < p.forms; i++) game(code::kChangeForm, {tables(), p.form[i], 0});
+    game(code::kSetEntityPosition, {hero, x, y, z});
+    game(code::kSetEntityFacing, {hero, facing});
+    if (kIe1) return;
     if (rd8(asked() + 0x6Au)) {
-        const uint32_t team = game(0x0206B704u, {tables(), 0});
-        const uint32_t list = game(0x02084D28u, {tables(), 0});
-        if (game(0x02081CC0u, {list, 1}) && rd16(team + 0x2Eu) > 1) game(0x0207DDB8u, {tables(), entry_by_uid(game, 1)});
+        const uint32_t team = game(code::kGetTeam, {tables(), 0});
+        const uint32_t list = game(code::kMemberList, {tables(), 0});
+        if (game(code::kHasMember, {list, 1}) && rd16(team + 0x2Eu) > 1) game(code::kLeadBack, {tables(), entry_by_uid(game, 1)});
     }
     refresh_team(game);
 }
@@ -246,7 +343,7 @@ void close_page(const Game& game, team::Page& p) {
     uint32_t uid = away ? team::chosen(p).uid : 0;
     for (int i = 0; i < p.forms && uid; i++)
         if (p.form[i] == uid) {
-            uid = game(0x02070760u, {tables(), uid});
+            uid = game(code::kOtherForm, {tables(), uid});
             break;
         }
     if (!away) wr8(asked() + 0x75u, 0);
@@ -260,8 +357,8 @@ void close_page(const Game& game, team::Page& p) {
         g_shown = {p.sort, p.reversed, p.position, p.element, p.scroll, {}, team::chosen(p).uid};
         std::copy(std::begin(p.search), std::end(p.search), g_shown.search);
     }
-    if (to == team::Leave::Excluded) game(0x020FEE68u, {});
-    wr32(asked() + 0xC4u, to == team::Leave::Excluded ? 0x83u : rd8(asked() + 0x6Au) ? 0x8Du : 0u);
+    if (to == team::Leave::Excluded) game(code::kLeftField, {});
+    wr32(asked() + 0xC4u, to == team::Leave::Excluded ? 0x83u : kIe1 || rd8(asked() + 0x6Au) ? 0x8Du : 0u);
     commit(game, p);
     p.mark = 0;
     store_kept(p);
@@ -278,8 +375,22 @@ void step(const Game& game, team::Page& p, const PageInput& in) {
     }
     if (p.moved) --p.moved;
     if (p.frames < kFadeFrames) return;
+    const team::Page was = p;
     team::Result r = in.area >= 0 ? team::click(p, in.area, info) : team::press(p, in.pressed, in.repeated, info);
-    if (r.swapped) swapped(game, p);
+    if (r.swapped) swapped(game, was, p);
+    if (r.keep >= 0) {
+        g_lineups.kept[r.keep] = team::lineup_of(p), g_lineups.formation[r.keep] = p.formation, g_lineups.version++;
+        if (!write_lineups()) r.sound = team::Sound::No;
+    }
+    if (r.use >= 0) {
+        const team::Page before = p;
+        if (r.use >= kTeamKept && r.use < kTeamUndo && team::empty(g_lineups.kept[r.use - kTeamKept])) {
+            r.sound = team::Sound::No;  // nothing kept there yet: X keeps the team
+        } else {
+            r.sound = team::use_lineup(p, r.use, g_lineups.kept, info).sound;
+            swapped_all(game, before, p);
+        }
+    }
     if (r.leave != team::Leave::No && r.leave != team::Leave::Menu && rd8(asked() + 0x69u)) r = {team::Sound::No};
     sound(game, uint32_t(r.sound));
     if (r.leave == team::Leave::No) return;
@@ -292,6 +403,7 @@ void step(const Game& game, team::Page& p, const PageInput& in) {
 void frame(const Game& game, const PageInput& in) {
     team::Page p = kept();
     if (p.mark != kMark) open_page(game, p);
+    else if (g_lineups.path != lineups_path()) read_lineups();  // the page came with a savestate
     step(game, p, in);
     store_kept(p);
     if (p.mark == kMark) ask_levels(game, state().roster_entry(team::chosen(p).uid));
@@ -305,11 +417,26 @@ void off(const Game& game) {
 
 const Page native::kTeamPage = {kPlayers, wanted, frame, forget, off};
 
+// The page with the panel's line-up in place: worked out once, not for every picture.
+int try_on(team::Page& p) {
+    static struct {
+        team::Page from, to;
+        int line = -1, version = 0, missing = 0;
+    } last;
+    if (last.line != p.line || last.version != g_lineups.version || std::memcmp(last.from.at, p.at, sizeof p.at) || std::memcmp(last.from.undo, p.undo, sizeof p.undo) ||
+        std::memcmp(last.from.role, p.role, sizeof p.role)) {
+        last.from = last.to = p, last.line = p.line, last.version = g_lineups.version;
+        last.missing = team::try_lineup(last.to, p.line, g_lineups.kept, info);
+    }
+    std::copy(std::begin(last.to.at), std::end(last.to.at), p.at);
+    return last.missing;
+}
+
 bool native_team_view(TeamView& v) {
     if (!page_shown(kPlayers)) return false;
     v = {};
     v.dark = 1;
-    const team::Page p = kept();
+    team::Page p = kept();
     if (p.mark != kMark) return true;  // opening, or closed: the game's next screen comes from black too
     v.ready = true;
     v.dark = darkness(p.frames, p.leaving);
@@ -321,8 +448,74 @@ bool native_team_view(TeamView& v) {
     v.yes = p.yes != 0;
     v.sort = p.sort, v.position = p.position, v.element_shown = p.element, v.reversed = p.reversed != 0;
     v.search = team::search_text(p);
+    const team::Page real = p;
+    if (v.mode == TeamMode::Lineups) {
+        for (int i = 0; i < kTeamLineups; i++) v.lineups[i].on = i < kTeamKept;
+        for (int i = 0; i < 3; i++) {
+            v.lineups[kTeamKept + i].on = !team::empty(g_lineups.kept[i]);
+            if (const std::optional<team::Formation> f = formation(g_lineups.formation[i])) v.lineups[kTeamKept + i].formation = f->name;
+        }
+        v.lineups[kTeamUndo].on = std::any_of(std::begin(p.undo), std::end(p.undo), [](uint16_t uid) { return uid != 0; });
+        v.missing = try_on(p);
+    }
+    const team::Lineup lineup = team::lineup_of(real);
     v.can_exclude = team::can_exclude(p);
     v.can_move = team::can_carry(p, p.place);
+    v.can_walk = team::can_walk(p);
+    for (int i = 0; i < p.walkers; i++) {
+        v.can_replace[i] = team::can_replace(p, i);
+        if (const std::optional<game::Person> who = p.at[i].uid ? state().person(state().roster_entry(p.at[i].uid)) : std::nullopt)
+            v.walkers[i] = letters_at(who->nickname_at, 16);
+    }
+    const std::array<int8_t, team::kTeamSize> slots = team::slots(p);
+    std::copy(slots.begin(), slots.end(), v.slot);
+    v.formation = p.formation;
+    v.team_name = letters_at(tables() + kTeamInfo, 32);
+    if (const std::optional<team::Formation> f = formation(p.formation)) {
+        v.formation_name = f->name;
+        std::copy(f->role.begin(), f->role.end(), v.role), std::copy(f->x.begin(), f->x.end(), v.across), std::copy(f->y.begin(), f->y.end(), v.back);
+    }
+    // What the team wins or loses when the carried player goes there.
+    const int carried_slot = v.carried >= 0 ? team::position_of(p, v.carried) : -1;
+    auto role_at = [&](int slot) { return slot >= 0 && slot < kTeamEleven ? int(p.role[slot]) : 0; };
+    std::array<int8_t, team::kPlaces> position;  // of who is there, looked for once
+    position.fill(-1);
+    auto rated = [&](int place, int role) {
+        int8_t& known = position[size_t(place)];
+        if (known < 0) {
+            const std::optional<game::Person> who = p.at[place].uid ? state().person(state().roster_entry(p.at[place].uid)) : std::nullopt;
+            known = who ? int8_t(who->position) : int8_t(0);
+        }
+        return p.at[place].uid ? team::fitness(p.at[place], known, role, kTeamBalanced) : 0.0f;
+    };
+    auto gain = [&](int place, TeamPlayer& out) {
+        if (v.carried < 0 || place == v.carried || out.refuses || !out.uid) return;
+        const int there = role_at(team::position_of(p, place)), here = role_at(carried_slot);
+        if (!there && !here) return;
+        out.rated = true;
+        out.gain = int(std::lround(rated(v.carried, there) - rated(place, there) + rated(place, here) - rated(v.carried, here)));
+    };
+    auto strengths = [&](int (&out)[3], int from, int to) {
+        const std::array<int8_t, team::kTeamSize> slots = team::slots(p);
+        float sum[3] = {};
+        int count[3] = {};
+        for (int i = 0; i < kTeamEleven; i++) {
+            int place = slots[size_t(i)];
+            if (from >= 0) place = place == from ? to : place == to ? from : place;
+            if (place < 0 || !p.at[place].uid || !p.role[i]) continue;
+            const int line = std::max(0, p.role[i] - 2);  // the goalkeeper defends
+            sum[line] += rated(place, p.role[i]), count[line]++;
+        }
+        for (int i = 0; i < 3; i++) out[i] = count[i] ? int(std::lround(sum[i] / float(count[i]))) : 0;
+    };
+    strengths(v.strength, -1, -1);
+    const bool over = v.carried >= 0 && team::can_swap(p, v.carried, p.place);
+    strengths(v.strength_after, over ? v.carried : -1, over ? p.place : -1);
+    if (v.mode == TeamMode::Lineups) {  // p is the team tried on: before it, the real one
+        std::copy(std::begin(real.at), std::end(real.at), p.at), position.fill(-1);
+        strengths(v.strength, -1, -1);
+        try_on(p), position.fill(-1);
+    }
     if (p.moved) v.swapped[0] = p.swapped[0], v.swapped[1] = p.swapped[1], v.fresh = float(p.moved) / team::kSwapFrames;
     for (int i = team::kTeamSize; i < team::kPlaces; i++) v.reserve += p.at[i].uid != 0;
     v.found = p.shown, v.scroll = p.scroll, v.rows = team::rows(p);
@@ -340,8 +533,9 @@ bool native_team_view(TeamView& v) {
         out.captain = who.captain != 0;
         out.walking = who.walking != 0;
         out.key = (who.flags & team::kStory) != 0;
-        out.locked = !team::can_carry(p, place);
+        out.locked = !team::can_leave(p, place) && (team::in_team(place) || !p.fixed);
         out.refuses = v.carried >= 0 && place != v.carried && !team::can_swap(p, v.carried, place);
+        gain(place, out);
         if (!team::in_team(place) && p.sort >= kTeamByFp)
             out.value = p.sort == kTeamByFp ? person->fp_max : p.sort == kTeamByTp ? person->tp_max : who.stats[1 + p.sort - kTeamByStat];
         unpacked += native_portrait(person->entry, PageTeam::Ours, out, unpacked < 3);
@@ -351,6 +545,8 @@ bool native_team_view(TeamView& v) {
         show(i, v.team[i]);
         if (!v.team[i].uid) v.team[i].refuses = v.carried >= 0 && !team::can_swap(p, v.carried, i);
     }
+    for (int i = 0; i < kTeamPlayers && v.mode == TeamMode::Lineups; i++)
+        if (const int place = slots[size_t(i)]; place >= 0 && v.team[place].uid) v.team[place].arriving = i < kTeamEleven ? lineup[size_t(i)] != p.at[place].uid : std::find(lineup.begin() + kTeamEleven, lineup.end(), p.at[place].uid) == lineup.end();
     for (int i = 0; i < kTeamShown; i++) {
         const int at = p.scroll * kTeamColumns + i;
         if (at >= p.shown) break;
@@ -367,6 +563,11 @@ bool native_team_view(TeamView& v) {
             const team::Player& other = p.at[v.carried];
             v.compared = true;
             for (int i = 0; i < 7; i++) v.other[i] = other.stats[i + 1];
+            show(v.carried, v.carried_player);
+            TeamView sheet;
+            read_sheet(state().roster_entry(other.uid), sheet);
+            v.other_fp = sheet.fp_max, v.other_tp = sheet.tp_max;
+            v.other_techniques = std::move(sheet.techniques);
         }
     }
     return true;

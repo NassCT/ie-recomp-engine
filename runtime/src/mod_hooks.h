@@ -52,6 +52,10 @@ void reset();
 // routine itself).
 void call_original(IeHookCall* call);
 
+// A word the runtime's own hooks keep from before the routine to after it (0 at first). It is on the call's
+// stack, which a savestate keeps.
+uint32_t& memo(IeHookCall* call);
+
 // The dispatcher installed for NTR_HOOK_GATE (dispatch.cpp's mod_hook_dispatch).
 void dispatch(Cpu& c, uint32_t slot, GuestFn inner);
 
