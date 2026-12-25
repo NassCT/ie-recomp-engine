@@ -403,6 +403,69 @@ void test_clock() {
         while (c.keep(now, kDsFrameNs)) now += kDsFrameNs;
         CHECK(c.rest_ns() == SmoothClock::kFirstRestNs);
     }
+    // No limit: the game keeps its pace whatever a picture takes, each picture is later than the one before, and
+    // there are as many as fit.
+    for (const double picture_ms : {0.2, 1.0, 3.0, 12.0}) {
+        SmoothClock c;
+        c.configure(0, kDsFrameNs, 0);
+        std::mt19937 random(7);
+        uint64_t now = 0, runs = 0, pictures = 0;
+        double latest = -1;
+        const uint64_t frame = 4000000;
+        const auto take = [&](double ms) { now += uint64_t(ms * 1e6 * (0.8 + 0.4 * double(random() % 1000) / 1000)); };
+        SmoothClock::Next next = c.next();
+        while (now < 20 * SmoothClock::kSecondNs) {
+            now += c.wait_ns(now);
+            c.started(now);
+            runs++;
+            now += frame;
+            if (next.what == SmoothClock::Next::RunUnseen) {
+                next = c.unseen(now);
+                continue;
+            }
+            do {
+                const double at = double(runs - 1) + next.offset;
+                if (next.offset < 0 || next.offset > 1 || at < latest - 1e-9) std::printf("%.1f ms: %.4f after %.4f\n", picture_ms, at, latest), g_failed++;
+                latest = at;
+                pictures++;
+                take(next.what == SmoothClock::Next::Run ? 0.3 : picture_ms);
+                next = c.shown(now, 0);
+                if (next.what == SmoothClock::Next::Between && pictures % 50 == 0) next = c.still();  // nothing more moves
+            } while (next.what == SmoothClock::Next::Between);
+            CHECK(c.keep(now, frame));
+        }
+        const double fps = double(pictures) / 20, fit = kDsFrameHz * std::max(1.0, (1e3 / kDsFrameHz - 4.3) / picture_ms);
+        if (!near(double(runs) / 20, kDsFrameHz, 0.1) || fps < 0.75 * fit || fps > 1.1 * fit + kDsFrameHz)
+            std::printf("%.1f ms: %.2f frames/s, %.0f pictures/s of about %.0f\n", picture_ms, double(runs) / 20, fps, fit), g_failed++;
+    }
+    // No limit: after one hitch the pictures in between come back; very short ones still move on.
+    for (const double picture_ns : {1e6, 5e4}) {
+        SmoothClock c;
+        c.configure(0, kDsFrameNs, 0);
+        uint64_t now = 0;
+        int second[4] = {};
+        double at = -1;
+        SmoothClock::Next next = c.next();
+        for (int frame = 0; frame < 240; frame++) {
+            now += c.wait_ns(now);
+            c.started(now);
+            now += 3000000;
+            if (next.what == SmoothClock::Next::RunUnseen) {
+                next = c.unseen(now);
+                continue;
+            }
+            next = c.shown(now, 0);
+            while (next.what == SmoothClock::Next::Between) {
+                if (next.offset < 1 && !(next.offset > at + 0.01)) std::printf("%.4f after %.4f\n", next.offset, at), g_failed++;
+                at = next.offset;
+                now += uint64_t(frame == 60 && !second[1] ? 15e6 : picture_ns);
+                second[frame / 60]++;
+                next = c.shown(now, 0);
+            }
+            at = -1;
+        }
+        if (second[1] < 0.8 * second[0] || second[3] < 0.95 * second[0]) std::printf("%d %d %d %d\n", second[0], second[1], second[2], second[3]), g_failed++;
+    }
     {  // where the first picture of the next frame falls is known a frame before
         SmoothClock c;
         c.configure(0, kDsFrameNs, 144);

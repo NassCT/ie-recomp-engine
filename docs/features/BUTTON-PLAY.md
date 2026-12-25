@@ -42,7 +42,7 @@ In a match a yellow arrow marks the player the buttons move.
 | | L or R held (2 s) | the burning phase (« Frénésie »), as on a DS | the game's own |
 | Set piece (kick-off, corner, free kick) | A | the kick, to the teammate in the direction held; nobody that way: to the one A alone gives | the game's kick routine |
 | Duel, shot choice, defensive choice, techniques | D-pad, A | a yellow cursor on the commands; A takes it | the game's own routine |
-| | B / X | back / the techniques, when the screen has them | the game's own routine |
+| | B / X | back (also from the techniques to the first commands) / the techniques, when the screen has them | the game's own routine |
 | **Penalty**, in the match and the shoot-out, for the shooter and the keeper | D-pad, A | the cursor on the goal's five cells, lit by the game itself; A takes the cell | the game's own routine |
 | Order of the shoot-out's shooters | D-pad, A | (the game answers the buttons there) | the game's own |
 | A line of text over the field (« Tir adverse! Que faire? ») | A | goes on | the game's own routine |

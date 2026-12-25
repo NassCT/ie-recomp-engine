@@ -181,7 +181,7 @@ MODS IN USE	MODS ACTIVOS
 Options	Opciones
 %d options	%d opciones
 No mod in use has options. Mods are added and turned on in the launcher.	Ningún mod activo tiene opciones. Los mods se añaden y activan en el lanzador.
-Nothing saved here yet	Todavía no hay nada guardado aquí
+Nothing saved here yet	Todavía no hay nada aquí
 During the game: 	Durante la partida: 
 saves	guarda
 loads (the yellow slot).	carga (la ranura amarilla).
@@ -1287,7 +1287,6 @@ The edges need Direct3D 12 or Vulkan (Renderer, below).	Los contornos necesitan 
 The textures need a 3D resolution above DS original.	Las texturas necesitan una resolución 3D mayor que la original de la DS.
 3D smoothing	Suavizado del 3D
 Pictures per second	Imágenes por segundo
-Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. 30 at most: for tools such as Lossless Scaling.	Fluido: el 3D sigue tu pantalla (60, 120, 144 Hz) en vez de moverse 30 veces por segundo. Máximo 30: para herramientas como Lossless Scaling.
 Smooth	Fluido
 30 at most	Máximo 30
 Turn the sound back on	Volver a activar el sonido
@@ -1306,3 +1305,5 @@ Camera zoom	Zoom de cámara
 Pulls the camera back in the towns to show more of the place. 100 is the game's own view. Seen once this menu is closed.	Aleja la cámara en las ciudades para mostrar más del lugar; 100 es la vista del juego. Se ve al cerrar este menú.
 Second window	Segunda ventana
 Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	Abre la pantalla inferior en una ventana independiente que puedes mover a otro monitor; al cerrarla se vuelve a una sola ventana.
+Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. Unlimited: as many pictures as your PC makes, which works harder. 30 at most: for tools such as Lossless Scaling.	Fluido: el 3D sigue tu pantalla (60, 120, 144 Hz) en vez de moverse 30 veces por segundo. Sin límite: todas las imágenes que tu PC pueda hacer, y trabaja más. Máximo 30: para herramientas como Lossless Scaling.
+Unlimited	Sin límite

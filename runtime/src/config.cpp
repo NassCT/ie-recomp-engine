@@ -120,7 +120,9 @@ vsync = auto
 ; Presentation frame rate cap: 60 (default, every DS frame) or 30 (every second frame, paced
 ; cleanly at 30 frames/s while the game, its sound and its controls keep running at full 60 Hz
 ; DS speed). Useful with frame generation tools (such as Lossless Scaling) to double 30 to
-; 60 fps without slowing down gameplay; disables interpolate_3d while active.
+; 60 fps without slowing down gameplay; disables interpolate_3d while active. unlimited: with
+; interpolate_3d, as many pictures in between as the PC makes, without vsync, on any display (not
+; with second_window); the game keeps its speed, and the PC works as hard as it can.
 fps_cap = 60
 ; What the game's text is written in: ds (the DS's pixels) or modern (another
 ; font, not the game's, at the window's resolution).
@@ -451,7 +453,9 @@ vsync = auto
 ; image sur deux, au rythme régulier de 30 images/s tandis que le jeu, le son et les commandes
 ; restent à la vitesse complète de 60 Hz de la DS). Utile avec les outils de génération d'images
 ; (comme Lossless Scaling) pour doubler de 30 à 60 i/s sans ralentir le jeu ; désactive
-; interpolate_3d tant qu'elle est active.
+; interpolate_3d tant qu'elle est active. unlimited : avec interpolate_3d, autant d'images
+; intermédiaires que le PC en fait, sans vsync, sur n'importe quel écran (pas avec
+; second_window) ; le jeu garde sa vitesse, et le PC travaille autant qu'il peut.
 fps_cap = 60
 ; L'écriture du jeu : ds (les pixels de la DS) ou modern (une autre
 ; police, qui n'est pas celle du jeu, à la résolution de la fenêtre).

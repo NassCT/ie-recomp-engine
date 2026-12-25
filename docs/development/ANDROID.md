@@ -171,6 +171,30 @@ printf '[video]\nlayout = phone\n[touch]\ncontrols = on\n' > /tmp/phone.ini
 NTR_CONFIG=/tmp/phone.ini NTR_WINDOW_SIZE=405x900 build/cmake-rel-ie2fr/game/ie2
 ```
 
+## Compiling a game on the phone (decision 0015, in progress)
+
+The goal: the phone prepares the game from the player's cartridge file, without a PC. What the
+phone will run is developed and tested here on a PC first. Nothing of this has run on a phone yet.
+
+- `ntr-recomp --emit-c [--routines-per-file <n>] <manifest.tsv> <output dir>` writes the game in C
+  instead of C++ (`<module>_<n>.c`, `registry.c`). The translation is the same text, rewritten by
+  `recompiler/src/to_c.cpp`: the phone's compiler needs no C++ library, and not even a C one,
+  since the only header is `runtime/include/ntr/guest_c.h`. That header calls the runtime by its
+  C++ symbols, so the runtime does not change and does not know which language the game was
+  written in. A file declares only what it calls and holds 100 routines (400 in C++).
+- `ntr-recomp extract` reads the cartridge file piece by piece: 15 MiB of memory for a 256 MiB
+  file, where it used to load all of it.
+- To build a game for the PC from the C code, point CMake at that folder:
+  `-DNTR_GENERATED_DIR=<output dir>`.
+
+Measured on IE1 (14 101 routines, clang 18 for x86-64, `-O1 -fPIC`, four files at once): the C
+code takes as much processor time as the C++ code (about 300 s), because nearly all of it goes
+into optimising; the largest compiler process takes 140 MiB instead of 242, mostly thanks to the
+smaller files. For Android's arm64 target the C code takes 229 s, and 187 MiB at most.
+
+Tests: `tools/tests/test_recomp_c.py` (same behaviour as the C++ code on random routines, same
+layouts, native hooks), `test_recomp_diff.py` (C and C++ against the interpreter).
+
 ## Automated tests (runnable on Linux without an Android SDK)
 
 - `tools/tests/test_android.py`:

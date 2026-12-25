@@ -188,6 +188,8 @@ int g_selected = -1;     // the player the buttons move (his slot), -1: the modu
 int g_chase = 0;         // frames left of "go for the ball"
 int g_still = 0;         // frames nobody has moved: a set piece waits for its kick (in play somebody always moves)
 int64_t g_last_places = 0;
+uint32_t g_first_key = 0, g_first_state = 0;  // a duel's first page (its areas): on the others B goes back, as X does
+uint64_t g_first_until = 0;                    // until then its areas are still being laid out, unless one is taken
 bool g_marker = false;
 // The delay of a run: the frame the direction was pressed, the player, his last place (logged once
 // he moves that way, for the measures of docs/features/BUTTON-PLAY.md).
@@ -200,6 +202,8 @@ int g_marker_x = 0, g_marker_y = 0;
 // is written again every frame; the others wait (a few frames) for the next update.
 ButtonAct g_act;
 uint64_t g_act_frame = 0;
+uint64_t g_updated = 0;               // the last update of a screen of the match
+constexpr uint64_t kStoppedFrames = 8;  // without one: « Quitter ? » (Start) is over the match, with its own keys
 // The penalty cell under the cursor, for the game to light; the fields it replaces meanwhile.
 uint32_t g_aim = 0, g_pressed[3] = {};
 uint64_t g_aim_frame = 0;
@@ -605,6 +609,7 @@ int script_buttons_before(IeHookCall* call, void*) {
 // Before the update of a screen of the match: the action the buttons asked for, unless a dialogue
 // has the screen (as the game's own touch handlers check).
 int update_before(IeHookCall* call, void*) {
+    g_updated = g_frame;
     if (g_act.kind == ButtonAct::None) return IE_HOOK_CONTINUE;
     const uint32_t play = call->args[0];
     const ButtonAct a = g_act;
@@ -806,6 +811,9 @@ bool choose(uint16_t pressed, bool aimed, double dx, double dy, uint32_t play) {
     if (n == 0) return match && button_play_taking();  // between two pages of the display's choice: nothing else to press
     const Area* techniques = match ? find_area(list, n, kAreaTechniques) : nullptr;
     const Area* back = match ? find_area(list, n, kAreaBack) : nullptr;
+    if (techniques && !g_first_key) g_first_state = state, g_first_until = g_frame + 10;
+    if (techniques && g_frame < g_first_until) g_first_key = key;
+    if (techniques && !back && key != g_first_key) back = techniques;  // the game's own arrow back is the same button
     // At the placement, « Début »: a small match has « Fuite » (kAreaFlee) before it.
     const Area* ok = find_area(list, n, match ? kAreaOk : kAreaGo);
     // After a goal: back to the match first, though the game lists the replay above it.
@@ -845,13 +853,14 @@ bool choose(uint16_t pressed, bool aimed, double dx, double dy, uint32_t play) {
     g_cursor_area = *chosen;
     g_cursor = !cells;  // a cell is lit by the game itself
     g_has_back = back != nullptr;
-    g_has_techniques = techniques != nullptr;
+    g_has_techniques = techniques != nullptr && techniques != back;
     const Area* take = pressed & kA   ? chosen
                        : pressed & kB ? back
                        : pressed & kX ? techniques
                        : match && (pressed & kY) ? find_area(list, n, kAreaGoalReplay)
                                                  : nullptr;
     if (take) {
+        g_first_until = 0;
         if (cells) act(ButtonAct::Cell, take->id);
         else act(ButtonAct::Press, take->cx(), take->cy());
         if (take == techniques) g_choices_key = 0;
@@ -870,6 +879,7 @@ void match_input(uint16_t& buttons, uint16_t pressed, float sx, float sy, uint32
     read_field(f);
     const uint32_t state = rd32(play + 8);
     g_play_state = state;
+    if (state != g_first_state) g_first_key = 0;
     g_open_play = state == kStatePlay && rd32(play) == at(kFrench.play_class);
     g_holding = ours(f, f.holder);
     // Our player with the ball, or about to get it: the game takes his next kick before the ball is there.
@@ -1055,6 +1065,7 @@ void button_play_stop() {
     g_aim = 0;
     g_selected = g_placed = -1;
     g_last_buttons = 0;
+    g_first_key = 0;
 }
 
 bool button_play_input(uint16_t& buttons, bool touching, float stick_x, float stick_y) {
@@ -1074,8 +1085,12 @@ bool button_play_input(uint16_t& buttons, bool touching, float stick_x, float st
     }
     uint32_t obj;
     if ((obj = screen_of(kFrench.play_class, 1)) != 0 || (obj = screen_of(kFrench.shootout_class, 1)) != 0) {
-        g_screen = Screen::Play;
         g_move = {};
+        if (rd32(obj) == at(kFrench.play_class) && g_frame - g_updated > kStoppedFrames) {
+            g_act = {};
+            return false;
+        }
+        g_screen = Screen::Play;
         match_input(buttons, pressed, stick_x, stick_y, obj);
         return buttons != before;
     }
@@ -1297,6 +1312,8 @@ void button_play_take(int area) {
     g_want_state = g_play_state;
     g_want_until = g_frame + 60;
     g_want_rest = 0;
+    g_first_until = 0;
+    if (!area) g_first_key = 0;  // a state was loaded: its page is not the one before
 }
 
 bool button_play_taking() { return g_want != 0 && g_play_state == g_want_state && g_frame <= g_want_until; }
@@ -1401,13 +1418,16 @@ bool button_play_cursor(int& x, int& y, int& w, int& h) {
 
 bool button_play_commands(int& x0, int& y0, int& x1, int& y1) {
     const uint32_t play = screen_of(kFrench.play_class, 1);
-    if (!play || rd32(play + 8) == kStatePlay) return false;
+    // The placement and the time-out: « Fuite », « Début » or « Continuer », « Menu ».
+    const bool place = !play && (screen_of(kFrench.place_class, kFrench.place_overlay) || screen_of(kFrench.timeout_class, kFrench.timeout_overlay));
+    if (!place && (!play || rd32(play + 8) == kStatePlay)) return false;
     Area all[kMaxAreas];
     const int count = read_areas(all);
     x0 = 256, y0 = 192, x1 = y1 = 0;
     for (int i = 0; i < count; i++) {
         const Area& a = all[i];
-        if (a.id == 1 || a.id == kAreaTimeout || a.id == kAreaShoot || (a.id >= kCellFirst && a.id <= kCellLast)) continue;
+        if (place ? a.id < kAreaGo || a.id > kAreaFlee
+                  : a.id == 1 || a.id == kAreaTimeout || a.id == kAreaShoot || (a.id >= kCellFirst && a.id <= kCellLast)) continue;
         x0 = std::min(x0, std::max(a.x0, 0));
         y0 = std::min(y0, std::max(a.y0, 0));
         x1 = std::max(x1, std::min(a.x1, 255) + 1);

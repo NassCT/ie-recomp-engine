@@ -356,6 +356,7 @@ class PauseMenuNavCppTest(unittest.TestCase):
             lib_dir = sdl_prefix / "lib"
             cmd = [compiler, "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror",
                    "-I", str(root / "runtime" / "include"), "-I", str(sdl_prefix / "include"),
+                   "-isystem", str(build / "_deps" / "imgui-src"),
                    str(root / "tools" / "tests" / "cpp" / "pause_menu_nav_test.cpp"),
                    str(build / "runtime" / "libntr-ui.a"), str(build / "runtime" / "libntr-common.a"),
                    "-L", str(lib_dir), f"-Wl,-rpath,{lib_dir}", "-lSDL3", "-o", str(exe)]
@@ -366,6 +367,24 @@ class PauseMenuNavCppTest(unittest.TestCase):
                                  capture_output=True, text=True, timeout=180)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertIn("ok", run.stdout)
+
+
+class TextLinesTest(unittest.TestCase):
+    """The lines of the menus' texts (runtime/ui/text_lines.h): French signs, Japanese without spaces."""
+
+    def test_lines(self):
+        root = Path(__file__).resolve().parents[2]
+        compiler = next((c for c in ("c++", "g++", "clang++") if shutil.which(c)), None)
+        if not compiler:
+            self.skipTest("no C++ compiler")
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "text_lines_test.exe"
+            res = subprocess.run([compiler, "-std=c++20", "-Wall", "-Wextra", "-Werror", "-I", str(root / "runtime" / "ui"),
+                                  str(root / "tools" / "tests" / "cpp" / "text_lines_test.cpp"), "-o", str(exe)],
+                                 capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 
 class DsControlsDiagramTest(unittest.TestCase):

@@ -58,13 +58,30 @@ uint32_t parse_u32(const std::string& text, const std::string& ctx) {
     }
 }
 
-Bytes read_file(const fs::path& p) {
-    std::ifstream in(p, std::ios::binary);
-    if (!in) fail("cannot read " + path_utf8(p));
-    Bytes data(std::istreambuf_iterator<char>(in), {});
-    if (in.bad()) fail("cannot read " + path_utf8(p));
-    return data;
-}
+// A cartridge image, read piece by piece: the code is a few MB of an image of 64 to 256 MB,
+// which must not all be in memory on a phone.
+class Rom {
+public:
+    explicit Rom(const fs::path& path) : name_(path_utf8(path)), in_(path, std::ios::binary | std::ios::ate) {
+        const std::streamoff end = in_ ? static_cast<std::streamoff>(in_.tellg()) : -1;
+        if (end < 0) fail("cannot read " + name_);
+        size_ = static_cast<uint64_t>(end);
+    }
+    uint64_t size() const { return size_; }
+    Bytes read(uint32_t at, uint32_t size) {
+        if (at > size_ || size > size_ - at) fail("region " + hex(at) + " is outside the image");
+        Bytes data(size);
+        in_.seekg(static_cast<std::streamoff>(at));
+        in_.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(size));
+        if (!in_) fail("cannot read " + name_);
+        return data;
+    }
+
+private:
+    std::string name_;
+    std::ifstream in_;
+    uint64_t size_ = 0;
+};
 
 void write_file(const fs::path& p, const uint8_t* data, size_t size) {
     if (!p.parent_path().empty()) fs::create_directories(p.parent_path());
@@ -425,14 +442,15 @@ void retarget_calls(const Variants& v, const std::string& module, uint32_t base,
 
 void extract_cartridge(const fs::path& rom_path, const fs::path& out, const fs::path& dsprot_path,
                        const fs::path& variants_path) {
-    const Bytes rom = read_file(rom_path);
+    Rom rom(rom_path);
     if (rom.size() < 0x200) fail(path_utf8(rom_path) + " is too small for a DS cartridge");
+    const Bytes header = rom.read(0, 0x200);
     DsProt dsprot = load_dsprot(dsprot_path);
-    const Variants variants = load_variants(variants_path, std::string(rom.begin() + 0x0C, rom.begin() + 0x10));
+    const Variants variants = load_variants(variants_path, std::string(header.begin() + 0x0C, header.begin() + 0x10));
 
     // ARM9
-    const uint32_t arm9_ram = get32(rom, 0x28);
-    Bytes arm9 = slice(rom, get32(rom, 0x20), get32(rom, 0x2C));
+    const uint32_t arm9_ram = get32(header, 0x28);
+    Bytes arm9 = rom.read(get32(header, 0x20), get32(header, 0x2C));
     size_t marker = 0;
     for (size_t at = 0x1C; at + 8 <= arm9.size(); at += 4) {
         if (get32(arm9, at) == 0xDEC00621 && get32(arm9, at + 4) == 0x2106C0DE) {
@@ -474,22 +492,24 @@ void extract_cartridge(const fs::path& rom_path, const fs::path& out, const fs::
     write_file(out / "arm9" / "arm9.bin", arm9.data(), static_cast<size_t>(autoload - arm9_ram));
 
     // Overlays
-    const uint32_t fat = get32(rom, 0x48), fat_size = get32(rom, 0x4C);
-    const uint32_t ovt = get32(rom, 0x50), ovt_size = get32(rom, 0x54);
+    const uint32_t fat = get32(header, 0x48), fat_size = get32(header, 0x4C);
+    const uint32_t ovt = get32(header, 0x50), ovt_size = get32(header, 0x54);
+    Bytes overlays, files;
     if (ovt_size > 0) {
         if (ovt > rom.size() || ovt_size > rom.size() - ovt) fail("overlay table is outside the image");
         if (fat > rom.size() || fat_size > rom.size() - fat) fail("file allocation table is outside the image");
+        overlays = rom.read(ovt, ovt_size);
+        files = rom.read(fat, fat_size);
     }
     for (size_t e = 0; e + 32 <= static_cast<size_t>(ovt_size); e += 32) {
-        const size_t entry = static_cast<size_t>(ovt) + e;
-        uint32_t id = get32(rom, entry), ram = get32(rom, entry + 4), file = get32(rom, entry + 0x18);
-        uint32_t packed = get32(rom, entry + 0x1C);
+        uint32_t id = get32(overlays, e), ram = get32(overlays, e + 4), file = get32(overlays, e + 0x18);
+        uint32_t packed = get32(overlays, e + 0x1C);
         if (static_cast<uint64_t>(file) * 8u + 8u > static_cast<uint64_t>(fat_size))
             fail("overlay " + std::to_string(id) + " has no file");
-        const size_t fat_entry = static_cast<size_t>(fat) + static_cast<size_t>(file) * 8u;
-        uint32_t start = get32(rom, fat_entry), end = get32(rom, fat_entry + 4);
+        const size_t fat_entry = static_cast<size_t>(file) * 8u;
+        uint32_t start = get32(files, fat_entry), end = get32(files, fat_entry + 4);
         if (end < start) fail("overlay " + std::to_string(id) + " has a bad file entry");
-        Bytes code = slice(rom, start, static_cast<size_t>(end - start));
+        Bytes code = rom.read(start, end - start);
         if (packed >> 24 & 1) {
             uint32_t csize = packed & 0xFFFFFF;
             if (csize > code.size()) fail("overlay " + std::to_string(id) + " compressed size exceeds file");

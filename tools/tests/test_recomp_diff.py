@@ -21,6 +21,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from .test_recomp_semantics import c_compiler, generated_inputs
 from .test_recomp_switch import find_recompiler
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -734,8 +735,6 @@ def _build_program() -> tuple[bytes, dict[str, int], list[tuple[int, int, str, s
 
 def _driver_cpp(addrs: dict[str, int]) -> str:
     return f"""// Differential test driver: ntr-recomp generated C++ vs runtime/src/interp.cpp & Thumb-1 reference.
-#include "funcs.h"
-
 #include <ntr/registry.h>
 #include "cpu_state.h"
 #include "runtime.h"
@@ -1241,6 +1240,15 @@ def _compiler() -> str | None:
 
 class RecompDifferentialTest(unittest.TestCase):
     def test_recompiled_matches_interpreter_armv5te_and_thumb(self):
+        self._compare()
+
+    def test_recompiled_c_matches_interpreter_armv5te_and_thumb(self):
+        """The same in C (ntr-recomp --emit-c)."""
+        if not c_compiler():
+            self.skipTest("no C compiler")
+        self._compare("--emit-c")
+
+    def _compare(self, *options: str):
         recomp = find_recompiler()
         if not recomp or not recomp.exists():
             self.skipTest("ntr-recomp is not built")
@@ -1267,7 +1275,7 @@ class RecompDifferentialTest(unittest.TestCase):
             manifest.write_text("\n".join(manifest_lines) + "\n")
 
             gen = work / "gen"
-            recomp_proc = subprocess.run([str(recomp), str(manifest), str(gen)],
+            recomp_proc = subprocess.run([str(recomp), *options, str(manifest), str(gen)],
                                          capture_output=True, text=True)
             self.assertEqual(recomp_proc.returncode, 0, recomp_proc.stderr)
             self.assertIn("unhandled 0\n", (gen / "stats.txt").read_text())
@@ -1277,13 +1285,13 @@ class RecompDifferentialTest(unittest.TestCase):
 
             exe = work / ("diff_runner.exe" if os.name == "nt" else "diff_runner")
             src = ROOT / "runtime" / "src"
-            gen_cpps = [str(p) for p in sorted(gen.glob("*.cpp"))]
+            gen_inputs = generated_inputs(gen, work, "-O2", "-Wall", "-Wextra", "-Werror")
             cmd = [
                 cxx, "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror",
                 f"-I{ROOT / 'runtime' / 'include'}",
                 f"-I{src}",
                 f"-I{gen}",
-                *gen_cpps,
+                *gen_inputs,
                 str(src / "cpu.cpp"),
                 str(src / "interp.cpp"),
                 str(src / "dispatch.cpp"),

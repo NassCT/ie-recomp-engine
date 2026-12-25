@@ -70,6 +70,9 @@ ImFont* bold_font();  // used for titles; the regular weight is the default font
 void set_accessibility(float ui_scale, bool high_contrast);
 void shutdown();
 void process_event(const SDL_Event& ev);
+// A gamepad was plugged in or removed. The events of the running game are not given to process_event: without this
+// call, the menu keeps the gamepads it had when the interface first drew something.
+void gamepads_changed();
 void begin_frame();
 void end_frame(SDL_Renderer* renderer);  // renders the UI on top of what was drawn already
 // A frame drawn over the game picture while the renderer keeps its logical presentation:

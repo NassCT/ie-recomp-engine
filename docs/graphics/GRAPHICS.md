@@ -65,6 +65,7 @@ phases. This replaced the `Presenter` interface and `imgui_impl_sdlgpu3`, which 
 - [x] `[video] fps_cap = 60|30` (2.5.b): presents every second frame at a steady 30 fps while keeping game logic,
   sound and controls at full 60 Hz DS speed (intended for frame-generation tools; skips display of non-shown frames
   via light frames and disables `interpolate_3d` while active)
+- [x] `[video] fps_cap = unlimited` (4.9), with `interpolate_3d`: as many pictures as the PC makes. See "Smooth 3D" below
 - [x] `[video] interpolate_3d` (4.9, off by default): "Smooth 3D", up to one picture per refresh of the display.
   See "Smooth 3D" below
 - [x] `[video] second_window = false|true` (2.5.c): opens the bottom screen (or top with `swap_screens`) in a second
@@ -149,7 +150,7 @@ Full-screen passes over the screens, without touching the rasterizer. They need 
 Three parts: **Picture** (3D resolution, who draws the 3D, edge smoothing, texture smoothing, pictures per second, game font),
 **Screens** (window, widescreen, second window, layout, scaling) and **Advanced** (vsync, renderer, 3D test). A choice of three or more is a
 list that opens (`choice_row`, `list_box` in `ui.cpp`). **Pictures per second** is one setting for `interpolate_3d` and
-`fps_cap`: Original, Smooth (the 3D at the display's rate) or 30 at most.
+`fps_cap`: Original, Smooth (the 3D at the display's rate), Unlimited (as many pictures as the PC makes) or 30 at most.
 
 Beside them (above them on a narrow window), the **preview**: the scene the menu was opened on, drawn again with the
 settings of the moment and shown pixel for pixel, so what is seen is what the game will show. Holding C, Y / Triangle
@@ -324,7 +325,8 @@ the widescreen layout and while the bottom screen is the large one):
 - *A picture with nothing on its sides* (menus, the name's keyboard, the teams): the large picture moves over to the
   other side instead, whole at 16:9 and up to 15 % smaller at 16:10; at 21:9 both already fit. These menus are 2D drawn
   with the 3D engine: `gpu3d_sides_empty` knows them by their polygons, all at the same distance and not filling both
-  sides (a match is drawn that way too, but its pitch does).
+  sides (a match is drawn that way too, but its pitch does). When such a page is on the small screen (IE1's help and
+  settings), its 4:3 middle is shown, so that the large one keeps its size (`small_middle_only`).
 - *The player's choice wins*: a place other than the default is never left, except while a dialogue's answers are under it; taken with the mouse during a dialogue, it
   stays where it is put until the end of that dialogue. A change of size keeps the automatic moves.
 
@@ -458,9 +460,22 @@ quarter, a half and three quarters of the way, then the game's picture; at 144 H
 60 Hz, or with `vsync = off`, a second window, `fps_cap = 30`, fast forward, rewind or a goal replay: one, halfway.
 The 2D (dialogues, menus, minimap) keeps the game's pace: only the 3D under it moves.
 
+**Without a limit** (`fps_cap = unlimited`; Pause › Display › "Pictures per second" › Unlimited): pictures in between one
+after the other, on any display and without vsync, so the picture may tear. Each is drawn for the moment it will be on the
+screen, from how long the ones before took, and is made only if it is ready before the next DS frame starts: that one
+starts on time, so the game, its sound and its buttons keep their pace whatever the PC does. The larger the 3D
+resolution, the fewer pictures fit. Where nothing between two 3D pictures can move (a 2D scene, a camera cut) there is
+one per DS frame. The pause menu stays at 60. With a second
+window, or while the window is minimized, hidden or covered, as at 60 Hz. `resolution_3d = auto` keeps 40 % of the frame
+for these pictures. Measured in real time in a match of each game, at x2, on a computer
+made five times faster by slowing its clock down (the test machine draws with its processor alone and has no time left for
+more pictures at its own speed): 190 to 650 pictures a second, 60 DS frames a second, no gap in the sound
+in 40 s; on an ideal PC that makes eight per DS frame (`NTR_PRESENT_DUMP`), 97 in 100 differ from the one before
+during a special technique.
+
 **When the PC does not follow**, the pictures in between go first: if all the work takes more than 85 % of a frame, or
 more than one refresh in ten is late for two seconds, the display goes back to one picture per frame and it is tried
-again after 10 s, then 20 s, up to 5 minutes (`[3d] a picture at every refresh: paused`), or at once when a setting
+again after 10 s, then 20 s, up to 5 minutes (`[3d] more pictures than the game's: paused`), or at once when a setting
 or the display changes.
 
 **The price is delay.** A picture between two others can only be drawn once the second is known. The motion starts at the

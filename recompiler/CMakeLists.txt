@@ -12,6 +12,7 @@ add_executable(ntr-recomp
     src/image.cpp
     src/decode.cpp
     src/translate.cpp
+    src/to_c.cpp
 )
 target_compile_options(ntr-recomp PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
 if(WIN32)

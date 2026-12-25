@@ -24,7 +24,7 @@ APK_FORBIDDEN_SUFFIXES = FORBIDDEN_SUFFIXES - {".png", ".bmp", ".jpg"}
 # for IE1's; boej, the name older builds used.
 GAME_STEMS = ("boej", "ie2", "ie2en", "ie2it", "ie2es", "ie1", "ie1en", "ie1it", "ie1es", "ie1jp")
 FORBIDDEN_NAMES = (
-    {"funcs.h", "libmain.so", "module.json"}
+    {"funcs.h", "registry.c", "registry.cpp", "libmain.so", "module.json"}
     | {stem + ext for stem in GAME_STEMS for ext in ("", ".exe", ".pdb")}
     | {f"lib{stem}.so" for stem in GAME_STEMS}
 )

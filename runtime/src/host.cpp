@@ -407,7 +407,7 @@ struct Clock {
     uint32_t late_count = 0;
     uint64_t picture = 0;       // pictures shown: the frames, and the ones in between
     FramePacer pacer;           // kDsFrameNs, or the display's pace with vsync (frame_pacer.h)
-    SmoothClock smooth;         // a picture at every refresh of a faster display (smooth_clock.h)
+    SmoothClock smooth;         // a picture at every refresh of a faster display, or no limit (smooth_clock.h)
     bool smooth_on = false;     // it paces the game instead of `pacer`
     uint64_t smooth_waited = 0, smooth_extra = 0;  // this frame: spent waiting, and on the pictures in between
     uint32_t between = 0;       // pictures in between shown, this second
@@ -420,6 +420,8 @@ struct Clock {
     uint64_t bench_prev = 0, bench_ns = 0, bench_frames = 0, bench_worst_ns = 0, bench_worst_frame = 0,
              bench_slow = 0;
 };
+
+constexpr int kFpsUnlimited = 0;  // Video::fps_cap
 
 // The window, the renderer and everything drawn with them.
 struct Video {
@@ -451,7 +453,7 @@ struct Video {
     bool ui_started = false;
     bool has_cartridge_icon = false;  // set once host_set_cartridge_icon() ran
     // video.vsync / video.fps_cap (apply_vsync): the interval given to SDL_SetRenderVSync
-    // (0 = off), the presentation cap (60 or 30), the display's refresh rate, and whether the
+    // (0 = off), the presentation cap (60, 30 or kFpsUnlimited), the display's refresh rate, and whether the
     // game runs locked to it.
     int vsync = 0;
     int fps_cap = 60;
@@ -2208,6 +2210,7 @@ bool event_is(const SDL_Event& ev, int b) {
 
 // Opens a gamepad that was plugged in, or closes one that was removed.
 void gamepad_hotplug(const SDL_Event& ev) {
+    ui::gamepads_changed();
     if (ev.type == SDL_EVENT_GAMEPAD_ADDED) {
         if (SDL_Gamepad* pad = SDL_OpenGamepad(ev.gdevice.which)) {
             g_in.gamepads.push_back(pad);
@@ -2274,10 +2277,19 @@ SDL_FRect overlay_main_area(float w, float h) {
 // The margin between the small screen and the window edges at the snap spots.
 float overlay_pad(float w, float h) { return std::round(std::min(w, h) * 0.015f); }
 
+// A 2D page drawn with the 3D engine on the small screen (IE1's help and settings): widened, it would have black bands
+// and take room from the large screen. Its 4:3 middle is shown. (Only the top screen: the other one takes touches.)
+bool small_middle_only(int which) {
+    return g_video.overlay && which == 0 && overlay_main() == 1 && g_video.margin[0] > 0 && gpu3d_sides_empty();
+}
+
+// The widescreen columns of a screen as drawn in its place (screen_rect).
+int margin_in_view(int which) { return small_middle_only(which) ? 0 : std::max(0, g_video.margin[which]); }
+
 // The small screen at a snap spot (or the custom place when spot is kCustomSpot).
 SDL_FRect overlay_small_at(int spot, float w, float h) {
     const float sh = std::round(h * g_video.overlay_size);
-    const float sw = std::round(sh * screen_aspect(1 - overlay_main()));
+    const float sw = std::round(sh * float(kScreenWidth + 2 * margin_in_view(1 - overlay_main())) / kScreenHeight);
     const float pad = overlay_pad(w, h);
     float x, y;
     if (spot == kCustomSpot) {
@@ -2411,7 +2423,7 @@ SDL_FRect second_window_screen_rect(int which) {
 // the left edge of its 4:3 part: below 0 or past 255 over its widescreen columns, which take
 // touches too (the whole picture shown is the touch screen; see touch_reach).
 bool point_in_screen(const SDL_FRect& r, int which, float x, float y, int& tx, int& ty, bool clamp_outside = false) {
-    return widescreen_map_touch(r.x, r.y, r.w, r.h, g_video.margin[which], x, y, clamp_outside, tx, ty);
+    return widescreen_map_touch(r.x, r.y, r.w, r.h, margin_in_view(which), x, y, clamp_outside, tx, ty);
 }
 
 // Our dialogue box has its answers elsewhere than the DS, and our menu button is not at the bag's place: a press on one of ours is given to the game where it has it,
@@ -3096,7 +3108,8 @@ void apply_3d_scale(const Config& cfg, int startup_scale = 0) {
 
 // The automatic 3D resolution: each frame shown in the window, at full speed (not fast forward
 // nor rewinding), gives its work and the part of it drawn at the 3D resolution. With fps_cap = 30
-// it judges the whole presentation cycle (one shown frame plus the capped light frame).
+// it judges the whole presentation cycle (one shown frame plus the capped light frame). Without a limit
+// on the pictures it leaves them time.
 void auto_resolution_frame(uint64_t now, uint64_t took, uint64_t scaled, bool drew_3d, bool ff) {
     if (g_clock.cap_present && g_clock.work_since) g_clock.last_cap_work = took;
     if (!g_app.res_auto || !g_app.throttle || ff || g_in.rewinding || g_clock.skip_present || g_clock.cap_present ||
@@ -3104,7 +3117,8 @@ void auto_resolution_frame(uint64_t now, uint64_t took, uint64_t scaled, bool dr
         return;
     const int div = g_clock.pacer.present_div();
     const uint64_t cycle_work = took + (div > 1 ? g_clock.last_cap_work * uint64_t(div - 1) : 0);
-    const uint64_t budget = g_clock.pacer.cycle_period();
+    const uint64_t cycle = g_clock.pacer.cycle_period();
+    const uint64_t budget = g_video.fps_cap == kFpsUnlimited ? cycle * 6 / 10 : cycle;
     const int was = g_app.res.scale();
     if (!g_app.res.frame(now, cycle_work, scaled, drew_3d, gpu3d_scale(), budget)) return;
     NTR_LOG("[video] 3D resolution (auto): x%d -> x%d (a frame's work %.1f ms, %.1f ms of it at the 3D "
@@ -3288,12 +3302,16 @@ void benchmark_frame(uint64_t took_ns, uint64_t scaled_ns, bool drew_3d, bool sk
 
 // Whether the pictures between two 3D frames are shown at every refresh of a display faster than the
 // game (smooth_clock.h): [video] interpolate_3d, with vsync, on a display from 70 Hz up. Elsewhere, and
-// when the PC does not follow, the option shows its one picture halfway, as at 60 Hz.
+// when the PC does not follow, the option shows its one picture halfway, as at 60 Hz. With fps_cap =
+// unlimited, as many pictures as the PC makes, on any display and without vsync, while the window is seen.
 bool smooth_wanted() {
+    const bool unlimited = g_video.fps_cap == kFpsUnlimited && g_video.renderer &&
+                           !(SDL_GetWindowFlags(g_video.window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED));
+    const bool display = g_video.refresh_hz >= SmoothClock::kFromHz && g_video.fps_cap != 30 &&
+                         !same_text(g_app.config.get("video", "vsync"), "off");
     return g_video.renderer && (g_app.throttle || g_auto.present_dump) && gpu3d_between_on() &&
-           g_video.refresh_hz >= SmoothClock::kFromHz && g_video.fps_cap != 30 && !same_text(g_app.config.get("video", "vsync"), "off") && !g_sub.renderer &&
-           !g_app.benchmark.running() && !runs_free() && !g_in.rewinding && !g_replay.active && !g_app.background &&
-           !g_auto.light_to;
+           (g_video.fps_cap == kFpsUnlimited ? unlimited : display) && !g_sub.renderer && !g_app.benchmark.running() &&
+           !runs_free() && !g_in.rewinding && !g_replay.active && !g_app.background && !g_auto.light_to;
 }
 
 // The time presents are planned with: the display's own when they are dumped (NTR_PRESENT_DUMP).
@@ -3308,7 +3326,7 @@ void smooth_off() {
 
 // The PC does not follow: one picture per frame again, for a while.
 void smooth_stop() {
-    NTR_LOG("[3d] a picture at every refresh: paused for %llu s (all the work takes %.0f %% of a frame)\n",
+    NTR_LOG("[3d] more pictures than the game's: paused for %llu s (all the work takes %.0f %% of a frame)\n",
             (unsigned long long)(g_clock.smooth.rest_ns() / 1000000000), g_clock.smooth.load() * 100);
     smooth_off();
 }
@@ -3319,11 +3337,16 @@ void smooth_update() {
     if (!wanted) return smooth_off();
     if (g_clock.smooth_on || g_clock.smooth.resting(SDL_GetTicksNS())) return;
     if (host_frame_load() > 0.6) return;  // no room for more pictures
-    if (!g_auto.present_dump) SDL_SetRenderVSync(g_video.renderer, 1);
-    g_video.vsync = 1;
+    const bool unlimited = g_video.fps_cap == kFpsUnlimited;
+    if (!g_auto.present_dump) SDL_SetRenderVSync(g_video.renderer, unlimited ? 0 : 1);
+    g_video.vsync = unlimited ? 0 : 1;
     g_clock.smooth_on = true;
-    g_clock.smooth.configure(SDL_GetTicksNS(), g_clock.pacer.period(), g_video.refresh_hz);
+    g_clock.smooth.configure(SDL_GetTicksNS(), g_clock.pacer.period(), unlimited ? 0 : g_video.refresh_hz);
     restart_pacing();
+    if (unlimited) {
+        NTR_LOG("[3d] as many pictures as the PC makes (fps_cap = unlimited)\n");
+        return;
+    }
     NTR_LOG("[3d] a picture at every refresh (%.3f Hz, %.2f per game frame)\n", g_video.refresh_hz, 1 / g_clock.smooth.step());
 }
 
@@ -3339,6 +3362,8 @@ void wait_frame() {
     uint64_t took = now - g_clock.work_since - std::min(waited, now - g_clock.work_since);
     if (g_clock.smooth_on) {
         took -= std::min(took, std::exchange(g_clock.smooth_waited, 0));
+        // Without a limit they take all the time left, never more: only the frame itself says whether the PC follows.
+        if (g_clock.smooth.unlimited()) took -= std::min(took, std::exchange(g_clock.smooth_extra, 0));
         if (!g_auto.present_dump && !g_clock.smooth.keep(now, took)) smooth_stop();
         // The 3D resolution and the late frames are judged by the frame itself: the pictures in between go first.
         took -= std::min(took, std::exchange(g_clock.smooth_extra, 0));
@@ -3369,6 +3394,8 @@ void wait_frame() {
         const SmoothClock::Next& next = g_clock.smooth.next();
         g_clock.skip_present = next.what == SmoothClock::Next::RunUnseen;
         gpu3d_set_between_step(g_clock.smooth.step(), next.offset, next.next_offset);
+        if (const uint64_t wait = g_auto.present_dump ? 0 : g_clock.smooth.wait_ns(SDL_GetTicksNS())) SDL_DelayPrecise(wait);
+        g_clock.smooth.started(present_now());
     } else if (g_app.throttle) {
         const FramePacer::Step step = g_clock.pacer.next(now, ff, g_in.ff_speed, waited);
         // Keep full frames during benchmark so every tested scale measures real full-resolution cost.
@@ -3383,6 +3410,7 @@ void wait_frame() {
         const double fps = g_clock.fps_count * 1e9 / double(now - g_clock.fps_since);
         const double title_fps = g_clock.pacer.present_div() > 1 && !ff
                                      ? g_clock.shown * 1e9 / double(now - g_clock.fps_since)
+                                 : g_clock.smooth_on ? (g_clock.shown + g_clock.between) * 1e9 / double(now - g_clock.fps_since)
                                      : fps;
         char title[224];
         std::snprintf(title, sizeof title, "%s - %.1f fps%s%s%s%s", window_title().c_str(), title_fps,
@@ -3411,7 +3439,7 @@ void wait_frame() {
         if (g_app.pacing_log) {
             const AudioPacer::Stats& a = g_sound.pacer.stats();
             if (g_clock.smooth_on)
-                NTR_LOG("[pacing] a picture at every refresh: %u in between, all the work %.0f %% of a frame\n", g_clock.between,
+                NTR_LOG("[pacing] more pictures than the game's: %u in between, all the work %.0f %% of a frame\n", g_clock.between,
                         g_clock.smooth.load() * 100);
             NTR_LOG("[pacing] %.2f fps, %u shown, %u caught up, shown frame work %.1f ms, audio queue min %.1f ms, "
                     "target %.1f ms, underruns %u (total %u, %.0f ms of silence), refills %u, dropped %u, device events %u\n",
@@ -3816,10 +3844,19 @@ void draw_integer_scaled(int place, int which, const SDL_FRect& dst) {
 }
 
 // One screen into `dst` with the configured filter.
-void draw_one(int place, int which, const SDL_FRect& dst) {
+void draw_one(int place, int which, const SDL_FRect& at) {
+    SDL_FRect dst = at;
+    const bool cut = small_middle_only(which);
+    if (cut) {  // the whole picture, its side columns out of `at`
+        const float side = at.w * float(g_video.margin[which]) / kScreenWidth;
+        dst = {at.x - side, at.y, at.w + 2 * side, at.h};
+        const SDL_Rect clip = {int(std::round(at.x)), int(std::round(at.y)), int(std::round(at.w)), int(std::round(at.h))};
+        SDL_SetRenderClipRect(g_video.renderer, &clip);
+    }
     if (whole_pixels(g_video.filter)) draw_integer_scaled(place, which, dst);
     else if (SDL_Texture* src = screen_source(which)) SDL_RenderTexture(g_video.renderer, src, nullptr, &dst);
     window_text::draw(g_video.renderer, which, dst, std::max(0, g_video.margin[which]), output_scale());
+    if (cut) SDL_SetRenderClipRect(g_video.renderer, nullptr);
 }
 
 void draw_stylus_cursor_in(SDL_Renderer* renderer, const SDL_FRect& r);  // below, with overlays
@@ -6897,8 +6934,8 @@ bool button_hints_area(SDL_FRect& out) {
     SDL_FRect a, b;
     for (int which = 0; which < 2; which++) {
         const bool once = screen_rect(which, a), twice = screen_rect(which, b, true);
-        if (once) shown.push_back({a, std::max(0, g_video.margin[which])});
-        if (twice) shown.push_back({b, std::max(0, g_video.margin[which])});
+        if (once) shown.push_back({a, margin_in_view(which)});
+        if (twice) shown.push_back({b, margin_in_view(which)});
     }
     if (shown.empty()) return false;
     auto middle = [](const Shown& s) {  // the 4:3 part, where the game draws its interface
@@ -7660,7 +7697,7 @@ void draw_imgui_overlays() {
                 for (const bool twice : {false, true}) {
                     SDL_FRect r;
                     if (!screen_rect(which, r, twice)) continue;
-                    const int m = std::max(0, g_video.margin[which]);
+                    const int m = margin_in_view(which);
                     const float sx = r.w / float(kScreenWidth + 2 * m), sy = r.h / float(kScreenHeight);
                     const SDL_FRect at{r.x + float(mark.x + m) * sx, r.y + float(mark.y) * sy, float(mark.w) * sx, float(mark.h) * sy};
                     if (!over || which != main || !SDL_HasRectIntersectionFloat(&at, &small)) {
@@ -8092,7 +8129,14 @@ void setup_rewind() {
 
 // video.fps_cap: 60 (default, every DS frame) or 30 (present every second DS frame while keeping
 // full 60 Hz simulation, audio and input).
-int fps_cap_setting() { return same_text(g_app.config.get("video", "fps_cap"), "30") ? 30 : 60; }
+// unlimited: pictures in between as fast as the PC makes them, without vsync; 60 when none can be made
+// (interpolate_3d off, or the 3D at the DS's size).
+int fps_cap_setting() {
+    const std::string cap = g_app.config.get("video", "fps_cap");
+    if (same_text(cap, "30")) return 30;
+    const bool between = g_app.config.get_bool("video", "interpolate_3d") && !same_text(g_app.config.get("video", "resolution_3d"), "1");
+    return same_text(cap, "unlimited") && between ? kFpsUnlimited : 60;
+}
 
 // video.vsync: auto (default) locks the game to the display when its refresh rate is close to
 // a whole multiple of the presentation rate (60 Hz, 59.94, 120..., or 30 / 60 / 90 / 120 Hz with
@@ -10352,7 +10396,7 @@ bool host_init() {
     NTR_LOG("[host] renderer: %s\n", g_video.renderer_name.c_str());
     check_choice("text_font", {"ds", "traced", "modern"}, "is not ds or modern");
     check_choice("vsync", {"auto", "on", "off"}, "is not auto, on or off");
-    check_choice("fps_cap", {"60", "30"}, "is not 60 or 30");
+    check_choice("fps_cap", {"60", "30", "unlimited"}, "is not 60, 30 or unlimited");
     check_choice("post_aa", {"off", "smaa"}, "is not off or smaa");
     check_choice("renderer", {"software", "gpu"}, "is not software or gpu");
     check_choice("supersampling", {"off", "2", "3", "4"}, "is not off, 2, 3 or 4");
@@ -10558,6 +10602,9 @@ void present_pictures(int top_scale, int top_margin, int bottom_scale, int botto
             g_clock.picture++;
             upload_screens(top, top_scale, top_margin, bottom, bottom_scale, bottom_margin, true);
             g_clock.between++;
+        } else if (clock.unlimited()) {  // the same again: the next DS frame may move something
+            next = clock.still();
+            break;
         }
         SDL_SetRenderDrawColor(g_video.renderer, 0, 0, 0, 255);
         SDL_RenderClear(g_video.renderer);

@@ -1,8 +1,6 @@
 // Runs every translated routine of a random program (random_code.py) from several start
 // states and prints a hash of what it did: registers, flags, memory, and the calls it
 // made into the runtime. The runtime here is a stand-in with 64 KiB of memory.
-#include "funcs.h"
-
 #include <ntr/registry.h>
 
 #include <cstdio>

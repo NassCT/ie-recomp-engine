@@ -33,7 +33,8 @@ class CheckPackageTest(unittest.TestCase):
 
     def test_game_data_refused(self):
         for bad in ("ie-recomp-kit/ie2.nds", "ie-recomp-kit/boej.pak", "ie-recomp-kit/saves/a.sav",
-                    "ie-recomp-kit/shot.png", "ie-recomp-kit/gen/funcs.h", "ie-recomp-kit/boej.exe",
+                    "ie-recomp-kit/shot.png", "ie-recomp-kit/gen/funcs.h",
+                    "ie-recomp-kit/c/registry.c", "ie-recomp-kit/c/registry.cpp", "ie-recomp-kit/boej.exe",
                     "ie-recomp-kit/savestates/boej-slot1.state", "ie-recomp-kit/ie2.exe", "ie-recomp-kit/ie2",
                     "ie-recomp-kit/ie2.pak", "ie-recomp-kit/ie1.exe", "ie-recomp-kit/games/ie1/shot.png",
                     "ie-recomp-kit/games/ie1/ie1.pak", "ie-recomp-kit/ie2firestorm.iemod",

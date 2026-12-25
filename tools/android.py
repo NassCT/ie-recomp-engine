@@ -269,7 +269,7 @@ def build_library(game: str, generated: Path | None, *, module: bool = True) -> 
     if os.environ.get("IMGUI_DIR"):
         options.append(f"-DFETCHCONTENT_SOURCE_DIR_IMGUI={os.environ['IMGUI_DIR']}")
     run(["cmake", "-S", ROOT, "-B", out, "-G", "Ninja", *options])
-    if not (gen / "funcs.h").exists():
+    if not any((gen / name).exists() for name in ("registry.cpp", "registry.c")):
         run(["cmake", "--build", out, "--target", "ntr-runtime", "ie-recomp-host", "-j", str(os.cpu_count() or 4)])
         print("no generated code: the runtime and host loader were compiled, not the game")
         return out

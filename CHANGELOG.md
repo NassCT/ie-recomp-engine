@@ -19,6 +19,7 @@ La feuille de route, les décisions et les règles de travail sont dans le dép�
 - **Retirés du menu** : filtre d'écran, inversion des écrans (F4 marche toujours), le « i » à côté des langues de la communauté (il reste dans le launcher).
 
 ### Ajouté
+- **Images par seconde sans limite** (feuille de route 4.9, IE1 et IE2, demande de Nass ; Pause › Affichage › Images par seconde › Sans limite, `[video] fps_cap = unlimited` avec `interpolate_3d`) : la 3D est redessinée aussi souvent que le PC le peut, sur n'importe quel écran et sans vsync, avec des images intermédiaires toutes différentes quand quelque chose bouge. Le jeu, le son et les touches gardent leur vitesse : une image en plus n'est faite que si elle est prête avant la suite du jeu. Mesuré en match, sur un PC rapide simulé : 190 à 650 images par seconde, jeu à sa vitesse normale, son sans coupure (`docs/graphics/GRAPHICS.md`).
 - **Zoom caméra** (IE1 et IE2, demande de Nass, comme sur IE3 ; Pause › Affichage, `[video] camera_zoom`) : recule la caméra en ville, de 100 (la vue du jeu, au départ) à 60, pour montrer plus du lieu. Les matchs ne changent pas ; les sauvegardes rapides gardent la vue du jeu, les enregistrements de touches notent le zoom.
 - **Le bot suit l'histoire d'IE1 tout seul** (`tools/bot/ie1_story.py`, feuille de route 1.7.a et 1.9.b, cartouche française, chapitres 3 à 10) : il lit dans la cartouche ce qui fait avancer l'histoire et va du début du chapitre à son match du tournoi. Un contrôle pour les développeurs, rien ne change dans le jeu (`docs/development/BOT.md`).
 - **Jouer hors ligne contre l'équipe d'un ami** (demande n° 13 du launcher, IE1 et IE2) : `tools/share_team.py`, ou la page Sauvegardes du launcher (Plus › Équipes d’amis), sort l’équipe d’une sauvegarde dans un petit fichier et la range dans une autre ; elle apparaît ensuite dans Multijoueur › Contact Mode › Match, l'écran d'origine du jeu (`docs/modding/SHARED-TEAMS.md`).
@@ -155,6 +156,11 @@ La feuille de route, les décisions et les règles de travail sont dans le dép�
 - **Filtre « Redessiné » : des lettres plus nettes** (feuille de route 4.9, IE1 et IE2) : la barre d'un « t » ou le pied d'un « I » ne deviennent plus des taches ; les angles où deux traits fins se rencontrent restent droits.
 
 ### Corrigé
+- **Manette branchée pendant le jeu** (IE1 et IE2) : une manette branchée ou reconnectée après le lancement marchait dans le jeu mais pas dans le menu Pause. Toutes les manettes branchées y marchent maintenant.
+- **Menu Pause à la manette** : X (Carré) ne renvoie plus le curseur tout en haut du menu, et changer un bouton dans Commandes garde la place : le bouton choisi ne fait plus rien d'autre (A redemandait un bouton, B quittait la page).
+- **Textes des menus** : en français, une ligne ne commence plus par « ; » ou « : » ; en japonais, les phrases remplissent la ligne au lieu de passer d'un bloc à la suivante ; en espagnol, le texte d'une sauvegarde rapide vide n'est plus coupé.
+- **Matchs aux boutons** (IE1 et IE2) : B revient des techniques aux premières commandes ; « Quitter ? » (Start) n'a plus les aides et le cadre du match par-dessus ; avant un petit match, le petit écran ne cache plus « Menu ».
+- **Aide et Paramètres d'IE1** : en écran large, le petit écran ne s'élargit plus pour rien, le grand garde sa taille.
 - **Le bot des matchs ne reste plus arrêté sur les terrains de sable** (outils) : il prenait la couleur du sable pour un bouton, et déplaçait le mauvais joueur près du ballon.
 
 - **3D fluide pendant les techniques spéciales** (feuille de route 3.4.c, IE1 et IE2, option « 3D fluide ») : l'image ajoutée entre deux images du jeu était parfois fausse. Une image sans rapport passait à chaque changement de caméra, le décor avait des trous quand la caméra tourne vite, et les flammes, les tourbillons et les murs se déformaient ou se coupaient. Vérifié sur toutes les techniques des deux jeux.

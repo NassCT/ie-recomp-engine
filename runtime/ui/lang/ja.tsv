@@ -1287,7 +1287,6 @@ The edges need Direct3D 12 or Vulkan (Renderer, below).	輪郭にはDirect3D 12�
 The textures need a 3D resolution above DS original.	テクスチャにはDSオリジナルより高い3D解像度が必要です。
 3D smoothing	3Dのスムージング
 Pictures per second	1秒あたりの画像数
-Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. 30 at most: for tools such as Lossless Scaling.	なめらか:3Dは1秒に30回ではなく、画面に合わせて動きます(60、120、144 Hz)。最大30:Lossless Scalingなどのツール用です。
 Smooth	なめらか
 30 at most	最大30
 Turn the sound back on	音を戻す
@@ -1306,3 +1305,5 @@ Camera zoom	カメラズーム
 Pulls the camera back in the towns to show more of the place. 100 is the game's own view. Seen once this menu is closed.	町でカメラを引いて、まわりを広く見せます。100 はゲーム本来の見え方です。このメニューを閉じると反映されます。
 Second window	別ウィンドウ
 Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	下画面を別ウィンドウで開き、ほかのモニターへ移動できます。とじると1つのウィンドウに戻ります。
+Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. Unlimited: as many pictures as your PC makes, which works harder. 30 at most: for tools such as Lossless Scaling.	なめらか:3Dは1秒に30回ではなく、画面に合わせて動きます(60、120、144 Hz)。できるだけ多く:PCが作れるだけの画像を表示し、PCの負荷が増えます。最大30:Lossless Scalingなどのツール用です。
+Unlimited	できるだけ多く

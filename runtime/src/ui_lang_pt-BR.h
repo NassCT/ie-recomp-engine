@@ -819,8 +819,6 @@ inline constexpr UiText kUiPtBr[] = {
      "Mais lento perto do centro do analógico, para mirar, e mais rápido quando ele fica empurrado até o fim."},
     {"Smooth",
      "Fluido"},
-    {"Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. 30 at most: for tools such as Lossless Scaling.",
-     "Fluido: o 3D acompanha a sua tela (60, 120, 144 Hz) em vez de se mover 30 vezes por segundo. No máximo 30: para ferramentas como o Lossless Scaling."},
     {"Sort: %s",
      "Ordem: %s"},
     {"Sound",

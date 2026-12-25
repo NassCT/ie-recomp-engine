@@ -809,8 +809,6 @@ inline constexpr UiText kUiPl[] = {
      "Wolniej w pobliżu środka drążka, co ułatwia celowanie; szybciej, gdy drążek pozostaje wychylony do oporu."},
     {"Smooth",
      "Płynnie"},
-    {"Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. 30 at most: for tools such as Lossless Scaling.",
-     "Płynnie: 3D podąża za ekranem (60, 120, 144 Hz) zamiast poruszać się 30 razy na sekundę. Najwyżej 30: dla narzędzi takich jak Lossless Scaling."},
     {"Sort: %s",
      "Sortowanie: %s"},
     {"Sound",

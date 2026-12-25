@@ -187,7 +187,7 @@ def main() -> int:
         if not args.keep:
             log = play(args, mode, folder)
             for line in log.splitlines():
-                if "frames in between:" in line or "every refresh" in line or "unhandled" in line:
+                if "frames in between:" in line or "every refresh" in line or "more pictures than" in line or "unhandled" in line:
                     print("   ", line)
         saved = args.out / f"{mode}.npz"
         if (folder / "shown").is_dir():

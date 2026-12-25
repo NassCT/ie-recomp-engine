@@ -1,5 +1,6 @@
-# The recompiled game: the C++ written by ntr-recomp into NTR_GENERATED_DIR, plus main.cpp.
-file(GLOB NTR_GENERATED_SOURCES CONFIGURE_DEPENDS "${NTR_GENERATED_DIR}/*.cpp")
+# The recompiled game: the C++ written by ntr-recomp into NTR_GENERATED_DIR (or the C, with
+# --emit-c), plus main.cpp.
+file(GLOB NTR_GENERATED_SOURCES CONFIGURE_DEPENDS "${NTR_GENERATED_DIR}/*.cpp" "${NTR_GENERATED_DIR}/*.c")
 
 # The executable and its target take the game's file name (NTR_FILE_STEM, roadmap item 2.1.b):
 # the short_name of config/<game>/dumps.json (ie2).
@@ -15,6 +16,7 @@ target_include_directories(game-generated PRIVATE "${NTR_GENERATED_DIR}")
 target_compile_options(game-generated PRIVATE
     $<$<CXX_COMPILER_ID:GNU,Clang>:-O1 -w -fno-strict-aliasing>
     $<$<CXX_COMPILER_ID:MSVC>:/O1 /w /bigobj>)
+set_target_properties(game-generated PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
 if(MINGW)
     # Too many sections per object for the default COFF format.
     target_compile_options(game-generated PRIVATE -Wa,-mbig-obj)

@@ -35,6 +35,7 @@
 #include <ntr/ui.h>
 
 #include "ds_diagram.h"
+#include "text_lines.h"
 #include "match_plan.h"
 #include "fonts_embedded.h"
 #include "icons_embedded.h"
@@ -188,11 +189,16 @@ float text_px(const ImFont* font, float css) {
     const float floor_px = css < 20 ? css * (body ? 1.08f : 0.95f) : 0.0f;  // the launcher's size, about
     return std::max(U(css) * boost, floor_px) * line_per_em(font);
 }
+std::string in_lines(ImFont* font, float px, const char* text, float wrap) {
+    return text_lines::wrapped(text, wrap, [&](const char* a, const char* b) { return font->CalcTextSizeA(px, FLT_MAX, 0, a, b).x; });
+}
 ImVec2 text_size(ImFont* font, float css, const char* text, float wrap = 0) {
-    return font->CalcTextSizeA(text_px(font, css), FLT_MAX, wrap, text, nullptr);
+    const float px = text_px(font, css);
+    return font->CalcTextSizeA(px, FLT_MAX, 0, wrap > 0 ? in_lines(font, px, text, wrap).c_str() : text);
 }
 void text_at(ImDrawList* dl, ImFont* font, float css, ImVec2 pos, ImU32 col, const char* text, float wrap = 0) {
-    dl->AddText(font, text_px(font, css), pos, col, text, nullptr, wrap);
+    const float px = text_px(font, css);
+    dl->AddText(font, px, pos, col, wrap > 0 ? in_lines(font, px, text, wrap).c_str() : text);
 }
 
 // ImGui's own widgets are hardly used; its style only matters for scrollbars and popups.
@@ -400,6 +406,17 @@ constexpr size_t kChatDraftBytes = 300 * 4 + 1;  // the server's 300 characters,
 // with Esc, F or T has none (it was on every menu at once: owner, 2026-12-23).
 bool g_nav_ring = false;
 bool nav_focused() { return ImGui::IsItemFocused() && GImGui->NavCursorVisible && g_nav_ring; }
+// ImGui moves the cursor to another window at a press of X / Square (Alt on a keyboard), its own window switch, and
+// so back to the top of the menu: those keys are held in our name, which leaves IsKeyPressed as it is.
+void keep_window_keys() {
+    for (const ImGuiKey key : {ImGuiKey_NavGamepadMenu, ImGuiKey_LeftAlt, ImGuiKey_RightAlt})
+        if (!ImGui::GetKeyData(key)->Down) ImGui::SetKeyOwner(key, ImHashStr("window keys"));
+}
+// The button just given to a binding does nothing else until it is released: A asked again, B went back.
+void lock_gamepad_keys() {
+    for (int key = ImGuiKey_Gamepad_BEGIN; key < ImGuiKey_Gamepad_END; key++)
+        ImGui::SetKeyOwner(ImGuiKey(key), ImHashStr("binding"), ImGuiInputFlags_LockUntilRelease);
+}
 void draw_focus_ring(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t) {
     // A whole number of output pixels (at least 2): a fractional width left the slanted sides and
     // the bends unevenly covered, some rows fainter than others.
@@ -1619,6 +1636,7 @@ bool can_share_input(const char* a, const char* b) {
 void finish_binding(const std::string& input) {
     g_pending.active = false;
     g_pending.notice.clear();
+    if (g_pending.gamepad) lock_gamepad_keys();
     if (!g_session.config) return;
     const char* section_name = binding_section(g_pending.gamepad);
     std::vector<std::string> items = list_items(get(section_name, g_pending.key.c_str()));
@@ -1780,14 +1798,16 @@ void smoothing_row(bool on_gpu, bool gpu_3d, bool ds_3d) {
 // How many pictures a second: one list over [video] interpolate_3d (pictures between those of the 3D, which it only
 // makes above the DS's own size) and fps_cap.
 void frame_rate_row(int scale) {
-    const int now = same(get("video", "fps_cap"), "30") ? 2 : get_bool("video", "interpolate_3d") && scale != 1 ? 1 : 0;
+    const std::string cap = get("video", "fps_cap");
+    const int now = same(cap, "30") ? 3 : !get_bool("video", "interpolate_3d") || scale == 1 ? 0 : same(cap, "unlimited") ? 2 : 1;
     const int pressed = list_row(L("Pictures per second"),
-        L("Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. 30 at most: for tools such as Lossless Scaling."),
-        "frame_rate", {L("DS original"), L("Smooth"), L("30 at most")}, now);
+        L("Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. Unlimited: as many pictures as your PC makes, which works harder. 30 at most: for tools such as Lossless Scaling."),
+        "frame_rate", {L("DS original"), L("Smooth"), L("Unlimited"), L("30 at most")}, now);
     if (pressed < 0) return;
-    if (pressed == 1 && scale == 1) store("video", "resolution_3d", "auto");
-    store("video", "interpolate_3d", pressed == 1 ? "true" : "false");
-    store("video", "fps_cap", pressed == 2 ? "30" : "60");
+    const bool smooth = pressed == 1 || pressed == 2;
+    if (smooth && scale == 1) store("video", "resolution_3d", "auto");
+    store("video", "interpolate_3d", smooth ? "true" : "false");
+    store("video", "fps_cap", pressed == 3 ? "30" : pressed == 2 ? "unlimited" : "60");
 }
 
 // What the game's text is written in. The phone's layout keeps the game's letters.
@@ -2120,33 +2140,22 @@ const Action* find_action(const char* key) {
     return nullptr;
 }
 
-// Measures or draws centred multi-line text inside `max_w` (handles Latin word wrap and CJK).
+// Measures or draws centred multi-line text inside `max_w`.
 float draw_centered_wrapped(ImDrawList* dl, ImFont* font, float px, float cx, float y, float max_w, ImU32 col,
                             const char* text, bool measure_only = false) {
-    max_w = std::max(U(40), max_w);
-    const char* end = text + std::strlen(text);
-    const char* cur = text;
+    if (!*text) return 0;
+    const std::string lines = in_lines(font, px, text, std::max(U(40), max_w));
     const float line_h = px * 1.22f;
-    float total_h = 0.0f;
-    while (cur < end) {
-        while (cur < end && (*cur == ' ' || *cur == '\t')) cur++;
-        if (cur >= end) break;
-        const char* nl = std::strchr(cur, '\n');
-        const char* seg_end = nl ? nl : end;
-        const char* brk = font->CalcWordWrapPosition(px, cur, seg_end, max_w);
-        if (brk <= cur) {
-            brk = cur + 1;
-            while (brk < seg_end && (static_cast<unsigned char>(*brk) & 0xC0) == 0x80) brk++;
-        }
-        const char* trim = brk;
-        while (trim > cur && (trim[-1] == ' ' || trim[-1] == '\t')) trim--;
-        if (!measure_only && trim > cur) {
-            const ImVec2 sz = font->CalcTextSizeA(px, FLT_MAX, 0.0f, cur, trim);
-            dl->AddText(font, px, ImVec2(std::floor(cx - sz.x * 0.5f + 0.5f), std::floor(y + total_h + 0.5f)), col, cur, trim);
+    float total_h = 0;
+    for (size_t at = 0; at <= lines.size();) {
+        const size_t end = std::min(lines.find('\n', at), lines.size());
+        if (!measure_only && end > at) {
+            const char *a = lines.data() + at, *b = lines.data() + end;
+            const ImVec2 sz = font->CalcTextSizeA(px, FLT_MAX, 0.0f, a, b);
+            dl->AddText(font, px, ImVec2(std::floor(cx - sz.x * 0.5f + 0.5f), std::floor(y + total_h + 0.5f)), col, a, b);
         }
         total_h += line_h;
-        cur = brk;
-        if (cur < end && *cur == '\n') cur++;
+        at = end + 1;
     }
     return total_h;
 }
@@ -3587,6 +3596,13 @@ void init(SDL_Window* window, SDL_Renderer* renderer, float scale) {
     g_renderer = renderer;
     ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
     ImGui_ImplSDLRenderer3_Init(renderer);
+    gamepads_changed();
+}
+
+// Every gamepad moves the menu, as in the game, not only the first one connected. The list is read again.
+void gamepads_changed() {
+    if (ImGui::GetCurrentContext() && ImGui::GetIO().BackendPlatformUserData)
+        ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_AutoAll);
 }
 
 ImFont* bold_font() { return g_fonts.bold; }
@@ -3682,6 +3698,7 @@ void begin_frame() {
     ImGui_ImplSDLRenderer3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
+    keep_window_keys();
 }
 
 void end_frame(SDL_Renderer* renderer) {
@@ -3712,6 +3729,7 @@ void begin_overlay_frame(SDL_Renderer* renderer) {
     }
     io.DisplayFramebufferScale = ImVec2(1, 1);
     ImGui::NewFrame();
+    keep_window_keys();
 }
 
 void end_overlay_frame(SDL_Renderer* renderer) {

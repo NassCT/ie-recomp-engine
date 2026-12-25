@@ -10,6 +10,8 @@
 
 #include <ntr/common.h>
 #include <ntr/ui.h>
+#include <imgui.h>
+#include <imgui_internal.h>
 
 // The dialogues' letters are read from the running game (runtime/src/text_hd.cpp): none here.
 namespace ntr {
@@ -100,7 +102,8 @@ struct Harness {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             ntr::ui::track_input_device(ev);
-            ntr::ui::process_event(ev);
+            if (ntr::ui::capturing()) ntr::ui::capture_event(ev);  // as the host does
+            else ntr::ui::process_event(ev);
         }
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
@@ -264,6 +267,37 @@ int main(int argc, char** argv) {
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
     check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::Resume,
           "Left from DS diagram left-column badge returns cleanly to Controls sidebar tab");
+
+    // 10. A gamepad that comes back while the game runs: the menu never gets the events, the host says it.
+    SDL_DetachVirtualJoystick(SDL_GetJoystickID(h.pad));
+    SDL_CloseJoystick(h.pad);
+    h.pad = ntr::ui::attach_virtual_gamepad("xboxone");
+    SDL_Event unseen;
+    while (SDL_PollEvent(&unseen)) {}
+    check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::None, "a new gamepad is unknown until the host says it");
+    ntr::ui::gamepads_changed();
+    h.settle();
+    check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::Resume, "a gamepad plugged in during the game moves the menu");
+
+    // 11. X (ImGui's own window switch) leaves the cursor where it is: Down, X, then B goes back to the page's tab.
+    h.tap(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Controls, on its first row
+    const ImGuiID row = GImGui->NavId;
+    h.tap(SDL_GAMEPAD_BUTTON_WEST);
+    check(row && GImGui->NavId == row, "X leaves the cursor on its row");
+
+    // 12. The button given to a binding does nothing else: A does not ask again, B does not go back, X keeps the cursor.
+    for (int i = 0; i < 3; i++) h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // a badge of the DS diagram
+    const ImGuiID badge = GImGui->NavId;
+    for (SDL_GamepadButton given : {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST}) {
+        h.tap(SDL_GAMEPAD_BUTTON_SOUTH);
+        check(ntr::ui::capturing(), "A on a badge waits for a button");
+        h.tap(given);
+        check(!ntr::ui::capturing(), "the button given is not taken as A by the menu");
+        check(GImGui->NavId == badge, "the button given leaves the cursor on the badge");
+    }
+    check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::None && GImGui->NavId != badge,
+          "the next B goes back to the page's tab");
 
     h.shutdown();
     if (g_failed) return 1;

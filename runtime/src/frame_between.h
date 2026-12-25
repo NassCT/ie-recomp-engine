@@ -1022,8 +1022,9 @@ private:
 // How far on the way (1: there) the picture shown `t` DS frames after a 3D frame came is, when that 3D frame
 // is `span` DS frames after the one before and the display refreshes every `step` DS frames.
 // With a whole number of refreshes per DS frame, the last one before the next 3D frame shows this one itself.
-// Otherwise the refreshes fall anywhere, and even steps need a refresh more.
+// Otherwise the refreshes fall anywhere, and even steps need a refresh more. No step (0): at any time.
 inline double progress(double t, double step, int span) {
+    if (step <= 0) return t / span;
     const double each = 1 / step;
     const bool whole = std::fabs(each - std::round(each)) < 0.005 * each;
     return (t + (whole ? step : 0)) / span;

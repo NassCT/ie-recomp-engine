@@ -1286,7 +1286,6 @@ The edges need Direct3D 12 or Vulkan (Renderer, below).	Les contours demandent D
 The textures need a 3D resolution above DS original.	Les textures demandent une résolution 3D au-dessus de DS d'origine.
 3D smoothing	Lissage de la 3D
 Pictures per second	Images par seconde
-Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. 30 at most: for tools such as Lossless Scaling.	Fluide : la 3D suit ton écran (60, 120, 144 Hz) au lieu de bouger 30 fois par seconde. Limité à 30 : pour les outils comme Lossless Scaling.
 Smooth	Fluide
 30 at most	Limité à 30
 Turn the sound back on	Remettre le son
@@ -1305,3 +1304,5 @@ Camera zoom	Zoom caméra
 Pulls the camera back in the towns to show more of the place. 100 is the game's own view. Seen once this menu is closed.	Recule la caméra en ville pour montrer plus du lieu ; 100 est la vue du jeu. Visible une fois ce menu fermé.
 Second window	Deuxième fenêtre
 Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	Ouvre l'écran du bas dans une fenêtre séparée, à poser sur un autre moniteur ; la fermer revient à une seule fenêtre.
+Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. Unlimited: as many pictures as your PC makes, which works harder. 30 at most: for tools such as Lossless Scaling.	Fluide : la 3D suit ton écran (60, 120, 144 Hz) au lieu de bouger 30 fois par seconde. Sans limite : autant d'images que ton PC en fait, il travaille plus. Limité à 30 : pour les outils comme Lossless Scaling.
+Unlimited	Sans limite

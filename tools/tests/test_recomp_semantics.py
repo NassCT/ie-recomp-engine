@@ -46,7 +46,26 @@ def compiler():
     return None
 
 
-def outcome(recomp: Path, cxx: str, work: Path) -> str:
+def c_compiler():
+    for name in (os.environ.get("CC"), "cc", "gcc", "clang"):
+        if name and shutil.which(name):
+            return shutil.which(name)
+    return None
+
+
+def generated_inputs(gen: Path, work: Path, *flags: str) -> list[str]:
+    """What to give the C++ compiler for the code in `gen`: its C++ files, and the objects of its
+    C files (ntr-recomp --emit-c). The test runtimes throw through the routines, which a C
+    compiler allows with -fexceptions."""
+    objects = []
+    for c in sorted(gen.glob("*.c")):
+        objects.append(work / f"{c.stem}.o")
+        subprocess.run([c_compiler(), "-std=c11", "-fexceptions", *flags, f"-I{ROOT / 'runtime' / 'include'}",
+                        "-c", str(c), "-o", str(objects[-1])], check=True, capture_output=True, text=True)
+    return [str(p) for p in (*sorted(gen.glob("*.cpp")), *objects)]
+
+
+def outcome(recomp: Path, cxx: str, work: Path, options: tuple[str, ...] = ()) -> str:
     sys.path.insert(0, str(HERE))
     try:
         import random_code
@@ -54,10 +73,10 @@ def outcome(recomp: Path, cxx: str, work: Path) -> str:
         sys.path.pop(0)
     manifest = random_code.write(SEED, ROUTINES, work)
     gen = work / "gen"
-    subprocess.run([str(recomp), str(manifest), str(gen)], check=True, capture_output=True)
+    subprocess.run([str(recomp), *options, str(manifest), str(gen)], check=True, capture_output=True)
     exe = work / ("harness.exe" if os.name == "nt" else "harness")
     subprocess.run([cxx, "-std=c++20", "-O1", "-w", "-DNTR_TRACE", f"-I{ROOT / 'runtime' / 'include'}", f"-I{gen}",
-                    "-o", str(exe), *map(str, sorted(gen.glob("*.cpp"))), str(HERE / "harness.cpp")],
+                    "-o", str(exe), *generated_inputs(gen, work, "-O1", "-w", "-DNTR_TRACE"), str(HERE / "harness.cpp")],
                    check=True, capture_output=True)
     out = subprocess.run([str(exe)], check=True, capture_output=True, text=True).stdout
     return hashlib.sha256(out.encode()).hexdigest()

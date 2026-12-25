@@ -18,7 +18,7 @@ def functions(registry: str) -> dict[str, set[int]]:
     out: dict[str, set[int]] = defaultdict(set)
     module = None
     for line in open(registry, encoding="utf-8"):
-        if m := re.match(r"const ntr::FuncEntry kFuncs_(\w+)\[\]", line):
+        if m := re.match(r"(?:static )?const (?:ntr::)?FuncEntry kFuncs_(\w+)\[\]", line):
             module = m.group(1)
         elif module and (m := re.match(r"\s*\{0x([0-9A-Fa-f]+)u,", line)):
             out[module].add(int(m.group(1), 16))

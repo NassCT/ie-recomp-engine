@@ -79,7 +79,7 @@ jobs:
           g++ -std=c++20 -O2 -Wall -Wextra \
             recompiler/src/main.cpp recompiler/src/cartridge.cpp \
             recompiler/src/image.cpp recompiler/src/decode.cpp \
-            recompiler/src/translate.cpp \
+            recompiler/src/translate.cpp recompiler/src/to_c.cpp \
             -o build/ci/recompiler/ntr-recomp
 
       - name: Unit tests

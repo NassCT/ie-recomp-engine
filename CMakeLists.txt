@@ -76,10 +76,10 @@ if(NOT ANDROID AND EXISTS "${CMAKE_SOURCE_DIR}/tools/gpu3d_compare/CMakeLists.tx
     add_subdirectory(tools/gpu3d_compare)
 endif()
 
-# Where ntr-recomp writes the generated C++ (tools/analyze.py manifest,
+# Where ntr-recomp writes the generated C++, or C with --emit-c (tools/analyze.py manifest,
 # docs/development/DEVELOPMENT.md). Without generated code there is no game target.
 set(NTR_GENERATED_DIR "${CMAKE_SOURCE_DIR}/build/recomp/gen" CACHE PATH "ntr-recomp output directory")
-if(NOT EXISTS "${NTR_GENERATED_DIR}/funcs.h")
+if(NOT EXISTS "${NTR_GENERATED_DIR}/registry.cpp" AND NOT EXISTS "${NTR_GENERATED_DIR}/registry.c")
     message(STATUS "No generated code in ${NTR_GENERATED_DIR}; skipping the game target")
 else()
     add_subdirectory(game)

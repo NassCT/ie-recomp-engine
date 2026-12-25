@@ -63,8 +63,8 @@ int button_play_hints(ButtonHint* out, int max);
 bool button_play_marker(int& x, int& y);
 // The command under the cursor in a duel, a shot, a confirmation (bottom-screen pixels), false when none.
 bool button_play_cursor(int& x, int& y, int& w, int& h);
-// The commands to choose from in a match stopped for that (a duel, a shot, a defence, after a goal), as
-// one rectangle (x1 and y1 past the end); false in open play, whose icons stay out of the corners.
+// The commands to choose from in a match stopped for that (a duel, a shot, a defence, after a goal, the
+// placement, a time-out), as one rectangle (x1 and y1 past the end); false in open play, whose icons stay out of the corners.
 bool button_play_commands(int& x0, int& y0, int& x1, int& y1);
 
 // The port's own display of the match (ntr/native_match.h) shows the commands of a choice all at once: their touch
