@@ -215,7 +215,6 @@ Off (DS)	オフ (DS)
 Linear	リニア
 Cubic	キュービック
  is not a music/<track>.wav file (ignored)	 は music/<曲>.wav ファイルではありません (無視)
-Port features and notifications	移植版の機能と通知
 Swap the screens	画面を入れ替える
 Stacked (DS)	上下 (DS)
 Side by side	左右
@@ -1315,7 +1314,6 @@ Close the game? Your last save could not be written: it will be lost.	ゲーム�
 Go back to the title screen? Your last save could not be written: it will be lost.	タイトル画面に戻りますか? 最後のセーブは書き込めなかったため、失われます。
 Theme	テーマ
 The look of the launcher, of this menu and of the modern menus.	ランチャー、このメニュー、モダンなメニューの見た目です。
-Flame	ほのお
 Game menus	ゲームのメニュー
 Modern menus	モダン
 DS original: the console's own screens. Modern: the menu, Players and Items on large pages, in your theme. The other screens stay the DS's.	DSオリジナル：本体の画面です。モダン：メニュー、プレイヤー、アイテムを大きなページで、選んだテーマで表示します。ほかの画面はDSのままです。
@@ -1350,3 +1348,8 @@ Pixels shows the DS's own, DS grid adds the lines of its screen.	ピクセルは
 Pixels	ピクセル
 DS grid	DSグリッド
 The top and bottom screens trade places (F4 during the game).	上画面と下画面の位置を入れ替えます（プレイ中は F4）。
+SCENERY	けしき
+NOTIFICATIONS	通知
+Misc	いろいろ
+Port features and language	移植版の機能と言語
+The scenery, the notices and the timer	けしき、通知、タイマー

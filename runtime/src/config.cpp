@@ -137,9 +137,9 @@ text_font = ds
 ; Camera zoom in the towns: 60 to 100 percent. Less pulls the camera back and shows more of the
 ; place; 100 is the game's own view. Matches do not change.
 camera_zoom = 100
-; Theme of the launcher, of the pause menu and of the modern menus: night (dark blue), flame (orange,
-; with the game's letters) or snow (light).
-theme = night
+; Theme of the launcher, of the pause menu and of the modern menus: inazuma (dark blue), arcade (orange,
+; with the game's letters), victory_dark (charcoal) or victory_light (light).
+theme = inazuma
 ; The game's menus (IE1 and IE2): original (the DS's screens) or modern (the menu, "Players" and "Items"
 ; on large pages, in the theme; the other screens stay the DS's).
 game_menus = original
@@ -499,9 +499,9 @@ text_font = ds
 ; Zoom de la caméra en ville : de 60 à 100 pour cent. Moins recule la caméra et montre plus du
 ; lieu ; 100 est la vue du jeu. Les matchs ne changent pas.
 camera_zoom = 100
-; Thème du launcher, du menu Pause et des menus modernes : night (Nuit, bleu sombre), flame (Flamme, orange,
-; avec les lettres du jeu) ou snow (Neige, clair).
-theme = night
+; Thème du launcher, du menu Pause et des menus modernes : inazuma (bleu sombre), arcade (orange, avec
+; les lettres du jeu), victory_dark (anthracite) ou victory_light (clair).
+theme = inazuma
 ; Les menus du jeu (IE1 et IE2) : original (les écrans de la DS) ou modern (le menu, « Joueurs » et « Objets »
 ; sur de grandes pages, dans le thème ; les autres écrans restent ceux de la DS).
 game_menus = original
@@ -934,10 +934,12 @@ void migrate_display(Config& config) {
     // The theme was also the choice of the menus: "original" was the DS's, the two others ours.
     Config::Entry &theme = config.entries["video.theme"], &menus = config.entries["video.game_menus"];
     if (const std::string v = to_lower(theme.value); v == "orange" || v == "white") {
-        theme.value = v == "orange" ? "flame" : "snow";
+        theme.value = v == "orange" ? "arcade" : "victory_light";
         if (menus.line == 0) menus.value = "modern", menus.line = theme.line;
-    } else if (v != "flame" && v != "snow") {
-        theme.value = "night";
+    } else if (v == "flame" || v == "snow") {  // their names for one evening
+        theme.value = v == "flame" ? "arcade" : "victory_light";
+    } else if (v != "arcade" && v != "victory_dark" && v != "victory_light") {
+        theme.value = "inazuma";
     }
     // Taken out of the menus (the owner's choice, 2026-12-24): our own interface and the choice of the pause menu. The
     // code reads a missing entry as the DS's own, and NTR_INTERFACE still turns the interface on.

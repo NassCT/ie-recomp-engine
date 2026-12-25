@@ -1,4 +1,4 @@
-// The letters of the game's own fonts, for the pages that keep them ([video] theme = flame): as dots, drawn at any size.
+// The letters of the game's own fonts, for the pages that keep them ([video] theme = arcade): as dots, drawn at any size.
 #pragma once
 
 #include <cstdint>

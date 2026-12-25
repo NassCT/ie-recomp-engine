@@ -420,7 +420,7 @@ int main() {
         p.theme = 2, p.place = 0;
         CHECK(go(kRight) == 1 && go(kDown) == 5 && go(kRight) == 6 && go(kRight) == 7 && go(kRight) == kTeamSize + 1 && go(kLeft) == 7);
         CHECK(rows(p) == 20 && last_scroll(p) == 16);
-        for (const uint8_t theme : {0, 1, 2, 3}) {  // the arrows reach every place, and the chosen one is always shown
+        for (const uint8_t theme : {0, 1, 2, 3, 4}) {  // the arrows reach every place, and the chosen one is always shown
             std::vector<Page> todo{team_of(16, 20)};
             todo[0].theme = theme;
             bool seen[kPlaces] = {true};

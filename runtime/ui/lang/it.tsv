@@ -215,7 +215,6 @@ Off (DS)	Disattivo (DS)
 Linear	Lineare
 Cubic	Cubico
  is not a music/<track>.wav file (ignored)	 non è un file music/<brano>.wav (ignorato)
-Port features and notifications	Funzioni del port e notifiche
 Swap the screens	Scambia gli schermi
 Stacked (DS)	Sovrapposti (DS)
 Side by side	Affiancati
@@ -1315,7 +1314,6 @@ Close the game? Your last save could not be written: it will be lost.	Chiudere i
 Go back to the title screen? Your last save could not be written: it will be lost.	Tornare alla schermata del titolo? L'ultimo salvataggio non è stato scritto: andrà perso.
 Theme	Tema
 The look of the launcher, of this menu and of the modern menus.	L'aspetto del launcher, di questo menu e dei menu moderni.
-Flame	Fiamma
 Game menus	Menu del gioco
 Modern menus	Moderni
 DS original: the console's own screens. Modern: the menu, Players and Items on large pages, in your theme. The other screens stay the DS's.	DS originale: le schermate della console. Moderni: il menu, Giocatori e Oggetti su grandi pagine, nel tuo tema. Le altre schermate restano quelle del DS.
@@ -1350,3 +1348,8 @@ Pixels shows the DS's own, DS grid adds the lines of its screen.	Pixel mostra qu
 Pixels	Pixel
 DS grid	Griglia DS
 The top and bottom screens trade places (F4 during the game).	Lo schermo superiore e quello inferiore si scambiano di posto (F4 durante la partita).
+SCENERY	SCENARIO
+NOTIFICATIONS	NOTIFICHE
+Misc	Varie
+Port features and language	Funzioni del port e lingua
+The scenery, the notices and the timer	Lo scenario, le notifiche e il timer

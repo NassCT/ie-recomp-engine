@@ -2,20 +2,19 @@
 // the shapes of the pause menu in them. Included by ui.cpp only, inside
 // its own part, after the slanted shapes; themes.h draws the pages.
 
-// --- Flame: the orange lines and the letters of the DS's menus, on embers. Snow: a light page with cards. Night: the same
-// cards in the launcher's dark blue. ---
+// --- Arcade: the orange lines and the letters of the DS's menus, on embers. Victory Light: a light page with cards. Victory
+// Dark: the same in charcoal. Inazuma: those pages with the launcher's glass, lines and slanted letters. ---
 constexpr ImU32 kEmber = rgba(66, 30, 24), kEmberLine = rgba(166, 82, 40), kEmberBand = rgba(46, 20, 17), kEmberDeep = rgba(28, 12, 12);
 constexpr ImU32 kEmberFace = rgba(120, 52, 22), kEmberRim = rgba(196, 84, 20), kEmberList = rgba(36, 16, 14), kEmberSoft = rgba(255, 214, 178);
 constexpr ImU32 kAsh = rgba(112, 84, 80), kAshCell = rgba(92, 66, 64), kAshDeep = rgba(48, 32, 32), kAshInk = rgba(236, 208, 198);  // the reserve
 constexpr ImU32 kDsRow = rgba(222, 82, 0), kDsChosen = rgba(255, 140, 28), kDsRowLine = rgba(107, 49, 8), kDsTitle = rgba(247, 165, 16);
 constexpr ImU32 kDsBlack = rgba(24, 24, 24), kDsEdge = rgba(231, 231, 231);
 constexpr ImU32 kNight = rgba(23, 35, 58), kBar[2] = {rgba(13, 139, 255), rgba(10, 73, 207)}, kSun = rgba(255, 180, 0);
-constexpr ImU32 kPaleEdge = rgba(195, 207, 220), kPaleShade = rgba(142, 165, 191);
 
 // The page's ground and its bar of `bar` pixels on top; `sx`, `sy`: where a sheet of 1280 x 720 scaled by `s` starts in it.
 void theme_page(ImDrawList* dl, ImVec2 size, PageTheme theme, float s, float sx, float sy) {
     const auto down = [&](float y) { return std::floor(sy + y * s + 0.5f); };
-    if (theme == PageTheme::Flame) {
+    if (theme == PageTheme::Arcade) {
         dl->AddRectFilledMultiColor(ImVec2(0, 0), size, rgba(52, 20, 16), rgba(52, 20, 16), rgba(98, 36, 14), rgba(98, 36, 14));
         dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(size.x, down(60)), rgba(34, 14, 14), rgba(140, 46, 10), rgba(140, 46, 10), rgba(34, 14, 14));
         dl->AddRectFilled(ImVec2(0, down(56)), ImVec2(size.x, down(60)), kDsChosen);
@@ -27,14 +26,23 @@ void theme_page(ImDrawList* dl, ImVec2 size, PageTheme theme, float s, float sx,
         return;
     }
     const auto at = [&](float x, float y) { return ImVec2(std::floor(sx + x * s + 0.5f), down(y)); };
-    const bool night = theme == PageTheme::Night;
-    if (night) dl->AddRectFilledMultiColor(ImVec2(0, 0), size, rgba(7, 15, 42), rgba(12, 30, 82), rgba(6, 13, 36), rgba(5, 11, 30));
+    if (theme == PageTheme::Inazuma) {
+        dl->AddRectFilledMultiColor(ImVec2(0, 0), size, rgba(5, 11, 30), rgba(12, 30, 82), rgba(6, 13, 36), rgba(5, 11, 30));
+        for (float x = -size.y * 0.53f; x < size.x * 0.6f; x += 46 * s)  // the launcher's speed lines
+            dl->AddLine(ImVec2(x + size.y * 0.53f, 0), ImVec2(x, size.y), rgba(120, 190, 255, 0.05f * std::clamp(1 - x / (size.x * 0.6f), 0.0f, 1.0f)), 2 * s);
+        const float line = down(76), strip = size.x * 0.4f, high = std::ceil(3 * s);
+        dl->AddRectFilled(ImVec2(0, 0), ImVec2(size.x, line), rgba(3, 7, 20, 0.88f));
+        dl->AddRectFilled(ImVec2(0, line), ImVec2(size.x, line + 1), rgba(120, 190, 255, 0.3f));
+        dl->AddRectFilledMultiColor(ImVec2(0, line), ImVec2(strip, line + high), rgba(58, 208, 255), rgba(42, 107, 255), rgba(42, 107, 255), rgba(58, 208, 255));
+        return;
+    }
+    const bool dark = theme == PageTheme::VictoryDark;
+    if (dark) dl->AddRectFilledMultiColor(ImVec2(0, 0), size, rgba(24, 28, 37), rgba(30, 35, 46), rgba(13, 16, 22), rgba(18, 21, 29));
     else dl->AddRectFilledMultiColor(ImVec2(0, 0), size, rgba(226, 234, 242), rgba(214, 225, 235), rgba(188, 205, 221), rgba(204, 217, 229));
-    dl->AddCircleFilled(at(1000, -120), 560 * s, night ? rgba(42, 107, 255, 0.13f) : rgba(255, 255, 255, 0.6f), 96);
+    dl->AddCircleFilled(at(1000, -120), 560 * s, dark ? rgba(255, 255, 255, 0.04f) : rgba(255, 255, 255, 0.6f), 96);
     const float y1 = down(76);
-    const ImU32 bar[2] = {night ? rgba(20, 52, 140) : kBar[0], night ? rgba(8, 18, 50) : kBar[1]};
-    dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(size.x, y1), bar[0], bar[1], bar[1], bar[0]);
-    dl->AddRectFilled(ImVec2(0, y1), ImVec2(size.x, y1 + std::ceil(3 * s)), night ? rgba(58, 208, 255) : rgba(8, 58, 159, 0.4f));
+    dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(size.x, y1), kBar[0], kBar[1], kBar[1], kBar[0]);
+    dl->AddRectFilled(ImVec2(0, y1), ImVec2(size.x, y1 + std::ceil(3 * s)), rgba(8, 58, 159, 0.4f));
     const float top = -sy / std::max(s, 0.01f), h = 76 - top, lean = 28 * h / 76;
     const ImVec2 sun[4] = {ImVec2(0, 0), at(90 + lean, top), at(90, 76), ImVec2(0, y1)};
     dl->AddConvexPolyFilled(sun, 4, kSun);
@@ -52,12 +60,20 @@ struct PauseLook {
     ImU32 field, field_edge, field_lit;        // a closed list, a switch that is off, the bar of a value
     ImU32 on, on_edge, focus;                  // what is chosen or on, the cursor of the arrows
     ImU32 popup, popup_edge, hover, card;      // an open list, the line under the mouse, a card inside a panel
+    // Of the two Victory: a panel, its edge, its shadow; a line of the menu, its right end, under the mouse; an empty picture; red words, their button, its edge
+    ImU32 panel = 0, edge = 0, shade = 0, paper = 0, paper_end = 0, paper_lit = 0, empty[2] = {}, red = 0, red_paper = 0, red_edge = 0;
 };
-constexpr PauseLook kPauseLooks[2] = {
-    {PageTheme::Flame, IM_COL32_WHITE, rgba(240, 200, 170), rgba(166, 82, 40, 0.6f), rgba(255, 181, 49), kEmberDeep, rgba(214, 128, 72), IM_COL32_WHITE,
+constexpr PauseLook kPauseLooks[3] = {
+    {PageTheme::Arcade, IM_COL32_WHITE, rgba(240, 200, 170), rgba(166, 82, 40, 0.6f), rgba(255, 181, 49), kEmberDeep, rgba(214, 128, 72), IM_COL32_WHITE,
      rgba(240, 112, 8), IM_COL32_WHITE, rgba(255, 240, 90), kEmberDeep, kDsEdge, rgba(255, 255, 255, 0.16f), kEmberBand},
-    {PageTheme::Snow, rgba(38, 55, 77), rgba(88, 104, 126), rgba(214, 223, 232), rgba(10, 95, 226), rgba(236, 241, 247), rgba(172, 188, 207), rgba(10, 95, 226),
-     rgba(10, 95, 226), rgba(10, 73, 207), rgba(255, 150, 0), IM_COL32_WHITE, rgba(172, 188, 207), rgba(10, 95, 226, 0.12f), rgba(236, 241, 247)}};
+    {PageTheme::VictoryLight, rgba(38, 55, 77), rgba(88, 104, 126), rgba(214, 223, 232), rgba(10, 95, 226), rgba(236, 241, 247), rgba(172, 188, 207), rgba(10, 95, 226),
+     rgba(10, 95, 226), rgba(10, 73, 207), rgba(255, 150, 0), IM_COL32_WHITE, rgba(172, 188, 207), rgba(10, 95, 226, 0.12f), rgba(236, 241, 247),
+     rgba(250, 252, 254), rgba(195, 207, 220), rgba(142, 165, 191), IM_COL32_WHITE, rgba(241, 244, 248), rgba(210, 226, 246), {rgba(206, 217, 230), rgba(186, 200, 217)},
+     rgba(196, 44, 36), rgba(253, 240, 238), rgba(222, 120, 112)},
+    {PageTheme::VictoryDark, rgba(236, 240, 247), rgba(166, 176, 194), rgba(62, 72, 92), rgba(96, 170, 255), rgba(20, 24, 33), rgba(92, 106, 134), rgba(96, 170, 255),
+     rgba(28, 112, 240), rgba(96, 170, 255), rgba(255, 180, 0), rgba(24, 29, 39), rgba(92, 106, 134), rgba(96, 170, 255, 0.16f), rgba(24, 29, 39),
+     rgba(34, 40, 53), rgba(62, 72, 92), rgba(8, 10, 15), rgba(42, 49, 65), rgba(34, 40, 53), rgba(52, 72, 108), {rgba(48, 56, 74), rgba(30, 35, 47)},
+     rgba(255, 138, 128), rgba(66, 30, 34), rgba(168, 70, 68)}};
 
 // A frame of `t` pixels just inside lo, hi, with square corners.
 void square_frame(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t, ImU32 col) {
@@ -65,7 +81,7 @@ void square_frame(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t, ImU32 col) {
     dl->AddRectFilled(ImVec2(lo.x, lo.y + t), ImVec2(lo.x + t, hi.y - t), col), dl->AddRectFilled(ImVec2(hi.x - t, lo.y + t), ImVec2(hi.x, hi.y - t), col);
 }
 float dot_px(float css) { return std::max(1.0f, std::floor(U(css) + 0.5f)); }
-bool orange_look() { return g_look && g_look->theme == PageTheme::Flame; }
+bool orange_look() { return g_look && g_look->theme == PageTheme::Arcade; }
 
 // A panel over the ground: the DS's blue sheet, or a white card.
 void look_panel(ImDrawList* dl, ImVec2 lo, ImVec2 hi) {
@@ -76,9 +92,9 @@ void look_panel(ImDrawList* dl, ImVec2 lo, ImVec2 hi) {
         dl->AddRectFilled(ImVec2(lo.x + b - a, lo.y + b - a), ImVec2(hi.x - b + a, hi.y - b + a), kEmber);
         return;
     }
-    dl->AddRectFilled(ImVec2(lo.x, lo.y + U(4)), ImVec2(hi.x, hi.y + U(4)), kPaleShade, U(12));
-    dl->AddRectFilled(lo, hi, rgba(250, 252, 254), U(12));
-    dl->AddRect(lo, hi, kPaleEdge, U(12), 0, dot_px(1));
+    dl->AddRectFilled(ImVec2(lo.x, lo.y + U(4)), ImVec2(hi.x, hi.y + U(4)), g_look->shade, U(12));
+    dl->AddRectFilled(lo, hi, g_look->panel, U(12));
+    dl->AddRect(lo, hi, g_look->edge, U(12), 0, dot_px(1));
 }
 
 // The box of the DS's menus, behind its orange lines.
@@ -100,7 +116,7 @@ void look_row(ImDrawList* dl, ImVec2 lo, ImVec2 hi, bool chosen, bool lit) {
     }
     const float lean = U(7);
     const ImVec2 quad[4] = {ImVec2(lo.x + lean, lo.y), ImVec2(hi.x, lo.y), ImVec2(hi.x - lean, hi.y), ImVec2(lo.x, hi.y)};
-    const ImU32 from = chosen ? rgba(10, 108, 240) : IM_COL32_WHITE, to = chosen ? rgba(10, 79, 214) : lit ? rgba(210, 226, 246) : rgba(241, 244, 248);
+    const ImU32 from = chosen ? rgba(10, 108, 240) : g_look->paper, to = chosen ? rgba(10, 79, 214) : lit ? g_look->paper_lit : g_look->paper_end;
     const int first = dl->VtxBuffer.Size;
     dl->AddConvexPolyFilled(quad, 4, from);
     ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size, lo, ImVec2(hi.x, lo.y), from, to);
@@ -131,8 +147,8 @@ void look_pill(ImDrawList* dl, ImVec2 lo, ImVec2 hi, Pill kind, bool lit, float 
         ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size, lo, ImVec2(lo.x, hi.y), rgba(13, 122, 250), rgba(10, 79, 214));
         return;
     }
-    dl->AddRectFilled(lo, hi, faded(kind == Pill::Red ? lit ? rgba(255, 226, 222) : rgba(253, 240, 238) : lit ? rgba(222, 235, 252) : IM_COL32_WHITE, alpha), r);
-    dl->AddRect(lo, hi, faded(kind == Pill::Red ? rgba(222, 120, 112) : lit ? rgba(10, 95, 226) : rgba(172, 188, 207), alpha), r, 0, dot_px(1));
+    dl->AddRectFilled(lo, hi, faded(kind == Pill::Red ? lit ? g_look->red_edge : g_look->red_paper : lit ? g_look->paper_lit : g_look->paper, kind == Pill::Red && lit ? 0.35f * alpha : alpha), r);
+    dl->AddRect(lo, hi, faded(kind == Pill::Red ? g_look->red_edge : lit ? g_look->on : g_look->field_edge, alpha), r, 0, dot_px(1));
 }
 
 // A field: a closed list, a switch, the bar of a value.

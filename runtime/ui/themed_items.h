@@ -12,7 +12,7 @@ void big_box(const Big& b, float x, float y, float w, float h) {
 // The words on what is chosen, on `lines` lines.
 void big_words(const Big& b, float x, float y, float w, float h, const std::string& words, int lines) {
     if (b.orange) b.box(x - 8, y - 8, w + 16, h + 16, kEmberDeep), b.box(x - 4, y - 4, w + 8, h + 8, kEmberLine), b.box(x, y, w, h, kEmber);
-    else b.box(x, y + 3, w, h, b.look.edge, 10), b.box(x, y, w, h, b.look.border, 10);
+    else b.card(x, y, w, h, 9);
     const float step = std::min(28.0f, h / float(lines));
     std::string flat = words;
     std::replace(flat.begin(), flat.end(), '\n', ' ');  // the cartridge breaks its lines for a DS screen
@@ -58,7 +58,8 @@ float big_player(const Big& b, SDL_Renderer* renderer, const TeamPlayer& p, floa
         if (chosen) b.frame(x, y - 4, w, h + 4, 4, IM_COL32_WHITE);
         return x + h + 22;
     }
-    b.box(x, y + 3, w, h, b.look.edge, 8), b.box(x, y, w, h, hover ? b.look.card_lit : b.look.border, 8);
+    b.card(x, y, w, h, 8);
+    if (hover) b.box(x, y, w, h, b.look.card_lit, 8);
     card_ground(b, x, y, h + 6, h, p.element, 8, ImDrawFlags_RoundCornersLeft);
     b.picture(renderer, p, x + 3, y + 1, h, h - 1);
     if (chosen) b.frame(x - 4, y - 4, w + 8, h + 8, 4, b.look.chosen_edge, 11);

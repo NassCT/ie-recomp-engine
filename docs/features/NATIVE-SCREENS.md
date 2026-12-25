@@ -20,14 +20,16 @@ screens are put aside, not removed: `NTR_INTERFACE=native` shows them.
 - **Game menus**, `[video] game_menus`: `original` (the start: the DS's own screens) or `modern`: the game's menu, the **Players** and
   **Items** pages in the theme, over the DS's other screens. The pause menu has the theme either way.
 
-A file from before, with `original`, `orange` or `white`, is read as `night`, `flame` or `snow`, with modern menus for the last two.
+A file from before, with `original`, `orange` or `white`, is read as `inazuma`, `arcade` or `victory_light`, with modern menus
+for the last two; `night`, `flame` and `snow`, their names for one evening, too.
 In a test, `NTR_THEME` replaces both: `original`, or a theme with the modern menus.
 
 | Theme | `theme` | What it shows |
 |---|---|---|
-| Night | `night` | the start: the launcher's dark blue; the pages of Snow in the dark |
-| Flame | `flame` | the DS menus' orange lines and letters (read from the cartridge, `game_font.h`) on embers, one large page: the team in two columns, the reserve beside it |
-| Snow | `snow` | a light page: a card per player, the stats as a radar |
+| Inazuma | `inazuma` | the start: the launcher's dark blue, its glass, lines and slanted letters; the pages are laid out as Victory's |
+| Arcade | `arcade` | the DS menus' orange lines and letters (read from the cartridge, `game_font.h`) on embers, one large page: the team in two columns, the reserve beside it |
+| Victory Dark | `victory_dark` | Victory Light in charcoal |
+| Victory Light | `victory_light` | a light page: a card per player, the stats as a radar |
 
 They share the rules of the pages below (`team_rules.h`; only `TeamLayout`, the shape of the lists the arrows walk through,
 differs) and are drawn on a sheet of 1280 × 720 put to the window's size (`runtime/ui/themes.h`, `themed_team.h`,
@@ -50,7 +52,7 @@ starts; a run without a window or a settings file of its own reads the DS's.
 Older files (`migrate_display` in `config.cpp`): `interface`, `native_screens`, `hd_textures` and `filter` are forgotten; a `text_font` of `game_hd` or `sharp`, which every file had while each was the start,
 chosen or not, and the former choice `traced` become `ds` (a choice is written `modern`).
 With the DS's screens our dialogue box, menu, map card, match display and pages
-never show; what stays over the game is what has its own switch in Pause › General (achievement notices, match statistics,
+never show; what stays over the game is what has its own switch in Pause › Misc (achievement notices, match statistics,
 speedrun timer), and with the keyboard or gamepad the marker, the framed command and the small list of keys in a match.
 
 ## What it is

@@ -1,5 +1,6 @@
-// The looks of [video] theme, for the pages that have them (themed_team.h, themed_menu.h, themed_items.h): "flame", the DS
-// game's orange lines and letters on one large page, "snow", a light page with cards, and "night", those cards in the dark. Both are laid out on a sheet of 1280 x 720
+// The looks of [video] theme, for the pages that have them (themed_team.h, themed_menu.h, themed_items.h): "arcade", the DS
+// game's orange lines and letters on one large page, "victory_light", a light page with cards, "victory_dark", those cards
+// in charcoal, and "inazuma", the same layout with the launcher's glass, lines and slanted letters. Both are laid out on a sheet of 1280 x 720
 // that fills the window's height or width; the ground goes on around it. Included by ui.cpp only, after team_page.h.
 
 namespace {
@@ -10,22 +11,22 @@ struct Look {
     ImU32 row, cell, line, chosen, chosen_edge;
     ImU32 ink, on_ink, title, soft, off;      // words: on a row, on the chosen one, above, quieter, of what cannot be done
     ImU32 more, less, fp, tp;
-    // Of the pages with cards (Snow, Night), whose cards are in `border` and their shadow in `edge`:
+    // Of the pages with cards (Victory, Inazuma), whose cards are in `border` and their shadow in `edge`:
     ImU32 card_end, card_lit, tile, track, accent, reserve, mesh, fog, gold;  // a line's right end, under the mouse; a box in a card, behind a gauge, a sign or a heading, the reserve, the stats' web, over what cannot be chosen, a legend
 };
-constexpr Look kFlameLook = {
+constexpr Look kArcadeLook = {
     rgba(16, 24, 32, 0.55f), kEmberList, rgba(24, 24, 24), rgba(231, 231, 231),
     rgba(222, 82, 0), rgba(198, 66, 0), rgba(107, 49, 8), rgba(255, 140, 28), IM_COL32_WHITE,
     IM_COL32_WHITE, IM_COL32_WHITE, rgba(247, 165, 16), kEmberSoft, rgba(168, 124, 100),
     rgba(140, 247, 107), rgba(255, 150, 130), rgba(255, 181, 49), rgba(140, 247, 107)};
-constexpr Look kSnowLook = {
+constexpr Look kLightLook = {
     rgba(23, 35, 58, 0.45f), rgba(246, 249, 252), rgba(255, 255, 255), rgba(142, 165, 191),
     rgba(227, 233, 240), rgba(210, 219, 229), rgba(195, 207, 220), rgba(10, 95, 226), rgba(27, 224, 160),
     rgba(38, 55, 77), IM_COL32_WHITE, rgba(21, 55, 107), rgba(70, 86, 108), rgba(150, 163, 178),
     rgba(24, 140, 62), rgba(204, 48, 40), rgba(200, 98, 0), rgba(38, 138, 52),
     rgba(241, 244, 248), rgba(210, 226, 246), rgba(238, 243, 248), rgba(214, 223, 233), rgba(10, 95, 226), rgba(91, 63, 176), rgba(169, 186, 203),
     rgba(226, 234, 242, 0.6f), rgba(168, 104, 0)};
-constexpr Look kNightLook = {
+constexpr Look kInazumaLook = {
     rgba(2, 6, 18, 0.6f), rgba(10, 24, 62), rgba(17, 36, 88), rgba(3, 8, 24),
     rgba(24, 46, 100), rgba(30, 54, 114), rgba(52, 88, 160), rgba(31, 95, 232), rgba(255, 211, 77),
     rgba(234, 241, 255), IM_COL32_WHITE, IM_COL32_WHITE, rgba(159, 180, 220), rgba(104, 122, 166),
@@ -35,6 +36,13 @@ constexpr Look kNightLook = {
 
 constexpr ImU32 kCard[5][2] = {{rgba(157, 177, 199), rgba(130, 151, 176)}, {rgba(79, 178, 245), rgba(28, 108, 196)}, {rgba(111, 203, 82), rgba(44, 138, 53)},
                                {rgba(255, 106, 80), rgba(196, 43, 34)}, {rgba(243, 169, 60), rgba(199, 115, 18)}};  // none, wind, wood, fire, earth
+constexpr Look kDarkLook = {
+    rgba(6, 8, 12, 0.6f), rgba(27, 32, 43), rgba(34, 40, 53), rgba(8, 10, 15),
+    rgba(24, 29, 39), rgba(42, 49, 65), rgba(62, 72, 92), rgba(10, 95, 226), rgba(27, 224, 160),
+    rgba(236, 240, 247), IM_COL32_WHITE, IM_COL32_WHITE, rgba(166, 176, 194), rgba(108, 118, 138),
+    rgba(108, 226, 142), rgba(255, 138, 128), rgba(255, 176, 60), rgba(112, 222, 128),
+    rgba(28, 33, 44), rgba(52, 72, 108), rgba(24, 29, 39), rgba(14, 17, 24), rgba(96, 170, 255), rgba(188, 168, 255), rgba(84, 96, 122),
+    rgba(16, 19, 27, 0.62f), rgba(255, 200, 70)};
 enum class Say { Plain, Bold, Small };  // Small: the 8 dots letters of the orange look
 
 struct Big {
@@ -42,7 +50,7 @@ struct Big {
     ImDrawList* const dl = ImGui::GetBackgroundDrawList();
     const ImVec2 size = ImGui::GetIO().DisplaySize;
     const PageTheme theme;
-    const bool orange;
+    const bool orange, glass;  // Arcade, Inazuma
     const Look& look;
     const float s = std::min(size.x / 1280, size.y / 720), ox = std::floor((size.x - 1280 * s) / 2), oy = std::floor((size.y - 720 * s) / 2);
     const float saved_u = g_u;
@@ -50,21 +58,35 @@ struct Big {
     const Family family = family_of(connected_pad());
     float right = 1246;  // where the next key of the last line ends
 
-    Big(Config& c, const PageMouse& mouse, PageTheme theme) : config(c), theme(theme), orange(theme == PageTheme::Flame), look(orange ? kFlameLook : theme == PageTheme::Night ? kNightLook : kSnowLook) {
+    Big(Config& c, const PageMouse& mouse, PageTheme theme) : config(c), theme(theme), orange(theme == PageTheme::Arcade), glass(theme == PageTheme::Inazuma),
+        look(orange ? kArcadeLook : glass ? kInazumaLook : theme == PageTheme::VictoryDark ? kDarkLook : kLightLook) {
         if (!g_session.config) g_session.config = &config;
         g_kit.mouse = mouse;
         g_kit.clicked = -1;
         if (g_kit.pictures.size() > 160) native_kit_forget();  // before drawing, never between that and the frame
         g_u = s;
+        g_key_theme = theme;
     }
     int end(float dark) const {  // the area clicked
         if (dark > 0) dl->AddRectFilled(ImVec2(0, 0), size, rgba(0, 0, 0, dark));
         g_u = saved_u;
+        g_key_theme = PageTheme::None;
         return g_kit.clicked;
     }
 
     ImVec2 at(float x, float y) const { return ImVec2(std::floor(ox + x * s + 0.5f), std::floor(oy + y * s + 0.5f)); }
-    void box(float x, float y, float w, float h, ImU32 col, float round = 0) const { dl->AddRectFilled(at(x, y), at(x + w, y + h), col, round * s); }
+    void box(float x, float y, float w, float h, ImU32 col, float round = 0) const { dl->AddRectFilled(at(x, y), at(x + w, y + h), col, corner(round) * s); }
+    float corner(float round) const { return glass ? std::min(round, 3.0f) : round; }
+    // A card on the ground, `round` its corners: with a shadow, or the launcher's glass.
+    void card(float x, float y, float w, float h, float round) const {
+        if (!glass) {
+            box(x, y + (round > 9 ? 4.0f : 3.0f), w, h, look.edge, round), box(x, y, w, h, look.border, round);
+            return;
+        }
+        shade(x, y, w, h, rgba(14, 32, 82), rgba(7, 16, 46));
+        frame(x, y, w, h, 1, rgba(120, 190, 255, 0.34f));
+        if (h > 100) shade(x, y, w * 0.55f, 2.5f, rgba(58, 208, 255), rgba(42, 107, 255), true);
+    }
     void shade(float x, float y, float w, float h, ImU32 from, ImU32 to, bool across = false) const {
         dl->AddRectFilledMultiColor(at(x, y), at(x + w, y + h), from, across ? to : from, to, across ? from : to);
     }
@@ -72,7 +94,7 @@ struct Big {
         const ImVec2 a = at(x, y), b = at(x + w, y + h);
         const float t = std::max(1.0f, std::floor(thick * s + 0.5f));
         if (round > 0) {
-            dl->AddRect(ImVec2(a.x + t / 2, a.y + t / 2), ImVec2(b.x - t / 2, b.y - t / 2), col, (round - thick / 2) * s, 0, t);
+            dl->AddRect(ImVec2(a.x + t / 2, a.y + t / 2), ImVec2(b.x - t / 2, b.y - t / 2), col, std::max(0.0f, corner(round) - thick / 2) * s, 0, t);
             return;
         }
         dl->AddRectFilled(a, ImVec2(b.x, a.y + t), col), dl->AddRectFilled(ImVec2(a.x, b.y - t), b, col);
@@ -106,15 +128,18 @@ struct Big {
             float w = 0;
             if (game_letters(*font, text, nullptr, [&](const GameLetter* l) { w += letter_dots(l); })) return std::max(0.0f, w - 1) * float(dot_of(css, face)) / s;
         }
-        return text_size(face == Say::Plain && !orange ? g_fonts.text : g_fonts.bold, orange ? css * 0.86f : css, text).x / s;
+        return text_size(letters(face, css), css * fit(face), text).x / s;
     }
+    // Without the game's letters: the launcher's slanted ones for Inazuma's names and titles.
+    ImFont* letters(Say face, float css) const { return face == Say::Plain && !orange ? g_fonts.text : !glass ? g_fonts.bold : css >= 30 ? g_fonts.heavy : g_fonts.label; }
+    float fit(Say face) const { return orange ? 0.86f : glass && face != Say::Plain ? 0.84f : 1.0f; }  // they are wider
     // Centred on cy, narrower when it has no `room`. Its width.
     float say(float x, float cy, float css, ImU32 col, const char* text, float room, float align = 0, Say face = Say::Plain) const {
         if (room <= 0 || !*text) return 0;
         const GameFont* const font = orange ? face_of(face) : nullptr;
         float w = 0;
         if (!font || !game_letters(*font, text, nullptr, [&](const GameLetter* l) { w += letter_dots(l); }))
-            return std::min(room, kit_text(dl, face == Say::Plain && !orange ? g_fonts.text : g_fonts.bold, orange ? css * 0.86f : css, ox + x * s, oy + cy * s, col, text, room * s, align) / s);
+            return std::min(room, kit_text(dl, letters(face, css), css * fit(face), ox + x * s, oy + cy * s, col, text, room * s, align) / s);
         w = std::max(0.0f, w - 1);
         int dot = dot_of(css, face);
         while (dot > 1 && w * float(dot) > room * s + 1) dot--;
@@ -175,6 +200,12 @@ struct Big {
             say(30, 29, 36, look.title, title, 700);
             return;
         }
+        if (glass) {  // the launcher's chosen tab, then the name
+            leaning(28, 14, 74, 48, 13, rgba(31, 95, 232), rgba(42, 139, 255)), leaning(28, 14, 19, 48, 13, look.gold, look.gold);
+            mark(sign, 69, 38, 32, IM_COL32_WHITE, rgba(36, 117, 243));
+            say(122, 38, 38, IM_COL32_WHITE, title, 600, 0, Say::Bold);
+            return;
+        }
         mark(sign, 50, 38, 46, IM_COL32_WHITE, kSun);
         say(160, 38, 34, IM_COL32_WHITE, title, 600, 0, Say::Bold);
     }
@@ -186,7 +217,7 @@ struct Big {
             box(x - 8, y - 8, w + 16, h + 16, look.border), box(x - 4, y - 4, w + 8, h + 8, look.edge);
             box(x, y, w, h, look.panel);
         } else {
-            box(x, y + 5, w, h, look.edge, 12);
+            if (!glass) box(x, y + 5, w, h, look.edge, 12);
             box(x, y, w, h, look.panel, 12), frame(x, y, w, h, 2, look.line, 12);
         }
     }
@@ -196,6 +227,12 @@ struct Big {
             box(x, y, w, h, !on ? rgba(140, 62, 20) : chosen || hover ? look.chosen : look.row);
             box(x, y + h - 4, w, 4, look.line);
             if (chosen) frame(x, y - 4, w, h + 4, 4, look.chosen_edge);
+        } else if (glass) {  // the launcher's lines: slanted glass, the chosen one blue with its yellow edge
+            const ImVec2 a = at(x + 11, y), c = at(x + w, y), d = at(x + w - 11, y + h), e = at(x, y + h);
+            leaning(x, y, w, h, 11, chosen ? rgba(31, 95, 232) : hover ? look.card_lit : rgba(10, 24, 62), chosen ? rgba(42, 139, 255) : on ? rgba(8, 19, 52) : rgba(6, 14, 40));
+            const ImVec2 edge[4] = {a, c, d, e};
+            dl->AddPolyline(edge, 4, chosen ? rgba(110, 173, 251) : rgba(120, 190, 255, on ? 0.3f : 0.14f), ImDrawFlags_Closed, std::max(1.0f, s));
+            if (chosen) leaning(x, y, 16, h, 11, rgba(255, 211, 77), rgba(255, 211, 77));
         } else if (chosen) {
             leaning(x, y, w, h, 9, rgba(10, 108, 240), rgba(10, 79, 214));
         } else {
@@ -214,7 +251,7 @@ struct Big {
             const float ry = y + 50 + 56 * float(i);
             const bool on = !can || can[i], hover = zone(x + 10, ry, w - 20, 50, first_area + i) && on;
             row(x + 10, ry, w - 20, 50, i == chosen, on, hover);
-            say(x + 34, ry + 23, orange ? 36 : 26, row_ink(i == chosen, on), items[i], w - 60, 0, Say::Plain);
+            say(x + 34, ry + 23, orange ? 36 : 26, row_ink(i == chosen, on), items[i], w - 60, 0, glass ? Say::Bold : Say::Plain);
         }
     }
     void question(const std::string& text, bool yes, KitAnswers areas) const {

@@ -68,8 +68,9 @@ int themed_field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuVie
     if (v.cursor.size() == 1 && last && last->lines.empty()) {  // nothing opens beside it: what it is, large
         const float px = 354, pw = 250, ph = 250;
         if (orange) b.box(px - 12, top - 14, pw + 24, ph + 28, rgba(24, 24, 24), 8), b.box(px - 8, top - 10, pw + 16, ph + 20, rgba(231, 231, 231), 6), b.box(px - 4, top - 6, pw + 8, ph + 12, b.look.row, 3);
+        else if (b.glass) b.card(px, top, pw, ph, 10);
         else b.box(px, top + 4, pw, ph, b.look.edge, 10), b.shade(px, top, pw, ph, kBar[0], kBar[1]);
-        b.mark(menu_icon(last->item), px + pw / 2, top + 106, 132, IM_COL32_WHITE, orange ? b.look.row : kBar[1]);
+        b.mark(menu_icon(last->item), px + pw / 2, top + 106, 132, IM_COL32_WHITE, orange ? b.look.row : b.glass ? rgba(10, 24, 62) : kBar[1]);
         b.say(px + 10, top + ph - 34, orange ? 36 : 30, IM_COL32_WHITE, last->label, pw - 20, 0.5f, orange ? Say::Plain : Say::Bold);
     }
 
@@ -78,7 +79,7 @@ int themed_field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuVie
     char text[64];
     if (v.team.shown) {
         if (orange) b.box(x - 4, box_top - 4, w + 8, 188, kEmberList), b.box(x, box_top, w, 180, kEmberLine), b.box(x + 4, box_top + 4, w - 8, 172, kEmber);
-        else b.box(x, box_top + 4, w, 180, b.look.edge, 10), b.box(x, box_top, w, 180, b.look.border, 10);
+        else b.card(x, box_top, w, 180, 10);
         if (SDL_Texture* const t = kit_picture(renderer, v.team.crest)) b.dl->AddImage(as_texture_ref(t), b.at(x + 24, box_top + 24), b.at(x + 156, box_top + 156));
         const ImU32 ink = orange ? IM_COL32_WHITE : b.look.title;
         b.say(x + 184, box_top + 40, 36, ink, v.team.name, w - 200, 0, orange ? Say::Plain : Say::Bold);
@@ -97,7 +98,7 @@ int themed_field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuVie
                 b.box(cx - 4, box_top - 4, cw + 8, high + 8, kEmberList), b.box(cx, box_top, cw, high, kEmberLine);
                 b.box(cx + 4, box_top + 4, cw - 8, split - box_top - 4, kEmberFace), b.box(cx + 4, split + 4, cw - 8, box_top + high - split - 8, kEmber);
             } else {
-                b.box(cx, box_top + 4, cw, high, b.look.edge, 10), b.box(cx, box_top, cw, high, b.look.border, 10);
+                b.card(cx, box_top, cw, high, 10);
                 card_ground(b, cx, box_top, cw, split - box_top, p.element, 10, ImDrawFlags_RoundCornersTop);
             }
             if (!p.uid) continue;
@@ -133,7 +134,7 @@ int themed_field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuVie
     if (orange) {
         b.box(32, line_y - 8, 1216, 68, rgba(24, 24, 24)), b.box(36, line_y - 4, 1208, 60, kEmberLine), b.box(40, line_y, 1200, 52, kEmber);
     } else {
-        b.box(44, line_y + 3, 1200, 60, b.look.edge, 10), b.box(44, line_y, 1200, 60, b.look.border, 10);
+        b.card(44, line_y, 1200, 60, 9);
     }
     const float cy = line_y + (orange ? 26 : 30);
     float at = 1220;

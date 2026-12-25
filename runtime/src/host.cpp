@@ -1698,7 +1698,7 @@ PageTheme theme_setting() {
     if (!native_pages_exist() || interface_setting() == Interface::New || g_video.phone || online_rules()) return PageTheme::None;
     if (!same_text(g_app.config.get("video", "game_menus"), "modern")) return PageTheme::None;
     const std::string v = g_app.config.get("video", "theme");
-    return same_text(v, "flame") ? PageTheme::Flame : same_text(v, "snow") ? PageTheme::Snow : PageTheme::Night;
+    return same_text(v, "arcade") ? PageTheme::Arcade : same_text(v, "victory_light") ? PageTheme::VictoryLight : same_text(v, "victory_dark") ? PageTheme::VictoryDark : PageTheme::Inazuma;
 }
 
 // [video] text_font: what the letters of the DS's screens are written in. Our own screens have their fonts.
@@ -10800,7 +10800,7 @@ bool host_init() {
         config_load("", g_app.config);  // defaults only
     }
     // Replaces the settings file's choice; the menu then changes it as usual.
-    if (const char* env = std::getenv("NTR_THEME")) {  // original: the DS's menus; night, flame or snow: ours
+    if (const char* env = std::getenv("NTR_THEME")) {  // original: the DS's menus; a theme: ours
         const bool ds = same_text(env, "original");
         g_app.config.set("video", "game_menus", ds ? "original" : "modern");
         if (!ds) g_app.config.set("video", "theme", env);

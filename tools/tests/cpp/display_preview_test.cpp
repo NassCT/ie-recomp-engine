@@ -104,11 +104,13 @@ void test_old_settings(const char* folder) {
     expect(value("upscaler = fsr1\n", "upscaler").empty(), "FSR 1 is gone");
     // Written in every file while they were the start: nobody can tell a choice from it, they follow the start.
     expect(value("interface = original\ntext_font = game_hd\n", "text_font") == "ds", "the traced font was the start");
-    expect(value("", "theme") == "night" && value("", "game_menus") == "original", "the start: our dark theme, the DS's menus");
-    expect(value("theme = original\n", "theme") == "night" && value("theme = original\n", "game_menus") == "original", "the DS's menus stay");
-    expect(value("theme = orange\n", "theme") == "flame" && value("theme = orange\n", "game_menus") == "modern", "orange was our menus too");
-    expect(value("theme = white\n", "theme") == "snow" && value("theme = white\n", "game_menus") == "modern", "white was our menus too");
+    expect(value("", "theme") == "inazuma" && value("", "game_menus") == "original", "the start: our dark theme, the DS's menus");
+    expect(value("theme = original\n", "theme") == "inazuma" && value("theme = original\n", "game_menus") == "original", "the DS's menus stay");
+    expect(value("theme = orange\n", "theme") == "arcade" && value("theme = orange\n", "game_menus") == "modern", "orange was our menus too");
+    expect(value("theme = white\n", "theme") == "victory_light" && value("theme = white\n", "game_menus") == "modern", "white was our menus too");
     expect(value("theme = white\ngame_menus = original\n", "game_menus") == "original", "a choice of menus stays");
+    expect(value("theme = night\n", "theme") == "inazuma" && value("theme = flame\n", "theme") == "arcade" && value("theme = snow\n", "theme") == "victory_light", "the names of one evening");
+    expect(value("theme = victory_dark\n", "theme") == "victory_dark" && value("theme = arcade\n", "theme") == "arcade", "today's names");
     expect(value("theme = snow\n", "game_menus") == "original", "a theme alone does not change the menus");
     expect(value("interface = original\ntext_font = sharp\n", "text_font") == "ds", "so was the simpler one");
     expect(value("interface = original\ntext_font = traced\n", "text_font") == "ds", "and the traced one when it was a choice");

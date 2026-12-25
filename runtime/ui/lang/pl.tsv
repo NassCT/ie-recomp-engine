@@ -1369,7 +1369,6 @@ Close the game? Your last save could not be written: it will be lost.	Zamknąć 
 Go back to the title screen? Your last save could not be written: it will be lost.	Wrócić do ekranu tytułowego? Ostatniego zapisu nie udało się zapisać na dysku: zostanie utracony.
 Theme	
 The look of the launcher, of this menu and of the modern menus.	
-Flame	
 Game menus	
 Modern menus	
 DS original: the console's own screens. Modern: the menu, Players and Items on large pages, in your theme. The other screens stay the DS's.	
@@ -1410,3 +1409,8 @@ Pixels shows the DS's own, DS grid adds the lines of its screen.
 Pixels	Pikselowy
 DS grid	
 The top and bottom screens trade places (F4 during the game).	Górny i dolny ekran zamieniają się miejscami (klawisz F4 w trakcie gry).
+SCENERY	
+NOTIFICATIONS	
+Misc	
+Port features and language	
+The scenery, the notices and the timer	

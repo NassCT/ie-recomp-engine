@@ -21,7 +21,7 @@ It needs `resolution_3d` 2 or more, and the graphics card then draws the 3D when
 
 ## The ground
 
-With `ground_marks` (Pause › Display › Marks on the pitch), in the matches of the European IE1 and IE2:
+With `ground_marks` (Pause › Misc › Marks on the pitch), in the matches of the European IE1 and IE2:
 
 - **Fire** burns the grass: flames, then embers and black grass. **Ice** freezes it. **A strong shot** (power 70 or more), and the blocks that shake the ground, tear the turf. The techniques of fire and ice do both. Shots, dribbles, blocks and saves count.
 - It is seen in the scene of the technique, then on the field where the ball was, with a trail behind a shot as far as it goes in a straight line. Three seconds at full strength, then a trace that fades for half a minute of play: it waits while the match does. Eight marks at most, the oldest goes first.

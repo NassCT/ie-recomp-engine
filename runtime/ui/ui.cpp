@@ -183,7 +183,7 @@ struct PauseLook;                      // look.h
 const PauseLook* g_look = nullptr;     // the pause menu's theme while it draws itself; nullptr: the launcher's looks
 bool g_look_letters = false;           // its names are in the game's own letters
 
-// The game's letters ([video] theme = flame), whatever the size: whole dots.
+// The game's letters ([video] theme = arcade), whatever the size: whole dots.
 const GameFont* (*g_game_font)(GameFace face) = nullptr;
 // Calls `each` for every letter, nullptr for a space. False when the font has not all of them.
 template <class Each>
@@ -637,9 +637,9 @@ bool sk(const char* label, const char* icon_name, Tone tone, SkSize size, float 
         const bool lit = (hovered || held) && !disabled, row = size == SkSize::Side || size == SkSize::Lg, dark = orange_look();
         if (row) look_row(dl, lo, hi, tone == Tone::On, lit);
         else look_pill(dl, lo, hi, tone == Tone::On ? Pill::On : tone == Tone::Red ? Pill::Red : Pill::Rest, lit, alpha);
-        ink = main = dark || tone == Tone::On ? IM_COL32_WHITE : tone == Tone::Red ? rgba(196, 44, 36) : g_look->ink;
+        ink = main = dark || tone == Tone::On ? IM_COL32_WHITE : tone == Tone::Red ? g_look->red : g_look->ink;
         if (!dark && tone == Tone::Glass) main = g_look->on;
-        cut = dark ? row ? tone == Tone::On || lit ? kDsChosen : kDsRow : rgba(57, 57, 57) : tone == Tone::On ? g_look->on : IM_COL32_WHITE;
+        cut = dark ? row ? tone == Tone::On || lit ? kDsChosen : kDsRow : rgba(57, 57, 57) : tone == Tone::On ? g_look->on : g_look->paper;
     } else if (tone == Tone::On) {
         fill(dl, lo, hi, kSkew, faded(on_left(), alpha), faded(on_right(), alpha), -1, U(3));
         const float cy = (lo.y + hi.y) / 2;
@@ -1017,12 +1017,14 @@ bool has_arrow(const char* text) { return std::strstr(text, "\xE2\x86") != nullp
 float key_width(const char* text) {
     return std::max(U(22), text_size(has_arrow(text) ? g_fonts.label : g_fonts.bold, 11, text).x + U(12));
 }
+PageTheme g_key_theme = PageTheme::None;  // while a menu in a theme draws itself: its keys are not blue in the two that have no blue ground
 float draw_key(ImDrawList* dl, float x, float cy, const char* text) {
     const float w = key_width(text), h = U(20);
+    const bool arcade = g_key_theme == PageTheme::Arcade, dark = g_key_theme == PageTheme::VictoryDark;
     const ImVec2 lo(x, cy - h / 2), hi(x + w, cy + h / 2);
-    dl->AddRectFilled(lo, hi, rgba(22, 36, 74), U(3));
-    dl->AddRect(lo, hi, rgba(44, 63, 112), U(3), 0, U(1));
-    dl->AddLine(ImVec2(lo.x + U(2), hi.y - U(1)), ImVec2(hi.x - U(2), hi.y - U(1)), rgba(8, 15, 36), U(2));
+    dl->AddRectFilled(lo, hi, arcade ? rgba(40, 16, 12) : dark ? rgba(48, 56, 74) : rgba(22, 36, 74), U(3));
+    dl->AddRect(lo, hi, arcade ? rgba(168, 84, 40) : dark ? rgba(92, 106, 134) : rgba(44, 63, 112), U(3), 0, U(1));
+    dl->AddLine(ImVec2(lo.x + U(2), hi.y - U(1)), ImVec2(hi.x - U(2), hi.y - U(1)), arcade ? rgba(18, 7, 6) : dark ? rgba(16, 19, 27) : rgba(8, 15, 36), U(2));
     ImFont* font = has_arrow(text) ? g_fonts.label : g_fonts.bold;
     const ImVec2 ts = text_size(font, 11, text);
     text_at(dl, font, 11, ImVec2(x + (w - ts.x) / 2, cy - ts.y / 2 - U(0.5f)), g_look ? IM_COL32_WHITE : kSkInk, text);
@@ -1874,7 +1876,7 @@ void set_keys_by_position(bool on) {
 // Pages
 // ===========================================================================================
 
-enum class Page { States, Photo, Caller, Display, Sound, Controls, General, Mods };
+enum class Page { States, Photo, Caller, Display, Sound, Controls, General, Misc, Mods };
 
 struct PanelState {
     Page page = Page::States;
@@ -1990,7 +1992,7 @@ void font_row() {
 void theme_rows() {
     if (!g_session.options.themes || same(get("video", "layout"), "phone")) return;
     choice_row(L("Theme"), L("The look of the launcher, of this menu and of the modern menus."),
-               "video", "theme", {"night", "flame", "snow"}, {L("Night"), L("Flame"), L("Snow")}, false, 0);
+               "video", "theme", {"inazuma", "arcade", "victory_dark", "victory_light"}, {"Inazuma", "Arcade", "Victory Dark", "Victory Light"}, false, 0);
     choice_row(L("Game menus"), L("DS original: the console's own screens. Modern: the menu, Players and Items on large pages, in your theme. The other screens stay the DS's."),
                "video", "game_menus", {"original", "modern"}, {L("DS original"), L("Modern menus")}, false, 0);
 }
@@ -2028,13 +2030,6 @@ void picture_rows() {
             int zoom = g_session.config->get_int("video", "camera_zoom", 60, 100);
             if (slider("##camera_zoom", zoom, 60, 100, 5, " %")) store("video", "camera_zoom", std::to_string(zoom));
         });
-    choice_row(L("Time of day"), L("Outdoors and in the matches, from 3D resolution ×2 on. Seen once this menu is closed."),
-               "video", "sky_time", {"game", "clock", "evening", "night"}, {L("As in the game"), L("Your PC's clock"), L("Evening"), L("Night")});
-    choice_row(L("Weather"), L("Outdoors and in the matches, from 3D resolution ×2 on. Seen once this menu is closed."),
-               "video", "sky_weather", {"game", "snow", "rain"}, {L("As in the game"), L("Snow"), L("Rain")});
-    if (g_session.options.ground_marks)
-        toggle_row(L("Marks on the pitch"), L("The special techniques burn, freeze or tear the pitch for half a minute, from 3D resolution ×2 on. The match does not change."),
-                   "video", "ground_marks");
 }
 
 // Which screens, where and how large.
@@ -3188,16 +3183,31 @@ void general_page() {
         applied = get("ui", "language");
         set_language(*g_session.config);
     }
+    text_speed_row();
+    // No Discord setting: the presence is always on (the owner's choice, 2026-12-10).
+    accessibility_section();
+}
+
+// --- Misc ------------------------------------------------------------------------------------
+
+// What changes neither the picture's sharpness nor how the game plays: the scenery, the notices, the timer.
+void misc_page() {
+    section(L("SCENERY"), true);
+    choice_row(L("Time of day"), L("Outdoors and in the matches, from 3D resolution ×2 on. Seen once this menu is closed."),
+               "video", "sky_time", {"game", "clock", "evening", "night"}, {L("As in the game"), L("Your PC's clock"), L("Evening"), L("Night")});
+    choice_row(L("Weather"), L("Outdoors and in the matches, from 3D resolution ×2 on. Seen once this menu is closed."),
+               "video", "sky_weather", {"game", "snow", "rain"}, {L("As in the game"), L("Snow"), L("Rain")});
+    if (g_session.options.ground_marks)
+        toggle_row(L("Marks on the pitch"), L("The special techniques burn, freeze or tear the pitch for half a minute, from 3D resolution ×2 on. The match does not change."),
+                   "video", "ground_marks");
+    section(L("NOTIFICATIONS"));
     toggle_row(L("Achievement notifications"),
                L("A notice in the corner of the screen when you unlock an achievement."),
                "ui", "achievement_popups");
     toggle_row(L("Match statistics"),
                L("A card with the match's statistics after the final whistle; they are also in this menu during a match."),
                "ui", "match_stats");
-    text_speed_row();
     if (!g_session.options.online) general_speedrun();
-    // No Discord setting: the presence is always on (the owner's choice, 2026-12-10).
-    accessibility_section();
 }
 
 // --- Mods ------------------------------------------------------------------------------------
@@ -3323,11 +3333,14 @@ int g_test_ask = 0;  // 1 load, 2 delete
 void states_page(const std::vector<StateSlot>& slots, const std::string& state_mods, PauseAction& action, int& slot) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 origin = ImGui::GetCursorScreenPos();
-    const ImU32 empty[2] = {!g_look ? rgba(27, 47, 94) : orange_look() ? kEmberDeep : rgba(206, 217, 230), !g_look ? rgba(13, 24, 56) : orange_look() ? kEmberList : rgba(186, 200, 217)};
+    const ImU32 empty[2] = {!g_look ? rgba(27, 47, 94) : orange_look() ? kEmberDeep : g_look->empty[0], !g_look ? rgba(13, 24, 56) : orange_look() ? kEmberList : g_look->empty[1]};
     const float width = ImGui::GetContentRegionAvail().x;
     const int columns = width < U(520) ? 2 : 3;
     const float gap = U(14), card_w = (width - gap * float(columns - 1)) / float(columns);
-    const float thumb_h = std::floor(card_w * 0.5f), card_h = thumb_h + U(52) + U(44);
+    float thumb_h = std::floor(card_w * 0.5f), card_h = thumb_h + U(52) + U(44);
+    // Two rows and the remarks below them that miss the panel by little: smaller pictures rather than a bar.
+    if (const float over = 2 * (card_h + gap) + U(88) - ImGui::GetContentRegionAvail().y; columns == 3 && over > 0 && over < U(130))
+        thumb_h -= std::ceil(over / 2), card_h -= std::ceil(over / 2);
     static int asked = 0;  // the slot whose replacement, loading or deletion is being confirmed
     enum Ask { kNone, kReplace, kLoad, kDelete };
     Ask ask_now = kNone;
@@ -3365,15 +3378,16 @@ void states_page(const std::vector<StateSlot>& slots, const std::string& state_m
             const int first = dl->VtxBuffer.Size;
             dl->AddRectFilled(t_lo, t_hi, empty[0], round, ImDrawFlags_RoundCornersTop);
             ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size, t_lo, ImVec2(t_hi.x, t_lo.y), empty[0], empty[1]);
-            icon(dl, "save", ImVec2((t_lo.x + t_hi.x) / 2, (t_lo.y + t_hi.y) / 2), U(28), g_look ? faded(IM_COL32_WHITE, orange_look() ? 0.4f : 0.9f) : rgba(90, 111, 154, 0.6f), g_look ? empty[0] : rgba(20, 34, 72), g_look ? 0 : kIconSkew);
+            icon(dl, "save", ImVec2((t_lo.x + t_hi.x) / 2, (t_lo.y + t_hi.y) / 2), U(28), g_look ? faded(g_look->mute, 0.6f) : rgba(90, 111, 154, 0.6f), g_look ? empty[0] : rgba(20, 34, 72), g_look ? 0 : kIconSkew);
         }
         dl->AddRectFilledMultiColor(ImVec2(t_lo.x, t_hi.y - U(26)), t_hi, faded(ground, 0), faded(ground, 0),
                                     g_look ? ground : rgba(6, 16, 44, 0.8f), g_look ? ground : rgba(6, 16, 44, 0.8f));
         // Its number, in a slanted tag (yellow for the slot the shortcuts use).
         const std::string num = std::to_string(number);
         const ImVec2 ns = text_size(g_fonts.heavy, 13, num.c_str());
+        const ImU32 tag = orange_look() ? kEmberLine : g_look && g_look->theme == PageTheme::VictoryDark ? rgba(10, 12, 18, 0.85f) : rgba(6, 16, 44, 0.85f);
         const ImVec2 n_lo(lo.x + U(10), lo.y + U(8)), n_hi(n_lo.x + ns.x + U(16), n_lo.y + U(22));
-        fill(dl, n_lo, n_hi, g_look ? 0 : kSkew, chosen ? kYellow : rgba(6, 16, 44, 0.85f), chosen ? kYellow : rgba(6, 16, 44, 0.85f), -1, U(3));
+        fill(dl, n_lo, n_hi, g_look ? 0 : kSkew, chosen ? kYellow : tag, chosen ? kYellow : tag, -1, U(3));
         text_at(dl, g_fonts.heavy, 13, ImVec2(n_lo.x + U(8), (n_lo.y + n_hi.y - ns.y) / 2), chosen ? rgba(10, 20, 50) : IM_COL32_WHITE,
                 num.c_str());
         // Where, then when.
@@ -3519,6 +3533,7 @@ std::vector<NavEntry> nav_entries(const SettingsOptions& options) {
     entries.push_back({Page::Sound, 0, L("Sound"), "speaker"});
     entries.push_back({Page::Controls, 0, L("Controls"), "pad"});
     entries.push_back({Page::General, 0, L("General"), "sliders"});
+    entries.push_back({Page::Misc, 0, L("Misc"), "star"});
     if (!options.online) entries.push_back({Page::Mods, 0, L("Mods"), "mods"});
     const size_t more = entries.size();
     for (size_t i = 0; i < options.extra_pages.size(); i++) {
@@ -3583,8 +3598,13 @@ PageHead page_head(const SettingsOptions& options) {
             break;
         case Page::General:
             h.title = L("General");
-            h.subtitle = L("Port features and notifications");
-            h.keys = {"game.fast_forward_speed", "game.rewind", "game.rewind_seconds", "game.match_difficulty", "game.text_speed",
+            h.subtitle = L("Port features and language");
+            h.keys = {"game.fast_forward_speed", "game.rewind", "game.rewind_seconds", "game.match_difficulty", "game.text_speed"};
+            break;
+        case Page::Misc:
+            h.title = L("Misc");
+            h.subtitle = L("The scenery, the notices and the timer");
+            h.keys = {"video.sky_time", "video.sky_weather", "video.ground_marks",
                       "ui.achievement_popups", "ui.match_stats", "ui.speedrun_timer", "ui.speedrun_corner"};
             break;
         case Page::Mods:
@@ -3719,6 +3739,7 @@ void apply_test_page() {
         g_panel.gamepad_view = page == "controls-gamepad";
     }
     if (page == "general") g_panel.page = Page::General;
+    if (page == "misc") g_panel.page = Page::Misc;
     if (page == "mods") g_panel.page = Page::Mods;
     if (page == "photo") g_panel.page = Page::Photo;
     if (const char* mod = std::getenv("NTR_UI_MOD")) g_panel.mod = mod;
@@ -4103,13 +4124,13 @@ struct Dressed {
     const ImU32 ink = kInk, mute = kMute, soft = kSkInk, line = kLine;
     const ImVec4 track = ImGui::GetStyle().Colors[ImGuiCol_ScrollbarBg], grab = ImGui::GetStyle().Colors[ImGuiCol_ScrollbarGrab];
     explicit Dressed(const PauseLook* look) {
-        g_look = look;
+        g_look = look, g_key_theme = look ? look->theme : PageTheme::None;
         g_look_letters = orange_look();
         if (look) kInk = look->ink, kSkInk = look->ink, kMute = look->mute, kLine = look->line;
         if (look) bars(faded(look->field_edge, 0.25f), look->field_edge);
     }
     ~Dressed() {
-        g_look = nullptr, g_look_letters = false, g_side_font = 13.5f;
+        g_look = nullptr, g_key_theme = PageTheme::None, g_look_letters = false, g_side_font = 13.5f;
         if (contrast == g_high_contrast) kInk = ink, kMute = mute, kSkInk = soft, kLine = line;
         ImGui::GetStyle().Colors[ImGuiCol_ScrollbarBg] = track, ImGui::GetStyle().Colors[ImGuiCol_ScrollbarGrab] = grab;
     }
@@ -4118,11 +4139,11 @@ struct Dressed {
         ImGui::GetStyle().Colors[ImGuiCol_ScrollbarGrab] = ImGui::ColorConvertU32ToFloat4(on);
     }
 };
-// [video] theme, whichever menus the game shows. Night is this menu's own look. High contrast keeps its own colours, and online stays green.
+// [video] theme, whichever menus the game shows. Inazuma is this menu's own look. High contrast keeps its own colours, and online stays green.
 const PauseLook* pause_look(const Config& config, const SettingsOptions& options) {
     if (!options.themes || options.online || g_high_contrast || same(config.get("video", "layout"), "phone")) return nullptr;
     const std::string theme = config.get("video", "theme");
-    return same(theme, "flame") ? &kPauseLooks[0] : same(theme, "snow") ? &kPauseLooks[1] : nullptr;
+    return same(theme, "arcade") ? &kPauseLooks[0] : same(theme, "victory_light") ? &kPauseLooks[1] : same(theme, "victory_dark") ? &kPauseLooks[2] : nullptr;
 }
 
 PauseAction pause_menu(Config& config, const std::string& path, const SettingsOptions& options, const std::vector<StateSlot>& slots,
@@ -4525,6 +4546,7 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
         case Page::Sound: sound_page(); break;
         case Page::Controls: controls_page(); break;
         case Page::General: general_page(); break;
+        case Page::Misc: misc_page(); break;
         case Page::Mods: mods_page(); break;
     }
     ImGui::PopItemFlag();
@@ -4594,7 +4616,7 @@ namespace {
 
 // LiveSplit's colours for a split (ntr/speedrun.h SplitColour), on the menu's dark glass.
 ImU32 split_ink(SplitColour c) {
-    if (g_look && !orange_look()) {  // on white: darker
+    if (g_look && g_look->theme == PageTheme::VictoryLight) {  // on white: darker
         switch (c) {
             case SplitColour::Gold: return rgba(176, 122, 0);
             case SplitColour::AheadGaining:

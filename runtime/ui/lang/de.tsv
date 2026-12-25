@@ -215,7 +215,6 @@ Off (DS)	Aus (DS)
 Linear	Linear
 Cubic	Kubisch
  is not a music/<track>.wav file (ignored)	 ist keine music/<Titel>.wav-Datei (ignoriert)
-Port features and notifications	Port-Funktionen und Benachrichtigungen
 Swap the screens	Bildschirme tauschen
 Stacked (DS)	Übereinander (DS)
 Side by side	Nebeneinander
@@ -1315,7 +1314,6 @@ Close the game? Your last save could not be written: it will be lost.	Spiel schl
 Go back to the title screen? Your last save could not be written: it will be lost.	Zum Titelbildschirm zurück? Dein letzter Spielstand konnte nicht geschrieben werden: Er geht verloren.
 Theme	Design
 The look of the launcher, of this menu and of the modern menus.	Das Aussehen des Launchers, dieses Menüs und der modernen Menüs.
-Flame	Flamme
 Game menus	Spielmenüs
 Modern menus	Modern
 DS original: the console's own screens. Modern: the menu, Players and Items on large pages, in your theme. The other screens stay the DS's.	Original-DS: die Bildschirme der Konsole. Modern: das Menü, Spieler und Items auf großen Seiten, in deinem Design. Die anderen Bildschirme bleiben die des DS.
@@ -1350,3 +1348,8 @@ Pixels shows the DS's own, DS grid adds the lines of its screen.	Pixel zeigt die
 Pixels	Pixel
 DS grid	DS-Raster
 The top and bottom screens trade places (F4 during the game).	Oberer und unterer Bildschirm tauschen die Plätze (F4 während des Spiels).
+SCENERY	UMGEBUNG
+NOTIFICATIONS	BENACHRICHTIGUNGEN
+Misc	Sonstiges
+Port features and language	Port-Funktionen und Sprache
+The scenery, the notices and the timer	Umgebung, Hinweise und Timer

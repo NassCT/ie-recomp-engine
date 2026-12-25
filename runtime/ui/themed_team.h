@@ -155,7 +155,7 @@ void orange_sheet(const Big& b, SDL_Renderer* renderer, const TeamView& v) {
 void card_ground(const Big& b, float x, float y, float w, float h, int element, float round, ImDrawFlags corners = ImDrawFlags_RoundCornersAll, float dim = 0) {
     const ImU32* const colour = kCard[std::clamp(element, 0, 4)];
     const int first = b.dl->VtxBuffer.Size;
-    b.dl->AddRectFilled(b.at(x, y), b.at(x + w, y + h), IM_COL32_WHITE, round * b.s, corners);
+    b.dl->AddRectFilled(b.at(x, y), b.at(x + w, y + h), IM_COL32_WHITE, b.corner(round) * b.s, corners);
     ImGui::ShadeVertsLinearColorGradientKeepAlpha(b.dl, first, b.dl->VtxBuffer.Size, b.at(x, y), b.at(x + w * 0.4f, y + h), team_shade(colour[0], kNight, dim), team_shade(colour[1], kNight, dim));
 }
 
@@ -163,7 +163,7 @@ void white_place(const Big& b, SDL_Renderer* renderer, const TeamView& v, const 
     constexpr float w = 112, h = 104;
     const bool hover = place >= 0 && team_touch(p, place, b.at(x, y), b.at(x + w, y + h), free);
     if (!p.uid) {
-        b.box(x, y, w, h, faded(b.look.mesh, 0.75f), 8);
+        b.box(x, y, w, h, faded(b.look.mesh, b.theme == PageTheme::VictoryLight ? 0.75f : 0.28f), 8);
         b.frame(x, y, w, h, 3, b.look.track, 8);
         if (place >= 0) place_marks(b, v, p, place, x - 2, y - 2, w + 4, h + 4, hover, 9);
         return;
@@ -174,7 +174,7 @@ void white_place(const Big& b, SDL_Renderer* renderer, const TeamView& v, const 
     card_ground(b, x + 3, y + 3, w - 6, h - 6, p.element, 6);
     b.picture(renderer, p, x + 16, y + 3, 80, 76);
     if (hover) b.box(x + 3, y + 3, w - 6, h - 6, rgba(255, 255, 255, 0.2f), 6);
-    b.dl->AddRectFilled(b.at(x + 3, y + h - 29), b.at(x + w - 3, y + h - 3), rgba(13, 27, 48, 0.87f), 6 * b.s, ImDrawFlags_RoundCornersBottom);
+    b.dl->AddRectFilled(b.at(x + 3, y + h - 29), b.at(x + w - 3, y + h - 3), rgba(13, 27, 48, 0.87f), b.corner(6) * b.s, ImDrawFlags_RoundCornersBottom);
     if (p.element >= 1 && p.element <= 4) b.mark(std::array{"", "wind", "wood", "fire", "earth"}[size_t(p.element)], x + 16, y + h - 16, 17, IM_COL32_WHITE, kNight);
     b.say(x + 28, y + h - 16, 20, IM_COL32_WHITE, p.name, w - 34, 0, Say::Bold);
     const PlaceNumber n = place_number(v, p, place);
@@ -229,7 +229,7 @@ void white_radar(const Big& b, const TeamView& v, float cx, float cy, float r) {
 
 void white_sheet(const Big& b, SDL_Renderer* renderer, const TeamView& v, const std::string& words) {
     constexpr float x = 712, y = 92, w = 540, h = 536;
-    b.box(x, y + 4, w, h, b.look.edge, 10), b.box(x, y, w, h, b.look.border, 10);
+    b.card(x, y, w, h, 10);
     const TeamPlayer& p = v.chosen;
     if (!p.uid) return;
     card_ground(b, x, y, w, 112, p.element, 10, ImDrawFlags_RoundCornersTop);
@@ -475,7 +475,7 @@ int themed_team_page(Config& config, SDL_Renderer* renderer, const TeamView& v, 
         std::snprintf(text, sizeof text, L("compared with %s"), v.carried_name.c_str());
         words = v.chosen.name + ", " + text;
         std::string known;  // what the carried player can do
-        for (const TeamTechnique& t : v.other_techniques) known += (known.empty() ? "\n" + v.carried_name + ": " : ", ") + t.name;
+        for (const TeamTechnique& t : v.other_techniques) known += (known.empty() ? "\n" + v.carried_name + (language() == Language::French ? " : " : ": ") : ", ") + t.name;
         words += known;
     } else if (v.team_only && v.place >= kTeamPlayers) {
         words = L("Only the team's players swap here.");
@@ -512,8 +512,14 @@ int themed_team_page(Config& config, SDL_Renderer* renderer, const TeamView& v, 
     const char* const options[] = {L("Equipment"), L("Techniques"), L("Items"), L("Exclude")};
     const bool can[] = {v.can_screens, v.can_screens, v.can_screens, v.can_exclude};
     switch (v.mode) {
-        case TeamMode::Arrange: big_arrange(b, v); break;
-        case TeamMode::Lineups: big_lineups(b, v); break;
+        case TeamMode::Arrange:  // the reserve beside it stays bright: it shows the choice
+            orange ? b.box(40, 96, 536, 464, b.look.veil) : b.box(16, 84, 530, 560, b.look.veil, 12);
+            big_arrange(b, v);
+            break;
+        case TeamMode::Lineups:  // and here the team
+            orange ? b.box(576, 88, 680, 478, b.look.veil) : b.box(540, 84, 724, 562, b.look.veil, 12);
+            big_lineups(b, v);
+            break;
         case TeamMode::Options:
             orange ? b.box(40, 96, 784, 464, b.look.veil) : b.box(16, 84, 688, 560, b.look.veil, 12);
             b.menu(v.chosen.name.c_str(), options, kTeamOptions, v.option, kTeamOption, can, orange ? 432 : 360, 330);

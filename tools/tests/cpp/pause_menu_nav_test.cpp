@@ -179,7 +179,7 @@ int main(int argc, char** argv) {
 
     // 4. LB -> Display page: a list opens with A on its choice, Down + A take the next one, B closes it alone.
     h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Display page (3D resolution)
-    for (int i = 0; i < 9; i++) h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // textures (no edges without a card), pictures, FPS, font, zoom, time, weather, display mode, Widescreen
+    for (int i = 0; i < 7; i++) h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // textures (no edges without a card), pictures, FPS, font, zoom, display mode, Widescreen
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);          // the list, on Auto
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // 16:10
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);
@@ -252,9 +252,10 @@ int main(int argc, char** argv) {
     check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::Resume,
           "Right from Restart moves to Quit in sidebar so B resumes");
 
-    // 9. Controls page (with Nintendo DS visual diagram): LB x2 from Mods -> Controls;
+    // 9. Controls page (with Nintendo DS visual diagram): LB x3 from Mods -> Controls;
     //    Down from Button icons -> Device -> Play with the buttons -> Match with the buttons -> DS diagram callout badge; A starts capture,
     //    Escape cancels, Left reaches Controls tab from left-column badge, B resumes.
+    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Misc
     h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // General
     h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Controls (focus on Button icons -> Auto)
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // Device to set up
