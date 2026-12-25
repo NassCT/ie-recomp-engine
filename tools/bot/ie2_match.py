@@ -218,7 +218,9 @@ def screen_state(path):
     zone = [y for y in range(8, 190, 2) if px(im, 128, y) == (41, 66, 181) and px(im, 100, y) in ((41, 66, 181), (33, 49, 156))]
     if len(zone) >= 4 and (min(zone) > 130 or max(zone) < 60): return 'zone', im  # penalty: "Choisir la zone où tirer!" / "à protéger!"
     e = px(im, 20, 176)
-    if e == px(im, 236, 176) and e[0] > 200 and e[1] > 200: return 'next', im  # "Continuer" at half time and full time
+    # (sand has that colour too: with the buttons of a set piece over it, it is not that page)
+    placing = blue_button(px(im, 45, 184)) and any(red_button(px(im, x, 184)) for x in (183, 215))
+    if e == px(im, 236, 176) and e[0] > 200 and e[1] > 200 and not placing: return 'next', im  # "Continuer" at half time and full time
     if all(px(im, x, 176) == (57, 57, 57) for x in (5, 20, 236, 250)): return 'next', im  # the line-up, its dark "Next" on the English, Spanish and Italian cartridges
     # half time / full time statistics: dark green panel, orange "(B) Continuer" or "(B) Quitter" button
     orange = any(q[0] > 200 and 90 < q[1] < 130 and q[2] < 30 for q in (px(im, x, 170) for x in range(104, 118)))
@@ -231,7 +233,7 @@ def screen_state(path):
     r, g, _ = px(im, 128, 176)
     if r > 100 and g < 30 and (px(im, 5, 176) == (66, 66, 66) or px(im, 5, 176) == RED and px(im, 250, 176) == (66, 66, 66)):
         return 'shot', im  # technique button blinks (Tir greyed with Lob, or Lob alone)
-    if blue_button(px(im, 45, 184)) and any(red_button(px(im, x, 184)) for x in (183, 215)):
+    if placing:
         return 'buttons', im  # Début / Continuer + Menu, or Fuite + Début + Menu (IE1's random encounters)
     if px(im, 128, 170) == (33, 49, 66) and px(im, 250, 150) == (33, 49, 66): return 'dialogue', im
     if px(im, 241, 12) == (239, 74, 0) or sum(px(im, x, y) == (239, 74, 0) for x in range(230, 256) for y in range(2, 20)) >= 30:
@@ -396,10 +398,11 @@ class Bot:
                 away = l1[1] - l1[0] > 120
                 bs = scr(cam, ball[0], ball[1])
                 ys = [(x, y) for x in range(0, 256, 2) for y in range(66, 165, 2) if px(im, x, y) == (214, 181, 16)]
-                if ys:
-                    n0 = min(ys, key=lambda q: (q[0] - bs[0]) ** 2 + (q[1] - bs[1]) ** 2)
+                a = self.nearest_ours(pos, cam, ball)
+                if a or ys:
+                    n0 = a or min(ys, key=lambda q: (q[0] - bs[0]) ** 2 + (q[1] - bs[1]) ** 2)
                     cl = [q for q in ys if abs(q[0] - n0[0]) < 10 and abs(q[1] - n0[1]) < 12]
-                    a = (sum(q[0] for q in cl) // len(cl), sum(q[1] for q in cl) // len(cl))
+                    a = a or (sum(q[0] for q in cl) // len(cl), sum(q[1] for q in cl) // len(cl))
                     if away:
                         vx, vy = a[0] - bs[0], a[1] - bs[1]; n = math.hypot(vx, vy) or 1
                         b = clamp(a[0] + vx / n * 50 + (-40 if bs[0] > 200 else 40 if bs[0] < 56 else 0), a[1] + vy / n * 50)
@@ -429,6 +432,15 @@ class Bot:
         if u == 'other' and self.frozen > 120:
             self.frozen = 0; self.plan = [('k', 'A')] * 2 + [None] * 10
         return "-", -1, -1
+
+    def nearest_ours(self, pos, cam, ball):
+        """Where our field player nearest the ball stands on the screen, as memory tells it; None when he is not on it
+        (then the yellow shirts are looked for: the one meant may be under the text, or another one seen first)."""
+        ours = [i for i in R if i != 0 and i in pos]
+        if not ours: return None
+        x, y = pos[min(ours, key=lambda i: math.hypot(pos[i][0] - ball[0], pos[i][1] - ball[1]))]
+        x, y = scr(cam, x, y - 8)
+        return (x, y) if 4 <= x <= 251 and 4 <= y <= 168 else None
 
     def read_set_piece(self, io, f, pos, ball, u):
         """The screen as memory tells it: 'set piece' while the game waits for the kick target (PLAY state 4, play

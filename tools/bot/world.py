@@ -248,6 +248,25 @@ class Walker:
                 self.send("k A 4 110")
         return False
 
+    def ladder(self, e: dict) -> tuple[float, float, float, str] | None:
+        """Where the ladder that leads to the exit E is taken, when one does (the tower of Raimon, from its square),
+        and the way to face. Up it is an area (2) under the exit; down it is the exit itself."""
+        maps, here = self.world.maps, self.map()
+
+        def foot(name: str, up: dict) -> tuple[float, float, float] | None:
+            for a in maps[name].get("areas", ()):
+                (x, y, z), (sx, _, sz) = a["at"], a["size"]
+                if a["use"][0] == 2 and y < up["at"][1] - 2 and abs(up["at"][0] - x) < sx and abs(up["at"][2] - z) < sz:
+                    return x, y + 0.6, z + sz * 0.75
+            return None
+
+        if at := foot(here, e):
+            return *at, "UP"
+        if any(x["to"] == here and foot(e["to"], x) for x in maps.get(e["to"], {}).get("exits", ())):
+            x, y, z = e["at"]
+            return x, y + 0.1, z - e["size"][2], "DOWN"
+        return None
+
     def cross(self, e: dict) -> bool:
         before, door = self.map(), e.get("door")
         ways = approaches(e)
@@ -264,12 +283,24 @@ class Walker:
             tries += [(x + side * 1.6, z + dz * 1.7, f"{v}+{h}", y)
                       for v, (_, dz) in ACROSS.items() if dz for h, (ex, _) in ACROSS.items() if ex
                       for side in (ex, 0)]
+            # (and from further, on the ground: a flight of steps before the door, as at Zeus's stadium)
+            tries += [(x + dx * 3, z + dz * 3, k, None) for (x, z, k), (dx, dz) in zip(ways, ACROSS.values())]
+        ladder = self.ladder(e)
+        if ladder:  # (only A takes a ladder)
+            x, y, z, key = ladder
+            self.put(x, z, y)
+            self.send(f"w 4;k {key} 60 10;k A 4 200")
+            if self.map() == before and not self.walking():  # as below
+                self.send("w 200")
+            if self.map() != before:
+                self.send("w 120")
+                return True
         far = len(tries)
         if not door:  # (last, a run-up from above the ground: a long flight of steps, as in the Alius base)
             tries += [(x + ACROSS[k][0] * 5, z + ACROSS[k][1] * 3, k, y + 3) for x, z, k in ways[:2]]
         for i, (x, z, key, y) in enumerate(tries):
             self.put(x, z, y)
-            self.send(f"w 4;k {key} 30 10;k A 4 90" if door
+            self.send(f"w 4;k {key} {30 if y is not None else 60} 10;k A 4 90" if door
                       else f"k {key} {90 if y is None or i >= far or e['size'] in PLACEHOLDERS else 40} 30")
             if self.map() == before and not self.walking():  # the next map is being loaded: nothing may be written now
                 self.send("w 200")
@@ -322,16 +353,21 @@ class Walker:
     def travel_map(self) -> bool:
         ways = [a for a in self.world.maps[self.map()]["areas"] if a["use"][0] == ie_world.TRAVEL]
         ie2 = self.world.game == "ie2"
-        for a in ways * 2:  # (twice: coming down from a roof, the first try only brings the leader to the ground)
+        # (twice: coming down from a roof, the first try only brings the leader to the ground; then from the sides:
+        # someone may stand in the middle of the way)
+        for a, side in [(a, side) for side in (0, 0, 0.25, -0.25) for a in ways]:
             (x, y, z), (sx, _, sz) = a["at"], a["size"]
             key = ("DOWN" if z > 0 else "UP") if sx > sz else ("RIGHT" if x > 0 else "LEFT")
             dx, dz = ACROSS[key]
-            self.put(x + dx * (sx + 1.5), z + dz * (sz + 1.5), max(y, 0.2))
+            x, z = x + dx * (sx + 1.5) + (side * sx if dz else 0), z + dz * (sz + 1.5) + (side * sz if dx else 0)
+            self.put(x, z, max(y, 0.2))
             for _ in range(12):  # small steps: held once the question is there, the key would move its cursor to "Non"
                 self.send(f"k {key} 8 8")
                 if self.dialogue() or ie2 and not self.walking():  # (IE2 asks nothing: its map comes at once)
                     break
             self.send("w 90" if ie2 and not self.dialogue() else "w 60;k A 4 120")
+            if self.dialogue():  # that A only wrote the end of the question
+                self.send("k A 4 120")
             if not self.on_field():  # a random match instead
                 self.flee()
             elif self.travel_scene():

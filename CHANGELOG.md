@@ -19,6 +19,7 @@ La feuille de route, les décisions et les règles de travail sont dans le dép�
 - **Retirés du menu** : filtre d'écran, deuxième fenêtre, inversion des écrans (F4 marche toujours), le « i » à côté des langues de la communauté (il reste dans le launcher).
 
 ### Ajouté
+- **Le bot suit l'histoire d'IE1 tout seul** (`tools/bot/ie1_story.py`, feuille de route 1.7.a et 1.9.b, cartouche française, chapitres 3 à 10) : il lit dans la cartouche ce qui fait avancer l'histoire et va du début du chapitre à son match du tournoi. Un contrôle pour les développeurs, rien ne change dans le jeu (`docs/development/BOT.md`).
 - **Jouer hors ligne contre l'équipe d'un ami** (demande n° 13 du launcher, IE1 et IE2) : `tools/share_team.py`, ou la page Sauvegardes du launcher (Plus › Équipes d’amis), sort l’équipe d’une sauvegarde dans un petit fichier et la range dans une autre ; elle apparaît ensuite dans Multijoueur › Contact Mode › Match, l'écran d'origine du jeu (`docs/modding/SHARED-TEAMS.md`).
 - **La langue du PC au premier lancement** : sans réglage enregistré, le menu pause prend la langue du PC si c'est une des six du projet, sinon l'anglais. Un réglage déjà enregistré ne change pas ; avec le launcher, c'est toujours la langue du launcher.
 - **3D plus fidèle à la DS** (feuille de route 1.8.c, IE1 et IE2, comparée à un émulateur de référence) : le contour des personnages en 3D prend leur couleur au lieu d'être noir (écrans Équipement, Techniques, Maillots, matchs) ; les couleurs de la 3D étaient un peu trop sombres et bruitées ; la lumière est calculée en nombres entiers, comme la console. Une ombre assombrit aussi ce qui se voit à travers un contour (le ballon avait un liseré vert vif), le contour noir ne marque plus que le bord des formes, et un décor garde sa couleur à côté d'une boîte de dialogue posée devant. Pareil sur le processeur et sur la carte graphique.
@@ -153,6 +154,7 @@ La feuille de route, les décisions et les règles de travail sont dans le dép�
 - **Filtre « Redessiné » : des lettres plus nettes** (feuille de route 4.9, IE1 et IE2) : la barre d'un « t » ou le pied d'un « I » ne deviennent plus des taches ; les angles où deux traits fins se rencontrent restent droits.
 
 ### Corrigé
+- **Le bot des matchs ne reste plus arrêté sur les terrains de sable** (outils) : il prenait la couleur du sable pour un bouton, et déplaçait le mauvais joueur près du ballon.
 
 - **« BUT ! » ne dévoile plus la fin d'un tir** (IE1 et IE2) : le jeu décide le but quand le tir part, et notre avis « revoir le but » s'affichait à ce moment, 4 à 11 secondes trop tôt. Il attend maintenant que le jeu montre le but et le nouveau score. La page des statistiques et le score de l'interface Nouvelle attendent aussi. Le ralenti va maintenant jusqu'au ballon dans les filets : avant, il s'arrêtait trop tôt.
 - **Menu en écran large : le fond s'assombrit aussi sur les côtés** (IE1 et IE2, dans toutes les interfaces). Avant, seul le milieu, à la taille de l'écran de la DS, devenait sombre.

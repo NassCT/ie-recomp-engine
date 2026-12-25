@@ -14,6 +14,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 try:
@@ -104,6 +105,29 @@ class ScreenTest(unittest.TestCase):
         im = screen(hand(237))
         self.assertNotEqual(im.getpixel((241, 192 + 12)), ORANGE)
         self.assertEqual(self.state(im), "play")
+
+    def test_the_buttons_of_a_set_piece_over_sand(self):
+        """The river ground is as pale as the page of the line-up: its "Continuer" would be looked for elsewhere."""
+        def sand(put):
+            for x in range(256):
+                for y in range(192): put(x, y, (248, 222, 120))
+        def placing(put):
+            sand(put)
+            for x in range(40, 102):
+                for y in range(163, 189): put(x, y, (107, 181, 230))
+            for x in range(149, 212):
+                for y in range(163, 189): put(x, y, (230, 120, 120))
+        self.assertEqual(self.state(screen(placing)), "buttons")
+        self.assertEqual(self.state(screen(sand)), "next")
+
+    def test_the_player_too_near_the_ball_is_known_by_memory(self):
+        bot = ie2_match.Bot(None)
+        pos = {0: (300, 690), 3: (522, 440), 7: (300, 530), 20: (540, 430)}
+        with mock.patch.object(ie2_match, "R", [0, 3, 7]):
+            self.assertEqual(bot.nearest_ours(pos, (300, 384), (538, 446)), (222, 48))
+            self.assertIsNone(bot.nearest_ours(pos, (0, 0), (538, 446)))  # off the screen
+        with mock.patch.object(ie2_match, "R", []):
+            self.assertIsNone(bot.nearest_ours(pos, (300, 384), (538, 446)))
 
     def test_no_hand(self):
         self.assertEqual(self.state(screen(lambda put: None)), "other")

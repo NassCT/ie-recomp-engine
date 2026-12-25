@@ -80,6 +80,30 @@ class WalkerTest(unittest.TestCase):
         self.assertTrue(self.walker.goto("mr01b03"))
         self.assertGreater(self.game.pos[2], 4)
 
+    def test_a_ladder_is_taken_from_its_foot_and_from_its_top(self):
+        """The tower of Raimon: the exit is 5 above the ground, and only A next to the ladder climbs."""
+        top = {"to": "mr02b13", "at": [6, 8, -4], "size": [2.5, 1, 2]}
+        down = {"to": "mr02b02", "at": [0, 8, 3], "size": [1.5, 1, 1]}
+        self.walker.world.maps = {"mr02b02": {"exits": [top], "areas": [{"use": [2, 110, 0, 1], "at": [6, 3, -4], "size": [2.5, 4, 2]}]},
+                                  "mr02b13": {"exits": [down, {"to": "mr99b01", "at": [9, 8, 0], "size": [1, 1, 1]}], "areas": []}}
+        self.game.map = "mr02b02"
+        self.assertEqual(self.walker.ladder(top), (6, 3.6, -2.5, "UP"))
+        self.assertFalse(self.walker.cross(top))  # (this game has no ladder: the usual ways are tried after it)
+        self.assertIn("k UP 60 10", self.game.log)
+        self.game.map = "mr02b13"
+        self.assertEqual(self.walker.ladder(down), (0, 8.1, 2, "DOWN"))
+        self.assertIsNone(self.walker.ladder(self.walker.world.maps["mr02b13"]["exits"][1]))
+
+    def test_the_way_to_the_town_map_from_its_sides(self):
+        """Somebody stands in the middle of the way out: the question only comes from a side of the area."""
+        self.walker.world.maps = {"mr02b91": {"exits": [], "areas": [{"use": [walk.ie_world.TRAVEL, 3], "at": [-24, 0, 11], "size": [2, 4, 15]}]}}
+        self.walker.world.game, self.game.map = "ie1", "mr02b91"
+        self.walker.on_field = lambda: True
+        self.walker.dialogue = lambda: self.game.pos[2] > 12
+        self.walker.travel_scene = lambda: 0x021988C0 if self.game.pos[2] > 12 else 0
+        self.assertTrue(self.walker.travel_map())
+        self.assertEqual([c for c in self.game.log if c.startswith("k A")][-2:], ["k A 4 120"] * 2)  # the end of the question, then "Oui"
+
     def test_talk_to_somebody_on_a_ledge(self):
         self.walker.dialogue = lambda: self.game.pos[1] > 1
         self.walker.characters = lambda: {1: (10, 0, 0), 1347: (10, 3, 0)}

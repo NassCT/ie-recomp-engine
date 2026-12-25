@@ -2243,16 +2243,31 @@ void ds_controls_diagram(bool gamepad, Family family) {
     ImGui::PopItemFlag();
 
     // Navigable callout badges in column order: left top-to-bottom (L..RIGHT), right top-to-bottom (R..SELECT).
+    // Up and Down stay in their column: rows that overlap a little across the two columns made Down
+    // go from A to Left instead of B.
+    static int focused_side = 0;  // -1 left, 1 right, 0 none (the last frame's)
+    const ImGuiContext& nav = *GImGui;
+    const int keep_side = nav.NavMoveScoringItems && (nav.NavMoveDir == ImGuiDir_Up || nav.NavMoveDir == ImGuiDir_Down) ? focused_side : 0;
+    focused_side = 0;
+    float left = lay.controls[0].badge.cx(), right = left;
+    for (const ds_diagram::ControlLayout& c : lay.controls) {
+        left = std::min(left, c.badge.cx());
+        right = std::max(right, c.badge.cx());
+    }
     for (int i = 0; i < ds_diagram::kButtonCount; i++) {
         const ds_diagram::ControlLayout& c = lay.controls[size_t(i)];
+        const int side = c.badge.cx() < (left + right) / 2 ? -1 : 1;
         ImGui::PushID(100 + i);
+        ImGui::PushItemFlag(ImGuiItemFlags_NoNav, keep_side != 0 && side != keep_side);
         ImGui::SetCursorScreenPos(to_lo(c.badge));
         const bool clicked = ImGui::InvisibleButton("##badge", ImVec2(c.badge.width(), c.badge.height()), kNavButton);
+        ImGui::PopItemFlag();
         if (ImGui::IsItemHovered()) {
             ctrl_hover[size_t(i)] = true;
             hovered_idx = i;
         }
         if (ImGui::IsItemFocused()) {
+            focused_side = side;
             g_panel.ds_chosen = c.key;
             if (nav_focused()) ctrl_nav_focus[size_t(i)] = true;
         }
@@ -4214,6 +4229,15 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
     }
     ImGui::PopItemFlag();
     ImGui::Dummy(ImVec2(1, U(16)));
+    // The arrows bring the chosen item just inside the page: its description stayed under the edge,
+    // and Down from the last row of the DS drawing went to the other column, the next row being
+    // out of sight. A row's height more is shown on each side.
+    if (ImGuiWindow* page = ImGui::GetCurrentWindow(); g.NavJustMovedToId != 0 && g.NavWindow == page) {
+        ImRect rect = ImGui::WindowRectRelToAbs(page, page->NavRectRel[ImGuiNavLayer_Main]);
+        rect.Min.y -= U(44);
+        rect.Max.y += U(44);
+        ImGui::ScrollToRect(page, rect, ImGuiScrollFlags_KeepVisibleEdgeY | ImGuiScrollFlags_NoScrollParent);
+    }
     // For tests: NTR_UI_SCROLL=<percent> keeps the page scrolled that far down.
     if (const char* scroll = std::getenv("NTR_UI_SCROLL")) ImGui::SetScrollY(ImGui::GetScrollMaxY() * float(std::atoi(scroll)) / 100);
     ImGui::EndChild();

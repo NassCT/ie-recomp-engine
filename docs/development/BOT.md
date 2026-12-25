@@ -128,6 +128,22 @@ the script), else a friendly match where the chapter has one. `--screens` also o
 menu; the match keeps the DS's display, for the bot plays it with the stylus. A match often asks for a given team: the steps in `chapters.json` are each save's own. Chapters
 without a save are listed; screenshots of a failure are in the work folder.
 
+## Following the story of IE1
+
+```sh
+python3 tools/bot/ie1_story.py --saves ~/chapter-saves 6                       # chapter 6, from its save
+python3 tools/bot/ie1_story.py --saves ~/chapter-saves 6 --work DIR --from DIR/ie1-ch06/g/savestates:2  # goes on
+python3 tools/bot/ie1_story.py --list 6                                        # the steps, without playing
+```
+
+French cartridge, chapters 3 to 10. It starts at the chapter's save and stops when the chapter's match of the tournament
+begins (Zeus's in chapter 10). The next step of the story is not written in the tool: it is read in the event script of
+the chapter (`data_iz/script/eve`, 91CC0000), with the story flag and the other variables of the running game. The tool
+walks, takes the bus, talks, crosses the areas, flees the random matches and plays the story's. What it cannot tell from
+the script is at the top of the file: who must be in the team when the game asks for somebody (rows of the list, so they
+fit one set of saves only). Allow ten minutes to an hour per chapter. The training centre of chapter 4 is one room, then
+the section is counted as passed by writing in the game's memory. It is a road to a place, not proof that a match can be won.
+
 ## Rules for story matches
 
 When the bot plays a story match: try 1 is played by the bot as is; try 2 with a fix; only then may the score be
