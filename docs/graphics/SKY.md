@@ -31,7 +31,7 @@ Footprints are a grid of 1024 x 1024 squares that starts over (`Tracks`). A char
 ## Limits
 
 - When a technique shakes the ground (« Pluie de météores »), the far end of the pitch can stay green for a fraction of a second.
-- While fast forward is held, the 3D is drawn at the DS's size: no effect until it is released. A picture drawn again after a savestate or a rewind has none either, until the next frame.
+- While fast forward is held, the pictures shown are drawn at ×2 with the effect (without it: at the DS's size), the others at the DS's size. A picture drawn again after a savestate or a rewind has none either, until the next frame.
 - A savestate also keeps the enlarged picture of its moment, effect included: loaded with the effect off, it can be seen for a frame.
 - The Japanese IE1 has it in the matches only: where it keeps the name of the place (`NTR_PLACE_MAP`) is not known.
 - The preview of the Display page does not show it.
@@ -53,3 +53,5 @@ A frame of the game, everything included, on a shared 4-thread server without a 
 | duel, ×4 | 11 ms | 20 ms | 27 ms |
 
 At 60 frames a second there are 16.7 ms: ×2 fits there, ×4 needs a faster PC (the Auto resolution goes down by itself). In the rain, the reflections take most of it.
+
+Measured before the reflections and the light were shared between neighboring pixels. Since then, in town at ×4, painting the picture went from some 55 ms to 29 ms in the rain, and from 47 ms to 35 ms on a snowy night (time of that pass alone, on the same busy server).

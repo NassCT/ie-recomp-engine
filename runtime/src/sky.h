@@ -360,6 +360,15 @@ public:
             if (w > 0 && (far == 0 || w < far)) far = w, focus_ = p;
         }
         reach_ = std::clamp(far / unit_, 60.0f, 320.0f);
+        if (look_.rain > 0) {
+            coarse_.resize(size_t(gw_) * size_t(gh_));
+            for (int y = 0; y < gh_; y++) {
+                for (int x = 0; x < gw_; x++) {
+                    const Seen& s = seen_[size_t(y * pic_.scale + pic_.scale / 2) * size_t(pic_.width) + size_t(x * pic_.scale + pic_.scale / 2)];
+                    coarse_[size_t(y) * size_t(gw_) + size_t(x)] = {s.w, s.p.y};
+                }
+            }
+        }
         // How high the pitch is: some techniques shake it.
         heights_.clear();
         for (int y = pic_.scale; match_ && y < pic_.height; y += 6 * pic_.scale) {
@@ -416,8 +425,14 @@ public:
         };
         const Rgb ground = tint(dusk_ground, night_ground), folk = tint(dusk_folk, night_folk);
         const Rgb on_snow = mix(ground, match_ ? Rgb{0.80f, 0.87f, 1.05f} : Rgb{0.44f, 0.54f, 0.86f}, look_.night);  // it gives back the moon's light
+        const int half = (pic_.scale + 1) / 2;
+        const bool glows = dark > 0 && !match_;
+        std::vector<Rgb> near_row, wide_row;
+        Squares<Side> sides(half, pic_.width);
+        Mirrors mirrors{{pic_.scale, pic_.width}, {half, pic_.width}};
         for (int y = from; y < to; y++) {
             const size_t row = size_t(y) * size_t(pic_.width);
+            if (glows) light_row(near_, y, 0.28f, near_row), light_row(wide_, y, 2.6f, wide_row);
             for (int x = 0; x < pic_.width; x++) {
                 const size_t at = row + size_t(x);
                 if (!pic_.alpha[at]) continue;
@@ -427,21 +442,28 @@ public:
                 Rgb out;
                 if (pic_.sprite[at]) {
                     out = c * folk;
-                    if (dark > 0 && !match_) out = out + c * lit(x, y) * 0.9f;
+                    if (glows) out = out + c * along(wide_row, x) * 0.9f;
                 } else if (w <= 0) {
                     out = far_away(c);
                 } else {
-                    bool faces = facing(x, y, p, n);
-                    if (!match_ && (!faces || n.y < 0.85f) && level(x, y, p)) faces = true, n = {0, 1, 0};
+                    const Side& side = sides.at(x, y, [&](const Side& s) { return std::fabs(s.w - w) < w * 0.004f; }, [&] {
+                        Side s{{}, w, false};
+                        s.faces = facing(x, y, p, s.n);
+                        if (!match_ && (!s.faces || s.n.y < 0.85f) && level(x, y, p)) s.faces = true, s.n = {0, 1, 0};
+                        return s;
+                    });
+                    const bool faces = side.faces;
+                    n = side.n;
                     const Rgb own = dark > 0 && faces ? shining(c, p, n) : Rgb{};
                     float lies = 0;
-                    const Rgb before = c;
+                    const float blue = c.b - c.r;
                     if (faces && look_.snow > 0) c = snowed(c, p, n, tracks, match_ && thin(x, y, w), lies);
-                    if (faces && look_.rain > 0) c = wet(c, p, n, w);
-                    out = mix(c * mix(ground, on_snow, lies), far_away(c), (match_ ? std::max(step_up(300, 700, w), step_up(120, 200, w) * step_up(0.12f, 0.3f, before.b - before.r)) : 0));
-                    if (dark > 0 && !match_) out = out * (1 - std::min(1.0f, luma(own) * 1.5f)) + c * lit(x, y) + own;
+                    if (faces && look_.rain > 0) c = wet(c, p, n, w, x, y, mirrors);
+                    out = c * mix(ground, on_snow, lies);
+                    if (match_) out = mix(out, far_away(c), std::max(step_up(300, 700, w), step_up(120, 200, w) * step_up(0.12f, 0.3f, blue)));
+                    if (glows) out = out * (1 - std::min(1.0f, luma(own) * 1.5f)) + c * along(wide_row, x) + own;
                 }
-                if (dark > 0 && !match_) out = out + halo(x, y);
+                if (glows) out = out + along(near_row, x);
                 pic_.color[at] = pack(out, dither(x, y));
             }
         }
@@ -496,6 +518,7 @@ private:
         float w;
     };
     std::vector<Seen> seen_;
+    std::vector<std::pair<float, float>> coarse_;  // distance and height, one for a pixel of the DS: small enough to look into at random
     float place(int x, int y, V3& out) const {
         const Seen& s = seen_[size_t(y) * size_t(pic_.width) + size_t(x)];
         out = s.p;
@@ -603,7 +626,19 @@ private:
         return {};
     }
     Rgb lit(int x, int y) const { return smooth_at(wide_, x, y) * 2.6f; }
-    Rgb halo(int x, int y) const { return smooth_at(near_, x, y) * 0.28f; }
+    // A row of the picture of `from`, not yet stretched across; then the pixel x of it.
+    void light_row(const std::vector<Rgb>& from, int y, float much, std::vector<Rgb>& out) const {
+        const float fy = (float(y) + 0.5f) / float(pic_.scale) - 0.5f, ty = fy - float(floor_int(fy));
+        const Rgb* const above = &from[size_t(std::clamp(floor_int(fy), 0, gh_ - 1)) * size_t(gw_)];
+        const Rgb* const below = &from[size_t(std::clamp(floor_int(fy) + 1, 0, gh_ - 1)) * size_t(gw_)];
+        out.resize(size_t(gw_));
+        for (size_t x = 0; x < out.size(); x++) out[x] = mix(above[x], below[x], ty) * much;
+    }
+    Rgb along(const std::vector<Rgb>& row, int x) const {
+        const float fx = (float(x) + 0.5f) / float(pic_.scale) - 0.5f;
+        const int x0 = floor_int(fx);
+        return mix(row[size_t(std::clamp(x0, 0, gw_ - 1))], row[size_t(std::clamp(x0 + 1, 0, gw_ - 1))], fx - float(x0));
+    }
     Rgb smooth_at(const std::vector<Rgb>& from, int x, int y) const {
         const float turn = 1.0f / float(pic_.scale), fx = (float(x) + 0.5f) * turn - 0.5f, fy = (float(y) + 0.5f) * turn - 0.5f;
         const int x0 = floor_int(fx), y0 = floor_int(fy);
@@ -675,7 +710,28 @@ private:
         const Rgb soaked = mix(c, c * c * 0.4f + c * 0.5f, look_.rain * 0.8f);
         return mix(soaked, Rgb{0.58f, 0.67f, 0.78f} * (1 + ripple * 0.9f), look_.rain * (0.05f + puddle * 0.42f));
     }
-    Rgb wet(const Rgb& c, const V3& p, const V3& n, float w) const {
+    // What is worked out once for a square of pixels of a band, not for each of them.
+    template <class T>
+    struct Squares {
+        int side;
+        std::vector<std::pair<int, T>> row;  // the row of squares each is of
+        Squares(int side_, int width) : side(std::max(1, side_)), row(size_t(width / side + 1), {-1, T{}}) {}
+        template <class Same, class Make>
+        const T& at(int x, int y, Same&& same, Make&& make) {
+            auto& [of, value] = row[size_t(x / side)];
+            if (of != y / side || !same(value)) of = y / side, value = make();
+            return value;
+        }
+    };
+    struct Side {
+        V3 n;
+        float w = 0;
+        bool faces = false;
+    };
+    struct Mirrors {
+        Squares<Rgb> faint, puddle;
+    };
+    Rgb wet(const Rgb& c, const V3& p, const V3& n, float w, int x, int y, Mirrors& mirrors) const {
         const float flat = step_up(0.8f, 0.96f, n.y);
         const Rgb soaked = mix(c, c * c * 0.35f + c * 0.55f, look_.rain * (0.45f + 0.55f * flat));
         if (flat <= 0) return soaked;
@@ -683,12 +739,14 @@ private:
         const float hollow = cloud.at(p.x * 0.30f + 90, p.z * 0.30f + 17);
         const float puddle = flat * step_up(0.6f, 0.65f, hollow) * (match_ ? 0.6f : 1.0f);
         const float shine = 0.12f * flat + 0.5f * puddle;
+        const V3 sight = light::unit(p - eye_);
+        const float lean = 1 - std::fabs(sight.y), mirror = std::min(0.85f, shine * (0.55f + 0.9f * lean));
+        const auto mirrored = [&] {
         // Rings of the drops: a slope that moves.
         const float a = cloud.at(p.x * 1.7f + time_ * 0.11f, p.z * 1.7f - time_ * 0.07f) - 0.5f, b = cloud.at(p.x * 1.7f - time_ * 0.09f, p.z * 1.7f + time_ * 0.1f) - 0.5f;
-        V3 to = light::unit(p - eye_);
-        to = {to.x + a * 0.10f, -to.y, to.z + b * 0.10f};
-        const float lean = 1 - std::fabs(light::unit(p - eye_).y), mirror = std::min(0.85f, shine * (0.55f + 0.9f * lean));
-        return mix(soaked, seen_along(p, to, w), mirror);
+        return seen_along(p, {sight.x + a * 0.10f, -sight.y, sight.z + b * 0.10f}, w);
+        };
+        return mix(soaked, (puddle > 0.1f ? mirrors.puddle : mirrors.faint).at(x, y, [](const Rgb&) { return true; }, mirrored), mirror);
     }
     // What a puddle shows: the picture where the way up from it meets something, else the clouds.
     Rgb seen_along(const V3& from, const V3& way, float w) const {
@@ -701,11 +759,10 @@ private:
             if (qw <= 0) break;
             int ix = floor_int(x), iy = floor_int(y);
             if (ix < 0 || iy < 0 || ix >= pic_.width || iy >= pic_.height) break;
-            V3 there;
-            const float tw = place(ix, iy, there);
+            const auto& [tw, high] = coarse_[size_t(iy / pic_.scale) * size_t(gw_) + size_t(ix / pic_.scale)];
             if (tw <= 0) continue;
             if (qw > tw && qw - tw < (2.5f + length * 0.5f) * unit_) {
-                if (there.y < from.y + 0.6f) continue;
+                if (high < from.y + 0.6f) continue;
                 // Between the last point before it and this one.
                 float before = length / 1.28f, after = length;
                 for (int turn = 0; turn < 4; turn++) {

@@ -307,6 +307,7 @@ std::string android_intent_extra(const char* name);  // Android: getIntent().get
 void android_set_module_mode(bool enabled);
 bool android_is_module_mode();
 bool host_fast_forward();  // true while fast forward is on (the window then skips frames)
+bool host_fast_forward_shows();  // in fast forward: a 3D picture of this frame may be the one the window shows next
 // True for a frame the window will not show (catching up, frame_pacer.h): the 3D renders at
 // native size and the enlarged pictures are not built, so the game keeps its speed.
 bool host_light_frame();
@@ -576,10 +577,11 @@ bool lz10_decompress(const std::vector<uint8_t>& in, size_t offset, size_t size,
 // Match difficulty (match_ai.cpp, docs/modding/MATCH-AI.md)
 // =====================================================================================
 
-int match_difficulty_from_text(const std::string& text);  // "normal" 0, "hard" 1, "expert" 2
+int match_difficulty_from_text(const std::string& text);  // "normal" 0, "hard" 1, "expert" 2, "legend" 3
 const char* match_difficulty_name(int level);
-void match_ai_set_level(int level);  // 0 normal (the original game), 1 hard, 2 expert
+void match_ai_set_level(int level);  // 0 normal (the original game), 1 hard, 2 expert, 3 legend
 int match_ai_level();
+int match_ai_side_level(bool rivals);  // the level that plays a team (ours: NTR_MATCH_OURS, for measurements)
 // A rival's stat: base * percent / 100, at least what brings his team's mean to `share` % of ours; at most 255.
 uint8_t match_rival_stat(uint8_t base, int percent, int share, int ours, int theirs);
 // The rivals' decisions in hard and expert (match_ai_hooks.cpp hooks the game's routines).
@@ -621,8 +623,9 @@ struct DuelChoice {
 };
 // The command a rival takes in hard or expert, `picked` (an index) being the game's own choice.
 // `decisive`: a shot or a save, worth more TP; `own_area`: a foul is a penalty, its risk counts more.
+// `price`: of TP (legend: match_brain_price).
 int match_choose_command(int level, const DuelChoice* commands, int count, int picked, bool decisive,
-                         bool own_area);
+                         bool own_area, float price = 1);
 bool match_ai_duels();  // hard or expert, the commands not turned off (NTR_MATCH_DUELS=0)
 void match_stats_after_reset(uint32_t stats);  // after MatchStats_Reset: the rivals' base stats scaled
 bool match_ai_duels_supported();     // and those of the duels' commands (not IE1 Japan)

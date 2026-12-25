@@ -72,6 +72,7 @@ bool g_test_ff = false;
 bool g_test_light = false;
 double g_test_load = 0.0;
 bool host_fast_forward() { return g_test_ff; }
+bool host_fast_forward_shows() { return false; }
 bool host_light_frame() { return g_test_light; }
 double host_frame_load() { return g_test_load; }
 

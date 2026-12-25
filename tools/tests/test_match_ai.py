@@ -36,7 +36,7 @@ class MatchAiCppTest(unittest.TestCase):
                 [_compiler(), "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror",
                  f"-DNTR_GAME_HEADER=\"{header}\"",
                  "-I", ROOT / "runtime" / "include", "-I", src,
-                 src / "memory.cpp", src / "io.cpp", src / "match_ai.cpp",
+                 src / "memory.cpp", src / "io.cpp", src / "match_ai.cpp", src / "match_brain.cpp",
                  ROOT / "tools" / "tests" / "cpp" / "match_ai_test.cpp", "-o", exe],
                 capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
@@ -58,7 +58,7 @@ class MatchAiCppTest(unittest.TestCase):
             build = subprocess.run(
                 [_compiler(), "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror",
                  f"-DNTR_GAME_HEADER=\"{header}\"", "-I", ROOT / "runtime" / "include", "-I", src,
-                 src / "memory.cpp", src / "io.cpp", src / "match_ai.cpp", src / "match_ai_hooks.cpp",
+                 src / "memory.cpp", src / "io.cpp", src / "match_ai.cpp", src / "match_brain.cpp", src / "match_ai_hooks.cpp",
                  ROOT / "tools" / "tests" / "cpp" / "match_duels_test.cpp", "-o", exe],
                 capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)

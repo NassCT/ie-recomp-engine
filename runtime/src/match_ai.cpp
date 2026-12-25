@@ -27,6 +27,7 @@
 #include <ntr/guest.h>
 
 #include "game.h"
+#include "match_brain.h"
 #include "match_roster.h"
 #include "mod_hooks.h"
 #include "runtime.h"
@@ -35,7 +36,17 @@ namespace ntr {
 
 namespace {
 
-int g_level = 0;  // 0 normal, 1 hard, 2 expert
+int g_level = 0;  // 0 normal, 1 hard, 2 expert, 3 legend
+
+// NTR_MATCH_OURS=hard|expert|legend: our team is played by that level too, without its stats (measurements only:
+// two levels against each other at even strength). The game must play our team (roster flag 0x40).
+int ours_level() {
+    static const int level = [] {
+        const char* v = std::getenv("NTR_MATCH_OURS");
+        return v ? match_difficulty_from_text(v) : 0;
+    }();
+    return level;
+}
 
 // NTR_MATCH_DECISIONS=1 turns on the rivals' decisions in hard and expert. Off by default: in the
 // measurements of MATCH-AI.md no variant beat the orders and stats alone (a forward pass bonus and
@@ -62,20 +73,22 @@ bool decision_log() {
 int match_difficulty_from_text(const std::string& text) {
     if (text == "hard") return 1;
     if (text == "expert") return 2;
+    if (text == "legend") return 3;
     return 0;
 }
 
 const char* match_difficulty_name(int level) {
-    return level == 2 ? "expert" : level == 1 ? "hard" : "normal";
+    return level == 3 ? "legend" : level == 2 ? "expert" : level == 1 ? "hard" : "normal";
 }
 
 void match_ai_set_level(int level) {
-    level = std::clamp(level, 0, 2);
+    level = std::clamp(level, 0, 3);
     if (level != g_level) NTR_LOG("[match] difficulty %s\n", match_difficulty_name(level));
     g_level = level;
 }
 
 int match_ai_level() { return g_level; }
+int match_ai_side_level(bool rivals) { return rivals ? g_level : g_level > 0 ? ours_level() : 0; }
 
 bool match_ai_decisions() { return g_level > 0 && decisions_on(); }
 bool match_ai_decision_log() { return decision_log(); }
@@ -106,7 +119,7 @@ float match_power_beats(const MatchPower& a, const MatchPower& b) {
 }
 
 int match_choose_command(int level, const DuelChoice* commands, int count, int picked, bool decisive,
-                         bool own_area) {
+                         bool own_area, float price) {
     if (level <= 0 || count <= 0) return picked;
     auto value = [&](const DuelChoice& c) {
         return c.win * (1.0f - std::min(1.0f, own_area ? 3.0f * c.risk : c.risk));
@@ -131,7 +144,7 @@ int match_choose_command(int level, const DuelChoice* commands, int count, int p
     // A technique has to be worth its TP: what it must add to the chance to win. Where the game's
     // dice asked for one, any gain is enough.
     const bool asked = picked >= 0 && picked < count && commands[picked].technique;
-    const float worth = asked ? 0.02f : level >= 2 ? (decisive ? 0.05f : 0.10f) : (decisive ? 0.15f : 0.30f);
+    const float worth = level == 3 ? 0.02f + (decisive ? 0.10f : 0.15f) * price : asked ? 0.02f : level >= 2 ? (decisive ? 0.05f : 0.10f) : (decisive ? 0.15f : 0.30f);
     return value(commands[technique]) - value(commands[basic]) >= worth ? technique : basic;
 }
 
@@ -147,12 +160,13 @@ struct MatchTuning {
 };
 
 const MatchTuning& match_tuning(int level) {
-    static const MatchTuning kTuning[3] = {
+    static const MatchTuning kTuning[4] = {
         {0, 0, 0.0f, 0, 0, 100, 0},
         {1, 3, 26.0f, 1, 1, 110, 90},
         {2, 4, 18.0f, 2, 2, 140, 120},
+        {2, 4, 18.0f, 2, 2, 140, 120},  // its orders are the brain's (match_brain.cpp)
     };
-    level = std::clamp(level, 0, 2);
+    level = std::clamp(level, 0, 3);
     // NTR_MATCH_TUNING="pressers,markers,gap,chasers,runners,percent,share" replaces hard's and
     // expert's tuning (a developer knob, to measure variants without rebuilding).
     static MatchTuning custom;
@@ -304,11 +318,7 @@ uint32_t play_manager() {
 #endif
 }
 
-// The field of the match on now: where a player may be sent, the goals' middle, the goal lines.
-struct Pitch {
-    float left, right, goal_x, near_y, far_y;
-    bool near_half(float y) const { return y < 0.5f * (near_y + far_y); }
-};
+using Pitch = MatchPitch;
 
 Pitch pitch() {
 #ifdef NTR_MATCH_FIELD  // the game's own record: the field of the school is smaller than a stadium's
@@ -354,6 +364,10 @@ void follow_level();  // the rivals' stats, below
 
 }  // namespace
 
+MatchPitch match_pitch() { return pitch(); }
+bool match_in_ram(uint32_t address) { return in_ram(address); }
+bool match_order_is_free(uint32_t order) { return order_is_free(order); }
+
 bool match_open_play() { return in_play(); }
 
 int match_on_field(MatchOnField* out, int room) {
@@ -384,11 +398,8 @@ int match_on_field(MatchOnField* out, int room) {
     return n;
 }
 
-void match_ai_frame() {
-    if (!in_play()) return;
-    follow_level();
-    if (g_level == 0) return;
-    const MatchTuning& t = match_tuning(g_level);
+static void orders_of(bool rivals, int level) {
+    const MatchTuning& t = match_tuning(level);
     Player all[NTR_MATCH_ROSTER_COUNT];
     int n = 0;
     for (int i = 0; i < int(NTR_MATCH_ROSTER_COUNT); i++) {
@@ -404,7 +415,7 @@ void match_ai_frame() {
         p.x = float(int32_t(rd32(pos))) / kUnit;
         p.y = float(int32_t(rd32(pos + 4))) / kUnit;
         if (p.x == 0 && p.y == 0) continue;  // not on the field
-        p.rival = slot >= 16;
+        p.rival = (slot >= 16) == rivals;
         p.keeper = keeper_of(e, slot);
         all[n++] = p;
     }
@@ -512,6 +523,22 @@ void match_ai_frame() {
             }
         }
         send(*runner, best_x, best_y);
+    }
+}
+
+void match_ai_frame() {
+    if (play_screen() && (match_ai_side_level(true) == 3 || match_ai_side_level(false) == 3)) match_brain_watch(in_play());
+    if (!in_play()) return;
+    follow_level();
+    for (const bool rivals : {true, false}) {
+        const int level = match_ai_side_level(rivals);
+#ifdef NTR_MATCH_FN_HOLDER
+        if (level == 3) {
+            match_brain_frame(rivals);
+            continue;
+        }
+#endif
+        if (level > 0) orders_of(rivals, level);  // legend is expert on a cartridge without the brain's addresses
     }
 }
 
@@ -667,12 +694,12 @@ TeamStats team_stats() {
     return t;
 }
 
-// How the stats a rival plays with were made: his base ones, by a level (1 or 2), or by its percentage alone (3 or
-// 4) while the match is being set up: his team is not all there yet.
+// How the stats a rival plays with were made: his base ones, by a level (1 to 3), or by its percentage alone (5 to
+// 7) while the match is being set up: his team is not all there yet.
 int rival_stat(int made, const TeamStats& t, uint32_t base, uint32_t k) {
     if (made == 0) return rd8(base + k);
-    const MatchTuning& m = match_tuning(made > 2 ? made - 2 : made);
-    return match_rival_stat(rd8(base + k), m.stat_percent, made > 2 ? 0 : m.share, t.ours[k], t.theirs[k]);
+    const MatchTuning& m = match_tuning(made > 4 ? made - 4 : made);
+    return match_rival_stat(rd8(base + k), m.stat_percent, made > 4 ? 0 : m.share, t.ours[k], t.theirs[k]);
 }
 
 #ifndef NTR_MATCH_ROSTER_OURS
@@ -689,7 +716,7 @@ void follow_level() {
         if (!e) continue;
         const uint32_t stats = e + NTR_MATCH_ROSTER_STATS, used = stats + NTR_MATCH_STATS_USED;
         const int made = rd8(stats + NTR_MATCH_STATS_MARK);
-        if (made == g_level || made > 4) continue;
+        if (made == g_level || made > 7) continue;
         if (!read) t = team_stats(), read = true;
         for (uint32_t k = 0; k < 7; k++) {
             const int bonus = int(rd8(used + k)) - rival_stat(made, t, used + 7, k);
@@ -718,7 +745,7 @@ void match_stats_after_reset(uint32_t stats) {
     const uint32_t used = stats + NTR_MATCH_STATS_USED;
     const TeamStats t = team_stats();
 #ifdef NTR_MATCH_STATS_MARK
-    const int made = play_screen() ? g_level : g_level + 2;  // the first frame of play completes them (follow_level)
+    const int made = play_screen() ? g_level : g_level + 4;  // the first frame of play completes them (follow_level)
     wr8(stats + NTR_MATCH_STATS_MARK, uint8_t(made));
 #else
     const int made = g_level;

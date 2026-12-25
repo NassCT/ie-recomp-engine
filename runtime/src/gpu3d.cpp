@@ -4013,7 +4013,11 @@ void lift_letters(std::vector<Polygon>& list, int margin) {
 // Fast forward shows few frames, and a light frame none: drawing them at native size keeps
 // the game at its speed (the game reads the same native picture at any size).
 int scale_to_draw() {
-    return g_scale_forced > 0 ? g_scale_forced : host_fast_forward() || host_light_frame() ? 1 : g_scale_wanted;
+    if (g_scale_forced > 0) return g_scale_forced;
+    if (host_light_frame()) return 1;
+    // In fast forward the sky stays, on the pictures that are shown: the night would turn into the day.
+    if (host_fast_forward()) return sky_on() && host_fast_forward_shows() ? std::min(g_scale_wanted, 2) : 1;
+    return g_scale_wanted;
 }
 
 // The soft shadows of scene_light.h, on the opaque pixels drawn so far.

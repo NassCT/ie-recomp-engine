@@ -408,6 +408,28 @@ The game's own formulas, called to weigh a command, leave its random generators 
 temporary list (checked in 5 000 frames of a match of chapter 10).
 
 
+### Legend, a trial (2026-12-25)
+
+A fourth level, not in the menu: `[game] match_difficulty = legend` (or `NTR_MATCH_DIFFICULTY=legend`), IE1 and IE2
+French cartridges; elsewhere it is Expert. Same stats as Expert, other orders (`match_brain.cpp`):
+
+- **With the ball** the holder shoots, passes or runs by the ground gained, the time before a tackle and the
+  chance the game's own formulas give a shot; his team mates run into free lanes.
+- **Without it** two men meet the holder where he will be, one covers the shot, the others mark in front of the
+  receivers, first the best shooters and those who get the most passes.
+- **Score and clock**: behind, more men up and earlier shots; ahead near the end, the reverse.
+- **TP** are priced by the duels still to come; **habits** (plain, strong or technique, by role) weigh the answers.
+- It never reads a command before both are chosen, and never touches the score.
+
+Facts it rests on: a free player runs 0.70-0.75 px a frame, the holder 0.57, a pass 2; without it no pass was ever cut.
+FP fall by about 5 in a match and the rivals' bench is weaker: no substitutions.
+
+Even teams (`NTR_MATCH_OURS`, the same stats on both sides, 12 000 frames, 4 matches, 3 seeds): Legend against
+Expert 6 goals to 1, expected goals 4.7 to 0.8, 185 passes to 26, 12 runs. Expert against itself: 2 to 1, 0.6 to 1.0, 8 runs. The
+difference in goals per run is +0.42 +/- 0.23: likely, not proven. `NTR_MATCH_BRAIN="name=value,..."` changes one number.
+
+Left to do: more runs, a trial by hand, the other cartridges' addresses, the menu, IE3.
+
 ## IE1
 
 IE1 shares IE2's match engine, and the difficulty is enabled on the French cartridge (`ie1`, YEEF) since

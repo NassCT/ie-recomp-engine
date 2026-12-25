@@ -39,6 +39,7 @@
 #include <ntr/runtime.h>
 
 #include "fiber.h"
+#include "match_brain.h"
 #include "pxi.h"
 #include "runtime.h"
 
@@ -51,7 +52,7 @@ bool g_savestate_loaded = false;
 namespace {
 
 constexpr char kFileMagic[8] = {'I', 'E', '3', 'S', 'T', 'A', 'T', 'E'};
-constexpr uint32_t kFileVersion = 3;  // 2: the image's place in the fiber section; 3: the wireless
+constexpr uint32_t kFileVersion = 4;  // 2: the image's place in the fiber section; 3: the wireless
 constexpr size_t kFileHeaderBytes = 48;
 constexpr uint64_t kMaxStatePayload = uint64_t(64) << 20;  // 64 MiB
 // Header field offsets.
@@ -163,6 +164,7 @@ void serialize_all(StateIo& io) {
     sound_state(io);
     card_state(io);
     rtc_state(io);
+    match_brain_state(io);
     io.section("GAME");
     int32_t resume = fiber_index(g_resume_fiber);
     io.value(resume);

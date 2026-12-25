@@ -106,6 +106,7 @@ bool text_hd_name_size(size_t) { return false; }
 uint64_t text_hd_name_key(const uint8_t*, size_t) { return 0; }
 bool text_hd_name_picture(uint64_t, uint32_t, const uint8_t*, int, int, int, std::vector<uint8_t>&) { return false; }
 bool host_fast_forward() { return false; }
+bool host_fast_forward_shows() { return false; }
 bool host_light_frame() { return false; }
 double host_frame_load() { return 0; }
 

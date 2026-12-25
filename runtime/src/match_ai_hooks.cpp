@@ -26,6 +26,7 @@
 #include <ntr/guest.h>
 
 #include "game.h"
+#include "match_brain.h"
 #include "match_roster.h"
 #include "mod_hooks.h"
 #include "runtime.h"
@@ -224,6 +225,7 @@ uint32_t best_command(Cpu& c, uint32_t match, int level, uint32_t me, uint32_t o
         weights[0] = weights[1] = 0.3f;
         weights[2] = 0.4f;
     }
+    if (level == 3) match_brain_answers(int16_t(rd16(opponent + NTR_MATCH_ROSTER_SLOT)) >= 16, theirs, weights);
     DuelChoice commands[8];
     uint32_t ids[8];
     int n = 0, index = -1;
@@ -246,9 +248,109 @@ uint32_t best_command(Cpu& c, uint32_t match, int level, uint32_t me, uint32_t o
     for (int i = 0; i < 2; i++) consider(basics(role, air)[i], false);
     for (int i = 0, k = techniques(c, match, me, opponent, role, list); i < k; i++) consider(list[i], true);
     if (index < 0) return picked;  // not a command of this duel
-    const int best = match_choose_command(level, commands, n, index, role >= kShoot, own_area);
+    float cost = 0;
+    for (int i = 0; i < n; i++) cost = std::max(cost, commands[i].cost);
+    const float price = level == 3 ? match_brain_price(me, cost, true) : 1;
+    const int best = match_choose_command(level, commands, n, index, role >= kShoot, own_area, price);
     return best < 0 ? picked : ids[best];
 }
+
+#ifdef NTR_MATCH_FN_HOLDER
+// --- The brain's holder (match_brain.cpp) ------------------------------------------------------
+
+// The chance (0-1) that a shot of `shooter` beats the other team's keeper, each with his best command.
+float goal_chance(Cpu& c, uint32_t match, uint32_t shooter) {
+    const uint32_t keeper = ask(c, NTR_MATCH_FN_KEEPER_OF, match, rd8(shooter + NTR_MATCH_ROSTER_TEAM) ^ 1u);
+    if (!keeper) return 0;
+    uint32_t list[4];
+    MatchPower save[2];
+    float weight = 0;  // of his techniques
+    save[0] = power_of(c, match, keeper, basics(kSave, false)[0], kSave, shooter);
+    for (int i = 0, n = techniques(c, match, keeper, shooter, kSave, list); i < n; i++) {
+        const MatchPower p = power_of(c, match, keeper, list[i], kSave, shooter);
+        if (weight == 0 || p.low + 0.5f * p.range > save[1].low + 0.5f * save[1].range) save[1] = p;
+        weight = 0.7f;
+    }
+    float best = 0;
+    auto consider = [&](uint32_t id) {
+        const MatchPower p = power_of(c, match, shooter, id, kShoot, keeper);
+        best = std::max(best, (1 - weight) * match_power_beats(p, save[0]) +
+                                  (weight > 0 ? weight * match_power_beats(p, save[1]) : 0));
+    };
+    consider(basics(kShoot, false)[0]);
+    consider(basics(kShoot, false)[1]);
+    for (int i = 0, n = techniques(c, match, shooter, keeper, kShoot, list); i < n; i++) consider(list[i]);
+    return best;
+}
+
+// SetAction with a kick target (1/4096 of a pixel).
+void kick(Cpu& c, uint32_t match, uint32_t player, uint32_t action, int receiver, uint32_t x, uint32_t y) {
+    const Cpu saved = c;
+    const uint32_t target = c.r[13] - 0x20;
+    c.r[13] -= 0x40;  // `target` stays above the called routine's stack
+    wr32(target, x);
+    wr32(target + 4, y);
+    ask(c, NTR_MATCH_FN_SET_ACTION, match, player, action, uint32_t(receiver), 0, target, 0);
+    c = saved;
+}
+
+bool brain_plays(uint32_t player) {
+    // A move the story imposes is left alone.
+    const uint32_t order = rd32(player + NTR_MATCH_ROSTER_ORDER);
+    if (!match_in_ram(order) || rd16(order + NTR_MATCH_ORDER_COMMAND) != 0) return false;
+    return match_ai_side_level(int16_t(rd16(player + NTR_MATCH_ROSTER_SLOT)) >= 16) == 3 && match_open_play();
+}
+
+int holder_instead(IeHookCall* call, void*) {
+    const uint32_t match = call->args[0], me = call->args[1];
+    Cpu& c = cpu_of(call);
+    BrainMove move;
+    float chance = 0;
+    if (rd8(match + NTR_MATCH_STORY_SHOT) == 0 && brain_plays(me)) {
+        const float range = float(int32_t(ask(c, NTR_MATCH_FN_SHOT_RANGE, match, me))) / 4096.0f / 0.8f;
+        chance = match_brain_in_range(me, range) ? goal_chance(c, match, me) : 0;
+        move = match_brain_decide(me, chance);
+    }
+    if (!move.known) {
+        modhooks::call_original(call);
+        return IE_HOOK_CONTINUE;
+    }
+    if (match_ai_decision_log()) {
+        NTR_LOG("[brain] %d %s to %d chance %.2f\n", int(rd16(me + NTR_MATCH_ROSTER_SLOT)),
+                move.kind == BrainMove::kShoot ? "shoots" : move.kind == BrainMove::kPass ? "passes" : "keeps",
+                move.receiver, double(chance));
+    }
+    if (move.kind == BrainMove::kShoot) {
+        const Cpu saved = c;
+        const uint32_t target = c.r[13] - 0x20;
+        c.r[13] -= 0x40;
+        const bool aims = ask(c, NTR_MATCH_FN_SHOT_TARGET, match, me, 2 | 0x200, target) != 0;
+        c = saved;
+        const uint32_t x = rd32(target), y = rd32(target + 4);
+        if (aims) {
+            ask(c, NTR_MATCH_FN_SHOT_KIND, match, 0);
+            kick(c, match, me, 0x1B, -1, x, y);
+            c.r[0] = 1;
+            return IE_HOOK_CONTINUE;
+        }
+    }
+    if (move.kind == BrainMove::kPass) {
+        kick(c, match, me, 0x1A, move.receiver, uint32_t(int32_t(move.x * 4096.0f)), uint32_t(int32_t(move.y * 4096.0f)));
+        ask(c, NTR_MATCH_FN_PASS_PAUSE, match, 3);
+    }
+    c.r[0] = move.kind == BrainMove::kPass ? 1 : 0;
+    return IE_HOOK_CONTINUE;
+}
+
+// Where the holder runs when he keeps the ball: the game's place, then the brain's.
+int dribble_after(IeHookCall* call, void*) {
+    float x = 0, y = 0;
+    if (!brain_plays(call->args[1]) || !match_brain_dribble(call->args[1], x, y)) return IE_HOOK_CONTINUE;
+    wr32(call->args[2], uint32_t(int32_t(x * 4096.0f)));
+    wr32(call->args[2] + 4, uint32_t(int32_t(y * 4096.0f)));
+    return IE_HOOK_CONTINUE;
+}
+#endif
 
 // Before the routines, which may clear what they read: the players whose command the story imposes, a bit for
 // each slot, kept with the call (modhooks::memo) rather than in a variable of ours: a savestate keeps the
@@ -299,6 +401,19 @@ void replace_command(IeHookCall* call, uint32_t me, uint32_t opponent, Role role
     wr32(out, best);
 }
 
+// Measurements only (NTR_MATCH_OURS): our player's command too, taken as the rivals take theirs.
+void choose_ours([[maybe_unused]] IeHookCall* call, [[maybe_unused]] uint32_t me, [[maybe_unused]] uint32_t opponent,
+                 [[maybe_unused]] Role role, [[maybe_unused]] bool air) {
+#ifdef NTR_MATCH_CHOICES
+    const int level = match_ai_side_level(false);
+    if (level == 0 || !me || !opponent || int16_t(rd16(me + NTR_MATCH_ROSTER_SLOT)) >= 16) return;
+    Cpu& c = cpu_of(call);
+    const uint32_t best = best_command(c, call->args[0], level, me, opponent, role, basics(role, air)[0], air,
+                                       role == kDefend && match_in_own_area(me));
+    wr16(NTR_MATCH_CHOICES, uint16_t(best));
+#endif
+}
+
 int duel_command_after(IeHookCall* call, void*) {
     if (!match_ai_duels()) return IE_HOOK_CONTINUE;
     Cpu& c = cpu_of(call);
@@ -310,6 +425,8 @@ int duel_command_after(IeHookCall* call, void*) {
     const bool attacks = rd8(holder + NTR_MATCH_ROSTER_TEAM) == uint8_t(call->args[1]);
     replace_command(call, attacks ? holder : defender, attacks ? defender : holder, attacks ? kAttack : kDefend,
                     (rd8(duel + 0x12) & 8) != 0);
+    choose_ours(call, attacks ? defender : holder, attacks ? holder : defender, attacks ? kDefend : kAttack,
+                (rd8(duel + 0x12) & 8) != 0);
     return IE_HOOK_CONTINUE;
 }
 
@@ -327,6 +444,15 @@ void shot_or_save(IeHookCall* call, bool shot) {
     const uint32_t keeper = ask(c, NTR_MATCH_FN_KEEPER_OF, match, team ^ 1);
     if (!keeper) return;
     const bool air = (rd8(NTR_MATCH_BALL + 0x59) & 0x80) != 0;
+    if (match_ai_level() == 3) match_brain_shot(int16_t(rd16(shooter + NTR_MATCH_ROSTER_SLOT)));
+#ifdef NTR_MATCH_FN_HOLDER
+    if (match_ai_decision_log()) {
+        NTR_LOG("[xg] %d %.3f from %d\n", int(rd16(shooter + NTR_MATCH_ROSTER_SLOT)), double(goal_chance(c, match, shooter)),
+                int(match_brain_distance(shooter)));
+    }
+#endif
+    if (team != side) choose_ours(call, shooter, keeper, kShoot, air);
+    else choose_ours(call, keeper, shooter, kSave, air);
     if (team != side) replace_command(call, keeper, shooter, kSave, air);
     else if (shot) replace_command(call, shooter, keeper, kShoot, air);
 }
@@ -486,6 +612,10 @@ void match_ai_install_hooks() {
     add(NTR_MATCH_FN_SHOT_COMMAND, IE_HOOK_POST, shot_command_after);
     add(NTR_MATCH_FN_KEEPER_COMMAND, IE_HOOK_PRE, command_before);
     add(NTR_MATCH_FN_KEEPER_COMMAND, IE_HOOK_POST, keeper_command_after);
+#ifdef NTR_MATCH_FN_HOLDER
+    add(NTR_MATCH_FN_HOLDER, IE_HOOK_REPLACE, holder_instead);
+    add(NTR_MATCH_FN_DRIBBLE, IE_HOOK_POST, dribble_after);
+#endif
 #ifdef NTR_MATCH_TRIAL
     add(NTR_MATCH_FN_DUEL_COMMAND, IE_HOOK_PRE, trial_before);
 #endif

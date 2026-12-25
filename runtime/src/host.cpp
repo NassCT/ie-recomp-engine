@@ -1262,6 +1262,7 @@ bool fast_forward() {
 // Not held to the DS rate: the player's fast forward (never online), or the loading of a match behind its card. That one
 // is not a choice of the player's: both games do it, and nothing is played until the pitch.
 bool runs_free() { return fast_forward() || (g_boot.on && versus_opens()); }
+uint64_t ff_step() { return std::max<uint64_t>(1, uint64_t(g_in.ff_speed) * uint64_t(g_clock.pacer.present_div())); }
 
 bool auto_a() { return !online_rules() && (g_in.turbo_held || g_in.turbo_latched); }
 
@@ -10223,6 +10224,9 @@ void host_write_main_screen(const std::string& path, int width, int height) {
 // ===========================================================================================
 
 bool host_fast_forward() { return runs_free(); }
+
+// The games send a 3D picture every frame or every other one: the last two before a frame that is shown.
+bool host_fast_forward_shows() { return (g_clock.frame + 2) % ff_step() < 2; }
 // A screenshot asked for is taken from a frame that is drawn in full.
 bool host_light_frame() {
     // g_clock.frame counts the frames presented: the one being emulated is the next.
@@ -10825,8 +10829,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     // Fast forward shows every (ff_speed * present_div)-th frame (60 or 30 pictures/s); with
     // fps_cap = 30 every second frame is skipped from presentation while simulation keeps 60 Hz;
     // locked to the display, a frame after a missed refresh is not shown either (catching up).
-    const uint64_t ff_step = uint64_t(g_in.ff_speed) * uint64_t(g_clock.pacer.present_div());
-    if ((runs_free() && g_clock.frame % ff_step != 0) || g_clock.skip_present || g_clock.cap_present ||
+    if ((runs_free() && g_clock.frame % ff_step() != 0) || g_clock.skip_present || g_clock.cap_present ||
         g_app.background) {
         if (g_clock.skip_present) g_clock.skipped++;
         if (g_clock.smooth_on) g_clock.smooth.unseen(present_now());
