@@ -815,7 +815,9 @@ Your challenge is waiting for an answer.
 %s refused your challenge	
 %s is no longer online	
 %s is not available right now	
+%s does not have eleven players yet	
 %s cannot play this match with their game	
+Your team needs eleven players to play a match	
 %s did not answer	
 Match against %s: here we go!	
 Match against %s	
@@ -894,7 +896,7 @@ No 3D in this scene: open this page in a town or a match to judge the 3D.
 Your game, at its real size. The right stick shows another part.	
 Your game, at its real size. Drag the picture to see another part.	
 Hold to compare with before	
-Before	
+Before	Poprzedni
 Now	
 This cartridge cannot be played online yet. Your own game is untouched: start it in Solo.	
 Run the test	
@@ -1356,10 +1358,19 @@ Second window
 Opens the top screen in a separate window you can move to another monitor; closing it goes back to one window.	
 Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. Unlimited: as many pictures as your PC makes, which works harder. 30 at most: for tools such as Lossless Scaling.	
 Unlimited	
+Orders	Rozkazy
+Path	Rysuj
+Match with the buttons	Mecz z użyciem przycisków
+New: our player is picked and stops by himself, a white arrow shows who gets the pass, and L stops the match to draw the runs. Before: the older way.	Nowy: nasz zawodnik jest wybierany i zatrzymuje się sam, biała strzałka pokazuje, kto dostanie podanie, a L zatrzymuje mecz, by narysować biegi. Poprzedni: dawny sposób.
+New (trial)	Nowy (próba)
 Your save could not be written: the disk may be full. Make room and keep the game open, it tries again by itself.	Nie udało się zapisać pliku zapisu: dysk może być pełny. Zwolnij miejsce i nie zamykaj gry, spróbuje ponownie sama.
 Your save is written now.	Zapis gry został już zapisany na dysku.
 Close the game? Your last save could not be written: it will be lost.	Zamknąć grę? Ostatniego zapisu nie udało się zapisać na dysku: zostanie utracony.
 Go back to the title screen? Your last save could not be written: it will be lost.	Wrócić do ekranu tytułowego? Ostatniego zapisu nie udało się zapisać na dysku: zostanie utracony.
+Theme	
+The look of the game's menu, of its Players page and of this menu. DS original: the console's own screens. Orange: their colours and their letters on large pages. White: light pages with cards. The other screens stay the game's.	
+Orange	
+White	
 Time of day	
 Outdoors and in the matches, from 3D resolution ×2 on. Seen once this menu is closed.	
 Your PC's clock	

@@ -150,6 +150,7 @@ enum Message : uint8_t {
     kMsgRefuse,
     kMsgLeave,       // either side: the session is over
     kMsgData,        // u8 port, u16 sequence number, payload
+    kMsgNote,        // between the engines (wm_note_send)
 };
 
 struct Bytes {
@@ -194,6 +195,8 @@ bool log_partner() {  // NTR_LOG_WM: what crosses the link
     static const bool on = std::getenv("NTR_LOG_WM") != nullptr;
     return on;
 }
+
+WmNote g_note_heard = nullptr;
 
 void link_send(const Bytes& b) {
     if (WmLink* link = wm_link()) link->send(b.v);
@@ -451,6 +454,9 @@ void partner_message(const std::vector<uint8_t>& m) {
     case kMsgData:
         if (p.connected && session == p.session && m.size() > 6 && m.size() <= 6 + kMaxPayload) p.data.push_back(m);
         return;
+    case kMsgNote:
+        if (p.connected && session == p.session && g_note_heard) g_note_heard({m.begin() + 3, m.end()});
+        return;
     default: return;
     }
 }
@@ -604,6 +610,15 @@ void on_command(uint32_t buffer) {
 }
 
 }  // namespace
+
+void wm_note_send(const std::vector<uint8_t>& note) {
+    const Partner& p = g_partner;
+    if (!p.connected) return;
+    Bytes b(kMsgNote, p.session);
+    for (uint8_t x : note) b.u8(x);
+    link_send(b);
+}
+void wm_note_set(WmNote heard) { g_note_heard = heard; }
 
 void arm7_wm_init() {
     pxi_register_service(kWmTag, [](uint32_t data, bool err) {

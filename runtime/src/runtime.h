@@ -122,6 +122,7 @@ struct WindowGlyph;
 bool gpu2d_captures();  // the game keeps pictures of its screen in memory (display capture), now or a moment ago
 std::vector<WindowGlyph> gpu2d_window_letters(int screen);  // text_hd_window: over the picture of a screen, 0 the top one
 float gpu2d_light();                  // what the fade of engine A's picture leaves of it: 0 when all black or white
+float gpu2d_top_light();              // the same for the picture of the top screen, whichever engine makes it
 
 // The frame on screen drawn again with other settings while the game stands still (the pause menu's
 // preview, display_preview.h). gpu2d_keep_frame(true) makes the next frames keep all that takes;
@@ -197,8 +198,9 @@ struct Gpu3dPolygonView {
     bool translucent = false;
     int margin = 0;  // widescreen margin baked into x
 };
-// The story's dialogue box, drawn by the host over the window (docs/features/DIALOGUE-BOX.md): the flat polygons whose
-// texture is at one of these places (TEXIMAGE_PARAM's low 16 bits) are left out of the picture and listed instead.
+// The story's dialogue box, drawn by the host over the window (docs/features/DIALOGUE-BOX.md): each flat polygon is
+// given its piece as the game sends it (gpu3d_set_pieces) and keeps it until the picture is shown; those the host draws
+// itself (gpu3d_set_lift) are left out of the picture and listed instead.
 struct Gpu3dPicture {
     uint64_t serial = 0;  // another one: another picture
     int w = 0, h = 0;
@@ -206,19 +208,26 @@ struct Gpu3dPicture {
 };
 struct WindowGlyph;
 struct Gpu3dLifted {
-    uint32_t teximage = 0, palette = 0;
+    uint8_t piece = 0;                             // as gpu3d_set_pieces named it
+    std::shared_ptr<const Gpu3dPicture> texels;    // the game's own picture, as it was when the frame was drawn
     float x0 = 0, x1 = 0, y0 = 0, y1 = 0;  // in native pixels of the 4:3 part
     float u0 = 0, v0 = 0, u1 = 0, v1 = 0;  // texels; u0 > u1 in a mirrored one
     float depth = 0;                       // further away when larger
     uint8_t rgb[3] = {}, alpha = 0;        // the colour that tints it, 0 to 31
     std::shared_ptr<const Gpu3dPicture> replaced;  // a mod's picture for it
 };
-// Asked for the places each time a 3D frame is drawn, so that a texture just loaded is known; null: nothing is lifted.
-// The first `frames` places are the box itself: without one of them in the picture, everything stays in it.
-using Gpu3dLiftKeys = void (*)(std::vector<uint16_t>& places, size_t& frames);
-void gpu3d_set_lift(Gpu3dLiftKeys keys);
+// Which piece of the interface a polygon is, asked as the game sends it, when its memory is that of the picture it draws:
+// the answer goes with the polygon until it is shown. 0: none. Null: not asked.
+using Gpu3dPieces = uint8_t (*)(uint32_t teximage);
+void gpu3d_set_pieces(Gpu3dPieces pieces);
+// Whether we draw that piece: the game's is then left out of every picture of its 3D. Null: none of them.
+using Gpu3dLift = bool (*)(uint8_t piece);
+void gpu3d_set_lift(Gpu3dLift lift);
 const std::vector<WindowGlyph>& gpu3d_window_letters();  // of the 3D frame drawn last (text_hd_window)
-const std::vector<Gpu3dLifted>& gpu3d_lifted();  // of the 3D frame drawn last
+const std::vector<Gpu3dLifted>& gpu3d_lifted();  // of the 3D frame on screen, the game's or one in between
+// How many polygons of the 3D frame on screen the game's picture shows itself, of those whose texture's place
+// (TEXIMAGE_PARAM's low half) `ours` knows; -1 when they were not kept: at native size (tests).
+int gpu3d_left_to_the_game(bool (*ours)(uint16_t place));
 void gpu3d_read_texture(uint32_t teximage, uint32_t palette, std::vector<uint8_t>& rgba, int& w, int& h);
 size_t gpu3d_pending_polygons();
 bool gpu3d_pending_polygon(size_t index, Gpu3dPolygonView& out);

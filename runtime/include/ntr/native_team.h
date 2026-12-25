@@ -23,6 +23,14 @@ constexpr int kTeamEleven = 11, kTeamBench = kTeamPlayers - kTeamEleven;
 constexpr int kTeamAcross = 4;                          // the team's list: so many a row
 constexpr int kTeamColumns = 2, kTeamRows = 9;          // the reserve's grid, and its rows shown at once
 constexpr int kTeamShown = kTeamColumns * kTeamRows;
+// How a look lays the two lists out: the team `across` a row, or read downwards in columns; the reserve's columns, and
+// its rows shown at once.
+struct TeamLayout {
+    int across = kTeamAcross;
+    bool down = false;
+    int columns = kTeamColumns, rows = kTeamRows;
+};
+constexpr TeamLayout kTeamLayouts[3] = {{}, {2, true, 1, 8}, {4, false, 1, 4}};  // by PageTheme
 constexpr int kTeamSearchMost = 12;                     // letters
 
 // How the reserve is sorted: its usual order, then the lines of the panel. The stats follow kTeamByStat in the sheet's
@@ -103,6 +111,7 @@ struct TeamView {
     float dark = 0;      // opening or closing, 1: black
     TeamMode mode = TeamMode::List;
     TeamKind kind = TeamKind::Players;
+    PageTheme theme = PageTheme::None;
     int place = 0, carried = -1;  // -1: nobody is carried
     bool dragged = false;         // by the mouse
     bool team_only = false;       // the reserve stays where it is: IE1's "Players"
@@ -120,6 +129,7 @@ struct TeamView {
         std::string formation;  // it was kept with
     } lineups[kTeamLineups];
     int missing = 0;  // of the line-up tried on: who is no longer there, or cannot move
+    TeamLayout layout;
     int reserve = 0, found = 0, scroll = 0, rows = 0;  // players of the reserve, those the filters keep, in rows
     TeamPlayer shown[kTeamShown];                      // from the row `scroll`
     int shown_place[kTeamShown] = {};

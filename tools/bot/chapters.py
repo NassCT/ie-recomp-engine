@@ -203,7 +203,7 @@ def near(a: tuple, b: tuple, within: float = 1.5) -> bool:
 class Run:
     """The game on a save, driven in this process (drive.Game, no socket)."""
 
-    def __init__(self, exe: Path, folder: Path, sav: Path, world, screens: bool = False, pak: Path | None = None):
+    def __init__(self, exe: Path, folder: Path, sav: Path, world, screens: bool = False, pak: Path | None = None, env: dict | None = None):
         folder.mkdir(parents=True, exist_ok=True)
         self.dir = folder
         self.screens = screens
@@ -211,6 +211,7 @@ class Run:
         self.limit = TIMEOUT * (3 if screens else 1) * (6 if self.whole else 1)
         self.late = False  # stopped here, for want of time
         more = {"NTR_WINDOW": "1", "NTR_NATIVE_SCREENS": "1"} if screens else {}
+        more |= env or {}
         if pak and pak.stem in PACKAGES.values():
             more["PAK"] = str(pak)  # not the package beside the executable
         mods = [Path(m) for m in os.environ.get(MODS_ENV, "").split(os.pathsep) if m]

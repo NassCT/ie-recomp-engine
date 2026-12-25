@@ -102,6 +102,9 @@
 //   NTR_VIRTUAL_PAD       a virtual gamepad for tests (see plug_virtual_pad)
 //   NTR_RESTART_EXIT_CODE given by the launcher: Restart (pause menu) exits with this code
 //                         and the launcher starts the game again (otherwise: a new process)
+//   NTR_STATION_GUEST     1: with the train, one player may come along (station_guest.h), as [game] station_guest = true
+//   NTR_STATION           1: the train between IE1 and IE2 (station.h), as [game] station = true. NTR_STATION_CHILD,
+//                         NTR_STATION_FROM and NTR_STATION_ARRIVES are what the train gives the game it starts
 //   NTR_GPU_API           overrides video.api
 //   NTR_PRESENT_DUMP=dir  each picture the window shows during the frames NTR_PRESENT_FRAMES=a-b, on an ideal
 //                         display (tools/smooth_check.py)
@@ -164,6 +167,7 @@
 #include <ntr/ie1_online_hooks.h>
 #include <ntr/ie1_sprite_sheet.h>
 #include <ntr/ie2_online_hooks.h>
+#include <ntr/station.h>
 #include <ntr/native_page.h>
 #include <ntr/nitro.h>
 #include <ntr/online_social.h>
@@ -194,6 +198,7 @@
 #include "../game/state.h"
 #include "second_window.h"
 #include "sky_look.h"
+#include "station.h"
 #include "shaders_embedded.h"
 #include "shader_select.h"
 #include "small_screen.h"
@@ -810,6 +815,30 @@ struct AutoSave {
     online::OnlineState last_state = online::OnlineState::Dormant;
 } g_autosave;
 
+// The station (station.h, docs/features/STATION.md): the player said yes to the agent of the train. The game saves by
+// its own routine at the first calm moment, behind the card, then the other game is started. Solo only.
+struct Ride {
+    enum class Phase : uint8_t { None, Arriving, InWorld, Travelling, Choosing, Saving, Leaving } phase = Phase::None;
+    online::OnlineStart start;       // the arrival's card
+    online::HeldBehindCard inputs;   // a press behind the card is not one for the game
+    online::Ie1BootAddresses boot;
+    online::Ie1OverworldAddresses world;
+    online::Ie1SaveAddresses save;
+    online::Ie1AutoSave policy;
+    bool start_now = false;
+    uint64_t saves_before = 0, since = 0;
+    bool written = false;  // the game's routine finished this save
+    std::vector<StationTraveller> travellers;  // who may come along, then nobody
+    int chosen = 0, clicked = -1;
+    uint16_t held = 0;
+    uint16_t guest = 0;
+    int lit = 0;
+    static constexpr int kLitFrames = 20;
+    static constexpr uint64_t kPatience = 60 * 20;  // frames for the whole save, or the way to the station
+    static constexpr uint64_t kSceneWait = 60 * 2;  // for the first calm moment of an arrival
+    bool card() const { return phase != Phase::None; }
+} g_ride;
+
 // A blocked attempt while online: nothing happens and nothing is shown (the owner's choice,
 // 2026-12-21: the keys of what is off online simply do nothing); a line goes to the log, once
 // per lock and at most every kFairPlayRepeatMs.
@@ -1282,6 +1311,8 @@ struct ModInput {
 struct {
     bool shown = false;
     bool menu = false;  // it is the field's menu (ntr/field_menu.h): the game's picture stays behind it
+    bool panel = false;  // that menu has just closed, and the top screen still has the DS menu's panel (menu_panel_tick)
+    bool panel_out = false;
     bool talking = false;  // someone has a last word over it: a click goes on, like A
     bool typing = false;  // the keyboard writes in the page's search
     bool naming = false;  // the same for a name: its Enter and its Escape are the page's too
@@ -1336,11 +1367,12 @@ struct {
 } g_map;
 
 // The loading card: from the start to the world, then from the world to the pitch of a match.
-bool card_over_game() { return g_boot.on && (g_boot.start.loading() || versus_opens()); }
+bool card_over_game() { return g_ride.card() || (g_boot.on && (g_boot.start.loading() || versus_opens())); }
 
 uint16_t player_buttons() {
     const uint16_t turbo = auto_a() && (g_clock.frame / 3) % 2 == 0 ? uint16_t(bit(0)) : uint16_t(0);
     const uint16_t held = g_in.buttons | g_auto.buttons | turbo | (g_in.next_line > 0 ? uint16_t(bit(0)) : uint16_t(0));
+    if (station_on() || station_arrives()) return g_ride.inputs.buttons(g_ride.card(), held);
     if (!g_boot.on) return held;
     // Behind the loading card the game sees no button; then START on the free overworld does
     // nothing (the game's « Quit? » box).
@@ -1379,6 +1411,7 @@ void field_menu_tick() {
 bool player_pen() {
     if (g_page.shown) return false;  // the page has the mouse, the DS screen under it cannot be touched
     const bool down = g_in.touching || g_auto.touch || g_stylus.pen;
+    if (station_on() || station_arrives()) return g_ride.inputs.pen(g_ride.card(), down);
     return g_boot.on ? g_boot.card_inputs.pen(card_over_game(), down) : down;
 }
 
@@ -1432,6 +1465,8 @@ void mod_input_tick() {
     if (buttons_on) {
         float sx, sy;
         left_stick(sx, sy);
+        static const char* style = std::getenv("NTR_BUTTON_STYLE");
+        button_play_second_way((style && *style ? std::string(style) : g_app.config.get("game", "button_style")) != "first");
         changed = button_play_input(buttons, touching, sx, sy);
     }
     if (mods_on) changed = mods_native_input(buttons, touching, x, y) || changed;
@@ -1657,6 +1692,14 @@ Interface interface_setting() {
     return native_pages_exist() && same_text(g_app.config.get("video", "interface"), "native") ? Interface::New : Interface::Original;
 }
 
+// [video] theme (Display page): the look of the pages that have one. The phone, the online game and a replay keep the
+// game's screens.
+PageTheme theme_setting() {
+    if (!native_pages_exist() || interface_setting() == Interface::New || g_video.phone || online_rules()) return PageTheme::None;
+    const std::string v = g_app.config.get("video", "theme");
+    return same_text(v, "orange") ? PageTheme::Orange : same_text(v, "white") ? PageTheme::White : PageTheme::None;
+}
+
 // [video] text_font: what the letters of the DS's screens are written in. Our own screens have their fonts.
 // GameHd: the game's font, traced from the cartridge; not in the menu any more, NTR_INTERFACE=original_hd shows it.
 enum class TextFont { Ds, GameHd, Sharp };
@@ -1672,6 +1715,8 @@ void apply_native_screens() {
     text_hd_own_strokes(text_font_setting() != TextFont::Ds && !online_rules());
     text_hd_names_own(asked && !online_rules());  // redrawn, the DS's keep their shape
     native_pages_enable(asked && !g_video.phone && !online_rules());
+    native_pages_theme(theme_setting());
+    ui::use_game_fonts(game_font);
     // The match's display takes the place of the small screen of widescreen; everywhere else the DS's two screens stay.
     native_match_enable(asked && button_play_on() && !g_video.phone && !online_rules() && !g_replay.active && g_video.overlay &&
                         g_video.widescreen > 0 && !g_video.swap);
@@ -1710,7 +1755,8 @@ void apply_dialogue_box(bool jumped) {
     text_hd_window(sharp);
     text_hd_window_font(text_font_setting() == TextFont::Sharp);
     dialogue_view_frame(ours ? DialogueStyle::Ours : sharp ? DialogueStyle::Sharp : DialogueStyle::None, jumped, g_video.filter == Filter::Redrawn);
-    field_menu_frame(ours, whole, jumped);
+    const bool themed = whole && theme_setting() != PageTheme::None && !g_app.headless && g_video.renderer && !g_replay.active;
+    field_menu_frame(ours || themed, whole && !themed, jumped, !themed);
     field_map_frame(ours && g_video.overlay && overlay_main() == 1);
 }
 
@@ -1942,6 +1988,55 @@ void migrate_gamepad() {
     cfg.set("gamepad", "turbo", "");
     cfg.set("gamepad", "rewind", "lefttrigger");
     NTR_LOG("[config] controller: left trigger moved from turbo to rewind\n");
+    if (!g_app.config_path.empty() && !config_save(g_app.config_path, cfg))
+        NTR_LOG("[host] cannot write %s\n", g_app.config_path.c_str());
+}
+
+// 4.8.d: every button also has a key for the right hand (J, K, I, U, O; Space for L), beside WASD. A file whose six
+// buttons still have the keys of before gets them, unless one of these does something else.
+void migrate_right_hand() {
+    Config& cfg = g_app.config;
+    // Once: a file with by_label (which came with these keys) has had its turn.
+    const Config::Entry* label = cfg.find("gamepad", "by_label");
+    if (!label || label->line != 0) return;
+    static constexpr const char* kKeys[][3] = {{"A", "V", "J"}, {"B", "C", "K"}, {"X", "X", "I"},
+                                               {"Y", "Z", "U"}, {"L", "Q", "Space"}, {"R", "E", "O"}};
+    for (const auto& [button, key, fresh] : kKeys) {
+        const Config::Entry* entry = cfg.find("keyboard", button);
+        if (!entry || entry->line == 0 || !same_text(entry->value, key)) return;
+        for (int b = 0; b < kBindCount; b++)
+            if (const Config::Entry* other = cfg.find("keyboard", kBindNames[b]))
+                for (const std::string& name : setting_list(other->value))
+                    if (same_text(name, fresh)) return;
+    }
+    for (const auto& [button, key, fresh] : kKeys) cfg.set("keyboard", button, std::string(key) + ", " + fresh);
+    cfg.set("gamepad", "by_label", label->value);
+    NTR_LOG("[config] keyboard: a second key for each button, for the right hand\n");
+    if (!g_app.config_path.empty() && !config_save(g_app.config_path, cfg))
+        NTR_LOG("[host] cannot write %s\n", g_app.config_path.c_str());
+}
+
+// [gamepad] by_label: A, B, X and Y as printed on the gamepad just plugged in, as long as the player has not moved them
+// (they are then the Nintendo places, or the Xbox ones). The places are written in the settings, so that the menu, the
+// hints and the launcher show the same.
+void read_bindings();  // below
+void follow_pad_letters(SDL_Gamepad* pad) {
+    Config& cfg = g_app.config;
+    if (!cfg.get_bool("gamepad", "by_label") || SDL_IsJoystickVirtual(SDL_GetGamepadID(pad))) return;
+    static constexpr const char* kButtons[4] = {"A", "B", "X", "Y"};
+    static constexpr const char* kPlaces[2][4] = {{"south", "east", "west", "north"}, {"east", "south", "north", "west"}};
+    int now = -1;
+    for (int p = 0; p < 2; p++) {
+        bool same = true;
+        for (int i = 0; i < 4; i++) same = same && same_text(cfg.get("gamepad", kButtons[i]), kPlaces[p][i]);
+        if (same) now = p;
+    }
+    if (now < 0) return;
+    const bool nintendo = SDL_GetGamepadButtonLabel(pad, SDL_GAMEPAD_BUTTON_EAST) == SDL_GAMEPAD_BUTTON_LABEL_A;
+    if (now == int(nintendo)) return;
+    for (int i = 0; i < 4; i++) cfg.set("gamepad", kButtons[i], kPlaces[nintendo][i]);
+    NTR_LOG("[config] gamepad: A, B, X and Y follow its letters (A = %s)\n", kPlaces[nintendo][0]);
+    read_bindings();
     if (!g_app.config_path.empty() && !config_save(g_app.config_path, cfg))
         NTR_LOG("[host] cannot write %s\n", g_app.config_path.c_str());
 }
@@ -2229,6 +2324,7 @@ void gamepad_hotplug(const SDL_Event& ev) {
             g_in.gamepads.push_back(pad);
             NTR_LOG("[host] gamepad: %s (%s)\n", SDL_GetGamepadName(pad),
                     SDL_GetGamepadStringForType(SDL_GetGamepadType(pad)));
+            follow_pad_letters(pad);
         }
         return;
     }
@@ -2971,7 +3067,7 @@ void handle_events() {
         if (page_kept_key(ev)) continue;
         if (g_page.shown && page_event(ev)) continue;
         if (g_match.shown && match_event(ev)) continue;
-        if (g_ask.shown && ev.type >= SDL_EVENT_MOUSE_MOTION && ev.type <= SDL_EVENT_MOUSE_BUTTON_UP) ui::process_event(ev);
+        if ((g_ask.shown || g_ride.phase == Ride::Phase::Choosing) && ev.type >= SDL_EVENT_MOUSE_MOTION && ev.type <= SDL_EVENT_MOUSE_BUTTON_UP) ui::process_event(ev);
         switch (ev.type) {
             case SDL_EVENT_QUIT:
                 quit_after_online_save("closed the window");
@@ -3354,7 +3450,7 @@ void smooth_update() {
     const bool wanted = smooth_wanted();
     if (!wanted) return smooth_off();
     if (g_clock.smooth_on || g_clock.smooth.resting(SDL_GetTicksNS())) return;
-    if (host_frame_load() > 0.6) return;  // no room for more pictures
+    if (!g_auto.present_dump && host_frame_load() > 0.6) return;  // no room for more pictures
     const bool unlimited = g_video.fps_cap == kFpsUnlimited;
     if (!g_auto.present_dump) SDL_SetRenderVSync(g_video.renderer, unlimited ? 0 : 1);
     g_video.vsync = unlimited ? 0 : 1;
@@ -3923,6 +4019,12 @@ void draw_small_fading(int which, const SDL_FRect& r, float shown) {
     SDL_RenderTexture(ren, picture, nullptr, &frame);
 }
 
+bool menu_panel_here() {
+    if (g_page.panel) return true;
+    const game::State* const state = theme_setting() == PageTheme::None ? nullptr : game_state();
+    return state && state->on_field() && gpu2d_light() <= 0;
+}
+
 // The large picture moved beside the small screen (overlay_main_rect): the band it leaves takes the
 // colour its side columns have there, line by line.
 void draw_beside_band(int which, const SDL_FRect& r, float ox, float k) {
@@ -3985,7 +4087,7 @@ void draw_layout(float ox, float oy, float k, bool with_stylus = false) {
             place(big, big, r);
             if (with_stylus && big == 1) draw_stylus_cursor_in(g_video.renderer, scaled(r));
         }
-        const bool menu = g_page.menu;  // ours says more than the small screen under it
+        const bool menu = g_page.menu || menu_panel_here();  // ours says more than the small screen under it
         const float shown = g_match.shown || menu ? 0 : big == 1 ? g_small.shown() : 1;
         if (g_video.overlay && shown < 1) {
             if (shown > 0 && screen_rect(small, r)) {
@@ -4106,6 +4208,21 @@ void upload_screens(const uint32_t* top, int top_scale, int top_margin, const ui
     native3d::tick();
 }
 
+// In a theme, the panel the DS puts on the top screen for its own menu is never seen: after our menu closes, until that
+// screen has gone black and comes back with the map, and before it opens, while the field is still black under it.
+void menu_panel_tick() {
+    const game::State* const state = game_state();
+    if (theme_setting() == PageTheme::None || !state || !state->on_field()) {
+        g_page.panel = g_page.panel_out = false;
+    } else if (g_page.menu) {
+        g_page.panel = true, g_page.panel_out = false;
+    } else if (g_page.panel) {
+        const float light = gpu2d_top_light();
+        if (light <= 0) g_page.panel_out = true;
+        else if (g_page.panel_out) g_page.panel = g_page.panel_out = false;
+    }
+}
+
 // Once a shown frame, after upload_screens: what the small screen shows and hides now (small_screen.h).
 // `pixels`: its picture, null when the graphics card has it (then it has 3D: never empty).
 void small_screen_tick(const uint32_t* pixels, size_t count) {
@@ -4113,6 +4230,7 @@ void small_screen_tick(const uint32_t* pixels, size_t count) {
     const uint64_t now = SDL_GetTicksNS();
     const float dt = last ? float(double(now - last) / 1e9) : 0;
     last = now;
+    menu_panel_tick();
     if (!g_video.overlay || overlay_main() != 1) {
         g_small.restart();
         g_beside = 0;
@@ -4121,6 +4239,7 @@ void small_screen_tick(const uint32_t* pixels, size_t count) {
     static const std::string default_spot = config_default("video", "pip_spot");
     bool automatic =
         g_video.overlay_spot != kCustomSpot && same_text(default_spot, kOverlaySpots[g_video.overlay_spot].name);
+    if (g_page.panel && !g_page.menu) g_small.restart();  // it comes back at its place
     small_screen::Seen seen;
     seen.empty = !g_in.dragging_small && ((pixels && count && small_screen::one_colour(pixels, count)) || native_gallery_here());
     if (game::Shown shown; game_shown(shown)) {
@@ -4385,9 +4504,10 @@ void draw_button_play_in(SDL_Renderer* r, const SDL_FRect& dst) {
     const int m = std::max(0, g_sub.tex_margin >= 0 ? g_sub.tex_margin : g_video.margin[1]);
     const float sx = dst.w / float(kScreenWidth + 2 * m), sy = dst.h / float(kScreenHeight);
     int x, y, w, h;
-    if (button_play_marker(x, y)) {
-        const float s = 5 * sy, cx = dst.x + (x + m) * sx, top = dst.y + (y - 26) * sy;
-        const SDL_FColor yellow{1.0f, 0.83f, 0.3f, 1.0f};
+    for (const bool target : {false, true}) {
+        if (!(target ? button_play_target(x, y) : button_play_marker(x, y))) continue;
+        const float s = (target ? 4 : 5) * sy, cx = dst.x + (x + m) * sx, top = dst.y + (y - 26) * sy;
+        const SDL_FColor yellow = target ? SDL_FColor{1, 1, 1, 1} : SDL_FColor{1.0f, 0.83f, 0.3f, 1.0f};
         const SDL_Vertex v[3] = {{{cx - s, top - s * 1.6f}, yellow, {}}, {{cx + s, top - s * 1.6f}, yellow, {}}, {{cx, top}, yellow, {}}};
         SDL_RenderGeometry(r, nullptr, v, 3, nullptr, 0);
     }
@@ -4735,6 +4855,160 @@ void tick_online_boot() {
                 (unsigned long long)g_clock.frame, (unsigned long long)g_boot.start.frames(),
                 g_boot.start.timed_out() ? ", the time limit" : "");
     }
+}
+
+// --- The station (station.h) ----------------------------------------------------------------
+
+// Between two frames of the game's main loop, like the online automatic save: the game's own save routine.
+void ride_guest_hook(Cpu& c) {
+    if (g_ride.phase == Ride::Phase::Travelling && g_ride.start_now) {
+        g_ride.start_now = false;
+        station_travel(c);
+        return;
+    }
+    if (g_ride.phase != Ride::Phase::Saving) return;
+    const uint32_t sp = c.r[13], mgr = g_ride.save.manager_addr;
+    if (g_ride.start_now) {
+        g_ride.start_now = false;
+        c.r[0] = mgr;
+        c.r[1] = rd8(g_ride.save.slot_addr);
+        c.r[2] = 1;  // the card write runs on, as with the menu (polled below)
+        call_address(c, g_ride.save.save_fn);
+        g_ride.policy.on_started(int32_t(c.r[0]));
+    }
+    if (g_ride.policy.writing()) {
+        c.r[0] = mgr;
+        c.r[13] = sp;
+        call_address(c, g_ride.save.poll_fn);
+        g_ride.policy.on_polled(int32_t(c.r[0]));
+    }
+    c.r[13] = sp;
+}
+
+void start_ride() {
+    online::Cartridge cart{};
+    if (!station_on() && !station_arrives()) return;
+    if (!online::is_online_cartridge(game_version().game_code, cart, true)) return;
+    g_ride.boot = online::online_boot_addresses(cart);
+    g_ride.world = online::online_overworld_addresses(cart);
+    g_ride.save = online::ie1_save_addresses(cart);
+    set_task_frame_hook(ride_guest_hook);
+    if (!station_arrives()) return;
+    g_ride.phase = Ride::Phase::Arriving;
+    g_ride.start.begin();
+}
+
+void ride_away();  // below, with relaunch()
+
+// `jumped`: a quick save was loaded or the rewind went a step back.
+void tick_ride(bool jumped) {
+    if (!station_on() && !station_arrives()) return;
+    if (jumped && g_ride.phase != Ride::Phase::None && g_ride.phase != Ride::Phase::Leaving) {
+        // Another moment of the game is there: not the one to save, nor the arrival that was awaited.
+        const bool left = g_ride.phase >= Ride::Phase::Choosing;
+        station_take_go();
+        g_ride.phase = Ride::Phase::None;
+        g_ride.start_now = false;
+        g_ride.policy = {};
+        NTR_LOG("[station] another moment was loaded: the train stays here (frame %llu)\n", (unsigned long long)g_clock.frame);
+        if (left) toast(L("The train could not leave. Your game goes on here."), 5000000000ull);
+        return;
+    }
+    online::Arm9RamView ram;
+    ram.main_ram = memory().main_ram.data();
+    ram.main_ram_size = memory().main_ram.size();
+    using Phase = Ride::Phase;
+    bool go = station_take_go() && g_ride.phase == Phase::None;
+    if (go) {
+        g_ride.guest = 0;
+        g_ride.travellers = station_guest_choices();
+        if (!g_ride.travellers.empty()) {  // the card asks first who comes along
+            g_ride.travellers.push_back({0, L("Nobody")});
+            g_ride.chosen = 0, g_ride.clicked = -1, g_ride.held = 0xFFFF;
+            g_ride.phase = Phase::Choosing;
+            go = false;
+        }
+    }
+    if (g_ride.phase == Phase::Choosing) {
+        const uint16_t held = g_in.buttons | g_auto.buttons;
+        const uint16_t pressed = uint16_t(held & ~g_ride.held);
+        const int count = int(g_ride.travellers.size());
+        g_ride.held = held;
+        if (pressed & bit(6)) g_ride.chosen = (g_ride.chosen + count - 1) % count;
+        if (pressed & bit(7)) g_ride.chosen = (g_ride.chosen + 1) % count;
+        if (pressed & bit(1)) g_ride.chosen = count - 1;  // B: nobody, still to be confirmed
+        if (g_ride.clicked >= 0) g_ride.chosen = std::min(g_ride.clicked, count - 1);
+        go = g_ride.clicked >= 0 || (pressed & (bit(0) | bit(3)));
+        g_ride.clicked = -1;
+        if (!go) return;
+        g_ride.guest = g_ride.travellers[size_t(g_ride.chosen)].uid;
+    }
+    if (go) {
+        NTR_LOG("[station] the train to %s: the game saves first (frame %llu)\n", station_other().stem.c_str(), (unsigned long long)g_clock.frame);
+        g_ride.phase = Phase::Saving;
+        g_ride.since = g_clock.frame;
+        g_ride.saves_before = card_saves_complete();
+        g_ride.written = false;
+        g_ride.policy.start(~uint64_t(0) / 2);
+        g_ride.policy.request(online::Ie1AutoSave::Reason::Quit);
+    }
+    if (g_ride.phase == Phase::None || g_ride.phase == Phase::Leaving) return;
+    online::Ie1AppState app;
+    online::read_ie1_app_state(ram, g_ride.boot, app);
+    if (g_ride.phase == Phase::Arriving) {
+        g_ride.start.tick(app, online_start_fade(0), online_start_fade(1));
+        if (g_ride.start.loading() && station_arrives()) return;
+        g_ride.phase = station_arrives() && station_walks() ? Phase::InWorld : Phase::None;
+        g_ride.since = g_clock.frame;
+        NTR_LOG("[station] in the world (frame %llu)\n", (unsigned long long)g_clock.frame);
+        return;
+    }
+    online::Ie1OverworldSnapshot world;
+    ram.active_main_overlay = g_ride.world.presence_overlay_area ? overlay_at(g_ride.world.presence_overlay_area) : -1;
+    ram.active_movie_overlay = g_ride.world.movie_overlay_area ? overlay_at(g_ride.world.movie_overlay_area) : -1;
+    online::read_ie1_overworld_from_ram(ram, g_ride.world, world);
+    online::Ie1AutoSaveInput in;
+    in.story_mode = app.valid && app.current_mode == online::kIe1AppModeStory && app.requested_mode == 0;
+    in.in_overworld = world.in_overworld;
+    in.busy = world.busy;
+    in.has_coordinates = world.has_coordinates;
+    in.map_id = world.map_id;
+    if (g_ride.phase == Phase::InWorld || g_ride.phase == Phase::Travelling) {
+        const bool calm = online::Ie1AutoSave::safe(in);
+        // The map has its new name before it is drawn: the screens are lit again for a moment first.
+        const bool lit = calm && world.map_code == station::kSquare && online_start_fade(0) == 0 && online_start_fade(1) == 0;
+        g_ride.lit = lit ? g_ride.lit + 1 : 0;
+        const bool there = g_ride.lit >= Ride::kLitFrames;
+        const uint64_t waited = g_clock.frame - g_ride.since;
+        if (g_ride.phase == Phase::InWorld && calm) {
+            g_ride.phase = Phase::Travelling;
+            g_ride.since = g_clock.frame;
+            g_ride.start_now = true;
+        } else if ((g_ride.phase == Phase::Travelling && there) || waited > (g_ride.phase == Phase::InWorld ? Ride::kSceneWait : Ride::kPatience)) {
+            // A scene of the story that starts with the save goes first: the card opens on it, and the train is over.
+            NTR_LOG("[station] %s (frame %llu)\n", there ? "at the station" : "the game goes on where it was saved", (unsigned long long)g_clock.frame);
+            g_ride.phase = Phase::None;
+        }
+        return;
+    }
+    in.write_pending = rd32(g_ride.save.manager_addr + online::kIe1SaveMgrBufferOffset) != 0;
+    g_ride.start_now = g_ride.policy.tick(in);
+    const online::Ie1AutoSave::Outcome outcome = g_ride.policy.take_outcome();
+    g_ride.written |= outcome == online::Ie1AutoSave::Outcome::Saved;
+    const bool saved = g_ride.written && card_saves_complete() != g_ride.saves_before;  // and it is in the file
+    if (saved) {
+        g_ride.phase = Ride::Phase::Leaving;
+        if (station_guest_on()) station_guest_send(g_ride.guest);
+        station_guest_home();
+        ride_away();  // comes back when the other game could not be started
+    }
+    const bool refused = outcome == online::Ie1AutoSave::Outcome::Refused || outcome == online::Ie1AutoSave::Outcome::TimedOut;
+    if (!saved && !refused && (g_clock.frame - g_ride.since < Ride::kPatience || g_ride.policy.writing())) return;
+    g_ride.phase = Ride::Phase::None;
+    g_ride.start_now = false;
+    g_ride.policy = {};
+    NTR_LOG("[station] the train stays here (frame %llu)\n", (unsigned long long)g_clock.frame);
+    toast(L("The train could not leave. Your game goes on here."), 5000000000ull);
 }
 
 // --- The automatic online save (docs/online/IE1-ONLINE-SAVE.md) ---------------------------
@@ -6001,18 +6275,27 @@ void online_answer(const std::string& id, bool group, bool yes) {
 
 constexpr uint64_t kDuelMs = 30000;  // the time to answer, as on the server
 
-// Both games must have the match: the button is not there otherwise.
+// The server must carry the match, and both games be able to play it together.
 bool online_can_duel(const std::string& id) {
-    if (versus_on() || g_online.match_client().has_active_match() || online_blocked(id)) return false;
+    if (!g_online.player_match() || versus_on() || g_online.match_client().has_active_match() || online_blocked(id)) return false;
     const auto& players = g_online.tracker().players();
     return std::any_of(players.begin(), players.end(), [&](const online::RemotePlayerState& p) {
         return p.character_id == id && versus_supported(p.cartridge);
     });
 }
 
+bool online_cannot_meet(const std::string& id) {
+    if (!g_online.player_match()) return false;
+    const auto& players = g_online.tracker().players();
+    return std::any_of(players.begin(), players.end(), [&](const online::RemotePlayerState& p) {
+        return p.character_id == id && !versus_supported(p.cartridge);
+    });
+}
+
 void online_challenge(const std::string& id, const std::string& name) {
     // They have asked already: this is a yes.
     if (g_onl.duel.from_character_id == id) return online_answer(std::string(g_onl.duel.challenge_id), false, true);
+    if (!versus_team_complete()) return online_toast(L("Your team needs eleven players to play a match"), 1);
     if (!g_online.challenge_player(id)) return online_toast(L("That did not work. Try again in a moment."), 2);
     g_onl.duel_to_id = id;
     g_onl.duel_to_name = name;
@@ -6036,6 +6319,7 @@ void online_duel_refused(const std::string& code) {
     if (code == "left" || code == "player_offline" || code == "player_not_found") return online_toast(online_text1(L("%s is no longer online"), name), 1);
     if (code == "player_busy" || code == "already_in_match") return online_toast(online_text1(L("%s is not available right now"), name), 1);
     if (code == "other_version" || code == "wrong_game" || code == "pvp_unavailable") return online_toast(online_text1(L("%s cannot play this match with their game"), name), 1);
+    if (code == "team_incomplete") return online_toast(online_text1(L("%s does not have eleven players yet"), name), 1);
     if (code == "no_answer") return online_toast(online_text1(L("%s did not answer"), name), 1);
     if (code == "blocked") return online_toast(L("You cannot contact this player"), 2);
     online_toast(L("That did not work. Try again in a moment."), 2);
@@ -6043,6 +6327,7 @@ void online_duel_refused(const std::string& code) {
 
 void online_duel_end(VersusEnd end) {
     const VersusResult& r = end.result;
+    if (r.shootout) NTR_LOG("[versus] shoot-out %d - %d\n", r.my_kicks, r.their_kicks);
     NTR_LOG("[versus] back in the world, %s, %d - %d (frame %llu)\n", r.played ? "played" : "not played", r.mine, r.theirs,
             (unsigned long long)g_clock.frame);
     end.opponent_name = online::sanitize_chat_text(end.opponent_name, online::kMaxChatNameChars);
@@ -6061,8 +6346,11 @@ void online_duel_tick() {
     if (asked) {
         const std::string &id = asked->challenge_id, &from = asked->from_character_id;
         const uint64_t since = g_onl.asks_shown.try_emplace(id, now).first->second;
-        if (!versus_supported(asked->from_cartridge)) {
+        if (!g_online.player_match() || !versus_supported(asked->from_cartridge)) {
             g_online.respond_match_challenge(id, false, "other_version");
+        } else if (!versus_team_complete()) {
+            g_online.respond_match_challenge(id, false, "team_incomplete");
+            online_toast(L("Your team needs eleven players to play a match"), 1);
         } else if (online_blocked(from)) {
             g_online.respond_match_challenge(id, false);
         } else if (since != 0 && now - since >= kDuelMs) {
@@ -6601,6 +6889,8 @@ ui::OnlineCard online_card_view() {
     if (online_can_duel(id)) {
         if (g_onl.duel_to_id == id) c.text = L("Your challenge is waiting for an answer.");
         else add(kCardDuel, L("Challenge"), "play");
+    } else if (online_cannot_meet(id)) {
+        c.text = online_text1(L("%s cannot play this match with their game"), c.name);
     }
     if (g_onl.social.known() && !friend_already) {
         const auto asked = [&](const std::vector<online::SocialRequest>& list) {
@@ -7133,7 +7423,10 @@ bool read_page(PageView& view) {
     if (native_title_view(view.emplace<TitleView>())) return true;
     if (native_travel_view(view.emplace<TravelView>())) return true;
     FieldMenuView& menu = view.emplace<FieldMenuView>();
-    return field_menu_view(menu) && menu.open;
+    if (!field_menu_view(menu) || !menu.open) return false;
+    menu.theme = theme_setting();
+    if (menu.theme != PageTheme::None) field_menu_walkers(menu);
+    return true;
 }
 
 // Draws it, and returns the area clicked, -1 for none.
@@ -7698,7 +7991,7 @@ void draw_imgui_overlays() {
     const bool draw_replay = g_replay.active || now < g_replay.offer_until;
     // Playing with the buttons: the hints of the screen shown now and the player they move.
     std::vector<std::pair<std::string, std::string>> hints;
-    std::vector<std::array<float, 3>> markers;  // x, y, scale in the renderer's logical pixels, each copy of the screen
+    std::vector<std::array<float, 4>> markers;  // x, y, scale, 1 for the teammate a pass goes to, in the renderer's logical pixels, each copy of the screen
     if (button_play_on() && !g_replay.active && !page && !choosing) {
         ButtonHint list[4];
         // Our dialogue box shows its own key, where they would be.
@@ -7706,13 +7999,14 @@ void draw_imgui_overlays() {
         for (int i = 0, n = g_dialogue.shown || told ? 0 : button_play_hints(list, 4); i < n; i++) hints.emplace_back(list[i].button, list[i].text);
         int tx, ty;
         const bool pens = g_match.shown && g_match.view.scene == MatchScene::Pens;  // the game marks the shooter
-        if (!pens && button_play_marker(tx, ty)) {
+        for (const bool target : {false, true}) {
+            if (pens || !(target ? button_play_target(tx, ty) : button_play_marker(tx, ty))) continue;
             for (const bool twice : {false, true}) {
                 SDL_FRect r;
                 if (!screen_rect(1, r, twice)) continue;
                 const int m = std::max(0, g_video.margin[1]);
                 const float sx = r.w / float(kScreenWidth + 2 * m), sy = r.h / float(kScreenHeight);
-                markers.push_back({r.x + (tx + m) * sx, r.y + ty * sy, sy});
+                markers.push_back({r.x + (tx + m) * sx, r.y + ty * sy, sy, target ? 1.0f : 0.0f});
             }
         }
     }
@@ -7773,7 +8067,7 @@ void draw_imgui_overlays() {
     ensure_ui();
     ui::begin_overlay_frame(g_video.renderer);
     for (const ControlDraw& d : pictures) ui::control_picture(g_app.config, *d.mark, d.at, d.clip);
-    for (const auto& mk : markers) ui::player_marker(mk[0], mk[1], mk[2]);
+    for (const auto& mk : markers) ui::player_marker(mk[0], mk[1], mk[2], mk[3] != 0);
     for (const auto& c : cursors) ui::command_cursor(c[0], c[1], c[2], c[3], c[4]);
     if (draw_hints) ui::button_hints(g_app.config, hints, hints_area.x, hints_area.y, hints_area.w, hints_area.h);
     if (draw_mods) {  // first: the game's own notices go over them
@@ -7787,6 +8081,17 @@ void draw_imgui_overlays() {
     if (draw_loading && g_ask.shown) {
         const int clicked = ui::online_question(L("Your session is still open"), L("Go back to the exact moment you left?"), L("Yes"), L("No"), g_ask.yes);
         if (clicked >= 0) g_ask.clicked = clicked;
+    } else if (g_ride.phase == Ride::Phase::Choosing) {
+        std::vector<std::string> names;
+        for (const StationTraveller& t : g_ride.travellers) names.push_back(t.name);
+        const int clicked = ui::card_list(L("Who comes with you?"), L("They play at the level of your team there, and go home when you take the train back."), names, g_ride.chosen);
+        if (clicked >= 0) g_ride.clicked = clicked;
+    } else if (g_ride.card()) {
+        const bool leaves = g_ride.phase >= Ride::Phase::Saving;
+        const bool to_ie2 = station_other().ie2 == leaves;
+        ui::online_loading(leaves ? L("All aboard!") : L("Arriving at the station"),
+                           leaves ? L("Your game is being saved before the train leaves.") : to_ie2 ? "Inazuma Eleven 2" : "Inazuma Eleven",
+                           double(now) / 1e9);
     } else if (draw_loading) {  // under the badge: the connection's state stays readable
         const bool versus = versus_away();
         ui::online_loading(versus ? L("Match between players") : L("Entering the world"),
@@ -7828,7 +8133,7 @@ void draw_imgui_overlays() {
         }
     }
     if (draw_timer) ui::speedrun_overlay(speedrun_timer(), speedrun_corner());
-    if (draw_fps) ui::fps_counter(g_clock.shown_fps);  // under what the corner already has
+    if (draw_fps) ui::fps_counter(g_clock.shown_fps, g_page.shown);  // under what the corner already has
     if (draw_card) {
         ui::MatchStatsView view;
         if (match_stats_view(view) && !g_onl.card) ui::match_stats_card(view, card_shown);
@@ -8054,6 +8359,32 @@ void read_accessibility_settings() {
                           cfg.get_bool("accessibility", "high_contrast"));
 }
 
+SkyChoice sky_asked() {
+    static const char* env = std::getenv("NTR_SKY");  // NTR_SKY=night+snow for tests
+    return sky_choice_of(env && *env ? env : g_app.config.get("video", "sky_time") + "+" + g_app.config.get("video", "sky_weather"));
+}
+
+// Who draws the 3D. The hour and the weather are too much for most processors at the large sizes: with them the graphics
+// card draws it even when it was not chosen, as long as it can and keeps up (host_native3d.cpp).
+std::string renderer_asked() {
+#ifndef __ANDROID__
+    if (sky_asked().on()) return "gpu";
+#endif
+    return g_app.config.get("video", "renderer");
+}
+
+// One line each time what is asked for, where it is seen or who draws it changes.
+void log_sky() {
+    static std::string last;
+    const SkyChoice choice = sky_asked();
+    if (last.empty() && !choice.on()) return;
+    const std::string now = sky_name(choice) + (!choice.on() ? "" : gpu3d_sky_on() ? ", drawn in this place" : ", not in this place") +
+                            "; the 3D at x" + std::to_string(gpu3d_scale()) + (native3d::active() ? " by the graphics card" : " by the processor");
+    if (now == last) return;
+    last = now;
+    NTR_LOG("[sky] %s (frame %llu)\n", now.c_str(), (unsigned long long)g_clock.frame);
+}
+
 // Layout, logical presentation, filter and shader passes from the settings.
 void apply_video_settings() {
     const Config& cfg = g_app.config;
@@ -8065,7 +8396,8 @@ void apply_video_settings() {
     const bool was_column_right = g_video.column_right;
     read_layout_settings();
     read_accessibility_settings();
-    native3d::configure(g_video.renderer, cfg.get("video", "renderer"), cfg.get("video", "supersampling"));
+    native3d::configure(g_video.renderer, renderer_asked(), cfg.get("video", "supersampling"));
+    if (sky_asked().on() && gpu3d_backend()) gpu3d_backend()->draws_sky();  // its shader made now, not on the way out of a house
     if (g_video.second_window && !g_sub.window) {
         if (!open_second_window()) {
             g_app.config.set("video", "second_window", "false");
@@ -8329,6 +8661,7 @@ void settings_changed() {
     gpu3d_set_interpolate(cfg.get_bool("video", "interpolate_3d") && fps_cap_setting() != 30);
     gpu3d_set_smooth_textures(cfg.get_bool("video", "smooth_textures"));
     read_bindings();
+    if (!g_in.gamepads.empty()) follow_pad_letters(g_in.gamepads.back());  // the defaults put back in the menu
     second_window_title_update();
 }
 
@@ -8342,6 +8675,7 @@ void switch_version(const std::string& game_code) {
         set_language(g_app.config);
         migrate_keyboard();
         migrate_gamepad();
+        migrate_right_hand();
         settings_changed();
     }
     SDL_SetWindowTitle(g_video.window, window_title().c_str());
@@ -8418,6 +8752,94 @@ void relaunch(std::optional<uint32_t> reset_parameter = std::nullopt) {
     SDL_DestroyProcess(child);
     if (!g_app.headless) shutdown_sdl();
     std::exit(0);
+}
+
+// What the train closes with: the save is written, this session ends like with Quit, and only the process stays.
+void close_for_the_train() {
+    memory_log_summary();
+    flush_overlay_save();
+    replay_finish(g_clock.frame);
+    achievements_shutdown();
+    card_flush();
+    session_end("left by train");
+    for (FILE** f : {&g_auto.bot_in, &g_auto.bot_out}) {
+        if (*f) std::fclose(*f);
+        *f = nullptr;
+    }
+    shutdown_runtime_workers();
+    log_close();
+    if (!g_app.headless) shutdown_sdl();
+}
+
+struct RideGame {
+    std::vector<std::string> command;
+    std::string stem;
+};
+
+// `own`: the game this process was, with what the player started it with.
+SDL_Process* start_ride_game(const RideGame& game, const std::string& from, bool arrives, bool own) {
+    SDL_Environment* env = SDL_CreateEnvironment(true);
+    if (!env) return nullptr;
+    // What was meant for one start only: a savestate, a test's inputs. And for one game only: its save, its settings.
+    for (const char* name : {"NTR_RESET_PARAMETER", "NTR_STATE_LOAD", "NTR_INPUT", "NTR_REPLAY", "NTR_RECORD", "NTR_STATION_ARRIVES"})
+        SDL_UnsetEnvironmentVariable(env, name);
+    if (!own)
+        for (const char* name : {"NTR_SAVE", "NTR_CONFIG", "NTR_GAME_FILES"}) SDL_UnsetEnvironmentVariable(env, name);
+    SDL_SetEnvironmentVariable(env, "NTR_STATION_CHILD", "1", true);
+    if (station_guest_on()) SDL_SetEnvironmentVariable(env, "NTR_STATION_GUEST", "1", true);
+    SDL_SetEnvironmentVariable(env, "NTR_STATION_FROM", from.c_str(), true);
+    SDL_SetEnvironmentVariable(env, "NTR_RESTART_EXIT_CODE", std::to_string(kStationRestartCode).c_str(), true);
+    if (arrives) SDL_SetEnvironmentVariable(env, "NTR_STATION_ARRIVES", "1", true);
+    std::vector<const char*> argv;
+    for (const std::string& a : game.command) argv.push_back(a.c_str());
+    argv.push_back(nullptr);
+    const SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, argv.data());
+    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ENVIRONMENT_POINTER, env);
+    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_INHERITED);
+    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_INHERITED);
+    SDL_Process* child = SDL_CreateProcessWithProperties(props);
+    SDL_DestroyProperties(props);
+    SDL_DestroyEnvironment(env);
+    return child;
+}
+
+// The train leaves. A game the train itself started only says so with its exit code: the first one, which stays without
+// a window, starts the two games in turn and ends with the last one's code, so the launcher follows one game.
+void ride_away() {
+    if (station_child()) {
+        NTR_LOG("[station] back by the train\n");
+        close_for_the_train();
+        std::exit(kStationExitCode);
+    }
+    RideGame games[2];  // this one, the other one
+    for (const std::string& a : g_app.command_line)
+        if (a != "--benchmark") games[0].command.push_back(a);
+    if (games[0].command.empty()) return;
+    games[0].stem = file_stem();
+    games[1] = {{station_other().exe, station_other().pak}, station_other().stem};
+    int now = 1;
+    SDL_Process* child = start_ride_game(games[now], games[0].stem, true, false);
+    if (!child) {
+        NTR_LOG("[station] %s did not start\n", games[now].stem.c_str());
+        log_sdl_fallback_detail("station");
+        return;
+    }
+    NTR_LOG("[station] the train leaves for %s\n", games[now].stem.c_str());
+    close_for_the_train();
+    for (;;) {
+        int code = 0;
+        while (!SDL_WaitProcess(child, false, &code)) {
+            if (diag_termination_requested()) SDL_KillProcess(child, false);
+            SDL_Delay(100);
+        }
+        SDL_DestroyProcess(child);
+        if (diag_termination_requested() || (code != kStationExitCode && code != kStationRestartCode)) std::exit(code < 0 ? 1 : code);
+        const bool rides = code == kStationExitCode;
+        if (rides) now = 1 - now;
+        child = start_ride_game(games[now], games[1 - now].stem, rides, now == 0);
+        if (!child) std::exit(1);
+    }
 }
 
 // The last picture, dimmed, behind the menu or the "Paused" text. Drawn without the logical
@@ -8665,6 +9087,7 @@ ui::SettingsOptions menu_options() {
     }
     opts.active_renderer = g_video.renderer_name;
     if (!g_app.headless) opts.test_3d = [] { g_in.want_3d_test = true; };
+    opts.themes = native_pages_exist();
     opts.native_3d_refused = [] { return *native3d::refusal() != 0; };
     opts.photo_available = photo_and_replays_on() && !online_rules();
     opts.replay_unavailable = replay_unavailable();
@@ -9858,7 +10281,8 @@ void read_test_environment() {
 void after_savestate() {
     if (g_savestate_loaded) {
         g_savestate_loaded = false;
-        button_play_take(0);  // a command taken before the load is not pressed after it
+        button_play_stop();   // nothing of before the load goes on after it: the orders, a command
+        button_play_take(0);
         native_pages_forget();
         native_prematch_forget();
         native_gains_forget();
@@ -10373,6 +10797,7 @@ bool host_init() {
         config_load("", g_app.config);  // defaults only
     }
     // Replaces the settings file's choice; the menu then changes it as usual.
+    if (const char* env = std::getenv("NTR_THEME")) g_app.config.set("video", "theme", env);  // original, orange or white
     if (const char* env = std::getenv("NTR_INTERFACE")) {
         g_app.config.set("video", "interface", same_text(env, "new") || same_text(env, "native") ? "native" : "original");
         const bool ds = same_text(env, "original");
@@ -10471,6 +10896,7 @@ bool host_init() {
     g_video.window_scale_applied = scale;
     migrate_keyboard();
     migrate_gamepad();
+    migrate_right_hand();
     read_bindings();
     if (const char* pad = std::getenv("NTR_VIRTUAL_PAD")) plug_virtual_pad(pad);
     int touch_devices = 0;
@@ -10507,6 +10933,8 @@ bool host_online_start(online::Cartridge& cart) {
 // the game's wireless mode leaves, so that its startup mode is never asked for.
 uint32_t host_boot_reset_parameter() {
     online::Cartridge cart{};
+    start_ride();
+    if (station_arrives()) return station_reset_parameter();
     if (!host_online_start(cart) || !online_start_ready()) return 0;
     g_boot.on = true;
     g_boot.addrs = online::online_boot_addresses(cart);
@@ -10620,6 +11048,21 @@ std::string match_difficulty_setting() {
 
 namespace {
 
+// NTR_INTERFACE_AUDIT=1: counts the pictures shown where the game's own box is seen while ours takes its place
+// (tools/bot/interface_audit.py).
+void audit_present() {
+    static const char* const asked = std::getenv("NTR_INTERFACE_AUDIT");
+    if (!asked || !*asked || *asked == '0') return;
+    static uint64_t pictures = 0, with_ours = 0, between = 0;
+    const int left = dialogue_left_to_the_game();
+    pictures++, with_ours += g_dialogue.shown, between += gpu3d_between_shown() < 1;
+    if (left < 0) NTR_LOG("[interface] picture %llu cannot be looked at: 3D at native size\n", (unsigned long long)g_clock.frame);
+    if (left > 0) NTR_LOG("[interface] picture %llu-%03d: %d pieces of the game's own box\n", (unsigned long long)g_clock.frame,
+                          int(std::lround(gpu3d_between_shown() * 100)), left);
+    if (pictures % 60 == 0) NTR_LOG("[interface] %llu pictures, %llu with our box, %llu in between\n", (unsigned long long)pictures,
+                                    (unsigned long long)with_ours, (unsigned long long)between);
+}
+
 // NTR_PRESENT_DUMP: the window as shown, one BMP per picture: <frame>-<ten-thousandths of a frame>-<how far on the
 // way between two 3D frames, %>.bmp.
 void dump_present(double offset) {
@@ -10674,6 +11117,7 @@ void present_pictures(int top_scale, int top_margin, int bottom_scale, int botto
         draw_imgui_overlays();
         draw_online_hud();
         if (g_auto.present_dump) dump_present(next.offset);
+        audit_present();
         g_clock.smooth_extra += SDL_GetTicksNS() - since;
         next = present();
     }
@@ -10750,14 +11194,15 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     if (!replaying) {  // a goal replay: the recorded inputs already hold what the mods made of them
         mod_input_tick();
         discord_frame(g_clock.frame);
-        static const char* sky_env = std::getenv("NTR_SKY");  // NTR_SKY=night+snow for tests
-        sky_set(sky_choice_of(sky_env && *sky_env ? sky_env : g_app.config.get("video", "sky_time") + "+" + g_app.config.get("video", "sky_weather")));
+        sky_set(sky_asked());
         sky_frame();
+        log_sky();
     } else {
         button_play_replay(g_replay.now.act);
     }
     tick_online();
     tick_online_boot();
+    tick_ride(jumped);
     tick_versus();
     tick_online_session();
     tick_online_autosave();
@@ -10866,6 +11311,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     }
     draw_second_window(false);
     if (g_auto.present_dump) dump_present(g_clock.smooth_on ? g_clock.smooth.next().offset : 0);
+    audit_present();
     if (g_clock.smooth_on) {
         present_pictures(top_scale, top_margin, bottom_scale, bottom_margin);
     } else {

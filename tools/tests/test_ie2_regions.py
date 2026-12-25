@@ -36,7 +36,6 @@ REGIONS = {
         "bliz_stem": "ie2blizzard-it",
         "canon_title": "Inazuma Eleven 2: Tempesta di Fuoco",
         "bliz_title": "Inazuma Eleven 2: Bufera di Neve",
-        "mod_folder": "TexteHD-it",
         "shift": 0x3C0,
         "regions_sample": ('"Tokyo"', '"Kyoto"', '"Monte Fuji"'),
     },
@@ -50,7 +49,6 @@ REGIONS = {
         "bliz_stem": "ie2blizzard-es",
         "canon_title": "Inazuma Eleven 2: Tormenta de Fuego",
         "bliz_title": "Inazuma Eleven 2: Ventisca Eterna",
-        "mod_folder": "TexteHD-es",
         "shift": 0x1E0,
         "regions_sample": ('"Tokio"', '"Kioto"', '"Monte Fuji"'),
     },
@@ -95,14 +93,6 @@ class Ie2ItEsConfigTest(unittest.TestCase):
                 )
                 self.assertEqual(localize("data_iz/font/FONT12.NFTR", info["lang"]), "data_iz/font/FONT12.NFTR")
                 self.assertEqual(mod_games(game), f"{info['canon_code']}, {info['bliz_code']}")
-                mod_dir = ROOT / "config" / game / "mods" / info["mod_folder"]
-                self.assertIn(f"game = {info['canon_code']}, {info['bliz_code']}",
-                              (mod_dir / "mod.ini").read_text(encoding="utf-8"))
-                settings = json.loads((mod_dir / "settings.json").read_text(encoding="utf-8"))
-                for lang_code in ("es", "de"):
-                    self.assertIn(lang_code, settings["settings"][0]["label"])
-                    self.assertIn(lang_code, settings["settings"][0]["hint"])
-                    self.assertIn(lang_code, settings["settings"][0]["options"][0]["label"])
 
     def test_code_variants(self):
         for game, info in REGIONS.items():

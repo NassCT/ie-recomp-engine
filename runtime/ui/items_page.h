@@ -89,7 +89,10 @@ void items_player(ImDrawList* dl, SDL_Renderer* renderer, const ItemsView& v, in
 
 }  // namespace
 
+int themed_items_page(Config& config, SDL_Renderer* renderer, const ItemsView& v, const PageMouse& mouse);  // themed_items.h
+
 int items_page(Config& config, SDL_Renderer* renderer, const ItemsView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_items_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1;

@@ -106,9 +106,12 @@ float menu_under_list(ImDrawList* dl, const FieldMenuLine& of, std::vector<int> 
 
 }  // namespace
 
+int themed_field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuView& v, const PageMouse& mouse);  // themed_menu.h
+
 // Over the whole window, the game's picture darker behind it. The list of the chosen line shows before it is open, and
 // a click beside the lines goes back.
 int field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_field_menu(config, renderer, v, mouse);
     if (!g_session.config) g_session.config = &config;
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     const ImVec2 size = ImGui::GetIO().DisplaySize;

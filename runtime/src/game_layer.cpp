@@ -48,14 +48,19 @@ game::State* game_state() {
     static GuestMemory memory;
     static std::optional<game::State> state;
     static std::string tried;  // the version it was looked for on
-    static int refusals = 0;
+    static uint64_t since = 0;  // when it was first refused, in the game's cycles
     const std::string code = game_version().game_code;
     if (code == tried) return state ? &*state : nullptr;
     std::string problem;
     state = game::State::attach(code, memory, problem);
-    // The game unpacks its own code in its first frames: the table cannot match before that.
-    if (!state && ++refusals < 600) return nullptr;
-    refusals = 0;
+    // The game unpacks its own code in its first frames: the table cannot match before that. Ten seconds
+    // of the game's time, not a number of calls: they come several times a picture, and smooth 3D or no
+    // frame limit show many more pictures while the game starts.
+    constexpr uint64_t kUnpacking = 10ull * 60 * 263 * 2130;
+    const uint64_t now = now_cycles();
+    if (!since || now < since) since = now ? now : 1;
+    if (!state && now - since < kUnpacking) return nullptr;
+    since = 0;
     tried = code;
     if (state) NTR_LOG("[game] %s: state found, table checked in the code\n", code.c_str());
     else NTR_LOG("[game] state not used: %s\n", problem.c_str());

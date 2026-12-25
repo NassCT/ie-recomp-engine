@@ -22,5 +22,7 @@ int main() {
     check("\x81\x68V\x81\x68", 5, "\"V\"");                     // Shift-JIS quotes
     check("a\x82\xA0" "b", 4, "ab");                            // a letter it does not know, both its bytes
     check("a\x82", 2, "a");                                     // cut in the middle of one
+    // letters a translation adds (tools/ntr/letters.py): the first and last of each row, then past the end
+    check("\x85\x85\x85\xFC\x86\x80\x86\x83\x86\x8E\x86\x8F", 12, "\u0105\u017C\u017D\u00DF\u00BB");
     return failed != 0;
 }

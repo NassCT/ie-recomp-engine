@@ -46,6 +46,7 @@ struct Vertex {
 struct Poly {
     uint32_t first = 0;  // in Frame::verts
     uint8_t count = 0;
+    uint8_t piece = 0;  // gpu3d_set_pieces
     uint16_t host_tex = 0;
     uint32_t attr = 0, teximage = 0, palette = 0;
     int vp[4] = {};  // the viewport: x1, y1, x2, y2

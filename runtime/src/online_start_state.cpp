@@ -38,6 +38,8 @@ OnlineStartAddresses online_start_addresses(Cartridge cartridge) noexcept {
         a.find_value_fn = 0x02033508;
         a.events_reset_fn = 0x02052548;
         a.events_start_fn = 0x02052890;
+        a.scene_set_fn = 0x0203E150;
+        a.next_map_fn = 0x0209DEFC;
         a.wait_vblank_fn = 0x02008434;
         a.save_data_addr = a.slot_addr - 0x4F8;
         a.fade_addr = 0x020C47C0;
@@ -77,6 +79,8 @@ OnlineStartAddresses online_start_addresses(Cartridge cartridge) noexcept {
     a.find_value_fn = 0x02033394;
     a.events_reset_fn = 0x02052384;
     a.events_start_fn = 0x020526CC;
+    a.scene_set_fn = 0x0203E04C;
+    a.next_map_fn = 0x0209B06C;
     a.wait_vblank_fn = 0x0200846C;
     a.save_data_addr = a.slot_addr - 0x4F4;
     a.fade_addr = 0x020C4E00 + shift;

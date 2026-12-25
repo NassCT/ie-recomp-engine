@@ -277,6 +277,16 @@ void test_link() {
                "more data than there are buffers arrives whole and in order");
     }
     expect(next_note(3) == 0, "data of another session is dropped");
+    // The engines' own notes: through the same link, kept from the game.
+    static std::vector<uint8_t> heard;
+    wm_note_set([](const std::vector<uint8_t>& note) { heard = note; });
+    link.incoming.push_back({7, 0x35, 0x12, 1});  // another session's
+    frame();
+    expect(heard.empty(), "a note of another session is dropped");
+    link.incoming.push_back({7, 0x34, 0x12, 1, 2, 3});
+    expect(next_note(2) == 0 && heard == std::vector<uint8_t>{1, 2, 3}, "a note reaches the engine, not the game");
+    wm_note_send({4, 5});
+    expect(link.last(7) == std::vector<uint8_t>{7, 0x34, 0x12, 4, 5}, "a note leaves with the session");
     link.incoming.push_back({5, 0x34, 0x12});
     n = next_note(2);
     expect(n != 0 && id(n) == 8 && rd16(n + 8) == 9, "the child left");

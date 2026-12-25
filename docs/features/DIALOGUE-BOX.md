@@ -12,9 +12,14 @@ font drawn as lines (`text_game_letter`), or a sharp one. The DS's letters leave
 The game still runs its own box: the speed of the letters, the pages, the cursor, the sounds and the script are the
 cartridge's. Only the drawing changes.
 
-- **Left out of the picture.** The DS draws its box with flat polygons of the 3D engine. `gpu3d_set_lift`
-  (`runtime/src/gpu3d.cpp`) takes the places in video memory of the box's textures, asked again at each 3D frame,
-  leaves their polygons out and lists them, only when the frame of the box is one of them.
+- **Left out of the picture.** The DS draws its box with flat polygons of the 3D engine. While the game sends its sprites
+  (hooks around `Sprites_Draw`), each polygon is marked with the piece of the box it is and the picture it is sent for
+  (`gpu3d_set_pieces`, `runtime/src/gpu3d.cpp`). The mark follows it until it is shown, two pictures later or in one added
+  in between, and what is marked is never drawn by the game's picture. The words are read at the same moment and kept with it. Neither may be asked of the
+  game's memory when the picture is made: the game has gone on, may have closed its window or turned the page, and its
+  own box would show for a picture or two.
+- **The end.** The game's box goes first and the face slides away after it. Ours has the face inside: it goes with the box.
+  `dialogue_sharp` draws the face to the end, as the DS.
 - **Read.** `runtime/src/dialogue_view.cpp` reads the window's object: the page (rows, colours, letters shown so far),
   the answers and the one chosen. The face is the game's picture with its own pixels, a mod's. The name
   is only a picture in the game: its letters are noted when the game sets it (a hook), and known again by the picture
@@ -40,6 +45,12 @@ the game captures of its own 3D; use `window NAME` in `tools/bot/drive.py`.
 
 - The phone layout, the second window, online, and the replay of a recorded session.
 - A run without a window.
+
+## Checking that the game's own never shows
+
+`python3 tools/bot/interface_audit.py --saves FOLDER` plays chapters with `NTR_INTERFACE_AUDIT=1`: at each picture shown,
+those added by smooth 3D included, the engine looks for polygons whose texture is where the box had one in the last half
+second (`dialogue_left_to_the_game`), whatever was marked. One is a failure.
 
 ## Tried
 

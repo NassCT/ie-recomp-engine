@@ -609,3 +609,9 @@ ov000	0x020ffc34	FieldMenu_CloseList	closes the last list opened
 ov000	0x02111c20	ListWindow_Choose	r0: the window of a list, r1: the line to choose
 ov000	0x02100b40	FieldIcon_Show	r0: an icon of the field (the bag...), r1: shown or not
 main	0x02094564	Sprites_Draw	r0: the sprite manager, r1: the pass; draws every sprite shown with 3D polygons
+ov001	0x0210060c	MatchPlay_SetState	two games joined, their play states and results compared kick by kick (docs/online/VERSUS.md)
+ov001	0x02100b84	MatchPlay_FilmOver	two games joined, their play states and results compared kick by kick (docs/online/VERSUS.md): back to the state kept before a goal's film
+ov001	0x021143f8	MatchPlay_GuestReceive	two games joined, their play states and results compared kick by kick (docs/online/VERSUS.md): the guest follows the host's orders
+ov001	0x02129308	Shootout_EndRound	two games joined, their play states and results compared kick by kick (docs/online/VERSUS.md)
+ov001	0x02129420	Shootout_SetKickResult	two games joined, their play states and results compared kick by kick (docs/online/VERSUS.md): 1 scored, 2 missed
+ov047	0x0216a2c0	MatchFormation_SetState	same function as ie1 0x021672d4 (shape, 2 refs, 2 calls, 1 data, 2 neighbours)

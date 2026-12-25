@@ -13,6 +13,20 @@ screens are put aside, not removed: `NTR_INTERFACE=native` shows them.
 | Original | `original` | the DS's own dialogues, menus and pages, in its pixels (or behind the lines of its screen); its text in the DS's letters or in a modern font |
 | New | `native` | our dialogue box, map card, menu, match display and the pages below |
 
+**Themes, since 2026-12-25** (owner; IE1 and IE2): Pause › Display › **Theme**, `[video] theme`. It dresses the game's menu,
+the **Players** and **Items** pages and the pause menu, over the DS's own other screens, and changes at once. `NTR_THEME` replaces the file's choice in a test.
+
+| Theme | `theme` | What it shows |
+|---|---|---|
+| DS original | `original` | the start: nothing changes |
+| Orange | `orange` | the game's colours, letters (read from the cartridge, `game_font.h`) and faces on one large page: the team in two columns, the reserve beside it |
+| White | `white` | a light page: a card per player, the stats as a radar |
+
+Both share the rules of the pages below (`team_rules.h`; only `TeamLayout`, the shape of the lists the arrows walk through,
+differs) and are drawn on a sheet of 1280 × 720 put to the window's size (`runtime/ui/themes.h`, `themed_team.h`,
+`themed_menu.h`, `themed_items.h`). The pause menu keeps its pages and its rules: `runtime/ui/look.h` has the colours and the shapes its
+widgets take while it draws itself (`g_look`, set by `Dressed`); the high-contrast look, the online rooms and the phone's layout keep theirs. The page notes its theme each frame, so a quick save made in one opens in another.
+
 The text of the DS's screens has its own setting beside it, **Game font** (`text_font`): `ds` (« Original »),
 the start since the owner's word of 2026-12-24 evening, keeps the DS's letters, pixel for pixel, with the words of the buttons;
 `modern` (« Modern ») is another font (Barlow), at the window's resolution, with the dialogue box to match; the words that are part of a

@@ -204,7 +204,7 @@ void tick() {
         return;
     }
     Gpu3dMeasure processor;
-    if (!gpu3d_measure(nullptr, scale, 1, processor, kComparedFrames)) return;  // no 3D on the screen any more
+    if (!gpu3d_measure(nullptr, scale, 1, processor, kComparedFrames, true)) return;  // no 3D on the screen any more
     if (g.slow.card_stays(processor.processor_ms, ns, size)) {
         NTR_LOG("[3d] a frame takes the graphics card %d ms, and the processor %d: the graphics card keeps the 3D\n", int(ns / 1'000'000),
                 int(processor.processor_ms));

@@ -137,7 +137,7 @@ European IE1 cartridges share the online world (Japanese `YEEJ` is excluded):
 
 | `"type"` | Fields | Notes |
 |---|---|---|
-| `"welcome"` | `character_id`, `name`, `cartridge`, `map_id`, `channel_id`, `online_players`, `max_players`, `chat_restricted_by_age`, `look` (IE1 character ID, `1` when absent), optional `avatar` ([`IE1-AVATAR.md`](IE1-AVATAR.md)), optional `dev_tools` (test servers) | Authentication succeeded; bridge transitions to `Connected` |
+| `"welcome"` | `character_id`, `name`, `cartridge`, `map_id`, `channel_id`, `online_players`, `max_players`, `chat_restricted_by_age`, `look` (IE1 character ID, `1` when absent), optional `avatar` ([`IE1-AVATAR.md`](IE1-AVATAR.md)), optional `dev_tools` (test servers), optional `player_match` (it carries a match between two players, [`VERSUS.md`](VERSUS.md)) | Authentication succeeded; bridge transitions to `Connected` |
 | `"queued"` | `position`, `queue_len`, `online_players`, `max_players`, `estimated_wait_secs` | Server cap reached; bridge transitions to `Queued` |
 | `"pong"` | `seq`, `server_time_ms` (`i64`) | Updates `OnlineStats::last_rtt_ms` |
 | `"presence_snapshot"` | `map_id`, `channel_id`, `players` (`PlayerPresence[]`) | Full map channel roster |

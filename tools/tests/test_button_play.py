@@ -11,8 +11,8 @@ it the same inputs do what they did before (a check that recorded routes are not
   first page at once with text_speed = instant, letter by letter as in the game.
 - IE1 match (IE1_MATCH_SAVE, a local save before the friendly match against Occulte; skipped without it): the
   teams' pages and the placement with A, the kick-off pass with A, the player run by the D-pad through the game's
-  own order, a duel's command under the cursor with A, any player moved at the placement with R, a penalty (every foul
-  is one with the helper mod all_penalties.c); L held reaches the game (its burning phase); without NTR_BUTTON_PLAY the kick-off still waits for a touch.
+  own order, a duel's command under the cursor with A, the orders (L stops the match, a run is drawn, L starts it again), any player moved at the placement with R, a penalty (every foul
+  is one with the helper mod all_penalties.c); R held reaches the game (its burning phase); without NTR_BUTTON_PLAY the kick-off still waits for a touch.
 - IE2, French Tempête de Feu (IE2_MATCH_SAVE, a local save before the match against the fake emperors; skipped
   without it): the bag, a dialogue page at once, "Sortez votre stylet !", the teams, the placement, the kick-off,
   a run and a duel's command, with the buttons only.
@@ -37,7 +37,8 @@ SRC = ROOT / "runtime" / "src"
 
 
 ROSTER = 0x020E09E0  # IE1 (YEEF): the match's players, 0xFC bytes each; +0xE8 points to the place on the field
-BURNING = 0x020FA5D4  # IE1 (YEEF): the burning phase ("Frénésie") asked for with L or R
+BURNING = 0x020FA5D4  # IE1 (YEEF): the burning phase ("Frénésie") asked for with L or R (R alone in the second way)
+PLACES = 0x0212B0A8  # IE1 (YEEF): the places of the first 16 players on the field, 0x20 bytes each
 
 
 class SourceTest(unittest.TestCase):
@@ -138,7 +139,7 @@ class Ie1MatchButtonsTest(unittest.TestCase):
             cls.runs[name] = run_game(data, (), frames, inputs, save=save, env={**env, "NTR_PEEK": f"{BALL:X}:8"})
         # L held for two seconds (the game counts 60 of its updates), and every foul as a penalty.
         for name, mods, frames, inputs in (
-                ("burning", (), 8260, ROUTE_BUTTONS + "8060-8230:L;"),
+                ("burning", (), 8260, ROUTE_BUTTONS + "8060-8230:R;"),
                 ("penalties", ("all-penalties",), 9300,
                  ROUTE_BUTTONS + "".join(f"{f}-{f + 2}:A;" for f in range(8060, 9300, 30)))):
             data = tmp / name
@@ -149,6 +150,14 @@ class Ie1MatchButtonsTest(unittest.TestCase):
             shutil.copyfile(MATCH_SAVE, save)
             cls.runs[name] = run_game(data, mods, frames, inputs, save=save,
                                       env={"NTR_BUTTON_PLAY": "1", "NTR_PEEK": f"{BURNING:X}:1"})
+
+        # The orders: a tap on L, another player to the left, a run drawn up the field with A held, a tap on L.
+        data = tmp / "orders"
+        data.mkdir()
+        save = tmp / "orders.sav"
+        shutil.copyfile(MATCH_SAVE, save)
+        cls.runs["orders"] = run_game(data, (), 8300, ROUTE_BUTTONS + "8090-8092:L;8100-8102:LEFT;8110-8160:A+UP;8180-8182:L;",
+                                      save=save, env={"NTR_BUTTON_PLAY": "1", "NTR_PEEK": f"{PLACES:X}:200"})
 
         # The placement: R held, X takes the player at the left (roster index 4), left moves him. His place is found
         # through the roster, then read in a second run.
@@ -191,8 +200,16 @@ class Ie1MatchButtonsTest(unittest.TestCase):
         out = self.runs["penalties"][0]  # A takes the cell under the cursor, and the match goes on to the next foul
         self.assertGreaterEqual(len(re.findall(r"penalty cell [0-9a-f]+ \(state f\)", out)), 2)
 
+    def test_orders_stop_the_match(self):
+        out, places = self.runs["orders"]
+        self.assertIn("L: orders, the match waits", out)
+        self.assertRegex(out, r"run of \d+ drawn: [4-9] places")
+        self.assertIn("L: the match goes on", out)
+        self.assertEqual(places[8096], places[8178])
+        self.assertNotEqual(places[8190], places[8290])
+
     def test_burning_phase(self):
-        flag = self.runs["burning"][1]  # L and R stay the game's: held, they start its burning phase
+        flag = self.runs["burning"][1]  # R stays the game's: held, they start its burning phase
         self.assertEqual((flag[8100][0], flag[8259][0]), (0, 1))
 
     def test_kickoff_waits_without_buttons(self):

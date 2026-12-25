@@ -29,7 +29,7 @@ A native PC and Android port of **Inazuma Eleven 2** (Tempête de Feu / Firestor
 - **Controls & 6-language UI:** keyboard, mouse on the touch screen and controllers (right-stick stylus cursor so a controller alone plays matches), all remappable through an **interactive Nintendo DS diagram** in the pause menu's Controls page; pause menu and notices in **6 languages** — English (default), French, Italian, Japanese, Spanish and German.
 - **Achievements, Discord & bug reports:** local per-save achievements in 6 languages with **Recomp Achievements** (`RL_SESSION`) support for RecompLauncher, Discord Rich Presence (always on, including locations and live match scores across IE1 and IE2), and a session log with exact replay (F8).
 - **Android v1 host app:** a single game-free host application (`io.github.nassct.ierecomp`) localized in 6 languages that loads PC-built `.iemod` game modules, with touch controls, authentic cartridge titles, quick-resume slot-0 safety, and verified `.zip` save backups via Android's Storage Access Framework (SAF) ([`ANDROID.md`](docs/development/ANDROID.md)).
-- **Mods:** folders or `.zip` archives using BPS patches with no game data ([`MODS.md`](docs/modding/MODS.md)); bundled HD text mods (`TexteHD`, `TexteHD-en`, `TexteHD-it`, `TexteHD-es`) redraw the game's text at window resolution with a chosen font (disabled by default).
+- **Mods:** folders or `.zip` archives using BPS patches with no game data ([`MODS.md`](docs/modding/MODS.md)).
 
 <p align="center">
   <img src="docs/media/widescreen-21-9.webp" width="740" alt="Ehime in the 21:9 ultrawide layout: the 3D widened, the map in a corner">
@@ -138,8 +138,8 @@ Windows builds, the kit, static analysis and the environment variables used for 
   still ships in the kit for older launchers (its DS Protect decryption: credit to taxicat1).
 - [SDL3](https://libsdl.org), [Dear ImGui](https://github.com/ocornut/imgui),
   [llvm-mingw](https://github.com/mstorsjo/llvm-mingw), [SMAA](https://www.iryoku.com/smaa/),
-  [AMD FidelityFX FSR 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) and the fonts of the interface and
-  of `TexteHD` (SIL Open Font License). Their licences ship in the kit's `licenses/` or next to the files.
+  [AMD FidelityFX FSR 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) and the fonts of the interface
+  (SIL Open Font License). Their licences ship in the kit's `licenses/` or next to the files.
 - [Ghidra](https://github.com/NationalSecurityAgency/ghidra), for static analysis.
 - [FFCCEOT-Recomp](https://github.com/JonathanDC64/FFCCEOT-Recomp), a static recompilation of a DS game, and
   [melonDS](https://github.com/melonDS-emu/melonDS) and [GBATEK](https://problemkaputt.de/gbatek.htm) for the

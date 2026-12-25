@@ -476,6 +476,8 @@ main	0x0206f09c	Match_ShotChance	docs/modding/MATCH-AI.md
 main	0x020678d0	Match_PassScore	docs/modding/MATCH-AI.md
 main	0x020674f8	Match_PassTarget	docs/modding/MATCH-AI.md
 main	0x02079e90	Match_TeamMember	docs/modding/MATCH-AI.md
+ov042	0x021672d4	MatchFormation_SetState	the formation page (scene 0x5A): 7 is this console's OK in a wireless match (docs/online/VERSUS.md)
+ov042	0x0216d808	MatchFormation_Frame	the formation page (scene 0x5A): +0x24 its state, 6 takes an answer (docs/online/VERSUS.md)
 ov087	0x0217edd8	Match_ShotZone	docs/modding/MATCH-AI.md
 ov087	0x0217e94c	Record_AddMatch	one more match, won or lost, or one more short battle
 ov046	0x0216675c	SaveMenu_Save	the field menu's own save (docs/online/IE1-ONLINE-SAVE.md)
@@ -583,11 +585,18 @@ main	0x0209d024	Net_StepChild	same function as ie2fr 0x0209ffb0 (shape, 1 refs, 
 main	0x0209d1d4	Net_StepFrame	same function as ie2fr 0x020a0160 (shape, 0 refs, 5 calls, 0 data, 2 neighbours)
 ov001	0x020fce34	MatchNet_Receive	same function as ie2fr 0x020fcf34 (shape, 1 refs, 26 calls, 8 data, 2 neighbours)
 ov001	0x020fd250	MatchNet_Send	same function as ie2fr 0x020fd350 (shape, 0 refs, 2 calls, 3 data, 1 neighbours)
+ov001	0x02118604	MatchNet_SetStep	step 6 takes the teams received, then opens the formation (scene 0x5A) (docs/online/VERSUS.md)
 ov003	0x021046b0	Lobby_StartMatch	same function as ie2fr 0x02104c44 (shape, 0 refs, 3 calls, 0 data, 2 neighbours)
+ov003	0x02104ea4	Lobby_SetState	the lobby scene (15) of the multiplayer mode, vtable 0x0211e738 (docs/online/VERSUS.md)
+ov003	0x021053b8	Lobby_Receive	the lobby scene (15) of the multiplayer mode, vtable 0x0211e738 (docs/online/VERSUS.md)
+ov003	0x021061a4	Lobby_PressA	the lobby scene (15) of the multiplayer mode, vtable 0x0211e738 (docs/online/VERSUS.md)
+ov003	0x0210c524	Lobby_Open	the lobby scene (15) of the multiplayer mode, vtable 0x0211e738 (docs/online/VERSUS.md)
+ov003	0x0210c8d8	Lobby_Frame	the lobby scene (15) of the multiplayer mode, vtable 0x0211e738 (docs/online/VERSUS.md)
 ov015	0x02131048	Characters_At	same function as ie2fr 0x02131e48 (sequence, 317 refs, 1 calls, 1 data, 2 neighbours)
 ov015	0x02131f1c	Match_IsAway	same function as ie2fr 0x02132d2c (sequence, 197 refs, 1 calls, 0 data, 2 neighbours)
 ov025	0x0216656c	MatchRules_SetState	same function as ie2fr 0x021694ec (sequence, 5 refs, 3 calls, 2 data, 2 neighbours)
 ov025	0x02167c7c	MatchRules_Frame	same function as ie2fr 0x0216abfc (shape, 0 refs, 25 calls, 5 data, 2 neighbours)
+ov064	0x02166500	MatchTeams_SetState	the two teams before a match: 6 when seen, wireless (docs/online/VERSUS.md)
 ov064	0x02168e80	MatchTeams_Frame	same function as ie2fr 0x0216be04 (shape, 0 refs, 19 calls, 2 data, 2 neighbours)
 ov000	0x020ffa78	FieldMenu_Frame	r0: the buttons just pressed; runs the open list's line, returns what was chosen
 ov000	0x020fef04	FieldMenu_OpenList	r0: the kind of list; opens its window over the others
@@ -595,3 +604,8 @@ ov000	0x020ff9a4	FieldMenu_CloseList	closes the last list opened
 ov000	0x02110670	ListWindow_Choose	r0: the window of a list, r1: the line to choose
 ov000	0x02100898	FieldIcon_Show	r0: an icon of the field (the bag...), r1: shown or not
 main	0x02091d74	Sprites_Draw	r0: the sprite manager, r1: the pass; draws every sprite shown with 3D polygons
+ov001	0x02100088	MatchPlay_SetState	same code as ie2fr 0x0210060c (docs/online/VERSUS.md)
+ov001	0x02100600	MatchPlay_FilmOver	same code as ie2fr 0x02100b84 but its « already done » test (docs/online/VERSUS.md): back to the state kept before a goal's film
+ov001	0x02113d90	MatchPlay_GuestReceive	same code as ie2fr 0x021143f8 (docs/online/VERSUS.md): the guest follows the host's orders
+ov001	0x02128504	Shootout_EndRound	same code as ie2fr 0x02129308 (docs/online/VERSUS.md)
+ov001	0x0212861c	Shootout_SetKickResult	same code as ie2fr 0x02129420 (docs/online/VERSUS.md): 1 scored, 2 missed

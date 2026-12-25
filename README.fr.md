@@ -29,7 +29,7 @@ Un portage PC et Android natif d'**Inazuma Eleven 2** (Tempête de Feu / Firesto
 - **Commandes et interface en 6 langues :** clavier, souris sur l'écran tactile et manettes (curseur de stylet sur le stick droit permettant de jouer les matchs entièrement à la manette), tous reconfigurables via un **schéma interactif de la Nintendo DS** dans la page Commandes ; menu pause et avis en **6 langues** : anglais (par défaut), français, italien, japonais, espagnol et allemand.
 - **Succès, Discord et diagnostic :** succès locaux par sauvegarde en 6 langues avec pont **Recomp Achievements** (`RL_SESSION`) pour RecompLauncher, présence Discord (toujours active, lieux et scores de match en direct sur IE1 et IE2), et journal de session avec relecture exacte pour les rapports de bug (F8).
 - **Application hôte Android v1 :** une seule application hôte sans données du jeu (`io.github.nassct.ierecomp`) traduite en 6 langues qui charge les modules `.iemod` compilés sur PC, avec commandes tactiles, titres d'origine des cartouches, sécurité de reprise rapide (emplacement 0) et copies de sécurité `.zip` vérifiées via SAF Android ([`ANDROID.md`](docs/development/ANDROID.md)).
-- **Mods :** dossiers ou archives `.zip` par patchs BPS sans données du jeu ([`MODS.md`](docs/modding/MODS.md)) ; les mods de texte HD fournis (`TexteHD`, `TexteHD-en`, `TexteHD-it`, `TexteHD-es`) redessinent le texte du jeu à la résolution de la fenêtre avec la police choisie (désactivés par défaut).
+- **Mods :** dossiers ou archives `.zip` par patchs BPS sans données du jeu ([`MODS.md`](docs/modding/MODS.md)).
 
 <p align="center">
   <img src="docs/media/widescreen-21-9.webp" width="740" alt="Ehime en écran large 21:9 : la 3D élargie, la carte en petit écran dans un coin">
@@ -125,7 +125,7 @@ Compilation Windows, assemblage du kit, analyse statique et variables d'environn
 ## Crédits
 
 - [ds-decomp](https://github.com/AetiasHax/ds-decomp) (Aetias) : carte des fonctions (`config/ie2fr/dsd`) ; `dsd` est encore fourni dans le kit pour les anciens launchers (déchiffrement DS Protect : crédit à taxicat1).
-- [SDL3](https://libsdl.org), [Dear ImGui](https://github.com/ocornut/imgui), [llvm-mingw](https://github.com/mstorsjo/llvm-mingw), [SMAA](https://www.iryoku.com/smaa/), [AMD FidelityFX FSR 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) ainsi que les polices de l'interface et de `TexteHD` (SIL Open Font License). Leurs licences sont incluses dans `licenses/` du kit ou à côté des fichiers.
+- [SDL3](https://libsdl.org), [Dear ImGui](https://github.com/ocornut/imgui), [llvm-mingw](https://github.com/mstorsjo/llvm-mingw), [SMAA](https://www.iryoku.com/smaa/), [AMD FidelityFX FSR 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) ainsi que les polices de l'interface (SIL Open Font License). Leurs licences sont incluses dans `licenses/` du kit ou à côté des fichiers.
 - [Ghidra](https://github.com/NationalSecurityAgency/ghidra), pour l'analyse statique.
 - [FFCCEOT-Recomp](https://github.com/JonathanDC64/FFCCEOT-Recomp), recompilation statique d'un jeu DS, ainsi que [melonDS](https://github.com/melonDS-emu/melonDS) et [GBATEK](https://problemkaputt.de/gbatek.htm) pour la documentation matérielle.
 - Merci à matheus2x, dont le portage d'Inazuma Eleven 3 a servi de point de départ à ce projet.

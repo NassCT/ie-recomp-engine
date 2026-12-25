@@ -59,6 +59,7 @@ constexpr uint32_t kShirts = per_game(0x020C4C04u, 0x020C45DCu), kGirlShirts = p
 
 const int kOwner = 0;         // the hooks' owner in the registry (the runtime)
 bool g_on = false;            // [video] interface = native
+PageTheme g_theme = PageTheme::None;  // [video] theme
 bool g_ready = false;         // the hooks are in place: without them the DS screens stay
 int g_area = -1;              // the area clicked, for the page's next frame
 std::deque<int> g_areas;      // those after it
@@ -248,7 +249,7 @@ int keys_before(IeHookCall* call, void*) {
         if (rd8(manager + 4) || rd8(manager + 5)) return IE_HOOK_CONTINUE;  // on its way to another scene
         const Game game{*reinterpret_cast<Cpu*>(call->cpu)};
         const int area = take_page_area();
-        if (pages_on()) {
+        if (scene_on(page->scene)) {
             page->frame(game, {uint16_t(call->args[1]), rd16(kRepeated), area});
         } else {  // a savestate of the page, with the DS screens asked for now
             page->off(game);
@@ -274,11 +275,11 @@ uint32_t scene_coming(uint32_t manager, uint32_t screen) {
 // scene that has no page.
 int scene_before(IeHookCall* call, void*) {
     const uint32_t manager = scenes();
-    if (!pages_on() || call->args[0] != manager) return IE_HOOK_CONTINUE;
+    if ((!pages_on() && theme_on() == PageTheme::None) || call->args[0] != manager) return IE_HOOK_CONTINUE;
     uint32_t& asked_for = reinterpret_cast<Cpu*>(call->cpu)->r[2];
     if (call->args[1] == 0) {
         for (const Page* page : kPages) {
-            if (call->args[2] != page->scene || !page->wanted()) continue;
+            if (call->args[2] != page->scene || !scene_on(page->scene) || !page->wanted()) continue;
             asked_for = page->scene | kOurs;
             const uint32_t other = scene_coming(manager, 1);  // IE1's recruiting menu asks for the second screen before the first
             if (!page->alone && rd8(manager + 5) && other && rd32(other) == second_scene(*page)) wr32(other, asked_for);
@@ -306,10 +307,16 @@ int scene_asked(IeHookCall* call, void*) {
 
 }  // namespace
 
-bool pages_on() {
-    if (!g_on || !g_ready) return false;
+bool hooked() {
+    if (!g_ready) return false;
     if (!g_state) g_state = game_state();
     return g_state != nullptr;
+}
+bool pages_on() { return g_on && hooked(); }
+PageTheme theme_on() { return !g_on && g_theme != PageTheme::None && hooked() ? g_theme : PageTheme::None; }
+bool scene_on(uint32_t scene) {
+    if (pages_on()) return true;
+    return theme_on() != PageTheme::None && (scene == kTeamPage.scene || scene == kSoloTeamPage.scene || scene == kMultiTeamPage.scene || scene == kItemsPage.scene);
 }
 int take_page_area() { return std::exchange(g_area, -1); }
 void drop_page_areas() {
@@ -345,7 +352,7 @@ bool page_open(uint32_t scene) {
            (screens_of(scene) == 1 || (rd32(bottom + 4) == (scene | kOurs) && !rd32(manager + 0x84u)));
 }
 
-bool page_shown(uint32_t scene) { return pages_on() && page_open(scene); }
+bool page_shown(uint32_t scene) { return scene_on(scene) && page_open(scene); }
 
 void leave_page(const Game& game, uint32_t scene, uint32_t to, bool first) {
     g_areas.clear();  // the mouse was on this page
@@ -628,6 +635,7 @@ void ask_levels(const Game& game, uint32_t entry) {
 using namespace native;
 
 void native_pages_enable(bool on) { g_on = on; }
+void native_pages_theme(PageTheme theme) { g_theme = theme; }
 bool native_pages_exist() { return true; }
 void native_page_press(int area) {
     if (g_areas.size() < 64) g_areas.push_back(area);
@@ -726,6 +734,7 @@ bool native_portrait(uint32_t entry, PageTeam team, TeamPlayer& out, bool unpack
 #else
 
 void native_pages_enable(bool) {}
+void native_pages_theme(PageTheme) {}
 bool native_pages_exist() { return false; }
 void native_pages_install_hooks() {}
 void native_page_press(int) {}

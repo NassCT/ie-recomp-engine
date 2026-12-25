@@ -31,7 +31,7 @@ namespace {
 
 constexpr uint32_t kScenes[] = {0x71, 0x72, 0x73};  // by TeamKind
 constexpr uint32_t scene_of(TeamKind kind) { return kScenes[size_t(kind)]; }
-constexpr uint32_t mark_of(TeamKind kind) { return kept_mark(scene_of(kind), 6); }  // the version goes up when team::Page changes
+constexpr uint32_t mark_of(TeamKind kind) { return kept_mark(scene_of(kind), 7); }  // the version goes up when team::Page changes
 constexpr uint32_t kRosterEntries = game::State::kRosterEntries;
 constexpr uint32_t kLooks = per_game(0x020C4C28u, 0x020C45B4u);  // a pointer: the pictures of who stands on the field
 
@@ -472,6 +472,7 @@ void frame(const Game& game, const PageInput& in) {
     team::Page p = kept();
     if (p.mark != mark_of(kind)) open_page(game, p, kind);
     else if (g_lineups.path != lineups_path()) read_lineups();  // the page came with a savestate
+    if (const uint8_t theme = uint8_t(theme_on()); p.theme != theme) p.theme = theme, team::show_place(p);
     step(game, p, in);
     store_kept(p);
     if (p.mark == mark_of(kind)) ask_levels(game, state().roster_entry(team::chosen(p).uid));
@@ -511,6 +512,7 @@ bool native_team_view(TeamView& v) {
     }
     v = {};
     v.kind = kind;
+    v.theme = theme_on();
     v.dark = 1;
     team::Page p = kept();
     if (p.mark != mark_of(kind)) return true;  // opening, or closed: the game's next screen comes from black too
@@ -584,7 +586,7 @@ bool native_team_view(TeamView& v) {
     }
     if (p.moved) v.swapped[0] = p.swapped[0], v.swapped[1] = p.swapped[1], v.fresh = float(p.moved) / team::kSwapFrames;
     for (int i = team::kTeamSize; i < team::kPlaces; i++) v.reserve += p.at[i].uid != 0;
-    v.found = p.shown, v.scroll = p.scroll, v.rows = team::rows(p);
+    v.found = p.shown, v.scroll = p.scroll, v.rows = team::rows(p), v.layout = team::layout(p);
 
     int unpacked = 0;  // faces drawn for the first time: a few in each picture, so that scrolling never waits
     auto show = [&](int place, TeamPlayer& out) {
@@ -614,8 +616,8 @@ bool native_team_view(TeamView& v) {
     }
     for (int i = 0; i < kTeamPlayers && v.mode == TeamMode::Lineups; i++)
         if (const int place = slots[size_t(i)]; place >= 0 && v.team[place].uid) v.team[place].arriving = i < kTeamEleven ? lineup[size_t(i)] != p.at[place].uid : std::find(lineup.begin() + kTeamEleven, lineup.end(), p.at[place].uid) == lineup.end();
-    for (int i = 0; i < kTeamShown; i++) {
-        const int at = p.scroll * kTeamColumns + i;
+    for (int i = 0; i < v.layout.columns * v.layout.rows; i++) {
+        const int at = p.scroll * v.layout.columns + i;
         if (at >= p.shown) break;
         v.shown_place[i] = p.order[at];
         show(p.order[at], v.shown[i]);

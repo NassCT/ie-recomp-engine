@@ -215,7 +215,6 @@ Off (DS)	オフ (DS)
 Linear	リニア
 Cubic	キュービック
  is not a music/<track>.wav file (ignored)	 は music/<曲>.wav ファイルではありません (無視)
- is outside files/, overlays/, hd/ and music/ (ignored)	 は files/、overlays/、hd/、music/ の外にあります (無視)
 Port features and notifications	移植版の機能と通知
 Swap the screens	画面を入れ替える
 Stacked (DS)	上下 (DS)
@@ -403,6 +402,12 @@ Erase the quick save in slot %d? This cannot be undone. The game's own save is n
 Quick saves	クイックセーブ
 Quick save	クイックセーブ
 Quick load	クイックロード
+All aboard!	しゅっぱつします！
+Arriving at the station	えきにつきます
+Your game is being saved before the train leaves.	でんしゃが出る前にゲームを保存しています。
+The train could not leave. Your game goes on here.	でんしゃは出られませんでした。ゲームはここで続きます。
+Who comes with you?	だれといっしょに行く？
+They play at the level of your team there, and go home when you take the train back.	あちらのチームと同じレベルで出て、かえりのでんしゃでもどります。
 Entering the world	ワールドに入っています
 Your online save is loading: you will be where you last saved.	オンラインのセーブデータを読み込んでいます。最後にセーブしたところから再開します。
 A friend is online.	フレンドがオンラインになりました。
@@ -764,7 +769,9 @@ Your challenge is waiting for an answer.	試合の申し込みは返事待ちで
 %s refused your challenge	%sに試合を断られました
 %s is no longer online	%sはもうオンラインではありません
 %s is not available right now	%sは今は試合できません
+%s does not have eleven players yet	%sのチームはまだ11人いません
 %s cannot play this match with their game	%sのゲームではこの試合はできません
+Your team needs eleven players to play a match	試合をするには、チームに11人の選手が必要です
 %s did not answer	%sから返事がありませんでした
 Match against %s: here we go!	%sとの試合が始まります！
 Match against %s	%sとの試合
@@ -1306,10 +1313,22 @@ Second window	別ウィンドウ
 Opens the top screen in a separate window you can move to another monitor; closing it goes back to one window.	上画面を別ウィンドウで開き、ほかのモニターへ移動できます。とじると1つのウィンドウに戻ります。
 Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. Unlimited: as many pictures as your PC makes, which works harder. 30 at most: for tools such as Lossless Scaling.	なめらか:3Dは1秒に30回ではなく、画面に合わせて動きます(60、120、144 Hz)。できるだけ多く:PCが作れるだけの画像を表示し、PCの負荷が増えます。最大30:Lossless Scalingなどのツール用です。
 Unlimited	できるだけ多く
+Orders	オーダー
+Path	描く
+Match with the buttons	ボタンでの試合
+New: our player is picked and stops by himself, a white arrow shows who gets the pass, and L stops the match to draw the runs. Before: the older way.	新方式：操作する選手は自動で選ばれ、スティックを離すと止まります。マークがパスの相手を示し、Lで試合を止めて動きを描けます。変更前：これまでの方式です。
+New (trial)	新方式（試験）
 Your save could not be written: the disk may be full. Make room and keep the game open, it tries again by itself.	セーブを書き込めませんでした。ディスクがいっぱいかもしれません。空きを作り、ゲームを開いたままにしてください。自動で再試行します。
 Your save is written now.	セーブを書き込みました。
 Close the game? Your last save could not be written: it will be lost.	ゲームを終了しますか? 最後のセーブは書き込めなかったため、失われます。
 Go back to the title screen? Your last save could not be written: it will be lost.	タイトル画面に戻りますか? 最後のセーブは書き込めなかったため、失われます。
+Theme	テーマ
+The look of the game's menu, of its Players page and of this menu. DS original: the console's own screens. Orange: their colours and their letters on large pages. White: light pages with cards. The other screens stay the game's.	ゲームのメニュー、「プレイヤー」画面、このメニューの見た目です。DSオリジナル：本体の画面のまま。オレンジ：DSの色と文字を大きな画面に。ホワイト：カードを並べた画面。ほかの画面はゲームのままです。
+Orange	オレンジ
+White	ホワイト
+ is not in the mod	 はMODの中にありません
+ is larger than 16 MiB	 は16 MiBを超えています
+ is outside files/, data/, overlays/, hd/ and music/ (ignored)	 は files/、data/、overlays/、hd/、music/ の外にあります (無視)
 Time of day	じかんたい
 Outdoors and in the matches, from 3D resolution ×2 on. Seen once this menu is closed.	外と試合で使えます。3D解像度×2から。このメニューを閉じると見えます。
 Your PC's clock	PCのじこく

@@ -40,6 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hd_text  # noqa: E402  (the game's one-byte letters)
 import mod as modtool  # noqa: E402
 from ntr import bps  # noqa: E402
+from ntr import letters as added_letters  # noqa: E402
 from ntr.games import game_of_rom, language, localize, mod_games  # noqa: E402
 
 LOGIC = "data_iz/logic/fr"
@@ -76,6 +77,14 @@ def letters() -> tuple[dict[int, str], dict[str, int]]:
     return one, {ch: code for code, ch in one.items()}
 
 
+def own_letters(text: str) -> bytes | None:
+    """A text of a data.json in the cartridge's own letters, as the game itself writes it; None if it lacks one."""
+    _, back = letters()
+    if any(ord(ch) >= 0x80 and ch not in back for ch in text):
+        return None
+    return bytes(ord(ch) if ord(ch) < 0x80 else back[ch] for ch in text)
+
+
 def decode(b: bytes) -> str:
     one, _ = letters()
     b = b.split(b"\0")[0]
@@ -87,7 +96,7 @@ def decode(b: bytes) -> str:
         elif 0xA1 <= c <= 0xDF and c in one:
             out += one[c]
         elif i + 1 < len(b):  # two bytes: Shift-JIS
-            out += bytes(b[i:i + 2]).decode("cp932", "replace")
+            out += added_letters.CHARS.get(c << 8 | b[i + 1]) or bytes(b[i:i + 2]).decode("cp932", "replace")
             i += 1
         i += 1
     return out

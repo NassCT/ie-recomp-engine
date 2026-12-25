@@ -149,10 +149,12 @@ IE_MOD_EXPORT int ie_mod_init(const IeModApi* a, IeMod* mod) {
 Hooks run on the game's thread, inside its code: keep them short, and do not keep `IeHookCall` or `IeCpu`
 pointers after the hook returns.
 
-## The example mods (`examples/native-mods`)
+## The sample mods (`tools/tests/native_mods/samples`)
+
+Code to read and what the tests run. They are in no kit and are not offered to players.
 
 ```sh
-cmake -S examples/native-mods -B build/native-mods && cmake --build build/native-mods
+cmake -S tools/tests/native_mods/samples -B build/native-mods && cmake --build build/native-mods
 # -> build/native-mods/mods/<mod>/ : copy them into the game's mods/ folder, enable them in the launcher
 ```
 

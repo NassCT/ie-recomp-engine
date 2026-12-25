@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """IE2's HD text mod: the game's letters drawn again at the window's resolution (roadmap 3.5).
 
-  python3 tools/hd_text.py build/ie2fr.pak            # writes config/ie2fr/mods/TexteHD (MOD_IDS)
-  python3 tools/hd_text.py retail.nds --out <folder>
-  python3 tools/hd_text.py --text-only --game ie2en    # only mod.ini and settings.json again
+  python3 tools/hd_text.py build/ie2fr.pak --out mods/TexteHD
+  python3 tools/hd_text.py --text-only --game ie2en --out mods/TexteHD-en   # only mod.ini and settings.json again
+
+An example of a font mod for modders: no kit brings it any more (it came with IE2 up to 0.1.64).
 
 The HD text engine (runtime/src/text_hd.cpp) draws each letter of the game's fonts with a
 TrueType font of a mod, fitted into the game's letter (docs/modding/MODS.md, "HD text"). The mod
@@ -14,9 +15,8 @@ characters from their codes: ASCII; IE2's own one-byte letters, A1-DF (config/ie
 their plain form, kana kept: a letter the TrueType font does not have stays as the game draws it).
 
 The mod holds no game data: its fonts.json is a list of Unicode characters, its fonts are under
-the SIL Open Font License (Atkinson Hyperlegible, Rubik), with their licences. tools/release.py
-puts it in the package as mods/TexteHD (the launcher turns it on the first time it sees it; the
-player picks the font in the pause menu's Mods page).
+the SIL Open Font License (Atkinson Hyperlegible, Rubik), with their licences (tools/fonts/). The
+player picks the font in the pause menu's Mods page.
 
 What the mod does by default: nothing visible. Its "hd_font" option starts on "default", « the
 game's letters », which loads no TrueType font (runtime/src/mods.cpp, mods_apply_settings): the
@@ -24,13 +24,9 @@ text stays exactly as the DS draws it, pixels included. Only a font picked in th
 (Atkinson Hyperlegible or Rubik) redraws the text, with that font's letters (owner's choice: the
 game's font is not replaced by default). The name and description say so.
 
-The folder name, TexteHD (TexteHD-en for the European cartridges, MOD_IDS), is the mod's id
-(launcher: enabled list, "comes with the game"; regress.py cases) and the key of the player's choices in <stem>.ini ("TexteHD / hd_font"): keep
-it. Engines before 0.1.32 keyed them by the [mod] name ("Texte HD / hd_font"); the runtime still
-reads those and moves them under the id, for the current name and every name in FORMER_NAMES.
-When the name changes, add the old one there. The ids differ from game to game because the
-launcher puts the mods of every game of the kit in one mods/ folder (shared by all versions):
-tools/release.py refuses two games with a mod of the same id.
+The folder's name is the mod's id, the key of the player's choices in <stem>.ini ("TexteHD / hd_font").
+Engines before 0.1.32 keyed them by the [mod] name ("Texte HD / hd_font"); the runtime still reads those
+and moves them under the id, for the current name and every name in FORMER_NAMES.
 """
 
 import argparse
@@ -48,19 +44,11 @@ from ntr.games import catalog, mod_games  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 FONTS = ("FONT8", "FONT12", "FONT12T")  # RUBI8 (furigana) has two glyphs in IE2: nothing to draw
 # (id, name, file, licence): the choices of the mod's "Police du texte (HD)" option. The fonts
-# and their licences are kept in the mod itself (read before it is written again).
-FONTS_DIR = ROOT / "config" / "ie2fr" / "mods" / "TexteHD" / "hd"
+# and their licences are in tools/fonts/.
+FONTS_DIR = ROOT / "tools" / "fonts"
 TTF = [("atkinson-hyperlegible", "Atkinson Hyperlegible", FONTS_DIR / "AtkinsonHyperlegible-Regular.ttf",
         FONTS_DIR / "OFL-atkinson-hyperlegible.txt"),
        ("rubik", "Rubik", FONTS_DIR / "Rubik-Regular.ttf", FONTS_DIR / "OFL-rubik.txt")]
-
-
-# The mod's id (its folder) for each game: unique across the kit's games.
-MOD_IDS = {"ie2fr": "TexteHD", "ie2en": "TexteHD-en", "ie2it": "TexteHD-it", "ie2es": "TexteHD-es"}
-
-
-def mod_id(game: str) -> str:
-    return MOD_IDS.get(game, f"TexteHD-{game}")
 
 
 # Names the mod had before, in every language (mod.ini former_names): a choice stored under one
@@ -203,11 +191,11 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("image", type=Path, nargs="?", help="the game data package (ie2firestorm.pak, build/ie2fr.pak) or the dump")
     ap.add_argument("--game", default="ie2fr")
-    ap.add_argument("--out", type=Path, help="the mod's folder (default config/<game>/mods/<MOD_IDS[game]>)")
+    ap.add_argument("--out", type=Path, required=True, help="the mod's folder")
     ap.add_argument("--text-only", action="store_true",
                     help="write only mod.ini and settings.json into the existing mod (no game needed)")
     args = ap.parse_args()
-    out = args.out or ROOT / "config" / args.game / "mods" / mod_id(args.game)
+    out = args.out
     if args.text_only:
         if not (out / "hd" / "fonts.json").is_file():
             sys.exit(f"error: {out} has no hd/fonts.json: make the mod from the game first")

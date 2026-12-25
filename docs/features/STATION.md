@@ -1,0 +1,88 @@
+# The station: from one game to the other
+
+A first try, **off by default**: a character in front of the station of Inazuma Eleven 1 and 2 takes the player to the
+other game, without the launcher. Only the trip: no item or level goes from one save to the other, and no player
+either, unless the guest below is turned on.
+
+`[game] station = true` in the settings file of the game one leaves from (or `NTR_STATION=1`). The game the train opens
+has its train too, to come back, whatever its own setting. Nothing in the pause menu.
+
+## What the player sees
+
+- The character is on the station's square (`mr02b07`, the same map in both games), only when the other game is beside
+  this one and has a save.
+- The station of the other save is still closed: he says so. Open: he asks, saves the game by the game's own routine,
+  and the other game opens in the world, behind a card.
+- The player arrives at the station. A save made where the travel map cannot be opened (a room, a dungeon), or one that
+  starts with a scene of the story, opens where it was saved: the story is never skipped.
+
+## The pieces
+
+| File | What |
+|---|---|
+| `runtime/src/station_script.cpp`, `ntr/station.h` | without the engine: is the station open in a save, the character and his texts added to a chapter's script, the packs, LZ10 |
+| `runtime/src/station.cpp` | the other game and its save, the hooks, the files put in place |
+| `runtime/src/station_guest.cpp`, `ntr/station_guest.h` | without the engine: the guest put in a save's image and taken out of it |
+| `runtime/src/host.cpp` (`tick_ride`, `ride_away`) | the save, the card, the two processes |
+| `tools/event_script.py` | the same writing as a tool, for mods ([`WORLD.md`](../modding/WORLD.md)) |
+
+Nothing of the game is in the repository: the scripts are read from the player's cartridge, changed in memory.
+
+**Is it open?** The places of the travel map are in the save, 12 entries of 8 bytes a region, from 0xA4 of the place's
+block (0x4ABC in IE1, 0x4CC8 in IE2, whose Tokyo is region 1): order, number, two zeros, the chapter's script. The
+station is number 6.
+
+**The « yes »** is a line for the game's debug log (`0x3070`) whose number is ours: the event hook sees it.
+
+**Arriving.** The save is put in the game's variables as for an online start ([`IE1-ONLINE-BOOT.md`](../online/IE1-ONLINE-BOOT.md)).
+Once the world is calm, the engine does what the travel map does when a place is touched: the next map, the place's
+number (region × 12 + number), the chapter's script, then the field's scene again. The save on disk does not change
+until the player saves.
+
+**Two processes.** The first game stays, without a window, starts the other one and waits. A game that ends with code 76
+took the train back, 75 asks to be started again, any other code ends both. The launcher follows one process, as before.
+
+## The guest
+
+A second option, off by default: `[game] station_guest = true` with the train on (or `NTR_STATION_GUEST=1`). Before the
+train leaves, a card asks who comes along: one player of this game, or nobody.
+
+- He plays at the level of the other team, with the techniques he learns by levelling up. Players of the other game's
+  story, and those it already has, are not offered. In the other team he sits on the bench when a place is free, else in
+  the reserve.
+- **The save on disk never holds him.** He is put in its image when it is read and taken out of every image before it
+  is written; whoever he stood in for comes back. He is kept beside it, in `<save>.sav.guest`. The first time, the save is
+  copied to `<save>.sav.before-guest`.
+- He goes home when the player takes the train back. His progress there is lost.
+- A player with two forms (Shawn Froste) needs the record of his other form too (`guest_players` in the save), or the
+  game shows him at level 0.
+
+Seen in the game (French IE1 and Firestorm, Linux): Shawn in IE1's eleven, a match and his Dribble rafale; the return,
+after which nothing of him is left in the save; Jim Wraith taken to IE2, up to the arrival. 20 pairs of saves: in, then
+out, gives the same bytes.
+
+Still to do before it is offered to players: a review by someone who did not write it, its own automatic test, a match in
+IE2 with a guest, quick saves with a guest, Windows, Blizzard and the other languages.
+
+## Limits
+
+- European IE1 (four languages) and French IE2 (both versions). The other IE2 cartridges have no known addresses for
+  the direct start. Not online, not on Android.
+- With both versions of IE2 beside IE1, the one with the latest save is taken (or the one the player came from).
+- Checked in the game with French IE1 and Firestorm only: both ways, there and back, 22 saves of all chapters; once
+  there and back with the Windows games under Wine, not on a real Windows PC.
+- Quick saves hold the changed scripts: with the train on, or once the other station opens, the slots are not those made
+  before. They come back with the option off. Loading one, or a rewind, during a trip cancels it.
+- The first game's process, without a window, is what the launcher follows. Ended by force (Task Manager), it leaves the
+  other game running.
+- The other game's save is the one its settings name (`[game] save`).
+- A character added to a map shows when the map is entered: not in a save made on the square itself, until one leaves
+  it and comes back.
+
+## IE3
+
+Read in its files, nothing written. The event scripts have nearly the same format, the square is the same map, and
+place *n* of the travel map is a bit of the save: the station is place 27. Missing: a direct start in the world, the hook for
+the « yes », saving then handing over to another program (IE3 is another engine, which the launcher starts in its own
+way). And its station is closed in the 117 story saves used for the tests (chapters 5 to 11): the chapters' scripts
+open it in the last of their steps, so probably once the story is over (not checked).

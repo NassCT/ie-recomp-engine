@@ -253,12 +253,13 @@ int main(int argc, char** argv) {
           "Right from Restart moves to Quit in sidebar so B resumes");
 
     // 9. Controls page (with Nintendo DS visual diagram): LB x2 from Mods -> Controls;
-    //    Down from Button icons -> Device -> Play with the buttons -> DS diagram callout badge; A starts capture,
+    //    Down from Button icons -> Device -> Play with the buttons -> Match with the buttons -> DS diagram callout badge; A starts capture,
     //    Escape cancels, Left reaches Controls tab from left-column badge, B resumes.
     h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // General
     h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Controls (focus on Button icons -> Auto)
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // Device to set up
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // Play with the buttons
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // Match with the buttons
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // DS diagram callout badge (L or R)
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);          // start binding capture on focused DS button
     check(ntr::ui::capturing(), "A on DS diagram callout badge enters binding capture");
@@ -295,7 +296,7 @@ int main(int argc, char** argv) {
     check(row && GImGui->NavId == row, "X leaves the cursor on its row");
 
     // 12. The button given to a binding does nothing else: A does not ask again, B does not go back, X keeps the cursor.
-    for (int i = 0; i < 3; i++) h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // a badge of the DS diagram
+    for (int i = 0; i < 4; i++) h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // a badge of the DS diagram
     const ImGuiID badge = GImGui->NavId;
     for (SDL_GamepadButton given : {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST}) {
         h.tap(SDL_GAMEPAD_BUTTON_SOUTH);

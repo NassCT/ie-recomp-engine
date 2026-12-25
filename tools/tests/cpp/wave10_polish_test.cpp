@@ -35,6 +35,12 @@
 #include "touch_pad.h"
 #include "widescreen.h"
 
+// The train between the games (station.h): nobody comes along here.
+namespace ntr {
+void station_guest_board(std::vector<uint8_t>& , const std::string&) {}
+std::vector<uint8_t> station_guest_saved(const std::vector<uint8_t>& image) { return image; }
+}  // namespace ntr
+
 namespace ntr {
 
 // --- Minimal runtime stubs for standalone gpu3d + arm7_card + common testing ----------------

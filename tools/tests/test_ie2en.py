@@ -70,7 +70,6 @@ class Ie2enConfigTest(unittest.TestCase):
         self.assertEqual(localize("data_iz/logic/fr/item.dat", "en"), "data_iz/logic/en/item.dat")
         self.assertEqual(localize("data_iz/font/FONT12.NFTR", "en"), "data_iz/font/FONT12.NFTR")
         self.assertEqual(mod_games("ie2en"), "BEEP, BEBP")
-        self.assertIn("game = BEEP, BEBP", (CONFIG / "mods" / "TexteHD-en" / "mod.ini").read_text(encoding="utf-8"))
 
     def test_code_variants(self):
         rows = [line.split("\t") for line in (CONFIG / "code_variants.tsv").read_text(encoding="utf-8").splitlines()

@@ -51,7 +51,7 @@ juego en tu ordenador.
 
 Solo se aceptan estos 13 volcados sin modificar. Cada cartucho europeo contiene un único idioma: los cartuchos españoles
 se juegan en español (las dos ediciones de *Inazuma Eleven 2*, *Tormenta de Fuego* y *Ventisca Eterna*, comparten un
-solo ejecutable e incluyen el mod `TexteHD-es`). El cartucho japonés de 2008 (`YEEJ`, NitroSDK 4.2, 68 overlays) se
+solo ejecutable). El cartucho japonés de 2008 (`YEEJ`, NitroSDK 4.2, 68 overlays) se
 mantiene etiquetado como **Vista previa** a la espera de una partida completa ([`OVERLAYS-IE1.md`](../OVERLAYS-IE1.md)).
 
 ## Qué añade el port
@@ -60,7 +60,7 @@ mantiene etiquetado como **Vista previa** a la espera de una partida completa ([
 - **Pantallas y pantalla panorámica:** cuatro disposiciones de pantallas (apiladas, lado a lado, pantalla única, híbrido), una **segunda ventana independiente** opcional para la pantalla inferior y un único ajuste «**Pantalla panorámica**» (Automático por defecto, 16:10, 16:9, 21:9 o Desactivado) que amplía el 3D, `BOX_TEST` GX y el recorte de personajes 3D.
 - **Comodidad:** 6 guardados rápidos, rebobinado, avance rápido y A automático.
 - **Controles e interfaz en 6 idiomas:** teclado, ratón en la pantalla táctil y mandos (cursor de lápiz táctil en el stick derecho para jugar los partidos solo con mando), todo reasignable desde un **esquema interactivo de la Nintendo DS** en la página Controles; menú de pausa en **6 idiomas**: inglés (predeterminado), francés, italiano, japonés, español y alemán.
-- **Logros, Discord y Android v1:** logros locales por partida guardada en 6 idiomas con puente **Recomp Achievements** (`RL_SESSION`) para RecompLauncher, presencia de Discord (siempre activa, con ubicaciones y marcadores en directo en IE1 e IE2), mods en parches BPS (`TexteHD-es` incluido) y aplicación anfitriona única **Android v1** (`io.github.nassct.ierecomp`) en 6 idiomas con módulos `.iemod` y copias de seguridad `.zip` mediante SAF ([`ANDROID.md`](../development/ANDROID.md)).
+- **Logros, Discord y Android v1:** logros locales por partida guardada en 6 idiomas con puente **Recomp Achievements** (`RL_SESSION`) para RecompLauncher, presencia de Discord (siempre activa, con ubicaciones y marcadores en directo en IE1 e IE2), mods en parches BPS y aplicación anfitriona única **Android v1** (`io.github.nassct.ierecomp`) en 6 idiomas con módulos `.iemod` y copias de seguridad `.zip` mediante SAF ([`ANDROID.md`](../development/ANDROID.md)).
 
 > [!NOTE]
 > **Límites.** El 3D se renderiza en la CPU por franjas horizontales de 16 filas (de 1 a 4 hilos automáticamente, hasta 16 con `NTR_3D_THREADS`) y su coste crece con el cuadrado de la escala: a partir de ×6 hace falta un procesador potente. El suavizado de bordes (SMAA) requiere `SDL_GPU` (Vulkan, Direct3D 12 o Metal mediante MSL 2.3). La pantalla panorámica amplía el 3D del motor A, `BOX_TEST` GX y `Sprite3D_IsOnScreen` en todos los cartuchos: el 2D permanece en 4:3 en el centro y los objetos descartados en otras partes del código ARM pueden seguir apareciendo en los bordes. Detalles (en inglés): [`GRAPHICS.md`](../graphics/GRAPHICS.md).

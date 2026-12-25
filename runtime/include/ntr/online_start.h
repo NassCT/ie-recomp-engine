@@ -34,7 +34,7 @@ struct OnlineStartAddresses {
     uint32_t characters_reset_fn = 0, objects_reset_fn = 0, field_reset_fn = 0;
     uint32_t match_setup_fn = 0, match_team_fn = 0;
     uint32_t text_fn = 0, team_name_fn = 0;
-    uint32_t find_value_fn = 0, events_reset_fn = 0, events_start_fn = 0;
+    uint32_t find_value_fn = 0, events_reset_fn = 0, events_start_fn = 0, scene_set_fn = 0, next_map_fn = 0;
     uint32_t wait_vblank_fn = 0;
     // Data.
     uint32_t app_addr = 0, fade_addr = 0, manager_addr = 0, slot_addr = 0, save_data_addr = 0;
@@ -51,6 +51,8 @@ struct OnlineStartAddresses {
 OnlineStartAddresses online_start_addresses(Cartridge cartridge) noexcept;
 
 inline constexpr uint32_t kFieldPlaceFromSave = 8;
+inline constexpr uint32_t kSceneField = 130;            // the top screen's scene while the player walks
+inline constexpr uint32_t kFieldPlaceTravelTo = 1;     // in the FieldPlace: the place the travel map goes to
 inline constexpr uint32_t kFieldMenuSaveItem = 6;      // in both games
 inline constexpr uint32_t kSaveBlockOffset = 0x40;     // the state in the 64 KiB image, after the header
 inline constexpr uint32_t kSaveBlockSize = 0xFFC0;

@@ -1,6 +1,7 @@
 // The native 3D renderer: compute passes on SDL's GPU API.
 //   raster  : the DS polygon list, pixel by pixel in submission order (raster.comp.hlsl)
 //   corners : with soft shadows (off), four passes between the opaque triangles and the rest (corners.comp.hlsl)
+//   sky     : with the hour or the weather, passes over the finished scene, before what is drawn flat over it (sky.comp.hlsl)
 //   post    : edge marking, anti-aliasing, fog (post.comp.hlsl); one picture per 3D frame
 //   compose : that picture between the 2D layers of the screen (compose.comp.hlsl); every frame
 // Nothing is submitted before a picture is asked for: a frame that is never shown costs nothing.
@@ -32,6 +33,12 @@ struct CornersParams {
     uint32_t size[4], sizes[4];
     float across[4], up[4], away[4], base[4], distance[4], view[4];
 };
+struct SkyParams {
+    uint32_t size[4], sizes[4], turn[4], depths[4];
+    float rest[Gpu3dScene::Sky::kParams];
+};
+constexpr uint32_t kSkyPattern = 65536, kSkyTracks = 262144, kSkyField = 1024 * 8;  // words of what is given to it
+constexpr uint32_t kSkyWork = 4104;  // words of its work buffer before the light
 struct PostParams {
     uint32_t size[4], fog[4], edge[8], table[32];
 };
@@ -44,10 +51,10 @@ public:
     explicit Native(SDL_GPUDevice* device) : device_(device) {}
     ~Native() override {
         SDL_WaitForGPUIdle(device_);
-        for (SDL_GPUComputePipeline* p : {raster_, corners_, post_, compose_}) {
+        for (SDL_GPUComputePipeline* p : {raster_, corners_, sky_, post_, compose_}) {
             if (p) SDL_ReleaseGPUComputePipeline(device_, p);
         }
-        for (Buffer* b : {&heap_, &scene_buffer_, &raster_buffer_, &cells_, &layer_buffer_}) release(*b);
+        for (Buffer* b : {&heap_, &scene_buffer_, &raster_buffer_, &cells_, &sky_given_, &sky_work_, &layer_buffer_}) release(*b);
         for (Slot& s : slots_) release(s.picture);
         for (Screen& s : screens_) {
             if (s.texture) SDL_ReleaseGPUTexture(device_, s.texture);
@@ -81,6 +88,7 @@ public:
         if (broken_ || slot < 0 || slot >= kSlots) return false;
         stats_.scenes++;
         if (raster_bytes(s) > kMaxBufferBytes) s.corners.opaque = 0;  // the largest sizes: without the soft shadows
+        if (raster_bytes(s) > kMaxBufferBytes) s.sky.scene = 0;
         if (raster_bytes(s) > kMaxBufferBytes) return fail("a 3D frame too large");
         if (s.pixels.empty() && !place_textures(slot, s)) return false;
         slots_[slot].scene = std::move(s);
@@ -152,6 +160,15 @@ public:
         });
     }
 
+    bool draws_sky() override {
+        if (!sky_ && !sky_refused_) {
+            sky_ = pipeline(kGpu3dSkyShader, 2, 2, 0);
+            sky_refused_ = !sky_;
+            if (sky_refused_) NTR_LOG("[3d] no hour nor weather by the graphics card (%s)\n", SDL_GetError());
+        }
+        return sky_ != nullptr;
+    }
+
     uint64_t draw_timed(Gpu3dScene&& s) override {
         if (!scene(2, std::move(s))) return 0;
         SDL_WaitForGPUIdle(device_);
@@ -166,7 +183,7 @@ public:
 
     Gpu3dNativeStats stats() const override {
         Gpu3dNativeStats s = stats_;
-        s.gpu_bytes = heap_.bytes + scene_buffer_.bytes + raster_buffer_.bytes + cells_.bytes + layer_buffer_.bytes;
+        s.gpu_bytes = heap_.bytes + scene_buffer_.bytes + raster_buffer_.bytes + cells_.bytes + sky_given_.bytes + sky_work_.bytes + layer_buffer_.bytes;
         for (const Slot& slot : slots_) s.gpu_bytes += slot.picture.bytes;
         for (const Screen& screen : screens_) s.gpu_bytes += size_t(screen.width) * screen.height * 4;
         return s;
@@ -202,8 +219,8 @@ private:
         bool cycle;  // the buffer's old contents may be dropped
     };
 
-    // With soft shadows, one word more a pixel (gpu3d.hlsli).
-    static size_t raster_bytes(const Gpu3dScene& s) { return size_t(s.width) * s.height * (kRasterBytes + (s.corners.opaque ? 4 : 0)); }
+    // With soft shadows or the sky, one word more a pixel (gpu3d.hlsli).
+    static size_t raster_bytes(const Gpu3dScene& s) { return size_t(s.width) * s.height * (kRasterBytes + (s.corners.opaque || s.sky.scene ? 4 : 0)); }
 
     bool fail(const char* what) {
         if (!broken_) NTR_LOG("[3d] graphics card renderer stopped: %s (%s)\n", what, SDL_GetError());
@@ -390,6 +407,39 @@ private:
         SDL_EndGPUComputePass(pass);
     }
 
+    // The hour and the weather: from the finished picture of the scene, the colors of the raster buffer.
+    void draw_sky(SDL_GPUCommandBuffer* cmd, const Gpu3dScene& s, SDL_GPUBuffer* picture) {
+        const Gpu3dScene::Sky& sky = s.sky;
+        const bool match = sky.flags & 2, field = sky.flags & 4, glows = sky.flags & 8;
+        SkyParams p = {{uint32_t(s.width), uint32_t(s.height), s.clear_depth, uint32_t(s.scale)}, {sky.cells_x, sky.cells_y, 0, sky.flags}, {}, {}, {}};
+        std::copy_n(sky.depths, 4, p.depths), std::copy_n(sky.params, Gpu3dScene::Sky::kParams, p.rest);
+        SDL_GPUBuffer* const from[2] = {sky_given_.buffer, picture};
+        const auto run = [&](uint32_t which, uint32_t a, uint32_t b, uint32_t c, uint32_t d, int w, int h) {
+            p.sizes[2] = which, p.turn[0] = a, p.turn[1] = b, p.turn[2] = c, p.turn[3] = d;
+            dispatch(cmd, sky_, from, 2, raster_buffer_.buffer, sky_work_.buffer, nullptr, &p, sizeof p, w, h);
+        };
+        const int cells_x = int(sky.cells_x), cells_y = int(sky.cells_y);
+        if (!field) {
+            const uint32_t across = match ? uint32_t(cells_x + 10) / 12 : 1, down = match ? uint32_t(cells_y + 10) / 12 : 1;
+            run(0, across, down, 0, 0, int(across), int(down));
+            if (match) run(1, across, down, 0, 0, int(across), int(down));
+        }
+        if (glows) {
+            run(2, 0, 0, 0, 0, cells_x, cells_y);
+            const auto blur = [&](uint32_t first, uint32_t to, std::initializer_list<uint32_t> reaches) {
+                for (const uint32_t reach : reaches) {
+                    run(3, first, 1, reach, 0, cells_x, cells_y);
+                    run(3, 1, to, reach, 1, cells_x, cells_y);
+                    first = to;
+                }
+            };
+            blur(0, 2, {2, 2}), blur(0, 3, {13, 13, 9});
+        }
+        run(4, 0, 0, 0, 0, s.width, s.height);
+        if (sky.falling) run(5, sky.flakes, sky.falling, 0, 0, 64, int(sky.falling + 63) / 64);
+        run(6, 0, 0, 0, 0, s.width, s.height);
+    }
+
     // Draws the slot's scene into its picture.
     bool draw(Slot& slot) {
         if (!slot.due) return true;
@@ -406,6 +456,14 @@ private:
         const Gpu3dScene::Corners& c = s.corners;
         // The pipeline is made when the shadows are first asked for: a driver that refuses it loses nothing else.
         const bool lit = s.pixels.empty() && c.opaque && corners_ready() && fit(cells_, size_t(c.cells_x) * c.cells_y * 24, kBoth);
+        const Gpu3dScene::Sky& sky = s.sky;
+        bool skies = s.pixels.empty() && sky.scene && draws_sky();
+        if (skies) {
+            const bool kept = sky_given_.buffer != nullptr;
+            skies = fit(sky_given_, size_t(kSkyPattern + kSkyTracks + kSkyField) * 4, SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ) &&
+                    fit(sky_work_, (kSkyWork + size_t(sky.cells_x) * sky.cells_y * 12 + pixels) * 4, kBoth);
+            if (!kept) sky_pattern_there_ = false;
+        }
         SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device_);
         if (!cmd) return fail("no command buffer");
         if (!s.pixels.empty()) {
@@ -415,9 +473,14 @@ private:
                 return fail("upload");
             }
         } else {
-            const Upload up[2] = {{new_texels_.data(), new_texels_.size() * 4, heap_.buffer, size_t(new_texels_at_) * 4, false},
-                                  {s.words.data(), s.words.size() * 4, scene_buffer_.buffer, 0, true}};
-            if (!send(cmd, up, 2)) {
+            const bool pattern = skies && !sky_pattern_there_;
+            const Upload up[5] = {{new_texels_.data(), new_texels_.size() * 4, heap_.buffer, size_t(new_texels_at_) * 4, false},
+                                  {s.words.data(), s.words.size() * 4, scene_buffer_.buffer, 0, true},
+                                  {sky.pattern, pattern ? size_t(kSkyPattern) * 4 : 0, sky_given_.buffer, 0, false},
+                                  {sky.tracks.data(), sky.tracks.size() * 4, sky_given_.buffer, size_t(kSkyPattern) * 4, false},
+                                  {sky.field.data(), std::min<size_t>(sky.field.size(), kSkyField) * 4, sky_given_.buffer, size_t(kSkyPattern + kSkyTracks) * 4, false}};
+            sky_pattern_there_ |= pattern;
+            if (!send(cmd, up, skies ? 5 : 2)) {
                 SDL_CancelGPUCommandBuffer(cmd);
                 return fail("upload");
             }
@@ -426,7 +489,7 @@ private:
             RasterParams r = {{uint32_t(s.width), uint32_t(s.height), uint32_t(s.scale), s.tiles_x},
                               {s.lists_at * 4, s.tris_at * 4, s.disp3d, s.alpha_ref},
                               {s.clear_depth, s.clear_flags, s.clear_color, s.clear_alpha},
-                              {s.smooth ? 1u : 0u, 0, lit ? c.opaque : ~0u, 0},
+                              {s.smooth ? 1u : 0u, 0, lit ? c.opaque : skies ? sky.scene : ~0u, 0},
                               {}};
             std::copy(std::begin(s.toon), std::end(s.toon), r.toon);
             SDL_GPUBuffer* const from[2] = {scene_buffer_.buffer, heap_.buffer};
@@ -441,8 +504,8 @@ private:
                     dispatch(cmd, corners_, nullptr, 0, raster_buffer_.buffer, cells_.buffer, nullptr, &q, sizeof q,
                              cells ? int(c.cells_x) : s.width, cells ? int(c.cells_y) : s.height);
                 }
-                if (c.opaque < s.tris) {
-                    r.options[1] = c.opaque, r.options[2] = ~0u, r.options[3] = 1;
+                if (c.opaque < (skies ? sky.scene : s.tris)) {
+                    r.options[1] = c.opaque, r.options[2] = skies ? sky.scene : ~0u, r.options[3] = 1;
                     dispatch(cmd, raster_, from, 2, raster_buffer_.buffer, nullptr, nullptr, &r, sizeof r, s.width, s.height);
                 }
             }
@@ -453,7 +516,16 @@ private:
             std::copy(std::begin(s.edge), std::end(s.edge), p.edge);
             std::copy(std::begin(s.fog_table), std::end(s.fog_table), p.table);
             SDL_GPUBuffer* const drawn[1] = {raster_buffer_.buffer};
-            dispatch(cmd, post_, drawn, 1, slot.picture.buffer, nullptr, nullptr, &p, sizeof p, s.width, s.height);
+            const auto finish = [&] { dispatch(cmd, post_, drawn, 1, slot.picture.buffer, nullptr, nullptr, &p, sizeof p, s.width, s.height); };
+            finish();
+            if (skies) {
+                draw_sky(cmd, s, slot.picture.buffer);
+                if (sky.scene < s.tris) {
+                    r.options[1] = sky.scene, r.options[2] = ~0u, r.options[3] = 1;
+                    dispatch(cmd, raster_, from, 2, raster_buffer_.buffer, nullptr, nullptr, &r, sizeof r, s.width, s.height);
+                }
+                finish();
+            }
         }
         if (!submit(cmd)) return fail("a 3D frame was refused");
         slot.due = false;
@@ -561,8 +633,8 @@ private:
     }
 
     SDL_GPUDevice* device_;
-    SDL_GPUComputePipeline *raster_ = nullptr, *corners_ = nullptr, *post_ = nullptr, *compose_ = nullptr;
-    Buffer heap_, scene_buffer_, raster_buffer_, cells_, layer_buffer_;
+    SDL_GPUComputePipeline *raster_ = nullptr, *corners_ = nullptr, *sky_ = nullptr, *post_ = nullptr, *compose_ = nullptr;
+    Buffer heap_, scene_buffer_, raster_buffer_, cells_, sky_given_, sky_work_, layer_buffer_;
     Slot slots_[kSlots];
     Screen screens_[2];
     uint32_t tokens_[2] = {};
@@ -574,7 +646,7 @@ private:
     std::vector<uint32_t> new_texels_;  // not uploaded yet, for the heap from new_texels_at_ on
     uint32_t new_texels_at_ = 0;
     std::vector<uint32_t> places_;
-    bool corners_refused_ = false;
+    bool corners_refused_ = false, sky_refused_ = false, sky_pattern_there_ = false;
     bool broken_ = false, timing_ = false, probing_ = false;
     uint64_t probe_ns_ = 0, frame_ns_ = 0, generations_ = 0;
     uint64_t probe_gap_ = 32, next_probe_ = 30;  // in 3D frames drawn

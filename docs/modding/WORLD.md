@@ -98,3 +98,24 @@ IE1's player index gives its reward (item 137) when one leaves it with every lis
 
 Some of IE1's exits are 1 or 1.5 wide and far outside the map: nobody walks on them, a script uses them when one goes
 through the real door. That door is where one arrives when coming back from the other map (`doors()` in `world.py`).
+
+## Adding a character who talks
+
+`tools/event_script.py` writes the character, his lines and a yes or no question into the chapters' scripts, from a
+small JSON file, and makes the two files of a mod out of the player's own cartridge (`--help` has an example):
+
+```sh
+python3 tools/event_script.py add build/ie1.pak character.json my-mod
+python3 tools/event_script.py show build/ie1.pak 91090000
+```
+
+What it has to respect, all seen in the game:
+
+- A chapter's script has functions for both events, `4119` (the map is set up) and `4116` (one talks to somebody). Two
+  new functions go at its end, with numbers no other has, under 256: a script being run keeps a byte for each.
+- Byte 7 of a command is « wait until it is over ». The text of a question has 0 there: its answers show with it.
+- A command has a word of argument kinds for every eight arguments, then the arguments.
+- The index of the packs keeps the size of the largest entry (`0x1C`): the game takes that much memory to read one. IE2
+  has free lines at the end, all ones.
+- Some characters have no colours of their own outside their scene and show black (1752, the station's agent): 1754,
+  is the policeman (variant 40 is the engine's own agent of the station: take another number).

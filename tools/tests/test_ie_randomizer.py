@@ -194,6 +194,18 @@ class RandomizerTest(unittest.TestCase):
         t21 = next(t for t in self.after["teams"] if t["number"] == 21)
         self.assertEqual(t21["formation"], 2, "a team of 4 against 4 matches keeps its formation")
 
+    def test_formations_keep_positions(self):
+        doc = make_doc()
+        roles = {f["id"]: f["roles"] for f in doc["formations"]}
+        position = {p["uid"]: p["position"] for p in rz.field_players(doc)}
+        for n in range(30):
+            edits, _ = rz.randomize(doc, f"s{n}")
+            for e in edits.get("teams", []):
+                if "formation" in e:
+                    t = next(t for t in doc["teams"] if t["id"] == e["id"])
+                    self.assertGreaterEqual(rz.in_position(t, roles[e["formation"]], position),
+                                            rz.in_position(t, roles[t["formation"]], position) - 1)
+
     def test_shops(self):
         kinds = {i["id"]: i["kind"] for i in self.doc["items"]}
         for s, t in zip(self.doc["shops"], self.after["shops"]):

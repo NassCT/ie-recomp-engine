@@ -13,6 +13,9 @@
 //                        whole arm9.bin is the game's own program, and a mod with one is refused
 //   <either>.bps         a BPS patch over the original file (ntr/package.h), so a mod can ship
 //                        its changes without the game's data
+//   data.json            changes row by row, line by line, entry by entry inside the game's tables,
+//                        texts and packs, which add up with the other mods' (mod_data.h)
+//   data/                the files data.json names
 //   hd/fonts.json        TrueType fonts used to draw the game's letters above native
 //                        resolution (text_hd.cpp), grouped in font sets:
 //                        {"atkinson": {"name": "Atkinson", "fonts": {"FONT12": {"file":
@@ -69,10 +72,13 @@
 #include "game.h"
 #include "game_digest.h"
 #include "game_files.h"
+#include "game_text.h"
 #include "known_dumps.h"
+#include "mod_data.h"
 #include "mod_program.h"
 #include "mods_native.h"
 #include "runtime.h"
+#include "station.h"
 
 namespace ntr {
 
@@ -116,6 +122,7 @@ struct Mod {
     std::shared_ptr<ModPackage> package;
     std::vector<ModFile> files;
     std::vector<ModOverlay> overlays;
+    Json data;                     // data.json; null: none
     std::vector<uint8_t> program;  // the main program with its data changed (arm9.bin.bps); empty: the game's
     std::vector<std::string> errors, warnings;
     std::string version;  // from mod.ini, for the log
@@ -125,6 +132,7 @@ struct Mod {
     std::string name;      // [mod] name from mod.ini, else the folder
     ModKey key;            // keys its options: the folder, then the names they had before
     std::vector<ModSetting> settings;  // from settings.json
+    bool data_used = false;            // its data.json changed the game's files
     bool native = false;   // has a mod.json: a native mod (mods_native.h)
     NativeManifest manifest;
 };
@@ -448,6 +456,71 @@ void scan_program(Scan& s, const ModPackage::Entry& e, bool is_patch) {
     }
 }
 
+// The language folder of the game's data ("@" in data.json): that of its technique table, or of the interface.
+const std::string& data_language() {
+    static const std::string language = [] {
+        for (const NitroFile& f : game_files()) {
+            const std::string path = lower(f.path);
+            constexpr std::string_view before = "data_iz/logic/", after = "/command.dat";
+            if (path.size() > before.size() + after.size() && starts_with(path, before.data()) && has_suffix(path, after.data())) {
+                return path.substr(before.size(), path.size() - before.size() - after.size());
+            }
+        }
+        return std::string(game_version().ui_language);
+    }();
+    return language;
+}
+
+ModDataSource data_source(const Mod& mod) {
+    ModDataSource source;
+    source.language = data_language();
+    source.original = [](const std::string& path) -> std::optional<ModBytes> {
+        const NitroFile* f = game_file_find(path);
+        return f ? std::optional(game_file_original(*f)) : std::nullopt;
+    };
+    source.current = [](const std::string& path) -> std::optional<ModBytes> {
+        const NitroFile* f = game_file_find(path);
+        return f ? std::optional(game_file_current(f->id)) : std::nullopt;
+    };
+    source.mod_file = [package = mod.package](const std::string& path, ModBytes& out, std::string& error) {
+        const ModPackage::Entry* e = package->find(path);
+        if (!e || e->size > kMaxFileSize) {
+            error = path + (e ? L(" is larger than 256 MiB") : L(" is not in the mod"));
+            return false;
+        }
+        return package->read(*e, out, error);
+    };
+    source.encode = game_text_encode;
+    return source;
+}
+
+// data.json. The rows and entries are only looked at when the changes are put together (apply_data), or now with
+// `verify`, over the cartridge's files alone.
+void scan_data(Mod& mod, const ModPackage::Entry& e, bool verify, std::string& error) {
+    std::vector<uint8_t> bytes;
+    if (e.size > kModDataMaxSize) {
+        mod.errors.push_back(e.path + L(" is larger than 16 MiB"));
+        return;
+    }
+    if (!mod.package->read(e, bytes, error)) {
+        mod.errors.push_back(error);
+        return;
+    }
+    if (!json_parse(std::string(bytes.begin(), bytes.end()), mod.data, error)) {
+        mod.errors.push_back(e.path + ": " + error);
+        return;
+    }
+    if (mod.data.is_null()) mod.data = Json::object();
+    if (!verify) return;
+    ModDataSource source = data_source(mod);
+    source.current = source.original;
+    ModDataOwners owners;
+    std::map<std::string, ModBytes> out;
+    if (!mod_data_apply(mod.data, mod.folder, source, owners, out, mod.warnings, error)) {
+        mod.errors.push_back(e.path + ": " + error);
+    }
+}
+
 // Reads a mod; problems are collected in its errors and warnings. With `verify` (the
 // --check-mods report), every zipped file is inflated and every patch applied now; otherwise
 // that happens when the game reads them.
@@ -525,6 +598,8 @@ Mod scan_mod(const std::string& folder, const std::map<std::string, const NitroF
         }
     }
 
+    if (const ModPackage::Entry* e = pkg.find(kModDataFile)) scan_data(mod, *e, verify, error);
+
     Scan scan{mod, pkg, by_path, overlays, verify, error};
     std::map<std::string, std::string> replaced_by;  // replaced target (lower case) -> entry path
     for (const ModPackage::Entry& e : pkg.entries()) {
@@ -550,14 +625,16 @@ Mod scan_mod(const std::string& folder, const std::map<std::string, const NitroF
             if (!has_suffix(lpath, ".wav") || lpath.find('/', 6) != std::string::npos) {
                 mod.warnings.push_back(e.path + L(" is not a music/<track>.wav file (ignored)"));
             }
+        } else if (starts_with(lpath, "data/")) {
+            // the files data.json names
         } else if (starts_with(lpath, "native/") || starts_with(lpath, "src/")) {
             // a native mod's libraries and their sources (mod.json)
         } else if (lpath.find('/') != std::string::npos) {
-            mod.warnings.push_back(e.path + L(" is outside files/, overlays/, hd/ and music/ (ignored)"));
+            mod.warnings.push_back(e.path + L(" is outside files/, data/, overlays/, hd/ and music/ (ignored)"));
         }
         // Files beside mod.ini (readme, pictures) are not for the game.
     }
-    if (mod.files.empty() && mod.overlays.empty() && mod.program.empty() && !mod.hd && !mod.music && !mod.native && mod.errors.empty()) {
+    if (mod.files.empty() && mod.overlays.empty() && mod.program.empty() && mod.data.is_null() && !mod.hd && !mod.music && !mod.native && mod.errors.empty()) {
         mod.warnings.push_back(L("the mod changes nothing"));
     }
     return mod;
@@ -927,10 +1004,10 @@ uint64_t content_key(const ModFile& f, const ModPackage& package) {
 // the mods' folders or the dates of their files. Mods that only bring HD fonts, textures or
 // music do not count. Also notes the mods that change the game's files (g_changing).
 void start_fingerprint(const std::deque<Mod>& mods, const std::map<uint16_t, const ModFile*>& files,
-                       const std::map<size_t, const ModOverlay*>& overlays, const Mod* program) {
+                       const std::map<size_t, const ModOverlay*>& overlays, const Mod* program, uint64_t data) {
     std::vector<std::pair<const ModFile*, std::shared_ptr<ModPackage>>> winners;
     for (const Mod& mod : mods) {
-        bool changes = &mod == program;
+        bool changes = &mod == program || mod.data_used;
         for (const ModFile& f : mod.files) {
             const auto w = files.find(f.id);
             if (w == files.end() || w->second != &f) continue;
@@ -954,7 +1031,7 @@ void start_fingerprint(const std::deque<Mod>& mods, const std::map<uint16_t, con
         std::lock_guard lock(workers.mutex);
         prev = std::move(workers.fingerprint_thread);
         workers.fingerprint_thread = std::thread(
-            [winners = std::move(winners), images = std::move(images), program, promise, &stop = workers.stop] {
+            [winners = std::move(winners), images = std::move(images), program, data, promise, &stop = workers.stop] {
                 uint64_t fingerprint = kFnvOffset;
                 for (const auto& [f, package] : winners) {
                     if (stop.load(std::memory_order_acquire)) {
@@ -979,10 +1056,46 @@ void start_fingerprint(const std::deque<Mod>& mods, const std::map<uint16_t, con
                     fingerprint = fnv(fingerprint, "arm9", 4);
                     fingerprint = fnv(fingerprint, &crc, sizeof crc);
                 }
+                if (data) fingerprint = fnv(fingerprint, &data, sizeof data);
                 promise->set_value(fingerprint == 0 ? 1 : fingerprint);  // 0 means the game's own files
             });
     }
     if (prev.joinable()) prev.join();
+}
+
+// Puts the data.json of every mod in use together, in the order of the list, over the files as the whole files and
+// the patches left them. Returns what they wrote as a hash, 0 when nothing changed.
+uint64_t apply_data(bool& overrides_text) {
+    ModDataOwners owners;
+    std::map<std::string, uint64_t> written;  // path -> hash of its last version
+    for (Mod& mod : g_mods) {
+        if (!mod.errors.empty() || mod.data.is_null()) continue;
+        std::map<std::string, ModBytes> out;
+        std::vector<std::string> warnings;
+        std::string error;
+        if (!mod_data_apply(mod.data, mod.folder, data_source(mod), owners, out, warnings, error)) {
+            NTR_LOG("[mods] %s: error: %s: %s (its other files stay on)\n", mod.folder.c_str(), kModDataFile, error.c_str());
+            continue;
+        }
+        for (const std::string& w : warnings) NTR_LOG("[mods] %s: %s: %s\n", mod.folder.c_str(), kModDataFile, w.c_str());
+        for (auto& [path, bytes] : out) {
+            const NitroFile* f = game_file_find(path);
+            const std::string lpath = lower(f->path);
+            if (lpath == kEventIndex || lpath == kEvents) overrides_text = true;
+            written[lpath] = fnv(kFnvOffset, bytes.data(), bytes.size());
+            const ModBytes& kept = g_owned.emplace_back(std::move(bytes));
+            game_file_replace(f->id, uint32_t(kept.size()), [data = kept.data()] { return data; }, "mod:" + mod.folder);
+            mod.data_used = true;
+        }
+        NTR_LOG("[mods] %s: data.json changes %zu files\n", mod.folder.c_str(), out.size());
+    }
+    if (written.empty()) return 0;
+    uint64_t hash = kFnvOffset;
+    for (const auto& [path, content] : written) {
+        hash = fnv(hash, path.data(), path.size());
+        hash = fnv(hash, &content, sizeof content);
+    }
+    return hash ? hash : 1;
 }
 
 struct AppliedMods {
@@ -1005,7 +1118,7 @@ AppliedMods apply_mods() {
     const bool online = host_online_session();
     for (const std::string& folder : enabled) {
         Mod mod = scan(folder, game.by_path, game.overlays, false);
-        if (online && (!mod.files.empty() || !mod.overlays.empty() || !mod.program.empty())) {
+        if (online && (!mod.files.empty() || !mod.overlays.empty() || !mod.program.empty() || !mod.data.is_null())) {
             NTR_LOG("[mods] %s is off online (fair play): it changes the game's files\n", mod.folder.c_str());
             g_left_out.push_back(mod.name);
             continue;
@@ -1068,7 +1181,8 @@ AppliedMods apply_mods() {
             }
         }
     }
-    if (files.empty() && overlays.empty() && !g_program_mod) return applied;
+    const bool any_data = std::any_of(g_mods.begin(), g_mods.end(), [](const Mod& m) { return m.errors.empty() && !m.data.is_null(); });
+    if (files.empty() && overlays.empty() && !g_program_mod && !any_data) return applied;
     if (g_program_mod) NTR_LOG("[mods] the main program's data comes from %s\n", g_program_mod->folder.c_str());
 
     for (const auto& [id, f] : files) {
@@ -1106,6 +1220,7 @@ AppliedMods apply_mods() {
             if (!map_file(f.id, f.size, std::move(load), mod.folder)) break;
         }
     }
+    const uint64_t data = any_data ? apply_data(applied.overrides_text) : 0;
     if (!deferred.empty()) {
         // Build them all in the background on a joinable worker thread.
         ModsWorkers& workers = mods_workers();
@@ -1138,39 +1253,12 @@ AppliedMods apply_mods() {
         store32(entry + 28, 0);  // stored uncompressed
     }
     rom_override(ovt_offset, ovt.data(), ovt_size);
-    start_fingerprint(g_mods, files, overlays, g_program_mod);
+    start_fingerprint(g_mods, files, overlays, g_program_mod, data);
     NTR_LOG("[mods] %zu files and %zu overlays replaced\n", files.size(), overlays.size());
     return applied;
 }
 
 }  // namespace
-
-bool lz10_decompress(const std::vector<uint8_t>& in, size_t offset, size_t size, std::vector<uint8_t>& out) {
-    out.clear();
-    if (size < 4 || offset + size > in.size() || in[offset] != 0x10) return false;
-    const uint8_t* src = in.data() + offset;
-    const size_t total = load32(src) >> 8;
-    size_t pos = 4;
-    out.reserve(total);
-    while (out.size() < total) {
-        if (pos >= size) return false;
-        uint8_t flags = src[pos++];
-        for (int bit = 0; bit < 8 && out.size() < total; ++bit, flags <<= 1) {
-            if ((flags & 0x80) == 0) {
-                if (pos >= size) return false;
-                out.push_back(src[pos++]);
-                continue;
-            }
-            if (pos + 2 > size) return false;
-            const size_t length = (src[pos] >> 4) + 3;
-            const size_t distance = ((src[pos] & 0xF) << 8 | src[pos + 1]) + 1;
-            pos += 2;
-            if (distance > out.size()) return false;
-            for (size_t k = 0; k < length && out.size() < total; ++k) out.push_back(out[out.size() - distance]);
-        }
-    }
-    return true;
-}
 
 void mods_apply() {
     match_ai_install_hooks();  // the runtime's own hooks come before the native mods'
@@ -1195,6 +1283,7 @@ void mods_apply() {
         g_changing.push_back("files");
     }
     for (const std::string& w : warnings) NTR_LOG("[files] %s\n", w.c_str());
+    station_put_agent();  // last: in the scripts as the mods leave them
     game_files_commit();
     saved_texts_start(applied.in_use, applied.overrides_text);
     text_hd_names_load();  // the technique names, as the mods leave them
@@ -1314,6 +1403,16 @@ uint64_t mods_fingerprint() {
         files = fnv(files == 0 ? kFnvOffset : files, &loose, sizeof loose);
         if (files == 0) files = 1;
     }
+    if (station_on()) {  // the chapters' scripts have one more character, and he does not say the same everywhere
+        const char open = station_other().open ? 1 : 0;
+        files = fnv(files == 0 ? kFnvOffset : files, "station", 7);
+        files = fnv(files, &open, 1);
+        if (files == 0) files = 1;
+    }
+    if (const uint16_t guest = station_guest_uid()) {  // a quick save with him in the team is not for a game without him
+        files = fnv(files == 0 ? kFnvOffset : files, &guest, sizeof guest);
+        if (files == 0) files = 1;
+    }
     const uint64_t native = mods_native_fingerprint();  // savestates hold return addresses into their code
     return native ? fnv(files ^ 0x6E6174697665ull, &native, sizeof native) : files;
 }
@@ -1359,6 +1458,28 @@ int mods_check(const std::string& pak_path) {
     std::map<size_t, const ModOverlay*> overlays;
     const Mod* program = nullptr;
     resolve(enabled_mods, files, overlays, program);
+    // Two data.json that change the same thing: each over the ones before it, as in the game.
+    std::map<std::string, ModBytes> now;
+    ModDataOwners owners;
+    for (Mod& mod : enabled_mods) {
+        if (!mod.errors.empty() || mod.data.is_null()) continue;
+        ModDataSource source = data_source(mod);
+        source.current = [&now, original = source.original](const std::string& path) {
+            const auto changed = now.find(lower(path));
+            return changed == now.end() ? original(path) : std::optional(changed->second);
+        };
+        std::map<std::string, ModBytes> out;
+        std::vector<std::string> warnings;
+        std::string error;
+        if (!mod_data_apply(mod.data, mod.folder, source, owners, out, warnings, error)) {
+            mod.errors.push_back(std::string(kModDataFile) + ": " + error);
+            continue;
+        }
+        for (const std::string& w : warnings) {
+            if (std::find(mod.warnings.begin(), mod.warnings.end(), w) == mod.warnings.end()) mod.warnings.push_back(w);
+        }
+        for (auto& [path, bytes] : out) now[lower(path)] = std::move(bytes);
+    }
     std::copy(enabled_mods.begin(), enabled_mods.end(), mods.begin());
 
     for (size_t i = 0; i < mods.size(); ++i) {

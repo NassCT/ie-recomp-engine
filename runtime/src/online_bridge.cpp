@@ -2679,6 +2679,7 @@ bool decode_server_message(std::string_view json, ServerMessage& out_msg) {
             !req_uint(root, "max_players", m.max_players) ||
             !req_bool(root, "chat_restricted_by_age", m.chat_restricted_by_age) ||
             !opt_uint(root, "look", kDefaultLook, m.look) ||
+            !opt_bool(root, "player_match", false, m.player_match) ||
             !opt_bool(root, "dev_tools", false, m.dev_tools)) {
             return false;
         }

@@ -265,6 +265,28 @@ void online_start_install_hooks() {
     g_at = {};
 }
 
+bool online_start_open_save(Cpu& c, const OnlineStartAddresses& at) {
+    g_at = at;
+    black_screens(c);
+    const std::vector<uint8_t>& image = card_save_data();
+    return !online_save_blank(image) && online_save_readable(image) && load_state(c);
+}
+
+void online_start_travel(Cpu& c, const OnlineStartAddresses& at, const char* map, uint8_t place, uint32_t script) {
+    // As the travel map's page does when a place is chosen: the next map, the place, whose number the chapter's script
+    // takes for where to stand, then the field's scene again.
+    const uint32_t sp = c.r[13], size = uint32_t(std::strlen(map)) + 1;
+    c.r[13] = sp - 32;
+    for (uint32_t k = 0; k < size && k < 32; k++) wr8(c.r[13] + k, k + 1 < size ? uint8_t(map[k]) : 0);
+    call(c, at.next_map_fn, at.field_place_addr, c.r[13], uint32_t(-1));
+    c.r[13] = sp;
+    wr8(at.field_place_addr + online::kFieldPlaceTravelTo, place);
+    call(c, at.events_start_fn, at.events_addr, script);
+    const uint32_t scenes = rd32(at.app_addr + 0x30);
+    call(c, at.scene_set_fn, scenes, 0, online::kSceneField);
+    wr8(scenes + 4, 1);  // it is the scene shown already: opened again all the same
+}
+
 bool online_start_ready() { return g_at.mapped(); }
 
 int online_start_fade(int screen) {

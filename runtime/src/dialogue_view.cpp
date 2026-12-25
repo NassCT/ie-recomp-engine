@@ -1,11 +1,15 @@
 // Reads the story's dialogue box from the game (ntr/dialogue_box.h, docs/features/DIALOGUE-BOX.md): its text from the
 // window's object, its pictures from the polygons the 3D engine was about to draw.
 //
+// Both are taken while the game sends the box (Sprites_Draw), and stay together until that picture is shown: the game
+// goes on meanwhile, and may already have closed its window or turned the page (docs/features/DIALOGUE-BOX.md).
+//
 // Offsets: found by reading SetName, ShowText and Dialogue_WriteLetters of the French cartridges, then checked on
 // the DS's own picture. They are the same on the other European cartridges, whose code game_address.h finds.
 #include <ntr/dialogue_box.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -35,12 +39,14 @@ namespace {
 constexpr const char* kSetName = "0x020563a8";  // (window, name, ...): null keeps the name there is
 constexpr uint32_t kShowText = 0x020569E4;
 constexpr uint32_t kWindow = 0x2B58;  // from event_manager
+constexpr uint32_t kDrawSprites = moved(0x02091D74);  // (sprite manager, pass)
 constexpr uint32_t kLater = 4;        // the window has one more picture than IE2's: what follows is that much further
 constexpr uint32_t kTextureSize = 0x60, kTexturePlace = 0x48, kTextureWide = 0x40, kTextureTall = 0x41;
 #else
 constexpr const char* kSetName = "0x02056814";
 constexpr uint32_t kShowText = 0x02056EC0;
 constexpr uint32_t kWindow = 0x2B5C;
+constexpr uint32_t kDrawSprites = moved(0x02094564);
 constexpr uint32_t kLater = 0;
 constexpr uint32_t kTextureSize = 0x34, kTexturePlace = 0x1C, kTextureWide = 0x12, kTextureTall = 0x13;  // the sizes as TEXIMAGE_PARAM codes them
 #endif
@@ -56,6 +62,8 @@ constexpr uint32_t kSpritesPointer = kShowText + 0xE0;  // ShowText's literal: t
 // The parts of the main sprite, from 0. The labels are pictures put where the name goes: the « Info. » of what a match
 // won or lost.
 constexpr int kPartName = 0, kPartTab = 1, kPartArrow = 2, kPartLabels = 3, kPartFaces = 5, kPartFacesEnd = 13, kPartAnswers = 13;
+
+constexpr uint32_t kVisible = 2, kOpacity = 4;  // a sprite's flags, at +4; in a part of it: 0 is not drawn
 
 bool in_ram(uint32_t p, uint32_t size) { return p >= 0x02000000u && p < 0x02400000u - size && !(p & 3); }
 int16_t half(uint32_t at) { return int16_t(rd16(at)); }
@@ -96,41 +104,38 @@ using Piece = DialoguePiece;
 using Kinds = std::map<uint16_t, Piece::Kind>;
 
 DialogueStyle g_style = DialogueStyle::None;
+bool g_framed = false;  // the box was seen since the window opened: what is left of it afterwards is the end of it
 bool g_redrawn = false;  // the pictures' outlines are straightened ([video] hd_textures)
 
+// Nothing before the box itself is there: a face the game shows alone stays the game's.
 Kinds read_kinds() {
     Kinds out;
     const uint32_t w = window();
     Sprites s;
-    if (!w || !(rd32(w + kFlags) & 1) || !s.read()) return out;
+    if (!w || !(rd32(w + kFlags) & 1) || !s.read()) return g_framed = false, out;
     const auto add = [&](uint32_t part, Piece::Kind kind) {
         uint16_t place;
         if (part && s.place(rd8(part), place)) out.try_emplace(place, kind);
     };
     const uint32_t main = s.sprite(half(w + kMainSprite)), box = s.sprite(half(w + kBoxSprite));
-    for (int i = 0; i < 4; i++) add(s.part(box, i), Piece::Frame);
-    if (out.empty()) return out;
-    add(s.part(main, kPartName), Piece::Name);
-    add(s.part(main, kPartTab), Piece::Tab);
-    add(s.part(main, kPartArrow), Piece::Arrow);
-    for (int i = kPartFaces; i < kPartFacesEnd; i++) add(s.part(main, i), Piece::Face);
-    for (int i = kPartAnswers; i < rd8(main + 6); i++) add(s.part(main, i), Piece::Answers);
+    for (int i = 0; i < 4; i++) {
+        const uint32_t part = s.part(box, i);
+        g_framed = g_framed || (part && rd8(part + kOpacity) && rd16(box + 4) & kVisible);
+        add(part, Piece::Frame);
+    }
+    if (out.empty() || !g_framed) return {};
+    const auto add_drawn = [&](int i, Piece::Kind kind) {  // another sprite may have the place of a picture no longer drawn
+        if (const uint32_t part = s.part(main, i); part && rd8(part + kOpacity)) add(part, kind);
+    };
+    add_drawn(kPartName, Piece::Name);
+    add_drawn(kPartTab, Piece::Tab);
+    add_drawn(kPartArrow, Piece::Arrow);
+    for (int i = kPartFaces; i < kPartFacesEnd; i++) add_drawn(i, Piece::Face);
+    for (int i = kPartAnswers; i < rd8(main + 6); i++) add_drawn(i, Piece::Answers);
     add(s.part(s.sprite(half(w + kTextSprite)), 0), Piece::Letters);
     add(s.part(s.sprite(half(w + kRubySprite)), 0), Piece::Letters);
-    if (g_style == DialogueStyle::Ours)  // our box says it without
-        for (int i = kPartLabels; i < kPartFaces; i++) add(s.part(main, i), Piece::Tab);
+    for (int i = kPartLabels; i < kPartFaces; i++) add_drawn(i, Piece::Label);
     return out;
-}
-
-Kinds g_kinds;  // of the 3D picture drawn last
-
-void lift_places(std::vector<uint16_t>& places, size_t& frames) {
-    g_kinds = read_kinds();
-    for (const auto& [place, kind] : g_kinds)
-        if (kind == Piece::Frame) places.push_back(place);
-    frames = places.size();
-    for (const auto& [place, kind] : g_kinds)
-        if (kind != Piece::Frame) places.push_back(place);
 }
 
 // --- The pictures ------------------------------------------------------------------------------------------------
@@ -244,11 +249,9 @@ const DialoguePicture* picture_of(const Gpu3dLifted& p, bool replaced) {
     if (replaced && p.replaced) {
         const uint64_t id = (p.replaced->serial + 1) * 0x9E3779B97F4A7C15ull;
         if (const auto it = g_pictures.find(id); it != g_pictures.end()) return &it->second;
-        const int w = 8 << (p.teximage >> 20 & 7), h = 8 << (p.teximage >> 23 & 7);
-        return keep(resized(*p.replaced, id, w * kZoom, h * kZoom));
+        return keep(resized(*p.replaced, id, p.texels->w * kZoom, p.texels->h * kZoom));
     }
-    DialoguePicture picture;
-    gpu3d_read_texture(p.teximage, p.palette, picture.rgba, picture.w, picture.h);
+    DialoguePicture picture{0, p.texels->w, p.texels->h, p.texels->rgba};
     picture.id = hash_of(picture.rgba);
     if (g_redrawn) picture.id = (picture.id ^ 1) * 0x9E3779B97F4A7C15ull | 1;
     if (const auto it = g_pictures.find(picture.id); it != g_pictures.end()) return &it->second;
@@ -297,17 +300,17 @@ int name_given(IeHookCall* call, void*) {
     return IE_HOOK_CONTINUE;
 }
 
-std::string name_of(uint64_t picture) {
-    if (g_name_age < 0) {
+std::string name_of(uint64_t picture, const std::string& given, int age) {
+    if (age < 0) {
         const auto it = g_names.find(picture);
         return it != g_names.end() ? it->second : std::string();
     }
-    if (g_name_age > 6) {  // the picture is that name's by now
+    if (age > 6) {  // the picture is that name's by now
         if (g_names.size() > 2000) g_names.clear();
-        g_names[picture] = g_name;
-        g_name_age = -1;
+        g_names[picture] = given;
+        if (g_name == given) g_name_age = -1;
     }
-    return g_name;
+    return given;
 }
 
 // --- The answers -------------------------------------------------------------------------------------------------
@@ -338,10 +341,7 @@ std::vector<std::string> yes_and_no() {
 
 // The words of that piece of the box, a mod's picture of it or not.
 std::vector<std::string> answers_of(const Gpu3dLifted& p) {
-    std::vector<uint8_t> rgba;
-    int w = 0, h = 0;
-    gpu3d_read_texture(p.teximage, p.palette, rgba, w, h);
-    const uint64_t id = hash_of(rgba);
+    const uint64_t id = hash_of(p.texels->rgba);
     for (const Answers& known : kAnswers)
         if (known.picture == id) return known.words;
     return {};
@@ -386,14 +386,86 @@ void read_text(uint32_t w, const Sprites& s, DialogueView& out) {
 
 DialoguePicture g_face;
 
+// --- The game draws its box ---------------------------------------------------------------------------------------
+
+// What the box says in one picture of the game.
+struct Said {
+    int moment = -1;  // which picture (moment_now)
+    uint32_t flags = 0;
+    DialogueView words;  // the rows, the letters shown, the answers
+    bool yes_no = false;
+    std::string name;
+    int name_age = -1;
+    bool name_known = false;
+};
+constexpr int kMoments = 16;  // far more than there are between a picture sent and the last time it is shown
+std::array<Said, kMoments> g_said;
+Kinds g_drawn;           // the box's textures, while the game draws its sprites
+bool g_drawing = false;
+int g_moment = 0;        // the picture they are sent for
+
+// Where the box's textures were lately, and in which picture last, for dialogue_left_to_the_game.
+std::unordered_map<uint16_t, uint64_t> g_places;
+
+// The pictures by the game's own clock, which a savestate brings back: the same game has the same numbers.
+constexpr uint64_t kCyclesPerFrame = 263 * 2130;
+uint64_t picture_now() { return now_cycles() / kCyclesPerFrame; }
+int moment_now() { return int(picture_now() % kMoments); }
+
+// A piece as the 3D carries it: its kind, from 1, and the picture it was sent for.
+uint8_t piece_as(Piece::Kind kind) { return uint8_t((kind + 1) | g_moment << 4); }
+uint8_t piece_of(uint32_t teximage) {
+    if (!g_drawing || !(teximage >> 26 & 7)) return 0;  // without a texture
+    const auto it = g_drawn.find(uint16_t(teximage));
+    return it == g_drawn.end() ? uint8_t(0) : piece_as(it->second);
+}
+Piece::Kind kind_of(uint8_t piece) { return Piece::Kind((piece & 15) - 1); }
+
+bool lifts(uint8_t piece) { return g_style == DialogueStyle::Ours || kind_of(piece) != Piece::Label; }  // our box says it without
+
+void listen(Said& out, int moment) {
+    out = {};
+    const uint32_t w = window();
+    Sprites s;
+    if (!w || !s.read()) return;
+    out.moment = moment;
+    out.flags = rd32(w + kFlags);
+    read_text(w, s, out.words);
+    out.words.answer_count = std::clamp<int>(rd8(w + kAnswerCount), 0, 8);
+    out.words.chosen = std::clamp<int>(int8_t(rd8(w + kAnswer)), 0, std::max(0, out.words.answer_count - 1));
+    out.yes_no = rd32(w + kAnswersTexture) == rd32(w + kYesNo);
+    out.name = g_name, out.name_age = g_name_age, out.name_known = g_name_known;
+}
+
+int sprites_before(IeHookCall*, void*) {
+    g_drawn = read_kinds();
+    g_drawing = !g_drawn.empty();
+    g_moment = moment_now();
+    if (g_drawing) listen(g_said[size_t(g_moment)], g_moment);
+    for (const auto& [place, kind] : g_drawn)
+        if (lifts(piece_as(kind))) g_places[place] = picture_now();
+    return IE_HOOK_CONTINUE;
+}
+int sprites_after(IeHookCall*, void*) {
+    g_drawing = false;
+    return IE_HOOK_CONTINUE;
+}
+
 }  // namespace
 
 void dialogue_view_frame(DialogueStyle style, bool jumped, bool redrawn) {
     g_style = style;
     g_redrawn = redrawn;
-    gpu3d_set_lift(style != DialogueStyle::None ? lift_places : nullptr);
-    if (jumped) g_name_age = -1, g_name_known = false;  // the name given last is not the one of this line
-    else if (g_name_age >= 0) g_name_age++;
+    gpu3d_set_lift(style != DialogueStyle::None ? lifts : nullptr);
+    if (jumped) {
+        g_name_age = -1, g_name_known = false;  // the name given last is not the one of this line
+        g_said.fill({});
+        g_places.clear();
+        g_framed = true;  // it may be going away
+        g_drawn = read_kinds(), g_drawing = !g_drawn.empty(), g_moment = moment_now();  // it may have been drawing its sprites
+    } else if (g_name_age >= 0) {
+        g_name_age++;
+    }
 }
 
 std::pair<int, int> sprite_picture_size(uint32_t part) {
@@ -412,6 +484,19 @@ void dialogue_view_install_hooks() {
     std::string error;
     if (!modhooks::resolve(kSetName, target, error) || modhooks::add(&kOwner, target, IE_HOOK_PRE, name_given, nullptr) < 0)
         NTR_LOG("[dialogue] the names are the game's pictures: %s\n", error.c_str());
+    if (!modhooks::resolve(hook_place(-1, kDrawSprites), target, error) || modhooks::add(&kOwner, target, IE_HOOK_PRE, sprites_before, nullptr) < 0 ||
+        modhooks::add(&kOwner, target, IE_HOOK_POST, sprites_after, nullptr) < 0)
+        NTR_LOG("[dialogue] the box stays the game's: %s\n", error.c_str());
+    else
+        gpu3d_set_pieces(piece_of);
+}
+
+int dialogue_left_to_the_game() {
+    if (g_style == DialogueStyle::None || g_places.empty()) return 0;
+    return gpu3d_left_to_the_game([](uint16_t place) {
+        const auto it = g_places.find(place);
+        return it != g_places.end() && picture_now() - it->second < 30;
+    });
 }
 
 bool dialogue_open() {
@@ -421,12 +506,13 @@ bool dialogue_open() {
 
 bool dialogue_view(DialogueView& out, bool page) {
     out = {};
-    const uint32_t w = window();
-    const uint32_t flags = w ? rd32(w + kFlags) : 0;
-    Sprites s;
-    if (!(flags & 1) || !s.read()) return false;
     std::vector<Gpu3dLifted> lifted = gpu3d_lifted();
     if (lifted.empty()) return false;
+    const int moment = lifted.front().piece >> 4;
+    Said& said = g_said[size_t(moment)];
+    if (said.moment != moment) listen(said, moment);  // a savestate has just been loaded
+    out = said.words;
+    out.answer_count = out.chosen = 0;
     std::stable_sort(lifted.begin(), lifted.end(), [](const Gpu3dLifted& a, const Gpu3dLifted& b) { return a.depth > b.depth; });
     if (g_pictures_size > kPicturesRoom) g_pictures.clear(), g_pictures_size = 0;  // before any is pointed at
     std::vector<Piece>& pieces = out.pieces;
@@ -434,18 +520,17 @@ bool dialogue_view(DialogueView& out, bool page) {
     bool frame = false, letters = false;
     float right = 0;
     for (const Gpu3dLifted& p : lifted) {
-        const auto kind = g_kinds.find(uint16_t(p.teximage));
-        if (kind == g_kinds.end()) continue;
-        if (kind->second == Piece::Frame) frame = true, right = std::max(right, p.x1);
-        letters |= kind->second == Piece::Letters;
-        if (kind->second == Piece::Arrow) {  // its colour goes from 31 to 16 as it blinks
+        const Piece::Kind kind = kind_of(p.piece);
+        if (kind == Piece::Frame) frame = true, right = std::max(right, p.x1);
+        letters |= kind == Piece::Letters;
+        if (kind == Piece::Arrow) {  // its colour goes from 31 to 16 as it blinks
             out.waiting = true;
             out.beat = std::clamp((float(p.rgb[0] + p.rgb[1] + p.rgb[2]) / 3 - 16) / 15, 0.0f, 1.0f);
         }
-        if (!sharp && kind->second != Piece::Name && kind->second != Piece::Face && kind->second != Piece::Answers) continue;  // ours has its own
-        if (kind->second == Piece::Answers) out.answers = answers_of(p);
+        if (!sharp && kind != Piece::Name && kind != Piece::Face && kind != Piece::Answers) continue;  // ours has its own
+        if (kind == Piece::Answers) out.answers = answers_of(p);
         Piece& piece = pieces.emplace_back();
-        piece.kind = kind->second;
+        piece.kind = kind;
         piece.x0 = p.x0, piece.y0 = p.y0, piece.x1 = p.x1, piece.y1 = p.y1;
         piece.rgb = wide_colour(uint16_t(p.rgb[0] | p.rgb[1] << 5 | p.rgb[2] << 10));
         piece.alpha = float(p.alpha) / 31;
@@ -454,10 +539,9 @@ bool dialogue_view(DialogueView& out, bool page) {
         const float tw = float(piece.picture->w / kZoom), th = float(piece.picture->h / kZoom);
         piece.u0 = p.u0 / tw, piece.u1 = p.u1 / tw, piece.v0 = p.v0 / th, piece.v1 = p.v1 / th;
     }
-    if (!frame) return false;
+    if (!frame && !sharp) return false;  // the face goes away after the box: ours has it inside
     out.open = std::clamp(right / 256, 0.0f, 1.0f);
     out.light = gpu2d_light();
-    read_text(w, s, out);
     if (!letters && !page) out.shown = 0;  // while the box opens, the count is still that of the page before
 
     // Who speaks: the brightest face, the other one is dimmed. A face is two pictures at the same place.
@@ -466,7 +550,7 @@ bool dialogue_view(DialogueView& out, bool page) {
     const auto light = [](const Piece& p) { return float((p.rgb >> 16 & 255) + (p.rgb >> 8 & 255) + (p.rgb & 255)) * p.alpha; };
     for (const Piece& p : pieces) {
         if (p.kind == Piece::Name) {
-            out.name = name_of(p.picture->id);
+            out.name = name_of(p.picture->id, said.name, said.name_age);
             if (out.name.empty()) out.name_picture = p.picture;
         } else if (p.kind == Piece::Answers) {
             out.answers_picture = p.picture;
@@ -475,7 +559,7 @@ bool dialogue_view(DialogueView& out, bool page) {
             best = &p;
         }
     }
-    if (page && out.name.empty() && !out.name_picture && g_name_known) out.name = g_name;
+    if (page && out.name.empty() && !out.name_picture && said.name_known) out.name = said.name;
     if (best) {
         const auto part = [&](const Piece& p) { return p.kind == Piece::Face && std::fabs(p.x0 - best->x0) < 2 && light(p) > light(*best) - unit; };
         uint64_t id = 0;
@@ -490,10 +574,9 @@ bool dialogue_view(DialogueView& out, bool page) {
         out.face = &g_face;
     }
 
-    if ((flags & 0x104) == 0x104) {  // like the DS, which shows the answers once the question is written
-        out.answer_count = std::clamp<int>(rd8(w + kAnswerCount), 0, 8);
-        out.chosen = std::clamp<int>(int8_t(rd8(w + kAnswer)), 0, std::max(0, out.answer_count - 1));
-        if (out.answer_count == 2 && rd32(w + kAnswersTexture) == rd32(w + kYesNo)) out.answers = yes_and_no();
+    if ((said.flags & 0x104) == 0x104) {  // like the DS, which shows the answers once the question is written
+        out.answer_count = said.words.answer_count, out.chosen = said.words.chosen;
+        if (out.answer_count == 2 && said.yes_no) out.answers = yes_and_no();
     }
     if (int(out.answers.size()) != out.answer_count) out.answers.clear();  // the game's own picture then
     return true;
@@ -505,6 +588,7 @@ void dialogue_view_frame(DialogueStyle, bool, bool) {}
 void dialogue_view_install_hooks() {}
 std::pair<int, int> sprite_picture_size(uint32_t) { return {}; }
 bool dialogue_view(DialogueView&, bool) { return false; }
+int dialogue_left_to_the_game() { return 0; }
 bool dialogue_open() { return false; }
 
 #endif

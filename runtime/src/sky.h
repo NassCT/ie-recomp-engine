@@ -12,9 +12,11 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <utility>
 #include <vector>
 
+#include "gpu3d_backend.h"
 #include "scene_light.h"
 #include "smooth_models.h"
 
@@ -35,6 +37,9 @@ struct Picture {
     int width = 0, height = 0, scale = 1;
     bool w_depth = false;
     uint32_t clear_depth = 0;
+    const uint16_t* flags = nullptr;  // `glow` in it: under a light of the game
+    uint16_t glow = 0;
+    bool lit(size_t at) const { return flags && (flags[at] & glow); }
 };
 
 struct Rgb {
@@ -65,6 +70,7 @@ public:
         const float a = cell(ix, iy), b = cell(ix + 1, iy), c = cell(ix, iy + 1), d = cell(ix + 1, iy + 1);
         return (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty;
     }
+    const float* cells() const { return cells_.data(); }
     static const Pattern& get() {
         static const Pattern one;
         return one;
@@ -143,6 +149,8 @@ public:
         const auto v = [&](int i, int j) { return float(cells_[size_t((iz + j) & (kSize - 1)) * kSize + size_t((ix + i) & (kSize - 1))]); };
         return ((v(0, 0) * (1 - tx) + v(1, 0) * tx) * (1 - tz) + (v(0, 1) * (1 - tx) + v(1, 1) * tx) * tz) * (1 / 255.0f);
     }
+
+    const std::vector<uint8_t>& cells() const { return cells_; }
 
 private:
     static constexpr float kStride = 3.2f;
@@ -249,11 +257,7 @@ public:
         gw_ = pic.width / pic.scale, gh_ = pic.height / pic.scale;
     }
     void paint_field(int from, int to) {
-        const Rgb white{1, 1, 1}, gray{0.74f, 0.79f, 0.86f};
-        const float cloudy = std::max(look_.rain, look_.snow * 0.2f) * (1 - look_.night * 0.6f);
-        const Rgb ground = mix(mix(white, Rgb{1.04f, 0.78f, 0.6f}, look_.dusk), Rgb{0.42f, 0.5f, 0.78f}, look_.night) * mix(white, gray, cloudy);
-        const Rgb folk = mix(mix(white, Rgb{1.05f, 0.88f, 0.76f}, look_.dusk), Rgb{0.84f, 0.88f, 1.0f}, look_.night) * mix(white, gray, cloudy * 0.6f);
-        const Rgb on_snow = mix(ground, Rgb{0.60f, 0.69f, 0.95f}, look_.night);
+        const auto [ground, folk, on_snow] = tints_field();
         const float to_unit = 1 / (kDots * float(pic_.scale));
         const V3 left{-float(pic_.width) * 0.5f * to_unit - corner_.x, 0, -float(pic_.height) * 0.5f * to_unit - corner_.z};
         const uint32_t behind = depth_at(ground_ - 0.006f), before = depth_at(0.9f), front = depth_at(0);
@@ -332,6 +336,7 @@ public:
         eye_ = {float(back_.m[8] / back_.m[11]), float(back_.m[9] / back_.m[11]), float(back_.m[10] / back_.m[11])};
         zoom_ = camera.zoom * unit_;
         gw_ = pic.width / pic.scale, gh_ = pic.height / pic.scale;
+        if (!pic.color) return true;  // for the graphics card
         glow_.assign(size_t(gw_) * size_t(gh_), Rgb{});
         seen_.resize(size_t(pic.width) * size_t(pic.height));
         if (look.rain > 0 || (match && look.snow > 0)) copy_.assign(pic.color, pic.color + size_t(pic.width) * size_t(pic.height));
@@ -397,7 +402,7 @@ public:
             for (int x = 0; x < gw_; x++) {
                 const int px = x * s + s / 2, py = y * s + s / 2;
                 const size_t at = size_t(py) * size_t(pic_.width) + size_t(px);
-                if (pic_.sprite[at] || !pic_.alpha[at]) continue;
+                if (pic_.sprite[at] || !pic_.alpha[at] || pic_.lit(at)) continue;
                 V3 p, n;
                 if (place(px, py, p) <= 0 || !facing(px, py, p, n)) continue;
                 glow_[size_t(y) * size_t(gw_) + size_t(x)] = shining(unpack(pic_.color[at]), p, n);
@@ -414,17 +419,8 @@ public:
     // The picture's rows [from, to), once `spread` is done.
     void paint(int from, int to) {
         const float dark = std::max(look_.night, look_.dusk * 0.5f);
-        const Rgb night_ground = match_ ? Rgb{0.60f, 0.66f, 0.92f} : Rgb{0.27f, 0.34f, 0.60f};
-        const Rgb night_folk = match_ ? Rgb{0.86f, 0.89f, 1.0f} : Rgb{0.52f, 0.58f, 0.84f};
-        const Rgb dusk_ground{1.0f, 0.78f, 0.64f}, dusk_folk{1.04f, 0.86f, 0.74f};
-        const Rgb gray{0.72f, 0.77f, 0.84f};
-        const Rgb white{1, 1, 1};
-        const auto tint = [&](const Rgb& at_dusk, const Rgb& at_night) {
-            const Rgb hour = mix(mix(white, at_dusk, look_.dusk), at_night, look_.night);
-            return hour * mix(white, gray, std::max(look_.rain, look_.snow * 0.25f) * (1 - look_.night * 0.6f));
-        };
-        const Rgb ground = tint(dusk_ground, night_ground), folk = tint(dusk_folk, night_folk);
-        const Rgb on_snow = mix(ground, match_ ? Rgb{0.80f, 0.87f, 1.05f} : Rgb{0.44f, 0.54f, 0.86f}, look_.night);  // it gives back the moon's light
+        const auto [ground, folk, on_snow] = tints();
+        const Rgb glow = mix(folk, {1, 1, 1}, 0.5f);  // it gives its own light
         const int half = (pic_.scale + 1) / 2;
         const bool glows = dark > 0 && !match_;
         std::vector<Rgb> near_row, wide_row;
@@ -454,12 +450,13 @@ public:
                     });
                     const bool faces = side.faces;
                     n = side.n;
-                    const Rgb own = dark > 0 && faces ? shining(c, p, n) : Rgb{};
+                    const bool lit = pic_.lit(at);
+                    const Rgb own = dark > 0 && faces && !lit ? shining(c, p, n) : Rgb{};
                     float lies = 0;
                     const float blue = c.b - c.r;
-                    if (faces && look_.snow > 0) c = snowed(c, p, n, tracks, match_ && thin(x, y, w), lies);
-                    if (faces && look_.rain > 0) c = wet(c, p, n, w, x, y, mirrors);
-                    out = c * mix(ground, on_snow, lies);
+                    if (faces && !lit && look_.snow > 0) c = snowed(c, p, n, tracks, match_ && thin(x, y, w), lies);
+                    if (faces && !lit && look_.rain > 0) c = wet(c, p, n, w, x, y, mirrors);
+                    out = c * (lit ? glow : mix(ground, on_snow, lies));
                     if (match_) out = mix(out, far_away(c), std::max(step_up(300, 700, w), step_up(120, 200, w) * step_up(0.12f, 0.3f, blue)));
                     if (glows) out = out * (1 - std::min(1.0f, luma(own) * 1.5f)) + c * along(wide_row, x) + own;
                 }
@@ -475,7 +472,71 @@ public:
         if (look_.rain > 0) drops(from, to);
     }
 
+    // What sky.comp.hlsl needs, after `begin` or `begin_field` with a picture without pixels. The depth is counted from
+    // the far plane there, as for the soft shadows (describe_corners, gpu3d.cpp).
+    void describe(Gpu3dScene::Sky& s) {
+        s.cells_x = uint32_t(gw_), s.cells_y = uint32_t(gh_);
+        s.flags = uint32_t(pic_.w_depth) | uint32_t(match_) << 1 | uint32_t(field_) << 2 | uint32_t(dark() && !match_) << 3;
+        float* to = s.params;
+        const auto four = [&](double a, double b, double c, double d) { *to++ = float(a), *to++ = float(b), *to++ = float(c), *to++ = float(d); };
+        const auto row = [&](int k) { four(back_.m[k], back_.m[k + 1], back_.m[k + 2], back_.m[k + 3]); };
+        const auto sum = [&](double much) {  // of the rows of the depth and of 1
+            for (int k = 0; k < 4; k++) *to++ = float(back_.m[12 + k] + much * back_.m[8 + k]);
+        };
+        row(0), row(4);
+        if (pic_.w_depth) sum(0.9), sum(-1);
+        else row(8), sum(1);
+        four(to_w_[0], to_w_[1], to_w_[2], to_w_[3]);
+        four(zoom_, 1.5 / pic_.height, -0.75 * pic_.width / pic_.height, 0);
+        for (int k = 0; k < 16; k++) *to++ = to_clip_[k];
+        four(eye_.x, eye_.y, eye_.z, zoom_);
+        four(look_.night, look_.dusk, look_.snow, look_.rain);
+        four(time_, unit_, corner_.x, corner_.z);
+        const Tints tint = field_ ? tints_field() : tints();
+        for (const Rgb& c : {tint.ground, tint.folk, tint.on_snow, air()}) four(c.r, c.g, c.b, 0);
+        s.pattern = Pattern::get().cells();
+        if (look_.snow > 0) {
+            const std::vector<uint8_t>& cells = (field_ ? pitch : tracks).cells();
+            s.tracks.resize(cells.size() / 4);
+            std::memcpy(s.tracks.data(), cells.data(), cells.size());
+        }
+        if (!field_) {
+            s.flakes = uint32_t(look_.snow * kFlakes), s.falling = s.flakes + uint32_t(look_.rain * kDrops);
+            return;
+        }
+        s.depths[0] = depth_at(ground_ - 0.006f), s.depths[1] = depth_at(0.9f), s.depths[2] = depth_at(0);
+        scatter_field();
+        float kind = 0;
+        for (const auto* all : {&flakes_, &drops_, &rings_}) {
+            for (const Falling& f : *all) s.field.insert(s.field.end(), {f.x, f.y, f.x1, f.y1, f.r, f.solid, kind, 0});
+            kind++;
+        }
+        s.falling = uint32_t(s.field.size() / 8);
+    }
+
 private:
+    static constexpr float kFlakes = 4200, kDrops = 2600;
+    struct Tints {
+        Rgb ground, folk, on_snow;  // the snow gives back the moon's light
+    };
+    Tints tints_field() const {
+        const Rgb white{1, 1, 1}, gray{0.74f, 0.79f, 0.86f};
+        const float cloudy = std::max(look_.rain, look_.snow * 0.2f) * (1 - look_.night * 0.6f);
+        const Rgb ground = mix(mix(white, Rgb{1.04f, 0.78f, 0.6f}, look_.dusk), Rgb{0.42f, 0.5f, 0.78f}, look_.night) * mix(white, gray, cloudy);
+        const Rgb folk = mix(mix(white, Rgb{1.05f, 0.88f, 0.76f}, look_.dusk), Rgb{0.84f, 0.88f, 1.0f}, look_.night) * mix(white, gray, cloudy * 0.6f);
+        return {ground, folk, mix(ground, Rgb{0.60f, 0.69f, 0.95f}, look_.night)};
+    }
+    Tints tints() const {
+        const Rgb white{1, 1, 1}, gray{0.72f, 0.77f, 0.84f};
+        const auto tint = [&](const Rgb& at_dusk, const Rgb& at_night) {
+            const Rgb hour = mix(mix(white, at_dusk, look_.dusk), at_night, look_.night);
+            return hour * mix(white, gray, std::max(look_.rain, look_.snow * 0.25f) * (1 - look_.night * 0.6f));
+        };
+        const Rgb ground = tint({1.0f, 0.78f, 0.64f}, match_ ? Rgb{0.60f, 0.66f, 0.92f} : Rgb{0.27f, 0.34f, 0.60f});
+        const Rgb folk = tint({1.04f, 0.86f, 0.74f}, match_ ? Rgb{0.86f, 0.89f, 1.0f} : Rgb{0.52f, 0.58f, 0.84f});
+        return {ground, folk, mix(ground, match_ ? Rgb{0.80f, 0.87f, 1.05f} : Rgb{0.44f, 0.54f, 0.86f}, look_.night)};
+    }
+
     Picture pic_;
     Look look_;
     static constexpr float kDots = 1.75f;  // of the DS for a unit, in the match seen from above
@@ -620,8 +681,8 @@ private:
             const float on = chance(room);
             if (on > 0.3f) return Rgb{1.0f, 0.74f + on * 0.08f, 0.36f + on * 0.1f} * (glass * how * (0.55f + lum * 0.7f));
         }
-        // A lamp: bright and yellow, or nearly white.
-        const float yellow = step_up(0.8f, 0.95f, std::min(c.r, c.g)) * step_up(0.12f, 0.35f, c.g - c.b) * (1 - step_up(0.6f, 0.9f, n.y));
+        // A lamp: bright and yellow. Light stone is less of both.
+        const float yellow = step_up(0.88f, 1.0f, std::min(c.r, c.g)) * step_up(0.2f, 0.42f, c.g - c.b) * (1 - step_up(0.6f, 0.9f, n.y));
         if (yellow > 0 && !match_) return Rgb{1.0f, 0.82f, 0.45f} * (yellow * how * 0.9f);
         return {};
     }
@@ -799,10 +860,10 @@ private:
         const V3 middle = focus_ + (eye_ - focus_) * 0.42f;
         return {wrap(at.x, middle.x), wrap(at.y, middle.y), wrap(at.z, middle.z)};
     }
-    Rgb air_light(int x, int y) const {
-        const Rgb hour = mix(mix(Rgb{1, 1, 1}, Rgb{1.0f, 0.86f, 0.74f}, look_.dusk), match_ ? Rgb{0.92f, 0.95f, 1.0f} : Rgb{0.62f, 0.70f, 0.95f}, look_.night);
-        return dark() && !match_ ? hour + lit(x, y) : hour;
+    Rgb air() const {
+        return mix(mix(Rgb{1, 1, 1}, Rgb{1.0f, 0.86f, 0.74f}, look_.dusk), match_ ? Rgb{0.92f, 0.95f, 1.0f} : Rgb{0.62f, 0.70f, 0.95f}, look_.night);
     }
+    Rgb air_light(int x, int y) const { return dark() && !match_ ? air() + lit(x, y) : air(); }
     void blend(int x, int y, const Rgb& with, float much) {
         const size_t at = size_t(y) * size_t(pic_.width) + size_t(x);
         if (!pic_.alpha[at]) return;
@@ -837,7 +898,7 @@ private:
     void scatter() {
         flakes_.clear(), drops_.clear();
         const auto on_screen = [&](float x, float y) { return x >= 0 && y >= 0 && x < float(pic_.width) && y < float(pic_.height); };
-        for (int k = 0, count = int(look_.snow * 4200); k < count; k++) {
+        for (int k = 0, count = int(look_.snow * kFlakes); k < count; k++) {
             const float weight = chance(uint32_t(k) + 900001u);
             Falling f{};
             f.w = project(falling(uint32_t(k), 0.16f + weight * 0.14f, 2.5f, reach_ * 1.25f), f.x, f.y);
@@ -846,7 +907,7 @@ private:
             f.solid = (0.5f + weight * 0.45f) * step_up(6, 40, f.w / unit_);
             flakes_.push_back(f);
         }
-        for (int k = 0, count = int(look_.rain * 2600); k < count; k++) {
+        for (int k = 0, count = int(look_.rain * kDrops); k < count; k++) {
             const V3 p = falling(uint32_t(k) + 50000u, 2.6f, 0, reach_ * 1.25f);
             Falling f{};
             f.w = project(p, f.x, f.y);

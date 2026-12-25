@@ -120,7 +120,7 @@
 // The dropped icon's sprite is drawn up to x 254 and hidden from 255 (seen at 16:9 and 21:9).
 #define NTR_WIDE_BAG_RIGHT 30
 // The icon's sprite: menu + NTR_WIDE_BAG_SPRITE (x at + 0xA, shown flag at + 8); Sprite_SetShown
-// (ov000 func_ov000_02100b40: r0 the sprite, r1 shown) makes it again from x, y when shown.
+// (ov000 FieldIcon_Show: r0 the sprite, r1 shown) makes it again from x, y when shown.
 #define NTR_WIDE_BAG_SPRITE 0xFAu
 #define NTR_WIDE_BAG_SET_SHOWN 0x02100B40u
 

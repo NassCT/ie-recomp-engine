@@ -51,6 +51,9 @@ struct FieldMenuView {
     uint32_t motivation = 0, friendship = 0;
     std::string objective;  // of the story, as below the map
     FieldMenuTeam team;
+    PageTheme theme = PageTheme::None;
+    TeamPlayer walkers[4];  // the first four of the team's list, who walk with the hero: field_menu_walkers
+    int fp[4][2] = {}, tp[4][2] = {};  // what each has left, and the most
     float light = 1;  // the screen's own fade, over both: 0 when the game's picture is all black or white
 };
 
@@ -59,10 +62,12 @@ void field_menu_install_hooks();
 // Once a frame of the game: whether the window draws ours; off, the DS's are back in the picture. `jumped`: a savestate
 // was just loaded. `whole`: with this window's settings ours is the one a player sees, a replay aside: with the new
 // screens on, the lines whose screen the window shows itself (Results, Settings) then open nothing in the game.
-void field_menu_frame(bool on, bool whole, bool jumped);
+// `bag`: the bag too is ours.
+void field_menu_frame(bool on, bool whole, bool jumped, bool bag = true);
 bool field_menu_settings_asked();  // the line of the settings was chosen: the pause menu has them
 // What the game has now; false: neither the bag nor the menu, or a layout that is not known (another game or language).
 bool field_menu_view(FieldMenuView& out);
+void field_menu_walkers(FieldMenuView& out);  // only for a drawing that shows them: their faces take time
 // Whoever draws them, ours or the DS's: the bag that opens the menu, and the menu itself.
 bool field_menu_open();
 // What the cartridge calls its points: 0 the motivation, 1 the friendship.

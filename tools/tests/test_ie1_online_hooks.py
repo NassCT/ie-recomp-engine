@@ -589,7 +589,12 @@ class Ie1OnlineHooksTest(unittest.TestCase):
             return m.group(1)
 
         # The hook is installed only by the online start, after its own checks.
-        self.assertEqual(host_src.count("set_task_frame_hook("), 1)
+        # The station's train (docs/features/STATION.md) has its own, in Solo: never in an online session.
+        self.assertEqual(host_src.count("set_task_frame_hook("), 2)
+        ride = body(host_src, "void start_ride()")
+        self.assertLess(ride.index("if (!station_on() && !station_arrives()) return;"), ride.index("set_task_frame_hook(ride_guest_hook);"))
+        station = body((ROOT / "runtime" / "src" / "station.cpp").read_text(encoding="utf-8"), "void station_install_hooks()")
+        self.assertLess(station.index("host_online_session()"), station.index("g.on = true;"))
         param = body(host_src, "uint32_t host_boot_reset_parameter()")
         self.assertIn("start_online_autosave(cart);", param)
         self.assertLess(param.index("host_online_start(cart)"), param.index("start_online_autosave(cart);"))

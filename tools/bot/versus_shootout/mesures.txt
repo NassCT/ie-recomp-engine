@@ -1,0 +1,26 @@
+fixonly0 [6 6 10] delay/jitter/loss/old 6 6 10 16: kicks 15, different 0, cells different 0, twice or without choice 0, host result against its cells 0
+repaired by the host count: 0
+2 kind 2 state;      1 kind 4 state;      1 kind 9 state;film: 18 goals: score changes: host 0 guest 0 compared 0 different 0 | by period {} | guest later by None frames
+fixonly1 [12 6 20] delay/jitter/loss/old 12 6 20 16: kicks 9, different 0, cells different 0, twice or without choice 0, host result against its cells 0
+repaired by the host count: 0
+1 kind 2 state;      1 kind 4 state;film: 12 goals: score changes: host 0 guest 0 compared 0 different 0 | by period {} | guest later by None frames
+fixonly2 [1 0 0] host 0 guest 0
+repaired by the host count: 0
+film: 1 goals: score changes: host 0 guest 0 compared 0 different 0 | by period {} | guest later by None frames
+fixonly3 [3 3 10] delay/jitter/loss/old 3 3 10 16: kicks 16, different 0, cells different 0, twice or without choice 0, host result against its cells 0
+repaired by the host count: 0
+1 kind 2 state;      2 kind 9 state;film: 17 goals: score changes: host 0 guest 0 compared 0 different 0 | by period {} | guest later by None frames
+fixonly4 [9 4 0] host 0 guest 0
+repaired by the host count: 0
+film: 0 goals: score changes: host 0 guest 0 compared 0 different 0 | by period {} | guest later by None frames
+fixonly5 [0 12 30] delay/jitter/loss/old 0 12 30 16: kicks 17, different 7, cells different 0, twice or without choice 1, host result against its cells 0
+repaired by the host count: 0
+1 kind 2 state;      2 kind 9 state;film: 21 goals: score changes: host 0 guest 0 compared 0 different 0 | by period {} | guest later by None frames
+done fixonly 15:49:09
+none0 [6 6 10] delay/jitter/loss/old 6 6 10 20: kicks 8, different 6, cells different 0, twice or without choice 2, host result against its cells 0
+repaired by the host count: 0
+film: 0 goals: score changes: host 0 guest 0 compared 0 different 0 | by period {} | guest later by None frames
+none1 [1 0 0] delay/jitter/loss/old 1 0 0 20: kicks 15, different 1, cells different 0, twice or without choice 1, host result against its cells 0
+repaired by the host count: 0
+film: 0 goals: score changes: host 0 guest 0 compared 0 different 0 | by period {} | guest later by None frames
+done none 15:56:14

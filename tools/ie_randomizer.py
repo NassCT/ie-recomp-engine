@@ -22,7 +22,8 @@ The rules that keep the game finishable (docs/modding/RANDOMIZER.md has the deta
   - an opponent's player is replaced by a player of the same position and of about the same strength
     (rank among the players of that position), taken from those who already play in a team of the game;
     the captain stays (the talks before and after a match may name him);
-  - formations are taken from the game's 11-a-side ones; kits from the game's teams; shop items move
+  - formations are taken from the game's 11-a-side ones, those that leave at most one more player out of his
+    position than the team's own; kits from the game's teams; shop items move
     between shops of the same kind (boots with boots, manuals with manuals); keys and story items stay.
 The chaos options (off by default) drop some of these rules.
 """
@@ -39,7 +40,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-VERSION = 1  # randomizer.json "version": bump when the same seed and options give another result
+VERSION = 2  # randomizer.json "version": bump when the same seed and options give another result
 SPECIAL = ("shoot", "block", "dribble", "catch", "skill")  # command.dat types a technique shuffle moves
 EVENT_LEVEL = 100  # unitstat.dat: a technique learnt by an event or a manual, not by level
 POSITIONS = ("GK", "DF", "MF", "FW")
@@ -218,6 +219,11 @@ def eleven_a_side(doc: dict) -> list[int]:
     return out
 
 
+def in_position(team: dict, roles: list[str], position: dict[int, str]) -> int:
+    """How many of the team's first 11 stand where they play: a member takes the place of his row."""
+    return sum(position.get(m["uid"]) == role for m, role in zip(team["members"], roles))
+
+
 def randomize(doc: dict, seed: str, options: dict | None = None) -> tuple[dict, list[str]]:
     """The edits (a JSON for ie2_data/ie1_data `apply`) and a spoiler log, for the exported tables doc."""
     opt = defaults()
@@ -276,13 +282,16 @@ def randomize(doc: dict, seed: str, options: dict | None = None) -> tuple[dict, 
         r = rng(seed, "formations")
         allowed = eleven_a_side(doc)
         names = {f["id"]: f["name"] for f in doc["formations"]}
+        roles = {f["id"]: f["roles"] for f in doc["formations"]}
+        position = {p["uid"]: p["position"] for p in field_players(doc)}
         rules = defaultdict(set)
         for m in doc["matches"]:
             rules[m["opponent"]].add(m["rule"])
         for t in opponent_teams(doc):
             # 4 against 4 matches take their formation from the rule (gamerule.dat 0x06), not the team
             if t["formation"] in allowed and all(x < FOUR_A_SIDE_RULES for x in rules[t["number"]]):
-                f = r.choice(allowed)
+                here = in_position(t, roles[t["formation"]], position)
+                f = r.choice([f for f in allowed if in_position(t, roles[f], position) >= here - 1])
                 if f != t["formation"]:
                     team(t["id"])["formation"] = f
                     log.append(f"{t['name']} ({t['id']}): {names[f]} ({f})")

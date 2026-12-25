@@ -5,7 +5,9 @@
 #include <string>
 #include <vector>
 
+#include <ntr/guest.h>
 #include <ntr/online_bridge.h>
+#include <ntr/online_start.h>
 
 namespace ntr {
 
@@ -16,6 +18,11 @@ void online_start_name_tick();      // a new character's name that came after th
 // Our save image: nothing saved yet / whole and known. Anything else stops the online start.
 bool online_save_blank(const std::vector<uint8_t>& image);
 bool online_save_readable(const std::vector<uint8_t>& image);
+
+// The same opening without a server, for the station (station.cpp): the save in memory put in the game's variables; and
+// the travel map's way to one of its places, which the chapter's script then takes.
+bool online_start_open_save(Cpu& c, const online::OnlineStartAddresses& at);
+void online_start_travel(Cpu& c, const online::OnlineStartAddresses& at, const char* map, uint8_t place, uint32_t script);
 
 // Host side (host.cpp).
 bool host_online_start(online::Cartridge& cart);  // this session starts straight in the world

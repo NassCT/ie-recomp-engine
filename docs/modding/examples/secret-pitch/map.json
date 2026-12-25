@@ -1,0 +1,12 @@
+{
+  "map": "mr12b07",
+  "title": "The secret pitch",
+  "description": "A small pitch hidden between the hedges, behind the new Royal Academy.",
+  "sky": [4, 11, 5],
+  "exits": [
+    {"to": "mr12b05", "at": [0, 0, 14.5], "size": [3, 5, 1.5], "arrive": [10.4, 0, -3.5]}
+  ],
+  "entrances": [
+    {"from": "mr12b05", "at": [11, 0, -7], "size": [2, 5, 3], "arrive": [0, 0, 11]}
+  ]
+}

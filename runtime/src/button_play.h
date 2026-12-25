@@ -36,7 +36,7 @@ void button_play_install_hooks();
 // An action of the game asked for by the buttons (button_play.cpp runs it inside the play screen's
 // update). A goal replay keeps them with the inputs and asks for them again.
 struct ButtonAct {
-    enum Kind : uint8_t { None, Run, Kick, Press, Aim, Cell, Move };
+    enum Kind : uint8_t { None, Run, Kick, Press, Aim, Cell, Move, Path };
     Kind kind = None;
     int32_t v[5] = {};
 };
@@ -61,6 +61,10 @@ int button_play_hints(ButtonHint* out, int max);
 
 // The player the buttons move in a match (bottom-screen pixel of his feet), false outside play.
 bool button_play_marker(int& x, int& y);
+// The teammate a pass would go to now (the same), false when none is shown.
+bool button_play_target(int& x, int& y);
+// Which way a match is played ([game] button_style): the second one, or the first (docs/features/BUTTON-PLAY.md).
+void button_play_second_way(bool on);
 // The command under the cursor in a duel, a shot, a confirmation (bottom-screen pixels), false when none.
 bool button_play_cursor(int& x, int& y, int& w, int& h);
 // The commands to choose from in a match stopped for that (a duel, a shot, a defence, after a goal, the

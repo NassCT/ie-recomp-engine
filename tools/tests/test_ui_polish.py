@@ -303,9 +303,9 @@ class CiAndDocsAlignmentTest(unittest.TestCase):
         graphics = (ROOT / "docs" / "graphics" / "GRAPHICS.md").read_text(encoding="utf-8")
         perf = (ROOT / "docs" / "graphics" / "PERFORMANCE.md").read_text(encoding="utf-8")
 
-        for token in ("16:10", "TexteHD-en", "16-row", "NTR_3D_THREADS", "--benchmark"):
+        for token in ("16:10", "16-row", "NTR_3D_THREADS", "--benchmark"):
             self.assertIn(token, readme, f"README.md missing {token}")
-        for token in ("phone_screens", "ui_language", "TexteHD-en", "gen_known_dumps.py --check",
+        for token in ("phone_screens", "ui_language", "gen_known_dumps.py --check",
                       "16-row", "NTR_3D_THREADS", "--benchmark", "NTR_BENCHMARK"):
             self.assertIn(token, dev, f"DEVELOPMENT.md missing {token}")
         for token in ("16-row", "NTR_3D_THREADS", "phone_screens = auto"):

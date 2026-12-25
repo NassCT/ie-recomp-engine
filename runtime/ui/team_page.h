@@ -376,11 +376,11 @@ void team_sheet(ImDrawList* dl, SDL_Renderer* renderer, const TeamView& v, ImVec
 }
 
 // The bar of the reserve: how far it is, and the mouse moves it.
-void team_bar(ImDrawList* dl, const TeamView& v, ImVec2 lo, ImVec2 hi, bool free) {
-    const int hidden = v.rows - kTeamRows;
+void team_bar(ImDrawList* dl, const TeamView& v, ImVec2 lo, ImVec2 hi, bool free, ImU32 col = rgba(120, 190, 255)) {
+    const int hidden = v.rows - v.layout.rows;
     if (hidden <= 0) return;
     const PageMouse& m = g_kit.mouse;
-    const float all = hi.y - lo.y, size = std::max(U(28), all * float(kTeamRows) / float(v.rows)), room = all - size;
+    const float all = hi.y - lo.y, size = std::max(U(28), all * float(v.layout.rows) / float(v.rows)), room = all - size;
     const bool hover = free && kit_hovered(ImVec2(lo.x - U(4), lo.y), ImVec2(hi.x + U(4), hi.y));
     if (hover && m.clicked) g_team_drag.bar = true;
     if (g_team_drag.bar && m.held) {
@@ -390,12 +390,13 @@ void team_bar(ImDrawList* dl, const TeamView& v, ImVec2 lo, ImVec2 hi, bool free
         if (row != (asked < 0 ? v.scroll : asked)) g_kit.clicked = kTeamScroll + (asked = row);
     }
     const float y = lo.y + room * float(v.scroll) / float(hidden);
-    dl->AddRectFilled(lo, hi, rgba(120, 190, 255, 0.10f), U(3));
-    dl->AddRectFilled(ImVec2(lo.x, y), ImVec2(hi.x, y + size), rgba(120, 190, 255, hover || g_team_drag.bar ? 0.9f : 0.5f), U(3));
+    dl->AddRectFilled(lo, hi, faded(col, 0.10f), U(3));
+    dl->AddRectFilled(ImVec2(lo.x, y), ImVec2(hi.x, y + size), faded(col, hover || g_team_drag.bar ? 0.9f : 0.5f), U(3));
 }
 
 // What the mouse does with a card between two pictures, and the card that follows it.
-void team_drag(ImDrawList* dl, SDL_Renderer* renderer, const TeamView& v, bool free, float card_w, ImVec2 list_lo, ImVec2 list_hi) {
+void team_drag(ImDrawList* dl, SDL_Renderer* renderer, const TeamView& v, bool free, float card_w, ImVec2 list_lo, ImVec2 list_hi,
+               const std::function<void(const TeamPlayer&, ImVec2 mouse)>& plate = {}) {
     TeamDrag& d = g_team_drag;
     const PageMouse& m = g_kit.mouse;
     if (!m.inside) return;  // drawn for a picture: the mouse is not there
@@ -441,6 +442,7 @@ void team_drag(ImDrawList* dl, SDL_Renderer* renderer, const TeamView& v, bool f
     for (int i = 0; i < kTeamShown; i++)
         if (v.shown[i].uid && v.shown_place[i] == v.carried) who = &v.shown[i];
     if (who) d.face = *who;
+    if (plate) return plate(d.face, ImVec2(m.x, m.y));
     const float high = card_w * 0.31f;  // a plate that follows the mouse
     const ImVec2 lo(m.x - card_w * 0.3f, m.y - high * 0.6f), hi(lo.x + card_w, lo.y + high);
     TeamView held;
@@ -719,7 +721,10 @@ void team_lineups(const KitFrame& f, const TeamView& v, ImVec2 lo, ImVec2 hi) {
 
 }  // namespace
 
+int themed_team_page(Config& config, SDL_Renderer* renderer, const TeamView& v, const PageMouse& mouse);  // themed_team.h
+
 int team_page(Config& config, SDL_Renderer* renderer, const TeamView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_team_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1, cw = f.cw;

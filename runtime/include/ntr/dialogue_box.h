@@ -27,7 +27,7 @@ struct DialogueLetter {
 
 // A piece of the cartridge's box, as its 3D engine was about to draw it.
 struct DialoguePiece {
-    enum Kind : uint8_t { Frame, Tab, Name, Arrow, Face, Letters, Answers };
+    enum Kind : uint8_t { Frame, Tab, Name, Arrow, Face, Letters, Answers, Label };  // Label: a picture put where the name goes
     Kind kind = Frame;
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // DS pixels of the 4:3 part
     float u0 = 0, v0 = 0, u1 = 0, v1 = 0;  // in the picture, 0 to 1; u0 > u1 in a mirrored one
@@ -67,6 +67,9 @@ void dialogue_view_install_hooks();  // with the native mods', before the game r
 // The pictures belong to the reader, until the next call. `page`: the box is drawn over one of our pages, where the game
 // draws neither the name nor the letters: they are read from its memory alone.
 bool dialogue_view(DialogueView& out, bool page = false);
+// For the tests (NTR_INTERFACE_AUDIT): how many pieces of the game's own box are in the picture on screen while ours
+// takes its place. Told by where its pictures were in the last half second, not by what was left out. -1 when that picture cannot be looked at.
+int dialogue_left_to_the_game();
 bool dialogue_open();  // in the game's memory, with or without a window
 
 }  // namespace ntr

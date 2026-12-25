@@ -132,8 +132,12 @@ text_font = ds
 ; Camera zoom in the towns: 60 to 100 percent. Less pulls the camera back and shows more of the
 ; place; 100 is the game's own view. Matches do not change.
 camera_zoom = 100
-; The hour and the weather of the outdoor places and of the matches, seen from resolution_3d 2 on; the processor
-; then draws the 3D, whatever renderer says. sky_time: game (as in the game), clock (your PC's), evening or night.
+; Theme: original (the DS's screens), orange (the game's own colours, letters and faces on one large
+; page) or white (a light page with cards). IE1 and IE2: the menu, the pause menu and "Players"; the other
+; screens stay the game's.
+theme = original
+; The hour and the weather of the outdoor places and of the matches, seen from resolution_3d 2 on; the graphics
+; card then draws the 3D when it can, whatever renderer says. sky_time: game (as in the game), clock (your PC's), evening or night.
 sky_time = game
 ; game (as in the game), snow or rain.
 sky_weather = game
@@ -176,6 +180,12 @@ text_speed = game
 ; Playing with the buttons: true (the buttons do what the stylus does, matches included) or false (as on the DS: a
 ; match is played with the stylus or the mouse). Shown in the pause menu's Controls page.
 button_play = true
+; How a match is played with the buttons: second (our player is picked by himself and stops with the stick, the
+; teammate a pass goes to is shown, L held stops the match to draw the runs) or first (the way of before).
+button_style = first
+; A train from Inazuma Eleven to Inazuma Eleven 2 and back: an agent on the square of the station,
+; once both games are prepared and their stations open (being tested).
+station = false
 ; Android: when the app goes to the background, a savestate of the moment is taken, and the
 ; next launch goes on from it if the system closed the app meanwhile.
 suspend_state = true
@@ -272,12 +282,12 @@ hold_toggles = false
 ; and goal_replay (the last goal again, see [photo]).
 [keyboard]
 by_position = true
-A = V
-B = C
-X = X
-Y = Z
-L = Q
-R = E
+A = V, J
+B = C, K
+X = X, I
+Y = Z, U
+L = Q, Space
+R = E, O
 START = Return
 SELECT = Left Shift, Right Shift, Backspace
 UP = W, Up
@@ -308,7 +318,8 @@ photo_mode = F10
 goal_replay = G
 
 ; Gamepad: the same buttons and shortcuts. Buttons by position: south, east, west, north
-; (DS A = east, as on a Nintendo controller); also back, start, guide, leftshoulder,
+; (DS A = east, as on a Nintendo controller). by_label = true: while A, B, X and Y have not been changed, they follow the
+; letters printed on the gamepad (on an Xbox one A = south; on a PlayStation one, cross for A, circle for B); also back, start, guide, leftshoulder,
 ; rightshoulder, leftstick, rightstick, dpup, dpdown, dpleft, dpright.
 ; Axes: leftx, lefty, rightx, righty with + or - (lefty- = stick up), and lefttrigger,
 ; righttrigger.
@@ -317,6 +328,7 @@ goal_replay = G
 ; cursor_speed: 1 to 10; cursor_acceleration: slower near the middle of the stick, faster when
 ; it stays pushed all the way.
 [gamepad]
+by_label = true
 A = east
 B = south
 X = north
@@ -472,8 +484,12 @@ text_font = ds
 ; Zoom de la caméra en ville : de 60 à 100 pour cent. Moins recule la caméra et montre plus du
 ; lieu ; 100 est la vue du jeu. Les matchs ne changent pas.
 camera_zoom = 100
-; L'heure et la météo des lieux en plein air et des matchs, visibles à partir de resolution_3d 2 ; le processeur
-; dessine alors la 3D, quoi que dise renderer. sky_time : game (comme dans le jeu), clock (l'heure du PC), evening
+; Thème : original (les écrans de la DS), orange (les couleurs, les lettres et les visages du jeu sur
+; une seule grande page) ou white (une page claire avec des cartes). IE1 et IE2 : le menu, le menu Pause et
+; « Joueurs » ; les autres écrans restent ceux du jeu.
+theme = original
+; L'heure et la météo des lieux en plein air et des matchs, visibles à partir de resolution_3d 2 ; la carte
+; graphique dessine alors la 3D si elle le peut, quoi que dise renderer. sky_time : game (comme dans le jeu), clock (l'heure du PC), evening
 ; (soir) ou night (nuit).
 sky_time = game
 ; game (comme dans le jeu), snow (neige) ou rain (pluie).
@@ -517,6 +533,12 @@ text_speed = game
 ; Jouer avec les boutons : true (les boutons font ce que fait le stylet, matchs compris) ou false (comme sur
 ; DS : un match se joue au stylet ou à la souris). Dans la page Commandes du menu pause.
 button_play = true
+; Comment un match se joue avec les boutons : second (notre joueur est choisi tout seul et s'arrête avec le stick, le
+; coéquipier qui recevra la passe est montré, L tenu arrête le match pour tracer les courses) ou first (comme avant).
+button_style = first
+; Un train entre Inazuma Eleven et Inazuma Eleven 2 : un agent sur la place de la gare, quand les deux
+; jeux sont préparés et leurs gares ouvertes (à l'essai).
+station = false
 ; Android : quand l'appli passe en arrière-plan, une sauvegarde rapide du moment est faite, et
 ; le lancement suivant reprend à partir d'elle si le système a fermé l'appli entre-temps.
 suspend_state = true
@@ -618,12 +640,12 @@ hold_toggles = false
 ; le dernier but, voir [photo]).
 [keyboard]
 by_position = true
-A = V
-B = C
-X = X
-Y = Z
-L = Q
-R = E
+A = V, J
+B = C, K
+X = X, I
+Y = Z, U
+L = Q, Space
+R = E, O
 START = Return
 SELECT = Left Shift, Right Shift, Backspace
 UP = W, Up
@@ -654,7 +676,8 @@ photo_mode = F10
 goal_replay = G
 
 ; Manette : les mêmes boutons et raccourcis. Boutons par leur position : south, east, west,
-; north (A de la DS = east, comme sur une manette Nintendo) ; aussi back, start, guide,
+; north (A de la DS = east, comme sur une manette Nintendo). by_label = true : tant que A, B, X et Y n'ont pas été
+; changés, ils suivent les lettres de la manette (Xbox : A = south ; PlayStation : croix pour A, rond pour B) ; aussi back, start, guide,
 ; leftshoulder, rightshoulder, leftstick, rightstick, dpup, dpdown, dpleft, dpright.
 ; Axes : leftx, lefty, rightx, righty avec + ou - (lefty- = stick vers le haut), et
 ; lefttrigger, righttrigger.
@@ -663,6 +686,7 @@ goal_replay = G
 ; touche brièvement à cet endroit. cursor_speed : 1 à 10 ; cursor_acceleration : plus lent près
 ; du centre du stick, plus rapide quand il reste poussé à fond.
 [gamepad]
+by_label = true
 A = east
 B = south
 X = north

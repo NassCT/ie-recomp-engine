@@ -38,6 +38,21 @@ class DialogueBoxTest(unittest.TestCase):
             self.assertIn(build, gpu3d)
         self.assertIn("p.count < 3 || p.lifted", gpu3d)
 
+    def test_marked_when_the_game_sends_it(self):
+        """What is left out never depends on the game's memory at the time the picture is made: its own box would flash."""
+        gpu3d = (SRC / "gpu3d.cpp").read_text(encoding="utf-8")
+        self.assertIn("p.lifted = g_lift && p.piece && p.count >= 3 && g_lift(p.piece);", gpu3d)
+        rule = VIEW[VIEW.index("bool lifts("):]
+        rule = rule[:rule.index("\n")]
+        self.assertNotIn("rd32", rule)
+        self.assertNotIn("read_kinds", rule)
+        for hook in ("IE_HOOK_PRE, sprites_before", "IE_HOOK_POST, sprites_after"):
+            self.assertIn(hook, VIEW)
+
+    def test_the_audit_sees_every_picture(self):
+        """tools/bot/interface_audit.py: the frame's own picture and those in between."""
+        self.assertEqual(HOST.count("    audit_present();\n"), 2)
+
     def test_the_badge_follows_the_game(self):
         start = VIEW.index("== Piece::Arrow) {")
         read = VIEW[start:VIEW.index("}", start)]

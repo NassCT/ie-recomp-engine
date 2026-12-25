@@ -1253,7 +1253,7 @@ void OnlineSessionController::reset_session_state() noexcept {
     bridge_options_ = OnlineBridgeOptions{};
     told_disconnected_ = false;
     welcomed_ = false;
-    dev_tools_ = false;
+    dev_tools_ = player_match_ = false;
     final_error_.clear();
     chat_restricted_by_age_ = false;
     overworld_reader_ = nullptr;
@@ -1842,6 +1842,7 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
         told_disconnected_ = false;
         welcomed_ = true;
         dev_tools_ = w->dev_tools;
+        player_match_ = w->player_match;
         // A new session (first or after a reconnection): the server knows the map but not the
         // position yet, so the next overworld snapshot is sent at once, even standing still.
         throttle_.reset();

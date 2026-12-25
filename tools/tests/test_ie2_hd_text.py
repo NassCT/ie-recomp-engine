@@ -1,6 +1,6 @@
 """IE2's HD text: the game's letters drawn again with the TexteHD mod (roadmap 3.5).
 
-config/ie2fr/mods/TexteHD (made by tools/hd_text.py) gives a TrueType font for FONT8, FONT12 and
+That mod (made by tools/hd_text.py, in no kit) gives a TrueType font for FONT8, FONT12 and
 FONT12T; the engine (runtime/src/text_hd.cpp) hooks IE2's draw functions (config/ie2fr/hle.tsv,
 addresses in runtime/src/game_ie2fr.h) and draws each letter at the 3D resolution.
 
@@ -26,7 +26,6 @@ import hd_text  # noqa: E402  (tools/hd_text.py)
 from .test_ie2_newgame import EXE, GAME, read_bmp, route  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-MOD = ROOT / "config" / "ie2fr" / "mods" / "TexteHD"
 FRAME = 10500
 SCALE = 2
 
@@ -43,14 +42,14 @@ class CharsetTest(unittest.TestCase):
         self.assertEqual(c(0xB0), "")      # no letter there
 
     def test_mod(self):
-        doc = json.loads((MOD / "hd" / "fonts.json").read_text(encoding="utf-8"))
-        self.assertEqual(sorted(doc), ["atkinson-hyperlegible", "rubik"])
-        for font in doc.values():
-            self.assertEqual(sorted(font["fonts"]), ["FONT12", "FONT12T", "FONT8"])
-            for f in font["fonts"].values():
-                self.assertTrue((MOD / f["file"]).exists())
-                self.assertIn(ord("é"), f["codepoints"])
-        self.assertIn("game = BEEF", (MOD / "mod.ini").read_text(encoding="utf-8"))
+        made = hd_text.text_files("ie2fr")
+        ini = made["mod.ini"].decode("utf-8")
+        self.assertIn("game = BEEF, BEBF", ini)
+        self.assertIn("former_names = Texte HD | HD Text", ini)
+        self.assertEqual([o["id"] for o in json.loads(made["settings.json"])["settings"][0]["options"]],
+                         ["default", "atkinson-hyperlegible", "rubik"])
+        for _, _, ttf, licence in hd_text.TTF:
+            self.assertTrue(ttf.is_file() and licence.is_file())
 
 
 @unittest.skipUnless(EXE.exists() and (GAME / "ie2firestorm.pak").exists(), "the IE2 build or ie2firestorm.pak is missing")
@@ -61,11 +60,15 @@ class HdTextGameTest(unittest.TestCase):
         t = Path(cls.tmp.name)
         shutil.copy2(EXE, t / EXE.name)  # mods/ is read next to the game
         (t / "ie2firestorm.pak").symlink_to(GAME / "ie2firestorm.pak")
-        shutil.copytree(MOD, t / "mods" / "TexteHD")
+        made = hd_text.files(GAME / "ie2firestorm.pak", "ie2fr")
         # The mod ships with the game's letters; the test picks the first font, as a player would.
-        settings = json.loads((MOD / "settings.json").read_text(encoding="utf-8"))
+        settings = json.loads(made["settings.json"])
         settings["settings"][0]["default"] = "atkinson-hyperlegible"
-        (t / "mods" / "TexteHD" / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
+        made["settings.json"] = json.dumps(settings).encode("utf-8")
+        for rel, data in made.items():
+            path = t / "mods" / "TexteHD" / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
         cls.shots = {}
         procs = {}
         for name, extra in (("game", {"NTR_MODS": ""}), ("hd", {"NTR_MODS": "TexteHD"}),
@@ -90,7 +93,7 @@ class HdTextGameTest(unittest.TestCase):
         return [(x, y) for y in range(ha) if ra[y] != rb[y] for x in range(wa) if ra[y][3 * x:3 * x + 3] != rb[y][3 * x:3 * x + 3]]
 
     def test_ships_with_the_games_letters(self):
-        settings = json.loads((MOD / "settings.json").read_text(encoding="utf-8"))
+        settings = json.loads(made["settings.json"])
         self.assertEqual(settings["settings"][0]["default"], "default")
 
     def test_mod_loaded(self):

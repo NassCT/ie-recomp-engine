@@ -1,9 +1,24 @@
-# A match between two players (IE2, private test, roadmap 5.3)
+# A match between two players (IE1 and IE2, private test, roadmap 5.3)
 
 Two players leave the world of the online game, play a real match of the game against each other
-with their own story teams, and come back to the exact place they left. Works with *Tempête de Feu*
-and *Tempête de Glace* (`BEEF`, `BEBF`; only Feu has been tried). A player challenges another one from
-their card (section 7).
+with their own story teams, and come back to the exact place they left. A player challenges another one from
+their card (section 7). Which games can meet (`versus_supported`):
+
+| | IE1 (`YEEF`, `YEEP`, `YEEI`, `YEES`) | IE2 French (`BEEF`, `BEBF`) |
+|---|---|---|
+| IE1 | yes, any two languages: one program, its data moved | no: two different programs |
+| IE2 French | no | yes, Feu against Glace too: one program |
+
+The other IE2 cartridges are not in the online game yet, IE1 Japan neither. The addresses of this match are the same less one
+constant on each cartridge (IE1: English `0x560`, Spanish `0x120`, Italian `0x200`; IE2: English `0x620`, Spanish `0x1E0`, Italian
+`0x3C0`, code below `0x020A0604` in place): `test_versus_addresses.py` finds them again through the code, but
+for a few fields that no code names alone. IE1's are in use; for
+IE2 the world, the save and the server must know these cartridges first. A game refuses by itself what it cannot
+play (`other_version`). A team of fewer than eleven players (the first chapters) cannot challenge; challenged, its game refuses
+(`team_incomplete`) and tells both players why.
+
+The button is there only when the server says in `welcome` that it carries these matches (`player_match`): an older one relays
+too few packets and has no shoot-out in its reports.
 
 ## 1. The route: the cartridge's own wireless match
 
@@ -28,9 +43,8 @@ The answers of the wireless manager are given in the middle of the screen (line 
 the net step of the guest (`Net_StepChild`) reads the state then a flag, and an answer landing
 between the two made it leave ("Connexion interrompue").
 
-IE2 was chosen because its match is the best understood ([`MATCH-AI.md`](../modding/MATCH-AI.md)).
-IE1 has the same mode and `carry_names.py` finds the same functions there; its lobby fields and
-data addresses are still to be mapped (`lobby_addresses` in `versus.cpp`).
+IE2 came first because its match is the best understood ([`MATCH-AI.md`](../modding/MATCH-AI.md)).
+IE1 has the same mode, and `carry_names.py` finds the same functions there. What IE1 has of its own is in section 2.
 
 ## 2. The way there and back (`runtime/src/versus.cpp`)
 
@@ -71,10 +85,28 @@ All of that is gone when the moment comes back.
 | `0x020E8CD4` | the shoot-out: goals of each team (two words), then the round |
 | `0x020E8A6C` | member lists, 0x20 bytes each: 0 story team, 2 the one that plays, 3 to 5 the saved teams |
 | `0x020CDC20` | consoles connected, a bit each |
+| `0x020C44F0` | the scene manager, which is the mode object |
 | mode object `+0x1D14` | the lobby: `+0x0C` state, `+0x10` next state, `+0x18` state after the team, `+0x40` cursor |
+
+IE1's (French): application `0x020C4B00`, match `0x020CAC40` (goals `+0x86`, second team `+0x84`, period `+0x7E`, over `+0x7D`),
+page after the match `0x020C5078`, shoot-out `0x020E9354`, member lists `0x020E914C`, consoles `0x020CE340`, lobby at `+0x1C9C` of the
+mode object (cursor `+0x38`).
 
 Lobby states: 1 menu, 5 host starts, 7 host waits, 8 participants, 0xB search, 0xC list, 0xD join,
 0xE wait, 0x10 confirm, 0x11 rules, 0x12 start the match, 0x14 leave, 0x1D team, 0x1F team refused.
+
+**Inazuma Eleven 1.** The same way, with these differences (`ie1_lobby_addresses`, all addresses of the four European
+cartridges are the French one's less a constant):
+
+| | IE2 | IE1 |
+|---|---|---|
+| team | chosen in the lobby among three saved multiplayer teams: the story team is put in the first one | no saved team: the story team goes straight into list 2, the one that plays |
+| sides | one page, given by the host (`Lobby_TeamSides`) | each player answers (states 0x15, 0x16, 0x17), then the host starts |
+| after the exchange of the teams | rules (0x77) | formation (0x5A), shirts (0x48), rules (0x77), pitch (0x3F): each player answers the first two, the host the others |
+| what is kept | | the story's formation, the game's two shirts, 30 min halves, extra time, shoot-out, Raimon's pitch |
+
+Each page is answered as soon as it takes an answer, with the routine or the state its "OK" gives. The formation can still be
+changed on the pitch, before "Début".
 
 ## 3. Over the server (`runtime/src/versus_online.cpp`)
 
@@ -95,7 +127,27 @@ numbered, acknowledged, and sent again when the relay drops them.
 - **The result.** Both games report the goals, and those of the shoot-out when there was one; the server records a match
   when the two agree. With equal goals the shoot-out gives the winner.
 
+### The shoot-out: the same result on both sides
+
+The cartridge never sends the result of a kick. Each console works it out: the host when the ball goes in, is saved or goes
+out; the guest about 200 frames sooner, by comparing the two cells chosen. The cells always arrive, so the results agree.
+What did not always agree is the place they are written to (`match + 0x5B4` on IE2, `+ 0x554` on IE1: goals, round, results of the round's two kicks):
+
+- after a goal's film the guest waits (play state 3) for the host to say that the film is over, then plays what follows: in a
+  shoot-out, the end of the round. The host says it for a few frames only. On a late or uneven link the guest never saw it,
+  and the host's next order took it straight to the next kick with its round still open. The next result then replaced the
+  last one, on the guest only: 4 - 3 on one side and 3 - 4 on the other, and a disputed match;
+- the same could happen with a line of text still on the guest's screen when the host opened a choice.
+
+`on_host_packet` now takes any later order as « the film is over », and holds that order until the guest is through. As a
+safety, the host's engine sends its count after each kick (`wm_note_send`, message 7 of the link, which the game does not
+see and an older engine ignores); the guest keeps the host's if its own round was still open
+and the note is what closing it gives: a host cannot move a goal otherwise.
+
 ## 4. Nobody waits for ever
+
+Before the pitch: 60 s for the other player to come, 120 s in the lobby in all, 60 s from there to the pitch; then both are
+back in the world. On the pitch:
 
 The cartridge has no time limit: it waits for each player's answer for as long as it takes, and only gives up after 600
 frames without a packet. `button_play_wait()` says what the match waits for on this console, `versus.cpp` counts, and when
@@ -122,6 +174,8 @@ Two games without a server, step by step (`tools/bot/pair.py`):
     python3 tools/bot/pair.py serve <exe> <folder> <save A> <save B> NTR_ONLINE_IE2=1 NTR_ONLINE_BOOT_TEST=1 \
         A:NTR_VERSUS=host B:NTR_VERSUS=join
     python3 tools/bot/pair.py c <folder> "w 300; a k A 4 60; shot 1"
+
+On IE1 without `NTR_ONLINE_IE2`. `B:EXE=<other exe>` and `B:PAK=<other package>` put two cartridges together.
 
 `NTR_WM_LINK_DELAY=<frames>` slows the link down. With a local server (`ONLINE_IE2_ENABLED=true`,
 `ONLINE_DEV_TOOLS=true`): `FREE=60`, each game with its `NTR_ONLINE_*` variables,
@@ -163,21 +217,64 @@ Checked with two real games on one PC (Tempête de Feu, French, two story saves)
 - two players who never press anything: placement, kick-off, choices, half-time, extra time and the first shots of the
   shoot-out go by. That pair was not followed to the end.
 
-Not checked: a full match at full speed; the answers "not available" and "cannot play this match" on screen (the
-server's tests cover them); a real gamepad; two PCs over the Internet; Blizzard; the English, Italian and Spanish cartridges (not mapped);
-Feu against Glace; a person playing instead of the bot.
+Inazuma Eleven 1 and Feu against Glace, two real games on one PC over the direct link (no server), bots, the clock written once a period:
 
-Known fault, cause not found: once, in two windows at a ping of 60 ms, the last shot of a shoot-out went in on one side and not
-on the other (4 - 3 and 3 - 4). Both players read "Defeat" and the server marked the match disputed. That build still misread
-the wait of a shoot-out and pressed buttons there; with the corrected one, the first five rounds of another shoot-out (4 - 4, not followed further) were the same
-on both sides at a ping of 120 ms. That is not enough to call it fixed.
+- Italian against Italian: from the challenge to the pitch with no page answered by hand, a match to its end (one goal written, 1 - 0
+  and 0 - 1), both back at their place; another with no goal: extra time, a shoot-out, both back. During a shoot-out the score in
+  memory was the one on screen; the final score of a shoot-out was not read;
+- French against French: a match to its end and the return, but with a build older than the answers to the shirts and pitch pages: those two
+  were written in memory;
+- Italian (host) against French: the pitch, each in its language. Not played: that older French build left there;
+- Feu against Glace: a match to its end (one goal written), both back at their place.
+
+Through a local server on 2026-12-25 (`tools/bot/versus_local/duel.py`; two bots on one Linux PC, a relay giving each link its delay, jitter
+and losses). Each match below was recorded as `completed`, both reports alike, and both players came back to the world:
+
+| Games | Link, one way | How | Result |
+|---|---|---|---|
+| IE1 French, both | none added | nothing written in memory, the whole normal time | 0 - 8, the goals equal in every sample |
+| IE1 French, both | 15 ms ± 5, 1 % | nobody presses anything, nothing written: the time limits alone | 0 - 1 |
+| IE1 French and English | 40 ms ± 5 | clock hurried, a network cut of 12 s | 0 - 2 |
+| IE1 French, both | 5 ms ± 3; 30 ms ± 30, 2 %; 50 ms ± 50, 3 % | clock hurried, goals put back to 0: a shoot-out | 32 kicks, 0 different, the host's note never needed |
+| IE1 French, both | 5 ms ± 3 | the same, the guest's round reopened by hand four times | put right four times |
+| IE2 Feu French, both | 5 ms ± 3 | the same, six times | put right six times, 5 - 6 |
+
+A player who closes the game: the other one is back in the world at once; when that last word is lost, after the server's 30 s.
+
+Not checked: the Spanish and Italian IE1 through a server; more than 32 real kicks; the rematch on IE1; a full match at full speed; a real
+gamepad; two PCs over the Internet; a person playing instead of the bot; Windows.
+
+The shoot-out, kick by kick on both sides: two games linked on one PC, the pictures not drawn, the choices answered early, at
+the last moment, by the countdown or both at once, the shoot-out kept endless. Delay and jitter in frames, each way:
+
+| Delay, jitter, loss | Kicks | Different | |
+|---|---|---|---|
+| 6, 6, 1 % | 8 | 6 | before the correction |
+| 1, 0, 0 | 15 | 1 | before the correction |
+| 6, 6, 1 % | 15 | 0 | corrected (`on_host_packet` alone, without the host's count) |
+| 12, 6, 2 % | 9 | 0 | the same |
+| 3, 3, 1 % | 16 | 0 | the same |
+| 0, 12, 3 % | 17 | 7 | the same: one round lost at the 11th kick, the next ones follow |
+
+One lost round makes the kicks after it different too: count the lost rounds, not the kicks. In the last line the host's
+« film over » and its next order came in the same frame, with the same number; `on_host_packet` now holds that one as well,
+and the 32 kicks through a server above were played with it. The cells chosen were the same on both sides in
+every kick. The host's count alone, without the correction, put right the 11 lost rounds of a run of 55 kicks (6, 6, 1 %).
+
+Still open:
+
+- a few hundred kicks at 0 to 12 frames;
+- four pairs, before and after the correction, lost their link before the shoot-out ("Connexion interrompue", the
+  guest first: exchange of the teams, team screens, pitch, statistics). Not explained: it may come from the test's own link;
+- the goals of normal and extra time: the few compared (one or two a match, given by the test) were the same on both sides,
+  the guest 22 to 258 frames later. A goal given that way often leaves the match in the choice after the goal, both
+  players answering in turn without end; it is not known whether a real goal can do it.
 
 Provisional:
 
 - behind the loading card the DS lobby and its two screens still run (the exchange of the two teams, then
   a few screens that wait for each other). Nothing is pressed for the player, but it is still the cartridge's way in, not ours;
-- the rules cannot be chosen;
-- IE1 has no match between players.
+- the rules cannot be chosen; IE1's pitch neither.
 
 ## 7. The interface (`runtime/src/host.cpp`, "A match between players")
 

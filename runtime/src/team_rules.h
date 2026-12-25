@@ -68,6 +68,8 @@ struct Page {
     int16_t moved = 0;     // frames left to show two players who have changed places
     uint8_t shut = 0;      // before a match of the story: no other screen, nobody leaves the club
     uint8_t kind = 0;      // TeamKind: past Players, only who is in the team is chosen, a player has no menu
+    uint8_t theme = 0;     // PageTheme: how the lists are laid out, for the arrows
+    uint8_t none[3] = {};
     uint16_t form[36] = {};
     uint16_t search[kTeamSearchMost] = {};
     uint16_t undo[kTeamSize] = {};  // the team before the last line-up put in place
@@ -254,8 +256,9 @@ inline int sort_value(const Player& who, const Info& info, int sort) {
     }
 }
 
-inline int rows(const Page& p) { return (p.shown + kTeamColumns - 1) / kTeamColumns; }
-inline int last_scroll(const Page& p) { return std::max(0, rows(p) - kTeamRows); }
+inline const TeamLayout& layout(const Page& p) { return kTeamLayouts[p.theme % std::size(kTeamLayouts)]; }
+inline int rows(const Page& p) { return (p.shown + layout(p).columns - 1) / layout(p).columns; }
+inline int last_scroll(const Page& p) { return std::max(0, rows(p) - layout(p).rows); }
 
 // Where a place is on the page: the team's list, then the reserve as it is shown; -1 when it is not there.
 inline int position_of(const Page& p, int place) {
@@ -268,8 +271,8 @@ inline void show_place(Page& p) {  // the row of the chosen place is one of thos
     p.scroll = uint8_t(std::min<int>(p.scroll, last_scroll(p)));
     const int at = position_of(p, p.place) - kTeamSize;
     if (at < 0) return;
-    const int row = at / kTeamColumns;
-    p.scroll = uint8_t(std::clamp<int>(p.scroll, std::max(0, row - kTeamRows + 1), row));
+    const int row = at / layout(p).columns;
+    p.scroll = uint8_t(std::clamp<int>(p.scroll, std::max(0, row - layout(p).rows + 1), row));
 }
 
 // The reserve, filtered and sorted. `info(uid)`: an Info. Numbers go from the highest, names and kinds from the first;
@@ -654,30 +657,31 @@ inline void go_to(Page& p, int at) {
     show_place(p);
 }
 
-// The team's list on the left, four a row; the reserve on the right, which scrolls. From one to the other at the same height.
-constexpr int kTeamLines = kTeamSize / kTeamAcross;
-static_assert(kTeamRows >= kTeamLines);
+// The team's list on the left, the reserve on the right, which scrolls. From one to the other at the same height.
 inline Result move(Page& p, int across, int down) {
     const int at = position_of(p, p.place);
     if (at < 0) {  // hidden by a filter: to the first one shown
         go_to(p, p.shown ? kTeamSize : 0);
         return {Sound::Move};
     }
+    const TeamLayout& l = layout(p);
+    const int lines = kTeamSize / l.across;
+    const auto place_at = [&](int row, int column) { return l.down ? column * lines + row : row * l.across + column; };
     int to = at;
     if (at < kTeamSize) {
-        const int row = at / kTeamAcross, column = at % kTeamAcross;
-        if (across > 0 && column == kTeamAcross - 1) {
-            if (p.shown) to = kTeamSize + std::min((p.scroll + row * kTeamRows / kTeamLines) * kTeamColumns, (rows(p) - 1) * kTeamColumns);
+        const int row = l.down ? at % lines : at / l.across, column = l.down ? at / lines : at % l.across;
+        if (across > 0 && column == l.across - 1) {
+            if (p.shown) to = kTeamSize + std::min((p.scroll + row * l.rows / lines) * l.columns, (rows(p) - 1) * l.columns);
         } else if (across) {
-            to = column + across < 0 ? at : at + across;
-        } else if (row + down >= 0 && row + down < kTeamLines) {
-            to = at + down * kTeamAcross;
+            to = column + across < 0 ? at : place_at(row, column + across);
+        } else if (row + down >= 0 && row + down < lines) {
+            to = place_at(row + down, column);
         }
     } else {
-        const int i = at - kTeamSize, row = i / kTeamColumns, column = i % kTeamColumns;
-        if (across < 0 && !column) to = (std::clamp(row - p.scroll, 0, kTeamRows - 1) * kTeamLines / kTeamRows + 1) * kTeamAcross - 1;
-        else if (across) to = column + across < kTeamColumns && i + across < p.shown ? at + across : at;
-        else if (row + down >= 0 && row + down < rows(p)) to = kTeamSize + std::min(i + down * kTeamColumns, p.shown - 1);
+        const int i = at - kTeamSize, row = i / l.columns, column = i % l.columns;
+        if (across < 0 && !column) to = place_at(std::clamp(row - p.scroll, 0, l.rows - 1) * lines / l.rows, l.across - 1);
+        else if (across) to = column + across < l.columns && i + across < p.shown ? at + across : at;
+        else if (row + down >= 0 && row + down < rows(p)) to = kTeamSize + std::min(i + down * l.columns, p.shown - 1);
     }
     if (to == at) return {};
     go_to(p, to);
@@ -689,12 +693,13 @@ inline Result turn(Page& p, int by) {  // L and R: a page of the reserve before 
     const int at = position_of(p, p.place);
     if (at < kTeamSize) {
         if (!p.shown) return {Sound::No};
-        go_to(p, by > 0 ? kTeamSize + p.scroll * kTeamColumns : kTeamSize + (rows(p) - 1) * kTeamColumns);
-    } else if (by < 0 && at < kTeamSize + kTeamColumns) {
+        go_to(p, by > 0 ? kTeamSize + p.scroll * layout(p).columns : kTeamSize + (rows(p) - 1) * layout(p).columns);
+    } else if (by < 0 && at < kTeamSize + layout(p).columns) {
         go_to(p, 0);
     } else {
-        p.scroll = uint8_t(std::clamp(p.scroll + by * kTeamRows, 0, last_scroll(p)));
-        go_to(p, std::max(kTeamSize + (at - kTeamSize) % kTeamColumns, at + by * kTeamShown));
+        const TeamLayout& l = layout(p);
+        p.scroll = uint8_t(std::clamp(p.scroll + by * l.rows, 0, last_scroll(p)));
+        go_to(p, std::max(kTeamSize + (at - kTeamSize) % l.columns, at + by * l.columns * l.rows));
     }
     return {Sound::Ok};
 }
@@ -714,7 +719,7 @@ inline void keep_in_range(Page& p) {
     if (mode_of(p) == TeamMode::Lineups) most(p.line, kTeamLineups - 1);
     if (TeamMode(p.under) != TeamMode::Carry) p.under = uint8_t(TeamMode::List);
     p.fixed = p.fixed != 0;
-    most(p.kind, int(TeamKind::Multi));
+    most(p.kind, int(TeamKind::Multi)), most(p.theme, int(std::size(kTeamLayouts)) - 1);
     for (uint8_t& role : p.role) most(role, 4);
     most(p.option, kTeamOptions - 1), most(p.line, kTeamArranges - 1), most(p.sort, kTeamSorts - 1);
     most(p.position, 4), most(p.element, 4);

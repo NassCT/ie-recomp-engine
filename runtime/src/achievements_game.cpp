@@ -19,6 +19,7 @@
 #include <ntr/runtime.h>
 
 #include "runtime.h"
+#include "station.h"
 
 namespace ntr {
 
@@ -55,7 +56,7 @@ std::string recomp_version() {
 
 void read_save_and_unlock(const char* reason, bool from_boot) {
     g_save_dirty = false;
-    const std::vector<uint8_t>& backup = card_save_data();
+    const std::vector<uint8_t> backup = station_guest_without(card_save_data());
     const SaveSummary summary = read_save_data(backup.data(), backup.size());
     discord_save_changed(summary);  // the presence follows the save even without achievements
     speedrun_save_changed(summary);  // chapter splits

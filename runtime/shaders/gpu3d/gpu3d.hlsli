@@ -12,7 +12,7 @@
 
 // Words of a pixel of the raster buffer.
 //   0: depth (24 bits) | alpha << 24 (5 bits) | sprite << 29
-//   1: colour (15 bits) | ID << 16 | kOpaque... << 16 (gpu3d.cpp's flags, 12 bits)
+//   1: colour (15 bits) | ID << 16 | kOpaque... << 16 (gpu3d.cpp's flags, 13 bits)
 //   2: colour under the top opaque pixel | its alpha << 15 | coverage << 20 | translucent ID << 25
 // With soft shadows the frame is drawn in two times. For the second one, a word a pixel follows those of the picture:
 //   depth under the top opaque pixel | the ID there << 24
@@ -25,6 +25,7 @@ static const uint kFog = 1u << 8;
 static const uint kTranslucent = 1u << 9;
 static const uint kShadowMask = 1u << 10;
 static const uint kBorder = 1u << 11;
+static const uint kGlow = 1u << 12;  // under a light of the game (sky.comp.hlsl)
 
 uint red5(uint c) { return c & 31; }
 uint green5(uint c) { return (c >> 5) & 31; }

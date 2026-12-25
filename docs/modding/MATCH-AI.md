@@ -446,7 +446,7 @@ teams already met; save at `StoryFlag` 4170, 11 against 11) with the match bot a
 | Places, orders | ov001 bss `0x0212B0A8` (0x20 a player), `0x0212C128` (0x90 a player) | the order's +0x1C holds the same actions as IE2's (`0x0E`, `0x2D`, `0x2F`, `0x02` runs, `0x18`/`0x19` dribbles, `0x1B` a shot, `0x10`/`0x11` passes, `0x0A` our controlled player) |
 | Keepers | flag `0x80` of +0xF0 | a rival keeper is not always slot 16 (Shuriken's is 26, `tools/bot/ie1_match.py`): IE1 finds the keepers by the flag (`NTR_MATCH_KEEPER_FLAG`) |
 | Ball | `0x020C4E80` | +0x48 the holder (his slot) |
-| Play screen | scene manager `0x02197960` + 0x80, class `0x02129AF4` | as `ie1_match.py` PLAY; no pointer to the manager was found in main's bss |
+| Play screen | scene manager `0x02197960` + 0x80, class `0x02129AF4` | as `ie1_match.py` PLAY; its pointer is `0x020C4B30` |
 | Field | goal lines at y 30 and 733, goals' middle x 307 | the keepers stand at y 44 and 719 at the kick-off; IE1's field is longer than IE2's (22 to 698): the places sent stay 18 px inside the lines |
 | Routines | `MatchStats_Reset` `0x02081B44`, ShotChance `0x0206F09C`, PassScore `0x020678D0`, PassTarget `0x020674F8`, TeamMember `0x02079E90`, ShotZone ov087 `0x0217EDD8` | read the same roster and order offsets as IE2's (the generated code compared); the ShotZone hook was seen answering in the match |
 

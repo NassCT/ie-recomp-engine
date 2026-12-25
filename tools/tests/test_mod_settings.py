@@ -25,17 +25,6 @@ def _compiler():
     return None
 
 
-class BuiltInModTest(unittest.TestCase):
-    def test_hd_text_former_names(self):
-        for game, folder in (("ie2fr", "TexteHD"), ("ie2en", "TexteHD-en"),
-                             ("ie2it", "TexteHD-it"), ("ie2es", "TexteHD-es")):
-            ini = configparser.ConfigParser(interpolation=None)
-            ini.read(ROOT / "config" / game / "mods" / folder / "mod.ini", encoding="utf-8")
-            former = [n.strip() for n in ini["mod"]["former_names"].split("|")]
-            self.assertIn("Texte HD", former, game)
-            self.assertIn("HD Text", former, game)
-
-
 @unittest.skipUnless(_compiler(), "no C++ compiler")
 class ModSettingsCppTest(unittest.TestCase):
     def test_mod_settings_cpp(self):

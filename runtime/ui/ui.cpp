@@ -78,6 +78,7 @@ constexpr ImU32 kNetBright = rgba(95, 211, 95);
 ImU32 on_left() { return g_online_accent ? kNetLeft : kOnLeft; }
 ImU32 on_right() { return g_online_accent ? kNetRight : kOnRight; }
 ImU32 on_edge() { return g_online_accent ? kNetEdge : kOnEdge; }
+ImU32 title_ink();  // of a group of settings, what must be seen
 ImU32 accent() { return g_online_accent ? kNetBright : kCyan; }
 ImU32 accent_end() { return g_online_accent ? kNetLeft : kBlue; }
 struct OnlineAccent {
@@ -178,6 +179,48 @@ void load_fonts(float scale) {
 // ImGui size of a CSS font-size of 1.
 float line_per_em(const ImFont* font) { return font == g_fonts.heavy || font == g_fonts.label ? 1.495f : 1.2f; }
 
+struct PauseLook;                      // look.h
+const PauseLook* g_look = nullptr;     // the pause menu's theme while it draws itself; nullptr: the launcher's looks
+bool g_look_letters = false;           // its names are in the game's own letters
+
+// The game's letters ([video] theme = orange), whatever the size: whole dots.
+const GameFont* (*g_game_font)(GameFace face) = nullptr;
+// Calls `each` for every letter, nullptr for a space. False when the font has not all of them.
+template <class Each>
+bool game_letters(const GameFont& font, const char* text, const char* end, Each&& each) {
+    for (const char* p = text; p != end && *p;) {
+        unsigned c = 0;
+        const int n = ImTextCharFromUtf8(&c, p, end);
+        if (n <= 0) break;
+        p += n;
+        if (c == 0xA0 || c == 0x202F) c = ' ';
+        if (c == 0x2019) c = '\'';
+        const auto found = font.letters.find(char32_t(c));
+        if (found == font.letters.end() && c != ' ') return false;
+        each(found == font.letters.end() ? nullptr : &found->second);
+    }
+    return true;
+}
+float letter_dots(const GameLetter* l) { return l ? float(l->advance + 1) : 5; }
+// From px, its line from py on, `d` pixels a dot; what would pass `stop` is cut.
+void draw_letters(ImDrawList* dl, const GameFont& font, float px, float py, float d, ImU32 col, const char* text, const char* end, float stop) {
+    game_letters(font, text, end, [&](const GameLetter* l) {
+        for (int y = 0; l && y < 16 && px + float(l->width) * d <= stop; y++) {
+            for (int i = 0; l->rows[y] >> i;) {
+                if (!(l->rows[y] >> i & 1)) {
+                    i++;
+                    continue;
+                }
+                int n = i;
+                while (n < 16 && l->rows[y] >> n & 1) n++;
+                dl->AddRectFilled(ImVec2(px + float(i + l->left) * d, py + float(y) * d), ImVec2(px + float(n + l->left) * d, py + float(y + 1) * d), col);
+                i = n;
+            }
+        }
+        px += letter_dots(l) * d;
+    });
+}
+
 // Text of `css` pixels (the launcher's font-size): its size (wrapped at `wrap` screen pixels
 // when > 0) and drawing it.
 // The launcher is read up close on a desktop; the game is often a smaller window seen from
@@ -189,16 +232,61 @@ float text_px(const ImFont* font, float css) {
     const float floor_px = css < 20 ? css * (body ? 1.08f : 0.95f) : 0.0f;  // the launcher's size, about
     return std::max(U(css) * boost, floor_px) * line_per_em(font);
 }
-std::string in_lines(ImFont* font, float px, const char* text, float wrap) {
-    return text_lines::wrapped(text, wrap, [&](const char* a, const char* b) { return font->CalcTextSizeA(px, FLT_MAX, 0, a, b).x; });
+// How a text is drawn: a theme of the pause menu has no slanted font, and the orange one writes its names in the game's
+// letters where they are at least two pixels a dot (smaller, they are hard to read).
+struct Hand {
+    ImFont* font;
+    const GameFont* letters = nullptr;
+    float px = 0, dot = 0;
+};
+Hand hand_of(ImFont* font, float css, const char* text) {
+    Hand h{font};
+    if (g_look && (font == g_fonts.heavy || font == g_fonts.label) && !std::strstr(text, "\xE2\x86")) {  // the arrows are Kanit's
+        h.dot = std::floor(U(css) / 12 * 1.15f + 0.4f);
+        const GameFont* const own = g_look_letters && g_game_font && h.dot >= 2 ? g_game_font(font == g_fonts.heavy && css < 20 ? GameFace::Bold : GameFace::Plain) : nullptr;
+        if (own && game_letters(*own, text, nullptr, [](const GameLetter*) {})) h.letters = own;
+        h.font = g_fonts.bold;
+    }
+    h.px = text_px(h.font, css);
+    return h;
+}
+float line_width(const Hand& h, const char* a, const char* b) {
+    if (!h.letters) return h.font->CalcTextSizeA(h.px, FLT_MAX, 0, a, b).x;
+    float w = 0;
+    game_letters(*h.letters, a, b, [&](const GameLetter* l) { w += letter_dots(l); });
+    return std::max(0.0f, w - 1) * h.dot;
+}
+std::string in_lines(const Hand& h, const char* text, float wrap) {
+    return text_lines::wrapped(text, wrap, [&](const char* a, const char* b) { return line_width(h, a, b); });
+}
+// Each line of a text in the game's letters.
+template <class Each>
+void each_line(const std::string& text, Each&& each) {
+    for (size_t from = 0; from <= text.size();) {
+        const size_t to = std::min(text.find('\n', from), text.size());
+        each(text.c_str() + from, text.c_str() + to);
+        from = to + 1;
+    }
 }
 ImVec2 text_size(ImFont* font, float css, const char* text, float wrap = 0) {
-    const float px = text_px(font, css);
-    return font->CalcTextSizeA(px, FLT_MAX, 0, wrap > 0 ? in_lines(font, px, text, wrap).c_str() : text);
+    const Hand h = hand_of(font, css, text);
+    const std::string lines = wrap > 0 ? in_lines(h, text, wrap) : std::string();
+    const char* const shown = wrap > 0 ? lines.c_str() : text;
+    if (!h.letters) return h.font->CalcTextSizeA(h.px, FLT_MAX, 0, shown);
+    ImVec2 size(0, 0);
+    each_line(shown, [&](const char* a, const char* b) { size.x = std::max(size.x, line_width(h, a, b)), size.y += h.px; });
+    return size;
 }
 void text_at(ImDrawList* dl, ImFont* font, float css, ImVec2 pos, ImU32 col, const char* text, float wrap = 0) {
-    const float px = text_px(font, css);
-    dl->AddText(font, px, pos, col, wrap > 0 ? in_lines(font, px, text, wrap).c_str() : text);
+    const Hand h = hand_of(font, css, text);
+    const std::string lines = wrap > 0 ? in_lines(h, text, wrap) : std::string();
+    const char* const shown = wrap > 0 ? lines.c_str() : text;
+    if (!h.letters) return dl->AddText(h.font, h.px, pos, col, shown);
+    each_line(shown, [&](const char* a, const char* b) {
+        const float up = float(h.letters->top + h.letters->bottom) * h.dot / 2;
+        draw_letters(dl, *h.letters, std::floor(pos.x), std::floor(pos.y + h.px / 2 - up), h.dot, col, a, b, FLT_MAX);
+        pos.y += h.px;
+    });
 }
 
 // ImGui's own widgets are hardly used; its style only matters for scrollbars and popups.
@@ -394,6 +482,7 @@ void glow(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t, ImU32 col, float blur, 
 }
 
 #include "theme.h"
+#include "look.h"
 
 // The yellow cursor of keyboard and gamepad navigation, around the item just added.
 // The widgets are invisible buttons drawn over: since ImGui 1.91 an InvisibleButton is left out of
@@ -429,11 +518,12 @@ void draw_focus_ring(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t) {
     const float reach = U(3) + ((hi.y - lo.y) / 2 + U(3)) * std::fabs(t) + width + 1;
     const ImVec4 clip = dl->_ClipRectStack.back();
     dl->PushClipRect(ImVec2(clip.x - reach, clip.y), ImVec2(clip.z + reach, clip.w), false);
-    outline(dl, ImVec2(lo.x - U(3), lo.y - U(3)), ImVec2(hi.x + U(3), hi.y + U(3)), t, kYellow, width, -1, U(5));
+    outline(dl, ImVec2(lo.x - U(3), lo.y - U(3)), ImVec2(hi.x + U(3), hi.y + U(3)), t, g_look ? g_look->focus : kYellow, width, -1, U(5));
     dl->PopClipRect();
 }
 void focus_ring(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t) {
     if (!nav_focused()) return;
+    if (g_look) t = 0;  // no slant
     draw_focus_ring(dl, lo, hi, t);
 }
 
@@ -466,6 +556,7 @@ void icon(ImDrawList* dl, const std::string& name, ImVec2 center, float size, Im
 // ===========================================================================================
 
 enum class SkSize { Sm, Md, Lg, Side };
+float g_side_font = 13.5f;  // of the pages' names; a theme has them larger
 struct SkMetrics {
     float height, pad, font;
 };
@@ -473,7 +564,7 @@ SkMetrics metrics(SkSize size) {
     switch (size) {
         case SkSize::Sm: return {30, 14, 12.5f};
         case SkSize::Lg: return {46, 18, 13.5f};
-        case SkSize::Side: return {38, 18, 13.5f};
+        case SkSize::Side: return {38, 18, g_side_font};
         default: return {36, 18, 13.5f};
     }
 }
@@ -505,6 +596,15 @@ void draw_label(ImDrawList* dl, float x, float cy, float font, ImU32 ink, const 
     text_at(dl, g_fonts.text, small, ImVec2(x + ts.x + U(4), cy - ss.y / 2 + U(1)), faded(ink, 0.65f), sub + 1);
 }
 
+// The same in a room that it must not leave: the game's letters get smaller by whole dots only, so a label they are still
+// too wide for is written in the font.
+void draw_label_in(ImDrawList* dl, float x, float cy, float font, float room, ImU32 ink, const char* label) {
+    const bool letters = g_look_letters;
+    if (letters && label_width(label, font) > room + 1) g_look_letters = false;
+    draw_label(dl, x, cy, font, ink, label);
+    g_look_letters = letters;
+}
+
 float sk_width(const char* label, const char* icon_name, SkSize size) {
     const SkMetrics m = metrics(size);
     float w = U(m.pad * 2);
@@ -532,7 +632,15 @@ bool sk(const char* label, const char* icon_name, Tone tone, SkSize size, float 
     const float alpha = disabled ? 0.45f : 1;
 
     ImU32 ink = kSkInk, main = kIconBlue, cut = rgba(10, 26, 66);
-    if (tone == Tone::On) {
+    const float skew = g_look ? 0 : kIconSkew;
+    if (g_look) {
+        const bool lit = (hovered || held) && !disabled, row = size == SkSize::Side || size == SkSize::Lg, dark = orange_look();
+        if (row) look_row(dl, lo, hi, tone == Tone::On, lit);
+        else look_pill(dl, lo, hi, tone == Tone::On ? Pill::On : tone == Tone::Red ? Pill::Red : Pill::Rest, lit, alpha);
+        ink = main = dark || tone == Tone::On ? IM_COL32_WHITE : tone == Tone::Red ? rgba(196, 44, 36) : g_look->ink;
+        if (!dark && tone == Tone::Glass) main = g_look->on;
+        cut = dark ? row ? tone == Tone::On || lit ? kDsChosen : kDsRow : rgba(57, 57, 57) : tone == Tone::On ? g_look->on : IM_COL32_WHITE;
+    } else if (tone == Tone::On) {
         fill(dl, lo, hi, kSkew, faded(on_left(), alpha), faded(on_right(), alpha), -1, U(3));
         const float cy = (lo.y + hi.y) / 2;
         // The notch: a yellow band against the left edge, then a dark blue line.
@@ -583,7 +691,7 @@ bool sk(const char* label, const char* icon_name, Tone tone, SkSize size, float 
     float x = left ? lo.x + U(m.pad) + (tone == Tone::On ? U(2) : 0) : lo.x + (width - content) / 2;
     const float cy = (lo.y + hi.y) / 2;
     if (icon_name) {
-        icon(dl, icon_name, ImVec2(x + U(8), cy), U(16), faded(main, alpha), cut);
+        icon(dl, icon_name, ImVec2(x + U(8), cy), U(g_look ? 19 : 16), faded(main, alpha), cut, skew);
         x += U(16) + (label && *label ? gap : 0);
     }
     if (label && std::strcmp(label, "\xC3\x97") == 0) {  // the close cross: drawn, the font's is tiny
@@ -592,7 +700,7 @@ bool sk(const char* label, const char* icon_name, Tone tone, SkSize size, float 
         dl->AddLine(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), faded(ink, alpha), U(1.8f));
         dl->AddLine(ImVec2(c.x - r, c.y + r), ImVec2(c.x + r, c.y - r), faded(ink, alpha), U(1.8f));
     } else if (label && *label) {
-        draw_label(dl, x, cy, font, faded(ink, alpha), label);
+        draw_label_in(dl, x, cy, font, hi.x - edge - x, faded(ink, alpha), label);
     }
     return pressed && !disabled;
 }
@@ -606,6 +714,17 @@ bool act(const char* label, float width, float height_css = 52) {
     const bool hovered = ImGui::IsItemHovered();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float cy = (lo.y + hi.y) / 2;
+    if (g_look) {
+        look_pill(dl, lo, hi, Pill::Main, hovered, 1);
+        focus_ring(dl, lo, hi, 0);
+        const float css = 22 * height_css / 52, side = U(26 * height_css / 52);
+        const ImU32 ink = orange_look() ? IM_COL32_WHITE : kNight;
+        const ImVec2 ts = text_size(g_fonts.label, css, label);
+        const float x = lo.x + std::max(U(8), (width - side - U(10) - ts.x) / 2);
+        icon(dl, "play", ImVec2(x + side / 2, cy), side, ink, ink, 0);
+        text_at(dl, g_fonts.label, css, ImVec2(x + side + U(10), cy - ts.y / 2), ink, label);
+        return pressed;
+    }
     glow(dl, lo, hi, kSkew, rgba(255, 120, 20, 0.45f), U(30), U(10));
     fill(dl, lo, hi, kSkew, hovered ? rgba(255, 134, 40) : kOrange, hovered ? rgba(255, 214, 98) : rgba(255, 201, 77), -1, U(4));
     fill(dl, ImVec2(lo.x + U(2), lo.y + U(2)), ImVec2(hi.x - U(2), lo.y + U(5)), kSkew, faded(IM_COL32_WHITE, 0.4f),
@@ -644,6 +763,15 @@ bool toggle(const char* id, bool& on) {
     const bool hovered = ImGui::IsItemHovered();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float a = disabled ? 0.45f : 1, cy = (lo.y + hi.y) / 2;
+    if (g_look) {
+        const float side = hi.y - lo.y, r = orange_look() ? 0 : side / 2, in = U(orange_look() ? 5 : 3);
+        look_field(dl, lo, hi, on, hovered && !disabled, a, r);
+        const float kx = on ? hi.x - side : lo.x;
+        dl->AddRectFilled(ImVec2(kx + in, lo.y + in), ImVec2(kx + side - in, hi.y - in), faded(on || !orange_look() ? IM_COL32_WHITE : g_look->field_edge, a), r);
+        if (!orange_look() && !on) dl->AddRect(ImVec2(kx + in, lo.y + in), ImVec2(kx + side - in, hi.y - in), faded(g_look->field_edge, a), r, 0, dot_px(1));
+        focus_ring(dl, lo, hi, 0);
+        return pressed;
+    }
     if (on) {
         fill(dl, lo, hi, kSkew, faded(on_left(), a), faded(on_right(), a), -1, U(3));
         outline(dl, lo, hi, kSkew, faded(on_edge(), a), U(1), -1, U(3));
@@ -738,18 +866,19 @@ int list_box(const char* id, const std::vector<std::string>& items, int chosen, 
     const bool open = ImGui::IsPopupOpen("##choices"), lit = open || (ImGui::IsItemHovered() && !disabled);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float a = disabled ? 0.45f : 1, cy = (lo.y + hi.y) / 2;
-    fill(dl, lo, hi, kSkew, rgba(6, 16, 44, open ? 0.9f : 0.72f), rgba(6, 16, 44, open ? 0.9f : 0.72f), -1, U(3));
-    outline(dl, lo, hi, kSkew, lit ? rgba(159, 211, 255, 0.6f) : rgba(120, 190, 255, 0.28f), U(1), -1, U(3));
+    if (g_look) look_field(dl, lo, hi, false, lit, a, U(6));
+    else fill(dl, lo, hi, kSkew, rgba(6, 16, 44, open ? 0.9f : 0.72f), rgba(6, 16, 44, open ? 0.9f : 0.72f), -1, U(3));
+    if (!g_look) outline(dl, lo, hi, kSkew, lit ? rgba(159, 211, 255, 0.6f) : rgba(120, 190, 255, 0.28f), U(1), -1, U(3));
     // A long choice is drawn smaller rather than over the arrow.
     const auto choice = [&](ImDrawList* on, float x, float y, float room, ImU32 ink, const char* text) {
         const float w = label_width(text, kListFont);
-        draw_label(on, x, y, kListFont * (w > room ? std::max(0.7f, room / w) : 1), ink, text);
+        draw_label_in(on, x, y, kListFont * (w > room ? std::max(0.7f, room / w) : 1), room, ink, text);
     };
     choice(dl, lo.x + U(kListPad), cy, width - U(kListPad * 2 + kListArrow), faded(kInk, a), chosen >= 0 ? items[size_t(chosen)].c_str() : other);
     const ImVec2 c(hi.x - U(18), cy);
     const float r = U(4.5f), up = open ? -1.0f : 1.0f;
     const ImVec2 arrow[3] = {ImVec2(c.x - r, c.y - r * 0.5f * up), ImVec2(c.x, c.y + r * 0.6f * up), ImVec2(c.x + r, c.y - r * 0.5f * up)};
-    dl->AddPolyline(arrow, 3, faded(kIconBlue, a), 0, U(2));
+    dl->AddPolyline(arrow, 3, faded(g_look ? orange_look() ? kDsTitle : g_look->on : kIconBlue, a), 0, U(2));
     focus_ring(dl, lo, hi, kSkew);
 
     int pressed = -1;
@@ -764,10 +893,10 @@ int list_box(const char* id, const std::vector<std::string>& items, int chosen, 
         ImGui::SetNextWindowSize(ImVec2(width, height));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
-        ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, U(4));
+        ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, orange_look() ? 0 : U(4));
         ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1);
-        ImGui::PushStyleColor(ImGuiCol_PopupBg, g_high_contrast ? rgba(0, 0, 0) : rgba(9, 21, 54, 0.98f));
-        ImGui::PushStyleColor(ImGuiCol_Border, g_high_contrast ? rgba(255, 255, 255, 0.85f) : rgba(120, 190, 255, 0.5f));
+        ImGui::PushStyleColor(ImGuiCol_PopupBg, g_look ? g_look->popup : g_high_contrast ? rgba(0, 0, 0) : rgba(9, 21, 54, 0.98f));
+        ImGui::PushStyleColor(ImGuiCol_Border, g_look ? g_look->popup_edge : g_high_contrast ? rgba(255, 255, 255, 0.85f) : rgba(120, 190, 255, 0.5f));
         if (ImGui::BeginPopupEx(ImGui::GetID("##choices"), ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
             if (ImGui::IsWindowAppearing()) g_open_list.close = false;  // asked of the list before
             g_open_list.frame = ImGui::GetFrameCount();
@@ -783,9 +912,10 @@ int list_box(const char* id, const std::vector<std::string>& items, int chosen, 
                     ImGui::SetItemDefaultFocus();
                     ImGui::SetScrollHereY();
                 }
-                if (now) pl->AddRectFilledMultiColor(at, end, on_left(), on_right(), on_right(), on_left());
-                else if (ImGui::IsItemHovered()) pl->AddRectFilled(at, end, rgba(120, 190, 255, 0.16f), U(3));
-                if (nav_focused()) pl->AddRect(ImVec2(at.x + U(1), at.y + U(1)), ImVec2(end.x - U(1), end.y - U(1)), kYellow, U(3), 0, U(2));
+                if (now && g_look) pl->AddRectFilled(at, end, g_look->on, orange_look() ? 0 : U(4));
+                else if (now) pl->AddRectFilledMultiColor(at, end, on_left(), on_right(), on_right(), on_left());
+                else if (ImGui::IsItemHovered()) pl->AddRectFilled(at, end, g_look ? g_look->hover : rgba(120, 190, 255, 0.16f), U(3));
+                if (nav_focused()) pl->AddRect(ImVec2(at.x + U(1), at.y + U(1)), ImVec2(end.x - U(1), end.y - U(1)), g_look ? g_look->focus : kYellow, U(3), 0, U(2));
                 choice(pl, at.x + U(kListPad) - pad, (at.y + end.y) / 2, room - U(kListPad), now ? IM_COL32_WHITE : kSkInk, items[i].c_str());
             }
             if (pressed >= 0 || g_open_list.close) ImGui::CloseCurrentPopup();
@@ -801,6 +931,13 @@ int list_box(const char* id, const std::vector<std::string>& items, int chosen, 
 
 // The launcher's bar (.bar): slanted at its right end, the filled part orange to yellow.
 void bar(ImDrawList* dl, ImVec2 lo, float width, float height, float part) {
+    if (g_look) {
+        const float r = orange_look() ? 0 : height / 2;
+        look_field(dl, lo, ImVec2(lo.x + width, lo.y + height), false, false, 1, r);
+        const float done = std::floor(width * std::clamp(part, 0.0f, 1.0f));
+        if (done >= height) dl->AddRectFilled(lo, ImVec2(lo.x + done, lo.y + height), orange_look() ? kDsChosen : g_look->on, r);
+        return;
+    }
     const ImVec2 track[4] = {lo, ImVec2(lo.x + width, lo.y), ImVec2(lo.x + width - U(6), lo.y + height), ImVec2(lo.x, lo.y + height)};
     dl->AddConvexPolyFilled(track, 4, rgba(255, 255, 255, 0.08f));
     const float w = width * std::clamp(part, 0.0f, 1.0f);
@@ -855,9 +992,15 @@ bool slider(const char* id, int& value, int lo_value, int hi_value, int step, co
     bar(dl, ImVec2(start.x, start.y + U(6)), bar_w, U(8), part);
     const float kx = start.x + (bar_w - U(6)) * part, ky = start.y + U(10);
     const ImVec2 k_lo(kx - U(5), ky - U(8)), k_hi(kx + U(5), ky + U(8));
-    glow(dl, k_lo, k_hi, kSkew, rgba(255, 200, 60, 0.45f), U(8), 0, U(3));
-    fill(dl, k_lo, k_hi, kSkew, IM_COL32_WHITE, IM_COL32_WHITE, -1, U(3));
-    outline(dl, k_lo, k_hi, kSkew, kYellow, U(1), -1, U(3));
+    if (g_look) {
+        const float r = orange_look() ? 0 : U(3);
+        dl->AddRectFilled(ImVec2(k_lo.x - dot_px(1.5f), k_lo.y - dot_px(1.5f)), ImVec2(k_hi.x + dot_px(1.5f), k_hi.y + dot_px(1.5f)), orange_look() ? kDsBlack : g_look->on, r);
+        dl->AddRectFilled(k_lo, k_hi, IM_COL32_WHITE, r);
+    } else {
+        glow(dl, k_lo, k_hi, kSkew, rgba(255, 200, 60, 0.45f), U(8), 0, U(3));
+        fill(dl, k_lo, k_hi, kSkew, IM_COL32_WHITE, IM_COL32_WHITE, -1, U(3));
+        outline(dl, k_lo, k_hi, kSkew, kYellow, U(1), -1, U(3));
+    }
     focus_ring(dl, ImVec2(start.x, start.y + U(2)), ImVec2(start.x + bar_w, start.y + U(18)), kSkew);
     const std::string text = std::to_string(shown) + suffix;
     const ImVec2 ts = text_size(g_fonts.heavy, 15, text.c_str());
@@ -882,7 +1025,7 @@ float draw_key(ImDrawList* dl, float x, float cy, const char* text) {
     dl->AddLine(ImVec2(lo.x + U(2), hi.y - U(1)), ImVec2(hi.x - U(2), hi.y - U(1)), rgba(8, 15, 36), U(2));
     ImFont* font = has_arrow(text) ? g_fonts.label : g_fonts.bold;
     const ImVec2 ts = text_size(font, 11, text);
-    text_at(dl, font, 11, ImVec2(x + (w - ts.x) / 2, cy - ts.y / 2 - U(0.5f)), kSkInk, text);
+    text_at(dl, font, 11, ImVec2(x + (w - ts.x) / 2, cy - ts.y / 2 - U(0.5f)), g_look ? IM_COL32_WHITE : kSkInk, text);
     return w;
 }
 
@@ -972,6 +1115,7 @@ void draw_dpad(ImDrawList* dl, ImVec2 c, int direction) {
 // The launcher's panel: a navy gradient, a cyan-to-blue strip on the top left and a faint
 // hexagon pattern.
 void panel_back(ImDrawList* dl, ImVec2 lo, ImVec2 hi) {
+    if (g_look) return look_panel(dl, lo, hi);
     {  // rounded by 4 px, shading from top to bottom
         const int first = dl->VtxBuffer.Size;
         dl->AddRectFilled(lo, hi, rgba(10, 24, 62, 0.97f), U(4));
@@ -998,6 +1142,8 @@ void panel_back(ImDrawList* dl, ImVec2 lo, ImVec2 hi) {
     ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size, lo, ImVec2(strip_end, lo.y), accent(), accent_end());
 }
 
+ImU32 title_ink() { return g_look ? g_look->title : kYellow; }
+
 // A section title inside the panel (.vt): yellow, in the title font.
 void section(const char* title, bool first = false) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -1005,7 +1151,7 @@ void section(const char* title, bool first = false) {
     if (!first) at.y += U(16);
     const float css = 12.5f;
     const ImVec2 ts = text_size(g_fonts.heavy, css, title);
-    text_at(dl, g_fonts.heavy, css, at, kYellow, title);
+    text_at(dl, g_fonts.heavy, css, at, title_ink(), title);
     ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + ts.y + U(2)));
     ImGui::Dummy(ImVec2(1, 0));
 }
@@ -1030,7 +1176,7 @@ void tip(const char* text) {
     at.y += U(8);
     const float wrap = std::max(U(40), ImGui::GetContentRegionAvail().x);
     const ImVec2 ts = text_size(g_fonts.label, 13.5f, text, wrap);
-    text_at(dl, g_fonts.label, 13.5f, at, kYellow, text, wrap);
+    text_at(dl, g_fonts.label, 13.5f, at, title_ink(), text, wrap);
     ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + ts.y + U(8)));
     ImGui::Dummy(ImVec2(1, 0));
 }
@@ -1135,8 +1281,9 @@ bool ask_dialog(const char* id, const char* title, const char* question, const c
     }
     dl->ChannelsSetCurrent(0);
     const ImVec2 wlo = ImGui::GetWindowPos(), whi(wlo.x + ImGui::GetWindowWidth(), wlo.y + ImGui::GetWindowHeight());
-    glow(dl, wlo, whi, 0, rgba(0, 0, 0, 0.5f), U(24), U(8));
-    panel_back(dl, wlo, whi);
+    if (!g_look) glow(dl, wlo, whi, 0, rgba(0, 0, 0, 0.5f), U(24), U(8));
+    if (g_look) look_panel(dl, ImVec2(wlo.x + U(5), wlo.y + U(5)), ImVec2(whi.x - U(5), whi.y - U(6)));  // its own edge stays inside the window
+    else panel_back(dl, wlo, whi);
     dl->ChannelsMerge();
     ImGui::EndPopup();
     return confirmed;
@@ -1634,6 +1781,11 @@ bool can_share_input(const char* a, const char* b) {
     return (online_only_shortcut(a) && online_hidden_shortcut(b)) || (online_hidden_shortcut(a) && online_only_shortcut(b));
 }
 
+// A, B, X or Y placed by hand: they no longer follow the letters of the gamepad plugged in.
+void placed_by_hand(bool gamepad, const std::string& key) {
+    if (gamepad && key.size() == 1 && std::strchr("ABXY", key[0])) store("gamepad", "by_label", "false");
+}
+
 // The input goes to the action waiting for it. An input is on one action only: when another
 // action has it, that action gets the input it replaces (a swap), or loses it when the input
 // was added (the launcher's binder does the same).
@@ -1685,6 +1837,7 @@ void finish_binding(const std::string& input) {
         if (!seen) unique.push_back(item);
     }
     store(section_name, g_pending.key.c_str(), join_items(unique));
+    placed_by_hand(g_pending.gamepad, g_pending.key);
 }
 
 void set_keys_by_position(bool on) {
@@ -1829,6 +1982,13 @@ void font_row() {
     if (was_ds && !same(get("video", "text_font"), "ds") && config_3d_scale(*g_session.config, kMax3dScale) == 1) store("video", "resolution_3d", "auto");
 }
 
+// [video] theme: the look of the menus. The phone's layout keeps the game's screens.
+void theme_row() {
+    if (!g_session.options.themes || same(get("video", "layout"), "phone")) return;
+    choice_row(L("Theme"), L("The look of the game's menu, of its Players page and of this menu. DS original: the console's own screens. Orange: their colours and their letters on large pages. White: light pages with cards. The other screens stay the game's."),
+               "video", "theme", {"original", "orange", "white"}, {L("DS original"), L("Orange"), L("White")}, false, 0);
+}
+
 // The 3D drawn by the graphics card (docs/graphics/NATIVE-3D.md): asked for, and possible.
 bool gpu_draws_3d() {
     return on_sdl_gpu() && same(get("video", "renderer"), "gpu") && !(g_session.options.native_3d_refused && g_session.options.native_3d_refused());
@@ -1837,6 +1997,7 @@ bool gpu_draws_3d() {
 // What changes the picture itself, beside its preview (preview_panel).
 void picture_rows() {
     section(L("PICTURE"), true);
+    theme_row();
     // The same sizes in every game, and the one in use (5 and 7 only come from the file).
     const int auto_3d = g_session.options.auto_3d_scale ? g_session.options.auto_3d_scale() : 0;
     const int scale = config_3d_scale(*g_session.config, kMax3dScale);
@@ -2020,7 +2181,7 @@ void volume_row() {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", muted ? L("Turn the sound back on") : L("Mute"));
         if (muted) {  // struck out
             const ImVec2 c(at.x + button / 2, at.y + U(15));
-            ImGui::GetWindowDrawList()->AddLine(ImVec2(c.x - U(9), c.y - U(9)), ImVec2(c.x + U(9), c.y + U(9)), IM_COL32_WHITE, U(2));
+            ImGui::GetWindowDrawList()->AddLine(ImVec2(c.x - U(9), c.y - U(9)), ImVec2(c.x + U(9), c.y + U(9)), g_look ? kInk : IM_COL32_WHITE, U(2));
         }
         ImGui::SetCursorScreenPos(ImVec2(at.x + button + gap, at.y + U(5)));
         ImGui::BeginDisabled(muted);
@@ -2072,10 +2233,11 @@ float binding_chips(const Action& action, bool gamepad, Family family, bool draw
             const bool pressed = ImGui::InvisibleButton(id, ImVec2(w, h), kNavButton | ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
             const bool hovered = ImGui::IsItemHovered();
             const ImVec2 lo(x, start.y), hi(x + w, start.y + h);
+            if (g_look) look_field(dl, lo, hi, false, yellow || hovered, faint && !hovered ? 0.55f : 1, U(6));
             const ImU32 bg = yellow ? rgba(255, 211, 77, 0.1f) : faint ? rgba(255, 255, 255, 0.03f) : rgba(6, 16, 44, 0.72f);
-            fill(dl, lo, hi, kSkew, bg, bg, -1, U(3));
+            if (!g_look) fill(dl, lo, hi, kSkew, bg, bg, -1, U(3));
             const ImU32 edge = yellow ? kYellow : hovered ? rgba(159, 211, 255, 0.6f) : rgba(120, 190, 255, faint ? 0.2f : 0.28f);
-            outline(dl, lo, hi, kSkew, edge, U(1), -1, U(3));
+            if (!g_look) outline(dl, lo, hi, kSkew, edge, U(1), -1, U(3));
             focus_ring(dl, lo, hi, kSkew);
             inside(x + pad);
             if (pressed) result = ImGui::IsMouseReleased(ImGuiMouseButton_Right) ? 2 : 1;
@@ -2096,7 +2258,7 @@ float binding_chips(const Action& action, bool gamepad, Family family, bool draw
         const int r = chip("##chip", cw, false, this_one, [&](float cx) {
             if (this_one) {
                 const ImVec2 ts = text_size(g_fonts.label, 12.5f, wait_text);
-                text_at(dl, g_fonts.label, 12.5f, ImVec2(cx, cy - ts.y / 2), kYellow, wait_text);
+                text_at(dl, g_fonts.label, 12.5f, ImVec2(cx, cy - ts.y / 2), title_ink(), wait_text);
             } else {
                 draw_view(dl, cx, cy, v, family, kSkInk);
             }
@@ -2112,6 +2274,7 @@ float binding_chips(const Action& action, bool gamepad, Family family, bool draw
             std::vector<std::string> rest = items;
             rest.erase(rest.begin() + long(i));
             store(section_name, action.key, join_items(rest));
+            placed_by_hand(gamepad, action.key);
         }
     }
     const bool adding = waiting && g_pending.index < 0;
@@ -2121,7 +2284,7 @@ float binding_chips(const Action& action, bool gamepad, Family family, bool draw
     const float add_w = text_size(add_font, add_size, add_text).x;
     if (chip("##add", add_w, true, adding, [&](float cx) {
             const ImVec2 ts = text_size(add_font, add_size, add_text);
-            text_at(dl, add_font, add_size, ImVec2(cx, cy - ts.y / 2), adding ? kYellow : kMute, add_text);
+            text_at(dl, add_font, add_size, ImVec2(cx, cy - ts.y / 2), adding ? title_ink() : kMute, add_text);
         }) == 1) {
         g_pending = {true, gamepad, action.key, -1, ""};
         for (const Action& ds : kDsButtons) {
@@ -2158,7 +2321,7 @@ const Action* find_action(const char* key) {
 float draw_centered_wrapped(ImDrawList* dl, ImFont* font, float px, float cx, float y, float max_w, ImU32 col,
                             const char* text, bool measure_only = false) {
     if (!*text) return 0;
-    const std::string lines = in_lines(font, px, text, std::max(U(40), max_w));
+    const std::string lines = in_lines(Hand{font, nullptr, px}, text, std::max(U(40), max_w));
     const float line_h = px * 1.22f;
     float total_h = 0;
     for (size_t at = 0; at <= lines.size();) {
@@ -2234,6 +2397,9 @@ void ds_controls_diagram(bool gamepad, Family family) {
 #endif
     const ds_diagram::Layout lay = ds_diagram::compute_layout(avail_w, g_u, origin.x, origin.y + U(6), kIsAndroid);
     if (!lay.visible) return;
+    ImFont* const strong = g_look ? g_fonts.bold : g_fonts.heavy;  // a theme does not slant
+    const float lean = g_look ? 0 : kSkew;
+    const ImU32 pale = g_look ? rgba(234, 241, 255) : kInk, soft = g_look ? rgba(159, 180, 220) : kMute;  // on the console, always dark
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float sc = lay.scale;
@@ -2547,7 +2713,7 @@ void ds_controls_diagram(bool gamepad, Family family) {
             const ImU32 ink = ctrl_wait[size_t(b.idx)]
                                   ? kYellow
                                   : (ctrl_hover[size_t(b.idx)] || same(g_panel.ds_chosen, lay.controls[size_t(b.idx)].key))
-                                        ? kInk
+                                        ? pale
                                         : rgba(124, 144, 184, 0.85f);
             dl->AddText(g_fonts.bold, micro_px, ImVec2(std::floor(anchor.x - ts.x), std::floor(anchor.y - ts.y * 0.5f)), ink, b.label);
         }
@@ -2616,9 +2782,9 @@ void ds_controls_diagram(bool gamepad, Family family) {
         const float bh = c.badge.height(), cy = c.badge.cy();
 
         if (wait) {
-            glow(dl, blo, bhi, kSkew, rgba(255, 211, 77, 0.34f * pulse), U(10), 0, U(3), true);
+            glow(dl, blo, bhi, lean, rgba(255, 211, 77, 0.34f * pulse), U(10), 0, U(3), true);
         } else if (hov || chosen) {
-            glow(dl, blo, bhi, kSkew, rgba(58, 208, 255, hov ? 0.30f : 0.20f), U(9), 0, U(3), true);
+            glow(dl, blo, bhi, lean, rgba(58, 208, 255, hov ? 0.30f : 0.20f), U(9), 0, U(3), true);
         }
         const ImU32 top_bg = wait   ? rgba(74, 58, 12, 0.95f)
                              : hov  ? rgba(32, 60, 120, 0.96f)
@@ -2628,15 +2794,15 @@ void ds_controls_diagram(bool gamepad, Family family) {
                              : hov  ? rgba(14, 28, 60, 0.96f)
                              : chosen ? rgba(10, 18, 44, 0.94f)
                                     : rgba(8, 16, 40, 0.90f);
-        slanted_path(dl, blo, bhi, kSkew, cy, U(3), ImDrawFlags_RoundCornersAll);
+        slanted_path(dl, blo, bhi, lean, cy, U(3), ImDrawFlags_RoundCornersAll);
         const int bv0 = dl->VtxBuffer.Size;
         dl->PathFillConvex(top_bg);
         ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, bv0, dl->VtxBuffer.Size, ImVec2(blo.x, blo.y), ImVec2(blo.x, bhi.y),
                                                       top_bg, bot_bg);
 
         const ImU32 edge = wait ? kYellow : (hov || chosen) ? kCyan : rgba(120, 190, 255, 0.32f);
-        outline(dl, blo, bhi, kSkew, edge, (wait || hov || chosen) ? U(1.4f) : U(1.0f), cy, U(3));
-        if (ctrl_nav_focus[size_t(i)]) draw_focus_ring(dl, blo, bhi, kSkew);
+        outline(dl, blo, bhi, lean, edge, (wait || hov || chosen) ? U(1.4f) : U(1.0f), cy, U(3));
+        if (ctrl_nav_focus[size_t(i)]) draw_focus_ring(dl, blo, bhi, lean);
 
         // Badge interior: DS button name (yellow) + primary bound keycap / controller glyph.
         const Action* act = find_action(c.key);
@@ -2645,7 +2811,7 @@ void ds_controls_diagram(bool gamepad, Family family) {
         const bool has_input = !items.empty();
         InputView view = has_input ? input_view(items[0], gamepad, family) : InputView{};
 
-        const float pad_x = bh * 0.36f * kSkew + std::max(6.0f, s(11.0f));
+        const float pad_x = bh * 0.36f * lean + std::max(6.0f, s(11.0f));
         const float in_x0 = blo.x + pad_x, in_x1 = bhi.x - pad_x;
         const float in_w = std::max(24.0f, in_x1 - in_x0);
         const float gap = std::max(5.0f, s(9.0f));
@@ -2656,12 +2822,12 @@ void ds_controls_diagram(bool gamepad, Family family) {
 
         auto measure_input = [&](float vu) {
             g_u = vu;
-            if (wait) return text_size(g_fonts.heavy, 12.0f, "…").x;
+            if (wait) return text_size(strong, 12.0f, "…").x;
             if (!has_input) return text_size(g_fonts.label, 12.0f, "—").x;
             return view_width(view);
         };
         float input_w = measure_input(view_u);
-        ImVec2 name_sz = g_fonts.heavy->CalcTextSizeA(name_px, FLT_MAX, 0.0f, label);
+        ImVec2 name_sz = strong->CalcTextSizeA(name_px, FLT_MAX, 0.0f, label);
         // A long key name ("Umschalt links") would cover the button's: "LShift" says it in less.
         if (has_input && !wait && !gamepad && name_sz.x * 0.72f + gap + input_w > in_w) {
             for (const auto& [side, letter] : {std::pair{"Left ", "L"}, std::pair{"Right ", "R"}}) {
@@ -2674,7 +2840,7 @@ void ds_controls_diagram(bool gamepad, Family family) {
         if (name_sz.x + gap + input_w > in_w) {
             const float shrink = std::max(0.72f, (in_w - gap - input_w) / std::max(1.0f, name_sz.x));
             name_px *= shrink;
-            name_sz = g_fonts.heavy->CalcTextSizeA(name_px, FLT_MAX, 0.0f, label);
+            name_sz = strong->CalcTextSizeA(name_px, FLT_MAX, 0.0f, label);
         }
         if (name_sz.x + gap + input_w > in_w && has_input && !wait) {
             const float fit_u = std::max(0.72f, (in_w - gap - name_sz.x) / std::max(1.0f, input_w));
@@ -2682,22 +2848,22 @@ void ds_controls_diagram(bool gamepad, Family family) {
             input_w = measure_input(view_u);
         }
 
-        const float clip_inset = bh * 0.22f * kSkew;
+        const float clip_inset = bh * 0.22f * lean;
         dl->PushClipRect(ImVec2(blo.x + clip_inset, blo.y), ImVec2(bhi.x - clip_inset, bhi.y), true);
         const ImU32 name_col = wait ? rgba(255, 238, 150) : kYellow;
         const float name_x = c.side == ds_diagram::Side::Left ? (in_x1 - name_sz.x) : in_x0;
         const float input_x = c.side == ds_diagram::Side::Left ? in_x0 : (in_x1 - input_w);
-        dl->AddText(g_fonts.heavy, name_px, ImVec2(std::floor(name_x + 0.5f), std::floor(cy - name_sz.y * 0.5f + 0.5f)), name_col,
+        dl->AddText(strong, name_px, ImVec2(std::floor(name_x + 0.5f), std::floor(cy - name_sz.y * 0.5f + 0.5f)), name_col,
                     label);
         g_u = view_u;
         if (wait) {
-            const ImVec2 es = text_size(g_fonts.heavy, 12.0f, "…");
-            text_at(dl, g_fonts.heavy, 12.0f, ImVec2(input_x, cy - es.y * 0.5f), kYellow, "…");
+            const ImVec2 es = text_size(strong, 12.0f, "…");
+            text_at(dl, strong, 12.0f, ImVec2(input_x, cy - es.y * 0.5f), kYellow, "…");
         } else if (!has_input) {
             const ImVec2 ns = text_size(g_fonts.label, 12.0f, "—");
-            text_at(dl, g_fonts.label, 12.0f, ImVec2(input_x, cy - ns.y * 0.5f), kMute, "—");
+            text_at(dl, g_fonts.label, 12.0f, ImVec2(input_x, cy - ns.y * 0.5f), soft, "—");
         } else {
-            draw_view(dl, input_x, cy, view, family, kSkInk);
+            draw_view(dl, input_x, cy, view, family, g_look ? pale : kSkInk);
         }
         g_u = saved_u;
         dl->PopClipRect();
@@ -2716,20 +2882,20 @@ void ds_controls_diagram(bool gamepad, Family family) {
                                          ? L("Keys by their place: the names are those of your keyboard.")
                                          : L("Keys by the letter printed on your keyboard.");
         float title_px = std::max(17.5f, s(29.0f));
-        ImVec2 tsz = g_fonts.heavy->CalcTextSizeA(title_px, FLT_MAX, 0.0f, dev_title);
+        ImVec2 tsz = strong->CalcTextSizeA(title_px, FLT_MAX, 0.0f, dev_title);
         if (tsz.x > wrap_w) {
             title_px *= wrap_w / tsz.x;
-            tsz = g_fonts.heavy->CalcTextSizeA(title_px, FLT_MAX, 0.0f, dev_title);
+            tsz = strong->CalcTextSizeA(title_px, FLT_MAX, 0.0f, dev_title);
         }
         const float note_px = std::max(10.0f, s(13.0f));
-        const float note_h = draw_centered_wrapped(dl, g_fonts.text, note_px, cx, 0.0f, wrap_w, kInk, dev_note, true);
+        const float note_h = draw_centered_wrapped(dl, g_fonts.text, note_px, cx, 0.0f, wrap_w, pale, dev_note, true);
         const float gap_y = s(6.0f);
         const float y0 = slo.y + (sh - (tsz.y + gap_y + note_h)) * 0.5f;
 
         dl->PushClipRect(slo, shi, true);
         const ImVec2 tpos(std::floor(cx - tsz.x * 0.5f + 0.5f), std::floor(y0 + 0.5f));
-        dl->AddText(g_fonts.heavy, title_px, ImVec2(tpos.x, tpos.y + std::max(1.0f, s(1.5f))), faded(kCyan, 0.35f), dev_title);
-        dl->AddText(g_fonts.heavy, title_px, tpos, IM_COL32_WHITE, dev_title);
+        dl->AddText(strong, title_px, ImVec2(tpos.x, tpos.y + std::max(1.0f, s(1.5f))), faded(kCyan, 0.35f), dev_title);
+        dl->AddText(strong, title_px, tpos, IM_COL32_WHITE, dev_title);
         draw_centered_wrapped(dl, g_fonts.text, note_px, cx, y0 + tsz.y + gap_y, wrap_w, rgba(214, 232, 255, 0.86f), dev_note);
         dl->PopClipRect();
     }
@@ -2750,10 +2916,10 @@ void ds_controls_diagram(bool gamepad, Family family) {
             const char* cancel = L("Cancel");
 
             float title_px = std::max(17.5f, s(29.0f));
-            ImVec2 tsz = g_fonts.heavy->CalcTextSizeA(title_px, FLT_MAX, 0.0f, active_name);
+            ImVec2 tsz = strong->CalcTextSizeA(title_px, FLT_MAX, 0.0f, active_name);
             if (tsz.x > wrap_w) {
                 title_px *= wrap_w / tsz.x;
-                tsz = g_fonts.heavy->CalcTextSizeA(title_px, FLT_MAX, 0.0f, active_name);
+                tsz = strong->CalcTextSizeA(title_px, FLT_MAX, 0.0f, active_name);
             }
             const float prompt_h = draw_centered_wrapped(dl, g_fonts.text, note_px, cx, 0.0f, wrap_w, IM_COL32_WHITE, prompt, true);
             const float btn_w = std::min(sk_width(cancel, nullptr, SkSize::Sm), wrap_w);
@@ -2763,9 +2929,9 @@ void ds_controls_diagram(bool gamepad, Family family) {
             const float y0 = slo.y + std::max(s(8.0f), (sh - total_h) * 0.5f);
 
             const ImVec2 tpos(std::floor(cx - tsz.x * 0.5f + 0.5f), std::floor(y0 + 0.5f));
-            dl->AddText(g_fonts.heavy, title_px, ImVec2(tpos.x, tpos.y + std::max(1.0f, s(1.5f))), faded(kYellow, 0.35f),
+            dl->AddText(strong, title_px, ImVec2(tpos.x, tpos.y + std::max(1.0f, s(1.5f))), faded(kYellow, 0.35f),
                         active_name);
-            dl->AddText(g_fonts.heavy, title_px, tpos, kYellow, active_name);
+            dl->AddText(strong, title_px, tpos, kYellow, active_name);
             draw_centered_wrapped(dl, g_fonts.text, note_px, cx, y0 + tsz.y + g1, wrap_w, faded(IM_COL32_WHITE, pulse), prompt);
             ImGui::SetCursorScreenPos(ImVec2(std::floor(cx - btn_w * 0.5f), std::floor(y0 + tsz.y + g1 + prompt_h + g2)));
             ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
@@ -2781,16 +2947,16 @@ void ds_controls_diagram(bool gamepad, Family family) {
             const char* hint = L("Choose a button on the DS, then press the key or button to bind.");
 
             float title_px = std::max(17.0f, s(27.0f));
-            ImVec2 tsz = g_fonts.heavy->CalcTextSizeA(title_px, FLT_MAX, 0.0f, focus_name);
+            ImVec2 tsz = strong->CalcTextSizeA(title_px, FLT_MAX, 0.0f, focus_name);
             if (tsz.x > wrap_w) {
                 title_px *= wrap_w / tsz.x;
-                tsz = g_fonts.heavy->CalcTextSizeA(title_px, FLT_MAX, 0.0f, focus_name);
+                tsz = strong->CalcTextSizeA(title_px, FLT_MAX, 0.0f, focus_name);
             }
-            const float hint_h = draw_centered_wrapped(dl, g_fonts.text, note_px, cx, 0.0f, wrap_w, kInk, hint, true);
+            const float hint_h = draw_centered_wrapped(dl, g_fonts.text, note_px, cx, 0.0f, wrap_w, pale, hint, true);
             const float gap_y = s(6.0f);
             const float y0 = slo.y + (sh - (tsz.y + gap_y + hint_h)) * 0.5f;
-            const ImU32 title_col = hovered_idx >= 0 ? kCyan : kInk;
-            dl->AddText(g_fonts.heavy, title_px, ImVec2(std::floor(cx - tsz.x * 0.5f + 0.5f), std::floor(y0 + 0.5f)), title_col,
+            const ImU32 title_col = hovered_idx >= 0 ? kCyan : pale;
+            dl->AddText(strong, title_px, ImVec2(std::floor(cx - tsz.x * 0.5f + 0.5f), std::floor(y0 + 0.5f)), title_col,
                         focus_name);
             draw_centered_wrapped(dl, g_fonts.text, note_px, cx, y0 + tsz.y + gap_y, wrap_w, rgba(214, 232, 255, 0.82f), hint);
         }
@@ -2853,6 +3019,10 @@ void controls_page() {
     toggle_row(L("Play with the buttons"),
                L("On: the buttons do what the stylus does, matches included (move, pass, shoot). Off: as on the DS, a match is played with the stylus or the mouse."),
                "game", "button_play");
+    if (get_bool("game", "button_play"))
+        choice_row(L("Match with the buttons"),
+                   L("New: our player is picked and stops by himself, a white arrow shows who gets the pass, and L stops the match to draw the runs. Before: the older way."),
+                   "game", "button_style", {"second", "first"}, {L("New (trial)"), L("Before")});
     section(L("DS BUTTONS"));
     ds_controls_diagram(g_panel.gamepad_view, family);
     bindings_rows(kDsButtons, std::size(kDsButtons), g_panel.gamepad_view, family);
@@ -3139,6 +3309,7 @@ int g_test_ask = 0;  // 1 load, 2 delete
 void states_page(const std::vector<StateSlot>& slots, const std::string& state_mods, PauseAction& action, int& slot) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 origin = ImGui::GetCursorScreenPos();
+    const ImU32 empty[2] = {!g_look ? rgba(27, 47, 94) : orange_look() ? kDsNavy : rgba(206, 217, 230), !g_look ? rgba(13, 24, 56) : orange_look() ? rgba(16, 22, 62) : rgba(186, 200, 217)};
     const float width = ImGui::GetContentRegionAvail().x;
     const int columns = width < U(520) ? 2 : 3;
     const float gap = U(14), card_w = (width - gap * float(columns - 1)) / float(columns);
@@ -3163,8 +3334,9 @@ void states_page(const std::vector<StateSlot>& slots, const std::string& state_m
         const ImVec2 lo(origin.x + float(col) * (card_w + gap), origin.y + float(row) * (card_h + gap));
         const ImVec2 hi(lo.x + card_w, lo.y + card_h);
         // Slightly rounded corners (owner, 2026-12-11), the frame of the chosen card included.
-        const float round = U(3.5f);
-        dl->AddRectFilled(lo, hi, rgba(6, 16, 44, 0.72f), round);
+        const float round = orange_look() ? 0 : U(g_look ? 8 : 3.5f);
+        const ImU32 ground = g_look ? g_look->card : rgba(6, 16, 44, 0.72f);
+        dl->AddRectFilled(lo, hi, ground, round);
         // The picture, cropped to the card ("cover").
         const ImVec2 t_lo(lo.x, lo.y), t_hi(hi.x, lo.y + thumb_h);
         SDL_Texture* picture = s.thumbnail.empty() ? nullptr : fresh_texture(s.thumbnail);
@@ -3177,18 +3349,17 @@ void states_page(const std::vector<StateSlot>& slots, const std::string& state_m
                                 ImDrawFlags_RoundCornersTop);
         } else {
             const int first = dl->VtxBuffer.Size;
-            dl->AddRectFilled(t_lo, t_hi, rgba(27, 47, 94), round, ImDrawFlags_RoundCornersTop);
-            ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size, t_lo, ImVec2(t_hi.x, t_lo.y), rgba(27, 47, 94),
-                                                          rgba(13, 24, 56));
-            icon(dl, "save", ImVec2((t_lo.x + t_hi.x) / 2, (t_lo.y + t_hi.y) / 2), U(28), rgba(90, 111, 154, 0.6f), rgba(20, 34, 72));
+            dl->AddRectFilled(t_lo, t_hi, empty[0], round, ImDrawFlags_RoundCornersTop);
+            ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size, t_lo, ImVec2(t_hi.x, t_lo.y), empty[0], empty[1]);
+            icon(dl, "save", ImVec2((t_lo.x + t_hi.x) / 2, (t_lo.y + t_hi.y) / 2), U(28), g_look ? faded(IM_COL32_WHITE, orange_look() ? 0.4f : 0.9f) : rgba(90, 111, 154, 0.6f), g_look ? empty[0] : rgba(20, 34, 72), g_look ? 0 : kIconSkew);
         }
-        dl->AddRectFilledMultiColor(ImVec2(t_lo.x, t_hi.y - U(26)), t_hi, rgba(6, 16, 44, 0), rgba(6, 16, 44, 0),
-                                    rgba(6, 16, 44, 0.8f), rgba(6, 16, 44, 0.8f));
+        dl->AddRectFilledMultiColor(ImVec2(t_lo.x, t_hi.y - U(26)), t_hi, faded(ground, 0), faded(ground, 0),
+                                    g_look ? ground : rgba(6, 16, 44, 0.8f), g_look ? ground : rgba(6, 16, 44, 0.8f));
         // Its number, in a slanted tag (yellow for the slot the shortcuts use).
         const std::string num = std::to_string(number);
         const ImVec2 ns = text_size(g_fonts.heavy, 13, num.c_str());
         const ImVec2 n_lo(lo.x + U(10), lo.y + U(8)), n_hi(n_lo.x + ns.x + U(16), n_lo.y + U(22));
-        fill(dl, n_lo, n_hi, kSkew, chosen ? kYellow : rgba(6, 16, 44, 0.85f), chosen ? kYellow : rgba(6, 16, 44, 0.85f), -1, U(3));
+        fill(dl, n_lo, n_hi, g_look ? 0 : kSkew, chosen ? kYellow : rgba(6, 16, 44, 0.85f), chosen ? kYellow : rgba(6, 16, 44, 0.85f), -1, U(3));
         text_at(dl, g_fonts.heavy, 13, ImVec2(n_lo.x + U(8), (n_lo.y + n_hi.y - ns.y) / 2), chosen ? rgba(10, 20, 50) : IM_COL32_WHITE,
                 num.c_str());
         // Where, then when.
@@ -3244,7 +3415,7 @@ void states_page(const std::vector<StateSlot>& slots, const std::string& state_m
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", L("Erase this quick save"));
         }
         ImGui::PopID();
-        dl->AddRect(lo, hi, chosen ? rgba(255, 211, 77, 0.6f) : rgba(120, 190, 255, 0.22f), round, 0, U(1));
+        dl->AddRect(lo, hi, g_look ? chosen ? orange_look() ? kDsChosen : g_look->on : g_look->field_edge : chosen ? rgba(255, 211, 77, 0.6f) : rgba(120, 190, 255, 0.22f), round, 0, U(g_look && chosen ? 2 : 1));
     }
     const int rows = (int(slots.size()) + columns - 1) / columns;
     ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + float(rows) * (card_h + gap) - gap));
@@ -3418,6 +3589,7 @@ PageHead page_head(const SettingsOptions& options) {
 // The launcher's backdrop over the dimmed game: darker on the left and at the bottom, with
 // faint speed lines.
 void backdrop(ImDrawList* dl, ImVec2 origin, ImVec2 size) {
+    if (g_look) return theme_page(dl, size, orange_look(), g_u, 0, 0);
     // The frame: dark glass, darker on the left behind the side menu, with faint speed lines,
     // a thin edge and the launcher's cyan-to-blue strip on top.
     const ImVec2 end(origin.x + size.x, origin.y + size.y);
@@ -3450,13 +3622,16 @@ void backdrop(ImDrawList* dl, ImVec2 origin, ImVec2 size) {
 
 // The footer (.foot): what the buttons do, then how the settings were saved.
 void footer(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float side) {
-    dl->AddRectFilled(lo, hi, rgba(3, 7, 20, 0.72f), U(4), ImDrawFlags_RoundCornersBottom);
-    dl->AddLine(lo, ImVec2(hi.x, lo.y), rgba(120, 190, 255, 0.18f), 1);
-    const ImVec2 strip[4] = {ImVec2(hi.x - U(300) + U(4), lo.y), ImVec2(hi.x, lo.y), ImVec2(hi.x, lo.y + U(2)),
-                             ImVec2(hi.x - U(300), lo.y + U(2))};
-    const int first = dl->VtxBuffer.Size;
-    dl->AddConvexPolyFilled(strip, 4, kBlue);
-    ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size, strip[3], strip[1], accent_end(), accent());
+    if (!g_look) {
+        dl->AddRectFilled(lo, hi, rgba(3, 7, 20, 0.72f), U(4), ImDrawFlags_RoundCornersBottom);
+        dl->AddLine(lo, ImVec2(hi.x, lo.y), rgba(120, 190, 255, 0.18f), 1);
+        const ImVec2 strip[4] = {ImVec2(hi.x - U(300) + U(4), lo.y), ImVec2(hi.x, lo.y), ImVec2(hi.x, lo.y + U(2)),
+                                 ImVec2(hi.x - U(300), lo.y + U(2))};
+        const int first = dl->VtxBuffer.Size;
+        dl->AddConvexPolyFilled(strip, 4, kBlue);
+        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size, strip[3], strip[1], accent_end(), accent());
+    }
+    const ImU32 ink = orange_look() ? IM_COL32_WHITE : kMute;
 
     const float cy = (lo.y + hi.y) / 2;
     float x = lo.x + side;
@@ -3464,7 +3639,7 @@ void footer(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float side) {
     const Family family = family_of(connected_pad());
     auto label = [&](const char* text) {
         const ImVec2 ts = text_size(g_fonts.label, 12.5f, text);
-        text_at(dl, g_fonts.label, 12.5f, ImVec2(x, cy - ts.y / 2), kMute, text);
+        text_at(dl, g_fonts.label, 12.5f, ImVec2(x, cy - ts.y / 2), ink, text);
         x += ts.x + U(22);
     };
     if (g_pending.active) {
@@ -3502,7 +3677,7 @@ void footer(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float side) {
     const char* status = g_session.write_failed ? L("Could not write the settings file") : taken ? g_pending.notice.c_str() : L("Saved automatically");
     const ImVec2 ss = text_size(g_fonts.text, 12, status);
     if (x + ss.x < hi.x - side) {
-        text_at(dl, g_fonts.text, 12, ImVec2(hi.x - side - ss.x, cy - ss.y / 2), g_session.write_failed ? rgba(255, 120, 120) : taken ? kYellow : kMute,
+        text_at(dl, g_fonts.text, 12, ImVec2(hi.x - side - ss.x, cy - ss.y / 2), g_session.write_failed ? rgba(255, 120, 120) : taken ? orange_look() ? IM_COL32_WHITE : title_ink() : ink,
                 status);
     }
 }
@@ -3818,7 +3993,7 @@ void preview_panel(ImDrawList* dl, ImVec2 lo, ImVec2 hi, const SettingsOptions::
     const float pad = U(16), inner = hi.x - lo.x - 2 * pad;
     const char* title = L("PREVIEW");
     const ImVec2 ts = text_size(g_fonts.heavy, 12.5f, title);
-    text_at(dl, g_fonts.heavy, 12.5f, ImVec2(lo.x + pad, lo.y + U(12)), kYellow, title);
+    text_at(dl, g_fonts.heavy, 12.5f, ImVec2(lo.x + pad, lo.y + U(12)), title_ink(), title);
 
     // Under the picture: what to know about it, then how to compare.
     const bool pad_used = pad_hints();
@@ -3840,7 +4015,7 @@ void preview_panel(ImDrawList* dl, ImVec2 lo, ImVec2 hi, const SettingsOptions::
     const char* hold = L("Hold to compare with before");
     const float key_w = pad_used ? U(22) : key_width("C");
     const float bottom = hi.y - pad - rs.y;
-    text_at(dl, remark_font, remark_size, ImVec2(lo.x + pad, bottom), p.heavy ? kYellow : kMute, remark, inner);
+    text_at(dl, remark_font, remark_size, ImVec2(lo.x + pad, bottom), p.heavy ? title_ink() : kMute, remark, inner);
     const float button_w = std::min(inner - key_w - U(8) - (wide ? ts.x + U(20) : 0), sk_width(hold, nullptr, SkSize::Sm));
     const float hold_x = wide ? hi.x - pad - key_w - U(8) - button_w : lo.x + pad;
     const float hold_y = wide ? lo.y + U(8) : bottom - U(8) - U(30);
@@ -3890,7 +4065,7 @@ void preview_panel(ImDrawList* dl, ImVec2 lo, ImVec2 hi, const SettingsOptions::
             const ImVec2 size = text_size(g_fonts.label, 12.5f, tag);
             const ImVec2 t_lo(at.x + U(6), at.y + U(6)), t_hi(t_lo.x + size.x + U(14), t_lo.y + size.y + U(6));
             dl->AddRectFilled(t_lo, t_hi, rgba(6, 14, 40, 0.85f), U(3));
-            text_at(dl, g_fonts.label, 12.5f, ImVec2(t_lo.x + U(7), t_lo.y + U(3)), compare ? kYellow : kInk, tag);
+            text_at(dl, g_fonts.label, 12.5f, ImVec2(t_lo.x + U(7), t_lo.y + U(3)), compare ? kYellow : g_look ? IM_COL32_WHITE : kInk, tag);
         }
     }
     dl->AddRect(ImVec2(at.x - 1, at.y - 1), ImVec2(end.x + 1, end.y + 1), rgba(120, 190, 255, 0.35f));
@@ -3908,11 +4083,40 @@ void pause_open_general() {
     g_panel.mod.clear();
 }
 
+// The colours of the words for as long as the pause menu draws itself in a theme.
+struct Dressed {
+    const bool contrast = g_high_contrast;  // changed by the menu itself: its colours stay
+    const ImU32 ink = kInk, mute = kMute, soft = kSkInk, line = kLine;
+    const ImVec4 track = ImGui::GetStyle().Colors[ImGuiCol_ScrollbarBg], grab = ImGui::GetStyle().Colors[ImGuiCol_ScrollbarGrab];
+    explicit Dressed(const PauseLook* look) {
+        g_look = look;
+        g_look_letters = orange_look();
+        if (look) kInk = look->ink, kSkInk = look->ink, kMute = look->mute, kLine = look->line;
+        if (look) bars(faded(look->field_edge, 0.25f), look->field_edge);
+    }
+    ~Dressed() {
+        g_look = nullptr, g_look_letters = false, g_side_font = 13.5f;
+        if (contrast == g_high_contrast) kInk = ink, kMute = mute, kSkInk = soft, kLine = line;
+        ImGui::GetStyle().Colors[ImGuiCol_ScrollbarBg] = track, ImGui::GetStyle().Colors[ImGuiCol_ScrollbarGrab] = grab;
+    }
+    static void bars(ImU32 behind, ImU32 on) {
+        ImGui::GetStyle().Colors[ImGuiCol_ScrollbarBg] = ImGui::ColorConvertU32ToFloat4(behind);
+        ImGui::GetStyle().Colors[ImGuiCol_ScrollbarGrab] = ImGui::ColorConvertU32ToFloat4(on);
+    }
+};
+// [video] theme, the same as the game's pages. High contrast keeps its own colours, and online stays green.
+const PauseLook* pause_look(const Config& config, const SettingsOptions& options) {
+    if (!options.themes || options.online || g_high_contrast || same(config.get("video", "layout"), "phone")) return nullptr;
+    const std::string theme = config.get("video", "theme");
+    return same(theme, "orange") ? &kPauseLooks[0] : same(theme, "white") ? &kPauseLooks[1] : nullptr;
+}
+
 PauseAction pause_menu(Config& config, const std::string& path, const SettingsOptions& options, const std::vector<StateSlot>& slots,
                        int& slot) {
     g_session.config = &config;
     g_session.path = path;
     g_session.options = options;
+    const Dressed dressed(pause_look(config, options));
     apply_test_page();
     if (g_panel.page == Page::Caller && g_panel.caller_page >= options.extra_pages.size()) g_panel.page = Page::States;
     // Online: the savestates and mods pages are not there; the menu opens on the first page left.
@@ -3934,11 +4138,11 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
     // 1 it takes the whole window and its contents grow, as far as the side menu still fits
     // (then with icons only, the narrow window's side menu).
     const float shrink = std::min(1.0f, g_ui_scale), grow = std::max(1.0f, g_ui_scale);
-    const float frac_x = grow > 1 ? 0.98f : (narrow ? 0.96f : 0.9f) * shrink;
-    const float frac_y = grow > 1 ? 0.97f : (narrow ? 0.94f : 0.88f) * shrink;
+    const float frac_x = g_look ? 1 : grow > 1 ? 0.98f : (narrow ? 0.96f : 0.9f) * shrink;
+    const float frac_y = g_look ? 1 : grow > 1 ? 0.97f : (narrow ? 0.94f : 0.88f) * shrink;
     const ImVec2 size(std::floor(full.x * frac_x), std::floor(full.y * frac_y));
     const ImVec2 origin(viewport->Pos.x + std::floor((full.x - size.x) / 2), viewport->Pos.y + std::floor((full.y - size.y) / 2));
-    g_u = std::clamp(std::min(size.x / 1240, size.y / 700), 0.5f, 3.0f) * grow;
+    g_u = std::clamp(std::min(size.x / 1240, size.y / 700), 0.5f, 3.0f) * grow * (g_look ? shrink : 1);  // a theme fills the window: only its words get smaller
     // A narrow window (stacked screens), or a menu made too large for its width, gets the side
     // menu as icons only, and so less room.
     bool rail = narrow || size.x / g_u < 1240;
@@ -3946,7 +4150,7 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
     {
         // The left column must fit above Restart and Quit: its height in CSS pixels is about
         // a fixed part (title, Resume, group names, bottom row, footer) plus 44 per page.
-        const float column = (rail ? 294.0f : 390.0f) + 44.0f * float(nav_entries(options).size());
+        const float column = (rail ? g_look ? 346.0f : 294.0f : 390.0f) + 44.0f * float(nav_entries(options).size());
         g_u = std::min(g_u, std::max(0.5f, size.y / column));
     }
     static const float forced_unit = [] {  // tests: NTR_UI_UNIT fixes the scale (1 = the launcher's pixels)
@@ -3967,11 +4171,19 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
     ImDrawList* dl = ImGui::GetWindowDrawList();
     backdrop(dl, origin, size);
 
-    const float side = rail ? U(18) : U(44), top = U(28), foot_h = U(44);
+    const float side = g_look ? U(rail ? 32 : 40) : rail ? U(18) : U(44), foot_h = U(g_look ? 60 : 44);
+    // A theme has its titles in the bar at the top of the window.
+    const float bar_h = !g_look ? 0 : U(orange_look() ? 58 : 76), top = g_look ? bar_h + U(orange_look() ? 36 : 22) : U(28);
     const float left_w = rail ? U(62) : U(250), gap = rail ? U(18) : U(30);
-    const ImVec2 area_lo(origin.x + side, origin.y + top), area_hi(origin.x + size.x - side, origin.y + size.y - foot_h - U(20));
+    const ImVec2 area_lo(origin.x + side, origin.y + top), area_hi(origin.x + size.x - side, origin.y + size.y - foot_h - (g_look ? U(6) : U(20)));
 
     const std::vector<NavEntry> entries = nav_entries(options);
+    g_side_font = 13.5f;
+    for (const float css : {15.5f, 18.0f}) {  // a theme has them larger, all of one size: when the longest fits
+        const bool fits = g_look && !rail && (css < 16 || orange_look()) &&
+                          std::all_of(entries.begin(), entries.end(), [&](const NavEntry& e) { return text_size(g_fonts.label, css, e.label.c_str()).x <= left_w - U(74); });
+        if (fits) g_side_font = css;
+    }
 
     // Up and down stay in the column that has the navigation's focus: ImGui scores rows by
     // height first, so from the page they jumped to the nearest page name on the left (and
@@ -4077,18 +4289,24 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
     };
 
     // --- the left column -------------------------------------------------------------------
-    ImGui::SetCursorScreenPos(area_lo);
+    const float nav_edge = g_look ? U(8) : 0;  // the box around the lines goes past the column
+    ImGui::SetCursorScreenPos(ImVec2(area_lo.x - nav_edge, area_lo.y));
     // Taller than the column by a few pixels: Restart and Quit end on its bottom, and their
     // outline (centred on the edge) and the navigation cursor go past it, which the child's
     // clipping cut off at some window sizes.
-    ImGui::BeginChild("nav", ImVec2(left_w + U(24), area_hi.y - area_lo.y + std::ceil(U(8))), ImGuiChildFlags_NavFlattened,
+    ImGui::BeginChild("nav", ImVec2(nav_edge + left_w + U(24), area_hi.y - area_lo.y + std::ceil(U(8))), ImGuiChildFlags_NavFlattened,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PushItemFlag(ImGuiItemFlags_NoNav, lock_left);
     {
         ImDrawList* nl = ImGui::GetWindowDrawList();
         ImVec2 at = ImGui::GetCursorScreenPos();
-        at.x += U(4);
-        if (!rail) {
+        at.x += nav_edge + U(4);
+        if (g_look) {
+            const char* title = L("Pause");
+            const float css = orange_look() ? 28 : 30;
+            if (!rail) text_at(dl, g_fonts.heavy, css, ImVec2(orange_look() ? U(30) : U(160), (bar_h - text_size(g_fonts.heavy, css, title).y) / 2), orange_look() ? kDsTitle : IM_COL32_WHITE, title);
+            if (!orange_look()) icon(dl, "gear", ImVec2(U(50), bar_h / 2), U(40), IM_COL32_WHITE, kSun, 0);
+        } else if (!rail) {
             const char* title = L("Pause");
             const ImVec2 ts = text_size(g_fonts.heavy, 40, title);
             text_at(nl, g_fonts.heavy, 40, ImVec2(at.x - U(2), at.y - U(6)), kInk, title);
@@ -4112,15 +4330,24 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
             action = PauseAction::Resume;
         }
         if (ImGui::IsWindowAppearing()) ImGui::SetItemDefaultFocus();
-        at.y += U(rail ? 46 : 52) + U(8);
+        at.y += U(rail ? 46 : 52) + U(g_look ? 22 : 8);
+        if (g_look) {  // the lines' box
+            float h = U(6);
+            for (size_t i = 0; i < entries.size(); i++) {
+                h += U(44);
+                if (entries[i].group) h += rail ? i ? U(14) : 0 : U(i ? 8 : 2) + text_size(g_fonts.heavy, 11, entries[i].group).y + U(4);
+            }
+            look_list(nl, ImVec2(at.x, at.y), ImVec2(at.x + left_w, at.y + h));
+            at.y += U(6);
+        }
         for (size_t i = 0; i < entries.size(); i++) {
             const char* group = entries[i].group;
             if (group && !rail) {
-                at.y += U(12);
+                at.y += U(!g_look ? 12 : i ? 8 : 2);
                 const ImVec2 gs = text_size(g_fonts.heavy, 11, group);
-                text_at(nl, g_fonts.heavy, 11, ImVec2(at.x + U(2), at.y), kYellow, group);
+                text_at(nl, g_fonts.heavy, 11, ImVec2(at.x + U(g_look ? 8 : 2), at.y), title_ink(), group);
                 at.y += gs.y + U(4);
-            } else if (group) {
+            } else if (group && (i || !g_look)) {
                 at.y += U(14);
             }
             ImGui::SetCursorScreenPos(ImVec2(at.x + U(4), at.y));
@@ -4206,9 +4433,12 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
     if (ImGui::IsWindowAppearing()) g_view.placed = false;
     if (g_panel.page == Page::Display && options.preview) preview = options.preview();
     {
-        constexpr float css = 30.0f;
+        const float css = !g_look ? 30 : 28;
         const ImVec2 ts = text_size(g_fonts.heavy, css, head.title.c_str());
-        text_at(dl, g_fonts.heavy, css, ImVec2(page_lo.x, page_lo.y - U(2)), kInk, head.title.c_str());
+        // In a theme, in the bar at the top of the window.
+        const float head_y = g_look ? (bar_h - ts.y) / 2 : page_lo.y - U(2);
+        const float head_x = g_look && !orange_look() ? std::max(page_lo.x, U(150)) : page_lo.x;  // past its stripes
+        text_at(dl, g_fonts.heavy, css, ImVec2(head_x, head_y), !g_look ? kInk : IM_COL32_WHITE, head.title.c_str());
         // Tools on the right: "‹ Mods" in a mod's options, "Restore this page" on the settings.
         const bool in_mod = g_panel.page == Page::Mods && shown_mod();
         const bool has_tool = in_mod || !head.sections.empty() || !head.keys.empty();
@@ -4217,14 +4447,14 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
         const float tw = has_tool ? sk_width(tool, tool_icon, SkSize::Sm) : 0;
         if (!head.subtitle.empty()) {
             const ImVec2 ss = text_size(g_fonts.label, 13, head.subtitle.c_str());
-            const float sx = page_lo.x + ts.x + U(14);
+            const float sx = head_x + ts.x + U(14);
             if (sx + ss.x < page_lo.x + page_w - tw - U(20)) {
-                text_at(dl, g_fonts.label, 13, ImVec2(sx, page_lo.y - U(2) + ts.y - ss.y - U(6)), kMute, head.subtitle.c_str());
+                text_at(dl, g_fonts.label, 13, ImVec2(sx, g_look ? (bar_h - ss.y) / 2 + U(3) : head_y + ts.y - ss.y - U(6)), g_look ? rgba(214, 230, 255) : kMute, head.subtitle.c_str());
             }
         }
-        head_h = ts.y + U(10);
+        head_h = g_look ? 0 : ts.y + U(10);
         if (has_tool) {
-            ImGui::SetCursorScreenPos(ImVec2(page_lo.x + page_w - tw - U(6), page_lo.y + U(4)));
+            ImGui::SetCursorScreenPos(ImVec2(page_lo.x + page_w - tw - U(6), g_look ? (bar_h - U(30)) / 2 : page_lo.y + U(4)));
             ImGui::PushItemFlag(ImGuiItemFlags_NoNav, lock_page);
             const bool tool_pressed = sk(tool, tool_icon, Tone::Glass, SkSize::Sm, 0, false, "##tool");
             ImGui::PopItemFlag();
@@ -4251,18 +4481,19 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
             ImVec2 view_lo = panel_lo, view_hi = panel_hi;
             if (rail) {
                 view_hi.y = panel_lo.y + std::floor((panel_hi.y - panel_lo.y) * 0.45f);
-                panel_lo.y = view_hi.y + U(10);
+                panel_lo.y = view_hi.y + U(g_look ? 18 : 10);
             } else {
                 view_lo.x = panel_hi.x - std::floor((panel_hi.x - panel_lo.x) * 0.46f);
-                panel_hi.x = view_lo.x - U(12);
+                panel_hi.x = view_lo.x - U(g_look ? 18 : 12);
             }
             preview_panel(dl, view_lo, view_hi, p, !popup_open && !g_pending.active, rail);
         }
     }
     panel_back(dl, panel_lo, panel_hi);
-    ImGui::SetCursorScreenPos(ImVec2(panel_lo.x, panel_lo.y + U(3)));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(U(24), U(16)));
-    ImGui::BeginChild("page", ImVec2(panel_hi.x - panel_lo.x, panel_hi.y - panel_lo.y - U(3)),
+    const float inside = g_look ? U(6) : 0;  // clear of a theme's edges
+    ImGui::SetCursorScreenPos(ImVec2(panel_lo.x, panel_lo.y + std::max(inside, U(3))));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(U(24), U(g_look ? 12 : 16)));
+    ImGui::BeginChild("page", ImVec2(panel_hi.x - panel_lo.x - inside, panel_hi.y - panel_lo.y - std::max(2 * inside, U(3))),
                       ImGuiChildFlags_NavFlattened | ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::PopStyleVar();
     const bool focusing_page = g_panel.focus_page;
@@ -4307,7 +4538,7 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
         focus_current_tab();
     }
 
-    footer(dl, ImVec2(origin.x, origin.y + size.y - foot_h), ImVec2(origin.x + size.x, origin.y + size.y), side);
+    footer(dl, ImVec2(origin.x, origin.y + size.y - foot_h), ImVec2(origin.x + size.x, origin.y + size.y - (g_look ? U(10) : 0)), side);
 
     // The PC did not keep up with the 3D resolution (the host's slowdown notice): asked once,
     // when the menu opens. Yes stores the lower one like the Display page's choice (the settings
@@ -4349,6 +4580,16 @@ namespace {
 
 // LiveSplit's colours for a split (ntr/speedrun.h SplitColour), on the menu's dark glass.
 ImU32 split_ink(SplitColour c) {
+    if (g_look && !orange_look()) {  // on white: darker
+        switch (c) {
+            case SplitColour::Gold: return rgba(176, 122, 0);
+            case SplitColour::AheadGaining:
+            case SplitColour::AheadLosing: return rgba(18, 136, 62);
+            case SplitColour::BehindGaining:
+            case SplitColour::BehindLosing: return rgba(200, 40, 40);
+            case SplitColour::None: return kInk;
+        }
+    }
     switch (c) {
         case SplitColour::Gold: return kYellow;
         case SplitColour::AheadGaining: return rgba(41, 214, 96);
@@ -4364,7 +4605,7 @@ ImU32 split_ink(SplitColour c) {
 ImU32 live_ink(const SpeedrunTimer& t) {
     int64_t d = 0;
     if (!t.running()) return kMute;
-    if (!t.live_delta(d)) return IM_COL32_WHITE;
+    if (!t.live_delta(d)) return g_look ? kInk : IM_COL32_WHITE;
     return d < 0 ? rgba(41, 214, 96) : rgba(255, 90, 90);
 }
 
@@ -4491,7 +4732,7 @@ bool speedrun_page(const SpeedrunTimer& timer, const std::string& splits_file, c
             delta = speedrun_format(d, true);
             ink = split_ink(timer.colour(i));
         } else if (done && timer.colour(i) == SplitColour::Gold) {
-            ink = kYellow;
+            ink = title_ink();
         }
         const ImU32 name_ink = done ? kInk : faded(kMute, 0.8f);
         const ImVec2 tsz = text_size(g_fonts.label, 13, time.c_str());
@@ -4501,7 +4742,7 @@ bool speedrun_page(const SpeedrunTimer& timer, const std::string& splits_file, c
         text_at(dl, g_fonts.label, 13, ImVec2(p.x, p.y + U(4)), name_ink, s.name.c_str());
         dl->PopClipRect();
         if (!delta.empty()) text_at(dl, g_fonts.heavy, 12.5f, ImVec2(delta_x, p.y + U(4)), ink, delta.c_str());
-        text_at(dl, g_fonts.label, 13, ImVec2(time_x, p.y + U(4)), done ? IM_COL32_WHITE : kMute, time.c_str());
+        text_at(dl, g_fonts.label, 13, ImVec2(time_x, p.y + U(4)), done ? g_look ? kInk : IM_COL32_WHITE : kMute, time.c_str());
         dl->AddLine(ImVec2(p.x, p.y + h - 0.5f), ImVec2(p.x + width, p.y + h - 0.5f), kLine, 1);
         ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + h));
         ImGui::Dummy(ImVec2(width, 0));
@@ -4536,8 +4777,8 @@ void stat_row(ImDrawList* dl, ImVec2 p, float width, float scale, const char* la
     const float font = 14 * scale;
     const ImVec2 as = text_size(g_fonts.heavy, font, a), bs = text_size(g_fonts.heavy, font, b);
     const ImVec2 ls = text_size(g_fonts.label, 12.5f * scale, label);
-    text_at(dl, g_fonts.heavy, font, p, home > away ? IM_COL32_WHITE : kSkInk, a);
-    text_at(dl, g_fonts.heavy, font, ImVec2(p.x + width - bs.x, p.y), away > home ? IM_COL32_WHITE : kSkInk, b);
+    text_at(dl, g_fonts.heavy, font, p, home > away ? g_look ? kInk : IM_COL32_WHITE : g_look ? kMute : kSkInk, a);
+    text_at(dl, g_fonts.heavy, font, ImVec2(p.x + width - bs.x, p.y), away > home ? g_look ? kInk : IM_COL32_WHITE : g_look ? kMute : kSkInk, b);
     text_at(dl, g_fonts.label, 12.5f * scale, ImVec2(p.x + (width - ls.x) / 2, p.y + (as.y - ls.y) / 2), kMute, label);
     const float by = p.y + as.y + U(2) * scale, bh = U(4) * scale;
     const int total = home + away;
@@ -4593,7 +4834,7 @@ void match_stats_page(const MatchStatsView& v) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float width = std::min(ImGui::GetContentRegionAvail().x, U(560));
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    text_at(dl, g_fonts.heavy, 12.5f, p, kYellow, v.live ? L("MATCH IN PROGRESS") : L("LAST MATCH"));
+    text_at(dl, g_fonts.heavy, 12.5f, p, title_ink(), v.live ? L("MATCH IN PROGRESS") : L("LAST MATCH"));
     team_heads(dl, ImVec2(p.x, p.y + U(22)), width, 1, v);
     const float used = stats_rows(dl, ImVec2(p.x, p.y + U(52)), width, 1, v);
     ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + U(56) + used));
@@ -4647,7 +4888,7 @@ void achievements_list(const Achievements& achievements, SDL_Renderer* renderer)
         const ImVec2 at = ImGui::GetCursorScreenPos();
         const float width = ImGui::GetContentRegionAvail().x;
         const ImVec2 cs = text_size(g_fonts.heavy, 26, count), os = text_size(g_fonts.label, 13, of);
-        text_at(dl, g_fonts.heavy, 26, at, kYellow, count);
+        text_at(dl, g_fonts.heavy, 26, at, title_ink(), count);
         text_at(dl, g_fonts.label, 13, ImVec2(at.x + cs.x + U(8), at.y + cs.y - os.y - U(5)), kMute, of);
         const float bar_x = at.x + cs.x + U(8) + os.x + U(18);
         bar(dl, ImVec2(bar_x, at.y + cs.y / 2 - U(4)), width - (bar_x - at.x), U(8), float(unlocked) / float(total));
@@ -4689,7 +4930,7 @@ void achievements_list(const Achievements& achievements, SDL_Renderer* renderer)
         text_at(dl, g_fonts.text, 12, ImVec2(text_x, ty + ns.y), faded(kMute, fade), desc, text_w);
         if (!when.empty()) {
             const ImVec2 ws = text_size(g_fonts.label, 12, when.c_str());
-            text_at(dl, g_fonts.label, 12, ImVec2(p.x + width - ws.x, p.y + (height - ws.y) / 2), kYellow, when.c_str());
+            text_at(dl, g_fonts.label, 12, ImVec2(p.x + width - ws.x, p.y + (height - ws.y) / 2), g_look ? kMute : kYellow, when.c_str());
         }
         dl->AddLine(ImVec2(p.x, p.y + height - 0.5f), ImVec2(p.x + width, p.y + height - 0.5f), kLine, 1);
         ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + height));
@@ -4804,14 +5045,14 @@ void button_hints(Config& config, const std::vector<std::pair<std::string, std::
 }
 
 // The player the buttons move in a match: a yellow arrow over his head (the renderer's logical pixels
-// of his feet, and of one DS pixel).
-void player_marker(float x, float y, float scale) {
+// of his feet, and of one DS pixel). `target`: the teammate a pass goes to, a smaller white one.
+void player_marker(float x, float y, float scale, bool target) {
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     x *= g_overlay_scale;  // the overlay draws in output pixels (begin_overlay_frame)
     y *= g_overlay_scale;
     scale *= g_overlay_scale;
-    const float s = std::max(4.0f, 5 * scale), top = y - 26 * scale;
-    dl->AddTriangleFilled(ImVec2(x - s, top - s * 1.6f), ImVec2(x + s, top - s * 1.6f), ImVec2(x, top), kYellow);
+    const float s = target ? std::max(3.0f, 4 * scale) : std::max(4.0f, 5 * scale), top = y - 26 * scale;
+    dl->AddTriangleFilled(ImVec2(x - s, top - s * 1.6f), ImVec2(x + s, top - s * 1.6f), ImVec2(x, top), target ? IM_COL32_WHITE : kYellow);
     dl->AddTriangle(ImVec2(x - s, top - s * 1.6f), ImVec2(x + s, top - s * 1.6f), ImVec2(x, top), rgba(6, 14, 40), 1.5f);
 }
 
@@ -5568,7 +5809,7 @@ void match_clock(const char* text, bool hurry, bool left) {
     g_u = saved_u;
 }
 
-void fps_counter(double fps) {
+void fps_counter(double fps, bool page) {
     if (fps < 0) return;  // not measured yet
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float saved_u = g_u;
@@ -5577,7 +5818,8 @@ void fps_counter(double fps) {
     std::snprintf(text, sizeof text, "%.0f FPS", fps);
     const float margin = U(10), pad = U(6);
     const ImVec2 t = text_size(g_fonts.heavy, 12, text);
-    const ImVec2 lo(margin, g_corner_frame == ImGui::GetFrameCount() ? g_corner_foot + U(4) : margin);
+    ImVec2 lo(margin, g_corner_frame == ImGui::GetFrameCount() ? g_corner_foot + U(4) : margin);
+    if (page) lo = ImVec2((ImGui::GetIO().DisplaySize.x - t.x) / 2 - pad, margin);  // a page has its title in the corner
     dl->AddRectFilled(lo, ImVec2(lo.x + t.x + pad * 2, lo.y + t.y + pad), rgba(6, 14, 40, 0.72f), U(3));
     text_at(dl, g_fonts.heavy, 12, ImVec2(lo.x + pad, lo.y + pad / 2), IM_COL32_WHITE, text);
     g_u = saved_u;
@@ -5640,6 +5882,42 @@ int online_question(const char* title, const char* detail, const char* yes, cons
     };
     button(cx - w - U(8), yes, on_yes, 1);
     button(cx + U(8), no, !on_yes, 0);
+    g_u = saved_u;
+    return pressed;
+}
+
+int card_list(const char* title, const char* detail, const std::vector<std::string>& lines, int chosen) {
+    constexpr int kShown = 6;
+    const ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float saved_u = g_u;
+    g_u = overlay_unit(io);
+    const ImVec2 size = io.DisplaySize;
+    dl->AddRectFilledMultiColor(ImVec2(0, 0), size, rgba(10, 24, 62), rgba(10, 24, 62), rgba(4, 10, 30), rgba(4, 10, 30));
+    const ImU32 accent = rgba(95, 211, 95);
+    const float cx = size.x / 2, wrap = std::min(U(420), size.x - U(40)), w = std::min(U(250), size.x - U(40)), h = U(26), step = h + U(5);
+    const int count = int(lines.size()), shown = std::min(count, kShown), first = std::clamp(chosen - shown / 2, 0, count - shown);
+    const ImVec2 t1 = text_size(g_fonts.heavy, 18, title, wrap), t2 = text_size(g_fonts.text, 13, detail, wrap);
+    float y = std::max(U(10), (size.y - t1.y - t2.y - U(40) - step * float(shown)) / 2);
+    text_at(dl, g_fonts.heavy, 18, ImVec2(cx - t1.x / 2, y), IM_COL32_WHITE, title, wrap);
+    y += t1.y + U(8);
+    text_at(dl, g_fonts.text, 13, ImVec2(cx - t2.x / 2, y), kSkInk, detail, wrap);
+    y += t2.y + U(18);
+    const auto more = [&](float at, float way) {  // there are other lines that way
+        dl->AddTriangleFilled(ImVec2(cx - U(5), at - way * U(3)), ImVec2(cx + U(5), at - way * U(3)), ImVec2(cx, at + way * U(3)), accent);
+    };
+    if (first > 0) more(y - U(7), -1);
+    int pressed = -1;
+    for (int i = first; i < first + shown; i++, y += step) {
+        const ImVec2 lo(cx - w / 2, y), hi(cx + w / 2, y + h);
+        const bool lit = i == chosen, over = io.MousePos.x >= lo.x && io.MousePos.x < hi.x && io.MousePos.y >= lo.y && io.MousePos.y < hi.y;
+        dl->AddRectFilled(lo, hi, lit ? rgba(28, 122, 58) : rgba(16, 34, 80), U(4));
+        dl->AddRect(lo, hi, lit || over ? accent : rgba(120, 190, 255, 0.35f), U(4), 0, lit ? U(1.6f) : U(1));
+        const ImVec2 t = text_size(g_fonts.heavy, 14, lines[size_t(i)].c_str());
+        text_at(dl, g_fonts.heavy, 14, ImVec2(cx - t.x / 2, y + (h - t.y) / 2), IM_COL32_WHITE, lines[size_t(i)].c_str());
+        if (over && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) pressed = i;
+    }
+    if (first + shown < count) more(y + U(3), 1);
     g_u = saved_u;
     return pressed;
 }
@@ -6883,6 +7161,8 @@ SDL_Joystick* attach_virtual_gamepad(const std::string& type_name) {
 
 #include "native_kit.h"
 #include "team_page.h"
+#include "themes.h"
+#include "themed_team.h"
 #include "page_parts.h"
 #include "items_page.h"
 #include "equipment_page.h"
@@ -6920,6 +7200,8 @@ SDL_Joystick* attach_virtual_gamepad(const std::string& type_name) {
 #include "dialogue_box.h"
 #include "field_map.h"
 #include "field_menu.h"
+#include "themed_menu.h"
+#include "themed_items.h"
 
 void short_message(const char* text, float shown, bool phone) {
     if (shown <= 0 || !text || !*text) return;

@@ -292,6 +292,8 @@ struct Page {
 };
 extern const Page kTeamPage, kSoloTeamPage, kMultiTeamPage, kItemsPage, kEquipmentPage, kFormationPage, kTechniquesPage, kShopPage, kTrainPage, kTrainedPage, kPassPage, kScoutPage, kTransferPage, kSearchPage, kTeamsPage, kIndexPage, kBlogPage, kRecordsPage, kTallyPage, kBinderPage, kBracketPage, kSavePage, kHelpPage, kRelationsPage, kEmblemPage, kEmblemQuestionPage;  // native_<page>.cpp; native_game.cpp has the list
 
+bool scene_on(uint32_t scene);  // a page for that scene: pages_on(), or the theme has it
+PageTheme theme_on();                // of the pages, None with the dark ones
 bool pages_on();         // asked for, hooked, and the game layer knows this cartridge: state() can be used
 int take_page_area();    // the area clicked, for a page over a screen of the game's: -1 for none
 void drop_page_areas();  // what was clicked and not taken

@@ -34,8 +34,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ie2_data  # noqa: E402  (the game's letters)
 import mod as modtool  # noqa: E402
-from ntr import lz10  # noqa: E402
+from ntr import letters, lz10  # noqa: E402
 from ntr.games import game_of_rom, language, localize, mod_games  # noqa: E402
+from ntr.font import Nftr  # noqa: E402
 from ntr.text import Font, STR_READ, STR_STEP, read_pack, str_strings, subtitle_file, subtitle_records, write_pack  # noqa: E402
 
 SCRIPT = "data_iz/script/fr"
@@ -68,6 +69,7 @@ TEXT_KINDS = (1, 3)  # 2: a file name
 ROWS = 3  # rows of a page of the dialogue box ("\\f" starts a page)
 WIDTH = 237  # pixels of a row: the widest of the game's French lines
 FONT = "data_iz/font/FONT12.NFTR"
+FONTS = [FONT] + [f"data_iz/font/{name}.NFTR" for name in ("FONT12T", "FONT12N", "FONT8")]
 FORMATS = re.compile(r"%[sd]")  # what the game fills in (a name, a number): kept as they are
 FIXED = TABLES + tuple(RECORDS) + tuple(SIZED)
 PLACE = re.compile(r"(evet|mcht):(\d+):(\d+)|movie:(\w+):(\d+)|(" + "|".join(map(re.escape, FIXED)) + r"):(\d+)"
@@ -86,6 +88,8 @@ def encode(s: str) -> bytes:
             out.append(ord(ch))
         elif ch in back:
             out.append(back[ch])
+        elif ch in letters.CODES:  # a letter apply adds to the fonts
+            out += letters.CODES[ch].to_bytes(2, "big")
         else:
             try:
                 out += ch.encode("cp932")
@@ -234,19 +238,32 @@ def texts(game: Game) -> dict[str, str]:
     return out
 
 
+def added_letters(wanted: dict[str, str]) -> set[str]:
+    """The letters of a translation that the game's fonts lack and apply draws."""
+    _, back = ie2_data.letters()
+    return {ch for text in wanted.values() for ch in text if ch in letters.CODES and ch not in back}
+
+
+def with_letters(font: bytes, added: set[str]) -> bytes:
+    _, back = ie2_data.letters()
+    nftr = Nftr.read(font)
+    letters.add(nftr, added, lambda ch: back.get(ch, ord(ch)))
+    return nftr.write()
+
+
+def codes(row: str) -> list[int]:
+    """The codes of a row, one or two bytes each."""
+    b, i, out = encode(row), 0, []
+    while i < len(b):
+        one = b[i] < 0x80 or 0xA1 <= b[i] <= 0xDF
+        out.append(b[i] if one else b[i] << 8 | b[i + 1])
+        i += 1 if one else 2
+    return out
+
+
 def width(font: Font, row: str) -> int:
     """Pixels of a row in the game's font (each letter's advance)."""
-    b, i, w = encode(row), 0, 0
-    while i < len(b):
-        c = b[i]
-        if c < 0x80 or 0xA1 <= c <= 0xDF:
-            i += 1
-        else:
-            c, i = c << 8 | b[i + 1], i + 2
-            w += font.advance(c)
-            continue
-        w += font.advance(c)
-    return w
+    return sum(font.advance(c) for c in codes(row))
 
 
 WARNING = "(warning) "
@@ -260,7 +277,7 @@ def problems(game: Game, wanted: dict[str, str]) -> list[str]:
     for table in FIXED:
         for at, room in fixed_slots(table, game.retail(fixed_path(table))):
             rooms[f"{table}:{at}"] = room
-    font = Font(game.retail(FONT))
+    font = Font(with_letters(game.retail(FONT), added_letters(wanted)))
     for place, text in wanted.items():
         m = PLACE.fullmatch(place)
         if not m or place not in retail:
@@ -271,6 +288,9 @@ def problems(game: Game, wanted: dict[str, str]) -> list[str]:
         except TextError as e:
             found.append(f"{place}: {e}")
             continue
+        lost = [ch for ch in dict.fromkeys(text) if ord(ch) >= 0x80 and codes(ch)[0] not in font.glyph]
+        if lost and text != retail[place]:
+            found.append(f"{place}: {' '.join(lost)} is not in the game's font")
         if sorted(FORMATS.findall(text)) != sorted(FORMATS.findall(retail[place])):
             found.append(f"{place}: keep {' '.join(FORMATS.findall(retail[place])) or 'no %s or %d'} (the game fills them in)")
         if m[8] and ("\r" in text or "\n" in text):
@@ -358,6 +378,10 @@ def apply(game: Game, wanted: dict[str, str], out: Path, language: str = "") -> 
         after = b"\r\n".join(rows)
         if after != before:
             modtool.write(out / "files" / game.local(rel), before, after, True)
+    added = added_letters(wanted)
+    for rel in FONTS if changed and added else ():
+        before = game.retail(rel)
+        modtool.write(out / "files" / game.local(rel), before, with_letters(before, added), True)
     if changed:
         out.mkdir(parents=True, exist_ok=True)
         ini = out / "mod.ini"

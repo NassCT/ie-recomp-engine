@@ -18,6 +18,8 @@ void mods_apply();
 // Online, the game opens straight in the world (src/online_start.cpp). Call after rom_load and
 // before mods_apply: the engine's own hooks come before the native mods'. Solo: does nothing.
 void online_start_install_hooks();
+// The train between IE1 and IE2 (station.h), off by default: call it after online_start_install_hooks().
+void station_install_hooks();
 
 // <stem> --check-mods: opens the package and reports, for the launcher, what each folder in
 // mods/ would change (output format in mods.cpp). Returns the process exit code.

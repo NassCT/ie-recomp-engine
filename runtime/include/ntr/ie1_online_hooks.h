@@ -649,6 +649,8 @@ public:
     bool is_welcomed() const noexcept { return welcomed_; }
     // The server is a test one: the developer inputs stay on (`dev_tools` of `welcome`).
     bool dev_tools() const noexcept { return dev_tools_; }
+    // It carries a match between two players (`player_match` of `welcome`).
+    bool player_match() const noexcept { return player_match_; }
     // The code of the error that ended the session for good, empty when none did.
     const std::string& final_error() const noexcept { return final_error_; }
     // The connection is lost and nothing brings it back: no more tries, or the server ended the session for good.
@@ -764,6 +766,7 @@ private:
     bool active_ = false;
     bool welcomed_ = false;
     bool dev_tools_ = false;
+    bool player_match_ = false;
     std::string final_error_;
     bool chat_restricted_by_age_ = false;
 

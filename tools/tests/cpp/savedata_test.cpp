@@ -454,6 +454,7 @@ const char* file_stem() { return g_stem.c_str(); }
 std::string host_base_path() { return g_base_path; }
 std::string android_intent_extra(const char*) { return ""; }
 const std::vector<uint8_t>& card_save_data() { return g_backup; }
+std::vector<uint8_t> station_guest_without(const std::vector<uint8_t>& image) { return image; }  // no guest here
 void discord_save_changed(const SaveSummary& s) {
     g_last_discord = s;
     ++g_discord_updates;

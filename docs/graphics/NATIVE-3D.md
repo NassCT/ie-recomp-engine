@@ -13,7 +13,7 @@ default. The processor renderer (`runtime/src/gpu3d.cpp`) stays the reference an
 
 ## How it draws
 
-Three compute shaders (`runtime/shaders/gpu3d/`), run through SDL's GPU API (Vulkan, Direct3D 12, Metal):
+The compute shaders (`runtime/shaders/gpu3d/`), run through SDL's GPU API (Vulkan, Direct3D 12, Metal):
 
 | Pass | When | What |
 |---|---|---|
@@ -22,6 +22,7 @@ Three compute shaders (`runtime/shaders/gpu3d/`), run through SDL's GPU API (Vul
 | `compose` | once per shown frame | the 3D between the 2D layers written down line by line (`BigLine`, gpu2d.cpp), blending, windows, HD letters, master brightness, widescreen columns, the 3D mask in alpha |
 
 With the soft shadows of SMOOTH-3D.md (an experiment, off), `raster` runs twice, and `corners` four times in between.
+With the hour or the weather (SKY.md), `sky` goes over the finished scene, then `raster` draws what the game lays flat over it, and `post` runs again. Asking for them asks for the graphics card too.
 
 Why compute shaders and not the graphics card's own triangle drawing: a DS pixel depends on what is already there in ways
 fixed blending cannot express (a translucent polygon never covers its own ID, shadows look at the ID and at a mask,

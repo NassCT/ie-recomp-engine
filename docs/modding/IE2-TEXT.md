@@ -44,8 +44,12 @@ Lines starting with `■` or `★` are the developers' notes (debug messages, in
   A page has 3 rows; a row has 237 pixels of the game's font (the widest of the French lines). `check` warns past
   that, as the text would leave the box.
 - `%s` and `%d` are filled in by the game (a name, an item, a number): keep each of them.
-- The letters are those of the game's font: ASCII, the accented letters of `config/ie2fr/charset.tsv` (é, è, à,
-  ç, œ...) and Japanese (Shift-JIS). `check` names a letter the font does not have.
+- **Every Latin letter of Europe works**: Polish, German, Turkish, Czech, Romanian... The game's fonts have those of
+  French, Spanish, Italian and Portuguese; `apply` draws the others it meets (ą, ł, ż, ß, ğ, ş, ő, č, ș... 138 letters,
+  `tools/ntr/letters.py`) in the four sizes and puts the fonts in the mod. The fonts also have
+  the hiragana and katakana, but no kanji, no Cyrillic and no Greek: `check` names a letter nothing can draw. The added
+  letters show in the original interface with any version of the game, and in the new one from the version after this
+  change.
 - A line of the scripts can be longer or shorter than the French one: the game finds it by the step of the script
   that shows it, not by its place in the file (checked in the game: Mark's mother's lines in English, longer and
   shorter, at the start of a new game). A string of a `.str` table keeps the room it has (up to the next string).

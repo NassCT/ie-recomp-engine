@@ -58,6 +58,19 @@ struct Gpu3dScene {
         float across[4] = {}, up[4] = {}, away[4] = {}, base[4] = {}, distance[4] = {}, view[4] = {};  // its uniforms
     } corners;
 
+    // The hour and the weather over the triangles before `scene` (sky.comp.hlsl, sky.h); 0: none.
+    struct Sky {
+        uint32_t scene = 0;
+        uint32_t cells_x = 0, cells_y = 0, flags = 0;
+        uint32_t flakes = 0, falling = 0;  // how many fall, the flakes first
+        uint32_t depths[4] = {};
+        static constexpr int kParams = 68;
+        float params[kParams] = {};  // the rest of its uniforms
+        const float* pattern = nullptr;  // 256 x 256, always the same
+        std::vector<uint32_t> tracks;    // 1024 x 1024 bytes; empty: no snow
+        std::vector<float> field;        // what falls on the match seen from above, 8 each
+    } sky;
+
     // A finished picture instead of triangles (a frame loaded from a savestate):
     // colour | alpha << 15 | sprite << 20 per pixel.
     std::vector<uint32_t> pixels;
@@ -89,6 +102,8 @@ public:
     // Draws a frame at once and brings its pixels back (photo mode, checks): width * height words
     // like Gpu3dScene::pixels.
     virtual bool draw_back(Gpu3dScene&& s, std::vector<uint32_t>& pixels) = 0;
+    // It has the hour and the weather. Else the processor draws the 3D while they are on.
+    virtual bool draws_sky() { return false; }
     // Draws a frame and waits for it: nanoseconds on the graphics card, 0 on a failure.
     virtual uint64_t draw_timed(Gpu3dScene&&) { return 0; }
 };
@@ -115,8 +130,9 @@ struct Gpu3dMeasure {
     double differ_ppm = 0;
     int runs = 0;
 };
+// `with_sky`: with the hour and the weather when they are on; else without, which the two renderers can be compared on.
 // `backend` null: the processor renderer. False when there is no 3D frame or the card fails.
-bool gpu3d_measure(Gpu3dBackend* backend, int scale, int samples, Gpu3dMeasure& out, int most_runs = 60);
+bool gpu3d_measure(Gpu3dBackend* backend, int scale, int samples, Gpu3dMeasure& out, int most_runs = 60, bool with_sky = false);
 size_t gpu3d_shown_polygons();
 // The backend failed after the frame started: the frame on screen is drawn by the processor.
 void gpu3d_backend_failed();

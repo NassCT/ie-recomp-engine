@@ -133,7 +133,8 @@ def players(io):
 # A match between two players (pair.py): the radar above is empty on the guest's console, so the places come from the
 # roster (32 entries of 0xFC bytes: +0xE8 the place, +0xF4 the slot), and the guest's own team has the slots 16 to 31:
 # they are swapped, so that slots 0 to 15 are always the bot's team. (roster, places, 1 when this console is the guest's)
-VERSUS = None  # (0x020E0300, 0x0212BEA8, 0x020CA406) for IE2, set by pair.py
+VERSUS = None  # set by pair.py for the cartridge of the game
+CAMERA_YX = False  # IE1 keeps the camera's y first
 
 
 def versus_places(io):
@@ -165,6 +166,7 @@ def snap(io):
         up = sum(pos[i][1] for i in G) / len(G) < sum(pos[i][1] for i in R) / len(R)
         GOAL = (308, 22) if up else (308, 698)
     cam = struct.unpack('<2i', io.read(CAMERA, 8))  # noqa
+    if CAMERA_YX: cam = cam[::-1]
     b = struct.unpack('<3i', io.read(BALL, 12))
     return pos, cam, (b[0] / 4096, b[1] / 4096, b[2] / 4096)
 

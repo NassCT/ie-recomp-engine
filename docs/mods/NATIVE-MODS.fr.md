@@ -153,10 +153,12 @@ IE_MOD_EXPORT int ie_mod_init(const IeModApi* a, IeMod* mod) {
 Les crochets tournent dans le fil du jeu, au milieu de son code : les garder courts, et ne pas garder les
 pointeurs `IeHookCall` ou `IeCpu` après le retour.
 
-## Les mods d'exemple (`examples/native-mods`)
+## Les exemples de code (`tools/tests/native_mods/samples`)
+
+Du code à lire, utilisé par les tests. Ils ne sont dans aucun kit et ne sont pas proposés aux joueurs.
 
 ```sh
-cmake -S examples/native-mods -B build/native-mods && cmake --build build/native-mods
+cmake -S tools/tests/native_mods/samples -B build/native-mods && cmake --build build/native-mods
 # -> build/native-mods/mods/<mod>/ : les copier dans le dossier mods/ du jeu, les activer dans le launcher
 ```
 

@@ -43,6 +43,7 @@ TOOLS = Path(__file__).resolve().parent
 ROOT = TOOLS.parent
 sys.path.insert(0, str(TOOLS / "bot"))
 import drive  # noqa: E402
+import hd_text  # noqa: E402  (tools/hd_text.py)
 
 CASES = TOOLS / "regress_cases.json"
 DEFAULT_EXE = ROOT / "build" / "cmake-rel-ie2fr" / "game" / ("ie2.exe" if os.name == "nt" else "ie2")
@@ -186,14 +187,18 @@ class Capture(drive.Game):
             raise Done
 
 
-def add_mods(data: Path, mods: dict, env: dict) -> None:
-    """Copies the case's mods of config/ie2fr/mods into the data folder and turns them on, each
+def add_mods(data: Path, mods: dict, env: dict, image: Path) -> None:
+    """Makes the case's mods (TexteHD: tools/hd_text.py) in the data folder and turns them on, each
     option of {"Mod": {"option": "choice"}} as the player would have chosen it."""
     if not mods:
         return
     for name, options in mods.items():
         dest = data / "mods" / name
-        shutil.copytree(ROOT / "config" / "ie2fr" / "mods" / name, dest)
+        if name != "TexteHD":
+            raise ValueError(f"no such mod: {name}")
+        for rel, body in hd_text.files(image, "ie2fr").items():
+            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+            (dest / rel).write_bytes(body)
         if options:
             path = dest / "settings.json"
             doc = json.loads(path.read_text(encoding="utf-8"))
@@ -214,7 +219,7 @@ def run_case(case: dict, exe: Path, saves: Path, ram: bool, timeout: float) -> d
         sav = d / "game.sav"
         shutil.copyfile(saves / case["save"], sav)  # the game may write to it
         env = dict(BASE_ENV, **case.get("env", {}))
-        add_mods(d, case.get("mods", {}), env)
+        add_mods(d, case.get("mods", {}), env, exe.parent / "ie2firestorm.pak")
         g = Capture(str(exe), str(d), str(sav), env)
         g.setup(frames, d / "shots", ram)
         watchdog = threading.Timer(timeout, g.p.kill)  # a game that hangs ends the case

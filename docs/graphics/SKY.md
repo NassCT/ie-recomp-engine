@@ -9,7 +9,7 @@ Evening, night, snow and rain, in the outdoor places and in the matches of IE1 a
 
 `NTR_SKY=night+snow` takes their place, for tests (`clock`, `evening`, `night`, `snow`, `rain`).
 
-It needs `resolution_3d` 2 or more, and the processor then draws the 3D even when the graphics card was asked for (`backend_draws` in `gpu3d.cpp`). The game knows nothing of it: nothing is written in its memory, and what it can read back (the picture at native size, a display capture) is the DS's.
+It needs `resolution_3d` 2 or more, and the graphics card then draws the 3D when it can, even when `renderer = software` (`renderer_asked` in `host.cpp`; not on Android; `NTR_RENDERER=software` still wins). When it cannot, or does not keep up, the processor does it, much more slowly. The log has a `[sky]` line each time the hour, the weather, whether this place has them, the size or who draws the 3D changes. The game knows nothing of it: nothing is written in its memory, and what it can read back (the picture at native size, a display capture) is the DS's.
 
 ## What is seen
 
@@ -22,7 +22,11 @@ It needs `resolution_3d` 2 or more, and the processor then draws the 3D even whe
 
 `sky.cpp` chooses once per frame from the place: `NTR_PRESENCE_AREA` tells a town from a match, the letter in the place's name an outdoor place (`mr01b04`: `b`) from a room (`i`). `sky.h` draws, once the scene is done and before what the game lays flat over it with the 3D engine (`over_scene`, `draw_sky` in `gpu3d.cpp`): the polygons of the panels are drawn last, after it.
 
-The place of a pixel comes from its depth through the inverse of the projection, as for the soft shadows (SMOOTH-3D.md): the games put the camera in it. The way its surface faces comes from its neighbors. The units are those of the characters: some 14 high in a duel, a tenth of that in a town.
+The place of a pixel comes from its depth through the inverse of the projection, as for the soft shadows (SMOOTH-3D.md): the games put the camera in it. The way its surface faces comes from its neighbors. On the graphics card, `sky.comp.hlsl` does the same in passes over the finished scene (`Sky::describe` gives it what it needs, `draw_sky` in `gpu3d_native.cpp` runs them): what falls is drawn flake by flake, the rest pixel by pixel. The two pictures are the same to the eye, not to the bit, so `NTR_GPU_COMPARE` and the 3D test leave the effect out. **A change to one goes in the other.**
+
+A light of the game seen through, bright and blue (the ball on the ground that marks a spot, its beam), has no snow nor puddle on it and keeps most of its brightness at night (`glows` in `gpu3d.cpp`).
+
+The units are those of the characters: some 14 high in a duel, a tenth of that in a town.
 
 The match seen from above has no camera: it is flat tiles, all at one depth, behind quads for the characters. The corner of the first tile is the same in every picture up to a whole tile, and gives the scroll (`field_of`).
 
@@ -37,9 +41,14 @@ Footprints are a grid of 1024 x 1024 squares that starts over (`Tracks`). A char
 - The preview of the Display page does not show it.
 - Windows are found by their color (blue glass on what stands upright): a few blue signs light up too.
 - The effects are drawn on the scene only. In a 2D screen of the game, there are none.
-- On the graphics card: not done.
+- At ×10 in a very wide window (only through the file), the graphics card has no room for it: no effect.
 
 ## Cost
+
+**With the graphics card**, preparing a frame takes the processor 0.8 ms without the effect and 0.8 to 1.2 ms with it (town, ×4, 4-thread server). The card itself: a software one takes 1.5 to 1.7 times as long for the whole frame. No real card was measured yet.
+
+**With the processor**:
+
 
 A frame of the game, everything included, on a shared 4-thread server without a graphics card: only the ratios mean something.
 

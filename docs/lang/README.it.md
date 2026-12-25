@@ -50,7 +50,7 @@ sul suo PC.
 
 Sono accettati solo questi 13 dump non modificati. Ogni cartuccia europea contiene una sola lingua: le cartucce
 italiane giocano in italiano (e le due edizioni di Inazuma Eleven 2, *Tempesta di Fuoco* e *Bufera di Neve*,
-condividono un unico eseguibile con la mod inclusa `TexteHD-it`). La cartuccia giapponese del 2008 (`YEEJ`,
+condividono un unico eseguibile). La cartuccia giapponese del 2008 (`YEEJ`,
 NitroSDK 4.2, 68 overlay) è contrassegnata come **Anteprima** in attesa di una partita completa
 ([`OVERLAYS-IE1.md`](../OVERLAYS-IE1.md)).
 
@@ -60,7 +60,7 @@ NitroSDK 4.2, 68 overlay) è contrassegnata come **Anteprima** in attesa di una 
 - **Schermi e schermo panoramico:** quattro disposizioni degli schermi (sovrapposti, affiancati, schermo singolo, ibrido), una **seconda finestra indipendente** opzionale per lo schermo inferiore e un'unica impostazione «**Schermo panoramico**» (Auto di base, 16:10, 16:9, 21:9 o Disattivo) che allarga il 3D, `BOX_TEST` GX e il culling dei personaggi 3D.
 - **Comfort:** 6 salvataggi rapidi, riavvolgimento, avanzamento rapido e Auto-A.
 - **Comandi e menu pausa in 6 lingue:** tastiera, mouse sul touch screen e controller (con stilo sullo stick destro), tutti riassegnabili tramite uno **schema interattivo del Nintendo DS** nella pagina Comandi; menu pausa in **6 lingue** — inglese (predefinito), francese, italiano, giapponese, spagnolo e tedesco.
-- **Obiettivi, Discord e Android v1:** obiettivi locali per salvataggio in 6 lingue con ponte **Recomp Achievements** (`RL_SESSION`) per RecompLauncher, presenza su Discord (sempre attiva, inclusi luoghi e punteggi in diretta su IE1 e IE2), le mod in patch BPS (`TexteHD-it` inclusa) e un'unica app host **Android v1** (`io.github.nassct.ierecomp`) in 6 lingue con moduli `.iemod` e copie di backup `.zip` via SAF ([`ANDROID.md`](../development/ANDROID.md)).
+- **Obiettivi, Discord e Android v1:** obiettivi locali per salvataggio in 6 lingue con ponte **Recomp Achievements** (`RL_SESSION`) per RecompLauncher, presenza su Discord (sempre attiva, inclusi luoghi e punteggi in diretta su IE1 e IE2), le mod in patch BPS e un'unica app host **Android v1** (`io.github.nassct.ierecomp`) in 6 lingue con moduli `.iemod` e copie di backup `.zip` via SAF ([`ANDROID.md`](../development/ANDROID.md)).
 
 > [!NOTE]
 > **Limiti.** Il 3D è disegnato dal processore a bande orizzontali di 16 righe (da 1 a 4 thread automatici, fino a 16 con `NTR_3D_THREADS`) e il suo costo cresce con il quadrato della scala: da ×6 in su serve una CPU potente. I bordi levigati (SMAA) richiedono `SDL_GPU` (Vulkan, Direct3D 12 o Metal tramite MSL 2.3). Lo schermo panoramico allarga il 3D del motore A, `BOX_TEST` GX e `Sprite3D_IsOnScreen` su tutte le cartucce: il 2D resta in 4:3 al centro e gli oggetti esclusi altrove nel codice ARM possono ancora mancare ai lati. Dettagli (in inglese): [`GRAPHICS.md`](../graphics/GRAPHICS.md).

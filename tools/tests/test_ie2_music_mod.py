@@ -96,7 +96,9 @@ class Ie2MusicModTest(unittest.TestCase):
         self.assertIn("[music] m206: the mod's track starts", self.out)
 
     def test_title_stream(self):
-        start = int(50.9 * self.rate)
+        # The track loads in the background while the game runs flat out: it starts between 50.8 and
+        # 51.3 s from one run to the next, and always fades out from 51.9 s.
+        start = int(51.4 * self.rate)
         count = self.rate // 2
         self.assertGreater(tone_share(self.samples, 0, start, count, self.rate, 440), 0.98)
         self.assertGreater(tone_share(self.samples, 1, start, count, self.rate, 660), 0.98)

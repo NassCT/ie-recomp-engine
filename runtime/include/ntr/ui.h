@@ -50,6 +50,7 @@
 #include <ntr/native_travel.h>
 #include <ntr/native_shirts.h>
 #include <ntr/native_items.h>
+#include <ntr/game_font.h>
 #include <ntr/native_team.h>
 
 struct ImFont;
@@ -95,6 +96,7 @@ struct SettingsOptions {
     std::string active_renderer;
     // video.renderer = gpu was asked for and the graphics card cannot do it.
     std::function<bool()> native_3d_refused;
+    bool themes = false;  // this game has pages with the looks of [video] theme
     // The widescreen shape in use ("16:10", "16:9", "21:9" or "off"): what video.widescreen = auto
     // picked for this display. Asked again after each change.
     std::function<std::string()> widescreen_shape;
@@ -232,7 +234,7 @@ void match_stats_card(const MatchStatsView& view, float shown);
 // the window, and the marker over the player the buttons move (renderer logical pixels of his feet, and of a DS pixel).
 void button_hints(Config& config, const std::vector<std::pair<std::string, std::string>>& hints, float x, float y,
                   float w, float h);
-void player_marker(float x, float y, float scale);
+void player_marker(float x, float y, float scale, bool target = false);
 // The player's controls in the game's own pictures (control_words.h): one of them covered by ours, over
 // the rectangle it has in the renderer's logical pixels, drawn inside `clip` only; behind the other overlays.
 void control_picture(Config& config, const ControlMark& mark, const SDL_FRect& at, const SDL_FRect& clip);
@@ -253,6 +255,7 @@ struct PageMouse {
     bool held = false;                   // the left one
     bool lost = false;                   // what it was doing is over without an end: a pause, another window
 };
+void use_game_fonts(const GameFont* (*font)(GameFace face));  // the letters of the orange look, game_font; none: the interface's own
 int team_page(Config& config, SDL_Renderer* renderer, const TeamView& view, const PageMouse& mouse);
 int items_page(Config& config, SDL_Renderer* renderer, const ItemsView& view, const PageMouse& mouse);  // "Items" (native_items.h)
 int equipment_page(Config& config, SDL_Renderer* renderer, const EquipView& view, const PageMouse& mouse);  // "Equipment" (native_equipment.h)
@@ -337,9 +340,11 @@ void online_loading(const char* title, const char* detail, double t);
 // it is shown). `hurry`: in red.
 void match_clock(const char* text, bool hurry, bool left);
 // The pictures per second ([video] show_fps), in the top left corner, under what this frame put there.
-void fps_counter(double fps);
+void fps_counter(double fps, bool page);
 // « Your session is still open »: 1 yes, 0 no when the mouse presses a button, else -1.
 int online_question(const char* title, const char* detail, const char* yes, const char* no, bool on_yes);
+// The same card with a list, a few lines of it around the chosen one: the line the mouse presses, else -1.
+int card_list(const char* title, const char* detail, const std::vector<std::string>& lines, int chosen);
 
 // Online session (IE1): the small « Saved » notice of the automatic save, in a top corner (`left`:
 // the top left one, across from the badge), sliding in and out with `shown` (0..1). `text` is

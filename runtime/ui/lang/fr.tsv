@@ -214,7 +214,6 @@ Off (DS)	Désactivé (DS)
 Linear	Linéaire
 Cubic	Cubique
  is not a music/<track>.wav file (ignored)	 n'est pas un fichier music/<morceau>.wav (ignoré)
- is outside files/, overlays/, hd/ and music/ (ignored)	 est en dehors de files/, overlays/, hd/ et music/ (ignoré)
 Port features and notifications	Fonctions du portage et notifications
 Swap the screens	Inverser les écrans
 Stacked (DS)	Superposés (DS)
@@ -402,6 +401,12 @@ Erase the quick save in slot %d? This cannot be undone. The game's own save is n
 Quick saves	Sauvegardes rapides
 Quick save	Sauvegarde rapide
 Quick load	Chargement rapide
+All aboard!	En voiture !
+Arriving at the station	Arrivée à la gare
+Your game is being saved before the train leaves.	Ta partie est sauvegardée avant le départ du train.
+The train could not leave. Your game goes on here.	Le train n'a pas pu partir. Ta partie continue ici.
+Who comes with you?	Qui vient avec toi ?
+They play at the level of your team there, and go home when you take the train back.	Ton invité jouera au niveau de ton équipe là-bas, et rentrera chez lui quand tu reprendras le train.
 Entering the world	Entrée dans le monde
 Your online save is loading: you will be where you last saved.	Ta sauvegarde en ligne se charge : tu reprends là où tu as sauvegardé.
 A friend is online.	Un ami est en ligne.
@@ -763,7 +768,9 @@ Your challenge is waiting for an answer.	Ton défi attend une réponse.
 %s refused your challenge	%s refuse ton défi
 %s is no longer online	%s n'est plus en ligne
 %s is not available right now	%s n'est pas disponible pour le moment
+%s does not have eleven players yet	%s n’a pas encore onze joueurs
 %s cannot play this match with their game	Le jeu de %s ne permet pas ce match
+Your team needs eleven players to play a match	Il te faut onze joueurs dans ton équipe pour jouer un match
 %s did not answer	%s n'a pas répondu
 Match against %s: here we go!	Match contre %s : c'est parti !
 Match against %s	Match contre %s
@@ -1305,10 +1312,22 @@ Second window	Deuxième fenêtre
 Opens the top screen in a separate window you can move to another monitor; closing it goes back to one window.	Ouvre l'écran du haut dans une fenêtre séparée, à poser sur un autre moniteur ; la fermer revient à une seule fenêtre.
 Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. Unlimited: as many pictures as your PC makes, which works harder. 30 at most: for tools such as Lossless Scaling.	Fluide : la 3D suit ton écran (60, 120, 144 Hz) au lieu de bouger 30 fois par seconde. Sans limite : autant d'images que ton PC en fait, il travaille plus. Limité à 30 : pour les outils comme Lossless Scaling.
 Unlimited	Sans limite
+Orders	Ordres
+Path	Tracer
+Match with the buttons	Match avec les boutons
+New: our player is picked and stops by himself, a white arrow shows who gets the pass, and L stops the match to draw the runs. Before: the older way.	Nouveau : notre joueur est choisi et s'arrête tout seul, une flèche blanche montre qui reçoit la passe, et L arrête le match pour tracer les courses. Avant : l'ancienne façon.
+New (trial)	Nouveau (essai)
 Your save could not be written: the disk may be full. Make room and keep the game open, it tries again by itself.	Ta sauvegarde n'a pas pu être écrite : le disque est peut-être plein. Fais de la place et laisse le jeu ouvert, il réessaie tout seul.
 Your save is written now.	Ta sauvegarde est bien écrite maintenant.
 Close the game? Your last save could not be written: it will be lost.	Fermer le jeu ? Ta dernière sauvegarde n'a pas pu être écrite : elle sera perdue.
 Go back to the title screen? Your last save could not be written: it will be lost.	Revenir à l'écran titre ? Ta dernière sauvegarde n'a pas pu être écrite : elle sera perdue.
+Theme	Thème
+The look of the game's menu, of its Players page and of this menu. DS original: the console's own screens. Orange: their colours and their letters on large pages. White: light pages with cards. The other screens stay the game's.	L'allure du menu du jeu, de la page Joueurs et de ce menu. DS d'origine : les écrans de la console. Orange : leurs couleurs et leurs lettres sur de grandes pages. Blanc : des pages claires avec des cartes. Les autres écrans restent ceux du jeu.
+Orange	Orange
+White	Blanc
+ is not in the mod	 n'est pas dans le mod
+ is larger than 16 MiB	 dépasse 16 Mio
+ is outside files/, data/, overlays/, hd/ and music/ (ignored)	 est en dehors de files/, data/, overlays/, hd/ et music/ (ignoré)
 Time of day	Moment de la journée
 Outdoors and in the matches, from 3D resolution ×2 on. Seen once this menu is closed.	Dehors et dans les matchs, à partir de la résolution 3D ×2. Se voit une fois ce menu fermé.
 Your PC's clock	L'heure du PC

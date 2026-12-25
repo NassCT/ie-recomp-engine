@@ -2,6 +2,7 @@
 #pragma once
 
 #include <algorithm>
+#include <string>
 #include <string_view>
 
 #include "sky.h"
@@ -14,6 +15,13 @@ struct SkyChoice {
     bool on() const { return hour != Hour::Game || weather != Weather::Game; }
     bool operator==(const SkyChoice&) const = default;
 };
+
+// For the log.
+inline std::string sky_name(const SkyChoice& c) {
+    static constexpr const char* kHours[] = {"game", "clock", "evening", "night"};
+    static constexpr const char* kWeathers[] = {"game", "snow", "rain"};
+    return std::string("hour ") + kHours[int(c.hour)] + ", weather " + kWeathers[int(c.weather)];
+}
 
 // "night+snow": words in any order; one that is not known counts for nothing.
 inline SkyChoice sky_choice_of(std::string_view text) {
@@ -44,8 +52,9 @@ inline sky::Look sky_look_at(const SkyChoice& c, int minutes) {
     return look;
 }
 
-// For the frames to come, on the scene of the towns and matches; processor renderer. `place`: another number in another place.
+// For the frames to come, on the scene of the towns and matches. `place`: another number in another place.
 void gpu3d_set_sky(const sky::Look& look, bool match, uint32_t place);
+bool gpu3d_sky_on();  // the place shown has it
 void sky_set(const SkyChoice& choice);
 void sky_frame();  // once per frame: chooses the look from the place the game is in
 

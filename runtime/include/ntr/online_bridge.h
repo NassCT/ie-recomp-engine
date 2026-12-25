@@ -373,7 +373,7 @@ struct ClientMatchChallenge {
 struct ClientMatchChallengeRespond {
     std::string challenge_id;
     bool accept = false;
-    std::optional<std::string> reason = std::nullopt;  // a refusal's: "other_version", this game cannot play the match
+    std::optional<std::string> reason = std::nullopt;  // a refusal's: "other_version", this game cannot play the match; "team_incomplete"
     bool operator==(const ClientMatchChallengeRespond&) const = default;
 };
 
@@ -510,6 +510,7 @@ struct ServerWelcome {
     Ie1Avatar avatar{};  // the player's own avatar (absent: none)
     // The whole message when the server holds the game (« state », ntr/online_state.h), else empty.
     std::string state_json{};
+    bool player_match = false;  // it carries a match between two players (an older one lacks what the match needs)
     bool dev_tools = false;  // a test server: scripts, NTR_FAST and the benchmark stay on
     bool operator==(const ServerWelcome&) const = default;
 };
@@ -610,7 +611,7 @@ struct ServerMatchChallenged {
 struct ServerMatchChallengeDeclined {
     std::string challenge_id;
     std::string by_character_id;
-    std::optional<std::string> reason = std::nullopt;  // "left", "other_version"; none: refused
+    std::optional<std::string> reason = std::nullopt;  // "left", "other_version", "team_incomplete"; none: refused
     bool operator==(const ServerMatchChallengeDeclined&) const = default;
 };
 

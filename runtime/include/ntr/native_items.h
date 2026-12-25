@@ -51,6 +51,7 @@ struct ItemsPlayer {
 
 struct ItemsView {
     bool ready = false;
+    PageTheme theme = PageTheme::None;    // the look, as TeamView's
     float dark = 0;
     ItemsMode mode = ItemsMode::List;
     int tab = 0;

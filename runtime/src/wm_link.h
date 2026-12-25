@@ -32,6 +32,12 @@ using WmTap = void (*)(bool sent, const uint8_t* data, size_t size);
 void wm_tap_set(WmTap tap);
 WmTap wm_tap();
 
+// A few bytes from one engine to the other, which the games do not see: in order with their packets, without loss. An
+// older engine ignores them.
+void wm_note_send(const std::vector<uint8_t>& note);
+using WmNote = void (*)(const std::vector<uint8_t>& note);
+void wm_note_set(WmNote heard);
+
 // Two games on this machine, for tests: "<my port>:<the other's port>" on the loopback interface.
 // Null when the text is not valid or the port is taken. Not built on Windows (returns null).
 std::unique_ptr<WmLink> wm_link_local(const std::string& spec);

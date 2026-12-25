@@ -40,6 +40,7 @@
 #include "../game/save_vault.h"
 #include "pxi.h"
 #include "runtime.h"
+#include "station.h"
 #include "save_store.h"
 
 namespace ntr {
@@ -481,6 +482,7 @@ void arm7_card_init(const std::string& save_path) {
         session_info("save", "new game");
     }
     g_save_lost = there && !loaded;
+    if (g_vault && loaded) station_guest_board(g_backup, shown);
     replay_initial_save(g_backup, loaded);
     achievements_init(utf8_string(g_backup_file));
     pxi_register_service(kCardTag, on_card_word);
@@ -542,7 +544,7 @@ void card_frame() {
         g_commit.reset();
         return;
     }
-    save_writer().submit(g_backup_file, g_backup, g_commit);
+    save_writer().submit(g_backup_file, station_guest_saved(g_backup), g_commit);  // the train's guest stays in memory
     g_commit.reset();
 }
 

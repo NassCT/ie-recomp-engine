@@ -100,13 +100,10 @@ class MacosKitTest(unittest.TestCase):
 
 
 class BuiltinModsTest(unittest.TestCase):
-    def test_every_game_has_its_own_mod_ids(self):
-        # The launcher copies the mods of every game of the kit into one mods/ folder.
-        owners = release.builtin_mod_owners(["ie2fr", "ie2en", "ie2it", "ie2es", "ie1", "ie1en", "ie1it", "ie1es", "ie1jp"])
-        self.assertEqual(owners.get("textehd"), "ie2fr")
-        self.assertEqual(owners.get("textehd-en"), "ie2en")
-        self.assertEqual(owners.get("textehd-it"), "ie2it")
-        self.assertEqual(owners.get("textehd-es"), "ie2es")
+    def test_no_game_brings_a_mod(self):
+        # Owner's decision, 2026-12-25: the kit has no mod of ours; the launcher makes the randomizer's.
+        games = ["ie2fr", "ie2en", "ie2it", "ie2es", "ie1", "ie1en", "ie1it", "ie1es", "ie1jp"]
+        self.assertEqual(release.builtin_mod_owners(games), {})
 
 
 class StageLicensesTest(unittest.TestCase):

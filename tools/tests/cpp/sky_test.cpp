@@ -77,6 +77,20 @@ int main() {
     }
     {
         Field f(0);
+        s.field_of(f.frame);
+        sky::Picture picture;
+        picture.width = kWide, picture.height = kHigh;
+        s.begin_field(picture, {.night = 1, .snow = 1}, 0);
+        struct {
+            Gpu3dScene::Sky sky;
+            float after = 123;
+        } given;
+        s.describe(given.sky);
+        const float* last = given.sky.params + Gpu3dScene::Sky::kParams - 4;
+        check(given.after == 123 && last[2] > 0.5f && last[3] == 0 && given.sky.falling > 0 && !given.sky.tracks.empty(), "what the graphics card is given fits");
+    }
+    {
+        Field f(0);
         draw(s, f, {.night = 1});
         check(green(f.color[kWide * (kHigh - 1)]) < 14, "the night darkens the grass");
     }

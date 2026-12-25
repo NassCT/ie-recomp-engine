@@ -292,6 +292,7 @@ void draw(uint tri, float2 centre, inout Pixel p) {
             alpha = max(alpha, p.alpha);
         }
         p.flags |= kTranslucent;
+        if ((info & (1u << 26)) != 0) p.flags |= kGlow;
         if (!two_layers) p.flags &= ~kAntialias;
         p.translucent_id = id;
     } else {
@@ -309,7 +310,7 @@ void draw(uint tri, float2 centre, inout Pixel p) {
             p.under_id = (p.flags & kTranslucent) != 0 ? p.translucent_id + 1 : 0;
             p.amount = amount;
         }
-        p.flags = (p.flags & ~(kTranslucent | kAntialias | kBorder | kIdMask)) | kOpaque | id;
+        p.flags = (p.flags & ~(kTranslucent | kAntialias | kBorder | kGlow | kIdMask)) | kOpaque | id;
         if (amount < 31) p.flags |= kAntialias;
         if (border) p.flags |= kBorder;
     }
@@ -376,5 +377,5 @@ void main(uint3 group : SV_GroupID, uint3 pixel : SV_DispatchThreadID, uint lane
     if (options.w != 0 && !drawn) return;
     raster.Store3(at, uint3(p.depth | p.alpha << 24 | p.sprite << 29, p.color | p.flags << 16,
                             p.under_color | p.under_alpha << 15 | p.amount << 20 | p.translucent_id << 25));
-    if (options.w == 0 && options.z != 0xFFFFFFFF) raster.Store(more, p.under_depth | p.under_id << 24);
+    if (options.z != 0xFFFFFFFF) raster.Store(more, p.under_depth | p.under_id << 24);
 }

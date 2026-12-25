@@ -25,6 +25,7 @@
 #include <ntr/registry.h>
 #include <ntr/runtime.h>
 
+#include "station.h"
 #include "mods_native.h"
 #include "runtime.h"
 
@@ -99,6 +100,14 @@ bool select_game_version(const std::string& code) { return code == "BEEF"; }
 const GameVersion* game_versions(size_t& count) {
     count = 1;
     return &kStubVersion;
+}
+
+void station_put_agent() {}
+uint16_t station_guest_uid() { return 0; }
+bool station_on() { return false; }
+const StationOther& station_other() {
+    static const StationOther none;
+    return none;
 }
 
 }  // namespace ntr

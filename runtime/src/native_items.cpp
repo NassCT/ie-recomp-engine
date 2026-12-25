@@ -155,6 +155,7 @@ bool native_items_view(ItemsView& v) {
     if (!page_shown(kScene)) return false;
     v = {};
     v.dark = 1;
+    v.theme = theme_on();
     items::Page p = load_kept<items::Page>();
     if (p.mark != kMark) return true;
     p.tab = uint8_t(std::min<int>(p.tab, kItemsTabs - 1));

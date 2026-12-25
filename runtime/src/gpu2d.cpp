@@ -2245,12 +2245,22 @@ size_t gpu2d_big_capacity_bytes() {
     return total;
 }
 
+namespace {
+float left_by(bool fades, uint8_t step) { return fades ? 1 - float(std::min(step & 31, 16)) / 16 : 1; }
+}  // namespace
+
 float gpu2d_light() {
     const uint8_t* io = memory().io.data();
-    const auto left = [](bool fades, uint8_t step) { return fades ? 1 - float(std::min(step & 31, 16)) / 16 : 1; };
     const int master = io[kMasterBright + 1] >> 6, effect = io[kBldCnt] >> 6;
     // The colour effect fades the picture as well, when it takes the 3D, which is BG0.
-    return left(master == 1 || master == 2, io[kMasterBright]) * left(effect >= 2 && io[kBldCnt] & 1, io[kBldY]);
+    return left_by(master == 1 || master == 2, io[kMasterBright]) * left_by(effect >= 2 && io[kBldCnt] & 1, io[kBldY]);
+}
+
+float gpu2d_top_light() {
+    const uint8_t* io = memory().io.data();
+    if (!(io[kPowCnt1 + 1] & 0x80)) io += 0x1000;  // engine B has the top screen
+    const int master = io[kMasterBright + 1] >> 6, effect = io[kBldCnt] >> 6;
+    return left_by(master == 1 || master == 2, io[kMasterBright]) * left_by(effect >= 2 && io[kBldCnt] & 0x1F, io[kBldY]);
 }
 
 }  // namespace ntr

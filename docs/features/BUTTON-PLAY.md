@@ -49,6 +49,50 @@ In a match a yellow arrow marks the player the buttons move.
 
 The player we control: ours with the ball; else the one picked with X; else our field player nearest to the ball.
 
+That table is the **first way** (`[game] button_style = first`). The one on at the start. Open play has a second one,
+below, off until chosen; every other line of the table is the same in both.
+
+### The second way to play a match
+
+`[game] button_style = second` (Pause › Controls › « Match with the buttons »; `NTR_BUTTON_STYLE` for a test). The owner found the
+first way poor (2026-12-25). Played again and read, it has these faults: one player obeys where the stylus commands the
+whole team; he runs on for up to 48 px once the direction is released; after the ball is lost the buttons keep the player
+who lost it (seen: he stood still for 120 frames while the rival left); nothing says who gets a pass; A sends a defender
+for 45 frames only.
+
+Three ways were compared: one player moved directly, as in football games (and Victory Road, the series' first game
+without a stylus); a cursor that imitates the stylus, too slow while the match runs; and the match stopped while orders are given, as
+the tactical pause of strategy games on consoles. The second way is the first of these plus the last.
+
+| Button | Our ball | Their ball |
+|---|---|---|
+| stick, D-pad | the holder runs that way, and **stops when it is released** | the player with the yellow arrow, the same |
+| A | pass to the teammate under the **white arrow** (the one in the direction held) | held: he goes for the ball as long as it is held |
+| B | shot | |
+| X | | another player: the one in the direction held, else the next one nearest to the ball; kept 150 frames |
+| **L** held, or a tap to begin and another to end | **orders**: the match waits | the same |
+| Y held, Select, R held | the view, the time-out, the burning phase (L no longer starts it) | the same |
+
+- **Who we control** without the ball: the player a pass flies to, at once; else the one best placed between the ball and our goal. Another
+  takes his place only when he is 24 px nearer, 110 px while the stick is pushed, never during the 150 frames after X.
+- **Orders**: a push of the direction goes to the next player that way; A held with the direction draws his run,
+  as the stylus would (the green arrow is the game's own); B erases it; the view follows. When L is released everybody goes.
+  The mouse draws runs as well while the match waits.
+- **The stop is the game's own.** Before each step of the match the play screen asks a routine of its own (its virtual method +0x58; IE1
+  main `0x0203F86C`, IE2 main `0x0203FA38`, not moved by the languages) whether something has the screen; not 0, nobody
+  moves and the clock waits, as during a dialogue. A hook after it answers 1. Not in a match between two consoles, where
+  the orders are given while the match goes on, nor in the Japanese IE1 (not mapped: no orders there).
+- **The run drawn is the game's own.** The routine the stylus calls while it draws (IE1 `0x02107BC0`, IE2 `0x02108218`: screen, x, y) takes the player
+  from the screen's +0x2C, or from +0x30 for the first place, which empties his path; it keeps ten places at most, inside the field, and
+  sends the messages of a match between two consoles itself. The path is in the order: +0x34 the places, +0x84 the one he runs to, +0x85 how many.
+
+### The buttons' places
+
+`[gamepad] by_label = true`: while A, B, X and Y still have the places of a Nintendo gamepad or those of an Xbox one, they take those of the
+gamepad just plugged in, so that A is the button marked A (the cross on a PlayStation one), as in the pause menu. Buttons the
+player has moved are left alone, and placing one of the four in the menu writes `by_label = false`. On the keyboard each of the six buttons has a second key for the right hand (J, K, I, U, O, and
+Space for L), beside W A S D; the keys of before still work.
+
 ### The game's own run
 
 The game keeps, for every player of a match, an **order** (`docs/modding/MATCH-AI.md`: x, y where he runs to, and
@@ -174,7 +218,7 @@ the scene manager's current screen nor updated every frame, so it is recognised 
 
 | Screen | IE1 (`YEEF`) | IE2 (`BEEF`) |
 |---|---|---|
-| Scene manager | `0x02197960` | `0x0219B920` (pointer `0x020C44F0`) |
+| Scene manager | `0x02197960` (pointer `0x020C4B30`; `0x02197800` in a match between players) | `0x0219B920` (pointer `0x020C44F0`) |
 | Name keyboard | ov040, class `0x02169B44` | ov045, class `0x0216CAC4` |
 | Teams before a match | ov064, `0x02169354` | ov069, `0x0216C2D4` |
 | Placement | ov061, `0x0216A600` | ov066, `0x0216D7E0` |

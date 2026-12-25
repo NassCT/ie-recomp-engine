@@ -410,6 +410,31 @@ int main() {
         CHECK(p.place < kPlaces && p.carried < kPlaces && p.shown <= kReserve && p.line < kTeamArranges && p.order[0] < kPlaces);
         for (int i = 0; i < 200; i++) press(p, uint16_t(1 << i % 12), 0, info);
     }
+    {  // the two other themes: the team down two columns and the reserve one by one, then the team four by four
+        Page p = team_of(16, 20);
+        p.theme = 1;
+        const auto go = [&p](uint16_t key) { return press(p, key, 0, info), position_of(p, p.place); };
+        CHECK(go(kDown) == 1 && go(kRight) == 9 && go(kDown) == 10 && go(kLeft) == 2 && go(kUp) == 1);
+        CHECK(go(kRight) == 9 && go(kRight) == kTeamSize + 1 && go(kDown) == kTeamSize + 2 && go(kLeft) == 10);
+        CHECK(rows(p) == 20 && last_scroll(p) == 12);
+        p.theme = 2, p.place = 0;
+        CHECK(go(kRight) == 1 && go(kDown) == 5 && go(kRight) == 6 && go(kRight) == 7 && go(kRight) == kTeamSize + 1 && go(kLeft) == 7);
+        CHECK(rows(p) == 20 && last_scroll(p) == 16);
+        for (const uint8_t theme : {0, 1, 2}) {  // the arrows reach every place, and the chosen one is always shown
+            std::vector<Page> todo{team_of(16, 20)};
+            todo[0].theme = theme;
+            bool seen[kPlaces] = {true};
+            for (size_t i = 0; i < todo.size(); i++)
+                for (const uint16_t key : {kUp, kDown, kLeft, kRight}) {
+                    Page q = todo[i];
+                    press(q, key, 0, info);
+                    const int at = position_of(q, q.place) - kTeamSize;
+                    CHECK(at < 0 || (at / layout(q).columns >= q.scroll && at / layout(q).columns < q.scroll + layout(q).rows));
+                    if (!seen[q.place]) seen[q.place] = true, todo.push_back(q);
+                }
+            CHECK(todo.size() == 36);
+        }
+    }
     {  // nothing in the reserve, nothing found
         Page p = team_of(5, 0);
         for (const uint16_t key : {kDown, kDown, kUp, kLeft, kRight, kR, kL, kY, kB, kX, kDown, kA, kB}) press(p, uint16_t(key), 0, info);

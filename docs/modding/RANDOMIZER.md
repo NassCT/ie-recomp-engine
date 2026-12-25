@@ -21,7 +21,7 @@ A mod like any other ([`MODS.md`](MODS.md)): `mod.ini` (name `Randomizer <seed>`
 `.bps` patches in `files/` (none of the game's data), and `randomizer.json`:
 
 ```json
-{"tool": "ie_randomizer", "version": 1, "seed": "hello", "options": {"techniques": true, "...": "..."},
+{"tool": "ie_randomizer", "version": 2, "seed": "hello", "options": {"techniques": true, "...": "..."},
  "game": "BEEF", "changed": {"players": 1697, "teams": 301, "shops": 24, "transfer_prices": 114, "search_prices": 226}}
 ```
 
@@ -74,7 +74,8 @@ tables' pages above). On top of that:
   players never join an opponent. The captain stays (the talks before and after a match may name him). Shirt numbers stay.
 - **Formations.** Only formations whose name is numbers ("4-4-2"), with 11 places, one goalkeeper and as many
   defenders as the first number (21 to 23, with unknown roles, are left out), and only for teams that play
-  11-a-side matches: the 4 against 4 matches take their formation from the rule.
+  11-a-side matches: the 4 against 4 matches take their formation from the rule. And only those that
+  leave at most one more player out of his position than the team's own (version 2: before, defenders could end up in attack).
 - **Kits.** Another team's kit record (`team.pkb` 0x26), never Raimon's.
 - **Shops.** An item takes the place of an item of the same kind (boots with boots, manuals with manuals), so a shop
   sells what it sold, from other shops (food and drinks are the same in every shop of IE2); keys and story items stay; no shop sells an item twice. Prices do not change.

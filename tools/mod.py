@@ -15,7 +15,8 @@ overlays/ovNNN.bin for replaced ARM9 overlays (decompressed, as loaded in RAM). 
 those may instead be shipped as <path>.bps, a BPS patch against the retail bytes, so the
 mod itself contains no game data. The data of the main program (the main menu's text) goes in
 arm9.bin.bps, only as a patch: a whole arm9.bin is the game's own program, which a mod never
-contains (patch turns it into arm9.bin.bps; check and pack refuse it).
+contains (patch turns it into arm9.bin.bps; check and pack refuse it). data.json changes rows,
+texts and entries of packs, and adds up with the other mods'.
 
   new        empty mod skeleton with a mod.ini
   unpack     retail files (and optionally overlays or the main program) to start editing from
@@ -35,6 +36,7 @@ from __future__ import annotations
 import argparse
 import configparser
 import fnmatch
+import json
 import re
 import sys
 import tempfile
@@ -45,7 +47,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ntr import bps  # noqa: E402
-from ntr.games import game_codes, game_of_code, mod_games  # noqa: E402
+from ntr.games import game_codes, game_of_code, language, mod_games  # noqa: E402
 from ntr.pak import MAGIC, PakReader  # noqa: E402
 from ntr.rom import Overlay, Rom  # noqa: E402
 
@@ -57,6 +59,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # Blizzard BEBP, ie2en) its config folder and protected overlays.
 PROTECTED = {"ie2fr": frozenset({97}), "ie2en": frozenset({97}), "ie2it": frozenset({97}), "ie2es": frozenset({97})}
 GAMES = {code: (game, PROTECTED[game]) for game in PROTECTED for code in game_codes(game)}
+DATA = "data.json"  # changes row by row (runtime/src/mod_data.h)
 DEFAULT_GAME_CODE = "BEEF"  # the canonical version (code ranges)
 PATCH = ".bps"
 ARM9 = "arm9.bin"  # the main program, decompressed; in a mod, only as arm9.bin.bps
@@ -268,6 +271,34 @@ def write(dst: Path, base: bytes, data: bytes, patch: bool):
     dst.with_name(dst.name + PATCH).write_bytes(bps.encode(base, data))
 
 
+def merge_data(folder: Path, new: dict, files: dict[str, bytes], own: str) -> dict:
+    """Puts what a tool made (the changes of a data.json and the files it names) in a mod that may hold other things:
+    what the same tool put there before under `own` (the start of its files' names) goes, the rest stays."""
+    path = folder / "data.json"
+    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    (folder / "data").mkdir(parents=True, exist_ok=True)
+    for pack, entries in list(data.get("packs", {}).items()):
+        for key, spec in list(entries.items()):
+            if any(str(spec.get(k, "")).startswith(own) for k in ("file", "patch")):
+                del entries[key]
+        if not entries:
+            del data["packs"][pack]
+    for old in (folder / "data").iterdir():
+        if f"data/{old.name}".startswith(own):
+            old.unlink()
+    data["format"] = 2
+    for table, spec in new.get("tables", {}).items():
+        there = data.setdefault("tables", {}).setdefault(table, {k: v for k, v in spec.items() if k != "rows"})
+        there.setdefault("rows", {}).update(spec["rows"])
+    for kind in ("texts", "packs"):
+        for name, entries in new.get(kind, {}).items():
+            data.setdefault(kind, {}).setdefault(name, {}).update(entries)
+    for name, content in files.items():
+        (folder / name).write_bytes(content)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return data
+
+
 # --- commands -------------------------------------------------------------------------
 
 def cmd_new(args) -> int:
@@ -420,6 +451,24 @@ def cmd_expand(args) -> int:
     return 0
 
 
+def data_problems(mod: Path, rom: Rom) -> list[str]:
+    """What is wrong in a data.json: its files and those of the game it names. The game itself checks each row and
+    entry (ie2 --check-mods)."""
+    try:
+        data = json.loads((mod / DATA).read_text(encoding="utf-8"))
+        named = [(kind, path, spec) for kind in ("tables", "texts", "packs") for path, spec in data.get(kind, {}).items()]
+        inside = [entry[key] for kind, _, spec in named if kind == "packs" for entry in spec.values() for key in ("file", "patch") if key in entry]
+    except (OSError, ValueError, AttributeError, TypeError) as exc:
+        return [f"{DATA}: {exc}"]
+    known, folder = file_ids(rom), language(rom.header.game_code)
+    out = []
+    for kind, path, _ in named:
+        for ending in (".pkh", ".pkb") if kind == "packs" else ("",):
+            if path.replace("@", folder).lower() + ending not in known:
+                out.append(f"{DATA}: {path}{ending} is not a file of the game")
+    return out + [f"{DATA}: {name} is not in the mod" for name in inside if not (mod / name).is_file()]
+
+
 def check(mod: Path, rom: Rom) -> tuple[list[str], list[str]]:
     """Validate a mod folder against the retail image: (errors, warnings)."""
     errors: list[str] = []
@@ -489,6 +538,10 @@ def check(mod: Path, rom: Rom) -> tuple[list[str], list[str]]:
             if changed_at is not None:
                 errors.append(f"{rel} changes code at {changed_at:#010x}")
                 continue
+        usable += 1
+
+    if (mod / DATA).exists():
+        errors += data_problems(mod, rom)
         usable += 1
 
     if usable == 0 and not errors:

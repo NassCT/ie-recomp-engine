@@ -9,7 +9,7 @@
   cartridge, dependencies).
 - ntr-recomp writes the gate (NTR_HOOK_GATE) in front of every routine, with its slot, and the
   registry gives each routine its slot and name.
-- The example mods (examples/native-mods) build as plain C against ie_mod_api.h alone.
+- The sample mods (tools/tests/native_mods/samples) build as plain C against ie_mod_api.h alone.
 - With build/cmake-rel-ie1/game/ie1 and its ie1.pak (IE1, French cartridge YEEF): the two example mods load
   from mods/ (enabled by NTR_MODS) and register their hooks; a new game is played to the field with buttons only
   (the engine's playing with the buttons, button_play.cpp, on with NTR_BUTTON_PLAY=1 for these scripted inputs).
@@ -40,7 +40,7 @@ from .test_ie1_boot import EXE, GAME
 from .test_ie2_boot import EXE as IE2_EXE, GAME as IE2_GAME
 
 ROOT = Path(__file__).resolve().parents[2]
-EXAMPLES = ROOT / "examples" / "native-mods"
+EXAMPLES = ROOT / "tools" / "tests" / "native_mods" / "samples"
 MODS = ("marche-rapide", "debug-overlay")
 NEW_MODS = ("texte-instantane", "gains-x2")
 HELPERS = ROOT / "tools" / "tests" / "native_mods"
@@ -110,7 +110,7 @@ class GeneratedGateTest(unittest.TestCase):
 
 
 def build_examples(out: Path) -> Path:
-    """Builds examples/native-mods into ; returns the folder holding the finished mods."""
+    """Builds native_mods/samples into ; returns the folder holding the finished mods."""
     subprocess.run(["cmake", "-S", EXAMPLES, "-B", out], check=True, capture_output=True)
     subprocess.run(["cmake", "--build", out], check=True, capture_output=True)
     return out / "mods"

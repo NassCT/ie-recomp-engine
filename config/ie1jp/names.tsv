@@ -255,3 +255,5 @@ main	0x02011ee0	WM_GetSharedDataAddress	same function as ie1 0x02014ee0 (referen
 main	0x02011f64	WM_StartKeySharing	same function as ie1 0x02014f64 (reference, 1 refs, 1 calls, 0 data, 2 neighbours)
 ov000	0x021048fc	FieldMenu_Init	places the field menu's icons; the bag, button 0x18, at (224, 0) (YEEJ: read)
 ov000	0x02105dc4	FieldMenu_OnTouch	the field menu's touch handler, called every frame on the field; the 2008 build only takes a tap, no drag of the bag (YEEJ: read, ie1 0x021058ec)
+ov001	0x02100be0	MatchPlay_FilmOver	same function as ie1 0x02100600 (shape, 0 refs, 3 calls, 0 data, 1 neighbours)
+ov001	0x02122494	Shootout_SetKickResult	same function as ie1 0x0212861c (shape, 2 refs, 3 calls, 0 data, 2 neighbours)

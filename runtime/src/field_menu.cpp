@@ -162,7 +162,7 @@ bool bag_shown() {
 // --- The hooks ---------------------------------------------------------------------------------------------------
 
 const int kOwner = 0;
-bool g_on = false, g_whole = false;
+bool g_on = false, g_whole = false, g_our_bag = true;
 
 // A routine of the game, called from a hook: the registers are kept.
 void call_game(Cpu& c, uint32_t address, std::initializer_list<uint32_t> args) {
@@ -208,6 +208,7 @@ const Line* line_now() {
 // The team of the wireless games, as its DS screen reads it (scene 0x68).
 constexpr uint32_t kTeamLevel = native::per_game(0x0206B4B8u, 0x0206C2A8u);  // (tables, side): the average
 constexpr uint32_t kTeamRecord = NTR_BP_GAME == 1 ? 0x4CC : 0x4D0;             // from the save's data: matches played, won, all together
+constexpr uint32_t kWalking = NTR_BP_GAME == 1 ? 0x3AC : 0x40C;  // from the tables: the uids of the four who walk with the hero
 constexpr uint32_t kCrest = 0x2D;
 uint32_t g_team = 0;
 int g_team_level = 0;
@@ -304,8 +305,8 @@ int draw_instead(IeHookCall* call, void*) {
             }
         };
         for (uint32_t id = 1; shirts && id <= last; id++) hide(id);
-        if (bag_shown()) hide(rd16(g_bag + 6));
-        if (known()) {
+        if (g_on && g_our_bag && bag_shown()) hide(rd16(g_bag + 6));
+        if (g_on && known()) {
             hide(rd32(kMenu + kVeil));
             if (const uint32_t box = rd32(kPointsBox); in_ram(box)) hide(rd32(box + 8));
             for (uint32_t level = 0; level < depth(); level++)
@@ -345,8 +346,8 @@ std::vector<FieldMenuLine> read_lines(uint32_t kind) {
 
 }  // namespace
 
-void field_menu_frame(bool on, bool whole, bool jumped) {
-    g_on = on, g_whole = whole;
+void field_menu_frame(bool on, bool whole, bool jumped, bool bag) {
+    g_on = on, g_whole = whole, g_our_bag = bag;
     if (jumped) g_bag = g_team = 0, g_area = -1, g_settings = false;
 }
 
@@ -380,7 +381,7 @@ bool field_menu_view(FieldMenuView& out) {
     out = {};
     if (!g_on) return false;
     out.light = gpu2d_light();
-    if (bag_shown()) {
+    if (g_our_bag && bag_shown()) {
         out.bag = true;
         out.bag_x = float(int16_t(rd16(g_bag + 0xA))), out.bag_y = float(int16_t(rd16(g_bag + 0xC)));
     }
@@ -399,10 +400,32 @@ bool field_menu_view(FieldMenuView& out) {
     return true;
 }
 
+void field_menu_walkers(FieldMenuView& out) {
+    const game::State* state = game_state();
+    if (!state) return;
+    const std::vector<game::Player> players = state->players();
+    bool unpacked = false;  // one new face in each picture
+    for (uint32_t i = 0; i < std::size(out.walkers); i++) {
+        // Those the game itself lists (0x02078844 on IE1), whatever the order of the roster.
+        const uint32_t uid = rd16(native::tables() + kWalking + 2 * i) & 0xFFFu, entry = uid ? state->roster_entry(uid) : 0;
+        const std::optional<game::Person> who = entry ? state->person(entry) : std::nullopt;
+        if (!who) continue;
+        TeamPlayer& p = out.walkers[i];
+        p.uid = who->uid, p.position = who->position, p.element = who->element;
+        p.name = native::letters_at(who->nickname_at, 16);
+        out.fp[i][1] = who->fp_max, out.tp[i][1] = who->tp_max;
+        out.fp[i][0] = std::min<int>(who->fp, who->fp_max), out.tp[i][0] = std::min<int>(who->tp, who->tp_max);
+        for (const game::Player& known : players)
+            if (known.uid == who->uid) p.level = known.level;
+        unpacked |= native_portrait(entry, PageTeam::Ours, p, !unpacked);
+    }
+}
+
 #else
 
 void field_menu_install_hooks() {}
-void field_menu_frame(bool, bool, bool) {}
+void field_menu_walkers(FieldMenuView&) {}
+void field_menu_frame(bool, bool, bool, bool) {}
 bool field_menu_open() { return false; }
 bool field_menu_settings_asked() { return false; }
 bool field_menu_view(FieldMenuView&) { return false; }

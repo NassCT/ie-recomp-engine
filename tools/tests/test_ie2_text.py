@@ -88,6 +88,32 @@ class GameTest(unittest.TestCase):
             self.assertEqual({k: again[k] for k in wanted}, wanted)
             self.assertEqual(again["evet:22010100:39"], found["evet:22010100:39"])
 
+    def test_added_letters(self):
+        """The letters the game lacks: drawn in the four fonts of the mod, read back, and measured."""
+        from ntr import bps, letters
+        from ntr.font import Nftr
+        line = "Zażółć gęślą jaźń! ŁŻŚ ßğşőčș"
+        game = ie2_text.Game(PAK)
+        self.assertEqual([p for p in ie2_text.problems(game, {WAKE_UP: line})], [])
+        self.assertIn("not in the game's font", ie2_text.problems(game, {WAKE_UP: "\u0e01"})[0])
+        self.assertIn("Ж", ie2_text.problems(game, {WAKE_UP: "Ж"})[0])
+        with tempfile.TemporaryDirectory() as t:
+            ie2_text.apply(game, {WAKE_UP: line}, Path(t) / "pl")
+            self.assertEqual(ie2_text.texts(ie2_text.Game(PAK, Path(t) / "pl"))[WAKE_UP], line)
+            for rel in ie2_text.FONTS:
+                before = Nftr.read(game.retail(rel))
+                after = Nftr.read(bps.apply((Path(t) / "pl/files" / (rel + ".bps")).read_bytes(), game.retail(rel)))
+                self.assertEqual({c: after.codes[c] for c in before.codes}, before.codes)
+                self.assertEqual(after.glyphs[:len(before.glyphs)], before.glyphs)
+                new = {letters.CHARS[c] for c in after.codes if c not in before.codes}
+                self.assertEqual(new, ie2_text.added_letters({WAKE_UP: line}))
+        # every letter can be drawn, in every size, none empty
+        _, back = __import__("ie2_data").letters()
+        wanted = [c for c in letters.LATIN if c not in back]
+        font = Nftr.read(game.retail(ie2_text.FONT))
+        self.assertEqual(len(letters.add(font, wanted, lambda ch: back.get(ch, ord(ch)))), len(wanted))
+        self.assertTrue(all(any(font.glyphs[font.codes[letters.CODES[c]]]) for c in wanted))
+
     def test_tables(self):
         """The tables of records and of lines: the game's text writes back to nothing; changed strings come back."""
         game = ie2_text.Game(PAK)

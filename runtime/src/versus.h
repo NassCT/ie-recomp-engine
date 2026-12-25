@@ -30,8 +30,10 @@ struct VersusResult {
     int my_kicks = 0, their_kicks = 0;
 };
 
-// This cartridge and the other player's have the match mapped.
+// This cartridge and the other player's can meet: the same game, in any of the mapped languages.
 bool versus_supported(online::Cartridge other);
+// Eleven players in the story team, the least a match takes (the first chapters have fewer).
+bool versus_team_complete();
 // Asks for the match at the next calm moment of the overworld. False when one is already on or
 // when this cartridge has no lobby mapped.
 bool versus_request(VersusRole role);

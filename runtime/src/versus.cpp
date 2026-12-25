@@ -26,11 +26,17 @@ namespace {
 // team lists it reads. Names and evidence: config/ie2fr/names.tsv.
 struct LobbyAddresses {
     uint32_t app = 0;                // g_app: +0x08 the mode asked, +0x0C the current one, +0x30 its object
-    uint32_t title_flags = 0;        // +0xC1: open on the multiplayer menu
+    uint32_t title_multiplayer = 0;  // 1: the title mode opens on the multiplayer menu
     uint32_t menu_mode_init_fn = 0;  // overlay 3: the title mode opens its first scenes
     uint32_t lobby_frame_fn = 0;     // (lobby), each frame
-    uint32_t rules_frame_fn = 0, rules_state_fn = 0;  // overlay 30, the rules before a match: each frame, and (scene, state)
-    uint32_t teams_frame_fn = 0, teams_state_fn = 0;  // overlay 69, the two teams: the same
+    int rules_overlay = 0, teams_overlay = 0;
+    uint32_t rules_frame_fn = 0, rules_state_fn = 0;  // the rules before a match: each frame, and (scene, state)
+    uint32_t teams_frame_fn = 0, teams_state_fn = 0;  // the two teams: the same
+    // IE1 also asks each player for a formation and a shirt, and the host for a pitch.
+    int formation_overlay = 0, shirts_overlay = 0, ground_overlay = 0;
+    uint32_t formation_frame_fn = 0, formation_state_fn = 0;
+    uint32_t shirts_frame_fn = 0, step_said = 0;       // the byte that starts the wait for the other console again
+    uint32_t ground_frame_fn = 0, ground_choose_fn = 0;  // (scene): the pitch under the frame
     uint32_t replace_scene_fn = 0;   // (scene manager, screen, scene)
     uint32_t lobby_scene = 0, lobby_offset = 0;  // the lobby's object in the mode's
     uint32_t menu_offset = 0;        // the multiplayer menu's, where the lobby's « Retour » goes
@@ -50,23 +56,90 @@ struct LobbyAddresses {
     uint32_t shootout = 0;           // goals of the shoot-out, a word per team, then its round (1 from the first kick)
     uint32_t exchange_fn = 0;        // (exchange, ...), each frame: the two consoles give each other their teams, true once done
     uint32_t exchange_read_fn = 0;   // (exchange, console): what that console has just sent
+    uint32_t host_packet_fn = 0;     // (match play, set of packets): the guest follows what the host says
+    uint32_t film_over_fn = 0;       // (match play): back from the film of a goal to what was under way
+    uint32_t said = 0;               // this console's own packet
+    uint32_t heard = 0;              // the number of the host's last order the guest has followed
+    uint32_t kick_result_fn = 0;     // (match, 1 scored or 2 missed): writes the result of a kick of the shoot-out
     uint32_t received = 0;           // the sets of packets of this frame, the newest first: a packet a console
     uint32_t period = 0;             // 3 values a period: before, playing, over (12 and more: the shoot-out)
+    uint32_t pitch_scene = 0;        // the players take their places, « Début » (the bottom screen's is the next one)
+    // Fields of the lobby's object that moved between the games.
+    uint32_t cursor = 0, wait = 0, full = 0, found = 0;
 
     bool mapped() const { return app != 0; }
 };
 
+// Inazuma Eleven 1 has the same mode, without the saved multiplayer teams (the story team plays) nor the lobby's page
+// that gives the sides: each player answers it. The four European cartridges are one program, moved.
+LobbyAddresses ie1_lobby_addresses(online::Cartridge cart) {
+    LobbyAddresses a;
+    const uint32_t shift = online::ie1_boot_addresses(online::Cartridge::Ie1Fr).app_addr - online::ie1_boot_addresses(cart).app_addr;
+    a.app = 0x020C4B00 - shift;
+    a.title_multiplayer = 0x020C5014 + 0xBF - shift;
+    a.menu_mode_init_fn = 0x02101A4C - shift;
+    a.replace_scene_fn = 0x0203E04C;
+    a.lobby_scene = 15;
+    a.lobby_offset = 0x1C9C;
+    a.menu_offset = 0x237C;
+    a.lobby_frame_fn = 0x0210C8D8 - shift;
+    a.rules_overlay = 25;
+    a.rules_frame_fn = 0x02167C7C - shift;
+    a.rules_state_fn = 0x0216656C - shift;
+    a.teams_overlay = 64;
+    a.teams_frame_fn = 0x02168E80 - shift;
+    a.teams_state_fn = 0x02166500 - shift;
+    a.formation_overlay = 42;
+    a.formation_frame_fn = 0x0216D808 - shift;
+    a.formation_state_fn = 0x021672D4 - shift;
+    a.shirts_overlay = 52;
+    a.shirts_frame_fn = 0x0216E2C8 - shift;
+    a.step_said = 0x0212AF40 - shift;
+    a.ground_overlay = 66;
+    a.ground_frame_fn = 0x02168C94 - shift;
+    a.ground_choose_fn = 0x02166A8C - shift;
+    a.match = 0x020E8E00 - shift;
+    a.team_fn = 0x0206A964;
+    a.member_lists = 0x34C;
+    a.character_fn = 0x02131048 - shift;
+    a.character_state_fn = 0x02035C14;
+    a.characters = 0x84;
+    a.goals = 0x020CACC6 - shift;
+    a.away_flag = 0x020CACC4 - shift;
+    a.over = 0x020CACBD - shift;
+    a.after_match = 0x020C5078 - shift;
+    a.period = 0x020CACBE - shift;
+    a.exchange_fn = 0x02124AA0 - shift;
+    a.exchange_read_fn = 0x02124CD4 - shift;
+    a.received = 0x020C7DC0 - shift;
+    a.consoles = 0x020CE340 - shift;
+    a.net = 0x020C5880 - shift;
+    a.net_close_entry_fn = 0x0209C044;
+    a.guest_state = a.received + 0xF0 + 0x24;
+    a.shootout = 0x020E9354 - shift;
+    a.host_packet_fn = 0x02113D90 - shift;
+    a.film_over_fn = 0x02100600 - shift;
+    a.said = 0x020C50E0 - shift;
+    a.heard = 0x02130B9C - shift;
+    a.kick_result_fn = 0x0212861C - shift;
+    a.pitch_scene = 0x37;
+    a.cursor = 0x38, a.wait = 0x58, a.full = 0x5C, a.found = 0x90;
+    return a;
+}
+
 LobbyAddresses lobby_addresses(online::Cartridge cart) {
     LobbyAddresses a;
-    if (online::online_game_of(cart) != 2) return a;  // IE1 has the same mode, not mapped yet
+    if (online::online_game_of(cart) == 1) return ie1_lobby_addresses(cart);
     a.app = 0x020C44C0;
-    a.title_flags = 0x020C4A14;
+    a.title_multiplayer = 0x020C4AD5;
     a.menu_mode_init_fn = 0x02101C04;
     a.replace_scene_fn = 0x0203E150;
     a.lobby_scene = 15;
     a.lobby_frame_fn = 0x0210E968;
+    a.rules_overlay = 30;
     a.rules_frame_fn = 0x0216ABFC;
     a.rules_state_fn = 0x021694EC;
+    a.teams_overlay = 69;
     a.teams_frame_fn = 0x0216BE04;
     a.teams_state_fn = 0x02169480;
     a.lobby_offset = 0x1D14;
@@ -95,19 +168,29 @@ LobbyAddresses lobby_addresses(online::Cartridge cart) {
     a.guest_state = 0x020C7500 + 0xF0 + 0x24;
     a.team_sides_fn = 0x02105470;
     a.shootout = 0x020E8CD4;
+    a.pitch_scene = 0x37;
+    a.cursor = 0x40, a.wait = 0x78, a.full = 0x7C, a.found = 0xB0;
+    a.host_packet_fn = 0x021143F8;
+    a.film_over_fn = 0x02100B84;
+    a.said = 0x020C4AE0;
+    a.heard = 0x0213199C;
+    a.kick_result_fn = 0x02129420;
     return a;
 }
 
 // Fields of the lobby's object, and the values of its state the way in goes through.
-constexpr uint32_t kPhase = 0x08, kState = 0x0C, kNextState = 0x10, kTeamThen = 0x18, kCursor = 0x40,
-                   kWait = 0x78, kFull = 0x7C, kFound = 0xB0;
+constexpr uint32_t kPhase = 0x08, kState = 0x0C, kNextState = 0x10, kTeamThen = 0x18;
 constexpr uint32_t kPhaseRunning = 4;
 constexpr uint32_t kStateMenu = 1, kStateHost = 5, kStateRoom = 8, kStateSearch = 0x0B, kStateList = 0x0C, kStateJoin = 0x0D,
                    kStateGathered = 0x10, kStateOptions = 0x11, kStateStart = 0x12, kStateSides = 0x1B;
+constexpr uint32_t kStateSide = 0x15, kStateSideChosen = 0x16, kStateSidesDone = 0x17, kStarted = 0x229;  // IE1
 constexpr uint32_t kRulesOpen = 5, kRulesChosen = 6, kTeamsOpen = 4, kTeamsSeen = 6;
-constexpr uint32_t kScenePitch = 0x37;  // the players take their places, « Début »
+constexpr uint32_t kFormationState = 0x24, kFormationOpen = 6, kFormationChosen = 7;
+constexpr uint32_t kShirtsState = 0x0C, kShirtsOpen = 5, kShirtsChosen = 6;
+constexpr uint32_t kGroundState = 0x08, kGroundOpen = 5, kGroundMine = 0x17;
 constexpr uint8_t kFirstShootoutPeriod = 12;
 constexpr uint32_t kMemberListSize = 0x20;
+constexpr int kTeamSize = 11;
 constexpr uint8_t kFirstCrest = 101;
 constexpr uint32_t kWirelessPlace = 0xC5;  // in a character
 constexpr uint32_t kCalmFrames = 3 * 60;  // for the save of a calm moment, then the last save does
@@ -153,6 +236,16 @@ enum class Phase : uint8_t { Off, Calm, Saving, Keeping, Opening, Lobby, Match, 
 
 int kOwner;
 LobbyAddresses g_at;
+online::Cartridge g_cart{};
+
+// The kicks of the shoot-out written so far, here and on the host, and what the last one left: the goals of each team, the
+// round, the results of the round's two kicks.
+struct Kicks {
+    uint8_t mine = 0, host = 0, settled = 0;
+    bool round_open = false;  // this side: the round before this kick was not closed
+    std::array<uint32_t, 5> mine_words{}, host_words{};
+};
+constexpr uint8_t kNoteKick = 1;  // the first byte of the engines' note, then the kick's number and the five words
 
 struct Versus {
     Phase phase = Phase::Off;
@@ -169,6 +262,8 @@ struct Versus {
     // What the match waits for, for how long (frames), and what is left to each player.
     MatchWait wait = MatchWait::None;
     int since = 0, gone = 0, mine_left = 0, theirs_left = 0, tries = 0, held = 0;
+    Kicks kicks;
+    int order_held = 0;  // frames an order of the host has waited for what comes before it here
 };
 Versus g_v;
 uint16_t g_keys = 0;  // DS buttons pressed for a player whose time is up
@@ -220,6 +315,7 @@ uint32_t lobby() {
 // then the first room found, which is the only one the link can show.
 void lobby_frame() {
     if (!g_v.joined && waited_ms() > kArrivalMs) return start_leaving("the other player did not come");
+    if (waited_ms() > 2 * kArrivalMs) return start_leaving("the match did not open");  // together, but nothing moves
     const uint32_t at = lobby();
     if (at == 0) {
         // The screens before the match (confirmation, shirts, rules, ground) are other scenes.
@@ -240,15 +336,34 @@ void lobby_frame() {
             return start_leaving("back at the lobby's menu");
         }
         const bool host = g_v.role == VersusRole::Host;
-        wr32(at + kCursor, host ? 0 : 1);
-        wr32(at + kTeamThen, host ? kStateHost : kStateSearch);
+        wr32(at + g_at.cursor, host ? 0 : 1);
+        if (g_at.use_saved_team_fn != 0) wr32(at + kTeamThen, host ? kStateHost : kStateSearch);
         wr32(at + kNextState, host ? kStateHost : kStateSearch);
         g_v.role_given = true;
-    } else if (state == kStateList && int32_t(rd32(at + kWait)) <= 0 && int32_t(rd32(at + kFound)) > 0) {
-        wr32(at + kCursor, 0);
+    } else if (state == kStateList && int32_t(rd32(at + g_at.wait)) <= 0 && int32_t(rd32(at + g_at.found)) > 0) {
+        wr32(at + g_at.cursor, 0);
         wr32(at + kNextState, kStateJoin);
     } else if (!g_v.joined && (rd16(g_at.consoles) & ~1u) != 0 && (state == kStateRoom || state > kStateJoin)) {
         g_v.joined = true;
+    }
+}
+
+// IE1's lobby asks each player for the side: the cursor starts on the first one for the host, on the second for the guest.
+void lobby_answers(Cpu& c, uint32_t at) {
+    if (rd32(at + kPhase) != kPhaseRunning || rd32(at + kNextState) != 0) return;
+    const uint32_t state = rd32(at + kState);
+    const bool host = g_v.role == VersusRole::Host;
+    // The guest answers its side at once: through the server, its next state can be the first one the host hears.
+    const uint32_t guest = rd8(g_at.guest_state);
+    const bool followed = guest == state || (state == kStateSide && guest == kStateSideChosen);
+    if (host && state == kStateRoom && rd8(at + g_at.full) != 0) {
+        call(c, g_at.net_close_entry_fn, g_at.net);
+        wr32(at + kNextState, kStateGathered);
+    } else if (host && state == kStateOptions && followed) wr32(at + kNextState, kStateSide);
+    else if (state == kStateSide && (!host || followed)) wr32(at + kNextState, kStateSideChosen);
+    else if (host && state == kStateSidesDone) {
+        wr8(at + kStarted, 1);
+        wr32(at + kNextState, kStateStart);
     }
 }
 
@@ -257,11 +372,19 @@ void lobby_frame() {
 int on_lobby_frame(IeHookCall* hook, void*) {
     Cpu& c = *reinterpret_cast<Cpu*>(hook->cpu);
     const uint32_t at = lobby();
+    if (g_at.team_sides_fn == 0) {  // IE1
+        if (g_v.phase == Phase::Lobby && g_v.joined && at != 0 && at == c.r[0]) {
+            lobby_answers(c, at);
+            c.r[0] = at;
+        }
+        modhooks::call_original(hook);
+        return IE_HOOK_CONTINUE;
+    }
     if (g_v.phase == Phase::Lobby && g_v.role == VersusRole::Host && g_v.joined && at != 0 && at == c.r[0] &&
         rd32(at + kPhase) == kPhaseRunning && rd32(at + kNextState) == 0) {
         const uint32_t state = rd32(at + kState);
         const bool followed = rd8(g_at.guest_state) == state;  // the guest only moves one step at a time
-        if (state == kStateRoom && rd8(at + kFull) != 0) {
+        if (state == kStateRoom && rd8(at + g_at.full) != 0) {
             call(c, g_at.net_close_entry_fn, g_at.net);
             wr32(at + kNextState, kStateGathered);
         } else if (state == kStateOptions && followed) {
@@ -300,11 +423,46 @@ int on_teams_frame(IeHookCall* hook, void*) {
     return IE_HOOK_CONTINUE;
 }
 
+// The formation of the story stays; it can be changed on the pitch.
+int on_formation_frame(IeHookCall* hook, void*) {
+    Cpu& c = *reinterpret_cast<Cpu*>(hook->cpu);
+    const uint32_t scene = c.r[0];
+    if (g_v.phase == Phase::Match && rd32(scene + kFormationState) == kFormationOpen) {
+        call(c, g_at.formation_state_fn, scene, kFormationChosen);
+        c.r[0] = scene;
+    }
+    modhooks::call_original(hook);
+    return IE_HOOK_CONTINUE;
+}
+
+// The shirts are already the two of the club, or what the player wore: « Terminer » as its button does it.
+int on_shirts_frame(IeHookCall* hook, void*) {
+    const uint32_t scene = reinterpret_cast<Cpu*>(hook->cpu)->r[0];
+    if (g_v.phase == Phase::Match && rd32(scene + kShirtsState) == kShirtsOpen) {
+        wr32(scene + kShirtsState, kShirtsChosen);
+        wr8(g_at.step_said, 0);
+    }
+    modhooks::call_original(hook);
+    return IE_HOOK_CONTINUE;
+}
+
+// The pitch is the host's choice: the first one, Raimon's.
+int on_ground_frame(IeHookCall* hook, void*) {
+    Cpu& c = *reinterpret_cast<Cpu*>(hook->cpu);
+    const uint32_t scene = c.r[0];
+    if (g_v.phase == Phase::Match && rd32(scene + kGroundState) == kGroundOpen && rd8(scene + kGroundMine) != 0) {
+        call(c, g_at.ground_choose_fn, scene);
+        c.r[0] = scene;
+    }
+    modhooks::call_original(hook);
+    return IE_HOOK_CONTINUE;
+}
+
 // The exchange of the teams, about 190 pieces. Each console sends a piece again and again until the other one says it has
 // it: a round trip a piece, 29 s for two players 120 ms apart. But our link loses nothing and keeps the order: a piece
 // that has left will come, so the next one can leave right after it. For that, every packet that came is read, not only
 // the newest as the game does, and the other console must have started to read.
-constexpr uint32_t kPacket = 0x78, kPacketRoom = 0xF0;
+constexpr uint32_t kPacket = 0x78, kPacketRoom = 0xF0, kPacketSet = 0x3C0;
 constexpr uint32_t kHostHeader = 4;                 // before the host's own packet, in what it sends
 constexpr uint32_t kGiven[] = {0x58, 0x5C, 0x70};   // in a packet, a byte a console: the kind, the item, the piece
 constexpr uint32_t kGiving[] = {0x04, 0x18, 0x28};  // in the exchange, a word a console: the same
@@ -371,6 +529,96 @@ int on_exchange(IeHookCall* hook, void*) {
     return IE_HOOK_CONTINUE;
 }
 
+// After a goal and its film, the guest waits for the host to say « film over » (kPlayFilmOver) and only then plays what
+// comes next: in a shoot-out, the end of the round. The host says it for a few frames, once the guest is there. On a link
+// that is late or uneven the game never sees it, and its next order puts the guest straight at the next kick: the round is
+// not closed there, the next result is written over the last one, and the two scores part. A later order says as well that
+// the film is over, and it waits for what comes between: it is given again until it is followed.
+constexpr uint32_t kPlayState = 8, kPlayFilmOver = 3, kPlayLine = 5, kPlayNextRound = 0x14;
+constexpr uint32_t kSceneSaid = 2, kStateSaid = 3, kOrderNumber = 0x0C, kOrderKind = 0x1F;  // in a console's packet
+constexpr uint32_t kLastChoiceKind = 4;  // the kinds 1 to 4 open a choice (a duel, a shot, a kick)
+constexpr int kLongestHold = 5 * 60;     // the host leaves after 10 s without an answer
+
+int on_host_packet(IeHookCall* hook, void*) {
+    Cpu& c = *reinterpret_cast<Cpu*>(hook->cpu);
+    const uint32_t play = c.r[0], arg = c.r[1];
+    const uint32_t packet = g_at.received + kPacketSet * arg;
+    const uint8_t order = rd8(packet + kOrderKind), kind = order & 0xF;
+    bool hold = false;
+    if (g_v.phase == Phase::Match && g_v.role == VersusRole::Join && kind != 0 && rd8(packet + kSceneSaid) == rd8(g_at.said + kSceneSaid)) {
+        const bool fresh = rd32(packet + kOrderNumber) > rd32(g_at.heard);
+        if (fresh && rd32(play + kPlayState) == kPlayFilmOver && rd8(packet + kStateSaid) != kPlayFilmOver) {
+            NTR_LOG("[versus] the film is over: the host is already further\n");
+            call(c, g_at.film_over_fn, play);
+        }
+        // Several packets may come in one frame, and an order that names a state is followed whatever its number: the one
+        // after « film over » must not cut the end of the round either. The game itself waits for a line with those.
+        const uint32_t state = rd32(play + kPlayState);
+        hold = state == kPlayNextRound || (state == kPlayLine && fresh && kind <= kLastChoiceKind);
+    }
+    g_v.order_held = hold ? g_v.order_held + 1 : 0;
+    hold = hold && g_v.order_held <= kLongestHold;
+    if (hold) wr8(packet + kOrderKind, order & 0xF0);
+    c.r[0] = play, c.r[1] = arg;
+    modhooks::call_original(hook);
+    if (hold) wr8(packet + kOrderKind, order);
+    return IE_HOOK_CONTINUE;
+}
+
+// Each console works out for itself whether a kick of the shoot-out is scored, and never tells the other. The host's
+// engine says what it wrote after each kick, and the guest's keeps the host's count if its own is not the same.
+void settle_kick() {
+    Kicks& k = g_v.kicks;
+    if (k.mine == 0 || k.mine != k.host || k.settled == k.mine) return;
+    k.settled = k.mine;  // once a kick
+    if (k.mine_words == k.host_words) return;
+    // What a kick gives is worked out alike on both sides: only its place can be wrong here, when the round before was not
+    // closed (its two results were still there). The kick then belongs to the first team of the next round, and to nothing
+    // else. Any other difference is not ours to take from the other player: the two reports then disagree.
+    const auto &h = k.host_words, &m = k.mine_words;
+    const uint32_t scored = m[4] == 1 ? 1 : 0;
+    if (!k.round_open || h[0] != m[0] + scored || h[1] + scored != m[1] || h[2] != m[2] + 1 || h[3] != m[4] || h[4] != 0) {
+        NTR_LOG("[versus] kick %u: the host's count is not one this kick can give\n", k.mine);
+        return;
+    }
+    NTR_LOG("[versus] kick %u: the host's count is kept (%u-%u round %u, here %u-%u round %u)\n", k.mine, k.host_words[0], k.host_words[1],
+            k.host_words[2], k.mine_words[0], k.mine_words[1], k.mine_words[2]);
+    const bool same_round = rd32(g_at.shootout + 8) == k.mine_words[2];
+    for (uint32_t i = 0; i < k.mine_words.size(); i++) {
+        const uint32_t at = g_at.shootout + 4 * i;
+        if (i < 3) wr32(at, rd32(at) + k.host_words[i] - k.mine_words[i]);  // a round may have ended here since
+        else if (same_round) wr32(at, k.host_words[i]);
+    }
+    k.mine_words = k.host_words;
+}
+
+int on_kick_result(IeHookCall* hook, void*) {
+    const bool round_open = g_v.phase == Phase::Match && rd32(g_at.shootout + 16) != 0;  // read before the kick is written
+    modhooks::call_original(hook);
+    if (g_v.phase != Phase::Match) return IE_HOOK_CONTINUE;
+    Kicks& k = g_v.kicks;
+    k.mine++;
+    k.round_open = round_open;
+    for (uint32_t i = 0; i < k.mine_words.size(); i++) k.mine_words[i] = rd32(g_at.shootout + 4 * i);
+    NTR_LOG("[versus] kick %u: here %u-%u round %u, %u %u\n", k.mine, k.mine_words[0], k.mine_words[1], k.mine_words[2], k.mine_words[3], k.mine_words[4]);
+    if (g_v.role == VersusRole::Host) {
+        std::vector<uint8_t> note{kNoteKick, uint8_t(k.mine)};
+        for (uint32_t word : k.mine_words) note.push_back(uint8_t(word));  // all stay under 200
+        wm_note_send(note);
+    } else {
+        settle_kick();
+    }
+    return IE_HOOK_CONTINUE;
+}
+
+void on_note(const std::vector<uint8_t>& note) {
+    Kicks& k = g_v.kicks;
+    if (g_v.phase != Phase::Match || g_v.role != VersusRole::Join || note.size() != 2 + k.host_words.size() || note[0] != kNoteKick) return;
+    k.host = note[1];
+    std::copy(note.begin() + 2, note.end(), k.host_words.begin());
+    settle_kick();
+}
+
 // More than half of the way to black (MASTER_BRIGHT).
 bool dark(uint32_t reg) {
     const uint16_t bright = rd16(reg);
@@ -389,7 +637,7 @@ void match_scenes() {
         g_v.scene = now[0];
         NTR_LOG("[versus] scene 0x%02x (frame %llu, %.1f s)\n", now[0], (unsigned long long)g_v.frames, waited_ms() / 1000.0);
     }
-    if (g_v.arrived || now[0] != kScenePitch || now[1] != kScenePitch + 1) return;
+    if (g_v.arrived || now[0] != g_at.pitch_scene || now[1] != g_at.pitch_scene + 1) return;
     // There, it is black for a while, then behind a fade: the card stays over that too.
     const bool shown = button_play_wait(MatchWait::None) == MatchWait::Place && !dark(0x0400006Cu) && !dark(0x0400106Cu);
     if (!shown && g_v.pitch_since++ < kFadeFrames) return;
@@ -403,6 +651,7 @@ void wait_frame() {
     constexpr int kSecond = 60, kEvery = 40, kHeld = 6;  // the game does not read the buttons at every frame
     if (++g_v.held > kHeld) g_keys = 0;
     button_play_wait_tick();
+    if (g_v.order_held % 10 == 1) button_play_answer(MatchWait::Text, 0);  // the other player is waiting
     const MatchWait now = button_play_wait(g_v.wait);
     const bool brief = stop_of(g_v.wait) == 4;
     if (now == MatchWait::None || (now == MatchWait::Text && brief)) {
@@ -445,7 +694,17 @@ bool versus_clock(VersusClock& out) {
 
 uint16_t versus_keys() { return g_v.phase == Phase::Match ? g_keys : 0; }
 
-bool versus_supported(online::Cartridge other) { return g_at.mapped() && lobby_addresses(other).mapped(); }
+bool versus_supported(online::Cartridge other) {
+    return g_at.mapped() && online::online_game_of(other) == online::online_game_of(g_cart) && lobby_addresses(other).mapped();
+}
+
+bool versus_team_complete() {
+    if (!g_at.mapped()) return false;
+    if (versus_away()) return true;  // its team plays
+    int members = 0;
+    for (uint32_t k = 0; k < kMemberListSize; k += 2) members += rd16(g_at.match + g_at.member_lists + k) != 0;
+    return members >= kTeamSize;
+}
 
 bool versus_request(VersusRole role) {
     if (!g_at.mapped() || g_v.phase != Phase::Off) return false;
@@ -574,9 +833,12 @@ void versus_install_hooks() {
     if (!at.mapped()) return;
     const struct { int overlay; uint32_t address; IeHookFn fn; } hooks[] = {
         {3, at.menu_mode_init_fn, on_menu_mode_init}, {3, at.lobby_frame_fn, on_lobby_frame},
-        {30, at.rules_frame_fn, on_rules_frame}, {69, at.teams_frame_fn, on_teams_frame},
-        {1, at.exchange_fn, on_exchange}};
+        {at.rules_overlay, at.rules_frame_fn, on_rules_frame}, {at.teams_overlay, at.teams_frame_fn, on_teams_frame},
+        {1, at.exchange_fn, on_exchange}, {at.formation_overlay, at.formation_frame_fn, on_formation_frame},
+        {at.shirts_overlay, at.shirts_frame_fn, on_shirts_frame}, {at.ground_overlay, at.ground_frame_fn, on_ground_frame},
+        {1, at.host_packet_fn, on_host_packet}, {1, at.kick_result_fn, on_kick_result}};
     for (const auto& [overlay, address, fn] : hooks) {
+        if (address == 0) continue;  // not in this game
         char where[32];
         std::snprintf(where, sizeof where, "ov%03d:0x%08x", overlay, address);
         modhooks::Target target;
@@ -587,7 +849,9 @@ void versus_install_hooks() {
         }
     }
     wm_tap_set(on_packet);
+    wm_note_set(on_note);
     g_at = at;
+    g_cart = cart;
 }
 
 // The story team plays: it is put in the first saved multiplayer team, as the game's « Multijoueur
@@ -595,8 +859,8 @@ void versus_install_hooks() {
 void versus_open_lobby(Cpu& c) {
     const uint32_t team = call(c, g_at.team_fn, g_at.match, 0);
     const uint32_t lists = g_at.match + g_at.member_lists;
-    for (uint32_t k = 0; k < kMemberListSize; k += 2) wr16(lists + 3 * kMemberListSize + k, rd16(lists + k));
-    wr16(g_at.saved_team_formation, rd16(team + 0x3E));
+    const bool saved_teams = g_at.use_saved_team_fn != 0;  // IE1 has none: straight into the team that plays
+    for (uint32_t k = 0; k < kMemberListSize; k += 2) wr16(lists + (saved_teams ? 3 : 2) * kMemberListSize + k, rd16(lists + k));
     uint16_t captain = 0;
     for (uint32_t i = 0; i < g_at.characters; i++) {
         const uint32_t character = call(c, g_at.character_fn, i);
@@ -612,17 +876,26 @@ void versus_open_lobby(Cpu& c) {
         if (state != 0 && (rd16(state + 0x5A) & 0x8000)) captain = rd16(character + 0x42);
     }
     if (captain == 0) captain = rd16(lists);  // the story has none: the first of the list, its goalkeeper
-    wr16(g_at.saved_team_captain, captain);
     // Two story teams have the same name: each is called after its player.
     if (const std::vector<uint8_t> name = online::online_player_name(host_online_name()); !name.empty() && name.size() <= 12) {
         for (uint32_t i = 0; i < 32; i++) wr8(team + i, i < name.size() ? name[i] : 0);
     }
     // The crest of the multiplayer teams: the match cannot draw the story one (1, Raimon).
     if (rd8(team + 0x2D) < kFirstCrest) wr8(team + 0x2D, kFirstCrest);
-    wr8(g_at.saved_team_choice, 0);
-    call(c, g_at.use_saved_team_fn, g_at.match, 0);
-    NTR_LOG("[versus] team: formation %u, captain %u, crest %u\n", rd16(g_at.saved_team_formation), captain, rd8(team + 0x2D));
-    wr8(g_at.title_flags + 0xC1, 1);
+    if (saved_teams) {
+        wr16(g_at.saved_team_formation, rd16(team + 0x3E));
+        wr16(g_at.saved_team_captain, captain);
+        wr8(g_at.saved_team_choice, 0);
+        call(c, g_at.use_saved_team_fn, g_at.match, 0);
+    } else {
+        for (uint32_t i = 0; i < g_at.characters; i++) {
+            const uint32_t character = call(c, g_at.character_fn, i);
+            const uint32_t state = character ? call(c, g_at.character_state_fn, character) : 0;
+            if (state && rd16(character + 0x42) == captain) wr16(state + 0x5A, uint16_t(rd16(state + 0x5A) | 0x8000));
+        }
+    }
+    NTR_LOG("[versus] team: formation %u, captain %u, crest %u\n", rd16(team + 0x3E), captain, rd8(team + 0x2D));
+    wr8(g_at.title_multiplayer, 1);
     wr32(g_at.app + 0x08, online::kIe1AppModeTitle);
 }
 

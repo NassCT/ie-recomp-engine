@@ -57,6 +57,9 @@ share it as patches (**Patches** below, `tools/mod.py patch`).
 | Can | How |
 |---|---|
 | Any NitroFS file (`data_iz/...`): text, fonts, images, models, sounds, videos, tables | `files/<path in the game>`, the whole file; its size may change |
+| Some rows, texts or entries of a file, new ones included, beside the other mods' changes | `data.json`: see **`data.json`** below |
+| A new special technique with its own scene (IE2) | `tools/technique.py`: see [`TECHNIQUES.md`](TECHNIQUES.md) |
+| A new map, from a model made in Blender (IE2) | `tools/map.py`: see [`MAPS.md`](MAPS.md) |
 | Overlay data (text and tables kept inside the code, like the menus) | `overlays/ovNNN.bin`, the overlay as it sits in RAM (decompressed) |
 | The main program's data: the text of the main menu, the status screen, many messages | `arm9.bin.bps`, only as a patch: see **Main program** below |
 | The 3D textures, at a higher resolution | `hd/textures/<name>.png`: see **HD textures** below |
@@ -83,6 +86,8 @@ mods/
     overlays/
       ov022.bin                          the whole overlay 22, decompressed
       ov023.bin.bps                      patch over the decompressed overlay 23
+    data.json                            changes row by row, that add up with the other mods'
+    data/                                the files data.json names
     arm9.bin.bps                         patch over the decompressed main program (data only)
     hd/
       fonts.json                         HD text: the TrueType fonts the mod offers
@@ -214,8 +219,8 @@ glyphs of the font the mod gives the game (0: none):
 ```
 
 The `hd_font` option of `settings.json` picks one of them by id (`default`: none, the game's own pixels stay);
-without the option, the first one is used. In the pause menu the change applies at once. The `TexteHD` mod that comes with IE2 (`config/ie2fr/mods/TexteHD`)
-is made by `tools/hd_text.py`, from the game's fonts. Each HD letter is fitted into the letter of the game's
+without the option, the first one is used. In the pause menu the change applies at once. `tools/hd_text.py` makes such a mod
+from the game's fonts, with two free fonts (it came with IE2 up to 0.1.64, as « Texte HD »). Each HD letter is fitted into the letter of the game's
 font, to the height and center of its ink (narrowed when wider), so the text stays in the same place with the same
 spacing; a letter the TrueType font does not have (kana, kanji) stays as the game draws it. It covers the text on
 both screens, in BGs and sprites (2D) and in the textures of the 3D menus. The last mod of the list that draws a
@@ -302,6 +307,50 @@ with the CRC-32 of its content, not the order of the list, the folder names or t
 with the same bytes, or put back under another name, keeps its slots). Mods that only bring HD fonts, textures or
 music use the slots of the game without mods. The pause menu names the mods the slots go with.
 
+## `data.json`: changes that add up
+
+The game keeps all its players, techniques, items or scenes in a few files. A mod that replaces one of them whole undoes
+what the mods before it did there. With `data.json`, beside `mod.ini`, a mod says only which rows, texts or entries are
+its own, and the game puts every mod's together when it starts, after the whole files and the patches, in the order of
+the list. Prefer it to `files/` for tables, texts and packs.
+
+```json
+{
+  "format": 2,
+  "tables": {
+    "data_iz/logic/@/command.dat": {
+      "size": 28,
+      "rows": { "344": { "copy": 143, "set": { "0x04:u16": 40, "0x18:u32": 193440 } } }
+    }
+  },
+  "texts": {
+    "data_iz/logic/@/command.STR": { "1004": "Tornade de givre" }
+  },
+  "packs": {
+    "data_iz/script/act": { "193440": { "copy": 100020, "patch": "data/script.bps" } },
+    "data_iz/pic3d/script/@/mbv_c": { "mbv_c344.pac_": { "file": "data/title.pac" } }
+  }
+}
+```
+
+`@` in a path is the language folder of the cartridge played (`fr`, `en`, `it`, `es`).
+
+- **`tables`**: files made of rows of the same `size` (`start`: bytes before the first one, 0 by default). A row is
+  named by its number, from 0. `copy` starts it from a row of the cartridge; `set` then writes fields: the place in the row, a
+  colon and the type (`u8`, `s8`, `u16`, `s16`, `u32`, `s32`, or `hex` for bytes: `"0x10:hex": "0a ff"`). A row past
+  the end makes the file longer.
+- **`texts`**: files of texts that start every 32 bytes (`.STR`). A text is named by its line. It has the room up to the next
+  one: 31 letters a line. A new line past the end makes the file longer.
+- **`packs`**: `.pkh` and `.pkb` pairs, named without the ending. An entry is named by its number, or by its file name in the
+  packs the game searches by name. `file` is a file of the mod; `copy` an entry of the cartridge, with `patch` a BPS patch
+  over it (over what it unpacks to: the game's entries are often compressed, which is done for you). New entries go in
+  their place in the index.
+
+`copy` always reads the cartridge's own row or entry, never another mod's. Two mods only clash over the same
+field, the same text or the same entry: the later one wins and the log says so. A change that does not fit
+the game (no such row to copy, a value too large) turns off the whole `data.json` of that mod, with the reason in the log and in
+`--check-mods`; its other files stay on. Like any change of the game's files, it is off online.
+
 ## Tools
 
 ### Launcher (Mods page)
@@ -379,16 +428,9 @@ your own PC.
 
 ## Mods that come with the game
 
-`config/<game>/mods/` holds the mods the project maintains for the game, one per folder, with no game data.
-`tools/release.py` puts them in the kit (`mods/`). The launcher copies them again into the player's `mods/` at every
-start and before every game (the kit's copy replaces what is there: a folder changed or deleted by hand comes back), turns each on the
-first time it sees it (`builtin_mods_seen` in the launcher's settings), and leaves it as the player set it after
-that: turned off, it stays off. They can be turned off, not uninstalled (« Comes with the game »). For IE2 (French,
-English, Italian and Spanish cartridges; none yet for Inazuma Eleven):
-
-| Mod | What it is |
-|---|---|
-| `TexteHD` (`ie2fr`, « Texte HD (police au choix) »), `TexteHD-en` (`ie2en`, "HD text (choose a font)"), `TexteHD-it` (`ie2it`, «Testo HD (carattere a scelta)»), `TexteHD-es` (`ie2es`, «Texto HD (elige una fuente)») | the game's text drawn again at the window's resolution with a font picked in its options, Atkinson Hyperlegible or Rubik (**HD text** above; SIL Open Font License 1.1, licences in `hd/`). Its default, "The game's letters", replaces nothing: on, with that default, the text stays the DS's. Made by `tools/hd_text.py` (`--text-only` writes its `mod.ini` and `settings.json` in all 6 UI languages without the game); each folder name (`TexteHD`, `TexteHD-en`, `TexteHD-it`, `TexteHD-es`) is its own id so they never collide in the shared `mods/` folder |
+None (owner's decision, 2026-12-25): the game's own letters are sharp without a mod, and the launcher's Mods page
+starts empty, with the Randomizer beside it. « Texte HD », which came with IE2 up to 0.1.64, is set aside by the
+launcher. The machinery stays: a mod in `config/<game>/mods/<name>/` would go in the kit (`tools/release.py`).
 
 ## Planned kinds of mod
 
@@ -396,20 +438,20 @@ What file replacement can already do, and what is still missing in the port for 
 
 | Kind | Today | Missing |
 |---|---|---|
-| **Translation** | yes: IE2's text as JSON and back into a mod with `tools/ie2_text.py`, the menus' pictures with `tools/image.py` ([`IE2-TEXT.md`](IE2-TEXT.md)). A ready-made translation as a `.nds` becomes a mod through `tools/mod.py from-dump --patch` and runs the same as the translated dump | videos (`.mods`; today only the subtitles), fonts with new letters |
+| **Translation** | yes: IE2's text as JSON and back into a mod with `tools/ie2_text.py`, the menus' pictures with `tools/image.py` ([`IE2-TEXT.md`](IE2-TEXT.md)). A ready-made translation as a `.nds` becomes a mod through `tools/mod.py from-dump --patch` and runs the same as the translated dump | videos (`.mods`; today only the subtitles) |
 | **Sprite and image replacement** | yes, by replacing the file (`data_iz/pic2d`, `obj2d`, `spr`, `face2d`, `pic3d`) in the game's format | document the formats and have PNG converters |
 | **High-resolution textures (upscaling)** | yes for the 3D: packs by hash (`hd/textures/`, **HD textures** above), with `NTR_TEXTURE_DUMP` and `tools/hd_textures.py` | the same for the 2D composition (BGs, sprites) |
 | **Music replacement** | yes: WAV files by track or stream name (`music/`, **Music** above) | following the game's own fades and tempo |
 | **Randomizer** | yes: `tools/ie_randomizer.py` makes a data mod from a seed and options (techniques, opponents, formations, kits, shops, recruitment), IE2 and IE1 ([`RANDOMIZER.md`](RANDOMIZER.md)) | its page in the launcher (Mods › Randomizer), recruitment by place |
-| **Technique manager (Mini Hack style)** | partly: players (names, position, element, FP, TP, stats, techniques) and techniques (type, TP, power, element) as JSON and back into a mod with `tools/ie2_data.py` ([`IE2-DATA.md`](IE2-DATA.md)) | the fields not yet understood, and an editor with a window |
+| **Technique manager (Mini Hack style)** | partly: players (names, position, element, FP, TP, stats, techniques) and techniques (type, TP, power, element) as JSON and back into a mod with `tools/ie2_data.py` ([`IE2-DATA.md`](IE2-DATA.md)); a new technique with its own scene with `tools/technique.py` ([`TECHNIQUES.md`](TECHNIQUES.md)) | the fields not yet understood, and an editor with a window |
 
 Next infrastructure steps, in order:
 
 1. ~~Per-file patches~~ (done: `.bps`, see **Patches** in Layout).
 2. **Documented formats** and converters in `tools/`: IE2's text, data and menu pictures done (`ie2_text.py`,
-   `ie2_data.py`, `image.py`); fonts and video are missing.
+   `ie2_data.py`, `image.py`) and its fonts (`ntr/letters.py` adds letters); video is missing.
 3. ~~**Texture packs** for upscaling~~ (done for the 3D: **HD textures**).
-4. **Technique editor** producing a mod.
+4. ~~**Techniques** with their own scene~~ (done for IE2: [`TECHNIQUES.md`](TECHNIQUES.md)).
 5. Mods that change behaviour (C++ hooks called by the recompiled code), in the long run.
 
 ## How it works inside
@@ -418,6 +460,7 @@ Next infrastructure steps, in order:
 and hands each file to the game's file layer (`runtime/src/game_files.h`: `game_file_find`, `game_file_replace`,
 `game_file_read`...), which places the files at ROM addresses after the end of the image and points a copy of the
 FAT at them; for overlays, a copy of the overlay table marks them as not compressed (`rom_override` in `rom.cpp`).
+`data.json` comes next (`runtime/src/mod_data.h`), over the files as they are at that point.
 The main program is not a file of the game's: `runtime/src/mod_program.cpp` applies `arm9.bin.bps`, checks what it
 changes, and `boot.cpp` puts the result in RAM in place of the cartridge's; the cartridge image and its header are
 unchanged. The loose files of `NTR_GAME_FILES` go through the same layer, after the mods. The game reads the mod's files through the usual paths, without knowing they came from outside.

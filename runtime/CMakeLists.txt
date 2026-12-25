@@ -143,6 +143,7 @@ add_library(ntr-runtime STATIC
     src/dialogue_view.cpp
     src/field_map.cpp
     src/field_menu.cpp
+    src/game_font.cpp
     src/game_settings.cpp
     src/wide_touch.cpp
     src/host.cpp
@@ -153,6 +154,7 @@ add_library(ntr-runtime STATIC
     src/memory.cpp
     src/mod_music.cpp
     src/mod_hooks.cpp
+    src/mod_data.cpp
     src/mod_program.cpp
     src/mods.cpp
     src/mods_native.cpp
@@ -164,6 +166,9 @@ add_library(ntr-runtime STATIC
     src/online_start.cpp
     src/online_start_state.cpp
     src/online_state.cpp
+    src/station.cpp
+    src/station_guest.cpp
+    src/station_script.cpp
     src/ie1_sprite_sheet.cpp
     src/online_bridge.cpp
     src/pool.cpp
