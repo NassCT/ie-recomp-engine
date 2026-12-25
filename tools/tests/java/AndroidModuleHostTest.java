@@ -304,6 +304,13 @@ public final class AndroidModuleHostTest {
         check(!staleStaging.exists() && !staleBackup.exists() && store.listInstalled().size() == 2,
                 "installed modules remain intact after temp cleanup");
 
+        // Stopped between the two renames of an upgrade: the module that was there comes back.
+        File stopped = new File(store.getModulesRoot(), ".backup-ie2firestorm-" + java.util.UUID.randomUUID());
+        check(new File(store.getModulesRoot(), "ie2firestorm").renameTo(stopped), "stop an upgrade half way");
+        check(store.listInstalled().size() == 1, "the module is missing");
+        store.cleanupOrphanedTempDirs();
+        check(!stopped.exists() && store.listInstalled().size() == 2, "the module is back");
+
         // 14. SaveBackupManager inspection, ZIP export & archive validation.
         File hiddenTmp = new File(ie2SavesDir, "ie2firestorm.sav.tmp");
         try (FileOutputStream out = new FileOutputStream(hiddenTmp)) {

@@ -20,6 +20,9 @@ Each chapter, in its own copy of the save, with the games already built (build/c
   match   into a match, the bot plays up to the first duel: the story's, with steps for it (below) and its save,
           else a friendly match where the chapter gives one (Silvia's in IE1, Mr Veteran's in IE2)
 
+--mod FOLDER (may repeat) plays with this mod (a randomizer's, a translation) made for the cartridge; --whole-match
+plays the match to its end, or to the title after a lost one, instead of its first duel.
+
 --screens opens the game's window (on DISPLAY: a real one, or Xvfb with an SDL built for X11; SDL's offscreen driver
 crops the picture) with the screens the port draws itself ("Nouveaux écrans"), and adds one step:
   pages   each line of the menu that has a page opens it, and B comes back to the field
@@ -56,6 +59,7 @@ import world as walk  # noqa: E402
 
 ROOT = HERE.parents[1]
 ENV = "IE_CHAPTER_SAVES"
+MODS_ENV, WHOLE_ENV = "IE_CHAPTER_MODS", "IE_CHAPTER_WHOLE"  # from the command line to each chapter's process
 # cartridge: game, build, the save module (its offsets)
 CARTRIDGES = {"YEEF": ("ie1", "ie1", ie1_save), "BEEF": ("ie2", "ie2fr", ie2_save)}
 # The same story on the cartridges of another language, played from the French saves (--language).
@@ -137,6 +141,29 @@ def differences(before: dict, after: dict, fields: tuple[str, ...]) -> list[str]
     return [f for f in fields if before[f] != after[f]]
 
 
+def learnt(old: bytes, new: bytes) -> bytes:
+    """`old` with, player by player, the techniques `new` has where `old` had none, and for the players who got one,
+    the FP and TP of `new` when a little lower: a skill can take some (IE2's "Sans élément": 65 TP to 60). Every other
+    difference stays one."""
+    size, techs = ie2_save.PLAYER_SIZE, slice(ie2_save.P_TECHS, ie2_save.P_TECHS + 12)
+    uid = slice(ie2_save.P_UID, ie2_save.P_UID + 2)
+    now = {new[i:i + size][uid]: new[i:i + size] for i in range(0, len(new), size)}  # the order may have changed
+    out = bytearray()
+    for i in range(0, len(old), size):
+        r = bytearray(old[i:i + size])
+        n = now.get(bytes(r[uid]))
+        if n and r[techs] != n[techs]:
+            for k in range(techs.start, techs.stop, 2):
+                if r[k:k + 2] == b"\0\0":
+                    r[k:k + 2] = n[k:k + 2]
+            for k in (ie2_save.P_FP, ie2_save.P_TP):
+                was, is_ = (int.from_bytes(x[k:k + 2], "little") for x in (r, n))
+                if 0 < was - is_ <= was // 5:
+                    r[k:k + 2] = n[k:k + 2]
+        out += r
+    return bytes(out)
+
+
 def squad(players: bytes) -> list[bytes]:
     """The players' records whatever their order. Leaving the Players page, the DS's own as well as the port's,
     puts the eleven in the order of the pitch and numbers them again (byte 0x58)."""
@@ -173,9 +200,16 @@ class Run:
         folder.mkdir(parents=True, exist_ok=True)
         self.dir = folder
         self.screens = screens
-        self.limit, self.late = TIMEOUT * (3 if screens else 1), False  # late: stopped here, for want of time
-        window = {"NTR_WINDOW": "1", "NTR_NATIVE_SCREENS": "1"} if screens else {}
-        self.game = drive.Game(str(exe), str(folder), str(sav), {"NTR_RTC": "2026-12-08 01:00:00"} | window)
+        self.whole = bool(os.environ.get(WHOLE_ENV))
+        self.limit = TIMEOUT * (3 if screens else 1) * (6 if self.whole else 1)
+        self.late = False  # stopped here, for want of time
+        more = {"NTR_WINDOW": "1", "NTR_NATIVE_SCREENS": "1"} if screens else {}
+        mods = [Path(m) for m in os.environ.get(MODS_ENV, "").split(os.pathsep) if m]
+        for m in mods:
+            shutil.copytree(m, folder / "mods" / m.name, dirs_exist_ok=True)
+        if mods:
+            more["NTR_MODS"] = ",".join(m.name for m in mods)
+        self.game = drive.Game(str(exe), str(folder), str(sav), {"NTR_RTC": "2026-12-08 01:00:00"} | more)
         self.walker = walk.Walker(str(folder), world, self.send)
         self.watchdog = threading.Timer(self.limit, self.expire)
         self.watchdog.start()
@@ -311,6 +345,9 @@ def save_game(w: "walk.Walker", run: Run, sav: Path, start: dict, scene: bool,
     if new is None:
         raise Failed("the written .sav is not a save")
     wrong = differences(now, new, ("chapter", "money", "map", "items"))
+    mods = [Path(m) for m in os.environ.get(MODS_ENV, "").split(os.pathsep) if m]
+    if any((m / "randomizer.json").is_file() for m in mods):  # the techniques learnt by now fill the empty places
+        start = start | {"players": learnt(start["players"], new["players"])}
     if not scene and (squad(start["players"]) != squad(new["players"]) if opened else start["players"] != new["players"]):
         wrong.append("players")
     if wrong or new["frames"] <= start["frames"]:
@@ -375,6 +412,20 @@ def friendly(w: "walk.Walker", run: Run) -> str:
     return "no friendly match open (shots/friendly.bmp)"
 
 
+def to_the_end(w: "walk.Walker", run: Run, words: str) -> None:
+    """The rest of the match: back on the field, or the game started again after a lost one."""
+    (run.dir / "manual").unlink(missing_ok=True)
+    before = run.game.restarts()
+    for turn in range(200):
+        run.send(f"bot 600{words}")
+        if turn % 10 == 5:
+            run.shot(f"match{turn:03d}")
+        if w.on_field() or run.game.restarts() > before:
+            run.shot("after")
+            return
+    raise Failed("the match did not end (shots)")
+
+
 def to_first_duel(w: "walk.Walker", run: Run, commands: list[str]) -> None:
     for line in commands:
         run.send(line)
@@ -398,7 +449,7 @@ def to_first_duel(w: "walk.Walker", run: Run, commands: list[str]) -> None:
         reply = run.send(f"bot 600{words}" + (" new" if turn == 0 else ""))
         if reply.startswith("stopped"):
             run.shot("duel")
-            return
+            return to_the_end(w, run, words) if run.whole else None
         if w.on_field():
             break
     run.shot("duel")
@@ -541,7 +592,13 @@ def main(argv=None) -> int:
     ap.add_argument("--screens", action="store_true", help="in the game's window, with the screens the port draws")
     ap.add_argument("--language", choices=sorted(LANGUAGES), default="", help="the same saves on the cartridges of this language")
     ap.add_argument("--list", action="store_true", help="only say which save stands for which chapter")
+    ap.add_argument("--mod", type=Path, action="append", default=[], help="a mod's folder to play with (may repeat)")
+    ap.add_argument("--whole-match", action="store_true", help="play the match to its end")
     args = ap.parse_args(argv)
+    if missing := [str(m) for m in args.mod if not (m / "mod.ini").is_file()]:
+        ap.error(f"no mod.ini in {', '.join(missing)}")
+    os.environ[MODS_ENV] = os.pathsep.join(str(m.resolve()) for m in args.mod)
+    os.environ[WHOLE_ENV] = "1" if args.whole_match else ""
     if not args.saves or not Path(args.saves).is_dir():
         print(f"The chapter checks need your own saves: a folder of .sav files of the French cartridges, given by\n"
               f"--saves FOLDER or the {ENV} environment variable. Nothing was run.", file=sys.stderr)

@@ -1,7 +1,8 @@
 // Draws frames kept by NTR_FRAME_DUMP (runtime/src/frame_dump.h) with the processor renderer and
 // with the graphics card's, and compares them pixel by pixel.
 //
-//   gpu3d_compare [--scale N] [--samples N] [--smooth] [--letters] [--out DIR] [--bench N] [--random N] FILE...
+//   gpu3d_compare [--scale N] [--samples N] [--smooth] [--letters] [--out DIR] [--bench N] [--random N]
+//                 [--processor] [--smooth-models] [--clean-textures] [--soft-corners] FILE...
 //
 // For each frame: the pixels of the 3D picture (colour, alpha, sprite mark) and of the finished
 // screens that differ. A differing 3D pixel is explained by its cause: the triangle walk is done
@@ -9,8 +10,12 @@
 // an edge, which texel, which depth, which colour step). --out writes, for each frame, the
 // processor's picture, the graphics card's and their difference (differing pixels in red).
 // --letters: made-up HD letters in the textures too (the 2D always has some).
+// --processor: no graphics card; each frame is drawn by the processor alone, and written by --out.
+// --smooth-models, --clean-textures, --soft-corners: with the effects of docs/graphics/SMOOTH-3D.md (the frame has
+// to be kept with NTR_SMOOTH_MODELS=1 for the first and the last).
 // --bench: time per frame of both, N times over. --random: N made-up frames that go through every
-// register, polygon mode, depth mode, filter and size (no game data needed).
+// register, polygon mode, depth mode, filter and size (no game data needed); with --soft-corners, a color step of
+// difference is allowed there.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -27,6 +32,7 @@
 #include <SDL3/SDL.h>
 #include <time.h>
 
+#include "art2d.h"
 #include "frame_dump.h"
 #include "gpu3d_native.h"
 #include "runtime.h"
@@ -220,12 +226,47 @@ void write_bmp(const std::string& path, const Picture& p, const Picture* other =
     SDL_DestroySurface(s);
 }
 
+void start_engine(int scale, bool smooth) {
+    memory().io.resize(std::max<size_t>(memory().io.size(), 0x2000));
+    memory().palette.resize(std::max<size_t>(memory().palette.size(), 0x800));
+    gpu3d_set_scale(scale);
+    g_big_at_native = true;
+    gpu3d_set_smooth_textures(smooth);
+    gpu_init();
+    gpu3d_init();
+}
+
+File read_file(const std::string& path) {
+    File f;
+    std::ifstream in(path, std::ios::binary);
+    f.data.assign(std::istreambuf_iterator<char>(in), {});
+    return f;
+}
+
+int draw_on_processor(const std::vector<std::string>& files, int scale, int samples, int bench, bool smooth, const std::string& out) {
+    start_engine(scale, smooth);
+    gpu3d_set_supersampling(samples);
+    if (!out.empty()) std::filesystem::create_directories(out);
+    for (const std::string& path : files) {
+        File f = read_file(path);
+        Cost first, cost;
+        if (!draw(f, &first)) return std::fprintf(stderr, "%s: not a frame file\n", path.c_str()), 2;
+        const std::string name = std::filesystem::path(path).stem().string();
+        for (int which = 0; which < 2 && !out.empty(); which++) write_bmp(out + "/" + name + (which ? "-bottom.png" : "-top.png"), take(nullptr, which));
+        for (int i = 0; i < bench; i++) draw(f, &cost);
+        std::printf("%-28s first %7.2f ms", name.c_str(), first.wall);
+        if (bench) std::printf(", then %7.2f ms, %7.2f ms of processor time", cost.wall / bench, cost.all / bench);
+        std::printf("\n");
+    }
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     int scale = 1, samples = 1, bench = 0, random_frames = 0;
     double random_worst = 0, random_sum = 0;
-    bool smooth = false;
+    bool smooth = false, processor = false;
     std::string out;
     std::vector<std::string> files;
     for (int i = 1; i < argc; i++) {
@@ -236,10 +277,15 @@ int main(int argc, char** argv) {
         else if (a == "--bench") bench = number();
         else if (a == "--random") random_frames = number();
         else if (a == "--smooth") smooth = true;
+        else if (a == "--processor") processor = true;
+        else if (a == "--smooth-models") gpu3d_set_smooth_models(true);
+        else if (a == "--soft-corners") gpu3d_set_soft_corners(true);
+        else if (a == "--clean-textures") gpu3d_set_clean_textures(true, true);
         else if (a == "--letters") g_letters = true;
         else if (a == "--out" && i + 1 < argc) out = argv[++i];
         else files.push_back(a);
     }
+    if (processor) return draw_on_processor(files, scale, samples, bench, smooth, out);
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
     if (!SDL_Init(SDL_INIT_VIDEO)) return std::fprintf(stderr, "SDL: %s\n", SDL_GetError()), 2;
     SDL_GPUDevice* device = SDL_CreateGPUDevice(
@@ -248,13 +294,7 @@ int main(int argc, char** argv) {
     const SDL_PropertiesID props = SDL_GetGPUDeviceProperties(device);
     std::printf("device: %s, %s\n", SDL_GetGPUDeviceDriver(device),
                 SDL_GetStringProperty(props, SDL_PROP_GPU_DEVICE_NAME_STRING, "unknown"));
-    memory().io.resize(std::max<size_t>(memory().io.size(), 0x2000));
-    memory().palette.resize(std::max<size_t>(memory().palette.size(), 0x800));
-    gpu3d_set_scale(scale);
-    g_big_at_native = true;
-    gpu3d_set_smooth_textures(smooth);
-    gpu_init();
-    gpu3d_init();
+    start_engine(scale, smooth);
     std::string why;
     std::unique_ptr<Gpu3dNative> gpu = Gpu3dNative::create(device, why);
     if (!gpu) return std::fprintf(stderr, "renderer: %s\n", why.c_str()), 2;
@@ -269,9 +309,7 @@ int main(int argc, char** argv) {
     if (random_frames) std::printf("%d random frames: worst %.4f %%, mean %.5f %%\n", random_frames, random_worst * 100, random_sum * 100 / random_frames);
     size_t total = 0, total_wrong = 0;
     for (const std::string& path : files) {
-        File f;
-        std::ifstream in(path, std::ios::binary);
-        f.data.assign(std::istreambuf_iterator<char>(in), {});
+        File f = read_file(path);
         gpu3d_set_supersampling(samples);
         auto run = [&](bool on_card) { gpu3d_set_backend(on_card ? gpu.get() : nullptr); return draw(f); };
         if (!run(false)) return std::fprintf(stderr, "%s: not a frame file\n", path.c_str()), 2;

@@ -208,7 +208,7 @@ class HostLogHygieneStaticTest(unittest.TestCase):
         for fn_name in (
             "plug_virtual_pad",
             "start_audio",
-            "write_top_screen",
+            "write_main_screen",
             "take_screenshot",
             "ready_pass",
             "smaa_tables",

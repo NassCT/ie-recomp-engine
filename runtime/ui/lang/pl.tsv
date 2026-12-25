@@ -28,7 +28,6 @@ Paused	Wstrzymane
  — Online	
 Could not save the screenshot	Nie udało się zapisać zrzutu ekranu
 Screenshot: 	Zrzut ekranu: 
-Screenshots: 	Zrzuty ekranu: 
  (empty)	 (puste)
  [<< rewinding]	 [<< cofanie]
  [>> fast forward]	 [>> przewijanie do przodu]
@@ -188,7 +187,7 @@ the .zip has a password (	plik .zip jest zabezpieczony hasłem (
 Error saving slot 	Błąd zapisu slotu 
 Back where you left off	Z powrotem tam, gdzie gra została przerwana
 Damaged file	Uszkodzony plik
-From another build of the game or with other mods	Z innej kompilacji gry lub z innymi modami
+From another version of the game	Z innej wersji gry
 %Y-%m-%d %H:%M:%S	%d/%m/%Y %H:%M:%S
 Could not create 	Nie udało się utworzyć 
 . Put the game in a folder you can write to.	. Umieść grę w folderze, do którego masz uprawnienia do zapisu.
@@ -1354,6 +1353,10 @@ ACHIEVEMENTS UNLOCKED	ODBLOKOWANO OSIĄGNIĘCIA
 Camera zoom	Zoom kamery
 Pulls the camera back in the towns to show more of the place. 100 is the game's own view. Seen once this menu is closed.	Oddala kamerę w miastach, aby pokazać więcej miejsca; 100 to widok z gry. Widać to po zamknięciu tego menu.
 Second window	
-Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	
+Opens the top screen in a separate window you can move to another monitor; closing it goes back to one window.	
 Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. Unlimited: as many pictures as your PC makes, which works harder. 30 at most: for tools such as Lossless Scaling.	
 Unlimited	
+Your save could not be written: the disk may be full. Make room and keep the game open, it tries again by itself.	Nie udało się zapisać pliku zapisu: dysk może być pełny. Zwolnij miejsce i nie zamykaj gry, spróbuje ponownie sama.
+Your save is written now.	Zapis gry został już zapisany na dysku.
+Close the game? Your last save could not be written: it will be lost.	Zamknąć grę? Ostatniego zapisu nie udało się zapisać na dysku: zostanie utracony.
+Go back to the title screen? Your last save could not be written: it will be lost.	Wrócić do ekranu tytułowego? Ostatniego zapisu nie udało się zapisać na dysku: zostanie utracony.

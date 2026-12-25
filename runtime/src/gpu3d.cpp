@@ -59,11 +59,20 @@
 #include <emmintrin.h>
 #endif
 
+#ifdef __clang__
+// The same picture on every processor we build for: on arm64 (Macs, Android), clang would otherwise join a multiplication and
+// an addition into one operation that rounds once, and the edges of a few pixels move.
+#pragma STDC FP_CONTRACT OFF
+#endif
+
 #include "art2d.h"
 #include "frame_dump.h"
 #include "frame_pacer.h"
 #include "gpu3d_backend.h"
 #include "photo_camera.h"
+#include "clean_texture.h"
+#include "scene_light.h"
+#include "smooth_models.h"
 #include "frame_between.h"
 #include "pool.h"
 #include "runtime.h"
@@ -79,6 +88,7 @@
 namespace ntr {
 
 Gpu3dCompare g_gpu3d_compare = nullptr;
+int g_gpu3d_compare_every = 1;
 
 namespace {
 
@@ -560,7 +570,14 @@ bool clip_and_project(std::vector<Polygon>& list, const Vertex* verts, int n, ui
     // Widescreen: a viewport as wide as the screen reaches into the extra columns too.
     const double x_reach = widescreen_x_reach(margin, vp.x1, vp.x2);
     int cur = 0;
+    const auto inside = [&](const Vertex& v) {  // of all six: nothing to cut, as most often
+        const int64_t w = v.clip[3];
+        return v.clip[2] <= w && -int64_t(v.clip[2]) <= w && std::abs(int64_t(v.clip[1])) <= w &&
+               double(std::abs(int64_t(v.clip[0]))) <= x_reach * double(w);
+    };
+    const bool whole = std::all_of(verts, verts + count, inside);
     for (const auto& plane : kPlanes) {
+        if (whole) break;
         count = clip_to_plane(buf[cur], count, buf[cur ^ 1], plane[0], plane[1], plane[0] == 0 ? x_reach : 1.0);
         cur ^= 1;
         if (count < 3) {
@@ -669,6 +686,41 @@ void between_record(const Vertex* verts, int n, uint32_t attr, uint32_t teximage
     }
 }
 
+bool asked_for(const char* name) {
+    const char* value = std::getenv(name);
+    return value && *value == '1';
+}
+
+// Rounder models (smooth_models.h): the polygons as they came, kept beside the list the game can read back.
+bool g_smooth_models = asked_for("NTR_SMOOTH_MODELS");
+bool g_soft_corners = asked_for("NTR_SOFT_CORNERS");  // scene_light.h
+bool keeps_corners() { return g_smooth_models || g_soft_corners; }
+struct Rounding {
+    smooth::Frame frame;
+    std::vector<uint32_t> of;  // for each polygon of the list, one past the one of `frame` it came from; 0: not kept
+    void clear() { frame.clear(), of.clear(); }
+    void add(const Vertex* verts, int n, uint32_t attr, uint32_t teximage, uint32_t palette, const int32_t* vp, const int32_t* proj);
+};
+Rounding g_round_building, g_round_frozen, g_round_front;  // of gx.building, of gx.frozen, of g_front_list (and g_light_list)
+
+void Rounding::add(const Vertex* verts, int n, uint32_t attr, uint32_t teximage, uint32_t palette, const int32_t* vp, const int32_t* proj) {
+    size_t at = frame.projs.size();  // very few of them, the last one most often
+    while (at && !std::equal(proj, proj + 16, frame.projs[at - 1].begin())) at--;
+    if (!at) std::copy(proj, proj + 16, frame.projs.emplace_back().begin()), at = frame.projs.size();
+    smooth::Poly& p = frame.polys.emplace_back();
+    p.first = uint32_t(frame.corners.size());
+    p.count = uint8_t(n);
+    p.proj = uint32_t(at - 1);
+    p.attr = attr, p.teximage = teximage, p.palette = palette;
+    std::copy(vp, vp + 4, p.vp);
+    for (int i = 0; i < n; i++) {
+        smooth::Corner& c = frame.corners.emplace_back();
+        std::copy(verts[i].clip, verts[i].clip + 4, c.clip);
+        std::copy(verts[i].rgb, verts[i].rgb + 3, c.rgb);
+        c.u = verts[i].u, c.v = verts[i].v;
+    }
+}
+
 void emit_polygon_as(const Vertex* verts, int n, uint32_t attr, uint32_t teximage, uint32_t palette) {
     if (gx.building.empty()) g_building_margin = g_margin_wanted;
     const int margin = g_building_margin;
@@ -676,6 +728,10 @@ void emit_polygon_as(const Vertex* verts, int n, uint32_t attr, uint32_t teximag
     if (gx.building.size() >= max_polys) return;
     photo_record(verts, n, attr, teximage, palette);
     between_record(verts, n, attr, teximage, palette);
+    if (keeps_corners()) {
+        const int32_t vp[4] = {gx.vp_x1, gx.vp_y1, gx.vp_x2, gx.vp_y2};
+        g_round_building.add(verts, n, attr, teximage, palette, vp, gx.proj);
+    }
     Dropped why = Dropped::Culled;
     if (!clip_and_project(gx.building, verts, n, attr, teximage, palette, {gx.vp_x1, gx.vp_y1, gx.vp_x2, gx.vp_y2}, margin,
                           why)) {
@@ -685,6 +741,10 @@ void emit_polygon_as(const Vertex* verts, int n, uint32_t attr, uint32_t teximag
     }
     g_between_of.resize(gx.building.size());
     g_between_of.back() = uint32_t(g_between_new.polys.size());  // one past it; 0: not kept
+    if (keeps_corners()) {
+        g_round_building.of.resize(gx.building.size());  // the same way
+        g_round_building.of.back() = uint32_t(g_round_building.frame.polys.size());
+    }
     gx.vertex_total += gx.building.back().count;
 }
 
@@ -781,7 +841,7 @@ void tween_swap(bool manual, bool w_depth);
 // their submission order when the game asks for manual sorting. The order matters for the
 // 2D-style menus drawn in 3D: digits drawn on a panel at the same depth only show because they
 // end higher on screen and so come first.
-void sort_into(std::vector<Polygon>& from, bool manual, std::vector<Polygon>& to) {
+void sort_into(std::vector<Polygon>& from, bool manual, std::vector<Polygon>& to, std::vector<uint32_t>* of = nullptr) {
     std::vector<std::pair<uint32_t, uint32_t>> order(from.size());  // sort key, index
     for (size_t i = 0; i < from.size(); i++) {
         const Polygon& p = from[i];
@@ -797,6 +857,13 @@ void sort_into(std::vector<Polygon>& from, bool manual, std::vector<Polygon>& to
     to.clear();
     to.reserve(from.size());
     for (const auto& entry : order) to.push_back(from[entry.second]);
+    if (of) {
+        of->resize(from.size());
+        std::vector<uint32_t> sorted;
+        sorted.reserve(from.size());
+        for (const auto& entry : order) sorted.push_back((*of)[entry.second]);
+        of->swap(sorted);
+    }
     from.clear();
 }
 
@@ -840,7 +907,13 @@ void cmd_swap_buffers(uint32_t arg) {
         g_photo_building.polys.clear();
         g_photo_building.projs.clear();
     }
-    sort_into(gx.building, arg & 1, gx.frozen);
+    if (keeps_corners()) {
+        sort_into(gx.building, arg & 1, gx.frozen, &g_round_building.of);
+        std::swap(g_round_frozen, g_round_building);
+        g_round_building.clear();
+    } else {
+        sort_into(gx.building, arg & 1, gx.frozen);
+    }
     g_building_margin = g_margin_wanted;
     gx.vertex_total = 0;
     if (tween_enabled()) tween_swap(arg & 1, arg & 2);
@@ -1003,9 +1076,11 @@ struct Tween {
     int span = 0;            // DS frames the pair takes: as long as frames[from] was shown; 0: nothing in between
     double step = 1;         // one display refresh, in DS frames
     double offset = 0, next_offset = 0;  // when the first picture of this DS frame, and of the next, is shown
+    bool compared = false;   // g_tween_frame holds it too, not only the backend (NTR_GPU_COMPARE)
     double drawn_at = -1;    // how far on the way the picture in g_tween_frame is (-1: none of this pair)
     uint64_t drawn_textures = 0, drawn_palettes = 0;  // the VRAM it was drawn with
     std::vector<Polygon> list, sorted;
+    Rounding rounding;  // of `list`, then of `sorted`
     uint64_t made = 0, rendered = 0, skipped = 0, partial = 0;  // partial: made with objects that came or went
     uint64_t paused = 0;     // not made: the machine is too slow for them (tween_paused)
     bool slow = false;       // tween_paused: paused until the shown frames are cheap again
@@ -1079,7 +1154,9 @@ void tween_swap(bool manual, bool w_depth) {
     const int span = int(std::min<uint64_t>(tw.clock + 1 - tw.since, 1000));
     if (tween_paused()) {
         tw.paused++;
+        tw.planner.forget();
     } else if (f.objects.empty() && tw.frames[tw.to].objects.empty()) {  // no 3D at all
+        tw.planner.forget();
     } else if (tw.has_to && span >= 1 && span <= kLongestSpan) {
         tw.planner.plan(tw.frames[tw.to], f, tw.next_plan);
         if (!tw.next_plan.usable) {
@@ -1097,6 +1174,7 @@ void tween_swap(bool manual, bool w_depth) {
         }
     } else {
         tw.skipped++;
+        tw.planner.forget();
     }
     if ((tw.made + tw.skipped + tw.paused) % 600 == 1) {
         NTR_LOG("[3d] frames in between: %llu made (%llu with objects that came or went), %llu skipped (another scene, a camera cut), "
@@ -1193,6 +1271,7 @@ Frame g_back, g_front;    // render size
 Frame g_tween_frame;      // the in-between frame, render size
 bool g_tween_shown = false;
 int g_tween_scale = 0;    // of g_tween_frame
+bool g_front_compared = false;  // with a backend: the processor drew the frame on screen too (NTR_GPU_COMPARE)
 int g_tween_margin = 0;
 Frame g_native;           // g_front sampled at 256x192, for the 2D engine and display capture
 Frame g_spare;            // the other size, while light frames alternate with enlarged ones
@@ -1633,6 +1712,10 @@ struct DecodedTexEntry {
     std::vector<Texel> redrawn;  // kRedrawShift times larger, its outlines drawn again (redraw_texture); empty: as it is
     uint64_t redrawn_serial = 0;
     bool redraw_checked = false;
+    std::shared_ptr<struct CleanPicture> clean;  // clean_picture; null: none
+    bool clean_checked = false;
+    uint64_t clean_since = 0;  // the frame these texels were first seen in
+    uint64_t clean_asked = 0;  // the last frame that looked for it: once for all its polygons
     std::vector<Texel> words;  // words_shift times larger, the words in it drawn as lines (draw_words); empty: none
     uint64_t words_serial = 0;
     int words_shift = 0;
@@ -2089,6 +2172,110 @@ constexpr int kRedrawShift = 2;
 bool g_redraw_sprites = false;
 bool g_redraw_scenery = false;  // the textures of the scenery and the models too
 
+bool g_clean_textures = asked_for("NTR_CLEAN_TEXTURES");  // clean_texture.h: only of what is not drawn like a 2D sprite
+
+bool g_clean_wait = false;      // the frame waits for them (tools)
+
+// A texture drawn again by clean_texture.h, on a thread of its own: until it is ready, the game's is shown. Kept by what
+// is in it, so that an animation that goes round, or a scene seen again, finds its pictures.
+struct CleanPicture {
+    std::vector<Texel> texels;  // set when ready
+    uint64_t serial = 0;  // given once ready
+    uint64_t last_used = 0;
+    size_t size = 0;  // of its texels
+    std::atomic<bool> ready{false};
+};
+std::unordered_map<uint64_t, std::shared_ptr<CleanPicture>> g_clean_pictures;
+size_t g_clean_texels = 0;                         // of all of them
+constexpr size_t kMaxCleanTexels = 24 << 20;       // 96 MB
+constexpr size_t kLargestCleaned = 256 * 256;      // of the game's pixels
+constexpr int kCleanThreads = 2;
+constexpr int kMostWaiting = 96;                   // pictures asked for and not ready: no more are asked for meanwhile
+constexpr int kStillFor = 4;                       // frames a texture has to stay the same: one that fades waits for its end
+std::atomic<int> g_clean_waiting{0};
+
+void clean_texture(const std::vector<Texel>& texels, uint32_t tex, CleanPicture& to) {
+    clean::Picture in(tex_width(tex), tex_height(tex));
+    for (size_t i = 0; i < in.px.size(); i++) {
+        const Texel& t = texels[i];
+        in.px[i] = {float(t.r), float(t.g), float(t.b), float(t.a)};
+    }
+    const clean::Picture out = clean::clean(in, {(tex & 1u << 16) != 0, (tex & 1u << 17) != 0, (tex & 1u << 18) != 0, (tex & 1u << 19) != 0});
+    // A texture that only has drawn and empty pixels keeps it so: its outline is moved, never made translucent.
+    const bool cut_out = std::all_of(texels.begin(), texels.end(), [](const Texel& t) { return t.a == 0 || t.a == 31; });
+    const auto level = [](float v) { return uint8_t(std::clamp(v + 0.5f, 0.0f, 31.0f)); };
+    to.texels.resize(out.px.size());
+    for (size_t i = 0; i < out.px.size(); i++) {
+        const clean::Pixel& p = out.px[i];
+        to.texels[i] = {level(p.r), level(p.g), level(p.b), cut_out ? uint8_t(p.a >= 15.5f ? 31 : 0) : level(p.a)};
+    }
+    to.ready.store(true, std::memory_order_release);
+}
+
+// The clean picture of the texels of `entry`, asked for if it is new; null: none, `later`: to be asked again.
+std::shared_ptr<CleanPicture> clean_picture(const DecodedTexEntry& entry, bool may_ask, bool& later) {
+    static_assert(clean::kZoomShift == kRedrawShift);
+    const uint32_t tex = entry.teximage;
+    if (entry.texels.size() > kLargestCleaned || entry.texels.size() != size_t(tex_width(tex)) * size_t(tex_height(tex))) return nullptr;
+    uint64_t key = kFnvBasis ^ (tex & 0x0FFF0000u);  // its size, and how it repeats
+    for (const Texel& t : entry.texels) key = (key ^ (uint32_t(t.r) | uint32_t(t.g) << 8 | uint32_t(t.b) << 16 | uint32_t(t.a) << 24)) * kFnvPrime;
+    if (const auto it = g_clean_pictures.find(key); it != g_clean_pictures.end()) return it->second;
+    if (!g_clean_wait && (!may_ask || g_clean_waiting.load(std::memory_order_relaxed) >= kMostWaiting)) {
+        later = true;
+        return nullptr;
+    }
+    const auto kept = std::make_shared<CleanPicture>();
+    kept->size = entry.texels.size() << (2 * kRedrawShift);
+    kept->last_used = g_tex_cache_frame;
+    g_clean_pictures.emplace(key, kept);
+    g_clean_texels += kept->size;
+    if (g_clean_wait) {
+        clean_texture(entry.texels, tex, *kept);
+        return kept;
+    }
+    static JobThread* const threads = new JobThread[kCleanThreads];
+    static int next = 0;
+    next = (next + 1) % kCleanThreads;
+    g_clean_waiting++;
+    threads[next].post([to = kept, texels = entry.texels, tex] {
+        clean_texture(texels, tex, *to);
+        g_clean_waiting--;
+    });
+    return kept;
+}
+
+void clean_textures(std::vector<Polygon>& list) {
+    for (Polygon& p : list) {
+        if (p.sprite || !p.decoded || p.host_tex || p.hd_texels || p.letters) continue;
+        const auto it = g_tex_cache.find(texture_key(p));
+        if (it == g_tex_cache.end()) continue;
+        DecodedTexEntry& entry = it->second;
+        if (!entry.clean_checked && std::exchange(entry.clean_asked, g_tex_cache_frame) != g_tex_cache_frame) {
+            if (!entry.clean_since) entry.clean_since = g_tex_cache_frame;
+            bool later = false;
+            entry.clean = clean_picture(entry, g_tex_cache_frame - entry.clean_since >= kStillFor, later);
+            entry.clean_checked = !later;
+        }
+        CleanPicture* const clean = entry.clean.get();
+        if (!clean || !clean->ready.load(std::memory_order_acquire)) continue;
+        if (!clean->serial) clean->serial = next_texture_serial();
+        clean->last_used = g_tex_cache_frame;
+        p.hd_texels = clean->texels.data();
+        p.hd_shift = kRedrawShift;
+        g_scene_pictures[p.hd_texels] = {clean->serial, clean->texels.size()};
+    }
+    if (g_clean_texels <= kMaxCleanTexels) return;
+    // Too many: those no frame has used for a while go (an entry of the cache may still hold one).
+    for (auto it = g_clean_pictures.begin(); it != g_clean_pictures.end();) {
+        if (it->second->last_used + 120 < g_tex_cache_frame && it->second->ready) {
+            g_clean_texels -= it->second->size;
+            it = g_clean_pictures.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 void redraw_texture(DecodedTexEntry& entry) {
     entry.redraw_checked = true;
     const int32_t w = tex_width(entry.teximage), h = tex_height(entry.teximage);
@@ -2307,6 +2494,7 @@ void prepare_textures(std::vector<Polygon>& list, BandPool& pool, int max_bands)
         std::vector<uint32_t>{}.swap(entry.baked);
         std::vector<Texel>{}.swap(entry.redrawn);
         entry.redraw_checked = false;
+        entry.clean.reset(), entry.clean_checked = false, entry.clean_since = 0;
         entry.words_checked = false;  // often the same texels again: the game wrote elsewhere in that memory
         entry.texels.resize(size_t(tex_width(p.teximage)) * tex_height(p.teximage));
         entry.letters = TextureLetters{};
@@ -3818,10 +4006,40 @@ void lift_letters(std::vector<Polygon>& list, int margin) {
     }
 }
 
+// Fast forward shows few frames, and a light frame none: drawing them at native size keeps
+// the game at its speed (the game reads the same native picture at any size).
+int scale_to_draw() {
+    return g_scale_forced > 0 ? g_scale_forced : host_fast_forward() || host_light_frame() ? 1 : g_scale_wanted;
+}
+
+// The soft shadows of scene_light.h, on the opaque pixels drawn so far.
+const smooth::Frame* g_lit_from = nullptr;  // the polygons of the frame being drawn; null: no shadows
+void light_scene(BandPool& pool, int bands, uint32_t clear_depth) {
+    static light::SceneLight scene;
+    const light::Picture picture = {g_depth.data(), g_back.sprite.data(), g_width, g_height, g_scale, !gx.frozen.empty() && gx.frozen.front().w_depth, clear_depth};
+    if (!scene.begin(*g_lit_from, picture)) return;
+    const auto rows = [&](int count, auto&& pass) {
+        std::atomic<int> next{0};
+        pool.run(bands, [&](int) {
+            for (int y; (y = next.fetch_add(16, std::memory_order_relaxed)) < count;) pass(y, std::min(y + 16, count));
+        });
+    };
+    rows(scene.rows(), [&](int from, int to) { scene.places(from, to); });
+    rows(scene.rows(), [&](int from, int to) { scene.shade(from, to); });
+    rows(scene.rows(), [&](int from, int to) { scene.soften(from, to); });
+    rows(scene.height(), [&](int from, int to) {
+        for (int y = from; y < to; y++) {
+            const size_t row = size_t(y) * size_t(g_width);
+            // Where a polygon covers a part of the pixel (anti-aliasing), what it was drawn over shows through later.
+            const auto under = [&](int x) { return g_flags[row + x] & kAntialias && g_coverage[row + x].under_alpha ? uint32_t(g_coverage[row + x].under_depth) : ~0u; };
+            scene.apply(y, under, [&](int x) -> uint16_t& { return g_coverage[row + x].under_color; });
+            scene.apply(y, [&](int x) { return g_back.sprite[row + x] ? ~0u : g_depth[row + x]; }, [&](int x) -> uint16_t& { return g_back.color[row + x]; });
+        }
+    });
+}
+
 void render_frame(int margin) {
-    // Fast forward shows few frames, and a light frame none: drawing them at native size keeps
-    // the game at its speed (the game reads the same native picture at any size).
-    g_scale = g_scale_forced > 0 ? g_scale_forced : host_fast_forward() || host_light_frame() ? 1 : g_scale_wanted;
+    g_scale = scale_to_draw();
     g_margin = margin;
     fit_buffers();
     const uint32_t clear = draw_reg32(0x350);
@@ -3859,6 +4077,7 @@ void render_frame(int margin) {
         lift_letters(gx.frozen, margin);
         draw_words(gx.frozen, pool, max_bands);
         if (g_redraw_sprites && g_scale >= kTextureCacheScale) redraw_sprites(gx.frozen, pool, max_bands);
+        if (g_clean_textures && g_scale >= kTextureCacheScale) clean_textures(gx.frozen);
         build_triangles(gx.frozen, disp3d, alpha_ref);
     }
 
@@ -3881,41 +4100,54 @@ void render_frame(int margin) {
         fence_streaming_stores();
     } else {
         const bool use_bins = num_strips > 1;
+        // With soft shadows, in two times: they go between what is opaque and what is seen through.
+        const bool lit = g_lit_from && g_scale > 1;
+        const uint32_t opaque = uint32_t(std::partition_point(g_tris.begin(), g_tris.end(), [](const TriSetup& t) { return !t.poly->translucent; }) - g_tris.begin());
+        uint32_t part_from = 0, part_to = lit ? opaque : uint32_t(g_tris.size());
         if (use_bins) bin_triangles_to_strips(strip_rows, num_strips);
         auto run_strip = [&](int strip) {
             const int y_start = strip * strip_rows;
             const int y_end = std::min(y_start + strip_rows, g_height);
             const size_t first = size_t(y_start) * size_t(g_width);
             const size_t count = size_t(y_end - y_start) * size_t(g_width);
-            // Keep the L2-resident strip cached so immediate triangle rasterization hits L1/L2.
-            std::fill_n(g_depth.data() + first, count, clear_depth);
-            std::fill_n(g_flags.data() + first, count, clear_flags);
-            std::fill_n(g_back.color.data() + first, count, clear_color);
-            std::memset(g_back.alpha.data() + first, clear_alpha, count);
-            std::memset(g_back.sprite.data() + first, 0, count);
+            if (part_from == 0) {
+                // Keep the L2-resident strip cached so immediate triangle rasterization hits L1/L2.
+                std::fill_n(g_depth.data() + first, count, clear_depth);
+                std::fill_n(g_flags.data() + first, count, clear_flags);
+                std::fill_n(g_back.color.data() + first, count, clear_color);
+                std::memset(g_back.alpha.data() + first, clear_alpha, count);
+                std::memset(g_back.sprite.data() + first, 0, count);
+            }
             if (use_bins) {
                 const uint32_t begin = g_strip_offsets[size_t(strip)];
                 const uint32_t end = g_strip_offsets[size_t(strip) + 1];
                 for (uint32_t idx = begin; idx < end; idx++) {
-                    rasterize_triangle_band(g_tris[g_strip_tris[idx]], y_start, y_end);
+                    const uint32_t tri = g_strip_tris[idx];
+                    if (tri >= part_from && tri < part_to) rasterize_triangle_band(g_tris[tri], y_start, y_end);
                 }
             } else {
-                for (const TriSetup& tri : g_tris) {
-                    rasterize_triangle_band(tri, y_start, y_end);
-                }
+                for (uint32_t tri = part_from; tri < part_to; tri++) rasterize_triangle_band(g_tris[tri], y_start, y_end);
             }
         };
-        if (active_bands == 1) {
-            for (int strip = 0; strip < num_strips; strip++) run_strip(strip);
-        } else {
-            std::atomic<int> next_strip{0};
-            pool.run(active_bands, [&](int) {
-                for (;;) {
-                    const int strip = next_strip.fetch_add(1, std::memory_order_relaxed);
-                    if (strip >= num_strips) break;
-                    run_strip(strip);
-                }
-            });
+        const auto run_part = [&] {
+            if (active_bands == 1) {
+                for (int strip = 0; strip < num_strips; strip++) run_strip(strip);
+            } else {
+                std::atomic<int> next_strip{0};
+                pool.run(active_bands, [&](int) {
+                    for (;;) {
+                        const int strip = next_strip.fetch_add(1, std::memory_order_relaxed);
+                        if (strip >= num_strips) break;
+                        run_strip(strip);
+                    }
+                });
+            }
+        };
+        run_part();
+        if (lit && opaque) light_scene(pool, active_bands, clear_depth);
+        if (lit && opaque < g_tris.size()) {
+            part_from = opaque, part_to = uint32_t(g_tris.size());
+            run_part();
         }
     }
     // Barrier complete: edge marking and anti-aliasing read immutable neighbor rows while writing
@@ -3954,6 +4186,12 @@ bool g_back_native = false;    // with g_backend_front: g_back is that frame at 
 bool g_native_stale = false;   // g_native (and g_depth) are not of the frame on screen: ensure_native
 bool g_backend_front = false;  // the frame on screen was drawn by the backend
 uint64_t g_native_renders = 0;  // times ensure_native drew
+
+// With the options that change the look of the 3D, g_native is a sample of a picture the DS would not have made. What the
+// game can read (a display capture) or a savestate keeps is drawn as the DS does.
+bool g_native_changed = false;
+bool g_depth_native = false;  // g_depth is of the native picture that restore_native drew
+bool changes_look() { return g_smooth_models || g_clean_textures || g_soft_corners; }
 
 uint32_t packed_texel(const Texel& t) { return uint32_t(t.r | t.g << 5 | t.b << 10 | t.a << 15); }
 
@@ -4055,9 +4293,29 @@ void bin_triangles_to_tiles(Gpu3dScene& s) {
 // Supersampling that fits: the frame's buffers stay under what every graphics card allows.
 int fitting_samples(int scale, int margin) {
     int samples = std::clamp(g_samples, 1, 4);
+    const double most = g_soft_corners ? 8e6 : 10.5e6;  // the shadows take a word more a pixel
     auto pixels = [&] { return double(kScreenWidth + 2 * margin) * kScreenHeight * scale * scale * samples * samples; };
-    while (samples > 1 && pixels() > 10.5e6) samples--;
+    while (samples > 1 && pixels() > most) samples--;
     return samples;
+}
+
+// The soft shadows of a frame, ready for the graphics card. The depth is counted from the far plane there: the inverse
+// of the projection takes one large number from another near it, which floats do not have the digits for.
+void describe_corners(Gpu3dScene& s, bool w_depth) {
+    const uint32_t opaque = uint32_t(std::partition_point(g_tris.begin(), g_tris.end(), [](const TriSetup& t) { return !t.poly->translucent; }) - g_tris.begin());
+    light::Camera camera;
+    if (!opaque || !camera.find(*g_lit_from, s.width, s.height, s.scale)) return;
+    Gpu3dScene::Corners& c = s.corners;
+    c.opaque = opaque;
+    c.cell = uint32_t(camera.step), c.cells_x = uint32_t(camera.w), c.cells_y = uint32_t(camera.h);
+    c.w_depth = w_depth;
+    for (int k = 0; k < 4; k++) {
+        const double z = camera.back.m[8 + k], one = camera.back.m[12 + k];
+        c.across[k] = float(camera.back.m[k]), c.up[k] = float(camera.back.m[4 + k]);
+        c.away[k] = float(w_depth ? one + 0.9 * z : z), c.base[k] = float(w_depth ? one - z : one + z);
+        c.distance[k] = camera.to_w[k];
+    }
+    c.view[0] = camera.zoom, c.view[1] = 1.5f / float(s.height), c.view[2] = -0.75f * float(s.width) / float(s.height);
 }
 
 // What render_frame draws, as a frame for the backend: the same textures and triangle setup.
@@ -4101,6 +4359,7 @@ Gpu3dScene build_scene(std::vector<Polygon>& list, int margin, int out_scale, in
         lift_letters(list, margin);
         draw_words(list, pool, pool.bands());
         if (g_redraw_sprites) redraw_sprites(list, pool, pool.bands());
+        if (g_clean_textures && g_scale >= kTextureCacheScale) clean_textures(list);
         build_triangles(list, s.disp3d, s.alpha_ref);
     }
     if (g_tris.empty()) {  // as render_frame: nothing to mark or smooth, and fog only on a clear plane that has it
@@ -4108,6 +4367,7 @@ Gpu3dScene build_scene(std::vector<Polygon>& list, int margin, int out_scale, in
         if (!(s.clear_flags & kFog)) s.disp3d &= ~0x80u;
     }
     bin_triangles_to_tiles(s);
+    if (g_lit_from && s.scale > 1 && !g_tris.empty()) describe_corners(s, list.front().w_depth);
 
     // The texture of each polygon: its serial, texels and how much larger it is than the game's.
     constexpr int kLetters = 7;  // in place of the shift: a texture with letter blocks
@@ -4184,6 +4444,72 @@ Gpu3dScene build_scene(std::vector<Polygon>& list, int margin, int out_scale, in
 
 bool backend_draws() { return g_backend != nullptr && g_scale_forced == 0; }
 
+// While it lives, `list` has the polygons of its models cut into pieces (smooth_models.h), in the same order; then it is
+// the game's again. Nothing at native size, which is what the game can read.
+class Rounded {
+public:
+    Rounded(std::vector<Polygon>& list, const Rounding& from, int margin) : list_(list) {
+        if (list.empty() || from.of.size() != list.size()) return;
+        // NTR_GPU_COMPARE counts the pixels that differ: without the shadows, which the two renderers round differently.
+        if (g_soft_corners && !(backend_draws() && g_gpu3d_compare)) g_lit_from = &from.frame;
+        if (!g_smooth_models) return;
+        if (!(backend_draws() ? g_scale_wanted > 1 : scale_to_draw() > 1)) return;
+        make(from, margin);
+        std::swap(list_, pieces_);
+        on_ = true;
+    }
+    ~Rounded() {
+        g_lit_from = nullptr;
+        if (on_) std::swap(list_, pieces_);
+    }
+    Rounded(const Rounded&) = delete;
+    Rounded& operator=(const Rounded&) = delete;
+
+private:
+    std::vector<Polygon>& list_;
+    static inline std::vector<Polygon> pieces_;  // one at a time
+    bool on_ = false;
+
+    void make(const Rounding& from, int margin) {
+        static smooth::Smoother smoother;
+        static std::vector<smooth::Smoother::Piece> cut;
+        const smooth::Frame& f = from.frame;
+        smoother.prepare(f, kScreenHeight * (backend_draws() ? g_scale_wanted : scale_to_draw()));
+        pieces_.clear();
+        const bool w_depth = list_.front().w_depth;
+        const auto add = [&](size_t source) {
+            cut.clear();
+            if (!smoother.pieces(source, cut)) return false;
+            const smooth::Poly& p = f.polys[source];
+            for (const auto& piece : cut) {
+                Vertex verts[3];
+                for (int k = 0; k < 3; k++) {
+                    const smooth::Corner& c = piece.corner[k];
+                    std::copy(c.clip, c.clip + 4, verts[k].clip);
+                    std::copy(c.rgb, c.rgb + 3, verts[k].rgb);
+                    verts[k].u = c.u, verts[k].v = c.v;
+                }
+                Dropped why;
+                if (clip_and_project(pieces_, verts, 3, p.attr, p.teximage, p.palette, {p.vp[0], p.vp[1], p.vp[2], p.vp[3]}, margin, why))
+                    pieces_.back().w_depth = w_depth;
+            }
+            return true;
+        };
+        // What the game does not show may have a piece that turns to the viewer: first, under what it does show.
+        std::vector<bool> shown(f.polys.size(), false);
+        for (uint32_t of : from.of) {
+            if (of) shown[of - 1] = true;
+        }
+        for (size_t i = 0; i < f.polys.size(); i++) {
+            if (!shown[i] && !is_translucent(f.polys[i].attr, f.polys[i].teximage) && smoother.beside(i, shown)) add(i);
+        }
+        for (size_t i = 0; i < list_.size(); i++) {
+            const uint32_t of = from.of[i];
+            if (!of || list_[i].host_tex || !add(of - 1)) pieces_.push_back(list_[i]);
+        }
+    }
+};
+
 // Hands the list to the backend as the frame of `slot`; false (and no backend any more) when it
 // refuses.
 bool backend_scene(std::vector<Polygon>& list, int margin, int slot) {
@@ -4215,12 +4541,15 @@ void sample_native(const Frame& from, int scale, int width, int margin) {
 // savestate without its picture.
 void draw_front_list() {
     std::swap(gx.frozen, g_front_list);
-    render_frame(g_front_list_margin);
+    {
+        const Rounded rounded(gx.frozen, g_round_front, g_front_list_margin);
+        render_frame(g_front_list_margin);
+    }
     std::swap(gx.frozen, g_front_list);
     std::swap(g_front, g_back);
     g_scale_shown = g_scale;
     g_margin_shown = g_margin;
-    if (g_native_stale) sample_native(g_front, g_scale, g_width, g_margin);
+    if (g_native_stale) sample_native(g_front, g_scale, g_width, g_margin), g_native_changed = g_scale > 1 && changes_look();
     g_backend_front = g_native_stale = false;
 }
 
@@ -4267,6 +4596,14 @@ void ensure_native() {
     sample_native(g_back, 1, g_width, (g_width - kScreenWidth) / 2);
 }
 
+void restore_native() {
+    if (!std::exchange(g_native_changed, false) || !g_front_list_valid || g_native_stale) return;
+    draw_native_back();
+    g_back_native = false;  // g_front is still the picture on screen
+    g_depth_native = true;
+    sample_native(g_back, 1, g_width, (g_width - kScreenWidth) / 2);
+}
+
 bool tween_shown() { return g_tween_shown; }
 
 // The polygons of the picture `at` of the way (0 to 1), drawn into g_tween_frame or the backend's slot 1.
@@ -4276,6 +4613,7 @@ bool render_tween(const between::Frame& from, const between::Frame& to, const be
     // Never drawn when it cannot be shown (native x1 scale, light catch-up frame, or fast forward).
     if (g_scale_wanted <= 1 || host_fast_forward() || host_light_frame()) return false;
     tw.list.clear();
+    tw.rounding.clear();
     for (size_t i = 0; i < to.objects.size(); i++) {
         const between::Object& object = to.objects[i];
         for (uint32_t k = 0; k < object.count; k++) {
@@ -4288,15 +4626,18 @@ bool render_tween(const between::Frame& from, const between::Frame& to, const be
                 verts[v].u = b.u;
                 verts[v].v = b.v;
             }
+            if (keeps_corners() && object.projection) tw.rounding.add(verts, p.count, p.attr, p.teximage, p.palette, p.vp, to.projections[object.projection - 1].data());
             Dropped why;
             if (!clip_and_project(tw.list, verts, p.count, p.attr, p.teximage, p.palette, {p.vp[0], p.vp[1], p.vp[2], p.vp[3]},
                                   to.margin, why))
                 continue;
             tw.list.back().host_tex = p.host_tex;
             tw.list.back().w_depth = to.w_depth;
+            if (keeps_corners()) tw.rounding.of.push_back(object.projection ? uint32_t(tw.rounding.frame.polys.size()) : 0);
         }
     }
-    sort_into(tw.list, to.manual, tw.sorted);
+    sort_into(tw.list, to.manual, tw.sorted, keeps_corners() ? &tw.rounding.of : nullptr);
+    const Rounded rounded(tw.sorted, tw.rounding, to.margin);
     g_tween_shown = false;
     tw.drawn_textures = draw_vram(VramArea::Texture).generation;
     tw.drawn_palettes = draw_vram(VramArea::TexPalette).generation;
@@ -4309,7 +4650,8 @@ bool render_tween(const between::Frame& from, const between::Frame& to, const be
         }
         g_tween_scale = g_scale_wanted;
         g_tween_margin = to.margin;
-        if (!g_gpu3d_compare) return true;
+        tw.compared = g_gpu3d_compare && g_front_compared;
+        if (!tw.compared) return true;
     }
     // The size and the depth of the game's own frame are put back: the marks of the players online are hidden by it.
     const int scale = g_scale, margin = g_margin, width = g_width, height = g_height;
@@ -4570,7 +4912,9 @@ void gpu3d_state(StateIo& io) {
     if (io.loading()) {
         tween_restart();  // in-between frames resume from the next 3D frame
         clear_tex_cache();
+        g_round_building.clear(), g_round_frozen.clear(), g_round_front.clear();  // not saved: from the next 3D frame on
     }
+    if (!io.loading()) restore_native();
     io.section("GPU3");
     sync_all(io, gx.matrix_mode, gx.proj, gx.model, gx.dir, gx.texm, gx.proj_slot, gx.model_stack, gx.dir_stack,
              gx.tex_slot, gx.proj_sp, gx.model_sp, gx.tex_sp, gx.stack_error, gx.clip, gx.clip_stale);
@@ -4634,7 +4978,7 @@ void gpu3d_state(StateIo& io) {
         g_front_list_valid = true;
         if (backend_draws() && backend_scene(g_front_list, g_front_list_margin, 0)) {
             g_backend_front = true;
-            g_back_native = false;
+            g_back_native = g_front_compared = false;
             g_scale = g_scale_shown = g_scale_wanted;
             g_margin = g_margin_shown = g_front_list_margin;
         } else {
@@ -4660,6 +5004,7 @@ void gpu3d_state(StateIo& io) {
 
 void gpu3d_frame_inputs(StateIo& io) {
     sync_all(io, gx.frozen, g_frozen_margin);
+    sync_all(io, g_round_frozen.frame.corners, g_round_frozen.frame.polys, g_round_frozen.frame.projs, g_round_frozen.of);
     if (!io.loading()) return;
     forget_render_pointers(gx.frozen);
     gx.render_due = true;
@@ -4706,6 +5051,9 @@ void gpu3d_set_smooth_textures(bool on) {
     g_smooth_textures = forced && forced[0] ? forced[0] == '1' : on;
 }
 
+void gpu3d_set_soft_corners(bool on) { g_soft_corners = on; }
+void gpu3d_set_smooth_models(bool on) { g_smooth_models = on; }
+void gpu3d_set_clean_textures(bool on, bool wait) { g_clean_textures = on, g_clean_wait = wait; }
 void gpu3d_set_redraw(bool on) { g_redraw_sprites = on; }
 void gpu3d_set_redraw_scenery(bool on) { g_redraw_scenery = on; }
 
@@ -4891,7 +5239,7 @@ bool gpu3d_retexture_pending_polygon(size_t index, const float* u, const float* 
 int gpu3d_depth_hidden(float x, float y, const int32_t clip_near[4]) {
     if (!g_front_list_valid || clip_near[3] <= 0) return -1;
     ensure_native();
-    const int scale = g_backend_front ? 1 : std::max(1, g_scale);  // the depth buffer is the last render's
+    const int scale = g_backend_front || g_depth_native ? 1 : std::max(1, g_scale);  // the depth buffer is the last render's
     const int px = int(std::floor(x * scale)), py = int(std::floor(y * scale));
     if (px < 0 || py < 0 || px >= g_width || py >= g_height) return -1;
     const uint32_t* row = gpu3d_depth_row(uint32_t(py));
@@ -4954,18 +5302,25 @@ void redraw_light_front() {
     if (!g_light_front || host_light_frame() || host_fast_forward()) return;
     g_light_front = false;
     if (backend_draws()) {  // chosen since: the kept list becomes its first frame
+        const Rounded rounded(g_light_list, g_round_front, g_light_margin);
         if (!backend_scene(g_light_list, g_light_margin, 0)) return;
+    }
+    if (backend_draws()) {
         std::swap(g_front_list, g_light_list);
         g_light_list.clear();
         g_front_list_margin = g_light_margin;
         g_front_list_valid = g_backend_front = g_native_stale = true;
+        g_front_compared = false;
         g_scale = g_scale_shown = g_scale_wanted;
         g_margin = g_margin_shown = g_light_margin;
         return;
     }
     std::swap(gx.frozen, g_light_list);  // gx.frozen is empty between a render and the next swap
     const uint64_t since = SDL_GetTicksNS();
-    render_frame(g_light_margin);
+    {
+        const Rounded rounded(gx.frozen, g_round_front, g_light_margin);
+        render_frame(g_light_margin);
+    }
     gpu_add_scaled_work(SDL_GetTicksNS() - since, true);
     std::swap(gx.frozen, g_light_list);
     std::swap(g_front_list, g_light_list);
@@ -4979,15 +5334,24 @@ void redraw_light_front() {
 
 void (*g_frame_dump_3d)() = nullptr;  // frame_dump.h
 
+bool gpu3d_compare_due() { return g_gpu3d_compare && (g_tween_shown ? g_tween.compared : g_front_compared); }
+
 // The frame start with the backend. Nothing is drawn yet: the frame is described, with the
 // textures as they are now, and only drawn when a picture is asked for (so a light frame and the
 // frames fast forward skips cost no drawing, and there is nothing to draw again).
 static bool backend_frame_start() {
-    if (!backend_scene(gx.frozen, g_frozen_margin, 0)) return false;
-    if (g_gpu3d_compare) {
-        render_frame(g_frozen_margin);
-        std::swap(g_front, g_back);
+    {
+        const Rounded rounded(gx.frozen, g_round_frozen, g_frozen_margin);
+        if (!backend_scene(gx.frozen, g_frozen_margin, 0)) return false;
+        static uint64_t frames = 0;
+        g_front_compared = g_gpu3d_compare && frames++ % uint64_t(g_gpu3d_compare_every) == 0;
+        if (g_front_compared) {
+            render_frame(g_frozen_margin);
+            std::swap(g_front, g_back);
+        }
     }
+    std::swap(g_round_front, g_round_frozen);
+    g_round_frozen.clear();
     std::swap(g_front_list, gx.frozen);
     gx.frozen.clear();
     g_front_list_margin = g_frozen_margin;
@@ -5044,7 +5408,7 @@ bool gpu3d_between_on() { return tween_enabled(); }
 
 double gpu3d_between_shown() { return g_tween_shown ? g_tween.drawn_at : 1; }
 
-static void draw_front(bool due) {
+static void draw_front_picture(bool due) {
     if (!due) return redraw_light_front();
     gx.render_due = false;
     if (g_frame_dump_3d) g_frame_dump_3d();
@@ -5052,7 +5416,12 @@ static void draw_front(bool due) {
     g_nothing_beside = g_frozen_margin > 0 && nothing_beside(gx.frozen);
     if (backend_draws() && backend_frame_start()) return;
     const uint64_t since = SDL_GetTicksNS();
-    render_frame(g_frozen_margin);
+    {
+        const Rounded rounded(gx.frozen, g_round_frozen, g_frozen_margin);
+        render_frame(g_frozen_margin);
+    }
+    std::swap(g_round_front, g_round_frozen);
+    g_round_frozen.clear();
     gpu_add_scaled_work(SDL_GetTicksNS() - since, true);
     // Drawn at native size for a light frame while a larger 3D is wanted: kept for the next frame.
     g_light_front = g_scale < g_scale_wanted && host_light_frame() && !host_fast_forward();
@@ -5071,6 +5440,12 @@ static void draw_front(bool due) {
     g_margin_shown = g_margin;
     g_backend_front = g_native_stale = false;
     sample_native(g_front, g_scale, g_width, g_margin);
+    g_native_changed = g_scale > 1 && changes_look();
+    g_depth_native = false;
+}
+static void draw_front(bool due) {
+    draw_front_picture(due);
+    if (reg32(0x64) & 0x80000000u) restore_native();  // the display capture armed for this frame reads it, new 3D or not
 }
 
 // The games draw their 2D with the 3D engine too. A page of it (the notices of the start, the prologue's
@@ -5156,9 +5531,13 @@ bool gpu3d_draw_again() {
     g_light_front = false;  // it was waiting for the size asked for: that is what is drawn here
     g_light_list.clear();
     g_tween_shown = false;
-    if (backend_draws() && backend_scene(g_front_list, g_front_list_margin, 0)) {
+    const auto by_backend = [] {
+        const Rounded rounded(g_front_list, g_round_front, g_front_list_margin);
+        return backend_scene(g_front_list, g_front_list_margin, 0);
+    };
+    if (backend_draws() && by_backend()) {
         g_backend_front = true;
-        g_back_native = false;
+        g_back_native = g_front_compared = false;
         g_scale = g_scale_shown = g_scale_wanted;
         g_margin = g_margin_shown = g_front_list_margin;
         return true;
@@ -5174,12 +5553,13 @@ void gpu3d_set_supersampling(int samples) { g_samples = std::clamp(samples, 1, 4
 
 int gpu3d_supersampling() { return g_samples; }
 
+int gpu3d_supersampling_drawn() { return fitting_samples(g_scale_wanted, g_margin_shown); }
+
 size_t gpu3d_shown_polygons() { return g_front_list_valid ? g_front_list.size() : 0; }
 
-bool gpu3d_measure(Gpu3dBackend* backend, int scale, int samples, Gpu3dMeasure& out) {
+bool gpu3d_measure(Gpu3dBackend* backend, int scale, int samples, Gpu3dMeasure& out, int most_runs) {
     out = {};
     if (!gpu3d_shown_polygons()) return false;
-    constexpr int kMostRuns = 60;
     constexpr uint64_t kLongest = 400'000'000;  // ns
     const int margin = g_front_list_margin, saved_scale = g_scale, saved_margin = g_margin;
     std::vector<Polygon> list = g_front_list;
@@ -5206,7 +5586,7 @@ bool gpu3d_measure(Gpu3dBackend* backend, int scale, int samples, Gpu3dMeasure& 
     }
     uint64_t processor = 0, card = 0;
     const uint64_t since = SDL_GetTicksNS();
-    while (ok && out.runs < kMostRuns && SDL_GetTicksNS() - since < kLongest) {
+    while (ok && out.runs < most_runs && SDL_GetTicksNS() - since < kLongest) {
         const uint64_t start = SDL_GetTicksNS();
         if (backend) {
             Gpu3dScene s = build_scene(list, margin, scale, samples);
@@ -5306,6 +5686,19 @@ double gpu3d_check_backend(Gpu3dBackend& backend, uint32_t seed) {
 
     const bool saved_smooth = std::exchange(g_smooth_textures, smooth);
     Gpu3dBackend* const saved_backend = std::exchange(g_backend, nullptr);
+    // With the soft shadows (gpu3d_compare --soft-corners): a camera for them, and a color step of difference allowed.
+    smooth::Frame scene;
+    const smooth::Frame* const saved_lit = g_lit_from;
+    const bool lit = seed && g_soft_corners && check_scale > 1;
+    if (lit) {
+        const float far_plane = 20 + float(next(400)), z = (far_plane + 1) / (1 - far_plane), w = 2 * far_plane / (1 - far_plane);
+        const float turn = float(next(628)) / 100, c = std::cos(turn), t = std::sin(turn);
+        const auto fixed = [](float v) { return int32_t(std::lround(v * 4096)); };
+        scene.projs.push_back({fixed(1.5f * c), 0, fixed(-t * z), fixed(t), 0, fixed(2), 0, 0, fixed(1.5f * t), 0, fixed(c * z), fixed(-c), 0, 0, fixed(w), 0});
+        scene.polys.resize(20);
+        for (smooth::Poly& p : scene.polys) p.proj = 0, p.count = 4;
+        g_lit_from = &scene;
+    }
     std::vector<uint32_t> drawn;
     double differ = 1.0;
     if (backend.draw_back(build_scene(list, margin, check_scale, 1), drawn)) {
@@ -5317,11 +5710,18 @@ double gpu3d_check_backend(Gpu3dBackend& backend, uint32_t seed) {
         std::swap(gx.frozen, list);
         const Gpu3dScene right = scene_of_pixels(g_back, check_scale, margin);
         size_t wrong = 0;
-        for (size_t i = 0; i < right.pixels.size(); i++) wrong += drawn[i] != right.pixels[i];
+        const auto apart = [&](uint32_t a, uint32_t b) {
+            if (a == b || !lit || (a ^ b) >> 15) return a != b;
+            bool far = false;
+            for (int shift = 0; shift < 15; shift += 5) far |= std::abs(int(a >> shift & 31) - int(b >> shift & 31)) > 1;
+            return far;
+        };
+        for (size_t i = 0; i < right.pixels.size(); i++) wrong += apart(drawn[i], right.pixels[i]);
         differ = double(wrong) / double(right.pixels.size());
         g_scale = saved_scale, g_margin = saved_margin;
         fit_buffers();
     }
+    g_lit_from = saved_lit;
     g_backend = saved_backend;
     g_smooth_textures = saved_smooth;
     g_host_textures.resize(host_textures);

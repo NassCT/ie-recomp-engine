@@ -1099,6 +1099,9 @@ bool ask_dialog(const char* id, const char* title, const char* question, const c
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
     if (!open) return false;
+    // The key of the menu closes the question, not the menu behind it (close_list).
+    if (ImGui::IsWindowAppearing()) g_open_list.close = false;
+    g_open_list.frame = ImGui::GetFrameCount();
     bool confirmed = false;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->ChannelsSplit(2);
@@ -1124,7 +1127,8 @@ bool ask_dialog(const char* id, const char* title, const char* question, const c
         }
     }
     ImGui::SetItemDefaultFocus();
-    if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) closed = true;
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false) || g_open_list.close) closed = true;
+    g_open_list.close = false;
     if (closed && !confirmed) {
         ImGui::CloseCurrentPopup();
         if (declined) *declined = true;
@@ -1909,7 +1913,7 @@ void screens_rows() {
     // remembered in pip_spot and pip_size). By itself it goes away from what is worth seeing.
     if (pip && !second_win) tip(L("In widescreen mode, hold the right click to place the small screen where you want, use the wheel over it to change its size, and double right-click to put it back at its default place and size."));
     toggle_row(L("Second window"),
-               L("Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window."),
+               L("Opens the top screen in a separate window you can move to another monitor; closing it goes back to one window."),
                "video", "second_window");
     if (!pip && !second_win) {
         choice_row(L("Screen layout"),
@@ -2629,7 +2633,7 @@ void ds_controls_diagram(bool gamepad, Family family) {
         const char* label = act ? act->name() : c.key;
         const std::vector<std::string> items = list_items(get(binding_section(gamepad), c.key));
         const bool has_input = !items.empty();
-        const InputView view = has_input ? input_view(items[0], gamepad, family) : InputView{};
+        InputView view = has_input ? input_view(items[0], gamepad, family) : InputView{};
 
         const float pad_x = bh * 0.36f * kSkew + std::max(6.0f, s(11.0f));
         const float in_x0 = blo.x + pad_x, in_x1 = bhi.x - pad_x;
@@ -2648,6 +2652,15 @@ void ds_controls_diagram(bool gamepad, Family family) {
         };
         float input_w = measure_input(view_u);
         ImVec2 name_sz = g_fonts.heavy->CalcTextSizeA(name_px, FLT_MAX, 0.0f, label);
+        // A long key name ("Umschalt links") would cover the button's: "LShift" says it in less.
+        if (has_input && !wait && !gamepad && name_sz.x * 0.72f + gap + input_w > in_w) {
+            for (const auto& [side, letter] : {std::pair{"Left ", "L"}, std::pair{"Right ", "R"}}) {
+                const std::string_view key = items[0];
+                if (!key.starts_with(side)) continue;
+                view.text = letter + std::string(key.substr(std::strlen(side)));
+                input_w = measure_input(view_u);
+            }
+        }
         if (name_sz.x + gap + input_w > in_w) {
             const float shrink = std::max(0.72f, (in_w - gap - input_w) / std::max(1.0f, name_sz.x));
             name_px *= shrink;
@@ -3175,7 +3188,10 @@ void states_page(const std::vector<StateSlot>& slots, const std::string& state_m
         const std::string sub = s.text.empty() ? L("Nothing saved here yet") : s.text;
         dl->PushClipRect(lo, ImVec2(hi.x - U(10), hi.y), true);
         text_at(dl, g_fonts.label, 14, ImVec2(lo.x + U(12), lo.y + thumb_h + U(8)), s.text.empty() ? kMute : kInk, title.c_str());
-        text_at(dl, g_fonts.text, 12, ImVec2(lo.x + U(12), lo.y + thumb_h + U(28)), kMute, sub.c_str());
+        // A long translation is drawn smaller rather than cut.
+        const float sub_px = text_px(g_fonts.text, 12), sub_w = text_size(g_fonts.text, 12, sub.c_str()).x;
+        dl->AddText(g_fonts.text, sub_px * std::clamp((hi.x - lo.x - U(24)) / std::max(sub_w, 1.0f), 0.75f, 1.0f),
+                    ImVec2(lo.x + U(12), lo.y + thumb_h + U(28)), kMute, sub.c_str());
         dl->PopClipRect();
         // The buttons.
         ImGui::PushID(number);
@@ -4150,13 +4166,16 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
             if (sk(quit, nullptr, Tone::Red, SkSize::Md, half)) ImGui::OpenPopup("##quit_q");
         }
         ImGui::PopItemFlag();
+        const bool refused = options.save_refused && options.save_refused();
         if (!options.online && ask_dialog("##restart_q", restart,
-                       L("Go back to the title screen? Progress since the last save will be lost."),
+                       refused ? L("Go back to the title screen? Your last save could not be written: it will be lost.")
+                               : L("Go back to the title screen? Progress since the last save will be lost."),
                        restart, true)) {
             action = PauseAction::Restart;
         }
         if (ask_dialog("##quit_q", L("Quit the game"),
-                       L("Close the game? Progress since the last save will be lost."),
+                       refused ? L("Close the game? Your last save could not be written: it will be lost.")
+                               : L("Close the game? Progress since the last save will be lost."),
                        quit, true)) {
             action = PauseAction::Quit;
         }

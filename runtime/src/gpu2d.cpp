@@ -1911,7 +1911,7 @@ void build_picture(int i, int scale, bool again) {
         }
         p.on_card = gpu3d_backend()->layers(i, gpu3d_shown_slot(), pack_layers(e, scale, margin, p.keep_overlay, p.black_sides, p.cuts));
         gpu_add_scaled_work(uint64_t(std::chrono::nanoseconds(std::chrono::steady_clock::now() - since).count()), false);
-        if (p.on_card && !(g_gpu3d_compare && gpu3d_supersampling() == 1 && !host_fast_forward())) return;
+        if (p.on_card && !(gpu3d_compare_due() && gpu3d_supersampling() == 1 && !host_fast_forward())) return;
         // Refused: the processor draws the 3D of this frame again, and the pictures from here on.
         const int shown = gpu3d_scale();
         if (!p.on_card) gpu3d_backend_failed();
@@ -2221,6 +2221,8 @@ void gpu2d_frame_inputs(StateIo& io) {
         io.value(e.screen);
         io.value(e.big_frame);
         io.vector(e.big_lines);
+        // A light frame (host_light_frame) is kept too, and drawn in full here.
+        if (io.loading() && std::any_of(e.big_lines.begin(), e.big_lines.end(), [](const BigLine& l) { return l.with_3d; })) e.big_frame = true;
         io.value(e.side_window);
         io.value(e.side_window_valid);
     }

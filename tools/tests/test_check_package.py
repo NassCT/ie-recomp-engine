@@ -120,7 +120,8 @@ class AndroidCheckPackageTest(unittest.TestCase):
         for needed in ("android/ndk.txt", "android/ndk-license.txt", "android/sdl3/lib/libSDL3.so"):
             with self.subTest(needed):
                 self.assertTrue(self.check_android([n for n in GOOD_ANDROID_OUTER if not n.endswith(needed)]))
-        for needed in ("AndroidManifest.xml", "classes.dex", "lib/arm64-v8a/libSDL3.so"):
+        for needed in ("AndroidManifest.xml", "classes.dex", "lib/arm64-v8a/libSDL3.so",
+                       "lib/arm64-v8a/libie_recomp_host.so"):
             with self.subTest(needed):
                 self.assertTrue(self.check_android(GOOD_ANDROID_OUTER, [n for n in GOOD_RUNTIME_APK if n != needed]))
 

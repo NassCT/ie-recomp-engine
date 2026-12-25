@@ -33,6 +33,9 @@
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
 #endif
+#if defined(__SANITIZE_ADDRESS__)  // gcc -fsanitize=address
+#include <sanitizer/asan_interface.h>
+#endif
 #ifndef MAP_FIXED_NOREPLACE
 // macOS has no such flag: the address is then a hint, honoured whenever it is free.
 #define MAP_FIXED_NOREPLACE 0
@@ -571,6 +574,10 @@ void fiber_state(StateIo& io) {
             fiber.sp = reinterpret_cast<void*>(uintptr_t(sp));
         }
         uint8_t* live = static_cast<uint8_t*>(fiber.sp);
+#if defined(__SANITIZE_ADDRESS__)
+        // The whole stack is copied, the guard zones the detector puts between its variables too.
+        ASAN_UNPOISON_MEMORY_REGION(fiber.stack, size_t(stack_end(fiber) - static_cast<uint8_t*>(fiber.stack)));
+#endif
         io.bytes(live, size_t(stack_end(fiber) - live));
         if (!io.ok()) {
             if (loading) fiber.used = false;

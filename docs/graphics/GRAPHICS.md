@@ -68,7 +68,7 @@ phases. This replaced the `Presenter` interface and `imgui_impl_sdlgpu3`, which 
 - [x] `[video] fps_cap = unlimited` (4.9), with `interpolate_3d`: as many pictures as the PC makes. See "Smooth 3D" below
 - [x] `[video] interpolate_3d` (4.9, off by default): "Smooth 3D", up to one picture per refresh of the display.
   See "Smooth 3D" below
-- [x] `[video] second_window = false|true` (2.5.c): opens the bottom screen (or top with `swap_screens`) in a second
+- [x] `[video] second_window = false|true` (2.5.c): opens the top screen (or bottom with `swap_screens`) in a second
   independent SDL3 window with the `nearest`/`lcd` filters, `hd_textures` and `integer_scale`, keeping vsync on the main
   window only
 - [x] `[video] layout = phone` and `[video] phone_screens = auto|stacked|side-by-side` (2.7.e): mobile touch layout
@@ -449,7 +449,8 @@ by default) draws the pictures between two of them:
 - **an effect keeps its parts**: flames and glows whose texture slides are followed in the order the game draws them, as
   long as none is missing or went far, and what is see-through and new stays where it is. The pieces of one model move all together or
   not at all;
-- **when in doubt, nothing**: an object that is new, or that was elsewhere, is drawn where it is; when less than half of
+- **when in doubt, nothing**: an object that is new, or that was elsewhere (or a mark that goes from one character to another,
+  like the bubble over the one that can be talked to), is drawn where it is; when less than half of
   the polygons are recognized, when the whole picture jumps (a camera cut) or when too many objects do, that 3D picture
   gets none in between and is shown as the game made it;
 - **textures as they were**: the games upload a character's next picture at the VBlank after the swap, so textures,

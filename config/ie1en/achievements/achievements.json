@@ -12,7 +12,7 @@
         "de": "Anstoß"
       },
       "description": {
-        "fr": "Sauvegardez la partie pour la première fois.",
+        "fr": "Sauvegarde la partie pour la première fois.",
         "en": "Save the game for the first time.",
         "it": "Salva la partita per la prima volta.",
         "ja": "はじめてゲームをセーブする。",
@@ -37,7 +37,7 @@
         "de": "Kapitel 2"
       },
       "description": {
-        "fr": "Atteignez le chapitre 2 de l'histoire.",
+        "fr": "Atteins le chapitre 2 de l'histoire.",
         "en": "Reach chapter 2 of the story.",
         "it": "Raggiungi il capitolo 2 della storia.",
         "ja": "ストーリーの第2章に到達する。",
@@ -64,7 +64,7 @@
         "de": "Kapitel 3"
       },
       "description": {
-        "fr": "Atteignez le chapitre 3 de l'histoire.",
+        "fr": "Atteins le chapitre 3 de l'histoire.",
         "en": "Reach chapter 3 of the story.",
         "it": "Raggiungi il capitolo 3 della storia.",
         "ja": "ストーリーの第3章に到達する。",
@@ -91,7 +91,7 @@
         "de": "Kapitel 4"
       },
       "description": {
-        "fr": "Atteignez le chapitre 4 de l'histoire.",
+        "fr": "Atteins le chapitre 4 de l'histoire.",
         "en": "Reach chapter 4 of the story.",
         "it": "Raggiungi il capitolo 4 della storia.",
         "ja": "ストーリーの第4章に到達する。",
@@ -118,7 +118,7 @@
         "de": "Kapitel 5"
       },
       "description": {
-        "fr": "Atteignez le chapitre 5 de l'histoire.",
+        "fr": "Atteins le chapitre 5 de l'histoire.",
         "en": "Reach chapter 5 of the story.",
         "it": "Raggiungi il capitolo 5 della storia.",
         "ja": "ストーリーの第5章に到達する。",
@@ -145,7 +145,7 @@
         "de": "Kapitel 6"
       },
       "description": {
-        "fr": "Atteignez le chapitre 6 de l'histoire.",
+        "fr": "Atteins le chapitre 6 de l'histoire.",
         "en": "Reach chapter 6 of the story.",
         "it": "Raggiungi il capitolo 6 della storia.",
         "ja": "ストーリーの第6章に到達する。",
@@ -172,7 +172,7 @@
         "de": "Kapitel 7"
       },
       "description": {
-        "fr": "Atteignez le chapitre 7 de l'histoire.",
+        "fr": "Atteins le chapitre 7 de l'histoire.",
         "en": "Reach chapter 7 of the story.",
         "it": "Raggiungi il capitolo 7 della storia.",
         "ja": "ストーリーの第7章に到達する。",
@@ -199,7 +199,7 @@
         "de": "Kapitel 8"
       },
       "description": {
-        "fr": "Atteignez le chapitre 8 de l'histoire.",
+        "fr": "Atteins le chapitre 8 de l'histoire.",
         "en": "Reach chapter 8 of the story.",
         "it": "Raggiungi il capitolo 8 della storia.",
         "ja": "ストーリーの第8章に到達する。",
@@ -226,7 +226,7 @@
         "de": "Kapitel 9"
       },
       "description": {
-        "fr": "Atteignez le chapitre 9 de l'histoire.",
+        "fr": "Atteins le chapitre 9 de l'histoire.",
         "en": "Reach chapter 9 of the story.",
         "it": "Raggiungi il capitolo 9 della storia.",
         "ja": "ストーリーの第9章に到達する。",
@@ -253,7 +253,7 @@
         "de": "Kapitel 10"
       },
       "description": {
-        "fr": "Atteignez le chapitre 10 de l'histoire.",
+        "fr": "Atteins le chapitre 10 de l'histoire.",
         "en": "Reach chapter 10 of the story.",
         "it": "Raggiungi il capitolo 10 della storia.",
         "ja": "ストーリーの第10章に到達する。",
@@ -280,7 +280,7 @@
         "de": "Team-Level 10"
       },
       "description": {
-        "fr": "Montez le niveau de l'équipe à 10.",
+        "fr": "Monte le niveau de l'équipe à 10.",
         "en": "Raise the team's level to 10.",
         "it": "Porta la squadra al livello 10.",
         "ja": "チームのレベルを10まで上げる。",
@@ -307,7 +307,7 @@
         "de": "Team-Level 25"
       },
       "description": {
-        "fr": "Montez le niveau de l'équipe à 25.",
+        "fr": "Monte le niveau de l'équipe à 25.",
         "en": "Raise the team's level to 25.",
         "it": "Porta la squadra al livello 25.",
         "ja": "チームのレベルを25まで上げる。",
@@ -334,7 +334,7 @@
         "de": "Team-Level 50"
       },
       "description": {
-        "fr": "Montez le niveau de l'équipe à 50.",
+        "fr": "Monte le niveau de l'équipe à 50.",
         "en": "Raise the team's level to 50.",
         "it": "Porta la squadra al livello 50.",
         "ja": "チームのレベルを50まで上げる。",
@@ -361,7 +361,7 @@
         "de": "Team-Level 75"
       },
       "description": {
-        "fr": "Montez le niveau de l'équipe à 75.",
+        "fr": "Monte le niveau de l'équipe à 75.",
         "en": "Raise the team's level to 75.",
         "it": "Porta la squadra al livello 75.",
         "ja": "チームのレベルを75まで上げる。",
@@ -388,7 +388,7 @@
         "de": "Team-Level 99"
       },
       "description": {
-        "fr": "Montez le niveau de l'équipe à 99.",
+        "fr": "Monte le niveau de l'équipe à 99.",
         "en": "Raise the team's level to 99.",
         "it": "Porta la squadra al livello 99.",
         "ja": "チームのレベルを99まで上げる。",
@@ -415,7 +415,7 @@
         "de": "16 Spieler"
       },
       "description": {
-        "fr": "Ayez 16 joueurs dans votre effectif.",
+        "fr": "Aie 16 joueurs dans ton effectif.",
         "en": "Have 16 players on your roster.",
         "it": "Avere 16 giocatori in squadra.",
         "ja": "チームの選手を16人そろえる。",
@@ -442,7 +442,7 @@
         "de": "30 Spieler"
       },
       "description": {
-        "fr": "Ayez 30 joueurs dans votre effectif.",
+        "fr": "Aie 30 joueurs dans ton effectif.",
         "en": "Have 30 players on your roster.",
         "it": "Avere 30 giocatori in squadra.",
         "ja": "チームの選手を30人そろえる。",
@@ -469,7 +469,7 @@
         "de": "50 Spieler"
       },
       "description": {
-        "fr": "Ayez 50 joueurs dans votre effectif.",
+        "fr": "Aie 50 joueurs dans ton effectif.",
         "en": "Have 50 players on your roster.",
         "it": "Avere 50 giocatori in squadra.",
         "ja": "チームの選手を50人そろえる。",
@@ -496,7 +496,7 @@
         "de": "100 Spieler"
       },
       "description": {
-        "fr": "Ayez 100 joueurs dans votre effectif.",
+        "fr": "Aie 100 joueurs dans ton effectif.",
         "en": "Have 100 players on your roster.",
         "it": "Avere 100 giocatori in squadra.",
         "ja": "チームの選手を100人そろえる。",
@@ -523,7 +523,7 @@
         "de": "10 Spielstunden"
       },
       "description": {
-        "fr": "Jouez 10 heures (temps de jeu de la sauvegarde).",
+        "fr": "Joue 10 heures (temps de jeu de la sauvegarde).",
         "en": "Play for 10 hours (the save's play time).",
         "it": "Gioca per 10 ore (il tempo di gioco del salvataggio).",
         "ja": "10時間プレイする（セーブデータのプレイ時間）。",
@@ -550,7 +550,7 @@
         "de": "50 Spielstunden"
       },
       "description": {
-        "fr": "Jouez 50 heures (temps de jeu de la sauvegarde).",
+        "fr": "Joue 50 heures (temps de jeu de la sauvegarde).",
         "en": "Play for 50 hours (the save's play time).",
         "it": "Gioca per 50 ore (il tempo di gioco del salvataggio).",
         "ja": "50時間プレイする（セーブデータのプレイ時間）。",
@@ -577,7 +577,7 @@
         "de": "100 Spielstunden"
       },
       "description": {
-        "fr": "Jouez 100 heures (temps de jeu de la sauvegarde).",
+        "fr": "Joue 100 heures (temps de jeu de la sauvegarde).",
         "en": "Play for 100 hours (the save's play time).",
         "it": "Gioca per 100 ore (il tempo di gioco del salvataggio).",
         "ja": "100時間プレイする（セーブデータのプレイ時間）。",

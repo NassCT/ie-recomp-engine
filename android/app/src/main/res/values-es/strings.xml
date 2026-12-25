@@ -49,6 +49,8 @@
     <string name="backup_saves_progress">Exportando copia de seguridad…</string>
     <string name="backup_saves_done">Copia de seguridad exportada: %1$s</string>
     <string name="backup_saves_empty">Todavía no hay partidas guardadas que copiar para %1$s</string>
+    <string name="export_log_action">Exportar el registro (.txt)</string>
+    <string name="export_log_done">Registro exportado. Puedes leerlo antes de enviárselo a alguien.</string>
     <string name="clear_resume_action">Borrar reanudación rápida</string>
     <string name="clear_resume_confirm_title">¿Borrar el estado de reanudación rápida?</string>
     <string name="clear_resume_confirm_message">El juego arrancará de forma limpia desde la pantalla de título. Tus partidas guardadas no se tocan.</string>
@@ -69,5 +71,32 @@
     <string name="err_invalid_binary">La biblioteca del módulo no es una biblioteca de Android válida. Vuelve a crearla en tu ordenador.</string>
     <string name="err_storage_io">No se pudo completar la operación en el almacenamiento del dispositivo. Comprueba el espacio libre e inténtalo de nuevo.</string>
     <string name="err_backup_failed">No se pudo exportar la copia de seguridad. Elige otra ubicación e inténtalo de nuevo.</string>
+    <string name="err_export_log">No se pudo exportar el registro. Elige otro destino e inténtalo de nuevo.</string>
     <string name="err_launch_failed">No se puede iniciar este módulo de juego ahora. Prueba a reimportarlo desde tu ordenador.</string>
+    <string name="receive_from_pc">Recibir desde el PC (código QR)</string>
+    <string name="scan_help">Apunta la cámara al código QR que muestra IE Recomp en tu PC.</string>
+    <string name="pc_connecting">Conectando con el PC…</string>
+    <string name="pc_receiving">Recibiendo %1$s: %2$d %%. Mantén abierta la aplicación.</string>
+    <string name="pc_received">Juego recibido e instalado.</string>
+    <string name="err_pc_bad_code">No es un código del launcher IE Recomp, o tu aplicación es demasiado antigua.</string>
+    <string name="err_pc_unreachable">El PC no responde. Conecta el teléfono al mismo Wi-Fi que el PC, permite IE Recomp en el cortafuegos del PC y muestra un código nuevo.</string>
+    <string name="err_pc_refused">Este código ya lo usó otro teléfono. Muestra uno nuevo en el PC.</string>
+    <string name="err_pc_lost">Se perdió la conexión con el PC. Mantén abierta la aplicación, quédate cerca del Wi-Fi e inténtalo de nuevo.</string>
+    <string name="err_pc_version">%1$s es para la versión %2$s de la aplicación y tienes la %3$s. Actualiza la aplicación y el launcher e inténtalo de nuevo.</string>
+    <string name="err_pc_no_module">El PC no tiene ningún juego que enviar para esta versión de la aplicación.</string>
+    <string name="err_camera_refused">Sin la cámara no se puede leer el código. Permítela en los ajustes de Android o importa el archivo .iemod.</string>
+    <string name="err_no_camera">La cámara no está disponible. Importa el archivo .iemod en su lugar.</string>
+    <!-- A game prepared on the phone itself, in the notifications. -->
+    <string name="prepare_channel">Preparación de juegos</string>
+    <string name="prepare_working">Preparando el juego. Mientras tanto puedes usar el teléfono.</string>
+    <string name="prepare_stop">Detener</string>
+    <string name="prepare_ready">El juego está listo, en %1$d min. Abre IE Recomp para jugar.</string>
+    <string name="prepare_unknown_cartridge">Este archivo no es un cartucho que IE Recomp conozca, o ha sido modificado.</string>
+    <string name="prepare_no_room">No hay espacio suficiente: libera %1$s MB e inténtalo de nuevo. Se conserva lo ya hecho.</string>
+    <string name="prepare_failed">No se pudo preparar el juego. Inténtalo de nuevo: se conserva lo ya hecho.</string>
+    <string name="prepare_wrong_kit">Este kit de preparación no es para esta versión de la aplicación. Importa el que le corresponde.</string>
+    <string name="prepare_no_kit">Es un cartucho. Para prepararlo en el teléfono, importa primero el kit de preparación.</string>
+    <string name="prepare_started">Preparación iniciada. Síguela en las notificaciones; puedes salir de la aplicación.</string>
+    <string name="kit_installed">Kit de preparación instalado. Ahora importa tu cartucho (.nds).</string>
+    <string name="prepare_busy">Se está preparando otro juego. Vuelve a importar este cuando termine.</string>
 </resources>

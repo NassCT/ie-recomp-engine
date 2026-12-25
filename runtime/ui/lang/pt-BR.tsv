@@ -28,7 +28,6 @@ Paused	Pausado
  — Online	
 Could not save the screenshot	Não foi possível salvar a captura de tela
 Screenshot: 	Captura de tela: 
-Screenshots: 	Capturas de tela: 
  (empty)	 (vazio)
  [<< rewinding]	 [<< retrocedendo]
  [>> fast forward]	 [>> avanço rápido]
@@ -188,7 +187,7 @@ the .zip has a password (	o .zip tem senha (
 Error saving slot 	Erro ao salvar o slot 
 Back where you left off	De volta de onde você parou
 Damaged file	Arquivo danificado
-From another build of the game or with other mods	De outra compilação do jogo ou com outros mods
+From another version of the game	De outra versão do jogo
 %Y-%m-%d %H:%M:%S	%d/%m/%Y %H:%M:%S
 Could not create 	Não foi possível criar 
 . Put the game in a folder you can write to.	. Coloque o jogo em uma pasta onde você possa gravar.
@@ -1354,6 +1353,10 @@ ACHIEVEMENTS UNLOCKED	CONQUISTAS DESBLOQUEADAS
 Camera zoom	Zoom da câmera
 Pulls the camera back in the towns to show more of the place. 100 is the game's own view. Seen once this menu is closed.	Afasta a câmera nas cidades para mostrar mais do lugar; 100 é a visão do jogo. Aparece ao fechar este menu.
 Second window	Segunda janela
-Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	Abre a tela de baixo em uma janela separada, que você pode levar para outro monitor; ao fechá-la, o jogo volta a ter uma só janela.
+Opens the top screen in a separate window you can move to another monitor; closing it goes back to one window.	Abre a tela de cima em uma janela separada, que você pode levar para outro monitor; ao fechá-la, o jogo volta a ter uma só janela.
 Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. Unlimited: as many pictures as your PC makes, which works harder. 30 at most: for tools such as Lossless Scaling.	
 Unlimited	
+Your save could not be written: the disk may be full. Make room and keep the game open, it tries again by itself.	Não foi possível gravar o seu save: o disco pode estar cheio. Libere espaço e deixe o jogo aberto, ele tenta de novo sozinho.
+Your save is written now.	O seu save foi gravado agora.
+Close the game? Your last save could not be written: it will be lost.	Fechar o jogo? O último save não pôde ser gravado: ele será perdido.
+Go back to the title screen? Your last save could not be written: it will be lost.	Voltar à tela de título? O último save não pôde ser gravado: ele será perdido.

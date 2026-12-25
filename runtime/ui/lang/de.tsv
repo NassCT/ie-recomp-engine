@@ -8,7 +8,6 @@ Team level %d · %d players	Team-Level %d · %d Spieler
 Paused	Pausiert
 Could not save the screenshot	Screenshot konnte nicht gespeichert werden
 Screenshot: 	Screenshot: 
-Screenshots: 	Screenshots: 
  (empty)	 (leer)
  [<< rewinding]	 [<< Zurückspulen]
  [>> fast forward]	 [>> Vorspulen]
@@ -76,7 +75,7 @@ the .zip is damaged (	die .zip-Datei ist beschädigt (
  is damaged in the .zip (CRC)	 ist in der .zip-Datei beschädigt (CRC)
 Error saving slot 	Fehler beim Speichern von Platz 
 Damaged file	Beschädigte Datei
-From another build of the game or with other mods	Aus einer anderen Version des Spiels oder mit anderen Mods
+From another version of the game	Aus einer anderen Spielversion
 %Y-%m-%d %H:%M:%S	%d.%m.%Y %H:%M:%S
 Could not create 	Konnte nicht erstellt werden: 
 . Put the game in a folder you can write to.	. Lege das Spiel in einen Ordner mit Schreibrechten.
@@ -144,8 +143,8 @@ Enter	Eingabe
 Esc	Esc
 Space	Leertaste
 Backspace	Rücktaste
-Left Shift	Linke Umschalttaste
-Right Shift	Rechte Umschalttaste
+Left Shift	Umschalt links
+Right Shift	Umschalt rechts
 Left Ctrl	Linke Strg
 Right Ctrl	Rechte Strg
 Delete	Entf
@@ -1304,6 +1303,10 @@ ACHIEVEMENTS UNLOCKED	ERFOLGE FREIGESCHALTET
 Camera zoom	Kamerazoom
 Pulls the camera back in the towns to show more of the place. 100 is the game's own view. Seen once this menu is closed.	Rückt die Kamera in den Städten zurück und zeigt mehr vom Ort; 100 ist die Ansicht des Spiels. Zu sehen, sobald dieses Menü geschlossen ist.
 Second window	Zweites Fenster
-Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	Öffnet den unteren Bildschirm in einem eigenen Fenster, das du auf einen anderen Monitor ziehen kannst; beim Schließen kehrt es zu einem Fenster zurück.
+Opens the top screen in a separate window you can move to another monitor; closing it goes back to one window.	Öffnet den oberen Bildschirm in einem eigenen Fenster, das du auf einen anderen Monitor ziehen kannst; beim Schließen kehrt es zu einem Fenster zurück.
 Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. Unlimited: as many pictures as your PC makes, which works harder. 30 at most: for tools such as Lossless Scaling.	Flüssig: Das 3D folgt deinem Bildschirm (60, 120, 144 Hz), statt sich 30-mal pro Sekunde zu bewegen. Unbegrenzt: so viele Bilder, wie dein PC schafft, er arbeitet dann mehr. Höchstens 30: für Werkzeuge wie Lossless Scaling.
 Unlimited	Unbegrenzt
+Your save could not be written: the disk may be full. Make room and keep the game open, it tries again by itself.	Dein Spielstand konnte nicht geschrieben werden: Der Datenträger ist vielleicht voll. Schaffe Platz und lass das Spiel offen, es versucht es von selbst erneut.
+Your save is written now.	Dein Spielstand ist jetzt geschrieben.
+Close the game? Your last save could not be written: it will be lost.	Spiel schließen? Dein letzter Spielstand konnte nicht geschrieben werden: Er geht verloren.
+Go back to the title screen? Your last save could not be written: it will be lost.	Zum Titelbildschirm zurück? Dein letzter Spielstand konnte nicht geschrieben werden: Er geht verloren.

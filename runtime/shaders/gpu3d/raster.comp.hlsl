@@ -10,7 +10,7 @@ cbuffer Params : register(b0, space2) {
     uint4 size;      // width, height, render scale, tiles per row
     uint4 where_;    // tile lists and triangles (byte offsets in `scene`), DISP3DCNT, alpha reference
     uint4 clear_;    // depth, flags, colour, alpha
-    uint4 options;   // bilinear textures
+    uint4 options;   // bilinear textures, first triangle to draw, one past the last, 1: the second time (soft shadows)
     uint4 toon[8];   // 32 colours
 };
 
@@ -330,7 +330,9 @@ void main(uint3 group : SV_GroupID, uint3 pixel : SV_DispatchThreadID, uint lane
     for (i = lane; i < (sorted + 31) / 32; i += 64) near_mask[i] = 0;
     GroupMemoryBarrierWithGroupSync();
     for (i = lane; i < sorted; i += 64) {
-        const uint tri = where_.y + scene.Load(list + i * 4) * kTriBytes;
+        const uint number = scene.Load(list + i * 4);
+        if (number < options.y || number >= options.z) continue;
+        const uint tri = where_.y + number * kTriBytes;
         if (touches(tri, group.xy * 8)) InterlockedOr(near_mask[i >> 5], 1u << (i & 31));
     }
     GroupMemoryBarrierWithGroupSync();
@@ -344,6 +346,17 @@ void main(uint3 group : SV_GroupID, uint3 pixel : SV_DispatchThreadID, uint lane
     p.sprite = 0;
     p.translucent_id = 0;
     p.under_color = p.under_alpha = p.under_depth = p.under_id = p.amount = 0;
+    const uint at = (pixel.y * size.x + pixel.x) * kRasterWords * 4;
+    const uint more = (size.x * size.y * kRasterWords + pixel.y * size.x + pixel.x) * 4;
+    if (options.w != 0) {  // goes on from what the first time left
+        const uint3 v = raster.Load3(at);
+        const uint u = raster.Load(more);
+        p.depth = v.x & 0xFFFFFF, p.alpha = (v.x >> 24) & 31, p.sprite = (v.x >> 29) & 1;
+        p.color = v.y & 0x7FFF, p.flags = v.y >> 16;
+        p.under_color = v.z & 0x7FFF, p.under_alpha = (v.z >> 15) & 31, p.amount = (v.z >> 20) & 31, p.translucent_id = (v.z >> 25) & 63;
+        p.under_depth = u & 0xFFFFFF, p.under_id = u >> 24;
+    }
+    bool drawn = false;
     const float2 centre = float2(pixel.xy) + 0.5;
     // Past the mask, every triangle of the list is tried.
     for (uint word = 0; word < (count + 31) / 32; word++) {
@@ -353,11 +366,15 @@ void main(uint3 group : SV_GroupID, uint3 pixel : SV_DispatchThreadID, uint lane
         while (bits != 0) {
             const uint bit = firstbitlow(bits);
             bits &= bits - 1;
-            draw(where_.y + scene.Load(list + (word * 32 + bit) * 4) * kTriBytes, centre, p);
+            const uint number = scene.Load(list + (word * 32 + bit) * 4);
+            if (number < options.y || number >= options.z) continue;
+            draw(where_.y + number * kTriBytes, centre, p);
+            drawn = true;
         }
     }
 
-    const uint at = (pixel.y * size.x + pixel.x) * kRasterWords * 4;
+    if (options.w != 0 && !drawn) return;
     raster.Store3(at, uint3(p.depth | p.alpha << 24 | p.sprite << 29, p.color | p.flags << 16,
-                            p.under_color | p.under_alpha << 15 | p.amount << 20));
+                            p.under_color | p.under_alpha << 15 | p.amount << 20 | p.translucent_id << 25));
+    if (options.w == 0 && options.z != 0xFFFFFFFF) raster.Store(more, p.under_depth | p.under_id << 24);
 }

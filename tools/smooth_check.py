@@ -42,7 +42,7 @@ def recording(inputs: Path, out: Path, rtc: str) -> None:
         held = [] if keys == "-" else keys.split("+")
         if int(x) >= 0:
             held.append(f"TOUCH@{x},{y}")
-        name, frame = "+".join(held), int(frame) + 1  # the bot answers after frame N, for N + 1
+        name, frame = "+".join(held), int(frame)
         if name and spans and spans[-1][2] == name and spans[-1][1] == frame - 1:
             spans[-1][1] = frame
         elif name:

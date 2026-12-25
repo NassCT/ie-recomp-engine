@@ -8,7 +8,6 @@ Team level %d · %d players	Nivel de equipo %d · %d jugadores
 Paused	En pausa
 Could not save the screenshot	No se pudo guardar la captura de pantalla
 Screenshot: 	Captura de pantalla: 
-Screenshots: 	Capturas de pantalla: 
  (empty)	 (vacío)
  [<< rewinding]	 [<< rebobinando]
  [>> fast forward]	 [>> avance rápido]
@@ -76,7 +75,7 @@ the .zip is damaged (	el .zip está dañado (
  is damaged in the .zip (CRC)	 está dañado en el .zip (CRC)
 Error saving slot 	Error al guardar la ranura 
 Damaged file	Archivo dañado
-From another build of the game or with other mods	De otra compilación del juego o con otros mods
+From another version of the game	De otra versión del juego
 %Y-%m-%d %H:%M:%S	%d/%m/%Y %H:%M:%S
 Could not create 	No se pudo crear 
 . Put the game in a folder you can write to.	. Coloca el juego en una carpeta con permisos de escritura.
@@ -1304,6 +1303,10 @@ ACHIEVEMENTS UNLOCKED	LOGROS DESBLOQUEADOS
 Camera zoom	Zoom de cámara
 Pulls the camera back in the towns to show more of the place. 100 is the game's own view. Seen once this menu is closed.	Aleja la cámara en las ciudades para mostrar más del lugar; 100 es la vista del juego. Se ve al cerrar este menú.
 Second window	Segunda ventana
-Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	Abre la pantalla inferior en una ventana independiente que puedes mover a otro monitor; al cerrarla se vuelve a una sola ventana.
+Opens the top screen in a separate window you can move to another monitor; closing it goes back to one window.	Abre la pantalla superior en una ventana independiente que puedes mover a otro monitor; al cerrarla se vuelve a una sola ventana.
 Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. Unlimited: as many pictures as your PC makes, which works harder. 30 at most: for tools such as Lossless Scaling.	Fluido: el 3D sigue tu pantalla (60, 120, 144 Hz) en vez de moverse 30 veces por segundo. Sin límite: todas las imágenes que tu PC pueda hacer, y trabaja más. Máximo 30: para herramientas como Lossless Scaling.
 Unlimited	Sin límite
+Your save could not be written: the disk may be full. Make room and keep the game open, it tries again by itself.	No se ha podido escribir la partida guardada: puede que el disco esté lleno. Libera espacio y deja el juego abierto, lo volverá a intentar solo.
+Your save is written now.	La partida guardada ya está escrita.
+Close the game? Your last save could not be written: it will be lost.	¿Cerrar el juego? La última partida guardada no se ha podido escribir: se perderá.
+Go back to the title screen? Your last save could not be written: it will be lost.	¿Volver a la pantalla de título? La última partida guardada no se ha podido escribir: se perderá.

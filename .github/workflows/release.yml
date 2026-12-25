@@ -80,6 +80,7 @@ jobs:
             recompiler/src/main.cpp recompiler/src/cartridge.cpp \
             recompiler/src/image.cpp recompiler/src/decode.cpp \
             recompiler/src/translate.cpp recompiler/src/to_c.cpp \
+            recompiler/src/program.cpp recompiler/src/rom_file.cpp \
             -o build/ci/recompiler/ntr-recomp
 
       - name: Unit tests
@@ -241,6 +242,8 @@ jobs:
           gradle-version: "8.11.1"
       - name: Runtime APK and the add-on
         run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build
+          ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" python3 tools/android.py host
           python3 tools/android.py template
           python3 tools/release.py --platform android
       - name: Check the runtime APK and add-on (no game data, no game code)

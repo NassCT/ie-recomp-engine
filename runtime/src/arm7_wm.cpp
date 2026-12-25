@@ -27,8 +27,8 @@
 //
 // Answers are queued and sent at the next V-Blanks, never from inside the request, as the
 // ARM7 does: a callback that issues the next request (scan again, end, reset) then runs
-// after the current one returned. The queue is not part of savestates; a state saved in
-// the one frame where an answer is pending loses that answer.
+// after the current one returned. The queue is part of savestates: a scan answers seconds after
+// its request, and a game loaded without that answer would search forever.
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
@@ -640,10 +640,29 @@ void arm7_wm_vblank() {
 }
 
 void arm7_wm_forget() {
-    // The buffers the link writes into and the answers under way were in the memory that is gone.
-    g_status = 0;
-    g_answers.clear();
+    // The buffers the link writes into were in the memory that is gone. The status and the answers
+    // under way are those of the state just loaded (wm_state).
     g_partner = {};
+}
+
+// What the wireless owes the game: the address of its status, and the answers still to come, each
+// with the V-Blanks left until it leaves.
+void wm_state(StateIo& io) {
+    io.section("WM  ");
+    io.value(g_status);
+    uint32_t count = uint32_t(g_answers.size());
+    io.value(count);
+    if (io.loading()) g_answers.clear();
+    for (uint32_t i = 0; i < count && io.ok(); i++) {
+        uint32_t left = 0, buffer = 0;
+        if (!io.loading()) {
+            left = uint32_t(g_answers[i].due_frame > g_frame ? g_answers[i].due_frame - g_frame : 0);
+            buffer = g_answers[i].buffer;
+        }
+        io.value(left);
+        io.value(buffer);
+        if (io.loading() && io.ok()) g_answers.push_back({g_frame + left, buffer});
+    }
 }
 
 // Several times per frame, so that data and its answer can cross within one.

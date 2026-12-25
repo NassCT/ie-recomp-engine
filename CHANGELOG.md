@@ -7,6 +7,7 @@ La feuille de route, les décisions et les règles de travail sont dans le dép�
 ## [Non publié]
 
 ### Modifié
+- **3D dessinée par la carte graphique, plus sûre** (IE1 et IE2, toujours au choix ; Pause › Affichage ; `docs/graphics/NATIVE-3D.md`) : si la carte est trop lente, le lissage renforcé baisse d'abord, et le processeur ne reprend la 3D que s'il est vraiment plus rapide. Si un pilote fait planter le jeu à deux lancements de suite, le jeu repart avec le processeur. Comparée pour la première fois avec la version Windows et Direct3D 12 (sous Wine, carte simulée) : aucune différence d'image.
 - **Un menu Pause plus court** (IE1 et IE2, demande de Nass ; les mêmes réglages que sur IE3) :
   - Le nouveau menu Pause à onglets et le choix entre les deux menus sont retirés : le menu classique est le seul.
   - Un choix de trois valeurs ou plus est une liste qui s'ouvre, à la place des rangées de boutons.
@@ -14,11 +15,17 @@ La feuille de route, les décisions et les règles de travail sont dans le dép�
   - « 3D fluide » et « Fréquence d'images » deviennent un seul réglage, « Images par seconde » : DS d'origine, Fluide ou Limité à 30.
   - La résolution 3D va jusqu'à ×8, comme sur IE3.
   - « Jouer avec les boutons » (page Commandes, `[game] button_play`) : désactivé, un match se joue au stylet ou à la souris, comme sur la DS.
+  - Une sauvegarde rapide d'avant une mise à jour dit « D'une autre version du jeu », sans texte coupé.
+  - Dans toutes les langues, les textes longs tiennent dans les cartes des sauvegardes rapides et dans les touches de la page Commandes.
   - Le bas de la page Commandes est rangé en groupes ; les succès passent à la fin, sous « En plus ».
+- **Les succès d'IE1 et IE2 disent « tu »** en français, comme le reste des menus.
 - **Éteints, le code est gardé** : le mode photo et les replays (`NTR_PHOTO_REPLAY=1` pour les tests), l'interface « Nouvelle » (`NTR_INTERFACE=native`), les textures HD.
 - **Retirés du menu** : filtre d'écran, inversion des écrans (F4 marche toujours), le « i » à côté des langues de la communauté (il reste dans le launcher).
 
 ### Ajouté
+- **Essayer chaque chapitre avec un mod** (`tools/bot/chapters.py --mod DOSSIER --whole-match`, pour les développeurs) : les mêmes contrôles avec un randomizer ou une traduction, et les matchs joués jusqu'au bout.
+- **Essai : personnages arrondis, textures propres et ombres douces** (IE1 et IE2, demande de Nass ; `docs/graphics/SMOOTH-3D.md`) : la tête, le ballon ou la perceuse deviennent ronds, et les textures de la 3D perdent leurs escaliers sans devenir floues ; une ombre légère se pose sous un menton, derrière un ballon, au pied d'un mur. **Éteint, et dans aucun menu** : `NTR_SMOOTH_MODELS=1`, `NTR_CLEAN_TEXTURES=1` et `NTR_SOFT_CORNERS=1`. Les trois marchent avec le processeur et avec la carte graphique : la même image pour les deux premiers, une nuance d'écart sur quelques pixels pour les ombres.
+- **Filmer une partie enregistrée** (`tools/video_clip.py`, pour les développeurs) : rejoue une session enregistrée et en fait une vidéo MP4 avec le son, à la résolution voulue, avec un avant/après côte à côte si on veut. Rien dans le menu.
 - **Images par seconde sans limite** (feuille de route 4.9, IE1 et IE2, demande de Nass ; Pause › Affichage › Images par seconde › Sans limite, `[video] fps_cap = unlimited` avec `interpolate_3d`) : la 3D est redessinée aussi souvent que le PC le peut, sur n'importe quel écran et sans vsync, avec des images intermédiaires toutes différentes quand quelque chose bouge. Le jeu, le son et les touches gardent leur vitesse : une image en plus n'est faite que si elle est prête avant la suite du jeu. Mesuré en match, sur un PC rapide simulé : 190 à 650 images par seconde, jeu à sa vitesse normale, son sans coupure (`docs/graphics/GRAPHICS.md`).
 - **Zoom caméra** (IE1 et IE2, demande de Nass, comme sur IE3 ; Pause › Affichage, `[video] camera_zoom`) : recule la caméra en ville, de 100 (la vue du jeu, au départ) à 60, pour montrer plus du lieu. Les matchs ne changent pas ; les sauvegardes rapides gardent la vue du jeu, les enregistrements de touches notent le zoom.
 - **Le bot suit l'histoire d'IE1 tout seul** (`tools/bot/ie1_story.py`, feuille de route 1.7.a et 1.9.b, cartouche française, chapitres 3 à 10) : il lit dans la cartouche ce qui fait avancer l'histoire et va du début du chapitre à son match du tournoi. Un contrôle pour les développeurs, rien ne change dans le jeu (`docs/development/BOT.md`).
@@ -156,11 +163,18 @@ La feuille de route, les décisions et les règles de travail sont dans le dép�
 - **Filtre « Redessiné » : des lettres plus nettes** (feuille de route 4.9, IE1 et IE2) : la barre d'un « t » ou le pied d'un « I » ne deviennent plus des taches ; les angles où deux traits fins se rencontrent restent droits.
 
 ### Corrigé
+- **Randomizer d'IE1 et d'IE2, plus juste** (`docs/modding/RANDOMIZER.md`) : 38 supertechniques étaient rangées avec la mauvaise force (« Séisme » parmi les plus fortes), car leur puissance était lue avec l'octet voisin ; et dans IE2, une graine sur trois laissait les manuels des boutiques à leur place. Une même graine donne donc un autre jeu qu'avant. `tools/ie2_data.py` n'efface plus cet octet voisin en changeant une puissance.
+- **Un mod en `.zip` fait sur un Mac, ou avec un fichier à côté du dossier du mod**, disait « mod.ini est absent » alors que le launcher l'affichait : le jeu prend maintenant le dossier qui a le `mod.ini` (`docs/modding/MODS.md`).
+- **3D fluide : la bulle « parler »** (feuille de route 3.4, IE1 et IE2) : quand elle passait d'un personnage à un autre, la petite bulle glissait entre les deux au lieu de sauter. Vu en marchant dans tous les lieux des deux jeux où l'on peut entrer, avec et sans la 3D fluide.
+- **Une sauvegarde refusée par le disque ne passe plus inaperçue** (IE1 et IE2) : disque plein, le jeu disait « Sauvegarde effectuée » alors que rien n'était écrit. Un message prévient maintenant, l'ancienne sauvegarde et sa copie `.bak` restent entières, et la nouvelle s'écrit toute seule dès qu'il y a de la place (même pendant la Pause, et une dernière fois en quittant). « Quitter » et « Redémarrer » préviennent si elle manque encore.
+- **Échap ne ferme plus toute la Pause quand une question est ouverte** (IE1 et IE2 ; « Quitter ? », « Redémarrer ? », « Effacer ? »…) : Échap répond « Annuler » et le menu reste là.
+- **La même image 3D sur les processeurs ARM** (Mac à puce Apple ; IE1 et IE2) : quelques pixels au bord des formes pouvaient différer d'un PC. Vu sous Linux ARM64 dans un émulateur, pas sur un Mac.
 - **Manette branchée pendant le jeu** (IE1 et IE2) : une manette branchée ou reconnectée après le lancement marchait dans le jeu mais pas dans le menu Pause. Toutes les manettes branchées y marchent maintenant.
 - **Menu Pause à la manette** : X (Carré) ne renvoie plus le curseur tout en haut du menu, et changer un bouton dans Commandes garde la place : le bouton choisi ne fait plus rien d'autre (A redemandait un bouton, B quittait la page).
 - **Textes des menus** : en français, une ligne ne commence plus par « ; » ou « : » ; en japonais, les phrases remplissent la ligne au lieu de passer d'un bloc à la suivante ; en espagnol, le texte d'une sauvegarde rapide vide n'est plus coupé.
 - **Matchs aux boutons** (IE1 et IE2) : B revient des techniques aux premières commandes ; « Quitter ? » (Start) n'a plus les aides et le cadre du match par-dessus ; avant un petit match, le petit écran ne cache plus « Menu ».
 - **Aide et Paramètres d'IE1** : en écran large, le petit écran ne s'élargit plus pour rien, le grand garde sa taille.
+- **Une sauvegarde rapide prise pendant une recherche sans fil ne fige plus le jeu** (IE1 et IE2, 1.7.c) : rechargée, elle restait pour toujours sur « Recherche... Veuillez patienter. », sans pouvoir revenir en arrière. Le retour en arrière dans le temps avait le même défaut. Trouvé par de longues parties au hasard.
 - **Le bot des matchs ne reste plus arrêté sur les terrains de sable** (outils) : il prenait la couleur du sable pour un bouton, et déplaçait le mauvais joueur près du ballon.
 
 - **3D fluide pendant les techniques spéciales** (feuille de route 3.4.c, IE1 et IE2, option « 3D fluide ») : l'image ajoutée entre deux images du jeu était parfois fausse. Une image sans rapport passait à chaque changement de caméra, le décor avait des trous quand la caméra tourne vite, et les flammes, les tourbillons et les murs se déformaient ou se coupaient. Vérifié sur toutes les techniques des deux jeux.

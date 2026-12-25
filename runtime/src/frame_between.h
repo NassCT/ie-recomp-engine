@@ -156,6 +156,7 @@ constexpr double kShrink = 0.9;     // (the size on the way / the size)^2, below
 constexpr double kTurnLeast = 0.03;  // radians: a smaller turn goes straight
 constexpr double kTurnMost = 1.8;    // a larger one may as well have gone the other way round
 constexpr double kTurnShape = 0.3;   // what the turn does not explain, next to the size: more, and it is not one
+constexpr float kLeapGrowth = 4;    // a mark over the place, all of a sudden this many times faster than the frame before
 constexpr float kPieceJump = 128;   // the same, for the pieces of a cutscene where everything moves by itself
 constexpr float kEffectJump = 64;   // the same, for the parts of an effect; or half its size, for a flame that reaches the camera
 constexpr float kAlikeReach = 7;    // among several alike, or another picture: no further than this from the way expected
@@ -169,12 +170,16 @@ constexpr float kJumpShare = 0.05f; // more of them elsewhere: the picture moves
 
 class Planner {
 public:
-    // Forgets how fast the picture moved (a savestate, a pause).
-    void restart() { speed_ = 0; }
+    // Forgets how fast the picture and its objects moved (a savestate, a pause).
+    void restart() { speed_ = 0, forget(); }
+    // A 3D frame that plan() was not given: the objects of the next one's `from` are not the last ones it saw.
+    void forget() { gone_.clear(); }
 
     void plan(const Frame& from, const Frame& to, Plan& out) {
         out = {};
         out.motions.assign(to.objects.size(), {});
+        gone_before_.swap(gone_);
+        gone_.clear();
         if (from.objects.empty() || to.objects.empty() || from.margin != to.margin) return;
         describe(from, old_);
         describe(to, new_);
@@ -225,6 +230,8 @@ public:
         if (out.speed > kCutSpeed && out.speed > kCutGrowth * before) return;
         if (camera_.exact && cut_) return;
         for (const Pair& pair : pairs_) move(from, to, pair, out);
+        gone_.assign(to.objects.size(), -1);
+        for (const Pair& pair : pairs_) gone_[pair.to] = leapt(to, pair) ? 0 : gone(pair.from, pair.to);  // (it may jump back)
         uint64_t jumped = 0;
         for (const Pair& pair : pairs_) jumped += out.motions[pair.to].kind == Motion::Stay ? to.objects[pair.to].count : 0;
         if (float(jumped) > std::max(8.0f, kJumpShare * float(known))) return;
@@ -265,6 +272,7 @@ private:
         int32_t turned = -1;  // in turned_: a piece of a model moved as it is
         int32_t group = -1;   // in groups_: a piece of a model
         bool effect = false;  // match_effects
+        bool single = false;  // the only one of its kind
     };
     struct Model {
         uint32_t first, count;  // objects
@@ -584,7 +592,10 @@ private:
         candidates_.clear();
         for (auto& [k, b] : buckets_) {
             if (only_one) {
-                if (b.old_ones.size() == 1 && b.new_ones.size() == 1) take(b.old_ones[0], b.new_ones[0]);
+                if (b.old_ones.size() == 1 && b.new_ones.size() == 1) {
+                    take(b.old_ones[0], b.new_ones[0]);
+                    pairs_.back().single = true;
+                }
                 continue;
             }
             if (b.old_ones.size() * b.new_ones.size() > 40000) continue;
@@ -757,11 +768,24 @@ private:
     // Whether an object is further from where it was than a thing goes in one picture: `reach`, for the pieces of a
     // cutscene the camera says nothing about.
     bool jumped(uint32_t from, uint32_t to, float reach) const {
+        return gone(from, to) > (new_[to].deep && !camera_.sure ? reach : kObjectJump);
+    }
+
+    // How far an object went by itself, in native pixels (-1: not known).
+    float gone(uint32_t from, uint32_t to) const {
         const Look &a = old_[from], &b = new_[to];
-        if (!a.placed || !b.placed) return false;
+        if (!a.placed || !b.placed) return -1;
         const Way w{a.x - b.x, a.y - b.y}, scenery = expected(b);
-        const float off = std::hypot(w.x - scenery.x, w.y - scenery.y);
-        return std::min(off, std::hypot(w.x, w.y)) > (b.deep && !camera_.sure ? reach : kObjectJump);
+        return std::min(std::hypot(w.x - scenery.x, w.y - scenery.y), std::hypot(w.x, w.y));
+    }
+
+    // Whether a mark drawn over the place (the bubble above the character one can talk to) went from one thing to
+    // another: it hardly moved, and is now further away than its own size.
+    bool leapt(const Frame& to, const Pair& pair) const {
+        if (!pair.single || !new_[pair.to].apart || to.objects[pair.to].count > 2) return false;
+        if (pair.from >= gone_before_.size() || gone_before_[pair.from] < 0) return false;
+        const float now = gone(pair.from, pair.to);
+        return now > kLeapGrowth * gone_before_[pair.from] && now > 2 * half_size(to, pair.to);
     }
 
     void move(const Frame& from, const Frame& to, const Pair& pair, Plan& out) {
@@ -794,7 +818,7 @@ private:
             return;
         }
         // The pieces of a model stay together: elsewhere all of them, or none (a wall that rises close to the camera).
-        bool elsewhere = !pair.effect && jumped(pair.from, pair.to, pair.exact ? kPieceJump : kObjectJump);
+        bool elsewhere = !pair.effect && (jumped(pair.from, pair.to, pair.exact ? kPieceJump : kObjectJump) || leapt(to, pair));
         if (elsewhere && pair.group >= 0) {
             Group& g = groups_[size_t(pair.group)];
             if (g.elsewhere == -2) {
@@ -1017,6 +1041,7 @@ private:
     Camera camera_;
     bool cut_ = false;  // `camera_` goes from one shot to another
     float speed_ = 0;
+    std::vector<float> gone_, gone_before_;  // how far each object of the new frame went, and of the previous one (-1: not known)
 };
 
 // How far on the way (1: there) the picture shown `t` DS frames after a 3D frame came is, when that 3D frame

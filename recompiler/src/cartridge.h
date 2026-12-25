@@ -6,6 +6,8 @@
 
 #include <filesystem>
 
+#include "rom_file.h"
+
 namespace xlat {
 
 // Writes <out>/arm9/{arm9,itcm,dtcm}.bin and <out>/arm9_overlays/ovNNN.bin.
@@ -13,5 +15,7 @@ namespace xlat {
 // std::runtime_error.
 void extract_cartridge(const std::filesystem::path& rom, const std::filesystem::path& out,
                        const std::filesystem::path& dsprot, const std::filesystem::path& variants = {});
+void extract_cartridge(RomFile& rom, const std::filesystem::path& out, const std::filesystem::path& dsprot,
+                       const std::filesystem::path& variants = {});
 
 }  // namespace xlat

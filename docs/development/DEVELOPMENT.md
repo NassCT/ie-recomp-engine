@@ -86,7 +86,7 @@ manually (`workflow_dispatch`).
 | `game/` | The game's executable (`ie2`, the `short_name` of `dumps.json`) or Android game module (`lib<stem>.so`), and its Windows icon (`icon_<game>.ico`, `icon.rc`) |
 | `android/` | Single 6-language Android host app (`io.github.nassct.ierecomp`, Gradle, SAF save backups) and game-free native module loader (`android/host/host_loader.cpp` → `libie_recomp_host.so`; decision 0010) |
 | `runtime/ui/` | `ntr-ui`: Dear ImGui screens used by the game (pause menu, interactive Nintendo DS controls diagram `ds_diagram.h`, 6-language catalogues `lang/{fr,it,ja,es,de}.tsv`) |
-| `tools/` | Python tools (`ntr/` reads the ROM; `extract.py` extracts; `compare_dumps.py` compares dumps; `analyze.py` runs dsd/Ghidra; `gen_known_dumps.py` writes and `--check`-verifies `runtime/src/known_dumps_<game>.h` from `dumps.json`; `ui_lang.py` checks and generates `ui_lang_<lang>.h`; `embed_font.py` subsets Japanese glyphs and writes `fonts_embedded.h`; `mod.py` makes, checks and turns mods into patches; `ntr/bps.py` makes and applies BPS patches; `shaders.py` compiles the shaders of `runtime/shaders/` to SPIR-V, DXIL and Metal MSL 2.3 in `runtime/src/shaders_embedded.h`, regenerates MSL with `--update-msl`, and verifies them with `--check`; `gpu3d_shaders.py` does the same for the compute shaders of `runtime/shaders/gpu3d/`; `gpu3d_compare/` compares both 3D renderers on captured frames; `recomp_achievements.py` generates and checks `docs/recomp-achievements/*.json`; `ie2_text.py` exports and applies IE2's text (formats in `ntr/text.py`, LZ10 in `ntr/lz10.py`); `ie2_data.py` / `ie1_data.py` export and apply players, techniques, teams and items; `ie2_save.py` / `ie1_save.py` inspect and edit saves; `ie_save.py` converts and checks our own save files; `game_layout.py` makes and `check`s the tables of `runtime/game`; `carry_names.py` pairs the functions of two games or cartridges by their code, with a confidence, and carries their names (`report`, `apply`, `explain`, `check` against the code); `image.py` edits the text drawn on the menus' pictures (`ntr/image.py`, fonts in `ntr/font.py`, PNG in `ntr/png.py`); `hd_text.py` makes the HD text mod and `hd_textures.py` HD texture packs; `android.py` builds the Android host APK, `libie_recomp_host.so`, and `.iemod` game modules; `build.py` builds for development; `release.py` assembles the kit; `check_package.py` verifies PC kits, standalone `runtime.apk` and Android add-ons; `release_notes.py` checks and assembles multilingual release notes; `ghidra/` has the Ghidra scripts; `tests/` has the tests, including `test_recomp_diff.py` differential ARMv5TE/Thumb-1 execution against `interp.cpp` and `test_ci_and_docs.py` workflow/documentation checks) |
+| `tools/` | Python tools (`ntr/` reads the ROM; `extract.py` extracts; `compare_dumps.py` compares dumps; `analyze.py` runs dsd/Ghidra; `gen_known_dumps.py` writes and `--check`-verifies `runtime/src/known_dumps_<game>.h` from `dumps.json`; `ui_lang.py` checks and generates `ui_lang_<lang>.h`; `embed_font.py` subsets Japanese glyphs and writes `fonts_embedded.h`; `mod.py` makes, checks and turns mods into patches; `ntr/bps.py` makes and applies BPS patches; `shaders.py` compiles the shaders of `runtime/shaders/` to SPIR-V, DXIL and Metal MSL 2.3 in `runtime/src/shaders_embedded.h`, regenerates MSL with `--update-msl`, and verifies them with `--check`; `gpu3d_shaders.py` does the same for the compute shaders of `runtime/shaders/gpu3d/`; `gpu3d_compare/` compares both 3D renderers on captured frames; `recomp_achievements.py` generates and checks `docs/recomp-achievements/*.json`; `ie2_text.py` exports and applies IE2's text (formats in `ntr/text.py`, LZ10 in `ntr/lz10.py`); `ie2_data.py` / `ie1_data.py` export and apply players, techniques, teams and items; `ie2_save.py` / `ie1_save.py` inspect and edit saves; `ie_save.py` converts and checks our own save files; `game_layout.py` makes and `check`s the tables of `runtime/game`; `carry_names.py` pairs the functions of two games or cartridges by their code, with a confidence, and carries their names (`report`, `apply`, `explain`, `check` against the code); `image.py` edits the text drawn on the menus' pictures (`ntr/image.py`, fonts in `ntr/font.py`, PNG in `ntr/png.py`); `hd_text.py` makes the HD text mod and `hd_textures.py` HD texture packs; `android.py` builds the Android host APK, `libie_recomp_host.so`, and `.iemod` game modules; `phone.py` prepares a game as a phone will (C compiler only, engine compiled beforehand); `build.py` builds for development; `release.py` assembles the kit; `check_package.py` verifies PC kits, standalone `runtime.apk` and Android add-ons; `release_notes.py` checks and assembles multilingual release notes; `ghidra/` has the Ghidra scripts; `tests/` has the tests, including `test_recomp_diff.py` differential ARMv5TE/Thumb-1 execution against `interp.cpp` and `test_ci_and_docs.py` workflow/documentation checks) |
 | `config/<game>/` | Per-game configs (`ie2fr`, `ie2en`, `ie2it`, `ie2es`, `ie1`, `ie1en`, `ie1it`, `ie1es`, `ie1jp`): `dumps.json` (known dumps and identity), `layout/<variant>.json` (addresses, overlays, hashes), `dsd/` (ds-decomp's functions, sections and relocations), `names.tsv`, `hle.tsv`, `code_blobs.tsv`, `dsprot.tsv` (EU builds), `code_variants.tsv` (IE2), `charset.tsv`, `achievements/` (6 languages) and bundled `mods/` (`TexteHD`, `TexteHD-en`, `TexteHD-it`, `TexteHD-es`). No game data |
 | `docs/` | `features/` (`PHOTO-REPLAY.md`: photo mode and goal replays; `DIALOGUE-BOX.md`: the dialogues in our own box; `FIELD-MENU.md`: the field's menu and its bag drawn by us; `BUTTON-PLAY.md`: playing with the buttons and the text speed; `CONTROL-WORDS.md`: the player's controls in the game's texts and pictures; `NATIVE-SCREENS.md`: a screen of the game as one page of the window), `development/` (this document, `ANDROID.md`, `BOT.md`), `modding/` (mods, IE1/IE2 text, data and save), `mods/` (`NATIVE-MODS.md`: code mods, function hooks, `ie_mod_api.h`), `graphics/` (`GRAPHICS.md`, `NATIVE-3D.md`, `PERFORMANCE.md`), `online/` (`IE1-PROTOCOL.md`, `IE1-HOOKS.md`, `IE1-REMOTE-PLAYERS.md`, `IE1-PREFERENCES.md`), `lang/` (`README.it.md`, `README.ja.md`, `README.es.md`, `README.de.md`; `README.md` and `README.fr.md` are at the repository root), `recomp-achievements/` and `ie2/` (the notes of the IE2 port, in French) |
 | `.github/workflows/` | CI: kit builds (`build.yml`), tests (`tests.yml`), releases (`release.yml`), Android host/add-on (`android.yml`) and shader recompilation (`shaders.yml`, pinned `dxc` SHA-256 + `spirv-cross` MSL 2.3) |
@@ -459,6 +459,32 @@ python3 tools/build.py --windows --dist /mnt/c/Games/ie2  # and copies to C:\Gam
 Opened from Explorer, `ie2.exe` hides the console window (everything goes to the session log in
 `logs/sessions/`); opened from a terminal, the output stays there, and `NTR_CONSOLE=1` keeps the console.
 
+### The Windows build on Linux
+
+Wine 12 runs the Windows game on Linux, Direct3D 12 included, on Mesa's software Vulkan driver. It says whether the game
+starts, draws and plays as on Windows; not how fast, nor how a real driver behaves. Ubuntu's own Wine 9 did not start here:
+take `wine-devel` and `wine-devel-amd64` from dl.winehq.org (`dpkg -x` in a folder is enough).
+
+```sh
+export LLVM_MINGW=$PWD/build/tools/llvm-mingw-<version>   # unpacked by tools/release.py --platform windows
+cmake -S . -B build/cmake-win-ie2fr -DCMAKE_TOOLCHAIN_FILE=$PWD/cmake/toolchains/llvm-mingw-x86_64.cmake \
+  -DLLVM_MINGW=$LLVM_MINGW -DCMAKE_BUILD_TYPE=Release -DNTR_GAME=ie2fr -DNTR_GENERATED_DIR=$PWD/build/recomp-ie2fr/gen
+cmake --build build/cmake-win-ie2fr --target ie2 -j4
+```
+
+In one folder outside the repository: `ie2.exe`, the `.pak`, `SDL3.dll`, and `libc++.dll`, `libunwind.dll` and
+`libwinpthread-1.dll` of llvm-mingw. Then a script `ie2` beside them, which `tools/bot/drive.py serve` takes for the game
+(its pipes and `NTR_WINDOW=1` work through Wine):
+
+```sh
+#!/bin/bash
+unset LD_LIBRARY_PATH
+export WINEPREFIX=$HOME/wine-ie WINEDLLOVERRIDES="mscoree,mshtml=d" VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
+cd "$(dirname "$0")" && exec wine ./ie2.exe "$@"
+```
+
+`WINEDLLOVERRIDES` keeps Wine from waiting on a window that offers to install .NET. It needs a display (Xvfb will do).
+
 ## Android (decision 0010)
 
 IE Recomp on Android (roadmap 2.7.e, decision 0010) is a **single signed host application**
@@ -591,9 +617,8 @@ Environment variables:
 - **3D resolution:** `NTR_3D_SCALE=1..10` (default: `resolution_3d` from `ie2firestorm.ini` with a window, `auto`; 1 without a
   window). Only the 3D gets resolution, and the 2D layers are stretched. The game and the DS screen capture keep
   seeing the native image. Captures (F12, F8, `NTR_SCREENSHOT_FRAMES`) come out at the size shown in the window;
-  F12's goes to `screenshots/` (next to the executable) as PNG, the others are BMP. In the 16:9 layout F12 also
-  writes `-ampliada` (the enlarged bottom screen) and `-completa` (the whole layout), in the layout's format
-  (384x216 times the scale, at least 1920x1080 for the whole one). At `scale >= 2` (with ≥16 polygons), the 3D
+  F12's goes to `screenshots/` (next to the executable) as PNG, the others are BMP. F12 takes the window as the player sees
+  it (the two screens stacked when one is in a second window). At `scale >= 2` (with ≥16 polygons), the 3D
   rasterizer splits the frame into disjoint 16-row horizontal strips (`kStripRows = 16`, per-strip triangle binning)
   dispatched over `BandPool`: `NTR_3D_THREADS` defaults to auto (`0`/unset = 1..4 cores), `1` forces single-threaded
   execution, and values `2..16` select an explicit thread count up to 16; the output is bit-for-bit identical across

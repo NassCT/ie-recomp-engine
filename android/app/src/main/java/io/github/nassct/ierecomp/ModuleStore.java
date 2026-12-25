@@ -267,6 +267,22 @@ public final class ModuleStore {
         }
     }
 
+    /**
+     * Installs a module made on this phone by {@link PhonePreparer}, with the same checks. It is
+     * checked where it is, then moved: if the app is ended meanwhile, it is still there.
+     */
+    public InstalledModule installPrepared(File module) throws IOException {
+        if (!modulesRoot.isDirectory() && !modulesRoot.mkdirs()) {
+            throw new IOException("Cannot create modules directory");
+        }
+        return verifyAndCommitStaging(module, false);
+    }
+
+    /** A prepared module that can never be installed. */
+    public void discardPrepared(File module) {
+        deleteTreeForceWritable(module);
+    }
+
     public List<InstalledModule> listInstalled() {
         List<InstalledModule> out = new ArrayList<InstalledModule>();
         File[] children = modulesRoot.listFiles();
@@ -429,7 +445,8 @@ public final class ModuleStore {
 
     /**
      * Removes orphaned {@code .staging-*} and {@code .backup-*} folders left behind if the OS
-     * terminated the app mid-import. Call only when no module install is actively running.
+     * terminated the app mid-import, and puts back a module stopped between its two renames.
+     * Call only when no module install is actively running.
      */
     public int cleanupOrphanedTempDirs() {
         File[] children = modulesRoot.listFiles();
@@ -437,6 +454,12 @@ public final class ModuleStore {
         int cleaned = 0;
         for (File child : children) {
             String name = child.getName();
+            if (child.isDirectory() && name.matches("\\.backup-.+-[0-9a-f-]{36}")) {
+                File target = new File(modulesRoot, name.substring(8, name.length() - 37));
+                if (!target.exists() && child.renameTo(target)) {
+                    continue;
+                }
+            }
             if (child.isDirectory() && (name.startsWith(".staging-") || name.startsWith(".backup-"))) {
                 if (deleteTreeForceWritable(child)) {
                     cleaned++;
@@ -645,7 +668,7 @@ public final class ModuleStore {
         }
     }
 
-    private static boolean deleteTreeForceWritable(File node) {
+    static boolean deleteTreeForceWritable(File node) {
         if (node == null || !node.exists()) return true;
         node.setWritable(true, true);
         if (node.isDirectory()) {

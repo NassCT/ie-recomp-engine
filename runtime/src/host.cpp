@@ -27,7 +27,7 @@
 // The old video.wide_layout (true: hybrid, false: stacked) is read as layout, and the old
 // layout = wide / ultrawide (with widescreen = true or false) as widescreen = 16:9 / 21:9
 // (config.cpp). video.swap_screens (or the swap_screens shortcut) swaps the two screens'
-// places in every layout. video.second_window opens the bottom screen (or the top one with
+// places in every layout. video.second_window opens the top screen (or the bottom one with
 // swap_screens) in a second independent resizable window (for a second monitor) while the
 // main window shows the other screen full size (and widescreen when widescreen is on, with
 // no small overlay over it). In widescreen the whole picture of the bottom screen is the
@@ -503,7 +503,7 @@ struct Video {
 };
 
 // The optional second independent window ([video] second_window, roadmap 2.5.c), displaying
-// the bottom screen (or the top one with video.swap_screens) so it can sit on another monitor.
+// the top screen (or the bottom one with video.swap_screens) so it can sit on another monitor.
 struct SecondWindow {
     SDL_Window* window = nullptr;
     SDL_WindowID id = 0;
@@ -1145,6 +1145,7 @@ void quit_after_online_save(const char* reason);  // below: online, the game sav
 //                                   page that replaces them, when one is open)
 //                  "state save N"   save to / load from savestate slot N (1..kStateSlots) at the end
 //                  "state load N"   of this frame, like the hotkeys
+//                  "rewind N"       rewind held for the next N frames (NTR_REWIND turns rewind on)
 //                  "close"          the window's cross: online, what is played is sent or kept first
 //                  "quit"           exit now (as NTR_EXIT_FRAME does)
 //                then "input KEYS X Y": keys joined with '+' ('-' = none), touch point
@@ -1208,6 +1209,11 @@ void bot_exchange() {
             if (std::sscanf(msg, "state load %d", &slot) == 1 && slot >= 1 && slot <= kStateSlots) {
                 if (online_rules()) fair_play_blocked(online::FairPlayLock::Savestates);
                 else savestate_request_load(slot);
+                continue;
+            }
+            if (std::sscanf(msg, "rewind %u", &len) == 1) {  // held for that many frames (NTR_REWIND turns it on)
+                g_auto.rewind_from = g_clock.frame;
+                g_auto.rewind_to = g_clock.frame + len;
                 continue;
             }
             if (std::strncmp(msg, "window ", 7) == 0) {  // the whole window, with what is drawn over the screens
@@ -1961,10 +1967,25 @@ void flip_fullscreen() {
     SDL_SetWindowFullscreen(target, !on);
 }
 
-void toast(const std::string& text) {
+void toast(const std::string& text, uint64_t ns = 2500000000ull) {
     g_video.toast = text;
     g_video.toast_since = SDL_GetTicksNS();
-    g_video.toast_end = g_video.toast_since + 2500000000ull;
+    g_video.toast_end = g_video.toast_since + ns;
+}
+
+// The game said "saved" but the disk refused the file (full, unplugged...): the player is told, again
+// every 30 seconds while it lasts, and once when the save is written at last (arm7_card.cpp).
+void refused_save_tick() {
+    static uint64_t next = 0;  // 0: nothing refused
+    const uint64_t now = SDL_GetTicksNS();
+    if (!card_save_unwritten()) {
+        if (next) toast(L("Your save is written now."), 4000000000ull);
+        next = 0;
+    } else if (now >= next) {
+        toast(L("Your save could not be written: the disk may be full. Make room and keep the game open, it tries again by itself."),
+              10000000000ull);
+        next = now + 30000000000ull;
+    }
 }
 
 void finish_overlay_drag();       // below, commits an in-flight PiP drag without saving yet
@@ -2008,96 +2029,63 @@ void paint_screen(SDL_Surface* dst, int which, const SDL_Rect& area, bool crop =
 // Width of a screen of the last picture in native pixels (256, or 308/340/448 when widescreen).
 int last_width(int which) { return kScreenWidth + 2 * g_last.margin[which]; }
 
-void write_top_screen(const std::string& path, int width, int height) {
-    if (!g_last.pixels[0]) return;
+// The screen a savestate is known by: the bottom one, where the game is played (the top one has the
+// map), or the top one while the bottom one is of a single colour (films, loading).
+int telling_screen() {
+    const uint32_t* bottom = native3d::pixels(g_last.pixels[1]);
+    if (!bottom) return 0;
+    const size_t count = size_t(last_width(1)) * kScreenHeight * g_last.scale[1] * g_last.scale[1];
+    return small_screen::one_colour(bottom, count) ? 0 : 1;
+}
+
+void write_main_screen(const std::string& path, int width, int height) {
+    const int which = telling_screen();
+    if (!g_last.pixels[which]) return;
     SDL_Surface* s = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_XRGB8888);
     if (!s) return;
-    paint_screen(s, 0, {0, 0, width, height}, true);
+    paint_screen(s, which, {0, 0, width, height}, true);
     if (!SDL_SavePNG(s, path.c_str())) {
         NTR_LOG("[host] cannot write %s\n", path.c_str());
-        log_sdl_fallback_detail("write_top_screen");
+        log_sdl_fallback_detail("write_main_screen");
     }
     SDL_DestroySurface(s);
 }
 
-SDL_Surface* dialogue_surface();  // the window with our dialogue box, below; nullptr when there is none
+SDL_Surface* window_surface();  // the window as it is shown, below; nullptr when it could not be made
 SDL_Surface* page_surface(int w, int h);  // the open page, below; nullptr when there is none
 SDL_Surface* match_surface();  // the field with the match's display, below; nullptr when it is not there
 
-// The screenshot shortcut. Writes the two screens stacked, at the 3D resolution (as the test
-// BMPs), as <shots dir>/<game>-<date>-<time>.png ("-2", "-3", ... when the second is taken).
-// In the wide layout two more files share that name: "-ampliada" (the enlarged bottom
-// screen) and "-completa" (the full layout with its column), in layout proportions
-// (2304x1296 units, i.e. 384x216 times the scale, never under 1920x1080 for the full one).
+// The screenshot shortcut: the window as the player sees it (window_surface), as
+// <shots dir>/<game>-<date>-<time>.png ("-2", "-3", ... when the second is taken).
 void take_screenshot() {
     if (!g_last.pixels[0] || !g_last.pixels[1]) return;
-    const int scale = std::max({g_last.scale[0], g_last.scale[1], gpu3d_scale()});
-    std::vector<std::pair<const char*, SDL_Surface*>> files;
-    auto add = [&](const char* suffix, int w, int h) -> SDL_Surface* {
-        SDL_Surface* s = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_XRGB8888);
-        if (s) files.emplace_back(suffix, s);
-        return s;
-    };
-    const int sh = kScreenHeight * scale;
-    const int sw = std::max(last_width(0), last_width(1)) * scale;
     int page_w = 0, page_h = 0;
     if (g_page.shown) SDL_GetRenderOutputSize(g_video.renderer, &page_w, &page_h);
-    SDL_Surface* page = page_surface(page_w, page_h);
-    if (!page) page = match_surface();
-    if (!page) page = dialogue_surface();
-    if (page) files.emplace_back("", page);  // the page is alone in the window: alone in the screenshot
-    else if (SDL_Surface* both = add("", sw, sh * 2)) {
-        SDL_FillSurfaceRect(both, nullptr, 0);
-        for (int i = 0; i < 2; i++) {
-            const int w = last_width(i) * scale;
-            paint_screen(both, i, {(sw - w) / 2, sh * i, w, sh});
-        }
-    }
-    if (!page && g_video.wide && !g_video.overlay) {
-        const int k = std::max(scale, 5);  // output pixels = layout units * k / 6
-        const int col_w = int(kColumnW) * k / 6;
-        const int big_w = (kWideW - int(kColumnW)) * k / 6;
-        const int full_h = kWideH * k / 6;
-        const int enlarged = g_video.swap ? 0 : 1;
-        if (SDL_Surface* big = add("-ampliada", big_w, full_h)) paint_screen(big, enlarged, {0, 0, big_w, full_h});
-        if (SDL_Surface* full = add("-completa", col_w + big_w, full_h)) {
-            const int col_x = g_video.column_right ? big_w : 0;
-            paint_screen(full, g_video.swap ? 1 : 0, {col_x, 0, col_w, full_h / 2});
-            paint_screen(full, g_video.swap ? 0 : 1, {col_x, full_h / 2, col_w, full_h - full_h / 2});
-            paint_screen(full, enlarged, {g_video.column_right ? 0 : col_w, 0, big_w, full_h});
-        }
-    }
+    SDL_Surface* picture = page_surface(page_w, page_h);
+    if (!picture) picture = match_surface();
+    if (!picture) picture = window_surface();
     std::error_code ec;
     const std::filesystem::path dir = fs_path(host_shots_path());
     std::filesystem::create_directories(dir, ec);
     const std::time_t now = std::time(nullptr);
     char stamp[32];
     std::strftime(stamp, sizeof stamp, "-%Y%m%d-%H%M%S", std::localtime(&now));
-    // A base name that none of the files already uses: <stem>-<date>, the stem of the version
-    // played (ie2firestorm-..., ie2blizzard-...).
+    // A name that no file already has: <stem>-<date>, the stem of the version played
+    // (ie2firestorm-..., ie2blizzard-...).
     const std::string named = file_stem() + std::string(stamp);
-    std::string base = named;
-    for (int n = 2;; n++) {
-        bool used = false;
-        for (const auto& file : files) used |= std::filesystem::exists(dir / (base + file.first + ".png"), ec);
-        if (!used) break;
-        base = named + "-" + std::to_string(n);
+    std::string name = named;
+    for (int n = 2; std::filesystem::exists(dir / (name + ".png"), ec); n++) name = named + "-" + std::to_string(n);
+    const std::string path = utf8_string(dir / (name + ".png"));
+    const bool written = picture && SDL_SavePNG(picture, path.c_str());
+    SDL_DestroySurface(picture);
+    if (written) {
+        NTR_LOG("[host] screenshot saved to %s\n", path.c_str());
+        toast(L("Screenshot: ") + name + ".png");
+    } else {
+        NTR_LOG("[host] cannot save the screenshot %s\n", path.c_str());
+        log_sdl_fallback_detail("screenshot");
+        toast(L("Could not save the screenshot"));
     }
-    int written = 0;
-    for (const auto& [suffix, surface] : files) {
-        const std::string path = utf8_string(dir / (base + suffix + ".png"));
-        if (SDL_SavePNG(surface, path.c_str())) {
-            NTR_LOG("[host] screenshot saved to %s\n", path.c_str());
-            written++;
-        } else {
-            NTR_LOG("[host] cannot save the screenshot %s\n", path.c_str());
-            log_sdl_fallback_detail("screenshot");
-        }
-        SDL_DestroySurface(surface);
-    }
-    if (written == 0) toast(L("Could not save the screenshot"));
-    else if (written == 1) toast(L("Screenshot: ") + base + ".png");
-    else toast(L("Screenshots: ") + base + " (" + std::to_string(written) + ")");
 }
 
 // F6/F7: moves to another slot and tells which one, with its date when it holds a state.
@@ -2498,7 +2486,7 @@ bool window_to_touch(float wx, float wy, int& tx, int& ty, bool* started_twice =
     return true;
 }
 
-// A second-window position as a bottom-screen pixel (false when swapped: it shows the top screen).
+// A second-window position as a bottom-screen pixel (false unless swapped: it shows the top screen).
 bool second_window_to_touch(float wx, float wy, int& tx, int& ty, bool clamp_outside = false) {
     if (!g_sub.renderer || second_win::secondary_screen(g_video.swap) != 1) return false;
     float x = 0, y = 0;
@@ -6923,7 +6911,9 @@ int speedrun_corner() {
 // draws its interface in the 4:3 middle of each screen, so the candidates are the parts of the
 // picture outside every screen and the widescreen columns of a screen (3D only). A layout without
 // such a part (stacked, side by side, hybrid in 4:3) shows no hints: nothing of the game is hidden.
+// The touch controls take that room on a phone, and name the buttons themselves.
 bool button_hints_area(SDL_FRect& out) {
+    if (touch_controls_shown()) return false;
     int w, h;
     logical_size(w, h);
     struct Shown {
@@ -7329,14 +7319,17 @@ void keep_dialogue() {
     std::vector<SDL_FRect> answers;
     g_dialogue.behind = interface_picture(int(area.w), int(area.h), [&] { dialogue_drawn(view, area, answers); });
 }
-void keep_overlays() {
-    keep_dialogue();
+void keep_map_words() {
     if (g_map.behind) SDL_DestroyTexture(std::exchange(g_map.behind, nullptr));
     FieldMapView view;
     int w = 0, h = 0;
     logical_size(w, h);
     if (g_map.shown <= 0 || g_app.headless || !field_map_view(view)) return;
     g_map.behind = interface_picture(w, h, [&] { ui::field_map(g_app.config, view, g_map.at, {float(w), float(h)}, g_map.shown); });
+}
+void keep_overlays() {
+    keep_dialogue();
+    keep_map_words();
 }
 
 // The game's screens on a picture of w x h, as large as they fit.
@@ -7347,21 +7340,36 @@ void draw_layout_whole(int w, int h) {
     draw_layout((float(w) - float(lw) * k) / 2, (float(h) - float(lh) * k) / 2, k);
 }
 
-// The window with our dialogue box, for a screenshot; nullptr when there is none. Our menu button is not in one: the
-// game's screens alone, at their full size, are.
-SDL_Surface* dialogue_surface() {
-    if (!(g_dialogue.shown || window_text::any()) || g_app.headless) return nullptr;
+// The window as it is shown, with our dialogue box and texts, for a screenshot. With the bottom screen in a second
+// window, the two screens one over the other. nullptr when it could not be made.
+SDL_Surface* window_surface() {
+    if (g_app.headless) return nullptr;
     if (g_dialogue.shown && !g_dialogue.behind) keep_dialogue();
+    if (g_map.shown > 0 && !g_map.behind) keep_map_words();
     SDL_Renderer* r = g_video.renderer;
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(r, &w, &h);
+    if (g_sub.renderer) {
+        const int scale = std::max({g_last.scale[0], g_last.scale[1], gpu3d_scale()});
+        w = std::max(last_width(0), last_width(1)) * scale, h = 2 * kScreenHeight * scale;
+    } else {
+        SDL_GetRenderOutputSize(r, &w, &h);
+    }
     SDL_Texture* picture = w > 0 && h > 0 ? SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, w, h) : nullptr;
     if (!picture) return nullptr;
     SDL_Texture* const before = SDL_GetRenderTarget(r);
     SDL_SetRenderTarget(r, picture);
     SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
     SDL_RenderClear(r);
-    draw_layout_whole(w, h);
+    if (g_sub.renderer) {
+        for (int which = 0; which < 2; which++) {
+            const float wide = float(last_width(which)) * float(h) / float(2 * kScreenHeight);
+            const SDL_FRect area = {(float(w) - wide) / 2, float(h * which) / 2, wide, float(h) / 2};
+            draw_one(which, which, area);
+            if (which == 1) draw_dialogue_in(area, false);
+        }
+    } else {
+        draw_layout_whole(w, h);
+    }
     SDL_Surface* read = SDL_RenderReadPixels(r, nullptr);
     SDL_SetRenderTarget(r, before);
     SDL_DestroyTexture(picture);
@@ -8628,6 +8636,10 @@ ui::SettingsOptions menu_options() {
     for (const std::string& name : mods_changing_files()) opts.state_mods += (opts.state_mods.empty() ? "" : ", ") + name;
     opts.game_settings = game_settings();
     opts.online = online_rules();  // online: savestates, mods, Restart... are not in the menu
+    opts.save_refused = [] {
+        card_retry_save();  // card_frame does not run in the menu
+        return card_save_unwritten();
+    };
     opts.match_duels = match_ai_duels_supported();
     opts.match_difficulty = match_ai_supported() && !online_rules();  // off online: not shown there
     return opts;
@@ -10150,7 +10162,7 @@ void apply_cartridge_icon(SDL_Window* window) {
 
 }  // namespace
 
-void host_write_top_screen(const std::string& path, int width, int height) {
+void host_write_main_screen(const std::string& path, int width, int height) {
     if (SDL_Surface* large = page_surface(width * 3, height * 3)) {
         SDL_Surface* small = SDL_ScaleSurface(large, width, height, SDL_SCALEMODE_LINEAR);
         const bool written = small && SDL_SavePNG(small, path.c_str());
@@ -10158,7 +10170,7 @@ void host_write_top_screen(const std::string& path, int width, int height) {
         SDL_DestroySurface(large);
         if (written) return;
     }
-    write_top_screen(path, width, height);
+    write_main_screen(path, width, height);
 }
 
 // ===========================================================================================
@@ -10352,6 +10364,7 @@ bool host_init() {
         start_online_if_enabled();
         return true;
     }
+    native3d::keep_starts(host_data_path() + std::string(file_stem()) + "-3d-start.txt");
 
     // The window.
     SDL_SetMainReady();
@@ -10667,6 +10680,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     camera_zoom_frame();
     match_ai_frame();
     card_frame();
+    refused_save_tick();
     if (!online_rules()) {  // online: no savestate (NTR_STATE_SAVE / _LOAD)
         if (g_clock.frame == g_auto.save_frame) savestate_request_save(1);
         if (g_clock.frame == g_auto.load_frame) savestate_request_load(1);

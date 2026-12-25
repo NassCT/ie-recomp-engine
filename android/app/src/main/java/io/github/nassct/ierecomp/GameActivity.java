@@ -7,7 +7,6 @@ import android.view.WindowManager;
 
 import org.libsdl.app.SDLActivity;
 
-import java.io.File;
 import java.io.IOException;
 
 /**
@@ -23,24 +22,18 @@ import java.io.IOException;
 public final class GameActivity extends SDLActivity {
     private static final String TAG = "IERecompGame";
     private static final String HOST_LIB_NAME = "ie_recomp_host";
-    private static final String HOST_LIB_FILE = "libie_recomp_host.so";
     private static final String HOST_ENTRY_FUNCTION = "ntr_android_host_main";
 
     private GameLaunchConfig launchConfig;
-    private boolean hostLoaderAvailable;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         try {
             launchConfig = ModuleBridge.fromIntent(this, getIntent());
-            File hostLib = new File(getApplicationInfo().nativeLibraryDir, HOST_LIB_FILE);
-            hostLoaderAvailable = hostLib.isFile();
-            Log.i(TAG, "Starting module " + launchConfig.moduleId
-                    + " (host loader=" + hostLoaderAvailable + ")");
+            Log.i(TAG, "Starting module " + launchConfig.moduleId);
         } catch (IOException | IllegalArgumentException ex) {
             Log.e(TAG, "Refused to start GameActivity: " + ex.getMessage());
             launchConfig = null;
-            hostLoaderAvailable = false;
             super.onCreate(savedInstanceState);
             finish();
             return;
@@ -57,10 +50,7 @@ public final class GameActivity extends SDLActivity {
         if (launchConfig == null) {
             return new String[0];
         }
-        if (hostLoaderAvailable) {
-            return new String[]{"SDL3", HOST_LIB_NAME};
-        }
-        return new String[]{"SDL3"};
+        return new String[]{"SDL3", HOST_LIB_NAME};
     }
 
     @Override
@@ -68,15 +58,15 @@ public final class GameActivity extends SDLActivity {
         if (launchConfig == null) {
             return "";
         }
-        if (hostLoaderAvailable) {
-            return new File(getApplicationInfo().nativeLibraryDir, HOST_LIB_FILE).getAbsolutePath();
-        }
-        return launchConfig.libraryPath;
+        // By name, never through nativeLibraryDir: Android loads the libraries from inside the APK
+        // (extractNativeLibs is false), so that folder is empty on the phone. A game module is
+        // never started directly either: it has no SDL_main, only the host loader can run it.
+        return System.mapLibraryName(HOST_LIB_NAME);
     }
 
     @Override
     protected String getMainFunction() {
-        if (launchConfig != null && hostLoaderAvailable) {
+        if (launchConfig != null) {
             return HOST_ENTRY_FUNCTION;
         }
         return super.getMainFunction();

@@ -13,14 +13,17 @@
   GameActivity and ModuleBridge without touching any Android SDK.
 """
 import hashlib
+import http.server
 import importlib.util
 import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import xml.etree.ElementTree as ET
 import zipfile
@@ -283,7 +286,7 @@ class AndroidManifestAndGradleTest(unittest.TestCase):
         app = root.find("application")
         self.assertIsNotNone(app)
         activities = app.findall("activity")
-        self.assertEqual(len(activities), 2, "Expected exactly LauncherActivity and GameActivity")
+        self.assertEqual(len(activities), 3, "Expected exactly LauncherActivity, GameActivity and ScanActivity")
 
         launcher_activities = []
         game_activities = []
@@ -306,6 +309,9 @@ class AndroidManifestAndGradleTest(unittest.TestCase):
                 self.assertEqual(filters, [], "GameActivity must NOT declare any intent-filter")
                 self.assertFalse(has_launcher)
                 game_activities.append(act)
+            elif name == ".ScanActivity":
+                self.assertEqual(exported, "false", "only the launcher opens the camera")
+                self.assertEqual(filters, [], "ScanActivity must NOT declare any intent-filter")
             else:
                 self.fail(f"Unexpected activity in AndroidManifest.xml: {name}")
 
@@ -324,6 +330,17 @@ class AndroidManifestAndGradleTest(unittest.TestCase):
             "android.permission.MANAGE_EXTERNAL_STORAGE",
         ):
             self.assertNotIn(forbidden_perm, perms, f"Host app must use SAF, never {forbidden_perm}")
+
+    def test_game_activity_always_goes_through_the_host_loader(self):
+        # The libraries stay inside the APK (extractNativeLibs false): nativeLibraryDir is empty on
+        # a phone, so looking for the loader there made the app skip it and start nothing.
+        gradle = (ROOT / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
+        self.assertIn("useLegacyPackaging false", gradle)
+        source = (ROOT / "android" / "app" / "src" / "main" / "java" / "io" / "github" / "nassct" /
+                  "ierecomp" / "GameActivity.java").read_text(encoding="utf-8")
+        self.assertNotIn("getApplicationInfo", source)
+        self.assertIn('return new String[]{"SDL3", HOST_LIB_NAME};', source)
+        self.assertIn("return System.mapLibraryName(HOST_LIB_NAME);", source)
 
     def test_gradle_files_consistent_and_balanced(self):
         android = _android()
@@ -707,6 +724,7 @@ public final class BuildConfig {{
     public static final String SDL3_VERSION = "{android.SDL3_VERSION}";
     public static final int MODULE_ABI_VERSION = {android.MODULE_ABI_VERSION};
     public static final String TARGET_CPU_ABI = "{android.ABI}";
+    public static final String KIT_SHA256 = String.valueOf("");
 }}
 """,
                 "io/github/nassct/ierecomp/R.java": f"""
@@ -717,7 +735,56 @@ public final class R {{
     }}
 }}
 """,
-                "android/os/Bundle.java": "package android.os; public class Bundle {}",
+                "android/os/Build.java": """
+package android.os;
+public class Build {
+    public static final String MANUFACTURER = System.getProperty("x");
+    public static final String MODEL = System.getProperty("x");
+    public static final String[] SUPPORTED_ABIS = new String[0];
+    public static class VERSION {
+        public static final String RELEASE = System.getProperty("x");
+        public static final int SDK_INT = Integer.getInteger("x", 35);
+    }
+}
+""",
+                "android/app/ApplicationExitInfo.java": """
+package android.app;
+import java.io.IOException;
+import java.io.InputStream;
+public final class ApplicationExitInfo {
+    public InputStream getTraceInputStream() throws IOException { return null; }
+}
+""",
+                "android/app/ActivityManager.java": """
+package android.app;
+import java.util.ArrayList;
+import java.util.List;
+public class ActivityManager {
+    public List<ApplicationExitInfo> getHistoricalProcessExitReasons(String pkg, int pid, int max) {
+        return new ArrayList<ApplicationExitInfo>();
+    }
+}
+""",
+                "android/os/Looper.java": """
+                    package android.os;
+                    public final class Looper {
+                        public static Looper getMainLooper() { return new Looper(); }
+                    }
+                """,
+                "android/os/Handler.java": """
+                    package android.os;
+                    public class Handler {
+                        public Handler(Looper looper) {}
+                        public final boolean post(Runnable r) { return true; }
+                    }
+                """,
+                "android/os/Bundle.java": """
+package android.os;
+public class Bundle {
+    public void putString(String key, String value) {}
+    public String getString(String key) { return null; }
+}
+""",
                 "android/net/Uri.java": "package android.net; public class Uri {}",
                 "android/content/ContentResolver.java": """
 package android.content;
@@ -757,6 +824,7 @@ package android.util;
 public final class Log {
     public static int i(String tag, String msg) { return 0; }
     public static int e(String tag, String msg) { return 0; }
+    public static int e(String t, String m, Throwable e) { return 0; }
 }
 """,
                 "android/content/Context.java": """
@@ -765,6 +833,14 @@ import android.content.pm.ApplicationInfo;
 import android.content.res.Resources;
 import java.io.File;
 public class Context {
+    public static final String ACTIVITY_SERVICE = "activity";
+    public static final int RECEIVER_NOT_EXPORTED = 4;
+    public Intent registerReceiver(BroadcastReceiver r, IntentFilter f) { return null; }
+    public Intent registerReceiver(BroadcastReceiver r, IntentFilter f, int flags) { return null; }
+    public void unregisterReceiver(BroadcastReceiver r) {}
+    public Object startForegroundService(Intent i) { return null; }
+    public Object startService(Intent i) { return null; }
+    public Object getSystemService(String name) { return null; }
     public File getFilesDir() { return new File("."); }
     public ApplicationInfo getApplicationInfo() { return new ApplicationInfo(); }
     public ContentResolver getContentResolver() { return new ContentResolver(); }
@@ -792,7 +868,20 @@ public class Intent {
     public boolean getBooleanExtra(String k, boolean d) { return d; }
     public int getIntExtra(String k, int d) { return d; }
     public Uri getData() { return null; }
+    public static final int FLAG_GRANT_READ_URI_PERMISSION = 1;
+    public Intent() {}
+    public Intent setClassName(Context c, String name) { return this; }
+    public Intent setData(Uri u) { return this; }
+    public Intent addFlags(int f) { return this; }
 }
+""",
+                "android/content/BroadcastReceiver.java": """
+package android.content;
+public abstract class BroadcastReceiver { public abstract void onReceive(Context context, Intent intent); }
+""",
+                "android/content/IntentFilter.java": """
+package android.content;
+public class IntentFilter { public IntentFilter(String action) {} }
 """,
                 "android/content/DialogInterface.java": """
 package android.content;
@@ -857,6 +946,7 @@ public interface WindowManager {
 package android.view;
 public class Window {
     public void addFlags(int flags) {}
+    public void clearFlags(int flags) {}
     public void setStatusBarColor(int color) {}
     public void setNavigationBarColor(int color) {}
 }
@@ -989,6 +1079,8 @@ public class Activity extends Context {
     public static final int RESULT_OK = -1;
     protected void onCreate(Bundle savedInstanceState) {}
     protected void onResume() {}
+    protected void onPause() {}
+    protected void onSaveInstanceState(Bundle outState) {}
     protected void onDestroy() {}
     public void onConfigurationChanged(Configuration newConfig) {}
     protected void onActivityResult(int req, int res, Intent data) {}
@@ -996,11 +1088,20 @@ public class Activity extends Context {
     public Intent getIntent() { return null; }
     public Window getWindow() { return new Window(); }
     public void startActivity(Intent i) {}
+    public void requestPermissions(String[] names, int req) {}
     public void startActivityForResult(Intent i, int req) {}
     public void runOnUiThread(Runnable r) { r.run(); }
     public boolean isFinishing() { return false; }
     public boolean isDestroyed() { return false; }
     public void finish() {}
+}
+""",
+                "io/github/nassct/ierecomp/ScanActivity.java": """
+package io.github.nassct.ierecomp;
+public final class ScanActivity extends android.app.Activity {
+    public static final String EXTRA_CODE = "";
+    public static final String EXTRA_PROBLEM = "";
+    public static final String NO_PERMISSION = "";
 }
 """,
                 "org/libsdl/app/SDLActivity.java": """
@@ -1023,13 +1124,70 @@ public class SDLActivity extends Activity {
 
             android_classes = tmp / "android_classes"
             android_classes.mkdir()
-            all_java = sorted(java_root.glob("*.java"))
+            # They need the camera's, ZXing's and the notifications' classes: the app's own build compiles them.
+            apart = ("ScanActivity.java", "PrepareService.java")
+            all_java = sorted(p for p in java_root.glob("*.java") if p.name not in apart)
             comp_all = subprocess.run(
                 ["javac", "--release", "8", "-encoding", "UTF-8", "-Xlint:all,-options", "-Werror",
                  "-d", str(android_classes),
                  *[str(p) for p in stub_paths], *[str(p) for p in all_java]],
                 capture_output=True, text=True)
             self.assertEqual(comp_all.returncode, 0, comp_all.stderr)
+
+    @unittest.skipUnless(shutil.which("openssl"), "openssl not installed")
+    def test_java_receives_a_module_from_the_pc(self):
+        java_root = ROOT / "android" / "app" / "src" / "main" / "java" / "io" / "github" / "nassct" / "ierecomp"
+        module = bytes(i % 251 for i in range(100000))
+
+        heard = []
+
+        class Pc(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                heard.append(self.path)
+                if self.path == "/modules/gone.iemod":
+                    return  # closed without an answer
+                answers = {
+                    "/modules": json.dumps({"modules": [{"file": "ie1.iemod", "title": "Inazuma Eleven",
+                                                         "size": len(module), "engine_version": "0.1.64",
+                                                         "signer": "AB12"}]}).encode(),
+                    "/modules/ie1.iemod": module, "/modules/cut.iemod": module[:5000]}
+                allowed = self.headers.get("X-IE-Recomp-Code") == "00112233445566778899AABBCCDDEEFF"
+                body = answers.get(self.path, b"") if allowed else b""
+                self.send_response(200 if allowed else 403)
+                self.send_header("Content-Length", str(len(body) * (2 if "cut" in self.path else 1)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+                            "-nodes", "-subj", "/CN=IE Recomp", "-days", "2", "-keyout", str(tmp / "key.pem"),
+                            "-out", str(tmp / "cert.pem")], check=True, capture_output=True)
+            der = ssl.PEM_cert_to_DER_cert((tmp / "cert.pem").read_text())
+            comp = subprocess.run(
+                ["javac", "--release", "8", "-encoding", "UTF-8", "-Xlint:all,-options", "-Werror", "-d", str(tmp),
+                 str(java_root / "PcLink.java"), str(java_root / "ModuleManifest.java"),
+                 str(ROOT / "tools" / "tests" / "java" / "AndroidPcLinkTest.java")], capture_output=True, text=True)
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            tls.load_cert_chain(tmp / "cert.pem", tmp / "key.pem")
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pc)
+            server.handle_error = lambda *args: None  # the phone hangs up on a wrong certificate
+            server.socket = tls.wrap_socket(server.socket, server_side=True)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                run = subprocess.run(
+                    ["java", "-cp", str(tmp), "io.github.nassct.ierecomp.AndroidPcLinkTest",
+                     str(server.server_port), hashlib.sha256(der).hexdigest().upper()],
+                    capture_output=True, text=True, timeout=60)
+            finally:
+                server.shutdown()
+                server.server_close()
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("/installed/ie1.iemod", heard)
 
     def test_java_all_nine_ds_games_roundtrip(self):
         """Verifies Java ModuleManifest, ModuleStore and GameLaunchConfig install and launch all

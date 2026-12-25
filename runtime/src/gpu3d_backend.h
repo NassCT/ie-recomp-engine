@@ -50,6 +50,14 @@ struct Gpu3dScene {
     std::vector<Gpu3dTexture> textures;
     std::vector<uint32_t> tri_texture;  // per triangle: index in `textures`, or ~0u
 
+    // Soft shadows on the triangles before `opaque` (corners.comp.hlsl, scene_light.h); 0: none.
+    struct Corners {
+        uint32_t opaque = 0;
+        uint32_t cell = 1, cells_x = 0, cells_y = 0;  // the pixels in the side of a cell, the cells
+        bool w_depth = false;
+        float across[4] = {}, up[4] = {}, away[4] = {}, base[4] = {}, distance[4] = {}, view[4] = {};  // its uniforms
+    } corners;
+
     // A finished picture instead of triangles (a frame loaded from a savestate):
     // colour | alpha << 15 | sprite << 20 per pixel.
     std::vector<uint32_t> pixels;
@@ -94,6 +102,7 @@ int gpu3d_shown_slot();             // the slot of the frame on screen
 uint64_t gpu3d_native_renders();    // frames the processor still drew, at native size, because it needed them
 void gpu3d_set_supersampling(int samples);
 int gpu3d_supersampling();
+int gpu3d_supersampling_drawn();  // at this size: less when the frame would be too large
 // Draws a made-up frame with both renderers and returns the share of pixels that differ (1 when
 // the backend fails): whether this driver can be trusted. Called before the game starts.
 // `seed` 0: that frame; others vary the registers, depth mode, filter, size and polygons (tests).
@@ -107,14 +116,16 @@ struct Gpu3dMeasure {
     int runs = 0;
 };
 // `backend` null: the processor renderer. False when there is no 3D frame or the card fails.
-bool gpu3d_measure(Gpu3dBackend* backend, int scale, int samples, Gpu3dMeasure& out);
+bool gpu3d_measure(Gpu3dBackend* backend, int scale, int samples, Gpu3dMeasure& out, int most_runs = 60);
 size_t gpu3d_shown_polygons();
 // The backend failed after the frame started: the frame on screen is drawn by the processor.
 void gpu3d_backend_failed();
 
-// NTR_GPU_COMPARE: while set, every frame of the backend is also drawn by the processor, and this
+// NTR_GPU_COMPARE: while set, one 3D frame of the backend in g_gpu3d_compare_every is also drawn by the processor, and this
 // gets the processor's picture of a screen (ARGB8888) to compare with the graphics card's.
 using Gpu3dCompare = void (*)(int engine, const std::vector<uint32_t>& picture);
 extern Gpu3dCompare g_gpu3d_compare;
+extern int g_gpu3d_compare_every;
+bool gpu3d_compare_due();  // for the 3D frame on screen
 
 }  // namespace ntr

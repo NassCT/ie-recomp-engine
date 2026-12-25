@@ -1,6 +1,6 @@
 // The single IE Recomp Android host app (roadmap 2.7.e, decision 0010): LauncherActivity (game
 // library picker and .iemod module importer), unexported GameActivity (:game process extending
-// SDLActivity), libSDL3.so and optional libie_recomp_host.so for arm64. Contains NO game code
+// SDLActivity), libSDL3.so and libie_recomp_host.so for arm64. Contains NO game code
 // and NO game data: each player builds game modules (.iemod) on their own PC from their own
 // cartridge and imports them into this single host app.
 plugins {
@@ -11,10 +11,13 @@ def engineVersion = file("../../VERSION").text.trim()
 def parts = engineVersion.tokenize(".").collect { it.toInteger() }
 def sdlVersion = project.findProperty("sdlVersion") ?: "3.4.18"
 def moduleAbiVersion = 1
+// The preparation kit this app takes (tools/phone.py kit), by its SHA-256. Empty: none.
+def kitSha256 = project.findProperty("kitSha256") ?: ""
 
 android {
     namespace "io.github.nassct.ierecomp"
     compileSdk 35
+    buildToolsVersion "35.0.0"
 
     buildFeatures {
         buildConfig true
@@ -28,6 +31,7 @@ android {
         versionName engineVersion
         buildConfigField "String", "ENGINE_VERSION", "\"${engineVersion}\""
         buildConfigField "String", "SDL3_VERSION", "\"${sdlVersion}\""
+        buildConfigField "String", "KIT_SHA256", "\"${kitSha256}\""
         buildConfigField "int", "MODULE_ABI_VERSION", "${moduleAbiVersion}"
         buildConfigField "String", "TARGET_CPU_ABI", "\"arm64-v8a\""
         buildConfigField "String", "HOST_APP_ID", "\"io.github.nassct.ierecomp\""
@@ -63,4 +67,6 @@ android {
 
 dependencies {
     implementation files("libs/SDL3-${sdlVersion}.aar")
+    // Reads the launcher's QR code on the phone itself (Apache-2.0, licenses/ZXing.txt).
+    implementation "com.google.zxing:core:3.5.3"
 }

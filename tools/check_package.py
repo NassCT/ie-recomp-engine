@@ -42,6 +42,7 @@ APK_REQUIRED = (
     "AndroidManifest.xml",
     "classes.dex",
     "lib/arm64-v8a/libSDL3.so",
+    "lib/arm64-v8a/libie_recomp_host.so",
 )
 APK_ALLOWED_IE_LIBS = {"libie_recomp_host.so"}
 

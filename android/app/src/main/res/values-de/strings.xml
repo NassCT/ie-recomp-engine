@@ -49,6 +49,8 @@
     <string name="backup_saves_progress">Sicherung wird exportiert…</string>
     <string name="backup_saves_done">Sicherung exportiert: %1$s</string>
     <string name="backup_saves_empty">Noch keine Spielstände für %1$s zum Sichern vorhanden</string>
+    <string name="export_log_action">Protokoll exportieren (.txt)</string>
+    <string name="export_log_done">Protokoll exportiert. Du kannst es lesen, bevor du es jemandem schickst.</string>
     <string name="clear_resume_action">Schnellfortsetzung löschen</string>
     <string name="clear_resume_confirm_title">Schnellfortsetzung löschen?</string>
     <string name="clear_resume_confirm_message">Das Spiel startet sauber vom Titelbildschirm. Deine Spielstände im Spiel bleiben unberührt.</string>
@@ -69,5 +71,32 @@
     <string name="err_invalid_binary">Die Modulbibliothek ist keine gültige Android-Bibliothek. Erstelle sie auf deinem PC neu.</string>
     <string name="err_storage_io">Der Vorgang im Gerätespeicher konnte nicht abgeschlossen werden. Prüfe den freien Speicherplatz und versuche es erneut.</string>
     <string name="err_backup_failed">Die Sicherung konnte nicht exportiert werden. Wähle einen anderen Speicherort und versuche es erneut.</string>
+    <string name="err_export_log">Das Protokoll konnte nicht exportiert werden. Wähle ein anderes Ziel und versuche es erneut.</string>
     <string name="err_launch_failed">Dieses Spielmodul kann derzeit nicht gestartet werden. Versuche, es erneut von deinem PC zu importieren.</string>
+    <string name="receive_from_pc">Vom PC empfangen (QR-Code)</string>
+    <string name="scan_help">Richte die Kamera auf den QR-Code, den IE Recomp auf deinem PC anzeigt.</string>
+    <string name="pc_connecting">Verbindung zum PC…</string>
+    <string name="pc_receiving">%1$s wird empfangen: %2$d %%. Lass die App geöffnet.</string>
+    <string name="pc_received">Spiel empfangen und installiert.</string>
+    <string name="err_pc_bad_code">Das ist kein Code des IE-Recomp-Launchers, oder deine App ist zu alt.</string>
+    <string name="err_pc_unreachable">Der PC antwortet nicht. Verbinde das Handy mit demselben WLAN wie den PC, erlaube IE Recomp in der Firewall des PCs und zeige einen neuen Code an.</string>
+    <string name="err_pc_refused">Dieser Code wurde schon von einem anderen Handy benutzt. Zeige auf dem PC einen neuen an.</string>
+    <string name="err_pc_lost">Die Verbindung zum PC ist abgebrochen. Lass die App geöffnet, bleib in der Nähe des WLANs und versuche es erneut.</string>
+    <string name="err_pc_version">%1$s ist für Version %2$s der App, du hast %3$s. Aktualisiere die App und den Launcher und versuche es erneut.</string>
+    <string name="err_pc_no_module">Der PC hat kein Spiel für diese Version der App.</string>
+    <string name="err_camera_refused">Ohne Kamera kann der Code nicht gelesen werden. Erlaube sie in den Android-Einstellungen oder importiere die .iemod-Datei.</string>
+    <string name="err_no_camera">Die Kamera ist nicht verfügbar. Importiere stattdessen die .iemod-Datei.</string>
+    <!-- A game prepared on the phone itself, in the notifications. -->
+    <string name="prepare_channel">Spiele vorbereiten</string>
+    <string name="prepare_working">Das Spiel wird vorbereitet. Du kannst dein Handy solange benutzen.</string>
+    <string name="prepare_stop">Stoppen</string>
+    <string name="prepare_ready">Das Spiel ist nach %1$d Min. bereit. Öffne IE Recomp, um zu spielen.</string>
+    <string name="prepare_unknown_cartridge">Diese Datei ist keine Cartridge, die IE Recomp kennt, oder sie wurde verändert.</string>
+    <string name="prepare_no_room">Nicht genug Platz: Gib %1$s MB frei und versuche es erneut. Bereits Erledigtes bleibt erhalten.</string>
+    <string name="prepare_failed">Das Spiel konnte nicht vorbereitet werden. Versuche es erneut: Bereits Erledigtes bleibt erhalten.</string>
+    <string name="prepare_wrong_kit">Dieses Vorbereitungs-Kit passt nicht zu dieser Version der App. Importiere das passende.</string>
+    <string name="prepare_no_kit">Das ist eine Cartridge. Um sie auf dem Handy vorzubereiten, importiere zuerst das Vorbereitungs-Kit.</string>
+    <string name="prepare_started">Vorbereitung gestartet. Verfolge sie in den Benachrichtigungen; du kannst die App verlassen.</string>
+    <string name="kit_installed">Vorbereitungs-Kit installiert. Importiere jetzt deine Cartridge (.nds).</string>
+    <string name="prepare_busy">Ein anderes Spiel wird gerade vorbereitet. Importiere dieses erneut, wenn es fertig ist.</string>
 </resources>

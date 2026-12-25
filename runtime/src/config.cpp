@@ -69,10 +69,10 @@ pip_y = 65
 ; Height of the small screen, in percent of the window's height (10 to 60).
 pip_size = 30
 ; Swap the two screens: the top one large (widescreen, single) or enlarged (hybrid), the
-; bottom one first (stacked, side-by-side), or the bottom one in the main window and the
-; top one in the second window (second_window). The "swap_screens" shortcut switches.
+; bottom one first (stacked, side-by-side), or the top one in the main window and the
+; bottom one in the second window (second_window). The "swap_screens" shortcut switches.
 swap_screens = false
-; Open the bottom screen (or the top one with swap_screens) in a second independent window,
+; Open the top screen (or the bottom one with swap_screens) in a second independent window,
 ; so it can be moved onto another monitor. The main window shows the other screen full size
 ; (and widescreen when widescreen is on, with no small overlay over it). Closing the second
 ; window turns this off and goes back to a single window. Does not apply in the phone layout.
@@ -398,11 +398,11 @@ pip_y = 65
 ; Hauteur du petit écran, en pourcentage de la hauteur de la fenêtre (10 à 60).
 pip_size = 30
 ; Inverser les deux écrans : celui du haut en grand (écran large, single) ou agrandi
-; (hybrid), celui du bas en premier (stacked, side-by-side), ou celui du bas dans la fenêtre
-; principale et celui du haut dans la deuxième fenêtre (second_window). Le raccourci
+; (hybrid), celui du bas en premier (stacked, side-by-side), ou celui du haut dans la fenêtre
+; principale et celui du bas dans la deuxième fenêtre (second_window). Le raccourci
 ; "swap_screens" bascule.
 swap_screens = false
-; Ouvre l'écran du bas (ou celui du haut avec swap_screens) dans une deuxième fenêtre
+; Ouvre l'écran du haut (ou celui du bas avec swap_screens) dans une deuxième fenêtre
 ; indépendante, à poser sur un autre moniteur. La fenêtre principale montre l'autre écran en
 ; grand (et en écran large s'il est activé, sans petit écran par-dessus). Fermer la deuxième
 ; fenêtre revient à une seule fenêtre. Ne s'applique pas dans la disposition phone.

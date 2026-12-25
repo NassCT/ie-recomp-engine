@@ -4,6 +4,7 @@
 - the 3D engine with a stand-in backend: what the game reads stays the processor's, a refused
   frame brings the processor renderer back, savestates load without the backend
   (tools/tests/cpp/gpu3d_backend_test.cpp);
+- the rules by which the graphics card gives the 3D back to the processor (native3d_watch.h);
 - with SDL3 and a Vulkan driver (a software one will do), made-up frames through every register,
   polygon mode, depth mode, filter and size are the same, pixel for pixel, as the processor's.
 """
@@ -46,6 +47,18 @@ class Gpu3dBackendTest(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 
+@unittest.skipUnless(_compiler(), "no C++ compiler")
+class Native3dWatchTest(unittest.TestCase):
+    def test_when_the_card_gives_up(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "native3d_watch_test.exe"
+            build = subprocess.run([_compiler(), "-std=c++20", "-Wall", "-Wextra", "-Werror", "-I", SRC,
+                                    ROOT / "tools" / "tests" / "cpp" / "native3d_watch_test.cpp", "-o", exe], capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            run = subprocess.run([exe], capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+
 # Not on Windows: the runner's pkg-config is a script subprocess cannot start, and SDL3 comes from the kit there.
 @unittest.skipUnless(os.name == "posix" and _compiler() and shutil.which("pkg-config") and
                      subprocess.run(["pkg-config", "--exists", "sdl3"]).returncode == 0, "no SDL3 to build with")
@@ -68,6 +81,10 @@ class Gpu3dPixelsTest(unittest.TestCase):
                 self.skipTest("no Vulkan driver")
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertIn("30 random frames: worst 0.0000 %", run.stdout)
+            # With the soft shadows of scene_light.h, up to a color step (corners.comp.hlsl).
+            run = subprocess.run([exe, "--random", "60", "--soft-corners"], capture_output=True, text=True, timeout=600, env=env)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("60 random frames: worst 0.0000 %", run.stdout)
 
 
 if __name__ == "__main__":

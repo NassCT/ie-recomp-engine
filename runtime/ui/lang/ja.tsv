@@ -8,7 +8,6 @@ Team level %d · %d players	チームレベル %d · %d人
 Paused	一時停止中
 Could not save the screenshot	スクリーンショットを保存できませんでした
 Screenshot: 	スクリーンショット: 
-Screenshots: 	スクリーンショット: 
  (empty)	 (空き)
  [<< rewinding]	 [<< 巻き戻し中]
  [>> fast forward]	 [>> 早送り]
@@ -76,7 +75,7 @@ the .zip is damaged (	.zip が壊れています (
  is damaged in the .zip (CRC)	 は .zip の中で壊れています (CRC)
 Error saving slot 	スロットの保存エラー: 
 Damaged file	壊れたファイル
-From another build of the game or with other mods	別のビルドのゲーム、または別のMODのもの
+From another version of the game	別のバージョンのゲームのもの
 %Y-%m-%d %H:%M:%S	%Y/%m/%d %H:%M:%S
 Could not create 	作成できません: 
 . Put the game in a folder you can write to.	。書き込みできるフォルダーにゲームを置いてください。
@@ -1304,6 +1303,10 @@ ACHIEVEMENTS UNLOCKED	実績を解除
 Camera zoom	カメラズーム
 Pulls the camera back in the towns to show more of the place. 100 is the game's own view. Seen once this menu is closed.	町でカメラを引いて、まわりを広く見せます。100 はゲーム本来の見え方です。このメニューを閉じると反映されます。
 Second window	別ウィンドウ
-Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	下画面を別ウィンドウで開き、ほかのモニターへ移動できます。とじると1つのウィンドウに戻ります。
+Opens the top screen in a separate window you can move to another monitor; closing it goes back to one window.	上画面を別ウィンドウで開き、ほかのモニターへ移動できます。とじると1つのウィンドウに戻ります。
 Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. Unlimited: as many pictures as your PC makes, which works harder. 30 at most: for tools such as Lossless Scaling.	なめらか:3Dは1秒に30回ではなく、画面に合わせて動きます(60、120、144 Hz)。できるだけ多く:PCが作れるだけの画像を表示し、PCの負荷が増えます。最大30:Lossless Scalingなどのツール用です。
 Unlimited	できるだけ多く
+Your save could not be written: the disk may be full. Make room and keep the game open, it tries again by itself.	セーブを書き込めませんでした。ディスクがいっぱいかもしれません。空きを作り、ゲームを開いたままにしてください。自動で再試行します。
+Your save is written now.	セーブを書き込みました。
+Close the game? Your last save could not be written: it will be lost.	ゲームを終了しますか? 最後のセーブは書き込めなかったため、失われます。
+Go back to the title screen? Your last save could not be written: it will be lost.	タイトル画面に戻りますか? 最後のセーブは書き込めなかったため、失われます。

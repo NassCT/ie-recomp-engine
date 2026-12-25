@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 
@@ -12,6 +13,7 @@
 #include "frame_dump.h"
 #include "gpu3d_backend.h"
 #include "gpu3d_native.h"
+#include "native3d_watch.h"
 #include "ntr/common.h"
 #include "runtime.h"
 
@@ -22,10 +24,8 @@ namespace {
 // Pixels of the made-up frame (gpu3d_check_backend) that may differ from the processor's: a few
 // texels fall on the other side of a boundary when a driver divides less precisely.
 constexpr double kMaxCheckDifference = 0.01;
-// A frame costing more than this on the graphics card, this many probes in a row (about one a
-// second or two), is too slow: the game would not stay at 60 frames/s.
-constexpr uint64_t kTooSlowNs = 14'000'000;
-constexpr int kTooSlowProbes = 5;
+
+constexpr int kComparedFrames = 4;  // drawn by the processor to know which of the two is faster
 
 struct State {
     std::unique_ptr<Gpu3dNative> renderer;
@@ -40,11 +40,19 @@ struct State {
         int width = 0, height = 0;
     } wraps[2];
     uint64_t judged_ns = 0;
-    int slow = 0;
+    SlowWatch slow;
+    int samples = 1, most_samples = 4;  // asked for, and what the card keeps up with
+    int lowered_scale = 0;              // the 3D resolution most_samples was lowered at
+    std::string start_file;             // StartRecord; empty: none is kept
+    bool start_open = false;            // written, this start not proved good yet
+    uint64_t start_drawn = 0, start_shown = 0;
 };
 State g;
 
+void forget_starts();
+
 void refuse(const std::string& why) {
+    if (g.start_open) forget_starts();  // the game noticed by itself and goes on
     g.refusal = why;
     NTR_LOG("[3d] renderer = gpu: %s; the processor draws the 3D\n", why.c_str());
 }
@@ -61,18 +69,44 @@ SDL_GPUDevice* device() {
 void compare(int engine, const std::vector<uint32_t>& right);
 void finish_test();
 
+int failed_starts() {
+    if (g.start_file.empty()) return 0;
+    std::ifstream in(fs_path(g.start_file), std::ios::binary);
+    std::string text;
+    std::getline(in, text);
+    return StartRecord::failed(text, NTR_ENGINE_VERSION);
+}
+
+void forget_starts() {
+    g.start_open = false;
+    if (g.start_file.empty()) return;
+    std::error_code ignored;
+    std::filesystem::remove(fs_path(g.start_file), ignored);
+}
+
 void start() {
     g.tried = true;
     g.refusal.clear();
     std::string why;
+    if (!g.forced && !g.start_file.empty() && !g.start_open) {
+        const int failed = failed_starts();
+        if (failed >= StartRecord::kMostFailed) return refuse("the game stopped at its last starts with it");
+        std::ofstream(fs_path(g.start_file), std::ios::binary) << StartRecord::write(NTR_ENGINE_VERSION, failed + 1);
+        g.start_open = true;
+    }
     if (!g.renderer) g.renderer = Gpu3dNative::create(device(), why);
     if (!g.renderer) return refuse(why);
+    g.start_drawn = g.renderer->stats().drawn;
+    g.start_shown = 0;
     const double differ = gpu3d_check_backend(*g.renderer);
     if (differ > kMaxCheckDifference) {
         g.renderer.reset();
         return refuse("this driver does not draw the test frame right (" + std::to_string(differ * 100) + " % differs)");
     }
-    if (const char* on = std::getenv("NTR_GPU_COMPARE"); on && *on == '1') g_gpu3d_compare = compare;
+    if (const char* every = std::getenv("NTR_GPU_COMPARE"); every && std::atoi(every) > 0) {
+        g_gpu3d_compare_every = std::atoi(every);
+        g_gpu3d_compare = compare;
+    }
     gpu3d_set_backend(g.renderer.get());
     if (!gpu3d_backend()) return refuse("it did not take the first frame");
     const char* name = SDL_GetStringProperty(SDL_GetGPUDeviceProperties(device()), SDL_PROP_GPU_DEVICE_NAME_STRING, "");
@@ -80,7 +114,7 @@ void start() {
             *name ? ", " : "", name, differ * 100);
 }
 
-// NTR_GPU_COMPARE=1: every picture against the processor's; the log says how many pixels differ,
+// NTR_GPU_COMPARE=<n>: the pictures of one 3D frame in n against the processor's; the log says how many pixels differ,
 // and the frames that do are kept when NTR_FRAME_DUMP names a folder.
 void compare(int engine, const std::vector<uint32_t>& right) {
     static uint64_t frames = 0, wrong_frames = 0, wrong_pixels = 0, all_pixels = 0;
@@ -121,7 +155,9 @@ void configure(SDL_Renderer* window, const std::string& renderer, const std::str
     const std::string wanted = g.forced ? env : window ? renderer : "software";
     const char* env_samples = std::getenv("NTR_SUPERSAMPLING");
     const int n = std::atoi(env_samples && *env_samples ? env_samples : samples.c_str());  // "off": 0
-    gpu3d_set_supersampling(n);
+    if (n != g.samples || SDL_strcasecmp(wanted.c_str(), "gpu") != 0) g.most_samples = 4;  // chosen again: it is tried again
+    g.samples = n;
+    gpu3d_set_supersampling(std::min(n, g.most_samples));
     if (SDL_strcasecmp(wanted.c_str(), "gpu") == 0) {
         if (!g.tried) start();
     } else {
@@ -129,7 +165,8 @@ void configure(SDL_Renderer* window, const std::string& renderer, const std::str
         gpu3d_set_backend(nullptr);
         g.tried = false;  // chosen again, it is tried again
         g.refusal.clear();
-        g.slow = 0;
+        g.slow.reset();
+        if (window) forget_starts();
     }
 }
 
@@ -146,13 +183,36 @@ void measure_next() {
 void tick() {
     if (g.renderer && !active() && g.tried && g.refusal.empty()) refuse("the graphics card stopped answering");
     if (!active() || g.forced || test_running()) return;
+    if (g.start_open && (++g.start_shown >= StartRecord::kGoodShown || g.renderer->stats().drawn - g.start_drawn >= StartRecord::kGoodDrawn))
+        forget_starts();
+    if (g.most_samples < 4 && gpu3d_scale() < g.lowered_scale) {  // smaller now: what was asked for is tried again
+        g.most_samples = 4;
+        gpu3d_set_supersampling(g.samples);
+    }
     const uint64_t ns = g.renderer->frame_ns();
     if (ns == g.judged_ns) return;  // no new probe
     g.judged_ns = ns;
-    g.slow = ns > kTooSlowNs ? g.slow + 1 : 0;
-    if (g.slow < kTooSlowProbes) return;
+    const int scale = gpu3d_scale(), samples = gpu3d_supersampling_drawn();
+    const uint64_t size = uint64_t(256 + 2 * gpu3d_margin()) * 192 * scale * scale * samples * samples;
+    const SlowWatch::Advice advice = g.slow.probe(ns, samples, size);
+    if (advice == SlowWatch::Advice::Nothing) return;
+    if (advice == SlowWatch::Advice::LessSmoothing) {
+        g.most_samples = samples - 1;
+        g.lowered_scale = scale;
+        gpu3d_set_supersampling(g.most_samples);
+        NTR_LOG("[3d] a frame takes the graphics card %d ms: supersampling x%d instead of x%d\n", int(ns / 1'000'000), samples - 1, samples);
+        return;
+    }
+    Gpu3dMeasure processor;
+    if (!gpu3d_measure(nullptr, scale, 1, processor, kComparedFrames)) return;  // no 3D on the screen any more
+    if (g.slow.card_stays(processor.processor_ms, ns, size)) {
+        NTR_LOG("[3d] a frame takes the graphics card %d ms, and the processor %d: the graphics card keeps the 3D\n", int(ns / 1'000'000),
+                int(processor.processor_ms));
+        return;
+    }
     gpu3d_set_backend(nullptr);
-    refuse("a frame takes the graphics card " + std::to_string(ns / 1000000) + " ms");
+    refuse("a frame takes the graphics card " + std::to_string(ns / 1'000'000) + " ms, the processor " +
+           std::to_string(int(processor.processor_ms)));
 }
 
 // --- the 3D test ---
@@ -169,6 +229,7 @@ struct Test {
     bool was_active = false;  // the graphics card already drew the 3D
     int samples = 1;
     Gpu3dCompare compare = nullptr;
+    int compare_every = 1;
     uint64_t pictures = 0, wrong_pictures = 0, wrong_pixels = 0, pixels = 0, card_ns = 0;
 };
 Test g_test;
@@ -287,8 +348,10 @@ bool test(const std::string& path, const std::string& title) {
     if (own) g.renderer = std::move(own);
     g_test.samples = gpu3d_supersampling();
     g_test.compare = g_gpu3d_compare;
+    g_test.compare_every = g_gpu3d_compare_every;
     gpu3d_set_supersampling(1);
     g_gpu3d_compare = compare_played;
+    g_gpu3d_compare_every = 1;
     gpu3d_set_backend(g.renderer.get());
     g_test.frames_left = kPlayedFrames;
     return saved;
@@ -306,6 +369,7 @@ void finish_test() {
     if (g_test.card_ns) add_line("  the longest frame measured took the graphics card %.2f ms", double(g_test.card_ns) / 1e6);
     if (stopped) add_line("%s", "  the graphics card stopped answering");
     g_gpu3d_compare = g_test.compare;
+    g_gpu3d_compare_every = g_test.compare_every;
     gpu3d_set_supersampling(g_test.samples);
     if (!g_test.was_active) gpu3d_set_backend(nullptr);
     save_test();
@@ -367,7 +431,10 @@ void release() {
     g.renderer.reset();
 }
 
+void keep_starts(const std::string& path) { g.start_file = path; }
+
 void stop() {
+    if (g.start_open && active()) forget_starts();  // closed by the player, not by the driver
     if (gpu3d_backend()) gpu3d_drop_backend();
     release();
     if (g.own_device) SDL_DestroyGPUDevice(g.own_device);

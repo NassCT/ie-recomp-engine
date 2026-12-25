@@ -338,6 +338,11 @@ void test_forget() {
     FakeLink& link = *owned;
     wm_link_set(std::move(owned));
     g_replies[10].clear();
+    wm_send(2, {});
+    next_note(2);
+    std::vector<uint8_t> before;  // the world: the wireless is off
+    StateIo keep(before, false);
+    wm_state(keep);
     std::vector<uint8_t> connect = {2, 0x34, 0x12, 0, 9, 0xBF, 1, 2, 4};
     connect.resize(3 + 6 + 24, 0x55);
     wm_send(0, {kWork, kStatus, 0x02100D00, 0});
@@ -358,6 +363,8 @@ void test_forget() {
     wm_send(8, {});  // a request still waiting for its answer
 
     std::memset(g_ram.data(), 0xFF, g_ram.size());  // the world
+    StateIo world(before, true);
+    wm_state(world);
     arm7_wm_forget();
     g_replies[10].clear();
     link.sent.clear();
@@ -370,6 +377,46 @@ void test_forget() {
     expect(g_replies[10].empty(), "the world gets no answer of the match");
     expect(link.sent.empty(), "nothing is sent for a console that is gone");
     wm_link_set(nullptr);
+}
+
+// A savestate taken while a scan runs, loaded in a game started since: the answer still comes, once,
+// after the time that was left, and the game can stop its search.
+void test_savestate() {
+    g_replies[10].clear();
+    wm_send(0, {0, kStatus, 0x02100000, 0});
+    wm_wait(1);
+    wm_send(10, {0x02103000});
+    vblanks(4);
+    std::vector<uint8_t> saved;
+    StateIo save(saved, false);
+    wm_state(save);
+    const std::vector<uint8_t> ram = g_ram;
+    const int left = wm_wait(60);
+    expect(left > 0, "the scan ends");
+    wm_send(11, {});
+    wm_wait(1);
+    wm_send(2, {});
+    wm_wait(1);
+    vblanks(7);
+
+    for (int time = 0; time < 2; time++) {  // the second time while the first load's answer is under way
+        g_ram = ram;
+        StateIo load(saved, true);
+        wm_state(load);
+        expect(load.ok(), "the wireless is read back");
+        if (time == 0) vblanks(1);
+    }
+    expect(wm_wait(60) == left && rd16(kCmd + 8) == 4, "a loaded search ends when it would have");
+    expect(wm_wait(60) == -1, "it answers once");
+    wm_send(11, {});
+    expect(wm_wait(1) == 1 && state() == 2, "and can be stopped");
+    saved.resize(saved.size() - 1);
+    StateIo cut(saved, true);
+    wm_state(cut);
+    expect(!cut.ok(), "a state cut short is refused");
+    wm_send(2, {});
+    vblanks(60);
+    g_replies[10].clear();
 }
 
 // --- NVRAM and PM -------------------------------------------------------------------------------
@@ -453,6 +500,7 @@ int main() {
     arm7_nvram_init();
     arm7_pm_init();
     test_wm();
+    test_savestate();
     test_link();
     test_forget();
     test_nvram();

@@ -15,8 +15,11 @@ namespace ntr::native3d {
 // [video] supersampling (NTR_SUPERSAMPLING). `window` is null when headless: the renderer then
 // opens a device of its own, only when NTR_RENDERER asks for it (tests).
 void configure(SDL_Renderer* window, const std::string& renderer, const std::string& samples);
-// Called for each frame shown. When the graphics card is too slow, or stopped working, the
-// processor renderer takes over.
+// The small file that counts the starts with the graphics card that ended within seconds: after two
+// the processor draws, until the player chooses the graphics card again. Before configure.
+void keep_starts(const std::string& path);
+// Called for each frame shown. When the graphics card is too slow, supersampling goes down first,
+// then the processor renderer takes over if it is faster; at once when the card stopped working.
 void tick();
 bool active();
 // Why the graphics card is not used although it was asked for; empty when it is, or was not.

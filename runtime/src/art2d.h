@@ -68,5 +68,9 @@ constexpr int kMaxScale = 10;
 namespace ntr {
 void gpu2d_set_redraw(bool on);  // the pictures of the two 2D engines go through it or not (gpu2d.cpp)
 void gpu3d_set_redraw_scenery(bool on);  // and, with it, the textures of the scenery and the models
+// Experiments, off (docs/graphics/SMOOTH-3D.md): rounder models, cleaner textures.
+void gpu3d_set_smooth_models(bool on);
+void gpu3d_set_soft_corners(bool on);  // processor renderer only
+void gpu3d_set_clean_textures(bool on, bool wait);  // wait: the frame waits for them, instead of showing the game's meanwhile
 void gpu3d_set_redraw(bool on);  // the 3D engine's sprites too, when the 3D is above 256x192 (gpu3d.cpp; set by the one above)
 }

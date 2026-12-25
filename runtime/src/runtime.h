@@ -848,6 +848,7 @@ using TaskFrameHook = void (*)(Cpu& c);
 void set_task_frame_hook(TaskFrameHook hook);
 void io_state(StateIo& io);
 void pxi_state(StateIo& io);
+void wm_state(StateIo& io);
 void gpu2d_state(StateIo& io);
 void gpu3d_state(StateIo& io);
 void sound_state(StateIo& io);
@@ -863,6 +864,9 @@ uint64_t card_save_writes();
 // online save signal follows.
 uint64_t card_saves_complete();
 uint64_t card_saves_failed();  // writes of the save file the disk refused
+// The last save is not in the file: the disk refused it. It is tried again every few seconds.
+bool card_save_unwritten();
+void card_retry_save();  // tries it again now if five seconds have passed: card_frame, and the pause menu
 std::string card_save_path();
 // Online with the server holding the game (online_session.cpp): the game's saves stay in memory,
 // counted as before, and no file is written; and the image the server gave.
@@ -893,12 +897,12 @@ extern bool g_savestate_pending;
 
 // Requests from the host (shortcut keys, pause menu), carried out at the next poll.
 constexpr int kStateSlots = 6;
-// A savestate's picture (the top screen, <state>.png) and place (<state>.txt, the Discord
+// A savestate's picture (the screen being played, <state>.png) and place (<state>.txt, the Discord
 // presence's location), written next to it when it is saved. "" when there is none.
 std::string savestate_thumbnail(int slot);
 std::string savestate_place(int slot);
-// Writes the top screen of the last frame as a PNG (savestate pictures).
-void host_write_top_screen(const std::string& path, int width, int height);
+// Writes the screen being played, from the last frame, as a PNG (savestate pictures).
+void host_write_main_screen(const std::string& path, int width, int height);
 // The current location as the Discord presence shows it ("" when unknown).
 std::string discord_place();
 // What the game shows, from the overlay loaded (discord.cpp): 0 unknown, 1 the story, 2 a match,

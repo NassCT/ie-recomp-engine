@@ -108,7 +108,7 @@ class FieldsTest(unittest.TestCase):
     def test_techniques(self):
         cmd = bytearray(ie2_data.COMMAND_SIZE * 2)
         cmd[28], cmd[28 + 8] = 7, 3
-        struct.pack_into("<HH", cmd, 28 + 4, 30, 55)
+        struct.pack_into("<HBB", cmd, 28 + 4, 30, 55, 3)
         struct.pack_into("<HH", cmd, 28 + 0x14, 1, 2)
         strs = bytes(32) + b"Tir \xbapique".ljust(32, b"\0")
         (t,) = ie2_data.techniques(bytes(cmd), strs)
@@ -116,7 +116,7 @@ class FieldsTest(unittest.TestCase):
                              "players": 1})
         ie2_data.apply_techniques(cmd, [{"id": 1, "power": 99, "element": "earth"}])
         (t,) = ie2_data.techniques(bytes(cmd), strs)
-        self.assertEqual((t["tp"], t["power"], t["element"]), (30, 99, "earth"))
+        self.assertEqual((t["tp"], t["power"], t["element"], cmd[28 + 7]), (30, 99, "earth", 3))
         ie2_data.apply_techniques(cmd, [{"id": 1, "players": 2}])  # with anyone: the game's "no condition"
         self.assertEqual((cmd[28 + 0x0A], cmd[28 + 0x0B], cmd[28 + 0x0C]), (1, 0x17, 1))
         self.assertNotIn("partner", ie2_data.techniques(bytes(cmd), strs)[0])

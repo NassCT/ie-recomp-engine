@@ -19,6 +19,7 @@ Server:  python3 drive.py serve EXE WORKDIR SAV [extra env K=V ...]
     poke ADDR HEX         write bytes to memory (hex address, hex bytes: "poke 20fa078 0a00")
     ss N / sl N           save to / load from savestate slot N (1-6; files in NTR_DATA_DIR/savestates;
                           any other N replies "error: no savestate slot N ...")
+    rewind N              hold the rewind for N frames (the game started with NTR_REWIND=1-2, which turns it on)
     f                     current frame
     bot N [idle] [ie1] [ie2en] [new] [star=N]  let ie2_match.Bot play N frames; "idle": menus only, the ball is never played;
                           "ie1": Inazuma Eleven 1 (ie1_match.py reads IE1's memory), "ie2en": IE2's European cartridges,
@@ -206,6 +207,10 @@ class Game:
                 keys, x, y = self.bot(io, self.frame)
                 self.step(keys, x, y)
                 if self.bot.stop: return f"stopped {self.bot.stop} frame {self.frame}"
+        elif c == "rewind":
+            n = int(a[1])
+            self.send(f"rewind {n}")
+            for _ in range(n + 1): self.step()
         elif c == "quit":
             self.send("quit"); return "bye"
         else:

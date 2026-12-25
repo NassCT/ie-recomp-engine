@@ -58,29 +58,20 @@ uint32_t parse_u32(const std::string& text, const std::string& ctx) {
     }
 }
 
-// A cartridge image, read piece by piece: the code is a few MB of an image of 64 to 256 MB,
-// which must not all be in memory on a phone.
+// Pieces of the image.
 class Rom {
 public:
-    explicit Rom(const fs::path& path) : name_(path_utf8(path)), in_(path, std::ios::binary | std::ios::ate) {
-        const std::streamoff end = in_ ? static_cast<std::streamoff>(in_.tellg()) : -1;
-        if (end < 0) fail("cannot read " + name_);
-        size_ = static_cast<uint64_t>(end);
-    }
-    uint64_t size() const { return size_; }
+    explicit Rom(RomFile& file) : file_(file) {}
+    uint64_t size() const { return file_.size(); }
     Bytes read(uint32_t at, uint32_t size) {
-        if (at > size_ || size > size_ - at) fail("region " + hex(at) + " is outside the image");
+        if (at > file_.size() || size > file_.size() - at) fail("region " + hex(at) + " is outside the image");
         Bytes data(size);
-        in_.seekg(static_cast<std::streamoff>(at));
-        in_.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(size));
-        if (!in_) fail("cannot read " + name_);
+        file_.read(at, data.data(), size);
         return data;
     }
 
 private:
-    std::string name_;
-    std::ifstream in_;
-    uint64_t size_ = 0;
+    RomFile& file_;
 };
 
 void write_file(const fs::path& p, const uint8_t* data, size_t size) {
@@ -440,10 +431,14 @@ void retarget_calls(const Variants& v, const std::string& module, uint32_t base,
 
 }  // namespace
 
-void extract_cartridge(const fs::path& rom_path, const fs::path& out, const fs::path& dsprot_path,
-                       const fs::path& variants_path) {
-    Rom rom(rom_path);
-    if (rom.size() < 0x200) fail(path_utf8(rom_path) + " is too small for a DS cartridge");
+void extract_cartridge(const fs::path& rom, const fs::path& out, const fs::path& dsprot, const fs::path& variants) {
+    RomFile file(rom);
+    extract_cartridge(file, out, dsprot, variants);
+}
+
+void extract_cartridge(RomFile& file, const fs::path& out, const fs::path& dsprot_path, const fs::path& variants_path) {
+    Rom rom(file);
+    if (rom.size() < 0x200) fail(file.name() + " is too small for a DS cartridge");
     const Bytes header = rom.read(0, 0x200);
     DsProt dsprot = load_dsprot(dsprot_path);
     const Variants variants = load_variants(variants_path, std::string(header.begin() + 0x0C, header.begin() + 0x10));

@@ -117,6 +117,18 @@ class RandomizerTest(unittest.TestCase):
         self.assertEqual(no_shops["teams"], self.edits["teams"])
         self.assertEqual(no_shops["players"], self.edits["players"])
 
+    def test_shops_that_sell_almost_the_same(self):
+        """Items sold in most shops: every seed still moves some, and no shop sells one twice."""
+        doc = make_doc()
+        doc["items"] = [{"id": i, "name": f"i{i}", "kind": "boots"} for i in range(1, 13)]
+        lists = [(1, 2, 3, 4, 5, 6), (1, 2, 3, 4, 7, 8), (1, 2, 3, 5, 9, 10), (2, 3, 4, 5, 11, 12), (1, 3, 6, 8, 10, 12)]
+        doc["shops"] = [{"id": k, "name": f"S{k}", "items": [{"id": i, "name": ""} for i in ids]} for k, ids in enumerate(lists)]
+        for seed in range(40):
+            edits, _ = rz.randomize(doc, str(seed))
+            sold = [set(e["items"]) for e in edits["shops"]]
+            self.assertEqual([len(s) for s in sold], [6] * len(sold))
+            self.assertTrue(any(set(lists[e["id"]]) != set(e["items"]) for e in edits["shops"]), f"seed {seed}")
+
     def test_techniques_keep_kind_tier_level(self):
         tier = rz.tiers(list(rz.movable_techniques(self.doc).values()))
         moved = 0

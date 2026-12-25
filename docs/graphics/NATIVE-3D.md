@@ -21,6 +21,8 @@ Three compute shaders (`runtime/shaders/gpu3d/`), run through SDL's GPU API (Vul
 | `post` | once per 3D frame | edge marking, anti-aliasing, fog |
 | `compose` | once per shown frame | the 3D between the 2D layers written down line by line (`BigLine`, gpu2d.cpp), blending, windows, HD letters, master brightness, widescreen columns, the 3D mask in alpha |
 
+With the soft shadows of SMOOTH-3D.md (an experiment, off), `raster` runs twice, and `corners` four times in between.
+
 Why compute shaders and not the graphics card's own triangle drawing: a DS pixel depends on what is already there in ways
 fixed blending cannot express (a translucent polygon never covers its own ID, shadows look at the ID and at a mask,
 « equal » depth has a tolerance, anti-aliasing remembers the colour underneath). Emulators that use normal triangles
@@ -49,7 +51,12 @@ menu:
 - the window is not on Vulkan, Direct3D 12 or Metal (`api = d3d11` or `opengl`, an old card);
 - a shader or a buffer is refused;
 - a made-up frame with every kind of polygon, drawn by both at the start, differs in more than 1 % of its pixels;
-- a frame costs the card more than 14 ms five measurements in a row (a software driver, a very old card);
+- a frame costs the card more than 14 ms five measurements in a row (a software driver, a very old card). Supersampling
+  goes down first, one step at a time; without it, the processor draws the same frame four times, and only gets the 3D
+  back when it is faster (at large sizes it often is not, and the card works while the game goes on);
+- the game did not get through its last two starts with the card (a driver that takes it down): `<settings file>-3d-start.txt`
+  counts them and goes away after 300 3D frames or 1,200 shown, or when the game is closed. Choosing « Processor », then « Graphics card »
+  again tries once more, and so does another version of the engine;
 - a call fails while playing (driver reset): the frame on screen is drawn again by the processor and the game goes on.
 
 The automatic 3D resolution and the « the PC does not keep up » notice take the card's time when it is the slower of the two.
@@ -73,8 +80,20 @@ gpu3d_compare --scale 1 --out <folder> *.frame     # both renderers, differing p
 gpu3d_compare --scale 4 --bench 50 *.frame         # what a frame costs, both ways
 ```
 
-`NTR_GPU_COMPARE=1` (with `NTR_RENDERER=gpu`) does the same while the game runs: every picture is drawn by both, the log
+`NTR_GPU_COMPARE=<n>` (with `NTR_RENDERER=gpu`) does the same while the game runs: one 3D frame in n (1: all of them) is drawn by both, the log
 counts what differs and `NTR_FRAME_DUMP` keeps those frames.
+
+## What was compared
+
+2026-12-25, a software graphics card (Mesa's lavapipe), every picture against the processor's: no pixel differs.
+
+- Linux, Vulkan, ×2: the story chapters of `tools/bot/chapters.py` (towns, menus, dialogues, matches).
+- **The Windows build, Direct3D 12**, under Wine (docs/development/DEVELOPMENT.md, « The Windows build on Linux »): 130 random
+  frames at ×2 and ×3, bilinear textures, HD letters and supersampling included, then the French IE2 in 16:9 from a town to
+  the first half of a match, 3 600 pictures.
+
+What it takes from the processor, on three captured frames at ×4: 0.7 to 1.5 ms instead of 6 to 33 ms (four cores). With every
+polygon cut in 16 (507 become 7,992): 9.5 ms instead of 49 ms. The time of a real card is still to be measured.
 
 ## Measuring it on a player's PC
 

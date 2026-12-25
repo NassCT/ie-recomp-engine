@@ -51,7 +51,7 @@ bool g_savestate_loaded = false;
 namespace {
 
 constexpr char kFileMagic[8] = {'I', 'E', '3', 'S', 'T', 'A', 'T', 'E'};
-constexpr uint32_t kFileVersion = 2;  // 2: the image's place in the fiber section
+constexpr uint32_t kFileVersion = 3;  // 2: the image's place in the fiber section; 3: the wireless
 constexpr size_t kFileHeaderBytes = 48;
 constexpr uint64_t kMaxStatePayload = uint64_t(64) << 20;  // 64 MiB
 // Header field offsets.
@@ -157,6 +157,7 @@ void serialize_all(StateIo& io) {
     task_state(io);
     io_state(io);
     pxi_state(io);
+    wm_state(io);
     gpu2d_state(io);
     gpu3d_state(io);
     sound_state(io);
@@ -330,7 +331,7 @@ void save_slot(int slot) {
     g_savestate_message = slot == 0 ? std::string() : slot_message(L("Slot %d saved"), slot);
     // Its picture and place, for the pause menu's cards.
     const std::string file = utf8_string(slot_file(slot));
-    host_write_top_screen(file + ".png", 384, 288);
+    host_write_main_screen(file + ".png", 384, 288);
     if (FILE* f = open_file(fs_path(file + ".txt"), "wb")) {
         const std::string place = discord_place();
         std::fwrite(place.data(), 1, place.size(), f);
@@ -757,7 +758,7 @@ std::string savestate_describe(int slot) {
     switch (read_state_file(slot, saved_at, nullptr)) {
         case SlotStatus::Missing: return "";
         case SlotStatus::Invalid: return L("Damaged file");
-        case SlotStatus::OtherBuild: return L("From another build of the game or with other mods");
+        case SlotStatus::OtherBuild: return L("From another version of the game");
         case SlotStatus::Ok: break;
     }
     const std::time_t when = std::time_t(saved_at);

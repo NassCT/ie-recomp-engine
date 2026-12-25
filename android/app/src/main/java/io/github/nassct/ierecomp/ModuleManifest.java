@@ -408,6 +408,14 @@ public final class ModuleManifest {
         return out;
     }
 
+    /** Reads another small JSON document (the PC's list, {@link PcLink}). */
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> parseJsonObject(String text) {
+        Object parsed = new JsonReader(text).parseDocument();
+        if (!(parsed instanceof Map)) throw new IllegalArgumentException("Not a JSON object");
+        return (Map<String, Object>) parsed;
+    }
+
     /** Minimal RFC 8259 JSON parser without external library dependencies. */
     private static final class JsonReader {
         private final String src;

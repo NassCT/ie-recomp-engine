@@ -150,7 +150,7 @@ def techniques(cmd: bytes, strs: bytes) -> list[dict]:
         label = decode(strs[name * 32:name * 32 + 128]) if name else ""
         if not label:
             continue
-        tp, power = struct.unpack_from("<HH", r, 0x04)
+        tp, power = struct.unpack_from("<HB", r, 0x04)  # 0x07 is another value
         t = {"id": k, "name": label, "type": TYPES.get(r[0], r[0]),
              "tp": tp, "power": power, "element": ELEMENTS.get(r[8], r[8]), "players": 1 + r[0x0A]}
         kind, value = r[0x0B], struct.unpack_from("<H", r, 0x0C)[0]
@@ -591,8 +591,10 @@ def apply_techniques(cmd: bytearray, items: list[dict]):
         if "type" in t:
             cmd[r] = back(TYPES, t["type"], f"technique {t['id']}: type")
         if "tp" in t or "power" in t:
-            tp, power = struct.unpack_from("<HH", cmd, r + 0x04)
-            struct.pack_into("<HH", cmd, r + 0x04, t.get("tp", tp), t.get("power", power))
+            tp, power = struct.unpack_from("<HB", cmd, r + 0x04)
+            if not 0 <= t.get("power", power) <= 255:
+                raise SystemExit(f"error: technique {t['id']}: power is 0 to 255")
+            struct.pack_into("<HB", cmd, r + 0x04, t.get("tp", tp), t.get("power", power))
         if "element" in t:
             cmd[r + 8] = back(ELEMENTS, t["element"], f"technique {t['id']}: element")
         if "players" in t:

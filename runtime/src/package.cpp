@@ -387,6 +387,22 @@ constexpr uint32_t kZipCentralHeader = 0x02014B50;
 constexpr uint32_t kZipLocalHeader = 0x04034B50;
 constexpr uint64_t kZipEndSize = 22, kZipCentralSize = 46, kZipLocalSize = 30;
 
+// The one folder at the top of the zip with a mod.ini or a module.json ("name/"), or "": what sits
+// beside it (a readme, the __MACOSX folder a Mac adds) is not the mod's. The launcher does the same.
+std::string mod_top_folder(const std::vector<ModPackage::Entry>& entries) {
+    std::string found;
+    for (const ModPackage::Entry& e : entries) {
+        const size_t slash = e.path.find('/');
+        if (slash == std::string::npos) continue;
+        const std::string name = to_lower(e.path.substr(slash + 1));
+        const std::string folder = e.path.substr(0, slash + 1);
+        if ((name != "mod.ini" && name != "module.json") || folder == "__MACOSX/" || folder == found) continue;
+        if (!found.empty()) return "";  // several mods
+        found = folder;
+    }
+    return found;
+}
+
 // The folder every file of the zip sits in ("name/"), or "" when there is no such folder.
 std::string common_top_folder(const std::vector<ModPackage::Entry>& entries) {
     std::string shared;
@@ -533,12 +549,13 @@ bool ModPackage::open_zip(const std::string& path, std::string& error) {
     }
 
     // The mod's root: the top of the zip when mod.ini or module.json is there, otherwise the
-    // one folder all files are in (if there is one).
+    // one folder that has it, or that all files are in (if there is one).
     const bool ini_at_top = std::any_of(files.begin(), files.end(), [](const Entry& e) {
         const std::string lower = to_lower(e.path);
         return lower == "mod.ini" || lower == "module.json";
     });
-    const std::string root = ini_at_top ? std::string() : common_top_folder(files);
+    std::string root = ini_at_top ? std::string() : mod_top_folder(files);
+    if (!ini_at_top && root.empty()) root = common_top_folder(files);
     for (Entry& e : files) {
         if (e.path.compare(0, root.size(), root) != 0) continue;
         e.path.erase(0, root.size());

@@ -17,7 +17,7 @@ namespace ntr {
 
 class StateIo;
 
-constexpr uint32_t kFrameFileMagic = 0x31464E44;  // "DNF1"
+constexpr uint32_t kFrameFileMagic = 0x32464E44;  // "DNF2"
 
 // Reads the settings above and starts keeping frames; nothing without them.
 void frame_dump_start();

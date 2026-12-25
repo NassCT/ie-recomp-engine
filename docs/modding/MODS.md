@@ -113,8 +113,9 @@ translation mod made by `tools/ie2_text.py apply --language <language>` also has
 `language = <language>`, and the launcher offers it as a language ([`IE2-TEXT.md`](IE2-TEXT.md)). The name of the folder or of the `.zip`
 identifies the mod and cannot have a comma. Files next to `mod.ini` (a readme, a picture) are ignored.
 
-**A mod as a `.zip`.** The zip has the same content as the folder: `mod.ini` at the root of the zip or inside a
-single folder (what `tools/mod.py pack` makes and what Windows does when it "Compresses" a folder). "Deflate"
+**A mod as a `.zip`.** The zip has the same content as the folder: `mod.ini` at the root of the zip or inside one
+folder (what `tools/mod.py pack` makes and what Windows does when it "Compresses" a folder); what sits beside that
+folder (a readme, the `__MACOSX` folder a Mac adds) is ignored. One mod per zip. "Deflate"
 compression or none; password-protected zips and zip64 (above 4 GB) are not accepted. Compressed files are
 decompressed in memory as soon as the game opens, in the background (tens of megabytes take less than 1 s); a
 folder mod is read straight from disk. To make and test a mod, the folder is handier; to distribute it,

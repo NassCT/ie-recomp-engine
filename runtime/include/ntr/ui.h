@@ -138,6 +138,7 @@ struct SettingsOptions {
     // why (translated), "" when it can.
     bool photo_available = false;
     std::string replay_unavailable;
+    std::function<bool()> save_refused;  // is the last save still missing from the file (the disk refused it)?
     bool match_duels = false;  // on Hard and Expert the rivals choose their duels too (not IE1 Japan)
     // The cartridge's own settings (ntr/game_settings.h), on the General page; a change is told, and shown at once.
     GameSettings game_settings;
@@ -185,7 +186,7 @@ struct StateSlot {
 
 enum class PauseAction { None, Resume, Restart, Quit, SaveState, LoadState, DeleteState, PhotoMode, GoalReplay };
 void pause_open_general();  // the menu opens on the General page, which has the game's own settings
-// Closes the list of choices open in the menu; false when there is none (the key of the menu then closes the menu).
+// Closes the list of choices or the question open in the menu; false when there is none (the key of the menu then closes the menu).
 bool close_list();
 // One frame of the in-game pause menu, settings included, filling the window over the
 // dimmed game. For SaveState, LoadState and DeleteState, `slot` receives the chosen slot (1 is the first).

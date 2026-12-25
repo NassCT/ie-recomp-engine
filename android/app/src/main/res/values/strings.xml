@@ -49,6 +49,8 @@
     <string name="backup_saves_progress">Exporting save backup…</string>
     <string name="backup_saves_done">Save backup exported: %1$s</string>
     <string name="backup_saves_empty">No saves to back up yet for %1$s</string>
+    <string name="export_log_action">Export the log (.txt)</string>
+    <string name="export_log_done">Log exported. You can read it before sending it to anyone.</string>
     <string name="clear_resume_action">Clear quick resume</string>
     <string name="clear_resume_confirm_title">Clear quick resume state?</string>
     <string name="clear_resume_confirm_message">The game will start cleanly from its title screen. Your in-game saves are not touched.</string>
@@ -69,5 +71,32 @@
     <string name="err_invalid_binary">The module library is not a valid Android shared library. Rebuild it on your PC.</string>
     <string name="err_storage_io">Could not complete the operation on device storage. Check free space and try again.</string>
     <string name="err_backup_failed">Could not export the save backup. Choose another destination and try again.</string>
+    <string name="err_export_log">Could not export the log. Choose another destination and try again.</string>
     <string name="err_launch_failed">Cannot start this game module right now. Try re-importing it from your PC.</string>
+    <string name="receive_from_pc">Receive from the PC (QR code)</string>
+    <string name="scan_help">Point the camera at the QR code shown by IE Recomp on your PC.</string>
+    <string name="pc_connecting">Connecting to the PC…</string>
+    <string name="pc_receiving">Receiving %1$s: %2$d %%. Keep the app open.</string>
+    <string name="pc_received">Game received and installed.</string>
+    <string name="err_pc_bad_code">This is not a code of the IE Recomp launcher, or your app is too old.</string>
+    <string name="err_pc_unreachable">The PC does not answer. Put the phone on the same Wi-Fi as the PC, allow IE Recomp in the PC’s firewall, then show a new code.</string>
+    <string name="err_pc_refused">This code was already used by another phone. Show a new one on the PC.</string>
+    <string name="err_pc_lost">The connection to the PC was lost. Keep the app open, stay close to the Wi-Fi and try again.</string>
+    <string name="err_pc_version">%1$s is for version %2$s of the app, and yours is %3$s. Update the app and the launcher, then try again.</string>
+    <string name="err_pc_no_module">The PC has no game to send for this version of the app.</string>
+    <string name="err_camera_refused">Without the camera, the code cannot be read. Allow it in Android’s settings, or import the .iemod file.</string>
+    <string name="err_no_camera">The camera is not available. Import the .iemod file instead.</string>
+    <!-- A game prepared on the phone itself, in the notifications. -->
+    <string name="prepare_channel">Preparing games</string>
+    <string name="prepare_working">Preparing the game. You can use your phone meanwhile.</string>
+    <string name="prepare_stop">Stop</string>
+    <string name="prepare_ready">The game is ready, after %1$d min. Open IE Recomp to play.</string>
+    <string name="prepare_unknown_cartridge">This file is not a cartridge IE Recomp knows, or it was modified.</string>
+    <string name="prepare_no_room">Not enough room: free %1$s MB, then try again. What is done is kept.</string>
+    <string name="prepare_failed">The game could not be prepared. Try again: what is done is kept.</string>
+    <string name="prepare_wrong_kit">This preparation kit is not for this version of the app. Import the one made for it.</string>
+    <string name="prepare_no_kit">This is a cartridge. To prepare it on the phone, first import the preparation kit.</string>
+    <string name="prepare_started">Preparation started. Follow it in the notifications; you can leave the app.</string>
+    <string name="kit_installed">Preparation kit installed. Now import your cartridge (.nds).</string>
+    <string name="prepare_busy">Another game is being prepared. Import this one again once it is done.</string>
 </resources>

@@ -13,7 +13,9 @@
 // Words of a pixel of the raster buffer.
 //   0: depth (24 bits) | alpha << 24 (5 bits) | sprite << 29
 //   1: colour (15 bits) | ID << 16 | kOpaque... << 16 (gpu3d.cpp's flags, 12 bits)
-//   2: colour under the top opaque pixel | its alpha << 15 | coverage << 20
+//   2: colour under the top opaque pixel | its alpha << 15 | coverage << 20 | translucent ID << 25
+// With soft shadows the frame is drawn in two times. For the second one, a word a pixel follows those of the picture:
+//   depth under the top opaque pixel | the ID there << 24
 static const uint kRasterWords = 3;
 
 static const uint kIdMask = 63;

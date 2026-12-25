@@ -362,6 +362,30 @@ void test_dsi13_utf8_paths(const std::string& work_dir) {
     expect(card_save_data().size() == 0x10000 && card_save_data()[0] == 0x42 && card_save_data()[0xFFFF] == 0x99,
            "DS-I13 arm7_card_init loads 64 KiB save from accented+CJK UTF-8 path");
 
+    // A save the disk refuses: the old file stays whole, the game is told, and the same save is written
+    // once the disk takes it again. The refusal here: a file stands where the save's folder was.
+    const fs::path folder = fs_path(utf8_dir + "/refused"), away = fs_path(utf8_dir + "/away");
+    fs::create_directories(folder);
+    const fs::path refused_sav = folder / "game.sav";
+    fs::copy_file(fs_path(utf8_sav), refused_sav);
+    arm7_card_init(utf8_string(refused_sav));
+    fs::rename(folder, away);
+    if (FILE* out = open_file(folder, "wb")) std::fclose(out);
+    g_card_service(12, false);  // the chip's "erase all": a write of the whole save
+    card_flush();
+    expect(card_save_unwritten() && card_saves_failed() >= 2, "a refused save is known, and tried again at exit");
+    fs::remove(folder);
+    fs::rename(away, folder);
+    const auto first_byte = [&refused_sav] {
+        FILE* in = open_file(refused_sav, "rb");
+        const int byte = in ? std::fgetc(in) : -1;
+        if (in) std::fclose(in);
+        return byte;
+    };
+    expect(first_byte() == 0x42, "a refused save leaves the old one whole");
+    card_flush();
+    expect(!card_save_unwritten() && first_byte() == 0xFF, "a refused save is written once the disk takes it");
+
     // Exercise config_save + config_load on a UTF-8 accented+CJK .ini path.
     const std::string utf8_ini = utf8_dir + "/réglages_設定.ini";
     Config cfg;

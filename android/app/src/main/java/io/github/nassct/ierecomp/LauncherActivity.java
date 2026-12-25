@@ -2,31 +2,40 @@ package io.github.nassct.ierecomp;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -44,6 +53,9 @@ public final class LauncherActivity extends Activity {
     private static final String TAG = "IERecompLauncher";
     private static final int REQUEST_IMPORT_MODULE = 1001;
     private static final int REQUEST_BACKUP_SAVES = 1002;
+    private static final int REQUEST_EXPORT_LOG = 1003;
+    private static final int REQUEST_SCAN = 1004;
+    private static final int REQUEST_NOTIFICATIONS = 1005;
 
     // IE Recomp "verre bleu marine" palette aligned with the desktop launcher.
     private static final int COLOR_BG_TOP = Color.parseColor("#0B1838");
@@ -70,12 +82,37 @@ public final class LauncherActivity extends Activity {
     private static final int COLOR_ERR_TEXT = Color.parseColor("#FFE0E3");
     private static final int COLOR_INFO_FILL = Color.parseColor("#11284F");
 
-    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
+    /** What to show when a task ends, on the screen of that moment. */
+    private interface Outcome {
+        void show(LauncherActivity screen);
+    }
+
+    // The tasks belong to the process, not to one screen: receiving a game lasts minutes, and
+    // Android may replace the screen meanwhile (Back, a new text size). One task at a time, so
+    // that nobody touches the folders of an install under way. Below: main thread only.
+    private static final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
+    private static final Handler mainThread = new Handler(Looper.getMainLooper());
+    private static LauncherActivity screen;
+    private static boolean operationBusy;
+    private static boolean receiving;
+    private static boolean cleaned;
+    private static CharSequence progressText;
+    private static Outcome waitingOutcome;
+
+    private final BroadcastReceiver prepareEnded = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            takePreparedGames();
+        }
+    };
+
     private ModuleStore store;
     private LinearLayout rootLayout;
     private LinearLayout headerBar;
     private LinearLayout brandBlock;
     private TextView countBadgeView;
+    private LinearLayout actionsBlock;
+    private Button receiveButton;
     private Button importButton;
     private LinearLayout statusBanner;
     private TextView statusView;
@@ -86,19 +123,40 @@ public final class LauncherActivity extends Activity {
     private int insetTop;
     private int insetRight;
     private int insetBottom;
-    private boolean operationBusy;
     private String pendingBackupModuleId;
+    private String pendingLogModuleId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            pendingBackupModuleId = savedInstanceState.getString("pendingBackup");
+            pendingLogModuleId = savedInstanceState.getString("pendingLog");
+        }
         store = ModuleBridge.openStore(this);
         applySystemBarColors();
         setContentView(buildContentView());
+        screen = this;
+        setBusy(operationBusy);
+        if (operationBusy && progressText != null) showStatusBanner(progressText, false, false);
+        keepScreenOn(receiving);
+        if (waitingOutcome != null) {
+            final Outcome outcome = waitingOutcome;
+            waitingOutcome = null;
+            mainThread.post(new Runnable() {
+                @Override
+                public void run() {
+                    end(outcome);
+                }
+            });
+        }
+        if (cleaned) return;
+        cleaned = true;
         ioExecutor.execute(new Runnable() {
             @Override
             public void run() {
                 int cleaned = store.cleanupOrphanedTempDirs();
+                ModuleBridge.openKit(LauncherActivity.this).removeOthers();
                 if (cleaned > 0) {
                     Log.i(TAG, "Cleaned up " + cleaned + " stale temporary module directories");
                 }
@@ -106,10 +164,31 @@ public final class LauncherActivity extends Activity {
         });
     }
 
+    /** The document picker may outlive this activity (little memory, a new text size). */
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString("pendingBackup", pendingBackupModuleId);
+        outState.putString("pendingLog", pendingLogModuleId);
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         refreshLibrary();
+        IntentFilter ended = new IntentFilter(PhonePreparer.ACTION_ENDED);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(prepareEnded, ended, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(prepareEnded, ended);
+        }
+        takePreparedGames();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        unregisterReceiver(prepareEnded);
     }
 
     @Override
@@ -122,7 +201,7 @@ public final class LauncherActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        ioExecutor.shutdownNow();
+        if (screen == this) screen = null;
     }
 
     private void applySystemBarColors() {
@@ -208,24 +287,33 @@ public final class LauncherActivity extends Activity {
         brandBlock.addView(subRow);
         headerBar.addView(brandBlock);
 
-        importButton = new Button(this);
-        importButton.setText(R.string.import_module);
+        actionsBlock = new LinearLayout(this);
+        receiveButton = buildDialogActionButton(
+                getString(R.string.receive_from_pc),
+                COLOR_INFO_FILL,
+                COLOR_CYAN,
+                COLOR_INK,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        openScanner();
+                    }
+                });
+        actionsBlock.addView(receiveButton);
+        importButton = buildDialogActionButton(
+                getString(R.string.import_module),
+                COLOR_BTN_SECONDARY_FILL,
+                COLOR_BTN_SECONDARY_BORDER,
+                COLOR_INK,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        openModulePicker();
+                    }
+                });
         importButton.setContentDescription(getString(R.string.import_module_cd));
-        importButton.setTextColor(COLOR_INK);
-        importButton.setTextSize(14f);
-        importButton.setTypeface(Typeface.DEFAULT_BOLD);
-        importButton.setAllCaps(false);
-        importButton.setMinimumHeight(dp(48));
-        importButton.setFocusable(true);
-        importButton.setPadding(dp(18), dp(10), dp(18), dp(10));
-        importButton.setBackground(makeRoundedDrawable(COLOR_INFO_FILL, COLOR_CYAN, dp(10), dp(1)));
-        importButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                openModulePicker();
-            }
-        });
-        headerBar.addView(importButton);
+        actionsBlock.addView(importButton);
+        headerBar.addView(actionsBlock);
         rootLayout.addView(headerBar);
         updateHeaderOrientation(getResources().getConfiguration());
 
@@ -293,7 +381,7 @@ public final class LauncherActivity extends Activity {
     }
 
     private void updateHeaderOrientation(Configuration cfg) {
-        if (headerBar == null || brandBlock == null || importButton == null) return;
+        if (headerBar == null || brandBlock == null || actionsBlock == null) return;
         boolean landscape = isWideLandscape(cfg);
         headerBar.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         LinearLayout.LayoutParams brandLp = landscape
@@ -310,7 +398,9 @@ public final class LauncherActivity extends Activity {
         } else {
             btnLp.setMargins(0, dp(14), 0, 0);
         }
-        importButton.setLayoutParams(btnLp);
+        actionsBlock.setLayoutParams(btnLp);
+        // Side by side would cut the longer languages: one above the other, held either way.
+        actionsBlock.setOrientation(LinearLayout.VERTICAL);
     }
 
     private void showStatusBanner(CharSequence message, boolean isError, boolean dismissible) {
@@ -334,11 +424,51 @@ public final class LauncherActivity extends Activity {
         operationBusy = busy;
         if (importButton != null) {
             importButton.setEnabled(!busy);
+            receiveButton.setEnabled(!busy);
         }
     }
 
-    private boolean isActivityAlive() {
-        return !isFinishing() && !isDestroyed();
+    /** Ends the task, from any thread: shown now, or by the next screen when there is none. */
+    private static void finishTask(final Outcome outcome) {
+        mainThread.post(new Runnable() {
+            @Override
+            public void run() {
+                operationBusy = false;
+                receiving = false;
+                progressText = null;
+                end(outcome);
+            }
+        });
+    }
+
+    private static void end(Outcome outcome) {
+        if (screen == null || screen.isFinishing()) {
+            waitingOutcome = outcome;
+            return;
+        }
+        screen.setBusy(false);
+        screen.keepScreenOn(false);
+        outcome.show(screen);
+    }
+
+    /** The task's progress, from any thread. */
+    private static void tellProgress(final CharSequence text) {
+        mainThread.post(new Runnable() {
+            @Override
+            public void run() {
+                if (!operationBusy) return;
+                progressText = text;
+                if (screen != null) screen.showStatusBanner(text, false, false);
+            }
+        });
+    }
+
+    private void startTask(CharSequence progress, Runnable task) {
+        waitingOutcome = null;
+        setBusy(true);
+        progressText = progress;
+        if (progress != null) showStatusBanner(progress, false, false);
+        ioExecutor.execute(task);
     }
 
     private void openModulePicker() {
@@ -347,6 +477,144 @@ public final class LauncherActivity extends Activity {
         pick.addCategory(Intent.CATEGORY_OPENABLE);
         pick.setType("*/*");
         startActivityForResult(pick, REQUEST_IMPORT_MODULE);
+    }
+
+    private void openScanner() {
+        if (operationBusy) return;
+        hideStatusBanner();
+        startActivityForResult(new Intent(this, ScanActivity.class), REQUEST_SCAN);
+    }
+
+    /**
+     * Every module the PC offers, checked and installed as an imported file would be. The first PC
+     * is trusted, since the player scanned the code on its screen; a second one is asked about.
+     */
+    private void receiveFromPc(final String code, final boolean trustNewPc) {
+        receiving = true;
+        keepScreenOn(true); // a sleeping phone may cut its Wi-Fi
+        startTask(getString(R.string.pc_connecting), new Runnable() {
+            @Override
+            public void run() {
+                String problem = null;
+                int installed = 0;
+                try {
+                    PcLink pc = PcLink.parse(code);
+                    List<PcLink.Item> items = pc.list();
+                    Set<String> known = store.getTrustedSigners();
+                    for (PcLink.Item item : items) {
+                        if (!trustNewPc && !known.isEmpty() && !known.contains(item.signer)) {
+                            askAboutPc(code, item.signer);
+                            return;
+                        }
+                    }
+                    for (PcLink.Item item : items) {
+                        // Refused before a long download, not after.
+                        if (!ModuleBridge.ENGINE_VERSION.equals(item.engineVersion)) {
+                            problem = getString(R.string.err_pc_version, titleOf(item), item.engineVersion,
+                                    ModuleBridge.ENGINE_VERSION);
+                            continue;
+                        }
+                        try {
+                            receive(pc, item);
+                            installed++;
+                        } catch (PcLink.LostException | PcLink.RefusedException ex) {
+                            throw ex; // no use asking for the next one
+                        } catch (Exception ex) {
+                            Log.e(TAG, "Module " + item.file + " not installed: " + ex);
+                            problem = localizeTransferError(ex);
+                        }
+                    }
+                } catch (Exception ex) {
+                    Log.e(TAG, "Transfer from the PC stopped: " + ex);
+                    problem = localizeTransferError(ex);
+                }
+                final String shown = problem;
+                final int count = installed;
+                finishTask(new Outcome() {
+                    @Override
+                    public void show(LauncherActivity at) {
+                        if (shown != null) {
+                            at.showStatusBanner(shown, true, true);
+                        } else {
+                            at.hideStatusBanner();
+                            Toast.makeText(at, at.getString(count == 0
+                                    ? R.string.err_pc_no_module : R.string.pc_received), Toast.LENGTH_LONG).show();
+                        }
+                        at.refreshLibrary();
+                    }
+                });
+            }
+        });
+    }
+
+    private static String titleOf(PcLink.Item item) {
+        GameCatalog.Entry known = GameCatalog.lookup(item.gameCode);
+        return known != null ? known.originalTitle : item.title;
+    }
+
+    private void receive(PcLink pc, PcLink.Item item) throws IOException {
+        // Agreed to, or the first PC. The module itself must then name that same key.
+        if (!item.signer.isEmpty()) store.trustSigner(item.signer);
+        try (InputStream in = pc.download(item, new PercentBanner(titleOf(item)))) {
+            store.installFromZip(in, false);
+        }
+        Log.i(TAG, "Received module " + item.file);
+        try {
+            pc.installed(item);
+        } catch (IOException ex) {
+            Log.i(TAG, "The PC was not told: " + ex.getMessage()); // the game is here all the same
+        }
+    }
+
+    private static void askAboutPc(final String code, final String signer) {
+        finishTask(new Outcome() {
+            @Override
+            public void show(final LauncherActivity at) {
+                at.hideStatusBanner();
+                at.promptTrustSigner(signer, new Runnable() {
+                    @Override
+                    public void run() {
+                        at.receiveFromPc(code, true);
+                    }
+                });
+            }
+        });
+    }
+
+    private void keepScreenOn(boolean on) {
+        Window window = getWindow();
+        if (window == null) return;
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    /** "Inazuma Eleven: 42 %" while a module arrives, one change per percent. */
+    private final class PercentBanner implements PcLink.Progress {
+        private final String title;
+        private int shown = -1;
+
+        PercentBanner(String title) {
+            this.title = title;
+        }
+
+        @Override
+        public void at(long received, long size) {
+            // The archive's own directory comes last and is not read: the check starts before it.
+            int percent = size - received < 64 * 1024 ? 100 : (int) (received * 100 / size);
+            if (percent == shown) return;
+            shown = percent;
+            tellProgress(percent < 100
+                    ? getString(R.string.pc_receiving, title, percent)
+                    : getString(R.string.installing_module));
+        }
+    }
+
+    private String localizeTransferError(Exception ex) {
+        if (ex instanceof PcLink.BadCodeException) return getString(R.string.err_pc_bad_code);
+        if (ex instanceof PcLink.RefusedException) return getString(R.string.err_pc_refused);
+        if (ex instanceof PcLink.UnreachableException) return getString(R.string.err_pc_unreachable);
+        if (ex instanceof PcLink.LostException) return getString(R.string.err_pc_lost);
+        return localizeModuleError(ex);
     }
 
     private void openBackupSavePicker(ModuleStore.InstalledModule mod) {
@@ -372,6 +640,18 @@ public final class LauncherActivity extends Activity {
         if (resultCode != RESULT_OK || data == null) {
             if (requestCode == REQUEST_BACKUP_SAVES) {
                 pendingBackupModuleId = null;
+            } else if (requestCode == REQUEST_EXPORT_LOG) {
+                pendingLogModuleId = null;
+            }
+            return;
+        }
+        if (requestCode == REQUEST_SCAN) {
+            String problem = data.getStringExtra(ScanActivity.EXTRA_PROBLEM);
+            if (problem == null) {
+                receiveFromPc(data.getStringExtra(ScanActivity.EXTRA_CODE), false);
+            } else {
+                showStatusBanner(getString(ScanActivity.NO_PERMISSION.equals(problem)
+                        ? R.string.err_camera_refused : R.string.err_no_camera), true, true);
             }
             return;
         }
@@ -385,15 +665,123 @@ public final class LauncherActivity extends Activity {
             if (targetModuleId != null) {
                 exportBackupToUri(targetModuleId, uri);
             }
+        } else if (requestCode == REQUEST_EXPORT_LOG) {
+            String targetModuleId = pendingLogModuleId;
+            pendingLogModuleId = null;
+            if (targetModuleId != null) {
+                exportLogToUri(targetModuleId, uri);
+            }
         }
     }
 
-    private void importModuleFromUri(final Uri uri, final boolean trustNewSigner) {
-        setBusy(true);
-        showStatusBanner(getString(R.string.installing_module), false, false);
-        ioExecutor.execute(new Runnable() {
+    private void openLogPicker(ModuleStore.InstalledModule mod) {
+        if (operationBusy) return;
+        pendingLogModuleId = mod.manifest.moduleId;
+        Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        create.addCategory(Intent.CATEGORY_OPENABLE);
+        create.setType("text/plain");
+        create.putExtra(Intent.EXTRA_TITLE, DiagnosticReport.fileName(mod.manifest.moduleId));
+        startActivityForResult(create, REQUEST_EXPORT_LOG);
+    }
+
+    private void exportLogToUri(String moduleId, final Uri destination) {
+        final ModuleStore.InstalledModule mod = findInstalled(moduleId);
+        if (mod == null) return;
+        startTask(null, new Runnable() {
             @Override
             public void run() {
+                boolean written = false;
+                try (OutputStream out = getContentResolver().openOutputStream(destination)) {
+                    if (out == null) {
+                        throw new IOException("Cannot open the log's destination");
+                    }
+                    DiagnosticReport.write(LauncherActivity.this, mod.manifest, mod.dataDir, out);
+                    written = true;
+                } catch (Exception ex) {
+                    Log.e(TAG, "Log export failed: " + ex.getMessage());
+                }
+                final int message = written ? R.string.export_log_done : R.string.err_export_log;
+                finishTask(new Outcome() {
+                    @Override
+                    public void show(LauncherActivity at) {
+                        Toast.makeText(at, at.getString(message), Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        });
+    }
+
+    /**
+     * The same button takes a cartridge, to prepare here, and the kit it needs (PrepareKit), in an
+     * app built for one. False: neither, so a module. Not on the main thread.
+     */
+    private boolean importForPreparing(final Uri uri) {
+        if (BuildConfig.KIT_SHA256.isEmpty()) return false;
+        PrepareKit kit = ModuleBridge.openKit(this);
+        try {
+            byte[] head;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in == null) return false;
+                head = PrepareKit.readHead(in);
+            }
+            PrepareKit.Kind kind = PrepareKit.kindOf(head);
+            if (kind == PrepareKit.Kind.OTHER) return false;
+            if (kind == PrepareKit.Kind.KIT) {
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new IOException("Cannot open selected document");
+                    kit.install(in);
+                }
+                finishTask(new Outcome() {
+                    @Override
+                    public void show(LauncherActivity at) {
+                        at.showStatusBanner(at.getString(R.string.kit_installed), false, true);
+                    }
+                });
+                return true;
+            }
+            final String game = kit.gameOf(head);
+            final int problem = game != null ? 0
+                    : kit.isInstalled() ? R.string.prepare_unknown_cartridge : R.string.prepare_no_kit;
+            finishTask(new Outcome() {
+                @Override
+                public void show(LauncherActivity at) {
+                    if (problem != 0) {
+                        at.showStatusBanner(at.getString(problem), true, true);
+                        return;
+                    }
+                    // Without the permission the work is done all the same, only not shown.
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        at.requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQUEST_NOTIFICATIONS);
+                    }
+                    try {
+                        ModuleBridge.startPreparing(at, game, uri);
+                    } catch (RuntimeException ex) {
+                        // The player left meanwhile, or the picker's permission is gone.
+                        Log.e(TAG, "Cannot start the preparation", ex);
+                        at.showStatusBanner(at.getString(R.string.prepare_failed), true, true);
+                        return;
+                    }
+                    at.showStatusBanner(at.getString(R.string.prepare_started), false, true);
+                }
+            });
+        } catch (IOException | RuntimeException ex) {
+            Log.e(TAG, "Kit or cartridge refused", ex);
+            final String friendly = localizeModuleError(ex);
+            finishTask(new Outcome() {
+                @Override
+                public void show(LauncherActivity at) {
+                    at.showStatusBanner(friendly, true, true);
+                }
+            });
+        }
+        return true;
+    }
+
+    private void importModuleFromUri(final Uri uri, final boolean trustNewSigner) {
+        startTask(getString(R.string.installing_module), new Runnable() {
+            @Override
+            public void run() {
+                if (importForPreparing(uri)) return;
                 try (InputStream in = getContentResolver().openInputStream(uri)) {
                     if (in == null) {
                         throw new IOException("Cannot open selected document");
@@ -401,38 +789,37 @@ public final class LauncherActivity extends Activity {
                     final ModuleStore.InstalledModule installed = store.installFromZip(in, trustNewSigner);
                     final String title = GameCatalog.originalTitle(installed.manifest);
                     Log.i(TAG, "Installed module " + installed.manifest.moduleId);
-                    runOnUiThread(new Runnable() {
+                    finishTask(new Outcome() {
                         @Override
-                        public void run() {
-                            if (!isActivityAlive()) return;
-                            setBusy(false);
-                            hideStatusBanner();
+                        public void show(LauncherActivity at) {
+                            at.hideStatusBanner();
                             Toast.makeText(
-                                    LauncherActivity.this,
-                                    getString(R.string.module_installed, title),
+                                    at,
+                                    at.getString(R.string.module_installed, title),
                                     Toast.LENGTH_LONG).show();
-                            refreshLibrary();
+                            at.refreshLibrary();
                         }
                     });
                 } catch (final ModuleStore.UntrustedSignerException untrusted) {
-                    runOnUiThread(new Runnable() {
+                    finishTask(new Outcome() {
                         @Override
-                        public void run() {
-                            if (!isActivityAlive()) return;
-                            setBusy(false);
-                            hideStatusBanner();
-                            promptTrustSigner(uri, untrusted.fingerprint);
+                        public void show(final LauncherActivity at) {
+                            at.hideStatusBanner();
+                            at.promptTrustSigner(untrusted.fingerprint, new Runnable() {
+                                @Override
+                                public void run() {
+                                    at.importModuleFromUri(uri, true);
+                                }
+                            });
                         }
                     });
                 } catch (final Exception ex) {
                     Log.e(TAG, "Module import rejected: " + ex.getMessage());
                     final String friendly = localizeModuleError(ex);
-                    runOnUiThread(new Runnable() {
+                    finishTask(new Outcome() {
                         @Override
-                        public void run() {
-                            if (!isActivityAlive()) return;
-                            setBusy(false);
-                            showStatusBanner(friendly, true, true);
+                        public void show(LauncherActivity at) {
+                            at.showStatusBanner(friendly, true, true);
                         }
                     });
                 }
@@ -445,9 +832,7 @@ public final class LauncherActivity extends Activity {
         if (target == null) return;
         final ModuleStore.InstalledModule mod = target;
         final String title = GameCatalog.originalTitle(mod.manifest);
-        setBusy(true);
-        showStatusBanner(getString(R.string.backup_saves_progress), false, false);
-        ioExecutor.execute(new Runnable() {
+        startTask(getString(R.string.backup_saves_progress), new Runnable() {
             @Override
             public void run() {
                 try (OutputStream out = getContentResolver().openOutputStream(destination)) {
@@ -458,26 +843,22 @@ public final class LauncherActivity extends Activity {
                             SaveBackupManager.exportBackupZip(mod.dataDir, mod.manifest, out);
                     Log.i(TAG, "Exported save backup for " + moduleId
                             + " (" + summary.saveFileCount + " files)");
-                    runOnUiThread(new Runnable() {
+                    finishTask(new Outcome() {
                         @Override
-                        public void run() {
-                            if (!isActivityAlive()) return;
-                            setBusy(false);
-                            hideStatusBanner();
+                        public void show(LauncherActivity at) {
+                            at.hideStatusBanner();
                             Toast.makeText(
-                                    LauncherActivity.this,
-                                    getString(R.string.backup_saves_done, title),
+                                    at,
+                                    at.getString(R.string.backup_saves_done, title),
                                     Toast.LENGTH_LONG).show();
                         }
                     });
                 } catch (final Exception ex) {
                     Log.e(TAG, "Save backup export rejected for " + moduleId + ": " + ex.getMessage());
-                    runOnUiThread(new Runnable() {
+                    finishTask(new Outcome() {
                         @Override
-                        public void run() {
-                            if (!isActivityAlive()) return;
-                            setBusy(false);
-                            showStatusBanner(getString(R.string.err_backup_failed), true, true);
+                        public void show(LauncherActivity at) {
+                            at.showStatusBanner(at.getString(R.string.err_backup_failed), true, true);
                         }
                     });
                 }
@@ -494,19 +875,52 @@ public final class LauncherActivity extends Activity {
         return null;
     }
 
-    private void promptTrustSigner(final Uri uri, final String fingerprint) {
-        String readable = GameCatalog.formatFingerprintReadable(fingerprint);
+    private void promptTrustSigner(String fingerprint, final Runnable agreed) {
+        String readable = fingerprint.isEmpty() ? "?" : GameCatalog.formatFingerprintReadable(fingerprint);
         new AlertDialog.Builder(this)
                 .setTitle(R.string.trust_signer_title)
                 .setMessage(getString(R.string.trust_signer_message, readable))
                 .setPositiveButton(R.string.trust_action, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
-                        importModuleFromUri(uri, true);
+                        agreed.run();
                     }
                 })
                 .setNegativeButton(R.string.cancel_action, null)
                 .show();
+    }
+
+    /** Installs the games that PrepareService has made, since the app was last on the screen or now. */
+    private void takePreparedGames() {
+        ioExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                boolean taken = false;
+                Exception problem = null;
+                for (File module : ModuleBridge.openPreparer(LauncherActivity.this).readyModules()) {
+                    try {
+                        store.installPrepared(module);
+                        taken = true;
+                    } catch (IOException | RuntimeException e) {
+                        Log.e(TAG, "Cannot install the prepared game " + module, e);
+                        problem = e;
+                        // A full disk may pass; anything else would fail again each time.
+                        if (ModuleError.classify(e).code != ModuleError.Code.STORAGE_IO) store.discardPrepared(module);
+                    }
+                }
+                if (!taken && problem == null) return;
+                final Exception shown = problem;
+                mainThread.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (screen == null) return;
+                        screen.refreshLibrary();
+                        if (shown == null && !operationBusy) screen.hideStatusBanner();  // "started"
+                        if (shown != null) screen.showStatusBanner(screen.localizeModuleError(shown), true, true);
+                    }
+                });
+            }
+        });
     }
 
     private void refreshLibrary() {
@@ -812,6 +1226,19 @@ public final class LauncherActivity extends Activity {
                     public void run() {
                         dialog.dismiss();
                         openBackupSavePicker(mod);
+                    }
+                }));
+
+        content.addView(buildDialogActionButton(
+                getString(R.string.export_log_action),
+                COLOR_BTN_SECONDARY_FILL,
+                COLOR_BTN_SECONDARY_BORDER,
+                COLOR_INK,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        dialog.dismiss();
+                        openLogPicker(mod);
                     }
                 }));
 

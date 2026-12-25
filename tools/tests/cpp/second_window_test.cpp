@@ -22,12 +22,12 @@ bool near(float a, float b, float eps = 0.01f) { return std::fabs(a - b) <= eps;
 #define CHECK(cond) expect((cond), #cond, __LINE__)
 
 void test_screen_assignment() {
-    // Default: top screen (0) in primary window, bottom screen (1) in second window.
-    CHECK(primary_screen(false) == 0);
-    CHECK(secondary_screen(false) == 1);
-    // Swapped: bottom screen (1) in primary window, top screen (0) in second window.
-    CHECK(primary_screen(true) == 1);
-    CHECK(secondary_screen(true) == 0);
+    // Default: bottom screen (1) in primary window, top screen (0) in second window.
+    CHECK(primary_screen(false) == 1);
+    CHECK(secondary_screen(false) == 0);
+    // Swapped: top screen (0) in primary window, bottom screen (1) in second window.
+    CHECK(primary_screen(true) == 0);
+    CHECK(secondary_screen(true) == 1);
 }
 
 void test_fit_screen_letterbox() {

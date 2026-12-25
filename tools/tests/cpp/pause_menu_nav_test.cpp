@@ -206,6 +206,10 @@ int main(int argc, char** argv) {
     check(h.config.get("video", "interpolate_3d") == "true" && h.config.get("video", "fps_cap") == "60", "Smooth: pictures in between");
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    h.tap(SDL_GAMEPAD_BUTTON_SOUTH);       // Unlimited
+    check(h.config.get("video", "interpolate_3d") == "true" && h.config.get("video", "fps_cap") == "unlimited", "Unlimited: pictures in between, no cap");
+    h.tap(SDL_GAMEPAD_BUTTON_SOUTH);
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);       // 30 at most
     check(h.config.get("video", "interpolate_3d") == "false" && h.config.get("video", "fps_cap") == "30", "30 at most: the cap, nothing in between");
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);

@@ -71,7 +71,8 @@ The stat that leads each player matches the game: Axel Blaze's kick (18 → 79),
 | 0x00 | 1 | Type: 1 dribble, 2 block, 3 shoot, 4 catch (the plain actions), 5 dribble, 6 block, 7 shoot, 8 catch (special techniques), 9 skill (passive: "Tir +", "Simulation"), 20 the game's own actions |
 | 0x01 | 1 | ? |
 | 0x04 | 2 | TP it costs ("Main céleste": 21) |
-| 0x06 | 2 | Power ("Main céleste": 36, "La terre": 120); for a skill, another value |
+| 0x06 | 1 | Power ("Main céleste": 36, "La terre": 120); for a skill, another value |
+| 0x07 | 1 | ? (0 in most techniques; 3, 5, 30... in 40 of them) |
 | 0x08 | 1 | Element: 1 wind, 2 wood, 3 fire, 4 earth |
 | 0x0A | 1 | Partners: 0 alone, 1 with one ("Tir puissance 2", "Attaque en duo"), 2 with two ("Triangle de la mort", "Eclair pulvérisant", "Triple main céleste") |
 | 0x0B | 1 | What a partner must have: 0x0E a technique, 0x0F an element (the value in 0x0C); 0x17 (with 1) nothing; 0x51 to be one of the players of a list of `cmd_cond.dat` (below); 0x0A a value of the partner's byte 0x54 (probably `unitbase.dat` 0x54; meaning not known) |

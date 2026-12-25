@@ -873,7 +873,7 @@ int main(int argc, char** argv) {
             exe = work / ("cartridge_unit.exe" if os.name == "nt" else "cartridge_unit")
             build = subprocess.run(
                 [cxx, "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror",
-                 f"-I{RECOMP_SRC}", str(RECOMP_SRC / "cartridge.cpp"), str(test_cpp), "-o", str(exe)],
+                 f"-I{RECOMP_SRC}", str(RECOMP_SRC / "cartridge.cpp"), str(RECOMP_SRC / "rom_file.cpp"), str(test_cpp), "-o", str(exe)],
                 capture_output=True, text=True,
             )
             self.assertEqual(build.returncode, 0, build.stderr)

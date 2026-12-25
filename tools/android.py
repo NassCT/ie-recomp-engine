@@ -193,32 +193,35 @@ def write_icons(game: str):
     (res / "ic_launcher_foreground.png").write_bytes(padded_png(png, 432))
 
 
-def template(game: str) -> Path:
+def template(game: str, kit: Path | None = None) -> Path:
     """build/android/runtime.apk, with Gradle (GRADLE, else gradle on the PATH) and the Android
-    SDK (ANDROID_HOME) already installed."""
+    SDK (ANDROID_HOME) already installed. `kit` (tools/phone.py kit) is the only one that the app
+    will take to prepare games on the phone; without it, none."""
     libs = ROOT / "android" / "app" / "libs"
     libs.mkdir(parents=True, exist_ok=True)
     shutil.copy2(sdl_aar(), libs / f"SDL3-{SDL3_VERSION}.aar")
     # SDL's archive keeps libSDL3.so under prefab/, which Gradle does not package: put it in
-    # jniLibs/ so it lands in lib/<abi>/ of the APK. If the game-free host loader was built with
-    # `tools/android.py host`, package it alongside libSDL3.so as well.
+    # jniLibs/ so it lands in lib/<abi>/ of the APK, beside the game-free host loader
+    # (`tools/android.py host`), without which the app can start no game.
     jni = ROOT / "android" / "app" / "src" / "main" / "jniLibs" / ABI
     jni.mkdir(parents=True, exist_ok=True)
     shutil.copy2(sdl_prefix() / "lib" / ABI / "libSDL3.so", jni / "libSDL3.so")
     host_lib = OUT / HOST_LIB_NAME
-    if host_lib.exists():
-        shutil.copy2(host_lib, jni / HOST_LIB_NAME)
+    if not host_lib.exists():
+        sys.exit(f"error: {host_lib} missing; make it with: python3 tools/android.py host")
+    shutil.copy2(host_lib, jni / HOST_LIB_NAME)
     write_icons(game)
     gradle = os.environ.get("GRADLE") or shutil.which("gradle")
     if not gradle:
         sys.exit("error: Gradle not found (GRADLE or gradle on the PATH)")
-    run([gradle, "-p", ROOT / "android", "--no-daemon", "assembleRelease", f"-PsdlVersion={SDL3_VERSION}"])
+    run([gradle, "-p", ROOT / "android", "--no-daemon", "assembleRelease", f"-PsdlVersion={SDL3_VERSION}",
+         f"-PkitSha256={sha256(kit) if kit else ''}"])
     built = ROOT / "android" / "app" / "build" / "outputs" / "apk" / "release" / "app-release-unsigned.apk"
     target = OUT / "runtime.apk"
     shutil.copy2(built, target)
     with zipfile.ZipFile(target) as apk:
         names = apk.namelist()
-    for needed in ("AndroidManifest.xml", "classes.dex", f"lib/{ABI}/libSDL3.so"):
+    for needed in ("AndroidManifest.xml", "classes.dex", f"lib/{ABI}/libSDL3.so", f"lib/{ABI}/{HOST_LIB_NAME}"):
         if needed not in names:
             sys.exit(f"error: {target} has no {needed}")
     print(f"host APK: {target} ({target.stat().st_size >> 10} KiB)")
@@ -328,7 +331,7 @@ def dump_metadata(game: str, pak: Path | None = None, game_code: str | None = No
 
 def build_module_manifest(
     game: str,
-    library: Path,
+    library: Path | None,
     pak: Path | None = None,
     *,
     abi: str = ABI,
@@ -338,7 +341,9 @@ def build_module_manifest(
     signature: str = "",
     achievements_rel: str = "",
 ) -> dict:
-    """Builds the module.json dictionary matching ModuleManifest in C++ and Java."""
+    """Builds the module.json dictionary matching ModuleManifest in C++ and Java. Without a library,
+    the description of a game still to be made on the phone: {library_sha256} and {pak_sha256}
+    stand for what android/compiler/prepare.cpp will fill in."""
     meta = dump_metadata(game, pak, game_code)
     lib_rel = f"lib/{abi}/lib{meta['lib_stem']}.so"
     manifest = {
@@ -358,8 +363,11 @@ def build_module_manifest(
     if meta["subtitle"]:
         manifest["subtitle"] = meta["subtitle"]
     manifest["library"] = lib_rel
-    manifest["library_sha256"] = sha256(library)
-    if pak is not None:
+    manifest["library_sha256"] = sha256(library) if library else "{library_sha256}"
+    if library is None:
+        manifest["pak"] = f"game/{meta['module_id']}.pak"
+        manifest["pak_sha256"] = "{pak_sha256}"
+    elif pak is not None:
         manifest["pak"] = f"game/{meta['module_id']}.pak"
         manifest["pak_sha256"] = sha256(pak)
     if achievements_rel:
@@ -607,6 +615,7 @@ def main() -> int:
     ap.add_argument("--pak", type=Path, help="the game's package (default build/<game>.pak)")
     ap.add_argument("--library", type=Path, help="game shared library (default lib<stem>.so from 'build')")
     ap.add_argument("--out", type=Path, help="output file (.iemod for 'module', .apk for 'package')")
+    ap.add_argument("--kit", type=Path, help="template: the preparation kit the app takes (tools/phone.py kit)")
     ap.add_argument("--legacy-apk", action="store_true",
                     help="build libmain.so instead of lib<stem>.so (transitional fallback APK)")
     ap.add_argument("--signer-fingerprint", default="", help="optional 64-hex SHA-256 of the PC signing key")
@@ -617,7 +626,7 @@ def main() -> int:
     elif args.command == "host":
         print(f"host loader: {build_host_loader()}")
     elif args.command == "template":
-        template(args.game)
+        template(args.game, args.kit)
     elif args.command == "build":
         print(f"built: {build_library(args.game, args.generated, module=not args.legacy_apk)}")
     elif args.command == "module":

@@ -14,9 +14,10 @@ struct Rect {
     float x = 0, y = 0, w = 0, h = 0;
 };
 
-// Which physical screen (0 = top, 1 = bottom) each window shows when second_window is on.
-inline int primary_screen(bool swap_screens) { return swap_screens ? 1 : 0; }
-inline int secondary_screen(bool swap_screens) { return swap_screens ? 0 : 1; }
+// Which physical screen (0 = top, 1 = bottom) each window shows when second_window is on. The main window
+// keeps the screen that is large in one window (the bottom one, where the game is played); the other goes.
+inline int primary_screen(bool swap_screens) { return swap_screens ? 0 : 1; }
+inline int secondary_screen(bool swap_screens) { return swap_screens ? 1 : 0; }
 
 // Largest rectangle of `aspect` (width / height) centered inside `box`.
 inline Rect fit_aspect(const Rect& box, float aspect) {

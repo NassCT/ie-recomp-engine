@@ -45,6 +45,9 @@ if(ANDROID)
     endif()
     target_link_libraries(${NTR_GAME_TARGET} PRIVATE ntr-runtime game-generated android log)
     target_link_options(${NTR_GAME_TARGET} PRIVATE -Wl,-z,max-page-size=16384)
+    # The game's functions call each other directly, not through a table another library could
+    # change; their names stay in the file, for Android's crash reports.
+    target_link_options(${NTR_GAME_TARGET} PRIVATE -Wl,-Bsymbolic)
     # Without its symbols the library is about 10 times smaller (278 MB -> 27 MB for IE2), which
     # the module bundle on the player's phone takes as is; a debug build keeps them.
     target_link_options(${NTR_GAME_TARGET} PRIVATE $<$<CONFIG:Release,MinSizeRel>:-Wl,--strip-all>)

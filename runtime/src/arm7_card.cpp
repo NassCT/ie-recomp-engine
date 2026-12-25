@@ -23,6 +23,7 @@
 // the .sav alone. A game whose functions are not hooked (YEEJ) keeps the chip, but its save is
 // kept in the same files.
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -82,6 +83,7 @@ std::atomic<uint64_t> g_backup_writes{0};  // complete writes of the save file (
 // save routine has been seen, else one per write of the file, as before native saves.
 std::atomic<uint64_t> g_complete_saves{0};
 std::atomic<uint64_t> g_failed_writes{0};  // card_saves_failed
+std::atomic<bool> g_unwritten{false};  // card_save_unwritten
 bool g_save_lost = false;  // card_save_lost
 bool g_memory_only = false;  // card_keep_in_memory
 std::atomic<bool> g_native_seen{false};  // a hooked save routine ran this session
@@ -92,13 +94,23 @@ uint8_t& backup_at(uint32_t offset) { return g_backup[offset % kBackupSize]; }
 void keep_previous_save(const fs::path& file) {
     static bool done = false;
     if (done) return;
-    done = true;
     std::error_code ec;
-    if (!fs::exists(file, ec)) return;
+    if (!fs::exists(file, ec)) {
+        done = true;
+        return;
+    }
     fs::path copy = file;
     copy += ".bak";
-    fs::copy_file(file, copy, fs::copy_options::overwrite_existing, ec);
-    if (ec) NTR_LOG("[card] could not keep %s: %s\n", utf8_string(copy).c_str(), ec.message().c_str());
+    // Beside it first: on a full disk the older .bak stays whole, and the next write tries again.
+    fs::path fresh = copy;
+    fresh += ".tmp";
+    fs::copy_file(file, fresh, fs::copy_options::overwrite_existing, ec);
+    if (!ec) fs::rename(fresh, copy, ec);
+    done = !ec;
+    if (!ec) return;
+    NTR_LOG("[card] could not keep %s: %s\n", utf8_string(copy).c_str(), ec.message().c_str());
+    std::error_code gone;
+    fs::remove(fresh, gone);
 }
 
 // Writes the whole backup (raw, as on the chip) to its file. The data goes to a
@@ -161,6 +173,9 @@ struct SaveWriter {
     std::vector<uint8_t> pending;
     fs::path file;
     std::optional<SaveCommit> commit;
+    // The save the disk refused (full, unplugged...), kept to be written again (retry).
+    std::vector<uint8_t> refused;
+    std::optional<SaveCommit> refused_commit;
     bool has_pending = false;
     bool writing = false;
     bool started = false;
@@ -182,11 +197,20 @@ struct SaveWriter {
                 g_complete_saves.fetch_add(1, std::memory_order_release);
             }
             if (!written) g_failed_writes.fetch_add(1, std::memory_order_release);
-            if (done && !g_vault) {
+            g_unwritten.store(!written, std::memory_order_release);
+            if (written && done && !g_vault) {
                 const std::string error = save_store_commit(to, data, *done, save_history_keep());
                 if (!error.empty()) NTR_LOG("[save] history: %s\n", error.c_str());
             }
             guard.lock();
+            if (written) {
+                refused.clear();
+                refused_commit.reset();
+            } else {
+                refused = std::move(data);
+                refused_commit = done;
+                if (has_pending && !commit) commit = done;  // the newer data completes the same save
+            }
             writing = false;
             changed.notify_all();
         }
@@ -197,11 +221,24 @@ struct SaveWriter {
         pending = data;
         file = to;
         if (done) commit = done;  // a later plain write keeps the commit of the same data
+        else if (!commit) commit = refused_commit;
         has_pending = true;
         if (!started) {
             started = true;
             std::thread([this] { run(); }).detach();
         }
+        changed.notify_all();
+    }
+
+    // The refused save once more, unless a newer one is on its way.
+    void retry() {
+        std::lock_guard guard(lock);
+        if (has_pending || writing || refused.empty()) return;
+        pending = std::move(refused);
+        refused.clear();
+        commit = refused_commit;
+        refused_commit.reset();
+        has_pending = true;
         changed.notify_all();
     }
 
@@ -465,9 +502,21 @@ uint64_t card_save_writes() { return g_backup_writes.load(std::memory_order_acqu
 uint64_t card_saves_complete() { return g_complete_saves.load(std::memory_order_acquire); }
 uint64_t card_saves_failed() { return g_failed_writes.load(std::memory_order_acquire); }
 
+bool card_save_unwritten() { return g_unwritten.load(std::memory_order_acquire); }
+
 bool card_save_lost() { return g_save_lost; }
 
 std::string card_save_path() { return g_backup_file.empty() ? std::string() : utf8_string(g_backup_file); }
+
+void card_retry_save() {
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point last;
+    if (!card_save_unwritten()) return;
+    const Clock::time_point now = Clock::now();
+    if (now - last < std::chrono::seconds(5)) return;
+    last = now;
+    save_writer().retry();
+}
 
 void card_frame() {
     switch (g_save.frame()) {
@@ -482,7 +531,10 @@ void card_frame() {
         case SaveTransaction::Frame::Nothing:
             break;
     }
-    if (!g_backup_dirty) return;
+    if (!g_backup_dirty) {
+        card_retry_save();
+        return;
+    }
     g_backup_dirty = false;
     if (g_memory_only) {
         g_backup_writes.fetch_add(1, std::memory_order_release);
@@ -500,6 +552,10 @@ void card_flush() {
     if (g_save.pending()) NTR_LOG("[save] closed during a save: the last complete save is kept\n");
     card_frame();
     save_writer().wait();
+    if (!card_save_unwritten()) return;
+    save_writer().retry();  // the last chance of a save the disk refused
+    save_writer().wait();
+    if (card_save_unwritten()) NTR_LOG("[save] closed without the last save: the disk refused it\n");
 }
 
 }  // namespace ntr

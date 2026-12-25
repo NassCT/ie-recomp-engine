@@ -9,6 +9,8 @@ endif()
 add_executable(ntr-recomp
     src/main.cpp
     src/cartridge.cpp
+    src/program.cpp
+    src/rom_file.cpp
     src/image.cpp
     src/decode.cpp
     src/translate.cpp

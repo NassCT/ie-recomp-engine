@@ -16,8 +16,19 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <!-- Gamepads with rumble. -->
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Local loopback channel (127.0.0.1) for Recomp Achievements; nothing leaves the device. -->
+    <!-- Local loopback channel (127.0.0.1) for Recomp Achievements; nothing leaves the device;
+         and receiving a game from the player's own PC on the home network (PcLink). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Only to read the QR code shown by the launcher on the player's PC (ScanActivity), asked then. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+
+    <!-- Preparing a game on the phone (PrepareService): some minutes, while the player does something else. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:label="@string/app_name"
@@ -44,6 +55,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Reads the launcher's QR code. -->
+        <activity
+            android:name=".ScanActivity"
+            android:label="@string/app_name"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:exported="false" />
+
         <!-- Isolated game runtime host: never exported, runs in its own :game process. -->
         <activity
             android:name=".GameActivity"
@@ -56,6 +75,13 @@
             android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:preferMinimalPostProcessing="true"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+            android:exported="false" />
+
+        <!-- The C compiler's process: it ends after each game, and may crash without the app. -->
+        <service
+            android:name=".PrepareService"
+            android:process=":compiler"
+            android:foregroundServiceType="dataSync"
             android:exported="false" />
     </application>
 </manifest>

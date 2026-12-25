@@ -2,6 +2,8 @@ package io.github.nassct.ierecomp;
 
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
 
 import java.io.File;
 import java.io.IOException;
@@ -33,6 +35,29 @@ public final class ModuleBridge {
 
     public static ModuleStore openStore(Context context) {
         return new ModuleStore(context.getFilesDir(), HOST_APP_ID, ENGINE_VERSION, TARGET_CPU_ABI);
+    }
+
+    /** {@code cartridge} comes from Android's file picker, whose permission must still hold. */
+    public static void startPreparing(Context context, String game, Uri cartridge) {
+        Intent intent = new Intent()
+                .setClassName(context, "io.github.nassct.ierecomp.PrepareService")
+                .setData(cartridge)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                .putExtra("game", game);
+        if (Build.VERSION.SDK_INT >= 26) {
+            context.startForegroundService(intent);
+        } else {
+            context.startService(intent);
+        }
+    }
+
+    /** What prepares a game on the phone itself. */
+    public static PhonePreparer openPreparer(Context context) {
+        return new PhonePreparer(context.getFilesDir(), openKit(context), ENGINE_VERSION, TARGET_CPU_ABI);
+    }
+
+    public static PrepareKit openKit(Context context) {
+        return new PrepareKit(context.getFilesDir(), BuildConfig.KIT_SHA256);
     }
 
     /** Builds an explicit internal Intent targeting the unexported {@link GameActivity}. */

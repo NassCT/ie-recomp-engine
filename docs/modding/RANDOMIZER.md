@@ -77,7 +77,7 @@ tables' pages above). On top of that:
   11-a-side matches: the 4 against 4 matches take their formation from the rule.
 - **Kits.** Another team's kit record (`team.pkb` 0x26), never Raimon's.
 - **Shops.** An item takes the place of an item of the same kind (boots with boots, manuals with manuals), so a shop
-  sells what it sold, from other shops; keys and story items stay; no shop sells an item twice. Prices do not change.
+  sells what it sold, from other shops (food and drinks are the same in every shop of IE2); keys and story items stay; no shop sells an item twice. Prices do not change.
 - **Recruits.** Players you can recruit (a price line other than 255, not Raimon) swap their FP, TP and stats with
   another of the same position; names, looks, elements, techniques (see above) and the level they join at stay.
   Recruitment costs (HeadhuntData, ScoutData) ×0.5 to ×1.5, rounded to 5; the story's own line (cost 1) stays.
@@ -87,6 +87,11 @@ Checked in the game (seed `hello`, default options, French cartridge): from a ne
 (record 35, team 70) is played against the new players in their new kit: in the duel at 14:10 Mark faces "Rocky"
 (Rocky Black) instead of "Docker", and after the match the story goes on to the school yard (frame 70 000), as
 without the mod.
+
+On 2026-12-25, every chapter of both games was played for a moment from its own save with several seeds, default
+options and all the chaos options together (`tools/bot/chapters.py --mod mods/Rando --whole-match`): saving, loading,
+talking, and the matches those saves lead to, played to their end. A save made without the mod keeps its players and
+their techniques; the technique slots still empty fill up with the seed's, and stay so once the mod is turned off.
 
 ## Not yet
 

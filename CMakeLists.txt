@@ -76,6 +76,12 @@ if(NOT ANDROID AND EXISTS "${CMAKE_SOURCE_DIR}/tools/gpu3d_compare/CMakeLists.tx
     add_subdirectory(tools/gpu3d_compare)
 endif()
 
+# Everything but the game's code in one object file, for a device that compiles only that code.
+option(NTR_PREBUILT "Add the ntr-prebuilt target (<stem>-runtime.o, tools/phone.py)" OFF)
+if(NTR_PREBUILT)
+    add_subdirectory(game/prebuilt)
+endif()
+
 # Where ntr-recomp writes the generated C++, or C with --emit-c (tools/analyze.py manifest,
 # docs/development/DEVELOPMENT.md). Without generated code there is no game target.
 set(NTR_GENERATED_DIR "${CMAKE_SOURCE_DIR}/build/recomp/gen" CACHE PATH "ntr-recomp output directory")

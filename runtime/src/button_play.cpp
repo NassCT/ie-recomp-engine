@@ -187,7 +187,7 @@ bool g_moving = false, g_placing = false;  // `g_placing`: our players can be mo
 int g_selected = -1;     // the player the buttons move (his slot), -1: the module picks
 int g_chase = 0;         // frames left of "go for the ball"
 int g_still = 0;         // frames nobody has moved: a set piece waits for its kick (in play somebody always moves)
-int64_t g_last_places = 0;
+uint64_t g_last_places = 0;
 uint32_t g_first_key = 0, g_first_state = 0;  // a duel's first page (its areas): on the others B goes back, as X does
 uint64_t g_first_until = 0;                    // until then its areas are still being laid out, unless one is taken
 bool g_marker = false;
@@ -874,6 +874,15 @@ bool choose(uint16_t pressed, bool aimed, double dx, double dy, uint32_t play) {
     return true;
 }
 
+// Where everybody is, in one number: the same twice in a row when nobody moves.
+uint64_t places_of(const Field& f) {
+    auto sixteenths = [](double v) { return uint64_t(int64_t(v * 16)); };
+    uint64_t places = sixteenths(f.bx) * 31 + sixteenths(f.by);
+    for (const Player& p : f.p)
+        if (p.on) places = places * 1000003 + sixteenths(p.x) * 31 + sixteenths(p.y);
+    return places;
+}
+
 void match_input(uint16_t& buttons, uint16_t pressed, float sx, float sy, uint32_t play) {
     Field f;
     read_field(f);
@@ -885,9 +894,7 @@ void match_input(uint16_t& buttons, uint16_t pressed, float sx, float sy, uint32
     // Our player with the ball, or about to get it: the game takes his next kick before the ball is there.
     const int kicker = g_holding ? f.holder : ours(f, f.receiver) ? f.receiver : -1;
     g_kicking = kicker >= 0;
-    int64_t places = int64_t(f.bx * 16) * 31 + int64_t(f.by * 16);
-    for (const Player& p : f.p)
-        if (p.on) places = places * 1000003 + int64_t(p.x * 16) * 31 + int64_t(p.y * 16);
+    const uint64_t places = places_of(f);
     g_still = places == g_last_places ? g_still + 1 : 0;
     g_last_places = places;
     // The player the buttons move: ours with the ball, else the one chosen (X), else our field
@@ -1140,7 +1147,7 @@ bool button_play_input(uint16_t& buttons, bool touching, float stick_x, float st
 
 namespace {
 
-int64_t g_wait_places = 0;
+uint64_t g_wait_places = 0;
 int g_wait_still = 0;
 
 // What this console has said last, and what the other one has.
@@ -1153,13 +1160,6 @@ uint32_t said(bool other) {
 bool choice_made(uint32_t state, uint32_t step) {
     return (state == 0xB && step == 0xD) || (state == 0xD && step == 0x25) || (state == kStatePenalty && step == 0x35) ||
            (state == 0x11 && step == 0x3C) || (state == 0x13 && step == 0x4A);
-}
-
-int64_t places_of(const Field& f) {
-    int64_t places = int64_t(f.bx * 16) * 31 + int64_t(f.by * 16);
-    for (const Player& p : f.p)
-        if (p.on) places = places * 1000003 + int64_t(p.x * 16) * 31 + int64_t(p.y * 16);
-    return places;
 }
 
 // The commands a player could take now (a duel, a shot, after a goal), the best first.
@@ -1206,7 +1206,7 @@ MatchWait button_play_wait(MatchWait before) {
             if (rd32(obj) != at(kFrench.play_class)) return MatchWait::None;  // before a kick of the shoot-out
             Field f;
             read_field(f);
-            const int64_t places = places_of(f);
+            const uint64_t places = places_of(f);
             g_wait_still = places == g_wait_places ? g_wait_still + 1 : 0;
             g_wait_places = places;
             if (g_wait_still < 60) return MatchWait::None;

@@ -157,7 +157,7 @@ void test_plan() {
         }
     }
     {  // two projections by turns, the camera in the one most is seen through: what the other shows does not follow it
-        const auto shot = [](Frame& f, double turned, bool more) {
+        const auto shot = [](Frame& f, double turned, bool more, double mark = 0) {
             const double c = std::cos(turned), s = std::sin(turned), far = 200;
             const double view[4][4] = {{c, 0, -s, -s}, {0, 4.0 / 3, 0, 0}, {-s, 0, -c, -c}, {0, 0, far - 2, far}};
             const double still[4][4] = {{1, 0, 0, 0}, {0, 4.0 / 3, 0, 0}, {0, 0, -1, -1}, {0, 0, -2, 0}};
@@ -184,6 +184,7 @@ void test_plan() {
                 if (i % 2) card(still, i * 8 - 60, 30, -100, 200 + uint32_t(i));
             }
             for (int i = 0; i < 4 + more; i++) card(still, i * 10 - 20, -30, -100, 300 + uint32_t(i));
+            if (mark != 0) card(still, mark, 0, -100, 400);
         };
         Frame a, b;
         shot(a, 0.1, false), shot(b, 0.2, true);
@@ -196,6 +197,22 @@ void test_plan() {
             const Vertex& now = b.verts[b.polys[b.objects[i].first].first];
             CHECK(near(128.0 * half.clip[0] / half.clip[3], 128.0 * now.clip[0] / now.clip[3], 0.05));
         }
+        // A mark over the place that went from one character to another jumps, it does not slide. One that starts to
+        // move or that was already fast is followed.
+        const auto kind = [&](std::initializer_list<double> marks, bool gap = false) {
+            std::vector<Frame> f;
+            for (const double mark : marks) shot(f.emplace_back(), 0.1 + 0.02 * double(f.size()), false, mark);
+            planner.restart();
+            for (size_t i = 1; i < f.size(); i++) {
+                if (gap && i + 1 == f.size()) planner.forget();  // the frame before came without a plan
+                planner.plan(f[i - 1], f[i], plan);
+                CHECK(plan.usable && plan.camera.exact);
+            }
+            return plan.motions.back().kind;
+        };
+        CHECK(kind({1, 2, 22}) == Motion::Stay && plan.jumped == 1);
+        CHECK(kind({1, 2, 22, 2}) == Motion::Stay);  // and back at once
+        CHECK(kind({1, 1, 7}) != Motion::Stay && kind({1, 16, 36}) != Motion::Stay && kind({1, 2, 22}, true) != Motion::Stay);
     }
     {  // seen through the game's projections, camera in them: a new piece of scenery comes from where it was, a panel that
        // appears over the picture does not, a wheel turns round its centre, its texture sliding

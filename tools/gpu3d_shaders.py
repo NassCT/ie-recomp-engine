@@ -35,11 +35,13 @@ SUFFIX = ".comp.hlsl"
 # (register, its space, binding, set)
 MSL_BINDINGS = {
     "raster": (("b0", 2, 0), ("t0", 0, 1), ("t1", 0, 2), ("u0", 1, 3)),
+    "corners": (("b0", 2, 0), ("u0", 1, 1), ("u1", 1, 2)),
     "post": (("b0", 2, 0), ("t0", 0, 1), ("u0", 1, 2)),
     "compose": (("b0", 2, 0), ("t0", 0, 1), ("t1", 0, 2), ("u0", 1, 0)),
 }
 EXPECTED_MSL = {  # (buffers, textures)
     "raster": ((0, 1, 2, 3), ()),
+    "corners": ((0, 1, 2), ()),
     "post": ((0, 1, 2), ()),
     "compose": ((0, 1, 2), (0,)),
 }

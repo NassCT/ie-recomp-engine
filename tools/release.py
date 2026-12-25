@@ -67,7 +67,7 @@ game code and no game data either:
                             licence: revision, dir, api, then <host>=<url> <size> <sha1>
     android/ndk-license.txt the licence the player reads and accepts in the launcher (taken
                             from Android's repository, repository2-3.xml)
-    licenses/ie-recomp-engine.txt, licenses/SDL3.txt
+    licenses/ie-recomp-engine.txt, licenses/SDL3.txt, licenses/ZXing.txt
 
 The manifest is derived from config/<game> (function boundaries and names), so no dump is
 required. Downloaded tools are cached in build/tools. Environment overrides: LLVM_MINGW, an
@@ -444,6 +444,7 @@ def android_addon(version: str) -> int:
     (top / "licenses").mkdir()
     shutil.copy2(ROOT / "LICENSE", top / "licenses" / "ie-recomp-engine.txt")
     shutil.copy2(android.OUT / "SDL3-LICENSE.txt", top / "licenses" / "SDL3.txt")
+    shutil.copy2(ROOT / "android" / "licenses" / "ZXing.txt", top / "licenses" / "ZXing.txt")
 
     archive = RELEASE_DIR / f"{KIT_PACKAGE}-{version}-android.zip"
     write_zip(stage, archive)

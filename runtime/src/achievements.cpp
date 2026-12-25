@@ -29,11 +29,16 @@ bool slurp(const fs::path& path, std::string& text) {
 }
 
 // The definitions' folder, next to the executable: achievements/, or achievements-<short name>/
-// when there is one (achievements-ie1/: the launcher builds several games in one folder).
+// when there is one (achievements-ie1/: the launcher builds several games in one folder). A phone's
+// game module keeps them in game/, with its data package.
 std::string achievements_folder(const std::string& root) {
     const std::string own = std::string("achievements-") + NTR_GAME_SHORT_NAME;
     std::error_code ec;
-    return fs::is_directory(fs_path(root.empty() ? "." : root) / own, ec) ? own : "achievements";
+    const fs::path base = fs_path(root.empty() ? "." : root);
+    if (fs::is_directory(base / own, ec)) return own;
+    if (!fs::is_directory(base / "achievements", ec) && fs::is_directory(base / "game" / "achievements", ec))
+        return "game/achievements";
+    return "achievements";
 }
 
 fs::path achievements_dir(const std::string& root) {

@@ -1,4 +1,4 @@
-"""Second independent window for the bottom screen ([video] second_window, roadmap 2.5.c).
+"""Second independent window for the top screen ([video] second_window, roadmap 2.5.c).
 
 Checks:
 - tools/tests/cpp/second_window_test.cpp compiled on its own: screen assignment with and

@@ -49,6 +49,8 @@
     <string name="backup_saves_progress">セーブデータのバックアップを書き出しています…</string>
     <string name="backup_saves_done">バックアップを書き出しました：%1$s</string>
     <string name="backup_saves_empty">%1$sのバックアップ対象セーブデータがありません</string>
+    <string name="export_log_action">ログを書き出す (.txt)</string>
+    <string name="export_log_done">ログを書き出しました。誰かに送る前に中身を確認できます。</string>
     <string name="clear_resume_action">クイック再開をクリア</string>
     <string name="clear_resume_confirm_title">クイック再開データを削除しますか？</string>
     <string name="clear_resume_confirm_message">次回はタイトル画面から通常起動します。ゲーム内のセーブデータには影響しません。</string>
@@ -69,5 +71,32 @@
     <string name="err_invalid_binary">モジュールライブラリが有効なAndroid共有ライブラリではありません。PCで再作成してください。</string>
     <string name="err_storage_io">端末ストレージでの処理を完了できませんでした。空き容量を確認してもう一度お試しください。</string>
     <string name="err_backup_failed">バックアップの書き出しに失敗しました。別の保存先を選んでお試しください。</string>
+    <string name="err_export_log">ログを書き出せませんでした。別の保存先を選んでもう一度お試しください。</string>
     <string name="err_launch_failed">このゲームモジュールを起動できませんでした。PCから再インポートしてみてください。</string>
+    <string name="receive_from_pc">PC から受け取る（QR コード）</string>
+    <string name="scan_help">PC の IE Recomp に表示された QR コードにカメラを向けてください。</string>
+    <string name="pc_connecting">PC に接続中…</string>
+    <string name="pc_receiving">%1$sを受信中：%2$d %%。アプリを開いたままにしてください。</string>
+    <string name="pc_received">ゲームを受け取り、インストールしました。</string>
+    <string name="err_pc_bad_code">IE Recomp ランチャーのコードではないか、アプリが古すぎます。</string>
+    <string name="err_pc_unreachable">PC が応答しません。スマートフォンを PC と同じ Wi-Fi に接続し、PC のファイアウォールで IE Recomp を許可してから、新しいコードを表示してください。</string>
+    <string name="err_pc_refused">このコードは別のスマートフォンで使用済みです。PC で新しいコードを表示してください。</string>
+    <string name="err_pc_lost">PC との接続が切れました。アプリを開いたまま、Wi-Fi の近くでもう一度お試しください。</string>
+    <string name="err_pc_version">%1$sはアプリのバージョン%2$s用ですが、お使いのアプリは%3$sです。アプリとランチャーを更新してから、もう一度お試しください。</string>
+    <string name="err_pc_no_module">このバージョンのアプリ用に送れるゲームが PC にありません。</string>
+    <string name="err_camera_refused">カメラがないとコードを読み取れません。Android の設定で許可するか、.iemod ファイルを読み込んでください。</string>
+    <string name="err_no_camera">カメラを使用できません。代わりに .iemod ファイルを読み込んでください。</string>
+    <!-- A game prepared on the phone itself, in the notifications. -->
+    <string name="prepare_channel">ゲームの準備</string>
+    <string name="prepare_working">ゲームを準備しています。その間もスマホを使えます。</string>
+    <string name="prepare_stop">中止</string>
+    <string name="prepare_ready">%1$d分でゲームの準備ができました。IE Recompを開いて遊びましょう。</string>
+    <string name="prepare_unknown_cartridge">このファイルはIE Recompが対応しているカートリッジではないか、改変されています。</string>
+    <string name="prepare_no_room">空き容量が足りません。%1$s MBを空けてから、もう一度お試しください。途中までの作業は残ります。</string>
+    <string name="prepare_failed">ゲームを準備できませんでした。もう一度お試しください。途中までの作業は残ります。</string>
+    <string name="prepare_wrong_kit">この準備キットは、お使いのアプリのバージョン用ではありません。対応するキットをインポートしてください。</string>
+    <string name="prepare_no_kit">これはカートリッジです。スマホで準備するには、先に準備キットをインポートしてください。</string>
+    <string name="prepare_started">準備を開始しました。通知で進み具合を確認できます。アプリを閉じても続きます。</string>
+    <string name="kit_installed">準備キットをインストールしました。次にカートリッジ（.nds）をインポートしてください。</string>
+    <string name="prepare_busy">別のゲームを準備中です。終わってから、このゲームをもう一度インポートしてください。</string>
 </resources>

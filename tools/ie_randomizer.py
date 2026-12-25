@@ -314,11 +314,21 @@ def randomize(doc: dict, seed: str, options: dict | None = None) -> tuple[dict, 
         content = {sh["id"]: [it["id"] for it in sh["items"]] for sh in doc["shops"]}
         for k in sorted(slots, key=str):
             ids = [content[s][i] for s, i in slots[k]]
-            for _ in range(20):  # no shop sells the same item twice
+            for _ in range(20):
                 r.shuffle(ids)
                 trial = {s: list(v) for s, v in content.items()}
                 for (s, i), x in zip(slots[k], ids):
                     trial[s][i] = x
+                # No shop sells the same item twice: swap with a slot of another shop.
+                for s, i in slots[k]:
+                    x = trial[s][i]
+                    if trial[s].count(x) == 1:
+                        continue
+                    for q, j in r.sample(slots[k], len(slots[k])):
+                        y = trial[q][j]
+                        if q != s and y not in trial[s] and x not in trial[q]:
+                            trial[s][i], trial[q][j] = y, x
+                            break
                 if all(len(set(v)) == len(v) for v in trial.values()):
                     content = trial
                     break
