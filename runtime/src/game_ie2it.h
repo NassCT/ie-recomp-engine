@@ -108,6 +108,15 @@
 #define NTR_MATCH_FN_POWER 0x0206A130u       // Match_DuelPower
 #define NTR_MATCH_FN_DUEL 0x0207749Cu        // the duel: +4 the holder's slot, +7 the defender's, +0x12 bit 8: in the air
 #define NTR_MATCH_FN_KEEPER_OF 0x0207B888u   // (match, team)
+#define NTR_MATCH_CHOICES 0x02131608u         // the commands of the duel on now: ours, the rivals' (halfwords, 0: not chosen yet)
+#define NTR_MATCH_CLOCK 0x020C9FC0u           // the time played of this half (1/30 s; 54 000 in a half)
+#define NTR_MATCH_FN_HOLDER "0x02067504"     // Match_ShootOrPass (match, player): what the holder the game plays does; 1: a kick
+#define NTR_MATCH_FN_SET_ACTION 0x02066260u  // Match_SetAction (match, player, action, receiver, target to run to, kick target, 0)
+#define NTR_MATCH_FN_PASS_PAUSE 0x020716A4u  // (match, n): the pause before the next pass
+#define NTR_MATCH_FN_SHOT_TARGET 0x01FFE87Cu // (match, player, flags, target): where he aims; flag 2: from anywhere
+#define NTR_MATCH_FN_SHOT_RANGE 0x021441DCu  // (match, player): how far he may shoot from; the game's AI: 0.8 of ours
+#define NTR_MATCH_FN_SHOT_KIND 0x0207168Cu   // (match, n): 0: an ordinary shot
+#define NTR_MATCH_FN_DRIBBLE "ov094:0x0217ab30"  // (match, player, place, flags): where the holder the game plays runs
 // The game's letters A1-DF (config/ie2it/charset.tsv, the same fonts as ie2fr's), in UTF-8;
 // technique names over a match's 3D cut-in read data_iz/pic3d/script/it/mbv_c.pkb + logic/it/command.*.
 #define NTR_TECHNIQUE_NAMES 1

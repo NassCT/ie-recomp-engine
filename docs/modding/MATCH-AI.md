@@ -411,7 +411,7 @@ temporary list (checked in 5 000 frames of a match of chapter 10).
 ### Legend, a trial (2026-12-25)
 
 A fourth level, not in the menu: `[game] match_difficulty = legend` (or `NTR_MATCH_DIFFICULTY=legend`), IE1 and IE2
-French cartridges; elsewhere it is Expert. Same stats as Expert, other orders (`match_brain.cpp`):
+in their European cartridges; on the Japanese IE1 it is Expert. Same stats as Expert, other orders (`match_brain.cpp`):
 
 - **With the ball** the holder shoots, passes or runs by the ground gained, the time before a tackle and the
   chance the game's own formulas give a shot; his team mates run into free lanes.
@@ -428,7 +428,7 @@ Even teams (`NTR_MATCH_OURS`, the same stats on both sides, 12 000 frames, 4 mat
 Expert 6 goals to 1, expected goals 4.7 to 0.8, 185 passes to 26, 12 runs. Expert against itself: 2 to 1, 0.6 to 1.0, 8 runs. The
 difference in goals per run is +0.42 +/- 0.23: likely, not proven. `NTR_MATCH_BRAIN="name=value,..."` changes one number.
 
-Left to do: more runs, a trial by hand, the other cartridges' addresses, the menu, IE3.
+Left to do: more runs, a trial by hand, the menu, the Japanese IE1, IE3.
 
 ## IE1
 
