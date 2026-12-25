@@ -650,7 +650,7 @@ std::vector<uint32_t> g_between_of;       // its polygon each one of gx.building
 void between_record(const Vertex* verts, int n, uint32_t attr, uint32_t teximage, uint32_t palette) {
     if (!tween_enabled()) return;
     between::Frame& f = g_between_new;
-    if (!f.open) f.objects.push_back({uint32_t(f.polys.size()), 0});
+    if (!f.open) f.begin(gx.proj);
     f.open = true;
     f.objects.back().count++;
     between::Poly& p = f.polys.emplace_back();

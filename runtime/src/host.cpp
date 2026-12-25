@@ -567,6 +567,7 @@ struct Automation {
     std::string present_folder;
     uint64_t present_from = 0, present_to = 0;
     std::vector<InputSpan> spans;
+    std::vector<std::pair<uint64_t, int>> zooms;  // a recording's camera zoom, from each frame on
     uint16_t buttons = 0;  // this frame, scripts and bot together
     bool touch = false;
     std::set<uint64_t> bmp_frames;
@@ -1021,7 +1022,8 @@ void add_input_spans(const std::string& text) {
     });
 }
 
-// A session recording: one NTR_INPUT entry per line, "# rtc <start>" giving the clock.
+// A session recording: one NTR_INPUT entry per line, "# rtc <start>" giving the clock and
+// "# zoom <frame> <percent>" each change of video.camera_zoom (the stylus and the culling use that camera).
 void read_recording(const char* path) {
     FILE* f = open_file(fs_path(path), "r");
     if (!f) {
@@ -1034,6 +1036,9 @@ void read_recording(const char* path) {
         std::string line = buf;
         while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
         if (line.compare(0, 6, "# rtc ") == 0) rtc_request_start(line.substr(6));
+        unsigned long long from = 0;
+        int zoom = 0;
+        if (std::sscanf(line.c_str(), "# zoom %llu %d", &from, &zoom) == 2) g_auto.zooms.push_back({from, zoom});
         if (!line.empty() && line[0] != '#') joined += line + ";";
     }
     std::fclose(f);
@@ -1472,6 +1477,29 @@ bool photo_and_replays_on() {
         return env && *env == '1';
     }();
     return on;
+}
+
+// The field's camera (video.camera_zoom); a recording is played back with the one it had. NTR_ZOOM for tests.
+void camera_zoom_frame() {
+    static const char* test = std::getenv("NTR_ZOOM");
+    static const bool replaying = SDL_getenv("NTR_REPLAY") != nullptr;
+    int percent = 100;
+    if (replaying) {
+        for (const auto& [from, zoom] : g_auto.zooms)
+            if (from <= g_clock.frame) percent = zoom;
+    } else {
+        // Read again only when it changes: a wrong value in the file is logged once, not at each frame.
+        static std::string text;
+        static int read = 100;
+        if (std::string now = g_app.config.get("video", "camera_zoom"); now != text) {
+            text = std::move(now);
+            read = g_app.config.get_int("video", "camera_zoom", 60, 100);
+        }
+        percent = test ? std::atoi(test) : read;
+    }
+    percent = std::clamp(percent, 60, 100);
+    field_zoom_set(percent);
+    replay_zoom(g_clock.frame, percent);
 }
 
 // The input the game gets until the next frame, for the session recording.
@@ -10589,6 +10617,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     static const char* text_speed_env = std::getenv("NTR_TEXT_SPEED");
     text_speed_set(text_speed_from_text(text_speed_env && *text_speed_env ? text_speed_env
                                                                             : g_app.config.get("game", "text_speed").c_str()));
+    camera_zoom_frame();
     match_ai_frame();
     card_frame();
     if (!online_rules()) {  // online: no savestate (NTR_STATE_SAVE / _LOAD)

@@ -430,7 +430,7 @@ Top left	Oben links
 Top right	Oben rechts
 Bottom left	Unten links
 Bottom right	Unten rechts
-Hold L + R + Select for one second to start a new run. Rewind, fast forward, savestates and cheats mark the run as assisted.	Halte L + R + Select eine Sekunde lang gedrückt, um einen neuen Lauf zu starten. Zurückspulen, Vorspulen, Schnellspeicherungen und Cheats markieren den Lauf als unterstützt.
+Hold L + R + Select for one second to start a new run. Rewind, fast forward, quick saves and cheats mark the run as assisted.	Halte L + R + Select eine Sekunde lang gedrückt, um einen neuen Lauf zu starten. Zurückspulen, Vorspulen, Schnellspeicherungen und Cheats markieren den Lauf als unterstützt.
 Match statistics	Spielstatistik
 A card with the match's statistics after the final whistle; they are also in this menu during a match.	Eine Karte mit der Spielstatistik nach dem Schlusspfiff; während eines Spiels steht sie auch in diesem Menü.
 rewind	Zurückspulen
@@ -1302,3 +1302,7 @@ SCREEN AND PICTURES	BILDSCHIRM UND BILDER
 EXTRAS	EXTRAS
 ACHIEVEMENTS UNLOCKED	ERFOLGE FREIGESCHALTET
 %d achievements, listed in the pause menu	%d Erfolge, im Pausemenü aufgelistet
+Camera zoom	Kamerazoom
+Pulls the camera back in the towns to show more of the place. 100 is the game's own view. Seen once this menu is closed.	Rückt die Kamera in den Städten zurück und zeigt mehr vom Ort; 100 ist die Ansicht des Spiels. Zu sehen, sobald dieses Menü geschlossen ist.
+Second window	Zweites Fenster
+Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	Öffnet den unteren Bildschirm in einem eigenen Fenster, das du auf einen anderen Monitor ziehen kannst; beim Schließen kehrt es zu einem Fenster zurück.

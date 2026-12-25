@@ -127,6 +127,8 @@
 // frame into a ring of 3 TPData (0x020C4B60) and copies the last good one to NTR_WIDE_TOUCH_DATA,
 // which func_0203f248 hands to the screen touch listeners.
 #define NTR_WIDE_TOUCH_DATA 0x020C4B20u
+// Pointer to the field's camera: sine and cosine of half the vertical field of view (field_zoom).
+#define NTR_FIELD_CAMERA 0x020C4C30u
 // The wide x is taken only while overlay 0 (the story: the field) is loaded, and lent only to a
 // touch that began on the bag icon (the field's walk stores x as 8 bits in ov000 0x02110F34).
 #define NTR_WIDE_TOUCH_OVERLAY 0u

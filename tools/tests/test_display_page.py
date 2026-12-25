@@ -45,9 +45,9 @@ class DisplayPageTest(unittest.TestCase):
 
     def test_the_choices_left(self):
         self.assertIn('"video", "text_font", {"ds", "modern"}', self.ui)
-        # Taken out (owner, 2026-12-24): our own interface, HD textures, the screen filter, the second window.
+        # Taken out (owner, 2026-12-24): our own interface, HD textures, the screen filter.
         for gone in ('"upscaler"', '"fxaa"', '"redrawn"', '"original_hd"', '"fsr1"', "Performance benchmark", '"video", "filter"',
-                     '"video", "hd_textures"', '"video", "interface"', 'L("Second window")', '"pause_menu"'):
+                     '"video", "hd_textures"', '"video", "interface"', '"pause_menu"'):
             self.assertNotIn(gone, self.ui)
         self.assertIn('check_choice("post_aa", {"off", "smaa"}', self.host)
 

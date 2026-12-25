@@ -140,6 +140,134 @@ void test_plan() {
             CHECK(std::fabs(std::hypot(double(rim.clip[0] - hub.clip[0]) / kW * 128, double(rim.clip[1] - hub.clip[1]) / kW * 96) - 20) < 0.1);
         }
     }
+    {  // the parts of a glow, its texture sliding: followed in their order, faster than the place; one that ends while
+       // another starts far away is not the same one
+        const auto glow = [](Frame& f, float x, float y, float u) {
+            quad(f, x, y, 10, 10, 7, u);
+            f.polys.back().attr = 10u << 16 | 0xC0;
+        };
+        for (const float gone : {50.0f, 100.0f}) {
+            Frame a, b;
+            place(a, 0), place(b, 0);
+            glow(a, -50, 0, 0), glow(a, -50, 20, 0), glow(b, -50 + gone, 0, 32), glow(b, -50 + gone, 20, 32);
+            planner.restart();
+            planner.plan(a, b, plan);
+            const double half = gone > 64 ? -50 + gone : -50 + gone / 2;
+            CHECK(plan.usable && near(centre(a, b, plan, 8, 0.5), half) && near(centre(a, b, plan, 9, 0.5), half));
+        }
+    }
+    {  // two projections by turns, the camera in the one most is seen through: what the other shows does not follow it
+        const auto shot = [](Frame& f, double turned, bool more) {
+            const double c = std::cos(turned), s = std::sin(turned), far = 200;
+            const double view[4][4] = {{c, 0, -s, -s}, {0, 4.0 / 3, 0, 0}, {-s, 0, -c, -c}, {0, 0, far - 2, far}};
+            const double still[4][4] = {{1, 0, 0, 0}, {0, 4.0 / 3, 0, 0}, {0, 0, -1, -1}, {0, 0, -2, 0}};
+            const auto card = [&f](const double (&m)[4][4], double x, double y, double z, uint32_t texture) {
+                int32_t seen[16];
+                for (int i = 0; i < 16; i++) seen[i] = int32_t(std::lround(m[i / 4][i % 4] * 4096));
+                f.begin(seen);
+                const Object object{f.objects.back()};
+                f.objects.pop_back();
+                quad(f, 0, 0, 0, 0, texture);
+                f.objects.back() = {object.first, 1, object.flat, object.projection};
+                const double corner[4][2] = {{0, 0}, {8, 0}, {8, 12}, {0, 12}};
+                for (int v = 0; v < 4; v++) {
+                    const double place[4] = {x + corner[v][0], y + corner[v][1], z, 1};
+                    for (int c2 = 0; c2 < 4; c2++) {
+                        double sum = 0;
+                        for (int r = 0; r < 4; r++) sum += place[r] * m[r][c2];
+                        f.verts[f.verts.size() - 4 + size_t(v)].clip[c2] = int32_t(std::lround(sum * 4096));
+                    }
+                }
+            };
+            for (int i = 0; i < 12; i++) {
+                card(view, i * 14 - 80, i % 3 * 12 - 10, i % 4 * 9, 100 + uint32_t(i));
+                if (i % 2) card(still, i * 8 - 60, 30, -100, 200 + uint32_t(i));
+            }
+            for (int i = 0; i < 4 + more; i++) card(still, i * 10 - 20, -30, -100, 300 + uint32_t(i));
+        };
+        Frame a, b;
+        shot(a, 0.1, false), shot(b, 0.2, true);
+        planner.restart();
+        planner.plan(a, b, plan);
+        CHECK(b.projections.size() == 2 && plan.usable && plan.camera.exact);
+        for (size_t i = 0; i < b.objects.size(); i++) {
+            if (b.objects[i].projection == 1) continue;
+            const Vertex half = between_vertex(a, b, plan, i, 0, 0, 0.5);
+            const Vertex& now = b.verts[b.polys[b.objects[i].first].first];
+            CHECK(near(128.0 * half.clip[0] / half.clip[3], 128.0 * now.clip[0] / now.clip[3], 0.05));
+        }
+    }
+    {  // seen through the game's projections, camera in them: a new piece of scenery comes from where it was, a panel that
+       // appears over the picture does not, a wheel turns round its centre, its texture sliding
+        const auto shot = [](Frame& f, double turned, double wheel, bool more) {
+            const double c = std::cos(turned), s = std::sin(turned), far = 200;  // a camera that turns round y, 200 before z = 0
+            const double view[4][4] = {{c, 0, -s, -s}, {0, 4.0 / 3, 0, 0}, {-s, 0, -c, -c}, {0, 0, far - 2, far}};
+            const int32_t panel[16] = {48, 0, 0, 0, 0, 64, 0, 0, 0, 0, -3, 0, -6144, 6144, -6144, 6144};
+            int32_t m[16];
+            for (int i = 0; i < 16; i++) m[i] = int32_t(std::lround(view[i / 4][i % 4] * 4096));
+            const auto piece = [&f](const int32_t* seen, std::initializer_list<std::array<double, 3>> at, uint32_t texture, float slid) {
+                Poly p;
+                p.first = uint32_t(f.verts.size()), p.count = uint8_t(at.size());
+                p.attr = 0x1F00C0, p.teximage = 3u << 26 | texture, p.palette = texture, p.vp[2] = 255, p.vp[3] = 191;
+                f.polys.push_back(p);
+                f.objects.back().count++;
+                for (const auto& v : at) {
+                    Vertex& vert = f.verts.emplace_back();
+                    const double place[4] = {v[0], v[1], v[2], 1};
+                    for (int x = 0; x < 4; x++) {
+                        double sum = 0;
+                        for (int r = 0; r < 4; r++) sum += place[r] * seen[r * 4 + x];
+                        vert.clip[x] = int32_t(std::lround(sum));
+                    }
+                    vert.u = float(v[0]) + slid, vert.v = float(v[1]);
+                }
+            };
+            for (int i = 0; i < 10; i++) {
+                const double x = i * 20 - 90, z = i % 3 * 15;
+                if (i == 9 && !more) continue;
+                f.begin(m), piece(m, {{x, 0, z}, {x + 10, 0, z}, {x + 10, 30, z}, {x, 30, z}}, 50 + uint32_t(i), 0);
+            }
+            f.begin(m);
+            for (int i = 0; i < 6; i++) {  // flat on the ground, seen from the side
+                const double a = wheel + i * 1.0471976, b = a + 1.0471976;
+                piece(m, {{0, 20, 0}, {30 * std::cos(a), 20, 30 * std::sin(a)}, {30 * std::cos(b), 20, 30 * std::sin(b)}}, 90, 0);
+                for (int v = 0; v < 3; v++) f.verts[f.verts.size() - 3 + size_t(v)].u = float(i * 3 + v) + float(wheel * 10);
+            }
+            if (more) f.begin(panel), piece(panel, {{0, 0, 0}, {256, 0, 0}, {256, 192, 0}, {0, 192, 0}}, 99, 0);
+        };
+        Frame a, b, half;
+        shot(a, 0.10, 0, false), shot(b, 0.14, 0.8, true), shot(half, 0.12, 0.4, true);
+        planner.restart();
+        planner.plan(a, b, plan);
+        CHECK(plan.usable && plan.camera.exact && plan.motions[9].kind == Motion::Scenery);
+        CHECK(plan.motions[10].kind == Motion::Turning && plan.motions[11].kind == Motion::Stay);
+        for (size_t i = 0; i < 12; i++) {
+            for (uint32_t k = 0; k < b.objects[i].count; k++) {
+                for (int v = 0; v < 3; v++) {
+                    const Vertex mid = between_vertex(a, b, plan, i, k, v, 0.5), there = between_vertex(a, b, plan, i, k, v, 1);
+                    const Vertex& real = half.verts[half.polys[half.objects[i].first + k].first + uint32_t(v)];
+                    const Vertex& last = b.verts[b.polys[b.objects[i].first + k].first + uint32_t(v)];
+                    for (int c = 0; c < 2; c++) {
+                        const double size = c ? 96 : 128;
+                        CHECK(near(mid.clip[c] * size / mid.clip[3], real.clip[c] * size / real.clip[3], 0.15));
+                        CHECK(near(there.clip[c] * size / there.clip[3], last.clip[c] * size / last.clip[3], 0.05));
+                    }
+                }
+            }
+        }
+        const Vertex rim = between_vertex(a, b, plan, 10, 2, 1, 0);
+        const Vertex& was = a.verts[a.polys[a.objects[9].first + 2].first + 1];
+        CHECK(near(rim.clip[0] * 128.0 / rim.clip[3], was.clip[0] * 128.0 / was.clip[3], 0.05));
+        // A camera that already moved fast: further on its way, then somewhere else.
+        Frame first, second, on, elsewhere;
+        shot(first, 0, 0, false), shot(second, 0.2, 0, false), shot(on, 0.55, 0, false), shot(elsewhere, 0.7, 0, false);
+        for (const bool cut : {false, true}) {
+            planner.restart();
+            planner.plan(first, second, plan);
+            planner.plan(second, cut ? elsewhere : on, plan);
+            CHECK(plan.usable == !cut);
+        }
+    }
     {  // a fast camera that was already fast is followed
         Planner running;
         Frame f[4];

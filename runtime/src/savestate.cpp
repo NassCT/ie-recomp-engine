@@ -147,6 +147,7 @@ uint64_t read_u64(const uint8_t* at) { return uint64_t(load32(at + 4)) << 32 | l
 // The whole emulator state, module by module, in a fixed order. Fibers go first because
 // the later modules refer to them by index.
 void serialize_all(StateIo& io) {
+    if (!io.loading()) field_zoom_saving(true);
     fiber_state(io);
     memory_state(io);
     cpu_state(io);
@@ -169,6 +170,7 @@ void serialize_all(StateIo& io) {
         g_resume_fiber = fiber_at(resume);
         if (g_resume_fiber == nullptr || resume < 0) io.fail("no fiber to resume");
     }
+    if (!io.loading()) field_zoom_saving(false);
     io.section("END ");
 }
 

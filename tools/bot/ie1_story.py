@@ -227,12 +227,25 @@ class Player:
                 w.send("w 90")
             else:  # a silent scene, or a page of the DS over the field: B leaves the page, A would swap players there
                 calm = min(calm, 0) - 1
-                if calm <= -14:
+                if calm <= -14 and self.film():
+                    calm = -5
+                elif calm <= -14:
                     return True  # (one may walk without an objective on the screen, as on top of the tower)
                 if calm == -4 and self.team():
                     continue
                 w.send("w 90" if calm % 4 else "k B 4 160;k A 4 90;k A 4 90")
         return False
+
+    def film(self) -> bool:
+        """A film: the top screen all black, or a picture that moves by itself. (Writing the player's place during one
+        stops the game.)"""
+        shots = []
+        for name in ("film-a", "film-b"):
+            self.run.shot(name)
+            shots.append((self.run.dir / "shots" / f"{name}.bmp").read_bytes()[54:])
+            self.w.send("w 90")
+        half = len(shots[0]) // 2  # (a picture is written from the bottom: its second half is the top screen)
+        return not any(shots[0][half:]) or sum(a != b for a, b in zip(*shots)) > half / 10
 
     def team(self) -> bool:
         """The page of the four or of the eleven, when the game asks for somebody on it."""

@@ -125,6 +125,9 @@ fps_cap = 60
 ; What the game's text is written in: ds (the DS's pixels) or modern (another
 ; font, not the game's, at the window's resolution).
 text_font = ds
+; Camera zoom in the towns: 60 to 100 percent. Less pulls the camera back and shows more of the
+; place; 100 is the game's own view. Matches do not change.
+camera_zoom = 100
 
 [audio]
 ; Volume from 0 to 100 (0 = no sound).
@@ -453,6 +456,9 @@ fps_cap = 60
 ; L'écriture du jeu : ds (les pixels de la DS) ou modern (une autre
 ; police, qui n'est pas celle du jeu, à la résolution de la fenêtre).
 text_font = ds
+; Zoom de la caméra en ville : de 60 à 100 pour cent. Moins recule la caméra et montre plus du
+; lieu ; 100 est la vue du jeu. Les matchs ne changent pas.
+camera_zoom = 100
 
 [audio]
 ; Volume de 0 à 100 (0 = sans son).

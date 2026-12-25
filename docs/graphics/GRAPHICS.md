@@ -147,7 +147,7 @@ Full-screen passes over the screens, without touching the rasterizer. They need 
 ### The Display page and its preview (2026-12-23)
 
 Three parts: **Picture** (3D resolution, who draws the 3D, edge smoothing, texture smoothing, pictures per second, game font),
-**Screens** (window, widescreen, layout, scaling) and **Advanced** (vsync, renderer, 3D test). A choice of three or more is a
+**Screens** (window, widescreen, second window, layout, scaling) and **Advanced** (vsync, renderer, 3D test). A choice of three or more is a
 list that opens (`choice_row`, `list_box` in `ui.cpp`). **Pictures per second** is one setting for `interpolate_3d` and
 `fps_cap`: Original, Smooth (the 3D at the display's rate) or 30 at most.
 
@@ -185,7 +185,7 @@ games; an old settings file (or launcher) that still has one gets the nearest le
 | `filter = sharp` | the same picture as Pixels but for the width of a few pixels | `nearest` |
 | `post_aa = fxaa` | the same edges as SMAA, and it also softens the drawings | `smaa` |
 | `filter = lcd` (DS grid), `hd_textures`, `interface = native` | the owner does not want them (2026-12-24) | the DS's pixels and screens; keys forgotten |
-| `second_window`, `swap_screens` (menu rows) | the owner does not want them (2026-12-24) | the keys and F4 stay |
+| `swap_screens` (menu row) | the owner does not want it (2026-12-24) | the key and F4 stay |
 | `resolution_3d = 9` and `10` | the same largest size in the three games | `8` |
 | `upscaler = fsr1` | made for natural images: on pixel art, a slight sharpening nobody noticed | nothing |
 | Performance benchmark (menu) | the Auto 3D resolution does it while playing | `--benchmark` stays |
@@ -378,6 +378,13 @@ code that can take it (IE1 uses the same engine layout, with `r8`/`r9` for touch
   `std::floor` (`widescreen_stylus_pixel`) so negative coordinates in the left widescreen margin map uniformly
   without shifting by one column.
 - `NTR_WIDE_LOG=1` logs each wide point and bag place (`[wide]`).
+- **Camera zoom** (`[video] camera_zoom`, 60 to 100, default 100; `field_zoom` in `runtime/src/wide_touch.cpp`): in the
+  towns the game keeps the sine and cosine of half its vertical angle of view (570/4056, 8 degrees) in the camera
+  reached by `NTR_FIELD_CAMERA` (`runtime/src/game_*.h`). Below 100 the runtime writes a wider angle there once a
+  frame, so the game's own code culls and places the stylus with it. Only the two known pairs are ever replaced: a
+  match (1334/3873) or a scene with another angle is left alone. Savestates hold the game's own angle; an input
+  recording notes each change as `# zoom <frame> <percent>`, and a replay follows those lines instead of the
+  setting. `NTR_ZOOM=<percent>` forces a value in tests. Limits: more black around small rooms.
 
 **3D character/NPC sprite culling (`Sprite3D_IsOnScreen` → `wide_sprite_cull`):** across all nine IE1 and IE2 game
 builds (13 cartridges: `ie1`/`ie1en`/`ie1it`/`ie1es` `0x02095C74`, `ie1jp` `0x0207EEE8`, `ie2fr`/`ie2en`/`ie2it`/`ie2es`
@@ -429,6 +436,17 @@ by default) draws the pictures between two of them:
   again by what it is (polygons, texture, palette, place in the texture), not by its rank in the list, which changes
   when two characters pass each other. A character that takes a step has another picture: that new picture, moved, never
   half of each. Alike objects (shadows, fence posts) are paired by the way that agrees with the scenery's;
+- **the camera of the game, not a guess**: in the special techniques and the towns the games put their camera in the
+  projection matrix, kept with each frame. From two of them comes exactly where what stands still was, and whether the
+  camera went on or was cut: more than 25 degrees or three quarters of the way to what it looks at in one picture is
+  another shot (10 degrees at most inside one, 40 at least at a cut). Without it (matches), it is found from the
+  objects themselves, and what goes through another projection does not follow it;
+- **what turns, turns**: a wheel, a ring of flames or a whirlwind goes round its own centre instead of straight from one
+  place to the other, and a texture that slides over a shape does not make it another shape. A flat panel (speed lines)
+  is not part of the place. In a scene (not on a flat panel) this needs the camera in the projection;
+- **an effect keeps its parts**: flames and glows whose texture slides are followed in the order the game draws them, as
+  long as none is missing or went far, and what is see-through and new stays where it is. The pieces of one model move all together or
+  not at all;
 - **when in doubt, nothing**: an object that is new, or that was elsewhere, is drawn where it is; when less than half of
   the polygons are recognized, when the whole picture jumps (a camera cut) or when too many objects do, that 3D picture
   gets none in between and is shown as the game made it;

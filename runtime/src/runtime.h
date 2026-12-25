@@ -326,6 +326,8 @@ bool host_touch_wide(int& x, int& y);
 int host_touch_reach();  // how far past 0-255 that x goes: the bottom screen's widescreen columns
 uint32_t host_boot_reset_parameter();  // the first start's reset parameter when none was given (online: 0x15)
 void wide_touch_reset(); // clears transient widescreen touch / bag drag state on savestate load
+void field_zoom_set(int percent);  // video.camera_zoom, 60 to 100 (the game's own view), from the next frame of the field
+void field_zoom_saving(bool begin); // around a savestate's capture: it holds the game's own camera, not the zoom's
 void host_audio_push(const int16_t* frames, size_t count);  // interleaved stereo at kSoundHz
 
 // =====================================================================================
@@ -742,6 +744,7 @@ void replay_enable();  // called by the host before boot; otherwise the others d
 void replay_start(const std::string& rtc_start);
 void replay_initial_save(const std::vector<uint8_t>& data, bool existed);
 void replay_record(uint64_t frame, uint16_t keys, bool touch, int x, int y, int area);  // area: clicked on a page, or -1
+void replay_zoom(uint64_t frame, int percent);  // video.camera_zoom, written when it changes
 void replay_finish(uint64_t frame);
 void log_close();  // before a restarted game takes over the log files
 const std::string& rtc_start_text();  // "YYYY-MM-DD HH:MM:SS" the RTC started at (arm7_rtc.cpp)

@@ -16,9 +16,10 @@ La feuille de route, les décisions et les règles de travail sont dans le dép�
   - « Jouer avec les boutons » (page Commandes, `[game] button_play`) : désactivé, un match se joue au stylet ou à la souris, comme sur la DS.
   - Le bas de la page Commandes est rangé en groupes ; les succès passent à la fin, sous « En plus ».
 - **Éteints, le code est gardé** : le mode photo et les replays (`NTR_PHOTO_REPLAY=1` pour les tests), l'interface « Nouvelle » (`NTR_INTERFACE=native`), les textures HD.
-- **Retirés du menu** : filtre d'écran, deuxième fenêtre, inversion des écrans (F4 marche toujours), le « i » à côté des langues de la communauté (il reste dans le launcher).
+- **Retirés du menu** : filtre d'écran, inversion des écrans (F4 marche toujours), le « i » à côté des langues de la communauté (il reste dans le launcher).
 
 ### Ajouté
+- **Zoom caméra** (IE1 et IE2, demande de Nass, comme sur IE3 ; Pause › Affichage, `[video] camera_zoom`) : recule la caméra en ville, de 100 (la vue du jeu, au départ) à 60, pour montrer plus du lieu. Les matchs ne changent pas ; les sauvegardes rapides gardent la vue du jeu, les enregistrements de touches notent le zoom.
 - **Le bot suit l'histoire d'IE1 tout seul** (`tools/bot/ie1_story.py`, feuille de route 1.7.a et 1.9.b, cartouche française, chapitres 3 à 10) : il lit dans la cartouche ce qui fait avancer l'histoire et va du début du chapitre à son match du tournoi. Un contrôle pour les développeurs, rien ne change dans le jeu (`docs/development/BOT.md`).
 - **Jouer hors ligne contre l'équipe d'un ami** (demande n° 13 du launcher, IE1 et IE2) : `tools/share_team.py`, ou la page Sauvegardes du launcher (Plus › Équipes d’amis), sort l’équipe d’une sauvegarde dans un petit fichier et la range dans une autre ; elle apparaît ensuite dans Multijoueur › Contact Mode › Match, l'écran d'origine du jeu (`docs/modding/SHARED-TEAMS.md`).
 - **La langue du PC au premier lancement** : sans réglage enregistré, le menu pause prend la langue du PC si c'est une des six du projet, sinon l'anglais. Un réglage déjà enregistré ne change pas ; avec le launcher, c'est toujours la langue du launcher.
@@ -156,6 +157,7 @@ La feuille de route, les décisions et les règles de travail sont dans le dép�
 ### Corrigé
 - **Le bot des matchs ne reste plus arrêté sur les terrains de sable** (outils) : il prenait la couleur du sable pour un bouton, et déplaçait le mauvais joueur près du ballon.
 
+- **3D fluide pendant les techniques spéciales** (feuille de route 3.4.c, IE1 et IE2, option « 3D fluide ») : l'image ajoutée entre deux images du jeu était parfois fausse. Une image sans rapport passait à chaque changement de caméra, le décor avait des trous quand la caméra tourne vite, et les flammes, les tourbillons et les murs se déformaient ou se coupaient. Vérifié sur toutes les techniques des deux jeux.
 - **« BUT ! » ne dévoile plus la fin d'un tir** (IE1 et IE2) : le jeu décide le but quand le tir part, et notre avis « revoir le but » s'affichait à ce moment, 4 à 11 secondes trop tôt. Il attend maintenant que le jeu montre le but et le nouveau score. La page des statistiques et le score de l'interface Nouvelle attendent aussi. Le ralenti va maintenant jusqu'au ballon dans les filets : avant, il s'arrêtait trop tôt.
 - **Menu en écran large : le fond s'assombrit aussi sur les côtés** (IE1 et IE2, dans toutes les interfaces). Avant, seul le milieu, à la taille de l'écran de la DS, devenait sombre.
 - **L'image 3D plus proche de la DS** (feuille de route 1.8.c, IE1 et IE2), comparée à un émulateur DS sur les mêmes scènes : la lumière de la pelouse et des sols ne fait plus de pli en diagonale ; quand deux personnages sont l'un derrière l'autre, le bon passe devant ; en résolution 3D ×1, le décor n'est plus décalé d'un demi-pixel.

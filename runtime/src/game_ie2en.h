@@ -149,6 +149,8 @@
 // on the BEEP cartridge on 2026-12-11: same bytes at the shifted addresses, the literals of
 // func_0203f1dc point at 0x020C3EC0, the call at 0x021059B8 still reaches Bag_SetPlace.
 #define NTR_WIDE_TOUCH_DATA 0x020C3EC0u
+// Pointer to the field's camera: sine and cosine of half the vertical field of view (field_zoom).
+#define NTR_FIELD_CAMERA 0x020C3F5Cu
 #define NTR_WIDE_TOUCH_OVERLAY 0u
 #define NTR_WIDE_TOUCH_OVERLAY_AT 0x021059BCu
 #define NTR_WIDE_BAG_OVERLAY 0u

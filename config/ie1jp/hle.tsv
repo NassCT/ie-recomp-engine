@@ -46,4 +46,5 @@ MIi_CpuClear32	tags_clear_sdk	HD text: a clear takes the tags away
 MIi_CpuClearFast	tags_clear_sdk	HD text: a clear takes the tags away
 MI_CpuFill8	tags_clear_c	HD text: a fill takes the tags away
 memset	tags_clear_c	HD text: a fill takes the tags away
+Input_PollTouch	wide_touch_poll	once a frame: the field camera's zoom (wide_touch.cpp)
 Sprite3D_IsOnScreen	wide_sprite_cull	widescreen: keep 3D sprites/characters visible in side margins on perspective scenes (wide_touch.cpp)

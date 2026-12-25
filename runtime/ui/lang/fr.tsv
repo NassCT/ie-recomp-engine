@@ -429,7 +429,7 @@ Top left	En haut à gauche
 Top right	En haut à droite
 Bottom left	En bas à gauche
 Bottom right	En bas à droite
-Hold L + R + Select for one second to start a new run. Rewind, fast forward, savestates and cheats mark the run as assisted.	Maintiens L + R + Select une seconde pour lancer une nouvelle run. Le retour en arrière, l'accélération, les sauvegardes rapides et les triches marquent la run comme assistée.
+Hold L + R + Select for one second to start a new run. Rewind, fast forward, quick saves and cheats mark the run as assisted.	Maintiens L + R + Select une seconde pour lancer une nouvelle run. Le retour en arrière, l'accélération, les sauvegardes rapides et les triches marquent la run comme assistée.
 Match statistics	Statistiques du match
 A card with the match's statistics after the final whistle; they are also in this menu during a match.	Une carte avec les statistiques du match après le coup de sifflet final ; elles sont aussi dans ce menu pendant un match.
 rewind	retour en arrière
@@ -1301,3 +1301,7 @@ SCREEN AND PICTURES	ÉCRAN ET IMAGES
 EXTRAS	EN PLUS
 ACHIEVEMENTS UNLOCKED	SUCCÈS DÉBLOQUÉS
 %d achievements, listed in the pause menu	%d succès, à voir dans le menu pause
+Camera zoom	Zoom caméra
+Pulls the camera back in the towns to show more of the place. 100 is the game's own view. Seen once this menu is closed.	Recule la caméra en ville pour montrer plus du lieu ; 100 est la vue du jeu. Visible une fois ce menu fermé.
+Second window	Deuxième fenêtre
+Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	Ouvre l'écran du bas dans une fenêtre séparée, à poser sur un autre moniteur ; la fermer revient à une seule fenêtre.

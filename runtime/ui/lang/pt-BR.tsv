@@ -355,7 +355,7 @@ Top left
 Top right	
 Bottom left	
 Bottom right	
-Hold L + R + Select for one second to start a new run. Rewind, fast forward, savestates and cheats mark the run as assisted.	
+Hold L + R + Select for one second to start a new run. Rewind, fast forward, quick saves and cheats mark the run as assisted.	
 INTERFACE	INTERFACE
 Language	Idioma
 The pause menu's language; the game's own text stays in the cartridge's language.	O idioma do menu de pausa; o texto do próprio jogo continua no idioma do cartucho.
@@ -1352,3 +1352,7 @@ SCREEN AND PICTURES	TELA E IMAGENS
 EXTRAS	EXTRAS
 ACHIEVEMENTS UNLOCKED	CONQUISTAS DESBLOQUEADAS
 %d achievements, listed in the pause menu	%d conquistas, listadas no menu de pausa
+Camera zoom	Zoom da câmera
+Pulls the camera back in the towns to show more of the place. 100 is the game's own view. Seen once this menu is closed.	Afasta a câmera nas cidades para mostrar mais do lugar; 100 é a visão do jogo. Aparece ao fechar este menu.
+Second window	Segunda janela
+Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	Abre a tela de baixo em uma janela separada, que você pode levar para outro monitor; ao fechá-la, o jogo volta a ter uma só janela.

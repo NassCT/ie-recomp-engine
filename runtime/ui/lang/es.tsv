@@ -430,7 +430,7 @@ Top left	Arriba a la izquierda
 Top right	Arriba a la derecha
 Bottom left	Abajo a la izquierda
 Bottom right	Abajo a la derecha
-Hold L + R + Select for one second to start a new run. Rewind, fast forward, savestates and cheats mark the run as assisted.	Mantén L + R + Select un segundo para empezar un nuevo intento. El rebobinado, el avance rápido, los guardados rápidos y los trucos marcan el intento como asistido.
+Hold L + R + Select for one second to start a new run. Rewind, fast forward, quick saves and cheats mark the run as assisted.	Mantén L + R + Select un segundo para empezar un nuevo intento. El rebobinado, el avance rápido, los guardados rápidos y los trucos marcan el intento como asistido.
 Match statistics	Estadísticas del partido
 A card with the match's statistics after the final whistle; they are also in this menu during a match.	Una tarjeta con las estadísticas del partido tras el pitido final; también están en este menú durante un partido.
 rewind	rebobinado
@@ -1302,3 +1302,7 @@ SCREEN AND PICTURES	PANTALLA E IMÁGENES
 EXTRAS	EXTRAS
 ACHIEVEMENTS UNLOCKED	LOGROS DESBLOQUEADOS
 %d achievements, listed in the pause menu	%d logros, en la lista del menú de pausa
+Camera zoom	Zoom de cámara
+Pulls the camera back in the towns to show more of the place. 100 is the game's own view. Seen once this menu is closed.	Aleja la cámara en las ciudades para mostrar más del lugar; 100 es la vista del juego. Se ve al cerrar este menú.
+Second window	Segunda ventana
+Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	Abre la pantalla inferior en una ventana independiente que puedes mover a otro monitor; al cerrarla se vuelve a una sola ventana.

@@ -124,6 +124,8 @@
 // point in BSS and overlay 0 (FieldMenu_OnTouch 0x02105BF8, Sprite_SetShown 0x02100960) sit
 // 0x1E0 lower here.
 #define NTR_WIDE_TOUCH_DATA 0x020C4300u
+// Pointer to the field's camera: sine and cosine of half the vertical field of view (field_zoom).
+#define NTR_FIELD_CAMERA 0x020C439Cu
 #define NTR_WIDE_TOUCH_OVERLAY 0u
 #define NTR_WIDE_TOUCH_OVERLAY_AT 0x02105DFCu
 #define NTR_WIDE_BAG_OVERLAY 0u

@@ -93,6 +93,8 @@
 // Widescreen 3D sprite/character culling (wide_touch.cpp): NNS_G3dWorldPosToScrPos called
 // by Sprite3D_IsOnScreen (0x0207eee8) to project 3D sprites into screen coordinates.
 #define NTR_WIDE_WORLD_TO_SCR 0x0208CE60u
+// Pointer to the field's camera: sine and cosine of half the vertical field of view (field_zoom).
+#define NTR_FIELD_CAMERA 0x020C82F8u
 
 // Widescreen touch & bag (wide_touch.cpp): intentionally left undefined on YEEJ.
 // Verified in ARM9/ov000 disassembly: Input_PollTouch (0x020393C8) writes TPData to 0x020FB620,

@@ -123,6 +123,7 @@ struct Recorder {
     FILE* out = nullptr;
     PadState held;
     uint64_t held_from = 0;
+    int zoom = 100;  // video.camera_zoom as last written
 };
 Recorder g_recorder;
 
@@ -724,6 +725,13 @@ void replay_start(const std::string& rtc_start) {
                  shown.c_str());
     std::fprintf(r.out, "# rtc %s\n", rtc_start.c_str());
     std::fflush(r.out);
+}
+
+void replay_zoom(uint64_t frame, int percent) {
+    Recorder& r = g_recorder;
+    if (!r.out || percent == r.zoom) return;
+    r.zoom = percent;
+    std::fprintf(r.out, "# zoom %llu %d\n", (unsigned long long)frame, percent);
 }
 
 void replay_initial_save(const std::vector<uint8_t>& data, bool existed) {

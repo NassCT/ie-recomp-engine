@@ -1825,6 +1825,11 @@ void picture_rows() {
     smoothing_row(on_sdl_gpu(), gpu_draws_3d(), scale == 1);
     frame_rate_row(scale);
     font_row();
+    opt(L("Camera zoom"), L("Pulls the camera back in the towns to show more of the place. 100 is the game's own view. Seen once this menu is closed."),
+        U(kSliderW), U(20), [&] {
+            int zoom = g_session.config->get_int("video", "camera_zoom", 60, 100);
+            if (slider("##camera_zoom", zoom, 60, 100, 5, " %")) store("video", "camera_zoom", std::to_string(zoom));
+        });
 }
 
 // Which screens, where and how large.
@@ -1883,6 +1888,9 @@ void screens_rows() {
     // The small screen has no setting here: the player puts it where they want with the mouse in the game (host.cpp,
     // remembered in pip_spot and pip_size). By itself it goes away from what is worth seeing.
     if (pip && !second_win) tip(L("In widescreen mode, hold the right click to place the small screen where you want, use the wheel over it to change its size, and double right-click to put it back at its default place and size."));
+    toggle_row(L("Second window"),
+               L("Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window."),
+               "video", "second_window");
     if (!pip && !second_win) {
         choice_row(L("Screen layout"),
                    L("How the two DS screens share the window when Widescreen is off: Stacked as on the DS, Hybrid with the bottom screen large beside both small ones."),
@@ -2920,7 +2928,7 @@ void general_speedrun() {
         choice_row(L("Timer corner"), L("Where the timer sits on the screen."), "ui", "speedrun_corner",
                    {"top_left", "top_right", "bottom_left", "bottom_right"},
                    {L("Top left"), L("Top right"), L("Bottom left"), L("Bottom right")});
-        note(L("Hold L + R + Select for one second to start a new run. Rewind, fast forward, savestates and cheats mark the run as assisted."));
+        note(L("Hold L + R + Select for one second to start a new run. Rewind, fast forward, quick saves and cheats mark the run as assisted."));
     }
 }
 

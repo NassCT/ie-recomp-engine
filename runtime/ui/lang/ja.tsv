@@ -430,7 +430,7 @@ Top left	左上
 Top right	右上
 Bottom left	左下
 Bottom right	右下
-Hold L + R + Select for one second to start a new run. Rewind, fast forward, savestates and cheats mark the run as assisted.	L + R + Select を1秒長押しすると新しいランになります。巻き戻し、早送り、クイックセーブ、チートを使うとアシスト付きのランになります。
+Hold L + R + Select for one second to start a new run. Rewind, fast forward, quick saves and cheats mark the run as assisted.	L + R + Select を1秒長押しすると新しいランになります。巻き戻し、早送り、クイックセーブ、チートを使うとアシスト付きのランになります。
 Match statistics	試合のデータ
 A card with the match's statistics after the final whistle; they are also in this menu during a match.	試合終了後に試合のデータを表示します。試合中はこのメニューでも見られます。
 rewind	巻き戻し
@@ -1302,3 +1302,7 @@ SCREEN AND PICTURES	画面と画像
 EXTRAS	その他
 ACHIEVEMENTS UNLOCKED	実績を解除
 %d achievements, listed in the pause menu	実績%d個。一覧はポーズメニューにあります
+Camera zoom	カメラズーム
+Pulls the camera back in the towns to show more of the place. 100 is the game's own view. Seen once this menu is closed.	町でカメラを引いて、まわりを広く見せます。100 はゲーム本来の見え方です。このメニューを閉じると反映されます。
+Second window	別ウィンドウ
+Opens the bottom screen in a separate window you can move to another monitor; closing it goes back to one window.	下画面を別ウィンドウで開き、ほかのモニターへ移動できます。とじると1つのウィンドウに戻ります。

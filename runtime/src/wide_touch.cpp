@@ -2,6 +2,7 @@
 // widescreen columns of the bottom screen. The DS gives the game x from 0 to 255 only
 // (host_touch); these hooks hand the wider x (host_touch_wide) to the code that can use it.
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 
@@ -27,6 +28,34 @@ int g_touch_wide = 0;  // the wide x of this frame's point (hle_wide_touch_poll)
 WideTouchTracker g_touch_tracker;
 #endif
 
+#ifdef NTR_FIELD_CAMERA
+// video.camera_zoom: 60 to 100 percent of the size on screen, less pulls the field's camera back.
+// The camera holds the sine and cosine of half its vertical field of view (8 degrees); the game
+// sets them with each place and never touches them after, so the wider angle is put back whenever
+// the game's own is there. Its culling, sprites, bubbles and touch use the same camera.
+struct FieldAngle { uint32_t sin, cos; };
+constexpr FieldAngle kFieldAngle{570, 4056};
+FieldAngle g_field_wanted = kFieldAngle, g_field_applied = kFieldAngle;
+
+// Turns the camera from one angle to the other; false when it has another one (or no place is loaded).
+bool field_angle_swap(const FieldAngle& from, const FieldAngle& to) {
+    const uint32_t cam = rd32(NTR_FIELD_CAMERA);
+    if (cam < 0x02000000u || cam > 0x023FFFF8u || (cam & 3u)) return false;
+    if (rd32(cam) != from.sin || rd32(cam + 4) != from.cos) return false;
+    wr32(cam, to.sin);
+    wr32(cam + 4, to.cos);
+    return true;
+}
+
+// Once a frame: the game's angle, or the one put there before the setting changed, becomes the wanted one.
+// The old one is forgotten only when the camera is seen with either: no place may be loaded just then.
+void field_zoom() {
+    if (g_field_applied.sin == kFieldAngle.sin && g_field_wanted.sin == kFieldAngle.sin) return;
+    if (field_angle_swap(kFieldAngle, g_field_wanted) || field_angle_swap(g_field_applied, g_field_wanted))
+        g_field_applied = g_field_wanted;
+}
+#endif
+
 }  // namespace
 
 #ifdef NTR_WIDE_TOUCH_DATA
@@ -40,8 +69,11 @@ void hle_wide_touch_poll(Cpu& c, GuestFn orig) {
     g_touch_wide = 0;
     // Only in the story overlay (the field, where the 3D is widened): matches and menus keep
     // the 4:3 point.
-    const bool active =
-        host_touch_reach() > 0 && overlay_active_at(NTR_WIDE_TOUCH_OVERLAY, NTR_WIDE_TOUCH_OVERLAY_AT);
+    const bool field = overlay_active_at(NTR_WIDE_TOUCH_OVERLAY, NTR_WIDE_TOUCH_OVERLAY_AT);
+#ifdef NTR_FIELD_CAMERA
+    if (field) field_zoom();
+#endif
+    const bool active = host_touch_reach() > 0 && field;
     const bool game_down = rd16(NTR_WIDE_TOUCH_DATA + 4) != 0;
     const int game_x = int(rd16(NTR_WIDE_TOUCH_DATA));
     int hx = 0, hy = 0;
@@ -53,7 +85,12 @@ void hle_wide_touch_poll(Cpu& c, GuestFn orig) {
 }
 
 #else
-void hle_wide_touch_poll(Cpu& c, GuestFn orig) { orig(c); }
+void hle_wide_touch_poll(Cpu& c, GuestFn orig) {
+    orig(c);
+#ifdef NTR_FIELD_CAMERA
+    field_zoom();
+#endif
+}
 #endif
 
 #ifdef NTR_WIDE_BAG_PLACE
@@ -272,6 +309,27 @@ void hle_wide_sprite_cull(Cpu& c, GuestFn orig) {
 #else
 void hle_wide_sprite_cull(Cpu& c, GuestFn orig) { orig(c); }
 #endif
+
+void field_zoom_set(int percent) {
+#ifdef NTR_FIELD_CAMERA
+    percent = std::clamp(percent, 60, 100);
+    const double t = double(kFieldAngle.sin) / kFieldAngle.cos * 100.0 / percent;
+    const double c = 4096.0 / std::sqrt(1.0 + t * t);
+    g_field_wanted = percent == 100 ? kFieldAngle : FieldAngle{uint32_t(std::lround(c * t)), uint32_t(std::lround(c))};
+#else
+    (void)percent;
+#endif
+}
+
+void field_zoom_saving(bool begin) {
+#ifdef NTR_FIELD_CAMERA
+    static bool undone = false;
+    if (begin) undone = g_field_applied.sin != kFieldAngle.sin && field_angle_swap(g_field_applied, kFieldAngle);
+    else if (undone) field_angle_swap(kFieldAngle, g_field_applied);
+#else
+    (void)begin;
+#endif
+}
 
 void wide_touch_reset() {
 #ifdef NTR_WIDE_TOUCH_DATA
