@@ -88,6 +88,7 @@ add_library(ntr-runtime STATIC
     src/bios.cpp
     src/diag.cpp
     src/discord.cpp
+    src/sky.cpp
     src/fiber.cpp
     src/frame_dump.cpp
     src/game_digest.cpp

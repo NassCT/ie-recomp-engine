@@ -15,6 +15,8 @@ way down (steps: the picture stutters; a slope: it does not).
 SAVE is copied, never changed. INPUTS: an inputs.txt of tools/bot/drive.py ("frame keys x y" lines), or a
 recording of the game (NTR_RECORD). OUT holds pictures of the game: never in a repository.
 """
+from __future__ import annotations
+
 import argparse
 import os
 import re
@@ -23,8 +25,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-import numpy as np
-from PIL import Image, ImageDraw
+try:
+    import numpy as np
+    from PIL import Image, ImageDraw
+except ImportError:  # video_clip.py only takes recording() and DS_HZ, which do without
+    np = Image = ImageDraw = None
 
 DS_HZ = 33513982 / (263 * 2130)
 MODES = {"game": ("0", 0), "60": ("1", 60), "every": ("1", 1)}  # NTR_INTERPOLATE, the display's rate (1: --hz)

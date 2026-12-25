@@ -336,6 +336,8 @@ void online_loading(const char* title, const char* detail, double t);
 // A match between players: the time left to answer, on the online badge's side of the window (under it when
 // it is shown). `hurry`: in red.
 void match_clock(const char* text, bool hurry, bool left);
+// The pictures per second ([video] show_fps), in the top left corner, under what this frame put there.
+void fps_counter(double fps);
 // « Your session is still open »: 1 yes, 0 no when the mouse presses a button, else -1.
 int online_question(const char* title, const char* detail, const char* yes, const char* no, bool on_yes);
 

@@ -1310,3 +1310,13 @@ Your save could not be written: the disk may be full. Make room and keep the gam
 Your save is written now.	セーブを書き込みました。
 Close the game? Your last save could not be written: it will be lost.	ゲームを終了しますか? 最後のセーブは書き込めなかったため、失われます。
 Go back to the title screen? Your last save could not be written: it will be lost.	タイトル画面に戻りますか? 最後のセーブは書き込めなかったため、失われます。
+Time of day	じかんたい
+Outdoors and in the matches, from 3D resolution ×2 on. Seen once this menu is closed.	外と試合で使えます。3D解像度×2から。このメニューを閉じると見えます。
+Your PC's clock	PCのじこく
+Evening	ゆうがた
+Night	よる
+Weather	てんき
+Snow	ゆき
+Rain	あめ
+Show the FPS	FPSを表示
+The pictures per second, in the top left corner while you play.	プレイ中、画面の左上に1秒あたりの画像数を表示します。

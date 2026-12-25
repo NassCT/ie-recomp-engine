@@ -124,12 +124,19 @@ vsync = auto
 ; interpolate_3d, as many pictures in between as the PC makes, without vsync, on any display (not
 ; with second_window); the game keeps its speed, and the PC works as hard as it can.
 fps_cap = 60
+; The pictures per second, in the top left corner of the game.
+show_fps = false
 ; What the game's text is written in: ds (the DS's pixels) or modern (another
 ; font, not the game's, at the window's resolution).
 text_font = ds
 ; Camera zoom in the towns: 60 to 100 percent. Less pulls the camera back and shows more of the
 ; place; 100 is the game's own view. Matches do not change.
 camera_zoom = 100
+; The hour and the weather of the outdoor places and of the matches, seen from resolution_3d 2 on; the processor
+; then draws the 3D, whatever renderer says. sky_time: game (as in the game), clock (your PC's), evening or night.
+sky_time = game
+; game (as in the game), snow or rain.
+sky_weather = game
 
 [audio]
 ; Volume from 0 to 100 (0 = no sound).
@@ -457,12 +464,20 @@ vsync = auto
 ; intermédiaires que le PC en fait, sans vsync, sur n'importe quel écran (pas avec
 ; second_window) ; le jeu garde sa vitesse, et le PC travaille autant qu'il peut.
 fps_cap = 60
+; Les images par seconde, dans le coin en haut à gauche du jeu.
+show_fps = false
 ; L'écriture du jeu : ds (les pixels de la DS) ou modern (une autre
 ; police, qui n'est pas celle du jeu, à la résolution de la fenêtre).
 text_font = ds
 ; Zoom de la caméra en ville : de 60 à 100 pour cent. Moins recule la caméra et montre plus du
 ; lieu ; 100 est la vue du jeu. Les matchs ne changent pas.
 camera_zoom = 100
+; L'heure et la météo des lieux en plein air et des matchs, visibles à partir de resolution_3d 2 ; le processeur
+; dessine alors la 3D, quoi que dise renderer. sky_time : game (comme dans le jeu), clock (l'heure du PC), evening
+; (soir) ou night (nuit).
+sky_time = game
+; game (comme dans le jeu), snow (neige) ou rain (pluie).
+sky_weather = game
 
 [audio]
 ; Volume de 0 à 100 (0 = sans son).

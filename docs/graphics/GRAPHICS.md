@@ -468,7 +468,7 @@ starts on time, so the game, its sound and its buttons keep their pace whatever 
 resolution, the fewer pictures fit. Where nothing between two 3D pictures can move (a 2D scene, a camera cut) there is
 one per DS frame. The pause menu stays at 60. With a second
 window, or while the window is minimized, hidden or covered, as at 60 Hz. `resolution_3d = auto` keeps 40 % of the frame
-for these pictures. Measured in real time in a match of each game, at x2, on a computer
+for these pictures from x3 up; between x1 and x2 it judges the whole frame, since at x1 there is no picture in between. Measured in real time in a match of each game, at x2, on a computer
 made five times faster by slowing its clock down (the test machine draws with its processor alone and has no time left for
 more pictures at its own speed): 190 to 650 pictures a second, 60 DS frames a second, no gap in the sound
 in 40 s; on an ideal PC that makes eight per DS frame (`NTR_PRESENT_DUMP`), 97 in 100 differ from the one before

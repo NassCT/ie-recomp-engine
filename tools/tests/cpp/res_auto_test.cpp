@@ -46,7 +46,7 @@ struct Result {
 
 // Runs `seconds`; `machine_at(t)` may change the machine over time; `goal` for first_at_s.
 Result simulate(double seconds, const std::function<Machine(double)>& machine_at, int goal, int start = 2,
-                int max_scale = 8) {
+                int max_scale = 8, uint64_t budget_ns = 0) {
     AutoResolution res;
     uint64_t now = 0;
     res.configure(now, start, max_scale);
@@ -65,7 +65,7 @@ Result simulate(double seconds, const std::function<Machine(double)>& machine_at
         now += took;
         const bool drew = m.drew_3d && frame % 2 == 0;  // the game draws its 3D at 30 frames/s
         frame++;
-        if (res.frame(now, work_ns, uint64_t(scaled * 1e6), drew, s, kFrameNs)) {
+        if (res.frame(now, work_ns, uint64_t(scaled * 1e6), drew, s, kFrameNs, budget_ns)) {
             r.changes++;
             (res.scale() > s ? r.ups : r.downs)++;
             if (res.scale() == goal && r.first_at_s < 0) r.first_at_s = now / 1e9;
@@ -204,6 +204,20 @@ int main() {
         expect(res.scale() == 8, "configure(10): x8");
         const Result r = simulate(60, [](double) { return fixed(3, 0.4); }, 4, 8);
         expect(r.final_scale == 4 && r.downs == 1, "from x8 on a good PC: straight down to x4");
+    }
+    // Room left for pictures in between (no limit on the pictures a second): x3 and above are judged by the
+    // part given, x1 and x2 by the whole frame.
+    {
+        const uint64_t part = kFrameNs * 6 / 10;
+        const auto modest = [](double) { return fixed(5, 1.5); };  // 11 ms at x2, 6.5 at x1
+        expect(simulate(120, modest, 2, 2, 8, part).changes == 0, "no limit, a modest PC: x2 kept");
+        expect(simulate(120, modest, 2, 1, 8, part).final_scale == 2, "no limit, a modest PC: back from x1 to x2");
+        const auto good = [](double) { return fixed(2, 0.35); };  // 7.6 ms at x4, 5.2 at x3
+        expect(simulate(120, good, 3, 2, 8, part).final_scale == 3, "no limit, a good PC: x3");
+        expect(simulate(120, good, 4, 2).final_scale == 4, "with one: x4");
+        expect(simulate(120, good, 3, 6, 8, part).lowest >= 3, "no limit: from x6 down to what leaves room");
+        const auto slow = [](double) { return fixed(5, 3); };  // 17 ms at x2
+        expect(simulate(60, slow, 1, 2, 8, part).final_scale == 1, "no limit, a slow PC: x1");
     }
     if (g_failures) return 1;
     std::printf("ok\n");

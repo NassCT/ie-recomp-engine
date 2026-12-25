@@ -1360,3 +1360,13 @@ Your save could not be written: the disk may be full. Make room and keep the gam
 Your save is written now.	Zapis gry został już zapisany na dysku.
 Close the game? Your last save could not be written: it will be lost.	Zamknąć grę? Ostatniego zapisu nie udało się zapisać na dysku: zostanie utracony.
 Go back to the title screen? Your last save could not be written: it will be lost.	Wrócić do ekranu tytułowego? Ostatniego zapisu nie udało się zapisać na dysku: zostanie utracony.
+Time of day	
+Outdoors and in the matches, from 3D resolution ×2 on. Seen once this menu is closed.	
+Your PC's clock	
+Evening	
+Night	
+Weather	
+Snow	
+Rain	
+Show the FPS	
+The pictures per second, in the top left corner while you play.	

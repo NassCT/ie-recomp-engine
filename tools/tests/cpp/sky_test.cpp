@@ -1,0 +1,104 @@
+// The hour and the weather (runtime/src/sky.h, sky_look.h), on made-up pictures. Run by tools/tests/test_sky.py.
+#include <cstdio>
+#include <cstdlib>
+
+#include "sky_look.h"
+
+using namespace ntr;
+
+namespace {
+
+int g_failed = 0;
+void check(bool ok, const char* what) {
+    if (!ok) std::printf("FAILED: %s\n", what), g_failed++;
+}
+
+constexpr int kWide = 64, kHigh = 48;
+
+// A match seen from above: a pitch of flat tiles behind, one character's quad, one panel in front.
+struct Field {
+    smooth::Frame frame;
+    std::vector<uint16_t> color = std::vector<uint16_t>(kWide * kHigh, uint16_t(6 | 20 << 5 | 6 << 10));
+    std::vector<uint8_t> alpha = std::vector<uint8_t>(kWide * kHigh, uint8_t(31)), sprite = std::vector<uint8_t>(kWide * kHigh);
+    std::vector<uint32_t> depth = std::vector<uint32_t>(kWide * kHigh);
+
+    static uint32_t depth_of(int z) { return uint32_t((double(z) / 6144 * 0x4000 + 0x3FFF) * 0x200); }
+    void quad(int x, int y, int w, int h, int z, uint32_t attr) {
+        smooth::Poly p{};
+        p.first = uint32_t(frame.corners.size()), p.count = 4, p.attr = attr;
+        for (const auto& [cx, cy] : {std::pair{x, y}, {x, y - h}, {x + w, y - h}, {x + w, y}}) {
+            smooth::Corner c{};
+            c.clip[0] = cx, c.clip[1] = cy, c.clip[2] = z, c.clip[3] = 6144;
+            frame.corners.push_back(c);
+        }
+        frame.polys.push_back(p);
+    }
+    explicit Field(int scroll) {
+        frame.projs.push_back({48, 0, 0, 0, 0, 64, 0, 0, 0, 0, -3, 0, 0, 0, 0, 6144});
+        for (int j = 0; j < 6; j++)
+            for (int i = 0; i < 6; i++) quad(-8000 + scroll + i * 3000, 8000 - j * 3000, 3000, 3000, 5856, 31u << 16);
+        quad(0, 0, 1536, 2048, 2000, 31u << 16);
+        for (int k = 0; k < kWide * kHigh; k++) depth[size_t(k)] = depth_of(k < kWide ? -3500 : k < 2 * kWide ? 2000 : 5856);
+    }
+    sky::Picture picture() { return {color.data(), alpha.data(), sprite.data(), depth.data(), kWide, kHigh, 2, false, 0xFFFFFF}; }
+};
+
+void draw(sky::Sky& s, Field& f, const sky::Look& look) {
+    check(s.field_of(f.frame), "the match seen from above is found");
+    s.begin_field(f.picture(), look, 100);
+    s.paint_field(0, kHigh);
+}
+int blue(uint16_t c) { return c >> 10 & 31; }
+int green(uint16_t c) { return c >> 5 & 31; }
+
+}  // namespace
+
+int main() {
+    // The choice.
+    check(!sky_choice_of("game+game").on(), "as in the game is off");
+    check(!sky_look_at(sky_choice_of("game+game"), 0).any(), "off draws nothing");
+    check(sky_choice_of("night+snow").hour == SkyChoice::Hour::Night && sky_choice_of("night+snow").weather == SkyChoice::Weather::Snow, "night and snow");
+    const SkyChoice clock = sky_choice_of("clock");
+    check(sky_look_at(clock, 2 * 60).night == 1, "2:00 is the night");
+    check(!sky_look_at(clock, 13 * 60).any(), "13:00 is the day");
+    check(sky_look_at(clock, 18 * 60 + 45).dusk == 1 && sky_look_at(clock, 18 * 60 + 45).night == 0, "18:45 is the evening");
+    check(sky_look_at(clock, 23 * 60 + 59).night == 1 && sky_look_at(clock, 0).night == 1, "midnight has no step");
+
+    // The match seen from above.
+    sky::Sky s;
+    {
+        Field f(0);
+        const uint16_t before = f.color[0];
+        draw(s, f, {.snow = 1});
+        check(f.color[0] == before, "a panel in front is left as it is");
+        long total = 0;
+        for (int k = 2 * kWide; k < kWide * kHigh; k++) total += blue(f.color[size_t(k)]);
+        check(total / (kWide * (kHigh - 2)) > 20, "the snow makes the grass white");
+    }
+    {
+        Field f(0);
+        draw(s, f, {.night = 1});
+        check(green(f.color[kWide * (kHigh - 1)]) < 14, "the night darkens the grass");
+    }
+    {
+        Field f(0);
+        f.frame.projs.push_back({4096, 0, 0, 0, 0, 4096, 0, 0, 0, 0, -4096, -4096, 0, 0, 0, 0});
+        f.frame.polys.back().proj = 1;
+        check(!s.field_of(f.frame), "a scene with a viewer is not the match seen from above");
+    }
+
+    // The footprints: a character that walks leaves some, the snow fills them again.
+    sky::Tracks t;
+    for (int k = 0; k <= 40; k++) t.walk({{float(k) * 0.5f, 0, 0}}, 1);
+    const auto trodden = [&] {
+        int n = 0;
+        for (int x = 0; x < 80; x++)
+            for (int z = -8; z <= 8; z++) n += t.at(float(x) * 0.25f, float(z) * 0.25f) > 0.5f;
+        return n;
+    };
+    check(trodden() > 20, "walking leaves footprints");
+    for (int k = 0; k < sky::Tracks::kSize * 12; k++) t.walk({}, 1);
+    check(trodden() == 0, "new snow fills them");
+    std::printf(g_failed ? "%d failed\n" : "ok\n", g_failed);
+    return g_failed ? EXIT_FAILURE : EXIT_SUCCESS;
+}

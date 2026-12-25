@@ -276,8 +276,8 @@ class KnownDumpsTest(unittest.TestCase):
                           ("BEBF", "ie2blizzard", "ie2glace", "Tempête de Glace")])
         text = render_known_dumps(cat, title_of("ie2fr", cat), identity_of("ie2fr", cat))
         self.assertIn('#define NTR_FILE_STEM "ie2"', text)  # the executable keeps its name
-        self.assertIn('{"BEEF", "ie2firestorm", "Inazuma Eleven 2 - Tempete de Feu", "Tempête de Feu", ', text)
-        self.assertIn('{"BEBF", "ie2blizzard", "Inazuma Eleven 2 - Tempete de Glace", "Tempête de Glace", ', text)
+        self.assertIn('{"BEEF", "ie2firestorm", "Inazuma Eleven 2 - Tempête de Feu", "Tempête de Feu", ', text)
+        self.assertIn('{"BEBF", "ie2blizzard", "Inazuma Eleven 2 - Tempête de Glace", "Tempête de Glace", ', text)
         self.assertRegex(text, r'"ie2blizzard", .*, "ie2glace", "fr"\}')
         clash = {"game_code": "AAAA", "canonical": "a", "short_name": "x",
                  "dumps": [{"sha1": "0" * 40, "variant": "a"}, {"sha1": "1" * 40, "variant": "b", "game_code": "BBBB"}]}

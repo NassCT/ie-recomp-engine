@@ -1814,6 +1814,11 @@ void frame_rate_row(int scale) {
     store("video", "fps_cap", pressed == 3 ? "30" : pressed == 2 ? "unlimited" : "60");
 }
 
+// The counter over the game (fps_counter).
+void show_fps_row() {
+    toggle_row(L("Show the FPS"), L("The pictures per second, in the top left corner while you play."), "video", "show_fps");
+}
+
 // What the game's text is written in. The phone's layout keeps the game's letters.
 void font_row() {
     if (same(get("video", "layout"), "phone")) return;
@@ -1848,12 +1853,17 @@ void picture_rows() {
                "video", "resolution_3d", sizes, names);
     smoothing_row(on_sdl_gpu(), gpu_draws_3d(), scale == 1);
     frame_rate_row(scale);
+    show_fps_row();
     font_row();
     opt(L("Camera zoom"), L("Pulls the camera back in the towns to show more of the place. 100 is the game's own view. Seen once this menu is closed."),
         U(kSliderW), U(20), [&] {
             int zoom = g_session.config->get_int("video", "camera_zoom", 60, 100);
             if (slider("##camera_zoom", zoom, 60, 100, 5, " %")) store("video", "camera_zoom", std::to_string(zoom));
         });
+    choice_row(L("Time of day"), L("Outdoors and in the matches, from 3D resolution ×2 on. Seen once this menu is closed."),
+               "video", "sky_time", {"game", "clock", "evening", "night"}, {L("As in the game"), L("Your PC's clock"), L("Evening"), L("Night")});
+    choice_row(L("Weather"), L("Outdoors and in the matches, from 3D resolution ×2 on. Seen once this menu is closed."),
+               "video", "sky_weather", {"game", "snow", "rain"}, {L("As in the game"), L("Snow"), L("Rain")});
 }
 
 // Which screens, where and how large.
@@ -4371,6 +4381,16 @@ const char* assist_reason_text(const std::string& reason) {
 constexpr ImU32 kHomeInk = rgba(58, 160, 255);  // the player's team: the launcher's blue
 constexpr ImU32 kAwayInk = rgba(255, 96, 86);   // the rival: red, as on the game's score box
 
+// The foot of what this frame's overlay has put in the top left corner: fps_counter goes under it.
+float g_corner_foot = 0;
+int g_corner_frame = -1;
+void corner_taken(bool left, float foot) {
+    if (!left) return;
+    const int frame = ImGui::GetFrameCount();
+    g_corner_foot = g_corner_frame == frame ? std::max(g_corner_foot, foot) : foot;
+    g_corner_frame = frame;
+}
+
 }  // namespace
 
 void speedrun_overlay(const SpeedrunTimer& timer, int corner) {
@@ -4408,6 +4428,7 @@ void speedrun_overlay(const SpeedrunTimer& timer, int corner) {
     const float x = (corner & 1) ? io.DisplaySize.x - width - margin : margin;
     const float y = (corner & 2) ? io.DisplaySize.y - height - margin : margin;
     const ImVec2 lo(x, y), hi(x + width, y + height);
+    corner_taken(corner == 0, hi.y);
     dl->AddRectFilledMultiColor(lo, hi, rgba(10, 24, 62, 0.78f), rgba(10, 24, 62, 0.78f), rgba(6, 14, 40, 0.84f),
                                 rgba(6, 14, 40, 0.84f));
     dl->AddRect(lo, hi, rgba(120, 190, 255, 0.22f));
@@ -5524,6 +5545,7 @@ void online_badge(const char* title, const char* detail, int tone, bool left, co
         text_at(dl, g_fonts.text, 12, ImVec2(lo3.x + pad, lo3.y + pad / 2), kSkInk, notice, wrap);
         g_badge_foot = hi3.y;
     }
+    corner_taken(left, g_badge_foot);
     g_u = saved_u;
 }
 
@@ -5538,10 +5560,26 @@ void match_clock(const char* text, bool hurry, bool left) {
     const float top = g_badge_frame == ImGui::GetFrameCount() ? g_badge_foot + U(4) : margin;
     const ImVec2 lo(left ? margin : io.DisplaySize.x - t.x - pad * 2 - U(3) - margin, top);
     const ImVec2 hi(lo.x + t.x + pad * 2 + U(3), lo.y + t.y + pad);
+    corner_taken(left, hi.y);
     dl->AddRectFilled(lo, hi, rgba(6, 14, 40, 0.92f));
     dl->AddRect(lo, hi, faded(accent, 0.6f));
     dl->AddRectFilled(lo, ImVec2(lo.x + U(3), hi.y), accent);
     text_at(dl, g_fonts.heavy, 13, ImVec2(lo.x + pad + U(3), lo.y + pad / 2), hurry ? accent : kInk, text);
+    g_u = saved_u;
+}
+
+void fps_counter(double fps) {
+    if (fps < 0) return;  // not measured yet
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float saved_u = g_u;
+    g_u = overlay_unit(ImGui::GetIO());
+    char text[16];
+    std::snprintf(text, sizeof text, "%.0f FPS", fps);
+    const float margin = U(10), pad = U(6);
+    const ImVec2 t = text_size(g_fonts.heavy, 12, text);
+    const ImVec2 lo(margin, g_corner_frame == ImGui::GetFrameCount() ? g_corner_foot + U(4) : margin);
+    dl->AddRectFilled(lo, ImVec2(lo.x + t.x + pad * 2, lo.y + t.y + pad), rgba(6, 14, 40, 0.72f), U(3));
+    text_at(dl, g_fonts.heavy, 12, ImVec2(lo.x + pad, lo.y + pad / 2), IM_COL32_WHITE, text);
     g_u = saved_u;
 }
 
@@ -5624,6 +5662,7 @@ void online_saved(const char* text, float shown, bool left) {
     const float slide = (1 - shown) * (under ? U(6) : height + margin);
     const ImVec2 lo(left ? margin : io.DisplaySize.x - width - margin, top - slide);
     const ImVec2 hi(lo.x + width, lo.y + height);
+    corner_taken(left, hi.y);
     dl->AddRectFilledMultiColor(lo, hi, faded(rgba(10, 24, 62), 0.88f * shown), faded(rgba(10, 24, 62), 0.88f * shown),
                                 faded(rgba(6, 14, 40), 0.92f * shown), faded(rgba(6, 14, 40), 0.92f * shown));
     dl->AddRect(lo, hi, faded(accent, 0.45f * shown));
@@ -6104,6 +6143,7 @@ void online_chat_log(const std::vector<OnlineChatLine>& lines, int unread, const
         laid.push_back(std::move(l));
     }
     float y = top ? head + pill_h + total + U(2) : bottom - pad;
+    corner_taken(top, y);
     for (const Laid& l : laid) {
         y -= l.h;
         const float a = std::clamp(l.line->alpha, 0.0f, 1.0f);
@@ -6148,6 +6188,7 @@ OnlineChatResult online_chat(const OnlineChatView& view, bool focus_now, bool ke
     const float height = std::min(U(250) + quick_h, to - from);
     const float at = view.area.top ? from : to - height;
     const ImVec2 lo(margin, at), hi(margin + width, at + height);
+    corner_taken(view.area.top, hi.y);
     ImGuiStyle& style = ImGui::GetStyle();
     const float saved_font = style.FontScaleMain, saved_bar = style.ScrollbarSize;
     style.FontScaleMain = 13 * 1.2f * g_u / (style.FontSizeBase * std::max(0.01f, style.FontScaleDpi));

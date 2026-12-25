@@ -427,7 +427,7 @@ NTR_MODULE_EXPORT const NtrModuleInfo* ntr_module_describe(void) {{
     static const NtrModuleInfo kInfo = {{
         NTR_MODULE_MAGIC, uint32_t(sizeof(NtrModuleInfo)), NTR_MODULE_ABI_VERSION,
         NTR_MODULE_FLAG_HOST_ONLY, NTR_ENGINE_VERSION, "3.4.18",
-        "ie2fr", "ie2", "Inazuma Eleven 2 - Tempete de Feu", "BEEF,BEBF"
+        "ie2fr", "ie2", "Inazuma Eleven 2 - Tempête de Feu", "BEEF,BEBF"
     }};
     return &kInfo;
 }}

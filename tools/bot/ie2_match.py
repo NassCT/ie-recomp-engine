@@ -217,6 +217,9 @@ def screen_state(path):
         return 'defense', im  # defensive technique choice: two buttons (Le mur...) or one on the left ("Bloquer le tir adverse!")
     zone = [y for y in range(8, 190, 2) if px(im, 128, y) == (41, 66, 181) and px(im, 100, y) in ((41, 66, 181), (33, 49, 156))]
     if len(zone) >= 4 and (min(zone) > 130 or max(zone) < 60): return 'zone', im  # penalty: "Choisir la zone où tirer!" / "à protéger!"
+    b = px(im, 180, 128)  # after a goal: "Revoir" (y 63) over "Retour au match" (y 128), two blue boxes whose shade pulses
+    # (before "Continuer": a white line of the pitch may cross its two corners)
+    if b == px(im, 180, 63) == px(im, 100, 118) == px(im, 100, 54) and b[2] > 100 and b[2] > b[0] + 40 and px(im, 180, 96) != b: return 'replay', im
     e = px(im, 20, 176)
     # (sand has that colour too: with the buttons of a set piece over it, it is not that page)
     placing = blue_button(px(im, 45, 184)) and any(red_button(px(im, x, 184)) for x in (183, 215))
@@ -228,8 +231,6 @@ def screen_state(path):
     t = lambda x, y: im.getpixel((x, y))  # top screen: "Victoire!" / result board, points (brown) over motivation (blue)
     if t(24, 48) == t(232, 48) and 80 < t(24, 48)[0] < 200 and t(24, 48)[0] > t(24, 48)[1] > t(24, 48)[2] \
             and t(24, 104) == t(232, 104) == t(24, 120) and t(24, 104)[2] > t(24, 104)[0] + 60: return 'result', im
-    b = px(im, 180, 128)  # after a goal: "Revoir" (y 63) over "Retour au match" (y 128), two blue boxes whose shade pulses
-    if b == px(im, 180, 63) == px(im, 100, 118) == px(im, 100, 54) and b[2] > 100 and b[2] > b[0] + 40 and px(im, 180, 96) != b: return 'replay', im
     r, g, _ = px(im, 128, 176)
     if r > 100 and g < 30 and (px(im, 5, 176) == (66, 66, 66) or px(im, 5, 176) == RED and px(im, 250, 176) == (66, 66, 66)):
         return 'shot', im  # technique button blinks (Tir greyed with Lob, or Lob alone)

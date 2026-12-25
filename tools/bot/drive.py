@@ -169,7 +169,8 @@ class Game:
             return self.read(int(a[1], 16), int(a[2])).hex()
         elif c == "poke":
             int(a[1], 16); bytes.fromhex(a[2])  # reject malformed commands here, not in the game
-            self.send(f"poke {a[1]} {a[2]}")
+            for i in range(0, len(a[2]), 254):  # the game keeps 255 digits of a line, without a word
+                self.send(f"poke {int(a[1], 16) + i // 2:x} {a[2][i:i + 254]}")
         elif c in ("ss", "sl"):  # ss N / sl N: save to / load from savestate slot N (1-6)
             n = int(a[1])
             if not 1 <= n <= STATE_SLOTS:  # the game would ignore it: say so instead of a bare "?"

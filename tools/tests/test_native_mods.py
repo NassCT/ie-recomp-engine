@@ -100,11 +100,11 @@ class ModHooksCppTest(unittest.TestCase):
 class GeneratedGateTest(unittest.TestCase):
     def test_recompiler_writes_the_gate(self):
         translate = (ROOT / "recompiler" / "src" / "translate.cpp").read_text(encoding="utf-8")
-        main = (ROOT / "recompiler" / "src" / "main.cpp").read_text(encoding="utf-8")
+        program = (ROOT / "recompiler" / "src" / "program.cpp").read_text(encoding="utf-8")
         guest = (ROOT / "runtime" / "include" / "ntr" / "guest.h").read_text(encoding="utf-8")
         self.assertIn("NTR_HOOK_GATE({1}u, {2})", translate)
-        self.assertIn("g_mod_hook_flags[", main)
-        self.assertIn("kModHookSlots", main)
+        self.assertIn("g_mod_hook_flags[", program)
+        self.assertIn("kModHookSlots", program)
         self.assertIn("#define NTR_HOOK_GATE", guest)
         self.assertIn("NTR_NO_MOD_HOOKS", guest)
 

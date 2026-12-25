@@ -23,6 +23,8 @@
 // nothing about a 3D scene. After a change, and when the pacing starts over (pause, menu,
 // savestate), the samples of the first half second are left out (new buffers, the old size's
 // frame still on screen), as are frames shown at another scale than the one chosen.
+// Without a limit on the pictures a second, `budget_ns` keeps part of the frame for the pictures in between:
+// x3 and above are judged by it, but x1 or x2 by the whole frame, since at x1 no picture is drawn in between.
 // The scales are those of the menu, from ×1 to ×8 (×10 is never chosen alone).
 // Pure logic, without SDL: tested alone by tools/tests/cpp/res_auto_test.cpp.
 #pragma once
@@ -78,10 +80,10 @@ public:
     }
 
     // A shown frame ended at `now`: its work and the part spent at the 3D resolution (ns),
-    // whether it drew 3D, the scale it was shown at and a frame's period. True when the scale
-    // changed (scale()).
+    // whether it drew 3D, the scale it was shown at, a frame's period and the part of it the
+    // frame may take (0: all). True when the scale changed (scale()).
     bool frame(uint64_t now, uint64_t work_ns, uint64_t scaled_ns, bool drew_3d, int shown_scale,
-               uint64_t period_ns) {
+               uint64_t period_ns, uint64_t budget_ns = 0) {
         if (shown_scale != scale() || now < settle_until_ || !period_ns) return false;
         if (!frames_) window_start_ = now;
         frames_++;
@@ -89,7 +91,7 @@ public:
         scaled_ += double(std::min(scaled_ns, work_ns));
         frames_3d_ += drew_3d ? 1 : 0;
         if (now - window_start_ < kWindowNs || frames_ < kMinWindowFrames) return false;
-        return judge(now, double(period_ns));
+        return judge(now, double(period_ns), double(budget_ns ? std::min(budget_ns, period_ns) : period_ns));
     }
 
     int scale() const { return kSteps[size_t(index_)]; }
@@ -103,15 +105,16 @@ public:
     }
 
 private:
-    bool judge(uint64_t now, double period) {
+    bool judge(uint64_t now, double whole, double budget) {
+        const double period = index_ > kFloorIndex ? budget : whole;  // to go down from here
         last_work_ = work_ / frames_;
         last_scaled_ = scaled_ / frames_;
         const bool drew_3d = frames_3d_ * 1000 >= frames_ * k3dPermille;
         clear_window(now);
-        const double target = period * kTargetPermille / 1000;
         over_ = last_work_ > period * kOverPermille / 1000 ? over_ + 1 : 0;
         const bool down = index_ > kFloorIndex ? over_ >= kOverWindows : index_ > 0 && over_ >= kFloorWindows;
         if (down) {
+            const double target = budget * kTargetPermille / 1000;
             const int floor = index_ > kFloorIndex ? kFloorIndex : 0;
             int to = floor;
             for (int i = index_ - 1; i > floor; i--) {
@@ -132,8 +135,9 @@ private:
         const int up = index_ + 1;
         if (up >= int(kSteps.size()) || kSteps[size_t(up)] > max_) return false;
         if (!drew_3d) return false;  // says nothing about a 3D scene: neither for nor against
+        const double room = up > kFloorIndex ? budget : whole;
         const bool failed = blocked_until_[size_t(up)] != 0;  // it was too slow once
-        if (predicted(kSteps[size_t(up)]) > (failed ? period * kRetryPermille / 1000 : target)) {
+        if (predicted(kSteps[size_t(up)]) > room * (failed ? kRetryPermille : kTargetPermille) / 1000) {
             under_ = 0;
             return false;
         }

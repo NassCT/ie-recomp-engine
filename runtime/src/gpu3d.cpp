@@ -72,6 +72,7 @@
 #include "photo_camera.h"
 #include "clean_texture.h"
 #include "scene_light.h"
+#include "sky_look.h"
 #include "smooth_models.h"
 #include "frame_between.h"
 #include "pool.h"
@@ -694,7 +695,10 @@ bool asked_for(const char* name) {
 // Rounder models (smooth_models.h): the polygons as they came, kept beside the list the game can read back.
 bool g_smooth_models = asked_for("NTR_SMOOTH_MODELS");
 bool g_soft_corners = asked_for("NTR_SOFT_CORNERS");  // scene_light.h
-bool keeps_corners() { return g_smooth_models || g_soft_corners; }
+sky::Look g_sky_look;       // sky.h; nothing: off
+bool g_sky_match = false;
+bool sky_on() { return g_sky_look.any(); }
+bool keeps_corners() { return g_smooth_models || g_soft_corners || sky_on(); }
 struct Rounding {
     smooth::Frame frame;
     std::vector<uint32_t> of;  // for each polygon of the list, one past the one of `frame` it came from; 0: not kept
@@ -4038,6 +4042,42 @@ void light_scene(BandPool& pool, int bands, uint32_t clear_depth) {
     });
 }
 
+// The hour and the weather of sky.h, once the scene is drawn: over what the camera sees, under what the game draws flat over it.
+const smooth::Frame* g_sky_from = nullptr;  // the polygons of the frame being drawn; null: none
+sky::Sky g_sky;
+double g_sky_time = 0;  // in the DS's frames, of the picture being drawn
+
+// Drawn flat over the scene with the 3D engine: through a projection without a viewer, all corners at the one distance it gives.
+bool over_scene(const Polygon& p) {
+    if (g_sky.field()) return std::all_of(p.vert, p.vert + p.count, [](const Vertex& v) { return v.z <= 0; });  // seen from above, the panels are in front
+    const auto at = [&](float w) { return std::all_of(p.vert, p.vert + p.count, [&](const Vertex& v) { return std::fabs(v.w - w) < 2; }); };
+    return std::any_of(g_sky_from->projs.begin(), g_sky_from->projs.end(), [&](const auto& m) { return !m[3] && !m[7] && !m[11] && at(float(m[15])); });
+}
+
+void draw_sky(BandPool& pool, int bands, uint32_t clear_depth) {
+    const sky::Picture picture = {g_back.color.data(), g_back.alpha.data(), g_back.sprite.data(), g_depth.data(), g_width, g_height, g_scale,
+                                  !gx.frozen.empty() && gx.frozen.front().w_depth, clear_depth};
+    if (g_sky.field()) g_sky.begin_field(picture, g_sky_look, g_sky_time);
+    else if (!g_sky.begin(*g_sky_from, picture, g_sky_look, g_sky_time, g_sky_match)) return;
+    const auto rows = [&](int count, auto&& pass) {
+        std::atomic<int> next{0};
+        pool.run(bands, [&](int) {
+            for (int y; (y = next.fetch_add(16, std::memory_order_relaxed)) < count;) pass(y, std::min(y + 16, count));
+        });
+    };
+    if (g_sky.field()) {
+        rows(g_sky.height(), [&](int from, int to) { g_sky.paint_field(from, to); });
+        g_sky.scatter_field();
+        return rows(g_sky.height(), [&](int from, int to) { g_sky.fall_field(from, to); });
+    }
+    rows(g_sky.height(), [&](int from, int to) { g_sky.places(from, to); });
+    g_sky.look_around();
+    rows(g_sky.cells(), [&](int from, int to) { g_sky.lamps(from, to); });
+    g_sky.spread();
+    rows(g_sky.height(), [&](int from, int to) { g_sky.paint(from, to); });
+    rows(g_sky.height(), [&](int from, int to) { g_sky.fall(from, to); });
+}
+
 void render_frame(int margin) {
     g_scale = scale_to_draw();
     g_margin = margin;
@@ -4090,6 +4130,26 @@ void render_frame(int margin) {
     // screen density (e.g. light sky vs heavy center action) with zero shared rows.
     const int strip_rows = g_scale >= 2 ? kStripRows : g_height;
     const int num_strips = (g_height + strip_rows - 1) / strip_rows;
+    // Barrier complete: edge marking and anti-aliasing read immutable neighbor rows while writing
+    // exclusively within their own scanline strip [y_start, y_end). Skip passes with no work.
+    const auto finish = [&](uint32_t post_disp3d) {
+        if (!(post_disp3d & 0xB0u)) return;
+        const int post_bands = (g_scale >= 2 && max_bands > 1) ? max_bands : 1;
+        if (post_bands == 1) {
+            post_process_band(0, g_height, post_disp3d);
+        } else {
+            std::atomic<int> next_post{0};
+            pool.run(post_bands, [&](int) {
+                for (;;) {
+                    const int strip = next_post.fetch_add(1, std::memory_order_relaxed);
+                    if (strip >= num_strips) break;
+                    const int y_start = strip * strip_rows;
+                    const int y_end = std::min(y_start + strip_rows, g_height);
+                    post_process_band(y_start, y_end, post_disp3d);
+                }
+            });
+        }
+    };
     if (g_tris.empty()) {
         const size_t total = size_t(g_width) * size_t(g_height);
         fill_span_streaming(g_depth.data(), total, clear_depth);
@@ -4102,15 +4162,21 @@ void render_frame(int margin) {
         const bool use_bins = num_strips > 1;
         // With soft shadows, in two times: they go between what is opaque and what is seen through.
         const bool lit = g_lit_from && g_scale > 1;
-        const uint32_t opaque = uint32_t(std::partition_point(g_tris.begin(), g_tris.end(), [](const TriSetup& t) { return !t.poly->translucent; }) - g_tris.begin());
-        uint32_t part_from = 0, part_to = lit ? opaque : uint32_t(g_tris.size());
+        // With the sky, what is drawn flat over the scene comes last, once the scene is finished.
+        const bool skies = g_sky_from && g_scale > 1;
+        if (skies && !(g_sky_match && g_sky.field_of(*g_sky_from))) g_sky.no_field();
+        const auto scene_end = skies ? std::stable_partition(g_tris.begin(), g_tris.end(), [](const TriSetup& t) { return !over_scene(*t.poly); }) : g_tris.end();
+        const uint32_t scene = uint32_t(scene_end - g_tris.begin());
+        const uint32_t opaque = uint32_t(std::partition_point(g_tris.begin(), scene_end, [](const TriSetup& t) { return !t.poly->translucent; }) - g_tris.begin());
+        uint32_t part_from = 0, part_to = lit ? opaque : scene;
         if (use_bins) bin_triangles_to_strips(strip_rows, num_strips);
+        bool drawn_before = false;
         auto run_strip = [&](int strip) {
             const int y_start = strip * strip_rows;
             const int y_end = std::min(y_start + strip_rows, g_height);
             const size_t first = size_t(y_start) * size_t(g_width);
             const size_t count = size_t(y_end - y_start) * size_t(g_width);
-            if (part_from == 0) {
+            if (!drawn_before) {
                 // Keep the L2-resident strip cached so immediate triangle rasterization hits L1/L2.
                 std::fill_n(g_depth.data() + first, count, clear_depth);
                 std::fill_n(g_flags.data() + first, count, clear_flags);
@@ -4129,7 +4195,8 @@ void render_frame(int margin) {
                 for (uint32_t tri = part_from; tri < part_to; tri++) rasterize_triangle_band(g_tris[tri], y_start, y_end);
             }
         };
-        const auto run_part = [&] {
+        const auto run_part = [&](bool again = false) {
+            drawn_before = again;
             if (active_bands == 1) {
                 for (int strip = 0; strip < num_strips; strip++) run_strip(strip);
             } else {
@@ -4145,35 +4212,27 @@ void render_frame(int margin) {
         };
         run_part();
         if (lit && opaque) light_scene(pool, active_bands, clear_depth);
-        if (lit && opaque < g_tris.size()) {
-            part_from = opaque, part_to = uint32_t(g_tris.size());
-            run_part();
+        if (lit && opaque < scene) {
+            part_from = opaque, part_to = scene;
+            run_part(true);
+        }
+        if (skies && scene) {
+            finish(disp3d);
+            draw_sky(pool, active_bands, clear_depth);
+            // Finished: the passes to come are for what is drawn over it.
+            for (uint16_t& f : g_flags) f &= uint16_t(~(kAntialias | kBorder | kFog));
+        }
+        if (scene < g_tris.size()) {
+            part_from = scene, part_to = uint32_t(g_tris.size());
+            run_part(true);
         }
     }
-    // Barrier complete: edge marking and anti-aliasing read immutable neighbor rows while writing
-    // exclusively within their own scanline strip [y_start, y_end). Skip passes with no work.
     uint32_t post_disp3d = disp3d;
     if (g_tris.empty()) {
         post_disp3d &= ~0x30u;  // no opaque/AA polygons exist
         if (!(clear_flags & kFog)) post_disp3d &= ~0x80u;
     }
-    if (post_disp3d & 0xB0u) {
-        const int post_bands = (g_scale >= 2 && max_bands > 1) ? max_bands : 1;
-        if (post_bands == 1) {
-            post_process_band(0, g_height, post_disp3d);
-        } else {
-            std::atomic<int> next_post{0};
-            pool.run(post_bands, [&](int) {
-                for (;;) {
-                    const int strip = next_post.fetch_add(1, std::memory_order_relaxed);
-                    if (strip >= num_strips) break;
-                    const int y_start = strip * strip_rows;
-                    const int y_end = std::min(y_start + strip_rows, g_height);
-                    post_process_band(y_start, y_end, post_disp3d);
-                }
-            });
-        }
-    }
+    finish(post_disp3d);
 }
 
 // ============================================================================================
@@ -4191,7 +4250,7 @@ uint64_t g_native_renders = 0;  // times ensure_native drew
 // game can read (a display capture) or a savestate keeps is drawn as the DS does.
 bool g_native_changed = false;
 bool g_depth_native = false;  // g_depth is of the native picture that restore_native drew
-bool changes_look() { return g_smooth_models || g_clean_textures || g_soft_corners; }
+bool changes_look() { return g_smooth_models || g_clean_textures || g_soft_corners || sky_on(); }
 
 uint32_t packed_texel(const Texel& t) { return uint32_t(t.r | t.g << 5 | t.b << 10 | t.a << 15); }
 
@@ -4442,7 +4501,7 @@ Gpu3dScene build_scene(std::vector<Polygon>& list, int margin, int out_scale, in
     return s;
 }
 
-bool backend_draws() { return g_backend != nullptr && g_scale_forced == 0; }
+bool backend_draws() { return g_backend != nullptr && g_scale_forced == 0 && !sky_on(); }  // the sky: the processor's only
 
 // While it lives, `list` has the polygons of its models cut into pieces (smooth_models.h), in the same order; then it is
 // the game's again. Nothing at native size, which is what the game can read.
@@ -4452,6 +4511,7 @@ public:
         if (list.empty() || from.of.size() != list.size()) return;
         // NTR_GPU_COMPARE counts the pixels that differ: without the shadows, which the two renderers round differently.
         if (g_soft_corners && !(backend_draws() && g_gpu3d_compare)) g_lit_from = &from.frame;
+        if (sky_on() && !g_photo_drawing) g_sky_from = &from.frame;
         if (!g_smooth_models) return;
         if (!(backend_draws() ? g_scale_wanted > 1 : scale_to_draw() > 1)) return;
         make(from, margin);
@@ -4459,7 +4519,7 @@ public:
         on_ = true;
     }
     ~Rounded() {
-        g_lit_from = nullptr;
+        g_lit_from = g_sky_from = nullptr;
         if (on_) std::swap(list_, pieces_);
     }
     Rounded(const Rounded&) = delete;
@@ -4643,6 +4703,7 @@ bool render_tween(const between::Frame& from, const between::Frame& to, const be
     tw.drawn_palettes = draw_vram(VramArea::TexPalette).generation;
     tw.drawn_at = at;
     tw.rendered++;
+    g_sky_time = double(tw.clock) + tw.offset;
     if (backend_draws()) {
         if (!backend_scene(tw.sorted, to.margin, 1)) {
             gpu3d_backend_failed();  // the frame on screen was the backend's: the processor draws it again
@@ -5052,6 +5113,12 @@ void gpu3d_set_smooth_textures(bool on) {
 }
 
 void gpu3d_set_soft_corners(bool on) { g_soft_corners = on; }
+void gpu3d_set_sky(const sky::Look& look, bool match, uint32_t place) {
+    static uint32_t shown = 0;
+    if (!look.any()) place = 0;
+    if (place != shown) g_sky.tracks.clear(), g_sky.pitch.clear();  // the footprints of another place
+    shown = place, g_sky_look = look, g_sky_match = match;
+}
 void gpu3d_set_smooth_models(bool on) { g_smooth_models = on; }
 void gpu3d_set_clean_textures(bool on, bool wait) { g_clean_textures = on, g_clean_wait = wait; }
 void gpu3d_set_redraw(bool on) { g_redraw_sprites = on; }
@@ -5374,6 +5441,7 @@ static bool nothing_beside(const std::vector<Polygon>& list);
 void gpu3d_frame_start() {
     g_tween_shown = false;
     g_tween.clock++;
+    g_sky_time = double(g_tween.clock);
     const bool due = gx.render_due;
     if (due && tween_enabled()) tween_frame_start();
     draw_front(due);
@@ -5412,6 +5480,7 @@ static void draw_front_picture(bool due) {
     if (!due) return redraw_light_front();
     gx.render_due = false;
     if (g_frame_dump_3d) g_frame_dump_3d();
+    if (g_sky_look.snow > 0 && !g_round_frozen.frame.polys.empty()) g_sky.walk(g_round_frozen.frame, g_tween.clock, g_sky_match);
     g_page_shown = g_frozen_margin > 0 && page_over_scene(gx.frozen);  // its textures are the game's now
     g_nothing_beside = g_frozen_margin > 0 && nothing_beside(gx.frozen);
     if (backend_draws() && backend_frame_start()) return;

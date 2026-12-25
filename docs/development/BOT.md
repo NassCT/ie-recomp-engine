@@ -117,6 +117,8 @@ python3 tools/bot/chapters.py --saves ~/chapter-saves --jobs 2     # or IE_CHAPT
 python3 tools/bot/chapters.py --saves ~/chapter-saves --only ie2-ch07
 python3 tools/bot/chapters.py --saves ~/chapter-saves --screens    # the game's window, with "Nouveaux écrans"
 python3 tools/bot/chapters.py --saves ~/chapter-saves --language es  # on the Spanish cartridges (en, es, it)
+python3 tools/bot/chapters.py --saves ~/chapter-saves --language fr-blizzard  # on Tempête de Glace (also en-, es-, it-blizzard)
+python3 tools/bot/chapters.py --saves ~/chapter-saves --mod mods/Rando --whole-match  # with a mod, the matches to their end
 ```
 
 Saves of the French cartridges, games already built. With `--language`, the copies of the saves get the other cartridge's

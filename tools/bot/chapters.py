@@ -3,6 +3,7 @@
   python3 tools/bot/chapters.py --saves FOLDER              # or IE_CHAPTER_SAVES=FOLDER
   python3 tools/bot/chapters.py --saves FOLDER --only ie2-ch07 --jobs 2 --work DIR
   python3 tools/bot/chapters.py --saves FOLDER --language es   # on the Spanish cartridges (en, es, it), from the same saves
+  python3 tools/bot/chapters.py --saves FOLDER --language fr-blizzard   # on IE2's other cartridge, Tempête de Glace (also en-, es-, it-)
   python3 tools/bot/chapters.py --saves FOLDER --list       # which save stands for which chapter
 
 FOLDER holds in-game saves (.sav, any names); they are never changed and never belong in a repository.
@@ -66,6 +67,12 @@ CARTRIDGES = {"YEEF": ("ie1", "ie1", ie1_save), "BEEF": ("ie2", "ie2fr", ie2_sav
 LANGUAGES = {"en": {"YEEF": "YEEP", "BEEF": "BEEP"}, "es": {"YEEF": "YEES", "BEEF": "BEES"}, "it": {"YEEF": "YEEI", "BEEF": "BEEI"}}
 OTHERS = {code: (CARTRIDGES[fr][0], CARTRIDGES[fr][0] + lang, CARTRIDGES[fr][2])
           for lang, codes in LANGUAGES.items() for fr, code in codes.items()}
+# IE2's other version (Tempête de Glace, Blizzard...): the same executable, another package.
+BLIZZARD = {"fr": ("BEBF", "ie2fr", "ie2fr-glace"), "en": ("BEBP", "ie2en", "ie2en-blizzard"),
+            "es": ("BEBS", "ie2es", "ie2es-blizzard"), "it": ("BEBI", "ie2it", "ie2it-blizzard")}
+LANGUAGES |= {f"{lang}-blizzard": {"BEEF": code} for lang, (code, _, _) in BLIZZARD.items()}
+OTHERS |= {code: ("ie2", build, ie2_save) for code, build, _ in BLIZZARD.values()}
+PACKAGES = {code: pak for code, _, pak in BLIZZARD.values()}
 MAGIC = {"ie1": b"INAZUMA_11_EU", "ie2": b"INAZUMA2_12_EU"}
 # From the title to the loaded save (tools/regress_cases.json).
 BOOT = "w 600;k START 6 200;k A 6 200;t 128 96 6 200;k A 6 200;k A 6 300"
@@ -196,7 +203,7 @@ def near(a: tuple, b: tuple, within: float = 1.5) -> bool:
 class Run:
     """The game on a save, driven in this process (drive.Game, no socket)."""
 
-    def __init__(self, exe: Path, folder: Path, sav: Path, world, screens: bool = False):
+    def __init__(self, exe: Path, folder: Path, sav: Path, world, screens: bool = False, pak: Path | None = None):
         folder.mkdir(parents=True, exist_ok=True)
         self.dir = folder
         self.screens = screens
@@ -204,6 +211,8 @@ class Run:
         self.limit = TIMEOUT * (3 if screens else 1) * (6 if self.whole else 1)
         self.late = False  # stopped here, for want of time
         more = {"NTR_WINDOW": "1", "NTR_NATIVE_SCREENS": "1"} if screens else {}
+        if pak and pak.stem in PACKAGES.values():
+            more["PAK"] = str(pak)  # not the package beside the executable
         mods = [Path(m) for m in os.environ.get(MODS_ENV, "").split(os.pathsep) if m]
         for m in mods:
             shutil.copytree(m, folder / "mods" / m.name, dirs_exist_ok=True)
@@ -473,7 +482,7 @@ def check(name: str, save: dict, steps: dict, exe: Path, pak: Path, work: Path, 
 
     def phase(sub: str, path: Path, body) -> None:
         nonlocal late
-        run = Run(exe, folder / sub, path, ie_world_, screens)
+        run = Run(exe, folder / sub, path, ie_world_, screens, pak)
         try:
             body(run, run.walker)
         except BaseException:
@@ -605,6 +614,8 @@ def main(argv=None) -> int:
         return 2
     folder = Path(args.saves)
     chosen = choose(folder)
+    if args.language:
+        chosen = {k: v for k, v in chosen.items() if v["code"] in LANGUAGES[args.language]}
     if args.only:
         chosen = {k: v for k, v in chosen.items() if any(re.fullmatch(p, k) for p in args.only)}
     if not chosen:
@@ -626,6 +637,8 @@ def main(argv=None) -> int:
         code = LANGUAGES[args.language][save["code"]] if args.language else save["code"]
         build = (CARTRIDGES | OTHERS)[code][1]
         exe, pak = game_of(args.build, build)
+        if code in PACKAGES:
+            pak = args.build / f"{PACKAGES[code]}.pak"
         if not exe.exists() or not pak.exists():
             print(f"error: {exe} or {pak.name} is missing (tools/build.py --game {build})", file=sys.stderr)
             return 2

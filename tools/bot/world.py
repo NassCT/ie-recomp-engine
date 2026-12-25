@@ -57,6 +57,7 @@ CODES = {"YEEF": "ie1", "YEEJ": "ie1jp", "BEEF": "ie2", "BEBF": "ie2"}
 # The other European cartridges: the same memory, this much lower from MOVED_FROM on (runtime/src/game_address.h).
 SHIFTS = {"YEEP": ("ie1", 0x560), "YEES": ("ie1", 0x120), "YEEI": ("ie1", 0x200),
           "BEEP": ("ie2", 0x620), "BEES": ("ie2", 0x1E0), "BEEI": ("ie2", 0x3C0)}
+SHIFTS |= {code.replace("BEE", "BEB"): there for code, there in SHIFTS.items() if code.startswith("BEE")}  # Blizzard: the same
 MOVED_FROM = 0x020B8000
 
 

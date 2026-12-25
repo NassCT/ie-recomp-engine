@@ -45,20 +45,20 @@ A native PC and Android port of **Inazuma Eleven 2** (Tempête de Feu / Firestor
 |---|---|---|---|---|
 | Inazuma Eleven 2 - Tempête de Feu | FRA · FR | `BEEF` | 100 % (story + post-game) | `233487cc3526194a40cc0f83e6b69b771c48eb31` |
 | Inazuma Eleven 2 - Tempête de Glace | FRA · FR | `BEBF` | 100 % (story + post-game) | `8d14f2c396c52502f3c1b2386fb9b94648f1bd22` |
-| Inazuma Eleven 2: Firestorm | EUR · EN | `BEEP` | ~10 % tested | `e4fc850fb5e574d5cce7b33ea333a4851eaea061` |
-| Inazuma Eleven 2: Blizzard | EUR · EN | `BEBP` | ~10 % tested | `18f2efd017f9e17779dbbb2c6834fd5e46b7459c` |
+| Inazuma Eleven 2: Firestorm | EUR · EN | `BEEP` | Chapters tried | `e4fc850fb5e574d5cce7b33ea333a4851eaea061` |
+| Inazuma Eleven 2: Blizzard | EUR · EN | `BEBP` | Chapters tried | `18f2efd017f9e17779dbbb2c6834fd5e46b7459c` |
 | Inazuma Eleven 2: Tempesta di Fuoco | ITA · IT | `BEEI` | Tested | `c2c7469648bca819ba73a56f341d14806baf0bc5` |
 | Inazuma Eleven 2: Bufera di Neve | ITA · IT | `BEBI` | Tested | `2a5a4673e45f674a2d69881c27f0e4507be774ac` |
 | Inazuma Eleven 2: Tormenta de Fuego | ESP · ES | `BEES` | Tested | `d5332d94137e5378a548f7bb3a7b8431f353743a` |
 | Inazuma Eleven 2: Ventisca Eterna | ESP · ES | `BEBS` | Tested | `2d261051432e60f74fb7fa0da747ff4f70816c88` |
 | Inazuma Eleven | FRA · FR | `YEEF` | 100 % (story + post-game) | `7fd6dfbd3821b17e0f8dbbf0bcea151c659d2b52` |
-| Inazuma Eleven | EUR · EN | `YEEP` | ~5 % tested | `d55169c0b93d26b4037379d3b81a61b5404945e5` |
-| Inazuma Eleven | ITA · IT | `YEEI` | ~5 % tested | `c9208e3548a690bf74a481c4eaad61277fe862e5` |
+| Inazuma Eleven | EUR · EN | `YEEP` | Chapters tried | `d55169c0b93d26b4037379d3b81a61b5404945e5` |
+| Inazuma Eleven | ITA · IT | `YEEI` | Chapters tried | `c9208e3548a690bf74a481c4eaad61277fe862e5` |
 | Inazuma Eleven | ESP · ES | `YEES` | Tested | `bd19705d83b1ccaf512ee873ff6ff574d8e211de` |
 | イナズマイレブン | JPN · JA | `YEEJ` | **Preview** (verified boot, Ch. 1, save/load) | `e74f1ccb2e948dea1f094a89df6247ce4fd631da` |
 
 Only these 13 unmodified dumps are accepted (`config/<game>/dumps.json`, with each cartridge's `region` and `languages`).
-*Progress*: how much of the game has been played on that cartridge; "tested" European versions run the same program as a 100 % French build.
+*Progress*: how much of the game has been played on that cartridge; "tested" European versions run the same program as a 100 % French build. "Chapters tried": a while in each chapter (walk, menus, save, talk, start a match), from saves of the French build.
 Inazuma Eleven 2 builds (`ie2fr`, `ie2en`, `ie2it`, `ie2es`) share one executable for both editions (Firestorm and Blizzard), while each European IE1 build (`ie1`, `ie1en`, `ie1it`, `ie1es`) holds its own language.
 The Japanese 2008 *イナズマイレブン* (`ie1jp`, `YEEJ`) runs on a distinct NitroSDK 4.2 build (68 overlays, no DS Protect; [`OVERLAYS-IE1.md`](docs/OVERLAYS-IE1.md)) and stays tagged **Preview** pending a full playthrough.
 

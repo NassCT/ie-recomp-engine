@@ -215,7 +215,7 @@ const KnownDump& supported_dump();
 struct GameVersion {
     const char* game_code;
     const char* stem;           // file_stem()
-    const char* title;          // the window's, "Inazuma Eleven 2 - Tempete de Glace"
+    const char* title;          // the window's, "Inazuma Eleven 2 - Tempête de Glace"
     const char* subtitle;       // "Tempête de Glace"
     const char* discord_image;  // the presence's badge (empty: none)
     const char* old_stem;       // the stem of older releases (ie2, ie2glace); empty: none

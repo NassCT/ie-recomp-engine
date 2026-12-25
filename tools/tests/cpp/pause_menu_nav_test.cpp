@@ -179,7 +179,7 @@ int main(int argc, char** argv) {
 
     // 4. LB -> Display page: a list opens with A on its choice, Down + A take the next one, B closes it alone.
     h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Display page (3D resolution)
-    for (int i = 0; i < 6; i++) h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // smoothing, pictures, font, zoom, display mode, Widescreen
+    for (int i = 0; i < 7; i++) h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // smoothing, pictures, FPS, font, zoom, display mode, Widescreen
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);          // the list, on Auto
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // 16:10
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);
@@ -212,6 +212,10 @@ int main(int argc, char** argv) {
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);       // 30 at most
     check(h.config.get("video", "interpolate_3d") == "false" && h.config.get("video", "fps_cap") == "30", "30 at most: the cap, nothing in between");
+    check(h.config.get("video", "show_fps") == "false", "the FPS counter starts off");
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);   // Show the FPS
+    h.tap(SDL_GAMEPAD_BUTTON_SOUTH);
+    check(h.config.get("video", "show_fps") == "true", "A turns the FPS counter on");
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
     check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::Resume, "Left from a list returns to sidebar tab");
 

@@ -79,7 +79,7 @@ class Ie2BlizzardTest(unittest.TestCase):
         self.assertIn(f"exiting after {EXIT_FRAME} frames", self.out)
 
     def test_plays_blizzard(self):
-        self.assertIn("[setup] version: Inazuma Eleven 2 - Tempete de Glace (BEBF)", self.out)
+        self.assertIn("[setup] version: Inazuma Eleven 2 - Tempête de Glace (BEBF)", self.out)
         self.assertNotIn("[setup] version:", self.fire_out)  # Tempête de Feu is the first version
 
     def test_title_screen_is_blizzard(self):

@@ -65,7 +65,7 @@ void test_manifest_validation_and_roundtrip(const std::string& engine_ver) {
     m.game_code = "BEEF";
     m.region = "FRA";
     m.languages = {"fr"};
-    m.title = "Inazuma Eleven 2 - Tempete de Feu";
+    m.title = "Inazuma Eleven 2 - Tempête de Feu";
     m.subtitle = "Tempête de Feu";
     m.library = "lib/x86_64/libie2.so";
     m.library_sha256 = std::string(64, 'a');

@@ -53,6 +53,9 @@ chest), the u32 at 0x28 the chest's number in `treasurebox.dat`. That file is a 
 numbered from 1: u16 item (`item.dat`), u16 count. Item 0 is an empty record. Checked by opening the chests of the
 last cave of the forest (IE2) one by one.
 
+IE1 (French cartridge, checked in the game): the chests already opened are bits from 0x020E0944 on, one a chest, the chest's
+number in `treasurebox.dat` + 224 (221 is bit 445). Clear one and come back to the map: the chest is closed again.
+
 ## Friendly match routes: `PracticeGame0` to `4` (F: Firestorm, B: Blizzard; IE1: 0 and 1)
 
 72 bytes a node (IE1: 92): u16 kind (low byte 1 a match, 2 the chest at the end of a branch, 0 the start), u16 number,
@@ -86,6 +89,12 @@ counter. `91CC0000` is the layer of chapter CC, `92xxxxxx` the story, `97xxxxxx`
 The first argument of a map's area: 4 a chest, 6 a locked door (the last argument is the item that opens it), 8 a
 counter, 10 the town map, 16 a training spot. IE1's spots 137 to 144 only give the team its strength back; 148 to 155
 train one attribute.
+
+Which team waits in a room of IE1's training centre: `data_iz/script/dgnmatch.dat`, 256 bytes a rank, 8 bytes a line
+(weight, map event, match, 0). The Japanese cartridge has Professor Layton's team there (matches 259 and 260, weight 4 each);
+the European ones have match 280 in both places, and the team is a placeholder (four times Steve Grim): it cannot be met.
+
+IE1's player index gives its reward (item 137) when one leaves it with every listed Raimon player met: event 131.
 
 Some of IE1's exits are 1 or 1.5 wide and far outside the map: nobody walks on them, a script uses them when one goes
 through the real door. That door is where one arrives when coming back from the other map (`doors()` in `world.py`).

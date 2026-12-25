@@ -193,6 +193,7 @@
 #include "runtime.h"
 #include "../game/state.h"
 #include "second_window.h"
+#include "sky_look.h"
 #include "shaders_embedded.h"
 #include "shader_select.h"
 #include "small_screen.h"
@@ -202,6 +203,7 @@
 #include "versus_online.h"
 #include "wm_link.h"
 #include "widescreen.h"
+#include "quick_press.h"
 #include "window_text.h"
 
 namespace ntr {
@@ -412,6 +414,7 @@ struct Clock {
     uint64_t smooth_waited = 0, smooth_extra = 0;  // this frame: spent waiting, and on the pictures in between
     uint32_t between = 0;       // pictures in between shown, this second
     bool skip_present = false;  // locked to the display, catching up: this frame is not shown
+    double shown_fps = -1;      // the pictures shown in the last second, for ui::fps_counter (< 0: not known yet)
     bool cap_present = false;   // video.fps_cap = 30: this frame is not shown (simulation keeps 60 Hz)
     uint64_t last_cap_work = 0; // CPU work (ns) of the last capped frame, for AutoResolution
     uint64_t present_wait = 0;  // how long this frame's present took (0: not shown)
@@ -526,6 +529,8 @@ struct Controls {
     std::vector<SDL_Gamepad*> gamepads;
     uint64_t from_keys = 0, from_pads = 0, held = 0;  // bits by Bind
     uint16_t buttons = 0;                              // DS buttons held (12 bits)
+    QuickPress quick;                                  // a press shorter than a frame still counts
+    QuickTouch quick_touch;                            // ... and a click
     bool touching = false;
     SDL_WindowID touch_window = 0;  // window where the current mouse touch started
     bool touch_answer = false;      // the press is on an answer of our dialogue box: it stays there until it is released
@@ -1342,6 +1347,24 @@ uint16_t player_buttons() {
     return online::ie1_online_filter_buttons(fresh, g_boot.app, g_boot.overworld) | versus_keys();
 }
 
+// The end of a press made elsewhere (a menu, a wait with no frame of the game) does not reach the game: what is still
+// held counts again at the next refresh_input().
+void forget_quick_presses() {
+    g_in.quick.clear();
+    if (!g_in.quick_touch.letting_go()) return;
+    g_in.quick_touch.clear();
+    g_in.touching = false;
+    g_in.touch_window = 0;
+}
+
+// Once a frame, before its inputs are recorded: what was let go too soon is let go now (quick_press.h).
+void quick_press_tick() {
+    if (!online_ui_captures()) g_in.buttons = g_in.quick.tick(g_clock.frame);
+    if (!g_in.quick_touch.tick(g_clock.frame)) return;
+    g_in.touching = false;
+    g_in.touch_window = 0;
+}
+
 // The line of the settings in the game's own menu, drawn by us, opens the pause menu there. Once a frame, before its
 // inputs are recorded.
 void field_menu_tick() {
@@ -2116,6 +2139,7 @@ void refresh_input() {
     if (online_ui_captures()) {  // the online menu or the chat line has the inputs
         g_in.from_keys = g_in.from_pads = g_in.held = 0;
         g_in.buttons = 0;
+        g_in.quick.clear();
         return;
     }
     g_in.from_keys = 0;
@@ -2131,7 +2155,7 @@ void refresh_input() {
     const uint64_t held = g_in.from_keys | g_in.from_pads | touch_held();
     const uint64_t pressed = held & ~g_in.held;
     g_in.held = held;
-    g_in.buttons = uint16_t(held & kDsButtonBits);
+    g_in.buttons = g_in.quick.held(uint16_t(held & kDsButtonBits), g_clock.frame);
     g_in.ff_held = held & bit(kBindFastForward);
     g_in.turbo_held = held & bit(kBindTurbo);
     g_in.rewind_held = held & bit(kBindRewind);
@@ -2790,6 +2814,7 @@ void touch_event(const SDL_Event& ev) {
             // One stylus: a second finger on the screen does nothing.
             if (!g_touch.pad.has_stylus() && window_to_touch(wx, wy, tx, ty)) {
                 g_touch.pad.stylus(id, x, y);
+                g_in.quick_touch.press(g_clock.frame);
                 g_in.touching = true;
                 g_in.touch_x = tx;
                 g_in.touch_y = ty;
@@ -2804,7 +2829,7 @@ void touch_event(const SDL_Event& ev) {
             }
             break;
         default:  // up, cancelled
-            if (g_touch.pad.is_stylus(id)) g_in.touching = false;
+            if (g_touch.pad.is_stylus(id) && g_in.quick_touch.release(g_clock.frame)) g_in.touching = false;
             g_touch.pad.up(id);
             break;
     }
@@ -2886,6 +2911,7 @@ void enter_background() {
     audio_pause();
     g_in.down.clear();
     g_touch.pad.clear();
+    forget_quick_presses();
     g_in.touching = false;
     g_in.touch_window = 0;
     refresh_input();
@@ -3033,6 +3059,7 @@ void handle_events() {
                     g_in.touching = window_to_touch_for(ev.button.windowID, ev.button.x, ev.button.y, g_in.touch_x,
                                                         g_in.touch_y, &g_in.touch_twice);
                     g_in.touch_window = g_in.touching ? ev.button.windowID : 0;
+                    g_in.quick_touch.press(g_clock.frame);
                     if (g_in.touching) ui::stylus_used(true);
                 }
                 break;
@@ -3040,6 +3067,7 @@ void handle_events() {
                 if (g_video.phone && ev.button.which == SDL_TOUCH_MOUSEID) break;
                 if (g_in.dragging_small && overlay_mouse(ev)) break;
                 if (ev.button.button == SDL_BUTTON_LEFT) {
+                    if (!g_in.quick_touch.release(g_clock.frame)) break;  // too short: quick_press_tick lets go
                     g_in.touching = false;
                     g_in.touch_window = 0;
                 }
@@ -3050,7 +3078,7 @@ void handle_events() {
             case SDL_EVENT_MOUSE_MOTION:
                 if (g_video.phone && ev.motion.which == SDL_TOUCH_MOUSEID) break;
                 if (g_in.dragging_small && overlay_mouse(ev)) break;
-                if (g_in.touching && !g_in.touch_answer && ev.motion.windowID == g_in.touch_window) {
+                if (g_in.touching && !g_in.touch_answer && !g_in.quick_touch.letting_go() && ev.motion.windowID == g_in.touch_window) {
                     int tx, ty;
                     if (window_to_touch_drag_for(ev.motion.windowID, ev.motion.x, ev.motion.y, g_in.touch_twice, tx,
                                                  ty)) {
@@ -3066,6 +3094,7 @@ void handle_events() {
     if (focus_lost && !g_in.focus.any()) {  // key releases would go to another application
         g_in.down.clear();
         g_touch.pad.clear();
+        forget_quick_presses();
         g_in.touching = false;
         g_in.touch_window = 0;
         g_in.dragging_small = false;
@@ -3097,7 +3126,7 @@ void apply_3d_scale(const Config& cfg, int startup_scale = 0) {
 // The automatic 3D resolution: each frame shown in the window, at full speed (not fast forward
 // nor rewinding), gives its work and the part of it drawn at the 3D resolution. With fps_cap = 30
 // it judges the whole presentation cycle (one shown frame plus the capped light frame). Without a limit
-// on the pictures it leaves them time.
+// on the pictures it leaves them time, from x3 up.
 void auto_resolution_frame(uint64_t now, uint64_t took, uint64_t scaled, bool drew_3d, bool ff) {
     if (g_clock.cap_present && g_clock.work_since) g_clock.last_cap_work = took;
     if (!g_app.res_auto || !g_app.throttle || ff || g_in.rewinding || g_clock.skip_present || g_clock.cap_present ||
@@ -3108,11 +3137,11 @@ void auto_resolution_frame(uint64_t now, uint64_t took, uint64_t scaled, bool dr
     const uint64_t cycle = g_clock.pacer.cycle_period();
     const uint64_t budget = g_video.fps_cap == kFpsUnlimited ? cycle * 6 / 10 : cycle;
     const int was = g_app.res.scale();
-    if (!g_app.res.frame(now, cycle_work, scaled, drew_3d, gpu3d_scale(), budget)) return;
+    if (!g_app.res.frame(now, cycle_work, scaled, drew_3d, gpu3d_scale(), cycle, budget)) return;
     NTR_LOG("[video] 3D resolution (auto): x%d -> x%d (a frame's work %.1f ms, %.1f ms of it at the 3D "
             "resolution, frame %.1f ms)\n",
             was, g_app.res.scale(), g_app.res.work_ns() / 1e6, g_app.res.scaled_ns() / 1e6,
-            budget / 1e6);
+            cycle / 1e6);
     gpu3d_set_scale(g_app.res.scale());
 }
 
@@ -3400,6 +3429,7 @@ void wait_frame() {
                                      ? g_clock.shown * 1e9 / double(now - g_clock.fps_since)
                                  : g_clock.smooth_on ? (g_clock.shown + g_clock.between) * 1e9 / double(now - g_clock.fps_since)
                                      : fps;
+        g_clock.shown_fps = (g_clock.shown + g_clock.between) * 1e9 / double(now - g_clock.fps_since);
         char title[224];
         std::snprintf(title, sizeof title, "%s - %.1f fps%s%s%s%s", window_title().c_str(), title_fps,
                       g_in.rewinding ? L(" [<< rewinding]") : "",
@@ -3455,6 +3485,12 @@ void idle_wait() {
         if (since < floor) SDL_DelayPrecise(floor - since);
     }
     last = SDL_GetTicksNS();
+}
+
+// Counts the pictures of the second from now (after the menu or a pause: the time stopped is not the game's).
+void restart_fps() {
+    g_clock.fps_since = SDL_GetTicksNS();
+    g_clock.fps_count = g_clock.shown = g_clock.skipped = g_clock.between = 0;
 }
 
 // Restarts pacing from now (after a pause, the menu or a savestate load).
@@ -4829,6 +4865,8 @@ void wait_for_other_console() {
         versus_online_frame(g_online);
     }
     if (!g_app.headless) {
+        forget_quick_presses();
+        refresh_input();
         if (!g_app.background) audio_resume();
         restart_pacing();
     }
@@ -5794,6 +5832,7 @@ void online_capture_begin() {
     g_in.touch_window = 0;
     g_in.held = g_in.from_keys = g_in.from_pads = 0;
     g_in.buttons = 0;
+    forget_quick_presses();
     g_onl.players_held = false;
     ensure_ui();
     ui::release_inputs();
@@ -7643,6 +7682,7 @@ void draw_imgui_overlays() {
     const bool draw_saved = saved_shown > 0 || (g_autosave.on && (g_autosave.save_screen || now < g_autosave.told_until_ns));
     // The speedrun timer (Solo) and the card of the last match's statistics (12 s, sliding).
     const bool draw_timer = !online_rules() && g_app.config.get_bool("ui", "speedrun_timer");
+    const bool draw_fps = g_app.config.get_bool("video", "show_fps") && !card_over_game();
     constexpr double kCardS = 12;
     if (match_stats_take_card()) g_video.stats_card_since = now;
     float card_shown = 0;
@@ -7727,7 +7767,7 @@ void draw_imgui_overlays() {
     if (g_match.shown && g_match.view.scene == MatchScene::Play) hints_area.h *= 0.83f;  // over the players' plates
     if (!draw_touch && !draw_banner && !draw_notice && !draw_chat && !draw_badge && !draw_online && !draw_loading &&
         !draw_saved && !draw_mods && !draw_replay && !draw_timer && !draw_card && !draw_hints && !draw_marker && !draw_clock &&
-        toast_shown() <= 0 && pictures.empty())
+        !draw_fps && toast_shown() <= 0 && pictures.empty())
         return;
     ensure_ui();
     ui::begin_overlay_frame(g_video.renderer);
@@ -7787,6 +7827,7 @@ void draw_imgui_overlays() {
         }
     }
     if (draw_timer) ui::speedrun_overlay(speedrun_timer(), speedrun_corner());
+    if (draw_fps) ui::fps_counter(g_clock.shown_fps);  // under what the corner already has
     if (draw_card) {
         ui::MatchStatsView view;
         if (match_stats_view(view) && !g_onl.card) ui::match_stats_card(view, card_shown);
@@ -8594,6 +8635,7 @@ public:
 // went to the menu meanwhile).
 void forget_held_keys() {
     g_in.down.clear();
+    forget_quick_presses();
     refresh_input();
     lose_page_mouse();
 }
@@ -8815,6 +8857,7 @@ bool open_menu(bool over_pause = false) {
     }
     if (!g_app.background) audio_resume();
     restart_pacing();
+    restart_fps();
     session_event("game resumed");
     return must_run;
 }
@@ -9615,6 +9658,7 @@ void run_pause() {
     if (!g_app.background) audio_resume();
     forget_held_keys();
     restart_pacing();
+    restart_fps();
     session_event("game resumed");
 }
 
@@ -9623,6 +9667,7 @@ void run_pause() {
 void end_windowed_frame() {
     handle_events();
     flush_overlay_save_if_due();
+    quick_press_tick();
     field_menu_tick();
     record_frame_input();
     if (online_rules()) {  // the game never stops online: the menu key opens the online menu
@@ -10701,6 +10746,9 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     if (!replaying) {  // a goal replay: the recorded inputs already hold what the mods made of them
         mod_input_tick();
         discord_frame(g_clock.frame);
+        static const char* sky_env = std::getenv("NTR_SKY");  // NTR_SKY=night+snow for tests
+        sky_set(sky_choice_of(sky_env && *sky_env ? sky_env : g_app.config.get("video", "sky_time") + "+" + g_app.config.get("video", "sky_weather")));
+        sky_frame();
     } else {
         button_play_replay(g_replay.now.act);
     }

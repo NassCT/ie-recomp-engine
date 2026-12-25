@@ -311,6 +311,12 @@ IE1 was prepared whole by this call under `qemu-aarch64-static`, killed after 71
 started again: the library is the same, byte for byte, as the one of the objects played above, and the
 data package the same as the PC's.
 
+The nine games fit in one kit of 74 MiB (245 MiB unpacked). With it, the data package and every
+generated C file of the thirteen known cartridges are the same as the PC's (`tools/extract.py`, dsd,
+`tools/analyze.py manifest`, `ntr-recomp --emit-c`). IE2 French (Firestorm), IE2 English (Blizzard)
+and the Japanese IE1 were prepared whole too, then played under `qemu-aarch64` against the PC's game:
+same pictures, same RAM.
+
 `phone-cc prepare [-j n] <pack> <cartridge> <work>` is the same call from a command line. Tests:
 `tools/tests/test_phone_prepare.py` (made-up cartridge, this PC's Clang in place of the phone's,
 down to the app's Java classes).
