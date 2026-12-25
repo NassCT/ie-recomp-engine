@@ -1283,15 +1283,6 @@ Game font	ゲームの文字
 Choose where to send the ball	ボールをける場所を選ぼう
 Original: the game's own letters, pixel for pixel as on the DS. Modern: another font, not the game's, sharp at your screen's resolution.	オリジナル：DSと同じドットのままのゲームの文字。モダン：ゲームの文字ではない別の文字で、画面の解像度でくっきり。
 Modern	モダン
-Edges	輪郭
-Edges, stronger	輪郭(強)
-Textures	テクスチャ
-Edges and textures	輪郭とテクスチャ
-Edges, stronger, and textures	輪郭(強)とテクスチャ
-Edges softens the jagged outlines, Textures the pixels of the faces, shirts and grounds.	「輪郭」はギザギザのふちを、「テクスチャ」は顔やユニフォーム、地面のドットをなめらかにします。
-The edges need Direct3D 12 or Vulkan (Renderer, below).	輪郭にはDirect3D 12かVulkanが必要です(下の「レンダラー」)。
-The textures need a 3D resolution above DS original.	テクスチャにはDSオリジナルより高い3D解像度が必要です。
-3D smoothing	3Dのスムージング
 Pictures per second	1秒あたりの画像数
 Smooth	なめらか
 30 at most	最大30
@@ -1323,9 +1314,11 @@ Your save is written now.	セーブを書き込みました。
 Close the game? Your last save could not be written: it will be lost.	ゲームを終了しますか? 最後のセーブは書き込めなかったため、失われます。
 Go back to the title screen? Your last save could not be written: it will be lost.	タイトル画面に戻りますか? 最後のセーブは書き込めなかったため、失われます。
 Theme	テーマ
-The look of the game's menu, of its Players page and of this menu. DS original: the console's own screens. Orange: their colours and their letters on large pages. White: light pages with cards. The other screens stay the game's.	ゲームのメニュー、「プレイヤー」画面、このメニューの見た目です。DSオリジナル：本体の画面のまま。オレンジ：DSの色と文字を大きな画面に。ホワイト：カードを並べた画面。ほかの画面はゲームのままです。
-Orange	オレンジ
-White	ホワイト
+The look of the launcher, of this menu and of the modern menus.	ランチャー、このメニュー、モダンなメニューの見た目です。
+Flame	ほのお
+Game menus	ゲームのメニュー
+Modern menus	モダン
+DS original: the console's own screens. Modern: the menu, Players and Items on large pages, in your theme. The other screens stay the DS's.	DSオリジナル：本体の画面です。モダン：メニュー、プレイヤー、アイテムを大きなページで、選んだテーマで表示します。ほかの画面はDSのままです。
  is not in the mod	 はMODの中にありません
  is larger than 16 MiB	 は16 MiBを超えています
  is outside files/, data/, overlays/, hd/ and music/ (ignored)	 は files/、data/、overlays/、hd/、music/ の外にあります (無視)
@@ -1337,5 +1330,23 @@ Night	よる
 Weather	てんき
 Snow	ゆき
 Rain	あめ
+Marks on the pitch	グラウンドのあと
+The special techniques burn, freeze or tear the pitch for half a minute, from 3D resolution ×2 on. The match does not change.	ひっさつワザでグラウンドが30秒ほどもえたり、こおったり、えぐれたりします。3D解像度×2から。試合の内容は変わりません。
 Show the FPS	FPSを表示
 The pictures per second, in the top left corner while you play.	プレイ中、画面の左上に1秒あたりの画像数を表示します。
+Strong	強め
+Softens the jagged edges of the 3D; Strong does it best and asks the most of the graphics card.	3Dの輪郭のギザギザをなめらかにします。「強め」は一番きれいですが、グラフィックカードの負担も一番大きくなります。
+Softens the jagged edges of the 3D.	3Dの輪郭のギザギザをなめらかにします。
+Edge smoothing	輪郭のなめらかさ
+Texture smoothing	テクスチャスムージング
+Needs a 3D resolution above DS original.	DSオリジナルより高い3D解像度が必要です。
+Blends the pixels of the faces, shirts and grounds of the 3D instead of showing them.	3Dの顔、ユニフォーム、地面のピクセルを見せずに、ぼかしてなじませます。
+HD textures	HDテクスチャ
+Leaves out the menus and icons of the screen that shows 3D while the graphics card draws it.	グラフィックカードが3Dを描いている間、3Dのある画面のメニューとアイコンには効きません。
+Draws the pictures and textures again with smooth outlines. They are guessed: small faces change.	絵とテクスチャの輪郭をなめらかに描き直します。元のデータにない線なので、小さな顔は変わります。
+Screen filter	画面フィルター
+Not used while HD textures is on.	HDテクスチャがオンの間は効きません。
+Pixels shows the DS's own, DS grid adds the lines of its screen.	ピクセルはDSのまま、DSグリッドは画面の線を加えます。
+Pixels	ピクセル
+DS grid	DSグリッド
+The top and bottom screens trade places (F4 during the game).	上画面と下画面の位置を入れ替えます（プレイ中は F4）。

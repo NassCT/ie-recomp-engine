@@ -22,7 +22,7 @@ float big_list(const Big& b, const std::vector<FieldMenuLine>& all, std::vector<
         const char* const sign = menu_icon(line.item);
         const ImU32 ink = b.row_ink(on, line.available);
         const float side = h * 0.56f, tx = x + 16 + (*sign ? side + 12 : 0);
-        if (*sign) b.mark(sign, x + 18 + side / 2, cy, side, b.orange || on ? ink : line.available ? rgba(10, 95, 226) : b.look.off, b.orange ? b.look.row : IM_COL32_WHITE);
+        if (*sign) b.mark(sign, x + 18 + side / 2, cy, side, b.orange || on ? ink : line.available ? b.look.accent : b.look.off, b.orange ? b.look.row : b.look.border);
         b.say(tx, cy, b.orange ? 36 : 28, ink, line.label, x + w - 12 - tx, 0, b.orange ? Say::Plain : Say::Bold);
         if (!line.lines.empty()) {  // it opens a list
             const ImVec2 at = b.at(x + w - 18, cy);
@@ -68,7 +68,7 @@ int themed_field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuVie
     if (v.cursor.size() == 1 && last && last->lines.empty()) {  // nothing opens beside it: what it is, large
         const float px = 354, pw = 250, ph = 250;
         if (orange) b.box(px - 12, top - 14, pw + 24, ph + 28, rgba(24, 24, 24), 8), b.box(px - 8, top - 10, pw + 16, ph + 20, rgba(231, 231, 231), 6), b.box(px - 4, top - 6, pw + 8, ph + 12, b.look.row, 3);
-        else b.box(px, top + 4, pw, ph, rgba(142, 165, 191), 10), b.shade(px, top, pw, ph, kBar[0], kBar[1]);
+        else b.box(px, top + 4, pw, ph, b.look.edge, 10), b.shade(px, top, pw, ph, kBar[0], kBar[1]);
         b.mark(menu_icon(last->item), px + pw / 2, top + 106, 132, IM_COL32_WHITE, orange ? b.look.row : kBar[1]);
         b.say(px + 10, top + ph - 34, orange ? 36 : 30, IM_COL32_WHITE, last->label, pw - 20, 0.5f, orange ? Say::Plain : Say::Bold);
     }
@@ -77,8 +77,8 @@ int themed_field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuVie
     const float x = 640, w = 604, high = 424, box_top = orange ? 92 : 104;
     char text[64];
     if (v.team.shown) {
-        if (orange) b.box(x - 4, box_top - 4, w + 8, 188, rgba(16, 56, 64)), b.box(x, box_top, w, 180, kDsBlueLine), b.box(x + 4, box_top + 4, w - 8, 172, kDsBlue);
-        else b.box(x, box_top + 4, w, 180, rgba(142, 165, 191), 10), b.box(x, box_top, w, 180, IM_COL32_WHITE, 10);
+        if (orange) b.box(x - 4, box_top - 4, w + 8, 188, kEmberList), b.box(x, box_top, w, 180, kEmberLine), b.box(x + 4, box_top + 4, w - 8, 172, kEmber);
+        else b.box(x, box_top + 4, w, 180, b.look.edge, 10), b.box(x, box_top, w, 180, b.look.border, 10);
         if (SDL_Texture* const t = kit_picture(renderer, v.team.crest)) b.dl->AddImage(as_texture_ref(t), b.at(x + 24, box_top + 24), b.at(x + 156, box_top + 156));
         const ImU32 ink = orange ? IM_COL32_WHITE : b.look.title;
         b.say(x + 184, box_top + 40, 36, ink, v.team.name, w - 200, 0, orange ? Say::Plain : Say::Bold);
@@ -94,10 +94,10 @@ int themed_field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuVie
             const TeamPlayer& p = v.walkers[i];
             const float cx = x + float(i) * (cw + gap), split = box_top + 236;
             if (orange) {
-                b.box(cx - 4, box_top - 4, cw + 8, high + 8, rgba(16, 56, 64)), b.box(cx, box_top, cw, high, kDsBlueLine);
-                b.box(cx + 4, box_top + 4, cw - 8, split - box_top - 4, rgba(41, 132, 156)), b.box(cx + 4, split + 4, cw - 8, box_top + high - split - 8, kDsBlue);
+                b.box(cx - 4, box_top - 4, cw + 8, high + 8, kEmberList), b.box(cx, box_top, cw, high, kEmberLine);
+                b.box(cx + 4, box_top + 4, cw - 8, split - box_top - 4, kEmberFace), b.box(cx + 4, split + 4, cw - 8, box_top + high - split - 8, kEmber);
             } else {
-                b.box(cx, box_top + 4, cw, high, rgba(142, 165, 191), 10), b.box(cx, box_top, cw, high, IM_COL32_WHITE, 10);
+                b.box(cx, box_top + 4, cw, high, b.look.edge, 10), b.box(cx, box_top, cw, high, b.look.border, 10);
                 card_ground(b, cx, box_top, cw, split - box_top, p.element, 10, ImDrawFlags_RoundCornersTop);
             }
             if (!p.uid) continue;
@@ -120,7 +120,7 @@ int themed_field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuVie
                 b.say(cx + 12, gy, 24, colour, k ? L("TP") : L("FP"), 40, 0, Say::Bold);
                 std::snprintf(text, sizeof text, "%d", now);
                 b.say(cx + 52, gy, 24, ink, text, cw - 64, 1, orange ? Say::Plain : Say::Bold);
-                b.box(cx + 12, gy + 15, cw - 24, 9, orange ? kDsNavy : rgba(214, 223, 233), orange ? 0 : 4);
+                b.box(cx + 12, gy + 15, cw - 24, 9, orange ? kEmberDeep : b.look.track, orange ? 0 : 4);
                 b.box(cx + 14, gy + 17, (cw - 28) * std::clamp(float(now) / float(most), 0.0f, 1.0f), 5, colour, orange ? 0 : 2);
             }
         }
@@ -131,9 +131,9 @@ int themed_field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuVie
     // Below: the objective, the two points, the keys.
     const float line_y = orange ? 552 : 560;
     if (orange) {
-        b.box(32, line_y - 8, 1216, 68, rgba(24, 24, 24)), b.box(36, line_y - 4, 1208, 60, kDsBlueLine), b.box(40, line_y, 1200, 52, kDsBlue);
+        b.box(32, line_y - 8, 1216, 68, rgba(24, 24, 24)), b.box(36, line_y - 4, 1208, 60, kEmberLine), b.box(40, line_y, 1200, 52, kEmber);
     } else {
-        b.box(44, line_y + 3, 1200, 60, rgba(142, 165, 191), 10), b.box(44, line_y, 1200, 60, IM_COL32_WHITE, 10);
+        b.box(44, line_y + 3, 1200, 60, b.look.edge, 10), b.box(44, line_y, 1200, 60, b.look.border, 10);
     }
     const float cy = line_y + (orange ? 26 : 30);
     float at = 1220;
@@ -141,12 +141,12 @@ int themed_field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuVie
     for (int i = 1; i >= 0; i--) {
         std::snprintf(text, sizeof text, "%u", unsigned(points[i]));
         const float nw = b.wide(24, text, Say::Bold), lw = b.wide(24, v.points[i].c_str());
-        b.say(at - nw, cy, 24, orange ? IM_COL32_WHITE : rgba(10, 73, 207), text, nw + 2, 0, Say::Bold);
+        b.say(at - nw, cy, 24, orange ? IM_COL32_WHITE : b.look.accent, text, nw + 2, 0, Say::Bold);
         b.say(at - nw - 10 - lw, cy, 24, orange ? b.look.title : b.look.soft, v.points[i], lw + 2);
         at -= nw + lw + 38;
     }
     if (!v.objective.empty()) {
-        const float used = b.say(62, cy, 24, orange ? b.look.title : rgba(10, 95, 208), L("Objective"), 160, 0, Say::Bold) + 16;
+        const float used = b.say(62, cy, 24, orange ? b.look.title : b.look.accent, L("Objective"), 160, 0, Say::Bold) + 16;
         b.say(62 + used, cy, 24, orange ? IM_COL32_WHITE : b.look.ink, v.objective, at - 62 - used - 10);
     }
     b.action("b", L("Back"), field_menu_area({}));

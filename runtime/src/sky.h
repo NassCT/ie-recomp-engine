@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "gpu3d_backend.h"
+#include "ground_marks.h"
 #include "scene_light.h"
 #include "smooth_models.h"
 
@@ -26,7 +27,9 @@ using light::V3;
 
 struct Look {
     float night = 0, dusk = 0, snow = 0, rain = 0;  // 0 to 1
-    bool any() const { return night > 0 || dusk > 0 || snow > 0 || rain > 0; }
+    ground::Marks marks{};  // what the techniques left on the pitch; places in units of the field, or of the scene
+    float view_x = 0, view_z = 0;  // of the match seen from above: the place on the field of the picture's middle
+    bool any() const { return night > 0 || dusk > 0 || snow > 0 || rain > 0 || marks.count > 0; }
 };
 
 struct Picture {
@@ -201,6 +204,17 @@ public:
         if (tiles < 30) return false;
         corner_ = {float(first->clip[0]) / float(first->clip[3]) * 128 / kDots, 0, -float(first->clip[1]) / float(first->clip[3]) * 96 / kDots};
         ground_ = float(back) / float(first->clip[3]);
+        // Its left and top sides from the middle of the picture, and the smallest of its tiles.
+        edge_ = {1e9f, 0, 1e9f}, tile_ = {1e9f, 0, 1e9f};
+        for (const smooth::Poly& p : frame.polys) {
+            const smooth::Corner* c = &frame.corners[p.first];
+            if (c->clip[2] != back) continue;
+            const auto [left, right] = std::minmax_element(c, c + p.count, [](const auto& a, const auto& b) { return a.clip[0] < b.clip[0]; });
+            const auto [low, high] = std::minmax_element(c, c + p.count, [](const auto& a, const auto& b) { return a.clip[1] < b.clip[1]; });
+            const float x = 128 / kDots / float(c->clip[3]), z = 96 / kDots / float(c->clip[3]);
+            edge_ = {std::min(edge_.x, float(left->clip[0]) * x), 0, std::min(edge_.z, -float(high->clip[1]) * z)};
+            tile_ = {std::min(tile_.x, float(right->clip[0] - left->clip[0]) * x), 0, std::min(tile_.z, float(high->clip[1] - low->clip[1]) * z)};
+        }
         return field_ = true;
     }
     void no_field() { field_ = false; }
@@ -255,6 +269,15 @@ public:
     void begin_field(const Picture& pic, const Look& look, double time) {
         pic_ = pic, look_ = look, match_ = true, pitch_y_ = 0, time_ = float(std::fmod(time, 72000.0));
         gw_ = pic.width / pic.scale, gh_ = pic.height / pic.scale;
+        place_marks();
+    }
+    // The marks keep a place of the field, the picture is placed by its first tile. The view may be a frame older or newer
+    // than the picture: the sides of the field say where it is, as they begin at 0, or a few whole tiles further.
+    void place_marks() {
+        if (!look_.marks.count || tile_.x < 1 || tile_.z < 1) return;
+        const auto from = [](float view, float edge, float tile) { return std::round((view + edge) / tile) * tile - edge; };
+        const float x = from(look_.view_x, edge_.x, tile_.x) + corner_.x, z = from(look_.view_z, edge_.z, tile_.z) + corner_.z;
+        for (int k = 0; k < look_.marks.count; k++) look_.marks.of[size_t(k)].x -= x, look_.marks.of[size_t(k)].z -= z;
     }
     void paint_field(int from, int to) {
         const auto [ground, folk, on_snow] = tints_field();
@@ -274,9 +297,11 @@ public:
                     float lies = 0;
                     if (look_.snow > 0) c = snowed(c, p, {0, 1, 0}, pitch, true, lies);
                     if (look_.rain > 0) c = wet_field(c, p);
+                    Rgb own;
+                    if (look_.marks.count) c = marked(c, p, own, lies);
                     // At night, the floodlights: brighter in the middle of what is seen.
                     const float dx = (float(x) / float(pic_.width) - 0.5f) * 2, dy = (float(y) / float(pic_.height) - 0.5f) * 2;
-                    c = c * mix(ground, on_snow, lies) * (1 + look_.night * (0.34f - 0.42f * (dx * dx + dy * dy)));
+                    c = c * mix(ground, on_snow, lies) * (1 + look_.night * (0.34f - 0.42f * (dx * dx + dy * dy))) + own;
                 }
                 pic_.color[at] = pack(c, dither(x, y));
             }
@@ -339,7 +364,7 @@ public:
         if (!pic.color) return true;  // for the graphics card
         glow_.assign(size_t(gw_) * size_t(gh_), Rgb{});
         seen_.resize(size_t(pic.width) * size_t(pic.height));
-        if (look.rain > 0 || (match && look.snow > 0)) copy_.assign(pic.color, pic.color + size_t(pic.width) * size_t(pic.height));
+        if (look.rain > 0 || (match && (look.snow > 0 || look.marks.count))) copy_.assign(pic.color, pic.color + size_t(pic.width) * size_t(pic.height));
         return true;
     }
 
@@ -433,6 +458,7 @@ public:
                 const size_t at = row + size_t(x);
                 if (!pic_.alpha[at]) continue;
                 Rgb c = unpack(pic_.color[at]);
+                const Rgb c0 = c;
                 V3 p, n;
                 const float w = place(x, y, p);
                 Rgb out;
@@ -456,7 +482,9 @@ public:
                     const float blue = c.b - c.r;
                     if (faces && !lit && look_.snow > 0) c = snowed(c, p, n, tracks, match_ && thin(x, y, w), lies);
                     if (faces && !lit && look_.rain > 0) c = wet(c, p, n, w, x, y, mirrors);
-                    out = c * (lit ? glow : mix(ground, on_snow, lies));
+                    Rgb fire;
+                    if (match_ && look_.marks.count && faces && !lit && on_pitch(c0, p, n, thin(x, y, w))) c = marked(c, p, fire, lies);
+                    out = c * (lit ? glow : mix(ground, on_snow, lies)) + fire;
                     if (match_) out = mix(out, far_away(c), std::max(step_up(300, 700, w), step_up(120, 200, w) * step_up(0.12f, 0.3f, blue)));
                     if (glows) out = out * (1 - std::min(1.0f, luma(own) * 1.5f)) + c * along(wide_row, x) + own;
                 }
@@ -494,6 +522,10 @@ public:
         four(time_, unit_, corner_.x, corner_.z);
         const Tints tint = field_ ? tints_field() : tints();
         for (const Rgb& c : {tint.ground, tint.folk, tint.on_snow, air()}) four(c.r, c.g, c.b, 0);
+        s.marks = uint32_t(look_.marks.count);
+        for (const ground::Mark& m : look_.marks.of) {
+            four(m.x, m.z, m.dx, m.dz), four(m.length, m.width, m.kind, m.seed), four(m.strong, m.left, m.grown, m.none);
+        }
         s.pattern = Pattern::get().cells();
         if (look_.snow > 0) {
             const std::vector<uint8_t>& cells = (field_ ? pitch : tracks).cells();
@@ -541,7 +573,7 @@ private:
     Look look_;
     static constexpr float kDots = 1.75f;  // of the DS for a unit, in the match seen from above
     bool match_ = false, field_ = false;
-    V3 corner_;
+    V3 corner_, edge_, tile_;
     float ground_ = 0, pitch_y_ = 0;
     std::vector<float> heights_;
     static bool green(uint16_t c) { return float(c >> 5 & 31) > 1.12f * float(std::max(c & 31, c >> 10 & 31)); }
@@ -762,6 +794,57 @@ private:
         if (spark > 0.985f && trod < 0.2f) white = white * (1 + 0.5f * std::max(0.0f, std::sin(time_ * 0.06f + spark * 9000)));
         lies = cover;
         return mix(c, white, cover);
+    }
+
+    // The grass and its lines, in the scene of a technique: not a player, a flame, the stands.
+    bool on_pitch(const Rgb& c, const V3& p, const V3& n, bool lined) const {
+        if (n.y < 0.7f || std::fabs(p.y - pitch_y_) > 0.6f) return false;
+        return c.g > 1.08f * (std::max(c.r, c.b) + 0.01f) || (lined && std::min(c.r, c.b) > 0.34f);
+    }
+    // What the techniques left on the ground at `p`. `own`: the light it gives by itself, whatever the hour.
+    Rgb marked(Rgb c, const V3& p, Rgb& own, float& lies) const {
+        const Pattern& cloud = Pattern::get();
+        for (int k = 0; k < look_.marks.count; k++) {
+            const ground::Mark& m = look_.marks.of[size_t(k)];
+            const float ox = p.x - m.x, oz = p.z - m.z, along = ox * m.dx + oz * m.dz, across = oz * m.dx - ox * m.dz;
+            const float beyond = along - std::clamp(along, 0.0f, m.length), far = std::sqrt(beyond * beyond + across * across) / (m.width * m.grown);
+            if (far > 1.7f) continue;
+            const float rough = cloud.at(p.x * 0.55f + m.seed, p.z * 0.55f), fine = cloud.at(p.x * 2.3f + m.seed, p.z * 2.3f + 50);
+            const float edge = far + (rough - 0.5f) * 0.9f + (fine - 0.5f) * 0.3f, cover = (1 - step_up(0.6f, 1.0f, edge)) * m.left;
+            const float around = (1 - step_up(0.8f, 1.35f, edge)) * m.left, lum = luma(c);
+            if (m.kind == 1) {  // burnt grass, embers, then flames that go up
+                c = mix(c, c * Rgb{1.0f, 0.7f, 0.36f}, around * 0.75f);
+                c = mix(c, Rgb{0.10f, 0.085f, 0.07f} * (0.5f + fine) + c * 0.2f, cover * 0.86f);
+                lies *= 1 - around;
+                if (m.strong <= 0) continue;
+                const float vein = 1 - std::fabs(cloud.at(p.x * 1.1f + m.seed, p.z * 1.1f + time_ * 0.004f) * 2 - 1);
+                own = own + Rgb{1.0f, 0.36f, 0.06f} * (step_up(0.8f, 1.0f, vein) * cover * m.strong * (0.75f + 0.25f * std::sin(time_ * 0.13f + rough * 20)));
+                const float tongue = cloud.at(p.x * 0.8f + m.seed, p.z * 0.42f + time_ * 0.11f) * 0.75f + cloud.at(p.x * 1.9f, p.z * 0.9f + time_ * 0.19f) * 0.25f;
+                const float flame = step_up(0.52f, 0.74f, tongue + (around - 1) * 0.35f) * std::min(1.0f, around * 2) * m.strong;
+                c = c * (1 - flame * 0.9f);
+                own = own + mix(Rgb{0.92f, 0.2f, 0.02f}, Rgb{1.0f, 0.82f, 0.28f}, step_up(0.55f, 0.95f, flame)) * flame;
+            } else if (m.kind == 2) {  // ice: its cracks, its shine
+                const float crack = 1 - step_up(0.0f, 0.07f, std::fabs(cloud.at(p.x * 0.7f + m.seed + 20, p.z * 0.7f) - 0.5f));
+                const float sheen = cloud.at((p.x + p.z) * 0.35f + m.seed, (p.x - p.z) * 0.12f);
+                Rgb ice = mix(Rgb{0.42f, 0.70f, 0.92f}, Rgb{0.86f, 0.96f, 1.0f}, std::clamp(sheen * 1.3f - 0.25f + (lum - 0.45f) * 0.8f, 0.0f, 1.0f));
+                ice = mix(ice, Rgb{0.95f, 0.99f, 1.0f}, crack * 0.8f);
+                c = mix(c, mix(c, Rgb{0.88f, 0.95f, 1.0f}, 0.6f), (around - cover) * 0.8f * step_up(0.45f, 0.6f, fine));  // frosted blades
+                c = mix(c, ice, cover * 0.88f);
+                const float spark = chance(uint32_t(floor_int(p.x * 2.2f)) * 73856093u ^ uint32_t(floor_int(p.z * 2.2f)) * 19349663u);
+                const float turn = std::max(0.0f, std::sin(time_ * 0.09f + spark * 9000));
+                if (spark > 0.93f) own = own + Rgb{0.8f, 0.95f, 1.0f} * (turn * turn * cover * (0.25f + 0.75f * m.strong));
+                const float mist = cloud.at(p.x * 0.28f + time_ * 0.012f, p.z * 0.28f - time_ * 0.008f);
+                c = mix(c, Rgb{0.9f, 0.96f, 1.0f}, around * m.strong * step_up(0.45f, 0.8f, mist) * 0.6f);
+            } else {  // torn turf: earth in strips along the shot, dust that spreads
+                const float strip = cloud.at(along * 0.16f + m.seed, across * 1.3f + m.seed);
+                const float bare = step_up(0.32f, 0.6f, cover * (0.35f + strip * 0.9f)) * m.left;
+                c = mix(c, c * Rgb{0.78f, 0.74f, 0.6f}, around * 0.6f);
+                c = mix(c, Rgb{0.46f, 0.31f, 0.18f} * (0.55f + fine * 0.8f), bare * 0.85f);
+                const float puff = step_up(0.4f, 0.75f, cloud.at(p.x * 0.5f - time_ * 0.02f, p.z * 0.5f + time_ * 0.03f) + (around - 0.6f) * 0.3f);
+                c = mix(c, Rgb{0.80f, 0.73f, 0.58f}, puff * std::min(1.0f, around * 1.5f) * m.strong * 0.7f);
+            }
+        }
+        return c;
     }
 
     Rgb wet_field(const Rgb& c, const V3& p) const {

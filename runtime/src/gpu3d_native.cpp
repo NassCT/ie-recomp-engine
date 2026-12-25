@@ -411,7 +411,7 @@ private:
     void draw_sky(SDL_GPUCommandBuffer* cmd, const Gpu3dScene& s, SDL_GPUBuffer* picture) {
         const Gpu3dScene::Sky& sky = s.sky;
         const bool match = sky.flags & 2, field = sky.flags & 4, glows = sky.flags & 8;
-        SkyParams p = {{uint32_t(s.width), uint32_t(s.height), s.clear_depth, uint32_t(s.scale)}, {sky.cells_x, sky.cells_y, 0, sky.flags}, {}, {}, {}};
+        SkyParams p = {{uint32_t(s.width), uint32_t(s.height), s.clear_depth, uint32_t(s.scale)}, {sky.cells_x, sky.cells_y, 0, sky.flags | sky.marks << 8}, {}, {}, {}};
         std::copy_n(sky.depths, 4, p.depths), std::copy_n(sky.params, Gpu3dScene::Sky::kParams, p.rest);
         SDL_GPUBuffer* const from[2] = {sky_given_.buffer, picture};
         const auto run = [&](uint32_t which, uint32_t a, uint32_t b, uint32_t c, uint32_t d, int w, int h) {

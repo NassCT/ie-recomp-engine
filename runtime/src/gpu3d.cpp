@@ -702,8 +702,9 @@ bool g_smooth_models = asked_for("NTR_SMOOTH_MODELS");
 bool g_soft_corners = asked_for("NTR_SOFT_CORNERS");  // scene_light.h
 sky::Look g_sky_look;       // sky.h; nothing: off
 bool g_sky_match = false;
+bool g_sky_ready = false;   // something of it may come at any moment
 bool sky_on() { return g_sky_look.any(); }
-bool keeps_corners() { return g_smooth_models || g_soft_corners || sky_on(); }
+bool keeps_corners() { return g_smooth_models || g_soft_corners || sky_on() || g_sky_ready; }
 struct Rounding {
     smooth::Frame frame;
     std::vector<uint32_t> of;  // for each polygon of the list, one past the one of `frame` it came from; 0: not kept
@@ -4400,7 +4401,7 @@ void bin_triangles_to_tiles(Gpu3dScene& s) {
 // Supersampling that fits: the frame's buffers stay under what every graphics card allows.
 int fitting_samples(int scale, int margin) {
     int samples = std::clamp(g_samples, 1, 4);
-    const double most = g_soft_corners || sky_on() ? 8e6 : 10.5e6;  // the shadows and the sky take a word more a pixel
+    const double most = g_soft_corners || sky_on() || g_sky_ready ? 8e6 : 10.5e6;  // the shadows and the sky take a word more a pixel
     auto pixels = [&] { return double(kScreenWidth + 2 * margin) * kScreenHeight * scale * scale * samples * samples; };
     while (samples > 1 && pixels() > most) samples--;
     return samples;
@@ -5187,12 +5188,12 @@ void gpu3d_set_smooth_textures(bool on) {
 }
 
 void gpu3d_set_soft_corners(bool on) { g_soft_corners = on; }
-bool gpu3d_sky_on() { return sky_on(); }
-void gpu3d_set_sky(const sky::Look& look, bool match, uint32_t place) {
+bool gpu3d_sky_on() { return sky_on() || g_sky_ready; }
+void gpu3d_set_sky(const sky::Look& look, bool match, uint32_t place, bool ready) {
     static uint32_t shown = 0;
-    if (!look.any()) place = 0;
+    if (!look.any() && !ready) place = 0;
     if (place != shown) g_sky.tracks.clear(), g_sky.pitch.clear();  // the footprints of another place
-    shown = place, g_sky_look = look, g_sky_match = match;
+    shown = place, g_sky_look = look, g_sky_match = match, g_sky_ready = ready;
 }
 void gpu3d_set_smooth_models(bool on) { g_smooth_models = on; }
 void gpu3d_set_clean_textures(bool on, bool wait) { g_clean_textures = on, g_clean_wait = wait; }

@@ -6,13 +6,13 @@ namespace {
 // The box of a list or of a group of cards. The white look has none: its cards are on the ground.
 void big_box(const Big& b, float x, float y, float w, float h) {
     if (!b.orange) return;
-    b.box(x - 8, y - 8, w + 16, h + 16, rgba(24, 24, 24)), b.box(x - 4, y - 4, w + 8, h + 8, rgba(16, 56, 64));
+    b.box(x - 8, y - 8, w + 16, h + 16, rgba(24, 24, 24)), b.box(x - 4, y - 4, w + 8, h + 8, kEmberList);
 }
 
 // The words on what is chosen, on `lines` lines.
 void big_words(const Big& b, float x, float y, float w, float h, const std::string& words, int lines) {
-    if (b.orange) b.box(x - 8, y - 8, w + 16, h + 16, kDsNavy), b.box(x - 4, y - 4, w + 8, h + 8, kDsBlueLine), b.box(x, y, w, h, kDsBlue);
-    else b.box(x, y + 3, w, h, rgba(142, 165, 191), 10), b.box(x, y, w, h, IM_COL32_WHITE, 10);
+    if (b.orange) b.box(x - 8, y - 8, w + 16, h + 16, kEmberDeep), b.box(x - 4, y - 4, w + 8, h + 8, kEmberLine), b.box(x, y, w, h, kEmber);
+    else b.box(x, y + 3, w, h, b.look.edge, 10), b.box(x, y, w, h, b.look.border, 10);
     const float step = std::min(28.0f, h / float(lines));
     std::string flat = words;
     std::replace(flat.begin(), flat.end(), '\n', ' ');  // the cartridge breaks its lines for a DS screen
@@ -25,10 +25,10 @@ void big_words(const Big& b, float x, float y, float w, float h, const std::stri
 void big_tab(const Big& b, float x, float y, float w, float h, const char* label, bool on, bool free, int area) {
     const bool hover = free && b.zone(x, y, w, h, area);
     if (b.orange) {
-        b.box(x, y, w, h, rgba(24, 24, 24)), b.box(x + 4, y + 4, w - 8, h - 8, on ? b.look.chosen : hover ? b.look.row : kDsBlue);
+        b.box(x, y, w, h, rgba(24, 24, 24)), b.box(x + 4, y + 4, w - 8, h - 8, on ? b.look.chosen : hover ? b.look.row : kEmber);
         if (on) b.frame(x + 2, y + 2, w - 4, h - 4, 3, IM_COL32_WHITE);
     } else {
-        b.box(x, y, w, h, on ? rgba(10, 95, 226) : hover ? IM_COL32_WHITE : rgba(255, 255, 255, 0.65f), 8);
+        b.box(x, y, w, h, on ? b.look.chosen : hover ? b.look.card_lit : faded(b.look.border, 0.65f), 8);
     }
     b.say(x + 10, y + h / 2, b.orange ? 24 : 22, on || b.orange ? IM_COL32_WHITE : b.look.soft, label, w - 20, 0.5f, Say::Bold);
 }
@@ -37,10 +37,10 @@ void big_tab(const Big& b, float x, float y, float w, float h, const char* label
 void big_item(const Big& b, const char* sign, const std::string& name, const std::string& does, const std::string& count, float x, float y, float w, float h, bool here,
               bool cursor, bool hover) {
     b.row(x, y, w, h, here && cursor, true, here || hover);
-    if (here && !cursor && !b.orange) b.frame(x, y, w, h, 3, rgba(10, 95, 226), 4);
+    if (here && !cursor && !b.orange) b.frame(x, y, w, h, 3, b.look.accent, 4);
     const ImU32 ink = b.row_ink(here && cursor, true), quiet = b.orange || (here && cursor) ? ink : b.look.soft;
     const float cy = y + h / 2 - (b.orange ? 2 : 0), css = b.orange ? 24 : 22;
-    b.mark(sign, x + 28, cy, h * 0.6f, b.orange || (here && cursor) ? ink : rgba(10, 95, 226), b.orange ? b.look.row : IM_COL32_WHITE);
+    b.mark(sign, x + 28, cy, h * 0.6f, b.orange || (here && cursor) ? ink : b.look.accent, b.orange ? b.look.row : b.look.border);
     const float cw = count.empty() ? 0 : b.wide(css, count.c_str(), Say::Bold), dw = does.empty() ? 0 : b.wide(css, does.c_str());
     float right = x + w - 16;
     if (cw > 0) b.say(right - cw, cy, css, ink, count, cw + 2, 0, Say::Bold), right -= std::max(cw, 34.0f) + 16;
@@ -58,7 +58,7 @@ float big_player(const Big& b, SDL_Renderer* renderer, const TeamPlayer& p, floa
         if (chosen) b.frame(x, y - 4, w, h + 4, 4, IM_COL32_WHITE);
         return x + h + 22;
     }
-    b.box(x, y + 3, w, h, rgba(142, 165, 191), 8), b.box(x, y, w, h, hover ? rgba(226, 238, 252) : IM_COL32_WHITE, 8);
+    b.box(x, y + 3, w, h, b.look.edge, 8), b.box(x, y, w, h, hover ? b.look.card_lit : b.look.border, 8);
     card_ground(b, x, y, h + 6, h, p.element, 8, ImDrawFlags_RoundCornersLeft);
     b.picture(renderer, p, x + 3, y + 1, h, h - 1);
     if (chosen) b.frame(x - 4, y - 4, w + 8, h + 8, 4, b.look.chosen_edge, 11);
@@ -84,11 +84,11 @@ void themed_items_player(const Big& b, SDL_Renderer* renderer, const ItemsView& 
         const float shown = b.say(gx + used, cy, b.orange ? 24 : 19, now * 3 < most ? b.orange ? rgba(255, 240, 90) : b.look.less : ink, text, 40, 0, Say::Bold);
         if (gain > 0) std::snprintf(text, sizeof text, "+%d", gain), b.say(gx + used + shown + 4, cy, b.orange ? 24 : 19, more, text, half - used - shown, 0, b.orange ? Say::Plain : Say::Bold);
         const float bar = b.orange ? 8 : 6, part = std::clamp(float(now) / float(most), 0.0f, 1.0f), then = std::clamp(float(now + gain) / float(most), part, 1.0f);
-        b.box(gx, by, half, bar, b.orange ? rgba(82, 32, 4) : rgba(214, 223, 233), b.orange ? 0 : 3);
+        b.box(gx, by, half, bar, b.orange ? rgba(82, 32, 4) : b.look.track, b.orange ? 0 : 3);
         if (gain > 0) b.box(gx, by, half * then, bar, more, b.orange ? 0 : 3);
         b.box(gx, by, half * part, bar, colour, b.orange ? 0 : 3);
     }
-    if (off) b.box(x, y, w, b.orange ? h - 4 : h, b.orange ? rgba(16, 24, 32, 0.5f) : rgba(226, 234, 242, 0.6f), b.orange ? 0 : 8);
+    if (off) b.box(x, y, w, b.orange ? h - 4 : h, b.orange ? rgba(16, 24, 32, 0.5f) : b.look.fog, b.orange ? 0 : 8);
     if (v.fresh > 0 && (v.given_to == p.who.uid || v.given_to == kItemsAll)) b.box(x, y, w, h, rgba(255, 255, 255, 0.75f * std::max(0.0f, v.fresh * 2 - 1)), b.orange ? 0 : 8);
 }
 
@@ -111,7 +111,7 @@ int themed_items_page(Config& config, SDL_Renderer* renderer, const ItemsView& v
         const ItemsLine& item = v.shown[i];
         if (!item.item) continue;
         const char* const group = v.tab == kItemsToUse && (!i || item.kind != v.shown[i - 1].kind) ? items_group(item.kind) : nullptr;
-        if (group) b.say(x + 6, y + title / 2 - (orange ? 3.0f : 0.0f), orange ? 24 : 20, orange ? b.look.title : rgba(10, 95, 226), group, w - 12, 0, Say::Bold), y += title;
+        if (group) b.say(x + 6, y + title / 2 - (orange ? 3.0f : 0.0f), orange ? 24 : 20, orange ? b.look.title : b.look.accent, group, w - 12, 0, Say::Bold), y += title;
         const int line = v.scroll + i;
         const bool hover = free && b.zone(x, y, w - 14, step - 4, kItemsPick + line);
         if (hover && mouse.menu) g_kit.clicked = kItemsMenu + line;
@@ -123,8 +123,8 @@ int themed_items_page(Config& config, SDL_Renderer* renderer, const ItemsView& v
     if (!v.count) b.say(x, top + 60, 24, orange ? IM_COL32_WHITE : b.look.soft, L("Nothing here."), w, 0.5f);
     if (v.count > kItemsLines) {
         const float high = 412, part = high * float(kItemsLines) / float(v.count), from = (high - part) * float(v.scroll) / float(v.count - kItemsLines);
-        b.box(x + w - 8, top + 2, 8, high, orange ? rgba(24, 24, 24) : rgba(195, 207, 220), orange ? 0 : 4);
-        b.box(x + w - 8, top + 2 + from, 8, part, orange ? rgba(231, 231, 231) : rgba(10, 95, 226), orange ? 0 : 4);
+        b.box(x + w - 8, top + 2, 8, high, orange ? rgba(24, 24, 24) : b.look.line, orange ? 0 : 4);
+        b.box(x + w - 8, top + 2 + from, 8, part, orange ? rgba(231, 231, 231) : b.look.accent, orange ? 0 : 4);
     }
     big_words(b, x, 578, w, orange ? 48 : 56, v.chosen.item ? v.about : std::string(), 2);
 

@@ -1283,15 +1283,6 @@ Game font	Fuente del juego
 Choose where to send the ball	Elige adónde enviar el balón
 Original: the game's own letters, pixel for pixel as on the DS. Modern: another font, not the game's, sharp at your screen's resolution.	Original: las letras del juego, píxel a píxel como en la DS. Moderna: otra fuente, que no es la del juego, nítida a la resolución de tu pantalla.
 Modern	Moderna
-Edges	Contornos
-Edges, stronger	Contornos, más fuerte
-Textures	Texturas
-Edges and textures	Contornos y texturas
-Edges, stronger, and textures	Contornos, más fuerte, y texturas
-Edges softens the jagged outlines, Textures the pixels of the faces, shirts and grounds.	Contornos suaviza los bordes dentados, Texturas los píxeles de las caras, las camisetas y los suelos.
-The edges need Direct3D 12 or Vulkan (Renderer, below).	Los contornos necesitan Direct3D 12 o Vulkan (Motor de renderizado, más abajo).
-The textures need a 3D resolution above DS original.	Las texturas necesitan una resolución 3D mayor que la original de la DS.
-3D smoothing	Suavizado del 3D
 Pictures per second	Imágenes por segundo
 Smooth	Fluido
 30 at most	Máximo 30
@@ -1323,9 +1314,11 @@ Your save is written now.	La partida guardada ya está escrita.
 Close the game? Your last save could not be written: it will be lost.	¿Cerrar el juego? La última partida guardada no se ha podido escribir: se perderá.
 Go back to the title screen? Your last save could not be written: it will be lost.	¿Volver a la pantalla de título? La última partida guardada no se ha podido escribir: se perderá.
 Theme	Tema
-The look of the game's menu, of its Players page and of this menu. DS original: the console's own screens. Orange: their colours and their letters on large pages. White: light pages with cards. The other screens stay the game's.	El aspecto del menú del juego, de la página Jugadores y de este menú. DS original: las pantallas de la consola. Naranja: sus colores y sus letras en páginas grandes. Blanco: páginas claras con cartas. Las demás pantallas siguen siendo las del juego.
-Orange	Naranja
-White	Blanco
+The look of the launcher, of this menu and of the modern menus.	El aspecto del launcher, de este menú y de los menús modernos.
+Flame	Llama
+Game menus	Menús del juego
+Modern menus	Modernos
+DS original: the console's own screens. Modern: the menu, Players and Items on large pages, in your theme. The other screens stay the DS's.	DS original: las pantallas de la consola. Modernos: el menú, Jugadores y Objetos en páginas grandes, con tu tema. Las demás pantallas siguen siendo las de la DS.
  is not in the mod	 no está en el mod
  is larger than 16 MiB	 supera los 16 MiB
  is outside files/, data/, overlays/, hd/ and music/ (ignored)	 está fuera de files/, data/, overlays/, hd/ y music/ (ignorado)
@@ -1337,5 +1330,23 @@ Night	Noche
 Weather	Tiempo
 Snow	Nieve
 Rain	Lluvia
+Marks on the pitch	Marcas en el campo
+The special techniques burn, freeze or tear the pitch for half a minute, from 3D resolution ×2 on. The match does not change.	Las supertécnicas queman, hielan o arrancan el césped durante medio minuto, desde la resolución 3D ×2. El partido no cambia.
 Show the FPS	Mostrar los FPS
 The pictures per second, in the top left corner while you play.	Las imágenes por segundo, en la esquina superior izquierda mientras juegas.
+Strong	Fuerte
+Softens the jagged edges of the 3D; Strong does it best and asks the most of the graphics card.	Suaviza los bordes dentados del 3D; Fuerte lo hace mejor y exige más a la tarjeta gráfica.
+Softens the jagged edges of the 3D.	Suaviza los bordes dentados del 3D.
+Edge smoothing	Suavizado de bordes
+Texture smoothing	Filtrado de texturas
+Needs a 3D resolution above DS original.	Necesita una resolución 3D superior a DS original.
+Blends the pixels of the faces, shirts and grounds of the 3D instead of showing them.	Funde los píxeles de las caras, las camisetas y los suelos del 3D en lugar de mostrarlos.
+HD textures	Texturas HD
+Leaves out the menus and icons of the screen that shows 3D while the graphics card draws it.	No toca los menús ni los iconos de la pantalla que muestra 3D mientras lo dibuja la tarjeta gráfica.
+Draws the pictures and textures again with smooth outlines. They are guessed: small faces change.	Redibuja las imágenes y texturas con contornos lisos. Son una suposición: las caras pequeñas cambian.
+Screen filter	Filtro de pantalla
+Not used while HD textures is on.	Sin efecto mientras Texturas HD está activado.
+Pixels shows the DS's own, DS grid adds the lines of its screen.	Píxel muestra los de la DS, Rejilla DS añade las líneas de su pantalla.
+Pixels	Píxel
+DS grid	Rejilla DS
+The top and bottom screens trade places (F4 during the game).	Las pantallas superior e inferior intercambian su posición (F4 durante la partida).

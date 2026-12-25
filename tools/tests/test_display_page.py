@@ -45,9 +45,9 @@ class DisplayPageTest(unittest.TestCase):
 
     def test_the_choices_left(self):
         self.assertIn('"video", "text_font", {"ds", "modern"}', self.ui)
-        # Taken out (owner, 2026-12-24): our own interface, HD textures, the screen filter.
-        for gone in ('"upscaler"', '"fxaa"', '"redrawn"', '"original_hd"', '"fsr1"', "Performance benchmark", '"video", "filter"',
-                     '"video", "hd_textures"', '"video", "interface"', '"pause_menu"'):
+        # Taken out: our own interface, and what only existed before 0.1.65.
+        for gone in ('"upscaler"', '"fxaa"', '"redrawn"', '"original_hd"', '"fsr1"', "Performance benchmark",
+                     '"video", "interface"', '"pause_menu"'):
             self.assertNotIn(gone, self.ui)
         self.assertIn('check_choice("post_aa", {"off", "smaa"}', self.host)
 
@@ -55,7 +55,7 @@ class DisplayPageTest(unittest.TestCase):
         # Rows of buttons are for the photo's panel and the online window's own tabs.
         body = re.search(r"int list_row\(.*?\n\}", self.ui, re.S).group(0)
         self.assertIn("list_box(", body)
-        for name in ("choice_row", "smoothing_row", "frame_rate_row", "language_row"):
+        for name in ("choice_row", "edges_row", "frame_rate_row", "language_row"):
             self.assertIn("list_row(", re.search(r"void %s\(.*?\n\}" % name, self.ui, re.S).group(0), name)
 
     def test_the_small_screen_is_placed_with_the_mouse(self):
@@ -68,12 +68,18 @@ class DisplayPageTest(unittest.TestCase):
         for kept in ("pip_spot", "pip_size", "wide_side"):
             self.assertIn(kept, self.host)
 
-    def test_smoothing_is_one_choice(self):
-        body = re.search(r"void smoothing_row\(.*?\n\}", self.ui, re.S).group(0)
+    def test_no_choice_is_left_out(self):
+        # Owner, 2026-12-25: well ordered, not removed. The simple ones first, the rest under ADVANCED.
+        for kept in ("post_aa", "smooth_textures", "hd_textures", "filter", "swap_screens"):
+            self.assertIn('"video", "%s"' % kept, self.ui)
+        body = re.search(r"void advanced_rows\(.*?\n\}", self.ui, re.S).group(0)
+        self.assertLess(body.index("ADVANCED"), body.index("redrawn_rows("))
+
+    def test_edge_smoothing(self):
+        body = re.search(r"void edges_row\(.*?\n\}", self.ui, re.S).group(0)
         # What the PC cannot do now is left as the player had it.
         self.assertIn('if (gpu_3d) store("video", "supersampling"', body)
-        self.assertIn('if (on_gpu) store("video", "post_aa"', body)
-        self.assertIn('if (!ds_3d) store("video", "smooth_textures"', body)
+        self.assertIn("labels, now, !on_gpu)", body)
 
     def test_the_preview_stays_out_of_the_way(self):
         body = re.search(r"void preview_panel\(.*?\n\}", self.ui, re.S).group(0)

@@ -2,34 +2,39 @@
 // the shapes of the pause menu in them. Included by ui.cpp only, inside
 // its own part, after the slanted shapes; themes.h draws the pages.
 
-// --- Orange: the DS screens' colours. White: a light page with cards. ---
-constexpr ImU32 kSea = rgba(49, 156, 181), kSeaLine = rgba(132, 224, 248);
-constexpr ImU32 kDsBlue = rgba(41, 74, 140), kDsBlueLine = rgba(90, 148, 214), kDsBand = rgba(28, 47, 99), kDsNavy = rgba(24, 33, 90);
+// --- Flame: the orange lines and the letters of the DS's menus, on embers. Snow: a light page with cards. Night: the same
+// cards in the launcher's dark blue. ---
+constexpr ImU32 kEmber = rgba(66, 30, 24), kEmberLine = rgba(166, 82, 40), kEmberBand = rgba(46, 20, 17), kEmberDeep = rgba(28, 12, 12);
+constexpr ImU32 kEmberFace = rgba(120, 52, 22), kEmberRim = rgba(196, 84, 20), kEmberList = rgba(36, 16, 14), kEmberSoft = rgba(255, 214, 178);
+constexpr ImU32 kAsh = rgba(112, 84, 80), kAshCell = rgba(92, 66, 64), kAshDeep = rgba(48, 32, 32), kAshInk = rgba(236, 208, 198);  // the reserve
 constexpr ImU32 kDsRow = rgba(222, 82, 0), kDsChosen = rgba(255, 140, 28), kDsRowLine = rgba(107, 49, 8), kDsTitle = rgba(247, 165, 16);
 constexpr ImU32 kDsBlack = rgba(24, 24, 24), kDsEdge = rgba(231, 231, 231);
 constexpr ImU32 kNight = rgba(23, 35, 58), kBar[2] = {rgba(13, 139, 255), rgba(10, 73, 207)}, kSun = rgba(255, 180, 0);
 constexpr ImU32 kPaleEdge = rgba(195, 207, 220), kPaleShade = rgba(142, 165, 191);
 
 // The page's ground and its bar of `bar` pixels on top; `sx`, `sy`: where a sheet of 1280 x 720 scaled by `s` starts in it.
-void theme_page(ImDrawList* dl, ImVec2 size, bool orange, float s, float sx, float sy) {
+void theme_page(ImDrawList* dl, ImVec2 size, PageTheme theme, float s, float sx, float sy) {
     const auto down = [&](float y) { return std::floor(sy + y * s + 0.5f); };
-    if (orange) {
-        dl->AddRectFilled(ImVec2(0, 0), size, kSea);
-        dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(size.x, down(60)), rgba(41, 41, 90), rgba(49, 88, 165), rgba(49, 88, 165), rgba(41, 41, 90));
-        dl->AddRectFilled(ImVec2(0, down(56)), ImVec2(size.x, down(60)), rgba(74, 132, 214));
-        dl->AddRectFilled(ImVec2(0, down(60)), ImVec2(size.x, down(64)), kDsNavy);
+    if (theme == PageTheme::Flame) {
+        dl->AddRectFilledMultiColor(ImVec2(0, 0), size, rgba(52, 20, 16), rgba(52, 20, 16), rgba(98, 36, 14), rgba(98, 36, 14));
+        dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(size.x, down(60)), rgba(34, 14, 14), rgba(140, 46, 10), rgba(140, 46, 10), rgba(34, 14, 14));
+        dl->AddRectFilled(ImVec2(0, down(56)), ImVec2(size.x, down(60)), kDsChosen);
+        dl->AddRectFilled(ImVec2(0, down(60)), ImVec2(size.x, down(64)), kEmberDeep);
         const float m = 14 * s, t = std::max(1.0f, std::floor(4 * s + 0.5f));
         const ImVec2 a(std::floor(m), down(74)), b(std::floor(size.x - m), std::floor(size.y - 12 * s));
-        dl->AddRectFilled(a, ImVec2(b.x, a.y + t), kSeaLine), dl->AddRectFilled(ImVec2(a.x, b.y - t), b, kSeaLine);
-        dl->AddRectFilled(a, ImVec2(a.x + t, b.y), kSeaLine), dl->AddRectFilled(ImVec2(b.x - t, a.y), b, kSeaLine);
+        dl->AddRectFilled(a, ImVec2(b.x, a.y + t), kEmberRim), dl->AddRectFilled(ImVec2(a.x, b.y - t), b, kEmberRim);
+        dl->AddRectFilled(a, ImVec2(a.x + t, b.y), kEmberRim), dl->AddRectFilled(ImVec2(b.x - t, a.y), b, kEmberRim);
         return;
     }
     const auto at = [&](float x, float y) { return ImVec2(std::floor(sx + x * s + 0.5f), down(y)); };
-    dl->AddRectFilledMultiColor(ImVec2(0, 0), size, rgba(226, 234, 242), rgba(214, 225, 235), rgba(188, 205, 221), rgba(204, 217, 229));
-    dl->AddCircleFilled(at(1000, -120), 560 * s, rgba(255, 255, 255, 0.6f), 96);
+    const bool night = theme == PageTheme::Night;
+    if (night) dl->AddRectFilledMultiColor(ImVec2(0, 0), size, rgba(7, 15, 42), rgba(12, 30, 82), rgba(6, 13, 36), rgba(5, 11, 30));
+    else dl->AddRectFilledMultiColor(ImVec2(0, 0), size, rgba(226, 234, 242), rgba(214, 225, 235), rgba(188, 205, 221), rgba(204, 217, 229));
+    dl->AddCircleFilled(at(1000, -120), 560 * s, night ? rgba(42, 107, 255, 0.13f) : rgba(255, 255, 255, 0.6f), 96);
     const float y1 = down(76);
-    dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(size.x, y1), kBar[0], kBar[1], kBar[1], kBar[0]);
-    dl->AddRectFilled(ImVec2(0, y1), ImVec2(size.x, y1 + std::ceil(3 * s)), rgba(8, 58, 159, 0.4f));
+    const ImU32 bar[2] = {night ? rgba(20, 52, 140) : kBar[0], night ? rgba(8, 18, 50) : kBar[1]};
+    dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(size.x, y1), bar[0], bar[1], bar[1], bar[0]);
+    dl->AddRectFilled(ImVec2(0, y1), ImVec2(size.x, y1 + std::ceil(3 * s)), night ? rgba(58, 208, 255) : rgba(8, 58, 159, 0.4f));
     const float top = -sy / std::max(s, 0.01f), h = 76 - top, lean = 28 * h / 76;
     const ImVec2 sun[4] = {ImVec2(0, 0), at(90 + lean, top), at(90, 76), ImVec2(0, y1)};
     dl->AddConvexPolyFilled(sun, 4, kSun);
@@ -49,9 +54,9 @@ struct PauseLook {
     ImU32 popup, popup_edge, hover, card;      // an open list, the line under the mouse, a card inside a panel
 };
 constexpr PauseLook kPauseLooks[2] = {
-    {PageTheme::Orange, IM_COL32_WHITE, rgba(190, 217, 250), rgba(90, 148, 214, 0.6f), rgba(255, 181, 49), kDsNavy, rgba(132, 180, 236), IM_COL32_WHITE,
-     rgba(240, 112, 8), IM_COL32_WHITE, rgba(255, 240, 90), kDsNavy, kDsEdge, rgba(255, 255, 255, 0.16f), kDsBand},
-    {PageTheme::White, rgba(38, 55, 77), rgba(88, 104, 126), rgba(214, 223, 232), rgba(10, 95, 226), rgba(236, 241, 247), rgba(172, 188, 207), rgba(10, 95, 226),
+    {PageTheme::Flame, IM_COL32_WHITE, rgba(240, 200, 170), rgba(166, 82, 40, 0.6f), rgba(255, 181, 49), kEmberDeep, rgba(214, 128, 72), IM_COL32_WHITE,
+     rgba(240, 112, 8), IM_COL32_WHITE, rgba(255, 240, 90), kEmberDeep, kDsEdge, rgba(255, 255, 255, 0.16f), kEmberBand},
+    {PageTheme::Snow, rgba(38, 55, 77), rgba(88, 104, 126), rgba(214, 223, 232), rgba(10, 95, 226), rgba(236, 241, 247), rgba(172, 188, 207), rgba(10, 95, 226),
      rgba(10, 95, 226), rgba(10, 73, 207), rgba(255, 150, 0), IM_COL32_WHITE, rgba(172, 188, 207), rgba(10, 95, 226, 0.12f), rgba(236, 241, 247)}};
 
 // A frame of `t` pixels just inside lo, hi, with square corners.
@@ -60,15 +65,15 @@ void square_frame(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t, ImU32 col) {
     dl->AddRectFilled(ImVec2(lo.x, lo.y + t), ImVec2(lo.x + t, hi.y - t), col), dl->AddRectFilled(ImVec2(hi.x - t, lo.y + t), ImVec2(hi.x, hi.y - t), col);
 }
 float dot_px(float css) { return std::max(1.0f, std::floor(U(css) + 0.5f)); }
-bool orange_look() { return g_look && g_look->theme == PageTheme::Orange; }
+bool orange_look() { return g_look && g_look->theme == PageTheme::Flame; }
 
 // A panel over the ground: the DS's blue sheet, or a white card.
 void look_panel(ImDrawList* dl, ImVec2 lo, ImVec2 hi) {
     if (orange_look()) {
         const float a = dot_px(3), b = a + dot_px(3);
-        dl->AddRectFilled(ImVec2(lo.x - a, lo.y - a), ImVec2(hi.x + a, hi.y + a), rgba(16, 56, 64));
-        dl->AddRectFilled(lo, hi, kDsBlueLine);
-        dl->AddRectFilled(ImVec2(lo.x + b - a, lo.y + b - a), ImVec2(hi.x - b + a, hi.y - b + a), kDsBlue);
+        dl->AddRectFilled(ImVec2(lo.x - a, lo.y - a), ImVec2(hi.x + a, hi.y + a), kEmberList);
+        dl->AddRectFilled(lo, hi, kEmberLine);
+        dl->AddRectFilled(ImVec2(lo.x + b - a, lo.y + b - a), ImVec2(hi.x - b + a, hi.y - b + a), kEmber);
         return;
     }
     dl->AddRectFilled(ImVec2(lo.x, lo.y + U(4)), ImVec2(hi.x, hi.y + U(4)), kPaleShade, U(12));

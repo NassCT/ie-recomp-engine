@@ -153,7 +153,7 @@ int main() {
         m = re.search(r"void picture_rows\([^)]*\) \{(.*?)\n\}", self.ui, re.S)
         self.assertIsNotNone(m)
         body = m.group(1)
-        self.assertIn("smoothing_row(on_sdl_gpu(), gpu_draws_3d(), scale == 1);", body)
+        self.assertIn("edges_row(on_sdl_gpu(), gpu_draws_3d());", body)
 
     def test_r38_ui_wrap_widths_have_positive_floor(self) -> None:
         # Check ask_dialog and sidebar subtitle (previously unclamped) plus note/tip/opt/mods/achievements.

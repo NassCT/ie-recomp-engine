@@ -1368,9 +1368,11 @@ Your save is written now.	O seu save foi gravado agora.
 Close the game? Your last save could not be written: it will be lost.	Fechar o jogo? O último save não pôde ser gravado: ele será perdido.
 Go back to the title screen? Your last save could not be written: it will be lost.	Voltar à tela de título? O último save não pôde ser gravado: ele será perdido.
 Theme	
-The look of the game's menu, of its Players page and of this menu. DS original: the console's own screens. Orange: their colours and their letters on large pages. White: light pages with cards. The other screens stay the game's.	
-Orange	
-White	
+The look of the launcher, of this menu and of the modern menus.	
+Flame	
+Game menus	
+Modern menus	
+DS original: the console's own screens. Modern: the menu, Players and Items on large pages, in your theme. The other screens stay the DS's.	
 Time of day	
 Outdoors and in the matches, from 3D resolution ×2 on. Seen once this menu is closed.	
 Your PC's clock	
@@ -1379,5 +1381,32 @@ Night
 Weather	
 Snow	
 Rain	
+Marks on the pitch	
+The special techniques burn, freeze or tear the pitch for half a minute, from 3D resolution ×2 on. The match does not change.	
 Show the FPS	
 The pictures per second, in the top left corner while you play.	
+The train could not leave. Your game goes on here.	
+Who comes with you?	
+They play at the level of your team there, and go home when you take the train back.	
+All aboard!	
+Arriving at the station	
+Your game is being saved before the train leaves.	
+ is not in the mod	
+ is larger than 16 MiB	
+ is outside files/, data/, overlays/, hd/ and music/ (ignored)	
+Strong	
+Softens the jagged edges of the 3D; Strong does it best and asks the most of the graphics card.	
+Softens the jagged edges of the 3D.	
+Edge smoothing	
+Texture smoothing	Suavização de texturas
+Needs a 3D resolution above DS original.	
+Blends the pixels of the faces, shirts and grounds of the 3D instead of showing them.	
+HD textures	
+Leaves out the menus and icons of the screen that shows 3D while the graphics card draws it.	
+Draws the pictures and textures again with smooth outlines. They are guessed: small faces change.	
+Screen filter	Filtro de tela
+Not used while HD textures is on.	
+Pixels shows the DS's own, DS grid adds the lines of its screen.	
+Pixels	Pixels
+DS grid	
+The top and bottom screens trade places (F4 during the game).	As telas de cima e de baixo trocam de lugar (F4 durante o jogo).

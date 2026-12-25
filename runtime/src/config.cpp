@@ -92,6 +92,11 @@ interpolate_3d = false
 smooth_textures = false
 ; Open in full screen (the "fullscreen" shortcut switches).
 fullscreen = true
+; Image scaling: nearest (the DS's pixels) or lcd (with the DS screen's grid).
+filter = nearest
+; The game's pictures and textures drawn again with smooth outlines (menus, icons, faces, scenery).
+; Those outlines are guessed: small faces change. Better with resolution_3d above 2.
+hd_textures = false
 ; Smoothed edges of the 3D, on the finished image: off or smaa (the HUD and the texts do not
 ; change). Not with api = d3d11 or opengl.
 post_aa = off
@@ -132,15 +137,20 @@ text_font = ds
 ; Camera zoom in the towns: 60 to 100 percent. Less pulls the camera back and shows more of the
 ; place; 100 is the game's own view. Matches do not change.
 camera_zoom = 100
-; Theme: original (the DS's screens), orange (the game's own colours, letters and faces on one large
-; page) or white (a light page with cards). IE1 and IE2: the menu, the pause menu and "Players"; the other
-; screens stay the game's.
-theme = original
+; Theme of the launcher, of the pause menu and of the modern menus: night (dark blue), flame (orange,
+; with the game's letters) or snow (light).
+theme = night
+; The game's menus (IE1 and IE2): original (the DS's screens) or modern (the menu, "Players" and "Items"
+; on large pages, in the theme; the other screens stay the DS's).
+game_menus = original
 ; The hour and the weather of the outdoor places and of the matches, seen from resolution_3d 2 on; the graphics
 ; card then draws the 3D when it can, whatever renderer says. sky_time: game (as in the game), clock (your PC's), evening or night.
 sky_time = game
 ; game (as in the game), snow or rain.
 sky_weather = game
+; The special techniques mark the pitch: burnt grass, ice, torn turf, for half a minute. Only a picture: the match
+; does not change.
+ground_marks = false
 
 [audio]
 ; Volume from 0 to 100 (0 = no sound).
@@ -442,6 +452,11 @@ interpolate_3d = false
 smooth_textures = false
 ; Ouvrir en plein écran (le raccourci "fullscreen" bascule).
 fullscreen = true
+; Agrandissement de l'image : nearest (les pixels de la DS) ou lcd (avec la grille de l'écran DS).
+filter = nearest
+; Les images et les textures du jeu redessinées avec des contours lisses (menus, icônes, visages,
+; décor). Ces contours sont approximatifs : les petits visages changent. Mieux avec resolution_3d au-dessus de 2.
+hd_textures = false
 ; Contours de la 3D lissés, sur l'image finie : off (désactivé) ou smaa (le HUD et les textes ne
 ; changent pas). Pas avec api = d3d11 ou opengl.
 post_aa = off
@@ -484,16 +499,21 @@ text_font = ds
 ; Zoom de la caméra en ville : de 60 à 100 pour cent. Moins recule la caméra et montre plus du
 ; lieu ; 100 est la vue du jeu. Les matchs ne changent pas.
 camera_zoom = 100
-; Thème : original (les écrans de la DS), orange (les couleurs, les lettres et les visages du jeu sur
-; une seule grande page) ou white (une page claire avec des cartes). IE1 et IE2 : le menu, le menu Pause et
-; « Joueurs » ; les autres écrans restent ceux du jeu.
-theme = original
+; Thème du launcher, du menu Pause et des menus modernes : night (Nuit, bleu sombre), flame (Flamme, orange,
+; avec les lettres du jeu) ou snow (Neige, clair).
+theme = night
+; Les menus du jeu (IE1 et IE2) : original (les écrans de la DS) ou modern (le menu, « Joueurs » et « Objets »
+; sur de grandes pages, dans le thème ; les autres écrans restent ceux de la DS).
+game_menus = original
 ; L'heure et la météo des lieux en plein air et des matchs, visibles à partir de resolution_3d 2 ; la carte
 ; graphique dessine alors la 3D si elle le peut, quoi que dise renderer. sky_time : game (comme dans le jeu), clock (l'heure du PC), evening
 ; (soir) ou night (nuit).
 sky_time = game
 ; game (comme dans le jeu), snow (neige) ou rain (pluie).
 sky_weather = game
+; Les techniques spéciales marquent le terrain : herbe brûlée, glace, terre arrachée, pendant une demi-minute.
+; Seulement une image : le match ne change pas.
+ground_marks = false
 
 [audio]
 ; Volume de 0 à 100 (0 = sans son).
@@ -911,9 +931,17 @@ void migrate_display(Config& config) {
     // "modern"): both follow the start, the DS's letters. So does "traced", a choice taken away: the owner found that it
     // bends the game's letters.
     if (const std::string v = to_lower(font.value); v == "sharp" || v == "game_hd" || v == "traced") font.value = "ds";
-    // Taken out of the menus (the owner's choice, 2026-12-24): our own interface, redrawn pictures, the screen filters. The
+    // The theme was also the choice of the menus: "original" was the DS's, the two others ours.
+    Config::Entry &theme = config.entries["video.theme"], &menus = config.entries["video.game_menus"];
+    if (const std::string v = to_lower(theme.value); v == "orange" || v == "white") {
+        theme.value = v == "orange" ? "flame" : "snow";
+        if (menus.line == 0) menus.value = "modern", menus.line = theme.line;
+    } else if (v != "flame" && v != "snow") {
+        theme.value = "night";
+    }
+    // Taken out of the menus (the owner's choice, 2026-12-24): our own interface and the choice of the pause menu. The
     // code reads a missing entry as the DS's own, and NTR_INTERFACE still turns the interface on.
-    for (const char* gone : {"video.interface", "video.native_screens", "video.hd_textures", "video.filter", "video.upscaler", "ui.pause_menu"})
+    for (const char* gone : {"video.interface", "video.native_screens", "video.upscaler", "ui.pause_menu"})
         config.entries.erase(gone);
 }
 

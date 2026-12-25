@@ -37,6 +37,7 @@ cbuffer Params : register(b0, space2) {
     float4 folk;
     float4 on_snow;
     float4 air;
+    float4 marks[24];  // what the techniques left on the pitch, three each (ground_marks.h); how many: bits 8 on of sizes.w
 };
 
 static const uint kWDepth = 1, kMatch = 2, kField = 4, kGlows = 8;
@@ -219,6 +220,58 @@ float3 snowed(float3 c, float3 p, float3 n, bool lined, bool match_, inout float
     return lerp(c, white, cover);
 }
 
+// The grass and its lines, in the scene of a technique: not a player, a flame, the stands.
+bool on_pitch(float3 c, float3 p, float3 n, bool lined) {
+    if (n.y < 0.7 || abs(p.y - asfloat(work.Load(16))) > 0.6) return false;
+    return c.g > 1.08 * (max(c.r, c.b) + 0.01) || (lined && min(c.r, c.b) > 0.34);
+}
+// What the techniques left on the ground at `p`. `own`: the light it gives by itself, whatever the hour.
+float3 marked(float3 c, float3 p, inout float3 own, inout float lies) {
+    const uint count = min(sizes.w >> 8, 8u);
+    for (uint k = 0; k < count; k++) {
+        const float4 at = marks[k * 3], shape = marks[k * 3 + 1], age = marks[k * 3 + 2];  // place, way; length, width, kind, seed; strong, left, grown
+        const float2 o = p.xz - at.xy;
+        const float along = dot(o, at.zw), across_ = o.y * at.z - o.x * at.w;
+        const float far = length(float2(along - clamp(along, 0.0, shape.x), across_)) / (shape.y * age.z);
+        if (far > 1.7) continue;
+        const float rough = cloud(p.x * 0.55 + shape.w, p.z * 0.55), fine = cloud(p.x * 2.3 + shape.w, p.z * 2.3 + 50.0);
+        const float edge = far + (rough - 0.5) * 0.9 + (fine - 0.5) * 0.3, cover = (1.0 - step_up(0.6, 1.0, edge)) * age.y;
+        const float around_ = (1.0 - step_up(0.8, 1.35, edge)) * age.y, lum = luma(c), strong = age.x;
+        if (shape.z == 1.0) {  // burnt grass, embers, then flames that go up
+            c = lerp(c, c * float3(1.0, 0.7, 0.36), around_ * 0.75);
+            c = lerp(c, float3(0.10, 0.085, 0.07) * (0.5 + fine) + c * 0.2, cover * 0.86);
+            lies *= 1.0 - around_;
+            if (strong <= 0) continue;
+            const float vein = 1.0 - abs(cloud(p.x * 1.1 + shape.w, p.z * 1.1 + now.x * 0.004) * 2.0 - 1.0);
+            own += float3(1.0, 0.36, 0.06) * (step_up(0.8, 1.0, vein) * cover * strong * (0.75 + 0.25 * sin(now.x * 0.13 + rough * 20.0)));
+            const float tongue = cloud(p.x * 0.8 + shape.w, p.z * 0.42 + now.x * 0.11) * 0.75 + cloud(p.x * 1.9, p.z * 0.9 + now.x * 0.19) * 0.25;
+            const float flame = step_up(0.52, 0.74, tongue + (around_ - 1.0) * 0.35) * min(1.0, around_ * 2.0) * strong;
+            c *= 1.0 - flame * 0.9;
+            own += lerp(float3(0.92, 0.2, 0.02), float3(1.0, 0.82, 0.28), step_up(0.55, 0.95, flame)) * flame;
+        } else if (shape.z == 2.0) {  // ice: its cracks, its shine
+            const float crack = 1.0 - step_up(0.0, 0.07, abs(cloud(p.x * 0.7 + shape.w + 20.0, p.z * 0.7) - 0.5));
+            const float sheen = cloud((p.x + p.z) * 0.35 + shape.w, (p.x - p.z) * 0.12);
+            float3 ice = lerp(float3(0.42, 0.70, 0.92), float3(0.86, 0.96, 1.0), clamp(sheen * 1.3 - 0.25 + (lum - 0.45) * 0.8, 0.0, 1.0));
+            ice = lerp(ice, float3(0.95, 0.99, 1.0), crack * 0.8);
+            c = lerp(c, lerp(c, float3(0.88, 0.95, 1.0), 0.6), (around_ - cover) * 0.8 * step_up(0.45, 0.6, fine));  // frosted blades
+            c = lerp(c, ice, cover * 0.88);
+            const float spark = chance((uint(int(floor(p.x * 2.2))) * 73856093u) ^ (uint(int(floor(p.z * 2.2))) * 19349663u));
+            const float turn = max(0.0, sin(now.x * 0.09 + spark * 9000.0));
+            if (spark > 0.93) own += float3(0.8, 0.95, 1.0) * (turn * turn * cover * (0.25 + 0.75 * strong));
+            const float mist = cloud(p.x * 0.28 + now.x * 0.012, p.z * 0.28 - now.x * 0.008);
+            c = lerp(c, float3(0.9, 0.96, 1.0), around_ * strong * step_up(0.45, 0.8, mist) * 0.6);
+        } else {  // torn turf: earth in strips along the shot, dust that spreads
+            const float strip = cloud(along * 0.16 + shape.w, across_ * 1.3 + shape.w);
+            const float bare = step_up(0.32, 0.6, cover * (0.35 + strip * 0.9)) * age.y;
+            c = lerp(c, c * float3(0.78, 0.74, 0.6), around_ * 0.6);
+            c = lerp(c, float3(0.46, 0.31, 0.18) * (0.55 + fine * 0.8), bare * 0.85);
+            const float puff = step_up(0.4, 0.75, cloud(p.x * 0.5 - now.x * 0.02, p.z * 0.5 + now.x * 0.03) + (around_ - 0.6) * 0.3);
+            c = lerp(c, float3(0.80, 0.73, 0.58), puff * min(1.0, around_ * 1.5) * strong * 0.7);
+        }
+    }
+    return c;
+}
+
 float3 wet_field(float3 c, float3 p) {
     const float puddle = step_up(0.58, 0.64, cloud(p.x * 0.30 + 90.0, p.z * 0.30 + 17.0));
     const float ripple = cloud(p.x * 1.4 + now.x * 0.11, p.z * 1.4 - now.x * 0.07) + cloud(p.x * 1.4 - now.x * 0.09, p.z * 1.4 + now.x * 0.1) - 1.0;
@@ -350,12 +403,14 @@ float3 painted_field(float3 c, int x, int y, uint depth) {
     float lies = 0;
     if (look.z > 0) c = snowed(c, p, float3(0, 1, 0), true, true, lies);
     if (look.w > 0) c = wet_field(c, p);
+    float3 own = 0;
+    if ((sizes.w >> 8) != 0) c = marked(c, p, own, lies);
     const float2 d = (float2(x, y) / float2(size.xy) - 0.5) * 2.0;
-    return c * lerp(ground.xyz, on_snow.xyz, lies) * (1.0 + look.x * (0.34 - 0.42 * dot(d, d)));
+    return c * lerp(ground.xyz, on_snow.xyz, lies) * (1.0 + look.x * (0.34 - 0.42 * dot(d, d))) + own;
 }
 float3 painted(float3 c, int x, int y, uint drawn, bool glowing) {
     const float4 p = place_of(x, y, drawn & 0xFFFFFF);
-    const float3 light = lit(x, y);
+    const float3 light = lit(x, y), c0 = c;
     float3 o;
     if (is_sprite(drawn)) {
         o = c * folk.xyz + c * light * 0.9;
@@ -370,7 +425,9 @@ float3 painted(float3 c, int x, int y, uint drawn, bool glowing) {
         float lies = 0;
         if (!bare && look.z > 0) c = snowed(c, p.xyz, n.xyz, is(kMatch) && thin(x, y, p.w), is(kMatch), lies);
         if (!bare && look.w > 0) c = wet(c, p, n.xyz);
-        o = c * (glowing ? lerp(folk.xyz, 1.0, 0.5) : lerp(ground.xyz, on_snow.xyz, lies));
+        float3 fire = 0;
+        if (is(kMatch) && (sizes.w >> 8) != 0 && !bare && on_pitch(c0, p.xyz, n.xyz, thin(x, y, p.w))) c = marked(c, p.xyz, fire, lies);
+        o = c * (glowing ? lerp(folk.xyz, 1.0, 0.5) : lerp(ground.xyz, on_snow.xyz, lies)) + fire;
         if (is(kMatch)) o = lerp(o, far_away(c), max(step_up(300, 700, p.w), step_up(120, 200, p.w) * step_up(0.12, 0.3, blue)));
         o = o * (1.0 - min(1.0, luma(own) * 1.5)) + c * light + own;
     }

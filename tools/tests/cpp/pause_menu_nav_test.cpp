@@ -179,7 +179,7 @@ int main(int argc, char** argv) {
 
     // 4. LB -> Display page: a list opens with A on its choice, Down + A take the next one, B closes it alone.
     h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Display page (3D resolution)
-    for (int i = 0; i < 7; i++) h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // smoothing, pictures, FPS, font, zoom, display mode, Widescreen
+    for (int i = 0; i < 9; i++) h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // textures (no edges without a card), pictures, FPS, font, zoom, time, weather, display mode, Widescreen
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);          // the list, on Auto
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // 16:10
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);

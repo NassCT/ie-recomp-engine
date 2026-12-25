@@ -13,16 +13,23 @@ screens are put aside, not removed: `NTR_INTERFACE=native` shows them.
 | Original | `original` | the DS's own dialogues, menus and pages, in its pixels (or behind the lines of its screen); its text in the DS's letters or in a modern font |
 | New | `native` | our dialogue box, map card, menu, match display and the pages below |
 
-**Themes, since 2026-12-25** (owner; IE1 and IE2): Pause › Display › **Theme**, `[video] theme`. It dresses the game's menu,
-the **Players** and **Items** pages and the pause menu, over the DS's own other screens, and changes at once. `NTR_THEME` replaces the file's choice in a test.
+**Themes, since 2026-12-25** (owner; IE1 and IE2), Pause › Display, two settings that change at once:
+
+- **Theme**, `[video] theme`: the look of the pause menu and of our menus. The launcher writes its own choice there before it starts
+  the game and reads it back afterwards, so that there is only one.
+- **Game menus**, `[video] game_menus`: `original` (the start: the DS's own screens) or `modern`: the game's menu, the **Players** and
+  **Items** pages in the theme, over the DS's other screens. The pause menu has the theme either way.
+
+A file from before, with `original`, `orange` or `white`, is read as `night`, `flame` or `snow`, with modern menus for the last two.
+In a test, `NTR_THEME` replaces both: `original`, or a theme with the modern menus.
 
 | Theme | `theme` | What it shows |
 |---|---|---|
-| DS original | `original` | the start: nothing changes |
-| Orange | `orange` | the game's colours, letters (read from the cartridge, `game_font.h`) and faces on one large page: the team in two columns, the reserve beside it |
-| White | `white` | a light page: a card per player, the stats as a radar |
+| Night | `night` | the start: the launcher's dark blue; the pages of Snow in the dark |
+| Flame | `flame` | the DS menus' orange lines and letters (read from the cartridge, `game_font.h`) on embers, one large page: the team in two columns, the reserve beside it |
+| Snow | `snow` | a light page: a card per player, the stats as a radar |
 
-Both share the rules of the pages below (`team_rules.h`; only `TeamLayout`, the shape of the lists the arrows walk through,
+They share the rules of the pages below (`team_rules.h`; only `TeamLayout`, the shape of the lists the arrows walk through,
 differs) and are drawn on a sheet of 1280 × 720 put to the window's size (`runtime/ui/themes.h`, `themed_team.h`,
 `themed_menu.h`, `themed_items.h`). The pause menu keeps its pages and its rules: `runtime/ui/look.h` has the colours and the shapes its
 widgets take while it draws itself (`g_look`, set by `Dressed`); the high-contrast look, the online rooms and the phone's layout keep theirs. The page notes its theme each frame, so a quick save made in one opens in another.

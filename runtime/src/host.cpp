@@ -1692,12 +1692,13 @@ Interface interface_setting() {
     return native_pages_exist() && same_text(g_app.config.get("video", "interface"), "native") ? Interface::New : Interface::Original;
 }
 
-// [video] theme (Display page): the look of the pages that have one. The phone, the online game and a replay keep the
-// game's screens.
+// [video] theme and game_menus (Display page): the look of our menus, and whether the game shows them or the DS's own. The
+// phone, the online game and a replay keep the game's screens. The pause menu has the theme either way.
 PageTheme theme_setting() {
     if (!native_pages_exist() || interface_setting() == Interface::New || g_video.phone || online_rules()) return PageTheme::None;
+    if (!same_text(g_app.config.get("video", "game_menus"), "modern")) return PageTheme::None;
     const std::string v = g_app.config.get("video", "theme");
-    return same_text(v, "orange") ? PageTheme::Orange : same_text(v, "white") ? PageTheme::White : PageTheme::None;
+    return same_text(v, "flame") ? PageTheme::Flame : same_text(v, "snow") ? PageTheme::Snow : PageTheme::Night;
 }
 
 // [video] text_font: what the letters of the DS's screens are written in. Our own screens have their fonts.
@@ -8361,7 +8362,8 @@ void read_accessibility_settings() {
 
 SkyChoice sky_asked() {
     static const char* env = std::getenv("NTR_SKY");  // NTR_SKY=night+snow for tests
-    return sky_choice_of(env && *env ? env : g_app.config.get("video", "sky_time") + "+" + g_app.config.get("video", "sky_weather"));
+    return sky_choice_of(env && *env ? env : g_app.config.get("video", "sky_time") + "+" + g_app.config.get("video", "sky_weather") +
+                                          (sky_has_ground() && g_app.config.get_bool("video", "ground_marks") ? "+ground" : ""));
 }
 
 // Who draws the 3D. The hour and the weather are too much for most processors at the large sizes: with them the graphics
@@ -9107,6 +9109,7 @@ ui::SettingsOptions menu_options() {
         return card_save_unwritten();
     };
     opts.match_duels = match_ai_duels_supported();
+    opts.ground_marks = sky_has_ground();
     opts.match_difficulty = match_ai_supported() && !online_rules();  // off online: not shown there
     return opts;
 }
@@ -10797,7 +10800,11 @@ bool host_init() {
         config_load("", g_app.config);  // defaults only
     }
     // Replaces the settings file's choice; the menu then changes it as usual.
-    if (const char* env = std::getenv("NTR_THEME")) g_app.config.set("video", "theme", env);  // original, orange or white
+    if (const char* env = std::getenv("NTR_THEME")) {  // original: the DS's menus; night, flame or snow: ours
+        const bool ds = same_text(env, "original");
+        g_app.config.set("video", "game_menus", ds ? "original" : "modern");
+        if (!ds) g_app.config.set("video", "theme", env);
+    }
     if (const char* env = std::getenv("NTR_INTERFACE")) {
         g_app.config.set("video", "interface", same_text(env, "new") || same_text(env, "native") ? "native" : "original");
         const bool ds = same_text(env, "original");
@@ -11199,6 +11206,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
         log_sky();
     } else {
         button_play_replay(g_replay.now.act);
+        sky_frame(true);
     }
     tick_online();
     tick_online_boot();

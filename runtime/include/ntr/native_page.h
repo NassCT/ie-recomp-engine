@@ -16,7 +16,7 @@ struct TeamPlayer;
 void native_pages_install_hooks();
 void native_pages_enable(bool on);  // off until asked; a page that is open goes back to the DS screen
 // [video] theme, when native_pages_enable is off: the only pages drawn are those that have that look, the team's.
-enum class PageTheme : uint8_t { None, Orange, White };
+enum class PageTheme : uint8_t { None, Flame, Snow, Night };
 void native_pages_theme(PageTheme theme);
 bool native_pages_exist();          // whether this game has any
 

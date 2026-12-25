@@ -86,6 +86,7 @@ int main() {
             float after = 123;
         } given;
         s.describe(given.sky);
+        check(given.sky.params[Gpu3dScene::Sky::kParams - ground::kMost * 12 - 4 + 2] > 0.5f, "what falls is before the marks");
         const float* last = given.sky.params + Gpu3dScene::Sky::kParams - 4;
         check(given.after == 123 && last[2] > 0.5f && last[3] == 0 && given.sky.falling > 0 && !given.sky.tracks.empty(), "what the graphics card is given fits");
     }
@@ -93,6 +94,32 @@ int main() {
         Field f(0);
         draw(s, f, {.night = 1});
         check(green(f.color[kWide * (kHigh - 1)]) < 14, "the night darkens the grass");
+    }
+    // A mark keeps its place in the field while the view goes, even when the view is a frame ahead of the picture. The
+    // side of this field is 8000 / 6144 of half a screen to the left, so its view is that far from 0.
+    const auto burnt = [&](int scroll, float late) {
+        Field f(scroll);
+        const std::vector<uint16_t> before = f.color;
+        sky::Look look;
+        look.view_x = float(8000 - scroll) / 6144 * 128 / 1.75f + late, look.view_z = float(8000) / 6144 * 96 / 1.75f + late;
+        look.marks.count = 1;
+        ground::Mark& mark = look.marks.of[0];
+        mark.x = float(8000) / 6144 * 128 / 1.75f, mark.z = look.view_z - late, mark.width = 3.5f, mark.kind = 1, mark.left = 1;
+        draw(s, f, look);
+        double x = 0, y = 0;
+        int n = 0;
+        for (int k = 0; k < kWide * kHigh; k++)
+            if (green(f.color[size_t(k)]) < green(before[size_t(k)]) - 6) x += k % kWide, y += k / kWide, n++;
+        check(n > 40 && n < 1500, "the burnt grass is as large as it should be");
+        return std::pair{x / n - kWide / 2, y / n - kHigh / 2};
+    };
+    {
+        const auto [x, y] = burnt(0, 0);
+        check(std::abs(x) < 4 && std::abs(y) < 4, "the burnt grass is at its place");
+        const auto [x2, y2] = burnt(240, 0);  // 5 dots of the DS
+        check(std::abs(x2 - x - 10) < 2 && std::abs(y2 - y) < 2, "it goes with the field");
+        const auto [x3, y3] = burnt(240, 3);
+        check(std::abs(x3 - x2) < 0.01 && std::abs(y3 - y2) < 0.01, "a view a frame ahead does not move it");
     }
     {
         Field f(0);

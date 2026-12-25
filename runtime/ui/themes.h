@@ -1,5 +1,5 @@
-// The two looks of [video] theme, for the pages that have them (themed_team.h, themed_menu.h): "orange", the DS game's own
-// colours and letters on one large page, and "white", a light page with cards. Both are laid out on a sheet of 1280 x 720
+// The looks of [video] theme, for the pages that have them (themed_team.h, themed_menu.h, themed_items.h): "flame", the DS
+// game's orange lines and letters on one large page, "snow", a light page with cards, and "night", those cards in the dark. Both are laid out on a sheet of 1280 x 720
 // that fills the window's height or width; the ground goes on around it. Included by ui.cpp only, after team_page.h.
 
 namespace {
@@ -10,17 +10,28 @@ struct Look {
     ImU32 row, cell, line, chosen, chosen_edge;
     ImU32 ink, on_ink, title, soft, off;      // words: on a row, on the chosen one, above, quieter, of what cannot be done
     ImU32 more, less, fp, tp;
+    // Of the pages with cards (Snow, Night), whose cards are in `border` and their shadow in `edge`:
+    ImU32 card_end, card_lit, tile, track, accent, reserve, mesh, fog, gold;  // a line's right end, under the mouse; a box in a card, behind a gauge, a sign or a heading, the reserve, the stats' web, over what cannot be chosen, a legend
 };
-constexpr Look kOrangeLook = {
-    rgba(16, 24, 32, 0.55f), rgba(16, 56, 64), rgba(24, 24, 24), rgba(231, 231, 231),
+constexpr Look kFlameLook = {
+    rgba(16, 24, 32, 0.55f), kEmberList, rgba(24, 24, 24), rgba(231, 231, 231),
     rgba(222, 82, 0), rgba(198, 66, 0), rgba(107, 49, 8), rgba(255, 140, 28), IM_COL32_WHITE,
-    IM_COL32_WHITE, IM_COL32_WHITE, rgba(247, 165, 16), rgba(181, 240, 255), rgba(150, 118, 96),
+    IM_COL32_WHITE, IM_COL32_WHITE, rgba(247, 165, 16), kEmberSoft, rgba(168, 124, 100),
     rgba(140, 247, 107), rgba(255, 150, 130), rgba(255, 181, 49), rgba(140, 247, 107)};
-constexpr Look kWhiteLook = {
+constexpr Look kSnowLook = {
     rgba(23, 35, 58, 0.45f), rgba(246, 249, 252), rgba(255, 255, 255), rgba(142, 165, 191),
     rgba(227, 233, 240), rgba(210, 219, 229), rgba(195, 207, 220), rgba(10, 95, 226), rgba(27, 224, 160),
     rgba(38, 55, 77), IM_COL32_WHITE, rgba(21, 55, 107), rgba(70, 86, 108), rgba(150, 163, 178),
-    rgba(24, 140, 62), rgba(204, 48, 40), rgba(200, 98, 0), rgba(38, 138, 52)};
+    rgba(24, 140, 62), rgba(204, 48, 40), rgba(200, 98, 0), rgba(38, 138, 52),
+    rgba(241, 244, 248), rgba(210, 226, 246), rgba(238, 243, 248), rgba(214, 223, 233), rgba(10, 95, 226), rgba(91, 63, 176), rgba(169, 186, 203),
+    rgba(226, 234, 242, 0.6f), rgba(168, 104, 0)};
+constexpr Look kNightLook = {
+    rgba(2, 6, 18, 0.6f), rgba(10, 24, 62), rgba(17, 36, 88), rgba(3, 8, 24),
+    rgba(24, 46, 100), rgba(30, 54, 114), rgba(52, 88, 160), rgba(31, 95, 232), rgba(255, 211, 77),
+    rgba(234, 241, 255), IM_COL32_WHITE, IM_COL32_WHITE, rgba(159, 180, 220), rgba(104, 122, 166),
+    rgba(110, 230, 160), rgba(255, 140, 130), rgba(255, 174, 46), rgba(110, 230, 140),
+    rgba(11, 25, 64), rgba(30, 72, 160), rgba(11, 25, 66), rgba(6, 14, 40), rgba(88, 184, 255), rgba(190, 168, 255), rgba(66, 98, 164),
+    rgba(6, 13, 36, 0.62f), rgba(255, 211, 77)};
 
 constexpr ImU32 kCard[5][2] = {{rgba(157, 177, 199), rgba(130, 151, 176)}, {rgba(79, 178, 245), rgba(28, 108, 196)}, {rgba(111, 203, 82), rgba(44, 138, 53)},
                                {rgba(255, 106, 80), rgba(196, 43, 34)}, {rgba(243, 169, 60), rgba(199, 115, 18)}};  // none, wind, wood, fire, earth
@@ -30,6 +41,7 @@ struct Big {
     Config& config;
     ImDrawList* const dl = ImGui::GetBackgroundDrawList();
     const ImVec2 size = ImGui::GetIO().DisplaySize;
+    const PageTheme theme;
     const bool orange;
     const Look& look;
     const float s = std::min(size.x / 1280, size.y / 720), ox = std::floor((size.x - 1280 * s) / 2), oy = std::floor((size.y - 720 * s) / 2);
@@ -38,7 +50,7 @@ struct Big {
     const Family family = family_of(connected_pad());
     float right = 1246;  // where the next key of the last line ends
 
-    Big(Config& c, const PageMouse& mouse, PageTheme theme) : config(c), orange(theme == PageTheme::Orange), look(orange ? kOrangeLook : kWhiteLook) {
+    Big(Config& c, const PageMouse& mouse, PageTheme theme) : config(c), theme(theme), orange(theme == PageTheme::Flame), look(orange ? kFlameLook : theme == PageTheme::Night ? kNightLook : kSnowLook) {
         if (!g_session.config) g_session.config = &config;
         g_kit.mouse = mouse;
         g_kit.clicked = -1;
@@ -143,13 +155,13 @@ struct Big {
         const float css = 24, kw = key(button, 0, 0, 0, false), lw = wide(css, label, Say::Bold), w = 14 + (kw ? kw + 8 : 0) + lw + 16, h = 50, y = orange ? 636 : 650;
         const float x = right - w;
         const bool hover = on && zone(x, y, w, h, area);
-        const ImU32 ink = orange ? on ? IM_COL32_WHITE : rgba(130, 130, 130) : on ? rgba(51, 69, 92) : look.off;
+        const ImU32 ink = orange ? on ? IM_COL32_WHITE : rgba(130, 130, 130) : on ? look.ink : look.off;
         if (orange) {
             box(x - 4, y - 4, w + 8, h + 8, rgba(24, 24, 24), 17);
             box(x, y, w, h, hover ? rgba(88, 88, 88) : rgba(57, 57, 57), 14);
             frame(x, y, w, h, 4, on ? rgba(231, 231, 231) : rgba(120, 120, 120), 14);
         } else if (hover) {
-            box(x, y + 3, w, h - 6, rgba(255, 255, 255, 0.8f), 8);
+            box(x, y + 3, w, h - 6, look.border, 8);
         }
         key(button, x + 14, y + h / 2, ink);
         say(x + 14 + (kw ? kw + 8 : 0), y + h / 2, css, ink, label, lw + 1, 0, Say::Bold);
@@ -158,7 +170,7 @@ struct Big {
 
     // The ground and the title's bar. `sign`: the white look's icon.
     void ground(const char* title, const char* sign) const {
-        theme_page(dl, size, orange, s, ox, oy);
+        theme_page(dl, size, theme, s, ox, oy);
         if (orange) {
             say(30, 29, 36, look.title, title, 700);
             return;
@@ -175,7 +187,7 @@ struct Big {
             box(x, y, w, h, look.panel);
         } else {
             box(x, y + 5, w, h, look.edge, 12);
-            box(x, y, w, h, look.panel, 12), frame(x, y, w, h, 2, rgba(195, 207, 220), 12);
+            box(x, y, w, h, look.panel, 12), frame(x, y, w, h, 2, look.line, 12);
         }
     }
     // A line that can be chosen.
@@ -187,8 +199,8 @@ struct Big {
         } else if (chosen) {
             leaning(x, y, w, h, 9, rgba(10, 108, 240), rgba(10, 79, 214));
         } else {
-            const ImU32 to = hover ? rgba(210, 226, 246) : rgba(241, 244, 248);
-            leaning(x, y, w, h, 9, on ? IM_COL32_WHITE : rgba(228, 233, 239), on ? to : rgba(220, 226, 233));
+            const ImU32 to = hover ? look.card_lit : look.card_end;
+            leaning(x, y, w, h, 9, on ? look.border : look.tile, on ? to : look.tile);
         }
     }
     ImU32 row_ink(bool chosen, bool on) const { return !on ? look.off : chosen ? look.on_ink : look.ink; }

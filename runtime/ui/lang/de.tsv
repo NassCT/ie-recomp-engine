@@ -1283,15 +1283,6 @@ Game font	Schrift des Spiels
 Choose where to send the ball	Wähle, wohin der Ball geht
 Original: the game's own letters, pixel for pixel as on the DS. Modern: another font, not the game's, sharp at your screen's resolution.	Original: die Buchstaben des Spiels, Pixel für Pixel wie auf dem DS. Modern: eine andere Schrift, nicht die des Spiels, scharf in der Auflösung deines Bildschirms.
 Modern	Modern
-Edges	Kanten
-Edges, stronger	Kanten, stärker
-Textures	Texturen
-Edges and textures	Kanten und Texturen
-Edges, stronger, and textures	Kanten, stärker, und Texturen
-Edges softens the jagged outlines, Textures the pixels of the faces, shirts and grounds.	Kanten glättet die treppigen Umrisse, Texturen die Pixel von Gesichtern, Trikots und Böden.
-The edges need Direct3D 12 or Vulkan (Renderer, below).	Die Kanten brauchen Direct3D 12 oder Vulkan (Renderer, weiter unten).
-The textures need a 3D resolution above DS original.	Die Texturen brauchen eine 3D-Auflösung über DS-Original.
-3D smoothing	3D-Glättung
 Pictures per second	Bilder pro Sekunde
 Smooth	Flüssig
 30 at most	Höchstens 30
@@ -1323,9 +1314,11 @@ Your save is written now.	Dein Spielstand ist jetzt geschrieben.
 Close the game? Your last save could not be written: it will be lost.	Spiel schließen? Dein letzter Spielstand konnte nicht geschrieben werden: Er geht verloren.
 Go back to the title screen? Your last save could not be written: it will be lost.	Zum Titelbildschirm zurück? Dein letzter Spielstand konnte nicht geschrieben werden: Er geht verloren.
 Theme	Design
-The look of the game's menu, of its Players page and of this menu. DS original: the console's own screens. Orange: their colours and their letters on large pages. White: light pages with cards. The other screens stay the game's.	Das Aussehen des Spielmenüs, der Seite Spieler und dieses Menüs. Original-DS: die Bildschirme der Konsole. Orange: ihre Farben und Buchstaben auf großen Seiten. Weiß: helle Seiten mit Karten. Die anderen Bildschirme bleiben die des Spiels.
-Orange	Orange
-White	Weiß
+The look of the launcher, of this menu and of the modern menus.	Das Aussehen des Launchers, dieses Menüs und der modernen Menüs.
+Flame	Flamme
+Game menus	Spielmenüs
+Modern menus	Modern
+DS original: the console's own screens. Modern: the menu, Players and Items on large pages, in your theme. The other screens stay the DS's.	Original-DS: die Bildschirme der Konsole. Modern: das Menü, Spieler und Items auf großen Seiten, in deinem Design. Die anderen Bildschirme bleiben die des DS.
  is not in the mod	 ist nicht in der Mod
  is larger than 16 MiB	 ist größer als 16 MiB
  is outside files/, data/, overlays/, hd/ and music/ (ignored)	 liegt außerhalb von files/, data/, overlays/, hd/ und music/ (ignoriert)
@@ -1337,5 +1330,23 @@ Night	Nacht
 Weather	Wetter
 Snow	Schnee
 Rain	Regen
+Marks on the pitch	Spuren auf dem Spielfeld
+The special techniques burn, freeze or tear the pitch for half a minute, from 3D resolution ×2 on. The match does not change.	Die Spezialtechniken verbrennen, vereisen oder zerreißen das Spielfeld eine halbe Minute lang, ab 3D-Auflösung ×2. Am Spiel ändert sich nichts.
 Show the FPS	FPS anzeigen
 The pictures per second, in the top left corner while you play.	Die Bilder pro Sekunde, oben links in der Ecke, während du spielst.
+Strong	Stark
+Softens the jagged edges of the 3D; Strong does it best and asks the most of the graphics card.	Glättet die stufigen Kanten des 3D; Stark macht es am besten und fordert die Grafikkarte am meisten.
+Softens the jagged edges of the 3D.	Glättet die stufigen Kanten des 3D.
+Edge smoothing	Kantenglättung
+Texture smoothing	Texturfilterung
+Needs a 3D resolution above DS original.	Erfordert eine 3D-Auflösung über Original-DS.
+Blends the pixels of the faces, shirts and grounds of the 3D instead of showing them.	Lässt die Pixel der Gesichter, Trikots und Böden im 3D ineinander übergehen, statt sie zu zeigen.
+HD textures	HD-Texturen
+Leaves out the menus and icons of the screen that shows 3D while the graphics card draws it.	Lässt die Menüs und Symbole des Bildschirms mit 3D aus, solange die Grafikkarte es zeichnet.
+Draws the pictures and textures again with smooth outlines. They are guessed: small faces change.	Zeichnet Bilder und Texturen mit glatten Umrissen neu. Sie sind geraten: Kleine Gesichter ändern sich.
+Screen filter	Bildschirmfilter
+Not used while HD textures is on.	Ohne Wirkung, solange HD-Texturen an ist.
+Pixels shows the DS's own, DS grid adds the lines of its screen.	Pixel zeigt die des DS, DS-Raster fügt die Linien seines Bildschirms hinzu.
+Pixels	Pixel
+DS grid	DS-Raster
+The top and bottom screens trade places (F4 during the game).	Oberer und unterer Bildschirm tauschen die Plätze (F4 während des Spiels).

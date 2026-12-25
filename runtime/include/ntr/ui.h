@@ -141,6 +141,7 @@ struct SettingsOptions {
     bool photo_available = false;
     std::string replay_unavailable;
     std::function<bool()> save_refused;  // is the last save still missing from the file (the disk refused it)?
+    bool ground_marks = false;  // the techniques can mark the pitch (not on the Japanese cartridges)
     bool match_duels = false;  // on Hard and Expert the rivals choose their duels too (not IE1 Japan)
     // The cartridge's own settings (ntr/game_settings.h), on the General page; a change is told, and shown at once.
     GameSettings game_settings;

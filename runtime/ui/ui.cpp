@@ -183,7 +183,7 @@ struct PauseLook;                      // look.h
 const PauseLook* g_look = nullptr;     // the pause menu's theme while it draws itself; nullptr: the launcher's looks
 bool g_look_letters = false;           // its names are in the game's own letters
 
-// The game's letters ([video] theme = orange), whatever the size: whole dots.
+// The game's letters ([video] theme = flame), whatever the size: whole dots.
 const GameFont* (*g_game_font)(GameFace face) = nullptr;
 // Calls `each` for every letter, nullptr for a space. False when the font has not all of them.
 template <class Each>
@@ -1915,41 +1915,45 @@ constexpr int kMax3dScale = 8;  // what the menu and the launcher offer, in ever
 // drawn by the graphics card need (host.cpp, shader_code).
 bool on_sdl_gpu() { return g_session.options.active_renderer.rfind("SDL_GPU", 0) == 0; }
 
-// The smoothing of the 3D: one list over three settings. The edges are SMAA, on the finished picture ([video] post_aa),
-// or, stronger, the 3D drawn finer than shown, then averaged ([video] supersampling), which only the graphics card does.
-// The textures are blended by the 3D itself ([video] smooth_textures), once it is larger than the DS's own.
-void smoothing_row(bool on_gpu, bool gpu_3d, bool ds_3d) {
-    struct Way {
-        int edges;  // 0 none, 1 smaa, 2 supersampling
-        bool textures;
-        const char* name;
-    };
-    const Way all[] = {{0, false, L("Off")},
-                       {1, false, L("Edges")},
-                       {2, false, L("Edges, stronger")},
-                       {0, true, L("Textures")},
-                       {1, true, L("Edges and textures")},
-                       {2, true, L("Edges, stronger, and textures")}};
-    const int edges = gpu_3d && !same(get("video", "supersampling"), "off") ? 2 : on_gpu && same(get("video", "post_aa"), "smaa") ? 1 : 0;
-    const bool textures = !ds_3d && get_bool("video", "smooth_textures");
-    std::vector<Way> ways;
-    std::vector<std::string> labels;
-    int now = 0;
-    for (const Way& w : all) {
-        if ((w.edges && !on_gpu) || (w.edges == 2 && !gpu_3d) || (w.textures && ds_3d)) continue;
-        if (w.edges == edges && w.textures == textures) now = int(ways.size());
-        ways.push_back(w);
-        labels.push_back(w.name);
-    }
-    std::string desc = L("Edges softens the jagged outlines, Textures the pixels of the faces, shirts and grounds.");
-    if (!on_gpu) desc += std::string(" ") + L("The edges need Direct3D 12 or Vulkan (Renderer, below).");
-    if (ds_3d) desc += std::string(" ") + L("The textures need a 3D resolution above DS original.");
-    const int pressed = list_row(L("3D smoothing"), desc.c_str(), "smoothing", labels, now);
-    if (pressed < 0) return;
-    const Way& w = ways[size_t(pressed)];
-    if (gpu_3d) store("video", "supersampling", w.edges == 2 ? "2" : "off");
-    if (on_gpu) store("video", "post_aa", w.edges == 1 ? "smaa" : "off");
-    if (!ds_3d) store("video", "smooth_textures", w.textures ? "true" : "false");
+// Edge smoothing: one list over two settings. SMAA works on the finished picture ([video] post_aa); Strong is the 3D
+// drawn finer than shown, then averaged ([video] supersampling), which only the graphics card does. A supersampling
+// of 3 or 4 set by hand in the file counts as Strong.
+void edges_row(bool on_gpu, bool gpu_3d) {
+    const bool strong = gpu_3d && !same(get("video", "supersampling"), "off");
+    const bool smaa = on_gpu && same(get("video", "post_aa"), "smaa");
+    std::vector<std::string> labels = {L("Off"), "SMAA"};
+    if (gpu_3d) labels.push_back(L("Strong"));
+    const char* desc = !on_gpu  ? L("Needs Direct3D 12 or Vulkan: choose one in Renderer, then start the game again.")
+                       : gpu_3d ? L("Softens the jagged edges of the 3D; Strong does it best and asks the most of the graphics card.")
+                                : L("Softens the jagged edges of the 3D.");
+    const int now = strong ? 2 : smaa ? 1 : 0;
+    const int pressed = list_row(L("Edge smoothing"), desc, "edges", labels, now, !on_gpu);
+    if (pressed < 0 || pressed == now) return;
+    if (gpu_3d) store("video", "supersampling", pressed == 2 ? "2" : "off");
+    store("video", "post_aa", pressed == 1 ? "smaa" : "off");
+}
+
+// It works on the enlarged 3D: at the DS's own size it does nothing.
+void textures_row(bool ds_3d) {
+    toggle_row(L("Texture smoothing"),
+               ds_3d ? L("Needs a 3D resolution above DS original.")
+                     : L("Blends the pixels of the faces, shirts and grounds of the 3D instead of showing them."),
+               "video", "smooth_textures", ds_3d);
+}
+
+// The pictures drawn again, and what the screen adds to them.
+void redrawn_rows(bool cannot_all) {
+    const bool was = get_bool("video", "hd_textures");
+    toggle_row(L("HD textures"),
+               was && cannot_all ? L("Leaves out the menus and icons of the screen that shows 3D while the graphics card draws it.")
+                                 : L("Draws the pictures and textures again with smooth outlines. They are guessed: small faces change."),
+               "video", "hd_textures");
+    const bool hd = get_bool("video", "hd_textures");
+    // They are drawn with the 3D: at twice the DS's size there is no room for smooth outlines.
+    if (!was && hd && !same(get("video", "resolution_3d"), "auto") && g_session.config->get_int("video", "resolution_3d", 1, 10) <= 2)
+        store("video", "resolution_3d", "auto");
+    choice_row(L("Screen filter"), hd ? L("Not used while HD textures is on.") : L("Pixels shows the DS's own, DS grid adds the lines of its screen."),
+               "video", "filter", {"nearest", "lcd"}, {L("Pixels"), L("DS grid")}, hd, 0);
 }
 
 // How many pictures a second: one list over [video] interpolate_3d (pictures between those of the 3D, which it only
@@ -1982,11 +1986,13 @@ void font_row() {
     if (was_ds && !same(get("video", "text_font"), "ds") && config_3d_scale(*g_session.config, kMax3dScale) == 1) store("video", "resolution_3d", "auto");
 }
 
-// [video] theme: the look of the menus. The phone's layout keeps the game's screens.
-void theme_row() {
+// [video] theme and game_menus: the look of our menus, and where they show. The phone's layout keeps the game's screens.
+void theme_rows() {
     if (!g_session.options.themes || same(get("video", "layout"), "phone")) return;
-    choice_row(L("Theme"), L("The look of the game's menu, of its Players page and of this menu. DS original: the console's own screens. Orange: their colours and their letters on large pages. White: light pages with cards. The other screens stay the game's."),
-               "video", "theme", {"original", "orange", "white"}, {L("DS original"), L("Orange"), L("White")}, false, 0);
+    choice_row(L("Theme"), L("The look of the launcher, of this menu and of the modern menus."),
+               "video", "theme", {"night", "flame", "snow"}, {L("Night"), L("Flame"), L("Snow")}, false, 0);
+    choice_row(L("Game menus"), L("DS original: the console's own screens. Modern: the menu, Players and Items on large pages, in your theme. The other screens stay the DS's."),
+               "video", "game_menus", {"original", "modern"}, {L("DS original"), L("Modern menus")}, false, 0);
 }
 
 // The 3D drawn by the graphics card (docs/graphics/NATIVE-3D.md): asked for, and possible.
@@ -1997,7 +2003,7 @@ bool gpu_draws_3d() {
 // What changes the picture itself, beside its preview (preview_panel).
 void picture_rows() {
     section(L("PICTURE"), true);
-    theme_row();
+    theme_rows();
     // The same sizes in every game, and the one in use (5 and 7 only come from the file).
     const int auto_3d = g_session.options.auto_3d_scale ? g_session.options.auto_3d_scale() : 0;
     const int scale = config_3d_scale(*g_session.config, kMax3dScale);
@@ -2012,7 +2018,8 @@ void picture_rows() {
     choice_row(L("3D resolution"),
                L("How sharp the 3D is. A larger size asks more of your PC; Auto takes the largest one it keeps at full speed."),
                "video", "resolution_3d", sizes, names);
-    smoothing_row(on_sdl_gpu(), gpu_draws_3d(), scale == 1);
+    edges_row(on_sdl_gpu(), gpu_draws_3d());
+    textures_row(scale == 1);
     frame_rate_row(scale);
     show_fps_row();
     font_row();
@@ -2025,6 +2032,9 @@ void picture_rows() {
                "video", "sky_time", {"game", "clock", "evening", "night"}, {L("As in the game"), L("Your PC's clock"), L("Evening"), L("Night")});
     choice_row(L("Weather"), L("Outdoors and in the matches, from 3D resolution ×2 on. Seen once this menu is closed."),
                "video", "sky_weather", {"game", "snow", "rain"}, {L("As in the game"), L("Snow"), L("Rain")});
+    if (g_session.options.ground_marks)
+        toggle_row(L("Marks on the pitch"), L("The special techniques burn, freeze or tear the pitch for half a minute, from 3D resolution ×2 on. The match does not change."),
+                   "video", "ground_marks");
 }
 
 // Which screens, where and how large.
@@ -2092,6 +2102,9 @@ void screens_rows() {
                    "video", "layout", {"stacked", "side-by-side", "single", "hybrid"},
                    {L("Stacked (DS)"), L("Side by side"), L("Single screen"), L("Hybrid")});
     }
+    toggle_row(L("Swap the screens"),
+               L("The top and bottom screens trade places (F4 during the game)."),
+               "video", "swap_screens");
     if (second_win) {
         toggle_row(L("Pixel-perfect scaling"),
                    L("Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest."), "video",
@@ -2113,6 +2126,7 @@ void screens_rows() {
 // What most players never need.
 void advanced_rows(PauseAction& action) {
     section(L("ADVANCED"));
+    redrawn_rows(gpu_draws_3d());
 #ifndef __ANDROID__
     choice_row(L("Vsync"),
                L("Shows each frame in step with the screen, so the picture neither judders nor tears while it scrolls. Auto turns it on for 60 Hz screens, where the game then follows the screen's pace."),
@@ -3309,7 +3323,7 @@ int g_test_ask = 0;  // 1 load, 2 delete
 void states_page(const std::vector<StateSlot>& slots, const std::string& state_mods, PauseAction& action, int& slot) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 origin = ImGui::GetCursorScreenPos();
-    const ImU32 empty[2] = {!g_look ? rgba(27, 47, 94) : orange_look() ? kDsNavy : rgba(206, 217, 230), !g_look ? rgba(13, 24, 56) : orange_look() ? rgba(16, 22, 62) : rgba(186, 200, 217)};
+    const ImU32 empty[2] = {!g_look ? rgba(27, 47, 94) : orange_look() ? kEmberDeep : rgba(206, 217, 230), !g_look ? rgba(13, 24, 56) : orange_look() ? kEmberList : rgba(186, 200, 217)};
     const float width = ImGui::GetContentRegionAvail().x;
     const int columns = width < U(520) ? 2 : 3;
     const float gap = U(14), card_w = (width - gap * float(columns - 1)) / float(columns);
@@ -3589,7 +3603,7 @@ PageHead page_head(const SettingsOptions& options) {
 // The launcher's backdrop over the dimmed game: darker on the left and at the bottom, with
 // faint speed lines.
 void backdrop(ImDrawList* dl, ImVec2 origin, ImVec2 size) {
-    if (g_look) return theme_page(dl, size, orange_look(), g_u, 0, 0);
+    if (g_look) return theme_page(dl, size, g_look->theme, g_u, 0, 0);
     // The frame: dark glass, darker on the left behind the side menu, with faint speed lines,
     // a thin edge and the launcher's cyan-to-blue strip on top.
     const ImVec2 end(origin.x + size.x, origin.y + size.y);
@@ -4104,11 +4118,11 @@ struct Dressed {
         ImGui::GetStyle().Colors[ImGuiCol_ScrollbarGrab] = ImGui::ColorConvertU32ToFloat4(on);
     }
 };
-// [video] theme, the same as the game's pages. High contrast keeps its own colours, and online stays green.
+// [video] theme, whichever menus the game shows. Night is this menu's own look. High contrast keeps its own colours, and online stays green.
 const PauseLook* pause_look(const Config& config, const SettingsOptions& options) {
     if (!options.themes || options.online || g_high_contrast || same(config.get("video", "layout"), "phone")) return nullptr;
     const std::string theme = config.get("video", "theme");
-    return same(theme, "orange") ? &kPauseLooks[0] : same(theme, "white") ? &kPauseLooks[1] : nullptr;
+    return same(theme, "flame") ? &kPauseLooks[0] : same(theme, "snow") ? &kPauseLooks[1] : nullptr;
 }
 
 PauseAction pause_menu(Config& config, const std::string& path, const SettingsOptions& options, const std::vector<StateSlot>& slots,

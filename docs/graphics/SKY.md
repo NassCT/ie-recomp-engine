@@ -6,8 +6,9 @@ Evening, night, snow and rain, in the outdoor places and in the matches of IE1 a
 |---|---|
 | `sky_time` | `game` (as in the game), `clock` (the PC's: evening from 17:30, night from 20:00 to 6:00, dawn until 8:00), `evening`, `night` |
 | `sky_weather` | `game`, `snow`, `rain` |
+| `ground_marks` | `true`, `false`: what the techniques leave on the pitch (below) |
 
-`NTR_SKY=night+snow` takes their place, for tests (`clock`, `evening`, `night`, `snow`, `rain`).
+`NTR_SKY=night+snow` takes their place, for tests (`clock`, `evening`, `night`, `snow`, `rain`, `ground`).
 
 It needs `resolution_3d` 2 or more, and the graphics card then draws the 3D when it can, even when `renderer = software` (`renderer_asked` in `host.cpp`; not on Android; `NTR_RENDERER=software` still wins). When it cannot, or does not keep up, the processor does it, much more slowly. The log has a `[sky]` line each time the hour, the weather, whether this place has them, the size or who draws the 3D changes. The game knows nothing of it: nothing is written in its memory, and what it can read back (the picture at native size, a display capture) is the DS's.
 
@@ -17,6 +18,20 @@ It needs `resolution_3d` 2 or more, and the graphics card then draws the 3D when
 - **In a match seen from above**: snow on the grass, with the lines in red as is done on a snowy pitch; footprints, and a trail behind the ball. In the rain, puddles and rings where the drops land.
 - **In the duels and techniques**: the same as in a town, without the lamps; the sky gets darker at night.
 - **Indoors**, in the labyrinths, in the menus: nothing.
+
+## The ground
+
+With `ground_marks` (Pause › Display › Marks on the pitch), in the matches of the European IE1 and IE2:
+
+- **Fire** burns the grass: flames, then embers and black grass. **Ice** freezes it. **A strong shot** (power 70 or more), and the blocks that shake the ground, tear the turf. The techniques of fire and ice do both. Shots, dribbles, blocks and saves count.
+- It is seen in the scene of the technique, then on the field where the ball was, with a trail behind a shot as far as it goes in a straight line. Three seconds at full strength, then a trace that fades for half a minute of play: it waits while the match does. Eight marks at most, the oldest goes first.
+- Snow melts or is swept under fire and strong shots. The rain and the night go over all of it, but the flames shine at night.
+
+Only what is drawn changes: the match does not know.
+
+`ground_marks.h` has the rules: which technique does what, by the number of its scene (`command.dat`, 0x18: the element a player reads in the menus says little about what is seen, « Tir glacial » is of wood), and the life of the marks. `sky.cpp` reads the match: the number of the scene being played (the events' manager, +0x1898 in IE1, +0x189C in IE2), the ball, the camera. `Sky::place_marks` puts the marks under the picture, by the sides of the field and not by the camera, which can be a frame ahead. `marked` in `sky.h` and in `sky.comp.hlsl` draws them.
+
+A mod's own technique is not known unless its scene is in the lists (« Tornade de givre » is).
 
 ## How
 
@@ -34,6 +49,8 @@ Footprints are a grid of 1024 x 1024 squares that starts over (`Tracks`). A char
 
 ## Limits
 
+- With `ground_marks`, the smoothed 3D keeps to the size the hour and the weather allow (8 million pixels) for the whole match, so that its look does not change when a technique comes.
+- The marks on the pitch are not in the savestates: after a load or a rewind they are gone. The Japanese cartridges do not have them.
 - When a technique shakes the ground (« Pluie de météores »), the far end of the pitch can stay green for a fraction of a second.
 - While fast forward is held, the pictures shown are drawn at ×2 with the effect (without it: at the DS's size), the others at the DS's size. A picture drawn again after a savestate or a rewind has none either, until the next frame.
 - A savestate also keeps the enlarged picture of its moment, effect included: loaded with the effect off, it can be seen for a frame.

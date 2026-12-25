@@ -96,15 +96,20 @@ void test_old_settings(const char* folder) {
     auto value = [&](const std::string& text, const char* key) { return read(folder, "[video]\n" + text).get("video", key); };
     g_logs.clear();
     // Taken out of the menus: an older file cannot bring them back.
-    for (const char* gone : {"filter = lcd\n", "filter = redrawn\n", "hd_textures = true\n", "interface = native\n", "interface = new\n"}) {
-        for (const char* key : {"filter", "hd_textures", "interface"}) expect(value(gone, key).empty(), gone);
-    }
+    for (const char* gone : {"interface = native\n", "interface = new\n"}) expect(value(gone, "interface").empty(), gone);
+    expect(value("filter = lcd\n", "filter") == "lcd" && value("hd_textures = true\n", "hd_textures") == "true", "the picture's choices stay");
     expect(value("post_aa = FXAA\n", "post_aa") == "smaa", "FXAA becomes SMAA");
     expect(value("post_aa = smaa\n", "post_aa") == "smaa", "SMAA stays");
     expect(value("supersampling = 4\n", "supersampling") == "4", "a supersampling set by hand stays");
     expect(value("upscaler = fsr1\n", "upscaler").empty(), "FSR 1 is gone");
     // Written in every file while they were the start: nobody can tell a choice from it, they follow the start.
     expect(value("interface = original\ntext_font = game_hd\n", "text_font") == "ds", "the traced font was the start");
+    expect(value("", "theme") == "night" && value("", "game_menus") == "original", "the start: our dark theme, the DS's menus");
+    expect(value("theme = original\n", "theme") == "night" && value("theme = original\n", "game_menus") == "original", "the DS's menus stay");
+    expect(value("theme = orange\n", "theme") == "flame" && value("theme = orange\n", "game_menus") == "modern", "orange was our menus too");
+    expect(value("theme = white\n", "theme") == "snow" && value("theme = white\n", "game_menus") == "modern", "white was our menus too");
+    expect(value("theme = white\ngame_menus = original\n", "game_menus") == "original", "a choice of menus stays");
+    expect(value("theme = snow\n", "game_menus") == "original", "a theme alone does not change the menus");
     expect(value("interface = original\ntext_font = sharp\n", "text_font") == "ds", "so was the simpler one");
     expect(value("interface = original\ntext_font = traced\n", "text_font") == "ds", "and the traced one when it was a choice");
     expect(value("text_font = modern\n", "text_font") == "modern", "a chosen font stays");

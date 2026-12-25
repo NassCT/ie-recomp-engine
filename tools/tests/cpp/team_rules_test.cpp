@@ -410,7 +410,7 @@ int main() {
         CHECK(p.place < kPlaces && p.carried < kPlaces && p.shown <= kReserve && p.line < kTeamArranges && p.order[0] < kPlaces);
         for (int i = 0; i < 200; i++) press(p, uint16_t(1 << i % 12), 0, info);
     }
-    {  // the two other themes: the team down two columns and the reserve one by one, then the team four by four
+    {  // the themes: the team down two columns and the reserve one by one, then the team four by four
         Page p = team_of(16, 20);
         p.theme = 1;
         const auto go = [&p](uint16_t key) { return press(p, key, 0, info), position_of(p, p.place); };
@@ -420,7 +420,7 @@ int main() {
         p.theme = 2, p.place = 0;
         CHECK(go(kRight) == 1 && go(kDown) == 5 && go(kRight) == 6 && go(kRight) == 7 && go(kRight) == kTeamSize + 1 && go(kLeft) == 7);
         CHECK(rows(p) == 20 && last_scroll(p) == 16);
-        for (const uint8_t theme : {0, 1, 2}) {  // the arrows reach every place, and the chosen one is always shown
+        for (const uint8_t theme : {0, 1, 2, 3}) {  // the arrows reach every place, and the chosen one is always shown
             std::vector<Page> todo{team_of(16, 20)};
             todo[0].theme = theme;
             bool seen[kPlaces] = {true};

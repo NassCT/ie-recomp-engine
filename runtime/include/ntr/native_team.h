@@ -30,7 +30,7 @@ struct TeamLayout {
     bool down = false;
     int columns = kTeamColumns, rows = kTeamRows;
 };
-constexpr TeamLayout kTeamLayouts[3] = {{}, {2, true, 1, 8}, {4, false, 1, 4}};  // by PageTheme
+constexpr TeamLayout kTeamLayouts[4] = {{}, {2, true, 1, 8}, {4, false, 1, 4}, {4, false, 1, 4}};  // by PageTheme
 constexpr int kTeamSearchMost = 12;                     // letters
 
 // How the reserve is sorted: its usual order, then the lines of the panel. The stats follow kTeamByStat in the sheet's
