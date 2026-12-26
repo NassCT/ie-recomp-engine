@@ -1426,7 +1426,7 @@ inline constexpr UiText kUiItalian[] = {
     {"Off: only the 3D scene, without the flat marks and menus.",
      "Disattivo: solo la scena 3D, senza i segni e i menu piatti."},
     {"Off: the game is in a window. F11 switches during the game.",
-     "Disattivato: il gioco è in una finestra. F11 cambia durante la partita."},
+     "Disattivo: il gioco è in una finestra. F11 cambia durante la partita."},
     {"Offensive name",
      "Nome offensivo"},
     {"Offer the replay after each goal",

@@ -848,7 +848,7 @@ struct OpenList {
     bool close = false;  // asked from outside: the key of the menu
 };
 OpenList g_open_list;
-constexpr float kListFont = 13, kListPad = 14, kListArrow = 24;
+constexpr float kListFont = 13, kListPad = 14, kListArrow = 24, kListIcon = 26;
 
 float list_width(const std::vector<std::string>& items) {
     float w = U(150);
@@ -856,11 +856,12 @@ float list_width(const std::vector<std::string>& items) {
     return std::min(w, opt_room());
 }
 
-// Returns the choice pressed, or -1. `other`: what the closed list says when none of them is chosen.
-int list_box(const char* id, const std::vector<std::string>& items, int chosen, const char* other = "") {
+// Returns the choice pressed, or -1. `other`: what the closed list says when none of them is chosen. `mark`: an icon
+// before the choice, the list wider by kListIcon.
+int list_box(const char* id, const std::vector<std::string>& items, int chosen, const char* other = "", const char* mark = nullptr) {
     ImGui::PushID(id);
     const bool disabled = item_disabled();
-    const float width = list_width(items);
+    const float marked = mark ? U(kListIcon) : 0, width = list_width(items) + marked;
     const ImVec2 lo = ImGui::GetCursorScreenPos(), hi(lo.x + width, lo.y + U(30));
     if (ImGui::InvisibleButton("##list", ImVec2(width, U(30)), kNavButton) && !disabled) ImGui::OpenPopup("##choices");
     const bool open = ImGui::IsPopupOpen("##choices"), lit = open || (ImGui::IsItemHovered() && !disabled);
@@ -874,7 +875,8 @@ int list_box(const char* id, const std::vector<std::string>& items, int chosen, 
         const float w = label_width(text, kListFont);
         draw_label_in(on, x, y, kListFont * (w > room ? std::max(0.7f, room / w) : 1), room, ink, text);
     };
-    choice(dl, lo.x + U(kListPad), cy, width - U(kListPad * 2 + kListArrow), faded(kInk, a), chosen >= 0 ? items[size_t(chosen)].c_str() : other);
+    if (mark) icon(dl, mark, ImVec2(lo.x + U(kListPad + 9), cy), U(18), g_look ? orange_look() ? kDsTitle : g_look->title : kIconBlue, rgba(6, 16, 44), 0);
+    choice(dl, lo.x + U(kListPad) + marked, cy, width - marked - U(kListPad * 2 + kListArrow), faded(kInk, a), chosen >= 0 ? items[size_t(chosen)].c_str() : other);
     const ImVec2 c(hi.x - U(18), cy);
     const float r = U(4.5f), up = open ? -1.0f : 1.0f;
     const ImVec2 arrow[3] = {ImVec2(c.x - r, c.y - r * 0.5f * up), ImVec2(c.x, c.y + r * 0.6f * up), ImVec2(c.x + r, c.y - r * 0.5f * up)};
@@ -4548,8 +4550,8 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
         // Beside it, the language of our menus, on every page.
         std::vector<std::string> tongue_names;
         for (const Language l : languages()) tongue_names.push_back(language_name(l));
-        const float tool_y = g_look ? (bar_h - U(30)) / 2 : page_lo.y + U(4), globe = U(26);
-        const float tongue_w = list_width(tongue_names) + globe + (has_tool ? U(12) : 0);
+        const float tool_y = g_look ? (bar_h - U(30)) / 2 : page_lo.y + U(4);
+        const float tongue_w = list_width(tongue_names) + U(kListIcon) + (has_tool ? U(12) : 0);
         const bool languages_on_top = page_lo.x + page_w - tw - tongue_w - U(6) > head_x + ts.x + U(10);
         const float tools_w = tw + (languages_on_top ? tongue_w : 0);
         if (!head.subtitle.empty()) {
@@ -4562,10 +4564,9 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
         head_h = g_look ? 0 : ts.y + U(10);
         if (languages_on_top) {
             const float tongue_x = page_lo.x + page_w - tools_w - U(6);
-            icon(dl, "globe", ImVec2(tongue_x + U(9), tool_y + U(15)), U(18), g_look ? IM_COL32_WHITE : kIconBlue, rgba(11, 28, 70), 0);
-            ImGui::SetCursorScreenPos(ImVec2(tongue_x + globe, tool_y));
+            ImGui::SetCursorScreenPos(ImVec2(tongue_x, tool_y));
             ImGui::PushItemFlag(ImGuiItemFlags_NoNav, lock_page);
-            choose_language([](const auto& names, int now) { return list_box("language", names, now); });
+            choose_language([](const auto& names, int now) { return list_box("language", names, now, "", "globe"); });
             ImGui::PopItemFlag();
         }
         static std::string applied;  // the value set_language last read
