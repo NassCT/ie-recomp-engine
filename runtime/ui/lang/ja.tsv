@@ -1331,7 +1331,9 @@ Outdoors and in the matches. Default: the game's own hour, nothing changes. Dyna
 Default	そのまま
 Dynamic	変化
 Sunset	ゆうやけ
-Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: it changes every ten minutes, by the season. Needs 3D resolution ×2, seen once this menu is closed.	外と試合中です。そのまま：ゲームのてんきのままで、何も変わりません。変化：きせつに合わせて10分ごとに変わります。3D解像度×2以上が必要で、このメニューを閉じると見られます。
+Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: another one every ten minutes. Needs 3D resolution ×2, seen once this menu is closed.	外と試合中です。そのまま：ゲームのてんきのままで、何も変わりません。変化：10分ごとに変わります。3D解像度×2以上が必要で、このメニューを閉じると見られます。
+Follow the season	きせつに合わせる
+For the dynamic weather: snow in winter only, cherry blossom in spring only. Off: all of them, all year.	変化するてんき用です。ゆきはふゆだけ、さくらははるだけになります。オフ：いつでも、すべてのてんきが出ます。
 Cherry blossom	さくら
 Needs rewind (Game page)	巻き戻しが必要です（「ゲーム」のページ）
 Not in this game yet.	このゲームにはまだありません。

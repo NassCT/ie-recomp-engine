@@ -150,9 +150,11 @@ game_menus = original
 ; card then draws the 3D when it can, whatever renderer says. sky_time: game (as in the game), clock (your PC's), cycle
 ; (a day in 24 minutes), evening or night.
 sky_time = game
-; game (as in the game), changing (another every ten minutes, by the season), snow, rain, storm (its lightning is a soft
+; game (as in the game), changing (another every ten minutes), snow, rain, storm (its lightning is a soft
 ; flash of light), fog or petals.
 sky_weather = game
+; With changing: only what the month has (snow in winter, petals in spring).
+sky_seasons = false
 ; The light of the scenes: game (as in the game), soft (soft shadows where things touch) or full (these and, outdoors,
 ; the sun on the walls). From resolution_3d 2 on, by the graphics card when it can.
 lighting = game
@@ -519,9 +521,11 @@ game_menus = original
 ; graphique dessine alors la 3D si elle le peut, quoi que dise renderer. sky_time : game (comme dans le jeu), clock (l'heure du PC), cycle
 ; (une journée en 24 minutes), evening (soir) ou night (nuit).
 sky_time = game
-; game (comme dans le jeu), changing (une autre toutes les dix minutes, selon la saison), snow (neige), rain (pluie), storm
+; game (comme dans le jeu), changing (une autre toutes les dix minutes), snow (neige), rain (pluie), storm
 ; (orage ; ses éclairs sont une lumière douce), fog (brume) ou petals (pétales).
 sky_weather = game
+; Avec changing : seulement ce que le mois permet (neige en hiver, pétales au printemps).
+sky_seasons = false
 ; La lumière des scènes : game (comme dans le jeu), soft (ombres douces là où les choses se touchent) ou full (avec, dehors,
 ; le soleil sur les murs). À partir de resolution_3d 2, par la carte graphique si elle le peut.
 lighting = game

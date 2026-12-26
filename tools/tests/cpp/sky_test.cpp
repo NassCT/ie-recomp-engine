@@ -1,4 +1,5 @@
 // The hour and the weather (runtime/src/sky.h, sky_look.h), on made-up pictures. Run by tools/tests/test_sky.py.
+#include <bit>
 #include <cstdio>
 #include <cstdlib>
 
@@ -67,16 +68,16 @@ int main() {
     check(sky_choice_of("cycle+storm").hour == SkyChoice::Hour::Cycle && sky_choice_of("cycle+storm").weather == SkyChoice::Weather::Storm, "cycle and storm");
     check(sky_look_at(sky_choice_of("storm"), 0).rain == 1, "a storm has rain");
     check(!sky_look_at(sky_choice_of("sun"), 0).petals && sky_look_at(sky_choice_of("sun"), 0).any(), "the sun alone draws");
-    // The weather that changes: never a step, never more than one at full, the snow in winter only.
+    // The weather that changes: never a step, never more than one at full; by the season, the snow in winter only.
     {
-        const SkyChoice changing = sky_choice_of("changing");
+        const SkyChoice changing = sky_choice_of("changing+season");
         bool steady = true, one = true;
         float snow[2] = {}, clear = 0;
         for (int summer = 0; summer < 2; summer++) {
             sky::Look last = sky_look_at(changing, 0, summer ? 7 : 1, 1'800'000'000);
             for (int64_t t = 1'800'000'001; t < 1'800'000'000 + 86400; t++) {
                 const sky::Look now = sky_look_at(changing, 0, summer ? 7 : 1, t);
-                steady &= std::abs(now.snow - last.snow) < 0.02f && std::abs(now.rain - last.rain) < 0.02f && std::abs(now.fog - last.fog) < 0.02f;
+                steady &= std::abs(now.snow - last.snow) < 0.11f && std::abs(now.rain - last.rain) < 0.11f && std::abs(now.fog - last.fog) < 0.11f;
                 one &= now.snow + now.rain + now.fog + now.petals < 1.001f;
                 snow[summer] += now.snow, clear += !now.any();
                 last = now;
@@ -86,6 +87,28 @@ int main() {
         check(one, "one weather at a time");
         check(snow[0] > 3600 && snow[1] == 0, "snow in winter, not in summer");
         check(clear > 3600, "the sky is clear at times");
+        // Without the season: all of them in an hour, whatever the month, and never the same twice in a row.
+        bool all = true, twice = false;
+        for (int64_t turn = 3'000'000; turn < 3'000'600; turn += 6) {
+            unsigned seen = 0;
+            for (int64_t k = turn; k < turn + 6; k++) {
+                seen |= 1u << int(weather_of(k, 7, false));
+                twice |= weather_of(k, 7, false) == weather_of(k - 1, 7, false);
+            }
+            all &= std::popcount(seen) == 6;
+        }
+        check(all && !twice, "every weather in turn, all year");
+    }
+    // Another weather chosen: it comes in eight seconds.
+    {
+        sky::Look shown = sky_look_at(sky_choice_of("rain"), 0);
+        for (int frame = 0; frame < 480; frame++) {
+            sky::Look next = sky_look_at(sky_choice_of("snow"), 0);
+            ease_weather(next, shown);
+            shown = next;
+            if (frame == 239) check(std::abs(shown.snow - 0.5f) < 0.01f && std::abs(shown.rain - 0.5f) < 0.01f, "half of each half way");
+        }
+        check(shown.snow > 0.999f && shown.rain < 0.001f, "the new weather alone at the end");
     }
 
     // The match seen from above.

@@ -6,10 +6,11 @@ Evening, night, snow, rain, storm, fog and petals, in the outdoor places and in 
 |---|---|
 | `sky_time` | `game` (as in the game), `clock` (the PC's: evening from 17:30, night from 20:00 to 6:00, dawn until 8:00), `cycle` (the same day in 24 minutes: a second is a minute), `evening`, `night` |
 | `sky_weather` | `game`, `changing`, `snow`, `rain`, `storm`, `fog`, `petals` |
+| `sky_seasons` | `false`, `true`: with `changing`, only what the month has |
 | `lighting` | `game`, `soft` (the soft shadows of SMOOTH-3D.md, indoors too), `full` (these and the sun, outdoors and in the matches) |
 | `ground_marks` | `true`, `false`: what the techniques leave on the pitch (below) |
 
-`NTR_SKY=night+snow` takes their place, for tests (the values above, `ground` and `sun`); `NTR_SKY_AT=1800000000` is the date, in seconds since 1970.
+`NTR_SKY=night+snow` takes their place, for tests (the values above, `season`, `ground` and `sun`); `NTR_SKY_AT=1800000000` is the date, in seconds since 1970.
 
 It needs `resolution_3d` 2 or more, and the graphics card then draws the 3D when it can, even when `renderer = software` (`renderer_asked` in `host.cpp`; not on Android; `NTR_RENDERER=software` still wins). When it cannot, or does not keep up, the processor does it, much more slowly. The log has a `[sky]` line each time the hour, the weather, whether this place has them, the size or who draws the 3D changes. The game knows nothing of it: nothing is written in its memory, and what it can read back (the picture at native size, a display capture) is the DS's.
 
@@ -21,7 +22,7 @@ It needs `resolution_3d` 2 or more, and the graphics card then draws the 3D when
 - **Storm**: the rain, leaning and thicker, a darker light, and a lightning every few seconds: a soft light over the scene that fades, never a white screen.
 - **Fog**: thicker with the distance, in banks that drift; the lit windows color it at night.
 - **Petals**: they fall slowly, and some lie on the ground.
-- **Changing** (`changing_weather` in `sky_look.h`): each ten minutes of the PC's clock have a weather, two times in five none; snow from December to February only, petals from March to May. The last minute goes over to the next one.
+- **Changing** (`changing_weather` in `sky_look.h`): each ten minutes of the PC's clock have a weather: all of them once an hour, a clear sky included, in an order that changes. With `sky_seasons`: none two times in five, snow from December to February only, petals from March to May. The last ten seconds go over to the next one. A weather chosen in the menu comes, or goes, in eight seconds (`ease_weather`); in another place it is there at once.
 - **The sun** (`sunlit`): what faces left and front is warm, what faces right is in the shade, the ground does not change. In the evening it is there without `lighting = full`.
 - **Indoors**, in the labyrinths, in the menus: nothing.
 

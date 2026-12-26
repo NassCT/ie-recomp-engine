@@ -1330,7 +1330,9 @@ Outdoors and in the matches. Default: the game's own hour, nothing changes. Dyna
 Default	Par défaut
 Dynamic	Dynamique
 Sunset	Coucher du soleil
-Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: it changes every ten minutes, by the season. Needs 3D resolution ×2, seen once this menu is closed.	Dehors et pendant les matchs. Par défaut : la météo prévue par le jeu, rien ne change. Dynamique : elle change toutes les dix minutes, selon la saison. Demande la 3D en ×2, visible une fois ce menu fermé.
+Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: another one every ten minutes. Needs 3D resolution ×2, seen once this menu is closed.	Dehors et pendant les matchs. Par défaut : la météo prévue par le jeu, rien ne change. Dynamique : elle change toutes les dix minutes. Demande la 3D en ×2, visible une fois ce menu fermé.
+Follow the season	Suivre la saison
+For the dynamic weather: snow in winter only, cherry blossom in spring only. Off: all of them, all year.	Pour la météo dynamique : la neige seulement en hiver, les fleurs de cerisier seulement au printemps. Désactivé : toutes, toute l'année.
 Cherry blossom	Fleurs de cerisier
 Needs rewind (Game page)	Le retour en arrière doit être allumé (page Jeu)
 Not in this game yet.	Pas encore dans ce jeu.

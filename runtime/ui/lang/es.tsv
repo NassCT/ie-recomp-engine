@@ -1331,7 +1331,9 @@ Outdoors and in the matches. Default: the game's own hour, nothing changes. Dyna
 Default	Predeterminado
 Dynamic	Dinámico
 Sunset	Puesta de sol
-Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: it changes every ten minutes, by the season. Needs 3D resolution ×2, seen once this menu is closed.	Al aire libre y en los partidos. Predeterminado: el tiempo previsto por el juego, no cambia nada. Dinámico: cambia cada diez minutos, según la estación. Necesita el 3D en ×2, se ve al cerrar este menú.
+Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: another one every ten minutes. Needs 3D resolution ×2, seen once this menu is closed.	Al aire libre y en los partidos. Predeterminado: el tiempo previsto por el juego, no cambia nada. Dinámico: cambia cada diez minutos. Necesita el 3D en ×2, se ve al cerrar este menú.
+Follow the season	Seguir la estación
+For the dynamic weather: snow in winter only, cherry blossom in spring only. Off: all of them, all year.	Para el tiempo dinámico: la nieve solo en invierno, las flores de cerezo solo en primavera. Desactivado: todos, todo el año.
 Cherry blossom	Flores de cerezo
 Needs rewind (Game page)	Hace falta el rebobinado (página Juego)
 Not in this game yet.	Todavía no está en este juego.

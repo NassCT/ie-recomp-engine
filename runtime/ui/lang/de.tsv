@@ -1331,7 +1331,9 @@ Outdoors and in the matches. Default: the game's own hour, nothing changes. Dyna
 Default	Standard
 Dynamic	Dynamisch
 Sunset	Sonnenuntergang
-Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: it changes every ten minutes, by the season. Needs 3D resolution ×2, seen once this menu is closed.	Draußen und in den Spielen. Standard: das Wetter des Spiels, nichts ändert sich. Dynamisch: Es wechselt alle zehn Minuten, je nach Jahreszeit. Braucht 3D in ×2, zu sehen, sobald dieses Menü zu ist.
+Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: another one every ten minutes. Needs 3D resolution ×2, seen once this menu is closed.	Draußen und in den Spielen. Standard: das Wetter des Spiels, nichts ändert sich. Dynamisch: Es wechselt alle zehn Minuten. Braucht 3D in ×2, zu sehen, sobald dieses Menü zu ist.
+Follow the season	Der Jahreszeit folgen
+For the dynamic weather: snow in winter only, cherry blossom in spring only. Off: all of them, all year.	Für das dynamische Wetter: Schnee nur im Winter, Kirschblüten nur im Frühling. Aus: alles, das ganze Jahr.
 Cherry blossom	Kirschblüten
 Needs rewind (Game page)	Braucht das Zurückspulen (Seite Spiel)
 Not in this game yet.	In diesem Spiel noch nicht vorhanden.

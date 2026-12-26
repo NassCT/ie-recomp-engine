@@ -1349,7 +1349,7 @@ void restore_defaults(const std::vector<std::string>& sections, const std::vecto
         const bool whole = std::find(sections.begin(), sections.end(), sec) != sections.end();
         const bool listed = std::find(keys.begin(), keys.end(), id) != keys.end();
         // Not on the Display page: the hour and the weather, and the saved look, which waits for its return.
-        const bool elsewhere = id == "video.sky_time" || id == "video.sky_weather" || id == "video.lighting" || id == "video.ground_marks" ||
+        const bool elsewhere = id == "video.sky_time" || id == "video.sky_weather" || id == "video.sky_seasons" || id == "video.lighting" || id == "video.ground_marks" ||
                                (!g_session.options.themes && (id == "video.theme" || id == "video.game_menus"));
         if ((whole && !elsewhere) || listed) g_session.config->set(sec, key, entry.value);
     }
@@ -3242,10 +3242,12 @@ void choose_language(const std::function<int(const std::vector<std::string>&, in
 void atmosphere_rows() {
     section(L("ATMOSPHERE"));
     choice_row(L("Time of day"), L("Outdoors and in the matches. Default: the game's own hour, nothing changes. Dynamic: a whole day goes by in 24 minutes. Needs 3D resolution ×2, seen once this menu is closed."),
-               "video", "sky_time", {"game", "cycle", "clock", "evening", "night"}, {L("Default"), L("Dynamic"), L("Your PC's clock"), L("Sunset"), L("Night")});
-    choice_row(L("Weather"), L("Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: it changes every ten minutes, by the season. Needs 3D resolution ×2, seen once this menu is closed."),
-               "video", "sky_weather", {"game", "changing", "rain", "storm", "snow", "fog", "petals"},
-               {L("Default"), L("Dynamic"), L("Rain"), L("Storm"), L("Snow"), L("Fog"), L("Cherry blossom")});
+               "video", "sky_time", {"game", "cycle", "evening", "night", "clock"}, {L("Default"), L("Dynamic"), L("Sunset"), L("Night"), L("Your PC's clock")});
+    choice_row(L("Weather"), L("Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: another one every ten minutes. Needs 3D resolution ×2, seen once this menu is closed."),
+               "video", "sky_weather", {"game", "changing", "petals", "snow", "rain", "storm", "fog"},
+               {L("Default"), L("Dynamic"), L("Cherry blossom"), L("Snow"), L("Rain"), L("Storm"), L("Fog")});
+    toggle_row(L("Follow the season"), L("For the dynamic weather: snow in winter only, cherry blossom in spring only. Off: all of them, all year."),
+               "video", "sky_seasons", get("video", "sky_weather") != "changing");
     if (!g_session.options.trials) return;
     choice_row(L("Lighting"), L("Soft shadows where things touch, and the sun on the walls outdoors. From 3D resolution ×2 on. Seen once this menu is closed."),
                "video", "lighting", {"game", "soft", "full"}, {L("As in the game"), L("Soft shadows"), L("Shadows and sun")});
@@ -3667,7 +3669,7 @@ PageHead page_head(const SettingsOptions& options) {
             h.title = L("Game");
             h.subtitle = L("Matches, comfort and language");
             h.keys = {"game.fast_forward_speed", "game.rewind", "game.rewind_seconds", "game.match_difficulty", "game.text_speed",
-                      "video.sky_time", "video.sky_weather", "video.lighting", "video.ground_marks", "ui.match_stats", "ui.speedrun_timer", "ui.speedrun_corner"};
+                      "video.sky_time", "video.sky_weather", "video.sky_seasons", "video.lighting", "video.ground_marks", "ui.match_stats", "ui.speedrun_timer", "ui.speedrun_corner"};
             break;
         case Page::Accessibility:
             h.title = L("Accessibility");

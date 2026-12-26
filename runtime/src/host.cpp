@@ -8394,6 +8394,7 @@ void read_accessibility_settings() {
 SkyChoice sky_asked() {
     static const char* env = std::getenv("NTR_SKY");  // NTR_SKY=night+snow for tests
     return sky_choice_of(env && *env ? env : g_app.config.get("video", "sky_time") + "+" + g_app.config.get("video", "sky_weather") +
+                                          (g_app.config.get_bool("video", "sky_seasons") ? "+season" : "") +
                                           (sky_has_ground() && g_app.config.get_bool("video", "ground_marks") ? "+ground" : "") +
                                           (g_app.config.get("video", "lighting") == "full" ? "+sun" : ""));
 }
@@ -8406,7 +8407,7 @@ bool soft_shadows_asked() {
 // card draws it even when it was not chosen, as long as it can and keeps up (host_native3d.cpp).
 std::string renderer_asked() {
 #ifndef __ANDROID__
-    if (sky_asked().on() || soft_shadows_asked()) return "gpu";
+    if (sky_asked().on() || gpu3d_sky_on() || soft_shadows_asked()) return "gpu";  // a weather turned off goes away in a few seconds
 #endif
     return g_app.config.get("video", "renderer");
 }
