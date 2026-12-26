@@ -2400,7 +2400,7 @@ inline constexpr UiText kUiJapanese[] = {
     {"Unknown player",
      "まだ知らない選手"},
     {"Unlimited",
-     "できるだけ多く"},
+     "むせいげん"},
     {"Unlimited: the 3D moves as smoothly as your PC can, which works harder. 30 at most: for tools such as Lossless Scaling.",
      "むせいげん：PCの力が出せるだけ3Dをなめらかに動かします（PCの負担は増えます）。最大30：Lossless Scalingなどのツールのためです。"},
     {"Up",
