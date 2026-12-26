@@ -562,8 +562,8 @@ void test_config_atomic_and_parsing(const fs::path& tmp) {
                "DS-I09: '5 6' rejected and falls back to default 2");
         expect(cfg.get_int("video", "pip_size", 10, 60) == 30,
                "DS-I09: '35abc' rejected and falls back to default 30");
-        expect(cfg.get_int("game", "fast_forward_speed", 2, 10) == 4,
-               "DS-I09: '8.5' rejected and falls back to default 4");
+        expect(cfg.get_int("game", "fast_forward_speed", 2, 10) == 3,
+               "DS-I09: '8.5' rejected and falls back to default 3");
         expect(cfg.get_int("game", "rewind_seconds", 5, 120) == 30,
                "DS-I09: overflowing integer rejected without UB and falls back to default 30");
         expect(cfg.get_int("touch", "opacity", 10, 100) == 60,
@@ -605,18 +605,18 @@ void test_config_atomic_and_parsing(const fs::path& tmp) {
         }
         const std::pair<const char*, int> cases[] = {
             {"1", 1}, {"2", 2}, {"3", 3}, {"4", 4}, {" 4 ", 4}, {"6", 6}, {"8", 8}, {"10", 10},
-            {"0", 0}, {"11", 0}, {"-4", 0}, {"x4", 0}, {"4x", 0}, {"×4", 0}, {"auto4", 0}, {"", 0},
+            {"0", 2}, {"11", 2}, {"-4", 2}, {"x4", 2}, {"4x", 2}, {"×4", 2}, {"auto4", 2}, {"", 2},
         };
         for (const auto& [value, want] : cases) {
             cfg.set("video", "resolution_3d", value);
-            expect(config_3d_scale(cfg, 10) == want, "RES3D: scale or the default, auto");
+            expect(config_3d_scale(cfg, 10) == want, "RES3D: scale or the default, x2");
         }
         cfg.set("video", "resolution_3d", "8");
-        expect(config_3d_scale(cfg, 4) == 0, "RES3D: above the maximum given falls back to auto");
+        expect(config_3d_scale(cfg, 4) == 2, "RES3D: above the maximum given falls back to x2");
         Config defaults_only;
         expect(!config_load((tmp / "no-such-file.ini").string(), defaults_only), "RES3D: no file, only the defaults");
-        expect(config_3d_scale(defaults_only, 10) == 0, "RES3D: the default is auto");
-        expect(config_default("video", "resolution_3d") == "auto", "RES3D: built-in default text is auto");
+        expect(config_3d_scale(defaults_only, 10) == 2, "RES3D: the default is x2");
+        expect(config_default("video", "resolution_3d") == "2", "RES3D: built-in default text is x2");
         expect(!g_logs.empty(), "RES3D: invalid values are logged");
         check_no_forbidden_words(g_logs, "RES3D invalid value warnings");
     }

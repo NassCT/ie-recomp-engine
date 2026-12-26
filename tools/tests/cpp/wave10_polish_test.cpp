@@ -480,3 +480,7 @@ int main(int argc, char** argv) {
     if (g_failures == 0) std::printf("ok\n");
     return g_failures ? 1 : 0;
 }
+
+namespace ntr {
+double field_zoom_shown() { return 1; }  // the game's own view
+}

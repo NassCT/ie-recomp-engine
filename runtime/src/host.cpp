@@ -3458,7 +3458,7 @@ void present_at_once(bool on) {
                                     : SDL_WindowSupportsGPUPresentMode(device, g_video.window, SDL_GPU_PRESENTMODE_MAILBOX) ? SDL_GPU_PRESENTMODE_MAILBOX
                                                                                                                             : SDL_GPU_PRESENTMODE_IMMEDIATE;
     if (SDL_SetGPUSwapchainParameters(device, g_video.window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode)) now = on ? g_video.renderer : nullptr;
-    else NTR_LOG("[host] presents without waiting: %s\n", SDL_GetError());
+    else log_sdl_fallback_detail("present_at_once");
 }
 
 void smooth_off() {

@@ -842,3 +842,7 @@ int main(int argc, char** argv) {
     std::printf("%d failure(s)\n", g_failures);
     return 1;
 }
+
+namespace ntr {
+double field_zoom_shown() { return 1; }  // the game's own view
+}
