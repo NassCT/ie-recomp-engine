@@ -1,12 +1,12 @@
 # Rounder models, cleaner textures, soft shadows
 
-Three experiments for IE1 and IE2, **off, and in no menu**. They are set by the environment, and only act when the 3D is drawn larger than on the DS (`resolution_3d` 2 or more):
+Three experiments for IE1 and IE2, **off**. The soft shadows are in Pause › Misc (Lighting), the two others are set by the environment. They only act when the 3D is drawn larger than on the DS (`resolution_3d` 2 or more):
 
 | Variable | What it does | Code |
 |---|---|---|
 | `NTR_SMOOTH_MODELS=1` | the polygons of the models follow a curved surface: heads, balls and cones are round | `runtime/src/smooth_models.h`, `Rounded` in `gpu3d.cpp` |
 | `NTR_CLEAN_TEXTURES=1` | the textures of the models and of the scenery are drawn again 4 times larger, without staircases or speckles | `runtime/src/clean_texture.h`, `clean_textures` in `gpu3d.cpp` |
-| `NTR_SOFT_CORNERS=1` | soft shadows where surfaces come close to each other: under a chin, behind a ball, at the foot of a wall. | `runtime/src/scene_light.h`, `light_scene` in `gpu3d.cpp`; on the graphics card `runtime/shaders/gpu3d/corners.comp.hlsl`, `describe_corners` |
+| `[video] lighting = soft` or `full` (`NTR_SOFT_CORNERS=1` or `0` for tests) | soft shadows where surfaces come close to each other: under a chin, behind a ball, at the foot of a wall. | `runtime/src/scene_light.h`, `light_scene` in `gpu3d.cpp`; on the graphics card `runtime/shaders/gpu3d/corners.comp.hlsl`, `describe_corners` |
 
 Only `1` turns them on. Nothing of the game is changed or stored: all is made while playing, from what the game sends to the 3D engine. What the game can read back (the picture at native size, the list of polygons) stays the DS's: when the game copies the picture (display capture) or a savestate is made, the frame is drawn once more as the DS does.
 

@@ -64,6 +64,30 @@ int main() {
     check(sky_look_at(clock, 18 * 60 + 45).dusk == 1 && sky_look_at(clock, 18 * 60 + 45).night == 0, "18:45 is the evening");
     check(sky_look_at(clock, 23 * 60 + 59).night == 1 && sky_look_at(clock, 0).night == 1, "midnight has no step");
 
+    check(sky_choice_of("cycle+storm").hour == SkyChoice::Hour::Cycle && sky_choice_of("cycle+storm").weather == SkyChoice::Weather::Storm, "cycle and storm");
+    check(sky_look_at(sky_choice_of("storm"), 0).rain == 1, "a storm has rain");
+    check(!sky_look_at(sky_choice_of("sun"), 0).petals && sky_look_at(sky_choice_of("sun"), 0).any(), "the sun alone draws");
+    // The weather that changes: never a step, never more than one at full, the snow in winter only.
+    {
+        const SkyChoice changing = sky_choice_of("changing");
+        bool steady = true, one = true;
+        float snow[2] = {}, clear = 0;
+        for (int summer = 0; summer < 2; summer++) {
+            sky::Look last = sky_look_at(changing, 0, summer ? 7 : 1, 1'800'000'000);
+            for (int64_t t = 1'800'000'001; t < 1'800'000'000 + 86400; t++) {
+                const sky::Look now = sky_look_at(changing, 0, summer ? 7 : 1, t);
+                steady &= std::abs(now.snow - last.snow) < 0.02f && std::abs(now.rain - last.rain) < 0.02f && std::abs(now.fog - last.fog) < 0.02f;
+                one &= now.snow + now.rain + now.fog + now.petals < 1.001f;
+                snow[summer] += now.snow, clear += !now.any();
+                last = now;
+            }
+        }
+        check(steady, "the weather changes slowly");
+        check(one, "one weather at a time");
+        check(snow[0] > 3600 && snow[1] == 0, "snow in winter, not in summer");
+        check(clear > 3600, "the sky is clear at times");
+    }
+
     // The match seen from above.
     sky::Sky s;
     {
@@ -94,6 +118,13 @@ int main() {
         Field f(0);
         draw(s, f, {.night = 1});
         check(green(f.color[kWide * (kHigh - 1)]) < 14, "the night darkens the grass");
+    }
+    {
+        Field f(0);
+        draw(s, f, {.fog = 1});
+        long total = 0;
+        for (int k = 2 * kWide; k < kWide * kHigh; k++) total += blue(f.color[size_t(k)]);
+        check(total / (kWide * (kHigh - 2)) > 8 && total / (kWide * (kHigh - 2)) < 24, "the fog veils the grass and leaves it seen");
     }
     // A mark keeps its place in the field while the view goes, even when the view is a frame ahead of the picture. The
     // side of this field is 8000 / 6144 of half a screen to the left, so its view is that far from 0.

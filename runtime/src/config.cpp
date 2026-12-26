@@ -138,16 +138,21 @@ text_font = ds
 ; place; 100 is the game's own view. Matches do not change.
 camera_zoom = 100
 ; Theme of the launcher, of the pause menu and of the modern menus: inazuma (dark blue), arcade (orange,
-; with the game's letters), victory_dark (charcoal) or victory_light (light).
+; with the game's letters), victory_dark (dark blue) or victory_light (light).
 theme = inazuma
 ; The game's menus (IE1 and IE2): original (the DS's screens) or modern (the menu, "Players" and "Items"
 ; on large pages, in the theme; the other screens stay the DS's).
 game_menus = original
 ; The hour and the weather of the outdoor places and of the matches, seen from resolution_3d 2 on; the graphics
-; card then draws the 3D when it can, whatever renderer says. sky_time: game (as in the game), clock (your PC's), evening or night.
+; card then draws the 3D when it can, whatever renderer says. sky_time: game (as in the game), clock (your PC's), cycle
+; (a day in 24 minutes), evening or night.
 sky_time = game
-; game (as in the game), snow or rain.
+; game (as in the game), changing (another every ten minutes, by the season), snow, rain, storm (its lightning is a soft
+; flash of light), fog or petals.
 sky_weather = game
+; The light of the scenes: game (as in the game), soft (soft shadows where things touch) or full (these and, outdoors,
+; the sun on the walls). From resolution_3d 2 on, by the graphics card when it can.
+lighting = game
 ; The special techniques mark the pitch: burnt grass, ice, torn turf, for half a minute. Only a picture: the match
 ; does not change.
 ground_marks = false
@@ -500,17 +505,21 @@ text_font = ds
 ; lieu ; 100 est la vue du jeu. Les matchs ne changent pas.
 camera_zoom = 100
 ; Thème du launcher, du menu Pause et des menus modernes : inazuma (bleu sombre), arcade (orange, avec
-; les lettres du jeu), victory_dark (anthracite) ou victory_light (clair).
+; les lettres du jeu), victory_dark (bleu nuit) ou victory_light (clair).
 theme = inazuma
 ; Les menus du jeu (IE1 et IE2) : original (les écrans de la DS) ou modern (le menu, « Joueurs » et « Objets »
 ; sur de grandes pages, dans le thème ; les autres écrans restent ceux de la DS).
 game_menus = original
 ; L'heure et la météo des lieux en plein air et des matchs, visibles à partir de resolution_3d 2 ; la carte
-; graphique dessine alors la 3D si elle le peut, quoi que dise renderer. sky_time : game (comme dans le jeu), clock (l'heure du PC), evening
-; (soir) ou night (nuit).
+; graphique dessine alors la 3D si elle le peut, quoi que dise renderer. sky_time : game (comme dans le jeu), clock (l'heure du PC), cycle
+; (une journée en 24 minutes), evening (soir) ou night (nuit).
 sky_time = game
-; game (comme dans le jeu), snow (neige) ou rain (pluie).
+; game (comme dans le jeu), changing (une autre toutes les dix minutes, selon la saison), snow (neige), rain (pluie), storm
+; (orage ; ses éclairs sont une lumière douce), fog (brume) ou petals (pétales).
 sky_weather = game
+; La lumière des scènes : game (comme dans le jeu), soft (ombres douces là où les choses se touchent) ou full (avec, dehors,
+; le soleil sur les murs). À partir de resolution_3d 2, par la carte graphique si elle le peut.
+lighting = game
 ; Les techniques spéciales marquent le terrain : herbe brûlée, glace, terre arrachée, pendant une demi-minute.
 ; Seulement une image : le match ne change pas.
 ground_marks = false

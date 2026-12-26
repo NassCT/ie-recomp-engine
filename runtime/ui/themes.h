@@ -1,6 +1,6 @@
 // The looks of [video] theme, for the pages that have them (themed_team.h, themed_menu.h, themed_items.h): "arcade", the DS
 // game's orange lines and letters on one large page, "victory_light", a light page with cards, "victory_dark", those cards
-// in charcoal, and "inazuma", the same layout with the launcher's glass, lines and slanted letters. Both are laid out on a sheet of 1280 x 720
+// in dark blue, and "inazuma", the same layout with the launcher's glass, lines and slanted letters. Both are laid out on a sheet of 1280 x 720
 // that fills the window's height or width; the ground goes on around it. Included by ui.cpp only, after team_page.h.
 
 namespace {
@@ -37,12 +37,12 @@ constexpr Look kInazumaLook = {
 constexpr ImU32 kCard[5][2] = {{rgba(157, 177, 199), rgba(130, 151, 176)}, {rgba(79, 178, 245), rgba(28, 108, 196)}, {rgba(111, 203, 82), rgba(44, 138, 53)},
                                {rgba(255, 106, 80), rgba(196, 43, 34)}, {rgba(243, 169, 60), rgba(199, 115, 18)}};  // none, wind, wood, fire, earth
 constexpr Look kDarkLook = {
-    rgba(6, 8, 12, 0.6f), rgba(27, 32, 43), rgba(34, 40, 53), rgba(8, 10, 15),
-    rgba(24, 29, 39), rgba(42, 49, 65), rgba(62, 72, 92), rgba(10, 95, 226), rgba(27, 224, 160),
-    rgba(236, 240, 247), IM_COL32_WHITE, IM_COL32_WHITE, rgba(166, 176, 194), rgba(108, 118, 138),
+    rgba(3, 8, 24, 0.6f), rgba(18, 38, 88), rgba(22, 45, 102), rgba(5, 12, 34),
+    rgba(15, 31, 74), rgba(30, 58, 124), rgba(46, 78, 152), rgba(10, 95, 226), rgba(27, 224, 160),
+    rgba(236, 240, 247), IM_COL32_WHITE, IM_COL32_WHITE, rgba(172, 192, 228), rgba(116, 140, 188),
     rgba(108, 226, 142), rgba(255, 138, 128), rgba(255, 176, 60), rgba(112, 222, 128),
-    rgba(28, 33, 44), rgba(52, 72, 108), rgba(24, 29, 39), rgba(14, 17, 24), rgba(96, 170, 255), rgba(188, 168, 255), rgba(84, 96, 122),
-    rgba(16, 19, 27, 0.62f), rgba(255, 200, 70)};
+    rgba(18, 37, 86), rgba(36, 84, 176), rgba(15, 31, 74), rgba(9, 20, 52), rgba(96, 170, 255), rgba(188, 168, 255), rgba(74, 108, 184),
+    rgba(8, 17, 46, 0.62f), rgba(255, 200, 70)};
 enum class Say { Plain, Bold, Small };  // Small: the 8 dots letters of the orange look
 
 struct Big {

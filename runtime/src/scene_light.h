@@ -1,4 +1,4 @@
-// Soft shadows where surfaces come close to each other (experiment, off: NTR_SOFT_CORNERS=1; docs/graphics/SMOOTH-3D.md):
+// Soft shadows where surfaces come close to each other ([video] lighting, off at the start; docs/graphics/SMOOTH-3D.md):
 // less light gets under a chin, between a ball and the shirt behind it, at the foot of a wall.
 //
 // They are found from the picture's depth: each point seen is put back in its place in the town or the stadium through
@@ -34,7 +34,7 @@ inline V3 unit(const V3& a) {
 
 // Lengths in the units of the games' models: a player is some 14 high.
 constexpr float kCornerReach = 3.0f;     // how far a surface takes light from another one
-constexpr float kCornerDark = 0.7f;      // how much
+constexpr float kCornerDark = 1.15f;     // how much
 constexpr float kNothingBeyond = 260;    // from the viewer: the depth is too coarse there, and it is the sky
 constexpr int kTaps = 14;
 

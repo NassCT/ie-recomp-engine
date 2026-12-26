@@ -27,9 +27,12 @@ using light::V3;
 
 struct Look {
     float night = 0, dusk = 0, snow = 0, rain = 0;  // 0 to 1
+    float fog = 0, petals = 0;
+    float storm = 0;  // with the rain: wind and lightning
+    float sun = 0;    // the walls the sun reaches and those it does not (lighting = full)
     ground::Marks marks{};  // what the techniques left on the pitch; places in units of the field, or of the scene
     float view_x = 0, view_z = 0;  // of the match seen from above: the place on the field of the picture's middle
-    bool any() const { return night > 0 || dusk > 0 || snow > 0 || rain > 0 || marks.count > 0; }
+    bool any() const { return night > 0 || dusk > 0 || snow > 0 || rain > 0 || fog > 0 || petals > 0 || sun > 0 || marks.count > 0; }
 };
 
 struct Picture {
@@ -281,6 +284,7 @@ public:
     }
     void paint_field(int from, int to) {
         const auto [ground, folk, on_snow] = tints_field();
+        const Rgb mist = this->mist();
         const float to_unit = 1 / (kDots * float(pic_.scale));
         const V3 left{-float(pic_.width) * 0.5f * to_unit - corner_.x, 0, -float(pic_.height) * 0.5f * to_unit - corner_.z};
         const uint32_t behind = depth_at(ground_ - 0.006f), before = depth_at(0.9f), front = depth_at(0);
@@ -290,18 +294,20 @@ public:
                 const uint32_t depth = pic_.depth[at];
                 if (!pic_.alpha[at] || depth <= front || (depth >= before && depth < behind)) continue;  // the panels, the orders' arrows
                 Rgb c = unpack(pic_.color[at]);
+                const V3 p{left.x + (float(x) + 0.5f) * to_unit, 0, left.z + (float(y) + 0.5f) * to_unit};
                 if (depth < before) {
-                    c = c * folk;
+                    c = mix(c * folk, mist, thick_field(p) * 0.6f);
                 } else if (depth != pic_.clear_depth) {
-                    const V3 p{left.x + (float(x) + 0.5f) * to_unit, 0, left.z + (float(y) + 0.5f) * to_unit};
                     float lies = 0;
                     if (look_.snow > 0) c = snowed(c, p, {0, 1, 0}, pitch, true, lies);
                     if (look_.rain > 0) c = wet_field(c, p);
+                    if (look_.petals > 0) c = strewn(c, p);
                     Rgb own;
                     if (look_.marks.count) c = marked(c, p, own, lies);
                     // At night, the floodlights: brighter in the middle of what is seen.
                     const float dx = (float(x) / float(pic_.width) - 0.5f) * 2, dy = (float(y) / float(pic_.height) - 0.5f) * 2;
                     c = c * mix(ground, on_snow, lies) * (1 + look_.night * (0.34f - 0.42f * (dx * dx + dy * dy))) + own;
+                    c = mix(c, mist, thick_field(p));
                 }
                 pic_.color[at] = pack(c, dither(x, y));
             }
@@ -311,20 +317,20 @@ public:
         flakes_.clear(), drops_.clear(), rings_.clear();
         const float w = float(pic_.width), h = float(pic_.height), dot = float(pic_.scale);
         const auto within = [](float v, float size) { return v - std::floor(v / size) * size; };
-        for (int k = 0, count = int(look_.snow * 420); k < count; k++) {
+        for (int k = 0, count = int(std::max(look_.snow * 420, look_.petals * 130)); k < count; k++) {
             const float near = chance(uint32_t(k) * 3 + 11), phase = chance(uint32_t(k) * 3 + 12) * 6.28f, wide = w + 40 * dot, high = h + 40 * dot;
             Falling f{};
             f.x = within(chance(uint32_t(k) * 7 + 1) * wide + (corner_.x * kDots * (1.05f + near * 0.5f) + time_ * 0.12f + std::sin(time_ * 0.02f + phase) * 5) * dot, wide) - 20 * dot;
             f.y = within(chance(uint32_t(k) * 7 + 2) * high + (corner_.z * kDots * (1.05f + near * 0.5f) + time_ * (0.35f + near * 0.5f)) * dot, high) - 20 * dot;
-            f.r = (0.55f + near * near * 1.5f) * dot, f.solid = 0.85f - near * 0.35f;
+            f.r = (0.55f + near * near * 1.5f) * (1 + look_.petals * 0.5f) * dot, f.solid = 0.85f - near * 0.35f;
             flakes_.push_back(f);
         }
-        for (int k = 0, count = int(look_.rain * 260); k < count; k++) {
+        for (int k = 0, count = int(look_.rain * (260 + 180 * look_.storm)); k < count; k++) {
             const float wide = w + 40 * dot, high = h + 60 * dot, near = chance(uint32_t(k) * 3 + 21);
             Falling f{};
-            f.x = within(chance(uint32_t(k) * 7 + 3) * wide + (corner_.x * kDots + time_ * 0.5f) * dot, wide) - 20 * dot;
+            f.x = within(chance(uint32_t(k) * 7 + 3) * wide + (corner_.x * kDots + time_ * (0.5f - 4 * blown())) * dot, wide) - 20 * dot;
             f.y = within(chance(uint32_t(k) * 7 + 4) * high + (corner_.z * kDots + time_ * (7 + near * 4)) * dot, high) - 30 * dot;
-            f.x1 = f.x + 1.0f * dot, f.y1 = f.y - (12 + near * 10) * dot;
+            f.x1 = f.x + (1 + 7 * blown()) * dot, f.y1 = f.y - (12 + near * 10) * dot;
             f.r = std::max(1.0f, dot * 0.4f), f.solid = 0.4f;
             drops_.push_back(f);
         }
@@ -448,6 +454,8 @@ public:
         const Rgb glow = mix(folk, {1, 1, 1}, 0.5f);  // it gives its own light
         const int half = (pic_.scale + 1) / 2;
         const bool glows = dark > 0 && !match_;
+        const Rgb mist = this->mist();
+        const float sun = sunlight();
         std::vector<Rgb> near_row, wide_row;
         Squares<Side> sides(half, pic_.width);
         Mirrors mirrors{{pic_.scale, pic_.width}, {half, pic_.width}};
@@ -482,12 +490,15 @@ public:
                     const float blue = c.b - c.r;
                     if (faces && !lit && look_.snow > 0) c = snowed(c, p, n, tracks, match_ && thin(x, y, w), lies);
                     if (faces && !lit && look_.rain > 0) c = wet(c, p, n, w, x, y, mirrors);
+                    if (faces && !lit && look_.petals > 0 && n.y > 0.8f && (!match_ || on_pitch(c0, p, n, false))) c = strewn(c, p);
+                    if (faces && !lit && sun > 0) c = c * sunlit(n, sun);
                     Rgb fire;
                     if (match_ && look_.marks.count && faces && !lit && on_pitch(c0, p, n, thin(x, y, w))) c = marked(c, p, fire, lies);
                     out = c * (lit ? glow : mix(ground, on_snow, lies)) + fire;
                     if (match_) out = mix(out, far_away(c), std::max(step_up(300, 700, w), step_up(120, 200, w) * step_up(0.12f, 0.3f, blue)));
                     if (glows) out = out * (1 - std::min(1.0f, luma(own) * 1.5f)) + c * along(wide_row, x) + own;
                 }
+                if (look_.fog > 0 && w > 0) out = mix(out, glows ? mist + along(wide_row, x) * 0.6f : mist, thick(p, w));
                 if (glows) out = out + along(near_row, x);
                 pic_.color[at] = pack(out, dither(x, y));
             }
@@ -520,6 +531,8 @@ public:
         four(eye_.x, eye_.y, eye_.z, zoom_);
         four(look_.night, look_.dusk, look_.snow, look_.rain);
         four(time_, unit_, corner_.x, corner_.z);
+        const Rgb mist = this->mist();
+        four(look_.fog, look_.storm, flash(), sunlight()), four(mist.r, mist.g, mist.b, look_.petals);
         const Tints tint = field_ ? tints_field() : tints();
         for (const Rgb& c : {tint.ground, tint.folk, tint.on_snow, air()}) four(c.r, c.g, c.b, 0);
         s.marks = uint32_t(look_.marks.count);
@@ -533,7 +546,7 @@ public:
             std::memcpy(s.tracks.data(), cells.data(), cells.size());
         }
         if (!field_) {
-            s.flakes = uint32_t(look_.snow * kFlakes), s.falling = s.flakes + uint32_t(look_.rain * kDrops);
+            s.flakes = uint32_t(flakes_wanted()), s.falling = s.flakes + uint32_t(drops_wanted());
             return;
         }
         s.depths[0] = depth_at(ground_ - 0.006f), s.depths[1] = depth_at(0.9f), s.depths[2] = depth_at(0);
@@ -547,26 +560,74 @@ public:
     }
 
 private:
-    static constexpr float kFlakes = 4200, kDrops = 2600;
+    static constexpr float kFlakes = 4200, kDrops = 2600, kPetals = 700;
+    // Speeds are multiplied by the time: they have two values, or a weather that comes slowly would throw all of it about.
+    float blown() const { return look_.storm > 0 ? 1.0f : 0.0f; }
+    float fluttering() const { return look_.petals > 0 ? 1.0f : 0.0f; }
+    int flakes_wanted() const { return int(std::max(look_.snow * kFlakes, look_.petals * kPetals)); }
+    int drops_wanted() const { return int(look_.rain * kDrops * (1 + look_.storm * 0.6f)); }
+
+    // The lightning of a storm: now and then a soft light over everything, and a weaker one after it.
+    float flash() const {
+        if (look_.storm <= 0) return 0;
+        const uint32_t turn = uint32_t(time_ / 420);
+        const float since = time_ - float(turn) * 420 - chance(turn + 7101u) * 300;
+        if (since < 0 || chance(turn + 7001u) < 0.25f) return 0;
+        return look_.storm * std::min(1.0f, std::exp(since / -9) + (since > 24 ? 0.5f * std::exp((since - 24) / -14) : 0));
+    }
+    Rgb stormy(const Rgb& c) const {
+        return c * mix({1, 1, 1}, {0.80f, 0.83f, 0.90f}, look_.storm * (1 - look_.night * 0.5f)) + Rgb{0.30f, 0.34f, 0.42f} * flash();
+    }
+    Rgb mist() const {
+        return stormy(mix(mix(Rgb{0.83f, 0.87f, 0.91f}, Rgb{0.95f, 0.74f, 0.62f}, look_.dusk), Rgb{0.24f, 0.29f, 0.46f}, look_.night));
+    }
+    // How much of it is between the viewer and a place: more with the distance, in banks that drift.
+    float thick(const V3& p, float w) const {
+        const float bank = Pattern::get().at(p.x * 0.05f + time_ * 0.0025f, p.z * 0.05f - p.y * 0.03f);
+        return look_.fog * std::clamp(0.40f + 0.45f * step_up(0.95f, 1.5f, w / std::max(1e-3f, w_of(focus_))) + (bank - 0.5f) * 1.1f, 0.0f, 0.88f);
+    }
+    float thick_field(const V3& p) const {
+        if (look_.fog <= 0) return 0;
+        const float bank = Pattern::get().at(p.x * 0.035f + time_ * 0.0025f, p.z * 0.035f) * 0.75f + Pattern::get().at(p.x * 0.12f - time_ * 0.004f, p.z * 0.12f) * 0.25f;
+        return look_.fog * (0.2f + 0.5f * step_up(0.3f, 0.75f, bank));
+    }
+    // The sun is low on the left, in front of what faces the viewer. The ground keeps its light.
+    float sunlight() const {
+        const float veiled = std::max({look_.rain, look_.fog * 0.8f, look_.snow * 0.6f});
+        return std::min(1.0f, look_.dusk * 0.8f + look_.sun * (1 - look_.night)) * (1 - veiled * 0.75f);
+    }
+    static Rgb sunlit(const V3& n, float much) {
+        const float s = n.x * -0.72f + n.y * 0.30f + n.z * 0.62f - 0.30f;
+        return s > 0 ? mix({1, 1, 1}, {1.50f, 1.26f, 0.92f}, std::min(1.0f, s * 2) * much) : mix({1, 1, 1}, {0.55f, 0.62f, 0.84f}, std::min(1.0f, s * -1.3f) * much);
+    }
+    // Petals on the ground, here and there.
+    Rgb strewn(const Rgb& c, const V3& p) const {
+        const float x = p.x * 0.9f, z = p.z * 0.9f;
+        const int ix = floor_int(x), iz = floor_int(z);
+        const float there = chance(uint32_t(ix) * 73856093u ^ uint32_t(iz) * 19349663u), dx = x - float(ix) - 0.5f, dz = z - float(iz) - 0.5f;
+        const float heap = Pattern::get().at(p.x * 0.09f + 30, p.z * 0.09f);
+        if (there > look_.petals * step_up(0.3f, 0.8f, heap) * 0.4f || dx * dx + dz * dz > 0.14f) return c;
+        return mix(c, Rgb{1.0f, 0.70f, 0.80f} * (0.5f + 0.6f * luma(c)), 0.85f);
+    }
     struct Tints {
         Rgb ground, folk, on_snow;  // the snow gives back the moon's light
     };
     Tints tints_field() const {
         const Rgb white{1, 1, 1}, gray{0.74f, 0.79f, 0.86f};
-        const float cloudy = std::max(look_.rain, look_.snow * 0.2f) * (1 - look_.night * 0.6f);
+        const float cloudy = std::max({look_.rain, look_.snow * 0.2f, look_.fog * 0.4f}) * (1 - look_.night * 0.6f);
         const Rgb ground = mix(mix(white, Rgb{1.04f, 0.78f, 0.6f}, look_.dusk), Rgb{0.42f, 0.5f, 0.78f}, look_.night) * mix(white, gray, cloudy);
         const Rgb folk = mix(mix(white, Rgb{1.05f, 0.88f, 0.76f}, look_.dusk), Rgb{0.84f, 0.88f, 1.0f}, look_.night) * mix(white, gray, cloudy * 0.6f);
-        return {ground, folk, mix(ground, Rgb{0.60f, 0.69f, 0.95f}, look_.night)};
+        return {stormy(ground), stormy(folk), stormy(mix(ground, Rgb{0.60f, 0.69f, 0.95f}, look_.night))};
     }
     Tints tints() const {
         const Rgb white{1, 1, 1}, gray{0.72f, 0.77f, 0.84f};
         const auto tint = [&](const Rgb& at_dusk, const Rgb& at_night) {
             const Rgb hour = mix(mix(white, at_dusk, look_.dusk), at_night, look_.night);
-            return hour * mix(white, gray, std::max(look_.rain, look_.snow * 0.25f) * (1 - look_.night * 0.6f));
+            return hour * mix(white, gray, std::max({look_.rain, look_.snow * 0.25f, look_.fog * 0.4f}) * (1 - look_.night * 0.6f));
         };
         const Rgb ground = tint({1.0f, 0.78f, 0.64f}, match_ ? Rgb{0.60f, 0.66f, 0.92f} : Rgb{0.27f, 0.34f, 0.60f});
         const Rgb folk = tint({1.04f, 0.86f, 0.74f}, match_ ? Rgb{0.86f, 0.89f, 1.0f} : Rgb{0.52f, 0.58f, 0.84f});
-        return {ground, folk, mix(ground, match_ ? Rgb{0.80f, 0.87f, 1.05f} : Rgb{0.44f, 0.54f, 0.86f}, look_.night)};
+        return {stormy(ground), stormy(folk), stormy(mix(ground, match_ ? Rgb{0.80f, 0.87f, 1.05f} : Rgb{0.44f, 0.54f, 0.86f}, look_.night))};
     }
 
     Picture pic_;
@@ -764,7 +825,8 @@ private:
         const float lum = luma(c);
         Rgb out = mix(c, Rgb{0.72f, 0.77f, 0.84f} * (0.55f + lum * 0.5f), std::max(look_.rain, look_.snow * 0.6f) * 0.75f);
         out = mix(out, Rgb{1.05f, 0.62f, 0.42f} * (0.35f + lum * 0.7f), look_.dusk * 0.75f);
-        return mix(out, Rgb{0.05f, 0.07f, 0.2f} + Rgb{0.1f, 0.13f, 0.26f} * lum, look_.night * 0.92f);
+        out = mix(out, Rgb{0.05f, 0.07f, 0.2f} + Rgb{0.1f, 0.13f, 0.26f} * lum, look_.night * 0.92f);
+        return mix(out * (1 - look_.storm * 0.25f) + Rgb{0.45f, 0.48f, 0.58f} * flash(), mist(), look_.fog * 0.8f);
     }
 
     Rgb snowed(const Rgb& c, const V3& p, const V3& n, const Tracks& tracks_, bool lined, float& lies) const {
@@ -933,9 +995,9 @@ private:
     }
 
     // One of many things falling in a box around the focus, that comes in on one side when it leaves by the other.
-    V3 falling(uint32_t which, float speed, float sway, float box) const {
+    V3 falling(uint32_t which, float speed, float sway, float box, float wind = 0.045f) const {
         const float phase = chance(which * 5 + 3) * 6.2831853f, gust = time_ * 0.017f + phase;
-        const V3 at{chance(which * 5) * box + std::sin(gust) * sway + time_ * 0.045f, chance(which * 5 + 1) * box - time_ * speed, chance(which * 5 + 2) * box + std::cos(gust * 0.8f) * sway};
+        const V3 at{chance(which * 5) * box + std::sin(gust) * sway + time_ * wind, chance(which * 5 + 1) * box - time_ * speed, chance(which * 5 + 2) * box + std::cos(gust * 0.8f) * sway};
         const auto wrap = [&](float v, float middle) {
             const float d = (v - middle) / box;
             return middle + (d - float(floor_int(d)) - 0.5f) * box;
@@ -944,7 +1006,8 @@ private:
         return {wrap(at.x, middle.x), wrap(at.y, middle.y), wrap(at.z, middle.z)};
     }
     Rgb air() const {
-        return mix(mix(Rgb{1, 1, 1}, Rgb{1.0f, 0.86f, 0.74f}, look_.dusk), match_ ? Rgb{0.92f, 0.95f, 1.0f} : Rgb{0.62f, 0.70f, 0.95f}, look_.night);
+        const Rgb hour = mix(mix(Rgb{1, 1, 1}, Rgb{1.0f, 0.86f, 0.74f}, look_.dusk), match_ ? Rgb{0.92f, 0.95f, 1.0f} : Rgb{0.62f, 0.70f, 0.95f}, look_.night);
+        return hour * mix({1, 1, 1}, {1.0f, 0.68f, 0.79f}, look_.petals);
     }
     Rgb air_light(int x, int y) const { return dark() && !match_ ? air() + lit(x, y) : air(); }
     void blend(int x, int y, const Rgb& with, float much) {
@@ -981,20 +1044,20 @@ private:
     void scatter() {
         flakes_.clear(), drops_.clear();
         const auto on_screen = [&](float x, float y) { return x >= 0 && y >= 0 && x < float(pic_.width) && y < float(pic_.height); };
-        for (int k = 0, count = int(look_.snow * kFlakes); k < count; k++) {
+        for (int k = 0, count = flakes_wanted(); k < count; k++) {
             const float weight = chance(uint32_t(k) + 900001u);
             Falling f{};
-            f.w = project(falling(uint32_t(k), 0.16f + weight * 0.14f, 2.5f, reach_ * 1.25f), f.x, f.y);
+            f.w = project(falling(uint32_t(k), (0.16f + weight * 0.14f) * (1 - fluttering() * 0.35f), 2.5f + fluttering() * 4, reach_ * 1.25f), f.x, f.y);
             if (f.w < 6 * unit_ || !on_screen(f.x, f.y) || hidden(int(f.x), int(f.y), f.w)) continue;
-            f.r = std::clamp((0.13f + weight * 0.22f) * zoom_ / f.w, 0.6f, float(pic_.height) * 0.014f);
+            f.r = std::clamp((0.13f + weight * 0.22f) * (1 + look_.petals) * zoom_ / f.w, 0.6f, float(pic_.height) * 0.014f);
             f.solid = (0.5f + weight * 0.45f) * step_up(6, 40, f.w / unit_);
             flakes_.push_back(f);
         }
-        for (int k = 0, count = int(look_.rain * kDrops); k < count; k++) {
-            const V3 p = falling(uint32_t(k) + 50000u, 2.6f, 0, reach_ * 1.25f);
+        for (int k = 0, count = drops_wanted(); k < count; k++) {
+            const V3 p = falling(uint32_t(k) + 50000u, 2.6f, 0, reach_ * 1.25f, 0.045f - blown());
             Falling f{};
             f.w = project(p, f.x, f.y);
-            if (f.w < 12 * unit_ || !on_screen(f.x, f.y) || project(p + V3{0.35f, 6.5f, 0}, f.x1, f.y1) <= 0 || hidden(int(f.x), int(f.y), f.w)) continue;
+            if (f.w < 12 * unit_ || !on_screen(f.x, f.y) || project(p + V3{0.35f + blown() * 2.5f, 6.5f, 0}, f.x1, f.y1) <= 0 || hidden(int(f.x), int(f.y), f.w)) continue;
             f.r = std::max(1.0f, 0.10f * zoom_ / f.w);
             f.solid = 0.42f * step_up(12, 60, f.w / unit_);
             drops_.push_back(f);

@@ -36,6 +36,7 @@ FORBIDDEN = re.compile(r"\b(missing|not found|error|failed)\b", re.I)
 # Real error reporting lines (not normal informational logs).
 ALLOWED_ERROR_LOGS = {
     ("runtime/src/mods.cpp", "[mods] %s: error: %s\\n"),
+    ("runtime/src/mods.cpp", "[mods] %s: error: %s: %s (its other files stay on)\\n"),
     ("runtime/src/host.cpp", "[host] SDL_Init failed: %s\\n"),
 }
 

@@ -1,6 +1,7 @@
 // When the hour and the weather of sky.h are drawn, and which ones, and what the techniques leave on the pitch
 // (docs/graphics/SKY.md). The game's memory is only read.
 #include <algorithm>
+#include <cstdlib>
 #include <ctime>
 #include <string>
 
@@ -94,12 +95,12 @@ void sky_frame(bool replay) {
     const int screen = overlay_at(NTR_PRESENCE_AREA);  // 0: the towns, 1: a match (NTR_PRESENCE_SCREENS)
     const bool match = screen == 1;
     if (!match && !(screen == 0 && place_is_outside())) return gpu3d_set_sky({}, false, 0);
-    int minutes = 0;
-    if (g_choice.hour == SkyChoice::Hour::Clock) {
-        const std::time_t now = std::time(nullptr);
-        if (const std::tm* local = std::localtime(&now)) minutes = local->tm_hour * 60 + local->tm_min;
-    }
-    sky::Look look = sky_look_at(g_choice, minutes);
+    static const char* const at = std::getenv("NTR_SKY_AT");  // seconds since 1970, for tests
+    const std::time_t now = at ? std::time_t(std::atoll(at)) : std::time(nullptr);
+    int minutes = 0, month = 1;
+    if (const std::tm* local = std::localtime(&now)) minutes = local->tm_hour * 60 + local->tm_min, month = local->tm_mon + 1;
+    if (g_choice.hour == SkyChoice::Hour::Cycle) minutes = int(now % 1440);
+    sky::Look look = sky_look_at(g_choice, minutes, month, int64_t(now));
     bool ready = false;
 #ifdef NTR_GROUND
     if (match && g_choice.ground && !replay) {  // a replay is of before the marks

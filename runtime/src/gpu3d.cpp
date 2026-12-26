@@ -3737,6 +3737,10 @@ bool glows(const Polygon& p) {
     for (int v = 0; v < p.count; v++)
         for (int k = 0; k < 3; k++) c[k] += p.vert[v].rgb[k] / 31.0f / float(p.count);
     if (p.decoded && !p.host_tex) {
+        // The sea is blue too, but darker, and its texture goes on over many tiles.
+        const float wide = float(8 << (p.teximage >> 20 & 7)), high = float(8 << (p.teximage >> 23 & 7));
+        for (int v = 0; v < p.count; v++)
+            if (p.vert[v].u < -1 || p.vert[v].v < -1 || p.vert[v].u > wide + 1 || p.vert[v].v > high + 1) return false;
         const auto it = g_tex_cache.find(texture_key(p));
         if (it == g_tex_cache.end()) return false;
         DecodedTexEntry& t = it->second;
@@ -3748,7 +3752,7 @@ bool glows(const Polygon& p) {
         }
         for (int k = 0; k < 3; k++) c[k] *= t.mean[k];
     }
-    return c[2] > 0.5f && c[2] > c[0] + 0.12f && c[2] > c[1] - 0.1f;
+    return c[2] > 0.85f && c[2] > c[0] + 0.2f && c[2] > c[1] - 0.1f;
 }
 
 bool looks_like_sprite(const Polygon& p) { return !p.hd_texels && drawn_straight(p); }

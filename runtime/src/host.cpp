@@ -8363,14 +8363,19 @@ void read_accessibility_settings() {
 SkyChoice sky_asked() {
     static const char* env = std::getenv("NTR_SKY");  // NTR_SKY=night+snow for tests
     return sky_choice_of(env && *env ? env : g_app.config.get("video", "sky_time") + "+" + g_app.config.get("video", "sky_weather") +
-                                          (sky_has_ground() && g_app.config.get_bool("video", "ground_marks") ? "+ground" : ""));
+                                          (sky_has_ground() && g_app.config.get_bool("video", "ground_marks") ? "+ground" : "") +
+                                          (g_app.config.get("video", "lighting") == "full" ? "+sun" : ""));
+}
+bool soft_shadows_asked() {
+    static const char* env = std::getenv("NTR_SOFT_CORNERS");
+    return env && *env ? *env != '0' : g_app.config.get("video", "lighting") != "game";
 }
 
-// Who draws the 3D. The hour and the weather are too much for most processors at the large sizes: with them the graphics
+// Who draws the 3D. The hour, the weather and the soft shadows are too much for most processors at the large sizes: with them the graphics
 // card draws it even when it was not chosen, as long as it can and keeps up (host_native3d.cpp).
 std::string renderer_asked() {
 #ifndef __ANDROID__
-    if (sky_asked().on()) return "gpu";
+    if (sky_asked().on() || soft_shadows_asked()) return "gpu";
 #endif
     return g_app.config.get("video", "renderer");
 }
@@ -8379,9 +8384,9 @@ std::string renderer_asked() {
 void log_sky() {
     static std::string last;
     const SkyChoice choice = sky_asked();
-    if (last.empty() && !choice.on()) return;
+    if (last.empty() && !choice.on() && !soft_shadows_asked()) return;
     const std::string now = sky_name(choice) + (!choice.on() ? "" : gpu3d_sky_on() ? ", drawn in this place" : ", not in this place") +
-                            "; the 3D at x" + std::to_string(gpu3d_scale()) + (native3d::active() ? " by the graphics card" : " by the processor");
+                            "; the 3D at x" + std::to_string(gpu3d_scale()) + (soft_shadows_asked() ? ", soft shadows" : "") + (native3d::active() ? " by the graphics card" : " by the processor");
     if (now == last) return;
     last = now;
     NTR_LOG("[sky] %s (frame %llu)\n", now.c_str(), (unsigned long long)g_clock.frame);
@@ -8398,6 +8403,7 @@ void apply_video_settings() {
     const bool was_column_right = g_video.column_right;
     read_layout_settings();
     read_accessibility_settings();
+    gpu3d_set_soft_corners(soft_shadows_asked());
     native3d::configure(g_video.renderer, renderer_asked(), cfg.get("video", "supersampling"));
     if (sky_asked().on() && gpu3d_backend()) gpu3d_backend()->draws_sky();  // its shader made now, not on the way out of a house
     if (g_video.second_window && !g_sub.window) {

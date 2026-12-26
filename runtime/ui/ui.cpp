@@ -638,7 +638,7 @@ bool sk(const char* label, const char* icon_name, Tone tone, SkSize size, float 
         if (row) look_row(dl, lo, hi, tone == Tone::On, lit);
         else look_pill(dl, lo, hi, tone == Tone::On ? Pill::On : tone == Tone::Red ? Pill::Red : Pill::Rest, lit, alpha);
         ink = main = dark || tone == Tone::On ? IM_COL32_WHITE : tone == Tone::Red ? g_look->red : g_look->ink;
-        if (!dark && tone == Tone::Glass) main = g_look->on;
+        if (!dark && tone == Tone::Glass) main = g_look->title;
         cut = dark ? row ? tone == Tone::On || lit ? kDsChosen : kDsRow : rgba(57, 57, 57) : tone == Tone::On ? g_look->on : g_look->paper;
     } else if (tone == Tone::On) {
         fill(dl, lo, hi, kSkew, faded(on_left(), alpha), faded(on_right(), alpha), -1, U(3));
@@ -878,7 +878,7 @@ int list_box(const char* id, const std::vector<std::string>& items, int chosen, 
     const ImVec2 c(hi.x - U(18), cy);
     const float r = U(4.5f), up = open ? -1.0f : 1.0f;
     const ImVec2 arrow[3] = {ImVec2(c.x - r, c.y - r * 0.5f * up), ImVec2(c.x, c.y + r * 0.6f * up), ImVec2(c.x + r, c.y - r * 0.5f * up)};
-    dl->AddPolyline(arrow, 3, faded(g_look ? orange_look() ? kDsTitle : g_look->on : kIconBlue, a), 0, U(2));
+    dl->AddPolyline(arrow, 3, faded(g_look ? orange_look() ? kDsTitle : g_look->title : kIconBlue, a), 0, U(2));
     focus_ring(dl, lo, hi, kSkew);
 
     int pressed = -1;
@@ -1022,9 +1022,9 @@ float draw_key(ImDrawList* dl, float x, float cy, const char* text) {
     const float w = key_width(text), h = U(20);
     const bool arcade = g_key_theme == PageTheme::Arcade, dark = g_key_theme == PageTheme::VictoryDark;
     const ImVec2 lo(x, cy - h / 2), hi(x + w, cy + h / 2);
-    dl->AddRectFilled(lo, hi, arcade ? rgba(40, 16, 12) : dark ? rgba(48, 56, 74) : rgba(22, 36, 74), U(3));
-    dl->AddRect(lo, hi, arcade ? rgba(168, 84, 40) : dark ? rgba(92, 106, 134) : rgba(44, 63, 112), U(3), 0, U(1));
-    dl->AddLine(ImVec2(lo.x + U(2), hi.y - U(1)), ImVec2(hi.x - U(2), hi.y - U(1)), arcade ? rgba(18, 7, 6) : dark ? rgba(16, 19, 27) : rgba(8, 15, 36), U(2));
+    dl->AddRectFilled(lo, hi, arcade ? rgba(40, 16, 12) : dark ? rgba(32, 60, 128) : rgba(22, 36, 74), U(3));
+    dl->AddRect(lo, hi, arcade ? rgba(168, 84, 40) : dark ? rgba(82, 116, 190) : rgba(44, 63, 112), U(3), 0, U(1));
+    dl->AddLine(ImVec2(lo.x + U(2), hi.y - U(1)), ImVec2(hi.x - U(2), hi.y - U(1)), arcade ? rgba(18, 7, 6) : dark ? rgba(8, 17, 46) : rgba(8, 15, 36), U(2));
     ImFont* font = has_arrow(text) ? g_fonts.label : g_fonts.bold;
     const ImVec2 ts = text_size(font, 11, text);
     text_at(dl, font, 11, ImVec2(x + (w - ts.x) / 2, cy - ts.y / 2 - U(0.5f)), g_look ? IM_COL32_WHITE : kSkInk, text);
@@ -3194,9 +3194,12 @@ void general_page() {
 void misc_page() {
     section(L("SCENERY"), true);
     choice_row(L("Time of day"), L("Outdoors and in the matches, from 3D resolution ×2 on. Seen once this menu is closed."),
-               "video", "sky_time", {"game", "clock", "evening", "night"}, {L("As in the game"), L("Your PC's clock"), L("Evening"), L("Night")});
+               "video", "sky_time", {"game", "clock", "cycle", "evening", "night"}, {L("As in the game"), L("Your PC's clock"), L("A day in 24 minutes"), L("Evening"), L("Night")});
     choice_row(L("Weather"), L("Outdoors and in the matches, from 3D resolution ×2 on. Seen once this menu is closed."),
-               "video", "sky_weather", {"game", "snow", "rain"}, {L("As in the game"), L("Snow"), L("Rain")});
+               "video", "sky_weather", {"game", "changing", "snow", "rain", "storm", "fog", "petals"},
+               {L("As in the game"), L("Changing"), L("Snow"), L("Rain"), L("Storm"), L("Fog"), L("Petals")});
+    choice_row(L("Lighting"), L("Soft shadows where things touch, and the sun on the walls outdoors. From 3D resolution ×2 on. Seen once this menu is closed."),
+               "video", "lighting", {"game", "soft", "full"}, {L("As in the game"), L("Soft shadows"), L("Shadows and sun")});
     if (g_session.options.ground_marks)
         toggle_row(L("Marks on the pitch"), L("The special techniques burn, freeze or tear the pitch for half a minute, from 3D resolution ×2 on. The match does not change."),
                    "video", "ground_marks");
@@ -3385,7 +3388,7 @@ void states_page(const std::vector<StateSlot>& slots, const std::string& state_m
         // Its number, in a slanted tag (yellow for the slot the shortcuts use).
         const std::string num = std::to_string(number);
         const ImVec2 ns = text_size(g_fonts.heavy, 13, num.c_str());
-        const ImU32 tag = orange_look() ? kEmberLine : g_look && g_look->theme == PageTheme::VictoryDark ? rgba(10, 12, 18, 0.85f) : rgba(6, 16, 44, 0.85f);
+        const ImU32 tag = orange_look() ? kEmberLine : g_look && g_look->theme == PageTheme::VictoryDark ? rgba(6, 14, 40, 0.85f) : rgba(6, 16, 44, 0.85f);
         const ImVec2 n_lo(lo.x + U(10), lo.y + U(8)), n_hi(n_lo.x + ns.x + U(16), n_lo.y + U(22));
         fill(dl, n_lo, n_hi, g_look ? 0 : kSkew, chosen ? kYellow : tag, chosen ? kYellow : tag, -1, U(3));
         text_at(dl, g_fonts.heavy, 13, ImVec2(n_lo.x + U(8), (n_lo.y + n_hi.y - ns.y) / 2), chosen ? rgba(10, 20, 50) : IM_COL32_WHITE,

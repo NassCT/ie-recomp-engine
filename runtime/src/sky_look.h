@@ -2,6 +2,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -10,18 +11,19 @@
 namespace ntr {
 
 struct SkyChoice {
-    enum class Hour { Game, Clock, Evening, Night } hour = Hour::Game;  // Clock: the PC's
-    enum class Weather { Game, Snow, Rain } weather = Weather::Game;
+    enum class Hour { Game, Clock, Cycle, Evening, Night } hour = Hour::Game;  // Clock: the PC's; Cycle: a day in 24 minutes
+    enum class Weather { Game, Changing, Snow, Rain, Storm, Fog, Petals } weather = Weather::Game;
     bool ground = false;  // the techniques mark the pitch (ground_marks.h)
-    bool on() const { return hour != Hour::Game || weather != Weather::Game || ground; }
+    bool sun = false;     // lighting = full
+    bool on() const { return hour != Hour::Game || weather != Weather::Game || ground || sun; }
     bool operator==(const SkyChoice&) const = default;
 };
 
 // For the log.
 inline std::string sky_name(const SkyChoice& c) {
-    static constexpr const char* kHours[] = {"game", "clock", "evening", "night"};
-    static constexpr const char* kWeathers[] = {"game", "snow", "rain"};
-    return std::string("hour ") + kHours[int(c.hour)] + ", weather " + kWeathers[int(c.weather)] + (c.ground ? ", marks on the pitch" : "");
+    static constexpr const char* kHours[] = {"game", "clock", "cycle", "evening", "night"};
+    static constexpr const char* kWeathers[] = {"game", "changing", "snow", "rain", "storm", "fog", "petals"};
+    return std::string("hour ") + kHours[int(c.hour)] + ", weather " + kWeathers[int(c.weather)] + (c.ground ? ", marks on the pitch" : "") + (c.sun ? ", sunlight" : "");
 }
 
 // "night+snow": words in any order; one that is not known counts for nothing.
@@ -29,20 +31,47 @@ inline SkyChoice sky_choice_of(std::string_view text) {
     SkyChoice c;
     const auto has = [&](std::string_view word) { return text.find(word) != std::string_view::npos; };
     if (has("clock")) c.hour = SkyChoice::Hour::Clock;
+    if (has("cycle")) c.hour = SkyChoice::Hour::Cycle;
     if (has("evening")) c.hour = SkyChoice::Hour::Evening;
     if (has("night")) c.hour = SkyChoice::Hour::Night;
+    if (has("changing")) c.weather = SkyChoice::Weather::Changing;
     if (has("snow")) c.weather = SkyChoice::Weather::Snow;
     if (has("ground")) c.ground = true;
     if (has("rain")) c.weather = SkyChoice::Weather::Rain;
+    if (has("storm")) c.weather = SkyChoice::Weather::Storm;
+    if (has("fog")) c.weather = SkyChoice::Weather::Fog;
+    if (has("petals")) c.weather = SkyChoice::Weather::Petals;
+    if (has("sun")) c.sun = true;
     return c;
 }
 
-// `minutes` of the day, for Hour::Clock. The evening comes from 17:30 on, the night from 20:00 to 6:00, the dawn is an evening.
-inline sky::Look sky_look_at(const SkyChoice& c, int minutes) {
+// A weather that changes: each ten minutes has one, by the season; the last minute goes over to the next.
+inline void changing_weather(sky::Look& look, int month, int64_t seconds) {
+    using Weather = SkyChoice::Weather;
+    constexpr int64_t kTurn = 600;
+    const auto add = [&](int64_t turn, float much) {
+        const float drawn = sky::chance(uint32_t(turn) * 31u + 5u);
+        const bool winter = month == 12 || month <= 2, spring = month >= 3 && month <= 5;
+        const Weather w = drawn < 0.4f ? Weather::Game : drawn < 0.52f ? Weather::Fog : drawn < 0.75f ? (winter ? Weather::Snow : Weather::Rain)
+                        : winter ? (drawn < 0.9f ? Weather::Snow : Weather::Rain) : spring ? Weather::Petals : Weather::Storm;
+        if (w == Weather::Snow) look.snow += much;
+        if (w == Weather::Rain || w == Weather::Storm) look.rain += much;
+        if (w == Weather::Storm) look.storm += much;
+        if (w == Weather::Fog) look.fog += much;
+        if (w == Weather::Petals) look.petals += much;
+    };
+    const int64_t turn = seconds / kTurn;
+    const float over = std::clamp(float(seconds % kTurn - (kTurn - 60)) / 60, 0.0f, 1.0f);
+    add(turn, 1 - over);
+    if (over > 0) add(turn + 1, over);
+}
+
+// `minutes` of the day, for Hour::Clock and Hour::Cycle; `month` and `seconds` since any day, for the weather that changes. The evening comes from 17:30 on, the night from 20:00 to 6:00, the dawn is an evening.
+inline sky::Look sky_look_at(const SkyChoice& c, int minutes, int month = 1, int64_t seconds = 0) {
     sky::Look look;
     if (c.hour == SkyChoice::Hour::Evening) look.dusk = 1;
     if (c.hour == SkyChoice::Hour::Night) look.night = 1;
-    if (c.hour == SkyChoice::Hour::Clock) {
+    if (c.hour == SkyChoice::Hour::Clock || c.hour == SkyChoice::Hour::Cycle) {
         const auto between = [&](int from, int to) { return std::clamp(float(minutes - from) / float(to - from), 0.0f, 1.0f); };
         const float falls = between(19 * 60, 20 * 60), rises = between(6 * 60, 7 * 60);
         look.night = minutes >= 12 * 60 ? falls : 1 - rises;
@@ -50,7 +79,12 @@ inline sky::Look sky_look_at(const SkyChoice& c, int minutes) {
         look.dusk = std::max(0.0f, look.dusk - look.night);
     }
     if (c.weather == SkyChoice::Weather::Snow) look.snow = 1;
-    if (c.weather == SkyChoice::Weather::Rain) look.rain = 1;
+    if (c.weather == SkyChoice::Weather::Rain || c.weather == SkyChoice::Weather::Storm) look.rain = 1;
+    if (c.weather == SkyChoice::Weather::Storm) look.storm = 1;
+    if (c.weather == SkyChoice::Weather::Fog) look.fog = 1;
+    if (c.weather == SkyChoice::Weather::Petals) look.petals = 1;
+    if (c.weather == SkyChoice::Weather::Changing) changing_weather(look, month, seconds);
+    if (c.sun) look.sun = 1;
     return look;
 }
 

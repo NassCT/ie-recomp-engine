@@ -1,14 +1,15 @@
 # The hour and the weather
 
-Evening, night, snow and rain, in the outdoor places and in the matches of IE1 and IE2. **Off at the start.** Pause › Display, or `config.ini`:
+Evening, night, snow, rain, storm, fog and petals, in the outdoor places and in the matches of IE1 and IE2. **Off at the start.** Pause › Misc, or `config.ini`:
 
 | `[video]` | Values |
 |---|---|
-| `sky_time` | `game` (as in the game), `clock` (the PC's: evening from 17:30, night from 20:00 to 6:00, dawn until 8:00), `evening`, `night` |
-| `sky_weather` | `game`, `snow`, `rain` |
+| `sky_time` | `game` (as in the game), `clock` (the PC's: evening from 17:30, night from 20:00 to 6:00, dawn until 8:00), `cycle` (the same day in 24 minutes: a second is a minute), `evening`, `night` |
+| `sky_weather` | `game`, `changing`, `snow`, `rain`, `storm`, `fog`, `petals` |
+| `lighting` | `game`, `soft` (the soft shadows of SMOOTH-3D.md, indoors too), `full` (these and the sun, outdoors and in the matches) |
 | `ground_marks` | `true`, `false`: what the techniques leave on the pitch (below) |
 
-`NTR_SKY=night+snow` takes their place, for tests (`clock`, `evening`, `night`, `snow`, `rain`, `ground`).
+`NTR_SKY=night+snow` takes their place, for tests (the values above, `ground` and `sun`); `NTR_SKY_AT=1800000000` is the date, in seconds since 1970.
 
 It needs `resolution_3d` 2 or more, and the graphics card then draws the 3D when it can, even when `renderer = software` (`renderer_asked` in `host.cpp`; not on Android; `NTR_RENDERER=software` still wins). When it cannot, or does not keep up, the processor does it, much more slowly. The log has a `[sky]` line each time the hour, the weather, whether this place has them, the size or who draws the 3D changes. The game knows nothing of it: nothing is written in its memory, and what it can read back (the picture at native size, a display capture) is the DS's.
 
@@ -17,6 +18,11 @@ It needs `resolution_3d` 2 or more, and the graphics card then draws the 3D when
 - **In a town**: a tint of the hour; at night the lit windows and lamps, their glow, and their light on the ground in front. The snow lies on what faces up, roofs included, thicker here and there; those who walk leave footprints, which new snow fills again in a minute and a half. The rain darkens the ground, makes puddles where the scene is reflected, and streaks.
 - **In a match seen from above**: snow on the grass, with the lines in red as is done on a snowy pitch; footprints, and a trail behind the ball. In the rain, puddles and rings where the drops land.
 - **In the duels and techniques**: the same as in a town, without the lamps; the sky gets darker at night.
+- **Storm**: the rain, leaning and thicker, a darker light, and a lightning every few seconds: a soft light over the scene that fades, never a white screen.
+- **Fog**: thicker with the distance, in banks that drift; the lit windows color it at night.
+- **Petals**: they fall slowly, and some lie on the ground.
+- **Changing** (`changing_weather` in `sky_look.h`): each ten minutes of the PC's clock have a weather, two times in five none; snow from December to February only, petals from March to May. The last minute goes over to the next one.
+- **The sun** (`sunlit`): what faces left and front is warm, what faces right is in the shade, the ground does not change. In the evening it is there without `lighting = full`.
 - **Indoors**, in the labyrinths, in the menus: nothing.
 
 ## The ground
@@ -62,7 +68,7 @@ Footprints are a grid of 1024 x 1024 squares that starts over (`Tracks`). A char
 
 ## Cost
 
-**With the graphics card**, preparing a frame takes the processor 0.8 ms without the effect and 0.8 to 1.2 ms with it (town, ×4, 4-thread server). The card itself: a software one takes 1.5 to 1.7 times as long for the whole frame. No real card was measured yet.
+**With the graphics card**, preparing a frame takes the processor 0.8 ms without the effect and 0.8 to 1.2 ms with it (town, ×4, 4-thread server). The card itself: a software one takes 1.5 to 1.7 times as long for the whole frame. No real card was measured yet. With the soft shadows and the rest (town, ×4, software card, whole frame): soft shadows 1.3 times as long, with the sun 1.7, a storm at night 2.5.
 
 **With the processor**:
 

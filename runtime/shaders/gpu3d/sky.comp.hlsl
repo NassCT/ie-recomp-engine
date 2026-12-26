@@ -33,6 +33,8 @@ cbuffer Params : register(b0, space2) {
     float4 eye;       // the viewer, zoom
     float4 look;      // night, dusk, snow, rain
     float4 now;       // time, the unit; the match seen from above: its corner
+    float4 more;      // fog, storm, lightning, sunlight
+    float4 mist;      // its color; petals
     float4 ground;    // the tints of the hour: of the ground, of the characters, of the snow, of what falls
     float4 folk;
     float4 on_snow;
@@ -193,7 +195,32 @@ float3 far_away(float3 c) {
     const float lum = luma(c);
     float3 o = lerp(c, float3(0.72, 0.77, 0.84) * (0.55 + lum * 0.5), max(look.w, look.z * 0.6) * 0.75);
     o = lerp(o, float3(1.05, 0.62, 0.42) * (0.35 + lum * 0.7), look.y * 0.75);
-    return lerp(o, float3(0.05, 0.07, 0.2) + float3(0.1, 0.13, 0.26) * lum, look.x * 0.92);
+    o = lerp(o, float3(0.05, 0.07, 0.2) + float3(0.1, 0.13, 0.26) * lum, look.x * 0.92);
+    return lerp(o * (1.0 - more.y * 0.25) + float3(0.45, 0.48, 0.58) * more.z, mist.xyz, more.x * 0.8);
+}
+
+// How much fog is between the viewer and a place: more with the distance, in banks that drift.
+float thick(float3 p, float w) {
+    const float middle = dot(asfloat(work.Load3(0)), distance_.xyz) + distance_.w;  // the distance of what the picture looks at
+    const float bank = cloud(p.x * 0.05 + now.x * 0.0025, p.z * 0.05 - p.y * 0.03);
+    return more.x * clamp(0.40 + 0.45 * step_up(0.95, 1.5, w / max(1e-3, middle)) + (bank - 0.5) * 1.1, 0.0, 0.88);
+}
+float thick_field(float3 p) {
+    if (more.x <= 0) return 0;
+    const float bank = cloud(p.x * 0.035 + now.x * 0.0025, p.z * 0.035) * 0.75 + cloud(p.x * 0.12 - now.x * 0.004, p.z * 0.12) * 0.25;
+    return more.x * (0.2 + 0.5 * step_up(0.3, 0.75, bank));
+}
+// The sun is low on the left, in front of what faces the viewer. The ground keeps its light.
+float3 sunlit(float3 n) {
+    const float s = dot(n, float3(-0.72, 0.30, 0.62)) - 0.30;
+    return s > 0 ? lerp(1.0, float3(1.50, 1.26, 0.92), min(1.0, s * 2.0) * more.w) : lerp(1.0, float3(0.55, 0.62, 0.84), min(1.0, s * -1.3) * more.w);
+}
+// Petals on the ground, here and there.
+float3 strewn(float3 c, float3 p) {
+    const float2 at = p.xz * 0.9, cell = floor(at), d = at - cell - 0.5;
+    const float there = chance((uint(int(cell.x)) * 73856093u) ^ (uint(int(cell.y)) * 19349663u)), heap = cloud(p.x * 0.09 + 30.0, p.z * 0.09);
+    if (there > mist.w * step_up(0.3, 0.8, heap) * 0.4 || dot(d, d) > 0.14) return c;
+    return lerp(c, float3(1.0, 0.70, 0.80) * (0.5 + 0.6 * luma(c)), 0.85);
 }
 
 float3 snowed(float3 c, float3 p, float3 n, bool lined, bool match_, inout float lies) {
@@ -355,9 +382,9 @@ void ring(float2 at, float r, float solid) {
     }
 }
 float around(float v, float middle, float box) { return middle + (frac((v - middle) / box) - 0.5) * box; }
-float3 falling(uint which, float speed, float sway, float box) {
+float3 falling(uint which, float speed, float sway, float box, float wind) {
     const float phase = chance(which * 5 + 3) * 6.2831853, gust = now.x * 0.017 + phase;
-    const float3 at = float3(chance(which * 5) * box + sin(gust) * sway + now.x * 0.045, chance(which * 5 + 1) * box - now.x * speed,
+    const float3 at = float3(chance(which * 5) * box + sin(gust) * sway + now.x * wind, chance(which * 5 + 1) * box - now.x * speed,
                              chance(which * 5 + 2) * box + cos(gust * 0.8) * sway);
     const float3 focus = asfloat(work.Load3(0)), middle = focus + (eye.xyz - focus) * 0.42;
     return float3(around(at.x, middle.x, box), around(at.y, middle.y, box), around(at.z, middle.z, box));
@@ -379,14 +406,15 @@ void fall(uint k) {
         return;
     }
     const float reach = asfloat(work.Load(12)), unit = now.y;
+    const float blown = more.y > 0 ? 1.0 : 0.0, fluttering = mist.w > 0 ? 1.0 : 0.0;  // not in between: they are multiplied by the time
     if (k < turn_.x) {
         const float weight = chance(k + 900001u);
-        const float3 q = project(falling(k, 0.16 + weight * 0.14, 2.5, reach * 1.25));
+        const float3 q = project(falling(k, (0.16 + weight * 0.14) * (1.0 - fluttering * 0.35), 2.5 + fluttering * 4.0, reach * 1.25, 0.045));
         if (q.z < 6.0 * unit || !seen(q)) return;
-        const float r = clamp((0.13 + weight * 0.22) * eye.w / q.z, 0.6, float(size.y) * 0.014);
+        const float r = clamp((0.13 + weight * 0.22) * (1.0 + mist.w) * eye.w / q.z, 0.6, float(size.y) * 0.014);
         flake(q.xy, r, (0.5 + weight * 0.45) * step_up(6, 40, q.z / unit), air.xyz + lit(int(q.x), int(q.y)));
     } else {
-        const float3 p = falling(k - turn_.x + 50000u, 2.6, 0, reach * 1.25), q = project(p), above = project(p + float3(0.35, 6.5, 0));
+        const float3 p = falling(k - turn_.x + 50000u, 2.6, 0, reach * 1.25, 0.045 - blown), q = project(p), above = project(p + float3(0.35 + blown * 2.5, 6.5, 0));
         if (q.z < 12.0 * unit || above.z <= 0 || !seen(q)) return;
         drop(q.xy, above.xy, max(1.0, 0.10 * eye.w / q.z), 0.42 * step_up(12, 60, q.z / unit), (air.xyz + lit(int(q.x), int(q.y))) * gray);
     }
@@ -396,17 +424,18 @@ void fall(uint k) {
 
 float3 painted_field(float3 c, int x, int y, uint depth) {
     if (depth <= depths.z || (depth >= depths.y && depth < depths.x)) return c;  // the panels, the orders' arrows
-    if (depth < depths.y) return c * folk.xyz;
     if (depth == size.z) return c;
     const float to_unit = 1.0 / (kDots * float(size.w));
     const float3 p = float3((float(x) + 0.5 - float(size.x) * 0.5) * to_unit - now.z, 0, (float(y) + 0.5 - float(size.y) * 0.5) * to_unit - now.w);
+    if (depth < depths.y) return lerp(c * folk.xyz, mist.xyz, thick_field(p) * 0.6);
     float lies = 0;
     if (look.z > 0) c = snowed(c, p, float3(0, 1, 0), true, true, lies);
     if (look.w > 0) c = wet_field(c, p);
+    if (mist.w > 0) c = strewn(c, p);
     float3 own = 0;
     if ((sizes.w >> 8) != 0) c = marked(c, p, own, lies);
     const float2 d = (float2(x, y) / float2(size.xy) - 0.5) * 2.0;
-    return c * lerp(ground.xyz, on_snow.xyz, lies) * (1.0 + look.x * (0.34 - 0.42 * dot(d, d))) + own;
+    return lerp(c * lerp(ground.xyz, on_snow.xyz, lies) * (1.0 + look.x * (0.34 - 0.42 * dot(d, d))) + own, mist.xyz, thick_field(p));
 }
 float3 painted(float3 c, int x, int y, uint drawn, bool glowing) {
     const float4 p = place_of(x, y, drawn & 0xFFFFFF);
@@ -425,12 +454,15 @@ float3 painted(float3 c, int x, int y, uint drawn, bool glowing) {
         float lies = 0;
         if (!bare && look.z > 0) c = snowed(c, p.xyz, n.xyz, is(kMatch) && thin(x, y, p.w), is(kMatch), lies);
         if (!bare && look.w > 0) c = wet(c, p, n.xyz);
+        if (!bare && mist.w > 0 && n.y > 0.8 && (!is(kMatch) || on_pitch(c0, p.xyz, n.xyz, false))) c = strewn(c, p.xyz);
+        if (!bare && more.w > 0) c *= sunlit(n.xyz);
         float3 fire = 0;
         if (is(kMatch) && (sizes.w >> 8) != 0 && !bare && on_pitch(c0, p.xyz, n.xyz, thin(x, y, p.w))) c = marked(c, p.xyz, fire, lies);
         o = c * (glowing ? lerp(folk.xyz, 1.0, 0.5) : lerp(ground.xyz, on_snow.xyz, lies)) + fire;
         if (is(kMatch)) o = lerp(o, far_away(c), max(step_up(300, 700, p.w), step_up(120, 200, p.w) * step_up(0.12, 0.3, blue)));
         o = o * (1.0 - min(1.0, luma(own) * 1.5)) + c * light + own;
     }
+    if (more.x > 0 && p.w > 0) o = lerp(o, mist.xyz + light * 0.6, thick(p.xyz, p.w));
     return is(kGlows) ? o + glow_between(2, x, y) * 0.28 : o;
 }
 

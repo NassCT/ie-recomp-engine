@@ -65,7 +65,7 @@ struct Gpu3dScene {
         uint32_t flakes = 0, falling = 0;  // how many fall, the flakes first
         uint32_t depths[4] = {};
         uint32_t marks = 0;               // how many the techniques left on the pitch (ground_marks.h)
-        static constexpr int kParams = 68 + 12 * 8;
+        static constexpr int kParams = 76 + 12 * 8;
         float params[kParams] = {};  // the rest of its uniforms
         const float* pattern = nullptr;  // 256 x 256, always the same
         std::vector<uint32_t> tracks;    // 1024 x 1024 bytes; empty: no snow

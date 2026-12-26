@@ -3,7 +3,7 @@
 // its own part, after the slanted shapes; themes.h draws the pages.
 
 // --- Arcade: the orange lines and the letters of the DS's menus, on embers. Victory Light: a light page with cards. Victory
-// Dark: the same in charcoal. Inazuma: those pages with the launcher's glass, lines and slanted letters. ---
+// Dark: the same in dark blue. Inazuma: those pages with the launcher's glass, lines and slanted letters. ---
 constexpr ImU32 kEmber = rgba(66, 30, 24), kEmberLine = rgba(166, 82, 40), kEmberBand = rgba(46, 20, 17), kEmberDeep = rgba(28, 12, 12);
 constexpr ImU32 kEmberFace = rgba(120, 52, 22), kEmberRim = rgba(196, 84, 20), kEmberList = rgba(36, 16, 14), kEmberSoft = rgba(255, 214, 178);
 constexpr ImU32 kAsh = rgba(112, 84, 80), kAshCell = rgba(92, 66, 64), kAshDeep = rgba(48, 32, 32), kAshInk = rgba(236, 208, 198);  // the reserve
@@ -37,7 +37,7 @@ void theme_page(ImDrawList* dl, ImVec2 size, PageTheme theme, float s, float sx,
         return;
     }
     const bool dark = theme == PageTheme::VictoryDark;
-    if (dark) dl->AddRectFilledMultiColor(ImVec2(0, 0), size, rgba(24, 28, 37), rgba(30, 35, 46), rgba(13, 16, 22), rgba(18, 21, 29));
+    if (dark) dl->AddRectFilledMultiColor(ImVec2(0, 0), size, rgba(12, 28, 72), rgba(16, 38, 94), rgba(6, 13, 38), rgba(9, 21, 56));
     else dl->AddRectFilledMultiColor(ImVec2(0, 0), size, rgba(226, 234, 242), rgba(214, 225, 235), rgba(188, 205, 221), rgba(204, 217, 229));
     dl->AddCircleFilled(at(1000, -120), 560 * s, dark ? rgba(255, 255, 255, 0.04f) : rgba(255, 255, 255, 0.6f), 96);
     const float y1 = down(76);
@@ -70,10 +70,10 @@ constexpr PauseLook kPauseLooks[3] = {
      rgba(10, 95, 226), rgba(10, 73, 207), rgba(255, 150, 0), IM_COL32_WHITE, rgba(172, 188, 207), rgba(10, 95, 226, 0.12f), rgba(236, 241, 247),
      rgba(250, 252, 254), rgba(195, 207, 220), rgba(142, 165, 191), IM_COL32_WHITE, rgba(241, 244, 248), rgba(210, 226, 246), {rgba(206, 217, 230), rgba(186, 200, 217)},
      rgba(196, 44, 36), rgba(253, 240, 238), rgba(222, 120, 112)},
-    {PageTheme::VictoryDark, rgba(236, 240, 247), rgba(166, 176, 194), rgba(62, 72, 92), rgba(96, 170, 255), rgba(20, 24, 33), rgba(92, 106, 134), rgba(96, 170, 255),
-     rgba(28, 112, 240), rgba(96, 170, 255), rgba(255, 180, 0), rgba(24, 29, 39), rgba(92, 106, 134), rgba(96, 170, 255, 0.16f), rgba(24, 29, 39),
-     rgba(34, 40, 53), rgba(62, 72, 92), rgba(8, 10, 15), rgba(42, 49, 65), rgba(34, 40, 53), rgba(52, 72, 108), {rgba(48, 56, 74), rgba(30, 35, 47)},
-     rgba(255, 138, 128), rgba(66, 30, 34), rgba(168, 70, 68)}};
+    {PageTheme::VictoryDark, rgba(236, 240, 247), rgba(172, 192, 228), rgba(46, 78, 152), rgba(96, 170, 255), rgba(12, 26, 64), rgba(82, 116, 190), rgba(96, 170, 255),
+     rgba(28, 112, 240), rgba(96, 170, 255), rgba(255, 180, 0), rgba(15, 31, 74), rgba(82, 116, 190), rgba(96, 170, 255, 0.16f), rgba(15, 31, 74),
+     rgba(22, 45, 102), rgba(46, 78, 152), rgba(5, 12, 34), rgba(30, 58, 124), rgba(22, 45, 102), rgba(36, 84, 176), {rgba(32, 60, 128), rgba(18, 38, 90)},
+     rgba(255, 138, 128), rgba(72, 28, 50), rgba(168, 70, 68)}};
 
 // A frame of `t` pixels just inside lo, hi, with square corners.
 void square_frame(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float t, ImU32 col) {

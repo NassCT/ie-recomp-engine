@@ -24,7 +24,7 @@ cbuffer Params : register(b0, space2) {
 };
 
 static const float kReach = 3.0;           // scene_light.h has the same
-static const float kDark = 0.7;
+static const float kDark = 1.15;
 static const float kNothingBeyond = 260.0;
 static const uint kTaps = 14;
 

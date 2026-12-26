@@ -28,7 +28,7 @@ In a test, `NTR_THEME` replaces both: `original`, or a theme with the modern men
 |---|---|---|
 | Inazuma | `inazuma` | the start: the launcher's dark blue, its glass, lines and slanted letters; the pages are laid out as Victory's |
 | Arcade | `arcade` | the DS menus' orange lines and letters (read from the cartridge, `game_font.h`) on embers, one large page: the team in two columns, the reserve beside it |
-| Victory Dark | `victory_dark` | Victory Light in charcoal |
+| Victory Dark | `victory_dark` | Victory Light in dark blue |
 | Victory Light | `victory_light` | a light page: a card per player, the stats as a radar |
 
 They share the rules of the pages below (`team_rules.h`; only `TeamLayout`, the shape of the lists the arrows walk through,
