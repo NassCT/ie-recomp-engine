@@ -2,6 +2,29 @@
 
 Traduction de en.md : mêmes versions, mêmes entrées.
 
+## 0.1.65
+
+### Ajouts
+- **Difficulté des matchs** : Normal, Difficile ou Expert. En Expert, l'équipe adverse est nettement plus forte.
+- **Météo et heure du jour** : neige, pluie, orage, brouillard, pétales, soir ou nuit, ou selon la saison. Désactivé au départ.
+- **Les cadeaux en ligne de Nintendo sont de retour** : 12 objets et 60 joueurs, dans Multijoueur › Téléchargement. La cartouche japonaise en donne moins.
+- **Images par seconde « Illimité »** : une 3D aussi fluide que ton PC le peut.
+- **Zoom caméra, police du jeu et vitesse du texte** à régler dans le menu pause.
+- **Accessibilité** : filtres de couleurs, contraste élevé, moins d'éclairs, taille du menu.
+- **Menu pause en polonais et en portugais du Brésil**, traduit par des joueurs.
+
+### Changé
+- **Les sauvegardes rapides d'avant cette mise à jour ne se chargent plus** : sauvegarde dans le menu du jeu avant de mettre à jour. Tes sauvegardes, réglages et succès sont gardés.
+- **Une 3D environ deux fois plus rapide**, et plus proche de la DS.
+- **Un menu pause mieux rangé**. FXAA et FSR 1 disparaissent, et la 3D va jusqu'à ×8.
+- **Écran large** : le petit écran ne cache plus le jeu.
+- **Un journal plus clair** : si le jeu plante, il dit la cause et l'endroit.
+
+### Corrigé
+- **La sauvegarde du jeu s'écrit d'un coup** : fermer le jeu au mauvais moment ne l'abîme plus. Pas encore sur la cartouche japonaise.
+- **Image** : joueurs absents sur les bords en écran large, et défauts pendant les supertechniques.
+- **Manette** : branchée pendant le jeu, elle marche aussi dans le menu pause.
+
 ## 0.1.64
 
 ### Corrigé

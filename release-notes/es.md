@@ -3,6 +3,29 @@
 Traducción de en.md, desde la versión 0.1.62: mismas versiones, mismas entradas. Las correcciones de hablantes nativos
 son bienvenidas.
 
+## 0.1.65
+
+### Añadido
+- **Dificultad de los partidos**: Normal, Difícil o Experto. En Experto, el equipo rival es claramente más fuerte.
+- **Clima y hora del día**: nieve, lluvia, tormenta, niebla, pétalos, tarde o noche, o según la estación. Desactivado al principio.
+- **Vuelven los regalos en línea de Nintendo**: 12 objetos y 60 jugadores, en Multijugador › Descargar. El cartucho japonés da menos.
+- **Imágenes por segundo «Ilimitado»**: un 3D tan fluido como pueda tu PC.
+- **Zoom de cámara, fuente del juego y velocidad del texto** para ajustar en el menú de pausa.
+- **Accesibilidad**: filtros de color, alto contraste, menos destellos, tamaño del menú.
+- **Menú de pausa en polaco y portugués de Brasil**, traducido por jugadores.
+
+### Modificado
+- **Los guardados rápidos anteriores a esta actualización ya no se cargan**: guarda en el menú del juego antes de actualizar. Tus partidas, ajustes y logros se conservan.
+- **3D unas dos veces más rápido**, y más cercano a la DS.
+- **Un menú de pausa más ordenado**. FXAA y FSR 1 desaparecen, y el 3D llega hasta ×8.
+- **Pantalla panorámica**: la pantalla pequeña ya no tapa el juego.
+- **Un registro más claro**: si el juego se cierra por un error, dice la causa y el lugar.
+
+### Corregido
+- **La partida del juego se escribe de una vez**: cerrar el juego en mal momento ya no la daña. Todavía no en el cartucho japonés.
+- **Imagen**: jugadores ausentes en los bordes en panorámico, y defectos durante las supertécnicas.
+- **Mando**: conectado durante el juego, también funciona en el menú de pausa.
+
 ## 0.1.64
 
 ### Corregido

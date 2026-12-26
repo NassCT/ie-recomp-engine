@@ -3,6 +3,29 @@
 Übersetzung von en.md ab Version 0.1.62: gleiche Versionen, gleiche Einträge. Korrekturen von Muttersprachlern sind
 willkommen.
 
+## 0.1.65
+
+### Hinzugefügt
+- **Schwierigkeit der Spiele**: Normal, Schwer oder Experte. Auf Experte ist das gegnerische Team deutlich stärker.
+- **Wetter und Tageszeit**: Schnee, Regen, Gewitter, Nebel, Blütenblätter, Abend oder Nacht, oder je nach Jahreszeit. Am Anfang aus.
+- **Nintendos Online-Geschenke sind zurück**: 12 Items und 60 Spieler, unter Mehrspieler › Download. Das japanische Modul gibt weniger.
+- **Bilder pro Sekunde „Unbegrenzt“**: 3D so flüssig, wie dein PC es schafft.
+- **Kamerazoom, Spielschrift und Textgeschwindigkeit** lassen sich im Pausenmenü einstellen.
+- **Barrierefreiheit**: Farbfilter, hoher Kontrast, weniger Blitze, Menügröße.
+- **Pausenmenü auf Polnisch und brasilianischem Portugiesisch**, übersetzt von Spielern.
+
+### Geändert
+- **Schnellspeicherungen von vor diesem Update laden nicht mehr**: Speichere im Menü des Spiels, bevor du aktualisierst. Deine Spielstände, Einstellungen und Erfolge bleiben erhalten.
+- **3D etwa doppelt so schnell** und näher am DS.
+- **Ein aufgeräumteres Pausenmenü**. FXAA und FSR 1 fallen weg, und 3D geht bis ×8.
+- **Breitbild**: Der kleine Bildschirm verdeckt das Spiel nicht mehr.
+- **Ein klareres Protokoll**: Stürzt das Spiel ab, nennt es Ursache und Stelle.
+
+### Behoben
+- **Der Spielstand des Spiels wird in einem Zug geschrieben**: Das Spiel im falschen Moment zu schließen, beschädigt ihn nicht mehr. Noch nicht auf dem japanischen Modul.
+- **Bild**: fehlende Spieler an den Rändern im Breitbild und Bildfehler bei Spezialtechniken.
+- **Controller**: Während des Spiels angeschlossen, funktioniert er auch im Pausenmenü.
+
 ## 0.1.64
 
 ### Behoben

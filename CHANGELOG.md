@@ -6,6 +6,8 @@ La feuille de route, les décisions et les règles de travail sont dans le dép�
 
 ## [Non publié]
 
+## [0.1.65] - 2026-12-27
+
 ### Ajouté
 - **Plus de météo, une journée qui passe, et l'éclairage** (IE1 et IE2, feuille de route 4.9, demande de Nass ; Pause › Misc ; `docs/graphics/SKY.md`) : l'orage avec ses éclairs doux, la brume, les pétales, et une météo qui change toute seule selon la saison ; une journée entière en 24 minutes ; un réglage « Éclairage » avec des ombres douces là où les choses se touchent, et le soleil sur les murs. Éteints au départ.
 - **Mods qui s'additionnent : `data.json`** (IE1 et IE2, feuille de route 4.2, `docs/modding/MODS.md`) : un mod dit seulement quelles lignes de tableaux, quels textes et quelles entrées d'archives sont à lui, nouvelles comprises, et le jeu réunit ceux de tous les mods à l'ouverture. Deux mods ne se gênent que sur la même case ; le journal et la page Mods le disent.

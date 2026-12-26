@@ -5,6 +5,29 @@ version, newest first: `## X.Y.Z`, then `### Added`, `### Changed`, `### Fixed`.
 `- **Short title**: one or two plain sentences on what changes for the player.` Same versions and
 entries in each language file (fr.md…). tools/release_notes.py puts them in the release.
 
+## 0.1.65
+
+### Added
+- **Match difficulty**: Normal, Hard or Expert. On Expert, the other team is clearly stronger.
+- **Weather and time of day**: snow, rain, storm, fog, petals, evening or night, or following the season. Off at the start.
+- **Nintendo's online gifts are back**: 12 items and 60 players, in Multiplayer › Download. The Japanese cartridge gives fewer.
+- **"Unlimited" pictures per second**: 3D as smooth as your PC can make it.
+- **Camera zoom, game font and text speed** to set in the pause menu.
+- **Accessibility**: colour filters, high contrast, fewer flashes, menu size.
+- **Pause menu in Polish and Brazilian Portuguese**, translated by players.
+
+### Changed
+- **Quick saves from before this update no longer load**: save in the game's own menu before you update. Your saves, settings and achievements are kept.
+- **3D about twice as fast**, and closer to the DS.
+- **A tidier pause menu**. FXAA and FSR 1 are gone, and 3D goes up to ×8.
+- **Widescreen**: the small screen no longer hides the game.
+- **A clearer log**: if the game crashes, it gives the cause and the place.
+
+### Fixed
+- **The game's save is written in one go**: closing the game at the wrong time no longer damages it. Not on the Japanese cartridge yet.
+- **Picture**: players missing at the edges in widescreen, and flaws during special techniques.
+- **Gamepad**: plugged in during the game, it also works in the pause menu.
+
 ## 0.1.64
 
 ### Fixed

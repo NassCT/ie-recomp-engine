@@ -3,6 +3,29 @@
 Traduzione di en.md, dalla versione 0.1.60: stesse versioni, stesse voci. La traduzione attende la revisione di un
 madrelingua; le correzioni sono benvenute.
 
+## 0.1.65
+
+### Novità
+- **Difficoltà delle partite**: Normale, Difficile o Esperto. In Esperto, la squadra avversaria è nettamente più forte.
+- **Meteo e ora del giorno**: neve, pioggia, temporale, nebbia, petali, sera o notte, oppure secondo la stagione. Disattivato all'inizio.
+- **Tornano i regali online di Nintendo**: 12 oggetti e 60 giocatori, in Multigiocatore › Download. La cartuccia giapponese ne dà meno.
+- **Immagini al secondo "Illimitato"**: un 3D fluido quanto il tuo PC permette.
+- **Zoom telecamera, carattere del gioco e velocità del testo** da regolare nel menu di pausa.
+- **Accessibilità**: filtri colore, alto contrasto, meno lampi, dimensione del menu.
+- **Menu di pausa in polacco e portoghese brasiliano**, tradotto da giocatori.
+
+### Modifiche
+- **I salvataggi rapidi precedenti a questo aggiornamento non si caricano più**: salva nel menu del gioco prima di aggiornare. I tuoi salvataggi, impostazioni e obiettivi restano.
+- **3D circa due volte più veloce**, e più vicino al DS.
+- **Un menu di pausa più ordinato**. FXAA e FSR 1 non ci sono più, e il 3D arriva a ×8.
+- **Schermo panoramico**: lo schermo piccolo non nasconde più il gioco.
+- **Un registro più chiaro**: se il gioco si blocca, dice la causa e il punto.
+
+### Correzioni
+- **Il salvataggio del gioco viene scritto in un colpo solo**: chiudere il gioco nel momento sbagliato non lo danneggia più. Non ancora sulla cartuccia giapponese.
+- **Immagine**: giocatori mancanti ai bordi in schermo panoramico, e difetti durante le tecniche speciali.
+- **Controller**: collegato durante il gioco, funziona anche nel menu di pausa.
+
 ## 0.1.64
 
 ### Correzioni
