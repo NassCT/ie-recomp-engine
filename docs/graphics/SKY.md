@@ -22,7 +22,7 @@ It needs `resolution_3d` 2 or more, and the graphics card then draws the 3D when
 - **Storm**: the rain, leaning and thicker, a darker light, and a lightning every few seconds: a soft light over the scene that fades, never a white screen.
 - **Fog**: thicker with the distance, in banks that drift; the lit windows color it at night.
 - **Petals**: they fall slowly, and some lie on the ground.
-- **Changing** (`changing_weather` in `sky_look.h`): each ten minutes of the PC's clock have a weather: all of them once an hour, a clear sky included, in an order that changes. With `sky_seasons`: none two times in five, snow from December to February only, petals from March to May. The last ten seconds go over to the next one. A weather chosen in the menu comes, or goes, in eight seconds (`ease_weather`); in another place it is there at once.
+- **Changing** (`changing_weather` in `sky_look.h`): each ten minutes of the PC's clock have a weather: all of them once an hour, a clear sky included, in an order that changes. With `sky_seasons`: none two times in five, snow from December to February only, petals from March to May. The last ten seconds go over to the next one. Every weather goes over to any other in ten seconds, and so do the hour and the light, by themselves or chosen in the menu (`ease_look`); in another place they are there at once. From rain to storm, each drop leans at its own moment.
 - **The sun** (`sunlit`): what faces left and front is warm, what faces right is in the shade, the ground does not change. In the evening it is there without `lighting = full`.
 - **Indoors**, in the labyrinths, in the menus: nothing.
 

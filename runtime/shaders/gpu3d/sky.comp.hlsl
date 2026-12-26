@@ -406,14 +406,14 @@ void fall(uint k) {
         return;
     }
     const float reach = asfloat(work.Load(12)), unit = now.y;
-    const float blown = more.y > 0 ? 1.0 : 0.0, fluttering = mist.w > 0 ? 1.0 : 0.0;  // not in between: they are multiplied by the time
     if (k < turn_.x) {
-        const float weight = chance(k + 900001u);
+        const float weight = chance(k + 900001u), fluttering = chance(k + 800001u) < mist.w ? 1.0 : 0.0;  // not in between: multiplied by the time
         const float3 q = project(falling(k, (0.16 + weight * 0.14) * (1.0 - fluttering * 0.35), 2.5 + fluttering * 4.0, reach * 1.25, 0.045));
         if (q.z < 6.0 * unit || !seen(q)) return;
         const float r = clamp((0.13 + weight * 0.22) * (1.0 + mist.w) * eye.w / q.z, 0.6, float(size.y) * 0.014);
         flake(q.xy, r, (0.5 + weight * 0.45) * step_up(6, 40, q.z / unit), air.xyz + lit(int(q.x), int(q.y)));
     } else {
+        const float blown = chance(k - turn_.x + 700001u) < more.y ? 1.0 : 0.0;
         const float3 p = falling(k - turn_.x + 50000u, 2.6, 0, reach * 1.25, 0.045 - blown), q = project(p), above = project(p + float3(0.35 + blown * 2.5, 6.5, 0));
         if (q.z < 12.0 * unit || above.z <= 0 || !seen(q)) return;
         drop(q.xy, above.xy, max(1.0, 0.10 * eye.w / q.z), 0.42 * step_up(12, 60, q.z / unit), (air.xyz + lit(int(q.x), int(q.y))) * gray);

@@ -99,16 +99,25 @@ int main() {
         }
         check(all && !twice, "every weather in turn, all year");
     }
-    // Another weather chosen: it comes in eight seconds.
+    // Another weather chosen: it comes in ten seconds, the hour too.
     {
         sky::Look shown = sky_look_at(sky_choice_of("rain"), 0);
-        for (int frame = 0; frame < 480; frame++) {
+        for (int frame = 0; frame < 600; frame++) {
             sky::Look next = sky_look_at(sky_choice_of("snow"), 0);
-            ease_weather(next, shown);
+            ease_look(next, shown);
             shown = next;
-            if (frame == 239) check(std::abs(shown.snow - 0.5f) < 0.01f && std::abs(shown.rain - 0.5f) < 0.01f, "half of each half way");
+            if (frame == 299) check(std::abs(shown.snow - 0.5f) < 0.01f && std::abs(shown.rain - 0.5f) < 0.01f, "half of each half way");
         }
         check(shown.snow > 0.999f && shown.rain < 0.001f, "the new weather alone at the end");
+        // From the rain to the storm, from the night to the evening: no step.
+        shown = sky_look_at(sky_choice_of("night+rain"), 0);
+        for (int frame = 0; frame < 300; frame++) {
+            sky::Look next = sky_look_at(sky_choice_of("evening+storm"), 0);
+            ease_look(next, shown);
+            shown = next;
+        }
+        check(shown.rain == 1 && std::abs(shown.storm - 0.5f) < 0.01f, "the rain stays while the storm comes");
+        check(std::abs(shown.night - 0.5f) < 0.01f && std::abs(shown.dusk - 0.5f) < 0.01f, "half night, half evening");
     }
 
     // The match seen from above.

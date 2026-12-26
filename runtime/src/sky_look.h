@@ -110,10 +110,10 @@ inline sky::Look sky_look_at(const SkyChoice& c, int minutes, int month = 1, int
     return look;
 }
 
-// `look` with the weather of `last`, a frame closer to its own: whole in eight seconds.
-inline void ease_weather(sky::Look& look, const sky::Look& last) {
-    constexpr float kStep = 1.0f / (8 * 60);
-    for (float sky::Look::*part : {&sky::Look::snow, &sky::Look::rain, &sky::Look::storm, &sky::Look::fog, &sky::Look::petals})
+// `look` with the hour, the light and the weather of `last`, a frame closer to its own: whole in ten seconds.
+inline void ease_look(sky::Look& look, const sky::Look& last) {
+    constexpr float kStep = 1.0f / (10 * 60);
+    for (float sky::Look::*part : {&sky::Look::night, &sky::Look::dusk, &sky::Look::sun, &sky::Look::snow, &sky::Look::rain, &sky::Look::storm, &sky::Look::fog, &sky::Look::petals})
         look.*part = std::clamp(look.*part, last.*part - kStep, last.*part + kStep);
 }
 

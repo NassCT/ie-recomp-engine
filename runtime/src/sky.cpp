@@ -107,8 +107,8 @@ void sky_frame(bool replay) {
     if (const std::tm* local = std::localtime(&now)) minutes = local->tm_hour * 60 + local->tm_min, month = local->tm_mon + 1;
     if (g_choice.hour == SkyChoice::Hour::Cycle) minutes = int(now % 1440);
     sky::Look look = sky_look_at(g_choice, minutes, month, int64_t(now));
-    // Another weather, in the same place: it comes little by little.
-    if (last_place == before) ease_weather(look, last);
+    // Another hour, light or weather, in the same place: it comes little by little.
+    if (last_place == before) ease_look(look, last);
     last = look;
     bool ready = false;
 #ifdef NTR_GROUND

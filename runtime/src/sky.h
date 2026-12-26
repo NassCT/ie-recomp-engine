@@ -326,11 +326,11 @@ public:
             flakes_.push_back(f);
         }
         for (int k = 0, count = int(look_.rain * (260 + 180 * look_.storm)); k < count; k++) {
-            const float wide = w + 40 * dot, high = h + 60 * dot, near = chance(uint32_t(k) * 3 + 21);
+            const float wide = w + 40 * dot, high = h + 60 * dot, near = chance(uint32_t(k) * 3 + 21), blown = this->blown(uint32_t(k));
             Falling f{};
-            f.x = within(chance(uint32_t(k) * 7 + 3) * wide + (corner_.x * kDots + time_ * (0.5f - 4 * blown())) * dot, wide) - 20 * dot;
+            f.x = within(chance(uint32_t(k) * 7 + 3) * wide + (corner_.x * kDots + time_ * (0.5f - 4 * blown)) * dot, wide) - 20 * dot;
             f.y = within(chance(uint32_t(k) * 7 + 4) * high + (corner_.z * kDots + time_ * (7 + near * 4)) * dot, high) - 30 * dot;
-            f.x1 = f.x + (1 + 7 * blown()) * dot, f.y1 = f.y - (12 + near * 10) * dot;
+            f.x1 = f.x + (1 + 7 * blown) * dot, f.y1 = f.y - (12 + near * 10) * dot;
             f.r = std::max(1.0f, dot * 0.4f), f.solid = 0.4f;
             drops_.push_back(f);
         }
@@ -562,8 +562,9 @@ public:
 private:
     static constexpr float kFlakes = 4200, kDrops = 2600, kPetals = 700;
     // Speeds are multiplied by the time: they have two values, or a weather that comes slowly would throw all of it about.
-    float blown() const { return look_.storm > 0 ? 1.0f : 0.0f; }
-    float fluttering() const { return look_.petals > 0 ? 1.0f : 0.0f; }
+    // Each drop and flake goes over to the other one at its own moment.
+    float blown(uint32_t k) const { return chance(k + 700001u) < look_.storm ? 1.0f : 0.0f; }
+    float fluttering(uint32_t k) const { return chance(k + 800001u) < look_.petals ? 1.0f : 0.0f; }
     int flakes_wanted() const { return int(std::max(look_.snow * kFlakes, look_.petals * kPetals)); }
     int drops_wanted() const { return int(look_.rain * kDrops * (1 + look_.storm * 0.6f)); }
 
@@ -1045,19 +1046,20 @@ private:
         flakes_.clear(), drops_.clear();
         const auto on_screen = [&](float x, float y) { return x >= 0 && y >= 0 && x < float(pic_.width) && y < float(pic_.height); };
         for (int k = 0, count = flakes_wanted(); k < count; k++) {
-            const float weight = chance(uint32_t(k) + 900001u);
+            const float weight = chance(uint32_t(k) + 900001u), fluttering = this->fluttering(uint32_t(k));
             Falling f{};
-            f.w = project(falling(uint32_t(k), (0.16f + weight * 0.14f) * (1 - fluttering() * 0.35f), 2.5f + fluttering() * 4, reach_ * 1.25f), f.x, f.y);
+            f.w = project(falling(uint32_t(k), (0.16f + weight * 0.14f) * (1 - fluttering * 0.35f), 2.5f + fluttering * 4, reach_ * 1.25f), f.x, f.y);
             if (f.w < 6 * unit_ || !on_screen(f.x, f.y) || hidden(int(f.x), int(f.y), f.w)) continue;
             f.r = std::clamp((0.13f + weight * 0.22f) * (1 + look_.petals) * zoom_ / f.w, 0.6f, float(pic_.height) * 0.014f);
             f.solid = (0.5f + weight * 0.45f) * step_up(6, 40, f.w / unit_);
             flakes_.push_back(f);
         }
         for (int k = 0, count = drops_wanted(); k < count; k++) {
-            const V3 p = falling(uint32_t(k) + 50000u, 2.6f, 0, reach_ * 1.25f, 0.045f - blown());
+            const float blown = this->blown(uint32_t(k));
+            const V3 p = falling(uint32_t(k) + 50000u, 2.6f, 0, reach_ * 1.25f, 0.045f - blown);
             Falling f{};
             f.w = project(p, f.x, f.y);
-            if (f.w < 12 * unit_ || !on_screen(f.x, f.y) || project(p + V3{0.35f + blown() * 2.5f, 6.5f, 0}, f.x1, f.y1) <= 0 || hidden(int(f.x), int(f.y), f.w)) continue;
+            if (f.w < 12 * unit_ || !on_screen(f.x, f.y) || project(p + V3{0.35f + blown * 2.5f, 6.5f, 0}, f.x1, f.y1) <= 0 || hidden(int(f.x), int(f.y), f.w)) continue;
             f.r = std::max(1.0f, 0.10f * zoom_ / f.w);
             f.solid = 0.42f * step_up(12, 60, f.w / unit_);
             drops_.push_back(f);
