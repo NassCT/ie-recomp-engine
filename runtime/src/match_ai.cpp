@@ -157,23 +157,24 @@ struct MatchTuning {
     int runners;         // rival forwards running into space when they have the ball
     int stat_percent;    // the rivals' base stats, in percent
     int share;           // what they are worth at least against our team's own, in percent (0: no matter ours)
+    int goal;            // the same for their best shot against our keeper, and their keeper against our best shot
 };
 
 const MatchTuning& match_tuning(int level) {
     static const MatchTuning kTuning[4] = {
-        {0, 0, 0.0f, 0, 0, 100, 0},
-        {1, 3, 26.0f, 1, 1, 110, 90},
-        {2, 4, 18.0f, 2, 2, 140, 120},
-        {2, 4, 18.0f, 2, 2, 140, 120},  // its orders are the brain's (match_brain.cpp)
+        {0, 0, 0.0f, 0, 0, 100, 0, 0},
+        {1, 3, 26.0f, 1, 1, 110, 90, 0},
+        {2, 4, 18.0f, 2, 2, 180, 150, 130},
+        {2, 4, 18.0f, 2, 2, 180, 150, 130},  // its orders are the brain's (match_brain.cpp)
     };
     level = std::clamp(level, 0, 3);
-    // NTR_MATCH_TUNING="pressers,markers,gap,chasers,runners,percent,share" replaces hard's and
+    // NTR_MATCH_TUNING="pressers,markers,gap,chasers,runners,percent,share[,goal]" replaces hard's and
     // expert's tuning (a developer knob, to measure variants without rebuilding).
     static MatchTuning custom;
     static const bool has_custom = [] {
         const char* text = std::getenv("NTR_MATCH_TUNING");
-        return text && std::sscanf(text, "%d,%d,%f,%d,%d,%d,%d", &custom.pressers, &custom.markers, &custom.mark_gap,
-                                   &custom.chasers, &custom.runners, &custom.stat_percent, &custom.share) == 7;
+        return text && std::sscanf(text, "%d,%d,%f,%d,%d,%d,%d,%d", &custom.pressers, &custom.markers, &custom.mark_gap,
+                                   &custom.chasers, &custom.runners, &custom.stat_percent, &custom.share, &custom.goal) >= 7;
     }();
     return level > 0 && has_custom ? custom : kTuning[level];
 }
@@ -674,6 +675,7 @@ namespace {
 
 struct TeamStats {
     int ours[7] = {}, theirs[7] = {};  // the means of the base stats, of the eleven who start
+    int shot[2] = {}, save[2] = {};    // ours, theirs: the best shot of the field players, the keeper's save
 };
 
 TeamStats team_stats() {
@@ -685,8 +687,12 @@ TeamStats team_stats() {
         for (uint32_t i = 0; i < 11; i++) {
             const uint32_t e = roster_entry(uint32_t(side) * 16 + i);
             if (!e) continue;
-            for (uint32_t k = 0; k < 7; k++) sum[k] += rd8(e + NTR_MATCH_ROSTER_STATS + NTR_MATCH_STATS_USED + 7 + k);
+            const uint32_t base = e + NTR_MATCH_ROSTER_STATS + NTR_MATCH_STATS_USED + 7;
+            for (uint32_t k = 0; k < 7; k++) sum[k] += rd8(base + k);
             n++;
+            // What the game's formulas make of them in a shot (kick, guts) and in a save (guard, body), MATCH-AI.md.
+            if (keeper_of(e, slot_of(e))) t.save[side] = (8 * rd8(base + 3) + 2 * rd8(base + 1)) / 10;
+            else t.shot[side] = std::max(t.shot[side], (8 * rd8(base) + 2 * rd8(base + 6)) / 10);
         }
         for (int k = 0; n && k < 7; k++) sum[k] /= n;
     }
@@ -696,10 +702,15 @@ TeamStats team_stats() {
 
 // How the stats a rival plays with were made: his base ones, by a level (1 to 3), or by its percentage alone (5 to
 // 7) while the match is being set up: his team is not all there yet.
-int rival_stat(int made, const TeamStats& t, uint32_t base, uint32_t k) {
+int rival_stat(int made, const TeamStats& t, uint32_t base, uint32_t k, bool keeper) {
     if (made == 0) return rd8(base + k);
     const MatchTuning& m = match_tuning(made > 4 ? made - 4 : made);
-    return match_rival_stat(rd8(base + k), m.stat_percent, made > 4 ? 0 : m.share, t.ours[k], t.theirs[k]);
+    const int v = match_rival_stat(rd8(base + k), m.stat_percent, made > 4 ? 0 : m.share, t.ours[k], t.theirs[k]);
+    // The means say nothing of a keeper or a striker far above his team: the shots are measured against them.
+    if (made > 4 || m.goal == 0) return v;
+    if (k == 0 && !keeper) return std::max<int>(v, match_rival_stat(rd8(base), 100, m.goal, t.save[0], t.shot[1]));
+    if (k == 3 && keeper) return std::max<int>(v, match_rival_stat(rd8(base + 3), 100, m.goal, t.shot[0], t.save[1]));
+    return v;
 }
 
 #ifndef NTR_MATCH_ROSTER_OURS
@@ -718,9 +729,10 @@ void follow_level() {
         const int made = rd8(stats + NTR_MATCH_STATS_MARK);
         if (made == g_level || made > 7) continue;
         if (!read) t = team_stats(), read = true;
+        const bool keeper = keeper_of(e, slot_of(e));
         for (uint32_t k = 0; k < 7; k++) {
-            const int bonus = int(rd8(used + k)) - rival_stat(made, t, used + 7, k);
-            wr8(used + k, uint8_t(std::clamp(rival_stat(g_level, t, used + 7, k) + bonus, 0, 255)));
+            const int bonus = int(rd8(used + k)) - rival_stat(made, t, used + 7, k, keeper);
+            wr8(used + k, uint8_t(std::clamp(rival_stat(g_level, t, used + 7, k, keeper) + bonus, 0, 255)));
         }
         wr8(stats + NTR_MATCH_STATS_MARK, uint8_t(g_level));
     }
@@ -750,7 +762,7 @@ void match_stats_after_reset(uint32_t stats) {
 #else
     const int made = g_level;
 #endif
-    for (uint32_t k = 0; k < 7; k++) wr8(used + k, uint8_t(rival_stat(made, t, used + 7, k)));
+    for (uint32_t k = 0; k < 7; k++) wr8(used + k, uint8_t(rival_stat(made, t, used + 7, k, keeper_of(entry, slot))));
 }
 
 #else

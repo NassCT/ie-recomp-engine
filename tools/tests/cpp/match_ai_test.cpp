@@ -296,7 +296,7 @@ int main() {
         match_stats_after_reset(stats);
     };
     reset(entry(6) + NTR_MATCH_ROSTER_STATS);
-    expect(rd8(entry(6) + kUsed) == 140, "expert: a rival's stat +40 %");
+    expect(rd8(entry(6) + kUsed) == 180, "expert: a rival's stat +80 %");
     expect(rd8(entry(6) + kUsed + 6) == 255, "capped at 255");
     expect(rd8(entry(6) + kBase) == 100, "the base stats stay as they are");
     reset(entry(1) + NTR_MATCH_ROSTER_STATS);
@@ -315,13 +315,13 @@ int main() {
     match_ai_set_level(2);
     wr32(kPlay, 0);  // another screen
     reset(rival);
-    expect(rd8(entry(6) + kUsed) == 28, "being set up: the percentage alone");
-    wr8(entry(6) + kUsed, 28 + 5);  // the game adds a bonus
+    expect(rd8(entry(6) + kUsed) == 36, "being set up: the percentage alone");
+    wr8(entry(6) + kUsed, 36 + 5);  // the game adds a bonus
     wr32(kPlay, NTR_MATCH_PLAY_CLASS);
     match_ai_frame();
-    expect(rd8(entry(6) + kUsed) == 72 + 5, "in play: brought to our team, the bonus kept");
+    expect(rd8(entry(6) + kUsed) == 90 + 5, "in play: brought to our team, the bonus kept");
     match_ai_frame();
-    expect(rd8(entry(6) + kUsed) == 72 + 5, "once only");
+    expect(rd8(entry(6) + kUsed) == 90 + 5, "once only");
     // The level changed during the match: the stats follow at once, both ways.
     match_ai_set_level(1);
     match_ai_frame();
@@ -332,7 +332,24 @@ int main() {
     expect(rd8(rival + 0x16) == 0 && rd8(entry(1) + NTR_MATCH_ROSTER_STATS + 0x16) == 0, "and nothing left behind");
     match_ai_set_level(2);
     reset(rival);
-    expect(rd8(entry(6) + kUsed) == 72, "a reset during the match");
+    expect(rd8(entry(6) + kUsed) == 90, "a reset during the match");
+    // Our keeper far above our team, and our best striker: expert's shots and its keeper follow them; hard's do not.
+    int ours = -1, theirs = -1;
+    for (int i : {0, 1, 2, 3, 5, 6, 7, 8, 9}) {
+        const bool rival_side = int16_t(rd16(entry(i) + NTR_MATCH_ROSTER_SLOT)) >= 16;
+        if (rd16(entry(i) + NTR_MATCH_ROSTER_FLAGS) & NTR_MATCH_KEEPER_FLAG) (rival_side ? theirs : ours) = i;
+    }
+    expect(ours >= 0 && theirs >= 0, "both keepers");
+    wr8(entry(ours) + kBase + 3, 200);
+    wr8(entry(1) + kBase, 180);
+    reset(rival);
+    expect(rd8(entry(6) + kUsed) == 224 && rd8(entry(6) + kUsed + 3) < 224, "his kick answers our keeper, not his guard");
+    const uint32_t their_keeper = entry(theirs) + NTR_MATCH_ROSTER_STATS;
+    reset(their_keeper);
+    expect(rd8(entry(theirs) + kUsed + 3) == 203, "their keeper answers our best striker");
+    match_ai_set_level(1);
+    reset(rival);
+    expect(rd8(entry(6) + kUsed) < 100, "hard: the means alone");
 #endif
 
 #ifdef NTR_MATCH_PLAY_MANAGER_PTR

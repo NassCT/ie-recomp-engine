@@ -188,8 +188,8 @@ rewind = true
 rewind_seconds = 30
 ; Match difficulty: normal (the original game), hard or expert (the
 ; rival team presses, marks, chooses its duels better except in the Japanese IE1, and its stats are
-; 10 or 40 % higher, more against a stronger team: at least 90 or 120 % of the stats of yours, except in the
-; Japanese IE1).
+; 10 or 80 % higher, more against a stronger team: at least 90 or 150 % of the stats of yours, except in the
+; Japanese IE1); in expert their shots also follow our keeper, and their keeper our best striker.
 ; Never online (fair play). Shown in the pause menu's General page.
 match_difficulty = normal
 ; Dialogue text speed: game (as in the game), fast (three letters a frame) or instant (a page at
@@ -558,8 +558,9 @@ rewind = true
 rewind_seconds = 30
 ; Difficulté des matchs : normal (le jeu d'origine), hard (difficile) ou expert (l'équipe adverse
 ; presse, marque, choisit mieux ses actions dans les duels sauf dans IE1 japonais, et ses stats sont
-; 10 ou 40 % plus hautes, davantage contre une équipe plus forte : au moins 90 ou 120 % des
-; stats de la tienne, sauf dans IE1 japonais). Jamais en ligne (fair-play). Dans la page Général du menu pause.
+; 10 ou 80 % plus hautes, davantage contre une équipe plus forte : au moins 90 ou 150 % des
+; stats de la tienne, sauf dans IE1 japonais) ; en expert, leurs tirs suivent aussi notre gardien, et leur
+; gardien notre meilleur tireur. Jamais en ligne (fair-play). Dans la page Général du menu pause.
 match_difficulty = normal
 ; Vitesse du texte des dialogues : game (comme dans le jeu), fast (rapide, trois lettres par image)
 ; ou instant (une page d'un coup). Aussi en ligne. Dans la page Général du menu pause.

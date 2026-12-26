@@ -163,7 +163,7 @@ game's.
 |---|---|---|
 | Normal | `normal` (default) | Nothing: the original game |
 | Hard | `hard` | Pressing (1 rival on our holder), marking (3 of our forwards), 1 rival on a loose ball, 1 run ahead when they have the ball; base stats +10 %, and at least 90 % of our team's |
-| Expert | `expert` | Pressing by 2, marking of 4 (closer, 18 px goal-side instead of 26), 2 on a loose ball, 2 runs ahead; base stats +40 %, and at least 120 % of our team's |
+| Expert | `expert` | Pressing by 2, marking of 4 (closer, 18 px goal-side instead of 26), 2 on a loose ball, 2 runs ahead; base stats +80 %, and at least 150 % of our team's (2026-12-26; +40 % and 120 % before) |
 
 - **Orders:** every frame of open play (the play screen in state 4), some rivals get a new place in their order. The
   game moves them there itself, at their speed: nobody teleports, no rule changes. Only rivals whose order is an ordinary run are touched (never a duel, a kick,
@@ -200,9 +200,9 @@ game's.
   the field (hard 15 and 30 %), 2 % when the game's roll already asked for one. Left alone: a command the story
   imposes, the story's shots, the players the game does not play. `NTR_MATCH_DUELS=0` gives the game's choice back.
 - **Stats:** a hook after `MatchStats_Reset` (`0x02083760`, the same in every IE2 cartridge) scales a rival's base
-  stats by 110 or 140 % (at most 255) after the game's copy; the bonuses are added on top as usual. Our players are
+  stats by 110 or 180 % (at most 255) after the game's copy; the bonuses are added on top as usual. Our players are
   never changed. A percentage of a small team is nothing for players of level 99 (18 becomes 21, against 66), so the
-  rivals' stats are also scaled, stat by stat, until the mean of their eleven is at least 90 or 120 % of ours (base
+  rivals' stats are also scaled, stat by stat, until the mean of their eleven is at least 90 or 150 % of ours (base
   stats, without the bonuses); the gaps between them stay. Not in the Japanese IE1: the percentage alone there, and a level chosen during a match counts from the next one. In IE1 the game calls `MatchStats_Reset` (`0x02081B44`) only while a match is set up (13 times
   for a rival between Silvia's menu and the kick-off, never in 5 500 frames of play): the
   rivals' team is not all there yet, so the first frame of play completes the stats. The byte at +0x16 of the stats, 0
@@ -256,7 +256,7 @@ conceded 1 goal in each of 3 runs (ball near our goal 20, 20, 21) and normal non
 rival holder away from our players conceded 1 goal with the ball near our goal only 14 to 16 times, against 27 for
 the same expert without it: the steering was left out.
 
-`NTR_MATCH_TUNING=pressers,markers,gap,chasers,runners,percent,share` replaces the tuning of hard and expert, to measure
+`NTR_MATCH_TUNING=pressers,markers,gap,chasers,runners,percent,share[,goal]` replaces the tuning of hard and expert, to measure
 variants without rebuilding.
 
 ### The rivals' decisions (2026-12-22, roadmap 4.6)
@@ -407,6 +407,39 @@ their duels anyway; the choice weighs in closer matches, as the trials show.
 The game's own formulas, called to weigh a command, leave its random generators alone and write only their own
 temporary list (checked in 5 000 frames of a match of chapter 10).
 
+
+### Expert made stronger (2026-12-26)
+
+Expert was still too soft: a level 99 striker had 202 against 198 for a level 62 keeper. Its stats go from +40 % and at least 120 % of
+our team's to **+80 % and 150 %**; Normal and Hard do not change. Stretches of 12 000 frames from the kick-off, our team moved and its
+commands chosen as in Expert (without its stats), IE2 chapter 8 and IE1 chapter 11, 4 seeds, 8 runs a line:
+
+| Our team | Level | Goals for-against | Expected goals | Rivals' duels won: attack, defence |
+|---|---|---|---|---|
+| Equal | Hard | 2-8 | 1.5-6.1 | 36 %, 68 % |
+| Equal | Expert, before | 0-5 | 0.0-5.6 | 47 %, 75 % |
+| Equal | Expert | 0-13 | 0.0-13.1 | 62 %, 79 % |
+| Mean stat 90 | Hard | 7-4 | 5.1-1.1 | 48 %, 38 % |
+| Mean stat 90 | Expert, before | 1-6 | 0.7-5.6 | 63 %, 61 % |
+| Mean stat 90 | Expert | 0-17 | 0.0-14.0 | 83 %, 84 % |
+
+Our side here never thinks ahead: a person passes round the duels and keeps his techniques.
+
+The means of the teams say nothing of a keeper or a striker far above his own. In Expert only, a third rule (`goal`, 130 %): the rivals'
+kicks are scaled so that their best shot (0.8 kick + 0.2 guts) is at least 130 % of our keeper's save (0.8 guard + 0.2 body), and their
+keeper's guard likewise against our best shot. Base stats are compared: gear is not counted. Shots measured one by one, IE2 chapter 8, both teams set to the
+stats of a level (no training, no gear), the ball given in front of the goal, goals out of 10 (9 in some cells of the last line):
+
+| Our level, theirs | Their shot: Normal, Hard, Expert before, Expert | Our shot, their keeper rested: same order |
+|---|---|---|
+| 10, 10 | 7, 9, 10, 10 | 2, 1, 2, 0 |
+| 40, 40 | 3, 9, 9, 10 | 5, 2, 0, 0 |
+| 99, 99 | 5, 9, 9, 10 | 2, 0, 0, 0 |
+| 99, 60 | 5, 9, 8/9, 9/9 | 2, 0, 0/9, 0/9 |
+| 99 with a keeper at 150, 60 | 0, 0, 0, 10 (3 without the third rule) | |
+
+A goal can still be scored: with their keeper out of technique points, our striker scored 20 times out of 20 in Expert (1 out of 20 when he is
+rested). He is to be tired first. A whole match won in Expert is still to be tried by hand.
 
 ### Legend, a trial (2026-12-25)
 
