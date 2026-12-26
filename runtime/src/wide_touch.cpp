@@ -29,7 +29,7 @@ WideTouchTracker g_touch_tracker;
 #endif
 
 #ifdef NTR_FIELD_CAMERA
-// video.camera_zoom: 60 to 100 percent of the size on screen, less pulls the field's camera back.
+// video.camera_zoom: 60 to 120 percent of the size on screen, less pulls the field's camera back.
 // The camera holds the sine and cosine of half its vertical field of view (8 degrees); the game
 // sets them with each place and never touches them after, so the wider angle is put back whenever
 // the game's own is there. Its culling, sprites, bubbles and touch use the same camera.
@@ -312,12 +312,20 @@ void hle_wide_sprite_cull(Cpu& c, GuestFn orig) { orig(c); }
 
 void field_zoom_set(int percent) {
 #ifdef NTR_FIELD_CAMERA
-    percent = std::clamp(percent, 60, 100);
+    percent = std::clamp(percent, 60, 120);
     const double t = double(kFieldAngle.sin) / kFieldAngle.cos * 100.0 / percent;
     const double c = 4096.0 / std::sqrt(1.0 + t * t);
     g_field_wanted = percent == 100 ? kFieldAngle : FieldAngle{uint32_t(std::lround(c * t)), uint32_t(std::lround(c))};
 #else
     (void)percent;
+#endif
+}
+
+double field_zoom_shown() {
+#ifdef NTR_FIELD_CAMERA
+    return (double(kFieldAngle.sin) / kFieldAngle.cos) / (double(g_field_applied.sin) / g_field_applied.cos);
+#else
+    return 1;
 #endif
 }
 

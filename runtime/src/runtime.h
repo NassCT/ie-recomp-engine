@@ -336,7 +336,8 @@ bool host_touch_wide(int& x, int& y);
 int host_touch_reach();  // how far past 0-255 that x goes: the bottom screen's widescreen columns
 uint32_t host_boot_reset_parameter();  // the first start's reset parameter when none was given (online: 0x15)
 void wide_touch_reset(); // clears transient widescreen touch / bag drag state on savestate load
-void field_zoom_set(int percent);  // video.camera_zoom, 60 to 100 (the game's own view), from the next frame of the field
+void field_zoom_set(int percent);  // video.camera_zoom, 60 to 120 (100: the game's own view), from the next frame of the field
+double field_zoom_shown();         // the zoom the field has now, 1 at the game's own view
 void field_zoom_saving(bool begin); // around a savestate's capture: it holds the game's own camera, not the zoom's
 void host_audio_push(const int16_t* frames, size_t count);  // interleaved stereo at kSoundHz
 

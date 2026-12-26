@@ -115,7 +115,7 @@ void test_old_settings(const char* folder) {
     expect(value("interface = original\ntext_font = sharp\n", "text_font") == "ds", "so was the simpler one");
     expect(value("interface = original\ntext_font = traced\n", "text_font") == "ds", "and the traced one when it was a choice");
     expect(value("text_font = modern\n", "text_font") == "modern", "a chosen font stays");
-    expect(value("interface = new\nresolution_3d = 2\n", "resolution_3d") == "auto", "with the 3D's size its outlines need");
+    expect(value("interface = new\nresolution_3d = 2\n", "resolution_3d") == "2", "an older file: Auto, then today's default");
     expect(value("interface = new\nresolution_3d = 6\n", "resolution_3d") == "6", "a chosen size stays");
     expect(value("resolution_3d = 2\n", "resolution_3d") == "2", "so does the smallest one, without the old setting");
     expect(value("interface = original\nresolution_3d = 2\n", "resolution_3d") == "2", "and beside another");
@@ -125,7 +125,7 @@ void test_old_settings(const char* folder) {
     // An empty file: the defaults.
     const Config fresh = read(folder, "");
     expect(fresh.get("video", "post_aa") == "off" &&
-               fresh.get("video", "resolution_3d") == "auto" &&
+               fresh.get("video", "resolution_3d") == "2" && fresh.get_bool("video", "show_fps") &&
                fresh.get("video", "text_font") == "ds" && fresh.get("video", "renderer") == "software" &&
                fresh.get("video", "supersampling") == "off" && fresh.get("video", "smooth_textures") == "false",
            "the defaults");

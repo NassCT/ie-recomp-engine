@@ -1560,11 +1560,11 @@ void camera_zoom_frame() {
         static int read = 100;
         if (std::string now = g_app.config.get("video", "camera_zoom"); now != text) {
             text = std::move(now);
-            read = g_app.config.get_int("video", "camera_zoom", 60, 100);
+            read = g_app.config.get_int("video", "camera_zoom", 60, 120);
         }
         percent = test ? std::atoi(test) : read;
     }
-    percent = std::clamp(percent, 60, 100);
+    percent = std::clamp(percent, 60, 120);
     field_zoom_set(percent);
     replay_zoom(g_clock.frame, percent);
 }
@@ -1694,9 +1694,9 @@ Interface interface_setting() {
 
 // [video] theme and game_menus (Display page): the look of our menus, and whether the game shows them or the DS's own. The
 // phone, the online game and a replay keep the game's screens. The pause menu has the theme either way.
-// One switch for the themes. false: no choice in the menu, the DS's own menus and the pause menu's own look, whatever the settings
+// One switch for the themes. false: only Inazuma and "DS original" are listed, the DS's own menus and the pause menu's own look, whatever the settings
 // file says (it is kept). The launcher has the same switch (`themesOffered` in source.ts). NTR_THEME asks for one in a test.
-constexpr bool kThemesOffered = true;
+constexpr bool kThemesOffered = false;
 bool themes_offered() {
     static const bool asked = std::getenv("NTR_THEME") != nullptr;
     return (kThemesOffered || asked) && native_pages_exist();
@@ -2093,6 +2093,12 @@ void flip_fullscreen() {
     SDL_Window* target = (g_sub.window && g_in.focus.secondary && !g_in.focus.primary) ? g_sub.window : g_video.window;
     const bool on = SDL_GetWindowFlags(target) & SDL_WINDOW_FULLSCREEN;
     SDL_SetWindowFullscreen(target, !on);
+    if (target != g_video.window) return;
+    // The menu's "Display mode" is the same choice.
+    g_video.fullscreen_applied = !on;
+    g_app.config.set("video", "fullscreen", on ? "false" : "true");
+    if (!g_app.config_path.empty() && !config_save(g_app.config_path, g_app.config))
+        NTR_LOG("[host] %s cannot be written\n", g_app.config_path.c_str());
 }
 
 void toast(const std::string& text, uint64_t ns = 2500000000ull) {
@@ -3440,10 +3446,26 @@ bool smooth_wanted() {
 // The time presents are planned with: the display's own when they are dumped (NTR_PRESENT_DUMP).
 uint64_t present_now() { return g_auto.present_dump ? g_clock.smooth.due() : SDL_GetTicksNS(); }
 
+// Without a limit the pictures must not wait for the display. SDL's "no vsync" is a mailbox on Direct3D 12 and Vulkan, which Windows
+// may still empty once per refresh (360 pictures at most on a 360 Hz screen): immediate goes past it, the picture may tear.
+void present_at_once(bool on) {
+    static SDL_Renderer* now = nullptr;  // the one that does not wait: a new renderer starts over
+    if (on == (now == g_video.renderer) || !g_video.renderer) return;
+    SDL_GPUDevice* device = SDL_GetGPURendererDevice(g_video.renderer);
+    if (!device || !SDL_WindowSupportsGPUPresentMode(device, g_video.window, SDL_GPU_PRESENTMODE_IMMEDIATE)) return;
+    // The renderer keeps thinking of its own mode, so what it had is put back by hand.
+    const SDL_GPUPresentMode mode = on ? SDL_GPU_PRESENTMODE_IMMEDIATE
+                                    : SDL_WindowSupportsGPUPresentMode(device, g_video.window, SDL_GPU_PRESENTMODE_MAILBOX) ? SDL_GPU_PRESENTMODE_MAILBOX
+                                                                                                                            : SDL_GPU_PRESENTMODE_IMMEDIATE;
+    if (SDL_SetGPUSwapchainParameters(device, g_video.window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode)) now = on ? g_video.renderer : nullptr;
+    else NTR_LOG("[host] presents without waiting: %s\n", SDL_GetError());
+}
+
 void smooth_off() {
     if (!g_clock.smooth_on) return;
     g_clock.smooth_on = false;
     gpu3d_set_between_step(1, 0, 0);
+    present_at_once(false);
     apply_vsync();
 }
 
@@ -3462,6 +3484,7 @@ void smooth_update() {
     if (!g_auto.present_dump && host_frame_load() > 0.6) return;  // no room for more pictures
     const bool unlimited = g_video.fps_cap == kFpsUnlimited;
     if (!g_auto.present_dump) SDL_SetRenderVSync(g_video.renderer, unlimited ? 0 : 1);
+    if (!g_auto.present_dump && unlimited) present_at_once(true);
     g_video.vsync = unlimited ? 0 : 1;
     g_clock.smooth_on = true;
     g_clock.smooth.configure(SDL_GetTicksNS(), g_clock.pacer.period(), unlimited ? 0 : g_video.refresh_hz);
@@ -8551,6 +8574,7 @@ void apply_vsync() {
     if (g_clock.smooth_on) {  // taken up again by the next frame, if still wanted
         g_clock.smooth_on = false;
         gpu3d_set_between_step(1, 0, 0);
+        present_at_once(false);
     }
     const std::string mode_str = g_app.config.get("video", "vsync");
     const VsyncMode mode = same_text(mode_str, "off")  ? VsyncMode::Off
@@ -9100,7 +9124,7 @@ ui::SettingsOptions menu_options() {
     if (const std::string place = discord_place(); !place.empty()) opts.subtitle += " \xC2\xB7 " + place;
     opts.extra_pages.push_back({L("Achievements"), "trophy", [] { ui::achievements_list(achievements(), g_video.renderer); }});
     // The match in progress or the last one, and the speedrun's splits (Solo, timer on).
-    if (ui::MatchStatsView view; match_stats_view(view)) {
+    if (ui::MatchStatsView view; g_app.config.get_bool("ui", "match_stats") && match_stats_view(view)) {
         opts.extra_pages.push_back({L("Match"), "info", [] {
             ui::MatchStatsView v;
             match_stats_view(v);
@@ -9117,6 +9141,9 @@ ui::SettingsOptions menu_options() {
     opts.active_renderer = g_video.renderer_name;
     if (!g_app.headless) opts.test_3d = [] { g_in.want_3d_test = true; };
     opts.themes = themes_offered();
+    opts.pages = native_pages_exist();
+    static const char* const trials = std::getenv("NTR_TRIALS");
+    opts.trials = trials && *trials == '1';
     opts.native_3d_refused = [] { return *native3d::refusal() != 0; };
     opts.photo_available = photo_and_replays_on() && !online_rules();
     opts.replay_unavailable = replay_unavailable();

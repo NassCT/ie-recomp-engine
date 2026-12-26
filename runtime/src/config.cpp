@@ -10,6 +10,7 @@
 #include <cctype>
 #include <charconv>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -31,6 +32,8 @@ const char kDefaultConfig[] = R"(; Settings of the )" NTR_GAME_TITLE R"( port.
 ; The NTR_SCALE, NTR_3D_SCALE and NTR_MUTE variables, when set, come first.
 
 [video]
+; Written by the game: which defaults this file was made with. An older file moves to the new ones once.
+defaults_from = 2
 ; Widescreen: auto, 16:10, 16:9, 21:9 or off. auto picks from the shape of the display the
 ; window is on (its width over its height): 2.05 or wider (21:9) gives 21:9, 1.68 to 2.05
 ; (16:9) gives 16:9, 1.50 to 1.68 (16:10, 3:2) gives 16:10, narrower (4:3, 5:4) gives off;
@@ -82,7 +85,7 @@ window_scale = 2
 ; Internal resolution of the 3D: 1 (the DS's) to 8, or auto (the highest one the processor
 ; keeps at full speed, chosen while playing). Above 4 it needs a processor with
 ; several cores.
-resolution_3d = auto
+resolution_3d = 2
 ; Pictures in between: the 3D moves at every refresh of the screen instead of 30 times a second
 ; (60, 75, 120, 144 Hz...; above 60 Hz not with vsync = off or second_window). Only with
 ; resolution_3d above 1; the picture comes 8 to 17 thousandths of a second later on average.
@@ -130,11 +133,11 @@ vsync = auto
 ; with second_window); the game keeps its speed, and the PC works as hard as it can.
 fps_cap = 60
 ; The pictures per second, in the top left corner of the game.
-show_fps = false
+show_fps = true
 ; What the game's text is written in: ds (the DS's pixels) or modern (another
 ; font, not the game's, at the window's resolution).
 text_font = ds
-; Camera zoom in the towns: 60 to 100 percent. Less pulls the camera back and shows more of the
+; Camera zoom in the towns: 60 to 120 percent. Less pulls the camera back and shows more of the
 ; place; 100 is the game's own view. Matches do not change.
 camera_zoom = 100
 ; Theme of the launcher, of the pause menu and of the modern menus: inazuma (dark blue), arcade (orange,
@@ -178,7 +181,7 @@ native_reverb = false
 [game]
 ; Fast-forward speed: 2 to 10 (times the normal one). If the processor cannot keep up, it stays
 ; at the most it can reach.
-fast_forward_speed = 4
+fast_forward_speed = 3
 ; Rewind: holding the "rewind" shortcut goes back in time. Keeps up to rewind_seconds seconds
 ; (5 to 120) in memory; costs a little processor and up to about 256 MB of memory.
 rewind = true
@@ -194,7 +197,7 @@ match_difficulty = normal
 text_speed = game
 ; Playing with the buttons: true (the buttons do what the stylus does, matches included) or false (as on the DS: a
 ; match is played with the stylus or the mouse). Shown in the pause menu's Controls page.
-button_play = true
+button_play = false
 ; How a match is played with the buttons: second (our player is picked by himself and stops with the stick, the
 ; teammate a pass goes to is shown, L held stops the match to draw the runs) or first (the way of before).
 button_style = first
@@ -245,7 +248,7 @@ language = en
 achievement_popups = true
 ; A card with the match's statistics after the final whistle (goals, possession, shots...);
 ; the pause menu shows them too during a match.
-match_stats = true
+match_stats = false
 ; Speedrun timer (Solo only): in-game time in a corner of the screen, splits at each chapter and
 ; each match won, a personal best in speedrun/<game>.json (and .lss for LiveSplit). Corner:
 ; top_left, top_right, bottom_left or bottom_right. L + R + Select held for one second starts a
@@ -393,6 +396,8 @@ const char kDefaultConfigFr[] = R"(; Réglages du port de )" NTR_GAME_TITLE R"(.
 ; Les variables NTR_SCALE, NTR_3D_SCALE et NTR_MUTE, quand elles existent, passent avant.
 
 [video]
+; Écrit par le jeu : les valeurs de départ de ce fichier. Un fichier plus ancien passe une fois aux nouvelles.
+defaults_from = 2
 ; Écran large : auto, 16:10, 16:9, 21:9 ou off. auto choisit d'après la forme de l'écran où
 ; est la fenêtre (sa largeur divisée par sa hauteur) : 2,05 ou plus large (21:9) donne 21:9,
 ; de 1,68 à 2,05 (16:9) donne 16:9, de 1,50 à 1,68 (16:10, 3:2) donne 16:10, plus étroit
@@ -446,7 +451,7 @@ window_scale = 2
 ; Résolution interne de la 3D : 1 (celle de la DS) à 8, ou auto (la plus haute que le
 ; processeur tient à pleine vitesse, choisie pendant la partie). Au-dessus de 4, il
 ; faut un processeur à plusieurs cœurs.
-resolution_3d = auto
+resolution_3d = 2
 ; Images intermédiaires : la 3D bouge à chaque rafraîchissement de l'écran au lieu de 30 fois par
 ; seconde (60, 75, 120, 144 Hz... ; au-dessus de 60 Hz, pas avec vsync = off ni second_window).
 ; Seulement avec resolution_3d au-dessus de 1 ; l'image arrive en moyenne 8 à 17 millièmes de
@@ -497,11 +502,11 @@ vsync = auto
 ; second_window) ; le jeu garde sa vitesse, et le PC travaille autant qu'il peut.
 fps_cap = 60
 ; Les images par seconde, dans le coin en haut à gauche du jeu.
-show_fps = false
+show_fps = true
 ; L'écriture du jeu : ds (les pixels de la DS) ou modern (une autre
 ; police, qui n'est pas celle du jeu, à la résolution de la fenêtre).
 text_font = ds
-; Zoom de la caméra en ville : de 60 à 100 pour cent. Moins recule la caméra et montre plus du
+; Zoom de la caméra en ville : de 60 à 120 pour cent. Moins recule la caméra et montre plus du
 ; lieu ; 100 est la vue du jeu. Les matchs ne changent pas.
 camera_zoom = 100
 ; Thème du launcher, du menu Pause et des menus modernes : inazuma (bleu sombre), arcade (orange, avec
@@ -545,7 +550,7 @@ native_reverb = false
 [game]
 ; Vitesse de l'avance rapide : 2 à 10 (fois la normale). Si le processeur ne suit pas, elle
 ; reste au maximum qu'il peut atteindre.
-fast_forward_speed = 4
+fast_forward_speed = 3
 ; Retour en arrière : maintenir le raccourci "rewind" remonte le temps. Garde jusqu'à
 ; rewind_seconds secondes (5 à 120) en mémoire ; coûte un peu de processeur et jusqu'à
 ; 256 Mo de mémoire environ.
@@ -561,7 +566,7 @@ match_difficulty = normal
 text_speed = game
 ; Jouer avec les boutons : true (les boutons font ce que fait le stylet, matchs compris) ou false (comme sur
 ; DS : un match se joue au stylet ou à la souris). Dans la page Commandes du menu pause.
-button_play = true
+button_play = false
 ; Comment un match se joue avec les boutons : second (notre joueur est choisi tout seul et s'arrête avec le stick, le
 ; coéquipier qui recevra la passe est montré, L tenu arrête le match pour tracer les courses) ou first (comme avant).
 button_style = first
@@ -614,7 +619,7 @@ language = en
 achievement_popups = true
 ; Une carte avec les statistiques du match après le coup de sifflet final (buts, possession,
 ; tirs…) ; le menu pause les montre aussi pendant un match.
-match_stats = true
+match_stats = false
 ; Chrono de speedrun (Solo seulement) : temps de jeu dans un coin de l'écran, temps intermédiaires
 ; à chaque chapitre et à chaque match gagné, record personnel dans speedrun/<jeu>.json (et .lss
 ; pour LiveSplit). Coin : top_left, top_right, bottom_left ou bottom_right. L + R + Select
@@ -789,7 +794,7 @@ std::string for_version(const char* text) {
         // Phones (roadmap 2.7.e, decision 0010): the phone layout, and the 3D at the DS's own
         // size, which keeps 60 frames/s and the battery on every phone (the menu offers more).
         replace("\nlayout = hybrid\n", "\nlayout = phone\n");
-        replace("\nresolution_3d = auto\n", "\nresolution_3d = 1\n");
+        replace("\nresolution_3d = 2\n", "\nresolution_3d = 1\n");
     }
     if (!g_mobile_suspend_state) {
         replace("\nsuspend_state = true\n", "\nsuspend_state = false\n");
@@ -956,6 +961,30 @@ void migrate_display(Config& config) {
         config.entries.erase(gone);
 }
 
+// The defaults changed on 2026-12-26 (the owner's choice), and every older file holds the ones before, chosen or not: what is
+// still at an old default follows, once (video.defaults_from, which config_save writes).
+void migrate_defaults(Config& config) {
+    if (config.entries["video.defaults_from"].line != 0) return;
+    const auto moved = [&](const char* key, const char* from, const char* to) {
+        if (Config::Entry& e = config.entries[key]; to_lower(e.value) == from) e.value = to;
+    };
+    if (to_lower(config.entries["video.layout"].value) != "phone") moved("video.resolution_3d", "auto", "2");
+    moved("video.show_fps", "false", "true");
+    moved("game.fast_forward_speed", "4", "3");
+}
+
+// Choices hidden for now, their code kept (the owner's choice, 2026-12-26): a file that has one on must not leave it on, as no menu
+// could turn it off. NTR_TRIALS=1 leaves them to the file (tests, and our own trials).
+void hide_trials(Config& config) {
+    if (const char* trials = std::getenv("NTR_TRIALS"); trials && *trials == '1') return;
+    // "Smooth" (a picture at each refresh) is gone from the menus: Unlimited is the nearest.
+    if (config.get_bool("video", "interpolate_3d") && config.get("video", "fps_cap") == "60")
+        config.entries["video.fps_cap"].value = "unlimited";
+    static const char* const kHidden[][2] = {{"game.button_play", "false"}, {"ui.match_stats", "false"}, {"ui.speedrun_timer", "false"},
+                                             {"video.ground_marks", "false"}, {"video.lighting", "game"}};
+    for (const auto& [key, off] : kHidden) config.entries[key].value = off;
+}
+
 }  // namespace
 
 bool config_load(const std::string& path, Config& out) {
@@ -978,6 +1007,8 @@ bool config_load(const std::string& path, Config& out) {
     }
     migrate_widescreen(out);
     migrate_display(out);
+    migrate_defaults(out);
+    hide_trials(out);
     NTR_LOG("[config] settings from %s\n", path.c_str());
     return true;
 }

@@ -172,7 +172,6 @@ DS BUTTONS	DS-TASTEN
 SHORTCUTS	KURZBEFEHLE
 Click an input to change it, + to add one. Right click, Delete or the controller's X removes the chosen one.	Klicke auf eine Eingabe zum Ändern, auf + zum Hinzufügen. Rechtsklick, Entf oder X auf dem Controller entfernt die ausgewählte Eingabe.
 PORT FEATURES	PORT-FUNKTIONEN
-Rewind length	Dauer des Zurückspulens
 INTERFACE	OBERFLÄCHE
 Achievement notifications	Erfolgsbenachrichtigungen
 OPTIONS	OPTIONEN
@@ -247,7 +246,6 @@ Touch (hold)	Berühren (gedrückt halten)
 Tap	Tippen
 Could not erase slot 	Platz konnte nicht gelöscht werden: 
 Erase	Löschen
-Language	Sprache
 DS original	Original-DS
 Play in a window or on the whole screen (F11 switches during the game).	Im Fenster oder im Vollbild spielen (F11 wechselt während des Spiels).
 The window's size in multiples of the DS screens: ×2 is twice their size.	Die Fenstergröße als Vielfaches der DS-Bildschirme: ×2 ist die doppelte Größe.
@@ -267,9 +265,6 @@ The stick that moves a cursor over the bottom screen, to play without a mouse.	D
 How fast the cursor crosses the screen.	Wie schnell der Zeiger über den Bildschirm gleitet.
 Slower near the middle of the stick for aiming, faster when it stays pushed all the way.	Langsamer nahe der Mitte zum Zielen, schneller bei vollem Ausschlag.
 How many times faster the game runs while fast-forward is held or switched on.	Um welches Vielfache das Spiel schneller läuft, wenn Vorspulen gehalten oder eingeschaltet ist.
-Hold the rewind key to go back a few seconds in time; uses a little processor and memory.	Halte die Taste zum Zurückspulen gedrückt, um einige Sekunden zurückzuspringen; braucht etwas Prozessor- und Speicherleistung.
-How many seconds you can go back.	Wie viele Sekunden du zurückspulen kannst.
-The pause menu's language; the game's own text stays in the cartridge's language.	Die Sprache des Pausenmenüs; der Text des Spiels bleibt in der Sprache des Moduls.
 A notice in the corner of the screen when you unlock an achievement.	Ein Hinweis in der Bildschirmecke, wenn du einen Erfolg freischaltest.
 Runs the game several times faster while held (the speed is on the General page).	Lässt das Spiel beim Halten mehrfach schneller laufen (die Geschwindigkeit steht unter Allgemein).
 Switches fast-forward on or off.	Schaltet Vorspulen ein oder aus.
@@ -1078,13 +1073,10 @@ Play	Spielen
 Summit matches	Gipfelspiele
 Every match won	Alle Spiele gewonnen
 An S everywhere	Überall ein S
-GAME SETTINGS	EINSTELLUNGEN DES SPIELS
 You listen with	Du hörst mit
-The game sets its stereo sound for it.	Das Spiel passt seinen Stereoklang an.
 Speakers	Lautsprecher
 Headphones	Kopfhörer
 Hold B to	B halten zum
-Without B, you do the other one. These two are kept when you save in the game.	Ohne B ist es umgekehrt. Beides bleibt erhalten, wenn du im Spiel speicherst.
 Walk	Gehen
 First steps	Erste Schritte
 Duels	Duelle
@@ -1280,10 +1272,7 @@ Challenge lost	Duell verloren
 Only the team's players swap here.	Hier tauschen nur die Spieler des Teams.
 Game font	Schrift des Spiels
 Choose where to send the ball	Wähle, wohin der Ball geht
-Original: the game's own letters, pixel for pixel as on the DS. Modern: another font, not the game's, sharp at your screen's resolution.	Original: die Buchstaben des Spiels, Pixel für Pixel wie auf dem DS. Modern: eine andere Schrift, nicht die des Spiels, scharf in der Auflösung deines Bildschirms.
-Modern	Modern
 Pictures per second	Bilder pro Sekunde
-Smooth	Flüssig
 30 at most	Höchstens 30
 Turn the sound back on	Ton wieder einschalten
 Music and effects	Musik und Effekte
@@ -1298,10 +1287,8 @@ EXTRAS	EXTRAS
 ACHIEVEMENTS UNLOCKED	ERFOLGE FREIGESCHALTET
 %d achievements, listed in the pause menu	%d Erfolge, im Pausemenü aufgelistet
 Camera zoom	Kamerazoom
-Pulls the camera back in the towns to show more of the place. 100 is the game's own view. Seen once this menu is closed.	Rückt die Kamera in den Städten zurück und zeigt mehr vom Ort; 100 ist die Ansicht des Spiels. Zu sehen, sobald dieses Menü geschlossen ist.
 Second window	Zweites Fenster
 Opens the top screen in a separate window you can move to another monitor; closing it goes back to one window.	Öffnet den oberen Bildschirm in einem eigenen Fenster, das du auf einen anderen Monitor ziehen kannst; beim Schließen kehrt es zu einem Fenster zurück.
-Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. Unlimited: as many pictures as your PC makes, which works harder. 30 at most: for tools such as Lossless Scaling.	Flüssig: Das 3D folgt deinem Bildschirm (60, 120, 144 Hz), statt sich 30-mal pro Sekunde zu bewegen. Unbegrenzt: so viele Bilder, wie dein PC schafft, er arbeitet dann mehr. Höchstens 30: für Werkzeuge wie Lossless Scaling.
 Unlimited	Unbegrenzt
 Orders	Befehle
 Path	Zeichnen
@@ -1320,10 +1307,7 @@ DS original: the console's own screens. Modern: the menu, Players and Items on l
  is not in the mod	 ist nicht in der Mod
  is larger than 16 MiB	 ist größer als 16 MiB
  is outside files/, data/, overlays/, hd/ and music/ (ignored)	 liegt außerhalb von files/, data/, overlays/, hd/ und music/ (ignoriert)
-Time of day	Tageszeit
-Outdoors and in the matches, from 3D resolution ×2 on. Seen once this menu is closed.	Im Freien und in den Spielen, ab 3D-Auflösung ×2. Zu sehen, sobald dieses Menü geschlossen ist.
 Your PC's clock	Uhrzeit des PCs
-Evening	Abend
 Night	Nacht
 Weather	Wetter
 Snow	Schnee
@@ -1348,11 +1332,8 @@ Pixels shows the DS's own, DS grid adds the lines of its screen.	Pixel zeigt die
 Pixels	Pixel
 DS grid	DS-Raster
 The top and bottom screens trade places (F4 during the game).	Oberer und unterer Bildschirm tauschen die Plätze (F4 während des Spiels).
-A day in 24 minutes	Ein Tag in 24 Minuten
-Changing	Wechselhaft
 Storm	Gewitter
 Fog	Nebel
-Petals	Blütenblätter
 Lighting	Beleuchtung
 Soft shadows where things touch, and the sun on the walls outdoors. From 3D resolution ×2 on. Seen once this menu is closed.	Weiche Schatten, wo sich Dinge berühren, und draußen Sonne auf den Wänden. Ab 3D-Auflösung ×2. Zu sehen, sobald dieses Menü zu ist.
 Soft shadows	Weiche Schatten
@@ -1361,4 +1342,20 @@ SCENERY	UMGEBUNG
 NOTIFICATIONS	BENACHRICHTIGUNGEN
 Misc	Sonstiges
 Port features and language	Port-Funktionen und Sprache
-The scenery, the notices and the timer	Umgebung, Hinweise und Timer
+Unlimited: the 3D moves as smoothly as your PC can, which works harder. 30 at most: for tools such as Lossless Scaling.	Unbegrenzt: Die 3D-Ansicht bewegt sich so flüssig, wie dein PC es schafft; er arbeitet mehr. Höchstens 30: für Werkzeuge wie Lossless Scaling.
+Original: the game's own letters, pixel for pixel as on the DS. Barlow: this menu's font, sharp at your screen's resolution.	Original: die Buchstaben des Spiels, Pixel für Pixel wie auf dem DS. Barlow: die Schrift dieses Menüs, scharf in der Auflösung deines Bildschirms.
+The look of the launcher and of this menu.	Das Aussehen des Launchers und dieses Menüs.
+The menu of the game itself.	Das Menü des Spiels selbst.
+In the towns: under 100 shows more of the place, over 100 comes closer. 100 is the game's own view. Seen once this menu is closed.	In den Städten: Unter 100 siehst du mehr vom Ort, darüber kommt die Kamera näher. 100 ist die Ansicht des Spiels. Zu sehen, sobald dieses Menü zu ist.
+Without B, you do the other one. The game's own setting, the same as in its menu.	Ohne B machst du das andere. Es ist die Einstellung des Spiels, dieselbe wie in seinem Menü.
+The game's own setting, the same as in its menu. Kept when you save in the game.	Es ist die Einstellung des Spiels, dieselbe wie in seinem Menü. Sie bleibt, wenn du im Spiel speicherst.
+Hold the rewind key to go back in time, by as much as this; uses a little processor and memory.	Halte die Rückspultaste, um bis zu dieser Dauer in der Zeit zurückzugehen; braucht etwas Prozessor und Speicher.
+Sky and light	Himmel und Licht
+Outdoors and in the matches. Default: the game's own hour, nothing changes. Dynamic: a whole day goes by in 24 minutes. Needs 3D resolution ×2, seen once this menu is closed.	Draußen und in den Spielen. Standard: die Uhrzeit des Spiels, nichts ändert sich. Dynamisch: Ein ganzer Tag vergeht in 24 Minuten. Braucht 3D in ×2, zu sehen, sobald dieses Menü zu ist.
+Default	Standard
+Dynamic	Dynamisch
+Sunset	Sonnenuntergang
+Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: it changes every ten minutes, by the season. Needs 3D resolution ×2, seen once this menu is closed.	Draußen und in den Spielen. Standard: das Wetter des Spiels, nichts ändert sich. Dynamisch: Es wechselt alle zehn Minuten, je nach Jahreszeit. Braucht 3D in ×2, zu sehen, sobald dieses Menü zu ist.
+Cherry blossom	Kirschblüten
+The sky, the weather and the notices	Himmel, Wetter und Hinweise
+Language	Sprache

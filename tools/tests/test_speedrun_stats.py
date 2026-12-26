@@ -45,10 +45,10 @@ class SpeedrunStatsUnitsTest(unittest.TestCase):
 class SpeedrunStatsWiringTest(unittest.TestCase):
     def test_settings_default(self):
         config = (ROOT / "runtime" / "src" / "config.cpp").read_text(encoding="utf-8")
-        # Off by default (Solo only), the card on by default; in both templates (English, French).
+        # Off by default (Solo only), the card too (not ready: both hidden); in both templates (English, French).
         self.assertEqual(config.count("speedrun_timer = false"), 2)
         self.assertEqual(config.count("speedrun_corner = top_left"), 2)
-        self.assertEqual(config.count("match_stats = true"), 2)
+        self.assertEqual(config.count("match_stats = false"), 2)
 
     def test_solo_only(self):
         host = (ROOT / "runtime" / "src" / "host.cpp").read_text(encoding="utf-8")

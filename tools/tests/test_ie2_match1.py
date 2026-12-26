@@ -88,7 +88,7 @@ class Ie2Match1Test(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         tmp = Path(cls.tmp.name)
         (tmp / "test.ini").write_text("[ui]\nspeedrun_timer = true\nmatch_stats = true\n", encoding="utf-8")
-        env = dict(os.environ, NTR_HEADLESS="1", NTR_FAST="1", NTR_MUTE="1",
+        env = dict(os.environ, NTR_HEADLESS="1", NTR_FAST="1", NTR_MUTE="1", NTR_TRIALS="1",
                    NTR_EXIT_FRAME=str(EXIT_FRAME), NTR_INPUT=route(),
                    NTR_PEEK="021319C8:4", NTR_SAVE=str(tmp / "test.sav"), NTR_CONFIG=str(tmp / "test.ini"),
                    NTR_SPEEDRUN_FILE=str(tmp / "splits.json"), NTR_3D_SCALE="1")

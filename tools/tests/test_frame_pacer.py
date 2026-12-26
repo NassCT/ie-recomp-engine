@@ -56,7 +56,7 @@ class FpsCapSettingTest(unittest.TestCase):
         ui = (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8")
         # One list for the cap and the pictures in between, which do not go together.
         self.assertIn('store("video", "interpolate_3d", smooth ? "true" : "false");', ui)
-        self.assertIn('store("video", "fps_cap", pressed == 3 ? "30" : pressed == 2 ? "unlimited" : "60");', ui)
+        self.assertIn('store("video", "fps_cap", pressed == 2 ? "30" : smooth ? "unlimited" : "60");', ui)
 
 
 if __name__ == "__main__":

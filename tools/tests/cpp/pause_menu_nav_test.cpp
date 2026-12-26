@@ -202,32 +202,29 @@ int main(int argc, char** argv) {
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);   // Pictures per second
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
-    h.tap(SDL_GAMEPAD_BUTTON_SOUTH);       // Smooth
-    check(h.config.get("video", "interpolate_3d") == "true" && h.config.get("video", "fps_cap") == "60", "Smooth: pictures in between");
-    h.tap(SDL_GAMEPAD_BUTTON_SOUTH);
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);       // Unlimited
     check(h.config.get("video", "interpolate_3d") == "true" && h.config.get("video", "fps_cap") == "unlimited", "Unlimited: pictures in between, no cap");
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);       // 30 at most
     check(h.config.get("video", "interpolate_3d") == "false" && h.config.get("video", "fps_cap") == "30", "30 at most: the cap, nothing in between");
-    check(h.config.get("video", "show_fps") == "false", "the FPS counter starts off");
+    check(h.config.get("video", "show_fps") == "true", "the FPS counter starts on");
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);   // Show the FPS
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);
-    check(h.config.get("video", "show_fps") == "true", "A turns the FPS counter on");
+    check(h.config.get("video", "show_fps") == "false", "A turns the FPS counter off");
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
     check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::Resume, "Left from a list returns to sidebar tab");
 
     // 6. Empty page (Achievements): focus lands cleanly on Achievements sidebar tab.
     h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Savestates
-    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Achievements (empty), the last one
+    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Mods, the last one
+    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Achievements (empty)
     check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::Resume,
           "empty Achievements page falls back to sidebar tab so B resumes");
 
     // 7. Mods page -> open Test Mod options (focuses its list), A opens it on Alpha, Down + A take Beta,
     //    first B returns to Mods list, second B returns to Mods tab, third B resumes.
-    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Mods (focus on Options button)
+    h.tap(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);  // Mods (focus on Options button)
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);          // open Test Mod options (focus on Alpha)
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);          // its list
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // Beta
@@ -243,7 +240,6 @@ int main(int argc, char** argv) {
 
     // 8. Confirmation popup (Restart): B closes only the modal (never leaks to resume);
     //    Right from Restart reaches Quit on the same row in the sidebar.
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);   // Achievements
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);   // Restart
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);       // opens ##restart_q confirmation modal
     check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::None,
@@ -252,15 +248,14 @@ int main(int argc, char** argv) {
     check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::Resume,
           "Right from Restart moves to Quit in sidebar so B resumes");
 
-    // 9. Controls page (with Nintendo DS visual diagram): LB x3 from Mods -> Controls;
-    //    Down from Button icons -> Device -> Play with the buttons -> Match with the buttons -> DS diagram callout badge; A starts capture,
+    // 9. Controls page (with Nintendo DS visual diagram): LB x4 from Mods -> Controls;
+    //    Down from Button icons -> Device -> DS diagram callout badge; A starts capture,
     //    Escape cancels, Left reaches Controls tab from left-column badge, B resumes.
+    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Achievements
     h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Misc
     h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // General
     h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Controls (focus on Button icons -> Auto)
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // Device to set up
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // Play with the buttons
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // Match with the buttons
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // DS diagram callout badge (L or R)
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);          // start binding capture on focused DS button
     check(ntr::ui::capturing(), "A on DS diagram callout badge enters binding capture");
@@ -297,7 +292,7 @@ int main(int argc, char** argv) {
     check(row && GImGui->NavId == row, "X leaves the cursor on its row");
 
     // 12. The button given to a binding does nothing else: A does not ask again, B does not go back, X keeps the cursor.
-    for (int i = 0; i < 4; i++) h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // a badge of the DS diagram
+    for (int i = 0; i < 2; i++) h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // a badge of the DS diagram
     const ImGuiID badge = GImGui->NavId;
     for (SDL_GamepadButton given : {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST}) {
         h.tap(SDL_GAMEPAD_BUTTON_SOUTH);

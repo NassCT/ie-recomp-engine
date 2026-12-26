@@ -1327,6 +1327,8 @@ void restore_defaults(const std::vector<std::string>& sections, const std::vecto
         const std::string sec = id.substr(0, dot), key = id.substr(dot + 1);
         const bool whole = std::find(sections.begin(), sections.end(), sec) != sections.end();
         const bool listed = std::find(keys.begin(), keys.end(), id) != keys.end();
+        // Out of the page, the saved look waits for its return.
+        if (!g_session.options.themes && (id == "video.theme" || id == "video.game_menus")) continue;
         if (whole || listed) g_session.config->set(sec, key, entry.value);
     }
     commit();
@@ -1962,15 +1964,15 @@ void redrawn_rows(bool cannot_all) {
 // makes above the DS's own size) and fps_cap.
 void frame_rate_row(int scale) {
     const std::string cap = get("video", "fps_cap");
-    const int now = same(cap, "30") ? 3 : !get_bool("video", "interpolate_3d") || scale == 1 ? 0 : same(cap, "unlimited") ? 2 : 1;
+    const int now = same(cap, "30") ? 2 : !get_bool("video", "interpolate_3d") || scale == 1 ? 0 : 1;
     const int pressed = list_row(L("Pictures per second"),
-        L("Smooth: the 3D follows your screen (60, 120, 144 Hz) instead of moving 30 times a second. Unlimited: as many pictures as your PC makes, which works harder. 30 at most: for tools such as Lossless Scaling."),
-        "frame_rate", {L("DS original"), L("Smooth"), L("Unlimited"), L("30 at most")}, now);
+        L("Unlimited: the 3D moves as smoothly as your PC can, which works harder. 30 at most: for tools such as Lossless Scaling."),
+        "frame_rate", {L("DS original"), L("Unlimited"), L("30 at most")}, now);
     if (pressed < 0) return;
-    const bool smooth = pressed == 1 || pressed == 2;
-    if (smooth && scale == 1) store("video", "resolution_3d", "auto");
+    const bool smooth = pressed == 1;
+    if (smooth && scale == 1) store("video", "resolution_3d", "2");
     store("video", "interpolate_3d", smooth ? "true" : "false");
-    store("video", "fps_cap", pressed == 3 ? "30" : pressed == 2 ? "unlimited" : "60");
+    store("video", "fps_cap", pressed == 2 ? "30" : smooth ? "unlimited" : "60");
 }
 
 // The counter over the game (fps_counter).
@@ -1982,15 +1984,20 @@ void show_fps_row() {
 void font_row() {
     if (same(get("video", "layout"), "phone")) return;
     const bool was_ds = same(get("video", "text_font"), "ds");
-    choice_row(L("Game font"), L("Original: the game's own letters, pixel for pixel as on the DS. Modern: another font, not the game's, sharp at your screen's resolution."),
-               "video", "text_font", {"ds", "modern"}, {L("Original"), L("Modern")}, false, 0);
+    choice_row(L("Game font"), L("Original: the game's own letters, pixel for pixel as on the DS. Barlow: this menu's font, sharp at your screen's resolution."),
+               "video", "text_font", {"ds", "modern"}, {L("Original"), "Barlow"}, false, 0);
     // Many letters are drawn with the 3D: at the DS's own size they stay its pixels.
     if (was_ds && !same(get("video", "text_font"), "ds") && config_3d_scale(*g_session.config, kMax3dScale) == 1) store("video", "resolution_3d", "auto");
 }
 
 // [video] theme and game_menus: the look of our menus, and where they show. The phone's layout keeps the game's screens.
 void theme_rows() {
-    if (!g_session.options.themes || same(get("video", "layout"), "phone")) return;
+    if (!g_session.options.pages || same(get("video", "layout"), "phone")) return;
+    if (!g_session.options.themes) {  // the others are kept in the code, out of the list
+        list_row(L("Theme"), L("The look of the launcher and of this menu."), "theme", {"Inazuma"}, 0);
+        list_row(L("Game menus"), L("The menu of the game itself."), "game_menus", {L("DS original")}, 0);
+        return;
+    }
     choice_row(L("Theme"), L("The look of the launcher, of this menu and of the modern menus."),
                "video", "theme", {"inazuma", "arcade", "victory_dark", "victory_light"}, {"Inazuma", "Arcade", "Victory Dark", "Victory Light"}, false, 0);
     choice_row(L("Game menus"), L("DS original: the console's own screens. Modern: the menu, Players and Items on large pages, in your theme. The other screens stay the DS's."),
@@ -2025,10 +2032,10 @@ void picture_rows() {
     frame_rate_row(scale);
     show_fps_row();
     font_row();
-    opt(L("Camera zoom"), L("Pulls the camera back in the towns to show more of the place. 100 is the game's own view. Seen once this menu is closed."),
+    opt(L("Camera zoom"), L("In the towns: under 100 shows more of the place, over 100 comes closer. 100 is the game's own view. Seen once this menu is closed."),
         U(kSliderW), U(20), [&] {
-            int zoom = g_session.config->get_int("video", "camera_zoom", 60, 100);
-            if (slider("##camera_zoom", zoom, 60, 100, 5, " %")) store("video", "camera_zoom", std::to_string(zoom));
+            int zoom = g_session.config->get_int("video", "camera_zoom", 60, 120);
+            if (slider("##camera_zoom", zoom, 60, 120, 5, " %")) store("video", "camera_zoom", std::to_string(zoom));
         });
 }
 
@@ -2178,6 +2185,23 @@ void display_page(PauseAction& action) {
     advanced_rows(action);
 }
 
+// The game's own two settings, which its menu has in « Paramètres »: one side changes the other. They are in its save, whose
+// values are left as they are.
+bool hold_b_known() { return g_session.options.game_settings.known && g_session.options.game_settings_changed; }
+
+void game_setting_row(const char* id, const char* name, const char* desc, bool GameSettings::*value, const char* off, const char* on) {
+    GameSettings now = g_session.options.game_settings;
+    const int pressed = list_row(name, desc, id, {off, on}, now.*value ? 1 : 0);
+    if (pressed < 0) return;
+    now.*value = pressed == 1;
+    g_session.options.game_settings_changed(now);
+}
+
+void hold_b_row() {
+    game_setting_row("b_button", L("Hold B to"), L("Without B, you do the other one. The game's own setting, the same as in its menu."),
+                     &GameSettings::b_walks, L("Run"), L("Walk"));
+}
+
 // --- Sound -----------------------------------------------------------------------------------
 
 // The volume, with the button that cuts the sound beside it.
@@ -2205,6 +2229,9 @@ void sound_page() {
     volume_row();
     toggle_row(L("Mute in the background"),
                L("No sound while another window is active."), "audio", "mute_unfocused", get_bool("audio", "mute"));
+    if (hold_b_known())
+        game_setting_row("listen", L("You listen with"), L("The game's own setting, the same as in its menu. Kept when you save in the game."),
+                         &GameSettings::headphones, L("Speakers"), L("Headphones"));
     // One list over [audio] native_sound and native_reverb.
     const int way = !get_bool("audio", "native_sound") ? 0 : get_bool("audio", "native_reverb") ? 2 : 1;
     const int pressed = list_row(L("Music and effects"),
@@ -3025,10 +3052,11 @@ void controls_page() {
                 if (toggle("by_position", on)) set_keys_by_position(on);
             });
     }
-    toggle_row(L("Play with the buttons"),
+    if (hold_b_known()) hold_b_row();
+    if (g_session.options.trials) toggle_row(L("Play with the buttons"),
                L("On: the buttons do what the stylus does, matches included (move, pass, shoot). Off: as on the DS, a match is played with the stylus or the mouse."),
                "game", "button_play");
-    if (get_bool("game", "button_play"))
+    if (g_session.options.trials && get_bool("game", "button_play"))
         choice_row(L("Match with the buttons"),
                    L("New: our player is picked and stops by himself, a white arrow shows who gets the pass, and L stops the match to draw the runs. Before: the older way."),
                    "game", "button_style", {"second", "first"}, {L("New (trial)"), L("Before")});
@@ -3092,13 +3120,19 @@ void general_port_features(bool first) {
                L("How many times faster the game runs while fast-forward is held or switched on."),
                "game", "fast_forward_speed", {"2", "3", "4", "6", "8", "10"},
                {times(2), times(3), times(4), times(6), times(8), times(10)});
-    toggle_row(L("Rewind"),
-               L("Hold the rewind key to go back a few seconds in time; uses a little processor and memory."),
-               "game", "rewind");
-    if (get_bool("game", "rewind")) {
-        choice_row(L("Rewind length"), L("How many seconds you can go back."), "game",
-                   "rewind_seconds", {"10", "30", "60", "120"}, {"10 s", "30 s", "60 s", "120 s"});
+    // One list over [game] rewind and rewind_seconds.
+    const char* const seconds[] = {"10", "30", "60", "120"};
+    std::vector<std::string> lengths = {L("Off")};
+    int length = get_bool("game", "rewind") ? -1 : 0;
+    for (int i = 0; i < 4; i++) {
+        lengths.push_back(std::string(seconds[i]) + " s");
+        if (length < 0 && get("game", "rewind_seconds") == seconds[i]) length = i + 1;
     }
+    const std::string own = get("game", "rewind_seconds") + " s";  // another length, from the file
+    const int back = list_row(L("Rewind"), L("Hold the rewind key to go back in time, by as much as this; uses a little processor and memory."),
+                              "rewind", lengths, length, false, own.c_str());
+    if (back > 0) store("game", "rewind_seconds", seconds[back - 1]);
+    if (back >= 0) store("game", "rewind", back ? "true" : "false");
     match_difficulty_row();
 }
 
@@ -3143,46 +3177,26 @@ void general_speedrun() {
     }
 }
 
-// The pause menu's languages, each named in its own words. The one in use is shown, even when the file has another way to
-// say it ("pt") or a language this menu does not have.
-void language_row() {
-    const std::vector<Language> all = languages();
+// The languages of our menus: beside the page's title, or on the General page when the title leaves no room for them.
+bool g_languages_on_top = true;
+void choose_language(const std::function<int(const std::vector<std::string>&, int)>& list) {
+    const std::vector<Language> tongues = languages();
     std::vector<std::string> names;
-    int now = -1;
-    for (size_t i = 0; i < all.size(); i++) {
-        names.push_back(language_name(all[i]));
-        if (all[i] == language()) now = int(i);
+    int tongue = -1;  // the one in use, even when the file has another way to say it ("pt") or one this menu does not have
+    for (size_t i = 0; i < tongues.size(); i++) {
+        names.push_back(language_name(tongues[i]));
+        if (tongues[i] == language()) tongue = int(i);
     }
-    const int pressed = list_row(L("Language"), L("The pause menu's language; the game's own text stays in the cartridge's language."), "language", names, now);
-    if (pressed >= 0) store("ui", "language", language_code(all[size_t(pressed)]));
-}
-
-// The game's own two settings, which its menu has in « Paramètres ».
-void general_game_settings() {
-    GameSettings now = g_session.options.game_settings;
-    const auto row = [&](const char* id, const char* name, const char* desc, bool& value, const char* off, const char* on) {
-        const int pressed = list_row(name, desc, id, {off, on}, value ? 1 : 0);
-        if (pressed < 0) return;
-        value = pressed == 1;
-        g_session.options.game_settings_changed(now);
-    };
-    section(L("GAME SETTINGS"), true);
-    row("listen", L("You listen with"), L("The game sets its stereo sound for it."), now.headphones, L("Speakers"), L("Headphones"));
-    row("b_button", L("Hold B to"), L("Without B, you do the other one. These two are kept when you save in the game."), now.b_walks, L("Run"), L("Walk"));
+    const int picked = list(names, tongue);
+    if (picked >= 0 && picked != tongue) store("ui", "language", language_code(tongues[size_t(picked)]));
 }
 
 void general_page() {
-    const bool game = g_session.options.game_settings.known && g_session.options.game_settings_changed;
-    if (game) general_game_settings();
     // Online (fair play): fast forward and rewind are off, so their settings are not shown.
-    if (!g_session.options.online) general_port_features(!game);
-    section(L("INTERFACE"), g_session.options.online && !game);
-    language_row();
-    static std::string applied;  // the value set_language last read
-    if (get("ui", "language") != applied) {
-        applied = get("ui", "language");
-        set_language(*g_session.config);
-    }
+    if (!g_session.options.online) general_port_features(true);
+    section(L("INTERFACE"), g_session.options.online);
+    if (!g_languages_on_top)
+        choose_language([](const auto& names, int now) { return list_row(L("Language"), "", "language", names, now); });
     text_speed_row();
     // No Discord setting: the presence is always on (the owner's choice, 2026-12-10).
     accessibility_section();
@@ -3193,20 +3207,21 @@ void general_page() {
 // What changes neither the picture's sharpness nor how the game plays: the scenery, the notices, the timer.
 void misc_page() {
     section(L("SCENERY"), true);
-    choice_row(L("Time of day"), L("Outdoors and in the matches, from 3D resolution ×2 on. Seen once this menu is closed."),
-               "video", "sky_time", {"game", "clock", "cycle", "evening", "night"}, {L("As in the game"), L("Your PC's clock"), L("A day in 24 minutes"), L("Evening"), L("Night")});
-    choice_row(L("Weather"), L("Outdoors and in the matches, from 3D resolution ×2 on. Seen once this menu is closed."),
+    choice_row(L("Sky and light"), L("Outdoors and in the matches. Default: the game's own hour, nothing changes. Dynamic: a whole day goes by in 24 minutes. Needs 3D resolution ×2, seen once this menu is closed."),
+               "video", "sky_time", {"game", "clock", "cycle", "evening", "night"}, {L("Default"), L("Your PC's clock"), L("Dynamic"), L("Sunset"), L("Night")});
+    choice_row(L("Weather"), L("Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: it changes every ten minutes, by the season. Needs 3D resolution ×2, seen once this menu is closed."),
                "video", "sky_weather", {"game", "changing", "snow", "rain", "storm", "fog", "petals"},
-               {L("As in the game"), L("Changing"), L("Snow"), L("Rain"), L("Storm"), L("Fog"), L("Petals")});
-    choice_row(L("Lighting"), L("Soft shadows where things touch, and the sun on the walls outdoors. From 3D resolution ×2 on. Seen once this menu is closed."),
+               {L("Default"), L("Dynamic"), L("Snow"), L("Rain"), L("Storm"), L("Fog"), L("Cherry blossom")});
+    if (g_session.options.trials) choice_row(L("Lighting"), L("Soft shadows where things touch, and the sun on the walls outdoors. From 3D resolution ×2 on. Seen once this menu is closed."),
                "video", "lighting", {"game", "soft", "full"}, {L("As in the game"), L("Soft shadows"), L("Shadows and sun")});
-    if (g_session.options.ground_marks)
+    if (g_session.options.trials && g_session.options.ground_marks)
         toggle_row(L("Marks on the pitch"), L("The special techniques burn, freeze or tear the pitch for half a minute, from 3D resolution ×2 on. The match does not change."),
                    "video", "ground_marks");
     section(L("NOTIFICATIONS"));
     toggle_row(L("Achievement notifications"),
                L("A notice in the corner of the screen when you unlock an achievement."),
                "ui", "achievement_popups");
+    if (!g_session.options.trials) return;
     toggle_row(L("Match statistics"),
                L("A card with the match's statistics after the final whistle; they are also in this menu during a match."),
                "ui", "match_stats");
@@ -3537,11 +3552,11 @@ std::vector<NavEntry> nav_entries(const SettingsOptions& options) {
     entries.push_back({Page::Controls, 0, L("Controls"), "pad"});
     entries.push_back({Page::General, 0, L("General"), "sliders"});
     entries.push_back({Page::Misc, 0, L("Misc"), "star"});
-    if (!options.online) entries.push_back({Page::Mods, 0, L("Mods"), "mods"});
     const size_t more = entries.size();
     for (size_t i = 0; i < options.extra_pages.size(); i++) {
         entries.push_back({Page::Caller, i, options.extra_pages[i].name, options.extra_pages[i].icon});
     }
+    if (!options.online) entries.push_back({Page::Mods, 0, L("Mods"), "mods"});
     if (!options.online && options.photo_available) entries.push_back({Page::Photo, 0, L("Photo"), "play"});
     if (more < entries.size()) entries[more].group = L("EXTRAS");
     return entries;
@@ -3606,7 +3621,7 @@ PageHead page_head(const SettingsOptions& options) {
             break;
         case Page::Misc:
             h.title = L("Misc");
-            h.subtitle = L("The scenery, the notices and the timer");
+            h.subtitle = L("The sky, the weather and the notices");
             h.keys = {"video.sky_time", "video.sky_weather", "video.ground_marks",
                       "ui.achievement_popups", "ui.match_stats", "ui.speedrun_timer", "ui.speedrun_corner"};
             break;
@@ -4483,16 +4498,36 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
         const char* tool = in_mod ? L("Back to mods") : L("Restore this page");
         const char* tool_icon = in_mod ? "mods" : "refresh";
         const float tw = has_tool ? sk_width(tool, tool_icon, SkSize::Sm) : 0;
+        // Beside it, the language of our menus, on every page.
+        std::vector<std::string> tongue_names;
+        for (const Language l : languages()) tongue_names.push_back(language_name(l));
+        const float tool_y = g_look ? (bar_h - U(30)) / 2 : page_lo.y + U(4), globe = U(26);
+        const float tongue_w = list_width(tongue_names) + globe + (has_tool ? U(12) : 0);
+        g_languages_on_top = page_lo.x + page_w - tw - tongue_w - U(6) > head_x + ts.x + U(10);
+        const float tools_w = tw + (g_languages_on_top ? tongue_w : 0);
         if (!head.subtitle.empty()) {
             const ImVec2 ss = text_size(g_fonts.label, 13, head.subtitle.c_str());
             const float sx = head_x + ts.x + U(14);
-            if (sx + ss.x < page_lo.x + page_w - tw - U(20)) {
+            if (sx + ss.x < page_lo.x + page_w - tools_w - U(20)) {
                 text_at(dl, g_fonts.label, 13, ImVec2(sx, g_look ? (bar_h - ss.y) / 2 + U(3) : head_y + ts.y - ss.y - U(6)), g_look ? rgba(214, 230, 255) : kMute, head.subtitle.c_str());
             }
         }
         head_h = g_look ? 0 : ts.y + U(10);
+        if (g_languages_on_top) {
+            const float tongue_x = page_lo.x + page_w - tools_w - U(6);
+            icon(dl, "globe", ImVec2(tongue_x + U(9), tool_y + U(15)), U(18), g_look ? IM_COL32_WHITE : kIconBlue, rgba(11, 28, 70), 0);
+            ImGui::SetCursorScreenPos(ImVec2(tongue_x + globe, tool_y));
+            ImGui::PushItemFlag(ImGuiItemFlags_NoNav, lock_page);
+            choose_language([](const auto& names, int now) { return list_box("language", names, now); });
+            ImGui::PopItemFlag();
+        }
+        static std::string applied;  // the value set_language last read
+        if (get("ui", "language") != applied) {
+            applied = get("ui", "language");
+            set_language(*g_session.config);
+        }
         if (has_tool) {
-            ImGui::SetCursorScreenPos(ImVec2(page_lo.x + page_w - tw - U(6), g_look ? (bar_h - U(30)) / 2 : page_lo.y + U(4)));
+            ImGui::SetCursorScreenPos(ImVec2(page_lo.x + page_w - tw - U(6), tool_y));
             ImGui::PushItemFlag(ImGuiItemFlags_NoNav, lock_page);
             const bool tool_pressed = sk(tool, tool_icon, Tone::Glass, SkSize::Sm, 0, false, "##tool");
             ImGui::PopItemFlag();

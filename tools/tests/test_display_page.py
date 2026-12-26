@@ -55,7 +55,7 @@ class DisplayPageTest(unittest.TestCase):
         # Rows of buttons are for the photo's panel and the online window's own tabs.
         body = re.search(r"int list_row\(.*?\n\}", self.ui, re.S).group(0)
         self.assertIn("list_box(", body)
-        for name in ("choice_row", "edges_row", "frame_rate_row", "language_row"):
+        for name in ("choice_row", "edges_row", "frame_rate_row"):
             self.assertIn("list_row(", re.search(r"void %s\(.*?\n\}" % name, self.ui, re.S).group(0), name)
 
     def test_the_small_screen_is_placed_with_the_mouse(self):

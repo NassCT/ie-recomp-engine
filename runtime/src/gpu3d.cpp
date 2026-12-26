@@ -3721,9 +3721,12 @@ bool drawn_straight(const Polygon& p) {
         along = std::fabs(du_dy), across = std::fabs(dv_dx), cross = std::max(std::fabs(du_dx), std::fabs(dv_dy));
     }
     if (along < 0.2f || cross > along * 0.02f || std::fabs(along - across) > along * 0.02f) return false;
-    const float pixels = 1 / along;  // native pixels per texel
-    const float whole = std::round(pixels);
-    return whole >= 1 && whole <= 4 && std::fabs(pixels - whole) < 0.02f * pixels;
+    const auto whole = [](float pixels) {  // native pixels per texel
+        const float n = std::round(pixels);
+        return n >= 1 && n <= 4 && std::fabs(pixels - n) < 0.02f * pixels;
+    };
+    // The characters of a town at another camera zoom (video.camera_zoom): whole before it.
+    return whole(1 / along) || whole(1 / along / float(field_zoom_shown()));
 }
 
 // Such a polygon stays pixel art above native resolution: no texture smoothing, and the host's
