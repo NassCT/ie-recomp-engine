@@ -17,6 +17,10 @@
 #include "ntr/common.h"
 #include "runtime.h"
 
+#ifndef NTR_ENGINE_VERSION  // given by the build; a check of one file alone has none
+#define NTR_ENGINE_VERSION "0.0.0"
+#endif
+
 namespace ntr::native3d {
 
 namespace {
