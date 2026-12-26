@@ -172,7 +172,8 @@ OPTIONS	オプション
 MODS IN USE	使用中の MOD
 Options	オプション
 %d options	%d 個のオプション
-No mod in use has options. Mods are added and turned on in the launcher.	使用中のMODにオプションはありません。MODはランチャーで追加・有効化します。
+No mod in use. Mods are added and turned on in the launcher.	使用中のMODはありません。MODはランチャーで追加・有効化します。
+No options	オプションなし
 Nothing saved here yet	まだ何も保存されていません
 During the game: 	ゲーム中: 
 saves	で保存

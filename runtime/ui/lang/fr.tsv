@@ -171,7 +171,8 @@ OPTIONS	OPTIONS
 MODS IN USE	MODS UTILISÉS
 Options	Options
 %d options	%d options
-No mod in use has options. Mods are added and turned on in the launcher.	Aucun mod utilisé n’a d’options. Les mods s’ajoutent et s’activent dans le launcher.
+No mod in use. Mods are added and turned on in the launcher.	Aucun mod utilisé. Les mods s’ajoutent et s’activent dans le launcher.
+No options	Aucune option
 Nothing saved here yet	Rien d’enregistré ici pour l’instant
 During the game: 	Pendant le jeu : 
 saves	enregistre

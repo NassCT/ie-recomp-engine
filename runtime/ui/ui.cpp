@@ -3313,9 +3313,9 @@ void mods_page() {
     g_panel.mod.clear();
     section(L("MODS IN USE"), true);
     int listed = 0;
-    const char* open_label = L("Options");
+    const char *open_label = L("Options"), *no_options = L("No options");
     for (const ModSettings& mod : g_session.options.mods) {
-        if (!mod.enabled || mod.settings.empty()) continue;
+        if (!mod.enabled) continue;
         listed++;
         // Like the launcher's mod rows (.mod-row): the mods icon on a light tile, the name and
         // its version, the description below, then Options.
@@ -3325,17 +3325,18 @@ void mods_page() {
         } else {
             std::snprintf(count, sizeof count, L("%d options"), int(mod.settings.size()));
         }
-        const std::string desc = mod.description.empty() ? std::string(count) : mod.description;
+        const bool none = mod.settings.empty();
+        const std::string desc = mod.description.empty() && !none ? std::string(count) : mod.description;
         ImGui::PushID(mod.name.c_str());
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const ImVec2 p = ImGui::GetCursorScreenPos();
         const float width = ImGui::GetContentRegionAvail().x;
-        const float button_w = sk_width(open_label, "sliders", SkSize::Sm);
+        const float button_w = none ? text_size(g_fonts.text, 12, no_options).x + U(8) : sk_width(open_label, "sliders", SkSize::Sm);
         const float tile = U(40), text_x = p.x + tile + U(14);
         const float text_w = std::max(U(40), width - (text_x - p.x) - button_w - U(24));
         std::string title = mod.name;
         const ImVec2 ns = text_size(g_fonts.label, 15, title.c_str());
-        const ImVec2 ds = text_size(g_fonts.text, 12, desc.c_str(), text_w);
+        const ImVec2 ds = desc.empty() ? ImVec2(0, 0) : text_size(g_fonts.text, 12, desc.c_str(), text_w);
         const float height = std::max(U(62), ns.y + ds.y + U(16));
         const float cy = p.y + height / 2;
         fill(dl, ImVec2(p.x + U(2), cy - tile / 2), ImVec2(p.x + U(2) + tile, cy + tile / 2), kIconSkew, rgba(58, 208, 255, 0.1f),
@@ -3350,7 +3351,9 @@ void mods_page() {
         }
         text_at(dl, g_fonts.text, 12, ImVec2(text_x, ty + ns.y), kMute, desc.c_str(), text_w);
         ImGui::SetCursorScreenPos(ImVec2(p.x + width - button_w - U(4), cy - U(15)));
-        if (sk(open_label, "sliders", Tone::Glass, SkSize::Sm)) {
+        if (none) {
+            text_at(dl, g_fonts.text, 12, ImVec2(p.x + width - button_w, cy - text_size(g_fonts.text, 12, no_options).y / 2), kMute, no_options);
+        } else if (sk(open_label, "sliders", Tone::Glass, SkSize::Sm)) {
             g_panel.mod = mod.name;
             g_panel.focus_page = true;
         }
@@ -3360,7 +3363,7 @@ void mods_page() {
         ImGui::PopID();
     }
     if (listed == 0) {
-        note(L("No mod in use has options. Mods are added and turned on in the launcher."));
+        note(L("No mod in use. Mods are added and turned on in the launcher."));
     }
 }
 

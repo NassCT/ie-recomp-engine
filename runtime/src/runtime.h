@@ -452,7 +452,7 @@ const std::vector<uint8_t>* mods_main_program();
 void mods_apply_settings(const Config& config);
 // The names of the enabled mods left out of this online session (fair play), in load order.
 const std::vector<std::string>& mods_left_out_online();
-std::vector<ModSettings> mods_settings();  // active mods that expose options, in load order
+std::vector<ModSettings> mods_settings();  // active mods, in load order, those without options too
 // HD texture packs (roadmap 3.6): active mods may ship hd/textures/<name>.png, where <name>
 // is the identifier NTR_TEXTURE_DUMP gives the game's texture (gpu3d.cpp). False when no
 // mod provides any.

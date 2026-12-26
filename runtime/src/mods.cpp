@@ -1363,9 +1363,7 @@ bool mods_music(const std::string& name, std::vector<uint8_t>& wav) {
 
 std::vector<ModSettings> mods_settings() {
     std::vector<ModSettings> result;
-    for (const ActiveMod& mod : g_active_mods) {
-        if (!mod.settings.empty()) result.push_back({mod.name, mod.key, mod.version, mod.description, true, mod.settings});
-    }
+    for (const ActiveMod& mod : g_active_mods) result.push_back({mod.name, mod.key, mod.version, mod.description, true, mod.settings});
     return result;
 }
 
