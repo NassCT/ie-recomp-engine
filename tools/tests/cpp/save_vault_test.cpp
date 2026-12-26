@@ -305,6 +305,29 @@ void history_of_another_save(const fs::path& base) {
     CHECK(f.open().image == wrong);
 }
 
+// The .sav is there but cannot be read at the start (its rights are taken away; an administrator reads it all the same:
+// nothing to check then).
+void held_at_the_start(const fs::path& base) {
+    Folder f(base, "held");
+    const Image old = save_with(90), fresh = save_with(91);
+    put(f.sav, old);
+    fs::permissions(f.sav, fs::perms::none);
+    if (std::ifstream(f.sav, std::ios::binary)) {
+        fs::permissions(f.sav, fs::perms::owner_all);
+        return;
+    }
+    SaveVault vault(f.sav);
+    CHECK(vault.open().source == SaveVault::Source::None);
+    std::string error;
+    CHECK(!vault.commit(fresh, {}, error));  // still held: refused, not written over
+    CHECK(!error.empty());
+    fs::permissions(f.sav, fs::perms::owner_all);
+    CHECK(get(f.sav) == std::string(old.begin(), old.end()));
+    CHECK(vault.commit(fresh, {}, error));
+    CHECK(f.kept("unread", std::string(old.begin(), old.end())));
+    CHECK(get(f.sav) == std::string(fresh.begin(), fresh.end()));
+}
+
 void set_aside_is_bounded(const fs::path& base) {
     Folder f(base, "bounded");
     for (int k = 0; k < 30; k++) {
@@ -430,6 +453,7 @@ int main(int argc, char** argv) {
     cut_then_changed(base);
     sav_the_launcher_accepts(base);
     history_of_another_save(base);
+    held_at_the_start(base);
     set_aside_is_bounded(base);
     damaged_files(base);
     history(base);

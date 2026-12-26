@@ -190,6 +190,9 @@ La feuille de route, les décisions et les règles de travail sont dans le dép�
 - **Filtre « Redessiné » : des lettres plus nettes** (feuille de route 4.9, IE1 et IE2) : la barre d'un « t » ou le pied d'un « I » ne deviennent plus des taches ; les angles où deux traits fins se rencontrent restent droits.
 
 ### Corrigé
+- **Une sauvegarde tenue par un autre programme au démarrage n'est plus remplacée** (IE1 et IE2) : si l'antivirus ou OneDrive bloquait le `.sav` au lancement, le jeu commençait une nouvelle partie et sauvegarder pouvait effacer l'ancienne. Elle part maintenant dans l'historique (`unread-…`) avant toute écriture ; tant qu'elle reste bloquée, le jeu refuse d'écrire et le dit.
+- **Les réglages tenus par un autre programme ne sont plus remis à zéro** : le jeu attend un instant, puis joue avec ceux de départ sans toucher au fichier.
+- **Le jeu ne peut plus se fermer après une sauvegarde** à cause d'un nom de fichier dans un autre alphabet (Windows) ou d'une erreur du disque pendant la lecture de l'historique.
 - **La boîte de dialogue d'origine ne se voit plus avant ou après la nôtre** (IE1 et IE2, signalé par Nass) : avec l'interface « Nouvelle » ou la police « Moderne », celle de la DS passait parfois pendant une image ou deux. Elle n'est plus dessinée du tout. `tools/bot/interface_audit.py` compte ces images (pour les développeurs).
 - **La 3D « Fluide » ne coupe plus nos interfaces** (IE1 et IE2) : sur un écran rapide, le jeu gardait parfois celles de la DS toute la partie.
 - **Un clic ou une touche très courts comptent toujours** (IE1 et IE2) : une tape sur un pavé tactile, ou une touche pendant que le PC rame, pouvait passer entre deux images sans que le jeu la voie. Elle dure maintenant au moins trois images (`quick_press.h`).

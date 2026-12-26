@@ -68,10 +68,11 @@ private:
     bool write_ours(const Image& image, const SaveInfo& info, std::string& error);
     bool write_sav(const Image& image, std::string& error);
     std::string sav_print();
-    void set_aside(const std::filesystem::path& file, const char* why, std::vector<std::string>& notes);
+    bool set_aside(const std::filesystem::path& file, const char* why, std::vector<std::string>& notes);
     bool newest_copy(Image& image, std::string& name) const;
 
     std::filesystem::path sav_, ours_, part_;
+    bool unread_ = false;  // there at the start, but held by another program
     std::string print_;  // the .sav as it was last read or written here (sav_print)
 };
 

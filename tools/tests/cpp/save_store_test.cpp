@@ -18,6 +18,10 @@
 namespace fs = std::filesystem;
 using namespace ntr;
 
+namespace ntr {
+std::string utf8_string(const std::filesystem::path& path) { return path.string(); }
+}  // namespace ntr
+
 namespace {
 
 int g_failures = 0;

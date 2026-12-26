@@ -96,7 +96,7 @@ struct SettingsOptions {
     std::string active_renderer;
     // video.renderer = gpu was asked for and the graphics card cannot do it.
     std::function<bool()> native_3d_refused;
-    bool themes = false;  // this game has pages with the looks of [video] theme
+    bool themes = false;  // the looks of [video] theme are offered (themes_offered in host.cpp)
     // The widescreen shape in use ("16:10", "16:9", "21:9" or "off"): what video.widescreen = auto
     // picked for this display. Asked again after each change.
     std::function<std::string()> widescreen_shape;

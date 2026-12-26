@@ -1694,8 +1694,16 @@ Interface interface_setting() {
 
 // [video] theme and game_menus (Display page): the look of our menus, and whether the game shows them or the DS's own. The
 // phone, the online game and a replay keep the game's screens. The pause menu has the theme either way.
+// One switch for the themes. false: no choice in the menu, the DS's own menus and the pause menu's own look, whatever the settings
+// file says (it is kept). The launcher has the same switch (`themesOffered` in source.ts). NTR_THEME asks for one in a test.
+constexpr bool kThemesOffered = true;
+bool themes_offered() {
+    static const bool asked = std::getenv("NTR_THEME") != nullptr;
+    return (kThemesOffered || asked) && native_pages_exist();
+}
+
 PageTheme theme_setting() {
-    if (!native_pages_exist() || interface_setting() == Interface::New || g_video.phone || online_rules()) return PageTheme::None;
+    if (!themes_offered() || interface_setting() == Interface::New || g_video.phone || online_rules()) return PageTheme::None;
     if (!same_text(g_app.config.get("video", "game_menus"), "modern")) return PageTheme::None;
     const std::string v = g_app.config.get("video", "theme");
     return same_text(v, "arcade") ? PageTheme::Arcade : same_text(v, "victory_light") ? PageTheme::VictoryLight : same_text(v, "victory_dark") ? PageTheme::VictoryDark : PageTheme::Inazuma;
@@ -8673,13 +8681,26 @@ void settings_changed() {
     second_window_title_update();
 }
 
+// Reads the settings file; false when there is none. One that another program holds is waited for a moment, and never
+// taken for a missing one: the defaults written over it would lose the player's keys and choices.
+bool load_settings() {
+    std::error_code ec;
+    for (int tries = 0; tries < 10; tries++) {
+        if (config_load(g_app.config_path, g_app.config)) return true;
+        if (!std::filesystem::exists(fs_path(g_app.config_path), ec)) return false;
+        SDL_Delay(100);
+    }
+    NTR_LOG("[config] %s cannot be read: the defaults for this time\n", g_app.config_path.c_str());
+    return true;
+}
+
 // The first run made the package of another version than the one assumed until then (the
 // first): it becomes the one played, with its own settings file, read now like at startup.
 void switch_version(const std::string& game_code) {
     if (game_code == game_version().game_code || !select_game_version(game_code)) return;
     if (!SDL_getenv("NTR_CONFIG")) {
         g_app.config_path = player_file(host_data_path(), ".ini");
-        if (!config_load(g_app.config_path, g_app.config)) config_write_default(g_app.config_path);
+        if (!load_settings()) config_write_default(g_app.config_path);
         set_language(g_app.config);
         migrate_keyboard();
         migrate_gamepad();
@@ -9095,7 +9116,7 @@ ui::SettingsOptions menu_options() {
     }
     opts.active_renderer = g_video.renderer_name;
     if (!g_app.headless) opts.test_3d = [] { g_in.want_3d_test = true; };
-    opts.themes = native_pages_exist();
+    opts.themes = themes_offered();
     opts.native_3d_refused = [] { return *native3d::refusal() != 0; };
     opts.photo_available = photo_and_replays_on() && !online_rules();
     opts.replay_unavailable = replay_unavailable();
@@ -10794,7 +10815,7 @@ bool host_init() {
     g_app.env_scale = env_number("NTR_SCALE") > 0;
     g_app.env_scale_3d = env_number("NTR_3D_SCALE") > 0;
     if (config_env || !headless) {
-        if (!config_load(g_app.config_path, g_app.config) && !headless) {
+        if (!load_settings() && !headless) {
             config_write_default(g_app.config_path);
             // The very first start without the launcher (which chooses the language, and gives its data folder): the PC's.
             if (const std::string pc = config_env || SDL_getenv("NTR_DATA_DIR") ? std::string() : pc_language(); !pc.empty()) {

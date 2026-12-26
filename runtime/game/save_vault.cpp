@@ -164,15 +164,15 @@ std::string SaveVault::sav_print() {
     return print_;
 }
 
-void SaveVault::set_aside(const fs::path& file, const char* why, std::vector<std::string>& notes) {
+bool SaveVault::set_aside(const fs::path& file, const char* why, std::vector<std::string>& notes) {
     const std::optional<std::string> bytes = read_file(file);
-    if (!bytes) return;
+    if (!bytes) return false;
     const std::string stem = std::string(why) + "-" + now("%Y%m%d-%H%M%S");
     fs::path to;
     for (int n = 1; n < 1000; n++) {
         to = history_dir() / (stem + (n > 1 ? "-" + std::to_string(n) : "") + utf8_string(file.extension()));
         if (!is_file(to)) break;
-        if (read_file(to) == bytes) return;  // the same thing is kept already
+        if (read_file(to) == bytes) return true;  // the same thing is kept already
     }
     std::string error;
     if (write_file(to, bytes->data(), bytes->size(), error)) {
@@ -180,12 +180,13 @@ void SaveVault::set_aside(const fs::path& file, const char* why, std::vector<std
                         utf8_string(to.filename()));
     } else {
         notes.push_back(error);
-        return;
+        return false;
     }
     // One of these for each edit, import or download: the oldest of the same kind go.
     std::vector<fs::path> kept;
     std::error_code ec;
-    for (const fs::directory_entry& entry : fs::directory_iterator(history_dir(), ec)) {
+    for (fs::directory_iterator at(history_dir(), ec), end; !ec && at != end; at.increment(ec)) {  // ++ would throw on a disk error
+        const fs::directory_entry& entry = *at;
         if (utf8_string(entry.path().filename()).rfind(std::string(why) + "-", 0) == 0) kept.push_back(entry.path());
     }
     std::sort(kept.begin(), kept.end(), [&](const fs::path& a, const fs::path& b) {
@@ -197,13 +198,15 @@ void SaveVault::set_aside(const fs::path& file, const char* why, std::vector<std
         return key(a) < key(b);
     });
     for (size_t k = 0; k + kSetAsideKept < kept.size(); k++) fs::remove(kept[k], ec);
+    return true;
 }
 
 // The newest copy of the history that still reads, set-aside files left out.
 bool SaveVault::newest_copy(Image& image, std::string& name) const {
     std::vector<fs::path> copies;
     std::error_code ec;
-    for (const fs::directory_entry& entry : fs::directory_iterator(history_dir(), ec)) {
+    for (fs::directory_iterator at(history_dir(), ec), end; !ec && at != end; at.increment(ec)) {  // ++ would throw on a disk error
+        const fs::directory_entry& entry = *at;
         const std::string file = utf8_string(entry.path().filename());
         if (!file.empty() && file[0] >= '0' && file[0] <= '9') copies.push_back(entry.path());
     }
@@ -243,6 +246,7 @@ SaveVault::Opened SaveVault::open() {
         out.source = source;
         out.image = image;
     };
+    unread_ = locked;
     if (locked) {
         // There, but not to be read: neither a removed game nor something to write over.
         out.notes.push_back(utf8_string(sav_.filename()) + " is held by another program" +
@@ -306,6 +310,15 @@ SaveVault::Opened SaveVault::open() {
 
 bool SaveVault::commit(const Image& image, const SaveInfo& info, std::string& error) {
     error.clear();
+    if (unread_ && is_file(sav_)) {
+        // The .sav could not be read at the start: what it holds goes to the history before anything is written over it.
+        std::vector<std::string> notes;
+        if (!set_aside(sav_, "unread", notes)) {
+            error = utf8_string(sav_.filename()) + " is still held by another program: not written over";
+            return false;
+        }
+    }
+    unread_ = false;
     const std::string mark = std::to_string(image_checksum(image)) + " " + sav_print();
     // 1. the note that a commit of this content began, 2. our file, 3. the export, 4. the note goes.
     // Cut after 1: the note names a file that is not there yet, the old save stays. Cut after 2:
@@ -334,7 +347,8 @@ std::vector<std::string> SaveVault::keep_copy(const std::string& name, size_t ke
     // The dated copies only ("20261222-143005-2"): what was set aside stays.
     std::vector<std::string> copies;
     std::error_code ec;
-    for (const fs::directory_entry& entry : fs::directory_iterator(dir, ec)) {
+    for (fs::directory_iterator at(dir, ec), end; !ec && at != end; at.increment(ec)) {  // ++ would throw on a disk error
+        const fs::directory_entry& entry = *at;
         const std::string file = utf8_string(entry.path().filename());
         const std::string kind = utf8_string(entry.path().extension());
         if (file[0] >= '0' && file[0] <= '9' && (kind == ".iesave" || kind == ".sav")) copies.push_back(file);

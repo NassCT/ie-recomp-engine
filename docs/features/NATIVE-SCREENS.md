@@ -22,6 +22,9 @@ screens are put aside, not removed: `NTR_INTERFACE=native` shows them.
 
 A file from before, with `original`, `orange` or `white`, is read as `inazuma`, `arcade` or `victory_light`, with modern menus
 for the last two; `night`, `flame` and `snow`, their names for one evening, too.
+To hide both settings, set `kThemesOffered` in `runtime/src/host.cpp` to `false`: every player then has the DS's menus and the base
+pause menu, and the settings file keeps what was chosen. The launcher has the same switch, `themesOffered`.
+
 In a test, `NTR_THEME` replaces both: `original`, or a theme with the modern menus.
 
 | Theme | `theme` | What it shows |

@@ -120,7 +120,7 @@ bool write_atomic(const fs::path& file, const std::string& bytes, std::string& e
         out.write(bytes.data(), std::streamsize(bytes.size()));
         out.flush();
         if (!out) {
-            error = "could not write " + tmp.string();
+            error = "could not write " + utf8_string(tmp);
             std::error_code ec;
             fs::remove(tmp, ec);
             return false;
@@ -129,7 +129,7 @@ bool write_atomic(const fs::path& file, const std::string& bytes, std::string& e
     std::error_code ec;
     fs::rename(tmp, file, ec);
     if (ec) {
-        error = "could not rename " + tmp.string() + ": " + ec.message();
+        error = "could not rename " + utf8_string(tmp) + ": " + ec.message();
         fs::remove(tmp, ec);
         return false;
     }
@@ -191,7 +191,7 @@ std::string save_store_commit(const fs::path& save_file, const std::vector<uint8
     const fs::path dir = save_history_dir(save_file);
     std::error_code ec;
     fs::create_directories(dir, ec);
-    if (ec) return "could not create " + dir.string() + ": " + ec.message();
+    if (ec) return "could not create " + utf8_string(dir) + ": " + ec.message();
 
     std::string error;
     if (keep > 0) {
@@ -201,9 +201,10 @@ std::string save_store_commit(const fs::path& save_file, const std::vector<uint8
 
     // The copies, oldest first; only the `keep` newest stay.
     std::vector<std::string> copies;
-    for (const fs::directory_entry& entry : fs::directory_iterator(dir, ec)) {
+    for (fs::directory_iterator at(dir, ec), end; !ec && at != end; at.increment(ec)) {  // ++ would throw on a disk error
+        const fs::directory_entry& entry = *at;
         const fs::path& p = entry.path();
-        if (entry.is_regular_file(ec) && p.extension() == ".sav") copies.push_back(p.filename().string());
+        if (entry.is_regular_file(ec) && p.extension() == ".sav") copies.push_back(utf8_string(p.filename()));
     }
     std::sort(copies.begin(), copies.end(), [](const std::string& a, const std::string& b) {
         // Same second: the commit number decides (2 before 10).
@@ -226,7 +227,7 @@ std::string save_store_index(const fs::path& save_file, const std::vector<uint8_
     std::error_code ec;
     fs::create_directories(dir, ec);
     std::string error;
-    const std::string index = save_index_json(data, commit, save_file.filename().string(), copies);
+    const std::string index = save_index_json(data, commit, utf8_string(save_file.filename()), copies);
     if (!write_atomic(dir / "index.json", index, error)) return error;
     return {};
 }
