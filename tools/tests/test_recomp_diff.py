@@ -767,6 +767,7 @@ void poll(Cpu& c) {{
 }}
 void log_printf(const char*, ...) {{}}
 void session_event(const char*, ...) {{}}
+void session_end(const char*) {{}}
 void discord_overlay_loaded() {{}}
 
 }}  // namespace ntr

@@ -62,6 +62,9 @@ void hle_os_init_context(Cpu& c, GuestFn orig);
 
 bool g_savestate_pending = false;
 void savestate_poll() {}
+#ifdef _WIN32
+void diag_fatal_exception(void*, void*) {}
+#endif
 void check_interrupts(Cpu&) {}
 void arm7_vblank() {}
 void arm7_wm_line(uint32_t) {}

@@ -240,6 +240,7 @@ class RecompWave3Test(unittest.TestCase):
                 'uint8_t slow_read8(uint32_t) { return 0; }\n'
                 'void slow_write32(uint32_t, uint32_t) {}\n'
                 'void slow_write16(uint32_t, uint16_t) {}\n'
+                'void session_end(const char*) {}\n'
                 'void slow_write8(uint32_t, uint8_t) {}\n'
                 'void swi(Cpu&, uint32_t) {} void poll(Cpu&) {}\n'
                 'void log_printf(const char*, ...) {} void session_event(const char*, ...) {}\n'

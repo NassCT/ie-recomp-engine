@@ -211,6 +211,9 @@ std::string host_data_path() { return g_data_dir; }
 void session_info(const std::string&, const std::string&) {}
 void game_layer_check_save(const std::vector<uint8_t>&) {}
 void session_event(const char*, ...) {}
+#ifdef _WIN32
+void diag_fatal_exception(void*, void*) {}
+#endif
 void session_game_saved() {}
 void replay_start(const std::string&) {}
 void replay_initial_save(const std::vector<uint8_t>&, bool) {}

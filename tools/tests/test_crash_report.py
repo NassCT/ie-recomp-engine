@@ -18,7 +18,7 @@ class CrashReport(unittest.TestCase):
             build = subprocess.run(
                 [_compiler(), "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror", "-I", ROOT / "runtime" / "include", "-I", src,
                  src / "diag.cpp", src / "fiber.cpp", ROOT / "tools" / "tests" / "cpp" / "crash_report_test.cpp",
-                 "-pthread", "-ldl", "-o", exe], capture_output=True, text=True)
+                 "-pthread", *([] if os.name == "nt" else ["-ldl"]), "-o", exe], capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
             for args, cause in (([], "invalid memory access"), (["abort"], "abort")):
                 run = subprocess.run([exe, *args], cwd=tmp, capture_output=True, text=True, timeout=60)
