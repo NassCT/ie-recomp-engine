@@ -27,7 +27,7 @@ from .test_ie1_boot import EXE, GAME
 from .test_ie2_discord import FakeDiscord
 from .test_ie2_music_mod import make_test_wav, tone_share
 
-PAGES = ["states", "achievements", "display", "sound", "controls", "general", "mods"]
+PAGES = ["states", "achievements", "game", "display", "sound", "controls", "accessibility", "mods"]
 # The intro video is skipped by a touch at frame 1000; the title screen and its theme follow.
 SKIP_VIDEO = "1000-1004:TOUCH@128,96"
 TITLE_EXIT = 1700

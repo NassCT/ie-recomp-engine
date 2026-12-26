@@ -1403,7 +1403,7 @@ void quick_press_tick() {
 void field_menu_tick() {
     if (g_in.next_line > 0) g_in.next_line--;
     if (!field_menu_settings_asked()) return;
-    ui::pause_open_general();
+    ui::pause_open_game();
     g_in.want_menu = true;
 }
 
@@ -9779,7 +9779,7 @@ ReplayInput replay_input_at(uint64_t frame) {
 // What makes a replay impossible now, translated; "" when it can start.
 std::string replay_unavailable() {
     if (online_rules()) return L("Not online");
-    if (!rewind_enabled()) return L("Needs rewind (General page)");
+    if (!rewind_enabled()) return L("Needs rewind (Game page)");
     if (!g_replay.goal_frame) return L("No goal yet in this match");
     return "";
 }

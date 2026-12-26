@@ -166,7 +166,7 @@ European `YEEF`, `YEEP`, `YEEI`, and `YEES` cartridges share the same world:
   return at once when `online_rules()`); the pause key does nothing; the menu key (Escape, the
   guide button, Android back) opens and closes the **online menu** (`ui::online_panel`), a window
   drawn in the overlay frame over the running game: tabs Settings (the pause menu's Display,
-  Sound, Controls and General pages, without what is off online), Players (this map and channel,
+  Sound, Controls and Accessibility pages, without what is off online), Players (this map and channel,
   nearest first: name, club tag, « Right here » / « Close by » / « Further away » or « Busy »;
   there is no per-player ping in the protocol, the player's own ping is in the header), Friends
   (`friend_status_changed` events: online first, « Here, on your map » / « Online · channel N »

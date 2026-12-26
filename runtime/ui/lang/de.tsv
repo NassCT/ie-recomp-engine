@@ -156,23 +156,17 @@ Page Down	Bild runter
 Caps Lock	Feststelltaste
 Num 	Num 
 click	Klick
-SCREENS	BILDSCHIRME
-Display mode	Anzeigemodus
-Window	Fenster
 Full screen	Vollbild
 Screen layout	Bildschirmanordnung
 PICTURE	BILD
 SOUND	TON
 Press a key…	Taste drücken…
-DEVICE	GERÄT
 No controller connected	Kein Controller verbunden
 Controller detected: 	Controller erkannt: 
 Device to set up	Gerät zum Einrichten
 DS BUTTONS	DS-TASTEN
 SHORTCUTS	KURZBEFEHLE
 Click an input to change it, + to add one. Right click, Delete or the controller's X removes the chosen one.	Klicke auf eine Eingabe zum Ändern, auf + zum Hinzufügen. Rechtsklick, Entf oder X auf dem Controller entfernt die ausgewählte Eingabe.
-PORT FEATURES	PORT-FUNKTIONEN
-INTERFACE	OBERFLÄCHE
 Achievement notifications	Erfolgsbenachrichtigungen
 OPTIONS	OPTIONEN
 MODS IN USE	AKTIVE MODS
@@ -185,7 +179,6 @@ saves	speichert
 loads (the yellow slot).	lädt (den gelben Platz).
 Display	Anzeige
 Sound	Ton
-General	Allgemein
 Come back to this exact moment later	Später genau zu diesem Moment zurückkehren
 Everything applies right away	Alles wird sofort übernommen
 The game's volume	Die Lautstärke des Spiels
@@ -229,10 +222,8 @@ D-pad 	Steuerkreuz
 : it gets 	: erhält 
 Button icons	Tastensymbole
 Auto	Auto
-Volume	Lautstärke
 Mute	Stummschalten
 Mute in the background	Im Hintergrund stummschalten
-Keys by their place	Tasten nach Position
 TOUCH SCREEN	TOUCHSCREEN
 Stylus cursor	Touchpen-Zeiger
 Right stick	Rechter Stick
@@ -247,7 +238,6 @@ Tap	Tippen
 Could not erase slot 	Platz konnte nicht gelöscht werden: 
 Erase	Löschen
 DS original	Original-DS
-Play in a window or on the whole screen (F11 switches during the game).	Im Fenster oder im Vollbild spielen (F11 wechselt während des Spiels).
 The window's size in multiples of the DS screens: ×2 is twice their size.	Die Fenstergröße als Vielfaches der DS-Bildschirme: ×2 ist die doppelte Größe.
 Pixel-perfect scaling	Pixelgenaue Skalierung
 Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest.	Vergrößert nur in ganzen Vielfachen, sodass alle Pixel gleich groß sind; schwarze Ränder füllen den Rest.
@@ -266,7 +256,6 @@ How fast the cursor crosses the screen.	Wie schnell der Zeiger über den Bildsch
 Slower near the middle of the stick for aiming, faster when it stays pushed all the way.	Langsamer nahe der Mitte zum Zielen, schneller bei vollem Ausschlag.
 How many times faster the game runs while fast-forward is held or switched on.	Um welches Vielfache das Spiel schneller läuft, wenn Vorspulen gehalten oder eingeschaltet ist.
 A notice in the corner of the screen when you unlock an achievement.	Ein Hinweis in der Bildschirmecke, wenn du einen Erfolg freischaltest.
-Runs the game several times faster while held (the speed is on the General page).	Lässt das Spiel beim Halten mehrfach schneller laufen (die Geschwindigkeit steht unter Allgemein).
 Switches fast-forward on or off.	Schaltet Vorspulen ein oder aus.
 Presses A over and over while held, to go through dialogue quickly.	Drückt beim Halten wiederholt A, um Dialoge schnell durchzugehen.
 Switches Auto-A on or off.	Schaltet Auto-A ein oder aus.
@@ -476,7 +465,6 @@ Photo saved in the screenshots folder	Foto im Screenshot-Ordner gespeichert
 Could not save the photo	Das Foto konnte nicht gespeichert werden
 Photo mode: no 3D scene on screen right now	Fotomodus: gerade keine 3D-Szene auf dem Bildschirm
 Not online	Nicht online
-Needs rewind (General page)	Benötigt Zurückspulen (Seite Allgemein)
 No goal yet in this match	Noch kein Tor in diesem Spiel
 This goal is too far back to watch again	Dieses Tor liegt zu weit zurück
 The replay cannot start now	Die Wiederholung kann jetzt nicht starten
@@ -496,7 +484,6 @@ A notice for 5 seconds: press the replay shortcut to watch it.	Ein Hinweis für 
 Replay speed	Tempo der Wiederholung
 Slow motion is silent.	Zeitlupe ist stumm.
 Start before the goal	Beginn vor dem Tor
-Seconds; the replay needs rewind (General page).	In Sekunden; die Wiederholung benötigt Zurückspulen (Seite Allgemein).
 Photo	Foto
 Photo & replays	Foto und Wiederholungen
 Stop the action and see it from any angle	Halte die Aktion an und sieh sie aus jedem Winkel
@@ -526,7 +513,6 @@ Back to the game	Zurück zum Spiel
 Photo mode	Fotomodus
 Stops the game: move the camera around the 3D scene and save the picture.	Hält das Spiel an: Bewege die Kamera um die 3D-Szene und speichere das Bild.
 In a match, plays the last goal again in slow motion, then goes back to the match.	Im Spiel wird das letzte Tor in Zeitlupe wiederholt, dann geht es zurück zum Spiel.
-ACCESSIBILITY	BARRIEREFREIHEIT
 Colour filter	Farbfilter
 Recolours the picture so that the colours this colour vision mixes up are easier to tell apart.	Färbt das Bild um, damit Farben, die diese Farbsehschwäche verwechselt, leichter zu unterscheiden sind.
 Protanopia	Protanopie
@@ -1073,7 +1059,6 @@ Play	Spielen
 Summit matches	Gipfelspiele
 Every match won	Alle Spiele gewonnen
 An S everywhere	Überall ein S
-You listen with	Du hörst mit
 Speakers	Lautsprecher
 Headphones	Kopfhörer
 Hold B to	B halten zum
@@ -1272,13 +1257,9 @@ Challenge lost	Duell verloren
 Only the team's players swap here.	Hier tauschen nur die Spieler des Teams.
 Game font	Schrift des Spiels
 Choose where to send the ball	Wähle, wohin der Ball geht
-Pictures per second	Bilder pro Sekunde
 30 at most	Höchstens 30
 Turn the sound back on	Ton wieder einschalten
-Music and effects	Musik und Effekte
 DS: the console's sound chip. High quality: the port plays the same notes itself; voices and videos stay the same.	DS: der Soundchip der Konsole. Hohe Qualität: Der Port spielt dieselben Noten selbst; Stimmen und Videos bleiben gleich.
-High quality (test)	Hohe Qualität (Test)
-High quality with reverb (test)	Hohe Qualität mit Hall (Test)
 Play with the buttons	Mit den Tasten spielen
 On: the buttons do what the stylus does, matches included (move, pass, shoot). Off: as on the DS, a match is played with the stylus or the mouse.	An: Die Tasten tun, was der Stift tut, auch in Spielen (laufen, passen, schießen). Aus: Wie auf dem DS wird ein Spiel mit dem Stift oder der Maus gespielt.
 QUICK SAVES	SCHNELLSPEICHERSTÄNDE
@@ -1338,10 +1319,6 @@ Lighting	Beleuchtung
 Soft shadows where things touch, and the sun on the walls outdoors. From 3D resolution ×2 on. Seen once this menu is closed.	Weiche Schatten, wo sich Dinge berühren, und draußen Sonne auf den Wänden. Ab 3D-Auflösung ×2. Zu sehen, sobald dieses Menü zu ist.
 Soft shadows	Weiche Schatten
 Shadows and sun	Schatten und Sonne
-SCENERY	UMGEBUNG
-NOTIFICATIONS	BENACHRICHTIGUNGEN
-Misc	Sonstiges
-Port features and language	Port-Funktionen und Sprache
 Unlimited: the 3D moves as smoothly as your PC can, which works harder. 30 at most: for tools such as Lossless Scaling.	Unbegrenzt: Die 3D-Ansicht bewegt sich so flüssig, wie dein PC es schafft; er arbeitet mehr. Höchstens 30: für Werkzeuge wie Lossless Scaling.
 Original: the game's own letters, pixel for pixel as on the DS. Barlow: this menu's font, sharp at your screen's resolution.	Original: die Buchstaben des Spiels, Pixel für Pixel wie auf dem DS. Barlow: die Schrift dieses Menüs, scharf in der Auflösung deines Bildschirms.
 The look of the launcher and of this menu.	Das Aussehen des Launchers und dieses Menüs.
@@ -1350,12 +1327,43 @@ In the towns: under 100 shows more of the place, over 100 comes closer. 100 is t
 Without B, you do the other one. The game's own setting, the same as in its menu.	Ohne B machst du das andere. Es ist die Einstellung des Spiels, dieselbe wie in seinem Menü.
 The game's own setting, the same as in its menu. Kept when you save in the game.	Es ist die Einstellung des Spiels, dieselbe wie in seinem Menü. Sie bleibt, wenn du im Spiel speicherst.
 Hold the rewind key to go back in time, by as much as this; uses a little processor and memory.	Halte die Rückspultaste, um bis zu dieser Dauer in der Zeit zurückzugehen; braucht etwas Prozessor und Speicher.
-Sky and light	Himmel und Licht
 Outdoors and in the matches. Default: the game's own hour, nothing changes. Dynamic: a whole day goes by in 24 minutes. Needs 3D resolution ×2, seen once this menu is closed.	Draußen und in den Spielen. Standard: die Uhrzeit des Spiels, nichts ändert sich. Dynamisch: Ein ganzer Tag vergeht in 24 Minuten. Braucht 3D in ×2, zu sehen, sobald dieses Menü zu ist.
 Default	Standard
 Dynamic	Dynamisch
 Sunset	Sonnenuntergang
 Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: it changes every ten minutes, by the season. Needs 3D resolution ×2, seen once this menu is closed.	Draußen und in den Spielen. Standard: das Wetter des Spiels, nichts ändert sich. Dynamisch: Es wechselt alle zehn Minuten, je nach Jahreszeit. Braucht 3D in ×2, zu sehen, sobald dieses Menü zu ist.
 Cherry blossom	Kirschblüten
-The sky, the weather and the notices	Himmel, Wetter und Hinweise
-Language	Sprache
+Needs rewind (Game page)	Braucht das Zurückspulen (Seite Spiel)
+Not in this game yet.	In diesem Spiel noch nicht vorhanden.
+Frame rate limit	Limit für Bilder pro Sekunde
+APPEARANCE	AUSSEHEN
+QUALITY	QUALITÄT
+SMOOTHNESS	FLÜSSIGKEIT
+WINDOW	FENSTER
+Off: the game is in a window. F11 switches during the game.	Aus: Das Spiel läuft in einem Fenster. F11 schaltet während des Spiels um.
+Main volume	Gesamtlautstärke
+Sound effects	Soundeffekte
+Audio output	Audioausgabe
+Sound quality	Klangqualität
+High quality	Hohe Qualität
+MOVEMENT	BEWEGUNG
+KEYS	TASTEN
+Keep the place of the keys	Position der Tasten beibehalten
+MENUS	MENÜS
+COLOURS AND FLASHES	FARBEN UND BLITZE
+ATMOSPHERE	ATMOSPHÄRE
+Time of day	Tageszeit im Spiel
+MATCH	SPIEL
+COMFORT	KOMFORT
+LANGUAGE	SPRACHE
+Menu language	Sprache der Menüs
+Also at the top of every page.	Auch oben auf jeder Seite.
+Game language	Spielsprache
+The cartridge's	Die der Karte
+Seconds; the replay needs rewind (Game page).	In Sekunden; die Wiederholung braucht das Zurückspulen (Seite Spiel).
+Game	Spiel
+Accessibility	Barrierefreiheit
+Matches, comfort and language	Spiele, Komfort und Sprache
+Menus, colours and keys	Menüs, Farben und Tasten
+Runs the game several times faster while held (the speed is on the Game page).	Lässt das Spiel beim Halten mehrfach schneller laufen (die Geschwindigkeit steht unter Spiel).
+Music volume	Musik

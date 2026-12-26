@@ -7,7 +7,7 @@ says, each frame), `runtime/ui/ui.cpp` (the corner timer, the card and the pause
 
 ## Speedrun timer
 
-Solo only, **off by default**: pause menu › Misc › SPEEDRUN › *Speedrun timer* (`[ui] speedrun_timer`), with
+Solo only, **off by default**: pause menu › Game › SPEEDRUN › *Speedrun timer* (`[ui] speedrun_timer`), with
 the corner it sits in (`[ui] speedrun_corner`: `top_left` by default, `top_right`, `bottom_left`, `bottom_right`).
 Online it is neither shown nor counted.
 
@@ -50,7 +50,7 @@ compares with a run in English.
 
 ## Match statistics
 
-On by default (`[ui] match_stats`, pause menu › Misc › *Match statistics*): a card at the top of the screen for
+Off by default (`[ui] match_stats`, pause menu › Game › *Match statistics*): a card at the top of the screen for
 12 seconds after the final whistle, and the **Match** page of the pause menu, live during a match and with the last
 match afterwards. Read from the game's memory every frame of the match, never written. Solo and online alike.
 

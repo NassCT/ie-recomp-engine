@@ -156,23 +156,17 @@ Page Down	Page Down
 Caps Lock	Caps Lock
 Num 	テンキー 
 click	クリック
-SCREENS	画面
-Display mode	表示モード
-Window	ウィンドウ
 Full screen	フルスクリーン
 Screen layout	画面レイアウト
 PICTURE	画質
 SOUND	サウンド
 Press a key…	キーを押してください…
-DEVICE	デバイス
 No controller connected	コントローラーが接続されていません
 Controller detected: 	検出されたコントローラー: 
 Device to set up	設定する機器
 DS BUTTONS	DS のボタン
 SHORTCUTS	ショートカット
 Click an input to change it, + to add one. Right click, Delete or the controller's X removes the chosen one.	入力をクリックすると変更、+ で追加できます。右クリック、Delete、またはコントローラーの X で選んだものを削除します。
-PORT FEATURES	移植版の機能
-INTERFACE	インターフェース
 Achievement notifications	実績通知
 OPTIONS	オプション
 MODS IN USE	使用中の MOD
@@ -185,7 +179,6 @@ saves	で保存
 loads (the yellow slot).	でロード (黄色のスロット)。
 Display	表示
 Sound	サウンド
-General	一般
 Come back to this exact moment later	あとでこの瞬間に戻れます
 Everything applies right away	すべてすぐに反映されます
 The game's volume	ゲームの音量
@@ -229,10 +222,8 @@ D-pad 	十字キー
 : it gets 	: 新しい割り当て 
 Button icons	ボタンアイコン
 Auto	自動
-Volume	音量
 Mute	ミュート
 Mute in the background	バックグラウンドでミュート
-Keys by their place	キーを位置で割り当て
 TOUCH SCREEN	タッチスクリーン
 Stylus cursor	タッチペンのカーソル
 Right stick	右スティック
@@ -247,7 +238,6 @@ Tap	タップ
 Could not erase slot 	スロットを消去できませんでした: 
 Erase	消去
 DS original	DSオリジナル
-Play in a window or on the whole screen (F11 switches during the game).	ウィンドウまたは全画面でプレイします（プレイ中は F11 で切り替え）。
 The window's size in multiples of the DS screens: ×2 is twice their size.	DS の画面の倍数で表したウィンドウの大きさ：×2 は2倍です。
 Pixel-perfect scaling	ピクセルパーフェクト拡大
 Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest.	整数倍だけで拡大し、すべてのピクセルを同じ大きさにします。残りは黒い帯になります。
@@ -266,7 +256,6 @@ How fast the cursor crosses the screen.	カーソルが画面を横切る速さ�
 Slower near the middle of the stick for aiming, faster when it stays pushed all the way.	スティックの中央付近では遅く狙いやすく、倒しきったままだと速くなります。
 How many times faster the game runs while fast-forward is held or switched on.	早送りを押している間、またはオンの間、ゲームが何倍速く動くか。
 A notice in the corner of the screen when you unlock an achievement.	実績を解除したとき、画面の隅に通知を表示します。
-Runs the game several times faster while held (the speed is on the General page).	押している間、ゲームを数倍速くします（速さは「一般」ページ）。
 Switches fast-forward on or off.	早送りのオン・オフを切り替えます。
 Presses A over and over while held, to go through dialogue quickly.	押している間 A を連打し、会話を素早く進めます。
 Switches Auto-A on or off.	A連打のオン・オフを切り替えます。
@@ -476,7 +465,6 @@ Photo saved in the screenshots folder	フォトをスクリーンショットフ
 Could not save the photo	フォトを保存できませんでした
 Photo mode: no 3D scene on screen right now	フォトモード：今は画面に3Dシーンがありません
 Not online	オンラインでは使えません
-Needs rewind (General page)	巻き戻しが必要です（一般ページ）
 No goal yet in this match	この試合ではまだゴールがありません
 This goal is too far back to watch again	このゴールは前すぎてもう一度見られません
 The replay cannot start now	今はリプレイできません
@@ -496,7 +484,6 @@ A notice for 5 seconds: press the replay shortcut to watch it.	5秒間の通知�
 Replay speed	リプレイの速度
 Slow motion is silent.	スローでは音が出ません。
 Start before the goal	ゴールの何秒前から
-Seconds; the replay needs rewind (General page).	秒数。リプレイには巻き戻しが必要です（一般ページ）。
 Photo	フォト
 Photo & replays	フォトとリプレイ
 Stop the action and see it from any angle	動きを止めて、どの角度からでも見られます
@@ -526,7 +513,6 @@ Back to the game	ゲームに戻る
 Photo mode	フォトモード
 Stops the game: move the camera around the 3D scene and save the picture.	ゲームを止めて、3Dシーンのまわりでカメラを動かし、画像を保存します。
 In a match, plays the last goal again in slow motion, then goes back to the match.	試合中、最後のゴールをスローでもう一度見せて、試合に戻ります。
-ACCESSIBILITY	アクセシビリティ
 Colour filter	色のフィルター
 Recolours the picture so that the colours this colour vision mixes up are easier to tell apart.	見分けにくい色を、見分けやすい色に変えます。
 Protanopia	プロタノピア
@@ -1073,7 +1059,6 @@ Play	あそぶ
 Summit matches	ちょうじょう けっせん
 Every match won	ぜんぶ かつ
 An S everywhere	ぜんぶ S
-You listen with	音の出力
 Speakers	スピーカー
 Headphones	ヘッドホン
 Hold B to	Bボタンで
@@ -1272,13 +1257,9 @@ Challenge lost	チャレンジ失敗
 Only the team's players swap here.	ここではチームの選手だけ入れ替えられます。
 Game font	ゲームの文字
 Choose where to send the ball	ボールをける場所を選ぼう
-Pictures per second	1秒あたりの画像数
 30 at most	最大30
 Turn the sound back on	音を戻す
-Music and effects	音楽と効果音
 DS: the console's sound chip. High quality: the port plays the same notes itself; voices and videos stay the same.	DS:本体の音。高音質:同じ音をPCがきれいに出します。ボイスと動画の音は変わりません。
-High quality (test)	高音質(テスト)
-High quality with reverb (test)	高音質+リバーブ(テスト)
 Play with the buttons	ボタンで遊ぶ
 On: the buttons do what the stylus does, matches included (move, pass, shoot). Off: as on the DS, a match is played with the stylus or the mouse.	オン:試合でも、タッチペンの操作をボタンで行えます(移動、パス、シュート)。オフ:DSと同じく、試合はタッチペンかマウスで遊びます。
 QUICK SAVES	クイックセーブ
@@ -1338,10 +1319,6 @@ Lighting	ライティング
 Soft shadows where things touch, and the sun on the walls outdoors. From 3D resolution ×2 on. Seen once this menu is closed.	ものがふれる所にやわらかいかげ、外ではかべに日があたります。3D解像度×2から。このメニューを閉じると見えます。
 Soft shadows	やわらかいかげ
 Shadows and sun	かげとひざし
-SCENERY	けしき
-NOTIFICATIONS	通知
-Misc	いろいろ
-Port features and language	移植版の機能と言語
 Unlimited: the 3D moves as smoothly as your PC can, which works harder. 30 at most: for tools such as Lossless Scaling.	むせいげん：PCの力が出せるだけ3Dをなめらかに動かします（PCの負担は増えます）。最大30：Lossless Scalingなどのツールのためです。
 Original: the game's own letters, pixel for pixel as on the DS. Barlow: this menu's font, sharp at your screen's resolution.	オリジナル：DSと同じゲームの文字です。Barlow：このメニューの文字で、画面の解像度でくっきり表示します。
 The look of the launcher and of this menu.	ランチャーとこのメニューの見た目です。
@@ -1350,12 +1327,43 @@ In the towns: under 100 shows more of the place, over 100 comes closer. 100 is t
 Without B, you do the other one. The game's own setting, the same as in its menu.	Bを押さないときは、もう一方になります。ゲームのメニューと同じ設定です。
 The game's own setting, the same as in its menu. Kept when you save in the game.	ゲームのメニューと同じ設定です。ゲームでセーブすると保存されます。
 Hold the rewind key to go back in time, by as much as this; uses a little processor and memory.	巻き戻しキーを押し続けると、この時間まで戻れます。プロセッサとメモリを少し使います。
-Sky and light	空とあかるさ
 Outdoors and in the matches. Default: the game's own hour, nothing changes. Dynamic: a whole day goes by in 24 minutes. Needs 3D resolution ×2, seen once this menu is closed.	外と試合中です。そのまま：ゲームの時間のままで、何も変わりません。変化：24分で一日がたちます。3D解像度×2以上が必要で、このメニューを閉じると見られます。
 Default	そのまま
 Dynamic	変化
 Sunset	ゆうやけ
 Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: it changes every ten minutes, by the season. Needs 3D resolution ×2, seen once this menu is closed.	外と試合中です。そのまま：ゲームのてんきのままで、何も変わりません。変化：きせつに合わせて10分ごとに変わります。3D解像度×2以上が必要で、このメニューを閉じると見られます。
 Cherry blossom	さくら
-The sky, the weather and the notices	空、てんき、お知らせ
-Language	言語
+Needs rewind (Game page)	巻き戻しが必要です（「ゲーム」のページ）
+Not in this game yet.	このゲームにはまだありません。
+Frame rate limit	1秒あたりの最大の画像数
+APPEARANCE	見た目
+QUALITY	画質
+SMOOTHNESS	なめらかさ
+WINDOW	ウィンドウ
+Off: the game is in a window. F11 switches during the game.	オフ：ゲームはウィンドウで表示します。プレイ中はF11で切り替えます。
+Main volume	全体の音量
+Sound effects	効果音
+Audio output	音の出力
+Sound quality	音質
+High quality	高音質
+MOVEMENT	移動
+KEYS	キー
+Keep the place of the keys	キーの位置を保つ
+MENUS	メニュー
+COLOURS AND FLASHES	色とフラッシュ
+ATMOSPHERE	ふんいき
+Time of day	ゲームの時間
+MATCH	試合
+COMFORT	あそびやすさ
+LANGUAGE	言語
+Menu language	メニューの言語
+Also at the top of every page.	どのページの上にもあります。
+Game language	ゲームの言語
+The cartridge's	カートリッジの言語
+Seconds; the replay needs rewind (Game page).	秒数です。リプレイには巻き戻しが必要です（「ゲーム」のページ）。
+Game	ゲーム
+Accessibility	アクセシビリティ
+Matches, comfort and language	試合、遊びやすさ、言語
+Menus, colours and keys	メニュー、色、キー
+Runs the game several times faster while held (the speed is on the Game page).	押している間、ゲームを数倍速くします（速さは「ゲーム」ページ）。
+Music volume	おんがく

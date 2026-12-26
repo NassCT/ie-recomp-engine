@@ -45,7 +45,7 @@ see "Versions of the game"), and where it comes from, for the launcher's list of
 market (`EUR` Europe, `FRA` France, `ITA` Italy, `ESP` Spain, `JPN` Japan..., `REGIONS` in `tools/gen_known_dumps.py`), and
 `languages`, the languages of the game's text on it (ISO 639-1, the default one first: `["en"]`, `["fr"]`).
 `tools/gen_known_dumps.py` refuses a dump without them (`python3 tools/gen_known_dumps.py --check` verifies that every committed `runtime/src/known_dumps_<game>.h` matches `config/<game>/dumps.json` and runs in CI). The pause menu defaults to English (`en`) for every version
-(decided 2026-12-10; changeable in the launcher or the menu's General page), while `ui_language` (per dump, else the
+(decided 2026-12-10; changeable in the launcher or the menu's pause menu), while `ui_language` (per dump, else the
 game's) chooses the language of the comments written into the default `.ini` settings file (`fr` or `en`). For
 experiments, use `--allow-unknown`. Every tool takes `--game <game>` (or `NTR_GAME`) to work on another `config/<game>`;
 the default is `ie2fr`, and the full set of 9 configs (13 verified cartridges) is `ie2fr`, `ie2en`, `ie2it`, `ie2es`

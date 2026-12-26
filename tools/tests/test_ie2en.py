@@ -217,7 +217,7 @@ class Ie2enMenuTest(unittest.TestCase):
             with self.subTest(stem=stem), tempfile.TemporaryDirectory() as tmp:
                 tmp = Path(tmp)
                 env = dict(os.environ, SDL_VIDEO_DRIVER="offscreen", NTR_FAST="1", NTR_MUTE="1", NTR_DATA_DIR=str(tmp),
-                           NTR_CONFIG=str(tmp / "test.ini"), NTR_UI_PAGE="general",
+                           NTR_CONFIG=str(tmp / "test.ini"), NTR_UI_PAGE="game",
                            NTR_MENU_SHOT=f"300:{tmp / 'menu.png'}")
                 subprocess.run([str(EXE), str(pak)], capture_output=True, env=env, timeout=300, cwd=GAME)
                 self.assertTrue((tmp / "menu.png").exists())

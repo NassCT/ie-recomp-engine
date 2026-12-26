@@ -191,7 +191,7 @@ What the Japanese build does differently, handled by the module:
 
 ## Text speed
 
-Pause › General › **Text speed**: *As in the game* (default), *Fast* (three letters a frame) or *Instant* (each page
+Pause › Game › **Text speed**: *As in the game* (default), *Fast* (three letters a frame) or *Instant* (each page
 at once). `[game] text_speed = game | fast | instant`; `NTR_TEXT_SPEED` for tests. The game still writes every
 letter: a replacement hook on its letter printer (IE1 `0x02057e80`, Japan `0x020418d0`, IE2 `0x020583a8`) runs it again within the
 frame; a pause written in the text is kept. The window counts its letters at `+0x1E85` on IE1 and `+0x1E81` on IE2.

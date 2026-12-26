@@ -74,7 +74,7 @@ struct Harness {
             return v == "auto" ? std::string("16:10") : v;
         };
         // Empty extra page (Achievements) to test empty-page focus fallback.
-        opts.extra_pages.push_back({"Achievements", "trophy", [] {}});
+        opts.extra_pages.push_back({"Empty", "info", [] {}});
         // One enabled mod with options to test nested mod-options back navigation.
         ntr::ModSettings mod;
         mod.key.id = "TestMod";
@@ -152,6 +152,7 @@ int main(int argc, char** argv) {
     // 2. Navigate to Display tab, select it, enter Display page with Right; first B returns to
     //    Display tab (does not resume), second B resumes.
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // Savestates
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // Game
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // Display
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);      // select Display
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT); // enter Display page
@@ -178,8 +179,8 @@ int main(int argc, char** argv) {
           "Left from the mute button returned to sidebar tab, so B resumes");
 
     // 4. LB -> Display page: a list opens with A on its choice, Down + A take the next one, B closes it alone.
-    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Display page (3D resolution)
-    for (int i = 0; i < 7; i++) h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // textures (no edges without a card), pictures, FPS, font, zoom, display mode, Widescreen
+    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Display page (Full screen)
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // Widescreen
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);          // the list, on Auto
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // 16:10
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);
@@ -197,9 +198,9 @@ int main(int argc, char** argv) {
           "after Left from Widescreen, B resumes from sidebar tab");
 
     // 5. The merged lists write the settings they stand for.
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);  // 3D resolution
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);   // Pictures per second
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);  // Full screen
+    // Widescreen, second window, swap, 3D resolution, textures (no edges without a card), HD textures, zoom, font, filter
+    for (int i = 0; i < 10; i++) h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // Frame rate limit
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);       // Unlimited
@@ -209,6 +210,7 @@ int main(int argc, char** argv) {
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);       // 30 at most
     check(h.config.get("video", "interpolate_3d") == "false" && h.config.get("video", "fps_cap") == "30", "30 at most: the cap, nothing in between");
     check(h.config.get("video", "show_fps") == "true", "the FPS counter starts on");
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);   // Vsync
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);   // Show the FPS
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);
     check(h.config.get("video", "show_fps") == "false", "A turns the FPS counter off");
@@ -216,6 +218,7 @@ int main(int argc, char** argv) {
     check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::Resume, "Left from a list returns to sidebar tab");
 
     // 6. Empty page (Achievements): focus lands cleanly on Achievements sidebar tab.
+    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Game
     h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Savestates
     h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Mods, the last one
     h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Achievements (empty)
@@ -248,14 +251,12 @@ int main(int argc, char** argv) {
     check(h.tap(SDL_GAMEPAD_BUTTON_EAST) == ntr::ui::PauseAction::Resume,
           "Right from Restart moves to Quit in sidebar so B resumes");
 
-    // 9. Controls page (with Nintendo DS visual diagram): LB x4 from Mods -> Controls;
-    //    Down from Button icons -> Device -> DS diagram callout badge; A starts capture,
+    // 9. Controls page (with Nintendo DS visual diagram): LB x3 from Mods -> Controls;
+    //    Down from Device -> DS diagram callout badge; A starts capture,
     //    Escape cancels, Left reaches Controls tab from left-column badge, B resumes.
     h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Achievements
-    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Misc
-    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // General
-    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Controls (focus on Button icons -> Auto)
-    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // Device to set up
+    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Accessibility
+    h.tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);  // Controls (focus on Device to set up)
     h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);      // DS diagram callout badge (L or R)
     h.tap(SDL_GAMEPAD_BUTTON_SOUTH);          // start binding capture on focused DS button
     check(ntr::ui::capturing(), "A on DS diagram callout badge enters binding capture");
@@ -292,7 +293,7 @@ int main(int argc, char** argv) {
     check(row && GImGui->NavId == row, "X leaves the cursor on its row");
 
     // 12. The button given to a binding does nothing else: A does not ask again, B does not go back, X keeps the cursor.
-    for (int i = 0; i < 2; i++) h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // a badge of the DS diagram
+    h.tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);  // a badge of the DS diagram
     const ImGuiID badge = GImGui->NavId;
     for (SDL_GamepadButton given : {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST}) {
         h.tap(SDL_GAMEPAD_BUTTON_SOUTH);

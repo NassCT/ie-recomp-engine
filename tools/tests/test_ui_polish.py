@@ -150,7 +150,7 @@ int main() {
     def test_r35_ui_gpu_controls_follow_active_renderer(self) -> None:
         # Without SDL_GPU (Direct3D 11, OpenGL), what needs it is greyed and says what to choose.
         self.assertIn('bool on_sdl_gpu() { return g_session.options.active_renderer.rfind("SDL_GPU", 0) == 0; }', self.ui)
-        m = re.search(r"void picture_rows\([^)]*\) \{(.*?)\n\}", self.ui, re.S)
+        m = re.search(r"void quality_rows\([^)]*\) \{(.*?)\n\}", self.ui, re.S)
         self.assertIsNotNone(m)
         body = m.group(1)
         self.assertIn("edges_row(on_sdl_gpu(), gpu_draws_3d());", body)

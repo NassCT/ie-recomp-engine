@@ -27,7 +27,7 @@ from .test_ie2_mouse import WINDOW_TOOLS, play_in_window
 from .test_ie2_newgame import EXE, GAME
 
 PAGES = ["states", "states-load", "states-delete", "achievements", "display", "sound", "controls",
-         "controls-gamepad", "controls-gamepad@50", "general", "mods"]
+         "controls-gamepad", "controls-gamepad@50", "game", "accessibility", "mods"]
 
 
 @unittest.skipUnless(EXE.exists() and (GAME / "ie2firestorm.pak").exists(), f"{EXE} or its ie2firestorm.pak missing")
@@ -129,19 +129,20 @@ class PauseMenuGamepadTest(unittest.TestCase):
         self.assertRegex(text, r"(?m)^mute = false$")
 
     def test_xbox_pad_and_next_page(self):
-        # Display page; RB: the Sound page, focus on the mute button; down: Mute in the background; A: on;
+        # Display page; RB: the Sound page, focus on the mute button; down (Sound quality; the greyed
+        # rows are passed, Audio output comes with a save) to the last row: Mute in the background; A: on;
         # B: back to the Sound tab; B: back to the game.
         text = self.play("display", "xboxone,300-300:guide;m20-20:rightshoulder;m40-40:dpdown;"
-                                    "m50-50:south;m70-70:east;m85-85:east")
+                                    "m48-48:dpdown;m56-56:dpdown;m64-64:south;m76-76:east;m88-88:east")
         self.assertRegex(text, r"(?m)^mute = false$")
         self.assertRegex(text, r"(?m)^mute_unfocused = true$")
 
     def test_a_list(self):
-        # Sound page, its last row (Sound smoothing): Cross opens the list, down and Cross take Linear; Cross and down
+        # Sound page, Sound quality: Cross opens the list, down and Cross take High quality; Cross and down
         # again, Circle: the list alone closes; Circle: the tab; Circle: resume.
-        text = self.play("sound", "ps5,300-300:guide;m20-20:dpright;m28-28:dpdown;m36-36:dpdown;m44-44:dpdown;m52-52:south;"
+        text = self.play("sound", "ps5,300-300:guide;m20-20:dpright;m28-28:dpdown;m52-52:south;"
                                   "m60-60:dpdown;m68-68:south;m76-76:south;m84-84:dpdown;m92-92:east;m104-104:east;m116-116:east")
-        self.assertRegex(text, r"(?m)^interpolation = linear$")
+        self.assertRegex(text, r"(?m)^native_sound = true$")
 
     def test_back_to_the_page_from_the_tabs(self):
         # Owner's test of 0.1.32: once back in the page names with left, right often did not go
@@ -168,11 +169,11 @@ class PauseMenuRestartTest(unittest.TestCase):
     """Restart, started by the launcher (owner's Linux test of 0.1.32): the game used to start
     itself again as a new process the launcher did not know (its music came back, no game log).
     With NTR_RESTART_EXIT_CODE it exits with that code instead, and the launcher starts it again
-    (launcher: process.rs, Game::follow). Down from Resume to Restart, 8 times (past the seven pages); Cross opens its question, right goes to its confirmation, Cross
+    (launcher: process.rs, Game::follow). Down from Resume to Restart, 9 times (past the eight pages); Cross opens its question, right goes to its confirmation, Cross
     confirms."""
 
     def test_restart_exits_with_the_launchers_code(self):
-        downs = 8
+        downs = 9
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (tmp / "test.ini").write_text("[audio]\nvolume = 35\n")
         pad = "ps5,300-300:guide;" + ";".join(f"m{10 * i}-{10 * i}:dpdown" for i in range(1, downs + 1))
@@ -279,7 +280,7 @@ class PauseMenuOutlineTest(unittest.TestCase):
     def shot(self, size: str, tmp: str) -> Path:
         out = Path(tmp) / "menu.png"
         env = dict(os.environ, NTR_FAST="1", NTR_MUTE="1", NTR_DATA_DIR=tmp, NTR_CONFIG=str(Path(tmp) / "test.ini"),
-                   NTR_UI_PAGE="general", NTR_WINDOW_SIZE=size, NTR_MENU_SHOT=f"120:{out}")
+                   NTR_UI_PAGE="game", NTR_WINDOW_SIZE=size, NTR_MENU_SHOT=f"120:{out}")
         (Path(tmp) / "test.ini").write_text("[video]\nfullscreen = false\n")
         subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 2000x1200x24", str(EXE)], capture_output=True, env=env,
                        timeout=300, cwd=GAME)
@@ -317,7 +318,7 @@ class PauseMenuFocusOutlineTest(unittest.TestCase):
             out = Path(tmp) / "menu.png"
             (Path(tmp) / "test.ini").write_text("[video]\nfullscreen = false\n")
             env = dict(os.environ, SDL_VIDEO_DRIVER="offscreen", NTR_FAST="1", NTR_MUTE="1", NTR_DATA_DIR=tmp,
-                       NTR_CONFIG=str(Path(tmp) / "test.ini"), NTR_UI_PAGE="general", NTR_MENU_SHOT=f"120:{out}",
+                       NTR_CONFIG=str(Path(tmp) / "test.ini"), NTR_UI_PAGE="game", NTR_MENU_SHOT=f"120:{out}",
                        NTR_MENU_SHOT_AFTER="40", NTR_VIRTUAL_PAD="ps5,m10-10:dpdown")
             subprocess.run([str(EXE)], capture_output=True, env=env, timeout=300, cwd=GAME)
             self.assertTrue(out.exists(), "no picture")

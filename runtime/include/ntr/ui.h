@@ -145,7 +145,7 @@ struct SettingsOptions {
     std::function<bool()> save_refused;  // is the last save still missing from the file (the disk refused it)?
     bool ground_marks = false;  // the techniques can mark the pitch (not on the Japanese cartridges)
     bool match_duels = false;  // on Hard and Expert the rivals choose their duels too (not IE1 Japan)
-    // The cartridge's own settings (ntr/game_settings.h), on the General page; a change is told, and shown at once.
+    // The cartridge's own settings (ntr/game_settings.h), on the Sound and Controls pages; a change is told, and shown at once.
     GameSettings game_settings;
     std::function<void(const GameSettings&)> game_settings_changed;
     bool match_difficulty = false;  // the game has the match difficulty (match_ai.cpp): General shows it
@@ -190,7 +190,7 @@ struct StateSlot {
 };
 
 enum class PauseAction { None, Resume, Restart, Quit, SaveState, LoadState, DeleteState, PhotoMode, GoalReplay };
-void pause_open_general();  // the menu opens on the General page, which has the game's own settings
+void pause_open_game();  // the menu opens on the Game page
 // Closes the list of choices or the question open in the menu; false when there is none (the key of the menu then closes the menu).
 bool close_list();
 // One frame of the in-game pause menu, settings included, filling the window over the

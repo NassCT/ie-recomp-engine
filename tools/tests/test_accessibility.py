@@ -52,7 +52,7 @@ class AccessibilitySettingsTest(unittest.TestCase):
 
     def test_pause_menu(self):
         ui = (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8")
-        self.assertIn('section(L("ACCESSIBILITY"))', ui)
+        self.assertIn('section(L("COLOURS AND FLASHES"))', ui)
         for key in ("color_filter", "color_strength", "ui_scale", "high_contrast", "reduce_flashes", "hold_toggles"):
             self.assertIn(f'"accessibility", "{key}"', ui)
         # The notices follow the chosen size too.

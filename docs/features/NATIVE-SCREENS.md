@@ -55,7 +55,7 @@ starts; a run without a window or a settings file of its own reads the DS's.
 Older files (`migrate_display` in `config.cpp`): `interface`, `native_screens`, `hd_textures` and `filter` are forgotten; a `text_font` of `game_hd` or `sharp`, which every file had while each was the start,
 chosen or not, and the former choice `traced` become `ds` (a choice is written `modern`).
 With the DS's screens our dialogue box, menu, map card, match display and pages
-never show; what stays over the game is what has its own switch in Pause › Misc (achievement notices, match statistics,
+never show; what stays over the game is what has its own switch in the pause menu (achievement notices, match statistics,
 speedrun timer), and with the keyboard or gamepad the marker, the framed command and the small list of keys in a match.
 
 ## What it is

@@ -190,10 +190,10 @@ rewind_seconds = 30
 ; rival team presses, marks, chooses its duels better except in the Japanese IE1, and its stats are
 ; 10 or 80 % higher, more against a stronger team: at least 90 or 150 % of the stats of yours, except in the
 ; Japanese IE1); in expert their shots also follow our keeper, and their keeper our best striker.
-; Never online (fair play). Shown in the pause menu's General page.
+; Never online (fair play). Shown in the pause menu's Game page.
 match_difficulty = normal
 ; Dialogue text speed: game (as in the game), fast (three letters a frame) or instant (a page at
-; once). Also online. Shown in the pause menu's General page.
+; once). Also online. Shown in the pause menu's Game page.
 text_speed = game
 ; Playing with the buttons: true (the buttons do what the stylus does, matches included) or false (as on the DS: a
 ; match is played with the stylus or the mouse). Shown in the pause menu's Controls page.
@@ -240,7 +240,7 @@ enabled =
 
 ; Language of the launcher and of the game's pause menu: en (English), fr (French), it
 ; (Italian), ja (Japanese), es (Spanish), de (German) or a community language such as pt-BR
-; (Brazilian Portuguese), the PC's at the first start; the launcher or the pause menu's General page sets it. The game's own text does not change (translation mods do that).
+; (Brazilian Portuguese), the PC's at the first start; the launcher or the pause menu's Game page sets it. The game's own text does not change (translation mods do that).
 [ui]
 language = en
 ; A notice in the corner of the screen when an achievement is unlocked (the list is in the
@@ -263,7 +263,7 @@ speedrun_corner = top_left
 ; online. Older files' discord_presence is no longer read.
 button_icons = auto
 
-; Accessibility (the pause menu's General page). color_filter: off, protanopia, deuteranopia or
+; Accessibility (the pause menu's page of that name). color_filter: off, protanopia, deuteranopia or
 ; tritanopia: recolours the finished picture so that the colours that colour vision mixes up
 ; are easier to tell apart (daltonization; greys, black and white do not change);
 ; color_strength: how much, 0 to 100 %. ui_scale: size of the pause menu and of the notices,
@@ -560,10 +560,10 @@ rewind_seconds = 30
 ; presse, marque, choisit mieux ses actions dans les duels sauf dans IE1 japonais, et ses stats sont
 ; 10 ou 80 % plus hautes, davantage contre une équipe plus forte : au moins 90 ou 150 % des
 ; stats de la tienne, sauf dans IE1 japonais) ; en expert, leurs tirs suivent aussi notre gardien, et leur
-; gardien notre meilleur tireur. Jamais en ligne (fair-play). Dans la page Général du menu pause.
+; gardien notre meilleur tireur. Jamais en ligne (fair-play). Dans la page Jeu du menu pause.
 match_difficulty = normal
 ; Vitesse du texte des dialogues : game (comme dans le jeu), fast (rapide, trois lettres par image)
-; ou instant (une page d'un coup). Aussi en ligne. Dans la page Général du menu pause.
+; ou instant (une page d'un coup). Aussi en ligne. Dans la page Jeu du menu pause.
 text_speed = game
 ; Jouer avec les boutons : true (les boutons font ce que fait le stylet, matchs compris) ou false (comme sur
 ; DS : un match se joue au stylet ou à la souris). Dans la page Commandes du menu pause.
@@ -612,7 +612,7 @@ enabled =
 
 ; Langue du launcher et du menu pause du jeu : en (anglais), fr (français), it (italien), ja
 ; (japonais), es (espagnol), de (allemand) ou une langue de la communauté comme pt-BR (portugais
-; du Brésil), celle du PC au premier lancement ; le launcher ou la page Général du menu pause la règle. Le texte du jeu ne change pas (pour cela, il y a les mods de traduction).
+; du Brésil), celle du PC au premier lancement ; le launcher ou la page Jeu du menu pause la règle. Le texte du jeu ne change pas (pour cela, il y a les mods de traduction).
 [ui]
 language = en
 ; Notification dans le coin de l'écran quand un succès est débloqué (la liste est dans le menu
@@ -635,7 +635,7 @@ speedrun_corner = top_left
 ; ce PC, rien ne part sur Internet. Le discord_presence des anciens fichiers n'est plus lu.
 button_icons = auto
 
-; Accessibilité (page Général du menu pause). color_filter : off, protanopia, deuteranopia ou
+; Accessibilité (la page de ce nom du menu pause). color_filter : off, protanopia, deuteranopia ou
 ; tritanopia (protanopie, deutéranopie, tritanopie) : recolore l'image finale pour que les
 ; couleurs que cette vision confond se distinguent mieux (gris, noir et blanc inchangés) ;
 ; color_strength : l'intensité, de 0 à 100 %. ui_scale : taille du menu pause et des

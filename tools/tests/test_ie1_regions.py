@@ -18,7 +18,7 @@ and 2300 A: the slot and "Loading complete.", then the school grounds again.
 Also: the save starts with the game's header and the cartridge's game code, and the pause menu
 takes its language from the settings (Italian on the Italian cartridge, Spanish on the Spanish
 one, Japanese on the English one, German on the Japanese one: runtime/ui/lang/{it,es,ja,de}.tsv
-and the Japanese font) and draws its General page in it.
+and the Japanese font) and draws its Game page in it.
 
 Integration test: skipped for a cartridge without build/cmake-rel-<game>/game/<game>(.exe) and
 its <game>.pak (python tools/extract.py --game ie1en <dump>, then python tools/build.py --game
@@ -113,14 +113,14 @@ class _Cartridge:
         cls.save = (cls.data / "test.sav").read_bytes() if (cls.data / "test.sav").exists() else b""
         cls.reload = run(cls.GAME, cls.data, f"{LOAD_TITLE},{LOADED}", LOAD_EXIT,
                          "1000-1004:TOUCH@128,96;1700-1704:A;2000-2004:A;2300-2304:A;2600-2604:A")
-        # The pause menu's General page (the language choice) over the title screen, in English
+        # The pause menu's Game page (the language choice) over the title screen, in English
         # and in the run's language.
         cls.menus = {}
         for lang in ("en", MENU_LANGUAGE[cls.GAME]):
             (cls.data / "menu.ini").write_text(f"[ui]\nlanguage = {lang}\n", encoding="utf-8")
             out = cls.data / f"menu-{lang}.png"
             env = dict(os.environ, SDL_VIDEO_DRIVER="offscreen", NTR_FAST="1", NTR_MUTE="1",
-                       NTR_DATA_DIR=str(cls.data), NTR_CONFIG=str(cls.data / "menu.ini"), NTR_UI_PAGE="general",
+                       NTR_DATA_DIR=str(cls.data), NTR_CONFIG=str(cls.data / "menu.ini"), NTR_UI_PAGE="game",
                        NTR_INPUT="1000-1004:TOUCH@128,96", NTR_MENU_SHOT=f"1300:{out}")
             subprocess.run([str(exe(cls.GAME))], capture_output=True, env=env, timeout=300, cwd=exe(cls.GAME).parent)
             cls.menus[lang] = out.read_bytes() if out.exists() else b""

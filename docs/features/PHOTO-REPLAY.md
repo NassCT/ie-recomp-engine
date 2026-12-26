@@ -40,7 +40,7 @@ and ends 2.5 s after it (or now, if sooner), at `[photo] replay_speed` (100, 50 
 is silent). During it: Space pauses, Up / Down or + / - change the speed, C switches the free
 camera (the photo mode's controls), the photo key opens photo mode on the replayed frame, Esc / B /
 the replay key go back to the match at once. The match then goes on exactly where it was.
-It needs rewind (General page, on by default).
+It needs rewind (Game page, on by default).
 
 Settings (`.ini`, section `[photo]`): `size = 4`, `replay_offer = true`, `replay_seconds = 10`,
 `replay_speed = 50`.

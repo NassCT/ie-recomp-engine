@@ -69,11 +69,11 @@ class DisplayPageTest(unittest.TestCase):
             self.assertIn(kept, self.host)
 
     def test_no_choice_is_left_out(self):
-        # Owner, 2026-12-25: well ordered, not removed. The simple ones first, the rest under ADVANCED.
+        # Owner, 2026-12-25: well ordered, not removed. The renderer and what draws the 3D fold under ADVANCED.
         for kept in ("post_aa", "smooth_textures", "hd_textures", "filter", "swap_screens"):
             self.assertIn('"video", "%s"' % kept, self.ui)
         body = re.search(r"void advanced_rows\(.*?\n\}", self.ui, re.S).group(0)
-        self.assertLess(body.index("ADVANCED"), body.index("redrawn_rows("))
+        self.assertLess(body.index('fold(L("ADVANCED")'), body.index("std::vector<GraphicsApi>"))
 
     def test_edge_smoothing(self):
         body = re.search(r"void edges_row\(.*?\n\}", self.ui, re.S).group(0)

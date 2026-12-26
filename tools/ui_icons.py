@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "runtime" / "ui" / "icons_embedded.h"
 # The icons the menu uses (the launcher has more).
 WANTED = ["monitor", "speaker", "pad", "sliders", "mods", "save", "trophy", "refresh", "check", "folder",
-          "globe", "discord", "lock", "info", "trash"]
+          "globe", "discord", "lock", "info", "trash", "eye"]
 # The games' own, that the launcher does not have: the four elements, drawn for the project in the same style (the player's
 # cartridge has others, much smaller).
 ELEMENTS = {

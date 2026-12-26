@@ -156,23 +156,17 @@ Page Down	Pag giù
 Caps Lock	Bloc maiusc
 Num 	Tast. num. 
 click	clic
-SCREENS	SCHERMI
-Display mode	Modalità di visualizzazione
-Window	Finestra
 Full screen	Schermo intero
 Screen layout	Disposizione degli schermi
 PICTURE	IMMAGINE
 SOUND	AUDIO
 Press a key…	Premi un tasto…
-DEVICE	DISPOSITIVO
 No controller connected	Nessun controller collegato
 Controller detected: 	Controller rilevato: 
 Device to set up	Dispositivo da configurare
 DS BUTTONS	PULSANTI DEL DS
 SHORTCUTS	SCORCIATOIE
 Click an input to change it, + to add one. Right click, Delete or the controller's X removes the chosen one.	Clicca su un comando per cambiarlo, su + per aggiungerne uno. Il tasto destro, Canc o la X del controller rimuovono quello scelto.
-PORT FEATURES	FUNZIONI DEL PORT
-INTERFACE	INTERFACCIA
 Achievement notifications	Notifiche obiettivi
 OPTIONS	OPZIONI
 MODS IN USE	MOD IN USO
@@ -185,7 +179,6 @@ saves	salva
 loads (the yellow slot).	carica (lo slot in giallo).
 Display	Schermo
 Sound	Audio
-General	Generale
 Come back to this exact moment later	Torna più tardi a questo preciso momento
 Everything applies right away	Tutto si applica subito
 The game's volume	Il volume del gioco
@@ -229,10 +222,8 @@ D-pad 	Croce direzionale
 : it gets 	: riceve 
 Button icons	Icone dei pulsanti
 Auto	Auto
-Volume	Volume
 Mute	Muto
 Mute in the background	Disattiva audio in background
-Keys by their place	Tasti per posizione
 TOUCH SCREEN	TOUCH SCREEN
 Stylus cursor	Cursore dello stilo
 Right stick	Levetta destra
@@ -247,9 +238,8 @@ Tap	Picchietta
 Could not erase slot 	Impossibile cancellare lo slot 
 Erase	Cancella
 DS original	DS originale
-Play in a window or on the whole screen (F11 switches during the game).	Gioca in una finestra o a schermo intero (F11 cambia durante la partita).
 The window's size in multiples of the DS screens: ×2 is twice their size.	La dimensione della finestra in multipli degli schermi del DS: ×2 è il doppio.
-Pixel-perfect scaling	Ingrandimento al pixel
+Pixel-perfect scaling	Pixel esatti
 Enlarges only by whole multiples so every pixel has the same size; black bands fill the rest.	Ingrandisce solo per multipli interi, così ogni pixel ha la stessa dimensione; bande nere riempiono il resto.
 How the game shows its picture through your graphics card; Auto picks Direct3D 12 or Vulkan when it can. Used when the game starts.	Come il gioco mostra l’immagine tramite la tua scheda grafica; Auto sceglie Direct3D 12 o Vulkan quando può. Usato all’avvio del gioco.
 Renderer	Motore di rendering
@@ -266,7 +256,6 @@ How fast the cursor crosses the screen.	Quanto velocemente il cursore attraversa
 Slower near the middle of the stick for aiming, faster when it stays pushed all the way.	Più lento vicino al centro della levetta per mirare, più veloce quando resta spinta fino in fondo.
 How many times faster the game runs while fast-forward is held or switched on.	Quante volte più veloce va il gioco mentre l’avanzamento rapido è tenuto premuto o attivo.
 A notice in the corner of the screen when you unlock an achievement.	Un avviso nell’angolo dello schermo quando sblocchi un obiettivo.
-Runs the game several times faster while held (the speed is on the General page).	Fa andare il gioco più volte più veloce finché lo tieni premuto (la velocità è nella pagina Generale).
 Switches fast-forward on or off.	Attiva o disattiva l’avanzamento rapido.
 Presses A over and over while held, to go through dialogue quickly.	Preme A di continuo finché lo tieni premuto, per far scorrere i dialoghi in fretta.
 Switches Auto-A on or off.	Attiva o disattiva Auto-A.
@@ -476,7 +465,6 @@ Photo saved in the screenshots folder	Foto salvata nella cartella degli screensh
 Could not save the photo	Impossibile salvare la foto
 Photo mode: no 3D scene on screen right now	Modalità foto: nessuna scena 3D sullo schermo in questo momento
 Not online	Non online
-Needs rewind (General page)	Richiede il riavvolgimento (pagina Generale)
 No goal yet in this match	Ancora nessun gol in questa partita
 This goal is too far back to watch again	Questo gol è troppo lontano per rivederlo
 The replay cannot start now	Il replay non può partire ora
@@ -496,7 +484,6 @@ A notice for 5 seconds: press the replay shortcut to watch it.	Un avviso per 5 s
 Replay speed	Velocità del replay
 Slow motion is silent.	Il rallentatore è senza audio.
 Start before the goal	Inizio prima del gol
-Seconds; the replay needs rewind (General page).	In secondi; il replay richiede il riavvolgimento (pagina Generale).
 Photo	Foto
 Photo & replays	Foto e replay
 Stop the action and see it from any angle	Ferma l'azione e guardala da ogni angolazione
@@ -526,7 +513,6 @@ Back to the game	Torna al gioco
 Photo mode	Modalità foto
 Stops the game: move the camera around the 3D scene and save the picture.	Ferma il gioco: muovi la telecamera intorno alla scena 3D e salva l'immagine.
 In a match, plays the last goal again in slow motion, then goes back to the match.	In partita, rigioca l'ultimo gol al rallentatore, poi torna alla partita.
-ACCESSIBILITY	ACCESSIBILITÀ
 Colour filter	Filtro colori
 Recolours the picture so that the colours this colour vision mixes up are easier to tell apart.	Ricolora l'immagine perché i colori che questa visione dei colori confonde si distinguano meglio.
 Protanopia	Protanopia
@@ -1073,7 +1059,6 @@ Play	Gioca
 Summit matches	Partite al vertice
 Every match won	Tutte vinte
 An S everywhere	S ovunque
-You listen with	Ascolti con
 Speakers	Altoparlanti
 Headphones	Cuffie
 Hold B to	Tieni premuto B per
@@ -1272,13 +1257,9 @@ Challenge lost	Sfida persa
 Only the team's players swap here.	Qui si scambiano solo i giocatori della squadra.
 Game font	Carattere del gioco
 Choose where to send the ball	Scegli dove mandare il pallone
-Pictures per second	Immagini al secondo
 30 at most	Massimo 30
 Turn the sound back on	Riattiva l'audio
-Music and effects	Musica ed effetti
 DS: the console's sound chip. High quality: the port plays the same notes itself; voices and videos stay the same.	DS: il chip audio della console. Alta qualità: il port suona da sé le stesse note; voci e video restano uguali.
-High quality (test)	Alta qualità (prova)
-High quality with reverb (test)	Alta qualità con riverbero (prova)
 Play with the buttons	Giocare con i pulsanti
 On: the buttons do what the stylus does, matches included (move, pass, shoot). Off: as on the DS, a match is played with the stylus or the mouse.	Attivo: i pulsanti fanno ciò che fa lo stilo, partite comprese (correre, passare, tirare). Disattivo: come sul DS, una partita si gioca con lo stilo o il mouse.
 QUICK SAVES	SALVATAGGI RAPIDI
@@ -1338,10 +1319,6 @@ Lighting	Illuminazione
 Soft shadows where things touch, and the sun on the walls outdoors. From 3D resolution ×2 on. Seen once this menu is closed.	Ombre morbide dove le cose si toccano, e il sole sui muri all'aperto. Dalla risoluzione 3D ×2. Si vede dopo aver chiuso questo menu.
 Soft shadows	Ombre morbide
 Shadows and sun	Ombre e sole
-SCENERY	SCENARIO
-NOTIFICATIONS	NOTIFICHE
-Misc	Varie
-Port features and language	Funzioni del port e lingua
 Unlimited: the 3D moves as smoothly as your PC can, which works harder. 30 at most: for tools such as Lossless Scaling.	Senza limite: il 3D si muove fluido quanto può il tuo PC, che lavora di più. 30 al massimo: per strumenti come Lossless Scaling.
 Original: the game's own letters, pixel for pixel as on the DS. Barlow: this menu's font, sharp at your screen's resolution.	Originale: le lettere del gioco, pixel per pixel come su DS. Barlow: il carattere di questo menu, nitido alla risoluzione del tuo schermo.
 The look of the launcher and of this menu.	L'aspetto del launcher e di questo menu.
@@ -1350,12 +1327,43 @@ In the towns: under 100 shows more of the place, over 100 comes closer. 100 is t
 Without B, you do the other one. The game's own setting, the same as in its menu.	Senza B fai l'altra cosa. È l'impostazione del gioco, la stessa del suo menu.
 The game's own setting, the same as in its menu. Kept when you save in the game.	È l'impostazione del gioco, la stessa del suo menu. Resta quando salvi nel gioco.
 Hold the rewind key to go back in time, by as much as this; uses a little processor and memory.	Tieni premuto il tasto di riavvolgimento per tornare indietro nel tempo, fino a questa durata; usa un po' di processore e di memoria.
-Sky and light	Cielo e luce
 Outdoors and in the matches. Default: the game's own hour, nothing changes. Dynamic: a whole day goes by in 24 minutes. Needs 3D resolution ×2, seen once this menu is closed.	All'aperto e nelle partite. Predefinito: l'ora prevista dal gioco, non cambia nulla. Dinamico: un giorno intero passa in 24 minuti. Richiede il 3D a ×2, visibile una volta chiuso questo menu.
 Default	Predefinito
 Dynamic	Dinamico
 Sunset	Tramonto
 Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: it changes every ten minutes, by the season. Needs 3D resolution ×2, seen once this menu is closed.	All'aperto e nelle partite. Predefinito: il tempo previsto dal gioco, non cambia nulla. Dinamico: cambia ogni dieci minuti, secondo la stagione. Richiede il 3D a ×2, visibile una volta chiuso questo menu.
 Cherry blossom	Fiori di ciliegio
-The sky, the weather and the notices	Il cielo, il meteo e le notifiche
-Language	Lingua
+Needs rewind (Game page)	Serve il riavvolgimento (pagina Gioco)
+Not in this game yet.	Non ancora in questo gioco.
+Frame rate limit	Limite di immagini al secondo
+APPEARANCE	ASPETTO
+QUALITY	QUALITÀ
+SMOOTHNESS	FLUIDITÀ
+WINDOW	FINESTRA
+Off: the game is in a window. F11 switches during the game.	Disattivato: il gioco è in una finestra. F11 cambia durante la partita.
+Main volume	Volume generale
+Sound effects	Effetti sonori
+Audio output	Uscita audio
+Sound quality	Qualità del suono
+High quality	Alta qualità
+MOVEMENT	MOVIMENTO
+KEYS	TASTI
+Keep the place of the keys	Mantieni la posizione dei tasti
+MENUS	MENU
+COLOURS AND FLASHES	COLORI E LAMPI
+ATMOSPHERE	ATMOSFERA
+Time of day	Ora del gioco
+MATCH	PARTITA
+COMFORT	COMODITÀ
+LANGUAGE	LINGUA
+Menu language	Lingua dei menu
+Also at the top of every page.	Anche in alto in ogni pagina.
+Game language	Lingua del gioco
+The cartridge's	Quella della cartuccia
+Seconds; the replay needs rewind (Game page).	In secondi; il replay richiede il riavvolgimento (pagina Gioco).
+Game	Gioco
+Accessibility	Accessibilità
+Matches, comfort and language	Partite, comodità e lingua
+Menus, colours and keys	Menu, colori e tasti
+Runs the game several times faster while held (the speed is on the Game page).	Fa andare il gioco più volte più veloce finché lo tieni premuto (la velocità è nella pagina Gioco).
+Music volume	Musica
