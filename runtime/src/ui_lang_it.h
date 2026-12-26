@@ -758,7 +758,7 @@ inline constexpr UiText kUiItalian[] = {
     {"For friendly matches and multiplayer",
      "Per le amichevoli e il multigiocatore"},
     {"For the dynamic weather: snow in winter only, cherry blossom in spring only. Off: all of them, all year.",
-     "Per il meteo dinamico: la neve solo in inverno, i fiori di ciliegio solo in primavera. Disattivato: tutti, tutto l'anno."},
+     "Per il meteo dinamico: la neve solo in inverno, i fiori di ciliegio solo in primavera. Disattivo: tutti, tutto l'anno."},
     {"Forget",
      "Dimentica"},
     {"Forget %s and learn %s?",
