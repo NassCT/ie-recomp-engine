@@ -20,7 +20,8 @@ class CrashReport(unittest.TestCase):
                  src / "diag.cpp", src / "fiber.cpp", ROOT / "tools" / "tests" / "cpp" / "crash_report_test.cpp",
                  "-pthread", *([] if os.name == "nt" else ["-ldl"]), "-o", exe], capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
-            for args, cause in (([], "invalid memory access"), (["abort"], "abort")):
+            memory = "exception C0000005" if os.name == "nt" else "invalid memory access"
+            for args, cause in (([], memory), (["abort"], "abort")):
                 run = subprocess.run([exe, *args], cwd=tmp, capture_output=True, text=True, timeout=60)
                 self.assertNotEqual(run.returncode, 0)
                 logs = Path(tmp) / "logs"
