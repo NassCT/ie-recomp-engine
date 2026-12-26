@@ -118,6 +118,7 @@
 //   NTR_BENCHMARK_WARMUP  warmup frames per scale (default 30)
 //   NTR_BENCHMARK_FRAMES  measured frames per scale (default 900)
 //   NTR_BENCHMARK_OUT     optional path to write the JSON benchmark report
+//   NTR_CRASH             N: the game crashes at that frame (tests of the crash report)
 //   NTR_STALL             "first-last/every:ms": a frame of the range in `every` takes `ms`
 //                         longer (a hiccup, to test the audio queue)
 //   NTR_DATA_DIR / NTR_SHOTS_DIR   data and screenshot folders (set by the launcher)
@@ -175,6 +176,7 @@
 #include <ntr/runtime.h>
 #include <ntr/ui.h>
 
+#include "fiber.h"
 #include "accessibility.h"
 #include "art2d.h"
 #include "button_play.h"
@@ -586,6 +588,7 @@ struct Automation {
     std::string bmp_pattern = NTR_FILE_STEM "-%d.bmp";
     uint64_t dump_bmp_frame = 0;  // F8: the BMP of the next frame
     uint64_t exit_frame = 0;
+    uint64_t crash_at = 0;  // NTR_CRASH
     uint64_t stall_from = 0, stall_to = 0, stall_every = 1, stall_ms = 0;  // NTR_STALL
     uint64_t window_bmp_frame = 0;
     std::string window_bmp_path;
@@ -10299,6 +10302,7 @@ void read_test_environment() {
     parse_span(std::getenv("NTR_LIGHT_FRAMES"), g_auto.light_from, g_auto.light_to);
     g_app.throttle = !std::getenv("NTR_FAST");
     g_app.pacing_log = std::getenv("NTR_PACING_LOG") != nullptr;
+    if (const char* s = std::getenv("NTR_CRASH")) g_auto.crash_at = std::strtoull(s, nullptr, 10);
     if (const char* s = std::getenv("NTR_STALL")) {
         unsigned long long from = 0, to = 0, every = 1, ms = 0;
         if (std::sscanf(s, "%llu-%llu/%llu:%llu", &from, &to, &every, &ms) == 4 && every > 0) {
@@ -10829,6 +10833,7 @@ bool host_init() {
     const bool player = !headless && !scripted;
     if (player || std::getenv("NTR_RECORD")) replay_enable();
     if (player) session_track();
+    diag_describe_code({kRecompModules, kRecompModuleCount, fiber_stack_top});
     diag_init(!headless);
     diag_install_termination_handlers();
 
@@ -11330,6 +11335,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
         record_frame_input();
         return;
     }
+    if (g_auto.crash_at && g_clock.frame == g_auto.crash_at) *reinterpret_cast<volatile int*>(uintptr_t(16)) = 0;  // NTR_CRASH
     if (g_auto.stall_ms && in_span(g_clock.frame, g_auto.stall_from, g_auto.stall_to) &&
         (g_clock.frame - g_auto.stall_from) % g_auto.stall_every == 0) {
         SDL_Delay(uint32_t(g_auto.stall_ms));  // NTR_STALL: a hiccup, as a busy machine has

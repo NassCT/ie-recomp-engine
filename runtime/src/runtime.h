@@ -19,6 +19,7 @@
 #include <ntr/common.h>
 #include <ntr/guest.h>
 #include <ntr/mod_settings.h>
+#include <ntr/registry.h>
 
 #include "widescreen.h"
 
@@ -733,6 +734,17 @@ struct LogCap {
 // =====================================================================================
 
 void diag_init(bool windowed);  // crash handlers, plus the stall watchdog when windowed
+// What a crash report names the code with: the game's recompiled routines, and where the stack
+// holding an address ends (0: unknown stack, not read).
+struct CodeMap {
+    const ModuleEntry* modules = nullptr;
+    size_t count = 0;
+    uintptr_t (*stack_top)(uintptr_t sp) = nullptr;
+};
+void diag_describe_code(const CodeMap& code);
+#ifdef _WIN32
+void diag_fatal_exception(void* exception, void* context);  // EXCEPTION_RECORD*, CONTEXT*: reports, ends the process
+#endif
 void diag_shutdown();           // stops and joins the watchdog thread
 void diag_install_termination_handlers();  // async-signal-safe SIGINT/SIGTERM flag handlers
 void diag_request_termination(int sig);    // async-signal-safe: records a termination signal

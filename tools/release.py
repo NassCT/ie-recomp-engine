@@ -494,6 +494,10 @@ def main() -> int:
     (sdk / "version.txt").write_text(version + "\n")
 
     imgui = stage_sources(sdk, out, game, platform, sdl)
+    # The commit, for the start line of the players' logs (runtime/src/diag.cpp).
+    commit = subprocess.run(["git", "rev-parse", "--short=8", "HEAD"], cwd=ROOT, capture_output=True, text=True)
+    if commit.returncode == 0:
+        (sdk / "runtime" / "build_commit.h").write_text(f'#define NTR_BUILD_COMMIT "{commit.stdout.strip()}"\n')
     if platform in ("linux", "macos") and os.environ.get("SDL3_DIR"):
         stage_kit_sdl3(sdk, platform)
     # Each game in games/<game>/; the main one also at the top, with the versions of every

@@ -96,6 +96,7 @@ uint32_t mrc(Cpu&, uint32_t cp, uint32_t, uint32_t crn, uint32_t crm, uint32_t o
     NTR_LOG("\n[cpu] unhandled at %08X: %s\n", pc, what);
     for (int i = 0; i < 16; i++) NTR_LOG("  r%-2d %08X%s", i, c.r[i], i % 4 == 3 ? "\n" : "");
     NTR_LOG("  cpsr %08X\n", cpsr_read(c));
+    session_end("crashed (unhandled instruction)");
     std::exit(3);
 }
 

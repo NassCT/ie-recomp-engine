@@ -42,6 +42,9 @@
 #include <windows.h>
 #else
 #include <signal.h>
+#if defined(__linux__)
+#include <ucontext.h>
+#endif
 #include <unistd.h>
 #endif
 
@@ -54,6 +57,9 @@
 #include "known_dumps.h"
 #include "game.h"
 #include "runtime.h"
+#if __has_include("build_commit.h")
+#include "build_commit.h"  // NTR_BUILD_COMMIT: written into the kit by tools/release.py
+#endif
 
 namespace ntr {
 
@@ -330,18 +336,25 @@ void append_history(const std::string& text) {
     std::fclose(f);
 }
 
-// "v<version>" from sdk/version.txt beside the executable (release builds), else "dev".
+// "v<version>" from sdk/version.txt beside the executable, else from the kit it was built from,
+// else "dev"; then the engine's commit when the kit gives it: "v0.4.0 (1a2b3c4d)".
 std::string build_version() {
     std::string base = host_base_path();
-    FILE* in = open_file(fs_path(base.empty() ? "." : base) / "sdk" / "version.txt", "r");
-    if (!in) return "dev";
-    char buf[128] = {};
     std::string line;
-    if (std::fgets(buf, sizeof buf, in)) line = buf;
-    std::fclose(in);
+    if (FILE* in = open_file(fs_path(base.empty() ? "." : base) / "sdk" / "version.txt", "r")) {
+        char buf[128] = {};
+        if (std::fgets(buf, sizeof buf, in)) line = buf;
+        std::fclose(in);
+    }
     while (!line.empty() && std::isspace(uint8_t(line.back()))) line.pop_back();
-    if (line.empty()) return "dev";
-    return "v" + line;
+#ifdef NTR_BUILD_COMMIT
+#ifdef NTR_ENGINE_VERSION
+    if (line.empty()) line = NTR_ENGINE_VERSION;
+#endif
+    return (line.empty() ? std::string("dev") : "v" + line) + " (" NTR_BUILD_COMMIT ")";
+#else
+    return line.empty() ? std::string("dev") : "v" + line;
+#endif
 }
 
 void write_start_line() {
@@ -414,7 +427,6 @@ void append_u64(char* buf, size_t cap, size_t& pos, uint64_t value) {
     buf[pos] = '\0';
 }
 
-#ifdef _WIN32
 void append_hex(char* buf, size_t cap, size_t& pos, uint64_t value, int min_digits) {
     static const char kHex[] = "0123456789ABCDEF";
     char digits[16];
@@ -426,10 +438,44 @@ void append_hex(char* buf, size_t cap, size_t& pos, uint64_t value, int min_digi
     while (n > 0 && pos + 1 < cap) buf[pos++] = digits[--n];
     buf[pos] = '\0';
 }
-#endif
 
-// Strictly async-signal-safe crash notice: no locks, no heap allocations, no stdio.
-void report_fatal_async_safe(const char* what) {
+// What the crash report knows of the code and the stacks (diag_describe_code).
+CodeMap g_code;
+
+void fatal_write(const char* line, size_t len) {
+#ifdef _WIN32
+    write_raw_fd(2, line, len);
+#else
+    write_raw_fd(STDERR_FILENO, line, len);
+#endif
+    const int fd = g_log_fd.load(std::memory_order_relaxed);
+    if (fd >= 0) write_raw_fd(fd, line, len);
+}
+
+// The game's routine whose recompiled code holds this host address; false outside of them.
+bool describe_code(uintptr_t pc, char* buf, size_t cap, size_t& pos) {
+    uintptr_t best = 0, last = 0;
+    const ModuleEntry* module = nullptr;
+    uint32_t addr = 0;
+    for (size_t m = 0; m < g_code.count; ++m) {
+        for (uint32_t i = 0; i < g_code.modules[m].count; ++i) {
+            const uintptr_t fn = reinterpret_cast<uintptr_t>(g_code.modules[m].funcs[i].fn);
+            last = std::max(last, fn);
+            if (fn <= pc && fn > best) best = fn, module = &g_code.modules[m], addr = g_code.modules[m].funcs[i].addr;
+        }
+    }
+    // Past the last routine comes the engine's own code; no routine is that long before the others.
+    if (!module || pc > last + 0x1000 || pc - best > 0x40000) return false;
+    append_cstr(buf, cap, pos, module->name);
+    append_cstr(buf, cap, pos, " ");
+    append_hex(buf, cap, pos, addr, 8);
+    append_cstr(buf, cap, pos, "+0x");
+    append_hex(buf, cap, pos, pc - best, 1);
+    return true;
+}
+
+// Crash notice: no locks, no heap allocations, no stdio. `pc`, `sp`: where it stopped, 0 when unknown.
+void report_fatal_async_safe(const char* what, uintptr_t pc = 0, uintptr_t sp = 0) {
     static volatile std::sig_atomic_t reporting = 0;
     if (reporting) return;
     reporting = 1;
@@ -441,32 +487,89 @@ void report_fatal_async_safe(const char* what) {
     append_cstr(line, sizeof line, pos, " at frame ");
     append_u64(line, sizeof line, pos, g_frame.load(std::memory_order_relaxed));
     append_cstr(line, sizeof line, pos, "; the game stopped\n");
-#ifdef _WIN32
-    write_raw_fd(2, line, pos);
-#else
-    write_raw_fd(STDERR_FILENO, line, pos);
-#endif
-    const int fd = g_log_fd.load(std::memory_order_relaxed);
-    if (fd >= 0) write_raw_fd(fd, line, pos);
+    fatal_write(line, pos);
+    if (pc) {
+        pos = 0;
+        append_cstr(line, sizeof line, pos, "[fatal]   in ");
+        if (!describe_code(pc, line, sizeof line, pos)) {
+            append_cstr(line, sizeof line, pos, "the engine or a library, host address 0x");
+            append_hex(line, sizeof line, pos, pc, 1);
+        }
+        append_cstr(line, sizeof line, pos, "\n");
+        fatal_write(line, pos);
+    }
+    // The game's routines whose return addresses are on the stack, the nearest first: who called,
+    // among a few left by earlier calls.
+    const uintptr_t top = g_code.stack_top ? g_code.stack_top(sp) : 0;
+    uintptr_t before = pc;
+    int shown = 0;
+    for (uintptr_t at = (sp + 7) & ~uintptr_t(7); sp && at + 8 <= top && at < sp + 0x8000 && shown < 16; at += 8) {
+        const uintptr_t word = *reinterpret_cast<const uintptr_t*>(at);
+        if (word == before) continue;
+        pos = 0;
+        append_cstr(line, sizeof line, pos, "[fatal]   on the stack: ");
+        if (!describe_code(word, line, sizeof line, pos)) continue;
+        append_cstr(line, sizeof line, pos, "\n");
+        fatal_write(line, pos);
+        before = word;
+        ++shown;
+    }
+}
+
+// The closing line of a crashed session, after its report: gives up rather than wait for a lock.
+void session_crashed() {
+    std::unique_lock lock(g_lock, std::defer_lock);
+    for (int i = 0; i < 50 && !lock.try_lock(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    if (lock.owns_lock()) session_end("crashed");
 }
 
 const char* signal_label(int sig) {
     switch (sig) {
         case SIGSEGV: return "invalid memory access (SIGSEGV)";
+#ifndef _WIN32
+        case SIGBUS: return "invalid memory access (SIGBUS)";
+#endif
         case SIGILL: return "illegal instruction (SIGILL)";
         case SIGFPE: return "arithmetic fault (SIGFPE)";
         default: return "abort (SIGABRT)";
     }
 }
 
-void fatal_signal(int sig) {
-    report_fatal_async_safe(signal_label(sig));
 #ifdef _WIN32
+void fatal_signal(int sig) {
+    char here = 0;
+    report_fatal_async_safe(signal_label(sig), 0, reinterpret_cast<uintptr_t>(&here));
+    session_crashed();
     std::_Exit(128 + sig);
-#else
-    _exit(128 + sig);
-#endif
 }
+#else
+void fatal_signal(int sig, siginfo_t*, void* context) {
+    uintptr_t pc = 0, sp = 0;
+#if defined(__linux__) && defined(__x86_64__)
+    const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
+    pc = uintptr_t(regs[REG_RIP]), sp = uintptr_t(regs[REG_RSP]);
+#elif defined(__linux__) && defined(__aarch64__)
+    const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext;
+    pc = uintptr_t(regs.pc), sp = uintptr_t(regs.sp);
+#else
+    (void)context;
+#endif
+    report_fatal_async_safe(signal_label(sig), pc, sp);
+    // The closing line is not async-signal-safe: were it to wait for a lock of this thread, the alarm ends the process.
+    std::signal(SIGALRM, SIG_DFL);
+    alarm(2);
+    session_crashed();
+    _exit(128 + sig);
+}
+
+void install_fatal_signal(int sig) {
+    struct sigaction sa{};
+    sa.sa_sigaction = fatal_signal;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = SA_SIGINFO | SA_RESETHAND;
+    sigaction(sig, &sa, nullptr);
+}
+#endif
 
 void termination_signal(int sig) {
     g_term_signal = sig;
@@ -488,14 +591,32 @@ void install_signal(int sig, void (*handler)(int), bool reset_on_hit) {
 
 #ifdef _WIN32
 LONG WINAPI fatal_exception(EXCEPTION_POINTERS* info) {
-    char what[96];
+    char what[160];
     size_t pos = 0;
     what[0] = '\0';
     append_cstr(what, sizeof what, pos, "exception ");
     append_hex(what, sizeof what, pos, info->ExceptionRecord->ExceptionCode, 8);
     append_cstr(what, sizeof what, pos, " at host address 0x");
     append_hex(what, sizeof what, pos, reinterpret_cast<uintptr_t>(info->ExceptionRecord->ExceptionAddress), 1);
+    if (info->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && info->ExceptionRecord->NumberParameters >= 2) {
+        const ULONG_PTR kind = info->ExceptionRecord->ExceptionInformation[0];
+        append_cstr(what, sizeof what, pos, kind == 0 ? " reading 0x" : kind == 1 ? " writing 0x" : " executing 0x");
+        append_hex(what, sizeof what, pos, info->ExceptionRecord->ExceptionInformation[1], 1);
+    }
+    const DWORD code = info->ExceptionRecord->ExceptionCode;
+    static std::atomic<DWORD> reporter{0};
+    DWORD nobody = 0;
+    if (!reporter.compare_exchange_strong(nobody, GetCurrentThreadId())) {
+        if (nobody == GetCurrentThreadId()) TerminateProcess(GetCurrentProcess(), code);  // the report itself failed
+        Sleep(INFINITE);  // another thread's report is being written
+    }
+#if defined(_M_X64) || defined(__x86_64__)
+    report_fatal_async_safe(what, info->ContextRecord->Rip, info->ContextRecord->Rsp);
+#else
     report_fatal_async_safe(what);
+#endif
+    session_crashed();
+    TerminateProcess(GetCurrentProcess(), code);  // the launcher reads why in the exit code
     return EXCEPTION_EXECUTE_HANDLER;
 }
 #endif
@@ -622,13 +743,27 @@ void diag_clear_termination() {
 }
 
 void diag_init(bool windowed) {
-    for (int sig : {SIGSEGV, SIGILL, SIGFPE, SIGABRT}) install_signal(sig, fatal_signal, true);
+#ifdef _WIN32
+    // The other faults are exceptions there: a signal handler of the C library would hide where they are.
+    install_signal(SIGABRT, fatal_signal, true);
+#else
+    for (int sig : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT}) install_fatal_signal(sig);
+#endif
     diag_install_termination_handlers();
 #ifdef _WIN32
     SetUnhandledExceptionFilter(fatal_exception);
 #endif
     if (windowed) watchdog().start();
 }
+
+void diag_describe_code(const CodeMap& code) { g_code = code; }
+
+#ifdef _WIN32
+void diag_fatal_exception(void* exception, void* context) {
+    EXCEPTION_POINTERS info{static_cast<EXCEPTION_RECORD*>(exception), static_cast<CONTEXT*>(context)};
+    fatal_exception(&info);
+}
+#endif
 
 void diag_shutdown() { watchdog().shutdown(); }
 

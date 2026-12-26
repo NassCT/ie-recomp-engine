@@ -52,6 +52,19 @@ void ntr_fiber_swap(void** save_sp, void* load_sp);
 // fiber_create, to ntr_fiber_main.
 void ntr_fiber_start();
 void ntr_fiber_main(ntr::Fiber* f);
+#ifdef _WIN32
+// The handler at the bottom of every fiber's stack. Windows calls the program's own
+// (SetUnhandledExceptionFilter) from the bottom of a thread's stack only: without this one, a
+// crash in the game's code closed the window and left no word in the log.
+int ntr_fiber_fault(EXCEPTION_RECORD* record, void*, CONTEXT* context, void*) {
+    // Not a crash: the compilers' C++ exceptions (nobody catches them: std::terminate reports), and unwinding.
+    const bool cxx = (record->ExceptionCode & 0xE0FFFFFF) == 0x20474343 || record->ExceptionCode == 0xE06D7363;
+    const bool fatal = (record->ExceptionCode & 0xC0000000) == 0xC0000000 && !(record->ExceptionCode & 0x20000000);
+    if (!cxx && fatal && !(record->ExceptionFlags & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND)))
+        ntr::diag_fatal_exception(record, context);
+    return ExceptionContinueSearch;
+}
+#endif
 }
 
 // Symbol spelling for the assembler: Mach-O prefixes C names with an underscore, and only
@@ -125,11 +138,16 @@ ntr_fiber_swap:
     .def ntr_fiber_start; .scl 2; .type 32; .endef
     .globl ntr_fiber_start
     .p2align 4
+    .seh_proc ntr_fiber_start
 ntr_fiber_start:
-    movq %rbx, %rcx
     subq $32, %rsp
+    .seh_stackalloc 32
+    .seh_endprologue
+    movq %rbx, %rcx
     callq ntr_fiber_main
     ud2
+    .seh_handler ntr_fiber_fault, @except
+    .seh_endproc
 )");
 #elif defined(__aarch64__)
 // AAPCS64 (Linux, Android, macOS). Saved frame of 176 bytes, keeping sp 16-byte aligned:
@@ -344,7 +362,10 @@ void* build_initial_frame(Fiber& fiber) {
     put(frame + kInitFiberSlot, self);
     put(frame + kInitLinkSlot, start);
 #else
-    uint8_t* return_slot = stack_end(fiber) - 8;
+    // 16 bytes of zeros at the very top: ntr_fiber_start's own return address, which a crash's
+    // exception dispatch reads (nothing there, past the stack, and it faulted in turn, for ever).
+    std::memset(stack_end(fiber) - 16, 0, 16);
+    uint8_t* return_slot = stack_end(fiber) - 16 - 8;
     uint8_t* frame = return_slot - kInitFrameSize;
     std::memset(frame, 0, kInitFrameSize);
 #ifdef _WIN32
@@ -415,6 +436,14 @@ void fiber_destroy(Fiber* f) {
 }
 
 Fiber* fiber_current() { return g_running; }
+
+uintptr_t fiber_stack_top(uintptr_t sp) {
+    const uintptr_t base = reinterpret_cast<uintptr_t>(g_stacks_base);
+    if (base == 0 || sp < base || sp >= base + kFiberCount * kSlotStride) return 0;
+    const uintptr_t slot = (sp - base) / kSlotStride;
+    if (!g_pool[slot].committed || sp < base + slot * kSlotStride + kGuardSize) return 0;
+    return base + (slot + 1) * kSlotStride;
+}
 
 int fiber_index(const Fiber* f) {
     if (f == nullptr) return -1;

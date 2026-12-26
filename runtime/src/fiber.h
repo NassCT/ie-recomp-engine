@@ -26,6 +26,7 @@ constexpr size_t kFiberStackSize = 1u << 20;  // 1 MiB, the size of every fiber 
 // with the very same build.
 int fiber_index(const Fiber* f);  // -1 for null, -2 for the main fiber
 Fiber* fiber_at(int index);       // inverse of fiber_index; null for a slot not in use
+uintptr_t fiber_stack_top(uintptr_t sp);  // end of the fiber stack holding sp, 0 outside of them (crash report)
 uintptr_t fiber_region();         // base address of the stacks (part of a savestate's identity)
 // Where the game's image starts in this run (0 where it is not looked up). A savestate names
 // code by its offset from there, and fiber_state moves the saved stacks' pointers into the
