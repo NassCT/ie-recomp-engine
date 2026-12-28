@@ -249,7 +249,7 @@ void station_install_hooks() {
 #endif
 }
 
-// Not an option of the player's yet: what the guest wears is lost with him, and a rewind can put him back in the save.
+// Still kept behind a test switch until reviewed and tested in game with players.
 bool station_guest_on() { return g.on && env_on("NTR_STATION_GUEST"); }
 
 std::vector<StationTraveller> station_guest_choices() {
@@ -310,19 +310,34 @@ std::vector<uint8_t> station_guest_without(const std::vector<uint8_t>& image) {
 }
 
 std::vector<uint8_t> station_guest_saved(const std::vector<uint8_t>& image) {
+    if (!g_guest.who.uid) return image;
     std::vector<uint8_t> out = image;
-    if (!g_guest.who.uid) return out;
     if (station::guest_leave(out, g_guest.clean, g_guest.who.uid, g_guest.tables)) {
+        if (station::guest_present(out, g_guest.who.uid, g_guest.tables)) {
+            NTR_LOG("[station] refused to write save: player %u is still present after leaving\n", g_guest.who.uid);
+            return {};
+        }
         g_guest.clean = out;
         g_guest.who.without = game::image_checksum(out);
         g_guest.who.with = image;
         const std::string text = station::guest_write(g_guest.who);
-        write_file(g_guest.path, text.data(), text.size());
-    } else if (game::image_health(image) == game::Health::Good) {
-        NTR_LOG("[station] player %u has left the club\n", g_guest.who.uid);
-        remove_file(g_guest.path);
-        g_guest.who.uid = 0;
+        if (!write_file(g_guest.path, text.data(), text.size()))
+            NTR_LOG("[station] could not update %s; save on disk is still without player %u\n", g_guest.path.c_str(), g_guest.who.uid);
+        return out;
     }
+    if (game::image_blank(image) || game::image_health(image) != game::Health::Good) {
+        NTR_LOG("[station] refused to write save: could not remove player %u from an unreadable save\n", g_guest.who.uid);
+        return {};
+    }
+    station::guest_clean_recent(out, g_guest.who.uid, g_guest.tables);
+    if (station::guest_present(out, g_guest.who.uid, g_guest.tables)) {
+        NTR_LOG("[station] refused to write save: player %u is still present\n", g_guest.who.uid);
+        return {};
+    }
+    NTR_LOG("[station] player %u has left the club\n", g_guest.who.uid);
+    remove_file(g_guest.path);
+    g_guest = {};
+    rewind_clear();  // older rewind frames still hold the guest in memory
     return out;
 }
 

@@ -1097,7 +1097,7 @@ struct Tween {
     Rounding rounding;  // of `list`, then of `sorted`
     uint64_t made = 0, rendered = 0, skipped = 0, partial = 0;  // partial: made with objects that came or went
     uint64_t paused = 0;     // not made: the machine is too slow for them (tween_paused)
-    bool slow = false;       // tween_paused: paused until the shown frames are cheap again
+    ExtraFramesGuard guard;  // tween_paused: pauses with backoff until the shown frames are cheap again
     unsigned slow_logs = 0;
 };
 Tween g_tween;
@@ -1127,20 +1127,23 @@ void tween_restart() {
 // of a frame's time the pacer keeps the game at speed by skipping pictures (light frames,
 // frame_pacer.h): an in-between frame then costs as much as a real one, is often never shown
 // (the next frame is light, at native size), and leaves fewer real pictures. Paused above 90 %
-// of a frame, as the pacer's overload, until the shown frames are under 60 % (no back and forth);
-// also on a light frame or in fast forward, whose 3D is native and shows no in-between frame.
+// of a frame, as the pacer's overload, with exponential backoff (10 s up to 300 s) until the
+// shown frames are under 60 % (no back and forth); also on a light frame or in fast forward,
+// whose 3D is native and shows no in-between frame.
 bool tween_paused() {
     Tween& tw = g_tween;
     const double load = host_frame_load();
-    const bool was = tw.slow;
-    tw.slow = extra_frames_paused(was, load);
-    if (tw.slow != was && tw.slow_logs < 10) {
+    const bool was = tw.guard.paused();
+    const bool slow = tw.guard.update(SDL_GetTicksNS(), load);
+    if (slow != was && tw.slow_logs < 10) {
         tw.slow_logs++;
-        NTR_LOG(tw.slow ? "[3d] frames in between paused: the shown frames take %.0f %% of a frame\n"
-                        : "[3d] frames in between resumed: the shown frames take %.0f %% of a frame\n",
-                load * 100);
+        if (slow)
+            NTR_LOG("[3d] frames in between paused for %llu s: the shown frames take %.0f %% of a frame\n",
+                    (unsigned long long)(tw.guard.rest_ns() / 1000000000ull), load * 100);
+        else
+            NTR_LOG("[3d] frames in between resumed: the shown frames take %.0f %% of a frame\n", load * 100);
     }
-    return tw.slow || host_light_frame() || host_fast_forward();
+    return slow || host_light_frame() || host_fast_forward();
 }
 
 // A 3D frame shown longer than this was a still picture: the next one is not on its way from it.
@@ -5185,6 +5188,7 @@ void gpu3d_set_interpolate(bool on) {
     if (on == g_tween_setting) return;
     NTR_LOG("[3d] frames in between (interpolate_3d): %s\n", on ? "on" : "off");
     g_tween_setting = on;
+    g_tween.guard.reset();
     tween_restart();  // resumes from the next 3D frame
     if (!on) release_tween_buffers();
 }
@@ -5440,7 +5444,7 @@ void gpu3d_init() {
     g_tex_cache_evictions = 0;
     tween_restart();
     g_tween.made = g_tween.rendered = g_tween.skipped = g_tween.partial = g_tween.paused = 0;
-    g_tween.slow = false;
+    g_tween.guard.reset();
     g_tween.slow_logs = 0;
     g_tween_shown = false;
     g_front_list.clear();
@@ -5565,6 +5569,18 @@ bool gpu3d_show_between(double offset) {
 }
 
 bool gpu3d_between_on() { return tween_enabled(); }
+
+void gpu3d_pause_between(uint64_t rest_ns) {
+    Tween& tw = g_tween;
+    tw.guard.pause(SDL_GetTicksNS(), rest_ns);
+    tw.span = 0;
+    tw.plan.usable = tw.next_plan.usable = false;
+    tw.drawn_at = -1;
+    tw.planner.forget();
+    g_tween_shown = false;
+}
+
+void gpu3d_forget_between_pause() { g_tween.guard.reset(); }
 
 double gpu3d_between_shown() { return g_tween_shown ? g_tween.drawn_at : 1; }
 

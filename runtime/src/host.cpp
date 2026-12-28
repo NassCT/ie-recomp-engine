@@ -549,7 +549,7 @@ struct Controls {
     bool ff_held = false, ff_latched = false;
     bool turbo_held = false, turbo_latched = false;
     bool hold_toggles = false;  // [accessibility] hold_toggles: fast forward and auto A switch on a press
-    int ff_speed = 4;  // game.fast_forward_speed
+    int ff_speed = 3;  // game.fast_forward_speed
     bool rewind_held = false;
     bool rewinding = false;      // stepped back this frame
     bool rewind_at_end = false;  // nothing left: told once until the key is released
@@ -2118,7 +2118,7 @@ void refused_save_tick() {
     if (!card_save_unwritten()) {
         if (next) toast(L("Your save is written now."), 4000000000ull);
         next = 0;
-    } else if (now >= next) {
+    } else if (now >= next && !card_save_guest_refused()) {
         toast(L("Your save could not be written: the disk may be full. Make room and keep the game open, it tries again by itself."),
               10000000000ull);
         next = now + 30000000000ull;
@@ -3469,14 +3469,18 @@ void smooth_off() {
     g_clock.smooth_on = false;
     gpu3d_set_between_step(1, 0, 0);
     present_at_once(false);
+    g_clock.pacer.reset_work();
     apply_vsync();
 }
 
 // The PC does not follow: one picture per frame again, for a while.
 void smooth_stop() {
+    const uint64_t rest = g_clock.smooth.rest_ns();
+    const bool pause_tween = g_clock.smooth.unlimited() || g_clock.smooth.load() > 0.9;
     NTR_LOG("[3d] more pictures than the game's: paused for %llu s (all the work takes %.0f %% of a frame)\n",
-            (unsigned long long)(g_clock.smooth.rest_ns() / 1000000000), g_clock.smooth.load() * 100);
+            (unsigned long long)(rest / 1000000000), g_clock.smooth.load() * 100);
     smooth_off();
+    if (pause_tween) gpu3d_pause_between(rest);
 }
 
 // Once a frame, before it is paced: goes to one picture per refresh, or back.
@@ -8660,6 +8664,7 @@ void display_changed() {
         SDL_SetWindowPosition(g_video.window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     }
     g_clock.smooth.forget();
+    gpu3d_forget_between_pause();
     apply_vsync();
 }
 
@@ -8682,6 +8687,7 @@ void settings_changed() {
         g_video.fullscreen_applied = fullscreen;
     }
     g_clock.smooth.forget();  // paused because the PC did not follow: a lighter setting may do
+    gpu3d_forget_between_pause();
     apply_vsync();
     const int scale = cfg.get_int("video", "window_scale", 1, 16);
     const bool layout_changed = g_video.layout != was || (g_video.second_window != was_second && !g_video.widescreen);
@@ -8730,6 +8736,7 @@ void switch_version(const std::string& game_code) {
         g_app.config_path = player_file(host_data_path(), ".ini");
         if (!load_settings()) config_write_default(g_app.config_path);
         set_language(g_app.config);
+        discord_refresh();
         migrate_keyboard();
         migrate_gamepad();
         migrate_right_hand();
@@ -10723,8 +10730,9 @@ bool host_light_frame() {
 
 double host_frame_load() {
     // At every refresh, SmoothClock judges by itself: the pictures in between go before anything else.
-    if (!g_app.throttle || runs_free() || g_clock.smooth_on || !g_clock.pacer.cycle_period()) return 0;
-    return std::max(0.0, g_clock.pacer.cycle_work_ns()) / double(g_clock.pacer.cycle_period());
+    if (!g_app.throttle || runs_free() || g_clock.smooth_on || !g_clock.pacer.cycle_period()) return -1;
+    const double work = g_clock.pacer.cycle_work_ns();
+    return work < 0 ? -1 : work / double(g_clock.pacer.cycle_period());
 }
 
 namespace {
@@ -11172,6 +11180,15 @@ void present_pictures(int top_scale, int top_margin, int bottom_scale, int botto
             const uint32_t *top = nullptr, *bottom = nullptr;
             gpu_between_pictures(top, bottom);
             g_clock.picture++;
+            const uint64_t prev = g_clock.picture - 1;
+            const uint32_t* const pics[2] = {top, bottom};
+            const int scales[2] = {top_scale, bottom_scale};
+            for (int i = 0; i < 2; i++) {
+                if ((!pics[i] || scales[i] <= 0) && prev && g_video.post_frame[i] == prev &&
+                    g_video.smaa_edges_frame[i] == prev && g_video.smaa_weights_frame[i] == prev) {
+                    g_video.smaa_edges_frame[i] = g_video.smaa_weights_frame[i] = g_video.post_frame[i] = g_clock.picture;
+                }
+            }
             upload_screens(top, top_scale, top_margin, bottom, bottom_scale, bottom_margin, true);
             g_clock.between++;
         } else if (clock.unlimited()) {  // the same again: the next DS frame may move something

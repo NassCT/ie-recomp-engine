@@ -5,6 +5,7 @@
 // Usage:
 //   ie1_discord_test                -> runs offline unit checks (overlay, place, match, charset)
 //   ie1_discord_test --ipc <dir>    -> also runs live mock Discord IPC socket handshake & SET_ACTIVITY
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cstdarg>
@@ -35,6 +36,7 @@ std::mutex g_presence_mu;
 std::vector<std::string> g_ach_presence;
 std::mutex g_log_mu;
 std::vector<std::string> g_logs;
+std::atomic<bool> g_use_fr{false};
 int g_failures = 0;
 
 void expect(bool ok, const char* what) {
@@ -114,7 +116,14 @@ int overlay_at(uint32_t addr) {
     return it == g_overlays.end() ? -1 : it->second;
 }
 
-const char* L(const char* en) { return en; }
+const char* L(const char* en) {
+    if (g_use_fr.load(std::memory_order_acquire)) {
+        if (std::strcmp(en, "Story finished") == 0) return "Histoire terminée";
+        if (std::strcmp(en, "In a match") == 0) return "En match";
+        if (std::strcmp(en, "Title screen") == 0) return "Écran titre";
+    }
+    return en;
+}
 
 const GameVersion& game_version() {
     static const GameVersion kTestVersion = {
@@ -312,6 +321,12 @@ static void run_ipc_test(const char* ipc_dir) {
     // Wait >4.1s so the throttled SET_ACTIVITY for the live match flushes over the Unix socket.
     std::this_thread::sleep_for(std::chrono::milliseconds(4300));
 
+    // Switch language to French and trigger discord_refresh() -> next SET_ACTIVITY must be translated.
+    g_use_fr.store(true, std::memory_order_release);
+    ntr::discord_refresh();
+    std::this_thread::sleep_for(std::chrono::milliseconds(4300));
+    g_use_fr.store(false, std::memory_order_release);
+
     // Verify RecompAchievements presence summaries captured all transitions.
     {
         std::lock_guard lock(g_presence_mu);
@@ -352,10 +367,40 @@ static void run_ipc_test(const char* ipc_dir) {
     }
 }
 
+static void run_refused_test(const char* ipc_dir) {
+    clear_ram();
+    g_use_fr.store(false, std::memory_order_release);
+    set_env_var("XDG_RUNTIME_DIR", ipc_dir);
+    set_env_var("NTR_DISCORD_APP_ID", nullptr);
+
+    ntr::discord_init();
+    g_overlays[NTR_PRESENCE_AREA] = 3;
+    ntr::discord_overlay_loaded();
+    // Compiled with short backoff (100ms, 200ms, 400ms cap) by test_ie1_discord.py.
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    ntr::discord_shutdown();
+
+    bool saw_retrying = false;
+    {
+        std::lock_guard lock(g_log_mu);
+        for (const std::string& line : g_logs) {
+            if (line.find("handshake refused, retrying in") != std::string::npos) saw_retrying = true;
+            const std::string low = to_lower_ascii(line);
+            expect(low.find("missing") == std::string::npos, "refused log free of 'missing'");
+            expect(low.find("not found") == std::string::npos, "refused log free of 'not found'");
+            expect(low.find("error") == std::string::npos, "refused log free of 'error'");
+            expect(low.find("failed") == std::string::npos, "refused log free of 'failed'");
+        }
+    }
+    expect(saw_retrying, "handshake refusal logs retrying message");
+}
+
 int main(int argc, char** argv) {
     run_unit_tests();
     if (argc >= 3 && std::strcmp(argv[1], "--ipc") == 0) {
         run_ipc_test(argv[2]);
+    } else if (argc >= 3 && std::strcmp(argv[1], "--refused") == 0) {
+        run_refused_test(argv[2]);
     }
     if (g_failures > 0) {
         std::fprintf(stderr, "ie1_discord_test: %d failure(s)\n", g_failures);

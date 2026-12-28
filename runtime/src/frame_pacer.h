@@ -138,6 +138,65 @@ inline VsyncPlan plan_vsync(VsyncMode mode, double refresh_hz, int present_div, 
 // under 60 %, so that pausing them, which lowers the load, does not turn them back on at once.
 inline bool extra_frames_paused(bool paused, double load) { return paused ? load >= 0.6 : load > 0.9; }
 
+// Adds exponential backoff (matching SmoothClock: 10 s doubling up to 300 s, reset after 60 s
+// running cleanly) on top of extra_frames_paused(), so a machine whose base frame load sits just
+// under 60 % does not pause and resume in-between frames every second.
+class ExtraFramesGuard {
+public:
+    static constexpr uint64_t kSecondNs = 1000000000ull;
+    static constexpr uint64_t kFirstRestNs = 10 * kSecondNs;
+    static constexpr uint64_t kLongestRestNs = 300 * kSecondNs;
+    static constexpr uint64_t kStableNs = 60 * kSecondNs;
+
+    bool paused() const { return paused_; }
+    uint64_t rest_ns() const { return rest_ns_; }
+
+    void reset() {
+        paused_ = false;
+        rest_ns_ = 0;
+        resume_at_ = 0;
+        running_since_ = 0;
+    }
+
+    void pause(uint64_t now, uint64_t min_rest_ns = 0) {
+        const uint64_t clamped_min = std::min(min_rest_ns, kLongestRestNs);
+        if (!paused_) {
+            rest_ns_ = rest_ns_ ? std::min(rest_ns_ * 2, kLongestRestNs) : kFirstRestNs;
+            if (clamped_min > rest_ns_) rest_ns_ = clamped_min;
+            resume_at_ = now + rest_ns_;
+            paused_ = true;
+            running_since_ = 0;
+        } else if (clamped_min > 0 && now + clamped_min > resume_at_) {
+            resume_at_ = now + clamped_min;
+            if (clamped_min > rest_ns_) rest_ns_ = clamped_min;
+        }
+    }
+
+    // `load < 0`: unmeasured or managed by SmoothClock; keep the current state untouched.
+    bool update(uint64_t now, double load) {
+        if (load < 0) return paused_;
+        if (!paused_) {
+            if (extra_frames_paused(false, load)) {
+                pause(now);
+                return true;
+            }
+            if (!running_since_) running_since_ = now;
+            else if (now - running_since_ >= kStableNs) rest_ns_ = 0;
+            return false;
+        }
+        if (now < resume_at_ || extra_frames_paused(true, load)) return true;
+        paused_ = false;
+        running_since_ = now;
+        return false;
+    }
+
+private:
+    bool paused_ = false;
+    uint64_t rest_ns_ = 0;
+    uint64_t resume_at_ = 0;
+    uint64_t running_since_ = 0;
+};
+
 class FramePacer {
 public:
     // `period_ns`: one emulated frame; `locked`: hardware vsync itself waits `interval` refreshes
@@ -165,6 +224,9 @@ public:
         last_capped_ = false;
         unsynced_ = 0;
     }
+
+    // Clears the averaged work estimates (e.g. when returning from SmoothClock to FramePacer).
+    void reset_work() { shown_work_ = light_work_ = -1; }
 
     struct Step {
         uint64_t sleep_ns = 0;      // wait this long before the next frame

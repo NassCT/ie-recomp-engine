@@ -85,6 +85,7 @@ std::atomic<uint64_t> g_backup_writes{0};  // complete writes of the save file (
 std::atomic<uint64_t> g_complete_saves{0};
 std::atomic<uint64_t> g_failed_writes{0};  // card_saves_failed
 std::atomic<bool> g_unwritten{false};  // card_save_unwritten
+std::atomic<bool> g_guest_refused{false};  // card_save_guest_refused: latest save refused before disk
 bool g_save_lost = false;  // card_save_lost
 bool g_memory_only = false;  // card_keep_in_memory
 std::atomic<bool> g_native_seen{false};  // a hooked save routine ran this session
@@ -177,6 +178,7 @@ struct SaveWriter {
     // The save the disk refused (full, unplugged...), kept to be written again (retry).
     std::vector<uint8_t> refused;
     std::optional<SaveCommit> refused_commit;
+    uint64_t cancel_gen = 0;  // bumped when a newer save is refused before reaching disk
     bool has_pending = false;
     bool writing = false;
     bool started = false;
@@ -189,6 +191,7 @@ struct SaveWriter {
             data.swap(pending);
             const fs::path to = file;
             const std::optional<SaveCommit> done = commit;
+            const uint64_t my_cancel = cancel_gen;
             commit.reset();
             has_pending = false;
             writing = true;
@@ -198,19 +201,24 @@ struct SaveWriter {
                 g_complete_saves.fetch_add(1, std::memory_order_release);
             }
             if (!written) g_failed_writes.fetch_add(1, std::memory_order_release);
-            g_unwritten.store(!written, std::memory_order_release);
             if (written && done && !g_vault) {
                 const std::string error = save_store_commit(to, data, *done, save_history_keep());
                 if (!error.empty()) NTR_LOG("[save] history: %s\n", error.c_str());
             }
             guard.lock();
-            if (written) {
-                refused.clear();
-                refused_commit.reset();
-            } else {
-                refused = std::move(data);
-                refused_commit = done;
-                if (has_pending && !commit) commit = done;  // the newer data completes the same save
+            if (my_cancel == cancel_gen) {
+                if (written) {
+                    g_unwritten.store(false, std::memory_order_release);
+                    g_guest_refused.store(false, std::memory_order_release);
+                    refused.clear();
+                    refused_commit.reset();
+                } else {
+                    g_guest_refused.store(false, std::memory_order_release);
+                    g_unwritten.store(true, std::memory_order_release);
+                    refused = std::move(data);
+                    refused_commit = done;
+                    if (has_pending && !commit) commit = done;  // the newer data completes the same save
+                }
             }
             writing = false;
             changed.notify_all();
@@ -231,10 +239,24 @@ struct SaveWriter {
         changed.notify_all();
     }
 
+    // A newer save was refused before reaching disk: drop any older queued or disk-refused save so
+    // a retry cannot run, and an in-flight older write cannot clear g_unwritten or overwrite refused.
+    void cancel_pending() {
+        std::lock_guard guard(lock);
+        cancel_gen++;
+        pending.clear();
+        commit.reset();
+        refused.clear();
+        refused_commit.reset();
+        has_pending = false;
+        g_guest_refused.store(true, std::memory_order_release);
+        g_unwritten.store(true, std::memory_order_release);
+    }
+
     // The refused save once more, unless a newer one is on its way.
     void retry() {
         std::lock_guard guard(lock);
-        if (has_pending || writing || refused.empty()) return;
+        if (has_pending || writing || refused.empty() || g_guest_refused.load(std::memory_order_acquire)) return;
         pending = std::move(refused);
         refused.clear();
         commit = refused_commit;
@@ -506,6 +528,8 @@ uint64_t card_saves_failed() { return g_failed_writes.load(std::memory_order_acq
 
 bool card_save_unwritten() { return g_unwritten.load(std::memory_order_acquire); }
 
+bool card_save_guest_refused() { return g_guest_refused.load(std::memory_order_acquire); }
+
 bool card_save_lost() { return g_save_lost; }
 
 std::string card_save_path() { return g_backup_file.empty() ? std::string() : utf8_string(g_backup_file); }
@@ -513,7 +537,7 @@ std::string card_save_path() { return g_backup_file.empty() ? std::string() : ut
 void card_retry_save() {
     using Clock = std::chrono::steady_clock;
     static Clock::time_point last;
-    if (!card_save_unwritten()) return;
+    if (!card_save_unwritten() || card_save_guest_refused()) return;
     const Clock::time_point now = Clock::now();
     if (now - last < std::chrono::seconds(5)) return;
     last = now;
@@ -544,7 +568,14 @@ void card_frame() {
         g_commit.reset();
         return;
     }
-    save_writer().submit(g_backup_file, station_guest_saved(g_backup), g_commit);  // the train's guest stays in memory
+    const std::vector<uint8_t> to_write = station_guest_saved(g_backup);  // the train's guest stays in memory
+    if (to_write.empty()) {
+        g_failed_writes.fetch_add(1, std::memory_order_release);
+        save_writer().cancel_pending();
+        g_commit.reset();
+        return;
+    }
+    save_writer().submit(g_backup_file, to_write, g_commit);
     g_commit.reset();
 }
 
@@ -555,6 +586,10 @@ void card_flush() {
     card_frame();
     save_writer().wait();
     if (!card_save_unwritten()) return;
+    if (card_save_guest_refused()) {
+        NTR_LOG("[save] closed without the last save: the guest could not be removed safely\n");
+        return;
+    }
     save_writer().retry();  // the last chance of a save the disk refused
     save_writer().wait();
     if (card_save_unwritten()) NTR_LOG("[save] closed without the last save: the disk refused it\n");

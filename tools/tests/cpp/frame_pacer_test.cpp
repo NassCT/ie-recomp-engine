@@ -674,6 +674,73 @@ int main() {
         report("R-28 SDL_GPU 120 Hz fast forward 4x", rf);
         expect(near(rf.fps, 240.0, 0.004), "R-28 fast forward 4x: 240 fps");
     }
+    // ExtraFramesGuard: backoff prevents pause/resume oscillation on borderline ~58 % base load.
+    {
+        ntr::ExtraFramesGuard g;
+        constexpr uint64_t kSec = ntr::ExtraFramesGuard::kSecondNs;
+        expect(!g.update(0, 0.85), "guard: does not pause at 85 %");
+        expect(!g.update(1 * kSec, -1.0), "guard: load < 0 keeps running state");
+        expect(g.update(2 * kSec, 0.95), "guard: pauses above 90 %");
+        expect(g.rest_ns() == 10 * kSec, "guard: first rest is 10 s");
+        expect(g.update(5 * kSec, 0.50), "guard: stays paused during 10 s rest even at 50 %");
+        expect(g.update(8 * kSec, -1.0), "guard: load < 0 keeps paused state");
+        expect(g.update(12 * kSec, 0.65), "guard: stays paused after rest while load >= 60 %");
+        expect(!g.update(12 * kSec, 0.58), "guard: resumes after rest once load < 60 %");
+        // Second pause before 60 s stable doubles rest to 20 s.
+        expect(g.update(13 * kSec, 0.92), "guard: pauses again on overload");
+        expect(g.rest_ns() == 20 * kSec, "guard: second rest doubles to 20 s");
+        expect(g.update(32 * kSec, 0.50), "guard: stays paused until 20 s elapses");
+        expect(!g.update(33 * kSec, 0.50), "guard: resumes after 20 s rest");
+        // Running cleanly for 60 s resets backoff.
+        expect(!g.update(93 * kSec, 0.50), "guard: runs cleanly past stable window");
+        expect(g.rest_ns() == 0, "guard: backoff resets after 60 s clean");
+        // Cap at 300 s.
+        uint64_t t = 100 * kSec;
+        for (int i = 0; i < 8; i++) {
+            g.pause(t);
+            t += g.rest_ns();
+            expect(!g.update(t, 0.50), "guard: resumes after capped rest");
+        }
+        expect(g.rest_ns() == 300 * kSec, "guard: rest capped at 300 s");
+        // pause(now, min_rest_ns) honors SmoothClock's rest and reset() clears immediately.
+        g.reset();
+        expect(!g.paused() && g.rest_ns() == 0, "guard: reset clears pause and backoff");
+        g.pause(200 * kSec, 40 * kSec);
+        expect(g.paused() && g.rest_ns() == 40 * kSec, "guard: honors min_rest_ns");
+        expect(g.update(239 * kSec, 0.10), "guard: stays paused for min_rest_ns");
+        expect(!g.update(240 * kSec, 0.10), "guard: resumes after min_rest_ns");
+        g.pause(245 * kSec, 10 * kSec);
+        expect(g.rest_ns() == 80 * kSec, "guard: subsequent pause doubles past prior 40 s");
+        g.pause(246 * kSec, 120 * kSec);
+        expect(g.rest_ns() == 120 * kSec, "guard: extends active pause if min_rest_ns is longer");
+        g.reset();
+        expect(!g.paused(), "guard: reset clears forced pause");
+        // Simulate Mac M1 borderline scene over 120 s (base 58 %, active 130 %): at most 4 pauses (10, 20, 40, 80 s).
+        const uint64_t frame_ns = ntr::kDsFrameNs;
+        double ema = 0.58;
+        int transitions = 0;
+        bool prev = false;
+        g.pause(0, 10 * kSec);  // handoff from smooth_stop()
+        prev = g.paused();
+        for (uint64_t f = 1; f <= 7200; f++) {
+            const double sample = g.paused() ? 0.58 : 1.30;
+            ema += (sample - ema) * FramePacer::kWorkSmoothing;
+            const bool now_paused = g.update(f * frame_ns, ema);
+            if (now_paused != prev) transitions++;
+            prev = now_paused;
+        }
+        expect(transitions <= 8, "guard: borderline 58%/130% scene does not oscillate over 120 s");
+    }
+    // FramePacer::reset_work() clears stale work averages when returning from SmoothClock.
+    {
+        FramePacer p;
+        p.configure(ntr::kDsFrameNs, true);
+        p.restart(1000000);
+        p.next(16000000, false, 1, 0);
+        expect(p.cycle_work_ns() > 0, "reset_work: work recorded before reset");
+        p.reset_work();
+        expect(p.cycle_work_ns() < 0, "reset_work: clears averaged work to unmeasured");
+    }
     if (g_failures == 0) std::printf("ok\n");
     return g_failures ? 1 : 0;
 }

@@ -49,6 +49,12 @@ Joined guest_join(Bytes& image, const Guest& guest, const PlayerTables& tables);
 // `before`: the last save without him, for whom he had replaced. False when he is not there (the player let him go):
 // nothing is changed.
 bool guest_leave(Bytes& image, const Bytes& before, uint16_t uid, const PlayerTables& tables);
+// Whether the guest (or his other form) still appears anywhere in the save image (players, away slots, team lists,
+// captain, faces, walkers, summary faces, or recent-players list).
+bool guest_present(const Bytes& image, uint16_t uid, const PlayerTables& tables);
+// Removes the guest (or his other form) from the recent-players history list if present and updates checksums.
+// Returns true if the image was modified.
+bool guest_clean_recent(Bytes& image, uint16_t uid, const PlayerTables& tables);
 int unit_of(const PlayerTables& tables, uint16_t uid);
 
 }  // namespace ntr::station

@@ -160,6 +160,8 @@ void gpu3d_set_between_step(double step, double offset, double next_offset);
 // False when that is the game's own frame (already there, another scene, nothing to move).
 bool gpu3d_show_between(double offset);
 bool gpu3d_between_on();       // the pictures in between are wanted, and the 3D is above native size
+void gpu3d_pause_between(uint64_t rest_ns);  // pause in-between frames for at least rest_ns
+void gpu3d_forget_between_pause();           // clear overload pause and backoff (settings/display changed)
 double gpu3d_between_shown();  // how far on the way the picture shown is (1: the game's own frame)
 // Puts the enlarged pictures together again after gpu3d_show_between, within host_present: null for a
 // screen that shows no 3D (unchanged).
@@ -695,6 +697,7 @@ void discord_save_changed(const SaveSummary& save);  // at boot and after every 
 void discord_overlay_loaded();                    // the player's activity may have changed
 void discord_frame(uint64_t frame);               // every frame: the location may have changed
 void discord_paused(bool paused);                 // pause and pause menu; calls nest
+void discord_refresh();                           // re-send activity (e.g. after a language change)
 void discord_shutdown();                          // at exit: signals and joins the IPC thread
 // The goals of the match in progress (the game's team, then the rival); false outside a match or in
 // a game without them. `real`: the counts the game decides the result with, which change as the shot
@@ -891,6 +894,7 @@ uint64_t card_saves_complete();
 uint64_t card_saves_failed();  // writes of the save file the disk refused
 // The last save is not in the file: the disk refused it. It is tried again every few seconds.
 bool card_save_unwritten();
+bool card_save_guest_refused();  // refused before disk by the station guest safety check (retrying will not help)
 void card_retry_save();  // tries it again now if five seconds have passed: card_frame, and the pause menu
 std::string card_save_path();
 // Online with the server holding the game (online_session.cpp): the game's saves stay in memory,

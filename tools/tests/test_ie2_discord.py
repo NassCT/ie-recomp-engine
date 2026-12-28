@@ -105,14 +105,12 @@ class Ie2DiscordTest(unittest.TestCase):
         details = [a.get("details", "") for a in self.discord.activities]
         self.assertTrue(any(d.endswith(" · Tokyo · Chambre de Mark") for d in details), details)
 
-    def test_logo_badge_and_invite(self):
+    def test_logo_badge_and_no_fake_invite(self):
         last = self.discord.activities[-1]
         self.assertTrue(last["assets"]["large_image"].endswith("/logo.png"))
         self.assertTrue(last["assets"]["small_image"].endswith("/ie2firestorm.png"))
-        self.assertEqual(last["party"]["size"], [1, 4])
-        # "Invite to play": a join secret, and so no custom buttons (Discord refuses both).
-        self.assertTrue(last["secrets"]["join"].startswith("ier-"))
-        self.assertEqual(last["party"]["id"], last["secrets"]["join"] + "-party")
+        self.assertNotIn("party", last)
+        self.assertNotIn("secrets", last)
         self.assertNotIn("buttons", last)
 
 

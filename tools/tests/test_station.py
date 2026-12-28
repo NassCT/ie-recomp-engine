@@ -51,5 +51,57 @@ class StationTest(unittest.TestCase):
         self.assertLess(apply.index("station_put_agent();"), apply.index("game_files_commit();"))
 
 
+    @unittest.skipUnless(_compiler(), "no C++ compiler")
+    def test_guest_unit_suite(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            stub_inc = Path(tmp) / "stub"
+            (stub_inc / "SDL3").mkdir(parents=True)
+            (stub_inc / "SDL3" / "SDL_stdinc.h").write_text(
+                "#pragma once\n#include <cstdint>\n#include <cstdlib>\n#define SDL_getenv std::getenv\n",
+                encoding="utf-8",
+            )
+            exe = Path(tmp) / ("station_guest.exe" if os.name == "nt" else "station_guest")
+            game = ROOT / "runtime" / "game"
+            cmd = [_compiler(), "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror",
+                   "-I", str(stub_inc), "-I", str(ROOT / "runtime" / "include"), "-I", str(SRC),
+                   str(ROOT / "tools" / "tests" / "cpp" / "station_guest_test.cpp"),
+                   str(SRC / "station_guest.cpp"), str(SRC / "station.cpp"), str(SRC / "station_script.cpp"),
+                   str(SRC / "ie1_sprite_sheet.cpp"), str(SRC / "json.cpp"),
+                   str(game / "save_file.cpp"), str(game / "layout.cpp"), "-o", str(exe)]
+            build = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertEqual(run.stdout.strip(), "ok")
+
+    def test_guest_remains_gated(self) -> None:
+        station = (SRC / "station.cpp").read_text(encoding="utf-8")
+        self.assertIn('bool station_guest_on() { return g.on && env_on("NTR_STATION_GUEST"); }', station)
+        config = (SRC / "config.cpp").read_text(encoding="utf-8")
+        self.assertNotIn("station_guest = true", config)
+
+    def test_card_refuses_empty_guest_save(self) -> None:
+        card = (SRC / "arm7_card.cpp").read_text(encoding="utf-8")
+        frame = card[card.index("void card_frame()"):card.index("void card_flush()")]
+        self.assertIn("station_guest_saved(g_backup)", frame)
+        self.assertIn("if (to_write.empty())", frame)
+        self.assertLess(frame.index("if (to_write.empty())"), frame.index("save_writer().submit("))
+        self.assertIn("save_writer().cancel_pending();", frame)
+        retry = card[card.index("void card_retry_save()"):card.index("void card_frame()")]
+        self.assertIn("card_save_guest_refused()", retry)
+        flush = card[card.index("void card_flush()"):card.index("}  // namespace ntr")]
+        self.assertIn("card_save_guest_refused()", flush)
+        self.assertLess(flush.index("if (card_save_guest_refused())"), flush.index("save_writer().retry();"))
+        writer = card[card.index("struct SaveWriter"):card.index("SaveWriter& save_writer()")]
+        self.assertIn("cancel_gen", writer)
+        self.assertIn("if (my_cancel == cancel_gen)", writer)
+        self.assertIn("g_guest_refused.store(false", writer)
+        self.assertIn("g_guest_refused.store(true", writer)
+        self.assertIn("g_guest_refused.load(", writer)
+        host = (SRC / "host.cpp").read_text(encoding="utf-8")
+        tick = host[host.index("void refused_save_tick()"):host.index("void finish_overlay_drag()")]
+        self.assertIn("!card_save_guest_refused()", tick)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -61,11 +61,19 @@ namespace {
 // icon is the fallback picture. Empty disables the presence; NTR_DISCORD_APP_ID overrides it.
 constexpr const char* kAppId = NTR_DISCORD_APP;
 
+#ifndef NTR_DISCORD_REFUSED_RETRY_MIN_NS
+#define NTR_DISCORD_REFUSED_RETRY_MIN_NS 10'000'000'000LL
+#endif
+#ifndef NTR_DISCORD_REFUSED_RETRY_MAX_NS
+#define NTR_DISCORD_REFUSED_RETRY_MAX_NS 300'000'000'000LL
+#endif
+
 constexpr int64_t kRetryNs = 20'000'000'000;     // wait before reconnecting to a closed Discord
+constexpr int64_t kRefusedRetryMinNs = NTR_DISCORD_REFUSED_RETRY_MIN_NS;  // initial backoff after handshake kClose
+constexpr int64_t kRefusedRetryMaxNs = NTR_DISCORD_REFUSED_RETRY_MAX_NS;  // max backoff after handshake kClose
 constexpr int64_t kSendGapNs = 4'000'000'000;    // minimum spacing of SET_ACTIVITY commands
 constexpr int64_t kReadyWaitNs = 3'000'000'000;  // how long to wait for READY after the handshake
 constexpr uint32_t kMaxMessage = 64 * 1024;
-constexpr int kPartyMax = 4;  // party size shown ("1 of 4"), matching the launcher
 
 enum Op : uint32_t { kHandshake = 0, kFrame = 1, kClose = 2, kPing = 3, kPong = 4 };
 
@@ -223,7 +231,6 @@ enum class Activity { Unknown, Story, Match, Title, Movie };
 
 // The presence the game wants shown; the client thread sends it when it changes.
 struct Wanted {
-    bool enabled = false;
     bool have_save = false;
     SaveSummary save;
     int paused = 0;  // nesting depth (the pause menu opens over a pause)
@@ -391,8 +398,10 @@ std::string format(const char* fmt, Args... args) {
 
 // Appends " · <extra>" when the result still fits in a field.
 void append_part(std::string& field, const std::string& extra) {
-    if (extra.empty() || field.size() + extra.size() + 6 >= kFieldMax + 1) return;
-    field += " · ";
+    static constexpr char kSep[] = " · ";
+    static constexpr size_t kSepLen = sizeof(kSep) - 1;
+    if (extra.empty() || field.size() + kSepLen > kFieldMax || extra.size() > kFieldMax - field.size() - kSepLen) return;
+    field += kSep;
     field += extra;
 }
 
@@ -435,8 +444,6 @@ public:
         constexpr uint64_t kNothingSent = ~0ull;
         uint64_t sent_version = kNothingSent;
         uint64_t seen_version = kNothingSent;
-        bool active = false;
-        bool first = true;
         int64_t next_attempt = 0;
         int64_t last_sent = now_ns() - kSendGapNs;
         for (;;) {
@@ -445,46 +452,33 @@ public:
             {
                 std::unique_lock lock(shared_.mutex);
                 if (shared_.stop) break;
-                if (!first) {
-                    if (!active || refused_) {
-                        shared_.wake.wait(lock, [&] { return shared_.stop || shared_.version != seen_version; });
-                    } else if (!channel_.is_open()) {
-                        const int64_t wait_ns = next_attempt - now_ns();
-                        if (wait_ns > 0) {
-                            shared_.wake.wait_for(lock, std::chrono::nanoseconds(wait_ns),
-                                                  [&] { return shared_.stop || !shared_.wanted.enabled; });
-                        }
-                    } else {
-                        int64_t wait_ns = std::chrono::nanoseconds(std::chrono::seconds(1)).count();
-                        if (seen_version != sent_version) {
-                            wait_ns = std::min(wait_ns, std::max<int64_t>(0, last_sent + kSendGapNs - now_ns()));
-                        }
-                        if (wait_ns > 0) {
-                            shared_.wake.wait_for(lock, std::chrono::nanoseconds(wait_ns),
-                                                  [&] { return shared_.stop || shared_.version != seen_version; });
-                        }
+                if (!channel_.is_open()) {
+                    const int64_t wait_ns = next_attempt - now_ns();
+                    if (wait_ns > 0) {
+                        shared_.wake.wait_for(lock, std::chrono::nanoseconds(wait_ns), [&] { return shared_.stop; });
+                    }
+                } else {
+                    int64_t wait_ns = std::chrono::nanoseconds(std::chrono::seconds(1)).count();
+                    if (seen_version != sent_version) {
+                        wait_ns = std::min(wait_ns, std::max<int64_t>(0, last_sent + kSendGapNs - now_ns()));
+                    }
+                    if (wait_ns > 0) {
+                        shared_.wake.wait_for(lock, std::chrono::nanoseconds(wait_ns),
+                                              [&] { return shared_.stop || shared_.version != seen_version; });
                     }
                 }
                 if (shared_.stop) break;
-                first = false;
                 wanted = shared_.wanted;
                 version = seen_version = shared_.version;
             }
-            if (!wanted.enabled) {
-                if (channel_.is_open()) {
-                    NTR_LOG("[discord] turned off\n");
-                    channel_.close();
-                }
-                active = false;
-                continue;
-            }
-            if (!active) next_attempt = 0;  // just enabled: try to connect right away
-            active = true;
             const int64_t now = now_ns();
             if (!channel_.is_open()) {
-                if (refused_ || now < next_attempt) continue;
-                next_attempt = now + kRetryNs;
-                if (!connect()) continue;
+                if (now < next_attempt) continue;
+                int64_t retry_ns = kRetryNs;
+                if (!connect(retry_ns)) {
+                    next_attempt = now_ns() + retry_ns;
+                    continue;
+                }
                 sent_version = kNothingSent;
             }
             if (stop_requested()) break;
@@ -565,7 +559,7 @@ private:
     }
 
     // Opens the channel and performs the handshake. Silent when Discord is not running.
-    bool connect() {
+    bool connect(int64_t& retry_ns) {
         if (stop_requested() || !channel_.open(shared_.ipc_roots)) return false;
         Json handshake = Json::object();
         handshake.set("v", 1);
@@ -589,14 +583,18 @@ private:
             Json payload;
             if (broken || !receive(op, payload)) break;
             if (op == kFrame && payload.get("evt").as_string() == "READY") {
+                refused_backoff_ns_ = kRefusedRetryMinNs;
                 NTR_LOG("[discord] connected\n");
                 return true;
             }
             if (op == kClose) {
-                // Typically an invalid application id: retrying cannot help.
-                NTR_LOG("[discord] handshake refused, off until the game restarts: %s\n",
+                retry_ns = refused_backoff_ns_;
+                const long long wait_s = (long long)((retry_ns + 999'999'999LL) / 1'000'000'000LL);
+                NTR_LOG("[discord] handshake refused, retrying in %lld s: %s\n", wait_s,
                         payload.get("message").as_string().c_str());
-                refused_ = true;
+                refused_backoff_ns_ = refused_backoff_ns_ > kRefusedRetryMaxNs / 2
+                                          ? kRefusedRetryMaxNs
+                                          : refused_backoff_ns_ * 2;
                 break;
             }
         }
@@ -653,23 +651,6 @@ private:
         }
         if (has_logo || has_badge) activity.set("assets", assets);
 
-        // A one-player party ("1 of 4") and a join secret: the player can "Invite to play" from a
-        // chat, and a friend's "Join" opens their launcher (registered by the launcher's
-        // discord.rs). No custom buttons: Discord refuses them next to a join secret.
-        if (has_logo) {
-            const std::string secret = "ier-" + std::to_string(shared_.started);
-            Json size = Json::array();
-            size.push(1.0);
-            size.push(double(kPartyMax));
-            Json party = Json::object();
-            party.set("id", secret + "-party");
-            party.set("size", size);
-            activity.set("party", party);
-            Json secrets = Json::object();
-            secrets.set("join", secret);
-            activity.set("secrets", secrets);
-        }
-
         Json timestamps = Json::object();
         timestamps.set("start", double(shared_.started));
         activity.set("timestamps", timestamps);
@@ -691,7 +672,7 @@ private:
     Shared& shared_;
     IpcChannel channel_;
     uint64_t nonce_ = 0;
-    bool refused_ = false;  // the handshake was rejected: stay off
+    int64_t refused_backoff_ns_ = kRefusedRetryMinNs;  // backoff delay after handshake kClose
 };
 
 // Concise English status line for Recomp Achievements rich presence (independent of UI
@@ -727,7 +708,6 @@ struct DiscordRuntime {
         auto state = std::make_shared<Shared>();
         state->app_id = app_id;
         state->started = int64_t(std::time(nullptr));
-        state->wanted.enabled = true;
         state->ipc_roots = std::move(ipc_roots);
         shared = state;
         worker = std::thread([state] { PresenceClient(*state).run(); });
@@ -875,6 +855,16 @@ void discord_frame(uint64_t frame) {
 
 void discord_paused(bool paused) {
     update([&](Wanted& w) { w.paused = std::max(0, w.paused + (paused ? 1 : -1)); });
+}
+
+void discord_refresh() {
+    const std::shared_ptr<Shared> state = discord_runtime().current();
+    if (!state) return;
+    {
+        std::lock_guard lock(state->mutex);
+        state->version++;
+    }
+    state->wake.notify_one();
 }
 
 std::string discord_clip_utf8(std::string text, size_t max_bytes) {

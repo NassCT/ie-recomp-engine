@@ -504,6 +504,7 @@ void rewind_take() {
 }
 
 void rewind_back() {
+    if (g_rw.newest.empty()) return;
     // Once the newest has been loaded, go one older; at the oldest, load it again.
     if (g_rw.newest_applied && !g_rw.older.empty()) {
         g_rw.newest = undo_delta(g_rw.older.back(), g_rw.newest);

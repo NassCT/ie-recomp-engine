@@ -13,11 +13,15 @@ Verifies:
   or ie1.pak is absent): verifies real Discord IPC JSON across intro cutscene, title screen, and
   story mode with live French place names.
 """
+import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -149,7 +153,16 @@ class Ie1DiscordConfigTest(unittest.TestCase):
 
 
 class _CleanFakeDiscord(FakeDiscord):
-    """FakeDiscord with clean client socket closing so shutdown produces no ResourceWarning."""
+    """FakeDiscord with clean client socket closing and optional kPing/kPong verification."""
+
+    def __init__(self, path: Path, send_ping: bool = False):
+        super().__init__(path)
+        self.send_ping = send_ping
+        self.pongs = []
+
+    def write_op(self, conn, op: int, body: dict):
+        data = json.dumps(body).encode()
+        conn.sendall(struct.pack("<II", op, len(data)) + data)
 
     def run(self):
         try:
@@ -162,15 +175,61 @@ class _CleanFakeDiscord(FakeDiscord):
                 if self.hello is None:
                     return
                 self.write(conn, {"cmd": "DISPATCH", "evt": "READY", "data": {"user": {"username": "test"}}})
+                if self.send_ping:
+                    self.write_op(conn, 3, {"nonce": "ping-42"})
                 while True:
                     op, body = self.read(conn)
                     if op is None:
                         return
+                    if op == 4:
+                        self.pongs.append((op, body))
+                        continue
                     if body.get("cmd") == "SET_ACTIVITY":
                         self.activities.append(body["args"]["activity"])
                         self.write(conn, {"cmd": "SET_ACTIVITY", "nonce": body.get("nonce"), "data": {}})
             except OSError:
                 return
+
+
+class _RefusingFakeDiscord(FakeDiscord):
+    """Refuses the first `refuse_count` handshakes with kClose (op=2), then replies READY."""
+
+    def __init__(self, path: Path, refuse_count: int = 2):
+        super().__init__(path)
+        self.refuse_count = refuse_count
+        self.handshake_times = []
+
+    def write_op(self, conn, op: int, body: dict):
+        data = json.dumps(body).encode()
+        conn.sendall(struct.pack("<II", op, len(data)) + data)
+
+    def run(self):
+        for attempt in range(self.refuse_count + 1):
+            try:
+                conn, _ = self.server.accept()
+            except OSError:
+                return
+            with conn:
+                try:
+                    _, hello = self.read(conn)
+                    if hello is None:
+                        return
+                    self.hello = hello
+                    self.handshake_times.append(time.monotonic())
+                    if attempt < self.refuse_count:
+                        self.write_op(conn, 2, {"code": 4000, "message": "temporary refusal"})
+                        continue
+                    self.write(conn, {"cmd": "DISPATCH", "evt": "READY", "data": {"user": {"username": "test"}}})
+                    while True:
+                        op, body = self.read(conn)
+                        if op is None:
+                            return
+                        if body.get("cmd") == "SET_ACTIVITY":
+                            self.activities.append(body["args"]["activity"])
+                            self.write(conn, {"cmd": "SET_ACTIVITY", "nonce": body.get("nonce"), "data": {}})
+                            return
+                except OSError:
+                    return
 
 
 @unittest.skipUnless(_compiler(), "no C++ compiler")
@@ -237,7 +296,7 @@ class Ie1DiscordCppTest(unittest.TestCase):
                     continue
                 ipc_dir = Path(tmp) / f"ipc_{game}"
                 ipc_dir.mkdir()
-                discord = _CleanFakeDiscord(ipc_dir / "discord-ipc-0")
+                discord = _CleanFakeDiscord(ipc_dir / "discord-ipc-0", send_ping=True)
                 discord.start()
                 try:
                     run = subprocess.run([str(exe), "--ipc", str(ipc_dir)], capture_output=True, text=True, timeout=60)
@@ -248,17 +307,68 @@ class Ie1DiscordCppTest(unittest.TestCase):
                 self.assertIn("ie1_discord_test ok", run.stdout, game)
                 self.assertIsNotNone(discord.hello, f"{game}: no Discord handshake")
                 self.assertEqual(discord.hello["client_id"], "1579259552942260304", game)
-                self.assertGreaterEqual(len(discord.activities), 2, f"{game}: {discord.activities}")
+                self.assertEqual(discord.pongs, [(4, {"nonce": "ping-42"})], game)
+                self.assertGreaterEqual(len(discord.activities), 3, f"{game}: {discord.activities}")
                 last = discord.activities[-1]
                 self.assertEqual(last["assets"]["large_text"], "Team level 50 · 16 players", game)
-                self.assertEqual(last["party"]["size"], [1, 4], game)
-                self.assertTrue(last["secrets"]["join"].startswith("ier-"), game)
+                self.assertNotIn("party", last, game)
+                self.assertNotIn("secrets", last, game)
                 if game == "ie1":
-                    self.assertEqual(last["details"], "Story finished · Terrain de la rivière")
-                    self.assertEqual(last["state"], "In a match · Raimon 2 - 1 Royal Academy")
+                    self.assertTrue(any(
+                        a.get("details") == "Story finished · Terrain de la rivière"
+                        and a.get("state") == "In a match · Raimon 2 - 1 Royal Academy"
+                        for a in discord.activities
+                    ), discord.activities)
+                    self.assertEqual(last["details"], "Histoire terminée · Terrain de la rivière")
+                    self.assertEqual(last["state"], "En match · Raimon 2 - 1 Royal Academy")
                 else:
-                    self.assertEqual(last["details"], "Story finished")
-                    self.assertEqual(last["state"], "In a match · 2 - 1")
+                    self.assertTrue(any(
+                        a.get("details") == "Story finished"
+                        and a.get("state") == "In a match · 2 - 1"
+                        for a in discord.activities
+                    ), discord.activities)
+                    self.assertEqual(last["details"], "Histoire terminée")
+                    self.assertEqual(last["state"], "En match · 2 - 1")
+
+    def test_handshake_kclose_backoff_and_recovery(self):
+        if os.name == "nt":
+            self.skipTest("Unix socket mock only")
+        compiler = _compiler()
+        require_asan = os.environ.get("NTR_REQUIRE_ASAN") == "1"
+        has_asan = _supports_asan_ubsan(compiler)
+        if require_asan:
+            self.assertTrue(has_asan, "NTR_REQUIRE_ASAN=1 set, but ASan/UBSan is unavailable")
+        base_flags = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"] if has_asan else ["-O1"]
+        retry_flags = [
+            *base_flags,
+            "-DNTR_DISCORD_REFUSED_RETRY_MIN_NS=100000000LL",
+            "-DNTR_DISCORD_REFUSED_RETRY_MAX_NS=400000000LL",
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            json_obj = Path(tmp) / "json_refused.o"
+            self._compile_obj(SRC / "json.cpp", json_obj, base_flags)
+            exe = Path(tmp) / "ie1_discord_refused"
+            self._compile("ie1", exe, json_obj, retry_flags)
+            ipc_dir = Path(tmp) / "ipc_refused"
+            ipc_dir.mkdir()
+            discord = _RefusingFakeDiscord(ipc_dir / "discord-ipc-0", refuse_count=2)
+            discord.start()
+            try:
+                run = subprocess.run([str(exe), "--refused", str(ipc_dir)], capture_output=True, text=True, timeout=60)
+                discord.join(timeout=10)
+            finally:
+                discord.server.close()
+            self.assertEqual(run.returncode, 0, f"refused:\n{run.stdout}\n{run.stderr}")
+            self.assertIn("ie1_discord_test ok", run.stdout)
+            self.assertEqual(len(discord.handshake_times), 3, discord.handshake_times)
+            gap1 = discord.handshake_times[1] - discord.handshake_times[0]
+            gap2 = discord.handshake_times[2] - discord.handshake_times[1]
+            self.assertGreaterEqual(gap1, 0.08, f"first backoff too short: {gap1:.3f}s")
+            self.assertGreaterEqual(gap2, 0.16, f"second backoff too short: {gap2:.3f}s")
+            self.assertGreater(gap2, gap1 * 1.4, f"backoff did not grow: gap1={gap1:.3f}s gap2={gap2:.3f}s")
+            self.assertEqual(len(discord.activities), 1, discord.activities)
+            self.assertNotIn("party", discord.activities[0])
+            self.assertNotIn("secrets", discord.activities[0])
 
 
 @unittest.skipUnless(os.name != "nt" and EXE.exists() and (GAME / "ie1.pak").exists(), f"{EXE} or its ie1.pak missing")

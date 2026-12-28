@@ -16,23 +16,31 @@ namespace {
 constexpr uint32_t kRecord = 0x70, kRecords = 100, kPlaces = 16, kEleven = 11;
 constexpr uint32_t kUnits = 2400, kUnitBase = 96, kUnitStat = 80, kLevels = 98;
 // Of a record.
-constexpr uint32_t kXp = 0x00, kUid = 0x04, kVoice = 0x0E, kBoots = 0x10, kFp = 0x34, kTp = 0x36, kTechniques = 0x38;
+constexpr uint32_t kXp = 0x00, kUid = 0x04, kVoice = 0x0E, kBoots = 0x10, kAccessory1 = 0x12, kAccessory2 = 0x14;
+constexpr uint32_t kFp = 0x34, kTp = 0x36, kTechniques = 0x38;
 constexpr uint32_t kLevel = 0x4A, kClub = 0x4B, kSpot = 0x57, kRank = 0x58, kFlags = 0x5A, kWalk = 0x5D, kUsed = 0x60, kGrowth = 0x61;
 constexpr uint16_t kKeptOut = 0x20 | 0x40 | 0x80 | 0x100;  // of the flags: may not be put in the team (team_rules.h)
 constexpr uint16_t kPlainBoots = 151;
+constexpr uint32_t kItems = 0x00C0, kItemCount = 1024, kMaxItemQty = 99;
+constexpr uint32_t kEquipSlots[] = {kBoots, kAccessory1, kAccessory2};
 // Of the summary and the team.
 constexpr uint32_t kSumLevel = 0x55, kSumPlaces = 0x56, kSumMembers = 0x57, kSumFaces = 0x98;
-constexpr uint32_t kCaptain = 0x2E, kLineup = 0x40, kWalkers = 0x80;
+constexpr uint32_t kCaptain = 0x2E, kLineup = 0x40, kLineupOther = 0x60, kFaces = 0x80;
+constexpr uint32_t kListStride = 0x20, kRecentEntries = 5, kAwayCount = 3;
 
 struct Layout {
     uint32_t records, team, joined, listed, met;
-    uint32_t forms;  // the other form of the players who have two: a record for each pair of unitchange.dat
-    uint32_t away;   // IE2's three story players who left for a time
-    std::vector<uint16_t> story;                        // who the story brings, one day or another
+    uint32_t forms;        // the other form of the players who have two: a record for each pair of unitchange.dat
+    uint32_t away;         // IE2's three story players who left for a time
+    uint32_t recent;       // the last player ids shown: u16 header (count in low 3 bits), then 5 u16 uids
+    uint32_t walkers;      // from team: 4 u16 uids who walk with the hero (IE1: +0x80, IE2: +0xE0)
+    uint32_t extra_lists;  // from team: count of extra 16-u16 lists starting at +0x60 (IE1: 1, IE2: 4)
+    std::vector<uint16_t> story;  // who the story brings, one day or another
 };
 const Layout& layout_of(bool ie2) {
-    static const Layout ie1{0x124C, 0x3E0C, 0x728, 0x854, 0x5FC, 0xBBC, 0, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1091, 1092, 1097}};
-    static const Layout second{0x13F8, 0x3FB8, 0x72C, 0x858, 0x600, 0xBC0, 0x12A8,
+    static const Layout ie1{0x124C, 0x3E0C, 0x728, 0x854, 0x5FC, 0xBBC, 0, 0x0A0A, 0x80, 1,
+                            {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1091, 1092, 1097}};
+    static const Layout second{0x13F8, 0x3FB8, 0x72C, 0x858, 0x600, 0xBC0, 0x12A8, 0x0A0E, 0xE0, 4,
                                {1, 2, 3, 5, 10, 11, 12, 229, 1091, 1092, 1097, 2310, 2337, 2338, 2352, 2381, 2404, 2450, 2517}};
     return ie2 ? second : ie1;
 }
@@ -82,7 +90,7 @@ struct Save {
     void summary() {
         if (const uint32_t mean = level()) d[kSumLevel] = uint8_t(mean);
         d[kSumPlaces] = uint8_t(in_team());
-        std::copy_n(d.begin() + at.team + kWalkers, 8, d.begin() + kSumFaces);
+        std::copy_n(d.begin() + at.team + kFaces, 8, d.begin() + kSumFaces);
         game::fix_checksums(d, *game::image_layout(d));
     }
 };
@@ -229,8 +237,10 @@ Joined guest_join(Bytes& image, const Guest& guest, const PlayerTables& tables) 
     uint16_t other = 0;
     const int pair = pair_of(tables, guest.uid, other);
     if (!tables.ok() || save.find(guest.uid) >= 0 || save.find(other) >= 0) return Joined::No;
-    for (uint32_t i = 0; save.at.away && i < 3; i++)
-        if (u16(image, save.at.away + kRecord * i + kUid) == guest.uid) return Joined::No;
+    for (uint32_t i = 0; save.at.away && i < kAwayCount; i++) {
+        const uint16_t away = u16(image, save.at.away + kRecord * i + kUid);
+        if (away == guest.uid || (other && away == other)) return Joined::No;
+    }
     uint32_t free = 0;
     while (free < kRecords && u16(image, save.record(free) + kUid)) free++;
     if (free == kRecords || !fresh_record(image.data() + save.record(free), guest.uid, save.level(), tables)) return Joined::No;
@@ -248,12 +258,79 @@ Joined guest_join(Bytes& image, const Guest& guest, const PlayerTables& tables) 
     return Joined::New;
 }
 
+namespace {
+
+template <class Match>
+bool scrub_recent(Bytes& image, uint32_t at, const Match& is_guest) {
+    const uint16_t head = u16(image, at);
+    const uint32_t old_count = head & 7u;
+    const uint32_t active = std::min(old_count, kRecentEntries);
+    uint16_t kept[kRecentEntries] = {};
+    uint32_t kept_count = 0, removed = 0, removed_active = 0;
+    for (uint32_t i = 0; i < kRecentEntries; i++) {
+        const uint16_t v = u16(image, at + 2 + 2 * i);
+        if (is_guest(v)) {
+            removed++;
+            if (i < active) removed_active++;
+        } else {
+            kept[kept_count++] = v;
+        }
+    }
+    if (!removed) return false;
+    for (uint32_t i = 0; i < kRecentEntries; i++) put16(image, at + 2 + 2 * i, kept[i]);
+    if (removed_active) put16(image, at, uint16_t((head & ~7u) | ((old_count - removed_active) & 7u)));
+    return true;
+}
+
+}  // namespace
+
+bool guest_present(const Bytes& image, uint16_t guest, const PlayerTables& tables) {
+    bool ie2 = false;
+    if (!guest || !usable(image, ie2)) return false;
+    uint16_t second = 0;
+    pair_of(tables, guest, second);
+    const auto is_guest = [&](uint16_t v) { return v && (v == guest || (second && v == second)); };
+    const Layout& at = layout_of(ie2);
+    for (uint32_t i = 0; i < kRecords; i++)
+        if (is_guest(u16(image, at.records + kRecord * i + kUid))) return true;
+    for (uint32_t i = 0; at.away && i < kAwayCount; i++)
+        if (is_guest(u16(image, at.away + kRecord * i + kUid))) return true;
+    if (is_guest(u16(image, at.team + kCaptain))) return true;
+    for (uint32_t i = 0; i < kPlaces; i++)
+        if (is_guest(u16(image, at.team + kLineup + 2 * i))) return true;
+    for (uint32_t l = 0; l < at.extra_lists; l++) {
+        const uint32_t list = at.team + kLineupOther + kListStride * l;
+        for (uint32_t i = 0; i < kPlaces; i++)
+            if (is_guest(u16(image, list + 2 * i))) return true;
+    }
+    for (uint32_t i = 0; i < 4; i++) {
+        if (is_guest(u16(image, at.team + kFaces + 2 * i))) return true;
+        if (is_guest(u16(image, at.team + at.walkers + 2 * i))) return true;
+        if (is_guest(u16(image, kSumFaces + 2 * i))) return true;
+    }
+    for (uint32_t i = 0; i < kRecentEntries; i++)
+        if (is_guest(u16(image, at.recent + 2 + 2 * i))) return true;
+    return false;
+}
+
+bool guest_clean_recent(Bytes& image, uint16_t guest, const PlayerTables& tables) {
+    bool ie2 = false;
+    if (!guest || !usable(image, ie2)) return false;
+    uint16_t second = 0;
+    pair_of(tables, guest, second);
+    const auto is_guest = [&](uint16_t v) { return v && (v == guest || (second && v == second)); };
+    if (!scrub_recent(image, layout_of(ie2).recent, is_guest)) return false;
+    game::fix_checksums(image, *game::image_layout(image));
+    return true;
+}
+
 bool guest_leave(Bytes& image, const Bytes& before, uint16_t guest, const PlayerTables& tables) {
     bool ie2 = false, before_ie2 = false;
     if (!usable(image, ie2)) return false;
     Save save{image, layout_of(ie2)};
     uint16_t second = 0;
     const int pair = pair_of(tables, guest, second);
+    const auto is_guest = [&](uint16_t v) { return v && (v == guest || (second && v == second)); };
     const uint16_t uid = save.find(guest) < 0 ? second : guest;  // the form he is in
     const int found = save.find(uid);
     if (found < 0) return false;
@@ -266,7 +343,7 @@ bool guest_leave(Bytes& image, const Bytes& before, uint16_t guest, const Player
     if (place >= 0) {
         Bytes old = before;
         const auto may_come = [&](uint16_t who) {
-            const int r = who == uid ? -1 : save.find(who);
+            const int r = is_guest(who) ? -1 : save.find(who);
             return r >= 0 && save.place_of(who) < 0 && !(u16(image, save.record(uint32_t(r)) + kFlags) & kKeptOut);
         };
         uint32_t enough = kEleven;
@@ -281,11 +358,17 @@ bool guest_leave(Bytes& image, const Bytes& before, uint16_t guest, const Player
         for (uint32_t i = 0; i < kRecords && !other && save.in_team() - 1 < enough; i++)
             if (const uint16_t who = u16(image, save.record(i) + kUid); may_come(who)) other = who;
         if (!other && !was_free && uint32_t(place) < kEleven) {
-            for (uint32_t i = kPlaces; i-- > kEleven && !other;) other = u16(image, save.place(i));
+            for (uint32_t i = kPlaces; i-- > kEleven && !other;)
+                if (const uint16_t who = u16(image, save.place(i)); !is_guest(who)) other = who;
         }
     }
 
     const size_t record = save.record(his);
+    // Return equipped boots and accessories to the bag before the record is overwritten or removed.
+    for (const uint32_t slot : kEquipSlots) {
+        const uint16_t item = u16(image, record + slot);
+        if (item && item != kPlainBoots && item < kItemCount && image[kItems + item] < kMaxItemQty) image[kItems + item]++;
+    }
     const uint8_t spot = image[record + kSpot], rank = image[record + kRank], walk = image[record + kWalk];
     uint32_t gone = his;  // the record that is taken away
     if (place >= 0) put16(image, save.place(uint32_t(place)), 0);
@@ -321,21 +404,51 @@ bool guest_leave(Bytes& image, const Bytes& before, uint16_t guest, const Player
         for (uint32_t i = hole - 1u; i + 1 < kPlaces; i++) put16(image, save.place(i), u16(image, save.place(i + 1)));
         put16(image, save.place(kPlaces - 1), 0);
     }
+    // Scrub any stray duplicate reference in the main lineup as well.
+    for (uint32_t i = 0; i < kPlaces; i++)
+        if (is_guest(u16(image, save.place(i)))) put16(image, save.place(i), 0);
+
     uint16_t walker = gone == his ? 0 : other;
     if (walk && !walker) {  // one of the team who does not walk yet
         for (uint32_t i = 0; i < kRecords && !walker; i++) {
             const size_t r = save.record(i);
-            if (u16(image, r + kUid) && image[r + kRank] && !image[r + kWalk]) walker = u16(image, r + kUid), image[r + kWalk] = walk;
+            const uint16_t candidate = u16(image, r + kUid);
+            if (candidate && !is_guest(candidate) && image[r + kRank] && !image[r + kWalk]) walker = candidate, image[r + kWalk] = walk;
         }
     }
+    const auto list_has = [&](size_t base, uint32_t count, uint16_t uid) {
+        if (!uid) return true;
+        for (uint32_t j = 0; j < count; j++)
+            if (u16(image, base + 2 * j) == uid) return true;
+        return false;
+    };
+    // Replace the guest (or his other form) in the load-screen faces and the field walkers (same offset in IE1, distinct in IE2).
+    // On IE2, kFaces (team + 0x80) overlaps extra_lists[1] (team + 0x80..0x9F), so avoid duplicating walker in that list.
+    const size_t faces = save.at.team + kFaces;
+    const uint32_t faces_span = ie2 ? kPlaces : 4u;
     for (uint32_t i = 0; i < 4; i++)
-        if (const size_t at = save.at.team + kWalkers + 2 * i; u16(image, at) == uid) put16(image, at, walker);
-    if (const size_t captain = save.at.team + kCaptain; u16(image, captain) == uid) {
-        const bool was = usable(before, before_ie2) && before_ie2 == ie2 && save.place_of(u16(before, captain)) >= 0;
-        uint16_t first_one = 0;
-        for (uint32_t i = 0; i < kPlaces && !first_one; i++) first_one = u16(image, save.place(i));
-        put16(image, captain, was ? u16(before, captain) : first_one);
+        if (is_guest(u16(image, faces + 2 * i))) put16(image, faces + 2 * i, list_has(faces, faces_span, walker) ? uint16_t(0) : walker);
+    if (save.at.walkers != kFaces) {
+        const size_t walkers = save.at.team + save.at.walkers;
+        for (uint32_t i = 0; i < 4; i++)
+            if (is_guest(u16(image, walkers + 2 * i))) put16(image, walkers + 2 * i, list_has(walkers, 4u, walker) ? uint16_t(0) : walker);
     }
+    // Clear the guest (or his other form) from every secondary team list (4v4, multiplayer teams, etc.).
+    for (uint32_t l = 0; l < save.at.extra_lists; l++) {
+        const size_t list = save.at.team + kLineupOther + kListStride * l;
+        for (uint32_t i = 0; i < kPlaces; i++)
+            if (is_guest(u16(image, list + 2 * i))) put16(image, list + 2 * i, 0);
+    }
+    if (const size_t captain = save.at.team + kCaptain; is_guest(u16(image, captain))) {
+        const uint16_t old_captain = usable(before, before_ie2) && before_ie2 == ie2 ? u16(before, captain) : uint16_t(0);
+        const bool was = old_captain && !is_guest(old_captain) && save.place_of(old_captain) >= 0;
+        uint16_t first_one = 0;
+        for (uint32_t i = 0; i < kPlaces && !first_one; i++)
+            if (const uint16_t who = u16(image, save.place(i)); who && !is_guest(who)) first_one = who;
+        put16(image, captain, was ? old_captain : first_one);
+    }
+    // Remove the guest from the recent-players history list.
+    scrub_recent(image, save.at.recent, is_guest);
     // The album of the players who joined, and of those the team knows.
     const bool known = usable(before, before_ie2) && before_ie2 == ie2;
     for (const uint16_t form : {guest, second}) {
