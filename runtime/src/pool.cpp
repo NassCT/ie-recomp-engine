@@ -5,6 +5,8 @@
 #include <mutex>
 #include <thread>
 
+#include "android_speed.h"
+
 namespace ntr {
 
 BandPool::BandPool(int bands) : bands_(std::clamp(bands, 1, 16)) {
@@ -27,6 +29,7 @@ void BandPool::ensure_bands(int bands) {
 }
 
 void BandPool::worker_loop(int band) {
+    android_speed::join();
     uint64_t last_round = 0;
     for (;;) {
         void (*fn)(void*, int) = nullptr;

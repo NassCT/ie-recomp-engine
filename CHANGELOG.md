@@ -16,6 +16,7 @@ La feuille de route, les décisions et les règles de travail sont dans le dép�
 - Défis d’entraînement solo (essai caché, page Match) : deux buts, trois techniques et un but avec au plus 40 PT consommés. Progression mesurée pendant la partie, sans récompenses, modification de sauvegarde ni classement.
 
 ### Modifié
+- **Android : vitesse plus régulière.** À partir d’Android 13, le jeu dit au système combien de temps chaque image a pris et combien elle peut prendre, pour qu’il garde des cœurs assez rapides au lieu d’attendre un ralentissement. À vérifier sur téléphone.
 - **Diagnostic audio** (`NTR_PACING_LOG=1`) : par fenêtre observée, nombre de mesures, profondeur moyenne/min/max de la file source SDL, cadence des soumissions et écarts à leur durée nominale, incréments des ruptures et rechargements. Aucune valeur inventée si la file n’est pas observée ; pas de mesure de latence physique, pas de changement du son. Tests de mesures synthétiques.
 - **Android : commandes en verre bleu marine harmonisées avec IE3.** Le fond réservé aux commandes reprend celui du launcher, sans modifier les images des deux écrans ni le rendu PC. À vérifier sur téléphone.
 

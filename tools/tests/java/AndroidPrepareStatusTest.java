@@ -120,6 +120,7 @@ public final class AndroidPrepareStatusTest {
             check(GameSession.acquire(root) == null, "second game refused");
             game.destroyForcibly();
             check(game.waitFor(10, TimeUnit.SECONDS), "game process killed");
+            for (int i = 0; GameSession.running(root) && i < 100; i++) Thread.sleep(50);  // Windows, as above
             check(!GameSession.running(root), "game lease released after process death");
         } finally {
             if (game.isAlive()) game.destroyForcibly();

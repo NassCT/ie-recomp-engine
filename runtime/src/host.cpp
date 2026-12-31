@@ -209,6 +209,7 @@
 #include "smooth_clock.h"
 #include "touch_pad.h"
 #include <ntr/match_marker_geometry.h>
+#include "android_speed.h"
 #include "android_haptic.h"
 #include "versus.h"
 #include "versus_online.h"
@@ -3751,13 +3752,24 @@ void wait_frame() {
     const uint64_t raw_waited = std::exchange(g_clock.present_wait, 0);
     const uint64_t waited = g_video.vsync ? raw_waited : 0;
     uint64_t took = now - g_clock.work_since - std::min(waited, now - g_clock.work_since);
+    uint64_t busy = took;  // with the pictures in between
     if (g_clock.smooth_on) {
         took -= std::min(took, std::exchange(g_clock.smooth_waited, 0));
         // Without a limit they take all the time left, never more: only the frame itself says whether the PC follows.
         if (g_clock.smooth.unlimited()) took -= std::min(took, std::exchange(g_clock.smooth_extra, 0));
         if (!g_auto.present_dump && !g_clock.smooth.keep(now, took)) smooth_stop();
+        busy = took;
         // The 3D resolution and the late frames are judged by the frame itself: the pictures in between go first.
         took -= std::min(took, std::exchange(g_clock.smooth_extra, 0));
+    }
+    if (g_clock.work_since && g_app.throttle && !ff) {
+        static uint64_t sum = 0;
+        static int frames = 0;  // of the game, for one shown (fps_cap)
+        sum += busy;
+        if (++frames >= g_clock.pacer.present_div()) {
+            android_speed::frame(sum, g_clock.pacer.cycle_period());
+            sum = 0, frames = 0;
+        }
     }
     if (g_clock.work_since && g_app.throttle && !ff && took > g_clock.pacer.cycle_period()) {
         g_clock.late_count++;
