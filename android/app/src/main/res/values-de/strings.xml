@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">IE Recomp</string>
+    <string name="app_name">Inazuma Eleven Recomp</string>
     <string name="launcher_subtitle">Spielebibliothek</string>
     <string name="import_module">Spielmodul importieren (.iemod / .zip)</string>
     <string name="import_module_cd">Spielmodul-Archiv aus dem Gerätespeicher importieren</string>
@@ -89,9 +89,16 @@
     <!-- A game prepared on the phone itself, in the notifications. -->
     <string name="prepare_channel">Spiele vorbereiten</string>
     <string name="prepare_working">Das Spiel wird vorbereitet. Du kannst dein Handy solange benutzen.</string>
+    <string name="prepare_phase_read">Spielmodul lesen und prüfen</string>
+    <string name="prepare_phase_translate">Spielcode übersetzen</string>
+    <string name="prepare_phase_compile">Code kompilieren</string>
+    <string name="prepare_phase_compile_units">Kompilierung: %1$d/%2$d Einheiten bereit</string>
+    <string name="prepare_phase_compile_retry_units">Erneute Kompilierung: %1$d/%2$d Einheiten bereit</string>
+    <string name="prepare_phase_link">Modul verknüpfen</string>
+    <string name="prepare_phase_finish">Modul zur Installation prüfen</string>
     <string name="prepare_stop">Stoppen</string>
-    <string name="prepare_ready">Das Spiel ist nach %1$d Min. bereit. Öffne IE Recomp, um zu spielen.</string>
     <string name="prepare_unknown_cartridge">Diese Datei ist keine Cartridge, die IE Recomp kennt, oder sie wurde verändert.</string>
+    <string name="prepare_local_file_required">Speichere das Modul auf diesem Telefon im Download-Ordner und wähle dann die lokale Datei.</string>
     <string name="prepare_no_room">Nicht genug Platz: Gib %1$s MB frei und versuche es erneut. Bereits Erledigtes bleibt erhalten.</string>
     <string name="prepare_failed">Das Spiel konnte nicht vorbereitet werden. Versuche es erneut: Bereits Erledigtes bleibt erhalten.</string>
     <string name="prepare_wrong_kit">Dieses Vorbereitungs-Kit passt nicht zu dieser Version der App. Importiere das passende.</string>
@@ -99,4 +106,24 @@
     <string name="prepare_started">Vorbereitung gestartet. Verfolge sie in den Benachrichtigungen; du kannst die App verlassen.</string>
     <string name="kit_installed">Vorbereitungs-Kit installiert. Importiere jetzt deine Cartridge (.nds).</string>
     <string name="prepare_busy">Ein anderes Spiel wird gerade vorbereitet. Importiere dieses erneut, wenn es fertig ist.</string>
+    <!-- On-device preparation card. -->
+    <string name="prepare_phone_title">Auf diesem Smartphone vorbereiten</string>
+    <string name="prepare_kit_hint">Installiere das Vorbereitungskit für diese App-Version. Danach brauchst du keinen PC mehr.</string>
+    <string name="prepare_cartridge_hint">Wähle die Datei deiner eigenen Nintendo-DS-Spielkarte (.nds). Das Spiel bleibt auf diesem Smartphone.</string>
+    <string name="prepare_import_kit">Kit installieren (.iekit)</string>
+    <string name="prepare_choose_cartridge">Spielkarte wählen (.nds)</string>
+    <string name="prepare_resume">Vorbereitung fortsetzen</string>
+    <string name="prepare_interrupted">Vorbereitung unterbrochen. Wähle dieselbe Spielkarte, um fortzufahren. Der bisherige Fortschritt bleibt erhalten.</string>
+    <string name="prepare_wrong_file">Diese Datei entspricht nicht dem erwarteten Kit oder der Spielkarte.</string>
+    <string name="no_modules_phone">Keine Spiele in deiner Bibliothek.</string>
+    <string name="empty_guide_phone">Bereite deine Spielkarte oben vor oder empfange ein Spiel von deinem PC per QR-Code.</string>
+    <string name="prepare_complete">Vorbereitung in %1$d Min. abgeschlossen. Das Spiel ist zur Installation bereit.</string>
+
+    <string name="prepare_download_hint">Wähle deine Spielkarte. Das passende Kit wird bei Bedarf automatisch heruntergeladen und installiert.</string>
+    <string name="prepare_downloading">Kit wird heruntergeladen…</string>
+    <string name="prepare_download_progress">Kit wird heruntergeladen: %1$d%%</string>
+    <string name="prepare_download_failed">Das Kit konnte nicht heruntergeladen oder geprüft werden. Versuche es erneut oder importiere die passende Datei.</string>
+    <string name="verify_cartridge">Spielkarte wird überprüft…</string>
+    <string name="choose_3ds_cartridge">Wähle die ursprüngliche 3DS-Spielkarte aus, mit der dieses Spiel vorbereitet wurde.</string>
+    <string name="err_3ds_cartridge">Falsche oder nicht lesbare Spielkarte. Speichere die Originaldatei in Downloads und wähle sie erneut aus.</string>
 </resources>

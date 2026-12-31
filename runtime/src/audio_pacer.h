@@ -48,7 +48,8 @@ public:
     // `target`: wanted queue in stereo samples; `base_ratio`: the true rate over the rate the
     // device was opened with (the DS rate is not a whole number of Hz).
     AudioPacer(int target, double base_ratio)
-        : min_target_(std::max(1, target)),
+        : configured_min_(std::max(1, target)),
+          min_target_(configured_min_),
           max_target_(min_target_ * 3),
           target_(min_target_),
           base_ratio_(base_ratio > 0.0 ? base_ratio : 1.0) {}
@@ -87,6 +88,7 @@ public:
         }
 
         const bool starved = missing > 0;
+        if (!fast_forward && !starved && !restart_) release_device_margin(count);
         Decision d;
         const double base = base_ratio_ * speed_;
         d.ratio = base;
@@ -118,7 +120,9 @@ public:
             if (on_purpose) {
                 stats_.refills++;
             } else if (!silent_gap) {  // a real hiccup: enough margin for the same one again, and a frame
-                target_ = std::min(target_ + std::max(count, missing) + count, std::max(max_target_, min_target_));
+                device_release_ = 0;
+                release_credit_ = 0;
+                target_ = std::min(target_ + std::max(count, missing) + count, std::max({max_target_, min_target_, target_}));
                 stats_.underruns++;
                 stats_.missing += uint64_t(missing);
             }
@@ -152,7 +156,7 @@ public:
         integral_ = std::clamp(integral_ + error * kIntegral, -kMaxAdjust, kMaxAdjust);
         d.ratio = base * (1 + std::clamp(error * kGain + integral_, -kMaxAdjust, kMaxAdjust));
         if (silent_frame) {
-            const int cap = std::max(max_target_, min_target_);
+            const int cap = std::max({max_target_, min_target_, target_});
             silent_samples_ = int(std::min<int64_t>(cap, int64_t(silent_samples_) + count));
         } else {
             silent_samples_ = 0;
@@ -176,11 +180,25 @@ public:
         if (speed > 0.0) speed_ = speed;
     }
 
-    // The smallest target (and the start): raised for a device that takes its sound in large
-    // blocks (host.cpp: two of its blocks and a frame), never lowered below the first one.
+    // A device may require two larger blocks and a game frame. When changing
+    // to a lower-latency device, release only the obsolete hardware margin,
+    // leaving any margin learned from real underruns. Drain gradually; do not
+    // clear the stream or trigger an overflow drop by abruptly shrinking it.
     void set_min_target(int samples) {
-        min_target_ = std::max(min_target_, samples);
+        const int next = std::max(configured_min_, samples);
+        if (next == min_target_) return;
+        if (next < min_target_) {
+            const int planned = device_release_ ? device_release_ : target_;
+            device_release_ = std::max(next, planned - (min_target_ - next));
+        } else {
+            device_release_ = 0;
+        }
+        release_credit_ = 0;
+        calm_frames_ = 0;
+        calm_min_ = 1 << 30;
+        min_target_ = next;
         target_ = std::max(target_, min_target_);
+        if (device_release_ >= target_) device_release_ = 0;
     }
 
     int target() const { return target_; }
@@ -193,9 +211,31 @@ public:
     static constexpr int kCalmFrames = 18000;    // 5 minutes without running out lower the target
 
 private:
+    int configured_min_;
     int min_target_;
     int max_target_;  // 3 times the first target: 200 ms
     int target_;
+    int device_release_ = 0;     // requested target after releasing obsolete hardware buffering
+    double release_credit_ = 0; // fractional samples, independent of callback block size
+    void release_device_margin(int count) {
+        if (!device_release_) return;
+        if (target_ <= device_release_) {
+            device_release_ = 0;
+            release_credit_ = 0;
+            return;
+        }
+        // The target moves by at most 0.25% of audio time, half of the
+        // frequency controller's allowed correction. Real playback catches up
+        // naturally even when the new device has much smaller blocks.
+        release_credit_ += double(count) * kMaxAdjust * .5;
+        const int step = int(release_credit_);
+        release_credit_ -= step;
+        target_ = std::max(device_release_, target_ - step);
+        if (target_ == device_release_) {
+            device_release_ = 0;
+            release_credit_ = 0;
+        }
+    }
     int calm_frames_ = 0;
     int calm_min_ = 1 << 30;  // the smallest queue in this calm stretch
     double base_ratio_;

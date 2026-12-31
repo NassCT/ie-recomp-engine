@@ -26,6 +26,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -50,6 +51,7 @@ MODULE_FORMAT_VERSION = 1
 MODULE_ABI_VERSION = 1
 HOST_APP_ID = "io.github.nassct.ierecomp"
 HOST_LIB_NAME = "libie_recomp_host.so"
+HOST_3DS_LIB_NAME = "libie_recomp_3ds_host.so"
 
 # The NDK the launcher downloads on the player's PC once the player has accepted its licence
 # (Android's repository, repository2-3.xml: size and SHA-1 as published there). The kit's
@@ -193,10 +195,36 @@ def write_icons(game: str):
     (res / "ic_launcher_foreground.png").write_bytes(padded_png(png, 432))
 
 
-def template(game: str, kit: Path | None = None) -> Path:
+def stage_3ds_host(library: Path, version: str) -> Path:
+    """Stage only the separate game-free ARM64 library (not a recompiled game)."""
+    if library.name != HOST_3DS_LIB_NAME or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        raise ValueError("Expected the 3DS host library and its engine version")
+    with library.open("rb") as f:
+        header = f.read(64)
+    if (len(header) != 64 or header[:6] != b"\x7fELF\x02\x01"
+            or struct.unpack_from("<HH", header, 16) != (3, 183)):
+        raise ValueError("The 3DS host must be an ARM64 ELF shared library")
+    stage = OUT / "host-3ds-jni"
+    dest = stage / ABI / HOST_3DS_LIB_NAME
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if any(p.is_file() and p != dest for p in stage.rglob("*")):
+        raise ValueError("Unexpected file in 3DS host staging directory")
+    shutil.copy2(library, dest)
+    return stage
+
+
+def template(game: str, kit: Path | None = None, kit_url: str = "", preview: bool = False,
+             host_3ds: Path | None = None, host_3ds_version: str = "") -> Path:
     """build/android/runtime.apk, with Gradle (GRADLE, else gradle on the PATH) and the Android
     SDK (ANDROID_HOME) already installed. `kit` (tools/phone.py kit) is the only one that the app
     will take to prepare games on the phone; without it, none."""
+    if kit_url and (kit is None or not re.fullmatch(
+            r"https://github\.com/NassCT/(?:ie-recomp-engine|ie-recomp)/releases/download/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.iekit",
+            kit_url)):
+        sys.exit("error: --kit-url needs the matching --kit and an official project release URL")
+    if bool(host_3ds) != bool(host_3ds_version):
+        sys.exit("error: --3ds-host and --3ds-host-version must be supplied together")
+    stage_3ds = stage_3ds_host(host_3ds, host_3ds_version) if host_3ds else None
     libs = ROOT / "android" / "app" / "libs"
     libs.mkdir(parents=True, exist_ok=True)
     shutil.copy2(sdl_aar(), libs / f"SDL3-{SDL3_VERSION}.aar")
@@ -215,7 +243,8 @@ def template(game: str, kit: Path | None = None) -> Path:
     if not gradle:
         sys.exit("error: Gradle not found (GRADLE or gradle on the PATH)")
     run([gradle, "-p", ROOT / "android", "--no-daemon", "assembleRelease", f"-PsdlVersion={SDL3_VERSION}",
-         f"-PkitSha256={sha256(kit) if kit else ''}"])
+         f"-PkitSha256={sha256(kit) if kit else ''}", f"-PkitUrl={kit_url}", f"-PprivatePreview={str(preview).lower()}",
+         f"-Pengine3dsVersion={host_3ds_version}", f"-Pengine3dsJni={stage_3ds or ''}"])
     built = ROOT / "android" / "app" / "build" / "outputs" / "apk" / "release" / "app-release-unsigned.apk"
     target = OUT / "runtime.apk"
     shutil.copy2(built, target)
@@ -224,6 +253,8 @@ def template(game: str, kit: Path | None = None) -> Path:
     for needed in ("AndroidManifest.xml", "classes.dex", f"lib/{ABI}/libSDL3.so", f"lib/{ABI}/{HOST_LIB_NAME}"):
         if needed not in names:
             sys.exit(f"error: {target} has no {needed}")
+    if (f"lib/{ABI}/{HOST_3DS_LIB_NAME}" in names) != bool(host_3ds):
+        sys.exit("error: APK 3DS host presence does not match the requested configuration")
     print(f"host APK: {target} ({target.stat().st_size >> 10} KiB)")
     return target
 
@@ -616,6 +647,10 @@ def main() -> int:
     ap.add_argument("--library", type=Path, help="game shared library (default lib<stem>.so from 'build')")
     ap.add_argument("--out", type=Path, help="output file (.iemod for 'module', .apk for 'package')")
     ap.add_argument("--kit", type=Path, help="template: the preparation kit the app takes (tools/phone.py kit)")
+    ap.add_argument("--kit-url", default="", help="template: optional official GitHub release URL of that exact kit")
+    ap.add_argument("--preview", action="store_true", help="template: private test APK with a separate application ID")
+    ap.add_argument("--3ds-host", type=Path, dest="host_3ds", help="template: game-free libie_recomp_3ds_host.so")
+    ap.add_argument("--3ds-host-version", default="", dest="host_3ds_version", help="template: exact 3DS engine version")
     ap.add_argument("--legacy-apk", action="store_true",
                     help="build libmain.so instead of lib<stem>.so (transitional fallback APK)")
     ap.add_argument("--signer-fingerprint", default="", help="optional 64-hex SHA-256 of the PC signing key")
@@ -626,7 +661,7 @@ def main() -> int:
     elif args.command == "host":
         print(f"host loader: {build_host_loader()}")
     elif args.command == "template":
-        template(args.game, args.kit)
+        template(args.game, args.kit, args.kit_url, args.preview, args.host_3ds, args.host_3ds_version)
     elif args.command == "build":
         print(f"built: {build_library(args.game, args.generated, module=not args.legacy_apk)}")
     elif args.command == "module":

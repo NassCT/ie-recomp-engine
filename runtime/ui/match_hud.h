@@ -403,8 +403,12 @@ void hud_command(ImDrawList* dl, const MatchCommand& c, int index, ImVec2 lo, Im
     const bool small = h < U(50);
     const float gw = grown[0] ? text_size(g_fonts.label, 14, grown).x + U(8) : 0, y = lo.y + h * (small ? 0.31f : 0.33f);
     const ImU32 ink = chosen ? kTheme.on_ink : barred ? kTheme.off_ink : IM_COL32_WHITE;
-    const float used = kit_text(dl, g_fonts.heavy, small ? 16.5f : 18.5f, x, y, ink, c.name.c_str(), room - gw);
-    if (gw > 0) kit_text(dl, g_fonts.label, 14, x + std::min(used, room - gw) + U(7), y, chosen ? kTheme.on_soft : barred ? kTheme.off_ink : kTheme.accent, grown, gw);
+    const float badge = c.sign ? U(22) : 0, name_room = std::max(U(16), room - gw - badge);
+    const float used = kit_text(dl, g_fonts.heavy, small ? 16.5f : 18.5f, x, y, ink, c.name.c_str(), name_room);
+    const float after = x + std::min(used, name_room);
+    const ImU32 detail = chosen ? kTheme.on_soft : barred ? kTheme.off_ink : kTheme.accent;
+    if (c.sign) kit_text(dl, g_fonts.heavy, 14, after + U(4), y, detail, technique_badge(c.sign), U(16));
+    if (gw > 0) kit_text(dl, g_fonts.label, 14, after + badge + U(7), y, detail, grown, gw);
     char under[96];
     if (c.bar == MatchBar::Energy && c.cost > choice.tp) std::snprintf(under, sizeof under, L("%d TP short"), c.cost - choice.tp);
     else if (barred) std::snprintf(under, sizeof under, "%s", hud_why(c.bar));

@@ -225,6 +225,12 @@ public:
         unsynced_ = 0;
     }
 
+    // Mobile devices can have sustained very long shown frames (e.g. GPU or
+    // thermal contention). Retain bounded catch-up debt instead of giving up
+    // every time the game falls four frames behind. Never change its chosen
+    // resolution or stretch the clock; give the game/audio light frames first.
+    void set_mobile_recovery(bool on) { mobile_recovery_ = on; }
+
     // Clears the averaged work estimates (e.g. when returning from SmoothClock to FramePacer).
     void reset_work() { shown_work_ = light_work_ = -1; }
 
@@ -274,7 +280,12 @@ public:
             if (deadline_ > now) {
                 s.sleep_ns = deadline_ - now;
             } else if (now - deadline_ > 4 * period_) {
-                deadline_ = now;  // far behind: start over
+                if (mobile_recovery_ && overloaded()) {
+                    deadline_ = now - std::min(now, 3 * period_);
+                    s.skip_present = !next_capped && skipped_ < kMaxSkips;
+                } else {
+                    deadline_ = now;  // isolated long hitch: start over
+                }
             } else if (!next_capped && overloaded() && now - deadline_ > period_ / 2 && skipped_ < kMaxSkips) {
                 s.skip_present = true;  // behind, and the presentation cycle costs more than its budget
             }
@@ -286,9 +297,16 @@ public:
         const bool waited = was_shown && waited_ns >= kWaitedNs;
         const bool just_synced = waited && !synced_;
         if (waited) synced_ = true;
-        if (behind > int64_t(4 * period_)) {  // far behind: start over
-            deadline_ = start_ = now;
-            skipped_ = 0;
+        if (behind > int64_t(4 * period_)) {  // far behind
+            start_ = now;
+            if (mobile_recovery_ && overloaded()) {
+                deadline_ = now - std::min(now, 3 * period_);
+                s.skip_present = !next_capped && skipped_ < kMaxSkips;
+                if (!next_capped) skipped_ = s.skip_present ? skipped_ + 1 : 0;
+            } else {
+                deadline_ = now;  // isolated long hitch: start over
+                skipped_ = 0;
+            }
         } else if (!next_capped && !just_synced &&
                    ((behind > int64_t(cycle_period()) && skipped_ == 0) ||
                     (overloaded() && behind > int64_t(period_ / 2) && skipped_ < kMaxSkips))) {
@@ -365,7 +383,7 @@ public:
         const uint64_t due = deadline_ + period_;
         if (!period_ || now <= due) return 0;
         const uint64_t n = (now - due) / period_;
-        return n > 4 ? 0 : int(n);
+        return n > 4 ? (mobile_recovery_ && overloaded() ? std::max(0, kMaxSkips - skipped_) : 0) : int(n);
     }
     bool locked() const { return locked_; }
     bool cadence_sync() const { return cadence_sync_; }
@@ -396,6 +414,7 @@ private:
     uint64_t refresh_ns_ = 0;  // cadence_sync: one display refresh period (ns)
     bool locked_ = false;
     bool cadence_sync_ = false;
+    bool mobile_recovery_ = false;
     int present_div_ = 1;  // emulated frames per presented frame (1 = 60 fps, 2 = 30 fps)
     int phase_ = 0;        // 0 = presentation slot, 1..present_div_-1 = capped light frame
     int skipped_ = 0;      // presentation slots in a row not shown (catching up)

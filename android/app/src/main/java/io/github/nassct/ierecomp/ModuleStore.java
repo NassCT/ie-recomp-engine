@@ -32,6 +32,8 @@ import java.util.zip.ZipInputStream;
  *       {@code game/<stem>.pak}, {@code game/achievements/...}</li>
  *   <li>{@code data/<module_id>/}: player saves, savestates, mods, settings (.ini) and logs
  *       (preserved across module updates and removals)</li>
+ *   <li>{@code rollback/archive/<module_id>/<uuid>/}: previous compiled modules and archived
+ *       automatic suspend states; retained until explicit future management</li>
  *   <li>{@code trusted_signers.txt}: player PC key fingerprints trusted on first import</li>
  * </ul>
  */
@@ -87,12 +89,18 @@ public final class ModuleStore {
     private final String hostAppId;
     private final String engineVersion;
     private final String cpuAbi;
+    private final String engine3dsVersion;
 
     public ModuleStore(File filesRoot, String engineVersion, String cpuAbi) {
         this(filesRoot, ModuleManifest.HOST_APP_ID, engineVersion, cpuAbi);
     }
 
     public ModuleStore(File filesRoot, String hostAppId, String engineVersion, String cpuAbi) {
+        this(filesRoot, hostAppId, engineVersion, cpuAbi, "");
+    }
+
+    public ModuleStore(File filesRoot, String hostAppId, String engineVersion, String cpuAbi, String engine3dsVersion) {
+        this.engine3dsVersion = engine3dsVersion;
         this.filesRoot = filesRoot;
         this.modulesRoot = new File(filesRoot, MODULES_DIR_NAME);
         this.dataRoot = new File(filesRoot, DATA_DIR_NAME);
@@ -157,6 +165,13 @@ public final class ModuleStore {
      * and untrusted signers; sets the extracted {@code .so} read-only before committing.
      */
     public InstalledModule installFromZip(InputStream zipStream, boolean trustNewSigner) throws IOException {
+        return installFromZipMatching(zipStream, trustNewSigner, null, null, null);
+    }
+
+    /** The scanned PC announced these exact fields. Check them before replacing a module
+     * or recording a new signer. A null expected field is used only for a plain file import. */
+    public InstalledModule installFromZipMatching(InputStream zipStream, boolean trustNewSigner,
+            String expectedGameCode, String expectedVersion, String expectedSigner) throws IOException {
         if (!modulesRoot.isDirectory() && !modulesRoot.mkdirs()) {
             throw new IOException("Cannot create modules directory");
         }
@@ -213,7 +228,7 @@ public final class ModuleStore {
             if (fileCount == 0) {
                 throw new IllegalArgumentException("Module archive is empty or not a valid zip");
             }
-            InstalledModule result = verifyAndCommitStaging(staging, trustNewSigner);
+            InstalledModule result = verifyAndCommitStaging(staging, trustNewSigner, expectedGameCode, expectedVersion, expectedSigner);
             committed = true;
             return result;
         } finally {
@@ -237,7 +252,7 @@ public final class ModuleStore {
             throw new IllegalArgumentException("module.json manifest file is absent");
         }
         ModuleManifest manifest = ModuleManifest.readFile(manifestFile);
-        manifest.validate(engineVersion, cpuAbi);
+        manifest.validate(engineVersion, cpuAbi, engine3dsVersion);
 
         if (!modulesRoot.isDirectory() && !modulesRoot.mkdirs()) {
             throw new IOException("Cannot create modules directory");
@@ -272,10 +287,50 @@ public final class ModuleStore {
      * checked where it is, then moved: if the app is ended meanwhile, it is still there.
      */
     public InstalledModule installPrepared(File module) throws IOException {
+        return installPrepared(module, null);
+    }
+
+    /** Consume only the current authenticated kit's namespace. The legacy
+     * overload is retained for explicit imports/tests and records no origin. */
+    public InstalledModule installPrepared(File module, PrepareKit kit) throws IOException {
         if (!modulesRoot.isDirectory() && !modulesRoot.mkdirs()) {
             throw new IOException("Cannot create modules directory");
         }
-        return verifyAndCommitStaging(module, false);
+        // Unconfirmed automatic consumption can only install a fresh module.
+        return verifyAndCommitStaging(module, false, null, null, null, kit, kit != null, null);
+    }
+
+    /**
+     * Exact edition and replacement approval captured by the launcher.
+     * Null old digest means fresh install ONLY; a nonempty digest permits
+     * replacing only that exact prior manifest, rechecked under GameSession
+     * after crash recovery. Neither a stale activity nor another import can
+     * silently change the target after confirmation.
+     */
+    public InstalledModule installPrepared(File module, PrepareKit kit, String expectedCode,
+                                           String expectedPriorManifestSha) throws IOException {
+        if (kit == null || expectedCode == null || !expectedCode.matches("[A-Z0-9]{4}")
+                || (expectedPriorManifestSha != null && !expectedPriorManifestSha.matches("[0-9a-f]{64}"))) {
+            throw new IllegalArgumentException("Invalid preparation approval");
+        }
+        if (!modulesRoot.isDirectory() && !modulesRoot.mkdirs()) throw new IOException("Cannot create modules directory");
+        return verifyAndCommitStaging(module, false, expectedCode, null, null, kit, true, expectedPriorManifestSha);
+    }
+
+    /** Advisory only: never changes compatibility, launch eligibility or data. */
+    public String preparationOriginStatus(String moduleId, PrepareKit current) {
+        if (!ModuleManifest.isSafeModuleId(moduleId)) return PreparationOrigin.UNKNOWN;
+        try {
+            if (!PreparationOrigin.kitForRoot(filesRoot, current)) return PreparationOrigin.UNKNOWN;
+            File base = new File(filesRoot.getCanonicalFile(), MODULES_DIR_NAME);
+            File dir = new File(base, moduleId);
+            if (!dir.getCanonicalFile().equals(dir)) return PreparationOrigin.UNKNOWN;
+            ModuleManifest manifest = ModuleManifest.readFile(new File(dir, MANIFEST_FILE));
+            if (!moduleId.equals(manifest.moduleId)) return PreparationOrigin.UNKNOWN;
+            return PreparationOrigin.status(dir, manifest, current);
+        } catch (IOException | RuntimeException e) {
+            return PreparationOrigin.UNKNOWN;
+        }
     }
 
     /** A prepared module that can never be installed. */
@@ -283,7 +338,22 @@ public final class ModuleStore {
         deleteTreeForceWritable(module);
     }
 
+    /** Worker-only recovery. No history is deleted; a pending job whose game
+     * lease is held is left alone. Callers can surface the recovery failure. */
+    public void recoverPendingReplacements() throws IOException {
+        ModuleReplacement replacement = new ModuleReplacement(filesRoot);
+        if (!replacement.hasPending()) return;
+        try (GameSession lease = GameSession.acquire(filesRoot)) {
+            if (lease == null) throw new IOException("Close the game before recovering its previous module");
+            replacement.recoverAll();
+        }
+    }
+
     public List<InstalledModule> listInstalled() {
+        try { recoverPendingReplacements(); } catch (IOException ignored) {
+            // Keep exposing any installed modules; the explicit recovery and
+            // launch path report failures rather than losing archived data.
+        }
         List<InstalledModule> out = new ArrayList<InstalledModule>();
         File[] children = modulesRoot.listFiles();
         if (children == null) return out;
@@ -299,7 +369,7 @@ public final class ModuleStore {
                 boolean compat = true;
                 String msg = "";
                 try {
-                    m.validate(engineVersion, cpuAbi);
+                    m.validate(engineVersion, cpuAbi, engine3dsVersion);
                 } catch (IllegalArgumentException ex) {
                     compat = false;
                     msg = ex.getMessage();
@@ -331,6 +401,7 @@ public final class ModuleStore {
      * mobile defaults ({@code suspend_state = true}, {@code layout = phone}).
      */
     public GameLaunchConfig prepareLaunch(String moduleId) throws IOException {
+        recoverPendingReplacements();
         if (!ModuleManifest.isSafeModuleId(moduleId)) {
             throw new IllegalArgumentException("Invalid module_id: " + moduleId);
         }
@@ -340,7 +411,7 @@ public final class ModuleStore {
             throw new IOException("Module is not installed: " + moduleId);
         }
         ModuleManifest m = ModuleManifest.readFile(manifestFile);
-        m.validate(engineVersion, cpuAbi);
+        m.validate(engineVersion, cpuAbi, engine3dsVersion);
         if (!moduleId.equals(m.moduleId)) {
             throw new IllegalArgumentException("Manifest module_id mismatch");
         }
@@ -369,7 +440,7 @@ public final class ModuleStore {
         }
         GameLaunchConfig config = new GameLaunchConfig(
                 hostAppId,
-                engineVersion,
+                m.engineVersion,
                 cpuAbi,
                 moduleId,
                 m.gameCode,
@@ -380,14 +451,16 @@ public final class ModuleStore {
                 GameLaunchConfig.DEFAULT_SUSPEND_STATE,
                 GameLaunchConfig.DEFAULT_TOUCH_LAYOUT,
                 GameLaunchConfig.DEFAULT_TOUCH_CONTROLS,
-                GameLaunchConfig.DEFAULT_RESOLUTION_3D);
-        config.ensureDefaultSettingsFile();
+                GameLaunchConfig.DEFAULT_RESOLUTION_3D,
+                m.engine, m.cartridgeSha256);
+        if (!m.is3ds()) config.ensureDefaultSettingsFile();
         return config;
     }
 
     /** Removes a module's binaries/data pack; preserves player saves by default (decision 0010). */
     public boolean removeModule(String moduleId, boolean deletePlayerData) {
         if (!ModuleManifest.isSafeModuleId(moduleId)) return false;
+        try { recoverPendingReplacements(); } catch (IOException ignored) { return false; }
         File moduleDir = new File(modulesRoot, moduleId);
         boolean removed = moduleDir.exists() && deleteTreeForceWritable(moduleDir);
         if (deletePlayerData) {
@@ -444,26 +517,31 @@ public final class ModuleStore {
     }
 
     /**
-     * Removes orphaned {@code .staging-*} and {@code .backup-*} folders left behind if the OS
-     * terminated the app mid-import, and puts back a module stopped between its two renames.
-     * Call only when no module install is actively running.
+     * Removes orphaned partial-import staging folders, and puts back a legacy
+     * module stopped between its two renames. Never deletes a retained legacy
+     * backup or the new rollback history. Call only when no install is active.
      */
     public int cleanupOrphanedTempDirs() {
+        try { recoverPendingReplacements(); } catch (IOException ignored) { return 0; }
         File[] children = modulesRoot.listFiles();
         if (children == null) return 0;
         int cleaned = 0;
         for (File child : children) {
             String name = child.getName();
-            if (child.isDirectory() && name.matches("\\.backup-.+-[0-9a-f-]{36}")) {
-                File target = new File(modulesRoot, name.substring(8, name.length() - 37));
-                if (!target.exists() && child.renameTo(target)) {
-                    continue;
+            if (child.isDirectory() && name.startsWith(".backup-")) {
+                if (name.matches("\\.backup-.+-[0-9a-f-]{36}")) {
+                    String id = name.substring(8, name.length() - 37);
+                    if (ModuleManifest.isSafeModuleId(id)) {
+                        File target = new File(modulesRoot, id);
+                        if (!target.exists()) child.renameTo(target);
+                    }
                 }
+                // Failed restoration, an existing target, or an unknown
+                // legacy backup name: keep the previous bytes, never prune.
+                continue;
             }
-            if (child.isDirectory() && (name.startsWith(".staging-") || name.startsWith(".backup-"))) {
-                if (deleteTreeForceWritable(child)) {
-                    cleaned++;
-                }
+            if (child.isDirectory() && name.startsWith(".staging-")) {
+                if (deleteTreeForceWritable(child)) cleaned++;
             }
         }
         return cleaned;
@@ -496,12 +574,37 @@ public final class ModuleStore {
     }
 
     private InstalledModule verifyAndCommitStaging(File staging, boolean trustNewSigner) throws IOException {
+        return verifyAndCommitStaging(staging, trustNewSigner, null, null, null);
+    }
+
+    private InstalledModule verifyAndCommitStaging(File staging, boolean trustNewSigner,
+            String expectedGameCode, String expectedVersion, String expectedSigner) throws IOException {
+        return verifyAndCommitStaging(staging, trustNewSigner, expectedGameCode, expectedVersion, expectedSigner, null, false, null);
+    }
+
+    private InstalledModule verifyAndCommitStaging(File staging, boolean trustNewSigner,
+            String expectedGameCode, String expectedVersion, String expectedSigner, PrepareKit originKit,
+            boolean exactReplacement, String expectedPriorManifestSha) throws IOException {
+        if (new File(staging, PreparationOrigin.FILE).exists() || new File(staging, PreparationOrigin.PART).exists()) {
+            throw new IllegalArgumentException("Reserved private preparation metadata in module bundle");
+        }
         File manifestFile = new File(staging, MANIFEST_FILE);
         if (!manifestFile.isFile()) {
             throw new IllegalArgumentException("module.json is absent from module bundle");
         }
         ModuleManifest manifest = ModuleManifest.readFile(manifestFile);
-        manifest.validate(engineVersion, cpuAbi);
+        manifest.validate(engineVersion, cpuAbi, engine3dsVersion);
+        if ((expectedGameCode != null && !manifest.gameCode.equals(expectedGameCode))
+                || (expectedVersion != null && !manifest.engineVersion.equals(expectedVersion))
+                || (expectedSigner != null && !manifest.signerFingerprint.equalsIgnoreCase(expectedSigner))) {
+            throw new IllegalArgumentException("Module manifest does not match the confirmed offer");
+        }
+
+        if (manifest.is3ds()) {
+            // No cartridge or assets in the module bundle. The only payloads
+            // allowed here are its own executable code and optional achievements.
+            validate3dsBundleFiles(staging, staging, manifest);
+        }
 
         // Verify library and pak integrity BEFORE checking or persisting any TOFU signer key.
         String stagingCanon = staging.getCanonicalPath() + File.separator;
@@ -544,48 +647,76 @@ public final class ModuleStore {
             }
         }
 
+        // Capture only after all declared payload hashes and signer checks.
+        PreparationOrigin preparedOrigin = PreparationOrigin.capture(filesRoot, staging, manifest, manifestFile, originKit);
         // Android 14+ safer dynamic code loading: shared library MUST be read-only before loading.
         enforceReadOnly(stagedLib);
 
-        File target = new File(modulesRoot, manifest.moduleId);
-        File backup = new File(modulesRoot, ".backup-" + manifest.moduleId + "-" + UUID.randomUUID().toString());
-        boolean movedOld = false;
-        if (target.exists()) {
-            if (!target.renameTo(backup)) {
-                throw new IOException("Cannot back up existing module before upgrade");
+        // The same process-independent lease used by GameActivity prevents
+        // moving any automatic state while a game could be writing it, and
+        // serializes the final commit across launcher/host processes.
+        try (GameSession lease = GameSession.acquire(filesRoot)) {
+            if (lease == null) throw new IOException("Close the game before replacing a module");
+            ModuleReplacement replacement = new ModuleReplacement(filesRoot);
+            replacement.recoverAll();
+            File target = new File(modulesRoot.getCanonicalFile(), manifest.moduleId);
+            if (!target.getCanonicalFile().equals(target)) throw new IOException("Invalid module target");
+            if (exactReplacement) {
+                if (expectedPriorManifestSha == null) {
+                    if (target.exists()) throw new IOException("prepare.reprepareRequired");
+                } else {
+                    File previous = new File(target, MANIFEST_FILE);
+                    if (!previous.getCanonicalFile().equals(previous) || !previous.isFile()
+                            || previous.length() > ModuleManifest.MAX_MANIFEST_BYTES
+                            || !sha256File(previous).equals(expectedPriorManifestSha)) {
+                        throw new IOException("prepare.reprepareConfirmAgain");
+                    }
+                    ModuleManifest old = ModuleManifest.readFile(previous);
+                    if (!old.moduleId.equals(manifest.moduleId) || !old.gameCode.equals(manifest.gameCode)) {
+                        throw new IOException("prepare.reprepareConfirmAgain");
+                    }
+                }
             }
-            movedOld = true;
-        }
-        if (!staging.renameTo(target)) {
-            if (movedOld) {
-                backup.renameTo(target);
+            if (target.exists()) {
+                replacement.replace(staging.getCanonicalFile(), target, manifest.moduleId);
+            } else if (!staging.renameTo(target)) {
+                throw new IOException("Cannot finalize module install");
             }
-            throw new IOException("Cannot finalize module install into " + target.getAbsolutePath());
+            if (preparedOrigin != null) {
+                try { preparedOrigin.record(target); }
+                catch (IOException ignored) {
+                    // Metadata is advisory. A verified installed module still works;
+                    // a crash/write failure is reported as unknown, never guessed.
+                }
+            }
+            if (recordSigner) trustSigner(manifest.signerFingerprint);
+            File dataDir = getDataDirFor(manifest.moduleId);
+            if (!dataDir.isDirectory()) dataDir.mkdirs();
+            File finalLib = new File(target, manifest.library);
+            enforceReadOnly(finalLib);
+            File finalPak = manifest.pak.isEmpty() ? null : new File(target, manifest.pak);
+            return new InstalledModule(manifest, target, dataDir, finalLib, finalPak, true, "");
         }
-        if (movedOld) {
-            deleteTreeForceWritable(backup);
-            // Drop stale slot-0 suspend states from the previous module build so the first launch
-            // after an upgrade boots cleanly from the player's untouched in-game save.
-            clearSuspendStates(manifest.moduleId);
-        }
-        if (recordSigner) {
-            trustSigner(manifest.signerFingerprint);
-        }
-
-        File dataDir = getDataDirFor(manifest.moduleId);
-        if (!dataDir.isDirectory()) {
-            dataDir.mkdirs();
-        }
-        File finalLib = new File(target, manifest.library);
-        enforceReadOnly(finalLib);
-        File finalPak = manifest.pak.isEmpty() ? null : new File(target, manifest.pak);
-        return new InstalledModule(manifest, target, dataDir, finalLib, finalPak, true, "");
     }
 
     public static void enforceReadOnly(File file) throws IOException {
         file.setReadable(true, false);
         if (!file.setWritable(false, false) && file.canWrite()) {
             throw new IOException("Cannot set read-only permissions on " + file.getAbsolutePath());
+        }
+    }
+
+    private static void validate3dsBundleFiles(File root, File dir, ModuleManifest manifest) throws IOException {
+        File[] entries = dir.listFiles();
+        if (entries == null) throw new IOException("Cannot read module bundle");
+        for (File entry : entries) {
+            String rel = root.toURI().relativize(entry.toURI()).getPath();
+            if (entry.isDirectory()) {
+                validate3dsBundleFiles(root, entry, manifest);
+            } else if (!MANIFEST_FILE.equals(rel) && !manifest.library.equals(rel)
+                    && !manifest.achievements.equals(rel)) {
+                throw new IllegalArgumentException("Unexpected file in 3DS module bundle: " + rel);
+            }
         }
     }
 

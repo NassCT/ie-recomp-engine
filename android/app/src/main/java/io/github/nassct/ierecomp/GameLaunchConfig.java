@@ -33,6 +33,8 @@ public final class GameLaunchConfig {
     public final String touchLayout;
     public final String touchControls;
     public final int resolution3d;
+    public final String engine;
+    public final String cartridgeSha256;
 
     public GameLaunchConfig(
             String hostAppId,
@@ -48,6 +50,14 @@ public final class GameLaunchConfig {
             String touchLayout,
             String touchControls,
             int resolution3d) {
+        this(hostAppId, engineVersion, cpuAbi, moduleId, gameCode, moduleDir, dataDir, libraryPath,
+                pakPath, suspendState, touchLayout, touchControls, resolution3d, "ds", "");
+    }
+
+    public GameLaunchConfig(String hostAppId, String engineVersion, String cpuAbi, String moduleId,
+            String gameCode, String moduleDir, String dataDir, String libraryPath, String pakPath,
+            boolean suspendState, String touchLayout, String touchControls, int resolution3d,
+            String engine, String cartridgeSha256) {
         this.hostAppId = hostAppId == null ? ModuleManifest.HOST_APP_ID : hostAppId;
         this.engineVersion = engineVersion == null ? "" : engineVersion;
         this.cpuAbi = cpuAbi == null ? "arm64-v8a" : cpuAbi;
@@ -61,6 +71,21 @@ public final class GameLaunchConfig {
         this.touchLayout = (touchLayout == null || touchLayout.isEmpty()) ? DEFAULT_TOUCH_LAYOUT : touchLayout;
         this.touchControls = (touchControls == null || touchControls.isEmpty()) ? DEFAULT_TOUCH_CONTROLS : touchControls;
         this.resolution3d = resolution3d > 0 ? resolution3d : DEFAULT_RESOLUTION_3D;
+        this.engine = engine;
+        this.cartridgeSha256 = cartridgeSha256;
+    }
+
+    public boolean is3ds() { return "3ds".equals(engine); }
+
+    /** The Android game process offers its verified document to the native
+     * entry by descriptor, never by reopening a /proc or external pathname.
+     * The Activity retains ownership until the native JNI handoff takes it. */
+    public String[] to3dsNativeArguments(int cartridgeFd) {
+        if (!is3ds() || cartridgeFd < 0) {
+            throw new IllegalArgumentException("Invalid 3DS cartridge descriptor");
+        }
+        return new String[]{"--play", "--module-dir", moduleDir, "--data-dir", dataDir,
+                "--cartridge-fd", Integer.toString(cartridgeFd)};
     }
 
     /** Arguments passed to {@code ntr_android_host_main(argc, argv)} by SDLActivity.getArguments(). */

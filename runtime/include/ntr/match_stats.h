@@ -18,7 +18,7 @@ struct MatchSample {
     int holder_team = -1;           // 0, 1, or -1 when nobody holds it
     bool holder_keeper = false;     // the holder is his team's keeper
     float ball_x = 0, ball_y = 0;   // the ball's place, in pixels of the field
-    bool have_keepers = false;      // keeper[] is known
+    bool have_keeper[2] = {};       // each keeper position is known independently
     float keeper_x[2] = {0, 0}, keeper_y[2] = {0, 0};  // each team's keeper (the goal he guards)
     static constexpr int kPlayers = 32;
     int tp[kPlayers];               // TP now per slot, -1 when not on the field
@@ -36,7 +36,19 @@ struct TeamMatchStats {
     int passes = 0;       // the ball kicked and received by a teammate
     int balls_won = 0;    // the ball taken from the rival (tackle, interception, loose ball)
     int techniques = 0;   // techniques used (a player spends TP)
+    int tp_spent = 0;    // sum of observed TP decreases for the same player
     int64_t possession_frames = 0;
+};
+
+// Optional per-match training targets: no rewards, save changes or online record. These are
+// observations since the first sample, so joining a match late does not credit earlier goals.
+struct MatchTrainingProgress {
+    static constexpr int kGoals = 2, kTechniques = 3, kBudget = 40;
+    bool measured = false;
+    int goals = 0, techniques = 0, tp_spent = 0;
+    bool goals_reached() const { return measured && goals >= kGoals; }
+    bool techniques_reached() const { return measured && techniques >= kTechniques; }
+    bool budget_reached() const { return measured && goals >= 1 && tp_spent <= kBudget; }
 };
 
 class MatchStatsTracker {
@@ -48,13 +60,27 @@ public:
 
     void reset() { *this = MatchStatsTracker(); }
 
+    // The match goes on from another moment (a rewind, a state loaded): the next sample is only
+    // compared with, it earns nothing. What was counted before stays.
+    void resync() {
+        joining_ = true;
+        flight_team_ = loose_from_ = last_holder_team_ = last_holder_ = -1;
+        flight_shot_ = false;
+        flight_left_ = 0;
+        for (int& tp : last_tp_) tp = -1;
+    }
+
     void sample(const MatchSample& s) {
         ++frames_;
+        // The score of the match before may still be there on the first frames, then goes to 0.
+        if (frames_ == 1 || s.goals[0] < first_home_goals_) first_home_goals_ = s.goals[0];
+        const bool joining = joining_;
+        joining_ = false;
         // Goals: the real score, whatever happened (a penalty, a goal in a cut-in).
         bool scored = false;
         for (int t = 0; t < 2; ++t) {
             // The first frame takes the score as it is (a match joined late, a savestate).
-            if (frames_ > 1 && s.goals[t] > team_[t].goals) {
+            if (!joining && s.goals[t] > team_[t].goals) {
                 scored = true;
                 // A goal comes from a shot: counted once if the flight was not already one.
                 if (!(flight_team_ == t && flight_shot_)) ++team_[t].shots;
@@ -65,9 +91,12 @@ public:
         }
         // Techniques: a player of the field spending TP (TP never goes down otherwise).
         for (int i = 0; i < MatchSample::kPlayers; ++i) {
-            if (s.team[i] >= 0 && last_tp_[i] >= 0 && s.tp[i] >= 0 && s.tp[i] < last_tp_[i] && s.team[i] == last_team_[i] &&
-                s.who[i] == last_who_[i])
+            if (s.team[i] == 0 && s.tp[i] >= 0) observed_home_ = true;
+            if (s.team[i] >= 0 && s.team[i] < 2 && last_tp_[i] >= 0 && s.tp[i] >= 0 && s.tp[i] < last_tp_[i] && s.team[i] == last_team_[i] &&
+                s.who[i] == last_who_[i]) {
                 ++team_[s.team[i]].techniques;
+                team_[s.team[i]].tp_spent += last_tp_[i] - s.tp[i];
+            }
             last_tp_[i] = s.tp[i];
             last_team_[i] = s.team[i];
             last_who_[i] = s.who[i];
@@ -108,8 +137,8 @@ public:
                 flight_left_ = kFlightFrames;
             }
             if (flight_team_ >= 0) {
-                if (!flight_shot_ && s.have_keepers) {
-                    const int rival = 1 - flight_team_;
+                const int rival = 1 - flight_team_;
+                if (!flight_shot_ && s.have_keeper[rival]) {
                     const float dx = s.ball_x - s.keeper_x[rival], dy = s.ball_y - s.keeper_y[rival];
                     if (std::sqrt(dx * dx + dy * dy) < kShotRange) {
                         flight_shot_ = true;
@@ -126,17 +155,26 @@ public:
     }
 
     const TeamMatchStats& team(int t) const { return team_[t & 1]; }
+    MatchTrainingProgress training() const {
+        return {observed_home_, team_[0].goals > first_home_goals_ ? team_[0].goals - first_home_goals_ : 0,
+                team_[0].techniques, team_[0].tp_spent};
+    }
     int64_t frames() const { return frames_; }
-    // The share of the ball (0-100) of team `t`, 50 before anyone had it.
+    // The share of the ball (0-100) of team `t`, -1 until measured.
+    // Round one team and take the complement: the displayed shares always sum to 100.
     int possession_percent(int t) const {
         const int64_t total = team_[0].possession_frames + team_[1].possession_frames;
-        if (total <= 0) return 50;
-        return int(std::lround(100.0 * double(team_[t & 1].possession_frames) / double(total)));
+        if (total <= 0) return -1;
+        const int home = int(std::lround(100.0 * double(team_[0].possession_frames) / double(total)));
+        return (t & 1) ? 100 - home : home;
     }
 
 private:
     std::array<TeamMatchStats, 2> team_{};
     int64_t frames_ = 0;
+    bool joining_ = true;    // the next sample has nothing to be compared with
+    int first_home_goals_ = 0;
+    bool observed_home_ = false;
     int last_holder_team_ = -1;
     int last_holder_ = -1;
     int flight_team_ = -1;   // the team that kicked the ball still in the air, -1 when none

@@ -103,7 +103,7 @@ class RenderPolishTest(unittest.TestCase):
         host = (ROOT / "runtime" / "src" / "host.cpp").read_text(encoding="utf-8")
 
         # R-18: SDL_EVENT_WINDOW_FOCUS_LOST resets touching, dragging_small, and touch pad.
-        m_focus = re.search(r"case SDL_EVENT_WINDOW_FOCUS_LOST:(.*?)break;", host, re.S)
+        m_focus = re.search(r"case SDL_EVENT_WINDOW_FOCUS_LOST:\n(.*?)break;", host, re.S)  # not the background loop's
         self.assertIsNotNone(m_focus)
         focus_case = m_focus.group(1)
         self.assertIn("g_in.touching = false;", focus_case)

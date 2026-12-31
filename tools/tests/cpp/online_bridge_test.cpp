@@ -1667,6 +1667,7 @@ public:
 
     void close() override { connected_.store(false, std::memory_order_release); }
     bool is_connected() const override { return connected_.load(std::memory_order_acquire); }
+    void block_writes(bool blocked) { writes_blocked_.store(blocked, std::memory_order_release); }
 
     void inject_server_message(const ServerMessage& msg) {
         std::lock_guard<std::mutex> lk(io_mu_);
@@ -1704,7 +1705,10 @@ public:
     TransportIoResult write_nonblocking(const uint8_t* buf, size_t len, size_t& out_bytes) override {
         out_bytes = 0;
         if (!is_connected()) return TransportIoResult::Disconnected;
+        if (writes_blocked_.load(std::memory_order_acquire)) return TransportIoResult::WouldBlock;
         std::lock_guard<std::mutex> lk(io_mu_);
+        // A real transport can write only part of a large buffered burst.
+        len = std::min<size_t>(len, 16 * 1024);
         out_bytes = len;
 
         if (!handshake_done_) {
@@ -1911,6 +1915,7 @@ private:
     std::shared_ptr<MockMatchServerState> srv_;
     bool send_initial_challenge_ = true;
     std::atomic<bool> connected_{false};
+    std::atomic<bool> writes_blocked_{false};
     std::mutex io_mu_;
     bool handshake_done_ = false;
     bool close_when_drained_ = false;
@@ -1958,8 +1963,28 @@ void test_mock_ws_realtime_pvp_full_lifecycle() {
            }),
            "pvp_ws: connected and received challenge #1");
 
-    // 1. Decline challenge #1 -> receive challenge #2 -> accept -> MatchSessionStarted!
-    expect(bridge.send_match_challenge_respond("chal-1", false), "pvp_ws: decline chal-1");
+    // 1. Simulate a stalled local transport. Once the bounded send queue fills,
+    // a failed attempt must leave exactly the invitation that the player can retry.
+    {
+        std::lock_guard<std::mutex> lk(tr_mu);
+        expect(raw_tr != nullptr, "pvp_ws: mock transport for backpressure");
+        raw_tr->block_writes(true);
+    }
+    const std::string fixture_payload(32000, 'x');
+    // Send large valid synthetic messages only to this in-memory mock to fill
+    // both the pending frame buffer and the bounded local send queue.
+    expect(wait_until([&]() { return !bridge.send_chat(ChatChannelGlobal{}, fixture_payload); }),
+           "pvp_ws: local send queue saturated");
+    expect(!bridge.send_match_challenge_respond("chal-1", false), "pvp_ws: unsent reply returns false");
+    expect(bridge.pending_match_challenge().has_value() && bridge.pending_match_challenge()->challenge_id == "chal-1",
+           "pvp_ws: unsent reply preserves exact invitation");
+    {
+        std::lock_guard<std::mutex> lk(tr_mu);
+        raw_tr->block_writes(false);
+    }
+    // Retry the same ID only until admitted. The server still has the last word.
+    expect(wait_until([&]() { return bridge.send_match_challenge_respond("chal-1", false); }),
+           "pvp_ws: retry exact chal-1 after local backpressure");
     expect(wait_until([&]() {
                auto c = bridge.pending_match_challenge();
                return c.has_value() && c->challenge_id == "chal-2";

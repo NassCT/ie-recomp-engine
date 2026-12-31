@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <string_view>
 
 #include <ntr/guest.h>
 #include <ntr/match_stats.h>
@@ -21,6 +22,8 @@
 
 #include "game.h"
 #include "runtime.h"
+#include "versus.h"
+#include "wm_link.h"
 
 namespace ntr {
 
@@ -48,6 +51,8 @@ struct Game {
     // The match in progress, or the last one.
     bool in_match = false;
     bool have_match = false;
+    bool training_solo = false;
+    bool training_interrupted = false;
     MatchStatsTracker stats;
     // What the pause menu's page shows during the match: `stats`, held from the moment the game decides
     // a goal to the one it shows it, or the page would tell the end of the shot.
@@ -122,7 +127,7 @@ void read_sample(MatchSample& s) {
         if (p.keeper) {  // where each goal is
             s.keeper_x[team] = p.x;
             s.keeper_y[team] = p.y;
-            s.have_keepers = true;
+            s.have_keeper[team] = true;
         }
         if (p.holder) {
             s.holder = p.index;
@@ -139,6 +144,8 @@ void read_sample(MatchSample& s) {
 void match_started() {
     g.in_match = true;
     g.have_match = true;
+    g.training_solo = !versus_on() && wm_link() == nullptr;
+    g.training_interrupted = false;
     g.stats.reset();
     g.page.reset();
     g.held = 0;
@@ -255,7 +262,15 @@ void speedrun_frame(bool timer_on, bool stats_on, uint16_t ds_buttons) {
 }
 
 void speedrun_assist(const char* reason) {
-    if (!g.timer_on || !reason || !*reason) return;
+    if (!reason || !*reason) return;
+    // Do not count objectives through a rewound, loaded or edited timeline. The speedrun timer
+    // need not be enabled: the optional match page may be the only feature in use.
+    if (g.in_match && (std::string_view(reason) == "rewind" || std::string_view(reason) == "save_state" ||
+                       std::string_view(reason) == "debug")) {
+        g.training_interrupted = true;
+        g.stats.resync();
+    }
+    if (!g.timer_on) return;
     if (!g.timer.running()) {
         g.pending_assist = reason;  // kept until the title screen: a run starting now is assisted
         return;
@@ -304,6 +319,8 @@ bool match_stats_view(ui::MatchStatsView& view) {
     view.detailed = false;
 #endif
     view.live = g.in_match;
+    view.training_solo = g.training_solo && !versus_on() && wm_link() == nullptr;
+    view.training_interrupted = g.training_interrupted;
     return true;
 }
 

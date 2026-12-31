@@ -2284,9 +2284,9 @@ void OnlineSessionController::forget_match_challenge(const std::string& challeng
 }
 
 bool OnlineSessionController::respond_match_challenge(std::string challenge_id, bool accept, std::optional<std::string> reason) {
-    if (!active_) return false;
+    if (!active_ || !bridge_.send_match_challenge_respond(challenge_id, accept, std::move(reason))) return false;
     match_client_.dismiss_challenge(challenge_id);
-    return bridge_.send_match_challenge_respond(std::move(challenge_id), accept, std::move(reason));
+    return true;
 }
 
 bool OnlineSessionController::send_match_frame(uint32_t tick,

@@ -357,8 +357,8 @@ void team_sheet(ImDrawList* dl, SDL_Renderer* renderer, const TeamView& v, ImVec
             if (*cost) kit_text(dl, g_fonts.text, 14, right -= cost_w, cy, kMute, cost, cost_w), right -= U(8);
             if (*grown) kit_text(dl, g_fonts.label, 13, right -= grown_w, cy, kYellow, grown, grown_w), right -= U(8);
         }
-        const float used = kit_text(dl, g_fonts.bold, 18, name_x, up, IM_COL32_WHITE, t.name.c_str(), right - name_x - (t.blocks ? U(16) : 0));
-        if (t.blocks) kit_text(dl, g_fonts.heavy, 12, name_x + used + U(4), up - U(6), kKitKind[2], "B", U(14));
+        const float used = kit_text(dl, g_fonts.bold, 18, name_x, up, IM_COL32_WHITE, t.name.c_str(), right - name_x - (t.sign ? U(16) : 0));
+        if (t.sign) kit_text(dl, g_fonts.heavy, 12, name_x + used + U(4), up - U(6), kKitKind[t.sign == 'B' ? 2 : 3], technique_badge(t.sign), U(14));
     }
     const float bottom = hi.y - foot + U(8);
     dl->AddLine(ImVec2(lo.x, bottom), ImVec2(hi.x, bottom), kLine, 1);

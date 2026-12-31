@@ -97,13 +97,13 @@ public final class AndroidPrepareTest {
         check(ready.size() == 1, "one module ready");
         ModuleStore store = new ModuleStore(files, args[3], "arm64-v8a");
         try {
-            new ModuleStore(files, "9.9.9", "arm64-v8a").installPrepared(ready.get(0));
+            new ModuleStore(files, "9.9.9", "arm64-v8a").installPrepared(ready.get(0), kit);
             check(false, "refused by another version of the app");
         } catch (IllegalArgumentException e) {
             check(ModuleError.classify(e).code == ModuleError.Code.ENGINE_MISMATCH, "with its reason: " + e);
         }
         check(preparer.readyModules().size() == 1, "still there: only the caller throws it away");
-        ModuleStore.InstalledModule installed = store.installPrepared(ready.get(0));
+        ModuleStore.InstalledModule installed = store.installPrepared(ready.get(0), kit);
         check(installed.compatible && installed.pakFile.isFile(), "installed");
         check(!installed.libraryFile.canWrite() || "root".equals(System.getProperty("user.name")), "read-only");
         check(new File(installed.moduleDir, "game/achievements/icons/a.png").isFile(), "achievements");
@@ -112,6 +112,14 @@ public final class AndroidPrepareTest {
 
         check(PhonePreparer.jobsFor(3900L << 20, 8) == 1, "4 GB: one file at a time");
         check(PhonePreparer.jobsFor(5500L << 20, 8) == 2, "6 GB: two");
+        check(PhonePreparer.jobsForPreparation(8000L << 20, 3000L << 20, 8, false, false, true) == 2,
+                "IE3: two only on a cool phone with headroom");
+        check(PhonePreparer.jobsForPreparation(8000L << 20, 3000L << 20, 8, false, true, true) == 1,
+                "warm phone: one file at a time");
+        check(PhonePreparer.jobsForPreparation(8000L << 20, 1500L << 20, 8, false, false, true) == 1,
+                "busy phone: one file at a time");
+        check(PhonePreparer.jobsForPreparation(5500L << 20, 3000L << 20, 8, false, false, true) == 1,
+                "IE3 on a 6 GB phone: one file at a time");
         try {
             preparer.workOf("../x");
             check(false, "a game's name is not a path");

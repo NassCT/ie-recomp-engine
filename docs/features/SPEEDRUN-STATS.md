@@ -57,13 +57,25 @@ match afterwards. Read from the game's memory every frame of the match, never wr
 | Statistic | What is counted |
 |---|---|
 | Goals | The real score (`NTR_MATCH_GOALS_REAL`), the one the result is decided from. It changes as the shot leaves: during the match the pause menu's page holds its numbers until the game shows the goal (`match_goals_now`). |
-| Possession | The frames of open play (the play screen in state 4) where a player of each team holds the ball (the ball's holder), as a share. |
-| Shots | A kick (the holder lets the ball go) that comes within 64 pixels of the rival's keeper before anybody holds it again, or that ends in a goal. |
+| Possession | The frames of open play (the play screen in state 4) where a player of each team holds the ball (the ball's holder), as a share; unknown before a player holds the ball in open play; percentages always add up to 100. |
+| Shots | A kick (the holder lets the ball go) that comes within 64 pixels of the rival's known keeper position before anybody holds it again, or that ends in a goal. |
 | Saves | A shot of the rival that the keeper ends up holding. |
 | Passes | A kick received by a teammate of the kicker. |
 | Balls won | The ball taken from the rival: a tackle or a duel won (the holder changes team), a kick intercepted, a loose ball picked up. |
 | Techniques | A player on the field spending TP (TP never goes down otherwise). |
+| TP spent | Sum of observed TP decreases for the same player in the same slot. Recovery or a substitution does not count: an indication of technique resource consumption, not an estimate of unseen events. |
 | Fouls | Not counted: IE2's matches have none to read (free kicks come from the story's scripts and rules). |
+
+### Optional solo practice targets (hidden trial)
+
+The existing Match page has three optional targets: score two goals, use three techniques, and score one
+goal within a cumulative 40 TP budget. Progress begins at the first observed match frame (no credit
+for earlier goals if the player joined late). The budget is the current observed expenditure, not the
+cost of only the shot, and exceeding it removes that target's reached status. The panel is not available
+online or with a wireless opponent. Rewind, quick-state loading and debug memory edits interrupt targets
+until the next observed match. They are local observations, not achievements, promises of rewards, or
+changes to the save; there are no external records. Unmapped cartridges or unmeasured player data do
+not display fictitious progress.
 
 ### Where it is in memory (every European cartridge)
 

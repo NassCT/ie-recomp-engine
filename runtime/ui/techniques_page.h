@@ -64,9 +64,9 @@ void tech_slot(ImDrawList* dl, SDL_Renderer* renderer, const TechView& v, int i,
         if (who < 0 || !s.fits[k]) dl->AddRect(a, b, who < 0 ? kTheme.soft : kTheme.less, U(kTheme.round_button), 0, U(2));
         right = a.x - U(6);
     }
-    const float room = right - U(8) - name - (s.what.blocks ? U(16) : 0);
+    const float room = right - U(8) - name - (s.what.sign ? U(16) : 0);
     const float used = kit_text(dl, g_fonts.heavy, 20, name, cy, kTheme.title, s.what.name.c_str(), room);
-    if (s.what.blocks) kit_text(dl, g_fonts.heavy, 14, name + used + U(4), cy - U(6), kKitKind[2], "B", U(14));
+    if (s.what.sign) kit_text(dl, g_fonts.heavy, 14, name + used + U(4), cy - U(6), kKitKind[s.what.sign == 'B' ? 2 : 3], technique_badge(s.what.sign), U(14));
 }
 
 void tech_manual(ImDrawList* dl, const TechManual& m, ImVec2 lo, ImVec2 hi, bool chosen, int line, bool free, bool mouse_moved) {
@@ -86,8 +86,10 @@ void tech_manual(ImDrawList* dl, const TechManual& m, ImVec2 lo, ImVec2 hi, bool
     }
     char text[16] = "";
     if (m.count > 1) std::snprintf(text, sizeof text, "x%d", m.count);
-    const float used = kit_text(dl, g_fonts.heavy, 19, x, cy, ink, m.what.name.c_str(), right - x - (*text ? U(34) : 0));
-    if (*text) kit_text(dl, g_fonts.label, 15, x + used + U(8), cy, soft, text, U(28));
+    const float badge = m.what.sign ? U(22) : 0;
+    const float used = kit_text(dl, g_fonts.heavy, 19, x, cy, ink, m.what.name.c_str(), right - x - (*text ? U(34) : 0) - badge);
+    if (m.what.sign) kit_text(dl, g_fonts.heavy, 14, x + used + U(4), cy - U(6), soft, technique_badge(m.what.sign), U(16));
+    if (*text) kit_text(dl, g_fonts.label, 15, x + used + badge + U(8), cy, soft, text, U(28));
 }
 
 // One who could take the place: the face, the name.

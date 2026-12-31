@@ -22,7 +22,7 @@ CHANGE = re.compile(r"\[video\] 3D resolution \(auto\): x(\d+) -> x(\d+)")
 def run(extra: dict, window: bool) -> str:
     with tempfile.TemporaryDirectory() as tmp:
         cfg = Path(tmp) / "test.ini"
-        cfg.write_text("[video]\nfullscreen = false\nresolution_3d = auto\n", encoding="utf-8")
+        cfg.write_text("[video]\nfullscreen = false\nresolution_3d = auto\ndefaults_from = 2\n", encoding="utf-8")
         env = {k: v for k, v in os.environ.items() if not k.startswith("NTR_")}
         env.update(NTR_MUTE="1", NTR_MODS="", NTR_CONFIG=str(cfg), NTR_DATA_DIR=tmp,
                    NTR_SAVE=str(Path(tmp) / "test.sav"), NTR_LOG_FILE="", **extra)

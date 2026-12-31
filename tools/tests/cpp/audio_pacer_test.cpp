@@ -4,9 +4,11 @@
 // host_audio_push does. Prints one line per failed check and exits with 1 if any failed.
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
 #include "audio_pacer.h"
+#include "audio_telemetry.h"
 
 namespace {
 
@@ -569,9 +571,98 @@ void test_boot_silence_underrun_immunity() {
     }
 }
 
+// A change from a device with large blocks to a low-latency one must release
+// only its old hardware margin. Model the queue actually draining at the
+// returned frequency ratio rather than forcing it to follow the target.
+void test_device_switch() {
+    constexpr int base = 2181, large = 6000, count = 547;
+    AudioPacer pacer(base,1.0);
+    pacer.set_min_target(large);
+    pacer.next(large-count,count,false,0);
+    pacer.set_min_target(base/2);
+    expect(pacer.target()==large, "device switch: no abrupt drop of buffered sound");
+    double queue=large;
+    int previous=pacer.target();
+    int seconds_to_floor=0;
+    for(int i=0;i<60*120;++i) {
+        pacer.set_min_target(base/2);  // repeated equivalent format reports
+        auto d=pacer.next(int(queue),count,false,0);
+        expect(d.push && d.silence==0 && !d.fade_tail, "device switch drains without dropping/refilling");
+        expect(pacer.target()<=previous && previous-pacer.target()<=2, "device switch gradual bound");
+        if (pacer.target()==base && !seconds_to_floor) seconds_to_floor=i/60+1;
+        previous=pacer.target();
+        queue=std::max(0.0,queue+count-double(count)*d.ratio);
+    }
+    std::printf("device switch DS: %d -> %d target in %ds, final queue %.0f, underruns %u, drops %u\n",
+                large,pacer.target(),seconds_to_floor,queue,pacer.stats().underruns,pacer.stats().dropped);
+    expect(pacer.target()==base && seconds_to_floor>30 && seconds_to_floor<90, "device switch eventually reaches configured minimum");
+    expect(queue < base + count*2 && pacer.stats().dropped==0 && pacer.stats().underruns==0, "device switch queue settles cleanly");
+
+    AudioPacer learned(base,1.0);
+    learned.set_min_target(large);
+    learned.next(large,count,false,0);
+    learned.next(0,count,false,700);
+    const int old=learned.target();
+    expect(old>large,"adaptive margin learned on the large device");
+    learned.set_min_target(base);
+    for(int i=0;i<60*120;++i) learned.next(learned.target(),count,false,0);
+    expect(learned.target()==base+old-large,"release preserves learned margin");
+
+    AudioPacer shaky(base,1.0);
+    shaky.set_min_target(large);
+    shaky.next(large,count,false,0);
+    shaky.set_min_target(base);
+    for(int i=0;i<60;++i) shaky.next(shaky.target(),count,false,0);
+    const int before=shaky.target();
+    shaky.next(0,count,false,512);
+    const int after=shaky.target();
+    expect(after>=before && shaky.stats().underruns==1,"genuine underrun cancels the device drain");
+    for(int i=0;i<60*100;++i) shaky.next(shaky.target(),count,false,0);
+    expect(shaky.target()==after,"do not continue draining during real instability");
+}
+
+void test_audio_telemetry() {
+    using namespace ntr::audio_telemetry;
+    Window w(1000.0); // synthetic source rate, no stream or audio samples
+    constexpr uint64_t ms=1000000;
+    w.begin(1000*ms,{5,40,2,1});
+    w.observe(1010*ms,20,10);
+    w.observe(1020*ms,10,20);
+    w.observe(1045*ms,0,10);
+    auto s=w.take(1050*ms,{7,74,3,4});
+    expect(s.wall_ms==50 && s.observations==3 && s.queue_min==0 && s.queue_max==20 && s.queue_sum==30, "real zero depth distinct, source queue min/mean/max");
+    expect(s.intervals==2 && s.gap_sum_ms==35 && s.gap_max_ms==25, "two irregular submission gaps");
+    expect(s.deviation_sum_ms==5 && s.deviation_max_ms==5, "variable chunk duration, deviation not hardware latency");
+    expect(s.delta.underruns==2 && s.delta.shortfall_samples==34 && s.delta.refills==1 && s.delta.dropped==3 && !s.counter_reset, "window counters not totals");
+    auto text=format(s,25);
+    expect(std::strstr(text.data(),"source_queue_ms=0.00/10.00/20.00") && std::strstr(text.data(),"shortfall_ms=34.00"), "sample values converted to source milliseconds");
+    expect(std::strstr(text.data(),"submit_gap_ms=17.50/25.00") && std::strstr(text.data(),"nominal_deviation_ms=2.50/5.00"), "format means and maxima");
+    s=w.take(1060*ms,{7,74,3,4});
+    text=format(s,25);
+    expect(!s.observations && !s.intervals && !s.delta.underruns && !s.delta.dropped, "report drains observations and deltas");
+    expect(std::strstr(text.data(),"source_queue_ms=n/a") && std::strstr(text.data(),"submit_gap_ms=n/a"), "unobserved is not zero");
+    w.observe(1070*ms,12,10);
+    s=w.take(1080*ms,{7,74,3,4});
+    expect(s.observations==1 && s.intervals==1 && s.gap_max_ms==25 && s.deviation_max_ms==15, "continuous gap assigned to window containing next observation");
+    w.break_interval(); // pause/restart/device change: never measure that wall gap
+    w.observe(5000*ms,12,10);
+    w.observe(5010*ms,13,10);
+    w.observe(5020*ms,-1,10); // SDL query failed: no observation, no continuity
+    w.observe(6000*ms,14,10);
+    w.observe(6010*ms,8,10,false); // intentional fast forward
+    w.observe(9000*ms,16,10);
+    s=w.take(9010*ms,{7,74,4,4});
+    expect(s.observations==4 && s.intervals==1 && s.gap_max_ms==10 && !s.deviation_max_ms, "paused/invalid/fast-forward gaps excluded");
+    expect(s.delta.refills==1 && !s.delta.underruns && !s.delta.shortfall_samples, "intentional refill not reported as shortfall");
+    s=w.take(9020*ms,{1,2,0,0});
+    expect(s.counter_reset && s.delta.underruns==1 && s.delta.shortfall_samples==2 && !s.delta.dropped, "counter reset explicit, no unsigned underflow");
+}
+
 }  // namespace
 
 int main() {
+    test_audio_telemetry();
+    test_device_switch();
     test_drift();
     test_fast_forward();
     test_stall();

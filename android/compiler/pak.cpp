@@ -114,7 +114,9 @@ private:
 
 }  // namespace
 
-std::string read_cartridge(xlat::RomFile& rom, const fs::path& out, const std::function<bool(uint64_t)>& progress) {
+std::string read_cartridge(xlat::RomFile& rom, const fs::path& out, const std::function<bool(uint64_t)>& progress,
+                           std::string* sha256_out) {
+    if (sha256_out) sha256_out->clear();
     uint8_t header[0x200];
     if (rom.size() < sizeof header) throw std::runtime_error(rom.name() + " is too small for a DS cartridge");
     rom.read(0, header, sizeof header);
@@ -142,12 +144,14 @@ std::string read_cartridge(xlat::RomFile& rom, const fs::path& out, const std::f
     }
 
     ntr::Sha1 sha1;
+    ntr::Sha256 sha256;
     std::vector<uint8_t> block(1 << 20);
     size_t next = 0;  // the first range not written to its end
     for (uint64_t at = 0; at < rom.size();) {
         const size_t n = size_t(std::min<uint64_t>(block.size(), rom.size() - at));
         rom.read(at, block.data(), n);
         sha1.update(block.data(), n);
+        if (sha256_out) sha256.update(block.data(), n);
         for (; pak && next < ranges.size(); next++) {
             const Range& r = ranges[next];
             const uint64_t from = std::max(r.start, at), to = std::min(r.end, at + n);
@@ -168,6 +172,7 @@ std::string read_cartridge(xlat::RomFile& rom, const fs::path& out, const std::f
         for (size_t i = 0; i + 2 <= digest.size(); i += 2) bytes.push_back(uint8_t(std::stoi(digest.substr(i, 2), nullptr, 16)));
         pak->finish(bytes);
     }
+    if (sha256_out) *sha256_out = sha256.hex();
     return digest;
 }
 

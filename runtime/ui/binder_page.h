@@ -54,9 +54,9 @@ int binder_page(Config& config, SDL_Renderer* renderer, const BinderView& v, con
         const int element = std::clamp(line.element, 0, 4);
         team_element_icon(dl, element, ImVec2(lo.x + U(28), cy), U(26), on ? team_shade(kTheme.element[element], kTheme.ground, 0.25f) : kTheme.element[element],
                           on ? kTheme.on : kTheme.plate_bottom);
-        const float room = right - step * (cost ? 3.0f : 2.0f) - at - (line.blocks ? U(18) : 0);
+        const float room = right - step * (cost ? 3.0f : 2.0f) - at - (line.sign ? U(18) : 0);
         const float used = kit_text(dl, g_fonts.heavy, 20, at, cy, ink, line.name.c_str(), room);
-        if (line.blocks) kit_text(dl, g_fonts.heavy, 13, at + used + U(4), cy - U(6), on ? kTheme.on_ink : kTheme.level, "B", U(14));
+        if (line.sign) kit_text(dl, g_fonts.heavy, 13, at + used + U(4), cy - U(6), on ? kTheme.on_ink : kTheme.level, technique_badge(line.sign), U(14));
         binder_number(dl, right, cy, line.manuals, ink, 1, "x");
         binder_number(dl, right - step, cy, line.players, ink, 1);
         if (cost) binder_number(dl, right - 2 * step, cy, line.cost, ink, 1);
@@ -75,9 +75,10 @@ int binder_page(Config& config, SDL_Renderer* renderer, const BinderView& v, con
         const BinderLine& t = v.chosen;
         char text[48] = "";
         if (t.cost) std::snprintf(text, sizeof text, "%d %s", t.cost, L("TP"));
-        const float cost_w = text_size(g_fonts.heavy, 21, text).x, mark = t.element ? U(34) : 0;
-        const float used = kit_text(dl, g_fonts.heavy, 27, inner, y, kTheme.title, t.name.c_str(), wide - cost_w - mark - U(12));
+        const float cost_w = text_size(g_fonts.heavy, 21, text).x, mark = t.element ? U(34) : 0, badge = t.sign ? U(24) : 0;
+        const float used = kit_text(dl, g_fonts.heavy, 27, inner, y, kTheme.title, t.name.c_str(), wide - cost_w - mark - badge - U(12));
         if (t.element) team_element_icon(dl, t.element, ImVec2(inner + used + U(24), y), U(26), kTheme.element[std::clamp(t.element, 0, 4)], kTheme.panel_top);
+        if (t.sign) kit_text(dl, g_fonts.heavy, 16, inner + used + mark + U(8), y, kTheme.level, technique_badge(t.sign), badge);
         kit_text(dl, g_fonts.heavy, 21, x1 - pad - cost_w, y, kTheme.tp, text, cost_w);
         y += 26 * fit;
         text_at(dl, g_fonts.text, 19, ImVec2(inner, y), kTheme.ink, v.about.c_str(), wide);

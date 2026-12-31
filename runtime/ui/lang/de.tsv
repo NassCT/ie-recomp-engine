@@ -524,7 +524,7 @@ How much the colours are moved.	Wie stark die Farben verschoben werden.
 Menu size	Menügröße
 Size of this menu and of the notices; larger than normal, the menu takes the whole window.	Größe dieses Menüs und der Hinweise; größer als normal füllt das Menü das ganze Fenster.
 High contrast	Hoher Kontrast
-This menu on a plain black frame, with brighter text and a thicker outline.	Dieses Menü auf schlicht schwarzem Rahmen, mit hellerem Text und dickerem Umriss.
+This menu on a plain black frame, with brighter text and a thicker outline. On phones, touch controls use white symbols and stronger outlines.	Dieses Menü auf schlicht schwarzem Rahmen, mit hellerem Text und dickerem Umriss. Auf dem Handy haben die Touch-Steuerelemente weiße Symbole und stärkere Umrisse.
 Reduce flashes	Blitze abschwächen
 Softens the white flashes of the whole screen (super techniques): the brightness rises a little at a time.	Mildert weiße Blitze über den ganzen Bildschirm (Spezialtechniken): Die Helligkeit steigt nach und nach.
 Press instead of hold	Drücken statt halten
@@ -1370,3 +1370,21 @@ Matches, comfort and language	Spiele, Komfort und Sprache
 Menus, colours and keys	Menüs, Farben und Tasten
 Runs the game several times faster while held (the speed is on the Game page).	Lässt das Spiel beim Halten mehrfach schneller laufen (die Geschwindigkeit steht unter Spiel).
 Music volume	Musik
+Touch - / +: speed · II: pause · CAM: free camera · X: back to the match	Tippe - / +: Tempo · II: Pause · CAM: freie Kamera · X: zurück zum Spiel
+Tap to watch it again	Tippe, um es noch einmal anzusehen
+TP spent	Verbrauchte TP
+Haptic feedback	Haptisches Feedback
+A short system vibration for a touch control press. None for the stylus or a held control.	Kurze Systemvibration beim Drücken einer Touch-Steuerung. Keine beim Touchstift oder Halten.
+TRAINING TARGETS	TRAININGSZIELE
+Timeline changed. Targets restart in the next match.	Spielverlauf geändert. Die Ziele beginnen im nächsten Spiel neu.
+Waiting for match data.	Warte auf Spieldaten.
+Optional practice. Measured from the first observed frame; no rewards or changes to your save.	Freiwilliges Training ab dem ersten erfassten Bild. Keine Belohnungen oder Änderungen am Spielstand.
+Score two goals	Zwei Tore erzielen
+Use three techniques	Drei Techniken einsetzen
+Score a goal within 40 TP	Ein Tor mit höchstens 40 TP erzielen
+Target reached	Ziel erreicht
+Budget exceeded	TP-Limit überschritten
+Left-handed controls	Steuerung für Linkshänder
+Moves movement controls to the right and action buttons to the left. Screens and stylus stay unchanged.	Verschiebt die Bewegungssteuerung nach rechts und die Aktionstasten nach links. Bildschirme und Stift bleiben unverändert.
+Distinct match markers	Unterscheidbare Spielmarkierungen
+A white chevron marks the controlled player; a hollow diamond marks the pass target. Only for the existing button-play indicators.	Ein weißer Winkel markiert den gesteuerten Spieler, eine hohle Raute das Passziel. Nur für die vorhandenen Markierungen der Tastensteuerung.

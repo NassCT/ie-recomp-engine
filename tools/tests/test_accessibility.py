@@ -47,13 +47,13 @@ class AccessibilitySettingsTest(unittest.TestCase):
         for lang, body in (("en", en), ("fr", fr)):
             section = body.split("[accessibility]")[1].split("\n[")[0]
             for line in ("color_filter = off", "color_strength = 100", "ui_scale = 100", "high_contrast = false",
-                         "reduce_flashes = false", "hold_toggles = false"):
+                         "reduce_flashes = false", "hold_toggles = false", "match_markers = false"):
                 self.assertIn("\n" + line + "\n", section, f"{lang}: {line}")
 
     def test_pause_menu(self):
         ui = (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8")
         self.assertIn('section(L("COLOURS AND FLASHES"))', ui)
-        for key in ("color_filter", "color_strength", "ui_scale", "high_contrast", "reduce_flashes", "hold_toggles"):
+        for key in ("color_filter", "color_strength", "ui_scale", "high_contrast", "reduce_flashes", "hold_toggles", "match_markers"):
             self.assertIn(f'"accessibility", "{key}"', ui)
         # The notices follow the chosen size too.
         self.assertNotIn("g_u = std::clamp(io.DisplaySize.y / 520, 0.6f, 3.0f);", ui)
@@ -64,6 +64,10 @@ class AccessibilitySettingsTest(unittest.TestCase):
         self.assertIn("read_accessibility_settings();", host)
         self.assertIn("ui::set_accessibility(", host)
         self.assertIn("if (g_in.hold_toggles)", host)
+        self.assertIn('cfg.get_bool("accessibility","match_markers")', host)
+        self.assertIn("marker_trials && *marker_trials=='1'", host)
+        self.assertEqual(host.count("g_video.distinct_match_markers && !online_rules()"), 2)
+
 
 
 if __name__ == "__main__":

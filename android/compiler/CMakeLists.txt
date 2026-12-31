@@ -9,7 +9,8 @@ include_directories(${ENGINE}/recompiler/src ${ENGINE}/runtime/include)
 file(GLOB TRANSLATOR ${ENGINE}/recompiler/src/*.cpp)
 list(REMOVE_ITEM TRANSLATOR ${ENGINE}/recompiler/src/main.cpp)
 # Its own standard and exceptions, which LLVM's build turns off.
-add_library(ie_prepare OBJECT prepare.cpp pak.cpp ${TRANSLATOR} ${ENGINE}/runtime/src/hash.cpp)
+add_library(ie_prepare OBJECT prepare.cpp prepare_cache.cpp pak.cpp ${TRANSLATOR}
+            ${ENGINE}/runtime/src/hash.cpp ${ENGINE}/runtime/src/json.cpp)
 target_compile_features(ie_prepare PRIVATE cxx_std_20)
 target_compile_options(ie_prepare PRIVATE -fexceptions -frtti -fPIC -w)
 set(PHONE_CC_LIBS clangAST clangBasic clangCodeGen clangDriver clangFrontend lldCommon lldELF)

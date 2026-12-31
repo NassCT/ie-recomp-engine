@@ -234,6 +234,8 @@ controls = auto
 opacity = 60
 size = 100
 autohide = 5
+haptic = false
+left_handed = false
 
 ; Mods of the mods/ folder that are on: folder and .zip names, separated by commas. When two
 ; mods change the same file, the later one wins. The launcher's Mods tab keeps this list.
@@ -270,7 +272,7 @@ button_icons = auto
 ; are easier to tell apart (daltonization; greys, black and white do not change);
 ; color_strength: how much, 0 to 100 %. ui_scale: size of the pause menu and of the notices,
 ; 75 to 200 %. high_contrast: pause menu on a plain black frame, brighter text, thicker
-; outline. reduce_flashes: softens the sudden white flashes of the whole screen (super
+; outline; on phones, white touch symbols and stronger outlines. reduce_flashes: softens the sudden white flashes of the whole screen (super
 ; techniques): the brightness rises a little at a time instead. hold_toggles: the keys held for
 ; fast forward and auto A switch them on and off with a press instead.
 [accessibility]
@@ -278,6 +280,7 @@ color_filter = off
 color_strength = 100
 ui_scale = 100
 high_contrast = false
+match_markers = false
 reduce_flashes = false
 hold_toggles = false
 
@@ -607,6 +610,8 @@ controls = auto
 opacity = 60
 size = 100
 autohide = 5
+haptic = false
+left_handed = false
 
 ; Mods du dossier mods/ activés : les noms des dossiers et des .zip, séparés par des virgules.
 ; Quand deux mods changent le même fichier, celui qui vient après l'emporte. L'onglet Mods du
@@ -644,7 +649,7 @@ button_icons = auto
 ; couleurs que cette vision confond se distinguent mieux (gris, noir et blanc inchangés) ;
 ; color_strength : l'intensité, de 0 à 100 %. ui_scale : taille du menu pause et des
 ; notifications, de 75 à 200 %. high_contrast : menu pause sur un cadre noir uni, texte plus
-; clair, contour plus épais. reduce_flashes : adoucit les éclairs blancs de tout l'écran
+; clair, contour plus épais ; sur téléphone, symboles tactiles blancs et contours marqués. reduce_flashes : adoucit les éclairs blancs de tout l'écran
 ; (supertechniques) : la luminosité monte peu à peu. hold_toggles : les touches maintenues de
 ; l'avance rapide et du A automatique s'activent et se coupent d'un appui.
 [accessibility]
@@ -652,6 +657,7 @@ color_filter = off
 color_strength = 100
 ui_scale = 100
 high_contrast = false
+match_markers = false
 reduce_flashes = false
 hold_toggles = false
 
@@ -986,7 +992,8 @@ void hide_trials(Config& config) {
     if (config.get_bool("video", "interpolate_3d") && config.get("video", "fps_cap") == "60")
         config.entries["video.fps_cap"].value = "unlimited";
     static const char* const kHidden[][2] = {{"game.button_play", "false"}, {"ui.match_stats", "false"}, {"ui.speedrun_timer", "false"},
-                                             {"video.ground_marks", "false"}, {"video.lighting", "game"}};
+                                             {"video.ground_marks", "false"}, {"video.lighting", "game"}, {"touch.haptic", "false"},
+                                             {"touch.left_handed", "false"}};
     for (const auto& [key, off] : kHidden) config.entries[key].value = off;
 }
 

@@ -1,6 +1,10 @@
 package io.github.nassct.ierecomp;
 
 import java.io.File;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -16,11 +20,34 @@ import java.util.List;
 public final class AndroidModuleHostTest {
     private static int failures = 0;
 
+    /** An administrator can write anywhere: the flag says nothing then. */
+    private static boolean readOnly(File file) {
+        return !file.canWrite() || "root".equals(System.getProperty("user.name"));
+    }
+
     private static void check(boolean ok, String what) {
         if (!ok) {
             System.out.println("FAIL: " + what);
             failures++;
         }
+    }
+
+    private static byte[] threeDsBundle(String manifest, byte[] elf, boolean unwanted) throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
+            zip.putNextEntry(new ZipEntry("module.json"));
+            zip.write(manifest.getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("libie3_eur.so"));
+            zip.write(elf);
+            zip.closeEntry();
+            if (unwanted) {
+                zip.putNextEntry(new ZipEntry("game.3ds"));
+                zip.write(new byte[]{1, 2, 3});
+                zip.closeEntry();
+            }
+        }
+        return bytes.toByteArray();
     }
 
     public static void main(String[] args) throws Exception {
@@ -91,7 +118,7 @@ public final class AndroidModuleHostTest {
         check("ie1".equals(ie1.manifest.moduleId), "IE1 module_id");
         check("YEEF".equals(ie1.manifest.gameCode), "IE1 game_code");
         check("FRA · FR".equals(ie1.manifest.formatRegionAndLanguages()), "IE1 region and language display");
-        check(ie1.libraryFile.isFile() && !ie1.libraryFile.canWrite(), "IE1 libie1.so is read-only");
+        check(ie1.libraryFile.isFile() && readOnly(ie1.libraryFile), "IE1 libie1.so is read-only");
 
         // 3. Install IE2 (signed): trust-on-first-use rejects first, then accepts when trusted.
         boolean caughtUntrusted = false;
@@ -105,13 +132,25 @@ public final class AndroidModuleHostTest {
         check(caughtUntrusted && ModuleManifest.isValidSha256Hex(discoveredFp),
                 "IE2 TOFU prompts on first unseen signer fingerprint");
 
+        // A PC cannot name one edition/signer and then install another. Neither
+        // rejected offer should persist a signer or replace a stored module.
+        boolean mismatch = false;
+        try (FileInputStream in = new FileInputStream(ie2Bundle)) {
+            store.installFromZipMatching(in, true, "BEBF", engineVer, discoveredFp);
+        } catch (IllegalArgumentException ex) { mismatch = true; }
+        check(mismatch && !store.getTrustedSigners().contains(discoveredFp), "wrong game offer does not install or persist signer");
+        mismatch = false;
+        try (FileInputStream in = new FileInputStream(ie2Bundle)) {
+            store.installFromZipMatching(in, true, "BEEF", engineVer, "");
+        } catch (IllegalArgumentException ex) { mismatch = true; }
+        check(mismatch && !store.getTrustedSigners().contains(discoveredFp), "wrong signer offer rejected");
         ModuleStore.InstalledModule ie2;
         try (FileInputStream in = new FileInputStream(ie2Bundle)) {
-            ie2 = store.installFromZip(in, true);
+            ie2 = store.installFromZipMatching(in, true, "BEEF", engineVer, discoveredFp);
         }
         check("ie2firestorm".equals(ie2.manifest.moduleId), "IE2 module_id after trusting signer");
         check(store.getTrustedSigners().contains(discoveredFp), "signer fingerprint persisted");
-        check(ie2.libraryFile.isFile() && !ie2.libraryFile.canWrite(), "IE2 libie2.so is read-only");
+        check(ie2.libraryFile.isFile() && readOnly(ie2.libraryFile), "IE2 libie2.so is read-only");
 
         // Subsequent install from the same trusted signer succeeds without prompting.
         try (FileInputStream in = new FileInputStream(ie2Bundle)) {
@@ -125,7 +164,7 @@ public final class AndroidModuleHostTest {
         ModuleStore.InstalledModule blizzard =
                 store.installFromSharedLibrary(directSo, directManifest, directPak, false);
         check("ie2blizzard".equals(blizzard.manifest.moduleId), "direct .so install for ie2blizzard");
-        check(!blizzard.libraryFile.canWrite(), "direct .so install sets read-only");
+        check(readOnly(blizzard.libraryFile), "direct .so install sets read-only");
 
         // 5. Game library picker lists all 3 installed modules cleanly sorted.
         List<ModuleStore.InstalledModule> library = store.listInstalled();
@@ -198,6 +237,62 @@ public final class AndroidModuleHostTest {
         }
         check(rejectedStandalone, "manifest validator rejects host_only=false");
 
+        // The 3DS module uses the separate Clockwork ABI and a locally selected cartridge.
+        String hash = new String(new char[64]).replace('\0', 'a');
+        String threeDs = "{\"format_version\":1,\"abi_version\":3,\"host_only\":true,"
+                + "\"engine\":\"3ds\",\"engine_version\":\"0.1.0\",\"abi\":\"arm64-v8a\","
+                + "\"module_id\":\"ie3ogre\",\"game_id\":\"ie3_eur\",\"game_code\":\"AXGP\","
+                + "\"region\":\"EUR\",\"languages\":[\"en\",\"fr\",\"de\"],\"title\":\"IE3\","
+                + "\"library\":\"libie3_eur.so\",\"library_sha256\":\"" + hash
+                + "\",\"cartridge_sha256\":\"" + hash + "\"}";
+        ModuleManifest ie3 = ModuleManifest.parse(threeDs);
+        ie3.validate(engineVer, "arm64-v8a", "0.1.0");
+        check(ie3.is3ds() && hash.equals(ie3.cartridgeSha256)
+                && ModuleManifest.parse(ie3.toJson()).is3ds(), "3DS manifest roundtrip");
+        boolean dsOnlyRejected = false;
+        try { ie3.validate(engineVer, "arm64-v8a"); }
+        catch (IllegalArgumentException ex) { dsOnlyRejected = true; }
+        check(dsOnlyRejected, "DS-only host rejects 3DS");
+        for (String invalid : new String[]{
+                threeDs.replace("\"abi_version\":3", "\"abi_version\":1"),
+                threeDs.replace("\"engine_version\":\"0.1.0\"", "\"engine_version\":\"0.2.0\""),
+                threeDs.replace("\"cartridge_sha256\":\"" + hash + "\"", "\"cartridge_sha256\":\"bad\""),
+                threeDs.replace("\"module_id\":\"ie3ogre\"", "\"module_id\":\"ie2firestorm\""),
+                threeDs.replace("\"library\":\"libie3_eur.so\"", "\"library\":\"libie1.so\""),
+                threeDs.replace("\"engine\":\"3ds\"", "\"engine\":\"unknown\""),
+                threeDs.substring(0, threeDs.length() - 1) + ",\"pak\":\"game.pak\",\"pak_sha256\":\"" + hash + "\"}"}) {
+            boolean rejected = false;
+            try { ModuleManifest.parse(invalid).validate(engineVer, "arm64-v8a", "0.1.0"); }
+            catch (IllegalArgumentException ex) { rejected = true; }
+            check(rejected, "reject malformed 3DS manifest");
+        }
+
+        byte[] fake3dsElf = new byte[]{127, 'E', 'L', 'F', 2, 1, 0, 0};
+        File fake3ds = new File(work, "threeDsTest.so");
+        try (FileOutputStream stream = new FileOutputStream(fake3ds)) { stream.write(fake3dsElf); }
+        String bundleManifest = threeDs.replace("\"library_sha256\":\"" + hash,
+                "\"library_sha256\":\"" + ModuleStore.sha256File(fake3ds));
+        ModuleStore combined = new ModuleStore(new File(work, "combined"), ModuleManifest.HOST_APP_ID,
+                engineVer, "arm64-v8a", "0.1.0");
+        byte[] bundle = threeDsBundle(bundleManifest, fake3dsElf, false);
+        combined.installFromZip(new ByteArrayInputStream(bundle), true);
+        GameLaunchConfig launch3ds = combined.prepareLaunch("ie3ogre");
+        check(launch3ds.is3ds() && "0.1.0".equals(launch3ds.engineVersion), "3DS install and isolated launch");
+        List<String> fdArgs = Arrays.asList(launch3ds.to3dsNativeArguments(7));
+        int fdOption = fdArgs.indexOf("--cartridge-fd");
+        check(fdOption >= 0 && fdArgs.get(fdOption + 1).equals("7") && fdOption + 2 == fdArgs.size(),
+                "3DS native handoff contains only the descriptor option, no path");
+        boolean negativeFdRejected = false;
+        try { launch3ds.to3dsNativeArguments(-1); }
+        catch (IllegalArgumentException ex) { negativeFdRejected = true; }
+        check(negativeFdRejected, "3DS handoff rejects invalid descriptors");
+        boolean unwantedRejected = false;
+        try { combined.installFromZip(new ByteArrayInputStream(threeDsBundle(bundleManifest, fake3dsElf, true)), true); }
+        catch (Exception ex) { unwantedRejected = true; }
+        check(unwantedRejected, "3DS import refuses extra cartridge payload");
+        ModuleStore oldHost = new ModuleStore(new File(work, "combined"), engineVer, "arm64-v8a");
+        check(!oldHost.listInstalled().get(0).compatible, "DS-only host marks 3DS incompatible");
+
         // 10. GameCatalog cartridge title rules, Fire/Ice separation, Preview badge (Q2=B) & subtitles.
         check(GameCatalog.knownEntries().size() == 13, "GameCatalog knows all 13 DS cartridge codes");
         check("Inazuma Eleven 2 : Temp\u00eate de Feu".equals(GameCatalog.originalTitle(ie2.manifest)),
@@ -262,7 +357,7 @@ public final class AndroidModuleHostTest {
         check(ModuleError.classify(new IllegalArgumentException("Module must declare host_only=true (decision 0010)")).code
                 == ModuleError.Code.NOT_HOST_ONLY, "ModuleError classifies standalone module rejection");
 
-        // 12. Quick-resume suspend-state safety: manual clear + automatic cleanup on upgrade.
+        // 12. Quick-resume suspend-state safety: manual clear + automatic archival on upgrade.
         File ie2DataDir = store.getDataDirFor("ie2firestorm");
         File ie2SavesDir = new File(ie2DataDir, "saves");
         File ie2StatesDir = new File(ie2DataDir, "savestates");
@@ -284,7 +379,7 @@ public final class AndroidModuleHostTest {
         check(!store.hasSuspendState("ie2firestorm"), "slot-0 cleared completely");
         check(ie2Slot1.isFile() && ie2Sav.isFile(), "manual slot 1 and in-game .sav untouched after clear");
 
-        // Re-create slot 0 and confirm upgrading the module drops stale slot 0 automatically.
+        // Re-create slot 0 and confirm upgrading archives stale slot 0 automatically.
         try (FileOutputStream out = new FileOutputStream(ie2Slot0)) {
             out.write("STALE-STATE".getBytes(StandardCharsets.UTF_8));
         }
@@ -292,16 +387,27 @@ public final class AndroidModuleHostTest {
         try (FileInputStream in = new FileInputStream(ie2Bundle)) {
             store.installFromZip(in, false);
         }
-        check(!store.hasSuspendState("ie2firestorm"), "module upgrade clears stale slot-0 automatically");
+        check(!store.hasSuspendState("ie2firestorm"), "module upgrade archives stale slot-0 automatically");
         check(ie2Slot1.isFile() && ie2Sav.isFile(), "module upgrade preserves manual slot 1 and .sav");
+        File rollback = new File(work, "files/rollback/archive/ie2firestorm");
+        boolean archived = false;
+        File[] previous = rollback.listFiles();
+        if (previous != null) for (File entry : previous) {
+            File oldState = new File(entry, "suspend/ie2firestorm-slot0.state");
+            if (oldState.isFile() && new File(entry, "old-module/module.json").isFile()
+                    && new String(java.nio.file.Files.readAllBytes(oldState.toPath()), StandardCharsets.UTF_8).equals("STALE-STATE")) {
+                archived = true;
+            }
+        }
+        check(archived, "previous module and automatic state retained in private rollback archive");
 
         // 13. Orphaned .staging-* / .backup-* temp dir cleanup leaves installed modules intact.
         File staleStaging = new File(store.getModulesRoot(), ".staging-interrupted");
         File staleBackup = new File(store.getModulesRoot(), ".backup-ie2firestorm-old");
         check(staleStaging.mkdirs() && staleBackup.mkdirs(), "create stale temp folders");
         int cleanedDirs = store.cleanupOrphanedTempDirs();
-        check(cleanedDirs == 2, "cleanupOrphanedTempDirs removes both stale folders (got " + cleanedDirs + ")");
-        check(!staleStaging.exists() && !staleBackup.exists() && store.listInstalled().size() == 2,
+        check(cleanedDirs == 1, "cleanupOrphanedTempDirs removes only staging, retaining previous backups (got " + cleanedDirs + ")");
+        check(!staleStaging.exists() && staleBackup.exists() && store.listInstalled().size() == 2,
                 "installed modules remain intact after temp cleanup");
 
         // Stopped between the two renames of an upgrade: the module that was there comes back.

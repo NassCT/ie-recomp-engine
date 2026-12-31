@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">IE Recomp</string>
+    <string name="app_name">Inazuma Eleven Recomp</string>
     <string name="launcher_subtitle">Libreria giochi</string>
     <string name="import_module">Importa modulo di gioco (.iemod / .zip)</string>
     <string name="import_module_cd">Importa un archivio modulo di gioco dalla memoria del dispositivo</string>
@@ -89,9 +89,16 @@
     <!-- A game prepared on the phone itself, in the notifications. -->
     <string name="prepare_channel">Preparazione dei giochi</string>
     <string name="prepare_working">Preparazione del gioco. Intanto puoi usare il telefono.</string>
+    <string name="prepare_phase_read">Lettura e verifica della cartuccia</string>
+    <string name="prepare_phase_translate">Traduzione del codice del gioco</string>
+    <string name="prepare_phase_compile">Compilazione del codice</string>
+    <string name="prepare_phase_compile_units">Compilazione: %1$d/%2$d unità pronte</string>
+    <string name="prepare_phase_compile_retry_units">Nuova compilazione: %1$d/%2$d unità pronte</string>
+    <string name="prepare_phase_link">Collegamento del modulo</string>
+    <string name="prepare_phase_finish">Verifica del modulo per l’installazione</string>
     <string name="prepare_stop">Interrompi</string>
-    <string name="prepare_ready">Il gioco è pronto, in %1$d min. Apri IE Recomp per giocare.</string>
     <string name="prepare_unknown_cartridge">Questo file non è una cartuccia riconosciuta da IE Recomp, oppure è stato modificato.</string>
+    <string name="prepare_local_file_required">Salva la cartuccia in Download su questo telefono, poi scegli il file locale.</string>
     <string name="prepare_no_room">Spazio insufficiente: libera %1$s MB, poi riprova. Il lavoro già fatto viene conservato.</string>
     <string name="prepare_failed">Non è stato possibile preparare il gioco. Riprova: il lavoro già fatto viene conservato.</string>
     <string name="prepare_wrong_kit">Questo kit di preparazione non è per questa versione dell’app. Importa quello giusto.</string>
@@ -99,4 +106,24 @@
     <string name="prepare_started">Preparazione avviata. Seguila nelle notifiche; puoi uscire dall’app.</string>
     <string name="kit_installed">Kit di preparazione installato. Ora importa la tua cartuccia (.nds).</string>
     <string name="prepare_busy">Un altro gioco è in preparazione. Importa di nuovo questo quando sarà finito.</string>
+    <!-- On-device preparation card. -->
+    <string name="prepare_phone_title">Prepara su questo telefono</string>
+    <string name="prepare_kit_hint">Installa il kit di preparazione per questa versione dell’app. Dopo non servirà un PC.</string>
+    <string name="prepare_cartridge_hint">Scegli il file della tua cartuccia Nintendo DS (.nds). Il gioco rimane su questo telefono.</string>
+    <string name="prepare_import_kit">Installa il kit (.iekit)</string>
+    <string name="prepare_choose_cartridge">Scegli una cartuccia (.nds)</string>
+    <string name="prepare_resume">Riprendi la preparazione</string>
+    <string name="prepare_interrupted">Preparazione interrotta. Scegli la stessa cartuccia per riprendere. Il lavoro già fatto viene conservato.</string>
+    <string name="prepare_wrong_file">Questo file non corrisponde al kit o alla cartuccia prevista.</string>
+    <string name="no_modules_phone">Nessun gioco nella tua biblioteca.</string>
+    <string name="empty_guide_phone">Prepara la cartuccia qui sopra oppure ricevi un gioco dal PC con il codice QR.</string>
+    <string name="prepare_complete">Preparazione terminata in %1$d min. Il gioco è pronto per l’installazione.</string>
+
+    <string name="prepare_download_hint">Scegli la tua cartuccia. Il kit corrispondente verrà scaricato e installato automaticamente se necessario.</string>
+    <string name="prepare_downloading">Download del kit…</string>
+    <string name="prepare_download_progress">Download del kit: %1$d%%</string>
+    <string name="prepare_download_failed">Impossibile scaricare o verificare il kit. Riprova oppure importa il file corrispondente.</string>
+    <string name="verify_cartridge">Verifica della cartuccia…</string>
+    <string name="choose_3ds_cartridge">Seleziona la cartuccia 3DS originale usata per preparare questo gioco.</string>
+    <string name="err_3ds_cartridge">Cartuccia errata o illeggibile. Salva il file originale in Download e selezionalo di nuovo.</string>
 </resources>

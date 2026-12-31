@@ -93,7 +93,7 @@ class HdTextGameTest(unittest.TestCase):
         return [(x, y) for y in range(ha) if ra[y] != rb[y] for x in range(wa) if ra[y][3 * x:3 * x + 3] != rb[y][3 * x:3 * x + 3]]
 
     def test_ships_with_the_games_letters(self):
-        settings = json.loads(made["settings.json"])
+        settings = json.loads(hd_text.files(GAME / "ie2firestorm.pak", "ie2fr")["settings.json"])
         self.assertEqual(settings["settings"][0]["default"], "default")
 
     def test_mod_loaded(self):

@@ -180,7 +180,7 @@ bool native_binder_view(BinderView& v) {
         if (!of || !known(e.technique)) return;
         out.known = true;
         out.name = native_text(kNames, size_t(of->line) * 32, 32);
-        out.element = of->element, out.cost = of->kind == 5 ? 0 : of->cost, out.blocks = of->blocks;
+        out.element = of->element, out.cost = of->kind == 5 ? 0 : of->cost, out.sign = of->sign;
         out.players = int(who_knows(all, e.technique).size());
         out.manuals = state().item_count(e.manual);
     };

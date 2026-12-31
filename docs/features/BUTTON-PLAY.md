@@ -16,6 +16,11 @@ widescreen columns of a screen (the game draws its buttons and texts in the 4:3 
 place (stacked, side by side, hybrid in 4:3) the strip is not drawn, so it never hides a button or a text; checked on
 window captures of the placement screen in the hybrid, wide, single, second-window, stacked and side-by-side layouts.
 In a match a yellow arrow marks the player the buttons move.
+Trial only (`NTR_TRIALS=1`, Accessibility › Distinct match markers, default off): the
+same player's mark is a white outlined chevron and the existing pass target is a hollow
+diamond. The two shapes are constrained to their actual game screen, including the phone
+layout and the second window. No new player selection, target prediction or game rule;
+off during online play.
 
 ## What the buttons do
 

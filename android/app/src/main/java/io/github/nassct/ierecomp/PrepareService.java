@@ -31,7 +31,7 @@ public final class PrepareService extends Service {
     private static final int NOTIFICATION = 1;
     private static final int NOTIFICATION_END = 2;
     private static final int NOTIFICATION_BUSY = 3;
-    private static final String ACTION_STOP = "io.github.nassct.ierecomp.PREPARE_STOP";
+    static final String ACTION_STOP = "io.github.nassct.ierecomp.PREPARE_STOP";
     static final String EXTRA_GAME = "game";
     // Slower than any phone seen to be useful; the processor must not be kept awake for ever.
     private static final long LONGEST_MS = 3L * 60 * 60 * 1000;
@@ -43,9 +43,12 @@ public final class PrepareService extends Service {
     private boolean ended;
     private NotificationManager notifications;
     private PowerManager.WakeLock awake;
+    private PrepareStatus.Session status;
 
     static int percent(int step, int done) {
-        return STEP_AT[step] + (STEP_AT[step + 1] - STEP_AT[step]) * done / 1000;
+        int safeStep = Math.max(0, Math.min(STEP_AT.length - 2, step));
+        int safeDone = Math.max(0, Math.min(1000, done));
+        return STEP_AT[safeStep] + (STEP_AT[safeStep + 1] - STEP_AT[safeStep]) * safeDone / 1000;
     }
 
     @Override
@@ -58,7 +61,8 @@ public final class PrepareService extends Service {
         if (notifications == null) notifications = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             // At once, as if Android had ended the process: what is done is kept.
-            end(new PhonePreparer.Result(PhonePreparer.STOPPED, ""));
+            if (started) end(new PhonePreparer.Result(PhonePreparer.STOPPED, ""));
+            else stopSelf();
             return START_NOT_STICKY;
         }
         if (started) {  // one game at a time
@@ -73,9 +77,9 @@ public final class PrepareService extends Service {
         final Uri cartridge = intent == null ? null : intent.getData();
         // Before anything else: Android ends an app that is late with it.
         if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTIFICATION, working(0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            startForeground(NOTIFICATION, working(PrepareStatus.STAGE_UNKNOWN, null), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         } else {
-            startForeground(NOTIFICATION, working(0));
+            startForeground(NOTIFICATION, working(PrepareStatus.STAGE_UNKNOWN, null));
         }
         if (game == null || cartridge == null) {
             stopSelf();
@@ -83,6 +87,13 @@ public final class PrepareService extends Service {
         }
         started = true;
         startedAt = SystemClock.elapsedRealtime();
+        try {
+            status = new PrepareStatus(getFilesDir()).begin();
+        } catch (java.io.IOException | RuntimeException e) {
+            Log.e(TAG, "Cannot record preparation progress", e);
+            end(new PhonePreparer.Result(PhonePreparer.FAILED, ""));
+            return START_NOT_STICKY;
+        }
         awake = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, TAG);
         awake.setReferenceCounted(false);
         awake.acquire(LONGEST_MS);
@@ -106,20 +117,57 @@ public final class PrepareService extends Service {
             if (file == null) throw new java.io.FileNotFoundException("The cartridge cannot be opened");
             ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
             ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(memory);
-            int jobs = PhonePreparer.jobsFor(memory.totalMem, Runtime.getRuntime().availableProcessors());
+            boolean hot = Build.VERSION.SDK_INT >= 29 &&
+                    ((PowerManager) getSystemService(POWER_SERVICE)).getCurrentThermalStatus()
+                            >= PowerManager.THERMAL_STATUS_MODERATE;
+            int jobs = PhonePreparer.jobsForPreparation(memory.totalMem, memory.availMem,
+                    Runtime.getRuntime().availableProcessors(), memory.lowMemory, hot, PrepareKit.IE3_PACK.equals(game));
             return ModuleBridge.openPreparer(this).run(game, file.getFd(), jobs, new PhonePreparer.Listener() {
-                private int shown;
+                private int legacyPercent;
+                private int stage = PrepareStatus.STAGE_UNKNOWN;
                 private long shownAt;
+                private PrepareStatus.CompileMeasurement compile;
+
+                private void publish(boolean immediately) {
+                    long now = SystemClock.elapsedRealtime();
+                    // Keep the actual service elapsed time fresh even during
+                    // a long single C unit. Phase changes/first denominator
+                    // are immediate; ordinary updates at most once a second.
+                    if (immediately || now - shownAt >= 1000) {
+                        shownAt = now;
+                        show(legacyPercent, stage, compile);
+                    }
+                }
 
                 @Override
                 public boolean onProgress(int step, int done) {
-                    int now = percent(step, done);
-                    // Android drops the updates of an app that sends too many.
-                    if (now != shown && SystemClock.elapsedRealtime() - shownAt > 1000) {
-                        shown = now;
-                        shownAt = SystemClock.elapsedRealtime();
-                        show(now);
-                    }
+                    int actual = PrepareStatus.validStage(step) ? step : PrepareStatus.STAGE_UNKNOWN;
+                    boolean changed = actual != stage;
+                    if (changed || actual != PrepareStatus.STAGE_COMPILE) compile = null;
+                    stage = actual;
+                    // Legacy percentage remains only for old status readers.
+                    legacyPercent = Math.max(legacyPercent, Math.min(99, percent(step, done)));
+                    publish(changed);
+                    return true;
+                }
+
+                @Override
+                public boolean onCompileProgress(int attempt, int completed, int total, int reused,
+                                                 long sourceBytesDone, long sourceBytesTotal, boolean cacheVerified) {
+                    PrepareStatus.CompileMeasurement actual = PrepareStatus.CompileMeasurement.checked(
+                            attempt, completed, total, reused, sourceBytesDone, sourceBytesTotal, cacheVerified);
+                    if (actual == null) return true;
+                    // New native callbacks report COMPILE even for the retry
+                    // attempt; never interpret an old weighted LINK estimate.
+                    if (stage != PrepareStatus.STAGE_COMPILE) compile = null;
+                    if (!actual.follows(compile)) return true;
+                    boolean changed = stage != PrepareStatus.STAGE_COMPILE || compile == null
+                            || actual.attempt != compile.attempt;
+                    boolean finishedUnits = actual.completed == actual.total
+                            && (compile == null || compile.completed != compile.total);
+                    stage = PrepareStatus.STAGE_COMPILE;
+                    compile = actual;
+                    publish(changed || finishedUnits);
                     return true;
                 }
             });
@@ -130,26 +178,57 @@ public final class PrepareService extends Service {
     }
 
     /** Never after the end: the notification would stay when the process is gone. */
-    private synchronized void show(int percent) {
-        if (!ended) notifications.notify(NOTIFICATION, working(percent));
+    private synchronized void show(int percent, int stage, PrepareStatus.CompileMeasurement compile) {
+        if (ended) return;
+        try {
+            if (status != null) status.progress(percent, stage, compile, SystemClock.elapsedRealtime() - startedAt);
+        } catch (java.io.IOException e) {
+            Log.e(TAG, "Cannot update preparation progress", e);
+        }
+        notifications.notify(NOTIFICATION, working(stage, compile));
     }
 
     private synchronized void end(PhonePreparer.Result result) {
         if (ended) return;
         ended = true;
         Log.i(TAG, "Preparation ended: " + result.code + " " + result.message);
-        if (awake != null) awake.release();
+        boolean terminalRecorded = false;
+        if (status != null) {
+            long amount = 0;
+            if (result.code == PhonePreparer.DONE) {
+                amount = Math.max(1, (SystemClock.elapsedRealtime() - startedAt + 30000) / 60000);
+            } else if (result.code == PhonePreparer.NO_ROOM) {
+                try { amount = Long.parseLong(result.message); } catch (NumberFormatException ignored) {}
+            }
+            try {
+                status.finish(result.code, amount, Math.max(0, SystemClock.elapsedRealtime() - startedAt));
+                terminalRecorded = true;
+            } catch (java.io.IOException | RuntimeException e) {
+                Log.e(TAG, "Cannot record preparation result", e);
+            } finally {
+                try { status.close(); } catch (java.io.IOException e) { Log.e(TAG, "Cannot close preparation status", e); }
+                status = null;
+            }
+        }
+        if (awake != null && awake.isHeld()) awake.release();
         stopForeground(true);
         notifications.cancel(NOTIFICATION);
         String said = null;
         if (result.code == PhonePreparer.DONE) {
-            said = getString(R.string.prepare_ready, Math.max(1, (SystemClock.elapsedRealtime() - startedAt + 30000) / 60000));
+            // Even verified native output cannot be installed by the launcher
+            // until the terminal record exists. On a failed write (e.g. low
+            // storage), retain the generated result and describe interruption.
+            said = PrepareStatus.canAnnounceReady(result.code, terminalRecorded)
+                    ? getString(R.string.prepare_complete, Math.max(1, (SystemClock.elapsedRealtime() - startedAt + 30000) / 60000))
+                    : getString(R.string.prepare_interrupted);
         } else if (result.code == PhonePreparer.UNKNOWN_CARTRIDGE) {
             said = getString(R.string.prepare_unknown_cartridge);
         } else if (result.code == PhonePreparer.NO_ROOM) {
             said = getString(R.string.prepare_no_room, result.message);
         } else if (result.code == PhonePreparer.WRONG_KIT) {
             said = getString(R.string.prepare_wrong_kit);
+        } else if (result.code == PhonePreparer.LOCAL_FILE_REQUIRED) {
+            said = getString(R.string.prepare_local_file_required);
         } else if (result.code == PhonePreparer.FAILED) {
             said = getString(R.string.prepare_failed);
         }
@@ -184,12 +263,31 @@ public final class PrepareService extends Service {
                 .setSmallIcon(android.R.drawable.stat_sys_download_done).build();
     }
 
-    private Notification working(int percent) {
+    /** The notification and legacy host show actual phase/units, never the
+     * historical weighted whole-job estimate or a guessed ETA. */
+    static String progressLabel(Context context, int stage, PrepareStatus.CompileMeasurement compile) {
+        switch (stage) {
+            case PrepareStatus.STAGE_READ: return context.getString(R.string.prepare_phase_read);
+            case PrepareStatus.STAGE_TRANSLATE: return context.getString(R.string.prepare_phase_translate);
+            case PrepareStatus.STAGE_COMPILE:
+                if (compile == null) return context.getString(R.string.prepare_phase_compile);
+                return context.getString(compile.attempt > 1 ? R.string.prepare_phase_compile_retry_units
+                        : R.string.prepare_phase_compile_units, compile.completed, compile.total);
+            case PrepareStatus.STAGE_LINK: return context.getString(R.string.prepare_phase_link);
+            case PrepareStatus.STAGE_FINISH: return context.getString(R.string.prepare_phase_finish);
+            default: return context.getString(R.string.prepare_working);
+        }
+    }
+
+    private Notification working(int stage, PrepareStatus.CompileMeasurement compile) {
         Intent stop = new Intent(this, PrepareService.class).setAction(ACTION_STOP);
         PendingIntent onStop = PendingIntent.getService(this, 1, stop,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        return base(getString(R.string.prepare_working)).setOngoing(true).setOnlyAlertOnce(true)
-                .setProgress(100, percent, false)
+        // Only a measured unfinished compilation stage gets a determinate
+        // bar. At all units ready, linking/verification still have to happen.
+        boolean measured = stage == PrepareStatus.STAGE_COMPILE && compile != null && compile.completed < compile.total;
+        return base(progressLabel(this, stage, compile)).setOngoing(true).setOnlyAlertOnce(true)
+                .setProgress(measured ? compile.total : 0, measured ? compile.completed : 0, !measured)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .addAction(new Notification.Action.Builder(null, getString(R.string.prepare_stop), onStop).build())
                 .build();

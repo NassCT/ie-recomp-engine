@@ -217,7 +217,8 @@ std::optional<Technique> State::technique(uint32_t id) const {
     t.kind = uint8_t(nature >= 5 && nature <= 9 ? nature - 4 : 0);
     t.cost = uint16_t(memory_->read(at + 4, 2));
     t.element = uint8_t(memory_->read(at + 8, 1));
-    t.blocks = effect == 2 || effect == 4;
+    t.sign = technique_sign(t.kind, uint8_t(effect));
+    t.blocks = t.sign == 'B';
     t.growth = uint8_t(memory_->read(at + 0x10, 1));
     t.line = uint16_t(memory_->read(at + 0x14, 2));
     return t;

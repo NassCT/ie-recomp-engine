@@ -27,6 +27,7 @@
 #include <ntr/achievements.h>
 #include <ntr/display_preview.h>
 #include <ntr/match_stats.h>
+#include <ntr/match_marker_geometry.h>
 #include <ntr/native_match.h>
 #include <ntr/native_page.h>
 #include <ntr/native_team.h>
@@ -43,10 +44,14 @@
 #include "../src/runtime.h"
 #include "../src/traced_letter.h"
 #include "../src/window_text.h"
+#include "../src/touch_pad.h"
+#include "../src/android_haptic.h"
 #else  // the player's kit, where src/ is runtime/ (tools/release.py)
 #include "../runtime/runtime.h"
 #include "../runtime/traced_letter.h"
 #include "../runtime/window_text.h"
+#include "../runtime/touch_pad.h"
+#include "../runtime/android_haptic.h"
 #endif
 
 namespace ntr::ui {
@@ -104,6 +109,7 @@ bool g_high_contrast = false;
 float overlay_unit(const ImGuiIO& io) { return std::clamp(io.DisplaySize.y / 520, 0.6f, 3.0f) * g_ui_scale; }
 
 SDL_Renderer* g_renderer = nullptr;
+touch::NoticeHit g_replay_notice_rect;
 std::map<std::string, std::pair<std::filesystem::file_time_type, SDL_Texture*>> g_fresh_textures;
 std::map<std::string, SDL_Texture*> g_png_textures;
 
@@ -2129,6 +2135,12 @@ void screens_rows() {
             int value = g_session.config->get_int("touch", "autohide", 0, 60);
             if (slider("##touch_autohide", value, 0, 60, 1, " s")) store("touch", "autohide", std::to_string(value));
         });
+    if (g_session.options.trials && same(layout, "phone"))
+        toggle_row(L("Left-handed controls"), L("Moves movement controls to the right and action buttons to the left. Screens and stylus stay unchanged."),
+                   "touch", "left_handed", get("touch","controls") == "off");
+    if (g_session.options.trials && android_haptic::available())
+        toggle_row(L("Haptic feedback"), L("A short system vibration for a touch control press. None for the stylus or a held control."),
+                   "touch", "haptic", get("touch","controls") == "off");
     tip(L("Touch the bottom screen to use it as the stylus. The button with three bars opens the menu; Back does too."));
     if (false) {
 #endif
@@ -3189,8 +3201,12 @@ void accessibility_page() {
     choice_row(L("Menu size"), L("Size of this menu and of the notices; larger than normal, the menu takes the whole window."),
                "accessibility", "ui_scale", {"75", "100", "125", "150", "175", "200"},
                {"75 %", "100 %", "125 %", "150 %", "175 %", "200 %"});
-    toggle_row(L("High contrast"), L("This menu on a plain black frame, with brighter text and a thicker outline."),
+    toggle_row(L("High contrast"), L("This menu on a plain black frame, with brighter text and a thicker outline. On phones, touch controls use white symbols and stronger outlines."),
                "accessibility", "high_contrast");
+    if (g_session.options.trials && !g_session.options.online)
+        toggle_row(L("Distinct match markers"),
+                   L("A white chevron marks the controlled player; a hollow diamond marks the pass target. Only for the existing button-play indicators."),
+                   "accessibility", "match_markers");
     section(L("COLOURS AND FLASHES"));
     choice_row(L("Colour filter"),
                L("Recolours the picture so that the colours this colour vision mixes up are easier to tell apart."),
@@ -3655,7 +3671,11 @@ PageHead page_head(const SettingsOptions& options) {
         case Page::Display:
             h.title = L("Display");
             h.subtitle = L("Everything applies right away");
+#ifdef __ANDROID__
+            h.sections = {"video", "touch"};  // touch controls are on the mobile Display page
+#else
             h.sections = {"video"};
+#endif
             break;
         case Page::Sound:
             h.title = L("Sound");
@@ -4018,6 +4038,7 @@ void end_frame(SDL_Renderer* renderer) {
 }
 
 void begin_overlay_frame(SDL_Renderer* renderer) {
+    g_replay_notice_rect.clear();
     int logical_w = 0, logical_h = 0;
     SDL_RendererLogicalPresentation mode;
     SDL_FRect shown{};
@@ -4240,15 +4261,23 @@ PauseAction pause_menu(Config& config, const std::string& path, const SettingsOp
     // The menu sits in a frame over the dimmed game, which stays visible around it.
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const ImVec2 full = viewport->Size;
-    const bool narrow = full.x / 1240 < 0.8f * full.y / 700;
+    ImVec2 usable = full, safe_origin = viewport->Pos;
+#ifdef __ANDROID__
+    SDL_Rect safe{};
+    if (SDL_Window *window = SDL_GetRenderWindow(g_renderer); window && SDL_GetWindowSafeArea(window, &safe) && safe.w > 0 && safe.h > 0) {
+        usable = ImVec2(float(safe.w),float(safe.h));
+        safe_origin = ImVec2(viewport->Pos.x+safe.x,viewport->Pos.y+safe.y);
+    }
+#endif
+    const bool narrow = usable.x / 1240 < 0.8f * usable.y / 700;
     // [accessibility] ui_scale: below 1 the frame shrinks (more of the game around it); above
     // 1 it takes the whole window and its contents grow, as far as the side menu still fits
     // (then with icons only, the narrow window's side menu).
     const float shrink = std::min(1.0f, g_ui_scale), grow = std::max(1.0f, g_ui_scale);
     const float frac_x = g_look ? 1 : grow > 1 ? 0.98f : (narrow ? 0.96f : 0.9f) * shrink;
     const float frac_y = g_look ? 1 : grow > 1 ? 0.97f : (narrow ? 0.94f : 0.88f) * shrink;
-    const ImVec2 size(std::floor(full.x * frac_x), std::floor(full.y * frac_y));
-    const ImVec2 origin(viewport->Pos.x + std::floor((full.x - size.x) / 2), viewport->Pos.y + std::floor((full.y - size.y) / 2));
+    const ImVec2 size(std::floor(usable.x * frac_x), std::floor(usable.y * frac_y));
+    const ImVec2 origin(safe_origin.x + std::floor((usable.x - size.x) / 2), safe_origin.y + std::floor((usable.y - size.y) / 2));
     g_u = std::clamp(std::min(size.x / 1240, size.y / 700), 0.5f, 3.0f) * grow * (g_look ? shrink : 1);  // a theme fills the window: only its words get smaller
     // A narrow window (stacked screens), or a menu made too large for its width, gets the side
     // menu as icons only, and so less room.
@@ -4905,8 +4934,10 @@ namespace {
 void stat_row(ImDrawList* dl, ImVec2 p, float width, float scale, const char* label, int home, int away,
               const char* suffix = "") {
     char a[24], b[24];
-    std::snprintf(a, sizeof a, "%d%s", home, suffix);
-    std::snprintf(b, sizeof b, "%d%s", away, suffix);
+    if (home < 0) std::snprintf(a, sizeof a, "—");
+    else std::snprintf(a, sizeof a, "%d%s", home, suffix);
+    if (away < 0) std::snprintf(b, sizeof b, "—");
+    else std::snprintf(b, sizeof b, "%d%s", away, suffix);
     const float font = 14 * scale;
     const ImVec2 as = text_size(g_fonts.heavy, font, a), bs = text_size(g_fonts.heavy, font, b);
     const ImVec2 ls = text_size(g_fonts.label, 12.5f * scale, label);
@@ -4914,7 +4945,7 @@ void stat_row(ImDrawList* dl, ImVec2 p, float width, float scale, const char* la
     text_at(dl, g_fonts.heavy, font, ImVec2(p.x + width - bs.x, p.y), away > home ? g_look ? kInk : IM_COL32_WHITE : g_look ? kMute : kSkInk, b);
     text_at(dl, g_fonts.label, 12.5f * scale, ImVec2(p.x + (width - ls.x) / 2, p.y + (as.y - ls.y) / 2), kMute, label);
     const float by = p.y + as.y + U(2) * scale, bh = U(4) * scale;
-    const int total = home + away;
+    const int total = home >= 0 && away >= 0 ? home + away : 0;
     const float part = total > 0 ? float(home) / float(total) : 0.5f;
     const float mid = p.x + width * part;
     dl->AddRectFilled(ImVec2(p.x, by), ImVec2(mid - U(1), by + bh), faded(kHomeInk, total ? 0.9f : 0.25f));
@@ -4941,6 +4972,8 @@ float stats_rows(ImDrawList* dl, ImVec2 p, float width, float scale, const Match
     stat_row(dl, ImVec2(p.x, y), width, scale, L("Balls won"), h.balls_won, a.balls_won);
     y += step;
     stat_row(dl, ImVec2(p.x, y), width, scale, L("Techniques"), h.techniques, a.techniques);
+    y += step;
+    stat_row(dl, ImVec2(p.x, y), width, scale, L("TP spent"), h.tp_spent, a.tp_spent);
     y += step;
     return y - p.y;
 }
@@ -4974,6 +5007,24 @@ void match_stats_page(const MatchStatsView& v) {
     ImGui::Dummy(ImVec2(width, 0));
     if (!v.detailed) note(L("Only the goals are known on this cartridge for now: its match memory is not mapped yet."));
     else note(L("Measured from the game's memory while you play: possession counts the time each team holds the ball, a shot is a kick that reaches the rival's goal area, a technique is a player spending TP."));
+    if (!v.detailed || !v.training_solo || g_session.options.online || !g_session.options.trials) return;
+    section(L("TRAINING TARGETS"));
+    if (v.training_interrupted) { note(L("Timeline changed. Targets restart in the next match.")); return; }
+    const MatchTrainingProgress training = v.stats->training();
+    if (!training.measured) { note(L("Waiting for match data.")); return; }
+    note(L("Optional practice. Measured from the first observed frame; no rewards or changes to your save."));
+    auto progress = [&](const char* label, int now, int target, bool reached) {
+        const std::string text = std::string(label) + "  " + std::to_string(now) + " / " + std::to_string(target);
+        if (reached) tip((text + "  ·  " + L("Target reached")).c_str());
+        else note(text.c_str());
+    };
+    progress(L("Score two goals"), training.goals, MatchTrainingProgress::kGoals, training.goals_reached());
+    progress(L("Use three techniques"), training.techniques, MatchTrainingProgress::kTechniques, training.techniques_reached());
+    const std::string economy = std::string(L("Score a goal within 40 TP")) + "  " + std::to_string(training.goals) +
+        " / 1  ·  " + std::to_string(training.tp_spent) + " / " + std::to_string(MatchTrainingProgress::kBudget);
+    if (training.budget_reached()) tip((economy + "  ·  " + L("Target reached")).c_str());
+    else if (training.tp_spent > MatchTrainingProgress::kBudget) note((economy + "  ·  " + L("Budget exceeded")).c_str());
+    else note(economy.c_str());
 }
 
 void match_stats_card(const MatchStatsView& v, float shown) {
@@ -4985,7 +5036,7 @@ void match_stats_card(const MatchStatsView& v, float shown) {
     // Compact: the game's own screens go on under it for the 12 seconds it stays.
     constexpr float kScale = 0.72f;
     const float pad = U(10), width = std::min(U(300), io.DisplaySize.x - U(24));
-    const float rows = v.detailed ? 7 : 1;
+    const float rows = v.detailed ? 8 : 1;
     const float height = pad * 2 + U(14) + U(20) + rows * U(34) * kScale;
     const float top = U(12);
     const ImVec2 lo((io.DisplaySize.x - width) / 2, top - (1 - shown) * (top + height));
@@ -5187,6 +5238,18 @@ void player_marker(float x, float y, float scale, bool target) {
     const float s = target ? std::max(3.0f, 4 * scale) : std::max(4.0f, 5 * scale), top = y - 26 * scale;
     dl->AddTriangleFilled(ImVec2(x - s, top - s * 1.6f), ImVec2(x + s, top - s * 1.6f), ImVec2(x, top), target ? IM_COL32_WHITE : kYellow);
     dl->AddTriangle(ImVec2(x - s, top - s * 1.6f), ImVec2(x + s, top - s * 1.6f), ImVec2(x, top), rgba(6, 14, 40), 1.5f);
+}
+
+void distinct_player_marker(float x, float y, float scale, bool target, const SDL_FRect& clip) {
+    const float k=g_overlay_scale;
+    const auto mesh=match_markers::geometry({clip.x*k,clip.y*k,clip.w*k,clip.h*k},
+        x*k,(y-26*scale)*k,scale*k,target?match_markers::Role::PassTarget:match_markers::Role::Mover);
+    ImDrawList* dl=ImGui::GetForegroundDrawList();
+    for (int i=0;i<mesh.count;++i) {
+        const auto &t=mesh.triangles[i];
+        dl->AddTriangleFilled({t.p[0].x,t.p[0].y},{t.p[1].x,t.p[1].y},{t.p[2].x,t.p[2].y},
+                              t.white?IM_COL32_WHITE:rgba(6,14,40));
+    }
 }
 
 void command_cursor(float x, float y, float w, float h, float scale) {
@@ -5748,7 +5811,7 @@ void slow_notice(int from, int to, float shown, bool below_popup) {
 }
 
 namespace {
-void notice_card(const char* title, const char* body, const char* icon_name, float shown, ImU32 accent, ImU32 top_col,
+SDL_FRect notice_card(const char* title, const char* body, const char* icon_name, float shown, ImU32 accent, ImU32 top_col,
                  ImU32 bottom_col);
 }
 
@@ -5757,11 +5820,15 @@ void chat_notice(const char* title, const char* body, const char* icon_name, flo
 }
 
 void replay_notice(const char* title, const char* body, float shown) {
-    notice_card(title, body, "play", shown, kYellow, rgba(12, 30, 66), rgba(6, 16, 40));
+    const auto rect = notice_card(title, body, "play", shown, kYellow, rgba(12, 30, 66), rgba(6, 16, 40));
+    g_replay_notice_rect.update({rect.x,rect.y,rect.w,rect.h},shown);
+}
+bool replay_notice_hit(float x, float y) {
+    return g_replay_notice_rect.hit(x,y);
 }
 
 namespace {
-void notice_card(const char* title, const char* body, const char* icon_name, float shown, ImU32 accent, ImU32 top_col,
+SDL_FRect notice_card(const char* title, const char* body, const char* icon_name, float shown, ImU32 accent, ImU32 top_col,
                  ImU32 bottom_col) {
     const ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
@@ -5792,6 +5859,7 @@ void notice_card(const char* title, const char* body, const char* icon_name, flo
     text_at(dl, g_fonts.text, 13, ImVec2(text_x, text_y + t1.y + U(2)), faded(kSkInk, shown), body, wrap);
     dl->PopClipRect();
     g_u = saved_u;
+    return {lo.x,lo.y,hi.x-lo.x,hi.y-lo.y};
 }
 }  // namespace
 
@@ -6952,9 +7020,12 @@ struct TouchInk {
     float a = 1;     // touch.opacity
     float u = 1;     // the controls' unit
     float edge = 1;  // width of the light edge
+    bool contrast = false;
     ImU32 col(ImU32 c, float k = 1) const { return faded(c, a * k); }
 };
 
+constexpr ImU32 kContrastBody = rgba(touch::ContrastInk::body, touch::ContrastInk::body, touch::ContrastInk::body);
+constexpr ImU32 kContrastInk = rgba(touch::ContrastInk::ink, touch::ContrastInk::ink, touch::ContrastInk::ink);
 constexpr ImU32 kGlassTop = rgba(26, 46, 98), kGlassBottom = rgba(6, 14, 40);
 constexpr ImU32 kGlassEdge = rgba(150, 205, 255);
 // The launcher's face button colours (kXboxColours) by letter: A green, B red, X blue, Y yellow.
@@ -6980,6 +7051,12 @@ void fill_path(ImDrawList* dl, ImU32 top, ImU32 bottom, float y0, float y1, bool
 void touch_disc(ImDrawList* dl, const TouchInk& k, ImVec2 c, float r, ImU32 edge, bool held, ImU32 lit_top = 0,
                 ImU32 lit_bottom = 0, ImU32 tint = 0) {
     const int segments = std::clamp(int(r / 1.5f), 24, 96);
+    if (k.contrast) {
+        const float width = touch::ContrastInk::edge_width(r, k.edge, held);
+        dl->AddCircleFilled(c, r, k.col(kContrastBody), segments);
+        dl->AddCircle(c, r - width / 2, k.col(kContrastInk), segments, width);
+        return;
+    }
     dl->AddCircleFilled(ImVec2(c.x, c.y + k.u * 0.06f), r + k.u * 0.02f, k.col(rgba(0, 0, 0), 0.35f), segments);
     dl->PathClear();
     dl->PathArcTo(c, r, 0, 2 * IM_PI, segments);
@@ -6996,6 +7073,14 @@ void touch_disc(ImDrawList* dl, const TouchInk& k, ImVec2 c, float r, ImU32 edge
 void touch_slab(ImDrawList* dl, const TouchInk& k, ImVec2 c, float rx, float ry, bool held) {
     const ImVec2 lo(c.x - rx, c.y - ry), hi(c.x + rx, c.y + ry);
     const float r = ry * 0.45f;
+    if (k.contrast) {
+        const float width = touch::ContrastInk::edge_width(ry, k.edge, held);
+        slanted_path(dl, lo, hi, kSkew, -1, r, ImDrawFlags_RoundCornersAll);
+        dl->PathFillConvex(k.col(kContrastBody));
+        outline(dl, ImVec2(lo.x + width / 2, lo.y + width / 2), ImVec2(hi.x - width / 2, hi.y - width / 2),
+                kSkew, k.col(kContrastInk), width, -1, r);
+        return;
+    }
     fill(dl, ImVec2(lo.x, lo.y + k.u * 0.06f), ImVec2(hi.x, hi.y + k.u * 0.06f), kSkew, k.col(rgba(0, 0, 0), 0.35f),
          k.col(rgba(0, 0, 0), 0.35f), -1, r);
     slanted_path(dl, lo, hi, kSkew, -1, r, ImDrawFlags_RoundCornersAll);
@@ -7051,8 +7136,10 @@ void touch_text(ImDrawList* dl, ImFont* font, float px, ImVec2 c, ImU32 col, con
 void touch_dpad(ImDrawList* dl, const TouchInk& k, const TouchButton& b) {
     const ImVec2 c(b.cx, b.cy);
     const float len = b.rx * 0.94f, half = b.rx * 0.33f, round = half * 0.35f;
-    dl->AddCircleFilled(c, b.rx * 1.06f, k.col(rgba(6, 16, 44), 0.32f), 64);
-    dl->AddCircle(c, b.rx * 1.06f, k.col(kGlassEdge, 0.14f), 64, k.edge);
+    if (!k.contrast) {
+        dl->AddCircleFilled(c, b.rx * 1.06f, k.col(rgba(6, 16, 44), 0.32f), 64);
+        dl->AddCircle(c, b.rx * 1.06f, k.col(kGlassEdge, 0.14f), 64, k.edge);
+    }
     // The outline of the cross, clockwise from the top arm's left corner, its outer corners rounded.
     auto cross = [&](float dy, float shrink) {
         dl->PathClear();
@@ -7072,6 +7159,31 @@ void touch_dpad(ImDrawList* dl, const TouchInk& k, const TouchButton& b) {
         corner(-L + R, -H + R, IM_PI);
         dl->PathLineTo(p(-H, -H));
     };
+    const struct {
+        uint32_t bit, opposite;
+        float dx, dy;
+    } arms[] = {{kTouchUp, kTouchDown, 0, -1}, {kTouchDown, kTouchUp, 0, 1}, {kTouchLeft, kTouchRight, -1, 0}, {kTouchRight, kTouchLeft, 1, 0}};
+    if (k.contrast) {
+        // Same rounded cross and arrows, no colour or glow needed. An active
+        // direction has a white ring around its arrow; diagonals show two.
+        const float width = std::min(half * .20f, k.edge * touch::ContrastInk::edge_scale(false));
+        cross(0, 0);
+        dl->PathFillConcave(k.col(kContrastBody));
+        cross(0, width / 2);
+        dl->PathStroke(k.col(kContrastInk), ImDrawFlags_Closed, width);
+        const float tip = len * .82f, base = len * .56f, wing = half * .42f;
+        for (const auto& arm : arms) {
+            const ImVec2 t(c.x + arm.dx * tip, c.y + arm.dy * tip);
+            const ImVec2 m(c.x + arm.dx * base, c.y + arm.dy * base);
+            const ImVec2 w(arm.dy * wing, arm.dx * wing);
+            if (b.ways & arm.bit) {
+                const ImVec2 mid((t.x + m.x) / 2, (t.y + m.y) / 2);
+                dl->AddCircle(mid, wing * touch::ContrastInk::direction_mark, k.col(kContrastInk), 24, width);
+            }
+            dl->AddTriangleFilled(t, ImVec2(m.x + w.x,m.y + w.y), ImVec2(m.x - w.x,m.y - w.y), k.col(kContrastInk));
+        }
+        return;
+    }
     cross(k.u * 0.06f, -k.u * 0.02f);
     dl->PathFillConcave(k.col(rgba(0, 0, 0), 0.35f));
     cross(0, 0);
@@ -7079,10 +7191,6 @@ void touch_dpad(ImDrawList* dl, const TouchInk& k, const TouchButton& b) {
     // The arms held look pushed in, as if the cross tilted under the thumb: the arm darker,
     // deepest at its end, with a shadow inside its end and a light edge where it leaves the
     // middle; the arm across from it a little raised (lighter). Only the arrow lights up.
-    const struct {
-        uint32_t bit, opposite;
-        float dx, dy;
-    } arms[] = {{kTouchUp, kTouchDown, 0, -1}, {kTouchDown, kTouchUp, 0, 1}, {kTouchLeft, kTouchRight, -1, 0}, {kTouchRight, kTouchLeft, 1, 0}};
     const float inset = k.edge * 1.5f;
     const float near = half - inset, far = len - inset;  // the middle square stays as it is
     auto arm_box = [&](float dx, float dy, float from, float to, ImVec2& lo, ImVec2& hi) {
@@ -7158,7 +7266,7 @@ void touch_eye(ImDrawList* dl, ImVec2 c, float s, ImU32 ink, float line, bool cr
 void touch_icon(ImDrawList* dl, const TouchInk& k, const TouchButton& b, bool to_stacked) {
     const ImVec2 c(b.cx, b.cy);
     const float s = b.rx * 0.42f;
-    const ImU32 ink = k.col(b.held ? IM_COL32_WHITE : kSkInk, 0.95f);
+    const ImU32 ink = k.contrast ? k.col(kContrastInk) : k.col(b.held ? IM_COL32_WHITE : kSkInk, 0.95f);
     switch (b.kind) {
         case TouchKind::Menu:
             for (int i = -1; i <= 1; i++) {
@@ -7178,6 +7286,15 @@ void touch_icon(ImDrawList* dl, const TouchInk& k, const TouchButton& b, bool to
             }
             break;
         }
+        case TouchKind::Rewind:
+            for (int i = 0; i < 2; i++) {
+                const float x = c.x + s * 0.95f - float(i) * s * 0.95f;
+                dl->AddTriangleFilled(ImVec2(x, c.y - s * 0.72f), ImVec2(x - s * 0.95f, c.y), ImVec2(x, c.y + s * 0.72f), ink);
+            }
+            break;
+        case TouchKind::Turbo:
+            touch_text(dl, g_fonts.heavy, b.rx * 1.08f, c, ink, b.label);
+            break;
         case TouchKind::FastForward:
             for (int i = 0; i < 2; i++) {
                 const float x = c.x - s * 0.95f + float(i) * s * 0.95f;
@@ -7201,6 +7318,7 @@ void touch_controls(const std::vector<TouchButton>& buttons, float unit, float o
     k.a = std::clamp(opacity, 0.05f, 1.0f);
     k.u = std::max(unit, 1.0f);
     k.edge = std::max(1.5f, k.u * 0.03f);
+    k.contrast = g_high_contrast;  // read_accessibility_settings, same as the menu
     // The face buttons share a faint round plate, like the D-pad's.
     float fx = 0, fy = 0, fr = 0;
     int faces = 0;
@@ -7210,7 +7328,7 @@ void touch_controls(const std::vector<TouchButton>& buttons, float unit, float o
         fy += b.cy;
         faces++;
     }
-    if (faces) {
+    if (faces && !k.contrast) {
         fx /= float(faces);
         fy /= float(faces);
         for (const TouchButton& b : buttons) {
@@ -7229,16 +7347,16 @@ void touch_controls(const std::vector<TouchButton>& buttons, float unit, float o
                 const float r = b.held ? b.rx * 0.95f : b.rx;
                 touch_disc(dl, k, c, r, b.held ? mix(colour, IM_COL32_WHITE, 0.4f) : mix(colour, kGlassEdge, 0.35f), b.held,
                            mix(colour, IM_COL32_WHITE, 0.15f), mix(colour, rgba(0, 0, 0), 0.35f), colour);
-                touch_text(dl, g_fonts.heavy, r * 1.25f, c, k.col(b.held ? IM_COL32_WHITE : colour), b.label);
+                touch_text(dl, g_fonts.heavy, r * 1.25f, c, k.col(k.contrast ? kContrastInk : b.held ? IM_COL32_WHITE : colour), b.label);
                 break;
             }
             case TouchKind::Shoulder:
                 touch_slab(dl, k, c, b.rx, b.ry, b.held);
-                touch_text(dl, g_fonts.heavy, b.ry * 1.35f, c, k.col(b.held ? IM_COL32_WHITE : kInk), b.label);
+                touch_text(dl, g_fonts.heavy, b.ry * 1.35f, c, k.col(k.contrast ? kContrastInk : b.held ? IM_COL32_WHITE : kInk), b.label);
                 break;
             case TouchKind::Small:
                 touch_slab(dl, k, c, b.rx, b.ry, b.held);
-                touch_text(dl, g_fonts.label, b.ry * 1.2f, c, k.col(b.held ? IM_COL32_WHITE : kSkInk), b.label);
+                touch_text(dl, g_fonts.label, b.ry * 1.2f, c, k.col(k.contrast ? kContrastInk : b.held ? IM_COL32_WHITE : kSkInk), b.label);
                 break;
             case TouchKind::Show: {
                 // Discreet: smaller and fainter than the buttons, alone where the eye was.
@@ -7253,8 +7371,10 @@ void touch_controls(const std::vector<TouchButton>& buttons, float unit, float o
             case TouchKind::Menu:
             case TouchKind::Layout:
             case TouchKind::Hide:
+            case TouchKind::Rewind:
+            case TouchKind::Turbo:
             case TouchKind::FastForward: {
-                const bool ff = b.kind == TouchKind::FastForward;
+                const bool ff = b.kind == TouchKind::FastForward || b.kind == TouchKind::Rewind || b.kind == TouchKind::Turbo;
                 touch_disc(dl, k, c, b.rx, b.held ? (ff ? kYellow : kOnEdge) : kGlassEdge, b.held, ff ? kOrange : kOnRight,
                            ff ? rgba(200, 80, 10) : kOnLeft);
                 touch_icon(dl, k, b, to_stacked);

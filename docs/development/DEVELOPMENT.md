@@ -611,6 +611,13 @@ Environment variables:
   audio device plugged in, out or changed (`[audio] device ...`: on Windows a cut there comes from the system, not
   the game) and, at exit, the session's underruns. `NTR_STALL=first-last/every:ms` makes one frame in `every` of the
   range `ms` longer (a hiccup, to test the audio queue: `NTR_STALL=600-3600/300:60`).
+  With `NTR_PACING_LOG=1`, `[pacing] audio detail` also reports the actual wall-clock window, the number of source
+  queue observations and its min/mean/max in milliseconds, normal producer submission intervals (mean/max), and
+  absolute deviation from the preceding chunk's nominal duration. Pauses, device changes, rewind, fast-forward and
+  invalid queue readings break the interval; absent observations are `n/a`, not an empty queue. Underruns, shortfall,
+  refills and overflow drops are increments since the preceding report. `shortfall_ms` converts the source samples
+  requested beyond the queued amount during genuine underruns, not recorded audible silence or hardware latency.
+  The existing log lines and audio control algorithm are unchanged; these extra observations need the diagnostic flag.
 - **Graphics API:** `NTR_GPU_API=auto|d3d11|opengl|vulkan|d3d12` takes priority over `api` in `ie2firestorm.ini`. The log
   says the API in use (`[host] renderer: ...`) and, if the chosen one does not open, why.
 - **3D resolution:** `NTR_3D_SCALE=1..10` (default: `resolution_3d` from `ie2firestorm.ini` with a window, `auto`; 1 without a

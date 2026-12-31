@@ -33,6 +33,9 @@ public:
     }
     // Nothing is held any more, now: a menu or another window took the inputs.
     void clear() { down_ = tail_ = 0; }
+    // Cancel only the input origin whose target moved. Other held buttons
+    // and their short-press tails must not be discarded.
+    void cancel(uint16_t bits) { down_ &= uint16_t(~bits); tail_ &= uint16_t(~bits); }
 
 private:
     // Right, left, up and down are bits 4 to 7: a direction never overlaps the end of its opposite.

@@ -8,6 +8,13 @@ namespace {
 
 constexpr ImU32 kKitDark = rgba(8, 18, 46);
 
+// Present the same capability mark on the team, binder, manuals and match choice.
+// The UI's long-shot button is T in French and S in the other European languages.
+const char* technique_badge(char sign) {
+    return sign == 'L' ? (language() == Language::French ? "T" : "S")
+         : sign == 'C' ? "C" : sign == 'B' ? "B" : "";
+}
+
 struct KitState {
     std::map<uint32_t, SDL_Texture*> pictures;
     PageMouse mouse;

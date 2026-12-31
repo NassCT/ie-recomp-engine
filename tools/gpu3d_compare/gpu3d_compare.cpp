@@ -67,6 +67,7 @@ VramView g_views[int(VramArea::Count)];
 const VramView& vram_view(VramArea area) { return g_views[int(area)]; }
 uint8_t* vram_lcdc_bank(int) { return nullptr; }
 
+double field_zoom_shown() { return 1.0; }  // a captured frame has no live field camera
 bool mods_have_hd_textures() { return false; }
 bool mods_hd_texture_exists(const std::string&) { return false; }
 bool mods_hd_texture(const std::string&, std::vector<uint8_t>&) { return false; }

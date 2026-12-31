@@ -155,7 +155,10 @@ the field, at the window's resolution, and the small screen goes away:
 - in a duel, a shot, a block or a save: a band at the bottom. At its ends the two players on the colour of their element,
   above it the advantage the game gives them, as a bar they pull, and whose element beats the other's; between them **every
   command at once** instead of two a page. One that cannot be taken says why, from the game's own check, and how many TP
-  are short. A block also has « Let it through » (the game's back button);
+  are short. A block also has « Let it through » (the game's back button). The cartridge's long-shot (T in French,
+  S in the other European interface languages), chain (C) and blocking (B) capability marks are shown beside the
+  technique's name here, in the team sheet, in Techniques and its manuals, and in the binder. They do not change
+  when the game offers a command, its cost or the outcome of a match; the game's own check still decides those;
 - after a command that asks for it: the power of the shot (left and right, or a click), back and OK.
 
 - in the **3D scene** of a duel, a shot or a goal, and in the goal's replay on the field: the scene has the whole window. The DS's small screen stayed in a

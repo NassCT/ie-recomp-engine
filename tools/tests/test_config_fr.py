@@ -27,6 +27,13 @@ class ConfigFrTest(unittest.TestCase):
     def test_same_settings(self):
         self.assertEqual(settings("kDefaultConfigFr")[0], settings("kDefaultConfig")[0])
 
+    def test_left_handed_is_off_by_default_and_hidden(self):
+        for name in ("kDefaultConfig", "kDefaultConfigFr"):
+            lines = settings(name)[0]
+            start = lines.index("[touch]")
+            self.assertIn("left_handed = false", lines[start:lines.index("[mods]")])
+        self.assertIn('{"touch.left_handed", "false"}', SOURCE.read_text(encoding="utf-8"))
+
     def test_every_section_explained(self):
         en, fr = settings("kDefaultConfig")[1], settings("kDefaultConfigFr")[1]
         self.assertGreater(len(fr), len(en) * 0.8)

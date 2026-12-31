@@ -16,8 +16,8 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <!-- Gamepads with rumble. -->
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Local loopback channel (127.0.0.1) for Recomp Achievements; nothing leaves the device;
-         and receiving a game from the player's own PC on the home network (PcLink). -->
+    <!-- Local achievements, receiving a game from the player's PC (PcLink), and the optional
+         pinned preparation kit download. No cartridge or game data is sent to a server. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Only to read the QR code shown by the launcher on the player's PC (ScanActivity), asked then. -->
     <uses-permission android:name="android.permission.CAMERA" />
@@ -34,6 +34,8 @@
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:hasFragileUserData="true"
         android:appCategory="game"
         android:isGame="true"

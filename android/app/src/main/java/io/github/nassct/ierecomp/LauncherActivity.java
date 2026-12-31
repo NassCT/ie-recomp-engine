@@ -56,6 +56,9 @@ public final class LauncherActivity extends Activity {
     private static final int REQUEST_EXPORT_LOG = 1003;
     private static final int REQUEST_SCAN = 1004;
     private static final int REQUEST_NOTIFICATIONS = 1005;
+    private static final int REQUEST_PREPARATION_KIT = 1006;
+    private static final int REQUEST_CARTRIDGE = 1007;
+    private static final int REQUEST_3DS_PLAY_CARTRIDGE = 1008;
 
     // IE Recomp "verre bleu marine" palette aligned with the desktop launcher.
     private static final int COLOR_BG_TOP = Color.parseColor("#0B1838");
@@ -98,10 +101,12 @@ public final class LauncherActivity extends Activity {
     private static boolean cleaned;
     private static CharSequence progressText;
     private static Outcome waitingOutcome;
+    private static long preparationStartingUntil;
 
     private final BroadcastReceiver prepareEnded = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
+            updatePreparationCard();
             takePreparedGames();
         }
     };
@@ -118,12 +123,26 @@ public final class LauncherActivity extends Activity {
     private TextView statusView;
     private Button statusDismissButton;
     private LinearLayout libraryContainer;
+    private TextView preparationHint;
+    private TextView preparationStatus;
+    private Button preparationAction;
+    private Button preparationStop;
+    private Button preparationImport;
+
+    private final Runnable preparationPoll = new Runnable() {
+        @Override
+        public void run() {
+            updatePreparationCard();
+            mainThread.postDelayed(this, 1000);
+        }
+    };
 
     private int insetLeft;
     private int insetTop;
     private int insetRight;
     private int insetBottom;
     private String pendingBackupModuleId;
+    private String pending3dsModuleId;
     private String pendingLogModuleId;
 
     @Override
@@ -131,6 +150,7 @@ public final class LauncherActivity extends Activity {
         super.onCreate(savedInstanceState);
         if (savedInstanceState != null) {
             pendingBackupModuleId = savedInstanceState.getString("pendingBackup");
+            pending3dsModuleId = savedInstanceState.getString("pending3ds");
             pendingLogModuleId = savedInstanceState.getString("pendingLog");
         }
         store = ModuleBridge.openStore(this);
@@ -169,6 +189,7 @@ public final class LauncherActivity extends Activity {
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putString("pendingBackup", pendingBackupModuleId);
+        outState.putString("pending3ds", pending3dsModuleId);
         outState.putString("pendingLog", pendingLogModuleId);
     }
 
@@ -183,12 +204,14 @@ public final class LauncherActivity extends Activity {
             registerReceiver(prepareEnded, ended);
         }
         takePreparedGames();
+        if (preparationAvailable()) mainThread.post(preparationPoll);
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         unregisterReceiver(prepareEnded);
+        mainThread.removeCallbacks(preparationPoll);
     }
 
     @Override
@@ -426,6 +449,7 @@ public final class LauncherActivity extends Activity {
             importButton.setEnabled(!busy);
             receiveButton.setEnabled(!busy);
         }
+        updatePreparationCard();
     }
 
     /** Ends the task, from any thread: shown now, or by the next screen when there is none. */
@@ -471,12 +495,46 @@ public final class LauncherActivity extends Activity {
         ioExecutor.execute(task);
     }
 
-    private void openModulePicker() {
+    private boolean preparationAvailable() {
+        return ModuleManifest.isValidSha256Hex(BuildConfig.KIT_SHA256);
+    }
+
+    private void openDocument(int request) {
         if (operationBusy) return;
         Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         pick.addCategory(Intent.CATEGORY_OPENABLE);
+        // File providers disagree on the MIME type of a cartridge or kit. Check its
+        // actual format before starting a preparation, not the extension or MIME type.
         pick.setType("*/*");
-        startActivityForResult(pick, REQUEST_IMPORT_MODULE);
+        if (request == REQUEST_3DS_PLAY_CARTRIDGE) {
+            pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        }
+        startActivityForResult(pick, request);
+    }
+
+    private void openModulePicker() {
+        openDocument(REQUEST_IMPORT_MODULE);
+    }
+
+    private void openPreparationPicker() {
+        if (!preparationAvailable() || operationBusy || new PrepareStatus(getFilesDir()).read().active
+                || preparationStartingUntil > System.nanoTime()) return;
+        if (ModuleBridge.openKit(this).isInstalled() || KitDownload.validRelease(BuildConfig.KIT_URL)) {
+            // Like on PC, select the game first. An official, pinned kit is
+            // downloaded only when that cartridge actually needs it.
+            openDocument(REQUEST_CARTRIDGE);
+        } else {
+            openDocument(REQUEST_PREPARATION_KIT);
+        }
+    }
+
+    private void installKitFromRelease(PrepareKit kit) throws IOException {
+        tellProgress(getString(R.string.prepare_downloading));
+        KitDownload.install(BuildConfig.KIT_URL, kit, new KitDownload.Progress() {
+            @Override public void received(long bytes, long total) {
+                tellProgress(getString(R.string.prepare_download_progress, Math.min(100, bytes * 100 / total)));
+            }
+        });
     }
 
     private void openScanner() {
@@ -509,9 +567,10 @@ public final class LauncherActivity extends Activity {
                     }
                     for (PcLink.Item item : items) {
                         // Refused before a long download, not after.
-                        if (!ModuleBridge.ENGINE_VERSION.equals(item.engineVersion)) {
+                        String expected = ModuleBridge.engineVersionForGameCode(item.gameCode);
+                        if (expected.isEmpty() || !expected.equals(item.engineVersion)) {
                             problem = getString(R.string.err_pc_version, titleOf(item), item.engineVersion,
-                                    ModuleBridge.ENGINE_VERSION);
+                                    expected.isEmpty() ? "3DS" : expected);
                             continue;
                         }
                         try {
@@ -553,10 +612,10 @@ public final class LauncherActivity extends Activity {
     }
 
     private void receive(PcLink pc, PcLink.Item item) throws IOException {
-        // Agreed to, or the first PC. The module itself must then name that same key.
-        if (!item.signer.isEmpty()) store.trustSigner(item.signer);
+        // Agreed to, or the first PC. Verify that exact offer and only persist
+        // its signer after the downloaded module has passed all integrity checks.
         try (InputStream in = pc.download(item, new PercentBanner(titleOf(item)))) {
-            store.installFromZip(in, false);
+            store.installFromZipMatching(in, true, item.gameCode, item.engineVersion, item.signer);
         }
         Log.i(TAG, "Received module " + item.file);
         try {
@@ -642,6 +701,8 @@ public final class LauncherActivity extends Activity {
                 pendingBackupModuleId = null;
             } else if (requestCode == REQUEST_EXPORT_LOG) {
                 pendingLogModuleId = null;
+            } else if (requestCode == REQUEST_3DS_PLAY_CARTRIDGE) {
+                pending3dsModuleId = null;
             }
             return;
         }
@@ -657,8 +718,33 @@ public final class LauncherActivity extends Activity {
         }
         Uri uri = data.getData();
         if (uri == null) return;
-        if (requestCode == REQUEST_IMPORT_MODULE) {
+        if (requestCode == REQUEST_3DS_PLAY_CARTRIDGE) {
+            String id = pending3dsModuleId;
+            pending3dsModuleId = null;
+            if (id != null) {
+                try {
+                    GameLaunchConfig config = store.prepareLaunch(id);
+                    if (config.is3ds()) {
+                        Uri selected = ModuleBridge.persistSelectedCartridge(this, data);
+                        if (selected != null) startActivity(ModuleBridge.buildLaunchIntent(this, config, selected));
+                    }
+                } catch (Exception ex) {
+                    showStatusBanner(getString(R.string.err_launch_failed), true, true);
+                }
+            }
+        } else if (requestCode == REQUEST_IMPORT_MODULE) {
             importModuleFromUri(uri, false);
+        } else if (requestCode == REQUEST_PREPARATION_KIT || requestCode == REQUEST_CARTRIDGE) {
+            final PrepareKit.Kind expected = requestCode == REQUEST_PREPARATION_KIT
+                    ? PrepareKit.Kind.KIT : PrepareKit.Kind.CARTRIDGE;
+            startTask(getString(R.string.installing_module), new Runnable() {
+                @Override
+                public void run() {
+                    if (!importForPreparing(uri, expected)) {
+                        finishTask(preparationError(R.string.prepare_wrong_file));
+                    }
+                }
+            });
         } else if (requestCode == REQUEST_BACKUP_SAVES) {
             String targetModuleId = pendingBackupModuleId;
             pendingBackupModuleId = null;
@@ -715,8 +801,17 @@ public final class LauncherActivity extends Activity {
      * The same button takes a cartridge, to prepare here, and the kit it needs (PrepareKit), in an
      * app built for one. False: neither, so a module. Not on the main thread.
      */
-    private boolean importForPreparing(final Uri uri) {
-        if (BuildConfig.KIT_SHA256.isEmpty()) return false;
+    private static Outcome preparationError(final int message) {
+        return new Outcome() {
+            @Override
+            public void show(LauncherActivity at) {
+                at.showStatusBanner(at.getString(message), true, true);
+            }
+        };
+    }
+
+    private boolean importForPreparing(final Uri uri, PrepareKit.Kind expected) {
+        if (!preparationAvailable()) return false;
         PrepareKit kit = ModuleBridge.openKit(this);
         try {
             byte[] head;
@@ -725,7 +820,15 @@ public final class LauncherActivity extends Activity {
                 head = PrepareKit.readHead(in);
             }
             PrepareKit.Kind kind = PrepareKit.kindOf(head);
+            if (expected != null && kind != expected) {
+                finishTask(preparationError(R.string.prepare_wrong_file));
+                return true;
+            }
             if (kind == PrepareKit.Kind.OTHER) return false;
+            if (new PrepareStatus(getFilesDir()).read().active) {
+                finishTask(preparationError(R.string.prepare_busy));
+                return true;
+            }
             if (kind == PrepareKit.Kind.KIT) {
                 try (InputStream in = getContentResolver().openInputStream(uri)) {
                     if (in == null) throw new IOException("Cannot open selected document");
@@ -735,9 +838,28 @@ public final class LauncherActivity extends Activity {
                     @Override
                     public void show(LauncherActivity at) {
                         at.showStatusBanner(at.getString(R.string.kit_installed), false, true);
+                        at.updatePreparationCard();
                     }
                 });
                 return true;
+            }
+            final String code;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                code = in == null ? null : PrepareKit.codeOf(in);
+            }
+            if (GameCatalog.lookup(code) == null && !(ModuleManifest.is3dsGameCode(code) && !ModuleBridge.ENGINE_3DS_VERSION.isEmpty())) {
+                finishTask(preparationError(R.string.prepare_unknown_cartridge));
+                return true;
+            }
+            if (!kit.isInstalled() && KitDownload.validRelease(BuildConfig.KIT_URL)) {
+                try {
+                    installKitFromRelease(kit);
+                } catch (IOException | RuntimeException ex) {
+                    // A release redirect can contain a signed URL: never log it.
+                    Log.e(TAG, "Preparation kit download failed");
+                    finishTask(preparationError(R.string.prepare_download_failed));
+                    return true;
+                }
             }
             final String game = kit.gameOf(head);
             final int problem = game != null ? 0
@@ -749,17 +871,27 @@ public final class LauncherActivity extends Activity {
                         at.showStatusBanner(at.getString(problem), true, true);
                         return;
                     }
-                    // Without the permission the work is done all the same, only not shown.
-                    if (Build.VERSION.SDK_INT >= 33) {
-                        at.requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQUEST_NOTIFICATIONS);
+                    if (preparationStartingUntil > System.nanoTime()
+                            || new PrepareStatus(at.getFilesDir()).read().active) {
+                        at.showStatusBanner(at.getString(R.string.prepare_busy), true, true);
+                        return;
                     }
                     try {
+                        preparationStartingUntil = System.nanoTime() + 10_000_000_000L;
                         ModuleBridge.startPreparing(at, game, uri);
+                        at.updatePreparationCard();
                     } catch (RuntimeException ex) {
+                        preparationStartingUntil = 0;
+                        at.updatePreparationCard();
                         // The player left meanwhile, or the picker's permission is gone.
                         Log.e(TAG, "Cannot start the preparation", ex);
                         at.showStatusBanner(at.getString(R.string.prepare_failed), true, true);
                         return;
+                    }
+                    // Start while the activity is in the foreground, before opening Android's
+                    // permission dialog. Without notifications the preparation card still works.
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        at.requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQUEST_NOTIFICATIONS);
                     }
                     at.showStatusBanner(at.getString(R.string.prepare_started), false, true);
                 }
@@ -781,7 +913,7 @@ public final class LauncherActivity extends Activity {
         startTask(getString(R.string.installing_module), new Runnable() {
             @Override
             public void run() {
-                if (importForPreparing(uri)) return;
+                if (importForPreparing(uri, null)) return;
                 try (InputStream in = getContentResolver().openInputStream(uri)) {
                     if (in == null) {
                         throw new IOException("Cannot open selected document");
@@ -899,7 +1031,7 @@ public final class LauncherActivity extends Activity {
                 Exception problem = null;
                 for (File module : ModuleBridge.openPreparer(LauncherActivity.this).readyModules()) {
                     try {
-                        store.installPrepared(module);
+                        store.installPrepared(module, ModuleBridge.openKit(LauncherActivity.this));
                         taken = true;
                     } catch (IOException | RuntimeException e) {
                         Log.e(TAG, "Cannot install the prepared game " + module, e);
@@ -925,6 +1057,7 @@ public final class LauncherActivity extends Activity {
 
     private void refreshLibrary() {
         libraryContainer.removeAllViews();
+        if (preparationAvailable()) libraryContainer.addView(buildPreparationCard());
         List<ModuleStore.InstalledModule> modules = store.listInstalled();
         if (modules.isEmpty()) {
             countBadgeView.setVisibility(View.GONE);
@@ -977,6 +1110,103 @@ public final class LauncherActivity extends Activity {
         }
     }
 
+    /** A dedicated on-device path with visible progress even if notifications are disabled. */
+    private View buildPreparationCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(makeRoundedDrawable(COLOR_CARD_FILL, COLOR_CARD_BORDER, dp(14), dp(1)));
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(10), 0, 0);
+        card.setLayoutParams(lp);
+
+        TextView title = new TextView(this);
+        title.setText(R.string.prepare_phone_title);
+        title.setTextSize(16f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextColor(COLOR_INK);
+        card.addView(title);
+
+        preparationHint = new TextView(this);
+        preparationHint.setTextColor(COLOR_MUTE);
+        preparationHint.setTextSize(14f);
+        preparationHint.setLineSpacing(dp(2), 1f);
+        preparationHint.setPadding(0, dp(6), 0, dp(4));
+        card.addView(preparationHint);
+
+        preparationStatus = new TextView(this);
+        preparationStatus.setTextColor(COLOR_CYAN);
+        preparationStatus.setTextSize(14f);
+        preparationStatus.setPadding(0, dp(6), 0, dp(4));
+        card.addView(preparationStatus);
+
+        preparationAction = buildDialogActionButton(getString(R.string.prepare_choose_cartridge),
+                COLOR_BTN_SECONDARY_FILL, COLOR_CYAN, COLOR_INK, new Runnable() {
+                    @Override public void run() { openPreparationPicker(); }
+                });
+        card.addView(preparationAction);
+        preparationImport = buildDialogActionButton(getString(R.string.prepare_import_kit),
+                COLOR_BTN_SECONDARY_FILL, COLOR_BTN_SECONDARY_BORDER, COLOR_INK, new Runnable() {
+                    @Override public void run() { openDocument(REQUEST_PREPARATION_KIT); }
+                });
+        card.addView(preparationImport);
+        preparationStop = buildDialogActionButton(getString(R.string.prepare_stop),
+                COLOR_ERR_FILL, COLOR_ERR_BORDER, COLOR_ERR_TEXT, new Runnable() {
+                    @Override public void run() {
+                        if (new PrepareStatus(getFilesDir()).read().active) {
+                            try {
+                                ModuleBridge.stopPreparing(LauncherActivity.this);
+                            } catch (RuntimeException e) {
+                                showStatusBanner(getString(R.string.prepare_failed), true, true);
+                            }
+                        }
+                    }
+                });
+        card.addView(preparationStop);
+        updatePreparationCard();
+        return card;
+    }
+
+    private void updatePreparationCard() {
+        if (preparationAction == null) return;
+        boolean kit = ModuleBridge.openKit(this).isInstalled();
+        PrepareStatus.Snapshot current = new PrepareStatus(getFilesDir()).read();
+        if (current.active) preparationStartingUntil = 0;
+        boolean starting = preparationStartingUntil > System.nanoTime();
+        boolean online = KitDownload.validRelease(BuildConfig.KIT_URL);
+        preparationHint.setText(kit ? R.string.prepare_cartridge_hint
+                : online ? R.string.prepare_download_hint : R.string.prepare_kit_hint);
+        preparationAction.setText(!kit && !online ? R.string.prepare_import_kit
+                : current.interrupted() ? R.string.prepare_resume : R.string.prepare_choose_cartridge);
+        preparationAction.setEnabled(!operationBusy && !current.active && !starting);
+        preparationImport.setVisibility(!kit && online ? View.VISIBLE : View.GONE);
+        preparationImport.setEnabled(!operationBusy && !current.active && !starting);
+        preparationStop.setVisibility(current.active ? View.VISIBLE : View.GONE);
+        String message = null;
+        if (current.active) {
+            message = PrepareService.progressLabel(this, current.stage, current.compile);
+        } else if (starting) {
+            message = getString(R.string.prepare_started);
+        } else if (current.interrupted()) {
+            message = getString(R.string.prepare_interrupted);
+        } else if (current.code == PhonePreparer.DONE) {
+            message = getString(R.string.prepare_complete, current.amount);
+        } else if (current.code == PhonePreparer.UNKNOWN_CARTRIDGE) {
+            message = getString(R.string.prepare_unknown_cartridge);
+        } else if (current.code == PhonePreparer.NO_ROOM) {
+            message = getString(R.string.prepare_no_room, String.valueOf(current.amount));
+        } else if (current.code == PhonePreparer.WRONG_KIT) {
+            message = getString(R.string.prepare_wrong_kit);
+        } else if (current.code == PhonePreparer.LOCAL_FILE_REQUIRED) {
+            message = getString(R.string.prepare_local_file_required);
+        } else if (current.code == PhonePreparer.FAILED) {
+            message = getString(R.string.prepare_failed);
+        }
+        preparationStatus.setText(message == null ? "" : message);
+        preparationStatus.setVisibility(message == null ? View.GONE : View.VISIBLE);
+    }
+
     private View buildEmptyStateCard() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -989,7 +1219,7 @@ public final class LauncherActivity extends Activity {
         card.setLayoutParams(lp);
 
         TextView headline = new TextView(this);
-        headline.setText(R.string.no_modules_installed);
+        headline.setText(preparationAvailable() ? R.string.no_modules_phone : R.string.no_modules_installed);
         headline.setTextColor(COLOR_INK);
         headline.setTextSize(16f);
         headline.setTypeface(Typeface.DEFAULT_BOLD);
@@ -997,7 +1227,7 @@ public final class LauncherActivity extends Activity {
         card.addView(headline);
 
         TextView steps = new TextView(this);
-        steps.setText(R.string.empty_guide_steps);
+        steps.setText(preparationAvailable() ? R.string.empty_guide_phone : R.string.empty_guide_steps);
         steps.setTextColor(COLOR_MUTE);
         steps.setTextSize(14f);
         steps.setLineSpacing(dp(4), 1f);
@@ -1108,7 +1338,7 @@ public final class LauncherActivity extends Activity {
         // 5. Compatibility warning when host engine version changed.
         if (!mod.compatible) {
             TextView warn = new TextView(this);
-            warn.setText(getString(R.string.incompatible_module, ModuleBridge.ENGINE_VERSION));
+            warn.setText(getString(R.string.incompatible_module, ModuleBridge.engineVersionForGameCode(mod.manifest.gameCode)));
             warn.setTextColor(COLOR_YELLOW);
             warn.setTextSize(13f);
             warn.setPadding(dp(10), dp(8), dp(10), dp(8));
@@ -1339,7 +1569,18 @@ public final class LauncherActivity extends Activity {
     private void launchModule(String moduleId) {
         try {
             GameLaunchConfig config = store.prepareLaunch(moduleId);
-            startActivity(ModuleBridge.buildLaunchIntent(this, config));
+            if (config.is3ds()) {
+                Uri remembered = ModuleBridge.rememberedCartridge(this, config);
+                if (remembered != null) {
+                    startActivity(ModuleBridge.buildLaunchIntent(this, config, remembered));
+                } else {
+                    pending3dsModuleId = moduleId;
+                    showStatusBanner(getString(R.string.choose_3ds_cartridge), false, false);
+                    openDocument(REQUEST_3DS_PLAY_CARTRIDGE);
+                }
+            } else {
+                startActivity(ModuleBridge.buildLaunchIntent(this, config));
+            }
         } catch (Exception ex) {
             Log.e(TAG, "Cannot launch module " + moduleId + ": " + ex.getMessage());
             ModuleError.Detail detail = ModuleError.classify(ex);

@@ -524,7 +524,7 @@ How much the colours are moved.	色を変える度合い。
 Menu size	メニューの大きさ
 Size of this menu and of the notices; larger than normal, the menu takes the whole window.	このメニューと通知の大きさ。通常より大きくすると、メニューがウィンドウ全体に広がります。
 High contrast	ハイコントラスト
-This menu on a plain black frame, with brighter text and a thicker outline.	このメニューを黒一色で表示し、文字と選択中の線を見やすくします。
+This menu on a plain black frame, with brighter text and a thicker outline. On phones, touch controls use white symbols and stronger outlines.	このメニューを黒一色で表示し、文字と選択中の線を見やすくします。スマートフォンではタッチ操作の文字と線も見やすくします。
 Reduce flashes	フラッシュをやわらげる
 Softens the white flashes of the whole screen (super techniques): the brightness rises a little at a time.	画面全体のフラッシュ（ひっさつわざ）をやわらげ、画面が少しずつ変わるようにします。
 Press instead of hold	押し続けずに切り替え
@@ -1370,3 +1370,21 @@ Matches, comfort and language	試合、遊びやすさ、言語
 Menus, colours and keys	メニュー、色、キー
 Runs the game several times faster while held (the speed is on the Game page).	押している間、ゲームを数倍速くします（速さは「ゲーム」ページ）。
 Music volume	おんがく
+Touch - / +: speed · II: pause · CAM: free camera · X: back to the match	- / +：速度・II：一時停止・CAM：カメラ・X：試合に戻る
+Tap to watch it again	タッチでもう一度見る
+TP spent	使用TP
+Haptic feedback	バイブレーション
+A short system vibration for a touch control press. None for the stylus or a held control.	タッチ操作を押すと短くバイブします。タッチペンや長押しでは動作しません。
+TRAINING TARGETS	トレーニングチャレンジ
+Timeline changed. Targets restart in the next match.	ゲームの状態が変わりました。次の試合でチャレンジを再開します。
+Waiting for match data.	試合データを待っています。
+Optional practice. Measured from the first observed frame; no rewards or changes to your save.	オプションのチャレンジです。最初のフレームからカウントします。ボーナスはなく、セーブデータは変わりません。
+Score two goals	2ゴールする
+Use three techniques	テクニックを3回使う
+Score a goal within 40 TP	40TPまでで1ゴールする
+Target reached	クリア
+Budget exceeded	TPオーバー
+Left-handed controls	左利き用の操作
+Moves movement controls to the right and action buttons to the left. Screens and stylus stay unchanged.	移動操作を右、アクションボタンを左に配置します。画面とタッチペンの操作は変わりません。
+Distinct match markers	試合のマーカーを見やすく
+A white chevron marks the controlled player; a hollow diamond marks the pass target. Only for the existing button-play indicators.	しろいV字は操作中の選手、中空のひし形はパス先です。既存のボタン操作マーカーだけに使います。

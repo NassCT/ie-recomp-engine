@@ -4,9 +4,12 @@
 #include "scene_light.h"
 #include "smooth_models.h"
 
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <set>
+#include <string>
 #include <tuple>
 
 using namespace ntr;
@@ -266,7 +269,7 @@ void corners() {
     scene.projs.push_back(kProj);
     for (int i = 0; i < 20; i++) poly(scene, {{0, 0, -4096}, {4096, 0, -4096}, {0, 4096, -4096}});
     std::vector<uint8_t> sprite(size_t(kWidth * kHeight), 0);
-    const auto draw = [&](bool wall, std::vector<uint32_t>& depth) {
+    const auto draw = [&](bool wall, std::vector<uint32_t>& depth, bool economy = false, double* elapsed = nullptr) {
         depth.assign(size_t(kWidth * kHeight), kEmpty);
         std::vector<uint16_t> colors(depth.size(), kGray);
         for (int y = 0; y < kHeight; y++) {
@@ -278,12 +281,15 @@ void corners() {
             for (int x = 0; x < kWidth; x++) depth[size_t(y * kWidth + x)] = uint32_t((nz * 0x4000 + 0x3FFF) * 0x200);
         }
         light::SceneLight light;
-        CHECK(light.begin(scene, {depth.data(), sprite.data(), kWidth, kHeight, 2, false, kEmpty}));
+        const auto start = std::chrono::steady_clock::now();
+        CHECK(light.begin(scene, {depth.data(), sprite.data(), kWidth, kHeight, 2, false, kEmpty}, economy));
+        CHECK(light.rows() == (economy ? kHeight / 2 : kHeight));
         light.places(0, light.rows()), light.shade(0, light.rows()), light.soften(0, light.rows());
         for (int y = 0; y < kHeight; y++) {
             const size_t row = size_t(y * kWidth);
             light.apply(y, [&](int x) { return sprite[row + size_t(x)] ? ~0u : depth[row + size_t(x)]; }, [&](int x) -> uint16_t& { return colors[row + size_t(x)]; });
         }
+        if (elapsed) *elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now()-start).count();
         return colors;
     };
     const auto mean = [&](const std::vector<uint16_t>& colors, int y) {
@@ -302,9 +308,50 @@ void corners() {
     CHECK(mean(colors, foot) < 18.5);
     CHECK(mean(colors, foot + 60) == 20);
     CHECK(mean(colors, foot - 100) == 20);
+    // Mobile's coarser geometry still finds the wall contact, leaves flat
+    // planes/sky untouched, and cannot shade a sprite or a non-perspective UI.
+    const auto coarse = draw(true, depth, true);
+    std::printf("contact intensity: quality %.3f, economy %.3f (unshaded 20)\n", mean(colors, foot), mean(coarse, foot));
+    CHECK(mean(coarse, foot) < 19.0);
+    CHECK(mean(coarse, foot + 60) == 20);
+    CHECK(mean(coarse, foot - 100) == 20);
+    for (uint16_t c : draw(false, depth, true)) CHECK(c == kGray);
+    if (std::getenv("NTR_LIGHT_BENCH")) {
+        // A voluntary diagnostic on the same depth geometry, no game files.
+        // Interleave profiles to limit effects of CPU temperature/other work.
+        std::vector<double> times[2];
+        for (int i=0; i<10; ++i) for (int p=0; p<2; ++p) {
+            double ms = 0;
+            draw(true, depth, p != 0, &ms);
+            times[p].push_back(ms);
+        }
+        for (auto &t : times) std::sort(t.begin(), t.end());
+        std::printf("AO passes at x2, median quality %.2f ms, economy %.2f ms (%.2fx)\n",
+                    times[0][5], times[1][5], times[0][5]/times[1][5]);
+    }
+    if (const char* prefix = std::getenv("NTR_LIGHT_DIAGNOSTIC")) {
+        auto write = [&](const char* suffix, const std::vector<uint16_t>& data) {
+            const std::string path=std::string(prefix)+suffix+".ppm";
+            if (FILE* f=std::fopen(path.c_str(),"wb")) {
+                std::fprintf(f,"P6\n%d %d\n255\n",kWidth,kHeight);
+                for (uint16_t c : data) {
+                    const unsigned char rgb[]={static_cast<unsigned char>((c&31)*255/31),
+                        static_cast<unsigned char>(((c>>5)&31)*255/31),static_cast<unsigned char>(((c>>10)&31)*255/31)};
+                    std::fwrite(rgb,1,3,f);
+                }
+                std::fclose(f);
+            }
+        };
+        write("-off", std::vector<uint16_t>(size_t(kWidth*kHeight),kGray));
+        write("-quality", colors);
+        write("-economy", coarse);
+    }
+
+
     // What is drawn flat stays as it is.
     std::fill(sprite.begin(), sprite.end(), uint8_t(1));
     for (uint16_t c : draw(true, depth)) CHECK(c == kGray);
+    for (uint16_t c : draw(true, depth, true)) CHECK(c == kGray);
     // A menu has no camera.
     smooth::Frame flat = scene;
     flat.projs[0] = {4096, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 4096};

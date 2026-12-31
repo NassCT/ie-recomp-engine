@@ -38,6 +38,16 @@ Two threads of their own make them: a texture is the game's until its clean pict
 
 Each point of the picture is put back in its place in the town or the stadium, from its depth and the inverse of the projection (the games put the camera in it). It then looks at 14 points around it, up to 3 units away (a player is some 14 high): what rises there takes light from it. This is worked out for squares of 2 x 2 pixels at x4, smoothed, and spread by depth so that a shadow does not cross the edge of a character. Opaque pixels only, before anything translucent is drawn; what is drawn flat like a 2D sprite gets none. Beyond 260 units there is none: the depth is too coarse.
 
+On Android the contact-shadow grid is sampled at the DS's native resolution rather than twice native
+resolution at ×2/×4. Both the processor renderer and the compute renderer use the same reduced grid:
+about a quarter of the shadow cells, while the image itself stays at the selected resolution and the
+depth-aware reconstruction still rejects shadows on flat UI/sprites. Very small contacts may be softer.
+This does not change the game's own depth or its native readbacks. For reproducible comparisons,
+`NTR_SOFT_CORNERS_PROFILE=performance` selects the same grid on any computer, and `quality` restores
+the finer grid. Lighting remains off by default. The phone's actual thermal/performance behavior
+still needs on-device verification.
+
+
 On the graphics card, the frame is drawn in two times: the opaque triangles, four short passes (`corners.comp.hlsl`: places, shade, soften, apply), then what is seen through. One word more a pixel carries the state from one time to the other; none of this runs, and no memory is taken, when the option is off. A driver that refuses the shader only loses the shadows, and so does a picture too large for the extra word (×10 in ultrawide). The processor counts with doubles, which Metal has not: the shader counts the depth from the far plane instead, where floats are precise, and the two pictures are the same but for a color step on 0 to 14 pixels of a ×4 picture (273 pictures of a town, a match, duels and techniques of both games: 19 pixels at ×2, all three options on). That is why `NTR_GPU_COMPARE` leaves the shadows out on both sides, and why `gpu3d_compare --random N --soft-corners` allows one step.
 
 Shadows thrown by a sun were tried too, and left out: the games already draw them under the characters, in the towns as in the techniques, and those of the buildings are in the textures. Ours only doubled them.

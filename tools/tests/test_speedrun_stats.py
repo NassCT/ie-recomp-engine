@@ -56,8 +56,15 @@ class SpeedrunStatsWiringTest(unittest.TestCase):
         ui = (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8")
         self.assertIn("if (solo && g_session.options.trials) general_speedrun();", ui)
 
+    def test_training_is_local_trial(self):
+        ui = (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8")
+        game = (ROOT / "runtime" / "src" / "speedrun_game.cpp").read_text(encoding="utf-8")
+        self.assertIn("!v.training_solo || g_session.options.online || !g_session.options.trials", ui)
+        self.assertIn("g.training_interrupted = true", game)
+        self.assertIn("g.training_interrupted = false", game)
+
     def test_translated(self):
-        texts = ["Speedrun timer", "Match statistics", "MATCH STATISTICS", "Possession", "Balls won", "ASSISTED",
+        texts = ["Speedrun timer", "Match statistics", "MATCH STATISTICS", "Possession", "Balls won", "ASSISTED", "TP spent", "TRAINING TARGETS", "Target reached", "Budget exceeded",
                  "Win:", "New run"]
         for lang in ("fr", "it", "ja", "es", "de"):
             catalogue = (ROOT / "runtime" / "ui" / "lang" / f"{lang}.tsv").read_text(encoding="utf-8")

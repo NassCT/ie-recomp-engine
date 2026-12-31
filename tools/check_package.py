@@ -44,7 +44,7 @@ APK_REQUIRED = (
     "lib/arm64-v8a/libSDL3.so",
     "lib/arm64-v8a/libie_recomp_host.so",
 )
-APK_ALLOWED_IE_LIBS = {"libie_recomp_host.so"}
+APK_ALLOWED_IE_LIBS = {"libie_recomp_host.so", "libie_recomp_3ds_host.so"}
 
 
 def _is_unsafe_zip_path(name: str) -> bool:
@@ -95,8 +95,11 @@ def problems_in_apk(apk_name: str, names: list[str]) -> list[str]:
             out.append(f"unexpected picture in {apk_name}: {name}")
         if p.name.lower() in FORBIDDEN_NAMES:
             out.append(f"game file in {apk_name}: {name}")
-        if suffix == ".so" and p.name.lower().startswith("libie") and p.name.lower() not in APK_ALLOWED_IE_LIBS:
+        if suffix == ".so" and (p.name.lower().startswith("libie") and p.name.lower() not in APK_ALLOWED_IE_LIBS
+                                or p.name.lower() in {"ie3_eur.so", "ie3_eur_upd.so", "iego_eur.so", "iego_eur_upd.so"}):
             out.append(f"game library in {apk_name}: {name}")
+        if p.name.lower() == "libie_recomp_3ds_host.so" and name != "lib/arm64-v8a/libie_recomp_3ds_host.so":
+            out.append(f"unexpected 3DS host path in {apk_name}: {name}")
         if FORBIDDEN_PARTS & set(p.parts[:-1]):
             out.append(f"game folder in {apk_name}: {name}")
     name_set = set(names)

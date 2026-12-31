@@ -31,6 +31,7 @@
 #include <cmath>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -52,7 +53,10 @@ struct PhoneLayout {
     Rect controls;       // the room for the controls (the whole window when they go over the screens)
     bool stacked = true;
     bool portrait = true;
-    bool controls_below = false;  // portrait with room left under the screens
+    bool controls_below = false;  // room left under the screens
+    float control_flank = 0;      // Android: maximum width of each reserved side panel
+    bool foldable = false;       // changing visibility moves the pictures
+    bool folded = false;         // only the return handle in its reserved strip
 };
 
 // The arrangement actually used. Auto: stacked when the phone is upright; lying flat, side by
@@ -65,10 +69,37 @@ inline bool use_stacked(Arrangement a, float w, float h, bool controls) {
 }
 
 // The phone layout of a w x h window. `controls`: the virtual gamepad is shown.
-inline PhoneLayout phone_layout(float w, float h, Arrangement arrangement, bool controls) {
+inline PhoneLayout phone_layout(float w, float h, Arrangement arrangement, bool controls,
+                                bool separate_controls = false, bool folded = false) {
     PhoneLayout out;
     if (w <= 0.0f || h <= 0.0f) return out;
     out.portrait = h >= w;
+    out.foldable = separate_controls && controls;
+    out.folded = out.foldable && folded;
+    if (out.folded) {
+        // The small return handle has a strip of its own. Auto can now use
+        // the wider landscape arrangement, just as when using a controller.
+        // Explicit stacked/side-by-side choices remain exactly those choices.
+        const float strip = std::floor(std::min(w, h) * .126f);
+        const Arrangement picture_order = arrangement != Arrangement::Auto ? arrangement
+                                           : out.portrait ? Arrangement::Stacked : Arrangement::SideBySide;
+        auto expanded = phone_layout(w, h, picture_order, false);
+        // Keep native-size pictures if the ordinary letterbox already gives
+        // the return button a corner. Otherwise reserve a real top strip.
+        const float side = std::min({expanded.first.x, expanded.second.x,
+                                     w - expanded.first.right(), w - expanded.second.right()});
+        const float top = std::min(expanded.first.y, expanded.second.y);
+        if (side < strip && top < strip) {
+            expanded = phone_layout(w, h - strip, picture_order, false);
+            expanded.first.y += strip;
+            expanded.second.y += strip;
+        }
+        out.stacked = expanded.stacked;
+        out.first = expanded.first;
+        out.second = expanded.second;
+        out.controls = {0, 0, w, strip};
+        return out;
+    }
     out.stacked = use_stacked(arrangement, w, h, controls);
     const float aspect = out.stacked ? 256.0f / 384.0f : 512.0f / 192.0f;  // both screens together
     float bw = w, bh = w / aspect;
@@ -89,6 +120,22 @@ inline PhoneLayout phone_layout(float w, float h, Arrangement arrangement, bool 
             below = true;
         }
     }
+    // The historical PC layout can overlay the pictures. On Android a
+    // finger on a control wins over the stylus, so always leave BOTH screens
+    // clear of even enlarged hit targets. Keep the existing roomy portrait
+    // layout; otherwise reserve symmetric flanks or a bounded lower panel.
+    if (separate_controls && controls && !below) {
+        if (out.stacked && w / h > 1.35f) {
+            out.control_flank = std::floor(std::min(w * .29f, h * .60f));
+            const float middle = w - 2 * out.control_flank;
+            if (bw > middle) bw = middle, bh = bw / aspect;
+        } else {
+            const float panel = std::floor(std::min(h * .46f, w * .72f));
+            const float room = h - panel;
+            if (bh > room) bh = room, bw = bh * aspect;
+            below = true;
+        }
+    }
     bw = std::floor(bw);
     bh = std::floor(bh);
     float x = std::floor((w - bw) / 2);
@@ -103,6 +150,18 @@ inline PhoneLayout phone_layout(float w, float h, Arrangement arrangement, bool 
     }
     out.controls_below = below;
     out.controls = below ? Rect{0, y + bh, w, h - (y + bh)} : Rect{0, 0, w, h};
+    return out;
+}
+
+// Window decorations, display cut-outs and the Android gesture strip are
+// outside the returned content area. Keep all coordinates in render pixels.
+inline PhoneLayout phone_layout_in_area(Rect area, Arrangement arrangement, bool controls,
+                                        bool separate_controls = false, bool folded = false) {
+    auto out = phone_layout(area.w, area.h, arrangement, controls, separate_controls, folded);
+    for (Rect *r : {&out.first, &out.second, &out.controls}) {
+        r->x += area.x;
+        r->y += area.y;
+    }
     return out;
 }
 
@@ -121,6 +180,8 @@ enum Control : int {
     kMenu,
     kLayout,       // stacked <-> side by side
     kFastForward,  // a switch: on at one tap, off at the next (host.cpp)
+    kRewind,       // hold in Solo
+    kTurbo,        // Auto-A toggle in Solo
     kHide,         // hides the controls by hand; the small handle left at its place shows them
     kControlCount
 };
@@ -128,6 +189,21 @@ enum Control : int {
 constexpr uint32_t kBitA = 1u << 0, kBitB = 1u << 1, kBitSelect = 1u << 2, kBitStart = 1u << 3, kBitRight = 1u << 4,
                    kBitLeft = 1u << 5, kBitUp = 1u << 6, kBitDown = 1u << 7, kBitR = 1u << 8, kBitL = 1u << 9,
                    kBitX = 1u << 10, kBitY = 1u << 11;
+
+// High contrast is the existing accessibility setting, not a new layout.
+// Dark neutral bodies and white symbols preserve the chosen alpha; a wider
+// outline (and a directional mark) indicates a press without colour.
+struct ContrastInk {
+    static constexpr int body = 8, ink = 255;
+    static constexpr float edge_scale(bool held) { return held ? 2.6f : 1.4f; }
+    static constexpr float edge_width(float radius, float nominal, bool held) {
+        // Cap the idle border first so a tiny button still visibly thickens
+        // when held, without its outline crossing its target's edge.
+        const float idle = std::min(radius * .14f, nominal * edge_scale(false));
+        return idle * edge_scale(held) / edge_scale(false);
+    }
+    static constexpr float direction_mark = 1.6f;
+};
 
 enum class Shape { Circle, Pill, Cross };
 
@@ -139,6 +215,75 @@ struct Button {
     const char* label;
 };
 
+// A replay offer is tappable only where its last visible card was drawn.
+struct NoticeHit {
+    Rect rect{};
+    void clear() { rect = {}; }
+    void update(Rect r, float opacity) { rect = opacity > .35f ? r : Rect{}; }
+    bool hit(float x,float y) const {
+        return rect.w > 0 && rect.h > 0 && x >= rect.x && x < rect.x+rect.w && y >= rect.y && y < rect.y+rect.h;
+    }
+};
+
+// Own one UI finger, including a synthetic mouse button. An interrupted drag
+// must release the button exactly once; a cancelled tap must never click. Old
+// motion/up events cannot acquire ownership after a focus or layout change.
+template <class Id> struct MenuPointer {
+    std::optional<Id> owner;
+    bool mouse_down = false;
+    bool accept(Id id, bool down, bool enabled = true) {
+        if (!enabled) return false;
+        if (down) {
+            if (owner) return false;
+            owner = id;
+            mouse_down = false;
+        }
+        return owner && *owner == id;
+    }
+    void press() { if (owner) mouse_down = true; }
+    bool finish() {
+        const bool release = mouse_down;
+        mouse_down = false;
+        owner.reset();
+        return release;
+    }
+};
+
+enum class Gesture { Tap, Horizontal, Vertical };
+struct MenuGesture {
+    Gesture kind = Gesture::Tap;
+    float start_x = 0, start_y = 0, last_y = 0;
+    void begin(float x, float y) { kind = Gesture::Tap; start_x = x; start_y = last_y = y; }
+    Gesture move(float x, float y, float threshold) {
+        if (kind == Gesture::Tap) {
+            const float dx = std::abs(x-start_x), dy = std::abs(y-start_y);
+            if (std::max(dx,dy) >= threshold) kind = dy > dx ? Gesture::Vertical : Gesture::Horizontal;
+        }
+        return kind;
+    }
+    float scroll(float y, float pixels_per_line) {
+        const float delta = (y-last_y)/std::max(1.0f,pixels_per_line);
+        last_y = y;
+        return delta;
+    }
+};
+
+enum class ReplayAction { Slower, Pause, Faster, Camera, Exit };
+struct ReplayButton { ReplayAction action; Rect rect; const char *label; };
+inline std::vector<ReplayButton> replay_buttons(const PhoneLayout &layout) {
+    const auto &a = layout.controls;
+    const float u = std::min(a.w / 13.0f, a.h / 8.0f);
+    const float y = a.bottom() - 1.4f * u;
+    const float x = a.x + a.w / 2;
+    std::vector<ReplayButton> out;
+    constexpr ReplayAction actions[] = {ReplayAction::Slower, ReplayAction::Pause, ReplayAction::Faster,
+                                        ReplayAction::Camera, ReplayAction::Exit};
+    constexpr const char* labels[] = {"-", "II", "+", "CAM", "X"};
+    for (int i=0; i<5; ++i)
+        out.push_back({actions[i], {x + (i-2)*2.4f*u-1.0f*u, y, 2.0f*u, 1.1f*u}, labels[i]});
+    return out;
+}
+
 // What a finger is doing.
 struct Finger {
     int control = -1;  // a Control, or -1 for the stylus
@@ -148,15 +293,39 @@ struct Finger {
 class Pad {
 public:
     // Places the controls for this layout; `size` is touch.size / 100 (0.6 to 1.6).
-    void place(const PhoneLayout& layout, float w, float h, float size) {
+    void place(const PhoneLayout& layout, float w, float h, float size, bool solo_shortcuts = true, bool rewind = true,
+               bool left_handed = false) {
+        if (left_handed_ != left_handed) {
+            clear();  // never reinterpret a held finger when its control moves
+            left_handed_ = left_handed;
+        }
+        foldable_ = layout.foldable;
         buttons_.clear();
         if (w <= 0.0f || h <= 0.0f) {
             unit_ = 1.0f;
             return;
         }
-        const float u = std::max(1.0f, std::round(std::min(w, h) / 10.0f * std::clamp(size, 0.5f, 2.0f)));
-        unit_ = u;
         const Rect& a = layout.controls;
+        if (layout.folded) {
+            // Always visible in its strip, independent of the requested
+            // pad size. The enlarged hit circle also stays off both images.
+            unit_ = std::min(a.w / 8.0f, a.h / 3.0f);
+            const float cx = left_handed ? a.x + 1.6f * unit_ : a.right() - 1.6f * unit_;
+            add(kHide, Shape::Circle, cx, a.y + a.h * .5f, .85f * unit_, .85f * unit_, "");
+            return;
+        }
+        // A 200% preference is a maximum, not permission to overlap controls
+        // or put them past a narrow screen. Fit the largest possible pad in
+        // its available region, leaving both shoulder rows and the face/D-pad
+        // individually reachable at every supported orientation.
+        const float wanted = std::round(std::min(w, h) / 10.0f * std::clamp(size, 0.5f, 2.0f));
+        float fit = std::min(a.w / 9.45f, a.h / (layout.controls_below ? 6.4f : 8.5f));
+        // Left cluster reach is 2.7u + 1.9u*1.2 = 4.98u (D-pad hit
+        // circle); analogous right reach is smaller. Leave a margin for
+        // rounding, not just for painted buttons.
+        if (layout.control_flank > 0) fit = std::min(fit, layout.control_flank / 5.15f);
+        const float u = std::max(0.1f, std::min(wanted, fit));
+        unit_ = u;
         float cy_main, top_row, side_row;
         float cxl = a.x + 2.7f * u, cxr = a.right() - 2.7f * u;
         if (layout.controls_below) {
@@ -171,7 +340,11 @@ public:
             add(kHide, Shape::Circle, cx - 1.725f * u, top_row, 0.45f * u, 0.45f * u, "");
             add(kLayout, Shape::Circle, cx - 0.575f * u, top_row, 0.45f * u, 0.45f * u, "");
             add(kMenu, Shape::Circle, cx + 0.575f * u, top_row, 0.45f * u, 0.45f * u, "");
-            add(kFastForward, Shape::Circle, cx + 1.725f * u, top_row, 0.45f * u, 0.45f * u, ">>");
+            if (solo_shortcuts) {
+                add(kFastForward, Shape::Circle, cx + 1.725f * u, top_row, 0.45f * u, 0.45f * u, ">>");
+                if (rewind) add(kRewind, Shape::Circle, a.x + .72f * u, side_row, .45f * u, .45f * u, "<<");
+                add(kTurbo, Shape::Circle, a.right() - .72f * u, side_row, .45f * u, .45f * u, "A*");
+            }
         } else {
             // Over the screens (landscape, or a portrait screen without room): everything in
             // two columns at the sides, the D-pad and the face buttons low, for the thumbs.
@@ -180,7 +353,11 @@ public:
             side_row = top_row + 1.45f * u;
             add(kMenu, Shape::Circle, cxl - 0.75f * u, side_row, 0.45f * u, 0.45f * u, "");
             add(kLayout, Shape::Circle, cxl + 0.75f * u, side_row, 0.45f * u, 0.45f * u, "");
-            add(kFastForward, Shape::Circle, cxr - 0.75f * u, side_row, 0.45f * u, 0.45f * u, ">>");
+            if (solo_shortcuts) {
+                add(kFastForward, Shape::Circle, cxr - 0.75f * u, side_row, 0.45f * u, 0.45f * u, ">>");
+                if (rewind) add(kRewind, Shape::Circle, cxl - 2.0f * u, side_row, .45f * u, .45f * u, "<<");
+                add(kTurbo, Shape::Circle, cxr + 2.0f * u, side_row, .45f * u, .45f * u, "A*");
+            }
             add(kHide, Shape::Circle, cxr + 0.75f * u, side_row, 0.45f * u, 0.45f * u, "");
             const float pills = std::min(side_row + 1.3f * u, cy_main - 2.55f * u);
             add(kSelect, Shape::Pill, cxl, std::max(pills, side_row + 0.9f * u), 0.95f * u, 0.32f * u, "SELECT");
@@ -196,6 +373,16 @@ public:
         add(kB, Shape::Circle, cxr, cy_main + d, r, r, "B");
         add(kX, Shape::Circle, cxr, cy_main - d, r, r, "X");
         add(kY, Shape::Circle, cxr - d, cy_main, r, r, "Y");
+        if (left_handed) {
+            // Reflect the two control regions inside the safe area, not
+            // the screen rectangles or the coordinates/directions of a
+            // finger. Keep the conventional face diamond and shoulder /
+            // Start / Select order: the occupied targets are unchanged.
+            for (Button& b : buttons_) b.cx = a.x + a.right() - b.cx;
+            exchange_x(kA, kY);
+            exchange_x(kL, kR);
+            exchange_x(kStart, kSelect);
+        }
     }
 
     const std::vector<Button>& buttons() const { return buttons_; }
@@ -236,7 +423,14 @@ public:
     }
     // Hidden by hand: what the other fingers held is let go (the stylus stays).
     void set_hidden(bool hidden) {
+        if (hidden_ == hidden) return;
         hidden_ = hidden;
+        if (foldable_) {
+            // Both the buttons and the stylus coordinates move. A finger
+            // that began in the previous layout must never be reinterpreted.
+            clear();
+            return;
+        }
         if (!hidden) return;
         for (auto it = fingers_.begin(); it != fingers_.end();) {
             if (it->second.control >= 0 && it->second.control != kHide) it = fingers_.erase(it);
@@ -262,7 +456,7 @@ public:
         }
     }
     void up(uint64_t id) { fingers_.erase(id); }
-    void clear() { fingers_.clear(); }
+    void clear() { fingers_.clear(); menu_presses_ = layout_presses_ = 0; }
     bool is_stylus(uint64_t id) const {
         auto it = fingers_.find(id);
         return it != fingers_.end() && it->second.control < 0;
@@ -319,6 +513,14 @@ public:
 
 private:
     static bool is_face(int c) { return c == kA || c == kB || c == kX || c == kY; }
+    void exchange_x(Control a, Control b) {
+        Button *first = nullptr, *second = nullptr;
+        for (Button& button : buttons_) {
+            if (button.control == a) first = &button;
+            if (button.control == b) second = &button;
+        }
+        if (first && second) std::swap(first->cx, second->cx);
+    }
     void add(Control c, Shape s, float cx, float cy, float rx, float ry, const char* label) {
         buttons_.push_back(Button{c, s, cx, cy, rx, ry, label});
     }
@@ -328,6 +530,8 @@ private:
     float unit_ = 1;
     int menu_presses_ = 0, layout_presses_ = 0;
     bool hidden_ = false;
+    bool foldable_ = false;
+    bool left_handed_ = false;
 };
 
 // touch.autohide: the controls fade out `delay` seconds after the last touch (over kFade

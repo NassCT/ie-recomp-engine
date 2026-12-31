@@ -252,6 +252,7 @@ void ask(Cpu& c, uint32_t play) {
         const int nature = rd8(record);
         command.kind = nature >= 5 && nature <= 8 ? nature - 4 : 0;
         command.element = rd8(record + 8u);
+        command.sign = game::technique_sign(command.kind, rd8(record + 0xFu));
         if (command.kind) {
             command.cost = int(q(kCost, {record, me}));
             const int growth = rd8(record + 0x10u);

@@ -56,6 +56,14 @@ public final class AndroidPcLinkTest {
         check(same, "the module arrives whole");
         check(seen[0] == 100000 && seen[1] == 100000, "the progress reaches the end");
 
+        PcLink cancelled = PcLink.parse(code(port, "127.0.0.1", certificate, SECRET));
+        cancelled.cancel();
+        try {
+            cancelled.list();
+            check(false, "cancelled transfer must not start a connection");
+        } catch (IOException expected) {
+            check(expected.getMessage().contains("cancelled"), "cancelled without contacting PC");
+        }
         pc.installed(items.get(0)); // the test looks at what the PC heard
         // The PC goes away: said as such, whatever the kind of error underneath.
         for (String file : new String[]{"cut.iemod", "gone.iemod"}) {

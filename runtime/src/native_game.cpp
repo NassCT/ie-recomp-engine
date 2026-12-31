@@ -576,7 +576,7 @@ bool read_technique(uint32_t id, uint32_t entry, TeamTechnique& t) {
     t.name = native_text("/data_iz/logic/" NTR_LANGUAGE "/command.STR", size_t((named ? named : known)->line) * 32, 32);
     t.kind = known->kind, t.element = known->element;
     t.cost = known->cost;
-    t.blocks = known->blocks;
+    t.sign = known->sign;
     t.level = 0;
     if (known->growth < 1 || known->growth > 3 || !entry || g_levels.entry != entry) return true;
     for (int i = 0; i < 6; i++)

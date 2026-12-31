@@ -162,10 +162,20 @@ void one_game(const char* code) {
     ram.write(c[Symbol::match] + (ie1 ? 0xBB8 : 0xC1C), 4, techniques);
     ram.write(techniques + 77 * 28, 1, 7);
     ram.write(techniques + 77 * 28 + 4, 2, 30);
-    ram.write(techniques + 77 * 28 + 0xF, 1, 2);
+    ram.write(techniques + 77 * 28 + 0xF, 1, 4);
     const std::optional<ntr::game::Technique> shot = s.technique(77);
     CHECK(shot.has_value() && !s.technique(0) && !s.technique(0x200));
-    if (shot) CHECK(shot->kind == 3 && shot->cost == 30 && shot->blocks);
+    if (shot) CHECK(shot->kind == 3 && shot->cost == 30 && shot->sign == 'C' && !shot->blocks);
+    ram.write(techniques + 77 * 28 + 0xF, 1, 1);
+    CHECK(s.technique(77)->sign == 'L' && !s.technique(77)->blocks);
+    ram.write(techniques + 77 * 28 + 0xF, 1, 2);
+    CHECK(!s.technique(77)->sign && !s.technique(77)->blocks);  // not a block technique
+    ram.write(techniques + 77 * 28, 1, 6);
+    CHECK(s.technique(77)->kind == 2 && s.technique(77)->sign == 'B' && s.technique(77)->blocks);
+    ram.write(techniques + 77 * 28 + 0xF, 1, 4);
+    CHECK(!s.technique(77)->sign && !s.technique(77)->blocks);  // not a shot
+    ram.write(techniques + 77 * 28, 1, 9);
+    CHECK(!s.technique(77)->sign && !s.technique(77)->blocks);  // never infer from a skill
     CHECK(!s.item_name_at(0));
 
     ram.write(c.address[0].witness[1], 4, 0);  // another build

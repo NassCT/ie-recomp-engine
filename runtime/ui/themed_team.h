@@ -140,7 +140,7 @@ void orange_sheet(const Big& b, SDL_Renderer* renderer, const TeamView& v) {
         b.mark(kTeamKindIcons[kind], x + 27, cy, 19, IM_COL32_WHITE, team_shade(kKitKind[kind], IM_COL32_BLACK, 0.25f));
         std::snprintf(text, sizeof text, "%d", t.cost);
         const bool costs = t.kind != 5 && t.cost > 0;
-        std::snprintf(level, sizeof level, "%s%s%.0d", t.blocks ? "B " : "", t.level > 0 ? L("Lv.") : "", std::max(0, t.level));
+        std::snprintf(level, sizeof level, "%s%s%s%.0d", technique_badge(t.sign), t.sign && t.level > 0 ? " " : "", t.level > 0 ? L("Lv.") : "", std::max(0, t.level));
         const float grown = b.wide(16, level, Say::Small), name_w = b.say(x + 52, cy, 24, IM_COL32_WHITE, t.name, w - 74 - grown - (costs ? 72 : 10));
         b.say(x + 60 + name_w, cy, 16, b.look.title, level, grown + 2, 0, Say::Small);
         if (!costs) continue;
@@ -276,7 +276,7 @@ void white_sheet(const Big& b, SDL_Renderer* renderer, const TeamView& v, const 
         else std::snprintf(text, sizeof text, "%s", kinds[kind]);
         std::string line = text;
         if (t.level > 0) line += std::string(" · ") + L("Lv.") + std::to_string(t.level);
-        if (t.blocks) line += " · B";
+        if (t.sign) line += std::string(" · ") + technique_badge(t.sign);
         b.say(tx + 46, ty + 35, 18, b.look.soft, line, tw - 52, 0, Say::Bold);
     }
     b.box(x + 22, y + 444, w - 44, 2, b.look.track);

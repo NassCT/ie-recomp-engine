@@ -52,6 +52,7 @@ struct MatchCommand {
     int kind = 0;  // 0 a plain command, 1 dribble, 2 block, 3 shot, 4 save
     int element = 0, cost = 0, level = 0;
     MatchBar bar = MatchBar::None;
+    char sign = '\0';  // L, C, B; the game still decides the availability above
 };
 
 // Someone on the field, for the small map: 0 to 1 from the left and from the top of the field.

@@ -700,6 +700,18 @@ bool asked_for(const char* name) {
 // Rounder models (smooth_models.h): the polygons as they came, kept beside the list the game can read back.
 bool g_smooth_models = asked_for("NTR_SMOOTH_MODELS");
 bool g_soft_corners = asked_for("NTR_SOFT_CORNERS");  // scene_light.h
+bool g_corners_economy = [] {
+    if (const char *v = std::getenv("NTR_SOFT_CORNERS_PROFILE")) {
+        if (std::strcmp(v, "performance") == 0) return true;
+        if (std::strcmp(v, "quality") == 0) return false;
+    }
+#ifdef __ANDROID__
+    return true;
+#else
+    return false;
+#endif
+}();
+
 sky::Look g_sky_look;       // sky.h; nothing: off
 bool g_sky_match = false;
 bool g_sky_ready = false;   // something of it may come at any moment
@@ -4078,7 +4090,7 @@ const smooth::Frame* g_lit_from = nullptr;  // the polygons of the frame being d
 void light_scene(BandPool& pool, int bands, uint32_t clear_depth) {
     static light::SceneLight scene;
     const light::Picture picture = {g_depth.data(), g_back.sprite.data(), g_width, g_height, g_scale, !gx.frozen.empty() && gx.frozen.front().w_depth, clear_depth};
-    if (!scene.begin(*g_lit_from, picture)) return;
+    if (!scene.begin(*g_lit_from, picture, g_corners_economy)) return;
     const auto rows = [&](int count, auto&& pass) {
         std::atomic<int> next{0};
         pool.run(bands, [&](int) {
@@ -4422,7 +4434,7 @@ int fitting_samples(int scale, int margin) {
 void describe_corners(Gpu3dScene& s, bool w_depth, uint32_t scene) {
     const uint32_t opaque = count_opaque(scene);
     light::Camera camera;
-    if (!opaque || !camera.find(*g_lit_from, s.width, s.height, s.scale)) return;
+    if (!opaque || !camera.find(*g_lit_from, s.width, s.height, s.scale, g_corners_economy)) return;
     Gpu3dScene::Corners& c = s.corners;
     c.opaque = opaque;
     c.cell = uint32_t(camera.step), c.cells_x = uint32_t(camera.w), c.cells_y = uint32_t(camera.h);

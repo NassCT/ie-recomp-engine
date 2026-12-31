@@ -74,6 +74,11 @@ class MemoryLogCapTest(unittest.TestCase):
 
             content = log_path.read_text(encoding="utf-8")
             size = log_path.stat().st_size
+            lines = content.splitlines()
+            stamp = r"^\s*42 \d\d:\d\d:\d\d\| "
+            self.assertRegex(lines[0], stamp + r"\[test\] first continued$")
+            self.assertRegex(lines[1], stamp + r"$")
+            self.assertRegex(lines[2], stamp + r"\[test\] third$")
             self.assertGreaterEqual(size, 2048)
             self.assertLessEqual(size, 4096, f"session log grew past ceiling: {size} bytes")
             notice = "[log] session log file limit (2048 bytes) reached; further file output paused"

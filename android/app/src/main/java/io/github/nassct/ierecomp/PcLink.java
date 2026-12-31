@@ -108,6 +108,8 @@ public final class PcLink {
     private final String secret;
     private final SSLSocketFactory sockets;
     private String address; // the one that answered
+    private volatile boolean cancelled;
+    private volatile HttpURLConnection activeConnection;
 
     private PcLink(int port, List<String> addresses, String fingerprint, String secret) throws IOException {
         this.port = port;
@@ -148,16 +150,30 @@ public final class PcLink {
                 || (n[0] == 192 && n[1] == 168) || (n[0] == 169 && n[1] == 254);
     }
 
+    /** Interrupts the current TLS connect/read when the player cancels, without
+     * waiting through every address or the full socket timeout. */
+    public void cancel() {
+        cancelled = true;
+        HttpURLConnection active = activeConnection;
+        if (active != null) active.disconnect();
+    }
+
+    private void checkCancelled() throws IOException {
+        if (cancelled) throw new IOException("Transfer cancelled");
+    }
+
     /** The modules the PC offers; finds which of its addresses answers. */
     public List<Item> list() throws IOException {
         IOException last = null;
         for (String candidate : addresses) {
+            checkCancelled();
             HttpURLConnection answer;
             try {
                 answer = open(candidate, "/modules");
             } catch (RefusedException ex) {
                 throw ex;
             } catch (IOException ex) {
+                checkCancelled();
                 last = ex;
                 continue;
             }
@@ -168,6 +184,7 @@ public final class PcLink {
                 throw lost(ex);
             } finally {
                 answer.disconnect();
+                if (activeConnection == answer) activeConnection = null;
             }
         }
         throw new UnreachableException(last);
@@ -175,6 +192,7 @@ public final class PcLink {
 
     /** One module, as the {@code .iemod} the player could have copied by hand; close it. */
     public InputStream download(Item item, final Progress progress) throws IOException {
+        checkCancelled();
         if (address == null) throw new IllegalStateException("list() first");
         final HttpURLConnection answer;
         InputStream body;
@@ -200,6 +218,7 @@ public final class PcLink {
             public int read(byte[] buffer, int offset, int length) throws IOException {
                 int n;
                 try {
+                    checkCancelled();
                     n = super.read(buffer, offset, length);
                 } catch (IOException ex) {
                     throw lost(ex);
@@ -227,6 +246,7 @@ public final class PcLink {
                     // The module itself is complete and checked, or its own error is on its way.
                 } finally {
                     answer.disconnect();
+                    if (activeConnection == answer) activeConnection = null;
                 }
             }
         };
@@ -234,7 +254,9 @@ public final class PcLink {
 
     /** Tells the PC that a module is checked and in place; it can then stop waiting. */
     public void installed(Item item) throws IOException {
-        open(address, "/installed/" + item.file).disconnect();
+        HttpURLConnection answer = open(address, "/installed/" + item.file);
+        answer.disconnect();
+        if (activeConnection == answer) activeConnection = null;
     }
 
     private static LostException lost(IOException ex) {
@@ -242,6 +264,7 @@ public final class PcLink {
     }
 
     private HttpURLConnection open(String host, String path) throws IOException {
+        checkCancelled();
         HttpsURLConnection connection =
                 (HttpsURLConnection) new URL("https", host, port, path).openConnection(Proxy.NO_PROXY);
         connection.setSSLSocketFactory(sockets);
@@ -259,11 +282,19 @@ public final class PcLink {
         connection.setRequestProperty("X-IE-Recomp-Code", secret);
         // Counted as it leaves the network, not after a silent unpacking.
         connection.setRequestProperty("Accept-Encoding", "identity");
-        int status = connection.getResponseCode();
-        if (status == HttpURLConnection.HTTP_OK) return connection;
-        connection.disconnect();
-        if (status == HttpURLConnection.HTTP_FORBIDDEN) throw new RefusedException();
-        throw new IOException("The PC answered " + status);
+        activeConnection = connection;
+        try {
+            checkCancelled();
+            int status = connection.getResponseCode();
+            checkCancelled();
+            if (status == HttpURLConnection.HTTP_OK) return connection;
+            if (status == HttpURLConnection.HTTP_FORBIDDEN) throw new RefusedException();
+            throw new IOException("The PC answered " + status);
+        } catch (IOException | RuntimeException ex) {
+            connection.disconnect();
+            if (activeConnection == connection) activeConnection = null;
+            throw ex;
+        }
     }
 
     private static byte[] readAll(InputStream in) throws IOException {

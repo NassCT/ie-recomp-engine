@@ -76,7 +76,76 @@ class TouchPadTest(unittest.TestCase):
             self.assertIn("ok", run.stdout)
 
 
+@unittest.skipUnless(_compiler(), "no C++ compiler")
+class MatchMarkerGeometryTest(unittest.TestCase):
+    def test_role_shapes_and_clip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / ("match_marker_geometry_test.exe" if os.name == "nt" else "match_marker_geometry_test")
+            build = subprocess.run(
+                [_compiler(), "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", *_sanitizer_flags(),
+                 "-I", ROOT / "runtime" / "include",
+                 ROOT / "tools" / "tests" / "cpp" / "match_marker_geometry_test.cpp", "-o", exe],
+                capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            run = subprocess.run([exe], capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok", run.stdout)
+
+
+@unittest.skipUnless(_compiler(), "no C++ compiler")
+class ReplayLifecycleTest(unittest.TestCase):
+    def test_interrupted_replay_preserves_pending_request(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / ("replay_lifecycle_test.exe" if os.name == "nt" else "replay_lifecycle_test")
+            build = subprocess.run(
+                [_compiler(), "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", *_sanitizer_flags(),
+                 "-I", ROOT / "runtime" / "src",
+                 ROOT / "tools" / "tests" / "cpp" / "replay_lifecycle_test.cpp", "-o", exe],
+                capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            run = subprocess.run([exe], capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok", run.stdout)
+
+
+class AndroidDisplayResetTest(unittest.TestCase):
+    def test_mobile_display_reset_includes_touch_only_on_android(self):
+        # The real Restore action calls restore_defaults(head.sections, head.keys).
+        # Verify the selection, not an actual menu click or Android run.
+        text = (ROOT / "runtime/ui/ui.cpp").read_text(encoding="utf-8")
+        page_head = text.split("PageHead page_head(", 1)[1]
+        display = page_head.split("case Page::Display:", 1)[1].split("case Page::Sound:", 1)[0]
+        android, desktop = display.split("#ifdef __ANDROID__", 1)[1].split("#else", 1)
+        self.assertIn('h.sections = {"video", "touch"};', android)
+        self.assertIn('h.sections = {"video"};', desktop.split("#endif", 1)[0])
+        self.assertNotIn("h.keys", display)
+        self.assertIn("restore_defaults(head.sections, head.keys);", text)
+
+
 class ApkPackingTest(unittest.TestCase):
+    def test_stage_3ds_host(self):
+        android = _android()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            android.OUT = tmp / "build"
+            host = tmp / android.HOST_3DS_LIB_NAME
+            header = bytearray(64)
+            header[:6] = b"\x7fELF\x02\x01"
+            import struct
+            struct.pack_into("<HH", header, 16, 3, 183)
+            host.write_bytes(header)
+            stage = android.stage_3ds_host(host, "0.1.0")
+            self.assertEqual((stage / android.ABI / host.name).read_bytes(), header)
+            with self.assertRaises(ValueError):
+                android.stage_3ds_host(host, "wrong-version")
+            bad = tmp / "libie3_eur.so"
+            bad.write_bytes(header)
+            with self.assertRaises(ValueError):
+                android.stage_3ds_host(bad, "0.1.0")
+            host.write_bytes(b"not an ELF")
+            with self.assertRaises(ValueError):
+                android.stage_3ds_host(host, "0.1.0")
+
     def test_aligned_and_replaced(self):
         android = _android()
         with tempfile.TemporaryDirectory() as tmp:
@@ -339,8 +408,10 @@ class AndroidManifestAndGradleTest(unittest.TestCase):
         source = (ROOT / "android" / "app" / "src" / "main" / "java" / "io" / "github" / "nassct" /
                   "ierecomp" / "GameActivity.java").read_text(encoding="utf-8")
         self.assertNotIn("getApplicationInfo", source)
-        self.assertIn('return new String[]{"SDL3", HOST_LIB_NAME};', source)
-        self.assertIn("return System.mapLibraryName(HOST_LIB_NAME);", source)
+        self.assertIn('return new String[]{"SDL3", launchConfig.is3ds() ? HOST_3DS_LIB_NAME : HOST_LIB_NAME};', source)
+        self.assertIn("return System.mapLibraryName(launchConfig.is3ds() ? HOST_3DS_LIB_NAME : HOST_LIB_NAME);", source)
+        self.assertIn('HOST_3DS_LIB_NAME = "ie_recomp_3ds_host"', source)
+        self.assertIn('HOST_LIB_NAME = "ie_recomp_host"', source)
 
     def test_gradle_files_consistent_and_balanced(self):
         android = _android()
@@ -350,6 +421,9 @@ class AndroidManifestAndGradleTest(unittest.TestCase):
             self.assertEqual(text.count("("), text.count(")"), f"Unbalanced parentheses in {rel}")
         app_gradle = (ROOT / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
         self.assertIn(f'applicationId "{android.HOST_APP_ID}"', app_gradle)
+        self.assertIn('if (privatePreview)', app_gradle)
+        self.assertIn('applicationIdSuffix ".preview"', app_gradle)
+        self.assertIn(f'buildConfigField "String", "HOST_APP_ID", "\\"{android.HOST_APP_ID}\\""', app_gradle)
         self.assertIn(f"def moduleAbiVersion = {android.MODULE_ABI_VERSION}", app_gradle)
         self.assertIn('buildConfigField "String", "ENGINE_VERSION"', app_gradle)
         self.assertIn('buildConfigField "int", "MODULE_ABI_VERSION"', app_gradle)
@@ -617,6 +691,155 @@ class AndroidJavaBridgeTest(unittest.TestCase):
     ModuleStore, and compile-verifies LauncherActivity, GameActivity and ModuleBridge with
     javac --release 8 against minimal test stubs (no Android SDK needed)."""
 
+    def test_preparation_status_v2_measurement(self):
+        java_root = ROOT / "android" / "app" / "src" / "main" / "java" / "io" / "github" / "nassct" / "ierecomp"
+        sources = [java_root / name for name in (
+            "ModuleManifest.java", "ModuleStore.java", "GameLaunchConfig.java",
+            "PrepareKit.java", "PreparationNotices.java", "PreparationOrigin.java",
+            "ModuleReplacement.java", "PhonePreparer.java", "PrepareStatus.java", "GameSession.java")]
+        with tempfile.TemporaryDirectory() as tmp:
+            comp = subprocess.run(
+                ["javac", "--release", "8", "-encoding", "UTF-8", "-Xlint:all,-options", "-Werror",
+                 "-d", tmp, *map(str, sources), str(ROOT / "tools" / "tests" / "java" / "AndroidPrepareStatusV2Test.java")],
+                capture_output=True, text=True)
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            work = Path(tmp) / "work"
+            work.mkdir()
+            run = subprocess.run(["java", "-Xmx128m", "-cp", tmp, "io.github.nassct.ierecomp.AndroidPrepareStatusV2Test", str(work)],
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok", run.stdout)
+
+    def test_preparation_status_across_processes(self):
+        java_root = ROOT / "android" / "app" / "src" / "main" / "java" / "io" / "github" / "nassct" / "ierecomp"
+        sources = [java_root / name for name in (
+            "ModuleManifest.java", "ModuleStore.java", "GameLaunchConfig.java",
+            "PrepareKit.java", "PreparationNotices.java", "PreparationOrigin.java", "ModuleReplacement.java", "PhonePreparer.java", "PrepareStatus.java", "KitDownload.java", "GameSession.java")]
+        with tempfile.TemporaryDirectory() as tmp:
+            comp = subprocess.run(
+                ["javac", "--release", "8", "-encoding", "UTF-8", "-Xlint:all,-options", "-Werror",
+                 "-d", tmp, *map(str, sources), str(ROOT / "tools" / "tests" / "java" / "AndroidPrepareStatusTest.java")],
+                capture_output=True, text=True)
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            work = Path(tmp) / "work"
+            work.mkdir()
+            run = subprocess.run(["java", "-cp", tmp, "io.github.nassct.ierecomp.AndroidPrepareStatusTest", str(work)],
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok", run.stdout)
+
+    def test_3ds_phone_preparation_container_and_kit(self):
+        java_root = ROOT / "android" / "app" / "src" / "main" / "java" / "io" / "github" / "nassct" / "ierecomp"
+        sources = [java_root / name for name in (
+            "ModuleManifest.java", "ModuleStore.java", "GameLaunchConfig.java", "PrepareKit.java", "PreparationNotices.java", "PreparationOrigin.java", "ModuleReplacement.java", "GameSession.java", "PhonePreparer.java")]
+        with tempfile.TemporaryDirectory() as tmp:
+            comp = subprocess.run(
+                ["javac", "--release", "8", "-encoding", "UTF-8", "-Xlint:all,-options", "-Werror", "-d", tmp,
+                 *map(str, sources), str(ROOT / "tools" / "tests" / "java" / "Android3dsPreparationTest.java")],
+                capture_output=True, text=True)
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            work = Path(tmp) / "work"
+            work.mkdir()
+            run = subprocess.run(["java", "-cp", tmp, "io.github.nassct.ierecomp.Android3dsPreparationTest", str(work)],
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok", run.stdout)
+
+    def test_preparation_notices(self):
+        java_root = ROOT / "android" / "app" / "src" / "main" / "java" / "io" / "github" / "nassct" / "ierecomp"
+        sources = [java_root / name for name in (
+            "ModuleManifest.java", "ModuleStore.java", "GameLaunchConfig.java",
+            "PrepareKit.java", "PreparationNotices.java", "PreparationOrigin.java", "ModuleReplacement.java", "GameSession.java")]
+        with tempfile.TemporaryDirectory() as tmp:
+            comp = subprocess.run(
+                ["javac", "--release", "8", "-encoding", "UTF-8", "-Xlint:all,-options", "-Werror",
+                 "-d", tmp, *map(str, sources), str(ROOT / "tools" / "tests" / "java" / "PreparationNoticesTest.java")],
+                capture_output=True, text=True)
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            work = Path(tmp) / "work"
+            work.mkdir()
+            run = subprocess.run(["java", "-Xmx128m", "-cp", tmp, "io.github.nassct.ierecomp.PreparationNoticesTest", str(work)],
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok", run.stdout)
+
+    def test_preparation_origin(self):
+        java_root = ROOT / "android" / "app" / "src" / "main" / "java" / "io" / "github" / "nassct" / "ierecomp"
+        sources = [java_root / name for name in (
+            "ModuleManifest.java", "ModuleStore.java", "GameLaunchConfig.java",
+            "PrepareKit.java", "PreparationNotices.java", "PreparationOrigin.java", "ModuleReplacement.java", "GameSession.java", "PhonePreparer.java")]
+        with tempfile.TemporaryDirectory() as tmp:
+            comp = subprocess.run(
+                ["javac", "--release", "8", "-encoding", "UTF-8", "-Xlint:all,-options", "-Werror",
+                 "-d", tmp, *map(str, sources), str(ROOT / "tools" / "tests" / "java" / "PreparationOriginTest.java")],
+                capture_output=True, text=True)
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            work = Path(tmp) / "work"
+            work.mkdir()
+            run = subprocess.run(["java", "-Xmx128m", "-cp", tmp, "io.github.nassct.ierecomp.PreparationOriginTest", str(work)],
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok", run.stdout)
+
+    def test_module_replacement_rollback(self):
+        java_root = ROOT / "android" / "app" / "src" / "main" / "java" / "io" / "github" / "nassct" / "ierecomp"
+        sources = [java_root / name for name in (
+            "ModuleManifest.java", "ModuleStore.java", "GameLaunchConfig.java",
+            "PrepareKit.java", "PreparationNotices.java", "PreparationOrigin.java",
+            "ModuleReplacement.java", "GameSession.java")]
+        with tempfile.TemporaryDirectory() as tmp:
+            comp = subprocess.run(
+                ["javac", "--release", "8", "-encoding", "UTF-8", "-Xlint:all,-options", "-Werror",
+                 "-d", tmp, *map(str, sources), str(ROOT / "tools" / "tests" / "java" / "ModuleRollbackTest.java")],
+                capture_output=True, text=True)
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            work = Path(tmp) / "work"
+            work.mkdir()
+            run = subprocess.run(["java", "-Xmx128m", "-cp", tmp, "io.github.nassct.ierecomp.ModuleRollbackTest", str(work)],
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok", run.stdout)
+
+    def test_pending_cartridge_fd_ownership(self):
+        java_root = ROOT / "android" / "app" / "src" / "main" / "java" / "io" / "github" / "nassct" / "ierecomp"
+        with tempfile.TemporaryDirectory() as tmp:
+            comp = subprocess.run(
+                ["javac", "--release", "8", "-encoding", "UTF-8", "-Xlint:all,-options", "-Werror", "-d", tmp,
+                 str(java_root / "PendingCartridgeFd.java"), str(ROOT / "tools" / "tests" / "java" / "PendingCartridgeFdTest.java")],
+                capture_output=True, text=True)
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            run = subprocess.run(["java", "-cp", tmp, "io.github.nassct.ierecomp.PendingCartridgeFdTest"],
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok", run.stdout)
+
+    def test_cartridge_hash_progress(self):
+        java_root = ROOT / "android" / "app" / "src" / "main" / "java" / "io" / "github" / "nassct" / "ierecomp"
+        with tempfile.TemporaryDirectory() as tmp:
+            comp = subprocess.run(
+                ["javac", "--release", "8", "-encoding", "UTF-8", "-Xlint:all,-options", "-Werror", "-d", tmp,
+                 str(java_root / "CartridgeHash.java"), str(ROOT / "tools" / "tests" / "java" / "CartridgeHashTest.java")],
+                capture_output=True, text=True)
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            run = subprocess.run(["java", "-cp", tmp, "io.github.nassct.ierecomp.CartridgeHashTest"],
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok", run.stdout)
+
+    def test_remembered_cartridge_private_marker(self):
+        java_root = ROOT / "android" / "app" / "src" / "main" / "java" / "io" / "github" / "nassct" / "ierecomp"
+        sources = [java_root / name for name in ("ModuleManifest.java", "RememberedCartridge.java")]
+        with tempfile.TemporaryDirectory() as tmp:
+            comp = subprocess.run(
+                ["javac", "--release", "8", "-encoding", "UTF-8", "-Xlint:all,-options", "-Werror",
+                 "-d", tmp, *map(str, sources), str(ROOT / "tools" / "tests" / "java" / "RememberedCartridgeTest.java")],
+                capture_output=True, text=True)
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            run = subprocess.run(["java", "-cp", tmp, "io.github.nassct.ierecomp.RememberedCartridgeTest", tmp],
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok", run.stdout)
+
     def test_java_module_store_and_compile_check(self):
         android = _android()
         ver = android.engine_version()
@@ -625,6 +848,11 @@ class AndroidJavaBridgeTest(unittest.TestCase):
             java_root / "ModuleManifest.java",
             java_root / "GameLaunchConfig.java",
             java_root / "ModuleStore.java",
+            java_root / "PrepareKit.java",
+            java_root / "PreparationNotices.java",
+            java_root / "PreparationOrigin.java",
+            java_root / "ModuleReplacement.java",
+            java_root / "GameSession.java",
             java_root / "GameCatalog.java",
             java_root / "ModuleError.java",
             java_root / "SaveBackupManager.java",
@@ -721,10 +949,12 @@ package io.github.nassct.ierecomp;
 public final class BuildConfig {{
     public static final String HOST_APP_ID = "{android.HOST_APP_ID}";
     public static final String ENGINE_VERSION = "{ver}";
+    public static final String ENGINE_3DS_VERSION = "";
     public static final String SDL3_VERSION = "{android.SDL3_VERSION}";
     public static final int MODULE_ABI_VERSION = {android.MODULE_ABI_VERSION};
     public static final String TARGET_CPU_ABI = "{android.ABI}";
     public static final String KIT_SHA256 = String.valueOf("");
+    public static final String KIT_URL = String.valueOf("");
 }}
 """,
                 "io/github/nassct/ierecomp/R.java": f"""
@@ -734,6 +964,13 @@ public final class R {{
 {r_fields}
     }}
 }}
+""",
+                "io/github/nassct/ierecomp/PrepareService.java": """
+package io.github.nassct.ierecomp;
+import android.content.Context;
+final class PrepareService {
+    static String progressLabel(Context context, int stage, PrepareStatus.CompileMeasurement compile) { return ""; }
+}
 """,
                 "android/os/Build.java": """
 package android.os;
@@ -776,6 +1013,8 @@ public class ActivityManager {
                     public class Handler {
                         public Handler(Looper looper) {}
                         public final boolean post(Runnable r) { return true; }
+                        public final boolean postDelayed(Runnable r, long delay) { return true; }
+                        public final void removeCallbacks(Runnable r) {}
                     }
                 """,
                 "android/os/Bundle.java": """
@@ -785,7 +1024,62 @@ public class Bundle {
     public String getString(String key) { return null; }
 }
 """,
-                "android/net/Uri.java": "package android.net; public class Uri {}",
+                "android/os/ParcelFileDescriptor.java": """
+package android.os;
+import java.io.FileDescriptor;
+import java.io.IOException;
+public class ParcelFileDescriptor implements java.io.Closeable {
+    public FileDescriptor getFileDescriptor() { return new FileDescriptor(); }
+    public int getFd() { return 0; }
+    public int detachFd() { return 0; }
+    public long getStatSize() { return -1; }
+    public static ParcelFileDescriptor dup(FileDescriptor fd) throws IOException { return new ParcelFileDescriptor(); }
+    public static class AutoCloseInputStream extends java.io.InputStream {
+        public AutoCloseInputStream(ParcelFileDescriptor pfd) {}
+        public int read() { return -1; }
+    }
+    public void close() throws IOException {}
+}
+""",
+                "android/system/ErrnoException.java": """
+package android.system;
+public class ErrnoException extends Exception {
+    private static final long serialVersionUID = 1L;
+}
+""",
+                "android/system/OsConstants.java": "package android.system; public class OsConstants { public static final int SEEK_SET = 0; public static final int SEEK_END = 2; }",
+                "android/system/Os.java": """
+package android.system;
+public class Os {
+    public static void setenv(String name, String value, boolean overwrite) throws ErrnoException {}
+    public static void unsetenv(String name) throws ErrnoException {}
+    public static long lseek(java.io.FileDescriptor fd, long off, int whence) throws ErrnoException { return 0; }
+}
+""",
+                "android/os/SystemClock.java": "package android.os; public class SystemClock { public static long elapsedRealtime() { return 0; } public static long uptimeMillis() { return 0; } }",
+                "android/R.java": "package android; public final class R { public static final class attr { public static final int progressBarStyleHorizontal = 0; } }",
+                "android/net/Uri.java": """
+package android.net;
+public class Uri {
+    private final String document;
+    public Uri() { this(""); }
+    private Uri(String text) { document = text; }
+    public static Uri parse(String text) { return new Uri(text); }
+    @Override public String toString() { return document; }
+    @Override public boolean equals(Object other) { return other instanceof Uri && document.equals(((Uri)other).document); }
+    @Override public int hashCode() { return document.hashCode(); }
+}
+""",
+                "android/content/UriPermission.java": """
+package android.content;
+import android.net.Uri;
+public class UriPermission {
+    private final Uri uri; private final boolean read;
+    public UriPermission(Uri uri, boolean read) { this.uri = uri; this.read = read; }
+    public Uri getUri() { return uri; }
+    public boolean isReadPermission() { return read; }
+}
+""",
                 "android/content/ContentResolver.java": """
 package android.content;
 import android.net.Uri;
@@ -794,7 +1088,10 @@ import java.io.OutputStream;
 import java.io.FileNotFoundException;
 public class ContentResolver {
     public InputStream openInputStream(Uri uri) throws FileNotFoundException { return null; }
+    public android.os.ParcelFileDescriptor openFileDescriptor(Uri uri, String mode) throws FileNotFoundException { return null; }
     public OutputStream openOutputStream(Uri uri) throws FileNotFoundException { return null; }
+    public void takePersistableUriPermission(Uri uri, int flags) {}
+    public java.util.List<UriPermission> getPersistedUriPermissions() { return java.util.Collections.emptyList(); }
 }
 """,
                 "android/content/pm/ApplicationInfo.java": """
@@ -818,11 +1115,12 @@ public class Resources {
     public Configuration getConfiguration() { return new Configuration(); }
 }
 """,
-                "android/util/DisplayMetrics.java": "package android.util; public class DisplayMetrics { public float density = 1f; }",
+                "android/util/DisplayMetrics.java": "package android.util; public class DisplayMetrics { public float density = 1f; public int widthPixels = 400; }",
                 "android/util/Log.java": """
 package android.util;
 public final class Log {
     public static int i(String tag, String msg) { return 0; }
+    public static int w(String tag, String msg) { return 0; }
     public static int e(String tag, String msg) { return 0; }
     public static int e(String t, String m, Throwable e) { return 0; }
 }
@@ -842,6 +1140,7 @@ public class Context {
     public Object startService(Intent i) { return null; }
     public Object getSystemService(String name) { return null; }
     public File getFilesDir() { return new File("."); }
+    public File getNoBackupFilesDir() { return new File("no_backup"); }
     public ApplicationInfo getApplicationInfo() { return new ApplicationInfo(); }
     public ContentResolver getContentResolver() { return new ContentResolver(); }
     public Resources getResources() { return new Resources(); }
@@ -867,12 +1166,15 @@ public class Intent {
     public String getStringExtra(String k) { return null; }
     public boolean getBooleanExtra(String k, boolean d) { return d; }
     public int getIntExtra(String k, int d) { return d; }
-    public Uri getData() { return null; }
+    private Uri data; private int flags;
+    public Uri getData() { return data; }
+    public int getFlags() { return flags; }
     public static final int FLAG_GRANT_READ_URI_PERMISSION = 1;
+    public static final int FLAG_GRANT_PERSISTABLE_URI_PERMISSION = 64;
     public Intent() {}
     public Intent setClassName(Context c, String name) { return this; }
-    public Intent setData(Uri u) { return this; }
-    public Intent addFlags(int f) { return this; }
+    public Intent setData(Uri u) { data = u; return this; }
+    public Intent addFlags(int f) { flags |= f; return this; }
 }
 """,
                 "android/content/BroadcastReceiver.java": """
@@ -949,8 +1251,12 @@ public class Window {
     public void clearFlags(int flags) {}
     public void setStatusBarColor(int color) {}
     public void setNavigationBarColor(int color) {}
+    public void addContentView(View view, ViewGroup.LayoutParams params) {}
+    public View getDecorView() { return new View(null); }
 }
 """,
+                "android/view/HapticFeedbackConstants.java": "package android.view; public final class HapticFeedbackConstants { public static final int VIRTUAL_KEY = 1; }",
+                "android/view/ViewParent.java": "package android.view; public interface ViewParent {}",
                 "android/view/View.java": """
 package android.view;
 import android.content.Context;
@@ -969,6 +1275,13 @@ public class View {
     public void setMinimumWidth(int w) {}
     public void setEnabled(boolean e) {}
     public void setFocusable(boolean f) {}
+    public void setClickable(boolean c) {}
+    public boolean isAttachedToWindow() { return true; }
+    public boolean hasWindowFocus() { return true; }
+    public boolean performHapticFeedback(int constant) { return true; }
+    private ViewParent parent;
+    void attachForTest(ViewParent parent) { this.parent = parent; }
+    public ViewParent getParent() { return parent; }
     public void setContentDescription(CharSequence s) {}
     public void setOnClickListener(OnClickListener l) {}
     public void setOnApplyWindowInsetsListener(OnApplyWindowInsetsListener l) {}
@@ -978,7 +1291,7 @@ public class View {
                 "android/view/ViewGroup.java": """
 package android.view;
 import android.content.Context;
-public class ViewGroup extends View {
+public class ViewGroup extends View implements ViewParent {
     public static class LayoutParams {
         public static final int MATCH_PARENT = -1;
         public static final int WRAP_CONTENT = -2;
@@ -989,7 +1302,9 @@ public class ViewGroup extends View {
         public void setMargins(int l, int t, int r, int b) {}
     }
     public ViewGroup(Context c) { super(c); }
-    public void addView(View v) {}
+    public void addView(View v) { v.attachForTest(this); }
+    public void addView(View v, LayoutParams params) { v.attachForTest(this); }
+    public void removeView(View v) { v.attachForTest(null); }
     public void removeAllViews() {}
 }
 """,
@@ -1029,6 +1344,18 @@ public class TextView extends View {
     public void setTypeface(Typeface tf) {}
     public void setAllCaps(boolean allCaps) {}
     public void setLineSpacing(float add, float mult) {}
+    public void setGravity(int gravity) {}
+}
+""",
+                "android/widget/ProgressBar.java": """
+package android.widget;
+import android.content.Context;
+import android.view.View;
+public class ProgressBar extends View {
+    public ProgressBar(Context c, Object attrs, int style) { super(c); }
+    public void setMax(int max) {}
+    public void setIndeterminate(boolean indeterminate) {}
+    public void setProgress(int progress) {}
 }
 """,
                 "android/widget/Button.java": """
@@ -1130,9 +1457,19 @@ public class SDLActivity extends Activity {
             comp_all = subprocess.run(
                 ["javac", "--release", "8", "-encoding", "UTF-8", "-Xlint:all,-options", "-Werror",
                  "-d", str(android_classes),
-                 *[str(p) for p in stub_paths], *[str(p) for p in all_java]],
+                 *[str(p) for p in stub_paths], *[str(p) for p in all_java],
+                 str(ROOT / "tools" / "tests" / "java" / "RememberedCartridgeBridgeTest.java"),
+                 str(ROOT / "tools" / "tests" / "java" / "CartridgeVerificationOverlayTest.java")],
                 capture_output=True, text=True)
             self.assertEqual(comp_all.returncode, 0, comp_all.stderr)
+            bridge = subprocess.run(["java", "-cp", str(android_classes), "io.github.nassct.ierecomp.RememberedCartridgeBridgeTest", str(tmp)],
+                                    capture_output=True, text=True, timeout=60)
+            self.assertEqual(bridge.returncode, 0, bridge.stdout + bridge.stderr)
+            self.assertIn("ok", bridge.stdout)
+            overlay = subprocess.run(["java", "-cp", str(android_classes), "io.github.nassct.ierecomp.CartridgeVerificationOverlayTest"],
+                                     capture_output=True, text=True, timeout=60)
+            self.assertEqual(overlay.returncode, 0, overlay.stdout + overlay.stderr)
+            self.assertIn("ok", overlay.stdout)
 
     @unittest.skipUnless(shutil.which("openssl"), "openssl not installed")
     def test_java_receives_a_module_from_the_pc(self):
@@ -1199,6 +1536,11 @@ public class SDLActivity extends Activity {
             java_root / "ModuleManifest.java",
             java_root / "GameLaunchConfig.java",
             java_root / "ModuleStore.java",
+            java_root / "PrepareKit.java",
+            java_root / "PreparationNotices.java",
+            java_root / "PreparationOrigin.java",
+            java_root / "ModuleReplacement.java",
+            java_root / "GameSession.java",
         ]
         all_variants = (
             ("ie1", b"YEEF", "ie1", "FRA · FR"),
@@ -1374,6 +1716,7 @@ class AndroidStringResourcesTest(unittest.TestCase):
         self.assertTrue(base_path.is_file(), f"missing {base_path}")
         base_order, base_strings = self._parse_strings(base_path)
         self.assertGreaterEqual(len(base_order), 14)
+        self.assertEqual(base_strings["app_name"], "Inazuma Eleven Recomp")
 
         # Every R.string.* used in Java or @string/* in AndroidManifest.xml must exist in base strings.xml.
         java_dir = ROOT / "android" / "app" / "src" / "main" / "java"

@@ -511,8 +511,8 @@ class Ie1OnlineHooksTest(unittest.TestCase):
         self.assertIn('(online_rules() ? L(" \u2014 Online") : "")', host_src)
         self.assertIn("if (!host_verbose_logs()) return;", body("void draw_online_hud()"))
         # The touch fast forward button is not drawn online and does nothing.
-        self.assertIn("if (b.control == touch::kFastForward && online_rules()) continue;", host_src)
-        self.assertIn("g_touch.pad.held(touch::kFastForward) && !online_rules()", host_src)
+        self.assertIn("if ((b.control == touch::kFastForward || b.control == touch::kRewind || b.control == touch::kTurbo) && online_rules()) continue;", host_src)
+        self.assertIn("if (!online_rules()) {\n        if (g_touch.pad.held(touch::kFastForward))", host_src)
         # Pause menu online: a slimmer menu, the blocked things are not shown at all (not greyed).
         self.assertIn('if (!options.online) entries.push_back({Page::States, 0, L("Quick saves"), "save", L("GAME")});', ui_src)
         self.assertIn('if (!options.online) entries.push_back({Page::Mods, 0, L("Mods"), "mods"});', ui_src)

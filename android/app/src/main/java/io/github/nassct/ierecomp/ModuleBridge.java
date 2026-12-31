@@ -2,6 +2,7 @@ package io.github.nassct.ierecomp;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.UriPermission;
 import android.net.Uri;
 import android.os.Build;
 
@@ -15,6 +16,7 @@ import java.io.IOException;
 public final class ModuleBridge {
     public static final String HOST_APP_ID = BuildConfig.HOST_APP_ID;
     public static final String ENGINE_VERSION = BuildConfig.ENGINE_VERSION;
+    public static final String ENGINE_3DS_VERSION = BuildConfig.ENGINE_3DS_VERSION;
     public static final String TARGET_CPU_ABI = BuildConfig.TARGET_CPU_ABI;
 
     public static final String EXTRA_HOST_APP_ID = "io.github.nassct.ierecomp.extra.HOST_APP_ID";
@@ -33,8 +35,13 @@ public final class ModuleBridge {
 
     private ModuleBridge() {}
 
+    /** The QR offer names its cartridge code, which selects the corresponding host version. */
+    public static String engineVersionForGameCode(String code) {
+        return ModuleManifest.is3dsGameCode(code) ? ENGINE_3DS_VERSION : ENGINE_VERSION;
+    }
+
     public static ModuleStore openStore(Context context) {
-        return new ModuleStore(context.getFilesDir(), HOST_APP_ID, ENGINE_VERSION, TARGET_CPU_ABI);
+        return new ModuleStore(context.getFilesDir(), HOST_APP_ID, ENGINE_VERSION, TARGET_CPU_ABI, ENGINE_3DS_VERSION);
     }
 
     /** {@code cartridge} comes from Android's file picker, whose permission must still hold. */
@@ -51,18 +58,104 @@ public final class ModuleBridge {
         }
     }
 
+    /** Stop only the compiler process; its completed files are retained for the next run. */
+    public static void stopPreparing(Context context) {
+        Intent intent = new Intent("io.github.nassct.ierecomp.PREPARE_STOP")
+                .setClassName(context, "io.github.nassct.ierecomp.PrepareService");
+        context.startService(intent);
+    }
+
     /** What prepares a game on the phone itself. */
     public static PhonePreparer openPreparer(Context context) {
-        return new PhonePreparer(context.getFilesDir(), openKit(context), ENGINE_VERSION, TARGET_CPU_ABI);
+        return new PhonePreparer(context.getFilesDir(), openKit(context), ENGINE_VERSION, TARGET_CPU_ABI, ENGINE_3DS_VERSION);
     }
 
     public static PrepareKit openKit(Context context) {
         return new PrepareKit(context.getFilesDir(), BuildConfig.KIT_SHA256);
     }
 
+    /** Called only for an explicit, successful ACTION_OPEN_DOCUMENT result.
+     * Ask for a persisted read grant, not write access or a broad storage
+     * permission. If the provider cannot persist it, the one-shot read still works. */
+    public static Uri persistSelectedCartridge(Context context, Intent pickerResult) {
+        Uri uri = pickerResult == null ? null : pickerResult.getData();
+        if (uri != null && RememberedCartridge.isContentDocument(uri.toString())
+                && (pickerResult.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
+            try {
+                context.getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (RuntimeException ignored) {
+                // The provider may offer only the transient document grant.
+                // Never log a private URI or refuse an otherwise playable selection.
+            }
+        }
+        return uri;
+    }
+
+    private static RememberedCartridge cartridgeLinks(Context context) {
+        return new RememberedCartridge(context.getNoBackupFilesDir());
+    }
+
+    private static boolean hasPersistentCartridgeRead(Context context, String document) {
+        try {
+            Uri uri = Uri.parse(document);
+            for (UriPermission grant : context.getContentResolver().getPersistedUriPermissions()) {
+                if (grant.isReadPermission() && uri.equals(grant.getUri())) return true;
+            }
+        } catch (RuntimeException ignored) {
+            // A revoked/missing provider is equivalent to no persisted grant.
+        }
+        return false;
+    }
+
+    /** Returns an already verified 3DS document, or null to show the picker.
+     * This never reads or hashes the cartridge on the launcher's UI thread. */
+    public static Uri rememberedCartridge(Context context, GameLaunchConfig config) {
+        if (config == null || !config.is3ds()) return null;
+        try {
+            String document = cartridgeLinks(context).recall(config.gameCode, config.cartridgeSha256,
+                    uri -> hasPersistentCartridgeRead(context, uri));
+            return document == null ? null : Uri.parse(document);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    /** Explicitly choose a replacement next time; do not delete any document. */
+    public static void forgetRememberedCartridge(Context context, GameLaunchConfig config) {
+        if (config != null && config.is3ds()) {
+            try { cartridgeLinks(context).forget(config.gameCode, config.cartridgeSha256); }
+            catch (RuntimeException ignored) { /* private association unavailable */ }
+        }
+    }
+
+    // Called only by GameActivity after it has verified the full cartridge hash.
+    static void verifiedCartridge(Context context, GameLaunchConfig config, Uri uri) {
+        if (config != null && config.is3ds() && uri != null) {
+            try {
+                cartridgeLinks(context).storeVerified(config.gameCode, config.cartridgeSha256, uri.toString(),
+                        document -> hasPersistentCartridgeRead(context, document));
+            } catch (RuntimeException ignored) { /* optional association, still play */ }
+        }
+    }
+
+    // A changed hash, revoked provider or otherwise unreadable document must
+    // fall back to the picker; do not invalidate a different replacement.
+    static void invalidateCartridge(Context context, GameLaunchConfig config, Uri uri) {
+        if (config != null && config.is3ds() && uri != null) {
+            try { cartridgeLinks(context).forgetMatching(config.gameCode, config.cartridgeSha256, uri.toString()); }
+            catch (RuntimeException ignored) { /* picker fallback on a revoked grant */ }
+        }
+    }
+
     /** Builds an explicit internal Intent targeting the unexported {@link GameActivity}. */
     public static Intent buildLaunchIntent(Context context, GameLaunchConfig config) {
+        return buildLaunchIntent(context, config, null);
+    }
+
+    public static Intent buildLaunchIntent(Context context, GameLaunchConfig config, Uri cartridge) {
+        if (config.is3ds() && cartridge == null) throw new IllegalArgumentException("3DS cartridge required");
         Intent intent = new Intent(context, GameActivity.class);
+        if (config.is3ds()) intent.setData(cartridge).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         intent.putExtra(EXTRA_HOST_APP_ID, config.hostAppId);
         intent.putExtra(EXTRA_ENGINE_VERSION, config.engineVersion);
         intent.putExtra(EXTRA_CPU_ABI, config.cpuAbi);
@@ -97,8 +190,17 @@ public final class ModuleBridge {
             throw new IOException("Launch refused: invalid module id");
         }
         String engineVersion = intent.getStringExtra(EXTRA_ENGINE_VERSION);
-        if (!ENGINE_VERSION.equals(engineVersion)) {
+        // Decide from the stored, validated manifest, never from an intent flag.
+        File manifestFile = new File(new File(new File(context.getFilesDir(), ModuleStore.MODULES_DIR_NAME),
+                moduleId), ModuleStore.MANIFEST_FILE);
+        ModuleManifest manifest = ModuleManifest.readFile(manifestFile);
+        manifest.validate(ENGINE_VERSION, TARGET_CPU_ABI, ENGINE_3DS_VERSION);
+        if (!manifest.engineVersion.equals(engineVersion)) {
             throw new IOException("Launch refused: engine version mismatch");
+        }
+        if (manifest.is3ds()) {
+            if (intent.getData() == null) throw new IOException("3DS cartridge required");
+            return openStore(context).prepareLaunch(moduleId);
         }
         String cpuAbi = intent.getStringExtra(EXTRA_CPU_ABI);
         if (!TARGET_CPU_ABI.equals(cpuAbi)) {

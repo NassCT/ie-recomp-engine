@@ -55,7 +55,7 @@ struct Camera {
     int step = 1, w = 0, h = 0;
 
     // For a picture of that size. False: the frame has none (a menu, a flat drawing).
-    bool find(const smooth::Frame& frame, int width, int height, int scale) {
+    bool find(const smooth::Frame& frame, int width, int height, int scale, bool economy = false) {
         std::vector<uint32_t> corners(frame.projs.size());
         for (const smooth::Poly& p : frame.polys) corners[p.proj] += p.count;
         int best = -1;
@@ -68,7 +68,10 @@ struct Camera {
         const auto& m = frame.projs[size_t(best)];
         for (int k = 0; k < 4; k++) to_w[k] = float(m[size_t(k * 4 + 3)] / 4096.0);
         zoom = float(smooth::length({double(m[1]), double(m[5]), double(m[9])}) / 4096.0) * float(height) / 2;
-        step = std::max(1, scale / 2);
+        // The quality profile samples at twice native resolution; the mobile
+        // profile retains native-resolution contacts, cutting the number of
+        // positions, rays and depth-aware blur samples by about four at x2/x4.
+        step = economy ? std::max(1, scale) : std::max(1, scale / 2);
         w = width / step, h = height / step;
         return true;
     }
@@ -77,10 +80,10 @@ struct Camera {
 // With the processor; corners.comp.hlsl does the same on the graphics card.
 class SceneLight {
 public:
-    bool begin(const smooth::Frame& frame, const Picture& pic) {
+    bool begin(const smooth::Frame& frame, const Picture& pic, bool economy = false) {
         pic_ = pic;
         Camera camera;
-        if (!camera.find(frame, pic.width, pic.height, pic.scale)) return false;
+        if (!camera.find(frame, pic.width, pic.height, pic.scale, economy)) return false;
         back_ = camera.back, std::copy_n(camera.to_w, 4, to_w_), zoom_ = camera.zoom;
         step_ = camera.step, w_ = camera.w, h_ = camera.h;
         place_.resize(size_t(w_) * size_t(h_)), far_.resize(place_.size()), shade_.resize(place_.size()), soft_.resize(place_.size());

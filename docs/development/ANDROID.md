@@ -167,6 +167,44 @@ Android 15 devices may use).
   goes on.
 - **Back button**: opens and closes the pause menu.
 
+### Android system Auto Backup: a deliberately small allowlist
+
+The installed module (`files/modules/`), preparation kit and scratch
+(`files/kit/`, `files/kit.part/`, `files/prepare/`), signer trust, extracted
+art, mods, captures, cached downloads, savestates, replays and histories must
+never be automatically copied by the OS. The responsive launcher stores its
+optional cartridge copy, account session and remembered SAF document link in
+`no_backup/`; those are not eligible for system backup either. The Android
+backup configuration only allows exact known player save files for the 19
+supported editions. No entire `files/data/` or `saves/` directory is included.
+
+- DS: `files/data/<module_id>/<stem>.ini` and the canonical `.sav`, `.iesave`,
+  `.achievements.json`, `.label.json` and `.marks.json` files in `saves/`;
+  the two historic French IE2 names `ie2`/`ie2glace` are also recognized.
+- IE3: `files/data/<module_id>/<module_id>.ini`, the known
+  `saves/<module_id>/save/ina3{O,B,S}_save.dat` and `.iesave`, plus stable
+  achievement/label/marks/origin metadata and the known slot-zero secure-value
+  filename. Other secure-value slots, custom save names/copies, save archives,
+  history and transaction `.part`/temporary files are deliberately omitted.
+- The launcher's `mobile-ui/launcher.json` contains a device diagnostic
+  identifier; it and WebView storage are not auto-backed-up. Game INIs are
+  included, but a custom save name may need to be restored/reselected manually.
+
+`tools/android_backup_rules.py` generates the three checked-in resources and
+checks for drift by default (`--write` after reviewing the paths). Devices on
+API 24–27 get no automatic backup (no guaranteed client-side encryption);
+API 28–30 use the file allowlist with `requireFlags="clientSideEncryption"`.
+Android 12+ has separate explicit `cloud-backup` and `device-transfer` lists;
+cloud requires client-side encryption capability. See [Android Auto Backup](https://developer.android.com/identity/data/autobackup).
+This changes eligibility for future OS backups, not any existing player files
+or any previously stored cloud backup by itself. A restored player must
+reinstall/reprepare modules with their own cartridge; the module installer
+preserves existing player data. System backup is not a guaranteed or complete
+save migration (the OS has a cloud quota, and custom saves/slots are outside
+this allowlist). Keep the player's explicit export and opt-in cloud-save
+workflow available. Test an actual encrypted backup/restore and device transfer
+on handsets before describing either as verified.
+
 ### Savestates and a moving library
 
 Android loads `lib<stem>.so` at a different address on every launch, and a savestate holds the
@@ -185,11 +223,15 @@ second run, the image elsewhere, and shows the same pictures 300 and 600 frames 
 `layout = phone` (`runtime/src/touch_pad.h`, drawn and read in `host.cpp`):
 
 - **Upright**: both screens stacked at the full width at the top, the touch controls below them.
-  A phone too short for that (a tablet) keeps the screens as large as they fit and draws the
-  controls over them.
+  A short phone or tablet on Android reserves a bounded bottom panel instead of covering the
+  touch screen. The PC phone preview keeps its previous overlay layout.
 - **Lying flat**: side by side for a controller; with the touch controls, stacked in the middle
   with the controls beside them, so they never cover the bottom screen. `[video] phone_screens`
   (`auto`, `stacked`, `side-by-side`) and the button with two squares change it.
+  On Android, the stacked landscape layout fits the enlarged hit targets in symmetric
+  side panels; a compact or side-by-side layout leaves space below. Small screens may be
+  smaller than in the old overlay layout, but neither a stylus stroke nor a game button
+  competes for the same point. With a controller in Auto, screen sizing is unchanged.
 - **Touch controls** (`[touch] controls = auto | on | off`, `opacity`, `size`, `autohide`):
   cross, A B X Y, L R, START SELECT, the menu (three bars), the layout (two squares), fast
   forward and the eye. Auto shows them while no controller is connected. Several fingers at
@@ -199,8 +241,11 @@ second run, the image elsewhere, and shows the same pictures 300 and 600 frames 
     without a touch and come back at the next touch anywhere. That touch only brings them back,
     except on the bottom screen, where it is the stylus as always. A finger held on a control
     keeps them shown.
-  - The eye hides them by hand (in a match, say): only a small faint handle stays at its place,
-    and a tap on it brings them back.
+  - The eye hides them by hand (in a match, say). On Android it enlarges the two pictures and
+    leaves a return handle in its own safe strip at the top. Auto uses the extra landscape
+    width, explicit arrangements are kept. Tap the eye again to bring the pad back. Old touch
+    gestures are cancelled, physical controller buttons are not. Touch opacity and auto-hide
+    do not hide the return handle. On PC the old eye position and screen layout remain.
 - The pause menu's Display page shows these settings on Android instead of the PC's window rows
   (touch controls, opacity, size and "Hide after", each with its help sentence).
 
@@ -294,10 +339,18 @@ cartridge is read in place, through the open file that Android's file picker giv
   built for: `tools/android.py template --kit <file>` writes its SHA-256 into the app. The
   kits of other versions are removed when the app starts. Without `--kit`, as in the public builds, the app takes none. The import button then also takes the kit,
   and a cartridge. A public version will download the kit instead.
-- **Interruptions**: `files/prepare/<game>/` keeps what is done. A call after a crash, an empty
-  battery or a stop goes on from there, if the pack (`pack-id`), the kit's library and the
-  cartridge are the same. An
-  object file has its name only once it is whole and on the disk.
+- **Interruptions**: `files/prepare/<game>/` keeps what is done. A resume verifies the whole cartridge
+  (known SHA-1 and an SHA-256 from the same read), the actual pack inventory and its compiler.
+  The code identity covers the compiler/translator, cartridge, ABI, manifest, protection and
+  variant lists, all include files, and compiler flags. Every cached object has an atomic record
+  of that identity, its generated C's SHA-256, its own size and SHA-256. A torn file, missing record,
+  symlink, old stamp or changed input cannot be linked as a reused object. Translation is regenerated
+  from the verified cartridge; the PAK's actual SHA-256 is checked independently. The linker uses
+  the full pack identity, including the runtime object and link metadata: if only those change,
+  the valid objects from an **interrupted** preparation can be linked without compiling again.
+  A failed cached link retries once with fresh objects. A finished preparation still removes its
+  intermediate objects to save space; this is not yet a cache of already installed games or an
+  automatic update of them. Existing saves and installed modules are not modified by preparation.
 - **`PrepareService`** runs it in the process `:compiler`, in the foreground (`dataSync`), with a
   notification to follow or stop it. The process ends after each game. One file at a time on a 4 GB
   phone, two above. Android 15 stops such a service after six hours a day: the work is kept.
@@ -319,9 +372,28 @@ same pictures, same RAM.
 
 `phone-cc prepare [-j n] <pack> <cartridge> <work>` is the same call from a command line. Tests:
 `tools/tests/test_phone_prepare.py` (made-up cartridge, this PC's Clang in place of the phone's,
-down to the app's Java classes).
+down to the app's Java classes). `tools/tests/test_phone_cache.py` checks the inventory digest,
+immutable code inputs, interrupted metadata and object corruption without a cartridge or LLVM build.
+The synthetic preparer test verifies a runtime-only update with no compiler call and exactly one
+linker call; it does not measure a real phone's time.
 
-What is left: trying it on a phone (time, heat, memory), the kit's download, then screens of its own.
+The builds pinned to a preparation kit have a dedicated "Prepare on this phone" card in the
+library. It offers the kit first, then a cartridge; stopping and choosing the same cartridge
+resumes. The compiler writes a small atomic status in private storage and holds a process lock,
+so the launcher shows progress, completion or interruption even without notification permission
+or after Android restarts the screen. The status contains no cartridge path or native error text.
+The kit must still match the app's pinned SHA-256. A build without a pinned kit does not offer
+on-device preparation.
+
+The release builder can also give `tools/android.py template --kit kit.iekit --kit-url <official
+GitHub release URL>`. The card offers the download only when the exact kit's SHA-256 and its
+project release URL are pinned in the APK. The downloader accepts HTTPS and official GitHub
+asset redirects, limits the compressed download, and the same PrepareKit check verifies the
+archive before installing it. A corresponding local kit can always be imported instead. Private
+test builds need no published release.
+
+What is left: trying it on a phone (time, heat, memory), and publishing nothing until the owner
+approves a tested release.
 
 Tests: `tools/tests/test_recomp_c.py` (same behaviour as the C++ code on random routines, same
 layouts, native hooks), `test_phone.py`, `test_recomp_diff.py` (C and C++ against the interpreter).
@@ -334,6 +406,8 @@ layouts, native hooks), `test_phone.py`, `test_recomp_diff.py` (C and C++ agains
   - `ModulePackagingTest`: `.iemod` packaging and verification across all 9 DS engine configs (13 verified cartridge variants).
   - `AndroidManifestAndGradleTest`: enforces single exported `LauncherActivity` (with rotation `configChanges` and zero broad storage permissions), non-exported `:game` `GameActivity` with zero intent-filters, Gradle/ABI pin agreement, theme color alignment, and RecompLauncher info-log hygiene.
   - `AndroidJavaBridgeTest` (`tools/tests/java/AndroidModuleHostTest.java`): runs pure Java 8 JVM tests on `ModuleManifest`, `GameLaunchConfig`, `ModuleStore`, `GameCatalog`, `ModuleError` and `SaveBackupManager` against Python-packed `.iemod` bundles, and compile-verifies the host Java sources but `ScanActivity` and `PrepareService`, which only the app's own build compiles (`LauncherActivity`, `GameActivity`, `ModuleBridge`, etc.) with `javac --release 8 -Xlint:all -Werror`.
+  - `AndroidPrepareStatusTest`: starts a separate JVM in place of the compiler; verifies live progress,
+    killing the process, resuming, completion and stopping, with the status retained on disk.
   - `AndroidStringResourcesTest`: validates all 6 Android string resource files (`en`, `fr`, `it`, `ja`, `es`, `de`) for 100% key parity, printf specifier parity, Android quote escaping, glossary cartridge titles and Preview badges, and exact reference coverage.
   - `ApkPackingTest`: legacy transition APK alignment and version stem checks.
 - `tools/tests/test_ie2_android.py`: savestates across a moved image (`-DNTR_PIE=ON`), phone layout rendering and touch controls.
@@ -345,3 +419,117 @@ layouts, native hooks), `test_phone.py`, `test_recomp_diff.py` (C and C++ agains
 - Receiving with the app in the background: Android may freeze it, and the PC then hangs up.
 - Full Tauri 2 mobile launcher WebView UI (optional evolution beyond the native `LauncherActivity` v1 host) and SAF save/mod import.
 - Project signing key for releasing the single signed host APK via GitHub `releases/latest` and Obtainium.
+
+## Preparation kit license notices (read-only)
+
+The optional game-free `licenses/INDEX.json` indexes supplied notice texts with
+exact relative paths, lengths, SHA-256 and component/version/license/source
+metadata. `PreparationNotices.fromEmbedded(assetStream, pinnedKitSha)` reads
+the packaged asset on a worker, authenticates the complete archive and returns
+a bounded immutable snapshot without extracting anything. Prefer this path
+when the embedded asset is present. For separately installed kits,
+`PrepareKit.readNotices()` checks the same inventory and notice digests inside
+the pinned private kit root that was authenticated at installation. The latter
+cannot independently authenticate an entirely replaced index plus matching files.
+
+A snapshot exposes availability, entries with opaque IDs, missing notices and
+audit notes. `read(id)` accesses only the verified snapshot by an exact listed ID;
+it does not resolve a path. Display texts as plain text, never active HTML, and
+keep snapshot loading off the UI thread. Older kits with no notice index
+report unavailable; corrupt/incomplete notice collections report an error.
+A supplied notice inventory is not a license compliance finding.
+
+## Local preparation provenance
+
+Workspaces are now scoped to the pinned archive SHA: `prepare/<kit-sha>/<game-id>/`.
+The UI consumes ready modules only from the current namespace and authenticated
+kit; legacy work and results remain untouched, not silently installed or deleted.
+The native DS compiler also maintains its existing pack-ID/compiler/cartridge
+cache stamp, and the 3DS compiler its archive fingerprint.
+
+`ModuleStore.installPrepared(module, currentKit)` verifies the declared manifest
+and payloads before moving the module. Only after a successful install does the
+store record a small local provenance marker bound to the exact manifest SHA,
+kit SHA and pack ID from the installed archive. External imports cannot provide
+this reserved marker. Legacy modules and metadata write failures remain unknown.
+`preparationOriginStatus(moduleId, currentKit)` is advisory: current (matching
+known origin), different (matching manifest with another known archive and the
+current kit installed), or unknown (including legacy/imported/uninstalled kit
+or inconsistent metadata). Different does not mean incompatible or prove that
+code changed; even a notices-only kit revision changes the archive SHA.
+No launch eligibility, player data or saves are changed by checking provenance.
+
+## Non-destructive module replacement and process-crash recovery
+
+Replacing an installed module requires the game-session lease (the same
+process-independent lock used by the running game). The incoming module has
+already passed manifest / library / pak verification. Before the new module
+is renamed into place, the old module and automatic slot-0 state, with PNG/TXT
+sidecars including modified-game subdirectories, are moved into a private
+`rollback/.pending-<module-id>-<uuid>` journal. In-game saves, manual state slots,
+settings and mods remain where they are. After the new module is installed,
+the entire journal moves into `rollback/archive/<module-id>/<uuid>`, where
+the previous compiled module and automatic state are retained. The runtime
+therefore starts from the player's ordinary saves rather than a stale suspend
+state. Old compiled modules and archived states are never automatically pruned.
+
+A worker can call `ModuleStore.recoverPendingReplacements()`; enumeration and
+launch also attempt recovery. If interrupted before the new module appears,
+the old module and any moved suspend files are restored. If interrupted after
+the new module appears, the previous version and states are retained in the
+archive. A conflicting new state is never overwritten; the archived original
+is retained. Existing legacy backup directories are also retained if they
+cannot be restored. Recovery is tested at process termination boundaries;
+sudden hardware power loss has not been validated. Explicit history management
+(restoring a retained version, choosing what to remove) is a future UI action;
+these private rollback files are not included in normal save export or system
+backup allowlists. Repeated preparations can therefore consume storage.
+
+### Preparation status V2
+
+The isolated compiler service reports actual native phases (read, translate,
+compile, link, finish). Its existing `preparation.status` atomic rename and
+process-independent lease remain unchanged, including the inode-based
+replacement approval guard. The reader accepts legacy V1 records as unknown
+phase/measurement. V2 stores an optional compilation snapshot
+(attempt, completed/total units, reused, completed/total source-unit bytes,
+cacheVerified) only while the exact live phase is compilation. Invalid or
+interrupted records never become a live denominator. A separate service
+elapsed-milliseconds field records duration at each native callback and at
+terminal completion, resetting for each resumed service; it excludes kit
+downloads and the launcher's later installation verification.
+
+New applications can use an older preparation kit: legacy JNI still reports
+exact phases, but no measured denominator. The weighted legacy percentage is
+retained for older consumers (capped below 100 until terminal native completion),
+not displayed as actual progress. The notification and legacy library show
+phase and, if available, exact compilation units; no estimated ETA. The final
+native notification says the module is ready for installation, not that
+the launcher has already installed or launched it. The launcher must still
+verify and commit the exact selected edition before claiming success.
+If the terminal status write fails (such as low storage), even a native DONE
+result is announced as interrupted, not ready for installation. The verified
+generated output stays private and can be rechecked on an explicit retry. The
+status file is synced before atomic rename; sudden hardware power loss is not
+a validated durability guarantee.
+
+### Optional measured compilation-stage progress (DS)
+
+The phone compiler knows its exact generated C translation-unit inventory and
+source byte lengths before launching workers. The optional
+`ie_prepare_measured` callback reports attempt, completed/total units,
+fully verified reused objects, and accumulated/total source bytes. Only
+successful compilation and a cache hit whose record/source/object digest
+passed validation count as completed. Source bytes denote complete source
+units, not time elapsed, disk throughput or progress through the whole game.
+A retry caused by a failed cached link starts a distinct attempt 2 at zero;
+it must not be added to attempt 1. Linking and module publication remain
+separate stages.
+
+The existing `IePrepare` struct, `ie_prepare` export and legacy progress callback
+are unchanged. JNI optionally calls `onCompileProgress(int attempt, int
+completed, int total, int reused, long sourceBytesDone, long sourceBytesTotal,
+boolean cacheVerified)`, returning false to cancel. A missing optional method
+falls back to the old caller contract; DS cache reuse is fully verified.
+An application using an older kit gets no measured denominator and must not
+invent one.

@@ -26,6 +26,7 @@ from ntr.pak import write_pak  # noqa: E402
 from ntr.rom import Rom  # noqa: E402
 
 DONE, FAILED, STOPPED, UNKNOWN, NO_ROOM = range(5)
+LOCAL_FILE_REQUIRED = 6
 READ, TRANSLATE, COMPILE, LINK, FINISH = range(5)
 CODE, ROUTINES = 0x4000, 300  # `bx lr`, enough of them for several files of C
 STUB = r'''
@@ -42,7 +43,18 @@ static int run(const char *const *args, int count, char *message, size_t size) {
     return code ? 1 : 0;
 }
 int ie_cc_compile(const char *const *a, int n, char *m, size_t s) { return run(a, n, m, s); }
-int ie_cc_link(const char *const *a, int n, char *m, size_t s) { return run(a, n, m, s); }
+int ie_cc_link(const char *const *a, int n, char *m, size_t s) {
+    if (const char *flag = std::getenv("STUB_FAIL_LINK_ONCE")) {
+        if (std::remove(flag) == 0) {
+            if (const char *log = std::getenv("STUB_LOG")) {
+                if (FILE *f = std::fopen(log, "a")) { std::fputs("x\n", f); std::fclose(f); }
+            }
+            std::snprintf(m, s, "injected linker failure");
+            return 1;
+        }
+    }
+    return run(a, n, m, s);
+}
 '''
 
 
@@ -68,6 +80,7 @@ def cartridge(code: bytes = b"YEEF", size: int = 0x240000) -> bytes:
 
 class What(ctypes.Structure):
     PROGRESS = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_int, ctypes.c_int)
+    MEASURED = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_int, *([ctypes.c_uint64] * 5))
     _fields_ = [("pack", ctypes.c_char_p), ("cartridge", ctypes.c_char_p), ("fd", ctypes.c_int),
                 ("work", ctypes.c_char_p), ("jobs", ctypes.c_int), ("progress", PROGRESS), ("user", ctypes.c_void_p)]
 
@@ -87,8 +100,9 @@ class PhonePrepare(unittest.TestCase):
             ["clang++", *java, "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared", "-pthread",
              "-ffunction-sections", "-Wl,--gc-sections", "-Wl,-z,defs", "-fuse-ld=lld", "-fvisibility=hidden",
              f"-I{ROOT / 'android/compiler'}", f"-I{ROOT / 'recompiler/src'}", f"-I{ROOT / 'runtime/include'}",
-             str(base / "stub.cpp"), str(ROOT / "android/compiler/prepare.cpp"), str(ROOT / "android/compiler/pak.cpp"),
-             str(ROOT / "runtime/src/hash.cpp"), *map(str, sources), "-o", str(base / "prepare.so")],
+             str(base / "stub.cpp"), str(ROOT / "android/compiler/prepare.cpp"),
+             str(ROOT / "android/compiler/prepare_cache.cpp"), str(ROOT / "android/compiler/pak.cpp"),
+             str(ROOT / "runtime/src/hash.cpp"), str(ROOT / "runtime/src/json.cpp"), *map(str, sources), "-o", str(base / "prepare.so")],
             capture_output=True, text=True)
         assert done.returncode == 0, done.stderr
         cls.library = ctypes.CDLL(str(base / "prepare.so"))
@@ -120,7 +134,9 @@ class PhonePrepare(unittest.TestCase):
             data = rom.read_bytes()
             rows.append(f"{hashlib.sha1(data).hexdigest()}\t{data[12:16].decode()}\tgame{i}")
             (self.pack / f"module-game{i}.json").write_text(json.dumps({
-                "title": "é", "library": "lib/arm64-v8a/libgame.so", "library_sha256": "{library_sha256}",
+                "title": "é", "format_version": 1, "abi_version": 1, "abi": "arm64-v8a",
+                "module_id": f"game{i}", "game_id": "game", "game_code": data[12:16].decode(), "host_only": True,
+                "library": "lib/arm64-v8a/libgame.so", "library_sha256": "{library_sha256}",
                 "pak": f"game/game{i}.pak", "pak_sha256": "{pak_sha256}"}, indent=2, ensure_ascii=False), encoding="utf-8")
         (self.pack / "dumps.tsv").write_text("\n".join(rows) + "\n")
         (self.pack / "dsprot.tsv").write_text("# none\n")
@@ -129,10 +145,24 @@ class PhonePrepare(unittest.TestCase):
             f"section\t0x02000000\t{0x02000000 + 4 * ROUTINES:#010x}\tcode\n"
             + "".join(f"func\t{0x02000000 + 4 * i:#010x}\t0x4\tarm\tf{i}\n" for i in range(ROUTINES)))
         (self.pack / "compile.txt").write_text("-O0\n-w\n-fPIC\n-nostdinc\n-I{pack}/include\n")
-        (self.pack / "link.txt").write_text("-shared\n-nostdlib\n-o\n{out}\n@{objects}\n")
-        (self.pack / "pack-id").write_text(name)
+        # A tiny, game-free runtime distinguishes actual link-only updates.
+        marker = 1 if name == "one" else 2
+        runtime = self.tmp / "runtime.c"
+        runtime.write_text(f"int runtime_marker_{marker}(void) {{ return {marker}; }}\n")
+        made = subprocess.run(["clang", "-fPIC", "-c", str(runtime), "-o", str(self.pack / "runtime.o")],
+                              capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        (self.pack / "link.txt").write_text("-shared\n-nostdlib\n-o\n{out}\n{pack}/runtime.o\n@{objects}\n")
+        self.seal_pack()
 
-    def prepare(self, rom=None, stop=None, jobs=2, fd=None):
+    def seal_pack(self):
+        # Exactly tools/phone.py's inventory digest, including all actual files.
+        digest = hashlib.sha256()
+        for file in sorted(p for p in self.pack.rglob("*") if p.is_file() and p != self.pack / "pack-id"):
+            digest.update(f"{file.relative_to(self.pack).as_posix()} {hashlib.sha256(file.read_bytes()).hexdigest()}\n".encode())
+        (self.pack / "pack-id").write_text(digest.hexdigest())
+
+    def prepare(self, rom=None, stop=None, jobs=2, fd=None, measured=None, stop_measured=None):
         """(code, message, [(step, done)]); `stop(step, done)` true: the player stops."""
         seen, message = [], ctypes.create_string_buffer(500)
 
@@ -141,7 +171,15 @@ class PhonePrepare(unittest.TestCase):
             return int(bool(stop and stop(step, done)))
         what = What(bytes(self.pack), None if fd is not None else bytes(rom or self.rom), -1 if fd is None else fd,
                     bytes(self.work), jobs, What.PROGRESS(progress), None)
-        code = self.library.ie_prepare(ctypes.byref(what), message, len(message))
+        if measured is None:
+            code = self.library.ie_prepare(ctypes.byref(what), message, len(message))
+        else:
+            def detail(_, attempt, completed, total, reused, bytes_done, bytes_total):
+                event = (attempt, completed, total, reused, bytes_done, bytes_total)
+                measured.append(event)
+                return int(bool(stop_measured and stop_measured(event)))
+            callback = What.MEASURED(detail)
+            code = self.library.ie_prepare_measured(ctypes.byref(what), callback, message, len(message))
         return code, message.value.decode(), seen
 
     def calls(self):
@@ -188,6 +226,20 @@ class PhonePrepare(unittest.TestCase):
             os.close(fd)
         self.check_module()
 
+    def test_document_provider_pipe_requires_local_cartridge(self):
+        fd, writer = os.pipe()
+        try:
+            os.write(writer, b"sample")
+            code, said, seen = self.prepare(fd=fd)
+            self.assertEqual((code, said, seen), (LOCAL_FILE_REQUIRED, "", []))
+            self.assertEqual(self.calls(), 0)
+            self.assertEqual(os.read(fd, 6), b"sample")  # neither consumed nor closed
+        finally:
+            os.close(fd)
+            os.close(writer)
+        self.assertEqual(self.prepare()[0], DONE)
+        self.check_module()
+
     def test_stopped_at_each_step_then_resumed(self):
         self.assertEqual(self.prepare()[0], DONE)
         whole = self.calls()
@@ -209,21 +261,156 @@ class PhonePrepare(unittest.TestCase):
         self.assertEqual(self.prepare()[0], DONE)
         self.assertEqual(self.calls(), 2)
 
-    def test_a_damaged_object_does_not_last(self):
-        self.prepare(stop=lambda s, d: s == LINK)
-        next((self.work / "obj").glob("*.o")).write_bytes(b"damaged")
-        code, said, _ = self.prepare()
-        self.assertEqual(code, FAILED)
-        self.assertIn("link", said)
+    def test_a_damaged_object_is_recompiled_before_link(self):
+        self.assertEqual(self.prepare(stop=lambda s, d: s == LINK)[0], STOPPED)
+        obj = next((self.work / "obj").glob("*.o"))
+        data = bytearray(obj.read_bytes())
+        data[-1] ^= 1  # still an ELF of the same size, not merely an empty file
+        obj.write_bytes(data)
+        self.calls()
         self.assertEqual(self.prepare()[0], DONE)
+        self.assertEqual(self.calls(), 2)  # only this object and the link
         self.check_module()
 
-    def test_another_pack_starts_again(self):
+    def test_missing_or_torn_record_is_not_trusted(self):
         self.prepare(stop=lambda s, d: s == LINK)
+        record = next((self.work / "obj").glob("*.o.cache"))
+        record.write_text("NTR-OBJECT-1\ntorn")
+        (record.parent / (record.name + ".part")).write_text("crash")
+        self.calls()
+        self.assertEqual(self.prepare()[0], DONE)
+        self.assertEqual(self.calls(), 2)
+        self.check_module()
+
+    def test_cached_object_symlink_does_not_touch_other_file(self):
+        self.prepare(stop=lambda s, d: s == LINK)
+        obj = next((self.work / "obj").glob("*.o"))
+        sentinel = self.tmp / "outside"
+        sentinel.write_bytes(b"keep")
+        obj.unlink()
+        obj.symlink_to(sentinel)
+        self.calls()
+        self.assertEqual(self.prepare()[0], DONE)
+        self.assertEqual(self.calls(), 2)
+        self.assertEqual(sentinel.read_bytes(), b"keep")
+        self.check_module()
+
+    def test_extra_object_is_never_linked(self):
+        self.prepare(stop=lambda s, d: s == LINK)
+        (self.work / "obj" / "unrelated.o").write_bytes(b"not an object")
+        self.calls()
+        self.assertEqual(self.prepare()[0], DONE)
+        self.assertEqual(self.calls(), 1)
+        self.check_module()
+
+    def test_runtime_only_pack_relinks_verified_objects(self):
+        self.assertEqual(self.prepare(stop=lambda s, d: s == LINK)[0], STOPPED)
         first = self.calls()
+        self.assertGreater(first, 2)
         self.make_pack([self.rom], "two")
         self.assertEqual(self.prepare()[0], DONE)
+        self.assertEqual(self.calls(), 1)
+        self.check_module()
+        module = self.work / "module-game0/lib/arm64-v8a/libgame.so"
+        # A synthetic module intentionally has undefined game dispatch
+        # symbols, so inspect its linked marker, not load or run it.
+        nm = shutil.which("llvm-nm") or shutil.which("nm")
+        if not nm:
+            self.skipTest("no ELF symbol reader")
+        linked = subprocess.run([nm, "-D", str(module)], capture_output=True, text=True)
+        self.assertEqual(linked.returncode, 0, linked.stderr)
+        self.assertRegex(linked.stdout, r"\bT runtime_marker_2\b")
+        self.assertNotIn("runtime_marker_1", linked.stdout)
+
+    def test_codegen_flag_change_starts_again(self):
+        self.prepare(stop=lambda s, d: s == LINK)
+        first = self.calls()
+        flags = self.pack / "compile.txt"
+        flags.write_text(flags.read_text() + "-O1\n")
+        self.seal_pack()
+        self.assertEqual(self.prepare()[0], DONE)
         self.assertEqual(self.calls(), first + 1)
+
+    def test_header_change_starts_again(self):
+        self.prepare(stop=lambda s, d: s == LINK)
+        first = self.calls()
+        header = self.pack / "include/ntr/guest_c.h"
+        header.write_text(header.read_text() + "\n/* changed ABI input */\n")
+        self.seal_pack()
+        self.assertEqual(self.prepare()[0], DONE)
+        self.assertEqual(self.calls(), first + 1)
+
+    def test_abi_change_starts_again(self):
+        self.prepare(stop=lambda s, d: s == LINK)
+        first = self.calls()
+        manifest = self.pack / "module-game0.json"
+        desc = json.loads(manifest.read_text())
+        desc["abi_version"] += 1
+        manifest.write_text(json.dumps(desc, indent=2, ensure_ascii=False))
+        self.seal_pack()
+        self.assertEqual(self.prepare()[0], DONE)
+        self.assertEqual(self.calls(), first + 1)
+
+    def test_kit_tamper_fails_without_losing_valid_cache(self):
+        self.prepare(stop=lambda s, d: s == LINK)
+        self.calls()
+        runtime = self.pack / "runtime.o"
+        original = runtime.read_bytes()
+        runtime.write_bytes(original + b"bad")
+        code, said, _ = self.prepare()
+        self.assertEqual(code, FAILED)
+        self.assertIn("pack-id", said)
+        self.assertEqual(self.calls(), 0)
+        runtime.write_bytes(original)
+        self.assertEqual(self.prepare()[0], DONE)
+        self.assertEqual(self.calls(), 1)
+        self.check_module()
+
+    def test_measured_compile_units_and_verified_cache_retry(self):
+        initial = []
+        self.assertEqual(self.prepare(stop=lambda s, d: s == LINK, measured=initial)[0], STOPPED)
+        self.assertTrue(initial)
+        total = len(list((self.work / "gen").glob("*.c")))
+        size = sum(p.stat().st_size for p in (self.work / "gen").glob("*.c"))
+        self.assertGreater(total, 0)
+        self.assertEqual(initial[0], (1, 0, total, 0, 0, size))
+        self.assertEqual(initial[-1], (1, total, total, 0, size, size))
+        self.assertTrue(all(a[1] <= b[1] and a[4] <= b[4] for a, b in zip(initial, initial[1:])))
+        # Retried link starts a distinct measured attempt, not a fictional
+        # continuation beyond the first attempt's denominator.
+        flag = self.tmp / "measured-fail-link"
+        flag.write_text("fail")
+        os.environ["STUB_FAIL_LINK_ONCE"] = str(flag)
+        self.addCleanup(os.environ.pop, "STUB_FAIL_LINK_ONCE")
+        retry = []
+        self.assertEqual(self.prepare(measured=retry)[0], DONE)
+        first = [event for event in retry if event[0] == 1]
+        second = [event for event in retry if event[0] == 2]
+        self.assertEqual(first[-1], (1, total, total, total, size, size))
+        self.assertEqual(second[0], (2, 0, total, 0, 0, size))
+        self.assertEqual(second[-1], (2, total, total, 0, size, size))
+        self.check_module()
+
+    def test_measured_callback_can_stop_before_first_object(self):
+        measured = []
+        self.assertEqual(self.prepare(measured=measured, stop_measured=lambda event: event[1] == 0)[0], STOPPED)
+        self.assertEqual(len(measured), 1)
+        self.assertEqual(measured[0][1], 0)
+        self.assertEqual(self.calls(), 0)
+        self.assertFalse(list(self.work.glob("module*-*")))
+
+    def test_link_failure_retries_once_with_fresh_objects(self):
+        self.prepare(stop=lambda s, d: s == LINK)
+        first = self.calls()
+        flag = self.tmp / "fail-link"
+        flag.write_text("fail")
+        os.environ["STUB_FAIL_LINK_ONCE"] = str(flag)
+        self.addCleanup(os.environ.pop, "STUB_FAIL_LINK_ONCE")
+        code, said, seen = self.prepare()
+        self.assertEqual((code, said), (DONE, ""))
+        self.assertEqual(self.calls(), first + 2)
+        self.assertEqual(seen, sorted(seen))
+        self.check_module()
 
     def test_the_other_version_of_the_game(self):
         other = self.tmp / "other.nds"
@@ -253,7 +440,9 @@ class PhonePrepare(unittest.TestCase):
         pak = self.work / "game.pak"
         data = bytearray(pak.read_bytes())
         data[0x10] ^= 1  # its name for the cartridge
-        for bad in (data, b"", b"torn"):
+        contents = bytearray(pak.read_bytes())
+        contents[-1] ^= 1  # damaged contents with an otherwise valid header/SHA-1
+        for bad in (data, contents, b"", b"torn"):
             pak.write_bytes(bad)
             self.assertEqual(self.prepare(stop=lambda s, d: s == LINK)[0], STOPPED)
         self.assertEqual(self.prepare()[0], DONE)
@@ -276,8 +465,9 @@ class PhonePrepare(unittest.TestCase):
         first = self.calls()
         stamp = self.work / "stamp"
         lines = stamp.read_text().split("\n")
-        self.assertEqual(lines[1], hashlib.sha256((self.built / "prepare.so").read_bytes()).hexdigest())
-        stamp.write_text("\n".join([lines[0], "0" * 64, *lines[2:]]))
+        self.assertEqual(lines[3], hashlib.sha256((self.built / "prepare.so").read_bytes()).hexdigest())
+        lines[3] = "0" * 64
+        stamp.write_text("\n".join(lines))
         self.assertEqual(self.prepare()[0], DONE)
         self.assertEqual(self.calls(), first + 1)
 
@@ -305,6 +495,7 @@ class PhonePrepare(unittest.TestCase):
         self.assertEqual(self.prepare(self.tmp)[0], FAILED)  # a folder
         self.assertEqual(self.prepare(fd=999)[0], FAILED)
         (self.pack / "compile.txt").write_text("-no-such-option\n")
+        self.seal_pack()
         code, said, _ = self.prepare()
         self.assertEqual(code, FAILED)
         self.assertIn("the stub failed", said)
@@ -316,14 +507,16 @@ class PhonePrepare(unittest.TestCase):
         other, files = self.tmp / "other.nds", self.tmp / "files"
         other.write_bytes(cartridge(b"ABCD"))
         about = android.build_module_manifest("ie1", None, achievements_rel="game/achievements/icons/a.png")
+        about["module_id"] = "game0"  # as its file is named
         (self.pack / "module-game0.json").write_text(json.dumps(about, indent=2, ensure_ascii=False), encoding="utf-8")
+        self.seal_pack()
         kit = self.tmp / "one.iekit"
         with contextlib.redirect_stdout(io.StringIO()):
             phone.kit([self.pack], self.built / "prepare.so", kit)
         files.mkdir()
         sources = ROOT / "android/app/src/main/java/io/github/nassct/ierecomp"
         done = subprocess.run(
-            ["javac", "-encoding", "UTF-8", "-d", str(self.tmp / "classes"),
+            ["javac", "-encoding", "UTF-8", "-sourcepath", str(ROOT / "android/app/src/main/java"), "-d", str(self.tmp / "classes"),
              *(str(sources / f"{name}.java") for name in ("ModuleManifest", "ModuleStore", "GameLaunchConfig", "PhonePreparer", "PrepareKit", "ModuleError")),
              str(ROOT / "tools/tests/java/AndroidPrepareTest.java")], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)

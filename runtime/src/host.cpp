@@ -181,6 +181,7 @@
 #include "art2d.h"
 #include "button_play.h"
 #include "audio_pacer.h"
+#include "audio_telemetry.h"
 #include "frame_dump.h"
 #include "frame_pacer.h"
 #include "host_helpers.h"
@@ -188,6 +189,7 @@
 #include "host_native3d.h"
 #include "perf_warning.h"
 #include "photo_camera.h"
+#include "replay_lifecycle.h"
 #include "res_auto.h"
 #include "known_dumps.h"
 #include "mods_native.h"
@@ -206,6 +208,8 @@
 #include "small_screen.h"
 #include "smooth_clock.h"
 #include "touch_pad.h"
+#include <ntr/match_marker_geometry.h>
+#include "android_haptic.h"
 #include "versus.h"
 #include "versus_online.h"
 #include "wm_link.h"
@@ -402,6 +406,7 @@ struct App {
     // saved (events are not read meanwhile: SDL would stop the game there until it comes back).
     bool background = false;
     bool suspend_saving = false;
+    replay_lifecycle::Hold replay_hold;  // never save the historical state of a goal replay
     int suspend_frames = 0;
     uint64_t resume_frame = 0;  // the suspend state is loaded at this frame (0: none)
     IniSaveDebounce overlay_save_debounce;  // coalesces PiP wheel resize .ini writes (DS-M02)
@@ -450,6 +455,7 @@ struct Video {
     bool second_window = false;   // video.second_window: bottom screen in a second window
     bool integer_scale = false;   // video.integer_scale
     bool phone = false;           // the phone layout (touch_pad.h)
+    bool distinct_match_markers = false; // trial, solo, visual only
     touch::Arrangement phone_screens = touch::Arrangement::Auto;  // video.phone_screens
     bool free_shape = false;      // overlay, single, phone or second_window: drawn in window pixels
     bool swap = false;            // video.swap_screens
@@ -683,6 +689,7 @@ struct Sound {
     SDL_AudioStream* stream = nullptr;
     // About 67 ms of queue (4 frames); the device is opened at kSoundRate, a whole number of Hz.
     AudioPacer pacer{int(kSoundHz / 15), kSoundHz / kSoundRate};
+    audio_telemetry::Window diagnostic{kSoundHz}; // opt-in source queue and producer cadence
     // Stereo samples the device asked for and the stream did not have, since the last frame
     // (added up by the audio thread in the stream's get callback).
     std::atomic<int> missing{0};
@@ -711,6 +718,8 @@ struct TouchControls {
     float opacity = 0.6f;       // touch.opacity
     float size = 1;             // touch.size
     bool touchscreen = false;   // a finger was seen, or the system has a touch screen
+    bool haptic = false;         // experimental, opt-in virtual button feedback
+    bool left_handed = false;    // experimental placement, never changes stylus/directions
     touch::AutoHide autohide;   // touch.autohide (seconds, 0 = never)
 };
 
@@ -754,6 +763,11 @@ struct DisplayPreview {
 };
 DisplayPreview g_preview;
 Sound g_sound;
+
+static audio_telemetry::Counters audio_diagnostic_counters() {
+    const auto& s = g_sound.pacer.stats();
+    return {s.underruns, s.missing, s.refills, s.dropped};
+}
 online::OnlineSessionController g_online;  // Strictly dormant in Solo mode
 online::FairPlayNotices g_fair_play;       // Online: the card that tells a blocked action
 
@@ -1814,16 +1828,31 @@ void fade_out_audio_queue() {
 
 // The device's own format and block size, for the log and the smallest queue: the device
 // takes a whole block at a time, so the queue must hold two of them and a frame.
+struct AudioFit { SDL_AudioDeviceID device = 0; int freq = 0, frames = 0; } g_audio_fit;
+
 void fit_audio_device() {
     SDL_AudioSpec spec{};
     int frames = 0;
     const SDL_AudioDeviceID dev = SDL_GetAudioStreamDevice(g_sound.stream);
     if (!dev || !SDL_GetAudioDeviceFormat(dev, &spec, &frames) || spec.freq <= 0) return;
+    g_audio_fit = {dev, spec.freq, frames};
     const char* name = SDL_GetAudioDeviceName(dev);
     NTR_LOG("[host] audio: %s, %s, %d Hz, %d channels, blocks of %d samples (%.1f ms)\n", SDL_GetCurrentAudioDriver(),
             name ? name : "?", spec.freq, spec.channels, frames, frames * 1e3 / spec.freq);
     const double block = frames * kSoundHz / spec.freq;
     g_sound.pacer.set_min_target(int(2 * block + kSoundHz / kDsFrameHz));
+}
+
+// Another default device of the same format (speakers to headphones) sends no event, whatever its
+// block size: looked at about once a second.
+void refit_audio_device() {
+    static int pushes = 0;
+    if (++pushes % 64) return;
+    SDL_AudioSpec spec{};
+    int frames = 0;
+    const SDL_AudioDeviceID dev = SDL_GetAudioStreamDevice(g_sound.stream);
+    if (!dev || !SDL_GetAudioDeviceFormat(dev, &spec, &frames) || spec.freq <= 0) return;
+    if (dev != g_audio_fit.device || spec.freq != g_audio_fit.freq || frames != g_audio_fit.frames) fit_audio_device();
 }
 
 // SDL's audio device events: a device plugged in or out, or the default one changing format
@@ -1838,6 +1867,7 @@ void track_audio_device(const SDL_Event& ev) {
     // The devices there at the start are announced as added too: those are no change.
     if (ev.type == SDL_EVENT_AUDIO_DEVICE_ADDED && !g_sound.known.insert(ev.adevice.which).second) return;
     g_sound.device_events++;
+    if (g_app.pacing_log) g_sound.diagnostic.break_interval();
     const char* name = SDL_GetAudioDeviceName(ev.adevice.which);
     NTR_LOG("[audio] device %s: %s%s at frame %llu\n",
             ev.type == SDL_EVENT_AUDIO_DEVICE_ADDED     ? "added"
@@ -1848,6 +1878,7 @@ void track_audio_device(const SDL_Event& ev) {
 }
 
 void start_audio() {
+    if (g_app.pacing_log) g_sound.diagnostic.begin(SDL_GetTicksNS(), audio_diagnostic_counters());
     if (std::getenv("NTR_MUTE")) return;
     if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         const SDL_AudioSpec spec{SDL_AUDIO_S16, 2, kSoundRate};
@@ -1892,6 +1923,7 @@ void start_audio() {
 // The queue was emptied on purpose (a savestate loaded, a rewind): the device running out of
 // it is no hiccup (AudioPacer::restart).
 void restart_audio_queue() {
+    if (g_app.pacing_log) g_sound.diagnostic.break_interval();
     g_sound.pacer.restart();
     g_sound.missing = 0;
     g_sound.gap = true;
@@ -2484,7 +2516,24 @@ bool touch_controls_shown() {
 touch::PhoneLayout phone_layout_now() {
     int w, h;
     logical_size(w, h);
-    return touch::phone_layout(float(w), float(h), g_video.phone_screens, touch_controls_shown());
+    touch::Rect area{0, 0, float(w), float(h)};
+#ifdef __ANDROID__
+    int ww = 0, wh = 0;
+    SDL_Rect safe{};
+    if (g_video.window && SDL_GetWindowSize(g_video.window, &ww, &wh) && ww > 0 && wh > 0 &&
+        SDL_GetWindowSafeArea(g_video.window, &safe) && safe.w > 0 && safe.h > 0) {
+        const float sx = float(w) / ww, sy = float(h) / wh;
+        const float x0 = std::clamp(float(safe.x) * sx, 0.0f, float(w));
+        const float y0 = std::clamp(float(safe.y) * sy, 0.0f, float(h));
+        const float x1 = std::clamp(float(safe.x + safe.w) * sx, x0, float(w));
+        const float y1 = std::clamp(float(safe.y + safe.h) * sy, y0, float(h));
+        if (x1 > x0 && y1 > y0) area = {x0, y0, x1 - x0, y1 - y0};
+    }
+    return touch::phone_layout_in_area(area, g_video.phone_screens, touch_controls_shown(), true,
+                                       g_touch.pad.hidden() && !g_replay.active);
+#else
+    return touch::phone_layout_in_area(area, g_video.phone_screens, touch_controls_shown());
+#endif
 }
 
 // The rectangle (in the drawing's units) where each screen is drawn, for touch mapping;
@@ -2808,7 +2857,7 @@ bool overlay_mouse(const SDL_Event& ev) {
 void place_touch_controls() {
     int w, h;
     logical_size(w, h);
-    g_touch.pad.place(phone_layout_now(), float(w), float(h), g_touch.size);
+    g_touch.pad.place(phone_layout_now(), float(w), float(h), g_touch.size, !online_rules(), rewind_enabled(), g_touch.left_handed);
     // NTR_TOUCH_HOLD: a finger on each named control (a D-pad direction for the D-pad).
     static const char* hold = std::getenv("NTR_TOUCH_HOLD");
     if (!hold || !*hold) return;
@@ -2871,7 +2920,11 @@ void place_touch_controls() {
 uint64_t touch_held() {
     if (!touch_controls_shown()) return 0;
     uint64_t bits = g_touch.pad.ds_bits();  // the DS buttons have the same bits as Bind
-    if (g_touch.pad.held(touch::kFastForward) && !online_rules()) bits |= bit(kBindFastForwardToggle);
+    if (!online_rules()) {
+        if (g_touch.pad.held(touch::kFastForward)) bits |= bit(kBindFastForwardToggle);
+        if (g_touch.pad.held(touch::kRewind) && rewind_enabled()) bits |= bit(kBindRewind);
+        if (g_touch.pad.held(touch::kTurbo)) bits |= bit(kBindTurboToggle);
+    }
     return bits;
 }
 
@@ -2914,6 +2967,13 @@ void touch_event(const SDL_Event& ev) {
     logical_size(w, h);
     const float x = ev.tfinger.x * float(w), y = ev.tfinger.y * float(h);  // drawing pixels
     const float wx = ev.tfinger.x * float(ww), wy = ev.tfinger.y * float(wh);  // window coordinates
+    if (ev.type == SDL_EVENT_FINGER_DOWN && !g_replay.active && !online_rules() &&
+        SDL_GetTicksNS() < g_replay.offer_until && ui::replay_notice_hit(x,y)) {
+        // The visible goal notice is the replay shortcut on a phone. Do not
+        // also send this tap to the game's stylus or a virtual button.
+        g_replay.want = true;
+        return;
+    }
     const uint64_t id = ev.tfinger.fingerID;
     const bool shown = touch_controls_shown();
     if (shown) place_touch_controls();
@@ -2925,7 +2985,27 @@ void touch_event(const SDL_Event& ev) {
             const double now = touch_now();
             const bool gone = shown && !g_touch.pad.hidden() && g_touch.autohide.gone(now);
             g_touch.autohide.touched(now);
-            if (shown && !gone && g_touch.pad.down(id, x, y)) break;
+            const bool new_finger = !g_touch.pad.has(id);
+#ifdef __ANDROID__
+            const bool was_hidden = g_touch.pad.hidden();
+            const uint16_t touch_only = uint16_t(g_touch.pad.ds_bits() & ~(g_in.from_keys | g_in.from_pads));
+#endif
+            if (shown && !gone && g_touch.pad.down(id, x, y)) {
+#ifdef __ANDROID__
+                if (was_hidden != g_touch.pad.hidden()) {
+                    // The eye switches geometry, not game state. Drop the
+                    // old touch pointers and their short-press tail before
+                    // sampling the new layout; physical inputs keep working.
+                    g_in.quick.cancel(touch_only);
+                    g_in.quick_touch.clear();
+                    g_in.touching = false;
+                    g_in.touch_window = 0;
+                    place_touch_controls();
+                }
+#endif
+                if (new_finger) android_haptic::press(g_touch.haptic, SDL_GetTicks());
+                break;
+            }
             // One stylus: a second finger on the screen does nothing.
             if (!g_touch.pad.has_stylus() && window_to_touch(wx, wy, tx, ty)) {
                 g_touch.pad.stylus(id, x, y);
@@ -2944,7 +3024,13 @@ void touch_event(const SDL_Event& ev) {
             }
             break;
         default:  // up, cancelled
-            if (g_touch.pad.is_stylus(id) && g_in.quick_touch.release(g_clock.frame)) g_in.touching = false;
+            if (g_touch.pad.is_stylus(id)) {
+                if (ev.type == SDL_EVENT_FINGER_CANCELED) {
+                    g_in.quick_touch.clear();
+                    g_in.touching = false;
+                    g_in.touch_window = 0;
+                } else if (g_in.quick_touch.release(g_clock.frame)) g_in.touching = false;
+            }
             g_touch.pad.up(id);
             break;
     }
@@ -2958,6 +3044,24 @@ bool match_event(const SDL_Event& ev);  // the same: the commands of the match's
 
 // Collects the touch controls to draw into `out`; returns false when hidden/faded out.
 bool gather_touch_controls(std::vector<ui::TouchButton>& buttons, float& opacity_out, bool& to_stacked_out) {
+    if (g_video.phone && g_replay.active) {
+        // The gamepad would be misleading while recorded input drives the
+        // game. The replay has its own touch actions, independent of autohide.
+        buttons.clear();
+        for (const auto &b : touch::replay_buttons(phone_layout_now())) {
+            ui::TouchButton t;
+            t.kind = ui::TouchKind::Small;
+            t.cx = b.rect.x + b.rect.w/2; t.cy = b.rect.y + b.rect.h/2;
+            t.rx = b.rect.w/2; t.ry = b.rect.h/2;
+            t.label = b.label;
+            t.held = (b.action == touch::ReplayAction::Pause && g_replay.paused) ||
+                     (b.action == touch::ReplayAction::Camera && g_replay.free_cam);
+            buttons.push_back(t);
+        }
+        opacity_out = 1.0f;
+        to_stacked_out = false;
+        return true;
+    }
     if (!touch_controls_shown()) return false;
     place_touch_controls();
     const double now = touch_now();
@@ -2969,7 +3073,7 @@ bool gather_touch_controls(std::vector<ui::TouchButton>& buttons, float& opacity
     buttons.clear();
     for (const touch::Button& b : g_touch.pad.buttons()) {
         if (hidden && b.control != touch::kHide) continue;
-        if (b.control == touch::kFastForward && online_rules()) continue;  // online: not shown (fair play)
+        if ((b.control == touch::kFastForward || b.control == touch::kRewind || b.control == touch::kTurbo) && online_rules()) continue;  // online: not shown (fair play)
         ui::TouchButton t;
         t.cx = b.cx;
         t.cy = b.cy;
@@ -2996,6 +3100,11 @@ bool gather_touch_controls(std::vector<ui::TouchButton>& buttons, float& opacity
             case touch::kMenu: t.kind = ui::TouchKind::Menu; break;
             case touch::kLayout: t.kind = ui::TouchKind::Layout; break;
             case touch::kHide: t.kind = hidden ? ui::TouchKind::Show : ui::TouchKind::Hide; break;
+            case touch::kRewind: t.kind = ui::TouchKind::Rewind; break;
+            case touch::kTurbo:
+                t.kind = ui::TouchKind::Turbo;
+                t.held = t.held || g_in.turbo_latched;
+                break;
             default:  // fast forward: lit while on (a switch)
                 t.kind = ui::TouchKind::FastForward;
                 t.held = t.held || g_in.ff_latched;
@@ -3003,7 +3112,12 @@ bool gather_touch_controls(std::vector<ui::TouchButton>& buttons, float& opacity
         }
         buttons.push_back(t);
     }
+#ifdef __ANDROID__
+    // Keep the only way back prominent even when touch opacity is very low.
+    opacity_out = hidden ? 1.0f : g_touch.opacity * alpha;
+#else
     opacity_out = g_touch.opacity * alpha;
+#endif
     to_stacked_out = !phone_layout_now().stacked;
     return true;
 }
@@ -3012,25 +3126,54 @@ bool gather_touch_controls(std::vector<ui::TouchButton>& buttons, float& opacity
 // Android: the app goes to the background and comes back
 // ===========================================================================================
 
-// The app leaves the screen: the save and the achievements are written, and a savestate of
-// the moment (kSuspendSlot) is taken, so that a launch after the system closed the app goes on
-// from there. Nothing is drawn until it comes back.
+void wait_interrupted_replay();
+void enter_foreground();
+void display_changed();
+
+void cancel_photo_input() {
+    g_photo.orbiting = g_photo.panning = false;
+    g_photo.last_tick = 0;
+    if (g_video.phone && g_photo.open && ImGui::GetCurrentContext()) {
+        // Clear rather than queue a mouse-up over a button: a photo slider or
+        // pending touch must not fire when Android brings the activity back.
+        auto& io = ImGui::GetIO();
+        io.ClearEventsQueue();
+        io.ClearInputMouse();
+        io.ClearInputKeys();
+    }
+}
+
+// The app leaves the screen: in a live game the save and the achievements are
+// written, followed by its suspend slot. A replay, however, displays historical
+// state and owns the pending savestate request, so hold it without saving.
 void enter_background() {
     if (g_app.background) return;
     g_app.background = true;
+    g_app.replay_hold.begin(g_replay.active);
     NTR_LOG("[host] in the background at frame %llu\n", (unsigned long long)g_clock.frame);
     session_event("app in the background");
     flush_overlay_save();
-    achievements_flush();
-    card_flush();
+    if (!g_app.replay_hold.waiting()) {
+        achievements_flush();
+        card_flush();
+    }
     audio_pause();
+    cancel_photo_input();
     g_in.down.clear();
     g_touch.pad.clear();
+    g_in.quick_touch.clear();
     forget_quick_presses();
     g_in.touching = false;
     g_in.touch_window = 0;
     refresh_input();
-    if (g_app.config.get_bool("game", "suspend_state")) {
+    if (g_app.replay_hold.waiting()) {
+        // Do not call savestate_request_save: it would replace an outstanding
+        // replay Begin/End and could store a past goal as the current match.
+        NTR_LOG("[replay] background: holding replay without a suspend state\n");
+        wait_interrupted_replay();
+        return;
+    }
+    if (g_app.replay_hold.capture_suspend(g_app.config.get_bool("game", "suspend_state"))) {
         savestate_request_save(kSuspendSlot);
         g_app.suspend_saving = true;
         g_app.suspend_frames = 0;
@@ -3041,12 +3184,67 @@ void enter_background() {
 void enter_foreground() {
     if (!g_app.background) return;
     g_app.background = false;
+    const bool replay_held = g_app.replay_hold.resume();
     NTR_LOG("[host] back in the foreground at frame %llu\n", (unsigned long long)g_clock.frame);
     session_event("app in the foreground");
-    savestate_delete(kSuspendSlot);
-    audio_resume();
+    if (!replay_held) savestate_delete(kSuspendSlot);
+    if (!g_photo.open) audio_resume();
+    if (replay_held) {
+        g_photo.last_tick = 0;
+        NTR_LOG("[replay] foreground: resuming held replay at same game frame\n");
+    }
     restart_pacing();
     g_touch.autohide.touched(touch_now());  // the touch controls show again
+}
+
+// Remain on the current host stack: no guest frame, rendering, replay action,
+// or savestate poll can run here. In particular a pending Begin/End is left
+// untouched. SDL can block its Android event pump until the activity resumes.
+void wait_interrupted_replay() {
+    using namespace replay_lifecycle;
+    bool display_moved = false;
+    while (g_app.replay_hold.waiting()) {
+        if (diag_termination_requested()) quit("terminated by signal");
+        diag_frame(g_clock.frame);
+        SDL_Event ev;
+        if (!SDL_WaitEventTimeout(&ev, 50)) {
+            SDL_Delay(10); // also avoid a spin if the event pump reports an error
+            continue;
+        }
+        Event event = Event::Input;
+        switch (ev.type) {
+            case SDL_EVENT_DID_ENTER_FOREGROUND: event = Event::Foreground; break;
+            case SDL_EVENT_QUIT: case SDL_EVENT_TERMINATING: event = Event::Close; break;
+            case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+            case SDL_EVENT_WINDOW_FOCUS_LOST: case SDL_EVENT_WINDOW_FOCUS_GAINED:
+            case SDL_EVENT_GAMEPAD_ADDED: case SDL_EVENT_GAMEPAD_REMOVED:
+            case SDL_EVENT_AUDIO_DEVICE_ADDED: case SDL_EVENT_AUDIO_DEVICE_REMOVED:
+            case SDL_EVENT_AUDIO_DEVICE_FORMAT_CHANGED:
+            case SDL_EVENT_WINDOW_DISPLAY_CHANGED: case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
+            case SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED:
+                event = Event::System; break;
+            default: break; // duplicate background, input and rendering events are discarded
+        }
+        switch (Hold::route(event)) {
+            case Action::Resume: enter_foreground(); break;
+            case Action::Quit: quit(ev.type == SDL_EVENT_TERMINATING ? "Android activity terminated" : "closed the window"); break;
+            case Action::Ignore: break;
+            case Action::ProcessSystem:
+                if (ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+                    if (g_sub.window && ev.window.windowID == g_sub.id) dismiss_second_window();
+                    else if (g_video.window && ev.window.windowID == SDL_GetWindowID(g_video.window)) quit("closed the window");
+                }
+                if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED) gamepad_hotplug(ev);
+                track_focus(ev);
+                track_audio_device(ev);
+                if (g_photo.open && ImGui::GetCurrentContext() &&
+                    (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST || ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED)) ui::process_event(ev);
+                if (ev.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED || ev.type == SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED ||
+                    ev.type == SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED) display_moved = true;
+                break;
+        }
+    }
+    if (display_moved) display_changed();
 }
 
 bool page_kept_key(const SDL_Event& ev);  // below, with the pages
@@ -3074,6 +3272,21 @@ void handle_events() {
     bool focus_lost = false;
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
+        // The OS may deliver a queued input after the app has lost focus or
+        // entered the background. Do not start a game/menu gesture then. A
+        // gamepad shortcut must not reopen the menu during suspend, either.
+        if (g_video.phone && g_app.background &&
+            (ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_KEY_UP ||
+             ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || ev.type == SDL_EVENT_GAMEPAD_BUTTON_UP ||
+             ev.type == SDL_EVENT_GAMEPAD_AXIS_MOTION || ev.type == SDL_EVENT_MOUSE_MOTION ||
+             ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_MOUSE_BUTTON_UP ||
+             ev.type == SDL_EVENT_MOUSE_WHEEL)) continue;
+        if (g_video.phone && (g_app.background || !g_in.focus.primary) &&
+            (ev.type == SDL_EVENT_FINGER_DOWN || ev.type == SDL_EVENT_FINGER_MOTION ||
+             ev.type == SDL_EVENT_FINGER_UP || ev.type == SDL_EVENT_FINGER_CANCELED ||
+             (ev.type == SDL_EVENT_MOUSE_MOTION && ev.motion.which == SDL_TOUCH_MOUSEID) ||
+             ((ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_MOUSE_BUTTON_UP) &&
+              ev.button.which == SDL_TOUCH_MOUSEID))) continue;
         ui::track_input_device(ev);  // button icons = auto: the device used last
         if (g_replay.active && replay_event(ev)) continue;  // a goal replay: its own controls
         if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED || ev.type == SDL_EVENT_WINDOW_FOCUS_LOST ||
@@ -3101,6 +3314,7 @@ void handle_events() {
                 enter_background();
                 break;
             case SDL_EVENT_DID_ENTER_BACKGROUND:
+                if (g_replay.active && !g_app.background) enter_background();
                 if (g_app.suspend_saving) return;  // read no further for now (see above)
                 break;
             case SDL_EVENT_DID_ENTER_FOREGROUND:
@@ -3111,6 +3325,18 @@ void handle_events() {
                 achievements_shutdown();
                 card_flush();
                 shutdown_runtime_workers();
+                break;
+            case SDL_EVENT_WINDOW_RESIZED:
+            case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+            case SDL_EVENT_WINDOW_SAFE_AREA_CHANGED:
+                if (g_video.phone && g_video.window && ev.window.windowID == SDL_GetWindowID(g_video.window)) {
+                    g_touch.pad.clear();
+                    g_in.quick.clear();
+                    g_in.quick_touch.clear();
+                    g_in.touching = false;
+                    g_in.touch_window = 0;
+                    refresh_input();
+                }
                 break;
             case SDL_EVENT_FINGER_DOWN:
             case SDL_EVENT_FINGER_MOTION:
@@ -3137,6 +3363,18 @@ void handle_events() {
                 if (g_video.window && ev.window.windowID == SDL_GetWindowID(g_video.window)) {
                     g_in.dragging_small = false;
                     if (g_in.touch_window == 0) g_in.touching = false;
+                    if (g_video.phone) {
+                        // Release now, not only after SDL has drained its queue:
+                        // Android can lose and regain focus in that same batch.
+                        g_touch.pad.clear();
+                        cancel_photo_input();
+                        g_in.down.clear();
+                        g_in.quick_touch.clear();
+                        forget_quick_presses();
+                        g_in.touching = false;
+                        g_in.touch_window = 0;
+                        refresh_input();
+                    }
                 }
                 focus_lost = true;
                 break;
@@ -3601,6 +3839,9 @@ void wait_frame() {
                     g_sound.queue_min == 1 << 30 ? 0.0 : g_sound.queue_min * 1e3 / kSoundHz,
                     g_sound.pacer.target() * 1e3 / kSoundHz, g_sound.starves, a.underruns, a.missing * 1e3 / kSoundHz,
                     a.refills, a.dropped, g_sound.device_events);
+            const auto summary = g_sound.diagnostic.take(now, audio_diagnostic_counters());
+            const auto detail = audio_telemetry::format(summary, g_sound.pacer.target());
+            NTR_LOG("[pacing] audio detail: %s\n", detail.data());
         }
         g_sound.starves = 0;
         g_sound.queue_min = 1 << 30;
@@ -4546,6 +4787,17 @@ void draw_button_play_in(SDL_Renderer* r, const SDL_FRect& dst) {
     for (const bool target : {false, true}) {
         if (!(target ? button_play_target(x, y) : button_play_marker(x, y))) continue;
         const float s = (target ? 4 : 5) * sy, cx = dst.x + (x + m) * sx, top = dst.y + (y - 26) * sy;
+        if (g_video.distinct_match_markers && !online_rules()) {
+            const auto mesh=match_markers::geometry({dst.x,dst.y,dst.w,dst.h},cx,top,sy,
+                target?match_markers::Role::PassTarget:match_markers::Role::Mover);
+            SDL_Vertex vertices[72]{};
+            for (int i=0;i<mesh.count;++i) for (int j=0;j<3;++j) {
+                const auto &t=mesh.triangles[i];
+                vertices[3*i+j]={{t.p[j].x,t.p[j].y},t.white?SDL_FColor{1,1,1,1}:SDL_FColor{.024f,.055f,.157f,1},{}};
+            }
+            if (mesh.count) SDL_RenderGeometry(r,nullptr,vertices,mesh.count*3,nullptr,0);
+            continue;
+        }
         const SDL_FColor yellow = target ? SDL_FColor{1, 1, 1, 1} : SDL_FColor{1.0f, 0.83f, 0.3f, 1.0f};
         const SDL_Vertex v[3] = {{{cx - s, top - s * 1.6f}, yellow, {}}, {{cx + s, top - s * 1.6f}, yellow, {}}, {{cx, top}, yellow, {}}};
         SDL_RenderGeometry(r, nullptr, v, 3, nullptr, 0);
@@ -6076,6 +6328,9 @@ struct OnlineUi {
     online::PendingMatchChallenge duel;
     std::string duel_to_id, duel_to_name;
     uint64_t duel_to_ms = 0;
+    std::string duel_card_challenge;          // exact invitation shown on the open card
+    std::string duel_auto_id;                 // bound automatic replies during queue backpressure
+    uint64_t duel_auto_ms = 0;
     bool duel_started = false;                // the match under way has been said
     VersusEnd duel_end;
     // What an action did, at the top centre.
@@ -6294,9 +6549,13 @@ bool online_blocked(const std::string& id) {
            std::find(g_onl.blocked_now.begin(), g_onl.blocked_now.end(), id) != g_onl.blocked_now.end();
 }
 
-void online_answer(const std::string& id, bool group, bool yes) {
+bool online_answer(const std::string& id, bool group, bool yes) {
+    if (id.empty()) return false;
     if (id == g_onl.duel.challenge_id) {
-        g_online.respond_match_challenge(id, yes);
+        if (!g_online.respond_match_challenge(id, yes)) {
+            online_toast(L("That did not work. Try again in a moment."), 2);
+            return false;  // leave the same invitation, card and original deadline intact
+        }
         g_onl.duel = {};
     } else if (group) {
         g_online.respond_party_invite(id, yes);
@@ -6308,6 +6567,7 @@ void online_answer(const std::string& id, bool group, bool yes) {
     }
     if (g_onl.ask_id == id) g_onl.ask_id.clear();
     g_onl.asks_shown[id] = 0;  // never at the top again
+    return true;
 }
 
 // --- A match between players (docs/online/VERSUS.md): challenge, answers, result -----------------
@@ -6331,22 +6591,32 @@ bool online_cannot_meet(const std::string& id) {
     });
 }
 
-void online_challenge(const std::string& id, const std::string& name) {
+bool online_challenge(const std::string& id, const std::string& name) {
     // They have asked already: this is a yes.
     if (g_onl.duel.from_character_id == id) return online_answer(std::string(g_onl.duel.challenge_id), false, true);
-    if (!versus_team_complete()) return online_toast(L("Your team needs eleven players to play a match"), 1);
-    if (!g_online.challenge_player(id)) return online_toast(L("That did not work. Try again in a moment."), 2);
+    if (!versus_team_complete()) {
+        online_toast(L("Your team needs eleven players to play a match"), 1);
+        return false;
+    }
+    if (!g_online.challenge_player(id)) {
+        online_toast(L("That did not work. Try again in a moment."), 2);
+        return false;
+    }
     g_onl.duel_to_id = id;
     g_onl.duel_to_name = name;
     g_onl.duel_to_ms = online::steady_clock_ms();
     online_toast(online_text1(L("Challenge sent to %s"), name), 0);
+    return true;
 }
 
 // The request at the top, opened with the friends' key: its two buttons for the keyboard and the pad.
 bool online_open_duel() {
     if (g_onl.duel.challenge_id.empty() || online_ui_captures()) return false;
     online_open_card(g_onl.duel.from_character_id, online::sanitize_chat_text(g_onl.duel.from_name, online::kMaxChatNameChars));
-    if (g_onl.card) g_onl.card_page = OnlineUi::CardPage::Duel;
+    if (g_onl.card) {
+        g_onl.card_page = OnlineUi::CardPage::Duel;
+        g_onl.duel_card_challenge = g_onl.duel.challenge_id;
+    }
     return g_onl.card;
 }
 
@@ -6385,22 +6655,36 @@ void online_duel_tick() {
     if (asked) {
         const std::string &id = asked->challenge_id, &from = asked->from_character_id;
         const uint64_t since = g_onl.asks_shown.try_emplace(id, now).first->second;
-        if (!g_online.player_match() || !versus_supported(asked->from_cartridge)) {
-            g_online.respond_match_challenge(id, false, "other_version");
-        } else if (!versus_team_complete()) {
-            g_online.respond_match_challenge(id, false, "team_incomplete");
-            online_toast(L("Your team needs eleven players to play a match"), 1);
-        } else if (online_blocked(from)) {
-            g_online.respond_match_challenge(id, false);
-        } else if (since != 0 && now - since >= kDuelMs) {
+        // The deadline never restarts when a local enqueue fails. Ignore a duplicate of an answered request.
+        if (since == 0 || now - since >= kDuelMs) {
             g_online.forget_match_challenge(id);
-        } else if (from == g_onl.duel_to_id) {  // each has challenged the other: one of the two says yes
-            if (g_online.local_character_id() > from) g_online.respond_match_challenge(id, true);
         } else {
-            g_onl.duel = *asked;
+            auto reply = [&](bool yes, std::optional<std::string> reason = std::nullopt) {
+                // Automatic refusal or crossed challenges may retry, but never on every frame.
+                if (g_onl.duel_auto_id == id && now - g_onl.duel_auto_ms < 500) return false;
+                g_onl.duel_auto_id = id;
+                g_onl.duel_auto_ms = now;
+                if (!g_online.respond_match_challenge(id, yes, std::move(reason))) return false;
+                g_onl.asks_shown[id] = 0;
+                return true;
+            };
+            if (!g_online.player_match() || !versus_supported(asked->from_cartridge)) {
+                reply(false, "other_version");
+            } else if (!versus_team_complete()) {
+                if (reply(false, "team_incomplete")) online_toast(L("Your team needs eleven players to play a match"), 1);
+            } else if (online_blocked(from)) {
+                reply(false);
+            } else if (from == g_onl.duel_to_id) {  // each has challenged the other: one of the two says yes
+                if (g_online.local_character_id() > from && !reply(true)) g_onl.duel = *asked;
+            } else {
+                g_onl.duel = *asked;
+            }
         }
+    } else {
+        g_onl.duel_auto_id.clear();
     }
-    if (g_onl.card && g_onl.card_page == Page::Duel && g_onl.duel.from_character_id != g_onl.card_id) online_close_card();
+    if (g_onl.card && g_onl.card_page == Page::Duel &&
+        (g_onl.duel.from_character_id != g_onl.card_id || g_onl.duel.challenge_id != g_onl.duel_card_challenge)) online_close_card();
     if (const auto refusal = g_online.take_challenge_refusal()) online_duel_refused(*refusal);
     if (!g_onl.duel_to_id.empty() && now - g_onl.duel_to_ms >= kDuelMs + 2000) online_duel_refused("no_answer");
     const auto& match = g_online.match_client();
@@ -6964,8 +7248,11 @@ void online_card_do(int action) {
     if (action == kCardBlock) return page(Page::Block);
     if (action == kCardRemove) return page(Page::Remove);
     if (action == kCardReport) return page(Page::Report);
-    if (action == kCardDuel) online_challenge(id, name);
-    if (action == kCardDuelYes || action == kCardDuelNo) online_answer(std::string(g_onl.duel.challenge_id), false, action == kCardDuelYes);
+    if (action == kCardDuel && !online_challenge(id, name)) return;
+    if (action == kCardDuelYes || action == kCardDuelNo) {
+        if (g_onl.duel.challenge_id != g_onl.duel_card_challenge || g_onl.duel.from_character_id != id) return online_close_card();
+        if (!online_answer(std::string(g_onl.duel_card_challenge), false, action == kCardDuelYes)) return;
+    }
     if (action == kCardMessage) {
         if (g_onl.chat_kind != online::ChatKind::Private || g_onl.private_id != id) ui::online_chat_forget();
         g_onl.private_id = id;
@@ -8030,7 +8317,8 @@ void draw_imgui_overlays() {
     const bool draw_replay = g_replay.active || now < g_replay.offer_until;
     // Playing with the buttons: the hints of the screen shown now and the player they move.
     std::vector<std::pair<std::string, std::string>> hints;
-    std::vector<std::array<float, 4>> markers;  // x, y, scale, 1 for the teammate a pass goes to, in the renderer's logical pixels, each copy of the screen
+    struct PlayerMarkerDraw { float x,y,scale; bool target; SDL_FRect clip; };
+    std::vector<PlayerMarkerDraw> markers; // renderer logical pixels for each copy of the screen
     if (button_play_on() && !g_replay.active && !page && !choosing) {
         ButtonHint list[4];
         // Our dialogue box shows its own key, where they would be.
@@ -8045,7 +8333,7 @@ void draw_imgui_overlays() {
                 if (!screen_rect(1, r, twice)) continue;
                 const int m = std::max(0, g_video.margin[1]);
                 const float sx = r.w / float(kScreenWidth + 2 * m), sy = r.h / float(kScreenHeight);
-                markers.push_back({r.x + (tx + m) * sx, r.y + ty * sy, sy, target ? 1.0f : 0.0f});
+                markers.push_back({r.x + (tx + m) * sx, r.y + ty * sy, sy, target, r});
             }
         }
     }
@@ -8106,7 +8394,11 @@ void draw_imgui_overlays() {
     ensure_ui();
     ui::begin_overlay_frame(g_video.renderer);
     for (const ControlDraw& d : pictures) ui::control_picture(g_app.config, *d.mark, d.at, d.clip);
-    for (const auto& mk : markers) ui::player_marker(mk[0], mk[1], mk[2], mk[3] != 0);
+    for (const auto& mk : markers) {
+        if (g_video.distinct_match_markers && !online_rules())
+            ui::distinct_player_marker(mk.x,mk.y,mk.scale,mk.target,mk.clip);
+        else ui::player_marker(mk.x,mk.y,mk.scale,mk.target);
+    }
     for (const auto& c : cursors) ui::command_cursor(c[0], c[1], c[2], c[3], c[4]);
     if (draw_hints) ui::button_hints(g_app.config, hints, hints_area.x, hints_area.y, hints_area.w, hints_area.h);
     if (draw_mods) {  // first: the game's own notices go over them
@@ -8194,7 +8486,8 @@ void draw_imgui_overlays() {
             const float shown = float(std::clamp(std::min(5.0 - left, left) / kSlideS, 0.0, 1.0));
             const std::string key = bound_name(kBindGoalReplay);
             char text[200];
-            std::snprintf(text, sizeof text, L("Press %s to watch it again"), key.empty() ? "G" : key.c_str());
+            if (g_video.phone) std::snprintf(text, sizeof text, "%s", L("Tap to watch it again"));
+            else std::snprintf(text, sizeof text, L("Press %s to watch it again"), key.empty() ? "G" : key.c_str());
             ui::replay_notice(L("GOAL!"), text, shown);
         }
     }
@@ -8351,6 +8644,19 @@ void read_layout_settings() {
     g_touch.opacity = cfg.get_int("touch", "opacity", 10, 100) / 100.0f;
     g_touch.size = cfg.get_int("touch", "size", 50, 200) / 100.0f;
     g_touch.autohide.set_delay(cfg.get_int("touch", "autohide", 0, 60));
+    static const char *haptic_trials = std::getenv("NTR_TRIALS");
+    g_touch.haptic = haptic_trials && *haptic_trials == '1' && cfg.get_bool("touch", "haptic");
+    const bool left_handed = haptic_trials && *haptic_trials == '1' && cfg.get_bool("touch", "left_handed");
+    if (g_touch.left_handed != left_handed) {
+        // Release only touch input before moving its targets; a connected
+        // physical controller and its bindings are not changed.
+        g_touch.pad.clear();
+        g_in.quick_touch.clear();
+        g_in.touching = false;
+        g_in.touch_window = 0;
+        g_touch.autohide.touched(touch_now());
+    }
+    g_touch.left_handed = left_handed;
     g_video.column_right = same_text(cfg.get("video", "wide_side"), "right");
     g_video.swap = cfg.get_bool("video", "swap_screens");
     g_video.widescreen = !is_widescreen                        ? 0
@@ -8393,6 +8699,8 @@ void read_accessibility_settings() {
         logged = state;
     }
     g_a11y.configure(filter, strength / 100.0f, flashes);
+    static const char *marker_trials=std::getenv("NTR_TRIALS");
+    g_video.distinct_match_markers=marker_trials && *marker_trials=='1' && cfg.get_bool("accessibility","match_markers");
     g_in.hold_toggles = cfg.get_bool("accessibility", "hold_toggles");
     ui::set_accessibility(cfg.get_int("accessibility", "ui_scale", 75, 200) / 100.0f,
                           cfg.get_bool("accessibility", "high_contrast"));
@@ -8648,6 +8956,9 @@ void apply_vsync() {
     g_video.cadence_sync = plan.cadence_sync;
     g_video.sync_interval = plan.interval;
     g_clock.pacer.configure(plan.period_ns, plan.locked, div, plan.cadence_sync, plan.refresh_ns);
+#ifdef __ANDROID__
+    g_clock.pacer.set_mobile_recovery(true);
+#endif
     restart_pacing();
 }
 
@@ -9122,6 +9433,10 @@ public:
 // went to the menu meanwhile).
 void forget_held_keys() {
     g_in.down.clear();
+    g_touch.pad.clear();
+    g_in.quick_touch.clear();
+    g_in.touching = false;
+    g_in.touch_window = 0;
     forget_quick_presses();
     refresh_input();
     lose_page_mouse();
@@ -9233,6 +9548,69 @@ bool open_menu(bool over_pause = false) {
     int menu_frames = 0;  // for NTR_MENU_SHOT
     bool savestate_chosen = false;
     bool open = true;
+    touch::MenuGesture phone_menu_gesture;
+    touch::MenuPointer<std::pair<SDL_TouchID,SDL_FingerID>> phone_menu_pointer;
+    const auto window = SDL_GetWindowID(g_video.window);
+    auto pointer = [&](float px,float py) {
+        SDL_Event e{};
+        e.type=SDL_EVENT_MOUSE_MOTION; e.motion.windowID=window; e.motion.which=SDL_TOUCH_MOUSEID;
+        e.motion.x=px; e.motion.y=py; ui::process_event(e);
+    };
+    auto click = [&](bool press,float px,float py) {
+        pointer(px,py);
+        SDL_Event e{};
+        e.type=press ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+        e.button.windowID=window; e.button.which=SDL_TOUCH_MOUSEID; e.button.button=SDL_BUTTON_LEFT;
+        e.button.down=press; e.button.clicks=1; e.button.x=px; e.button.y=py;
+        ui::process_event(e);
+    };
+    auto cancel_phone_menu = [&] {
+        if (phone_menu_pointer.finish()) click(false,-1000.0f,-1000.0f);
+    };
+    auto phone_menu_event = [&](const SDL_Event &ev) {
+        if (!g_video.phone) return false;
+        // Suppress SDL's mouse synthesized from the same finger only in this menu.
+        if (ev.type == SDL_EVENT_MOUSE_MOTION && ev.motion.which == SDL_TOUCH_MOUSEID) return true;
+        if ((ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_MOUSE_BUTTON_UP) && ev.button.which == SDL_TOUCH_MOUSEID) return true;
+        if (ev.type != SDL_EVENT_FINGER_DOWN && ev.type != SDL_EVENT_FINGER_MOTION &&
+            ev.type != SDL_EVENT_FINGER_UP && ev.type != SDL_EVENT_FINGER_CANCELED) return false;
+        const auto id = std::pair{ev.tfinger.touchID,ev.tfinger.fingerID};
+        const bool down = ev.type == SDL_EVENT_FINGER_DOWN, motion = ev.type == SDL_EVENT_FINGER_MOTION;
+        const bool cancelled = ev.type == SDL_EVENT_FINGER_CANCELED;
+        if (!phone_menu_pointer.accept(id, down, !g_app.background && g_in.focus.primary)) return true;
+        int w=0,h=0;
+        SDL_GetWindowSize(g_video.window,&w,&h);
+        const float x=ev.tfinger.x*w, y=ev.tfinger.y*h;
+        if (down) {
+            phone_menu_gesture.begin(x,y); pointer(x,y);
+        } else if (motion) {
+            const auto prior=phone_menu_gesture.kind;
+            const float short_side=float(std::min(w,h));
+            const auto kind=phone_menu_gesture.move(x,y,std::max(7.0f,short_side*.017f));
+            if (kind==touch::Gesture::Horizontal) {
+                if (prior==touch::Gesture::Tap) {
+                    click(true,phone_menu_gesture.start_x,phone_menu_gesture.start_y);
+                    phone_menu_pointer.press();
+                }
+                pointer(x,y);
+            } else if (kind==touch::Gesture::Vertical) {
+                pointer(x,y);
+                SDL_Event e{};
+                e.type=SDL_EVENT_MOUSE_WHEEL; e.wheel.windowID=window; e.wheel.which=SDL_TOUCH_MOUSEID;
+                e.wheel.y=phone_menu_gesture.scroll(y,short_side*.09f);
+                e.wheel.direction=SDL_MOUSEWHEEL_NORMAL; e.wheel.mouse_x=x; e.wheel.mouse_y=y;
+                ui::process_event(e);
+            }
+        } else {
+            const bool release = phone_menu_pointer.finish();
+            if (!cancelled && phone_menu_gesture.kind==touch::Gesture::Tap) {
+                click(true,x,y); click(false,x,y);
+            } else if (release) {
+                click(false,cancelled?-1000.0f:x,cancelled?-1000.0f:y);
+            }
+        }
+        return true;
+    };
     while (open) {
         if (diag_termination_requested()) quit("terminated by signal");
         g_auto.menu_frame++;
@@ -9251,6 +9629,9 @@ bool open_menu(bool over_pause = false) {
             if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED) gamepad_hotplug(ev);
             track_focus(ev);
             track_audio_device(ev);
+            if (g_video.phone && ((ev.type == SDL_EVENT_WINDOW_FOCUS_LOST || ev.type == SDL_EVENT_WINDOW_RESIZED ||
+                                   ev.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED || ev.type == SDL_EVENT_WINDOW_SAFE_AREA_CHANGED) &&
+                                  ev.window.windowID == window)) cancel_phone_menu();
             if (ev.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED &&
                 (!g_video.window || ev.window.windowID == SDL_GetWindowID(g_video.window))) {
                 display_changed();
@@ -9262,6 +9643,7 @@ bool open_menu(bool over_pause = false) {
                                   ev.type == SDL_EVENT_GAMEPAD_AXIS_MOTION;
             if (ev.type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
                 // The game runs again for the suspend state (handle_events stops reading).
+                cancel_phone_menu();
                 enter_background();
                 savestate_chosen = true;
                 open = false;
@@ -9271,7 +9653,7 @@ bool open_menu(bool over_pause = false) {
                 ui::capture_event(ev);  // the menu is waiting for a new binding
             } else if (event_is(ev, kBindMenu) || is_back_button(ev)) {
                 if (!ui::close_list()) open = false;
-            } else if (!is_second_window_ui_event(ev)) {
+            } else if (!is_second_window_ui_event(ev) && !phone_menu_event(ev)) {
                 ui::process_event(ev);
             }
         }
@@ -9335,6 +9717,7 @@ bool open_menu(bool over_pause = false) {
         }
         idle_wait();
     }
+    cancel_phone_menu();
     g_in.in_menu = false;
     // The slowdown question was on screen and the menu closed without an answer: kept.
     if (opts.lower_3d.to && g_app.slow_from) slow_offer_answered(false);
@@ -9545,7 +9928,7 @@ void photo_camera_tick() {
     const uint64_t now = SDL_GetTicksNS();
     const float dt = g_photo.last_tick ? std::min(0.1f, float(now - g_photo.last_tick) / 1e9f) : 0.0f;
     g_photo.last_tick = now;
-    if (dt <= 0) return;
+    if (dt <= 0 || (g_video.phone && !g_in.focus.primary)) return;
     float yaw = 0, pitch = 0, roll = 0, dolly = 0, px = 0, py = 0, zoom = 0;
     const bool* keys = SDL_GetKeyboardState(nullptr);
     if (keys && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput)) {
@@ -9624,10 +10007,25 @@ void run_photo() {
             ui::track_input_device(ev);
             if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED) gamepad_hotplug(ev);
             track_focus(ev);
-            if (ev.type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
+            track_audio_device(ev);
+            if (g_video.phone && ev.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+                cancel_photo_input();
+                save = false;
+            }
+            if (ev.type == SDL_EVENT_TERMINATING) quit("Android activity terminated");
+            if (ev.type == SDL_EVENT_WILL_ENTER_BACKGROUND || (g_replay.active && ev.type == SDL_EVENT_DID_ENTER_BACKGROUND)) {
+                const bool replaying = g_replay.active;
+                save = false;
                 enter_background();
+                // A normal photo leaves for the suspend slot, as before. A
+                // photo of a replay remains held until the activity returns.
+                if (replaying) continue;
                 open = false;
                 break;
+            }
+            if (g_video.phone && !g_in.focus.primary) {
+                if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST) ui::process_event(ev);
+                continue;
             }
             if (!is_second_window_ui_event(ev)) ui::process_event(ev);
             if (event_is(ev, kBindPhoto) || is_back_button(ev) ||
@@ -9964,12 +10362,40 @@ void goal_watch() {
 // Inputs while replaying: the replay's own controls; the game gets the inputs of then. True when
 // the event was an input (consumed).
 bool replay_event(const SDL_Event& ev) {
+    const bool finger = ev.type == SDL_EVENT_FINGER_DOWN || ev.type == SDL_EVENT_FINGER_MOTION ||
+                        ev.type == SDL_EVENT_FINGER_UP || ev.type == SDL_EVENT_FINGER_CANCELED;
+    if (g_video.phone && finger) {
+        if (!g_in.focus.primary || g_app.background) return true;
+        if (ev.type == SDL_EVENT_FINGER_DOWN) {
+            int w, h;
+            logical_size(w,h);
+            const float x = ev.tfinger.x * w, y = ev.tfinger.y * h;
+            for (const auto &b : touch::replay_buttons(phone_layout_now())) {
+                if (!b.rect.contains(x,y)) continue;
+                switch (b.action) {
+                    case touch::ReplayAction::Exit: replay_end(); break;
+                    case touch::ReplayAction::Pause: g_replay.paused = !g_replay.paused; break;
+                    case touch::ReplayAction::Slower: g_replay.speed = g_replay.speed > .5f ? .5f : .25f; break;
+                    case touch::ReplayAction::Faster: g_replay.speed = g_replay.speed < .5f ? .5f : 1.0f; break;
+                    case touch::ReplayAction::Camera:
+                        g_replay.free_cam = !g_replay.free_cam;
+                        photo_reset_view(); g_photo.last_tick = 0;
+                        if (!g_replay.free_cam) apply_video_settings();
+                        break;
+                }
+                break;
+            }
+        }
+        // Never leak touches to the underlying game while replaying.
+        return true;
+    }
     const bool key = ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_KEY_UP;
     const bool pad = ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || ev.type == SDL_EVENT_GAMEPAD_BUTTON_UP ||
                      ev.type == SDL_EVENT_GAMEPAD_AXIS_MOTION;
     const bool mouse = ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_MOUSE_BUTTON_UP ||
                        ev.type == SDL_EVENT_MOUSE_MOTION || ev.type == SDL_EVENT_MOUSE_WHEEL;
     if (!key && !pad && !mouse) return false;
+    if (g_video.phone && (!g_in.focus.primary || g_app.background)) return true;
     if (event_is(ev, kBindGoalReplay) || event_is(ev, kBindMenu) || is_back_button(ev) ||
         (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && ev.gbutton.button == SDL_GAMEPAD_BUTTON_EAST)) {
         replay_end();
@@ -10010,7 +10436,8 @@ std::string replay_notice_text() {
     std::string text = std::string(L("Speed")) + " " + speed;
     if (g_replay.paused) text += std::string(" · ") + L("Paused");
     text += "\n";
-    text += L("Space: pause · Up / Down or + / -: speed · C: free camera · Esc: back to the match");
+    text += g_video.phone ? L("Touch - / +: speed · II: pause · CAM: free camera · X: back to the match")
+                          : L("Space: pause · Up / Down or + / -: speed · C: free camera · Esc: back to the match");
     return text;
 }
 
@@ -10021,6 +10448,8 @@ void replay_after_present() {
     const float speed = std::clamp(g_replay.speed, 0.25f, 1.0f);
     const int repeats = int(std::lround(1.0f / speed)) - 1;
     for (int i = 0; i < repeats || g_replay.paused; i++) {
+        const bool was_paused = g_replay.paused, was_camera = g_replay.free_cam;
+        const float was_speed = g_replay.speed;
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_EVENT_QUIT) quit("closed the window");
@@ -10029,6 +10458,16 @@ void replay_after_present() {
                 quit("closed the window");
             ui::track_input_device(ev);
             if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED) gamepad_hotplug(ev);
+            track_focus(ev);
+            track_audio_device(ev);
+            if (ev.type == SDL_EVENT_TERMINATING) quit("Android activity terminated");
+            if (ev.type == SDL_EVENT_WILL_ENTER_BACKGROUND || ev.type == SDL_EVENT_DID_ENTER_BACKGROUND) {
+                enter_background();
+                continue;
+            }
+            if (ev.type == SDL_EVENT_DID_ENTER_FOREGROUND) { enter_foreground(); continue; }
+            if (g_video.phone && ev.type == SDL_EVENT_WINDOW_FOCUS_LOST) cancel_photo_input();
+            if (g_video.phone && !g_in.focus.primary) continue;
             replay_event(ev);
         }
         diag_frame(g_clock.frame);
@@ -10037,6 +10476,14 @@ void replay_after_present() {
             photo_camera_tick();
             photo_refresh_preview();
             photo_draw_view();
+            draw_imgui_overlays();
+            SDL_RenderPresent(g_video.renderer);
+        } else if (was_paused != g_replay.paused || was_speed != g_replay.speed || was_camera != g_replay.free_cam) {
+            // Refresh the held picture and its controls after a touch/key
+            // while paused, rather than leaving stale "speed" or pause state.
+            SDL_SetRenderDrawColor(g_video.renderer, 0, 0, 0, 255);
+            SDL_RenderClear(g_video.renderer);
+            draw_layout(0, 0, 1, true);
             draw_imgui_overlays();
             SDL_RenderPresent(g_video.renderer);
         }
@@ -11195,7 +11642,9 @@ void present_pictures(int top_scale, int top_margin, int bottom_scale, int botto
             next = clock.still();
             break;
         }
-        SDL_SetRenderDrawColor(g_video.renderer, 0, 0, 0, 255);
+        // The navy reserved phone area never touches the game's two textures.
+        if (touch_controls_shown()) SDL_SetRenderDrawColor(g_video.renderer, 5, 12, 27, 255);
+        else SDL_SetRenderDrawColor(g_video.renderer, 0, 0, 0, 255);
         SDL_RenderClear(g_video.renderer);
         draw_layout(0, 0, 1, true);
         draw_imgui_overlays();
@@ -11280,7 +11729,11 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
         discord_frame(g_clock.frame);
         sky_set(sky_asked());
         sky_frame();
-        log_sky();
+        // Catch-up/capped frames are rendered at native scale and not shown.
+        // Logging their scale here writes a pair of lines every time the frame
+        // skipper alternates x1/full resolution, which costs I/O on phones.
+        // Continue advancing the sky on every game frame.
+        if (!light) log_sky();
     } else {
         button_play_replay(g_replay.now.act);
         sky_frame(true);
@@ -11372,7 +11825,8 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     match_tick();
     small_screen_tick(native3d::on_card(top) ? nullptr : top,
                       size_t(kScreenWidth + 2 * top_margin) * top_scale * kScreenHeight * top_scale);
-    SDL_SetRenderDrawColor(g_video.renderer, 0, 0, 0, 255);
+    if (touch_controls_shown() && !g_replay.free_cam) SDL_SetRenderDrawColor(g_video.renderer, 5, 12, 27, 255);
+    else SDL_SetRenderDrawColor(g_video.renderer, 0, 0, 0, 255);
     SDL_RenderClear(g_video.renderer);
     prepare_remote_players();
     if (g_replay.active && g_replay.free_cam) {  // the replay seen through the free camera
@@ -11418,14 +11872,22 @@ void host_audio_push(const int16_t* frames, size_t count) {
         std::fwrite(frames, 4, count, g_sound.wav);
         g_sound.wav_frames += uint32_t(count);
     }
-    if (!g_sound.stream || g_in.rewinding || g_app.background || count == 0) return;
-    if (g_replay.active && (g_replay.speed < 1 || g_replay.free_cam)) return;  // slow motion: silent
+    if (!g_sound.stream || g_in.rewinding || g_app.background || count == 0) {
+        if (g_app.pacing_log && (g_in.rewinding || g_app.background)) g_sound.diagnostic.break_interval();
+        return;
+    }
+    if (g_replay.active && (g_replay.speed < 1 || g_replay.free_cam)) {
+        if (g_app.pacing_log) g_sound.diagnostic.break_interval();
+        return; // slow motion: silent
+    }
+    refit_audio_device();
     // Grow reusable audio buffers outside the stream lock so the locked path never allocates.
     if (g_sound.fade_buf.size() < count * 2) g_sound.fade_buf.resize(count * 2);
     if (g_sound.silence_buf.empty()) g_sound.silence_buf.assign(4096 * 2, 0);
     const bool silent_frame = is_silent_frames(frames, int(count));
     SDL_LockAudioStream(g_sound.stream);  // the audio thread's callback reads the history
-    const int queued = SDL_GetAudioStreamQueued(g_sound.stream) / 4;
+    const int queued_bytes = SDL_GetAudioStreamQueued(g_sound.stream);
+    const int queued = queued_bytes / 4;
     const int missing = g_sound.missing.exchange(0);
     const bool was_gap = std::exchange(g_sound.gap, false);
     const int effective_missing = was_gap ? 0 : missing;
@@ -11433,8 +11895,14 @@ void host_audio_push(const int16_t* frames, size_t count) {
     // A late frame is caught up by the frames after it, which run at once: their sound refills
     // the queue, so no silence is queued for it (AudioPacer::next).
     const int behind = g_app.throttle ? g_clock.pacer.frames_behind(SDL_GetTicksNS()) : 0;
+    const bool free_run = runs_free();
+    if (g_app.pacing_log) {
+        if (g_sound.device_resumed && !was_gap && !free_run && queued_bytes >= 0)
+            g_sound.diagnostic.observe(SDL_GetTicksNS(), queued, int(count));
+        else g_sound.diagnostic.break_interval();
+    }
     const uint32_t prev_underruns = g_sound.pacer.stats().underruns;
-    const AudioPacer::Decision d = g_sound.pacer.next(queued, int(count), runs_free(), effective_missing,
+    const AudioPacer::Decision d = g_sound.pacer.next(queued, int(count), free_run, effective_missing,
                                                       behind * int(count), silent_frame);
     if (g_sound.pacer.stats().underruns > prev_underruns) g_sound.starves++;
     SDL_SetAudioStreamFrequencyRatio(g_sound.stream, float(d.ratio));

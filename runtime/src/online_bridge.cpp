@@ -5317,12 +5317,15 @@ bool OnlineBridge::send_match_challenge(std::string target_character_id) {
 }
 
 bool OnlineBridge::send_match_challenge_respond(std::string challenge_id, bool accept, std::optional<std::string> reason) {
-    if (!impl_ || !is_active()) return false;
+    // A disconnected/authenticating bridge can be active without a live queue consumer.
+    // Only a locally admitted reply consumes the invitation; this is not a server ACK.
+    if (!impl_ || state() != OnlineState::Connected) return false;
     if (challenge_id.empty() || !is_valid_utf8(challenge_id)) return false;
+    if (!send(ClientMatchChallengeRespond{challenge_id, accept, std::move(reason)})) return false;
     if (impl_->match_client) {
         impl_->match_client->dismiss_challenge(challenge_id);
     }
-    return send(ClientMatchChallengeRespond{std::move(challenge_id), accept, std::move(reason)});
+    return true;
 }
 
 bool OnlineBridge::send_match_frame(uint32_t tick,

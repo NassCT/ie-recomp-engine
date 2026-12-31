@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">IE Recomp</string>
+    <string name="app_name">Inazuma Eleven Recomp</string>
     <string name="launcher_subtitle">ゲームライブラリ</string>
     <string name="import_module">ゲームモジュールをインポート（.iemod / .zip）</string>
     <string name="import_module_cd">端末のストレージからゲームモジュールをインポート</string>
@@ -89,9 +89,16 @@
     <!-- A game prepared on the phone itself, in the notifications. -->
     <string name="prepare_channel">ゲームの準備</string>
     <string name="prepare_working">ゲームを準備しています。その間もスマホを使えます。</string>
+    <string name="prepare_phase_read">カートリッジの読み込みと確認</string>
+    <string name="prepare_phase_translate">ゲームコードの変換</string>
+    <string name="prepare_phase_compile">コードのコンパイル</string>
+    <string name="prepare_phase_compile_units">コンパイル：%1$d/%2$dユニット完了</string>
+    <string name="prepare_phase_compile_retry_units">再コンパイル：%1$d/%2$dユニット完了</string>
+    <string name="prepare_phase_link">モジュールのリンク</string>
+    <string name="prepare_phase_finish">インストール用モジュールの確認</string>
     <string name="prepare_stop">中止</string>
-    <string name="prepare_ready">%1$d分でゲームの準備ができました。IE Recompを開いて遊びましょう。</string>
     <string name="prepare_unknown_cartridge">このファイルはIE Recompが対応しているカートリッジではないか、改変されています。</string>
+    <string name="prepare_local_file_required">このスマートフォンのダウンロードフォルダーにカートリッジのファイルを保存してから、ローカルファイルを選んでください。</string>
     <string name="prepare_no_room">空き容量が足りません。%1$s MBを空けてから、もう一度お試しください。途中までの作業は残ります。</string>
     <string name="prepare_failed">ゲームを準備できませんでした。もう一度お試しください。途中までの作業は残ります。</string>
     <string name="prepare_wrong_kit">この準備キットは、お使いのアプリのバージョン用ではありません。対応するキットをインポートしてください。</string>
@@ -99,4 +106,24 @@
     <string name="prepare_started">準備を開始しました。通知で進み具合を確認できます。アプリを閉じても続きます。</string>
     <string name="kit_installed">準備キットをインストールしました。次にカートリッジ（.nds）をインポートしてください。</string>
     <string name="prepare_busy">別のゲームを準備中です。終わってから、このゲームをもう一度インポートしてください。</string>
+    <!-- On-device preparation card. -->
+    <string name="prepare_phone_title">このスマートフォンで準備</string>
+    <string name="prepare_kit_hint">このバージョンに対応する準備キットをインストールしてください。その後はパソコン不要です。</string>
+    <string name="prepare_cartridge_hint">自分のニンテンドーDSカートリッジのファイル（.nds）を選んでください。ゲームはこの端末内に保存されます。</string>
+    <string name="prepare_import_kit">準備キットをインストール（.iekit）</string>
+    <string name="prepare_choose_cartridge">カートリッジを選ぶ（.nds）</string>
+    <string name="prepare_resume">準備を再開</string>
+    <string name="prepare_interrupted">準備が中断されました。同じカートリッジを選ぶと再開できます。完了した作業は保持されます。</string>
+    <string name="prepare_wrong_file">指定された準備キットまたはカートリッジのファイルではありません。</string>
+    <string name="no_modules_phone">ライブラリにゲームがありません。</string>
+    <string name="empty_guide_phone">上からカートリッジを準備するか、QRコードでパソコンからゲームを受け取ってください。</string>
+    <string name="prepare_complete">%1$d分で準備が完了しました。ゲームをインストールできます。</string>
+
+    <string name="prepare_download_hint">カートリッジを選択してください。必要なキットは自動でダウンロードされ、インストールされます。</string>
+    <string name="prepare_downloading">キットをダウンロード中…</string>
+    <string name="prepare_download_progress">キットのダウンロード：%1$d%%</string>
+    <string name="prepare_download_failed">キットをダウンロードまたは検証できませんでした。再試行するか、対応するキットを読み込んでください。</string>
+    <string name="verify_cartridge">カートリッジを確認しています…</string>
+    <string name="choose_3ds_cartridge">このゲームの準備に使用した元の3DSカートリッジを選択してください。</string>
+    <string name="err_3ds_cartridge">カートリッジが違うか読み取れません。元のファイルをダウンロードに保存して選び直してください。</string>
 </resources>

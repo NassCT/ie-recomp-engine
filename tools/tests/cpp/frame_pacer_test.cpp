@@ -44,6 +44,7 @@ struct Run {
     double reported_hz = 60;  // what it reports (0: not locked, the DS clock)
     int interval = 1;         // refreshes per presented frame when locked or cadence-synced
     int hw_interval = 0;      // hardware swap interval (0: same as interval; 1: SDL_GPU single-refresh vsync)
+    bool mobile_recovery = false;
     bool cadence_sync = false;// true: hw_vsync = 1 + pre_present_sleep_ns() software cadence (R-28)
     int present_div = 1;      // emulated frames per presented frame (1 = 60 fps, 2 = 30 fps)
     Present present = Present::Fifo;
@@ -86,6 +87,7 @@ Result simulate(const Run& run) {
     const uint64_t refresh_ns = run.reported_hz > 0 ? uint64_t(std::llround(1e9 / run.reported_hz)) : 0;
     FramePacer pacer;
     pacer.configure(period_ns, locked, run.present_div, run.cadence_sync, refresh_ns);
+    pacer.set_mobile_recovery(run.mobile_recovery);
     const double phase = 0.37 * refresh;  // the refreshes' times: phase + k * refresh
     auto first_refresh_from = [&](double t) { return std::ceil((t - phase) / refresh); };
 
@@ -349,6 +351,33 @@ int main() {
         report("DS clock, shown frames of 80 ms, others 5", r);
         expect(r.fps > 1000.0 / 82, "far too heavy: faster than showing every frame");
         expect(r.most_skipped_in_row <= FramePacer::kMaxSkips, "far too heavy: at most 3 frames in a row unseen");
+    }
+    // A mobile device may have sustained, very expensive shown frames. Keep
+    // a bounded backlog to prioritize the simulation and its audio; even an
+    // overload above four periods must not turn every frame into a full draw.
+    for (bool locked : {false, true}) {
+        Run run;
+        run.reported_hz = locked ? 60 : 0;
+        run.present = locked ? Present::Fifo : Present::Mailbox;
+        run.work_min_ms = 80; run.work_max_ms = 106; run.light_ms = 5; run.seconds = 60;
+        const Result before = simulate(run);
+        run.mobile_recovery = true;
+        const Result after = simulate(run);
+        report(locked ? "mobile severe sustained, locked baseline" : "mobile severe sustained, unlocked baseline", before);
+        report(locked ? "mobile severe sustained, locked recovery" : "mobile severe sustained, unlocked recovery", after);
+        expect(after.fps > before.fps * 1.15, "mobile: more game/audio frames during a sustained overload");
+        expect(after.most_skipped_in_row <= FramePacer::kMaxSkips, "mobile: bounded recovery, no indefinite hidden frames");
+        expect(after.fps <= 60.5, "mobile: no runaway");
+    }
+    {
+        Run run;
+        run.reported_hz = 0; run.present = Present::Mailbox; run.mobile_recovery = true;
+        run.work_min_ms = 3; run.work_max_ms = 5; run.hitch_every = 120; run.hitch_ms = 100;
+        run.light_ms = 4; run.seconds = 60;
+        const Result r = simulate(run);
+        report("mobile light work with occasional 100 ms hitch", r);
+        expect(r.skipped == 0, "mobile: occasional long hitch does not trigger sustained recovery");
+        expect(r.fps >= 57, "mobile: normal pacing retained");
     }
     // Light work with a 30 ms frame now and then is not overload: nothing more is skipped.
     {

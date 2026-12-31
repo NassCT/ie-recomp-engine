@@ -19,6 +19,7 @@ import java.util.Map;
 public final class ModuleManifest {
     public static final int FORMAT_VERSION = 1;
     public static final int ABI_VERSION = 1;
+    public static final int ABI_VERSION_3DS = 3;
     public static final String HOST_APP_ID = "io.github.nassct.ierecomp";
     public static final int MAX_MANIFEST_BYTES = 256 * 1024;
 
@@ -42,6 +43,8 @@ public final class ModuleManifest {
     public final String achievements;
     public final String signerFingerprint;
     public final String signature;
+    public final String engine;
+    public final String cartridgeSha256;
 
     public ModuleManifest(
             int formatVersion,
@@ -64,6 +67,16 @@ public final class ModuleManifest {
             String achievements,
             String signerFingerprint,
             String signature) {
+        this(formatVersion, abiVersion, hostOnly, engineVersion, sdlVersion, abi, moduleId, gameId,
+                gameCode, region, languages, title, subtitle, library, librarySha256, pak, pakSha256,
+                achievements, signerFingerprint, signature, "ds", "");
+    }
+
+    private ModuleManifest(int formatVersion, int abiVersion, boolean hostOnly, String engineVersion,
+            String sdlVersion, String abi, String moduleId, String gameId, String gameCode,
+            String region, List<String> languages, String title, String subtitle, String library,
+            String librarySha256, String pak, String pakSha256, String achievements,
+            String signerFingerprint, String signature, String engine, String cartridgeSha256) {
         this.formatVersion = formatVersion;
         this.abiVersion = abiVersion;
         this.hostOnly = hostOnly;
@@ -84,6 +97,13 @@ public final class ModuleManifest {
         this.achievements = nonNull(achievements);
         this.signerFingerprint = nonNull(signerFingerprint).toLowerCase(Locale.ROOT);
         this.signature = nonNull(signature);
+        this.engine = engine == null || engine.isEmpty() ? "ds" : engine;
+        this.cartridgeSha256 = nonNull(cartridgeSha256).toLowerCase(Locale.ROOT);
+    }
+
+    public boolean is3ds() { return "3ds".equals(engine); }
+    public static boolean is3dsGameCode(String code) {
+        return code != null && code.matches("AX[GBS][PZ]");
     }
 
     /** Always displays region AND languages together for the game library picker. */
@@ -161,12 +181,27 @@ public final class ModuleManifest {
      * Throws {@link IllegalArgumentException} with a clear player-facing message on mismatch.
      */
     public void validate(String expectedEngineVersion, String expectedCpuAbi) {
+        validate(expectedEngineVersion, expectedCpuAbi, "");
+    }
+
+    /** The optional 3DS host has a separate engine version and its own native ABI.
+     * An older/DS-only app refuses those modules rather than loading them as DS code.
+     */
+    public void validate(String expectedEngineVersion, String expectedCpuAbi, String expected3dsVersion) {
+        if (!"ds".equals(engine) && !is3ds()) {
+            throw new IllegalArgumentException("Unknown module engine: " + engine);
+        }
+        if (is3ds() && (expected3dsVersion == null || expected3dsVersion.isEmpty())) {
+            throw new IllegalArgumentException("This host has no 3DS engine");
+        }
+        if (is3ds()) expectedEngineVersion = expected3dsVersion;
+        int expectedAbiVersion = is3ds() ? ABI_VERSION_3DS : ABI_VERSION;
         if (formatVersion != FORMAT_VERSION) {
             throw new IllegalArgumentException("Unsupported module format_version: " + formatVersion);
         }
-        if (abiVersion != ABI_VERSION) {
+        if (abiVersion != expectedAbiVersion) {
             throw new IllegalArgumentException(
-                    "Incompatible module ABI version " + abiVersion + " (host expects " + ABI_VERSION + ")");
+                    "Incompatible module ABI version " + abiVersion + " (host expects " + expectedAbiVersion + ")");
         }
         if (!hostOnly) {
             throw new IllegalArgumentException("Module must declare host_only=true (decision 0010)");
@@ -208,6 +243,25 @@ public final class ModuleManifest {
         }
         if (!isValidSha256Hex(librarySha256)) {
             throw new IllegalArgumentException("module.json: invalid library_sha256");
+        }
+        if (is3ds()) {
+            // The game module carries code only. The player supplies the same cartridge
+            // on the phone; raw 3DS images are not embedded in module bundles.
+            String expectedId = gameCode.startsWith("AXG") ? "ie3ogre"
+                    : gameCode.startsWith("AXB") ? "ie3bomb" : "ie3spark";
+            if (gameCode.endsWith("Z")) expectedId += "-esit";
+            if (!"ie3_eur".equals(gameId) || !is3dsGameCode(gameCode)
+                    || !expectedId.equals(moduleId) || !"libie3_eur.so".equals(library)) {
+                throw new IllegalArgumentException("module.json: unknown 3DS game or module library");
+            }
+            if (!achievements.isEmpty() && !"achievements/achievements.json".equals(achievements)) {
+                throw new IllegalArgumentException("module.json: invalid 3DS achievements path");
+            }
+            if (!pak.isEmpty() || !pakSha256.isEmpty() || !isValidSha256Hex(cartridgeSha256)) {
+                throw new IllegalArgumentException("module.json: 3DS requires cartridge_sha256, not a package");
+            }
+        } else if (!cartridgeSha256.isEmpty()) {
+            throw new IllegalArgumentException("module.json: cartridge_sha256 is for 3DS modules");
         }
         if (!pak.isEmpty()) {
             if (!isSafeRelativePath(pak)) {
@@ -272,11 +326,14 @@ public final class ModuleManifest {
         String achievements = optString(obj, "achievements");
         String signerFingerprint = optString(obj, "signer_fingerprint");
         String signature = optString(obj, "signature");
+        String engine = optString(obj, "engine");
+        String cartridgeSha256 = optString(obj, "cartridge_sha256");
 
         return new ModuleManifest(
                 formatVersion, abiVersion, hostOnly, engineVersion, sdlVersion, abi,
                 moduleId, gameId, gameCode, region, languages, title, subtitle,
-                library, librarySha256, pak, pakSha256, achievements, signerFingerprint, signature);
+                library, librarySha256, pak, pakSha256, achievements, signerFingerprint, signature,
+                engine, cartridgeSha256);
     }
 
     public String toJson() {
@@ -286,6 +343,8 @@ public final class ModuleManifest {
         appendField(sb, "abi_version", Integer.toString(abiVersion), false, true);
         appendField(sb, "host_only", Boolean.toString(hostOnly), false, true);
         appendField(sb, "engine_version", engineVersion, true, true);
+        if (!"ds".equals(engine)) appendField(sb, "engine", engine, true, true);
+        if (!cartridgeSha256.isEmpty()) appendField(sb, "cartridge_sha256", cartridgeSha256, true, true);
         appendField(sb, "sdl_version", sdlVersion, true, true);
         appendField(sb, "abi", abi, true, true);
         appendField(sb, "module_id", moduleId, true, true);
@@ -416,13 +475,25 @@ public final class ModuleManifest {
         return (Map<String, Object>) parsed;
     }
 
+    /** Strict JSON document parsing shared with the preparation notice index.
+     * Keep the legacy module reader's behavior unchanged. */
+    static Object parseStrictJson(String text) {
+        return new JsonReader(text, true).parseDocument();
+    }
+
     /** Minimal RFC 8259 JSON parser without external library dependencies. */
     private static final class JsonReader {
         private final String src;
         private int pos;
+        private final boolean strict;
 
         JsonReader(String src) {
+            this(src, false);
+        }
+
+        JsonReader(String src, boolean strict) {
             this.src = src;
+            this.strict = strict;
             if (!src.isEmpty() && src.charAt(0) == '\uFEFF') this.pos = 1;
         }
 
@@ -474,6 +545,7 @@ public final class ModuleManifest {
                 }
                 pos++;
                 Object val = parseValue(depth);
+                if (strict && map.containsKey(key)) throw new IllegalArgumentException("Duplicate JSON key");
                 map.put(key, val);
                 skipWhitespace();
                 if (pos >= src.length()) throw new IllegalArgumentException("Unterminated object in module.json");
@@ -558,7 +630,16 @@ public final class ModuleManifest {
                 if (pos < src.length() && (src.charAt(pos) == '+' || src.charAt(pos) == '-')) pos++;
                 while (pos < src.length() && Character.isDigit(src.charAt(pos))) pos++;
             }
-            return Double.valueOf(src.substring(start, pos));
+            String number = src.substring(start, pos);
+            if (strict) {
+                if (!number.matches("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?")) {
+                    throw new IllegalArgumentException("Invalid JSON number");
+                }
+                if (!number.contains(".") && !number.contains("e") && !number.contains("E")) {
+                    return Long.valueOf(number);
+                }
+            }
+            return Double.valueOf(number);
         }
 
         private void skipWhitespace() {

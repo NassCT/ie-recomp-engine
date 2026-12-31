@@ -287,13 +287,19 @@ const char* stamp_now() {
 
 // Writes text to the log file, prefixing each new line with the frame and the time.
 void write_to_file(FILE* f, const char* text) {
-    for (; *text; ++text) {
+    // Write each line in one call instead of locking libc's FILE for every
+    // byte. The outer log mutex, prefixes, partial lines and per-message
+    // flushing are preserved (including immediately before a fatal signal).
+    while (*text) {
         if (g_logf.at_line_start) {
             const int n = std::fprintf(f, "%7llu %s| ", (unsigned long long)g_frame.load(), stamp_now());
             if (n > 0) g_logf.bytes_written += uint64_t(n);
         }
-        if (std::fputc(*text, f) != EOF) g_logf.bytes_written++;
-        g_logf.at_line_start = *text == '\n';
+        const char* newline = std::strchr(text, '\n');
+        const size_t count = newline ? size_t(newline - text + 1) : std::strlen(text);
+        g_logf.bytes_written += std::fwrite(text, 1, count, f);
+        text += count;
+        g_logf.at_line_start = newline != nullptr;
     }
 }
 

@@ -85,6 +85,12 @@ class Gpu3dPixelsTest(unittest.TestCase):
             run = subprocess.run([exe, "--random", "60", "--soft-corners"], capture_output=True, text=True, timeout=600, env=env)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertIn("60 random frames: worst 0.0000 %", run.stdout)
+            # Android's smaller shadow grid must keep the same CPU/compute contract.
+            run = subprocess.run([exe, "--random", "60", "--soft-corners"], capture_output=True, text=True, timeout=600,
+                                 env=dict(env, NTR_SOFT_CORNERS_PROFILE="performance"))
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("60 random frames: worst 0.0000 %", run.stdout)
+
 
 
 if __name__ == "__main__":

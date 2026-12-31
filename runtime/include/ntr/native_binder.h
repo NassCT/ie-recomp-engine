@@ -26,7 +26,7 @@ struct BinderLine {
     bool known = false;  // else nothing of it is told
     std::string name;
     int element = 0, cost = 0, players = 0, manuals = 0;
-    bool blocks = false;  // the game's "B": it can stop a shot on its way
+    char sign = '\0';    // cartridge marker L (long), C (chain), B (block)
 };
 
 struct BinderView {

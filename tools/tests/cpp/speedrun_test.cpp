@@ -143,7 +143,7 @@ ntr::MatchSample sample(int holder, int team_of_holder, float bx, float by) {
     s.holder_keeper = holder == 0 || holder == 11;
     s.ball_x = bx;
     s.ball_y = by;
-    s.have_keepers = true;
+    s.have_keeper[0] = s.have_keeper[1] = true;
     s.keeper_x[0] = 308;
     s.keeper_y[0] = 690;  // our keeper at the bottom
     s.keeper_x[1] = 308;
@@ -182,10 +182,11 @@ void test_match() {
     tech.tp[3] = 31;  // TP coming back is not a technique
     m.sample(tech);
     expect(us.techniques == 1 && them.techniques == 0, "one technique");
+    expect(us.tp_spent == 20 && them.tp_spent == 0, "actual TP cost, recovery does not erase it");
     tech.who[3] = 14;  // a substitution: another player there, with less TP
     tech.tp[3] = 12;
     m.sample(tech);
-    expect(us.techniques == 1, "a substitution is not a technique");
+    expect(us.techniques == 1 && us.tp_spent == 20, "a substitution is not a technique or TP spent");
     // Out of open play (a set piece): no possession counted.
     const int64_t before = us.possession_frames;
     ntr::MatchSample set = sample(3, 0, 300, 300);
@@ -194,7 +195,61 @@ void test_match() {
     m.sample(set);
     expect(us.possession_frames == before, "no possession outside open play");
     m.reset();
-    expect(m.team(0).goals == 0 && m.possession_percent(0) == 50, "reset");
+    expect(m.team(0).goals == 0 && m.possession_percent(0) == -1 && m.possession_percent(1) == -1, "reset, no possession yet");
+    // Exactly 12.5% rounds to 13, with the other team a complement, not 88.
+    m.sample(sample(3, 0, 300, 300));
+    for (int i = 0; i < 7; ++i) m.sample(sample(21, 1, 300, 300));
+    expect(m.possession_percent(0) == 13 && m.possession_percent(1) == 87, "shares add to 100");
+    m.reset();
+    // Only our keeper is known. A ball near the origin must not count as a shot toward an unknown opponent.
+    auto held = sample(3, 0, 300, 300);
+    held.have_keeper[1] = false;
+    auto loose = sample(-1, -1, 0, 0);
+    loose.have_keeper[1] = false;
+    loose.keeper_x[1] = loose.keeper_y[1] = 0;
+    m.sample(held);
+    m.sample(loose);
+    expect(m.team(0).shots == 0, "no phantom shot against an unknown keeper");
+    loose.have_keeper[1] = true;
+    m.sample(loose);
+    expect(m.team(0).shots == 1, "a shot becomes known when its actual goal area is known");
+}
+
+void test_training_targets() {
+    ntr::MatchStatsTracker m;
+    expect(!m.training().measured && !m.training().goals_reached(), "nothing observed yet");
+    auto s = sample(3, 0, 300, 300);
+    s.goals[0] = 4;  // already four goals when we join: they do not earn a target
+    m.sample(s);
+    expect(m.training().measured && m.training().goals == 0, "baseline is the first observed score");
+    s.tp[3] = 40; m.sample(s);
+    s.tp[3] = 30; m.sample(s);
+    s.tp[3] = 20; s.goals[0] = 5; m.sample(s);
+    const auto achieved = m.training();
+    {
+        ntr::MatchStatsTracker late;  // the score of the match before, still there on the first frame
+        auto f = sample(3, 0, 300, 300);
+        f.goals[0] = 3; late.sample(f);
+        f.goals[0] = 0; late.sample(f);
+        f.goals[0] = 1; late.sample(f);
+        expect(late.training().goals == 1, "a score left from the match before hides no goal");
+        // A state of the match loaded: less TP and another score are no technique, no shot.
+        f.tp[3] = 40; late.sample(f);
+        const auto before = late.team(0);
+        late.resync();
+        f.tp[3] = 10; f.goals[0] = 2; late.sample(f);
+        expect(late.team(0).techniques == before.techniques && late.team(0).tp_spent == before.tp_spent &&
+                   late.team(0).shots == before.shots,
+               "a state loaded counts nothing");
+        f.tp[3] = 5; late.sample(f);
+        expect(late.team(0).techniques == before.techniques + 1 && late.team(0).tp_spent == before.tp_spent + 5, "the match goes on counting");
+    }
+    expect(achieved.techniques_reached() && achieved.budget_reached() && !achieved.goals_reached(),
+           "three techniques, one goal within the budget");
+    s.tp[3] = 5; s.goals[0] = 6; m.sample(s);
+    expect(m.training().goals_reached() && !m.training().budget_reached(), "two goals, budget exceeded");
+    m.reset();
+    expect(!m.training().measured && !m.training().budget_reached(), "new match clears all local progress");
 }
 
 }  // namespace
@@ -204,6 +259,7 @@ int main(int argc, char** argv) {
     test_format();
     test_runs(dir);
     test_match();
+    test_training_targets();
     if (g_failures) return 1;
     std::printf("ok\n");
     return 0;

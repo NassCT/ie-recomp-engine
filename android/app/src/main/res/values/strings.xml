@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">IE Recomp</string>
+    <string name="app_name">Inazuma Eleven Recomp</string>
     <string name="launcher_subtitle">Game library</string>
     <string name="import_module">Import game module (.iemod / .zip)</string>
     <string name="import_module_cd">Import a game module archive from device storage</string>
@@ -89,9 +89,16 @@
     <!-- A game prepared on the phone itself, in the notifications. -->
     <string name="prepare_channel">Preparing games</string>
     <string name="prepare_working">Preparing the game. You can use your phone meanwhile.</string>
+    <string name="prepare_phase_read">Reading and checking cartridge</string>
+    <string name="prepare_phase_translate">Translating game code</string>
+    <string name="prepare_phase_compile">Compiling code</string>
+    <string name="prepare_phase_compile_units">Compilation: %1$d/%2$d units ready</string>
+    <string name="prepare_phase_compile_retry_units">Retrying compilation: %1$d/%2$d units ready</string>
+    <string name="prepare_phase_link">Linking module</string>
+    <string name="prepare_phase_finish">Verifying module for installation</string>
     <string name="prepare_stop">Stop</string>
-    <string name="prepare_ready">The game is ready, after %1$d min. Open IE Recomp to play.</string>
     <string name="prepare_unknown_cartridge">This file is not a cartridge IE Recomp knows, or it was modified.</string>
+    <string name="prepare_local_file_required">Save the cartridge in Downloads on this phone, then choose the local file.</string>
     <string name="prepare_no_room">Not enough room: free %1$s MB, then try again. What is done is kept.</string>
     <string name="prepare_failed">The game could not be prepared. Try again: what is done is kept.</string>
     <string name="prepare_wrong_kit">This preparation kit is not for this version of the app. Import the one made for it.</string>
@@ -99,4 +106,24 @@
     <string name="prepare_started">Preparation started. Follow it in the notifications; you can leave the app.</string>
     <string name="kit_installed">Preparation kit installed. Now import your cartridge (.nds).</string>
     <string name="prepare_busy">Another game is being prepared. Import this one again once it is done.</string>
+    <!-- On-device preparation card. -->
+    <string name="prepare_phone_title">Prepare on this phone</string>
+    <string name="prepare_kit_hint">Install the preparation kit that matches this app. No PC is needed afterwards.</string>
+    <string name="prepare_cartridge_hint">Choose your own Nintendo DS cartridge file (.nds). The game stays on this phone.</string>
+    <string name="prepare_import_kit">Install preparation kit (.iekit)</string>
+    <string name="prepare_choose_cartridge">Choose cartridge (.nds)</string>
+    <string name="prepare_resume">Resume preparation</string>
+    <string name="prepare_interrupted">Preparation interrupted. Choose the same cartridge to resume. Completed work is kept.</string>
+    <string name="prepare_wrong_file">This is not the expected kit or cartridge file.</string>
+    <string name="no_modules_phone">No games in your library.</string>
+    <string name="empty_guide_phone">Prepare your cartridge above, or receive a game from your PC using the QR code.</string>
+    <string name="prepare_complete">Preparation finished in %1$d min. The game is ready for installation.</string>
+
+    <string name="prepare_download_hint">Choose your cartridge. The correct kit downloads and installs automatically if needed.</string>
+    <string name="prepare_downloading">Downloading preparation kit…</string>
+    <string name="prepare_download_progress">Downloading kit: %1$d%%</string>
+    <string name="prepare_download_failed">The kit could not be downloaded or verified. Retry, or import the matching kit file.</string>
+    <string name="verify_cartridge">Verifying the cartridge…</string>
+    <string name="choose_3ds_cartridge">Select the original 3DS cartridge used to prepare this game.</string>
+    <string name="err_3ds_cartridge">Wrong or unreadable cartridge. Save the original file in Downloads and select it again.</string>
 </resources>

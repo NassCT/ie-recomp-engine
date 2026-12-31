@@ -523,7 +523,7 @@ How much the colours are moved.	À quel point les couleurs sont déplacées.
 Menu size	Taille du menu
 Size of this menu and of the notices; larger than normal, the menu takes the whole window.	Taille de ce menu et des notifications ; plus grand que la normale, le menu prend toute la fenêtre.
 High contrast	Contraste élevé
-This menu on a plain black frame, with brighter text and a thicker outline.	Ce menu sur un cadre noir uni, avec un texte plus clair et un contour plus épais.
+This menu on a plain black frame, with brighter text and a thicker outline. On phones, touch controls use white symbols and stronger outlines.	Ce menu sur un cadre noir uni, avec un texte plus clair et un contour plus épais. Sur téléphone, les commandes tactiles utilisent des symboles blancs et des contours plus marqués.
 Reduce flashes	Réduire les éclairs
 Softens the white flashes of the whole screen (super techniques): the brightness rises a little at a time.	Adoucit les éclairs blancs de tout l'écran (supertechniques) : la luminosité monte peu à peu.
 Press instead of hold	Appuyer au lieu de maintenir
@@ -1369,3 +1369,21 @@ Matches, comfort and language	Matchs, confort et langue
 Menus, colours and keys	Menus, couleurs et touches
 Runs the game several times faster while held (the speed is on the Game page).	Fait tourner le jeu plusieurs fois plus vite tant qu’on maintient (la vitesse est dans la page Jeu).
 Music volume	Musique
+Touch - / +: speed · II: pause · CAM: free camera · X: back to the match	Touche - / + : vitesse · II : pause · CAM : caméra libre · X : retour au match
+Tap to watch it again	Touche pour le revoir
+TP spent	PT dépensés
+Haptic feedback	Retour haptique
+A short system vibration for a touch control press. None for the stylus or a held control.	Une courte vibration système à chaque pression sur une commande tactile. Aucune pour le stylet ou une commande maintenue.
+TRAINING TARGETS	OBJECTIFS D’ENTRAÎNEMENT
+Timeline changed. Targets restart in the next match.	Partie reprise en arrière. Les objectifs reprendront au prochain match.
+Waiting for match data.	En attente des données du match.
+Optional practice. Measured from the first observed frame; no rewards or changes to your save.	Défis facultatifs suivis dès la première image observée. Sans récompenses ni modification de sauvegarde.
+Score two goals	Marquer deux buts
+Use three techniques	Utiliser trois techniques
+Score a goal within 40 TP	Marquer un but avec au plus 40 PT
+Target reached	Objectif atteint
+Budget exceeded	Budget dépassé
+Left-handed controls	Commandes pour gauchers
+Moves movement controls to the right and action buttons to the left. Screens and stylus stay unchanged.	Place les commandes de déplacement à droite et les boutons d’action à gauche. Les écrans et le stylet restent inchangés.
+Distinct match markers	Repères de match distincts
+A white chevron marks the controlled player; a hollow diamond marks the pass target. Only for the existing button-play indicators.	Un chevron blanc indique le joueur contrôlé ; un losange évidé indique le destinataire de la passe. Uniquement pour les repères existants du jeu aux boutons.

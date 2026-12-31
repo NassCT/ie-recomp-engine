@@ -36,6 +36,8 @@ FILE* open_file(const std::filesystem::path& path, const char* mode) { return st
 
 int main() {
     ntr::diag_frame(42);
+    ntr::log_detail("[test] first ");
+    ntr::log_detail("continued\n\n[test] third\n");
     for (int i = 0; i < 5000; ++i) {
         ntr::log_detail("[fs] open /data_iz/test/file_%04d.dat (not opened)\n", i);
     }

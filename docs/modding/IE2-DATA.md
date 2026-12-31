@@ -77,11 +77,20 @@ The stat that leads each player matches the game: Axel Blaze's kick (18 → 79),
 | 0x0A | 1 | Partners: 0 alone, 1 with one ("Tir puissance 2", "Attaque en duo"), 2 with two ("Triangle de la mort", "Eclair pulvérisant", "Triple main céleste") |
 | 0x0B | 1 | What a partner must have: 0x0E a technique, 0x0F an element (the value in 0x0C); 0x17 (with 1) nothing; 0x51 to be one of the players of a list of `cmd_cond.dat` (below); 0x0A a value of the partner's byte 0x54 (probably `unitbase.dat` 0x54; meaning not known) |
 | 0x0C | 2 | The partner's technique ("Tornade du dragon": 0x8F "Tornade de feu"; "Blizzard de la vouivre": 0x105 "Blizzard éternel"), element ("Feu glacé": fire for the wind player's, wind for the fire player's) or list ("Eclair pulvérisant": 20, "La terre": 27) |
-| 0x0F | 1 | Probably the shoot icons: 1 a shot from far ("Tir comète"), 2 a block that stops shots ("Le mur", "Méga mur"), 4 a shot that follows another ("Tornade de feu", "Foudre") |
+| 0x0F | 1 | Capability flags: 1 a long shot, 2 a block that can stop a shot, 4 a shot that follows another (chain). Read with the technique kind; not an order to offer the command unconditionally |
 | 0x10 | 2 | ? (0x65 to 0x67 for most) |
 | 0x14 | 2 | Name: index in `command.STR` (× 32 bytes) |
 | 0x16 | 2 | Description: index in `command.STR` (× 32 bytes) |
 | 0x18 | 4 | ? (a different number for each technique: the animation?) |
+
+The French IE1 and IE2 cartridges give these flags to the same kinds: 10 long shots, 32 blocking techniques
+and 44 (IE1) or 42 (IE2) chain-marked shots among named techniques. The game's own ARM9 tests the three
+bits in each version (IE1 routines 0x0206FBD0, 0x0206FFE0 and 0x020733D4, IE2 0x02070BE4,
+0x02070FF4 and 0x0207426C); overlay 15 also checks bits 1 and 4. The native interface reads the
+same table and distinguishes the markers, instead of mistaking flag 4 on a shot for a block.
+The flags do not prove that every move is offered in every match: the story rules and live command check
+still apply. No new behavior or balance change has been made, and the new marks have not yet been seen
+in a played match.
 
 How the game uses 0x0B (code at 0x02074CD4 of the French build): each player keeps two partners for each of his
 techniques of several players (uids, kept in the save). In a match, a technique is offered when its partners are

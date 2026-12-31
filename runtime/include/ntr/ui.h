@@ -225,6 +225,8 @@ struct MatchStatsView {
     std::string home, away;  // team names (UTF-8), "" when unknown
     bool detailed = false;
     bool live = false;       // the match is still going
+    bool training_solo = false;
+    bool training_interrupted = false;
 };
 void match_stats_page(const MatchStatsView& view);
 // The card shown after the final whistle, at the top centre of an overlay frame; `shown` 0..1.
@@ -238,6 +240,7 @@ void match_stats_card(const MatchStatsView& view, float shown);
 void button_hints(Config& config, const std::vector<std::pair<std::string, std::string>>& hints, float x, float y,
                   float w, float h);
 void player_marker(float x, float y, float scale, bool target = false);
+void distinct_player_marker(float x, float y, float scale, bool target, const SDL_FRect& clip);
 // The player's controls in the game's own pictures (control_words.h): one of them covered by ours, over
 // the rectangle it has in the renderer's logical pixels, drawn inside `clip` only; behind the other overlays.
 void control_picture(Config& config, const ControlMark& mark, const SDL_FRect& at, const SDL_FRect& clip);
@@ -327,6 +330,7 @@ void chat_notice(const char* title, const char* body, const char* icon_name, flo
 // Goal replays: the offer after a goal and the replay's own notice, at the top centre of an
 // overlay frame, like chat_notice but in the menu's blue and yellow. Texts already translated.
 void replay_notice(const char* title, const char* body, float shown);
+bool replay_notice_hit(float x, float y);  // the last rendered card in output pixels
 
 // Online session (IE1): the badge in the top corner of an overlay frame, under the notices
 // drawn after it. `title` ("ONLINE") and `detail` ("Channel 1 · 3 nearby · 18 ms") are already
@@ -499,7 +503,7 @@ void release_inputs();
 // One control of the virtual gamepad (runtime/src/touch_pad.h), in output pixels of an overlay
 // frame: its centre and half sizes (the radius for the round ones).
 // Hide: the button that hides them by hand; Show: the small handle left at its place then.
-enum class TouchKind { Dpad, Face, Shoulder, Small, Menu, Layout, FastForward, Hide, Show };
+enum class TouchKind { Dpad, Face, Shoulder, Small, Menu, Layout, FastForward, Rewind, Turbo, Hide, Show };
 struct TouchButton {
     TouchKind kind = TouchKind::Face;
     float cx = 0, cy = 0, rx = 0, ry = 0;

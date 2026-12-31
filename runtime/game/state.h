@@ -62,12 +62,22 @@ struct Person {
     bool other_shirt = false;         // the second of the two pictures a shirt has
 };
 
+// DS command.dat byte 0x0F has different meanings for shots and blocks.
+// These are the cartridge's capability markers, not permission to use a move at a given moment.
+// A long shot is displayed as T/S according to language; its neutral marker here is L.
+constexpr char technique_sign(int kind, uint8_t effect) {
+    return kind == 2 && effect == 2 ? 'B'
+         : kind == 3 && effect == 1 ? 'L'
+         : kind == 3 && effect == 4 ? 'C' : '\0';
+}
+
 // A technique, or a plain command, of the cartridge's table.
 struct Technique {
     uint8_t kind = 0;     // 1 dribble, 2 block, 3 shot, 4 save, 5 skill; 0 a plain command
     uint8_t element = 0;
     uint8_t growth = 0;   // 1 to 3: the kinds a level is shown for
     bool blocks = false;  // "B": it can stop a shot on its way
+    char sign = '\0';     // native marker (L, C, B), separate from current command availability
     uint16_t cost = 0;    // TP
     uint16_t line = 0;    // the line of command.STR
 };

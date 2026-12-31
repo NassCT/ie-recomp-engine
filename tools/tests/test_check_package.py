@@ -102,6 +102,12 @@ class AndroidCheckPackageTest(unittest.TestCase):
 
     def test_good_android_addon(self):
         self.assertEqual(self.check_android(GOOD_ANDROID_OUTER), [])
+        host = "lib/arm64-v8a/libie_recomp_3ds_host.so"
+        self.assertEqual(self.check_android(GOOD_ANDROID_OUTER, GOOD_RUNTIME_APK + [host]), [])
+        for bad in ("lib/arm64-v8a/libie3_eur.so", "lib/arm64-v8a/ie3_eur.so",
+                    "assets/libie_recomp_3ds_host.so"):
+            with self.subTest(bad=bad):
+                self.assertTrue(self.check_android(GOOD_ANDROID_OUTER, GOOD_RUNTIME_APK + [bad]))
 
     def test_outer_game_data_refused(self):
         for bad in ("ie-recomp-kit/ie2.nds", "ie-recomp-kit/ie2firestorm.pak", "ie-recomp-kit/ie2firestorm.iemod",
