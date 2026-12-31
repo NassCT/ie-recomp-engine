@@ -56,10 +56,25 @@ IE2 4.1 / 5.0 / 3.7 → 3.5 / 4.2 / 3.0 ms.
 
 Without a window `resolution_3d` is not read: set `NTR_3D_SCALE`, or everything is measured at ×1.
 
+## What a phone draws: native size, by the processor (2026-12-31)
+
+Instructions of the match `match-ie1-ch11` up to frame 4200, native size, one thread, counted with callgrind on a PC (not
+a phone, not a time):
+
+| | billions |
+|---|---|
+| before | 176.5 |
+| layers and color effects eight pixels at a time (`line_layers.h`) | 109.1 |
+| tiles and whole textures decoded faster | 103.8 |
+| decoded textures kept at native size too (`prepare_textures`, `plain`) | 94.2 |
+| and the 2D that did not change (`NTR_NATIVE_2D=1`, on by default on Android) | 75.4 |
+
+What is left first: the triangles (`rasterize_triangle_band`, 41 %).
+
 ## The 2D that did not change (NTR_NATIVE_2D, 2026-12-31)
 
 At native size, half of the processor's time goes to the 2D, which draws every line of both screens at every frame.
-With `NTR_NATIVE_2D=1` (off by default) a line made of the same things as in the last frame is left as it is:
+With `NTR_NATIVE_2D=1` (off by default, on by default on Android) a line made of the same things as in the last frame is left as it is:
 
 - `kept_2d.h` knows what changed. Registers, palettes and sprite tables are compared. The video memory is taken out of
   the table of written pages: the first write to a page goes through `slow_write*`, which writes it down and puts it

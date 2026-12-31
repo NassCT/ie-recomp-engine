@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPILERS = [c for c in ("clang++", "g++") if shutil.which(c)]
+# On Windows, clang++ takes Visual Studio's headers, which want a newer one; the game is built with MinGW's.
+COMPILERS = [c for c in (("g++",) if os.name == "nt" else ("clang++", "g++")) if shutil.which(c)]
 
 
 @unittest.skipUnless(COMPILERS, "no C++ compiler")

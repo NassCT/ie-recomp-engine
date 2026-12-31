@@ -687,7 +687,7 @@ Environment variables:
     faster for the same pictures. Off by default. `[blob] no translation at <address>` in the log: a jump the translator
     did not foresee, that went on in the interpreter (none in the videos of the French cartridges). What reads the
     registers from outside while it runs (`lr` of a memory watch, a crash report) sees them as of its last wait: leave it off for that;
-  - `NTR_NATIVE_2D=1` leaves the 2D that did not change since the last frame as it is instead of drawing it again
+  - `NTR_NATIVE_2D=1` (the default on Android; 0: off) leaves the 2D that did not change since the last frame as it is instead of drawing it again
     (`runtime/src/kept_2d.h`, [`PERFORMANCE.md`](../graphics/PERFORMANCE.md)). Off by default, and with `NTR_WATCH`. `=2`
     draws all and compares: `[2d] kept ...: not what is drawn` in the log is a bug;
   - `NTR_PROFILE=start-end` (only in the `--trace` build) counts the functions called in those frames.
