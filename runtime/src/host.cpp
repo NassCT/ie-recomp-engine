@@ -121,6 +121,7 @@
 //   NTR_BENCHMARK_FRAMES  measured frames per scale (default 900)
 //   NTR_BENCHMARK_OUT     optional path to write the JSON benchmark report
 //   NTR_CRASH             N: the game crashes at that frame (tests of the crash report)
+//   NTR_AWAY              "frame:ms": the phone puts the app away at that frame and brings it back after ms (never: no ms)
 //   NTR_STALL             "first-last/every:ms": a frame of the range in `every` takes `ms`
 //                         longer (a hiccup, to test the audio queue)
 //   NTR_DATA_DIR / NTR_SHOTS_DIR   data and screenshot folders (set by the launcher)
@@ -193,6 +194,7 @@
 #include "host_native3d.h"
 #include "perf_warning.h"
 #include "photo_camera.h"
+#include "phone_lifecycle.h"
 #include "replay_lifecycle.h"
 #include "res_auto.h"
 #include "known_dumps.h"
@@ -601,6 +603,8 @@ struct Automation {
     uint64_t dump_bmp_frame = 0;  // F8: the BMP of the next frame
     uint64_t exit_frame = 0;
     uint64_t crash_at = 0;  // NTR_CRASH
+    uint64_t away_frame = 0;  // NTR_AWAY
+    uint32_t away_ms = 0;
     uint64_t stall_from = 0, stall_to = 0, stall_every = 1, stall_ms = 0;  // NTR_STALL
     uint64_t window_bmp_frame = 0;
     std::string window_bmp_path;
@@ -3181,7 +3185,8 @@ void enter_background() {
         wait_interrupted_replay();
         return;
     }
-    if (g_app.replay_hold.capture_suspend(g_app.config.get_bool("game", "suspend_state"))) {
+    // Online, a state would undo the server's progress: none is kept.
+    if (!online_rules() && g_app.replay_hold.capture_suspend(g_app.config.get_bool("game", "suspend_state"))) {
         savestate_request_save(kSuspendSlot);
         g_app.suspend_saving = true;
         g_app.suspend_frames = 0;
@@ -3195,6 +3200,7 @@ void enter_foreground() {
     const bool replay_held = g_app.replay_hold.resume();
     NTR_LOG("[host] back in the foreground at frame %llu\n", (unsigned long long)g_clock.frame);
     session_event("app in the foreground");
+    if (g_sound.stream) SDL_ResumeAudioStreamDevice(g_sound.stream);
     if (!replay_held) savestate_delete(kSuspendSlot);
     if (!g_photo.open) audio_resume();
     if (replay_held) {
@@ -3269,6 +3275,19 @@ bool is_back_button(const SDL_Event& ev) {
 void apply_vsync();      // below, with the settings
 void display_changed();  // the same
 
+// The next event. Away from the screen, with everything kept, it waits for one: the game stays there until the
+// app comes back or is closed.
+bool next_event(SDL_Event& ev) {
+    while (!SDL_PollEvent(&ev)) {
+        if (!g_app.background || g_app.suspend_saving || !g_autosave.quit_reason.empty()) return false;
+        if (g_sound.stream) SDL_PauseAudioStreamDevice(g_sound.stream);  // not even silence: the battery (enter_foreground)
+        if (diag_termination_requested()) quit("terminated by signal");
+        diag_frame(g_clock.frame);  // waiting is not hung
+        SDL_Delay(20);
+    }
+    return true;
+}
+
 void handle_events() {
     // Going to the background: no event is read until the suspend state is saved (the next
     // read stops the game there until the app comes back), at most half a second.
@@ -3279,7 +3298,7 @@ void handle_events() {
     if (diag_termination_requested()) quit("terminated by signal");
     bool focus_lost = false;
     SDL_Event ev;
-    while (SDL_PollEvent(&ev)) {
+    while (next_event(ev)) {
         // The OS may deliver a queued input after the app has lost focus or
         // entered the background. Do not start a game/menu gesture then. A
         // gamepad shortcut must not reopen the menu during suspend, either.
@@ -10848,6 +10867,13 @@ void read_test_environment() {
     parse_span(std::getenv("NTR_REWIND"), g_auto.rewind_from, g_auto.rewind_to);
     parse_span(std::getenv("NTR_FAST_FORWARD"), g_auto.ff_from, g_auto.ff_to);
     parse_span(std::getenv("NTR_LIGHT_FRAMES"), g_auto.light_from, g_auto.light_to);
+    // NTR_AWAY=<frame>[:<ms>]: the phone puts the app away at that frame, and brings it back after so long (never without it).
+    if (const char* s = std::getenv("NTR_AWAY")) {
+        unsigned long long at = 0, ms = 0;
+        std::sscanf(s, "%llu:%llu", &at, &ms);
+        g_auto.away_frame = at;
+        g_auto.away_ms = uint32_t(ms);
+    }
     g_app.throttle = !std::getenv("NTR_FAST");
     g_app.pacing_log = std::getenv("NTR_PACING_LOG") != nullptr;
     if (const char* s = std::getenv("NTR_CRASH")) g_auto.crash_at = std::strtoull(s, nullptr, 10);
@@ -11466,12 +11492,16 @@ bool host_init() {
     // (the pause menu) instead of closing the app.
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight Portrait");
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+    phone_lifecycle::before_init();
 #endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         NTR_LOG("[host] SDL_Init failed: %s\n", SDL_GetError());
         shutdown_runtime_workers();
         return false;
     }
+#ifdef __ANDROID__
+    phone_lifecycle::install();
+#endif
     int scale = int(env_number("NTR_SCALE"));
     if (scale <= 0) scale = cfg.get_int("video", "window_scale", 1, 16);
 #ifdef __ANDROID__
@@ -11520,13 +11550,8 @@ bool host_init() {
     if (SDL_TouchID* ids = SDL_GetTouchDevices(&touch_devices)) SDL_free(ids);
     g_touch.touchscreen = touch_devices > 0;
     // The app was closed in the background last time: on from there (game.suspend_state).
-    if (cfg.get_bool("game", "suspend_state") && !scripted) {
-        const std::string saved = savestate_describe(kSuspendSlot);
-        if (!saved.empty() && std::isdigit(uint8_t(saved[0]))) {
-            g_app.resume_frame = 2;
-            NTR_LOG("[host] resuming from the state saved in the background (%s)\n", saved.c_str());
-        }
-    }
+    // Whether there is a state, and of this game, is only known once the game has started (its mods, its stacks).
+    if (cfg.get_bool("game", "suspend_state") && !scripted) g_app.resume_frame = 2;
     g_app.headless = false;
     setup_rewind();
     start_audio();
@@ -11810,7 +11835,10 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     if (g_app.resume_frame && g_clock.frame == g_app.resume_frame) {
         // The app was closed in the background: on from where it was (the state is used once).
         // Online, a state from an earlier run would undo the server's progress: not loaded.
-        if (!online_rules()) savestate_request_load(kSuspendSlot);
+        if (const std::string saved = online_rules() ? "" : savestate_describe(kSuspendSlot); !saved.empty()) {
+            NTR_LOG("[host] a state was saved in the background (%s)\n", saved.c_str());
+            savestate_request_load(kSuspendSlot);
+        }
         g_app.resume_frame = 0;
     }
     diag_frame(g_clock.frame);
@@ -11901,6 +11929,21 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
         photo_frame();
         record_frame_input();
         return;
+    }
+    if (g_auto.away_frame && g_clock.frame == g_auto.away_frame) {
+        for (const SDL_EventType type : {SDL_EVENT_WILL_ENTER_BACKGROUND, SDL_EVENT_DID_ENTER_BACKGROUND}) {
+            SDL_Event ev{};
+            ev.type = type;
+            SDL_PushEvent(&ev);
+        }
+        if (g_auto.away_ms) {
+            std::thread([ms = g_auto.away_ms] {
+                SDL_Delay(ms);
+                SDL_Event ev{};
+                ev.type = SDL_EVENT_DID_ENTER_FOREGROUND;
+                SDL_PushEvent(&ev);
+            }).detach();
+        }
     }
     if (g_auto.crash_at && g_clock.frame == g_auto.crash_at) *reinterpret_cast<volatile int*>(uintptr_t(16)) = 0;  // NTR_CRASH
     if (g_auto.stall_ms && in_span(g_clock.frame, g_auto.stall_from, g_auto.stall_to) &&

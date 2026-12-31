@@ -161,7 +161,10 @@ Android 15 devices may use).
   the game pauses its sound, flushes the save card and the achievements and takes a savestate in
   slot 0 (`[game] suspend_state`, on by default). If Android closes the app while it is away, the
   next launch starts again from that state ("Back where you left off") and deletes it; a state of
-  another build is dropped. Upgrading a module automatically clears stale slot-0 states while
+  another build is dropped, and so is one whose save file changed since (`-slot0.state.save` holds its
+  fingerprint). SDL 3 gives these events to watchers only and blocks its event pump while the app is away:
+  `runtime/src/phone_lifecycle.h` puts them in the queue and keeps the pump going, and the event loop waits by
+  itself. `NTR_AWAY=<frame>[:<ms>]` plays the same thing on a PC. Upgrading a module automatically clears stale slot-0 states while
   leaving `.sav` saves and manual slots 1–9 untouched, and the Manage dialog also lets the player
   clear slot 0 manually if needed. Back from the background, the state is deleted and the game
   goes on.

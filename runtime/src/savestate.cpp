@@ -303,6 +303,33 @@ void verify_roundtrip(const std::vector<uint8_t>& loaded) {
     if (same) NTR_LOG("[state] roundtrip identical (%zu bytes)\n", again.size());
 }
 
+// Slot 0 goes on from where the player was only while the save file is the one it was taken with: an imported or
+// edited save, or another one chosen since, is never played over by an older game. Its fingerprint is kept beside.
+std::filesystem::path slot0_save_print_file(bool reading) { return fs_path(utf8_string(slot_file(0, reading)) + ".save"); }
+
+std::string save_print() {
+    char text[24];
+    std::snprintf(text, sizeof text, "%016llx", (unsigned long long)fnv1a(card_save_data()));
+    return text;
+}
+
+bool keep_save_print() {
+    FILE* f = open_file(slot0_save_print_file(false), "wb");
+    if (f == nullptr) return false;
+    const std::string print = save_print();
+    const bool ok = std::fwrite(print.data(), 1, print.size(), f) == print.size();
+    return std::fclose(f) == 0 && ok;
+}
+
+bool same_save_print() {
+    FILE* f = open_file(slot0_save_print_file(true), "rb");
+    if (f == nullptr) return false;
+    char text[32] = {};
+    const size_t n = std::fread(text, 1, sizeof text - 1, f);
+    std::fclose(f);
+    return std::string(text, n) == save_print();
+}
+
 std::string slot_message(const char* words, int slot) {
     char text[200];
     std::snprintf(text, sizeof text, words, slot);
@@ -318,6 +345,11 @@ void save_slot(int slot) {
     if (!captured || !write_state_file(slot_file(slot), payload, error)) {
         NTR_LOG("[state] slot %d not saved: %s\n", slot, error.c_str());
         g_savestate_message = L("Error saving slot ") + std::to_string(slot);
+        return;
+    }
+    if (slot == 0 && !keep_save_print()) {
+        NTR_LOG("[state] slot 0 not kept: the save's fingerprint cannot be written\n");
+        savestate_delete(0);
         return;
     }
     if (verify && marks.size() > 1) {
@@ -373,6 +405,14 @@ void load_slot(int slot) {
         g_savestate_message = slot_message(L("Slot %d: from another build of the game"), slot);
         return;
     }
+    if (slot == 0) {
+        const bool same = same_save_print();
+        savestate_delete(0);  // used once, and gone before it is tried: a state that crashed would come back at every start
+        if (!same) {
+            NTR_LOG("[state] the save changed since the app was left: the game starts afresh\n");
+            return;
+        }
+    }
     std::string error;
     if (!apply_payload(payload, error)) {
         NTR_LOG("[state] slot %d cannot be loaded: %s\n", slot, error.c_str());
@@ -382,10 +422,7 @@ void load_slot(int slot) {
     NTR_LOG("[state] slot %d loaded (cycle %llu)\n", slot, (unsigned long long)now_cycles());
     if (std::getenv("NTR_STATE_VERIFY") != nullptr) verify_roundtrip(payload);
     g_savestate_message = slot_message(L("Slot %d loaded"), slot);
-    if (slot == 0) {  // the background state: used once
-        g_savestate_message = L("Back where you left off");
-        savestate_delete(0);
-    }
+    if (slot == 0) g_savestate_message = L("Back where you left off");
     session_savestate(false, slot);
     if (slot != 0) achievements_casual("save_state");
     rewind_clear();
@@ -722,7 +759,7 @@ bool savestate_delete(int slot) {
         const std::filesystem::path file = slot_file(slot, true);
         std::error_code ec;
         if (!std::filesystem::exists(file, ec)) break;
-        for (const char* suffix : {"", ".png", ".txt"}) {
+        for (const char* suffix : {"", ".png", ".txt", ".save"}) {
             const std::filesystem::path path = fs_path(utf8_string(file) + suffix);
             std::error_code rm;
             std::filesystem::remove(path, rm);
